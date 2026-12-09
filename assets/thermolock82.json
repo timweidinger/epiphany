@@ -1,0 +1,841 @@
+{
+  "widget": "ThermoLock-82",
+  "fullName": "ThermoLock-82: Passive Wax-Actuated 3-Way Split-Cooling Thermostatic Bypass Valve",
+  "scale": 1.8,
+  "units": "meters_gltf_yup",
+  "assemblyCenterWorld": [
+    0.0,
+    0.958,
+    -2.48
+  ],
+  "matCenterWorld": [
+    0.0,
+    0.904,
+    -2.48
+  ],
+  "partCount": 20,
+  "totalUnitBomUsd": 78.8,
+  "parts": {
+    "part_01": {
+      "id": "part_01",
+      "idx": 1,
+      "name": "Main 3-Way Valve Housing",
+      "subassembly": "A: Housing & Ports",
+      "material": "CNC-milled 6061-T6 aluminum, Type III hard anodized",
+      "tool": "Soft-jaw bench vise",
+      "unitCostUsd": 22.5,
+      "torqueNm": 0,
+      "installedPos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        -0.24,
+        0.956,
+        -2.52
+      ],
+      "trayLocalPos": [
+        -0.24,
+        0.052,
+        -0.04
+      ],
+      "trayRot": [
+        0.0,
+        0.2094,
+        0.0
+      ],
+      "triangles": 6356
+    },
+    "part_02": {
+      "id": "part_02",
+      "idx": 2,
+      "name": "PTFE-Bronze Guide Bushing",
+      "subassembly": "A: Housing & Ports",
+      "material": "Sintered SAE 841 PTFE-impregnated bronze",
+      "tool": "Manual arbor press + bushing driver",
+      "unitCostUsd": 2.4,
+      "torqueNm": 0,
+      "installedPos": [
+        -0.022,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.095,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        -0.34,
+        0.919,
+        -2.34
+      ],
+      "trayLocalPos": [
+        -0.34,
+        0.015,
+        0.14
+      ],
+      "trayRot": [
+        0.0,
+        0.0,
+        1.5708
+      ],
+      "triangles": 1144
+    },
+    "part_03": {
+      "id": "part_03",
+      "idx": 3,
+      "name": "Primary Coolant Inlet Barb Fitting",
+      "subassembly": "A: Housing & Ports",
+      "material": "CNC-turned C36000 free-machining brass",
+      "tool": "24 mm open-end wrench + PTFE sealant",
+      "unitCostUsd": 3.2,
+      "torqueNm": 18,
+      "installedPos": [
+        -0.092,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        -0.095,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        -0.22,
+        0.925,
+        -2.34
+      ],
+      "trayLocalPos": [
+        -0.22,
+        0.021,
+        0.14
+      ],
+      "trayRot": [
+        0.0,
+        0.3142,
+        0.0
+      ],
+      "triangles": 1700
+    },
+    "part_04": {
+      "id": "part_04",
+      "idx": 4,
+      "name": "Bypass Recirculation Barb Fitting",
+      "subassembly": "A: Housing & Ports",
+      "material": "CNC-turned C36000 free-machining brass",
+      "tool": "24 mm open-end wrench + PTFE sealant",
+      "unitCostUsd": 3.2,
+      "torqueNm": 18,
+      "installedPos": [
+        -0.02,
+        0.0,
+        0.068
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.0,
+        0.0,
+        0.092
+      ],
+      "trayPos": [
+        -0.11,
+        0.925,
+        -2.34
+      ],
+      "trayLocalPos": [
+        -0.11,
+        0.021,
+        0.14
+      ],
+      "trayRot": [
+        0.0,
+        -0.2618,
+        0.0
+      ],
+      "triangles": 1700
+    },
+    "part_05": {
+      "id": "part_05",
+      "idx": 5,
+      "name": "Thermal Wax Element Cup",
+      "subassembly": "B: Wax Thermal Cartridge",
+      "material": "Deep-drawn C26000 brass cup with 82C paraffin wax",
+      "tool": "85C verification mug + gloved placement",
+      "unitCostUsd": 9.8,
+      "torqueNm": 0,
+      "installedPos": [
+        -0.012,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.16,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        -0.06,
+        0.925,
+        -2.62
+      ],
+      "trayLocalPos": [
+        -0.06,
+        0.021,
+        -0.14
+      ],
+      "trayRot": [
+        0.0,
+        0.384,
+        0.0
+      ],
+      "triangles": 1824
+    },
+    "part_06": {
+      "id": "part_06",
+      "idx": 6,
+      "name": "Actuator Diaphragm Boot",
+      "subassembly": "B: Wax Thermal Cartridge",
+      "material": "Peroxide-cured EPDM elastomer (70 Shore A)",
+      "tool": "Glycol assembly lube + nylon stylus",
+      "unitCostUsd": 1.6,
+      "torqueNm": 0,
+      "installedPos": [
+        0.008,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.21,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        0.04,
+        0.916,
+        -2.62
+      ],
+      "trayLocalPos": [
+        0.04,
+        0.012,
+        -0.14
+      ],
+      "trayRot": [
+        0.0,
+        0.0,
+        1.5708
+      ],
+      "triangles": 1040
+    },
+    "part_07": {
+      "id": "part_07",
+      "idx": 7,
+      "name": "Hardened Actuator Thrust Pin",
+      "subassembly": "B: Wax Thermal Cartridge",
+      "material": "Centerless-ground 17-4PH H900 stainless steel",
+      "tool": "Digital vernier caliper + hand insert",
+      "unitCostUsd": 2.1,
+      "torqueNm": 0,
+      "installedPos": [
+        0.032,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.245,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        0.13,
+        0.91,
+        -2.62
+      ],
+      "trayLocalPos": [
+        0.13,
+        0.006,
+        -0.14
+      ],
+      "trayRot": [
+        0.0,
+        0.1396,
+        0.0
+      ],
+      "triangles": 512
+    },
+    "part_08": {
+      "id": "part_08",
+      "idx": 8,
+      "name": "Actuator Retention Circlip",
+      "subassembly": "B: Wax Thermal Cartridge",
+      "material": "Spring-tempered 301 stainless steel",
+      "tool": "Internal snap-ring pliers",
+      "unitCostUsd": 0.45,
+      "torqueNm": 0,
+      "installedPos": [
+        0.004,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.225,
+        0.062,
+        0.0
+      ],
+      "trayPos": [
+        0.22,
+        0.906,
+        -2.62
+      ],
+      "trayLocalPos": [
+        0.22,
+        0.002,
+        -0.14
+      ],
+      "trayRot": [
+        0.0,
+        0.0,
+        1.5708
+      ],
+      "triangles": 412
+    },
+    "part_09": {
+      "id": "part_09",
+      "idx": 9,
+      "name": "Air-Bleed Jiggle-Pin Check Valve",
+      "subassembly": "B: Wax Thermal Cartridge",
+      "material": "Stamped 304 stainless steel",
+      "tool": "Needle-nose tweezers + staking punch",
+      "unitCostUsd": 0.75,
+      "torqueNm": 0,
+      "installedPos": [
+        0.018,
+        0.024,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.335,
+        0.068,
+        0.0
+      ],
+      "trayPos": [
+        0.3,
+        0.91,
+        -2.62
+      ],
+      "trayLocalPos": [
+        0.3,
+        0.006,
+        -0.14
+      ],
+      "trayRot": [
+        0.0,
+        0.4363,
+        0.0
+      ],
+      "triangles": 448
+    },
+    "part_10": {
+      "id": "part_10",
+      "idx": 10,
+      "name": "Primary Dual-Action Valve Spool",
+      "subassembly": "C: Spool & Fail-Safe",
+      "material": "Precision-turned 316L stainless steel",
+      "tool": "0.05 mm feeler gauge + hand slide",
+      "unitCostUsd": 8.6,
+      "torqueNm": 0,
+      "installedPos": [
+        0.014,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.34,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        -0.04,
+        0.925,
+        -2.47
+      ],
+      "trayLocalPos": [
+        -0.04,
+        0.021,
+        0.01
+      ],
+      "trayRot": [
+        0.0,
+        0.0,
+        1.5708
+      ],
+      "triangles": 1736
+    },
+    "part_11": {
+      "id": "part_11",
+      "idx": 11,
+      "name": "Radiator Port Face Seal Ring",
+      "subassembly": "C: Spool & Fail-Safe",
+      "material": "Molded peroxide-cured EPDM (70 Shore A)",
+      "tool": "Non-marring nylon O-ring pick",
+      "unitCostUsd": 1.35,
+      "torqueNm": 0,
+      "installedPos": [
+        0.034,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.39,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        0.06,
+        0.909,
+        -2.47
+      ],
+      "trayLocalPos": [
+        0.06,
+        0.005,
+        0.01
+      ],
+      "trayRot": [
+        0.0,
+        0.0,
+        1.5708
+      ],
+      "triangles": 2240
+    },
+    "part_12": {
+      "id": "part_12",
+      "idx": 12,
+      "name": "Primary Calibrated Return Spring",
+      "subassembly": "C: Spool & Fail-Safe",
+      "material": "Shot-peened 302 stainless steel helical spring",
+      "tool": "Bench spring compressor fork",
+      "unitCostUsd": 2.25,
+      "torqueNm": 0,
+      "installedPos": [
+        0.048,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.455,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        0.16,
+        0.928,
+        -2.47
+      ],
+      "trayLocalPos": [
+        0.16,
+        0.024,
+        0.01
+      ],
+      "trayRot": [
+        0.0,
+        0.2094,
+        0.0
+      ],
+      "triangles": 6184
+    },
+    "part_13": {
+      "id": "part_13",
+      "idx": 13,
+      "name": "Fail-Safe Over-Pressure Relief Disc",
+      "subassembly": "C: Spool & Fail-Safe",
+      "material": "Stamped 304 stainless steel",
+      "tool": "Alignment mandrel + hand placement",
+      "unitCostUsd": 1.9,
+      "torqueNm": 0,
+      "installedPos": [
+        0.036,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.515,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        0.26,
+        0.908,
+        -2.47
+      ],
+      "trayLocalPos": [
+        0.26,
+        0.004,
+        0.01
+      ],
+      "trayRot": [
+        0.0,
+        0.0,
+        1.5708
+      ],
+      "triangles": 1176
+    },
+    "part_14": {
+      "id": "part_14",
+      "idx": 14,
+      "name": "Fail-Safe Relief Wave Spring",
+      "subassembly": "C: Spool & Fail-Safe",
+      "material": "17-7PH stainless steel conical wave spring",
+      "tool": "Centering pin snap-fit",
+      "unitCostUsd": 1.4,
+      "torqueNm": 0,
+      "installedPos": [
+        0.044,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.56,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        0.35,
+        0.911,
+        -2.47
+      ],
+      "trayLocalPos": [
+        0.35,
+        0.007,
+        0.01
+      ],
+      "trayRot": [
+        0.0,
+        0.0,
+        1.5708
+      ],
+      "triangles": 2880
+    },
+    "part_15": {
+      "id": "part_15",
+      "idx": 15,
+      "name": "Housing Main Cover O-Ring",
+      "subassembly": "D: Cover & Fastening",
+      "material": "Peroxide-cured EPDM AS568-136 static O-ring",
+      "tool": "Nylon O-ring pick + glycol lube",
+      "unitCostUsd": 1.1,
+      "torqueNm": 0,
+      "installedPos": [
+        0.052,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.605,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        0.02,
+        0.908,
+        -2.34
+      ],
+      "trayLocalPos": [
+        0.02,
+        0.004,
+        0.14
+      ],
+      "trayRot": [
+        0.0,
+        0.0,
+        1.5708
+      ],
+      "triangles": 2304
+    },
+    "part_16": {
+      "id": "part_16",
+      "idx": 16,
+      "name": "Radiator Outlet Dome End Cap",
+      "subassembly": "D: Cover & Fastening",
+      "material": "CNC-milled 6061-T6 aluminum, 19 mm beaded neck",
+      "tool": "Alignment dowel + hand seat",
+      "unitCostUsd": 12.4,
+      "torqueNm": 0,
+      "installedPos": [
+        0.055,
+        0.0,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.665,
+        0.0,
+        0.0
+      ],
+      "trayPos": [
+        0.16,
+        0.958,
+        -2.34
+      ],
+      "trayLocalPos": [
+        0.16,
+        0.054,
+        0.14
+      ],
+      "trayRot": [
+        0.0,
+        -0.3142,
+        0.0
+      ],
+      "triangles": 2064
+    },
+    "part_17": {
+      "id": "part_17",
+      "idx": 17,
+      "name": "Cover Flange Bolt #1 (0-Deg Boss)",
+      "subassembly": "D: Cover & Fastening",
+      "material": "A4-80 stainless steel M6x25 SHCS + captive washer",
+      "tool": "1/4-inch click torque wrench (5 mm hex)",
+      "unitCostUsd": 0.65,
+      "torqueNm": 10,
+      "installedPos": [
+        0.068,
+        0.054,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.765,
+        0.024,
+        0.0
+      ],
+      "trayPos": [
+        0.29,
+        0.914,
+        -2.36
+      ],
+      "trayLocalPos": [
+        0.29,
+        0.01,
+        0.12
+      ],
+      "trayRot": [
+        0.0,
+        0.1745,
+        0.0
+      ],
+      "triangles": 2036
+    },
+    "part_18": {
+      "id": "part_18",
+      "idx": 18,
+      "name": "Cover Flange Bolt #2 (120-Deg Boss)",
+      "subassembly": "D: Cover & Fastening",
+      "material": "A4-80 stainless steel M6x25 SHCS + captive washer",
+      "tool": "1/4-inch click torque wrench (5 mm hex)",
+      "unitCostUsd": 0.65,
+      "torqueNm": 10,
+      "installedPos": [
+        0.068,
+        -0.027,
+        0.04677
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.765,
+        -0.012,
+        0.022
+      ],
+      "trayPos": [
+        0.33,
+        0.914,
+        -2.33
+      ],
+      "trayLocalPos": [
+        0.33,
+        0.01,
+        0.15
+      ],
+      "trayRot": [
+        0.0,
+        0.1745,
+        0.0
+      ],
+      "triangles": 2036
+    },
+    "part_19": {
+      "id": "part_19",
+      "idx": 19,
+      "name": "Cover Flange Bolt #3 (240-Deg Boss)",
+      "subassembly": "D: Cover & Fastening",
+      "material": "A4-80 stainless steel M6x25 SHCS + captive washer",
+      "tool": "1/4-inch click torque wrench (5 mm hex)",
+      "unitCostUsd": 0.65,
+      "torqueNm": 10,
+      "installedPos": [
+        0.068,
+        -0.027,
+        -0.04677
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.765,
+        -0.012,
+        -0.022
+      ],
+      "trayPos": [
+        0.37,
+        0.914,
+        -2.36
+      ],
+      "trayLocalPos": [
+        0.37,
+        0.01,
+        0.12
+      ],
+      "trayRot": [
+        0.0,
+        0.1745,
+        0.0
+      ],
+      "triangles": 2036
+    },
+    "part_20": {
+      "id": "part_20",
+      "idx": 20,
+      "name": "Diagnostic Temp-Sensor Port Plug",
+      "subassembly": "D: Cover & Fastening",
+      "material": "C36000 brass M12x1.5 hex plug + EPDM Dowty seal",
+      "tool": "17 mm crowfoot torque wrench",
+      "unitCostUsd": 1.85,
+      "torqueNm": 18,
+      "installedPos": [
+        0.008,
+        0.056,
+        0.0
+      ],
+      "installedRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "explodedOffset": [
+        0.0,
+        0.115,
+        0.0
+      ],
+      "trayPos": [
+        -0.34,
+        0.92,
+        -2.62
+      ],
+      "trayLocalPos": [
+        -0.34,
+        0.016,
+        -0.14
+      ],
+      "trayRot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "triangles": 1428
+    }
+  },
+  "totalTriangles": 41256
+}

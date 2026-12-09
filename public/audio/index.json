@@ -1,0 +1,293 @@
+{
+  "m_opening": {
+    "file": "m_opening.mp3",
+    "kind": "music",
+    "durationSec": 55.0,
+    "lufs": -14.9,
+    "truePeakDbtp": -2.1,
+    "bytes": 1321630
+  },
+  "m_workshop": {
+    "file": "m_workshop.mp3",
+    "kind": "music",
+    "durationSec": 65.0,
+    "lufs": -14.9,
+    "truePeakDbtp": -2.9,
+    "bytes": 1561747,
+    "loop": true
+  },
+  "a_garage_night": {
+    "file": "a_garage_night.mp3",
+    "kind": "ambience",
+    "durationSec": 18.0,
+    "lufs": -26.0,
+    "truePeakDbtp": -13.7,
+    "bytes": 289270,
+    "loop": true
+  },
+  "a_garage_morning": {
+    "file": "a_garage_morning.mp3",
+    "kind": "ambience",
+    "durationSec": 18.0,
+    "lufs": -26.0,
+    "truePeakDbtp": -12.1,
+    "bytes": 289270,
+    "loop": true
+  },
+  "sfx_metal_pick": {
+    "file": "sfx_metal_pick.mp3",
+    "kind": "sfx",
+    "durationSec": 0.45,
+    "lufs": -25.4,
+    "truePeakDbtp": -2.2,
+    "bytes": 8402
+  },
+  "sfx_metal_fit": {
+    "file": "sfx_metal_fit.mp3",
+    "kind": "sfx",
+    "durationSec": 0.66,
+    "lufs": -27.4,
+    "truePeakDbtp": -2.4,
+    "bytes": 11745
+  },
+  "sfx_brass_thread": {
+    "file": "sfx_brass_thread.mp3",
+    "kind": "sfx",
+    "durationSec": 0.86,
+    "lufs": -21.6,
+    "truePeakDbtp": -1.7,
+    "bytes": 14671
+  },
+  "sfx_oring_seat": {
+    "file": "sfx_oring_seat.mp3",
+    "kind": "sfx",
+    "durationSec": 0.42,
+    "lufs": -29.5,
+    "truePeakDbtp": -2.6,
+    "bytes": 7984
+  },
+  "sfx_spring_click": {
+    "file": "sfx_spring_click.mp3",
+    "kind": "sfx",
+    "durationSec": 0.58,
+    "lufs": -28.1,
+    "truePeakDbtp": -2.2,
+    "bytes": 10492
+  },
+  "sfx_ratchet": {
+    "file": "sfx_ratchet.mp3",
+    "kind": "sfx",
+    "durationSec": 1.08,
+    "lufs": -19.7,
+    "truePeakDbtp": -2.1,
+    "bytes": 18433
+  },
+  "sfx_torque_click": {
+    "file": "sfx_torque_click.mp3",
+    "kind": "sfx",
+    "durationSec": 0.42,
+    "lufs": -21.0,
+    "truePeakDbtp": -2.1,
+    "bytes": 7984
+  },
+  "sfx_dyno_run": {
+    "file": "sfx_dyno_run.mp3",
+    "kind": "sfx",
+    "durationSec": 3.13,
+    "lufs": -17.0,
+    "truePeakDbtp": -5.1,
+    "bytes": 51034
+  },
+  "sfx_eureka": {
+    "file": "sfx_eureka.mp3",
+    "kind": "sfx",
+    "durationSec": 3.52,
+    "lufs": -10.5,
+    "truePeakDbtp": -2.0,
+    "bytes": 57303
+  },
+  "sfx_box_pack": {
+    "file": "sfx_box_pack.mp3",
+    "kind": "sfx",
+    "durationSec": 1.25,
+    "lufs": -13.9,
+    "truePeakDbtp": -2.4,
+    "bytes": 20941
+  },
+  "sfx_lamp_switch": {
+    "file": "sfx_lamp_switch.mp3",
+    "kind": "sfx",
+    "durationSec": 0.47,
+    "lufs": -26.6,
+    "truePeakDbtp": -2.0,
+    "bytes": 8402
+  },
+  "sfx_door_sleep": {
+    "file": "sfx_door_sleep.mp3",
+    "kind": "sfx",
+    "durationSec": 1.27,
+    "lufs": -24.7,
+    "truePeakDbtp": -2.2,
+    "bytes": 21358
+  },
+  "sfx_phone_ring": {
+    "file": "sfx_phone_ring.mp3",
+    "kind": "sfx",
+    "durationSec": 2.46,
+    "lufs": -10.7,
+    "truePeakDbtp": -1.4,
+    "bytes": 40585
+  },
+  "sfx_phone_pickup": {
+    "file": "sfx_phone_pickup.mp3",
+    "kind": "sfx",
+    "durationSec": 0.6,
+    "lufs": -23.3,
+    "truePeakDbtp": -2.4,
+    "bytes": 10492
+  },
+  "sfx_phone_hangup": {
+    "file": "sfx_phone_hangup.mp3",
+    "kind": "sfx",
+    "durationSec": 0.42,
+    "lufs": -22.4,
+    "truePeakDbtp": -2.4,
+    "bytes": 7984
+  },
+  "sfx_order_chime": {
+    "file": "sfx_order_chime.mp3",
+    "kind": "sfx",
+    "durationSec": 1.16,
+    "lufs": -21.5,
+    "truePeakDbtp": -7.6,
+    "bytes": 19687
+  },
+  "sfx_ui_click": {
+    "file": "sfx_ui_click.mp3",
+    "kind": "sfx",
+    "durationSec": 0.42,
+    "lufs": -23.1,
+    "truePeakDbtp": -2.0,
+    "bytes": 7984
+  },
+  "v_intro_1": {
+    "file": "v_intro_1.mp3",
+    "kind": "voice",
+    "durationSec": 11.7,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.1,
+    "bytes": 141418,
+    "voice": "narrator",
+    "text": "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep."
+  },
+  "v_intro_2": {
+    "file": "v_intro_2.mp3",
+    "kind": "voice",
+    "durationSec": 14.12,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.0,
+    "bytes": 170257,
+    "voice": "narrator",
+    "text": "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82."
+  },
+  "v_sub_b": {
+    "file": "v_sub_b.mp3",
+    "kind": "voice",
+    "durationSec": 9.08,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.2,
+    "bytes": 109758,
+    "voice": "narrator",
+    "text": "Housing seated and ports sealed. Now press the brass wax thermal cartridge. Copper-blended paraffin does the work no computer needs to touch."
+  },
+  "v_sub_c": {
+    "file": "v_sub_c.mp3",
+    "kind": "voice",
+    "durationSec": 8.74,
+    "lufs": -16.0,
+    "truePeakDbtp": -2.3,
+    "bytes": 105683,
+    "voice": "narrator",
+    "text": "Core locked. Next, the 316L stainless spool, calibrated thirty-newton return spring, and the mechanical fail-safe relief disc."
+  },
+  "v_sub_d": {
+    "file": "v_sub_d.mp3",
+    "kind": "voice",
+    "durationSec": 7.5,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
+    "bytes": 90950,
+    "voice": "narrator",
+    "text": "Seal the dome cap and torque all three stainless bolts to spec. Precision here is the difference between a prototype and a leak."
+  },
+  "v_eureka": {
+    "file": "v_eureka.mp3",
+    "kind": "voice",
+    "durationSec": 10.55,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.3,
+    "bytes": 127312,
+    "voice": "narrator",
+    "text": "Eighty-two degrees. The wax strokes clean, the bypass seals shut, and cold-start fuel loss drops thirteen percent on the first run. It works. It actually works."
+  },
+  "v_ship": {
+    "file": "v_ship.mp3",
+    "kind": "voice",
+    "durationSec": 10.53,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.3,
+    "bytes": 126999,
+    "voice": "narrator",
+    "text": "Pack the prototype in foam, seal the box, and drop it for overnight courier to Meridian Auto in Detroit. Then get some sleep. Tomorrow changes everything."
+  },
+  "v_morning_ring": {
+    "file": "v_morning_ring.mp3",
+    "kind": "voice",
+    "durationSec": 7.78,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.4,
+    "bytes": 94084,
+    "voice": "narrator",
+    "text": "Six-forty in the morning. Nobody calls a garage phone at dawn unless the dyno numbers made someone spill their coffee. Answer it."
+  },
+  "v_after_call": {
+    "file": "v_after_call.mp3",
+    "kind": "voice",
+    "durationSec": 14.65,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.2,
+    "bytes": 176527,
+    "voice": "narrator",
+    "text": "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor."
+  },
+  "v_call_meridian_1": {
+    "file": "v_call_meridian_1.mp3",
+    "kind": "voice",
+    "durationSec": 11.46,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.4,
+    "bytes": 138284,
+    "voice": "meridian",
+    "text": "Hello? Is this the engineer who overnighted the ThermoLock-82 valve to Meridian Auto in Detroit? This is Arthur Vance, Director of Powertrain Procurement."
+  },
+  "v_call_meridian_2": {
+    "file": "v_call_meridian_2.mp3",
+    "kind": "voice",
+    "durationSec": 14.98,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.3,
+    "bytes": 180602,
+    "voice": "meridian",
+    "text": "Our cold-chamber test engineers ran your sample twice because they didn't believe the first printout. Zero bypass leak below eighty-two degrees, and thirty-six percent faster warm-up. No wiring harness, no ECU reflash."
+  },
+  "v_call_meridian_3": {
+    "file": "v_call_meridian_3.mp3",
+    "kind": "voice",
+    "durationSec": 19.1,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.4,
+    "bytes": 230130,
+    "voice": "meridian",
+    "text": "I want twelve hand-built pilot units on my test fleet in five days. One hundred forty-five dollars a unit, Net-30 terms, one thousand seven hundred forty dollars total. Pass our pilot run, and we talk about a three-hundred-unit monthly contract. Can you build them?"
+  }
+}

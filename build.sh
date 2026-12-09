@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Build dist/: inline sim.js and runtime asset manifest into game.html, bundle self-contained Three.js vendor files, and copy concept/assets/audio.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+rm -rf dist
+mkdir -p dist/vendor/draco dist/concept dist/assets dist/audio .cache/three
+
+# Fetch and cache Three.js r128 + GLTFLoader + DRACOLoader locally so dist/ has zero external CDN dependencies at runtime
+fetch_cached() {
+  local name="$1"
+  local url="$2"
+  local dest="$3"
+  if [ ! -s ".cache/three/$name" ]; then
+    curl -fsSL "$url" -o ".cache/three/$name"
+  fi
+  cp ".cache/three/$name" "$dest"
+}
+
+fetch_cached "three.min.js" "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" "dist/vendor/three.min.js"
+fetch_cached "GLTFLoader.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js" "dist/vendor/GLTFLoader.js"
+fetch_cached "DRACOLoader.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js" "dist/vendor/DRACOLoader.js"
+fetch_cached "draco_wasm_wrapper.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/draco_wasm_wrapper.js" "dist/vendor/draco/draco_wasm_wrapper.js"
+fetch_cached "draco_decoder.wasm" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/draco_decoder.wasm" "dist/vendor/draco/draco_decoder.wasm"
+
+# Copy concept art, Blender GLB assets, and ElevenLabs audio if present
+[ -d concept ] && cp -r concept/. dist/concept/
+[ -d assets ] && cp -r assets/. dist/assets/
+[ -d public ] && cp -r public/. dist/
+
+TAG="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
+TAG="$TAG" python3 -c '
+import glob, json, os
+
+src = open("game.html", encoding="utf-8").read()
+sim = open("sim.js", encoding="utf-8").read()
+for marker in ("/*SIM*/", "/*ASSET_MANIFEST*/", "/*BUILD*/"):
+    assert marker in src, f"Missing marker: {marker}"
+
+glbs = sorted(os.path.relpath(p, "dist").replace("\\", "/") for p in glob.glob("dist/assets/**/*.glb", recursive=True))
+audio = sorted(os.path.relpath(p, "dist").replace("\\", "/") for p in glob.glob("dist/audio/**/*.*", recursive=True))
+concept = sorted(os.path.relpath(p, "dist").replace("\\", "/") for p in glob.glob("dist/concept/*.*"))
+thermolock_spec = json.load(open("dist/assets/thermolock82.json", encoding="utf-8")) if os.path.exists("dist/assets/thermolock82.json") else None
+garage_manifest = json.load(open("dist/assets/garage_manifest.json", encoding="utf-8")) if os.path.exists("dist/assets/garage_manifest.json") else None
+manifest = {
+    "glbs": glbs,
+    "audio": audio,
+    "concept": concept,
+    "thermolockSpec": thermolock_spec,
+    "garageManifest": garage_manifest,
+}
+
+out = (
+    src.replace("/*SIM*/", sim)
+       .replace("/*ASSET_MANIFEST*/", json.dumps(manifest, separators=(",", ":")))
+       .replace("/*BUILD*/", os.environ["TAG"])
+)
+open("dist/index.html", "w", encoding="utf-8").write(out)
+'
+
+# Enforce zero em dashes and American English spelling
+if grep -rl "—" dist/index.html sim.js game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+  echo "EM DASH FOUND" >&2
+  exit 1
+fi
+
+BRIT='colour|centre|\bgrey\b|defence|behaviour|favour|armour|travelled|cancelled|organis(e|ing|ation)|realis(e|ing)|analys(e|ing)\b|licence|neighbour|honour'
+if grep -rniIE "$BRIT" sim.js game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+  echo "BRITISH SPELLING FOUND" >&2
+  exit 1
+fi
+
+echo "built dist/ ($(du -sh dist | cut -f1))"

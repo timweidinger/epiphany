@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "epiphany",
+  "compatibility_date": "2026-12-09",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "epiphany.timweidinger.com", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "dist"
+  }
+}

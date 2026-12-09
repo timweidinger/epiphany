@@ -1,0 +1,3611 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Epiphany | Garage to Tier-1 Automotive Manufacturing</title>
+<meta name="description" content="First-person hyper-realistic mechanical engineering and factory scaling simulator. Hand-assemble the 20-part ThermoLock-82 in your night garage and scale into a Tier-1 OEM supplier.">
+<meta name="theme-color" content="#0c1015">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2310151c'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%23e6a23c' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%23e6a23c'/%3E%3Cpath d='M32 6v8M32 50v8M6 32h8M50 32h8' stroke='%23e6a23c' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #0a0e13;
+  --panel: rgba(13, 18, 24, 0.90);
+  --panel-solid: #11171f;
+  --panel-alt: #161e28;
+  --line: rgba(186, 204, 224, 0.16);
+  --line-amber: rgba(230, 162, 60, 0.42);
+  --line-emerald: rgba(56, 201, 138, 0.44);
+  --ink: #eef2f6;
+  --ink-soft: #b2becb;
+  --ink-dim: #798798;
+  --amber: #e6a23c;
+  --amber-hi: #f7c774;
+  --emerald: #38c98a;
+  --cyan: #57bce8;
+  --danger: #e05a4f;
+  --font-ui: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(230, 162, 60, 0.48) rgba(12, 16, 22, 0.88);
+}
+
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: rgba(10, 14, 19, 0.9); border-radius: 99px; }
+*::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(230, 162, 60, 0.65), rgba(168, 112, 34, 0.65));
+  border-radius: 99px;
+  border: 1px solid rgba(10, 14, 19, 0.8);
+}
+*::-webkit-scrollbar-thumb:hover { background: rgba(247, 199, 116, 0.82); }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.45 var(--font-ui);
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+button { font: inherit; color: inherit; cursor: pointer; }
+.hidden { display: none !important; }
+
+#canvasWrap {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+#canvasWrap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* Title Screen */
+#titleScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 28px 36px;
+  background:
+    radial-gradient(circle at 62% 48%, rgba(230, 162, 60, 0.14), rgba(8, 11, 16, 0.82) 66%),
+    linear-gradient(90deg, rgba(8, 11, 16, 0.92) 0%, rgba(8, 11, 16, 0.56) 52%, rgba(8, 11, 16, 0.72) 100%),
+    url("concept/hero_garage.jpg") center / cover no-repeat;
+  transition: opacity 0.65s ease;
+}
+#titleScreen.fadeOut { opacity: 0; pointer-events: none; }
+
+.titleTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.brandPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(14, 19, 26, 0.78);
+  border: 1px solid var(--line-amber);
+  font: 600 11px/1 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--amber-hi);
+}
+.brandDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 10px var(--amber);
+}
+.buildTag {
+  font: 500 11px/1 var(--font-mono);
+  color: var(--ink-dim);
+  letter-spacing: 0.08em;
+}
+
+.titleHero {
+  max-width: 600px;
+  margin: auto 0;
+}
+.titleHero h1 {
+  margin: 0 0 12px;
+  font-size: clamp(42px, 7vw, 76px);
+  font-weight: 800;
+  line-height: 0.96;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, #fff8eb 0%, #f0c272 62%, #b67a29 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.65));
+}
+.titleLead {
+  margin: 0 0 22px;
+  font-size: clamp(14px, 1.8vw, 17px);
+  color: #dce4ee;
+  max-width: 520px;
+  line-height: 1.55;
+}
+.titleActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.btnPrimary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 10px;
+  border: 1px solid rgba(247, 199, 116, 0.72);
+  background: linear-gradient(180deg, #e9a944 0%, #bc7d1e 100%);
+  color: #130e06;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  box-shadow: 0 8px 24px rgba(230, 162, 60, 0.28);
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.btnPrimary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.btnPrimary:active { transform: translateY(0); }
+.btnPrimary:disabled { opacity: 0.42; cursor: not-allowed; filter: none; transform: none; }
+
+.btnGhost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(16, 22, 30, 0.82);
+  color: var(--ink);
+  font-weight: 600;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.btnGhost:hover { border-color: var(--line-amber); background: rgba(24, 32, 43, 0.92); }
+.btnGhost:disabled { opacity: 0.4; cursor: not-allowed; }
+.btnEmerald {
+  border-color: var(--line-emerald);
+  background: linear-gradient(180deg, #3bd190 0%, #239562 100%);
+  color: #06170f;
+  font-weight: 700;
+}
+
+.titleMetaGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 620px;
+}
+.metaCard {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(12, 16, 22, 0.76);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(8px);
+}
+.metaCard b {
+  display: block;
+  font: 700 12px/1.2 var(--font-mono);
+  color: var(--amber-hi);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 3px;
+}
+.metaCard span { font-size: 12px; color: var(--ink-soft); }
+
+/* In-Game HUD */
+#hud {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+}
+#hud button, #hud .interactive { pointer-events: auto; }
+
+.topBar {
+  position: fixed;
+  top: 12px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  pointer-events: none;
+}
+.hudGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  pointer-events: auto;
+}
+.hudPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.hudPill .lbl {
+  font: 600 10px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--ink-dim);
+}
+.hudPill .val {
+  font: 700 13px/1 var(--font-mono);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.hudPill.amber .val { color: var(--amber-hi); }
+.hudPill.emerald .val { color: var(--emerald); }
+
+.objectiveCard {
+  max-width: 420px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line-amber);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+.objectiveCard .objLabel {
+  font: 700 10px/1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber);
+  margin-bottom: 3px;
+}
+.objectiveCard .objText {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.quickNav {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 5px;
+  justify-content: flex-end;
+  align-items: center;
+}
+.navBtn {
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink-soft);
+  font: 600 11px/1 var(--font-ui);
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+  transition: all 0.15s ease;
+}
+.navBtn:hover { border-color: var(--line-amber); color: var(--ink); }
+.navBtn.active { border-color: var(--amber); color: var(--amber-hi); background: rgba(45, 34, 18, 0.85); }
+.navBtn.alert {
+  border-color: var(--amber);
+  color: #161006;
+  background: linear-gradient(180deg, #f3bc59, #d58e28);
+  animation: pulseBtn 1.2s ease-in-out infinite;
+}
+@keyframes pulseBtn {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(230, 162, 60, 0.55); }
+  50% { box-shadow: 0 0 0 8px rgba(230, 162, 60, 0); }
+}
+
+/* Crosshair & Interaction Prompt */
+#crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 245, 224, 0.88);
+  background: rgba(230, 162, 60, 0.35);
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.8);
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+#crosshair.hot {
+  transform: scale(1.45);
+  border-color: var(--amber-hi);
+  background: rgba(230, 162, 60, 0.72);
+}
+
+#interactPrompt {
+  position: fixed;
+  top: calc(50% + 22px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(12, 17, 23, 0.90);
+  border: 1px solid var(--line-amber);
+  color: var(--ink);
+  font: 600 12px/1.1 var(--font-mono);
+  letter-spacing: 0.04em;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+}
+#interactPrompt kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  margin-right: 6px;
+  border-radius: 5px;
+  background: rgba(230, 162, 60, 0.22);
+  border: 1px solid var(--line-amber);
+  color: var(--amber-hi);
+}
+
+/* Subtitle Bar */
+#subtitleBar {
+  position: fixed;
+  bottom: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(680px, calc(100vw - 32px));
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: rgba(9, 13, 18, 0.90);
+  border: 1px solid var(--line);
+  text-align: center;
+  font-size: 14px;
+  color: #f4efe4;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  z-index: 25;
+}
+#subtitleBar .subSpeaker {
+  display: block;
+  font: 700 10px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--amber-hi);
+  margin-bottom: 4px;
+}
+
+/* Workbench Assembly Panel */
+#benchPanel {
+  position: fixed;
+  top: 56px;
+  right: 14px;
+  bottom: 14px;
+  width: min(340px, calc(100vw - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line-amber);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  overflow-y: auto;
+  pointer-events: auto;
+  z-index: 18;
+}
+.panelHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.panelHead h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.subTabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.subChip {
+  padding: 5px 4px;
+  border-radius: 8px;
+  text-align: center;
+  font: 700 10px/1.15 var(--font-mono);
+  border: 1px solid var(--line);
+  background: rgba(20, 27, 36, 0.72);
+  color: var(--ink-dim);
+}
+.subChip.active { border-color: var(--amber); color: var(--amber-hi); background: rgba(46, 35, 18, 0.78); }
+.subChip.done { border-color: var(--line-emerald); color: var(--emerald); background: rgba(16, 42, 31, 0.72); }
+
+.specCard {
+  padding: 12px;
+  border-radius: 11px;
+  background: rgba(18, 24, 32, 0.92);
+  border: 1px solid var(--line);
+}
+.specCard .partIdx {
+  font: 700 11px/1 var(--font-mono);
+  color: var(--amber-hi);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.specCard .partName {
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.specRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.specRow span { font: 600 10px/1 var(--font-mono); text-transform: uppercase; color: var(--ink-dim); letter-spacing: 0.08em; }
+.specRow strong { font-size: 12px; font-weight: 500; color: #dbe5f0; }
+
+/* Torque Gauge */
+#torqueBox {
+  padding: 12px;
+  border-radius: 11px;
+  background: rgba(27, 22, 14, 0.95);
+  border: 1px solid var(--amber);
+}
+.torqueBarTrack {
+  position: relative;
+  height: 22px;
+  border-radius: 8px;
+  background: #0d1218;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  margin: 8px 0;
+}
+.torqueZone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 72%;
+  width: 16%;
+  background: rgba(56, 201, 138, 0.35);
+  border-left: 1px solid var(--emerald);
+  border-right: 1px solid var(--emerald);
+}
+.torqueNeedle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--amber-hi);
+  box-shadow: 0 0 10px var(--amber);
+  left: 0%;
+}
+.partChecklist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 170px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.partRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  background: rgba(16, 21, 28, 0.65);
+  border: 1px solid transparent;
+  color: var(--ink-dim);
+}
+.partRow.done { color: var(--emerald); border-color: rgba(56, 201, 138, 0.22); }
+.partRow.next { color: var(--amber-hi); border-color: var(--line-amber); background: rgba(45, 34, 18, 0.68); font-weight: 600; }
+
+/* Dyno & Shipping & Phone Panels */
+.stationPanel {
+  position: fixed;
+  top: 56px;
+  right: 14px;
+  width: min(360px, calc(100vw - 28px));
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line-amber);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.58);
+  pointer-events: auto;
+  z-index: 19;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.kpiTile {
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(16, 22, 30, 0.92);
+  border: 1px solid var(--line);
+}
+.kpiTile span {
+  display: block;
+  font: 600 10px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-dim);
+  margin-bottom: 4px;
+}
+.kpiTile b {
+  font: 700 18px/1.1 var(--font-mono);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.kpiTile.green b { color: var(--emerald); }
+.kpiTile.amber b { color: var(--amber-hi); }
+
+.eurekaBanner {
+  margin: 10px 0;
+  padding: 12px;
+  border-radius: 11px;
+  background: radial-gradient(circle at top right, rgba(230, 162, 60, 0.24), rgba(16, 40, 29, 0.92));
+  border: 1px solid var(--emerald);
+}
+.eurekaBanner h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  color: var(--amber-hi);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.eurekaMetrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font: 700 11px/1.2 var(--font-mono);
+  color: var(--emerald);
+}
+
+.slipCard {
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: #ece5d5;
+  color: #16181c;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  margin: 10px 0;
+}
+.slipCard hr { border: 0; border-top: 1px dashed #666; margin: 7px 0; }
+
+/* Factory Business Console Modal */
+#factoryModal {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 9, 13, 0.74);
+  backdrop-filter: blur(8px);
+}
+.consoleShell {
+  width: min(1060px, 100%);
+  height: min(700px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: #0e141b;
+  border: 1px solid var(--line-amber);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+}
+.consoleTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  background: #131b24;
+  border-bottom: 1px solid var(--line);
+}
+.consoleTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 18px;
+  background: #101720;
+  border-bottom: 1px solid var(--line);
+}
+.tabBtn {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(18, 25, 34, 0.9);
+  color: var(--ink-soft);
+  font-weight: 600;
+  font-size: 12px;
+}
+.tabBtn.active {
+  border-color: var(--amber);
+  background: rgba(54, 40, 18, 0.85);
+  color: var(--amber-hi);
+}
+.consoleBody {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 18px;
+}
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.card {
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: #141c26;
+  border: 1px solid var(--line);
+}
+.card.highlight { border-color: var(--line-amber); }
+.card.done { border-color: var(--line-emerald); }
+.card h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.card p { margin: 0 0 8px; font-size: 12px; color: var(--ink-soft); }
+.rowBetween {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tag {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 600 10px/1.1 var(--font-mono);
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+}
+.tag.amber { border-color: var(--line-amber); color: var(--amber-hi); }
+.tag.green { border-color: var(--line-emerald); color: var(--emerald); }
+.tag.cyan { border-color: rgba(87, 188, 232, 0.45); color: var(--cyan); }
+
+.progressBar {
+  height: 8px;
+  border-radius: 99px;
+  background: #0b0f15;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  margin: 8px 0;
+}
+.progressFill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--amber), var(--emerald));
+  transition: width 0.25s ease;
+}
+
+/* Sleep Transition Fade */
+#sleepCurtain {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #05070a;
+  color: var(--amber-hi);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+}
+#sleepCurtain.show { opacity: 1; pointer-events: auto; }
+#sleepCurtain h2 { margin: 0; font-size: 26px; letter-spacing: 0.14em; text-transform: uppercase; }
+#sleepCurtain p { margin: 0; color: var(--ink-soft); font-size: 14px; }
+
+/* Mobile / Touch Controls */
+#touchControls {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: none;
+  justify-content: space-between;
+  align-items: flex-end;
+  pointer-events: none;
+  z-index: 16;
+}
+.dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 42px);
+  grid-template-rows: repeat(2, 42px);
+  gap: 5px;
+  pointer-events: auto;
+}
+.touchBtn {
+  border-radius: 10px;
+  border: 1px solid var(--line-amber);
+  background: rgba(14, 19, 26, 0.78);
+  color: var(--amber-hi);
+  font: 700 13px/1 var(--font-mono);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.touchBtn:active { background: rgba(230, 162, 60, 0.3); }
+
+/* Controls hint */
+#controlsHint {
+  position: fixed;
+  left: 14px;
+  bottom: 12px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  background: rgba(11, 15, 21, 0.76);
+  border: 1px solid var(--line);
+  font: 500 11px/1.2 var(--font-mono);
+  color: var(--ink-dim);
+  z-index: 14;
+}
+
+/* Responsive Phone Landscape (844x390) & Compact Screens */
+@media (max-width: 920px), (max-height: 460px) {
+  #titleScreen { padding: 14px 18px; }
+  .titleHero h1 { font-size: 36px; margin-bottom: 6px; }
+  .titleLead { font-size: 12px; margin-bottom: 12px; }
+  .titleMetaGrid { gap: 6px; }
+  .metaCard { padding: 6px 8px; }
+  .metaCard span { display: none; }
+  .topBar { top: 6px; left: 8px; right: 8px; gap: 6px; }
+  .hudPill { padding: 4px 8px; gap: 5px; }
+  .hudPill .val { font-size: 11px; }
+  .objectiveCard { padding: 5px 10px; max-width: 260px; }
+  .objectiveCard .objText { font-size: 11px; }
+  .navBtn { padding: 5px 8px; font-size: 11px; }
+  #benchPanel, .stationPanel {
+    top: 48px;
+    right: 8px;
+    bottom: 8px;
+    width: min(300px, calc(100vw - 16px));
+    padding: 10px;
+  }
+  .grid2, .grid3 { grid-template-columns: 1fr; }
+  .consoleShell { height: calc(100vh - 16px); }
+  #controlsHint { display: none; }
+  #touchControls { display: flex; }
+}
+</style>
+</head>
+<body>
+
+<div id="canvasWrap"></div>
+
+<!-- Title Screen -->
+<div id="titleScreen">
+  <div class="titleTop">
+    <div class="brandPill"><span class="brandDot"></span> Act 1 | Home Garage to Tier-1 OEM</div>
+    <div class="buildTag">EPIPHANY BUILD /*BUILD*/</div>
+  </div>
+  <div class="titleHero">
+    <h1>EPIPHANY</h1>
+    <p class="titleLead">Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, win Detroit, and scale into a global automotive factory.</p>
+    <div class="titleActions">
+      <button id="btnStart" class="btnPrimary" type="button">Enter the Garage</button>
+      <button id="btnContinue" class="btnGhost hidden" type="button">Continue Saved Shift</button>
+    </div>
+  </div>
+  <div class="titleMetaGrid">
+    <div class="metaCard"><b>20-Part Precision Build</b><span>6061-T6 aluminum, C26000 82C wax actuator, EPDM seals, 12.0 Nm click-torque</span></div>
+    <div class="metaCard"><b>Benchtop Thermal Dyno</b><span>Live 22C to 88C coolant sweep, 8.0 mm stroke, 0.0 sccm bypass seal</span></div>
+    <div class="metaCard"><b>Real OEM Factory Sim</b><span>Net-30 receivables, SBA loans, 16 hiring roles, 5 stages, 5 R&amp;D generations</span></div>
+  </div>
+</div>
+
+<!-- In-Game HUD -->
+<div id="hud" class="hidden">
+  <div class="topBar">
+    <div class="hudGroup">
+      <div class="hudPill amber"><span class="lbl">Day</span><span class="val" id="hudDay">1 | Night</span></div>
+      <div class="hudPill emerald"><span class="lbl">Cash</span><span class="val" id="hudCash">$2,400</span></div>
+      <div class="hudPill"><span class="lbl">Stage</span><span class="val" id="hudStage">1: Garage</span></div>
+      <div class="objectiveCard">
+        <div class="objLabel" id="objLabel">Current Step</div>
+        <div class="objText" id="objText">Walk to the oak workbench to assemble ThermoLock-82.</div>
+      </div>
+    </div>
+    <div class="quickNav">
+      <button class="navBtn" id="navWalk" type="button">Garage FP</button>
+      <button class="navBtn" id="navBench" type="button">Workbench</button>
+      <button class="navBtn" id="navDyno" type="button">Thermal Dyno</button>
+      <button class="navBtn" id="navShip" type="button">Shipping Box</button>
+      <button class="navBtn" id="navPhone" type="button">Wall Phone</button>
+      <button class="navBtn" id="navSleep" type="button">Sleep</button>
+      <button class="navBtn" id="navConsole" type="button">Factory [Tab]</button>
+      <button class="navBtn" id="navMute" type="button" title="Toggle Audio">SFX On</button>
+    </div>
+  </div>
+
+  <div id="crosshair"></div>
+  <div id="interactPrompt" class="hidden"><kbd>E</kbd><span id="interactText">Workbench</span></div>
+
+  <!-- Workbench 20-Part Assembly Panel -->
+  <div id="benchPanel" class="hidden">
+    <div class="panelHead">
+      <h2>ThermoLock-82 Assembly</h2>
+      <button class="btnGhost" id="btnCloseBench" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
+    </div>
+    <div class="subTabs" id="subTabs"></div>
+    <div class="specCard" id="partSpecCard"></div>
+    <div id="torqueBox" class="hidden">
+      <div class="rowBetween">
+        <strong style="color:var(--amber-hi);font-size:12px;">CLICK-TO-TORQUE WRENCH</strong>
+        <span id="torqueVal" style="font-family:var(--font-mono);font-weight:700;color:var(--emerald);">0.0 / 12.0 Nm</span>
+      </div>
+      <div class="torqueBarTrack">
+        <div class="torqueZone"></div>
+        <div class="torqueNeedle" id="torqueNeedle"></div>
+      </div>
+      <button id="btnTorqueClick" class="btnPrimary" type="button" style="width:100%;min-height:38px;">Torque Click in Green Zone [Space]</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button id="btnFitPart" class="btnPrimary" type="button" style="flex:1;min-height:40px;">Install Part</button>
+      <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded CAD [X]</button>
+    </div>
+    <div class="partChecklist" id="partChecklist"></div>
+  </div>
+
+  <!-- Benchtop Thermal Dyno Panel -->
+  <div id="dynoPanel" class="stationPanel hidden">
+    <div class="panelHead">
+      <h2>Benchtop Thermal-Flow Dyno</h2>
+      <button class="btnGhost" id="btnCloseDyno" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
+    </div>
+    <p style="margin:6px 0 8px;font-size:12px;color:var(--ink-soft);">50/50 ethylene glycol heated coolant loop. Verify zero-leak cold isolation below 82C and full 8.0 mm paraffin wax actuation by 88C.</p>
+    <div class="kpiGrid">
+      <div class="kpiTile amber"><span>Coolant Temp</span><b id="dynoTemp">22.0 C</b></div>
+      <div class="kpiTile"><span>Wax Stroke</span><b id="dynoStroke">0.00 mm</b></div>
+      <div class="kpiTile green"><span>Bypass Leak</span><b id="dynoLeak">0.0 sccm</b></div>
+      <div class="kpiTile green"><span>Warm-Up Gain</span><b id="dynoEff">+0.0%</b></div>
+    </div>
+    <div class="progressBar"><div class="progressFill" id="dynoProgressFill" style="width:0%"></div></div>
+    <div id="eurekaBox" class="eurekaBanner hidden">
+      <h3>Eureka: Zero-Leak Thermal Lock!</h3>
+      <div class="eurekaMetrics">
+        <span>-38% Warm-Up Friction</span>
+        <span>|</span>
+        <span>+13.4% Cold-Start Efficiency</span>
+        <span>|</span>
+        <span>0.0 sccm Bypass Leak</span>
+      </div>
+      <p style="margin:7px 0 0;font-size:12px;color:#dff5ea;">Zero ECU wiring. Pure paraffin expansion physics. Ready to pack and ship overnight to Meridian Auto in Detroit.</p>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+      <button id="btnRunDyno" class="btnPrimary" type="button" style="flex:1;">Run 85C Thermal Cycle</button>
+      <button id="btnGoPack" class="btnGhost btnEmerald hidden" type="button" style="flex:1;">Move to Shipping Box</button>
+    </div>
+  </div>
+
+  <!-- Packing & Shipping Panel -->
+  <div id="shipPanel" class="stationPanel hidden">
+    <div class="panelHead">
+      <h2>Prototype Packing Station</h2>
+      <button class="btnGhost" id="btnCloseShip" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
+    </div>
+    <p style="margin:6px 0;font-size:12px;color:var(--ink-soft);">Seat ThermoLock-82 into die-cut charcoal foam, print the bench dyno verification slip, fold, and tape for overnight air courier.</p>
+    <div class="slipCard" id="shipSlip">
+      <strong>PRIORITY OVERNIGHT AIR | PROTOTYPE SAMPLE</strong>
+      <hr>
+      TO: MERIDIAN AUTO POWERTRAIN LAB<br>
+      ATTN: ARTHUR VANCE, PROCUREMENT DIRECTOR<br>
+      4800 OAKMAN BLVD, DETROIT, MI 48207<br>
+      <hr>
+      PART: THERMOLOCK-82 REV A (20-PC BILLET)<br>
+      DYNO VERIFIED: 82C ACTUATION | 8.0 MM STROKE<br>
+      RESULT: -38% FRICTION | +13.4% EFF | 0.0 SCCM LEAK
+    </div>
+    <button id="btnPackShip" class="btnPrimary" type="button" style="width:100%;">Pack in Foam, Print Slip &amp; Tape Box</button>
+    <button id="btnGoSleep" class="btnGhost btnEmerald hidden" type="button" style="width:100%;margin-top:8px;">Walk to House Door &amp; Sleep</button>
+  </div>
+
+  <!-- Morning Ringing Phone Call Panel -->
+  <div id="phonePanel" class="stationPanel hidden">
+    <div class="panelHead">
+      <h2>Wall Phone | Incoming Call</h2>
+      <button class="btnGhost" id="btnClosePhone" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
+    </div>
+    <div id="phoneRingingView">
+      <p style="margin:8px 0 12px;font-size:13px;color:var(--amber-hi);font-weight:600;">Caller ID: 313-555-0194 | Meridian Auto Powertrain, Detroit MI</p>
+      <button id="btnAnswerPhone" class="btnPrimary" type="button" style="width:100%;">Answer Wall Phone</button>
+    </div>
+    <div id="phoneCallView" class="hidden">
+      <div class="specCard" style="margin:10px 0;">
+        <div class="partIdx" id="callSpeaker">Arthur Vance (Meridian Auto, Detroit)</div>
+        <div id="callTranscript" style="font-size:13px;line-height:1.5;color:#eef2f6;"></div>
+      </div>
+      <div id="poOfferCard" class="eurekaBanner hidden">
+        <h3>First Pilot Purchase Order</h3>
+        <div class="kpiGrid" style="margin:6px 0;">
+          <div class="kpiTile amber"><span>Order Volume</span><b>12 Units</b></div>
+          <div class="kpiTile green"><span>Total Value</span><b>$1,740</b></div>
+          <div class="kpiTile"><span>Unit Price</span><b>$145 / ea</b></div>
+          <div class="kpiTile"><span>Terms / Due</span><b>Net-30 | 5d</b></div>
+        </div>
+      </div>
+      <button id="btnNextCallLine" class="btnPrimary" type="button" style="width:100%;">Continue Conversation</button>
+      <button id="btnAcceptPO" class="btnPrimary btnEmerald hidden" type="button" style="width:100%;">Accept 12-Unit Pilot PO ($1,740)</button>
+    </div>
+  </div>
+
+  <!-- Controls Hint & Mobile Touch Pad -->
+  <div id="controlsHint">WASD Move | Drag or Click Canvas to Look | E Interact | Tab Factory Console</div>
+  <div id="touchControls">
+    <div class="dpad">
+      <div></div><button class="touchBtn" data-move="fwd" type="button">W</button><div></div>
+      <button class="touchBtn" data-move="left" type="button">A</button>
+      <button class="touchBtn" data-move="back" type="button">S</button>
+      <button class="touchBtn" data-move="right" type="button">D</button>
+    </div>
+    <button id="btnTouchInteract" class="btnPrimary" type="button" style="pointer-events:auto;min-height:42px;padding:0 16px;">Interact</button>
+  </div>
+</div>
+
+<!-- Subtitle Bar -->
+<div id="subtitleBar" class="hidden">
+  <span class="subSpeaker" id="subSpeaker"></span>
+  <span id="subText"></span>
+</div>
+
+<!-- Sleep Transition Curtain -->
+<div id="sleepCurtain">
+  <h2 id="sleepTitle">Overnight to Detroit</h2>
+  <p id="sleepDesc">Courier arrives at Meridian Auto Powertrain Lab before sunrise...</p>
+</div>
+
+<!-- Factory Business & Scaling Console -->
+<div id="factoryModal" class="hidden">
+  <div class="consoleShell">
+    <div class="consoleTop">
+      <div>
+        <div style="font:700 11px/1 var(--font-mono);color:var(--amber);letter-spacing:0.12em;text-transform:uppercase;">Epiphany Manufacturing Operations</div>
+        <h2 style="margin:3px 0 0;font-size:18px;" id="consoleTitle">Stage 1: Solo Inventor Garage (450 sq ft)</h2>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span class="tag amber" id="consoleCashBadge">Cash: $2,400</span>
+        <span class="tag green" id="consoleArBadge">Net-30 AR: $0</span>
+        <button id="btnCloseConsole" class="btnGhost" type="button" style="min-height:34px;">Close [Tab]</button>
+      </div>
+    </div>
+    <div class="consoleTabs">
+      <button class="tabBtn active" data-tab="ops" type="button">Production &amp; Orders</button>
+      <button class="tabBtn" data-tab="finance" type="button">Working Capital &amp; Loans</button>
+      <button class="tabBtn" data-tab="org" type="button">16-Role Factory Org Chart</button>
+      <button class="tabBtn" data-tab="scale" type="button">5 Stages &amp; 5-Gen R&amp;D</button>
+    </div>
+    <div class="consoleBody" id="consoleBody"></div>
+  </div>
+</div>
+
+<!-- Self-Contained Local Three.js + Loaders -->
+<script src="vendor/three.min.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
+<script src="vendor/DRACOLoader.js"></script>
+
+<!-- Inline Deterministic Simulation Engine -->
+<script>
+/*SIM*/
+</script>
+
+<script>
+(function () {
+  "use strict";
+
+  const SIM = window.EPIPHANY_SIM;
+  const ASSET_MANIFEST = /*ASSET_MANIFEST*/;
+  const SAVE_KEY = "epiphany_save_v1";
+
+  // ===================== Audio Engine (ElevenLabs MP3 via WebAudio Buffer Cache + Mechanical Foley Fallback) =====================
+  const AudioMgr = (function () {
+    const manifestAudio = new Set((ASSET_MANIFEST && ASSET_MANIFEST.audio) || []);
+    const bufferCache = new Map();
+    const pendingLoads = new Map();
+    let ctx = null;
+    let muted = false;
+    let musicSource = null;
+    let ambSource = null;
+    let voiceSource = null;
+    let activeVoiceToken = 0;
+    let phoneRingTimer = null;
+
+    function ensureCtx() {
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) ctx = new AC();
+      }
+      if (ctx && ctx.state === "suspended") ctx.resume().catch(function () {});
+      return ctx;
+    }
+
+    function audioPath(key) {
+      const p = "audio/" + key + ".mp3";
+      return manifestAudio.has(p) ? p : null;
+    }
+
+    function loadBuffer(path) {
+      if (bufferCache.has(path)) return Promise.resolve(bufferCache.get(path));
+      if (pendingLoads.has(path)) return pendingLoads.get(path);
+      const ac = ensureCtx();
+      if (!ac) return Promise.resolve(null);
+      const prom = fetch(path)
+        .then(function (r) { return r.ok ? r.arrayBuffer() : null; })
+        .then(function (arr) { return arr ? ac.decodeAudioData(arr) : null; })
+        .then(function (buf) {
+          if (buf) bufferCache.set(path, buf);
+          pendingLoads.delete(path);
+          return buf;
+        })
+        .catch(function () {
+          pendingLoads.delete(path);
+          return null;
+        });
+      pendingLoads.set(path, prom);
+      return prom;
+    }
+
+    function startBuffer(buf, vol, loop) {
+      const ac = ensureCtx();
+      if (!ac || !buf || muted) return null;
+      const src = ac.createBufferSource();
+      const g = ac.createGain();
+      src.buffer = buf;
+      src.loop = !!loop;
+      g.gain.value = vol;
+      src.connect(g);
+      g.connect(ac.destination);
+      src.start(0);
+      return { src: src, gain: g };
+    }
+
+    function stopNode(handle) {
+      if (handle && handle.src) {
+        try { handle.src.stop(); } catch (_) {}
+      }
+    }
+
+    function synthTone(freq, dur, type, gainVal, slideTo) {
+      if (muted) return;
+      const ac = ensureCtx();
+      if (!ac) return;
+      const now = ac.currentTime;
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = type || "triangle";
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(gainVal || 0.08, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(g);
+      g.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+
+    function playSfx(key) {
+      if (muted) return;
+      const p = audioPath(key);
+      if (p) {
+        loadBuffer(p).then(function (buf) { if (buf && !muted) startBuffer(buf, 0.72, false); });
+        return;
+      }
+      if (key === "sfx_metal_pick" || key === "sfx_metal_fit") {
+        synthTone(820, 0.09, "triangle", 0.09, 440);
+        setTimeout(function () { synthTone(1480, 0.06, "sine", 0.06, 980); }, 35);
+      } else if (key === "sfx_brass_thread") {
+        synthTone(620, 0.14, "sawtooth", 0.04, 760);
+        setTimeout(function () { synthTone(780, 0.10, "triangle", 0.05, 520); }, 80);
+      } else if (key === "sfx_oring_seat") {
+        synthTone(210, 0.11, "sine", 0.09, 120);
+      } else if (key === "sfx_spring_click") {
+        synthTone(1120, 0.07, "square", 0.05, 1650);
+      } else if (key === "sfx_ratchet") {
+        synthTone(980, 0.04, "square", 0.04, 620);
+      } else if (key === "sfx_torque_click") {
+        synthTone(1680, 0.05, "square", 0.09, 780);
+        setTimeout(function () { synthTone(2100, 0.04, "triangle", 0.08, 1200); }, 35);
+      } else if (key === "sfx_dyno_run") {
+        synthTone(110, 0.8, "sawtooth", 0.05, 220);
+      } else if (key === "sfx_eureka" || key === "sfx_order_chime") {
+        [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
+          setTimeout(function () { synthTone(f, 0.45, "triangle", 0.08); }, i * 85);
+        });
+      } else if (key === "sfx_phone_ring") {
+        synthTone(1040, 0.18, "triangle", 0.07, 1020);
+        setTimeout(function () { synthTone(1240, 0.18, "triangle", 0.07, 1220); }, 110);
+      } else if (key === "sfx_phone_pickup" || key === "sfx_phone_hangup") {
+        synthTone(340, 0.07, "triangle", 0.08, 180);
+      } else if (key === "sfx_box_pack" || key === "sfx_door_sleep") {
+        synthTone(190, 0.16, "triangle", 0.08, 110);
+      } else {
+        synthTone(660, 0.04, "sine", 0.04, 520);
+      }
+    }
+
+    function playMusic(key) {
+      const p = audioPath(key);
+      if (!p || muted) return;
+      stopNode(musicSource);
+      musicSource = null;
+      loadBuffer(p).then(function (buf) {
+        if (!buf || muted) return;
+        stopNode(musicSource);
+        musicSource = startBuffer(buf, 0.26, true);
+      });
+    }
+
+    function playAmbience(key) {
+      const p = audioPath(key);
+      if (!p || muted) return;
+      stopNode(ambSource);
+      ambSource = null;
+      loadBuffer(p).then(function (buf) {
+        if (!buf || muted) return;
+        stopNode(ambSource);
+        ambSource = startBuffer(buf, 0.20, true);
+      });
+    }
+
+    function playVoice(key, speaker, text) {
+      showSubtitle(speaker, text);
+      if (muted) return;
+      const p = audioPath(key);
+      stopNode(voiceSource);
+      voiceSource = null;
+      const token = ++activeVoiceToken;
+      if (p) {
+        loadBuffer(p).then(function (buf) {
+          if (!buf || muted || token !== activeVoiceToken) return;
+          stopNode(voiceSource);
+          voiceSource = startBuffer(buf, 0.90, false);
+        });
+      }
+    }
+
+    function setPhoneRinging(on) {
+      if (phoneRingTimer) { clearInterval(phoneRingTimer); phoneRingTimer = null; }
+      if (on) {
+        playSfx("sfx_phone_ring");
+        phoneRingTimer = setInterval(function () {
+          if (state.phase === "morning_ringing") playSfx("sfx_phone_ring");
+          else setPhoneRinging(false);
+        }, 2800);
+      }
+    }
+
+    function toggleMute() {
+      muted = !muted;
+      if (muted) {
+        stopNode(musicSource);
+        stopNode(ambSource);
+        stopNode(voiceSource);
+      }
+      return muted;
+    }
+
+    return { playSfx, playMusic, playAmbience, playVoice, setPhoneRinging, toggleMute, isMuted: function () { return muted; } };
+  })();
+
+  // ===================== State & Persistence =====================
+  let state = SIM.createInitialState();
+  const savedRaw = (function () {
+    try { return localStorage.getItem(SAVE_KEY); } catch (_) { return null; }
+  })();
+  const savedParsed = savedRaw ? SIM.deserializeState(savedRaw) : null;
+  if (savedParsed && savedParsed.phase !== "title") {
+    document.getElementById("btnContinue").classList.remove("hidden");
+  }
+
+  function saveState() {
+    try { localStorage.setItem(SAVE_KEY, SIM.serializeState(state)); } catch (_) {}
+  }
+
+  let subtitleTimer = null;
+  function showSubtitle(speaker, text) {
+    const bar = document.getElementById("subtitleBar");
+    document.getElementById("subSpeaker").textContent = speaker || "";
+    document.getElementById("subText").textContent = text || "";
+    bar.classList.remove("hidden");
+    if (subtitleTimer) clearTimeout(subtitleTimer);
+    subtitleTimer = setTimeout(function () { bar.classList.add("hidden"); }, 6400);
+  }
+
+  // ===================== Procedural Micro-Detail PBR Textures =====================
+  function makeCanvasTex(w, h, drawFn, repeatX, repeatY, isColor) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d");
+    drawFn(g, w, h);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    if (repeatX || repeatY) tex.repeat.set(repeatX || 1, repeatY || 1);
+    if (isColor) tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = 8;
+    return tex;
+  }
+
+  function buildProceduralTextures() {
+    // 1. Weathered Oak Workbench Top (Diffuse + Bump)
+    const oakColor = makeCanvasTex(512, 512, function (g, w, h) {
+      g.fillStyle = "#6c4829";
+      g.fillRect(0, 0, w, h);
+      const planks = 6;
+      const ph = h / planks;
+      for (let p = 0; p < planks; p++) {
+        const y0 = p * ph;
+        const shade = 92 + (p % 3) * 12;
+        g.fillStyle = "rgb(" + (shade + 18) + "," + Math.round(shade * 0.68) + "," + Math.round(shade * 0.36) + ")";
+        g.fillRect(0, y0, w, ph - 2);
+        // Wood grain streaks
+        for (let i = 0; i < 95; i++) {
+          const gy = y0 + Math.random() * (ph - 3);
+          g.strokeStyle = i % 2 === 0 ? "rgba(38,20,8,0.22)" : "rgba(182,132,76,0.14)";
+          g.lineWidth = 1 + Math.random() * 2;
+          g.beginPath();
+          g.moveTo(0, gy);
+          g.bezierCurveTo(w * 0.3, gy + (Math.random() - 0.5) * 6, w * 0.7, gy + (Math.random() - 0.5) * 6, w, gy);
+          g.stroke();
+        }
+        // Plank seam
+        g.fillStyle = "#221308";
+        g.fillRect(0, y0 + ph - 2, w, 2);
+      }
+      // Subtle oil stain & tool scratches
+      const rad = g.createRadialGradient(w * 0.32, h * 0.55, 8, w * 0.32, h * 0.55, 90);
+      rad.addColorStop(0, "rgba(22,14,8,0.34)");
+      rad.addColorStop(1, "rgba(22,14,8,0)");
+      g.fillStyle = rad;
+      g.fillRect(0, 0, w, h);
+    }, 2, 1, true);
+
+    const oakBump = makeCanvasTex(512, 512, function (g, w, h) {
+      g.fillStyle = "#808080";
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 400; i++) {
+        const y = Math.random() * h;
+        g.strokeStyle = i % 2 === 0 ? "rgba(40,40,40,0.35)" : "rgba(210,210,210,0.25)";
+        g.beginPath();
+        g.moveTo(0, y);
+        g.lineTo(w, y + (Math.random() - 0.5) * 4);
+        g.stroke();
+      }
+      for (let p = 1; p < 6; p++) {
+        g.fillStyle = "#181818";
+        g.fillRect(0, (p * h) / 6 - 2, w, 3);
+      }
+    }, 2, 1, false);
+
+    // 2. Concrete Cinderblock Wall (Diffuse + Bump)
+    const blockColor = makeCanvasTex(512, 512, function (g, w, h) {
+      g.fillStyle = "#484d52";
+      g.fillRect(0, 0, w, h);
+      const rows = 8;
+      const cols = 4;
+      const rw = w / cols;
+      const rh = h / rows;
+      for (let r = 0; r < rows; r++) {
+        const off = (r % 2) * (rw * 0.5);
+        for (let c = -1; c <= cols; c++) {
+          const x = c * rw + off;
+          const y = r * rh;
+          const v = 92 + Math.floor(Math.sin(r * 11 + c * 7) * 9);
+          g.fillStyle = "rgb(" + v + "," + (v + 2) + "," + (v + 4) + ")";
+          g.fillRect(x + 3, y + 3, rw - 6, rh - 6);
+          // Aggregate pores
+          for (let n = 0; n < 35; n++) {
+            g.fillStyle = n % 2 === 0 ? "rgba(30,33,36,0.22)" : "rgba(180,188,195,0.14)";
+            g.fillRect(x + 4 + Math.random() * (rw - 8), y + 4 + Math.random() * (rh - 8), 2, 2);
+          }
+        }
+      }
+    }, 4, 2, true);
+
+    const blockBump = makeCanvasTex(512, 512, function (g, w, h) {
+      g.fillStyle = "#222222";
+      g.fillRect(0, 0, w, h);
+      const rows = 8, cols = 4, rw = w / cols, rh = h / rows;
+      for (let r = 0; r < rows; r++) {
+        const off = (r % 2) * (rw * 0.5);
+        for (let c = -1; c <= cols; c++) {
+          g.fillStyle = "#c8c8c8";
+          g.fillRect(c * rw + off + 4, r * rh + 4, rw - 8, rh - 8);
+        }
+      }
+    }, 4, 2, false);
+
+    // 3. Poured Garage Concrete Floor
+    const floorColor = makeCanvasTex(512, 512, function (g, w, h) {
+      g.fillStyle = "#3c4147";
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 4500; i++) {
+        const v = 50 + Math.floor(Math.random() * 34);
+        g.fillStyle = "rgba(" + v + "," + (v + 2) + "," + (v + 5) + ",0.35)";
+        g.fillRect(Math.random() * w, Math.random() * h, 3, 3);
+      }
+      g.strokeStyle = "rgba(18,20,24,0.6)";
+      g.lineWidth = 3;
+      g.strokeRect(2, 2, w - 4, h - 4);
+    }, 4, 4, true);
+
+    // 4. Perforated Steel Pegboard
+    const pegColor = makeCanvasTex(512, 256, function (g, w, h) {
+      const grad = g.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, "#68707a");
+      grad.addColorStop(0.5, "#838c96");
+      grad.addColorStop(1, "#59616a");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = "#14181d";
+      for (let y = 12; y < h - 8; y += 14) {
+        for (let x = 12; x < w - 8; x += 14) {
+          g.beginPath();
+          g.arc(x, y, 2.7, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+      g.strokeStyle = "#363c44";
+      g.lineWidth = 6;
+      g.strokeRect(3, 3, w - 6, h - 6);
+    }, 1, 1, true);
+
+    // 5. Black Magnetic Silicone Parts Mat
+    const matColor = makeCanvasTex(1024, 512, function (g, w, h) {
+      g.fillStyle = "#171a1f";
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = "rgba(218, 226, 236, 0.24)";
+      g.lineWidth = 2;
+      g.strokeRect(18, 18, w - 36, h - 36);
+      // Metric ruler bottom edge
+      for (let x = 40; x <= w - 40; x += 16) {
+        const major = ((x - 40) % 80) === 0;
+        g.beginPath();
+        g.moveTo(x, h - 18);
+        g.lineTo(x, h - (major ? 40 : 28));
+        g.stroke();
+      }
+      // Subassembly grid boxes on right/left
+      g.strokeStyle = "rgba(230, 162, 60, 0.28)";
+      g.lineWidth = 1.5;
+      g.strokeRect(36, 36, 310, 410);
+      g.strokeRect(678, 36, 310, 410);
+      g.strokeStyle = "rgba(87, 188, 232, 0.34)";
+      g.beginPath();
+      g.arc(w * 0.5, h * 0.5, 118, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = "rgba(230, 162, 60, 0.65)";
+      g.font = "bold 18px monospace";
+      g.fillText("THERMOLOCK-82 | MAGNETIC TRAY", 362, 64);
+      g.fillStyle = "rgba(180, 194, 210, 0.45)";
+      g.font = "14px monospace";
+      g.fillText("SUB A/B PARTS", 54, 62);
+      g.fillText("SUB C/D PARTS", 696, 62);
+      g.fillText("VISE ASSEMBLY DATUM", 424, h - 54);
+    }, 1, 1, true);
+
+    // 6. Brushed CNC Aluminum Bump
+    const brushedBump = makeCanvasTex(256, 256, function (g, w, h) {
+      g.fillStyle = "#808080";
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 2) {
+        const v = 105 + Math.floor(Math.random() * 45);
+        g.fillStyle = "rgb(" + v + "," + v + "," + v + ")";
+        g.fillRect(0, y, w, 1);
+      }
+    }, 2, 2, false);
+
+    // 7. Die-Cut Charcoal Foam
+    const foamColor = makeCanvasTex(256, 256, function (g, w, h) {
+      g.fillStyle = "#22252a";
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 3200; i++) {
+        const v = 22 + Math.floor(Math.random() * 28);
+        g.fillStyle = "rgb(" + v + "," + v + "," + (v + 3) + ")";
+        g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+      }
+    }, 2, 2, true);
+
+    // 8. Corrugated Cardboard
+    const cardColor = makeCanvasTex(256, 256, function (g, w, h) {
+      g.fillStyle = "#9d764d";
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 4) {
+        g.fillStyle = "rgba(62,40,18,0.14)";
+        g.fillRect(0, y, w, 1);
+      }
+    }, 2, 2, true);
+
+    // 9. Blueprint Drawing Sheet
+    const blueprintTex = makeCanvasTex(512, 384, function (g, w, h) {
+      g.fillStyle = "#e2d6bc";
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = "#3d3326";
+      g.lineWidth = 2;
+      g.strokeRect(16, 16, w - 32, h - 32);
+      g.beginPath();
+      g.arc(170, 190, 72, 0, Math.PI * 2);
+      g.arc(170, 190, 36, 0, Math.PI * 2);
+      g.moveTo(270, 120);
+      g.lineTo(445, 120);
+      g.lineTo(445, 250);
+      g.lineTo(270, 250);
+      g.closePath();
+      g.stroke();
+      g.fillStyle = "#2b241a";
+      g.font = "bold 16px monospace";
+      g.fillText("THERMOLOCK-82 SPLIT-COOLING VALVE", 32, 46);
+      g.font = "13px monospace";
+      g.fillText("WAX ACTUATOR: 82C -> 92C (8.0 MM)", 32, 338);
+      g.fillText("FLANGE TORQUE: 3x M6 @ 12.0 Nm", 32, 358);
+    }, 1, 1, true);
+
+    return { oakColor, oakBump, blockColor, blockBump, floorColor, pegColor, matColor, brushedBump, foamColor, cardColor, blueprintTex };
+  }
+
+  // ===================== Three.js WebGL2 Hyper-Realistic Garage Engine =====================
+  const wrap = document.getElementById("canvasWrap");
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.18;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.physicallyCorrectLights = true;
+  wrap.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color("#0b1018");
+  scene.fog = new THREE.FogExp2("#0d131c", 0.055);
+
+  const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.03, 45);
+  camera.position.set(0.18, 1.62, 0.85);
+
+  // Build Studio-Garage PMREM Environment Maps (Night & Morning)
+  const pmremGen = new THREE.PMREMGenerator(renderer);
+  pmremGen.compileEquirectangularShader();
+
+  function buildEnvMap(isMorning) {
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(isMorning ? "#404e5e" : "#0b111b");
+    // Overhead warm garage bulb bounce
+    const topGeo = new THREE.PlaneGeometry(8, 8);
+    const topMat = new THREE.MeshBasicMaterial({ color: isMorning ? 0xffe4b8 : 0xffb766, side: THREE.DoubleSide });
+    const topMesh = new THREE.Mesh(topGeo, topMat);
+    topMesh.position.set(0, 4.5, -1);
+    topMesh.rotation.x = Math.PI / 2;
+    envScene.add(topMesh);
+    // Side window sky reflection panel
+    const winMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(5, 3),
+      new THREE.MeshBasicMaterial({ color: isMorning ? 0xfff0cf : 0x6ca2f0, side: THREE.DoubleSide })
+    );
+    winMesh.position.set(-5, 1.8, 0);
+    winMesh.rotation.y = Math.PI / 2;
+    envScene.add(winMesh);
+    // Warm wood reflection floor
+    const botMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(10, 10),
+      new THREE.MeshBasicMaterial({ color: isMorning ? 0x5c4734 : 0x2a1d12, side: THREE.DoubleSide })
+    );
+    botMesh.position.set(0, -3.5, 0);
+    botMesh.rotation.x = -Math.PI / 2;
+    envScene.add(botMesh);
+    return pmremGen.fromScene(envScene, 0.04).texture;
+  }
+
+  const envNight = buildEnvMap(false);
+  const envMorning = buildEnvMap(true);
+  scene.environment = envNight;
+
+  const TEX = buildProceduralTextures();
+
+  // Shared Hyper-Realistic PBR Materials
+  const MAT = {
+    alum: new THREE.MeshStandardMaterial({ color: 0xcfd6de, metalness: 0.92, roughness: 0.22, bumpMap: TEX.brushedBump, bumpScale: 0.002 }),
+    alumDark: new THREE.MeshStandardMaterial({ color: 0x5a636e, metalness: 0.88, roughness: 0.30, bumpMap: TEX.brushedBump, bumpScale: 0.002 }),
+    brass: new THREE.MeshStandardMaterial({ color: 0xdca849, metalness: 0.94, roughness: 0.22, bumpMap: TEX.brushedBump, bumpScale: 0.002 }),
+    bronze: new THREE.MeshStandardMaterial({ color: 0xb67a44, metalness: 0.86, roughness: 0.32 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0xdbe2ea, metalness: 0.95, roughness: 0.16 }),
+    epdm: new THREE.MeshStandardMaterial({ color: 0x16191d, metalness: 0.05, roughness: 0.78 }),
+    ghost: new THREE.MeshStandardMaterial({
+      color: 0x57bce8, emissive: 0x2277aa, emissiveIntensity: 0.9,
+      transparent: true, opacity: 0.38, roughness: 0.3, metalness: 0.2, depthWrite: false
+    }),
+    oak: new THREE.MeshStandardMaterial({ map: TEX.oakColor, bumpMap: TEX.oakBump, bumpScale: 0.006, roughness: 0.58, metalness: 0.04 }),
+    block: new THREE.MeshStandardMaterial({ map: TEX.blockColor, bumpMap: TEX.blockBump, bumpScale: 0.014, roughness: 0.88, metalness: 0.02 }),
+    floor: new THREE.MeshStandardMaterial({ map: TEX.floorColor, roughness: 0.72, metalness: 0.06 }),
+    iron: new THREE.MeshStandardMaterial({ color: 0x272d34, metalness: 0.75, roughness: 0.52 }),
+    lampGreen: new THREE.MeshStandardMaterial({ color: 0x3b634b, metalness: 0.45, roughness: 0.36 }),
+    creamPhone: new THREE.MeshStandardMaterial({ color: 0xd6ccb6, metalness: 0.05, roughness: 0.42 }),
+    carPaint: new THREE.MeshStandardMaterial({ color: 0x1e252e, metalness: 0.72, roughness: 0.28 }),
+    redTool: new THREE.MeshStandardMaterial({ color: 0x9b2c25, metalness: 0.5, roughness: 0.38 }),
+    blueBin: new THREE.MeshStandardMaterial({ color: 0x265480, metalness: 0.15, roughness: 0.55 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: 0xd8f0ff, metalness: 0.05, roughness: 0.08, transmission: 0.65, transparent: true, opacity: 0.48 }),
+    coolant: new THREE.MeshStandardMaterial({ color: 0x2be38a, emissive: 0x0e6e42, emissiveIntensity: 0.65, roughness: 0.18, metalness: 0.1 })
+  };
+
+  // ===================== Dynamic Lighting Rig (High-Contrast Night <-> Sunlit Morning) =====================
+  const hemiLight = new THREE.HemisphereLight(0x3a5d94, 0x18110b, 0.30);
+  scene.add(hemiLight);
+
+  // Warm incandescent articulated workbench lamp SpotLight (rich golden pool!)
+  const benchSpot = new THREE.SpotLight(0xffb454, 24.0, 7.5, Math.PI * 0.34, 0.62, 1.45);
+  benchSpot.position.set(-0.46, 1.66, -2.02);
+  benchSpot.target.position.set(0.05, 0.90, -2.08);
+  benchSpot.castShadow = true;
+  benchSpot.shadow.mapSize.set(2048, 2048);
+  benchSpot.shadow.camera.near = 0.25;
+  benchSpot.shadow.camera.far = 6.5;
+  benchSpot.shadow.bias = -0.0005;
+  scene.add(benchSpot);
+  scene.add(benchSpot.target);
+
+  // Cool blue moonlight (shifts to golden morning sun!) streaming from West frosted window
+  const windowLight = new THREE.DirectionalLight(0x5d94ea, 1.55);
+  windowLight.position.set(-4.5, 2.8, -0.3);
+  windowLight.target.position.set(0.6, 0.5, 0.1);
+  windowLight.castShadow = true;
+  windowLight.shadow.mapSize.set(1024, 1024);
+  windowLight.shadow.camera.left = -3.8;
+  windowLight.shadow.camera.right = 3.8;
+  windowLight.shadow.camera.top = 3.2;
+  windowLight.shadow.camera.bottom = -2.0;
+  windowLight.shadow.bias = -0.0008;
+  scene.add(windowLight);
+  scene.add(windowLight.target);
+
+  // Subtle warm fill over Dyno & Shipping side
+  const edisonLight = new THREE.PointLight(0xffad4f, 1.8, 6.2, 1.7);
+  edisonLight.position.set(0.85, 2.45, -1.75);
+  scene.add(edisonLight);
+
+  // Eureka warm golden bloom accent light (ramps up during Eureka moment!)
+  const eurekaLight = new THREE.PointLight(0xffd066, 0.0, 4.5, 1.5);
+  eurekaLight.position.set(-0.95, 1.55, -1.85);
+  scene.add(eurekaLight);
+
+  // ===================== Build Architectural Night/Morning Garage =====================
+  const interactables = []; // { id, label, mesh, focusPos, focusLook, action }
+  const garageGroup = new THREE.Group();
+  scene.add(garageGroup);
+
+  function addBox(parent, w, h, d, mat, x, y, z, cast, recv) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    m.castShadow = !!cast;
+    m.receiveShadow = recv !== false;
+    parent.add(m);
+    return m;
+  }
+
+  // Floor, Ceiling & Walls
+  const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 6.0), MAT.floor);
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.receiveShadow = true;
+  garageGroup.add(floorMesh);
+
+  // Subtle dark oil drip spot under sedan
+  const oilSpot = new THREE.Mesh(
+    new THREE.CircleGeometry(0.65, 28),
+    new THREE.MeshStandardMaterial({ color: 0x0d1014, roughness: 0.16, metalness: 0.35 })
+  );
+  oilSpot.rotation.x = -Math.PI / 2;
+  oilSpot.position.set(-1.65, 0.003, 0.25);
+  garageGroup.add(oilSpot);
+
+  // Walls (North, East, West, South)
+  addBox(garageGroup, 6.4, 3.2, 0.16, MAT.block, 0, 1.6, -2.68, false, true);
+  addBox(garageGroup, 0.16, 3.2, 6.0, MAT.block, 3.16, 1.6, 0.25, false, true);
+  addBox(garageGroup, 0.16, 3.2, 6.0, MAT.block, -3.16, 1.6, 0.25, false, true);
+  addBox(garageGroup, 6.4, 3.2, 0.16, MAT.block, 0, 1.6, 3.18, false, true);
+
+  // Ceiling + Timber Joists
+  addBox(garageGroup, 6.4, 0.12, 6.0, new THREE.MeshStandardMaterial({ color: 0x1a1714, roughness: 0.92 }), 0, 3.22, 0.25, false, false);
+  const joistMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1c, roughness: 0.88 });
+  for (let z = -2.2; z <= 2.6; z += 0.8) {
+    addBox(garageGroup, 6.3, 0.16, 0.08, joistMat, 0, 3.08, z, false, true);
+  }
+
+  // West Frosted Window + Volumetric Light Shaft
+  const winGlowMat = new THREE.MeshBasicMaterial({ color: 0x7cb0f2 });
+  const winPane = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.72), winGlowMat);
+  winPane.position.set(-3.06, 2.02, -0.35);
+  winPane.rotation.y = Math.PI / 2;
+  garageGroup.add(winPane);
+  // Window mullions
+  addBox(garageGroup, 0.08, 0.78, 0.06, MAT.iron, -3.05, 2.02, -1.10, false, false);
+  addBox(garageGroup, 0.08, 0.78, 0.06, MAT.iron, -3.05, 2.02, 0.40, false, false);
+  addBox(garageGroup, 0.08, 0.78, 0.04, MAT.iron, -3.05, 2.02, -0.35, false, false);
+  addBox(garageGroup, 0.08, 0.06, 1.56, MAT.iron, -3.05, 2.38, -0.35, false, false);
+  addBox(garageGroup, 0.08, 0.06, 1.56, MAT.iron, -3.05, 1.66, -0.35, false, false);
+
+  const windowBeamMat = new THREE.MeshBasicMaterial({
+    color: 0x6ea6f0, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const windowBeam = new THREE.Mesh(new THREE.ConeGeometry(1.25, 3.4, 16, 1, true), windowBeamMat);
+  windowBeam.position.set(-1.65, 1.38, -0.32);
+  windowBeam.rotation.z = Math.PI * 0.38;
+  garageGroup.add(windowBeam);
+
+  // Sectional Overhead Garage Door (South Wall)
+  const doorWoodMat = new THREE.MeshStandardMaterial({ color: 0x4b3828, roughness: 0.78, metalness: 0.08 });
+  for (let row = 0; row < 4; row++) {
+    addBox(garageGroup, 4.2, 0.56, 0.08, doorWoodMat, -0.3, 0.34 + row * 0.60, 3.06, false, true);
+  }
+  // Overhead steel door tracks
+  addBox(garageGroup, 0.05, 0.05, 3.6, MAT.iron, -2.35, 2.75, 1.2, false, false);
+  addBox(garageGroup, 0.05, 0.05, 3.6, MAT.iron, 1.75, 2.75, 1.2, false, false);
+
+  // ---- Heavy Oak Workbench (North Wall) ----
+  const benchGroup = new THREE.Group();
+  garageGroup.add(benchGroup);
+  const benchTop = addBox(benchGroup, 2.75, 0.07, 0.92, MAT.oak, 0.0, 0.87, -2.08, true, true);
+  // Steel frame legs & lower shelf
+  addBox(benchGroup, 0.07, 0.84, 0.07, MAT.iron, -1.28, 0.42, -1.68, true, true);
+  addBox(benchGroup, 0.07, 0.84, 0.07, MAT.iron, 1.28, 0.42, -1.68, true, true);
+  addBox(benchGroup, 0.07, 0.84, 0.07, MAT.iron, -1.28, 0.42, -2.46, true, true);
+  addBox(benchGroup, 0.07, 0.84, 0.07, MAT.iron, 1.28, 0.42, -2.46, true, true);
+  addBox(benchGroup, 2.62, 0.04, 0.78, MAT.iron, 0.0, 0.24, -2.08, false, true);
+
+  // Black Magnetic Silicone Parts Mat
+  const magMat = new THREE.Mesh(
+    new THREE.BoxGeometry(0.92, 0.008, 0.46),
+    new THREE.MeshStandardMaterial({ map: TEX.matColor, roughness: 0.84, metalness: 0.05 })
+  );
+  magMat.position.set(0.0, 0.909, -2.04);
+  magMat.receiveShadow = true;
+  benchGroup.add(magMat);
+
+  // Soft-Jaw Cast-Iron Bench Vise (center-back of magnetic mat)
+  const viseBase = addBox(benchGroup, 0.14, 0.06, 0.12, MAT.iron, 0.0, 0.94, -2.06, true, true);
+  addBox(benchGroup, 0.12, 0.04, 0.025, MAT.alumDark, 0.0, 0.985, -2.10, true, true);
+  addBox(benchGroup, 0.12, 0.04, 0.025, MAT.alumDark, 0.0, 0.985, -2.02, true, true);
+  const viseHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.14, 12), MAT.steel);
+  viseHandle.rotation.z = Math.PI / 2;
+  viseHandle.position.set(0.0, 0.94, -1.97);
+  benchGroup.add(viseHandle);
+
+  // Articulated Green Architect Bench Lamp + Glowing Bulb + Volumetric Cone
+  const lampGroup = new THREE.Group();
+  lampGroup.position.set(-0.62, 0.905, -2.30);
+  benchGroup.add(lampGroup);
+  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.11, 0.03, 24), MAT.lampGreen);
+  lampBase.position.y = 0.015;
+  lampBase.castShadow = true;
+  lampGroup.add(lampBase);
+  const arm1 = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.44, 10), MAT.lampGreen);
+  arm1.position.set(-0.04, 0.22, -0.02);
+  arm1.rotation.z = 0.22;
+  lampGroup.add(arm1);
+  const arm2 = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.42, 10), MAT.lampGreen);
+  arm2.position.set(0.06, 0.56, 0.10);
+  arm2.rotation.z = -0.68;
+  arm2.rotation.x = 0.45;
+  lampGroup.add(arm2);
+  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.15, 24, 1, true), new THREE.MeshStandardMaterial({ color: 0x3b634b, metalness: 0.42, roughness: 0.34, side: THREE.DoubleSide }));
+  shade.position.set(0.20, 0.66, 0.24);
+  shade.rotation.z = -0.35;
+  shade.rotation.x = 0.22;
+  shade.castShadow = true;
+  lampGroup.add(shade);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.032, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffe4aa }));
+  bulb.position.set(0.21, 0.61, 0.25);
+  lampGroup.add(bulb);
+  // Subtle warm volumetric lamp cone
+  const lampConeMat = new THREE.MeshBasicMaterial({
+    color: 0xffc670, transparent: true, opacity: 0.055, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const lampCone = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.95, 24, 1, true), lampConeMat);
+  lampCone.position.set(0.32, 0.26, 0.28);
+  lampCone.rotation.z = -0.18;
+  lampGroup.add(lampCone);
+
+  // Floating Illuminated Dust Motes in the Warm Lamp Cone (soft circular bokeh sprites!)
+  const dustCount = 110;
+  const dustGeo = new THREE.BufferGeometry();
+  const dustPos = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i++) {
+    dustPos[i * 3] = -0.6 + Math.random() * 1.3;
+    dustPos[i * 3 + 1] = 0.95 + Math.random() * 1.1;
+    dustPos[i * 3 + 2] = -2.4 + Math.random() * 0.9;
+  }
+  dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
+  const dustSprite = makeCanvasTex(64, 64, function (g, w, h) {
+    const rad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+    rad.addColorStop(0, "rgba(255, 232, 176, 0.95)");
+    rad.addColorStop(0.45, "rgba(255, 206, 128, 0.42)");
+    rad.addColorStop(1, "rgba(255, 190, 96, 0.0)");
+    g.fillStyle = rad;
+    g.fillRect(0, 0, w, h);
+  }, 1, 1, true);
+  const dustPoints = new THREE.Points(
+    dustGeo,
+    new THREE.PointsMaterial({ map: dustSprite, color: 0xffe2a6, size: 0.022, transparent: true, opacity: 0.48, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  garageGroup.add(dustPoints);
+
+  // Workbench Hero Props: Digital Caliper, Click Torque Wrench, Blueprint Sheet, Parts Bins
+  addBox(benchGroup, 0.22, 0.008, 0.025, MAT.steel, 0.42, 0.912, -1.80, true, true);
+  addBox(benchGroup, 0.05, 0.014, 0.036, MAT.epdm, 0.39, 0.916, -1.80, true, true);
+  // Click torque wrench
+  const wrenchShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.34, 14), MAT.steel);
+  wrenchShaft.rotation.z = Math.PI / 2;
+  wrenchShaft.rotation.y = -0.32;
+  wrenchShaft.position.set(0.56, 0.918, -1.82);
+  wrenchShaft.castShadow = true;
+  benchGroup.add(wrenchShaft);
+  // Blueprint paper
+  const bpMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.34, 0.25),
+    new THREE.MeshStandardMaterial({ map: TEX.blueprintTex, roughness: 0.85 })
+  );
+  bpMesh.rotation.x = -Math.PI / 2;
+  bpMesh.rotation.z = 0.14;
+  bpMesh.position.set(0.62, 0.908, -2.14);
+  benchGroup.add(bpMesh);
+  // Small red/blue hardware bins
+  addBox(benchGroup, 0.12, 0.08, 0.14, MAT.redTool, -0.26, 0.945, -2.38, true, true);
+  addBox(benchGroup, 0.12, 0.08, 0.14, MAT.blueBin, -0.40, 0.945, -2.38, true, true);
+
+  // ---- Perforated Steel Pegboard + Hanging Tools (North Wall) ----
+  const pegMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(1.75, 0.86, 0.024),
+    new THREE.MeshStandardMaterial({ map: TEX.pegColor, metalness: 0.62, roughness: 0.44 })
+  );
+  pegMesh.position.set(0.02, 1.72, -2.58);
+  pegMesh.castShadow = true;
+  pegMesh.receiveShadow = true;
+  garageGroup.add(pegMesh);
+  // Row of graduated combination wrenches
+  for (let w = 0; w < 10; w++) {
+    const len = 0.16 + w * 0.022;
+    const wx = -0.68 + w * 0.13;
+    const wy = 1.94 - len * 0.5;
+    addBox(garageGroup, 0.018, len, 0.008, MAT.steel, wx, wy, -2.55, true, false);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.015 + w * 0.001, 0.004, 8, 16), MAT.steel);
+    ring.position.set(wx, 1.94, -2.55);
+    garageGroup.add(ring);
+  }
+  // Row of screwdrivers with red/amber handles
+  for (let sd = 0; sd < 5; sd++) {
+    const sx = 0.18 + sd * 0.11;
+    addBox(garageGroup, 0.022, 0.09, 0.022, sd % 2 === 0 ? MAT.redTool : MAT.brass, sx, 1.54, -2.54, true, false);
+    addBox(garageGroup, 0.006, 0.14, 0.006, MAT.steel, sx, 1.43, -2.54, true, false);
+  }
+
+  // ---- Vintage Cream Wall Phone (prop_phone, North Wall right of pegboard) ----
+  const phoneGroup = new THREE.Group();
+  phoneGroup.name = "prop_phone";
+  phoneGroup.position.set(1.28, 1.66, -2.54);
+  garageGroup.add(phoneGroup);
+  addBox(phoneGroup, 0.18, 0.24, 0.08, MAT.creamPhone, 0, 0, 0, true, true);
+  // Keypad
+  addBox(phoneGroup, 0.085, 0.095, 0.015, MAT.iron, 0.032, -0.02, 0.044, false, false);
+  // Handset (animates vibrating when ringing!)
+  const phoneHandset = new THREE.Group();
+  phoneHandset.position.set(-0.055, 0.01, 0.055);
+  phoneGroup.add(phoneHandset);
+  addBox(phoneHandset, 0.042, 0.22, 0.042, MAT.creamPhone, 0, 0, 0, true, false);
+  addBox(phoneHandset, 0.052, 0.055, 0.06, MAT.creamPhone, 0, 0.085, 0.012, true, false);
+  addBox(phoneHandset, 0.052, 0.055, 0.06, MAT.creamPhone, 0, -0.085, 0.012, true, false);
+  // Pulsing amber ring indicator halo
+  const phoneHalo = new THREE.Mesh(
+    new THREE.RingGeometry(0.14, 0.18, 28),
+    new THREE.MeshBasicMaterial({ color: 0xffc157, transparent: true, opacity: 0.0, side: THREE.DoubleSide })
+  );
+  phoneHalo.position.set(0, 0, 0.06);
+  phoneGroup.add(phoneHalo);
+
+  // ---- Benchtop Thermal-Flow Dyno Test Rig (prop_dyno_rig, left end of bench) ----
+  const dynoGroup = new THREE.Group();
+  dynoGroup.name = "prop_dyno_rig";
+  dynoGroup.position.set(-1.04, 0.905, -2.02);
+  benchGroup.add(dynoGroup);
+  // Steel base plate + brass manifold block
+  addBox(dynoGroup, 0.42, 0.016, 0.34, MAT.alumDark, 0, 0.008, 0, true, true);
+  addBox(dynoGroup, 0.26, 0.09, 0.12, MAT.brass, -0.02, 0.06, 0.02, true, true);
+  // Vertical Glass Rotameter Cylinder + Emerald Coolant + Rising Float Ball
+  const rotaGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.34, 24), MAT.glass);
+  rotaGlass.position.set(-0.10, 0.26, 0.02);
+  dynoGroup.add(rotaGlass);
+  const rotaCapTop = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.032, 24), MAT.brass);
+  rotaCapTop.position.set(-0.10, 0.44, 0.02);
+  dynoGroup.add(rotaCapTop);
+  const rotaCapBot = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.028, 24), MAT.brass);
+  rotaCapBot.position.set(-0.10, 0.10, 0.02);
+  dynoGroup.add(rotaCapBot);
+  const coolantCol = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.040, 0.28, 20), MAT.coolant);
+  coolantCol.position.set(-0.10, 0.24, 0.02);
+  dynoGroup.add(coolantCol);
+  const rotaFloat = new THREE.Mesh(new THREE.SphereGeometry(0.018, 16, 16), MAT.steel);
+  rotaFloat.position.set(-0.10, 0.14, 0.02);
+  dynoGroup.add(rotaFloat);
+
+  // Brass Analog Pressure / Efficiency Dial Gauge (Live Canvas Texture!)
+  const gaugeCanvas = document.createElement("canvas");
+  gaugeCanvas.width = 256;
+  gaugeCanvas.height = 256;
+  const gaugeCtx = gaugeCanvas.getContext("2d");
+  const gaugeTex = new THREE.CanvasTexture(gaugeCanvas);
+  gaugeTex.encoding = THREE.sRGBEncoding;
+
+  function drawDynoGauge(tempC, effPct, strokeMm) {
+    const g = gaugeCtx;
+    g.clearRect(0, 0, 256, 256);
+    g.fillStyle = "#f2ecde";
+    g.beginPath();
+    g.arc(128, 128, 122, 0, Math.PI * 2);
+    g.fill();
+    // Green efficiency zone
+    g.fillStyle = "#2db974";
+    g.beginPath();
+    g.moveTo(128, 128);
+    g.arc(128, 128, 108, -Math.PI * 0.62, -Math.PI * 0.18);
+    g.closePath();
+    g.fill();
+    // Tick marks
+    g.strokeStyle = "#1b1d20";
+    g.lineWidth = 3;
+    for (let i = 0; i <= 10; i++) {
+      const a = Math.PI * 0.78 + (i / 10) * Math.PI * 1.44;
+      g.beginPath();
+      g.moveTo(128 + Math.cos(a) * 90, 128 + Math.sin(a) * 90);
+      g.lineTo(128 + Math.cos(a) * 112, 128 + Math.sin(a) * 112);
+      g.stroke();
+    }
+    // Digital LED box on lower dial
+    g.fillStyle = "#0e151c";
+    g.fillRect(62, 162, 132, 46);
+    g.fillStyle = tempC >= 82 ? "#38e896" : "#f5b64c";
+    g.font = "bold 24px monospace";
+    g.textAlign = "center";
+    g.fillText(tempC.toFixed(1) + "C", 128, 192);
+    // Needle
+    const norm = Math.max(0, Math.min(1, (tempC - 22) / 66));
+    const na = Math.PI * 0.78 + norm * Math.PI * 1.25;
+    g.strokeStyle = "#b8221a";
+    g.lineWidth = 6;
+    g.beginPath();
+    g.moveTo(128, 128);
+    g.lineTo(128 + Math.cos(na) * 88, 128 + Math.sin(na) * 88);
+    g.stroke();
+    g.fillStyle = "#1a1d22";
+    g.beginPath();
+    g.arc(128, 128, 12, 0, Math.PI * 2);
+    g.fill();
+    gaugeTex.needsUpdate = true;
+  }
+  drawDynoGauge(22.0, 0.0, 0.0);
+
+  const gaugeBody = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.044, 28), MAT.brass);
+  gaugeBody.rotation.x = Math.PI / 2;
+  gaugeBody.position.set(0.08, 0.25, 0.02);
+  gaugeBody.castShadow = true;
+  dynoGroup.add(gaugeBody);
+  const gaugeFace = new THREE.Mesh(new THREE.CircleGeometry(0.078, 28), new THREE.MeshBasicMaterial({ map: gaugeTex }));
+  gaugeFace.position.set(0.08, 0.25, 0.045);
+  dynoGroup.add(gaugeFace);
+  // Stem connecting gauge to manifold
+  const gaugeStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 12), MAT.brass);
+  gaugeStem.position.set(0.08, 0.13, 0.02);
+  dynoGroup.add(gaugeStem);
+  // Braided hose loop
+  const hoseCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.10, 0.44, 0.02),
+    new THREE.Vector3(-0.20, 0.46, 0.08),
+    new THREE.Vector3(-0.22, 0.14, 0.14),
+    new THREE.Vector3(-0.12, 0.06, 0.08)
+  ]);
+  const hoseMesh = new THREE.Mesh(new THREE.TubeGeometry(hoseCurve, 24, 0.011, 10, false), MAT.steel);
+  dynoGroup.add(hoseMesh);
+  // Mounted completed ThermoLock-82 preview slot on Dyno (hidden until mounted!)
+  const dynoValveMount = new THREE.Group();
+  dynoValveMount.position.set(0.08, 0.10, 0.10);
+  dynoValveMount.visible = false;
+  dynoGroup.add(dynoValveMount);
+
+  // ---- Foam-Lined Shipping Box (prop_ship_box, right end of bench) ----
+  const shipGroup = new THREE.Group();
+  shipGroup.name = "prop_ship_box";
+  shipGroup.position.set(1.02, 0.905, -2.02);
+  benchGroup.add(shipGroup);
+  const cardMat = new THREE.MeshStandardMaterial({ map: TEX.cardColor, roughness: 0.88 });
+  const foamMat = new THREE.MeshStandardMaterial({ map: TEX.foamColor, roughness: 0.94 });
+  // Box base & walls
+  addBox(shipGroup, 0.34, 0.016, 0.25, cardMat, 0, 0.008, 0, true, true);
+  addBox(shipGroup, 0.34, 0.11, 0.014, cardMat, 0, 0.055, 0.12, true, true);
+  addBox(shipGroup, 0.34, 0.11, 0.014, cardMat, 0, 0.055, -0.12, true, true);
+  addBox(shipGroup, 0.014, 0.11, 0.25, cardMat, -0.165, 0.055, 0, true, true);
+  addBox(shipGroup, 0.014, 0.11, 0.25, cardMat, 0.165, 0.055, 0, true, true);
+  // Charcoal foam insert
+  addBox(shipGroup, 0.31, 0.072, 0.22, foamMat, 0, 0.044, 0, false, true);
+  // Hinged lid (closes smoothly when packed!)
+  const shipLidPivot = new THREE.Group();
+  shipLidPivot.position.set(0, 0.11, -0.12);
+  shipLidPivot.rotation.x = -1.65; // starts open!
+  shipGroup.add(shipLidPivot);
+  addBox(shipLidPivot, 0.34, 0.014, 0.25, cardMat, 0, 0, 0.125, true, true);
+  // Printed shipping label on lid exterior
+  const shipLabelMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.18, 0.11),
+    new THREE.MeshStandardMaterial({ color: 0xf0eadb, roughness: 0.82 })
+  );
+  shipLabelMesh.rotation.x = -Math.PI / 2;
+  shipLabelMesh.position.set(0, 0.009, 0.125);
+  shipLidPivot.add(shipLabelMesh);
+  // Packed valve inside foam (visible once packed)
+  const packedValvePreview = new THREE.Group();
+  packedValvePreview.position.set(0, 0.095, 0);
+  packedValvePreview.visible = false;
+  shipGroup.add(packedValvePreview);
+
+  // ---- Propped-Open Commuter Sedan (West side of garage) ----
+  const sedanGroup = new THREE.Group();
+  sedanGroup.name = "prop_sedan";
+  sedanGroup.position.set(-1.72, 0, 0.42);
+  sedanGroup.rotation.y = 0.28;
+  garageGroup.add(sedanGroup);
+  // Lower chassis + cabin
+  addBox(sedanGroup, 1.62, 0.56, 3.65, MAT.carPaint, 0, 0.56, 0, true, true);
+  addBox(sedanGroup, 1.44, 0.52, 1.68, MAT.carPaint, 0, 1.06, 0.25, true, true);
+  // Windshield & headlights
+  const windMat = new THREE.MeshStandardMaterial({ color: 0x162230, metalness: 0.9, roughness: 0.1 });
+  const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 0.62), windMat);
+  windshield.position.set(0, 1.06, -0.60);
+  windshield.rotation.x = -0.58;
+  sedanGroup.add(windshield);
+  addBox(sedanGroup, 0.32, 0.14, 0.06, new THREE.MeshStandardMaterial({ color: 0xcedbe8, metalness: 0.5, roughness: 0.2 }), -0.56, 0.60, -1.83, false, false);
+  addBox(sedanGroup, 0.32, 0.14, 0.06, new THREE.MeshStandardMaterial({ color: 0xcedbe8, metalness: 0.5, roughness: 0.2 }), 0.56, 0.60, -1.83, false, false);
+  // Propped-open hood revealing engine bay!
+  const hoodPivot = new THREE.Group();
+  hoodPivot.position.set(0, 0.85, -0.65);
+  hoodPivot.rotation.x = -0.82;
+  sedanGroup.add(hoodPivot);
+  addBox(hoodPivot, 1.54, 0.04, 1.15, MAT.carPaint, 0, 0.02, -0.56, true, true);
+  // Engine bay interior (inline-4 valve cover, coolant hoses, radiator)
+  addBox(sedanGroup, 0.54, 0.26, 0.72, MAT.alumDark, 0, 0.82, -1.16, true, true);
+  addBox(sedanGroup, 0.42, 0.08, 0.58, MAT.alum, 0, 0.96, -1.16, true, true);
+  addBox(sedanGroup, 1.18, 0.32, 0.08, MAT.iron, 0, 0.72, -1.72, true, true);
+  addBox(sedanGroup, 0.24, 0.22, 0.18, MAT.epdm, 0.52, 0.82, -1.38, true, true);
+  // 4 Wheels
+  const wheelOffsets = [[-0.82, 0.33, -1.12], [0.82, 0.33, -1.12], [-0.82, 0.33, 1.12], [0.82, 0.33, 1.12]];
+  wheelOffsets.forEach(function (wo) {
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.22, 20), MAT.epdm);
+    tire.rotation.z = Math.PI / 2;
+    tire.position.set(wo[0], wo[1], wo[2]);
+    tire.castShadow = true;
+    sedanGroup.add(tire);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.23, 16), MAT.alum);
+    rim.rotation.z = Math.PI / 2;
+    rim.position.set(wo[0], wo[1], wo[2]);
+    sedanGroup.add(rim);
+  });
+
+  // ---- Industrial Steel Shelving Rack (East Wall) ----
+  const shelfGroup = new THREE.Group();
+  shelfGroup.position.set(2.68, 0, -1.52);
+  garageGroup.add(shelfGroup);
+  for (let sy = 0.18; sy <= 2.10; sy += 0.62) {
+    addBox(shelfGroup, 0.56, 0.03, 1.38, MAT.iron, 0, sy, 0, true, true);
+  }
+  [[-0.26, -0.66], [0.26, -0.66], [-0.26, 0.66], [0.26, 0.66]].forEach(function (p) {
+    addBox(shelfGroup, 0.04, 2.24, 0.04, MAT.iron, p[0], 1.12, p[1], true, true);
+  });
+  // Oil cans, spray bottles & parts totes on shelves
+  for (let i = 0; i < 6; i++) {
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.16 + (i % 3) * 0.04, 14), i % 2 === 0 ? MAT.redTool : MAT.brass);
+    can.position.set(-0.04, 1.52, -0.45 + i * 0.18);
+    can.castShadow = true;
+    shelfGroup.add(can);
+  }
+  addBox(shelfGroup, 0.36, 0.24, 0.42, cardMat, 0, 2.26, -0.25, true, true);
+  addBox(shelfGroup, 0.34, 0.22, 0.42, MAT.blueBin, 0, 0.92, 0.25, true, true);
+
+  // Red rolling mechanics tool chest (West rear corner)
+  addBox(garageGroup, 0.78, 0.92, 0.48, MAT.redTool, -2.55, 0.46, -1.85, true, true);
+  for (let d = 0; d < 4; d++) {
+    addBox(garageGroup, 0.66, 0.02, 0.03, MAT.steel, -2.55, 0.22 + d * 0.18, -1.60, false, false);
+  }
+
+  // ---- Side House Exit Door (prop_house_door, East Wall) ----
+  const houseDoorGroup = new THREE.Group();
+  houseDoorGroup.name = "prop_house_door";
+  houseDoorGroup.position.set(3.04, 0, 1.15);
+  garageGroup.add(houseDoorGroup);
+  addBox(houseDoorGroup, 0.08, 2.18, 0.96, MAT.iron, 0, 1.09, 0, false, true);
+  addBox(houseDoorGroup, 0.06, 2.08, 0.86, new THREE.MeshStandardMaterial({ color: 0x5c412b, roughness: 0.72 }), -0.02, 1.05, 0, true, true);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.036, 14, 14), MAT.brass);
+  knob.position.set(-0.08, 0.98, 0.30);
+  houseDoorGroup.add(knob);
+
+  // ===================== 20-Part Precision Procedural PBR ThermoLock-82 =====================
+  function buildPartMesh(idx) {
+    const g = new THREE.Group();
+    g.name = "part_" + String(idx).padStart(2, "0");
+
+    if (idx === 1) {
+      // Main 3-Way CNC 6061-T6 Valve Housing
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.042, 0.082, 32), MAT.alum);
+      body.castShadow = true;
+      g.add(body);
+      // Cooling fins
+      for (let r = 0; r < 3; r++) {
+        const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.006, 32), MAT.alum);
+        fin.position.y = -0.018 + r * 0.018;
+        g.add(fin);
+      }
+      // 3 triangular bolt boss ears
+      for (let a = 0; a < 3; a++) {
+        const ang = (a * Math.PI * 2) / 3;
+        const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.018, 16), MAT.alum);
+        boss.position.set(Math.cos(ang) * 0.048, 0.032, Math.sin(ang) * 0.048);
+        g.add(boss);
+      }
+      // Side inlet & bypass bosses
+      const portL = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.036, 20), MAT.alum);
+      portL.rotation.z = Math.PI / 2;
+      portL.position.set(-0.048, -0.008, 0);
+      g.add(portL);
+      const portR = portL.clone();
+      portR.position.set(0.048, -0.008, 0);
+      g.add(portR);
+      // Stepped inner bore dark cavity
+      const bore = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.029, 0.084, 24), MAT.alumDark);
+      bore.position.y = 0.001;
+      g.add(bore);
+    } else if (idx === 2) {
+      // PTFE-Bronze Guide Bushing
+      const bush = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.024, 24), MAT.bronze);
+      const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.005, 24), MAT.bronze);
+      flange.position.y = 0.011;
+      g.add(bush, flange);
+    } else if (idx === 3 || idx === 4) {
+      // Primary & Bypass C36000 Brass Barbed Fittings
+      const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.014, 6), MAT.brass);
+      hex.rotation.z = Math.PI / 2;
+      g.add(hex);
+      const dir = idx === 3 ? -1 : 1;
+      for (let b = 0; b < 3; b++) {
+        const barb = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.011, 20), MAT.brass);
+        barb.rotation.z = dir < 0 ? Math.PI / 2 : -Math.PI / 2;
+        barb.position.x = dir * (0.016 + b * 0.010);
+        g.add(barb);
+      }
+    } else if (idx === 5) {
+      // Thermal Wax Element Cup (Deep-drawn C26000 Brass capsule)
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.012, 0.042, 24), MAT.brass);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.006, 24), MAT.brass);
+      rim.position.y = 0.018;
+      g.add(cup, rim);
+    } else if (idx === 6) {
+      // EPDM Actuator Diaphragm Boot
+      const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.016, 0.022, 20), MAT.epdm);
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.003, 10, 20), MAT.epdm);
+      rib.rotation.x = Math.PI / 2;
+      g.add(boot, rib);
+    } else if (idx === 7) {
+      // 17-4PH Hardened Actuator Thrust Pin
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.056, 16), MAT.steel);
+      g.add(pin);
+    } else if (idx === 8) {
+      // 301 Stainless Retention Circlip
+      const clip = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0024, 10, 24, Math.PI * 1.75), MAT.steel);
+      clip.rotation.x = Math.PI / 2;
+      g.add(clip);
+    } else if (idx === 9) {
+      // 304 Stainless Air-Bleed Jiggle-Pin Check Valve
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.018, 12), MAT.brass);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.005, 12, 12), MAT.steel);
+      head.position.y = 0.009;
+      g.add(stem, head);
+    } else if (idx === 10) {
+      // 316L Stainless Dual-Action Valve Spool
+      const topLand = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.010, 28), MAT.steel);
+      topLand.position.y = 0.018;
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.036, 20), MAT.steel);
+      const botLand = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.010, 28), MAT.steel);
+      botLand.position.y = -0.018;
+      g.add(topLand, stem, botLand);
+    } else if (idx === 11) {
+      // EPDM Radiator Port Face Seal Ring
+      const seal = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.0042, 12, 28), MAT.epdm);
+      seal.rotation.x = Math.PI / 2;
+      g.add(seal);
+    } else if (idx === 12) {
+      // 302 Stainless Calibrated Helical Return Spring
+      const pts = [];
+      for (let t = 0; t <= 48; t++) {
+        const u = t / 48;
+        const a = u * Math.PI * 2 * 4.5;
+        pts.push(new THREE.Vector3(Math.cos(a) * 0.022, (u - 0.5) * 0.044, Math.sin(a) * 0.022));
+      }
+      const sp = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, 0.0026, 8, false), MAT.steel);
+      g.add(sp);
+    } else if (idx === 13) {
+      // 304 Stainless Fail-Safe Over-Pressure Relief Disc
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.004, 28), MAT.steel);
+      g.add(disc);
+    } else if (idx === 14) {
+      // 17-7PH Conical Wave Spring
+      const pts = [];
+      for (let t = 0; t <= 40; t++) {
+        const a = (t / 40) * Math.PI * 2;
+        pts.push(new THREE.Vector3(Math.cos(a) * 0.024, Math.sin(a * 4) * 0.0035, Math.sin(a) * 0.024));
+      }
+      const ws = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 48, 0.002, 8, true), MAT.bronze);
+      g.add(ws);
+    } else if (idx === 15) {
+      // EPDM AS568-136 Main Cover Static O-Ring
+      const oring = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0036, 12, 32), MAT.epdm);
+      oring.rotation.x = Math.PI / 2;
+      g.add(oring);
+    } else if (idx === 16) {
+      // 6061-T6 Radiator Outlet Dome End Cap
+      const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.012, 32), MAT.alum);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.036, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), MAT.alum);
+      dome.position.y = 0.006;
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.015, 0.038, 20), MAT.alum);
+      neck.position.y = 0.046;
+      const bead = new THREE.Mesh(new THREE.TorusGeometry(0.0155, 0.0028, 10, 20), MAT.alum);
+      bead.rotation.x = Math.PI / 2;
+      bead.position.y = 0.060;
+      g.add(flange, dome, neck, bead);
+      for (let a = 0; a < 3; a++) {
+        const ang = (a * Math.PI * 2) / 3;
+        const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.012, 16), MAT.alum);
+        ear.position.set(Math.cos(ang) * 0.048, 0, Math.sin(ang) * 0.048);
+        g.add(ear);
+      }
+    } else if (idx === 17 || idx === 18 || idx === 19) {
+      // A4-80 Stainless M6x25 Socket Head Cap Screws + Captive Washers
+      const shank = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.028, 12), MAT.steel);
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0072, 0.008, 16), MAT.steel);
+      head.position.y = 0.016;
+      const wash = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.002, 16), MAT.alumDark);
+      wash.position.y = 0.011;
+      g.add(shank, head, wash);
+    } else if (idx === 20) {
+      // C36000 Brass M12x1.5 Diagnostic Temp-Sensor Port Plug + Bonded EPDM Dowty Washer
+      const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.010, 6), MAT.brass);
+      hex.rotation.x = Math.PI / 2;
+      const thread = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.012, 16), MAT.brass);
+      thread.rotation.x = Math.PI / 2;
+      thread.position.z = -0.009;
+      const dowty = new THREE.Mesh(new THREE.TorusGeometry(0.009, 0.0022, 10, 18), MAT.epdm);
+      dowty.position.z = -0.005;
+      g.add(hex, thread, dowty);
+    }
+    g.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    return g;
+  }
+
+  // Keep dynamic parts & dust in root scene so they sit cleanly atop either procedural fallback OR Blender garage.glb!
+  const partsLayer = new THREE.Group();
+  scene.add(partsLayer);
+
+  // Installed local target transforms inside the Vise Assembly Datum
+  const ASSEMBLY_CENTER = new THREE.Vector3(0.0, 1.015, -2.06);
+  const assemblyRoot = new THREE.Group();
+  assemblyRoot.position.copy(ASSEMBLY_CENTER);
+  partsLayer.add(assemblyRoot);
+
+  const INSTALLED_OFFSETS = {
+    1: [0, 0, 0],
+    2: [0, 0.012, 0],
+    3: [-0.068, -0.008, 0],
+    4: [0.068, -0.008, 0],
+    5: [0, 0.008, 0],
+    6: [0, 0.022, 0],
+    7: [0, 0.036, 0],
+    8: [0, 0.026, 0],
+    9: [0.016, 0.034, 0.014],
+    10: [0, 0.028, 0],
+    11: [0, 0.038, 0],
+    12: [0, 0.044, 0],
+    13: [0, 0.052, 0],
+    14: [0, 0.056, 0],
+    15: [0, 0.042, 0],
+    16: [0, 0.048, 0],
+    17: [0.048, 0.056, 0],
+    18: [-0.024, 0.056, 0.042],
+    19: [-0.024, 0.056, -0.042],
+    20: [0, 0.004, 0.052]
+  };
+  const INSTALLED_ROTS = {};
+  const EXPLODED_OFFSETS = {};
+  const TRAY_ROTS = {};
+
+  // Neat tray layout positions on the black magnetic mat (left & right wings around the vise)
+  const TRAY_SLOTS = [];
+  for (let i = 1; i <= 20; i++) {
+    const leftSide = i <= 10;
+    const local = leftSide ? i - 1 : i - 11;
+    const col = local % 2;
+    const row = Math.floor(local / 2);
+    const x = leftSide ? (-0.37 + col * 0.12) : (0.25 + col * 0.12);
+    const z = -2.20 + row * 0.082;
+    TRAY_SLOTS[i] = new THREE.Vector3(x, 0.942, z);
+    INSTALLED_ROTS[i] = [0, 0, 0];
+    TRAY_ROTS[i] = [0, 0, 0];
+    EXPLODED_OFFSETS[i] = SIM.BOM_PARTS[i - 1].explodeVec;
+  }
+
+  const partMeshes = {};
+  const partTemplates = {};
+  const partAnims = {}; // idx -> { t, fromPos, toPos }
+  let ghostMesh = null;
+  let glbGarageLoaded = false;
+  let glbThermolockLoaded = false;
+  let glbDynoNeedle = null;
+  let glbShipLid = null;
+  let glbPhoneHandset = null;
+
+  for (let i = 1; i <= 20; i++) {
+    const m = buildPartMesh(i);
+    m.position.copy(TRAY_SLOTS[i]);
+    m.userData.partIdx = i;
+    partsLayer.add(m);
+    partMeshes[i] = m;
+  }
+
+  // Move dust & phoneHalo into root scene so they work with Blender garage.glb too
+  scene.add(dustPoints);
+  const activePhoneHalo = phoneHalo.clone();
+  activePhoneHalo.material = phoneHalo.material.clone();
+  activePhoneHalo.position.set(1.28, 1.66, -2.48);
+  scene.add(activePhoneHalo);
+  phoneHalo.visible = false;
+
+  // Build compact assembled replicas for Dyno mount & Shipping foam box (in partsLayer so visible with GLB!)
+  const dynoReplicaHolder = new THREE.Group();
+  dynoReplicaHolder.position.set(-0.96, 1.00, -1.92);
+  dynoReplicaHolder.visible = false;
+  partsLayer.add(dynoReplicaHolder);
+
+  const shipReplicaHolder = new THREE.Group();
+  shipReplicaHolder.position.set(1.02, 1.00, -2.02);
+  shipReplicaHolder.rotation.z = Math.PI / 2;
+  shipReplicaHolder.visible = false;
+  partsLayer.add(shipReplicaHolder);
+
+  function buildAssembledReplica(targetGroup, scale) {
+    while (targetGroup.children.length) targetGroup.remove(targetGroup.children[0]);
+    const grp = new THREE.Group();
+    [1, 3, 4, 16, 17, 18, 19, 20].forEach(function (idx) {
+      const m = partTemplates[idx] ? partTemplates[idx].clone() : buildPartMesh(idx);
+      const off = INSTALLED_OFFSETS[idx];
+      m.position.set(off[0], off[1], off[2]);
+      if (INSTALLED_ROTS[idx]) m.rotation.set(INSTALLED_ROTS[idx][0], INSTALLED_ROTS[idx][1], INSTALLED_ROTS[idx][2]);
+      grp.add(m);
+    });
+    grp.scale.setScalar(scale || 1.0);
+    targetGroup.add(grp);
+  }
+  buildAssembledReplica(dynoReplicaHolder, 0.92);
+  buildAssembledReplica(shipReplicaHolder, 1.0);
+
+  // Graceful Blender GLB Loader (ONLY fetches files confirmed present in ASSET_MANIFEST.glbs -> ZERO 404s!)
+  (function loadBlenderGlbs() {
+    const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
+    if (!glbs.length || !THREE.GLTFLoader) return;
+    const loader = new THREE.GLTFLoader();
+    if (THREE.DRACOLoader) {
+      const draco = new THREE.DRACOLoader();
+      draco.setDecoderPath("vendor/draco/");
+      loader.setDRACOLoader(draco);
+    }
+
+    if (glbs.indexOf("assets/garage.glb") !== -1) {
+      loader.load("assets/garage.glb", function (gltf) {
+        const root = gltf.scene;
+        root.traverse(function (o) {
+          if (o.isMesh) {
+            o.castShadow = true;
+            o.receiveShadow = true;
+            if (o.material && o.material.isMeshStandardMaterial) {
+              o.material.envMapIntensity = 1.25;
+            }
+          }
+        });
+        scene.add(root);
+        garageGroup.visible = false;
+        glbGarageLoaded = true;
+
+        // Hook animated Blender props
+        glbDynoNeedle = root.getObjectByName("prop_dyno_needle") || null;
+        glbShipLid = root.getObjectByName("prop_ship_lid") || null;
+        glbPhoneHandset = root.getObjectByName("prop_phone_handset") || null;
+
+        // Re-align lighting, dust, phone halo, replicas, and camera presets to exact garage_manifest.json coords
+        const gm = ASSET_MANIFEST.garageManifest;
+        const ip = gm && gm.interactiveProps ? gm.interactiveProps : {};
+        benchSpot.position.set(-0.42, 1.62, -2.42);
+        benchSpot.target.position.set(0.0, 0.90, -2.48);
+        edisonLight.position.set(0.85, 2.48, -2.05);
+        eurekaLight.position.set(-0.78, 1.48, -2.25);
+
+        // Reposition dust motes above Blender workbench
+        const dp = dustGeo.attributes.position.array;
+        for (let i = 0; i < dustCount; i++) {
+          dp[i * 3] = -0.65 + Math.random() * 1.35;
+          dp[i * 3 + 1] = 0.95 + Math.random() * 1.05;
+          dp[i * 3 + 2] = -2.85 + Math.random() * 0.85;
+        }
+        dustGeo.attributes.position.needsUpdate = true;
+
+        const phonePos = (ip.prop_phone && ip.prop_phone.pos) || [1.48, 1.56, -3.1];
+        activePhoneHalo.position.set(phonePos[0], phonePos[1], phonePos[2] + 0.14);
+
+        const dynoPos = (ip.prop_dyno_rig && ip.prop_dyno_rig.pos) || [-0.78, 0.9, -2.35];
+        dynoReplicaHolder.position.set(dynoPos[0] + 0.08, dynoPos[1] + 0.10, dynoPos[2] + 0.11);
+
+        const shipPos = (ip.prop_ship_box && ip.prop_ship_box.pos) || [0.88, 0.9, -2.42];
+        shipReplicaHolder.position.set(shipPos[0], shipPos[1] + 0.085, shipPos[2]);
+        shipReplicaHolder.rotation.set(0, 0, 0);
+
+        CAM_PRESETS.workbench.pos.set(0.0, 1.46, -1.84);
+        CAM_PRESETS.workbench.look.set(0.0, 0.96, -2.48);
+        CAM_PRESETS.dyno.pos.set(dynoPos[0] + 0.16, 1.24, dynoPos[2] + 0.66);
+        CAM_PRESETS.dyno.look.set(dynoPos[0] + 0.14, dynoPos[1] + 0.16, dynoPos[2]);
+        CAM_PRESETS.ship.pos.set(shipPos[0] - 0.04, 1.34, shipPos[2] + 0.58);
+        CAM_PRESETS.ship.look.set(shipPos[0], shipPos[1] + 0.07, shipPos[2]);
+        CAM_PRESETS.phone.pos.set(phonePos[0] - 0.06, phonePos[1], phonePos[2] + 0.68);
+        CAM_PRESETS.phone.look.set(phonePos[0], phonePos[1], phonePos[2]);
+
+        // Rebind raycast interactables directly onto Blender GLB props
+        interactables.length = 0;
+        const wbObj = root.getObjectByName("workbench") || root.getObjectByName("assembly_mat");
+        const dynoObj = root.getObjectByName("prop_dyno_rig");
+        const shipObj = root.getObjectByName("prop_ship_box");
+        const phoneObj = root.getObjectByName("prop_phone");
+        const carObj = root.getObjectByName("prop_car");
+        const doorObj = root.getObjectByName("prop_house_door");
+        if (wbObj) interactables.push({ id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: wbObj, action: function () { setCameraMode("workbench"); } });
+        if (dynoObj) interactables.push({ id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoObj, action: function () { setCameraMode("dyno"); } });
+        if (shipObj) interactables.push({ id: "ship", label: "Meridian Auto Shipping Box", mesh: shipObj, action: function () { setCameraMode("ship"); } });
+        if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, action: function () { setCameraMode("phone"); } });
+        if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, action: function () {
+          AudioMgr.playSfx("sfx_metal_pick");
+          showSubtitle("Workbench Notes", "2008 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
+        }});
+        if (doorObj) interactables.push({ id: "house_door", label: "Go Inside & Sleep", mesh: doorObj, action: function () { triggerSleep(); } });
+        syncPartVisuals();
+      });
+    }
+
+    if (glbs.indexOf("assets/thermolock82.glb") !== -1) {
+      loader.load("assets/thermolock82.glb", function (gltf) {
+        const spec = ASSET_MANIFEST.thermolockSpec;
+        if (spec && spec.assemblyCenterWorld) {
+          ASSEMBLY_CENTER.set(spec.assemblyCenterWorld[0], spec.assemblyCenterWorld[1], spec.assemblyCenterWorld[2]);
+          assemblyRoot.position.copy(ASSEMBLY_CENTER);
+        }
+        gltf.scene.traverse(function (child) {
+          const match = /^part_(\d{2})$/.exec(child.name || "");
+          if (match) {
+            const idx = parseInt(match[1], 10);
+            const pSpec = spec && spec.parts ? spec.parts[child.name] : null;
+            if (pSpec) {
+              INSTALLED_OFFSETS[idx] = pSpec.installedPos;
+              INSTALLED_ROTS[idx] = pSpec.installedRot || [0, 0, 0];
+              EXPLODED_OFFSETS[idx] = pSpec.explodedOffset || [0, 0, 0];
+              TRAY_SLOTS[idx] = new THREE.Vector3(pSpec.trayPos[0], pSpec.trayPos[1], pSpec.trayPos[2]);
+              TRAY_ROTS[idx] = pSpec.trayRot || [0, 0, 0];
+            }
+            const clone = child.clone();
+            clone.traverse(function (o) {
+              if (o.isMesh) {
+                o.castShadow = true;
+                o.receiveShadow = true;
+                if (o.material && o.material.isMeshStandardMaterial) o.material.envMapIntensity = 1.35;
+              }
+            });
+            clone.userData.partIdx = idx;
+            partTemplates[idx] = clone.clone();
+            const old = partMeshes[idx];
+            if (old && old.parent) old.parent.remove(old);
+            partsLayer.add(clone);
+            partMeshes[idx] = clone;
+          }
+        });
+        glbThermolockLoaded = true;
+        buildAssembledReplica(dynoReplicaHolder, 0.85);
+        buildAssembledReplica(shipReplicaHolder, 0.92);
+        syncPartVisuals();
+      });
+    }
+  })();
+
+  function rebuildGhostForNextPart() {
+    if (ghostMesh && ghostMesh.parent) ghostMesh.parent.remove(ghostMesh);
+    ghostMesh = null;
+    const next = SIM.getNextPart(state);
+    if (!next) return;
+    const g = partTemplates[next.idx] ? partTemplates[next.idx].clone() : buildPartMesh(next.idx);
+    g.traverse(function (o) {
+      if (o.isMesh) {
+        o.material = MAT.ghost;
+        o.castShadow = false;
+      }
+    });
+    const off = INSTALLED_OFFSETS[next.idx];
+    g.position.set(off[0], off[1], off[2]);
+    if (INSTALLED_ROTS[next.idx]) g.rotation.set(INSTALLED_ROTS[next.idx][0], INSTALLED_ROTS[next.idx][1], INSTALLED_ROTS[next.idx][2]);
+    g.userData.isGhost = true;
+    g.userData.partIdx = next.idx;
+    assemblyRoot.add(g);
+    ghostMesh = g;
+  }
+
+  function syncPartVisuals() {
+    const installedSet = new Set(state.installedParts);
+    const explodeFactor = state.explodedView ? 1.0 : 0.0;
+    for (let i = 1; i <= 20; i++) {
+      const m = partMeshes[i];
+      if (!m) continue;
+      if (installedSet.has(i)) {
+        if (m.parent !== assemblyRoot) assemblyRoot.add(m);
+        if (!partAnims[i]) {
+          const off = INSTALLED_OFFSETS[i];
+          const exp = EXPLODED_OFFSETS[i] || SIM.BOM_PARTS[i - 1].explodeVec;
+          m.position.set(
+            off[0] + exp[0] * explodeFactor,
+            off[1] + exp[1] * explodeFactor,
+            off[2] + exp[2] * explodeFactor
+          );
+          if (INSTALLED_ROTS[i]) m.rotation.set(INSTALLED_ROTS[i][0], INSTALLED_ROTS[i][1], INSTALLED_ROTS[i][2]);
+        }
+      } else {
+        if (m.parent !== partsLayer) partsLayer.add(m);
+        m.position.copy(TRAY_SLOTS[i]);
+        if (TRAY_ROTS[i]) m.rotation.set(TRAY_ROTS[i][0], TRAY_ROTS[i][1], TRAY_ROTS[i][2]);
+      }
+    }
+    const hideBenchValve = state.dyno.mounted || state.dyno.completed || state.packedPrototype;
+    assemblyRoot.visible = !hideBenchValve || cameraMode === "workbench";
+    dynoReplicaHolder.visible = (state.dyno.mounted || state.dyno.completed) && !state.packedPrototype;
+    shipReplicaHolder.visible = state.packedPrototype;
+    dynoValveMount.visible = false;
+    packedValvePreview.visible = false;
+    rebuildGhostForNextPart();
+  }
+
+  // Register First-Person Interactive World Targets
+  function registerInteractables() {
+    interactables.push(
+      { id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: benchTop, action: function () { setCameraMode("workbench"); } },
+      { id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoGroup, action: function () { setCameraMode("dyno"); } },
+      { id: "ship", label: "Meridian Auto Shipping Box", mesh: shipGroup, action: function () { setCameraMode("ship"); } },
+      { id: "phone", label: "Wall Phone", mesh: phoneGroup, action: function () { setCameraMode("phone"); } },
+      { id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: sedanGroup, action: function () {
+        AudioMgr.playSfx("sfx_metal_pick");
+        showSubtitle("Workbench Notes", "2008 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices straight into the 19 mm upper coolant bypass hose.");
+      }},
+      { id: "house_door", label: "Go Inside & Sleep", mesh: houseDoorGroup, action: function () { triggerSleep(); } }
+    );
+  }
+  registerInteractables();
+
+  // ===================== First-Person Movement, Dual Look & Smooth Camera Rig =====================
+  let cameraMode = "fp"; // fp | workbench | dyno | ship | phone
+  const fpPos = new THREE.Vector3(0.28, 1.62, 0.72);
+  let fpYaw = 0.08;
+  let fpPitch = -0.14;
+  let benchOrbitYaw = 0.0;
+  let benchOrbitPitch = 0.42;
+  let headBobTime = 0;
+
+  const keys = {};
+  let dragging = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragMoved = false;
+
+  const CAM_PRESETS = {
+    workbench: { pos: new THREE.Vector3(0.0, 1.48, -1.42), look: new THREE.Vector3(0.0, 1.02, -2.06) },
+    dyno:      { pos: new THREE.Vector3(-0.96, 1.24, -1.32), look: new THREE.Vector3(-1.04, 1.10, -2.02) },
+    ship:      { pos: new THREE.Vector3(0.98, 1.36, -1.42), look: new THREE.Vector3(1.02, 0.98, -2.02) },
+    phone:     { pos: new THREE.Vector3(1.22, 1.66, -1.86), look: new THREE.Vector3(1.28, 1.66, -2.54) }
+  };
+
+  function setCameraMode(mode) {
+    cameraMode = mode;
+    if (document.pointerLockElement && mode !== "fp") {
+      document.exitPointerLock();
+    }
+    document.getElementById("benchPanel").classList.toggle("hidden", mode !== "workbench");
+    document.getElementById("dynoPanel").classList.toggle("hidden", mode !== "dyno");
+    document.getElementById("shipPanel").classList.toggle("hidden", mode !== "ship");
+    document.getElementById("phonePanel").classList.toggle("hidden", mode !== "phone");
+    document.getElementById("crosshair").classList.toggle("hidden", mode !== "fp");
+    document.getElementById("interactPrompt").classList.add("hidden");
+
+    if (mode === "workbench") {
+      if (state.phase === "explore_garage") {
+        state.phase = "assemble";
+      }
+      renderBenchUI();
+    } else if (mode === "dyno") {
+      if (state.installedParts.length === 20 && !state.dyno.mounted && !state.dyno.completed) {
+        state = SIM.mountOnDyno(state).state;
+      }
+      renderDynoUI();
+    } else if (mode === "ship") {
+      renderShipUI();
+    } else if (mode === "phone") {
+      renderPhoneUI();
+    }
+    syncPartVisuals();
+    updateHud();
+  }
+
+  // Pointer & Drag-Look + 3D Raycast Part Clicking
+  const raycaster = new THREE.Raycaster();
+  const pointerNdc = new THREE.Vector2();
+
+  renderer.domElement.addEventListener("pointerdown", function (e) {
+    if (state.phase === "title") return;
+    dragging = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragMoved = false;
+  });
+
+  window.addEventListener("pointermove", function (e) {
+    if (state.phase === "title") return;
+    if (document.pointerLockElement === renderer.domElement && cameraMode === "fp") {
+      fpYaw -= e.movementX * 0.0022;
+      fpPitch = Math.max(-1.1, Math.min(0.85, fpPitch - e.movementY * 0.0022));
+      return;
+    }
+    if (!dragging) return;
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    if (cameraMode === "fp") {
+      fpYaw -= dx * 0.0042;
+      fpPitch = Math.max(-1.1, Math.min(0.85, fpPitch - dy * 0.0042));
+    } else if (cameraMode === "workbench") {
+      benchOrbitYaw -= dx * 0.0065;
+      benchOrbitPitch = Math.max(0.16, Math.min(1.18, benchOrbitPitch + dy * 0.005));
+    }
+  });
+
+  window.addEventListener("pointerup", function (e) {
+    if (!dragging) return;
+    dragging = false;
+    if (dragMoved || state.phase === "title") return;
+    // Direct click on 3D canvas!
+    if (cameraMode === "workbench") {
+      pointerNdc.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointerNdc.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const targets = [];
+      const next = SIM.getNextPart(state);
+      if (next && partMeshes[next.idx]) targets.push(partMeshes[next.idx]);
+      if (ghostMesh) targets.push(ghostMesh);
+      const hits = raycaster.intersectObjects(targets, true);
+      if (hits.length > 0 && next) {
+        attemptInstallNextPart();
+      }
+    } else if (cameraMode === "fp") {
+      const hitTarget = raycastCenterTarget();
+      if (hitTarget) {
+        hitTarget.action();
+      } else if (e.pointerType === "mouse" && renderer.domElement.requestPointerLock) {
+        // Optional pointer lock on non-interactive click
+        try { renderer.domElement.requestPointerLock(); } catch (_) {}
+      }
+    }
+  });
+
+  // Keyboard bindings
+  window.addEventListener("keydown", function (e) {
+    if (state.phase === "title") return;
+    const k = e.key.toLowerCase();
+    keys[k] = true;
+    if (k === "tab") {
+      e.preventDefault();
+      toggleFactoryConsole();
+      return;
+    }
+    if (k === "escape") {
+      if (!document.getElementById("factoryModal").classList.contains("hidden")) {
+        toggleFactoryConsole(false);
+      } else if (cameraMode !== "fp") {
+        setCameraMode("fp");
+      }
+      return;
+    }
+    if (k === "e" && cameraMode === "fp" && document.getElementById("factoryModal").classList.contains("hidden")) {
+      const hit = raycastCenterTarget();
+      if (hit) hit.action();
+    }
+    if (k === "x" && cameraMode === "workbench") {
+      toggleExplodedView();
+    }
+    if (k === " " && cameraMode === "workbench" && torqueActive) {
+      e.preventDefault();
+      commitTorqueClick();
+    }
+  });
+
+  window.addEventListener("keyup", function (e) {
+    keys[e.key.toLowerCase()] = false;
+  });
+
+  // Touch D-Pad
+  document.querySelectorAll(".touchBtn[data-move]").forEach(function (btn) {
+    const dir = btn.getAttribute("data-move");
+    const mapKey = dir === "fwd" ? "w" : dir === "back" ? "s" : dir === "left" ? "a" : "d";
+    btn.addEventListener("pointerdown", function () { keys[mapKey] = true; });
+    btn.addEventListener("pointerup", function () { keys[mapKey] = false; });
+    btn.addEventListener("pointerleave", function () { keys[mapKey] = false; });
+  });
+  document.getElementById("btnTouchInteract").addEventListener("click", function () {
+    const hit = raycastCenterTarget();
+    if (hit) hit.action();
+    else setCameraMode("workbench");
+  });
+
+  function raycastCenterTarget() {
+    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    let best = null;
+    let bestDist = 4.6;
+    for (let i = 0; i < interactables.length; i++) {
+      const item = interactables[i];
+      const hits = raycaster.intersectObject(item.mesh, true);
+      if (hits.length > 0 && hits[0].distance < bestDist) {
+        bestDist = hits[0].distance;
+        best = item;
+      }
+    }
+    return best;
+  }
+
+  // ===================== Workbench 20-Part Assembly + Click-to-Torque =====================
+  let torqueActive = false;
+  let torquePhase = 0;
+  let torqueCurrentNm = 0;
+
+  function renderBenchUI() {
+    const subTabs = document.getElementById("subTabs");
+    const installedCount = state.installedParts.length;
+    subTabs.innerHTML = SIM.SUBASSEMBLIES.map(function (sa) {
+      const done = installedCount >= sa.range[1];
+      const active = !done && installedCount + 1 >= sa.range[0] && installedCount + 1 <= sa.range[1];
+      return '<div class="subChip ' + (done ? "done" : active ? "active" : "") + '">Sub ' + sa.id + '<br>' + sa.range[0] + '-' + sa.range[1] + '</div>';
+    }).join("");
+
+    const next = SIM.getNextPart(state);
+    const specCard = document.getElementById("partSpecCard");
+    const btnFit = document.getElementById("btnFitPart");
+    const torqueBox = document.getElementById("torqueBox");
+
+    if (!next) {
+      torqueActive = false;
+      torqueBox.classList.add("hidden");
+      specCard.innerHTML =
+        '<div class="partIdx" style="color:var(--emerald);">20 / 20 COMPLETE | THERMOLOCK-82</div>' +
+        '<div class="partName">Assembly Verified Ready for Thermal Dyno</div>' +
+        '<div class="specRow"><span>Torque Verification</span><strong>3x M6 Flange Bolts @ 12.0 Nm Cross-Torqued</strong></div>' +
+        '<div class="specRow"><span>Next Step</span><strong>Mount on Benchtop Coolant Dyno Rig to run 85C thermal cycle</strong></div>';
+      btnFit.textContent = "Mount on Thermal Dyno Rig";
+      btnFit.onclick = function () { setCameraMode("dyno"); };
+    } else {
+      specCard.innerHTML =
+        '<div class="partIdx">Part ' + next.idx + ' / 20 | ' + next.subassemblyName + '</div>' +
+        '<div class="partName">' + next.name + '</div>' +
+        '<div class="specRow"><span>Engineering Spec</span><strong>' + next.spec + '</strong></div>' +
+        '<div class="specRow"><span>Material</span><strong>' + next.material + '</strong></div>' +
+        '<div class="specRow"><span>Function</span><strong>' + next.role + '</strong></div>' +
+        '<div class="specRow"><span>Tooling</span><strong>' + next.tool + '</strong></div>';
+
+      if (next.needsTorque && torqueActive) {
+        torqueBox.classList.remove("hidden");
+        btnFit.classList.add("hidden");
+      } else {
+        torqueBox.classList.add("hidden");
+        btnFit.classList.remove("hidden");
+        btnFit.textContent = next.needsTorque
+          ? ("Torque Bolt #" + (next.idx - 16) + " (12.0 Nm)")
+          : ("Install Part #" + next.idx);
+        btnFit.onclick = attemptInstallNextPart;
+      }
+    }
+
+    document.getElementById("btnExplode").textContent = state.explodedView ? "Collapse CAD [X]" : "Exploded CAD [X]";
+
+    const listEl = document.getElementById("partChecklist");
+    listEl.innerHTML = SIM.BOM_PARTS.map(function (p) {
+      const done = p.idx <= installedCount;
+      const isNext = next && p.idx === next.idx;
+      return '<div class="partRow ' + (done ? "done" : isNext ? "next" : "") + '"><span>#' + String(p.idx).padStart(2, "0") + ' ' + p.name + '</span><span>' + (done ? "SEATED" : isNext ? "NEXT" : "WAIT") + '</span></div>';
+    }).join("");
+  }
+
+  function attemptInstallNextPart() {
+    const next = SIM.getNextPart(state);
+    if (!next) {
+      setCameraMode("dyno");
+      return;
+    }
+    if (next.needsTorque && !torqueActive) {
+      torqueActive = true;
+      torquePhase = 0;
+      AudioMgr.playSfx("sfx_ratchet");
+      renderBenchUI();
+      return;
+    }
+    executePartInstall(next.idx, next.torqueNm || 0);
+  }
+
+  function commitTorqueClick() {
+    const next = SIM.getNextPart(state);
+    if (!next || !next.needsTorque) return;
+    if (torqueCurrentNm >= 10.8 && torqueCurrentNm <= 13.2) {
+      torqueActive = false;
+      executePartInstall(next.idx, torqueCurrentNm);
+    } else {
+      AudioMgr.playSfx("sfx_ratchet");
+      showSubtitle("Torque Spec Check", "Target 12.0 Nm (green band: 10.8 to 13.2 Nm). Click when the needle enters green!");
+    }
+  }
+
+  function executePartInstall(idx, torqueReading) {
+    const part = SIM.BOM_PARTS[idx - 1];
+    const fromWorld = partMeshes[idx] ? partMeshes[idx].position.clone() : TRAY_SLOTS[idx].clone();
+    const res = SIM.installPart(state, idx, torqueReading);
+    if (!res.ok) return;
+    state = res.state;
+    AudioMgr.playSfx(part.sfx);
+    // Launch smooth 3D fly-to-seat animation
+    const localStart = assemblyRoot.worldToLocal(partsLayer.localToWorld(fromWorld.clone()));
+    const off = INSTALLED_OFFSETS[idx];
+    const exp = EXPLODED_OFFSETS[idx] || part.explodeVec;
+    const f = state.explodedView ? 1.0 : 0.0;
+    const localEnd = new THREE.Vector3(off[0] + exp[0] * f, off[1] + exp[1] * f, off[2] + exp[2] * f);
+    if (partMeshes[idx]) {
+      assemblyRoot.add(partMeshes[idx]);
+      partMeshes[idx].position.copy(localStart);
+      if (INSTALLED_ROTS[idx]) partMeshes[idx].rotation.set(INSTALLED_ROTS[idx][0], INSTALLED_ROTS[idx][1], INSTALLED_ROTS[idx][2]);
+      partAnims[idx] = { t: 0, from: localStart, to: localEnd };
+    }
+    saveState();
+    syncPartVisuals();
+    renderBenchUI();
+    updateHud();
+    if (idx === 4) {
+      AudioMgr.playVoice("v_sub_b", "Narrator", "Housing seated and ports sealed. Now press the brass wax thermal cartridge. Copper-blended paraffin does the work no computer needs to touch.");
+    } else if (idx === 9) {
+      AudioMgr.playVoice("v_sub_c", "Narrator", "Core locked. Next, the 316L stainless spool, calibrated thirty-newton return spring, and the mechanical fail-safe relief disc.");
+    } else if (idx === 14) {
+      AudioMgr.playVoice("v_sub_d", "Narrator", "Seal the dome cap and torque all three stainless bolts to spec. Precision here is the difference between a prototype and a leak.");
+    } else if (res.completed) {
+      showSubtitle("ThermoLock-82 Complete", "All 20 precision components seated and cross-torqued to 12.0 Nm. Mount it on the benchtop coolant dyno rig!");
+    }
+  }
+
+  function toggleExplodedView() {
+    state.explodedView = !state.explodedView;
+    AudioMgr.playSfx("sfx_metal_pick");
+    syncPartVisuals();
+    renderBenchUI();
+  }
+
+  document.getElementById("btnExplode").addEventListener("click", toggleExplodedView);
+  document.getElementById("btnTorqueClick").addEventListener("click", commitTorqueClick);
+  document.getElementById("btnCloseBench").addEventListener("click", function () { setCameraMode("fp"); });
+
+  // ===================== Benchtop Thermal Dyno Rig & Eureka Moment =====================
+  function renderDynoUI() {
+    const d = state.dyno;
+    document.getElementById("dynoTemp").textContent = d.tempC.toFixed(1) + " C";
+    document.getElementById("dynoStroke").textContent = d.strokeMm.toFixed(2) + " mm";
+    document.getElementById("dynoLeak").textContent = d.leakSccm.toFixed(1) + " sccm";
+    document.getElementById("dynoEff").textContent = "+" + d.efficiencyGainPct.toFixed(1) + "%";
+    document.getElementById("dynoProgressFill").style.width = Math.round(d.progress * 100) + "%";
+
+    const canRun = state.installedParts.length === 20 && !d.running && !d.completed;
+    const btnRun = document.getElementById("btnRunDyno");
+    btnRun.disabled = !canRun;
+    btnRun.textContent = d.completed
+      ? "Thermal Cycle Passed (88.0 C)"
+      : d.running
+        ? "Running Coolant Sweep..."
+        : state.installedParts.length < 20
+          ? ("Assemble 20 Parts First (" + state.installedParts.length + "/20)")
+          : "Run 85C Thermal Cycle";
+
+    document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed);
+    document.getElementById("btnGoPack").classList.toggle("hidden", !d.completed || state.packedPrototype);
+    drawDynoGauge(d.tempC, d.efficiencyGainPct, d.strokeMm);
+  }
+
+  document.getElementById("btnRunDyno").addEventListener("click", function () {
+    const res = SIM.startDynoCycle(state);
+    if (!res.ok) return;
+    state = res.state;
+    AudioMgr.playSfx("sfx_dyno_run");
+    syncPartVisuals();
+    renderDynoUI();
+    updateHud();
+  });
+  document.getElementById("btnGoPack").addEventListener("click", function () { setCameraMode("ship"); });
+  document.getElementById("btnCloseDyno").addEventListener("click", function () { setCameraMode("fp"); });
+
+  // ===================== Pack & Ship Prototype =====================
+  function renderShipUI() {
+    const btnPack = document.getElementById("btnPackShip");
+    const btnSleep = document.getElementById("btnGoSleep");
+    if (state.packedPrototype) {
+      btnPack.disabled = true;
+      btnPack.textContent = "Dispatched Overnight to Meridian Auto (Detroit)";
+      btnSleep.classList.remove("hidden");
+    } else if (!state.dyno.completed) {
+      btnPack.disabled = true;
+      btnPack.textContent = "Pass Benchtop Thermal Dyno First";
+      btnSleep.classList.add("hidden");
+    } else {
+      btnPack.disabled = false;
+      btnPack.textContent = "Pack in Foam, Print Slip & Tape Box";
+      btnSleep.classList.add("hidden");
+    }
+  }
+
+  document.getElementById("btnPackShip").addEventListener("click", function () {
+    const res = SIM.packAndShipPrototype(state);
+    if (!res.ok) return;
+    state = res.state;
+    AudioMgr.playSfx("sfx_box_pack");
+    AudioMgr.playVoice("v_ship", "Inventor", "Meridian Auto Powertrain Lab, Detroit. Twenty machined parts in charcoal foam. If that 82-degree wax curve holds in their cold box, everything changes tomorrow.");
+    saveState();
+    syncPartVisuals();
+    renderShipUI();
+    updateHud();
+  });
+  document.getElementById("btnGoSleep").addEventListener("click", triggerSleep);
+  document.getElementById("btnCloseShip").addEventListener("click", function () { setCameraMode("fp"); });
+
+  // ===================== Sleep -> Sunlit Morning Transition & Lighting Shift =====================
+  function applyTimeOfDayLighting(isMorning) {
+    if (isMorning) {
+      scene.background = new THREE.Color("#2b3644");
+      scene.fog = new THREE.FogExp2("#313a46", 0.028);
+      scene.environment = envMorning;
+      hemiLight.color.setHex(0xffe6bf);
+      hemiLight.groundColor.setHex(0x524130);
+      hemiLight.intensity = 1.45;
+      windowLight.color.setHex(0xffd287);
+      windowLight.intensity = 4.4;
+      benchSpot.intensity = 6.5;
+      edisonLight.intensity = 2.0;
+      winGlowMat.color.setHex(0xffe7b8);
+      windowBeamMat.color.setHex(0xffd284);
+      windowBeamMat.opacity = 0.12;
+      renderer.toneMappingExposure = 1.24;
+    } else {
+      scene.background = new THREE.Color("#0b1018");
+      scene.fog = new THREE.FogExp2("#0d131c", 0.055);
+      scene.environment = envNight;
+      hemiLight.color.setHex(0x3a5d94);
+      hemiLight.groundColor.setHex(0x18110b);
+      hemiLight.intensity = 0.30;
+      windowLight.color.setHex(0x5d94ea);
+      windowLight.intensity = 1.55;
+      benchSpot.intensity = 24.0;
+      edisonLight.intensity = 1.8;
+      winGlowMat.color.setHex(0x7cb0f2);
+      windowBeamMat.color.setHex(0x6ea6f0);
+      windowBeamMat.opacity = 0.08;
+      renderer.toneMappingExposure = 1.18;
+    }
+  }
+
+  function triggerSleep(instant) {
+    const res = SIM.sleepAndWake(state);
+    if (!res.ok) {
+      showSubtitle("Not Ready Yet", res.reason);
+      return;
+    }
+    AudioMgr.playSfx("sfx_door_sleep");
+    const curtain = document.getElementById("sleepCurtain");
+    document.getElementById("sleepTitle").textContent = res.event === "morning_ringing" ? "Morning | Day 2" : ("Day " + res.state.day + " Morning");
+    document.getElementById("sleepDesc").textContent = res.event === "morning_ringing"
+      ? "Golden morning sunlight hits the garage floor. The cream wall phone starts ringing..."
+      : ("Collected $" + (res.collected || 0) + " AR | Crew Built " + (res.autoBuilt || 0) + " Units");
+
+    function finalizeWake() {
+      state = res.state;
+      applyTimeOfDayLighting(true);
+      AudioMgr.playAmbience("a_garage_morning");
+      if (state.phase === "morning_ringing") {
+        AudioMgr.setPhoneRinging(true);
+        AudioMgr.playVoice("v_morning_ring", "Narrator", "Six-forty in the morning. Nobody calls a garage phone at dawn unless the dyno numbers made someone spill their coffee. Answer it.");
+      }
+      saveState();
+      setCameraMode("fp");
+      syncPartVisuals();
+      updateHud();
+      if (!document.getElementById("factoryModal").classList.contains("hidden")) {
+        renderConsoleTab();
+      }
+    }
+
+    if (instant) {
+      finalizeWake();
+      return;
+    }
+    curtain.classList.add("show");
+    setTimeout(function () {
+      finalizeWake();
+      setTimeout(function () { curtain.classList.remove("show"); }, 500);
+    }, 650);
+  }
+
+  // ===================== Morning Wall Phone Call -> Meridian Auto 12-Unit Pilot PO =====================
+  function renderPhoneUI() {
+    const ringView = document.getElementById("phoneRingingView");
+    const callView = document.getElementById("phoneCallView");
+    const btnAns = document.getElementById("btnAnswerPhone");
+
+    if (state.phase === "morning_ringing") {
+      ringView.classList.remove("hidden");
+      callView.classList.add("hidden");
+      btnAns.disabled = false;
+    } else if (state.phase === "phone_call") {
+      ringView.classList.add("hidden");
+      callView.classList.remove("hidden");
+      const line = SIM.PHONE_DIALOGUE[state.phoneStep] || SIM.PHONE_DIALOGUE[0];
+      document.getElementById("callSpeaker").textContent = line.speaker;
+      document.getElementById("callTranscript").textContent = line.text;
+      const isLast = state.phoneStep >= SIM.PHONE_DIALOGUE.length - 1;
+      document.getElementById("poOfferCard").classList.toggle("hidden", !isLast);
+      document.getElementById("btnNextCallLine").classList.toggle("hidden", isLast);
+      document.getElementById("btnAcceptPO").classList.toggle("hidden", !isLast);
+    } else {
+      ringView.classList.remove("hidden");
+      callView.classList.add("hidden");
+      btnAns.disabled = true;
+      ringView.querySelector("p").textContent = state.phase === "manufacturing"
+        ? "Line clear. Meridian Auto Pilot PO is active in your Factory Console [Tab]."
+        : "No incoming calls yet. Finish your prototype, dyno test, ship to Detroit, and sleep.";
+    }
+  }
+
+  document.getElementById("btnAnswerPhone").addEventListener("click", function () {
+    const res = SIM.answerPhone(state);
+    if (!res.ok) return;
+    state = res.state;
+    AudioMgr.setPhoneRinging(false);
+    AudioMgr.playSfx("sfx_phone_pickup");
+    AudioMgr.playVoice(res.line.id, res.line.speaker, res.line.text);
+    saveState();
+    renderPhoneUI();
+    updateHud();
+  });
+
+  document.getElementById("btnNextCallLine").addEventListener("click", function () {
+    const res = SIM.advancePhoneCall(state);
+    if (!res.ok) return;
+    state = res.state;
+    AudioMgr.playVoice(res.line.id, res.line.speaker, res.line.text);
+    saveState();
+    renderPhoneUI();
+  });
+
+  document.getElementById("btnAcceptPO").addEventListener("click", function () {
+    const res = SIM.acceptPilotPO(state);
+    if (!res.ok) return;
+    state = res.state;
+    AudioMgr.playSfx("sfx_order_chime");
+    setTimeout(function () { AudioMgr.playSfx("sfx_phone_hangup"); }, 220);
+    AudioMgr.playMusic("m_workshop");
+    AudioMgr.playVoice("v_after_call", "Narrator", "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor.");
+    saveState();
+    setCameraMode("fp");
+    updateHud();
+    toggleFactoryConsole(true, "ops");
+  });
+
+  document.getElementById("btnClosePhone").addEventListener("click", function () { setCameraMode("fp"); });
+
+  // ===================== Factory Business & Scaling Console [Tab] =====================
+  let activeConsoleTab = "ops";
+
+  function toggleFactoryConsole(forceState, tabName) {
+    const modal = document.getElementById("factoryModal");
+    const shouldOpen = typeof forceState === "boolean" ? forceState : modal.classList.contains("hidden");
+    if (tabName) activeConsoleTab = tabName;
+    modal.classList.toggle("hidden", !shouldOpen);
+    if (shouldOpen) {
+      if (document.pointerLockElement) document.exitPointerLock();
+      renderConsoleTab();
+    }
+  }
+
+  document.querySelectorAll(".tabBtn[data-tab]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      activeConsoleTab = btn.getAttribute("data-tab");
+      document.querySelectorAll(".tabBtn[data-tab]").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      renderConsoleTab();
+    });
+  });
+
+  document.getElementById("btnCloseConsole").addEventListener("click", function () { toggleFactoryConsole(false); });
+
+  function renderConsoleTab() {
+    const stageObj = SIM.FACTORY_STAGES[Math.max(0, state.stage - 1)];
+    const fin = SIM.getFinancialSummary(state);
+    const qual = SIM.getQualityMetrics(state);
+    document.getElementById("consoleTitle").textContent = stageObj.stage + " (" + stageObj.sqft + ")";
+    document.getElementById("consoleCashBadge").textContent = "Cash: $" + Math.round(fin.cash).toLocaleString();
+    document.getElementById("consoleArBadge").textContent = "Pending AR: $" + Math.round(fin.pendingAR).toLocaleString();
+    document.querySelectorAll(".tabBtn[data-tab]").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-tab") === activeConsoleTab);
+    });
+
+    const body = document.getElementById("consoleBody");
+    if (activeConsoleTab === "ops") {
+      const smallCost = SIM.getKitUnitCost(state, 12);
+      const bulkCost = SIM.getKitUnitCost(state, 25);
+      const c = state.activeContract;
+      let contractHtml = "";
+      if (c) {
+        const pct = Math.min(100, Math.round((c.shipped / c.qty) * 100));
+        contractHtml =
+          '<div class="card highlight">' +
+            '<div class="rowBetween"><h3>Active Purchase Order: ' + c.title + '</h3><span class="tag amber">Due Day ' + c.dueDay + '</span></div>' +
+            '<p>' + c.customer + ' | $' + c.unitPrice + '/unit | Net-' + c.netDays + ' payment terms</p>' +
+            '<div class="progressBar"><div class="progressFill" style="width:' + pct + '%"></div></div>' +
+            '<div class="rowBetween" style="font-family:var(--font-mono);font-size:12px;">' +
+              '<span>Shipped: ' + c.shipped + ' / ' + c.qty + ' units</span>' +
+              '<span>Value: $' + (c.qty * c.unitPrice).toLocaleString() + '</span>' +
+            '</div>' +
+            '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button class="btnPrimary btnEmerald" data-act="ship_all" ' + (state.finishedUnits < 1 ? "disabled" : "") + '>Pack &amp; Ship Ready Units (' + Math.min(state.finishedUnits, c.qty - c.shipped) + ')</button>' +
+            '</div>' +
+          '</div>';
+      } else {
+        const avail = SIM.OEM_CONTRACTS.filter(function (oc) {
+          return oc.id !== "meridian_pilot_12" || state.completedContracts.indexOf("meridian_pilot_12") === -1;
+        });
+        contractHtml = '<div class="card"><h3>Available OEM &amp; Fleet Contracts</h3><div class="grid2" style="margin-top:8px;">' +
+          avail.map(function (oc) {
+            const locked = state.stage < oc.stageReq || state.activeGen < oc.minGen || state.phase !== "manufacturing";
+            const done = state.completedContracts.indexOf(oc.id) !== -1;
+            const adjPrice = Math.round(oc.unitPrice * SIM.getMarketingPriceMultiplier(state));
+            return '<div class="card" style="background:#0f151d;">' +
+              '<div class="rowBetween"><strong style="font-size:13px;">' + oc.title + '</strong><span class="tag ' + (done ? "green" : "amber") + '">' + oc.qty + 'u @ $' + adjPrice + '</span></div>' +
+              '<p style="margin-top:4px;">' + oc.customer + ' | Net-' + oc.netDays + ' | ' + oc.deadlineDays + 'd deadline</p>' +
+              '<button class="btnGhost" data-act="accept_contract" data-id="' + oc.id + '" ' + (locked ? "disabled" : "") + ' style="width:100%;min-height:34px;font-size:12px;">' +
+                (state.phase !== "manufacturing" ? "Complete Act 1 Phone Call First" : locked ? ("Requires Stage " + oc.stageReq + " / Gen " + oc.minGen) : "Sign Purchase Order") +
+              '</button>' +
+            '</div>';
+          }).join("") + '</div></div>';
+      }
+
+      body.innerHTML =
+        '<div class="kpiGrid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:0;">' +
+          '<div class="kpiTile amber"><span>Raw 20-Part Kits</span><b>' + state.rawKits + '</b></div>' +
+          '<div class="kpiTile green"><span>Finished Units</span><b>' + state.finishedUnits + '</b></div>' +
+          '<div class="kpiTile"><span>Founder Hours Left</span><b>' + state.workHoursLeft.toFixed(1) + ' h</b></div>' +
+          '<div class="kpiTile green"><span>Quality CpK / OEE</span><b>' + qual.cpk + ' | ' + Math.round(qual.oee * 100) + '%</b></div>' +
+        '</div>' +
+        contractHtml +
+        '<div class="grid2" style="margin-top:12px;">' +
+          '<div class="card">' +
+            '<h3>1. Order Raw 20-Part Billet Kits</h3>' +
+            '<p>Small-lot job shop pricing is $' + smallCost + '/kit. Bulk MOQ (25+ kits) drops unit cost to $' + bulkCost + '/kit.</p>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button class="btnGhost" data-act="buy_kits" data-qty="6">Order 6 ($' + (smallCost * 6) + ')</button>' +
+              '<button class="btnPrimary" data-act="buy_kits" data-qty="12" style="min-height:38px;">Order 12 ($' + (smallCost * 12) + ')</button>' +
+              '<button class="btnGhost" data-act="buy_kits" data-qty="25">Bulk 25 MOQ ($' + (bulkCost * 25) + ')</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="card">' +
+            '<h3>2. Garage Bench Manufacturing</h3>' +
+            '<p>Hands-On Precision guarantees CpK 1.67 and 0% scrap (2h/unit). Bench Batch builds faster using daily work hours (1.5h/unit). Crew auto-output: +' + fin.autoUnitsPerDay + ' units/day.</p>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button class="btnPrimary" data-act="build_precision" style="min-height:38px;">Hands-On Precision (+1u, CpK 1.67)</button>' +
+              '<button class="btnGhost" data-act="build_batch" data-qty="4">Bench Batch (+4u)</button>' +
+              '<button class="btnGhost" data-act="next_day">End Shift &amp; Sleep (Next Day)</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="card" style="margin-top:12px;">' +
+          '<h3>Shop Floor Activity Log</h3>' +
+          '<div style="font-family:var(--font-mono);font-size:11px;color:var(--ink-soft);display:flex;flex-direction:column;gap:4px;">' +
+            state.log.slice(0, 6).map(function (l) { return '<div>' + l + '</div>'; }).join("") +
+          '</div>' +
+        '</div>';
+    } else if (activeConsoleTab === "finance") {
+      body.innerHTML =
+        '<div class="kpiGrid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:0;">' +
+          '<div class="kpiTile green"><span>Bank Cash</span><b>$' + Math.round(fin.cash).toLocaleString() + '</b></div>' +
+          '<div class="kpiTile amber"><span>Pending Net-30 AR</span><b>$' + Math.round(fin.pendingAR).toLocaleString() + '</b></div>' +
+          '<div class="kpiTile"><span>Daily Burn (Pay+Debt)</span><b>$' + Math.round(fin.dailyBurn).toLocaleString() + '/d</b></div>' +
+          '<div class="kpiTile"><span>Cash Runway</span><b>' + (fin.runwayDays >= 999 ? "Stable" : (fin.runwayDays + " days")) + '</b></div>' +
+        '</div>' +
+        '<div class="grid2">' +
+          '<div class="card">' +
+            '<h3>OEM Receivables Ledger (Net-30 / Net-60)</h3>' +
+            '<p>Automakers pay on Net-30 to Net-60 terms. Wait for maturity or factor an invoice for 95% immediate cash.</p>' +
+            (state.receivables.length === 0
+              ? '<div style="font-size:12px;color:var(--ink-dim);">No unpaid OEM invoices yet. Ship units to generate receivables.</div>'
+              : state.receivables.map(function (r) {
+                  return '<div class="rowBetween" style="padding:8px;border-radius:8px;background:#0e141c;border:1px solid var(--line);margin-bottom:6px;">' +
+                    '<div><strong style="font-size:12px;">' + r.id + ' | ' + r.customer + '</strong><div style="font-size:11px;color:var(--ink-dim);">$' + r.amount.toLocaleString() + ' due Day ' + r.dueDay + '</div></div>' +
+                    '<button class="btnGhost" data-act="factor_ar" data-id="' + r.id + '" style="min-height:32px;font-size:11px;">Factor 95% ($' + Math.round(r.amount * 0.95) + ')</button>' +
+                  '</div>';
+                }).join("")) +
+          '</div>' +
+          '<div class="card">' +
+            '<h3>Working Capital, SBA &amp; Equipment Financing</h3>' +
+            SIM.LOAN_OFFERS.map(function (lo) {
+              const active = state.loans.some(function (l) { return l.id === lo.id; });
+              const locked = state.stage < lo.stageReq;
+              return '<div style="padding:9px;border-radius:9px;background:#0e141c;border:1px solid var(--line);margin-bottom:8px;">' +
+                '<div class="rowBetween"><strong style="font-size:13px;">' + lo.name + '</strong><span class="tag amber">$' + lo.principal.toLocaleString() + ' | ' + lo.aprPct + '% APR</span></div>' +
+                '<p style="margin:4px 0 6px;">' + lo.description + '</p>' +
+                '<button class="btnGhost" data-act="take_loan" data-id="' + lo.id + '" ' + (active || locked ? "disabled" : "") + ' style="min-height:32px;font-size:12px;">' +
+                  (active ? "Credit Line Active" : locked ? ("Unlocks Stage " + lo.stageReq) : ("Draw $" + lo.principal.toLocaleString() + " ($" + lo.dailyPayment + "/day)")) +
+                '</button>' +
+              '</div>';
+            }).join("") +
+          '</div>' +
+        '</div>' +
+        '<div class="card" style="margin-top:12px;">' +
+          '<h3>B2B Automotive Marketing &amp; Trade-Show Demos</h3>' +
+          '<div class="grid3" style="margin-top:8px;">' +
+            SIM.MARKETING_CAMPAIGNS.map(function (m) {
+              const done = state.campaignsDone.indexOf(m.id) !== -1;
+              return '<div class="card ' + (done ? "done" : "") + '" style="background:#0f151d;">' +
+                '<div class="rowBetween"><strong>' + m.name + '</strong><span class="tag green">+' + Math.round(m.priceBonusPct * 100) + '% ASP</span></div>' +
+                '<p style="margin-top:4px;">' + m.description + '</p>' +
+                '<button class="btnGhost" data-act="run_mkt" data-id="' + m.id + '" ' + (done ? "disabled" : "") + ' style="width:100%;min-height:34px;font-size:12px;">' +
+                  (done ? "Completed" : ("Invest $" + m.cost.toLocaleString())) +
+                '</button>' +
+              '</div>';
+            }).join("") +
+          '</div>' +
+        '</div>';
+    } else if (activeConsoleTab === "org") {
+      const stageObj2 = SIM.FACTORY_STAGES[Math.max(0, state.stage - 1)];
+      body.innerHTML =
+        '<div class="rowBetween" style="margin-bottom:10px;">' +
+          '<div style="font-size:13px;color:var(--ink-soft);">16 BLS-grounded automotive supplier roles (1.45x burdened payroll). Headcount: <strong style="color:var(--amber-hi);">' + fin.staffCount + ' / ' + stageObj2.maxStaff + '</strong> | Daily Payroll: <strong>$' + Math.round(fin.dailyPayroll) + '/day</strong></div>' +
+          '<span class="tag cyan">Auto Output: +' + fin.autoUnitsPerDay + ' units/day</span>' +
+        '</div>' +
+        '<div class="grid2">' +
+          SIM.HIRING_ROLES.map(function (r) {
+            const hired = state.hiredStaff[r.id] || 0;
+            const locked = state.stage < r.stageReq;
+            const onboard = Math.round((r.salaryUsdYr / 260) * 3);
+            return '<div class="card ' + (hired > 0 ? "done" : locked ? "" : "highlight") + '">' +
+              '<div class="rowBetween"><h3>' + r.title + '</h3><span class="tag ' + (hired > 0 ? "green" : "amber") + '">$' + r.salaryUsdYr.toLocaleString() + '/yr</span></div>' +
+              '<div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap;">' +
+                '<span class="tag">' + r.department + '</span>' +
+                '<span class="tag cyan">' + r.unlockStage + '</span>' +
+                (hired > 0 ? '<span class="tag green">Hired: ' + hired + '</span>' : '') +
+              '</div>' +
+              '<p><strong>Impact:</strong> ' + r.gameplayEffect + '</p>' +
+              '<p style="color:#d29c94;"><strong>Risk if Missing:</strong> ' + r.failureIfMissing + '</p>' +
+              '<button class="btnGhost" data-act="hire_role" data-id="' + r.id + '" ' + (locked ? "disabled" : "") + ' style="width:100%;min-height:34px;font-size:12px;">' +
+                (locked ? ("Unlocks at Stage " + r.stageReq) : ("Hire (+$" + onboard + " onboarding)")) +
+              '</button>' +
+            '</div>';
+          }).join("") +
+        '</div>';
+    } else if (activeConsoleTab === "scale") {
+      const nextStage = SIM.FACTORY_STAGES[state.stage] || null;
+      body.innerHTML =
+        '<div class="card highlight" style="margin-bottom:12px;">' +
+          '<div class="rowBetween"><h3>5-Stage Factory Expansion Roadmap</h3><span class="tag amber">Shipped: ' + state.totalShipped + ' units</span></div>' +
+          (nextStage
+            ? '<p>Next Milestone: <strong>' + nextStage.stage + '</strong> (' + nextStage.sqft + ') | Gate: ' + nextStage.minUnitsShipped + ' units shipped &amp; $' + nextStage.upgradeCost.toLocaleString() + ' capital.</p>' +
+              '<button class="btnPrimary" data-act="upgrade_stage" ' + (state.totalShipped < nextStage.minUnitsShipped || state.cash < nextStage.upgradeCost ? "disabled" : "") + '>Expand to ' + nextStage.stage + ' ($' + nextStage.upgradeCost.toLocaleString() + ')</button>'
+            : '<p>Operating at Stage 5 Global Tier-1 Multi-Plant Scale!</p>') +
+        '</div>' +
+        '<div class="grid2">' +
+          SIM.FACTORY_STAGES.map(function (st) {
+            const cur = st.id === state.stage;
+            const past = st.id < state.stage;
+            return '<div class="card ' + (cur ? "highlight" : past ? "done" : "") + '">' +
+              '<div class="rowBetween"><h3>' + st.stage + '</h3><span class="tag ' + (cur ? "amber" : past ? "green" : "") + '">' + st.sqft + '</span></div>' +
+              '<p><strong>' + st.facility + '</strong> | ' + st.headcount + ' | ' + st.monthlyVolume + '</p>' +
+              '<p><strong>Equipment:</strong> ' + st.keyEquipment + '</p>' +
+              '<p style="color:#d29c94;"><strong>Bottleneck:</strong> ' + st.bottleneck + '</p>' +
+            '</div>';
+          }).join("") +
+        '</div>' +
+        '<h3 style="margin:16px 0 8px;">5-Generation ThermoLock Product R&amp;D Tree</h3>' +
+        '<div class="grid2">' +
+          SIM.PRODUCT_GENERATIONS.map(function (pg) {
+            const unlocked = state.unlockedGens.indexOf(pg.gen) !== -1;
+            const active = state.activeGen === pg.gen;
+            const locked = state.stage < pg.stageReq;
+            return '<div class="card ' + (active ? "highlight" : unlocked ? "done" : "") + '">' +
+              '<div class="rowBetween"><h3>' + pg.code + '</h3><span class="tag green">ASP $' + pg.oemAsp + ' | BOM $' + pg.bomCost + '</span></div>' +
+              '<p><strong>' + pg.name + '</strong></p>' +
+              '<p style="color:var(--emerald);">' + pg.efficiencyMetric + '</p>' +
+              '<p>' + pg.summary + '</p>' +
+              '<button class="btnGhost" data-act="unlock_gen" data-gen="' + pg.gen + '" ' + (locked ? "disabled" : "") + ' style="width:100%;min-height:34px;font-size:12px;">' +
+                (active ? "Active Production Spec" : unlocked ? "Switch Production to Gen " + pg.gen : locked ? ("Requires Stage " + pg.stageReq) : ("Fund R&D Prototype ($" + pg.rdCost.toLocaleString() + ")")) +
+              '</button>' +
+            '</div>';
+          }).join("") +
+        '</div>';
+    }
+
+    // Wire Console Actions
+    body.querySelectorAll("[data-act]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const act = btn.getAttribute("data-act");
+        let res = { ok: false };
+        if (act === "buy_kits") res = SIM.orderKits(state, parseInt(btn.getAttribute("data-qty"), 10));
+        else if (act === "build_precision") res = SIM.buildHandsOnPrecisionUnit(state);
+        else if (act === "build_batch") res = SIM.buildBenchBatch(state, parseInt(btn.getAttribute("data-qty"), 10));
+        else if (act === "ship_all") res = SIM.shipFinishedBatch(state);
+        else if (act === "accept_contract") res = SIM.acceptContract(state, btn.getAttribute("data-id"));
+        else if (act === "factor_ar") res = SIM.factorReceivable(state, btn.getAttribute("data-id"));
+        else if (act === "take_loan") res = SIM.takeLoan(state, btn.getAttribute("data-id"));
+        else if (act === "hire_role") res = SIM.hireRole(state, btn.getAttribute("data-id"));
+        else if (act === "run_mkt") res = SIM.runMarketing(state, btn.getAttribute("data-id"));
+        else if (act === "upgrade_stage") res = SIM.upgradeFactoryStage(state);
+        else if (act === "unlock_gen") res = SIM.unlockGeneration(state, parseInt(btn.getAttribute("data-gen"), 10));
+        else if (act === "next_day") { triggerSleep(); return; }
+
+        if (res.ok) {
+          state = res.state;
+          AudioMgr.playSfx(act === "ship_all" || act === "upgrade_stage" ? "sfx_order_chime" : "sfx_metal_fit");
+          saveState();
+          updateHud();
+          renderConsoleTab();
+        } else if (res.reason) {
+          AudioMgr.playSfx("sfx_ratchet");
+          showSubtitle("Operations Notice", res.reason);
+        }
+      });
+    });
+  }
+
+  // ===================== HUD & Top Navigation =====================
+  function updateHud() {
+    document.getElementById("hudDay").textContent = state.day + " | " + (state.timeOfDay === "night" ? "Night" : "Morning");
+    document.getElementById("hudCash").textContent = "$" + Math.round(state.cash).toLocaleString();
+    const st = SIM.FACTORY_STAGES[Math.max(0, state.stage - 1)];
+    document.getElementById("hudStage").textContent = state.stage + ": " + (state.stage === 1 ? "Garage" : state.stage === 2 ? "Machine Shop" : "Tier-1 Plant");
+
+    let obj = "Explore your garage or step up to the oak workbench.";
+    if (state.phase === "explore_garage" || state.phase === "assemble") {
+      obj = "Hand-assemble ThermoLock-82 on the workbench (" + state.installedParts.length + "/20 parts).";
+    } else if (state.phase === "dyno_ready" || state.phase === "dyno_running") {
+      obj = "Mount ThermoLock-82 on the benchtop coolant dyno and run the 85C thermal cycle.";
+    } else if (state.phase === "eureka" || state.phase === "pack_ready") {
+      obj = "Eureka! Pack ThermoLock-82 into the shipping box for Meridian Auto (Detroit).";
+    } else if (state.phase === "sleep_ready" || state.phase === "packed") {
+      obj = "Prototype shipped! Walk to the East house door and sleep until morning.";
+    } else if (state.phase === "morning_ringing" || state.phase === "phone_call") {
+      obj = "The cream wall phone is ringing! Answer the call from Meridian Auto (Detroit).";
+    } else if (state.phase === "manufacturing") {
+      obj = state.activeContract
+        ? ("Build & ship " + state.activeContract.shipped + "/" + state.activeContract.qty + " units for " + state.activeContract.customer + " (Open Factory [Tab]).")
+        : "Sign your next OEM contract, hire staff, or expand to Stage 2 in Factory [Tab].";
+    }
+    document.getElementById("objText").textContent = obj;
+
+    // Highlight active nav / pulsing phone alert
+    document.getElementById("navWalk").classList.toggle("active", cameraMode === "fp");
+    document.getElementById("navBench").classList.toggle("active", cameraMode === "workbench");
+    document.getElementById("navDyno").classList.toggle("active", cameraMode === "dyno");
+    document.getElementById("navShip").classList.toggle("active", cameraMode === "ship");
+    const navPhone = document.getElementById("navPhone");
+    navPhone.classList.toggle("active", cameraMode === "phone");
+    navPhone.classList.toggle("alert", state.phase === "morning_ringing");
+  }
+
+  document.getElementById("navWalk").addEventListener("click", function () { setCameraMode("fp"); });
+  document.getElementById("navBench").addEventListener("click", function () { setCameraMode("workbench"); });
+  document.getElementById("navDyno").addEventListener("click", function () { setCameraMode("dyno"); });
+  document.getElementById("navShip").addEventListener("click", function () { setCameraMode("ship"); });
+  document.getElementById("navPhone").addEventListener("click", function () { setCameraMode("phone"); });
+  document.getElementById("navSleep").addEventListener("click", function () { triggerSleep(); });
+  document.getElementById("navConsole").addEventListener("click", function () { toggleFactoryConsole(); });
+  document.getElementById("navMute").addEventListener("click", function () {
+    const m = AudioMgr.toggleMute();
+    document.getElementById("navMute").textContent = m ? "SFX Off" : "SFX On";
+  });
+
+  // Start / Continue Buttons (NO narration on menu click; narration begins strictly inside Act 1 garage scene!)
+  function beginSession(loadedState) {
+    AudioMgr.playSfx("sfx_metal_pick");
+    state = loadedState ? loadedState : SIM.startAct1(SIM.createInitialState());
+    applyTimeOfDayLighting(state.timeOfDay !== "night");
+    syncPartVisuals();
+    updateHud();
+
+    const titleEl = document.getElementById("titleScreen");
+    titleEl.classList.add("fadeOut");
+    setTimeout(function () { titleEl.classList.add("hidden"); }, 660);
+    document.getElementById("hud").classList.remove("hidden");
+
+    AudioMgr.playMusic("m_opening");
+    AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
+    if (!loadedState) {
+      setTimeout(function () {
+        AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
+      }, 750);
+    } else if (state.phase === "morning_ringing") {
+      AudioMgr.setPhoneRinging(true);
+    }
+    saveState();
+  }
+
+  document.getElementById("btnStart").addEventListener("click", function () { beginSession(null); });
+  document.getElementById("btnContinue").addEventListener("click", function () { if (savedParsed) beginSession(savedParsed); });
+
+  // ===================== Main 60 FPS Render & Physics Loop =====================
+  const clock = new THREE.Clock();
+  const desiredCamPos = new THREE.Vector3();
+  const desiredLook = new THREE.Vector3();
+  const smoothLook = new THREE.Vector3(0.0, 1.35, -2.0);
+  let fpsAvg = 60;
+  let frameCount = 0;
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, clock.getDelta());
+    const elapsed = clock.elapsedTime;
+    if (dt > 0) {
+      fpsAvg = fpsAvg * 0.92 + (1 / dt) * 0.08;
+      frameCount++;
+    }
+
+    // 1. Dust motes drifting gently in lamp light
+    const dPos = dustGeo.attributes.position.array;
+    for (let i = 0; i < dustCount; i++) {
+      dPos[i * 3 + 1] += Math.sin(elapsed * 0.7 + i) * 0.00045;
+      dPos[i * 3] += Math.cos(elapsed * 0.5 + i * 1.3) * 0.00028;
+    }
+    dustGeo.attributes.position.needsUpdate = true;
+
+    // 2. Smooth 3D fly-to-seat part animations
+    const animKeys = Object.keys(partAnims);
+    for (let k = 0; k < animKeys.length; k++) {
+      const idx = parseInt(animKeys[k], 10);
+      const a = partAnims[idx];
+      a.t = Math.min(1, a.t + dt * 3.4);
+      const s = a.t * a.t * (3 - 2 * a.t);
+      const m = partMeshes[idx];
+      if (m) {
+        m.position.lerpVectors(a.from, a.to, s);
+        m.position.y += Math.sin(s * Math.PI) * 0.065;
+      }
+      if (a.t >= 1) delete partAnims[idx];
+    }
+
+    // 3. Blueprint ghost pulse & next-part highlight hover
+    if (ghostMesh) {
+      MAT.ghost.opacity = 0.28 + Math.sin(elapsed * 4.5) * 0.14;
+    }
+    const nextPart = SIM.getNextPart(state);
+    if (nextPart && partMeshes[nextPart.idx] && !partAnims[nextPart.idx]) {
+      partMeshes[nextPart.idx].position.y = TRAY_SLOTS[nextPart.idx].y + Math.sin(elapsed * 5.0) * 0.006;
+    }
+
+    // 4. Torque wrench needle oscillation when tightening M6 flange bolts
+    if (torqueActive) {
+      torquePhase += dt * 2.4;
+      const sweep = (Math.sin(torquePhase) + 1) * 0.5; // 0..1
+      torqueCurrentNm = Number((sweep * 15.0).toFixed(1));
+      document.getElementById("torqueNeedle").style.left = (sweep * 97) + "%";
+      document.getElementById("torqueVal").textContent = torqueCurrentNm.toFixed(1) + " / 12.0 Nm";
+    }
+
+    // 5. Thermal Dyno simulation tick + Rotameter float & Eureka bloom
+    if (state.dyno.running) {
+      const stepRes = SIM.stepDynoCycle(state, dt * 0.24);
+      state = stepRes.state;
+      renderDynoUI();
+      if (stepRes.completed) {
+        AudioMgr.playSfx("sfx_eureka");
+        AudioMgr.playVoice("v_eureka", "Inventor", "Eighty-two degrees. Full eight-millimeter wax stroke, zero-point-zero bypass leak, thirteen-point-four percent cold-start efficiency gain. It works!");
+        saveState();
+        updateHud();
+      }
+    }
+    const floatY = 0.14 + (state.dyno.strokeMm / 8.0) * 0.22;
+    rotaFloat.position.y += (floatY - rotaFloat.position.y) * Math.min(1, dt * 6);
+    const targetEureka = state.dyno.completed && !state.packedPrototype ? (6.5 + Math.sin(elapsed * 3.0) * 1.2) : 0.0;
+    eurekaLight.intensity += (targetEureka - eurekaLight.intensity) * Math.min(1, dt * 4);
+
+    // 6. Shipping box lid smooth close animation & Blender Dyno Needle sweep
+    const targetLidRot = state.packedPrototype ? 0.0 : -1.65;
+    shipLidPivot.rotation.x += (targetLidRot - shipLidPivot.rotation.x) * Math.min(1, dt * 5);
+    if (glbShipLid) {
+      const targetGlbLid = state.packedPrototype ? 0.0 : -1.45;
+      glbShipLid.rotation.x += (targetGlbLid - glbShipLid.rotation.x) * Math.min(1, dt * 5);
+    }
+    if (glbDynoNeedle) {
+      const normT = Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 66));
+      const targetNeedleZ = 0.95 - normT * 0.95;
+      glbDynoNeedle.rotation.z += (targetNeedleZ - glbDynoNeedle.rotation.z) * Math.min(1, dt * 6);
+    }
+
+    // 7. Morning Wall Phone ringing physical vibration + golden ring pulse
+    if (state.phase === "morning_ringing") {
+      phoneHandset.rotation.z = Math.sin(elapsed * 42) * 0.06;
+      if (glbPhoneHandset) glbPhoneHandset.rotation.z = Math.sin(elapsed * 42) * 0.05;
+      activePhoneHalo.material.opacity = 0.38 + Math.abs(Math.sin(elapsed * 5.0)) * 0.55;
+      const sc = 1.0 + Math.sin(elapsed * 5.0) * 0.14;
+      activePhoneHalo.scale.set(sc, sc, 1);
+    } else {
+      phoneHandset.rotation.z = 0;
+      if (glbPhoneHandset) glbPhoneHandset.rotation.z = 0;
+      activePhoneHalo.material.opacity = 0;
+    }
+
+    // 8. Camera Movement & Smooth Station Transitions
+    if (state.phase === "title") {
+      // Gentle atmospheric orbit behind title screen
+      camera.position.set(Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);
+      camera.lookAt(0.0, 1.15, -2.05);
+    } else if (cameraMode === "fp") {
+      const modalOpen = !document.getElementById("factoryModal").classList.contains("hidden");
+      if (!modalOpen) {
+        let moveF = (keys["w"] || keys["arrowup"] ? 1 : 0) - (keys["s"] || keys["arrowdown"] ? 1 : 0);
+        let moveR = (keys["d"] || keys["arrowright"] ? 1 : 0) - (keys["a"] || keys["arrowleft"] ? 1 : 0);
+        if (moveF !== 0 || moveR !== 0) {
+          const len = Math.hypot(moveF, moveR);
+          moveF /= len;
+          moveR /= len;
+          const speed = 2.4 * dt;
+          const fwdX = -Math.sin(fpYaw);
+          const fwdZ = -Math.cos(fpYaw);
+          const rightX = Math.cos(fpYaw);
+          const rightZ = -Math.sin(fpYaw);
+          fpPos.x = Math.max(-0.55, Math.min(2.35, fpPos.x + (fwdX * moveF + rightX * moveR) * speed));
+          fpPos.z = Math.max(-1.28, Math.min(2.35, fpPos.z + (fwdZ * moveF + rightZ * moveR) * speed));
+          headBobTime += dt * 9.5;
+        }
+      }
+      const bobY = Math.sin(headBobTime) * 0.018;
+      desiredCamPos.set(fpPos.x, 1.62 + bobY, fpPos.z);
+      camera.position.lerp(desiredCamPos, Math.min(1, dt * 10));
+      const lookDir = new THREE.Vector3(
+        -Math.sin(fpYaw) * Math.cos(fpPitch),
+        Math.sin(fpPitch),
+        -Math.cos(fpYaw) * Math.cos(fpPitch)
+      );
+      smoothLook.copy(camera.position).add(lookDir);
+      camera.lookAt(smoothLook);
+
+      // Update crosshair prompt
+      const hit = raycastCenterTarget();
+      const cross = document.getElementById("crosshair");
+      const prompt = document.getElementById("interactPrompt");
+      if (hit) {
+        cross.classList.add("hot");
+        document.getElementById("interactText").textContent = hit.label;
+        prompt.classList.remove("hidden");
+      } else {
+        cross.classList.remove("hot");
+        prompt.classList.add("hidden");
+      }
+    } else if (cameraMode === "workbench") {
+      const dist = state.explodedView ? 0.86 : 0.72;
+      desiredCamPos.set(
+        ASSEMBLY_CENTER.x + Math.sin(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist,
+        ASSEMBLY_CENTER.y + Math.sin(benchOrbitPitch) * dist + 0.08,
+        ASSEMBLY_CENTER.z + Math.cos(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist
+      );
+      desiredLook.set(ASSEMBLY_CENTER.x, ASSEMBLY_CENTER.y + (state.explodedView ? 0.12 : 0.02), ASSEMBLY_CENTER.z);
+      camera.position.lerp(desiredCamPos, Math.min(1, dt * 7));
+      smoothLook.lerp(desiredLook, Math.min(1, dt * 7));
+      camera.lookAt(smoothLook);
+    } else {
+      const preset = CAM_PRESETS[cameraMode] || CAM_PRESETS.workbench;
+      camera.position.lerp(preset.pos, Math.min(1, dt * 6.5));
+      smoothLook.lerp(preset.look, Math.min(1, dt * 6.5));
+      camera.lookAt(smoothLook);
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  window.addEventListener("resize", function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // Expose deterministic inspection/control API for automated verification
+  window.__EPIPHANY__ = {
+    getState: function () { return state; },
+    getFps: function () { return Math.round(fpsAvg); },
+    getFrameCount: function () { return frameCount; },
+    startNew: function () { beginSession(null); },
+    setCameraMode: setCameraMode,
+    assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
+    completeDyno: function () {
+      const res = SIM.completeDynoNow(state);
+      if (res.ok || res.completed) {
+        state = res.state;
+        syncPartVisuals();
+        renderDynoUI();
+        updateHud();
+      }
+    },
+    packAndShip: function () {
+      const res = SIM.packAndShipPrototype(state);
+      if (res.ok) { state = res.state; syncPartVisuals(); renderShipUI(); updateHud(); }
+    },
+    sleepInstant: function () { triggerSleep(true); },
+    openConsole: function (tab) { toggleFactoryConsole(true, tab || "ops"); },
+    closeConsole: function () { toggleFactoryConsole(false); },
+    setExploded: function (on) { state.explodedView = !!on; syncPartVisuals(); renderBenchUI(); },
+    getGlbStatus: function () { return { garage: glbGarageLoaded, thermolock: glbThermolockLoaded }; }
+  };
+
+  syncPartVisuals();
+  animate();
+})();
+</script>
+</body>
+</html>
