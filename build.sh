@@ -23,10 +23,12 @@ fetch_cached "DRACOLoader.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/exampl
 fetch_cached "draco_wasm_wrapper.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/draco_wasm_wrapper.js" "dist/vendor/draco/draco_wasm_wrapper.js"
 fetch_cached "draco_decoder.wasm" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/draco_decoder.wasm" "dist/vendor/draco/draco_decoder.wasm"
 
-# Copy concept art, Blender GLB assets, and ElevenLabs audio if present
+# Copy concept art, Blender GLB assets, ElevenLabs audio, and modular Factory Floor engines if present
 [ -d concept ] && cp -r concept/. dist/concept/
 [ -d assets ] && cp -r assets/. dist/assets/
 [ -d public ] && cp -r public/. dist/
+[ -f factory_sim.js ] && cp factory_sim.js dist/factory_sim.js
+[ -f factory_3d.js ] && cp factory_3d.js dist/factory_3d.js
 
 TAG="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
 TAG="$TAG" python3 -c '
@@ -59,13 +61,13 @@ open("dist/index.html", "w", encoding="utf-8").write(out)
 '
 
 # Enforce zero em dashes and American English spelling
-if grep -rl "—" dist/index.html sim.js game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rl "—" dist/index.html sim.js factory_sim.js factory_3d.js game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "EM DASH FOUND" >&2
   exit 1
 fi
 
 BRIT='colour|centre|\bgrey\b|defence|behaviour|favour|armour|travelled|cancelled|organis(e|ing|ation)|realis(e|ing)|analys(e|ing)\b|licence|neighbour|honour'
-if grep -rniIE "$BRIT" sim.js game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rniIE "$BRIT" sim.js factory_sim.js factory_3d.js game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "BRITISH SPELLING FOUND" >&2
   exit 1
 fi

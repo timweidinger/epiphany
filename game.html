@@ -862,6 +862,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
       <button class="navBtn" id="navPhone" type="button">Wall Phone</button>
       <button class="navBtn" id="navSleep" type="button">Sleep</button>
       <button class="navBtn" id="navConsole" type="button">Factory [Tab]</button>
+      <button class="navBtn" id="navFactoryFloor" type="button">Act 3+ Factory Floor</button>
       <button class="navBtn" id="navMute" type="button" title="Toggle Audio">SFX On</button>
     </div>
   </div>
@@ -1035,6 +1036,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 <script>
 /*SIM*/
 </script>
+<script src="factory_sim.js"></script>
+<script src="factory_3d.js"></script>
 
 <script>
 (function () {
@@ -2595,7 +2598,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   const pointerNdc = new THREE.Vector2();
 
   renderer.domElement.addEventListener("pointerdown", function (e) {
-    if (state.phase === "title") return;
+    if (state.phase === "title" || factoryFloorActive) return;
     dragging = true;
     dragStartX = e.clientX;
     dragStartY = e.clientY;
@@ -2603,7 +2606,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   });
 
   window.addEventListener("pointermove", function (e) {
-    if (state.phase === "title") return;
+    if (state.phase === "title" || factoryFloorActive) return;
     if (document.pointerLockElement === renderer.domElement && cameraMode === "fp") {
       fpYaw -= e.movementX * 0.0022;
       fpPitch = Math.max(-1.1, Math.min(0.85, fpPitch - e.movementY * 0.0022));
@@ -2625,7 +2628,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   });
 
   window.addEventListener("pointerup", function (e) {
-    if (!dragging) return;
+    if (!dragging || factoryFloorActive) return;
     dragging = false;
     if (dragMoved || state.phase === "title") return;
     // Direct click on 3D canvas!
@@ -2654,7 +2657,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
   // Keyboard bindings
   window.addEventListener("keydown", function (e) {
-    if (state.phase === "title") return;
+    if (state.phase === "title" || factoryFloorActive) return;
     const k = e.key.toLowerCase();
     keys[k] = true;
     if (k === "tab") {
@@ -3358,6 +3361,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const navPhone = document.getElementById("navPhone");
     navPhone.classList.toggle("active", cameraMode === "phone");
     navPhone.classList.toggle("alert", state.phase === "morning_ringing");
+    document.getElementById("navFactoryFloor").classList.toggle("alert", state.stage >= 2);
   }
 
   document.getElementById("navWalk").addEventListener("click", function () { setCameraMode("fp"); });
@@ -3367,10 +3371,51 @@ button { font: inherit; color: inherit; cursor: pointer; }
   document.getElementById("navPhone").addEventListener("click", function () { setCameraMode("phone"); });
   document.getElementById("navSleep").addEventListener("click", function () { triggerSleep(); });
   document.getElementById("navConsole").addEventListener("click", function () { toggleFactoryConsole(); });
+  document.getElementById("navFactoryFloor").addEventListener("click", function () { enterFactoryFloor(); });
   document.getElementById("navMute").addEventListener("click", function () {
     const m = AudioMgr.toggleMute();
     document.getElementById("navMute").textContent = m ? "SFX Off" : "SFX On";
   });
+
+  // ===================== Modular Act 3+ Factory Floor Bridge =====================
+  let factoryFloorActive = false;
+  const factoryFloor = window.EPIPHANY_FACTORY_3D ? window.EPIPHANY_FACTORY_3D.createFactory3D({
+    renderer: renderer,
+    getSimState: function () { return state; },
+    onSimStateDelta: function (delta) {
+      if (!delta) return;
+      if (delta.cashDelta) state.cash = Number((state.cash + delta.cashDelta).toFixed(2));
+      if (delta.finishedDelta) {
+        state.finishedUnits += delta.finishedDelta;
+        state.totalBuilt += delta.finishedDelta;
+      }
+      saveState();
+    },
+    onExitToGarage: function () { exitFactoryFloor(); },
+    playSfx: function (id) { AudioMgr.playSfx(id); }
+  }) : null;
+
+  function enterFactoryFloor() {
+    if (!factoryFloor || factoryFloorActive) return;
+    if (state.phase === "title") beginSession(null);
+    toggleFactoryConsole(false);
+    factoryFloorActive = true;
+    document.getElementById("hud").classList.add("hidden");
+    document.getElementById("subtitleBar").classList.add("hidden");
+    factoryFloor.mount();
+    AudioMgr.playSfx("sfx_order_chime");
+  }
+
+  function exitFactoryFloor() {
+    if (!factoryFloor || !factoryFloorActive) return;
+    factoryFloor.unmount();
+    factoryFloorActive = false;
+    document.getElementById("hud").classList.remove("hidden");
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    updateHud();
+    AudioMgr.playSfx("sfx_metal_pick");
+  }
 
   // Start / Continue Buttons (NO narration on menu click; narration begins strictly inside Act 1 garage scene!)
   function beginSession(loadedState) {
@@ -3389,7 +3434,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
     AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     if (!loadedState) {
       setTimeout(function () {
-        AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
+        if (!factoryFloorActive) {
+          AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
+        }
       }, 750);
     } else if (state.phase === "morning_ringing") {
       AudioMgr.setPhoneRinging(true);
@@ -3415,6 +3462,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (dt > 0) {
       fpsAvg = fpsAvg * 0.92 + (1 / dt) * 0.08;
       frameCount++;
+    }
+
+    if (factoryFloorActive && factoryFloor) {
+      factoryFloor.tickAndRender(dt, elapsed);
+      return;
     }
 
     // 1. Dust motes drifting gently in lamp light
@@ -3600,7 +3652,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
     openConsole: function (tab) { toggleFactoryConsole(true, tab || "ops"); },
     closeConsole: function () { toggleFactoryConsole(false); },
     setExploded: function (on) { state.explodedView = !!on; syncPartVisuals(); renderBenchUI(); },
-    getGlbStatus: function () { return { garage: glbGarageLoaded, thermolock: glbThermolockLoaded }; }
+    getGlbStatus: function () { return { garage: glbGarageLoaded, thermolock: glbThermolockLoaded }; },
+    getWebGLMemory: function () {
+      return {
+        geometries: renderer.info.memory.geometries,
+        textures: renderer.info.memory.textures
+      };
+    },
+    factory: {
+      enter: enterFactoryFloor,
+      exit: exitFactoryFloor,
+      isActive: function () { return factoryFloorActive; },
+      api: function () { return factoryFloor; }
+    }
   };
 
   syncPartVisuals();
