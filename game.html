@@ -1029,10 +1029,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
   </div>
 </div>
 
-<!-- Self-Contained Local Three.js + Loaders -->
+<!-- Self-Contained Local Three.js + Loaders + Post-Processing -->
 <script src="vendor/three.min.js"></script>
 <script src="vendor/GLTFLoader.js"></script>
 <script src="vendor/DRACOLoader.js"></script>
+<script src="vendor/CopyShader.js"></script>
+<script src="vendor/LuminosityHighPassShader.js"></script>
+<script src="vendor/EffectComposer.js"></script>
+<script src="vendor/RenderPass.js"></script>
+<script src="vendor/ShaderPass.js"></script>
+<script src="vendor/UnrealBloomPass.js"></script>
 
 <!-- Inline Deterministic Simulation Engine -->
 <script>
@@ -1505,10 +1511,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
   // ===================== Three.js WebGL2 Hyper-Realistic Garage Engine =====================
   const wrap = document.getElementById("canvasWrap");
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.18;
+  renderer.toneMappingExposure = 1.12;
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1516,48 +1522,165 @@ button { font: inherit; color: inherit; cursor: pointer; }
   wrap.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#0b1018");
-  scene.fog = new THREE.FogExp2("#0d131c", 0.055);
+  scene.background = new THREE.Color("#060910");
+  scene.fog = new THREE.FogExp2("#070b12", 0.042);
 
-  const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.03, 45);
-  camera.position.set(0.18, 1.62, 0.85);
+  const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.03, 45);
+  camera.position.set(0.38, 1.56, 0.88);
 
-  // Build Studio-Garage PMREM Environment Maps (Night & Morning)
+  // Build High-Contrast Studio-Garage HDR PMREM Environment Maps (Midnight Workshop & Golden Morning)
   const pmremGen = new THREE.PMREMGenerator(renderer);
   pmremGen.compileEquirectangularShader();
 
   function buildEnvMap(isMorning) {
     const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(isMorning ? "#404e5e" : "#0b111b");
-    // Overhead warm garage bulb bounce
-    const topGeo = new THREE.PlaneGeometry(8, 8);
-    const topMat = new THREE.MeshBasicMaterial({ color: isMorning ? 0xffe4b8 : 0xffb766, side: THREE.DoubleSide });
-    const topMesh = new THREE.Mesh(topGeo, topMat);
-    topMesh.position.set(0, 4.5, -1);
-    topMesh.rotation.x = Math.PI / 2;
-    envScene.add(topMesh);
-    // Side window sky reflection panel
-    const winMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(5, 3),
-      new THREE.MeshBasicMaterial({ color: isMorning ? 0xfff0cf : 0x6ca2f0, side: THREE.DoubleSide })
-    );
-    winMesh.position.set(-5, 1.8, 0);
-    winMesh.rotation.y = Math.PI / 2;
-    envScene.add(winMesh);
-    // Warm wood reflection floor
-    const botMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(10, 10),
-      new THREE.MeshBasicMaterial({ color: isMorning ? 0x5c4734 : 0x2a1d12, side: THREE.DoubleSide })
-    );
-    botMesh.position.set(0, -3.5, 0);
-    botMesh.rotation.x = -Math.PI / 2;
-    envScene.add(botMesh);
-    return pmremGen.fromScene(envScene, 0.04).texture;
+    envScene.background = new THREE.Color(isMorning ? "#1a2230" : "#04060b");
+
+    function addStrip(w, h, r, g, b, px, py, pz, rx, ry, rz) {
+      const m = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false });
+      m.color.setRGB(r, g, b);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+      mesh.position.set(px, py, pz);
+      mesh.rotation.set(rx, ry, rz);
+      envScene.add(mesh);
+    }
+
+    if (isMorning) {
+      // Dramatic golden dawn sunrise streaming through West window & South garage door panes
+      addStrip(3.6, 1.8, 3.2, 2.0, 0.85, -4.8, 1.9, 0.4, 0, Math.PI / 2, 0);
+      addStrip(4.2, 1.1, 2.6, 1.65, 0.72, 0.0, 2.3, 4.6, 0, Math.PI, 0);
+      // Restrained dawn ceiling & warm wood/concrete floor bounce (preserves deep contrast!)
+      addStrip(4.5, 3.0, 0.45, 0.52, 0.68, 0.0, 4.4, -0.5, Math.PI / 2, 0, 0);
+      addStrip(8.0, 8.0, 0.16, 0.11, 0.07, 0.0, -3.5, 0.0, -Math.PI / 2, 0, 0);
+      addStrip(0.9, 0.9, 1.1, 0.72, 0.30, -0.5, 2.8, -2.5, Math.PI / 2, 0, 0);
+    } else {
+      // Deep midnight contrast: crisp HDR specular light bars surrounded by dark garage shadows!
+      // 1. Overhead twin-tube cool fluorescent bars (crisp specular streaks on dark clearcoat sedan & oil floor!)
+      addStrip(2.6, 0.22, 1.85, 2.15, 2.65, 0.0, 4.0, -1.2, Math.PI / 2, 0, 0);
+      addStrip(2.6, 0.22, 1.65, 1.95, 2.45, 0.0, 4.0, -0.7, Math.PI / 2, 0, 0);
+      // 2. Warm 2700K Edison workbench key lamp hot spot (makes CNC 6061-T6 aluminum & brass gleam against darks!)
+      addStrip(0.95, 0.95, 2.8, 1.55, 0.48, -0.5, 2.7, -2.4, Math.PI / 2, 0, 0);
+      addStrip(0.75, 0.75, 1.4, 0.78, 0.26, 0.7, 2.0, -2.1, Math.PI / 2.4, -0.3, 0);
+      // 3. Cool blue moonlight exterior window softbox on West wall
+      addStrip(2.8, 1.3, 0.55, 0.95, 1.85, -4.8, 1.8, 0.4, 0, Math.PI / 2, 0);
+      // 4. Subtle emerald dyno oscilloscope accent strip on left workbench
+      addStrip(0.55, 0.55, 0.08, 0.72, 0.36, -2.6, 1.2, -2.4, 0, Math.PI / 3, 0);
+      // 5. Deep dark oak bounce from below (keeps shadows rich!)
+      addStrip(8.0, 8.0, 0.055, 0.032, 0.018, 0.0, -3.5, 0.0, -Math.PI / 2, 0, 0);
+    }
+    return pmremGen.fromScene(envScene, 0.035).texture;
   }
 
   const envNight = buildEnvMap(false);
   const envMorning = buildEnvMap(true);
   scene.environment = envNight;
+
+  // ===================== AAA Post-Processing Pipeline (UnrealBloom + Cinematic Filmic Grade) =====================
+  const CinematicGradeShader = {
+    uniforms: {
+      tDiffuse: { value: null },
+      uExposure: { value: 1.04 },
+      uTime: { value: 0.0 },
+      uVignette: { value: 0.30 },
+      uGrain: { value: 0.016 },
+      uChroma: { value: 0.00075 },
+      uMorning: { value: 0.0 }
+    },
+    vertexShader: [
+      "varying vec2 vUv;",
+      "void main() {",
+      "  vUv = uv;",
+      "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
+      "}"
+    ].join("\n"),
+    fragmentShader: [
+      "uniform sampler2D tDiffuse;",
+      "uniform float uExposure;",
+      "uniform float uTime;",
+      "uniform float uVignette;",
+      "uniform float uGrain;",
+      "uniform float uChroma;",
+      "uniform float uMorning;",
+      "varying vec2 vUv;",
+      "vec3 acesFilm(vec3 x) {",
+      "  const float a = 2.51;",
+      "  const float b = 0.03;",
+      "  const float c = 2.43;",
+      "  const float d = 0.59;",
+      "  const float e = 0.14;",
+      "  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);",
+      "}",
+      "float hash12(vec2 p) {",
+      "  vec3 p3 = fract(vec3(p.xyx) * 0.1031);",
+      "  p3 += dot(p3, p3.yzx + 33.33);",
+      "  return fract((p3.x + p3.y) * p3.z);",
+      "}",
+      "void main() {",
+      "  vec2 centered = vUv - 0.5;",
+      "  float r2 = dot(centered, centered);",
+      "  vec2 caOff = centered * (uChroma * (0.4 + 2.2 * r2));",
+      "  float r = texture2D(tDiffuse, vUv + caOff).r;",
+      "  float g = texture2D(tDiffuse, vUv).g;",
+      "  float b = texture2D(tDiffuse, vUv - caOff).b;",
+      "  vec3 col = vec3(r, g, b) * uExposure;",
+      "  col = acesFilm(col);",
+      "  // Subtle split-tone film grade: cool deep midnight shadows, warm amber highlights (shifts golden at dawn)",
+      "  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));",
+      "  vec3 shadowTint = mix(vec3(0.92, 0.96, 1.06), vec3(1.03, 0.98, 0.92), uMorning);",
+      "  vec3 hiTint = mix(vec3(1.04, 0.99, 0.94), vec3(1.08, 1.00, 0.89), uMorning);",
+      "  col *= mix(shadowTint, hiTint, smoothstep(0.10, 0.78, lum));",
+      "  // Crisp filmic S-curve & rich natural saturation",
+      "  col = clamp(mix(col, col * col * (3.0 - 2.0 * col), 0.22), 0.0, 1.0);",
+      "  float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));",
+      "  col = clamp(mix(vec3(l2), col, 1.12), 0.0, 1.0);",
+      "  // Soft 35mm optical vignette",
+      "  float vig = 1.0 - smoothstep(0.20, 0.92, r2 * 1.95) * uVignette;",
+      "  col *= vig;",
+      "  // Exact single Linear -> sRGB conversion (renderer.outputEncoding is LinearEncoding when composer active!)",
+      "  col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));",
+      "  // Subtle photographic film grain (stronger in shadows)",
+      "  float n = (hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0) - 0.5) * uGrain * (1.2 - 0.55 * l2);",
+      "  col = clamp(col + vec3(n), 0.0, 1.0);",
+      "  gl_FragColor = vec4(col, 1.0);",
+      "}"
+    ].join("\n")
+  };
+
+  let composer = null;
+  let bloomPass = null;
+  let gradePass = null;
+  if (THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass && THREE.ShaderPass) {
+    const rtType = renderer.capabilities.isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat,
+      type: rtType,
+      encoding: THREE.LinearEncoding
+    });
+    composer = new THREE.EffectComposer(renderer, composerTarget);
+    composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    composer.setSize(window.innerWidth, window.innerHeight);
+
+    const renderPass = new THREE.RenderPass(scene, camera);
+    composer.addPass(renderPass);
+
+    bloomPass = new THREE.UnrealBloomPass(
+      new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
+      0.32, // strength
+      0.45, // radius
+      0.88  // HDR threshold: only Edison filament, fluorescent tubes, emerald dyno & sharp brass glints bloom!
+    );
+    composer.addPass(bloomPass);
+
+    gradePass = new THREE.ShaderPass(CinematicGradeShader);
+    gradePass.renderToScreen = true;
+    composer.addPass(gradePass);
+
+    // Keep renderer purely LINEAR so CinematicGradePass performs the ONLY ACESFilmic + Linear->sRGB transform!
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.outputEncoding = THREE.LinearEncoding;
+  }
 
   const TEX = buildProceduralTextures();
 
@@ -1586,45 +1709,178 @@ button { font: inherit; color: inherit; cursor: pointer; }
     coolant: new THREE.MeshStandardMaterial({ color: 0x2be38a, emissive: 0x0e6e42, emissiveIntensity: 0.65, roughness: 0.18, metalness: 0.1 })
   };
 
-  // ===================== Dynamic Lighting Rig (High-Contrast Night <-> Sunlit Morning) =====================
-  const hemiLight = new THREE.HemisphereLight(0x3a5d94, 0x18110b, 0.30);
+  // ===================== Dynamic Lighting Rig (GTA-6 Midnight Workshop <-> Golden Dawn Morning) =====================
+  const hemiLight = new THREE.HemisphereLight(0x1b335c, 0x080503, 0.14);
   scene.add(hemiLight);
 
-  // Warm incandescent articulated workbench lamp SpotLight (rich golden pool!)
-  const benchSpot = new THREE.SpotLight(0xffb454, 24.0, 7.5, Math.PI * 0.34, 0.62, 1.45);
-  benchSpot.position.set(-0.46, 1.66, -2.02);
-  benchSpot.target.position.set(0.05, 0.90, -2.08);
+  // Warm 2700K articulated Edison workbench lamp SpotLight (physically calibrated candelas for rich pool!)
+  const benchSpot = new THREE.SpotLight(0xff9c34, 4.2, 6.2, Math.PI * 0.36, 0.68, 1.65);
+  benchSpot.position.set(-0.36, 1.39, -2.51);
+  benchSpot.target.position.set(0.02, 0.90, -2.46);
   benchSpot.castShadow = true;
   benchSpot.shadow.mapSize.set(2048, 2048);
-  benchSpot.shadow.camera.near = 0.25;
-  benchSpot.shadow.camera.far = 6.5;
-  benchSpot.shadow.bias = -0.0005;
+  benchSpot.shadow.camera.near = 0.14;
+  benchSpot.shadow.camera.far = 6.2;
+  benchSpot.shadow.bias = -0.0003;
+  benchSpot.shadow.normalBias = 0.012;
   scene.add(benchSpot);
   scene.add(benchSpot.target);
 
-  // Cool blue moonlight (shifts to golden morning sun!) streaming from West frosted window
-  const windowLight = new THREE.DirectionalLight(0x5d94ea, 1.55);
-  windowLight.position.set(-4.5, 2.8, -0.3);
-  windowLight.target.position.set(0.6, 0.5, 0.1);
+  // Warm local tungsten bounce under lamp shade onto pegboard tools & oak bench backsplash
+  const lampBounceLight = new THREE.PointLight(0xff942e, 0.52, 3.2, 1.85);
+  lampBounceLight.position.set(-0.22, 1.24, -2.44);
+  scene.add(lampBounceLight);
+
+  // Cool 5600K overhead twin-tube fluorescent fill (creates clearcoat hood streaks & concrete oil sheen!)
+  const edisonLight = new THREE.PointLight(0xc2dcff, 1.05, 7.6, 1.75);
+  edisonLight.position.set(0.0, 2.48, -1.35);
+  scene.add(edisonLight);
+
+  // Subtle warm shelf rim light grazing the branded motor oil jugs & wall telephone on right
+  const shelfAccentLight = new THREE.PointLight(0xffc278, 0.58, 4.0, 1.85);
+  shelfAccentLight.position.set(1.72, 1.88, -1.85);
+  scene.add(shelfAccentLight);
+
+  // Cool blue moonlight (shifts to golden morning sun!) streaming from West garage window across sedan
+  const windowLight = new THREE.DirectionalLight(0x457ee6, 0.72);
+  windowLight.position.set(-4.8, 2.25, 0.55);
+  windowLight.target.position.set(-0.6, 0.55, -0.75);
   windowLight.castShadow = true;
-  windowLight.shadow.mapSize.set(1024, 1024);
+  windowLight.shadow.mapSize.set(2048, 2048);
   windowLight.shadow.camera.left = -3.8;
   windowLight.shadow.camera.right = 3.8;
   windowLight.shadow.camera.top = 3.2;
   windowLight.shadow.camera.bottom = -2.0;
-  windowLight.shadow.bias = -0.0008;
+  windowLight.shadow.bias = -0.0014;
+  windowLight.shadow.normalBias = 0.022;
   scene.add(windowLight);
   scene.add(windowLight.target);
 
-  // Subtle warm fill over Dyno & Shipping side
-  const edisonLight = new THREE.PointLight(0xffad4f, 1.8, 6.2, 1.7);
-  edisonLight.position.set(0.85, 2.45, -1.75);
-  scene.add(edisonLight);
+  // Golden morning dawn sunlight streaming horizontally from upper garage door glass panes toward wall telephone!
+  const dawnDoorLight = new THREE.DirectionalLight(0xffb44c, 0.0);
+  dawnDoorLight.position.set(0.45, 2.35, 3.85);
+  dawnDoorLight.target.position.set(0.85, 1.25, -2.85);
+  scene.add(dawnDoorLight);
+  scene.add(dawnDoorLight.target);
 
-  // Eureka warm golden bloom accent light (ramps up during Eureka moment!)
-  const eurekaLight = new THREE.PointLight(0xffd066, 0.0, 4.5, 1.5);
-  eurekaLight.position.set(-0.95, 1.55, -1.85);
+  // Glowing emerald-green oscilloscope / thermal dyno telemetry bounce light (#18ff88!)
+  const dynoGlowLight = new THREE.PointLight(0x18ff88, 0.08, 2.4, 1.85);
+  dynoGlowLight.position.set(-0.74, 1.15, -2.24);
+  scene.add(dynoGlowLight);
+
+  // Eureka emerald-gold celebratory accent light (ramps up cleanly during Eureka moment without blowout!)
+  const eurekaLight = new THREE.PointLight(0x18ff88, 0.0, 3.6, 1.7);
+  eurekaLight.position.set(-0.76, 1.28, -2.20);
   scene.add(eurekaLight);
+
+  // ===================== Custom GLSL Volumetric Light Shafts & Atmospheric FX (Root Scene!) =====================
+  const volumetricMats = [];
+  function createVolumetricBeamMat(colorHex, opacity) {
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(colorHex) },
+        uOpacity: { value: opacity },
+        uTime: { value: 0.0 }
+      },
+      vertexShader: [
+        "varying vec2 vUv;",
+        "varying vec3 vNormalW;",
+        "varying vec3 vWorldPos;",
+        "void main() {",
+        "  vUv = uv;",
+        "  vec4 wp = modelMatrix * vec4(position, 1.0);",
+        "  vWorldPos = wp.xyz;",
+        "  vNormalW = normalize(mat3(modelMatrix) * normal);",
+        "  gl_Position = projectionMatrix * viewMatrix * wp;",
+        "}"
+      ].join("\n"),
+      fragmentShader: [
+        "uniform vec3 uColor;",
+        "uniform float uOpacity;",
+        "uniform float uTime;",
+        "varying vec2 vUv;",
+        "varying vec3 vNormalW;",
+        "varying vec3 vWorldPos;",
+        "void main() {",
+        "  vec3 viewDir = normalize(cameraPosition - vWorldPos);",
+        "  float fresnel = pow(abs(dot(normalize(vNormalW), viewDir)), 2.25);",
+        "  float vFade = smoothstep(0.0, 0.36, vUv.y) * smoothstep(1.0, 0.24, vUv.y);",
+        "  float dust = 0.86 + 0.14 * sin(vWorldPos.y * 7.5 - uTime * 0.45 + vWorldPos.x * 4.2);",
+        "  float a = uOpacity * fresnel * vFade * dust;",
+        "  gl_FragColor = vec4(uColor * (1.15 + 0.25 * vUv.y), a);",
+        "}"
+      ].join("\n"),
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending
+    });
+    volumetricMats.push(mat);
+    return mat;
+  }
+
+  // 1. Warm Tungsten Workbench Edison Lamp Volumetric Cone
+  const fxLampConeMat = createVolumetricBeamMat(0xffb452, 0.13);
+  const fxLampConeGeo = new THREE.ConeGeometry(0.56, 0.88, 32, 1, true);
+  fxLampConeGeo.translate(0, -0.44, 0); // apex at origin so we anchor cleanly at lamp shade mouth!
+  const fxLampCone = new THREE.Mesh(fxLampConeGeo, fxLampConeMat);
+  fxLampCone.position.set(-0.37, 1.40, -2.51);
+  fxLampCone.rotation.set(0.08, 0.0, 0.44);
+  scene.add(fxLampCone);
+
+  // 2. West Garage Window Volumetric Light Shaft (Cool Midnight Moonlight -> Golden Dawn Sunbeam!)
+  const fxWindowBeamMat = createVolumetricBeamMat(0x5290f0, 0.11);
+  const fxWindowBeamGeo = new THREE.CylinderGeometry(0.46, 1.38, 3.6, 28, 1, true);
+  fxWindowBeamGeo.translate(0, -1.8, 0);
+  const fxWindowBeam = new THREE.Mesh(fxWindowBeamGeo, fxWindowBeamMat);
+  fxWindowBeam.position.set(-3.34, 1.72, 0.45);
+  fxWindowBeam.rotation.set(-0.18, 0.0, 1.12);
+  scene.add(fxWindowBeam);
+
+  // 3. Morning Garage-Door Upper Glass Panes Horizontal Golden Sunbeams (towards ringing wall telephone!)
+  const fxDoorBeamMat = createVolumetricBeamMat(0xffc060, 0.0);
+  const fxDoorBeams = new THREE.Group();
+  [-0.55, 0.72].forEach(function (bx, idx) {
+    const g = new THREE.CylinderGeometry(0.32, 0.96, 5.8, 24, 1, true);
+    g.translate(0, -2.9, 0);
+    const m = new THREE.Mesh(g, fxDoorBeamMat);
+    m.position.set(bx, 2.02, 3.05);
+    m.rotation.set(1.36, 0.0, idx === 0 ? -0.14 : -0.10);
+    fxDoorBeams.add(m);
+  });
+  scene.add(fxDoorBeams);
+
+  // 4. Glowing Emerald Coolant Column & Telemetry Ring inside Blender Dyno Rig (blooms organically on Eureka!)
+  const glbDynoCoolantMat = new THREE.MeshStandardMaterial({
+    color: 0x16e880,
+    emissive: 0x14ff88,
+    emissiveIntensity: 0.75,
+    roughness: 0.16,
+    metalness: 0.05,
+    transparent: true,
+    opacity: 0.84
+  });
+  const glbDynoCoolant = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.21, 20), glbDynoCoolantMat);
+  glbDynoCoolant.position.set(-0.82, 1.12, -2.35);
+  glbDynoCoolant.visible = false;
+  scene.add(glbDynoCoolant);
+
+  const glbDynoFloat = new THREE.Mesh(new THREE.SphereGeometry(0.012, 14, 14), new THREE.MeshStandardMaterial({
+    color: 0xe6fff2, emissive: 0x22ff99, emissiveIntensity: 1.4, metalness: 0.8, roughness: 0.15
+  }));
+  glbDynoFloat.position.set(-0.82, 1.05, -2.35);
+  glbDynoFloat.visible = false;
+  scene.add(glbDynoFloat);
+
+  const glbDynoDialGlowMat = new THREE.MeshBasicMaterial({
+    color: 0x1cff8c, transparent: true, opacity: 0.0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const glbDynoDialGlow = new THREE.Mesh(new THREE.RingGeometry(0.044, 0.062, 32), glbDynoDialGlowMat);
+  glbDynoDialGlow.position.set(-0.73, 1.065, -2.314);
+  glbDynoDialGlow.visible = false;
+  scene.add(glbDynoDialGlow);
+
+  const glbWindowGlassMats = [];
 
   // ===================== Build Architectural Night/Morning Garage =====================
   const interactables = []; // { id, label, mesh, focusPos, focusLook, action }
@@ -1762,28 +2018,32 @@ button { font: inherit; color: inherit; cursor: pointer; }
   lampCone.rotation.z = -0.18;
   lampGroup.add(lampCone);
 
-  // Floating Illuminated Dust Motes in the Warm Lamp Cone (soft circular bokeh sprites!)
-  const dustCount = 110;
+  // Floating Backlit Dust Motes in Warm Lamp Cone & Window Sunbeam Corridors (soft bokeh sprites!)
+  const dustCount = 220;
   const dustGeo = new THREE.BufferGeometry();
   const dustPos = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
-    dustPos[i * 3] = -0.6 + Math.random() * 1.3;
-    dustPos[i * 3 + 1] = 0.95 + Math.random() * 1.1;
-    dustPos[i * 3 + 2] = -2.4 + Math.random() * 0.9;
+    if (i < 130) {
+      dustPos[i * 3] = -0.85 + Math.random() * 1.75;
+      dustPos[i * 3 + 1] = 0.93 + Math.random() * 1.05;
+      dustPos[i * 3 + 2] = -2.92 + Math.random() * 1.05;
+    } else {
+      dustPos[i * 3] = -2.8 + Math.random() * 4.4;
+      dustPos[i * 3 + 1] = 0.55 + Math.random() * 1.85;
+      dustPos[i * 3 + 2] = -2.4 + Math.random() * 4.2;
+    }
   }
   dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
   const dustSprite = makeCanvasTex(64, 64, function (g, w, h) {
     const rad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
-    rad.addColorStop(0, "rgba(255, 232, 176, 0.95)");
-    rad.addColorStop(0.45, "rgba(255, 206, 128, 0.42)");
-    rad.addColorStop(1, "rgba(255, 190, 96, 0.0)");
+    rad.addColorStop(0, "rgba(255, 236, 184, 0.96)");
+    rad.addColorStop(0.42, "rgba(255, 206, 128, 0.44)");
+    rad.addColorStop(1, "rgba(255, 184, 92, 0.0)");
     g.fillStyle = rad;
     g.fillRect(0, 0, w, h);
   }, 1, 1, true);
-  const dustPoints = new THREE.Points(
-    dustGeo,
-    new THREE.PointsMaterial({ map: dustSprite, color: 0xffe2a6, size: 0.022, transparent: true, opacity: 0.48, blending: THREE.AdditiveBlending, depthWrite: false })
-  );
+  const dustMat = new THREE.PointsMaterial({ map: dustSprite, color: 0xffdfa2, size: 0.019, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false });
+  const dustPoints = new THREE.Points(dustGeo, dustMat);
   garageGroup.add(dustPoints);
 
   // Workbench Hero Props: Digital Caliper, Click Torque Wrench, Blueprint Sheet, Parts Bins
@@ -2346,6 +2606,107 @@ button { font: inherit; color: inherit; cursor: pointer; }
   buildAssembledReplica(dynoReplicaHolder, 0.92);
   buildAssembledReplica(shipReplicaHolder, 1.0);
 
+  // Physical Material Upgrade & Per-Material IBL Calibration (eliminates flat gray wash, adds clearcoat!)
+  function upgradeGlbMaterial(mat, isHeroMetal) {
+    if (!mat || !mat.isMeshStandardMaterial) return mat;
+    const nm = (mat.name || "").toLowerCase();
+
+    function toPhysical(src, extra) {
+      const pm = new THREE.MeshPhysicalMaterial({
+        name: src.name,
+        color: src.color.clone(),
+        map: src.map || null,
+        normalMap: src.normalMap || null,
+        normalScale: src.normalScale ? src.normalScale.clone() : new THREE.Vector2(1, 1),
+        roughnessMap: src.roughnessMap || null,
+        metalnessMap: src.metalnessMap || null,
+        aoMap: src.aoMap || null,
+        aoMapIntensity: src.aoMapIntensity,
+        emissive: src.emissive ? src.emissive.clone() : new THREE.Color(0x000000),
+        emissiveMap: src.emissiveMap || null,
+        emissiveIntensity: src.emissiveIntensity,
+        roughness: extra.roughness !== undefined ? extra.roughness : src.roughness,
+        metalness: extra.metalness !== undefined ? extra.metalness : src.metalness,
+        clearcoat: extra.clearcoat || 0.0,
+        clearcoatRoughness: extra.clearcoatRoughness !== undefined ? extra.clearcoatRoughness : 0.08,
+        envMapIntensity: extra.envMapIntensity !== undefined ? extra.envMapIntensity : 1.0,
+        transparent: src.transparent,
+        opacity: src.opacity,
+        side: src.side
+      });
+      return pm;
+    }
+
+    if (nm.indexOf("car_charcoal") !== -1 || nm.indexOf("car_paint") !== -1) {
+      const pm = toPhysical(mat, { clearcoat: 1.0, clearcoatRoughness: 0.05, roughness: 0.20, metalness: 0.78, envMapIntensity: 1.15 });
+      pm.color.setHex(0x52627a);
+      return pm;
+    }
+    if (nm.indexOf("galvanized") !== -1) {
+      mat.color.setHex(0x8c949e);
+      mat.envMapIntensity = 0.58;
+      return mat;
+    }
+    if (nm.indexOf("car_glass") !== -1 || nm.indexOf("headlight") !== -1 || nm.indexOf("amber_lens") !== -1 || nm.indexOf("taillight") !== -1) {
+      return toPhysical(mat, { clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.15 });
+    }
+    if (nm.indexOf("enamel_green") !== -1 || nm.indexOf("toolchest_red") !== -1 || nm.indexOf("vise_enamel") !== -1 || nm.indexOf("used_oil") !== -1 || nm.indexOf("coffee_mug") !== -1) {
+      return toPhysical(mat, { clearcoat: 0.85, clearcoatRoughness: 0.11, envMapIntensity: 0.65 });
+    }
+    if (nm.indexOf("edison_bulb") !== -1) {
+      mat.emissive.setHex(0xffb452);
+      mat.emissiveIntensity = 3.2;
+      mat.envMapIntensity = 0.2;
+      return mat;
+    }
+    if (nm.indexOf("shop_tube") !== -1) {
+      mat.emissive.setHex(0xd4e8ff);
+      mat.emissiveIntensity = 2.0;
+      mat.envMapIntensity = 0.2;
+      return mat;
+    }
+    if (nm.indexOf("moonlight_glass") !== -1) {
+      mat.emissive.setHex(0x4b84e6);
+      mat.emissiveIntensity = 1.2;
+      mat.envMapIntensity = 0.25;
+      glbWindowGlassMats.push(mat);
+      return mat;
+    }
+    if (nm.indexOf("acrylic_tube") !== -1) {
+      mat.transparent = true;
+      mat.opacity = 0.24;
+      mat.roughness = 0.06;
+      mat.depthWrite = false;
+      mat.envMapIntensity = 1.25;
+      return mat;
+    }
+    if (nm.indexOf("concrete") !== -1 || nm.indexOf("cmu") !== -1 || nm.indexOf("drywall") !== -1 || nm.indexOf("timber") !== -1) {
+      mat.envMapIntensity = nm.indexOf("concrete") !== -1 ? 0.42 : 0.26;
+      return mat;
+    }
+    if (nm.indexOf("assembly_mat") !== -1 || nm.indexOf("rubber") !== -1 || nm.indexOf("tire") !== -1 || nm.indexOf("foam") !== -1 || nm.indexOf("rag") !== -1 || nm.indexOf("cardboard") !== -1 || nm.indexOf("blueprint") !== -1 || nm.indexOf("wall_charts") !== -1) {
+      mat.envMapIntensity = 0.18;
+      return mat;
+    }
+    if (nm.indexOf("oak_butcher") !== -1 || nm.indexOf("wood_door") !== -1 || nm.indexOf("garagedoor") !== -1) {
+      mat.envMapIntensity = 0.34;
+      return mat;
+    }
+    if (nm.indexOf("label_") !== -1 || nm.indexOf("vintage_cream") !== -1 || nm.indexOf("akro_") !== -1) {
+      mat.envMapIntensity = 0.36;
+      return mat;
+    }
+    if (isHeroMetal || mat.metalness >= 0.72 || nm.indexOf("brass") !== -1 || nm.indexOf("chrome") !== -1 || nm.indexOf("alum") !== -1 || nm.indexOf("copper") !== -1 || nm.indexOf("steel") !== -1) {
+      mat.envMapIntensity = isHeroMetal ? 1.48 : 1.35;
+      if (isHeroMetal && mat.metalness >= 0.7) {
+        mat.roughness = Math.min(mat.roughness, 0.24);
+      }
+      return mat;
+    }
+    mat.envMapIntensity = 0.45;
+    return mat;
+  }
+
   // Graceful Blender GLB Loader (ONLY fetches files confirmed present in ASSET_MANIFEST.glbs -> ZERO 404s!)
   (function loadBlenderGlbs() {
     const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
@@ -2360,55 +2721,62 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (glbs.indexOf("assets/garage.glb") !== -1) {
       loader.load("assets/garage.glb", function (gltf) {
         const root = gltf.scene;
+        const upgradedCache = new Map();
         root.traverse(function (o) {
           if (o.isMesh) {
-            o.castShadow = true;
+            const isLamp = o.name === "prop_lamp" || (o.parent && o.parent.name === "prop_lamp");
+            o.castShadow = !isLamp;
             o.receiveShadow = true;
-            if (o.material && o.material.isMeshStandardMaterial) {
-              o.material.envMapIntensity = 1.25;
+            if (Array.isArray(o.material)) {
+              o.material = o.material.map(function (m) {
+                if (!upgradedCache.has(m)) upgradedCache.set(m, upgradeGlbMaterial(m, false));
+                return upgradedCache.get(m);
+              });
+            } else if (o.material) {
+              if (!upgradedCache.has(o.material)) upgradedCache.set(o.material, upgradeGlbMaterial(o.material, false));
+              o.material = upgradedCache.get(o.material);
             }
           }
         });
         scene.add(root);
         garageGroup.visible = false;
         glbGarageLoaded = true;
+        glbDynoCoolant.visible = true;
+        glbDynoFloat.visible = true;
+        glbDynoDialGlow.visible = true;
 
         // Hook animated Blender props
         glbDynoNeedle = root.getObjectByName("prop_dyno_needle") || null;
         glbShipLid = root.getObjectByName("prop_ship_lid") || null;
         glbPhoneHandset = root.getObjectByName("prop_phone_handset") || null;
 
-        // Re-align lighting, dust, phone halo, replicas, and camera presets to exact garage_manifest.json coords
+        // Re-align lighting, volumetric shafts, dust, phone halo, replicas, and camera presets to exact garage_manifest.json coords
         const gm = ASSET_MANIFEST.garageManifest;
         const ip = gm && gm.interactiveProps ? gm.interactiveProps : {};
-        benchSpot.position.set(-0.42, 1.62, -2.42);
-        benchSpot.target.position.set(0.0, 0.90, -2.48);
-        edisonLight.position.set(0.85, 2.48, -2.05);
-        eurekaLight.position.set(-0.78, 1.48, -2.25);
-
-        // Reposition dust motes above Blender workbench
-        const dp = dustGeo.attributes.position.array;
-        for (let i = 0; i < dustCount; i++) {
-          dp[i * 3] = -0.65 + Math.random() * 1.35;
-          dp[i * 3 + 1] = 0.95 + Math.random() * 1.05;
-          dp[i * 3 + 2] = -2.85 + Math.random() * 0.85;
-        }
-        dustGeo.attributes.position.needsUpdate = true;
+        benchSpot.position.set(-0.36, 1.39, -2.51);
+        benchSpot.target.position.set(0.02, 0.90, -2.46);
+        lampBounceLight.position.set(-0.22, 1.24, -2.44);
+        edisonLight.position.set(0.0, 2.48, -1.35);
+        eurekaLight.position.set(-0.76, 1.28, -2.20);
+        dynoGlowLight.position.set(-0.74, 1.15, -2.24);
 
         const phonePos = (ip.prop_phone && ip.prop_phone.pos) || [1.48, 1.56, -3.1];
         activePhoneHalo.position.set(phonePos[0], phonePos[1], phonePos[2] + 0.14);
 
         const dynoPos = (ip.prop_dyno_rig && ip.prop_dyno_rig.pos) || [-0.78, 0.9, -2.35];
         dynoReplicaHolder.position.set(dynoPos[0] + 0.08, dynoPos[1] + 0.10, dynoPos[2] + 0.11);
+        glbDynoCoolant.position.set(dynoPos[0] - 0.04, dynoPos[1] + 0.22, dynoPos[2]);
+        glbDynoFloat.position.set(dynoPos[0] - 0.04, dynoPos[1] + 0.14, dynoPos[2]);
+        glbDynoDialGlow.position.set(dynoPos[0] + 0.05, dynoPos[1] + 0.165, dynoPos[2] + 0.036);
 
         const shipPos = (ip.prop_ship_box && ip.prop_ship_box.pos) || [0.88, 0.9, -2.42];
         shipReplicaHolder.position.set(shipPos[0], shipPos[1] + 0.085, shipPos[2]);
         shipReplicaHolder.rotation.set(0, 0, 0);
 
-        CAM_PRESETS.workbench.pos.set(0.0, 1.46, -1.84);
+        CAM_PRESETS.workbench.pos.set(0.0, 1.44, -1.86);
         CAM_PRESETS.workbench.look.set(0.0, 0.96, -2.48);
-        CAM_PRESETS.dyno.pos.set(dynoPos[0] + 0.16, 1.24, dynoPos[2] + 0.66);
-        CAM_PRESETS.dyno.look.set(dynoPos[0] + 0.14, dynoPos[1] + 0.16, dynoPos[2]);
+        CAM_PRESETS.dyno.pos.set(dynoPos[0] + 0.18, 1.24, dynoPos[2] + 0.64);
+        CAM_PRESETS.dyno.look.set(dynoPos[0] + 0.10, dynoPos[1] + 0.17, dynoPos[2]);
         CAM_PRESETS.ship.pos.set(shipPos[0] - 0.04, 1.34, shipPos[2] + 0.58);
         CAM_PRESETS.ship.look.set(shipPos[0], shipPos[1] + 0.07, shipPos[2]);
         CAM_PRESETS.phone.pos.set(phonePos[0] - 0.06, phonePos[1], phonePos[2] + 0.68);
@@ -2428,9 +2796,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
         if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, action: function () { setCameraMode("phone"); } });
         if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
-          showSubtitle("Workbench Notes", "2008 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
+          showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
         }});
         if (doorObj) interactables.push({ id: "house_door", label: "Go Inside & Sleep", mesh: doorObj, action: function () { triggerSleep(); } });
+        applyTimeOfDayLighting(state.timeOfDay !== "night");
         syncPartVisuals();
       });
     }
@@ -2459,7 +2828,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
               if (o.isMesh) {
                 o.castShadow = true;
                 o.receiveShadow = true;
-                if (o.material && o.material.isMeshStandardMaterial) o.material.envMapIntensity = 1.35;
+                if (o.material && o.material.isMeshStandardMaterial) {
+                  o.material = upgradeGlbMaterial(o.material.clone(), true);
+                }
               }
             });
             clone.userData.partIdx = idx;
@@ -2550,9 +2921,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
   // ===================== First-Person Movement, Dual Look & Smooth Camera Rig =====================
   let cameraMode = "fp"; // fp | workbench | dyno | ship | phone
-  const fpPos = new THREE.Vector3(0.28, 1.62, 0.72);
-  let fpYaw = 0.08;
-  let fpPitch = -0.14;
+  const fpPos = new THREE.Vector3(0.42, 1.56, 0.92);
+  let fpYaw = 0.14;
+  let fpPitch = -0.13;
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
   let headBobTime = 0;
@@ -2932,38 +3303,76 @@ button { font: inherit; color: inherit; cursor: pointer; }
   document.getElementById("btnGoSleep").addEventListener("click", triggerSleep);
   document.getElementById("btnCloseShip").addEventListener("click", function () { setCameraMode("fp"); });
 
-  // ===================== Sleep -> Sunlit Morning Transition & Lighting Shift =====================
+  // ===================== Sleep -> Golden Dawn Morning Transition & Lighting Shift =====================
   function applyTimeOfDayLighting(isMorning) {
     if (isMorning) {
-      scene.background = new THREE.Color("#2b3644");
-      scene.fog = new THREE.FogExp2("#313a46", 0.028);
+      scene.background = new THREE.Color("#1d242e");
+      scene.fog = new THREE.FogExp2("#221e1a", 0.028);
       scene.environment = envMorning;
-      hemiLight.color.setHex(0xffe6bf);
-      hemiLight.groundColor.setHex(0x524130);
-      hemiLight.intensity = 1.45;
-      windowLight.color.setHex(0xffd287);
-      windowLight.intensity = 4.4;
-      benchSpot.intensity = 6.5;
-      edisonLight.intensity = 2.0;
-      winGlowMat.color.setHex(0xffe7b8);
-      windowBeamMat.color.setHex(0xffd284);
-      windowBeamMat.opacity = 0.12;
-      renderer.toneMappingExposure = 1.24;
-    } else {
-      scene.background = new THREE.Color("#0b1018");
-      scene.fog = new THREE.FogExp2("#0d131c", 0.055);
-      scene.environment = envNight;
-      hemiLight.color.setHex(0x3a5d94);
-      hemiLight.groundColor.setHex(0x18110b);
+      hemiLight.color.setHex(0xffd69e);
+      hemiLight.groundColor.setHex(0x281c12);
       hemiLight.intensity = 0.30;
-      windowLight.color.setHex(0x5d94ea);
-      windowLight.intensity = 1.55;
-      benchSpot.intensity = 24.0;
-      edisonLight.intensity = 1.8;
-      winGlowMat.color.setHex(0x7cb0f2);
-      windowBeamMat.color.setHex(0x6ea6f0);
+      windowLight.color.setHex(0xffb958);
+      windowLight.intensity = 2.35;
+      dawnDoorLight.color.setHex(0xffaf45);
+      dawnDoorLight.intensity = 1.85;
+      benchSpot.intensity = 1.4;
+      lampBounceLight.intensity = 0.18;
+      edisonLight.intensity = 0.25;
+      shelfAccentLight.intensity = 0.28;
+      winGlowMat.color.setHex(0xffe0a0);
+      windowBeamMat.color.setHex(0xffc060);
+      windowBeamMat.opacity = 0.15;
+      fxLampConeMat.uniforms.uOpacity.value = 0.035;
+      fxWindowBeamMat.uniforms.uColor.value.setHex(0xffbc54);
+      fxWindowBeamMat.uniforms.uOpacity.value = 0.22;
+      fxDoorBeamMat.uniforms.uColor.value.setHex(0xffb84d);
+      fxDoorBeamMat.uniforms.uOpacity.value = 0.22;
+      dustMat.color.setHex(0xffe4a4);
+      dustMat.opacity = 0.68;
+      glbWindowGlassMats.forEach(function (m) {
+        m.emissive.setHex(0xffc96b);
+        m.emissiveIntensity = 2.35;
+      });
+      if (gradePass) {
+        gradePass.uniforms.uExposure.value = 1.06;
+        gradePass.uniforms.uMorning.value = 1.0;
+      } else {
+        renderer.toneMappingExposure = 1.08;
+      }
+    } else {
+      scene.background = new THREE.Color("#05080e");
+      scene.fog = new THREE.FogExp2("#060a11", 0.044);
+      scene.environment = envNight;
+      hemiLight.color.setHex(0x1b335c);
+      hemiLight.groundColor.setHex(0x080503);
+      hemiLight.intensity = 0.14;
+      windowLight.color.setHex(0x457ee6);
+      windowLight.intensity = 0.72;
+      dawnDoorLight.intensity = 0.0;
+      benchSpot.intensity = 4.2;
+      lampBounceLight.intensity = 0.52;
+      edisonLight.intensity = 1.05;
+      shelfAccentLight.intensity = 0.58;
+      winGlowMat.color.setHex(0x5e96ea);
+      windowBeamMat.color.setHex(0x4a86e2);
       windowBeamMat.opacity = 0.08;
-      renderer.toneMappingExposure = 1.18;
+      fxLampConeMat.uniforms.uOpacity.value = 0.14;
+      fxWindowBeamMat.uniforms.uColor.value.setHex(0x4580e2);
+      fxWindowBeamMat.uniforms.uOpacity.value = 0.11;
+      fxDoorBeamMat.uniforms.uOpacity.value = 0.0;
+      dustMat.color.setHex(0xffd896);
+      dustMat.opacity = 0.54;
+      glbWindowGlassMats.forEach(function (m) {
+        m.emissive.setHex(0x447ce0);
+        m.emissiveIntensity = 1.25;
+      });
+      if (gradePass) {
+        gradePass.uniforms.uExposure.value = 1.04;
+        gradePass.uniforms.uMorning.value = 0.0;
+      } else {
+        renderer.toneMappingExposure = 1.06;
+      }
     }
   }
 
@@ -3535,8 +3944,25 @@ button { font: inherit; color: inherit; cursor: pointer; }
     }
     const floatY = 0.14 + (state.dyno.strokeMm / 8.0) * 0.22;
     rotaFloat.position.y += (floatY - rotaFloat.position.y) * Math.min(1, dt * 6);
-    const targetEureka = state.dyno.completed && !state.packedPrototype ? (6.5 + Math.sin(elapsed * 3.0) * 1.2) : 0.0;
+    const glbFloatTarget = 1.03 + (state.dyno.strokeMm / 8.0) * 0.18;
+    glbDynoFloat.position.y += (glbFloatTarget - glbDynoFloat.position.y) * Math.min(1, dt * 6);
+
+    const isEurekaActive = state.dyno.completed && !state.packedPrototype;
+    const isDynoHot = state.dyno.running || isEurekaActive;
+    const targetEureka = isEurekaActive ? (0.85 + Math.sin(elapsed * 3.2) * 0.16) : (state.dyno.running ? 0.35 : 0.0);
     eurekaLight.intensity += (targetEureka - eurekaLight.intensity) * Math.min(1, dt * 4);
+    const targetDynoGlow = isEurekaActive ? (0.68 + Math.sin(elapsed * 4.0) * 0.12) : (state.dyno.running ? 0.28 : 0.08);
+    dynoGlowLight.intensity += (targetDynoGlow - dynoGlowLight.intensity) * Math.min(1, dt * 4);
+    glbDynoCoolantMat.emissiveIntensity += ((isEurekaActive ? 1.65 : (isDynoHot ? 0.95 : 0.32)) - glbDynoCoolantMat.emissiveIntensity) * Math.min(1, dt * 5);
+    glbDynoDialGlowMat.opacity += ((isEurekaActive ? (0.42 + 0.14 * Math.sin(elapsed * 4.5)) : 0.0) - glbDynoDialGlowMat.opacity) * Math.min(1, dt * 5);
+
+    // Update animated volumetric light shafts & film grain clock
+    for (let vi = 0; vi < volumetricMats.length; vi++) {
+      volumetricMats[vi].uniforms.uTime.value = elapsed;
+    }
+    if (gradePass) {
+      gradePass.uniforms.uTime.value = elapsed;
+    }
 
     // 6. Shipping box lid smooth close animation & Blender Dyno Needle sweep
     const targetLidRot = state.packedPrototype ? 0.0 : -1.65;
@@ -3631,13 +4057,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
     }
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
-    renderer.render(scene, camera);
+    if (composer) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
+    }
   }
 
   window.addEventListener("resize", function () {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    if (composer) {
+      composer.setSize(window.innerWidth, window.innerHeight);
+      if (bloomPass && bloomPass.resolution) {
+        bloomPass.resolution.set(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
+      }
+    }
   });
 
   // Expose deterministic inspection/control API for automated verification
@@ -3647,6 +4083,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
     getFrameCount: function () { return frameCount; },
     startNew: function () { beginSession(null); },
     setCameraMode: setCameraMode,
+    setFpView: function (x, y, z, yaw, pitch) {
+      fpPos.set(x, y, z);
+      fpYaw = yaw;
+      fpPitch = pitch;
+      camera.position.set(x, y, z);
+    },
+    setBenchOrbit: function (yaw, pitch) {
+      benchOrbitYaw = yaw;
+      benchOrbitPitch = pitch;
+    },
+    setMorning: function (on) { applyTimeOfDayLighting(!!on); },
+    getPostStatus: function () { return { composer: !!composer, bloom: !!bloomPass, grade: !!gradePass }; },
     assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
     completeDyno: function () {
       const res = SIM.completeDynoNow(state);
