@@ -802,7 +802,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .hudPill .val { font-size: 11px; }
   .objectiveCard { padding: 5px 10px; max-width: 260px; }
   .objectiveCard .objText { font-size: 11px; }
-  .navBtn { padding: 5px 8px; font-size: 11px; }
+  .navBtn { padding: 4px 7px; font-size: 10px; }
+  .quickNav { flex-wrap: wrap; max-width: 56%; }
   #benchPanel, .stationPanel {
     top: 48px;
     right: 8px;
@@ -862,6 +863,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
       <button class="navBtn" id="navPhone" type="button">Wall Phone</button>
       <button class="navBtn" id="navSleep" type="button">Sleep</button>
       <button class="navBtn" id="navConsole" type="button">Factory [Tab]</button>
+      <button class="navBtn" id="navAct2" type="button">Act 2: Crew &amp; Funding</button>
       <button class="navBtn" id="navMute" type="button" title="Toggle Audio">SFX On</button>
     </div>
   </div>
@@ -1034,6 +1036,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 <!-- Inline Deterministic Simulation Engine -->
 <script>
 /*SIM*/
+</script>
+<script>
+/*ACT2_HUSTLE*/
+</script>
+<script>
+/*ACT2_UI*/
 </script>
 
 <script>
@@ -2588,6 +2596,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     }
     syncPartVisuals();
     updateHud();
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
   }
 
   // Pointer & Drag-Look + 3D Raycast Part Clicking
@@ -3059,6 +3068,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     setCameraMode("fp");
     updateHud();
     toggleFactoryConsole(true, "ops");
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.onPilotPOAccepted();
   });
 
   document.getElementById("btnClosePhone").addEventListener("click", function () { setCameraMode("fp"); });
@@ -3379,6 +3389,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
 
     const titleEl = document.getElementById("titleScreen");
     titleEl.classList.add("fadeOut");
@@ -3507,7 +3518,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
       camera.position.set(Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);
       camera.lookAt(0.0, 1.15, -2.05);
     } else if (cameraMode === "fp") {
-      const modalOpen = !document.getElementById("factoryModal").classList.contains("hidden");
+      const modalOpen = !document.getElementById("factoryModal").classList.contains("hidden") ||
+        (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen());
       if (!modalOpen) {
         let moveF = (keys["w"] || keys["arrowup"] ? 1 : 0) - (keys["s"] || keys["arrowdown"] ? 1 : 0);
         let moveR = (keys["d"] || keys["arrowright"] ? 1 : 0) - (keys["a"] || keys["arrowleft"] ? 1 : 0);
@@ -3566,6 +3578,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
       camera.lookAt(smoothLook);
     }
 
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
     renderer.render(scene, camera);
   }
 
@@ -3599,9 +3612,37 @@ button { font: inherit; color: inherit; cursor: pointer; }
     sleepInstant: function () { triggerSleep(true); },
     openConsole: function (tab) { toggleFactoryConsole(true, tab || "ops"); },
     closeConsole: function () { toggleFactoryConsole(false); },
+    openAct2: function (tab) { if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.open(tab || "lot"); },
+    closeAct2: function () { if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close(); },
+    setStateForTest: function (next) {
+      state = next;
+      saveState();
+      syncPartVisuals();
+      updateHud();
+      if (window.EPIPHANY_ACT2_UI) {
+        window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
+        window.EPIPHANY_ACT2_UI.render();
+      }
+    },
     setExploded: function (on) { state.explodedView = !!on; syncPartVisuals(); renderBenchUI(); },
     getGlbStatus: function () { return { garage: glbGarageLoaded, thermolock: glbThermolockLoaded }; }
   };
+
+  if (window.EPIPHANY_ACT2_UI) {
+    window.EPIPHANY_ACT2_UI.init({
+      getState: function () { return state; },
+      setState: function (next) {
+        state = next;
+        saveState();
+        syncPartVisuals();
+        updateHud();
+        if (!document.getElementById("factoryModal").classList.contains("hidden")) renderConsoleTab();
+      },
+      getScene: function () { return scene; },
+      playSfx: function (k) { AudioMgr.playSfx(k); },
+      showNotice: function (speaker, text) { showSubtitle(speaker, text); }
+    });
+  }
 
   syncPartVisuals();
   animate();
