@@ -22,6 +22,12 @@ fetch_cached "GLTFLoader.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/example
 fetch_cached "DRACOLoader.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js" "dist/vendor/DRACOLoader.js"
 fetch_cached "draco_wasm_wrapper.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/draco_wasm_wrapper.js" "dist/vendor/draco/draco_wasm_wrapper.js"
 fetch_cached "draco_decoder.wasm" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/draco_decoder.wasm" "dist/vendor/draco/draco_decoder.wasm"
+fetch_cached "CopyShader.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js" "dist/vendor/CopyShader.js"
+fetch_cached "LuminosityHighPassShader.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js" "dist/vendor/LuminosityHighPassShader.js"
+fetch_cached "EffectComposer.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js" "dist/vendor/EffectComposer.js"
+fetch_cached "RenderPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js" "dist/vendor/RenderPass.js"
+fetch_cached "ShaderPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js" "dist/vendor/ShaderPass.js"
+fetch_cached "UnrealBloomPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js" "dist/vendor/UnrealBloomPass.js"
 
 # Copy concept art, Blender GLB assets, and ElevenLabs audio if present
 [ -d concept ] && cp -r concept/. dist/concept/

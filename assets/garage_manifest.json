@@ -92,8 +92,8 @@
       "role": "Commuter sedan with propped-open hood & cooling loop"
     }
   },
-  "totalTriangles": 22596,
-  "objectCount": 28,
+  "totalTriangles": 34454,
+  "objectCount": 29,
   "objects": {
     "garage_floor": {
       "positionGltf": [
@@ -176,13 +176,22 @@
       "triangles": 348,
       "materials": 4
     },
+    "wall_charts": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 48,
+      "materials": 2
+    },
     "workbench": {
       "positionGltf": [
         0.0,
         0.0,
         -0.0
       ],
-      "triangles": 264,
+      "triangles": 532,
       "materials": 5
     },
     "assembly_mat": {
@@ -191,7 +200,7 @@
         0.0,
         -0.0
       ],
-      "triangles": 60,
+      "triangles": 180,
       "materials": 1
     },
     "prop_lamp": {
@@ -209,7 +218,7 @@
         0.0,
         -0.0
       ],
-      "triangles": 500,
+      "triangles": 860,
       "materials": 3
     },
     "prop_dyno_rig": {
@@ -218,7 +227,7 @@
         0.9,
         -2.35
       ],
-      "triangles": 976,
+      "triangles": 1120,
       "materials": 5
     },
     "prop_dyno_dial": {
@@ -263,8 +272,8 @@
         0.0,
         -0.0
       ],
-      "triangles": 1308,
-      "materials": 6
+      "triangles": 2120,
+      "materials": 9
     },
     "bench_blueprints": {
       "positionGltf": [
@@ -299,7 +308,7 @@
         1.56,
         -3.1
       ],
-      "triangles": 704,
+      "triangles": 800,
       "materials": 4
     },
     "prop_phone_handset": {
@@ -308,7 +317,7 @@
         1.56,
         -2.978
       ],
-      "triangles": 164,
+      "triangles": 212,
       "materials": 1
     },
     "prop_car": {
@@ -317,8 +326,8 @@
         0.0,
         0.35
       ],
-      "triangles": 7668,
-      "materials": 10
+      "triangles": 13994,
+      "materials": 12
     },
     "metal_shelving": {
       "positionGltf": [
@@ -326,8 +335,8 @@
         0.0,
         -2.52
       ],
-      "triangles": 1372,
-      "materials": 9
+      "triangles": 2740,
+      "materials": 12
     },
     "red_tool_chest": {
       "positionGltf": [
@@ -335,7 +344,7 @@
         0.0,
         -1.95
       ],
-      "triangles": 584,
+      "triangles": 680,
       "materials": 3
     },
     "garage_extras": {
@@ -344,8 +353,8 @@
         0.0,
         -0.0
       ],
-      "triangles": 1420,
-      "materials": 4
+      "triangles": 3592,
+      "materials": 7
     }
   }
 }
