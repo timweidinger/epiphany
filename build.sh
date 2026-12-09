@@ -29,10 +29,12 @@ fetch_cached "RenderPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/example
 fetch_cached "ShaderPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js" "dist/vendor/ShaderPass.js"
 fetch_cached "UnrealBloomPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js" "dist/vendor/UnrealBloomPass.js"
 
-# Copy concept art, Blender GLB assets, and ElevenLabs audio if present
+# Copy concept art, Blender GLB assets, ElevenLabs audio, and modular Factory Floor engines if present
 [ -d concept ] && cp -r concept/. dist/concept/
 [ -d assets ] && cp -r assets/. dist/assets/
 [ -d public ] && cp -r public/. dist/
+[ -f factory_sim.js ] && cp factory_sim.js dist/factory_sim.js
+[ -f factory_3d.js ] && cp factory_3d.js dist/factory_3d.js
 
 TAG="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
 TAG="$TAG" python3 -c '
@@ -40,7 +42,9 @@ import glob, json, os
 
 src = open("game.html", encoding="utf-8").read()
 sim = open("sim.js", encoding="utf-8").read()
-for marker in ("/*SIM*/", "/*ASSET_MANIFEST*/", "/*BUILD*/"):
+act2_hustle = open("act2_hustle.js", encoding="utf-8").read()
+act2_ui = open("act2_ui.js", encoding="utf-8").read()
+for marker in ("/*SIM*/", "/*ACT2_HUSTLE*/", "/*ACT2_UI*/", "/*ASSET_MANIFEST*/", "/*BUILD*/"):
     assert marker in src, f"Missing marker: {marker}"
 
 glbs = sorted(os.path.relpath(p, "dist").replace("\\", "/") for p in glob.glob("dist/assets/**/*.glb", recursive=True))
@@ -58,6 +62,8 @@ manifest = {
 
 out = (
     src.replace("/*SIM*/", sim)
+       .replace("/*ACT2_HUSTLE*/", act2_hustle)
+       .replace("/*ACT2_UI*/", act2_ui)
        .replace("/*ASSET_MANIFEST*/", json.dumps(manifest, separators=(",", ":")))
        .replace("/*BUILD*/", os.environ["TAG"])
 )
@@ -65,13 +71,13 @@ open("dist/index.html", "w", encoding="utf-8").write(out)
 '
 
 # Enforce zero em dashes and American English spelling
-if grep -rl "—" dist/index.html sim.js game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js factory_sim.js factory_3d.js game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "EM DASH FOUND" >&2
   exit 1
 fi
 
 BRIT='colour|centre|\bgrey\b|defence|behaviour|favour|armour|travelled|cancelled|organis(e|ing|ation)|realis(e|ing)|analys(e|ing)\b|licence|neighbour|honour'
-if grep -rniIE "$BRIT" sim.js game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js factory_sim.js factory_3d.js game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "BRITISH SPELLING FOUND" >&2
   exit 1
 fi
