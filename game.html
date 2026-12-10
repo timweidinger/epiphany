@@ -8241,12 +8241,14 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       smoothLook.lerp(desiredLook, Math.min(1, dt * 7));
       camera.lookAt(smoothLook);
       if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.48, camera.position.distanceTo(desiredLook)), 1.16);
-      // Focus follows the part in flight to its seat, else the surface under the mouse cursor, else the view's
-      // center, which is the assembly or wherever the camera has moved in (a hole, the vise)
+      // Focus follows the part in hand (hands-on drag) or in flight to its seat, else the surface under the mouse
+      // cursor, else the view's center, which is the assembly or wherever the camera has moved in (a hole, the vise)
       benchFocusUv = benchCursorUv;
       const flying = Object.keys(partAnims);
-      if (flying.length && partMeshes[flying[flying.length - 1]]) {
-        partMeshes[flying[flying.length - 1]].getWorldPosition(_benchFocusP).project(camera);
+      const heldId = handsOn ? handsOn.getHeld() : null;
+      const focusPartId = heldId !== null && heldId !== undefined ? heldId : flying[flying.length - 1];
+      if (focusPartId !== undefined && partMeshes[focusPartId]) {
+        partMeshes[focusPartId].getWorldPosition(_benchFocusP).project(camera);
         if (Math.abs(_benchFocusP.x) < 0.95 && Math.abs(_benchFocusP.y) < 0.95 && _benchFocusP.z < 1) {
           benchFocusUv = { x: _benchFocusP.x * 0.5 + 0.5, y: _benchFocusP.y * 0.5 + 0.5 };
         }
