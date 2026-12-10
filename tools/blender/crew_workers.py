@@ -24,6 +24,7 @@ Top-level glTF hierarchy (Y-up meters, facing +Z):
 import math
 import os
 import struct
+import sys
 import tempfile
 import zlib
 import numpy as np
@@ -31,6 +32,9 @@ import bpy
 import bmesh
 from mathutils import Vector, Matrix, Euler
 from mathutils.bvhtree import BVHTree
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import human_hair  # head hair, brows, lashes and facial hair (replaces the old in-mesh hair shells and ribbons)
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CC0_DIR = os.path.join(REPO_ROOT, "assets", "cc0_human")
@@ -1547,7 +1551,7 @@ def build_lps_photo_face_albedo(name, photo_path, lm, xyz_map, skin_pore_plate, 
         np.where(ang < 1.85, 2.30 - 0.28 * _smoothstep(0.90, 1.85, ang),
                  2.02 - 1.75 * _smoothstep(1.85, 2.75, ang))
     ) + follicle_wave
-    scalp_w = _smoothstep(hl_y - 0.20, hl_y + 0.24, Y) * (1.0 - ear_clear)
+    scalp_w = _smoothstep(hl_y - 0.20, hl_y + 0.24, Y) * (1.0 - ear_clear) * 0.0  # human_hair.py owns the scalp underlayer
     for c in range(3):
         albedo[:, :, c] = albedo[:, :, c] * (1.0 - scalp_w) + (hair_sample[c] * (0.86 + 0.16 * macro_n)) * scalp_w
 
@@ -1711,7 +1715,7 @@ def build_photo_face_maps(name, photo_path, lm, skin_pore_plate, seed, size=768,
         + 0.018 * (macro_n - 0.5)
     )
     hl_v = 0.822 - back_drop - temple_dip + ear_clear + follicle_wave
-    hair_zone = _smoothstep(hl_v - 0.052, hl_v + 0.058, vv)
+    hair_zone = _smoothstep(hl_v - 0.052, hl_v + 0.058, vv) * 0.0  # human_hair.py owns the scalp underlayer
     for c in range(3):
         side_skin[:, :, c] = side_skin[:, :, c] * (1.0 - hair_zone) + (hair_sample[c] * (0.86 + 0.18 * macro_n)) * hair_zone
 
@@ -1734,7 +1738,7 @@ def build_photo_face_maps(name, photo_path, lm, skin_pore_plate, seed, size=768,
     root_grad = _smoothstep(hl_v - 0.068, hl_v + 0.022, vv) * (1.0 - _smoothstep(hl_v + 0.030, hl_v + 0.105, vv))
     # Keep ears strictly clean of root darkening
     ear_protect = 1.0 - np.exp(-(((adu - 0.252) / 0.044) ** 2 + ((vv - 0.565) / 0.088) ** 2))
-    root_shadow_w = np.clip(root_grad * (0.28 + 0.34 * follicle_str) * ear_protect, 0.0, 0.58)
+    root_shadow_w = np.clip(root_grad * (0.28 + 0.34 * follicle_str) * ear_protect, 0.0, 0.58) * 0.0  # see human_hair.py
     for c in range(3):
         root_col = hair_sample[c] * 0.62 + albedo[:, :, c] * 0.38
         albedo[:, :, c] = albedo[:, :, c] * (1.0 - root_shadow_w) + root_col * root_shadow_w
@@ -4636,17 +4640,8 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp, lps_tpl=None):
                         rigid_head_verts.add(cv)
 
         # Delicate dark anatomical upper-eyelid lashline shadow rim along the REAL opened laser-scanned upper eyelids
-        for v_ll in add_lps_upper_lashline_rim(bm_h, lps_verts_local, lps_v_uv, lashline_i):
-            rigid_head_verts.add(v_ll)
 
         # Three-Layer Photorealistic Hair Strand Ribbons fitted to exact morphed laser-scanned cranium & hairline!
-        hair_rib_vs = build_strand_hair_groom(
-            bm_h, lps_verts_local, lps_nrms, lps_faces, hc_local, h_top,
-            hair_card_i, hair_shell_i, cfg["hair_style"], cfg["hair_seed"],
-            hair_strand_idx=hair_strand_i,
-        )
-        for v_hr in hair_rib_vs:
-            rigid_head_verts.add(v_hr)
 
         # Note: Real photographic portrait eyebrows projected directly onto the 3D laser-scanned brow ridge
         # with Infinite-Level_02_Tangent_SmoothUV.jpg brow micro-normals render with crisp natural hair relief
@@ -4691,25 +4686,6 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp, lps_tpl=None):
                 for cf in c_faces:
                     for cv in cf.verts:
                         rigid_head_verts.add(cv)
-        for lash_grp in ("helper-l-eyelashes-2", "helper-l-eyelashes-1", "helper-r-eyelashes-2", "helper-r-eyelashes-1"):
-            l_faces = base_groups.get(lash_grp, [])
-            if l_faces:
-                l_vids = sorted({vi for f in l_faces for vi in f})
-                lz_min, lz_max = float(hv_local[l_vids, 2].min()), float(hv_local[l_vids, 2].max()) + 1e-5
-                lx_min, lx_max = float(hv_local[l_vids, 0].min()), float(hv_local[l_vids, 0].max()) + 1e-5
-                add_indexed_submesh(bm_h, hv_local, l_faces, lash_i, lambda p, vi, xm=lx_min, xM=lx_max, zm=lz_min, zM=lz_max: ((p[0] - xm) / (xM - xm), (p[2] - zm) / (zM - zm)))
-        for v_ll in add_upper_lashline_rim(bm_h, hv_local, base_groups, lashline_i):
-            rigid_head_verts.add(v_ll)
-        hair_rib_vs = build_strand_hair_groom(
-            bm_h, hv_local, v_nrms, head_faces, hc_local, h_top,
-            hair_card_i, hair_shell_i, cfg["hair_style"], cfg["hair_seed"],
-            hair_strand_idx=hair_strand_i,
-        )
-        for v_hr in hair_rib_vs:
-            rigid_head_verts.add(v_hr)
-        for v_br in build_eyebrow_tufts(bm_h, hv_local, v_nrms, head_faces, eye_local_y, eye_local_z,
-                                        hair_card_i, fem=fem, seed=cfg["hair_seed"] + 31):
-            rigid_head_verts.add(v_br)
 
     if cfg.get("has_cap"):
         cap_i = mi["cap_canvas"]
@@ -4816,7 +4792,8 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp, lps_tpl=None):
 
     audit_skinned_bmesh(cfg["name"], "head", bm_h, joints, waist_y, seated=seated, is_body=False)
     bake_hemisphere_ao_sss(bm_h, skin_bake_mats, skip_occ_mats, skip_bake_mats, hair_shell_bake_mats, samples=24)
-    finalize_skinned_mesh_obj(cfg["name"] + "_head_mesh", bm_h, mat_list, arm_obj)
+    head_obj = finalize_skinned_mesh_obj(cfg["name"] + "_head_mesh", bm_h, mat_list, arm_obj)
+    human_hair.build_hair(cfg["name"], head_obj, arm_obj, "head")
 
     # ---------------- 2. SINGLE WATERTIGHT CONTINUOUS BODY + SLEEVES + ELBOWS + HANDS + TROUSERS SKINNED MESH ----------------
     def make_torso_uv_fn(y_lo, y_hi, z_ctr):
