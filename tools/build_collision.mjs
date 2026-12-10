@@ -1,4 +1,4 @@
-// Builds assets/garage_collision.json: the 2D floor plan the first-person controller collides with, stored as
+// Builds assets/garage_collision.json (or, given a space contract such as assets/plant_lot.json, that space's map): the 2D floor plan the first-person controller collides with, stored as
 // a distance field. It is derived from the triangles of assets/garage.glb and of every world GLB beside it (an
 // assets/*.json with "glb" and "supersedesInGarageGlb", such as garage_shell.json), minus the garage.glb nodes each
 // world GLB replaces, so it follows the models. Rerun after every rebuild of any of them:
@@ -262,9 +262,88 @@ export async function buildCollision(repo) {
   };
 }
 
+// Collision map for a space outside the garage (the prologue plant), from its contract JSON (for example
+// assets/plant_lot.json): "glb", and "collision" with "out", "bounds" {x, z}, "cell", "skipNodes" (flat or
+// never-blocking objects), "boxes" (extra solids such as parked cars: center, half, yawDeg) and "footprints"
+// (object names whose XZ extent is stored). Same format as garage_collision.json, so createNav reads it as is.
+export async function buildSpaceCollision(repo, specRel) {
+  const spec = JSON.parse(fs.readFileSync(path.join(repo, specRel), "utf8"));
+  const col = spec.collision;
+  const cell = col.cell || CELL;
+  const draco = await loadDraco();
+  const x0 = col.bounds.x[0], z0 = col.bounds.z[0];
+  const cols = Math.ceil((col.bounds.x[1] - x0) / cell), rows = Math.ceil((col.bounds.z[1] - z0) / cell);
+  const body = { cell, x0, z0, cols, rows, dist: new Float32Array(cols * rows).fill(MAX_DIST) };
+  const head = { cell, x0, z0, cols, rows, dist: new Float32Array(cols * rows).fill(MAX_DIST) };
+  const skip = new Set(col.skipNodes || []);
+  const named = new Set(col.footprints || []);
+  const footprints = {};
+  const buf = fs.readFileSync(path.join(repo, spec.glb));
+  const { json, bin } = parseGlb(buf);
+  forEachPrimitive(json, function (name, m, prim) {
+    if (skip.has(name)) return;
+    const { pos, idx } = decodePrimitive(draco, json, bin, prim);
+    const fp = named.has(name) ? (footprints[name] || (footprints[name] = [Infinity, Infinity, -Infinity, -Infinity])) : null;
+    for (let t = 0; t < idx.length; t += 3) {
+      const tri = [];
+      for (let k = 0; k < 3; k++) {
+        const v = idx[t + k] * 3, x = pos[v], y = pos[v + 1], z = pos[v + 2];
+        tri.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
+      }
+      let poly = clipY(tri, BAND_MIN_Y, 1);
+      if (poly.length >= 9) poly = clipY(poly, BAND_MAX_Y, -1);
+      if (poly.length < 9) continue;
+      stampPoly(body, poly);
+      if (fp) for (let k = 0; k < poly.length; k += 3) {
+        fp[0] = Math.min(fp[0], poly[k]); fp[1] = Math.min(fp[1], poly[k + 2]);
+        fp[2] = Math.max(fp[2], poly[k]); fp[3] = Math.max(fp[3], poly[k + 2]);
+      }
+      const hp = clipY(poly, HEAD_MIN_Y, 1);
+      if (hp.length >= 9) stampPoly(head, hp);
+    }
+  }, 1);
+  // Boxes: their XZ rectangle, yawed about +y. Dynamic boxes (doors) are left to the runtime.
+  (col.boxes || []).forEach(function (b) {
+    if (b.dynamic) return;
+    const a = (b.yawDeg || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    const quad = [];
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (q) {
+      const lx = q[0] * b.half[0], lz = q[1] * b.half[2];
+      quad.push(b.center[0] + c * lx + s * lz, 0.5, b.center[2] - s * lx + c * lz);
+    });
+    stampPoly(body, quad);
+    if (b.center[1] + b.half[1] > HEAD_MIN_Y) stampPoly(head, quad);
+  });
+  Object.keys(footprints).forEach(function (k) { footprints[k] = footprints[k].map(function (v) { return Math.round(v * 1000) / 1000; }); });
+  return {
+    sources: [{ path: spec.glb, sha256: crypto.createHash("sha256").update(buf).digest("hex") }],
+    spec: specRel,
+    bandY: [BAND_MIN_Y, BAND_MAX_Y],
+    headBandY: [HEAD_MIN_Y, BAND_MAX_Y],
+    cell,
+    x0: Math.round(x0 * 1000) / 1000,
+    z0: Math.round(z0 * 1000) / 1000,
+    cols,
+    rows,
+    room: { x: col.bounds.x, z: col.bounds.z },
+    footprints,
+    fieldStep: FIELD_STEP,
+    bodyField: packField(body.dist),
+    headField: packField(head.dist),
+  };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const out = path.join(REPO, "assets/garage_collision.json");
-  const data = await buildCollision(REPO);
-  fs.writeFileSync(out, JSON.stringify(data) + "\n");
-  console.log("wrote " + out + " (" + data.cols + " x " + data.rows + " cells of " + data.cell + " m)");
+  const specRel = process.argv[2];
+  if (specRel) {
+    const spec = JSON.parse(fs.readFileSync(path.join(REPO, specRel), "utf8"));
+    const data = await buildSpaceCollision(REPO, specRel);
+    fs.writeFileSync(path.join(REPO, spec.collision.out), JSON.stringify(data) + "\n");
+    console.log("wrote " + spec.collision.out + " (" + data.cols + " x " + data.rows + " cells of " + data.cell + " m)");
+  } else {
+    const out = path.join(REPO, "assets/garage_collision.json");
+    const data = await buildCollision(REPO);
+    fs.writeFileSync(out, JSON.stringify(data) + "\n");
+    console.log("wrote " + out + " (" + data.cols + " x " + data.rows + " cells of " + data.cell + " m)");
+  }
 }

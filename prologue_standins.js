@@ -2,7 +2,8 @@
  * mounts into the game's own scene the same way plant_3d.js will: mount(spaceId, { THREE, scene }) returns
  * { collision, spawn, nodes, dispose }. collision has the shape of garage_collision.json (for FP.setSpace),
  * spawn is { x, z, yaw, pitch }, and nodes maps each named anchor to its Object3D. Zone anchors carry
- * userData.radius. The rooms are plain boxes; only the names and the places matter. */
+ * userData.radius. The rooms are plain boxes; only the names and the places matter. The names are epi-plant's
+ * final ones, so its plant_3d.js mount replaces these without changes elsewhere (the drive's road comes later). */
 (function (root, factory) {
   const api = factory(root);
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -28,13 +29,17 @@
         { name: "plant_lot_building", at: [0, -10.6], size: [30, 7, 1.2], color: 0x8a8578 }
       ],
       points: [
+        { name: "plant_lot_spawn", at: [-9.55, 1.15, 5.5] },
         { name: "plant_lot_player_seat", at: [-9.55, 1.15, 5.5] },
+        { name: "plant_lot_car_spot", at: [-9.2, 0, 5.3] },
         { name: "plant_lot_player_stand", at: [-7.9, 0, 5.3] },
         { name: "plant_lot_car_door", at: [-8.25, 1.0, 5.4], radius: 1.4 },
         { name: "plant_lot_car_hood", at: [-9.2, 1.1, 3.4] },
         { name: "plant_lot_exit_path", at: [-9.2, 0, 9.5] },
-        { name: "plant_lot_entrance_door", at: [0, 1.1, -9.6], radius: 1.3 },
-        { name: "plant_lot_badge_reader", at: [1.0, 1.3, -9.95] }
+        { name: "plant_lot_entrance_door", at: [0, 1.1, -9.6], radius: 1.3, data: { openYawDeg: -95 } },
+        { name: "plant_lot_badge_reader", at: [1.0, 1.3, -9.95] },
+        { name: "plant_lot_smoker_bench", at: [5.0, 0, -8.6] },
+        { name: "plant_lot_coworker_smoker", at: [5.0, 0, -8.0] }
       ]
     },
     plant_entrance: {
@@ -44,13 +49,20 @@
       wallHeight: 3.0,
       floorColor: 0x7c7a72,
       boxes: [
-        { name: "plant_entrance_locker", at: [-2.0, 1.32], size: [0.6, 1.8, 0.55], color: 0x50606e }
+        { name: "plant_entrance_locker", at: [-2.0, 1.32], size: [0.6, 1.8, 0.55], color: 0x50606e, data: { openDeg: 105 } }
       ],
       points: [
+        { name: "plant_entrance_spawn", at: [-5.0, 0, 0] },
         { name: "plant_entrance_door_lot", at: [-5.8, 1.1, 0], radius: 1.0 },
         { name: "plant_entrance_door_floor", at: [5.8, 1.1, 0], radius: 1.0 },
+        { name: "plant_entrance_door_floor_l", at: [5.95, 1.1, -0.6] },
+        { name: "plant_entrance_door_floor_r", at: [5.95, 1.1, 0.6] },
         { name: "plant_entrance_time_clock", at: [1.0, 1.4, -1.55] },
-        { name: "plant_entrance_flyer", at: [3.0, 1.5, -1.58] }
+        { name: "plant_entrance_time_clock_display", at: [1.0, 1.5, -1.53] },
+        { name: "plant_entrance_bulletin_board", at: [3.0, 1.5, -1.59] },
+        { name: "plant_entrance_flyer", at: [3.0, 1.5, -1.58] },
+        { name: "plant_entrance_locker_thermos", at: [-2.0, 1.5, 1.2] },
+        { name: "plant_entrance_locker_photo", at: [-2.0, 1.7, 1.25] }
       ]
     },
     plant_floor: {
@@ -70,9 +82,26 @@
         { name: "plant_floor_office_desk", at: [9.5, -5.5], size: [1.6, 0.75, 0.8], color: 0x6e5a44 }
       ],
       points: [
+        { name: "plant_floor_spawn", at: [0, 0, -2.3] },
         { name: "plant_floor_door_entrance", at: [-11.8, 1.1, 0], radius: 1.0 },
+        { name: "plant_floor_station", at: [0, 0, -2.3] },
+        { name: "plant_floor_part_spawn", at: [1.6, 0.95, 0] },
+        { name: "plant_floor_press_1_ram", at: [-1.2, 3.2, 2.6] },
+        { name: "plant_floor_press_2_ram", at: [-0.4, 3.2, 2.6] },
+        { name: "plant_floor_press_3_ram", at: [0.4, 3.2, 2.6] },
+        { name: "plant_floor_press_4_ram", at: [1.2, 3.2, 2.6] },
         { name: "plant_floor_andon", at: [0, 4.4, 2.6] },
+        { name: "plant_floor_andon_red", at: [0, 4.6, 2.6] },
+        { name: "plant_floor_andon_yellow", at: [0, 4.4, 2.6] },
+        { name: "plant_floor_andon_green", at: [0, 4.2, 2.6] },
+        { name: "plant_floor_coworker_1", at: [-4.0, 0, -1.5] },
+        { name: "plant_floor_coworker_2", at: [4.0, 0, -1.5] },
+        { name: "plant_floor_coworker_3", at: [-7.0, 0, 4.0] },
         { name: "plant_floor_dale_start", at: [-6.0, 0, 2.0] },
+        { name: "plant_floor_supervisor_stop", at: [-1.5, 0, -3.0] },
+        { name: "plant_floor_office_chair_player", at: [9.5, 0, -4.6] },
+        { name: "plant_floor_office_chair_hr", at: [9.5, 0, -6.6] },
+        { name: "plant_floor_office_chair_supervisor", at: [10.8, 0, -6.2] },
         { name: "plant_floor_office_door", at: [6.05, 1.1, -4.75], radius: 0.8 },
         { name: "plant_floor_linda", at: [9.5, 0, -6.6] },
         { name: "plant_floor_envelope", at: [9.3, 0.78, -5.35] },
@@ -156,12 +185,14 @@
     }
     def.boxes.forEach(function (bx) {
       nodes[bx.name] = box(bx.name, bx.at[0], bx.size[1] / 2, bx.at[1], bx.size[0], bx.size[1], bx.size[2], bx.color);
+      if (bx.data) Object.assign(nodes[bx.name].userData, bx.data);
     });
     def.points.forEach(function (p) {
       const o = new THREE.Object3D();
       o.name = p.name;
       o.position.set(p.at[0], p.at[1], p.at[2]);
       if (p.radius) o.userData.radius = p.radius;
+      if (p.data) Object.assign(o.userData, p.data);
       group.add(o);
       nodes[p.name] = o;
     });
