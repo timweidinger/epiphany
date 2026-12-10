@@ -1654,6 +1654,8 @@ def place_cars(root):
     # Facing the employee door (yaw about +y, 0 faces -z, positive turns toward -x).
     sx, sz = player[0] - 1.45, player[1] - 0.55
     pc.marker("plant_lot_player_stand", (sx, 0.0, sz), math.degrees(math.atan2(sx, sz)), parent=root)
+    # The agreed story anchor for the lot's start: the same spot and facing as the player stand.
+    pc.marker("plant_lot_spawn", (sx, 0.0, sz), math.degrees(math.atan2(sx, sz)), parent=root)
     # epi-garage's driver eye: car-local (-0.37, 1.13, 0.05), looking down the car's -z.
     pc.marker("plant_lot_player_seat", (player[0] - 0.37, 1.13, player[1] + 0.05), 0.0, parent=root)
     pc.marker("plant_lot_car_door", (player[0] - 1.0, 1.0, player[1] - 0.3), 0.0, parent=root, extras={"radius": 1.4})
@@ -1755,7 +1757,7 @@ def join(objs, name, parent):
 REQUIRED_NODES = [
     "plant_lot", "plant_lot_asphalt", "plant_lot_sidewalk", "plant_lot_block_wall", "plant_lot_siding", "plant_lot_wall_lights",
     "plant_lot_main_sign_face", "plant_lot_main_sign_text", "plant_lot_entrance_door", "plant_lot_entrance_door_leaf",
-    "plant_lot_badge_reader", "plant_lot_car_spot", "plant_lot_player_stand", "plant_lot_player_seat", "plant_lot_car_door",
+    "plant_lot_badge_reader", "plant_lot_car_spot", "plant_lot_player_stand", "plant_lot_spawn", "plant_lot_player_seat", "plant_lot_car_door",
     "plant_lot_car_hood", "plant_lot_exit_path", "plant_lot_smoker_bench", "plant_lot_coworker_smoker", "plant_lot_poles",
     "plant_lot_pole_light_0", "plant_lot_wall_light_0", "plant_lot_door_light_lamp",
 ]

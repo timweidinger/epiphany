@@ -184,6 +184,29 @@
     return !!(own && x >= own[0] && x <= own[2] && z >= own[1] && z <= own[3]) || nav.distance(x, z) >= m;
   }
 
+  // One key press, one handler: handlers run in order until one returns true (takes the key); the dispatcher then
+  // stops the event, so no later handler or other listener sees that press. A handler may return "pass" to let the
+  // press go on to listeners outside the dispatcher (an open overlay that handles its own keys) without anyone in
+  // the dispatcher acting on it. handle(e) returns the name of the handler that took the key, "pass", or null.
+  function createKeyDispatcher() {
+    const handlers = [];
+    return {
+      add: function (name, fn) { handlers.push({ name: name, fn: fn }); },
+      handle: function (e) {
+        for (let i = 0; i < handlers.length; i++) {
+          const r = handlers[i].fn(e);
+          if (r === "pass") return "pass";
+          if (r) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return handlers[i].name;
+          }
+        }
+        return null;
+      }
+    };
+  }
+
   // The blocker for a swinging door leaf. door: { hinge: [x, z], width, thickness, closedYaw, openYaw, open (0 to 1) };
   // the leaf runs from the hinge along (cos yaw, sin yaw), with yaw blended from closedYaw to openYaw by open.
   function doorBlocker(door) {
@@ -530,6 +553,24 @@
     const ctl = createController(nav, { onFootstep: cfg.onFootstep, tuning: cfg.collision ? null : { spawn: { x: (cfg.fallbackBox[0] + cfg.fallbackBox[2]) / 2, z: (cfg.fallbackBox[1] + cfg.fallbackBox[3]) / 2, yaw: 0.14, pitch: -0.13 } } });
     const targeting = createTargeting(THREE, { scene: cfg.scene, camera: camera, getTargets: cfg.getTargets, reach: ctl.tuning.reach, aimFar: ctl.tuning.aimFar });
     const held = { f: 0, b: 0, l: 0, r: 0 };
+    // Arrow keys look, as the mouse does: held directions, how long they have been held (for the ease-in), and the
+    // clock of the last frame that applied them.
+    const lookHeld = { l: 0, r: 0, u: 0, d: 0 };
+    let lookHeldSec = 0, lookKeyMs = 0;
+    // Keyboard play without the mouse: a movement, look or use key starts or resumes first person without a pointer
+    // lock, and Esc pauses again.
+    let keyMode = false;
+    // Whether the player was in play (locked, touch or keyboard) the last time first person ran, and until when the
+    // short "Click to look around" hint shows after play resumed without a pointer lock.
+    let lastEngaged = false, clickHintUntilMs = 0;
+    // Back in first person from a station or close-up: the player stays in play even though the browser will not
+    // lock the pointer again from that key press (Esc never counts as a user gesture). Keys work at once; a click
+    // brings the mouse look back, and a short hint says so.
+    function resumeWithoutLock() {
+      if (locked || touchMode) return;
+      keyMode = true;
+      clickHintUntilMs = performance.now() + 3000;
+    }
     const blendFromPos = new THREE.Vector3(), blendFromQuat = new THREE.Quaternion();
     const goalPos = new THREE.Vector3(), goalQuat = new THREE.Quaternion(), goalEuler = new THREE.Euler(0, 0, 0, "YXZ");
     const focusPos = new THREE.Vector3(), focusQuat = new THREE.Quaternion(), focusMatrix = new THREE.Matrix4();
@@ -578,14 +619,15 @@
       "font:500 14px/1.2 system-ui,sans-serif;letter-spacing:0.02em;color:rgba(255,255,255,0.86);text-shadow:0 1px 3px rgba(0,0,0,0.9);";
     doc.body.appendChild(hint);
 
-    function engaged() { return locked || touchMode; }
+    function engaged() { return locked || touchMode || keyMode; }
 
     // First-person input counts only while update() is being called: other scenes and station views stop calling it.
     function live() { return active && !focused && performance.now() - lastUpdateMs < 250; }
 
     function refreshHint() {
       const free = active && !focused && !engaged();
-      hint.style.display = free || (!!station && !locked && !touchMode) ? "block" : "none";
+      const clickHint = keyMode && !locked && !touchMode && active && !focused && performance.now() < clickHintUntilMs;
+      hint.style.display = free || clickHint || (!!station && !locked && !touchMode) ? "block" : "none";
       doc.body.classList.toggle("fpLookFree", free || (active && focused && !focusKeepsLook));
       // The player released the mouse (Esc) in first person: the page shows its settings panel and pauses.
       if (free !== doc.body.classList.contains("fpPaused")) {
@@ -621,7 +663,19 @@
       if (doc.pointerLockElement === canvas) doc.exitPointerLock();
     }
 
-    function clearHeld() { held.f = held.b = held.l = held.r = 0; ctl.stop(); }
+    function clearHeld() { held.f = held.b = held.l = held.r = 0; lookHeld.l = lookHeld.r = lookHeld.u = lookHeld.d = 0; ctl.stop(); }
+
+    // Look motion from held arrow keys since the last call, in mouse counts (so sensitivity and invert apply as for
+    // the mouse): about 100 degrees a second at sensitivity 1 sideways, 70 up and down, easing in over 0.25 s.
+    function keyLookCounts() {
+      const nowMs = performance.now(), dt = Math.min(0.1, Math.max(0, (nowMs - lookKeyMs) / 1000));
+      lookKeyMs = nowMs;
+      const x = lookHeld.r - lookHeld.l, y = lookHeld.d - lookHeld.u;
+      if (!x && !y) { lookHeldSec = 0; return null; }
+      lookHeldSec += dt;
+      const ease = 0.3 + 0.7 * smooth01(lookHeldSec / 0.25), rate = 870 * ease * dt;
+      return { dx: x * rate, dy: y * rate * 0.7 };
+    }
 
     function syncMove() { ctl.setMove(held.f - held.b, held.r - held.l); }
 
@@ -641,11 +695,13 @@
         return;
       }
       locked = doc.pointerLockElement === canvas;
-      if (!locked) lockWanted = false;
+      // The player's own Esc (the game still wanted the lock) also ends keyboard play; a release by the game does not.
+      if (!locked) { if (lockWanted) keyMode = false; lockWanted = false; }
       // The first motion event after a lock can carry the distance the cursor traveled while it was free.
       skipMove = locked;
       if (!locked) { clearHeld(); lockReleasedMs = performance.now(); }
-      if (!locked && focused && focusLookAround > 0 && focusExitKeys) leaveFocus(false);
+      // Esc under the lock in a close-up leaves the close-up only: the player stays in play, not paused.
+      if (!locked && focused && focusLookAround > 0 && focusExitKeys) { leaveFocus(false); resumeWithoutLock(); }
       refreshHint();
     });
     doc.addEventListener("pointerlockerror", function () { lockPending = false; refreshHint(); });
@@ -697,21 +753,38 @@
     doc.defaultView.addEventListener("pointerup", endTouch);
     doc.defaultView.addEventListener("pointercancel", endTouch);
 
-    const KEY_MOVES = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r" };
-    doc.defaultView.addEventListener("keydown", function (e) {
-      if (focused && focusLookAround > 0 && focusExitKeys && active && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyC" || (e.code === "KeyE" && !focusKeepE))) {
-        e.preventDefault();
-        exitFocus();
-        return;
+    const KEY_MOVES = { KeyW: "f", KeyS: "b", KeyA: "l", KeyD: "r" };
+    const KEY_LOOKS = { ArrowLeft: "l", ArrowRight: "r", ArrowUp: "u", ArrowDown: "d" };
+    const typing = function (el) { return !!el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA" || el.isContentEditable); };
+    // One key press, first person's share: returns true when the controller took the key (the caller then stops
+    // the event so no other handler sees it). Without cfg.keyDispatch the controller listens for itself.
+    function handleKey(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return false;
+      const lookDir = KEY_LOOKS[e.code];
+      const lookable = live() || stationLive() || (focused && focusLookAround > 0 && active);
+      if (lookDir && lookable) {
+        if (!lookHeld[lookDir]) lookKeyMs = performance.now();
+        lookHeld[lookDir] = 1;
+        if (!engaged() && live()) { keyMode = true; refreshHint(); }
+        return true;
       }
-      if (!live() || !engaged() || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Esc from keyboard play pauses, as Esc from a pointer lock does.
+      if (e.code === "Escape" && keyMode && !locked && !focused && live()) { keyMode = false; clearHeld(); refreshHint(); return true; }
+      if (!engaged() && live() && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyE" || e.code === "KeyC")) { keyMode = true; refreshHint(); }
+      if (focused && focusLookAround > 0 && focusExitKeys && active && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyC" || (e.code === "KeyE" && !focusKeepE) || (e.code === "Escape" && !locked))) {
+        exitFocus();
+        return true;
+      }
+      if (!live() || !engaged()) return false;
       const dir = KEY_MOVES[e.code];
-      if (dir) { held[dir] = 1; syncMove(); e.preventDefault(); return; }
-      if (e.repeat) return;
-      if (e.code === "KeyE") useTarget();
-      else if (e.code === "KeyC") ctl.setCrouching(!ctl.isCrouching());
-    });
+      if (dir) { held[dir] = 1; syncMove(); return true; }
+      if (e.code === "KeyE") return e.repeat ? true : useTarget();
+      if (e.code === "KeyC") { if (!e.repeat) ctl.setCrouching(!ctl.isCrouching()); return true; }
+      return false;
+    }
+    if (!cfg.keyDispatch) doc.defaultView.addEventListener("keydown", function (e) { if (handleKey(e)) e.preventDefault(); });
     doc.defaultView.addEventListener("keyup", function (e) {
+      if (KEY_LOOKS[e.code]) lookHeld[KEY_LOOKS[e.code]] = 0;
       const dir = KEY_MOVES[e.code];
       if (dir) { held[dir] = 0; syncMove(); }
     });
@@ -726,7 +799,7 @@
 
     // Tells the controller whether the garage is in first-person mode (false while a station view owns the camera).
     function setMode(firstPerson) {
-      if (firstPerson) startBlend();
+      if (firstPerson) { startBlend(); if (lastEngaged) resumeWithoutLock(); }
       else { active = false; clearHeld(); releaseLook(); }
       refreshHint();
       // The station view hides the prompt itself, so the next first-person frame must report its target again.
@@ -744,6 +817,7 @@
     // opts.exitKeys false keeps the player in the pose until the caller calls exitFocus (driving off at the end).
     // opts.instant starts at the pose with no ease (a scene that opens seated).
     function enterFocus(pos, look, opts) {
+      seat = null;
       focusPos.copy(pos);
       focusQuat.setFromRotationMatrix(focusMatrix.lookAt(pos, look, camera.up));
       focused = true;
@@ -771,6 +845,7 @@
     }
 
     function leaveFocus(relock) {
+      seat = null;
       focused = false;
       focusFollow = null;
       focusLookAround = 0;
@@ -809,6 +884,8 @@
     // exitKeys false (stay seated until exitFocus, for driving off), follow (the eye rides with the seat node as the
     // car moves; the look-around stays aimed down the heading it had when seated), blendSec. Returns false if the standing spot
     // and everything within 0.6 m of it is blocked.
+    // The seat the player sits in (its eye point and facing), from sitIn until they step out; else null.
+    let seat = null;
     const seatEye = new THREE.Vector3(), seatLook = new THREE.Vector3(), seatQuat = new THREE.Quaternion(), seatFwd = new THREE.Vector3();
     function standingNear(x, z) {
       const r = ctl.tuning.bodyRadius;
@@ -837,6 +914,8 @@
         follow: o.follow ? seatNode : null,
         standAt: { x: spot.x, z: spot.z, yaw: Math.atan2(-seatFwd.x, -seatFwd.z) }
       });
+      const fwd = seatLook.clone().sub(seatEye);
+      seat = { x: seatEye.x, y: seatEye.y, z: seatEye.z, yaw: Math.atan2(-fwd.x, -fwd.z) };
       return true;
     }
 
@@ -866,8 +945,16 @@
         refreshHint();
       }
       const nowMs = performance.now();
-      if (nowMs - lastUpdateMs >= 250) startBlend();
+      if (nowMs - lastUpdateMs >= 250) {
+        startBlend();
+        // First person resumes after another view had the camera (an act1 close-up): stay in play unless paused.
+        if (lastEngaged && !doc.body.classList.contains("fpPaused")) resumeWithoutLock();
+      }
+      if (clickHintUntilMs && nowMs > clickHintUntilMs) { clickHintUntilMs = 0; refreshHint(); }
+      if (active && !focused) lastEngaged = engaged();
       lastUpdateMs = nowMs;
+      const keyLook = keyLookCounts();
+      if (keyLook && (live() || (focused && focusLookAround > 0 && active)) && !(lookConsumer && lookConsumer(keyLook.dx, keyLook.dy))) ctl.look(keyLook.dx, keyLook.dy);
       ctl.step(dt);
       const p = ctl.getPose();
       if (focused) {
@@ -931,6 +1018,8 @@
       getAim: function () { return targeting.ray; },
       // The usable target under the crosshair, or null.
       getTarget: function () { return shownTarget; },
+      getSeat: function () { return seat; },
+      handleKey: handleKey,
       getSavePose: ctl.getSavePose,
       // Turns the standing view to (yaw, pitch) and puts the camera there at once (loading-screen warm-up).
       setLook: function (yaw, pitch) {
@@ -969,6 +1058,8 @@
       },
       applyStationLook: function (cam) {
         if (!station) return;
+        const keyLook = keyLookCounts();
+        if (keyLook && stationLive() && !(lookConsumer && lookConsumer(keyLook.dx, keyLook.dy))) stationTurn(keyLook.dx, keyLook.dy);
         station.lastApplyMs = performance.now();
         baseQuat.copy(cam.quaternion);
         qYaw.setFromAxisAngle(UP, station.yaw);
@@ -999,6 +1090,7 @@
     GARAGE_SPOTS: GARAGE_SPOTS,
     spotIsClear: spotIsClear,
     doorBlocker: doorBlocker,
+    createKeyDispatcher: createKeyDispatcher,
     roomCollision: roomCollision,
     softTurn: softTurn,
     createNav: createNav,

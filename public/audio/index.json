@@ -1238,6 +1238,46 @@
     "voice": "narrator_hint",
     "text": "Too early to turn in."
   },
+  "hint_next_glowing": {
+    "file": "hint_next_glowing.mp3",
+    "kind": "voice",
+    "durationSec": 1.95,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.9,
+    "bytes": 24181,
+    "voice": "narrator_hint",
+    "text": "Next part's the one glowing on the mat."
+  },
+  "hint_clamp_vise": {
+    "file": "hint_clamp_vise.mp3",
+    "kind": "voice",
+    "durationSec": 2.26,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.7,
+    "bytes": 27942,
+    "voice": "narrator_hint",
+    "text": "Clamp the housing. Turn the vise handle."
+  },
+  "hint_torque_wrench": {
+    "file": "hint_torque_wrench.mp3",
+    "kind": "voice",
+    "durationSec": 2.76,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.5,
+    "bytes": 33898,
+    "voice": "narrator_hint",
+    "text": "Bolt's snug. Put the torque wrench on it."
+  },
+  "hint_torque_click": {
+    "file": "hint_torque_click.mp3",
+    "kind": "voice",
+    "durationSec": 2.03,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.0,
+    "bytes": 25121,
+    "voice": "narrator_hint",
+    "text": "Pull the wrench round till it clicks."
+  },
   "v_call_meridian_1": {
     "file": "v_call_meridian_1.mp3",
     "kind": "voice",
