@@ -44,6 +44,15 @@ async function openGame(where, { prologue = true } = {}) {
       return { phase: S.phase, day: S.day, clockMin: S.clockMin, pro: pv, word: W.getObjective(S).word, hudWord: tw ? tw.dataset.word || "" : null,
         bad: W.checkInvariants(S), rt: P ? P.view() : null };
     }),
+    // Waits for the loading screen to lift; false if it is still up after max ms.
+    clear: async (max = 180000) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < max) {
+        if (await page.evaluate(() => { const el = document.getElementById("epiLoadScreen"); return !el || el.classList.contains("hidden") || el.classList.contains("lifting"); })) return true;
+        await page.waitForTimeout(300);
+      }
+      return false;
+    },
     done: async () => { if (errs.length) fail(where, "console errors: " + JSON.stringify(errs.slice(0, 5))); await context.close(); }
   };
   return g;
@@ -86,7 +95,7 @@ const byId = Object.fromEntries(phases.map((p) => [p.id, p]));
   };
   const look = async (n) => { await g.H("lookAt", n); await g.wait(400); };
 
-  await until("lot seated", (v) => v.phase === "lot" && v.seated); await loaded(); await g.wait(2000); await g.shot("e2e_01_lot");
+  await until("lot seated", (v) => v.phase === "lot" && v.seated); await loaded(); await g.clear(); await g.wait(1000); await g.shot("e2e_01_lot");
   await heard("p_pro_early"); await g.H("standUp"); await g.wait(1000);
   await zone("plant_lot_entrance_door"); await look("plant_lot_entrance_door"); await act("plant_lot_entrance_door");
   await until("clock_in", (v) => v.phase === "clock_in" && v.space === "plant_entrance"); await loaded(); await g.wait(2000); await g.shot("e2e_02_clock_in");
@@ -107,7 +116,7 @@ const byId = Object.fromEntries(phases.map((p) => [p.id, p]));
   await zone("plant_entrance_locker"); await look("plant_entrance_locker"); await act("plant_entrance_locker");
   await until("bagged", (v) => v.ready.bagged); await heard("p_pro_money");
   await zone("plant_entrance_time_clock"); await heard("p_pro_badge"); await zone("plant_entrance_door_lot");
-  await until("to_car", (v) => v.phase === "to_car" && v.space === "plant_lot"); await loaded(); await heard("p_pro_okay"); await g.shot("e2e_09_to_car");
+  await until("to_car", (v) => v.phase === "to_car" && v.space === "plant_lot"); await loaded(); await heard("p_pro_okay"); await g.clear(); await g.shot("e2e_09_to_car");
   await zone("plant_lot_car_door"); await look("plant_lot_car_door"); await act("plant_lot_car_door");
   await until("drive", (v) => v.phase === "drive" && v.drive >= 6, 60000); await g.shot("e2e_10_drive");
   await until("garage", (v) => v.phase === null, 90000);
@@ -164,7 +173,8 @@ for (const p of phases) {
   let s = null;
   const t0 = Date.now();
   while (Date.now() - t0 < 120000) { s = await g.sample(); if (s.rt && s.rt.phase === p.id && s.rt.space === p.space && (p.space === "car" || !(await g.page.evaluate(() => { const l = window.__EPIPHANY__.getPrologueLoading && window.__EPIPHANY__.getPrologueLoading(); return l && l.active; })))) break; await g.wait(300); }
-  await g.wait(2500);
+  if (!(await g.clear())) fail("resume " + p.id, "the loading screen never lifted");
+  await g.wait(1500);
   s = await g.sample();
   await g.shot("resume_" + String(phases.indexOf(p) + 1).padStart(2, "0") + "_" + p.id);
   console.log("resume", p.id, JSON.stringify({ phase: s.pro.phase, space: s.rt && s.rt.space, seated: s.rt && s.rt.seated, waitingFor: s.rt && s.rt.waitingFor, word: s.word, hud: s.hudWord }));
@@ -203,7 +213,9 @@ for (const p of phases) {
   await g.page.reload({ waitUntil: "domcontentloaded", timeout: 240000 });
   await g.page.waitForFunction(() => window.__EPIPHANY__ && window.__EPIPHANY__.save, null, { timeout: 240000 });
   await g.page.evaluate(() => window.__EPIPHANY__.save.resumeSaved());
-  await g.wait(3000);
+  await g.page.waitForFunction(() => window.__EPIPHANY__.getWorldProbe().scene.glbGarageLoaded, null, { timeout: 180000 }).catch(() => fail("switch off", "the garage never loaded after the resume"));
+  if (!(await g.clear())) fail("switch off", "the loading screen never lifted");
+  await g.wait(1500);
   s = await g.sample();
   await g.shot("switch_off_prologue_save");
   console.log("switch off save", JSON.stringify({ phase: s.phase, day: s.day, clockMin: s.clockMin, rt: !!s.rt }));
