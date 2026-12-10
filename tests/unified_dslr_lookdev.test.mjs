@@ -1,0 +1,342 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+const require = createRequire(import.meta.url);
+const LOOKDEV = require("../epiphany_lookdev.js");
+
+function getDirSizeBytes(dirPath) {
+  let total = 0;
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) total += getDirSizeBytes(full);
+    else total += fs.statSync(full).size;
+  }
+  return total;
+}
+
+test("Depth linearization and physical 35mm Circle-of-Confusion math hold across near, focal, and far planes", () => {
+  const near = 0.03;
+  const far = 45.0;
+  assert.ok(Math.abs(LOOKDEV.linearizeDepth(0.0, near, far) - near) < 1e-6, "d=0 must map to cameraNear");
+  assert.ok(Math.abs(LOOKDEV.linearizeDepth(1.0, near, far) - far) < 1e-4, "d=1 must map to cameraFar");
+
+  let prev = 0;
+  for (const d of [0.0, 0.25, 0.5, 0.75, 0.9, 0.98, 1.0]) {
+    const z = LOOKDEV.linearizeDepth(d, near, far);
+    assert.ok(z > prev, `linearizeDepth must increase monotonically at d=${d}`);
+    prev = z;
+  }
+
+  // Exact focal plane produces zero blur
+  assert.equal(LOOKDEV.computeCircleOfConfusion(1.05, 1.05, 1.2, 0.92, 0.55), 0);
+
+  // Background wall blur grows smoothly with distance behind focal plane
+  const cocMid = LOOKDEV.computeCircleOfConfusion(1.6, 0.85, 1.15, 0.95, 0.55);
+  const cocWall = LOOKDEV.computeCircleOfConfusion(3.2, 0.85, 1.15, 0.95, 0.55);
+  assert.ok(cocMid > 0.2 && cocWall > cocMid && cocWall <= 0.95, "Background CoC must grow smoothly and clamp to maxBlur");
+
+  // Foreground attenuation keeps near blur softer than raw symmetric CoC
+  const fgRaw = LOOKDEV.computeCircleOfConfusion(0.5, 1.0, 1.15, 1.0, 1.0);
+  const fgAtten = LOOKDEV.computeCircleOfConfusion(0.5, 1.0, 1.15, 1.0, 0.5);
+  assert.ok(fgAtten > 0 && fgAtten < fgRaw, "Foreground nearScale must attenuate close-range CoC");
+});
+
+test("All 4 scene presets (garage, factory, depot_lot, boardroom) define unified DSLR lookdev parameters", () => {
+  const required = ["garage", "factory", "depot_lot", "boardroom"];
+  for (const name of required) {
+    const p = LOOKDEV.PRESETS[name];
+    assert.ok(p, `Missing preset: ${name}`);
+    assert.equal(p.name, name);
+    assert.equal(p.ssao.enabled, true, `${name} must enable SSAO`);
+    assert.ok(p.ssao.strength >= 0.45 && p.ssao.strength <= 0.85, `${name} SSAO strength must stay natural`);
+    assert.ok(p.ssao.radius > 0.1 && p.ssao.radius <= 0.8, `${name} SSAO radius must match scene scale`);
+
+    assert.equal(p.dof.enabled, true, `${name} must enable Bokeh DoF`);
+    assert.ok(p.dof.focusDistance > 0.5 && p.dof.apertureRange >= 1.0, `${name} DoF focal range must be valid`);
+
+    assert.equal(p.bloom.enabled, true, `${name} must enable selective HDR bloom`);
+    assert.ok(p.bloom.threshold >= 1.35, `${name} bloom threshold must be >= 1.35 (zero glowing plastic)`);
+    assert.ok(p.bloom.strength >= 0.10 && p.bloom.strength <= 0.20, `${name} bloom strength must be restrained`);
+
+    assert.ok(p.grade.vignette >= 0.14 && p.grade.vignette <= 0.22, `${name} radial lens vignette must stay subtle`);
+    assert.ok(p.grade.chroma >= 0.0004 && p.grade.chroma <= 0.0007, `${name} edge chromatic dispersion must stay realistic`);
+    assert.ok(p.grade.grain >= 0.012 && p.grade.grain <= 0.020, `${name} ISO-400 luminance grain must stay subtle`);
+    assert.equal(p.grade.shadowTint.length, 3);
+    assert.equal(p.grade.highlightTint.length, 3);
+  }
+  assert.equal(LOOKDEV.getPreset("unknown_scene").name, "garage", "Unknown preset must fall back safely to garage");
+});
+
+test("applyCleanShadowBias and applyMaxAnisotropy standardize shadow hygiene and PBR texture filtering", () => {
+  let projUpdated = false;
+  let mapW = 0;
+  let mapH = 0;
+  const mockLight = {
+    castShadow: false,
+    shadow: {
+      mapSize: { set(w, h) { mapW = w; mapH = h; } },
+      bias: 0,
+      normalBias: 0,
+      radius: 1,
+      camera: {
+        near: 0.1,
+        far: 100,
+        left: -5,
+        right: 5,
+        top: 5,
+        bottom: -5,
+        updateProjectionMatrix() { projUpdated = true; }
+      }
+    }
+  };
+  LOOKDEV.applyCleanShadowBias(mockLight, 2048, { left: -16, right: 16, top: 14, bottom: -14, near: 2, far: 54 });
+  assert.equal(mockLight.castShadow, true);
+  assert.equal(mapW, 2048);
+  assert.equal(mapH, 2048);
+  assert.equal(mockLight.shadow.bias, -0.00035);
+  assert.equal(mockLight.shadow.normalBias, 0.024);
+  assert.equal(mockLight.shadow.camera.left, -16);
+  assert.equal(mockLight.shadow.camera.far, 54);
+  assert.equal(projUpdated, true);
+
+  const tex1 = { anisotropy: 1, needsUpdate: false };
+  const tex2 = { anisotropy: 1, needsUpdate: false };
+  const mockRoot = {
+    traverse(fn) {
+      fn({ material: { map: tex1, normalMap: tex2 } });
+    }
+  };
+  const mockRenderer = { capabilities: { getMaxAnisotropy: () => 32 } };
+  const applied = LOOKDEV.applyMaxAnisotropy(mockRoot, mockRenderer);
+  assert.equal(applied, 16, "Anisotropy must cap at 16");
+  assert.equal(tex1.anisotropy, 16);
+  assert.equal(tex2.anisotropy, 16);
+  assert.equal(tex1.needsUpdate, true);
+});
+
+test("createCameraOpticsPipeline wires 4x MSAA HDR, DepthTexture, SSAO, Bokeh DoF, Bloom, DSLRGrade, and zero-leak disposal", () => {
+  const disposed = [];
+  class Vec2 {
+    constructor(x = 0, y = 0) { this.x = x; this.y = y; }
+    set(x, y) { this.x = x; this.y = y; return this; }
+  }
+  class Vec3 {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+  }
+  class DepthTexture {
+    constructor(w, h) { this.width = w; this.height = h; }
+    dispose() { disposed.push("DepthTexture"); }
+  }
+  class RenderTarget {
+    constructor(w, h, opts) { this.width = w; this.height = h; this.opts = opts; this.samples = opts && opts.samples || 0; }
+    setSize(w, h) { this.width = w; this.height = h; }
+    dispose() { disposed.push("RenderTarget"); }
+  }
+  class MultisampleTarget extends RenderTarget {
+    constructor(w, h, opts) { super(w, h, opts); this.isWebGLMultisampleRenderTarget = true; }
+    dispose() { disposed.push("MultisampleTarget"); }
+  }
+  class MeshBasicMaterial {
+    constructor(opts) { Object.assign(this, opts); }
+    dispose() { disposed.push("DepthOverrideMat"); }
+  }
+  class RenderPass {
+    constructor(scene, camera) { this.scene = scene; this.camera = camera; this.enabled = true; }
+  }
+  class ShaderPass {
+    constructor(shader) {
+      this.uniforms = shader.uniforms;
+      this.enabled = true;
+      this.material = { dispose() { disposed.push("ShaderPassMat"); } };
+    }
+  }
+  class UnrealBloomPass {
+    constructor(res, strength, radius, threshold) {
+      this.resolution = res;
+      this.strength = strength;
+      this.radius = radius;
+      this.threshold = threshold;
+      this.enabled = true;
+      this.basic = { dispose() { disposed.push("BloomBasic"); } };
+      this.compositeMaterial = { dispose() { disposed.push("BloomComposite"); } };
+      this.materialHighPassFilter = { dispose() { disposed.push("BloomHighPass"); } };
+      this.materialCopy = { dispose() { disposed.push("BloomCopy"); } };
+      this.separableBlurMaterials = [{ dispose() { disposed.push("BloomBlur0"); } }];
+    }
+    dispose() { disposed.push("BloomTargets"); }
+  }
+  class EffectComposer {
+    constructor(renderer, target) {
+      this.renderer = renderer;
+      this.renderTarget1 = target;
+      this.renderTarget2 = new MultisampleTarget(target.width, target.height, target.opts);
+      this.copyPass = { material: { dispose() { disposed.push("CopyPassMat"); } } };
+      this.passes = [];
+    }
+    setPixelRatio(pr) { this.pr = pr; }
+    setSize(w, h) { this.w = w; this.h = h; }
+    addPass(p) { this.passes.push(p); }
+    render() { this.renderCalls = (this.renderCalls || 0) + 1; }
+  }
+
+  const mockTHREE = {
+    Vector2: Vec2,
+    Vector3: Vec3,
+    DepthTexture,
+    WebGLRenderTarget: RenderTarget,
+    WebGLMultisampleRenderTarget: MultisampleTarget,
+    MeshBasicMaterial,
+    RenderPass,
+    ShaderPass,
+    UnrealBloomPass,
+    EffectComposer,
+    LinearFilter: 1006,
+    NearestFilter: 1003,
+    RGBAFormat: 1023,
+    DepthFormat: 1026,
+    HalfFloatType: 1016,
+    UnsignedByteType: 1009,
+    FloatType: 1015,
+    LinearEncoding: 3000,
+    NoToneMapping: 0
+  };
+
+  let curRt = null;
+  let sceneRenderCalls = 0;
+  const mockRenderer = {
+    capabilities: { isWebGL2: true },
+    extensions: { get: (n) => n === "EXT_color_buffer_float" },
+    shadowMap: { enabled: true },
+    autoClear: true,
+    toneMapping: 4,
+    outputEncoding: 3001,
+    getRenderTarget: () => curRt,
+    setRenderTarget: (rt) => { curRt = rt; },
+    clear: () => {},
+    render: () => { sceneRenderCalls++; }
+  };
+
+  const transparentCone = { isMesh: true, visible: true, material: { transparent: true, opacity: 0.25, depthWrite: false } };
+  const opaqueMachine = { isMesh: true, visible: true, material: { transparent: false, opacity: 1.0, depthWrite: true } };
+  const mockScene = {
+    background: "#06080c",
+    fog: { density: 0.015 },
+    overrideMaterial: null,
+    traverse(fn) { fn(transparentCone); fn(opaqueMachine); }
+  };
+  const mockCamera = { near: 0.05, far: 60, fov: 56, aspect: 1.6 };
+
+  const pipeline = LOOKDEV.createCameraOpticsPipeline({
+    THREE: mockTHREE,
+    renderer: mockRenderer,
+    scene: mockScene,
+    camera: mockCamera,
+    width: 1440,
+    height: 900,
+    pixelRatio: 1,
+    preset: "factory"
+  });
+
+  assert.ok(pipeline, "Pipeline must initialize");
+  assert.equal(pipeline.msaaSamples, 4, "Pipeline must activate 4x MSAA");
+  assert.equal(pipeline.composer.passes.length, 5, "Render + SSAO + BokehDoF + Bloom + DSLRGrade = 5 passes");
+  assert.equal(mockRenderer.toneMapping, mockTHREE.NoToneMapping, "Renderer toneMapping must be linear for DSLRGradePass");
+  assert.equal(mockRenderer.outputEncoding, mockTHREE.LinearEncoding, "Renderer outputEncoding must be LinearEncoding");
+
+  pipeline.setFocusImmediate(4.2, 1.25);
+  pipeline.setSize(1280, 720);
+  pipeline.render(0.016, 1.5);
+
+  assert.equal(sceneRenderCalls, 1, "Depth pre-pass must run once per render");
+  assert.equal(transparentCone.visible, true, "Non-depth transparent meshes must be restored after depth pre-pass");
+  assert.equal(mockRenderer.shadowMap.enabled, true, "ShadowMap enabled state must be restored after depth pre-pass");
+  assert.equal(globalThis.__epiphanyLookdev.msaaSamples, 4);
+  assert.equal(globalThis.__epiphanyLookdev.ssaoEnabled, true);
+  assert.equal(globalThis.__epiphanyLookdev.dofEnabled, true);
+  assert.equal(globalThis.__epiphanyLookdev.preset, "factory");
+  assert.equal(globalThis.__epiphanyLookdev.focusDistance, 4.2);
+
+  // Dispose twice to confirm idempotency and full GPU resource cleanup
+  pipeline.dispose();
+  const countAfterFirst = disposed.length;
+  pipeline.dispose();
+  assert.equal(disposed.length, countAfterFirst, "dispose() must be idempotent");
+  assert.ok(disposed.includes("DepthTexture"), "Must dispose DepthTexture");
+  assert.ok(disposed.includes("DepthOverrideMat"), "Must dispose depth override material");
+  assert.ok(disposed.includes("BloomTargets"), "Must dispose bloom targets");
+  assert.ok(disposed.includes("BloomCopy"), "Must dispose bloom copy material");
+  assert.equal(disposed.filter((x) => x === "MultisampleTarget").length, 2, "Must dispose both composer MSAA render targets");
+  assert.equal(disposed.filter((x) => x === "ShaderPassMat").length, 3, "Must dispose SSAO, DoF, and DSLRGrade shader materials");
+});
+
+test("build.sh bundles epiphany_lookdev.js, game.html loads it before 3D scenes, and factory_3d.js wires it cleanly", () => {
+  const buildSh = fs.readFileSync(path.join(ROOT, "build.sh"), "utf8");
+  const gameHtml = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  const factoryJs = fs.readFileSync(path.join(ROOT, "factory_3d.js"), "utf8");
+
+  assert.ok(buildSh.includes("cp epiphany_lookdev.js dist/epiphany_lookdev.js"), "build.sh must copy epiphany_lookdev.js into dist/");
+  assert.ok(buildSh.includes("epiphany_lookdev.js"), "build.sh hygiene checks must include epiphany_lookdev.js");
+
+  const idxLookdev = gameHtml.indexOf('<script src="epiphany_lookdev.js"></script>');
+  const idxFactory = gameHtml.indexOf('<script src="factory_3d.js"></script>');
+  const idxDepot = gameHtml.indexOf('<script src="depot_lot_3d.js"></script>');
+  const idxPitch = gameHtml.indexOf('<script src="pitch_room_3d.js"></script>');
+  assert.ok(idxLookdev > 0, "game.html must include epiphany_lookdev.js script tag");
+  assert.ok(idxLookdev < idxFactory && idxLookdev < idxDepot && idxLookdev < idxPitch, "epiphany_lookdev.js must load BEFORE factory_3d.js, depot_lot_3d.js, and pitch_room_3d.js");
+
+  assert.ok(gameHtml.includes("createCameraOpticsPipeline"), "game.html must create unified camera optics pipeline");
+  assert.ok(gameHtml.includes("applyCleanShadowBias"), "game.html must standardize shadow bias via EPIPHANY_LOOKDEV");
+  assert.ok(gameHtml.includes("applyMaxAnisotropy"), "game.html must apply max anisotropy via EPIPHANY_LOOKDEV");
+  assert.ok(factoryJs.includes("createCameraOpticsPipeline"), "factory_3d.js must create unified camera optics pipeline");
+  assert.ok(factoryJs.includes("applyCleanShadowBias"), "factory_3d.js must standardize shadow bias via EPIPHANY_LOOKDEV");
+});
+
+test("Strict hygiene holds across all lookdev files and dist/ stays <= 24 MB", () => {
+  const britRegex = new RegExp(
+    [
+      "col" + "our",
+      "cen" + "tre",
+      "\\bgr" + "ey\\b",
+      "def" + "ence",
+      "behav" + "iour",
+      "fav" + "our",
+      "arm" + "our",
+      "trav" + "elled",
+      "can" + "celled",
+      "organ" + "is(e|ing|ation)",
+      "real" + "is(e|ing)",
+      "anal" + "ys(e|ing)\\b",
+      "lic" + "ence",
+      "neigh" + "bour",
+      "hon" + "our"
+    ].join("|"),
+    "i"
+  );
+  const borderLeftRe = new RegExp("border-" + "left\\s*:", "i");
+
+  const files = [
+    "epiphany_lookdev.js",
+    "game.html",
+    "factory_3d.js",
+    "tests/unified_dslr_lookdev.test.mjs"
+  ];
+  for (const rel of files) {
+    const txt = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert.equal(txt.includes("\u2014"), false, `${rel} must contain zero em dashes`);
+    assert.equal(borderLeftRe.test(txt), false, `${rel} must contain zero border-left stripes`);
+    assert.equal(britRegex.test(txt), false, `${rel} must use American English only`);
+  }
+
+  const distDir = path.join(ROOT, "dist");
+  assert.ok(fs.existsSync(distDir), "dist/ must be built");
+  assert.ok(fs.existsSync(path.join(distDir, "epiphany_lookdev.js")), "dist/epiphany_lookdev.js must be bundled");
+  const distMb = getDirSizeBytes(distDir) / (1024 * 1024);
+  assert.ok(distMb <= 24.0, `dist/ must stay <= 24.0 MB (got ${distMb.toFixed(2)} MB)`);
+});
