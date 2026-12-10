@@ -49,9 +49,25 @@ test("The stand-ins carry every anchor the prologue's triggers use", () => {
   for (const n of ["plant_lot_player_seat", "plant_lot_player_stand", "plant_lot_car_door", "plant_lot_entrance_door", "plant_lot_badge_reader",
     "plant_entrance_time_clock", "plant_entrance_locker", "plant_entrance_flyer", "plant_entrance_door_lot", "plant_entrance_door_floor",
     "plant_floor_out_conveyor", "plant_floor_tub", "plant_floor_dale_start", "plant_floor_office_door", "plant_floor_office_desk",
-    "plant_floor_envelope", "plant_floor_badge_drop", "plant_floor_door_entrance"]) {
+    "plant_floor_envelope", "plant_floor_badge_drop", "plant_floor_door_entrance",
+    "plant_lot_spawn", "plant_lot_car_spot", "plant_lot_car_hood", "plant_lot_exit_path", "plant_lot_smoker_bench", "plant_lot_coworker_smoker",
+    "plant_entrance_spawn", "plant_entrance_door_floor_l", "plant_entrance_door_floor_r", "plant_entrance_time_clock_display",
+    "plant_entrance_bulletin_board", "plant_entrance_locker_thermos", "plant_entrance_locker_photo",
+    "plant_floor_spawn", "plant_floor_station", "plant_floor_part_spawn", "plant_floor_press_1_ram", "plant_floor_press_4_ram",
+    "plant_floor_andon", "plant_floor_andon_red", "plant_floor_andon_yellow", "plant_floor_andon_green",
+    "plant_floor_coworker_1", "plant_floor_coworker_3", "plant_floor_supervisor_stop",
+    "plant_floor_office_chair_player", "plant_floor_office_chair_hr", "plant_floor_office_chair_supervisor", "plant_floor_linda"]) {
     assert.ok(names.includes(n), "anchor " + n);
   }
+});
+
+test("The time clock's display is a panel the runtime can paint, and the supervisor stops 2 m from the station", () => {
+  const scene = new Obj();
+  const ent = S.mount("plant_entrance", { THREE, scene }).nodes;
+  assert.ok(ent.plant_entrance_time_clock_display instanceof THREE.Mesh, "a mesh, not an empty anchor");
+  const fl = S.mount("plant_floor", { THREE, scene }).nodes;
+  const a = fl.plant_floor_station.position, b = fl.plant_floor_supervisor_stop.position;
+  assert.ok(Math.abs(Math.hypot(a.x - b.x, a.z - b.z) - 2) < 0.05);
 });
 
 test("The office is closed except for its door: the desk is reached only through the doorway", () => {

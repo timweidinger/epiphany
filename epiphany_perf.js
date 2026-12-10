@@ -1391,10 +1391,47 @@
     let cpuMisses = 0;
     let dracoReuses = 0;
 
-    function fetchArrayBuffer(url) {
+    // onProgress({ loaded, total, lengthComputable }) follows the download for loading screens; every caller
+    // waiting on the same url gets the events, and a cached url reports itself complete at once.
+    const progressListeners = new Map();
+    function emitProgress(url, loaded, total) {
+      const ls = progressListeners.get(url);
+      if (!ls) return;
+      const e = { loaded: loaded, total: total, lengthComputable: total > 0 };
+      for (let i = 0; i < ls.length; i++) { try { ls[i](e); } catch (_) {} }
+    }
+    function readWithProgress(url, resp) {
+      const total = Number(resp.headers && typeof resp.headers.get === "function" ? resp.headers.get("content-length") : 0) || 0;
+      if (!resp.body || typeof resp.body.getReader !== "function") return resp.arrayBuffer();
+      const reader = resp.body.getReader();
+      const chunks = [];
+      let loaded = 0;
+      const pump = function () {
+        return reader.read().then(function (r) {
+          if (r.done) {
+            const out = new Uint8Array(loaded);
+            let at = 0;
+            for (let i = 0; i < chunks.length; i++) { out.set(chunks[i], at); at += chunks[i].byteLength; }
+            return out.buffer;
+          }
+          chunks.push(r.value);
+          loaded += r.value.byteLength;
+          emitProgress(url, loaded, total);
+          return pump();
+        });
+      };
+      return pump();
+    }
+    function fetchArrayBuffer(url, onProgress) {
       if (bufferCache.has(url)) {
         hits++;
-        return Promise.resolve(bufferCache.get(url));
+        const cached = bufferCache.get(url);
+        if (onProgress) onProgress({ loaded: cached.byteLength, total: cached.byteLength, lengthComputable: true });
+        return Promise.resolve(cached);
+      }
+      if (onProgress) {
+        if (!progressListeners.has(url)) progressListeners.set(url, []);
+        progressListeners.get(url).push(onProgress);
       }
       if (inflightFetches.has(url)) {
         hits++;
@@ -1402,19 +1439,23 @@
       }
       misses++;
       if (!fetchFn) {
+        progressListeners.delete(url);
         return Promise.reject(new Error("Fetch API unavailable for " + url));
       }
       const p = fetchFn(url).then(function (resp) {
         if (!resp || !resp.ok) {
           throw new Error("HTTP " + (resp ? resp.status : 0) + " for " + url);
         }
-        return resp.arrayBuffer();
+        return readWithProgress(url, resp);
       }).then(function (buf) {
         bufferCache.set(url, buf);
         inflightFetches.delete(url);
+        emitProgress(url, buf.byteLength, buf.byteLength);
+        progressListeners.delete(url);
         return buf;
       }, function (err) {
         inflightFetches.delete(url);
+        progressListeners.delete(url);
         throw err;
       });
       inflightFetches.set(url, p);
@@ -1513,6 +1554,7 @@
     return {
       fetchArrayBuffer: fetchArrayBuffer,
       preloadUrl: preloadUrl,
+      isCached: function (url) { return bufferCache.has(url); },
       getSharedDracoLoader: getSharedDracoLoader,
       loadGlbCached: loadGlbCached,
       cacheCpuAsset: cacheCpuAsset,
@@ -1687,6 +1729,144 @@
     };
   }
 
+  // Texture uploads (up to budgetMs a frame) and a shader compile for one space, as the garage's loading screen
+  // does: gpuPrep(fracBase) for createSceneGate returns true once both are finished, reset() starts over.
+  // Programs depend on the output target, and the optics pipeline renders into an offscreen HalfFloat target,
+  // so the compile runs against one.
+  function createGpuPrep(opts) {
+    const THREE = opts.THREE;
+    const renderer = opts.renderer;
+    const boot = opts.boot;
+    const budgetMs = opts.budgetMs || 30;
+    const now = function () { return typeof performance !== "undefined" ? performance.now() : Date.now(); };
+    let texList = null, texIdx = 0, compileState = "idle", target = null;
+    function collect(root) {
+      const seen = new Set();
+      const out = [];
+      const add = function (v) { if (v && v.isTexture && !v.isRenderTargetTexture && !seen.has(v)) { seen.add(v); out.push(v); } };
+      root.traverse(function (o) {
+        if (!o.material) return;
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (let i = 0; i < ms.length; i++) {
+          const m = ms[i];
+          if (!m) continue;
+          for (const k in m) add(m[k]);
+          if (m.uniforms) for (const u in m.uniforms) add(m.uniforms[u] && m.uniforms[u].value);
+        }
+      });
+      if (root.environment) add(root.environment);
+      return out;
+    }
+    function startCompile(scene, camera) {
+      compileState = "running";
+      if (!target && THREE.WebGLRenderTarget) target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+      const prev = renderer.getRenderTarget();
+      let p = null;
+      try {
+        if (target) renderer.setRenderTarget(target);
+        p = renderer.compileAsync ? renderer.compileAsync(scene, camera) : null;
+      } catch (err) {
+        if (typeof console !== "undefined") console.warn("[space gate] compile failed", err);
+      } finally {
+        renderer.setRenderTarget(prev);
+      }
+      Promise.resolve(p).then(function () { compileState = "done"; }, function () { compileState = "done"; });
+    }
+    return {
+      gpuPrep: function (fracBase) {
+        const scene = opts.getScene();
+        const camera = opts.getCamera();
+        if (!scene || !camera) return true;
+        if (!texList) { texList = collect(scene); texIdx = 0; }
+        const t0 = now();
+        while (texIdx < texList.length && now() - t0 < budgetMs) {
+          try { renderer.initTexture(texList[texIdx]); } catch (_) {}
+          texIdx++;
+        }
+        if (texIdx < texList.length) {
+          if (boot) boot.set("gpu", fracBase + (1 - fracBase) * 0.5 * texIdx / texList.length, texIdx + " of " + texList.length + " textures", "Uploading textures to the GPU");
+          return false;
+        }
+        if (compileState === "idle") startCompile(scene, camera);
+        if (compileState !== "done") {
+          if (boot) boot.set("gpu", fracBase + (1 - fracBase) * 0.6, "compiling", "Compiling shaders");
+          return false;
+        }
+        return true;
+      },
+      reset: function () { texList = null; compileState = "idle"; },
+      progressKey: function () { return texIdx + "|" + compileState; },
+      dispose: function () { if (target) target.dispose(); target = null; }
+    };
+  }
+
+  // Which files each space needs and when to fetch them ahead, for spaces entered in sequence (the prologue).
+  // cfg: cache (createAssetPreloadCache), boot, spaces { id: { files: [url], texts } }, phases { phaseId: { space,
+  // prefetch: [spaceId] fetched after the phase's own space, onEnter() } }, isAvailable(url) (false skips a file
+  // this build does not ship), fallbackBytes. enter(spaceId, hooks) returns a createSceneGate that waits for the
+  // space's files; the caller mounts the space, passes gate hooks (pending, gpuPrep or THREE/renderer/getScene/
+  // getCamera for the default GPU prep, getLook, setLook, onOpen) and calls gate.tick(now) each frame.
+  function createSpaceLoader(cfg) {
+    const spaces = cfg.spaces || {};
+    const phases = cfg.phases || {};
+    const available = typeof cfg.isAvailable === "function" ? cfg.isAvailable : function () { return true; };
+    const started = [];
+    let lastPhase = null;
+    function filesFor(spaceId) {
+      const sp = spaces[spaceId];
+      return sp ? sp.files.filter(available) : [];
+    }
+    function prefetch(spaceId) {
+      const files = filesFor(spaceId);
+      if (files.length) started.push(spaceId);
+      return Promise.all(files.map(function (url) { return cfg.cache.preloadUrl(url); }));
+    }
+    function onPhase(phaseId) {
+      if (phaseId === lastPhase) return null;
+      lastPhase = phaseId;
+      const ph = phases[phaseId];
+      if (!ph) return null;
+      if (typeof ph.onEnter === "function") ph.onEnter();
+      const own = ph.space ? prefetch(ph.space) : Promise.resolve();
+      const next = ph.prefetch || [];
+      if (next.length) own.then(function () { next.forEach(prefetch); });
+      return ph.space || null;
+    }
+    function enter(spaceId, hooks) {
+      const h = hooks || {};
+      const sp = spaces[spaceId] || {};
+      let prep = null;
+      if (!h.gpuPrep && h.THREE && h.renderer && h.getScene && h.getCamera) {
+        prep = createGpuPrep({ THREE: h.THREE, renderer: h.renderer, boot: cfg.boot, getScene: h.getScene, getCamera: h.getCamera });
+      }
+      const gate = createSceneGate(Object.assign({
+        name: spaceId,
+        boot: cfg.boot,
+        texts: sp.texts,
+        fallbackBytes: cfg.fallbackBytes || {},
+        gpuPrep: prep ? prep.gpuPrep : undefined,
+        resetGpu: prep ? prep.reset : undefined,
+        progressKey: prep ? prep.progressKey : undefined
+      }, h));
+      filesFor(spaceId).forEach(function (url) {
+        gate.expect(url);
+        const track = gate.trackBytes(url);
+        cfg.cache.fetchArrayBuffer(url, track).then(function () { gate.done(url); }, function (err) {
+          if (typeof console !== "undefined") console.error("[" + spaceId + "] " + url + " failed to load", err);
+          gate.done(url);
+        });
+      });
+      return gate;
+    }
+    return {
+      filesFor: filesFor,
+      prefetch: prefetch,
+      onPhase: onPhase,
+      enter: enter,
+      getStats: function () { return { phase: lastPhase, prefetched: started.slice() }; }
+    };
+  }
+
   // Default shared preload cache singleton ready for all scenes
   const sharedAssetCache = createAssetPreloadCache();
   telemetryRegistry.preloadCache = sharedAssetCache;
@@ -1712,6 +1892,8 @@
     createQualityLadderGovernor: createQualityLadderGovernor,
     createAssetPreloadCache: createAssetPreloadCache,
     createSceneGate: createSceneGate,
+    createGpuPrep: createGpuPrep,
+    createSpaceLoader: createSpaceLoader,
     sharedAssetCache: sharedAssetCache
   };
 });

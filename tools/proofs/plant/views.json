@@ -1,0 +1,167 @@
+{
+ "plant_lot": {
+  "01_seated_in_car": {
+   "pos": [
+    -21.32,
+    1.12,
+    23.75
+   ],
+   "yaw": 0.0,
+   "pitch": -0.04,
+   "focus": 20,
+   "seat": true
+  },
+  "02_beside_car_to_door": {
+   "pos": [
+    -22.6,
+    1.66,
+    22.9
+   ],
+   "yaw": -0.77,
+   "pitch": 0.02,
+   "focus": 12
+  },
+  "03_crossing_aisle": {
+   "pos": [
+    -8.0,
+    1.66,
+    11.6
+   ],
+   "yaw": -0.6,
+   "pitch": 0.02,
+   "focus": 12
+  },
+  "04_crosswalk_to_door": {
+   "pos": [
+    0.3,
+    1.66,
+    6.0
+   ],
+   "yaw": 0.0,
+   "pitch": 0.08,
+   "focus": 6
+  },
+  "05_at_the_door": {
+   "pos": [
+    0.35,
+    1.66,
+    1.5
+   ],
+   "yaw": 0.05,
+   "pitch": -0.12,
+   "focus": 1.6
+  },
+  "06_smokers_pad": {
+   "pos": [
+    5.2,
+    1.66,
+    3.6
+   ],
+   "yaw": -1.15,
+   "pitch": -0.12,
+   "focus": 4
+  },
+  "07_door_looking_back": {
+   "pos": [
+    0.2,
+    1.66,
+    1.8
+   ],
+   "yaw": 3.0,
+   "pitch": -0.02,
+   "focus": 20
+  }
+ },
+ "plant_entrance": {
+  "01_inside_door": {
+   "pos": [
+    0.2,
+    1.66,
+    -0.7
+   ],
+   "yaw": 0.15,
+   "pitch": -0.02,
+   "focus": 4
+  },
+  "02_time_clock": {
+   "pos": [
+    -1.15,
+    1.66,
+    -2.2
+   ],
+   "yaw": 1.5708,
+   "pitch": -0.12,
+   "focus": 0.9
+  },
+  "04_bulletin_board": {
+   "pos": [
+    0.5,
+    1.66,
+    -2.0
+   ],
+   "yaw": -1.5707963267948966,
+   "pitch": 0.12,
+   "focus": 1.5
+  },
+  "05_corridor": {
+   "pos": [
+    0.0,
+    1.66,
+    -3.9
+   ],
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "focus": 8
+  },
+  "06_break_room_window": {
+   "pos": [
+    0.35,
+    1.66,
+    -8.4
+   ],
+   "yaw": 1.2,
+   "pitch": -0.05,
+   "focus": 3.5
+  },
+  "07_locker_room_door": {
+   "pos": [
+    -0.45,
+    1.66,
+    -7.3
+   ],
+   "yaw": -2.15,
+   "pitch": -0.05,
+   "focus": 3
+  },
+  "08_floor_doors": {
+   "pos": [
+    0.0,
+    1.66,
+    -13.4
+   ],
+   "yaw": 0.0,
+   "pitch": 0.05,
+   "focus": 2.8
+  },
+  "09_looking_back": {
+   "pos": [
+    0.0,
+    1.66,
+    -15.2
+   ],
+   "yaw": 3.141592653589793,
+   "pitch": 0.0,
+   "focus": 10
+  },
+  "03_locker_open": {
+   "pos": [
+    7.0,
+    1.66,
+    -6.3
+   ],
+   "yaw": -1.25,
+   "pitch": -0.12,
+   "focus": 0.8
+  }
+ }
+}

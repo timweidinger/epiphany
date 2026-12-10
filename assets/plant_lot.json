@@ -1,0 +1,1212 @@
+{
+ "glb": "assets/plant_lot.glb",
+ "units": "meters_gltf_yup",
+ "frame": "plant: facade outer face z = 0, building z < 0, employee door centered on x = 0",
+ "requiredNodes": [
+  "plant_lot",
+  "plant_lot_asphalt",
+  "plant_lot_sidewalk",
+  "plant_lot_block_wall",
+  "plant_lot_siding",
+  "plant_lot_wall_lights",
+  "plant_lot_main_sign_face",
+  "plant_lot_main_sign_text",
+  "plant_lot_entrance_door",
+  "plant_lot_entrance_door_leaf",
+  "plant_lot_badge_reader",
+  "plant_lot_car_spot",
+  "plant_lot_player_stand",
+  "plant_lot_player_seat",
+  "plant_lot_car_door",
+  "plant_lot_car_hood",
+  "plant_lot_exit_path",
+  "plant_lot_smoker_bench",
+  "plant_lot_coworker_smoker",
+  "plant_lot_poles",
+  "plant_lot_pole_light_0",
+  "plant_lot_wall_light_0",
+  "plant_lot_door_light_lamp"
+ ],
+ "playerCar": {
+  "node": "plant_lot_car_spot",
+  "pos": [
+   -20.95,
+   0.0,
+   23.45
+  ],
+  "yawDeg": 0.0,
+  "noseToward": "-z",
+  "garageCarGlbPosition": [
+   -1.8,
+   0.0,
+   0.1
+  ]
+ },
+ "parkedCars": [
+  {
+   "name": "plant_lot_parked_0",
+   "class": "minivan",
+   "paint": "#8a7d64",
+   "pos": [
+    -36.988,
+    0.0,
+    5.25
+   ],
+   "yawDeg": 0.53
+  },
+  {
+   "name": "plant_lot_parked_1",
+   "class": "sedan",
+   "paint": "#d9d7cf",
+   "pos": [
+    -29.139,
+    0.0,
+    5.0
+   ],
+   "yawDeg": -0.63
+  },
+  {
+   "name": "plant_lot_parked_2",
+   "class": "suv",
+   "paint": "#8a7d64",
+   "pos": [
+    -23.442,
+    0.0,
+    5.15
+   ],
+   "yawDeg": 2.19
+  },
+  {
+   "name": "plant_lot_parked_3",
+   "class": "sedan",
+   "paint": "#5a1e22",
+   "pos": [
+    -20.822,
+    0.0,
+    5.0
+   ],
+   "yawDeg": -0.2
+  },
+  {
+   "name": "plant_lot_parked_4",
+   "class": "sedan",
+   "paint": "#2c3e2d",
+   "pos": [
+    -18.172,
+    0.0,
+    5.0
+   ],
+   "yawDeg": -2.6
+  },
+  {
+   "name": "plant_lot_parked_5",
+   "class": "pickup",
+   "paint": "#d9d7cf",
+   "pos": [
+    -15.594,
+    0.0,
+    5.45
+   ],
+   "yawDeg": 4.17
+  },
+  {
+   "name": "plant_lot_parked_6",
+   "class": "sedan",
+   "paint": "#5a1e22",
+   "pos": [
+    -12.765,
+    0.0,
+    5.0
+   ],
+   "yawDeg": 0.87
+  },
+  {
+   "name": "plant_lot_parked_7",
+   "class": "sedan",
+   "paint": "#2c3e2d",
+   "pos": [
+    -9.978,
+    0.0,
+    5.0
+   ],
+   "yawDeg": 3.94
+  },
+  {
+   "name": "plant_lot_parked_8",
+   "class": "pickup",
+   "paint": "#1f4d52",
+   "pos": [
+    -7.401,
+    0.0,
+    5.45
+   ],
+   "yawDeg": 1.67
+  },
+  {
+   "name": "plant_lot_parked_9",
+   "class": "pickup",
+   "paint": "#2c3e2d",
+   "pos": [
+    14.09,
+    0.0,
+    5.45
+   ],
+   "yawDeg": -1.32
+  },
+  {
+   "name": "plant_lot_parked_10",
+   "class": "sedan",
+   "paint": "#8a7d64",
+   "pos": [
+    17.073,
+    0.0,
+    5.0
+   ],
+   "yawDeg": -3.99
+  },
+  {
+   "name": "plant_lot_parked_11",
+   "class": "sedan",
+   "paint": "#6d6f70",
+   "pos": [
+    22.246,
+    0.0,
+    5.0
+   ],
+   "yawDeg": 1.6
+  },
+  {
+   "name": "plant_lot_parked_12",
+   "class": "sedan",
+   "paint": "#2c3e2d",
+   "pos": [
+    40.879,
+    0.0,
+    5.0
+   ],
+   "yawDeg": -1.09
+  },
+  {
+   "name": "plant_lot_parked_13",
+   "class": "sedan",
+   "paint": "#151617",
+   "pos": [
+    43.629,
+    0.0,
+    5.0
+   ],
+   "yawDeg": -4.27
+  },
+  {
+   "name": "plant_lot_parked_14",
+   "class": "sedan",
+   "paint": "#1f4d52",
+   "pos": [
+    -50.845,
+    0.0,
+    18.0
+   ],
+   "yawDeg": 182.1
+  },
+  {
+   "name": "plant_lot_parked_15",
+   "class": "sedan",
+   "paint": "#9ea2a5",
+   "pos": [
+    -48.129,
+    0.0,
+    18.0
+   ],
+   "yawDeg": 180.11
+  },
+  {
+   "name": "plant_lot_parked_16",
+   "class": "sedan",
+   "paint": "#8a7d64",
+   "pos": [
+    -45.453,
+    0.0,
+    18.0
+   ],
+   "yawDeg": 177.54
+  },
+  {
+   "name": "plant_lot_parked_17",
+   "class": "minivan",
+   "paint": "#151617",
+   "pos": [
+    -39.79,
+    0.0,
+    17.75
+   ],
+   "yawDeg": 180.16
+  },
+  {
+   "name": "plant_lot_parked_18",
+   "class": "sedan",
+   "paint": "#151617",
+   "pos": [
+    -37.085,
+    0.0,
+    18.0
+   ],
+   "yawDeg": 178.26
+  },
+  {
+   "name": "plant_lot_parked_19",
+   "class": "minivan",
+   "paint": "#d9d7cf",
+   "pos": [
+    -29.035,
+    0.0,
+    17.75
+   ],
+   "yawDeg": 181.68
+  },
+  {
+   "name": "plant_lot_parked_20",
+   "class": "sedan",
+   "paint": "#7a2c1d",
+   "pos": [
+    -10.157,
+    0.0,
+    18.0
+   ],
+   "yawDeg": 179.11
+  },
+  {
+   "name": "plant_lot_parked_21",
+   "class": "suv",
+   "paint": "#243450",
+   "pos": [
+    -7.61,
+    0.0,
+    17.85
+   ],
+   "yawDeg": 178.49
+  },
+  {
+   "name": "plant_lot_parked_22",
+   "class": "sedan",
+   "paint": "#5a1e22",
+   "pos": [
+    -4.905,
+    0.0,
+    18.0
+   ],
+   "yawDeg": 180.26
+  },
+  {
+   "name": "plant_lot_parked_23",
+   "class": "pickup",
+   "paint": "#d9d7cf",
+   "pos": [
+    -2.127,
+    0.0,
+    17.55
+   ],
+   "yawDeg": 178.3
+  },
+  {
+   "name": "plant_lot_parked_24",
+   "class": "sedan",
+   "paint": "#9ea2a5",
+   "pos": [
+    0.39,
+    0.0,
+    18.0
+   ],
+   "yawDeg": 179.81
+  },
+  {
+   "name": "plant_lot_parked_25",
+   "class": "pickup",
+   "paint": "#8a7d64",
+   "pos": [
+    5.977,
+    0.0,
+    17.55
+   ],
+   "yawDeg": 177.35
+  },
+  {
+   "name": "plant_lot_parked_26",
+   "class": "minivan",
+   "paint": "#8a7d64",
+   "pos": [
+    13.928,
+    0.0,
+    17.75
+   ],
+   "yawDeg": 181.97
+  },
+  {
+   "name": "plant_lot_parked_27",
+   "class": "pickup",
+   "paint": "#d9d7cf",
+   "pos": [
+    16.776,
+    0.0,
+    17.55
+   ],
+   "yawDeg": 180.26
+  },
+  {
+   "name": "plant_lot_parked_28",
+   "class": "sedan",
+   "paint": "#9ea2a5",
+   "pos": [
+    35.852,
+    0.0,
+    18.0
+   ],
+   "yawDeg": 184.32
+  },
+  {
+   "name": "plant_lot_parked_29",
+   "class": "suv",
+   "paint": "#243450",
+   "pos": [
+    41.171,
+    0.0,
+    17.85
+   ],
+   "yawDeg": 179.56
+  },
+  {
+   "name": "plant_lot_parked_30",
+   "class": "pickup",
+   "paint": "#7a2c1d",
+   "pos": [
+    -50.611,
+    0.0,
+    23.75
+   ],
+   "yawDeg": 3.42
+  },
+  {
+   "name": "plant_lot_parked_31",
+   "class": "suv",
+   "paint": "#d9d7cf",
+   "pos": [
+    -34.407,
+    0.0,
+    23.45
+   ],
+   "yawDeg": 0.29
+  },
+  {
+   "name": "plant_lot_parked_32",
+   "class": "sedan",
+   "paint": "#1f4d52",
+   "pos": [
+    -18.358,
+    0.0,
+    23.3
+   ],
+   "yawDeg": -3.37
+  },
+  {
+   "name": "plant_lot_parked_33",
+   "class": "pickup",
+   "paint": "#243450",
+   "pos": [
+    -12.975,
+    0.0,
+    23.75
+   ],
+   "yawDeg": -0.48
+  },
+  {
+   "name": "plant_lot_parked_34",
+   "class": "suv",
+   "paint": "#8a7d64",
+   "pos": [
+    -2.068,
+    0.0,
+    23.45
+   ],
+   "yawDeg": -0.36
+  },
+  {
+   "name": "plant_lot_parked_35",
+   "class": "sedan",
+   "paint": "#5a1e22",
+   "pos": [
+    8.948,
+    0.0,
+    23.3
+   ],
+   "yawDeg": 0.7
+  },
+  {
+   "name": "plant_lot_parked_36",
+   "class": "sedan",
+   "paint": "#9ea2a5",
+   "pos": [
+    33.125,
+    0.0,
+    23.3
+   ],
+   "yawDeg": -2.68
+  },
+  {
+   "name": "plant_lot_parked_37",
+   "class": "minivan",
+   "paint": "#8a7d64",
+   "pos": [
+    35.54,
+    0.0,
+    23.55
+   ],
+   "yawDeg": 0.39
+  },
+  {
+   "name": "plant_lot_parked_38",
+   "class": "suv",
+   "paint": "#2c3e2d",
+   "pos": [
+    -2.236,
+    0.0,
+    36.25
+   ],
+   "yawDeg": 180.99
+  },
+  {
+   "name": "plant_lot_parked_39",
+   "class": "sedan",
+   "paint": "#1f4d52",
+   "pos": [
+    24.82,
+    0.0,
+    36.4
+   ],
+   "yawDeg": 178.48
+  },
+  {
+   "name": "plant_lot_parked_40",
+   "class": "pickup",
+   "paint": "#d9d7cf",
+   "pos": [
+    27.556,
+    0.0,
+    35.95
+   ],
+   "yawDeg": 182.66
+  }
+ ],
+ "carClasses": {
+  "sedan": {
+   "length": 4.5,
+   "width": 1.75,
+   "height": 1.4
+  },
+  "pickup": {
+   "length": 5.4,
+   "width": 1.95,
+   "height": 1.85
+  },
+  "minivan": {
+   "length": 5.0,
+   "width": 1.93,
+   "height": 1.72
+  },
+  "suv": {
+   "length": 4.8,
+   "width": 1.85,
+   "height": 1.78
+  }
+ },
+ "doors": [
+  {
+   "node": "plant_lot_entrance_door",
+   "hinge": [
+    -0.457,
+    0.0,
+    -0.06
+   ],
+   "width": 0.914,
+   "closedYawDeg": 0.0,
+   "openYawDeg": -95.0,
+   "currentYawDeg": 0.0
+  }
+ ],
+ "employeeDoor": {
+  "hingeNode": "plant_lot_entrance_door",
+  "width": 0.914,
+  "height": 2.134,
+  "openYawDeg": -95.0
+ },
+ "collision": {
+  "out": "assets/plant_lot_collision.json",
+  "bounds": {
+   "x": [
+    -58.5,
+    48.0
+   ],
+   "z": [
+    -1.0,
+    46.5
+   ]
+  },
+  "cell": 0.16,
+  "skipNodes": [
+   "plant_lot_asphalt",
+   "plant_lot_patches",
+   "plant_lot_crack_seal",
+   "plant_lot_lines",
+   "plant_lot_puddles",
+   "plant_lot_oil_stains",
+   "plant_lot_grass",
+   "plant_lot_road",
+   "plant_lot_road_lines",
+   "plant_lot_stencil",
+   "plant_lot_tree_crowns",
+   "plant_lot_tree_trunks",
+   "plant_lot_far_buildings",
+   "plant_lot_utility_poles",
+   "plant_lot_building_mass",
+   "plant_lot_press_bay_lights",
+   "plant_lot_sidewalk_joints",
+   "plant_lot_curb_paint",
+   "plant_lot_catch_basins",
+   "plant_lot_wheel_stops",
+   "plant_lot_entrance_door"
+  ],
+  "boxes": [
+   {
+    "name": "col_plant_lot_parked_0",
+    "center": [
+     -36.988,
+     0.86,
+     5.25
+    ],
+    "half": [
+     0.965,
+     0.86,
+     2.5
+    ],
+    "yawDeg": 0.53
+   },
+   {
+    "name": "col_plant_lot_parked_1",
+    "center": [
+     -29.139,
+     0.7,
+     5.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": -0.63
+   },
+   {
+    "name": "col_plant_lot_parked_2",
+    "center": [
+     -23.442,
+     0.89,
+     5.15
+    ],
+    "half": [
+     0.925,
+     0.89,
+     2.4
+    ],
+    "yawDeg": 2.19
+   },
+   {
+    "name": "col_plant_lot_parked_3",
+    "center": [
+     -20.822,
+     0.7,
+     5.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": -0.2
+   },
+   {
+    "name": "col_plant_lot_parked_4",
+    "center": [
+     -18.172,
+     0.7,
+     5.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": -2.6
+   },
+   {
+    "name": "col_plant_lot_parked_5",
+    "center": [
+     -15.594,
+     0.925,
+     5.45
+    ],
+    "half": [
+     0.975,
+     0.925,
+     2.7
+    ],
+    "yawDeg": 4.17
+   },
+   {
+    "name": "col_plant_lot_parked_6",
+    "center": [
+     -12.765,
+     0.7,
+     5.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 0.87
+   },
+   {
+    "name": "col_plant_lot_parked_7",
+    "center": [
+     -9.978,
+     0.7,
+     5.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 3.94
+   },
+   {
+    "name": "col_plant_lot_parked_8",
+    "center": [
+     -7.401,
+     0.925,
+     5.45
+    ],
+    "half": [
+     0.975,
+     0.925,
+     2.7
+    ],
+    "yawDeg": 1.67
+   },
+   {
+    "name": "col_plant_lot_parked_9",
+    "center": [
+     14.09,
+     0.925,
+     5.45
+    ],
+    "half": [
+     0.975,
+     0.925,
+     2.7
+    ],
+    "yawDeg": -1.32
+   },
+   {
+    "name": "col_plant_lot_parked_10",
+    "center": [
+     17.073,
+     0.7,
+     5.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": -3.99
+   },
+   {
+    "name": "col_plant_lot_parked_11",
+    "center": [
+     22.246,
+     0.7,
+     5.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 1.6
+   },
+   {
+    "name": "col_plant_lot_parked_12",
+    "center": [
+     40.879,
+     0.7,
+     5.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": -1.09
+   },
+   {
+    "name": "col_plant_lot_parked_13",
+    "center": [
+     43.629,
+     0.7,
+     5.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": -4.27
+   },
+   {
+    "name": "col_plant_lot_parked_14",
+    "center": [
+     -50.845,
+     0.7,
+     18.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 182.1
+   },
+   {
+    "name": "col_plant_lot_parked_15",
+    "center": [
+     -48.129,
+     0.7,
+     18.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 180.11
+   },
+   {
+    "name": "col_plant_lot_parked_16",
+    "center": [
+     -45.453,
+     0.7,
+     18.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 177.54
+   },
+   {
+    "name": "col_plant_lot_parked_17",
+    "center": [
+     -39.79,
+     0.86,
+     17.75
+    ],
+    "half": [
+     0.965,
+     0.86,
+     2.5
+    ],
+    "yawDeg": 180.16
+   },
+   {
+    "name": "col_plant_lot_parked_18",
+    "center": [
+     -37.085,
+     0.7,
+     18.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 178.26
+   },
+   {
+    "name": "col_plant_lot_parked_19",
+    "center": [
+     -29.035,
+     0.86,
+     17.75
+    ],
+    "half": [
+     0.965,
+     0.86,
+     2.5
+    ],
+    "yawDeg": 181.68
+   },
+   {
+    "name": "col_plant_lot_parked_20",
+    "center": [
+     -10.157,
+     0.7,
+     18.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 179.11
+   },
+   {
+    "name": "col_plant_lot_parked_21",
+    "center": [
+     -7.61,
+     0.89,
+     17.85
+    ],
+    "half": [
+     0.925,
+     0.89,
+     2.4
+    ],
+    "yawDeg": 178.49
+   },
+   {
+    "name": "col_plant_lot_parked_22",
+    "center": [
+     -4.905,
+     0.7,
+     18.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 180.26
+   },
+   {
+    "name": "col_plant_lot_parked_23",
+    "center": [
+     -2.127,
+     0.925,
+     17.55
+    ],
+    "half": [
+     0.975,
+     0.925,
+     2.7
+    ],
+    "yawDeg": 178.3
+   },
+   {
+    "name": "col_plant_lot_parked_24",
+    "center": [
+     0.39,
+     0.7,
+     18.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 179.81
+   },
+   {
+    "name": "col_plant_lot_parked_25",
+    "center": [
+     5.977,
+     0.925,
+     17.55
+    ],
+    "half": [
+     0.975,
+     0.925,
+     2.7
+    ],
+    "yawDeg": 177.35
+   },
+   {
+    "name": "col_plant_lot_parked_26",
+    "center": [
+     13.928,
+     0.86,
+     17.75
+    ],
+    "half": [
+     0.965,
+     0.86,
+     2.5
+    ],
+    "yawDeg": 181.97
+   },
+   {
+    "name": "col_plant_lot_parked_27",
+    "center": [
+     16.776,
+     0.925,
+     17.55
+    ],
+    "half": [
+     0.975,
+     0.925,
+     2.7
+    ],
+    "yawDeg": 180.26
+   },
+   {
+    "name": "col_plant_lot_parked_28",
+    "center": [
+     35.852,
+     0.7,
+     18.0
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 184.32
+   },
+   {
+    "name": "col_plant_lot_parked_29",
+    "center": [
+     41.171,
+     0.89,
+     17.85
+    ],
+    "half": [
+     0.925,
+     0.89,
+     2.4
+    ],
+    "yawDeg": 179.56
+   },
+   {
+    "name": "col_plant_lot_parked_30",
+    "center": [
+     -50.611,
+     0.925,
+     23.75
+    ],
+    "half": [
+     0.975,
+     0.925,
+     2.7
+    ],
+    "yawDeg": 3.42
+   },
+   {
+    "name": "col_plant_lot_parked_31",
+    "center": [
+     -34.407,
+     0.89,
+     23.45
+    ],
+    "half": [
+     0.925,
+     0.89,
+     2.4
+    ],
+    "yawDeg": 0.29
+   },
+   {
+    "name": "col_plant_lot_parked_32",
+    "center": [
+     -18.358,
+     0.7,
+     23.3
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": -3.37
+   },
+   {
+    "name": "col_plant_lot_parked_33",
+    "center": [
+     -12.975,
+     0.925,
+     23.75
+    ],
+    "half": [
+     0.975,
+     0.925,
+     2.7
+    ],
+    "yawDeg": -0.48
+   },
+   {
+    "name": "col_plant_lot_parked_34",
+    "center": [
+     -2.068,
+     0.89,
+     23.45
+    ],
+    "half": [
+     0.925,
+     0.89,
+     2.4
+    ],
+    "yawDeg": -0.36
+   },
+   {
+    "name": "col_plant_lot_parked_35",
+    "center": [
+     8.948,
+     0.7,
+     23.3
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 0.7
+   },
+   {
+    "name": "col_plant_lot_parked_36",
+    "center": [
+     33.125,
+     0.7,
+     23.3
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": -2.68
+   },
+   {
+    "name": "col_plant_lot_parked_37",
+    "center": [
+     35.54,
+     0.86,
+     23.55
+    ],
+    "half": [
+     0.965,
+     0.86,
+     2.5
+    ],
+    "yawDeg": 0.39
+   },
+   {
+    "name": "col_plant_lot_parked_38",
+    "center": [
+     -2.236,
+     0.89,
+     36.25
+    ],
+    "half": [
+     0.925,
+     0.89,
+     2.4
+    ],
+    "yawDeg": 180.99
+   },
+   {
+    "name": "col_plant_lot_parked_39",
+    "center": [
+     24.82,
+     0.7,
+     36.4
+    ],
+    "half": [
+     0.875,
+     0.7,
+     2.25
+    ],
+    "yawDeg": 178.48
+   },
+   {
+    "name": "col_plant_lot_parked_40",
+    "center": [
+     27.556,
+     0.925,
+     35.95
+    ],
+    "half": [
+     0.975,
+     0.925,
+     2.7
+    ],
+    "yawDeg": 182.66
+   },
+   {
+    "name": "col_entrance_door_closed",
+    "center": [
+     0.0,
+     1.07,
+     -0.035
+    ],
+    "half": [
+     0.46,
+     1.07,
+     0.03
+    ],
+    "dynamic": "plant_lot_entrance_door"
+   }
+  ],
+  "footprints": [
+   "plant_lot_block_wall",
+   "plant_lot_poles",
+   "plant_lot_picnic_table"
+  ]
+ },
+ "lights": {
+  "poles": [
+   [
+    -41.2,
+    8.15,
+    20.7
+   ],
+   [
+    -16.9,
+    8.15,
+    20.7
+   ],
+   [
+    7.400000000000006,
+    8.15,
+    20.7
+   ],
+   [
+    31.700000000000003,
+    8.15,
+    20.7
+   ],
+   [
+    -30.0,
+    8.15,
+    40.1
+   ],
+   [
+    -4.0,
+    8.15,
+    40.1
+   ],
+   [
+    22.0,
+    8.15,
+    40.1
+   ]
+  ],
+  "note": "Empties plant_lot_pole_light_*, plant_lot_wall_light_*, plant_lot_door_light_lamp"
+ }
+}

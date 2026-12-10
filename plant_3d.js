@@ -1,0 +1,474 @@
+/* Epiphany prologue: the Halvorsen Stamping plant. mount(spaceId, opts) loads one space into the game's own
+ * scene (rendered by the game's camera and post chain) and resolves to { collision, spawn, nodes, root, update,
+ * dispose }, the same shape as prologue_standins.js. collision has the shape of garage_collision.json (for
+ * FP.setSpace), spawn is { x, z, yaw, pitch } and nodes maps every named node of the space to its Object3D.
+ * While a space is mounted it owns the scene: everything already in it is hidden (the garage, its lights), and the
+ * sky, fog, environment and camera far plane are the space's; dispose puts all of it back. Story flow and input
+ * belong to the story and controls modules. */
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === "object" && module.exports) module.exports = api;
+  root.EPIPHANY_PLANT_3D = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
+  "use strict";
+
+  // Each space sits at its own origin, beyond any far plane from the garage (at the world origin) and the others.
+  // Its GLB is built in the plant frame (facade outer face z = 0, employee door on x = 0) and shifted there.
+  const SPACES = Object.freeze({
+    plant_lot: Object.freeze({
+      glb: "assets/plant_lot.glb",
+      contract: "assets/plant_lot.json",
+      collision: "assets/plant_lot_collision.json",
+      origin: [1000, 0],
+      far: 420,
+      car: true,
+      spawnNode: "plant_lot_player_stand"
+    }),
+    plant_entrance: Object.freeze({
+      glb: "assets/plant_entrance.glb",
+      contract: "assets/plant_entrance.json",
+      collision: "assets/plant_entrance_collision.json",
+      origin: [1500, 0],
+      far: 80,
+      lighting: "fluorescent",
+      car: false,
+      spawnNode: "plant_entrance_spawn"
+    })
+  });
+
+  // Player's car (epi-garage's model). At most two repainted copies may stand in the lot (the lead's rule); the
+  // other parked cars are their own models (to come).
+  const CAR_GLB = "assets/garage_car.glb";
+  const CAR_EXTERIOR_DROP = ["car_interior", "car_engine_bay", "hood_prop_rod", "car_bay_core_support", "car_bay_cowl",
+    "car_bay_strut_tower_l", "car_bay_strut_tower_r", "car_intake", "car_subframe", "car_exhaust", "car_underbody"];
+  const MAX_ALDER_COPIES = 2;
+
+  // Lighting keys. Intensities are in candela (three.js physical units) and chosen against the game's grade.
+  // night: 5:41 AM in mid-October, full dark; HPS sodium poles and wall packs only, under a black-blue sky.
+  // morning: the 9:40 AM walk-out under thin overcast. fluorescent: inside, 2 x 4 troffers only.
+  const LIGHTING = Object.freeze({
+    night: Object.freeze({
+      sky: { url: "assets/ibl/ibl_plant_dawn.hdr", hdrExposure: 0.05, background: 0x05070c, environmentIntensity: 0.3 },
+      hemi: { sky: 0x2a3550, ground: 0x14110e, intensity: 0.12 },
+      pole: { color: 0xff9a45, intensity: 850, angle: 1.25, penumbra: 1.0, distance: 46, decay: 2 },
+      wallPack: { color: 0xffa452, intensity: 190, angle: 1.2, penumbra: 0.85, distance: 22, decay: 2 },
+      doorLamp: { color: 0xffd3a0, intensity: 9, distance: 8, decay: 2 },
+      sun: null,
+      puddle: { roughness: 0.2, envMapIntensity: 0.3 },
+      fog: { color: 0x0b0e15, density: 0.0042 },
+      emissiveScale: 1.0
+    }),
+    morning: Object.freeze({
+      sky: { url: "assets/ibl/ibl_plant_dawn.hdr", hdrExposure: 0.9, backgroundIntensity: 1.0, environmentIntensity: 0.75 },
+      hemi: { sky: 0xc9d4e0, ground: 0x6a6660, intensity: 0.6 },
+      // About 9:40 AM in mid-October near Detroit: the sun is low in the southeast behind thin overcast.
+      sun: { color: 0xf2efe8, intensity: 4.5, dir: [0.62, 0.42, 0.66] },
+      puddle: { roughness: 0.35, envMapIntensity: 0.15 },
+      fog: { color: 0xc3c8cc, density: 0.0040 },
+      emissiveScale: 0.25
+    }),
+    // The factory-floor HDR only feeds reflections; the background is the dark lot seen through the door lite.
+    fluorescent: Object.freeze({
+      sky: { url: "assets/ibl/ibl_factory_floor.hdr", hdrExposure: 0.28, background: 0x0c111b, environmentIntensity: 0.15 },
+      hemi: { sky: 0xe6eef0, ground: 0x5d5a52, intensity: 0.12 },
+      troffer: { color: 0xe9f1ff, intensity: 8, distance: 9, decay: 2 },
+      sun: null,
+      puddle: { roughness: 0.2, envMapIntensity: 0.3 },
+      fog: null,
+      emissiveScale: 1.0
+    })
+  });
+
+  function fetchJson(url) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error(url + ": " + r.status);
+      return r.json();
+    });
+  }
+
+  // The space's collision map moved to its origin (footprints and room are [x0, z0, x1, z1]).
+  function shiftCollision(data, ox, oz) {
+    if (!data) return null;
+    const out = Object.assign({}, data, { x0: data.x0 + ox, z0: data.z0 + oz });
+    const box = function (b) { return [b[0] + ox, b[1] + oz, b[2] + ox, b[3] + oz]; };
+    if (Array.isArray(data.room)) out.room = box(data.room);
+    out.footprints = {};
+    Object.keys(data.footprints || {}).forEach(function (k) { out.footprints[k] = box(data.footprints[k]); });
+    return out;
+  }
+
+  // opts: { THREE, scene, renderer, camera?, timeOfDay? ("night" | "morning", lot only), loader?, markShadowsDirty? }
+  function mount(spaceId, opts) {
+    const def = SPACES[spaceId];
+    if (!def) return Promise.reject(new Error("Unknown plant space: " + spaceId));
+    const THREE = opts.THREE, scene = opts.scene, renderer = opts.renderer, camera = opts.camera || null;
+    const PERF = root.EPIPHANY_PERF || null;
+    const LOOKDEV = root.EPIPHANY_LOOKDEV || null;
+    const lightKey = def.lighting || (opts.timeOfDay === "morning" ? "morning" : "night");
+    const L = LIGHTING[lightKey];
+    const owned = { geos: new Set(), mats: new Set(), texs: new Set() };
+    const lights = [];
+    const nodes = {};
+    let disposed = false;
+    let flicker = null;
+    let envTarget = null;
+
+    const group = new THREE.Group();
+    group.name = spaceId;
+    group.position.set(def.origin[0], 0, def.origin[1]);
+
+    // The space owns the scene while mounted.
+    const hidden = [];
+    scene.children.forEach(function (c) {
+      if (c !== camera && c.visible) { c.visible = false; hidden.push(c); }
+    });
+    const saved = {
+      background: scene.background, backgroundIntensity: scene.backgroundIntensity, environment: scene.environment,
+      environmentIntensity: scene.environmentIntensity, fog: scene.fog, far: camera ? camera.far : null
+    };
+    scene.add(group);
+    scene.background = new THREE.Color(L.sky.background !== undefined ? L.sky.background : 0x000000);
+    scene.fog = L.fog ? new THREE.FogExp2(L.fog.color, L.fog.density) : null;
+    if (camera) {
+      camera.far = def.far;
+      camera.updateProjectionMatrix();
+    }
+
+    function loadGlb(url) {
+      return new Promise(function (resolve, reject) {
+        const loader = opts.loader || null;
+        if (loader) loader.load(url, resolve, undefined, reject);
+        else if (PERF && PERF.sharedAssetCache && PERF.sharedAssetCache.loadGlbCached) PERF.sharedAssetCache.loadGlbCached(THREE, url, resolve, reject);
+        else reject(new Error("no GLB loader for " + url));
+      });
+    }
+
+    function track(obj) {
+      obj.traverse(function (o) {
+        if (o.geometry) owned.geos.add(o.geometry);
+        const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+        mats.forEach(function (m) {
+          owned.mats.add(m);
+          // Every texture slot (clearcoat, sheen, specular and the rest included), not only the common maps.
+          Object.keys(m).forEach(function (k) {
+            if (m[k] && m[k].isTexture) owned.texs.add(m[k]);
+          });
+        });
+      });
+    }
+
+    // Material fixes the glTF format cannot express: cutout alpha, decals that must not z-fight, emissive scale.
+    function prepareMaterials(obj) {
+      const maxAniso = renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4;
+      obj.traverse(function (o) {
+        if (!o.isMesh) return;
+        o.receiveShadow = true;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach(function (m) {
+          const n = (m.name || "").toLowerCase();
+          ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap"].forEach(function (k) {
+            if (m[k] && m[k].isTexture) m[k].anisotropy = maxAniso;
+          });
+          if (n.endsWith("_cutout")) {
+            m.transparent = false;
+            m.alphaTest = 0.5;
+            m.depthWrite = true;
+            m.polygonOffset = true;
+            m.polygonOffsetFactor = -1;
+            m.polygonOffsetUnits = -2;
+          } else if (n === "pl_oil_stain") {
+            m.transparent = true;
+            m.depthWrite = false;
+            m.polygonOffset = true;
+            m.polygonOffsetFactor = -2;
+            m.polygonOffsetUnits = -4;
+          } else if (n === "pl_wireglass") {
+            m.transparent = true;
+            m.depthWrite = false;
+          } else if (n === "pi_glass") {
+            // Clear glazing: mostly see-through, the troffers glint on it.
+            m.transparent = true;
+            m.opacity = 0.18;
+            m.depthWrite = false;
+          } else if (n === "pl_puddle") {
+            // A thin film of water: the asphalt shows through, the sky and the lamps reflect at a glance.
+            m.transparent = true;
+            m.opacity = 0.82;
+            m.depthWrite = false;
+            m.roughness = L.puddle.roughness;
+            m.envMapIntensity = L.puddle.envMapIntensity;
+            m.polygonOffset = true;
+            m.polygonOffsetFactor = -1;
+            m.polygonOffsetUnits = -1;
+          }
+          if (m.emissive && m.userData.baseEmissiveIntensity === undefined && (m.emissiveMap || m.emissive.getHex() !== 0)) {
+            m.userData.baseEmissiveIntensity = m.emissiveIntensity;
+            m.emissiveIntensity *= L.emissiveScale;
+          }
+          m.needsUpdate = true;
+        });
+        // Casters: solid things above the ground.
+        o.castShadow = !/asphalt|lines|stencil|puddle|oil|grass|road|patches|crack|sidewalk|tree|far_buildings|joints|curb_paint|wall_lights|press_bay_lights|sign_face|floor|ceiling|troffer/.test(o.name || "");
+      });
+    }
+
+    function addLight(l, x, y, z) {
+      l.position.set(x, y, z);
+      group.add(l);
+      if (l.target) group.add(l.target);
+      lights.push(l);
+      return l;
+    }
+
+    // Lights hang on the Empties the builders placed (pole heads, wall packs, the door lamp, troffers).
+    function buildLights(spaceRoot) {
+      addLight(new THREE.HemisphereLight(L.hemi.sky, L.hemi.ground, L.hemi.intensity), 0, 10, 0);
+      if (L.sun) {
+        const sun = addLight(new THREE.DirectionalLight(L.sun.color, L.sun.intensity), L.sun.dir[0] * 80 - 5, L.sun.dir[1] * 80, L.sun.dir[2] * 80 + 15);
+        sun.target.position.set(-5, 0, 15);
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(4096, 4096);
+        sun.shadow.radius = 6;
+        sun.shadow.bias = -0.0003;
+        sun.shadow.normalBias = 0.03;
+        const sc = sun.shadow.camera;
+        sc.left = -60; sc.right = 60; sc.top = 45; sc.bottom = -45; sc.near = 10; sc.far = 220;
+      }
+      // Shadows only from the poles over the walk from the car to the door (cost).
+      const shadowPoles = { plant_lot_pole_light_2: true, plant_lot_pole_light_3: true };
+      const v = new THREE.Vector3();
+      spaceRoot.traverse(function (o) {
+        const n = o.name || "";
+        let spec = null, kind = null;
+        if (/^plant_lot_pole_light_\d+$/.test(n)) { spec = L.pole; kind = "pole"; }
+        else if (/^plant_lot_wall_light_\d+$/.test(n)) { spec = L.wallPack; kind = "wall"; }
+        if (spec) {
+          group.worldToLocal(o.getWorldPosition(v));
+          const s = addLight(new THREE.SpotLight(spec.color, spec.intensity, spec.distance, spec.angle, spec.penumbra, spec.decay), v.x, v.y, v.z);
+          // Shoebox heads throw forward along their arm; wall packs throw out into the lot.
+          const aimZ = kind === "wall" ? 5.0 : 4.5 * (o.userData && o.userData.aimZ ? o.userData.aimZ : 0);
+          s.target.position.set(v.x, 0, v.z + aimZ);
+          if (shadowPoles[n]) {
+            s.castShadow = true;
+            s.shadow.mapSize.set(2048, 2048);
+            s.shadow.bias = -0.0004;
+            s.shadow.normalBias = 0.02;
+            s.shadow.camera.near = 0.5;
+            s.shadow.camera.far = 40;
+          }
+        }
+        if (n === "plant_lot_door_light_lamp" && L.doorLamp) {
+          group.worldToLocal(o.getWorldPosition(v));
+          addLight(new THREE.PointLight(L.doorLamp.color, L.doorLamp.intensity, L.doorLamp.distance, L.doorLamp.decay), v.x, v.y, v.z);
+        }
+        if (/^plant_int_light_\d+$/.test(n) && L.troffer) {
+          group.worldToLocal(o.getWorldPosition(v));
+          addLight(new THREE.PointLight(L.troffer.color, L.troffer.intensity, L.troffer.distance, L.troffer.decay), v.x, v.y - 0.15, v.z);
+        }
+      });
+      // The corridor's failing tube: the troffer light nearest the flicker marker.
+      const fm = spaceRoot.getObjectByName("plant_int_light_flicker");
+      if (fm) {
+        group.worldToLocal(fm.getWorldPosition(v));
+        let best = null, bd = 1e9;
+        lights.forEach(function (l) {
+          if (!l.isPointLight) return;
+          const d = l.position.distanceTo(v);
+          if (d < bd) { bd = d; best = l; }
+        });
+        if (best && bd < 0.5) flicker = { light: best, base: best.intensity, t: 0, next: 0 };
+      }
+    }
+
+    function loadSky() {
+      if (!LOOKDEV || !LOOKDEV.loadHdrEquirectTexture || !renderer) return Promise.resolve();
+      return LOOKDEV.loadHdrEquirectTexture({ THREE: THREE, renderer: renderer, url: L.sky.url, hdrExposure: L.sky.hdrExposure, maxRadiance: 64 })
+        .then(function (res) {
+          const tex = res && res.texture;
+          if (!tex) return;
+          if (disposed) { tex.dispose(); return; }
+          owned.texs.add(tex);
+          if (L.sky.background === undefined) {
+            scene.background = tex;
+            scene.backgroundIntensity = L.sky.backgroundIntensity;
+          }
+          const pm = new THREE.PMREMGenerator(renderer);
+          const rt = pm.fromEquirectangular(tex);
+          pm.dispose();
+          envTarget = rt;
+          scene.environment = rt.texture;
+          scene.environmentIntensity = L.sky.environmentIntensity;
+        });
+    }
+
+    // Parked with the engine off: no lamp glows, no transmission pass for the glass.
+    function prepareCar(obj) {
+      obj.traverse(function (o) {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
+          if (/lamp|bulb|lens/.test(m.name || "") && m.emissive) m.emissiveIntensity = 0;
+          if ((m.name || "").indexOf("glass") !== -1) {
+            m.transmission = 0;
+            m.transparent = true;
+            m.opacity = Math.min(m.opacity, 0.35);
+            m.depthWrite = false;
+          }
+        });
+      });
+    }
+
+    function placePlayerCar(carScene, contract) {
+      const hood = carScene.getObjectByName("car_hood");
+      if (hood) hood.quaternion.identity();
+      ["hood_prop_rod", "hood_prop_rod_pivot"].forEach(function (n) {
+        const r = carScene.getObjectByName(n);
+        if (r) r.visible = false;
+      });
+      // The car's origin is prop_car's: reset the garage's offset and park it on the spot.
+      const prop = carScene.getObjectByName("prop_car");
+      if (prop) { prop.position.set(0, 0, 0); prop.rotation.set(0, 0, 0); }
+      const spot = contract.playerCar.pos;
+      carScene.position.set(spot[0], 0, spot[2]);
+      carScene.rotation.y = -THREE.MathUtils.degToRad(contract.playerCar.yawDeg || 0);
+      prepareCar(carScene);
+      group.add(carScene);
+      track(carScene);
+      carScene.traverse(function (o) { if (o.name && !nodes[o.name]) nodes[o.name] = o; });
+    }
+
+    // The two parked cars nearest the walk to the door: the Alder's exterior, repainted.
+    function placeAlderCopies(carScene, contract) {
+      if (!contract.parkedCars || !contract.parkedCars.length) return;
+      const door = (contract.employeeDoor && contract.employeeDoor.pos) || [0, 0, 0];
+      const start = contract.playerCar.pos;
+      const segDist = function (p) {
+        const ax = start[0], az = start[2], bx = door[0], bz = door[2];
+        const t = Math.max(0, Math.min(1, ((p[0] - ax) * (bx - ax) + (p[2] - az) * (bz - az)) / ((bx - ax) * (bx - ax) + (bz - az) * (bz - az))));
+        return Math.hypot(p[0] - (ax + t * (bx - ax)), p[2] - (az + t * (bz - az)));
+      };
+      const picks = contract.parkedCars.slice().sort(function (a, b) { return segDist(a.pos) - segDist(b.pos); }).slice(0, MAX_ALDER_COPIES);
+      const template = carScene.clone(true);
+      CAR_EXTERIOR_DROP.forEach(function (n) {
+        let x = template.getObjectByName(n);
+        while (x) { x.parent.remove(x); x = template.getObjectByName(n); }
+      });
+      const parked = new THREE.Group();
+      parked.name = "plant_lot_alder_copies";
+      picks.forEach(function (c) {
+        const car = template.clone(true);
+        car.traverse(function (o) {
+          if (!o.isMesh) return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          const next = mats.map(function (m) {
+            if (m.name !== "gw_car_paint") return m;
+            const p = m.clone();
+            p.color = new THREE.Color(c.paint).convertSRGBToLinear().multiplyScalar(2.2);
+            owned.mats.add(p);
+            return p;
+          });
+          o.material = next.length === 1 ? next[0] : next;
+        });
+        car.position.set(c.pos[0], 0, c.pos[2]);
+        car.rotation.y = -THREE.MathUtils.degToRad(c.yawDeg);
+        parked.add(car);
+      });
+      prepareCar(parked);
+      if (PERF && PERF.mergeStaticSceneGroups) PERF.mergeStaticSceneGroups(parked, { THREE: THREE, trackGeo: function (g) { owned.geos.add(g); } });
+      group.add(parked);
+    }
+
+    function worldSpawn(contract) {
+      const n = nodes[def.spawnNode];
+      if (!n) return { x: def.origin[0], z: def.origin[1] + 2, yaw: 0, pitch: 0 };
+      const p = n.getWorldPosition(new THREE.Vector3());
+      const q = n.getWorldQuaternion(new THREE.Quaternion());
+      const f = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+      return { x: p.x, z: p.z, yaw: Math.atan2(-f.x, -f.z), pitch: 0 };
+    }
+
+    const handle = {
+      spaceId: spaceId,
+      root: group,
+      lighting: lightKey,
+      nodes: nodes,
+      collision: null,
+      spawn: null,
+      contract: null,
+      // Plant-frame point to world (proofs and fixed shots use the plant frame).
+      toWorld: function (x, z) { return { x: x + def.origin[0], z: z + def.origin[1] }; },
+      update: function (dt) {
+        if (!flicker || disposed) return;
+        // A failing T8: steady for a few seconds, then a short burst of dips.
+        flicker.t += dt;
+        if (flicker.t > flicker.next) {
+          const burst = flicker.t - flicker.next;
+          flicker.light.intensity = flicker.base * (Math.sin(burst * 61) > 0.2 ? 0.25 : 1.0);
+          if (burst > 0.45) { flicker.next = flicker.t + 2.5 + Math.random() * 5; flicker.light.intensity = flicker.base; }
+        }
+      },
+      dispose: function () {
+        if (disposed) return;
+        disposed = true;
+        lights.forEach(function (l) { if (l.shadow && l.shadow.map) l.shadow.map.dispose(); if (l.dispose) l.dispose(); });
+        scene.remove(group);
+        owned.geos.forEach(function (g) { g.dispose(); });
+        owned.mats.forEach(function (m) { m.dispose(); });
+        owned.texs.forEach(function (t) { t.dispose(); });
+        if (envTarget) envTarget.dispose();
+        scene.background = saved.background;
+        scene.backgroundIntensity = saved.backgroundIntensity;
+        scene.environment = saved.environment;
+        scene.environmentIntensity = saved.environmentIntensity;
+        scene.fog = saved.fog;
+        hidden.forEach(function (c) { c.visible = true; });
+        if (camera && saved.far !== null) {
+          camera.far = saved.far;
+          camera.updateProjectionMatrix();
+        }
+        if (opts.markShadowsDirty) opts.markShadowsDirty();
+      }
+    };
+
+    return Promise.all([fetchJson(def.contract), loadGlb(def.glb), fetchJson(def.collision), loadSky()])
+      .then(function (res) {
+        if (disposed) return handle;
+        const contract = res[0];
+        const spaceRoot = res[1].scene;
+        handle.contract = contract;
+        handle.collision = shiftCollision(res[2], def.origin[0], def.origin[1]);
+        prepareMaterials(spaceRoot);
+        // Everything but the doors (hinge Empties carry an open angle) is static: batch it by material.
+        spaceRoot.traverse(function (o) {
+          const u = o.userData || {};
+          if (u.openDeg !== undefined || u.openYawDeg !== undefined) u.noMerge = true;
+        });
+        if (PERF && PERF.mergeStaticSceneGroups) PERF.mergeStaticSceneGroups(spaceRoot, { THREE: THREE, keepNames: true, trackGeo: function (g) { owned.geos.add(g); } });
+        group.add(spaceRoot);
+        track(spaceRoot);
+        group.updateMatrixWorld(true);
+        spaceRoot.traverse(function (o) { if (o.name) nodes[o.name] = o; });
+        buildLights(spaceRoot);
+        handle.spawn = worldSpawn(contract);
+        if (!def.car) return handle;
+        return loadGlb(CAR_GLB).then(function (car) {
+          if (disposed) return handle;
+          placePlayerCar(car.scene, contract);
+          placeAlderCopies(car.scene, contract);
+          group.updateMatrixWorld(true);
+          return handle;
+        });
+      })
+      .then(function () {
+        if (!disposed && scene.userData) scene.userData.__depthPrePassDirty = true;
+        if (opts.markShadowsDirty) opts.markShadowsDirty();
+        return handle;
+      }, function (e) {
+        handle.dispose();
+        throw e;
+      });
+  }
+
+  return { SPACES: SPACES, LIGHTING: LIGHTING, mount: mount };
+});

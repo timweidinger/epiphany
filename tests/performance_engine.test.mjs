@@ -827,3 +827,54 @@ test("Path tracer texture array stays under the browser's 1 GiB allocation limit
   const lookdevSrc = fs.readFileSync(path.join(ROOT, "epiphany_lookdev.js"), "utf8");
   assert.match(lookdevSrc, /pt\.textureSize\.set\(layerSize, layerSize\);\s*\n\s*const t0[^\n]*\n\s*await withUpstreamPtWarnFilterAsync\(function \(\) \{\s*\n\s*return pt\.setScene/, "the layer size must be set right before setScene");
 });
+
+test("createSpaceLoader loads a prologue space behind its gate and fetches the next spaces ahead by phase", async () => {
+  const fetched = [];
+  const fakeFetch = function (url) {
+    fetched.push(url);
+    const data = new Uint8Array(url.length * 1000);
+    const half = data.byteLength / 2;
+    let step = 0;
+    const body = { getReader: function () { return { read: function () {
+      step++;
+      if (step === 1) return Promise.resolve({ done: false, value: data.subarray(0, half) });
+      if (step === 2) return Promise.resolve({ done: false, value: data.subarray(half) });
+      return Promise.resolve({ done: true });
+    } }; } };
+    return Promise.resolve({ ok: true, body: body, headers: { get: function () { return null; } } });
+  };
+  const cache = PERF.createAssetPreloadCache({ fetch: fakeFetch });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const loader = PERF.createSpaceLoader({
+    cache: cache,
+    isAvailable: (url) => url !== "assets/unshipped.glb",
+    spaces: {
+      lot: { files: ["assets/lot.glb", "assets/car.glb", "assets/unshipped.glb"] },
+      interior: { files: ["assets/interior.glb"] },
+      garage: { files: ["assets/car.glb", "assets/garage.glb"] }
+    },
+    phases: { lot: { space: "lot", prefetch: ["interior"] }, drive: { prefetch: ["garage"] } }
+  });
+  assert.deepEqual(loader.filesFor("lot"), ["assets/lot.glb", "assets/car.glb"], "a file this build does not ship is skipped");
+
+  // The gate waits for the space's files and the bar follows the streamed bytes
+  const { log } = stubSpace();
+  const boot = { set: function (step, frac, label, status) { if (status) log.status = status; }, show: function () {}, lift: function () {} };
+  const gate = loader.enter("lot", { boot: boot, gpuPrep: () => true, getLook: () => ({ yaw: 0, pitch: 0 }), setLook: () => {} });
+  assert.equal(gate.tick(16), false, "the lot does not render while its files download");
+  assert.equal(loader.onPhase("lot"), "lot");
+  assert.equal(loader.onPhase("lot"), null, "a phase acts once");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(gate.tick(32), true, "files in, the lot is prepared behind the title");
+  const lotMb = (("assets/lot.glb".length + "assets/car.glb".length) * 1000 / 1048576).toFixed(1);
+  assert.equal(gate.bytesLabel().text, lotMb + " of " + lotMb + " MB", "streamed bytes count without a Content-Length");
+  assert.ok(fetched.includes("assets/interior.glb"), "the interior downloads once the lot is in");
+  assert.ok(!fetched.includes("assets/garage.glb"), "the garage waits for the drive");
+  assert.equal(fetched.filter((u) => u === "assets/lot.glb").length, 1, "the gate and the prefetch share one download");
+
+  loader.onPhase("drive");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.ok(fetched.includes("assets/garage.glb"), "the garage downloads during the drive");
+  assert.equal(fetched.filter((u) => u === "assets/car.glb").length, 1, "the car from the lot is reused for the garage");
+  assert.deepEqual(loader.getStats().prefetched, ["lot", "interior", "garage"]);
+});
