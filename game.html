@@ -1511,7 +1511,7 @@ window.EPI_BOOT = (function () {
   "use strict";
   // The external scripts below, in order. tests/performance_engine.test.mjs keeps this list in step with the tags.
   // The later-act scripts in #laterActScripts join it through addCodeFiles when those acts are unlocked.
-  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js"];
+  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js", "prologue_standins.js"];
   const WEIGHTS = { code: 0.25, models: 0.55, gpu: 0.12, frames: 0.08 };
   const frac = { code: 0, models: 0, gpu: 0, frames: 0 };
   const label = { code: "", models: "", gpu: "", frames: "" };
@@ -1965,6 +1965,7 @@ window.EPI_BOOT = (function () {
 <script src="assembly_verbs.js"></script>
 <script src="epiphany_hud.js"></script>
 <script src="garage_world.js"></script>
+<script src="prologue_standins.js"></script>
 
 <script>
 (function () {
@@ -2021,6 +2022,17 @@ window.EPI_BOOT = (function () {
   // ===================== Audio Engine (ElevenLabs MP3 via WebAudio Buffer Cache + Mechanical Foley Fallback) =====================
   const AudioMgr = (function () {
     const manifestAudio = new Set((ASSET_MANIFEST && ASSET_MANIFEST.audio) || []);
+    // Clip lengths from audio/index.json, so a muted line lasts as long as its recording.
+    let clipSeconds = {};
+    if (manifestAudio.size) {
+      fetch("audio/index.json")
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (idx) {
+          const clips = (idx && (idx.clips || idx)) || {};
+          Object.keys(clips).forEach(function (k) { if (clips[k] && clips[k].durationSec) clipSeconds[k] = clips[k].durationSec; });
+        })
+        .catch(function () {});
+    }
     const bufferCache = new Map();
     const pendingLoads = new Map();
     let ctx = null;
@@ -2033,6 +2045,7 @@ window.EPI_BOOT = (function () {
     let activeVoiceToken = 0;
     // A "line" is the narrator or a phone voice; a "thought" is the player's inner voice (p_*).
     let voiceKind = null;
+    let thoughtKey = null;
     let lineBusyUntil = 0;
     let pendingThought = null;
     const THOUGHT_WAIT_IDS = new Set(["p_six_weeks", "p_wait_a_second", "p_still_works", "p_eureka_82", "p_it_works"]);
@@ -2265,13 +2278,25 @@ window.EPI_BOOT = (function () {
       voiceSource = null;
       voiceKind = null;
       if (wasLine && kind === "line") window.dispatchEvent(new CustomEvent("epiphany:voice-ended"));
+      if (kind === "thought" && thoughtKey) {
+        const key = thoughtKey;
+        thoughtKey = null;
+        window.dispatchEvent(new CustomEvent("epiphany:thought-ended", { detail: { key: key } }));
+      }
+    }
+
+    // A thought cut off by the next clip still reports its end, so nothing waiting on it stalls.
+    function endThoughtIfPlaying() {
+      if (voiceKind === "thought") endVoice("thought");
     }
 
     function startVoiceClip(key, kind, onMissing) {
       const p = audioPath(key);
+      endThoughtIfPlaying();
       stopNode(voiceSource);
       voiceSource = null;
       voiceKind = kind;
+      if (kind === "thought") thoughtKey = key;
       const token = ++activeVoiceToken;
       if (!p) { onMissing(); return; }
       loadBuffer(p).then(function (buf) {
@@ -2301,8 +2326,26 @@ window.EPI_BOOT = (function () {
       showSubtitle(speaker, text);
       cancelPendingThought();
       lineBusyUntil = GameTime.now() + Math.max(4, String(text || "").length * 0.065);
-      if (muted) return;
+      if (muted) { startMutedClip(key, text, "line"); return; }
       startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); });
+    }
+
+    // While muted a line or thought still takes its recorded length: the subtitle stays that
+    // long and epiphany:voice-ended (or epiphany:thought-ended) fires at the end, so scenes
+    // chained on it keep going.
+    function startMutedClip(key, text, kind) {
+      const seconds = clipSeconds[key] || Math.max(kind === "line" ? 4 : 1.5, String(text || "").length * 0.065);
+      endThoughtIfPlaying();
+      stopNode(voiceSource);
+      voiceSource = null;
+      voiceKind = kind;
+      if (kind === "thought") thoughtKey = key;
+      const token = ++activeVoiceToken;
+      if (kind === "line") lineBusyUntil = GameTime.now() + seconds;
+      holdSubtitle(seconds * 1000 + 600);
+      GameTime.after(seconds, function () {
+        if (token === activeVoiceToken && voiceKind === kind) endVoice(kind);
+      });
     }
 
     function lineBusy() {
@@ -2446,7 +2489,7 @@ window.EPI_BOOT = (function () {
         voiceLog.push(key);
         if (voiceLog.length > 40) voiceLog.shift();
         if (text) showSubtitle("", text);
-        if (muted) return;
+        if (muted) { startMutedClip(key, text, "thought"); return; }
         startVoiceClip(key, "thought", function () { if (voiceKind === "thought") endVoice("thought"); });
       }
       cancelPendingThought();
@@ -3458,6 +3501,14 @@ window.EPI_BOOT = (function () {
     if (!dynoReflections || !glbGarageLoaded || !glbDynoFluid) return;
     if (window.EPIPHANY_GARAGE_WORLD && !glbGarageShellLoaded) return;
     return dynoReflections.captureWhenReady(glbDynoFluid);
+  }
+  const carReflections = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.createCarReflections({ THREE: THREE, renderer: renderer, scene: scene }) : null;
+  let glbGarageCarRoot = null;
+  // The car's glass, mirrors and chrome reflect the finished room: captured once the shell and the car are both in,
+  // and again after each lighting change.
+  function scheduleCarReflections() {
+    if (!carReflections || !glbGarageCarRoot || !glbGarageShellLoaded) return;
+    return carReflections.captureWhenReady(glbGarageCarRoot);
   }
 
   // ===================== Custom GLSL Volumetric Light Shafts & Atmospheric FX (Root Scene!) =====================
@@ -5814,8 +5865,11 @@ window.EPI_BOOT = (function () {
           glbGarageShellLoaded = true;
           if (garageLighting) garageLighting.attachShell(gltf.scene);
           scheduleDynoReflections();
+          scheduleCarReflections();
         } else {
           glbGarageCarLoaded = true;
+          glbGarageCarRoot = gltf.scene;
+          scheduleCarReflections();
         }
         garageAssetDone(part);
       }, trackGarageModelBytes(file), function (err) {
@@ -7285,6 +7339,7 @@ window.EPI_BOOT = (function () {
     }
     if (garageLighting) garageLighting.apply(isMorning);
     scheduleDynoReflections();
+    scheduleCarReflections();
   }
 
   let sleepRevealPending = false;
@@ -9112,9 +9167,10 @@ window.EPI_BOOT = (function () {
     }
   }
 
-  // First-person hands, only with ?hands=1 (under review, not shown to players). Without the flag nothing loads.
+  // First-person hands, off unless localStorage.epiphany_dev_hands is "1" (under review). Without it nothing loads.
   let fpHands = null;
-  if (window.EPIPHANY_FP_HANDS && window.EPIPHANY_FP_HANDS.flagOn() && THREE.GLTFLoader) {
+  const FP_HANDS_ON = (function () { try { return localStorage.getItem("epiphany_dev_hands") === "1"; } catch (_) { return false; } })();
+  if (FP_HANDS_ON && window.EPIPHANY_FP_HANDS && THREE.GLTFLoader) {
     const loader = new THREE.GLTFLoader();
     if (THREE.DRACOLoader) {
       const draco = new THREE.DRACOLoader();
@@ -9220,6 +9276,8 @@ window.EPI_BOOT = (function () {
         }
       };
     },
+    // The garage scene and three.js, for proof scripts that mount stand-in spaces into the game's scene.
+    getScene: function () { return { scene: scene, THREE: THREE }; },
     // Lists scene objects whose name matches a pattern, with real visibility and world bounds.
     findObjects: function (pattern) {
       const re = new RegExp(pattern, "i");
