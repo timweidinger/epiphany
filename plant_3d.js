@@ -19,6 +19,7 @@
       glb: "assets/plant_lot.glb",
       contract: "assets/plant_lot.json",
       collision: "assets/plant_lot_collision.json",
+      collisionMorning: "assets/plant_lot_collision_morning.json",
       origin: [1000, 0],
       far: 420,
       car: true,
@@ -41,7 +42,7 @@
   const CAR_GLB = "assets/garage_car.glb";
   const CAR_EXTERIOR_DROP = ["car_interior", "car_engine_bay", "hood_prop_rod", "car_bay_core_support", "car_bay_cowl",
     "car_bay_strut_tower_l", "car_bay_strut_tower_r", "car_intake", "car_subframe", "car_exhaust", "car_underbody"];
-  const MAX_ALDER_COPIES = 2;
+  const CARS_GLB = "assets/plant_cars.glb";
 
   // Lighting keys. Intensities are in candela (three.js physical units) and chosen against the game's grade.
   // night: 5:41 AM in mid-October, full dark; HPS sodium poles and wall packs only, under a black-blue sky.
@@ -92,6 +93,7 @@
     const out = Object.assign({}, data, { x0: data.x0 + ox, z0: data.z0 + oz });
     const box = function (b) { return [b[0] + ox, b[1] + oz, b[2] + ox, b[3] + oz]; };
     if (Array.isArray(data.room)) out.room = box(data.room);
+    else if (data.room && data.room.x) out.room = { x: [data.room.x[0] + ox, data.room.x[1] + ox], z: [data.room.z[0] + oz, data.room.z[1] + oz] };
     out.footprints = {};
     Object.keys(data.footprints || {}).forEach(function (k) { out.footprints[k] = box(data.footprints[k]); });
     return out;
@@ -309,7 +311,9 @@
         o.receiveShadow = true;
         (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
           if (/lamp|bulb|lens/.test(m.name || "") && m.emissive) m.emissiveIntensity = 0;
-          if ((m.name || "").indexOf("glass") !== -1) {
+          // The player's car and its repainted copies have cabins to see into; the period cars have none, so their
+          // glass stays opaque (dark and glossy).
+          if ((m.name || "").indexOf("glass") !== -1 && m.name !== "pc_glass") {
             m.transmission = 0;
             m.transparent = true;
             m.opacity = Math.min(m.opacity, 0.35);
@@ -338,40 +342,70 @@
       carScene.traverse(function (o) { if (o.name && !nodes[o.name]) nodes[o.name] = o; });
     }
 
-    // The two parked cars nearest the walk to the door: the Alder's exterior, repainted.
-    function placeAlderCopies(carScene, contract) {
-      if (!contract.parkedCars || !contract.parkedCars.length) return;
-      const door = (contract.employeeDoor && contract.employeeDoor.pos) || [0, 0, 0];
-      const start = contract.playerCar.pos;
-      const segDist = function (p) {
-        const ax = start[0], az = start[2], bx = door[0], bz = door[2];
-        const t = Math.max(0, Math.min(1, ((p[0] - ax) * (bx - ax) + (p[2] - az) * (bz - az)) / ((bx - ax) * (bx - ax) + (bz - az) * (bz - az))));
-        return Math.hypot(p[0] - (ax + t * (bx - ax)), p[2] - (az + t * (bz - az)));
-      };
-      const picks = contract.parkedCars.slice().sort(function (a, b) { return segDist(a.pos) - segDist(b.pos); }).slice(0, MAX_ALDER_COPIES);
+    // A copy of a background car's mesh with its paint written into the vertex colors (the paint materials are
+    // white), so every car still merges into one draw per material.
+    function paintedGeometry(geo, rgb) {
+      const g = geo.clone();
+      const src = g.getAttribute("color");
+      if (!src) return g;
+      const it = src.itemSize, arr = new Float32Array(src.count * it);
+      for (let i = 0; i < src.count; i++) {
+        arr[i * it] = src.getX(i) * rgb.r;
+        arr[i * it + 1] = src.getY(i) * rgb.g;
+        arr[i * it + 2] = src.getZ(i) * rgb.b;
+        if (it === 4) arr[i * it + 3] = 1;
+      }
+      g.setAttribute("color", new THREE.BufferAttribute(arr, it));
+      owned.geos.add(g);
+      return g;
+    }
+
+    // The parked cars present at this time of day: "alder" ones are the player's car exterior, repainted (at most
+    // two, nearest the walk); the rest are the period cars of plant_cars.glb (pc_<class>).
+    function placeParked(carScene, variantsScene, contract) {
+      const set = lightKey === "morning" ? "morning" : "night";
+      const cars = (contract.parkedCars || []).filter(function (c) { return !c.sets || c.sets.indexOf(set) !== -1; });
       const template = carScene.clone(true);
       CAR_EXTERIOR_DROP.forEach(function (n) {
         let x = template.getObjectByName(n);
         while (x) { x.parent.remove(x); x = template.getObjectByName(n); }
       });
+      template.position.set(0, 0, 0);
+      template.rotation.set(0, 0, 0);
       const parked = new THREE.Group();
-      parked.name = "plant_lot_alder_copies";
-      picks.forEach(function (c) {
-        const car = template.clone(true);
-        car.traverse(function (o) {
-          if (!o.isMesh) return;
-          const mats = Array.isArray(o.material) ? o.material : [o.material];
-          const next = mats.map(function (m) {
-            if (m.name !== "gw_car_paint") return m;
-            const p = m.clone();
-            p.color = new THREE.Color(c.paint).convertSRGBToLinear().multiplyScalar(2.2);
-            owned.mats.add(p);
-            return p;
+      parked.name = "plant_lot_parked";
+      cars.forEach(function (c) {
+        let car = null;
+        if (c.class === "alder") {
+          car = template.clone(true);
+          car.traverse(function (o) {
+            if (!o.isMesh) return;
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            const next = mats.map(function (m) {
+              if (m.name !== "gw_car_paint") return m;
+              const p = m.clone();
+              p.color = new THREE.Color(c.paint).convertSRGBToLinear().multiplyScalar(2.2);
+              owned.mats.add(p);
+              return p;
+            });
+            o.material = next.length === 1 ? next[0] : next;
           });
-          o.material = next.length === 1 ? next[0] : next;
-        });
+        } else if (variantsScene) {
+          const src = variantsScene.getObjectByName("pc_" + c.class);
+          if (!src) return;
+          car = src.clone(true);
+          const body = new THREE.Color(c.paint).convertSRGBToLinear();
+          const door = new THREE.Color(c.panelPaint || c.paint).convertSRGBToLinear();
+          car.traverse(function (o) {
+            if (!o.isMesh) return;
+            const m = Array.isArray(o.material) ? o.material[0] : o.material;
+            if (!m || m.name !== "pc_paint") return;
+            o.geometry = paintedGeometry(o.geometry, /_panel$/.test(o.name) ? door : body);
+          });
+        }
+        if (!car) return;
         car.position.set(c.pos[0], 0, c.pos[2]);
-        car.rotation.y = -THREE.MathUtils.degToRad(c.yawDeg);
+        car.rotation.y = THREE.MathUtils.degToRad(c.yawDeg);
         parked.add(car);
       });
       prepareCar(parked);
@@ -431,7 +465,8 @@
       }
     };
 
-    return Promise.all([fetchJson(def.contract), loadGlb(def.glb), fetchJson(def.collision), loadSky()])
+    const collisionUrl = lightKey === "morning" && def.collisionMorning ? def.collisionMorning : def.collision;
+    return Promise.all([fetchJson(def.contract), loadGlb(def.glb), fetchJson(collisionUrl), loadSky()])
       .then(function (res) {
         if (disposed) return handle;
         const contract = res[0];
@@ -452,10 +487,12 @@
         buildLights(spaceRoot);
         handle.spawn = worldSpawn(contract);
         if (!def.car) return handle;
-        return loadGlb(CAR_GLB).then(function (car) {
+        return Promise.all([loadGlb(CAR_GLB), loadGlb(CARS_GLB).catch(function () { return null; })]).then(function (r) {
+          const car = r[0], variants = r[1];
           if (disposed) return handle;
+          if (variants) track(variants.scene);
           placePlayerCar(car.scene, contract);
-          placeAlderCopies(car.scene, contract);
+          placeParked(car.scene, variants ? variants.scene : null, contract);
           group.updateMatrixWorld(true);
           return handle;
         });

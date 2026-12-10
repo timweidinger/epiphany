@@ -3123,6 +3123,9 @@
 
   function configureMaterialForPathTracing(THREE, mat) {
     if (!THREE || !mat) return null;
+    // A material may carry its own path-traced stand-in (for example car paint without the micro-swirl clear-coat
+    // normal map, which the path tracer samples unfiltered and turns into speckle). Cloned, since the clone is disposed.
+    if (mat.userData && mat.userData.pathTracerMaterial) return mat.userData.pathTracerMaterial.clone();
     const nm = (mat.name || "").toLowerCase();
 
     if (nm.indexOf("borosilicate_inner") !== -1) {
