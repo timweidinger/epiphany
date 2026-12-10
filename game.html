@@ -859,6 +859,9 @@ body.fpPaused #fpLookHint { display: none !important; }
 #fpSettings .fpVal { min-width: 34px; text-align: right; font: 700 12px/1 var(--font-mono); color: var(--epi-brass-hi, var(--amber-hi)); font-variant-numeric: tabular-nums; }
 #fpSettings .fpSens { display: flex; align-items: center; gap: 8px; }
 #fpSettings .fpKeys { margin: 10px 0 12px; font: 500 11px/1.5 var(--font-mono); color: var(--ink-dim); }
+#fpSettings .fpKeysTouch { display: none; }
+/* While the panel is up the game is paused: its subtitle waits underneath instead of showing through. */
+body.fpPaused #subtitleBar, body.fpSettingsOpen #subtitleBar { visibility: hidden; }
 #fpSettings .fpResume {
   width: 100%;
   padding: 8px 12px;
@@ -873,7 +876,10 @@ body.fpPaused #fpLookHint { display: none !important; }
 /* Touch players open this panel from the HUD menu: 44 px targets. */
 @media (pointer: coarse) {
   #fpSettings .fpRow, #fpSettings .fpResume { min-height: 44px; }
+  #fpSettings .fpKeysDesk { display: none; }
+  #fpSettings .fpKeysTouch { display: block; }
 }
+#fpSettings { max-height: calc(100vh - 24px); overflow-y: auto; }
 
 /* Title Resume Saved Run Card */
 #resumeRunBanner {
@@ -1564,13 +1570,14 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 <!-- First-person settings (shown by fp_controls.js through body.fpPaused) -->
 <div id="fpSettings" role="dialog" aria-label="Controls settings">
   <h2>Paused</h2>
-  <label class="fpRow" for="fpSensitivity">Mouse sensitivity
+  <label class="fpRow" for="fpSensitivity">Look sensitivity
     <span class="fpSens"><input id="fpSensitivity" type="range" min="0.2" max="4" step="0.05"><span class="fpVal" id="fpSensitivityVal">1.00</span></span>
   </label>
-  <label class="fpRow" for="fpInvertY">Invert mouse Y <input id="fpInvertY" type="checkbox"></label>
+  <label class="fpRow" for="fpInvertY">Invert up and down <input id="fpInvertY" type="checkbox"></label>
   <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
   <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
-  <div class="fpKeys"><div>WASD to move, mouse to look</div><div>E to use, C to crouch</div><div>Esc to pause, click the garage to resume</div></div>
+  <div class="fpKeys fpKeysDesk"><div>WASD to move, mouse to look</div><div>E to use, C to crouch</div><div>Esc to pause, click the garage to resume</div></div>
+    <div class="fpKeys fpKeysTouch"><div>Drag to look, pad to walk</div><div>Tap to use</div></div>
   <button class="fpResume" id="fpResume" type="button">Resume</button>
 </div>
 
