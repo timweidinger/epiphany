@@ -4602,9 +4602,12 @@ window.EPI_BOOT = (function () {
   const wrenchAlignQ = new THREE.Quaternion();
   const _wrQ = new THREE.Quaternion();
   const _wrV = new THREE.Vector3();
-  // Lying on the bench on its side: handle along +X, the hex bit pointing back toward the wall.
+  // Lying on the bench on its side: handle along +X, the hex bit pointing back toward the wall. It rests on the
+  // socket (r 11 mm) and the grip's far end (r 7.5 mm, 0.20 m out), so the handle slopes down to the grip
+  // instead of floating level above the mat. Local +Z points down here, so a turn about local X lowers the grip.
   const WRENCH_REST_Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-    new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)));
+    new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)))
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.atan2(0.011 - 0.0075, 0.20)));
   const WRENCH_REST_LIFT = 0.011; // socket radius: the origin sits this far above the bench
 
   function benchTopY() { return ASSEMBLY_CENTER.y - VISE_BASE - 0.054; }

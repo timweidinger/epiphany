@@ -1,5 +1,5 @@
 // Path-traced still with the denoiser on and off, same pose and samples, for edge checks.
-// Usage: SHOT='[[px,py,pz],[lx,ly,lz]]' [W=1280 H=854] [SAMPLES=96] node tools/proofs/pt_denoise_ab.mjs <distDir> <outPrefix>
+// CLAMP=0 turns the per-sample clamp off. Usage: SHOT='[[px,py,pz],[lx,ly,lz]]' [W=1280 H=854] [SAMPLES=96] node tools/proofs/pt_denoise_ab.mjs <distDir> <outPrefix>
 import { launch, frames, startGarage } from "./clarity_lib.mjs";
 const [dist, out] = process.argv.slice(2);
 const [pos, look] = JSON.parse(process.env.SHOT);
@@ -14,7 +14,7 @@ try {
   await frames(page, 45);
   await page.screenshot({ path: `${out}_raster.png`, timeout: 300000 });
   for (const dn of [true, false]) {
-    await page.evaluate(async ({ n, dn }) => { const pt = window.__epiphanyPathTracer; pt.setDenoise(dn); pt.setMaxSamples(n); await pt.enable(); await pt.renderSamples(n, { denoise: dn }); }, { n: samples, dn });
+    await page.evaluate(async ({ n, dn, clampOff }) => { const pt = window.__epiphanyPathTracer; pt.setDenoise(dn); if (clampOff && pt.setSampleClamp) { await pt.enable(); pt.setSampleClamp(false); } pt.setMaxSamples(n); await pt.enable(); await pt.renderSamples(n, { denoise: dn }); }, { n: samples, dn, clampOff: process.env.CLAMP === "0" });
     await frames(page, 2);
     await page.screenshot({ path: `${out}_pt_${dn ? "denoised" : "raw"}.png`, timeout: 300000 });
     await page.evaluate(() => window.__epiphanyPathTracer.disable());
