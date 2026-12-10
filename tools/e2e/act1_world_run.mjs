@@ -126,9 +126,15 @@ await shot("bench_1_before_shipping");
 
 // ---- Pack ----
 await api("setCameraMode", "ship");
+const packClickedAt = Date.now();
 await page.click("#btnPackShip");
-// Headless Chromium can stop delivering animation frames while idle; a screenshot forces one.
-for (let i = 0; i < 40 && !(await probe()).scene.lidClosed; i++) {
+// The lid closes over 0.8 s of real time. Right after the click it must be drawn open, never shut.
+const lidFirst = (await probe()).scene.lidClosed;
+expect(!(lidFirst && Date.now() - packClickedAt < 700), "packed", "lid drawn shut before its close animation ran");
+// Headless Chromium can stop delivering animation frames while idle; a screenshot forces one. Wait on the
+// clock, not a count of tries, so a slow machine cannot end the wait early.
+const lidWaitStart = Date.now();
+while (Date.now() - lidWaitStart < 60000 && !(await probe()).scene.lidClosed) {
   await page.screenshot({ timeout: 180000 });
   await page.waitForTimeout(100);
 }

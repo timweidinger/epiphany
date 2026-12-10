@@ -1719,7 +1719,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       <button class="navBtn" id="navConsole" type="button">Factory [Tab]</button>
       <button class="navBtn" id="navAct2" type="button">Act 2: Crew &amp; Funding</button>
       <button class="navBtn" id="navFactoryFloor" type="button">Act 3+ Factory Floor</button>
-      <button class="navBtn savePill" id="navSave" type="button" title="Save, Resume &amp; Career Milestones [F5]">Save [F5]</button>
+      <button class="navBtn savePill" id="navSave" type="button" title="Save, Resume &amp; Career Milestones">Save</button>
       <button class="navBtn ptPill" id="navPathTrace" type="button" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>
       <button class="navBtn" id="navMute" type="button" title="Toggle Audio">SFX On</button>
     </div>
@@ -2631,14 +2631,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   });
 
   window.addEventListener("keydown", function (e) {
-    if (e.key === "F5" && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-      if (state && state.phase !== "title") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        toggleSaveDrawer();
-      }
-      return;
-    }
     if (saveDrawerOpen) {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -5646,6 +5638,13 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (!shipPackAnim) {
       shipLidPivot.rotation.x = sealed ? 0.0 : -1.65;
       sealedLidPivot.rotation.x = 0.0;
+    } else {
+      // Mid-close: pose the lid where the close animation has it. Without this the sealed lid is drawn shut
+      // for the first frame after packing, then jumps open and closes again.
+      const lidT = Math.min(1, (performance.now() - shipPackAnimStartMs) / 800);
+      const lidK = lidT * lidT * (3 - 2 * lidT);
+      shipLidPivot.rotation.x = -1.65 * (1 - lidK);
+      sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
     }
     if (sealed) {
       const boxObj = glbBox ? glbShipBox : shipGroup;
