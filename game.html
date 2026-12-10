@@ -4216,6 +4216,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   const VERB_LIB = window.EPIPHANY_VERBS || null;
   let handsOn = null;
   let handsOnFocusAmt = 0;
+  let handsOnYawBefore = null; // the player's own view angle before the camera turned to a hole; it goes back after
   const handsOnFocusPoint = new THREE.Vector3();
   let handsOnPointerId = null;
   let handsOnLastX = 0;
@@ -8042,6 +8043,14 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       const glbSpread = glbThermolockLoaded ? 1.0 : 0.0;
       // Hands-on: the camera moves in on the hole the held part is lining up with, and turns to see into it.
       const handsFocus = handsOn ? handsOn.getFocus() : null;
+      if (handsFocus && handsOnYawBefore === null) handsOnYawBefore = benchOrbitYaw;
+      if (dragging) handsOnYawBefore = null; // the player orbited: their new view is the one to keep
+      if (!handsFocus && handsOnYawBefore !== null) {
+        let back = handsOnYawBefore - benchOrbitYaw;
+        back = Math.atan2(Math.sin(back), Math.cos(back));
+        benchOrbitYaw += back * (1 - Math.exp(-dt * 1.6));
+        if (Math.abs(back) < 0.002) handsOnYawBefore = null;
+      }
       handsOnFocusAmt += ((handsFocus ? 1 : 0) - handsOnFocusAmt) * (1 - Math.exp(-dt * (handsFocus ? 3.2 : 1.6)));
       if (handsFocus) {
         if (handsOnFocusAmt < 0.05) handsOnFocusPoint.copy(handsFocus.point);

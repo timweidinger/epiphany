@@ -212,6 +212,7 @@
     let held = null;
     let knobDrag = null;
     let restingInFit = null; // the last part let go half-way into its hole: the camera stays on it
+    let restingKnob = null;  // a handle let go part-way through its travel: the camera stays on it too
     let pendingTurn = 0;
     let rayValid = false;
 
@@ -311,6 +312,7 @@
       cfg.carryParent.attach(h.object);
       const fromState = h.state;
       restingInFit = null;
+      restingKnob = null;
       h.state = "held";
       h.owned = true;
       held = {
@@ -350,7 +352,7 @@
       rayValid = true;
       const p = pick(r);
       if (!p) return false;
-      if (p.knob) { knobDrag = p.knob; emit("knobGrab", { id: p.knob.id }); return true; }
+      if (p.knob) { knobDrag = p.knob; restingKnob = null; restingInFit = null; emit("knobGrab", { id: p.knob.id }); return true; }
       grab(p.h);
       return true;
     }
@@ -436,7 +438,12 @@
     }
 
     function pointerUp() {
-      if (knobDrag) { emit("knobRelease", { id: knobDrag.id, value: knobDrag.value }); knobDrag = null; return; }
+      if (knobDrag) {
+        emit("knobRelease", { id: knobDrag.id, value: knobDrag.value });
+        restingKnob = knobDrag.value > 0 && knobDrag.value < 1 ? knobDrag : null;
+        knobDrag = null;
+        return;
+      }
       if (!held) return;
       const h = held.h;
       if (held.phase === "engaged") {
@@ -682,6 +689,11 @@
 
     // What the camera should look at: the hole the held part is lining up with.
     function getFocus() {
+      const knob = knobDrag || (!held && restingKnob && restingKnob.value < 1 && (!restingKnob.enabled || restingKnob.enabled()) ? restingKnob : null);
+      if (knob) {
+        // A handle turns in place: move in on it without swinging round (the axis given is vertical for that reason).
+        return { point: knob.center().clone(), axis: UP.clone(), fitId: knob.id, phase: "turning", a: 1 };
+      }
       if (!held && restingInFit && restingInFit.state === "fitted" && restingInFit.st) {
         const f = fits.get(restingInFit.fitId);
         fitAxisWorld(f, _axisW);
@@ -727,6 +739,7 @@
       held = null;
       knobDrag = null;
       restingInFit = null;
+      restingKnob = null;
       holdables.forEach(function (h) { h.state = "rest"; h.owned = false; h.st = null; });
     }
 
