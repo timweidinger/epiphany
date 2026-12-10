@@ -1,6 +1,7 @@
 // Proof: while the game is muted, playVoice still shows the subtitle for the clip's recorded
 // length (audio/index.json durationSec) and fires epiphany:voice-ended at its end, so scenes
-// chained on that event keep going. Also checks a queued narrator line plays after a muted one.
+// chained on that event keep going. Also checks a queued narrator line plays after a muted one,
+// and that muted thoughts fire epiphany:thought-ended so a paired thought can follow.
 //
 // Usage:
 //   bash build.sh && (cd dist && python3 -m http.server 18977 &)
@@ -47,12 +48,27 @@ await sleep(1200); R.at1_2 = await sub();
 await sleep(1500); R.at2_7 = await sub();
 await sleep(4000); R.at6_7 = await sub();
 await sleep(8000); R.at14_7 = await sub();
+// Paired thoughts while muted: "That's new." then, on its end, "Probably nothing."
+await E(() => {
+  const a = window.__EPIPHANY__.audio;
+  window.__thoughts = [];
+  window.__tt0 = performance.now();
+  window.addEventListener("epiphany:thought-ended", e => {
+    window.__thoughts.push([e.detail.key, +((performance.now() - window.__tt0) / 1000).toFixed(2)]);
+    if (e.detail.key === "p_pro_flyer") a.playThought("p_pro_nothing", "Probably nothing.");
+  });
+  a.playThought("p_pro_flyer", "That's new.");
+});
+await sleep(800); R.thoughtAt0_8 = await E(() => ({ hidden: document.getElementById("subtitleBar").classList.contains("hidden"), text: document.getElementById("subText").textContent }));
+await sleep(3500); R.thoughts = await E(() => window.__thoughts);
 R.ok = {
   daleSubtitleShown: !R.at1_2.hidden && R.at1_2.text.startsWith("Roger. Need"),
   daleEndedNear1_8s: R.at2_7.ended.length >= 1 && Math.abs(R.at2_7.ended[0] - 1.82) < 0.6,
   lindaChainedOnEvent: R.at2_7.log.includes("v_pro_linda_seat"),
   queuedNarratorPlayedAfterMutedLine: R.at14_7.log.includes("n_proto2"),
-  allFourLinesEnded: R.at14_7.ended.length >= 4
+  allFourLinesEnded: R.at14_7.ended.length >= 4,
+  mutedThoughtSubtitleShown: !R.thoughtAt0_8.hidden && R.thoughtAt0_8.text === "That's new.",
+  pairedThoughtsBothEnded: R.thoughts.length === 2 && R.thoughts[0][0] === "p_pro_flyer" && R.thoughts[1][0] === "p_pro_nothing"
 };
 console.log(JSON.stringify({ R, errors: errors.slice(0, 5) }, null, 1));
 await browser.close();
