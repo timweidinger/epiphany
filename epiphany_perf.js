@@ -1292,6 +1292,89 @@
   }
 
   // ===================== 6. Shared Draco + GLB + CPU-Asset Preload Cache =====================
+  // Frame-rate governor that steps down a ladder of quality levels (index 0 is best) when frames stay slow, and
+  // steps back up slowly. It judges the frame interval, which includes GPU time, not only main-thread work.
+  // A step down needs the median of the last 16 intervals above slowMs for dropAfterMs; a step up needs it at or
+  // below fastMs for upHoldMs. A step down soon after a step up doubles upHoldMs, so the level settles.
+  function createQualityLadderGovernor(opts) {
+    const o = opts || {};
+    const levels = Array.isArray(o.levels) && o.levels.length ? o.levels : [{}];
+    const apply = typeof o.apply === "function" ? o.apply : function () {};
+    const slowMs = typeof o.slowMs === "number" ? o.slowMs : 20.5;
+    const fastMs = typeof o.fastMs === "number" ? o.fastMs : 17.6;
+    const dropAfterMs = typeof o.dropAfterMs === "number" ? o.dropAfterMs : 400;
+    const baseUpHoldMs = typeof o.upHoldMs === "number" ? o.upHoldMs : 5000;
+    const maxUpHoldMs = typeof o.maxUpHoldMs === "number" ? o.maxUpHoldMs : 60000;
+    const ignoreAboveMs = typeof o.ignoreAboveMs === "number" ? o.ignoreAboveMs : 250;
+    const ring = new Float32Array(16);
+    const sorted = new Float32Array(16);
+    let count = 0;
+    let idx = 0;
+    let level = Math.max(0, Math.min(levels.length - 1, o.startLevel | 0));
+    let slowSince = -1;
+    let fastSince = -1;
+    let lastUpAt = -Infinity;
+    let upHoldMs = baseUpHoldMs;
+    let median = 0;
+    let changes = 0;
+    let frames = 0;
+
+    function setLevel(next, nowMs, reason) {
+      const n = Math.max(0, Math.min(levels.length - 1, next));
+      if (n === level) return false;
+      level = n;
+      changes++;
+      // The new level renders differently, so judge it on its own frames.
+      count = 0;
+      idx = 0;
+      slowSince = -1;
+      fastSince = -1;
+      apply(levels[level], level, reason || "manual");
+      return true;
+    }
+
+    function record(intervalMs, nowMs) {
+      if (!(intervalMs > 0) || intervalMs > ignoreAboveMs) return level;
+      ring[idx] = intervalMs;
+      idx = (idx + 1) % ring.length;
+      if (count < ring.length) count++;
+      frames++;
+      if (count < 8 || frames % 6 !== 0) return level;
+      for (let i = 0; i < count; i++) sorted[i] = ring[i];
+      const view = sorted.subarray(0, count);
+      view.sort();
+      median = view[count >> 1];
+      if (median > slowMs) {
+        fastSince = -1;
+        if (slowSince < 0) slowSince = nowMs;
+        if (nowMs - slowSince >= dropAfterMs && level < levels.length - 1) {
+          if (nowMs - lastUpAt < 4000) upHoldMs = Math.min(maxUpHoldMs, upHoldMs * 2);
+          setLevel(level + 1, nowMs, "slow");
+        }
+      } else if (median <= fastMs) {
+        slowSince = -1;
+        if (fastSince < 0) fastSince = nowMs;
+        if (nowMs - fastSince >= upHoldMs && level > 0) {
+          lastUpAt = nowMs;
+          setLevel(level - 1, nowMs, "fast");
+        }
+      } else {
+        slowSince = -1;
+        fastSince = -1;
+      }
+      return level;
+    }
+
+    return {
+      record: record,
+      setLevel: function (n) { return setLevel(n, 0, "manual"); },
+      getLevel: function () { return level; },
+      getStats: function () {
+        return { level: level, levels: levels.length, medianMs: Math.round(median * 10) / 10, upHoldMs: upHoldMs, changes: changes };
+      }
+    };
+  }
+
   function createAssetPreloadCache(opts) {
     const o = opts || {};
     const fetchFn = typeof o.fetch === "function"
@@ -1442,18 +1525,6 @@
   const sharedAssetCache = createAssetPreloadCache();
   telemetryRegistry.preloadCache = sharedAssetCache;
 
-  // Non-blocking background warm-up of shared Act 2 props GLB once browser is idle
-  if (typeof window !== "undefined" && typeof fetch === "function") {
-    const warmStart = function () {
-      sharedAssetCache.preloadUrl("assets/act2_props.glb");
-    };
-    if (typeof window.requestIdleCallback === "function") {
-      window.requestIdleCallback(warmStart, { timeout: 2500 });
-    } else if (typeof setTimeout === "function") {
-      setTimeout(warmStart, 1200);
-    }
-  }
-
   return {
     VERSION: PERF_VERSION,
     registerActiveScene: registerActiveScene,
@@ -1472,6 +1543,7 @@
     freezeStaticMatrices: freezeStaticMatrices,
     createShadowMapScheduler: createShadowMapScheduler,
     createAdaptivePerfGovernor: createAdaptivePerfGovernor,
+    createQualityLadderGovernor: createQualityLadderGovernor,
     createAssetPreloadCache: createAssetPreloadCache,
     sharedAssetCache: sharedAssetCache
   };
