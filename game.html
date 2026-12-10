@@ -3238,30 +3238,32 @@ body.workbenchActive #milestoneToastHost {
   glbDynoDialGlow.visible = false;
   scene.add(glbDynoDialGlow);
 
-  // 5. Physical Convection Micro-Bubbles inside the Borosilicate Dyno Sight Tube (OPAQUE glossy droplets rendered into r147 transmission pass!)
-  const DYNO_BUBBLE_COUNT = 36;
+  // 5. Physical Convection Micro-Bubbles inside the Borosilicate Dyno Sight Tube (72 multi-sized 0.6-2.2mm crystal droplets rendered into r147 transmission pass!)
+  const DYNO_BUBBLE_COUNT = 72;
   const dynoBubbleSeeds = [];
   for (let bi = 0; bi < DYNO_BUBBLE_COUNT; bi++) {
+    const clingWall = (bi % 3 === 0);
+    const szFrac = Math.pow(((bi * 0.4317 + 0.13) % 1.0), 2.15);
     dynoBubbleSeeds.push({
-      y: ((bi * 0.6180339) % 1.0) * 0.114,
-      r: 0.0273 + ((bi * 0.381966) % 1.0) * 0.00072,
+      y: ((bi * 0.6180339) % 1.0) * 0.115,
+      r: 0.02736 + ((bi * 0.381966) % 1.0) * 0.00072,
       ang: (bi * 2.399963) % (Math.PI * 2),
-      speed: 0.016 + ((bi * 0.273) % 1.0) * 0.024,
-      size: 0.00028 + ((bi * 0.431) % 1.0) * 0.00034,
-      swirl: (bi % 2 === 0 ? 1 : -1) * (1.2 + (bi % 5) * 0.4)
+      speed: clingWall ? (0.0022 + ((bi * 0.193) % 1.0) * 0.0058) : (0.010 + ((bi * 0.273) % 1.0) * 0.020),
+      size: 0.00028 + szFrac * 0.00074, // diameter 0.6mm to 2.0mm delicate crystal micro-bubbles
+      swirl: clingWall ? ((bi % 2 === 0 ? 1 : -1) * 0.16) : ((bi % 2 === 0 ? 1 : -1) * (0.85 + (bi % 5) * 0.28))
     });
   }
   const dynoBubbleGeo = new THREE.SphereGeometry(1.0, 10, 10);
   const dynoBubbleMat = new THREE.MeshPhysicalMaterial({
-    color: 0xb8fcc0,
-    emissive: 0x1ea830,
-    emissiveIntensity: 0.18,
-    roughness: 0.02,
+    color: 0x24a436,
+    emissive: 0x052c0b,
+    emissiveIntensity: 0.08,
+    roughness: 0.012,
     metalness: 0.10,
     clearcoat: 1.0,
     clearcoatRoughness: 0.01,
     reflectivity: 1.0,
-    envMapIntensity: 2.0,
+    envMapIntensity: 2.35,
     transparent: false,
     opacity: 1.0,
     depthWrite: true
@@ -4084,10 +4086,10 @@ body.workbenchActive #milestoneToastHost {
       pm.color.setHex(0x151920);
       return pm;
     }
-    if (nm.indexOf("cast_iron_vise") !== -1) {
-      mat.envMapIntensity = 0.86;
-      mat.aoMapIntensity = 0.78;
-      if (mat.normalScale) mat.normalScale.set(1.22, 1.22);
+    if (nm.indexOf("cast_iron_vise") !== -1 || nm.indexOf("bench_vice") !== -1) {
+      mat.envMapIntensity = 0.96;
+      mat.aoMapIntensity = 0.84;
+      if (mat.normalScale) mat.normalScale.set(1.20, 1.20);
       return finalize(mat);
     }
     if (nm.indexOf("braided_steel") !== -1) {
@@ -4133,10 +4135,16 @@ body.workbenchActive #milestoneToastHost {
       return finalize(mat);
     }
     if (nm.indexOf("cast_alum_engine") !== -1) {
-      // Fine sand-cast automotive engine aluminum (tamed normalScale -> silky die-cast valve cover!)
-      mat.envMapIntensity = 0.88;
-      mat.aoMapIntensity = 0.84;
-      if (mat.normalScale) mat.normalScale.set(0.42, 0.42);
+      // Crisp sand-cast automotive DOHC engine aluminum with realistic micro-pitting & oil-seepage contrast
+      mat.envMapIntensity = 0.78;
+      mat.aoMapIntensity = 0.88;
+      if (mat.normalScale) mat.normalScale.set(0.72, 0.72);
+      return finalize(mat);
+    }
+    if (nm.indexOf("radiator_alum_fins") !== -1) {
+      mat.envMapIntensity = 0.74;
+      mat.aoMapIntensity = 0.90;
+      if (mat.normalScale) mat.normalScale.set(0.88, 0.88);
       return finalize(mat);
     }
     if (nm.indexOf("caliper_lcd") !== -1) {
@@ -4236,48 +4244,99 @@ body.workbenchActive #milestoneToastHost {
       return pm;
     }
     if (nm.indexOf("dyno_fluid") !== -1) {
-      // OPAQUE Beer-Lambert emerald ethylene glycol (transmission: 0.0, transparent: false -> rendered INTO r147 transmissionRenderTarget so outer borosilicate glass refracts it cleanly!)
+      // OPAQUE Physical Beer-Lambert Volumetric Emerald Glycol (transmission: 0.0, transparent: false -> rendered INTO r147 transmissionRenderTarget so outer borosilicate glass refracts it genuinely!)
+      // Physically index-matched liquid-glass sidewall (clearcoat: 0.0, roughness: 0.34 -> ZERO double vertical specular stripe! Outer borosilicate glass owns air-glass specular!)
       const pm = toPhysical(mat, {
         transmission: 0.0,
-        roughness: 0.06,
-        metalness: 0.04,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
-        reflectivity: 1.0,
-        envMapIntensity: 1.35,
+        roughness: 0.34,
+        metalness: 0.0,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.16,
+        reflectivity: 0.14,
+        envMapIntensity: 0.32,
         transparent: false,
         opacity: 1.0
       });
       pm.side = THREE.FrontSide;
-      pm.color.setHex(pm.map ? 0xffffff : 0x169e28);
-      if (pm.emissiveMap) {
-        pm.emissive.setHex(0xffffff);
-        pm.emissiveIntensity = 0.22;
-      } else {
-        pm.emissive.setHex(0x0b5e16);
-        pm.emissiveIntensity = 0.20;
-      }
+      pm.color.setHex(pm.map ? 0xffffff : 0x0e8820);
+      pm.emissive.setHex(0x000000);
+      pm.emissiveIntensity = 0.0;
       pm.depthWrite = true;
       pm.vertexColors = false;
+      pm.customProgramCacheKey = function () { return "dyno_beer_lambert_r8_v2"; };
+      pm.onBeforeCompile = function (shader) {
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            "#include <common>",
+            "#include <common>\nvarying vec3 vFluidLocalPos;\nvarying vec3 vFluidLocalNorm;\nvarying vec3 vFluidWorldView;"
+          )
+          .replace(
+            "#include <begin_vertex>",
+            "#include <begin_vertex>\nvFluidLocalPos = position;\nvFluidLocalNorm = normalize(normal);\nvec4 blWorldPos = modelMatrix * vec4(transformed, 1.0);\nvFluidWorldView = cameraPosition - blWorldPos.xyz;"
+          );
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            "#include <common>",
+            "#include <common>\nvarying vec3 vFluidLocalPos;\nvarying vec3 vFluidLocalNorm;\nvarying vec3 vFluidWorldView;"
+          )
+          .replace(
+            "#include <emissivemap_fragment>",
+            [
+              "#include <emissivemap_fragment>",
+              "{",
+              "  float ndv = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);",
+              "  float hFrac = clamp(vFluidLocalPos.y / 0.119, 0.0, 1.0);",
+              "  float optPath = mix(3.10, 0.52, pow(ndv, 1.15));",
+              "  vec3 beerSigma = vec3(3.85, 0.68, 3.35);",
+              "  vec3 beerTrans = exp(-beerSigma * optPath);",
+              "  vec3 vLocDir = normalize(vFluidWorldView);",
+              "  vec3 refrDir = refract(-vLocDir, normalize(vFluidLocalNorm), 1.0 / 1.38);",
+              "  float denomXZ = max(dot(refrDir.xz, refrDir.xz), 0.001);",
+              "  float tHit = clamp(-dot(vFluidLocalPos.xz, refrDir.xz) / denomXZ, 0.0, 0.055);",
+              "  vec3 rayPt = vFluidLocalPos + refrDir * tHit;",
+              "  float dipH = clamp(rayPt.y / 0.119, 0.0, 1.0);",
+              "  vec2 dipCenter = vec2(0.008 - 0.015 * smoothstep(0.0, 0.68, dipH) + 0.004 * sin(dipH * 4.5), -0.002 + 0.005 * sin(dipH * 3.1));",
+              "  float dipDist = length(rayPt.xz - dipCenter);",
+              "  float dipVis = smoothstep(0.80, 0.56, dipH) * smoothstep(0.03, 0.12, dipH);",
+              "  float dipShadow = exp(-pow(dipDist / 0.0054, 2.0)) * dipVis * (0.32 + 0.68 * ndv);",
+              "  float dipEdgeGlow = exp(-pow((dipDist - 0.0062) / 0.0024, 2.0)) * dipVis * pow(ndv, 1.35);",
+              "  float botCollarShade = smoothstep(0.0, 0.045, hFrac);",
+              "  float botCaustic = exp(-pow((hFrac - 0.075) / 0.14, 2.0)) * pow(ndv, 1.20) * botCollarShade;",
+              "  float topMenShade = 1.0 - 0.34 * smoothstep(0.935, 0.998, hFrac);",
+              "  float vBacklit = mix(0.56, 1.02, pow(hFrac, 0.55));",
+              "  vec3 deepForest = vec3(0.0015, 0.026, 0.003);",
+              "  vec3 jewelCore = vec3(0.007, 0.355, 0.020);",
+              "  vec3 liquidCol = mix(deepForest, jewelCore, pow(ndv, 1.35)) * (0.48 + 0.72 * beerTrans);",
+              "  liquidCol *= vBacklit * topMenShade * (0.55 + 0.45 * botCollarShade) * (1.0 - 0.56 * dipShadow);",
+              "  liquidCol += vec3(0.008, 0.165, 0.013) * botCaustic;",
+              "  liquidCol += vec3(0.005, 0.065, 0.008) * dipEdgeGlow;",
+              "  diffuseColor.rgb = mix(diffuseColor.rgb * beerTrans * 0.38, liquidCol, 0.90);",
+              "  float coreGlow = pow(ndv, 1.65) * (0.48 + 0.52 * hFrac) * topMenShade * (1.0 - 0.62 * dipShadow);",
+              "  totalEmissiveRadiance = vec3(0.002, 0.108, 0.006) * coreGlow + vec3(0.006, 0.105, 0.008) * botCaustic;",
+              "}"
+            ].join("\n")
+          );
+      };
       return pm;
     }
     if (nm.indexOf("dyno_meniscus") !== -1) {
-      // OPAQUE glossy concave emerald meniscus (rendered into r147 transmission buffer so outer borosilicate glass refracts the capillary rim!)
+      // OPAQUE glossy concave capillary emerald meniscus (crisp wet air-liquid specular rim through borosilicate glass!)
       const pm = toPhysical(mat, {
         transmission: 0.0,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
-        roughness: 0.04,
-        metalness: 0.04,
+        clearcoatRoughness: 0.012,
+        roughness: 0.022,
+        metalness: 0.02,
         reflectivity: 1.0,
-        envMapIntensity: 1.65,
+        specularIntensity: 1.0,
+        envMapIntensity: 2.35,
         transparent: false,
         opacity: 1.0
       });
       pm.side = THREE.FrontSide;
-      pm.color.setHex(pm.map ? 0xffffff : 0x18b42c);
-      pm.emissive.setHex(0x0b5e16);
-      pm.emissiveIntensity = 0.24;
+      pm.color.setHex(pm.map ? 0xffffff : 0x0d7c1e);
+      pm.emissive.setHex(0x06380d);
+      pm.emissiveIntensity = 0.14;
       pm.depthWrite = true;
       pm.vertexColors = false;
       return pm;
@@ -4490,8 +4549,14 @@ body.workbenchActive #milestoneToastHost {
           }
           if (!lightmappedCache.has(baseMat)) {
             const lmMat = baseMat.clone();
+            const bmName = (baseMat && baseMat.name ? baseMat.name : "").toLowerCase();
+            const isBenchOrShelf = (
+              bmName.indexOf("oak_butcher") !== -1 ||
+              bmName.indexOf("worn_metal_rack") !== -1 ||
+              bmName.indexOf("slotted_steel") !== -1
+            );
             lmMat.lightMap = garageLightMapTex;
-            lmMat.lightMapIntensity = 1.38;
+            lmMat.lightMapIntensity = isBenchOrShelf ? 1.05 : 1.28;
             // Three.js shares vUv2 between aoMap and lightMap -> detach tiling aoMap so Cycles GI lightmap + COLOR_0 rule cleanly!
             lmMat.aoMap = null;
             lmMat.needsUpdate = true;

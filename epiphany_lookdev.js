@@ -24,6 +24,14 @@
         bias: 0.012,
         maxDist: 10.5
       }),
+      ssr: Object.freeze({
+        enabled: true,
+        strength: 0.16,
+        maxSteps: 18,
+        thickness: 0.10,
+        maxDist: 9.5,
+        maxRayDist: 3.2
+      }),
       dof: Object.freeze({
         enabled: true,
         focusDistance: 1.02,
@@ -58,6 +66,14 @@
         radius: 0.56,
         bias: 0.024,
         maxDist: 44.0
+      }),
+      ssr: Object.freeze({
+        enabled: true,
+        strength: 0.28,
+        maxSteps: 18,
+        thickness: 0.26,
+        maxDist: 38.0,
+        maxRayDist: 9.5
       }),
       dof: Object.freeze({
         enabled: true,
@@ -94,6 +110,14 @@
         bias: 0.022,
         maxDist: 36.0
       }),
+      ssr: Object.freeze({
+        enabled: true,
+        strength: 0.22,
+        maxSteps: 18,
+        thickness: 0.24,
+        maxDist: 32.0,
+        maxRayDist: 8.5
+      }),
       dof: Object.freeze({
         enabled: true,
         focusDistance: 3.4,
@@ -128,6 +152,14 @@
         radius: 0.34,
         bias: 0.016,
         maxDist: 22.0
+      }),
+      ssr: Object.freeze({
+        enabled: true,
+        strength: 0.24,
+        maxSteps: 18,
+        thickness: 0.14,
+        maxDist: 18.0,
+        maxRayDist: 4.5
       }),
       dof: Object.freeze({
         enabled: true,
@@ -474,9 +506,104 @@
     return PRESETS.garage;
   }
 
+  const PCSS_MARKER = "/* EPIPHANY_PCSS_R8 */";
+
+  function installPcssContactShadows(THREE) {
+    const T = THREE || (typeof globalThis !== "undefined" ? globalThis.THREE : null);
+    if (!T || !T.ShaderChunk || typeof T.ShaderChunk.shadowmap_pars_fragment !== "string") {
+      return false;
+    }
+    const chunk = T.ShaderChunk.shadowmap_pars_fragment;
+    if (T.ShaderChunk.__epiphanyPcssInstalled || chunk.indexOf(PCSS_MARKER) !== -1) {
+      T.ShaderChunk.__epiphanyPcssInstalled = true;
+      return true;
+    }
+
+    const startTag = "#elif defined( SHADOWMAP_TYPE_PCF_SOFT )";
+    const endTag = "#elif defined( SHADOWMAP_TYPE_VSM )";
+    const startIdx = chunk.indexOf(startTag);
+    const endIdx = startIdx !== -1 ? chunk.indexOf(endTag, startIdx) : -1;
+    if (startIdx === -1 || endIdx === -1) {
+      return false;
+    }
+
+    const getShadowAnchor = "float getShadow(";
+    const anchorIdx = chunk.indexOf(getShadowAnchor);
+    if (anchorIdx === -1 || anchorIdx > startIdx) {
+      return false;
+    }
+
+    const helperGlsl = [
+      PCSS_MARKER,
+      "\tfloat epiphanyPcssIgn( vec2 p ) {",
+      "\t\treturn fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) );",
+      "\t}",
+      "\t"
+    ].join("\n");
+
+    const pcssBlock = [
+      "#elif defined( SHADOWMAP_TYPE_PCF_SOFT )",
+      "\t\t\t" + PCSS_MARKER,
+      "\t\t\tvec2 texelSize = vec2( 1.0 ) / shadowMapSize;",
+      "\t\t\tfloat rotAngle = epiphanyPcssIgn( gl_FragCoord.xy ) * 6.2831853;",
+      "\t\t\tfloat radiusScale = clamp( shadowRadius, 1.0, 3.5 );",
+      "\t\t\tvec2 searchRadiusUv = texelSize * ( 4.2 + radiusScale * 2.1 );",
+      "\t\t\tfloat blockerSum = 0.0;",
+      "\t\t\tfloat numBlockers = 0.0;",
+      "\t\t\tfloat centerBlockerD = unpackRGBAToDepth( texture2D( shadowMap, clamp( shadowCoord.xy, vec2( 0.0005 ), vec2( 0.9995 ) ) ) );",
+      "\t\t\tif ( centerBlockerD < shadowCoord.z ) {",
+      "\t\t\t\tblockerSum += centerBlockerD;",
+      "\t\t\t\tnumBlockers += 1.0;",
+      "\t\t\t}",
+      "\t\t\tfor ( int i = 0; i < 8; i++ ) {",
+      "\t\t\t\tfloat fi = float( i );",
+      "\t\t\t\tfloat r = sqrt( ( fi + 0.5 ) / 8.0 );",
+      "\t\t\t\tfloat theta = fi * 2.39996323 + rotAngle;",
+      "\t\t\t\tvec2 bUv = clamp( shadowCoord.xy + vec2( cos( theta ), sin( theta ) ) * ( r * searchRadiusUv ), vec2( 0.0005 ), vec2( 0.9995 ) );",
+      "\t\t\t\tfloat sampleDepth = unpackRGBAToDepth( texture2D( shadowMap, bUv ) );",
+      "\t\t\t\tif ( sampleDepth < shadowCoord.z ) {",
+      "\t\t\t\t\tblockerSum += sampleDepth;",
+      "\t\t\t\t\tnumBlockers += 1.0;",
+      "\t\t\t\t}",
+      "\t\t\t}",
+      "\t\t\tif ( numBlockers < 0.5 ) {",
+      "\t\t\t\tshadow = 1.0;",
+      "\t\t\t} else {",
+      "\t\t\t\tfloat avgBlockerDepth = blockerSum / numBlockers;",
+      "\t\t\t\tfloat receiverDelta = max( 0.0, shadowCoord.z - avgBlockerDepth );",
+      "\t\t\t\tfloat penumbraRatio = smoothstep( 0.0015, 0.036, receiverDelta );",
+      "\t\t\t\tfloat minFilterTexels = 0.68;",
+      "\t\t\t\tfloat maxFilterTexels = min( 8.5, 3.6 + radiusScale * 1.9 );",
+      "\t\t\t\tvec2 filterRadiusUv = texelSize * mix( minFilterTexels, maxFilterTexels, penumbraRatio );",
+      "\t\t\t\tfloat pcfSum = 0.0;",
+      "\t\t\t\tfor ( int j = 0; j < 12; j++ ) {",
+      "\t\t\t\t\tfloat fj = float( j );",
+      "\t\t\t\t\tfloat r2 = sqrt( ( fj + 0.5 ) / 12.0 );",
+      "\t\t\t\t\tfloat theta2 = fj * 2.39996323 + rotAngle + 1.04719755;",
+      "\t\t\t\t\tvec2 pUv = clamp( shadowCoord.xy + vec2( cos( theta2 ), sin( theta2 ) ) * ( r2 * filterRadiusUv ), vec2( 0.0005 ), vec2( 0.9995 ) );",
+      "\t\t\t\t\tpcfSum += texture2DCompare( shadowMap, pUv, shadowCoord.z );",
+      "\t\t\t\t}",
+      "\t\t\t\tshadow = pcfSum * ( 1.0 / 12.0 );",
+      "\t\t\t}",
+      "\t\t"
+    ].join("\n");
+
+    const patched =
+      chunk.slice(0, anchorIdx) +
+      helperGlsl +
+      chunk.slice(anchorIdx, startIdx) +
+      pcssBlock +
+      chunk.slice(endIdx);
+
+    T.ShaderChunk.shadowmap_pars_fragment = patched;
+    T.ShaderChunk.__epiphanyPcssInstalled = true;
+    return true;
+  }
+
   function applyCleanShadowBias(light, size, opts) {
-    if (!light || !light.shadow) return light;
     const o = opts || {};
+    installPcssContactShadows(o.THREE || (typeof globalThis !== "undefined" ? globalThis.THREE : null));
+    if (!light || !light.shadow) return light;
     const mapDim = typeof size === "number" && size > 0 ? Math.round(size) : 2048;
     light.castShadow = true;
     if (light.shadow.mapSize && light.shadow.mapSize.set) {
@@ -971,6 +1098,208 @@
     };
   }
 
+  function createSsrShader(THREE) {
+    return {
+      uniforms: {
+        tDiffuse: { value: null },
+        tDepth: { value: null },
+        uTexelSize: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+        uDepthTexelSize: { value: new THREE.Vector2(1 / 640, 1 / 360) },
+        uCameraNear: { value: 0.05 },
+        uCameraFar: { value: 50.0 },
+        uTanHalfFov: { value: 0.53 },
+        uAspect: { value: 1.6 },
+        uViewWorldUp: { value: new THREE.Vector3(0.0, 1.0, 0.0) },
+        uStrength: { value: 0.24 },
+        uMaxSteps: { value: 18.0 },
+        uThickness: { value: 0.16 },
+        uMaxDist: { value: 24.0 },
+        uMaxRayDist: { value: 6.0 }
+      },
+      vertexShader: FULLSCREEN_VERTEX,
+      fragmentShader: [
+        "uniform sampler2D tDiffuse;",
+        "uniform sampler2D tDepth;",
+        "uniform vec2 uTexelSize;",
+        "uniform vec2 uDepthTexelSize;",
+        "uniform float uCameraNear;",
+        "uniform float uCameraFar;",
+        "uniform float uTanHalfFov;",
+        "uniform float uAspect;",
+        "uniform vec3 uViewWorldUp;",
+        "uniform float uStrength;",
+        "uniform float uMaxSteps;",
+        "uniform float uThickness;",
+        "uniform float uMaxDist;",
+        "uniform float uMaxRayDist;",
+        "varying vec2 vUv;",
+        "float linearizeDepth(float d) {",
+        "  float zNdc = d * 2.0 - 1.0;",
+        "  return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear));",
+        "}",
+        "vec2 snapDepthUv(vec2 uv) {",
+        "  vec2 cuv = clamp(uv, uDepthTexelSize * 0.5, vec2(1.0) - uDepthTexelSize * 0.5);",
+        "  return (floor(cuv / uDepthTexelSize) + 0.5) * uDepthTexelSize;",
+        "}",
+        "vec3 getViewPos(vec2 uv) {",
+        "  vec2 suv = snapDepthUv(uv);",
+        "  float z = linearizeDepth(texture2D(tDepth, suv).r);",
+        "  vec2 ndc = suv * 2.0 - 1.0;",
+        "  return vec3(ndc.x * uAspect * uTanHalfFov * z, ndc.y * uTanHalfFov * z, -z);",
+        "}",
+        "vec2 projectToUv(vec3 p) {",
+        "  float invZ = 1.0 / max(-p.z, 0.001);",
+        "  vec2 ndc = vec2(p.x / max(uAspect * uTanHalfFov, 0.001), p.y / max(uTanHalfFov, 0.001)) * invZ;",
+        "  return ndc * 0.5 + 0.5;",
+        "}",
+        "float ign(vec2 p) {",
+        "  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));",
+        "}",
+        "void main() {",
+        "  vec4 baseSample = texture2D(tDiffuse, vUv);",
+        "  if (uStrength <= 0.001) {",
+        "    gl_FragColor = baseSample;",
+        "    return;",
+        "  }",
+        "  vec2 suv = snapDepthUv(vUv);",
+        "  float rawD = texture2D(tDepth, suv).r;",
+        "  if (rawD >= 0.9994) {",
+        "    gl_FragColor = baseSample;",
+        "    return;",
+        "  }",
+        "  float centerZ = linearizeDepth(rawD);",
+        "  if (centerZ >= uMaxDist) {",
+        "    gl_FragColor = baseSample;",
+        "    return;",
+        "  }",
+        "  vec2 ndc = suv * 2.0 - 1.0;",
+        "  vec3 centerPos = vec3(ndc.x * uAspect * uTanHalfFov * centerZ, ndc.y * uTanHalfFov * centerZ, -centerZ);",
+        "  vec2 tx = uDepthTexelSize;",
+        "  vec3 pL = getViewPos(suv - vec2(tx.x, 0.0));",
+        "  vec3 pR = getViewPos(suv + vec2(tx.x, 0.0));",
+        "  vec3 pD = getViewPos(suv - vec2(0.0, tx.y));",
+        "  vec3 pU = getViewPos(suv + vec2(0.0, tx.y));",
+        "  float dzL = abs(centerPos.z - pL.z);",
+        "  float dzR = abs(pR.z - centerPos.z);",
+        "  float dzD = abs(centerPos.z - pD.z);",
+        "  float dzU = abs(pU.z - centerPos.z);",
+        "  vec3 dX = (dzR < dzL) ? (pR - centerPos) : (centerPos - pL);",
+        "  vec3 dY = (dzU < dzD) ? (pU - centerPos) : (centerPos - pD);",
+        "  vec3 normal = cross(dX, dY);",
+        "  float lenSq = dot(normal, normal);",
+        "  if (lenSq < 1e-10) {",
+        "    gl_FragColor = baseSample;",
+        "    return;",
+        "  }",
+        "  normal *= inversesqrt(lenSq);",
+        "  if (normal.z < 0.0) normal = -normal;",
+        "  float worldUpDot = dot(normal, uViewWorldUp);",
+        "  float upMask = smoothstep(0.65, 0.88, worldUpDot);",
+        "  if (upMask < 0.015) {",
+        "    gl_FragColor = baseSample;",
+        "    return;",
+        "  }",
+        "  float minStepDz = min(dzL, dzR) + min(dzD, dzU);",
+        "  float planarTol = max(centerZ * 0.045, 0.032);",
+        "  float planarMask = 1.0 - smoothstep(planarTol * 0.65, planarTol * 1.45, minStepDz);",
+        "  if (planarMask < 0.02) {",
+        "    gl_FragColor = baseSample;",
+        "    return;",
+        "  }",
+        "  vec3 viewRay = normalize(centerPos);",
+        "  vec3 viewDir = -viewRay;",
+        "  float ndotv = clamp(dot(normal, viewDir), 0.0, 1.0);",
+        "  float grazing = pow(1.0 - ndotv, 3.2);",
+        "  float fresnel = mix(0.28, 1.0, grazing);",
+        "  vec3 reflDir = normalize(reflect(viewRay, normal));",
+        "  if (dot(reflDir, normal) <= 0.01) {",
+        "    gl_FragColor = baseSample;",
+        "    return;",
+        "  }",
+        "  float dirFade = smoothstep(0.18, -0.10, reflDir.z);",
+        "  if (dirFade < 0.01) {",
+        "    gl_FragColor = baseSample;",
+        "    return;",
+        "  }",
+        "  float hdrPeak = max(baseSample.r, max(baseSample.g, baseSample.b));",
+        "  float hdrSuppress = 1.0 - smoothstep(1.25, 2.35, hdrPeak);",
+        "  if (hdrSuppress < 0.01) {",
+        "    gl_FragColor = baseSample;",
+        "    return;",
+        "  }",
+        "  vec3 rayOrigin = centerPos + normal * max(centerZ * 0.012, 0.018);",
+        "  float rayLen = min(uMaxRayDist, max(centerZ * 1.45, 1.8));",
+        "  float jitter = ign(gl_FragCoord.xy);",
+        "  float stepsF = clamp(uMaxSteps, 8.0, 20.0);",
+        "  float prevT = 0.0;",
+        "  float hitT = -1.0;",
+        "  vec2 hitUv = vec2(0.0);",
+        "  for (int i = 0; i < 20; i++) {",
+        "    float fi = float(i);",
+        "    if (fi >= stepsF) break;",
+        "    float frac = (fi + 0.35 + jitter * 0.65) / stepsF;",
+        "    float currT = rayLen * (0.26 * frac + 0.74 * frac * frac);",
+        "    vec3 samplePos = rayOrigin + reflDir * currT;",
+        "    if (samplePos.z >= -uCameraNear * 1.15) break;",
+        "    vec2 sUv = projectToUv(samplePos);",
+        "    if (sUv.x < 0.002 || sUv.x > 0.998 || sUv.y < 0.002 || sUv.y > 0.998) break;",
+        "    float rawSampleD = texture2D(tDepth, snapDepthUv(sUv)).r;",
+        "    float sceneZ = linearizeDepth(rawSampleD);",
+        "    float rayZ = -samplePos.z;",
+        "    float depthDiff = rayZ - sceneZ;",
+        "    float thickness = uThickness + sceneZ * 0.055 + (currT - prevT) * 0.65;",
+        "    if (rawSampleD < 0.9994 && depthDiff > 0.0 && depthDiff < thickness) {",
+        "      float loT = prevT;",
+        "      float hiT = currT;",
+        "      vec2 bestUv = sUv;",
+        "      for (int b = 0; b < 3; b++) {",
+        "        float midT = 0.5 * (loT + hiT);",
+        "        vec3 midPos = rayOrigin + reflDir * midT;",
+        "        vec2 midUv = projectToUv(midPos);",
+        "        float midRawD = texture2D(tDepth, snapDepthUv(midUv)).r;",
+        "        float midSceneZ = linearizeDepth(midRawD);",
+        "        float midDiff = (-midPos.z) - midSceneZ;",
+        "        if (midRawD < 0.9994 && midDiff > 0.0 && midDiff < thickness) {",
+        "          hiT = midT;",
+        "          bestUv = midUv;",
+        "        } else {",
+        "          loT = midT;",
+        "        }",
+        "      }",
+        "      hitT = hiT;",
+        "      hitUv = bestUv;",
+        "      break;",
+        "    }",
+        "    prevT = currT;",
+        "  }",
+        "  if (hitT < 0.015) {",
+        "    gl_FragColor = baseSample;",
+        "    return;",
+        "  }",
+        "  vec2 edgeDist = min(hitUv, vec2(1.0) - hitUv);",
+        "  float edgeFade = smoothstep(0.0, 0.08, min(edgeDist.x, edgeDist.y));",
+        "  if (edgeFade < 0.005) {",
+        "    gl_FragColor = baseSample;",
+        "    return;",
+        "  }",
+        "  float rayFrac = clamp(hitT / max(rayLen, 0.001), 0.0, 1.0);",
+        "  float travelFade = 1.0 - smoothstep(0.55, 1.0, rayFrac);",
+        "  float camDistFade = 1.0 - smoothstep(uMaxDist * 0.68, uMaxDist, centerZ);",
+        "  vec2 blurOff = uTexelSize * (1.25 + rayFrac * 2.75);",
+        "  vec3 reflCol = texture2D(tDiffuse, hitUv).rgb * 0.40;",
+        "  reflCol += texture2D(tDiffuse, clamp(hitUv + vec2(blurOff.x, blurOff.y), vec2(0.001), vec2(0.999))).rgb * 0.15;",
+        "  reflCol += texture2D(tDiffuse, clamp(hitUv + vec2(-blurOff.x, blurOff.y), vec2(0.001), vec2(0.999))).rgb * 0.15;",
+        "  reflCol += texture2D(tDiffuse, clamp(hitUv + vec2(blurOff.x, -blurOff.y), vec2(0.001), vec2(0.999))).rgb * 0.15;",
+        "  reflCol += texture2D(tDiffuse, clamp(hitUv + vec2(-blurOff.x, -blurOff.y), vec2(0.001), vec2(0.999))).rgb * 0.15;",
+        "  reflCol = min(reflCol, vec3(2.8));",
+        "  float reflAmount = clamp(uStrength * upMask * planarMask * hdrSuppress * fresnel * edgeFade * travelFade * camDistFade * dirFade, 0.0, 0.42);",
+        "  vec3 outCol = mix(baseSample.rgb, reflCol, reflAmount);",
+        "  gl_FragColor = vec4(outCol, baseSample.a);",
+        "}"
+      ].join("\n")
+    };
+  }
+
   function createBokehDofShader(THREE) {
     return {
       uniforms: {
@@ -1137,6 +1466,8 @@
     if (!THREE || !renderer || !scene || !camera) return null;
     if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.ShaderPass) return null;
 
+    const pcssInstalled = installPcssContactShadows(THREE);
+
     const isGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
     const hasHalfFloatMsaa = isGL2 && !!(
       renderer.extensions &&
@@ -1282,7 +1613,21 @@
     ssaoPass.uniforms.uMaxDist.value = ssaoCfg.maxDist;
     composer.addPass(ssaoPass);
 
-    // Pass 2: Real Physical 35mm Circular Bokeh Depth-of-Field
+    // Pass 2: Real-Time Raymarched Screen-Space Reflections (reuses existing half-res DepthTexture)
+    const ssrCfg = Object.assign({}, presetCfg.ssr || {}, ov.ssr || {});
+    const ssrPass = new THREE.ShaderPass(createSsrShader(THREE));
+    ssrPass.enabled = !!(supportsDepthTexture && ssrCfg.enabled !== false);
+    ssrPass.uniforms.tDepth.value = depthTexture;
+    ssrPass.uniforms.uTexelSize.value.set(1 / rtW, 1 / rtH);
+    ssrPass.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
+    ssrPass.uniforms.uStrength.value = typeof ssrCfg.strength === "number" ? ssrCfg.strength : 0.22;
+    ssrPass.uniforms.uMaxSteps.value = typeof ssrCfg.maxSteps === "number" ? ssrCfg.maxSteps : 18;
+    ssrPass.uniforms.uThickness.value = typeof ssrCfg.thickness === "number" ? ssrCfg.thickness : 0.16;
+    ssrPass.uniforms.uMaxDist.value = typeof ssrCfg.maxDist === "number" ? ssrCfg.maxDist : 24.0;
+    ssrPass.uniforms.uMaxRayDist.value = typeof ssrCfg.maxRayDist === "number" ? ssrCfg.maxRayDist : 6.0;
+    composer.addPass(ssrPass);
+
+    // Pass 3: Real Physical 35mm Circular Bokeh Depth-of-Field
     const dofCfg = Object.assign({}, presetCfg.dof, ov.dof || {});
     const dofPass = new THREE.ShaderPass(createBokehDofShader(THREE));
     dofPass.enabled = !!(supportsDepthTexture && dofCfg.enabled);
@@ -1398,11 +1743,35 @@
       dofPass.uniforms.uCameraFar.value = far;
       dofPass.uniforms.uFocusDist.value = currentFocusDist;
       dofPass.uniforms.uApertureRange.value = currentAperture;
+
+      ssrPass.uniforms.uCameraNear.value = near;
+      ssrPass.uniforms.uCameraFar.value = far;
+      ssrPass.uniforms.uTanHalfFov.value = tanHalfFov;
+      ssrPass.uniforms.uAspect.value = aspect;
+      if (typeof camera.updateMatrixWorld === "function") {
+        camera.updateMatrixWorld();
+      }
+      let upX = 0.0;
+      let upY = 1.0;
+      let upZ = 0.0;
+      const mw = camera.matrixWorld && camera.matrixWorld.elements;
+      if (mw && mw.length >= 10) {
+        const ux = mw[1];
+        const uy = mw[5];
+        const uz = mw[9];
+        const len = Math.hypot(ux, uy, uz);
+        if (len > 1e-5) {
+          upX = ux / len;
+          upY = uy / len;
+          upZ = uz / len;
+        }
+      }
+      ssrPass.uniforms.uViewWorldUp.value.set(upX, upY, upZ);
     }
 
     function renderDepthPrePass() {
       if (!depthTarget || !depthOverrideMaterial) return;
-      if (!ssaoPass.enabled && !dofPass.enabled) return;
+      if (!ssaoPass.enabled && !ssrPass.enabled && !dofPass.enabled) return;
 
       hiddenForDepth.length = 0;
       if (Array.isArray(scene.children)) {
@@ -1503,6 +1872,8 @@
         msaaSamples: msaaSamples,
         ssaoEnabled: !!ssaoPass.enabled,
         ssaoBilateralReady: !!supportsBilateralSsao,
+        ssrEnabled: !!ssrPass.enabled,
+        pcssInstalled: !!pcssInstalled,
         dofEnabled: !!dofPass.enabled,
         bloomEnabled: !!(bloomPass && bloomPass.enabled),
         depthReady: !!depthTarget,
@@ -1565,6 +1936,7 @@
     function setEnabled(flags) {
       if (!flags) return;
       if (typeof flags.ssao === "boolean") ssaoPass.enabled = !!(supportsDepthTexture && flags.ssao);
+      if (typeof flags.ssr === "boolean") ssrPass.enabled = !!(supportsDepthTexture && flags.ssr);
       if (typeof flags.dof === "boolean") dofPass.enabled = !!(supportsDepthTexture && flags.dof);
       if (typeof flags.bloom === "boolean" && bloomPass) bloomPass.enabled = flags.bloom;
       syncDiagnostics();
@@ -1596,6 +1968,8 @@
         ssaoBlurMat.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
       }
       ssaoPass.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
+      ssrPass.uniforms.uTexelSize.value.set(1 / rtW, 1 / rtH);
+      ssrPass.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
       dofPass.uniforms.uTexelSize.value.set(1 / rtW, 1 / rtH);
       dofPass.uniforms.uMaxRadiusPx.value = dofCfg.maxRadiusPx * pr;
       if (bloomPass && bloomPass.resolution) {
@@ -1670,6 +2044,9 @@
       if (ssaoPass && ssaoPass.material && ssaoPass.material.dispose) {
         ssaoPass.material.dispose();
       }
+      if (ssrPass && ssrPass.material && ssrPass.material.dispose) {
+        ssrPass.material.dispose();
+      }
       if (dofPass && dofPass.material && dofPass.material.dispose) {
         dofPass.material.dispose();
       }
@@ -1704,6 +2081,7 @@
       composer: composer,
       renderPass: renderPass,
       ssaoPass: ssaoPass,
+      ssrPass: ssrPass,
       dofPass: dofPass,
       bloomPass: bloomPass,
       gradePass: gradePass,
@@ -1733,6 +2111,8 @@
     getIblPreset: getIblPreset,
     loadPhotographicIBL: loadPhotographicIBL,
     applyCleanShadowBias: applyCleanShadowBias,
+    installPcssContactShadows: installPcssContactShadows,
+    createSsrShader: createSsrShader,
     applyMaxAnisotropy: applyMaxAnisotropy,
     upgradeStandardToPhysical: upgradeStandardToPhysical,
     createCameraOpticsPipeline: createCameraOpticsPipeline
