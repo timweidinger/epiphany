@@ -40,6 +40,13 @@
     spawn: { x: 0.95, z: 0.35, yaw: 0.32, pitch: -0.1 }
   };
 
+  // Close looks at the car for story beats, in the car node's own frame (nose toward -z), so they follow the car.
+  // eye and look are local meters; lookAround is how far the player may look away from look, in radians.
+  const CAR_SPOTS = {
+    under_car: { eye: [1.2, 0.12, -0.2], look: [0, 0.1, -0.2], lookAround: 0.7 },   // lying beside the right sill
+    engine_bay: { eye: [0.75, 1.38, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 } // leaning over the right fender
+  };
+
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
   function smooth01(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 
@@ -127,6 +134,21 @@
   }
 
   // A plain rectangle of open floor, for when no collision data was built.
+  // Whether a close-up camera position (world meters) is in open air: above the floor and below the rafters,
+  // inside the room, clear of every named object except `into` (the object the spot looks into), and, outside
+  // that object's footprint, clear of every other blocking surface by 5 cm.
+  function spotIsClear(nav, x, y, z, into) {
+    const d = nav.data, fps = d.footprints || {}, room = d.room, m = 0.05;
+    if (!(y > m && y < 1.9)) return false;
+    if (room && (x < room.x[0] + 2 * m || x > room.x[1] - 2 * m || z < room.z[0] + 2 * m || z > room.z[1] - 2 * m)) return false;
+    for (const k in fps) {
+      const f = fps[k];
+      if (k !== into && x > f[0] - m && x < f[2] + m && z > f[1] - m && z < f[3] + m) return false;
+    }
+    const own = fps[into];
+    return !!(own && x >= own[0] && x <= own[2] && z >= own[1] && z <= own[3]) || nav.distance(x, z) >= m;
+  }
+
   function createBoxNav(minX, minZ, maxX, maxZ) {
     const cell = 0.1, step = 0.01, pad = 2;
     const cols = Math.ceil((maxX - minX) / cell) + pad * 2, rows = Math.ceil((maxZ - minZ) / cell) + pad * 2;
@@ -256,12 +278,12 @@
     step(0);
     return {
       tuning: T, settings: settings, look: look, setMove: setMove, step: step, getPose: getPose, setPose: setPose, getSavePose: getSavePose,
-      // Points the view at (yaw, pitch), or clamps the current view to within range radians of it.
-      setLook: function (yaw, pitch, range) {
-        const r = range === undefined ? 0 : range;
+      // Points the view at (yaw, pitch), or clamps the current view to within rangeYaw and rangePitch radians of it.
+      setLook: function (yaw, pitch, rangeYaw, rangePitch) {
+        const ry = rangeYaw || 0, rp = rangePitch === undefined ? ry : rangePitch;
         const dy = Math.atan2(Math.sin(s.yaw - yaw), Math.cos(s.yaw - yaw));
-        s.yaw = yaw + clamp(dy, -r, r);
-        s.pitch = clamp(clamp(s.pitch, pitch - r, pitch + r), -T.pitchLimit, T.pitchLimit);
+        s.yaw = yaw + clamp(dy, -ry, ry);
+        s.pitch = clamp(clamp(s.pitch, pitch - rp, pitch + rp), -T.pitchLimit, T.pitchLimit);
       },
       setCrouching: function (flag) { s.crouching = !!flag; },
       isCrouching: function () { return s.crouching; },
@@ -440,7 +462,8 @@
     const goalPos = new THREE.Vector3(), goalQuat = new THREE.Quaternion(), goalEuler = new THREE.Euler(0, 0, 0, "YXZ");
     const focusPos = new THREE.Vector3(), focusQuat = new THREE.Quaternion(), focusMatrix = new THREE.Matrix4();
     const BLEND_SEC = 0.4;
-    let blend = 1, focused = false, focusKeepsLook = false, focusLookAround = 0, focusYaw = 0, focusPitch = 0;
+    let blend = 1, blendSec = BLEND_SEC, focused = false, focusKeepsLook = false;
+    let focusLookAround = 0, focusRangeYaw = 0, focusRangePitch = 0, focusYaw = 0, focusPitch = 0;
     // Phones and tablets have no pointer to lock: they drag to look from the start.
     let touchMode = doc.defaultView.matchMedia("(hover: none) and (pointer: coarse)").matches;
     let active = false, locked = false, lockPending = false, rawLook = true, skipMove = false;
@@ -603,13 +626,18 @@
 
     // Eases the camera to a close-up pose and holds it. Walking stops; exitFocus() returns to the standing view.
     // opts.keepLook keeps mouse look and the hidden cursor (for hands-on work); the default frees the cursor.
-    // opts.lookAround (radians) lets the player look around from the pose, up to that far from look; a movement
-    // key or Esc then stands the player back up (kneeling to look under the car, leaning over the engine bay).
+    // opts.lookAround (radians, or { yaw, pitch }) lets the player look around from the pose, up to that far from
+    // look; a movement key, C, E or Esc then stands the player back up (kneeling under the car, leaning over the
+    // engine bay). opts.blendSec sets how long the camera takes to ease in, and back out on exit (default 0.4 s).
     function enterFocus(pos, look, opts) {
       focusPos.copy(pos);
       focusQuat.setFromRotationMatrix(focusMatrix.lookAt(pos, look, camera.up));
       focused = true;
-      focusLookAround = (opts && opts.lookAround) || 0;
+      const around = (opts && opts.lookAround) || 0;
+      focusRangeYaw = typeof around === "number" ? around : around.yaw || 0;
+      focusRangePitch = typeof around === "number" ? around : around.pitch || 0;
+      focusLookAround = Math.max(focusRangeYaw, focusRangePitch);
+      blendSec = opts && opts.blendSec > 0 ? opts.blendSec : BLEND_SEC;
       focusKeepsLook = !!(opts && opts.keepLook) || focusLookAround > 0;
       if (focusLookAround > 0) {
         const dx = look.x - pos.x, dy = look.y - pos.y, dz = look.z - pos.z;
@@ -650,7 +678,7 @@
       if (focused) {
         goalPos.copy(focusPos);
         if (focusLookAround > 0) {
-          ctl.setLook(focusYaw, focusPitch, focusLookAround);
+          ctl.setLook(focusYaw, focusPitch, focusRangeYaw, focusRangePitch);
           goalQuat.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
         } else goalQuat.copy(focusQuat);
       } else {
@@ -658,7 +686,8 @@
         goalQuat.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
       }
       if (blend < 1) {
-        blend = Math.min(1, blend + dt / BLEND_SEC);
+        blend = Math.min(1, blend + dt / blendSec);
+        if (blend === 1 && !focused) blendSec = BLEND_SEC;
         const e = smooth01(blend);
         camera.position.lerpVectors(blendFromPos, goalPos, e);
         camera.quaternion.slerpQuaternions(blendFromQuat, goalQuat, e);
@@ -727,6 +756,8 @@
 
   return {
     TUNING: TUNING,
+    CAR_SPOTS: CAR_SPOTS,
+    spotIsClear: spotIsClear,
     createNav: createNav,
     createBoxNav: createBoxNav,
     createController: createController,
