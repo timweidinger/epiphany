@@ -310,10 +310,11 @@
   // the meshes under mesh and live. The usable target is the nearest one within reach that nothing else hides.
   // Small targets may set cone (radians): they also count when the crosshair passes that close to their center.
   // A target may set acceptHit(worldPoint): only crosshair hits on its meshes that it accepts count (a region of a
-  // large object, such as the car's open engine bay).
+  // large object, such as the car's open engine bay). hitBox { object, box: Box3 in object's local frame } also makes
+  // the crosshair count when it enters that volume with nothing in front of it (looking into a gap in the bay).
   function createTargeting(THREE, cfg) {
     const ray = new THREE.Ray(), localRay = new THREE.Ray(), inverse = new THREE.Matrix4();
-    const sphere = new THREE.Sphere(), point = new THREE.Vector3(), toCenter = new THREE.Vector3();
+    const sphere = new THREE.Sphere(), point = new THREE.Vector3(), toCenter = new THREE.Vector3(), boxRay = new THREE.Ray();
     const raycaster = new THREE.Raycaster(), hits = [];
     const result = { target: null, distance: Infinity, aimDistance: Infinity };
     // Work done by the last update, for performance checks: meshes whose bounds the ray met, and how many
@@ -381,6 +382,14 @@
         // The prebuilt proxy reports only its first hit: a region filter checks that point, and the target's own
         // meshes (visited below) still find hits behind it.
         if (d < bestDistance && (!t.acceptHit || t.acceptHit(ray.at(d, point)))) bestDistance = d;
+      }
+      if (t.hitBox) {
+        const o = t.hitBox.object;
+        boxRay.copy(ray).applyMatrix4(inverse.copy(o.matrixWorld).invert());
+        if (boxRay.intersectBox(t.hitBox.box, point)) {
+          const d = point.applyMatrix4(o.matrixWorld).distanceTo(ray.origin);
+          if (d < bestDistance) bestDistance = d;
+        }
       }
       acceptHit = t.acceptHit || null;
       visit(t.mesh);

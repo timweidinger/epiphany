@@ -4822,12 +4822,11 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
         // The engine-bay prompt counts only crosshair hits inside the open bay (car frame, nose toward -z): not the
         // roof, the doors, the raised hood or the bumper.
+        // The bay volume itself also counts, so looking into a gap between engine parts still finds the bay.
         const bayPoint = new THREE.Vector3();
-        const inEngineBay = function (p) {
-          const l = carObj.worldToLocal(bayPoint.copy(p));
-          return l.z > -2.08 && l.z < -1.12 && Math.abs(l.x) < 0.78 && l.y > 0.45 && l.y < 1.0;
-        };
-        if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, acceptHit: inEngineBay, action: function () {
+        const engineBay = { object: carObj, box: new THREE.Box3(new THREE.Vector3(-0.78, 0.45, -2.08), new THREE.Vector3(0.78, 1.0, -1.12)) };
+        const inEngineBay = function (p) { return engineBay.box.containsPoint(carObj.worldToLocal(bayPoint.copy(p))); };
+        if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, acceptHit: inEngineBay, hitBox: engineBay, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
         }});
