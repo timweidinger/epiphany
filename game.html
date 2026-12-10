@@ -367,6 +367,11 @@ body.fpLookFree #interactPrompt {
 }
 
 /* A notice that arrives while David is speaking: its own line above his subtitle, which it never replaces. */
+/* The word by the cursor when a part is taken out of turn at the bench */
+#benchNudge { position: fixed; z-index: 40; transform: translateX(-50%); pointer-events: none; opacity: 0;
+  font: 700 18px/1 system-ui, sans-serif; letter-spacing: 0.04em; color: #ffcf8f; text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
+#benchNudge.on { animation: benchNudge 1.1s ease-out; }
+@keyframes benchNudge { 0% { opacity: 0; margin-top: 4px; } 15% { opacity: 1; margin-top: 0; } 70% { opacity: 1; } 100% { opacity: 0; margin-top: -6px; } }
 #noticeLine {
   max-width: min(640px, 100%);
   text-align: center;
@@ -1699,6 +1704,7 @@ window.EPI_BOOT = (function () {
   <div id="crosshair"></div>
   <div class="epiR-bottom">
     <div id="noticeLine" class="hidden"></div>
+    <div id="benchNudge" aria-hidden="true"></div>
     <div id="subtitleBar" class="hidden">
       <span class="subSpeaker" id="subSpeaker"></span>
       <span id="subText"></span>
@@ -4513,6 +4519,8 @@ window.EPI_BOOT = (function () {
   }, 0, 0, true);
   trayLabelTex.wrapS = trayLabelTex.wrapT = THREE.ClampToEdgeWrapping;
   const trayLabelMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, roughness: 0.9, metalness: 0 });
+  // The card of the part that comes next lights up warm (the bench cue).
+  const trayLabelCueMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, roughness: 0.9, metalness: 0, emissive: 0xffb35a, emissiveMap: trayLabelTex, emissiveIntensity: 0.4 });
   for (let i = 1; i <= 20; i++) {
     const geo = new THREE.PlaneGeometry(0.017, 0.0145);
     const uv = geo.attributes.uv;
@@ -4814,6 +4822,8 @@ window.EPI_BOOT = (function () {
         canGrab: function (st) {
           if (!handsOnBenchLive()) return false;
           if (state.installedParts.indexOf(i) !== -1) return false; // taking parts back out comes with removal
+          const next = SIM.getNextPart(state);
+          if (!next || next.idx !== i) return false; // out of turn: refused, and the right part pulses (refuseBenchPick)
           return st === "rest" || st === "fitted";
         }
       });
@@ -4853,12 +4863,66 @@ window.EPI_BOOT = (function () {
     });
   }
 
-  // Where a held part goes: a faint outline of it on its seat (never a solid block), gone once it is on the axis.
+  // Tim: show what to pick up and where it goes. Once the last part has settled, what comes next glows warm on the
+  // mat with a slow pulse and its card brightens, and at the same time its seat shows a warm outline of the part with
+  // an arrow along the way in. Both stay while it is carried; the seat marker fades once it is on its hole's axis.
+  const CUE_COLOR = 0xffb35a;
   const handsGhost = new THREE.Group();
   handsGhost.name = "assembly_hands_target";
   handsGhost.visible = false;
   assemblyRoot.add(handsGhost);
-  const handsGhostMat = new THREE.LineBasicMaterial({ color: 0xdfe8ef, transparent: true, opacity: 0.22, depthWrite: false });
+  // Drawn through the housing: most seats are down inside the bore.
+  const handsGhostMat = new THREE.LineBasicMaterial({ color: CUE_COLOR, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, toneMapped: false });
+  // The rim: each mesh of the target drawn again from the back, pushed out along its normals, in warm light.
+  const cueShellMat = new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(CUE_COLOR) }, opacity: { value: 0 }, width: { value: 0.0024 } },
+    vertexShader: "uniform float width; void main() { vec3 p = position + normalize(normal) * width; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }",
+    fragmentShader: "uniform vec3 color; uniform float opacity; void main() { gl_FragColor = vec4(color * opacity, opacity); }",
+    side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false
+  });
+  const cueShells = new THREE.Group();
+  cueShells.name = "assembly_cue_glow";
+  scene.add(cueShells);
+  let cueShellSrc = null;
+  // The arrow: a short shaft and head outside the hole, pointing in along its axis.
+  const cueArrowMat = new THREE.MeshBasicMaterial({ color: CUE_COLOR, transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false });
+  const cueArrow = new THREE.Group();
+  cueArrow.name = "assembly_cue_arrow";
+  (function () {
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.024, 8), cueArrowMat);
+    shaft.position.y = 0.009 + 0.012;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.0052, 0.009, 14), cueArrowMat);
+    head.rotation.x = Math.PI; // tip down at the origin, the shaft above it: the arrow points along -Y
+    head.position.y = 0.0045;
+    cueArrow.add(shaft, head);
+  })();
+  cueArrow.visible = false;
+  cueArrow.traverse(function (o) { o.renderOrder = 4; });
+  assemblyRoot.add(cueArrow);
+  let cueFade = 0, cueSeatFade = 0, cueBoost = 0, cueHover = false, cueIdle = 0, cueIdleShown = null, cueLabelIdx = 0;
+  const _cueY = new THREE.Vector3(0, 1, 0);
+  const cueOuterEnd = {};
+  // How far a seated part reaches out of its hole along the hole's axis: the arrow's tip sits just past it.
+  function cueSeatReach(idx, axis) {
+    if (cueOuterEnd[idx] !== undefined) return cueOuterEnd[idx];
+    const tpl = partTemplates[idx] || partMeshes[idx];
+    const q = tpl.quaternion.clone(), p = tpl.position.clone();
+    tpl.position.set(0, 0, 0);
+    tpl.quaternion.identity();
+    tpl.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(tpl);
+    tpl.position.copy(p);
+    tpl.quaternion.copy(q);
+    tpl.updateMatrixWorld(true);
+    const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
+    const sq = new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2]));
+    let reach = 0;
+    for (let c = 0; c < 8; c++) {
+      const v = new THREE.Vector3(c & 1 ? b.max.x : b.min.x, c & 2 ? b.max.y : b.min.y, c & 4 ? b.max.z : b.min.z).applyQuaternion(sq);
+      reach = Math.max(reach, v.dot(axis));
+    }
+    return (cueOuterEnd[idx] = reach);
+  }
   let handsGhostIdx = 0;
 
   function rebuildHandsGhost(idx) {
@@ -4891,17 +4955,107 @@ window.EPI_BOOT = (function () {
     handsGhost.rotation.set(rot[0], rot[1], rot[2]);
   }
 
-  function updateHandsGhost() {
+  function cueTargetObject(t) {
+    if (typeof t === "number") return partMeshes[t];
+    if (t === "vise") return handsOn.knobs.get("vise").object;
+    return t ? torqueWrench : null;
+  }
+
+  function setCueShells(obj) {
+    if (obj === cueShellSrc) return;
+    cueShellSrc = obj;
+    for (let k = cueShells.children.length - 1; k >= 0; k--) cueShells.remove(cueShells.children[k]); // geometry is the part's own
+    if (!obj) return;
+    obj.traverse(function (o) {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes.normal) return;
+      const shell = new THREE.Mesh(o.geometry, cueShellMat);
+      shell.matrixAutoUpdate = false;
+      shell.userData.src = o;
+      shell.renderOrder = 3;
+      cueShells.add(shell);
+    });
+  }
+
+  function setCueLabel(idx) {
+    if (idx === cueLabelIdx) return;
+    if (cueLabelIdx) trayLabels.children[cueLabelIdx - 1].material = trayLabelMat;
+    cueLabelIdx = idx;
+    if (idx) trayLabels.children[idx - 1].material = trayLabelCueMat;
+  }
+
+  function updateHandsGhost(dt) {
+    dt = dt || 0;
     const id = handsOn.getHeld();
-    const show = VERB_LIB.showTargetOutline({
+    const target = handsOnBenchLive() && !state.explodedView ? benchKeyTarget() : null;
+    const cue = VERB_LIB.benchCue({
+      target: target,
+      live: handsOnBenchLive() && !state.explodedView,
       installedCount: state.installedParts.length,
       settling: handsOnSettling(),
-      heldId: typeof id === "number" ? id : null,
-      heldPhase: handsOn.getHeldPhase(),
-      canInstall: typeof id === "number" && SIM.canInstallPart(state, id) && handsOnBenchLive()
+      heldId: id,
+      heldPhase: handsOn.getHeldPhase()
     });
-    if (show && id !== handsGhostIdx) rebuildHandsGhost(id);
-    handsGhost.visible = show;
+    cueFade += ((cue.glow ? 1 : 0) - cueFade) * (1 - Math.exp(-dt * (cue.glow ? 4 : 10)));
+    cueSeatFade += ((cue.outline || cue.arrow ? 1 : 0) - cueSeatFade) * (1 - Math.exp(-dt * (cue.outline || cue.arrow ? 4 : 6)));
+    cueBoost = Math.max(0, cueBoost - dt / 0.9);
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 1000 * Math.PI * 2 / 1.8); // a slow breath
+    const glow = cueFade * Math.min(1, (cueHover ? 1 : 0.62 + 0.28 * pulse) + cueBoost * 0.8);
+
+    // The glow on the target, wherever it is.
+    if (cue.glow) setCueShells(cueTargetObject(target));
+    else if (cueFade < 0.01) setCueShells(null);
+    cueShellMat.uniforms.opacity.value = glow;
+    cueShells.visible = glow > 0.004;
+    for (let k = 0; k < cueShells.children.length; k++) {
+      const sh = cueShells.children[k];
+      sh.userData.src.updateWorldMatrix(true, false);
+      sh.matrix.copy(sh.userData.src.matrixWorld);
+    }
+    setCueLabel(typeof target === "number" && cue.glow ? target : 0);
+    trayLabelCueMat.emissiveIntensity = 0.25 + 0.55 * glow;
+
+    // The seat: an outline of the part where it goes, and the arrow along the way in.
+    if (cue.outline && target !== handsGhostIdx) rebuildHandsGhost(target);
+    handsGhost.visible = cue.outline || (handsGhost.visible && cueSeatFade > 0.01);
+    handsGhostMat.opacity = cueSeatFade * (0.42 + 0.25 * pulse);
+    if (cue.arrow) {
+      const f = handsOn.fits.get(target);
+      if (f) {
+        cueArrow.position.copy(f.seatPos).addScaledVector(f.axis, (typeof target === "number" ? cueSeatReach(target, f.axis) : 0.012) + 0.004);
+        cueArrow.quaternion.setFromUnitVectors(_cueY, f.axis);
+      }
+    }
+    cueArrow.visible = !!(cue.arrow || (cueArrow.visible && cueSeatFade > 0.01));
+    cueArrowMat.opacity = cueSeatFade * (0.55 + 0.3 * pulse);
+
+    // About 20 s with nothing in hand and nothing done: David names what comes next, once for each step.
+    const idle = cue.glow && id === null && !handsOn.isBusy();
+    cueIdle = idle ? cueIdle + dt : 0;
+    if (cueIdle > 20 && cueIdleShown !== target) {
+      cueIdleShown = target;
+      showNotice(benchCueLine(target));
+    }
+  }
+
+  function benchCueLine(t) {
+    if (t === "vise") return "Clamp the housing. Turn the vise handle.";
+    if (t === "wrench") return "Bolt's snug. Put the torque wrench on it.";
+    if (t === "torque") return "Pull the wrench round till it clicks.";
+    return "The " + SIM.BOM_PARTS[t - 1].name + " goes in next. It's the one glowing on the mat.";
+  }
+
+  // A part taken out of turn: a soft knock, a word by the cursor, and the right one pulses.
+  function refuseBenchPick(x, y) {
+    handFoley("blocked");
+    cueBoost = 1;
+    cueIdle = 0;
+    const el = document.getElementById("benchNudge");
+    el.textContent = "Later";
+    el.style.left = x + "px";
+    el.style.top = (y - 26) + "px";
+    el.classList.remove("on");
+    void el.offsetWidth;
+    el.classList.add("on");
   }
 
   function handFoley(kind) {
@@ -6997,6 +7151,7 @@ window.EPI_BOOT = (function () {
   }
   function benchKeyEvent(e, down) {
     if (!handsOn || cameraMode !== "workbench" || state.phase === "title") return false;
+    cueIdle = 0;
     const k = e.key.toLowerCase();
     if (k === "tab") {
       e.preventDefault();
@@ -7034,6 +7189,15 @@ window.EPI_BOOT = (function () {
         renderer.domElement.style.cursor = "grabbing";
         return;
       }
+      cueIdle = 0;
+      if (e.button === 0 && !handsOnSettling() && handsOnBenchLive() && !state.explodedView) {
+        // A click on a part that comes later is refused, and the part that comes next pulses.
+        const loose = [];
+        for (let i = 1; i <= 20; i++) if (partMeshes[i] && state.installedParts.indexOf(i) === -1) loose.push(partMeshes[i]);
+        const hit = raycaster.intersectObjects(loose, true)[0];
+        const hitIdx = hit ? findPartIdxFromObject(hit.object) : null;
+        if (hitIdx && hitIdx !== benchKeyTarget()) { refuseBenchPick(e.clientX, e.clientY); return; }
+      }
     }
     dragging = true;
     dragStartX = e.clientX;
@@ -7060,6 +7224,7 @@ window.EPI_BOOT = (function () {
     if (!dragging && handsOn && cameraMode === "workbench" && e.target === renderer.domElement && !state.explodedView) {
       const overId = handsOn.hover(handsOnRayFromEvent(e));
       renderer.domElement.style.cursor = overId ? "grab" : "";
+      cueHover = overId !== null && overId === benchKeyTarget();
       return;
     }
     if (!dragging) {
@@ -9016,7 +9181,7 @@ window.EPI_BOOT = (function () {
       settleLeft = Math.max(0, settleLeft - dt);
       if (cameraMode === "workbench") benchKeysUpdate(dt);
       handsOn.update(dt);
-      updateHandsGhost();
+      updateHandsGhost(dt);
       // While a hand holds a part or a tool, the HUD fades out of the way (epiphany_hud.js reads this class).
       const grabbing = handsOn.isBusy();
       if (grabbing !== benchGrabShown) {
@@ -9653,7 +9818,7 @@ window.EPI_BOOT = (function () {
     },
     // Hands-on assembly: state, and screen pixels of world points so scripts can drive the real pointer.
     handsOn: {
-      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible, keys: { on: benchKeys.on, x: benchKeys.x, y: benchKeys.y } }) : null; },
+      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible, cue: { target: benchKeyTarget(), glow: cueShells.visible ? +cueShellMat.uniforms.opacity.value.toFixed(3) : 0, outline: handsGhost.visible ? +handsGhostMat.opacity.toFixed(3) : 0, arrow: cueArrow.visible ? +cueArrowMat.opacity.toFixed(3) : 0, label: cueLabelIdx }, keys: { on: benchKeys.on, x: benchKeys.x, y: benchKeys.y } }) : null; },
       screenOf: function (x, y, z) {
         const v = new THREE.Vector3(x, y, z).project(camera);
         return { x: (v.x + 1) * 0.5 * window.innerWidth, y: (1 - v.y) * 0.5 * window.innerHeight };
