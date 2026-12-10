@@ -4701,7 +4701,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
             isFp: function () { return cameraMode === "fp" && state.phase !== "title"; },
             applyTimeOfDay: applyTimeOfDayLighting,
             getState: function () { return state; },
-            setState: function (next) { state = next; saveState(); }
+            setState: function (next) { state = next; saveState(); syncGarageWorld(); }
           });
           window.EPIPHANY_ACT1.rt = act1rt;
           // While the discovery plays, the later acts' stations offer nothing.
@@ -5368,6 +5368,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     const sealed = w.shipBox === "sealed";
     if (!sealed) shipPackAnim = false;
     assemblyRoot.visible = w.benchValve;
+    // In the discovery story the machined parts are not in the garage until their box is opened.
+    for (let i = 1; i <= 20; i++) if (partMeshes[i]) partMeshes[i].visible = w.parts[i] !== "not_arrived";
     dynoReplicaHolder.visible = w.dynoValve;
     dynoValveMount.visible = false;
     packedValvePreview.visible = false;
@@ -7465,7 +7467,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
     // 3. Blueprint ghost pulse & next-part highlight hover
     if (ghostMesh) {
-      ghostMesh.visible = !torqueStagedIdx;
+      ghostMesh.visible = !torqueStagedIdx && garageWorld.nextPartGhost;
       MAT.ghost.opacity = 0.28 + Math.sin(elapsed * 4.5) * 0.14;
     }
     const nextPart = SIM.getNextPart(state);
