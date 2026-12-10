@@ -5646,7 +5646,7 @@ window.EPI_BOOT = (function () {
         const inEngineBay = function (p) { return engineBay.box.containsPoint(carObj.worldToLocal(bayPoint.copy(p))); };
         if (carObj) interactables.push({ id: "sedan", label: "Engine bay", mesh: carObj, acceptHit: inEngineBay, hitBox: engineBay, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
-          showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
+          hintNotice("hint_engine_notes");
         }});
         if (doorObj) interactables.push({ id: "house_door", label: "Go inside and sleep", mesh: doorObj, action: function () { triggerSleep(); } });
         // Before the static merge below, so the replaced garage.glb nodes are still findable by name
@@ -6416,7 +6416,7 @@ window.EPI_BOOT = (function () {
       { id: "phone", label: "Wall phone", mesh: phoneGroup, action: function () { setCameraMode("phone"); } },
       { id: "sedan", label: "Engine bay", mesh: sedanGroup, action: function () {
         AudioMgr.playSfx("sfx_metal_pick");
-        showSubtitle("Workbench Notes", "2008 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices straight into the 19 mm upper coolant bypass hose.");
+        hintNotice("hint_engine_notes");
       }},
       { id: "house_door", label: "Go inside and sleep", mesh: houseDoorGroup, action: function () { triggerSleep(); } }
     );
@@ -6429,9 +6429,73 @@ window.EPI_BOOT = (function () {
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
 
+  // Voiced hints: David reads each short hint once per save (state.voicedHints). A wanted hint waits in
+  // hintQueue until no line is playing, then goes to AudioMgr's hint slot; `still` drops one whose moment passed.
+  const HINT_TEXT = {
+    hint_keys: "W A S D to walk, the mouse to look, E to use.",
+    hint_click_look: "Click to look around.",
+    hint_task_assemble: "Put the valve together.",
+    h_test: "Put it on the dyno.",
+    h_pack: "Pack it up for Meridian.",
+    h_sleep: "Get some sleep.",
+    hint_task_wait: "Nothing to do now but wait.",
+    h_phone: "Phone's ringing. Better get it.",
+    hint_task_build: "Build the batch.",
+    hint_task_explore: "Have a look around the garage.",
+    hint_use_bench: "Press E to use the workbench.",
+    hint_use_dyno: "Press E to use the dyno rig.",
+    hint_use_box: "Press E to use the shipping box.",
+    hint_use_phone: "Press E to use the wall phone.",
+    hint_use_engine: "Press E to look at the engine bay.",
+    hint_use_door: "Press E to go inside and sleep.",
+    hint_engine_notes: "The valve goes in the upper coolant hose.",
+    hint_torque: "Click when the needle reaches the green band.",
+    hint_built: "All twenty parts are in. Take it to the dyno.",
+    hint_not_yet_phone: "Answer the wall phone before you go back inside.",
+    hint_not_yet_dyno: "The dyno's still running.",
+    hint_not_yet_today: "Too early to turn in."
+  };
+  const TASK_HINTS = { Assemble: "hint_task_assemble", Test: "h_test", Pack: "h_pack", Sleep: "h_sleep", Wait: "hint_task_wait", Answer: "h_phone", Build: "hint_task_build", Explore: "hint_task_explore" };
+  const USE_HINTS = { workbench: "hint_use_bench", dyno: "hint_use_dyno", ship: "hint_use_box", phone: "hint_use_phone", sedan: "hint_use_engine", house_door: "hint_use_door" };
+  // Key hints name keys a touch player does not have.
+  const HINT_KEYS_OK = !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  const hintQueue = [];
+  let hintTicker = null, hintHoldUntil = 0;
+  function hintVoiced(id) { return (state.voicedHints || []).indexOf(id) !== -1; }
+  // also: ids the hint covers, recorded with it so a later hint does not repeat it.
+  function queueHint(id, still, also, first) {
+    if (hintVoiced(id) || hintQueue.some(function (h) { return h.id === id; })) return;
+    const h = { id: id, still: still, also: also || [] };
+    if (first) hintQueue.unshift(h); else hintQueue.push(h);
+    if (hintTicker) return;
+    hintTicker = GameTime.every(0.25, function () {
+      if (!hintQueue.length) { GameTime.cancel(hintTicker); hintTicker = null; return; }
+      if (hudCinematic || GameTime.now() < hintHoldUntil || AudioMgr.isVoicePlaying()) return;
+      const next = hintQueue.shift();
+      if (hintVoiced(next.id) || (next.still && !next.still())) return;
+      // Held until the hint has started (or dropped as stale) and, when muted, until its subtitle has been read.
+      hintHoldUntil = GameTime.now() + 9;
+      AudioMgr.playHint(next.id, HINT_TEXT[next.id], { onPlay: function () {
+        hintHoldUntil = GameTime.now() + Math.max(4, HINT_TEXT[next.id].length * 0.065);
+        [next.id].concat(next.also).forEach(function (hid) { state = SIM.markHintVoiced(state, hid); });
+        saveState();
+      } });
+    });
+  }
+  // A notice answers what the player just did, so it shows at once: David reads it the first time per save
+  // when he is free now, and otherwise its text shows silently and he reads it a later time.
+  function hintNotice(id, also) {
+    if (hintVoiced(id) || AudioMgr.isVoicePlaying() || GameTime.now() < hintHoldUntil) showSubtitle("", HINT_TEXT[id]);
+    else queueHint(id, null, also, true);
+  }
+
   // The prompt names the usable target under the crosshair; close-ups and cutscenes (hudCinematic) show none.
   function showFpTarget(target) {
     if (hudCinematic) target = null;
+    if (target && ACTS_LOCKED && HINT_KEYS_OK && USE_HINTS[target.id]) {
+      const tid = target.id;
+      queueHint(USE_HINTS[tid], function () { const t = FP.getTarget(); return !!t && t.id === tid && cameraMode === "fp"; });
+    }
     document.getElementById("crosshair").classList.toggle("hot", !!target);
     document.getElementById("interactPrompt").classList.toggle("hidden", !target);
     if (target) document.getElementById("interactText").textContent = target.label;
@@ -6453,6 +6517,14 @@ window.EPI_BOOT = (function () {
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFootstep({ speed: speed, crouched: crouched, left: leftFoot });
     }
   });
+
+  // fp_controls shows "Click to look around" when the mouse is free outside the pause sheet; David reads it once.
+  (function voiceLookHint() {
+    const el = document.getElementById("fpLookHint");
+    if (!el || !HINT_KEYS_OK) return;
+    const shown = function () { return el.style.display === "block" && !document.body.classList.contains("fpPaused"); };
+    new MutationObserver(function () { if (shown()) queueHint("hint_click_look", shown); }).observe(el, { attributes: true, attributeFilter: ["style"] });
+  })();
 
   (function bindFpSettings() {
     const sens = document.getElementById("fpSensitivity"), sensVal = document.getElementById("fpSensitivityVal");
@@ -6882,7 +6954,7 @@ window.EPI_BOOT = (function () {
     } else {
       AudioMgr.playSfx("sfx_ratchet");
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.playTorqueClick({ torqueNm: torqueCurrentNm, targetNm: 12.0, inSpec: false });
-      showSubtitle("Torque Spec Check", "Target 12.0 Nm (green band: 10.8 to 13.2 Nm). Click when the needle enters green!");
+      hintNotice("hint_torque");
     }
   }
 
@@ -6938,7 +7010,7 @@ window.EPI_BOOT = (function () {
     } else if (idx === 14) {
       AudioMgr.playVoice("v_sub_d", "Narrator", "Seal the dome cap and torque all three stainless bolts to spec. Precision here is the difference between a prototype and a leak.");
     } else if (res.completed) {
-      showSubtitle("ThermoLock-82 Complete", "All 20 precision components seated and cross-torqued to 12.0 Nm. Mount it on the benchtop coolant dyno rig!");
+      hintNotice("hint_built", ["h_test"]);
     }
   }
 
@@ -7133,7 +7205,9 @@ window.EPI_BOOT = (function () {
     if (sleepRevealPending) return;
     const res = SIM.sleepAndWake(state);
     if (!res.ok) {
-      showSubtitle("Not Ready Yet", res.reason);
+      if (!ACTS_LOCKED) { showSubtitle("Not Ready Yet", res.reason); return; }
+      hintNotice(state.phase === "morning_ringing" || state.phase === "phone_call" ? "hint_not_yet_phone"
+        : state.dyno && state.dyno.running ? "hint_not_yet_dyno" : "hint_not_yet_today");
       return;
     }
     // The new day is committed and saved at once. Only the reveal (lighting, sound, scene sync) waits for
@@ -7695,6 +7769,7 @@ window.EPI_BOOT = (function () {
     const el = document.getElementById("taskWord");
     if (el.dataset.word === word) return;
     el.dataset.word = word;
+    if (TASK_HINTS[word]) queueHint(TASK_HINTS[word], function () { return el.dataset.word === word; });
     clearTimeout(taskWordTimer);
     if (!el.textContent) { el.textContent = word; return; }
     el.classList.add("out");
@@ -8288,7 +8363,8 @@ window.EPI_BOOT = (function () {
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
-    HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"]].concat(ACTS_LOCKED ? [] : [["Tab", "Console"]]));
+    HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), ACTS_LOCKED ? [["W A S D", "walk"], ["Mouse", "look"], ["E", "use"]] : [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"], ["Tab", "Console"]]);
+    if (ACTS_LOCKED && HINT_KEYS_OK) queueHint("hint_keys", null, null, true);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
 
     const titleEl = document.getElementById("titleScreen");
