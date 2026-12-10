@@ -526,6 +526,31 @@ What differs from the design above, and why:
 
 Files: `act1_story.js` (steps, clock, voice rules), `act1_discovery.js` (the 3D interactions), `tests/act1_story.test.mjs` (7 tests), and about 30 lines in `game.html` plus 4 in `build.sh`.
 
+### Stage 1 changes after the lead's review
+
+- The story runs on epi-logic's sim: `SIM.startDiscovery`, `SIM.act1Advance`, `SIM.act1SetFlag`. The story module keeps no clock, cash or save of its own. The wall clock's hands follow the sim's clock.
+- While the discovery runs, `body.act1Discovery` hides the top bar, the campaign ribbon and the controls hint. epi-hud owns that list.
+- No prompt shows during a close-up or a pour, so the prompt no longer sticks on "Cardboard".
+- The garage door holds at the top until the hold is released, and it cannot be lowered while the engine runs.
+- A held paper (the pay stub, the towel, the manual) is in focus.
+- The pay stub's period ends Friday, October 17, the day before the story starts.
+- "Coolant." ignores the 20-second gap (the lead's ruling).
+
+## 11b. Stage 2 as built (beats 7 to 10)
+
+All parts are stand-ins built in code until epi-garage's named nodes land. Code: `act1_stage2.js`, which builds on a small kit exported by `act1_discovery.js`.
+
+What differs from the design, and why:
+
+- **The heat comes from the exhaust, not the hose.** After ten minutes at idle the hose reads 41 C, which is warm, not too hot to touch. The cast-iron exhaust manifold beside the valve is too hot to reach past, and it stays hot for most of an hour. So the hand recoils from the manifold, the shimmer rises off the manifold, and the ticking is the exhaust cooling. Same beat, same lines.
+- **The light must be on to read the manual.** Stage 1 ends in the dark. Objective if stalled: "Turn the light on".
+- **The manual lies on the bench afterward, back cover up,** with the dealer's parts-counter stamp ("Lakeshore Meridian, (586) 555-0143") for beat 12.
+- **The tools lie on the passenger fender,** next to the engine bay, where a mechanic puts them. The bolts go there too.
+- **The valve is gripped in the vise by one hose barb,** with the body beside the jaws and the seam just above them. Gripping the body would put a port into a jaw.
+- **The garage model's vise is hidden and replaced** by one whose jaw moves, until epi-garage's vise has a jaw node.
+- **"Huh." may follow another thought closely** (no 20-second gap), because it is the first hint of the discovery. This needs the lead's confirmation.
+- The spool and the seal stay in the bottom half; the player picks up the spring, the top half and the core.
+
 ## 12. Risks and open questions
 
 - **Length.** 50.0 minutes with the lathe is a projection at the top of the target. The existing assembly's 7 minutes is my estimate; if it really takes 10, more trims are needed.

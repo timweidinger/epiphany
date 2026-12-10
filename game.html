@@ -2008,6 +2008,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 <script src="audio_spatial.js"></script>
 <script src="act1_story.js"></script>
 <script src="act1_discovery.js"></script>
+<script src="act1_stage2.js"></script>
 
 <script>
 (function () {
@@ -7810,6 +7811,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       document.getElementById("interactPrompt").classList.toggle("hidden", !act1Hit);
       if (act1Hit) document.getElementById("interactText").textContent = act1Hit.label;
       if (lookdevPipeline) lookdevPipeline.setFocus(act1rt.focusDistance(), 1.24);
+      lastHudHitId = null;
     } else if (cameraMode === "fp") {
       const modalOpen = saveDrawerOpen ||
         !document.getElementById("factoryModal").classList.contains("hidden") ||
@@ -7858,7 +7860,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
           prompt.classList.add("hidden");
         }
       }
-      if (hit) {
+      const heldFocus = act1rt ? act1rt.heldFocus() : 0;
+      if (heldFocus) {
+        if (lookdevPipeline) lookdevPipeline.setFocus(heldFocus, 1.12);
+      } else if (hit) {
         if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.65, Math.min(4.2, hit.dist || 1.85)), 1.24);
       } else {
         if (lookdevPipeline) lookdevPipeline.setFocus(2.35, 1.30);

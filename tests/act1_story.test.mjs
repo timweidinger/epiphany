@@ -95,3 +95,32 @@ test("a discovery save loads back identical through the sim", () => {
   assert.deepEqual(loaded.state.act1, s.act1);
   assert.equal(STORY.nextStep(loaded.state.act1).id, "drop_seen");
 });
+
+function stage1Done() {
+  let s = run(SIM.act1SetFlag(start(), "doorOpen", true), STAGE1.concat(["engine_on", "thermo_clipped", "idle_done", "engine_off"]));
+  s = SIM.act1SetFlag(SIM.act1SetFlag(s, "doorOpen", false), "lightOn", false);
+  return run(s, ["dark", "uv_trail", "uv_crack"]);
+}
+
+test("stage 2: the manual needs the light on, and draining needs the cool-down and the pan", () => {
+  let s = stage1Done();
+  assert.equal(SIM.act1Advance(s, "manual_open").reason, "dark_room");
+  assert.equal(STORY.getObjective(s.act1), "Turn the light on");
+  s = run(SIM.act1SetFlag(s, "lightOn", true), ["manual_open", "manual_page", "pan_under"]);
+  assert.equal(SIM.act1Advance(s, "drained").reason, "needs:cooled");
+  assert.equal(STORY.getObjective(s.act1), "Let it cool");
+  const before = s.clockMin;
+  s = run(s, ["cooled"]);
+  assert.equal(s.clockMin - before, 60, "the cool-down is an hour on the wall clock");
+  s = run(s, ["drained"]);
+  assert.equal(STORY.getObjective(s.act1), "Remove the valve");
+});
+
+test("stage 2: the valve comes out only after three clamps, three hoses and two bolts", () => {
+  let s = run(SIM.act1SetFlag(stage1Done(), "lightOn", true), ["manual_open", "manual_page", "cooled", "pan_under", "drained"]);
+  assert.equal(SIM.act1Advance(s, "hose_b").reason, "needs:clamp_b");
+  s = run(s, ["clamp_a", "clamp_b", "clamp_c", "hose_a", "hose_b", "hose_c", "bolt_a"]);
+  assert.equal(SIM.act1Advance(s, "valve_out").reason, "needs:bolt_b");
+  s = run(s, ["bolt_b", "valve_out", "valve_in_vise", "sawn", "halves_apart", "core_seen"]);
+  assert.equal(STORY.isStageComplete(s.act1, 2), true, "the spring and the bore are optional");
+});

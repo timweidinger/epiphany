@@ -251,10 +251,13 @@
       const list = ctx.interactables;
       for (let i = list.length - 1; i >= 0; i--) if (list[i].act1) list.splice(i, 1);
       let key = "";
-      // Nothing is offered while the camera is in a close-up or an animation has the player's hands.
-      if (active && !station && !pour) {
+      // Outside a close-up only free-standing items are offered. Inside one, only the items that belong to it,
+      // and none while a motion or an animation has the player's hands.
+      const inView = station && station.dir > 0 && station.k >= 1 && !activeDrag ? station.def : null;
+      if (active && !pour && (!station || inView)) {
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
+          if (it.station !== "any" && (it.station || null) !== inView) continue;
           if (it.when && !it.when()) continue;
           const label = typeof it.label === "function" ? it.label() : it.label;
           key += it.id + ":" + label + "|";
@@ -341,6 +344,7 @@
     }
     function leaveStation() {
       if (!station || station.dir < 0) return;
+      activeDrag = null;
       station.dir = -1;
       const fp = station.savedFp;
       ctx.setFp(fp.x, fp.z, fp.yaw, fp.pitch);
@@ -365,6 +369,11 @@
       if (st.dir < 0 && st.k <= 0) { station = null; return false; }
       return true;
     }
+    // Something held up to read is in focus; everything else follows the crosshair.
+    function heldFocus() {
+      if (!held || !held.pose.read || held.k < 0.6) return 0;
+      return Math.hypot(held.pose.pos[0], held.pose.pos[1], held.pose.pos[2]);
+    }
     function focusDistance() {
       if (!station) return 2;
       const d = station.def;
@@ -374,6 +383,7 @@
     // ---------- Input: hold (mouse button or E) and pointer movement while holding ----------
     let holding = false;
     let dragDx = 0, dragDy = 0;
+    let activeDrag = null; // a motion started on one target inside a close-up; replaces the close-up's own drag
     const listeners = [];
     function listen(target, type, fn) { target.addEventListener(type, fn); listeners.push([target, type, fn]); }
     listen(ctx.renderer.domElement, "pointerdown", function (e) { if (e.button === 0) holding = true; });
@@ -381,7 +391,7 @@
     listen(window, "pointermove", function (e) {
       if (!station || !active) return;
       const mx = e.movementX || 0, my = e.movementY || 0;
-      if (holding && station.def.drag) { dragDx += mx; dragDy += my; return; }
+      if (holding && (activeDrag || station.def.drag)) { dragDx += mx; dragDy += my; return; }
       if (document.pointerLockElement || (e.buttons & 1)) {
         station.lookYaw = Math.max(-0.5, Math.min(0.5, station.lookYaw - mx * 0.002));
         station.lookPitch = Math.max(-0.4, Math.min(0.4, station.lookPitch - my * 0.002));
@@ -397,19 +407,20 @@
 
     // A drag is a continuous motion: pointer travel along an axis, or simply holding, moves k from 0 to 1 (or back).
     function tickDrag(dt) {
-      if (!station || station.k < 1 || !station.def.drag) { dragDx = 0; dragDy = 0; return; }
-      const dg = station.def.drag;
+      const dg = station && station.k >= 1 ? activeDrag || station.def.drag : null;
+      if (!dg) { dragDx = 0; dragDy = 0; return; }
       if (dg.when && !dg.when()) { dragDx = 0; dragDy = 0; return; }
       let dk = 0;
       if (holding) {
         const travel = dg.axis === "x" ? dragDx : -dragDy;
-        dk = (travel * (dg.sign || 1)) / (dg.pixels || 420);
+        dk = dg.stroke ? Math.abs(travel) / (dg.pixels || 420) : (travel * (dg.sign || 1)) / (dg.pixels || 420);
         if (Math.abs(travel) < 0.5) dk = (dg.holdDir ? dg.holdDir() : 1) * dt / (dg.holdSec || 2.2);
       }
+      const dir = holding ? Math.sign(dg.axis === "x" ? dragDx : -dragDy) : 0;
       dragDx = 0; dragDy = 0;
       const k0 = dg.get();
-      const k1 = Math.max(0, Math.min(1, k0 + dk));
-      if (k1 !== k0) dg.set(k1, k1 - k0, dt);
+      const k1 = Math.max(0, Math.min(dg.max ? dg.max() : 1, k0 + dk));
+      if (k1 !== k0) dg.set(k1, k1 - k0, dt, dir);
       else if (dg.idle) dg.idle();
     }
 
@@ -443,7 +454,7 @@
     stub.rotation.set(-Math.PI / 2, 0, P.stubYaw);
     stub.position.copy(V(P.stub));
     setRest("stub", stub.position, stub.quaternion);
-    const STUB_READ = { pos: [0.0, -0.012, -0.25], rot: [-0.1, 0, 0] };
+    const STUB_READ = { pos: [0.0, -0.012, -0.25], rot: [-0.1, 0, 0], read: true };
 
     const keyGroup = new THREE.Group();
     group.add(keyGroup);
@@ -631,7 +642,7 @@
     tailPose(0.05);
     setRest("towel", new THREE.Vector3(P.cardboard[0] + 0.3, 0.012, P.cardboard[2] - P.cardboardSlide - 0.3), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0.4)));
     const TOWEL_HOLD = { pos: [0.21, -0.2, -0.5], rot: [-1.05, -0.3, 0.2] };
-    const TOWEL_SHOW = { pos: [0.03, -0.04, -0.46], rot: [-0.12, 0.05, 0.04] };
+    const TOWEL_SHOW = { pos: [0.03, -0.04, -0.46], rot: [-0.12, 0.05, 0.04], read: true };
     let towelState = "roll"; // roll | held | dabbing | shown | down
 
     // ----- UV dye bottle, coolant jug, UV flashlight -----
@@ -946,18 +957,21 @@
       pos: P.doorStand.pos, look: P.doorStand.look,
       drag: {
         axis: "y", sign: 1, pixels: 520, holdSec: 2.6,
+        // At either end the door stays put until the hold is released, and it stays up while the engine runs.
+        when: function () { if (!holding) doorLatched = false; return !doorLatched && !S.flags.engineOn; },
         holdDir: function () { return doorHoldDir; },
         get: function () { return doorK; },
         set: function (k, dk) {
           applyDoor(k); doorHandle.position.y = P.door.handle[1] + k * P.door.lift;
           setLoop("door", 0.22, { type: "lowpass", freq: 260, osc: [[46, "sawtooth", 0.25, 180]], am: [11, 0.08] });
           if (Math.floor(k * 14) !== Math.floor((k - dk) * 14)) burst(0.04, 0.06, "bandpass", 1900, 3);
-          if (k === 1 || k === 0) { setLoop("door", 0); burst(0.16, 0.16, "lowpass", 180, 0.8); doorHoldDir = k === 1 ? -1 : 1; lastProgressAt = now; after(0.5, leaveStation); }
+          if (k === 1 || k === 0) { setLoop("door", 0); burst(0.16, 0.16, "lowpass", 180, 0.8); doorHoldDir = k === 1 ? -1 : 1; doorLatched = true; lastProgressAt = now; after(0.5, leaveStation); }
         },
         idle: function () { setLoop("door", 0); }
       }
     };
     let doorHoldDir = 1;
+    let doorLatched = false;
 
     // ----- Engine: start, idle shake, exhaust haze, stop -----
     const carNode = ctx.root.getObjectByName("prop_car");
@@ -1035,18 +1049,32 @@
     const vBodyB = mesh(new THREE.CylinderGeometry(0.03, 0.027, 0.03, 28), nylon, valve); vBodyB.position.y = -0.017;
     const vFlange = mesh(new THREE.CylinderGeometry(0.0335, 0.0335, 0.006, 28), mat({ color: 0x232427, roughness: 0.5 }), valve);
     const vCap = mesh(new THREE.SphereGeometry(0.03, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), nylon, valve); vCap.scale.y = 0.45; vCap.position.y = 0.036;
-    [[0, 0.02, 1, 0], [0, -0.016, -1, 0], [1, -0.016, 0, 1]].forEach(function (b) {
+    // Ports a, b, c: a barb, a short hose and a worm clamp each. Two bolts through the ears hold it to a bracket.
+    // Stage 2 takes these apart one by one, so each part stays its own mesh.
+    const valveParts = { ports: {}, bolts: {}, top: [vBodyA, vCap], bottom: [vBodyB, vFlange] };
+    const hoseMat = mat({ color: 0x0c0c0d, roughness: 0.85 });
+    const clampMat = mat({ color: 0xc2c5c8, metalness: 1, roughness: 0.3 });
+    [["a", 0, 0.02, 1, 0], ["b", 0, -0.016, -1, 0], ["c", 1, -0.016, 0, 1]].forEach(function (b) {
       const barb = mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.05, 16), nylon, valve);
-      barb.rotation.z = Math.PI / 2; barb.rotation.y = b[3] ? Math.PI / 2 : 0;
-      barb.position.set(b[3] ? 0 : b[2] * 0.05, b[1], b[3] ? 0.05 : 0);
-      const hose = mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.07, 16), mat({ color: 0x0c0c0d, roughness: 0.85 }), valve);
-      hose.rotation.copy(barb.rotation); hose.position.copy(barb.position).multiplyScalar(1.9); hose.position.y = b[1];
-      const clamp = mesh(new THREE.CylinderGeometry(0.0138, 0.0138, 0.009, 16), mat({ color: 0xc2c5c8, metalness: 1, roughness: 0.3 }), valve);
-      clamp.rotation.copy(barb.rotation); clamp.position.copy(barb.position).multiplyScalar(1.45); clamp.position.y = b[1];
+      barb.rotation.z = Math.PI / 2; barb.rotation.y = b[4] ? Math.PI / 2 : 0;
+      barb.position.set(b[4] ? 0 : b[3] * 0.05, b[2], b[4] ? 0.05 : 0);
+      const axis = new THREE.Vector3(b[4] ? 0 : b[3], 0, b[4] ? 1 : 0);
+      const hose = mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.07, 16), hoseMat, valve);
+      hose.rotation.copy(barb.rotation); hose.position.copy(barb.position).multiplyScalar(1.9); hose.position.y = b[2];
+      const clamp = new THREE.Group(); valve.add(clamp);
+      clamp.rotation.copy(barb.rotation); clamp.position.copy(barb.position).multiplyScalar(1.45); clamp.position.y = b[2];
+      const band = mesh(new THREE.CylinderGeometry(0.0138, 0.0138, 0.009, 16, 1, true), clampMat, clamp);
+      const housing = mesh(new THREE.BoxGeometry(0.01, 0.009, 0.008), clampMat, clamp); housing.position.set(0, 0, 0.0155);
+      const screw = mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.012, 6), clampMat, clamp); screw.rotation.z = Math.PI / 2; screw.position.set(0.004, 0, 0.0185);
+      valveParts.ports[b[0]] = { barb: barb, hose: hose, clamp: clamp, band: band, screw: screw, axis: axis, hoseHome: hose.position.clone(), clampHome: clamp.position.clone() };
+      void housing;
     });
-    [[1, 1], [-1, -1]].forEach(function (e) {
-      const ear = mesh(new THREE.BoxGeometry(0.02, 0.008, 0.02), nylon, valve); ear.position.set(e[0] * 0.03, 0, e[1] * 0.026);
-      const bolt = mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.006, 6), mat({ color: 0x9a9da0, metalness: 1, roughness: 0.4 }), valve); bolt.position.set(e[0] * 0.032, 0.007, e[1] * 0.028);
+    [["a", 1, 1], ["b", -1, -1]].forEach(function (e) {
+      const ear = mesh(new THREE.BoxGeometry(0.02, 0.008, 0.02), nylon, valve); ear.position.set(e[1] * 0.03, 0, e[2] * 0.026);
+      const bolt = mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.006, 6), mat({ color: 0x9a9da0, metalness: 1, roughness: 0.4 }), valve); bolt.position.set(e[1] * 0.032, 0.007, e[2] * 0.028);
+      const shank = mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.022, 10), bolt.material, bolt); shank.position.y = -0.013;
+      valveParts.bolts[e[0]] = { bolt: bolt, ear: ear, home: bolt.position.clone() };
+      valveParts.bottom.push(ear);
     });
     valve.position.copy(V(P.valve)); valve.rotation.set(0.0, Math.PI / 2 + 0.38, 0.0);
 
@@ -1294,7 +1322,7 @@
     addItem({ id: "jug", label: "Coolant", mesh: jug, when: function () { return S.done.dye_in && !S.done.coolant_in && !pour && !(held && held.id === "jug"); }, action: function () { take("jug", jug, POUR_CARRY); } });
     addItem({ id: "reservoir", label: "Coolant reservoir", mesh: resHit, when: function () { return !pour && held && ((held.id === "dye" && !S.done.dye_in) || (held.id === "jug" && !S.done.coolant_in)); }, action: function () { startPour(held.id); } });
 
-    addItem({ id: "door", label: "Garage door", mesh: doorHit, when: function () { return S.done.coolant_in && !station; }, action: function () { enterStation(STATION_DOOR); } });
+    addItem({ id: "door", label: "Garage door", mesh: doorHit, when: function () { return S.done.coolant_in && !S.flags.engineOn; }, action: function () { enterStation(STATION_DOOR); } });
     addItem({ id: "fob", label: "Keys", mesh: fobBody, when: function () { return S.done.coolant_in && !(held && held.id === "fob"); }, action: function () { take("fob", keyGroup, FOB_HOLD); } });
     const carHit = new THREE.Mesh(own(new THREE.BoxGeometry(1.9, 1.3, 4.4)), own(new THREE.MeshBasicMaterial({ visible: false })));
     carHit.position.set(-1.75, 0.75, 0.35); group.add(carHit);
@@ -1335,6 +1363,7 @@
       tickClock(dt, elapsed);
       tickEngine(dt, elapsed);
       tickUv(dt);
+      for (let i = 0; i < tickers.length; i++) tickers[i](dt, elapsed);
       tickVoice();
       thermoTemp += (thermoTarget - thermoTemp) * Math.min(1, dt * (lapse ? 0.32 : 0.02));
       tNeedle.rotation.y = -dialAngle(thermoTemp);
@@ -1386,11 +1415,23 @@
       busy: function () { return tweens.length; },
       use: function (id) { const it = items.find(function (x) { return x.id === id; }); if (!it) return "no_item"; if (it.when && !it.when()) return "not_available"; it.action(); return "ok"; },
       hold: function (on) { holding = !!on; },
+      nudge: function (dx, dy) { dragDx += dx || 0; dragDy += dy || 0; },
       leave: leaveStation,
       aim: function (x, y, z) { const fp = ctx.getFp(); const dx = x - fp.x, dy = y - 1.62, dz = z - fp.z; ctx.setFp(fp.x, fp.z, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))); },
       thermo: function () { return thermoTemp; },
       clock: function () { return STORY.formatClock(clockShown); },
       P: P, scanBay: scanBay,
+      find: function (re) {
+        const rx = new RegExp(re, "i"); const out = [];
+        ctx.root.traverse(function (o) {
+          if (!rx.test(o.name)) return;
+          const b = new THREE.Box3().setFromObject(o);
+          if (b.isEmpty()) return;
+          const r = function (v) { return [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]; };
+          out.push({ n: o.name, min: r(b.min), max: r(b.max) });
+        });
+        return out.slice(0, 80);
+      },
       pick: function (o, d) {
         rcDebug.set(new THREE.Vector3(o[0], o[1], o[2]), new THREE.Vector3(d[0], d[1], d[2]).normalize());
         const h = rcDebug.intersectObject(ctx.root, true)[0];
@@ -1405,9 +1446,36 @@
       }
     };
 
+    // ---------- Later stages (act1_stage2.js, ...) build on this kit ----------
+    const tickers = [];
+    const kit = {
+      THREE: THREE, ctx: ctx, scene: scene, camera: camera, group: group, P: P, V: V,
+      own: own, ease: ease, tween: tween, after: after, rnd: rnd, canvasTex: canvasTex, mat: mat, mesh: mesh,
+      blip: blip, burst: burst, setLoop: setLoop, distGain: distGain,
+      addItem: addItem, take: take, putDown: putDown, setRest: setRest, setHeldPose: setHeldPose,
+      enterStation: enterStation, leaveStation: leaveStation,
+      setDrag: function (def) { activeDrag = def; dragDx = 0; dragDy = 0; },
+      clearDrag: function () { activeDrag = null; },
+      say: say, sayAlternate: sayAlternate, doStep: doStep, timeLapse: timeLapse, uvMaterial: uvMaterial,
+      onTick: function (fn) { tickers.push(fn); },
+      progress: function () { lastProgressAt = now; },
+      S: function () { return S; }, held: function () { return held; }, station: function () { return station; },
+      holding: function () { return holding; }, now: function () { return now; },
+      valve: valve, valveParts: valveParts, coolantMat: coolantMat, crackGlow: crackGlow, runGlow: runGlow,
+      setReservoirLevel: function (k) { levelK = k; applyLevel(); }, reservoirLevel: function () { return levelK; },
+      // Height of the garage model's surface under (x, z), so props sit on what is really there.
+      surfaceY: function (x, z, from) {
+        rcDebug.set(new THREE.Vector3(x, from || 2.0, z), new THREE.Vector3(0, -1, 0));
+        const h = rcDebug.intersectObject(ctx.root, true)[0];
+        return h ? h.point.y : 0;
+      },
+      debug: debug
+    };
+    (window.EPIPHANY_ACT1.stages || []).forEach(function (fn) { fn(kit); });
+
     function isActive() { return active; }
-    return { isActive: isActive, begin: begin, update: update, cameraOverride: cameraOverride, focusDistance: focusDistance, dispose: dispose, debug: debug };
+    return { isActive: isActive, begin: begin, update: update, cameraOverride: cameraOverride, focusDistance: focusDistance, heldFocus: heldFocus, dispose: dispose, debug: debug };
   }
 
-  window.EPIPHANY_ACT1 = { enabled: enabled, create: create, rt: null };
+  window.EPIPHANY_ACT1 = { enabled: enabled, create: create, rt: null, stages: [], addStage: function (fn) { this.stages.push(fn); } };
 })();

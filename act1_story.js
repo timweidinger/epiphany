@@ -29,7 +29,28 @@
     { id: "engine_off", beat: 6, stage: 1, needs: ["idle_done"], min: 1, sets: { engineOn: false }, objective: "Shut it off" },
     { id: "dark", beat: 6, stage: 1, needs: ["engine_off"], forbidsFlag: "doorOpen", refuse: "door_up", min: 2, objective: "Make it dark" },
     { id: "uv_trail", beat: 6, stage: 1, needs: ["dark"], min: 2, objective: "Trace the glow" },
-    { id: "uv_crack", beat: 6, stage: 1, needs: ["uv_trail"], min: 2, objective: "Trace the glow" }
+    { id: "uv_crack", beat: 6, stage: 1, needs: ["uv_trail"], min: 2, objective: "Trace the glow" },
+    // Stage 2: the manual, the cool-down and drain, the removal, the vise and saw.
+    { id: "manual_open", beat: 7, stage: 2, needs: ["uv_crack"], needsFlag: "lightOn", refuse: "dark_room", min: 2, objective: "Read the manual" },
+    { id: "manual_page", beat: 7, stage: 2, needs: ["manual_open"], min: 2, objective: "Read the manual" },
+    { id: "cooled", beat: 8, stage: 2, needs: ["manual_page"], min: 60, objective: "Let it cool" },
+    { id: "pan_under", beat: 8, stage: 2, needs: ["manual_page"], min: 1, objective: "Drain below the valve" },
+    { id: "drained", beat: 8, stage: 2, needs: ["cooled", "pan_under"], min: 5, objective: "Drain below the valve" },
+    { id: "clamp_a", beat: 9, stage: 2, needs: ["drained"], min: 2, objective: "Remove the valve" },
+    { id: "clamp_b", beat: 9, stage: 2, needs: ["drained"], min: 2, objective: "Remove the valve" },
+    { id: "clamp_c", beat: 9, stage: 2, needs: ["drained"], min: 2, objective: "Remove the valve" },
+    { id: "hose_a", beat: 9, stage: 2, needs: ["clamp_a"], min: 1, objective: "Remove the valve" },
+    { id: "hose_b", beat: 9, stage: 2, needs: ["clamp_b"], min: 1, objective: "Remove the valve" },
+    { id: "hose_c", beat: 9, stage: 2, needs: ["clamp_c"], min: 1, objective: "Remove the valve" },
+    { id: "bolt_a", beat: 9, stage: 2, needs: ["drained"], min: 2, objective: "Remove the valve" },
+    { id: "bolt_b", beat: 9, stage: 2, needs: ["drained"], min: 2, objective: "Remove the valve" },
+    { id: "valve_out", beat: 9, stage: 2, needs: ["hose_a", "hose_b", "hose_c", "bolt_a", "bolt_b"], min: 1, objective: "Remove the valve" },
+    { id: "valve_in_vise", beat: 10, stage: 2, needs: ["valve_out"], min: 1, objective: "Open it up" },
+    { id: "sawn", beat: 10, stage: 2, needs: ["valve_in_vise"], min: 6, objective: "Open it up" },
+    { id: "halves_apart", beat: 10, stage: 2, needs: ["sawn"], min: 1, objective: "Open it up" },
+    { id: "spring_seen", beat: 10, stage: 2, optional: true, needs: ["halves_apart"], min: 1, objective: "Look inside" },
+    { id: "bore_seen", beat: 10, stage: 2, optional: true, needs: ["halves_apart"], min: 1, objective: "Look inside" },
+    { id: "core_seen", beat: 10, stage: 2, needs: ["halves_apart"], min: 1, objective: "Look inside" }
   ];
 
   const STEP_MAP = {};
@@ -48,7 +69,18 @@
     p_door_first_c: { kind: "p", text: "Open the door.", blocked: "DROP" },
     p_still_cold: { kind: "p", text: "Still cold?", blocked: "DROP" },
     p_there: { kind: "p", text: "There.", blocked: "DROP" },
-    p_plastic: { kind: "p", text: "Of course it's plastic.", blocked: "DROP" }
+    p_plastic: { kind: "p", text: "Of course it's plastic.", blocked: "DROP" },
+    p_sure_it_isnt: { kind: "p", text: "Sure it isn't.", blocked: "DROP" },
+    p_too_hot_a: { kind: "p", text: "Too hot.", blocked: "DROP" },
+    p_too_hot_b: { kind: "p", text: "Not yet.", blocked: "DROP" },
+    p_too_hot_c: { kind: "p", text: "Give it time.", blocked: "DROP" },
+    p_stuck_a: { kind: "p", text: "Come on.", blocked: "DROP" },
+    p_stuck_b: { kind: "p", text: "Let go.", blocked: "DROP" },
+    p_stuck_c: { kind: "p", text: "There it goes.", blocked: "DROP" },
+    p_rusted: { kind: "p", text: "Rusted through.", blocked: "DROP" },
+    p_chewed: { kind: "p", text: "Chewed up.", blocked: "DROP" },
+    // The first hint of the discovery: it may follow another thought closely.
+    p_huh: { kind: "p", text: "Huh.", blocked: "DROP", noGap: true }
   };
 
   const PLAYER_GAP_SEC = 20;
@@ -83,6 +115,8 @@
     if (!st) return "";
     if (st.id === "engine_on" && !state.flags.doorOpen) return "Raise the garage door";
     if (st.id === "dark" && state.flags.doorOpen) return "Lower the garage door";
+    if (st.id === "drained" && !state.done.cooled) return "Let it cool";
+    if (st.id === "manual_open" && !state.flags.lightOn) return "Turn the light on";
     return st.objective;
   }
 
