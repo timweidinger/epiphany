@@ -5388,6 +5388,40 @@ window.EPI_BOOT = (function () {
   function garageGateTick(nowMs) { return garageGate.tick(nowMs); }
   function whenGarageReady(fn) { garageGate.whenReady(fn); }
   function startGarageSession() { garageGate.startSession(); }
+
+  // Prologue loading, only behind the developer switch. The lot (plant_lot.glb once epi-plant ships it, the
+  // stand-in mount until then, plus the player's car, which the garage reuses from cache) downloads at boot;
+  // the plant interior downloads while the player crosses the lot, and the garage while they drive home.
+  // Whoever mounts a space calls prologueSpaces.enter(spaceId, hooks) for its loading screen.
+  const PROLOGUE_GLBS = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
+  const prologueSpaces = SIM.isPrologueEnabled() && PERF && PERF.createSpaceLoader ? PERF.createSpaceLoader({
+    cache: PERF.sharedAssetCache,
+    boot: BOOT,
+    fallbackBytes: ASSET_MANIFEST.glbBytes,
+    isAvailable: function (url) { return PROLOGUE_GLBS.indexOf(url) !== -1; },
+    spaces: {
+      plant_lot: { files: ["assets/plant_lot.glb", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" } },
+      plant_interior: { files: ["assets/plant_interior.glb"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
+      garage: { files: ["assets/garage_shell.glb", "assets/garage_car.glb", "assets/garage.glb", "assets/thermolock82.glb"], texts: { downloading: "Downloading garage models", ready: "Garage ready" } }
+    },
+    phases: {
+      lot: { space: "plant_lot", prefetch: ["plant_interior"] },
+      drive: { prefetch: ["garage"] }
+    }
+  }) : null;
+  if (prologueSpaces) prologueSpaces.prefetch("plant_lot");
+  // With the prologue on, a file the lot already fetched is parsed from that copy instead of downloaded again.
+  function loadPrologueShared(loader, file, onLoad, onProgress, onError) {
+    if (!prologueSpaces) return loader.load(file, onLoad, onProgress, onError);
+    PERF.sharedAssetCache.fetchArrayBuffer(file, onProgress).then(function (buf) {
+      loader.parse(buf.slice(0), file.slice(0, file.lastIndexOf("/") + 1), onLoad, onError);
+    }, onError);
+  }
+  function prologueLoadingTick() {
+    if (!prologueSpaces) return;
+    const v = WORLD && WORLD.getPrologueView ? WORLD.getPrologueView(state) : null;
+    if (v && v.active) prologueSpaces.onPhase(v.phase);
+  }
   function leaveGarageGate() { garageGate.leave(); }
   function garageInputBlocked() { return garageGate.inputBlocked(); }
 
@@ -5677,7 +5711,7 @@ window.EPI_BOOT = (function () {
       if (!window.EPIPHANY_GARAGE_WORLD || glbs.indexOf(file) === -1) return;
       window.EPIPHANY_GARAGE_WORLD.expect(part);
       expectGarageAsset(part);
-      loader.load(file, function (gltf) {
+      loadPrologueShared(loader, file, function (gltf) {
         window.EPIPHANY_GARAGE_WORLD.attach(part, gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
         if (part === "shell") {
           glbGarageShellLoaded = true;
@@ -8528,6 +8562,7 @@ window.EPI_BOOT = (function () {
       fpsAvg = fpsAvg * 0.92 + (1 / dt) * 0.08;
       frameCount++;
     }
+    prologueLoadingTick();
 
     if (depotLotActive && depotLot) {
       depotLot.tickAndRender(dt, elapsed);
@@ -9310,6 +9345,7 @@ window.EPI_BOOT = (function () {
       }
     },
     getGarageGate: function () { return garageGate.getState(); },
+    getPrologueLoading: function () { return prologueSpaces ? prologueSpaces.getStats() : null; },
     ensureCrewGlb: ensureCrewGlb,
     ensureFactoryMachinesGlb: ensureFactoryMachinesGlb,
     getWebGLMemory: function () {
