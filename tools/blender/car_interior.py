@@ -344,11 +344,18 @@ def materials():
     # Molded plastics
     c, n, o = _grain_maps(512, 31, gw.srgb_to_lin((0.30, 0.305, 0.315)), 0.66)
     m["plastic"] = _mat_from("gw_int_plastic", c, n, o)
-    m["plastic_dash"] = _mat_from("gw_int_plastic_dash", c, n, o, vertex_color=True)
+    c2, n2, o2 = _grain_maps(512, 33, gw.srgb_to_lin((0.40, 0.40, 0.41)), 0.66)  # the lower fascia, a light gray
+    m["plastic_dash"] = _mat_from("gw_int_plastic_dash", c2, n2, o2, vertex_color=True)
+    # The upper dash pad is a darker, coarser, matte skin so it does not mirror in the windshield
+    c, n, o = _grain_maps(512, 43, gw.srgb_to_lin((0.085, 0.085, 0.09)), 0.82, cells=200, depth=0.00035)
+    m["plastic_pad"] = _mat_from("gw_int_dash_pad", c, n, o, vertex_color=True)
     c, n, o = _grain_maps(512, 37, gw.srgb_to_lin((0.62, 0.61, 0.58)), 0.62)
     m["plastic_light"] = _mat_from("gw_int_plastic_light", c, n, o)
     c, n, o = _grain_maps(512, 41, gw.srgb_to_lin((0.07, 0.07, 0.075)), 0.55, cells=300)
     m["plastic_black"] = _mat_from("gw_int_plastic_black", c, n, o)
+    # Wheel rim where the hands rest at 10 and 2: the grain polished flat, a little lighter and glossier
+    c, n, o = _grain_maps(256, 47, gw.srgb_to_lin((0.075, 0.074, 0.076)), 0.34, cells=300, depth=0.0001)
+    m["rim_worn"] = _mat_from("gw_int_wheel_rim_worn", c, n, o)
     # Headliner: foam-backed knit, warm light gray
     hi = gw.fbm((512, 512), 220, 51, 2, periodic=True)
     lo = gw.fbm((512, 512), 6, 52, 3, periodic=True)
@@ -357,6 +364,8 @@ def materials():
     orm[:, :, 1] = 0.92
     orm[:, :, 2] = 0.0
     m["headliner"] = _mat_from("gw_int_headliner", col, gw.height_to_normal(hi * 0.0004, 1.0), orm)
+    # Sun visors: a vinyl-faced board a shade darker and smoother than the headliner around it
+    m["visor"] = _mat_from("gw_int_visor", col * 0.78, gw.height_to_normal(hi * 0.00015, 1.0), orm * np.array([1.0, 0.75, 1.0], dtype=np.float32))
     # Rubber
     c, n, o = _grain_maps(256, 61, gw.srgb_to_lin((0.045, 0.045, 0.045)), 0.85, cells=120)
     m["rubber"] = _mat_from("gw_int_rubber", c, n, o)
@@ -375,9 +384,13 @@ def materials():
     m["brass"] = gw.pbr_material("gw_int_brass", base=(0.80, 0.62, 0.32), roughness=0.30, metallic=1.0)
     m["mirror"] = gw.pbr_material("gw_int_mirror", base=(0.92, 0.92, 0.92), roughness=0.02, metallic=1.0)
     m["gauge_face"] = gw.pbr_material("gw_int_gauge_face", base=(0.012, 0.012, 0.014), roughness=0.55)
-    m["print"] = gw.pbr_material("gw_int_gauge_print", base=(0.82, 0.82, 0.80), roughness=0.5)
+    # Gauge print and needles are backlit; CLUSTER_LIGHT names them so a scene can switch the light (the garage
+    # turns it off: the ignition is off there)
+    m["print"] = gw.pbr_material("gw_int_gauge_print", base=(0.82, 0.82, 0.80), roughness=0.5, emission=(1.0, 0.45, 0.10),
+                                 emission_strength=0.8)
     m["print_red"] = gw.pbr_material("gw_int_gauge_print_red", base=(0.62, 0.05, 0.03), roughness=0.5)
-    m["needle"] = gw.pbr_material("gw_int_gauge_needle", base=(0.80, 0.18, 0.04), roughness=0.4)
+    m["needle"] = gw.pbr_material("gw_int_gauge_needle", base=(0.80, 0.18, 0.04), roughness=0.4, emission=(1.0, 0.22, 0.04),
+                                  emission_strength=1.2)
     for key, col in (("green", (0.012, 0.035, 0.016)), ("red", (0.05, 0.010, 0.008)), ("amber", (0.05, 0.028, 0.006))):
         m["telltale_" + key] = gw.pbr_material("gw_int_telltale_" + key, base=col, roughness=0.3)  # unlit, behind smoked film
     m["lens"] = gw.pbr_material("gw_int_cluster_lens", base=(1.0, 1.0, 1.0), roughness=0.03, transmission=1.0, ior=1.49)
@@ -451,19 +464,24 @@ def _dash_profile(x):
 
 
 def build_dashboard(parent):
-    mats = mat_list("plastic_dash", "plastic", "plastic_black", "chrome")
+    mats = mat_list("plastic_dash", "plastic", "plastic_black", "chrome", "plastic_pad")
     bm = gw.new_bm()
     xs = sorted(set(list(np.linspace(-DASH_HALF, DASH_HALF, 29)) + [cf.DRIVER_X + s * d for s in (-1, 1) for d in (0.16, 0.19, 0.22, 0.25)]))
     loft(bm, [_dash_profile(x) for x in xs], mat=0, uv_scale=1.0)
-    # Defroster grille in the top pad: a row of slots
-    for k in range(18):
-        x = -0.50 + k * (1.0 / 17)
-        if abs(x) < 0.04:
-            continue
-        rbox(bm, (x, 0.948, -0.83), (0.022, 0.004, 0.006), 0.002, mat=2, rot=rot_x(-8))
-    # Speaker grilles at the dash ends
+    for f in bm.faces:  # two-tone: the top pad above the fascia's upper edge is the dark matte skin
+        if f.calc_center_median().z > 0.935:
+            f.material_index = 4
+    # Defroster outlet across the top pad: a recessed black duct mouth with fore-aft vanes
+    rbox(bm, (0.0, 0.947, -0.83), (0.52, 0.003, 0.016), 0.003, mat=2, rot=rot_x(-8))
+    for k in range(53):
+        x = -0.505 + k * (1.01 / 52)
+        if abs(x) > 0.012:
+            rbox(bm, (x, 0.9495, -0.83), (0.0012, 0.0022, 0.0145), 0.0006, mat=4, rot=rot_x(-8))
+    # Speaker grilles at the dash ends: a black plate with slots
     for sx in (-1, 1):
-        rbox(bm, (sx * 0.56, 0.968, -0.70), (0.05, 0.003, 0.035), 0.003, mat=2, rot=rot_x(-6))
+        rbox(bm, (sx * 0.56, 0.968, -0.70), (0.055, 0.003, 0.038), 0.004, mat=2, rot=rot_x(-6))
+        for k in range(9):
+            rbox(bm, (sx * 0.56, 0.9702, -0.70 - 0.028 + k * 0.007), (0.046, 0.0012, 0.0014), 0.0005, mat=4, rot=rot_x(-6))
     # Side vents at the dash ends, facing the windows' occupants
     for sx in (-1, 1):
         c = (sx * 0.615, 0.86, -0.528)
@@ -482,7 +500,7 @@ def build_dashboard(parent):
                 (-0.62, 0.043), (-0.66, -0.01)]
         secs.append([(x, cf.DASH_TOP_Y + k * dy, z) for z, dy in prof])
     loft(bm, secs, mat=0)
-    finish("car_cluster_hood", bm, mats, obj, colors=dash_colors)
+    finish("car_cluster_hood", bm, [materials()["plastic_pad"]] + mats[1:4], obj, colors=dash_colors)
     build_cluster(obj)
     build_center_stack(obj)
     build_glove_box(obj)
@@ -500,6 +518,7 @@ def _cluster_axes():
     return u, v, n
 
 
+CLUSTER_LIGHT = ["gw_int_gauge_print", "gw_int_gauge_needle"]
 INNER_HANDLES = {}  # door tag: inside release lever node, its axis and how far it pulls
 GAUGES = {}  # gauge key: needle node, sweep and resting reading, written to garage_car.json
 
@@ -765,7 +784,13 @@ def build_steering(parent):
     for i in range(65):
         a = 2 * math.pi * i / 64
         ring.append((R * math.cos(a), R * math.sin(a), 0.0))
+    before = set(bm.faces)
     _oval_tube(bm, ring, tube, tube * 1.15, 0, closed=True)
+    for f in set(bm.faces) - before:  # hands at 10 and 2 (the rim's top is +90 degrees here)
+        c = f.calc_center_median()
+        a = math.degrees(math.atan2(c.z, c.x))
+        if min(abs(a - 30.0), abs(a - 150.0)) < 13.0:
+            f.material_index = 3
     spokes = [(-12, 0.0), (192, 0.0), (-62, -0.012), (242, -0.012)]
     for deg, dz in spokes:
         a = math.radians(deg)
@@ -778,7 +803,7 @@ def build_steering(parent):
     text_mesh(bm, "M", 0.012, (0, 0.000, 0.0024), (1, 0, 0), (0, 1, 0), 2)
     gw.bm_cyl(bm, (0, 0, -0.07), (0, 0, -0.04), 0.03, mat=0, segs=20)
     xform(bm, frame_from(COLUMN_DIR, (0.0, 1.0, 0.0)), cf.STEERING_CENTER)
-    finish("steering_wheel", bm, [ms["plastic_black"], ms["chrome"], ms["plastic"]], parent, origin=cf.STEERING_CENTER,
+    finish("steering_wheel", bm, [ms["plastic_black"], ms["chrome"], ms["plastic"], ms["rim_worn"]], parent, origin=cf.STEERING_CENTER,
            smooth_angle=50.0)
 
     build_key(parent)
@@ -1104,10 +1129,13 @@ def build_headliner(parent):
     zv = cf.WINDSHIELD_TOP[0] + 0.10
     yv = roof_inner_y(zv) - 0.021
     for sx in (-1, 1):
-        rbox(bm, (sx * 0.31, yv, zv), (0.175, 0.012, 0.078), 0.012, mat=0, flat=(3, 1, 2), rot=rot_x(-4))
+        rbox(bm, (sx * 0.31, yv - 0.012, zv), (0.175, 0.013, 0.078), 0.012, mat=0, flat=(3, 1, 2), rot=rot_x(-13))
+        piping = [(sx * (0.31 + 0.172 * math.cos(a)), yv - 0.012 - 0.075 * math.sin(a) * math.sin(math.radians(13)), zv + 0.075 * math.sin(a))
+                  for a in np.linspace(0, 2 * math.pi, 49)]
+        gw.bm_tube(bm, piping, 0.0028, mat=2, segs=6)
         gw.bm_cyl(bm, (sx * 0.50, yv + 0.012, zv - 0.07), (sx * 0.14, yv + 0.012, zv - 0.07), 0.0045, mat=1, segs=10)
         rbox(bm, (sx * 0.12, yv + 0.012, zv - 0.07), (0.012, 0.012, 0.012), 0.004, mat=1)
-    finish("car_sun_visors", bm, [ms["headliner"], ms["plastic_light"]], parent, smooth_angle=50.0)
+    finish("car_sun_visors", bm, [ms["visor"], ms["plastic_light"], ms["plastic"]], parent, smooth_angle=50.0)
 
     # Rear-view mirror on its windshield button
     bm = gw.new_bm()
@@ -1130,8 +1158,12 @@ def build_trims(parent):
         for z in np.linspace(-0.86, -0.10, 12):
             x, y = rail_inner(z, 0.030)
             pts.append((sx * x, y, z))
-        gw.bm_sweep(bm, pts, [(-0.018, -0.006), (-0.012, 0.010), (0.0, 0.014), (0.012, 0.010), (0.018, -0.006)], (sx, 0.4, 0.0),
+        gw.bm_sweep(bm, pts, [(-0.075, -0.012), (-0.062, 0.008), (-0.02, 0.017), (0.050, 0.010), (0.064, -0.012)], (sx, 0.4, 0.0),
                     mat=0, closed_profile=True)
+        # rubber weatherstrips along both trim edges: the door opening's and the windshield's
+        for prof in ([(-0.100, -0.020), (-0.092, 0.002), (-0.072, 0.004), (-0.066, -0.014)],
+                     [(0.058, -0.014), (0.064, 0.004), (0.088, 0.002), (0.096, -0.020)]):
+            gw.bm_sweep(bm, pts, prof, (sx, 0.4, 0.0), mat=2, closed_profile=True)
         # B-pillar upper and lower trims, inside the pillar band between the door glasses
         xb, yb = rail_inner(B_Z, 0.030)
         xs = car_body.x_sh(B_Z) - 0.075
@@ -1149,7 +1181,7 @@ def build_trims(parent):
             y -= 0.02
             gw.bm_tube(bm, [(sx * x, y + 0.02, z - 0.09), (sx * (x - 0.02), y - 0.005, z - 0.07), (sx * (x - 0.025), y - 0.012, z),
                             (sx * (x - 0.02), y - 0.005, z + 0.07), (sx * x, y + 0.02, z + 0.09)], 0.009, mat=1, segs=10)
-    finish("car_pillar_trims", bm, [ms["plastic_light"], ms["plastic"]], parent, smooth_angle=45.0)
+    finish("car_pillar_trims", bm, [ms["plastic_light"], ms["plastic"], ms["rubber"]], parent, smooth_angle=45.0)
 
     # Parcel shelf with two speaker grilles
     bm = gw.new_bm()

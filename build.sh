@@ -187,6 +187,7 @@ fi
 [ -f epiphany_perf.js ] && cp epiphany_perf.js dist/epiphany_perf.js
 [ -f garage_lighting.js ] && cp garage_lighting.js dist/garage_lighting.js
 [ -f act1_materials.js ] && cp act1_materials.js dist/act1_materials.js
+[ -f car_steam.js ] && cp car_steam.js dist/car_steam.js
 [ -f valve_finish.js ] && cp valve_finish.js dist/valve_finish.js
 if [ -f pbr_textures_shaders.js ]; then
   PBR_ESBUILD="$(command -v esbuild || true)"

@@ -19,7 +19,12 @@ world GLBs replace deleted), garage_shell.glb and garage_car.glb. The lights com
 
 Inputs (environment variables):
   LAYOUT_JSON  from: node tools/blender/shell_lightmap_layout.mjs <file>
-  LIGHTS_JSON  from: node tools/proofs/dump_lights.mjs <dist> <file>
+  FIXTURES_JSON  from: node tools/blender/shell_lightmap_fixtures.mjs <file> (the canonical light list in
+               garage_lighting.js; preferred). Tubes become area lights of flux lumens * K, the sun a sun of
+               strength lux * K, the environment the world; entries with baked: false (the desk lamp) are skipped,
+               and every mesh's emission is off so a visible tube is not counted as a second light.
+  LIGHTS_JSON  instead of FIXTURES_JSON: from node tools/proofs/dump_lights.mjs <dist> <file> (the running
+               page's lights, before the canonical list existed)
   STATES       comma list, default "night,dawn"
   LM_RES       atlas size, default 1024
   SAMPLES      Cycles samples per bake, default 256
@@ -292,6 +297,64 @@ def add_lights(state):
     return made
 
 
+def fixture_state(fixtures, st):
+    """The canonical list's entries for one state, the state's settings, and K (scene units per lumen)."""
+    entries = fixtures.get("list") or fixtures.get("fixtures") or fixtures.get(st) or []
+    entries = [f for f in entries if st in f.get("states", [st]) and f.get("baked", True)]
+    settings = (fixtures.get("states") or {}).get(st, {})
+    return entries, settings, float(fixtures["K"])
+
+
+def _blackbody_color(data, kelvin):
+    data.use_nodes = True
+    nt = data.node_tree
+    bb = nt.nodes.new("ShaderNodeBlackbody")
+    bb.inputs["Temperature"].default_value = kelvin
+    nt.links.new(bb.outputs["Color"], nt.nodes["Emission"].inputs["Color"])
+
+
+def add_fixture_lights(entries, K):
+    made = []
+    for f in entries:
+        kind = f["kind"]
+        if kind == "env":
+            continue
+        if kind == "sun":
+            data = bpy.data.lights.new(f["id"], "SUN")
+            data.energy = f["lux"] * K
+            data.angle = math.radians(0.53)
+        elif kind == "tube":
+            data = bpy.data.lights.new(f["id"], "AREA")
+            data.shape = "RECTANGLE"
+            data.size, data.size_y = f["size"][0], f["size"][1]
+            data.energy = f["lumens"] * K  # Cycles light power is its total flux, the same unit as 4 * pi * I
+        elif kind == "bulb":
+            data = bpy.data.lights.new(f["id"], "POINT")
+            data.energy = f["lumens"] * K
+            data.shadow_soft_size = f.get("radius", 0.03)
+        else:
+            raise ValueError(f"unknown fixture kind {kind}")
+        if "kelvin" in f:
+            _blackbody_color(data, f["kelvin"])
+        elif "color" in f:
+            data.color = f["color"]
+        o = bpy.data.objects.new("_lm_" + f["id"], data)
+        bpy.context.scene.collection.objects.link(o)
+        if "position" in f:
+            o.location = g2b(f["position"])
+        aim = g2b(f.get("aim", [0, -1, 0]))
+        if kind == "tube":
+            z = (-aim).normalized()  # an area light emits along its local -Z
+            x = g2b(f.get("axis", [1, 0, 0]))
+            x = (x - z * x.dot(z)).normalized()
+            y = z.cross(x)
+            o.matrix_world = Matrix.Translation(o.location) @ Matrix((x, y, z)).transposed().to_4x4()
+        elif aim.length > 1e-6:
+            o.rotation_euler = aim.to_track_quat("-Z", "Y").to_euler()
+        made.append(o)
+    return made
+
+
 _GLB_EMISSION = {}
 
 
@@ -373,7 +436,8 @@ def save_webp(rgb_lin, scale, path):
 
 def main():
     layout = json.load(open(os.environ["LAYOUT_JSON"]))
-    lights = json.load(open(os.environ["LIGHTS_JSON"]))
+    fixtures = json.load(open(os.environ["FIXTURES_JSON"])) if os.environ.get("FIXTURES_JSON") else None
+    lights = None if fixtures else json.load(open(os.environ["LIGHTS_JSON"]))
     targets = build_scene(layout)
     ensure_gi_uv(targets)
     names = sorted({o.name.split(".")[0] for o in targets})
@@ -393,10 +457,17 @@ def main():
     # The stain decal reads the floor's texels through its own copy of the floor's second UV set
     manifest = {"uvSet": 1, "encoding": "sRGB of irradiance / intensity", "meshes": names + [STAIN_DECAL], "states": {}}
     for st in STATES:
-        state = lights[st]
-        set_world(state["environmentIntensity"])
-        lamps = add_lights(state)
-        set_emission(state, True)
+        if fixtures:
+            entries, settings, K = fixture_state(fixtures, st)
+            state = {"emissive": []}
+            set_world(settings.get("environmentIntensity", 0.0))
+            lamps = add_fixture_lights(entries, K)
+            set_emission(state, False)
+        else:
+            state = lights[st]
+            set_world(state["environmentIntensity"])
+            lamps = add_lights(state)
+            set_emission(state, True)
         print(f"[shell_lm] {st}: full bake ({len(lamps)} lights, {SAMPLES} spp, {LM_RES}px)")
         full = run_bake(targets, img, True, True)
         # Punctual lights' direct light alone: no world, no emission, direct pass only
