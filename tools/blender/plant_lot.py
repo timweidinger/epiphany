@@ -272,13 +272,13 @@ def build_patches_and_cracks(m, root):
                 if not (LOT_X0 < x < LOT_X1 and SIDEWALK_Z + 0.3 < z < LOT_Z1):
                     break
                 pts.append((x, z))
-            w = rng.uniform(0.035, 0.07)
+            w = rng.uniform(0.018, 0.034)
             for (ax, az), (bx, bz) in zip(pts[:-1], pts[1:]):
-                y = float(ground_height(np.array([ax]), np.array([az]))[0]) + 0.004
+                y = float(ground_height(np.array([ax]), np.array([az]))[0]) + 0.0025
                 pc.bm_strip_on_ground(bm, (ax, az), (bx, bz), w, y)
 
     t = pc.bm_obj("plant_lot_crack_seal", cracks, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(t, C["tar"])
+    pc.tint(t, pc.hexc("#1d1c1a"), grime=lambda q: 0.8 + 0.2 * np.sin(q[:, 0] * 2.3 + q[:, 2] * 1.9))
 
 
 def build_stall_lines(m, root):
@@ -1071,6 +1071,297 @@ def build_fence_and_beyond(m, root):
 # October in Michigan: maples turning red and orange, ash and poplar yellow, oaks still green-brown.
 
 
+# ---------------------------------------------------------------------------
+# Grime: one decal atlas (sRGB with alpha) on thin quads over the walls, sidewalk and lot
+# ---------------------------------------------------------------------------
+GRIME_N = 1024
+# Tiles as (x, y, w, h) in atlas pixels, y down from the top.
+GRIME_TILES = {
+    "rust": [(k * 128, 0, 128, 512) for k in range(4)],
+    "water": [(512 + k * 128, 0, 128, 512) for k in range(2)],
+    "efflor": [(768 + k * 128, 0, 128, 512) for k in range(2)],
+    "fasteners": [(0, 512, 1024, 128)],
+    "tire": [(0, 640, 256, 256), (256, 640, 256, 256)],
+    "gum": [(512, 640, 256, 256)],
+    "stain": [(768, 640, 256, 256)],
+    "dent": [(0, 896, 256, 128)],
+    "weeds": [(256 + k * 256, 896, 256, 128) for k in range(3)],
+}
+
+
+def _srgb(h):
+    h = h.lstrip("#")
+    return np.array([int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)], dtype=np.float32)
+
+
+def _streaky(rng, h, w, stretch=8):
+    """Noise stretched downward, for run-off."""
+    f = gw.fbm((max(4, h // stretch), w), max(4, w // 6), int(rng.integers(0, 10000)), 3)
+    return np.repeat(f, stretch, axis=0)[:h]
+
+
+def grime_atlas_image():
+    rng = np.random.default_rng(2024)
+    N = GRIME_N
+    img = np.zeros((N, N, 3), dtype=np.float32)
+    al = np.zeros((N, N), dtype=np.float32)
+
+    def put(tile, rgb, a):
+        x, y, w, h = tile
+        img[y:y + h, x:x + w] = rgb
+        al[y:y + h, x:x + w] = np.clip(a, 0, 1)
+
+    for t in GRIME_TILES["rust"]:
+        w, h = t[2], t[3]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        f = yy / h
+        ph = rng.uniform(0, 6.28)
+        cx = w / 2 + 5 * np.sin(yy * 0.02 + ph)
+        width = 2.5 + rng.uniform(14, 26) * f ** 0.7
+        noise = _streaky(rng, h, w)
+        a = np.exp(-((xx - cx) / width) ** 2) * (1 - f) ** rng.uniform(0.8, 1.6) * (0.55 + 0.45 * noise)
+        for j in range(int(rng.integers(1, 4))):
+            dx = rng.normal(0, 8)
+            L = rng.uniform(0.4, 0.95)
+            a = np.maximum(a, np.exp(-((xx - cx - dx) / 1.6) ** 2) * np.clip(1 - f / L, 0, 1) * 0.7)
+        mix = gw.fbm((h, w), 20, int(rng.integers(0, 9999)), 2)[..., None]
+        rgb = _srgb("#5e3319") * (1 - mix) + _srgb("#93582a") * mix
+        put(t, rgb, a)
+    for t in GRIME_TILES["water"]:
+        w, h = t[2], t[3]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        f = yy / h
+        edge = np.clip(np.minimum(xx, w - 1 - xx) / (w * 0.3), 0, 1)
+        a = edge * (1 - f) ** 0.9 * (0.3 + 0.7 * _streaky(rng, h, w, 16)) * 0.62
+        put(t, np.broadcast_to(_srgb("#26281f"), (h, w, 3)), a)
+    for t in GRIME_TILES["efflor"]:
+        w, h = t[2], t[3]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        f = yy / h
+        edge = np.clip(np.minimum(xx, w - 1 - xx) / (w * 0.25), 0, 1)
+        n = gw.fbm((h, w), 18, int(rng.integers(0, 9999)), 4)
+        tide = np.clip((f - 0.35 - 0.25 * n) * 6, 0, 1)
+        a = edge * tide * np.clip(n * 1.6 - 0.25, 0, 1) * 0.45
+        put(t, np.broadcast_to(_srgb("#e4dfd2"), (h, w, 3)), a)
+    # Fastener row: ten hex-head screws with washers, a rust bleed under some.
+    t = GRIME_TILES["fasteners"][0]
+    rgb = np.zeros((t[3], t[2], 3), dtype=np.float32)
+    a = np.zeros((t[3], t[2]), dtype=np.float32)
+    for k in range(10):
+        cx = 51.2 + k * 102.4
+        if rng.random() < 0.55:
+            yy, xx = np.mgrid[0:t[3], 0:t[2]].astype(np.float32)
+            bleed = np.exp(-((xx - cx) / rng.uniform(3, 7)) ** 2) * np.clip(1 - (yy - 24) / rng.uniform(40, 100), 0, 1) * (yy > 24) * 0.7
+            rgb = rgb * (1 - bleed[..., None]) + _srgb("#6e3d1f") * bleed[..., None]
+            a = np.maximum(a, bleed)
+        _stamp_disc(rgb, a, cx, 24, 7.5, _srgb("#7d7a72"))
+        _stamp_disc(rgb, a, cx, 24, 4.5, _srgb("#4b4842") * rng.uniform(0.8, 1.2))
+    put(t, rgb, a)
+    for t in GRIME_TILES["tire"]:
+        w, h = t[2], t[3]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        r0 = rng.uniform(260, 420)
+        d = np.hypot(xx - (w / 2 - r0 * 0.9), yy - h * 1.05)
+        a = np.zeros((h, w), dtype=np.float32)
+        for off in (0.0, 46.0):
+            a = np.maximum(a, np.exp(-((d - r0 - off) / 7.0) ** 2))
+        n = gw.fbm((h, w), 12, int(rng.integers(0, 9999)), 3)
+        a *= np.clip(n * 1.8 - 0.3, 0, 1) * np.clip(np.minimum(xx, w - 1 - xx) / 30, 0, 1) * np.clip(np.minimum(yy, h - 1 - yy) / 30, 0, 1) * 0.35
+        put(t, np.broadcast_to(_srgb("#111110"), (h, w, 3)), a)
+    # Gum and cigarette butts.
+    t = GRIME_TILES["gum"][0]
+    rgb = np.zeros((t[3], t[2], 3), dtype=np.float32)
+    a = np.zeros((t[3], t[2]), dtype=np.float32)
+    for j in range(30):
+        _stamp_disc(rgb, a, rng.uniform(10, 246), rng.uniform(10, 246), rng.uniform(2.5, 6.5), _srgb("#34322f") * rng.uniform(0.8, 1.4), alpha=0.9)
+    for j in range(9):
+        x, y, ang = rng.uniform(20, 236), rng.uniform(20, 236), rng.uniform(0, 6.28)
+        dx, dy = math.cos(ang), math.sin(ang)
+        _stamp_segment(rgb, a, x, y, x + dx * 9, y + dy * 9, 4.5, 4.5, _srgb("#b88d55"))
+        _stamp_segment(rgb, a, x + dx * 9, y + dy * 9, x + dx * 9 + dx * rng.uniform(4, 14), y + dy * 9 + dy * rng.uniform(4, 14), 4.2, 4.2, _srgb("#d8d3c8"))
+    put(t, rgb, a)
+    t = GRIME_TILES["stain"][0]
+    w, h = t[2], t[3]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    n = gw.fbm((h, w), 30, int(rng.integers(0, 9999)), 4)
+    r = np.hypot(xx - w / 2, yy - h / 2) / (w * 0.36)
+    a = np.clip((1 - r - 0.35 * (n - 0.5)) * 3, 0, 1) * (0.2 + 0.25 * n)
+    ring = np.exp(-((1 - r - 0.35 * (n - 0.5) - 0.04) / 0.03) ** 2) * 0.25
+    put(t, np.broadcast_to(_srgb("#3e372d"), (h, w, 3)), np.maximum(a, ring))
+    # A dent: shadow on the lower half of an ellipse, a highlight on its upper rim.
+    t = GRIME_TILES["dent"][0]
+    w, h = t[2], t[3]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    e = np.hypot((xx - w / 2) / (w * 0.42), (yy - h / 2) / (h * 0.36))
+    inside = np.clip(1 - e, 0, 1)
+    dark = inside ** 0.6 * np.clip((yy - h * 0.4) / (h * 0.4), 0, 1) * 0.45
+    light = np.exp(-((e - 0.9) / 0.1) ** 2) * np.clip((h * 0.45 - yy) / (h * 0.3), 0, 1) * 0.3
+    rgb = np.where(dark[..., None] >= light[..., None], 0.0, 1.0) * np.ones((h, w, 3), dtype=np.float32)
+    put(t, rgb, np.maximum(dark, light))
+    # Weed tufts, October: browning grass blades, a few still green.
+    for t in GRIME_TILES["weeds"]:
+        w, h = t[2], t[3]
+        rgb = np.zeros((h, w, 3), dtype=np.float32)
+        a = np.zeros((h, w), dtype=np.float32)
+        cols = [_srgb(c) for c in ("#6b6a33", "#8a7d45", "#9c8a55", "#56602c", "#7a6a3a")]
+        for j in range(int(rng.integers(26, 44))):
+            x0 = w / 2 + rng.normal(0, w * 0.15)
+            L = rng.uniform(0.35, 0.95) * h
+            ang = rng.normal(0, 0.45)
+            bend = rng.normal(0, 0.5)
+            x, y = x0, h - 1
+            steps = 6
+            for k in range(steps):
+                a_k = ang + bend * k / steps
+                nx, ny = x + math.sin(a_k) * L / steps, y - math.cos(a_k) * L / steps
+                _stamp_segment(rgb, a, x, y, nx, ny, 3.2 * (1 - k / steps) + 0.8, 3.2 * (1 - (k + 1) / steps) + 0.8, cols[j % len(cols)] * rng.uniform(0.75, 1.1))
+                x, y = nx, ny
+        put(t, rgb, a)
+    rgba = np.concatenate([img, al[..., None]], -1)
+    return rgba[::-1].copy()
+
+
+def _tile_uv(tile):
+    x, y, w, h = tile
+    N = GRIME_N
+    return x / N, 1 - (y + h) / N, (x + w) / N, 1 - y / N
+
+
+def build_grime(m, root):
+    """Rust streaks and fastener rows on the siding, mildew under the eave, dents low on the panels, efflorescence on
+    the block, tire marks in the aisles, stains, gum and butts on the walk, weeds in the joints, a faded stencil."""
+    rng = np.random.default_rng(1017)
+    img = gw.np_image("pl_grime_color", grime_atlas_image())
+    decal = gw.pbr_material("pl_grime_decal", color=img, roughness=0.85, alpha=True)
+    weeds_mat = gw.pbr_material("pl_weeds_cutout", color=img, roughness=0.9, alpha=True, double_sided=True)
+    V, T, UV = [], [], []
+
+    def quad(corners, tile, flip_u=False):
+        u0, v0, u1, v1 = _tile_uv(tile)
+        if flip_u:
+            u0, u1 = u1, u0
+        b = len(V)
+        V.extend(corners)
+        UV.extend([(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
+        T.extend([(b, b + 1, b + 2), (b, b + 2, b + 3)])
+
+    def wall(x0, x1, y0, y1, z, tile, flip_u=False):
+        quad([(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)], tile, flip_u)
+
+    def ground(cx, cz, sx, sz, ang, y, tile):
+        c, s_ = math.cos(ang), math.sin(ang)
+        pts = []
+        for (u, v) in ((-1, 1), (1, 1), (1, -1), (-1, -1)):
+            px, pz = u * sx / 2, v * sz / 2
+            pts.append((cx + px * c - pz * s_, y, cz + px * s_ + pz * c))
+        quad(pts, tile)
+
+    pitch = 0.3048
+    n_ribs = int((FX1 - FX0) / pitch)
+    def on_door(x0, x1, y0):
+        return (OHD_X0 - 0.2 < x1 and x0 < OHD_X1 + 0.2 and y0 < OHD_H + 0.3)
+    # Fastener rows on the girts, a short way above each girt line, screws on the flats.
+    for gy in (3.4, 6.2, 8.6, 11.15):
+        k = 0
+        while k < n_ribs - 10:
+            x0 = FX0 + k * pitch - pitch / 2
+            if not on_door(x0, x0 + 10 * pitch, gy - 0.3):
+                wall(x0, x0 + 10 * pitch, gy - 0.3, gy + 0.08, 0.0035, GRIME_TILES["fasteners"][0])
+            k += 10
+    # Rust streaks from fasteners, longest under the girts nearest the eave.
+    for j in range(150):
+        gy = float(rng.choice([3.4, 6.2, 8.6, 11.15]))
+        x = FX0 + int(rng.integers(1, n_ribs - 1)) * pitch
+        L = rng.uniform(0.6, 2.6) * (1.3 if gy > 8 else 1.0)
+        wdt = rng.uniform(0.1, 0.18)
+        y1 = gy + 0.04
+        y0 = max(y1 - L, BLOCK_H + 0.05)
+        if on_door(x - wdt, x + wdt, y0) or (8.65 < y1 < 9.8):
+            continue
+        wall(x - wdt / 2, x + wdt / 2, y0, y1, 0.004, GRIME_TILES["rust"][j % 4])
+    # Mildew and soot washing down from the eave and the wall packs.
+    x = FX0 + rng.uniform(0, 2)
+    while x < FX1 - 1:
+        wdt = rng.uniform(0.6, 1.4)
+        L = rng.uniform(1.2, 3.6)
+        wall(x, x + wdt, EAVE - L, EAVE - 0.02, 0.0045, GRIME_TILES["water"][int(rng.integers(0, 2))], rng.random() < 0.5)
+        x += rng.uniform(1.5, 6.0)
+    # Dents low on the panels, mostly beside the overhead door where forks and mirrors hit.
+    for j in range(9):
+        x = rng.uniform(OHD_X0 - 6, OHD_X1 + 6) if j < 5 else rng.uniform(FX0 + 2, FX1 - 2)
+        if OHD_X0 - 0.3 < x < OHD_X1 + 0.3:
+            x = OHD_X1 + rng.uniform(0.5, 3)
+        wdt = rng.uniform(0.35, 0.7)
+        y = rng.uniform(BLOCK_H + 0.15, 3.3)
+        wall(x - wdt / 2, x + wdt / 2, y - wdt * 0.25, y + wdt * 0.25, 0.04, GRIME_TILES["dent"][0])
+    # Efflorescence and water stains on the block: under the downspouts, and a few elsewhere.
+    spots = [(dx + rng.normal(0, 0.3), rng.uniform(1.0, 1.8)) for dx in DOWNSPOUTS] + [(rng.uniform(FX0 + 1, FX1 - 1), rng.uniform(0.6, 1.3)) for _ in range(10)]
+    for (x, wdt) in spots:
+        if -1.2 < x < 1.2 or OHD_X0 - 0.5 < x < OHD_X1 + 0.5:
+            continue
+        H = rng.uniform(0.7, 1.9)
+        wall(x - wdt / 2, x + wdt / 2, 0.0, H, 0.004, GRIME_TILES["efflor"][int(rng.integers(0, 2))], rng.random() < 0.5)
+        if rng.random() < 0.6:
+            wall(x - wdt * 0.35, x + wdt * 0.35, BLOCK_H - rng.uniform(0.8, 1.6), BLOCK_H, 0.0045, GRIME_TILES["water"][int(rng.integers(0, 2))])
+    # Tire marks in the aisles and the drive lane.
+    for (za, zb) in ((ROW_A[1], ROW_B[0]), (ROW_C[1], ROW_D[0])):
+        for j in range(9):
+            cx, cz = rng.uniform(LOT_X0 + 4, LOT_X1 - 4), rng.uniform(za + 1, zb - 1)
+            y = float(ground_height(np.array([cx]), np.array([cz]))[0]) + 0.009
+            sz = rng.uniform(2.5, 4.0)
+            ground(cx, cz, sz, sz, rng.uniform(0, 6.28), y, GRIME_TILES["tire"][j % 2])
+    for j in range(5):
+        cx, cz = rng.uniform(DRIVE_X[0] + 1, DRIVE_X[1] - 1), rng.uniform(ROW_D[1], FENCE_Z - 1)
+        ground(cx, cz, 3.0, 3.0, rng.uniform(0, 6.28), 0.009, GRIME_TILES["tire"][j % 2])
+    # The walk: stains along its length, gum and butts thickest at the door and the smokers' pad.
+    for j in range(16):
+        cx, cz = rng.uniform(FX0 + 1, LOT_X1 - 1), rng.uniform(0.4, SIDEWALK_Z - 0.4)
+        sz = rng.uniform(0.7, 1.6)
+        ground(cx, cz, sz, sz * rng.uniform(0.7, 1.0), rng.uniform(0, 6.28), WALK_Y + 0.004, GRIME_TILES["stain"][0])
+    for (cx, cz, sz) in ((-0.9, 1.3, 1.0), (0.8, 0.9, 0.9), (1.9, 1.7, 0.8), (-2.2, 1.0, 0.8), (sum(SMOKE_PAD) / 2, SIDEWALK_Z + 1.0, 1.2),
+                         (SMOKE_PAD[0] + 0.8, 1.6, 0.9), (SMOKE_PAD[1] - 0.7, SIDEWALK_Z + 1.4, 0.9), (-6.0, 1.2, 0.8)):
+        ground(cx, cz, sz, sz, rng.uniform(0, 6.28), WALK_Y + 0.005, GRIME_TILES["gum"][0])
+    obj_v = np.array(V, dtype=np.float32)
+    me = gw.mesh_from_arrays("plant_lot_grime", np.stack([obj_v[:, 0], -obj_v[:, 2], obj_v[:, 1]], 1), np.array(T, dtype=np.int32),
+                             uvs=np.array(UV, dtype=np.float32), smooth=False)
+    me.materials.append(decal)
+    gw.link(bpy.data.objects.new("plant_lot_grime", me), root)
+
+    # Weeds: in the joint between the wall and the walk, along the curb, and around the fence posts and wheel stops.
+    V, T, UV = [], [], []
+    tufts = []
+    x = FX0 + 0.3
+    while x < LOT_X1 - 0.3:
+        if not (-1.0 < x < 1.0):
+            tufts.append((x, WALK_Y, 0.04))
+        x += rng.uniform(0.8, 4.5)
+    x = LOT_X0 + 0.5
+    while x < LOT_X1 - 0.5:
+        if not (-1.7 < x < 1.7):
+            tufts.append((x, 0.0, SIDEWALK_Z + 0.06))
+        x += rng.uniform(1.2, 6.0)
+    for j in range(30):
+        tufts.append((rng.uniform(FENCE_X + 2, LOT_X1), 0.0, FENCE_Z - rng.uniform(0.1, 0.5)))
+    for (x, y, z) in tufts:
+        wdt = rng.uniform(0.22, 0.5)
+        hgt = wdt * rng.uniform(0.4, 0.75)
+        tile = GRIME_TILES["weeds"][int(rng.integers(0, 3))]
+        a0 = rng.uniform(0, math.pi)
+        for a in (a0, a0 + math.pi / 2):
+            dx, dz = math.cos(a) * wdt / 2, math.sin(a) * wdt / 2
+            quad([(x - dx, y - 0.01, z - dz), (x + dx, y - 0.01, z + dz), (x + dx, y + hgt, z + dz), (x - dx, y + hgt, z - dz)], tile)
+    obj_v = np.array(V, dtype=np.float32)
+    me = gw.mesh_from_arrays("plant_lot_weeds", np.stack([obj_v[:, 0], -obj_v[:, 2], obj_v[:, 1]], 1), np.array(T, dtype=np.int32),
+                             uvs=np.array(UV, dtype=np.float32), smooth=False)
+    me.materials.append(weeds_mat)
+    gw.link(bpy.data.objects.new("plant_lot_weeds", me), root)
+
+    # A faded stencil on the block beside the overhead door.
+    txt = pc.text_object("plant_lot_wall_stencil", "KEEP CLEAR", 0.34, m["line"], (OHD_X1 + 1.6, 1.25, 0.004), (1, 0, 0), (0, 1, 0),
+                         align="CENTER", parent=root)
+    pc.tint(txt, C["yellow"], grime=lambda q: 0.55)
+
+
 TREE_TILE = 512
 TREE_KINDS = ["maple", "oak", "yellow", "mixed", "thinning", "bare", "spruce", "brush"]
 BARK = np.array(pc.hexc("#3b332b"), dtype=np.float32)
@@ -1438,7 +1729,7 @@ def write_contract(player, cars, poles):
                           "plant_lot_oil_stains", "plant_lot_grass", "plant_lot_road", "plant_lot_road_lines", "plant_lot_stencil",
                           "plant_lot_trees", "plant_lot_far_buildings", "plant_lot_utility_poles", "plant_lot_building_mass", "plant_lot_press_bay_lights",
                           "plant_lot_sidewalk_joints", "plant_lot_curb_paint", "plant_lot_catch_basins", "plant_lot_wheel_stops",
-                          "plant_lot_entrance_door"],
+                          "plant_lot_entrance_door", "plant_lot_grime", "plant_lot_weeds", "plant_lot_wall_stencil"],
             "boxes": car_boxes + [{"name": "col_entrance_door_closed", "center": [0.0, 1.07, -0.035], "half": [0.46, 1.07, 0.03],
                                    "dynamic": "plant_lot_entrance_door"}],
             "footprints": ["plant_lot_block_wall", "plant_lot_poles", "plant_lot_picnic_table"],
@@ -1467,6 +1758,7 @@ def main():
     build_employee_door(m, root)
     build_canopy_and_signs(m, root)
     build_main_sign(m, root)
+    build_grime(m, root)
     build_wall_lights(m, root)
     build_gas_and_fdc(m, root)
     build_smoke_area(m, root)
