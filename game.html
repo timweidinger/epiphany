@@ -1966,8 +1966,6 @@ window.EPI_BOOT = (function () {
 <script src="epiphany_hud.js"></script>
 <script src="garage_world.js"></script>
 <script>
-  // Prologue plant (employee lot, entrance, press floor): only with ?prologue=1 until the story wires it in.
-  if (new URLSearchParams(location.search).get("prologue") === "1") document.write('<script src="plant_3d.js"><\/script>');
 </script>
 
 <script>
@@ -7982,12 +7980,32 @@ window.EPI_BOOT = (function () {
     AudioMgr.playSfx("sfx_order_chime");
   }
 
-  // ===================== Prologue plant (behind ?prologue=1) =====================
-  const plant = window.EPIPHANY_PLANT_3D ? window.EPIPHANY_PLANT_3D.createPlant3D({ renderer: renderer }) : null;
+  // ===================== Prologue plant =====================
+  // plant_3d.js loads on the first enterPlant call, so the game downloads nothing for it until the prologue runs.
+  let plant = null;
   let plantActive = false;
 
+  function loadPlantModule() {
+    if (plant) return Promise.resolve(plant);
+    return new Promise(function (resolve, reject) {
+      const s = document.createElement("script");
+      s.src = "plant_3d.js";
+      s.onload = function () {
+        plant = window.EPIPHANY_PLANT_3D.createPlant3D({ renderer: renderer });
+        resolve(plant);
+      };
+      s.onerror = function () { reject(new Error("plant_3d.js failed to load")); };
+      document.head.appendChild(s);
+    });
+  }
+
   function enterPlant(space, opts) {
-    if (!plant || plantActive) return Promise.resolve(null);
+    if (plantActive) return Promise.resolve(null);
+    return loadPlantModule().then(function () { return mountPlant(space, opts); });
+  }
+
+  function mountPlant(space, opts) {
+    if (plantActive) return Promise.resolve(null);
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
     leaveGarageGate();
@@ -9046,8 +9064,8 @@ window.EPI_BOOT = (function () {
   // Expose deterministic inspection/control API for automated verification
   window.__EPIPHANY__ = {
     getState: function () { return state; },
-    // Prologue plant, present only with ?prologue=1.
-    plant: plant ? { enter: enterPlant, exit: exitPlant, isActive: function () { return plantActive; }, api: plant } : null,
+    // Prologue plant; api is null until the first enter.
+    plant: { enter: enterPlant, exit: exitPlant, isActive: function () { return plantActive; }, get api() { return plant; } },
     // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
     hud: {
       setCinematic: function (on) { hudCinematic = !!on; document.body.classList.toggle("epiCinematic", hudCinematic); showFpTarget(cameraMode === "fp" ? FP.getTarget() : null); },

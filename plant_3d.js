@@ -14,6 +14,14 @@
       contract: "assets/plant_lot.json",
       collision: "assets/plant_lot_collision.json",
       rootNode: "plant_lot"
+    }),
+    interior: Object.freeze({
+      glb: "assets/plant_interior.glb",
+      contract: "assets/plant_interior.json",
+      collision: "assets/plant_interior_collision.json",
+      rootNode: "plant_interior",
+      lighting: "fluorescent",
+      car: false
     })
   });
 
@@ -32,20 +40,34 @@
       wallPack: { color: 0xffa452, intensity: 190, angle: 1.2, penumbra: 0.85, distance: 22, decay: 2 },
       doorLamp: { color: 0xffd3a0, intensity: 9, distance: 8, decay: 2 },
       sun: null,
+      puddle: { roughness: 0.2, envMapIntensity: 0.3 },
       fog: { color: 0x1b2333, density: 0.0042 },
       emissiveScale: 1.0,
       grade: { exposure: 1.0 }
     }),
     morning: Object.freeze({
-      sky: { url: "assets/ibl/ibl_plant_dawn.hdr", hdrExposure: 0.9, backgroundIntensity: 1.0, environmentIntensity: 1.0 },
-      hemi: { sky: 0xc9d4e0, ground: 0x6a6660, intensity: 0.9 },
+      sky: { url: "assets/ibl/ibl_plant_dawn.hdr", hdrExposure: 0.9, backgroundIntensity: 1.0, environmentIntensity: 0.75 },
+      hemi: { sky: 0xc9d4e0, ground: 0x6a6660, intensity: 0.6 },
       pole: null,
       wallPack: null,
       doorLamp: null,
       // About 9:40 AM in mid-October near Detroit: the sun is low in the southeast behind thin overcast.
-      sun: { color: 0xf2efe8, intensity: 2.2, dir: [0.62, 0.42, 0.66] },
+      sun: { color: 0xf2efe8, intensity: 4.5, dir: [0.62, 0.42, 0.66] },
+      puddle: { roughness: 0.35, envMapIntensity: 0.15 },
       fog: { color: 0xc3c8cc, density: 0.0040 },
       emissiveScale: 0.25,
+      grade: { exposure: 1.0 }
+    }),
+    // Inside: 2 x 4 prismatic troffers with three cool-white T8 tubes each, nothing else. The factory-floor HDR
+    // only feeds reflections; the background is the dark lot seen through the door lite.
+    fluorescent: Object.freeze({
+      sky: { url: "assets/ibl/ibl_factory_floor.hdr", hdrExposure: 0.28, background: 0x0c111b, environmentIntensity: 0.15 },
+      hemi: { sky: 0xe6eef0, ground: 0x5d5a52, intensity: 0.12 },
+      troffer: { color: 0xe9f1ff, intensity: 8, distance: 9, decay: 2 },
+      sun: null,
+      puddle: { roughness: 0.2, envMapIntensity: 0.3 },
+      fog: null,
+      emissiveScale: 1.0,
       grade: { exposure: 1.0 }
     })
   });
@@ -136,13 +158,18 @@
           } else if (n === "pl_wireglass") {
             m.transparent = true;
             m.depthWrite = false;
+          } else if (n === "pi_glass") {
+            // Clear glazing: mostly see-through, the troffers glint on it.
+            m.transparent = true;
+            m.opacity = 0.18;
+            m.depthWrite = false;
           } else if (n === "pl_puddle") {
             // A thin film of water: the asphalt shows through, the sky and the lamps reflect at a glance.
             m.transparent = true;
             m.opacity = 0.82;
             m.depthWrite = false;
-            m.roughness = 0.2;
-            m.envMapIntensity = 0.3;
+            m.roughness = LIGHTING[timeOfDay].puddle.roughness;
+            m.envMapIntensity = LIGHTING[timeOfDay].puddle.envMapIntensity;
             m.polygonOffset = true;
             m.polygonOffsetFactor = -1;
             m.polygonOffsetUnits = -1;
@@ -228,6 +255,13 @@
           scene.add(s.target);
           lights.push(s);
         }
+        if (/^plant_int_light_\d+$/.test(n) && L.troffer) {
+          o.getWorldPosition(v);
+          const t = new THREE.PointLight(L.troffer.color, L.troffer.intensity, L.troffer.distance, L.troffer.decay);
+          t.position.set(v.x, v.y - 0.15, v.z);
+          scene.add(t);
+          lights.push(t);
+        }
         if (n === "plant_lot_door_light_lamp" && L.doorLamp) {
           o.getWorldPosition(v);
           const p = new THREE.PointLight(L.doorLamp.color, L.doorLamp.intensity, L.doorLamp.distance, L.doorLamp.decay);
@@ -248,8 +282,11 @@
           if (!tex || !scene) return;
           if (skyTex) skyTex.dispose();
           skyTex = tex;
-          scene.background = tex;
-          scene.backgroundIntensity = L.sky.backgroundIntensity;
+          if (L.sky.background !== undefined) scene.background = new THREE.Color(L.sky.background);
+          else {
+            scene.background = tex;
+            scene.backgroundIntensity = L.sky.backgroundIntensity;
+          }
           const pm = new THREE.PMREMGenerator(renderer);
           const rt = pm.fromEquirectangular(tex);
           pm.dispose();
@@ -370,7 +407,7 @@
       if (mounted) return Promise.resolve(status);
       const def = SPACES[space || "lot"];
       if (!def) return Promise.reject(new Error("unknown plant space " + space));
-      timeOfDay = (mountOpts && mountOpts.timeOfDay) || "dawn";
+      timeOfDay = def.lighting || (mountOpts && mountOpts.timeOfDay) || "dawn";
       mounted = true;
       status = { space: space || "lot", glbLoaded: false, carLoaded: false, parked: 0, error: null };
       saved = {
@@ -404,15 +441,18 @@
           collision = res[2];
           spaceRoot = res[1].scene;
           prepareMaterials(spaceRoot);
-          // Everything but the door leaf is static: batch it by material.
-          const door = spaceRoot.getObjectByName("plant_lot_entrance_door");
-          if (door) door.userData.noMerge = true;
+          // Everything but the doors (hinge Empties carry an open angle) is static: batch it by material.
+          spaceRoot.traverse(function (o) {
+            const u = o.userData || {};
+            if (u.openDeg !== undefined || u.openYawDeg !== undefined) u.noMerge = true;
+          });
           if (PERF && PERF.mergeStaticSceneGroups) PERF.mergeStaticSceneGroups(spaceRoot, { THREE: THREE, keepNames: true, trackGeo: function (g) { owned.geos.add(g); } });
           scene.add(spaceRoot);
           track(spaceRoot);
           status.glbLoaded = true;
           buildLights();
           if (scene.userData) scene.userData.__depthPrePassDirty = true;
+          if (def.car === false) return status;
           return loadGlb(CAR_GLB).then(function (car) {
             if (!mounted) return status;
             placePlayerCar(car);
@@ -420,7 +460,8 @@
             return status;
           }, function (e) { status.error = "car: " + e; return status; });
         })
-        .catch(function (e) { status.error = String(e); return status; });
+        .catch(function (e) { status.error = String(e); return status; })
+        .then(function () { status.ready = mounted; return status; });
     }
 
     function unmount() {
