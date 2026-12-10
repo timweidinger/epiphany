@@ -1644,6 +1644,8 @@ body.actsLocked #resumeValuationPill,
 body.actsLocked .resumeTile:has(#resumeStage),
 body.actsLocked .resumeTile:has(#resumeShare),
 body.actsLocked .hudPill:has(#hudStage),
+/* Act 1 discovery (?discovery=1): only what is needed to progress. epi-hud owns this list. */
+body.act1Discovery #hud .topBar, body.act1Discovery #journeyRibbon, body.act1Discovery #controlsHint { display: none; }
 body:not(.act1Done) #navAct1Summary { display: none !important; }
 #act1Ending { position: fixed; inset: 0; z-index: 260; display: flex; align-items: center; justify-content: center; background: rgba(6, 8, 11, 0.78); backdrop-filter: blur(6px); }
 #act1Ending.hidden { display: none; }
@@ -4993,6 +4995,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
             setFp: function (x, z, yaw, pitch) { fpPos.x = x; fpPos.z = z; fpYaw = yaw; fpPitch = pitch; },
             isFp: function () { return cameraMode === "fp" && state.phase !== "title"; },
             applyTimeOfDay: applyTimeOfDayLighting,
+            getState: function () { return state; },
+            setState: function (next) { state = next; saveState(); },
+            invalidateTarget: function () { lastRayCamKey[0] = NaN; },
             setObjective: function (text) {
               const card = document.querySelector(".objectiveCard");
               if (card) card.style.visibility = text ? "" : "hidden";

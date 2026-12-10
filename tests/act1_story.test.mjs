@@ -4,11 +4,20 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const STORY = require("../act1_story.js");
+const SIM = require("../sim.js");
+
+const STAGE1 = ["cardboard_out", "drop_seen", "towel_dab", "dye_in", "coolant_in"];
+
+function start() {
+  const r = SIM.startDiscovery(SIM.startAct1(SIM.createInitialState()));
+  assert.equal(r.ok, true, r.reason);
+  return r.state;
+}
 
 function run(state, ids) {
   let s = state;
   for (const id of ids) {
-    const r = STORY.advance(s, id);
+    const r = SIM.act1Advance(s, id);
     assert.equal(r.ok, true, id + " should be allowed: " + r.reason);
     s = r.state;
   }
@@ -16,53 +25,53 @@ function run(state, ids) {
 }
 
 test("stage 1 steps only run in story order", () => {
-  let s = STORY.createState();
-  assert.equal(STORY.advance(s, "towel_dab").reason, "needs:drop_seen");
-  assert.equal(STORY.advance(s, "coolant_in").reason, "needs:dye_in");
-  s = run(s, ["stub_read", "cardboard_out", "drop_seen", "towel_dab", "dye_in", "coolant_in"]);
-  assert.equal(STORY.advance(s, "cardboard_out").reason, "already_done");
-  assert.equal(STORY.isStageComplete(s, 1), false);
+  let s = start();
+  assert.equal(SIM.act1Advance(s, "towel_dab").reason, "needs:drop_seen");
+  assert.equal(SIM.act1Advance(s, "coolant_in").reason, "needs:dye_in");
+  s = run(s, ["stub_read"].concat(STAGE1));
+  assert.equal(SIM.act1Advance(s, "cardboard_out").reason, "already_done");
+  assert.equal(STORY.isStageComplete(s.act1, 1), false);
 });
 
 test("the engine will not start with the garage door down", () => {
-  let s = run(STORY.createState(), ["cardboard_out", "drop_seen", "towel_dab", "dye_in", "coolant_in"]);
-  assert.equal(STORY.advance(s, "engine_on").reason, "door_down");
-  assert.equal(STORY.getObjective(s), "Raise the garage door");
-  s = STORY.setFlag(s, "doorOpen", true);
-  s = run(s, ["engine_on"]);
-  assert.equal(s.flags.engineOn, true);
+  let s = run(start(), STAGE1);
+  assert.equal(SIM.act1Advance(s, "engine_on").reason, "door_down");
+  assert.equal(STORY.getObjective(s.act1), "Raise the garage door");
+  s = run(SIM.act1SetFlag(s, "doorOpen", true), ["engine_on"]);
+  assert.equal(s.act1.flags.engineOn, true);
 });
 
 test("the UV trace needs the engine off, the door down and the light out", () => {
-  let s = STORY.setFlag(STORY.createState(), "doorOpen", true);
-  s = run(s, ["cardboard_out", "drop_seen", "towel_dab", "dye_in", "coolant_in", "engine_on", "thermo_clipped", "idle_done"]);
-  assert.equal(STORY.advance(s, "dark").reason, "needs:engine_off");
+  let s = run(SIM.act1SetFlag(start(), "doorOpen", true), STAGE1.concat(["engine_on", "thermo_clipped", "idle_done"]));
+  assert.equal(SIM.act1Advance(s, "dark").reason, "needs:engine_off");
   s = run(s, ["engine_off"]);
-  assert.equal(s.flags.engineOn, false);
-  assert.equal(STORY.advance(s, "dark").reason, "door_up");
-  assert.equal(STORY.getObjective(s), "Lower the garage door");
-  s = STORY.setFlag(s, "doorOpen", false);
-  s = run(s, ["dark", "uv_trail", "uv_crack"]);
-  assert.equal(STORY.isStageComplete(s, 1), true);
+  assert.equal(s.act1.flags.engineOn, false);
+  assert.equal(SIM.act1Advance(s, "dark").reason, "door_up");
+  assert.equal(STORY.getObjective(s.act1), "Lower the garage door");
+  s = run(SIM.act1SetFlag(s, "doorOpen", false), ["dark", "uv_trail", "uv_crack"]);
+  assert.equal(STORY.isStageComplete(s.act1, 1), true);
 });
 
-test("the game clock advances by each step's cost, including the ten minute idle", () => {
-  let s = STORY.setFlag(STORY.createState(), "doorOpen", true);
+test("stage 1 runs on the sim's clock from Saturday 8:10 AM and costs no cash", () => {
+  let s = start();
   assert.equal(STORY.formatClock(s.clockMin), "8:10 AM");
-  s = run(s, ["stub_read", "cardboard_out", "drop_seen", "towel_dab", "dye_in", "coolant_in", "engine_on", "thermo_clipped"]);
+  const cash0 = s.cash;
+  s = run(SIM.act1SetFlag(s, "doorOpen", true), ["stub_read"].concat(STAGE1, ["engine_on", "thermo_clipped"]));
   const before = s.clockMin;
   s = run(s, ["idle_done"]);
-  assert.equal(s.clockMin - before, 10);
-  assert.equal(STORY.formatClock(12 * 60 + 5), "12:05 PM");
+  assert.equal(s.clockMin - before, 10, "the idle is ten minutes on the wall clock");
+  assert.equal(s.cash, cash0);
+  assert.equal(s.act1.clockMin, undefined, "the story keeps no clock of its own");
 });
 
 test("the inner voice never talks over the narrator and keeps a 20 second gap", () => {
   const sched = { otherBusyUntil: 5, lastPlayerAt: null };
-  assert.equal(STORY.voiceDecision("p_coolant", 2, sched), "drop");
-  assert.equal(STORY.voiceDecision("p_coolant", 6, sched), "play");
+  assert.equal(STORY.voiceDecision("p_there", 2, sched), "drop");
+  assert.equal(STORY.voiceDecision("p_there", 6, sched), "play");
   sched.lastPlayerAt = 6;
-  assert.equal(STORY.voiceDecision("p_there", 20, sched), "drop");
+  assert.equal(STORY.voiceDecision("p_still_cold", 20, sched), "drop");
   assert.equal(STORY.voiceDecision("p_plastic", 20, sched, { pair: true }), "play");
+  assert.equal(STORY.voiceDecision("p_coolant", 8, sched), "play", "Coolant. is exempt from the gap");
   assert.equal(STORY.voiceDecision("p_there", 26.5, sched), "play");
   assert.equal(STORY.voiceDecision("n_open", 2, sched), "wait");
 });
@@ -73,15 +82,16 @@ test("every inner-voice line is one sentence of six words or fewer, and repeats 
     assert.ok(line.text.split(/\s+/).length <= 6, id + " is too long");
     assert.equal((line.text.replace(/\.\.\./g, "").match(/[.?!]/g) || []).length, 1, id + " must be one sentence");
   }
-  let s = STORY.createState();
+  let a = STORY.createState();
   const seen = [];
-  for (let i = 0; i < 4; i++) { const r = STORY.pickAlternate(s, "p_door_first"); s = r.state; seen.push(r.id); }
+  for (let i = 0; i < 4; i++) { const r = STORY.pickAlternate(a, "p_door_first"); a = r.state; seen.push(r.id); }
   assert.deepEqual(seen, ["p_door_first_a", "p_door_first_b", "p_door_first_c", "p_door_first_c"]);
 });
 
-test("a saved state from an older shape loads with defaults", () => {
-  const s = STORY.ensureState({ done: { stub_read: true } });
-  assert.equal(s.flags.lightOn, true);
-  assert.deepEqual(s.order, ["stub_read"]);
-  assert.equal(STORY.nextStep(s).id, "cardboard_out");
+test("a discovery save loads back identical through the sim", () => {
+  const s = run(start(), ["stub_read", "cardboard_out"]);
+  const loaded = SIM.loadState(SIM.serializeState(s));
+  assert.deepEqual(loaded.repairs, []);
+  assert.deepEqual(loaded.state.act1, s.act1);
+  assert.equal(STORY.nextStep(loaded.state.act1).id, "drop_seen");
 });

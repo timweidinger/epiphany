@@ -7,7 +7,7 @@
   "use strict";
 
   const STORY = window.EPIPHANY_ACT1_STORY;
-  const SAVE_KEY = "epiphany.act1.discovery.v1";
+  const SIM = window.EPIPHANY_SIM;
 
   function enabled() {
     try { return /[?&]discovery=1/.test(location.search); } catch (_) { return false; }
@@ -48,14 +48,16 @@
     function own(x) { disposables.push(x); return x; }
     function ease(k) { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); }
 
+    // S mirrors the game state's act1 object. The sim owns the clock, the cash and the save;
+    // every change goes through SIM.act1Advance or SIM.act1SetFlag and back into the game state.
     let S = STORY.createState();
     let active = false;
     let now = 0;
     let lastProgressAt = 0;
     let objectiveShown = null;
 
-    // ---------- Saving (kept in this module until the shared save schema carries it) ----------
-    function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (_) {} }
+    function commit(next) { ctx.setState(next); S = next.act1; }
+    function setFlag(flag, value) { if (!!S.flags[flag] !== !!value) commit(SIM.act1SetFlag(ctx.getState(), flag, value)); }
 
     // ---------- Tweens ----------
     const tweens = [];
@@ -192,7 +194,7 @@
     }
     function sayAlternate(baseId) {
       const r = STORY.pickAlternate(S, baseId);
-      S = r.state;
+      commit(Object.assign({}, ctx.getState(), { act1: r.state }));
       if (r.id) say(r.id);
     }
     function tickVoice() {
@@ -207,12 +209,11 @@
     // ---------- Story progress ----------
     const stepHooks = {};
     function doStep(id) {
-      const r = STORY.advance(S, id);
+      const r = SIM.act1Advance(ctx.getState(), id);
       if (!r.ok) return r;
-      S = r.state;
+      commit(r.state);
       lastProgressAt = now;
       setObjective("");
-      save();
       if (stepHooks[id]) stepHooks[id]();
       return r;
     }
@@ -245,15 +246,22 @@
     // ---------- Interactables ----------
     const items = [];
     function addItem(def) { items.push(def); return def; }
+    let itemKey = "";
     function syncInteractables() {
       const list = ctx.interactables;
       for (let i = list.length - 1; i >= 0; i--) if (list[i].act1) list.splice(i, 1);
-      if (!active) return;
-      for (let i = 0; i < items.length; i++) {
-        const it = items[i];
-        if (it.when && !it.when()) continue;
-        list.push({ id: "act1_" + it.id, act1: true, label: typeof it.label === "function" ? it.label() : it.label, mesh: it.mesh, action: it.action });
+      let key = "";
+      // Nothing is offered while the camera is in a close-up or an animation has the player's hands.
+      if (active && !station && !pour) {
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          if (it.when && !it.when()) continue;
+          const label = typeof it.label === "function" ? it.label() : it.label;
+          key += it.id + ":" + label + "|";
+          list.push({ id: "act1_" + it.id, act1: true, label: label, mesh: it.mesh, action: it.action });
+        }
       }
+      if (key !== itemKey) { itemKey = key; if (ctx.invalidateTarget) ctx.invalidateTarget(); }
     }
 
     // ---------- Held object: follows the camera at hand level ----------
@@ -419,7 +427,7 @@
       g.font = "400 20px Arial, sans-serif"; g.fillText("EARNINGS STATEMENT", 760, 42);
       g.fillStyle = "#1b1b1b"; g.font = "400 22px 'Courier New', monospace";
       g.fillText("EMPLOYEE   PRESS LINE 4, ASSEMBLER II", 28, 108);
-      g.fillText("PAY PERIOD ENDING   FRIDAY, OCT 24", 28, 140);
+      g.fillText("PAY PERIOD ENDING   FRIDAY, OCT 17", 28, 140);
       g.fillText("STATUS     SEPARATED: REDUCTION IN FORCE", 28, 172);
       g.strokeStyle = "#6b6b6b"; g.lineWidth = 2; g.beginPath(); g.moveTo(28, 196); g.lineTo(w - 28, 196); g.stroke();
       g.fillText("REGULAR 80.0 HRS", 28, 232); g.fillText("2,160.00", 520, 232);
@@ -784,7 +792,7 @@
     const hSec = mesh(new THREE.BoxGeometry(0.002, 0.13, 0.001), mat({ color: 0xb01818, roughness: 0.5 }), clock); hSec.geometry.translate(0, 0.045, 0); hSec.position.z = 0.0255;
     [hHour, hMin, hSec].forEach(function (h) { h.castShadow = false; });
     clock.position.copy(V(P.clock));
-    let clockShown = STORY.START_CLOCK_MIN;
+    let clockShown = 0;
     let lapse = null; // { from, to, t, dur, done }
     function timeLapse(minutes, seconds, done) { lapse = { from: clockShown, to: clockShown + minutes, t: 0, dur: seconds, done: done }; }
     function tickClock(dt, elapsed) {
@@ -794,7 +802,11 @@
         clockShown = lapse.from + (lapse.to - lapse.from) * ease(k);
         if (k >= 1) { const d = lapse.done; lapse = null; if (d) d(); }
       } else {
-        clockShown += dt / 60;
+        // The hands follow the sim's clock: they catch up after a step and creep in real time between steps,
+        // but never run more than five minutes ahead of it.
+        const target = ctx.getState().clockMin || 0;
+        if (clockShown < target - 0.5) clockShown += Math.max(dt / 60, (target - clockShown) * Math.min(1, dt * 2.5));
+        else if (clockShown < target + 5) clockShown += dt / 60;
       }
       hMin.rotation.z = -(clockShown % 60) / 60 * Math.PI * 2;
       hHour.rotation.z = -((clockShown / 60) % 12) / 12 * Math.PI * 2;
@@ -842,7 +854,7 @@
       }, function () { applyDim(to); });
       tween(0.12, function (k) { toggle.rotation.z = (on ? 0.5 : -0.5) + (on ? -1 : 1) * ease(k); });
       if (ctx.audio && ctx.audio.playSfx) ctx.audio.playSfx("sfx_lamp_switch");
-      S = STORY.setFlag(S, "lightOn", on);
+      setFlag("lightOn", on);
       checkDark();
     }
 
@@ -924,7 +936,7 @@
       daySpill.intensity = 46 * k;
       dayFill.intensity = 0.55 * k;
       const open = k > 0.8;
-      if (open !== S.flags.doorOpen) { S = STORY.setFlag(S, "doorOpen", open); save(); checkDark(); }
+      if (open !== !!S.flags.doorOpen) { setFlag("doorOpen", open); checkDark(); }
     }
     const doorHandle = mesh(new THREE.BoxGeometry(0.16, 0.03, 0.035), mat({ color: 0x2a2a2c, metalness: 0.7, roughness: 0.5 }));
     doorHandle.position.copy(V(P.door.handle));
@@ -1303,7 +1315,7 @@
         thermoClipped = true;
         doStep("thermo_clipped");
         thermoTarget = 41;
-        timeLapse(10, 14, function () { doStep("idle_done"); say("p_still_cold"); });
+        timeLapse(10, 14, function () { doStep("idle_done"); say("p_still_cold"); after(2.2, leaveStation); });
       });
     } });
 
@@ -1332,17 +1344,21 @@
     }
 
     function begin() {
-      S = STORY.createState();
+      let st = ctx.getState();
+      if (!st.act1) { const r = SIM.startDiscovery(st); if (!r.ok) return; st = r.state; ctx.setState(st); }
+      S = st.act1;
+      clockShown = st.clockMin;
       active = true;
+      document.body.classList.add("act1Discovery");
       now = 0; lastProgressAt = 0;
       if (ctx.applyTimeOfDay) ctx.applyTimeOfDay(true);
       setObjective("");
-      save();
       after(0.9, function () { say("n_open"); });
     }
 
     function dispose() {
       active = false;
+      document.body.classList.remove("act1Discovery");
       syncInteractables();
       Object.keys(loops).forEach(function (n) { setLoop(n, 0); });
       listeners.forEach(function (l) { l[0].removeEventListener(l[1], l[2]); });

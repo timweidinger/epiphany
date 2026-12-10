@@ -10,12 +10,12 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  const VERSION = 1;
-  const START_CLOCK_MIN = 8 * 60 + 10; // Saturday 8:10 AM
+  const VERSION = 2;
 
   // Each step is one thing the player does by hand. `beat` is the beat number in ACT1_STORY.md.
   // `needs` lists steps that must be done first; `needsFlag` and `forbidsFlag` test world state.
-  // `min` is game-clock minutes the step costs. `objective` shows only when the player stalls.
+  // `min` is game-clock minutes and `cash` is dollars the step costs; `sets` is flags the step sets.
+  // The sim (SIM.act1Advance) owns the clock, the cash and the save. `objective` shows only when the player stalls.
   const STEPS = [
     { id: "stub_read", beat: 1, stage: 1, optional: true, needs: [], min: 2, objective: "Check on the car" },
     { id: "cardboard_out", beat: 2, stage: 1, needs: [], min: 2, objective: "Find what is dripping" },
@@ -23,10 +23,10 @@
     { id: "towel_dab", beat: 3, stage: 1, needs: ["drop_seen"], min: 2, objective: "Check the fluid" },
     { id: "dye_in", beat: 4, stage: 1, needs: ["towel_dab"], min: 2, objective: "Add dye and top up" },
     { id: "coolant_in", beat: 4, stage: 1, needs: ["dye_in"], min: 3, objective: "Add dye and top up" },
-    { id: "engine_on", beat: 5, stage: 1, needs: ["coolant_in"], needsFlag: "doorOpen", refuse: "door_down", min: 1, objective: "Run the engine ten minutes" },
+    { id: "engine_on", beat: 5, stage: 1, needs: ["coolant_in"], needsFlag: "doorOpen", refuse: "door_down", min: 1, sets: { engineOn: true }, objective: "Run the engine ten minutes" },
     { id: "thermo_clipped", beat: 5, stage: 1, needs: ["engine_on"], min: 1, objective: "Clip the thermometer on" },
     { id: "idle_done", beat: 5, stage: 1, needs: ["thermo_clipped"], min: 10, objective: "Run the engine ten minutes" },
-    { id: "engine_off", beat: 6, stage: 1, needs: ["idle_done"], min: 1, objective: "Shut it off" },
+    { id: "engine_off", beat: 6, stage: 1, needs: ["idle_done"], min: 1, sets: { engineOn: false }, objective: "Shut it off" },
     { id: "dark", beat: 6, stage: 1, needs: ["engine_off"], forbidsFlag: "doorOpen", refuse: "door_up", min: 2, objective: "Make it dark" },
     { id: "uv_trail", beat: 6, stage: 1, needs: ["dark"], min: 2, objective: "Trace the glow" },
     { id: "uv_crack", beat: 6, stage: 1, needs: ["uv_trail"], min: 2, objective: "Trace the glow" }
@@ -38,10 +38,11 @@
   // Voices. kind: n narrator, p the player's inner voice, v a phone voice.
   // blocked: what an inner-voice line does when the narrator or a phone voice is playing.
   // pair: the line may follow the previous inner-voice line inside the 20 second gap.
+  // noGap: the line ignores the 20 second gap altogether (the lead's ruling for "Coolant.").
   const LINES = {
     n_open: { kind: "n", text: "They let you go on a Friday. By Saturday the car was leaking too." },
     p_not_condensation: { kind: "p", text: "That's not condensation.", blocked: "DROP" },
-    p_coolant: { kind: "p", text: "Coolant.", blocked: "DROP" },
+    p_coolant: { kind: "p", text: "Coolant.", blocked: "DROP", noGap: true },
     p_door_first_a: { kind: "p", text: "Door first.", blocked: "DROP" },
     p_door_first_b: { kind: "p", text: "Not with the door down.", blocked: "DROP" },
     p_door_first_c: { kind: "p", text: "Open the door.", blocked: "DROP" },
@@ -54,23 +55,7 @@
   const WAIT_MAX_SEC = 3;
 
   function createState() {
-    return { version: VERSION, done: {}, order: [], flags: { doorOpen: false, lightOn: true, engineOn: false }, clockMin: START_CLOCK_MIN, day: 1, cash: 0, altIdx: {} };
-  }
-
-  function clone(s) { return JSON.parse(JSON.stringify(s)); }
-
-  function ensureState(s) {
-    const base = createState();
-    if (!s || typeof s !== "object") return base;
-    const out = clone(s);
-    out.version = VERSION;
-    out.done = out.done && typeof out.done === "object" ? out.done : {};
-    out.order = Array.isArray(out.order) ? out.order : Object.keys(out.done);
-    out.flags = Object.assign({}, base.flags, out.flags || {});
-    out.clockMin = Number.isFinite(out.clockMin) ? out.clockMin : base.clockMin;
-    out.day = Number.isFinite(out.day) ? out.day : 1;
-    out.altIdx = out.altIdx && typeof out.altIdx === "object" ? out.altIdx : {};
-    return out;
+    return { version: VERSION, done: {}, order: [], flags: { doorOpen: false, lightOn: true, engineOn: false }, altIdx: {} };
   }
 
   function canDo(state, stepId) {
@@ -83,26 +68,6 @@
     if (st.needsFlag && !state.flags[st.needsFlag]) return { ok: false, reason: st.refuse };
     if (st.forbidsFlag && state.flags[st.forbidsFlag]) return { ok: false, reason: st.refuse };
     return { ok: true };
-  }
-
-  function advance(state, stepId) {
-    const s = ensureState(state);
-    const check = canDo(s, stepId);
-    if (!check.ok) return { state: s, ok: false, reason: check.reason };
-    const st = STEP_MAP[stepId];
-    s.done[stepId] = true;
-    s.order.push(stepId);
-    s.clockMin += st.min;
-    if (st.cash) s.cash += st.cash;
-    if (stepId === "engine_on") s.flags.engineOn = true;
-    if (stepId === "engine_off") s.flags.engineOn = false;
-    return { state: s, ok: true, step: st };
-  }
-
-  function setFlag(state, flag, value) {
-    const s = ensureState(state);
-    s.flags[flag] = !!value;
-    return s;
   }
 
   function nextStep(state) {
@@ -128,6 +93,7 @@
     return true;
   }
 
+  // Debug and proof scripts read the wall clock with this.
   function formatClock(clockMin) {
     const m = ((Math.round(clockMin) % 1440) + 1440) % 1440;
     const h24 = Math.floor(m / 60);
@@ -139,7 +105,8 @@
   // Lines that repeat come as alternates (id_a, id_b, ...). Returns the next id and the updated state;
   // the last alternate repeats once the others have been used.
   function pickAlternate(state, baseId) {
-    const s = ensureState(state);
+    const s = JSON.parse(JSON.stringify(state));
+    s.altIdx = s.altIdx || {};
     const letters = "abcdefgh";
     let count = 0;
     while (count < letters.length && LINES[baseId + "_" + letters[count]]) count++;
@@ -160,23 +127,19 @@
     if (line.kind !== "p") return busy ? "wait" : "play";
     if (busy) return line.blocked === "WAIT" ? "wait" : "drop";
     const sinceLast = now - (sched.lastPlayerAt == null ? -1e9 : sched.lastPlayerAt);
-    if (sinceLast < PLAYER_GAP_SEC && !o.pair && line.blocked !== "WAIT") return "drop";
+    if (sinceLast < PLAYER_GAP_SEC && !o.pair && !line.noGap && line.blocked !== "WAIT") return "drop";
     return "play";
   }
 
   return {
     VERSION: VERSION,
-    START_CLOCK_MIN: START_CLOCK_MIN,
     STEPS: STEPS,
     STEP_MAP: STEP_MAP,
     LINES: LINES,
     PLAYER_GAP_SEC: PLAYER_GAP_SEC,
     WAIT_MAX_SEC: WAIT_MAX_SEC,
     createState: createState,
-    ensureState: ensureState,
     canDo: canDo,
-    advance: advance,
-    setFlag: setFlag,
     nextStep: nextStep,
     getObjective: getObjective,
     isStageComplete: isStageComplete,
