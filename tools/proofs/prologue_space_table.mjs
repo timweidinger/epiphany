@@ -1,6 +1,6 @@
 // Proof for the prologue's space table in game.html (enterPlant): with the prologue switch on, enters each
 // prologue space through __EPIPHANY__.plant.enter, reports whether epi-plant's model or the stand-in answered,
-// checks that the garage is hidden while a space is mounted and shown again after plant.exit(), and writes
+// checks that every stand-in anchor and prologue start anchor exists in the mounted space, checks that the garage is hidden while a space is mounted and shown again after plant.exit(), and writes
 // space_<id>.png from the space's spawn.
 // Usage: PLAYWRIGHT_PATH=<playwright module dir> node tools/proofs/prologue_space_table.mjs <baseUrl> <outDir>
 //   Serve a fresh dist/ first (bash build.sh) on a port you have checked is yours: other agents run servers
@@ -33,7 +33,12 @@ const failures = [];
 for (const id of ["plant_lot", "plant_entrance", "plant_floor"]) {
   const r = await page.evaluate(async (id) => {
     const h = await window.__EPIPHANY__.plant.enter(id, { timeOfDay: "night" });
-    return h ? { space: h.spaceId, standIn: !!h.standIn, nodes: Object.keys(h.nodes).length, spawn: h.spawn } : null;
+    if (!h) return null;
+    // Every anchor the stand-in has and every prologue start anchor in this space must exist in the mounted model.
+    const want = new Set(((window.EPIPHANY_PROLOGUE_STANDINS.SPACES[id] || {}).points || []).map((p) => p.name));
+    window.EPIPHANY_SIM.PROLOGUE_PHASES.forEach((ph) => { if (ph.startAt && ph.startAt.indexOf(id + "_") === 0) want.add(ph.startAt); });
+    const missing = [...want].filter((n) => !h.nodes[n]);
+    return { space: h.spaceId, standIn: !!h.standIn, nodes: Object.keys(h.nodes).length, missing, spawn: h.spawn };
   }, id);
   await frames(25, path.join(OUT, "space_" + id + ".png"));
   const during = await garageShown();
@@ -42,6 +47,7 @@ for (const id of ["plant_lot", "plant_entrance", "plant_floor"]) {
   const after = await garageShown();
   console.log(id, JSON.stringify({ handle: r, garageShownWhileMounted: during, garageShownAfterExit: after }));
   if (!r || r.space !== id) failures.push(id + ": no handle for the space");
+  if (r && r.missing.length) failures.push(id + ": missing anchors " + r.missing.join(", "));
   if (during) failures.push(id + ": the garage shows while the space is mounted");
   if (!after) failures.push(id + ": the garage did not come back after exit");
 }

@@ -301,7 +301,10 @@ def fixture_state(fixtures, st):
     """The canonical list's entries for one state, the state's settings, and K (scene units per lumen)."""
     entries = fixtures.get("list") or fixtures.get("fixtures") or fixtures.get(st) or []
     entries = [f for f in entries if st in f.get("states", [st]) and f.get("baked", True)]
-    settings = (fixtures.get("states") or {}).get(st, {})
+    settings = dict((fixtures.get("states") or {}).get(st, {}))
+    env = fixtures.get("environmentIntensity")
+    if isinstance(env, dict) and st in env:
+        settings["environmentIntensity"] = env[st]
     return entries, settings, float(fixtures["K"])
 
 
@@ -327,17 +330,29 @@ def add_fixture_lights(entries, K):
             data = bpy.data.lights.new(f["id"], "AREA")
             data.shape = "RECTANGLE"
             data.size, data.size_y = f["size"][0], f["size"][1]
-            data.energy = f["lumens"] * K  # Cycles light power is its total flux, the same unit as 4 * pi * I
+            # Cycles light power is its total flux, the same unit as 4 * pi * I; upFraction (if the list sets it)
+            # is the share a bare tube sends up past its strip, as a second, upward-facing light
+            data.energy = f["lumens"] * K * (1.0 - f.get("upFraction", 0.0))
+        elif kind == "bulb" and "halfAngleDeg" in f:
+            # A shaded bulb: the shade sends shadeEfficiency of the flux into the cone, as raster's spot has it
+            # (on-axis intensity I = eff * lumens * K / (2 pi (1 - cos a)); a Cycles spot's power is 4 pi I)
+            a_half = math.radians(f["halfAngleDeg"])
+            inten = f.get("shadeEfficiency", 1.0) * f["lumens"] * K / (2.0 * math.pi * (1.0 - math.cos(a_half)))
+            data = bpy.data.lights.new(f["id"], "SPOT")
+            data.energy = 4.0 * math.pi * inten
+            data.spot_size = 2.0 * a_half
+            data.spot_blend = 0.15
+            data.shadow_soft_size = f.get("radius", 0.03)
         elif kind == "bulb":
             data = bpy.data.lights.new(f["id"], "POINT")
             data.energy = f["lumens"] * K
             data.shadow_soft_size = f.get("radius", 0.03)
         else:
             raise ValueError(f"unknown fixture kind {kind}")
-        if "kelvin" in f:
-            _blackbody_color(data, f["kelvin"])
-        elif "color" in f:
+        if "color" in f:
             data.color = f["color"]
+        elif "kelvin" in f:
+            _blackbody_color(data, f["kelvin"])
         o = bpy.data.objects.new("_lm_" + f["id"], data)
         bpy.context.scene.collection.objects.link(o)
         if "position" in f:
@@ -352,6 +367,17 @@ def add_fixture_lights(entries, K):
         elif aim.length > 1e-6:
             o.rotation_euler = aim.to_track_quat("-Z", "Y").to_euler()
         made.append(o)
+        if kind == "tube" and f.get("upFraction", 0.0) > 0.0:
+            up = bpy.data.lights.new(f["id"] + "_up", "AREA")
+            up.shape, up.size, up.size_y = "RECTANGLE", data.size, data.size_y
+            up.energy = f["lumens"] * K * f["upFraction"]
+            up.color = data.color
+            ou = bpy.data.objects.new("_lm_" + f["id"] + "_up", up)
+            bpy.context.scene.collection.objects.link(ou)
+            # 5 cm above the strip, facing up, as the path tracer has it
+            ou.matrix_world = Matrix.Translation(Vector((0.0, 0.0, 0.05))) @ o.matrix_world @ Matrix.Rotation(math.pi, 4, "X")
+            ou["lightmap_only"] = True  # raster has no upward light, so its direct term stays in the lightmap
+            made.append(ou)
     return made
 
 
@@ -473,6 +499,9 @@ def main():
         # Punctual lights' direct light alone: no world, no emission, direct pass only
         sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.0
         set_emission(state, False)
+        for o in lamps:
+            if o.get("lightmap_only"):
+                o.hide_render = True
         print(f"[shell_lm] {st}: punctual direct bake")
         punctual = run_bake(targets, img, True, False)
         covered = (full.sum(-1) > 0.0).astype(np.float32)

@@ -1,0 +1,253 @@
+{
+ "glb": "assets/plant_floor.glb",
+ "units": "meters_gltf_yup",
+ "frame": "plant (same as plant_lot.glb and plant_entrance.glb): building toward -z; the bay starts at the entrance's floor doors",
+ "requiredNodes": [
+  "plant_floor_spawn",
+  "plant_floor_door_entrance",
+  "plant_floor_station",
+  "plant_floor_out_conveyor",
+  "plant_floor_part_spawn",
+  "plant_floor_tub",
+  "plant_floor_press_1_ram",
+  "plant_floor_press_2_ram",
+  "plant_floor_press_3_ram",
+  "plant_floor_press_4_ram",
+  "plant_floor_andon",
+  "plant_floor_andon_red",
+  "plant_floor_andon_yellow",
+  "plant_floor_andon_green",
+  "plant_floor_coworker_1",
+  "plant_floor_coworker_2",
+  "plant_floor_coworker_3",
+  "plant_floor_dale_start",
+  "plant_floor_supervisor_stop",
+  "plant_floor_office_door",
+  "plant_floor_office_desk",
+  "plant_floor_office_chair_player",
+  "plant_floor_office_chair_hr",
+  "plant_floor_office_chair_supervisor",
+  "plant_floor_linda",
+  "plant_floor_envelope",
+  "plant_floor_badge_drop"
+ ],
+ "bay": {
+  "x": [
+   -26.0,
+   26.0
+  ],
+  "z": [
+   -60.4,
+   -16.4
+  ],
+  "eave": 9.2
+ },
+ "line": {
+  "z": -36.0,
+  "pressX": [
+   -11.0,
+   -3.5,
+   4.0,
+   11.5
+  ],
+  "ramStroke": 1.0,
+  "conveyor": [
+   14.0,
+   18.6
+  ]
+ },
+ "office": {
+  "x": [
+   22.0,
+   26.0
+  ],
+  "z": [
+   -20.4,
+   -16.4
+  ],
+  "height": 2.75
+ },
+ "collision": {
+  "out": "assets/plant_floor_collision.json",
+  "bounds": {
+   "x": [
+    -26.4,
+    26.4
+   ],
+   "z": [
+    -60.8,
+    -15.999999999999998
+   ]
+  },
+  "cell": 0.08,
+  "skipNodes": [
+   "plant_floor_slab",
+   "plant_floor_lines",
+   "plant_floor_hazard_stripes",
+   "plant_floor_roof",
+   "plant_floor_highbays",
+   "plant_floor_highbay_lenses",
+   "plant_floor_liner",
+   "plant_floor_windows",
+   "plant_floor_mullions",
+   "plant_floor_station_mat",
+   "plant_floor_strip",
+   "plant_floor_envelope",
+   "plant_floor_office_lid",
+   "plant_floor_line_sign_board",
+   "plant_floor_office_door",
+   "plant_floor_entrance_door_l",
+   "plant_floor_entrance_door_r"
+  ],
+  "boxes": [
+   {
+    "name": "col_floor_entrance_doors",
+    "center": [
+     0.0,
+     1.1,
+     -16.299999999999997
+    ],
+    "half": [
+     0.95,
+     1.1,
+     0.04
+    ]
+   },
+   {
+    "name": "col_office_door_closed",
+    "center": [
+     21.925,
+     1.07,
+     -19.71
+    ],
+    "half": [
+     0.03,
+     1.07,
+     0.46
+    ],
+    "dynamic": "plant_floor_office_door"
+   }
+  ],
+  "footprints": [
+   "plant_floor_walls",
+   "plant_floor_columns",
+   "plant_floor_coil",
+   "plant_floor_coil_cradle",
+   "plant_floor_press_1",
+   "plant_floor_press_2",
+   "plant_floor_press_3",
+   "plant_floor_press_4",
+   "plant_floor_out_conveyor",
+   "plant_floor_guard_posts",
+   "plant_floor_tub",
+   "plant_floor_andon_post",
+   "plant_floor_dies",
+   "plant_floor_bins",
+   "plant_floor_scrap_hopper",
+   "plant_floor_office_walls",
+   "plant_floor_office_desk"
+  ]
+ },
+ "lights": {
+  "highbays": [
+   [
+    -18.0,
+    7.85,
+    -24.0
+   ],
+   [
+    -6.0,
+    7.85,
+    -24.0
+   ],
+   [
+    6.0,
+    7.85,
+    -24.0
+   ],
+   [
+    18.0,
+    7.85,
+    -24.0
+   ],
+   [
+    -18.0,
+    7.85,
+    -36.0
+   ],
+   [
+    -6.0,
+    7.85,
+    -36.0
+   ],
+   [
+    6.0,
+    7.85,
+    -36.0
+   ],
+   [
+    18.0,
+    7.85,
+    -36.0
+   ],
+   [
+    -18.0,
+    7.85,
+    -48.0
+   ],
+   [
+    -6.0,
+    7.85,
+    -48.0
+   ],
+   [
+    6.0,
+    7.85,
+    -48.0
+   ],
+   [
+    18.0,
+    7.85,
+    -48.0
+   ]
+  ]
+ },
+ "doors": [
+  {
+   "node": "plant_floor_entrance_door_l",
+   "hinge": [
+    -0.92,
+    0.0,
+    -16.3
+   ],
+   "width": 0.915,
+   "closedYawDeg": 0.0,
+   "openYawDeg": -90.0,
+   "currentYawDeg": 0.0
+  },
+  {
+   "node": "plant_floor_entrance_door_r",
+   "hinge": [
+    0.92,
+    0.0,
+    -16.3
+   ],
+   "width": 0.915,
+   "closedYawDeg": 180.0,
+   "openYawDeg": 270.0,
+   "currentYawDeg": 180.0
+  },
+  {
+   "node": "plant_floor_office_door",
+   "hinge": [
+    21.925,
+    0.0,
+    -19.25
+   ],
+   "width": 0.914,
+   "closedYawDeg": 90.0,
+   "openYawDeg": 180.0,
+   "currentYawDeg": 90.0
+  }
+ ]
+}
