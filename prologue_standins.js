@@ -1,6 +1,7 @@
 /* Epiphany prologue: stand-in spaces for the Halvorsen Stamping plant until epi-plant's models land. Each space
- * mounts into the game's own scene the same way plant_3d.js will: mount(spaceId, { THREE, scene }) returns
- * { collision, spawn, nodes, dispose }. collision has the shape of garage_collision.json (for FP.setSpace),
+ * mounts into the game's own scene the way plant_3d.js does: mount(spaceId, { THREE, scene, camera }) returns
+ * { spaceId, standIn, root, collision, spawn, nodes, contract, toWorld, update, dispose }. Like plant_3d, the
+ * space owns the scene while mounted: everything else is hidden and dispose() shows it again. collision has the shape of garage_collision.json (for FP.setSpace),
  * spawn is { x, z, yaw, pitch }, and nodes maps each named anchor to its Object3D. Zone anchors carry
  * userData.radius. The rooms are plain boxes; only the names and the places matter. The names are epi-plant's
  * final ones, so its plant_3d.js mount replaces these without changes elsewhere (the drive's road comes later). */
@@ -161,7 +162,11 @@
   function mount(spaceId, opts) {
     const def = SPACES[spaceId];
     if (!def) throw new Error("Unknown prologue space: " + spaceId);
-    const THREE = opts.THREE, scene = opts.scene;
+    const THREE = opts.THREE, scene = opts.scene, camera = opts.camera || null;
+    const hidden = [];
+    scene.children.forEach(function (c) {
+      if (c !== camera && c.visible) { c.visible = false; hidden.push(c); }
+    });
     const group = new THREE.Group();
     group.name = spaceId;
     group.position.set(def.origin[0], 0, def.origin[1]);
@@ -203,13 +208,23 @@
     group.add(light);
     scene.add(group);
     if (group.updateMatrixWorld) group.updateMatrixWorld(true);
+    let disposed = false;
     return {
+      spaceId: spaceId,
+      standIn: true,
+      root: group,
       collision: buildCollision(spaceId),
       spawn: worldSpawn(spaceId),
       nodes: nodes,
+      contract: { doors: [] },
+      toWorld: function (x, z) { return { x: x + def.origin[0], z: z + def.origin[1] }; },
+      update: function () {},
       dispose: function () {
+        if (disposed) return;
+        disposed = true;
         scene.remove(group);
         owned.forEach(function (x) { x.dispose(); });
+        hidden.forEach(function (c) { c.visible = true; });
       }
     };
   }

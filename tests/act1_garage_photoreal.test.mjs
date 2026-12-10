@@ -99,12 +99,9 @@ test("game.html wires WebGL2 4x MSAA EffectComposer, max anisotropy, and chiaros
   assert.match(html, /tex\.generateMipmaps\s*=\s*true/, "game.html must enable mipmap generation on GLB textures");
   assert.match(html, /tex\.minFilter\s*=\s*THREE\.LinearMipmapLinearFilter/, "game.html must enable trilinear filtering on GLB textures");
 
-  // Dramatic chiaroscuro midnight lighting check: HemisphereLight intensity <= 0.24 + cool moonlight rim
-  const hemiMatch = html.match(/const\s+hemiLight\s*=\s*new\s+THREE\.HemisphereLight\([^,]+,[^,]+,\s*([0-9.]+)\)/);
-  assert.ok(hemiMatch, "game.html must define Act 1 HemisphereLight");
-  const hemiIntensity = parseFloat(hemiMatch[1]);
-  assert.ok(hemiIntensity > 0 && hemiIntensity <= 0.24, `Midnight HemisphereLight intensity must be <= 0.24 (got ${hemiIntensity})`);
-  assert.match(html, /const\s+moonRimLight\s*=\s*new\s+THREE\.SpotLight\(/, "game.html must define cool moonlight rim light across cinderblock wall");
+  // Garage lights come only from the canonical fixtures in garage_lighting.js: no ambient, fill or bounce lights.
+  assert.doesNotMatch(html, /new\s+THREE\.(HemisphereLight|AmbientLight)\(/, "no ambient fill in the garage");
+  assert.doesNotMatch(html, /hoodUnderBounce|engineBayBounce|dynoBackBounce|carBayStrip|windowPortal/, "no fake bounce or fill lights");
 });
 
 test("Strict hygiene holds across modified files and built dist/ stays <= 24 MB", () => {
