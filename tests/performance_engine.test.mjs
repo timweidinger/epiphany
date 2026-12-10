@@ -690,3 +690,36 @@ test("Garage loading screen: the boot script tracks every engine script, and Act
   const perfSrc = fs.readFileSync(path.join(ROOT, "epiphany_perf.js"), "utf8");
   assert.equal(perfSrc.includes('preloadUrl("assets/act2_props.glb")'), false, "epiphany_perf.js must not warm Act 2 props at startup");
 });
+
+test("createQualityLadderGovernor steps down within a second of slow frames, ignores spikes, and recovers slowly", () => {
+  const applied = [];
+  const gov = PERF.createQualityLadderGovernor({ levels: [{ q: 0 }, { q: 1 }, { q: 2 }], apply: (lvl, i) => applied.push(i) });
+  let t = 0;
+  const run = (ms, frames) => { for (let i = 0; i < frames; i++) { t += ms; gov.record(ms, t); } };
+
+  // Steady 60 fps with an occasional 200 ms hitch: no change
+  for (let k = 0; k < 10; k++) { run(16.7, 30); run(200, 1); }
+  assert.equal(gov.getLevel(), 0, "isolated hitches must not lower quality");
+
+  // Sustained 25 fps: one step down within a second, then the next after more slow frames
+  const slowStart = t;
+  while (gov.getLevel() === 0 && t - slowStart < 3000) run(40, 1);
+  assert.equal(gov.getLevel(), 1);
+  assert.ok(t - slowStart <= 1000, `first step down took ${t - slowStart} ms`);
+  run(40, 60);
+  assert.equal(gov.getLevel(), 2, "keeps stepping down while still slow");
+  run(40, 200);
+  assert.equal(gov.getLevel(), 2, "stops at the last level");
+
+  // Fast again: no step up before the hold, one step up after it
+  run(16.7, 240);
+  assert.equal(gov.getLevel(), 2, "must not recover within 4 s");
+  run(16.7, 120);
+  assert.equal(gov.getLevel(), 1, "recovers one level after about 5 s at full rate");
+
+  // Slow right after recovering: the next recovery waits twice as long
+  run(40, 40);
+  assert.equal(gov.getLevel(), 2);
+  assert.equal(gov.getStats().upHoldMs, 10000);
+  assert.deepEqual(applied, [1, 2, 1, 2]);
+});

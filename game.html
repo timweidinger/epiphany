@@ -7972,6 +7972,49 @@ window.EPI_BOOT = (function () {
   let frameCount = 0;
   let lastFactoryAudioTick = 0;
 
+  // ===================== Garage frame-rate governor =====================
+  // Steps down when frames stay slower than 50 fps for about half a second, and back up after 5 s or more at full
+  // rate. Index 0 is full quality; msaa is capped at the hardware maximum. SSAO stays on at every level because
+  // TAA reprojects with the depth it renders.
+  const GARAGE_QUALITY_LEVELS = [
+    { renderScale: 1.0, msaa: 8, ssr: true, dof: true, bloom: true },
+    { renderScale: 1.0, msaa: 4, ssr: true, dof: true, bloom: true },
+    { renderScale: 1.0, msaa: 4, ssr: false, dof: true, bloom: true },
+    { renderScale: 0.85, msaa: 2, ssr: false, dof: false, bloom: true },
+    { renderScale: 0.7, msaa: 0, ssr: false, dof: false, bloom: true },
+    { renderScale: 0.6, msaa: 0, ssr: false, dof: false, bloom: false }
+  ];
+  let garageQualityLevel = GARAGE_QUALITY_LEVELS[0];
+  let garageTurning = false;
+  let garageTurnUntilMs = 0;
+  let garageLastFrameMs = 0;
+  let garageAppliedKey = "";
+  const garageLastCamQuat = new THREE.Quaternion();
+  function applyGarageQuality() {
+    if (!lookdevPipeline || !lookdevPipeline.setQuality) return;
+    // While the camera turns, screen-space reflections are suspended: motion hides them and they cost the most per pixel.
+    const q = Object.assign({}, garageQualityLevel, { ssr: garageQualityLevel.ssr && !garageTurning });
+    const key = JSON.stringify(q);
+    if (key === garageAppliedKey) return;
+    garageAppliedKey = key;
+    lookdevPipeline.setQuality(q);
+  }
+  const garageGovernor = PERF && PERF.createQualityLadderGovernor ? PERF.createQualityLadderGovernor({
+    levels: GARAGE_QUALITY_LEVELS,
+    apply: function (lvl) { garageQualityLevel = lvl; applyGarageQuality(); }
+  }) : null;
+  function garageGovernorTick(nowMs) {
+    const interval = garageLastFrameMs ? nowMs - garageLastFrameMs : 0;
+    garageLastFrameMs = nowMs;
+    if (!garageGate.ready || (hybridPathTracer && hybridPathTracer.isEnabled())) return;
+    const ang = 2 * Math.acos(Math.min(1, Math.abs(garageLastCamQuat.dot(camera.quaternion))));
+    garageLastCamQuat.copy(camera.quaternion);
+    if (interval > 0 && ang / (interval * 0.001) > 1.0) garageTurnUntilMs = nowMs + 200;
+    garageTurning = nowMs < garageTurnUntilMs;
+    if (garageGovernor) garageGovernor.record(interval, nowMs);
+    applyGarageQuality();
+  }
+
   function animate() {
     requestAnimationFrame(animate);
     const nowMs = performance.now();
@@ -8355,6 +8398,7 @@ window.EPI_BOOT = (function () {
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
     frameDtShared = dt;
     frameElapsedShared = elapsed;
+    garageGovernorTick(nowMs);
     // Shadow maps refresh every third frame, or at once while a shadow caster is moving
     if (garageShadowScheduler) garageShadowScheduler.beforeRender(garageShadowsMoving);
     if (hybridPathTracer && hybridPathTracer.isEnabled()) {
@@ -8602,6 +8646,13 @@ window.EPI_BOOT = (function () {
     getGlbStatus: function () { return { garage: glbGarageLoaded, garageLightMap: garageLightMapLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
     // True once the garage loading screen has lifted and input is live; the "epiphany:garage-ready" window event fires then.
     isGarageReady: function () { return garageGate.ready; },
+    perf: {
+      setQuality: function (q) { if (lookdevPipeline && lookdevPipeline.setQuality) lookdevPipeline.setQuality(q); },
+      getQuality: function () { return lookdevPipeline && lookdevPipeline.getQuality ? lookdevPipeline.getQuality() : null; },
+      drawCalls: function () { return renderer.info.render.calls; },
+      getGovernor: function () { return garageGovernor ? Object.assign(garageGovernor.getStats(), { turning: garageTurning, quality: lookdevPipeline && lookdevPipeline.getQuality ? lookdevPipeline.getQuality() : null }) : null; },
+      setGovernorLevel: function (n) { if (garageGovernor) garageGovernor.setLevel(n); }
+    },
     getGarageGate: function () { return { stage: garageGate.stage, session: garageGate.session, ready: garageGate.ready, timings: Object.assign({}, garageGate.timings) }; },
     ensureCrewGlb: ensureCrewGlb,
     ensureFactoryMachinesGlb: ensureFactoryMachinesGlb,

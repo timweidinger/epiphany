@@ -1961,7 +1961,7 @@
     );
     const rtType = hasHalfFloatMsaa ? THREE.HalfFloatType : THREE.UnsignedByteType;
     const maxDpr = typeof o.maxPixelRatio === "number" ? o.maxPixelRatio : 2;
-    const pr = AA && typeof AA.resolvePixelRatio === "function"
+    let pr = AA && typeof AA.resolvePixelRatio === "function"
       ? AA.resolvePixelRatio({ pixelRatio: o.pixelRatio, maxPixelRatio: maxDpr })
       : (typeof o.pixelRatio === "number"
         ? o.pixelRatio
@@ -2535,6 +2535,42 @@
       syncDiagnostics();
     }
 
+    // Quality controls for the frame-rate governor. renderScale multiplies the base pixel ratio; msaa sets the
+    // scene target's sample count (0 to the hardware maximum); the pass flags can only turn off what the preset enabled.
+    const basePr = pr;
+    const basePasses = { ssao: ssaoPass.enabled, ssr: ssrPass.enabled, dof: dofPass.enabled, bloom: !!(bloomPass && bloomPass.enabled) };
+    let renderScale = 1;
+    let sceneMsaa = msaaSamples;
+    function setQuality(q) {
+      if (!q || disposed) return;
+      if (typeof q.renderScale === "number" && isFinite(q.renderScale)) {
+        const sc = Math.max(0.4, Math.min(1, q.renderScale));
+        if (Math.abs(sc - renderScale) > 0.001) {
+          renderScale = sc;
+          pr = basePr * sc;
+          composer.setPixelRatio(pr);
+          setSize(viewW, viewH);
+        }
+      }
+      if (typeof q.msaa === "number" && isFinite(q.msaa) && msaaSamples > 0) {
+        const n = Math.max(0, Math.min(msaaSamples, Math.round(q.msaa)));
+        if (n !== sceneMsaa) {
+          sceneMsaa = n;
+          composerTarget.samples = n;
+          // Reallocated with the new sample count on next use
+          composerTarget.dispose();
+        }
+      }
+      const flags = {};
+      for (const k in basePasses) {
+        if (typeof q[k] === "boolean") flags[k] = basePasses[k] && q[k];
+      }
+      setEnabled(flags);
+    }
+    function getQuality() {
+      return { renderScale: renderScale, pixelRatio: pr, msaa: sceneMsaa, ssao: ssaoPass.enabled, ssr: ssrPass.enabled, dof: dofPass.enabled, bloom: !!(bloomPass && bloomPass.enabled) };
+    }
+
     function setSize(w, h) {
       if (disposed) return;
       viewW = Math.max(1, Math.round(w));
@@ -2729,6 +2765,8 @@
       updateAutoFocus: updateAutoFocus,
       setGradeParams: setGradeParams,
       setEnabled: setEnabled,
+      setQuality: setQuality,
+      getQuality: getQuality,
       getStatus: getStatus,
       syncDiagnostics: syncDiagnostics,
       dispose: dispose
