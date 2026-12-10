@@ -27,11 +27,11 @@
   // or lux (sun), kelvin, position (world meters), size [length, width] and axis (tubes), aim (facing direction),
   // baked }. Positions are world space for the current room layout (the bench group moved +1.0 m in x).
   const FIXTURE_LIST = [
-    // Three shop fixtures, as in a typical two-car garage, all on at night and at 8:10 AM: the shell's own, between
-    // the bench and the car, and one over each bay, cloned from it at runtime until the shell carries them.
+    // Three shop fixtures, as in a typical two-car garage, all on at night and at 8:10 AM: between the bench and the
+    // car, over the car's bay and over the right bay. Each is its own node in garage_shell.glb, hung under a joist.
     Object.assign({ id: "shop_bench", position: [0.0, 2.535, -1.35], shellNode: "garage_shop_light" }, SHOP_LIGHT),
-    Object.assign({ id: "shop_car", position: [-1.65, 2.535, -0.6], cloneOf: "garage_shop_light" }, SHOP_LIGHT),
-    Object.assign({ id: "shop_right_bay", position: [1.75, 2.535, 0.5], cloneOf: "garage_shop_light" }, SHOP_LIGHT),
+    Object.assign({ id: "shop_car", position: [-1.65, 2.535, -0.5116], shellNode: "garage_shop_light_car" }, SHOP_LIGHT),
+    Object.assign({ id: "shop_right_bay", position: [1.75, 2.535, 0.3012], shellNode: "garage_shop_light_right_bay" }, SHOP_LIGHT),
     // The desk lamp: a 1,100 lm 2700 K bulb in a shade that passes about 75% of it through its 7 cm mouth. Position
     // and aim are the mouth's center and normal, measured from prop_lamp. A live light only, not baked.
     { id: "bench_lamp", kind: "bulb", lumens: 1100, kelvin: 2700, shadeEfficiency: 0.75, halfAngleDeg: 55, radius: 0.035,
