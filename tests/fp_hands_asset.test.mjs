@@ -40,6 +40,10 @@ test("fp_hands.glb skin material carries albedo, normal and roughness maps, with
   const nb = imageBytes(gltf, bin, textureImage(gltf, skin.normalTexture));
   assert.equal(nb.toString("ascii", 0, 4), "RIFF");
   assert.equal(nb.toString("ascii", 12, 16), "VP8L", "normal map must be lossless WebP");
+  // Curvature, thickness and cavity for the skin shader, linear and lossless, referenced from extras.
+  const ct = skin.extras && skin.extras.epiphany_skin_ct;
+  assert.ok(Number.isInteger(ct) && gltf.images[ct], "extras.epiphany_skin_ct names an image");
+  assert.equal(imageBytes(gltf, bin, ct).toString("ascii", 12, 16), "VP8L", "skin shader map must be lossless WebP");
 });
 
 test("fp_hands.glb keeps the hand rig and the separate optional cuff", () => {
