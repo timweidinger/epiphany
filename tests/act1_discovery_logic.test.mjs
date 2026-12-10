@@ -205,3 +205,16 @@ test("Old saves load safely: a pre-discovery save stays on the old story, a dama
   assert.equal(sim.getWeekdayName(p2.pickupDay), "Friday");
   assert.deepEqual(world.checkInvariants(r2.state), []);
 });
+
+test("Daylight follows the clock: dark before dawn, full at midday, dark after dusk", () => {
+  const at = (h, m) => world.getLighting({ clockMin: h * 60 + m });
+  assert.equal(at(6, 30).daylight, 0);
+  assert.equal(at(6, 30).label, "night");
+  assert.equal(at(7, 55).label, "dawn");
+  assert.ok(at(7, 55).daylight > 0.4 && at(7, 55).daylight < 0.6);
+  assert.equal(at(12, 0).daylight, 1);
+  assert.equal(at(12, 0).label, "midday");
+  assert.ok(at(12, 0).warmth < 0.1 && at(18, 15).warmth > 0.7, "low sun is warm, high sun is not");
+  assert.equal(at(23, 30).daylight, 0);
+  assert.equal(world.getLighting({ clockMin: 1440 + 60 }).label, "night", "past midnight on the same game day");
+});

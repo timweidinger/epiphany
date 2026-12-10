@@ -90,6 +90,27 @@
     };
   }
 
+  // Daylight from the clock, for lighting that follows time instead of switching at wake-up. Sun times are
+  // for the Detroit area in late October: sunrise about 7:55 AM, sunset about 6:45 PM, 30 minutes of twilight.
+  // daylight: 0 at night to 1 in full day. warmth: 1 at sunrise and sunset, 0 at midday (color of the light).
+  const SUNRISE_MIN = 475;
+  const SUNSET_MIN = 1125;
+  const TWILIGHT_MIN = 30;
+  function getLighting(state) {
+    const SIM = getSim();
+    const raw = typeof state.clockMin === "number" ? state.clockMin : SIM.DAY_START_MIN;
+    const m = ((Math.round(raw) % 1440) + 1440) % 1440;
+    const ramp = function (x) { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
+    const daylight = Math.min(ramp((m - (SUNRISE_MIN - TWILIGHT_MIN)) / (2 * TWILIGHT_MIN)), ramp(((SUNSET_MIN + TWILIGHT_MIN) - m) / (2 * TWILIGHT_MIN)));
+    const noon = (SUNRISE_MIN + SUNSET_MIN) / 2;
+    const fromNoon = Math.min(1, Math.abs(m - noon) / ((SUNSET_MIN - SUNRISE_MIN) / 2));
+    const warmth = daylight > 0 ? fromNoon * fromNoon : 0;
+    let label = "night";
+    if (daylight > 0 && daylight < 1) label = m < noon ? "dawn" : "dusk";
+    else if (daylight >= 1) label = m < 690 ? "morning" : m < 900 ? "midday" : "afternoon";
+    return { daylight: Number(daylight.toFixed(3)), warmth: Number(warmth.toFixed(3)), label: label };
+  }
+
   // Open purchase-order deadlines, soonest first.
   function getDeadlines(state) {
     const SIM = getSim();
@@ -400,6 +421,7 @@
     getPrototypeStage: getPrototypeStage,
     getGarageWorld: getGarageWorld,
     getClock: getClock,
+    getLighting: getLighting,
     getDeadlines: getDeadlines,
     getInTransit: getInTransit,
     getObjective: getObjective,
