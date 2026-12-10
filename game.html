@@ -1840,7 +1840,7 @@ window.EPI_BOOT = (function () {
   <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
   <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
   <div class="fpKeys fpKeysDesk"><div>WASD to move, the mouse or arrows to look</div><div>E to use, C to crouch, + and - to zoom</div><div>Esc to go back or pause, Enter to resume</div><div>At a station: Tab to choose, Enter to press</div></div>
-  <div class="fpKeys fpKeysDesk"><div>At the bench: Tab to take, Tab to set down</div><div>WASD or arrows to slide, R to turn</div><div>Hold Space to push, X exploded, Esc back</div></div>
+  <div class="fpKeys fpKeysDesk"><div>At the bench: Tab to take, Tab to set down</div><div>WASD or arrows to slide, R to turn</div><div>Hold Space to push, X exploded, Esc back</div><div>Shift+Tab, hold Space to pull the last part</div></div>
     <div class="fpKeys fpKeysTouch"><div>Drag to look, pad to walk</div><div>Tap to use</div></div>
   <button class="fpResume" id="fpResume" type="button">Resume</button>
   <div class="fpMenu">
@@ -9820,6 +9820,7 @@ window.EPI_BOOT = (function () {
     frameElapsedShared = elapsed;
     garageGovernorTick(nowMs);
     if (fpHands) fpHands.update(frameSec);
+    if (playerBody) playerBody.update();
     // Shadow maps refresh every third frame, or at once while a shadow caster is moving
     if (garageShadowScheduler) garageShadowScheduler.beforeRender(garageShadowsMoving);
     if (hybridPathTracer && hybridPathTracer.isEnabled()) {
@@ -9827,6 +9828,84 @@ window.EPI_BOOT = (function () {
     } else {
       garageRasterRender();
     }
+  }
+
+  // The player's body, for its shadow only: it sits on its own layer, which the shadow cameras see and the main
+  // camera does not. It stands, crouches (blended by the controller's crouch amount) or sits in a car seat, with
+  // its eyes at the player's eye; in other close-ups the eye leaves the body, so the body hides.
+  const BODY_LAYER = 1;
+  let playerBody = null;
+  if (THREE.GLTFLoader) {
+    const loader = new THREE.GLTFLoader();
+    if (THREE.DRACOLoader) {
+      const draco = new THREE.DRACOLoader();
+      draco.setDecoderPath("vendor/draco/");
+      loader.setDRACOLoader(draco);
+    }
+    loader.load("assets/player_body.glb", function (gltf) {
+      const root = gltf.scene, mixer = new THREE.AnimationMixer(root);
+      const clip = function (name) { return mixer.clipAction(THREE.AnimationClip.findByName(gltf.animations, "player_body|" + name)); };
+      const acts = { stand: clip("stand"), crouch: clip("crouch"), seated: clip("seated_car") };
+      root.traverse(function (o) {
+        o.layers.set(BODY_LAYER);
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = false;
+        o.frustumCulled = false;
+        o.material.depthWrite = false; // the aim ray skips surfaces that do not write depth
+      });
+      scene.add(root);
+      // Lights made later (the lighting rebuild, other spaces) also learn the layer, about once a second.
+      const shadowsSeeBody = function () { scene.traverse(function (o) { if (o.isLight && o.shadow) o.shadow.camera.layers.enable(BODY_LAYER); }); };
+      shadowsSeeBody();
+      let frames = 0;
+      // Where each pose puts the eyes, in the body's own frame (midpoint of the eye joints).
+      const eyeL = root.getObjectByName("eye_l"), eyeR = root.getObjectByName("eye_r");
+      const eyeIn = {}, a = new THREE.Vector3(), b = new THREE.Vector3();
+      const pose = function (weights) {
+        Object.keys(acts).forEach(function (k) { acts[k].play(); acts[k].setEffectiveWeight(weights[k] || 0); });
+        mixer.update(0);
+        root.updateMatrixWorld(true);
+      };
+      Object.keys(acts).forEach(function (k) {
+        root.position.set(0, 0, 0); root.rotation.set(0, 0, 0);
+        pose({ [k]: 1 });
+        eyeIn[k] = root.worldToLocal(eyeL.getWorldPosition(a).add(eyeR.getWorldPosition(b)).multiplyScalar(0.5)).clone();
+      });
+      const eyeLocal = new THREE.Vector3();
+      // Three overlapping shop lights fill each other's shadows in, so the body's real shadows are faint; a soft
+      // contact patch under the feet (epi-shaders' helper) grounds it. In the car seat the car body hides the floor.
+      const contact = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.createContactShadow(THREE) : null;
+      if (contact) scene.add(contact.object);
+      playerBody = {
+        root: root,
+        contact: contact ? contact.object : null,
+        update: function () {
+          if (++frames % 60 === 0) shadowsSeeBody();
+          const seat = FP.getSeat();
+          const shown = state.phase !== "title" && (seat || !FP.isFocused());
+          root.visible = !!shown;
+          if (contact) contact.object.visible = !!shown && !seat;
+          if (!shown) return;
+          let yaw, ex, ey, ez;
+          if (seat) {
+            pose({ seated: 1 });
+            eyeLocal.copy(eyeIn.seated);
+            yaw = seat.yaw; ex = seat.x; ey = seat.y; ez = seat.z;
+          } else {
+            const p = FP.getPose(), k = Math.max(0, Math.min(1, p.crouch || 0));
+            pose({ stand: 1 - k, crouch: k });
+            eyeLocal.copy(eyeIn.stand).lerp(eyeIn.crouch, k);
+            yaw = p.yaw; ex = p.eyeX; ey = p.eyeY; ez = p.eyeZ;
+          }
+          root.rotation.set(0, yaw, 0);
+          eyeLocal.applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
+          // Standing or crouching, the feet stay on the floor; leaning down only moves the body along the floor.
+          root.position.set(ex - eyeLocal.x, seat ? ey - eyeLocal.y : 0, ez - eyeLocal.z);
+          if (contact && !seat) contact.update(root.position.x, root.position.z, 0, 0, yaw);
+        }
+      };
+    }, undefined, function (err) { console.warn("[player body] assets/player_body.glb failed to load", err); });
   }
 
   // First-person hands, off unless localStorage.epiphany_dev_hands is "1" (under review). Without it nothing loads.
@@ -10008,6 +10087,7 @@ window.EPI_BOOT = (function () {
     enterGarageSpot: enterGarageSpot,
     enterSpot: enterSpot,
     // Live camera and scene, for proof scripts that check what the view could clip into.
+    getPlayerBody: function () { return playerBody ? playerBody.root : null; },
     getView: function () { return { camera: camera, scene: scene }; },
     viewZoom: function () { return viewZoom.state(); },
     getCameraMode: function () { return cameraMode; },
