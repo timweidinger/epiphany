@@ -21,28 +21,56 @@ function getDirSizeBytes(dirPath) {
   return total;
 }
 
-test("crew_workers.py enforces masculine chest sculpting, full male morph weights, seamless collar/hairline/elbow fixes, and <= 3.5 MB GLB", () => {
+test("crew_workers.py enforces continuous single-mesh SkinnedMesh armatures, zero elbow ball joints, BVH AO+SSS bake, masculine chest, and <= 3.8 MB GLB", () => {
   const glbPath = path.join(ROOT, "assets", "crew_workers.glb");
   assert.ok(fs.existsSync(glbPath), "assets/crew_workers.glb must exist");
-  const sizeMb = fs.statSync(glbPath).size / (1024 * 1024);
-  assert.ok(sizeMb > 0.25 && sizeMb <= 3.5, `crew_workers.glb size (${sizeMb.toFixed(2)} MB) must be <= 3.5 MB`);
+  const buf = fs.readFileSync(glbPath);
+  const sizeMb = buf.length / (1024 * 1024);
+  assert.ok(sizeMb > 0.25 && sizeMb <= 3.8, `crew_workers.glb size (${sizeMb.toFixed(2)} MB) must be <= 3.8 MB`);
 
+  const jsonLen = buf.readUInt32LE(12);
+  const gltf = JSON.parse(buf.toString("utf8", 20, 20 + jsonLen));
+  assert.equal((gltf.skins || []).length, 8, `Expected 8 GLTF SkinnedMesh armatures across all 8 humans, found ${(gltf.skins || []).length}`);
+  const attrs = new Set();
+  for (const m of gltf.meshes || []) {
+    for (const p of m.primitives || []) {
+      for (const k of Object.keys(p.attributes || {})) attrs.add(k);
+    }
+  }
+  assert.ok(attrs.has("JOINTS_0") && attrs.has("WEIGHTS_0"), "crew_workers.glb must export JOINTS_0 and WEIGHTS_0 skinning attributes");
+  assert.ok(attrs.has("COLOR_0"), "crew_workers.glb must export baked COLOR_0 AO + SSS vertex colors");
+
+  assert.equal(crewPy.includes("el_rad = 0.039"), false, "crew_workers.py must NOT use detached spherical elbow ball joints");
   for (const token of [
     "def sculpt_masculine_chest(",
+    "def build_character_armature(",
+    "def bake_hemisphere_ao_sss(",
+    "def eval_upper_bone_weights(",
+    "def add_turned_down_shirt_collar_points(",
+    "export_skins=True",
+    'export_vertex_color="ACTIVE"',
     "masculine_chest=(not fem)",
     "male chest check: max(pec - sternum)",
     "skirt_scale=1.01",
     "ear_clear",
     "front_hl_ids",
-    "front_tuck",
-    "el_rad = 0.039 if fem else 0.044"
+    "front_tuck"
   ]) {
-    assert.ok(crewPy.includes(token), `tools/blender/crew_workers.py missing Round 5 anatomy/groom token: ${token}`);
+    assert.ok(crewPy.includes(token), `tools/blender/crew_workers.py missing Round 6 skinned-cloth/AO token: ${token}`);
   }
 });
 
-test("depot_lot_3d.js fixes asphalt flatness, empty-stall wheel stops, perimeter fence, ratchet straps, LED taillights, and clipboard seat", () => {
+test("depot_lot_3d.js wires SkinnedMesh cloning, soft radial truck shadow, boot-sole AO discs, contoured flatbed, and recessed vapor-tight canopy lights", () => {
   for (const token of [
+    "installSkinnedCloneSupport",
+    "cloneSkinnedActor",
+    "disposeOwnedSkeletons",
+    "bootSoleAoGeo",
+    "fixtureHousingGeo",
+    "vaporLensMat",
+    "shoulderCylGeo",
+    "tailLatchRecess",
+    "sideRailGeo",
     "new THREE.Vector2(0.14, 0.14)",
     "makeTruckWhitePatinaMaps",
     "makeChainLinkFenceTexture",
@@ -52,12 +80,18 @@ test("depot_lot_3d.js fixes asphalt flatness, empty-stall wheel stops, perimeter
     "holdsClipboard",
     "cbGrp.position.set(-0.042, -0.185, 0.136)"
   ]) {
-    assert.ok(depotLotJs.includes(token), `depot_lot_3d.js missing Round 5 grounding/truck token: ${token}`);
+    assert.ok(depotLotJs.includes(token), `depot_lot_3d.js missing Round 6 grounding/skinned token: ${token}`);
   }
 });
 
-test("pitch_room_3d.js upgrades curved dark-espresso leather ergonomic chairs, 32-seg stoneware espresso cups with saucers, forearm AO, and low-glare mullions", () => {
+test("pitch_room_3d.js wires SkinnedMesh cloning, cool overcast Detroit window key, tight tabletop Contact-AO, lean-compensated wrists, and stoneware cups", () => {
   for (const token of [
+    "cloneSkinnedActor",
+    "disposeOwnedSkeletons",
+    "tableContactAoMat",
+    "addTableContactAo",
+    "windowCoolFill",
+    "leanComp",
     "backCurveShape",
     "backShellGeo",
     "espressoStonewareMat",
@@ -66,7 +100,7 @@ test("pitch_room_3d.js upgrades curved dark-espresso leather ergonomic chairs, 3
     "mullionWarmMat",
     "clearcoatRoughness: 0.48"
   ]) {
-    assert.ok(pitchRoomJs.includes(token), `pitch_room_3d.js missing Round 5 boardroom upgrade token: ${token}`);
+    assert.ok(pitchRoomJs.includes(token), `pitch_room_3d.js missing Round 6 boardroom upgrade token: ${token}`);
   }
 });
 

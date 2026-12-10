@@ -2963,6 +2963,10 @@ body.workbenchActive #milestoneToastHost {
   }
 
   function disposeComposer() {
+    if (garageLightMapTex) {
+      garageLightMapTex.dispose();
+      garageLightMapTex = null;
+    }
     if (dynoBubblesMesh) {
       if (dynoBubblesMesh.parent) dynoBubblesMesh.parent.remove(dynoBubblesMesh);
       if (dynoBubblesMesh.geometry) dynoBubblesMesh.geometry.dispose();
@@ -3042,18 +3046,18 @@ body.workbenchActive #milestoneToastHost {
   scene.add(benchSpot);
   scene.add(benchSpot.target);
 
-  // Subtle warm tungsten under-shade bounce illuminating front CNC fins, pegboard wrenches & oak backsplash
-  const lampBounceLight = new THREE.PointLight(0xffb460, 0.36, 2.8, 1.9);
+  // Subtle warm tungsten under-shade bounce (rebalanced for Cycles 6-bounce GI lightmap!)
+  const lampBounceLight = new THREE.PointLight(0xffb460, 0.22, 2.8, 1.9);
   lampBounceLight.position.set(-0.14, 1.18, -2.26);
   scene.add(lampBounceLight);
 
   // Warm-neutral 4000K overhead twin-tube fluorescent shop light fill
-  const edisonLight = new THREE.PointLight(0xfff0d6, 0.68, 7.6, 1.75);
+  const edisonLight = new THREE.PointLight(0xfff0d6, 0.44, 7.6, 1.75);
   edisonLight.position.set(0.0, 2.48, -1.35);
   scene.add(edisonLight);
 
   // Subtle warm shelf accent grazing branded motor oil jugs & cream wall telephone on right
-  const shelfAccentLight = new THREE.PointLight(0xffc684, 0.44, 4.0, 1.85);
+  const shelfAccentLight = new THREE.PointLight(0xffc684, 0.30, 4.0, 1.85);
   shelfAccentLight.position.set(1.72, 1.88, -1.85);
   scene.add(shelfAccentLight);
 
@@ -3091,24 +3095,24 @@ body.workbenchActive #milestoneToastHost {
   scene.add(dawnDoorLight.target);
 
   // Warm overhead garage-bay fluorescent shop-tube key light illuminating open-hood engine bay, slotted shelves & red rolling tool chest!
-  const bayWarmLight = new THREE.SpotLight(0xffdfb0, 5.2, 8.5, Math.PI * 0.52, 0.65, 1.38);
+  const bayWarmLight = new THREE.SpotLight(0xffdfb0, 3.85, 8.5, Math.PI * 0.52, 0.65, 1.38);
   bayWarmLight.position.set(-1.35, 2.66, -1.15);
   bayWarmLight.target.position.set(-2.05, 0.76, -1.05);
   scene.add(bayWarmLight);
   scene.add(bayWarmLight.target);
 
-  // Warm overhead fill over left-wall slotted shelves, stacked 6061 billet bars & scuffed red rolling tool chest
-  const bayShelfFill = new THREE.PointLight(0xffd296, 1.48, 4.6, 1.65);
+  // Restrained overhead fill over left-wall slotted shelves & red rolling tool chest (Cycles GI lightmap carries smooth multi-bounce!)
+  const bayShelfFill = new THREE.PointLight(0xffd296, 0.78, 4.6, 1.75);
   bayShelfFill.position.set(-2.10, 1.82, -1.68);
   scene.add(bayShelfFill);
 
-  // Soft warm interior engine-bay indirect bounce fill lifting belts, hoses, pulleys & recesses (zero specular glare!)
-  const engineBayBounce = new THREE.PointLight(0xffcc8f, 0.55, 1.8, 2.0);
+  // Restrained interior engine-bay specular fill (Cycles 6-bounce GI lightmap lifts deep recesses without artificial point-light bands!)
+  const engineBayBounce = new THREE.PointLight(0xffcc8f, 0.24, 1.8, 2.0);
   engineBayBounce.position.set(-1.46, 1.06, -1.04);
   scene.add(engineBayBounce);
 
   // Warm neutral-tungsten key illuminating the cast-iron bench vise, brushed 316 stainless dyno rig, brass Bourdon gauge & digital calipers!
-  const dynoBenchKey = new THREE.PointLight(0xffd49e, 0.74, 2.5, 1.75);
+  const dynoBenchKey = new THREE.PointLight(0xffd49e, 0.52, 2.5, 1.85);
   dynoBenchKey.position.set(-0.96, 1.48, -1.86);
   scene.add(dynoBenchKey);
 
@@ -4064,27 +4068,39 @@ body.workbenchActive #milestoneToastHost {
       return pm;
     }
     if (nm.indexOf("cast_iron_vise") !== -1) {
-      mat.envMapIntensity = 0.88;
-      mat.aoMapIntensity = 0.82;
-      if (mat.normalScale) mat.normalScale.set(1.18, 1.18);
+      mat.envMapIntensity = 0.86;
+      mat.aoMapIntensity = 0.78;
+      if (mat.normalScale) mat.normalScale.set(1.22, 1.22);
       return finalize(mat);
     }
     if (nm.indexOf("braided_steel") !== -1) {
-      mat.envMapIntensity = 0.82;
-      mat.aoMapIntensity = 0.88;
-      if (mat.normalScale) mat.normalScale.set(0.28, 0.28);
+      // Full-strength 3D Cycles-baked 64-wire interwoven stainless tangent normal + crisp metallic wire glint!
+      mat.envMapIntensity = 1.18;
+      mat.aoMapIntensity = 0.92;
+      if (mat.normalScale) mat.normalScale.set(1.32, 1.32);
       return finalize(mat);
     }
     if (nm.indexOf("brushed_stainless") !== -1) {
-      mat.envMapIntensity = 0.88;
+      mat.envMapIntensity = 0.92;
       mat.aoMapIntensity = 0.82;
       if (mat.normalScale) mat.normalScale.set(0.62, 0.62);
       return finalize(mat);
     }
+    if (nm.indexOf("dyno_alum_caustic") !== -1) {
+      // Lower brushed-aluminum dyno manifold cap receiving physical transmitted emerald caustic pool!
+      mat.envMapIntensity = 0.88;
+      mat.roughness = Math.max(mat.roughness, 0.24);
+      if (mat.emissiveMap) {
+        mat.emissive.setHex(0xffffff);
+        mat.emissiveIntensity = 0.78;
+      }
+      if (mat.normalScale) mat.normalScale.set(0.35, 0.35);
+      return finalize(mat);
+    }
     if (nm.indexOf("brushed_aluminum") !== -1) {
-      mat.envMapIntensity = 0.80;
+      mat.envMapIntensity = 0.84;
       mat.aoMapIntensity = 0.84;
-      mat.roughness = Math.max(mat.roughness, 0.26);
+      mat.roughness = Math.max(mat.roughness, 0.25);
       if (mat.normalScale) mat.normalScale.set(0.45, 0.45);
       return finalize(mat);
     }
@@ -4101,13 +4117,14 @@ body.workbenchActive #milestoneToastHost {
       return finalize(mat);
     }
     if (nm.indexOf("cast_alum_engine") !== -1) {
-      mat.envMapIntensity = 0.96;
+      // Fine sand-cast automotive engine aluminum (tamed normalScale -> silky die-cast valve cover!)
+      mat.envMapIntensity = 0.88;
       mat.aoMapIntensity = 0.84;
-      if (mat.normalScale) mat.normalScale.set(1.08, 1.08);
+      if (mat.normalScale) mat.normalScale.set(0.42, 0.42);
       return finalize(mat);
     }
     if (nm.indexOf("caliper_lcd") !== -1) {
-      return toPhysical(mat, { clearcoat: 0.38, clearcoatRoughness: 0.16, envMapIntensity: 0.68 });
+      return toPhysical(mat, { clearcoat: 0.68, clearcoatRoughness: 0.08, envMapIntensity: 0.78 });
     }
     if (nm.indexOf("dyno_gauge_dial") !== -1) {
       mat.envMapIntensity = 0.16;
@@ -4118,46 +4135,69 @@ body.workbenchActive #milestoneToastHost {
       mat.envMapIntensity = 0.24;
       return finalize(mat);
     }
-    if (nm.indexOf("borosilicate") !== -1 || nm.indexOf("acrylic_tube") !== -1 || nm.indexOf("gauge_glass") !== -1) {
-      const isGaugeLens = nm.indexOf("gauge_glass") !== -1;
+    if (nm.indexOf("borosilicate_inner") !== -1) {
+      // Inner borosilicate glass wall (4mm inside outer wall -> crisp double-edge refractive optical highlight!)
       const pm = toPhysical(mat, {
         clearcoat: 1.0,
         clearcoatRoughness: 0.015,
         roughness: 0.02,
         metalness: 0.0,
         reflectivity: 1.0,
-        envMapIntensity: isGaugeLens ? 2.75 : 1.55
+        envMapIntensity: 1.95
       });
-      // FrontSide + calibrated Fresnel reflection preserves crystal-clear transparency with bright curved glass reflections!
       pm.side = THREE.FrontSide;
-      pm.color.setHex(isGaugeLens ? 0x0b0f11 : 0x040d06);
+      pm.color.setHex(0x102a16);
       pm.transparent = true;
-      pm.opacity = isGaugeLens ? 0.13 : 0.12;
+      pm.opacity = 0.09;
+      pm.depthWrite = false;
+      pm.vertexColors = false;
+      return pm;
+    }
+    if (nm.indexOf("borosilicate") !== -1 || nm.indexOf("acrylic_tube") !== -1 || nm.indexOf("gauge_glass") !== -1) {
+      const isGaugeLens = nm.indexOf("gauge_glass") !== -1;
+      const pm = toPhysical(mat, {
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.012,
+        roughness: 0.015,
+        metalness: 0.0,
+        reflectivity: 1.0,
+        envMapIntensity: isGaugeLens ? 2.75 : 2.35
+      });
+      // Outer thick borosilicate glass wall: crisp bright vertical Fresnel specular streaks + crystal-clear center!
+      pm.side = THREE.FrontSide;
+      pm.color.setHex(isGaugeLens ? 0x0b0f11 : 0x08180d);
+      pm.transparent = true;
+      pm.opacity = isGaugeLens ? 0.13 : 0.14;
       pm.depthWrite = false;
       pm.vertexColors = false;
       return pm;
     }
     if (nm.indexOf("dyno_fluid") !== -1) {
       const pm = toPhysical(mat, {
-        clearcoat: 0.35,
-        clearcoatRoughness: 0.05,
-        roughness: 0.14,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.04,
+        roughness: 0.10,
         metalness: 0.0,
-        reflectivity: 0.65,
-        envMapIntensity: 0.34
+        reflectivity: 0.75,
+        envMapIntensity: 0.42
       });
       pm.side = THREE.FrontSide;
       pm.roughnessMap = null;
-      // Deep rich Beer-Lambert refractive emerald ethylene glycol (ZERO self-glow! No milky clearcoat wash!)
+      // Backlit Beer-Lambert refractive emerald ethylene glycol (bright luminous optical core -> dark bottle-green edges!)
       if (pm.map) {
         pm.color.setHex(0xffffff);
       } else {
-        pm.color.setHex(0x0a7614);
+        pm.color.setHex(0x14a422);
       }
-      pm.emissive.setHex(0x000000);
-      pm.emissiveIntensity = 0.0;
+      if (pm.emissiveMap) {
+        pm.emissive.setHex(0xffffff);
+        pm.emissiveIntensity = 0.56;
+      } else {
+        pm.emissive.setHex(0x06380c);
+        pm.emissiveIntensity = 0.24;
+      }
       pm.transparent = true;
-      pm.opacity = 0.86;
+      pm.opacity = 0.88;
       pm.depthWrite = false;
       pm.vertexColors = false;
       return pm;
@@ -4165,18 +4205,18 @@ body.workbenchActive #milestoneToastHost {
     if (nm.indexOf("dyno_meniscus") !== -1) {
       const pm = toPhysical(mat, {
         clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
-        roughness: 0.06,
+        clearcoatRoughness: 0.015,
+        roughness: 0.04,
         metalness: 0.0,
-        reflectivity: 0.90,
-        envMapIntensity: 0.56
+        reflectivity: 0.95,
+        envMapIntensity: 0.72
       });
       pm.side = THREE.FrontSide;
-      pm.color.setHex(0x165e24);
-      pm.emissive.setHex(0x000000);
-      pm.emissiveIntensity = 0.0;
+      pm.color.setHex(pm.map ? 0xffffff : 0x1e8a30);
+      pm.emissive.setHex(0x0a4214);
+      pm.emissiveIntensity = 0.28;
       pm.transparent = true;
-      pm.opacity = 0.86;
+      pm.opacity = 0.90;
       pm.depthWrite = false;
       pm.vertexColors = false;
       return pm;
@@ -4313,6 +4353,9 @@ body.workbenchActive #milestoneToastHost {
     return finalize(mat);
   }
 
+  let garageLightMapTex = null;
+  let garageLightMapLoaded = false;
+
   // Graceful Blender GLB Loader (ONLY fetches files confirmed present in ASSET_MANIFEST.glbs -> ZERO 404s!)
   (function loadBlenderGlbs() {
     const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
@@ -4325,27 +4368,83 @@ body.workbenchActive #milestoneToastHost {
     }
 
     if (glbs.indexOf("assets/garage.glb") !== -1) {
+      // Load Cycles 6-bounce path-traced GI lightmap atlas (UV2 / TEXCOORD_1, flipY=false for exact glTF UV2!)
+      const gmPre = ASSET_MANIFEST && ASSET_MANIFEST.garageManifest;
+      const giLmPath = (gmPre && gmPre.pbrPhotographic && gmPre.pbrPhotographic.cyclesGiLightmapPath) || null;
+      if (giLmPath) {
+        const texLoader = new THREE.TextureLoader();
+        garageLightMapTex = texLoader.load(giLmPath, function (t) {
+          t.flipY = false;
+          t.encoding = THREE.sRGBEncoding;
+          t.generateMipmaps = true;
+          t.minFilter = THREE.LinearMipmapLinearFilter;
+          t.magFilter = THREE.LinearFilter;
+          t.needsUpdate = true;
+          garageLightMapLoaded = true;
+        });
+        garageLightMapTex.flipY = false;
+        garageLightMapTex.encoding = THREE.sRGBEncoding;
+        garageLightMapTex.generateMipmaps = true;
+        garageLightMapTex.minFilter = THREE.LinearMipmapLinearFilter;
+        garageLightMapTex.magFilter = THREE.LinearFilter;
+      }
       loader.load("assets/garage.glb", function (gltf) {
         const root = gltf.scene;
         const upgradedCache = new Map();
+        const lightmappedCache = new Map();
+        const isLightMapExemptMat = function (m) {
+          const mn = (m && m.name ? m.name : "").toLowerCase();
+          return (
+            !m ||
+            m.transparent ||
+            mn.indexOf("borosilicate") !== -1 ||
+            mn.indexOf("gauge_glass") !== -1 ||
+            mn.indexOf("car_glass") !== -1 ||
+            mn.indexOf("moonlight") !== -1 ||
+            mn.indexOf("edison_bulb") !== -1 ||
+            mn.indexOf("shop_tube") !== -1 ||
+            mn.indexOf("contact_ao") !== -1 ||
+            mn.indexOf("oil_stain") !== -1 ||
+            mn.indexOf("dyno_fluid") !== -1 ||
+            mn.indexOf("dyno_meniscus") !== -1
+          );
+        };
+        const getUpgradedMat = function (srcMat, useCyclesLightMap) {
+          if (!upgradedCache.has(srcMat)) upgradedCache.set(srcMat, upgradeGlbMaterial(srcMat, false));
+          const baseMat = upgradedCache.get(srcMat);
+          if (!useCyclesLightMap || !garageLightMapTex || isLightMapExemptMat(baseMat)) {
+            return baseMat;
+          }
+          if (!lightmappedCache.has(baseMat)) {
+            const lmMat = baseMat.clone();
+            lmMat.lightMap = garageLightMapTex;
+            lmMat.lightMapIntensity = 1.38;
+            // Three.js r128 shares vUv2 between aoMap and lightMap -> detach tiling aoMap so Cycles GI lightmap + COLOR_0 rule cleanly!
+            lmMat.aoMap = null;
+            lmMat.needsUpdate = true;
+            lightmappedCache.set(baseMat, lmMat);
+          }
+          return lightmappedCache.get(baseMat);
+        };
         root.traverse(function (o) {
           if (o.isMesh) {
-            if (o.geometry && o.geometry.attributes && o.geometry.attributes.uv && !o.geometry.attributes.uv2) {
+            // Detect genuine Blender-packed UVMap_GI (TEXCOORD_1) BEFORE applying fallback uv->uv2 copy!
+            const hasCyclesLightMapUv2 = !!(o.geometry && o.geometry.attributes && o.geometry.attributes.uv2);
+            if (o.geometry && o.geometry.attributes && o.geometry.attributes.uv && !hasCyclesLightMapUv2) {
               o.geometry.setAttribute("uv2", o.geometry.attributes.uv);
             }
             const isLamp = o.name === "prop_lamp" || (o.parent && o.parent.name === "prop_lamp");
             const isContactAo = o.name === "garage_contact_ao" || (o.parent && o.parent.name === "garage_contact_ao") || o.name === "floor_oil_stains";
+            const useLm = hasCyclesLightMapUv2 && !isContactAo && !isLamp;
             o.castShadow = !isLamp && !isContactAo;
             o.receiveShadow = !isContactAo;
             if (isContactAo) o.renderOrder = o.name === "floor_oil_stains" ? 1 : 2;
             if (Array.isArray(o.material)) {
               o.material = o.material.map(function (m) {
-                if (!upgradedCache.has(m)) upgradedCache.set(m, upgradeGlbMaterial(m, false));
-                return upgradedCache.get(m);
+                return getUpgradedMat(m, useLm);
               });
             } else if (o.material) {
-              if (!upgradedCache.has(o.material)) upgradedCache.set(o.material, upgradeGlbMaterial(o.material, false));
-              o.material = upgradedCache.get(o.material);
+              o.material = getUpgradedMat(o.material, useLm);
             }
           }
         });
@@ -4375,8 +4474,10 @@ body.workbenchActive #milestoneToastHost {
               const ms = Array.isArray(c.material) ? c.material : [c.material];
               for (let mi = 0; mi < ms.length; mi++) {
                 const mLow = (ms[mi] && ms[mi].name ? ms[mi].name : "").toLowerCase();
-                if (mLow.indexOf("borosilicate") !== -1 || mLow.indexOf("gauge_glass") !== -1) {
+                if (mLow.indexOf("borosilicate_inner") !== -1) {
                   c.renderOrder = 4;
+                } else if (mLow.indexOf("borosilicate") !== -1 || mLow.indexOf("gauge_glass") !== -1) {
+                  c.renderOrder = 5;
                 }
               }
             }
@@ -5575,10 +5676,10 @@ body.workbenchActive #milestoneToastHost {
       moonRimLight.color.setHex(0x94a8c4);
       moonRimLight.intensity = 0.14;
       dawnDoorLight.intensity = 0.0;
-      benchSpot.intensity = 3.65;
-      lampBounceLight.intensity = 0.36;
-      edisonLight.intensity = 0.68;
-      shelfAccentLight.intensity = 0.44;
+      benchSpot.intensity = 3.55;
+      lampBounceLight.intensity = 0.22;
+      edisonLight.intensity = 0.44;
+      shelfAccentLight.intensity = 0.30;
       winGlowMat.color.setHex(0x6e8cb4);
       windowBeamMat.color.setHex(0x5876a0);
       windowBeamMat.opacity = 0.035;
@@ -7021,7 +7122,7 @@ body.workbenchActive #milestoneToastHost {
       journeyCollapsed = !!collapsed;
       renderJourneyRibbon();
     },
-    getGlbStatus: function () { return { garage: glbGarageLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
+    getGlbStatus: function () { return { garage: glbGarageLoaded, garageLightMap: garageLightMapLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
     getWebGLMemory: function () {
       return {
         geometries: renderer.info.memory.geometries,

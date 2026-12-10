@@ -61,6 +61,8 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "Mat_Aged_Brass",
     "Mat_Dyno_Gauge_Dial",
     "Mat_Borosilicate_Glass",
+    "Mat_Borosilicate_Inner",
+    "Mat_Dyno_Alum_Caustic",
     "Mat_Gauge_Glass",
     "Mat_Dyno_Fluid",
     "Mat_Thermocouple_Braid",
@@ -88,18 +90,43 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     assert.ok(m.pbrMetallicRoughness && m.pbrMetallicRoughness.metallicRoughnessTexture, `${nrmMat} must carry packed metallicRoughnessTexture`);
   }
 
+  // Verify non-overlapping UV2 (TEXCOORD_1) exported for Cycles 6-bounce GI lightmap
+  const hasLightMapUv2 = (gltf.meshes || []).some((m) =>
+    (m.primitives || []).some((p) => p.attributes && p.attributes.TEXCOORD_1 !== undefined)
+  );
+  assert.ok(hasLightMapUv2, "garage.glb must export TEXCOORD_1 (UV2) for Cycles 6-bounce GI lightmap");
+
+  const lmPath = path.join(ROOT, "assets", "garage_lightmap.webp");
+  assert.ok(fs.existsSync(lmPath), "assets/garage_lightmap.webp Cycles GI lightmap atlas must exist");
+  const lmBuf = fs.readFileSync(lmPath);
+  assert.equal(lmBuf.toString("ascii", 0, 4), "RIFF", "garage_lightmap.webp must have RIFF WebP header");
+  assert.equal(lmBuf.toString("ascii", 8, 12), "WEBP", "garage_lightmap.webp must have WEBP magic");
+  assert.ok(lmBuf.length <= 350 * 1024, `garage_lightmap.webp must stay compact <= 350 KB (got ${(lmBuf.length / 1024).toFixed(1)} KB)`);
+
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "assets", "garage_manifest.json"), "utf8"));
   assert.ok(manifest.totalTriangles >= 120000, `Subdivision-smooth photoreal garage should have rich geometry >= 120k tris (got ${manifest.totalTriangles})`);
   assert.ok(manifest.pbrPhotographic.braidedSteelHoseNormal === true, "Manifest must record braidedSteelHoseNormal");
+  assert.ok(manifest.pbrPhotographic.braidedHose3dBakedNormal === true, "Manifest must record 3D high-poly braided wire Cycles normal bake");
+  assert.ok(manifest.pbrPhotographic.doubleWalledBorosilicate === true, "Manifest must record double-walled borosilicate sight glass");
+  assert.ok(manifest.pbrPhotographic.dynoEmeraldCausticPool === true, "Manifest must record transmitted emerald caustic pool");
   assert.ok(manifest.pbrPhotographic.cyclesBakedAo === true, "Manifest must record Cycles ray-traced AO baking");
   assert.ok(manifest.pbrPhotographic.cyclesBakedContactShadows === true, "Manifest must record Cycles-baked contact shadows");
   assert.ok(manifest.pbrPhotographic.cyclesVertexCreviceAo === true, "Manifest must record Cycles vertex crevice AO");
+  assert.ok(manifest.pbrPhotographic.cyclesGiLightmap === true, "Manifest must record Cycles 6-bounce GI lightmap baking");
+  assert.ok(manifest.pbrPhotographic.cyclesGiBounces >= 6, "Cycles GI lightmap must use >= 6 bounces");
+  assert.ok(manifest.pbrPhotographic.cyclesGiSamples >= 64, "Cycles GI lightmap must use >= 64 samples");
   assert.ok(manifest.interactiveProps.dyno_gauge_needle, "Manifest must export dyno_gauge_needle coordinates");
   assert.ok(manifest.interactiveProps.dyno_fluid, "Manifest must export dyno_fluid coordinates");
 });
 
-test("game.html removes floating glowing orange dust sprites, preserves Bourdon spring-mass needle, convection bubbles, and threaded part seating", () => {
+test("game.html wires Cycles GI lightMap on UV2 with clean disposal, removes floating orange dust sprites, and preserves dyno physics", () => {
   const html = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+
+  // Cycles 6-bounce GI lightmap wiring & explicit disposal for +0/+0 teardown
+  assert.match(html, /garageLightMapTex\.flipY\s*=\s*false/, "game.html must set flipY=false for glTF TEXCOORD_1 lightmap UV2");
+  assert.match(html, /lmMat\.lightMap\s*=\s*garageLightMapTex/, "game.html must assign Cycles GI lightMap onto static garage materials");
+  assert.match(html, /lmMat\.lightMapIntensity\s*=/, "game.html must calibrate lightMapIntensity");
+  assert.match(html, /garageLightMapTex\.dispose\(\)/, "disposeComposer must dispose garageLightMapTex for +0/+0 WebGL teardown");
 
   // Floating glowing orange dust-mote sprites must be completely removed from Act 1 Garage
   assert.doesNotMatch(html, /new\s+THREE\.Points\s*\(\s*dustGeo/, "game.html must not instantiate glowing orange dust-mote Points sprites");

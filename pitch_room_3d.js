@@ -22,9 +22,9 @@
       role: "Lead Partner",
       node: "investor_exec_m",
       x: -0.26,
-      z: -1.10,
+      z: -1.08,
       rotY: 0.05,
-      scale: 1.02,
+      scale: 1.00,
       phase: 1.9
     },
     {
@@ -33,7 +33,7 @@
       x: 0.54,
       z: -1.02,
       rotY: -0.18,
-      scale: 0.99,
+      scale: 1.00,
       phase: 3.3
     }
   ];
@@ -113,11 +113,55 @@
     const ownedGeos = [];
     const ownedTexs = [];
     const ownedMats = [];
+    const ownedSkeletons = [];
     const boundEvents = [];
 
     function trackGeo(g) { ownedGeos.push(g); return g; }
     function trackTex(t) { ownedTexs.push(t); return t; }
     function trackMat(m) { ownedMats.push(m); return m; }
+    function disposeOwnedSkeletons() {
+      for (let i = 0; i < ownedSkeletons.length; i++) {
+        const sk = ownedSkeletons[i];
+        if (sk && !sk._epiphanyDisposed && sk.dispose) {
+          sk._epiphanyDisposed = true;
+          sk.dispose();
+        }
+      }
+      ownedSkeletons.length = 0;
+    }
+    function cloneSkinnedActor(src) {
+      const clone = src.clone(true);
+      const boneMap = new Map();
+      const srcMeshes = [];
+      const dstMeshes = [];
+      function walkPair(a, b) {
+        if (a.isBone && b.isBone) boneMap.set(a, b);
+        if (a.isSkinnedMesh && b.isSkinnedMesh) {
+          srcMeshes.push(a);
+          dstMeshes.push(b);
+        }
+        const n = Math.min(a.children.length, b.children.length);
+        for (let i = 0; i < n; i++) walkPair(a.children[i], b.children[i]);
+      }
+      walkPair(src, clone);
+      for (let i = 0; i < dstMeshes.length; i++) {
+        const sm = srcMeshes[i];
+        const dm = dstMeshes[i];
+        if (dm.userData && dm.userData._autoClonedSkeleton && dm.userData._autoClonedSkeleton !== sm.skeleton) {
+          dm.userData._autoClonedSkeleton._epiphanyManaged = true;
+          ownedSkeletons.push(dm.userData._autoClonedSkeleton);
+          continue;
+        }
+        if (!sm.skeleton) continue;
+        const clonedBones = sm.skeleton.bones.map(function (b) { return boneMap.get(b) || b; });
+        const inverses = sm.skeleton.boneInverses.map(function (m) { return m.clone(); });
+        const newSkel = new THREE.Skeleton(clonedBones, inverses);
+        newSkel._epiphanyManaged = true;
+        dm.bind(newSkel, sm.bindMatrix);
+        ownedSkeletons.push(newSkel);
+      }
+      return clone;
+    }
     function listen(target, ev, fn, capture) {
       target.addEventListener(ev, fn, capture || false);
       boundEvents.push([target, ev, fn, capture || false]);
@@ -868,13 +912,44 @@
       const contactAoMat = trackMat(new THREE.MeshBasicMaterial({
         map: contactAoTex,
         transparent: true,
-        opacity: 0.76,
+        opacity: 0.78,
         depthWrite: false
+      }));
+      // High-contrast tight tabletop Contact-AO (occludes glossy walnut specular directly under wrists, mugs, notebooks, gears & plinth!)
+      const tightAoCanvas = document.createElement("canvas");
+      tightAoCanvas.width = 128;
+      tightAoCanvas.height = 128;
+      const tightAoCtx = tightAoCanvas.getContext("2d");
+      const tightAoGrad = tightAoCtx.createRadialGradient(64, 64, 4, 64, 64, 60);
+      tightAoGrad.addColorStop(0.00, "rgba(3,2,2,0.92)");
+      tightAoGrad.addColorStop(0.38, "rgba(4,3,2,0.74)");
+      tightAoGrad.addColorStop(0.70, "rgba(5,4,3,0.28)");
+      tightAoGrad.addColorStop(1.00, "rgba(5,4,3,0.00)");
+      tightAoCtx.fillStyle = tightAoGrad;
+      tightAoCtx.fillRect(0, 0, 128, 128);
+      const tightContactAoTex = trackTex(new THREE.CanvasTexture(tightAoCanvas));
+      tightContactAoTex.encoding = THREE.sRGBEncoding;
+      const tableContactAoMat = trackMat(new THREE.MeshBasicMaterial({
+        map: tightContactAoTex,
+        transparent: true,
+        opacity: 0.90,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2
       }));
       const aoPlaneGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
       function addContactAo(x, y, z, w, d) {
         const m = new THREE.Mesh(aoPlaneGeo, contactAoMat);
         m.rotation.x = -Math.PI * 0.5;
+        m.position.set(x, y, z);
+        m.scale.set(w, d, 1);
+        scene.add(m);
+      }
+      function addTableContactAo(x, y, z, w, d, rotY) {
+        const m = new THREE.Mesh(aoPlaneGeo, tableContactAoMat);
+        m.rotation.x = -Math.PI * 0.5;
+        if (rotY) m.rotation.z = rotY;
         m.position.set(x, y, z);
         m.scale.set(w, d, 1);
         scene.add(m);
@@ -1118,19 +1193,19 @@
       cred.position.set(0, -1.56, 0.14);
       screenGroup.add(cred);
 
-      // 7. Book-Matched American Walnut Conference Table (roughness 0.18, high clearcoat + wood-grain normal & varnish maps!)
+      // 7. Book-Matched American Walnut Conference Table (roughness 0.18, satin-clearcoat varnish + calibrated window reflection!)
       const tableMat = trackMat(new THREE.MeshPhysicalMaterial({
         map: walnutPbr.map,
         normalMap: walnutPbr.normalMap,
-        normalScale: new THREE.Vector2(0.42, 0.42),
+        normalScale: new THREE.Vector2(0.46, 0.46),
         roughnessMap: walnutPbr.roughnessMap,
         roughness: 0.18,
         metalness: 0.03,
         clearcoat: 0.92,
-        clearcoatRoughness: 0.10,
+        clearcoatRoughness: 0.18,
         clearcoatNormalMap: walnutPbr.normalMap,
-        clearcoatNormalScale: new THREE.Vector2(0.08, 0.08),
-        envMapIntensity: 0.58
+        clearcoatNormalScale: new THREE.Vector2(0.10, 0.10),
+        envMapIntensity: 0.36
       }));
       const tableSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.86, 0.072, 1.44)), tableMat);
       tableSlab.position.set(0.0, 0.714, -0.18);
@@ -1206,10 +1281,24 @@
       const mugHandleGeo = trackGeo(new THREE.TorusGeometry(0.022, 0.0046, 10, 18, Math.PI));
       for (let i = 0; i < INVESTOR_SEATS.length; i++) {
         const st = INVESTOR_SEATS[i];
-        addContactAo(st.x, 0.751, -0.58, 0.48, 0.38);
-        // Grounded Contact-AO directly under each seated investor's left & right forearms/wrists on the walnut tabletop!
-        addContactAo(st.x - 0.17, 0.7512, -0.66, 0.24, 0.26);
-        addContactAo(st.x + 0.17, 0.7512, -0.66, 0.24, 0.26);
+        // Crisp tight Contact-AO beneath leather notebook & pages (blocks walnut specular directly beneath cover!)
+        addTableContactAo(st.x, 0.7506, -0.58, 0.44, 0.34, st.rotY * 0.6);
+        // Tight grounded Contact-AO directly under each seated executive's left & right wrists/hands/forearms on the walnut tabletop!
+        const cRot = Math.cos(st.rotY);
+        const sRot = Math.sin(st.rotY);
+        const handLat = (st.node === "investor_exec_f") ? 0.155 : 0.185;
+        const handFwd = 0.37;
+        for (let hs = -1; hs <= 1; hs += 2) {
+          const lx = hs * handLat;
+          const lz = handFwd;
+          const wx = st.x + lx * cRot + lz * sRot;
+          const wz = st.z - lx * sRot + lz * cRot;
+          addTableContactAo(wx, 0.7507, wz, 0.16, 0.24, st.rotY);
+          // Secondary tight fingertip/palm contact core directly beneath hand rest
+          const fx = st.x + (lx * 0.92) * cRot + (lz + 0.06) * sRot;
+          const fz = st.z - (lx * 0.92) * sRot + (lz + 0.06) * cRot;
+          addTableContactAo(fx, 0.7508, fz, 0.11, 0.13, st.rotY);
+        }
         const fGrp = new THREE.Group();
         fGrp.position.set(st.x, 0.752, -0.58);
         fGrp.rotation.y = st.rotY * 0.6;
@@ -1233,10 +1322,11 @@
         pen.rotation.y = 0.28;
         pen.position.set(0.04, 0.012, 0.065);
         fGrp.add(pen);
-        // Hollow beveled stoneware coffee mug with recessed glossy dark coffee surface inside
+        // Hollow beveled stoneware coffee mug with recessed glossy dark coffee surface inside + tight base Contact-AO
         const mx = (i === 0 ? -0.23 : 0.23);
         const mz = -0.04;
-        addContactAo(st.x + mx, 0.7512, -0.58 + mz, 0.16, 0.16);
+        addTableContactAo(st.x + mx, 0.7508, -0.58 + mz, 0.125, 0.125, 0);
+        addContactAo(st.x + mx, 0.7505, -0.58 + mz, 0.175, 0.175);
         const mug = new THREE.Mesh(mugBodyGeo, mugCeramicMat);
         mug.position.set(mx, -0.001, mz);
         mug.castShadow = true;
@@ -1254,8 +1344,8 @@
         scene.add(fGrp);
       }
 
-      // Executive tablet resting near center-left of walnut table with Contact-AO
-      addContactAo(-0.92, 0.751, -0.10, 0.34, 0.24);
+      // Executive tablet resting near center-left of walnut table with crisp tight Contact-AO
+      addTableContactAo(-0.92, 0.7507, -0.10, 0.30, 0.22, 0.16);
       const tabBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.008, 0.17)), darkSteelMat);
       tabBody.position.set(-0.92, 0.754, -0.10);
       tabBody.rotation.y = 0.16;
@@ -1266,8 +1356,9 @@
       tabScreen.rotation.y = 0.16;
       scene.add(tabScreen);
 
-      // Brushed-Stainless Vacuum Carafe + 3 Crystal Glasses seated FLUSH on dark brushed slate tray
-      addContactAo(0.56, 0.751, 0.04, 0.54, 0.36);
+      // Brushed-Stainless Vacuum Carafe + 3 Stoneware Espresso Cups seated FLUSH on dark brushed slate tray
+      addTableContactAo(0.56, 0.7506, 0.04, 0.49, 0.32, 0);
+      addContactAo(0.56, 0.7504, 0.04, 0.58, 0.40);
       const trayGrp = new THREE.Group();
       trayGrp.position.set(0.56, 0.752, 0.04);
       scene.add(trayGrp);
@@ -1388,7 +1479,8 @@
       }
 
       // 9. Presentation Plinth + REAL 3D Machined ThermoLock-82 Prototype seated FLUSH onto plinth top!
-      addContactAo(-0.26, 0.751, 0.14, 0.68, 0.56);
+      addTableContactAo(-0.26, 0.7507, 0.14, 0.56, 0.45, 0);
+      addContactAo(-0.26, 0.7504, 0.14, 0.72, 0.58);
       const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.024, 0.36)), darkSteelMat);
       plinth.position.set(-0.26, 0.762, 0.14);
       plinth.castShadow = true;
@@ -1397,8 +1489,8 @@
       const plinthTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.48, 0.008, 0.38)), brassMat);
       plinthTrim.position.set(-0.26, 0.752, 0.14);
       scene.add(plinthTrim);
-      // Crisp contact-AO shadow directly beneath ThermoLock-82 on top of the plinth (plinthTopY = 0.774)
-      addContactAo(-0.26, 0.7748, 0.14, 0.36, 0.26);
+      // Crisp tight contact-AO shadow directly beneath ThermoLock-82 on top of the plinth (plinthTopY = 0.774)
+      addTableContactAo(-0.26, 0.7747, 0.14, 0.34, 0.24, 0);
 
       prototypeAnchor = new THREE.Group();
       prototypeAnchor.position.set(-0.26, 0.773, 0.14);
@@ -1415,7 +1507,8 @@
         envMapIntensity: 1.35
       }));
       function addMachinedGear(gx, gz, outerR, height, teeth) {
-        addContactAo(gx, 0.751, gz, outerR * 3.1, outerR * 3.1);
+        addTableContactAo(gx, 0.7507, gz, outerR * 2.55, outerR * 2.55, 0);
+        addContactAo(gx, 0.7504, gz, outerR * 3.3, outerR * 3.3);
         const gGrp = new THREE.Group();
         const bevelT = 0.0022;
         const depth = Math.max(0.006, height - bevelT * 2);
@@ -1473,7 +1566,8 @@
       }
       addMachinedGear(0.14, 0.12, 0.056, 0.022, 14);
       addMachinedGear(0.24, 0.22, 0.038, 0.018, 12);
-      addContactAo(-0.62, 0.751, 0.22, 0.16, 0.16);
+      addTableContactAo(-0.62, 0.7507, 0.22, 0.115, 0.115, 0);
+      addContactAo(-0.62, 0.7504, 0.22, 0.165, 0.165);
       const bushPts = [
         new THREE.Vector2(0.020, 0.000),
         new THREE.Vector2(0.034, 0.000),
@@ -1649,6 +1743,7 @@
       if (investorGroup && investorGroup.parent) {
         investorGroup.parent.remove(investorGroup);
       }
+      disposeOwnedSkeletons();
       investorGroup = null;
       investorActors = [];
     }
@@ -1670,7 +1765,7 @@
         }
         if (!src) continue;
 
-        const clone = src.clone(true);
+        const clone = cloneSkinnedActor(src);
         // Enforce silky smooth-alpha BLEND hair wisps (depthWrite=false, alphaTest=0) & crisp OPAQUE hair shells
         clone.traverse(function (o) {
           if (!o.isMesh || !o.material) return;
@@ -2330,53 +2425,58 @@
       pmremTarget = buildBoardroomPMREM();
       scene.environment = pmremTarget.texture;
 
-      // Dramatic Prestige-Drama Chiaroscuro Boardroom Lighting Rig:
-      // Low cool ambient fill + sculpted golden window rim + controlled warm 3/4 Rembrandt key (ZERO blown-out faces!)
-      const hemi = new THREE.HemisphereLight(0x88a8d8, 0x16100b, 0.24);
+      // Authentic Detroit 18th-Floor Overcast Window Key + Warm Architectural Interior Fill Rig:
+      // Strong cool overcast window directional falloff matching the Detroit skyline outside + warm interior pendant modeling!
+      const hemi = new THREE.HemisphereLight(0xa2bee4, 0x241a12, 0.28);
       scene.add(hemi);
 
-      // Clean architectural Detroit daylight raking diagonally through curtain wall (standardized shadow bias -> ZERO floor acne!)
-      const dirSun = new THREE.DirectionalLight(0xffcf92, 2.20);
-      dirSun.position.set(5.8, 5.6, -7.2);
+      // Primary cool overcast Detroit window key light raking cleanly through floor-to-ceiling glass curtain wall!
+      const dirSun = new THREE.DirectionalLight(0xd8e8ff, 2.85);
+      dirSun.position.set(3.4, 4.8, -6.2);
       if (root.EPIPHANY_LOOKDEV && root.EPIPHANY_LOOKDEV.applyCleanShadowBias) {
         root.EPIPHANY_LOOKDEV.applyCleanShadowBias(dirSun, 2048, {
           near: 1.0,
-          far: 22.0,
-          left: -5.5,
-          right: 5.5,
-          top: 4.5,
-          bottom: -4.5,
-          bias: -0.00035,
-          normalBias: 0.024,
+          far: 18.0,
+          left: -3.4,
+          right: 3.4,
+          top: 3.0,
+          bottom: -3.0,
+          bias: -0.00048,
+          normalBias: 0.030,
           radius: 2.5
         });
       } else {
         dirSun.castShadow = true;
         dirSun.shadow.mapSize.set(2048, 2048);
         dirSun.shadow.camera.near = 1.0;
-        dirSun.shadow.camera.far = 22.0;
-        dirSun.shadow.camera.left = -5.5;
-        dirSun.shadow.camera.right = 5.5;
-        dirSun.shadow.camera.top = 4.5;
-        dirSun.shadow.camera.bottom = -4.5;
-        dirSun.shadow.bias = -0.00035;
-        dirSun.shadow.normalBias = 0.024;
+        dirSun.shadow.camera.far = 18.0;
+        dirSun.shadow.camera.left = -3.4;
+        dirSun.shadow.camera.right = 3.4;
+        dirSun.shadow.camera.top = 3.0;
+        dirSun.shadow.camera.bottom = -3.0;
+        dirSun.shadow.bias = -0.00048;
+        dirSun.shadow.normalBias = 0.030;
       }
       sunsetDirLight = dirSun;
       scene.add(dirSun);
 
-      // Sculpted warm 3/4 Rembrandt key from overhead linear pendant (rich facial modeling & eye catchlights, no washout!)
-      const pendantKey = new THREE.PointLight(0xffdca8, 9.5, 8.5, 2.0);
-      pendantKey.position.set(1.45, 2.32, 1.35);
+      // Soft cool overcast skylight wrap from left-center curtain wall giving natural cool-side facial & wool-suit falloff
+      const windowCoolFill = new THREE.DirectionalLight(0xc2daf8, 0.72);
+      windowCoolFill.position.set(-3.6, 3.2, -5.0);
+      scene.add(windowCoolFill);
+
+      // Sculpted warm interior 3/4 Rembrandt fill from overhead linear brass pendant (cool window key vs warm interior depth!)
+      const pendantKey = new THREE.PointLight(0xffd8a4, 7.8, 8.2, 2.0);
+      pendantKey.position.set(1.25, 2.34, 1.45);
       scene.add(pendantKey);
 
       // Focused tight museum spotlight carving metallic highlights purely on the machined ThermoLock-82 prototype
-      const protoSpot = new THREE.PointLight(0xfff4e0, 10.5, 2.4, 2.0);
-      protoSpot.position.set(-0.26, 1.48, 0.42);
+      const protoSpot = new THREE.PointLight(0xfff4e2, 8.8, 2.3, 2.0);
+      protoSpot.position.set(-0.26, 1.46, 0.42);
       scene.add(protoSpot);
 
       // Soft cool slate-blue rim bounce repositioned forward/low so ZERO circular point-light specular orb hits the wall screen!
-      const screenGlow = new THREE.PointLight(0x5fa6de, 4.4, 6.8, 2.0);
+      const screenGlow = new THREE.PointLight(0x62a8e0, 3.6, 6.4, 2.0);
       screenGlow.position.set(-1.65, 1.48, -0.45);
       scene.add(screenGlow);
 
@@ -2579,20 +2679,22 @@
           a.head.rotation.z = headRoll;
         }
 
-        // Subtle natural seated shoulder breathing & hands resting cleanly ON the walnut tabletop (ZERO table clipping!)
+        // Subtle natural seated shoulder breathing & hands planted SOLIDLY ON the walnut tabletop!
+        // Counter-pitch arms subtly against torso lean so wrists & fingers NEVER hover or sink into the walnut surface!
         const eager = isTermSheet || conviction >= ACT2.CONVICTION_TERM_SHEET_MIN;
-        const g1 = Math.sin(elapsed * 1.15 + a.phase) * Math.sin(elapsed * 0.42 + a.phase * 1.6);
-        const g2 = Math.cos(elapsed * 1.05 + a.phase * 0.8) * Math.sin(elapsed * 0.37 + a.phase);
+        const g1 = Math.sin(elapsed * 1.05 + a.phase) * Math.sin(elapsed * 0.38 + a.phase * 1.6);
+        const g2 = Math.cos(elapsed * 0.98 + a.phase * 0.8) * Math.sin(elapsed * 0.34 + a.phase);
+        const leanComp = -a.currentLean * 0.42;
         if (a.armL) {
-          a.armL.rotation.x = (eager ? -0.025 : isLow ? 0.018 : 0.0) + g1 * 0.018;
-          a.armL.rotation.z = 0.012 + breath * 0.010;
+          a.armL.rotation.x = leanComp + (eager ? -0.008 : isLow ? 0.008 : 0.0) + g1 * 0.009;
+          a.armL.rotation.z = 0.006 + breath * 0.006;
         }
         if (a.armR) {
-          a.armR.rotation.x = (eager ? -0.030 : isLow ? 0.018 : 0.0) + g2 * 0.018;
-          a.armR.rotation.z = -0.012 - breath * 0.010;
+          a.armR.rotation.x = leanComp + (eager ? -0.010 : isLow ? 0.008 : 0.0) + g2 * 0.009;
+          a.armR.rotation.z = -0.006 - breath * 0.006;
         }
-        if (a.forearmL) a.forearmL.rotation.x = (eager ? -0.020 : 0.0) + g1 * 0.018;
-        if (a.forearmR) a.forearmR.rotation.x = (eager ? -0.022 : 0.0) + g2 * 0.018;
+        if (a.forearmL) a.forearmL.rotation.x = -leanComp * 0.45 + g1 * 0.008;
+        if (a.forearmR) a.forearmR.rotation.x = -leanComp * 0.45 + g2 * 0.008;
       }
 
       if (pitchLookdev) {
