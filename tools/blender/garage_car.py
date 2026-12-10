@@ -829,7 +829,12 @@ def build_doors(objs, mats, root):
 # Contract and main
 # ---------------------------------------------------------------------------
 CAR_NODES = ["garage_car", "prop_car", "car_hood", "hood_prop_rod", "car_door_fl", "car_door_handle_fl", "car_glass_windshield",
-             "car_wheel_fl", "car_wheel_fr", "car_wheel_rl", "car_wheel_rr"]
+             "car_wheel_fl", "car_wheel_fr", "car_wheel_rl", "car_wheel_rr", "car_bay_core_support", "car_bay_cowl",
+             "car_bay_strut_tower_l", "car_bay_strut_tower_r"]
+
+# Engine bay landmarks as empties (car-local glTF), for prompt volumes and story beats that frame the bay
+BAY_MARKS = {"car_bay_core_support": (0.0, 0.70, cf.BAY_Z[0]), "car_bay_cowl": (0.0, 0.88, cf.BAY_Z[1] - 0.02),
+             "car_bay_strut_tower_l": (-0.565, 0.74, cf.STRUT_TOWER_Z), "car_bay_strut_tower_r": (0.565, 0.74, cf.STRUT_TOWER_Z)}
 
 
 def write_contract(nodes):
@@ -866,6 +871,8 @@ def main():
     build_underbody(mats, root)
     build_hood(objs, raw["hood_skin_src"], mats, root)
     build_doors(objs, mats, root)
+    for name, p in BAY_MARKS.items():
+        gw.empty(name, p, root)
     if os.environ.get("EPIPHANY_CAR_PARTS", "1") == "1":
         car_engine.build_engine_bay(root)
         car_interior.build_interior(root)

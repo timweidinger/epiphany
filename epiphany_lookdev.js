@@ -39,7 +39,10 @@
         strength: 0.62,
         radius: 0.24,
         bias: 0.012,
-        maxDist: 10.5
+        maxDist: 10.5,
+        // Tight contact term: darkens the line where small parts meet the bench, which the 0.24 m kernel misses
+        contactRadius: 0.05,
+        contactStrength: 0.9
       }),
       ssr: Object.freeze({
         enabled: true,
@@ -61,7 +64,9 @@
         enabled: true,
         strength: 0.10,
         radius: 0.34,
-        threshold: 2.45
+        threshold: 2.45,
+        // One specular pixel (the valve housing under the bench lamp) may not flood its neighbors
+        maxLuminance: 5.0
       }),
       grade: Object.freeze({
         exposure: 1.06,
@@ -1253,7 +1258,9 @@
         uStrength: { value: 0.62 },
         uRadius: { value: 0.28 },
         uBias: { value: 0.014 },
-        uMaxDist: { value: 14.0 }
+        uMaxDist: { value: 14.0 },
+        uContactRadius: { value: 0.0 },
+        uContactStrength: { value: 0.0 }
       },
       vertexShader: FULLSCREEN_VERTEX,
       fragmentShader: [
@@ -1267,6 +1274,8 @@
         "uniform float uRadius;",
         "uniform float uBias;",
         "uniform float uMaxDist;",
+        "uniform float uContactRadius;",
+        "uniform float uContactStrength;",
         "varying vec2 vUv;",
         "float linearizeDepth(float d) {",
         "  float zNdc = d * 2.0 - 1.0;",
@@ -1341,6 +1350,24 @@
         "    occ += max(0.0, ndotv - adaptiveBias) * rangeFade * atten;",
         "  }",
         "  float rawAo = clamp((occ / 16.0) * 3.15, 0.0, 1.0);",
+        "  if (uContactRadius > 0.0) {",
+        "    float cRadius = clamp((uContactRadius / max(centerZ, 0.14)) / max(uTanHalfFov * 2.0, 0.1), uDepthTexelSize.y * 1.5, 0.02);",
+        "    float cOcc = 0.0;",
+        "    for (int j = 0; j < 6; j++) {",
+        "      float fj = float(j);",
+        "      float r = sqrt((fj + 0.5) / 6.0) * cRadius;",
+        "      float theta = fj * 2.39996323 + randAngle + 1.3;",
+        "      float sRawD;",
+        "      vec3 sPos = getViewPosSnapped(uv + vec2(cos(theta) / max(uAspect, 0.2), sin(theta)) * r, sRawD);",
+        "      if (sRawD >= 0.9994) continue;",
+        "      vec3 v = sPos - centerPos;",
+        "      float dist = length(v);",
+        "      if (dist < 1e-3) continue;",
+        "      float fade = 1.0 - smoothstep(uContactRadius * 0.5, uContactRadius * 1.5, dist);",
+        "      cOcc += max(0.0, dot(normal, v) / dist - adaptiveBias) * fade;",
+        "    }",
+        "    rawAo = 1.0 - (1.0 - rawAo) * (1.0 - clamp((cOcc / 6.0) * 3.15, 0.0, 1.0) * uContactStrength);",
+        "  }",
         "  float distFade = 1.0 - smoothstep(uMaxDist * 0.65, uMaxDist, centerZ);",
         "  float ao = 1.0 - clamp(rawAo * uStrength * distFade, 0.0, 0.68);",
         "  gl_FragColor = vec4(ao, ao, ao, 1.0);",
@@ -1766,11 +1793,58 @@
     };
   }
 
+  // Autofocus: one pixel holding the smoothed focus (in diopters, 1/m) taken from the depth under the crosshair
+  function createCenterFocusShader(THREE) {
+    return {
+      uniforms: {
+        tDepth: { value: null },
+        tPrev: { value: null },
+        uTexelSize: { value: new THREE.Vector2(1 / 640, 1 / 360) },
+        uCameraNear: { value: 0.05 },
+        uCameraFar: { value: 50.0 },
+        uFallbackDist: { value: 2.0 },
+        uSeedDiopter: { value: 0.5 },
+        uReset: { value: 1.0 },
+        uBlend: { value: 1.0 },
+        uFocusUv: { value: new THREE.Vector2(0.5, 0.5) }
+      },
+      vertexShader: FULLSCREEN_VERTEX,
+      fragmentShader: [
+        "uniform sampler2D tDepth;",
+        "uniform sampler2D tPrev;",
+        "uniform vec2 uTexelSize;",
+        "uniform float uCameraNear;",
+        "uniform float uCameraFar;",
+        "uniform float uFallbackDist;",
+        "uniform float uSeedDiopter;",
+        "uniform float uReset;",
+        "uniform float uBlend;",
+        "uniform vec2 uFocusUv;",
+        "varying vec2 vUv;",
+        "float linZ(vec2 uv) {",
+        "  float zNdc = texture2D(tDepth, uv).r * 2.0 - 1.0;",
+        "  return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear));",
+        "}",
+        "void main() {",
+        "  vec2 c = uFocusUv;",
+        "  vec2 o = uTexelSize * 3.0;",
+        "  float z = min(min(linZ(c), linZ(c + vec2(o.x, 0.0))), min(linZ(c - vec2(o.x, 0.0)), min(linZ(c + vec2(0.0, o.y)), linZ(c - vec2(0.0, o.y)))));",
+        "  if (z > uCameraFar * 0.98) z = uFallbackDist;",
+        "  float target = 1.0 / clamp(z, 0.28, 65.0);",
+        "  float prev = uReset > 0.5 ? uSeedDiopter : texture2D(tPrev, vec2(0.5)).r;",
+        "  gl_FragColor = vec4(mix(prev, target, uBlend), 0.0, 0.0, 1.0);",
+        "}"
+      ].join("\n")
+    };
+  }
+
   function createBokehDofShader(THREE) {
     return {
       uniforms: {
         tDiffuse: { value: null },
         tDepth: { value: null },
+        tFocus: { value: null },
+        uAutoFocus: { value: 0.0 },
         uTexelSize: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
         uCameraNear: { value: 0.05 },
         uCameraFar: { value: 50.0 },
@@ -1784,6 +1858,8 @@
       fragmentShader: [
         "uniform sampler2D tDiffuse;",
         "uniform sampler2D tDepth;",
+        "uniform sampler2D tFocus;",
+        "uniform float uAutoFocus;",
         "uniform vec2 uTexelSize;",
         "uniform float uCameraNear;",
         "uniform float uCameraFar;",
@@ -1793,13 +1869,15 @@
         "uniform float uMaxRadiusPx;",
         "uniform float uNearScale;",
         "varying vec2 vUv;",
+        "float gFocus;",
+        "float gNearScale;",
         "float linearizeDepth(float d) {",
         "  float zNdc = d * 2.0 - 1.0;",
         "  return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear));",
         "}",
         "float computeCoC(float z) {",
-        "  float raw = abs(z - uFocusDist) / max(z * uApertureRange, 0.001);",
-        "  if (z < uFocusDist) raw *= uNearScale;",
+        "  float raw = abs(z - gFocus) / max(z * uApertureRange, 0.001);",
+        "  if (z < gFocus) raw *= gNearScale;",
         "  raw = max(0.0, raw - 0.045);",
         "  return clamp(raw, 0.0, uMaxBlur);",
         "}",
@@ -1808,6 +1886,9 @@
         "}",
         "void main() {",
         "  vec4 centerSample = texture2D(tDiffuse, vUv);",
+        // Autofocus: focus on what the crosshair rests on, and never blur what is nearer than it
+        "  gFocus = uAutoFocus > 0.5 ? 1.0 / max(texture2D(tFocus, vec2(0.5)).r, 0.0154) : uFocusDist;",
+        "  gNearScale = uAutoFocus > 0.5 ? 0.0 : uNearScale;",
         "  if (uMaxBlur <= 0.001 || uMaxRadiusPx <= 0.1) {",
         "    gl_FragColor = centerSample;",
         "    return;",
@@ -1961,7 +2042,7 @@
     );
     const rtType = hasHalfFloatMsaa ? THREE.HalfFloatType : THREE.UnsignedByteType;
     const maxDpr = typeof o.maxPixelRatio === "number" ? o.maxPixelRatio : 2;
-    const pr = AA && typeof AA.resolvePixelRatio === "function"
+    let pr = AA && typeof AA.resolvePixelRatio === "function"
       ? AA.resolvePixelRatio({ pixelRatio: o.pixelRatio, maxPixelRatio: maxDpr })
       : (typeof o.pixelRatio === "number"
         ? o.pixelRatio
@@ -2095,6 +2176,8 @@
       ssaoRawMat.uniforms.uRadius.value = ssaoCfg.radius;
       ssaoRawMat.uniforms.uBias.value = ssaoCfg.bias;
       ssaoRawMat.uniforms.uMaxDist.value = ssaoCfg.maxDist;
+      ssaoRawMat.uniforms.uContactRadius.value = ssaoCfg.contactRadius || 0;
+      ssaoRawMat.uniforms.uContactStrength.value = ssaoCfg.contactStrength || 0;
       ssaoBlurMat = new THREE.ShaderMaterial(createSsaoBilateralBlurShader(THREE));
       ssaoBlurMat.uniforms.tDepth.value = depthTexture;
       ssaoBlurMat.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
@@ -2142,6 +2225,20 @@
     dofPass.uniforms.uNearScale.value = dofCfg.nearScale;
     composer.addPass(dofPass);
 
+    // Autofocus: a 1x1 ping-pong pair fed from the depth pre-pass, so focus follows the crosshair without a readback
+    let autoFocusOn = false;
+    let autoFocusReset = true;
+    let focusTargets = null;
+    let autoFocusU = 0.5, autoFocusV = 0.5, autoFocusTau = 0.07;
+    let focusPass = null;
+    if (depthTexture) {
+      const focusRtOpts = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat, type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false };
+      focusTargets = [new THREE.WebGLRenderTarget(1, 1, focusRtOpts), new THREE.WebGLRenderTarget(1, 1, focusRtOpts)];
+      focusPass = new THREE.ShaderPass(createCenterFocusShader(THREE));
+      focusPass.uniforms.tDepth.value = depthTexture;
+      focusPass.uniforms.uTexelSize.value.set(1 / depthW, 1 / depthH);
+    }
+
     // Pass 3: Selective Restrained HDR Bloom
     const bloomCfg = Object.assign({}, presetCfg.bloom, ov.bloom || {});
     let bloomPass = null;
@@ -2153,6 +2250,15 @@
         bloomCfg.threshold
       );
       bloomPass.enabled = !!bloomCfg.enabled;
+      const hp = bloomPass.materialHighPassFilter;
+      if (typeof bloomCfg.maxLuminance === "number" && hp && hp.fragmentShader) {
+        // Scale each pixel down to maxLuminance before the high-pass, keeping its color
+        hp.uniforms.uMaxLuminance = { value: bloomCfg.maxLuminance };
+        hp.fragmentShader = hp.fragmentShader
+          .replace("uniform float smoothWidth;", "uniform float smoothWidth;\nuniform float uMaxLuminance;")
+          .replace(/vec4 texel = texture2D\(\s*tDiffuse,\s*vUv\s*\);/, "$&\ntexel.rgb *= min( 1.0, uMaxLuminance / max( luminance( texel.rgb ), 1e-4 ) );");
+        hp.needsUpdate = true;
+      }
       composer.addPass(bloomPass);
     }
 
@@ -2465,6 +2571,7 @@
         ssrEnabled: !!ssrPass.enabled,
         pcssInstalled: !!pcssInstalled,
         dofEnabled: !!dofPass.enabled,
+        autoFocus: !!(autoFocusOn && focusTargets && dofPass.enabled),
         bloomEnabled: !!(bloomPass && bloomPass.enabled),
         depthReady: !!depthTarget,
         photoIblLoaded: !!(photoIblHandle && photoIblHandle.isLoaded()),
@@ -2505,6 +2612,45 @@
       syncDiagnostics();
     }
 
+    function renderCenterFocusPass(dt) {
+      const on = !!(autoFocusOn && focusTargets && dofPass.enabled);
+      dofPass.uniforms.uAutoFocus.value = on ? 1.0 : 0.0;
+      if (!on) {
+        autoFocusReset = true;
+        return;
+      }
+      const u = focusPass.uniforms;
+      u.uCameraNear.value = camera.near || 0.05;
+      u.uCameraFar.value = camera.far || 50.0;
+      u.uFallbackDist.value = targetFocusDist;
+      u.uSeedDiopter.value = 1.0 / Math.max(0.28, currentFocusDist);
+      u.uReset.value = autoFocusReset ? 1.0 : 0.0;
+      u.uFocusUv.value.set(autoFocusU, autoFocusV);
+      // Default time constant 0.07 s: about 95% of a focus change lands within 0.2 s
+      const stepDt = typeof dt === "number" && dt > 0 ? Math.min(dt, 0.1) : 0.016;
+      u.uBlend.value = 1.0 - Math.exp(-stepDt / autoFocusTau);
+      u.tPrev.value = focusTargets[0].texture;
+      const prevTarget = renderer.getRenderTarget();
+      focusPass.render(renderer, focusTargets[1], null);
+      renderer.setRenderTarget(prevTarget);
+      const t = focusTargets[0];
+      focusTargets[0] = focusTargets[1];
+      focusTargets[1] = t;
+      dofPass.uniforms.tFocus.value = focusTargets[0].texture;
+      autoFocusReset = false;
+    }
+
+    // Gameplay cameras turn this on: focus follows the surface under the crosshair, and setFocus then only sets
+    // the aperture plus the distance used when the crosshair points at the sky
+    // point: the screen spot to focus on, in UV (0..1, origin bottom left), default the center; tau: smoothing
+    // time constant in seconds, default 0.07
+    function setAutoFocus(enabled, point, tau) {
+      autoFocusOn = !!enabled;
+      autoFocusU = point ? clamp(point.x, 0.0, 1.0) : 0.5;
+      autoFocusV = point ? clamp(point.y, 0.0, 1.0) : 0.5;
+      autoFocusTau = typeof tau === "number" && tau > 0 ? tau : 0.07;
+    }
+
     function updateAutoFocus(dt, nextTargetDist) {
       if (typeof nextTargetDist === "number" && isFinite(nextTargetDist)) {
         targetFocusDist = clamp(nextTargetDist, 0.28, 65.0);
@@ -2533,6 +2679,42 @@
       if (typeof flags.dof === "boolean") dofPass.enabled = !!(supportsDepthTexture && flags.dof);
       if (typeof flags.bloom === "boolean" && bloomPass) bloomPass.enabled = flags.bloom;
       syncDiagnostics();
+    }
+
+    // Quality controls for the frame-rate governor. renderScale multiplies the base pixel ratio; msaa sets the
+    // scene target's sample count (0 to the hardware maximum); the pass flags can only turn off what the preset enabled.
+    const basePr = pr;
+    const basePasses = { ssao: ssaoPass.enabled, ssr: ssrPass.enabled, dof: dofPass.enabled, bloom: !!(bloomPass && bloomPass.enabled) };
+    let renderScale = 1;
+    let sceneMsaa = msaaSamples;
+    function setQuality(q) {
+      if (!q || disposed) return;
+      if (typeof q.renderScale === "number" && isFinite(q.renderScale)) {
+        const sc = Math.max(0.4, Math.min(1, q.renderScale));
+        if (Math.abs(sc - renderScale) > 0.001) {
+          renderScale = sc;
+          pr = basePr * sc;
+          composer.setPixelRatio(pr);
+          setSize(viewW, viewH);
+        }
+      }
+      if (typeof q.msaa === "number" && isFinite(q.msaa) && msaaSamples > 0) {
+        const n = Math.max(0, Math.min(msaaSamples, Math.round(q.msaa)));
+        if (n !== sceneMsaa) {
+          sceneMsaa = n;
+          composerTarget.samples = n;
+          // Reallocated with the new sample count on next use
+          composerTarget.dispose();
+        }
+      }
+      const flags = {};
+      for (const k in basePasses) {
+        if (typeof q[k] === "boolean") flags[k] = basePasses[k] && q[k];
+      }
+      setEnabled(flags);
+    }
+    function getQuality() {
+      return { renderScale: renderScale, pixelRatio: pr, msaa: sceneMsaa, ssao: ssaoPass.enabled, ssr: ssrPass.enabled, dof: dofPass.enabled, bloom: !!(bloomPass && bloomPass.enabled) };
     }
 
     function setSize(w, h) {
@@ -2565,6 +2747,7 @@
       ssrPass.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
       dofPass.uniforms.uTexelSize.value.set(1 / rtW, 1 / rtH);
       dofPass.uniforms.uMaxRadiusPx.value = dofCfg.maxRadiusPx * pr;
+      if (focusPass) focusPass.uniforms.uTexelSize.value.set(1 / depthW, 1 / depthH);
       if (bloomPass && bloomPass.resolution) {
         bloomPass.resolution.set(Math.max(1, Math.floor(viewW * 0.5)), Math.max(1, Math.floor(viewH * 0.5)));
       }
@@ -2595,6 +2778,7 @@
       }
       const ranDepth = !!(depthTarget && depthOverrideMaterial && (ssaoPass.enabled || ssrPass.enabled || dofPass.enabled));
       renderDepthPrePass();
+      renderCenterFocusPass(dt);
       renderBilateralSsaoPass();
       const prevMwAuto = scene.matrixWorldAutoUpdate;
       if (ranDepth && typeof prevMwAuto === "boolean") {
@@ -2682,6 +2866,15 @@
       if (dofPass && dofPass.material && dofPass.material.dispose) {
         dofPass.material.dispose();
       }
+      if (focusTargets) {
+        focusTargets[0].dispose();
+        focusTargets[1].dispose();
+        focusTargets = null;
+      }
+      if (focusPass && focusPass.material && focusPass.material.dispose) {
+        focusPass.material.dispose();
+        focusPass = null;
+      }
       if (bloomPass) {
         if (bloomPass.dispose) bloomPass.dispose();
         if (bloomPass.basic && bloomPass.basic.dispose) bloomPass.basic.dispose();
@@ -2726,9 +2919,12 @@
       setSize: setSize,
       setFocus: setFocus,
       setFocusImmediate: setFocusImmediate,
+      setAutoFocus: setAutoFocus,
       updateAutoFocus: updateAutoFocus,
       setGradeParams: setGradeParams,
       setEnabled: setEnabled,
+      setQuality: setQuality,
+      getQuality: getQuality,
       getStatus: getStatus,
       syncDiagnostics: syncDiagnostics,
       dispose: dispose
@@ -3681,7 +3877,7 @@
       }
 
       // Soft low-angle 6:30 AM golden sunrise key raking warmly across sculpted pickups, crew & corrugated facade
-      const sunKey = new THREE_PT.ShapedAreaLight(0xffb258, 42.0, 9.5, 5.0);
+      const sunKey = new THREE_PT.ShapedAreaLight(0xffd2a8, 33.0, 9.5, 5.0);
       sunKey.position.set(22.0, 5.8, 10.5);
       sunKey.lookAt(0.0, 1.35, -2.6);
       lights.push(sunKey);

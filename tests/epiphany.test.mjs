@@ -82,10 +82,9 @@ test("Thermal dyno cycle reaches 82C-88C Eureka state with 8.0 mm wax stroke and
   const done = sim.stepDynoCycle(mid.state, 0.2);
   assert.equal(done.completed, true);
   assert.equal(done.state.phase, "eureka");
-  assert.equal(done.state.dyno.tempC, 88.0);
+  assert.equal(done.state.dyno.tempC, 95.0);
   assert.equal(done.state.dyno.strokeMm, 8.0);
-  assert.equal(done.state.dyno.frictionReductionPct, 38.0);
-  assert.equal(done.state.dyno.efficiencyGainPct, 13.4);
+  assert.equal(done.state.dyno.openedAtC, 82.0);
   assert.equal(done.state.dyno.leakSccm, 0.0);
 });
 

@@ -187,7 +187,7 @@
       index: 2,
       act: "ACT 1",
       title: "82C Thermal Eureka",
-      subtitle: "8.0 mm wax stroke verified with 0.0 sccm bypass leak and +13.4% warm-up gain.",
+      subtitle: "Opened at 82 C, full 8.0 mm wax stroke at 95 C, 0.0 sccm bypass leak.",
       sfx: "sfx_milestone",
       check: function (ctx) {
         const s = ctx.simState || {};
@@ -219,7 +219,7 @@
       index: 4,
       act: "ACT 2",
       title: "First Day-Labor Crew",
-      subtitle: "Hired your first morning crew from the 6:30 AM Home Depot parking lot.",
+      subtitle: "Hired your first morning crew from the 6:30 AM Home Supply Depot parking lot.",
       sfx: "sfx_milestone",
       check: function (ctx) {
         const s = ctx.simState || {};

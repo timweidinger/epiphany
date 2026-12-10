@@ -30,8 +30,8 @@
   const BENCH_DX = 1.0;
   const LAYOUT = [
     { nodes: ["workbench", "bench_tools", "bench_vise", "bench_calipers", "bench_blueprints", "assembly_mat", "prop_dyno_rig",
-      "prop_dyno_gauge", "prop_dyno_dial", "dyno_fluid", "dyno_gauge_needle", "prop_lamp", "pegboard_panel", "pegboard_tools", "prop_ship_box",
-      "prop_ship_lid", "wall_charts", "wall_flag", "wall_flag_hardware", "wall_flag_contact_ao"],
+      "prop_dyno_gauge", "dyno_fluid", "dyno_gauge_needle", "prop_lamp", "pegboard_panel", "pegboard_tools", "prop_ship_box",
+      "prop_ship_lid", "wall_charts", "wall_flag"],
       pivot: [0, 0], rotateYDeg: 0, offset: [BENCH_DX, 0] },
     // The phone moves to the wall between the left chart and the pegboard
     { nodes: ["prop_phone", "prop_phone_handset"], pivot: [0, 0], rotateYDeg: 0, offset: [-1.485, 0] },
@@ -44,6 +44,10 @@
     { nodes: ["jack_stands"], pivot: [0, 0], rotateYDeg: 0, offset: [4.65, 4.95] },
     { nodes: ["drain_pan"], pivot: [0, 0], rotateYDeg: 0, offset: [-0.63, -0.92] },
   ];
+
+  // Top-level nodes only: a child moves with its parent, and listing it too would move it twice.
+  // garage.glb's baked floor shadows still show the old room until epi-clarity rebakes them from LAYOUT.
+  const LAYOUT_REMOVED = ["garage_contact_ao"];
 
   // Column-major 4x4 matrix of a layout move
   function moveMatrix(move) {
@@ -76,6 +80,13 @@
         const node = root.getObjectByName(name);
         if (node) node.applyMatrix4(m);
       });
+    });
+    LAYOUT_REMOVED.forEach(function (name) {
+      const node = root.getObjectByName(name);
+      if (node) {
+        disposeNode(node);
+        state.removed.push(name);
+      }
     });
     root.updateMatrixWorld(true);
     state.layoutApplied = true;
