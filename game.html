@@ -8652,7 +8652,8 @@ window.EPI_BOOT = (function () {
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
-    HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"]].concat(ACTS_LOCKED ? [] : [["Tab", "Console"]]));
+    // The prologue opens seated in the car with nothing on screen but the task word.
+    if (state.phase !== "prologue") HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"]].concat(ACTS_LOCKED ? [] : [["Tab", "Console"]]));
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
 
     const titleEl = document.getElementById("titleScreen");

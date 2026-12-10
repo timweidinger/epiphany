@@ -1,4 +1,4 @@
-// Usage: node probe15.mjs <outDir>  (server on 127.0.0.1:8931 serving dist/ with ?discovery=1 via lib.mjs)
+// Usage: node probe15.mjs <outDir>  (server on 127.0.0.1:8931 serving dist/ with the discovery switch set by lib.mjs)
 // Shoots the stage 2 review fixes without replaying the story: held stub, aged manual, seated pan, hacksaw, cut face.
 import { open } from "./lib.mjs";
 const g = await open();

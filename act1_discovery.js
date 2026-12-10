@@ -1,7 +1,7 @@
 /* Epiphany Act 1, "The Discovery": first-person 3D interactions for the story steps in act1_story.js.
  * Stage 1: the pay stub, the leak, the dye, the engine run and the UV trace.
  * Everything here is an object in the garage that moves; nothing is a panel or an overlay.
- * Design: ACT1_STORY.md. Enabled with ?discovery=1 until every stage is built.
+ * Design: ACT1_STORY.md. Enabled with the developer switch localStorage "epiphany_dev_discovery" = "1" until every stage is built.
  */
 (function () {
   "use strict";
@@ -10,7 +10,8 @@
   const SIM = window.EPIPHANY_SIM;
 
   function enabled() {
-    try { return /[?&]discovery=1/.test(location.search); } catch (_) { return false; }
+    // A developer switch like the others in the game: localStorage "epiphany_dev_discovery" = "1".
+    try { return localStorage.getItem("epiphany_dev_discovery") === "1"; } catch (_) { return false; }
   }
 
   // World positions, measured by raycasting the garage model.
@@ -234,13 +235,14 @@
     // Returns what the engine returns (playThought: false when the thought could not start now).
     function playLine(id, opts) {
       const line = STORY.LINES[id];
-      voiceLog.push(id);
       if (line.kind === "p") sched.lastPlayerAt = now;
       else sched.otherBusyUntil = now + lineSeconds(line.text);
       // Thoughts go through the engine's thought API (it also enforces the overlap rule); lines through playVoice.
-      if (line.kind === "p" && ctx.audio && ctx.audio.playThought) return ctx.audio.playThought(id, line.text, opts);
-      if (ctx.audio && ctx.audio.playVoice) return ctx.audio.playVoice(id, line.speaker || (line.kind === "n" ? "Narrator" : ""), line.text, opts);
-      return false;
+      let r = false;
+      if (line.kind === "p" && ctx.audio && ctx.audio.playThought) r = ctx.audio.playThought(id, line.text, opts);
+      else if (ctx.audio && ctx.audio.playVoice) r = ctx.audio.playVoice(id, line.speaker || (line.kind === "n" ? "Narrator" : ""), line.text, opts);
+      if (r !== false) voiceLog.push(id);
+      return r;
     }
     function say(id, opts) {
       if (!STORY.LINES[id]) return;

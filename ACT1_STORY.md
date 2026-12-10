@@ -523,7 +523,7 @@ Build order follows the stages in the table. Each stage is playable alone and en
 
 ## 11a. Stage 1 as built (beats 1 to 6)
 
-Stage 1 is built behind a flag: add `?discovery=1` to the game URL. Without the flag the game is unchanged. The flag stays until all five stages are built, because a half-finished discovery followed by the old assembly would make no sense to a player.
+Stage 1 is built behind a flag: set the developer switch `localStorage.epiphany_dev_discovery = "1"`. Without the flag the game is unchanged. The flag stays until all five stages are built, because a half-finished discovery followed by the old assembly would make no sense to a player.
 
 What differs from the design above, and why:
 
@@ -625,7 +625,7 @@ The assembly hints (beat 31, the existing 20-part build) and the controls hints 
 
 ## 14. Prologue: the layoff (Tim's request, approved 2026-12-10)
 
-Friday, October 17 (day 0), early 2010s, Halvorsen Stamping. It plays before the discovery when the developer switch is on (`localStorage.epiphany_dev_prologue = "1"`, read by the sim's `setPrologueEnabled`), and needs `?discovery=1` too. The runtime is `act1_prologue.js`. Spaces by epi-plant, car by epi-garage, state by epi-logic, voices by epi-narrator. The final pay stub in the severance envelope is the stub on the garage bench Saturday.
+Friday, October 17 (day 0), early 2010s, Halvorsen Stamping. It plays before the discovery when the developer switch is on (`localStorage.epiphany_dev_prologue = "1"`, read by the sim's `setPrologueEnabled`), and needs the discovery switch (`localStorage.epiphany_dev_discovery = "1"`) too. The runtime is `act1_prologue.js`. Spaces by epi-plant, car by epi-garage, state by epi-logic, voices by epi-narrator. The final pay stub in the severance envelope is the stub on the garage bench Saturday.
 
 | Phase | Time | Word | What the player does |
 |---|---|---|---|

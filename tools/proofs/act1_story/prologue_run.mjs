@@ -11,23 +11,24 @@ const H = (fn, ...a) => g.page.evaluate(([fn, a]) => window.__EPIPHANY__.prologu
 const until = async (what, test, max = 60000) => {
   const t0 = Date.now();
   while (Date.now() - t0 < max) { const v = await H("view"); if (test(v)) return v; await g.wait(150); }
-  console.log("TIMEOUT", what, JSON.stringify(await H("view")));
+  const v = await H("view"); console.log("TIMEOUT", what, "waiting for", v.waitingFor, JSON.stringify(v));
 };
 const heard = async (id, max = 40000) => { const t = Date.now(); while (Date.now() - t < max) { if ((await g.dbg("voiceLog")).includes(id)) return; await g.wait(200); } console.log("never heard", id); };
 const act = async (anchor) => { const r = await H("interact", anchor); if (r !== "ok") console.log("interact", anchor, r, JSON.stringify(await H("view"))); return r; };
-const zone = async (name, dx, dz) => { const r = await H("enterZone", name, dx || 0, dz || 0); if (r !== "ok") console.log("zone", name, r); await g.wait(300); };
+const zone = async (name) => { const r = await H("approach", name); if (r !== "ok") console.log("approach", name, r); await g.wait(300); };
+const loaded = async (what) => { for (let i = 0; i < 400; i++) { const l = await g.page.evaluate(() => window.__EPIPHANY__.getPrologueLoading && window.__EPIPHANY__.getPrologueLoading()); if (!l || !l.active) return; if (i % 50 === 0) console.log("loading", what, JSON.stringify(l).slice(0, 200)); await g.wait(300); } };
 const look = async (name) => { await H("lookAt", name); await g.wait(500); };
 const t0 = Date.now();
 // 1. lot: seated in the dark, the opening line, out of the car, to the staff door
-await until("lot seated", (v) => v.phase === "lot" && v.seated); await g.wait(1500); await shot("lot_seat");
+await until("lot seated", (v) => v.phase === "lot" && v.seated); await loaded("lot"); await g.wait(2500); await shot("lot_seat");
 await heard("p_pro_early"); await H("standUp"); await g.wait(1200);
 await look("plant_lot_entrance_door"); await shot("lot_standing");
-await zone("plant_lot_entrance_door", 0, 1.0); await look("plant_lot_entrance_door"); await act("plant_lot_entrance_door");
+await zone("plant_lot_entrance_door"); await look("plant_lot_entrance_door"); await act("plant_lot_entrance_door");
 // 2. clock_in: the flyer, the locker, the time clock
-await until("entrance", (v) => v.phase === "clock_in" && v.space === "plant_entrance"); await g.wait(1500); await shot("entrance");
-await zone("plant_entrance_flyer", 0, 1.4); await look("plant_entrance_flyer"); await heard("p_pro_flyer"); await shot("flyer"); await heard("p_pro_nothing");
-await zone("plant_entrance_locker", 0, -0.9); await look("plant_entrance_locker"); await act("plant_entrance_locker"); await g.wait(1200);
-await zone("plant_entrance_time_clock", 0, 0.9); await look("plant_entrance_time_clock"); await act("plant_entrance_time_clock"); await g.wait(300); await shot("clocked_in");
+await until("entrance", (v) => v.phase === "clock_in" && v.space === "plant_entrance"); await loaded("entrance"); await g.wait(2500); await shot("entrance");
+await zone("plant_entrance_flyer"); await look("plant_entrance_flyer"); await heard("p_pro_flyer"); await shot("flyer"); await heard("p_pro_nothing");
+await zone("plant_entrance_locker"); await look("plant_entrance_locker"); await act("plant_entrance_locker"); await g.wait(1200);
+await zone("plant_entrance_time_clock"); await look("plant_entrance_time_clock"); await act("plant_entrance_time_clock"); await g.wait(300); await shot("clocked_in");
 // 3. press: six brackets into the tub
 await until("floor", (v) => v.phase === "press" && v.space === "plant_floor"); await g.wait(1800); await look("plant_floor_tub"); await shot("press");
 for (let i = 0; i < 6; i++) { await act("plant_floor_out_conveyor"); await g.wait(1100); if (i === 3) await shot("press_tub"); }
@@ -42,15 +43,15 @@ await until("return_badge", (v) => v.phase === "return_badge"); await until("bad
 await act("plant_floor_badge_drop");
 // 7. walk_out: across the floor, the locker, past the time clock, the lot, the car
 await until("walk_out standing", (v) => v.phase === "walk_out" && !v.seated, 30000); await g.wait(800);
-await zone("plant_floor_office_desk", -3.2, 0.6); await heard("p_pro_dont_look"); await shot("walking_out");
+await zone("plant_floor_office_door"); await heard("p_pro_dont_look"); await shot("walking_out");
 await zone("plant_floor_door_entrance");
-await until("entrance again", (v) => v.space === "plant_entrance");
-await zone("plant_entrance_locker", 0, -0.9); await look("plant_entrance_locker"); await act("plant_entrance_locker");
+await until("entrance again", (v) => v.space === "plant_entrance"); await loaded("entrance again"); await g.wait(1500); await shot("entrance_again");
+await zone("plant_entrance_locker"); await look("plant_entrance_locker"); await act("plant_entrance_locker");
 await until("bagged", (v) => v.ready.bagged); await heard("p_pro_money"); await shot("locker");
-await zone("plant_entrance_time_clock", 0, 1.0); await heard("p_pro_badge");
+await zone("plant_entrance_time_clock"); await heard("p_pro_badge");
 await zone("plant_entrance_door_lot");
-await until("lot again", (v) => v.space === "plant_lot"); await heard("p_pro_okay"); await shot("lot_back");
-await zone("plant_lot_car_door", 0.7, 0); await look("plant_lot_car_door"); await act("plant_lot_car_door");
+await until("lot again", (v) => v.space === "plant_lot"); await loaded("lot again"); await heard("p_pro_okay"); await shot("lot_back");
+await zone("plant_lot_car_door"); await look("plant_lot_car_door"); await act("plant_lot_car_door");
 // 8. drive: timed by the drive clock, which runs on game time
 await until("drive", (v) => v.phase === "drive" && v.drive >= 6, 60000); await shot("drive");
 await until("drive 14 s", (v) => v.drive >= 14); await shot("drive_gauge");
