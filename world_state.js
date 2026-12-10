@@ -40,9 +40,10 @@
     const stockUnitOnBench = !inGarage && atBench && state.finishedUnits > 0;
 
     // A part is either loose in its tray slot or seated in the valve (which is wherever valveAt says). In the
-    // discovery story the machined parts do not exist in the garage until the delivered box is opened.
-    const discovery = !!state.act1;
-    const boxOpened = discovery && !!(state.act1.done && state.act1.done[SIM.ACT1_STEP_BOX_OPENED]);
+    // discovery story the machined parts do not exist in the garage until the delivered box is opened. The
+    // prologue's Friday evening garage is the same garage, the night before.
+    const discovery = !!state.act1 || state.phase === "prologue";
+    const boxOpened = !!state.act1 && !!(state.act1.done && state.act1.done[SIM.ACT1_STEP_BOX_OPENED]);
     const partsHere = !discovery || boxOpened;
     const parts = {};
     for (let i = 1; i <= total; i++) {
@@ -88,7 +89,7 @@
       timeOfDayLabel: tod === "morning" ? "Morning" : tod === "day" ? "Afternoon" : "Night",
       timeLabel: time,
       // The discovery story runs on a real week; the older Act 1 counts days.
-      label: (state.act1 ? date.weekday : "Day " + state.day) + " | " + time
+      label: (state.act1 || state.phase === "prologue" ? date.weekday : "Day " + state.day) + " | " + time
     };
   }
 
@@ -214,6 +215,10 @@
     if (p === "morning_ringing" || p === "phone_call") {
       return { text: "The cream wall phone is ringing! Answer the call from Meridian Auto (Detroit).", action: "phone", word: "Answer" };
     }
+    if (p === "prologue") {
+      const ph = SIM.getProloguePhase(state);
+      return { text: ph ? ph.text : "", action: "prologue", word: ph ? ph.word : null };
+    }
     const storyStep = getStoryStep(state);
     if (storyStep) return { text: storyStep.objective || "", action: "story", word: storyStep.word || null };
     if (p === "discovery") return { text: "", action: "story", word: null };
@@ -233,11 +238,20 @@
     return { text: "Hand-assemble ThermoLock-82 on the workbench (" + state.installedParts.length + "/" + SIM.BOM_PARTS.length + " parts).", action: "workbench", word: "Assemble" };
   }
 
+  // The prologue for the scene that loads: which space the player is in (plant_lot, plant_floor, car or garage),
+  // the current phase and its place in the list. Outside the prologue the space is always the garage.
+  function getPrologueView(state) {
+    const SIM = getSim();
+    const ph = SIM.getProloguePhase(state);
+    if (!ph) return { active: false, space: "garage", phase: null, index: -1, total: SIM.PROLOGUE_PHASES.length, flags: state.prologue ? state.prologue.flags || {} : {} };
+    return { active: true, space: ph.space, phase: ph.id, index: ph.index, total: SIM.PROLOGUE_PHASES.length, flags: state.prologue.flags };
+  }
+
   function getProgress(state) {
     const SIM = getSim();
     const c = state.activeContract;
     if (c) return { label: "Units shipped", done: c.shipped, total: c.qty };
-    if (state.phase === "discovery") return null;
+    if (state.phase === "discovery" || state.phase === "prologue") return null;
     if (state.phase !== "manufacturing" && state.installedParts.length < SIM.BOM_PARTS.length) {
       return { label: "Parts seated", done: state.installedParts.length, total: SIM.BOM_PARTS.length };
     }
@@ -380,6 +394,16 @@
     if (rank === 4 && s.shippedPrototype) bad.push("Prototype left the garage before the founder slept.");
     if (s.phase === "awaiting_call" && !s.shippedPrototype) bad.push("Waiting for the call while the prototype is still in the garage.");
     if (s.phase === "discovery" && !s.act1) bad.push("Discovery phase without discovery progress.");
+    if (s.phase === "prologue") {
+      const ph = SIM.getProloguePhase(s);
+      if (!ph) bad.push("Prologue phase without a known prologue scene.");
+      if (s.day !== SIM.PROLOGUE_DAY) bad.push("The prologue runs only on the Friday before Day 1.");
+      if (ph && (s.clockMin < ph.at || s.clockMin > ph.at + ph.min)) bad.push("The clock is outside the current prologue scene.");
+      if (s.act1 || n > 0 || s.dyno.mounted || s.dyno.completed) bad.push("Garage progress exists during the prologue.");
+    } else {
+      if (s.day < 1) bad.push("Only the prologue runs before Day 1.");
+      if (s.prologue && s.prologue.phase !== "done") bad.push("An unfinished prologue outside the prologue phase.");
+    }
     if (s.act1) {
       const opened = !!(s.act1.done && s.act1.done[SIM.ACT1_STEP_BOX_OPENED]);
       if (n > 0 && !opened) bad.push("Parts were seated before the machined parts arrived.");
@@ -442,6 +466,7 @@
     getObjective: getObjective,
     getStoryStep: getStoryStep,
     getProgress: getProgress,
+    getPrologueView: getPrologueView,
     getHudModel: getHudModel,
     getRecap: getRecap,
     getActionAvailability: getActionAvailability,

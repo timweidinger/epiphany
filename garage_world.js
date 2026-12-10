@@ -31,10 +31,10 @@
   const LAYOUT = [
     { nodes: ["workbench", "bench_tools", "bench_vise", "bench_calipers", "bench_blueprints", "assembly_mat", "prop_dyno_rig",
       "prop_dyno_gauge", "dyno_fluid", "dyno_gauge_needle", "prop_lamp", "pegboard_panel", "pegboard_tools", "prop_ship_box",
-      "prop_ship_lid", "wall_charts", "wall_flag"],
+      "prop_ship_lid", "wall_chart_0", "wall_flag"],
       pivot: [0, 0], rotateYDeg: 0, offset: [BENCH_DX, 0] },
-    // The phone moves to the wall between the left chart and the pegboard
-    { nodes: ["prop_phone", "prop_phone_handset"], pivot: [0, 0], rotateYDeg: 0, offset: [-1.485, 0] },
+    // The phone moves to the wall between the left chart and the pegboard, with the schematic that hangs above it
+    { nodes: ["prop_phone", "prop_phone_handset", "wall_chart_1"], pivot: [0, 0], rotateYDeg: 0, offset: [-1.485, 0] },
     { nodes: ["metal_shelving"], pivot: [0, 0], rotateYDeg: 0, offset: [0.35, 0] },
     // From the left wall (the car's aisle) to the right wall, turned to face the room
     { nodes: ["red_tool_chest"], pivot: [-2.98, -2.14], rotateYDeg: 180, offset: [5.98, 4.12] },
