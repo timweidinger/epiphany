@@ -1,0 +1,237 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import crypto from "node:crypto";
+import { createRequire } from "node:module";
+import { parseGlb, forEachPrimitive } from "../tools/build_collision.mjs";
+
+const require = createRequire(import.meta.url);
+const FP = require("../fp_controls.js");
+const collision = JSON.parse(fs.readFileSync(new URL("../assets/garage_collision.json", import.meta.url), "utf8"));
+const glb = fs.readFileSync(new URL("../assets/garage.glb", import.meta.url));
+
+const T = FP.TUNING;
+const R = T.bodyRadius;
+const REGEN = "Rebuild it: bash build.sh && node tools/build_collision.mjs";
+
+function world() {
+  const nav = FP.createNav(collision, T.spawn);
+  return { nav, ctl: FP.createController(nav) };
+}
+
+// Walks for `seconds` at `fps` with fixed input, calling each(pose) after every frame.
+function walk(ctl, forward, right, seconds, fps, each) {
+  ctl.setMove(forward, right);
+  const frames = Math.round(seconds * fps);
+  for (let i = 0; i < frames; i++) {
+    ctl.step(1 / fps);
+    if (each) each(ctl.getPose(), i);
+  }
+  ctl.setMove(0, 0);
+  return ctl.getPose();
+}
+
+// Yaw that faces the point (x, z) from (fromX, fromZ).
+function yawToward(fromX, fromZ, x, z) { return Math.atan2(-(x - fromX), -(z - fromZ)); }
+
+// XZ bounds of each top-level garage.glb object, read from the accessor bounds (no mesh decoding needed).
+function glbFootprints() {
+  const { json } = parseGlb(glb);
+  const out = {};
+  forEachPrimitive(json, function (name, m, prim) {
+    const acc = json.accessors[prim.attributes.POSITION];
+    const b = out[name] || (out[name] = [Infinity, Infinity, -Infinity, -Infinity]);
+    for (let i = 0; i < 8; i++) {
+      const x = i & 1 ? acc.max[0] : acc.min[0], y = i & 2 ? acc.max[1] : acc.min[1], z = i & 4 ? acc.max[2] : acc.min[2];
+      const wx = m[0] * x + m[4] * y + m[8] * z + m[12], wz = m[2] * x + m[6] * y + m[10] * z + m[14];
+      b[0] = Math.min(b[0], wx); b[1] = Math.min(b[1], wz); b[2] = Math.max(b[2], wx); b[3] = Math.max(b[3], wz);
+    }
+  });
+  return out;
+}
+
+test("collision map was built from the current garage.glb", () => {
+  assert.equal(collision.sourceSha256, crypto.createHash("sha256").update(glb).digest("hex"),
+    "assets/garage_collision.json is stale: garage.glb changed. " + REGEN);
+});
+
+test("each collider matches its object in garage.glb", () => {
+  const { nav } = world();
+  const real = glbFootprints();
+  for (const name of ["workbench", "prop_car", "metal_shelving", "metal_shelving_bay", "red_tool_chest", "prop_house_door"]) {
+    const stored = collision.footprints[name], box = real[name];
+    assert.ok(stored && box, name + " must exist in both the collision map and garage.glb. " + REGEN);
+    for (let i = 0; i < 4; i++) {
+      const inside = i < 2 ? stored[i] >= box[i] - 0.03 : stored[i] <= box[i] + 0.03;
+      assert.ok(inside, name + " collider extends past its mesh bounds. " + REGEN);
+      assert.ok(Math.abs(stored[i] - box[i]) < 0.6, name + " collider no longer lines up with its mesh. " + REGEN);
+    }
+    const cx = (box[0] + box[2]) / 2, cz = (box[1] + box[3]) / 2;
+    assert.ok(!nav.canStand(cx, cz, R), name + " must block the player");
+  }
+});
+
+test("the walkable floor is sealed inside the room and contains the spawn point", () => {
+  const { nav } = world();
+  assert.ok(nav.canStand(T.spawn.x, T.spawn.z, R), "spawn must be on open floor");
+  let standable = 0;
+  for (let z = collision.z0; z < collision.z0 + collision.rows * collision.cell; z += collision.cell) {
+    for (let x = collision.x0; x < collision.x0 + collision.cols * collision.cell; x += collision.cell) {
+      if (!nav.canStand(x, z, R)) continue;
+      standable++;
+      assert.ok(x > collision.room.x[0] && x < collision.room.x[1] && z > collision.room.z[0] && z < collision.room.z[1],
+        "standable point outside the walls at " + x.toFixed(2) + ", " + z.toFixed(2));
+    }
+  }
+  assert.ok(standable * collision.cell * collision.cell > 12, "at least 12 square meters of floor must be walkable");
+});
+
+test("walking straight at every obstacle and wall never enters it", () => {
+  const aims = Object.entries(collision.footprints).map(([name, b]) => [name, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
+  aims.push(["left wall", -9, 0], ["right wall", 9, 0], ["back wall", 0, -9], ["garage door wall", 0, 9], ["corner", 9, 9], ["far corner", -9, -9]);
+  for (const [name, x, z] of aims) {
+    const { nav, ctl } = world();
+    ctl.setPose({ x: T.spawn.x, z: T.spawn.z, yaw: yawToward(T.spawn.x, T.spawn.z, x, z), pitch: 0 });
+    walk(ctl, 1, 0, 8, 60, function (p) {
+      assert.ok(nav.distance(p.x, p.z) >= R - 0.006, "entered " + name + " at " + p.x.toFixed(2) + ", " + p.z.toFixed(2));
+    });
+  }
+});
+
+test("the player slides along a wall without sticking or jitter", () => {
+  const { ctl } = world();
+  const door = collision.footprints.garage_door;
+  assert.ok(ctl.setPose({ x: -0.5, z: door[1] - 0.8, yaw: -3 * Math.PI / 4, pitch: 0 })); // facing the garage door at 45 degrees, heading +x
+  const xs = [], zs = [];
+  walk(ctl, 1, 0, 2.5, 60, function (p) { xs.push(p.x); zs.push(p.z); });
+  const tail = zs.slice(-60);
+  assert.ok(Math.max(...tail) - Math.min(...tail) < 0.01, "while sliding, the distance to the wall stays steady");
+  assert.ok(Math.abs(tail[0] - (door[1] - R)) < 0.06, "the player stops one body radius from the door");
+  for (let i = xs.length - 60; i < xs.length; i++) assert.ok(xs[i] > xs[i - 1], "sliding keeps moving along the wall every frame");
+  const slideSpeed = xs[xs.length - 1] - xs[xs.length - 61];
+  assert.ok(slideSpeed > 0.9, "slide speed along the wall was " + slideSpeed.toFixed(2) + " m/s");
+});
+
+test("walking is frame-rate independent", () => {
+  const ends = [30, 60, 144].map(function (fps) {
+    const { ctl } = world();
+    ctl.setPose({ x: 1.2, z: 2.2, yaw: 0.1, pitch: 0 });
+    const p = walk(ctl, 1, 0.4, 1.5, fps);
+    return [p.x, p.z];
+  });
+  for (const e of ends) {
+    assert.ok(Math.hypot(e[0] - ends[1][0], e[1] - ends[1][1]) < 0.01, "end points differ by frame rate: " + JSON.stringify(ends));
+  }
+});
+
+test("walk, careful and crouch speeds, with a gentle start and stop", () => {
+  const open = world().ctl;
+  open.setPose({ x: 1.2, z: 2.6, yaw: 0, pitch: 0 });
+  assert.ok(walk(open, 1, 0, 0.1, 60).speed < 1.0, "does not jump to full speed in 0.1 s");
+  assert.ok(Math.abs(walk(open, 1, 0, 0.9, 60).speed - T.walkSpeed) < 0.03, "reaches 1.4 m/s within a second");
+  const stopStart = open.getPose().z;
+  walk(open, 0, 0, 0.6, 60);
+  const coast = Math.abs(open.getPose().z - stopStart);
+  assert.ok(coast > 0.05 && coast < 0.2, "eases to a stop over a short distance, was " + coast.toFixed(3) + " m");
+  assert.equal(open.getPose().speed, 0);
+
+  const bench = collision.footprints.workbench;
+  const near = world().ctl;
+  assert.ok(near.setPose({ x: -0.3, z: bench[3] + 0.45, yaw: -Math.PI / 2, pitch: 0 })); // along the bench front
+  assert.ok(Math.abs(walk(near, 1, 0, 0.6, 60).speed - T.carefulSpeed) < 0.05, "careful pace along the bench");
+
+  const low = world().ctl;
+  low.setPose({ x: 1.2, z: 2.6, yaw: 0, pitch: 0 });
+  low.setCrouching(true);
+  const crouched = walk(low, 1, 0, 1.0, 60);
+  assert.ok(Math.abs(crouched.speed - T.crouchSpeed) < 0.03, "crouch pace");
+  assert.ok(Math.abs(crouched.eyeY - T.eyeCrouch) < 0.03, "crouched eye height");
+});
+
+test("look: sensitivity, invert, pitch clamp and yaw wrap", () => {
+  const { ctl } = world();
+  ctl.setPose({ x: T.spawn.x, z: T.spawn.z, yaw: 0, pitch: 0 });
+  ctl.look(100, 0);
+  assert.ok(Math.abs(ctl.getPose().yaw + 100 * T.radPerPixel) < 1e-9, "moving the mouse right turns right by a fixed angle per count");
+  ctl.settings.sensitivity = 2;
+  ctl.look(-100, 50);
+  assert.ok(Math.abs(ctl.getPose().yaw - 100 * T.radPerPixel) < 1e-9);
+  assert.ok(Math.abs(ctl.getPose().pitch + 100 * T.radPerPixel) < 1e-9, "moving the mouse down looks down");
+  ctl.settings.invertY = true;
+  ctl.look(0, 50);
+  assert.ok(Math.abs(ctl.getPose().pitch) < 1e-9, "invert Y reverses the vertical axis");
+  ctl.look(0, 1e6);
+  assert.equal(ctl.getPose().pitch, T.pitchLimit);
+  ctl.look(0, -1e6);
+  assert.equal(ctl.getPose().pitch, -T.pitchLimit);
+  ctl.look(5000, 0);
+  assert.ok(Math.abs(ctl.getPose().yaw) <= Math.PI, "yaw stays within one turn");
+});
+
+test("every Act 1 station has a standing spot within arm's reach", () => {
+  const { nav } = world();
+  for (const name of ["workbench", "prop_dyno_rig", "prop_ship_box", "prop_phone", "prop_car", "prop_house_door", "garage_door"]) {
+    const b = collision.footprints[name];
+    let best = Infinity;
+    for (let z = b[1] - 1; z <= b[3] + 1; z += 0.04) for (let x = b[0] - 1; x <= b[2] + 1; x += 0.04) {
+      if (!nav.canStand(x, z, R)) continue;
+      best = Math.min(best, Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - z, 0, z - b[3])));
+    }
+    assert.ok(best < 0.75, name + ": nearest standing spot is " + best.toFixed(2) + " m away");
+  }
+});
+
+test("a saved pose restores only onto open floor", () => {
+  const { ctl } = world();
+  const car = collision.footprints.prop_car;
+  assert.equal(ctl.setPose({ x: (car[0] + car[2]) / 2, z: (car[1] + car[3]) / 2, yaw: 1, pitch: 0 }), false, "inside the car");
+  assert.equal(ctl.getPose().x, T.spawn.x);
+  assert.equal(ctl.setPose({ x: 40, z: 0, yaw: 0, pitch: 0 }), false, "outside the garage");
+  assert.equal(ctl.setPose({ x: NaN, z: 0 }), false);
+  assert.equal(ctl.setPose({ x: 1.5, z: 1.5, yaw: 2, pitch: -0.4, crouch: true }), true);
+  assert.deepEqual(ctl.getSavePose(), { x: 1.5, z: 1.5, yaw: 2, pitch: -0.4, crouch: true });
+});
+
+test("footsteps follow the distance walked and stop when the player is blocked", () => {
+  const nav = FP.createNav(collision, T.spawn);
+  const steps = [];
+  const ctl = FP.createController(nav, { onFootstep: function (speed, crouched, left) { steps.push(left); } });
+  ctl.setPose({ x: 1.2, z: 2.6, yaw: 0, pitch: 0 });
+  const start = ctl.getPose().z;
+  walk(ctl, 1, 0, 3, 60);
+  const dist = Math.abs(ctl.getPose().z - start);
+  assert.ok(Math.abs(steps.length - dist / 0.756) <= 1.5, steps.length + " steps over " + dist.toFixed(2) + " m");
+  assert.notEqual(steps[0], steps[1], "feet alternate");
+  ctl.setPose({ x: 2.0, z: 2.6, yaw: Math.PI, pitch: 0 }); // facing the garage door
+  walk(ctl, 1, 0, 2, 60);
+  steps.length = 0;
+  walk(ctl, 1, 0, 2, 60);
+  assert.equal(steps.length, 0, "no footsteps while pushing against the door");
+});
+
+test("head bob is small and can be turned off", () => {
+  const { ctl } = world();
+  ctl.setPose({ x: 1.2, z: 2.6, yaw: 0, pitch: 0 });
+  let lo = Infinity, hi = -Infinity;
+  walk(ctl, 1, 0, 2, 60, function (p) { lo = Math.min(lo, p.eyeY); hi = Math.max(hi, p.eyeY); });
+  assert.ok(hi - lo > 0.004 && hi - lo <= T.bobHeight + 1e-9, "bob travel was " + (hi - lo).toFixed(4) + " m");
+  ctl.setPose({ x: 1.2, z: 2.6, yaw: 0, pitch: 0 });
+  ctl.settings.headBob = false;
+  walk(ctl, 1, 0, 2, 60, function (p) { assert.equal(p.eyeY, T.eyeStand); });
+});
+
+test("looking down leans the head over the bench but never into tall objects", () => {
+  const { nav, ctl } = world();
+  const bench = collision.footprints.workbench;
+  assert.ok(ctl.setPose({ x: 0, z: bench[3] + R + 0.02, yaw: 0, pitch: -1.2 })); // at the bench, looking down at it
+  walk(ctl, 0, 0, 1, 60);
+  const over = ctl.getPose();
+  assert.ok(over.z - over.eyeZ > 0.2, "the head leans over the bench top");
+  assert.ok(over.eyeY < T.eyeStand - 0.08, "and dips");
+
+  const shelf = collision.footprints.metal_shelving;
+  ctl.setPose({ x: T.spawn.x, z: T.spawn.z, yaw: yawToward(T.spawn.x, T.spawn.z, (shelf[0] + shelf[2]) / 2, (shelf[1] + shelf[3]) / 2), pitch: -1.2 });
+  walk(ctl, 1, 0, 8, 60, function (p) {
+    assert.ok(nav.headDistance(p.eyeX, p.eyeZ) >= T.headRadius - 0.006, "head entered the shelving");
+  });
+});
