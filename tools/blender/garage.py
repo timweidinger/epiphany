@@ -1315,10 +1315,12 @@ def build_materials():
 
     # 7G. AGED SOLID BRASS (512px: warm antique brushed/tarnished brass patina!)
     br_tarnish = _fbm(512, [6, 18, 48], 712)
-    brass_m = 0.65 * st512 + 0.35 * en512
+    # A metal's albedo is its reflectance color: near-uniform brass, slightly darker where tarnished.
+    # Brushing and wear live in roughness and the normal map, not in albedo streaks.
     brass_base = np.clip(
-        brass_m * np.array([1.22, 0.90, 0.36], dtype=np.float32) * (0.68 + 0.40 * br_tarnish[:, :, None]),
-        0.08, 0.84
+        np.array([0.78, 0.62, 0.32], dtype=np.float32)
+        * (0.88 + 0.12 * br_tarnish[:, :, None]) * (0.94 + 0.06 * stl512[:, :, None]),
+        0.05, 0.84
     )
     brass_orm = np.stack([
         np.clip(0.76 + 0.24 * br_tarnish, 0.54, 1.0),
@@ -3778,6 +3780,7 @@ def build_workbench_zone(mats):
     # 5. Aged Solid Brass Bourdon Pressure Gauge: Back Housing + Lathe-Turned Bayonet Bezel With Coin-Edge Grip
     #    + Dark Dial Well + Flat 1.2mm Glass Lens Seated Behind the Bezel Lip (dial sits 3.5mm behind the glass).
     gx, gy, gz = +0.062, 0.168, +0.015
+    faces_before_gauge = set(bm.faces)
     # Solid brass back housing terminates at gz + 0.0140; the dial face sits at gz + 0.0165.
     bm_cyl(bm, (gx, gy, gz - 0.004), 0.0495, 0.0495, 0.036, axis="Z", segs=72, mat_idx=3)
     bm_cyl(bm, (gx, gy, gz - 0.022), 0.046, 0.0495, 0.006, axis="Z", segs=72, mat_idx=3)
@@ -3823,6 +3826,7 @@ def build_workbench_zone(mats):
     # Brass zero stop pin just below the 0 mark (scale runs -135 deg to +135 deg from 12 o'clock)
     stop_a = math.radians(-141.5)
     bm_cyl(bm, (gx + math.sin(stop_a) * 0.0352, gy + math.cos(stop_a) * 0.0352, gz + 0.0180), 0.00075, 0.00075, 0.0030, axis="Z", segs=12, mat_idx=3)
+    gauge_faces = set(bm.faces) - faces_before_gauge
 
     # 6. Zero-Segmentation Sweeping Braided Stainless-Steel AN-8 Hoses (120 smooth rings x 28 radial segs!) + Crisp Worm-Gear Clamps!
     # A. Hero sweeping right-arch braided stainless hose (top elbow -> wide graceful right arc -> brass tee right port!)
@@ -3920,8 +3924,18 @@ def build_workbench_zone(mats):
         mats["dark_iron"], mats["tig_weld"], mats["gauge_glass"], mats["borosilicate_inner"],
         mats["dyno_alum_caustic"]
     ]
+    # The pressure gauge (housing, bezel, grip ridges, dial well, lens, stop pin) is its own top-level node,
+    # prop_dyno_gauge, so the rig's frame and plumbing can be replaced without it
+    bm.faces.index_update()
+    gauge_idx = {f.index for f in gauge_faces}
+    gauge_bm = bm.copy()
+    gauge_bm.faces.index_update()
+    bmesh.ops.delete(gauge_bm, geom=[f for f in gauge_bm.faces if f.index not in gauge_idx], context="FACES")
+    bmesh.ops.delete(bm, geom=list(gauge_faces), context="FACES")
     obj_dyno = finish_obj("prop_dyno_rig", bm, dyno_mats, loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
     objs.append(obj_dyno)
+    obj_gauge = finish_obj("prop_dyno_gauge", gauge_bm, dyno_mats, loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
+    objs.append(obj_gauge)
 
     # Recessed Printed Bourdon Gauge Dial Face (3.5mm behind the flat glass lens for true optical parallax!)
     dial_bm = bmesh.new()
@@ -3934,7 +3948,7 @@ def build_workbench_zone(mats):
             w = (v.z - gy) / 0.0884 + 0.5
             lp[uv_d].uv = (u, w)
     dial_obj = finish_obj("prop_dyno_dial", dial_bm, dyno_mats, loc_gltf=dyno_origin, smooth_angle=None, custom_uv=True)
-    dial_obj.parent = obj_dyno
+    dial_obj.parent = obj_gauge
     dial_obj.location = (0, 0, 0)
     objs.append(dial_obj)
 
@@ -6151,6 +6165,7 @@ def build_garage_dressing(mats):
 
     # 3C. Pair of Grounded 3-Ton Automotive Ratchet Jack Stands (stamped pyramid base, welded feet & corner seams,
     #     9-tooth notched cast-iron ratchet bar, horizontal locking pawl handle with counterweight tab & bare-steel chipped saddle jaws!)
+    jacks_bm = bmesh.new()
     for jx, jz, jyaw in ((-2.52, -2.18, 0.28), (-2.28, -2.42, -0.34)):
         js_bm = bmesh.new()
         # 4 stamped steel anti-sink pyramid foot pads + TIG weld bead fillets at foot-to-leg joints
@@ -6257,12 +6272,13 @@ def build_garage_dressing(mats):
         me_js = bpy.data.meshes.new("_tmp_jack_stand")
         js_bm.to_mesh(me_js)
         js_bm.free()
-        bm.from_mesh(me_js)
+        jacks_bm.from_mesh(me_js)
         bpy.data.meshes.remove(me_js)
 
     # 3D. Oil Drain Pan tucked under the Sedan's Engine Bay (-1.52, 0.0, -0.78) with Glossy Used Oil Sheen!
-    bm_cyl(bm, (-1.52, 0.055, -0.78), 0.21, 0.24, 0.11, axis="Y", segs=24, mat_idx=6)
-    bm_cyl(bm, (-1.52, 0.092, -0.78), 0.205, 0.205, 0.012, axis="Y", segs=24, mat_idx=4)
+    pan_bm = bmesh.new()
+    bm_cyl(pan_bm, (-1.52, 0.055, -0.78), 0.21, 0.24, 0.11, axis="Y", segs=24, mat_idx=6)
+    bm_cyl(pan_bm, (-1.52, 0.092, -0.78), 0.205, 0.205, 0.012, axis="Y", segs=24, mat_idx=4)
 
     # 3E. Heavy-Duty Yellow Extension Cord Coiled on Concrete Floor (+1.18, 0.012, -1.62)
     for k in range(5):
@@ -6293,11 +6309,11 @@ def build_garage_dressing(mats):
         ang = b_i * math.pi * 0.5 + 0.3
         bm_box(bm, (fan_center.x, fan_center.y + 0.09 * math.sin(ang), fan_center.z + 0.09 * math.cos(ang)), (0.012, 0.15, 0.065), rot_euler_gltf=(ang, 0.45, 0.25), mat_idx=1)
 
-    objs.append(finish_obj(
-        "garage_extras", bm,
-        [mats["tool_red"], mats["dark_iron"], mats["ext_cord"], mats["oil_yellow"], mats["used_oil"], mats["brushed_stainless"], mats["rubber_black"], mats["tig_weld"]],
-        uv_scale=3.0, smooth_angle=35.0
-    ))
+    extras_mats = [mats["tool_red"], mats["dark_iron"], mats["ext_cord"], mats["oil_yellow"], mats["used_oil"], mats["brushed_stainless"], mats["rubber_black"], mats["tig_weld"]]
+    objs.append(finish_obj("garage_extras", bm, extras_mats, uv_scale=3.0, smooth_angle=35.0))
+    # Jack stands and the drain pan are separate nodes so garage_world.js can place them around the car
+    objs.append(finish_obj("jack_stands", jacks_bm, extras_mats, uv_scale=3.0, smooth_angle=35.0))
+    objs.append(finish_obj("drain_pan", pan_bm, extras_mats, uv_scale=3.0, smooth_angle=35.0))
 
     # 3G. Real CC0 Poly Haven laser-scanned old_tyre & metal_jerrycan grounded in car-bay corner & beside shelves!
     ph_corner_parts = []
@@ -6606,6 +6622,7 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
     vcol_specs = [
         ("prop_car", 0.36, 24, 0.42, 1.00),
         ("prop_dyno_rig", 0.14, 32, 0.26, 1.32),
+        ("prop_dyno_gauge", 0.14, 32, 0.26, 1.32),
         ("bench_vise", 0.20, 24, 0.26, 1.18),
         ("pegboard_tools", 0.16, 20, 0.32, 1.12),
         ("red_tool_chest", 0.32, 20, 0.26, 1.15),
@@ -6613,6 +6630,8 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
         ("metal_shelving", 0.36, 16, 0.34, 1.12),
         ("metal_shelving_bay", 0.36, 16, 0.34, 1.12),
         ("garage_extras", 0.18, 20, 0.38, 1.02),
+        ("jack_stands", 0.18, 20, 0.38, 1.02),
+        ("drain_pan", 0.18, 20, 0.38, 1.02),
     ]
     exempt_mat_substrings = ("borosilicate", "gauge_glass", "dyno_gauge_dial", "headlight", "amber_lens", "taillight", "car_glass", "edison", "shop_tube", "moonlight")
     # Localized oil/threadlock crevice grime hotspots in prop_dyno_rig local glTF coords (upright base welds, bracket bolts, manifold bolt collars)
@@ -6786,15 +6805,17 @@ def bake_cycles_gi_lightmap(all_objs, mats):
     # Weighted non-overlapping sub-rectangles (u0, v0, u1, v1) inside [0, 1]^2 giving HERO texel density
     # to the oak workbench top, metal shelving decks, dyno rig, vise, calipers, shop rag, engine bay & CMU walls!
     atlas_layout = [
-        # Row 0 (v: 0.00..0.34): Hero Car + Engine Bay + Open Hood (left) & CMU Walls (right)
+        # The shell's world GLB (garage_shell.json "supersedesInGarageGlb") replaces the walls, floor, rafters,
+        # doors and conduit, so they get no tiles here; the freed space goes to the bench, dyno and vise.
+        # Row 0 (v: 0.00..0.34): Car (left) & HERO Oak Workbench (right)
         ("prop_car",           0.000, 0.000, 0.440, 0.340),
-        ("garage_cmu_walls",   0.440, 0.000, 1.000, 0.340),
-        # Row 1 (v: 0.34..0.68): Concrete Floor (left) + HERO Oak Workbench (mid, generous 380x348px!) + Dyno Rig & Vise (right)
-        ("garage_floor",       0.000, 0.340, 0.320, 0.680),
-        ("workbench",          0.320, 0.340, 0.700, 0.680),
-        ("prop_dyno_rig",      0.700, 0.340, 0.870, 0.680),
-        ("bench_vise",         0.870, 0.340, 1.000, 0.540),
-        ("bench_calipers",     0.870, 0.540, 1.000, 0.680),
+        ("workbench",          0.440, 0.000, 1.000, 0.340),
+        # Row 1 (v: 0.34..0.68): Dyno Rig, its Pressure Gauge, Vise, Calipers, Assembly Mat
+        ("prop_dyno_rig",      0.000, 0.340, 0.260, 0.680),
+        ("prop_dyno_gauge",    0.260, 0.340, 0.420, 0.680),
+        ("bench_vise",         0.420, 0.340, 0.640, 0.680),
+        ("bench_calipers",     0.640, 0.340, 0.800, 0.680),
+        ("assembly_mat",       0.800, 0.340, 1.000, 0.680),
         # Row 2 (v: 0.68..0.90): Bench Tools (red rag!), Tool Chest, HERO Metal Shelving Bay & Back, Pegboard
         ("bench_tools",        0.000, 0.680, 0.180, 0.900),
         ("red_tool_chest",     0.180, 0.680, 0.360, 0.900),
@@ -6802,14 +6823,8 @@ def bake_cycles_gi_lightmap(all_objs, mats):
         ("metal_shelving",     0.660, 0.680, 0.860, 0.900),
         ("pegboard_panel",     0.860, 0.680, 0.930, 0.900),
         ("pegboard_tools",     0.930, 0.680, 1.000, 0.900),
-        # Row 3 (v: 0.90..1.00): Secondary architecture & static props (crisp thin paper wall_charts & bench_blueprints excluded)
-        ("assembly_mat",       0.000, 0.900, 0.160, 1.000),
-        ("garage_drywall",     0.160, 0.900, 0.340, 1.000),
-        ("garage_rafters",     0.340, 0.900, 0.540, 1.000),
-        ("garage_door",        0.540, 0.900, 0.700, 1.000),
-        ("garage_conduit",     0.700, 0.900, 0.800, 1.000),
-        ("prop_house_door",    0.800, 0.900, 0.910, 1.000),
-        ("prop_ship_box",      0.910, 0.900, 1.000, 1.000),
+        # Row 3 (v: 0.90..1.00): Shipping box (crisp thin paper wall_charts & bench_blueprints excluded)
+        ("prop_ship_box",      0.000, 0.900, 0.250, 1.000),
     ]
 
     print(f"[garage] Packing non-overlapping UVMap_GI (TEXCOORD_1) across {len(atlas_layout)} hero garage meshes...")

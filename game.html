@@ -3176,9 +3176,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
   // Second-order damped spring-mass Bourdon gauge needle dynamics (omega=14.5 rad/s, zeta=0.42 underdamped!)
   const dynoNeedlePhysics = {
-    angle: 2.08,   // ~20 PSI ambient idle on 0-350 PSI dial (+2.356 rad = 0 PSI, -2.356 rad = 350 PSI)
+    angle: 2.3562, // 0 psi at rest on the 0 to 30 psi dial (+2.3562 rad = 0 psi, -2.3562 rad = 30 psi)
     vel: 0.0,
-    target: 2.08,
+    target: 2.3562,
     omega: 14.5,
     zeta: 0.42,
     lastTempC: 22.0,
@@ -3908,6 +3908,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
   // Installed local target transforms inside the Vise Assembly Datum
   const ASSEMBLY_CENTER = new THREE.Vector3(0.0, 1.015, -2.06);
+  const _benchFocusP = new THREE.Vector3();
+  let benchFocusUv = null;
   const assemblyRoot = new THREE.Group();
   assemblyRoot.position.copy(ASSEMBLY_CENTER);
   partsLayer.add(assemblyRoot);
@@ -4595,8 +4597,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         if (glbDynoFluid) {
           glbDynoFluid.traverse(function (c) { if (c.isMesh) c.renderOrder = 0; });
         }
-        const dynoObjTmp = root.getObjectByName("prop_dyno_rig");
-        if (dynoObjTmp) {
+        // The pressure gauge is its own node (prop_dyno_gauge); its lens needs the same glass render order
+        [root.getObjectByName("prop_dyno_rig"), root.getObjectByName("prop_dyno_gauge")].forEach(function (dynoObjTmp) {
+          if (!dynoObjTmp) return;
           dynoObjTmp.traverse(function (c) {
             if (c.isMesh && c.material) {
               const ms = Array.isArray(c.material) ? c.material : [c.material];
@@ -4615,7 +4618,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
               }
             }
           });
-        }
+        });
 
         // Re-align lighting, volumetric shafts, dust, phone halo, replicas, and camera presets to exact garage_manifest.json coords
         const gm = ASSET_MANIFEST.garageManifest;
@@ -4674,7 +4677,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         const carObj = root.getObjectByName("prop_car");
         const doorObj = root.getObjectByName("prop_house_door");
         if (wbObj) interactables.push({ id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: wbObj, also: stationProps("assembly_mat", "bench_tools", "bench_blueprints", "bench_calipers"), live: [partsLayer, assemblyRoot], action: function () { setCameraMode("workbench"); } });
-        if (dynoObj) interactables.push({ id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoObj, also: stationProps("prop_dyno_dial"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
+        if (dynoObj) interactables.push({ id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoObj, also: stationProps("prop_dyno_gauge"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
         if (shipObj) interactables.push({ id: "ship", label: "Meridian Auto Shipping Box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
         if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
         if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, action: function () {
@@ -5555,8 +5558,15 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     dragMoved = false;
   });
 
+  // The mouse cursor over the 3D view, in screen UV, for workbench focus; null for touch or off the canvas
+  let benchCursorUv = null;
+  renderer.domElement.addEventListener("pointerleave", function () { benchCursorUv = null; });
+
   window.addEventListener("pointermove", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
+    benchCursorUv = (e.pointerType === "mouse" && e.target === renderer.domElement)
+      ? { x: e.clientX / window.innerWidth, y: 1 - e.clientY / window.innerHeight }
+      : null;
     if (!dragging) {
       if (cameraMode === "workbench" && state.installedParts.length > 0 && e.target === renderer.domElement) {
         const nowMs = performance.now();
@@ -7507,9 +7517,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     // Once the prototype is packed the rig is empty and cold.
     const normT = state.packedPrototype ? 0 : Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 73));
     // The needle reads loop pressure, not temperature: about 15 psi while the pump runs, zero when it is off.
-    // Dial calibration from the GLB face: 20 psi at +2.08 rad, 285 psi at -1.52 rad.
+    // Dial calibration from the GLB face (0 to 30 psi over 270 degrees): 0 psi at +2.3562 rad, 15 psi at 0, 30 psi at -2.3562.
     const loopPsi = state.dyno.running ? state.dyno.pressureBar * 14.5 : 0;
-    const baseTargetZ = 2.08 - (loopPsi - 20) * (3.60 / 265);
+    const baseTargetZ = 2.3562 - loopPsi * 0.15708;
     const pumpPulse = state.dyno.running
       ? (Math.sin(elapsed * 29.0) * 0.032 + Math.sin(elapsed * 47.0) * 0.015)
       : (isEurekaActive ? Math.sin(elapsed * 6.5) * 0.010 : Math.sin(elapsed * 2.2) * 0.004);
@@ -7532,7 +7542,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       dynoNeedlePhysics.vel += acc * subDt;
       dynoNeedlePhysics.angle += dynoNeedlePhysics.vel * subDt;
       // The stop pin at 0 psi: the needle cannot swing below zero.
-      const zeroPsiAngle = 2.08 + 20 * (3.60 / 265);
+      const zeroPsiAngle = 2.3562;
       if (dynoNeedlePhysics.angle > zeroPsiAngle) { dynoNeedlePhysics.angle = zeroPsiAngle; dynoNeedlePhysics.vel = Math.min(0, dynoNeedlePhysics.vel); }
     }
     if (glbDynoNeedle) {
@@ -7641,6 +7651,16 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       smoothLook.lerp(desiredLook, Math.min(1, dt * 7));
       camera.lookAt(smoothLook);
       if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.48, camera.position.distanceTo(desiredLook)), 1.16);
+      // Focus follows the part in flight to its seat, else the surface under the mouse cursor, else the view's
+      // center, which is the assembly or wherever the camera has moved in (a hole, the vise)
+      benchFocusUv = benchCursorUv;
+      const flying = Object.keys(partAnims);
+      if (flying.length && partMeshes[flying[flying.length - 1]]) {
+        partMeshes[flying[flying.length - 1]].getWorldPosition(_benchFocusP).project(camera);
+        if (Math.abs(_benchFocusP.x) < 0.95 && Math.abs(_benchFocusP.y) < 0.95 && _benchFocusP.z < 1) {
+          benchFocusUv = { x: _benchFocusP.x * 0.5 + 0.5, y: _benchFocusP.y * 0.5 + 0.5 };
+        }
+      }
     } else {
       const preset = CAM_PRESETS[cameraMode] || CAM_PRESETS.workbench;
       stationBasePos.lerp(preset.pos, Math.min(1, dt * 6.5));
@@ -7655,7 +7675,14 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         lookdevPipeline.setFocus(stationFocus, cameraMode === "dyno" ? 1.08 : 1.18);
       }
     }
-    if (lookdevPipeline) lookdevPipeline.setAutoFocus(!customCamOverride && state.phase !== "title" && cameraMode === "fp");
+    if (lookdevPipeline) {
+      const benchView = !customCamOverride && state.phase !== "title" && cameraMode === "workbench";
+      lookdevPipeline.setAutoFocus(
+        !customCamOverride && state.phase !== "title" && (cameraMode === "fp" || benchView),
+        benchView ? benchFocusUv : null,
+        benchView ? 0.18 : 0.07
+      );
+    }
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
     frameDtShared = dt;
