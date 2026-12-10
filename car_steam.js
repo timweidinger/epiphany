@@ -1,5 +1,5 @@
-// Coolant steam rolling out of a hot engine's hood seams. Soft, alpha-blended puffs that leave the seam fast,
-// slow down, widen and drift up, lit only by the light around them (an overcast sky by default): white-gray, thick
+// Coolant steam pouring out of a hot engine: from the grille and the hood's front and side seams, rolling along the
+// hood before it lifts off. Soft, alpha-blended puffs that leave the openings fast, slow down, widen and drift up, lit only by the light around them (an overcast sky by default): white-gray, thick
 // near the seam and thinning to nothing within a couple of meters. Raster only; the path tracer skips it.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -9,13 +9,19 @@
 
   const DEFAULTS = Object.freeze({
     count: 220,
-    halfWidthX: 0.45,          // seam half-width along the emitter's x, from garage_car.json
-    direction: [0, 1, -0.25],  // emitter-local exit direction, from garage_car.json
-    speed: 0.9,                // m/s at the seam
+    // The hood and grille around car_steam_emitter, in the emitter's frame (x across the car, y up, +z toward the
+    // windshield), measured from garage_car.glb: the emitter sits 0.10 m right of the car's center line.
+    seamCenterX: -0.10,
+    hoodHalfWidth: 0.70,
+    hoodLength: 1.06,
+    hoodRise: 0.21,            // the hood's back edge is this much higher than its front seam
+    grille: { halfWidth: 0.39, y: -0.11, z: -0.09 },
+    sources: [0.4, 0.3, 0.3],  // shares of puffs from the front seam, the grille and the two side seams
+    speed: 0.5,                // m/s at the openings
     life: [1.4, 2.6],          // seconds
     size: [0.08, 0.62],        // puff diameter at birth and at death, meters
     rise: 0.35,                // buoyant acceleration, m/s^2
-    drag: 1.6,                 // 1/s: puffs lose their exit speed within about half a second
+    drag: 0.9,                 // 1/s: low enough that steam rolls along the hood for a few tenths of a meter
     wind: [0.15, 0, 0.05],     // world m/s
     albedo: 0.82,              // steam is bright but not paper white
     density: 0.22              // peak opacity of one puff; overlapping puffs make the dense core
@@ -33,8 +39,8 @@
     };
   }
 
-  // The particle state, independent of three.js so it can be tested in node. The emitter frame is a function that
-  // writes the seam origin, the seam's x axis and the exit direction in world space.
+  // The particle state, independent of three.js so it can be tested in node. frame holds the emitter's origin and
+  // local axes in world space.
   function createSim(opts) {
     const o = Object.assign({}, DEFAULTS, opts || {});
     const rand = rng(o.seed || 7);
@@ -42,14 +48,27 @@
     const pos = new Float32Array(n * 3), vel = new Float32Array(n * 3);
     const age = new Float32Array(n), life = new Float32Array(n), seed = new Float32Array(n);
     let intensity = 1;
-    const frame = { origin: [0, 0, 0], axisX: [1, 0, 0], dir: [0, 1, 0] };
+    const frame = { origin: [0, 0, 0], axisX: [1, 0, 0], axisY: [0, 1, 0], axisZ: [0, 0, 1] };
 
+    // Each puff starts at one opening, in emitter-local meters, with a local velocity: the front seam pushes steam
+    // back along the hood, the grille pushes it forward and up, the side seams push it out over the fenders.
     function spawn(i) {
-      const u = (rand() * 2 - 1) * o.halfWidthX;
-      const j = 0.25;
+      const r = rand(), u = rand() * 2 - 1, sp = o.speed * (0.7 + 0.6 * rand());
+      let lp, lv;
+      if (r < o.sources[0]) {
+        lp = [o.seamCenterX + u * o.hoodHalfWidth, 0, 0];
+        lv = [0, 0.35, 1];
+      } else if (r < o.sources[0] + o.sources[1]) {
+        lp = [o.seamCenterX + u * o.grille.halfWidth, o.grille.y, o.grille.z];
+        lv = [0, 0.8, -0.6];
+      } else {
+        const side = u < 0 ? -1 : 1, s = Math.abs(u);
+        lp = [o.seamCenterX + side * o.hoodHalfWidth, o.hoodRise * s, o.hoodLength * s];
+        lv = [side, 0.5, 0.1];
+      }
       for (let k = 0; k < 3; k++) {
-        pos[i * 3 + k] = frame.origin[k] + frame.axisX[k] * u;
-        vel[i * 3 + k] = frame.dir[k] * o.speed * (0.7 + 0.6 * rand()) + (rand() - 0.5) * j;
+        pos[i * 3 + k] = frame.origin[k] + frame.axisX[k] * lp[0] + frame.axisY[k] * lp[1] + frame.axisZ[k] * lp[2];
+        vel[i * 3 + k] = sp * (frame.axisX[k] * lv[0] + frame.axisY[k] * lv[1] + frame.axisZ[k] * lv[2]) + (rand() - 0.5) * 0.12;
       }
       age[i] = 0;
       life[i] = o.life[0] + (o.life[1] - o.life[0]) * rand();
@@ -74,7 +93,9 @@
         // A slow, seeded swirl so neighboring puffs do not move in lockstep.
         const sw = 0.25 * Math.sin(t * 1.7 + seed[i] * 40.0);
         vel[i * 3] = vel[i * 3] * damp + (o.wind[0] + sw) * (1 - damp);
-        vel[i * 3 + 1] = vel[i * 3 + 1] * damp + o.rise * dt;
+        // Buoyancy takes hold once the steam has left the hot surface, so it rolls first and rises after.
+        const lift = Math.min(1, Math.max(0, (t - 0.15) / 0.5));
+        vel[i * 3 + 1] = vel[i * 3 + 1] * damp + o.rise * lift * dt;
         vel[i * 3 + 2] = vel[i * 3 + 2] * damp + (o.wind[2] + 0.6 * sw) * (1 - damp);
         for (let k = 0; k < 3; k++) pos[i * 3 + k] += vel[i * 3 + k] * dt;
       }
@@ -183,7 +204,7 @@
     mesh.renderOrder = 10;
     mesh.userData.ptIgnore = true;
 
-    const m = new THREE.Vector3(), ax = new THREE.Vector3(), dir = new THREE.Vector3();
+    const m = new THREE.Vector3(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3();
     const camPos = new THREE.Vector3();
     const order = new Array(n).fill(0).map(function (_, i) { return i; });
     const dist = new Float32Array(n);
@@ -194,10 +215,12 @@
       emitter.updateWorldMatrix(true, false);
       m.setFromMatrixPosition(emitter.matrixWorld);
       ax.set(1, 0, 0).transformDirection(emitter.matrixWorld);
-      dir.set(o.direction[0], o.direction[1], o.direction[2]).transformDirection(emitter.matrixWorld);
+      ay.set(0, 1, 0).transformDirection(emitter.matrixWorld);
+      az.set(0, 0, 1).transformDirection(emitter.matrixWorld);
       sim.frame.origin = [m.x, m.y, m.z];
       sim.frame.axisX = [ax.x, ax.y, ax.z];
-      sim.frame.dir = [dir.x, dir.y, dir.z];
+      sim.frame.axisY = [ay.x, ay.y, ay.z];
+      sim.frame.axisZ = [az.x, az.y, az.z];
     }
 
     // Writes the puffs back to front from the camera, so the alpha blending composites correctly.
