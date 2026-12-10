@@ -9,7 +9,7 @@ Every spoken line in Epiphany is an ElevenLabs recording. This file lists each s
 - **Source format:** `pcm_44100` (lossless). Masters stay outside git.
 - **Shipped format:** mono 44.1 kHz MP3 at 96 kbps, -16 LUFS integrated (plus or minus 0.3), true peak under -1 dBTP, silence trimmed at both ends.
 - **Checks on every clip:** noise floor, decay at pauses (flag above 180 ms), high-band level, and a speech-to-text pass compared with the script.
-- **Phone lines:** every voice heard through the handset (Arthur Vance, the parts counter, Walt, the chain buyer, the receptionist) gets a telephone band-pass (240 Hz to 4.4 kHz) in mastering. No other voice is filtered.
+- **Phone lines:** every voice heard through the handset (Arthur Vance, the parts counter, Walt, the chain buyer, the receptionist) gets a classic landline treatment in mastering: a steep 300 Hz to 3.4 kHz band, a small lift at 1.8 kHz, and a faint line hiss about 67 dB under full scale (`PHONE_HISS` in the generator). No heavy distortion. No other voice is filtered.
 
 ## How a voice is chosen
 
@@ -59,7 +59,24 @@ The player says only short internal thoughts, two to six words each, never speec
 
 ## Narrator status
 
-David voices all nine narrator lines in `public/audio/` (`v_intro_1`, `v_intro_2`, `v_sub_b`, `v_sub_c`, `v_sub_d`, `v_eureka`, `v_ship`, `v_morning_ring`, `v_after_call`). **These are an interim:** the lines are due to change with the Act 1 story, so expect them to be re-recorded or retired. Each was chosen from 6 to 15 directed takes.
+The narrator is the storyteller looking back: about a dozen short past-tense lines, never instructions, never over a thought or a phone line. The eleven lines below are recorded with David and wired by the Act 1 story as each of its stages lands. As each stage replaces a beat, the older present-tense instruction line for that beat is retired (`v_intro_1` and `v_intro_2`, `v_sub_b`, `v_sub_c`, `v_sub_d`, `v_eureka`, `v_ship`, `v_morning_ring`, `v_after_call`); until then those nine stay in `public/audio/`.
+
+| Line | Text | Takes passed | Ending against the line |
+| --- | --- | --- | --- |
+| `n_open` | They let you go on a Friday. By Saturday the car was leaking too. | 4 of 6 | -1.4 dB |
+| `n_wait` | You had an hour to sit there. Mostly you thought about money. | 6 of 6 | +0.3 dB |
+| `n_found` | Most men would've bought the part. You went and found a thermometer. | 6 of 6 | +0.0 dB |
+| `n_day1` | You went in that night with a number on a piece of tape. | 5 of 6 | -1.2 dB |
+| `n_proto1` | Your father used to say the first one always leaks. | 4 of 12 | -2.3 dB |
+| `n_proto2` | The second one taught you more than the first. | 4 of 12 | -2.6 dB |
+| `n_day2` | Nine hundred forty dollars was most of what they paid you to leave. | 5 of 6 | -0.2 dB |
+| `n_days` | Three days is a long time when you've got nowhere to be. | 5 of 6 | -0.9 dB |
+| `n_eureka` | Eighty-two degrees, same as the old one. Only this one would last. | 6 of 6 | -0.8 dB |
+| `n_sent` | You sent it off with the numbers in the box. Then you waited. | 6 of 6 | +0.7 dB |
+| `n_close` | Twelve units. It wasn't much. It was the first order you ever had. | 6 of 6 | +0.5 dB |
+
+Each line got 6 to 12 takes (punctuation-steered, and the same with an unspoken mood cue as `next_text`). A take also loses the tie-break when its ending pitch rises more than 1 semitone, so a statement does not sound like a question.
+
 
 - **Direction:** the narrator voice gets no inline tags. Each line is steered with punctuation and short sentences (the `say` field in `tools/audio/audio_manifest.json`); two lines also get an unspoken mood cue as `next_text`. The subtitle (`text`) stays word for word.
 - **Landing check:** a take is rejected when its last 0.6 s of speech, or any key phrase, is more than 3 dB under the line's average, when a word is misread, or when the model adds a stray sound after the last word.
