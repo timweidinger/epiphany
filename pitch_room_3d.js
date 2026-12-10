@@ -523,119 +523,75 @@
 
     function makeDetroitSunsetSkyTexture() {
       const c = document.createElement("canvas");
-      c.width = 2048;
-      c.height = 1024;
+      c.width = 1280;
+      c.height = 720;
       const ctx = c.getContext("2d");
 
-      // Crisp photorealistic Detroit morning golden-hour sky over the Detroit River
-      const sky = ctx.createLinearGradient(0, 0, 0, 1024);
-      sky.addColorStop(0.00, "#152b4f");
-      sky.addColorStop(0.24, "#2c4d7a");
-      sky.addColorStop(0.46, "#657d9c");
-      sky.addColorStop(0.62, "#c6997a");
-      sky.addColorStop(0.75, "#f0b776");
-      sky.addColorStop(0.86, "#fde2a8");
-      sky.addColorStop(1.00, "#6d584e");
+      // Crisp overcast Detroit morning skyline fallback before photographic plate finishes decoding
+      const sky = ctx.createLinearGradient(0, 0, 0, 720);
+      sky.addColorStop(0.00, "#7f8fa4");
+      sky.addColorStop(0.42, "#aebbc9");
+      sky.addColorStop(0.72, "#d0d6dc");
+      sky.addColorStop(1.00, "#5e6a78");
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, 2048, 1024);
-
-      // Crisp low morning sun blooming behind Renaissance Center & Detroit River
-      const sun = ctx.createRadialGradient(1160, 748, 24, 1160, 748, 560);
-      sun.addColorStop(0.00, "rgba(255,252,232,0.98)");
-      sun.addColorStop(0.18, "rgba(255,222,150,0.72)");
-      sun.addColorStop(0.48, "rgba(244,158,92,0.28)");
-      sun.addColorStop(1.00, "rgba(244,158,92,0)");
-      ctx.fillStyle = sun;
-      ctx.fillRect(0, 0, 2048, 1024);
-
-      // Layered sunlit morning cirrus & stratocumulus cloud bands
-      let seed = 7719;
-      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-      for (let i = 0; i < 42; i++) {
-        const cx = rnd() * 2048;
-        const cy = 260 + rnd() * 440;
-        const rx = 110 + rnd() * 320;
-        const ry = 12 + rnd() * 36;
-        const cg = ctx.createRadialGradient(cx, cy, 8, cx, cy, rx);
-        if (cy > 520) {
-          cg.addColorStop(0, "rgba(255,220,164,0.34)");
-          cg.addColorStop(0.55, "rgba(235,172,124,0.16)");
-          cg.addColorStop(1, "rgba(180,120,90,0)");
-        } else {
-          cg.addColorStop(0, "rgba(220,232,248,0.26)");
-          cg.addColorStop(0.55, "rgba(140,162,194,0.12)");
-          cg.addColorStop(1, "rgba(70,92,126,0)");
-        }
-        ctx.fillStyle = cg;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, rx, ry, (rnd() - 0.5) * 0.08, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Subtle warm atmospheric haze band right at skyline horizon
-      const haze = ctx.createLinearGradient(0, 680, 0, 960);
-      haze.addColorStop(0, "rgba(255,224,172,0)");
-      haze.addColorStop(0.5, "rgba(255,214,156,0.28)");
-      haze.addColorStop(1, "rgba(92,84,96,0.32)");
-      ctx.fillStyle = haze;
-      ctx.fillRect(0, 680, 2048, 280);
+      ctx.fillRect(0, 0, 1280, 720);
 
       const tex = trackTex(new THREE.CanvasTexture(c));
       tex.encoding = THREE.sRGBEncoding;
       tex.anisotropy = maxAniso;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
+
+      // Upgrade panoramic 18th-floor curtain-wall backdrop in-place to real DSLR Detroit skyline photo!
+      if (typeof Image !== "undefined") {
+        const skyImg = new Image();
+        skyImg.onload = function () {
+          if (!mounted) return;
+          ctx.drawImage(skyImg, 0, 0, 1280, 720);
+          tex.needsUpdate = true;
+        };
+        skyImg.src = "assets/act2_plates/detroit_skyline_backdrop.jpg";
+      }
       return tex;
     }
 
-    function makeSkyscraperWindowPBRMaps() {
-      const w = 256;
-      const h = 512;
+    function makeConcreteColumnPBRMaps() {
+      const sz = 256;
       const c = document.createElement("canvas");
-      c.width = w;
-      c.height = h;
+      c.width = sz;
+      c.height = sz;
       const ctx = c.getContext("2d");
-      ctx.fillStyle = "#1a2434";
-      ctx.fillRect(0, 0, w, h);
-
-      const heightArr = new Float32Array(w * h);
-      let seed = 51209;
+      ctx.fillStyle = "#5a5f66";
+      ctx.fillRect(0, 0, sz, sz);
+      const heightArr = new Float32Array(sz * sz);
+      let seed = 88241;
       function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-
-      for (let row = 0; row < 48; row++) {
-        const y = Math.floor(4 + row * 10.6);
-        const floorLit = rnd();
-        // Horizontal spandrel slab beam
-        ctx.fillStyle = "#101722";
-        ctx.fillRect(0, y - 3, w, 3);
-        for (let col = 0; col < 16; col++) {
-          const x = Math.floor(4 + col * 15.8);
-          const p = rnd();
-          if (p < 0.28 + (floorLit > 0.72 ? 0.34 : 0)) {
-            const warm = rnd() > 0.28;
-            ctx.fillStyle = warm
-              ? ("rgba(255," + Math.floor(204 + rnd() * 42) + "," + Math.floor(126 + rnd() * 54) + "," + (0.62 + rnd() * 0.34).toFixed(2) + ")")
-              : ("rgba(188,224,255," + (0.48 + rnd() * 0.36).toFixed(2) + ")");
-            ctx.fillRect(x, y, 11, 6.2);
-          } else {
-            // Crisp morning sky reflection on glass facade panes
-            ctx.fillStyle = rnd() > 0.5 ? "rgba(96,126,162,0.44)" : "rgba(164,132,110,0.32)";
-            ctx.fillRect(x, y, 11, 6.2);
-          }
-          for (let yy = y; yy < Math.min(h, y + 6); yy++) {
-            for (let xx = x; xx < Math.min(w, x + 11); xx++) {
-              heightArr[yy * w + xx] = -0.6;
-            }
-          }
-        }
+      for (let i = 0; i < 6000; i++) {
+        const x = Math.floor(rnd() * sz);
+        const y = Math.floor(rnd() * sz);
+        const rv = rnd();
+        const v = Math.floor(74 + rv * 36);
+        ctx.fillStyle = "rgb(" + v + "," + (v + 2) + "," + (v + 4) + ")";
+        ctx.fillRect(x, y, 3, 2);
+        heightArr[y * sz + x] = (rv - 0.5) * 0.45;
       }
-
       const map = trackTex(new THREE.CanvasTexture(c));
       map.encoding = THREE.sRGBEncoding;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(1, 1);
+      map.repeat.set(1, 3);
       map.anisotropy = maxAniso;
       map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, w, h, 1.25, 1, 1);
+      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.3, 1, 3);
+      if (typeof Image !== "undefined") {
+        const cImg = new Image();
+        cImg.onload = function () {
+          if (!mounted) return;
+          ctx.drawImage(cImg, 0, 0, sz, sz);
+          ctx.fillStyle = "rgba(42, 46, 52, 0.36)";
+          ctx.fillRect(0, 0, sz, sz);
+          map.needsUpdate = true;
+        };
+        cImg.src = "assets/act2_plates/cinderblock_garage_wall.jpg";
+      }
       return { map: map, normalMap: normalMap };
     }
 
@@ -656,18 +612,18 @@
         envScene.add(mesh);
       }
 
-      // Rich morning reflections for glossy walnut table, brushed aluminum, glass, leather & eyes
-      addEnvBox(16, 0.2, 14, 0, -2.5, 0, 0x2e2016);
-      addEnvBox(16, 0.2, 14, 0, 5.2, 0, 0x222c3c);
-      // Bright Detroit morning skyline curtain wall (-Z): golden lower horizon + clear morning blue upper sky
-      addEnvBox(15, 2.8, 0.2, 0, 0.6, -6.5, 0xf2b978);
-      addEnvBox(15, 3.0, 0.2, 0, 3.2, -6.5, 0x6b92c4);
-      addEnvBox(5.5, 2.2, 0.2, 2.2, 1.3, -6.2, 0xffe6b0);
-      // Overhead linear brass/frosted pendant strips + soft interior fill bounce
+      // Rich overcast Detroit morning daylight & warm walnut boardroom reflections
+      addEnvBox(16, 0.2, 14, 0, -2.5, 0, 0x2c2017);
+      addEnvBox(16, 0.2, 14, 0, 5.2, 0, 0x262e3a);
+      // Crisp bright overcast Detroit skyline curtain wall (-Z): soft architectural daylight + river bounce
+      addEnvBox(16, 2.8, 0.2, 0, 0.6, -6.5, 0xb8c6d4);
+      addEnvBox(16, 3.2, 0.2, 0, 3.4, -6.5, 0xcad6e2);
+      addEnvBox(6.0, 2.4, 0.2, 2.0, 1.5, -6.2, 0xe8eff6);
+      // Overhead warm linear brass/frosted pendant strips + soft interior fill bounce
       addEnvBox(5.4, 0.20, 0.48, 0, 4.4, 0.0, 0xfff0d4);
-      addEnvBox(3.4, 1.8, 0.2, -5.5, 1.8, -2.0, 0x7cb8e8);
-      addEnvBox(0.2, 5.5, 14, 6.5, 1.5, 0, 0x382e28);
-      addEnvBox(16, 5.5, 0.2, 0, 1.5, 6.5, 0x2a3140);
+      addEnvBox(3.4, 1.8, 0.2, -5.5, 1.8, -2.0, 0x8fb8d8);
+      addEnvBox(0.2, 5.5, 14, 6.5, 1.5, 0, 0x383430);
+      addEnvBox(16, 5.5, 0.2, 0, 1.5, 6.5, 0x2c333e);
 
       const target = pmrem.fromScene(envScene, 0.028);
       pmrem.dispose();
@@ -895,8 +851,8 @@
       const oakPbr = makeOakFloorPBRMaps();
       const metalPbr = makeBrushedMetalPBRMaps();
       const leatherPbr = makeLeatherPBRMaps();
+      const concretePbr = makeConcreteColumnPBRMaps();
       const skyTex = makeDetroitSunsetSkyTexture();
-      const winPbr = makeSkyscraperWindowPBRMaps();
       const contactAoTex = makeContactAoTexture();
       const contactAoMat = trackMat(new THREE.MeshBasicMaterial({
         map: contactAoTex,
@@ -932,9 +888,10 @@
       // Subtle low-pile dark charcoal architectural rug under the walnut conference table
       const rugGeo = trackGeo(new THREE.BoxGeometry(5.1, 0.014, 3.0));
       const rugMat = trackMat(new THREE.MeshStandardMaterial({
-        color: 0x1b2028,
-        roughness: 0.94,
-        metalness: 0.0
+        color: 0x161920,
+        roughness: 0.96,
+        metalness: 0.0,
+        envMapIntensity: 0.12
       }));
       const rug = new THREE.Mesh(rugGeo, rugMat);
       rug.position.set(0.0, 0.007, -0.22);
@@ -1060,104 +1017,37 @@
       glassPane.position.set(0, 1.86, -3.66);
       scene.add(glassPane);
 
-      // 5. Crisp Photorealistic Morning Downtown Detroit Skyline Outside Curtain Wall
-      const skyMat = trackMat(new THREE.MeshBasicMaterial({ map: skyTex }));
-      const skyWall = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(78, 34)), skyMat);
-      skyWall.position.set(0, 8.2, -48);
-      scene.add(skyWall);
-
-      // Distant Detroit River morning shimmer far below the 18th floor
-      const riverMat = trackMat(new THREE.MeshStandardMaterial({
-        color: 0x3a4a62,
-        roughness: 0.18,
-        metalness: 0.55,
-        envMapIntensity: 1.25
-      }));
-      const river = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(80, 42)), riverMat);
-      river.rotation.x = -Math.PI / 2;
-      river.position.set(0, -14.5, -26);
-      scene.add(river);
-
-      const towerMat = trackMat(new THREE.MeshStandardMaterial({
-        color: 0x324056,
-        map: winPbr.map,
-        normalMap: winPbr.normalMap,
-        normalScale: new THREE.Vector2(0.65, 0.65),
-        emissiveMap: winPbr.map,
-        emissive: new THREE.Color(0xffd290),
-        emissiveIntensity: 0.62,
-        roughness: 0.24,
-        metalness: 0.72,
-        envMapIntensity: 1.15
-      }));
-      const silhouetteMat = trackMat(new THREE.MeshStandardMaterial({
-        color: 0x263246,
-        map: winPbr.map,
-        normalMap: winPbr.normalMap,
+      // 5. Real Photographic Curved Panoramic Downtown Detroit Skyline Outside 18th-Floor Glass Curtain Wall!
+      // Replaces flat procedural skyscraper boxes with real DSLR Detroit Renaissance Center & Detroit River panorama
+      const concreteColMat = trackMat(new THREE.MeshStandardMaterial({
+        map: concretePbr.map,
+        normalMap: concretePbr.normalMap,
         normalScale: new THREE.Vector2(0.55, 0.55),
-        emissiveMap: winPbr.map,
-        emissive: new THREE.Color(0xf0bc74),
-        emissiveIntensity: 0.44,
-        roughness: 0.34,
-        metalness: 0.60,
-        envMapIntensity: 0.95
+        roughness: 0.88,
+        metalness: 0.04,
+        envMapIntensity: 0.35
       }));
-      const beaconMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xff5a42 }));
-
-      // Iconic Detroit Renaissance Center (5-tower cylindrical GM HQ cluster right-center of view)
-      const renX = 5.4;
-      const renZ = -24.5;
-      const renCenter = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.15, 2.25, 25.0, 20)), towerMat);
-      renCenter.position.set(renX, -2.5, renZ);
-      scene.add(renCenter);
-      const renCrown = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.75, 2.15, 1.8, 20)), darkSteelMat);
-      renCrown.position.set(renX, 10.6, renZ);
-      scene.add(renCrown);
-      const renOffsets = [[-2.35, -1.3], [2.35, -1.3], [-2.2, 1.8], [2.2, 1.8]];
-      for (let r = 0; r < renOffsets.length; r++) {
-        const sub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.38, 1.44, 18.8, 16)), silhouetteMat);
-        sub.position.set(renX + renOffsets[r][0], -5.2, renZ + renOffsets[r][1]);
-        scene.add(sub);
+      // Architectural raw poured-concrete structural columns flanking the corner curtain wall
+      for (let cx = -4.95; cx <= 4.96; cx += 9.90) {
+        const colMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 3.58, 0.68)), concreteColMat);
+        colMesh.position.set(cx, 1.79, -3.52);
+        colMesh.castShadow = true;
+        colMesh.receiveShadow = true;
+        scene.add(colMesh);
       }
 
-      // Penobscot Building stepped Art Deco spire + red beacon (left-center skyline)
-      const penX = -5.8;
-      const penZ = -26.5;
-      const penBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.8, 20.5, 3.4)), towerMat);
-      penBase.position.set(penX, -4.2, penZ);
-      scene.add(penBase);
-      const penStep = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 5.2, 2.4)), towerMat);
-      penStep.position.set(penX, 8.4, penZ);
-      scene.add(penStep);
-      const penSpire = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.14, 4.4, 8)), darkSteelMat);
-      penSpire.position.set(penX, 13.0, penZ);
-      scene.add(penSpire);
-      const penBeacon = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.18, 10, 8)), beaconMat);
-      penBeacon.position.set(penX, 15.2, penZ);
-      scene.add(penBeacon);
-
-      // Ally Detroit Center & surrounding Downtown Detroit high-rise silhouette skyline
-      const skylineSpecs = [
-        [-14.5, -28, 4.6, 21, 3.8, false],
-        [-10.2, -23, 3.6, 17, 3.4, true],
-        [-1.6,  -30, 3.8, 22, 3.6, true],   // Ally Detroit Center
-        [ 1.8,  -34, 4.2, 18, 3.4, false],
-        [10.8,  -26, 4.2, 20, 3.6, true],
-        [15.4,  -30, 5.0, 23, 4.0, false],
-        [-18.8, -32, 5.2, 18, 4.0, false],
-        [19.5,  -33, 5.4, 17, 4.2, false],
-        [-3.6,  -38, 4.8, 16, 3.8, false],
-        [ 8.2,  -37, 4.6, 15, 3.8, false]
-      ];
-      for (let b = 0; b < skylineSpecs.length; b++) {
-        const sp = skylineSpecs[b];
-        const bldg = new THREE.Mesh(
-          trackGeo(new THREE.BoxGeometry(sp[2], sp[3], sp[4])),
-          sp[5] ? towerMat : silhouetteMat
-        );
-        bldg.position.set(sp[0], -14.2 + sp[3] * 0.5, sp[1]);
-        scene.add(bldg);
-      }
+      const skylineMat = trackMat(new THREE.MeshBasicMaterial({
+        map: skyTex,
+        side: THREE.BackSide,
+        fog: false
+      }));
+      // Curved cylindrical panorama arc centered behind the glass wall so parallax stays natural while dragging
+      const skylineArc = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(24.0, 24.0, 14.5, 48, 1, true, Math.PI * 0.62, Math.PI * 0.76)),
+        skylineMat
+      );
+      skylineArc.position.set(0.0, 2.15, -3.5);
+      scene.add(skylineArc);
 
       // 6. Giant 4K Illuminated Wall Pitch Screen (framed 100% cleanly on left-upper third with zero edge clip!)
       ensurePitchScreenCanvas();
@@ -1179,6 +1069,21 @@
       const screenPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.48, 1.24)), screenMat);
       screenPlane.position.set(0, 0, 0.002);
       screenGroup.add(screenPlane);
+
+      // Physical tempered glass reflection overlay over the 4K Pitch Screen (kills flat glare-free 2D UI look!)
+      const tvGlareMat = trackMat(new THREE.MeshPhysicalMaterial({
+        color: 0xd8e6f5,
+        roughness: 0.07,
+        metalness: 0.12,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
+        transparent: true,
+        opacity: 0.14,
+        envMapIntensity: 1.55
+      }));
+      const tvGlass = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.49, 1.25)), tvGlareMat);
+      tvGlass.position.set(0, 0, 0.006);
+      screenGroup.add(tvGlass);
 
       // Sleek floating walnut media credenza below the screen
       const cred = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 0.52, 0.42)), slatWalnutMat);
@@ -1248,35 +1153,54 @@
       const coffeeDarkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1a0e08, roughness: 0.14, metalness: 0.05 }));
       const tabletGlassMat = trackMat(new THREE.MeshPhysicalMaterial({ color: 0x101620, roughness: 0.10, metalness: 0.25, clearcoat: 0.9, envMapIntensity: 1.1 }));
 
+      const mugHandleGeo = trackGeo(new THREE.TorusGeometry(0.022, 0.005, 8, 14, Math.PI));
+      const mugRimGeo = trackGeo(new THREE.TorusGeometry(0.036, 0.0032, 8, 20));
       for (let i = 0; i < INVESTOR_SEATS.length; i++) {
         const st = INVESTOR_SEATS[i];
-        addContactAo(st.x, 0.751, -0.58, 0.42, 0.34);
+        addContactAo(st.x, 0.751, -0.58, 0.46, 0.36);
         const fGrp = new THREE.Group();
         fGrp.position.set(st.x, 0.752, -0.58);
         fGrp.rotation.y = st.rotY * 0.6;
-        const cover = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.30, 0.012, 0.23)), leatherMat);
+        // Open twin-page leather-bound executive notebook with center spine & crisp pages
+        const cover = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.34, 0.008, 0.24)), leatherMat);
         cover.castShadow = true;
         fGrp.add(cover);
-        const sheet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, 0.004, 0.20)), paperMat);
-        sheet.position.set(0.01, 0.008, 0.0);
-        sheet.rotation.y = 0.05;
-        fGrp.add(sheet);
-        const pen = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0045, 0.0045, 0.145, 8)), chromeMat);
+        const pageL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.148, 0.006, 0.215)), paperMat);
+        pageL.position.set(-0.080, 0.006, 0.0);
+        pageL.rotation.z = -0.025;
+        fGrp.add(pageL);
+        const pageR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.148, 0.006, 0.215)), paperMat);
+        pageR.position.set(0.080, 0.006, 0.0);
+        pageR.rotation.z = 0.025;
+        fGrp.add(pageR);
+        const spine = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.014, 0.009, 0.235)), leatherMat);
+        spine.position.set(0.0, 0.004, 0.0);
+        fGrp.add(spine);
+        const pen = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0045, 0.0042, 0.145, 10)), chromeMat);
         pen.rotation.z = Math.PI / 2;
-        pen.rotation.y = 0.25;
-        pen.position.set(0.02, 0.014, 0.075);
+        pen.rotation.y = 0.28;
+        pen.position.set(0.04, 0.014, 0.065);
         fGrp.add(pen);
-        // Stoneware ceramic coffee mug beside each investor's portfolio with grounded contact AO
-        const mx = (i === 0 ? -0.22 : 0.21);
+        // Sculpted stoneware ceramic coffee mug with curved C-handle, beveled lip & glossy espresso inside
+        const mx = (i === 0 ? -0.23 : 0.23);
         const mz = -0.04;
-        addContactAo(st.x + mx, 0.751, -0.58 + mz, 0.13, 0.13);
-        const mug = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.033, 0.088, 16)), mugCeramicMat);
-        mug.position.set(mx, 0.044, mz);
+        addContactAo(st.x + mx, 0.751, -0.58 + mz, 0.14, 0.14);
+        const mug = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.037, 0.033, 0.090, 20)), mugCeramicMat);
+        mug.position.set(mx, 0.045, mz);
         mug.castShadow = true;
         fGrp.add(mug);
-        const coffee = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.031, 14)), coffeeDarkMat);
+        const rim = new THREE.Mesh(mugRimGeo, mugCeramicMat);
+        rim.rotation.x = Math.PI * 0.5;
+        rim.position.set(mx, 0.089, mz);
+        fGrp.add(rim);
+        const handle = new THREE.Mesh(mugHandleGeo, mugCeramicMat);
+        handle.rotation.z = -Math.PI * 0.5;
+        handle.rotation.y = i === 0 ? Math.PI : 0.0;
+        handle.position.set(mx + (i === 0 ? -0.036 : 0.036), 0.048, mz);
+        fGrp.add(handle);
+        const coffee = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.032, 16)), coffeeDarkMat);
         coffee.rotation.x = -Math.PI * 0.5;
-        coffee.position.set(mx, 0.082, mz);
+        coffee.position.set(mx, 0.083, mz);
         fGrp.add(coffee);
         scene.add(fGrp);
       }
@@ -1302,16 +1226,28 @@
       tray.castShadow = true;
       trayGrp.add(tray);
 
-      const carafeBody = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.042, 0.056, 0.21, 18)), chromeMat);
-      carafeBody.position.set(-0.09, 0.112, 0.0);
+      // Sculpted Lathe-profiled brushed stainless vacuum carafe with ergonomic handle & spout (NOT raw cone/cylinder!)
+      const carafePts = [
+        new THREE.Vector2(0.000, 0.006),
+        new THREE.Vector2(0.052, 0.006),
+        new THREE.Vector2(0.058, 0.022),
+        new THREE.Vector2(0.055, 0.115),
+        new THREE.Vector2(0.046, 0.185),
+        new THREE.Vector2(0.034, 0.220),
+        new THREE.Vector2(0.039, 0.246),
+        new THREE.Vector2(0.030, 0.252)
+      ];
+      const carafeBody = new THREE.Mesh(trackGeo(new THREE.LatheGeometry(carafePts, 24)), chromeMat);
+      carafeBody.position.set(-0.09, 0.006, 0.0);
       carafeBody.castShadow = true;
       trayGrp.add(carafeBody);
-      const carafeNeck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.042, 0.06, 16)), chromeMat);
-      carafeNeck.position.set(-0.09, 0.242, 0.0);
-      trayGrp.add(carafeNeck);
-      const carafeLid = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.029, 14, 10)), brassMat);
-      carafeLid.position.set(-0.09, 0.275, 0.0);
+      const carafeLid = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.030, 0.034, 0.022, 18)), darkSteelMat);
+      carafeLid.position.set(-0.09, 0.264, 0.0);
       trayGrp.add(carafeLid);
+      const carafeHandle = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.058, 0.007, 8, 16, Math.PI)), darkSteelMat);
+      carafeHandle.rotation.z = Math.PI * 0.5;
+      carafeHandle.position.set(-0.145, 0.148, 0.0);
+      trayGrp.add(carafeHandle);
 
       const glassOffsets = [[0.06, -0.05], [0.14, 0.03], [0.05, 0.06]];
       for (let g = 0; g < glassOffsets.length; g++) {
@@ -1335,6 +1271,42 @@
       prototypeAnchor.position.set(-0.26, 0.875, 0.14);
       scene.add(prototypeAnchor);
       mountThermolockPrototype();
+
+      // Precision CNC-machined stainless steel hardware gear & bushing samples resting on the walnut table
+      const gearMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0xd0d6de,
+        normalMap: metalPbr.normalMap,
+        normalScale: new THREE.Vector2(0.32, 0.32),
+        roughness: 0.20,
+        metalness: 0.94,
+        envMapIntensity: 1.35
+      }));
+      function addMachinedGear(gx, gz, outerR, height, teeth) {
+        addContactAo(gx, 0.751, gz, outerR * 3.1, outerR * 3.1);
+        const gGrp = new THREE.Group();
+        gGrp.position.set(gx, 0.750 + height * 0.5, gz);
+        const rim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(outerR, outerR, height, 24)), gearMat);
+        rim.castShadow = true;
+        gGrp.add(rim);
+        const bore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(outerR * 0.38, outerR * 0.38, height + 0.002, 16)), darkSteelMat);
+        gGrp.add(bore);
+        const toothGeo = trackGeo(new THREE.BoxGeometry(outerR * 0.18, height * 0.92, outerR * 0.24));
+        for (let t = 0; t < teeth; t++) {
+          const ang = (t / teeth) * Math.PI * 2;
+          const tooth = new THREE.Mesh(toothGeo, gearMat);
+          tooth.position.set(Math.sin(ang) * (outerR + outerR * 0.08), 0, Math.cos(ang) * (outerR + outerR * 0.08));
+          tooth.rotation.y = ang;
+          gGrp.add(tooth);
+        }
+        scene.add(gGrp);
+      }
+      addMachinedGear(0.14, 0.12, 0.056, 0.022, 14);
+      addMachinedGear(0.24, 0.22, 0.038, 0.018, 12);
+      addContactAo(-0.62, 0.751, 0.22, 0.16, 0.16);
+      const bushing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.034, 0.034, 0.058, 22)), gearMat);
+      bushing.position.set(-0.62, 0.779, 0.22);
+      bushing.castShadow = true;
+      scene.add(bushing);
 
       // 10. Sculpted Executive Pebble-Grain Leather & Chrome Conference Chairs behind the table
       const chairLeatherMat = trackMat(new THREE.MeshPhysicalMaterial({
@@ -2034,20 +2006,20 @@
       const hemi = new THREE.HemisphereLight(0x88a8d8, 0x16100b, 0.24);
       scene.add(hemi);
 
-      // Low-angle golden Detroit morning sunlight raking diagonally through the curtain wall (2048x2048 soft shadows)
-      const dirSun = new THREE.DirectionalLight(0xffb868, 2.25);
-      dirSun.position.set(6.4, 3.4, -7.8);
+      // Clean architectural Detroit daylight raking diagonally through curtain wall (bias tuned for ZERO floor shadow acne!)
+      const dirSun = new THREE.DirectionalLight(0xffcf92, 2.20);
+      dirSun.position.set(5.8, 5.6, -7.2);
       dirSun.castShadow = true;
       dirSun.shadow.mapSize.width = 2048;
       dirSun.shadow.mapSize.height = 2048;
       dirSun.shadow.camera.near = 1.0;
       dirSun.shadow.camera.far = 20.0;
-      dirSun.shadow.camera.left = -3.8;
-      dirSun.shadow.camera.right = 3.8;
-      dirSun.shadow.camera.top = 3.4;
-      dirSun.shadow.camera.bottom = -1.6;
-      dirSun.shadow.bias = -0.0004;
-      dirSun.shadow.normalBias = 0.02;
+      dirSun.shadow.camera.left = -4.2;
+      dirSun.shadow.camera.right = 4.2;
+      dirSun.shadow.camera.top = 3.6;
+      dirSun.shadow.camera.bottom = -1.8;
+      dirSun.shadow.bias = -0.0014;
+      dirSun.shadow.normalBias = 0.065;
       sunsetDirLight = dirSun;
       scene.add(dirSun);
 
@@ -2256,20 +2228,20 @@
           a.head.rotation.z = headRoll;
         }
 
-        // Expressive asynchronous seated shoulder breathing & natural hands resting low across walnut table/portfolios
+        // Subtle natural seated shoulder breathing & hands resting cleanly ON the walnut tabletop (ZERO table clipping!)
         const eager = isTermSheet || conviction >= ACT2.CONVICTION_TERM_SHEET_MIN;
         const g1 = Math.sin(elapsed * 1.15 + a.phase) * Math.sin(elapsed * 0.42 + a.phase * 1.6);
         const g2 = Math.cos(elapsed * 1.05 + a.phase * 0.8) * Math.sin(elapsed * 0.37 + a.phase);
         if (a.armL) {
-          a.armL.rotation.x = (eager ? 0.06 : isLow ? 0.22 : 0.14) + g1 * 0.04;
-          a.armL.rotation.z = 0.015 + breath * 0.014;
+          a.armL.rotation.x = (eager ? -0.025 : isLow ? 0.018 : 0.0) + g1 * 0.018;
+          a.armL.rotation.z = 0.012 + breath * 0.010;
         }
         if (a.armR) {
-          a.armR.rotation.x = (eager ? 0.04 : isLow ? 0.22 : 0.12) + g2 * 0.04;
-          a.armR.rotation.z = -0.015 - breath * 0.014;
+          a.armR.rotation.x = (eager ? -0.030 : isLow ? 0.018 : 0.0) + g2 * 0.018;
+          a.armR.rotation.z = -0.012 - breath * 0.010;
         }
-        if (a.forearmL) a.forearmL.rotation.x = (eager ? 0.05 : 0.16) + g1 * 0.05;
-        if (a.forearmR) a.forearmR.rotation.x = (eager ? 0.04 : 0.14) + g2 * 0.05;
+        if (a.forearmL) a.forearmL.rotation.x = (eager ? -0.020 : 0.0) + g1 * 0.018;
+        if (a.forearmR) a.forearmR.rotation.x = (eager ? -0.022 : 0.0) + g2 * 0.018;
       }
 
       if (pitchComposer) pitchComposer.render();
