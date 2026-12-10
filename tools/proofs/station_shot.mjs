@@ -18,6 +18,6 @@ for (const mode of (modes || "dyno").split(",")) {
   await page.evaluate((m) => window.__EPIPHANY__.setCameraMode(m), mode);
   for (let i = 0; i < 60; i++) await page.screenshot({ timeout: 90000 });
   await page.screenshot({ path: `${out}_${mode}.png`, timeout: 90000 });
-  console.log(mode, JSON.stringify(await page.evaluate(() => { const s = window.__epiphanyLookdev || {}; return { focus: s.focusDistance, aperture: s.apertureRange, autoFocus: s.autoFocus }; })));
+  console.log(mode, JSON.stringify(await page.evaluate(() => { const s = window.__epiphanyLookdev || {}; return { focus: s.focusDistance, aperture: s.apertureRange, autoFocus: s.autoFocus, closeFocusBlur: s.closeFocusBlur }; })));
 }
 await browser.close();

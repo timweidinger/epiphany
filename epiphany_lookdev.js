@@ -1852,7 +1852,8 @@
         uApertureRange: { value: 1.2 },
         uMaxBlur: { value: 0.90 },
         uMaxRadiusPx: { value: 5.2 },
-        uNearScale: { value: 0.50 }
+        uNearScale: { value: 0.50 },
+        uCloseFocus: { value: 0.0 }
       },
       vertexShader: FULLSCREEN_VERTEX,
       fragmentShader: [
@@ -1868,6 +1869,7 @@
         "uniform float uMaxBlur;",
         "uniform float uMaxRadiusPx;",
         "uniform float uNearScale;",
+        "uniform float uCloseFocus;",
         "varying vec2 vUv;",
         "float gFocus;",
         "float gNearScale;",
@@ -1878,8 +1880,9 @@
         "float computeCoC(float z) {",
         "  float raw = abs(z - gFocus) / max(z * uApertureRange, 0.001);",
         // A real lens blurs in proportion to 1 / focus distance: close focus (a gauge at half a meter) throws the
-        // background much further out of focus than room-scale focus, which the aperture values were tuned for
-        "  raw *= clamp(1.2 / max(gFocus, 0.05), 1.0, 3.0);",
+        // background much further out of focus than room-scale focus, which the aperture values were tuned for.
+        // Only in stations and close-ups (uCloseFocus): while walking, eyes refocus at once and blur reads as a camera.
+        "  raw *= mix(1.0, clamp(1.2 / max(gFocus, 0.05), 1.0, 3.0), uCloseFocus);",
         "  if (z < gFocus) raw *= gNearScale;",
         "  raw = max(0.0, raw - 0.045);",
         "  return clamp(raw, 0.0, uMaxBlur);",
@@ -2586,6 +2589,7 @@
         pcssInstalled: !!pcssInstalled,
         dofEnabled: !!dofPass.enabled,
         autoFocus: !!(autoFocusOn && focusTargets && dofPass.enabled),
+        closeFocusBlur: dofPass.uniforms.uCloseFocus.value > 0.5,
         bloomEnabled: !!(bloomPass && bloomPass.enabled),
         depthReady: !!depthTarget,
         photoIblLoaded: !!(photoIblHandle && photoIblHandle.isLoaded()),
@@ -2934,6 +2938,8 @@
       setFocus: setFocus,
       setFocusImmediate: setFocusImmediate,
       setAutoFocus: setAutoFocus,
+      // Close-focus blur scaling for stations and close-ups; off while walking
+      setCloseFocusBlur: function (on) { dofPass.uniforms.uCloseFocus.value = on ? 1.0 : 0.0; },
       updateAutoFocus: updateAutoFocus,
       setGradeParams: setGradeParams,
       setEnabled: setEnabled,
