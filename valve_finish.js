@@ -9,9 +9,9 @@
  *  - base color: measured metal reflectance (F0), with faint handling smudges;
  *  - normal map: real fine grooves along UV u (about 0.12 mm pitch at the parts' 23 to 50 mm per UV unit);
  *    the path tracer resolves them into streaked highlights by supersampling;
- *  - roughness map: machined base roughness with handling smudges and a few partial fingerprints;
- *  - mild raster anisotropy across the grooves, standing in for the grooves the mipmaps average away (kept
- *    low because the WebGL path tracer ignores anisotropy and shows only fine grain there).
+ *  - roughness map: machined base roughness with handling smudges and a few partial fingerprints.
+ * No anisotropy: the path tracer ignores it, and in raster its lobe nearly doubled the brightness of the parts
+ * under the bench lamp, so the aluminum and steel glowed white instead of reflecting the room.
  * Materials are flagged photoPbr so the procedural PBR rig leaves them alone.
  */
 (function (root, factory) {
@@ -21,14 +21,20 @@
 })(typeof globalThis !== "undefined" ? globalThis : window, function () {
   "use strict";
 
-  // Linear F0 reflectance, base roughness, anisotropy strength, and finish (turned grooves or sintered pores).
+  // Linear F0 reflectance, base roughness, and finish (turned grooves or sintered pores).
   const FINISHES = Object.freeze({
-    Mat_CNC_6061_Aluminum: { f0: [0.86, 0.87, 0.88], rough: 0.22, aniso: 0.35, finish: "turned" },
-    Mat_316L_Stainless: { f0: [0.62, 0.59, 0.55], rough: 0.24, aniso: 0.35, finish: "turned" },
-    Mat_C36000_Brass: { f0: [0.91, 0.78, 0.42], rough: 0.24, aniso: 0.35, finish: "turned" },
-    Mat_Spring_Steel: { f0: [0.53, 0.51, 0.50], rough: 0.30, aniso: 0.2, finish: "turned" },
-    Mat_Burnished_Copper: { f0: [0.80, 0.52, 0.42], rough: 0.30, aniso: 0.2, finish: "turned" },
-    Mat_SAE841_Bronze: { f0: [0.55, 0.38, 0.24], rough: 0.55, aniso: 0.0, finish: "sintered" }
+    Mat_CNC_6061_Aluminum: { f0: [0.86, 0.87, 0.88], rough: 0.22, finish: "turned" },
+    Mat_316L_Stainless: { f0: [0.62, 0.59, 0.55], rough: 0.24, finish: "turned" },
+    Mat_C36000_Brass: { f0: [0.91, 0.78, 0.42], rough: 0.24, finish: "turned" },
+    Mat_Spring_Steel: { f0: [0.53, 0.51, 0.50], rough: 0.30, finish: "turned" },
+    Mat_Burnished_Copper: { f0: [0.80, 0.52, 0.42], rough: 0.30, finish: "turned" },
+    Mat_SAE841_Bronze: { f0: [0.55, 0.38, 0.24], rough: 0.55, finish: "sintered" }
+  });
+
+  // Parts whose finish differs from their shared material. The housing is Type III hard anodized 6061: the
+  // oxide is a dark gray dielectric (alumina, IOR about 1.65) with a satin sheen, not bare bright metal.
+  const PART_FINISHES = Object.freeze({
+    part_01: { material: "Mat_CNC_6061_Aluminum", albedo: [0.035, 0.034, 0.033], ior: 1.65, rough: 0.30, finish: "turned", normal: 0.5 }
   });
 
   const ROUGH_RANGE = 2.0;
@@ -134,16 +140,19 @@
     return cache;
   }
 
-  function finishFor(mat) {
+  function finishFor(mat, partName) {
     const name = (mat && mat.name) || "";
+    const part = String(partName || "").match(/^part_\d+/);
+    const pf = part && PART_FINISHES[part[0]];
+    if (pf && name.indexOf(pf.material) === 0) return pf;
     for (const k in FINISHES) if (name.indexOf(k) === 0) return FINISHES[k];
     return null;
   }
 
   // Returns the material to use: the same object when it is already physical, otherwise a physical copy
-  // (anisotropy needs MeshPhysicalMaterial). Materials without a known finish are returned unchanged.
-  function apply(THREE, mat) {
-    const f = finishFor(mat);
+  // (the housing's IOR needs MeshPhysicalMaterial). Materials without a known finish are returned unchanged.
+  function apply(THREE, mat, partName) {
+    const f = finishFor(mat, partName);
     if (!f || !mat.isMeshStandardMaterial) return mat;
     let m = mat;
     if (!mat.isMeshPhysicalMaterial) {
@@ -152,18 +161,19 @@
     }
     const tex = sharedTextures(THREE);
     m.map = tex.tintMap;
-    m.color.setRGB(f.f0[0] / 0.985, f.f0[1] / 0.985, f.f0[2] / 0.985);
+    const base = f.albedo || f.f0;
+    m.color.setRGB(base[0] / 0.985, base[1] / 0.985, base[2] / 0.985);
     m.normalMap = f.finish === "turned" ? tex.turnedNormal : tex.sinteredNormal;
-    m.normalScale.set(1, 1);
+    m.normalScale.set(f.normal || 1, f.normal || 1);
     m.roughnessMap = tex.roughMap;
     m.roughness = Math.min(1, f.rough * ROUGH_RANGE);
-    m.metalness = 1;
-    m.anisotropy = f.aniso;
-    m.anisotropyRotation = Math.PI / 2;
+    m.metalness = f.albedo ? 0 : 1;
+    if (f.ior) m.ior = f.ior;
+    m.anisotropy = 0;
     m.userData = Object.assign({}, m.userData, { photoPbr: true, valveFinish: true });
     m.needsUpdate = true;
     return m;
   }
 
-  return { FINISHES: FINISHES, ROUGH_RANGE: ROUGH_RANGE, apply: apply, finishFor: finishFor };
+  return { FINISHES: FINISHES, PART_FINISHES: PART_FINISHES, ROUGH_RANGE: ROUGH_RANGE, apply: apply, finishFor: finishFor };
 });

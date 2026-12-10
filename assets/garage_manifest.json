@@ -38,8 +38,8 @@
     "prop_phone_handset": {
       "pos": [
         1.432,
-        1.56,
-        -2.978
+        1.558,
+        -3.0
       ],
       "role": "Removable phone handset (jiggles/lifts on ring)"
     },
@@ -161,7 +161,7 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 272323,
+  "totalTriangles": 280787,
   "objectCount": 43,
   "objects": {
     "garage_floor": {
@@ -422,7 +422,7 @@
         1.56,
         -3.1
       ],
-      "triangles": 800,
+      "triangles": 7356,
       "materials": 4
     },
     "prop_phone_keypad": {
@@ -437,11 +437,11 @@
     "prop_phone_handset": {
       "positionGltf": [
         1.432,
-        1.56,
-        -2.978
+        1.558,
+        -3.0
       ],
-      "triangles": 212,
-      "materials": 1
+      "triangles": 2120,
+      "materials": 2
     },
     "prop_car": {
       "positionGltf": [
