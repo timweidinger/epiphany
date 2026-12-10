@@ -3095,6 +3095,32 @@
     return mat;
   }
 
+  // three-gpu-pathtracer copies each unique texture (image source and color space) into one 2D texture array whose
+  // layers all have one size. Browsers (ANGLE) refuse a single allocation over 1 GiB, and the path-traced frame then
+  // comes out black, so the layer size shrinks to keep the array within this budget (8-bit RGBA, no mipmaps).
+  const PT_TEXTURE_ARRAY_BUDGET_BYTES = 768 * 1048576;
+  function ptTextureLayerSize(layers, budgetBytes) {
+    const fit = Math.sqrt((budgetBytes || PT_TEXTURE_ARRAY_BUDGET_BYTES) / (4 * Math.max(1, layers)));
+    return Math.max(32, Math.min(1024, Math.floor(fit / 32) * 32));
+  }
+  // The layers the path tracer will allocate for this scene, counted with the library's own key.
+  function countPathTracerTextureLayers(scene) {
+    const keys = new Set();
+    scene.traverseVisible(function (obj) {
+      if (!obj.isMesh || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (let i = 0; i < mats.length; i++) {
+        const m = mats[i];
+        if (!m) continue;
+        for (const k in m) {
+          const v = m[k];
+          if (v && v.isTexture) keys.add((v.source ? v.source.uuid : v.uuid) + ":" + v.colorSpace);
+        }
+      }
+    });
+    return keys.size;
+  }
+
   function configureMaterialForPathTracing(THREE, mat) {
     if (!THREE || !mat) return null;
     const nm = (mat.name || "").toLowerCase();
@@ -3644,6 +3670,7 @@
     let lastCamProj = new Float32Array(16);
     let hasCamSnapshot = false;
     let bvhBuildMs = 0;
+    let ptTextureLayers = 0;
     let normalizedVertexColorMeshes = 0;
     let expandedInstancedMeshes = 0;
     let hdrEvRange = 0;
@@ -4172,6 +4199,9 @@
         const useHdrSky = !!(ptDefaults.useHdrSkyBackground && hdrResult && hdrResult.texture);
         scene.background = useHdrSky ? null : new THREE.Color(bgHex);
 
+        ptTextureLayers = countPathTracerTextureLayers(scene);
+        const layerSize = ptTextureLayerSize(ptTextureLayers);
+        pt.textureSize.set(layerSize, layerSize);
         const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
         await withUpstreamPtWarnFilterAsync(function () {
           return pt.setScene(scene, camera);
@@ -4431,6 +4461,8 @@
         denoiseEnabled: denoiseEnabled,
         isMoving: isMoving,
         bvhBuildMs: bvhBuildMs,
+        textureLayers: ptTextureLayers,
+        textureLayerSize: pathTracer && pathTracer.textureSize ? pathTracer.textureSize.x : 0,
         normalizedVertexColorMeshes: normalizedVertexColorMeshes,
         expandedInstancedMeshes: expandedInstancedMeshes,
         hdrEvRange: hdrEvRange,
@@ -4472,6 +4504,8 @@
     normalizeGeometryVertexColors: normalizeGeometryVertexColors,
     expandInstancedMeshForPathTracing: expandInstancedMeshForPathTracing,
     configureMaterialForPathTracing: configureMaterialForPathTracing,
+    ptTextureLayerSize: ptTextureLayerSize,
+    PT_TEXTURE_ARRAY_BUDGET_BYTES: PT_TEXTURE_ARRAY_BUDGET_BYTES,
     applyCleanShadowBias: applyCleanShadowBias,
     installPcssContactShadows: installPcssContactShadows,
     createSsrShader: createSsrShader,
