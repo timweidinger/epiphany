@@ -5154,7 +5154,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
             isFp: function () { return cameraMode === "fp" && state.phase !== "title"; },
             applyTimeOfDay: applyTimeOfDayLighting,
             getState: function () { return state; },
-            setState: function (next) { state = next; saveState(); syncGarageWorld(); }
+            setState: function (next) { state = next; saveState(); syncGarageWorld(); updateHud(); }
           });
           window.EPIPHANY_ACT1.rt = act1rt;
           // While the discovery plays, the later acts' stations offer nothing.
