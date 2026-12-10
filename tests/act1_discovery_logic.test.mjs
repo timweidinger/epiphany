@@ -1,0 +1,207 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const sim = require("../sim.js");
+const world = require("../world_state.js");
+
+// A stand-in for act1_story.js with the same shape: the sim reads only STEP_MAP, canDo, createState and getObjective.
+const STEPS = [
+  { id: "stub_read", needs: [], min: 2 },
+  { id: "engine_on", needs: ["stub_read"], needsFlag: "doorOpen", refuse: "door_down", min: 1, sets: { engineOn: true } },
+  { id: "idle_done", needs: ["engine_on"], min: 10 },
+  { id: "cool_down", needs: ["idle_done"], min: 60 },
+  { id: "walt_order", needs: ["cool_down"], min: 10 },
+  { id: "bushing_done", needs: ["walt_order"], min: 150 },
+  { id: "box_opened", needs: ["walt_order"], min: 5 }
+];
+const STEP_MAP = Object.fromEntries(STEPS.map((x) => [x.id, x]));
+globalThis.EPIPHANY_ACT1_STORY = {
+  STEP_MAP,
+  createState: () => ({ version: 1, done: {}, order: [], flags: { doorOpen: false }, altIdx: {} }),
+  canDo(a, id) {
+    const st = STEP_MAP[id];
+    if (!st) return { ok: false, reason: "unknown_step" };
+    if (a.done[id]) return { ok: false, reason: "already_done" };
+    for (const n of st.needs) if (!a.done[n]) return { ok: false, reason: "needs:" + n };
+    if (st.needsFlag && !a.flags[st.needsFlag]) return { ok: false, reason: st.refuse };
+    return { ok: true };
+  },
+  getObjective: (a) => (STEPS.find((x) => !a.done[x.id]) || { id: "" }).id
+};
+
+function sound(s, label) {
+  assert.deepEqual(world.checkInvariants(s), [], "invariants: " + label);
+  const loaded = sim.loadState(sim.serializeState(s));
+  assert.deepEqual(loaded.repairs, [], "a save loads without repairs: " + label);
+  assert.deepEqual(loaded.state, s, "a save loads back identical: " + label);
+  return s;
+}
+
+function step(s, id) {
+  const r = sim.act1Advance(s, id);
+  assert.ok(r.ok, id + ": " + r.reason);
+  return sound(r.state, id);
+}
+
+function clock(s) {
+  return world.getClock(s).label;
+}
+
+// Saturday to the Thursday delivery, opening the box. bushing: turn the bushing before the parts arrive.
+function toPartsOpened(bushing) {
+  let s = sound(sim.startDiscovery(sim.createInitialState()).state, "start");
+  s = step(s, "stub_read");
+  s = sim.act1SetFlag(s, "doorOpen", true);
+  s = step(s, "engine_on");
+  s = step(s, "idle_done");
+  s = step(s, "cool_down");
+  s = sound(sim.sleepAndWake(s).state, "night 1");
+  s = step(s, "walt_order");
+  s = sound(sim.sleepAndWake(s, { wakeMin: 540 }).state, "night 2");
+  if (bushing) s = step(s, "bushing_done");
+  s = sound(sim.sleepAndWake(s, { until: "parts_delivered" }).state, "the days pass");
+  return step(s, "box_opened");
+}
+
+function toPacked(bushing) {
+  let s = toPartsOpened(bushing);
+  for (let i = 1; i <= 20; i++) s = sim.installPart(s, i, 12.0).state;
+  s = sim.completeDynoNow(sim.mountOnDyno(s).state).state;
+  return sound(sim.packAndShipPrototype(s).state, "packed");
+}
+
+test("The discovery starts Saturday 8:10 AM with no machined parts in the garage", () => {
+  const s = sound(sim.startDiscovery(sim.createInitialState()).state, "start");
+  assert.equal(s.phase, "discovery");
+  assert.equal(clock(s), "Saturday | 8:10 AM");
+  assert.equal(world.getClock(s).dateLabel, "October 18");
+  const w = world.getGarageWorld(s, null);
+  assert.equal(w.parts[1], "not_arrived");
+  assert.equal(w.nextPartGhost, false);
+  assert.equal(w.partsBox, "none");
+  const r = sim.installPart(s, 1);
+  assert.equal(r.ok, false, "no part can be seated before the parts arrive");
+  assert.equal(sim.startDiscovery(s).ok, false, "the story cannot restart over progress");
+});
+
+test("Story steps spend time on the one sim clock and obey their order and world rules", () => {
+  let s = sim.startDiscovery(sim.createInitialState()).state;
+  s = step(s, "stub_read");
+  assert.equal(s.clockMin, sim.DISCOVERY_START_MIN + 2);
+  assert.equal(sim.act1Advance(s, "stub_read").reason, "already_done");
+  assert.equal(sim.act1Advance(s, "idle_done").reason, "needs:engine_on");
+  assert.equal(sim.act1Advance(s, "engine_on").reason, "door_down", "no engine run with the garage door down");
+  s = sim.act1SetFlag(s, "doorOpen", true);
+  s = step(s, "engine_on");
+  assert.equal(s.act1.flags.engineOn, true, "a step's world flags are applied");
+  s = step(s, "idle_done");
+  s = step(s, "cool_down");
+  assert.equal(clock(s), "Saturday | 9:23 AM");
+  assert.equal(s.act1.clockMin, undefined, "the story keeps no clock of its own");
+});
+
+test("Walt's parts arrive Thursday 5:10 PM and are paid on delivery; the bushing takes $120 off", () => {
+  let s = toPartsOpened(false);
+  assert.equal(s.day, 6);
+  assert.equal(sim.getWeekdayName(s.day), "Thursday");
+  assert.equal(s.cash, 2400 - 940);
+  assert.equal(s.phase, "explore_garage");
+  const w = world.getGarageWorld(s, null);
+  assert.equal(w.parts[1], "tray");
+  assert.equal(w.partsBox, "opened");
+  assert.equal(sim.installPart(s, 1, 12).ok, true);
+
+  const b = toPartsOpened(true);
+  assert.equal(b.cash, 2400 - 820);
+});
+
+test("The parts box cannot be opened before it is delivered, and the clock cannot skip a night that is not there", () => {
+  let s = sim.startDiscovery(sim.createInitialState()).state;
+  s = sim.act1SetFlag(s, "doorOpen", true);
+  for (const id of ["stub_read", "engine_on", "idle_done", "cool_down", "walt_order"]) s = sim.act1Advance(s, id).state;
+  assert.equal(sim.act1Advance(s, "box_opened").ok, false);
+  assert.equal(sim.sleepAndWake(s, { until: "meridian_call" }).ok, false, "nothing is on the way to Meridian yet");
+  const atDelivery = sim.sleepAndWake(s, { until: "parts_delivered" }).state;
+  assert.equal(world.getGarageWorld(atDelivery, null).partsBox, "threshold");
+  assert.equal(clock(atDelivery), "Thursday | 5:10 PM");
+});
+
+test("Packed Thursday night: picked up Friday, delivered Monday, Meridian calls Tuesday 6:40 AM, Act 1 ends at $1,396", () => {
+  let s = toPacked(false);
+  assert.equal(s.cash, 1396);
+  const sh = s.shipments.find((x) => x.kind === "prototype");
+  assert.equal(sim.getWeekdayName(sh.pickupDay), "Friday");
+  assert.equal(sim.getWeekdayName(sh.arriveDay), "Monday");
+  let w = world.getGarageWorld(s, null);
+  assert.equal(w.shipBox, "sealed", "the box waits in the garage until the courier comes");
+
+  s = sound(sim.sleepAndWake(s, { until: "meridian_call" }).state, "until the call");
+  assert.equal(s.day, 11);
+  assert.equal(clock(s), "Tuesday | 6:40 AM");
+  assert.equal(s.phase, "morning_ringing");
+  w = world.getGarageWorld(s, null);
+  assert.equal(w.shipBox, "gone");
+  assert.equal(w.phoneRinging, true);
+  assert.equal(s.cash, 1396, "nothing else was charged over the five days");
+
+  s = sim.answerPhone(s).state;
+  s = sound(sim.acceptPilotPO(s).state, "signed");
+  assert.equal(s.phase, "act1_complete");
+  const card = world.getAct1Summary(s);
+  const row = (label) => card.rows.find((r) => r.label === label).value;
+  assert.equal(row("Cash"), "$1,396 after $940 machined parts and $64 overnight shipping");
+  assert.equal(row("Shipped"), "Picked up Friday, delivered to Meridian Auto in Detroit Monday");
+  assert.equal(row("Time taken"), "10 days, Saturday to Tuesday");
+  assert.match(row("Order signed"), /^Tuesday, 6:50 AM/);
+  assert.equal(card.closingLine, "Twelve units. It wasn't much. It was the first order you ever had.");
+});
+
+test("Sleeping night by night gives the same world as one long sleep", () => {
+  const packed = toPacked(false);
+  const long = sim.sleepAndWake(packed, { until: "meridian_call" }).state;
+  let s = packed;
+  const seen = [];
+  while (s.day < 10) {
+    s = sound(sim.sleepAndWake(s).state, "night " + s.day);
+    seen.push(sim.getWeekdayName(s.day) + " " + world.getGarageWorld(s, null).shipBox + " " + s.phase);
+  }
+  assert.deepEqual(seen, [
+    "Friday sealed sleep_ready",
+    "Saturday gone awaiting_call",
+    "Sunday gone awaiting_call",
+    "Monday gone awaiting_call"
+  ], "the box is still in the garage Friday morning and gone after Friday's pickup");
+  s = sim.sleepAndWake(s, { until: "meridian_call" }).state;
+  assert.deepEqual(s, long);
+});
+
+test("Old saves load safely: a pre-discovery save stays on the old story, a damaged discovery save is repaired", () => {
+  const legacy = sim.startAct1(sim.createInitialState());
+  const l = sim.loadState(sim.serializeState(legacy));
+  assert.equal(l.state.act1, undefined);
+  assert.equal(sim.installPart(l.state, 1, 12).ok, true, "the old story still assembles at once");
+
+  // Parts seated while the save says the box was never opened: progress wins.
+  const bad = JSON.parse(sim.serializeState(toPartsOpened(false)));
+  for (let i = 1; i <= 5; i++) bad.installedParts.push(i);
+  bad.installedParts = [1, 2, 3, 4, 5];
+  bad.act1.done = { stub_read: true };
+  bad.act1.order = ["stub_read"];
+  const r = sim.loadState(JSON.stringify(bad));
+  assert.ok(r.repairs.length > 0);
+  assert.equal(r.state.act1.done.box_opened, true);
+  assert.equal(r.state.act1.done.walt_order, true, "opening the box implies the order");
+  assert.deepEqual(world.checkInvariants(r.state), []);
+
+  // A packed save whose waybill is lost is rebooked from the rules.
+  const lost = JSON.parse(sim.serializeState(toPacked(false)));
+  const p = lost.shipments.find((x) => x.kind === "prototype");
+  delete p.pickupDay;
+  delete p.arriveMin;
+  const r2 = sim.loadState(JSON.stringify(lost));
+  const p2 = r2.state.shipments.find((x) => x.kind === "prototype");
+  assert.equal(sim.getWeekdayName(p2.pickupDay), "Friday");
+  assert.deepEqual(world.checkInvariants(r2.state), []);
+});

@@ -39,11 +39,16 @@
     // After the prototype leaves, the bench shows a production unit only while one is in stock.
     const stockUnitOnBench = !inGarage && atBench && state.finishedUnits > 0;
 
-    // A part is either loose in its tray slot or seated in the valve (which is wherever valveAt says).
+    // A part is either loose in its tray slot or seated in the valve (which is wherever valveAt says). In the
+    // discovery story the machined parts do not exist in the garage until the delivered box is opened.
+    const discovery = !!state.act1;
+    const boxOpened = discovery && !!(state.act1.done && state.act1.done[SIM.ACT1_STEP_BOX_OPENED]);
+    const partsHere = !discovery || boxOpened;
     const parts = {};
     for (let i = 1; i <= total; i++) {
-      parts[i] = i <= installed ? "assembly" : "tray";
+      parts[i] = i <= installed ? "assembly" : (partsHere ? "tray" : "not_arrived");
     }
+    const partsOrder = discovery ? (state.shipments || []).find(function (x) { return x.kind === "machined_parts"; }) : null;
 
     const boxGone = stage === "in_transit" || stage === "delivered";
     return {
@@ -55,7 +60,9 @@
       boxValve: valveAt === "box",
       shipBox: boxGone ? "gone" : (stage === "packed" ? "sealed" : "open"),
       courierReceipt: boxGone,
-      nextPartGhost: inGarage && installed < total,
+      nextPartGhost: partsHere && inGarage && installed < total,
+      // The supplier's box: "none" until delivered, "threshold" where the driver left it, "opened" on the bench.
+      partsBox: !partsOrder || partsOrder.status !== "delivered" ? "none" : (boxOpened ? "opened" : "threshold"),
       phoneRinging: state.phase === "morning_ringing",
       phoneOffHook: state.phase === "phone_call",
       daylight: state.timeOfDay !== "night",
@@ -69,13 +76,17 @@
     const clockMin = typeof state.clockMin === "number" ? state.clockMin : SIM.DAY_START_MIN;
     const tod = SIM.timeOfDayFromClock(clockMin);
     const time = SIM.formatClock(clockMin);
+    const date = SIM.getCalendarDate(state.day);
     return {
       day: state.day,
+      weekday: date.weekday,
+      dateLabel: date.label,
       clockMin: clockMin,
       timeOfDay: tod,
       timeOfDayLabel: tod === "morning" ? "Morning" : tod === "day" ? "Afternoon" : "Night",
       timeLabel: time,
-      label: "Day " + state.day + " | " + time
+      // The discovery story runs on a real week; the older Act 1 counts days.
+      label: (state.act1 ? date.weekday : "Day " + state.day) + " | " + time
     };
   }
 
@@ -120,6 +131,9 @@
     for (let i = 0; i < ships.length; i++) {
       const sh = ships[i];
       if (sh.status === "delivered" && sh.arriveDay !== state.day) continue;
+      const SIM = getSim();
+      const timed = Number.isFinite(sh.arriveMin);
+      const when = function (d, m) { return SIM.getWeekdayName(d) + " " + SIM.formatClock(m); };
       out.push({
         id: sh.id,
         kind: sh.kind,
@@ -128,11 +142,17 @@
         status: sh.status,
         departDay: sh.departDay,
         arriveDay: sh.arriveDay,
-        text: sh.status === "awaiting_pickup"
-          ? "Packed. The courier collects it tonight; it arrives tomorrow morning."
-          : sh.status === "in_transit"
-            ? "On the truck. Arrives the morning of Day " + sh.arriveDay + "."
-            : "Delivered this morning."
+        text: timed
+          ? (sh.status === "awaiting_pickup"
+            ? "Packed. Courier pickup " + when(sh.pickupDay, sh.pickupMin) + "; delivery " + when(sh.arriveDay, sh.arriveMin) + "."
+            : sh.status === "in_transit"
+              ? "On the way. Arrives " + when(sh.arriveDay, sh.arriveMin) + "."
+              : "Delivered " + when(sh.arriveDay, sh.arriveMin) + ".")
+          : sh.status === "awaiting_pickup"
+            ? "Packed. The courier collects it tonight; it arrives tomorrow morning."
+            : sh.status === "in_transit"
+              ? "On the truck. Arrives the morning of Day " + sh.arriveDay + "."
+              : "Delivered this morning."
       });
     }
     return out;
@@ -151,8 +171,18 @@
     if (p === "act1_complete") {
       return { text: "Act 1 complete: Meridian Auto signed the 12-unit pilot order. The garage is yours to keep tinkering in.", action: "ending" };
     }
+    if (p === "discovery") {
+      const story = root.EPIPHANY_ACT1_STORY;
+      return { text: story && state.act1 ? story.getObjective(state.act1) : "", action: "story" };
+    }
+    if (p === "awaiting_call") {
+      return { text: "The prototype is with Meridian Auto. Wait for their call.", action: "sleep" };
+    }
     if (p === "morning_ringing" || p === "phone_call") {
       return { text: "The cream wall phone is ringing! Answer the call from Meridian Auto (Detroit).", action: "phone" };
+    }
+    if (stage === "packed" && state.act1) {
+      return { text: "The box is packed for Meridian. Get some sleep.", action: "sleep" };
     }
     if (stage === "packed") {
       return { text: "Box taped and labeled. Walk to the East house door and sleep: the courier collects it overnight.", action: "sleep" };
@@ -171,6 +201,7 @@
     const SIM = getSim();
     const c = state.activeContract;
     if (c) return { label: "Units shipped", done: c.shipped, total: c.qty };
+    if (state.phase === "discovery") return null;
     if (state.phase !== "manufacturing" && state.installedParts.length < SIM.BOM_PARTS.length) {
       return { label: "Parts seated", done: state.installedParts.length, total: SIM.BOM_PARTS.length };
     }
@@ -248,6 +279,7 @@
     if (!o) return null;
     const d = state.dyno;
     const torques = Object.keys(state.torqueResults || {}).map(function (k) { return state.torqueResults[k].toFixed(1) + " Nm"; });
+    if (state.act1) return getDiscoverySummary(state, o, torques);
     return {
       title: "Act 1 Complete",
       subtitle: "The Garage Prototype",
@@ -258,6 +290,33 @@
         { label: "Shipped", value: "Sealed, collected overnight, delivered to Meridian Auto in Detroit" },
         { label: "Order signed", value: "Day " + o.signedDay + ", " + getSim().formatClock(o.signedClockMin) + ": " + o.qty + " pilot units at $" + o.unitPrice + " each ($" + (o.qty * o.unitPrice).toLocaleString("en-US") + ")" },
         { label: "Time taken", value: o.signedDay === 2 ? "One night and a morning" : (o.signedDay - 1) + " nights" }
+      ],
+      nextCard: "Act 2 is in production."
+    };
+  }
+
+  // The ending card for the discovery story: from a leak on Saturday to a purchase order eleven days later.
+  function getDiscoverySummary(state, o, torques) {
+    const SIM = getSim();
+    const d = state.dyno;
+    const proto = (state.shipments || []).find(function (x) { return x.kind === "prototype"; });
+    const parts = (state.shipments || []).find(function (x) { return x.kind === "machined_parts"; });
+    const usd = function (v) { return "$" + Math.round(v).toLocaleString("en-US"); };
+    const spent = [];
+    if (parts && parts.paidUsd) spent.push(usd(parts.paidUsd) + " machined parts");
+    if (proto) spent.push(usd(SIM.COURIER_OVERNIGHT_USD) + " overnight shipping");
+    const days = o.signedDay - 1;
+    return {
+      title: "Act 1 Complete",
+      subtitle: "The Discovery",
+      closingLine: "Twelve units. It wasn't much. It was the first order you ever had.",
+      rows: [
+        { label: "Built", value: state.installedParts.length + " of " + SIM.BOM_PARTS.length + " parts seated by hand" + (torques.length ? ", flange bolts at " + torques.join(", ") : "") },
+        { label: "Dyno result", value: "Opened at 82 C, " + Number(d.strokeMm).toFixed(1) + " mm stroke, " + Number(d.leakSccm).toFixed(1) + " sccm leak" },
+        { label: "Shipped", value: proto ? "Picked up " + SIM.getWeekdayName(proto.pickupDay) + ", delivered to Meridian Auto in Detroit " + SIM.getWeekdayName(proto.arriveDay) : "Delivered to Meridian Auto in Detroit" },
+        { label: "Order signed", value: SIM.getWeekdayName(o.signedDay) + ", " + SIM.formatClock(o.signedClockMin) + ": " + o.qty + " pilot units at $" + o.unitPrice + " each ($" + (o.qty * o.unitPrice).toLocaleString("en-US") + ")" },
+        { label: "Cash", value: usd(state.cash) + (spent.length ? " after " + spent.join(" and ") : "") },
+        { label: "Time taken", value: days + (days === 1 ? " day" : " days") + ", " + SIM.getWeekdayName(1) + " to " + SIM.getWeekdayName(o.signedDay) }
       ],
       nextCard: "Act 2 is in production."
     };
@@ -283,6 +342,17 @@
     if (rank >= 5 && !s.shippedPrototype) bad.push("The phone rang before the prototype shipped.");
     if (rank < 4 && s.packedPrototype) bad.push("Prototype is packed but the phase says it is not.");
     if (rank === 4 && s.shippedPrototype) bad.push("Prototype left the garage before the founder slept.");
+    if (s.phase === "awaiting_call" && !s.shippedPrototype) bad.push("Waiting for the call while the prototype is still in the garage.");
+    if (s.phase === "discovery" && !s.act1) bad.push("Discovery phase without discovery progress.");
+    if (s.act1) {
+      const opened = !!(s.act1.done && s.act1.done[SIM.ACT1_STEP_BOX_OPENED]);
+      if (n > 0 && !opened) bad.push("Parts were seated before the machined parts arrived.");
+      if (s.phase === "discovery" && opened) bad.push("Still in discovery after the parts box was opened.");
+      const po = (s.shipments || []).filter(function (x) { return x.kind === "machined_parts"; });
+      const ordered = !!(s.act1.done && s.act1.done[SIM.ACT1_STEP_ORDER_PARTS]);
+      if (po.length !== (ordered ? 1 : 0)) bad.push("The machined parts must have exactly one order record once ordered, none before.");
+      if (opened && po.length && po[0].status !== "delivered") bad.push("The parts box is open but the parts were never delivered.");
+    }
 
     const protoShips = (s.shipments || []).filter(function (x) { return x.kind === "prototype"; });
     if (protoShips.length !== (s.packedPrototype ? 1 : 0)) bad.push("Prototype must have exactly one shipment record once packed, none before.");
@@ -294,7 +364,11 @@
     (s.shipments || []).forEach(function (x) {
       if (ids[x.id]) bad.push("Duplicate shipment id " + x.id + ".");
       ids[x.id] = true;
-      if (x.status === "in_transit" && !(x.arriveDay > s.day)) bad.push("Shipment " + x.id + " is overdue but not delivered.");
+      const nowAt = (s.day - 1) * 1440 + s.clockMin;
+      if (Number.isFinite(x.arriveMin)) {
+        if (x.status !== "delivered" && nowAt >= (x.arriveDay - 1) * 1440 + x.arriveMin) bad.push("Shipment " + x.id + " is overdue but not delivered.");
+        if (x.status === "awaiting_pickup" && nowAt >= (x.pickupDay - 1) * 1440 + x.pickupMin) bad.push("Shipment " + x.id + " missed its pickup.");
+      } else if (x.status === "in_transit" && !(x.arriveDay > s.day)) bad.push("Shipment " + x.id + " is overdue but not delivered.");
     });
 
     const w = getGarageWorld(s, null);
