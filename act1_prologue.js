@@ -430,7 +430,11 @@
         // sitIn needs open floor at the standing spot: a strip along the road stands in for the lot's walk map.
         const sp = wp("car_stand_fl"), RC = window.EPIPHANY_FP.roomCollision;
         FP().setSpace({ collision: RC(Math.min(sp.x, end.x) - 4, sp.z - 4, Math.max(sp.x, end.x) + 4, sp.z + 4), spawn: { x: sp.x, z: sp.z, yaw: 0, pitch: 0 } });
-        if (!FP().sitIn(seat, stand, { instant: true, exitKeys: false, follow: true })) console.error("[prologue] could not seat the player for the drive");
+        // car_seat_eye_fl sits low and close to the A-pillar: the dash hides the hood and the pillar fills the left
+        // third. Until epi-garage moves the node, the eye rides 5 cm up, right and back of it, tipped 5 degrees down.
+        const visors = node("car_sun_visors"); if (visors) visors.visible = false; // modeled folded down; they hide the road
+        const eye = new THREE.Object3D(); eye.position.set(0.05, 0.05, 0.05); eye.rotation.x = -0.087; seat.add(eye);
+        if (!FP().sitIn(eye, stand, { instant: true, exitKeys: false, follow: true })) console.error("[prologue] could not seat the player for the drive");
         const emitter = node("car_steam_emitter");
         if (emitter && window.EPIPHANY_CAR_STEAM) {
           steam = window.EPIPHANY_CAR_STEAM.createCarSteam(THREE, { emitter: emitter });
@@ -557,6 +561,32 @@
     window.__EPIPHANY__ = window.__EPIPHANY__ || {};
     window.__EPIPHANY__.prologue = {
       view: view,
+      // Moves the state forward to a later phase (as a save made there would load) and enters it as a resume.
+      jumpTo: function (id) {
+        let st = ctx.getState();
+        while (st.prologue.phase !== id) {
+          const r = SIM.prologueAdvance(st, st.prologue.phase);
+          if (!r.ok || r.handedOff) return "no_phase";
+          st = r.state;
+        }
+        if (ctx.audio && ctx.audio.clearVoiceQueue) ctx.audio.clearVoiceQueue(true);
+        if (FP().isFocused()) FP().exitFocus();
+        ctx.setState(st); gen++;
+        Object.keys(local).forEach(function (k) { delete local[k]; });
+        enterPhase(id, true);
+        return "ok";
+      },
+      // World position and effective visibility of named nodes in the current space, for proofs.
+      inspect: function (names) {
+        const out = {};
+        names.forEach(function (n) {
+          const o = node(n); if (!o) { out[n] = null; return; }
+          let vis = true; for (let x = o; x; x = x.parent) if (!x.visible) vis = false;
+          const v = wp(n); out[n] = { vis: vis, p: [v.x, v.y, v.z].map(function (q) { return Math.round(q * 1000) / 1000; }) };
+        });
+        const c = ctx.camera; out.camera = { p: [c.position.x, c.position.y, c.position.z].map(function (q) { return Math.round(q * 1000) / 1000; }), fov: c.fov, near: c.near };
+        return out;
+      },
       // Runs what E runs on that anchor, through the same gates: "ok", "not_available" or "no_item".
       interact: function (anchor) { const it = anchorItems[anchor]; if (!it) return "no_item"; if (!it.when()) return "not_available"; it.action(); return "ok"; },
       // Stands the player in a zone (or at any node, offset by dx, dz), facing along their current yaw.
