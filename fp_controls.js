@@ -1,0 +1,781 @@
+/* Epiphany: first-person controller for the Act 1 garage.
+ * Walking with collision, mouse look, crouch, lean, and the usable target under the crosshair.
+ * The navigation map and the controller math are pure and run in Node for unit tests.
+ * The browser parts (pointer lock, keys, touch, raycasts) take THREE and DOM objects as arguments.
+ * Collision data comes from assets/garage_collision.json, which tools/build_collision.mjs derives from garage.glb.
+ * UMD compatible for both Browser and Node unit tests.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  root.EPIPHANY_FP = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const TUNING = {
+    bodyRadius: 0.25,     // m, half the shoulder width of a 5 ft 10 in man
+    headRadius: 0.14,     // m, keeps the near plane out of anything the head leans toward
+    eyeStand: 1.66,       // m, eye height of a 5 ft 10 in man in work boots
+    eyeCrouch: 1.0,
+    walkSpeed: 1.4,       // m/s, ordinary indoor walk
+    carefulSpeed: 0.9,    // m/s, pace within reach of the workbench
+    carefulNear: 0.45,    // m from the bench footprint: fully careful
+    carefulFar: 1.1,      // m from the bench footprint: full walk speed again
+    crouchSpeed: 0.7,
+    backpedal: 0.8,       // backward speed as a share of forward speed
+    accelTau: 0.12,       // s, time constant to reach walking speed
+    stopTau: 0.09,        // s, time constant to stop
+    crouchTau: 0.1,
+    radPerPixel: 0.002,   // look angle per mouse count at sensitivity 1
+    touchLookScale: 2.2,  // a finger drag turns this much more than a mouse count
+    pitchLimit: 1.45,     // rad, about 83 degrees up or down
+    leanForward: 0.26,    // m the head moves forward when looking steeply down (bending at the waist)
+    leanDown: 0.13,
+    leanStartPitch: 0.35, // rad below the horizon where the lean begins
+    leanFullPitch: 1.1,
+    leanTau: 0.12,
+    bobHeight: 0.011,     // m, head dip at each footfall at full walking speed
+    reach: 1.2,           // m from the eye: arm's reach including the lean
+    aimFar: 8,            // m, how far the crosshair ray looks for the focus distance
+    spawn: { x: 0.95, z: 0.35, yaw: 0.32, pitch: -0.1 }
+  };
+
+  // Close looks at the car for story beats, in the car node's own frame (nose toward -z), so they follow the car.
+  // eye and look are local meters; lookAround is how far the player may look away from look, in radians.
+  const CAR_SPOTS = {
+    under_car: { eye: [1.2, 0.12, -0.2], look: [0, 0.1, -0.2], lookAround: 0.7 },   // lying beside the right sill
+    engine_bay: { eye: [0.75, 1.38, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 } // leaning over the right fender
+  };
+
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  function smooth01(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+
+  // ===================== Navigation map =====================
+
+  function unpackField(b64, step) {
+    const bin = atob(b64);
+    const out = new Float32Array(bin.length);
+    for (let i = 0; i < out.length; i++) out[i] = bin.charCodeAt(i) * step;
+    return out;
+  }
+
+  // data: the parsed garage_collision.json, two grids of distances to the nearest blocking surface (body height
+  // and head height). spawn: a point on the open floor; the player can only stand where they can walk from it.
+  function createNav(data, spawn) {
+    const cols = data.cols, rows = data.rows, cell = data.cell, x0 = data.x0, z0 = data.z0, n = cols * rows;
+    const body = unpackField(data.bodyField, data.fieldStep);
+    const head = unpackField(data.headField, data.fieldStep);
+    const cellIndex = function (x, z) {
+      const c = Math.floor((x - x0) / cell), r = Math.floor((z - z0) / cell);
+      return c < 0 || r < 0 || c >= cols || r >= rows ? -1 : r * cols + c;
+    };
+    const flood = function (start, passable) {
+      const seen = new Uint8Array(n), queue = new Int32Array(n);
+      if (start < 0 || !passable(start)) return seen;
+      let head = 0, tail = 0;
+      seen[start] = 1; queue[tail++] = start;
+      while (head < tail) {
+        const i = queue[head++], c = i % cols;
+        if (c > 0 && !seen[i - 1] && passable(i - 1)) { seen[i - 1] = 1; queue[tail++] = i - 1; }
+        if (c < cols - 1 && !seen[i + 1] && passable(i + 1)) { seen[i + 1] = 1; queue[tail++] = i + 1; }
+        if (i >= cols && !seen[i - cols] && passable(i - cols)) { seen[i - cols] = 1; queue[tail++] = i - cols; }
+        if (i < n - cols && !seen[i + cols] && passable(i + cols)) { seen[i + cols] = 1; queue[tail++] = i + cols; }
+      }
+      return seen;
+    };
+
+    // Bilinear sample of a distance grid; anything off the grid is solid.
+    const sample = function (field, x, z) {
+      const fx = (x - x0) / cell - 0.5, fz = (z - z0) / cell - 0.5;
+      const c = Math.floor(fx), r = Math.floor(fz);
+      if (c < 0 || r < 0 || c >= cols - 1 || r >= rows - 1) return 0;
+      const tx = fx - c, tz = fz - r, i = r * cols + c;
+      return (field[i] * (1 - tx) + field[i + 1] * tx) * (1 - tz) + (field[i + cols] * (1 - tx) + field[i + cols + 1] * tx) * tz;
+    };
+    const distance = function (x, z) { return sample(body, x, z); };
+    const headDistance = function (x, z) { return sample(head, x, z); };
+
+    const SLOP = 0.005;
+    let reachRadius = -1, reach = null;
+    // True where a body of this radius can stand and can walk there from the spawn point.
+    const canStand = function (x, z, radius) {
+      if (radius !== reachRadius) {
+        reachRadius = radius;
+        // Cell centers can miss the middle of a passage by half a cell, so the flood allows that much.
+        reach = flood(cellIndex(spawn.x, spawn.z), function (i) { return body[i] >= radius - cell * 0.5; });
+      }
+      const i = cellIndex(x, z);
+      return i >= 0 && reach[i] === 1 && distance(x, z) >= radius - SLOP;
+    };
+
+    // Moves p (x, z, vx, vz) by (dx, dz), sliding along obstacles. Never ends inside one.
+    const move = function (p, dx, dz, radius) {
+      const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.03));
+      const sx = dx / steps, sz = dz / steps, h = cell * 0.5;
+      for (let s = 0; s < steps; s++) {
+        let x = p.x + sx, z = p.z + sz;
+        let d = distance(x, z);
+        for (let it = 0; it < 4 && d < radius; it++) {
+          let gx = distance(x + h, z) - distance(x - h, z), gz = distance(x, z + h) - distance(x, z - h);
+          const gl = Math.hypot(gx, gz);
+          if (gl < 1e-6) break;
+          gx /= gl; gz /= gl;
+          x += gx * (radius - d); z += gz * (radius - d);
+          const vn = p.vx * gx + p.vz * gz;
+          if (vn < 0) { p.vx -= vn * gx; p.vz -= vn * gz; }
+          d = distance(x, z);
+        }
+        if (d < radius - SLOP) { p.vx = 0; p.vz = 0; return; }
+        p.x = x; p.z = z;
+      }
+    };
+
+    return { data: data, cell: cell, distance: distance, headDistance: headDistance, canStand: canStand, move: move };
+  }
+
+  // A plain rectangle of open floor, for when no collision data was built.
+  // Whether a close-up camera position (world meters) is in open air: above the floor and below the rafters,
+  // inside the room, clear of every named object except `into` (the object the spot looks into), and, outside
+  // that object's footprint, clear of every other blocking surface by 5 cm.
+  function spotIsClear(nav, x, y, z, into) {
+    const d = nav.data, fps = d.footprints || {}, room = d.room, m = 0.05;
+    if (!(y > m && y < 1.9)) return false;
+    if (room && (x < room.x[0] + 2 * m || x > room.x[1] - 2 * m || z < room.z[0] + 2 * m || z > room.z[1] - 2 * m)) return false;
+    for (const k in fps) {
+      const f = fps[k];
+      if (k !== into && x > f[0] - m && x < f[2] + m && z > f[1] - m && z < f[3] + m) return false;
+    }
+    const own = fps[into];
+    return !!(own && x >= own[0] && x <= own[2] && z >= own[1] && z <= own[3]) || nav.distance(x, z) >= m;
+  }
+
+  function createBoxNav(minX, minZ, maxX, maxZ) {
+    const cell = 0.1, step = 0.01, pad = 2;
+    const cols = Math.ceil((maxX - minX) / cell) + pad * 2, rows = Math.ceil((maxZ - minZ) / cell) + pad * 2;
+    const x0 = minX - pad * cell, z0 = minZ - pad * cell;
+    let bin = "";
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const x = x0 + (c + 0.5) * cell, z = z0 + (r + 0.5) * cell;
+      bin += String.fromCharCode(clamp(Math.round(Math.min(x - minX, maxX - x, z - minZ, maxZ - z) / step), 0, 255));
+    }
+    const field = btoa(bin);
+    return createNav({ cols: cols, rows: rows, cell: cell, x0: x0, z0: z0, fieldStep: step, bodyField: field, headField: field, footprints: {} },
+      { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 });
+  }
+
+  // ===================== Controller =====================
+
+  // opts: { tuning, onFootstep(speed, crouched, leftFoot) }
+  function createController(nav, opts) {
+    const o = opts || {};
+    const T = Object.assign({}, TUNING, o.tuning);
+    const bench = nav.data.footprints && nav.data.footprints.workbench;
+    const settings = { sensitivity: 1, invertY: false, headBob: true, lookLean: true };
+    const s = { x: T.spawn.x, z: T.spawn.z, vx: 0, vz: 0, yaw: T.spawn.yaw, pitch: T.spawn.pitch, crouching: false, crouch: 0, lean: 0, stride: 0.5, bobGain: 0 };
+    const input = { f: 0, r: 0 };
+    const eye = { x: s.x, y: T.eyeStand, z: s.z };
+    const pose = { x: 0, z: 0, eyeX: 0, eyeY: 0, eyeZ: 0, yaw: 0, pitch: 0, crouch: 0, speed: 0 };
+
+    function look(dxPixels, dyPixels) {
+      const k = T.radPerPixel * settings.sensitivity;
+      s.yaw -= dxPixels * k;
+      while (s.yaw > Math.PI) s.yaw -= 2 * Math.PI;
+      while (s.yaw < -Math.PI) s.yaw += 2 * Math.PI;
+      s.pitch = clamp(s.pitch - dyPixels * k * (settings.invertY ? -1 : 1), -T.pitchLimit, T.pitchLimit);
+    }
+
+    function setMove(forward, right) { input.f = clamp(forward, -1, 1); input.r = clamp(right, -1, 1); }
+
+    function maxSpeed() {
+      let speed = T.walkSpeed;
+      if (bench) {
+        const dx = Math.max(bench[0] - s.x, 0, s.x - bench[2]), dz = Math.max(bench[1] - s.z, 0, s.z - bench[3]);
+        const t = smooth01((Math.hypot(dx, dz) - T.carefulNear) / (T.carefulFar - T.carefulNear));
+        speed = T.carefulSpeed + (T.walkSpeed - T.carefulSpeed) * t;
+      }
+      return speed + (Math.min(speed, T.crouchSpeed) - speed) * s.crouch;
+    }
+
+    // How far the head may lean along (fx, fz) before it meets something at head height.
+    function allowedLean(want, fx, fz) {
+      const N = 6;
+      let prev = nav.headDistance(s.x, s.z);
+      for (let k = 1; k <= N; k++) {
+        const L = want * k / N, d = nav.headDistance(s.x + fx * L, s.z + fz * L);
+        if (d < T.headRadius) return prev <= T.headRadius ? want * (k - 1) / N : want * (k - 1 + (prev - T.headRadius) / (prev - d)) / N;
+        prev = d;
+      }
+      return want;
+    }
+
+    function step(dt) {
+      dt = clamp(dt, 0, 0.25); // a long frame moves the player in real time, but a stalled tab cannot teleport them
+      s.crouch += ((s.crouching ? 1 : 0) - s.crouch) * (1 - Math.exp(-dt / T.crouchTau));
+
+      let f = input.f, r = input.r;
+      const len = Math.hypot(f, r);
+      if (len > 1) { f /= len; r /= len; }
+      const top = maxSpeed() * (f < 0 ? T.backpedal + (1 - T.backpedal) * Math.abs(r) : 1);
+      const sin = Math.sin(s.yaw), cos = Math.cos(s.yaw);
+      const wishX = (-sin * f + cos * r) * top, wishZ = (-cos * f - sin * r) * top;
+      // Exact integral of an exponential approach to the wished velocity, so the path does not depend on frame rate.
+      const tau = len > 0 ? T.accelTau : T.stopTau, decay = Math.exp(-dt / tau);
+      const dx = wishX * dt + (s.vx - wishX) * tau * (1 - decay), dz = wishZ * dt + (s.vz - wishZ) * tau * (1 - decay);
+      s.vx = wishX + (s.vx - wishX) * decay;
+      s.vz = wishZ + (s.vz - wishZ) * decay;
+      if (len === 0 && Math.hypot(s.vx, s.vz) < 0.01) { s.vx = 0; s.vz = 0; }
+      const beforeX = s.x, beforeZ = s.z;
+      nav.move(s, dx, dz, T.bodyRadius);
+      const walked = Math.hypot(s.x - beforeX, s.z - beforeZ);
+      const speed = dt > 0 ? walked / dt : 0;
+
+      // Footfalls and head bob follow the distance actually walked, so a blocked player does not march in place.
+      if (speed < 0.05) {
+        s.stride = 0.5;
+      } else {
+        const strideBefore = Math.floor(s.stride);
+        s.stride += walked / (0.42 + 0.24 * speed);
+        if (Math.floor(s.stride) > strideBefore && o.onFootstep) o.onFootstep(speed, s.crouch > 0.5, Math.floor(s.stride) % 2 === 0);
+      }
+      s.bobGain += (Math.min(1, speed / T.walkSpeed) - s.bobGain) * (1 - Math.exp(-dt / 0.15));
+      const bob = settings.headBob ? -T.bobHeight * s.bobGain * (0.5 + 0.5 * Math.cos(2 * Math.PI * s.stride)) : 0;
+
+      const down = settings.lookLean ? smooth01((-s.pitch - T.leanStartPitch) / (T.leanFullPitch - T.leanStartPitch)) * (1 - s.crouch) : 0;
+      const allowed = allowedLean(T.leanForward * down, -sin, -cos);
+      s.lean = Math.min(allowed, s.lean + (allowed - s.lean) * (1 - Math.exp(-dt / T.leanTau)));
+
+      eye.x = s.x - sin * s.lean;
+      eye.z = s.z - cos * s.lean;
+      eye.y = T.eyeStand + (T.eyeCrouch - T.eyeStand) * s.crouch - s.lean * (T.leanDown / T.leanForward) + bob;
+      pose.speed = speed;
+    }
+
+    function getPose() {
+      pose.x = s.x; pose.z = s.z; pose.eyeX = eye.x; pose.eyeY = eye.y; pose.eyeZ = eye.z;
+      pose.yaw = s.yaw; pose.pitch = s.pitch; pose.crouch = s.crouch;
+      return pose;
+    }
+
+    // Accepts a saved pose. A position that is missing, inside an obstacle or cut off from the floor falls back to spawn.
+    function setPose(p) {
+      const ok = p && Number.isFinite(p.x) && Number.isFinite(p.z) && nav.canStand(p.x, p.z, T.bodyRadius);
+      const src = ok ? p : T.spawn;
+      s.x = src.x; s.z = src.z; s.vx = 0; s.vz = 0;
+      s.yaw = Number.isFinite(src.yaw) ? src.yaw : T.spawn.yaw;
+      s.pitch = clamp(Number.isFinite(src.pitch) ? src.pitch : T.spawn.pitch, -T.pitchLimit, T.pitchLimit);
+      s.crouching = !!(ok && p.crouch);
+      s.crouch = s.crouching ? 1 : 0;
+      s.lean = 0; s.stride = 0.5; s.bobGain = 0;
+      step(0);
+      return ok;
+    }
+
+    function getSavePose() {
+      const r3 = function (v) { return Math.round(v * 1000) / 1000; };
+      return { x: r3(s.x), z: r3(s.z), yaw: r3(s.yaw), pitch: r3(s.pitch), crouch: s.crouching };
+    }
+
+    step(0);
+    return {
+      tuning: T, settings: settings, look: look, setMove: setMove, step: step, getPose: getPose, setPose: setPose, getSavePose: getSavePose,
+      // Points the view at (yaw, pitch), or clamps the current view to within rangeYaw and rangePitch radians of it.
+      setLook: function (yaw, pitch, rangeYaw, rangePitch) {
+        const ry = rangeYaw || 0, rp = rangePitch === undefined ? ry : rangePitch;
+        const dy = Math.atan2(Math.sin(s.yaw - yaw), Math.cos(s.yaw - yaw));
+        s.yaw = yaw + clamp(dy, -ry, ry);
+        s.pitch = clamp(clamp(s.pitch, pitch - rp, pitch + rp), -T.pitchLimit, T.pitchLimit);
+      },
+      setCrouching: function (flag) { s.crouching = !!flag; },
+      isCrouching: function () { return s.crouching; },
+      stop: function () { input.f = 0; input.r = 0; }
+    };
+  }
+
+  // ===================== Crosshair targeting (browser) =====================
+
+  // cfg: { scene, camera, getTargets(), reach, aimFar }
+  // A target is { id, label, mesh: Object3D, live?: [Object3D], hitDistance?(raycaster), action(), reach?, cone?,
+  //               center?: Vector3, enabled?() }.
+  // mesh is the target's anchor: the target exists only while it is shown. Its distance along the crosshair is the
+  // nearest of hitDistance (a prebuilt proxy, used when the prop's meshes were merged into the static shell) and
+  // the meshes under mesh and live. The usable target is the nearest one within reach that nothing else hides.
+  // Small targets may set cone (radians): they also count when the crosshair passes that close to their center.
+  function createTargeting(THREE, cfg) {
+    const ray = new THREE.Ray(), localRay = new THREE.Ray(), inverse = new THREE.Matrix4();
+    const sphere = new THREE.Sphere(), point = new THREE.Vector3(), toCenter = new THREE.Vector3();
+    const raycaster = new THREE.Raycaster(), hits = [];
+    const result = { target: null, distance: Infinity, aimDistance: Infinity };
+    // Work done by the last update, for performance checks: meshes whose bounds the ray met, and how many
+    // triangles were tested one by one because their mesh had no acceleration tree yet.
+    const stats = { meshes: 0, treeCasts: 0, slowCasts: 0, slowTriangles: 0, treesPending: 0 };
+    const SAME_SURFACE = 0.03; // m: a target hit this close to the nearest surface is that surface
+    let bestDistance = 0, wholeScene = false;
+
+    function blocksView(mesh) {
+      // The static shell's depth proxies stand in for the merged meshes they cover.
+      if (mesh.userData.depthProxy) return wholeScene;
+      if (wholeScene && mesh.userData.hasDepthProxy) return false;
+      const m = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      return !!m && m.visible !== false && m.depthWrite !== false && !(m.transparent && m.opacity < 0.2);
+    }
+
+    function castMesh(mesh) {
+      const geo = mesh.geometry;
+      if (!geo.boundingSphere) geo.computeBoundingSphere();
+      sphere.copy(geo.boundingSphere).applyMatrix4(mesh.matrixWorld);
+      if (ray.distanceSqToPoint(sphere.center) > sphere.radius * sphere.radius) return;
+      if (sphere.center.distanceTo(ray.origin) - sphere.radius > bestDistance) return;
+      if (geo.boundsTree && !mesh.isInstancedMesh && !mesh.isSkinnedMesh) {
+        stats.treeCasts++;
+        localRay.copy(ray).applyMatrix4(inverse.copy(mesh.matrixWorld).invert());
+        // A depth proxy is grouped by its source faces' side: a one-sided wall must not block from behind.
+        const side = mesh.userData.depthProxy ? mesh.material.side : THREE.DoubleSide;
+        const hit = geo.boundsTree.raycastFirst(localRay, side);
+        if (!hit) return;
+        const d = point.copy(hit.point).applyMatrix4(mesh.matrixWorld).distanceTo(ray.origin);
+        if (d < bestDistance) bestDistance = d;
+        return;
+      }
+      stats.slowCasts++;
+      stats.slowTriangles += (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
+      hits.length = 0;
+      raycaster.far = bestDistance;
+      mesh.raycast(raycaster, hits);
+      for (let i = 0; i < hits.length; i++) {
+        if (hits[i].distance < bestDistance) bestDistance = hits[i].distance;
+      }
+    }
+
+    function visit(obj) {
+      if (!obj.visible) return;
+      if (obj.isMesh && obj.geometry && blocksView(obj)) { stats.meshes++; castMesh(obj); }
+      const kids = obj.children;
+      for (let i = 0; i < kids.length; i++) visit(kids[i]);
+    }
+
+    function shown(obj) {
+      for (let p = obj; p; p = p.parent) if (!p.visible) return false;
+      return true;
+    }
+
+    // Distance along the crosshair to the nearest surface of a target, or Infinity.
+    function targetDistance(t, limit) {
+      if (!shown(t.mesh)) return Infinity;
+      bestDistance = limit;
+      if (t.hitDistance) bestDistance = Math.min(bestDistance, t.hitDistance(raycaster));
+      visit(t.mesh);
+      if (t.live) for (let i = 0; i < t.live.length; i++) if (shown(t.live[i])) visit(t.live[i]);
+      return bestDistance < limit ? bestDistance : Infinity;
+    }
+
+    function update() {
+      const cam = cfg.camera, targets = cfg.getTargets();
+      cam.getWorldPosition(ray.origin);
+      cam.getWorldDirection(ray.direction);
+      raycaster.ray.copy(ray);
+      raycaster.near = 0;
+      raycaster.far = cfg.aimFar;
+      stats.meshes = stats.treeCasts = stats.slowCasts = stats.slowTriangles = 0;
+      bestDistance = cfg.aimFar;
+      wholeScene = true;
+      visit(cfg.scene);
+      wholeScene = false;
+      const nearest = bestDistance;
+      result.aimDistance = nearest;
+      result.target = null;
+      result.distance = Infinity;
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        if (t.enabled && !t.enabled()) continue;
+        const d = targetDistance(t, Math.min(t.reach || cfg.reach, nearest + SAME_SURFACE, result.distance));
+        if (d < result.distance) { result.target = t; result.distance = d; }
+      }
+      if (result.target) return result;
+      let bestAngle = Infinity;
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        if (!t.cone || (t.enabled && !t.enabled()) || !shown(t.mesh)) continue;
+        if (t.center) toCenter.copy(t.center); else t.mesh.getWorldPosition(toCenter);
+        const dist = toCenter.sub(ray.origin).length();
+        if (dist > (t.reach || cfg.reach) || dist < 1e-4) continue;
+        const angle = Math.acos(clamp(toCenter.dot(ray.direction) / dist, -1, 1));
+        if (angle <= t.cone && angle < bestAngle && nearest >= dist - 0.05) {
+          bestAngle = angle;
+          result.target = t;
+          result.distance = dist;
+        }
+      }
+      return result;
+    }
+
+    // Builds ray acceleration trees for the big static meshes under rootObj, one mesh per idle period.
+    // Until a mesh has its tree, the ray tests its triangles one by one. Returns a promise that resolves when
+    // all of them are built, for a loading screen that wants to wait; opts.sync builds them all at once.
+    function prepare(rootObj, MeshBVH, opts) {
+      if (!MeshBVH) return Promise.resolve();
+      const queue = [];
+      rootObj.traverse(function (obj) {
+        const geo = obj.isMesh && !obj.isInstancedMesh && !obj.isSkinnedMesh && !obj.userData.hasDepthProxy ? obj.geometry : null;
+        if (geo && !geo.boundsTree && geo.attributes.position && geo.attributes.position.count > 300 && queue.indexOf(geo) === -1) queue.push(geo);
+      });
+      const idle = typeof requestIdleCallback === "function" ? requestIdleCallback : function (fn) { return setTimeout(fn, 30); };
+      // Largest first: those are the meshes that cost the most to test triangle by triangle.
+      queue.sort(function (a, b) { return b.attributes.position.count - a.attributes.position.count; });
+      stats.treesPending += queue.length;
+      const build = function (geo) {
+        stats.treesPending--;
+        if (!geo.boundsTree) geo.boundsTree = new MeshBVH(geo, { indirect: true });
+      };
+      if (opts && opts.sync) {
+        while (queue.length) build(queue.shift());
+        return Promise.resolve();
+      }
+      return new Promise(function (resolve) {
+        const next = function () {
+          const geo = queue.shift();
+          if (!geo) { resolve(); return; }
+          build(geo);
+          idle(next);
+        };
+        idle(next);
+      });
+    }
+
+    return { update: update, prepare: prepare, result: result, ray: ray, stats: stats };
+  }
+
+  // ===================== Garage controls (browser) =====================
+
+  const SETTINGS_KEY = "epiphany_fp_settings_v1";
+
+  // cfg: { THREE, MeshBVH, scene, camera, canvas, collision, getTargets(), isActive(), onTarget(target or null),
+  //        onFootstep(speed, crouched, leftFoot), onPause(paused), fallbackBox: [minX, minZ, maxX, maxZ] }
+  // Call update(dt) every frame while the garage is in first-person mode, and setMode(false / true) when a
+  // station view takes the camera away and gives it back.
+  function createGarageControls(cfg) {
+    const THREE = cfg.THREE, canvas = cfg.canvas, camera = cfg.camera, doc = canvas.ownerDocument;
+    const nav = cfg.collision ? createNav(cfg.collision, TUNING.spawn) : createBoxNav.apply(null, cfg.fallbackBox);
+    const ctl = createController(nav, { onFootstep: cfg.onFootstep, tuning: cfg.collision ? null : { spawn: { x: (cfg.fallbackBox[0] + cfg.fallbackBox[2]) / 2, z: (cfg.fallbackBox[1] + cfg.fallbackBox[3]) / 2, yaw: 0.14, pitch: -0.13 } } });
+    const targeting = createTargeting(THREE, { scene: cfg.scene, camera: camera, getTargets: cfg.getTargets, reach: ctl.tuning.reach, aimFar: ctl.tuning.aimFar });
+    const held = { f: 0, b: 0, l: 0, r: 0 };
+    const blendFromPos = new THREE.Vector3(), blendFromQuat = new THREE.Quaternion();
+    const goalPos = new THREE.Vector3(), goalQuat = new THREE.Quaternion(), goalEuler = new THREE.Euler(0, 0, 0, "YXZ");
+    const focusPos = new THREE.Vector3(), focusQuat = new THREE.Quaternion(), focusMatrix = new THREE.Matrix4();
+    const BLEND_SEC = 0.4;
+    let blend = 1, blendSec = BLEND_SEC, focused = false, focusKeepsLook = false;
+    let focusKeepE = false, focusLookAround = 0, focusRangeYaw = 0, focusRangePitch = 0, focusYaw = 0, focusPitch = 0;
+    // Phones and tablets have no pointer to lock: they drag to look from the start.
+    let touchMode = doc.defaultView.matchMedia("(hover: none) and (pointer: coarse)").matches;
+    let active = false, locked = false, lockPending = false, rawLook = true, skipMove = false;
+    let shownTarget = null, sinceAim = 0, lastPoseKey = 0, lastUpdateMs = -1e9;
+    let touchId = null, touchX = 0, touchY = 0, touchMoved = false;
+    // Optional fn(dx, dy) that sees look motion first; returning true keeps it from turning the camera (drags).
+    let lookConsumer = null;
+
+    try {
+      const saved = JSON.parse(storage().getItem(SETTINGS_KEY) || "null");
+      if (saved) applySettings(saved);
+    } catch (_) {}
+
+    function storage() { return doc.defaultView.localStorage; }
+
+    function applySettings(partial) {
+      const st = ctl.settings;
+      if (Number.isFinite(partial.sensitivity)) st.sensitivity = clamp(partial.sensitivity, 0.2, 4);
+      if (typeof partial.invertY === "boolean") st.invertY = partial.invertY;
+      if (typeof partial.headBob === "boolean") st.headBob = partial.headBob;
+      if (typeof partial.lookLean === "boolean") st.lookLean = partial.lookLean;
+    }
+
+    const hint = doc.createElement("div");
+    hint.id = "fpLookHint";
+    hint.textContent = "Click to look around";
+    hint.style.cssText = "position:fixed;left:50%;top:56%;transform:translateX(-50%);z-index:20;pointer-events:none;display:none;" +
+      "font:500 14px/1.2 system-ui,sans-serif;letter-spacing:0.02em;color:rgba(255,255,255,0.86);text-shadow:0 1px 3px rgba(0,0,0,0.9);";
+    doc.body.appendChild(hint);
+
+    function engaged() { return locked || touchMode; }
+
+    // First-person input counts only while update() is being called: other scenes and station views stop calling it.
+    function live() { return active && !focused && performance.now() - lastUpdateMs < 250; }
+
+    function refreshHint() {
+      const free = active && !focused && !engaged();
+      hint.style.display = free ? "block" : "none";
+      doc.body.classList.toggle("fpLookFree", free || (active && focused && !focusKeepsLook));
+      // The player released the mouse (Esc) in first person: the page shows its settings panel and pauses.
+      if (free !== doc.body.classList.contains("fpPaused")) {
+        doc.body.classList.toggle("fpPaused", free);
+        if (cfg.onPause) cfg.onPause(free);
+      }
+    }
+
+    function requestLook() {
+      if (locked || lockPending || touchMode || !canvas.requestPointerLock) return;
+      lockPending = true;
+      let p = null;
+      // Raw input skips the operating system's pointer acceleration, so the same hand motion always turns the same angle.
+      try { p = rawLook ? canvas.requestPointerLock({ unadjustedMovement: true }) : canvas.requestPointerLock(); } catch (_) {}
+      if (p && p.catch) {
+        p.catch(function (err) {
+          lockPending = false;
+          if (!rawLook || !err || err.name !== "NotSupportedError") return;
+          rawLook = false;
+          requestLook();
+        });
+      }
+    }
+
+    function releaseLook() {
+      if (doc.pointerLockElement === canvas) doc.exitPointerLock();
+    }
+
+    function clearHeld() { held.f = held.b = held.l = held.r = 0; ctl.stop(); }
+
+    function syncMove() { ctl.setMove(held.f - held.b, held.r - held.l); }
+
+    function useTarget() {
+      if (!live() || !engaged()) return false;
+      const t = targeting.update().target;
+      if (!t) return false;
+      t.action();
+      return true;
+    }
+
+    doc.addEventListener("pointerlockchange", function () {
+      locked = doc.pointerLockElement === canvas;
+      lockPending = false;
+      // The first motion event after a lock can carry the distance the cursor traveled while it was free.
+      skipMove = locked;
+      if (!locked) clearHeld();
+      if (!locked && focused && focusLookAround > 0) { focused = false; focusLookAround = 0; startBlend(); }
+      refreshHint();
+    });
+    doc.addEventListener("pointerlockerror", function () { lockPending = false; refreshHint(); });
+
+    doc.addEventListener("mousemove", function (e) {
+      if (!locked || !active || (focused && !focusKeepsLook) || performance.now() - lastUpdateMs >= 250) return;
+      if (skipMove) { skipMove = false; return; }
+      if (lookConsumer && lookConsumer(e.movementX, e.movementY)) return;
+      ctl.look(e.movementX, e.movementY);
+    });
+
+    canvas.addEventListener("mousedown", function (e) {
+      if (e.button !== 0 || !live()) return;
+      touchMode = false;
+      if (!locked) requestLook(); else useTarget();
+    });
+
+    doc.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" || !(live() || (focused && focusLookAround > 0 && active))) return;
+      touchMode = true;
+      refreshHint();
+      if (e.target !== canvas || touchId !== null) return;
+      touchId = e.pointerId; touchX = e.clientX; touchY = e.clientY; touchMoved = false;
+    }, true);
+    doc.defaultView.addEventListener("pointermove", function (e) {
+      if (e.pointerId !== touchId) return;
+      const dx = e.clientX - touchX, dy = e.clientY - touchY;
+      if (Math.abs(dx) + Math.abs(dy) > 6) touchMoved = true;
+      if (!touchMoved) return;
+      touchX = e.clientX; touchY = e.clientY;
+      if (!(live() || (focused && focusLookAround > 0 && active)) || (lookConsumer && lookConsumer(dx, dy))) return;
+      ctl.look(dx * ctl.tuning.touchLookScale, dy * ctl.tuning.touchLookScale);
+    });
+    const endTouch = function (e) {
+      if (e.pointerId !== touchId) return;
+      touchId = null;
+      if (!touchMoved && e.type === "pointerup") useTarget();
+    };
+    doc.defaultView.addEventListener("pointerup", endTouch);
+    doc.defaultView.addEventListener("pointercancel", endTouch);
+
+    const KEY_MOVES = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r" };
+    doc.defaultView.addEventListener("keydown", function (e) {
+      if (focused && focusLookAround > 0 && active && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyC" || (e.code === "KeyE" && !focusKeepE))) {
+        e.preventDefault();
+        exitFocus();
+        return;
+      }
+      if (!live() || !engaged() || e.ctrlKey || e.metaKey || e.altKey) return;
+      const dir = KEY_MOVES[e.code];
+      if (dir) { held[dir] = 1; syncMove(); e.preventDefault(); return; }
+      if (e.repeat) return;
+      if (e.code === "KeyE") useTarget();
+      else if (e.code === "KeyC") ctl.setCrouching(!ctl.isCrouching());
+    });
+    doc.defaultView.addEventListener("keyup", function (e) {
+      const dir = KEY_MOVES[e.code];
+      if (dir) { held[dir] = 0; syncMove(); }
+    });
+    doc.defaultView.addEventListener("blur", clearHeld);
+    doc.addEventListener("visibilitychange", clearHeld);
+
+    function startBlend() {
+      blendFromPos.copy(camera.position);
+      blendFromQuat.copy(camera.quaternion);
+      blend = 0;
+    }
+
+    // Tells the controller whether the garage is in first-person mode (false while a station view owns the camera).
+    function setMode(firstPerson) {
+      if (firstPerson) startBlend();
+      else { active = false; clearHeld(); releaseLook(); }
+      refreshHint();
+      // The station view hides the prompt itself, so the next first-person frame must report its target again.
+      shownTarget = null;
+      if (cfg.onTarget) cfg.onTarget(null);
+    }
+
+    // Eases the camera to a close-up pose and holds it. Walking stops; exitFocus() returns to the standing view.
+    // opts.keepLook keeps mouse look and the hidden cursor (for hands-on work); the default frees the cursor.
+    // opts.lookAround (radians, or { yaw, pitch }) lets the player look around from the pose, up to that far from
+    // look; a movement key, C, E or Esc then stands the player back up (kneeling under the car, leaning over the
+    // engine bay). opts.blendSec sets how long the camera takes to ease in, and back out on exit (default 0.4 s).
+    // opts.keepE leaves E to the caller (hold E to turn a screw) instead of standing the player up.
+    function enterFocus(pos, look, opts) {
+      focusPos.copy(pos);
+      focusQuat.setFromRotationMatrix(focusMatrix.lookAt(pos, look, camera.up));
+      focused = true;
+      const around = (opts && opts.lookAround) || 0;
+      focusRangeYaw = typeof around === "number" ? around : around.yaw || 0;
+      focusRangePitch = typeof around === "number" ? around : around.pitch || 0;
+      focusLookAround = Math.max(focusRangeYaw, focusRangePitch);
+      blendSec = opts && opts.blendSec > 0 ? opts.blendSec : BLEND_SEC;
+      focusKeepE = !!(opts && opts.keepE);
+      focusKeepsLook = !!(opts && opts.keepLook) || focusLookAround > 0;
+      if (focusLookAround > 0) {
+        const dx = look.x - pos.x, dy = look.y - pos.y, dz = look.z - pos.z;
+        focusYaw = Math.atan2(-dx, -dz);
+        focusPitch = Math.atan2(dy, Math.hypot(dx, dz));
+        ctl.setLook(focusYaw, focusPitch);
+      }
+      clearHeld();
+      if (!focusKeepsLook) releaseLook();
+      startBlend();
+      refreshHint();
+    }
+
+    function exitFocus() {
+      if (!focused) return;
+      focused = false;
+      focusLookAround = 0;
+      startBlend();
+      requestLook();
+      refreshHint();
+    }
+
+    // Runs one frame. isActive is false while a modal covers the garage. Returns the aim result
+    // { target, distance, aimDistance }; do not keep it.
+    function update(dt, isActive) {
+      if (active !== isActive) {
+        active = isActive;
+        // A modal took the pointer or gave it back. The browser grants the lock again without a click
+        // when the page released it; after the player's own Esc it refuses, and the hint asks for a click.
+        if (!active) { clearHeld(); releaseLook(); } else if (!focused) requestLook();
+        refreshHint();
+      }
+      const nowMs = performance.now();
+      if (nowMs - lastUpdateMs >= 250) startBlend();
+      lastUpdateMs = nowMs;
+      ctl.step(dt);
+      const p = ctl.getPose();
+      if (focused) {
+        goalPos.copy(focusPos);
+        if (focusLookAround > 0) {
+          ctl.setLook(focusYaw, focusPitch, focusRangeYaw, focusRangePitch);
+          goalQuat.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
+        } else goalQuat.copy(focusQuat);
+      } else {
+        goalPos.set(p.eyeX, p.eyeY, p.eyeZ);
+        goalQuat.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
+      }
+      if (blend < 1) {
+        blend = Math.min(1, blend + dt / blendSec);
+        if (blend === 1 && !focused) blendSec = BLEND_SEC;
+        const e = smooth01(blend);
+        camera.position.lerpVectors(blendFromPos, goalPos, e);
+        camera.quaternion.slerpQuaternions(blendFromQuat, goalQuat, e);
+      } else {
+        camera.position.copy(goalPos);
+        camera.quaternion.copy(goalQuat);
+      }
+      camera.updateMatrixWorld();
+
+      // The aim ray runs when the view changed, and a few times a second otherwise for things that move by themselves.
+      const poseKey = p.eyeX * 7 + p.eyeY * 13 + p.eyeZ * 17 + p.yaw * 29 + p.pitch * 31;
+      sinceAim += dt;
+      if (poseKey !== lastPoseKey || sinceAim > 0.2 || blend < 1) {
+        lastPoseKey = poseKey;
+        sinceAim = 0;
+        targeting.update();
+      }
+      const usable = active && !focused && engaged() ? targeting.result.target : null;
+      if (usable !== shownTarget) {
+        shownTarget = usable;
+        if (cfg.onTarget) cfg.onTarget(usable);
+      }
+      return targeting.result;
+    }
+
+    return {
+      nav: nav,
+      update: update,
+      setMode: setMode,
+      requestLook: requestLook,
+      releaseLook: releaseLook,
+      useTarget: useTarget,
+      enterFocus: enterFocus,
+      exitFocus: exitFocus,
+      isFocused: function () { return focused; },
+      isEngaged: engaged,
+      isLocked: function () { return locked; },
+      // { x, z, eyeX, eyeY, eyeZ, yaw, pitch, crouch (0 to 1), speed }; a reused object, do not keep it.
+      getPose: ctl.getPose,
+      // World-space crosshair ray (THREE.Ray, reused) as of the last aim update.
+      getAim: function () { return targeting.ray; },
+      // The usable target under the crosshair, or null.
+      getTarget: function () { return shownTarget; },
+      getSavePose: ctl.getSavePose,
+      // Turns the standing view to (yaw, pitch) and puts the camera there at once (loading-screen warm-up).
+      setLook: function (yaw, pitch) {
+        ctl.setLook(yaw, pitch);
+        const p = ctl.getPose();
+        camera.position.set(p.eyeX, p.eyeY, p.eyeZ);
+        camera.quaternion.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
+        camera.updateMatrixWorld();
+        blend = 1;
+      },
+      setPose: function (pose) { blend = 1; return ctl.setPose(pose); },
+      setMoveKey: function (dir, down) {
+        if (down && focused && focusLookAround > 0) { exitFocus(); return; }
+        held[dir] = down && live() ? 1 : 0;
+        syncMove();
+      },
+      setCrouching: ctl.setCrouching,
+      getSettings: function () { return Object.assign({}, ctl.settings); },
+      setSettings: function (partial) {
+        applySettings(partial || {});
+        try { storage().setItem(SETTINGS_KEY, JSON.stringify(ctl.settings)); } catch (_) {}
+        return Object.assign({}, ctl.settings);
+      },
+      // fn(dx, dy) receives look motion (pointer-lock counts, or touch pixels) before the camera does; it returns
+      // true to consume it. Pass null to give the motion back to the camera.
+      setLookConsumer: function (fn) { lookConsumer = typeof fn === "function" ? fn : null; },
+      // Returns a promise that resolves when the aim ray's trees for rootObj are built; { sync: true } builds them now.
+      prepareOccluders: function (rootObj, opts) { return targeting.prepare(rootObj, cfg.MeshBVH, opts); },
+      aimStats: targeting.stats
+    };
+  }
+
+  return {
+    TUNING: TUNING,
+    CAR_SPOTS: CAR_SPOTS,
+    spotIsClear: spotIsClear,
+    createNav: createNav,
+    createBoxNav: createBoxNav,
+    createController: createController,
+    createTargeting: createTargeting,
+    createGarageControls: createGarageControls
+  };
+});
