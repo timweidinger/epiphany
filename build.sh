@@ -181,13 +181,25 @@ if [ -f pbr_textures_shaders.js ]; then
   PBR_ESBUILD="$(command -v esbuild || true)"
   [ -z "$PBR_ESBUILD" ] && [ -x "/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild" ] && PBR_ESBUILD="/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild"
   [ -z "$PBR_ESBUILD" ] && [ -x "$CACHE_DIR/pkg/node_modules/.bin/esbuild" ] && PBR_ESBUILD="$CACHE_DIR/pkg/node_modules/.bin/esbuild"
-  if [ -n "$PBR_ESBUILD" ]; then
-    "$PBR_ESBUILD" pbr_textures_shaders.js --minify --target=es2020 > dist/.pbr_min.js
-    cat dist/.pbr_min.js <(printf "\n") epiphany_lookdev.js > dist/epiphany_lookdev.js
-    rm -f dist/.pbr_min.js
-  else
-    cat pbr_textures_shaders.js <(printf "\n") epiphany_lookdev.js > dist/epiphany_lookdev.js
-  fi
+  # dist/epiphany_lookdev.js = human shaders + PBR textures and shaders + lookdev, in load order.
+  : > dist/.pbr_min.js
+  for PBR_SRC in epiphany_human_shaders.js pbr_textures_shaders.js; do
+    [ -f "$PBR_SRC" ] || continue
+    if [ -n "$PBR_ESBUILD" ]; then
+      "$PBR_ESBUILD" "$PBR_SRC" --minify --target=es2020 >> dist/.pbr_min.js
+    else
+      # Zero-dependency fallback for runners without esbuild: drop blank lines, indentation and // comment lines.
+      PBR_SRC="$PBR_SRC" python3 -c '
+import os, pathlib
+src = pathlib.Path(os.environ["PBR_SRC"]).read_text(encoding="utf-8")
+keep = [ln.strip() for ln in src.splitlines()]
+print("\n".join(ln for ln in keep if ln and not ln.startswith("//")))
+' >> dist/.pbr_min.js
+    fi
+    printf "\n" >> dist/.pbr_min.js
+  done
+  cat dist/.pbr_min.js epiphany_lookdev.js > dist/epiphany_lookdev.js
+  rm -f dist/.pbr_min.js
 fi
 [ -f factory_3d.js ] && cp factory_3d.js dist/factory_3d.js
 [ -f depot_lot_3d.js ] && cp depot_lot_3d.js dist/depot_lot_3d.js
@@ -235,13 +247,13 @@ open("dist/index.html", "w", encoding="utf-8").write(out)
 '
 
 # Enforce zero em dashes and American English spelling
-if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "EM DASH FOUND" >&2
   exit 1
 fi
 
 BRIT='colour|centre|\bgrey\b|defence|behaviour|favour|armour|travelled|cancelled|organis(e|ing|ation)|realis(e|ing)|analys(e|ing)\b|licence|neighbour|honour'
-if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "BRITISH SPELLING FOUND" >&2
   exit 1
 fi
