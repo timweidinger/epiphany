@@ -5078,7 +5078,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         const fluidPos = (ip.dyno_fluid && ip.dyno_fluid.pos) || [dynoPos[0] - 0.044, dynoPos[1] + 0.106, dynoPos[2] + 0.004];
         eurekaLight.position.set(dynoPos[0], dynoPos[1] + 0.34, dynoPos[2] + 0.14);
         dynoGlowLight.position.set(fluidPos[0], fluidPos[1] + 0.07, fluidPos[2] + 0.03);
-        dynoReplicaHolder.position.set(dynoPos[0] + 0.19, dynoPos[1] + 0.052, dynoPos[2] - 0.06);
+        // The valve under test sits in line with the tee's right port (garage.py: x 0.135..0.287, tee y 0.068, z 0.010)
+        dynoReplicaHolder.position.set(dynoPos[0] + 0.205, dynoPos[1] + 0.063, dynoPos[2] - 0.002);
         if (dynoBubblesMesh) {
           dynoBubblesMesh.position.set(fluidPos[0], fluidPos[1], fluidPos[2]);
           dynoBubblesMesh.visible = true;
@@ -8267,7 +8268,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (lookdevPipeline) {
       const benchView = !customCamOverride && state.phase !== "title" && cameraMode === "workbench";
       lookdevPipeline.setAutoFocus(
-        !customCamOverride && state.phase !== "title" && (cameraMode === "fp" || benchView),
+        // At the dyno the player can turn the head about the station view, so focus samples the turned view's center
+        !customCamOverride && state.phase !== "title" && (cameraMode === "fp" || cameraMode === "dyno" || benchView),
         benchView ? benchFocusUv : null,
         benchView ? 0.18 : 0.07
       );
