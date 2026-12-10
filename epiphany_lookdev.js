@@ -1766,11 +1766,56 @@
     };
   }
 
+  // Autofocus: one pixel holding the smoothed focus (in diopters, 1/m) taken from the depth under the crosshair
+  function createCenterFocusShader(THREE) {
+    return {
+      uniforms: {
+        tDepth: { value: null },
+        tPrev: { value: null },
+        uTexelSize: { value: new THREE.Vector2(1 / 640, 1 / 360) },
+        uCameraNear: { value: 0.05 },
+        uCameraFar: { value: 50.0 },
+        uFallbackDist: { value: 2.0 },
+        uSeedDiopter: { value: 0.5 },
+        uReset: { value: 1.0 },
+        uBlend: { value: 1.0 }
+      },
+      vertexShader: FULLSCREEN_VERTEX,
+      fragmentShader: [
+        "uniform sampler2D tDepth;",
+        "uniform sampler2D tPrev;",
+        "uniform vec2 uTexelSize;",
+        "uniform float uCameraNear;",
+        "uniform float uCameraFar;",
+        "uniform float uFallbackDist;",
+        "uniform float uSeedDiopter;",
+        "uniform float uReset;",
+        "uniform float uBlend;",
+        "varying vec2 vUv;",
+        "float linZ(vec2 uv) {",
+        "  float zNdc = texture2D(tDepth, uv).r * 2.0 - 1.0;",
+        "  return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear));",
+        "}",
+        "void main() {",
+        "  vec2 c = vec2(0.5);",
+        "  vec2 o = uTexelSize * 3.0;",
+        "  float z = min(min(linZ(c), linZ(c + vec2(o.x, 0.0))), min(linZ(c - vec2(o.x, 0.0)), min(linZ(c + vec2(0.0, o.y)), linZ(c - vec2(0.0, o.y)))));",
+        "  if (z > uCameraFar * 0.98) z = uFallbackDist;",
+        "  float target = 1.0 / clamp(z, 0.28, 65.0);",
+        "  float prev = uReset > 0.5 ? uSeedDiopter : texture2D(tPrev, c).r;",
+        "  gl_FragColor = vec4(mix(prev, target, uBlend), 0.0, 0.0, 1.0);",
+        "}"
+      ].join("\n")
+    };
+  }
+
   function createBokehDofShader(THREE) {
     return {
       uniforms: {
         tDiffuse: { value: null },
         tDepth: { value: null },
+        tFocus: { value: null },
+        uAutoFocus: { value: 0.0 },
         uTexelSize: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
         uCameraNear: { value: 0.05 },
         uCameraFar: { value: 50.0 },
@@ -1784,6 +1829,8 @@
       fragmentShader: [
         "uniform sampler2D tDiffuse;",
         "uniform sampler2D tDepth;",
+        "uniform sampler2D tFocus;",
+        "uniform float uAutoFocus;",
         "uniform vec2 uTexelSize;",
         "uniform float uCameraNear;",
         "uniform float uCameraFar;",
@@ -1793,13 +1840,15 @@
         "uniform float uMaxRadiusPx;",
         "uniform float uNearScale;",
         "varying vec2 vUv;",
+        "float gFocus;",
+        "float gNearScale;",
         "float linearizeDepth(float d) {",
         "  float zNdc = d * 2.0 - 1.0;",
         "  return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear));",
         "}",
         "float computeCoC(float z) {",
-        "  float raw = abs(z - uFocusDist) / max(z * uApertureRange, 0.001);",
-        "  if (z < uFocusDist) raw *= uNearScale;",
+        "  float raw = abs(z - gFocus) / max(z * uApertureRange, 0.001);",
+        "  if (z < gFocus) raw *= gNearScale;",
         "  raw = max(0.0, raw - 0.045);",
         "  return clamp(raw, 0.0, uMaxBlur);",
         "}",
@@ -1808,6 +1857,9 @@
         "}",
         "void main() {",
         "  vec4 centerSample = texture2D(tDiffuse, vUv);",
+        // Autofocus: focus on what the crosshair rests on, and never blur what is nearer than it
+        "  gFocus = uAutoFocus > 0.5 ? 1.0 / max(texture2D(tFocus, vec2(0.5)).r, 0.0154) : uFocusDist;",
+        "  gNearScale = uAutoFocus > 0.5 ? 0.0 : uNearScale;",
         "  if (uMaxBlur <= 0.001 || uMaxRadiusPx <= 0.1) {",
         "    gl_FragColor = centerSample;",
         "    return;",
@@ -2142,6 +2194,19 @@
     dofPass.uniforms.uNearScale.value = dofCfg.nearScale;
     composer.addPass(dofPass);
 
+    // Autofocus: a 1x1 ping-pong pair fed from the depth pre-pass, so focus follows the crosshair without a readback
+    let autoFocusOn = false;
+    let autoFocusReset = true;
+    let focusTargets = null;
+    let focusPass = null;
+    if (depthTexture) {
+      const focusRtOpts = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat, type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false };
+      focusTargets = [new THREE.WebGLRenderTarget(1, 1, focusRtOpts), new THREE.WebGLRenderTarget(1, 1, focusRtOpts)];
+      focusPass = new THREE.ShaderPass(createCenterFocusShader(THREE));
+      focusPass.uniforms.tDepth.value = depthTexture;
+      focusPass.uniforms.uTexelSize.value.set(1 / depthW, 1 / depthH);
+    }
+
     // Pass 3: Selective Restrained HDR Bloom
     const bloomCfg = Object.assign({}, presetCfg.bloom, ov.bloom || {});
     let bloomPass = null;
@@ -2465,6 +2530,7 @@
         ssrEnabled: !!ssrPass.enabled,
         pcssInstalled: !!pcssInstalled,
         dofEnabled: !!dofPass.enabled,
+        autoFocus: !!(autoFocusOn && focusTargets && dofPass.enabled),
         bloomEnabled: !!(bloomPass && bloomPass.enabled),
         depthReady: !!depthTarget,
         photoIblLoaded: !!(photoIblHandle && photoIblHandle.isLoaded()),
@@ -2503,6 +2569,39 @@
       dofPass.uniforms.uFocusDist.value = currentFocusDist;
       dofPass.uniforms.uApertureRange.value = currentAperture;
       syncDiagnostics();
+    }
+
+    function renderCenterFocusPass(dt) {
+      const on = !!(autoFocusOn && focusTargets && dofPass.enabled);
+      dofPass.uniforms.uAutoFocus.value = on ? 1.0 : 0.0;
+      if (!on) {
+        autoFocusReset = true;
+        return;
+      }
+      const u = focusPass.uniforms;
+      u.uCameraNear.value = camera.near || 0.05;
+      u.uCameraFar.value = camera.far || 50.0;
+      u.uFallbackDist.value = targetFocusDist;
+      u.uSeedDiopter.value = 1.0 / Math.max(0.28, currentFocusDist);
+      u.uReset.value = autoFocusReset ? 1.0 : 0.0;
+      // Time constant 0.07 s: about 95% of a focus change lands within 0.2 s
+      const stepDt = typeof dt === "number" && dt > 0 ? Math.min(dt, 0.1) : 0.016;
+      u.uBlend.value = 1.0 - Math.exp(-stepDt / 0.07);
+      u.tPrev.value = focusTargets[0].texture;
+      const prevTarget = renderer.getRenderTarget();
+      focusPass.render(renderer, focusTargets[1], null);
+      renderer.setRenderTarget(prevTarget);
+      const t = focusTargets[0];
+      focusTargets[0] = focusTargets[1];
+      focusTargets[1] = t;
+      dofPass.uniforms.tFocus.value = focusTargets[0].texture;
+      autoFocusReset = false;
+    }
+
+    // Gameplay cameras turn this on: focus follows the surface under the crosshair, and setFocus then only sets
+    // the aperture plus the distance used when the crosshair points at the sky
+    function setAutoFocus(enabled) {
+      autoFocusOn = !!enabled;
     }
 
     function updateAutoFocus(dt, nextTargetDist) {
@@ -2565,6 +2664,7 @@
       ssrPass.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
       dofPass.uniforms.uTexelSize.value.set(1 / rtW, 1 / rtH);
       dofPass.uniforms.uMaxRadiusPx.value = dofCfg.maxRadiusPx * pr;
+      if (focusPass) focusPass.uniforms.uTexelSize.value.set(1 / depthW, 1 / depthH);
       if (bloomPass && bloomPass.resolution) {
         bloomPass.resolution.set(Math.max(1, Math.floor(viewW * 0.5)), Math.max(1, Math.floor(viewH * 0.5)));
       }
@@ -2595,6 +2695,7 @@
       }
       const ranDepth = !!(depthTarget && depthOverrideMaterial && (ssaoPass.enabled || ssrPass.enabled || dofPass.enabled));
       renderDepthPrePass();
+      renderCenterFocusPass(dt);
       renderBilateralSsaoPass();
       const prevMwAuto = scene.matrixWorldAutoUpdate;
       if (ranDepth && typeof prevMwAuto === "boolean") {
@@ -2682,6 +2783,15 @@
       if (dofPass && dofPass.material && dofPass.material.dispose) {
         dofPass.material.dispose();
       }
+      if (focusTargets) {
+        focusTargets[0].dispose();
+        focusTargets[1].dispose();
+        focusTargets = null;
+      }
+      if (focusPass && focusPass.material && focusPass.material.dispose) {
+        focusPass.material.dispose();
+        focusPass = null;
+      }
       if (bloomPass) {
         if (bloomPass.dispose) bloomPass.dispose();
         if (bloomPass.basic && bloomPass.basic.dispose) bloomPass.basic.dispose();
@@ -2726,6 +2836,7 @@
       setSize: setSize,
       setFocus: setFocus,
       setFocusImmediate: setFocusImmediate,
+      setAutoFocus: setAutoFocus,
       updateAutoFocus: updateAutoFocus,
       setGradeParams: setGradeParams,
       setEnabled: setEnabled,

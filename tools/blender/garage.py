@@ -7173,7 +7173,35 @@ def write_manifest(all_objs):
     print(f"[garage] Wrote manifest {OUT_JSON} ({len(all_objs)} objects, {total_tris} tris)")
 
 
+def _remove_world_glb_superseded():
+    """Drop the nodes a world GLB (assets/*.json with "supersedesInGarageGlb") now builds, so players do not
+    download them twice. They stay in the scene until here because the AO and lightmap bakes need their bounce
+    and shadow on the objects garage.glb keeps."""
+    names = set()
+    assets_dir = os.path.join(REPO_ROOT, "assets")
+    for fn in sorted(os.listdir(assets_dir)):
+        if not fn.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(assets_dir, fn)) as f:
+                spec = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(spec, dict) and isinstance(spec.get("supersedesInGarageGlb"), list):
+            names.update(spec["supersedesInGarageGlb"])
+    removed = []
+    for name in sorted(names):
+        obj = bpy.data.objects.get(name)
+        if obj is None:
+            continue
+        for o in list(obj.children_recursive) + [obj]:
+            bpy.data.objects.remove(o, do_unlink=True)
+        removed.append(name)
+    print(f"[garage] Not exported (built by world GLBs): {', '.join(removed) or 'none'}")
+
+
 def export_glb():
+    _remove_world_glb_superseded()
     # Release fake-user template meshes so only live scene meshes & shared materials export
     for entry in _POLYHAVEN_RAW_CACHE.values():
         for me_tmpl in entry["submeshes"].values():

@@ -3932,6 +3932,7 @@
           desiredAperture = 1.26;
         }
         depotLookdev.setFocus(desiredFocus, desiredAperture);
+        depotLookdev.setAutoFocus(!activeCandidateId);
         depotLookdev.render(_renderDepotDt, _renderDepotElapsed);
       } else if (depotComposer) {
         depotComposer.render();
