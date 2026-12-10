@@ -1632,6 +1632,31 @@ body.workbenchActive #milestoneToastHost {
   #controlsHint { display: none; }
   #touchControls { display: flex; }
 }
+/* Act lock: everything that leads past Act 1 is removed from the page while SIM.getActsUnlocked() < 2. */
+body.actsLocked #navConsole,
+body.actsLocked #navAct2,
+body.actsLocked #navFactoryFloor,
+body.actsLocked #act2PilotBanner,
+body.actsLocked #act2Modal,
+body.actsLocked #factoryModal,
+body.actsLocked #scValuationCard,
+body.actsLocked #resumeValuationPill,
+body.actsLocked .resumeTile:has(#resumeStage),
+body.actsLocked .resumeTile:has(#resumeShare),
+body.actsLocked .hudPill:has(#hudStage),
+body:not(.act1Done) #navAct1Summary { display: none !important; }
+#act1Ending { position: fixed; inset: 0; z-index: 260; display: flex; align-items: center; justify-content: center; background: rgba(6, 8, 11, 0.78); backdrop-filter: blur(6px); }
+#act1Ending.hidden { display: none; }
+#act1Ending .endCard { width: min(620px, 92vw); max-height: 90vh; overflow: auto; background: #12171e; border: 1px solid rgba(214, 164, 86, 0.45); border-radius: 14px; padding: 26px 28px; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6); }
+#act1Ending .endEyebrow { font: 700 11px/1 var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber-hi); }
+#act1Ending h2 { margin: 8px 0 12px; font-size: 26px; color: #f3ede2; }
+#act1Ending .endLine { font-size: 14px; line-height: 1.55; color: #d9dfe6; margin: 0 0 16px; }
+#act1Ending .endRow { display: flex; gap: 14px; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); font-size: 13px; }
+#act1Ending .endRow span { flex: 0 0 104px; color: var(--ink-dim); font: 600 11px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; }
+#act1Ending .endRow strong { color: #eef2f6; font-weight: 600; }
+#act1Ending .endNext { margin: 16px 0 18px; padding: 10px 12px; border-radius: 8px; background: rgba(214, 164, 86, 0.1); color: var(--amber-hi); font: 600 12px/1.4 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; text-align: center; }
+#act1Ending .endBtns { display: flex; gap: 10px; flex-wrap: wrap; }
+#act1Ending .endBtns button { flex: 1; min-height: 42px; }
 </style>
 </head>
 <body>
@@ -1690,6 +1715,7 @@ body.workbenchActive #milestoneToastHost {
       <button class="navBtn" id="navShip" type="button">Shipping Box</button>
       <button class="navBtn" id="navPhone" type="button">Wall Phone</button>
       <button class="navBtn" id="navSleep" type="button">Sleep</button>
+      <button class="navBtn" id="navAct1Summary" type="button">Act 1 Summary</button>
       <button class="navBtn" id="navConsole" type="button">Factory [Tab]</button>
       <button class="navBtn" id="navAct2" type="button">Act 2: Crew &amp; Funding</button>
       <button class="navBtn" id="navFactoryFloor" type="button">Act 3+ Factory Floor</button>
@@ -1984,6 +2010,16 @@ body.workbenchActive #milestoneToastHost {
 
   const SIM = window.EPIPHANY_SIM;
   const WORLD = window.EPIPHANY_WORLD;
+  // Developer-only override of the act lock, read once before any save is loaded. Set the key by hand in
+  // DevTools (or from a test's init script); no menu, key or URL parameter writes it.
+  try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
+  const ACTS_LOCKED = SIM.getActsUnlocked() < 2;
+  document.body.classList.toggle("actsLocked", ACTS_LOCKED);
+  if (ACTS_LOCKED) {
+    document.querySelector(".titleLead").textContent = "Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, and ship it to Detroit before you sleep.";
+    document.querySelectorAll(".titleMetaGrid .metaCard")[2].innerHTML = "<b>Overnight to Detroit</b><span>Foam-pack the prototype, tape the box, and wait for the morning call from Meridian Auto</span>";
+    document.getElementById("controlsHint").textContent = "WASD Move | Drag or Click Canvas to Look | E Interact";
+  }
   const SAVE = window.EPIPHANY_SAVE || null;
   const STORY = window.EPIPHANY_STORY_BEATS || null;
   const SPATIAL_AUDIO = window.EPIPHANY_AUDIO_SPATIAL || null;
@@ -2446,7 +2482,7 @@ body.workbenchActive #milestoneToastHost {
     if (!STORY || !state || state.phase === "title") return [];
     const evalRes = STORY.evaluateMilestones(storyState, getCampaignSnapshot());
     storyState = evalRes.state;
-    if (!silent && evalRes.newlyUnlocked.length > 0) {
+    if (!silent && evalRes.newlyUnlocked.length > 0 && !(ACTS_LOCKED && evalRes.newlyUnlocked.some(function (m) { return m.act !== "ACT 1"; }))) {
       enqueueMilestoneToasts(evalRes.newlyUnlocked);
       if (autoSaver) autoSaver.schedule();
     }
@@ -2490,7 +2526,10 @@ body.workbenchActive #milestoneToastHost {
 
     const kpiGrid = document.getElementById("scKpiGrid");
     if (kpiGrid) {
-      kpiGrid.innerHTML =
+      kpiGrid.innerHTML = ACTS_LOCKED ? (
+        '<div class="scKpi amber"><span>Day</span><b>Day ' + sum.day + "</b></div>" +
+        '<div class="scKpi emerald"><span>Cash</span><b>$' + Math.round(sum.cash).toLocaleString("en-US") + "</b></div>"
+      ) :
         '<div class="scKpi amber"><span>Day</span><b>Day ' + sum.day + "</b></div>" +
         '<div class="scKpi emerald"><span>Cash</span><b>$' + Math.round(sum.cash).toLocaleString("en-US") + "</b></div>" +
         '<div class="scKpi"><span>Stage</span><b>Stage ' + sum.stage + "</b></div>" +
@@ -2523,7 +2562,7 @@ body.workbenchActive #milestoneToastHost {
     const countEl = document.getElementById("scMilestoneCount");
     const listEl = document.getElementById("scMilestoneList");
     if (STORY && listEl) {
-      const statuses = STORY.getMilestoneStatuses(storyState);
+      const statuses = STORY.getMilestoneStatuses(storyState).filter(function (m) { return !ACTS_LOCKED || m.act === "ACT 1"; });
       const doneCount = statuses.filter(function (x) { return x.unlocked; }).length;
       if (countEl) countEl.textContent = doneCount + " / " + statuses.length;
       listEl.innerHTML = statuses.map(function (m) {
@@ -6114,7 +6153,9 @@ body.workbenchActive #milestoneToastHost {
     document.getElementById("sleepTitle").textContent = "Day " + res.state.day + " | " + WORLD.getClock(res.state).timeLabel;
     document.getElementById("sleepDesc").textContent = res.event === "morning_ringing"
       ? "The courier collected the box overnight. Golden morning sunlight hits the garage floor. The cream wall phone starts ringing..."
-      : ("Collected $" + (res.collected || 0) + " AR | Crew Built " + (res.autoBuilt || 0) + " Units" + (wakeNotice ? " | " + wakeNotice : ""));
+      : state.phase === "act1_complete"
+        ? "A quiet night. The garage is just as you left it."
+        : ("Collected $" + (res.collected || 0) + " AR | Crew Built " + (res.autoBuilt || 0) + " Units" + (wakeNotice ? " | " + wakeNotice : ""));
 
     function finalizeWake() {
       sleepRevealPending = false;
@@ -6170,7 +6211,9 @@ body.workbenchActive #milestoneToastHost {
       ringView.classList.remove("hidden");
       callView.classList.add("hidden");
       btnAns.disabled = true;
-      ringView.querySelector("p").textContent = state.phase === "manufacturing"
+      ringView.querySelector("p").textContent = state.phase === "act1_complete"
+        ? "Line clear. Meridian Auto's 12-unit pilot order is signed."
+        : state.phase === "manufacturing"
         ? "Line clear. Meridian Auto Pilot PO is active in your Factory Console [Tab]."
         : "No incoming calls yet. Finish your prototype, dyno test, ship to Detroit, and sleep.";
     }
@@ -6204,12 +6247,51 @@ body.workbenchActive #milestoneToastHost {
     AudioMgr.playSfx("sfx_order_chime");
     setTimeout(function () { AudioMgr.playSfx("sfx_phone_hangup"); }, 220);
     AudioMgr.playMusic("m_workshop");
-    AudioMgr.playVoice("v_after_call", "Narrator", "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor.");
     saveState();
     setCameraMode("fp");
     updateHud();
+    if (res.act1Complete) {
+      const ending = WORLD.getAct1Summary(state);
+      AudioMgr.playVoice("v_act1_end", "Narrator", ending.closingLine);
+      showAct1Ending();
+      return;
+    }
+    AudioMgr.playVoice("v_after_call", "Narrator", "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor.");
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.onPilotPOAccepted();
   });
+
+  // ===================== Act 1 Ending =====================
+  // Built from WORLD.getAct1Summary. Reopened any time from the "Act 1 Summary" nav button.
+  function showAct1Ending() {
+    const sum = WORLD.getAct1Summary(state);
+    if (!sum || state.phase !== "act1_complete") return;
+    let host = document.getElementById("act1Ending");
+    if (!host) {
+      host = document.createElement("div");
+      host.id = "act1Ending";
+      document.body.appendChild(host);
+    }
+    host.innerHTML =
+      '<div class="endCard" role="dialog" aria-label="Act 1 complete">' +
+        '<div class="endEyebrow">' + sum.subtitle + '</div>' +
+        '<h2>' + sum.title + '</h2>' +
+        '<p class="endLine">' + sum.closingLine + '</p>' +
+        sum.rows.map(function (r) { return '<div class="endRow"><span>' + r.label + '</span><strong>' + r.value + '</strong></div>'; }).join("") +
+        '<div class="endNext">' + sum.nextCard + '</div>' +
+        '<div class="endBtns">' +
+          '<button class="btnPrimary" id="btnEndingStay" type="button">Stay in the Garage</button>' +
+          '<button class="btnGhost" id="btnEndingRestart" type="button">Start Over</button>' +
+        '</div>' +
+      '</div>';
+    host.classList.remove("hidden");
+    if (document.pointerLockElement) document.exitPointerLock();
+    document.getElementById("btnEndingStay").onclick = function () { host.classList.add("hidden"); };
+    document.getElementById("btnEndingRestart").onclick = function () {
+      host.classList.add("hidden");
+      resetCampaignRun();
+    };
+  }
+  document.getElementById("navAct1Summary").addEventListener("click", showAct1Ending);
 
   document.getElementById("btnClosePhone").addEventListener("click", function () { setCameraMode("fp"); });
 
@@ -6217,6 +6299,7 @@ body.workbenchActive #milestoneToastHost {
   let activeConsoleTab = "ops";
 
   function toggleFactoryConsole(forceState, tabName) {
+    if (ACTS_LOCKED) return;
     const modal = document.getElementById("factoryModal");
     const shouldOpen = typeof forceState === "boolean" ? forceState : modal.classList.contains("hidden");
     if (tabName) activeConsoleTab = tabName;
@@ -6484,6 +6567,7 @@ body.workbenchActive #milestoneToastHost {
   let selectedJourneyStep = null;
 
   function triggerJourneyAction(action) {
+    if (action === "ending") { showAct1Ending(); return; }
     if (action === "workbench" || action === "dyno" || action === "ship" || action === "phone") {
       setCameraMode(action);
     } else if (action === "act2_lot") {
@@ -6556,7 +6640,7 @@ body.workbenchActive #milestoneToastHost {
       const canJump = detailStep.status !== "locked";
       goBtn.classList.toggle("hidden", !canJump);
       goBtn.textContent = detailStep.step === 1
-        ? (detailStep.action === "dyno" ? "Open Dyno" : detailStep.action === "ship" ? "Open Ship" : detailStep.action === "phone" ? "Answer Phone" : "Workbench")
+        ? (detailStep.action === "ending" ? "Act 1 Summary" : detailStep.action === "dyno" ? "Open Dyno" : detailStep.action === "ship" ? "Open Ship" : detailStep.action === "phone" ? "Answer Phone" : "Workbench")
         : detailStep.step === 2
           ? "Home Depot Lot"
           : detailStep.step === 3
@@ -6594,6 +6678,7 @@ body.workbenchActive #milestoneToastHost {
     navPhone.classList.toggle("active", cameraMode === "phone");
     navPhone.classList.toggle("alert", state.phase === "morning_ringing");
     document.getElementById("navFactoryFloor").classList.toggle("alert", state.stage >= 2);
+    document.body.classList.toggle("act1Done", state.phase === "act1_complete");
     renderJourneyRibbon();
     updateCadSpecStrip();
   }
@@ -6780,6 +6865,7 @@ body.workbenchActive #milestoneToastHost {
   }) : null;
 
   function enterDepotLot() {
+    if (ACTS_LOCKED) return;
     if (!depotLot || depotLotActive) return;
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
@@ -6864,6 +6950,7 @@ body.workbenchActive #milestoneToastHost {
   }) : null;
 
   function enterPitchRoom(optionalInvestorId) {
+    if (ACTS_LOCKED) return;
     if (!pitchRoom || pitchRoomActive) return;
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
@@ -6936,6 +7023,7 @@ body.workbenchActive #milestoneToastHost {
   }) : null;
 
   function enterFactoryFloor() {
+    if (ACTS_LOCKED) return;
     if (!factoryFloor || factoryFloorActive) return;
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);

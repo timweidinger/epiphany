@@ -329,7 +329,10 @@
     }
   }
 
+  function actsLocked() { return SIM.getActsUnlocked() < 2; }
+
   function toggleModal(forceState, tabName) {
+    if (actsLocked()) return;
     ensureModalDOM();
     const modal = document.getElementById("act2Modal");
     const shouldOpen = typeof forceState === "boolean" ? forceState : modal.classList.contains("hidden");
@@ -522,7 +525,7 @@
   }
 
   function syncGarageCrew3D(state) {
-    if (!bridge || !bridge.getScene || !root.THREE) return;
+    if (!bridge || !bridge.getScene || !root.THREE || actsLocked()) return;
     const scene = bridge.getScene();
     if (!scene) return;
     const s = ACT2.ensureAct2State(state);
@@ -1435,6 +1438,7 @@
   }
 
   function onPilotPOAccepted() {
+    if (actsLocked()) return;
     ensureModalDOM();
     const banner = document.getElementById("act2PilotBanner");
     if (banner) banner.classList.remove("hidden");
