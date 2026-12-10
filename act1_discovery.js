@@ -231,7 +231,10 @@
       hintArmed = false;
       const h = STORY.getHint(S);
       if (!h || S.flags["heard_" + h.id] || !ctx.audio.playHint) return;
-      ctx.audio.playHint(h.id, h.text, { onPlay: function () { setFlag("heard_" + h.id, true); } });
+      ctx.audio.playHint(h.id, h.text, {
+        valid: function () { const now = STORY.getHint(S); return !!now && now.id === h.id; }, // drop it once the player has moved on
+        onPlay: function () { setFlag("heard_" + h.id, true); }
+      });
     }
 
     // ---------- Textures drawn on canvas ----------
@@ -1132,7 +1135,7 @@
     // ----- The stock valve on the bypass hose (the source of the leak) and the dye trail -----
     const valve = new THREE.Group(); group.add(valve);
     const nylon = storyMat(window.EPIPHANY_ACT1_MATERIALS.createNylonMaterial(THREE));
-    const vBodyA = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.034, 28), nylon, valve); vBodyA.position.y = 0.019;
+    const vBodyA = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.034, 28, 1, true), nylon, valve); vBodyA.position.y = 0.019; // open tube: the dome closes the top, the sawn face the bottom, so the bore shows once it is cut
     const vBodyB = mesh(new THREE.CylinderGeometry(0.03, 0.027, 0.03, 28), nylon, valve); vBodyB.position.y = -0.017;
     const vFlange = mesh(new THREE.CylinderGeometry(0.0335, 0.0335, 0.006, 28), mat({ color: 0x232427, roughness: 0.5 }), valve);
     const vCap = mesh(new THREE.SphereGeometry(0.03, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), nylon, valve); vCap.scale.y = 0.45; vCap.position.y = 0.036;

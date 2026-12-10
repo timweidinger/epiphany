@@ -678,7 +678,15 @@
     const cutBottom = mesh(new THREE.RingGeometry(0.0125, 0.0299, 36), cutMat, K.valve); cutBottom.rotation.x = -Math.PI / 2; cutBottom.position.y = 0.0004;
     const cutTop = mesh(new THREE.RingGeometry(0.0125, 0.0299, 36), cutMat, topHalf); cutTop.rotation.x = Math.PI / 2; cutTop.position.y = -0.0004;
     const bore = mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.03, 24, 1, true), K.storyMat(MATS.createScoredBoreMaterial(THREE)), topHalf); bore.position.y = 0.016;
-    bore.material.side = THREE.BackSide; // the wall is seen from inside the tube
+    bore.material.side = THREE.BackSide; bore.receiveShadow = false; // the wall is seen from inside the tube; the body's shadow would black it out
+    bore.rotation.y = Math.PI; // the scored band faces the cut opening
+    // Held up to look in, the half is tipped toward the bench lamp; a small warm light by the player's head stands in for that.
+    const lookInLamp = new THREE.PointLight(0xffd9a8, 0, 0.7, 2); K.group.add(lookInLamp);
+    K.onTick(function () {
+      const h = K.held(), on = h && h.id === "top_half";
+      lookInLamp.intensity += ((on ? 0.6 : 0) - lookInLamp.intensity) * 0.15;
+      if (lookInLamp.intensity > 0.001) lookInLamp.position.copy(K.camera.position).add(new THREE.Vector3(0.12, 0.1, 0).applyQuaternion(K.camera.quaternion));
+    });
     const boreHole = mesh(new THREE.CircleGeometry(0.0125, 24), mat({ color: 0x050505, roughness: 1 }), K.valve); boreHole.rotation.x = -Math.PI / 2; boreHole.position.y = 0.0003;
     const seal = mesh(new THREE.TorusGeometry(0.022, 0.0019, 8, 36), mat({ color: 0x121212, roughness: 0.8 }), K.valve); seal.rotation.x = Math.PI / 2; seal.scale.z = 0.45; seal.position.y = 0.0008;
     const core = new THREE.Group(); K.valve.add(core);
@@ -734,8 +742,10 @@
       });
     } });
     // Each part comes up to the light to be looked at, then goes onto the rag.
+    const inspectables = {};
     function inspectable(id, obj, label, pose, step, line, restAt) {
       let picked = false;
+      inspectables[id] = { obj: obj, pose: pose };
       K.addItem({ id: id, label: function () { const h = K.held(); return h && h.id === id ? "Put it down" : label; }, mesh: obj, station: "any",
         when: function () { return S().done.halves_apart; }, // taking one part puts the one in hand down
         action: function () {
@@ -756,6 +766,15 @@
 
     // ---------- Debug for proof scripts ----------
     Object.assign(K.debug, {
+      // Lookdev only: puts an opened-valve part straight into its held inspection pose, whatever the story state.
+      inspect: function (id) {
+        [seal, core, spool, spring, cutBottom, boreHole, cutTop, bore].forEach(function (m) { m.visible = true; });
+        const it = inspectables[id]; if (!it) return "no such part";
+        K.group.attach(it.obj); K.take(id, it.obj, it.pose); return "ok";
+      },
+      inspectPose: function (id, rot) { inspectables[id].pose.rot = rot; return "ok"; },
+      boreTurn: function (y) { bore.rotation.y = y; return "ok"; },
+      lookInLamp: function (i) { lookInLamp.intensity = i; return "ok"; },
       stage2: function () { return { manual: manualState, pan: panK, cock: cockK, clamp: clampK, hose: hoseK, bolt: boltK, jaw: jawK, saw: sawK, apart: apartK, heat: heat }; }
     });
   });
