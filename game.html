@@ -1990,6 +1990,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 <script>
 /*ACT2_UI*/
 </script>
+<script src="epiphany_perf.js"></script>
 <script src="org_hiring.js"></script>
 <script src="plants_network.js"></script>
 <script src="factory_sim.js"></script>
@@ -3365,6 +3366,120 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   // ===================== Build Architectural Night/Morning Garage =====================
   const interactables = []; // { id, label, mesh, focusPos, focusLook, action }
+
+  // ===================== Garage Performance Engine Wiring (epiphany_perf.js) =====================
+  const PERF = window.EPIPHANY_PERF || null;
+  let garageShadowScheduler = null;
+  let garageShadowsMoving = false;
+  if (PERF) {
+    // One comparator for every scene on this renderer: opaque draws grouped by shader program, then textures
+    if (PERF.installStateSortedOpaque) PERF.installStateSortedOpaque(renderer);
+    garageShadowScheduler = PERF.createShadowMapScheduler(renderer, { interval: 3 });
+    PERF.registerActiveScene("garage", { renderer: renderer, governor: null, shadowScheduler: garageShadowScheduler });
+  }
+  // Called when the garage takes the renderer back from the depot lot, boardroom or factory floor
+  function resumeGaragePerf() {
+    if (PERF) {
+      PERF.registerActiveScene("garage", { renderer: renderer, governor: null, shadowScheduler: garageShadowScheduler });
+    }
+    markGarageShadowsDirty();
+  }
+  function markGarageShadowsDirty() {
+    if (garageShadowScheduler) garageShadowScheduler.markDirty();
+    scene.userData.__depthPrePassDirty = true;
+    lastRayCamKey[0] = NaN;
+  }
+
+  // Crosshair raycast cache: the garage shell is static, so the hit only changes when the camera moves
+  const lastRayCamKey = new Float64Array(7).fill(NaN);
+  let lastRayHit = null;
+  let lastHudHitId = "";
+  const _fpLookDir = new THREE.Vector3();
+  const _rayCenterNdc = new THREE.Vector2(0, 0);
+  let frameDtShared = 0;
+  let frameElapsedShared = 0;
+
+  // Builds an exact click target for a static prop: every triangle of the prop in world space, split by face side
+  // so hits match three.js mesh raycasts, each with a BVH. The prop's meshes can then merge into the static shell.
+  function buildRaycastTarget(obj) {
+    if (!obj || !PERF || !PERF.buildDepthProxyGeometry) return null;
+    obj.updateWorldMatrix(true, true);
+    const bySide = new Map();
+    obj.traverse(function (o) {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+      const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+      const side = mat && typeof mat.side === "number" ? mat.side : THREE.FrontSide;
+      let list = bySide.get(side);
+      if (!list) {
+        list = [];
+        bySide.set(side, list);
+      }
+      list.push({ geometry: o.geometry, elements: Array.prototype.slice.call(o.matrixWorld.elements) });
+    });
+    const MeshBVH = window.THREE_PT && window.THREE_PT.MeshBVH ? window.THREE_PT.MeshBVH : null;
+    const parts = [];
+    bySide.forEach(function (entries, side) {
+      const geo = PERF.buildDepthProxyGeometry(THREE, entries);
+      if (!geo) return;
+      const part = { side: side, bvh: null, mesh: null };
+      if (MeshBVH) {
+        part.bvh = new MeshBVH(geo);
+      } else {
+        part.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: side }));
+      }
+      parts.push(part);
+    });
+    if (parts.length === 0) return null;
+    const scratchHits = [];
+    return function hitDistance(rc) {
+      let best = Infinity;
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (part.bvh) {
+          const hit = part.bvh.raycastFirst(rc.ray, part.side);
+          if (hit && hit.distance < best) best = hit.distance;
+        } else {
+          scratchHits.length = 0;
+          part.mesh.raycast(rc, scratchHits);
+          for (let h = 0; h < scratchHits.length; h++) {
+            if (scratchHits[h].distance < best) best = scratchHits[h].distance;
+          }
+        }
+      }
+      return best;
+    };
+  }
+
+  // Merges the static garage shell per material, gives it depth and shadow proxies, and freezes its matrices.
+  // The dyno needle and fluid, shipping box and lid, phone handset and all 20 ThermoLock-82 parts stay live objects.
+  function optimizeGarageShell(root, dynamicNodes) {
+    if (!PERF || !PERF.mergeStaticSceneGroups) return;
+    for (let i = 0; i < dynamicNodes.length; i++) {
+      if (dynamicNodes[i]) dynamicNodes[i].userData.dynamic = true;
+    }
+    for (let i = 0; i < interactables.length; i++) {
+      const hitDistance = buildRaycastTarget(interactables[i].mesh);
+      if (hitDistance) {
+        interactables[i].hitDistance = hitDistance;
+        // The prop's node stays in the scene as the anchor that says whether the target is currently shown
+        interactables[i].mesh.userData.keep = true;
+      }
+    }
+    PERF.mergeStaticSceneGroups(root, {
+      THREE: THREE,
+      sceneName: "garage",
+      maxVerticesPerBatch: 400000,
+      shadowProxyMaterials: PERF.createShadowProxyMaterials(THREE),
+      pruneEmpty: true,
+      // Glass, decals and other blended surfaces keep their own objects and their back-to-front order
+      shouldExclude: function (node) {
+        if (!node.isMesh || !node.material || Array.isArray(node.material)) return false;
+        return node.material.transparent === true || node.material.transmission > 0 || node.material.depthWrite === false;
+      }
+    });
+    PERF.freezeStaticMatrices(root, { sceneName: "garage", enforceFrustum: false });
+    markGarageShadowsDirty();
+  }
   const garageGroup = new THREE.Group();
   scene.add(garageGroup);
 
@@ -4323,9 +4438,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       return finalize(mat);
     }
     if (nm.indexOf("gauge_glass") !== -1) {
-      // Convex Bourdon gauge dome glass: physical optical transmission refracting dial & needle behind it
+      // Flat Bourdon gauge lens: full optical transmission, so no diffuse haze veils the dial & needle behind it
       const pm = toPhysical(mat, {
-        transmission: 0.95,
+        transmission: 1.0,
         ior: 1.50,
         thickness: 0.008,
         roughness: 0.014,
@@ -4724,6 +4839,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
         }});
         if (doorObj) interactables.push({ id: "house_door", label: "Go Inside & Sleep", mesh: doorObj, action: function () { triggerSleep(); } });
+        optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
         applyTimeOfDayLighting(state.timeOfDay !== "night");
         syncPartVisuals();
       });
@@ -5346,6 +5462,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     rebuildGhostForNextPart();
     refreshPartHighlight();
     updateCadSpecStrip();
+    markGarageShadowsDirty();
   }
 
   // The single place that shows, hides and seals the garage's state-driven objects. WORLD.getGarageWorld
@@ -5366,6 +5483,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     return false;
   }
   function syncGarageWorld() {
+    markGarageShadowsDirty();
     const w = WORLD.getGarageWorld(state, { cameraMode: cameraMode });
     garageWorld = w;
     const boxHere = w.shipBox !== "gone";
@@ -5462,6 +5580,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     document.getElementById("phonePanel").classList.toggle("hidden", mode !== "phone");
     document.getElementById("crosshair").classList.toggle("hidden", mode !== "fp");
     document.getElementById("interactPrompt").classList.add("hidden");
+    lastHudHitId = null; // Force the next first-person frame to redraw the crosshair prompt
     const touchEl = document.getElementById("touchControls");
     if (touchEl) touchEl.classList.toggle("hidden", mode !== "fp");
     const ctrlHint = document.getElementById("controlsHint");
@@ -5661,19 +5780,35 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   });
 
   function raycastCenterTarget() {
-    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    // Dirty check: reuse the last hit while the camera pose is unchanged
+    const cp = camera.position;
+    const cq = camera.quaternion;
+    const k = lastRayCamKey;
+    if (k[0] === cp.x && k[1] === cp.y && k[2] === cp.z && k[3] === cq.x && k[4] === cq.y && k[5] === cq.z && k[6] === cq.w) {
+      return lastRayHit;
+    }
+    k[0] = cp.x; k[1] = cp.y; k[2] = cp.z; k[3] = cq.x; k[4] = cq.y; k[5] = cq.z; k[6] = cq.w;
+    camera.updateMatrixWorld();
+    raycaster.setFromCamera(_rayCenterNdc, camera);
     let best = null;
     let bestDist = 4.6;
     for (let i = 0; i < interactables.length; i++) {
       const item = interactables[i];
       if (!isShownInScene(item.mesh)) continue;
-      const hits = raycaster.intersectObject(item.mesh, true);
-      if (hits.length > 0 && hits[0].distance < bestDist) {
-        bestDist = hits[0].distance;
+      let dist = Infinity;
+      if (item.hitDistance) {
+        dist = item.hitDistance(raycaster);
+      } else {
+        const hits = raycaster.intersectObject(item.mesh, true);
+        if (hits.length > 0) dist = hits[0].distance;
+      }
+      if (dist < bestDist) {
+        bestDist = dist;
         best = item;
         best.dist = bestDist;
       }
     }
+    lastRayHit = best;
     return best;
   }
 
@@ -5956,6 +6091,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   // ===================== Sleep -> Golden Dawn Morning Transition & Lighting Shift =====================
   function applyTimeOfDayLighting(isMorning) {
+    markGarageShadowsDirty();
     if (isMorning) {
       scene.background = new THREE.Color("#1d242e");
       scene.fog = new THREE.FogExp2("#221e1a", 0.028);
@@ -6784,6 +6920,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   function exitDepotLot() {
     if (!depotLot || !depotLotActive) return;
     depotLot.unmount();
+    resumeGaragePerf();
     depotLotActive = false;
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     renderer.setRenderTarget(null);
@@ -6869,6 +7006,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   function exitPitchRoom() {
     if (!pitchRoom || !pitchRoomActive) return;
     pitchRoom.unmount();
+    resumeGaragePerf();
     pitchRoomActive = false;
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     renderer.setRenderTarget(null);
@@ -6942,6 +7080,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (!factoryFloor || !factoryFloorActive) return;
     factoryFloor.unmount();
     factoryFloorActive = false;
+    resumeGaragePerf();
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     renderer.setRenderTarget(null);
     if (lookdevPipeline) {
@@ -7251,6 +7390,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     // 2. Part seating: carry to the hole's axis while lining up, slide in along that axis, then turn about it.
     torqueWrench.visible = false;
     const animKeys = Object.keys(partAnims);
+    garageShadowsMoving = animKeys.length > 0;
     for (let k = 0; k < animKeys.length; k++) {
       const idx = parseInt(animKeys[k], 10);
       const a = partAnims[idx];
@@ -7329,6 +7469,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         explodedAnim = Math.max(explodedTarget, explodedAnim - step);
       }
       updateExplodedVisuals(explodedAnim);
+      garageShadowsMoving = true;
     }
     if ((hoveredPartIdx || inspectedPartIdx) && cadSelectRingMat.opacity > 0.01) {
       cadSelectRingMat.opacity = 0.72 + Math.sin(elapsed * 5.2) * 0.22;
@@ -7391,6 +7532,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
     // 6. Shipping box lid smooth close + Second-Order Damped Spring-Mass Bourdon Gauge Needle + Glycol Convection Bubbles!
     if (shipPackAnim) {
+      garageShadowsMoving = true;
       // Presentation only: the lid folds shut over 0.8 s of real time, whatever the frame rate.
       const lidT = Math.min(1, (nowMs - shipPackAnimStartMs) / 800);
       const lidK = lidT * lidT * (3 - 2 * lidT);
@@ -7462,6 +7604,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
     // 7. Morning Wall Phone ringing physical vibration + golden ring pulse
     if (state.phase === "morning_ringing") {
+      garageShadowsMoving = true;
       phoneHandset.rotation.z = Math.sin(elapsed * 42) * 0.06;
       if (glbPhoneHandset) glbPhoneHandset.rotation.z = Math.sin(elapsed * 42) * 0.05;
       activePhoneHalo.material.opacity = 0.38 + Math.abs(Math.sin(elapsed * 5.0)) * 0.55;
@@ -7510,26 +7653,33 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       const bobY = Math.sin(headBobTime) * 0.018;
       desiredCamPos.set(fpPos.x, 1.62 + bobY, fpPos.z);
       camera.position.lerp(desiredCamPos, Math.min(1, dt * 10));
-      const lookDir = new THREE.Vector3(
+      _fpLookDir.set(
         -Math.sin(fpYaw) * Math.cos(fpPitch),
         Math.sin(fpPitch),
         -Math.cos(fpYaw) * Math.cos(fpPitch)
       );
-      smoothLook.copy(camera.position).add(lookDir);
+      smoothLook.copy(camera.position).add(_fpLookDir);
       camera.lookAt(smoothLook);
 
-      // Update crosshair prompt & 35mm center-frame focus
+      // Update crosshair prompt & 35mm center-frame focus (DOM writes only when the target changes)
       const hit = raycastCenterTarget();
-      const cross = document.getElementById("crosshair");
-      const prompt = document.getElementById("interactPrompt");
+      const hudHitId = hit ? hit.id : "";
+      if (hudHitId !== lastHudHitId) {
+        lastHudHitId = hudHitId;
+        const cross = document.getElementById("crosshair");
+        const prompt = document.getElementById("interactPrompt");
+        if (hit) {
+          cross.classList.add("hot");
+          document.getElementById("interactText").textContent = hit.label;
+          prompt.classList.remove("hidden");
+        } else {
+          cross.classList.remove("hot");
+          prompt.classList.add("hidden");
+        }
+      }
       if (hit) {
-        cross.classList.add("hot");
-        document.getElementById("interactText").textContent = hit.label;
-        prompt.classList.remove("hidden");
         if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.65, Math.min(4.2, hit.dist || 1.85)), 1.24);
       } else {
-        cross.classList.remove("hot");
-        prompt.classList.add("hidden");
         if (lookdevPipeline) lookdevPipeline.setFocus(2.35, 1.30);
       }
     } else if (cameraMode === "workbench") {
@@ -7560,19 +7710,25 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     }
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
-    const rasterRender = function () {
-      if (lookdevPipeline) {
-        lookdevPipeline.render(dt, elapsed);
-      } else if (composer) {
-        composer.render();
-      } else {
-        renderer.render(scene, camera);
-      }
-    };
+    frameDtShared = dt;
+    frameElapsedShared = elapsed;
+    // Shadow maps refresh every third frame, or at once while a shadow caster is moving
+    if (garageShadowScheduler) garageShadowScheduler.beforeRender(garageShadowsMoving);
     if (hybridPathTracer && hybridPathTracer.isEnabled()) {
-      hybridPathTracer.renderFrame(dt, elapsed, rasterRender);
+      hybridPathTracer.renderFrame(dt, elapsed, garageRasterRender);
     } else {
-      rasterRender();
+      garageRasterRender();
+    }
+  }
+
+  // Hoisted out of animate() so the frame loop allocates no closure
+  function garageRasterRender() {
+    if (lookdevPipeline) {
+      lookdevPipeline.render(frameDtShared, frameElapsedShared);
+    } else if (composer) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
     }
   }
 

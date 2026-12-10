@@ -161,7 +161,7 @@ test("epiphany_lookdev.js uses native WebGLRenderTarget samples: 4 on Three.js r
 test("Act 1 Garage renders transmissive coolant inside a reflective borosilicate shell, plus gauge glass and cotton sheen", () => {
   const html = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
   assert.match(html, /borosilicate[\s\S]{0,200}EPIPHANY_ACT1_MATERIALS\.createThinGlassMaterial/, "borosilicate glass must use the shared thin glass shell so the transmissive coolant shows through it");
-  assert.match(html, /gauge_glass[\s\S]{0,600}transmission:\s*0\.95[\s\S]{0,200}ior:\s*1\.5[\s\S]{0,200}thickness:\s*0\.008/, "Mat_Gauge_Glass must enable transmission 0.95, ior 1.50, thickness 0.008");
+  assert.match(html, /gauge_glass[\s\S]{0,600}transmission:\s*1\.0[\s\S]{0,200}ior:\s*1\.5[\s\S]{0,200}thickness:\s*0\.008/, "Mat_Gauge_Glass must enable transmission 1.0, ior 1.50, thickness 0.008");
   assert.match(html, /red_shop_rag[\s\S]{0,400}sheen:\s*0\.55[\s\S]{0,160}sheenRoughness:\s*0\.82/, "Mat_Red_Shop_Rag must enable cotton fabric sheen");
 });
 

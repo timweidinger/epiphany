@@ -13,7 +13,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : window, function (root) {
   "use strict";
 
-  const PERF_VERSION = "15.1.0";
+  const PERF_VERSION = "16.0.0";
 
   // Global live telemetry registry exposed via window.__epiphanyPerfStats()
   const telemetryRegistry = {
@@ -23,6 +23,7 @@
     governor: null,
     shadowScheduler: null,
     mergeStatsByScene: Object.create(null),
+    instanceStatsByScene: Object.create(null),
     freezeStatsByScene: Object.create(null),
     dedupStatsByScene: Object.create(null),
     preloadCache: null
@@ -39,6 +40,7 @@
       governor: gov && typeof gov.getStats === "function" ? gov.getStats() : null,
       shadowScheduler: sh && typeof sh.getStats === "function" ? sh.getStats() : null,
       staticMerges: telemetryRegistry.mergeStatsByScene,
+      instancedBatches: telemetryRegistry.instanceStatsByScene,
       frozenMatrices: telemetryRegistry.freezeStatsByScene,
       materialDedup: telemetryRegistry.dedupStatsByScene,
       assetCache: cache && typeof cache.getStats === "function" ? cache.getStats() : null,
@@ -256,6 +258,123 @@
     return true;
   }
 
+  // Raster-only helpers the path tracer hides by object or parent name (contact AO decals, floor oil stains).
+  // A batch must keep that name, and must never mix helper and non-helper meshes.
+  function getRasterHelperTag(node) {
+    const nm = node && node.name ? String(node.name).toLowerCase() : "";
+    if (nm === "floor_oil_stains") return "floor_oil_stains";
+    if (nm.indexOf("contact_ao") !== -1) return node.name;
+    const pn = node && node.parent && node.parent.name ? String(node.parent.name).toLowerCase() : "";
+    if (pn.indexOf("contact_ao") !== -1) return node.parent.name;
+    return "";
+  }
+
+  // Mirrors isNonDepthOccluder() in epiphany_lookdev.js: true when the depth pre-pass draws a mesh with this material.
+  function isDepthOccluderMaterial(mat) {
+    if (!mat || Array.isArray(mat) || mat.visible === false) return false;
+    if (typeof mat.transmission === "number" && mat.transmission > 0) return true;
+    return !(mat.depthWrite === false || (mat.transparent === true && mat.opacity < 0.82));
+  }
+
+  // Detaches a batched source mesh. Its children stay in the scene at the same world transform.
+  function detachBatchedSource(node) {
+    const parent = node.parent;
+    if (!parent) return;
+    const kids = node.children;
+    if (kids && kids.length > 0) {
+      const list = kids.slice();
+      for (let i = 0; i < list.length; i++) {
+        if (typeof parent.attach === "function") parent.attach(list[i]);
+        else parent.add(list[i]);
+      }
+    }
+    parent.remove(node);
+  }
+
+  // Builds one position-only indexed geometry from many meshes: the cheapest possible depth-only stand-in.
+  // entries: [{ geometry, elements }] where elements is the 16-float matrix that maps the mesh into proxy space.
+  function buildDepthProxyGeometry(THREE, entries) {
+    let totalVerts = 0;
+    let totalIdx = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const g = entries[i].geometry;
+      const pc = g.attributes.position.count;
+      totalVerts += pc;
+      totalIdx += g.index ? g.index.count : pc;
+    }
+    if (totalVerts === 0 || totalIdx === 0) return null;
+    const pos = new Float32Array(totalVerts * 3);
+    const idx = totalVerts > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
+    let vOff = 0;
+    let iOff = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const g = entries[i].geometry;
+      const e = entries[i].elements;
+      const pa = g.attributes.position;
+      const pc = pa.count;
+      const hasGetters = typeof pa.getX === "function";
+      const src = pa.array;
+      for (let v = 0; v < pc; v++) {
+        const x = hasGetters ? pa.getX(v) : src[v * 3];
+        const y = hasGetters ? pa.getY(v) : src[v * 3 + 1];
+        const z = hasGetters ? pa.getZ(v) : src[v * 3 + 2];
+        const o3 = (vOff + v) * 3;
+        pos[o3] = e[0] * x + e[4] * y + e[8] * z + e[12];
+        pos[o3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+        pos[o3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      }
+      if (g.index) {
+        const ia = g.index.array;
+        const ic = g.index.count;
+        for (let k = 0; k < ic; k++) idx[iOff + k] = ia[k] + vOff;
+        iOff += ic;
+      } else {
+        for (let k = 0; k < pc; k++) idx[iOff + k] = vOff + k;
+        iOff += pc;
+      }
+      vOff += pc;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    if (typeof geo.computeBoundingBox === "function") geo.computeBoundingBox();
+    if (typeof geo.computeBoundingSphere === "function") geo.computeBoundingSphere();
+    return geo;
+  }
+
+  // Materials for shadow-casting depth proxies, keyed by the face side of the meshes they replace.
+  // They rasterize nothing in color passes: no color write, no depth write, and a depth test that never passes.
+  function createShadowProxyMaterials(THREE) {
+    const out = {};
+    const sides = [THREE.FrontSide, THREE.BackSide, THREE.DoubleSide];
+    for (let i = 0; i < sides.length; i++) {
+      const m = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: sides[i] });
+      m.depthFunc = THREE.NeverDepth;
+      m.name = "perf_shadow_depth_proxy";
+      out[sides[i]] = m;
+    }
+    return out;
+  }
+
+  // Removes childless plain groups left behind by merging or instancing so per-frame traversals stay short.
+  function pruneEmptyNodes(rootObj) {
+    let pruned = 0;
+    function walk(node) {
+      const children = node.children;
+      if (children && children.length > 0) {
+        for (let i = children.length - 1; i >= 0; i--) walk(children[i]);
+      }
+      if (node === rootObj || !node.parent) return;
+      if (node.children && node.children.length > 0) return;
+      if (node.isMesh || node.isLight || node.isCamera || node.isBone || node.isLine || node.isPoints || node.isSprite) return;
+      if (node.userData && (node.userData.dynamic || node.userData.noMerge || node.userData.keep)) return;
+      node.parent.remove(node);
+      pruned++;
+    }
+    if (rootObj) walk(rootObj);
+    return pruned;
+  }
+
   function mergeStaticSceneGroups(rootObj, opts) {
     const o = opts || {};
     const THREE = o.THREE || (root && root.THREE);
@@ -268,6 +387,16 @@
     const trackGeo = typeof o.trackGeo === "function" ? o.trackGeo : null;
     const minBucketSize = typeof o.minBucketSize === "number" ? Math.max(2, o.minBucketSize) : 2;
     const maxVerticesPerBatch = typeof o.maxVerticesPerBatch === "number" ? o.maxVerticesPerBatch : 65000;
+    const keepNames = !!o.keepNames;
+    // Optional depth proxy: one position-only mesh that stands in for every opaque mesh under rootObj during the
+    // depth pre-pass. The proxy is flagged userData.depthProxy and stays hidden; covered meshes get hasDepthProxy.
+    // With shadowProxyMaterials ({ 0: front, 1: back, 2: double } keyed by material.side) the proxies also cast the
+    // shadows of the meshes they cover: one proxy per shadow flag and face side, visible but drawing nothing in
+    // color passes, so a shadow-map refresh costs a few draw calls instead of one per mesh.
+    const shadowProxyMaterials = o.shadowProxyMaterials || null;
+    const depthProxyMaterial = o.depthProxyMaterial || null;
+    const proxyGroups = new Map();
+    let proxyMeshCount = 0;
 
     if (typeof rootObj.updateMatrixWorld === "function") {
       rootObj.updateMatrixWorld(true);
@@ -285,12 +414,16 @@
 
     function collect(node) {
       if (!node) return;
-      if (excludeSet && excludeSet.has(node)) return;
-      if (shouldExclude && shouldExclude(node)) return;
-      if (node.userData && (node.userData.dynamic || node.userData.noMerge)) return;
-      if (!node.visible) return;
+      const isRoot = node === rootObj;
+      if (!isRoot) {
+        // The root may itself be a dynamic pivot: its rigid body is everything below it up to the next dynamic node
+        if (excludeSet && excludeSet.has(node)) return;
+        if (shouldExclude && shouldExclude(node)) return;
+        if (node.userData && (node.userData.dynamic || node.userData.noMerge)) return;
+        if (!node.visible) return;
+      }
 
-      if (node.isMesh) {
+      if (node.isMesh && !isRoot) {
         totalMeshesBefore++;
         if (!isMergeEligibleMesh(node, excludeSet, shouldExclude)) {
           skippedCount++;
@@ -304,9 +437,28 @@
             const attrSig = getAttrSignature(node.geometry);
             const ptFlag = (node.userData && node.userData.ptIgnore) ? 1 : 0;
             const layerMask = node.layers ? node.layers.mask : 1;
+            const nm = node.material;
+            let inProxy = (!!depthProxyMaterial || !!shadowProxyMaterials) && isDepthOccluderMaterial(nm) &&
+              !(node.children && node.children.length > 0);
+            if (inProxy && shadowProxyMaterials) {
+              // Alpha-tested and see-through casters need their own shadow material: they stay as they are
+              inProxy = nm.transparent !== true && !(nm.alphaTest > 0) && !(nm.transmission > 0) &&
+                !nm.alphaMap && !!shadowProxyMaterials[nm.side || 0];
+            }
+            if (inProxy) {
+              const groupKey = shadowProxyMaterials ? ((node.castShadow ? 1 : 0) + ":" + (nm.side || 0)) : "depth";
+              let grp = proxyGroups.get(groupKey);
+              if (!grp) {
+                grp = { castShadow: !!node.castShadow, side: nm.side || 0, entries: [], meshes: [] };
+                proxyGroups.set(groupKey, grp);
+              }
+              grp.entries.push({ geometry: node.geometry, elements: Array.prototype.slice.call(relMat.elements) });
+              grp.meshes.push(node);
+              proxyMeshCount++;
+            }
             const key = matKey + "|" + (node.castShadow ? 1 : 0) + "|" + (node.receiveShadow ? 1 : 0) +
               "|" + (node.renderOrder || 0) + "|" + (node.frustumCulled === false ? 0 : 1) +
-              "|" + ptFlag + "|" + layerMask + "|" + attrSig;
+              "|" + ptFlag + "|" + layerMask + "|" + attrSig + "|" + getRasterHelperTag(node) + "|" + (inProxy ? 1 : 0);
             let list = buckets.get(key);
             if (!list) {
               list = [];
@@ -326,6 +478,30 @@
     }
 
     collect(rootObj);
+
+    const proxyMeshes = [];
+    if (proxyMeshCount >= 2) {
+      proxyGroups.forEach(function (grp) {
+        const proxyGeo = buildDepthProxyGeometry(THREE, grp.entries);
+        if (!proxyGeo) return;
+        if (trackGeo) trackGeo(proxyGeo);
+        const proxyMat = shadowProxyMaterials ? shadowProxyMaterials[grp.side] : depthProxyMaterial;
+        const proxy = new THREE.Mesh(proxyGeo, proxyMat);
+        proxy.name = "depth_proxy";
+        // A shadow-casting proxy must stay visible for the shadow pass. Its material writes neither color nor depth.
+        proxy.visible = !!shadowProxyMaterials;
+        proxy.castShadow = !!shadowProxyMaterials && grp.castShadow;
+        proxy.receiveShadow = false;
+        proxy.matrixAutoUpdate = false;
+        proxy.userData.depthProxy = true;
+        proxy.userData.ptIgnore = true;
+        for (let i = 0; i < grp.meshes.length; i++) {
+          grp.meshes[i].userData.hasDepthProxy = true;
+          if (shadowProxyMaterials) grp.meshes[i].castShadow = false;
+        }
+        proxyMeshes.push(proxy);
+      });
+    }
 
     const mergeFn = typeof THREE.mergeGeometries === "function"
       ? function (geos) { return THREE.mergeGeometries(geos, false); }
@@ -398,7 +574,8 @@
 
           const refMesh = meshList[startIdx];
           const mergedMesh = new THREE.Mesh(mergedGeo, refMesh.material);
-          mergedMesh.name = "static_batch_" + (refMesh.material.name || "mat");
+          const helperTag = getRasterHelperTag(refMesh);
+          mergedMesh.name = helperTag || (keepNames && refMesh.name ? refMesh.name : "static_batch_" + (refMesh.material.name || "mat"));
           mergedMesh.castShadow = !!refMesh.castShadow;
           mergedMesh.receiveShadow = !!refMesh.receiveShadow;
           mergedMesh.renderOrder = refMesh.renderOrder || 0;
@@ -409,12 +586,14 @@
           if (refMesh.userData && refMesh.userData.ptIgnore) {
             mergedMesh.userData.ptIgnore = true;
           }
+          if (refMesh.userData && refMesh.userData.hasDepthProxy) {
+            mergedMesh.userData.hasDepthProxy = true;
+          }
           mergedMesh.matrixAutoUpdate = false;
           if (typeof mergedMesh.updateMatrix === "function") mergedMesh.updateMatrix();
 
           for (let i = startIdx; i < endIdx; i++) {
-            const orig = meshList[i];
-            if (orig.parent) orig.parent.remove(orig);
+            detachBatchedSource(meshList[i]);
           }
           rootObj.add(mergedMesh);
           mergedMeshesCount += chunkLen;
@@ -423,6 +602,9 @@
         startIdx = endIdx;
       }
     });
+
+    for (let i = 0; i < proxyMeshes.length; i++) rootObj.add(proxyMeshes[i]);
+    const prunedNodes = o.pruneEmpty ? pruneEmptyNodes(rootObj) : 0;
 
     if (typeof rootObj.updateMatrixWorld === "function") {
       rootObj.updateMatrixWorld(true);
@@ -435,7 +617,9 @@
       mergedMeshesCount: mergedMeshesCount,
       createdMergedDrawCalls: createdMergedDrawCalls,
       drawCallsSaved: drawCallsSaved,
-      skippedCount: skippedCount
+      skippedCount: skippedCount,
+      prunedNodes: prunedNodes,
+      depthProxyMeshes: proxyMeshes.length > 0 ? proxyMeshCount : 0
     };
 
     if (o.sceneName) {
@@ -447,13 +631,382 @@
           mergedMeshesCount: prev.mergedMeshesCount + stats.mergedMeshesCount,
           createdMergedDrawCalls: prev.createdMergedDrawCalls + stats.createdMergedDrawCalls,
           drawCallsSaved: prev.drawCallsSaved + stats.drawCallsSaved,
-          skippedCount: prev.skippedCount + stats.skippedCount
+          skippedCount: prev.skippedCount + stats.skippedCount,
+          prunedNodes: (prev.prunedNodes || 0) + stats.prunedNodes,
+          depthProxyMeshes: (prev.depthProxyMeshes || 0) + stats.depthProxyMeshes
         };
       } else {
         telemetryRegistry.mergeStatsByScene[o.sceneName] = stats;
       }
     }
     return stats;
+  }
+
+  // ===================== 2b. Rigid-Body Merger For Animated Templates =====================
+  // Merges every rigid body of a template on its own: the root, then each pivot flagged userData.dynamic.
+  // A pivot's body is its descendants up to the next dynamic pivot, so animation still moves each body as one piece.
+  function mergeRigidBodies(rootObj, opts) {
+    const o = opts || {};
+    const total = { rigidBodies: 0, mergedMeshesCount: 0, createdMergedDrawCalls: 0, drawCallsSaved: 0, prunedNodes: 0 };
+    if (!rootObj) return total;
+    const bodies = [];
+    (function find(node) {
+      if (node !== rootObj && node.userData) {
+        if (node.userData.noMerge) return;
+        if (node.userData.dynamic) bodies.push(node);
+      }
+      const children = node.children;
+      if (children) {
+        for (let i = 0; i < children.length; i++) find(children[i]);
+      }
+    })(rootObj);
+    bodies.push(rootObj);
+    for (let i = 0; i < bodies.length; i++) {
+      const res = mergeStaticSceneGroups(bodies[i], {
+        THREE: o.THREE,
+        trackGeo: o.trackGeo,
+        shouldExclude: o.shouldExclude,
+        minBucketSize: o.minBucketSize,
+        maxVerticesPerBatch: typeof o.maxVerticesPerBatch === "number" ? o.maxVerticesPerBatch : 1000000,
+        depthProxyMaterial: o.depthProxyMaterial,
+        keepNames: true
+      });
+      total.rigidBodies++;
+      total.mergedMeshesCount += res.mergedMeshesCount;
+      total.createdMergedDrawCalls += res.createdMergedDrawCalls;
+      total.drawCallsSaved += res.drawCallsSaved;
+    }
+    total.prunedNodes = pruneEmptyNodes(rootObj);
+    return total;
+  }
+
+  // ===================== 2c. Automatic GPU Instancing Of Repeated Meshes =====================
+  function defaultInstancingMaterialFilter(mat) {
+    if (!mat || mat.visible === false) return false;
+    if (mat.isShaderMaterial || mat.isRawShaderMaterial) return false;
+    if (mat.transparent === true) return false;
+    if (typeof mat.transmission === "number" && mat.transmission > 0) return false;
+    return true;
+  }
+
+  function isIdentityMatrix(m) {
+    const e = m && m.elements;
+    if (!e) return false;
+    for (let k = 0; k < 16; k++) {
+      if (Math.abs(e[k] - (k % 5 === 0 ? 1 : 0)) > 1e-9) return false;
+    }
+    return true;
+  }
+
+  // Replaces meshes that share one geometry and one material with a single InstancedMesh per pair.
+  // Static sources are written once. Sources under a userData.dynamic node stay in the graph as invisible
+  // transform sources, and sync() copies their world matrices into the instance buffer every frame.
+  // Subtrees flagged userData.noBatch are left alone.
+  function instanceRepeatedMeshes(rootObj, opts) {
+    const o = opts || {};
+    const THREE = o.THREE || (root && root.THREE);
+    const stats = { sourceMeshes: 0, instancedBatches: 0, dynamicBatches: 0, dynamicSources: 0, drawCallsSaved: 0, skippedCount: 0, prunedNodes: 0 };
+    const batches = [];
+    const dynamicBatches = [];
+    let hiddenMat = null;
+    let disposed = false;
+    let rootIsIdentity = true;
+    let invRootMat = null;
+    let relMat = null;
+
+    function sync() {
+      if (disposed) return;
+      for (let b = 0; b < dynamicBatches.length; b++) {
+        const rec = dynamicBatches[b];
+        const arr = rec.mesh.instanceMatrix.array;
+        const sources = rec.sources;
+        let changed = false;
+        for (let i = 0; i < sources.length; i++) {
+          const src = sources[i];
+          let shown = true;
+          let p = src;
+          while (p !== rootObj) {
+            if (!p || p.visible === false) { shown = false; break; }
+            p = p.parent;
+          }
+          const off = i * 16;
+          if (!shown) {
+            // Zero scale collapses the instance to a degenerate point: nothing is rasterized
+            if (arr[off] !== 0 || arr[off + 5] !== 0 || arr[off + 10] !== 0) {
+              for (let k = 0; k < 16; k++) arr[off + k] = 0;
+              arr[off + 15] = 1;
+              changed = true;
+            }
+            continue;
+          }
+          let e = src.matrixWorld.elements;
+          if (!rootIsIdentity) {
+            relMat.multiplyMatrices(invRootMat, src.matrixWorld);
+            e = relMat.elements;
+          }
+          for (let k = 0; k < 16; k++) {
+            const v = e[k];
+            // The buffer is Float32: compare after rounding so a resting pivot never reads as moved
+            if (arr[off + k] !== Math.fround(v)) {
+              arr[off + k] = v;
+              changed = true;
+            }
+          }
+        }
+        // Idle machines keep their pose: skip the GPU upload for batches where nothing moved
+        if (changed) rec.mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (let i = 0; i < batches.length; i++) {
+        const im = batches[i];
+        if (im.parent) im.parent.remove(im);
+        if (typeof im.dispose === "function") im.dispose();
+      }
+      batches.length = 0;
+      dynamicBatches.length = 0;
+      if (hiddenMat && typeof hiddenMat.dispose === "function") hiddenMat.dispose();
+      hiddenMat = null;
+    }
+
+    function finish() {
+      if (o.sceneName) {
+        const prev = telemetryRegistry.instanceStatsByScene[o.sceneName];
+        if (prev && o.accumulate) {
+          const sum = {};
+          for (const k in stats) sum[k] = (prev[k] || 0) + stats[k];
+          telemetryRegistry.instanceStatsByScene[o.sceneName] = sum;
+        } else {
+          telemetryRegistry.instanceStatsByScene[o.sceneName] = Object.assign({}, stats);
+        }
+      }
+      return { batches: batches, stats: stats, sync: sync, dispose: dispose };
+    }
+
+    if (!rootObj || !THREE || !THREE.InstancedMesh) return finish();
+
+    // minCount 1 turns single meshes into one-instance batches too. A material then never alternates between its
+    // instanced and plain shader variants, which spares the renderer a program lookup at every switch.
+    const minCount = typeof o.minCount === "number" ? Math.max(1, o.minCount) : 2;
+    const shouldExclude = typeof o.shouldExclude === "function" ? o.shouldExclude : null;
+    const allowMaterial = typeof o.allowMaterial === "function" ? o.allowMaterial : defaultInstancingMaterialFilter;
+
+    if (typeof rootObj.updateMatrixWorld === "function") rootObj.updateMatrixWorld(true);
+    invRootMat = new THREE.Matrix4();
+    relMat = new THREE.Matrix4();
+    if (rootObj.matrixWorld) {
+      const re = rootObj.matrixWorld.elements;
+      for (let k = 0; k < 16; k++) {
+        if (Math.abs(re[k] - (k % 5 === 0 ? 1 : 0)) > 1e-9) { rootIsIdentity = false; break; }
+      }
+      invRootMat.copy(rootObj.matrixWorld).invert();
+    }
+
+    const buckets = new Map();
+
+    function collect(node, underDynamic, shown) {
+      if (!node) return;
+      const ud = node.userData;
+      if (node !== rootObj) {
+        if (shouldExclude && shouldExclude(node)) return;
+        if (ud && ud.noBatch) return;
+      }
+      const isDyn = underDynamic || !!(ud && ud.dynamic);
+      const isShown = shown && node.visible !== false;
+      // Hidden static subtrees (click hitboxes, disabled fallbacks) never render: leave them untouched.
+      // Hidden dynamic subtrees may be shown later, so they are batched and sync() tracks their visibility.
+      // Depth proxies are hidden by design and are batched like any other mesh.
+      const isProxy = !!(ud && ud.depthProxy);
+      if (!isShown && !isDyn && !isProxy) return;
+
+      if (node.isMesh && node !== rootObj) {
+        const mat = node.material;
+        const geo = node.geometry;
+        const eligible = !node.isSkinnedMesh && !node.isInstancedMesh && !node.isBatchedMesh &&
+          geo && geo.attributes && geo.attributes.position &&
+          !(geo.morphAttributes && Object.keys(geo.morphAttributes).length > 0) &&
+          mat && !Array.isArray(mat) && allowMaterial(mat, node) &&
+          !(ud && (ud.machineId != null || ud.candidateId != null || ud.__instancedBatch));
+        if (!eligible) {
+          stats.skippedCount++;
+        } else {
+          relMat.multiplyMatrices(invRootMat, node.matrixWorld);
+          if (relMat.determinant() <= 1e-10) {
+            // Mirrored transforms would flip triangle winding inside a shared instance buffer
+            stats.skippedCount++;
+          } else {
+            const key = (geo.uuid || geo.id) + "|" + (mat.uuid || mat.id) + "|" + (node.castShadow ? 1 : 0) +
+              "|" + (node.receiveShadow ? 1 : 0) + "|" + (node.renderOrder || 0) + "|" + (node.layers ? node.layers.mask : 1) +
+              "|" + ((ud && ud.ptIgnore) ? 1 : 0) + "|" + (isDyn ? 1 : 0) + "|" + getRasterHelperTag(node) +
+              "|" + (isProxy ? 1 : 0) + "|" + ((ud && ud.hasDepthProxy) ? 1 : 0);
+            let bucket = buckets.get(key);
+            if (!bucket) {
+              bucket = { dynamic: isDyn, list: [] };
+              buckets.set(key, bucket);
+            }
+            bucket.list.push(node);
+          }
+        }
+      }
+
+      const children = node.children;
+      if (children) {
+        for (let i = 0; i < children.length; i++) collect(children[i], isDyn, isShown);
+      }
+    }
+
+    collect(rootObj, false, true);
+
+    buckets.forEach(function (bucket) {
+      const list = bucket.list;
+      const n = list.length;
+      if (n < minCount) return;
+      const ref = list[0];
+      const im = new THREE.InstancedMesh(ref.geometry, ref.material, n);
+      im.name = getRasterHelperTag(ref) || ref.name || "instanced_batch";
+      im.castShadow = !!ref.castShadow;
+      im.receiveShadow = !!ref.receiveShadow;
+      im.renderOrder = ref.renderOrder || 0;
+      if (ref.layers && im.layers) im.layers.mask = ref.layers.mask;
+      im.userData.__instancedBatch = true;
+      im.userData.__instancedCount = n;
+      if (ref.userData && ref.userData.ptIgnore) im.userData.ptIgnore = true;
+      if (ref.userData && ref.userData.hasDepthProxy) im.userData.hasDepthProxy = true;
+      if (ref.userData && ref.userData.depthProxy) {
+        im.userData.depthProxy = true;
+        im.visible = false;
+      }
+      im.matrixAutoUpdate = false;
+
+      const arr = im.instanceMatrix.array;
+      for (let i = 0; i < n; i++) {
+        relMat.multiplyMatrices(invRootMat, list[i].matrixWorld);
+        const e = relMat.elements;
+        const off = i * 16;
+        for (let k = 0; k < 16; k++) arr[off + k] = e[k];
+      }
+      im.instanceMatrix.needsUpdate = true;
+
+      if (bucket.dynamic) {
+        // Moving instances invalidate a cached bounding sphere, so these few batches skip frustum culling
+        im.frustumCulled = false;
+        if (typeof im.instanceMatrix.setUsage === "function" && THREE.DynamicDrawUsage !== undefined) {
+          im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        }
+        stats.dynamicBatches++;
+        stats.dynamicSources += n;
+      } else {
+        im.frustumCulled = true;
+      }
+
+      const sources = bucket.dynamic ? new Array(n) : null;
+      for (let i = 0; i < n; i++) {
+        const src = list[i];
+        const hasKids = !!(src.children && src.children.length > 0);
+        if (!bucket.dynamic) {
+          detachBatchedSource(src);
+          continue;
+        }
+        // A childless source that sits at its parent's origin moves exactly like the parent, so the parent
+        // becomes the transform source and the mesh leaves the scene graph.
+        if (!hasKids && src.parent && src.parent !== rootObj && src.visible !== false && isIdentityMatrix(src.matrix)) {
+          sources[i] = src.parent;
+          src.parent.userData.keep = true;
+          src.parent.remove(src);
+          continue;
+        }
+        if (!hiddenMat) {
+          hiddenMat = new THREE.MeshBasicMaterial();
+          hiddenMat.name = "perf_instanced_source_hidden";
+          hiddenMat.visible = false;
+        }
+        src.material = hiddenMat;
+        src.castShadow = false;
+        // No layer: the renderer skips the mesh before any culling math yet still walks its children
+        if (src.layers) src.layers.mask = 0;
+        src.userData.__instancedSource = true;
+        if (src.userData.depthProxy) {
+          src.userData.depthProxy = false;
+          src.visible = true;
+        }
+        sources[i] = src;
+      }
+      if (bucket.dynamic) dynamicBatches.push({ mesh: im, sources: sources });
+
+      rootObj.add(im);
+      batches.push(im);
+      stats.sourceMeshes += n;
+      stats.instancedBatches++;
+      stats.drawCallsSaved += n - 1;
+    });
+
+    if (o.pruneEmpty) stats.prunedNodes = pruneEmptyNodes(rootObj);
+    if (typeof rootObj.updateMatrixWorld === "function") rootObj.updateMatrixWorld(true);
+    return finish();
+  }
+
+  // ===================== 2d. State-Sorted Opaque Draw Order =====================
+  // three.js orders opaque draws by material id, so neighbors often use different shader programs and every
+  // program switch re-uploads camera, fog and light uniforms. This comparator keeps groupOrder and renderOrder,
+  // then groups draws by an estimate of the program, then by the textures they bind. Opaque draws are depth
+  // tested, so the order changes cost only, not the image.
+  function createStateSortedOpaque() {
+    const progKeys = new Map();
+    const texKeys = new Map();
+
+    function intern(map, key) {
+      let v = map.get(key);
+      if (v === undefined) {
+        v = map.size + 1;
+        map.set(key, v);
+      }
+      return v;
+    }
+
+    function refreshKeys(m) {
+      const custom = typeof m.customProgramCacheKey === "function" ? m.customProgramCacheKey() : "";
+      const progKey = m.type + "|" + custom + "|" +
+        (m.map ? 1 : 0) + (m.normalMap ? 1 : 0) + (m.roughnessMap ? 1 : 0) + (m.metalnessMap ? 1 : 0) +
+        (m.aoMap ? 1 : 0) + (m.emissiveMap ? 1 : 0) + (m.alphaMap ? 1 : 0) + (m.lightMap ? 1 : 0) +
+        (m.bumpMap ? 1 : 0) + (m.envMap ? 1 : 0) + (m.vertexColors ? 1 : 0) + (m.flatShading ? 1 : 0) +
+        (m.transparent ? 1 : 0) + (m.alphaTest > 0 ? 1 : 0) + (m.fog === false ? 0 : 1) +
+        (m.transmission > 0 ? 1 : 0) + (m.clearcoat > 0 ? 1 : 0) + (m.sheen > 0 ? 1 : 0) +
+        (m.iridescence > 0 ? 1 : 0) + (m.anisotropy > 0 ? 1 : 0) + "|" + (m.side || 0);
+      const texKey = (m.map ? m.map.id : 0) + "|" + (m.normalMap ? m.normalMap.id : 0) + "|" +
+        (m.roughnessMap ? m.roughnessMap.id : 0);
+      m.__perfProgKey = intern(progKeys, progKey);
+      m.__perfTexKey = intern(texKeys, texKey);
+      m.__perfSortVersion = m.version;
+    }
+
+    return function stateSortedOpaque(a, b) {
+      if (a.groupOrder !== b.groupOrder) return a.groupOrder - b.groupOrder;
+      if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder;
+      const ma = a.material;
+      const mb = b.material;
+      if (ma !== mb) {
+        if (ma.__perfSortVersion !== ma.version) refreshKeys(ma);
+        if (mb.__perfSortVersion !== mb.version) refreshKeys(mb);
+        if (ma.__perfProgKey !== mb.__perfProgKey) return ma.__perfProgKey - mb.__perfProgKey;
+        if (ma.__perfTexKey !== mb.__perfTexKey) return ma.__perfTexKey - mb.__perfTexKey;
+        if (ma.id !== mb.id) return ma.id - mb.id;
+      }
+      if (a.materialVariant !== b.materialVariant) return (a.materialVariant || 0) - (b.materialVariant || 0);
+      if (a.z !== b.z) return a.z - b.z;
+      return a.id - b.id;
+    };
+  }
+
+  // Installs the comparator on a renderer and returns a function that restores three.js default ordering.
+  function installStateSortedOpaque(renderer) {
+    if (!renderer || typeof renderer.setOpaqueSort !== "function") return function () {};
+    renderer.setOpaqueSort(createStateSortedOpaque());
+    return function restoreDefaultOpaqueSort() {
+      renderer.setOpaqueSort(null);
+    };
   }
 
   // ===================== 3. Static Matrix Freezer & Frustum Culling =====================
@@ -908,6 +1461,14 @@
     buildMaterialSignature: buildMaterialSignature,
     deduplicateSceneMaterials: deduplicateSceneMaterials,
     mergeStaticSceneGroups: mergeStaticSceneGroups,
+    mergeRigidBodies: mergeRigidBodies,
+    instanceRepeatedMeshes: instanceRepeatedMeshes,
+    pruneEmptyNodes: pruneEmptyNodes,
+    isDepthOccluderMaterial: isDepthOccluderMaterial,
+    createStateSortedOpaque: createStateSortedOpaque,
+    installStateSortedOpaque: installStateSortedOpaque,
+    buildDepthProxyGeometry: buildDepthProxyGeometry,
+    createShadowProxyMaterials: createShadowProxyMaterials,
     freezeStaticMatrices: freezeStaticMatrices,
     createShadowMapScheduler: createShadowMapScheduler,
     createAdaptivePerfGovernor: createAdaptivePerfGovernor,
