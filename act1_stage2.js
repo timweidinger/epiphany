@@ -134,6 +134,13 @@
       g.font = "400 22px Arial"; g.fillText("19-45", 670, 960);
     });
 
+    // An open page arches a few millimeters off its block, highest mid-page, so it reads as paper and not a card.
+    function bowedPage() {
+      const w = BW - 0.008, g = new THREE.PlaneGeometry(w, BH - 0.01, 14, 1), a = g.attributes.position;
+      for (let i = 0; i < a.count; i++) a.setZ(i, Math.sin((a.getX(i) / w + 0.5) * Math.PI) * 0.005);
+      g.computeVertexNormals();
+      return g;
+    }
     const book = new THREE.Group(); K.group.add(book);
     // Right half: back cover and the right page block; the left half pivots on the spine (x = 0).
     const rightHalf = new THREE.Group(); book.add(rightHalf);
@@ -141,12 +148,12 @@
     backCover.position.set(BW / 2, 0, -0.0135);
     const pageEdge = mat({ color: 0xe9e3d2, roughness: 0.95 });
     const blockR = mesh(new THREE.BoxGeometry(BW - 0.006, BH - 0.008, 0.012), pageEdge, rightHalf); blockR.position.set(BW / 2 - 0.002, 0, -0.006);
-    const pageR = mesh(new THREE.PlaneGeometry(BW - 0.008, BH - 0.01), mat({ map: rightB, roughness: 0.9 }), rightHalf); pageR.position.set(BW / 2 - 0.002, 0, 0.0002); pageR.castShadow = false;
+    const pageR = mesh(bowedPage(), mat({ map: rightB, roughness: 0.9 }), rightHalf); pageR.position.set(BW / 2 - 0.002, 0, 0.0002); pageR.castShadow = false;
     const leftHalf = new THREE.Group(); book.add(leftHalf);
     const frontCover = mesh(new THREE.BoxGeometry(BW, BH, 0.003), [coverMat, coverMat, coverMat, coverMat, mat({ map: frontTex, roughness: 0.7 }), coverMat], leftHalf);
     frontCover.position.set(BW / 2, 0, 0.0135);
     const blockL = mesh(new THREE.BoxGeometry(BW - 0.006, BH - 0.008, 0.012), pageEdge, leftHalf); blockL.position.set(BW / 2 - 0.002, 0, 0.006);
-    const pageL = mesh(new THREE.PlaneGeometry(BW - 0.008, BH - 0.01), mat({ map: leftA, roughness: 0.9 }), leftHalf); pageL.position.set(BW / 2 - 0.002, 0, -0.0002); pageL.rotation.y = Math.PI; pageL.castShadow = false;
+    const pageL = mesh(bowedPage(), mat({ map: leftA, roughness: 0.9 }), leftHalf); pageL.position.set(BW / 2 - 0.002, 0, -0.0002); pageL.rotation.y = Math.PI; pageL.castShadow = false;
     // The leaf that turns: its front is page 19-43, its back is page 19-44. Bent along x while it turns.
     const leafGeo = new THREE.PlaneGeometry(BW - 0.008, BH - 0.01, 16, 1);
     leafGeo.translate((BW - 0.008) / 2, 0, 0);
@@ -174,8 +181,9 @@
     book.rotation.set(0, Math.PI / 2, 0);
     const shelfQuat = book.quaternion.clone();
     K.setRest("manual", book.position, shelfQuat);
-    const READ_CLOSED = { pos: [-0.02, -0.06, -0.36], rot: [-0.15, -0.35, 0], read: true };
-    const READ_OPEN = { pos: [0.0, -0.03, -0.36], rot: [-0.08, 0, 0], read: true };
+    // Held low and tipped back, the way you read a book in your hands: perspective and the room light show it is paper.
+    const READ_CLOSED = { pos: [-0.02, -0.1, -0.42], rot: [-0.42, -0.3, 0.03], read: true };
+    const READ_OPEN = { pos: [0.0, -0.09, -0.44], rot: [-0.45, 0.06, -0.02], read: true };
     let manualState = "shelf"; // shelf | opening | open | turning | turned | closing | bench
     let pageSince = -1;
     const bookHit = book; // the crosshair hits any part of the book

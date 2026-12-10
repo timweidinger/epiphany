@@ -15,42 +15,43 @@
   // Each step is one thing the player does by hand. `beat` is the beat number in ACT1_STORY.md.
   // `needs` lists steps that must be done first; `needsFlag` and `forbidsFlag` test world state.
   // `min` is game-clock minutes and `cash` is dollars the step costs; `sets` is flags the step sets.
+  // `word` is the one-word task the HUD shows; `afterStage` (a prototype stage) holds a step back until it is reached.
   // The sim (SIM.act1Advance) owns the clock, the cash and the save. `objective` shows only when the player stalls.
   const STEPS = [
-    { id: "stub_read", beat: 1, stage: 1, optional: true, needs: [], min: 2, objective: "Check on the car" },
-    { id: "cardboard_out", beat: 2, stage: 1, needs: [], min: 2, objective: "Find what is dripping" },
-    { id: "drop_seen", beat: 2, stage: 1, needs: ["cardboard_out"], min: 1, objective: "Find what is dripping" },
-    { id: "towel_dab", beat: 3, stage: 1, needs: ["drop_seen"], min: 2, objective: "Check the fluid" },
-    { id: "dye_in", beat: 4, stage: 1, needs: ["towel_dab"], min: 2, objective: "Add dye and top up" },
-    { id: "coolant_in", beat: 4, stage: 1, needs: ["dye_in"], min: 3, objective: "Add dye and top up" },
-    { id: "engine_on", beat: 5, stage: 1, needs: ["coolant_in"], needsFlag: "doorOpen", refuse: "door_down", min: 1, sets: { engineOn: true }, objective: "Run the engine ten minutes" },
-    { id: "thermo_clipped", beat: 5, stage: 1, needs: ["engine_on"], min: 1, objective: "Clip the thermometer on" },
-    { id: "idle_done", beat: 5, stage: 1, needs: ["thermo_clipped"], min: 10, objective: "Run the engine ten minutes" },
-    { id: "engine_off", beat: 6, stage: 1, needs: ["idle_done"], min: 1, sets: { engineOn: false }, objective: "Shut it off" },
-    { id: "dark", beat: 6, stage: 1, needs: ["engine_off"], forbidsFlag: "doorOpen", refuse: "door_up", min: 2, objective: "Make it dark" },
-    { id: "uv_trail", beat: 6, stage: 1, needs: ["dark"], min: 2, objective: "Trace the glow" },
-    { id: "uv_crack", beat: 6, stage: 1, needs: ["uv_trail"], min: 2, objective: "Trace the glow" },
+    { id: "stub_read", beat: 1, stage: 1, word: "Inspect", optional: true, needs: [], min: 2, objective: "Check on the car" },
+    { id: "cardboard_out", beat: 2, stage: 1, word: "Inspect", needs: [], min: 2, objective: "Find what is dripping" },
+    { id: "drop_seen", beat: 2, stage: 1, word: "Inspect", needs: ["cardboard_out"], min: 1, objective: "Find what is dripping" },
+    { id: "towel_dab", beat: 3, stage: 1, word: "Inspect", needs: ["drop_seen"], min: 2, objective: "Check the fluid" },
+    { id: "dye_in", beat: 4, stage: 1, word: "Refill", needs: ["towel_dab"], min: 2, objective: "Add dye and top up" },
+    { id: "coolant_in", beat: 4, stage: 1, word: "Refill", needs: ["dye_in"], min: 3, objective: "Add dye and top up" },
+    { id: "engine_on", beat: 5, stage: 1, word: "Run", needs: ["coolant_in"], needsFlag: "doorOpen", refuse: "door_down", min: 1, sets: { engineOn: true }, objective: "Run the engine ten minutes" },
+    { id: "thermo_clipped", beat: 5, stage: 1, word: "Run", needs: ["engine_on"], min: 1, objective: "Clip the thermometer on" },
+    { id: "idle_done", beat: 5, stage: 1, word: "Run", needs: ["thermo_clipped"], min: 10, objective: "Run the engine ten minutes" },
+    { id: "engine_off", beat: 6, stage: 1, word: "Trace", needs: ["idle_done"], min: 1, sets: { engineOn: false }, objective: "Shut it off" },
+    { id: "dark", beat: 6, stage: 1, word: "Trace", needs: ["engine_off"], forbidsFlag: "doorOpen", refuse: "door_up", min: 2, objective: "Make it dark" },
+    { id: "uv_trail", beat: 6, stage: 1, word: "Trace", needs: ["dark"], min: 2, objective: "Trace the glow" },
+    { id: "uv_crack", beat: 6, stage: 1, word: "Trace", needs: ["uv_trail"], min: 2, objective: "Trace the glow" },
     // Stage 2: the manual, the cool-down and drain, the removal, the vise and saw.
-    { id: "manual_open", beat: 7, stage: 2, needs: ["uv_crack"], needsFlag: "lightOn", refuse: "dark_room", min: 2, objective: "Read the manual" },
-    { id: "manual_page", beat: 7, stage: 2, needs: ["manual_open"], min: 2, objective: "Read the manual" },
-    { id: "cooled", beat: 8, stage: 2, needs: ["manual_page"], min: 60, objective: "Let it cool" },
-    { id: "pan_under", beat: 8, stage: 2, needs: ["manual_page"], min: 1, objective: "Drain below the valve" },
-    { id: "drained", beat: 8, stage: 2, needs: ["cooled", "pan_under"], min: 5, objective: "Drain below the valve" },
-    { id: "clamp_a", beat: 9, stage: 2, needs: ["drained"], min: 2, objective: "Remove the valve" },
-    { id: "clamp_b", beat: 9, stage: 2, needs: ["drained"], min: 2, objective: "Remove the valve" },
-    { id: "clamp_c", beat: 9, stage: 2, needs: ["drained"], min: 2, objective: "Remove the valve" },
-    { id: "hose_a", beat: 9, stage: 2, needs: ["clamp_a"], min: 1, objective: "Remove the valve" },
-    { id: "hose_b", beat: 9, stage: 2, needs: ["clamp_b"], min: 1, objective: "Remove the valve" },
-    { id: "hose_c", beat: 9, stage: 2, needs: ["clamp_c"], min: 1, objective: "Remove the valve" },
-    { id: "bolt_a", beat: 9, stage: 2, needs: ["drained"], min: 2, objective: "Remove the valve" },
-    { id: "bolt_b", beat: 9, stage: 2, needs: ["drained"], min: 2, objective: "Remove the valve" },
-    { id: "valve_out", beat: 9, stage: 2, needs: ["hose_a", "hose_b", "hose_c", "bolt_a", "bolt_b"], min: 1, objective: "Remove the valve" },
-    { id: "valve_in_vise", beat: 10, stage: 2, needs: ["valve_out"], min: 1, objective: "Open it up" },
-    { id: "sawn", beat: 10, stage: 2, needs: ["valve_in_vise"], min: 6, objective: "Open it up" },
-    { id: "halves_apart", beat: 10, stage: 2, needs: ["sawn"], min: 1, objective: "Open it up" },
-    { id: "spring_seen", beat: 10, stage: 2, optional: true, needs: ["halves_apart"], min: 1, objective: "Look inside" },
-    { id: "bore_seen", beat: 10, stage: 2, optional: true, needs: ["halves_apart"], min: 1, objective: "Look inside" },
-    { id: "core_seen", beat: 10, stage: 2, needs: ["halves_apart"], min: 1, objective: "Look inside" }
+    { id: "manual_open", beat: 7, stage: 2, word: "Read", needs: ["uv_crack"], needsFlag: "lightOn", refuse: "dark_room", min: 2, objective: "Read the manual" },
+    { id: "manual_page", beat: 7, stage: 2, word: "Read", needs: ["manual_open"], min: 2, objective: "Read the manual" },
+    { id: "cooled", beat: 8, stage: 2, word: "Drain", needs: ["manual_page"], min: 60, objective: "Let it cool" },
+    { id: "pan_under", beat: 8, stage: 2, word: "Drain", needs: ["manual_page"], min: 1, objective: "Drain below the valve" },
+    { id: "drained", beat: 8, stage: 2, word: "Drain", needs: ["cooled", "pan_under"], min: 5, objective: "Drain below the valve" },
+    { id: "clamp_a", beat: 9, stage: 2, word: "Remove", needs: ["drained"], min: 2, objective: "Remove the valve" },
+    { id: "clamp_b", beat: 9, stage: 2, word: "Remove", needs: ["drained"], min: 2, objective: "Remove the valve" },
+    { id: "clamp_c", beat: 9, stage: 2, word: "Remove", needs: ["drained"], min: 2, objective: "Remove the valve" },
+    { id: "hose_a", beat: 9, stage: 2, word: "Remove", needs: ["clamp_a"], min: 1, objective: "Remove the valve" },
+    { id: "hose_b", beat: 9, stage: 2, word: "Remove", needs: ["clamp_b"], min: 1, objective: "Remove the valve" },
+    { id: "hose_c", beat: 9, stage: 2, word: "Remove", needs: ["clamp_c"], min: 1, objective: "Remove the valve" },
+    { id: "bolt_a", beat: 9, stage: 2, word: "Remove", needs: ["drained"], min: 2, objective: "Remove the valve" },
+    { id: "bolt_b", beat: 9, stage: 2, word: "Remove", needs: ["drained"], min: 2, objective: "Remove the valve" },
+    { id: "valve_out", beat: 9, stage: 2, word: "Remove", needs: ["hose_a", "hose_b", "hose_c", "bolt_a", "bolt_b"], min: 1, objective: "Remove the valve" },
+    { id: "valve_in_vise", beat: 10, stage: 2, word: "Cut", needs: ["valve_out"], min: 1, objective: "Open it up" },
+    { id: "sawn", beat: 10, stage: 2, word: "Cut", needs: ["valve_in_vise"], min: 6, objective: "Open it up" },
+    { id: "halves_apart", beat: 10, stage: 2, word: "Open", needs: ["sawn"], min: 1, objective: "Open it up" },
+    { id: "spring_seen", beat: 10, stage: 2, word: "Look", optional: true, needs: ["halves_apart"], min: 1, objective: "Look inside" },
+    { id: "bore_seen", beat: 10, stage: 2, word: "Look", optional: true, needs: ["halves_apart"], min: 1, objective: "Look inside" },
+    { id: "core_seen", beat: 10, stage: 2, word: "Look", needs: ["halves_apart"], min: 1, objective: "Look inside" }
   ];
 
   const STEP_MAP = {};
@@ -121,6 +122,58 @@
     return st.objective;
   }
 
+  // David's voiced hint for each objective (ACT1_STORY.md section 13), played when the player stalls.
+  const HINTS = {
+    "Check on the car": ["h_check_car", "Go see about that car."],
+    "Find what is dripping": ["h_find_drip", "Something's dripping under the front end."],
+    "Check the fluid": ["h_check_fluid", "Dab that puddle. See what it is."],
+    "Add dye and top up": ["h_add_dye", "Dye in the reservoir, then top it off."],
+    "Raise the garage door": ["h_raise_door", "Get that big door up before you start her."],
+    "Run the engine ten minutes": ["h_run_engine", "Let her idle ten minutes."],
+    "Clip the thermometer on": ["h_clip_thermo", "Clip the thermometer on the upper hose."],
+    "Shut it off": ["h_shut_off", "Go on and shut her off."],
+    "Lower the garage door": ["h_lower_door", "Bring the door down. You need it dark."],
+    "Make it dark": ["h_make_dark", "Kill the lights. Dye shows in the dark."],
+    "Trace the glow": ["h_trace_glow", "Follow that glow with the flashlight."],
+    "Turn the light on": ["h_light_on", "Get the lights back on."],
+    "Read the manual": ["h_read_manual", "The manual's on the shelf. Read up first."],
+    "Let it cool": ["h_let_cool", "Still too hot. Sit a spell and let it cool."],
+    "Drain below the valve": ["h_drain", "Pan under the drain cock, then open it."],
+    "Remove the valve": ["h_remove_valve", "Clamps, hoses, then the two bolts."],
+    "Open it up": ["h_open_it", "Put it in the vise and saw it open."],
+    "Look inside": ["h_look_inside", "Have a look at what's inside."],
+    "Clean the brass core": ["h_clean_core", "Drop that core in the pot to clean it."],
+    "Call for a part": ["h_call_part", "Call the dealer. Number's on the manual."],
+    "Look in the pot": ["h_look_pot", "Go look in that pot."],
+    "Take it out": ["h_take_out", "Fish it out with the tongs."],
+    "Measure it": ["h_measure", "Thermometer and rule. Measure it proper."],
+    "See if it is only yours": ["h_forum", "Check the forum on the laptop."],
+    "Find the old one": ["h_old_one", "Your old one's in the coffee can."],
+    "Call it a day": ["h_call_day", "That's enough for today. Head inside."],
+    "Sketch the idea": ["h_sketch", "Get it down on paper."],
+    "Build the first one": ["h_build_first", "Build one from what's in the bin."],
+    "Test it": ["h_test", "Put it on the dyno."],
+    "Stop the leak": ["h_stop_leak", "Fix that leak right this time."],
+    "Test the second one": ["h_test_second", "Run the second one."],
+    "Find why it sticks": ["h_why_sticks", "Pull it apart. Find why it sticks."],
+    "Order the machined parts": ["h_order_parts", "Call Walt about the machined parts."],
+    "Find a buyer": ["h_find_buyer", "Somebody's got to buy it. Start calling."],
+    "Turn the bushing": ["h_bushing", "Turn that bushing on the lathe."],
+    "Wait for Thursday": ["h_wait_thursday", "Nothing to do but wait on Thursday."],
+    "Get the door": ["h_get_door", "Somebody's at the door."],
+    "Name it": ["h_name_it", "Give it a name."],
+    "Build the second one": ["h_build_second", "Now build the second one."],
+    "Fit one to the car": ["h_fit_car", "Put one on the car."],
+    "Check for leaks": ["h_check_leaks", "Check it for leaks."],
+    "Pack it for Meridian": ["h_pack", "Pack it up for Meridian."],
+    "Get some sleep": ["h_sleep", "Get some sleep."],
+    "Answer the phone": ["h_phone", "Phone's ringing. Better get it."],
+  };
+  function getHint(state) {
+    const h = HINTS[getObjective(state)];
+    return h ? { id: h[0], text: h[1] } : null;
+  }
+
   function isStageComplete(state, stage) {
     for (let i = 0; i < STEPS.length; i++) {
       if (STEPS[i].stage === stage && !STEPS[i].optional && !state.done[STEPS[i].id]) return false;
@@ -177,6 +230,8 @@
     canDo: canDo,
     nextStep: nextStep,
     getObjective: getObjective,
+    HINTS: HINTS,
+    getHint: getHint,
     isStageComplete: isStageComplete,
     formatClock: formatClock,
     pickAlternate: pickAlternate,

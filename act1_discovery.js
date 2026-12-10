@@ -221,7 +221,17 @@
     // The shared HUD (epi-hud) owns the objective line and the prompt; story beats only report progress and close-ups.
     function hud(fn, arg) {
       const h = window.__EPIPHANY__ && window.__EPIPHANY__.hud;
-      if (h && h[fn]) h[fn](arg);
+      return h && h[fn] ? h[fn](arg) : undefined;
+    }
+    // When the HUD says the player has stalled, David voices the hint for the current objective, once per save.
+    let hintArmed = true;
+    function tickHint() {
+      if (!hud("isStalled")) { hintArmed = true; return; }
+      if (!hintArmed) return;
+      hintArmed = false;
+      const h = STORY.getHint(S);
+      if (!h || S.flags["heard_" + h.id] || !ctx.audio.playHint) return;
+      ctx.audio.playHint(h.id, h.text, { onPlay: function () { setFlag("heard_" + h.id, true); } });
     }
 
     // ---------- Textures drawn on canvas ----------
@@ -477,11 +487,14 @@
       g.save(); g.translate(820, 300); g.rotate(-0.12); g.strokeStyle = "#9b2020"; g.lineWidth = 4; g.strokeRect(-110, -34, 220, 58); g.fillText("FINAL CHECK", -98, 8); g.restore();
       g.fillStyle = "#555"; g.font = "400 16px Arial, sans-serif"; g.fillText("Thank you for 14 years of service.", 28, 410);
     });
-    const stub = mesh(new THREE.PlaneGeometry(0.216, 0.091, 8, 2), mat({ map: stubTex, roughness: 0.85, side: THREE.DoubleSide }));
+    // Check-stock paper keeps a slight curl from the envelope: the long edges lift a few millimeters.
+    const stubGeo = new THREE.PlaneGeometry(0.216, 0.091, 16, 4);
+    (function () { const a = stubGeo.attributes.position; for (let i = 0; i < a.count; i++) { const u = a.getX(i) / 0.108, v = a.getY(i) / 0.0455; a.setZ(i, 0.003 * u * u + 0.0015 * v * v); } stubGeo.computeVertexNormals(); })();
+    const stub = mesh(stubGeo, mat({ map: stubTex, roughness: 0.85, side: THREE.DoubleSide }));
     stub.rotation.set(-Math.PI / 2, 0, P.stubYaw);
     stub.position.copy(V(P.stub));
     setRest("stub", stub.position, stub.quaternion);
-    const STUB_READ = { pos: [0.0, -0.012, -0.25], rot: [-0.1, 0, 0], read: true };
+    const STUB_READ = { pos: [0.02, -0.045, -0.31], rot: [-0.34, 0.1, -0.04], read: true };
 
     const keyGroup = new THREE.Group();
     group.add(keyGroup);
@@ -1442,6 +1455,7 @@
       thermoTemp += (thermoTarget - thermoTemp) * Math.min(1, dt * (lapse ? 0.32 : 0.02));
       tNeedle.rotation.y = -dialAngle(thermoTemp);
       syncInteractables();
+      tickHint();
     }
 
     function begin() {
