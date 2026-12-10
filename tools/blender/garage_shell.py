@@ -264,6 +264,15 @@ def build_materials():
                                  emission=(0.004, 0.006, 0.012), emission_strength=1.0)
     m["oil"] = None  # filled by build_floor
     m["cable_white"] = gw.pbr_material("gw_cable_jacket_white", base=(0.70, 0.68, 0.60), roughness=0.55)
+    m["cable_yellow"] = gw.pbr_material("gw_cable_jacket_yellow", base=(0.78, 0.60, 0.12), roughness=0.55)
+    m["panel_steel"] = gw.worn_paint_material("gw_panel_steel_gray", (0.58, 0.60, 0.59), seed=21, dirt=0.22, roughness=0.45)
+    m["label_white"] = gw.pbr_material("gw_label_silver_white", base=(0.78, 0.78, 0.76), roughness=0.35)
+    m["label_ink"] = gw.pbr_material("gw_label_ink_black", base=(0.02, 0.02, 0.02), roughness=0.4)
+    m["label_yellow"] = gw.pbr_material("gw_label_warning_yellow", base=(0.85, 0.66, 0.05), roughness=0.4)
+    m["card_paper"] = gw.pbr_material("gw_index_card", base=(0.80, 0.77, 0.66), roughness=0.85)
+    m["ink_blue"] = gw.pbr_material("gw_card_rule_blue", base=(0.30, 0.45, 0.66), roughness=0.85)
+    m["tape"] = gw.pbr_material("gw_tape_yellowed", base=(0.72, 0.64, 0.44), roughness=0.3)
+    m["dust"] = gw.pbr_material("gw_dust_layer", base=(0.42, 0.40, 0.36), roughness=1.0)
     m["tube"] = gw.pbr_material("gw_shop_tube_emissive", base=(1.0, 1.0, 1.0), roughness=0.3,
                                 emission=(1.0, 0.96, 0.88), emission_strength=6.0)
     return m
@@ -758,20 +767,19 @@ def _duplex_box(bm, center, wall_n, mats_idx, switch=False):
         box(bd + 0.0085, 0, 0, 0.001, 0.005, 0.005, galv)
 
 
-# The breaker panel hangs in the back-left corner, clear of the walk around the sedan's nose (its door is ajar)
+# The breaker panel (a residential load center) sits in the back-left corner, clear of the walk around the
+# sedan's nose, on a plywood backer screwed to the block
 BREAKER_X = -3.05
+PANEL_Y = 1.45                    # center of the enclosure; its top breaker stays under 1.8 m
+BACKER = (0.61, 0.81, 0.019)      # plywood backer board (w, h, thickness)
+ENCL = (0.36, 0.50, 0.09)         # surface-mount steel enclosure (w, h, depth)
 
 
 def build_electrical(mats, root):
     bm = gw.new_bm()
     galv, ivory, dark, white = 0, 1, 2, 3
     idx = (galv, ivory, dark)
-    # Back wall: conduit rises from the breaker panel into the joist space
     bz = Z_BACK + EMT_R + 0.002
-    gw.bm_cyl(bm, (BREAKER_X, 1.50, bz), (BREAKER_X, H_ROOM - 0.005, bz), EMT_R, mat=galv, segs=14, cap=False)
-    gw.bm_cyl(bm, (BREAKER_X, 1.495, bz), (BREAKER_X, 1.53, bz), EMT_R + 0.004, mat=galv, segs=8)  # connector nut
-    for y in (1.78, 2.30, 2.82):
-        _strap(bm, (BREAKER_X, y, bz), (0, 0, 1), (0, 1, 0), galv)
     # Left wall: drop to a duplex outlet between the shelving and the tool chest
     lx = X0 + EMT_R + 0.002
     gw.bm_cyl(bm, (lx, 1.33, -1.74), (lx, H_ROOM - 0.005, -1.74), EMT_R, mat=galv, segs=14, cap=False)
@@ -808,9 +816,129 @@ def build_electrical(mats, root):
     gw.bm_tube(bm, cable, 0.0048, mat=white, segs=8)
     gw.obj_from_bm("garage_conduit", bm, [mats["galv"], mats["ivory"], mats["dark"], mats["cable_white"]], parent=root, smooth_angle=40.0)
 
-    # Breaker panel: real scan, door ajar
-    gw.import_ph_model("power_box_01", "garage_breaker_panel", tex_size=1024, parent=root, loc=(BREAKER_X, 1.245, Z_BACK + 0.047),
-                       ground=False)
+    build_breaker_panel(mats, root)
+
+
+def build_breaker_panel(mats, root):
+    """A 100 A residential load center, door shut: enclosure and cover on a plywood backer, an EMT branch run and
+    NM cables out of the top, the service conduit down to an LB into the wall, a freezer outlet below, the maker's
+    label and a warning sticker on the door, and a hand-written circuit directory taped to the backer."""
+    from car_interior import text_mesh
+    from mathutils import Matrix
+
+    bx, py = BREAKER_X, PANEL_Y
+    zb = Z_BACK + BACKER[2]                       # backer face
+    zf = zb + ENCL[2]                             # enclosure front
+    top, bot = py + ENCL[1] / 2, py - ENCL[1] / 2
+    steel, galv, lumber, dark, label, ink, yellow, paper, blue, tape, dust, cable_w, cable_y, ivory = range(14)
+    bm = gw.new_bm()
+    # Backer board and its masonry screws
+    gw.bm_box(bm, (bx, py - 0.03, Z_BACK + BACKER[2] / 2), BACKER, mat=lumber, bevel=0.002)
+    for sx in (-0.27, 0.27):
+        for sy in (-0.36, 0.0, 0.36):
+            p = (bx + sx, py - 0.03 + sy, zb)
+            gw.bm_cyl(bm, p, (p[0], p[1], zb + 0.004), 0.0062, mat=galv, segs=6)
+    # Enclosure, the surface cover with its four screws, the door with a piano hinge and a flush latch
+    gw.bm_box(bm, (bx, py, zb + ENCL[2] / 2), ENCL, mat=steel, bevel=0.004, segs=2)
+    gw.bm_box(bm, (bx, py, zf + 0.002), (ENCL[0] + 0.016, ENCL[1] + 0.016, 0.004), mat=steel, bevel=0.002, segs=2)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            p = (bx + sx * (ENCL[0] / 2 - 0.012), py + sy * (ENCL[1] / 2 - 0.012), zf + 0.004)
+            gw.bm_cyl(bm, p, (p[0], p[1], p[2] + 0.003), 0.0055, mat=galv, segs=12)
+            gw.bm_box(bm, (p[0], p[1], p[2] + 0.0031), (0.008, 0.0012, 0.0004), mat=dark)
+    dw, dh, dy = ENCL[0] - 0.05, ENCL[1] - 0.09, py + 0.01
+    gw.bm_box(bm, (bx, dy, zf + 0.0042), (dw + 0.004, dh + 0.004, 0.0004), mat=dark)  # the gap around the door
+    gw.bm_box(bm, (bx, dy, zf + 0.0055), (dw, dh, 0.003), mat=steel, bevel=0.001, segs=1)
+    hx = bx - dw / 2 - 0.001
+    gw.bm_cyl(bm, (hx, dy - dh / 2 + 0.01, zf + 0.0055), (hx, dy + dh / 2 - 0.01, zf + 0.0055), 0.0028, mat=steel, segs=10)
+    lx = bx + dw / 2 - 0.018
+    gw.bm_box(bm, (lx, dy, zf + 0.0071), (0.014, 0.046, 0.0004), mat=dark)
+    gw.bm_box(bm, (lx, dy, zf + 0.0074), (0.008, 0.032, 0.0012), mat=steel, bevel=0.0004, segs=1)
+    # Stamped knockout rings on the top and bottom faces
+    for y, sgn in ((top, 1), (bot, -1)):
+        for kx in (-0.13, -0.04, 0.05, 0.13):
+            for r in (0.014, 0.0105):
+                gw.bm_cyl(bm, (bx + kx, y, zb + 0.06), (bx + kx, y + sgn * 0.0006, zb + 0.06), r, mat=steel, segs=20, cap=r < 0.012)
+    # Dust settled on the top face
+    gw.bm_box(bm, (bx, top + 0.0006, zb + ENCL[2] / 2 + 0.003), (ENCL[0] - 0.012, 0.0008, ENCL[2] - 0.016), mat=dust)
+    # Maker's label and a warning sticker on the door
+    lc = (bx + 0.02, dy + dh / 2 - 0.05, zf + 0.0072)
+    gw.bm_box(bm, lc, (0.13, 0.058, 0.0003), mat=label)
+    u, v = (1, 0, 0), (0, 1, 0)
+    text_mesh(bm, "VOLTREX", 0.017, (lc[0], lc[1] + 0.012, lc[2] + 0.0002), u, v, ink)
+    text_mesh(bm, "LOAD CENTER   100 A   120/240 V", 0.0058, (lc[0], lc[1] - 0.006, lc[2] + 0.0002), u, v, ink)
+    text_mesh(bm, "1 PHASE 3 WIRE   TYPE 1   INDOOR", 0.0046, (lc[0], lc[1] - 0.017, lc[2] + 0.0002), u, v, ink)
+    wc = (bx + 0.02, dy - dh / 2 + 0.06, zf + 0.0072)
+    gw.bm_box(bm, wc, (0.10, 0.04, 0.0003), mat=yellow)
+    gw.bm_box(bm, (wc[0], wc[1] + 0.012, wc[2] + 0.0002), (0.10, 0.012, 0.0002), mat=ink)
+    text_mesh(bm, "WARNING", 0.0075, (wc[0], wc[1] + 0.012, wc[2] + 0.0005), u, v, yellow)
+    text_mesh(bm, "HAZARD OF ELECTRIC SHOCK", 0.0042, (wc[0], wc[1] - 0.002, wc[2] + 0.0002), u, v, ink)
+    text_mesh(bm, "TURN OFF POWER BEFORE SERVICING", 0.0034, (wc[0], wc[1] - 0.011, wc[2] + 0.0002), u, v, ink)
+
+    # EMT branch run out of the top to the joist space, held off the wall by spacer straps
+    ez = zb + 0.032
+    ex = bx - 0.10
+    gw.bm_cyl(bm, (ex, top, ez), (ex, H_ROOM - 0.005, ez), EMT_R, mat=galv, segs=14, cap=False)
+    gw.bm_cyl(bm, (ex, top, ez), (ex, top + 0.032, ez), EMT_R + 0.0045, mat=galv, segs=6)  # set-screw connector
+    gw.bm_cyl(bm, (ex, top - 0.001, ez), (ex, top + 0.004, ez), EMT_R + 0.008, mat=galv, segs=10)  # locknut
+    for y in (2.05, 2.55):
+        _strap(bm, (ex, y, ez), (0, 0, 1), (0, 1, 0), galv)
+        gw.bm_box(bm, (ex + 0.02, y, (Z_BACK + ez - EMT_R) / 2), (0.022, 0.018, ez - EMT_R - Z_BACK), mat=galv)
+    # NM cables out of the top through clamp connectors, then flat up the backer and the block, stapled
+    rng = np.random.default_rng(11)
+    backer_top, backer_bot = py - 0.03 + BACKER[1] / 2, py - 0.03 - BACKER[1] / 2
+    for k, (cx, col) in enumerate(((bx + 0.00, cable_y), (bx + 0.05, cable_w), (bx + 0.10, cable_w))):
+        gw.bm_cyl(bm, (cx, top, zb + 0.045), (cx, top + 0.016, zb + 0.045), 0.010, mat=galv, segs=8)
+        wx = bx - 0.035 + 0.016 * k
+        pts = [(cx, top + 0.016, zb + 0.045), (cx, top + 0.05, zb + 0.040), (cx + (wx - cx) * 0.6, top + 0.10, zb + 0.012),
+               (wx, top + 0.16, zb + 0.0055), (wx, backer_top, zb + 0.0055),
+               (wx, backer_top + 0.02, Z_BACK + 0.0055), (wx + rng.normal(0, 0.002), H_ROOM - 0.005, Z_BACK + 0.0055)]
+        gw.bm_tube(bm, pts, 0.0052, mat=col, segs=8)
+        for y in (top + 0.20, backer_top + 0.25, backer_top + 0.70):
+            gw.bm_box(bm, (wx, y, (zb if y < backer_top else Z_BACK) + 0.0112), (0.014, 0.003, 0.0012), mat=galv)
+    # Service conduit (1-1/4 in) out of the bottom to an LB body that takes it through the block
+    sx = bx - 0.07
+    gw.bm_cyl(bm, (sx, bot, ez), (sx, 0.62, ez), 0.0185, mat=galv, segs=16, cap=False)
+    gw.bm_cyl(bm, (sx, bot - 0.035, ez), (sx, bot, ez), 0.0235, mat=galv, segs=8)
+    gw.bm_box(bm, (sx, 0.55, ez - 0.004), (0.052, 0.15, 0.046), mat=steel, bevel=0.008, segs=2)
+    gw.bm_box(bm, (sx, 0.55, ez + 0.0205), (0.040, 0.12, 0.003), mat=steel, bevel=0.001, segs=1)
+    for yy in (0.50, 0.60):
+        gw.bm_cyl(bm, (sx, yy, ez + 0.022), (sx, yy, ez + 0.0245), 0.004, mat=galv, segs=8)
+    _strap(bm, (sx, 1.0, ez), (0, 0, 1), (0, 1, 0), galv)
+    # NM cable out of the bottom, down to a freezer outlet
+    ox = bx + 0.10
+    pts = [(ox, bot, zb + 0.045), (ox, bot - 0.05, zb + 0.040), (ox, bot - 0.10, zb + 0.0055), (ox, backer_bot, zb + 0.0055),
+           (ox, backer_bot - 0.02, Z_BACK + 0.0055), (ox, 0.52, Z_BACK + 0.0055)]
+    gw.bm_tube(bm, pts, 0.0052, mat=cable_w, segs=8)
+    gw.bm_cyl(bm, (ox, bot - 0.016, zb + 0.045), (ox, bot, zb + 0.045), 0.010, mat=galv, segs=8)
+    for y in (backer_bot + 0.10, 0.80):
+        gw.bm_box(bm, (ox, y, (zb if y > backer_bot else Z_BACK) + 0.0112), (0.014, 0.003, 0.0012), mat=galv)
+    _duplex_box(bm, (ox, 0.45, Z_BACK), (0, 0, 1), (galv, ivory, dark))
+    # Circuit directory: an index card in ballpoint, taped to the backer right of the panel
+    cc = (bx + 0.247, py + 0.09, zb + 0.0004)
+    cw, ch = 0.094, 0.142
+    gw.bm_box(bm, cc, (cw, ch, 0.0004), mat=paper)
+    for i in range(11):
+        y = cc[1] + ch / 2 - 0.016 - i * 0.0118
+        gw.bm_box(bm, (cc[0], y, cc[2] + 0.0003), (cw - 0.008, 0.0005, 0.0002), mat=blue if i else ink)
+    gw.bm_box(bm, (cc[0] - cw / 2 + 0.013, cc[1] - 0.006, cc[2] + 0.0003), (0.0005, ch - 0.03, 0.0002), mat=ink)
+    entries = ["KITCHEN", "FRIDGE", "GARAGE", "BATH GFI", "FURNACE", "DRYER", "BEDRMS", "LIVING RM", "WASHER", "FREEZER"]
+    text_mesh(bm, "CIRCUITS", 0.0068, (cc[0], cc[1] + ch / 2 - 0.009, cc[2] + 0.0005), u, v, ink)
+    for i, e in enumerate(entries):
+        y = cc[1] + ch / 2 - 0.0215 - i * 0.0118
+        a = math.radians(rng.normal(0, 1.8))
+        uu, vv = (math.cos(a), math.sin(a), 0.0), (-math.sin(a), math.cos(a), 0.0)
+        text_mesh(bm, str(i + 1), 0.0062, (cc[0] - cw / 2 + 0.007, y, cc[2] + 0.0005), uu, vv, ink)
+        text_mesh(bm, e, 0.0056 * rng.uniform(0.92, 1.08), (cc[0] - cw / 2 + 0.017 + rng.uniform(0, 0.003), y, cc[2] + 0.0005), uu, vv, ink,
+                  align="LEFT")
+    for sgn in (-1, 1):  # yellowed tape over the top corners
+        a = math.radians(sgn * -35)
+        t = (cc[0] + sgn * (cw / 2 - 0.004), cc[1] + ch / 2 - 0.004, cc[2] + 0.0006)
+        gw.bm_box(bm, t, (0.042, 0.017, 0.0002), mat=tape, rot=Matrix.Rotation(-a, 3, "Y"))  # about glTF z
+    gw.obj_from_bm("garage_breaker_panel", bm, [mats["panel_steel"], mats["galv"], mats["lumber"], mats["dark"], mats["label_white"],
+                                                 mats["label_ink"], mats["label_yellow"], mats["card_paper"], mats["ink_blue"],
+                                                 mats["tape"], mats["dust"], mats["cable_white"], mats["cable_yellow"], mats["ivory"]],
+                   parent=root, smooth_angle=35.0)
 
 
 SHOP_LIGHT_Y, SHOP_LIGHT_Z = 2.56, -1.35
@@ -847,6 +975,76 @@ REQUIRED_NODES = [
 ]
 
 
+# Second UV set (TEXCOORD_1) for epi-clarity's room lightmap: one shared atlas, no overlaps, one texel density.
+# Flat surfaces get one island each from a straight projection along their thin axis (the displaced brick and floor
+# would shatter under Smart UV Project); the rest are smart-projected. The floor stains reuse the floor's mapping.
+LIGHTMAP_FLAT = ["garage_floor", "garage_wall_back", "garage_wall_front", "garage_wall_left", "garage_wall_right",
+                 "garage_ceiling_sheathing", "garage_door_panel_0", "garage_door_panel_1", "garage_door_panel_2",
+                 "garage_door_panel_3"]
+LIGHTMAP_SMART = ["garage_ceiling_joists", "garage_door_tracks", "garage_breaker_panel", "garage_window", "prop_house_door"]
+LIGHTMAP_UV = "lightmap"
+
+
+def add_lightmap_uvs():
+    objs = [bpy.data.objects[n] for n in LIGHTMAP_FLAT + LIGHTMAP_SMART]
+    for o in objs:
+        me = o.data
+        keep = me.uv_layers.active_index
+        lay = me.uv_layers.new(name=LIGHTMAP_UV)
+        me.uv_layers.active = lay
+        if me.uv_layers[keep].active_render is False:
+            me.uv_layers[keep].active_render = True  # materials keep sampling the first set
+        if o.name in LIGHTMAP_FLAT:
+            co = np.array([o.matrix_world @ v.co for v in me.vertices])
+            thin = int(np.argmin(co.max(axis=0) - co.min(axis=0)))
+            a, b = [k for k in range(3) if k != thin]
+            loops = np.empty(len(me.loops), dtype=np.int64)
+            me.loops.foreach_get("vertex_index", loops)
+            uv = co[loops][:, [a, b]]
+            lay.data.foreach_set("uv", uv.astype(np.float32).ravel())
+    for o in objs:  # smart-project the non-flat meshes one at a time
+        if o.name not in LIGHTMAP_SMART:
+            continue
+        bpy.ops.object.select_all(action="DESELECT")
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.0, scale_to_bounds=False)
+        bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.average_islands_scale(scale_uv=False)
+    bpy.ops.uv.pack_islands(udim_source="CLOSEST_UDIM", rotate=True, margin_method="FRACTION", margin=0.002, shape_method="AABB")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # Floor stains: the floor's mapping, fitted as an affine map from world (x, z) to the floor's packed UV
+    fl = bpy.data.objects["garage_floor"]
+    fco = np.array([fl.matrix_world @ v.co for v in fl.data.vertices])
+    floops = np.empty(len(fl.data.loops), dtype=np.int64)
+    fl.data.loops.foreach_get("vertex_index", floops)
+    fuv = np.empty(len(fl.data.loops) * 2, dtype=np.float32)
+    fl.data.uv_layers[LIGHTMAP_UV].data.foreach_get("uv", fuv)
+    X = np.c_[fco[floops][:, [0, 1]], np.ones(len(floops))]  # Blender x, y is the ground plane
+    A, *_ = np.linalg.lstsq(X, fuv.reshape(-1, 2), rcond=None)
+    st = bpy.data.objects["garage_floor_stains"]
+    lay = st.data.uv_layers.new(name=LIGHTMAP_UV)
+    sco = np.array([st.matrix_world @ v.co for v in st.data.vertices])
+    sloops = np.empty(len(st.data.loops), dtype=np.int64)
+    st.data.loops.foreach_get("vertex_index", sloops)
+    suv = np.c_[sco[sloops][:, [0, 1]], np.ones(len(sloops))] @ A
+    lay.data.foreach_set("uv", suv.astype(np.float32).ravel())
+    for o in objs + [st]:
+        o.data.uv_layers.active_index = 0
+        o.data.uv_layers[0].active_render = True
+    bad = [o.name for o in objs + [st] if o.data.uv_layers[1].name != LIGHTMAP_UV]
+    assert not bad, f"lightmap UV is not the second set on {bad}"
+
+
 def write_contract():
     boxes = [
         {"name": "col_wall_back", "center": [0, 1.5, Z_BACK - 0.11], "half": [3.6, 1.5, 0.11]},
@@ -856,7 +1054,8 @@ def write_contract():
         {"name": "col_wall_front_right", "center": [(GD_W / 2 + X1 + 0.2) / 2, 1.5, Z_FRONT + 0.11], "half": [(X1 + 0.2 - GD_W / 2) / 2, 1.5, 0.11]},
         {"name": "col_garage_door_closed", "center": [0, GD_H / 2, GD_Z], "half": [GD_PANEL_W / 2, GD_H / 2, 0.06], "dynamic": "garage_door"},
         {"name": "col_house_door_step", "center": [X1 - 0.16, HD_STEP / 2, HD_Z], "half": [0.16, HD_STEP / 2, 0.58]},
-        {"name": "col_breaker_panel", "center": [BREAKER_X, 1.245, Z_BACK + 0.05], "half": [0.18, 0.26, 0.05]},
+        {"name": "col_breaker_panel", "center": [BREAKER_X, PANEL_Y - 0.03, Z_BACK + 0.057], "half": [BACKER[0] / 2, BACKER[1] / 2, 0.057]},
+        {"name": "col_breaker_lb", "center": [BREAKER_X - 0.07, 0.55, Z_BACK + 0.035], "half": [0.03, 0.08, 0.035]},
     ]
     data = {
         "glb": "assets/garage_shell.glb",
@@ -893,6 +1092,7 @@ def main():
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
     print(f"[shell] total triangles {tris}")
+    add_lightmap_uvs()
     if os.environ.get("EPIPHANY_NO_EXPORT") != "1":
         write_contract()
         gw.export_glb(OUT_GLB)
@@ -909,6 +1109,7 @@ def main():
             "floor": ((1.2, 1.6, 0.6), (-1.2, 0.0, -1.0), 20),
             "ceiling": ((1.5, 1.5, 1.5), (-0.6, 2.9, -1.6), 18),
             "door_hw": ((-1.6, 1.5, 2.2), (-2.5, 2.0, 3.1), 28),
+            "breaker": ((-2.40, 1.60, -1.95), (-3.05, 1.35, -3.15), 26),
         }
         only = os.environ.get("EPIPHANY_VIEWS")
         for name, (cam, look, lens) in views.items():
