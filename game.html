@@ -2120,6 +2120,12 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     let ambSource = null;
     let voiceSource = null;
     let activeVoiceToken = 0;
+    // A "line" is the narrator or a phone voice; a "thought" is the player's inner voice (p_*).
+    let voiceKind = null;
+    let lineBusyUntil = 0;
+    let pendingThought = null;
+    const THOUGHT_WAIT_IDS = new Set(["p_six_weeks", "p_wait_a_second", "p_still_works", "p_eureka_82", "p_it_works"]);
+    const THOUGHT_WAIT_MS = 3000;
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -2322,22 +2328,84 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       });
     }
 
+    function cancelPendingThought() {
+      if (pendingThought) { clearInterval(pendingThought); pendingThought = null; }
+    }
+
+    function endVoice(kind) {
+      const wasLine = voiceKind === "line";
+      voiceSource = null;
+      voiceKind = null;
+      if (wasLine && kind === "line") window.dispatchEvent(new CustomEvent("epiphany:voice-ended"));
+    }
+
+    function startVoiceClip(key, kind, onMissing) {
+      const p = audioPath(key);
+      stopNode(voiceSource);
+      voiceSource = null;
+      voiceKind = kind;
+      const token = ++activeVoiceToken;
+      if (!p) { onMissing(); return; }
+      loadBuffer(p).then(function (buf) {
+        if (token !== activeVoiceToken) return;
+        if (!buf || muted) { onMissing(); return; }
+        stopNode(voiceSource);
+        const handle = startBuffer(buf, 0.90, false);
+        voiceSource = handle;
+        if (!handle) { onMissing(); return; }
+        handle.src.onended = function () {
+          handle.cleanup();
+          if (voiceSource === handle) endVoice(kind);
+        };
+      });
+    }
+
     function playVoice(key, speaker, text) {
       voiceLog.push(key);
       if (voiceLog.length > 40) voiceLog.shift();
       showSubtitle(speaker, text);
+      cancelPendingThought();
+      lineBusyUntil = Date.now() + Math.max(4000, String(text || "").length * 65);
       if (muted) return;
-      const p = audioPath(key);
-      stopNode(voiceSource);
-      voiceSource = null;
-      const token = ++activeVoiceToken;
-      if (p) {
-        loadBuffer(p).then(function (buf) {
-          if (!buf || muted || token !== activeVoiceToken) return;
-          stopNode(voiceSource);
-          voiceSource = startBuffer(buf, 0.90, false);
-        });
+      startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); });
+    }
+
+    // True while a narrator or phone line is loading or playing.
+    function isVoicePlaying() {
+      return voiceKind === "line";
+    }
+
+    function lineBlocksThought() {
+      return voiceKind === "line" || (muted && Date.now() < lineBusyUntil);
+    }
+
+    // Plays one inner thought unless a line is playing: dropped by default; the key
+    // thoughts in THOUGHT_WAIT_IDS (or ifBlocked: "wait") wait up to 3 s, then drop.
+    function playThought(key, text, opts) {
+      const ifBlocked = (opts && opts.ifBlocked) || (THOUGHT_WAIT_IDS.has(key) ? "wait" : "drop");
+      function go() {
+        voiceLog.push(key);
+        if (voiceLog.length > 40) voiceLog.shift();
+        if (text) showSubtitle("", text);
+        if (muted) return;
+        startVoiceClip(key, "thought", function () { if (voiceKind === "thought") endVoice("thought"); });
       }
+      cancelPendingThought();
+      if (!lineBlocksThought()) { go(); return true; }
+      if (ifBlocked !== "wait") return false;
+      const deadline = Date.now() + THOUGHT_WAIT_MS;
+      pendingThought = setInterval(function () {
+        if (!lineBlocksThought()) { cancelPendingThought(); go(); }
+        else if (Date.now() >= deadline) cancelPendingThought();
+      }, 100);
+      return false;
+    }
+
+    function stopVoice() {
+      cancelPendingThought();
+      ++activeVoiceToken;
+      stopNode(voiceSource);
+      endVoice(voiceKind);
     }
 
     function setPhoneRinging(on) {
@@ -2358,8 +2426,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         musicSource = null;
         stopNode(ambSource);
         ambSource = null;
-        stopNode(voiceSource);
-        voiceSource = null;
+        stopVoice();
       }
       const navBtn = document.getElementById("navMute");
       if (navBtn) navBtn.textContent = muted ? "SFX Off" : "SFX On";
@@ -2375,11 +2442,12 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         totalCreatedNodes: totalCreatedNodes,
         totalDisconnectedNodes: totalDisconnectedNodes,
         sfxLog: sfxLog.slice(),
-        voiceLog: voiceLog.slice()
+        voiceLog: voiceLog.slice(),
+        voiceKind: voiceKind
       };
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, setPhoneRinging, toggleMute, isMuted: function () { return muted; }, getStats: getStats };
+    return { playSfx, playMusic, playAmbience, playVoice, playThought, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
   // ===================== State, Cross-Act Persistence & Career Milestones =====================
@@ -6378,6 +6446,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       document.getElementById("poOfferCard").classList.toggle("hidden", !isLast);
       document.getElementById("btnNextCallLine").classList.toggle("hidden", isLast);
       document.getElementById("btnAcceptPO").classList.toggle("hidden", !isLast);
+      const speaking = AudioMgr.isVoicePlaying();
+      document.getElementById("btnNextCallLine").disabled = speaking;
+      document.getElementById("btnAcceptPO").disabled = speaking;
     } else {
       ringView.classList.remove("hidden");
       callView.classList.add("hidden");
@@ -6400,6 +6471,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     saveState();
     renderPhoneUI();
     updateHud();
+  });
+
+  window.addEventListener("epiphany:voice-ended", function () {
+    if (state.phase === "phone_call") renderPhoneUI();
   });
 
   document.getElementById("btnNextCallLine").addEventListener("click", function () {
@@ -8027,6 +8102,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       };
     },
     getAudioStats: function () { return AudioMgr.getStats(); },
+    audio: AudioMgr,
     toggleMute: function () { return AudioMgr.toggleMute(); },
     assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
     installNextPart: attemptInstallNextPart,

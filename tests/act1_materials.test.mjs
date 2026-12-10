@@ -65,3 +65,22 @@ test("stage 2 solids are named for the story, return their textures for disposal
   assert.ok(rust.material.roughness >= 0.9);
   for (const r of [molded, cut, brass, rust]) assert.ok(r.textures.length > 0 && r.textures.every(Boolean));
 });
+
+test("tape handwriting is drawn as marker strokes for every character the story writes", () => {
+  const strokes = [];
+  const ctx = new Proxy({ measureText: () => ({ width: 10 }) }, {
+    get: (t, k) => (k in t ? t[k] : k === "stroke" ? () => strokes.push(1) : () => {}),
+    set: (t, k, v) => { t[k] = v; return true; }
+  });
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  class CanvasTexture { constructor(c) { this.image = c; } }
+  const T = { ...THREE, CanvasTexture, SRGBColorSpace: "srgb" };
+  for (const text of ["82 C  8.0 mm", "ThermoLock-82"]) {
+    strokes.length = 0;
+    const r = A.createTapeMaterial(T, { text });
+    assert.equal(r.material.name, "act1_tape");
+    const visible = [...text].filter((c) => c !== " ").length;
+    assert.ok(strokes.length >= visible, `${text}: every visible character drew at least one stroke`);
+  }
+  delete globalThis.document;
+});
