@@ -76,12 +76,16 @@ def build_materials():
     m["paint"] = gw.pbr_material("gw_car_paint", base=(0.020, 0.072, 0.050), roughness=0.34, metallic=0.55, coat=1.0,
                                  vertex_color=True)
     m["paint_inner"] = gw.pbr_material("gw_car_paint_inner", base=(0.022, 0.070, 0.050), roughness=0.5, metallic=0.4)
+    m["paint_inner_vc"] = gw.pbr_material("gw_car_paint_inner_dirty", base=(1, 1, 1), roughness=0.55, metallic=0.35,
+                                          vertex_color=True)
     m["gap"] = gw.pbr_material("gw_car_gap", base=(0.018, 0.020, 0.022), roughness=0.75, double_sided=True)
     m["glass"] = gw.pbr_material("gw_car_glass", base=(0.82, 0.88, 0.86), roughness=0.015, transmission=1.0, ior=1.52)
     m["frit"] = gw.pbr_material("gw_car_glass_frit", base=(0.012, 0.012, 0.013), roughness=0.12)
     m["trim"] = gw.pbr_material("gw_car_trim_black", normal=_grain_normal(256, 60, 3, 0.0004), base=(0.030, 0.030, 0.032),
                                 roughness=0.62)
     m["trim_skin"] = gw.pbr_material("gw_car_trim_black_skin", base=(0.020, 0.020, 0.022), roughness=0.30)
+    m["jamb"] = gw.pbr_material("gw_car_door_jamb", base=(0.022, 0.070, 0.050), roughness=0.5, metallic=0.4, double_sided=True)
+    m["rubber_2s"] = gw.pbr_material("gw_car_weatherstrip", base=(0.015, 0.015, 0.016), roughness=0.8, double_sided=True)
     m["rubber"] = gw.pbr_material("gw_car_rubber_seal", base=(0.015, 0.015, 0.016), roughness=0.85)
     m["lens"] = gw.pbr_material("gw_car_headlamp_lens", base=(0.95, 0.96, 0.98), roughness=0.02, transmission=1.0, ior=1.49)
     m["reflector"] = gw.pbr_material("gw_car_lamp_reflector", base=(0.92, 0.92, 0.93), roughness=0.18, metallic=1.0)
@@ -168,6 +172,12 @@ def paint_grime(obj):
     g = np.clip(low * 0.42 + arch * 0.35 + speck * low, 0, 0.7)[:, None]
     film = np.array([0.060, 0.052, 0.042])
     col = PAINT_BASE * (1.0 - g) + g * film
+    # Garage dust settles on whatever faces up (hood, roof, trunk, the tops of the bumpers)
+    nv = np.empty(len(me.vertices) * 3, dtype=np.float32)
+    me.vertex_normals.foreach_get("vector", nv)
+    up = nv.reshape(-1, 3)[:, 2]  # Blender z is up
+    dust = np.clip((up - 0.55) / 0.40, 0.0, 1.0) * (0.16 + 0.10 * gw.fbm((1, len(pts)), 3, 17, 2)[0])
+    col = col * (1.0 - dust[:, None]) + np.array([0.115, 0.108, 0.096]) * dust[:, None]
     gw.set_vertex_colors(me, col)
 
 
@@ -175,9 +185,34 @@ CAR_ORIGIN_OFFSET = (0.0, 0.0, 0.0)
 PAINT_BASE = np.array([0.020, 0.072, 0.050])  # linear; dark green metallic
 
 
+def build_jamb(bm, mats, root):
+    """The driver's door opening in the body: painted jamb walls with a rubber weatherstrip band, 4 mm outside the
+    door's outline, so the opening reads as a real aperture when the door swings."""
+    inward = _boundary_inward(bm)
+    ring = set(inward)
+    normals = {v: v.normal.copy() for v in ring}
+    for v in ring:
+        v.co -= inward[v] * 0.004
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v not in ring], context="VERTS")
+    bmesh.ops.delete(bm, geom=list(bm.faces), context="FACES_ONLY")
+    root_of = {v: v for v in ring}
+    cur = list(bm.edges)
+    for depth, mat in ((0.016, 0), (0.042, 1), (0.105, 0)):
+        res = car_body._extrude_ring(bm, cur)
+        for v, src in res.items():
+            r = root_of[src]
+            root_of[v] = r
+            v.co = r.co - normals[r] * depth - inward[r] * (0.012 if depth > 0.05 else 0.0)
+        for f in {f for v in res for f in v.link_faces}:
+            f.material_index = mat
+        cur = [e for e in bm.edges if all(v in res for v in e.verts)]
+    gw.obj_from_bm("car_door_opening_fl", bm, [mats["jamb"], mats["rubber_2s"]], parent=root, smooth_angle=50.0)
+
+
 def build_skin(mats, root):
     skin = car_body.subdivided_skin(levels=int(os.environ.get("EPIPHANY_CAR_SUBD", "3")))
-    panels = car_body.split_panels(skin)
+    panels = car_body.split_panels(skin, unions={"opening_fl": ["door_fl", "glass_fl", "molding_fl"]})
+    build_jamb(panels.pop("opening_fl"), mats, root)
     objs, raw = {}, {}
     for name, bm in panels.items():
         if name in ARCH_PANELS:
@@ -534,7 +569,13 @@ def build_hood(objs, src, mats, root):
             v.co += nrm[best] * 0.028
     for v in inner.verts:
         v.co -= piv_b
-    gw.obj_from_bm("car_hood_inner", inner, [mats["paint_inner"]], parent=pivot, smooth_angle=35.0)
+    io = gw.obj_from_bm("car_hood_inner", inner, [mats["paint_inner_vc"]], parent=pivot, smooth_angle=35.0)
+    # Oil mist and dust darken the inner panel over the engine and along its front edge
+    ico = np.array([b2g(v.co + piv_b) for v in io.data.vertices])
+    over_engine = np.exp(-((ico[:, 0] - 0.0) / 0.45) ** 2 - ((ico[:, 2] + 1.45) / 0.35) ** 2)
+    front = np.clip((-1.80 - ico[:, 2]) / 0.2, 0, 1)
+    g = np.clip(0.45 * over_engine + 0.35 * front, 0, 0.7)[:, None]
+    gw.set_vertex_colors(io.data, PAINT_BASE * 0.8 * (1 - g) + np.array([0.03, 0.026, 0.02]) * g)
 
     keep = set()
     for f in pad.faces:
@@ -545,6 +586,20 @@ def build_hood(objs, src, mats, root):
     bmesh.ops.delete(pad, geom=[v for v in pad.verts if not v.link_faces], context="VERTS")
     inset_sheet(pad, 0.014, 0.012)
     bmesh.ops.solidify(pad, geom=list(pad.faces), thickness=0.010)
+    # Push clips: the round black fasteners that hold the pad up
+    cb = gw.new_bm()
+    pv = [(v.co.x, -v.co.y, v.co.z) for v in pad.verts]
+    for cx in (-0.46, -0.16, 0.16, 0.46):
+        for cz in (-1.78, -1.50, -1.18):
+            near = [p for p in pv if abs(p[0] - cx) < 0.02 and abs(p[1] - cz) < 0.02]
+            if not near:
+                continue
+            low = min(q[2] for q in near)
+            gw.bm_cyl(cb, (cx, low, cz), (cx, low - 0.004, cz), 0.012, segs=14)
+            gw.bm_cyl(cb, (cx, low - 0.004, cz), (cx, low - 0.006, cz), 0.005, segs=10)
+    for v in cb.verts:
+        v.co -= piv_b
+    gw.obj_from_bm("car_hood_clips", cb, [mats["trim"]], parent=pivot)
     for v in pad.verts:
         v.co -= piv_b
     gw.obj_from_bm("car_hood_insulation", pad, [mats["felt"]], parent=pivot, smooth_angle=60.0)
@@ -598,7 +653,7 @@ def build_doors(objs, mats, root):
             o.location = o.location - pv_b
         car_interior.build_door_trim(piv, side, which)
         if tag == "fl":
-            piv.rotation_euler.z = -math.radians(cf.DOOR_OPEN_DEG)
+            piv.rotation_euler.z = -math.radians(float(os.environ.get("EPIPHANY_DOOR_OPEN", cf.DOOR_OPEN_DEG)))
         pivots[tag] = piv
     return pivots
 
@@ -674,6 +729,7 @@ def main():
             "wheel": ((-1.9, 0.75, -2.1), (-0.8, 0.35, -1.31), 30),
             "lamp": ((-1.2, 0.95, -3.0), (-0.5, 0.64, -2.08), 40),
             "cabin": ((-1.55, 1.45, -0.05), (-0.25, 0.85, -0.45), 22),
+            "jamb": ((-1.85, 1.35, 0.75), (-0.70, 0.75, -0.30), 24),
             "interior": ((0.0, 1.30, 0.75), (0.0, 0.85, -0.6), 20),
         }
         only = os.environ.get("EPIPHANY_VIEWS")

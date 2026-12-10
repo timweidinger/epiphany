@@ -349,19 +349,23 @@ def subdivided_skin(levels=3):
     return obj
 
 
-def split_panels(skin_obj):
-    """{panel name: bmesh} of the subdivided skin, one per panel, in Blender coords."""
+def split_panels(skin_obj, unions=None):
+    """{panel name: bmesh} of the subdivided skin, one per panel, in Blender coords. unions maps an extra name to a
+    list of panels whose faces it keeps together (for outlines that span several panels, such as a door opening)."""
     me = skin_obj.data
     pan = np.empty(len(me.polygons), dtype=np.int32)
     me.attributes["panel"].data.foreach_get("value", pan)
+    groups = {PANELS[pid]: {int(pid)} for pid in np.unique(pan)}
+    for name, members in (unions or {}).items():
+        groups[name] = {PANELS.index(m) for m in members}
     out = {}
-    for pid in np.unique(pan):
+    for name, pids in groups.items():
         bm = bmesh.new()
         bm.from_mesh(me)
         layer = bm.faces.layers.int.get("panel")
-        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f[layer] != pid], context="FACES")
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f[layer] not in pids], context="FACES")
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
-        out[PANELS[pid]] = bm
+        out[name] = bm
     bpy.data.objects.remove(skin_obj)
     bpy.data.meshes.remove(me)
     return out
