@@ -7,7 +7,38 @@ const require = createRequire(import.meta.url);
 
 // Vertex positions of every part_NN node in its own frame (meters), keyed by part index.
 export async function loadPartVertices(root) {
-  const glb = fs.readFileSync(path.join(root, "assets/thermolock82.glb"));
+  const nodes = await decodeNodes(root, "assets/thermolock82.glb", (name) => /^part_\d{2}$/.test(name));
+  const out = {};
+  for (const n of nodes) out[parseInt(n.name.slice(5), 10)] = n.verts;
+  return out;
+}
+
+// World-space vertices of the garage.glb meshes that sit on the workbench top (props, lamp, vise), one list per node.
+export async function loadBenchPropVertices(root) {
+  const skip = new Set(["workbench", "assembly_mat", "garage_contact_ao"]);
+  const nodes = await decodeNodes(root, "assets/garage.glb", (name, node, isRoot) => isRoot && !skip.has(name));
+  const out = {};
+  for (const n of nodes) {
+    const t = n.node.translation || [0, 0, 0], q = n.node.rotation || [0, 0, 0, 1], s = n.node.scale || [1, 1, 1];
+    const onBench = [];
+    for (const v of n.verts) {
+      const w = quatRotate([v[0] * s[0], v[1] * s[1], v[2] * s[2]], q).map((c, i) => c + t[i]);
+      if (w[0] > -1.2 && w[0] < 1.2 && w[2] > -2.975 && w[2] < -2.125 && w[1] > 0.902 && w[1] < 1.6) onBench.push(w);
+    }
+    if (onBench.length) out[n.name] = onBench;
+  }
+  return out;
+}
+
+function quatRotate(v, q) {
+  const [x, y, z] = v, [qx, qy, qz, qw] = q;
+  const ix = qw * x + qy * z - qz * y, iy = qw * y + qz * x - qx * z, iz = qw * z + qx * y - qy * x, iw = -qx * x - qy * y - qz * z;
+  return [ix * qw + iw * -qx + iy * -qz - iz * -qy, iy * qw + iw * -qy + iz * -qx - ix * -qz, iz * qw + iw * -qz + ix * -qy - iy * -qx];
+}
+
+// Decoded local vertices of the mesh nodes of a Draco GLB that pass keep(name, node, isSceneRoot).
+async function decodeNodes(root, file, keep) {
+  const glb = fs.readFileSync(path.join(root, file));
   const jsonLen = glb.readUInt32LE(12);
   const gltf = JSON.parse(glb.subarray(20, 20 + jsonLen).toString("utf8"));
   const bin = glb.subarray(20 + jsonLen + 8);
@@ -15,10 +46,10 @@ export async function loadPartVertices(root) {
     wasmBinary: fs.readFileSync(path.join(root, "dist/vendor/draco/draco_decoder.wasm"))
   });
   const decoder = new draco.Decoder();
-  const out = {};
-  for (const node of gltf.nodes) {
-    const match = /^part_(\d{2})$/.exec(node.name || "");
-    if (!match) continue;
+  const roots = new Set(gltf.scenes[gltf.scene || 0].nodes);
+  const out = [];
+  for (const [ni, node] of gltf.nodes.entries()) {
+    if (node.mesh === undefined || !keep(node.name || "", node, roots.has(ni))) continue;
     const verts = [];
     for (const prim of gltf.meshes[node.mesh].primitives) {
       const ext = prim.extensions.KHR_draco_mesh_compression;
@@ -35,7 +66,7 @@ export async function loadPartVertices(root) {
       draco.destroy(positions);
       draco.destroy(mesh);
     }
-    out[parseInt(match[1], 10)] = verts;
+    out.push({ name: node.name, node, verts });
   }
   draco.destroy(decoder);
   return out;

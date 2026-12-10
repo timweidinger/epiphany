@@ -5475,6 +5475,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
   // ===================== Exploded 3D CAD Brass Centerlines & Part Inspection =====================
   const CAD_GLB_EXPLODE_SCALE = 0.72;
+  const CAD_GLB_EXPLODE_LIFT = 0.04; // m the exploded valve rises as it opens, so its parts clear the props on the bench
   let explodedAnim = state.explodedView ? 1.0 : 0.0;
   let hoveredPartIdx = null;
   let inspectedPartIdx = null;
@@ -5630,6 +5631,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     const scale = getActiveExplodeScale();
     const clamped = Math.max(0, Math.min(1, factor));
     const eased = clamped <= 0 ? 0 : (clamped >= 1 ? 1 : clamped * clamped * (3 - 2 * clamped));
+    assemblyRoot.position.y = ASSEMBLY_CENTER.y + eased * CAD_GLB_EXPLODE_LIFT;
 
     let seg = 0;
     let maxX = 0.0;
@@ -5811,7 +5813,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     markGarageShadowsDirty();
     const w = WORLD.getGarageWorld(state, { cameraMode: cameraMode });
     garageWorld = w;
-    const boxHere = w.shipBox !== "gone";
+    const boxHere = w.shipBox !== "gone" && w.shipBox !== "none";
     const sealed = w.shipBox === "sealed";
     if (!sealed) shipPackAnim = false;
     assemblyRoot.visible = w.benchValve;
