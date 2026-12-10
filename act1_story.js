@@ -73,10 +73,10 @@
 
   // Voices. kind: n narrator, p the player's inner voice, v a phone voice.
   // blocked: what an inner-voice line does when the narrator or a phone voice is playing.
-  // pair: the line may follow the previous inner-voice line inside the 20 second gap.
-  // noGap: the line ignores the 20 second gap altogether (the lead's ruling for "Coolant.").
+  // pair: the line may follow the previous inner-voice line inside the 30 second gap.
+  // noGap: the line ignores the 30 second gap altogether (the lead's ruling for "Coolant.").
   const LINES = {
-    // The prologue (ACT1_STORY.md section 14). Every thought is placed by hand, so none waits on the 20 s gap.
+    // The prologue (ACT1_STORY.md section 14). Every thought is placed by hand, so none waits on the 30 s gap.
     n_pro_open: { kind: "n", text: "Roger had worked the end of line four at Halvorsen Stamping for eleven years." },
     p_pro_early: { kind: "p", noGap: true, text: "Twenty minutes early. Again." },
     p_pro_flyer: { kind: "p", noGap: true, text: "That's new." },
@@ -104,9 +104,10 @@
     n_wait: { kind: "n", text: "You had an hour to sit there. Mostly you thought about money." },
     p_not_condensation: { kind: "p", text: "That's not condensation.", blocked: "DROP" },
     p_coolant: { kind: "p", text: "Coolant.", blocked: "DROP", noGap: true },
-    p_door_first_a: { kind: "p", text: "Door first.", blocked: "DROP" },
-    p_door_first_b: { kind: "p", text: "Not with the door down.", blocked: "DROP" },
-    p_door_first_c: { kind: "p", text: "Open the door.", blocked: "DROP" },
+    // The answer to the player's own refused try (the engine with the door down), so it never waits on the gap.
+    p_door_first_a: { kind: "p", text: "Door first.", blocked: "DROP", noGap: true },
+    p_door_first_b: { kind: "p", text: "Not with the door down.", blocked: "DROP", noGap: true },
+    p_door_first_c: { kind: "p", text: "Open the door.", blocked: "DROP", noGap: true },
     p_still_cold: { kind: "p", text: "Still cold?", blocked: "DROP" },
     p_there: { kind: "p", text: "There.", blocked: "DROP" },
     p_plastic: { kind: "p", text: "Of course it's plastic.", blocked: "DROP" },
@@ -120,14 +121,107 @@
     p_rusted: { kind: "p", text: "Rusted through.", blocked: "DROP" },
     p_chewed: { kind: "p", text: "Chewed up.", blocked: "DROP" },
     // The first hint of the discovery: it may follow another thought closely.
-    p_huh: { kind: "p", text: "Huh.", blocked: "DROP", noGap: true }
+    p_huh: { kind: "p", text: "Huh.", blocked: "DROP", noGap: true },
+    // More of Roger's inner voice (approved by the lead): looking at things, quiet stretches, and beat reactions.
+    p_look_stub: { kind: "p", text: "Twenty-four hundred. That's it.", blocked: "DROP" },
+    p_look_bills: { kind: "p", text: "Power, phone, gas. All due.", blocked: "DROP" },
+    p_look_photo: { kind: "p", text: "Haven't told them yet.", blocked: "DROP" },
+    p_look_phone: { kind: "p", text: "Should call somebody. Not yet.", blocked: "DROP" },
+    p_look_car: { kind: "p", text: "Fifteen years. Don't quit on me now.", blocked: "DROP" },
+    p_look_valve: { kind: "p", text: "Twelve dollars of plastic. Figures.", blocked: "DROP" },
+    p_look_calendar: { kind: "p", text: "First of the month. Close.", blocked: "DROP" },
+    p_look_lot: { kind: "p", text: "Same spot as always.", blocked: "DROP" },
+    p_look_clock: { kind: "p", text: "Punched that thing ten thousand times.", blocked: "DROP" },
+    p_look_locker: { kind: "p", text: "Not much to show for it.", blocked: "DROP" },
+    p_look_notebook: { kind: "p", text: "Dad's handwriting. Still neat.", blocked: "DROP" },
+    p_look_vise: { kind: "p", text: "Dad's vise. Still square.", blocked: "DROP" },
+    p_look_dyno: { kind: "p", text: "Haven't fired this up in years.", blocked: "DROP" },
+    p_quiet_1: { kind: "p", text: "Should've seen it coming.", blocked: "DROP" },
+    p_quiet_2: { kind: "p", text: "One thing at a time.", blocked: "DROP" },
+    p_quiet_3: { kind: "p", text: "Fix the car first.", blocked: "DROP" },
+    p_quiet_4: { kind: "p", text: "Hands still smell like oil.", blocked: "DROP" },
+    p_quiet_5: { kind: "p", text: "Monday's going to be strange.", blocked: "DROP" },
+    p_quiet_6: { kind: "p", text: "Twenty-four hundred won't last.", blocked: "DROP" },
+    p_quiet_7: { kind: "p", text: "Stamping brackets. Great resume.", blocked: "DROP" },
+    p_quiet_8: { kind: "p", text: "Could pick up nights somewhere.", blocked: "DROP" },
+    p_quiet_9: { kind: "p", text: "Dad would've figured this out.", blocked: "DROP" },
+    p_quiet_10: { kind: "p", text: "Don't think about Monday.", blocked: "DROP" },
+    p_quiet_11: { kind: "p", text: "Coffee first. Then panic.", blocked: "DROP" },
+    p_quiet_12: { kind: "p", text: "Quiet without the presses.", blocked: "DROP" },
+    p_beat_manual: { kind: "p", text: "Diagram's no help.", blocked: "DROP" },
+    p_beat_quote: { kind: "p", text: "Three eighty-nine. For that?", blocked: "DROP" },
+    p_beat_saw: { kind: "p", text: "Let's see your insides.", blocked: "DROP" },
+    p_beat_spring: { kind: "p", text: "That spring's half gone.", blocked: "DROP" },
+    p_beat_bore: { kind: "p", text: "Bare plastic bore. That's why.", blocked: "DROP" },
+    p_beat_drawing: { kind: "p", text: "Cup, pin, spool, body.", blocked: "DROP" },
+    p_fit_backwards: { kind: "p", text: "Wrong way round.", blocked: "DROP" },
+    p_fit_seat: { kind: "p", text: "Doesn't seat.", blocked: "DROP" },
+    p_fit_tight: { kind: "p", text: "Too tight. Back it off.", blocked: "DROP" },
+    p_fit_force: { kind: "p", text: "Don't force it.", blocked: "DROP" },
+    p_fit_snug: { kind: "p", text: "That's snug.", blocked: "DROP" },
+    p_fit_next: { kind: "p", text: "Good. Next.", blocked: "DROP" },
+    p_fit_half: { kind: "p", text: "Halfway. Don't get cocky.", blocked: "DROP" },
+    p_fit_last: { kind: "p", text: "Last one.", blocked: "DROP" },
+    p_dyno_watch: { kind: "p", text: "Okay. Watch the pin.", blocked: "DROP" },
+    p_dyno_towel: { kind: "p", text: "Towel's still clean.", blocked: "DROP" },
+    p_dyno_again: { kind: "p", text: "Run it again.", blocked: "DROP" },
+    p_dyno_numbers: { kind: "p", text: "Write that down.", blocked: "DROP" },
+    p_drive_needle: { kind: "p", text: "Needle's sitting right. Finally.", blocked: "DROP" },
+    p_drive_quiet: { kind: "p", text: "Engine sounds happy.", blocked: "DROP" }
   };
 
-  const PLAYER_GAP_SEC = 20;
+  // Look-at thoughts, once per save each: the node names (any one counts) and where they are. A thought plays when the
+  // crosshair rests on the thing for LOOK_DWELL_SEC within LOOK_DIST_M. seated: only from the car seat (the lot).
+  const LOOK_AT = {
+    p_look_stub: { space: "garage", nodes: ["act1_pay_stub"] },
+    p_look_bills: { space: "garage", nodes: ["bench_bills"] },
+    p_look_photo: { space: "garage", nodes: ["shelf_family_photo"] },
+    p_look_phone: { space: "garage", nodes: ["prop_phone", "prop_phone_handset"] },
+    p_look_car: { space: "garage", nodes: ["prop_car"] },
+    p_look_valve: { space: "garage", nodes: ["stock_valve"] },
+    p_look_calendar: { space: "garage", nodes: ["wall_calendar"] },
+    p_look_notebook: { space: "garage", nodes: ["act1_notebook"] },
+    p_look_vise: { space: "garage", nodes: ["bench_vise"] },
+    p_look_dyno: { space: "garage", nodes: ["prop_dyno_rig", "prop_dyno_gauge"] },
+    p_look_lot: { space: "plant_lot", nodes: ["plant_lot_entrance_door"], seated: true },
+    p_look_clock: { space: "plant_entrance", nodes: ["plant_entrance_time_clock"] },
+    p_look_locker: { space: "plant_entrance", nodes: ["plant_entrance_locker"] }
+  };
+  const LOOK_DWELL_SEC = 0.8;
+  const LOOK_DIST_M = 3;
+
+  // Quiet-moment thoughts, each once per save, in order: after QUIET_SEC (a random point in the range) with no voice.
+  const QUIET = ["p_quiet_1", "p_quiet_2", "p_quiet_3", "p_quiet_4", "p_quiet_5", "p_quiet_6", "p_quiet_7", "p_quiet_8", "p_quiet_9", "p_quiet_10", "p_quiet_11", "p_quiet_12"];
+  const QUIET_SEC = [40, 60];
+
+  // Beat reactions that follow a step's own line (as a pair), and reactions to game events (epiphany:fit, epiphany:dyno).
+  const STEP_FOLLOW = { manual_open: "p_beat_manual", valve_in_vise: "p_beat_saw", spring_seen: "p_beat_spring", bore_seen: "p_beat_bore" };
+  const EVENT_THOUGHTS = {
+    fit_backwards: "p_fit_backwards", fit_seat: "p_fit_seat", fit_tight: "p_fit_tight", fit_force: "p_fit_force",
+    fit_ok: ["p_fit_snug", "p_fit_next"], fit_half: "p_fit_half", fit_last: "p_fit_last",
+    dyno_start: "p_dyno_watch", dyno_dry: "p_dyno_towel", dyno_fail: "p_dyno_again", dyno_pass: "p_dyno_numbers",
+    dealer_quote: "p_beat_quote", sketch_drawn: "p_beat_drawing", drive_fixed: ["p_drive_needle", "p_drive_quiet"]
+  };
+
+  // Records a once-per-save thought as heard (returns the same state when it already was).
+  function markHeard(state, id) {
+    if (state.heard && state.heard[id]) return state;
+    const out = Object.assign({}, state, { heard: Object.assign({}, state.heard || {}) });
+    out.heard[id] = true;
+    return out;
+  }
+  // The next quiet thought not yet heard in this save, or null.
+  function nextQuiet(state) {
+    const h = state.heard || {};
+    for (let i = 0; i < QUIET.length; i++) if (!h[QUIET[i]]) return QUIET[i];
+    return null;
+  }
+
+  const PLAYER_GAP_SEC = 30;
   const WAIT_MAX_SEC = 3;
 
   function createState() {
-    return { version: VERSION, done: {}, order: [], flags: { doorOpen: false, lightOn: true, engineOn: false }, altIdx: {} };
+    return { version: VERSION, done: {}, order: [], flags: { doorOpen: false, lightOn: true, engineOn: false }, altIdx: {}, heard: {} };
   }
 
   function canDo(state, stepId) {
@@ -273,6 +367,15 @@
     isStageComplete: isStageComplete,
     formatClock: formatClock,
     pickAlternate: pickAlternate,
-    voiceDecision: voiceDecision
+    voiceDecision: voiceDecision,
+    LOOK_AT: LOOK_AT,
+    LOOK_DWELL_SEC: LOOK_DWELL_SEC,
+    LOOK_DIST_M: LOOK_DIST_M,
+    QUIET: QUIET,
+    QUIET_SEC: QUIET_SEC,
+    STEP_FOLLOW: STEP_FOLLOW,
+    EVENT_THOUGHTS: EVENT_THOUGHTS,
+    markHeard: markHeard,
+    nextQuiet: nextQuiet
   };
 });

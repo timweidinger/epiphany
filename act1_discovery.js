@@ -228,20 +228,32 @@
     }
 
     // ---------- Voice: the narrator and the player's inner voice never overlap ----------
-    const sched = { otherBusyUntil: 0, lastPlayerAt: null };
+    const sched = { otherBusyUntil: 0, lastPlayerAt: null, lastAmbientAt: null };
+    // An ambient thought waits the full gap after any thought, the story's or its own.
+    function ambientOk(id) {
+      const last = Math.max(sched.lastPlayerAt == null ? -1e9 : sched.lastPlayerAt, sched.lastAmbientAt == null ? -1e9 : sched.lastAmbientAt);
+      return STORY.voiceDecision(id, now, { otherBusyUntil: sched.otherBusyUntil, lastPlayerAt: last }) === "play" && !voiceBusy();
+    }
     const waiting = [];
     const voiceLog = [];
     function lineSeconds(text) { return 0.7 + text.split(/\s+/).length * 0.42; }
     // Returns what the engine returns (playThought: false when the thought could not start now).
     function playLine(id, opts) {
       const line = STORY.LINES[id];
-      if (line.kind === "p") sched.lastPlayerAt = now;
+      // Ambient thoughts (look-at, quiet) never take the gap from the story's own thoughts: they keep their own clock.
+      const ambient = !!(STORY.LOOK_AT[id] || STORY.QUIET.indexOf(id) !== -1);
+      if (line.kind === "p" && ambient) sched.lastAmbientAt = now;
+      else if (line.kind === "p") sched.lastPlayerAt = now;
       else sched.otherBusyUntil = now + lineSeconds(line.text);
       // Thoughts go through the engine's thought API (it also enforces the overlap rule); lines through playVoice.
       let r = false;
       if (line.kind === "p" && ctx.audio && ctx.audio.playThought) r = ctx.audio.playThought(id, line.text, opts);
       else if (ctx.audio && ctx.audio.playVoice) r = ctx.audio.playVoice(id, line.speaker || (line.kind === "n" ? "Narrator" : ""), line.text, opts);
-      if (r !== false) voiceLog.push(id);
+      if (r !== false) {
+        voiceLog.push(id);
+        // Look-at and quiet thoughts play once per save.
+        if (STORY.LOOK_AT[id] || STORY.QUIET.indexOf(id) !== -1) commit(Object.assign({}, ctx.getState(), { act1: STORY.markHeard(S, id) }));
+      }
       return r;
     }
     function say(id, opts) {
@@ -255,6 +267,79 @@
       commit(Object.assign({}, ctx.getState(), { act1: r.state }));
       if (r.id) say(r.id);
     }
+    // ---------- More of the inner voice: things looked at, quiet stretches, game events ----------
+    // Look-at: the crosshair resting on a listed thing within reach plays its thought once per save (gap permitting).
+    const lookRc = new THREE.Raycaster(), lookNdc = new THREE.Vector2(0, 0);
+    let lookTargets = null, lookId = null, lookDwell = 0, lookEvery = 0;
+    function resolveLookTargets() {
+      lookTargets = [];
+      Object.keys(STORY.LOOK_AT).forEach(function (id) {
+        const def = STORY.LOOK_AT[id];
+        if (def.space !== "garage") return;
+        def.nodes.forEach(function (n) { const o = scene.getObjectByName(n); if (o) lookTargets.push({ id: id, obj: o }); });
+      });
+    }
+    function tickLook(dt) {
+      lookEvery -= dt;
+      if (lookEvery > 0) return;
+      const step = 0.2; lookEvery = step;
+      if (!lookTargets || !lookTargets.length) resolveLookTargets();
+      camera.updateMatrixWorld();
+      lookRc.setFromCamera(lookNdc, camera); lookRc.far = STORY.LOOK_DIST_M;
+      const heard = S.heard || {};
+      let best = null, bestD = Infinity;
+      for (let i = 0; i < lookTargets.length; i++) {
+        const t = lookTargets[i];
+        if (heard[t.id]) continue;
+        const h = lookRc.intersectObject(t.obj, true)[0];
+        if (h && h.distance < bestD) { bestD = h.distance; best = t.id; }
+      }
+      if (best !== lookId) { lookId = best; lookDwell = 0; }
+      if (!lookId) return;
+      lookDwell += step;
+      if (lookDwell >= STORY.LOOK_DWELL_SEC && ambientOk(lookId)) { playLine(lookId); lookId = null; lookDwell = 0; }
+    }
+    // Quiet: after 40 to 60 s with no voice at all, the next quiet thought.
+    let lastVoiceAt = 0, quietAfter = 0;
+    const quietRnd = rnd(1982);
+    function voiceBusy() { return !!(ctx.audio && ctx.audio.isVoicePlaying && ctx.audio.isVoicePlaying()); }
+    function tickQuiet() {
+      if (voiceBusy() || now < sched.otherBusyUntil || waiting.length) lastVoiceAt = now;
+      [sched.lastPlayerAt, sched.lastAmbientAt].forEach(function (t) { if (t != null && t > lastVoiceAt) lastVoiceAt = t; });
+      if (!quietAfter) quietAfter = STORY.QUIET_SEC[0] + quietRnd() * (STORY.QUIET_SEC[1] - STORY.QUIET_SEC[0]);
+      if (now - lastVoiceAt < quietAfter) return;
+      const id = STORY.nextQuiet(S);
+      quietAfter = 0;
+      if (id && ambientOk(id)) playLine(id);
+      else lastVoiceAt = now;
+    }
+    // A step's own line, then its follow-up thought a moment later (waiting its turn if a line is still playing).
+    // It pairs with the step's own thought only if that one played; otherwise it takes the usual gap.
+    function sayFollow(stepId) {
+      const id = STORY.STEP_FOLLOW[stepId];
+      if (!id) return;
+      const at = now;
+      after(2.2, function () {
+        const paired = sched.lastPlayerAt != null && sched.lastPlayerAt >= at;
+        if (STORY.voiceDecision(id, now, sched, { pair: paired }) === "play") playLine(id, { ifBlocked: "wait" });
+      });
+    }
+    // Game events from the assembly and the dyno: { result: "ok" | "backwards" | "seat" | "tight" | "force", installed,
+    // total } on epiphany:fit, { stage: "start" | "dry" | "fail" | "pass" } on epiphany:dyno. The gap thins them out.
+    function eventThought(key, alt) {
+      let id = STORY.EVENT_THOUGHTS[key];
+      if (Array.isArray(id)) id = id[(alt || 0) % id.length];
+      if (id && STORY.voiceDecision(id, now, sched) === "play" && !voiceBusy()) playLine(id);
+    }
+    function onFit(e) {
+      const d = (e && e.detail) || {};
+      if (d.result && d.result !== "ok") { eventThought("fit_" + d.result); return; }
+      if (d.total && d.installed === d.total - 1) eventThought("fit_last");
+      else if (d.total && d.installed === Math.floor(d.total / 2)) eventThought("fit_half");
+      else eventThought("fit_ok", d.installed);
+    }
+    function onDyno(e) { const d = (e && e.detail) || {}; if (d.stage) eventThought("dyno_" + d.stage); }
+
     function tickVoice() {
       for (let i = waiting.length - 1; i >= 0; i--) {
         const w = waiting[i];
@@ -273,6 +358,7 @@
       lastProgressAt = now;
       hud("progress");
       if (stepHooks[id]) stepHooks[id]();
+      sayFollow(id);
       return r;
     }
     // The shared HUD (epi-hud) owns the objective line and the prompt; story beats only report progress and close-ups.
@@ -480,6 +566,8 @@
     let activeDrag = null; // a motion started on one target inside a close-up; replaces the close-up's own drag
     const listeners = [];
     function listen(target, type, fn) { target.addEventListener(type, fn); listeners.push([target, type, fn]); }
+    listen(window, "epiphany:fit", onFit);
+    listen(window, "epiphany:dyno", onDyno);
     listen(ctx.renderer.domElement, "pointerdown", function (e) { if (e.button === 0) holding = true; });
     listen(window, "pointerup", function () { holding = false; });
     listen(window, "pointermove", function (e) {
@@ -498,7 +586,7 @@
         if (station && !e.repeat) { const t = stationTarget(); if (t) t.action(); }
         holding = true;
       }
-      if (station && (k === "escape" || k === "s" || k === "arrowdown")) leaveStation();
+      if (station && (k === "escape" || k === "s")) leaveStation();
     });
     listen(window, "keyup", function (e) { if (e.key.toLowerCase() === "e") holding = false; });
 
@@ -551,6 +639,7 @@
     const stubGeo = new THREE.PlaneGeometry(0.216, 0.091, 16, 4);
     (function () { const a = stubGeo.attributes.position; for (let i = 0; i < a.count; i++) { const u = a.getX(i) / 0.108, v = a.getY(i) / 0.0455; a.setZ(i, 0.003 * u * u + 0.0015 * v * v); } stubGeo.computeVertexNormals(); })();
     const stub = mesh(stubGeo, mat({ map: stubTex, roughness: 0.85, side: THREE.DoubleSide }));
+    stub.name = "act1_pay_stub"; // a look-at target (STORY.LOOK_AT)
     stub.rotation.set(-Math.PI / 2, 0, P.stubYaw);
     stub.position.copy(V(P.stub));
     setRest("stub", stub.position, stub.quaternion);
@@ -1518,6 +1607,8 @@
       tickUv(dt);
       for (let i = 0; i < tickers.length; i++) tickers[i](dt, elapsed);
       tickVoice();
+      tickLook(dt);
+      tickQuiet();
       thermoTemp += (thermoTarget - thermoTemp) * Math.min(1, dt * (lapse ? 0.32 : 0.02));
       tNeedle.rotation.y = -dialAngle(thermoTemp);
       syncInteractables();

@@ -95,7 +95,7 @@ const rec = await g.page.evaluate(() => ({ calls: window.__calls, words: window.
 const simSrc = readFileSync(new URL("../../../sim.js", import.meta.url), "utf8");
 const block = simSrc.slice(simSrc.indexOf("const PROLOGUE_PHASES = ["), simSrc.indexOf("];", simSrc.indexOf("const PROLOGUE_PHASES = [")));
 const PRO_TEXT = [...block.matchAll(/(?:word|text): "([^"]*)"/g)].map((m) => m[1]);
-const strayCalls = rec.calls.filter((c) => c.phase === "prologue" && !/^(p|v|n)_pro_/.test(c.id) && !(c.id === "hint_keys" && !c.seated));
+const strayCalls = rec.calls.filter((c) => c.phase === "prologue" && !/^((p|v|n)_pro_|p_look_(lot|clock|locker)$)/.test(c.id) && !(c.id === "hint_keys" && !c.seated));
 const strayWords = Object.keys(rec.words).filter((w) => PRO_TEXT.indexOf(w.trim()) === -1);
 console.log("prologue invariant:", strayCalls.length || strayWords.length ? "FAIL" : "PASS", JSON.stringify({ strayCalls: strayCalls.slice(0, 8), strayWords: strayWords, words: rec.words }));
 console.log("errs:", JSON.stringify(g.errs.slice(0, 8)));

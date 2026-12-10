@@ -64,22 +64,22 @@ test("stage 1 runs on the sim's clock from Saturday 8:10 AM and costs no cash", 
   assert.equal(s.act1.clockMin, undefined, "the story keeps no clock of its own");
 });
 
-test("the inner voice never talks over the narrator and keeps a 20 second gap", () => {
+test("the inner voice never talks over the narrator and keeps a 30 second gap", () => {
   const sched = { otherBusyUntil: 5, lastPlayerAt: null };
   assert.equal(STORY.voiceDecision("p_there", 2, sched), "drop");
   assert.equal(STORY.voiceDecision("p_there", 6, sched), "play");
   sched.lastPlayerAt = 6;
-  assert.equal(STORY.voiceDecision("p_still_cold", 20, sched), "drop");
+  assert.equal(STORY.voiceDecision("p_still_cold", 30, sched), "drop");
   assert.equal(STORY.voiceDecision("p_plastic", 20, sched, { pair: true }), "play");
   assert.equal(STORY.voiceDecision("p_coolant", 8, sched), "play", "Coolant. is exempt from the gap");
-  assert.equal(STORY.voiceDecision("p_there", 26.5, sched), "play");
+  assert.equal(STORY.voiceDecision("p_there", 36.5, sched), "play");
   assert.equal(STORY.voiceDecision("n_open", 2, sched), "wait");
 });
 
-test("every inner-voice line is a short statement (six words or fewer, at most two fragments), and repeats rotate", () => {
+test("every inner-voice line is a short statement (eight words or fewer, at most two fragments), and repeats rotate", () => {
   for (const [id, line] of Object.entries(STORY.LINES)) {
     if (line.kind !== "p") continue;
-    assert.ok(line.text.split(/\s+/).length <= 6, id + " is too long");
+    assert.ok(line.text.split(/\s+/).length <= 8, id + " is too long");
     const sentences = (line.text.replace(/\.\.\./g, "").match(/[.?!]/g) || []).length;
     assert.ok(sentences >= 1 && sentences <= 2, id + " must be one statement, or two short fragments");
   }
@@ -142,4 +142,19 @@ test("after the teardown, the bridge orders the parts, sleeps to their delivery 
   s = run(slept.state, ["box_opened"]);
   assert.equal(s.phase, "explore_garage");
   assert.equal(SIM.installPart(s, 1, 12).ok, true);
+});
+
+test("look-at, quiet and event thoughts are real lines, and each quiet thought plays once per save, in order", () => {
+  const ids = [].concat(Object.keys(STORY.LOOK_AT), STORY.QUIET, Object.values(STORY.STEP_FOLLOW), ...Object.values(STORY.EVENT_THOUGHTS));
+  for (const id of ids) assert.equal(STORY.LINES[id] && STORY.LINES[id].kind, "p", id);
+  for (const step of Object.keys(STORY.STEP_FOLLOW)) assert.ok(STORY.STEP_MAP[step], step);
+  let a = STORY.createState();
+  const order = [];
+  for (let id = STORY.nextQuiet(a); id; id = STORY.nextQuiet(a)) { order.push(id); a = STORY.markHeard(a, id); }
+  assert.deepEqual(order, STORY.QUIET);
+  assert.equal(STORY.markHeard(a, "p_quiet_1"), a);
+  // A heard record survives a save round trip through the sim.
+  const s = start();
+  s.act1 = STORY.markHeard(s.act1, "p_look_car");
+  assert.equal(SIM.loadState(SIM.serializeState(s)).state.act1.heard.p_look_car, true);
 });

@@ -44,6 +44,7 @@
     const after = function (sec, fn) { tween(sec, function () {}, fn); };
     const canvasTex = function (w, h, draw) { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); const t = own(new THREE.CanvasTexture(c)); t.colorSpace = THREE.SRGBColorSpace; return t; };
     const voiceLog = [];
+    let lastLineAt = -1e9, runT = 0;
     const tickers = [];
     const items = [];
     let alive = true;
@@ -57,7 +58,7 @@
         const line = STORY.LINES[id]; let r = false;
         if (line.kind === "p" && ctx.audio && ctx.audio.playThought) r = ctx.audio.playThought(id, line.text, opts);
         else if (ctx.audio && ctx.audio.playVoice) r = ctx.audio.playVoice(id, line.speaker || (line.kind === "n" ? "Narrator" : ""), line.text, opts);
-        if (r !== false) voiceLog.push(id);
+        if (r !== false) { voiceLog.push(id); lastLineAt = runT; }
         return r;
       },
       addItem: function (def) { items.push(def); return def; },
@@ -526,8 +527,33 @@
       if (steam) { steam.setIntensity(Math.max(0, Math.min(1, (d.t - 17) / 3))); steam.update(dt, ctx.camera); }
     }
 
+    // Look-at thoughts here (STORY.LOOK_AT for the lot and the entrance), once per save: the crosshair rests on the
+    // thing within reach, no line is playing, and 15 s have passed since the last one (the scenes are short).
+    let lookId = null, lookDwell = 0;
+    function tickLook(dt) {
+      if (!space) return;
+      const heard = (ctx.getState().prologue && ctx.getState().prologue.heard) || {};
+      let hit = null;
+      Object.keys(STORY.LOOK_AT).forEach(function (id) {
+        const def = STORY.LOOK_AT[id];
+        if (hit || heard[id] || def.space !== space.id || !!def.seated !== !!FP().isFocused()) return;
+        for (let i = 0; i < def.nodes.length; i++) { const o = node(def.nodes[i]); if (o && looksAt(o, STORY.LOOK_DIST_M + (def.seated ? 30 : 0), 0.18)) { hit = id; return; } }
+      });
+      if (hit !== lookId) { lookId = hit; lookDwell = 0; }
+      if (!lookId) return;
+      lookDwell += dt;
+      const busy = ctx.audio && ctx.audio.isVoicePlaying && ctx.audio.isVoicePlaying();
+      if (lookDwell < STORY.LOOK_DWELL_SEC || busy || runT - lastLineAt < 15) return;
+      if (K.line(lookId) === false) return;
+      const st = ctx.getState(), pr = Object.assign({}, st.prologue, { heard: Object.assign({}, st.prologue.heard || {}) });
+      pr.heard[lookId] = true;
+      ctx.setState(Object.assign({}, st, { prologue: pr }));
+      lookId = null;
+    }
+
     K.onTick(function (dt, elapsed) {
       if (!K.isPrologue()) return;
+      tickLook(dt);
       tickZones();
       if (space && space.id === "plant_floor" && local.conveyor) {
         const speed = local.running ? 1 : Math.max(0, 1 - (local.winding || 0));
@@ -580,7 +606,6 @@
           hitDistance: function (rc) { const h = rc.intersectObject(m, true)[0]; return h ? h.distance : Infinity; } });
       });
     }
-    let runT = 0;
     function update(dt, elapsed) {
       if (!alive) return;
       runT += dt;
