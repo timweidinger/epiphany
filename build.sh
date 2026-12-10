@@ -151,6 +151,7 @@ fi
 [ -f story_beats.js ] && cp story_beats.js dist/story_beats.js
 [ -f save_state.js ] && cp save_state.js dist/save_state.js
 [ -f world_state.js ] && cp world_state.js dist/world_state.js
+[ -f fp_controls.js ] && cp fp_controls.js dist/fp_controls.js
 [ -f globe_map_3d.js ] && cp globe_map_3d.js dist/globe_map_3d.js
 [ -f oem_ui.js ] && cp oem_ui.js dist/oem_ui.js
 if [ -f epiphany_aa.js ]; then
@@ -226,12 +227,14 @@ audio = sorted(os.path.relpath(p, "dist").replace("\\", "/") for p in glob.glob(
 concept = sorted(os.path.relpath(p, "dist").replace("\\", "/") for p in glob.glob("dist/concept/*.*"))
 thermolock_spec = json.load(open("dist/assets/thermolock82.json", encoding="utf-8")) if os.path.exists("dist/assets/thermolock82.json") else None
 garage_manifest = json.load(open("dist/assets/garage_manifest.json", encoding="utf-8")) if os.path.exists("dist/assets/garage_manifest.json") else None
+garage_collision = json.load(open("dist/assets/garage_collision.json", encoding="utf-8")) if os.path.exists("dist/assets/garage_collision.json") else None
 manifest = {
     "glbs": glbs,
     "audio": audio,
     "concept": concept,
     "thermolockSpec": thermolock_spec,
     "garageManifest": garage_manifest,
+    "garageCollision": garage_collision,
 }
 
 out = (
@@ -251,13 +254,13 @@ open("dist/index.html", "w", encoding="utf-8").write(out)
 '
 
 # Enforce zero em dashes and American English spelling
-if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js garage_world.js tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js fp_controls.js tools/build_collision.mjs globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js garage_world.js tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "EM DASH FOUND" >&2
   exit 1
 fi
 
 BRIT='colour|centre|\bgrey\b|defence|behaviour|favour|armour|travelled|cancelled|organis(e|ing|ation)|realis(e|ing)|analys(e|ing)\b|licence|neighbour|honour'
-if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js garage_world.js tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js fp_controls.js tools/build_collision.mjs globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js garage_world.js tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "BRITISH SPELLING FOUND" >&2
   exit 1
 fi

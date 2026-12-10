@@ -366,6 +366,10 @@ body.stationActive .objectiveCard {
   box-shadow: 0 0 8px rgba(0, 0, 0, 0.8);
   transition: transform 0.14s ease, border-color 0.14s ease;
 }
+body.fpLookFree #crosshair,
+body.fpLookFree #interactPrompt {
+  display: none;
+}
 #crosshair.hot {
   transform: scale(1.45);
   border-color: var(--amber-hi);
@@ -1878,7 +1882,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   </div>
 
   <!-- Controls Hint & Mobile Touch Pad -->
-  <div id="controlsHint">WASD Move | Drag or Click Canvas to Look | E Interact | Tab Factory Console</div>
+  <div id="controlsHint">WASD Move | Mouse Look | E or Click Interact | C Crouch | Tab Factory Console</div>
   <div id="touchControls">
     <div class="dpad">
       <div></div><button class="touchBtn" data-move="fwd" type="button">W</button><div></div>
@@ -1997,6 +2001,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 <script src="oem_supply.js"></script>
 <script src="story_beats.js"></script>
 <script src="world_state.js"></script>
+<script src="fp_controls.js"></script>
 <script src="save_state.js"></script>
 <script src="globe_map_3d.js"></script>
 <script src="oem_ui.js"></script>
@@ -2022,7 +2027,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   if (ACTS_LOCKED) {
     document.querySelector(".titleLead").textContent = "Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, and ship it to Detroit before you sleep.";
     document.querySelectorAll(".titleMetaGrid .metaCard")[2].innerHTML = "<b>Overnight to Detroit</b><span>Foam-pack the prototype, tape the box, and wait for the morning call from Meridian Auto</span>";
-    document.getElementById("controlsHint").textContent = "WASD Move | Drag or Click Canvas to Look | E Interact";
+    document.getElementById("controlsHint").textContent = "WASD Move | Mouse Look | E or Click Interact | C Crouch";
   }
   const SAVE = window.EPIPHANY_SAVE || null;
   const STORY = window.EPIPHANY_STORY_BEATS || null;
@@ -3388,15 +3393,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   function markGarageShadowsDirty() {
     if (garageShadowScheduler) garageShadowScheduler.markDirty();
     scene.userData.__depthPrePassDirty = true;
-    lastRayCamKey[0] = NaN;
   }
 
-  // Crosshair raycast cache: the garage shell is static, so the hit only changes when the camera moves
-  const lastRayCamKey = new Float64Array(7).fill(NaN);
-  let lastRayHit = null;
-  let lastHudHitId = "";
-  const _fpLookDir = new THREE.Vector3();
-  const _rayCenterNdc = new THREE.Vector2(0, 0);
   let frameDtShared = 0;
   let frameElapsedShared = 0;
 
@@ -3459,11 +3457,24 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       if (dynamicNodes[i]) dynamicNodes[i].userData.dynamic = true;
     }
     for (let i = 0; i < interactables.length; i++) {
-      const hitDistance = buildRaycastTarget(interactables[i].mesh);
-      if (hitDistance) {
-        interactables[i].hitDistance = hitDistance;
-        // The prop's node stays in the scene as the anchor that says whether the target is currently shown
-        interactables[i].mesh.userData.keep = true;
+      // A station's click target covers its prop and the static props that sit on it (item.also)
+      const item = interactables[i];
+      const props = [item.mesh].concat(item.also || []);
+      const proxies = [];
+      for (let pi = 0; pi < props.length; pi++) {
+        const hitDistance = buildRaycastTarget(props[pi]);
+        if (hitDistance) {
+          proxies.push(hitDistance);
+          // The prop's node stays in the scene as the anchor that says whether the target is currently shown
+          props[pi].userData.keep = true;
+        }
+      }
+      if (proxies.length > 0) {
+        item.hitDistance = function (rc) {
+          let best = Infinity;
+          for (let pi = 0; pi < proxies.length; pi++) best = Math.min(best, proxies[pi](rc));
+          return best;
+        };
       }
     }
     PERF.mergeStaticSceneGroups(root, {
@@ -4826,16 +4837,26 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
         // Rebind raycast interactables directly onto Blender GLB props
         interactables.length = 0;
+        // A station is usable through anything that belongs to it, so the props sitting on it do not block the
+        // crosshair: "also" lists static props (merged into the shell below), "live" lists objects that move or hide.
+        const stationProps = function () {
+          const out = [];
+          for (let ai = 0; ai < arguments.length; ai++) {
+            const o = typeof arguments[ai] === "string" ? root.getObjectByName(arguments[ai]) : arguments[ai];
+            if (o) out.push(o);
+          }
+          return out;
+        };
         const wbObj = root.getObjectByName("workbench") || root.getObjectByName("assembly_mat");
         const dynoObj = root.getObjectByName("prop_dyno_rig");
         const shipObj = root.getObjectByName("prop_ship_box");
         const phoneObj = root.getObjectByName("prop_phone");
         const carObj = root.getObjectByName("prop_car");
         const doorObj = root.getObjectByName("prop_house_door");
-        if (wbObj) interactables.push({ id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: wbObj, action: function () { setCameraMode("workbench"); } });
-        if (dynoObj) interactables.push({ id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoObj, action: function () { setCameraMode("dyno"); } });
-        if (shipObj) interactables.push({ id: "ship", label: "Meridian Auto Shipping Box", mesh: shipObj, action: function () { setCameraMode("ship"); } });
-        if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, action: function () { setCameraMode("phone"); } });
+        if (wbObj) interactables.push({ id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: wbObj, also: stationProps("assembly_mat", "bench_tools", "bench_blueprints", "bench_calipers"), live: [partsLayer, assemblyRoot], action: function () { setCameraMode("workbench"); } });
+        if (dynoObj) interactables.push({ id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoObj, also: stationProps("prop_dyno_dial"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
+        if (shipObj) interactables.push({ id: "ship", label: "Meridian Auto Shipping Box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
+        if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
         if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
@@ -4844,6 +4865,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         // Before the static merge below, so the replaced garage.glb nodes are still findable by name
         if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
+        FP.prepareOccluders(root);
         applyTimeOfDayLighting(state.timeOfDay !== "night");
         syncPartVisuals();
       });
@@ -5559,15 +5581,30 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   // ===================== First-Person Movement, Dual Look & Smooth Camera Rig =====================
   let cameraMode = "fp"; // fp | workbench | dyno | ship | phone
-  const fpPos = new THREE.Vector3(0.42, 1.56, 0.92);
-  let fpYaw = 0.14;
-  let fpPitch = -0.13;
   let customCamOverride = null; // { pos: Vector3, look: Vector3 } for deterministic macro inspection
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
-  let headBobTime = 0;
 
-  const keys = {};
+  // Walking, collision, mouse look and the usable target under the crosshair live in fp_controls.js.
+  const FP = window.EPIPHANY_FP.createGarageControls({
+    THREE: THREE,
+    MeshBVH: window.THREE_PT && window.THREE_PT.MeshBVH,
+    scene: scene,
+    camera: camera,
+    canvas: renderer.domElement,
+    collision: ASSET_MANIFEST && ASSET_MANIFEST.garageCollision,
+    fallbackBox: [-0.55, -1.28, 2.35, 2.35],
+    getTargets: function () { return interactables; },
+    onTarget: function (target) {
+      document.getElementById("crosshair").classList.toggle("hot", !!target);
+      document.getElementById("interactPrompt").classList.toggle("hidden", !target);
+      if (target) document.getElementById("interactText").textContent = target.label;
+    },
+    onFootstep: function (speed, crouched, leftFoot) {
+      if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFootstep({ speed: speed, crouched: crouched, left: leftFoot });
+    }
+  });
+
   let dragging = false;
   let dragStartX = 0;
   let dragStartY = 0;
@@ -5582,9 +5619,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   function setCameraMode(mode) {
     cameraMode = mode;
-    if (document.pointerLockElement && mode !== "fp") {
-      document.exitPointerLock();
-    }
+    FP.setMode(mode === "fp");
+    if (mode === "fp") FP.requestLook();
     document.body.classList.toggle("workbenchActive", mode === "workbench");
     document.body.classList.toggle("stationActive", mode === "dyno" || mode === "ship" || mode === "phone");
     document.getElementById("benchPanel").classList.toggle("hidden", mode !== "workbench");
@@ -5593,7 +5629,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     document.getElementById("phonePanel").classList.toggle("hidden", mode !== "phone");
     document.getElementById("crosshair").classList.toggle("hidden", mode !== "fp");
     document.getElementById("interactPrompt").classList.add("hidden");
-    lastHudHitId = null; // Force the next first-person frame to redraw the crosshair prompt
     const touchEl = document.getElementById("touchControls");
     if (touchEl) touchEl.classList.toggle("hidden", mode !== "fp");
     const ctrlHint = document.getElementById("controlsHint");
@@ -5637,11 +5672,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   window.addEventListener("pointermove", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
-    if (document.pointerLockElement === renderer.domElement && cameraMode === "fp") {
-      fpYaw -= e.movementX * 0.0022;
-      fpPitch = Math.max(-1.1, Math.min(0.85, fpPitch - e.movementY * 0.0022));
-      return;
-    }
     if (!dragging) {
       if (cameraMode === "workbench" && state.installedParts.length > 0 && e.target === renderer.domElement) {
         const nowMs = performance.now();
@@ -5674,10 +5704,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
     dragStartX = e.clientX;
     dragStartY = e.clientY;
-    if (cameraMode === "fp") {
-      fpYaw -= dx * 0.0042;
-      fpPitch = Math.max(-1.1, Math.min(0.85, fpPitch - dy * 0.0042));
-    } else if (cameraMode === "workbench") {
+    if (cameraMode === "workbench") {
       benchOrbitYaw -= dx * 0.0065;
       benchOrbitPitch = Math.max(0.16, Math.min(1.18, benchOrbitPitch + dy * 0.005));
     }
@@ -5718,14 +5745,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       if (hits.length > 0 && next) {
         attemptInstallNextPart();
       }
-    } else if (cameraMode === "fp") {
-      const hitTarget = raycastCenterTarget();
-      if (hitTarget) {
-        hitTarget.action();
-      } else if (e.pointerType === "mouse" && renderer.domElement.requestPointerLock) {
-        // Optional pointer lock on non-interactive click
-        try { renderer.domElement.requestPointerLock(); } catch (_) {}
-      }
     }
   });
 
@@ -5733,7 +5752,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   window.addEventListener("keydown", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive || saveDrawerOpen) return;
     const k = e.key.toLowerCase();
-    keys[k] = true;
     if (k === "tab") {
       e.preventDefault();
       toggleFactoryConsole();
@@ -5746,10 +5764,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         setCameraMode("fp");
       }
       return;
-    }
-    if (k === "e" && cameraMode === "fp" && document.getElementById("factoryModal").classList.contains("hidden")) {
-      const hit = raycastCenterTarget();
-      if (hit) hit.action();
     }
     if (k === "p") {
       const ae = document.activeElement;
@@ -5774,56 +5788,15 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     }
   });
 
-  window.addEventListener("keyup", function (e) {
-    keys[e.key.toLowerCase()] = false;
-  });
-
   // Touch D-Pad
   document.querySelectorAll(".touchBtn[data-move]").forEach(function (btn) {
     const dir = btn.getAttribute("data-move");
-    const mapKey = dir === "fwd" ? "w" : dir === "back" ? "s" : dir === "left" ? "a" : "d";
-    btn.addEventListener("pointerdown", function () { keys[mapKey] = true; });
-    btn.addEventListener("pointerup", function () { keys[mapKey] = false; });
-    btn.addEventListener("pointerleave", function () { keys[mapKey] = false; });
+    const mapKey = dir === "fwd" ? "f" : dir === "back" ? "b" : dir === "left" ? "l" : "r";
+    btn.addEventListener("pointerdown", function () { FP.setMoveKey(mapKey, true); });
+    btn.addEventListener("pointerup", function () { FP.setMoveKey(mapKey, false); });
+    btn.addEventListener("pointerleave", function () { FP.setMoveKey(mapKey, false); });
   });
-  document.getElementById("btnTouchInteract").addEventListener("click", function () {
-    const hit = raycastCenterTarget();
-    if (hit) hit.action();
-    else setCameraMode("workbench");
-  });
-
-  function raycastCenterTarget() {
-    // Dirty check: reuse the last hit while the camera pose is unchanged
-    const cp = camera.position;
-    const cq = camera.quaternion;
-    const k = lastRayCamKey;
-    if (k[0] === cp.x && k[1] === cp.y && k[2] === cp.z && k[3] === cq.x && k[4] === cq.y && k[5] === cq.z && k[6] === cq.w) {
-      return lastRayHit;
-    }
-    k[0] = cp.x; k[1] = cp.y; k[2] = cp.z; k[3] = cq.x; k[4] = cq.y; k[5] = cq.z; k[6] = cq.w;
-    camera.updateMatrixWorld();
-    raycaster.setFromCamera(_rayCenterNdc, camera);
-    let best = null;
-    let bestDist = 4.6;
-    for (let i = 0; i < interactables.length; i++) {
-      const item = interactables[i];
-      if (!isShownInScene(item.mesh)) continue;
-      let dist = Infinity;
-      if (item.hitDistance) {
-        dist = item.hitDistance(raycaster);
-      } else {
-        const hits = raycaster.intersectObject(item.mesh, true);
-        if (hits.length > 0) dist = hits[0].distance;
-      }
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = item;
-        best.dist = bestDist;
-      }
-    }
-    lastRayHit = best;
-    return best;
-  }
+  document.getElementById("btnTouchInteract").addEventListener("click", function () { FP.useTarget(); });
 
   // ===================== Workbench 20-Part Assembly + Click-to-Torque =====================
   let torqueActive = false;
@@ -6123,13 +6096,14 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       edisonLight.intensity = 0.18;
       shelfAccentLight.intensity = 0.22;
       winGlowMat.color.setHex(0xffe0a0);
-      windowBeamMat.color.setHex(0xffc060);
-      windowBeamMat.opacity = 0.15;
+      // Sunlit dust is a faint, nearly neutral haze; strong amber shafts tinted everything seen through them.
+      windowBeamMat.color.setHex(0xffdcb4);
+      windowBeamMat.opacity = 0.04;
       fxLampConeMat.uniforms.uOpacity.value = 0.035;
-      fxWindowBeamMat.uniforms.uColor.value.setHex(0xffbc54);
-      fxWindowBeamMat.uniforms.uOpacity.value = 0.22;
-      fxDoorBeamMat.uniforms.uColor.value.setHex(0xffb84d);
-      fxDoorBeamMat.uniforms.uOpacity.value = 0.22;
+      fxWindowBeamMat.uniforms.uColor.value.setHex(0xffdcb4);
+      fxWindowBeamMat.uniforms.uOpacity.value = 0.05;
+      fxDoorBeamMat.uniforms.uColor.value.setHex(0xffd2a8);
+      fxDoorBeamMat.uniforms.uOpacity.value = 0.05;
       glbWindowGlassMats.forEach(function (m) {
         m.emissive.setHex(0xffc96b);
         m.emissiveIntensity = 2.35;
@@ -7218,6 +7192,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (factoryFloor && factoryFloor.setFactoryState) factoryFloor.setFactoryState(null);
     storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
     state = SIM.startAct1(SIM.createInitialState());
+    FP.setPose(null);
+    FP.requestLook();
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
@@ -7646,55 +7622,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       const modalOpen = saveDrawerOpen ||
         !document.getElementById("factoryModal").classList.contains("hidden") ||
         (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen());
-      if (!modalOpen) {
-        let moveF = (keys["w"] || keys["arrowup"] ? 1 : 0) - (keys["s"] || keys["arrowdown"] ? 1 : 0);
-        let moveR = (keys["d"] || keys["arrowright"] ? 1 : 0) - (keys["a"] || keys["arrowleft"] ? 1 : 0);
-        if (moveF !== 0 || moveR !== 0) {
-          const len = Math.hypot(moveF, moveR);
-          moveF /= len;
-          moveR /= len;
-          const speed = 2.4 * dt;
-          const fwdX = -Math.sin(fpYaw);
-          const fwdZ = -Math.cos(fpYaw);
-          const rightX = Math.cos(fpYaw);
-          const rightZ = -Math.sin(fpYaw);
-          fpPos.x = Math.max(-0.55, Math.min(2.35, fpPos.x + (fwdX * moveF + rightX * moveR) * speed));
-          fpPos.z = Math.max(-1.28, Math.min(2.35, fpPos.z + (fwdZ * moveF + rightZ * moveR) * speed));
-          headBobTime += dt * 9.5;
-        }
-      }
-      const bobY = Math.sin(headBobTime) * 0.018;
-      desiredCamPos.set(fpPos.x, 1.62 + bobY, fpPos.z);
-      camera.position.lerp(desiredCamPos, Math.min(1, dt * 10));
-      _fpLookDir.set(
-        -Math.sin(fpYaw) * Math.cos(fpPitch),
-        Math.sin(fpPitch),
-        -Math.cos(fpYaw) * Math.cos(fpPitch)
-      );
-      smoothLook.copy(camera.position).add(_fpLookDir);
-      camera.lookAt(smoothLook);
-
-      // Update crosshair prompt & 35mm center-frame focus (DOM writes only when the target changes)
-      const hit = raycastCenterTarget();
-      const hudHitId = hit ? hit.id : "";
-      if (hudHitId !== lastHudHitId) {
-        lastHudHitId = hudHitId;
-        const cross = document.getElementById("crosshair");
-        const prompt = document.getElementById("interactPrompt");
-        if (hit) {
-          cross.classList.add("hot");
-          document.getElementById("interactText").textContent = hit.label;
-          prompt.classList.remove("hidden");
-        } else {
-          cross.classList.remove("hot");
-          prompt.classList.add("hidden");
-        }
-      }
-      if (hit) {
-        if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.65, Math.min(4.2, hit.dist || 1.85)), 1.24);
-      } else {
-        if (lookdevPipeline) lookdevPipeline.setFocus(2.35, 1.30);
-      }
+      const aim = FP.update(dt, !modalOpen);
+      camera.getWorldDirection(smoothLook).add(camera.position);
+      // 35mm focus follows the surface under the crosshair
+      if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.5, Math.min(4.2, aim.aimDistance)), aim.target ? 1.24 : 1.30);
     } else if (cameraMode === "workbench") {
       const expEase = explodedAnim * explodedAnim * (3 - 2 * explodedAnim);
       const glbSpread = glbThermolockLoaded ? 1.0 : 0.0;
@@ -7817,11 +7748,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     getFrameCount: function () { return frameCount; },
     startNew: function () { beginSession(null); },
     setCameraMode: setCameraMode,
+    fp: FP,
+    // Places the player on the floor at (x, z); y is ignored (eye height comes from the controller).
     setFpView: function (x, y, z, yaw, pitch) {
-      fpPos.set(x, y, z);
-      fpYaw = yaw;
-      fpPitch = pitch;
-      camera.position.set(x, y, z);
+      FP.setPose({ x: x, z: z, yaw: yaw, pitch: pitch });
     },
     setBenchOrbit: function (yaw, pitch) {
       benchOrbitYaw = yaw;
