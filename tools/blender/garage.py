@@ -493,6 +493,16 @@ def _build_branded_label_materials(mats):
     # Shared subtle paper-wear normal map for branded shelf containers (192px keeps GLB texture footprint tiny!)
     S = 192
     shared_lbl_nrm = _make_image("Shared_LabelWear_192_normal", _height_to_normal(_fbm(S, [6, 16, 48], 201), 0.9), "Non-Color")
+    # Wall phone key caps and number card (tools/label_art phone_keypad, 768 x 512)
+    img = _load_label_art("phone_keypad", embed_as="Mat_Phone_Keypad_albedo")
+    n_wear = _fbm(S, [6, 16, 48], 214)
+    orm = np.stack([
+        np.clip(0.86 + 0.14 * n_wear, 0.70, 1.0),
+        np.clip(0.46 + 0.18 * (1.0 - n_wear), 0.36, 0.70),
+        np.full((S, S), 0.0, dtype=np.float32),
+    ], axis=-1)
+    mats["phone_keypad"] = make_pbr_mat("Mat_Phone_Keypad", img, orm, shared_lbl_nrm, normal_strength=0.15)
+
     # A. 5W-30 SYNTHETIC MOTOR OIL jug wrap (vector art from tools/label_art, 768px)
     n_wear = _fbm(S, [6, 16, 48], 201)
     img = _load_label_art("label_motor_oil", embed_as="Mat_Label_MotorOil_albedo")
@@ -4522,7 +4532,32 @@ def build_workbench_zone(mats):
         cz = 0.045 + 0.011 * math.sin(th)
         cord_coil.append((cx, cy, cz))
     bm_tube_gltf(bm, cord_coil, 0.0038, segs=6, mat_idx=2)
-    objs.append(finish_obj("prop_phone", bm, [mats["phone_cream"], mats["dark_iron"], mats["rubber_black"], mats["chrome"]], loc_gltf=(1.48, 1.56, -3.10), uv_scale=4.0, smooth_angle=35.0))
+    phone_obj = finish_obj("prop_phone", bm, [mats["phone_cream"], mats["dark_iron"], mats["rubber_black"], mats["chrome"]], loc_gltf=(1.48, 1.56, -3.10), uv_scale=4.0, smooth_angle=35.0)
+    objs.append(phone_obj)
+
+    # Printed key caps on the twelve keys and the typed number card above the keypad, as thin decals
+    kp_bm = bmesh.new()
+    kp_uv = kp_bm.loops.layers.uv.verify()
+
+    def kp_quad(cx, cy, cz, hw, hh, u0, v0, u1, v1):
+        vs = [kp_bm.verts.new(g2b(cx + dx, cy + dy, cz)) for dx, dy in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
+        f = kp_bm.faces.new(vs)
+        for lp, uv in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+            lp[kp_uv].uv = uv
+    for r in range(4):
+        for c in range(3):
+            kp_quad(+0.009 + c * 0.023, +0.015 - r * 0.024, 0.0982, 0.0078, 0.0078,
+                    c * 128 / 768 + 0.004, 1 - (r + 1) * 0.25 + 0.006, (c + 1) * 128 / 768 - 0.004, 1 - r * 0.25 - 0.006)
+    kp_quad(+0.032, +0.066, 0.0853, 0.030, 0.020, 0.5, 0.5, 1.0, 1.0)
+    keypad_obj = finish_obj("prop_phone_keypad", kp_bm, [mats["phone_keypad"]], loc_gltf=(1.48, 1.56, -3.10), smooth_angle=None, custom_uv=True)
+    # Out from the wall is glTF +z, Blender -y: flip any quad the normal recalculation turned toward the wall
+    for poly in keypad_obj.data.polygons:
+        if poly.normal.y > 0:
+            poly.flip()
+    keypad_obj.data.update()
+    keypad_obj.parent = phone_obj
+    keypad_obj.location = (0, 0, 0)
+    objs.append(keypad_obj)
 
     bm = bmesh.new()
     bm_beveled_box(bm, (0.0, 0.0, 0.0), (0.036, 0.155, 0.026), bevel_w=0.007, segs=2, mat_idx=0)
