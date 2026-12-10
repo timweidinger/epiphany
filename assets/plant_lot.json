@@ -764,7 +764,10 @@
    "plant_lot_curb_paint",
    "plant_lot_catch_basins",
    "plant_lot_wheel_stops",
-   "plant_lot_entrance_door"
+   "plant_lot_entrance_door",
+   "plant_lot_grime",
+   "plant_lot_weeds",
+   "plant_lot_wall_stencil"
   ],
   "boxes": [
    {

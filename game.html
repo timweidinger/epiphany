@@ -9235,6 +9235,8 @@ window.EPI_BOOT = (function () {
         benchView ? benchFocusUv : null,
         benchView ? 0.18 : 0.07
       );
+      // Stations and fixed close-ups get a real lens's close-focus blur; walking in first person does not.
+      if (lookdevPipeline.setCloseFocusBlur) lookdevPipeline.setCloseFocusBlur(customCamOverride || cameraMode !== "fp");
     }
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
@@ -9616,6 +9618,11 @@ window.EPI_BOOT = (function () {
       drawCalls: function () { return renderer.info.render.calls; },
       getGovernor: function () { return garageGovernor ? Object.assign(garageGovernor.getStats(), { turning: garageTurning, quality: lookdevPipeline && lookdevPipeline.getQuality ? lookdevPipeline.getQuality() : null }) : null; },
       setGovernorLevel: function (n) { if (garageGovernor) garageGovernor.setLevel(n); },
+      // Proof hooks for post-pass A/B shots: { ssao, ssr, dof, bloom } booleans, the AA chain ({ casStrength, taaEnabled,
+      // smaaEnabled }) and the grade ({ vignette, grain, ... }).
+      setPostPasses: function (flags) { if (lookdevPipeline && lookdevPipeline.setEnabled) lookdevPipeline.setEnabled(flags); },
+      setAa: function (cfg) { if (lookdevPipeline && lookdevPipeline.aa && lookdevPipeline.aa.setConfig) lookdevPipeline.aa.setConfig(cfg); },
+      setGrade: function (params) { if (lookdevPipeline && lookdevPipeline.setGradeParams) lookdevPipeline.setGradeParams(params); },
       // Proof hook for the bloom clamp: a very large value turns it off
       setBloomMaxLuminance: function (v) {
         const hp = lookdevPipeline && lookdevPipeline.bloomPass && lookdevPipeline.bloomPass.materialHighPassFilter;
