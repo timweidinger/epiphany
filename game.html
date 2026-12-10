@@ -5745,7 +5745,7 @@ window.EPI_BOOT = (function () {
                 o.receiveShadow = true;
                 if (o.material && o.material.isMeshStandardMaterial) {
                   o.material = upgradeGlbMaterial(o.material.clone(), true);
-                  if (window.EPIPHANY_VALVE_FINISH) o.material = window.EPIPHANY_VALVE_FINISH.apply(THREE, o.material);
+                  if (window.EPIPHANY_VALVE_FINISH) o.material = window.EPIPHANY_VALVE_FINISH.apply(THREE, o.material, o.name);
                 }
               }
             });
