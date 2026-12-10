@@ -50,6 +50,11 @@ POSES = {
         "spread": {"index": 2, "ring": 3, "pinky": 6}, "cup": 10,
         "thumb": {"abd": 23, "opp": 59, "roll": 0, "mcp": 7, "ip": 22},
         "socket": {"at": (0.03329, -0.012, 0.0), "axis": (0.0, 0.34, 0.94)}, "radius": 0.013},
+    # Power grip on a 22 mm handle (coolant jug handle, 10 mm ratchet).
+    "handle_small": {"fingers": {"index": (43, 58, 51), "middle": (48, 122, 51), "ring": (59, 105, 61), "pinky": (82, 91, 75)},
+        "spread": {"index": 2, "ring": 3, "pinky": 6}, "cup": 10,
+        "thumb": {"abd": 23, "opp": 49, "roll": 0, "mcp": 7, "ip": 30},
+        "socket": {"at": (0.03148, -0.012, 0.0), "axis": (0.0, 0.34, 0.94)}, "radius": 0.011},
     # Wrap on the 66 mm ThermoLock housing (also the 60 mm stock valve), thumb on the far side.
     "cylinder": {"fingers": {"index": (13, 45, 30), "middle": (35, 41, 24), "ring": (26, 55, 17), "pinky": (46, 56, 33)},
         "spread": {"index": 3, "ring": 3, "pinky": 7}, "cup": 8,
@@ -101,7 +106,8 @@ ARM = {"shoulder_r": (0.19, -0.24, 0.06), "upper": 0.30, "forearm": 0.27, "pole_
        "wrist_limits": {"bend": 35, "bend_precision": 25, "extension": 20, "flexion": 45, "twist": 5},
        "forearm_rise_max": 0.55, "near_min": 0.05}
 # Default hold per grip, as used for the review renders: where the held part's socket sits, its axis (the part
-# may tilt up to tilt_max degrees to spare the wrist) and the look pitch the shot assumes.
+# may tilt up to tilt_max degrees to spare the wrist) and the look pitch the shot assumes. idle.wrist_r is the
+# solved right wrist (glTF-space position and rotation in the yaw frame); the left hand mirrors it.
 HOLDS = {
     "handle": {"pos": [0.05, -0.51, -0.33], "axis": [-0.85, 0.0, -0.5], "look_pitch": -40, "tilt_max": 15},
     "cylinder": {"pos": [0.05, -0.256, -0.26], "axis": [0.0, 1.0, 0.0], "look_pitch": -35, "tilt_max": 30},
@@ -113,7 +119,7 @@ HOLDS = {
     "manual_open": {"l": {"pos": [-0.14, -0.305, -0.299], "axis": [1, 0, 0], "tilt_max": 0}, "r": {"pos": [0.14, -0.305, -0.299], "axis": [1, 0, 0], "tilt_max": 0}, "look_pitch": -25},
     "can_tip": {"l": {"pos": [-0.0, -0.259, -0.289], "axis": [0, 0.8, -0.6], "tilt_max": 0}, "r": {"pos": [0.0, -0.259, -0.289], "axis": [0, 0.8, -0.6], "tilt_max": 0}, "look_pitch": -30},
     "box_carry": {"l": {"pos": [-0.15, -0.413, -0.316], "axis": [0, 1, 0], "tilt_max": 10}, "r": {"pos": [0.15, -0.413, -0.316], "axis": [0, 1, 0], "tilt_max": 10}, "look_pitch": -30},
-    "idle": {"l": {"pos": [-0.17, -0.525, -0.32], "axis": [-1, 0, 0.15], "tilt_max": 20}, "r": {"pos": [0.17, -0.525, -0.32], "axis": [-1, 0, 0.15], "tilt_max": 20}, "look_pitch": -40},
+    "idle": {"l": {"pos": [-0.17, -0.525, -0.32], "axis": [-1, 0, 0.15], "tilt_max": 20}, "r": {"pos": [0.17, -0.525, -0.32], "axis": [-1, 0, 0.15], "tilt_max": 20}, "look_pitch": -40, "wrist_r": {"pos": [0.2092, -0.5019, -0.2423], "quat": [0.25283, -0.80128, -0.28898, 0.45881]}},
 }
 
 # Blender (Z up) to glTF (Y up).
