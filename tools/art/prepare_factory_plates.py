@@ -92,70 +92,161 @@ def generate_floor_maps():
     h, w, _ = raw.shape
     lum = raw[:, :, 0] * 0.299 + raw[:, :, 1] * 0.587 + raw[:, :, 2] * 0.114
     lum_mean = float(np.mean(lum))
-    lum_norm = np.clip((lum - lum_mean) * 1.45 + 0.5, 0.0, 1.0)
+    lum_norm = np.clip((lum - lum_mean) * 1.15 + 0.5, 0.0, 1.0)
 
-    # Deep moody dark charcoal weathered epoxy concrete floor (exact match to DSLR factory reference!)
+    # Low-pass filter photographic concrete luminance to eliminate noisy rocky plastic sparkle
+    # and yield authentic smooth power-troweled Michigan factory concrete!
+    trowel_med = box_blur(lum_norm, 5)
+    trowel_broad = box_blur(lum_norm, 16)
+    trowel_micro = box_blur(lum_norm, 1)
+
+    # Warm-neutral weathered troweled concrete albedo (zero cold tin-foil blue cast!)
+    base_tone = trowel_broad * 0.52 + trowel_med * 0.34 + trowel_micro * 0.14
     albedo = np.empty_like(raw)
-    albedo[:, :, 0] = np.clip(raw[:, :, 0] * 0.36 + 0.010, 0.025, 0.24)
-    albedo[:, :, 1] = np.clip(raw[:, :, 1] * 0.36 + 0.011, 0.026, 0.24)
-    albedo[:, :, 2] = np.clip(raw[:, :, 2] * 0.35 + 0.011, 0.026, 0.24)
+    albedo[:, :, 0] = np.clip(0.115 + base_tone * 0.135, 0.075, 0.28)
+    albedo[:, :, 1] = np.clip(0.115 + base_tone * 0.132, 0.075, 0.275)
+    albedo[:, :, 2] = np.clip(0.109 + base_tone * 0.124, 0.070, 0.265)
 
-    # Smooth macro tonal variation + matched oil sheen puddles (glossy dark pools vs matte dusty wear)
+    # Broad organic sheen zones: dusty matte work zones vs smooth worn satin forklift lanes + faded grease patina
     rng = np.random.default_rng(4207)
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    oil_mask = np.zeros((h, w), dtype=np.float32)
-    for _ in range(14):
+
+    satin_lane = np.zeros((h, w), dtype=np.float32)
+    for _ in range(9):
         cx = rng.uniform(0.0, w)
         cy = rng.uniform(0.0, h)
-        rad = rng.uniform(0.055, 0.13) * w
+        rx = rng.uniform(0.16, 0.34) * w
+        ry = rng.uniform(0.10, 0.24) * h
         dx = np.minimum(np.abs(xx - cx), w - np.abs(xx - cx))
         dy = np.minimum(np.abs(yy - cy), h - np.abs(yy - cy))
-        d = np.sqrt(dx * dx + dy * dy) / max(rad, 1.0)
-        puddle = np.clip(1.0 - d * d, 0.0, 1.0) ** 1.6
-        oil_mask = np.maximum(oil_mask, puddle)
+        d2 = (dx / max(rx, 1.0)) ** 2 + (dy / max(ry, 1.0)) ** 2
+        patch = np.clip(1.0 - d2, 0.0, 1.0) ** 1.5
+        satin_lane = np.maximum(satin_lane, patch)
+    satin_lane = box_blur(satin_lane, 12)
 
     dust_mask = np.zeros((h, w), dtype=np.float32)
-    for _ in range(10):
+    for _ in range(11):
         cx = rng.uniform(0.0, w)
         cy = rng.uniform(0.0, h)
-        rad = rng.uniform(0.08, 0.17) * w
+        rad = rng.uniform(0.12, 0.25) * w
         dx = np.minimum(np.abs(xx - cx), w - np.abs(xx - cx))
         dy = np.minimum(np.abs(yy - cy), h - np.abs(yy - cy))
         d = np.sqrt(dx * dx + dy * dy) / max(rad, 1.0)
         patch = np.clip(1.0 - d * d, 0.0, 1.0) ** 1.4
-        dust_mask = np.maximum(dust_mask, patch * 0.72)
+        dust_mask = np.maximum(dust_mask, patch * 0.80)
+    dust_mask = box_blur(dust_mask, 10)
 
-    # Modulate oil/dust masks by real photographic concrete luminance so puddles follow real surface texture organically
-    oil_mask = np.clip(oil_mask * (0.45 + (1.0 - lum_norm) * 0.95), 0.0, 1.0)
-    dust_mask = np.clip(dust_mask * (0.45 + lum_norm * 0.90), 0.0, 1.0)
+    # Faded dusty grease & coolant patina stains (subtle matte-satin, NOT glossy wet mirror puddles!)
+    grease_mask = np.zeros((h, w), dtype=np.float32)
+    for _ in range(7):
+        cx = rng.uniform(0.0, w)
+        cy = rng.uniform(0.0, h)
+        rad = rng.uniform(0.06, 0.14) * w
+        dx = np.minimum(np.abs(xx - cx), w - np.abs(xx - cx))
+        dy = np.minimum(np.abs(yy - cy), h - np.abs(yy - cy))
+        d = np.sqrt(dx * dx + dy * dy) / max(rad, 1.0)
+        blob = np.clip(1.0 - d * d, 0.0, 1.0) ** 1.7
+        grease_mask = np.maximum(grease_mask, blob * 0.65)
+    grease_mask = np.clip(grease_mask * (0.55 + (1.0 - trowel_med) * 0.70), 0.0, 1.0)
 
-    # Darken oil patches slightly with subtle cool petroleum sheen
-    albedo[:, :, 0] *= (1.0 - oil_mask * 0.24)
-    albedo[:, :, 1] *= (1.0 - oil_mask * 0.21)
-    albedo[:, :, 2] *= (1.0 - oil_mask * 0.18)
-    # Light dusty concrete wear
-    albedo += dust_mask[:, :, None] * np.array([0.028, 0.030, 0.034], dtype=np.float32)
+    # Subtle curved dark vulcanized rubber forklift & AGV tire skid tracks (seamless periodic wrap)
+    skid_mask = np.zeros((h, w), dtype=np.float32)
+    skid_specs = [
+        (0.18, 0.065, 1.0, 0.3, 15.0, 0.44),
+        (0.24, 0.065, 1.0, 0.3, 13.0, 0.38),
+        (0.66, 0.082, 1.0, 2.2, 17.0, 0.42),
+        (0.73, 0.082, 1.0, 2.2, 14.0, 0.36),
+        (0.44, 0.110, 2.0, 1.1, 11.0, 0.28),
+    ]
+    x_norm = xx / float(w)
+    for y_base, amp, freq, phase, half_w, strength in skid_specs:
+        yc = (y_base + np.sin(x_norm * 2.0 * math.pi * freq + phase) * amp) * h
+        dy = np.minimum(np.abs(yy - yc), h - np.abs(yy - yc))
+        # Natural patchy brake/turn intensity along tire arc
+        arc_mod = 0.40 + 0.60 * np.clip(np.sin(x_norm * 2.0 * math.pi * 3.0 + phase * 1.7) * 0.5 + 0.5, 0.0, 1.0)
+        band = np.exp(-((dy / half_w) ** 2)) * arc_mod * strength
+        skid_mask = np.maximum(skid_mask, band)
+    # Cross-aisle sweeping forklift turn arc skids (curved rubber arcs like ref_factory_docks_and_props_v2!)
+    for (cx_f, cy_f, rad_f, half_w, a0, a1, strength) in (
+        (0.25, 0.30, 0.28, 12.0, 0.2, 1.85, 0.40),
+        (0.25, 0.30, 0.34, 11.0, 0.2, 1.85, 0.34),
+        (0.78, 0.72, 0.24, 11.0, 2.6, 4.45, 0.38),
+        (0.78, 0.72, 0.30, 10.0, 2.6, 4.45, 0.32),
+    ):
+        dx_a = xx - cx_f * w
+        dx_a = np.where(dx_a > w * 0.5, dx_a - w, np.where(dx_a < -w * 0.5, dx_a + w, dx_a))
+        dy_a = yy - cy_f * h
+        dy_a = np.where(dy_a > h * 0.5, dy_a - h, np.where(dy_a < -h * 0.5, dy_a + h, dy_a))
+        r_a = np.sqrt(dx_a * dx_a + dy_a * dy_a)
+        ang_a = np.mod(np.arctan2(dy_a, dx_a) + 2.0 * math.pi, 2.0 * math.pi)
+        in_arc = np.clip((ang_a - a0) * 4.0, 0.0, 1.0) * np.clip((a1 - ang_a) * 4.0, 0.0, 1.0)
+        arc_band = np.exp(-(((r_a - rad_f * w) / half_w) ** 2)) * in_arc * strength
+        skid_mask = np.maximum(skid_mask, arc_band)
+    skid_mask = np.clip(skid_mask * (0.68 + trowel_med * 0.52), 0.0, 0.62)
 
-    # Subtle 2x2 real-world concrete slab expansion joints (every 2.0m on 4m tile -> zero high-frequency moire!)
-    joint_mask = np.zeros((h, w), dtype=np.float32)
+    # Organic concrete shrinkage hairlines (subtle thin meandering cracks)
+    crack_mask = np.zeros((h, w), dtype=np.float32)
+    crack_rng = np.random.default_rng(7711)
+    for _ in range(4):
+        cx = crack_rng.uniform(0.05, 0.95) * w
+        cy = crack_rng.uniform(0.05, 0.95) * h
+        ang = crack_rng.uniform(0.0, 2.0 * math.pi)
+        steps = 110
+        for _st in range(steps):
+            ang += crack_rng.normal(0.0, 0.14)
+            cx = (cx + math.cos(ang) * 2.2) % w
+            cy = (cy + math.sin(ang) * 2.2) % h
+            ix, iy = int(cx) % w, int(cy) % h
+            crack_mask[iy, ix] = 0.65
+            crack_mask[(iy + 1) % h, ix] = max(crack_mask[(iy + 1) % h, ix], 0.30)
+            crack_mask[iy, (ix + 1) % w] = max(crack_mask[iy, (ix + 1) % w], 0.30)
+
+    # Modulate dust/satin organically with smooth troweled concrete variation
+    satin_lane = np.clip(satin_lane * (0.68 + (1.0 - trowel_broad) * 0.68), 0.0, 1.0)
+    dust_mask = np.clip(dust_mask * (0.58 + trowel_broad * 0.72), 0.0, 1.0)
+
+    # Apply subtle weathered tones: darker faded grease, soft dusty concrete, rubber tire skids, hairlines
+    albedo[:, :, 0] *= (1.0 - grease_mask * 0.26 - skid_mask * 0.52 - crack_mask * 0.32)
+    albedo[:, :, 1] *= (1.0 - grease_mask * 0.25 - skid_mask * 0.52 - crack_mask * 0.32)
+    albedo[:, :, 2] *= (1.0 - grease_mask * 0.23 - skid_mask * 0.50 - crack_mask * 0.30)
+    albedo += dust_mask[:, :, None] * np.array([0.048, 0.046, 0.042], dtype=np.float32)
+
+    # Soft weathered saw-cut control joints every 2.0m with dusty beveled edges (NO razor-sharp black grid lines!)
+    joint_core = np.zeros((h, w), dtype=np.float32)
+    joint_dust = np.zeros((h, w), dtype=np.float32)
     step = w // 2
     for k in range(2):
         p = k * step
-        for dt in range(-2, 3):
-            wgt = 1.0 - abs(dt) * 0.28
-            joint_mask[:, (p + dt) % w] = np.maximum(joint_mask[:, (p + dt) % w], wgt)
-            joint_mask[(p + dt) % h, :] = np.maximum(joint_mask[(p + dt) % h, :], wgt)
-    albedo *= (1.0 - joint_mask[:, :, None] * 0.62)
+        for dt in range(-5, 6):
+            ad = abs(dt)
+            w_core = max(0.0, 1.0 - ad * 0.34)
+            w_dust = max(0.0, 1.0 - abs(ad - 3.0) * 0.35) * 0.42
+            joint_core[:, (p + dt) % w] = np.maximum(joint_core[:, (p + dt) % w], w_core)
+            joint_core[(p + dt) % h, :] = np.maximum(joint_core[(p + dt) % h, :], w_core)
+            joint_dust[:, (p + dt) % w] = np.maximum(joint_dust[:, (p + dt) % w], w_dust)
+            joint_dust[(p + dt) % h, :] = np.maximum(joint_dust[(p + dt) % h, :], w_dust)
+    # Modulate joint depth slightly with concrete grain so edges read weathered and chipped, never digital
+    joint_weathered = joint_core * (0.68 + trowel_med * 0.32)
+    albedo *= (1.0 - joint_weathered[:, :, None] * 0.30)
+    albedo += joint_dust[:, :, None] * np.array([0.018, 0.017, 0.015], dtype=np.float32)
 
-    # True Sobel tangent-space normal map from photographic luminance + smooth macro trowel relief + recessed joints
-    smooth_h = box_blur(lum_norm, 3)
-    detail_h = lum_norm * 0.58 + smooth_h * 0.42 - joint_mask * 0.55
-    normal_rgb = sobel_normal(detail_h, strength=2.6)
+    # Smooth power-troweled Sobel normal map (broad macro slab finish + gentle beveled saw-cut joint, ZERO bumpy plastic noise!)
+    detail_h = trowel_broad * 0.56 + trowel_med * 0.34 + trowel_micro * 0.10 - joint_weathered * 0.22 - crack_mask * 0.14
+    normal_rgb = sobel_normal(detail_h, strength=0.95)
 
-    # High-contrast physical roughness map driven primarily by real photographic trowel/aggregate variation:
-    # Glossy wet epoxy/oil sheen (0.10-0.22) vs troweled satin epoxy (0.28-0.44) vs dusty matte concrete (0.62-0.84)
-    rough = 0.24 + lum_norm * 0.30 + dust_mask * 0.34 - oil_mask * 0.20 + joint_mask * 0.48
-    rough = np.clip(rough, 0.10, 0.86)
+    # Broad, organic low-frequency roughness map (0.36..0.82):
+    # Dusty matte work zones (0.72-0.82) -> smooth-troweled concrete base (0.54-0.62) -> worn satin forklift lanes (0.36-0.42)
+    rough = (
+        0.56
+        + (trowel_broad - 0.5) * 0.22
+        + dust_mask * 0.26
+        + skid_mask * 0.16
+        - satin_lane * 0.26
+        - grease_mask * 0.14
+        + joint_weathered * 0.18
+    )
+    rough = box_blur(np.clip(rough, 0.36, 0.82), 3)
+    rough = np.clip(rough, 0.36, 0.82)
     rough_rgb = np.stack([rough, rough, rough], axis=-1)
 
     save_webp(albedo, os.path.join(ASSETS_DIR, "factory_floor_albedo.webp"), quality=88)

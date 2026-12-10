@@ -252,6 +252,109 @@
 
       for (let i = 0; i < partsSpec.length; i++) {
         const spec = partsSpec[i];
+        if (spec.kind === "counterbore") {
+          // True 3D perforated CNC-milled flank bay with gleaming 45-deg chamfered lip, inward metallic bore wall & deep shadowed recess!
+          const seg = spec.seg || 12;
+          const bw = spec.bw;
+          const bh = spec.bh;
+          const rOut = spec.rOut;
+          const rIn = spec.rIn;
+          const cDepth = spec.chamferDepth || 0.004;
+          const bDepth = spec.boreDepth || 0.020;
+          const halfW = bw * 0.5;
+          const halfH = bh * 0.5;
+          const mRot = new THREE.Matrix4();
+          const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(spec.rx || 0, spec.ry || 0, spec.rz || 0, "XYZ"));
+          mRot.makeRotationFromQuaternion(q);
+          const mNorm = new THREE.Matrix3().setFromMatrix4(mRot);
+          const tx = spec.x || 0, ty = spec.y || 0, tz = spec.z || 0;
+          const vTmp = new THREE.Vector3();
+          const nTmp = new THREE.Vector3();
+          const colFace = new THREE.Color(spec.color);
+          const colChamfer = new THREE.Color(spec.chamferColor || 0xf2f4f7);
+          const colWallFront = new THREE.Color(spec.wallColor || 0x9aa2ac);
+          const colWallBack = new THREE.Color(spec.wallDeepColor || 0x2a2e36);
+          const colBack = new THREE.Color(spec.backColor || 0x101318);
+
+          const pushTri = function (ax, ay, az, bx, by, bz, cx, cy, cz, nax, nay, naz, nbx, nby, nbz, ncx, ncy, ncz, ca, cb, cc) {
+            const pts = [
+              [ax, ay, az, nax, nay, naz, ca],
+              [bx, by, bz, nbx, nby, nbz, cb],
+              [cx, cy, cz, ncx, ncy, ncz, cc]
+            ];
+            for (let k = 0; k < 3; k++) {
+              const p = pts[k];
+              vTmp.set(p[0], p[1], p[2]).applyMatrix4(mRot);
+              const px = vTmp.x + tx, py = vTmp.y + ty, pz = vTmp.z + tz;
+              nTmp.set(p[3], p[4], p[5]).applyMatrix3(mNorm).normalize();
+              positions.push(px, py, pz);
+              normals.push(nTmp.x, nTmp.y, nTmp.z);
+              const absX = Math.abs(nTmp.x), absY = Math.abs(nTmp.y), absZ = Math.abs(nTmp.z);
+              if (absY >= absX && absY >= absZ) uvs.push(px * 4.5, pz * 4.5);
+              else if (absX >= absY && absX >= absZ) uvs.push(pz * 4.5, py * 4.5);
+              else uvs.push(px * 4.5, py * 4.5);
+              colors.push(p[6].r, p[6].g, p[6].b);
+            }
+          };
+
+          const rectProj = function (ca, sa) {
+            const txR = Math.abs(ca) > 1e-6 ? halfW / Math.abs(ca) : 1e9;
+            const tyR = Math.abs(sa) > 1e-6 ? halfH / Math.abs(sa) : 1e9;
+            const tR = Math.min(txR, tyR);
+            return [ca * tR, sa * tR];
+          };
+
+          const corners = [
+            [ halfW,  halfH, Math.atan2( halfH,  halfW)],
+            [-halfW,  halfH, Math.atan2( halfH, -halfW)],
+            [-halfW, -halfH, Math.atan2(-halfH, -halfW) + Math.PI * 2],
+            [ halfW, -halfH, Math.atan2(-halfH,  halfW) + Math.PI * 2]
+          ];
+
+          for (let s = 0; s < seg; s++) {
+            const a0 = (s / seg) * Math.PI * 2;
+            const a1 = ((s + 1) / seg) * Math.PI * 2;
+            const c0 = Math.cos(a0), s0 = Math.sin(a0);
+            const c1 = Math.cos(a1), s1 = Math.sin(a1);
+            const ox0 = c0 * rOut, oy0 = s0 * rOut;
+            const ox1 = c1 * rOut, oy1 = s1 * rOut;
+            const ix0 = c0 * rIn,  iy0 = s0 * rIn;
+            const ix1 = c1 * rIn,  iy1 = s1 * rIn;
+            const p0 = rectProj(c0, s0);
+            const p1 = rectProj(c1, s1);
+
+            // 1. Perforated rectangular flank plate around outer bore lip (z = 0, outward +Z)
+            let spanCorner = null;
+            for (let ci = 0; ci < 4; ci++) {
+              if (corners[ci][2] > a0 + 1e-4 && corners[ci][2] < a1 - 1e-4) {
+                spanCorner = corners[ci];
+                break;
+              }
+            }
+            if (spanCorner) {
+              pushTri(ox0, oy0, 0, p0[0], p0[1], 0, spanCorner[0], spanCorner[1], 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, colFace, colFace, colFace);
+              pushTri(ox0, oy0, 0, spanCorner[0], spanCorner[1], 0, ox1, oy1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, colFace, colFace, colFace);
+              pushTri(ox1, oy1, 0, spanCorner[0], spanCorner[1], 0, p1[0], p1[1], 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, colFace, colFace, colFace);
+            } else {
+              pushTri(ox0, oy0, 0, p0[0], p0[1], 0, p1[0], p1[1], 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, colFace, colFace, colFace);
+              pushTri(ox0, oy0, 0, p1[0], p1[1], 0, ox1, oy1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, colFace, colFace, colFace);
+            }
+
+            // 2. Gleaming 45-degree CNC machined chamfer bevel lip ring (catches overhead specular highlights!)
+            const nch0x = -c0 * 0.7071, nch0y = -s0 * 0.7071, nch0z = 0.7071;
+            const nch1x = -c1 * 0.7071, nch1y = -s1 * 0.7071, nch1z = 0.7071;
+            pushTri(ox0, oy0, 0, ox1, oy1, 0, ix1, iy1, -cDepth, nch0x, nch0y, nch0z, nch1x, nch1y, nch1z, nch1x, nch1y, nch1z, colChamfer, colChamfer, colChamfer);
+            pushTri(ox0, oy0, 0, ix1, iy1, -cDepth, ix0, iy0, -cDepth, nch0x, nch0y, nch0z, nch1x, nch1y, nch1z, nch0x, nch0y, nch0z, colChamfer, colChamfer, colChamfer);
+
+            // 3. Recessed inward-facing cylindrical metallic bore wall (true 3D parallax + baked depth AO shading!)
+            pushTri(ix0, iy0, -cDepth, ix1, iy1, -cDepth, ix1, iy1, -bDepth, -c0, -s0, 0, -c1, -s1, 0, -c1, -s1, 0, colWallFront, colWallFront, colWallBack);
+            pushTri(ix0, iy0, -cDepth, ix1, iy1, -bDepth, ix0, iy0, -bDepth, -c0, -s0, 0, -c1, -s1, 0, -c0, -s0, 0, colWallFront, colWallBack, colWallBack);
+
+            // 4. Deep shadowed recessed bore floor disc (z = -bDepth)
+            pushTri(0, 0, -bDepth, ix0, iy0, -bDepth, ix1, iy1, -bDepth, 0, 0, 1, 0, 0, 1, 0, 0, 1, colBack, colBack, colBack);
+          }
+          continue;
+        }
         let g;
         if (spec.kind === "cyl") {
           g = new THREE.CylinderGeometry(spec.rt, spec.rb, spec.h, spec.seg || 10);
@@ -592,53 +695,35 @@
           g.stroke();
         }
 
-        // Concrete expansion joint seams every 1.0 meter (4 divisions across 4m tile)
-        const step = w / 4;
-        for (let k = 0; k < 4; k++) {
+        // Soft weathered saw-cut control joints every 2.0m with dusty beveled edges (zero razor-sharp black grid lines!)
+        const step = w / 2;
+        for (let k = 0; k < 2; k++) {
           const p = Math.floor(k * step);
-          // Dark saw-cut groove + chamfered light edge
-          g.fillStyle = "rgba(7, 10, 14, 0.80)";
-          g.fillRect(p, 0, 5, h);
-          g.fillRect(0, p, w, 5);
-          g.fillStyle = "rgba(120, 138, 158, 0.14)";
-          g.fillRect(p + 5, 0, 3, h);
-          g.fillRect(0, p + 5, w, 3);
-        }
-
-        // Subtle weathered amber industrial bay registration ticks at 2m intersections
-        g.strokeStyle = "rgba(232, 168, 48, 0.24)";
-        g.lineWidth = 3;
-        for (let gx = step; gx < w; gx += step * 2) {
-          for (let gy = step; gy < h; gy += step * 2) {
-            g.beginPath();
-            g.moveTo(gx - 22, gy); g.lineTo(gx + 22, gy);
-            g.moveTo(gx, gy - 22); g.lineTo(gx, gy + 22);
-            g.stroke();
-          }
+          g.fillStyle = "rgba(18, 20, 23, 0.34)";
+          g.fillRect(p - 1, 0, 3, h);
+          g.fillRect(0, p - 1, w, 3);
+          g.fillStyle = "rgba(110, 114, 118, 0.14)";
+          g.fillRect(p + 2, 0, 3, h);
+          g.fillRect(0, p + 2, w, 3);
         }
       }, 1, 1, false);
 
-      // 2. 1024x1024 Linear Roughness Map (0.20 glossy oil/epoxy puddles vs 0.78 dusty concrete!)
+      // 2. 1024x1024 Linear Roughness Map (broad organic 0.36..0.82 satin forklift lanes vs dusty matte concrete!)
       const roughTex = makeCanvasTex(1024, 1024, function (g, w, h) {
-        // Base semi-gloss industrial epoxy (~0.40 = rgb 102)
-        g.fillStyle = "rgb(104, 104, 104)";
+        // Base smooth-troweled matte-satin concrete (~0.58 = rgb 148)
+        g.fillStyle = "rgb(148, 148, 148)";
         g.fillRect(0, 0, w, h);
 
-        // Trowel specular variation
-        const patB = g.createPattern(noiseB, "repeat");
-        g.fillStyle = patB;
-        g.fillRect(0, 0, w, h);
-
-        // Dusty matte wear zones -> high roughness ~0.76 (rgb 195)
+        // Dusty matte wear zones -> high roughness ~0.78 (rgb 198)
         for (let i = 0; i < dustyZones.length; i++) {
           const dz = dustyZones[i];
           g.save();
           g.translate(dz.x * w, dz.y * h);
           g.rotate(dz.ang);
-          const grad = g.createRadialGradient(0, 0, 6, 0, 0, dz.rx * w);
-          grad.addColorStop(0, "rgba(202, 202, 202, 0.92)");
-          grad.addColorStop(0.65, "rgba(176, 176, 176, 0.55)");
-          grad.addColorStop(1, "rgba(104, 104, 104, 0)");
+          const grad = g.createRadialGradient(0, 0, 12, 0, 0, dz.rx * w);
+          grad.addColorStop(0, "rgba(206, 206, 206, 0.88)");
+          grad.addColorStop(0.65, "rgba(182, 182, 182, 0.48)");
+          grad.addColorStop(1, "rgba(148, 148, 148, 0)");
           g.fillStyle = grad;
           g.beginPath();
           g.ellipse(0, 0, dz.rx * w, dz.ry * h, 0, 0, Math.PI * 2);
@@ -646,12 +731,12 @@
           g.restore();
         }
 
-        // Rubber tire scuffs -> matte rubber ~0.74
+        // Rubber tire scuffs -> matte rubber ~0.76
         for (let i = 0; i < tireTracks.length; i++) {
           const tr = tireTracks[i];
           for (let pair = -1; pair <= 1; pair += 2) {
             const baseY = tr.y * h + pair * 19;
-            g.strokeStyle = "rgba(188, 188, 188, 0.55)";
+            g.strokeStyle = "rgba(194, 194, 194, 0.50)";
             g.lineWidth = 14;
             g.beginPath();
             for (let x = 0; x <= w; x += 32) {
@@ -662,70 +747,51 @@
           }
         }
 
-        // Glossy oil & coolant puddles -> very low roughness ~0.14 (rgb 36) for crisp mirror-like LED streaks!
+        // Broad subtle worn satin forklift traffic lanes & aged grease patina (~0.38 = rgb 97, NOT wet plastic!)
         for (let i = 0; i < oilSpots.length; i++) {
           const os = oilSpots[i];
           const ox = os.x * w;
           const oy = os.y * h;
-          const orad = os.r * w;
-          const grad = g.createRadialGradient(ox, oy, orad * 0.1, ox, oy, orad);
-          grad.addColorStop(0, "rgba(30, 30, 30, 0.99)");
-          grad.addColorStop(0.65, "rgba(48, 48, 48, 0.88)");
-          grad.addColorStop(1, "rgba(104, 104, 104, 0)");
+          const orad = os.r * w * 1.45;
+          const grad = g.createRadialGradient(ox, oy, orad * 0.15, ox, oy, orad);
+          grad.addColorStop(0, "rgba(96, 96, 96, 0.72)");
+          grad.addColorStop(0.65, "rgba(116, 116, 116, 0.42)");
+          grad.addColorStop(1, "rgba(148, 148, 148, 0)");
           g.fillStyle = grad;
           g.beginPath();
           g.arc(ox, oy, orad, 0, Math.PI * 2);
           g.fill();
         }
 
-        // Expansion seams rough inside groove (~0.88)
-        const step = w / 4;
-        g.fillStyle = "rgb(225, 225, 225)";
-        for (let k = 0; k < 4; k++) {
+        // Weathered saw-cut control joints matte dusty (~0.80)
+        const step = w / 2;
+        g.fillStyle = "rgb(204, 204, 204)";
+        for (let k = 0; k < 2; k++) {
           const p = Math.floor(k * step);
           g.fillRect(p, 0, 3, h);
           g.fillRect(0, p, w, 3);
         }
       }, 1, 1, true);
 
-      // 3. 1024x1024 True Tangent-Space Normal Map (trowel sweep arcs, aggregate pores, crisp expansion joints, cracks & AGV tire treads)
+      // 3. 1024x1024 Smooth Power-Troweled Concrete Normal Map (gentle trowel finish, zero spiky plastic bump!)
       const hCanvas = document.createElement("canvas");
       hCanvas.width = 1024;
       hCanvas.height = 1024;
       const hg = hCanvas.getContext("2d");
       hg.fillStyle = "rgb(138, 138, 138)";
       hg.fillRect(0, 0, 1024, 1024);
-      hg.fillStyle = hg.createPattern(noiseB, "repeat");
-      hg.fillRect(0, 0, 1024, 1024);
 
-      // Subtle concrete power-trowel swirl arcs
-      hg.strokeStyle = "rgba(164, 164, 164, 0.22)";
-      hg.lineWidth = 6;
-      for (let i = 0; i < 28; i++) {
+      // Subtle concrete power-trowel macro swirl arcs
+      hg.strokeStyle = "rgba(148, 148, 148, 0.16)";
+      hg.lineWidth = 10;
+      for (let i = 0; i < 20; i++) {
         hg.beginPath();
-        hg.arc(rng() * 1024, rng() * 1024, 42 + rng() * 110, rng() * Math.PI, rng() * Math.PI + 1.4);
+        hg.arc(rng() * 1024, rng() * 1024, 52 + rng() * 115, rng() * Math.PI, rng() * Math.PI + 1.4);
         hg.stroke();
       }
-      // Worn forklift/AGV chevron tire tread indentations
-      hg.strokeStyle = "rgba(108, 108, 108, 0.28)";
-      hg.lineWidth = 3;
-      for (let i = 0; i < tireTracks.length; i++) {
-        const tr = tireTracks[i];
-        for (let pair = -1; pair <= 1; pair += 2) {
-          const baseY = tr.y * 1024 + pair * 19;
-          for (let x = 0; x < 1024; x += 18) {
-            const yy = baseY + Math.sin((x / 1024) * Math.PI * 2 + tr.phase) * tr.amp * 1024;
-            hg.beginPath();
-            hg.moveTo(x - 4, yy - 5);
-            hg.lineTo(x + 4, yy);
-            hg.lineTo(x - 4, yy + 5);
-            hg.stroke();
-          }
-        }
-      }
-      // Recessed shrinkage cracks
-      hg.strokeStyle = "rgb(40, 40, 40)";
-      hg.lineWidth = 2.2;
+      // Subtle recessed shrinkage hairlines
+      hg.strokeStyle = "rgba(96, 96, 96, 0.55)";
+      hg.lineWidth = 1.6;
       for (let i = 0; i < cracks.length; i++) {
         const pts = cracks[i];
         hg.beginPath();
@@ -733,15 +799,15 @@
         for (let p = 1; p < pts.length; p++) hg.lineTo(pts[p][0] * 1024, pts[p][1] * 1024);
         hg.stroke();
       }
-      // Deep saw-cut expansion joints every 1.0 meter
-      const stepN = 1024 / 4;
-      for (let k = 0; k < 4; k++) {
+      // Gentle beveled saw-cut control joints every 2.0m
+      const stepN = 1024 / 2;
+      for (let k = 0; k < 2; k++) {
         const p = Math.floor(k * stepN);
-        hg.fillStyle = "rgb(14, 14, 14)";
-        hg.fillRect(p, 0, 4, 1024);
-        hg.fillRect(0, p, 1024, 4);
+        hg.fillStyle = "rgb(82, 82, 82)";
+        hg.fillRect(p, 0, 3, 1024);
+        hg.fillRect(0, p, 1024, 3);
       }
-      const normalTex = makeNormalTexFromCanvas(hCanvas, 2.8, 1, 1);
+      const normalTex = makeNormalTexFromCanvas(hCanvas, 0.95, 1, 1);
 
       return { map: colorTex, roughnessMap: roughTex, normalMap: normalTex };
     }
@@ -1401,18 +1467,94 @@
         g.fill();
       }, 1, 1, false);
 
-      // Scuffed weathered safety-yellow factory aisle border lines (matching real DSLR factory ref: clean glossy center floor!)
+      // Realistically chipped & scuffed painted safety-yellow factory aisle lines (concrete showing through worn wheel crossings!)
       const aisleTex = makeCanvasTex(512, 256, function (g, w, h) {
+        const srng = mulberry32(9104);
         g.clearRect(0, 0, w, h);
-        // Narrow weathered industrial safety-yellow border stripes
-        g.fillStyle = "rgba(202, 148, 34, 0.68)";
-        g.fillRect(0, 14, w, 11);
-        g.fillRect(0, h - 25, w, 11);
-        // Organic forklift tire wear breaks across painted stripes
-        g.fillStyle = "rgba(20, 22, 26, 0.55)";
-        for (let x = 14; x < w; x += 37) {
-          g.fillRect(x, 14, 9, 11);
-          g.fillRect((x + 19) % w, h - 25, 11, 11);
+        const drawChippedStripe = function (y0, stripeH) {
+          // Slightly weathered dusty industrial safety yellow base
+          g.fillStyle = "rgba(190, 140, 32, 0.78)";
+          g.fillRect(0, y0, w, stripeH);
+          // Organic paint thickness variation & faded dust streaks
+          for (let i = 0; i < 65; i++) {
+            const x = srng() * w;
+            const sw = 8 + srng() * 28;
+            g.fillStyle = srng() > 0.45 ? "rgba(164, 118, 24, 0.28)" : "rgba(210, 162, 48, 0.18)";
+            g.fillRect(x, y0 + srng() * (stripeH * 0.4), sw, stripeH * (0.4 + srng() * 0.6));
+          }
+          // Erase organic chipped concrete flakes & forklift wheel crossing scuffs so real concrete shows right through!
+          g.globalCompositeOperation = "destination-out";
+          // Broad worn forklift wheel crossing bands
+          for (let c = 0; c < 6; c++) {
+            const cx = srng() * w;
+            const cw = 18 + srng() * 34;
+            const grad = g.createLinearGradient(cx - cw * 0.5, y0, cx + cw * 0.5, y0 + stripeH);
+            grad.addColorStop(0, "rgba(0,0,0,0.0)");
+            grad.addColorStop(0.5, "rgba(0,0,0," + (0.48 + srng() * 0.36).toFixed(2) + ")");
+            grad.addColorStop(1, "rgba(0,0,0,0.0)");
+            g.fillStyle = grad;
+            g.fillRect(cx - cw * 0.5, y0 - 2, cw, stripeH + 4);
+          }
+          // Fine chipped edge aggregate flecks
+          for (let k = 0; k < 160; k++) {
+            const fx = srng() * w;
+            const fy = y0 + srng() * stripeH;
+            const r = 1.0 + srng() * 3.4;
+            g.fillStyle = "rgba(0,0,0," + (0.35 + srng() * 0.55).toFixed(2) + ")";
+            g.beginPath();
+            g.ellipse(fx, fy, r * (1.0 + srng() * 1.4), r * 0.75, srng() * Math.PI, 0, Math.PI * 2);
+            g.fill();
+          }
+          g.globalCompositeOperation = "source-over";
+          // Faint dark rubber tire drag smudges across remaining paint
+          for (let t = 0; t < 14; t++) {
+            const tx = srng() * w;
+            g.fillStyle = "rgba(22, 22, 24, " + (0.18 + srng() * 0.24).toFixed(2) + ")";
+            g.fillRect(tx, y0, 4 + srng() * 14, stripeH);
+          }
+        };
+        drawChippedStripe(14, 11);
+        drawChippedStripe(h - 25, 11);
+      }, 1, 1, false);
+
+      // Dedicated chipped & scuffed painted yellow safety border stripe texture (replaces spotless yellow boxes!)
+      const yellowLineTex = makeCanvasTex(512, 64, function (g, w, h) {
+        const yrng = mulberry32(9421);
+        g.clearRect(0, 0, w, h);
+        g.fillStyle = "rgba(194, 144, 34, 0.84)";
+        g.fillRect(0, 6, w, h - 12);
+        // Subtle feathered paint spray overspray edges
+        g.fillStyle = "rgba(182, 134, 30, 0.36)";
+        g.fillRect(0, 3, w, 3);
+        g.fillRect(0, h - 6, w, 3);
+        // Organic concrete chips & forklift tire crossing wear cutouts
+        g.globalCompositeOperation = "destination-out";
+        for (let c = 0; c < 7; c++) {
+          const cx = yrng() * w;
+          const cw = 16 + yrng() * 44;
+          const grad = g.createLinearGradient(cx - cw * 0.5, 0, cx + cw * 0.5, 0);
+          grad.addColorStop(0, "rgba(0,0,0,0)");
+          grad.addColorStop(0.5, "rgba(0,0,0," + (0.42 + yrng() * 0.44).toFixed(2) + ")");
+          grad.addColorStop(1, "rgba(0,0,0,0)");
+          g.fillStyle = grad;
+          g.fillRect(cx - cw * 0.5, 0, cw, h);
+        }
+        for (let k = 0; k < 220; k++) {
+          const fx = yrng() * w;
+          const fy = 4 + yrng() * (h - 8);
+          const rx = 1.4 + yrng() * 5.2;
+          const ry = 1.0 + yrng() * 3.2;
+          g.fillStyle = "rgba(0,0,0," + (0.30 + yrng() * 0.62).toFixed(2) + ")";
+          g.beginPath();
+          g.ellipse(fx, fy, rx, ry, yrng() * Math.PI, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.globalCompositeOperation = "source-over";
+        // Dark rubber skid drag lines & shop grime speckles over paint
+        for (let t = 0; t < 24; t++) {
+          const tx = yrng() * w;
+          g.fillStyle = "rgba(20, 20, 22, " + (0.16 + yrng() * 0.28).toFixed(2) + ")";
+          g.fillRect(tx, 6, 4 + yrng() * 18, h - 12);
         }
       }, 1, 1, false);
 
@@ -1449,6 +1591,7 @@
         contactAoRoundTex: contactAoRoundTex,
         oilDecalTex: oilDecalTex,
         aisleTex: aisleTex,
+        yellowLineTex: yellowLineTex,
         robotOrangeTex: robotOrangeTex
       };
     }
@@ -1517,31 +1660,23 @@
       andonTex = trackTex(new THREE.CanvasTexture(andonCanvas));
       andonTex.encoding = THREE.sRGBEncoding;
 
-      // Glowing Blue AGV Floor-Projection Safety Laser Strip Texture
-      const agvLaserTex = makeCanvasTex(256, 256, function (g, w, h) {
-        g.clearRect(0, 0, w, h);
-        const grad = g.createLinearGradient(0, 0, w, 0);
-        grad.addColorStop(0.0, "rgba(40, 232, 255, 0.96)");
-        grad.addColorStop(0.32, "rgba(28, 210, 255, 0.56)");
-        grad.addColorStop(0.76, "rgba(18, 178, 245, 0.20)");
-        grad.addColorStop(1.0, "rgba(12, 148, 230, 0.0)");
-        g.fillStyle = grad;
-        g.fillRect(0, 22, w, h - 44);
-        // Bright laser edge safety rails
-        g.fillStyle = "rgba(120, 246, 255, 0.95)";
-        g.fillRect(0, 22, w * 0.82, 12);
-        g.fillRect(0, h - 34, w * 0.82, 12);
-        // Forward LiDAR chevron scan bands
-        g.strokeStyle = "rgba(175, 252, 255, 0.78)";
-        g.lineWidth = 8;
-        for (let cx = 36; cx < w * 0.72; cx += 56) {
-          g.beginPath();
-          g.moveTo(cx, h * 0.30);
-          g.lineTo(cx + 26, h * 0.50);
-          g.lineTo(cx, h * 0.70);
-          g.stroke();
+      // Weathered Dusty Industrial Conduit Patina Texture (replaces uniform flat plastic pipe sheen!)
+      const conduitPatinaTex = makeCanvasTex(256, 128, function (g, w, h) {
+        const crng = mulberry32(6142);
+        g.fillStyle = "#b8bcc0";
+        g.fillRect(0, 0, w, h);
+        // Subtle dusty top-coat wear & vertical grime rings around conduit couplings
+        for (let i = 0; i < 42; i++) {
+          const x = crng() * w;
+          const bw = 6 + crng() * 28;
+          g.fillStyle = crng() > 0.5 ? "rgba(56, 58, 60, 0.16)" : "rgba(218, 214, 206, 0.14)";
+          g.fillRect(x, 0, bw, h);
         }
-      }, 1, 1, false);
+        // Subtle pipe coupling seam rings
+        g.fillStyle = "rgba(30, 32, 36, 0.34)";
+        g.fillRect(0, 0, 4, h);
+        g.fillRect(w * 0.5, 0, 4, h);
+      }, 3, 1, false);
 
       // 4 Visually Distinct Corrugated Kraft Shipping Carton Fallback Textures (zero cloned Meridian Auto stamps!)
       function makeVariedCartonTex(variantIdx) {
@@ -1660,16 +1795,17 @@
         mg.fillStyle = (y % 6 === 0) ? "rgba(164,164,164,0.16)" : "rgba(92,92,92,0.14)";
         mg.fillRect(0, y, 256, 1);
       }
-      const manifoldNormalTex = makeNormalTexFromCanvas(manifoldHCanvas, 1.35, 2.0, 2.0);
+      const manifoldNormalTex = makeNormalTexFromCanvas(manifoldHCanvas, 1.15, 2.0, 2.0);
+      // Calibrated high-value roughness modulation map (0.82..1.00) so material roughness=0.16 yields gleaming 0.13..0.16 CNC aluminum!
       const manifoldRoughTex = makeCanvasTex(256, 256, function (g, w, h) {
-        g.fillStyle = "rgb(48,48,48)";
+        g.fillStyle = "rgb(232,232,232)";
         g.fillRect(0, 0, w, h);
         for (let row = 0; row < 4; row++) {
           for (let col = 0; col < 4; col++) {
             const cx = col * 64 + 32;
             const cy = row * 64 + 32;
             for (let r = 10; r <= 42; r += 6) {
-              g.strokeStyle = (r % 12 === 0) ? "rgba(72,72,72,0.45)" : "rgba(32,32,32,0.40)";
+              g.strokeStyle = (r % 12 === 0) ? "rgba(255,255,255,0.45)" : "rgba(196,196,196,0.45)";
               g.lineWidth = 2.0;
               g.beginPath();
               g.arc(cx, cy, r, 0, Math.PI * 2);
@@ -1760,10 +1896,10 @@
           map: floorPbr.map,
           roughnessMap: floorPbr.roughnessMap,
           normalMap: floorPbr.normalMap,
-          normalScale: new THREE.Vector2(0.86, 0.86),
-          roughness: 0.86,
-          metalness: 0.24,
-          envMapIntensity: 1.72
+          normalScale: new THREE.Vector2(0.18, 0.18),
+          roughness: 1.0,
+          metalness: 0.05,
+          envMapIntensity: 0.95
         })),
         wall: trackMat(new THREE.MeshStandardMaterial({
           map: wallPbr.map,
@@ -1809,37 +1945,40 @@
           envMapIntensity: 0.22
         })),
         conduitBlue: trackMat(new THREE.MeshStandardMaterial({
-          color: 0x164a78,
-          roughness: 0.36,
-          metalness: 0.58,
-          envMapIntensity: 0.65
+          map: conduitPatinaTex,
+          color: 0x2a5678,
+          roughness: 0.58,
+          metalness: 0.42,
+          envMapIntensity: 0.42
         })),
         conduitAmber: trackMat(new THREE.MeshStandardMaterial({
-          color: 0xa86818,
-          roughness: 0.38,
-          metalness: 0.54,
-          envMapIntensity: 0.65
+          map: conduitPatinaTex,
+          color: 0x9c6e26,
+          roughness: 0.60,
+          metalness: 0.38,
+          envMapIntensity: 0.42
         })),
         conduitGalv: trackMat(new THREE.MeshStandardMaterial({
-          color: 0x525b64,
-          roughness: 0.36,
-          metalness: 0.78,
-          envMapIntensity: 0.72
+          map: conduitPatinaTex,
+          color: 0x5c6268,
+          roughness: 0.52,
+          metalness: 0.64,
+          envMapIntensity: 0.48
         })),
         ledFixture: trackMat(new THREE.MeshStandardMaterial({
           map: ledLensTex,
           emissiveMap: ledLensTex,
-          color: 0xfffaf0,
-          emissive: 0xfff2dc,
-          emissiveIntensity: 2.35,
-          roughness: 0.24,
+          color: 0xf7f2e8,
+          emissive: 0xf5ead4,
+          emissiveIntensity: 1.55,
+          roughness: 0.28,
           metalness: 0.08
         })),
         dockAmberLamp: trackMat(new THREE.MeshStandardMaterial({
-          color: 0xffd596,
-          emissive: 0xff9828,
-          emissiveIntensity: 3.0,
-          roughness: 0.18
+          color: 0xe6be82,
+          emissive: 0xd88824,
+          emissiveIntensity: 1.12,
+          roughness: 0.22
         })),
         volCone: makeVolumetricConeMat(0xfff4e2, 0.036),
         dockCone: makeVolumetricConeMat(0xfff0d6, 0.024),
@@ -1873,10 +2012,10 @@
         aisleDecal: trackMat(new THREE.MeshStandardMaterial({
           map: robDet.aisleTex,
           transparent: true,
-          opacity: 0.86,
-          roughness: 0.62,
-          metalness: 0.06,
-          envMapIntensity: 0.55,
+          opacity: 0.84,
+          roughness: 0.72,
+          metalness: 0.02,
+          envMapIntensity: 0.34,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -1
@@ -1885,7 +2024,17 @@
         signLineA: trackMat(new THREE.MeshStandardMaterial({ map: signLineATex, roughness: 0.40, metalness: 0.28, envMapIntensity: 0.55 })),
         signRobot: trackMat(new THREE.MeshStandardMaterial({ map: signRobotTex, roughness: 0.42, metalness: 0.20, envMapIntensity: 0.55 })),
         dockBadges: dockBadgeMats,
-        yellowLine: trackMat(new THREE.MeshStandardMaterial({ color: 0xc28a20, roughness: 0.58, metalness: 0.06, envMapIntensity: 0.45 })),
+        yellowLine: trackMat(new THREE.MeshStandardMaterial({
+          map: robDet.yellowLineTex,
+          transparent: true,
+          opacity: 0.90,
+          roughness: 0.74,
+          metalness: 0.02,
+          envMapIntensity: 0.32,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1
+        })),
         hazard: trackMat(new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.44, metalness: 0.14, envMapIntensity: 0.65 })),
         steelDark: trackMat(new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.36, metalness: 0.78, envMapIntensity: 0.82 })),
         castIron: trackMat(new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.42, metalness: 0.76, envMapIntensity: 0.82 })),
@@ -1964,16 +2113,24 @@
           envMapIntensity: 1.8
         })),
         coolantGlow: trackMat(new THREE.MeshStandardMaterial({
-          color: 0x34d8ff,
-          emissive: 0x1cbde8,
-          emissiveIntensity: 1.85,
-          roughness: 0.14,
+          color: 0x2692b4,
+          emissive: 0x167fa0,
+          emissiveIntensity: 0.92,
+          roughness: 0.18,
           metalness: 0.12
         })),
         nozzleBlue: trackMat(new THREE.MeshStandardMaterial({ color: 0x1f8fe0, roughness: 0.36, metalness: 0.35 })),
-        hmi: trackMat(new THREE.MeshStandardMaterial({ map: hmiCncTex, emissive: 0x1e5c42, emissiveIntensity: 0.72, roughness: 0.22 })),
-        hmiSwiss: trackMat(new THREE.MeshStandardMaterial({ map: hmiSwissTex, emissive: 0x1e5c42, emissiveIntensity: 0.72, roughness: 0.22 })),
-        andonScreen: trackMat(new THREE.MeshBasicMaterial({ map: andonTex })),
+        hmi: trackMat(new THREE.MeshStandardMaterial({ map: hmiCncTex, emissive: 0x1e5c42, emissiveIntensity: 0.62, roughness: 0.24 })),
+        hmiSwiss: trackMat(new THREE.MeshStandardMaterial({ map: hmiSwissTex, emissive: 0x1e5c42, emissiveIntensity: 0.62, roughness: 0.24 })),
+        andonScreen: trackMat(new THREE.MeshStandardMaterial({
+          map: andonTex,
+          emissiveMap: andonTex,
+          emissive: 0xd6dee6,
+          emissiveIntensity: 0.72,
+          roughness: 0.46,
+          metalness: 0.08,
+          envMapIntensity: 0.35
+        })),
         convChassis: trackMat(new THREE.MeshStandardMaterial({
           vertexColors: true,
           roughness: 0.40,
@@ -1990,9 +2147,9 @@
           envMapIntensity: 0.45
         })),
         flowArrow: trackMat(new THREE.MeshBasicMaterial({ color: 0xf7c774, transparent: true, opacity: 0.90 })),
-        lightGreen: trackMat(new THREE.MeshStandardMaterial({ color: 0x16b850, emissive: 0x109640, emissiveIntensity: 1.55, roughness: 0.24 })),
-        lightAmber: trackMat(new THREE.MeshStandardMaterial({ color: 0xf29418, emissive: 0xd97c08, emissiveIntensity: 1.65, roughness: 0.24 })),
-        lightRed: trackMat(new THREE.MeshStandardMaterial({ color: 0xe83024, emissive: 0xc81c12, emissiveIntensity: 1.75, roughness: 0.24 })),
+        lightGreen: trackMat(new THREE.MeshStandardMaterial({ color: 0x149042, emissive: 0x0e8238, emissiveIntensity: 0.98, roughness: 0.16, metalness: 0.04 })),
+        lightAmber: trackMat(new THREE.MeshStandardMaterial({ color: 0xd87c14, emissive: 0xc86c0a, emissiveIntensity: 1.05, roughness: 0.16, metalness: 0.04 })),
+        lightRed: trackMat(new THREE.MeshStandardMaterial({ color: 0xc6241a, emissive: 0xb61a12, emissiveIntensity: 1.10, roughness: 0.16, metalness: 0.04 })),
         visionCyan: trackMat(new THREE.MeshStandardMaterial({ color: 0x5d6874, roughness: 0.34, metalness: 0.78 })),
         scrapBinRed: trackMat(new THREE.MeshStandardMaterial({ color: 0x6e1410, roughness: 0.40, metalness: 0.36, envMapIntensity: 0.65 })),
         // Photorealistic Hot Tungsten Additive Spark Streak Shader (Gaussian optical blur + white-hot head -> amber tail!)
@@ -2039,69 +2196,69 @@
             "}"
           ].join("\n")
         })),
-        // 4 Tuned PBR Materials for Gleaming CNC-Machined 6061-T6 Billet Aluminum Manifolds (anisotropic toolpath swirls!)
+        // 4 Tuned PBR Materials for Gleaming CNC-Machined 6061-T6 Billet Aluminum Manifolds (metalness 0.94, roughness 0.16!)
         partStage0: trackMat(new THREE.MeshStandardMaterial({
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.45, 0.45),
+          normalScale: new THREE.Vector2(0.24, 0.24),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.92,
-          metalness: 0.88,
-          envMapIntensity: 1.50
+          roughness: 0.26,
+          metalness: 0.90,
+          envMapIntensity: 1.75
         })),
         partStage1: trackMat(new THREE.MeshStandardMaterial({
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.72, 0.72),
+          normalScale: new THREE.Vector2(0.32, 0.32),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.88,
-          metalness: 0.93,
-          envMapIntensity: 1.76
+          roughness: 0.16,
+          metalness: 0.94,
+          envMapIntensity: 2.05
         })),
         partStage2: trackMat(new THREE.MeshStandardMaterial({
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.68, 0.68),
+          normalScale: new THREE.Vector2(0.30, 0.30),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.86,
-          metalness: 0.93,
-          envMapIntensity: 1.74
+          roughness: 0.16,
+          metalness: 0.94,
+          envMapIntensity: 2.05
         })),
         partStage3: trackMat(new THREE.MeshStandardMaterial({
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.68, 0.68),
+          normalScale: new THREE.Vector2(0.30, 0.30),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.86,
-          metalness: 0.93,
-          envMapIntensity: 1.74
+          roughness: 0.16,
+          metalness: 0.94,
+          envMapIntensity: 2.05
         })),
         partStage3Gen1: trackMat(new THREE.MeshStandardMaterial({
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.68, 0.68),
+          normalScale: new THREE.Vector2(0.30, 0.30),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.86,
-          metalness: 0.93,
-          envMapIntensity: 1.74
+          roughness: 0.16,
+          metalness: 0.94,
+          envMapIntensity: 2.05
         })),
         partStage3Gen2: trackMat(new THREE.MeshStandardMaterial({
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.70, 0.70),
+          normalScale: new THREE.Vector2(0.30, 0.30),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.84,
+          roughness: 0.16,
           metalness: 0.94,
-          envMapIntensity: 1.80
+          envMapIntensity: 2.08
         })),
         partStage3Gen3: trackMat(new THREE.MeshStandardMaterial({
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.68, 0.68),
+          normalScale: new THREE.Vector2(0.30, 0.30),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.86,
-          metalness: 0.93,
-          envMapIntensity: 1.75
+          roughness: 0.16,
+          metalness: 0.94,
+          envMapIntensity: 2.05
         })),
         partStage3Gen3Led: trackMat(new THREE.MeshStandardMaterial({
           color: 0x3b6e56,
@@ -2111,34 +2268,31 @@
           metalness: 0.55
         })),
 
-        // Autonomous Guided Vehicle (AGV) & Plant-Floor Supervisor Console PBR Materials
+        // Autonomous Guided Vehicle (AGV) & Plant-Floor Supervisor Console PBR Materials (zero floor hologram decals!)
         agvChassis: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.30, metalness: 0.56, envMapIntensity: 1.48 })),
         agvWheel: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0.24, envMapIntensity: 0.9 })),
         agvBilletCrate: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.26, metalness: 0.78, envMapIntensity: 1.65 })),
-        agvLaser: trackMat(new THREE.MeshBasicMaterial({
-          map: agvLaserTex,
-          color: 0xff5a22,
-          transparent: true,
-          opacity: 0.22,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide
-        })),
         agvLaserBar: trackMat(new THREE.MeshStandardMaterial({
-          color: 0xff9828,
-          emissive: 0xe67210,
-          emissiveIntensity: 1.4,
-          roughness: 0.18
+          color: 0xdc8418,
+          emissive: 0xc86c0c,
+          emissiveIntensity: 0.78,
+          roughness: 0.20
+        })),
+        agvRearLed: trackMat(new THREE.MeshStandardMaterial({
+          color: 0xbc1c16,
+          emissive: 0xa2140e,
+          emissiveIntensity: 0.76,
+          roughness: 0.20
         })),
         agvBeaconDome: trackMat(new THREE.MeshStandardMaterial({
-          color: 0xffb830,
-          emissive: 0xff9210,
-          emissiveIntensity: 2.0,
+          color: 0xdc8818,
+          emissive: 0xc66e0c,
+          emissiveIntensity: 0.85,
           transparent: true,
-          opacity: 0.88,
-          roughness: 0.14
+          opacity: 0.90,
+          roughness: 0.16
         })),
-        agvBeaconCore: trackMat(new THREE.MeshBasicMaterial({ color: 0xfff2ba })),
+        agvBeaconCore: trackMat(new THREE.MeshStandardMaterial({ color: 0xe8b454, emissive: 0xd0881c, emissiveIntensity: 0.72, roughness: 0.22 })),
         meridianBox: trackMat(new THREE.MeshStandardMaterial({ map: meridianCartonTex, roughness: 0.82, metalness: 0.03 })),
         cartonVariants: cartonVariantTexs.map(function (tex, idx) {
           return trackMat(new THREE.MeshStandardMaterial({
@@ -2320,95 +2474,124 @@
           { kind: "box", w: 0.16, h: 0.025, d: 0.07, x: 0.12, y: 0, z: 0.06, ry: 0.65, color: 0xf7c774 }
         ]),
 
-        // 4 Distinct Gleaming Precision CNC-Machined 6061-T6 Billet Aluminum Manifold Stages (smooth 12-sided counterbored ports!)
+        // Helper for True 3D Recessed Counterbored 6061-T6 Billet Aluminum CNC Manifolds (lean instanced tris for 60 FPS Mega-Line!)
         partStage0: buildMergedColoredGeo([
-          // Stage 0: Raw saw-cut 6061-T6 aluminum billet block (neutral machined silver, zero blue tint!)
-          { kind: "box", w: 0.200, h: 0.068, d: 0.140, x: 0, y: 0.034, z: 0, color: 0xa8aaad },
-          { kind: "box", w: 0.192, h: 0.008, d: 0.132, x: 0, y: 0.072, z: 0, color: 0xbec0c3 },
-          { kind: "box", w: 0.180, h: 0.006, d: 0.120, x: 0, y: 0.078, z: 0, color: 0xcaccd0 },
-          { kind: "box", w: 0.202, h: 0.006, d: 0.012, x: 0, y: 0.036, z: 0, color: 0x727579 }
+          // Stage 0: Raw saw-cut 6061-T6 aluminum billet block (bright neutral machined silver!)
+          { kind: "box", w: 0.200, h: 0.068, d: 0.140, x: 0, y: 0.034, z: 0, color: 0xc2c5ca },
+          { kind: "box", w: 0.192, h: 0.008, d: 0.132, x: 0, y: 0.072, z: 0, color: 0xd4d7dc },
+          { kind: "box", w: 0.180, h: 0.006, d: 0.120, x: 0, y: 0.078, z: 0, color: 0xe2e4e8 },
+          { kind: "box", w: 0.202, h: 0.006, d: 0.012, x: 0, y: 0.036, z: 0, color: 0x868a90 }
         ]),
         partStage1: buildMergedColoredGeo([
-          // Stage 1: Bright CNC-milled 6061-T6 aluminum manifold with chamfered deck steps, milled pockets & 12-sided counterbored ports!
-          { kind: "box", w: 0.228, h: 0.062, d: 0.152, x: 0, y: 0.031, z: 0, color: 0xc6c8cb },
-          // Crisp chamfered upper flange shoulder + milled perimeter rim catching warm overhead specular highlights
-          { kind: "box", w: 0.218, h: 0.010, d: 0.142, x: 0, y: 0.066, z: 0, color: 0xd4d6d9 },
-          { kind: "box", w: 0.204, h: 0.010, d: 0.128, x: 0, y: 0.075, z: 0, color: 0xdfe0e2 },
-          // Sculpted CNC milled weight-reduction boss islands + shadowed machined floor pockets + top circular counterbores
-          { kind: "box", w: 0.072, h: 0.016, d: 0.094, x: -0.056, y: 0.087, z: 0, color: 0xd8dadc },
-          { kind: "box", w: 0.072, h: 0.016, d: 0.094, x:  0.056, y: 0.087, z: 0, color: 0xd8dadc },
-          { kind: "box", w: 0.034, h: 0.008, d: 0.108, x:  0.000, y: 0.082, z: 0, color: 0x5c5f64 },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.006, seg: 12, x: -0.056, y: 0.096, z: 0, color: 0x181a1e },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.006, seg: 12, x:  0.056, y: 0.096, z: 0, color: 0x181a1e },
-          // Smooth 12-sided bright machined counterbore rings + deep shadowed recessed circular fluid ports along both flanks!
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x: -0.070, y: 0.033, z: 0, color: 0xe2e3e5 },
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0xe2e3e5 },
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x:  0.070, y: 0.033, z: 0, color: 0xe2e3e5 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x: -0.070, y: 0.033, z: 0, color: 0x0e1014 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0x0e1014 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x:  0.070, y: 0.033, z: 0, color: 0x0e1014 }
+          // Stage 1: True 3D recessed counterbored 6061-T6 billet aluminum manifold (gleaming 45-deg chamfers + hollow metallic bores!)
+          // Recessed central billet core leaving 23mm genuine cavity behind both perforated Z flanks (zero Z-fighting!)
+          { kind: "box", w: 0.228, h: 0.062, d: 0.104, x: 0, y: 0.031, z: 0, color: 0xd6d9de },
+          // Watertight machined left/right end walls & top/bottom deck flanges sealing the hollow side bays
+          { kind: "box", w: 0.008, h: 0.062, d: 0.152, x: -0.110, y: 0.031, z: 0, color: 0xdadce0 },
+          { kind: "box", w: 0.008, h: 0.062, d: 0.152, x:  0.110, y: 0.031, z: 0, color: 0xdadce0 },
+          { kind: "box", w: 0.228, h: 0.006, d: 0.152, x: 0, y: 0.003, z: 0, color: 0xc8cbd0 },
+          { kind: "box", w: 0.228, h: 0.006, d: 0.152, x: 0, y: 0.062, z: 0, color: 0xe4e7eb },
+          // 3 True 3D recessed 12-sided counterbore fluid pockets along +Z flank (x = -0.076, 0, +0.076)
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x: -0.076, y: 0.031, z:  0.076, color: 0xdcdfe4 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.000, y: 0.031, z:  0.076, color: 0xdcdfe4 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.076, y: 0.031, z:  0.076, color: 0xdcdfe4 },
+          // 3 True 3D recessed 12-sided counterbore fluid pockets along -Z flank
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x: -0.076, y: 0.031, z: -0.076, color: 0xdcdfe4 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.000, y: 0.031, z: -0.076, color: 0xdcdfe4 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.076, y: 0.031, z: -0.076, color: 0xdcdfe4 },
+          // Stepped CNC-milled flange ribs + chamfered upper deck + 2 true 3D top counterbored bolt-boss holes!
+          { kind: "box", w: 0.214, h: 0.009, d: 0.138, x: 0, y: 0.069, z: 0, color: 0xe6e8ec },
+          { kind: "box", w: 0.200, h: 0.009, d: 0.122, x: 0, y: 0.077, z: 0, color: 0xedeff2 },
+          { kind: "box", w: 0.020, h: 0.014, d: 0.118, x: -0.096, y: 0.086, z: 0, color: 0xe6e9ed },
+          { kind: "box", w: 0.020, h: 0.014, d: 0.118, x:  0.096, y: 0.086, z: 0, color: 0xe6e9ed },
+          { kind: "box", w: 0.024, h: 0.014, d: 0.114, x:  0.000, y: 0.086, z: 0, color: 0xe4e7eb },
+          { kind: "counterbore", bw: 0.068, bh: 0.096, rOut: 0.018, rIn: 0.012, chamferDepth: 0.003, boreDepth: 0.014, seg: 12, rx: -Math.PI / 2, x: -0.052, y: 0.094, z: 0, color: 0xe8ebef },
+          { kind: "counterbore", bw: 0.068, bh: 0.096, rOut: 0.018, rIn: 0.012, chamferDepth: 0.003, boreDepth: 0.014, seg: 12, rx: -Math.PI / 2, x:  0.052, y: 0.094, z: 0, color: 0xe8ebef },
+          // Machined 12-sided end-port boss fitting (maintains smooth 12-sided circular bores along X)
+          { kind: "cyl", rt: 0.014, rb: 0.014, h: 0.012, seg: 12, rx: Math.PI / 2, ry: Math.PI / 2, x: 0.116, y: 0.032, z: 0, color: 0xdfe2e6 }
         ]),
         partStage2: buildMergedColoredGeo([
-          // Stage 2: Washed & deburred gleaming 6061 aluminum manifold with dark steel seal plate + 12-sided counterbored ports & brass fittings!
-          { kind: "box", w: 0.228, h: 0.062, d: 0.152, x: 0, y: 0.031, z: 0, color: 0xc5c7ca },
-          { kind: "box", w: 0.216, h: 0.010, d: 0.140, x: 0, y: 0.066, z: 0, color: 0xd4d6d8 },
-          { kind: "box", w: 0.200, h: 0.010, d: 0.124, x: 0, y: 0.075, z: 0, color: 0xdedfe1 },
-          { kind: "box", w: 0.172, h: 0.009, d: 0.094, x: 0, y: 0.084, z: 0, color: 0x3b3f44 },
-          // Smooth 12-sided counterbore collars + deep shadowed circular fluid bores
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x: -0.068, y: 0.033, z: 0, color: 0xe0e1e3 },
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0xe0e1e3 },
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x:  0.068, y: 0.033, z: 0, color: 0xe0e1e3 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x: -0.068, y: 0.033, z: 0, color: 0x0d0f13 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0x0d0f13 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x:  0.068, y: 0.033, z: 0, color: 0x0d0f13 },
-          // Compact machined brass & stainless pressure sensor fittings
-          { kind: "cyl", rt: 0.012, rb: 0.014, h: 0.018, seg: 12, x: -0.048, y: 0.095, z: 0, color: 0xc2963c },
-          { kind: "cyl", rt: 0.012, rb: 0.014, h: 0.018, seg: 12, x:  0.048, y: 0.095, z: 0, color: 0xc2963c }
+          // Stage 2: Washed & deburred gleaming 6061 billet manifold with 6 true 3D recessed side counterbores + milled ribs + brass sensor fittings!
+          { kind: "box", w: 0.228, h: 0.062, d: 0.104, x: 0, y: 0.031, z: 0, color: 0xd8dbe0 },
+          { kind: "box", w: 0.008, h: 0.062, d: 0.152, x: -0.110, y: 0.031, z: 0, color: 0xdcdfe3 },
+          { kind: "box", w: 0.008, h: 0.062, d: 0.152, x:  0.110, y: 0.031, z: 0, color: 0xdcdfe3 },
+          { kind: "box", w: 0.228, h: 0.006, d: 0.152, x: 0, y: 0.003, z: 0, color: 0xcaced3 },
+          { kind: "box", w: 0.228, h: 0.006, d: 0.152, x: 0, y: 0.062, z: 0, color: 0xe6e8ec },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x: -0.076, y: 0.031, z:  0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.000, y: 0.031, z:  0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.076, y: 0.031, z:  0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x: -0.076, y: 0.031, z: -0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.000, y: 0.031, z: -0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.076, y: 0.031, z: -0.076, color: 0xdee1e6 },
+          { kind: "box", w: 0.214, h: 0.009, d: 0.138, x: 0, y: 0.069, z: 0, color: 0xe6e8ec },
+          { kind: "box", w: 0.198, h: 0.009, d: 0.122, x: 0, y: 0.077, z: 0, color: 0xedeff2 },
+          { kind: "box", w: 0.168, h: 0.009, d: 0.092, x: 0, y: 0.085, z: 0, color: 0x454a52 },
+          { kind: "cyl", rt: 0.012, rb: 0.014, h: 0.018, seg: 12, x: -0.048, y: 0.096, z: 0, color: 0xc89a3e },
+          { kind: "cyl", rt: 0.012, rb: 0.014, h: 0.018, seg: 12, x:  0.048, y: 0.096, z: 0, color: 0xc89a3e },
+          // Top recessed corner bolt bosses
+          { kind: "cyl", rt: 0.009, rb: 0.009, h: 0.008, seg: 8, x: -0.086, y: 0.083, z: -0.046, color: 0x262a30 },
+          { kind: "cyl", rt: 0.009, rb: 0.009, h: 0.008, seg: 8, x:  0.086, y: 0.083, z: -0.046, color: 0x262a30 },
+          { kind: "cyl", rt: 0.009, rb: 0.009, h: 0.008, seg: 8, x: -0.086, y: 0.083, z:  0.046, color: 0x262a30 },
+          { kind: "cyl", rt: 0.009, rb: 0.009, h: 0.008, seg: 8, x:  0.086, y: 0.083, z:  0.046, color: 0x262a30 }
         ]),
-        // Visual R&D Product Evolution Stage 3 Geometries (Precision CNC 6061 Billet Aluminum Gen 1 -> Gen 2 -> Gen 3!)
+        // Visual R&D Product Evolution Stage 3 Geometries (True 3D Counterbored Billet Aluminum Gen 1 -> Gen 2 -> Gen 3!)
         partStage3Gen1: buildMergedColoredGeo([
-          { kind: "box", w: 0.228, h: 0.062, d: 0.152, x: 0, y: 0.031, z: 0, color: 0xc6c8cb },
-          { kind: "box", w: 0.214, h: 0.010, d: 0.138, x: 0, y: 0.066, z: 0, color: 0xd6d8da },
-          { kind: "box", w: 0.194, h: 0.010, d: 0.122, x: 0, y: 0.075, z: 0, color: 0xe0e1e3 },
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x: -0.066, y: 0.033, z: 0, color: 0xe2e3e5 },
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x:  0.066, y: 0.033, z: 0, color: 0xe2e3e5 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x: -0.066, y: 0.033, z: 0, color: 0x0d0f13 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x:  0.066, y: 0.033, z: 0, color: 0x0d0f13 },
-          { kind: "cyl", rt: 0.022, rb: 0.024, h: 0.020, seg: 12, x: 0, y: 0.090, z: 0, color: 0x3b3f44 },
-          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x: 0, y: 0.104, z: 0, color: 0xc6983c }
+          { kind: "box", w: 0.228, h: 0.062, d: 0.104, x: 0, y: 0.031, z: 0, color: 0xd8dbe0 },
+          { kind: "box", w: 0.008, h: 0.062, d: 0.152, x: -0.110, y: 0.031, z: 0, color: 0xdee0e4 },
+          { kind: "box", w: 0.008, h: 0.062, d: 0.152, x:  0.110, y: 0.031, z: 0, color: 0xdee0e4 },
+          { kind: "box", w: 0.228, h: 0.006, d: 0.152, x: 0, y: 0.003, z: 0, color: 0xcaced3 },
+          { kind: "box", w: 0.228, h: 0.006, d: 0.152, x: 0, y: 0.062, z: 0, color: 0xe6e8ec },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x: -0.076, y: 0.031, z:  0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.017, rIn: 0.012, chamferDepth: 0.003, boreDepth: 0.018, seg: 12, x:  0.000, y: 0.031, z:  0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.076, y: 0.031, z:  0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x: -0.076, y: 0.031, z: -0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.017, rIn: 0.012, chamferDepth: 0.003, boreDepth: 0.018, seg: 12, ry: Math.PI, x:  0.000, y: 0.031, z: -0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.076, y: 0.031, z: -0.076, color: 0xdee1e6 },
+          { kind: "box", w: 0.214, h: 0.010, d: 0.138, x: 0, y: 0.069, z: 0, color: 0xe6e8ec },
+          { kind: "box", w: 0.194, h: 0.010, d: 0.122, x: 0, y: 0.078, z: 0, color: 0xedeff2 },
+          { kind: "box", w: 0.022, h: 0.012, d: 0.114, x: -0.066, y: 0.088, z: 0, color: 0xe4e7eb },
+          { kind: "box", w: 0.022, h: 0.012, d: 0.114, x:  0.066, y: 0.088, z: 0, color: 0xe4e7eb },
+          { kind: "cyl", rt: 0.022, rb: 0.024, h: 0.020, seg: 12, x: 0, y: 0.092, z: 0, color: 0x454a52 },
+          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x: 0, y: 0.106, z: 0, color: 0xc89a3e }
         ]),
         partStage3Gen2: buildMergedColoredGeo([
-          { kind: "box", w: 0.230, h: 0.062, d: 0.154, x: 0, y: 0.031, z: 0, color: 0xc5c7ca },
-          { kind: "box", w: 0.216, h: 0.010, d: 0.140, x: 0, y: 0.066, z: 0, color: 0xd5d7d9 },
-          { kind: "box", w: 0.198, h: 0.010, d: 0.124, x: 0, y: 0.075, z: 0, color: 0xdfe0e2 },
-          { kind: "box", w: 0.168, h: 0.012, d: 0.092, x: 0, y: 0.086, z: 0, color: 0x383c41 },
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.158, seg: 12, rx: Math.PI / 2, x: -0.068, y: 0.033, z: 0, color: 0xe2e3e5 },
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.158, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0xe2e3e5 },
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.158, seg: 12, rx: Math.PI / 2, x:  0.068, y: 0.033, z: 0, color: 0xe2e3e5 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.162, seg: 12, rx: Math.PI / 2, x: -0.068, y: 0.033, z: 0, color: 0x0d0f13 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.162, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0x0d0f13 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.162, seg: 12, rx: Math.PI / 2, x:  0.068, y: 0.033, z: 0, color: 0x0d0f13 },
-          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x: -0.048, y: 0.099, z: 0, color: 0xc69838 },
-          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x:  0.048, y: 0.099, z: 0, color: 0xc69838 }
+          { kind: "box", w: 0.228, h: 0.062, d: 0.104, x: 0, y: 0.031, z: 0, color: 0xd8dbe0 },
+          { kind: "box", w: 0.008, h: 0.062, d: 0.152, x: -0.110, y: 0.031, z: 0, color: 0xdee0e4 },
+          { kind: "box", w: 0.008, h: 0.062, d: 0.152, x:  0.110, y: 0.031, z: 0, color: 0xdee0e4 },
+          { kind: "box", w: 0.228, h: 0.006, d: 0.152, x: 0, y: 0.003, z: 0, color: 0xcaced3 },
+          { kind: "box", w: 0.228, h: 0.006, d: 0.152, x: 0, y: 0.062, z: 0, color: 0xe6e8ec },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x: -0.076, y: 0.031, z:  0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.000, y: 0.031, z:  0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.076, y: 0.031, z:  0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x: -0.076, y: 0.031, z: -0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.000, y: 0.031, z: -0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.076, y: 0.031, z: -0.076, color: 0xdee1e6 },
+          { kind: "box", w: 0.214, h: 0.010, d: 0.138, x: 0, y: 0.069, z: 0, color: 0xe6e8ec },
+          { kind: "box", w: 0.198, h: 0.010, d: 0.124, x: 0, y: 0.078, z: 0, color: 0xedeff2 },
+          { kind: "box", w: 0.168, h: 0.012, d: 0.092, x: 0, y: 0.088, z: 0, color: 0x42474e },
+          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x: -0.048, y: 0.101, z: 0, color: 0xc89a3a },
+          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x:  0.048, y: 0.101, z: 0, color: 0xc89a3a }
         ]),
-        // Gen 3: EV Smart Manifold - Precision CNC 6061 billet + titanium sensor bridge + copper busbar + 12-sided counterbores!
+        // Gen 3: EV Smart Manifold - True 3D Counterbored 6061 Billet + Titanium Sensor Bridge + Copper HV Busbar!
         partStage3Gen3: buildMergedColoredGeo([
-          { kind: "box", w: 0.232, h: 0.060, d: 0.154, x: 0, y: 0.030, z: 0, color: 0xc4c6c9 },
-          { kind: "box", w: 0.218, h: 0.010, d: 0.142, x: 0, y: 0.065, z: 0, color: 0xd4d6d8 },
-          { kind: "box", w: 0.200, h: 0.010, d: 0.126, x: 0, y: 0.074, z: 0, color: 0xdedfe1 },
-          // Hard-anodized titanium sensor bridge
-          { kind: "box", w: 0.184, h: 0.015, d: 0.096, x: 0, y: 0.086, z: 0, color: 0x3b3f44 },
-          // Smooth 12-sided counterbored circular hydraulic ports along both Z flanks
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.158, seg: 12, rx: Math.PI / 2, x: -0.070, y: 0.032, z: 0, color: 0xe0e1e3 },
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.158, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.032, z: 0, color: 0xe0e1e3 },
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.158, seg: 12, rx: Math.PI / 2, x:  0.070, y: 0.032, z: 0, color: 0xe0e1e3 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.162, seg: 12, rx: Math.PI / 2, x: -0.070, y: 0.032, z: 0, color: 0x0d0f13 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.162, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.032, z: 0, color: 0x0d0f13 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.162, seg: 12, rx: Math.PI / 2, x:  0.070, y: 0.032, z: 0, color: 0x0d0f13 },
-          // Slim burnished copper HV thermal busbar + machined 12-sided brass/stainless sensor fittings
-          { kind: "box", w: 0.168, h: 0.011, d: 0.022, x: 0, y: 0.099, z: -0.030, color: 0xb8622a },
-          { kind: "cyl", rt: 0.012, rb: 0.013, h: 0.017, seg: 12, x: -0.056, y: 0.101, z: 0.022, color: 0xc4963c },
-          { kind: "cyl", rt: 0.012, rb: 0.013, h: 0.017, seg: 12, x:  0.056, y: 0.101, z: 0.022, color: 0xc4963c }
+          { kind: "box", w: 0.228, h: 0.062, d: 0.104, x: 0, y: 0.031, z: 0, color: 0xd6d9de },
+          { kind: "box", w: 0.008, h: 0.062, d: 0.152, x: -0.110, y: 0.031, z: 0, color: 0xdcdfe3 },
+          { kind: "box", w: 0.008, h: 0.062, d: 0.152, x:  0.110, y: 0.031, z: 0, color: 0xdcdfe3 },
+          { kind: "box", w: 0.228, h: 0.006, d: 0.152, x: 0, y: 0.003, z: 0, color: 0xc8cbd0 },
+          { kind: "box", w: 0.228, h: 0.006, d: 0.152, x: 0, y: 0.062, z: 0, color: 0xe6e8ec },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x: -0.076, y: 0.031, z:  0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.000, y: 0.031, z:  0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.076, y: 0.031, z:  0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x: -0.076, y: 0.031, z: -0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.000, y: 0.031, z: -0.076, color: 0xdee1e6 },
+          { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.076, y: 0.031, z: -0.076, color: 0xdee1e6 },
+          { kind: "box", w: 0.214, h: 0.010, d: 0.140, x: 0, y: 0.069, z: 0, color: 0xe6e8ec },
+          { kind: "box", w: 0.198, h: 0.010, d: 0.124, x: 0, y: 0.078, z: 0, color: 0xedeff2 },
+          // Hard-anodized titanium sensor bridge + CNC milled flank ribs
+          { kind: "box", w: 0.184, h: 0.014, d: 0.094, x: 0, y: 0.088, z: 0, color: 0x42474e },
+          { kind: "box", w: 0.168, h: 0.011, d: 0.022, x: 0, y: 0.100, z: -0.028, color: 0xb8622a },
+          { kind: "cyl", rt: 0.012, rb: 0.013, h: 0.017, seg: 12, x: -0.056, y: 0.102, z: 0.022, color: 0xc6983c },
+          { kind: "cyl", rt: 0.012, rb: 0.013, h: 0.017, seg: 12, x:  0.056, y: 0.102, z: 0.022, color: 0xc6983c }
         ]),
         // Realistic tiny 8mm diagnostic status diode on Gen 3 EV Smart Manifold (zero neon cube!)
         partStage3Gen3Led: buildMergedColoredGeo([
@@ -2508,12 +2691,12 @@
         });
         loadPhotoPlate("assets/factory_floor_normal.webp", true, function (tex) {
           MAT.floor.normalMap = tex;
-          MAT.floor.normalScale.set(0.84, 0.84);
+          MAT.floor.normalScale.set(0.18, 0.18);
           MAT.floor.needsUpdate = true;
         });
         loadPhotoPlate("assets/factory_floor_rough.webp", true, function (tex) {
           MAT.floor.roughnessMap = tex;
-          MAT.floor.roughness = 0.78;
+          MAT.floor.roughness = 1.0;
           MAT.floor.needsUpdate = true;
         });
         loadPhotoPlate("assets/factory_dado_albedo.webp", false, function (tex) {
@@ -2578,19 +2761,21 @@
         envGroup.add(aisleMesh);
       }
 
-      // Safety-Yellow Painted Perimeter Walkway Aisle Markings
-      const lineThick = 0.095;
+      // Chipped & Scuffed Painted Safety-Yellow Perimeter Walkway Lines (concrete showing through worn wheel crossings!)
+      const lineThick = 0.105;
       const borderConfigs = [
-        [W + 0.5, lineThick, W * 0.5, -0.15],
-        [W + 0.5, lineThick, W * 0.5, H + 0.15],
-        [lineThick, H + 0.5, -0.15, H * 0.5],
-        [lineThick, H + 0.5, W + 0.15, H * 0.5]
+        { len: W + 0.5, x: W * 0.5, z: -0.15, rz: 0 },
+        { len: W + 0.5, x: W * 0.5, z: H + 0.15, rz: 0 },
+        { len: H + 0.5, x: -0.15,   z: H * 0.5, rz: Math.PI * 0.5 },
+        { len: H + 0.5, x: W + 0.15, z: H * 0.5, rz: Math.PI * 0.5 }
       ];
       for (let i = 0; i < borderConfigs.length; i++) {
         const b = borderConfigs[i];
-        const m = new THREE.Mesh(GEO.unitBox, MAT.yellowLine);
-        m.scale.set(b[0], 0.008, b[1]);
-        m.position.set(b[2], 0.004, b[3]);
+        const lineGeo = makeTiledPlaneGeo(b.len, lineThick, 3.2, lineThick);
+        const m = new THREE.Mesh(lineGeo, MAT.yellowLine);
+        m.rotation.set(-Math.PI / 2, 0, b.rz);
+        m.position.set(b.x, 0.004, b.z);
+        m.receiveShadow = true;
         envGroup.add(m);
       }
 
@@ -4656,12 +4841,46 @@
       }
 
       // DSLR-Accurate Galvanized Steel Roller Conveyors (ZERO glowing cyan box rails!)
-      // Uses GPU InstancedMesh batches from factory_machines.glb (mach_conveyor + spinning conv_roller x6 + prop_estop_sensor)
+      // Uses GPU InstancedMesh batches from factory_machines.glb with 3 worn-steel patina roller variants (zero instanceColor -> clean depth pre-pass!)
       const cCount = Math.max(1, conveyors.length);
       const ROLLERS_PER_TILE = 6;
       const totalRollers = conveyors.length * ROLLERS_PER_TILE;
       convFrameBatches = createInstancedGlbBatches("mach_conveyor", cCount, true, true);
-      convRollerBatches = createInstancedGlbBatches("conv_roller", Math.max(1, totalRollers), false, true);
+      const rollerVarCap = Math.max(1, Math.ceil(totalRollers * 0.55) + 4);
+      const baseRollerBatches = createInstancedGlbBatches("conv_roller", rollerVarCap, false, true);
+      convRollerBatches = [];
+      const rollerWearProfiles = [
+        { shade: 1.04, roughMult: 0.88 },
+        { shade: 0.94, roughMult: 1.04 },
+        { shade: 0.84, roughMult: 1.18 }
+      ];
+      if (baseRollerBatches.length > 0) {
+        for (let b = 0; b < baseRollerBatches.length; b++) {
+          baseRollerBatches[b].userData.variantIdx = 0;
+          convRollerBatches.push(baseRollerBatches[b]);
+        }
+        for (let vi = 1; vi < rollerWearProfiles.length; vi++) {
+          const prof = rollerWearProfiles[vi];
+          for (let b = 0; b < baseRollerBatches.length; b++) {
+            const srcIm = baseRollerBatches[b];
+            const srcMat = srcIm.material;
+            let vMat = srcMat;
+            if (srcMat && srcMat.clone) {
+              vMat = srcMat.clone();
+              if (vMat.color) vMat.color.multiplyScalar(prof.shade);
+              if (typeof vMat.roughness === "number") vMat.roughness = Math.min(0.95, Math.max(0.18, vMat.roughness * prof.roughMult));
+              machineMats.push(vMat);
+            }
+            const im = new THREE.InstancedMesh(srcIm.geometry, vMat, rollerVarCap);
+            im.castShadow = false;
+            im.receiveShadow = true;
+            im.frustumCulled = false;
+            im.userData.relMat = srcIm.userData.relMat;
+            im.userData.variantIdx = vi;
+            convRollerBatches.push(im);
+          }
+        }
+      }
 
       // Select key conveyor tiles along the line for yellow E-stop mushroom boxes & photoelectric sensors
       const estopConveyors = [];
@@ -4685,7 +4904,7 @@
         convInstFrame.castShadow = true;
         convInstFrame.receiveShadow = true;
       } else {
-        convRollerMeta = new Float32Array(totalRollers * 6);
+        convRollerMeta = new Float32Array(totalRollers * 8);
         convRollerCount = totalRollers;
         for (let b = 0; b < convRollerBatches.length; b++) {
           convRollerBatches[b].instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -4693,6 +4912,7 @@
       }
 
       let rIdx = 0;
+      const rollerVariantCounts = [0, 0, 0];
       for (let i = 0; i < conveyors.length; i++) {
         const c = conveyors[i];
         const cx = c.x + 0.5;
@@ -4709,7 +4929,7 @@
             tmpMat.multiplyMatrices(dummy.matrix, convFrameBatches[b].userData.relMat);
             convFrameBatches[b].setMatrixAt(i, tmpMat);
           }
-          // Register 6 brushed-steel cylindrical rollers per tile for live omega = v / r spinning!
+          // Register 6 brushed-steel cylindrical rollers per tile for live omega = v / r spinning + 3-tier per-roller machined wear/roughness variation!
           const spec = FSIM.getMachineSpec("conveyor", c.tier);
           const beltSpeed = spec ? spec.speed : 1.15;
           const fx = FSIM.DX[c.dir];
@@ -4718,13 +4938,22 @@
             const localX = -0.415 + r * (1.0 / ROLLERS_PER_TILE);
             const wx = cx + fx * localX;
             const wz = cz + fz * localX;
-            const o6 = rIdx * 6;
-            convRollerMeta[o6]     = wx;
-            convRollerMeta[o6 + 1] = 0.855;
-            convRollerMeta[o6 + 2] = wz;
-            convRollerMeta[o6 + 3] = c.dir;
-            convRollerMeta[o6 + 4] = beltSpeed;
-            convRollerMeta[o6 + 5] = (r * 0.42 + i * 0.17) % (Math.PI * 2);
+            const o8 = rIdx * 8;
+            const hSeed = Math.sin(rIdx * 12.9898 + c.x * 78.233 + c.z * 37.719) * 43758.5453;
+            const frac = hSeed - Math.floor(hSeed);
+            let vIdx = frac < 0.34 ? 0 : (frac < 0.68 ? 1 : 2);
+            if (rollerVariantCounts[vIdx] >= rollerVarCap) {
+              vIdx = rollerVariantCounts[0] < rollerVarCap ? 0 : (rollerVariantCounts[1] < rollerVarCap ? 1 : 2);
+            }
+            const vSlot = rollerVariantCounts[vIdx]++;
+            convRollerMeta[o8]     = wx;
+            convRollerMeta[o8 + 1] = 0.855;
+            convRollerMeta[o8 + 2] = wz;
+            convRollerMeta[o8 + 3] = c.dir;
+            convRollerMeta[o8 + 4] = beltSpeed;
+            convRollerMeta[o8 + 5] = (r * 1.37 + i * 2.13 + frac * 3.14) % (Math.PI * 2);
+            convRollerMeta[o8 + 6] = vIdx;
+            convRollerMeta[o8 + 7] = vSlot;
             rIdx++;
           }
         } else if (convInstFrame) {
@@ -4772,7 +5001,8 @@
           machineGroup.add(convFrameBatches[b]);
         }
         for (let b = 0; b < convRollerBatches.length; b++) {
-          convRollerBatches[b].count = totalRollers;
+          const vi = convRollerBatches[b].userData.variantIdx || 0;
+          convRollerBatches[b].count = rollerVariantCounts[vi] || 0;
           machineGroup.add(convRollerBatches[b]);
         }
         updateSpinningConveyorRollers(0);
@@ -4806,15 +5036,17 @@
       const bCount = convRollerBatches.length;
 
       for (let i = 0; i < convRollerCount; i++) {
-        const o6 = i * 6;
-        const wx = convRollerMeta[o6];
-        const wy = convRollerMeta[o6 + 1];
-        const wz = convRollerMeta[o6 + 2];
-        const dir = convRollerMeta[o6 + 3] | 0;
-        const spd = convRollerMeta[o6 + 4] * speedMult;
+        const o8 = i * 8;
+        const wx = convRollerMeta[o8];
+        const wy = convRollerMeta[o8 + 1];
+        const wz = convRollerMeta[o8 + 2];
+        const dir = convRollerMeta[o8 + 3] | 0;
+        const spd = convRollerMeta[o8 + 4] * speedMult;
         // Negative local-Z rotation rolls top surface smoothly forward along +X!
-        const theta = (convRollerMeta[o6 + 5] - spd * invR * dt) % (Math.PI * 2);
-        convRollerMeta[o6 + 5] = theta;
+        const theta = (convRollerMeta[o8 + 5] - spd * invR * dt) % (Math.PI * 2);
+        convRollerMeta[o8 + 5] = theta;
+        const vIdx = convRollerMeta[o8 + 6] | 0;
+        const vSlot = convRollerMeta[o8 + 7] | 0;
 
         const c = DIR_COS[dir];
         const s = DIR_SIN[dir];
@@ -4824,9 +5056,10 @@
         const m0 = c * ct;  const m1 = st; const m2 = -s * ct;
         const m4 = -c * st; const m5 = ct; const m6 =  s * st;
         const m8 = s;       const m9 = 0;  const m10 = c;
-        const o = i * 16;
+        const o = vSlot * 16;
 
         for (let b = 0; b < bCount; b++) {
+          if ((convRollerBatches[b].userData.variantIdx || 0) !== vIdx) continue;
           const arr = convRollerBatches[b].instanceMatrix.array;
           arr[o]      = m0; arr[o + 1]  = m1; arr[o + 2]  = m2;  arr[o + 3]  = 0;
           arr[o + 4]  = m4; arr[o + 5]  = m5; arr[o + 6]  = m6;  arr[o + 7]  = 0;
@@ -4843,22 +5076,8 @@
     function buildSingleAgvMesh() {
       const root = new THREE.Group();
 
-      // Grounded Contact-AO shadow decal directly under AGV chassis (y = 0.008 -> zero floating look!)
+      // Grounded Contact-AO shadow decal directly under AGV chassis (zero glowing holographic floor chevron overlays!)
       addContactAoDecal(root, 1.46, 1.06, false);
-
-      // Restrained optical safety projection strip on floor (matches industrial AGV laser curtains, zero neon cyan wash!)
-      const laserFront = new THREE.Mesh(GEO.unitPlane, MAT.agvLaser);
-      laserFront.rotation.x = -Math.PI / 2;
-      laserFront.scale.set(0.55, 0.72, 1);
-      laserFront.position.set(0.84, 0.015, 0);
-      root.add(laserFront);
-
-      const laserRear = new THREE.Mesh(GEO.unitPlane, MAT.agvLaser);
-      laserRear.rotation.x = -Math.PI / 2;
-      laserRear.rotation.z = Math.PI;
-      laserRear.scale.set(0.36, 0.68, 1);
-      laserRear.position.set(-0.74, 0.015, 0);
-      root.add(laserRear);
 
       // Inertial suspension pitch pivot so chassis dips subtly on braking & lifts slightly on acceleration!
       const tiltGroup = new THREE.Group();
@@ -4893,9 +5112,7 @@
           lidars: lidars,
           beaconSpin: beaconSpin,
           billetCargo: billetCargo,
-          palletCargo: palletCargo,
-          laserFront: laserFront,
-          laserRear: laserRear
+          palletCargo: palletCargo
         };
       }
 
@@ -4921,12 +5138,12 @@
       }
 
       const frontBar = new THREE.Mesh(GEO.unitBox, MAT.agvLaserBar);
-      frontBar.scale.set(0.035, 0.045, 0.62);
+      frontBar.scale.set(0.025, 0.030, 0.42);
       frontBar.position.set(0.585, 0.16, 0);
       tiltGroup.add(frontBar);
 
-      const rearBar = new THREE.Mesh(GEO.unitBox, MAT.agvLaserBar);
-      rearBar.scale.set(0.035, 0.045, 0.56);
+      const rearBar = new THREE.Mesh(GEO.unitBox, MAT.agvRearLed);
+      rearBar.scale.set(0.025, 0.030, 0.40);
       rearBar.position.set(-0.585, 0.16, 0);
       tiltGroup.add(rearBar);
 
@@ -4988,9 +5205,7 @@
         lidars: [],
         beaconSpin: beaconSpin,
         billetCargo: billetCargo,
-        palletCargo: palletCargo,
-        laserFront: laserFront,
-        laserRear: laserRear
+        palletCargo: palletCargo
       };
     }
 
@@ -5026,8 +5241,6 @@
       if (agvVisuals.length !== factoryState.agvs.length) {
         rebuildAgvVisuals();
       }
-      const pulse = 0.20 + Math.sin(elapsed * 5.2) * 0.05;
-      if (MAT && MAT.agvLaser) MAT.agvLaser.opacity = pulse;
 
       for (let i = 0; i < agvVisuals.length; i++) {
         const vis = agvVisuals[i];
@@ -5402,22 +5615,22 @@
       const shiftMultTxt = Number(tel.shiftThroughputMult || 1).toFixed(2) + "x " + shiftCode;
       const execTxt = "ORG " + (tel.orgExecCount || 0) + "/" + (tel.orgTotalRoles || 6) + " | " + (tel.orgHeadcount || (1 + (tel.plantStaffCount || 0))) + " HC";
 
-      g.fillStyle = "#070c12";
+      g.fillStyle = "#0a0e13";
       g.fillRect(0, 0, w, h);
-      g.strokeStyle = "#e6a23c";
-      g.lineWidth = 6;
+      g.strokeStyle = "#9c7026";
+      g.lineWidth = 5;
       g.strokeRect(8, 8, w - 16, h - 16);
 
-      // Top Title
-      g.fillStyle = "#f7c774";
+      // Top Title (muted amber-gold industrial LED readout, zero bloom halo!)
+      g.fillStyle = "#cfa55c";
       g.font = "bold 20px monospace";
       g.fillText("EPIPHANY | " + tel.facilityName.toUpperCase(), 24, 46);
 
       // Shift Mode Status Pill (1-SHIFT / 2-SHIFT / 3-SHIFT 24/7)
-      g.fillStyle = activeShifts >= 3 ? "#0e2c21" : activeShifts === 2 ? "#102433" : "#241c0f";
+      g.fillStyle = activeShifts >= 3 ? "#0e221a" : activeShifts === 2 ? "#101f2b" : "#1f1910";
       g.fillRect(408, 18, 178, 40);
       g.strokeStyle = shiftColor;
-      g.lineWidth = 2.5;
+      g.lineWidth = 2;
       g.strokeRect(408, 18, 178, 40);
       g.fillStyle = shiftColor;
       g.font = "bold 19px monospace";
@@ -5427,33 +5640,33 @@
 
       // Active Product Gen badge on top right
       const genText = pSpec.code + ": " + pSpec.short.toUpperCase() + " ($" + pSpec.aspUsd + ")";
-      g.fillStyle = "#101b28";
+      g.fillStyle = "#101922";
       g.fillRect(598, 18, 402, 40);
-      g.strokeStyle = pSpec.accentHex || "#38e094";
-      g.lineWidth = 2.5;
+      g.strokeStyle = "#3a8c72";
+      g.lineWidth = 2;
       g.strokeRect(598, 18, 402, 40);
-      g.fillStyle = pSpec.accentHex || "#38e094";
+      g.fillStyle = "#62bf9a";
       g.font = "bold 19px monospace";
       g.fillText(genText, 612, 45);
 
       const cols = [
-        { lbl: "UNITS/HR", val: tel.unitsPerHour.toLocaleString(), sub: shiftMultTxt, col: "#38e094" },
-        { lbl: "OEE %", val: tel.oeePct.toFixed(1) + "%", sub: "SCRAP " + tel.scrapRatePct.toFixed(2) + "%", col: tel.oeePct >= 75 ? "#38e094" : "#f7c774" },
-        { lbl: "LIVE PARTS", val: tel.activeParts.toLocaleString(), sub: "GEN " + (tel.productGen || 1) + " FLOW", col: "#57bce8" },
-        { lbl: "ACTIVE AGVS", val: String(tel.activeAgvs || 0) + " AMR", sub: "AISLE LOOP", col: "#f7c774" },
-        { lbl: "PLANT STAFF", val: String(tel.plantStaffCount || 0) + " OPS", sub: execTxt, col: "#7fe8b7" }
+        { lbl: "UNITS/HR", val: tel.unitsPerHour.toLocaleString(), sub: shiftMultTxt, col: "#3ab87c" },
+        { lbl: "OEE %", val: tel.oeePct.toFixed(1) + "%", sub: "SCRAP " + tel.scrapRatePct.toFixed(2) + "%", col: tel.oeePct >= 75 ? "#3ab87c" : "#cfa358" },
+        { lbl: "LIVE PARTS", val: tel.activeParts.toLocaleString(), sub: "GEN " + (tel.productGen || 1) + " FLOW", col: "#4fa2cc" },
+        { lbl: "ACTIVE AGVS", val: String(tel.activeAgvs || 0) + " AMR", sub: "AISLE LOOP", col: "#cfa358" },
+        { lbl: "PLANT STAFF", val: String(tel.plantStaffCount || 0) + " OPS", sub: execTxt, col: "#68c298" }
       ];
       const boxW = 186;
       const gap = 10;
       for (let i = 0; i < cols.length; i++) {
         const x = 26 + i * (boxW + gap);
-        g.fillStyle = "#101822";
+        g.fillStyle = "#0e141b";
         g.fillRect(x, 74, boxW, 156);
-        g.strokeStyle = "rgba(186, 204, 224, 0.24)";
-        g.lineWidth = 2;
+        g.strokeStyle = "rgba(156, 172, 188, 0.20)";
+        g.lineWidth = 1.5;
         g.strokeRect(x, 74, boxW, 156);
 
-        g.fillStyle = "#8a99ab";
+        g.fillStyle = "#7a8898";
         g.font = "bold 16px monospace";
         g.fillText(cols[i].lbl, x + 12, 108);
 
@@ -5461,16 +5674,21 @@
         g.font = "bold 32px monospace";
         g.fillText(cols[i].val, x + 12, 168);
 
-        g.fillStyle = "#b4c3d3";
+        g.fillStyle = "#95a4b4";
         g.font = "bold 15px monospace";
         g.fillText(cols[i].sub, x + 12, 209);
       }
 
-      // Subtle LED scanline sheen
-      g.fillStyle = "rgba(0, 0, 0, 0.14)";
-      for (let y = 0; y < h; y += 6) {
+      // Authentic dusty plant LED matrix scanlines & matte anti-glare bezel vignette
+      g.fillStyle = "rgba(0, 0, 0, 0.24)";
+      for (let y = 0; y < h; y += 5) {
         g.fillRect(10, y, w - 20, 2);
       }
+      const vig = g.createRadialGradient(w * 0.5, h * 0.5, h * 0.3, w * 0.5, h * 0.5, w * 0.58);
+      vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+      vig.addColorStop(1, "rgba(6, 8, 10, 0.36)");
+      g.fillStyle = vig;
+      g.fillRect(0, 0, w, h);
       andonTex.needsUpdate = true;
     }
 
