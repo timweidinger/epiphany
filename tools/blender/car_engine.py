@@ -1,0 +1,1472 @@
+#!/usr/bin/env python3
+"""
+Engine bay of the Act 1 sedan (Blender 5.2): a transverse 1.8 L inline-4, front-wheel drive, late 1990s.
+
+build_engine_bay(parent) adds every bay object under 'parent' (an empty at the car origin, car-local glTF
+meters, see car_frame.py). garage_car.py calls it; the body, hood and wheels are built there.
+
+Layout, seen from the driver's side front corner: radiator across the front with the battery behind its left
+tank; the engine's accessory drive faces the right fender; the stock plastic thermostat valve sits on a strap
+bracket off the left end of the cylinder head, in the 19 mm bypass circuit, with three hoses: one to the head,
+one to the radiator's left tank and one back along the front of the engine to the water pump's bypass pipe.
+
+Standalone: blender --background --python tools/blender/car_engine.py
+renders previews of the bay (with gray stand-ins for the fenders, cowl and open hood) to /tmp/claude-1000.
+"""
+
+import math
+import os
+import sys
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import car_frame as F  # noqa: E402
+import gw_common as gw  # noqa: E402
+
+ENGINE_NODES = [
+    "car_engine_bay", "splash_shield", "radiator", "radiator_cap", "radiator_drain_cock", "upper_radiator_hose",
+    "lower_radiator_hose", "stock_valve", "stock_valve_hose_inlet", "stock_valve_hose_bypass", "stock_valve_hose_radiator",
+    "stock_valve_clamp_0", "stock_valve_clamp_1", "stock_valve_clamp_2",
+    "stock_valve_clamp_screw_0", "stock_valve_clamp_screw_1", "stock_valve_clamp_screw_2",
+    "stock_valve_bolt_0", "stock_valve_bolt_1", "coolant_reservoir", "coolant_reservoir_level", "coolant_reservoir_cap",
+    "battery", "engine_belt", "engine_pulley_crank", "engine_pulley_alternator", "engine_pulley_water_pump",
+    "engine_pulley_power_steering", "hood_prop_rod_pivot",
+    "stock_valve_half_top", "stock_valve_half_bottom", "stock_valve_seal", "stock_valve_spool", "stock_valve_spring",
+    "stock_valve_core", "stock_valve_core_pin",
+]
+
+# Key positions (car-local glTF meters)
+VALVE_C = (-0.43, 0.745, -1.58)          # center of the stock valve body
+BELT_X = 0.372                            # plane of the accessory drive
+PULLEYS = {                               # name: (z, y, groove radius)
+    "crank": (-1.42, 0.355, 0.070),
+    "alternator": (-1.615, 0.620, 0.031),
+    "water_pump": (-1.425, 0.622, 0.056),
+    "power_steering": (-1.205, 0.618, 0.060),
+}
+RES_BOX = (0.452, 0.600, 0.480, 0.700, -1.838, -1.678)   # coolant reservoir x0, x1, y0, y1, z0, z1
+RES_MIN_Y, RES_MAX_Y, RES_LEVEL_Y = 0.540, 0.620, 0.518
+
+
+# ---------------------------------------------------------------------------
+# Materials
+# ---------------------------------------------------------------------------
+# Linear headroom per material: the albedo is raised by this factor and the baked vertex colors bring it back
+# down by 1 / headroom, so dust (a lighter vertex color) can show on black plastic and rubber.
+HEADROOM = {}
+
+
+def _grimy(name, base_srgb, rough, metal=0.0, size=512, seed=1, grime=0.3, grain=0.0004, grain_cells=120,
+           grime_srgb=(0.10, 0.085, 0.07), height_extra=None, headroom=1.0, post=None, **kw):
+    n_lo = gw.fbm((size, size), 4, seed, 4, periodic=True)
+    n_mid = gw.fbm((size, size), 22, seed + 5, 3, periodic=True)
+    n_hi = gw.fbm((size, size), grain_cells, seed + 9, 2, periodic=True)
+    mask = np.clip((n_lo - 0.45) * 2.4, 0, 1) * grime + np.clip((n_mid - 0.55) * 2.0, 0, 1) * grime * 0.5
+    mask = np.clip(mask, 0, 0.9)[:, :, None]
+    lift = headroom ** (1 / 2.2)
+    col = np.asarray(base_srgb, np.float32) * lift * (0.94 + 0.12 * n_mid[:, :, None])
+    col = col * (1 - mask) + np.asarray(grime_srgb, np.float32) * lift * mask
+    orm = np.ones((size, size, 3), np.float32)
+    orm[:, :, 1] = np.clip(rough + 0.22 * mask[:, :, 0] + 0.10 * (n_hi - 0.5), 0.04, 1.0)
+    orm[:, :, 2] = metal * (1.0 - 0.7 * mask[:, :, 0])
+    h = n_hi * grain
+    if height_extra is not None:
+        h = h + height_extra
+    nrm = gw.height_to_normal(h, 1.0)
+    if post is not None:
+        col, orm = post(col, orm)
+    HEADROOM[name] = headroom
+    kw.setdefault("vertex_color", True)
+    return gw.pbr_material(name, color=gw.np_image(name + "_color", np.clip(col, 0, 1)), normal=gw.np_image(name + "_normal", nrm, "Non-Color"),
+                           orm=gw.np_image(name + "_orm", orm, "Non-Color"), **kw)
+
+
+def _radiator_core(name, size=1024):
+    """Crossflow core, one tile = 50 mm: flat tubes run across (x), louvered fins stand between them."""
+    yy, xx = np.meshgrid(np.arange(size, dtype=np.float32) / size, np.arange(size, dtype=np.float32) / size, indexing="ij")
+    tube_pitch = 1 / 5.0       # 10 mm
+    fin_pitch = 1 / 34.0       # about 1.5 mm
+    ty = (yy % tube_pitch) / tube_pitch
+    tube = (ty < 0.20).astype(np.float32)
+    fx = (xx % fin_pitch) / fin_pitch
+    fin = np.clip(1.0 - np.abs(fx - 0.5) * 7.0, 0, 1)
+    louver = 0.5 + 0.5 * np.sin(ty * math.pi * 12)
+    dirt = gw.fbm((size, size), 3, 41, 4, periodic=True)
+    height = tube * 0.0012 + (1 - tube) * (fin * 0.0009 - 0.0012 + louver * 0.00012)
+    gap = (1 - tube) * (1 - fin)
+    v = 0.55 * tube + 0.48 * fin * (1 - tube) + 0.04 * gap
+    v = v * (0.75 + 0.35 * dirt)
+    col = np.stack([v * 0.97, v * 0.96, v * 0.93], -1) * (1 - 0.35 * np.clip(dirt - 0.4, 0, 1)[:, :, None])
+    orm = np.ones((size, size, 3), np.float32)
+    orm[:, :, 0] = 1.0 - 0.85 * gap
+    orm[:, :, 1] = 0.45 + 0.2 * dirt
+    orm[:, :, 2] = 0.85 * (1 - gap)
+    nrm = gw.height_to_normal(height, 1.0)
+    return gw.pbr_material(name, color=gw.np_image(name + "_color", col), normal=gw.np_image(name + "_normal", nrm, "Non-Color"),
+                           orm=gw.np_image(name + "_orm", orm, "Non-Color"), vertex_color=True)
+
+
+_FONT5x7 = {
+    "M": ["10001", "11011", "10101", "10101", "10001", "10001", "10001"], "E": ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+    "R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"], "I": ["01110", "00100", "00100", "00100", "00100", "00100", "01110"],
+    "D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"], "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+    "N": ["10001", "11001", "10101", "10011", "10001", "10001", "10001"], "P": ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    "S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"], "J": ["00111", "00010", "00010", "00010", "00010", "10010", "01100"],
+    "C": ["01110", "10001", "10000", "10000", "10000", "10001", "01110"], "L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+    "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"], "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+    "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"], "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+    "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"], "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
+    "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"], " ": ["00000"] * 7,
+}
+
+
+def _hose_print(col, orm):
+    """A molded hose's printed line of faded white letters along the hose (u is around, v along; at the hose UV
+    scale one tile is 0.25 m long). 5 x 7 bitmap letters, 2 texels per font pixel on a 1024 texture."""
+    size = col.shape[0]
+    text = "MERIDIAN 19505-P2A-A01  SAE J20R4 CLASS D1  EPDM      "
+    px = max(1, size // 512)
+    line = np.zeros((size, 7 * px), bool)        # rows along the hose, columns across the letter height
+    v = 8
+    while v + 6 * px < size:
+        for ch in text:
+            g = _FONT5x7.get(ch, _FONT5x7[" "])
+            for gy in range(7):
+                for gx in range(5):
+                    if g[gy][gx] == "1":
+                        r0 = v + gx * px
+                        if r0 + px <= size:
+                            line[r0:r0 + px, (6 - gy) * px:(7 - gy) * px] = True
+            v += 6 * px
+            if v + 6 * px >= size:
+                break
+    u0 = int(size * 0.020)
+    ink = np.zeros((size, size), np.float32)
+    ink[:, u0:u0 + 7 * px] = line
+    ink *= (np.random.default_rng(3).random((size, size)) > 0.22)   # worn print
+    ink *= 0.55
+    col = col * (1 - ink[:, :, None]) + np.array([0.62, 0.60, 0.55], np.float32) * ink[:, :, None]
+    return col, orm
+
+
+def _solid(name, srgb, rough, metal=0.0):
+    """A flat color whose base color is a tiny texture, so the baked vertex colors multiply it (a material with
+    vertex colors and no texture would take the vertex color alone as its base color)."""
+    img = gw.np_image(name + "_color", np.full((4, 4, 3), srgb, np.float32))
+    return gw.pbr_material(name, color=img, roughness=rough, metallic=metal, vertex_color=True)
+
+
+def _stripes_h(size, cells, depth, axis=0):
+    """Periodic ridges (a corrugation or rib) as a height array; axis 0 runs the ridges across v."""
+    t = np.arange(size, dtype=np.float32) / size
+    prof = (0.5 + 0.5 * np.cos(t * 2 * math.pi * cells)) * depth
+    return np.tile(prof[:, None], (1, size)) if axis == 0 else np.tile(prof[None, :], (size, 1))
+
+
+def build_materials():
+    m = {}
+    # Bay sheet metal is body color on a 1990s car (body green, linear 0.020, 0.072, 0.050)
+    m["paint"] = _grimy("gw_eng_body_paint", (0.155, 0.298, 0.248), 0.50, seed=3, grime=0.38, grain=0.0002, grain_cells=200,
+                        grime_srgb=(0.11, 0.12, 0.09))
+    m["black_paint"] = _grimy("gw_eng_black_paint", (0.035, 0.035, 0.038), 0.42, seed=4, grime=0.3, grain=0.0003, headroom=4.0)
+    m["black_pp"] = _grimy("gw_eng_black_plastic", (0.045, 0.045, 0.048), 0.62, seed=5, grime=0.25, grain=0.0006, grain_cells=260,
+                           grime_srgb=(0.16, 0.14, 0.12), headroom=4.0)
+    m["valve_pa"] = _grimy("gw_eng_valve_plastic", (0.075, 0.072, 0.068), 0.46, seed=7, grime=0.45, grain=0.0003, grain_cells=180,
+                           grime_srgb=(0.30, 0.29, 0.24), headroom=3.0)
+    m["alu"] = _grimy("gw_eng_cast_aluminum", (0.56, 0.56, 0.54), 0.58, metal=1.0, seed=11, grime=0.30, grain=0.0019,
+                      grain_cells=340, grime_srgb=(0.16, 0.14, 0.11))
+    m["iron"] = _grimy("gw_eng_cast_iron", (0.17, 0.165, 0.16), 0.70, metal=0.6, seed=13, grime=0.4, grain=0.0016, grain_cells=320,
+                       grime_srgb=(0.20, 0.11, 0.06), headroom=2.5)
+    m["steel"] = gw.variant(gw.galvanized_material("gw_eng_zinc_steel_src", size=512, seed=17, cells=24, base=0.62), "gw_eng_zinc_steel",
+                            vertex_color=True)
+    m["stainless"] = _grimy("gw_eng_stainless", (0.72, 0.72, 0.71), 0.24, metal=1.0, seed=19, grime=0.12, grain=0.00015, grain_cells=400)
+    m["rubber"] = _grimy("gw_eng_hose_rubber", (0.050, 0.050, 0.052), 0.78, seed=23, grime=0.25, grain=0.0005, grain_cells=220,
+                         grime_srgb=(0.20, 0.19, 0.17), headroom=4.0)
+    m["hose"] = _grimy("gw_eng_hose_molded", (0.050, 0.050, 0.052), 0.74, seed=24, grime=0.25, grain=0.0005, grain_cells=220,
+                       grime_srgb=(0.20, 0.19, 0.17), headroom=4.0, post=_hose_print, size=1024)
+    m["belt"] = _grimy("gw_eng_belt", (0.035, 0.035, 0.037), 0.72, seed=29, grime=0.2, grain=0.0003, grain_cells=260, headroom=4.0)
+    m["core"] = _radiator_core("gw_eng_radiator_core")
+    m["loom"] = _grimy("gw_eng_loom", (0.035, 0.035, 0.038), 0.50, seed=31, grime=0.25, grain=0.0002,
+                       height_extra=_stripes_h(512, 32, 0.0018), headroom=4.0)
+    m["felt"] = _grimy("gw_eng_firewall_pad", (0.06, 0.06, 0.06), 0.95, seed=37, grime=0.15, grain=0.0025, grain_cells=400, headroom=3.0)
+    m["shield"] = _grimy("gw_eng_heat_shield", (0.62, 0.60, 0.57), 0.40, metal=1.0, seed=41, grime=0.22, grain=0.0003,
+                         grime_srgb=(0.42, 0.33, 0.24))
+    m["lead"] = _grimy("gw_eng_battery_lead", (0.42, 0.42, 0.44), 0.55, metal=0.8, seed=43, grime=0.5, grime_srgb=(0.55, 0.58, 0.50))
+    m["batt"] = _grimy("gw_eng_battery_case", (0.06, 0.06, 0.065), 0.50, seed=47, grime=0.3, grain=0.0003, grime_srgb=(0.22, 0.21, 0.18),
+                       headroom=3.5)
+    m["batt_top"] = _grimy("gw_eng_battery_top", (0.30, 0.31, 0.32), 0.55, seed=53, grime=0.4, grain=0.0003)
+    m["red"] = _grimy("gw_eng_red_rubber", (0.48, 0.05, 0.04), 0.55, seed=59, grime=0.3)
+    m["yellow"] = _grimy("gw_eng_yellow_plastic", (0.85, 0.62, 0.05), 0.45, seed=61, grime=0.35)
+    m["blue"] = _grimy("gw_eng_blue_plastic", (0.08, 0.20, 0.55), 0.45, seed=67, grime=0.3)
+    m["crust"] = _grimy("gw_eng_coolant_crust", (0.58, 0.62, 0.47), 0.92, seed=71, grime=0.55, grain=0.0015, grain_cells=380,
+                        grime_srgb=(0.48, 0.66, 0.30))
+    m["crack"] = gw.pbr_material("gw_eng_crack", base=(0.01, 0.012, 0.01), roughness=0.3)
+    m["res"] = gw.pbr_material("gw_eng_reservoir_plastic", base=(0.86, 0.80, 0.62), roughness=0.38, transmission=0.55, ior=1.49)
+    m["coolant"] = gw.pbr_material("gw_eng_coolant", base=(0.30, 0.78, 0.12), roughness=0.05, transmission=0.75, ior=1.38)
+    m["copper"] = _grimy("gw_eng_copper", (0.70, 0.42, 0.28), 0.35, metal=1.0, seed=73, grime=0.4)
+    m["brass"] = _grimy("gw_eng_brass", (0.70, 0.55, 0.28), 0.40, metal=1.0, seed=79, grime=0.45, size=256)
+    m["tape"] = _grimy("gw_eng_harness_tape", (0.03, 0.03, 0.03), 0.30, seed=83, grime=0.2, size=256, headroom=4.0,
+                       height_extra=_stripes_h(256, 2, 0.0009))
+    m["label_white"] = _grimy("gw_eng_label_white", (0.84, 0.83, 0.78), 0.48, seed=89, grime=0.5, size=256, grain=0.0001,
+                              grime_srgb=(0.42, 0.38, 0.30))
+    m["label_yellow"] = _grimy("gw_eng_label_yellow", (0.90, 0.72, 0.10), 0.45, seed=97, grime=0.5, size=256, grain=0.0001,
+                               grime_srgb=(0.42, 0.33, 0.10))
+    m["orange"] = _grimy("gw_eng_orange_plastic", (0.86, 0.38, 0.06), 0.45, seed=103, grime=0.25, size=256)
+    m["washer_fluid"] = gw.pbr_material("gw_eng_washer_fluid", base=(0.08, 0.30, 0.85), roughness=0.05, transmission=0.7, ior=1.36)
+    m["brake_fluid"] = gw.pbr_material("gw_eng_brake_fluid", base=(0.62, 0.44, 0.12), roughness=0.05, transmission=0.7, ior=1.45)
+    m["valve_spring"] = _grimy("gw_eng_valve_spring", (0.40, 0.30, 0.22), 0.55, metal=0.8, seed=107, grime=0.65, size=256,
+                               grime_srgb=(0.36, 0.16, 0.06))
+    m["valve_core"] = _grimy("gw_eng_valve_core", (0.66, 0.50, 0.24), 0.50, metal=1.0, seed=109, grime=0.6, size=256,
+                             grime_srgb=(0.58, 0.60, 0.46))
+    m["label_silver"] = _grimy("gw_eng_label_silver", (0.74, 0.74, 0.72), 0.30, metal=1.0, seed=101, grime=0.3, size=256, grain=0.0001)
+    m["ink"] = _solid("gw_eng_label_ink", (0.03, 0.03, 0.033), 0.4)
+    for key, c in (("wire_green", (0.08, 0.32, 0.10)), ("wire_white", (0.75, 0.74, 0.70)), ("wire_red", (0.55, 0.06, 0.05)),
+                   ("wire_yellow", (0.80, 0.62, 0.06)), ("wire_blue", (0.08, 0.18, 0.52)), ("wire_brown", (0.28, 0.16, 0.08)),
+                   ("wire_gray", (0.35, 0.36, 0.37))):
+        m[key] = _solid("gw_eng_" + key, c, 0.42)
+    return m
+
+
+class Group:
+    """One bmesh with a growing material list; becomes one object."""
+
+    def __init__(self, mats):
+        self.bm = gw.new_bm()
+        self.mats = mats
+        self.list = []
+
+    def i(self, key):
+        mat = self.mats[key]
+        if mat not in self.list:
+            self.list.append(mat)
+        return self.list.index(mat)
+
+    def done(self, name, parent, loc=(0, 0, 0), smooth_angle=35.0):
+        return gw.obj_from_bm(name, self.bm, self.list, parent=parent, loc_gltf=loc, smooth_angle=smooth_angle)
+
+    def done_rel(self, name, parent, origin, loc=(0, 0, 0), smooth_angle=35.0):
+        """Geometry was built in car-local coords: move 'origin' (car-local) to the object origin, placed at
+        'loc' in the parent's space."""
+        bmesh.ops.translate(self.bm, vec=-Vector(gw.g2b(*origin)), verts=self.bm.verts)
+        return self.done(name, parent, loc=loc, smooth_angle=smooth_angle)
+
+
+# ---------------------------------------------------------------------------
+# Geometry helpers (glTF coords)
+# ---------------------------------------------------------------------------
+def v3(p):
+    return Vector(p)
+
+
+def spline(ctrl, per_m=160, min_n=6):
+    """Catmull-Rom through glTF points, resampled."""
+    c = [Vector(p) for p in ctrl]
+    out = []
+    for i in range(len(c) - 1):
+        p0, p1, p2, p3 = c[max(i - 1, 0)], c[i], c[i + 1], c[min(i + 2, len(c) - 1)]
+        n = max(min_n, int((p2 - p1).length * per_m))
+        for k in range(n):
+            t = k / n
+            t2, t3 = t * t, t * t * t
+            q = 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+            out.append(tuple(q))
+    out.append(tuple(c[-1]))
+    return out
+
+
+def rel(pts, o):
+    return [(p[0] - o[0], p[1] - o[1], p[2] - o[2]) for p in pts]
+
+
+def basis_rot(ex, ey, ez):
+    """Blender 3x3 rotation taking a bm_box's local axes (glTF x, z, y sizes) to glTF directions ex, ey, ez.
+    bm_box scales Blender (x, y, z) by (sx, sz, sy): Blender x -> ex, Blender y -> ez, Blender z -> ey."""
+    cx, cy, cz = Vector(gw.g2b(*ex)), Vector(gw.g2b(*ez)), Vector(gw.g2b(*ey))
+    return Matrix((cx, cy, cz)).transposed()
+
+
+def box(g, key, center, size, bevel=0.0, segs=2, rot=None, uv=4.0):
+    return gw.bm_box(g.bm, center, size, mat=g.i(key), bevel=bevel, segs=segs, rot=rot, uv_scale=uv)
+
+
+def cyl(g, key, p0, p1, r, segs=16, r2=None, uv=4.0, cap=True):
+    return gw.bm_cyl(g.bm, p0, p1, r, mat=g.i(key), segs=segs, radius2=r2, uv_scale=uv, cap=cap)
+
+
+def tube(g, key, pts, r, segs=12, uv=4.0):
+    return gw.bm_tube(g.bm, pts, r, mat=g.i(key), segs=segs, uv_scale=uv)
+
+
+def lathe(g, key, base, axis, profile, segs=24, uv=4.0):
+    return gw.bm_lathe(g.bm, base, axis, profile, mat=g.i(key), segs=segs, uv_scale=uv)
+
+
+def hexbolt(g, key, top, axis, af=0.012, h=0.006, washer=True):
+    """Hex flange bolt head whose top face center is 'top', axis pointing out of the part."""
+    a = Vector(axis).normalized()
+    t = Vector(top)
+    r = af / math.sqrt(3)
+    if washer:
+        cyl(g, key, tuple(t - a * h), tuple(t - a * (h - 0.0012)), r * 1.25, segs=20)
+    cyl(g, key, tuple(t - a * (h - 0.0012)), tuple(t), r, segs=6)
+
+
+def frame_at(p, t):
+    """Orthonormal (t, u, w) around a direction t."""
+    t = Vector(t).normalized()
+    up = Vector((0, 1, 0)) if abs(t.y) < 0.9 else Vector((1, 0, 0))
+    u = t.cross(up).normalized()
+    w = t.cross(u).normalized()
+    return t, u, w
+
+
+def ring_pts(c, t, r, n=28, a0=0.0, a1=2 * math.pi):
+    t, u, w = frame_at(c, t)
+    c = Vector(c)
+    return [tuple(c + (u * math.cos(a0 + (a1 - a0) * k / n) + w * math.sin(a0 + (a1 - a0) * k / n)) * r) for k in range(n + 1)]
+
+
+def band(g, key, c, t, r, width, thick, n=32):
+    """Flat clamp band around a hose: center c, hose axis t, inner radius r."""
+    pts = ring_pts(c, t, r, n)
+    prof = [(0, -width / 2), (thick, -width / 2), (thick, width / 2), (0, width / 2)]
+    return gw.bm_sweep(g.bm, pts, prof, tuple(Vector(t).normalized()), mat=g.i(key), closed_profile=True, uv_scale=40)
+
+
+def bite(g, key, c, t, r, width):
+    """The hose bulging out on both sides of a clamp band that squeezes it."""
+    tt = Vector(t).normalized()
+    for s in (-1, 1):
+        cc = Vector(c) + tt * s * (width / 2 + 0.0016)
+        tube(g, key, ring_pts(tuple(cc), t, r - 0.0002, n=28), 0.0016, segs=6)
+
+
+def spring_clamp(g, key, c, t, r, hose_key="hose"):
+    """Factory constant-tension clamp: a 12 mm spring-steel band with two tangs, sunk into the hose it squeezes."""
+    band(g, key, c, t, r - 0.0011, 0.012, 0.0014)
+    bite(g, hose_key, c, t, r - 0.0005, 0.012)
+    tt, u, w = frame_at(c, t)
+    c = Vector(c)
+    for k, a in enumerate((0.35, 0.80)):
+        d = u * math.cos(a) + w * math.sin(a)
+        p0 = c + d * (r + 0.001)
+        p1 = c + d * (r + 0.014) + tt * (0.003 if k else -0.003)
+        tube(g, key, [tuple(p0), tuple(p1)], 0.0016, segs=6)
+        cyl(g, key, tuple(p1 - tt * 0.005), tuple(p1 + tt * 0.005), 0.0022, segs=8)
+
+
+def sag(pts, depth):
+    """Let a hose sag between its two ends: a sine drop along the arc length, zero at the ends."""
+    if depth <= 0:
+        return pts
+    d = [0.0]
+    for a, b in zip(pts[:-1], pts[1:]):
+        d.append(d[-1] + math.dist(a, b))
+    return [(p[0], p[1] - depth * math.sin(math.pi * d[k] / d[-1]), p[2]) for k, p in enumerate(pts)]
+
+
+def hose(g, key, pts, r, flare=True, droop=0.0):
+    """A molded hose with its printed line; slightly swollen where it slides over a nipple at each end."""
+    key = "hose" if key == "rubber" else key
+    pts = sag(pts, droop)
+    tube(g, key, pts, r, segs=14)
+    if flare:
+        for a, b in ((pts[0], pts[min(3, len(pts) - 1)]), (pts[-1], pts[max(-4, -len(pts))])):
+            d = (Vector(b) - Vector(a)).normalized()
+            cyl(g, key, a, tuple(Vector(a) + d * 0.022), r * 1.07, segs=14)
+
+
+def nipple(g, key, base, axis, r=0.0095, length=0.032, boss=0.013):
+    """Barbed hose nipple from 'base' along 'axis'."""
+    prof = [(0.0, -0.004), (boss, -0.004), (boss, 0.006), (r, 0.006), (r, length * 0.45), (r * 1.13, length * 0.55),
+            (r, length * 0.56), (r, length * 0.82), (r * 1.13, length * 0.92), (r * 0.9, length), (0.0, length)]
+    lathe(g, key, base, axis, prof, segs=20)
+
+
+# ---------------------------------------------------------------------------
+# Bay structure
+# ---------------------------------------------------------------------------
+def build_structure(mats, parent):
+    g = Group(mats)
+    z0, z1 = F.BAY_Z
+    hw = F.BAY_HALF_W
+    top = F.RADIATOR_SUPPORT_TOP_Y
+    # Radiator core support: upper tie bar (a hat section), side posts, lower crossmember
+    box(g, "paint", (0, top - 0.018, z0 + 0.035), (2 * hw - 0.04, 0.036, 0.07), bevel=0.004)
+    box(g, "paint", (0, top - 0.002, z0 + 0.035), (2 * hw - 0.08, 0.004, 0.05), bevel=0.0015)
+    for x in np.linspace(-0.48, 0.48, 7):
+        if abs(x) > 0.05:
+            cyl(g, "black_pp", (x, top + 0.0002, z0 + 0.035), (x, top - 0.003, z0 + 0.035), 0.011, segs=16)
+    for s in (-1, 1):
+        box(g, "paint", (s * (hw - 0.04), 0.46, z0 + 0.03), (0.07, 0.46, 0.06), bevel=0.004)
+        # headlamp connector behind the housing (the housings are garage_car.py's)
+        cyl(g, "black_pp", (s * 0.50, 0.62, z0 + 0.0), (s * 0.50, 0.62, z0 + 0.04), 0.022, segs=20)
+    box(g, "paint", (0, 0.25, z0 + 0.04), (2 * hw - 0.04, 0.05, 0.08), bevel=0.004)
+    # Hood latch on the tie bar's center
+    box(g, "steel", (0, top + 0.012, z0 + 0.03), (0.07, 0.02, 0.04), bevel=0.002)
+    box(g, "steel", (0, top + 0.03, z0 + 0.02), (0.012, 0.02, 0.014), bevel=0.001)
+    for s in (-1, 1):
+        hexbolt(g, "steel", (s * 0.026, top + 0.0225, z0 + 0.045), (0, 1, 0))
+    # Inner fender aprons: a sloped sheet from the bay floor up to the fender rail, with stamped ribs
+    for s in (-1, 1):
+        x_rail = s * (hw + 0.01)
+        box(g, "paint", (x_rail, 0.705, (z0 + z1) / 2), (0.05, 0.03, z1 - z0), bevel=0.006)
+        us = list(np.linspace(z0 + 0.04, z1, 40))
+        vs = list(np.linspace(0.30, 0.69, 18))
+        org = (s * hw, 0, 0)
+        hfn = lambda u, v: 0.006 * math.sin((u + 2.0) * 22.0) * max(0.0, math.sin((v - 0.30) / 0.39 * math.pi)) * 0.3
+        faces = gw.bm_sheet(g.bm, org, (0, 0, 1), (0, 1, 0), us, vs, hfn, mat=g.i("paint"), uv_scale=3.0, flip=(s > 0))
+        # Strut tower: a stamped dome with the top mount, three studs and the center nut under a dust cap
+        tz = F.STRUT_TOWER_Z
+        tx = s * 0.565
+        lathe(g, "paint", (tx, 0.36, tz), (0, 1, 0), [(0.105, 0.0), (0.104, 0.30), (0.092, 0.345), (0.060, 0.357), (0.0, 0.357)], segs=40)
+        lathe(g, "rubber", (tx, 0.716, tz), (0, 1, 0), [(0.0, 0.0), (0.040, 0.0), (0.038, 0.010), (0.024, 0.016), (0.0, 0.017)], segs=28)
+        for k in range(3):
+            a = math.pi / 2 + k * 2 * math.pi / 3
+            px, pz = tx + 0.07 * math.cos(a), tz + 0.07 * math.sin(a)
+            hexbolt(g, "steel", (px, 0.7245, pz), (0, 1, 0), af=0.014, h=0.008)
+            cyl(g, "steel", (px, 0.7245, pz), (px, 0.738, pz), 0.004, segs=8)
+        cyl(g, "black_pp", (tx, 0.733, tz), (tx, 0.752, tz), 0.018, segs=20)
+    # Firewall with its sound pad, the cowl panel above it, and the brake lines crossing it
+    box(g, "paint", (0, 0.52, z1 + 0.01), (2 * hw, 0.62, 0.02))
+    box(g, "felt", (0, 0.62, z1 - 0.008), (2 * hw - 0.18, 0.30, 0.018), bevel=0.006)
+    us = list(np.linspace(-hw, hw, 50))
+    vs = list(np.linspace(0.0, 0.07, 6))
+    gw.bm_sheet(g.bm, (0, 0.86, -0.995), (1, 0, 0), (0, 0.45, 0.89), us, vs,
+                lambda u, v: -0.004 if (0.02 < v < 0.05 and (u * 40) % 1.0 < 0.55 and abs(u) < 0.55) else 0.0,
+                mat=g.i("black_pp"), uv_scale=4.0, flip=True)
+    box(g, "black_pp", (0, 0.85, z1 + 0.03), (2 * hw, 0.012, 0.03), bevel=0.003)
+    # Subframe crossmember, steering rack, drive shafts with CV boots
+    box(g, "iron", (0, 0.205, -1.17), (1.0, 0.06, 0.09), bevel=0.01)
+    cyl(g, "alu", (-0.42, 0.30, -1.13), (0.42, 0.30, -1.13), 0.026, segs=18)
+    for s in (-1, 1):
+        lathe(g, "rubber", (s * 0.42, 0.30, -1.13), (s, 0, 0), [(0.026, 0.0)] + [(0.034 if k % 2 else 0.026, 0.008 * k) for k in range(1, 9)] + [(0.010, 0.07)], segs=20)
+        cyl(g, "iron", (s * 0.28, F.WHEEL_Y, F.FRONT_AXLE_Z), (s * 0.70, F.WHEEL_Y, F.FRONT_AXLE_Z), 0.013, segs=14)
+        for x0 in (0.30, 0.62):
+            lathe(g, "rubber", (s * x0, F.WHEEL_Y, F.FRONT_AXLE_Z), (s, 0, 0),
+                  [(0.02, 0.0)] + [(0.045 - 0.0025 * k - (0.005 if k % 2 else 0.0), 0.009 * k) for k in range(1, 9)] + [(0.015, 0.085)], segs=22)
+    # Brake lines from the master cylinder along the left apron
+    pts = spline([(-0.37, 0.60, -1.21), (-0.45, 0.60, -1.25), (-0.60, 0.64, -1.40), (-0.62, 0.60, -1.60), (-0.63, 0.40, -1.62)])
+    for k in range(2):
+        tube(g, "steel", [(p[0], p[1] - 0.008 * k, p[2] + 0.006 * k) for p in pts], 0.0024, segs=6)
+    obj = g.done("car_bay_structure", parent)
+    # Splash shield under the engine: black polypropylene sheet with molded ribs and drain slots
+    s = Group(mats)
+    us = list(np.linspace(-0.60, 0.60, 48))
+    vs = list(np.linspace(-1.98, -1.10, 36))
+    gw.bm_sheet(s.bm, (0, 0.195, 0), (1, 0, 0), (0, 0, 1), us, vs,
+                lambda u, v: 0.006 * (1 if (abs((u * 6) % 1 - 0.5) < 0.06) else 0) + 0.02 * max(0.0, abs(u) - 0.5) * 8,
+                mat=s.i("black_pp"), uv_scale=3.0)
+    s.done("splash_shield", parent)
+    return obj
+
+
+# ---------------------------------------------------------------------------
+# Engine
+# ---------------------------------------------------------------------------
+def build_engine(mats, parent):
+    g = Group(mats)
+    # Block (iron), head (aluminum), oil pan; the transaxle bolts to the left end
+    # Block: a cast section swept along the crank, the skirt flaring out below the deck, rounded rails
+    blk = [(-0.130, 0.600), (-0.133, 0.555), (-0.141, 0.420), (-0.150, 0.335), (-0.152, 0.262), (-0.146, 0.236), (-0.134, 0.222),
+           (0.134, 0.222), (0.146, 0.236), (0.152, 0.262), (0.150, 0.335), (0.141, 0.420), (0.133, 0.555), (0.130, 0.600)]
+    gw.bm_sweep(g.bm, [(-0.29, 0.0, -1.405), (0.27, 0.0, -1.405)], blk, (0, 1, 0), mat=g.i("iron"), closed_profile=True, uv_scale=4.0)
+    for x in np.linspace(-0.25, 0.23, 7):  # ribs on the skirt's rear face
+        lathe(g, "iron", (x, 0.24, -1.262), (0, 1, 0), [(0.0, 0.0), (0.008, 0.0), (0.006, 0.05), (0.005, 0.28), (0.009, 0.33), (0.0, 0.335)], segs=6)
+    for x in np.linspace(-0.25, 0.23, 9):  # ribs cast on the block's front face, tapering into the deck
+        lathe(g, "iron", (x, 0.25, -1.548), (0, 1, 0), [(0.0, 0.0), (0.009, 0.0), (0.007, 0.06), (0.006, 0.30), (0.010, 0.34), (0.0, 0.345)], segs=6)
+    for x in (-0.20, -0.02, 0.16):  # freeze plugs pressed into the block's front
+        lathe(g, "steel", (x, 0.31, -1.553), (0, 0, -1), [(0.0, 0.003), (0.016, 0.003), (0.018, 0.0), (0.019, -0.001)], segs=24)
+    for x, y, z in ((-0.26, 0.28, -1.555), (0.24, 0.28, -1.555), (-0.26, 0.52, -1.538), (0.24, 0.52, -1.538)):  # blended corner bosses
+        lathe(g, "iron", (x, y, z), (0, 0, -1), [(0.022, 0.0), (0.016, 0.004), (0.013, 0.012), (0.0, 0.012)], segs=20)
+    box(g, "iron", (-0.01, 0.40, -1.5475), (0.54, 0.0018, 0.002), bevel=0.0006, segs=1)   # parting line
+    # Oil filter on the block's front (invented brand, blue can) and the oil pressure sender
+    lathe(g, "blue", (0.10, 0.30, -1.553), (0.0, -0.30, -0.954), [(0.0, 0.0), (0.036, 0.0), (0.038, 0.006), (0.038, 0.080)]
+          + [(0.0395 if k % 2 else 0.037, 0.080 + 0.002 * k) for k in range(1, 7)] + [(0.030, 0.096), (0.0, 0.097)], segs=36)
+    lathe(g, "brass", (-0.12, 0.27, -1.553), (0, 0, -1), [(0.0, 0.0), (0.011, 0.0), (0.011, 0.012), (0.008, 0.014), (0.008, 0.030), (0.0, 0.030)], segs=6)
+    hd = [(-0.135, 0.598), (-0.137, 0.655), (-0.133, 0.690), (-0.124, 0.706), (-0.114, 0.712),
+          (0.114, 0.712), (0.124, 0.706), (0.133, 0.690), (0.137, 0.655), (0.135, 0.598)]
+    gw.bm_sweep(g.bm, [(-0.29, 0.0, -1.405), (0.27, 0.0, -1.405)], hd, (0, 1, 0), mat=g.i("alu"), closed_profile=True, uv_scale=4.0)
+    box(g, "alu", (-0.01, 0.601, -1.405), (0.565, 0.006, 0.272), bevel=0.002, segs=1)   # head gasket line
+    for x in (-0.205, -0.075, 0.055, 0.185):  # exhaust stud bosses on the head's front, blended
+        lathe(g, "alu", (x, 0.632, -1.540), (0, 0, -1), [(0.016, 0.0), (0.012, 0.003), (0.010, 0.006), (0.0, 0.006)], segs=20)
+        cyl(g, "steel", (x, 0.632, -1.546), (x, 0.632, -1.556), 0.0045, segs=6)
+    box(g, "alu", (-0.01, 0.612, -1.5405), (0.54, 0.0016, 0.002), bevel=0.0006, segs=1)  # head parting line
+    box(g, "alu", (-0.01, 0.19, -1.40), (0.50, 0.04, 0.24), bevel=0.01)
+    box(g, "alu", (-0.47, 0.37, -1.34), (0.34, 0.33, 0.30), bevel=0.06, segs=3)
+    lathe(g, "alu", (-0.62, 0.30, -1.31), (1, 0, 0), [(0.0, 0.0), (0.09, 0.0), (0.11, 0.05), (0.10, 0.12), (0.0, 0.12)], segs=32)
+    # Valve cover: ribbed casting with a center channel for the coils, perimeter bolts, filler cap, PCV valve
+    vc_y0, vc_y1 = 0.710, 0.785
+    box(g, "alu", (-0.01, vc_y0 + 0.006, -1.405), (0.54, 0.012, 0.25), bevel=0.004)
+    box(g, "alu", (-0.01, (vc_y0 + vc_y1) / 2 + 0.004, -1.405), (0.52, vc_y1 - vc_y0 - 0.008, 0.23), bevel=0.022, segs=4)
+    for zz in (-1.50, -1.31):
+        for x in np.linspace(-0.24, 0.20, 10):
+            box(g, "alu", (x + 0.022, vc_y1 - 0.004, zz), (0.008, 0.012, 0.045), bevel=0.003)
+    box(g, "alu", (-0.01, vc_y1 - 0.018, -1.405), (0.48, 0.006, 0.07), bevel=0.002)
+    cyl_x = [-0.20, -0.07, 0.06, 0.19]
+    bolt_pts = [(x, -1.523) for x in (-0.24, -0.08, 0.08, 0.23)] + [(x, -1.287) for x in (-0.24, -0.08, 0.08, 0.23)] + [(-0.27, -1.405), (0.25, -1.405)]
+    flange_top = vc_y0 + 0.012
+    for x, z in bolt_pts:  # each bolt sits in a counterbored boss that blends into the flange
+        lathe(g, "alu", (x, flange_top - 0.001, z), (0, 1, 0),
+              [(0.0075, 0.0035), (0.0075, 0.010), (0.0105, 0.010), (0.0135, 0.006), (0.0155, 0.002), (0.0165, 0.0)], segs=24)
+        hexbolt(g, "steel", (x, flange_top + 0.0025 + 0.007, z), (0, 1, 0), af=0.010, h=0.007)
+    # Cast lettering on the front wall and a parting line around the cover
+    _add_text(g, "alu", "MERIDIAN  1.8  DOHC  16V", (-0.01, (vc_y0 + vc_y1) / 2 + 0.006, -1.5202), 0.0105, ex=(-1, 0, 0), ey=(0, 1, 0),
+              depth=0.0005)
+    for x in cyl_x:  # coil-on-plug units with their connectors
+        cyl(g, "black_pp", (x, vc_y1 - 0.025, -1.405), (x, vc_y1 + 0.012, -1.405), 0.016, segs=18)
+        box(g, "black_pp", (x, vc_y1 + 0.022, -1.400), (0.046, 0.022, 0.034), bevel=0.004)
+        box(g, "black_pp", (x - 0.015, vc_y1 + 0.022, -1.378), (0.018, 0.016, 0.016), bevel=0.002)
+        hexbolt(g, "steel", (x + 0.018, vc_y1 + 0.0335, -1.413), (0, 1, 0), af=0.008, h=0.004, washer=False)
+    harness = spline([(0.21, vc_y1 + 0.02, -1.372), (0.0, vc_y1 + 0.024, -1.372), (-0.22, vc_y1 + 0.02, -1.372), (-0.30, vc_y1 - 0.01, -1.36),
+                      (-0.40, 0.725, -1.33), (-0.50, 0.72, -1.40), (-0.58, 0.70, -1.44)])
+    tube(g, "loom", harness, 0.007, segs=10, uv=100.0)
+    lathe(g, "yellow", (0.13, vc_y1 - 0.004, -1.315), (0, 1, 0),
+          [(0.0, 0.0), (0.024, 0.0), (0.024, 0.004)] + [(0.031 if k % 2 else 0.029, 0.004 + 0.0025 * k) for k in range(1, 9)] + [(0.024, 0.026), (0.0, 0.027)], segs=36)
+    cyl(g, "black_pp", (-0.16, vc_y1 - 0.01, -1.300), (-0.16, vc_y1 + 0.012, -1.290), 0.009, segs=12)
+    tube(g, "rubber", spline([(-0.16, vc_y1 + 0.012, -1.29), (-0.16, vc_y1 + 0.02, -1.25), (-0.12, 0.74, -1.17), (-0.10, 0.70, -1.11)]), 0.008, segs=10)
+    # Timing belt cover on the right end (ribbed plastic), dipstick tube with its yellow loop
+    box(g, "black_pp", (0.305, 0.53, -1.405), (0.05, 0.47, 0.30), bevel=0.02, segs=3)
+    for y in np.linspace(0.36, 0.72, 8):
+        box(g, "black_pp", (0.332, y, -1.405), (0.006, 0.008, 0.26), bevel=0.002)
+    dip = spline([(-0.05, 0.42, -1.600), (-0.055, 0.62, -1.605), (-0.06, 0.73, -1.61), (-0.06, 0.765, -1.612)])
+    tube(g, "steel", dip, 0.0045, segs=8)
+    loop = ring_pts((-0.06, 0.792, -1.612), (0, 0, 1), 0.019, n=24)
+    tube(g, "yellow", loop, 0.0035, segs=8)
+    cyl(g, "yellow", (-0.06, 0.765, -1.612), (-0.06, 0.776, -1.612), 0.007, segs=12)
+    # Exhaust heat shield (embossed aluminized steel) and the downpipe flange below it
+    us = list(np.linspace(-0.24, 0.10, 70))
+    vs = list(np.linspace(0.40, 0.64, 48))
+    hs = lambda u, v: 0.0012 * (math.sin(u * 420) * math.sin(v * 420)) + 0.01 * math.sin((v - 0.40) / 0.24 * math.pi)
+    gw.bm_sheet(g.bm, (0, 0, -1.585), (1, 0, 0), (0, 1, 0), us, vs, hs, mat=g.i("shield"), uv_scale=4.0, flip=True)
+    for x, y in ((-0.22, 0.62), (0.08, 0.62), (-0.08, 0.42)):
+        hexbolt(g, "steel", (x, y, -1.60), (0, 0, -1), af=0.010, h=0.006)
+    cyl(g, "iron", (-0.08, 0.38, -1.60), (-0.06, 0.22, -1.66), 0.028, segs=16)
+    # Intake: four runners from the head's rear to a plenum, throttle body on its right end
+    for x in cyl_x:
+        tube(g, "alu", spline([(x, 0.64, -1.27), (x, 0.70, -1.22), (x, 0.70, -1.16), (x, 0.66, -1.12)]), 0.021, segs=14)
+    lathe(g, "alu", (-0.25, 0.655, -1.075), (1, 0, 0), [(0.0, 0.0), (0.048, 0.0), (0.052, 0.02), (0.052, 0.43), (0.048, 0.45), (0.0, 0.45)], segs=28)
+    lathe(g, "alu", (0.20, 0.660, -1.080), (1, 0, 0), [(0.0, 0.0), (0.038, 0.0), (0.038, 0.035), (0.042, 0.04), (0.042, 0.05), (0.0, 0.05)], segs=28)
+    box(g, "alu", (0.225, 0.715, -1.08), (0.03, 0.03, 0.05), bevel=0.004)
+    cyl(g, "steel", (0.24, 0.72, -1.08), (0.24, 0.72, -1.03), 0.009, segs=14)
+    # Engine mounts: right mount over the timing cover to the apron, rear torque rod
+    box(g, "iron", (0.47, 0.745, -1.47), (0.34, 0.03, 0.06), bevel=0.006)
+    box(g, "rubber", (0.58, 0.725, -1.47), (0.08, 0.05, 0.07), bevel=0.008)
+    for x in (0.38, 0.45, 0.56):
+        hexbolt(g, "steel", (x, 0.7625, -1.47), (0, 1, 0), af=0.014, h=0.008)
+    # Alternator (front top, behind its pulley) and power steering pump (rear top)
+    lathe(g, "alu", (0.200, 0.620, -1.615), (1, 0, 0),
+          [(0.0, 0.0), (0.050, 0.0), (0.064, 0.015), (0.066, 0.06), (0.062, 0.11), (0.040, 0.125), (0.0, 0.13)], segs=32)
+    for k in range(10):
+        a = k * 2 * math.pi / 10
+        c = Vector((0.0, 0.62, -1.615)) + Vector((0, math.cos(a), math.sin(a))) * 0.050
+        box(g, "iron", (0.318, c.y, c.z), (0.004, 0.006, 0.020), bevel=0.001)
+    lathe(g, "iron", (0.24, 0.618, -1.205), (1, 0, 0), [(0.0, 0.0), (0.046, 0.0), (0.050, 0.02), (0.050, 0.10), (0.03, 0.12), (0.0, 0.12)], segs=28)
+    tube(g, "rubber", spline([(0.27, 0.665, -1.205), (0.30, 0.72, -1.18), (0.42, 0.74, -1.13), (0.53, 0.72, -1.10)]), 0.0085, segs=10)
+    # Brake booster and master cylinder on the left of the firewall, fluid reservoir on top
+    lathe(g, "black_paint", (-0.40, 0.58, F.BAY_Z[1] - 0.002), (0, 0, -1), [(0.0, 0.0), (0.115, 0.0), (0.118, 0.04), (0.112, 0.085), (0.05, 0.10), (0.0, 0.10)], segs=40)
+    lathe(g, "black_paint", (-0.40, 0.58, F.BAY_Z[1] - 0.002), (0, 0, -1), [(0.121, 0.038), (0.121, 0.046), (0.0, 0.046)], segs=40)  # crimp seam
+    box(g, "brake_fluid", (-0.40, 0.663, -1.15), (0.07, 0.024, 0.06), bevel=0.006, segs=2)
+    for y, label in ((0.666, "MIN"), (0.684, "MAX")):
+        box(g, "res", (-0.4406, y, -1.15), (0.0012, 0.0012, 0.03), segs=1)
+        _add_text(g, "res", label, (-0.4408, y + 0.0035, -1.125), 0.0058)
+    # Throttle cable: bracket on the plenum, exposed inner cable to the throttle lever, housing to the firewall
+    box(g, "steel", (0.235, 0.728, -1.045), (0.04, 0.004, 0.03), bevel=0.001)
+    lathe(g, "steel", (0.252, 0.66, -1.08), (1, 0, 0), [(0.0, 0.0), (0.03, 0.0), (0.03, 0.003), (0.0, 0.003)], segs=6)
+    tube(g, "stainless", [(0.255, 0.69, -1.08), (0.252, 0.722, -1.05)], 0.0009, segs=5)
+    tube(g, "tape", spline([(0.24, 0.732, -1.04), (0.26, 0.75, -1.01), (0.18, 0.765, -0.99), (0.02, 0.76, -0.985), (-0.08, 0.74, F.BAY_Z[1] - 0.008)]), 0.0034, segs=8)
+    # Vacuum: the booster's big hose with its check valve, and two thin lines with colored tags
+    lathe(g, "alu", (-0.252, 0.678, -1.075), (-1, 0, 0), [(0.0, 0.0), (0.006, 0.0), (0.006, 0.018), (0.0, 0.018)], segs=10)
+    tube(g, "rubber", spline([(-0.268, 0.678, -1.075), (-0.29, 0.712, -1.085), (-0.325, 0.705, -1.075), (-0.34, 0.668, -1.07)]), 0.0075, segs=12)
+    box(g, "black_pp", (-0.34, 0.660, -1.068), (0.018, 0.014, 0.014), bevel=0.002)
+    vl = [(("tape", [(0.02, 0.708, -1.07), (0.10, 0.738, -1.12), (0.22, 0.738, -1.20), (0.272, 0.715, -1.232)]), "label_yellow"),
+          (("wire_gray", [(-0.10, 0.708, -1.06), (-0.20, 0.735, -1.02), (-0.45, 0.738, -0.985), (-0.585, 0.715, -0.985)]), "label_white")]
+    for (key, ctrl), tag in vl:
+        pts = spline(ctrl)
+        tube(g, key, pts, 0.0029, segs=8)
+        for k in (3, len(pts) - 5):
+            a, b = Vector(pts[k]), Vector(pts[k + 1])
+            d = (b - a).normalized()
+            cyl(g, tag, tuple(a - d * 0.004), tuple(a + d * 0.004), 0.0036, segs=10)
+    lathe(g, "steel", (0.272, 0.708, -1.232), (1, 0, 0), [(0.0, 0.0), (0.014, 0.0), (0.014, 0.022), (0.004, 0.026), (0.0, 0.026)], segs=16)
+    box(g, "black_pp", (-0.598, 0.70, -0.985), (0.03, 0.03, 0.022), bevel=0.004)
+    cyl(g, "alu", (-0.40, 0.60, -1.06), (-0.40, 0.60, -1.21), 0.034, segs=22)
+    box(g, "res", (-0.40, 0.672, -1.15), (0.08, 0.05, 0.07), bevel=0.01, segs=3)
+    cyl(g, "yellow", (-0.40, 0.697, -1.15), (-0.40, 0.716, -1.15), 0.022, segs=22)
+    # Heater hoses from the head's rear to the firewall
+    for k, x in enumerate((-0.12, -0.04)):
+        tube(g, "rubber", spline([(-0.27 + 0.03 * k, 0.60, -1.27), (-0.24, 0.55, -1.15), (x, 0.52, -1.05), (x, 0.52, F.BAY_Z[1] - 0.01)]), 0.0115, segs=12)
+    # Steel bypass pipe from the hose nipple into the block's front, behind the alternator
+    pipe = spline([(0.126, 0.56, -1.645), (0.16, 0.56, -1.645), (0.19, 0.555, -1.62), (0.20, 0.55, -1.56)])
+    tube(g, "steel", pipe, 0.008, segs=12)
+    nipple(g, "steel", (0.126, 0.56, -1.645), (-1, 0, 0), r=0.0092, length=0.028, boss=0.010)
+    # Engine coolant outlet neck on the head's left end (upper radiator hose) and the inlet nipple for the valve hose
+    lathe(g, "alu", (-0.29, 0.625, -1.505), (-1, 0, 0), [(0.0, 0.0), (0.030, 0.0), (0.030, 0.008), (0.020, 0.010), (0.020, 0.040),
+                                                       (0.0225, 0.046), (0.020, 0.050), (0.0, 0.050)], segs=24)
+    for dz in (-0.024, 0.024):
+        hexbolt(g, "steel", (-0.300, 0.625, -1.505 + dz), (-1, 0, 0), af=0.010, h=0.006)
+    nipple(g, "alu", (-0.29, 0.68, -1.57), (-1, 0, 0), r=0.0092, length=0.030, boss=0.012)
+    # Transaxle top details: shift cables, a breather, ground strap to the body
+    tube(g, "black_pp", spline([(-0.40, 0.56, -1.20), (-0.30, 0.58, -1.10), (-0.20, 0.50, -1.00)]), 0.006, segs=8)
+    tube(g, "black_pp", spline([(-0.46, 0.55, -1.22), (-0.36, 0.585, -1.10), (-0.26, 0.50, -1.00)]), 0.006, segs=8)
+    return g.done("car_engine", parent)
+
+
+# ---------------------------------------------------------------------------
+# Accessory drive
+# ---------------------------------------------------------------------------
+def _pulley(mats, parent, name, z, y, r, ribbed=True, back_flange=True):
+    g = Group(mats)
+    prof = [(0.0, -0.016), (r + 0.004, -0.016), (r + 0.004, -0.0125)]
+    if ribbed:
+        n = 6
+        for k in range(n * 2 + 1):
+            t = -0.0105 + 0.021 * k / (n * 2)
+            prof.append((r if k % 2 == 0 else r - 0.0019, t))
+    else:
+        prof += [(r, -0.0105), (r, 0.0105)]
+    prof += [(r + 0.004, 0.0125), (r + 0.004, 0.016), (max(0.016, r * 0.55), 0.016), (max(0.016, r * 0.55), 0.010), (0.012, 0.012), (0.0, 0.012)]
+    lathe(g, "steel" if name != "crank" else "iron", (0, 0, 0), (1, 0, 0), prof, segs=48)
+    # Bolt and, on the bigger pulleys, lightening holes that show the pulley turning
+    hexbolt(g, "steel", (0.018, 0, 0), (1, 0, 0), af=0.014 if r > 0.05 else 0.010, h=0.008)
+    if r > 0.05:
+        for k in range(4 if name != "crank" else 6):
+            a = k * 2 * math.pi / (4 if name != "crank" else 6)
+            c = (0.0165, math.cos(a) * r * 0.62, math.sin(a) * r * 0.62)
+            cyl(g, "iron", c, (0.0172, c[1], c[2]), r * 0.13, segs=12)
+    if name == "alternator":  # the fan behind the pulley
+        for k in range(12):
+            a = k * 2 * math.pi / 12
+            d = Vector((0, math.cos(a), math.sin(a)))
+            box(g, "steel", tuple(Vector((-0.024, 0, 0)) + d * 0.042), (0.008, 0.002, 0.030),
+                rot=basis_rot((1, 0, 0), tuple(d), tuple(Vector((1, 0, 0)).cross(d))), bevel=0.0004, segs=1)
+    return g.done(f"engine_pulley_{name}", parent, loc=(BELT_X, y, z))
+
+
+def _hull(points):
+    pts = sorted(set(points))
+    if len(pts) < 3:
+        return pts
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lo, hi = [], []
+    for p in pts:
+        while len(lo) >= 2 and cross(lo[-2], lo[-1], p) <= 0:
+            lo.pop()
+        lo.append(p)
+    for p in reversed(pts):
+        while len(hi) >= 2 and cross(hi[-2], hi[-1], p) <= 0:
+            hi.pop()
+        hi.append(p)
+    return lo[:-1] + hi[:-1]
+
+
+def _belt_path():
+    """(z, y) points around the belt's inside, evenly spaced and slightly smoothed."""
+    samples = []
+    for z, y, r in PULLEYS.values():
+        for k in range(360):
+            a = 2 * math.pi * k / 360
+            samples.append((round(z + r * math.cos(a), 6), round(y + r * math.sin(a), 6)))
+    hull = _hull(samples)
+    # resample evenly
+    seg = [math.dist(hull[i], hull[(i + 1) % len(hull)]) for i in range(len(hull))]
+    total = sum(seg)
+    n = int(total / 0.003)
+    pts, acc, i = [], 0.0, 0
+    for k in range(n):
+        d = total * k / n
+        while acc + seg[i] < d:
+            acc += seg[i]
+            i += 1
+        t = (d - acc) / seg[i]
+        a, b = hull[i], hull[(i + 1) % len(hull)]
+        pts.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+    # smooth a little to round the hull's corners
+    for _ in range(3):
+        pts = [((pts[k - 1][0] + 2 * pts[k][0] + pts[(k + 1) % n][0]) / 4, (pts[k - 1][1] + 2 * pts[k][1] + pts[(k + 1) % n][1]) / 4) for k in range(n)]
+    return pts
+
+
+def build_belt(mats, parent):
+    """Serpentine belt: the convex hull around the four pulleys, ribs on the inside, flat back."""
+    pts = _belt_path()
+    n = len(pts)
+    cz = sum(p[0] for p in pts) / n
+    cy = sum(p[1] for p in pts) / n
+    # profile across the belt: (outward offset, x offset); ribs (2 mm) on the inside, 4.5 mm overall
+    w, ribs = 0.0214, 6
+    prof = [(0.0045, -w / 2), (0.0045, w / 2), (0.0020, w / 2)]
+    for k in range(ribs * 2, -1, -1):
+        x = -w / 2 + w * k / (ribs * 2)
+        prof.append((0.0 if k % 2 else 0.0020, x))
+    prof.append((0.0020, -w / 2))
+    g = Group(mats)
+    bm = g.bm
+    uvl = bm.loops.layers.uv.verify()
+    rings = []
+    for k, (z, y) in enumerate(pts):
+        zn, yn = pts[(k + 1) % n]
+        zp, yp = pts[k - 1]
+        tz, ty = zn - zp, yn - yp
+        ln = math.hypot(tz, ty)
+        nz, ny = ty / ln, -tz / ln
+        if (z - cz) * nz + (y - cy) * ny < 0:
+            nz, ny = -nz, -ny
+        rings.append([bm.verts.new(gw.g2b(BELT_X + xo, y + ny * o, z + nz * o)) for o, xo in prof])
+    mi = g.i("belt")
+    for k in range(n):
+        r0, r1 = rings[k], rings[(k + 1) % n]
+        for j in range(len(prof)):
+            j1 = (j + 1) % len(prof)
+            f = bm.faces.new((r0[j], r0[j1], r1[j1], r1[j]))
+            f.material_index = mi
+            for lp, (u, v) in zip(f.loops, ((j, k), (j1, k), (j1, k + 1), (j, k + 1))):
+                lp[uvl].uv = (u * 0.05, v * 0.003 * 4)
+    return g.done("engine_belt", parent, smooth_angle=60.0)
+
+
+# ---------------------------------------------------------------------------
+# Cooling system
+# ---------------------------------------------------------------------------
+RAD_Z = -1.862          # core center plane
+RAD_X = (-0.52, 0.45)   # core
+RAD_Y = (0.30, 0.64)
+
+
+def build_radiator(mats, parent):
+    g = Group(mats)
+    x0, x1 = RAD_X
+    y0, y1 = RAD_Y
+    box(g, "core", ((x0 + x1) / 2, (y0 + y1) / 2, RAD_Z), (x1 - x0, y1 - y0, 0.026), uv=20.0)
+    for y in (y0 - 0.006, y1 + 0.006):  # side plates
+        box(g, "alu", ((x0 + x1) / 2, y, RAD_Z), (x1 - x0, 0.012, 0.03), bevel=0.002)
+    for s, xa in ((-1, x0), (1, x1)):  # molded black nylon end tanks with crimped header tabs
+        xc = xa + s * 0.032
+        box(g, "black_pp", (xc, (y0 + y1) / 2 + 0.005, RAD_Z), (0.058, y1 - y0 + 0.05, 0.045), bevel=0.012, segs=3)
+        for y in np.linspace(y0 + 0.01, y1 - 0.01, 14):
+            box(g, "alu", (xa + s * 0.003, y, RAD_Z), (0.006, 0.010, 0.050), bevel=0.001)
+        for zz in (-0.012, 0.012):  # molded ribs
+            box(g, "black_pp", (xc, (y0 + y1) / 2, RAD_Z + zz), (0.060, y1 - y0, 0.004), bevel=0.001)
+        box(g, "black_pp", (xc, y1 + 0.03, RAD_Z), (0.03, 0.02, 0.012), bevel=0.003)  # mounting pin pad
+        cyl(g, "rubber", (xc, y1 + 0.04, RAD_Z), (xc, y1 + 0.058, RAD_Z), 0.008, segs=12)
+    # Left tank: upper hose inlet (pointing back) and the 19 mm nipple on top for the valve's radiator hose
+    lx = x0 - 0.032
+    nipple(g, "black_pp", (lx, 0.600, RAD_Z + 0.022), (0, 0, 1), r=0.0165, length=0.045, boss=0.021)
+    nipple(g, "black_pp", (lx, y1 + 0.025, RAD_Z), (0, 1, 0), r=0.0092, length=0.028, boss=0.012)
+    # Right tank: filler neck (cap is its own node), overflow nipple, lower hose outlet
+    rx = x1 + 0.032
+    cyl(g, "black_pp", (rx, y1 + 0.02, RAD_Z + 0.01), (rx, y1 + 0.045, RAD_Z + 0.01), 0.019, segs=24)
+    nipple(g, "black_pp", (rx + 0.015, y1 + 0.035, RAD_Z + 0.01), (1, 0, 0), r=0.0035, length=0.014, boss=0.005)
+    nipple(g, "black_pp", (rx, 0.345, RAD_Z + 0.022), (0, 0, 1), r=0.0165, length=0.04, boss=0.021)
+    # Fan shroud and electric fan behind the core
+    sz = RAD_Z + 0.045
+    fx, fy, fr = 0.07, 0.47, 0.165
+    box(g, "black_pp", (0.07, 0.47, sz), (0.76, 0.33, 0.012), bevel=0.004)
+    lathe(g, "black_pp", (fx, fy, sz), (0, 0, 1), [(fr + 0.01, 0.0), (fr + 0.01, 0.035), (fr + 0.004, 0.04), (fr, 0.0)], segs=48)
+    lathe(g, "iron", (fx, fy, sz + 0.03), (0, 0, 1), [(0.0, 0.0), (0.045, 0.0), (0.048, 0.01), (0.048, 0.07), (0.0, 0.075)], segs=32)
+    for k in range(4):  # motor struts
+        a = math.pi / 4 + k * math.pi / 2
+        p1 = (fx + math.cos(a) * fr, fy + math.sin(a) * fr, sz + 0.035)
+        box(g, "black_pp", ((fx + p1[0]) / 2, (fy + p1[1]) / 2, sz + 0.04), (0.012, 0.008, 0.008),
+            rot=basis_rot((math.cos(a), math.sin(a), 0), (-math.sin(a), math.cos(a), 0), (0, 0, 1)))
+        tube(g, "black_pp", [(fx + math.cos(a) * 0.045, fy + math.sin(a) * 0.045, sz + 0.045), p1], 0.005, segs=6)
+    for k in range(7):  # swept blades
+        a0 = k * 2 * math.pi / 7
+        for j in range(6):
+            rr = 0.05 + 0.105 * j / 5
+            a = a0 + 0.35 * j / 5
+            box(g, "black_pp", (fx + math.cos(a) * rr, fy + math.sin(a) * rr, sz + 0.018), (0.02, 0.05 - 0.004 * j, 0.0025),
+                rot=basis_rot((math.cos(a), math.sin(a), 0), (-math.sin(a) * 0.9, math.cos(a) * 0.9, 0.42), (0, -0.42, 0.9)))
+    tube(g, "loom", spline([(fx - 0.04, fy - 0.05, sz + 0.1), (fx - 0.2, fy - 0.12, sz + 0.12), (-0.42, 0.50, sz + 0.13), (-0.56, 0.58, -1.70)]), 0.006, segs=8, uv=100.0)
+    rad = g.done("radiator", parent)
+    # Cap and drain cock are their own nodes
+    c = Group(mats)
+    lathe(c, "steel", (0, 0, 0), (0, 1, 0), [(0.0, 0.0), (0.024, 0.0), (0.026, 0.004)] + [(0.0275 if k % 2 else 0.026, 0.004 + 0.0018 * k) for k in range(1, 7)]
+          + [(0.022, 0.016), (0.0, 0.018)], segs=40)
+    box(c, "steel", (0, 0.02, 0), (0.036, 0.006, 0.008), bevel=0.002)
+    c.done("radiator_cap", parent, loc=(rx, y1 + 0.045, RAD_Z + 0.01))
+    d = Group(mats)
+    lathe(d, "black_pp", (0, 0, 0), (0, 0, 1), [(0.0, 0.0), (0.009, 0.0), (0.009, 0.012), (0.006, 0.014), (0.006, 0.022), (0.0, 0.022)], segs=16)
+    box(d, "black_pp", (0, 0, 0.024), (0.030, 0.008, 0.006), bevel=0.002)
+    d.done("radiator_drain_cock", parent, loc=(rx, y0 + 0.02, RAD_Z + 0.023))
+    return rad
+
+
+def build_cooling_hoses(mats, parent):
+    """Upper and lower radiator hoses (32 mm, molded), with factory spring clamps at both ends."""
+    up_pts = spline([(-0.552, 0.600, -1.795), (-0.552, 0.603, -1.76), (-0.535, 0.622, -1.70), (-0.49, 0.636, -1.63),
+                     (-0.42, 0.636, -1.565), (-0.37, 0.628, -1.515), (-0.338, 0.625, -1.505)])
+    g = Group(mats)
+    hose(g, "rubber", rel(up_pts, up_pts[-1]), 0.021, droop=0.004)
+    o = Vector(up_pts[-1])
+    spring_clamp(g, "steel", tuple(Vector(up_pts[-1]) - o + Vector((-0.014, 0, 0))), (1, 0, 0), 0.0215)
+    spring_clamp(g, "steel", tuple(Vector(up_pts[0]) - o + Vector((0, 0, 0.016))), (0, 0, 1), 0.0215)
+    g.done("upper_radiator_hose", parent, loc=up_pts[-1])
+    lo_pts = spline([(0.482, 0.345, -1.800), (0.48, 0.34, -1.76), (0.40, 0.30, -1.70), (0.28, 0.29, -1.62), (0.20, 0.30, -1.57)])
+    g = Group(mats)
+    hose(g, "rubber", rel(lo_pts, lo_pts[0]), 0.021, droop=0.003)
+    spring_clamp(g, "steel", (0, 0, 0.016), (0, 0, 1), 0.0215)
+    g.done("lower_radiator_hose", parent, loc=lo_pts[0])
+    # Overflow line from the radiator neck to the reservoir, and the reservoir's breather
+    s = Group(mats)
+    tube(s, "rubber", spline([(RAD_X[1] + 0.061, RAD_Y[1] + 0.035, RAD_Z + 0.01), (0.52, 0.69, -1.86), (0.50, 0.73, -1.81), (0.50, 0.712, -1.778)]), 0.0045, segs=8)
+    return s.done("car_cooling_small_hoses", parent)
+
+
+def build_reservoir(mats, parent):
+    x0, x1, y0, y1, z0, z1 = RES_BOX
+    g = Group(mats)
+    cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+    box(g, "res", (cx, (y0 + y1) / 2, cz), (x1 - x0, y1 - y0, z1 - z0), bevel=0.018, segs=4)
+    box(g, "res", (cx, (y0 + y1) / 2, cz), (x1 - x0 + 0.004, 0.004, z1 - z0 + 0.004), bevel=0.0015)  # molding seam
+    for x in (x0 + 0.03, x1 - 0.03):  # mounting tabs
+        box(g, "res", (x, y0 + 0.02, z1 + 0.008), (0.02, 0.03, 0.016), bevel=0.003)
+    cyl(g, "res", (0.53, y1 - 0.01, -1.778), (0.53, y1 + 0.012, -1.778), 0.022, segs=28)
+    nipple(g, "res", (0.50, y1 - 0.01, -1.778), (0, 1, 0), r=0.0035, length=0.012, boss=0.005)
+    # MIN and MAX: molded ridges and letters on the side facing the driver's side
+    for y, label in ((RES_MIN_Y, "MIN"), (RES_MAX_Y, "MAX")):
+        box(g, "res", (x0 - 0.0006, y, cz + 0.02), (0.0016, 0.0016, 0.05), bevel=0.0005, segs=1)
+        _add_text(g, "res", label, (x0 - 0.0008, y + 0.004, cz - 0.03), 0.011)
+    tank = g.done("coolant_reservoir", parent)
+    # Liquid: origin at the inside bottom so the game can scale it in y
+    lv = Group(mats)
+    ib = y0 + 0.004
+    h = RES_LEVEL_Y - ib
+    box(lv, "coolant", (0, h / 2, 0), (x1 - x0 - 0.012, h, z1 - z0 - 0.012), bevel=0.008, segs=3)
+    lv.done("coolant_reservoir_level", parent, loc=(cx, ib, cz))
+    c = Group(mats)
+    lathe(c, "yellow", (0, 0, 0), (0, 1, 0), [(0.0, 0.0), (0.026, 0.0)] + [(0.028 if k % 2 else 0.026, 0.002 * k) for k in range(1, 9)] + [(0.024, 0.019), (0.0, 0.020)], segs=36)
+    c.done("coolant_reservoir_cap", parent, loc=(0.53, y1 + 0.012, -1.778))
+    return tank
+
+
+def _add_text(g, key, text, pos, size, ex=(0, 0, 1), ey=(0, 1, 0), depth=0.0003):
+    """Letters centered at pos, reading along ex with ey up, raised 2 x depth off the surface they sit on
+    (its outward normal is ex x ey). The default puts molded letters on a part's -x face, reading toward +z."""
+    cu = bpy.data.curves.new("_txt", "FONT")
+    cu.body = text
+    cu.size = size
+    cu.extrude = depth
+    cu.align_x = "CENTER"
+    cu.align_y = "CENTER"
+    cu.resolution_u = 3
+    ob = bpy.data.objects.new("_txt", cu)
+    bpy.context.scene.collection.objects.link(ob)
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    bpy.data.objects.remove(ob)
+    bpy.data.curves.remove(cu)
+    n = Vector(ex).cross(Vector(ey))
+    rot = Matrix((Vector(gw.g2b(*ex)), Vector(gw.g2b(*ey)), Vector(gw.g2b(*n)))).transposed()
+    m = Matrix.Translation(gw.g2b(*pos)) @ rot.to_4x4() @ Matrix.Translation((0, 0, depth))
+    me.transform(m)
+    n0 = len(g.bm.faces)
+    g.bm.from_mesh(me)
+    g.bm.faces.ensure_lookup_table()
+    mi = g.i(key)
+    for f in g.bm.faces[n0:]:
+        f.material_index = mi
+    bpy.data.meshes.remove(me)
+
+
+# ---------------------------------------------------------------------------
+# The stock thermostat valve and its hoses, clamps and bolts
+# ---------------------------------------------------------------------------
+def _worm_clamp(mats, parent, k, c, t, r, screw_angle):
+    """Worm-drive clamp around a hose at c (axis t). The screw is its own child node on its axis."""
+    g = Group(mats)
+    o = Vector(c)
+    band(g, "stainless", (0, 0, 0), t, r - 0.0009, 0.012, 0.0007)
+    tt, u, w = frame_at(c, t)
+    d = u * math.cos(screw_angle) + w * math.sin(screw_angle)        # radial, toward the housing
+    e = tt.cross(d).normalized()                                       # screw axis, tangent to the band
+    hc = d * (r + 0.0045)
+    box(g, "stainless", tuple(hc), (0.014, 0.007, 0.0125), rot=basis_rot(tuple(e), tuple(d), tuple(tt)), bevel=0.0012, segs=1)
+    # The band's perforations, as a slotted strip over the outside
+    for j in range(10):
+        a = screw_angle + 0.5 + j * 0.42
+        p = (u * math.cos(a) + w * math.sin(a)) * (r + 0.0011)
+        box(g, "crack", tuple(p), (0.0012, 0.0002, 0.005), rot=basis_rot(tuple((u * -math.sin(a) + w * math.cos(a))), tuple(u * math.cos(a) + w * math.sin(a)), tuple(tt)), segs=1)
+    clamp = g.done(f"stock_valve_clamp_{k}", parent, loc=tuple(o))
+    s = Group(mats)
+    cyl(s, "stainless", tuple(-e * 0.006), tuple(e * 0.007), 0.0026, segs=10)
+    lathe(s, "stainless", tuple(e * 0.007), tuple(e), [(0.0, 0.0), (0.0055, 0.0), (0.0055, 0.0012), (0.0042, 0.0014), (0.0042, 0.0050), (0.0, 0.0050)], segs=6)
+    box(s, "crack", tuple(e * 0.0121), (0.0012, 0.0084, 0.0008), rot=basis_rot(tuple(d), tuple(e), tuple(tt)), segs=1)
+    screw = s.done(f"stock_valve_clamp_screw_{k}", clamp, loc=tuple(hc))
+    return clamp
+
+
+def build_stock_valve(mats, parent):
+    cx, cy, cz = VALVE_C
+    C = Vector(VALVE_C)
+    valve = gw.empty("stock_valve", VALVE_C, parent)
+    seam = cy + 0.0005
+    # Upper half: dome, the inlet and radiator ports, the part number pad, the crack and its crust
+    t = Group(mats)
+    box(t, "valve_pa", (cx, cy + 0.017, cz), (0.074, 0.034, 0.064), bevel=0.013, segs=4)
+    box(t, "valve_pa", (cx, seam + 0.00115, cz), (0.087, 0.0023, 0.077), bevel=0.0008, segs=1)
+    lathe(t, "valve_pa", (cx, cy + 0.032, cz), (0, 1, 0), [(0.0, 0.0), (0.022, 0.0), (0.020, 0.008), (0.0, 0.010)], segs=28)
+    nipple(t, "valve_pa", (cx + 0.040, cy + 0.004, cz), (1, 0, 0))
+    nipple(t, "valve_pa", (cx, cy + 0.004, cz - 0.035), (0, 0, -1))
+    box(t, "valve_pa", (cx, cy + 0.020, cz - 0.0315), (0.03, 0.012, 0.0015), bevel=0.0005, segs=1)
+    crack = [(cx - 0.044, cy + 0.0035, cz - 0.012), (cx - 0.0425, cy + 0.0042, cz - 0.028), (cx - 0.033, cy + 0.004, cz - 0.0395),
+             (cx - 0.012, cy + 0.0037, cz - 0.0404)]
+    tube(t, "crack", spline(crack, per_m=600), 0.0007, segs=5)
+    rng = np.random.default_rng(5)
+    for k, q in enumerate(spline(crack, per_m=500)):
+        if k % 2:
+            continue
+        p = Vector(q) + Vector((rng.normal(0, 0.0012), -0.001 + rng.normal(0, 0.0008), rng.normal(0, 0.0012)))
+        geom = bmesh.ops.create_icosphere(t.bm, subdivisions=1, radius=0.0008 + rng.random() * 0.0014)
+        bmesh.ops.scale(t.bm, vec=(1.0, 1.0, 0.45), verts=geom["verts"])
+        bmesh.ops.translate(t.bm, vec=gw.g2b(*p), verts=geom["verts"])
+        mi = t.i("crust")
+        for f in {f for v in geom["verts"] for f in v.link_faces}:
+            f.material_index = mi
+    t.done_rel("stock_valve_half_top", valve, C)
+    # Lower half: body, gussets, mounting ears with steel sleeves, the bypass port, the crust run
+    u = Group(mats)
+    box(u, "valve_pa", (cx, cy - 0.017, cz), (0.080, 0.034, 0.070), bevel=0.008, segs=3)
+    box(u, "valve_pa", (cx, seam - 0.00115, cz), (0.087, 0.0023, 0.077), bevel=0.0008, segs=1)
+    for k in range(4):
+        box(u, "valve_pa", (cx + (0.0395 if k < 2 else -0.0395), cy - 0.012, cz + (0.022 if k % 2 else -0.022)), (0.004, 0.026, 0.006), bevel=0.001, segs=1)
+    for sx in (-1, 1):
+        box(u, "valve_pa", (cx + sx * 0.03, cy - 0.031, cz + 0.044), (0.022, 0.007, 0.026), bevel=0.003)
+        cyl(u, "steel", (cx + sx * 0.03, cy - 0.0345, cz + 0.05), (cx + sx * 0.03, cy - 0.0272, cz + 0.05), 0.0058, segs=16)
+    nipple(u, "valve_pa", (cx - 0.040, cy - 0.004, cz), (-1, 0, 0))
+    run = spline([(cx - 0.036, cy + 0.001, cz - 0.0362), (cx - 0.0365, cy - 0.012, cz - 0.0366), (cx - 0.0375, cy - 0.028, cz - 0.0362)], per_m=600)
+    for k in range(len(run) - 1):
+        box(u, "crust", tuple((Vector(run[k]) + Vector(run[k + 1])) / 2), (0.006 - 0.0002 * k, abs(run[k + 1][1] - run[k][1]) + 0.001, 0.0008), segs=1)
+    u.done_rel("stock_valve_half_bottom", valve, C)
+    # Internals along the flow axis (x): flat seam seal, wax element (brass cup) with its pin, return spring, spool
+    sl = Group(mats)
+    for dz in (-0.0325, 0.0325):
+        box(sl, "rubber", (cx, seam, cz + dz), (0.078, 0.0012, 0.006), segs=1)
+    for dx in (-0.0365, 0.0365):
+        box(sl, "rubber", (cx + dx, seam, cz), (0.005, 0.0012, 0.059), segs=1)
+    sl.done_rel("stock_valve_seal", valve, C)
+    co = Group(mats)
+    lathe(co, "valve_core", (cx - 0.030, cy - 0.006, cz), (1, 0, 0),
+          [(0.0, 0.0), (0.0095, 0.0), (0.0110, 0.002), (0.0110, 0.019), (0.0140, 0.020), (0.0140, 0.0235), (0.0055, 0.0245),
+           (0.0040, 0.028), (0.0, 0.028)], segs=28)
+    co.done_rel("stock_valve_core", valve, C)
+    pin_base = (cx - 0.002, cy - 0.006, cz)
+    pn = Group(mats)
+    cyl(pn, "stainless", pin_base, (pin_base[0] + 0.017, pin_base[1], pin_base[2]), 0.0019, segs=12)
+    pn.done_rel("stock_valve_core_pin", valve, Vector(pin_base), loc=tuple(Vector(pin_base) - C))
+    sp = Group(mats)
+    turns, r_coil, x0, x1 = 5.5, 0.0105, cx + 0.000, cx + 0.022
+    helix = [(x0 + (x1 - x0) * k / 160, cy - 0.006 + r_coil * math.cos(turns * 2 * math.pi * k / 160),
+              cz + r_coil * math.sin(turns * 2 * math.pi * k / 160)) for k in range(161)]
+    tube(sp, "valve_spring", helix, 0.0011, segs=6)
+    sp.done_rel("stock_valve_spring", valve, C)
+    so = Group(mats)
+    lathe(so, "valve_pa", (cx + 0.016, cy - 0.006, cz), (1, 0, 0), [(0.0026, 0.0), (0.0135, 0.0), (0.0135, 0.009), (0.0026, 0.009)], segs=24)
+    so.done_rel("stock_valve_spool", valve, C)
+    # Strap bracket: plate under the valve, a strap back and across to a leg bolted to the head's left end
+    b = Group(mats)
+    y = cy - 0.0365
+    box(b, "black_paint", (cx, y, cz + 0.02), (0.085, 0.003, 0.09), bevel=0.001)
+    box(b, "black_paint", (cx - 0.005, y, -1.485), (0.03, 0.003, 0.09), bevel=0.001)
+    box(b, "black_paint", ((cx + -0.296) / 2 - 0.005, y, -1.455), (abs(-0.296 - cx) + 0.02, 0.003, 0.03), bevel=0.001)
+    box(b, "black_paint", (-0.2975, y - 0.033, -1.455), (0.003, 0.066, 0.03), bevel=0.001)
+    for s in (-1, 1):  # captive nuts under the plate for the valve's bolts
+        cyl(b, "steel", (cx + s * 0.03, y - 0.0015, cz + 0.05), (cx + s * 0.03, y - 0.008, cz + 0.05), 0.0068, segs=6)
+    for yy in (y - 0.012, y - 0.052):
+        hexbolt(b, "steel", (-0.3010, yy, -1.455), (-1, 0, 0), af=0.010, h=0.006)
+    b.done("stock_valve_bracket", parent)
+    # Bolts: origin on the axis at the head's top face
+    for k, s in enumerate((-1, 1)):
+        bb = Group(mats)
+        hexbolt(bb, "steel", (0, 0, 0), (0, 1, 0), af=0.010, h=0.0065)
+        cyl(bb, "steel", (0, -0.0065, 0), (0, -0.026, 0), 0.0029, segs=10)
+        bb.done(f"stock_valve_bolt_{k}", parent, loc=(cx + s * 0.03, cy - 0.0272 + 0.0065, cz + 0.05))
+    # Hoses (19 mm ID), each origin at its valve end; worm clamps at the valve, spring clamps at the far ends
+    r = 0.0145
+    hoses = {
+        "inlet": (spline([(cx + 0.046, cy + 0.004, cz), (cx + 0.062, cy + 0.004, cz), (cx + 0.085, cy - 0.006, cz + 0.004),
+                          (cx + 0.085, cy - 0.040, cz + 0.008), (-0.335, 0.68, -1.57), (-0.300, 0.68, -1.57)], per_m=220),
+                  (1, 0, 0), (-0.304, 0.68, -1.57), (-1, 0, 0)),
+        "radiator": (spline([(cx, cy + 0.004, cz - 0.041), (cx, cy + 0.004, cz - 0.060), (cx - 0.025, cy + 0.002, cz - 0.12),
+                             (-0.51, 0.74, -1.78), (-0.545, 0.727, -1.835), (-0.552, 0.700, -1.858), (-0.552, 0.676, -1.862)], per_m=200),
+                     (0, 0, -1), (-0.552, 0.668, RAD_Z), (0, -1, 0)),
+        "bypass": (spline([(cx - 0.046, cy - 0.004, cz), (cx - 0.060, cy - 0.004, cz), (cx - 0.078, cy - 0.025, cz - 0.012),
+                           (-0.51, 0.66, -1.615), (-0.49, 0.60, -1.640), (-0.42, 0.572, -1.645), (-0.30, 0.563, -1.645), (-0.10, 0.56, -1.645),
+                           (0.12, 0.56, -1.645)], per_m=200),
+                   (-1, 0, 0), (0.104, 0.56, -1.645), (1, 0, 0)),
+    }
+    for k, (name, (pts, port_dir, far, far_dir)) in enumerate(hoses.items()):
+        h = Group(mats)
+        o = Vector(pts[0])
+        hose(h, "rubber", rel(pts, pts[0]), r, droop=(0.0, 0.003, 0.006)[k])
+        spring_clamp(h, "steel", tuple(Vector(far) - o), far_dir, r + 0.0005)
+        bite(h, "hose", tuple(Vector(port_dir) * 0.012), port_dir, r, 0.012)
+        ho = h.done(f"stock_valve_hose_{name}", parent, loc=pts[0])
+        cpos = tuple(Vector(pts[0]) + Vector(port_dir) * 0.012)
+        _worm_clamp(mats, parent, k, cpos, port_dir, r + 0.0004, (1.2, 0.6, 2.4)[k])
+    return valve
+
+
+# ---------------------------------------------------------------------------
+# Electrical and the rest
+# ---------------------------------------------------------------------------
+BATT = (-0.600, -0.380, 0.345, 0.565, -1.835, -1.660)
+
+
+def build_battery(mats, parent):
+    x0, x1, y0, y1, z0, z1 = BATT
+    cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+    g = Group(mats)
+    box(g, "batt", (0, (y1 - y0) / 2 - 0.008, 0), (x1 - x0, y1 - y0 - 0.016, z1 - z0), bevel=0.004)
+    box(g, "batt_top", (0, y1 - y0 - 0.008, 0), (x1 - x0 + 0.002, 0.016, z1 - z0 + 0.002), bevel=0.003)
+    for k in range(6):  # vent cap strip and cell caps
+        box(g, "batt_top", (-0.08 + 0.032 * k, y1 - y0 + 0.001, 0.01), (0.024, 0.003, 0.05), bevel=0.001, segs=1)
+    for y in np.linspace(0.03, 0.18, 4):  # molded ribs on the case
+        box(g, "batt", (0, y, -(z1 - z0) / 2 - 0.0012), (x1 - x0 - 0.02, 0.004, 0.003), bevel=0.001, segs=1)
+    top = y1 - y0
+    posts = {"pos": (x1 - cx - 0.03, -(z1 - z0) / 2 + 0.03), "neg": (x0 - cx + 0.03, -(z1 - z0) / 2 + 0.03)}
+    for key, (px, pz) in posts.items():
+        cyl(g, "lead", (px, top, pz), (px, top + 0.018, pz), 0.0085, r2=0.0075, segs=16)
+        box(g, "lead", (px, top + 0.012, pz), (0.032, 0.014, 0.022), bevel=0.003)
+        hexbolt(g, "steel", (px + 0.012, top + 0.012, pz + 0.011), (0, 0, 1), af=0.010, h=0.005)
+    # Cables: red positive with a boot to the fuse box, black negative to the body
+    pos = posts["pos"]
+    box(g, "red", (pos[0], top + 0.016, pos[1]), (0.04, 0.026, 0.03), bevel=0.008)
+    tube(g, "red", spline([(pos[0], top + 0.02, pos[1] - 0.01), (pos[0] + 0.004, top + 0.024, pos[1] + 0.03), (0.0, top + 0.012, 0.09),
+                           (-0.07, top + 0.02, 0.15), (-0.598 - cx, 0.60 - y0, -1.53 - cz)]), 0.008, segs=10)
+    neg = posts["neg"]
+    box(g, "tape", (neg[0], top + 0.016, neg[1]), (0.038, 0.024, 0.028), bevel=0.008)
+    tube(g, "batt", spline([(neg[0], top + 0.02, neg[1]), (neg[0] - 0.02, top + 0.03, neg[1] + 0.03), (x0 - cx - 0.02, top - 0.05, 0.02),
+                            (x0 - cx - 0.035, top - 0.15, 0.06)]), 0.0075, segs=10)
+    # Hold-down bar with J-bolts, and the tray under it
+    box(g, "black_paint", (0, top + 0.004, 0.02), (x1 - x0 + 0.03, 0.006, 0.022), bevel=0.002)
+    for sx in (-1, 1):
+        x = sx * ((x1 - x0) / 2 + 0.012)
+        cyl(g, "steel", (x, top + 0.007, 0.02), (x, -0.01, 0.02), 0.003, segs=8)
+        hexbolt(g, "steel", (x, top + 0.0125, 0.02), (0, 1, 0), af=0.010, h=0.005)
+    box(g, "black_pp", (0, -0.012, 0), (x1 - x0 + 0.04, 0.02, z1 - z0 + 0.04), bevel=0.004)
+    sticker(g, "label_yellow", (0, top + 0.0005, -0.050), (-1, 0, 0), (0, 0, 1), 0.105, 0.030,
+            [("NORTHLINE", 0.0095, 0.004), ("650 CCA    12 VOLT    GROUP 35", 0.0036, -0.0085)])
+    sticker(g, "label_white", (0.0, top + 0.0005, 0.058), (-1, 0, 0), (0, 0, 1), 0.08, 0.028,
+            [("DANGER", 0.0060, 0.0075), ("EXPLOSIVE GASES   SHIELD EYES", 0.0027, -0.0005), ("POISON  CAUSES SEVERE BURNS", 0.0027, -0.0075)],
+            ink_rule=True)
+    return g.done("battery", parent, loc=(cx, y0, cz))
+
+
+def build_misc(mats, parent):
+    g = Group(mats)
+    # Fuse and relay box on the left apron, lid clips and the harness leaving it
+    box(g, "black_pp", (-0.598, 0.635, -1.475), (0.10, 0.09, 0.15), bevel=0.01, segs=3)
+    box(g, "black_pp", (-0.598, 0.684, -1.475), (0.104, 0.012, 0.154), bevel=0.004)
+    for z in (-1.53, -1.42):
+        box(g, "black_pp", (-0.546, 0.672, z), (0.006, 0.016, 0.02), bevel=0.001)
+    # Air box on the right behind the strut tower, its clips, and the accordion duct to the throttle body
+    box(g, "black_pp", (0.53, 0.59, -1.07), (0.21, 0.20, 0.18), bevel=0.02, segs=3)
+    box(g, "black_pp", (0.53, 0.66, -1.07), (0.216, 0.012, 0.186), bevel=0.004)
+    for z in (-1.15, -0.99):
+        box(g, "steel", (0.422, 0.65, z), (0.004, 0.03, 0.012), bevel=0.001)
+    duct = spline([(0.425, 0.63, -1.08), (0.36, 0.665, -1.08), (0.30, 0.67, -1.08), (0.252, 0.66, -1.08)], per_m=400)
+    seg = []
+    dist = 0.0
+    for k, p in enumerate(duct):
+        if k:
+            dist += math.dist(p, duct[k - 1])
+        seg.append(dist)
+    for k in range(len(duct) - 1):
+        r0 = 0.040 + 0.004 * math.cos(seg[k] / 0.012 * 2 * math.pi)
+        r1 = 0.040 + 0.004 * math.cos(seg[k + 1] / 0.012 * 2 * math.pi)
+        cyl(g, "rubber", duct[k], duct[k + 1], r0, r2=r1, segs=24, cap=False)
+    band(g, "steel", duct[-3], (-1, 0, 0), 0.041, 0.012, 0.001)
+    # Washer fluid bottle (front right, low) with a blue cap on its neck; power steering reservoir
+    box(g, "res", (0.585, 0.37, -1.80), (0.14, 0.18, 0.15), bevel=0.02, segs=3)
+    cyl(g, "res", (0.625, 0.44, -1.855), (0.625, 0.66, -1.855), 0.016, segs=16)
+    cyl(g, "blue", (0.625, 0.66, -1.855), (0.625, 0.68, -1.855), 0.021, segs=20)
+    box(g, "washer_fluid", (0.585, 0.335, -1.80), (0.128, 0.11, 0.138), bevel=0.015, segs=2)
+    # A/C: condenser in front of the radiator, bare aluminum lines along the right apron to the firewall,
+    # a low-side service port with a blue cap and a high-side port with a black cap
+    box(g, "core", (-0.02, 0.47, -1.905), (0.98, 0.30, 0.014), uv=24.0)
+    for y in (0.315, 0.625):
+        box(g, "alu", (-0.02, y, -1.905), (0.98, 0.010, 0.018), bevel=0.002)
+    lo = spline([(0.47, 0.55, -1.905), (0.56, 0.55, -1.89), (0.600, 0.58, -1.83), (0.610, 0.66, -1.75), (0.610, 0.680, -1.60),
+                 (0.610, 0.680, -1.43), (0.612, 0.752, -1.30), (0.612, 0.752, -1.22), (0.60, 0.705, -1.10), (0.50, 0.708, -1.03),
+                 (0.38, 0.705, -0.985), (0.38, 0.70, F.BAY_Z[1] - 0.005)])
+    tube(g, "alu", lo, 0.0080, segs=12)
+    hi = [(p[0] - 0.004, p[1] - 0.019, p[2] + 0.002) for p in lo]
+    tube(g, "alu", hi, 0.0055, segs=10)
+    for pts, k, cap in ((lo, int(len(lo) * 0.86), "blue"), (hi, int(len(hi) * 0.40), "black_pp")):
+        c = Vector(pts[k])
+        cyl(g, "alu", tuple(c), tuple(c + Vector((0, 0.022, 0))), 0.0062, segs=12)
+        cyl(g, cap, tuple(c + Vector((0, 0.020, 0))), tuple(c + Vector((0, 0.036, 0))), 0.0085, segs=16)
+    for k in (int(len(lo) * 0.3), int(len(lo) * 0.6)):  # rubber-lined clips holding the lines to the apron
+        c = Vector(lo[k])
+        box(g, "black_pp", (c.x + 0.012, c.y - 0.008, c.z), (0.026, 0.034, 0.012), bevel=0.002)
+    cyl(g, "res", (0.56, 0.66, -1.62), (0.56, 0.735, -1.62), 0.032, segs=24)
+    cyl(g, "yellow", (0.56, 0.735, -1.62), (0.56, 0.752, -1.62), 0.026, segs=24)
+    tube(g, "rubber", spline([(0.56, 0.665, -1.60), (0.48, 0.64, -1.45), (0.36, 0.66, -1.24), (0.30, 0.62, -1.21)]), 0.0085, segs=10)
+    # Wiring loom along the left apron in split corrugated conduit, with tie clips
+    loom = spline([(-0.598, 0.69, -1.41), (-0.63, 0.715, -1.34), (-0.645, 0.724, -1.26), (-0.645, 0.72, -1.14), (-0.60, 0.70, -1.02), (-0.40, 0.75, -1.00), (-0.20, 0.75, -1.02),
+                   (0.0, 0.76, -1.04), (0.15, 0.78, -1.06)])
+    tube(g, "loom", loom, 0.0125, segs=12, uv=100.0)
+    for k in range(1, len(loom) - 1, 28):
+        cyl(g, "black_pp", tuple(Vector(loom[k]) - Vector((0, 0.014, 0))), tuple(Vector(loom[k]) + Vector((0, 0.014, 0))), 0.0140, segs=10, cap=False)
+    # Engine-to-body ground strap
+    tube(g, "copper", spline([(-0.30, 0.66, -1.30), (-0.36, 0.69, -1.29), (-0.44, 0.70, -1.30), (-0.50, 0.70, -1.33)]), 0.004, segs=6)
+    return g.done("car_bay_parts", parent)
+
+
+def sticker(g, bg_key, center, ex, ey, w, h, lines, ink_rule=False, thick=0.0004):
+    """A printed label: a thin sheet of bg_key on a surface (outward normal ex x ey) with lines of text
+    [(text, size, offset along ey)] in ink."""
+    ex, ey = Vector(ex), Vector(ey)
+    n = ex.cross(ey)
+    c = Vector(center) + n * (thick / 2)
+    box(g, bg_key, tuple(c), (w, thick, h), rot=basis_rot(tuple(ex), tuple(n), tuple(ey)), segs=1, uv=8.0)
+    for text, size, off in lines:
+        _add_text(g, "ink", text, tuple(c + n * (thick / 2) + ey * off), size, ex=tuple(ex), ey=tuple(ey), depth=0.00012)
+    # one corner peeling up: a 12 mm flap hinged about ey, lifted about 14 degrees, showing its gray adhesive side
+    q, ang = min(0.012, w * 0.2, h * 0.35), math.radians(14.0)
+    ex2 = ex * math.cos(ang) + n * math.sin(ang)
+    n2 = n * math.cos(ang) - ex * math.sin(ang)
+    fc = c + ex * (w / 2 - q) + ex2 * (q / 2) + ey * (h / 2 - q / 2) + n * (thick * 0.6)
+    box(g, bg_key, tuple(fc), (q, thick, q), rot=basis_rot(tuple(ex2), tuple(n2), tuple(ey)), segs=1, uv=8.0)
+    box(g, "batt_top", tuple(fc - n2 * (thick * 0.6)), (q * 0.96, thick * 0.3, q * 0.96), rot=basis_rot(tuple(ex2), tuple(n2), tuple(ey)), segs=1)
+    if ink_rule:
+        for off in (h / 2 - 0.003, -h / 2 + 0.003):
+            box(g, "ink", tuple(c + n * (thick / 2 + 0.0001) + ey * off), (w - 0.006, 0.0002, 0.0012),
+                rot=basis_rot(tuple(ex), tuple(n), tuple(ey)), segs=1)
+
+
+def _flat_line(g, key, pts, c, ex, ey, n, k, r=0.0005):
+    """A drawn line on a label: (u, v) diagram points scaled by k about the label center c."""
+    q = [tuple(Vector(c) + Vector(ex) * (u * k) + Vector(ey) * (v * k) + Vector(n) * 0.0006) for u, v in pts]
+    tube(g, key, q, r, segs=4)
+
+
+def build_labels(mats, parent):
+    """Stickers a real bay carries: radiator caution, emissions label, belt routing diagram, VIN plate, fuse lid text."""
+    g = Group(mats)
+    top = F.RADIATOR_SUPPORT_TOP_Y
+    bar_z = F.BAY_Z[0] + 0.035
+    # On the tie bar, read from in front of the car (reading toward -x, up toward the cabin)
+    sticker(g, "label_yellow", (0.235, top + 0.0002, bar_z), (-1, 0, 0), (0, 0, 1), 0.10, 0.042,
+            [("CAUTION", 0.0085, 0.010), ("NEVER OPEN RADIATOR CAP", 0.0036, -0.002), ("WHEN ENGINE IS HOT", 0.0036, -0.0085),
+             ("COOLANT UNDER PRESSURE", 0.0030, -0.015)], ink_rule=True)
+    sticker(g, "label_white", (-0.245, top + 0.0002, bar_z), (-1, 0, 0), (0, 0, 1), 0.108, 0.044,
+            [("MERIDIAN AUTO", 0.0060, 0.0140), ("VEHICLE EMISSION CONTROL INFORMATION", 0.0037, 0.0070),
+             ("ENGINE FAMILY WMRXV01.8ACA   1.8L", 0.0034, 0.0010), ("SFI  OBD II  TWC/HO2S(2)  EGR", 0.0034, -0.0048),
+             ("NO ADJUSTMENTS NEEDED", 0.0034, -0.0110)], ink_rule=True)
+    # Belt routing diagram on the right apron, seen from inside the bay
+    c = (F.BAY_HALF_W - 0.004, 0.615, -1.515)
+    ex, ey = (0, 0, 1), (0, 1, 0)
+    n = tuple(Vector(ex).cross(Vector(ey)))
+    sticker(g, "label_white", c, ex, ey, 0.085, 0.070, [("DRIVE BELT ROUTING", 0.0042, 0.029)])
+    cc = Vector(c) + Vector(n) * 0.0004
+    zs = [v[0] for v in PULLEYS.values()]
+    ys = [v[1] for v in PULLEYS.values()]
+    zc, yc = (min(zs) + max(zs)) / 2, (min(ys) + max(ys)) / 2 + 0.03
+    path = _belt_path()
+    _flat_line(g, "ink", [(-(z - zc), y - yc) for z, y in path[::4]] + [(-(path[0][0] - zc), path[0][1] - yc)], cc, ex, ey, n, 0.085)
+    for name, (z, y, r) in PULLEYS.items():
+        ring = [(-(z - zc) + r * math.cos(a), y - yc + r * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 17)]
+        _flat_line(g, "ink", ring, cc, ex, ey, n, 0.085, r=0.0003)
+        lab = {"crank": "CRK", "alternator": "ALT", "water_pump": "W/P", "power_steering": "P/S"}[name]
+        _add_text(g, "ink", lab, tuple(cc + Vector(ex) * (-(z - zc) * 0.085) + Vector(ey) * ((y - yc) * 0.085 + r * 0.085 + 0.0035)
+                                       + Vector(n) * 0.0002), 0.0026, ex=ex, ey=ey, depth=0.0001)
+    # VIN plate riveted to the left apron rail near the cowl, read from the driver's side
+    rail_top = 0.72
+    vc = (-(F.BAY_HALF_W + 0.01), rail_top + 0.0002, -1.06)
+    sticker(g, "label_silver", vc, (0, 0, 1), (1, 0, 0), 0.075, 0.030,
+            [("MERIDIAN AUTO  DETROIT MI", 0.0026, 0.008), ("VIN 1MRAL18E4WK027715", 0.0034, -0.001), ("MADE IN U.S.A.", 0.0024, -0.009)])
+    for dz in (-0.033, 0.033):
+        cyl(g, "steel", (vc[0], rail_top, vc[2] + dz), (vc[0], rail_top + 0.0016, vc[2] + dz), 0.0022, segs=10)
+    # Fuse box lid: molded letters
+    _add_text(g, "black_pp", "FUSE / RELAY", (-0.598, 0.6902, -1.525), 0.009, ex=(-1, 0, 0), ey=(0, 0, 1), depth=0.0004)
+    sticker(g, "label_white", (-0.598, 0.6902, -1.445), (-1, 0, 0), (0, 0, 1), 0.080, 0.046,
+            [("FUSE / RELAY", 0.0040, 0.016), ("40A  30A  30A  20A  15A", 0.0032, 0.007), ("FAN   A/C   FUEL   HORN", 0.0030, -0.001),
+             ("HEAD  10A L  10A R", 0.0030, -0.009), ("USE SPECIFIED FUSES ONLY", 0.0026, -0.017)], ink_rule=True)
+    # Reservoir: molded name above MAX
+    x0, x1, y0, y1, z0, z1 = RES_BOX
+    _add_text(g, "res", "ENGINE COOLANT", (x0 - 0.0008, 0.665, (z0 + z1) / 2), 0.0062, depth=0.0003)
+    return g.done("car_bay_labels", parent)
+
+
+def build_harness(mats, parent):
+    """The engine harness: a corrugated trunk along the back of the head with taped breakouts in several
+    wire colors to the injectors, the coil harness, the alternator, the throttle body and the coolant sensor."""
+    g = Group(mats)
+    trunk = spline([(-0.58, 0.70, -1.44), (-0.50, 0.725, -1.37), (-0.36, 0.735, -1.285), (-0.25, 0.732, -1.255), (0.0, 0.734, -1.255),
+                    (0.22, 0.732, -1.255), (0.262, 0.745, -1.29)])
+    tube(g, "tape", trunk, 0.0115, segs=12, uv=40.0)
+    for k in (18, 60):  # white zip ties with their cut tails
+        c, d = Vector(trunk[k]), (Vector(trunk[k + 1]) - Vector(trunk[k])).normalized()
+        band(g, "label_white", tuple(c), tuple(d), 0.0115, 0.0045, 0.0012, n=20)
+        tt, uu, ww = frame_at(tuple(c), tuple(d))
+        hb = c + ww * 0.0125
+        box(g, "label_white", tuple(hb), (0.006, 0.004, 0.005), bevel=0.0008, segs=1)
+        tube(g, "label_white", [tuple(hb), tuple(hb + ww * 0.012 + uu * 0.004)], 0.0011, segs=4)
+    # Fuel rail with its feed line, and four injectors in the runners with gray connectors
+    cyl(g, "steel", (-0.25, 0.708, -1.232), (0.26, 0.708, -1.232), 0.0085, segs=14)
+    for x in (-0.24, 0.25):
+        hexbolt(g, "steel", (x, 0.719, -1.232), (0, 1, 0), af=0.010, h=0.006)
+    tube(g, "steel", spline([(0.26, 0.708, -1.232), (0.30, 0.70, -1.22), (0.36, 0.66, -1.20), (0.40, 0.58, -1.19), (0.42, 0.45, -1.18)]), 0.004, segs=8)
+    wires = ("wire_green", "wire_white", "wire_yellow", "wire_blue", "wire_red", "wire_brown", "wire_gray")
+    for i, x in enumerate((-0.20, -0.07, 0.06, 0.19)):
+        xi = x + 0.032
+        cyl(g, "black_pp", (xi, 0.668, -1.246), (xi, 0.700, -1.236), 0.0075, segs=12)
+        box(g, "label_white" if i % 2 else "wire_gray", (xi, 0.701, -1.252), (0.020, 0.015, 0.024), bevel=0.002)
+        for j in range(2):  # a twisted pair from the trunk to the connector
+            a = Vector((xi - 0.004 + 0.008 * j, 0.733, -1.255))
+            b = Vector((xi - 0.003 + 0.006 * j, 0.706, -1.258))
+            mid = (a + b) / 2 + Vector((0.006 * (1 if j else -1), 0.012, -0.012))
+            tube(g, wires[(i + j) % 5], spline([tuple(a), tuple(mid), tuple(b)], per_m=900), 0.0017, segs=6)
+    # Breakout to the coil harness on the cover (two wires), taped where it leaves the trunk
+    for j, key in enumerate(("wire_white", "wire_red")):
+        tube(g, key, spline([(-0.25 + 0.003 * j, 0.735, -1.257), (-0.252 + 0.003 * j, 0.758, -1.285), (-0.248, vc_top() + 0.012, -1.33),
+                             (-0.232, vc_top() + 0.020, -1.372)], per_m=600), 0.0017, segs=6)
+    cyl(g, "tape", (-0.252, 0.733, -1.248), (-0.252, 0.733, -1.265), 0.0098, segs=10, cap=False)
+    # Alternator: the B+ cable in a red boot and a two-wire plug, routed over the cover's right end
+    alt = spline([(0.262, 0.745, -1.29), (0.266, 0.792, -1.38), (0.266, 0.775, -1.50), (0.245, 0.715, -1.585), (0.205, 0.672, -1.612)], per_m=500)
+    tube(g, "loom", alt, 0.0062, segs=8, uv=100.0)
+    for j, key in enumerate(("wire_red", "wire_yellow")):
+        tube(g, key, [(p[0] - 0.006 - 0.003 * j, p[1] - 0.003, p[2] + 0.002) for p in alt[-12:]], 0.0018, segs=6)
+    box(g, "red", (0.198, 0.662, -1.612), (0.012, 0.022, 0.018), bevel=0.003)
+    # Throttle body sensor plug
+    box(g, "wire_gray", (0.215, 0.700, -1.112), (0.022, 0.018, 0.012), bevel=0.002)
+    for j, key in enumerate(("wire_blue", "wire_green", "wire_brown")):
+        tube(g, key, spline([(0.228 + 0.003 * j, 0.733, -1.255), (0.232, 0.735, -1.20), (0.222 + 0.003 * j, 0.708, -1.118)], per_m=600), 0.0017, segs=6)
+    # Coolant temperature sensor in the outlet neck, its plug and two wires down from the trunk's left end
+    lathe(g, "brass", (-0.312, 0.650, -1.49), (0, 1, 0), [(0.0, 0.0), (0.009, 0.0), (0.009, 0.008), (0.006, 0.010), (0.006, 0.016), (0.0, 0.016)], segs=6)
+    box(g, "label_white", (-0.312, 0.673, -1.49), (0.018, 0.015, 0.020), bevel=0.002)
+    for j, key in enumerate(("wire_yellow", "wire_brown")):
+        tube(g, key, spline([(-0.298 - 0.003 * j, 0.733, -1.265), (-0.296, 0.729, -1.40), (-0.306, 0.716, -1.452), (-0.312 - 0.002 * j, 0.680, -1.488)],
+                            per_m=600), 0.0017, segs=6)
+    # Ground wire from the head to the firewall, with a ring terminal under a bolt
+    tube(g, "batt", spline([(-0.16, 0.70, -1.27), (-0.14, 0.74, -1.12), (-0.12, 0.76, -1.00), (-0.12, 0.74, F.BAY_Z[1] - 0.008)]), 0.0032, segs=6)
+    hexbolt(g, "steel", (-0.12, 0.74, F.BAY_Z[1] - 0.008), (0, 0, -1), af=0.010, h=0.006)
+    # The coil harness's orange connector where it joins the trunk
+    box(g, "orange", (-0.262, 0.750, -1.300), (0.030, 0.020, 0.024), bevel=0.003)
+    # Branch from the apron loom along the radiator support to the left headlamp and the horn, three colors
+    for j, key in enumerate(("wire_red", "wire_blue", "wire_white")):
+        tube(g, key, spline([(-0.598 + 0.004 * j, 0.66, -1.555), (-0.60, 0.672, -1.65), (-0.585, 0.672, -1.80),
+                             (-0.565 + 0.004 * j, 0.660, -1.905), (-0.48 + 0.006 * j, 0.640, -1.93)], per_m=400), 0.0019, segs=6)
+    box(g, "label_white", (-0.475, 0.638, -1.935), (0.026, 0.020, 0.018), bevel=0.002)
+    return g.done("car_engine_harness", parent)
+
+
+def vc_top():
+    return 0.785
+
+
+# ---------------------------------------------------------------------------
+# Baked grime: ambient occlusion plus where dirt really collects, in vertex colors
+# ---------------------------------------------------------------------------
+def _noise3(p, f):
+    x, y, z = p[:, 0] * f, p[:, 1] * f, p[:, 2] * f
+    n = (np.sin(x * 1.7 + y * 3.1) * np.sin(z * 2.3 - x * 1.3) + np.sin(y * 2.9 + z * 1.1) * np.sin(x * 3.7 + 0.5)
+         + 0.5 * np.sin(x * 6.1 + z * 5.3) * np.sin(y * 7.7))
+    return np.clip(0.5 + n * 0.25, 0, 1)
+
+
+def bake_vertex_colors(root, max_dist=0.14):
+    """Ray-traced ambient occlusion against every mesh in the scene (the car body included), then oil, dust and
+    road grime by location. Written to each bay mesh's 'Col' corner attribute, which its materials multiply.
+    Dark materials carry headroom in their albedo, so a vertex color above 1 / headroom lightens them (dust)."""
+    from mathutils.bvhtree import BVHTree
+
+    dg = bpy.context.evaluated_depsgraph_get()
+    verts, tris, off = [], [], 0
+    for o in bpy.data.objects:
+        if o.type != "MESH":
+            continue
+        eo = o.evaluated_get(dg)
+        me = eo.to_mesh()
+        me.calc_loop_triangles()
+        co = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        M = np.array(o.matrix_world)
+        co = co @ M[:3, :3].T + M[:3, 3]
+        t = np.empty(len(me.loop_triangles) * 3, np.int32)
+        me.loop_triangles.foreach_get("vertices", t)
+        verts.append(co)
+        tris.append(t.reshape(-1, 3) + off)
+        off += len(co)
+        eo.to_mesh_clear()
+    tree = BVHTree.FromPolygons(np.concatenate(verts).tolist(), np.concatenate(tris).tolist(), all_triangles=True)
+    # 40 directions on a sphere (Fibonacci), Blender world coords
+    k = np.arange(40) + 0.5
+    phi = np.arccos(1 - 2 * k / 40)
+    th = math.pi * (1 + 5 ** 0.5) * k
+    dirs = np.stack([np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)], -1)
+    dvec = [Vector(d) for d in dirs]
+    inv_root = np.array(root.matrix_world.inverted())
+    pul = np.array([(BELT_X, y, z, r) for z, y, r in PULLEYS.values()])
+    nverts = 0
+    for o in [c for c in root.children_recursive if c.type == "MESH"]:
+        me = o.data
+        n = len(me.vertices)
+        nverts += n
+        co = np.empty(n * 3, np.float32)
+        me.vertices.foreach_get("co", co)
+        nr = np.empty(n * 3, np.float32)
+        me.vertices.foreach_get("normal", nr)
+        M = np.array(o.matrix_world)
+        cw = co.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
+        nw = nr.reshape(-1, 3) @ np.linalg.inv(M[:3, :3])
+        nw /= np.maximum(np.linalg.norm(nw, axis=1, keepdims=True), 1e-9)
+        cos = nw @ dirs.T
+        ao = np.ones(n, np.float32)
+        for i in range(n):
+            p = Vector(cw[i]) + Vector(nw[i]) * 0.0012
+            acc = tot = 0.0
+            row = cos[i]
+            for j in range(40):
+                c = row[j]
+                if c < 0.12:
+                    continue
+                tot += c
+                hit = tree.ray_cast(p, dvec[j], max_dist)
+                if hit[0] is not None:
+                    acc += c * (1.0 - hit[3] / max_dist) ** 0.7
+            if tot > 0:
+                ao[i] = 1.0 - acc / tot
+        # car-local glTF positions and normals
+        loc = cw @ inv_root[:3, :3].T + inv_root[:3, 3]
+        P = np.stack([loc[:, 0], loc[:, 2], -loc[:, 1]], -1)
+        Nl = nw @ inv_root[:3, :3].T
+        N = np.stack([Nl[:, 0], Nl[:, 2], -Nl[:, 1]], -1)
+        x, y, z = P[:, 0], P[:, 1], P[:, 2]
+        n1, n2 = _noise3(P, 18.0), _noise3(P + 3.1, 60.0)
+        shade = 0.22 + 0.78 * np.clip(ao, 0, 1) ** 1.5
+        # oil film: lower block, pan and transaxle; around the filler cap; a gasket seep under the valve cover
+        lower = ((x > -0.64) & (x < 0.30) & (y > 0.15) & (y < 0.52) & (z > -1.58) & (z < -1.16)).astype(np.float32)
+        oil = lower * (0.35 + 0.45 * n1) * np.clip((0.52 - y) / 0.2, 0.3, 1.0)
+        d_cap = np.hypot(x - 0.13, z + 1.315)
+        oil = np.maximum(oil, np.clip(1.0 - (d_cap - 0.032) / 0.05, 0, 1) * (y > 0.70) * (0.55 + 0.35 * n2))
+        seep = (x > -0.29) & (x < 0.27) & (z > -1.545) & (z < -1.265) & (y > 0.69) & (y < 0.73)
+        oil = np.maximum(oil, seep * (0.25 + 0.5 * n2) * (n1 > 0.4))
+        # belt dust: black rubber dust around the pulleys and on the apron beside them
+        bd = np.zeros(n, np.float32)
+        for px, py, pz, pr in pul:
+            dd = np.hypot(y - py, z - pz)
+            bd = np.maximum(bd, np.clip(1.0 - (dd - pr) / 0.07, 0, 1) * np.clip(1.0 - np.abs(x - px) / 0.12, 0, 1))
+        bd = np.maximum(bd, (x > 0.50) * np.clip(1.0 - np.hypot(y - 0.50, z + 1.42) / 0.25, 0, 1) * 0.6)
+        # road grime low down, and the dark gap between the radiator and the fan
+        road = np.clip((0.34 - y) / 0.14, 0, 1) * (0.5 + 0.5 * n1)
+        gap = ((z > -1.88) & (z < -1.74) & (y < 0.66)).astype(np.float32) * 0.5
+        # dust on surfaces that face up, more where sheltered from hands (the far corners) and less on the valve
+        up = np.clip((N[:, 1] - 0.45) / 0.45, 0, 1)
+        dust = up * (0.35 + 0.65 * n1) * (0.55 + 0.45 * n2)
+        dust *= np.clip(1.0 - np.hypot(x - VALVE_C[0], z - VALVE_C[2]) / 0.10, 0, 1) * -0.6 + 1.0
+        dark = np.clip(1.0 - 0.62 * oil - 0.45 * bd - 0.35 * road - gap, 0.12, 1.0) * shade
+        # per corner: material headroom decides how dust shows
+        nl = len(me.loops)
+        lv = np.empty(nl, np.int32)
+        me.loops.foreach_get("vertex_index", lv)
+        ls = np.empty(len(me.polygons), np.int32)
+        lt = np.empty(len(me.polygons), np.int32)
+        me.polygons.foreach_get("loop_start", ls)
+        me.polygons.foreach_get("loop_total", lt)
+        pm = np.empty(len(me.polygons), np.int32)
+        me.polygons.foreach_get("material_index", pm)
+        head = np.array([HEADROOM.get(s.material.name if s.material else "", 1.0) for s in o.material_slots] or [1.0], np.float32)
+        lh = np.repeat(head[np.clip(pm, 0, len(head) - 1)], lt)
+        d = dust[lv]
+        base = dark[lv] / lh
+        lift = np.where(lh > 1.5, 0.75 * (1.0 - dark[lv] * 0.3), 0.0)          # dust on dark parts
+        dim = np.where(lh > 1.5, 1.0, 0.86)                                        # dust on light parts dulls them
+        tint = np.array([1.0, 0.93, 0.80], np.float32)
+        rgb = (base * (1 - d * (1 - dim)))[:, None] + (d * lift)[:, None] * tint[None, :] * shade[lv][:, None]
+        rgb *= (1 - 0.25 * d)[:, None] * 1.0 + (0.25 * d)[:, None] * tint[None, :]
+        attr = me.color_attributes.get("Col") or me.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
+        rgba = np.ones((nl, 4), np.float32)
+        rgba[:, :3] = np.clip(rgb, 0, 1)
+        attr.data.foreach_set("color", rgba.ravel())
+        me.color_attributes.active_color = attr
+        me.color_attributes.render_color_index = list(me.color_attributes).index(attr)
+    print(f"[engine] baked vertex colors on {nverts} vertices")
+
+
+def build_prop_pivot(mats, parent):
+    """Pivot clip where the hood's prop rod hinges on the radiator support tie bar."""
+    g = Group(mats)
+    x, y, z = F.PROP_ROD_BASE
+    box(g, "black_pp", (0, -0.004, 0), (0.03, 0.008, 0.026), bevel=0.002)
+    for s in (-1, 1):
+        box(g, "black_pp", (s * 0.009, 0.008, 0), (0.004, 0.018, 0.02), bevel=0.0015)
+    cyl(g, "steel", (-0.012, 0.010, 0), (0.012, 0.010, 0), 0.0028, segs=10)
+    return g.done("hood_prop_rod_pivot", parent, loc=(x, y, z))
+
+
+def build_engine_bay(parent):
+    mats = build_materials()
+    root = gw.empty("car_engine_bay", (0, 0, 0), parent)
+    build_structure(mats, root)
+    build_engine(mats, root)
+    for name, (z, y, r) in PULLEYS.items():
+        _pulley(mats, root, name, z, y, r)
+    build_belt(mats, root)
+    build_radiator(mats, root)
+    build_cooling_hoses(mats, root)
+    build_reservoir(mats, root)
+    build_stock_valve(mats, root)
+    build_battery(mats, root)
+    build_misc(mats, root)
+    build_prop_pivot(mats, root)
+    build_harness(mats, root)
+    build_labels(mats, root)
+    missing = [n for n in ENGINE_NODES if n not in bpy.data.objects]
+    assert not missing, f"missing engine nodes: {missing}"
+    if os.environ.get("EPIPHANY_ENGINE_BAKE", "1") == "1":
+        bake_vertex_colors(root)
+
+
+# ---------------------------------------------------------------------------
+# Standalone preview
+# ---------------------------------------------------------------------------
+def _stand_ins():
+    gray = gw.pbr_material("_standin", base=(0.30, 0.32, 0.35), roughness=0.4, metallic=0.3)
+    floor = gw.pbr_material("_floor", base=(0.35, 0.34, 0.32), roughness=0.8)
+    bm = gw.new_bm()
+    for s in (-1, 1):  # fender tops
+        gw.bm_box(bm, (s * 0.76, 0.60, -1.50), (0.20, 0.26, 1.10), mat=0, bevel=0.03)
+    gw.bm_box(bm, (0, 0.40, -2.14), (1.66, 0.34, 0.20), mat=0, bevel=0.05)          # bumper and grille
+    gw.bm_box(bm, (0, 0.90, -0.80), (1.40, 0.06, 0.30), mat=0)                       # cowl / windshield base
+    hz, hy = F.HOOD_HINGE
+    a = math.radians(F.HOOD_OPEN_DEG)
+    L = hz - F.HOOD_FRONT[0]
+    c = (0, hy + math.sin(a) * L / 2, hz - math.cos(a) * L / 2)
+    rot = Matrix.Rotation(-a, 3, "X")
+    gw.bm_box(bm, c, (1.36, 0.012, L), mat=0, rot=rot)
+    gw.bm_box(bm, (0, -0.005, -1.0), (6.0, 0.01, 6.0), mat=1)
+    gw.obj_from_bm("_standins", bm, [gray, floor])
+
+
+if __name__ == "__main__":
+    gw.reset_scene()
+    _stand_ins()                       # first, so the bake sees the fenders and hood as occluders
+    root = gw.empty("_car_root")
+    build_engine_bay(root)
+    tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" and not o.name.startswith("_") for p in o.data.polygons)
+    print(f"[engine] triangles {tris}")
+    lights = [((0.4, 2.5, -1.0), 700, (1.0, 0.95, 0.86), 0.4), ((-1.4, 1.8, -2.6), 220, (1.0, 0.96, 0.9), 0.5)]
+    views = {
+        "bay": ((-0.9, 1.6, -2.7), (0.0, 0.55, -1.45), 24),
+        "valve": ((-0.75, 1.05, -2.05), (-0.43, 0.72, -1.60), 40),
+        "drive": ((0.95, 1.15, -2.15), (0.37, 0.52, -1.42), 30),
+        "labels": ((-0.15, 1.20, -2.30), (-0.25, 0.62, -1.80), 30),
+        "battery": ((-0.49, 0.86, -1.98), (-0.49, 0.565, -1.75), 40),
+        "tiebar": ((0.0, 0.92, -2.12), (0.0, 0.70, -1.915), 40),
+    }
+    only = os.environ.get("EPIPHANY_VIEWS")
+    for name, (cam, look, lens) in views.items():
+        if only and name not in only.split(","):
+            continue
+        gw.preview_render(f"/tmp/claude-1000/car_engine_{name}.png", cam, look, lights, lens=lens, size=(960, 640), samples=28)

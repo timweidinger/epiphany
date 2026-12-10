@@ -69,8 +69,9 @@ async function checkWorld(step, want) {
   expect(p.invariants.length === 0, step, "invariants broken: " + p.invariants.join(" | "));
   expect(s.benchValve === e.benchValve, step, "bench valve drawn=" + s.benchValve + " state=" + e.benchValve);
   expect(s.dynoValve === e.dynoValve, step, "dyno valve drawn=" + s.dynoValve + " state=" + e.dynoValve);
-  expect(s.shipBox === (e.shipBox !== "gone" && e.shipBox !== "none"), step, "ship box drawn=" + s.shipBox + " state=" + e.shipBox);
-  expect(s.shipLid === (e.shipBox !== "gone" && e.shipBox !== "none"), step, "ship lid drawn=" + s.shipLid + " state=" + e.shipBox);
+  expect(s.shipBox === (e.shipBox === "open" || e.shipBox === "sealed"), step, "ship box drawn=" + s.shipBox + " state=" + e.shipBox);
+  expect(s.shipLid === (e.shipBox === "open" || e.shipBox === "sealed"), step, "ship lid drawn=" + s.shipLid + " state=" + e.shipBox);
+  expect(s.shelfShipBox === null || s.shelfShipBox === (e.shipBox === "shelf"), step, "shelf box drawn=" + s.shelfShipBox + " state=" + e.shipBox);
   expect(s.lidClosed === (e.shipBox === "sealed"), step, "lid closed=" + s.lidClosed + " state=" + e.shipBox);
   expect(s.shipTape === (e.shipBox === "sealed"), step, "tape drawn=" + s.shipTape + " state=" + e.shipBox);
   expect(s.courierReceipt === e.courierReceipt, step, "receipt drawn=" + s.courierReceipt + " state=" + e.courierReceipt);

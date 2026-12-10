@@ -41,9 +41,9 @@ test("The prologue is off by default, and a prologue save then starts the story 
 test("Friday at the plant: each scene in order, in its space, with its word and time, saved at every step", () => {
   withPrologue(() => {
     let s = sound(start(), "start");
-    assert.equal(world.getClock(s).label, "Friday | 7:20 AM");
+    assert.equal(world.getClock(s).label, "Friday | 5:41 AM");
     assert.equal(world.getClock(s).dateLabel, "October 17");
-    assert.equal(world.getLighting(s).daylight < 0.5, true, "the lot is in dawn light");
+    assert.equal(world.getLighting(s).daylight, 0, "the lot is pre-dawn dark");
     const seen = [];
     for (const ph of sim.PROLOGUE_PHASES.slice(0, -1)) {
       const view = world.getPrologueView(s);
@@ -51,46 +51,43 @@ test("Friday at the plant: each scene in order, in its space, with its word and 
       s = sound(advance(s, ph.id), ph.id);
     }
     assert.deepEqual(seen, [
-      "lot plant_lot Enter 7:20 AM",
-      "clock_in plant_floor Clock 7:24 AM",
-      "press plant_floor Load 7:30 AM",
-      "office plant_floor Report 10:40 AM",
-      "locker plant_floor Pack 10:55 AM",
-      "walk_out plant_lot Leave 11:05 AM",
-      "drive car Drive 11:10 AM",
-      "home garage Unload 11:45 AM"
+      "lot plant_lot Enter 5:41 AM",
+      "clock_in plant_entrance Clock 5:46 AM",
+      "press plant_floor Work 6:00 AM",
+      "follow plant_floor Follow 9:18 AM",
+      "take_envelope plant_floor Take 9:22 AM",
+      "return_badge plant_floor Return 9:30 AM",
+      "walk_out plant_entrance Leave 9:31 AM"
     ]);
-    assert.equal(world.getPrologueView(s).phase, "sleep");
-    assert.equal(world.getClock(s).label, "Friday | 10:30 PM");
-    assert.equal(s.prologue.flags.overheated, true, "the drive home overheated the car");
-    const w = world.getGarageWorld(s, null);
-    assert.equal(w.parts[1], "not_arrived", "the Friday garage has no machined parts");
-    assert.equal(w.shipBox, "none");
+    assert.equal(world.getPrologueView(s).phase, "drive");
+    assert.equal(world.getClock(s).label, "Friday | 9:45 AM");
+    assert.equal(world.getLighting(s).daylight, 1, "the drive home is in daylight");
+    assert.equal(world.getHudModel(s).objective.word, "Drive");
   });
 });
 
-test("Scenes cannot be skipped, the garage cannot be used, and the day ends only at bedtime", () => {
+test("Scenes cannot be skipped, the garage cannot be used, and the day cannot be slept away", () => {
   withPrologue(() => {
-    let s = start();
+    const s = start();
     assert.equal(sim.prologueAdvance(s, "press").ok, false, "the press comes after clocking in");
     assert.equal(sim.installPart(s, 1, 12.0).ok, false);
     assert.equal(sim.advanceTime(s, 1).ok, false);
-    assert.equal(sim.sleepAndWake(s).ok, false, "no bed at the plant");
+    assert.equal(sim.sleepAndWake(s).ok, false);
     assert.equal(sim.startPrologue(s).ok, false, "the prologue cannot restart over progress");
   });
 });
 
-test("Going to bed Friday hands off to the discovery's Saturday opening", () => {
+test("The drive home cuts straight to the discovery's Saturday opening, with the car overheated", () => {
   withPrologue(() => {
     let s = start();
     for (const ph of sim.PROLOGUE_PHASES.slice(0, -1)) s = advance(s, ph.id);
-    const r = sim.sleepAndWake(s);
+    const r = sim.prologueAdvance(s, "drive");
     assert.ok(r.ok && r.handedOff);
     s = sound(r.state, "handed off");
     assert.equal(s.phase, "discovery");
     assert.equal(s.day, 1);
     assert.equal(world.getClock(s).label, "Saturday | 8:10 AM");
-    assert.equal(s.cash, 2400, "the prologue spends nothing");
+    assert.equal(s.cash, 2400, "the final check is the discovery's starting cash; the prologue spends nothing");
     assert.deepEqual(s.prologue, { version: 1, phase: "done", flags: { overheated: true } });
     assert.equal(world.getPrologueView(s).active, false);
   });
@@ -104,12 +101,12 @@ test("A prologue save resumes at the start of its scene's space, and damaged one
     const resumed = sim.loadState(JSON.stringify(raw));
     assert.deepEqual(resumed.repairs, []);
     assert.equal(resumed.state.player, undefined, "the saved position is dropped: the scene's spawn is used");
-    assert.equal(world.getPrologueView(resumed.state).space, "plant_floor");
+    assert.equal(world.getPrologueView(resumed.state).space, "plant_floor", "the press scene starts on the plant floor");
 
     const broken = Object.assign({}, raw, { day: 4, clockMin: 1200, prologue: { phase: "nowhere" } });
     const fixed = sim.loadState(JSON.stringify(broken));
     assert.equal(fixed.state.prologue.phase, "lot");
-    assert.equal(world.getClock(fixed.state).label, "Friday | 7:20 AM");
+    assert.equal(world.getClock(fixed.state).label, "Friday | 5:41 AM");
     assert.deepEqual(world.checkInvariants(fixed.state), []);
 
     const day0 = JSON.parse(sim.serializeState(sim.createInitialState()));
