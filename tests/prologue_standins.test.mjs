@@ -43,6 +43,22 @@ test("Every prologue space mounts with walkable collision, a standable spawn, an
   }
 });
 
+test("A stand-in owns the scene while mounted, like plant_3d's mount, and gives it back on dispose", () => {
+  const scene = new Obj();
+  const garage = new Obj(), camera = new Obj(), alreadyHidden = new Obj();
+  garage.visible = true; camera.visible = true; alreadyHidden.visible = false;
+  [garage, camera, alreadyHidden].forEach((o) => scene.add(o));
+  const m = S.mount("plant_floor", { THREE, scene, camera });
+  assert.equal(garage.visible, false, "the garage is hidden while the plant is mounted");
+  assert.equal(camera.visible, true);
+  assert.equal(m.root.name, "plant_floor");
+  assert.deepEqual(m.toWorld(1, 2), { x: S.SPACES.plant_floor.origin[0] + 1, z: S.SPACES.plant_floor.origin[1] + 2 });
+  m.dispose();
+  m.dispose();
+  assert.equal(garage.visible, true, "dispose shows the garage again");
+  assert.equal(alreadyHidden.visible, false, "what was hidden before stays hidden");
+});
+
 test("The stand-ins carry every anchor the prologue's triggers use", () => {
   const scene = new Obj();
   const names = Object.keys(S.SPACES).flatMap((id) => Object.keys(S.mount(id, { THREE, scene }).nodes));
