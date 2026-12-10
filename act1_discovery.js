@@ -26,7 +26,7 @@
     reservoir: [-0.89, 0.70, -1.125], reservoirTop: 0.795,
     hoseClip: [-1.575, 0.818, -1.4],
     valve: [-1.645, 0.822, -1.24],
-    lean: { pos: [-1.2, 1.06, -1.1], look: [-1.6, 0.83, -1.37] },
+    lean: { pos: [-1.36, 1.02, -1.2], look: [-1.585, 0.84, -1.385] },
     clock: [0.74, 2.34, -3.13],
     lightSwitch: [3.39, 1.3, -0.38],
     door: { z: 3.087, y0: 0.0, lift: 2.08, clipY: 2.32, handle: [0.5, 0.42, 3.06] },
@@ -536,7 +536,7 @@
 
     // ----- The drip: a drop swells on the splash shield, falls, lands and spreads -----
     const coolantMat = own(new THREE.MeshPhysicalMaterial({ color: 0x86c43c, roughness: 0.05, transmission: 0, clearcoat: 1, emissive: 0x2c4a10, emissiveIntensity: 0.35 }));
-    const drop = mesh(new THREE.SphereGeometry(0.0042, 12, 10), coolantMat);
+    const drop = mesh(new THREE.SphereGeometry(0.006, 12, 10), coolantMat);
     drop.castShadow = false;
     const dripState = { phase: "swell", t: 0, y: P.drip[1], vy: 0, period: 3.6, landed: 0 };
     const splashes = [];
@@ -569,7 +569,7 @@
         const k = Math.min(1, d.t / d.period);
         const sc = 0.25 + 0.75 * k;
         drop.scale.set(sc, sc * (1 + 0.5 * k), sc);
-        drop.position.set(P.drip[0], P.drip[1] - 0.0042 * sc * (1 + 0.5 * k), P.drip[2]);
+        drop.position.set(P.drip[0], P.drip[1] - 0.006 * sc * (1 + 0.5 * k), P.drip[2]);
         if (k >= 1) { d.phase = "fall"; d.y = drop.position.y; d.vy = 0; }
       } else {
         d.vy -= 9.81 * dt; d.y += d.vy * dt;
@@ -675,6 +675,7 @@
       const lab = mesh(new THREE.PlaneGeometry(0.15, 0.11), mat({ map: labelTex("#0d5c33", "#ffffff", ["NORTHLINE", "50/50 COOLANT", "Ready to use. Do not add water."], "#e0b020"), roughness: 0.55 }), jug);
       lab.position.set(0, 0.095, 0.0585); lab.castShadow = false;
       jug.userData.cap = cap; jug.userData.capHome = cap.position.clone(); jug.userData.neck = 0.27; jug.userData.neckX = -0.035;
+      jug.children.forEach(function (c) { c.position.x = -c.position.x; }); jug.userData.capHome.x = 0.035; jug.userData.neckX = 0.035;
     })();
     jug.position.copy(V(P.jugRest)); jug.rotation.y = -0.4;
     setRest("jug", jug.position, jug.quaternion);
@@ -1068,7 +1069,7 @@
       // The dye runs down from the valve's seam. Each blob is laid on whatever surface is really there.
       const rc = new THREE.Raycaster();
       const from = V(P.valve), to = V(P.drip);
-      const n = 16;
+      const n = 40;
       for (let i = 1; i <= n; i++) {
         const k = i / n;
         const x = from.x + (to.x - from.x) * k + Math.sin(k * 9) * 0.025;
@@ -1080,8 +1081,8 @@
         const h = hits[0];
         const nrm = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
         const q = new THREE.Mesh(own(new THREE.PlaneGeometry(1, 1)), trailMat);
-        const sz = 0.022 + ((i * 37) % 10) * 0.0022;
-        q.scale.set(sz * 0.7, sz * 1.6, 1);
+        const sz = 0.02 + ((i * 37) % 10) * 0.0016;
+        q.scale.set(sz * 0.8, sz * 2.2, 1);
         q.position.copy(h.point).addScaledVector(nrm, 0.0015);
         q.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), nrm);
         group.add(q);
@@ -1212,16 +1213,16 @@
       pour = { who: who, phase: "cap" };
       const p0 = obj.position.clone(), q0 = obj.quaternion.clone();
       const neck = new THREE.Vector3(P.reservoir[0], P.reservoirTop + 0.02, P.reservoir[2]);
-      const tilt = isDye ? 2.15 : 1.75;
+      const tilt = isDye ? -2.15 : -1.75;
       const len = isDye ? 0.125 : 0.285;
-      const hover = neck.clone().add(new THREE.Vector3(0.02 + Math.sin(tilt) * len, 0.04 + Math.max(0, -Math.cos(tilt)) * len, 0));
+      const hover = neck.clone().add(new THREE.Vector3(-0.02 + Math.sin(tilt) * len, 0.04 + Math.max(0, -Math.cos(tilt)) * len, 0));
       const tiltQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, tilt));
-      const upQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0.15));
+      const upQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -0.15));
       const cap = obj.userData.cap;
       const capAside = new THREE.Vector3(0.05, obj.userData.neck - 0.1, 0.06);
       const doPour = function () {
         // Bring the bottle over the neck, unscrew its cap, tip it, pour, right it, cap it.
-        tween(0.6, function (k) { const e = ease(k); obj.position.lerpVectors(p0, hover.clone().add(new THREE.Vector3(0.06, 0.05, 0)), e); obj.quaternion.slerpQuaternions(q0, upQ, e); }, function () {
+        tween(0.6, function (k) { const e = ease(k); obj.position.lerpVectors(p0, hover.clone().add(new THREE.Vector3(-0.06, 0.05, 0)), e); obj.quaternion.slerpQuaternions(q0, upQ, e); }, function () {
           for (let i = 0; i < 5; i++) burst(0.03, 0.05, "bandpass", 2600, 4, i * 0.09);
           tween(0.5, function (k) { cap.rotation.y = k * 9; cap.position.y = obj.userData.capHome.y + k * 0.012; }, function () {
             tween(0.3, function (k) { cap.position.lerpVectors(obj.userData.capHome.clone().setY(obj.userData.capHome.y + 0.012), capAside, ease(k)); cap.visible = k < 0.98; }, function () {
@@ -1233,7 +1234,7 @@
                   tmpV.set(obj.userData.neckX || 0, obj.userData.neck + 0.012, 0).applyMatrix4(obj.matrixWorld);
                   const surf = level.position.y + 0.1 * level.scale.y;
                   const edge = Math.min(1, k * 8, (1 - k) * 8 + 0.02);
-                  setStream(tmpV, surf, (isDye ? 0.7 : 2.1) * edge, now);
+                  setStream(tmpV, surf, (isDye ? 1.5 : 3.2) * edge, now);
                   streamMat.color.setHex(isDye ? 0xd8ff3a : 0x8fd23a);
                   if (isDye) { dyeMix = d0 + (1 - d0) * ease(k); levelK = l0 + 0.04 * k; } else { levelK = l0 + (0.92 - l0) * k; }
                   applyLevel();
@@ -1296,7 +1297,7 @@
       enterStation(STATION_LEAN);
       const p0 = thermo.position.clone(), q0 = thermo.quaternion.clone();
       const p1 = V(P.hoseClip).add(new THREE.Vector3(0, 0.03, 0));
-      const q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.95, 1.15, 0));
+      const q1 = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), V(P.lean.pos).sub(p1).normalize());
       tween(0.55, function (k) { const e = ease(k); thermo.position.lerpVectors(p0, p1, e); thermo.quaternion.slerpQuaternions(q0, q1, e); }, function () {
         burst(0.04, 0.09, "bandpass", 2200, 3);
         thermoClipped = true;
