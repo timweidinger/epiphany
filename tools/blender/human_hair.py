@@ -669,6 +669,7 @@ class HeadFit:
         men_i = pog_i
         while men_i < len(sm) - 1 and sm[men_i] > sm[pog_i] - 0.022:
             men_i += 1
+        men_i = min(men_i, pog_i + 16)   # a forward collar or neck must not drag the chin down
         self.chin_z = float(zs[men_i])
         self.chin_fwd = float(sm[pog_i])
         e2c = self.eye_z - self.chin_z
@@ -1590,7 +1591,7 @@ GROOMS = {
     "investor_exec_f": dict(
         groom=_groom_bob, hl=dict(f0=0.50, rec=0.0, tp=0.24, sb=-0.2, nape=-0.56, soft=0.06),
         hair=dict(base_srgb=(0.27, 0.15, 0.09), tip_srgb=(0.40, 0.25, 0.15)),
-        brows=dict(thick=0.55, length=1.0, arch=0.0045, density=0.55, tail_drop=0.003), brow_srgb=(0.2, 0.12, 0.08),
+        brows=dict(thick=0.6, length=1.0, arch=0.0045, density=0.85, tail_drop=0.003), brow_srgb=(0.2, 0.12, 0.08),
         lashes=dict(length=1.1, density=1.0), lash_srgb=(0.05, 0.04, 0.04)),
 }
 
