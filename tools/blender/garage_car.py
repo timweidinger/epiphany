@@ -339,6 +339,8 @@ def build_grille(bm, mats, root):
         xx = x0 + (x1 - x0) * k / nd
         gw.bm_box(sl, (xx, (z0 + z1) / 2, front + 0.034), (0.004, (z1 - z0) * 0.78, 0.03))
     gw.bm_box(sl, (0.0, (z0 + z1) / 2, front + 0.034), (x1 - x0 - 0.04, 0.004, 0.03))
+    # The insert's molded top cap, seen from above with the hood up
+    gw.bm_box(sl, (0.0, (z0 + z1) / 2 + (z1 - z0) * 0.39 + 0.002, front + 0.030), (x1 - x0 - 0.02, 0.004, 0.046))
     # A bright strip along the top bar
     gw.bm_box(sl, (0.0, z0 + (z1 - z0) * 0.86 + 0.0047, front + 0.010), (x1 - x0 - 0.03, 0.0016, 0.010), mat=1)
     gw.obj_from_bm("car_grille_slats", sl, [mats["trim"], mats["chrome"]], parent=root)
