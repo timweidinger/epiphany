@@ -39,6 +39,10 @@ if [ -d assets/act2_plates ]; then
   mkdir -p dist/assets/act2_plates
   cp assets/act2_plates/*.jpg dist/assets/act2_plates/
 fi
+if [ -d assets/ibl ]; then
+  mkdir -p dist/assets/ibl
+  cp assets/ibl/ibl_*.webp dist/assets/ibl/
+fi
 [ -d public ] && cp -r public/. dist/
 [ -f org_hiring.js ] && cp org_hiring.js dist/org_hiring.js
 [ -f plants_network.js ] && cp plants_network.js dist/plants_network.js
