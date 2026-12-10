@@ -45,10 +45,10 @@ def audition(char_id, char, cand, casting, out_dir, key, force):
         data = g.api_post(
             f"/text-to-speech/{cand['voice_id']}?output_format=pcm_44100",
             {
-                "text": char["line"],
-                "model_id": casting["model"],
-                "voice_settings": casting["settings"],
-                "seed": int(casting.get("seed", 42)),
+                "text": char.get("direction", "") + char["line"],
+                "model_id": char.get("model", casting["model"]),
+                "voice_settings": char.get("settings", casting["settings"]),
+                "seed": int(char.get("seed", casting.get("seed", 42))),
                 "apply_text_normalization": "auto",
             },
             accept="audio/pcm",

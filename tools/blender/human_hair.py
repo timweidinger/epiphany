@@ -418,13 +418,13 @@ def _atlas_images():
     color, normal, data = bake_atlas()
     os.makedirs(CACHE_DIR, exist_ok=True)
     c8 = np.clip(np.round(color * 255.0), 0, 255).astype(np.uint8)
-    c8[:, :, :3] = (c8[:, :, :3] // 8) * 8 + 4
+    c8[:, :, :3] = (c8[:, :, :3] // 16) * 16 + 8
     c8[:, :, 3] = np.where(c8[:, :, 3] < 10, 0, np.minimum(255, (c8[:, :, 3].astype(np.int32) + 8) // 17 * 17)).astype(np.uint8)
     png = os.path.join(CACHE_DIR, "tex_hair_atlas_color.png")
     _write_png(png, c8)
     img_c = _load_packed("tex_hair_atlas_color", png, "sRGB")
     img_n = _save_jpeg("tex_hair_atlas_normal", _half(normal), 60)
-    img_d = _save_jpeg("tex_hair_atlas_data", _half(data), 50)
+    img_d = _save_jpeg("tex_hair_atlas_data", _half(data), 38)
     return img_c, img_n, img_d
 
 
@@ -1213,7 +1213,7 @@ def build_brows(fit, mesh, rng, pal, *, thick=1.0, length=1.0, arch=0.003, dz=0.
                 taper = _smoothstep(-0.02, 0.16, u) * (1.0 - 0.55 * _smoothstep(0.62, 1.0, u))
                 ln = (0.0105 + 0.004 * bushy) * thick * (0.75 + 0.25 * taper) * rng.uniform(0.9, 1.12)
                 surface_patch(fit, mesh, rng, hit[0], direction, pal.card(rng), length=ln, width=0.0074, tile="brow",
-                              off=(0.0008, 0.0013 + 0.0012 * bushy), rows=3, cols=2, ao=(0.9, 1.0),
+                              off=(0.0008, 0.0013 + 0.0012 * bushy), rows=2, cols=2, ao=(0.9, 1.0),
                               alpha=float(np.clip(density * (0.45 + 0.55 * taper), 0.0, 1.0)), tag="brow")
 
 
@@ -1268,7 +1268,7 @@ def build_lashes(fit, mesh, rng, pal, *, length=1.0, density=1.0, lower=True):
             col = np.empty((2, len(sel), 4)); col[:, :, :3] = pal.base; col[:, :, 3] = 0.8 * density
             mesh.add_grid(P, N, np.tile(uv, (2, len(sel), 1)), np.array([0.0, 1.0]), rng.random(), col, "lash")
         for upper in ((True, False) if lower else (True,)):
-            step = 2 if upper else 3
+            step = 3 if upper else 4
             for ci in range(1, len(cols) - 1, step):
                 x, lo, hi = cols[ci]
                 z, y_eye = hi if upper else lo
@@ -1366,14 +1366,14 @@ def build_beard(fit, mesh, rng, pal, *, parts, kind="stubble", sb=-0.12, cheek=0
                           off=(0.0011, 0.0015), rows=3, cols=3, ao=(0.95, 1.0), alpha=0.9 * density, alpha_edge=alpha_edge, tag="beard")
         return
     # Short beard: a dense conforming coat, then lifted tufts for depth and a soft silhouette.
-    pick = poisson_pick(P, 0.0135 * fit.k, rng, weight=rho)
+    pick = poisson_pick(P, 0.0155 * fit.k, rng, weight=rho)
     for i in pick:
         surface_patch(fit, mesh, rng, P[i], direction(i), pal.card(rng), length=0.036, width=0.027, tile="fur",
                       off=(0.0012, 0.0012 + length * 0.35), rows=3, cols=3, ao=(0.62, 0.9), alpha=density, alpha_edge=alpha_edge, tag="beard")
     m2 = (rho > 0.55) & (P[:, 2] < fit.mouth_z)
     idx = np.where(m2)[0]
     if len(idx):
-        pick = idx[poisson_pick(P[idx], 0.0125 * fit.k, rng)]
+        pick = idx[poisson_pick(P[idx], 0.016 * fit.k, rng)]
         for i in pick:
             dvec = direction(i)
             grow_card(fit, mesh, rng, P[i], N[i], (lambda q, nq, _d=dvec: _proj(_d, nq)), pal.card(rng), length=length * rng.uniform(1.1, 1.7),
@@ -1386,23 +1386,21 @@ def build_beard(fit, mesh, rng, pal, *, parts, kind="stubble", sb=-0.12, cheek=0
 # ---------------------------------------------------------------------------
 def _groom_cap_short(fit, mesh, rng, pal, hl):
     """worker_machinist: short straight black hair, tapered at the sides and nape, under a cap."""
-    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=8.0, d_psi=9.0, offset=0.0017, shade=0.7, inset=0.0, alpha_fn=lambda P: np.full(len(P), 0.92))
-    scalp_cap(fit, mesh, rng, hl, pal, mode="tile", tile="fur", offset=0.0026, shade=0.8, d_theta=10.0, d_psi=11.0)
+    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=9.0, d_psi=10.0, offset=0.0017, shade=0.7, inset=0.0, alpha_fn=lambda P: np.full(len(P), 0.92))
+    scalp_cap(fit, mesh, rng, hl, pal, mode="tile", tile="fur", offset=0.0026, shade=0.8, d_theta=12.0, d_psi=13.0)
     roots = scalp_roots(fit, rng, hl)
     down = flow_vec(fit, fwd=-0.25, up=-1.0)
-    card_layer(fit, mesh, rng, roots, pal, down, radius=0.0105, length=(0.014, 0.021), width=(0.015, 0.02), len_rho=0.65,
+    card_layer(fit, mesh, rng, roots, pal, down, radius=0.012, length=(0.014, 0.021), width=(0.015, 0.02), len_rho=0.65,
                tiles=(("dense", 0.5), ("clumpy", 0.5)), jitter=9.0, nseg=2, lift=0.12, off=(0.0008, 0.0032), hug=0.9)
-    card_layer(fit, mesh, rng, roots, pal, down, radius=0.016, length=(0.010, 0.016), width=(0.011, 0.014), len_rho=0.6,
-               tiles=(("wispy", 1.0),), jitter=16.0, nseg=2, lift=0.3, off=(0.001, 0.0055), hug=0.6)
 
 
 def _groom_messy(fit, mesh, rng, pal, hl):
     """worker_machinist_young: messy medium-length wavy cut, dirty blond."""
-    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=8.0, d_psi=9.0, offset=0.002, shade=0.6)
+    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=9.0, d_psi=10.0, offset=0.002, shade=0.6)
     roots = scalp_roots(fit, rng, hl)
     sweep = flow_mix(flow_whorl(fit, swirl=0.5, down=0.5), flow_vec(fit, fwd=0.9, up=-0.2, lat=0.5), lambda p: _smoothstep(0.0, 0.08, (p[1] - fit.ear_y) * fit.fy))
     side_len = lambda r, i: 0.5 + 0.5 * float(_smoothstep(0.15, 0.55, r["zn"][i]))
-    card_layer(fit, mesh, rng, roots, pal, sweep, radius=0.0155, length=(0.038, 0.052), width=(0.022, 0.029), len_rho=0.55,
+    card_layer(fit, mesh, rng, roots, pal, sweep, radius=0.0165, length=(0.038, 0.052), width=(0.023, 0.03), len_rho=0.55,
                length_fn=side_len, tiles=(("dense", 0.55), ("clumpy", 0.45)), jitter=12.0, nseg=3, lift=0.14, off=(0.0012, 0.006),
                hug=0.9, wave=(0.0015, 1.3))
     card_layer(fit, mesh, rng, roots, pal, sweep, radius=0.0145, where=lambda r: r["zn"] > 0.42, length=(0.042, 0.062), width=(0.018, 0.024),
@@ -1412,18 +1410,13 @@ def _groom_messy(fit, mesh, rng, pal, hl):
                where=lambda r: (r["a"] < 62) & (r["d"] < 0.14), length=(0.026, 0.040), width=(0.012, 0.017), len_rho=0.4,
                tiles=(("clumpy", 0.5), ("wispy", 0.5)), jitter=26.0, nseg=3, lift=0.62, off=(0.0008, 0.012), hug=0.3, gravity=0.55,
                wave=(0.003, 1.2), twist=0.3)
-    card_layer(fit, mesh, rng, roots, pal, sweep, radius=0.026, length=(0.035, 0.055), width=(0.016, 0.02), tiles=(("fly", 1.0),), jitter=60.0,
-               nseg=3, lift=0.7, off=(0.002, 0.03), hug=0.0, gravity=0.3, wave=(0.006, 1.2), twist=0.6, len_rho=0.3)
 
 
 def _groom_fade_coils(fit, mesh, rng, pal, hl):
     """worker_mechanic: tight fade at the sides and nape, short coils on top."""
     fade = lambda P: 0.22 + 0.78 * _smoothstep(-0.2, 0.42, fit.scalp_coords(P)[1])
-    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=8.0, d_psi=9.0, offset=0.0017, shade=0.8, inset=0.0, alpha_fn=lambda P: np.minimum(1.0, 1.1 * fade(P)))
-    scalp_cap(fit, mesh, rng, hl, pal, mode="tile", tile="coil", offset=0.0026, shade=0.9, d_theta=9.0, d_psi=10.0, alpha_fn=fade)
-    top = lambda P: _smoothstep(0.34, 0.52, fit.scalp_coords(P)[1])
-    for k, o in enumerate((0.0036, 0.0072)):
-        scalp_cap(fit, mesh, rng, hl, pal, mode="tile", tile="coil", offset=o, shade=0.8 + 0.15 * k, d_theta=11.0, d_psi=13.0, alpha_fn=top, theta_max=100.0)
+    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=9.0, d_psi=10.0, offset=0.0017, shade=0.8, inset=0.0, alpha_fn=lambda P: np.minimum(1.0, 1.1 * fade(P)))
+    scalp_cap(fit, mesh, rng, hl, pal, mode="tile", tile="coil", offset=0.0026, shade=0.9, d_theta=10.5, d_psi=12.0, alpha_fn=fade)
     roots = scalp_roots(fit, rng, hl)
     card_layer(fit, mesh, rng, roots, pal, flow_whorl(fit), radius=0.0105, where=lambda r: r["zn"] > 0.40, length=(0.009, 0.013),
                width=(0.012, 0.015), tiles=(("coil", 1.0),), jitter=180.0, nseg=1, lift=0.8, off=(0.0005, 0.011), hug=0.0, stiff=1.0,
@@ -1432,7 +1425,7 @@ def _groom_fade_coils(fit, mesh, rng, pal, hl):
 
 def _groom_bun(fit, mesh, rng, pal, hl):
     """worker_carpenter: straight black hair pulled back into a bun."""
-    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=8.0, d_psi=9.0, offset=0.002, shade=0.6)
+    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=9.0, d_psi=10.0, offset=0.002, shade=0.6)
     roots = scalp_roots(fit, rng, hl)
     hit = fit.surface(_norm(-0.95 * fit.F + 0.62 * fit.U))
     bun_p, bun_n = hit
@@ -1479,10 +1472,10 @@ def _groom_bun(fit, mesh, rng, pal, hl):
 
 def _groom_buzz(fit, mesh, rng, pal, hl):
     """worker_packer: buzz cut."""
-    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=8.0, d_psi=9.0, offset=0.0017, shade=0.7, inset=0.0, alpha_fn=lambda P: np.full(len(P), 0.62))
-    scalp_cap(fit, mesh, rng, hl, pal, mode="tile", tile="fur", offset=0.0026, shade=0.82, d_theta=8.5, d_psi=9.5)
+    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=9.0, d_psi=10.0, offset=0.0017, shade=0.7, inset=0.0, alpha_fn=lambda P: np.full(len(P), 0.62))
+    scalp_cap(fit, mesh, rng, hl, pal, mode="tile", tile="fur", offset=0.0026, shade=0.82, d_theta=10.0, d_psi=11.5)
     roots = scalp_roots(fit, rng, hl)
-    card_layer(fit, mesh, rng, roots, pal, flow_whorl(fit, swirl=0.3, down=0.2), radius=0.015, length=(0.0055, 0.008), width=(0.011, 0.014),
+    card_layer(fit, mesh, rng, roots, pal, flow_whorl(fit, swirl=0.3, down=0.2), radius=0.018, length=(0.0055, 0.008), width=(0.012, 0.015),
                tiles=(("brow", 1.0),), jitter=25.0, nseg=1, lift=0.6, off=(0.0004, 0.0045), hug=0.0, stiff=1.0, len_rho=0.4,
                taper=0.0, normal_bend=0.85)
 
@@ -1490,7 +1483,7 @@ def _groom_buzz(fit, mesh, rng, pal, hl):
 def _groom_thinning(fit, mesh, rng, pal, hl):
     """investor_exec_m: receded, thinning silver hair combed back; full at the sides and back."""
     topm = lambda P: _smoothstep(0.50, 0.78, fit.scalp_coords(P)[1])
-    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=8.0, d_psi=9.0, offset=0.002, shade=0.8, alpha_fn=lambda P: 1.0 - topm(P))
+    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=9.0, d_psi=10.0, offset=0.002, shade=0.8, alpha_fn=lambda P: 1.0 - topm(P))
     scalp_cap(fit, mesh, rng, hl, pal, mode="tile", tile="sparse", offset=0.0007, shade=0.95, d_theta=11.0, d_psi=13.0, alpha_fn=lambda P: 0.85 * topm(P), theta_max=95.0)
     roots = scalp_roots(fit, rng, hl)
     back = flow_vec(fit, fwd=-1.0, up=-0.55, lat=0.12)
@@ -1503,7 +1496,7 @@ def _groom_thinning(fit, mesh, rng, pal, hl):
 
 def _groom_side_part(fit, mesh, rng, pal, hl):
     """investor_exec_m2: neat side part with receding temples that are going gray."""
-    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=8.0, d_psi=9.0, offset=0.002, shade=0.6)
+    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=9.0, d_psi=10.0, offset=0.002, shade=0.6)
     roots = scalp_roots(fit, rng, hl)
     part_x = 0.034
     part = flow_part(fit, part_x, back=0.55, down=0.9)
@@ -1515,13 +1508,11 @@ def _groom_side_part(fit, mesh, rng, pal, hl):
                gravity=0.2, wave=(0.002, 1.0))
     card_layer(fit, mesh, rng, roots, pal, part, radius=0.0115, where=lambda r: r["d"] < 0.11, length=(0.018, 0.028), width=(0.013, 0.017), len_rho=0.5,
                tiles=(("wispy", 0.7), ("clumpy", 0.3)), jitter=14.0, nseg=2, lift=0.2, off=(0.0006, 0.004), hug=0.9)
-    card_layer(fit, mesh, rng, roots, pal, part, radius=0.026, length=(0.03, 0.045), width=(0.014, 0.018), tiles=(("fly", 1.0),), jitter=35.0,
-               nseg=3, lift=0.55, off=(0.001, 0.018), hug=0.1, wave=(0.004, 1.0))
 
 
 def _groom_bob(fit, mesh, rng, pal, hl):
     """investor_exec_f: chin-length bob with a side part."""
-    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=8.0, d_psi=9.0, offset=0.002, shade=0.6)
+    scalp_cap(fit, mesh, rng, hl, pal, mode="solid", d_theta=9.0, d_psi=10.0, offset=0.002, shade=0.6)
     roots = scalp_roots(fit, rng, hl)
     part_x = -0.026
     trim = fit.chin_z + 0.012
@@ -1535,7 +1526,7 @@ def _groom_bob(fit, mesh, rng, pal, hl):
             ang = math.radians(rng.normal(0.0, 5.0))
             fl = (lambda q, nq, _a=ang: _rot_about(part(q, nq), nq, _a))
             grow_card(fit, mesh, rng, roots["P"][i], roots["N"][i], fl, pal.card(rng, roots["a"][i], roots["zn"][i]), length=0.2,
-                      width=rng.uniform(0.026, 0.034), nseg=6, lift=0.1, off=(0.0014, off1), hug=0.75, gravity=0.55, stiff=0.45,
+                      width=rng.uniform(0.026, 0.034), nseg=5, lift=0.1, off=(0.0014, off1), hug=0.75, gravity=0.55, stiff=0.45,
                       tile=("dense" if rng.random() < 0.6 else "clumpy"), cols=cols, camber=0.07, ear_stop=False,
                       trim_z=trim + rng.normal(0.0, 0.004), max_off=0.03, taper=0.1, step=0.02)
     card_layer(fit, mesh, rng, roots, pal, part, radius=0.0105, where=lambda r: r["d"] < 0.14, length=(0.03, 0.045), width=(0.014, 0.019), len_rho=0.5,
@@ -1596,13 +1587,29 @@ GROOMS = {
 }
 
 
+def _cranium_bone(head_object, fit, fallback):
+    """The vertex group that carries the cranium (the skin above the eyes), so hair follows the skull on any rig."""
+    names = {g.index: g.name for g in head_object.vertex_groups}
+    if not names:
+        return fallback
+    total = {}
+    for v in head_object.data.vertices:
+        if v.co.z > fit.eye_z + 0.03:
+            for g in v.groups:
+                total[g.group] = total.get(g.group, 0.0) + g.weight
+    if not total:
+        return fallback
+    return names.get(max(total, key=total.get), fallback)
+
+
 def build_hair(archetype_name, head_object, armature, head_bone_name="head", landmarks=None, groom=None):
     """
     Build head hair, eyebrows, eyelashes and facial hair for one character.
 
     head_object must hold only the head (skin, eyes, cap, glasses); skin faces are found by
     material name. landmarks may give {"eye_l": xyz, "eye_r": xyz} in head_object space.
-    Returns the new "<archetype>_hair" object (parented to armature, skinned to head_bone_name).
+    Returns the new "<archetype>_hair" object, parented to armature and skinned to the bone that
+    carries the cranium (head_bone_name when the head has no vertex groups).
     """
     spec = GROOMS.get(groom or archetype_name)
     if spec is None:
@@ -1622,10 +1629,11 @@ def build_hair(archetype_name, head_object, armature, head_bone_name="head", lan
         build_beard(fit, mesh, rng, beard_pal, kind="stubble", **spec["stubble"])
     if "beard" in spec:
         build_beard(fit, mesh, rng, beard_pal, **spec["beard"])
+    head_bone_name = _cranium_bone(head_object, fit, head_bone_name)
     base = mesh.base_color()
     mat = get_hair_material(archetype_name, base)
     obj = mesh.to_object(archetype_name + "_hair", mat, armature, head_bone_name, like=head_object, base_color=base)
     print(f"[human_hair] {archetype_name}: {mesh.count} verts, {len(mesh.quads)} quads {mesh.stats}; "
           f"ipd={fit.ipd * 1000:.0f}mm H={fit.H * 1000:.0f}mm W={fit.W * 1000:.0f}mm chin={1000 * (fit.eye_z - fit.chin_z):.0f}mm "
-          f"mouth={1000 * (fit.eye_z - fit.mouth_z):.0f}mm brow={[round(1000 * (b - fit.eye_z)) for b in fit.brow_z]}")
+          f"mouth={1000 * (fit.eye_z - fit.mouth_z):.0f}mm brow={[round(1000 * (b - fit.eye_z)) for b in fit.brow_z]} bone={head_bone_name}")
     return obj
