@@ -42,7 +42,7 @@ export function parseGlb(buf) {
   return { json, bin };
 }
 
-function mat4Mul(a, b) {
+export function mat4Mul(a, b) {
   const o = new Array(16);
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
     o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
@@ -50,7 +50,7 @@ function mat4Mul(a, b) {
   return o;
 }
 
-function nodeLocalMatrix(n) {
+export function nodeLocalMatrix(n) {
   if (n.matrix) return n.matrix;
   const t = n.translation || [0, 0, 0], q = n.rotation || [0, 0, 0, 1], s = n.scale || [1, 1, 1];
   const [x, y, z, w] = q;
@@ -93,13 +93,13 @@ export function collisionSources(repo) {
   return [{ path: "assets/garage.glb", file: path.join(assets, "garage.glb"), nameDepth: 0, skip: garageSkip }].concat(worlds);
 }
 
-async function loadDraco() {
+export async function loadDraco() {
   if (!fs.existsSync(DRACO_JS)) throw new Error("Draco decoder not found at " + DRACO_JS + ". Run bash build.sh first.");
   const factory = new Function("require", "__dirname", fs.readFileSync(DRACO_JS, "utf8") + ";return DracoDecoderModule;")(createRequire(import.meta.url), path.dirname(DRACO_JS));
   return await factory({});
 }
 
-function decodePrimitive(draco, json, bin, prim) {
+export function decodePrimitive(draco, json, bin, prim) {
   const ext = prim.extensions && prim.extensions.KHR_draco_mesh_compression;
   if (!ext) {
     const read = function (accIdx) {

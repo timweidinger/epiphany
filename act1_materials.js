@@ -169,12 +169,47 @@
     return { uniforms: uniforms, material: material, setLight: setLight, dispose: dispose };
   }
 
+  // A liquid stain on an absorbent surface (coolant on cardboard). map alpha is wetness. Soaked-in liquid only
+  // darkens the surface and stays matte; only where the alpha is high (fresh liquid still standing on top) does
+  // it turn glossy and pick up a clear coat. Pair it with a map whose color is the darkening tint, about 0.2x the
+  // surface color with a faint dye hue, so alpha blending darkens the surface rather than painting over it.
+  function createWetStainMaterial(THREE, opts) {
+    const o = opts || {};
+    const mat = new THREE.MeshPhysicalMaterial({
+      name: o.name || "act1_stain",
+      map: o.map || null,
+      color: 0xffffff,
+      roughness: 0.78,
+      metalness: 0.0,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2
+    });
+    mat.customProgramCacheKey = function () { return "act1_wet_stain_v1"; };
+    mat.onBeforeCompile = function (shader) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <roughnessmap_fragment>",
+          "#include <roughnessmap_fragment>\nfloat act1Pool = smoothstep(0.6, 0.9, diffuseColor.a);\nroughnessFactor = mix(roughnessFactor, 0.12, act1Pool);"
+        )
+        .replace(
+          "#include <lights_physical_fragment>",
+          "#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= act1Pool;\n#endif"
+        );
+    };
+    return mat;
+  }
+
   return {
     COOLANT: COOLANT,
     createCoolantMaterial: createCoolantMaterial,
     createThinGlassMaterial: createThinGlassMaterial,
     createBubbleMaterial: createBubbleMaterial,
     createDyeStainTexture: createDyeStainTexture,
-    createUvDye: createUvDye
+    createUvDye: createUvDye,
+    createWetStainMaterial: createWetStainMaterial
   };
 });
