@@ -400,6 +400,108 @@
    "yaw": 0.25,
    "pitch": 0.05,
    "focus": 3
+  },
+  "08_forklift_and_rack": {
+   "pos": [
+    -14.6,
+    1.66,
+    -24.6
+   ],
+   "yaw": 1.956,
+   "pitch": 0.0,
+   "focus": 5,
+   "calls": [
+    [
+     "setDaylight",
+     1
+    ]
+   ]
+  },
+  "09_crib": {
+   "pos": [
+    -9.0,
+    1.66,
+    -24.5
+   ],
+   "yaw": 3.1,
+   "pitch": 0.0,
+   "focus": 4,
+   "calls": [
+    [
+     "setDaylight",
+     1
+    ]
+   ]
+  },
+  "10_board_from_station": {
+   "pos": [
+    20.4,
+    1.66,
+    -36.2
+   ],
+   "yaw": 2.229,
+   "pitch": -0.05,
+   "focus": 2.5,
+   "calls": [
+    [
+     "setDaylight",
+     1
+    ]
+   ]
+  },
+  "11_crane_and_dies": {
+   "pos": [
+    -3.0,
+    1.66,
+    -42.0
+   ],
+   "yaw": 0.38,
+   "pitch": 0.42,
+   "focus": 10,
+   "calls": [
+    [
+     "setDaylight",
+     1
+    ]
+   ]
+  },
+  "12_south_wall": {
+   "pos": [
+    2.0,
+    1.66,
+    -21.0
+   ],
+   "yaw": 3.1416,
+   "pitch": 0.0,
+   "focus": 5,
+   "calls": [
+    [
+     "setDaylight",
+     1
+    ]
+   ]
+  },
+  "13_office_seated": {
+   "pos": [
+    23.55,
+    1.2,
+    -18.45
+   ],
+   "yaw": -1.5708,
+   "pitch": -0.12,
+   "focus": 1.2,
+   "perch": true
+  },
+  "14_envelope_close": {
+   "pos": [
+    23.72,
+    1.28,
+    -18.35
+   ],
+   "yaw": -1.5708,
+   "pitch": -0.95,
+   "focus": 0.6,
+   "perch": true
   }
  }
 }

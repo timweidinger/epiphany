@@ -240,6 +240,10 @@
     let gen = 0; // bumped on every phase change and on end, so stale callbacks do nothing
     let phase = null;
     function later(sec, fn) { const g = gen; after(sec, function () { if (g === gen) fn(); }); }
+    function afterLoadingScreen(fn) {
+      const boot = window.EPI_BOOT;
+      if (!boot || !boot.isShown()) fn(); else later(0.2, function () { afterLoadingScreen(fn); });
+    }
     // Plays one line and calls done when it ends: "epiphany:voice-ended" for lines, "epiphany:thought-ended" for thoughts.
     function play(id, done) {
       const line = STORY.LINES[id], g = gen, thought = line.kind === "p";
@@ -286,8 +290,11 @@
     function enterPhase(id, resume) {
       phase = id;
       if (id === "lot") {
-        enterSpace("plant_lot", function () { sitLot(true); });
-        later(1.0, function () { chain(["n_pro_open", 0.5, "p_pro_early"]); });
+        // The opening line waits for the lot to mount and the loading screen to lift, then a 1 s beat.
+        enterSpace("plant_lot", function () {
+          sitLot(true);
+          afterLoadingScreen(function () { later(1.0, function () { chain(["n_pro_open", 0.5, "p_pro_early"]); }); });
+        });
       } else if (id === "clock_in") {
         clockText = hhmm(ctx.getState().clockMin);
         const go = function (done) { enterSpace("plant_entrance", done); };

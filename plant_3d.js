@@ -62,6 +62,8 @@
   const CAR_EXTERIOR_DROP = ["car_interior", "car_engine_bay", "hood_prop_rod", "car_bay_core_support", "car_bay_cowl",
     "car_bay_strut_tower_l", "car_bay_strut_tower_r", "car_intake", "car_subframe", "car_exhaust", "car_underbody"];
   const CARS_GLB = "assets/plant_cars.glb";
+  // The arriving car's low beams: candela per lamp, against the 850 cd sodium poles; shaft is the air glow's strength.
+  const HEADLIGHT = Object.freeze({ intensity: 2000, distance: 45, angle: 0.42, penumbra: 0.7, aimDistance: 9, shaftLength: 12, shaft: 0.012 });
 
   // Lighting keys. Intensities are in candela (three.js physical units) and chosen against the game's grade.
   // night: 5:41 AM in mid-October, full dark; HPS sodium poles and wall packs only, under a black-blue sky.
@@ -79,7 +81,8 @@
       emissiveScale: 1.0
     }),
     morning: Object.freeze({
-      sky: { url: "assets/ibl/ibl_plant_dawn.hdr", hdrExposure: 0.9, backgroundIntensity: 1.0, environmentIntensity: 0.75 },
+      // Poly Haven farmland_overcast: flat fields under an even overcast, the light of 9:40 on an October morning.
+      sky: { url: "assets/ibl/ibl_plant_overcast.hdr", hdrExposure: 0.9, backgroundIntensity: 1.0, environmentIntensity: 0.75 },
       hemi: { sky: 0xc9d4e0, ground: 0x6a6660, intensity: 0.6 },
       // About 9:40 AM in mid-October near Detroit: the sun is low in the southeast behind thin overcast.
       sun: { color: 0xf2efe8, intensity: 4.5, dir: [0.62, 0.42, 0.66] },
@@ -199,8 +202,34 @@
     // Material fixes the glTF format cannot express: cutout alpha, decals that must not z-fight, emissive scale.
     function prepareMaterials(obj) {
       const maxAniso = renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4;
+      const MATS = typeof window !== "undefined" ? window.EPIPHANY_ACT1_MATERIALS : null;
       obj.traverse(function (o) {
         if (!o.isMesh) return;
+        // The work jackets share the wall paint: give them their own cloth, matte with a soft sheen and drape folds.
+        if (o.name === "plant_int_jackets" && !Array.isArray(o.material) && o.material.name !== "pi_jacket_cloth") {
+          const p = o.material;
+          // The wall paint's color and normal maps are a roller texture, not cloth: only the vertex colors carry over.
+          const c = new THREE.MeshPhysicalMaterial({ name: "pi_jacket_cloth", color: p.color, vertexColors: p.vertexColors,
+            roughness: 0.92, metalness: 0, sheen: 1, sheenRoughness: 0.55, sheenColor: new THREE.Color(0.22, 0.22, 0.24) });
+          o.updateWorldMatrix(true, false);
+          o.geometry.computeBoundingBox();
+          const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+          if (MATS && MATS.applyHangingClothFolds) MATS.applyHangingClothFolds(THREE, c, { top: bb.max.y, hem: bb.min.y, center: o.geometry.boundingBox.getCenter(new THREE.Vector3()).toArray() });
+          owned.mats.add(c);
+          o.material = c;
+        }
+        // The break room's table and chair frames are powder-coated tube, not bare steel: as polished metal they
+        // mirrored the busy room into a speckle that read as rough stone.
+        if ((o.name === "plant_brk_frames" || o.name === "plant_brk_chair_stack_frames") && !Array.isArray(o.material) && o.material.name === "pi_steel") {
+          const c = o.material.clone();
+          c.name = "pi_powder_coat";
+          c.vertexColors = false;
+          c.color.setRGB(0.018, 0.018, 0.02);
+          c.metalness = 0;
+          c.roughness = 0.45;
+          owned.mats.add(c);
+          o.material = c;
+        }
         o.receiveShadow = true;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         mats.forEach(function (m) {
@@ -508,12 +537,18 @@
       });
       const box = new THREE.Box3().setFromObject(car);
       const front = box.min.z;
+      // Low beams aimed down onto the asphalt about 9 m ahead, so they throw a pool the sodium light cannot wash out,
+      // each with a faint shaft of light scattered by the night air.
+      const beams = [];
       const heads = [-0.55, 0.55].map(function (x) {
-        const s = new THREE.SpotLight(0xfff1dc, 1200, 70, 0.5, 0.6, 2);
+        const s = new THREE.SpotLight(0xfff1dc, HEADLIGHT.intensity, HEADLIGHT.distance, HEADLIGHT.angle, HEADLIGHT.penumbra, 2);
         s.position.set(x, 0.68, front + 0.1);
-        s.target.position.set(x * 1.5, 0, front - 18);
+        s.target.position.set(x * 1.3, 0, front - HEADLIGHT.aimDistance);
         car.add(s);
         car.add(s.target);
+        const b = headlightShaft(s);
+        car.add(b);
+        beams.push(b);
         return s;
       });
       const pts = a.path.map(function (p) { return new THREE.Vector3(p[0], 0, p[1]); });
@@ -526,8 +561,36 @@
       const gateS = total * gateI / 600;
       group.add(car);
       arrival = { car: car, samples: samples, total: total, gateS: gateS, s: 0, v: 11, t: -(a.delaySec || 0), parkedFor: -1,
-                  heads: heads, lampMats: lampMats, endYaw: THREE.MathUtils.degToRad(c.yawDeg) };
+                  heads: heads, beams: beams, lampMats: lampMats, endYaw: THREE.MathUtils.degToRad(c.yawDeg) };
       poseArrival(0);
+    }
+
+    // An additive cone from the lamp along its beam: brightest near the lamp and along the axis, gone by 12 m,
+    // faded out near the ground so it never draws a line where it meets the asphalt.
+    function headlightShaft(spot) {
+      const len = HEADLIGHT.shaftLength;
+      const geo = new THREE.ConeGeometry(len * Math.tan(HEADLIGHT.angle * 0.8), len, 24, 1, true);
+      geo.translate(0, -len / 2, 0);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: new THREE.Color(0xfff1dc).multiplyScalar(HEADLIGHT.shaft) }, uLen: { value: len } },
+        vertexShader: "uniform float uLen;varying vec3 vW;varying vec3 vN;varying float vT;\n" +
+          "void main(){vT=-position.y/uLen;vec4 w=modelMatrix*vec4(position,1.0);vW=w.xyz;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*w;}",
+        fragmentShader: "uniform vec3 uColor;varying vec3 vW;varying vec3 vN;varying float vT;\n" +
+          "void main(){float f=abs(dot(normalize(vN),normalize(cameraPosition-vW)));" +
+          "float a=f*f*(1.0-vT)*(1.0-vT)/(0.12+vT)*smoothstep(0.0,0.45,vW.y);" +
+          "gl_FragColor=vec4(uColor*a,1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}",
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+      });
+      owned.geos.add(geo);
+      owned.mats.add(mat);
+      const m = new THREE.Mesh(geo, mat);
+      m.name = "plant_lot_arriving_car_headlight_shaft";
+      m.renderOrder = 10;
+      m.castShadow = false;
+      m.receiveShadow = false;
+      m.position.copy(spot.position);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), spot.target.position.clone().sub(spot.position).normalize());
+      return m;
     }
 
     function poseArrival(s) {
@@ -549,6 +612,7 @@
         // Engine off a moment after stopping, then the lights.
         if (A.parkedFor > 2.5 && A.heads[0].intensity > 0) {
           A.heads.forEach(function (h) { h.intensity = 0; });
+          A.beams.forEach(function (b) { b.visible = false; });
           A.lampMats.forEach(function (m) { m.emissiveIntensity = 0; });
           if (opts.markShadowsDirty) opts.markShadowsDirty();
         }
