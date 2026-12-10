@@ -2862,6 +2862,34 @@
         side: THREE.DoubleSide
       });
     }
+    if (nm.indexOf("pickup_headlightglass") !== -1) {
+      return new THREE.MeshPhysicalMaterial({
+        name: mat.name,
+        color: new THREE.Color(0xf4f7fb),
+        transmission: 0.86,
+        ior: 1.50,
+        roughness: 0.04,
+        metalness: 0.0,
+        thickness: 0.008,
+        transparent: false,
+        opacity: 1.0,
+        depthWrite: true
+      });
+    }
+    if (nm.indexOf("pickup_glass") !== -1) {
+      return new THREE.MeshPhysicalMaterial({
+        name: mat.name,
+        color: new THREE.Color(0x16222c),
+        transmission: 0.44,
+        ior: 1.52,
+        roughness: 0.04,
+        metalness: 0.0,
+        thickness: 0.006,
+        transparent: false,
+        opacity: 1.0,
+        depthWrite: true
+      });
+    }
     if (nm.indexOf("glass_polycarb") !== -1) {
       return new THREE.MeshPhysicalMaterial({
         name: mat.name,
@@ -3193,6 +3221,16 @@
       backgroundColor: 0x162230,
       exposure: 1.02,
       includeInstancedMeshes: true
+    }),
+    depot_lot: Object.freeze({
+      hdrUrl: IBL_PRESETS.depot_lot.url,
+      hdrExposure: 0.82,
+      maxRadiance: 46.0,
+      environmentIntensity: 0.72,
+      backgroundColor: 0x3b4a62,
+      useHdrSkyBackground: true,
+      exposure: 1.04,
+      includeInstancedMeshes: true
     })
   });
 
@@ -3456,6 +3494,40 @@
       return lights;
     }
 
+    function buildPhysicalDepotLotLights() {
+      const lights = [];
+      if (!THREE_PT || typeof THREE_PT.ShapedAreaLight !== "function") return lights;
+
+      // Overhead orange-canopy recessed vapor-tight LED panels seated cleanly below fixture lenses (y=3.92)
+      const canopyXs = [-7.2, -2.4, 2.4, 7.2];
+      for (let i = 0; i < canopyXs.length; i++) {
+        const lx = canopyXs[i];
+        const canopyLed = new THREE_PT.ShapedAreaLight(0xffd699, 26.0, 1.35, 0.42);
+        canopyLed.position.set(lx, 3.92, -7.15);
+        canopyLed.lookAt(lx, 0.0, -7.15);
+        lights.push(canopyLed);
+      }
+
+      // Soft low-angle 6:30 AM golden sunrise key raking warmly across sculpted pickups, crew & corrugated facade
+      const sunKey = new THREE_PT.ShapedAreaLight(0xffb258, 42.0, 9.5, 5.0);
+      sunKey.position.set(22.0, 5.8, 10.5);
+      sunKey.lookAt(0.0, 1.35, -2.6);
+      lights.push(sunKey);
+
+      // Warm sodium-vapor parking lot pole downlights flanking the loading apron
+      const poleCoords = [[-10.8, 5.2], [10.8, 5.2]];
+      for (let p = 0; p < poleCoords.length; p++) {
+        const px = poleCoords[p][0];
+        const pz = poleCoords[p][1];
+        const poleLight = new THREE_PT.ShapedAreaLight(0xffbe68, 22.0, 1.45, 0.50);
+        poleLight.position.set(px, 7.55, pz);
+        poleLight.lookAt(px * 0.72, 0.0, pz * 0.55);
+        lights.push(poleLight);
+      }
+
+      return lights;
+    }
+
     function buildPhysicalSceneLights() {
       if (customBuildLights) {
         const custom = customBuildLights(THREE, THREE_PT, scene);
@@ -3463,6 +3535,7 @@
       }
       if (presetName === "factory") return buildPhysicalFactoryLights();
       if (presetName === "boardroom") return buildPhysicalBoardroomLights();
+      if (presetName === "depot_lot") return buildPhysicalDepotLotLights();
       return buildPhysicalGarageLights();
     }
 
@@ -3635,6 +3708,7 @@
 
           const isRasterHelper = (
             hasCustomShaderOrAdditive ||
+            matArr.every(function (m) { return !m || m.visible === false; }) ||
             objName.indexOf("contact_ao") !== -1 ||
             parentName.indexOf("contact_ao") !== -1 ||
             matNames.some(function (mn) { return mn.indexOf("contact_ao") !== -1; }) ||
@@ -3720,12 +3794,21 @@
           scene.environmentIntensity = envIntensity;
           hdrEvRange = hdrResult.evRange;
         }
-        scene.background = new THREE.Color(bgHex);
+        const useHdrSky = !!(ptDefaults.useHdrSkyBackground && hdrResult && hdrResult.texture);
+        scene.background = useHdrSky ? null : new THREE.Color(bgHex);
 
         const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
         await withUpstreamPtWarnFilterAsync(function () {
           return pt.setScene(scene, camera);
         });
+        if (useHdrSky) {
+          if (pt._pathTracer && pt._pathTracer.material) {
+            pt._pathTracer.material.backgroundAlpha = 1.0;
+          }
+          if (pt._lowResPathTracer && pt._lowResPathTracer.material) {
+            pt._lowResPathTracer.material.backgroundAlpha = 1.0;
+          }
+        }
         const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
         bvhBuildMs = Math.round(t1 - t0);
       } finally {

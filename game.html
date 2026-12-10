@@ -6470,6 +6470,9 @@ body.workbenchActive #milestoneToastHost {
     if (pitchRoomActive && pitchRoom && pitchRoom.getPathTracer) {
       return pitchRoom.getPathTracer();
     }
+    if (depotLotActive && depotLot && depotLot.getPathTracer) {
+      return depotLot.getPathTracer();
+    }
     return hybridPathTracer;
   }
 

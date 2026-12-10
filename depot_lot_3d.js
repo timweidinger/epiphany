@@ -150,6 +150,7 @@
     let prevShadowType = null;
     let maxAniso = 8;
     let depotLookdev = null;
+    let depotPathTracer = null;
     let depotComposer = null;
     let depotBloomPass = null;
     let depotAcesPass = null;
@@ -226,6 +227,8 @@
     let act2DracoLoader = null;
     let depotAoPlaneGeo = null;
     let depotContactAoMat = null;
+    let depotTruckAttachCtx = null;
+    let proceduralTruckFallbackFn = null;
 
     // ===================== Procedural Dawn PBR Textures (Albedo + Normal + Roughness) =====================
     function buildNormalTexFromHeight(heightArr, w, h, strength, repX, repY) {
@@ -377,67 +380,72 @@
       const map = trackTex(new THREE.CanvasTexture(cCol));
       map.colorSpace = THREE.SRGBColorSpace;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(9, 9);
+      map.repeat.set(14, 14);
       map.anisotropy = maxAniso;
       map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 0.72, 9, 9);
-      const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, 9, 9);
+      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 0.72, 14, 14);
+      const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, 14, 14);
 
-      // Upgrade albedo, fine-aggregate Sobel normal, and calibrated matte-satin roughness in-place from photographic plate
+      const outPbr = { map: map, normalMap: normalMap, roughnessMap: roughnessMap, onAsphaltNormalReady: null };
+
+      // Upgrade albedo, photogrammetric normal, and calibrated matte-satin roughness from CC0 Poly Haven asphalt_02 maps
       if (typeof Image !== "undefined") {
-        const plateImg = new Image();
-        plateImg.onload = function () {
+        const albedoImg = new Image();
+        albedoImg.onload = function () {
           if (!mounted) return;
-          ctx.drawImage(plateImg, 0, 0, sz, sz);
-          // Deepen weathered charcoal dawn asphalt albedo so lot never reads as bright blue-white pebbles
-          ctx.fillStyle = "rgba(10, 11, 14, 0.46)";
+          ctx.drawImage(albedoImg, 0, 0, sz, sz);
+          // Subtle dawn charcoal deepening preserving real stone aggregate & sinuous micro-cracks
+          ctx.fillStyle = "rgba(10, 11, 14, 0.28)";
           ctx.fillRect(0, 0, sz, sz);
-          const pxData = ctx.getImageData(0, 0, sz, sz).data;
-          const hPhoto = new Float32Array(sz * sz);
+          map.needsUpdate = true;
+        };
+        albedoImg.onerror = function () {
+          if (!mounted) return;
+          const fallbackImg = new Image();
+          fallbackImg.onload = function () {
+            if (!mounted) return;
+            ctx.drawImage(fallbackImg, 0, 0, sz, sz);
+            ctx.fillStyle = "rgba(10, 11, 14, 0.44)";
+            ctx.fillRect(0, 0, sz, sz);
+            map.needsUpdate = true;
+          };
+          fallbackImg.src = "assets/act2_plates/asphalt_wet_parking.webp";
+        };
+        albedoImg.src = "assets/act2_plates/asphalt_02_albedo.webp";
+
+        const normImg = new Image();
+        normImg.onload = function () {
+          if (!mounted) return;
+          const nCtx = normalMap.image.getContext("2d");
+          nCtx.drawImage(normImg, 0, 0, sz, sz);
+          normalMap.needsUpdate = true;
+          if (typeof outPbr.onAsphaltNormalReady === "function") outPbr.onAsphaltNormalReady();
+        };
+        normImg.src = "assets/act2_plates/asphalt_02_normal.webp";
+
+        const roughImg = new Image();
+        roughImg.onload = function () {
+          if (!mounted) return;
           const rCanvas = roughnessMap.image;
           const rCtx = rCanvas.getContext("2d");
-          const rImg = rCtx.createImageData(sz, sz);
-          const rd = rImg.data;
+          rCtx.drawImage(roughImg, 0, 0, sz, sz);
+          const rData = rCtx.getImageData(0, 0, sz, sz);
+          const rd = rData.data;
           for (let i = 0; i < sz * sz; i++) {
             const p4 = i * 4;
-            const lum = (pxData[p4] * 0.299 + pxData[p4 + 1] * 0.587 + pxData[p4 + 2] * 0.114) / 255.0;
-            hPhoto[i] = lum;
-            // Calibrated realistic weathered dawn asphalt roughness strictly in 0.62..0.86 range (ZERO grazing blue sky mirror!)
-            const orgRough = Math.max(0.62, Math.min(0.86, 0.64 + lum * 0.20 + (roughArr[i] - 0.65) * 0.12));
-            const rv = Math.round(orgRough * 255);
+            const rawR = rd[p4] / 255.0;
+            // Calibrate photogrammetric asphalt roughness into physical dawn range (0.58..0.88, rich aggregate breakup)
+            const calR = Math.max(0.58, Math.min(0.88, 0.56 + rawR * 0.34));
+            const rv = Math.round(calR * 255);
             rd[p4] = rd[p4 + 1] = rd[p4 + 2] = rv;
             rd[p4 + 3] = 255;
           }
-          rCtx.putImageData(rImg, 0, 0);
+          rCtx.putImageData(rData, 0, 0);
           roughnessMap.needsUpdate = true;
-          const nCanvas = normalMap.image;
-          const nCtx = nCanvas.getContext("2d");
-          const nImg = nCtx.createImageData(sz, sz);
-          const nd = nImg.data;
-          for (let y = 0; y < sz; y++) {
-            const ym = (y - 1 + sz) % sz;
-            const yp = (y + 1) % sz;
-            for (let x = 0; x < sz; x++) {
-              const xm = (x - 1 + sz) % sz;
-              const xp = (x + 1) % sz;
-              // Gentle fine-aggregate normal slope (0.85 -> realistic flat rolled asphalt, ZERO lumpy cobbles!)
-              const gx = (hPhoto[y * sz + xp] - hPhoto[y * sz + xm]) * 0.85;
-              const gy = (hPhoto[yp * sz + x] - hPhoto[ym * sz + x]) * 0.85;
-              const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
-              const idx = (y * sz + x) * 4;
-              nd[idx] = Math.max(0, Math.min(255, Math.round((-gx * inv * 0.5 + 0.5) * 255)));
-              nd[idx + 1] = Math.max(0, Math.min(255, Math.round((-gy * inv * 0.5 + 0.5) * 255)));
-              nd[idx + 2] = Math.max(0, Math.min(255, Math.round((inv * 0.5 + 0.5) * 255)));
-              nd[idx + 3] = 255;
-            }
-          }
-          nCtx.putImageData(nImg, 0, 0);
-          map.needsUpdate = true;
-          normalMap.needsUpdate = true;
         };
-        plateImg.src = "assets/act2_plates/asphalt_wet_parking.webp";
+        roughImg.src = "assets/act2_plates/asphalt_02_rough.webp";
       }
-      return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
+      return outPbr;
     }
 
     function makeTruckWhitePatinaMaps() {
@@ -592,7 +600,7 @@
     }
 
     function makeCorrugatedFacadePBRMaps(baseHex, ribCount, horizontal, repX, repY) {
-      const sz = 256;
+      const sz = horizontal ? 256 : 512;
       const c = document.createElement("canvas");
       c.width = sz;
       c.height = sz;
@@ -637,40 +645,43 @@
       const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.7, repX, repY);
       const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, repX, repY);
 
-      // Upgrade vertical warehouse corrugated facade in-place from real photographic commercial siding plate!
+      // Upgrade vertical warehouse corrugated siding & canopy soffit in-place from CC0 Poly Haven corrugated_iron_02 PBR maps!
       if (!horizontal && typeof Image !== "undefined") {
         const wImg = new Image();
         wImg.onload = function () {
           if (!mounted) return;
           ctx.drawImage(wImg, 0, 0, sz, sz);
-          const px = ctx.getImageData(0, 0, sz, sz).data;
-          const hP = new Float32Array(sz * sz);
-          for (let i = 0; i < sz * sz; i++) {
-            const p4 = i * 4;
-            hP[i] = (px[p4] * 0.299 + px[p4 + 1] * 0.587 + px[p4 + 2] * 0.114) / 255.0;
-          }
-          const nCtx = normalMap.image.getContext("2d");
-          const nImg = nCtx.createImageData(sz, sz);
-          const nd = nImg.data;
-          for (let y = 0; y < sz; y++) {
-            const ym = (y - 1 + sz) % sz, yp = (y + 1) % sz;
-            for (let x = 0; x < sz; x++) {
-              const xm = (x - 1 + sz) % sz, xp = (x + 1) % sz;
-              const gx = (hP[y * sz + xp] - hP[y * sz + xm]) * 2.4;
-              const gy = (hP[yp * sz + x] - hP[ym * sz + x]) * 2.4;
-              const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
-              const idx = (y * sz + x) * 4;
-              nd[idx] = Math.max(0, Math.min(255, Math.round((-gx * inv * 0.5 + 0.5) * 255)));
-              nd[idx + 1] = Math.max(0, Math.min(255, Math.round((-gy * inv * 0.5 + 0.5) * 255)));
-              nd[idx + 2] = Math.max(0, Math.min(255, Math.round((inv * 0.5 + 0.5) * 255)));
-              nd[idx + 3] = 255;
-            }
-          }
-          nCtx.putImageData(nImg, 0, 0);
           map.needsUpdate = true;
+        };
+        wImg.onerror = function () {
+          if (!mounted) return;
+          const fbImg = new Image();
+          fbImg.onload = function () {
+            if (!mounted) return;
+            ctx.drawImage(fbImg, 0, 0, sz, sz);
+            map.needsUpdate = true;
+          };
+          fbImg.src = "assets/act2_plates/corrugated_warehouse_wall.webp";
+        };
+        wImg.src = "assets/act2_plates/corrugated_iron_02_albedo.webp";
+
+        const nImg = new Image();
+        nImg.onload = function () {
+          if (!mounted) return;
+          const nCtx = normalMap.image.getContext("2d");
+          nCtx.drawImage(nImg, 0, 0, sz, sz);
           normalMap.needsUpdate = true;
         };
-        wImg.src = "assets/act2_plates/corrugated_warehouse_wall.webp";
+        nImg.src = "assets/act2_plates/corrugated_iron_02_normal.webp";
+
+        const rImg = new Image();
+        rImg.onload = function () {
+          if (!mounted) return;
+          const rCtx = roughnessMap.image.getContext("2d");
+          rCtx.drawImage(rImg, 0, 0, sz, sz);
+          roughnessMap.needsUpdate = true;
+        };
+        rImg.src = "assets/act2_plates/corrugated_iron_02_rough.webp";
       }
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
@@ -1026,10 +1037,10 @@
       }));
       env.add(new THREE.Mesh(skyGeo, skyMat));
 
-      // Shared calibrated photorealistic PBR materials (albedo + normal + roughness maps, low-moire rib pitch)
+      // Shared calibrated photorealistic PBR materials (CC0 Poly Haven asphalt_02 & corrugated_iron_02 albedo + normal + roughness)
       const asphaltPbr = makeAsphaltPBRMaps();
       const concretePbr = makeConcretePBRMaps();
-      const facadePbr = makeCorrugatedFacadePBRMaps("#63686f", 8, false, 6, 1.5);
+      const facadePbr = makeCorrugatedFacadePBRMaps("#63686f", 8, false, 9, 2.2);
       const rollupPbr = makeCorrugatedFacadePBRMaps("#9da4ac", 10, true, 1, 1.5);
       const signTex = makeWarehouseSignTexture();
       signTex.anisotropy = maxAniso;
@@ -1062,8 +1073,11 @@
         roughnessMap: asphaltPbr.roughnessMap,
         roughness: 1.0,
         metalness: 0.01,
-        envMapIntensity: 0.18
+        envMapIntensity: 0.24
       }));
+      asphaltPbr.onAsphaltNormalReady = function () {
+        if (asphaltMat && asphaltMat.normalScale) asphaltMat.normalScale.set(0.62, 0.62);
+      };
       const concreteMat = trackMat(new THREE.MeshStandardMaterial({
         map: concretePbr.map,
         normalMap: concretePbr.normalMap,
@@ -1074,15 +1088,34 @@
         envMapIntensity: 0.42
       }));
       const paintYellow = trackMat(new THREE.MeshStandardMaterial({ color: 0xc99c34, normalMap: concretePbr.normalMap, normalScale: new THREE.Vector2(0.30, 0.30), roughness: 0.78, metalness: 0.02, envMapIntensity: 0.25 }));
-      const depotOrange = trackMat(new THREE.MeshStandardMaterial({ color: 0xc94e18, normalMap: facadePbr.normalMap, normalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.56, metalness: 0.16, envMapIntensity: 0.50 }));
+      const depotOrange = trackMat(new THREE.MeshStandardMaterial({
+        color: 0xc94e18,
+        normalMap: facadePbr.normalMap,
+        normalScale: new THREE.Vector2(0.72, 0.72),
+        roughnessMap: facadePbr.roughnessMap,
+        roughness: 0.68,
+        metalness: 0.24,
+        envMapIntensity: 0.56
+      }));
       const wallGray = trackMat(new THREE.MeshStandardMaterial({
+        color: 0xd0d4da,
         map: facadePbr.map,
         normalMap: facadePbr.normalMap,
-        normalScale: new THREE.Vector2(0.78, 0.78),
+        normalScale: new THREE.Vector2(1.15, 1.15),
         roughnessMap: facadePbr.roughnessMap,
         roughness: 1.0,
-        metalness: 0.22,
-        envMapIntensity: 0.48
+        metalness: 0.34,
+        envMapIntensity: 0.58
+      }));
+      const canopySoffitMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0x6c737c,
+        map: facadePbr.map,
+        normalMap: facadePbr.normalMap,
+        normalScale: new THREE.Vector2(1.05, 1.05),
+        roughnessMap: facadePbr.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.44,
+        envMapIntensity: 0.62
       }));
       const wallTrim = trackMat(new THREE.MeshStandardMaterial({ color: 0x2c323a, roughness: 0.50, metalness: 0.50, envMapIntensity: 0.58 }));
       const rollupMat = trackMat(new THREE.MeshStandardMaterial({
@@ -1260,8 +1293,8 @@
       signBoard.position.set(0, 6.65, -9.18);
       env.add(signBoard);
 
-      // Protruding Contractor Canopy / Steel Awning + Underside Glowing Downlights
-      const canopy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(22.0, 0.32, 4.2)), wallTrim);
+      // Protruding Contractor Canopy / Corrugated Steel Soffit Awning + Underside Glowing Downlights
+      const canopy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(22.0, 0.32, 4.2)), canopySoffitMat);
       canopy.position.set(0, 4.35, -7.75);
       canopy.castShadow = true;
       canopy.receiveShadow = true;
@@ -1900,9 +1933,36 @@
         env.add(tr);
       }
 
-      // Hero White Flatbed Lumber Pickup parked right alongside the crew + Navy Tailgate Coffee Pickup cleared cleanly right!
-      addContractorPickup(-4.45, -1.85, 0.50, truckWhite, false);
-      addContractorPickup(6.85, -1.35, -2.35, truckNavy, true);
+      // Sculpted Blender Prop_ContractorPickup is mounted in loadAct2DepotLotProps() with preserved lumber stack & tailgate coffee;
+      // keep procedural addContractorPickup strictly as graceful error fallback + store shared attachment materials for sculpted trucks!
+      const truckWhiteClearcoat = trackMat(new THREE.MeshPhysicalMaterial({
+        name: "Mat_Pickup_Body_White",
+        color: 0xd9dbd7,
+        roughness: 0.24,
+        metalness: 0.22,
+        clearcoat: 0.90,
+        clearcoatRoughness: 0.10,
+        envMapIntensity: 1.05
+      }));
+      const strapMatShared = trackMat(new THREE.MeshStandardMaterial({ color: 0x0f1115, roughness: 0.82, metalness: 0.08 }));
+      depotTruckAttachCtx = {
+        truckWhiteClearcoat: truckWhiteClearcoat,
+        lumberMat: lumberMat,
+        lumberAltMat: lumberAltMat,
+        palletMat: palletMat,
+        chromeMat: chromeMat,
+        strapMat: strapMatShared,
+        underbodyAoMat: underbodyAoMat,
+        aoPlaneGeo: aoPlaneGeo,
+        thermosMat: thermosMat,
+        cupMat: cupMat,
+        lidMat: lidMat,
+        steamTex: steamTex
+      };
+      proceduralTruckFallbackFn = function () {
+        addContractorPickup(-4.45, -1.85, 0.50, truckWhite, false);
+        addContractorPickup(6.85, -1.35, -2.35, truckNavy, true);
+      };
 
       // 7. Tall Sodium-Vapor Parking Lot Light Poles (clean glowing fixture heads, ZERO fake daytime triangle cones!)
       const poleGeo = trackGeo(new THREE.CylinderGeometry(0.09, 0.15, 7.6, 10));
@@ -2049,8 +2109,25 @@
             for (let i = 0; i < mats.length; i++) {
               const m = mats[i];
               if (!m) continue;
+              const mName = (m.name || "").toLowerCase();
               if (typeof m.envMapIntensity === "number") {
-                m.envMapIntensity = Math.min(m.envMapIntensity, 0.72);
+                if (mName.indexOf("pickup_") !== -1) {
+                  m.envMapIntensity = 1.05;
+                } else {
+                  m.envMapIntensity = Math.min(m.envMapIntensity, 0.72);
+                }
+              }
+              // Keep raster automotive glass crisp & zero-leak (avoids per-camera r187 transmissionRenderTarget cache);
+              // GPU path tracer upgrades pickup glass to physical refractive transmission in configureMaterialForPathTracing!
+              if (mName === "mat_pickup_glass" || mName === "mat_pickup_headlightglass") {
+                if ("transmission" in m) m.transmission = 0;
+                m.transparent = true;
+                m.opacity = mName === "mat_pickup_headlightglass" ? 0.28 : 0.62;
+                m.depthWrite = false;
+                m.roughness = 0.05;
+                if ("clearcoat" in m) m.clearcoat = 1.0;
+                if ("clearcoatRoughness" in m) m.clearcoatRoughness = 0.04;
+                m.needsUpdate = true;
               }
               if (!mSeen.has(m)) {
                 mSeen.add(m);
@@ -2155,6 +2232,151 @@
             addPropAo(dp.x, dp.y + 0.005, dp.z, 0.82, 0.82, 0);
           }
 
+          // 5. Sculpted Blender American Contractor Pickups (Prop_ContractorPickup) replacing old procedural boxes!
+          //    Left hero: Weathered oxford-white pickup with stacked 2x4 pine lumber on steel rack & bed + taut ratchet straps!
+          //    Right hero: Metallic dark-navy clearcoat pickup with steaming morning coffee & thermos on rear rail!
+          const pickupSrc = glbRoot.getObjectByName("Prop_ContractorPickup");
+          if (pickupSrc && depotTruckAttachCtx) {
+            const tc = depotTruckAttachCtx;
+            function mountSculptedPickup(px, pz, rotY, useWhitePaint, hasLumberLoad, hasCoffeeOnRail) {
+              const holder = new THREE.Group();
+              holder.name = useWhitePaint ? "sculpted_pickup_white" : "sculpted_pickup_navy";
+              holder.position.set(px, 0.0, pz);
+              holder.rotation.y = rotY;
+
+              const inst = pickupSrc.clone(true);
+              if (useWhitePaint) {
+                inst.traverse(function (child) {
+                  if (!child.isMesh || !child.material) return;
+                  if (Array.isArray(child.material)) {
+                    child.material = child.material.map(function (mm) {
+                      return (mm && mm.name === "Mat_Pickup_Body") ? tc.truckWhiteClearcoat : mm;
+                    });
+                  } else if (child.material.name === "Mat_Pickup_Body") {
+                    child.material = tc.truckWhiteClearcoat;
+                  }
+                });
+              }
+              holder.add(inst);
+
+              // Preserve iconic Home Depot contractor lumber stack on the overhead steel lumber rack + neatly nested bed bunk
+              // while keeping the sculpted wrap-around 3D tail-lights, tailgate handle, chrome step bumper & hitch 100% visible!
+              if (hasLumberLoad) {
+                const rackBoardGeo = trackGeo(new THREE.BoxGeometry(0.135, 0.064, 3.08));
+                const bedBoardGeo = trackGeo(new THREE.BoxGeometry(0.138, 0.062, 1.84));
+                const stickerGeo = trackGeo(new THREE.BoxGeometry(1.38, 0.036, 0.075));
+
+                // Overhead 10-foot 2x4 pine lumber bundle resting flush on the steel contractor lumber rack (y = 2.04)
+                [-0.36, 0.56, 1.48, 2.38].forEach(function (dz) {
+                  const sk = new THREE.Mesh(stickerGeo, tc.palletMat);
+                  sk.position.set(0, 2.054, dz);
+                  sk.castShadow = true;
+                  holder.add(sk);
+                });
+                for (let row = 0; row < 4; row++) {
+                  const by = 2.104 + row * 0.068;
+                  for (let col = 0; col < 8; col++) {
+                    const bx = -0.51 + col * 0.146;
+                    const zJit = (((row * 7 + col * 11) % 7) - 3) * 0.012;
+                    const bMesh = new THREE.Mesh(rackBoardGeo, ((row + col) % 2 === 0) ? tc.lumberMat : tc.lumberAltMat);
+                    bMesh.position.set(bx, by, 1.02 + zJit);
+                    if (row === 3 || col === 0 || col === 7) bMesh.castShadow = true;
+                    bMesh.receiveShadow = true;
+                    holder.add(bMesh);
+                  }
+                }
+                // Taut black nylon tie-down ratchet straps crisscrossing over the overhead lumber bundle to rack rails
+                function addRackStrap(pA, pB, width) {
+                  const dx = pB[0] - pA[0];
+                  const dy = pB[1] - pA[1];
+                  const dz = pB[2] - pA[2];
+                  const len = Math.hypot(dx, dy, dz);
+                  const seg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width || 0.058, 0.018, len)), tc.strapMat);
+                  seg.position.set((pA[0] + pB[0]) * 0.5, (pA[1] + pB[1]) * 0.5, (pA[2] + pB[2]) * 0.5);
+                  seg.lookAt(pB[0], pB[1], pB[2]);
+                  seg.castShadow = true;
+                  holder.add(seg);
+                }
+                [0.58, 2.36].forEach(function (sz) {
+                  addRackStrap([-0.60, 2.345, sz], [0.60, 2.345, sz], 0.060);
+                  addRackStrap([-0.60, 2.345, sz], [-0.84, 2.02, sz], 0.056);
+                  addRackStrap([0.60, 2.345, sz], [0.84, 2.02, sz], 0.056);
+                  const buckle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.062, 0.105, 0.072)), tc.chromeMat);
+                  buckle.position.set(0.84, 2.06, sz);
+                  holder.add(buckle);
+                });
+                addRackStrap([-0.58, 2.356, 0.58], [0.58, 2.356, 2.36], 0.058);
+                addRackStrap([0.58, 2.356, 0.58], [-0.58, 2.356, 2.36], 0.058);
+
+                // Secondary neat bunk of 2x4 boards nestled inside the ribbed bed liner
+                for (let row = 0; row < 4; row++) {
+                  const by = 0.81 + row * 0.066;
+                  for (let col = 0; col < 7; col++) {
+                    const bx = -0.45 + col * 0.150;
+                    const zJit = (((row * 5 + col * 9) % 7) - 3) * 0.010;
+                    const bMesh = new THREE.Mesh(bedBoardGeo, ((row + col) % 2 === 1) ? tc.lumberMat : tc.lumberAltMat);
+                    bMesh.position.set(bx, by, 1.50 + zJit);
+                    bMesh.receiveShadow = true;
+                    holder.add(bMesh);
+                  }
+                }
+              }
+
+              // Steaming dawn coffee cups & thermos staged cleanly on the navy pickup rear bed rail
+              if (hasCoffeeOnRail) {
+                const thermos = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.050, 0.050, 0.27, 12)), tc.thermosMat);
+                thermos.position.set(-0.34, 1.31, 2.49);
+                thermos.castShadow = true;
+                holder.add(thermos);
+
+                const cupOffsets = [[-0.08, 2.49], [0.22, 2.49]];
+                const cupGeo = trackGeo(new THREE.CylinderGeometry(0.042, 0.030, 0.122, 12));
+                const lidGeo = trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.016, 12));
+                const steamPlaneGeo = trackGeo(new THREE.PlaneGeometry(0.22, 0.28));
+                cupOffsets.forEach(function (co, idx) {
+                  const cup = new THREE.Mesh(cupGeo, tc.cupMat);
+                  cup.position.set(co[0], 1.245, co[1]);
+                  holder.add(cup);
+                  const lid = new THREE.Mesh(lidGeo, tc.lidMat);
+                  lid.position.set(co[0], 1.310, co[1]);
+                  holder.add(lid);
+                  for (let s = 0; s < 3; s++) {
+                    const sMat = trackMat(new THREE.MeshBasicMaterial({
+                      map: tc.steamTex,
+                      transparent: true,
+                      opacity: 0.45,
+                      depthWrite: false,
+                      side: THREE.DoubleSide
+                    }));
+                    const sp = new THREE.Mesh(steamPlaneGeo, sMat);
+                    sp.position.set(co[0], 1.38 + s * 0.14, co[1]);
+                    holder.add(sp);
+                    steamSprites.push({
+                      sprite: sp,
+                      baseX: co[0],
+                      baseY: 1.35,
+                      baseZ: co[1],
+                      phase: idx * 2.1 + s * 1.15
+                    });
+                  }
+                });
+              }
+
+              // Soft radial feathered organic underbody shadow + 4 tire contact footprints
+              const underAo = new THREE.Mesh(tc.aoPlaneGeo, tc.underbodyAoMat);
+              underAo.rotation.x = -Math.PI * 0.5;
+              underAo.position.set(0, 0.004, 0.02);
+              underAo.scale.set(2.95, 6.25, 1);
+              holder.add(underAo);
+              act2PropsGroup.add(holder);
+            }
+
+            mountSculptedPickup(-4.45, -1.85, 0.50, true, true, false);
+            mountSculptedPickup(6.85, -1.35, -2.35, false, false, true);
+          } else if (typeof proceduralTruckFallbackFn === "function") {
+            proceduralTruckFallbackFn();
+          }
+
           act2PropsLoaded = true;
           if (renderer && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
         },
@@ -2163,6 +2385,9 @@
           if (act2DracoLoader) {
             act2DracoLoader.dispose();
             act2DracoLoader = null;
+          }
+          if (mounted && typeof proceduralTruckFallbackFn === "function") {
+            proceduralTruckFallbackFn();
           }
         }
       );
@@ -2539,10 +2764,11 @@
         bootHalo.position.set(0, 0.0025, 0.03);
         holder.add(bootHalo);
 
-        // Invisible generous raycast hitbox for effortless clicking/E interaction
+        // Invisible generous raycast hitbox for effortless clicking/E interaction (ignored by GPU path tracer BVH!)
         const hitBox = new THREE.Mesh(hitGeo, hitMat);
         hitBox.position.y = 0.94;
         hitBox.userData.candidateId = cand.id;
+        hitBox.userData.ptIgnore = true;
         holder.add(hitBox);
 
         candidateGroup.add(holder);
@@ -2636,6 +2862,8 @@
         ".dlBtn:hover { border-color: #e6a23c; background: rgba(34, 44, 56, 0.95); }",
         ".dlBtn.primary { background: linear-gradient(180deg, #e6a23c, #c47e1d); color: #11151b; border-color: #f7c774; font-weight: 700; }",
         ".dlBtn.emerald { background: linear-gradient(180deg, #32b87c, #218c5d); color: #0b1611; border-color: #63e2aa; font-weight: 700; }",
+        ".dlBtn.ptPill { border-color: rgba(94, 198, 255, 0.44); color: #cdeaff; }",
+        ".dlBtn.ptPill.active { background: linear-gradient(180deg, #2788b8, #1a5d82); border-color: #84dbff; color: #f4fbff; font-weight: 700; }",
         "#dlBadgeLayer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 29; }",
         ".dlBadge {",
         "  position: absolute; transform: translate(-50%, -100%); pointer-events: auto; cursor: pointer;",
@@ -2707,6 +2935,7 @@
             '<span class="dlPill" id="dlCashCrewPill">Cash <span class="green">$0</span> | Crew <span class="amber">0/4</span></span>' +
           '</div>' +
           '<div class="dlBarGroup">' +
+            '<button id="dlPathTraceBtn" class="dlBtn ptPill" type="button" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>' +
             '<button id="dlBtnRefresh" class="dlBtn" type="button">Refresh Lot</button>' +
             '<button id="dlBtnMute" class="dlBtn" type="button">' + (isMuted() ? "SFX Off" : "SFX On") + '</button>' +
             '<button id="dlBtnExit" class="dlBtn primary" type="button">Back to Garage</button>' +
@@ -2715,10 +2944,16 @@
         '<div id="dlBadgeLayer"></div>' +
         '<div id="dlCrosshair"></div>' +
         '<div id="dlPrompt" class="hidden"></div>' +
-        '<div id="dlHintBar">WASD Walk | Drag or Click to Look | E / Click Worker to Negotiate | Esc Close</div>' +
+        '<div id="dlHintBar">WASD Walk | Drag or Click to Look | E / Click Worker to Negotiate | P Path Trace | Esc Close</div>' +
         '<div id="dlNegCard" class="hidden"></div>';
       document.body.appendChild(hudRoot);
 
+      const dlPtBtn = hudRoot.querySelector("#dlPathTraceBtn");
+      if (dlPtBtn) {
+        dlPtBtn.addEventListener("click", function () {
+          if (depotPathTracer) depotPathTracer.toggle();
+        });
+      }
       hudRoot.querySelector("#dlBtnExit").addEventListener("click", function () {
         if (onExitToGarage) onExitToGarage();
       });
@@ -2743,6 +2978,24 @@
       });
 
       updateTopPill();
+    }
+
+    function updateDepotPathTraceHud(ptStatus) {
+      const btn = hudRoot && hudRoot.querySelector("#dlPathTraceBtn");
+      if (!btn) return;
+      if (!ptStatus || !ptStatus.enabled) {
+        btn.classList.remove("active");
+        btn.textContent = "[P] Path Trace";
+        return;
+      }
+      btn.classList.add("active");
+      if (!ptStatus.ready) {
+        btn.textContent = "[P] PT Building...";
+      } else if (ptStatus.isMoving) {
+        btn.textContent = "[P] PT 60fps";
+      } else {
+        btn.textContent = "[P] PT " + Math.floor(ptStatus.samples || 0) + " spp";
+      }
     }
 
     function updateTopPill() {
@@ -3023,6 +3276,15 @@
           }
           return;
         }
+        if (k === "p" && depotPathTracer) {
+          const ae = document.activeElement;
+          const isTyping = !!(ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable));
+          if (!isTyping) {
+            e.preventDefault();
+            depotPathTracer.toggle();
+            return;
+          }
+        }
         if (k === "e" && !activeCandidateId) {
           const hitId = raycastCandidate(0, 0);
           if (hitId) openCandidateCard(hitId);
@@ -3284,8 +3546,8 @@
       awningFill.position.set(0.0, 3.85, -5.8);
       scene.add(awningFill);
 
-      // Hero eye-level arrival framing: wet dawn asphalt + yellow stripes + white flatbed lumber pickup + lifelike crew + Home Depot awning!
-      fpPos = new THREE.Vector3(0.45, 1.58, 3.65);
+      // Hero eye-level arrival framing: weathered aggregate asphalt + yellow stripes + sculpted pickup + lifelike crew + Home Depot awning!
+      fpPos = new THREE.Vector3(0.45, 1.66, 3.65);
       fpYaw = 0.10;
       fpPitch = -0.05;
       camFocusTarget = null;
@@ -3312,6 +3574,25 @@
       bindInputEvents();
       initDepotPostProcessing();
 
+      const LOOKDEV = root.EPIPHANY_LOOKDEV || null;
+      depotPathTracer = (LOOKDEV && LOOKDEV.createHybridPathTracer && root.THREE_PT)
+        ? LOOKDEV.createHybridPathTracer({
+            THREE: THREE,
+            THREE_PT: root.THREE_PT,
+            renderer: renderer,
+            scene: scene,
+            camera: camera,
+            preset: "depot_lot",
+            hdrUrl: "assets/ibl/ibl_depot_sunrise.hdr",
+            bounces: 5,
+            transmissiveBounces: 8,
+            filterGlossyFactor: 0.45,
+            maxSamples: 128,
+            enableDenoise: true,
+            onStatusChange: updateDepotPathTraceHud
+          })
+        : null;
+
       camera.position.copy(fpPos);
       camera.lookAt(0.0, 1.48, -3.5);
     }
@@ -3320,6 +3601,10 @@
       if (!mounted) return;
       mounted = false;
       clearEvents();
+      if (depotPathTracer) {
+        depotPathTracer.disable();
+        depotPathTracer = null;
+      }
       disposeDepotPostProcessing();
       Object.keys(keys).forEach(function (k) { keys[k] = false; });
       dragging = false;
@@ -3339,6 +3624,8 @@
       act2PropsGroup = null;
       depotAoPlaneGeo = null;
       depotContactAoMat = null;
+      depotTruckAttachCtx = null;
+      proceduralTruckFallbackFn = null;
       steamSprites = [];
 
       if (hudRoot && hudRoot.parentNode) hudRoot.parentNode.removeChild(hudRoot);
@@ -3348,6 +3635,10 @@
 
       // Dispose EVERY owned WebGL resource for exact +0/+0 leak delta!
       if (dirSunLight && dirSunLight.shadow && dirSunLight.shadow.map) {
+        if (dirSunLight.shadow.map.depthTexture) {
+          dirSunLight.shadow.map.depthTexture.dispose();
+          dirSunLight.shadow.map.depthTexture = null;
+        }
         dirSunLight.shadow.map.dispose();
         dirSunLight.shadow.map = null;
       }
@@ -3386,7 +3677,7 @@
       if (!mounted || !scene || !camera) return;
       if (dt > 0) fpsAvg = fpsAvg * 0.90 + (1 / dt) * 0.10;
 
-      // 1. First-person movement or smooth face-to-face negotiation framing
+      // 1. First-person movement or smooth face-to-face negotiation framing (freeze idle sway/bob while PT accumulates)
       if (camFocusTarget) {
         fpPos.lerp(camFocusTarget.pos, Math.min(1, dt * 6.5));
         let dYaw = camFocusTarget.yaw - fpYaw;
@@ -3398,6 +3689,7 @@
       } else {
         let moveF = (keys["w"] || keys["arrowup"] ? 1 : 0) - (keys["s"] || keys["arrowdown"] ? 1 : 0);
         let moveR = (keys["d"] || keys["arrowright"] ? 1 : 0) - (keys["a"] || keys["arrowleft"] ? 1 : 0);
+        const ptStatic = !!(depotPathTracer && depotPathTracer.isEnabled() && moveF === 0 && moveR === 0 && !dragging);
         if (moveF !== 0 || moveR !== 0) {
           const len = Math.hypot(moveF, moveR);
           moveF /= len;
@@ -3411,8 +3703,8 @@
           fpPos.z = Math.max(-5.2, Math.min(13.5, fpPos.z + (fwdZ * moveF + rightZ * moveR) * speed));
           headBob += dt * 9.5;
         }
-        const bobY = Math.sin(headBob) * 0.022;
-        camera.position.set(fpPos.x, 1.66 + bobY, fpPos.z);
+        const bobY = ptStatic ? 0 : Math.sin(headBob) * 0.022;
+        camera.position.set(fpPos.x, fpPos.y + bobY, fpPos.z);
       }
 
       tmpVec3.set(
@@ -3618,42 +3910,50 @@
         if (prompt) prompt.classList.add("hidden");
       }
 
-      if (depotLookdev) {
-        let desiredFocus = 4.6;
-        let desiredAperture = 1.26;
-        if (activeCandidateId) {
-          for (let ci = 0; ci < candidateActors.length; ci++) {
-            const act = candidateActors[ci];
-            if (act.id === activeCandidateId && act.root) {
-              desiredFocus = Math.max(1.15, Math.min(6.0, camera.position.distanceTo(act.root.position)));
-              desiredAperture = 1.14;
-              break;
+      const rasterRender = function () {
+        if (depotLookdev) {
+          let desiredFocus = 4.6;
+          let desiredAperture = 1.26;
+          if (activeCandidateId) {
+            for (let ci = 0; ci < candidateActors.length; ci++) {
+              const act = candidateActors[ci];
+              if (act.id === activeCandidateId && act.root) {
+                desiredFocus = Math.max(1.15, Math.min(6.0, camera.position.distanceTo(act.root.position)));
+                desiredAperture = 1.14;
+                break;
+              }
             }
-          }
-        } else if (candidateActors.length > 0) {
-          let nearestFront = 6.2;
-          const fwdX = -Math.sin(fpYaw);
-          const fwdZ = -Math.cos(fpYaw);
-          for (let ci = 0; ci < candidateActors.length; ci++) {
-            const act = candidateActors[ci];
-            if (!act.root || act.walkingOff) continue;
-            const dx = act.root.position.x - camera.position.x;
-            const dz = act.root.position.z - camera.position.z;
-            const fwdDot = dx * fwdX + dz * fwdZ;
-            if (fwdDot > 0.6) {
-              const d = Math.hypot(dx, dz);
-              if (d < nearestFront) nearestFront = d;
+          } else if (candidateActors.length > 0) {
+            let nearestFront = 6.2;
+            const fwdX = -Math.sin(fpYaw);
+            const fwdZ = -Math.cos(fpYaw);
+            for (let ci = 0; ci < candidateActors.length; ci++) {
+              const act = candidateActors[ci];
+              if (!act.root || act.walkingOff) continue;
+              const dx = act.root.position.x - camera.position.x;
+              const dz = act.root.position.z - camera.position.z;
+              const fwdDot = dx * fwdX + dz * fwdZ;
+              if (fwdDot > 0.6) {
+                const d = Math.hypot(dx, dz);
+                if (d < nearestFront) nearestFront = d;
+              }
             }
+            desiredFocus = Math.max(2.6, Math.min(5.6, nearestFront));
+            desiredAperture = 1.26;
           }
-          desiredFocus = Math.max(2.6, Math.min(5.6, nearestFront));
-          desiredAperture = 1.26;
+          depotLookdev.setFocus(desiredFocus, desiredAperture);
+          depotLookdev.render(dt, elapsed);
+        } else if (depotComposer) {
+          depotComposer.render();
+        } else {
+          renderer.render(scene, camera);
         }
-        depotLookdev.setFocus(desiredFocus, desiredAperture);
-        depotLookdev.render(dt, elapsed);
-      } else if (depotComposer) {
-        depotComposer.render();
+      };
+
+      if (depotPathTracer && depotPathTracer.isEnabled()) {
+        depotPathTracer.renderFrame(dt, elapsed, rasterRender);
       } else {
-        renderer.render(scene, camera);
+        rasterRender();
       }
     }
 
@@ -3679,6 +3979,7 @@
       openCandidateCard: openCandidateCard,
       closeCandidateCard: closeCandidateCard,
       onCrewGlbReady: onCrewGlbReady,
+      getPathTracer: function () { return depotPathTracer; },
       getCandidateIds: function () { return candidateActors.map(function (a) { return a.id; }); },
       getStats: function () {
         const ld = depotLookdev ? depotLookdev.getStatus() : null;
@@ -3692,7 +3993,8 @@
           preset: ld ? ld.preset : "depot_lot",
           candidatesVisible: candidateActors.length,
           act2PropsLoaded: act2PropsLoaded,
-          activeCandidateId: activeCandidateId
+          activeCandidateId: activeCandidateId,
+          pathTracer: depotPathTracer ? depotPathTracer.getStatus() : null
         };
       }
     };

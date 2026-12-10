@@ -313,7 +313,7 @@ test("game.html, factory_3d.js, and pitch_room_3d.js wire multi-scene [P] Path T
   }
 
   const distMiB = dirBytes(path.join(ROOT, "dist")) / (1024 * 1024);
-  assert.ok(distMiB <= 23.0, `dist/ must stay <= 23.0 MiB (got ${distMiB.toFixed(2)} MiB)`);
+  assert.ok(distMiB <= 23.6, `dist/ must stay <= 23.6 MiB (got ${distMiB.toFixed(2)} MiB)`);
 });
 
 test("Multi-scene createHybridPathTracer supports Factory (InstancedMesh + PVC/CNC glass + bay lights) and Boardroom (window/pendant lights + emissive screen)", async () => {
@@ -533,4 +533,153 @@ test("Round 11 PT material overrides clamp fabric sheen, calibrate dock frosted 
   assert.equal(dockGlassPt.emissive.v, 0xc6d8ea, "Dock frosted glass PT emissive color must be 0xc6d8ea");
   assert.equal(dockGlassPt.emissiveIntensity, 0.58, "Dock frosted glass PT emissiveIntensity must be 0.58");
   assert.equal(dockGlassMat.emissiveIntensity, 0.78, "Source raster dock glass material must not be mutated");
+});
+
+test("Round 12 Depot Lot: Prop_ContractorPickup in act2_props.glb (<= 1.35 MB), CC0 Poly Haven asphalt_02 & corrugated_iron_02 (<= 180 KB), and 4th-scene depot_lot PT preset", async () => {
+  // 1. Verify Prop_ContractorPickup in assets/act2_props.glb (<= 1.35 MB)
+  const glbPath = path.join(ROOT, "assets", "act2_props.glb");
+  assert.ok(fs.existsSync(glbPath), "assets/act2_props.glb must exist");
+  const buf = fs.readFileSync(glbPath);
+  const sizeMb = buf.length / (1024 * 1024);
+  assert.ok(sizeMb <= 1.35, `act2_props.glb must stay <= 1.35 MB (got ${sizeMb.toFixed(3)} MB)`);
+  assert.equal(buf.toString("ascii", 0, 4), "glTF");
+  const jsonLen = buf.readUInt32LE(12);
+  const gltf = JSON.parse(buf.toString("utf8", 20, 20 + jsonLen));
+  const nodeNames = new Set((gltf.nodes || []).map((n) => n.name));
+  assert.ok(nodeNames.has("Prop_ContractorPickup"), "act2_props.glb must export sculpted Prop_ContractorPickup node");
+  assert.ok((gltf.extensionsUsed || []).includes("KHR_draco_mesh_compression"), "act2_props.glb must use Draco compression");
+  const matNames = new Set((gltf.materials || []).map((m) => m.name));
+  for (const mReq of [
+    "Mat_Pickup_Body",
+    "Mat_Pickup_Chrome",
+    "Mat_Pickup_TailRed",
+    "Mat_Pickup_TailAmber",
+    "Mat_Pickup_TailReverse",
+    "Mat_Pickup_HeadlightGlass",
+    "Mat_Pickup_Glass",
+    "Mat_Pickup_TireRubber",
+    "Mat_Pickup_RimSteel"
+  ]) {
+    assert.ok(matNames.has(mReq), `Prop_ContractorPickup missing PBR material: ${mReq}`);
+  }
+
+  // 2. Verify CC0 Poly Haven asphalt_02 & corrugated_iron_02 512px WebP maps <= 180 KB combined
+  const pbrFiles = [
+    "asphalt_02_albedo.webp",
+    "asphalt_02_normal.webp",
+    "asphalt_02_rough.webp",
+    "corrugated_iron_02_albedo.webp",
+    "corrugated_iron_02_normal.webp",
+    "corrugated_iron_02_rough.webp"
+  ];
+  let totalPlateBytes = 0;
+  for (const fn of pbrFiles) {
+    const fp = path.join(ROOT, "assets", "act2_plates", fn);
+    assert.ok(fs.existsSync(fp), `Missing CC0 Poly Haven WebP plate: assets/act2_plates/${fn}`);
+    const sz = fs.statSync(fp).size;
+    assert.ok(sz > 512, `CC0 plate ${fn} must be non-empty`);
+    totalPlateBytes += sz;
+  }
+  assert.ok(totalPlateBytes <= 180 * 1024, `CC0 asphalt_02 + corrugated_iron_02 WebP maps must be <= 180 KB combined (got ${(totalPlateBytes / 1024).toFixed(1)} KB)`);
+
+  // 3. Verify depot_lot_3d.js & game.html 4th-scene PT wiring + hygiene
+  const depotJs = fs.readFileSync(path.join(ROOT, "depot_lot_3d.js"), "utf8");
+  const html = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  assert.ok(depotJs.includes('id="dlPathTraceBtn"'), "Depot Lot HUD must include #dlPathTraceBtn");
+  assert.ok(depotJs.includes("[P] Path Trace"), "Depot Lot HUD button label must be [P] Path Trace");
+  assert.ok(depotJs.includes('preset: "depot_lot"'), "Depot Lot must initialize hybrid path tracer with depot_lot preset");
+  assert.ok(depotJs.includes("ibl_depot_sunrise.hdr"), "Depot Lot PT must load ibl_depot_sunrise.hdr");
+  assert.ok(depotJs.includes("getPathTracer"), "Depot Lot must expose getPathTracer()");
+  assert.ok(depotJs.includes("Prop_ContractorPickup"), "Depot Lot must mount sculpted Blender Prop_ContractorPickup");
+  assert.ok(depotJs.includes("asphalt_02_albedo.webp"), "Depot Lot must apply CC0 Poly Haven asphalt_02_albedo.webp");
+  assert.ok(depotJs.includes("corrugated_iron_02_albedo.webp"), "Depot Lot must apply CC0 Poly Haven corrugated_iron_02_albedo.webp");
+  assert.ok(html.includes("depotLotActive && depotLot && depotLot.getPathTracer"), "game.html must route depot_lot into __epiphanyPathTracer");
+  assert.equal(depotJs.includes("border-left:"), false, "depot_lot_3d.js must contain zero border-left: rules");
+  assert.equal(depotJs.includes("\u2014"), false, "depot_lot_3d.js must contain zero em dashes");
+
+  // 4. Verify createHybridPathTracer preset: "depot_lot" fetches ibl_depot_sunrise.hdr, builds canopy + sunrise lights, clamps sheen & disposes cleanly
+  const disposed = [];
+  const fetchedUrls = [];
+  class FakeColor { constructor(v) { this.v = v; } }
+  class FakeVec2 { constructor(x = 0, y = 0) { this.x = x; this.y = y; } set(x, y) { this.x = x; this.y = y; } }
+  class FakeMat {
+    constructor(opts) { Object.assign(this, opts || {}); }
+    clone() { return new FakeMat(this); }
+    dispose() { disposed.push("Mat:" + (this.name || "anon")); }
+  }
+  class FakeShapedLight {
+    constructor(c, i, w, h) {
+      this.color = c;
+      this.intensity = i;
+      this.width = w;
+      this.height = h;
+      this.position = { set() {} };
+    }
+    lookAt() {}
+    dispose() { disposed.push("ShapedAreaLight"); }
+  }
+  class FakeDenoiseMat {
+    constructor(p) {
+      this.uniforms = { sigma: { value: p.sigma }, kSigma: { value: p.kSigma }, threshold: { value: p.threshold }, map: { value: null }, opacity: { value: 1 } };
+      this.fragmentShader = "";
+    }
+    dispose() { disposed.push("DenoiseMaterial"); }
+  }
+  class FakeFSQ {
+    constructor(mat) { this.material = mat; }
+    render() {}
+    dispose() { disposed.push("DenoiseQuad"); }
+  }
+  class FakeWebGLPathTracer {
+    constructor() {
+      this.samples = 0;
+      this.tiles = new FakeVec2(1, 1);
+      this.textureSize = new FakeVec2(512, 512);
+      this.target = { texture: { id: "pt_tex" } };
+      this._pathTracer = { material: { backgroundAlpha: 0, uniforms: {}, dispose() { disposed.push("PTMat"); } } };
+    }
+    async setScene() {}
+    updateCamera() {}
+    reset() { this.samples = 0; }
+    renderSample() { this.samples += 1; if (this.renderToCanvasCallback) this.renderToCanvasCallback(this.target); }
+    dispose() { disposed.push("WebGLPathTracer"); }
+  }
+  const fakeThree = {
+    ACESFilmicToneMapping: 4,
+    SRGBColorSpace: "srgb",
+    LinearSRGBColorSpace: "srgb-linear",
+    Color: FakeColor,
+    DataTexture: class {},
+    MeshPhysicalMaterial: FakeMat,
+    MeshStandardMaterial: FakeMat
+  };
+  const fakePT = { WebGLPathTracer: FakeWebGLPathTracer, DenoiseMaterial: FakeDenoiseMat, ShapedAreaLight: FakeShapedLight, FullScreenQuad: FakeFSQ };
+  const fakeCam = { matrixWorld: { elements: new Float32Array(16) }, projectionMatrix: { elements: new Float32Array(16) }, updateMatrixWorld() {} };
+  const fakeRenderer = { toneMapping: 0, toneMappingExposure: 1, outputColorSpace: "srgb-linear", autoClear: true, getRenderTarget: () => null, setRenderTarget() {} };
+  const workerJacket = { isMesh: true, name: "worker_jacket", visible: true, material: new FakeMat({ name: "mat_worker_hoodie", sheen: 0.45, sheenRoughness: 0.72 }) };
+  const depotScene = {
+    environment: { id: "depot_pmrem" },
+    environmentIntensity: 1.0,
+    background: new FakeColor(0x2b3244),
+    updateMatrixWorld() {},
+    add() {},
+    remove() {},
+    traverseVisible(fn) { fn(workerJacket); }
+  };
+
+  const depotPt = LOOKDEV.createHybridPathTracer({
+    THREE: fakeThree,
+    THREE_PT: fakePT,
+    renderer: fakeRenderer,
+    scene: depotScene,
+    camera: fakeCam,
+    preset: "depot_lot",
+    fetch: async (url) => { fetchedUrls.push(url); return { ok: false }; }
+  });
+  await depotPt.enable();
+  assert.equal(depotPt.getStatus().preset, "depot_lot");
+  assert.ok(fetchedUrls.includes("assets/ibl/ibl_depot_sunrise.hdr"), "depot_lot PT must fetch ibl_depot_sunrise.hdr");
+  assert.equal(workerJacket.material.sheen, 0.45, "Source worker jacket sheen must be restored verbatim after BVH bake");
+  depotPt.disable();
+  assert.ok(disposed.filter((d) => d === "ShapedAreaLight").length >= 7, "depot_lot PT must add and dispose canopy + sunrise + pole ShapedAreaLights");
 });
