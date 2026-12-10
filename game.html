@@ -9903,6 +9903,11 @@ window.EPI_BOOT = (function () {
       drawCalls: function () { return renderer.info.render.calls; },
       getGovernor: function () { return garageGovernor ? Object.assign(garageGovernor.getStats(), { turning: garageTurning, quality: lookdevPipeline && lookdevPipeline.getQuality ? lookdevPipeline.getQuality() : null }) : null; },
       setGovernorLevel: function (n) { if (garageGovernor) garageGovernor.setLevel(n); },
+      // Proof hooks for post-pass A/B shots: { ssao, ssr, dof, bloom } booleans, the AA chain ({ casStrength, taaEnabled,
+      // smaaEnabled }) and the grade ({ vignette, grain, ... }).
+      setPostPasses: function (flags) { if (lookdevPipeline && lookdevPipeline.setEnabled) lookdevPipeline.setEnabled(flags); },
+      setAa: function (cfg) { if (lookdevPipeline && lookdevPipeline.aa && lookdevPipeline.aa.setConfig) lookdevPipeline.aa.setConfig(cfg); },
+      setGrade: function (params) { if (lookdevPipeline && lookdevPipeline.setGradeParams) lookdevPipeline.setGradeParams(params); },
       // Proof hook for the bloom clamp: a very large value turns it off
       setBloomMaxLuminance: function (v) {
         const hp = lookdevPipeline && lookdevPipeline.bloomPass && lookdevPipeline.bloomPass.materialHighPassFilter;
