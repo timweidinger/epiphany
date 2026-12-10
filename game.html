@@ -1779,7 +1779,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       <button class="navBtn" id="navConsole" type="button">Factory [Tab]</button>
       <button class="navBtn" id="navAct2" type="button">Act 2: Crew &amp; Funding</button>
       <button class="navBtn" id="navFactoryFloor" type="button">Act 3+ Factory Floor</button>
-      <button class="navBtn savePill" id="navSave" type="button" title="Save, Resume &amp; Career Milestones [F5]">Save [F5]</button>
+      <button class="navBtn savePill" id="navSave" type="button" title="Save, Resume &amp; Career Milestones">Save</button>
       <button class="navBtn ptPill" id="navPathTrace" type="button" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>
       <button class="navBtn" id="navMute" type="button" title="Toggle Audio">SFX On</button>
     </div>
@@ -2116,6 +2116,12 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     let ambSource = null;
     let voiceSource = null;
     let activeVoiceToken = 0;
+    // A "line" is the narrator or a phone voice; a "thought" is the player's inner voice (p_*).
+    let voiceKind = null;
+    let lineBusyUntil = 0;
+    let pendingThought = null;
+    const THOUGHT_WAIT_IDS = new Set(["p_six_weeks", "p_wait_a_second", "p_still_works", "p_eureka_82", "p_it_works"]);
+    const THOUGHT_WAIT_MS = 3000;
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -2318,22 +2324,84 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       });
     }
 
+    function cancelPendingThought() {
+      if (pendingThought) { clearInterval(pendingThought); pendingThought = null; }
+    }
+
+    function endVoice(kind) {
+      const wasLine = voiceKind === "line";
+      voiceSource = null;
+      voiceKind = null;
+      if (wasLine && kind === "line") window.dispatchEvent(new CustomEvent("epiphany:voice-ended"));
+    }
+
+    function startVoiceClip(key, kind, onMissing) {
+      const p = audioPath(key);
+      stopNode(voiceSource);
+      voiceSource = null;
+      voiceKind = kind;
+      const token = ++activeVoiceToken;
+      if (!p) { onMissing(); return; }
+      loadBuffer(p).then(function (buf) {
+        if (token !== activeVoiceToken) return;
+        if (!buf || muted) { onMissing(); return; }
+        stopNode(voiceSource);
+        const handle = startBuffer(buf, 0.90, false);
+        voiceSource = handle;
+        if (!handle) { onMissing(); return; }
+        handle.src.onended = function () {
+          handle.cleanup();
+          if (voiceSource === handle) endVoice(kind);
+        };
+      });
+    }
+
     function playVoice(key, speaker, text) {
       voiceLog.push(key);
       if (voiceLog.length > 40) voiceLog.shift();
       showSubtitle(speaker, text);
+      cancelPendingThought();
+      lineBusyUntil = Date.now() + Math.max(4000, String(text || "").length * 65);
       if (muted) return;
-      const p = audioPath(key);
-      stopNode(voiceSource);
-      voiceSource = null;
-      const token = ++activeVoiceToken;
-      if (p) {
-        loadBuffer(p).then(function (buf) {
-          if (!buf || muted || token !== activeVoiceToken) return;
-          stopNode(voiceSource);
-          voiceSource = startBuffer(buf, 0.90, false);
-        });
+      startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); });
+    }
+
+    // True while a narrator or phone line is loading or playing.
+    function isVoicePlaying() {
+      return voiceKind === "line";
+    }
+
+    function lineBlocksThought() {
+      return voiceKind === "line" || (muted && Date.now() < lineBusyUntil);
+    }
+
+    // Plays one inner thought unless a line is playing: dropped by default; the key
+    // thoughts in THOUGHT_WAIT_IDS (or ifBlocked: "wait") wait up to 3 s, then drop.
+    function playThought(key, text, opts) {
+      const ifBlocked = (opts && opts.ifBlocked) || (THOUGHT_WAIT_IDS.has(key) ? "wait" : "drop");
+      function go() {
+        voiceLog.push(key);
+        if (voiceLog.length > 40) voiceLog.shift();
+        if (text) showSubtitle("", text);
+        if (muted) return;
+        startVoiceClip(key, "thought", function () { if (voiceKind === "thought") endVoice("thought"); });
       }
+      cancelPendingThought();
+      if (!lineBlocksThought()) { go(); return true; }
+      if (ifBlocked !== "wait") return false;
+      const deadline = Date.now() + THOUGHT_WAIT_MS;
+      pendingThought = setInterval(function () {
+        if (!lineBlocksThought()) { cancelPendingThought(); go(); }
+        else if (Date.now() >= deadline) cancelPendingThought();
+      }, 100);
+      return false;
+    }
+
+    function stopVoice() {
+      cancelPendingThought();
+      ++activeVoiceToken;
+      stopNode(voiceSource);
+      endVoice(voiceKind);
     }
 
     function setPhoneRinging(on) {
@@ -2361,8 +2429,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         musicSource = null;
         stopNode(ambSource);
         ambSource = null;
-        stopNode(voiceSource);
-        voiceSource = null;
+        stopVoice();
       }
       const navBtn = document.getElementById("navMute");
       if (navBtn) navBtn.textContent = muted ? "SFX Off" : "SFX On";
@@ -2379,11 +2446,12 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         totalCreatedNodes: totalCreatedNodes,
         totalDisconnectedNodes: totalDisconnectedNodes,
         sfxLog: sfxLog.slice(),
-        voiceLog: voiceLog.slice()
+        voiceLog: voiceLog.slice(),
+        voiceKind: voiceKind
       };
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
+    return { playSfx, playMusic, playAmbience, playVoice, playThought, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
   // ===================== State, Cross-Act Persistence & Career Milestones =====================
@@ -2731,14 +2799,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   });
 
   window.addEventListener("keydown", function (e) {
-    if (e.key === "F5" && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-      if (state && state.phase !== "title") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        toggleSaveDrawer();
-      }
-      return;
-    }
     if (saveDrawerOpen) {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -5641,6 +5701,13 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (!shipPackAnim) {
       shipLidPivot.rotation.x = sealed ? 0.0 : -1.65;
       sealedLidPivot.rotation.x = 0.0;
+    } else {
+      // Mid-close: pose the lid where the close animation has it. Without this the sealed lid is drawn shut
+      // for the first frame after packing, then jumps open and closes again.
+      const lidT = Math.min(1, (performance.now() - shipPackAnimStartMs) / 800);
+      const lidK = lidT * lidT * (3 - 2 * lidT);
+      shipLidPivot.rotation.x = -1.65 * (1 - lidK);
+      sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
     }
     if (sealed) {
       const boxObj = glbBox ? glbShipBox : shipGroup;
@@ -5766,7 +5833,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   function setCameraMode(mode) {
     cameraMode = mode;
     FP.setMode(mode === "fp");
-    if (mode === "fp") FP.requestLook();
+    // Mouse look takes the pointer, so it waits while the Act 1 ending card needs the cursor for its buttons.
+    const endingUp = document.getElementById("act1Ending");
+    if (mode === "fp" && !(endingUp && !endingUp.classList.contains("hidden"))) FP.requestLook();
     document.body.classList.toggle("workbenchActive", mode === "workbench");
     document.body.classList.toggle("stationActive", mode === "dyno" || mode === "ship" || mode === "phone");
     document.getElementById("benchPanel").classList.toggle("hidden", mode !== "workbench");
@@ -6145,6 +6214,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   document.getElementById("btnCloseBench").addEventListener("click", function () { setCameraMode("fp"); });
 
   // ===================== Benchtop Thermal Dyno Rig & Eureka Moment =====================
+  // Real seconds for one thermal cycle (22 C to the top of the sweep). The game compresses about 20 minutes
+  // of heating; the stroke must be slow enough to watch the pin move.
+  const DYNO_CYCLE_SEC = 30;
   function renderDynoUI() {
     const d = state.dyno;
     document.getElementById("dynoTemp").textContent = d.tempC.toFixed(1) + " C";
@@ -6153,10 +6225,15 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     document.getElementById("dynoEff").textContent = "+" + d.efficiencyGainPct.toFixed(1) + "%";
     document.getElementById("dynoProgressFill").style.width = Math.round(d.progress * 100) + "%";
 
+    // Once the prototype is boxed or gone, the rig is empty: no result card, no button that acts on it.
+    const protoStage = WORLD.getPrototypeStage(state);
+    const rigEmpty = protoStage === "packed" || protoStage === "in_transit" || protoStage === "delivered";
     const canRun = state.installedParts.length === 20 && !d.running && !d.completed;
     const btnRun = document.getElementById("btnRunDyno");
     btnRun.disabled = !canRun;
-    btnRun.textContent = d.completed
+    btnRun.textContent = rigEmpty
+      ? (protoStage === "packed" ? "Rig Empty: Prototype Packed" : "Rig Empty: Prototype with Meridian Auto")
+      : d.completed
       ? "Thermal Cycle Passed (88.0 C)"
       : d.running
         ? "Running Coolant Sweep..."
@@ -6164,7 +6241,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
           ? ("Assemble 20 Parts First (" + state.installedParts.length + "/20)")
           : "Run 85C Thermal Cycle";
 
-    document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed);
+    document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed || rigEmpty);
     document.getElementById("btnGoPack").classList.toggle("hidden", !d.completed || state.packedPrototype);
     drawDynoGauge(d.tempC, d.efficiencyGainPct, d.strokeMm);
   }
@@ -6373,6 +6450,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       document.getElementById("poOfferCard").classList.toggle("hidden", !isLast);
       document.getElementById("btnNextCallLine").classList.toggle("hidden", isLast);
       document.getElementById("btnAcceptPO").classList.toggle("hidden", !isLast);
+      const speaking = AudioMgr.isVoicePlaying();
+      document.getElementById("btnNextCallLine").disabled = speaking;
+      document.getElementById("btnAcceptPO").disabled = speaking;
     } else {
       ringView.classList.remove("hidden");
       callView.classList.add("hidden");
@@ -6397,6 +6477,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     updateHud();
   });
 
+  window.addEventListener("epiphany:voice-ended", function () {
+    if (state.phase === "phone_call") renderPhoneUI();
+  });
+
   document.getElementById("btnNextCallLine").addEventListener("click", function () {
     const res = SIM.advancePhoneCall(state);
     if (!res.ok) return;
@@ -6414,14 +6498,16 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     setTimeout(function () { AudioMgr.playSfx("sfx_phone_hangup"); }, 220);
     AudioMgr.playMusic("m_workshop");
     saveState();
-    setCameraMode("fp");
-    updateHud();
     if (res.act1Complete) {
       const ending = WORLD.getAct1Summary(state);
       AudioMgr.playVoice("v_act1_end", "Narrator", ending.closingLine);
       showAct1Ending();
+      setCameraMode("fp");
+      updateHud();
       return;
     }
+    setCameraMode("fp");
+    updateHud();
     AudioMgr.playVoice("v_after_call", "Narrator", "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor.");
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.onPilotPOAccepted();
   });
@@ -7374,7 +7460,18 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   document.getElementById("btnStart").addEventListener("click", function () { beginSession(null); });
   document.getElementById("btnContinue").addEventListener("click", function () { if (savedCampaign) beginSession(savedCampaign); });
+  // Erasing a saved run takes a second click within 4 s; the button says what it will do.
+  let startFreshArmedUntil = 0;
   document.getElementById("btnStartFresh").addEventListener("click", function () {
+    const btn = document.getElementById("btnStartFresh");
+    if (Date.now() > startFreshArmedUntil) {
+      startFreshArmedUntil = Date.now() + 4000;
+      btn.textContent = "Erase Saved Run? Click Again";
+      setTimeout(function () { if (Date.now() >= startFreshArmedUntil) btn.textContent = "Start Fresh"; }, 4100);
+      return;
+    }
+    startFreshArmedUntil = 0;
+    btn.textContent = "Start Fresh";
     if (SAVE) SAVE.clearStorage();
     savedCampaign = null;
     beginSession(null);
@@ -7638,7 +7735,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
     // 5. Thermal Dyno simulation tick + Rotameter float & Eureka bloom
     if (state.dyno.running) {
-      const stepRes = SIM.stepDynoCycle(state, dt * 0.24);
+      const stepRes = SIM.stepDynoCycle(state, dt / DYNO_CYCLE_SEC);
       state = stepRes.state;
       renderDynoUI();
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.updateDynoState(state.dyno);
@@ -7792,7 +7889,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       camera.lookAt(0.0, 1.15, -2.05);
       if (lookdevPipeline) lookdevPipeline.setFocus(2.85, 1.28);
     } else if (cameraMode === "fp") {
+      const endingCard = document.getElementById("act1Ending");
       const modalOpen = saveDrawerOpen ||
+        (endingCard && !endingCard.classList.contains("hidden")) ||
         !document.getElementById("factoryModal").classList.contains("hidden") ||
         (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen());
       const aim = FP.update(dt, !modalOpen);
@@ -7990,6 +8089,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       };
     },
     getAudioStats: function () { return AudioMgr.getStats(); },
+    audio: AudioMgr,
     toggleMute: function () { return AudioMgr.toggleMute(); },
     assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
     installNextPart: attemptInstallNextPart,

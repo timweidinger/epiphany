@@ -8437,7 +8437,7 @@
         '      <button type="button" class="fBtn heatmap" id="fBtnHeatmap">Heatmap [H]</button>',
         '      <button type="button" class="fBtn" id="fToggleBlueprint">Blueprint [B]</button>',
         '      <button type="button" class="fBtn ptPill" id="fBtnPathTrace" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>',
-        '      <button type="button" class="fBtn" id="fBtnSave" style="border-color:rgba(230,162,60,0.48);color:#f7c774;" title="Save, Resume &amp; Career Milestones [F5]">Save [F5]</button>',
+        '      <button type="button" class="fBtn" id="fBtnSave" style="border-color:rgba(230,162,60,0.48);color:#f7c774;" title="Save, Resume &amp; Career Milestones">Save</button>',
         '    </div>',
         '  </div>',
         '  <div class="fSubBar">',
