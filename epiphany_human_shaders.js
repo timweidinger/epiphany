@@ -383,6 +383,9 @@
     return detailUniform.value;
   }
 
+  // Per-material state for work deferred to the first real draw (see installHumanShader).
+  const lazyStore = new WeakMap();
+
   // Installed materials and their uniform holders. A WeakMap, not material.userData, because
   // userData is copied to clones that do not carry onBeforeCompile.
   const uniformStore = new WeakMap();
@@ -629,9 +632,8 @@
       uniforms.uHumanDetail = detailUniform;
     }
     if (kind === "eye") {
-      const irises = resolveIrises(mat);
-      uniforms.uHumanIris = { value: irises[0] };
-      uniforms.uHumanIris2 = { value: irises[1] };
+      uniforms.uHumanIris = { value: DEFAULT_IRIS.slice() };
+      uniforms.uHumanIris2 = { value: DEFAULT_IRIS.slice() };
       uniforms.uHumanIrisColor = { value: resolveIrisColor(mat) };
       uniforms.uHumanEyeBaked = { value: 0 };
     }
@@ -639,10 +641,40 @@
     if (kind === "hair") {
       // Groom cards always run along v; other hair textures are measured.
       const cfgAxis = mat.userData.humanHair && mat.userData.humanHair.strandAxis;
-      const px = groom || typeof cfgAxis === "number" ? null : readTexturePixels(mat.map, 128);
-      uniforms.uHumanStrandAxis = { value: typeof cfgAxis === "number" ? cfgAxis : (px ? detectStrandAxis(px, 128, 128) : 0) };
+      uniforms.uHumanStrandAxis = { value: typeof cfgAxis === "number" ? cfgAxis : 0 };
     }
     uniformStore.set(mat, uniforms);
+
+    /*
+     * Texture measurements and the eye bake read pixels back through a canvas, so they wait until the
+     * material is first drawn in a scene that has a PBR rig (scene.userData.__epiphanyPbrRig) or opts in
+     * with scene.userData.humanShaders. A scene without characters, the garage, never pays for them, and
+     * neither does the load-time warm-up render of the crew GLB.
+     */
+    const lazy = { measured: false, pendingRig: null };
+    lazyStore.set(mat, lazy);
+    const prevOnBeforeRender = Object.prototype.hasOwnProperty.call(mat, "onBeforeRender") ? mat.onBeforeRender : null;
+    mat.onBeforeRender = function (renderer, scene) {
+      if (prevOnBeforeRender) prevOnBeforeRender.apply(this, arguments);
+      if (lazy.measured && !lazy.pendingRig) return;
+      const sd = scene && scene.userData;
+      if (!sd || !(sd.__epiphanyPbrRig || sd.humanShaders)) return;
+      if (!lazy.measured) {
+        lazy.measured = true;
+        if (kind === "eye") {
+          const irises = resolveIrises(mat);
+          for (let i = 0; i < 3; i++) { uniforms.uHumanIris.value[i] = irises[0][i]; uniforms.uHumanIris2.value[i] = irises[1][i]; }
+        } else if (kind === "hair" && !groom && !(mat.userData.humanHair && typeof mat.userData.humanHair.strandAxis === "number")) {
+          const px = readTexturePixels(mat.map, 128);
+          if (px) uniforms.uHumanStrandAxis.value = detectStrandAxis(px, 128, 128);
+        }
+      }
+      if (lazy.pendingRig) {
+        const rig = lazy.pendingRig;
+        lazy.pendingRig = null;
+        rig.activate(mat, uniforms, kind);
+      }
+    };
     const variantDefines = groom ? "#define HU_GROOM\n" : "";
 
     const prevOnBeforeCompile = typeof mat.onBeforeCompile === "function" ? mat.onBeforeCompile : null;
@@ -689,6 +721,18 @@
     let disposed = false;
     const bound = [];
     const bakedEyes = [];
+    const pendingEyes = [];
+    // Called from the material's first draw in a real scene: build and bind what this rig owns.
+    const rigApi = {
+      activate: function (mat, u, kind) {
+        if (disposed) return;
+        if (kind === "skin" && u.uHumanSkinLut) {
+          if (!lut) lut = createSkinLutTexture(THREE, o.lutSize);
+          u.uHumanSkinLut.value = lut;
+          bound.push(u.uHumanSkinLut);
+        } else if (kind === "eye") bakeEye(mat, u);
+      }
+    };
     const stats = { skin: 0, hair: 0, eye: 0, eyesBaked: 0 };
 
     // Swaps the eye's map for a copy with the iris painted in; restored and disposed with the rig.
@@ -731,14 +775,10 @@
       const fresh = installHumanShader(mat, k, { groom: k === "hair" && isGroomMaterial(mat) });
       const u = getHumanUniforms(mat);
       if (!u) return false;
-      if (k === "skin") {
-        if (u.uHumanSkinLut) {
-          if (!lut) lut = createSkinLutTexture(THREE, o.lutSize);
-          u.uHumanSkinLut.value = lut;
-          bound.push(u.uHumanSkinLut);
-        }
+      if (k === "skin" || k === "eye") {
+        const lazy = lazyStore.get(mat);
+        if (lazy) { lazy.pendingRig = rigApi; pendingEyes.push(lazy); }
       }
-      if (k === "eye" && u.uHumanEyeBaked) bakeEye(mat, u);
       stats[k] += 1;
       return fresh;
     }
@@ -750,6 +790,10 @@
         if (bound[i].value === lut) bound[i].value = null;
       }
       bound.length = 0;
+      for (let i = 0; i < pendingEyes.length; i++) {
+        if (pendingEyes[i].pendingRig === rigApi) pendingEyes[i].pendingRig = null;
+      }
+      pendingEyes.length = 0;
       for (let i = 0; i < bakedEyes.length; i++) {
         const b = bakedEyes[i];
         if (b.mat.map === b.tex) { b.mat.map = b.src; b.flag.value = 0; }
