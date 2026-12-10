@@ -564,6 +564,15 @@
         gg.addColorStop(0.93, "rgba(255,255,255," + (0.75 * wet) + ")"); gg.addColorStop(1, "rgba(255,255,255,0)");
         glowCtx.fillStyle = gg; glowCtx.beginPath(); glowCtx.arc(cx, cy, rr, 0, Math.PI * 2); glowCtx.fill();
       }
+      // Cardboard soaks coolant up: keep alpha under the wet-stain material's pooled-liquid threshold (0.6),
+      // or the overlapping blobs turn into a mirror-glossy puddle.
+      const x0 = Math.max(0, Math.floor(x - radPx * 1.5)), y0 = Math.max(0, Math.floor(y - radPx * 1.5));
+      const w = Math.min(STAIN_PX, Math.ceil(x + radPx * 1.5)) - x0, h = Math.min(STAIN_PX, Math.ceil(y + radPx * 1.5)) - y0;
+      if (w > 0 && h > 0) {
+        const img = stainCtx.getImageData(x0, y0, w, h), px = img.data;
+        for (let i = 3; i < px.length; i += 4) if (px[i] > 140) px[i] = 140;
+        stainCtx.putImageData(img, x0, y0);
+      }
       stainTex.needsUpdate = true; glowTex.needsUpdate = true;
     }
     const stainMat = own(window.EPIPHANY_ACT1_MATERIALS.createWetStainMaterial(THREE, { map: stainTex }));
@@ -1466,7 +1475,13 @@
       }
       return out;
     }
-    const rcDebug = new THREE.Raycaster();
+    const rcDebug = new THREE.Raycaster(); rcDebug.camera = camera;
+    // A debug hit counts only if it is a drawn mesh: every ancestor visible and the material visible.
+    function seenHit(h) {
+      if (!h.object.isMesh || !h.object.material || h.object.material.visible === false) return false;
+      for (let o = h.object; o; o = o.parent) if (!o.visible) return false;
+      return true;
+    }
     const debug = {
       state: function () { return JSON.parse(JSON.stringify(S)); },
       voiceLog: function () { return voiceLog.slice(); },
@@ -1495,15 +1510,15 @@
       },
       pick: function (o, d) {
         rcDebug.set(new THREE.Vector3(o[0], o[1], o[2]), new THREE.Vector3(d[0], d[1], d[2]).normalize());
-        const h = rcDebug.intersectObject(scene, true)[0];
+        const h = rcDebug.intersectObject(scene, true).filter(seenHit)[0];
         if (!h) return null;
-        return { p: [+h.point.x.toFixed(3), +h.point.y.toFixed(3), +h.point.z.toFixed(3)], o: h.object.name, m: h.object.material && h.object.material.name };
+        return { p: [+h.point.x.toFixed(3), +h.point.y.toFixed(3), +h.point.z.toFixed(3)], o: h.object.name, parent: h.object.parent && h.object.parent.name, m: h.object.material && h.object.material.name, type: h.object.geometry && h.object.geometry.type, geo: h.object.geometry && h.object.geometry.parameters, mt: h.object.material && h.object.material.type, color: h.object.material && h.object.material.color && h.object.material.color.getHexString(), mine: (function () { for (let o = h.object; o; o = o.parent) if (o === group) return true; return false; })(), pos: h.object.getWorldPosition(new THREE.Vector3()).toArray().map(function (v) { return +v.toFixed(3); }) };
       },
       pickScreen: function (nx, ny) {
         rcDebug.setFromCamera(new THREE.Vector2(nx * 2 - 1, -(ny * 2 - 1)), camera);
-        const h = rcDebug.intersectObject(scene, true)[0];
+        const h = rcDebug.intersectObject(scene, true).filter(seenHit)[0];
         if (!h) return null;
-        return { p: [+h.point.x.toFixed(3), +h.point.y.toFixed(3), +h.point.z.toFixed(3)], o: h.object.name, m: h.object.material && h.object.material.name };
+        return { p: [+h.point.x.toFixed(3), +h.point.y.toFixed(3), +h.point.z.toFixed(3)], o: h.object.name, parent: h.object.parent && h.object.parent.name, m: h.object.material && h.object.material.name, type: h.object.geometry && h.object.geometry.type, geo: h.object.geometry && h.object.geometry.parameters, mt: h.object.material && h.object.material.type, color: h.object.material && h.object.material.color && h.object.material.color.getHexString(), mine: (function () { for (let o = h.object; o; o = o.parent) if (o === group) return true; return false; })(), pos: h.object.getWorldPosition(new THREE.Vector3()).toArray().map(function (v) { return +v.toFixed(3); }) };
       }
     };
 
