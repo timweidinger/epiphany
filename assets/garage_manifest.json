@@ -161,7 +161,7 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 254099,
+  "totalTriangles": 250807,
   "objectCount": 35,
   "objects": {
     "garage_floor": {
@@ -422,8 +422,8 @@
         0.0,
         0.35
       ],
-      "triangles": 71044,
-      "materials": 26
+      "triangles": 67028,
+      "materials": 32
     },
     "metal_shelving": {
       "positionGltf": [
@@ -458,8 +458,8 @@
         0.0,
         -0.0
       ],
-      "triangles": 3584,
-      "materials": 7
+      "triangles": 4308,
+      "materials": 8
     },
     "garage_bay_props": {
       "positionGltf": [
