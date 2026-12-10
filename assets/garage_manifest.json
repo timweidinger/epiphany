@@ -92,8 +92,18 @@
       "role": "Commuter sedan with propped-open hood & cooling loop"
     }
   },
-  "totalTriangles": 34454,
-  "objectCount": 29,
+  "pbrPhotographic": {
+    "plates": [
+      "oak_workbench_wood.jpg",
+      "cinderblock_garage_wall.jpg",
+      "epoxy_concrete_floor.jpg",
+      "cnc_brushed_steel.jpg"
+    ],
+    "sobelNormalDerived": true,
+    "contactAoGrounded": true
+  },
+  "totalTriangles": 38326,
+  "objectCount": 30,
   "objects": {
     "garage_floor": {
       "positionGltf": [
@@ -101,8 +111,8 @@
         0.0,
         -0.0
       ],
-      "triangles": 12,
-      "materials": 1
+      "triangles": 200,
+      "materials": 2
     },
     "garage_cmu_walls": {
       "positionGltf": [
@@ -191,8 +201,8 @@
         0.0,
         -0.0
       ],
-      "triangles": 532,
-      "materials": 5
+      "triangles": 1676,
+      "materials": 6
     },
     "assembly_mat": {
       "positionGltf": [
@@ -200,7 +210,7 @@
         0.0,
         -0.0
       ],
-      "triangles": 180,
+      "triangles": 340,
       "materials": 1
     },
     "prop_lamp": {
@@ -209,7 +219,7 @@
         0.9,
         -2.65
       ],
-      "triangles": 2064,
+      "triangles": 2924,
       "materials": 5
     },
     "bench_vise": {
@@ -218,8 +228,8 @@
         0.0,
         -0.0
       ],
-      "triangles": 860,
-      "materials": 3
+      "triangles": 1356,
+      "materials": 4
     },
     "prop_dyno_rig": {
       "positionGltf": [
@@ -227,8 +237,8 @@
         0.9,
         -2.35
       ],
-      "triangles": 1120,
-      "materials": 5
+      "triangles": 2092,
+      "materials": 6
     },
     "prop_dyno_dial": {
       "positionGltf": [
@@ -237,7 +247,7 @@
         -0.0
       ],
       "triangles": 140,
-      "materials": 5
+      "materials": 6
     },
     "prop_dyno_needle": {
       "positionGltf": [
@@ -355,6 +365,15 @@
       ],
       "triangles": 3592,
       "materials": 7
+    },
+    "garage_contact_ao": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 52,
+      "materials": 1
     }
   }
 }

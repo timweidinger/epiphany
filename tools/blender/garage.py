@@ -24,7 +24,8 @@ from mathutils import Vector, Matrix, Euler
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT_GLB = os.path.join(REPO_ROOT, "assets", "garage.glb")
 OUT_JSON = os.path.join(REPO_ROOT, "assets", "garage_manifest.json")
-PROOF_DIR = "/home/tim/dirac/docs/epiphany/proofs/gta6_realism"
+PBR_PLATE_DIR = os.path.join(REPO_ROOT, "assets", "pbr_plates")
+PROOF_DIR = "/home/tim/dirac/docs/epiphany/proofs/act1_garage_photoreal"
 
 os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
 os.makedirs(PROOF_DIR, exist_ok=True)
@@ -154,14 +155,63 @@ def _fbm(size, octaves, seed):
     return out / max(tot, 1e-6)
 
 
-def _height_to_normal(height, strength=2.5):
-    gy = np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)
-    gx = np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)
+def _box_blur(arr, radius=4):
+    """Fast periodic-wrap 2-pass separable box blur for multi-scale photographic PBR frequency split."""
+    if radius <= 0:
+        return arr.copy()
+    k = 2 * radius + 1
+    out_x = np.zeros_like(arr, dtype=np.float32)
+    for d in range(-radius, radius + 1):
+        out_x += np.roll(arr, d, axis=1)
+    out_x /= float(k)
+    out = np.zeros_like(arr, dtype=np.float32)
+    for d in range(-radius, radius + 1):
+        out += np.roll(out_x, d, axis=0)
+    return out / float(k)
+
+
+def _sobel_normal(height, strength=3.0):
+    """Derive crisp OpenGL tangent-space normal map from a heightfield via 3x3 periodic Sobel operator."""
+    h = height.astype(np.float32)
+    # Blender image axis=0 runs bottom (v=0) -> top (v=1), so roll(-1, axis=0) samples v+1 (top)
+    t_row = np.roll(h, -1, axis=0)
+    b_row = np.roll(h, 1, axis=0)
+    tl = np.roll(t_row, 1, axis=1)
+    tc = t_row
+    tr = np.roll(t_row, -1, axis=1)
+    ml = np.roll(h, 1, axis=1)
+    mr = np.roll(h, -1, axis=1)
+    bl = np.roll(b_row, 1, axis=1)
+    bc = b_row
+    br = np.roll(b_row, -1, axis=1)
+    # Normalized Sobel gradients (divided by 4.0 to keep strength scale intuitive)
+    gx = ((tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl)) * 0.25
+    gy = ((tl + 2.0 * tc + tr) - (bl + 2.0 * bc + br)) * 0.25
     nx = -gx * strength
     ny = -gy * strength
-    nz = np.ones_like(height)
+    nz = np.ones_like(h)
     inv = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
     rgb = np.stack([nx * inv * 0.5 + 0.5, ny * inv * 0.5 + 0.5, nz * inv * 0.5 + 0.5], axis=-1)
+    return np.clip(rgb, 0.0, 1.0)
+
+
+def _height_to_normal(height, strength=2.5):
+    return _sobel_normal(height, strength=strength)
+
+
+def _load_plate_rgb(filename, rot90=0):
+    """Load a real photographic 1024x1024 PBR plate from assets/pbr_plates/ into a float32 (H,W,3) sRGB array."""
+    full_path = os.path.join(PBR_PLATE_DIR, filename)
+    if not os.path.exists(full_path):
+        raise FileNotFoundError(f"Missing required photographic PBR plate: {full_path}")
+    img = bpy.data.images.load(full_path, check_existing=False)
+    w, h = img.size
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)
+    rgb = buf.reshape((h, w, 4))[:, :, :3].copy()
+    if rot90 % 4 != 0:
+        rgb = np.rot90(rgb, k=rot90 % 4).copy()
     return np.clip(rgb, 0.0, 1.0)
 
 
@@ -174,6 +224,28 @@ def _make_image(name, rgb, colorspace="sRGB"):
     img.pixels.foreach_set(rgba.ravel())
     img.pack()
     return img
+
+
+def _make_image_rgba(name, rgba, colorspace="sRGB"):
+    h, w, _ = rgba.shape
+    img = bpy.data.images.new(name, width=w, height=h, alpha=True, float_buffer=False)
+    img.colorspace_settings.name = colorspace
+    img.pixels.foreach_set(np.clip(rgba, 0.0, 1.0).astype(np.float32).ravel())
+    img.pack()
+    return img
+
+
+def _get_gltf_occlusion_group():
+    """Return or create Blender's standard glTF Material Output node group so ORM Red exports as occlusionTexture."""
+    grp_name = "glTF Material Output"
+    if grp_name in bpy.data.node_groups:
+        return bpy.data.node_groups[grp_name]
+    grp = bpy.data.node_groups.new(grp_name, "ShaderNodeTree")
+    if hasattr(grp, "interface"):
+        grp.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    else:
+        grp.inputs.new("NodeSocketFloat", "Occlusion")
+    return grp
 
 
 def make_pbr_mat(name, base_rgb, orm_rgb, normal_rgb, normal_strength=0.65, clearcoat=0.0, coat_roughness=0.08):
@@ -196,7 +268,7 @@ def make_pbr_mat(name, base_rgb, orm_rgb, normal_rgb, normal_strength=0.65, clea
     nt.links.new(mp.outputs["Vector"], t_col.inputs["Vector"])
     nt.links.new(t_col.outputs["Color"], bsdf.inputs["Base Color"])
 
-    # ORM (R=AO, G=Roughness, B=Metallic)
+    # ORM (R=AO, G=Roughness, B=Metallic) - single packed texture shared with glTF Occlusion!
     t_orm = nt.nodes.new("ShaderNodeTexImage")
     t_orm.image = _make_image(f"{name}_orm", orm_rgb, "Non-Color")
     nt.links.new(mp.outputs["Vector"], t_orm.inputs["Vector"])
@@ -205,6 +277,11 @@ def make_pbr_mat(name, base_rgb, orm_rgb, normal_rgb, normal_strength=0.65, clea
     nt.links.new(t_orm.outputs["Color"], sep.inputs["Color"])
     nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
     nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+
+    # Wire R channel to glTF Material Output -> Occlusion so glTF 2.0 exports occlusionTexture cleanly
+    gltf_node = nt.nodes.new("ShaderNodeGroup")
+    gltf_node.node_tree = _get_gltf_occlusion_group()
+    nt.links.new(sep.outputs["Red"], gltf_node.inputs["Occlusion"])
 
     # Normal
     t_nrm = nt.nodes.new("ShaderNodeTexImage")
@@ -219,6 +296,37 @@ def make_pbr_mat(name, base_rgb, orm_rgb, normal_rgb, normal_strength=0.65, clea
         bsdf.inputs["Coat Weight"].default_value = clearcoat
         bsdf.inputs["Coat Roughness"].default_value = coat_roughness
 
+    return mat
+
+
+def make_contact_ao_mat():
+    """Build soft radial/rounded-box Gaussian contact shadow decal material for grounded prop weight."""
+    S = 256
+    coords = np.linspace(-1.0, 1.0, S, dtype=np.float32)
+    yy, xx = np.meshgrid(coords, coords, indexing="ij")
+    # Smooth super-elliptical box falloff (n=2.6) so rectangular bases and circular bases both ground naturally
+    r = (np.abs(xx) ** 2.6 + np.abs(yy) ** 2.6) ** (1.0 / 2.6)
+    alpha = np.clip(np.exp(-((r / 0.56) ** 2.4)) * 0.78, 0.0, 0.78)
+    alpha = alpha * np.clip((1.0 - r) / 0.18, 0.0, 1.0)
+    rgba = np.zeros((S, S, 4), dtype=np.float32)
+    rgba[:, :, 3] = alpha
+
+    mat = bpy.data.materials.new("Mat_Contact_AO")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = (0.01, 0.01, 0.012, 1.0)
+    bsdf.inputs["Roughness"].default_value = 1.0
+    bsdf.inputs["Metallic"].default_value = 0.0
+    t_ao = nt.nodes.new("ShaderNodeTexImage")
+    t_ao.image = _make_image_rgba("Mat_Contact_AO_alpha", rgba, "sRGB")
+    nt.links.new(t_ao.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(t_ao.outputs["Alpha"], bsdf.inputs["Alpha"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    if hasattr(mat, "blend_method"):
+        mat.blend_method = "BLEND"
     return mat
 
 
@@ -428,8 +536,8 @@ def _build_branded_label_materials(mats):
         "Mat_Wall_Charts", img, orm, _height_to_normal(n_p_w, 0.8), normal_strength=0.18
     )
 
-    # G. Red Mechanic Cotton Shop Rags Stack (512px woven crimson cloth)
-    S = 512
+    # G. Red Mechanic Cotton Shop Rags Stack (256px woven crimson cloth)
+    S = 256
     y = np.linspace(0, 1, S, dtype=np.float32)[:, None]
     x = np.linspace(0, 1, S, dtype=np.float32)[None, :]
     weave = 0.5 + 0.25 * np.sin(x * 240.0 * math.pi) + 0.25 * np.sin(y * 240.0 * math.pi)
@@ -451,123 +559,64 @@ def _build_branded_label_materials(mats):
 
 
 def build_materials():
-    """Generate rich procedural PBR textures (512px-2048px) with authentic dark-contrast GTA-6 materiality."""
+    """Build photorealistic PBR materials from real 1024x1024 photographic plates + Sobel normal/roughness maps."""
     mats = {}
 
-    # 1. CONCRETE SLAB FLOOR (2048px: expansion joints, tire scuffs, cracks, glossy oil slicks near car bay!)
-    S = 2048
-    y = np.linspace(0, 1, S, dtype=np.float32)[:, None]
-    x = np.linspace(0, 1, S, dtype=np.float32)[None, :]
-    n_macro = _fbm(S, [4, 8, 16, 32], 11)
-    n_fine = _fbm(S, [32, 64, 128, 256], 12)
-    jx = np.minimum(np.abs(x - 0.5), np.minimum(x, 1.0 - x))
-    jy = np.minimum(np.abs(y - 0.5), np.minimum(y, 1.0 - y))
-    joint_mask = np.clip(1.0 - np.minimum(jx, jy) / 0.0038, 0.0, 1.0)
-    crack_warp = _fbm(S, [6, 12, 24], 13) * 0.06
-    crack_d = np.abs((y - 0.34) - 0.25 * (x - 0.5) + crack_warp)
-    crack_mask = np.clip(1.0 - crack_d / 0.0016, 0.0, 1.0) * (x > 0.12) * (x < 0.88)
-
-    # Tire scuff tracks leading in from garage door into left bay (x around 0.14 & 0.36, y < 0.72)
-    scuff_l = np.exp(-((x - 0.14) / 0.032) ** 2) * np.clip((0.75 - y) * 3.0, 0.0, 1.0)
-    scuff_r = np.exp(-((x - 0.37) / 0.032) ** 2) * np.clip((0.75 - y) * 3.0, 0.0, 1.0)
-    scuffs = np.clip((scuff_l + scuff_r) * (0.45 + 0.65 * n_macro), 0.0, 0.85)
-
-    # Distinct dark wet oil slicks near car & workbench (roughness drops to 0.22 in oil patches vs 0.86 concrete!)
-    oil1 = np.exp(-(((x - 0.25) / 0.095) ** 2 + ((y - 0.56) / 0.12) ** 2))
-    oil2 = np.exp(-(((x - 0.38) / 0.065) ** 2 + ((y - 0.42) / 0.075) ** 2))
-    oil3 = np.exp(-(((x - 0.56) / 0.070) ** 2 + ((y - 0.78) / 0.055) ** 2)) * 0.75  # workbench oil drip
-    oil = np.clip((oil1 + 0.85 * oil2 + oil3) * (0.55 + 0.75 * n_macro), 0.0, 1.0)
-
-    # Edge concrete dust near walls
-    edge_d = np.minimum(np.minimum(x, 1.0 - x), np.minimum(y, 1.0 - y))
-    dust = np.clip(1.0 - edge_d / 0.10, 0.0, 1.0) * (0.4 + 0.6 * n_macro)
-
-    c_lum = 0.21 + 0.12 * n_macro + 0.06 * (n_fine - 0.5) + 0.045 * dust
-    c_lum = c_lum * (1.0 - 0.55 * joint_mask) * (1.0 - 0.52 * crack_mask) * (1.0 - 0.34 * scuffs) * (1.0 - 0.62 * oil)
-    conc_base = np.stack([c_lum * 0.97, c_lum * 0.99, c_lum * 1.03], axis=-1)
-    # Wet oil sheen: 0.22 roughness on slicks vs 0.86 matte concrete!
-    conc_rough = np.clip(0.85 + 0.10 * (1.0 - n_fine) - 0.63 * oil - 0.14 * scuffs + 0.10 * dust + 0.08 * joint_mask, 0.20, 0.96)
-    conc_orm = np.stack([
-        np.clip(1.0 - 0.55 * joint_mask - 0.35 * crack_mask, 0.38, 1.0),
-        conc_rough,
-        np.clip(0.18 * oil, 0.0, 0.22),
-    ], axis=-1)
-    h_conc = 0.65 * n_fine + 0.35 * n_macro - 0.70 * joint_mask - 0.50 * crack_mask - 0.08 * oil
+    # 1. EPOXY CONCRETE SLAB FLOOR (1024px real photographic plate: trowel swirls, aggregate & oil sheen!)
+    floor_rgb = _load_plate_rgb("epoxy_concrete_floor.jpg", rot90=0)
+    floor_lum = 0.299 * floor_rgb[:, :, 0] + 0.587 * floor_rgb[:, :, 1] + 0.114 * floor_rgb[:, :, 2]
+    floor_macro = _box_blur(floor_lum, radius=18)
+    floor_mid = _box_blur(floor_lum, radius=4)
+    floor_fine = floor_lum - _box_blur(floor_lum, radius=2)
+    # Dark trowel-burnished / oil-stained patches gleam lower roughness (~0.24-0.38); dusty pores stay matte (~0.76)
+    floor_oil = np.clip((0.285 - floor_macro) * 6.5, 0.0, 1.0)
+    floor_pits = np.clip((floor_mid - floor_lum) * 8.0, 0.0, 1.0)
+    conc_base = np.clip(floor_rgb * 0.94, 0.015, 0.92)
+    conc_rough = np.clip(0.68 + 0.18 * floor_pits - 0.38 * floor_oil + 0.10 * (floor_lum - floor_macro), 0.22, 0.92)
+    conc_ao = np.clip(0.96 - 0.34 * floor_pits - 0.12 * np.clip(floor_macro - floor_lum, 0.0, 1.0), 0.52, 1.0)
+    conc_orm = np.stack([conc_ao, conc_rough, np.clip(0.08 * floor_oil, 0.0, 0.10)], axis=-1)
+    h_conc = 0.55 * (floor_lum - floor_macro) + 1.10 * floor_fine - 0.22 * floor_pits
     mats["concrete_slab"] = make_pbr_mat(
-        "Mat_Concrete_Slab", conc_base, conc_orm, _height_to_normal(h_conc, 4.6), normal_strength=0.92
+        "Mat_Concrete_Slab", conc_base, conc_orm, _sobel_normal(h_conc, 5.2), normal_strength=0.84
     )
 
-    # 2. CMU CINDERBLOCK WALL (2048px: gritty weathered blocks, deeply recessed mortar, damp/soot patina)
-    S = 2048
-    y = np.linspace(0, 1, S, dtype=np.float32)[:, None]
-    x = np.linspace(0, 1, S, dtype=np.float32)[None, :]
-    rows = 10.0
-    cols = 5.0
-    warp = (_fbm(S, [16, 32, 64], 24) - 0.5) * 0.012
-    ry = (y + warp * 0.5) * rows
-    row_idx = np.floor(ry).astype(np.int32)
-    fy = ry - np.floor(ry)
-    rx = (x + warp * 0.3) * cols + 0.5 * (row_idx % 2)
-    col_idx = np.floor(rx).astype(np.int32)
-    fx = rx - np.floor(rx)
-    mh = np.clip((0.052 - np.minimum(fy, 1.0 - fy)) / 0.022, 0.0, 1.0)
-    mv = np.clip((0.030 - np.minimum(fx, 1.0 - fx)) / 0.014, 0.0, 1.0)
-    mortar = np.maximum(mh, mv)
-    block_hash = np.sin(row_idx * 12.9898 + col_idx * 78.233) * 43758.5453
-    block_var = block_hash - np.floor(block_hash)
-    porosity = _fbm(S, [32, 64, 128, 256], 21)
-    pits = np.clip((_fbm(S, [64, 128, 256], 25) - 0.60) * 3.8, 0.0, 1.0)
-    weather = _fbm(S, [3, 6, 12, 24], 22)
-    streaks = _tile_noise(S, 18, 23) * (1.0 - y * 0.48)
-    cmu_v = (0.24 + 0.095 * (block_var - 0.5) + 0.11 * (weather - 0.5) + 0.06 * (porosity - 0.5) - 0.075 * streaks - 0.10 * pits)
-    cmu_v = cmu_v * (1.0 - mortar) + (0.16 + 0.04 * porosity - 0.04 * weather) * mortar
-    cmu_base = np.stack([cmu_v * 1.01, cmu_v * 1.00, cmu_v * 0.97], axis=-1)
-    cmu_orm = np.stack([
-        np.clip(1.0 - 0.55 * mortar - 0.28 * pits - 0.15 * (1.0 - porosity), 0.26, 1.0),
-        np.clip(0.90 + 0.08 * (1.0 - porosity) + 0.04 * mortar, 0.78, 0.98),
-        np.zeros((S, S), dtype=np.float32),
-    ], axis=-1)
-    h_cmu = (0.60 + 0.34 * porosity - 0.30 * pits + 0.08 * block_var) * (1.0 - mortar) + 0.12 * mortar
+    # 2. CMU CINDERBLOCK GARAGE WALL (1024px real photographic plate: weathered dark-gray painted blocks & mortar!)
+    cmu_rgb = _load_plate_rgb("cinderblock_garage_wall.jpg", rot90=0)
+    cmu_lum = 0.299 * cmu_rgb[:, :, 0] + 0.587 * cmu_rgb[:, :, 1] + 0.114 * cmu_rgb[:, :, 2]
+    cmu_macro = _box_blur(cmu_lum, radius=10)
+    cmu_fine = cmu_lum - _box_blur(cmu_lum, radius=2)
+    # Detect recessed gritty mortar joints via warm chroma shift (R - B) + local luminance trough
+    cmu_warmth = np.clip((cmu_rgb[:, :, 0] - cmu_rgb[:, :, 2] - 0.012) * 14.0, 0.0, 1.0)
+    cmu_trough = np.clip((cmu_macro - cmu_lum) * 7.5, 0.0, 1.0)
+    mortar_mask = np.clip(0.65 * cmu_trough + 0.55 * cmu_warmth, 0.0, 1.0)
+    cmu_base = np.clip(cmu_rgb * 0.90, 0.018, 0.90)
+    cmu_rough = np.clip(0.80 + 0.14 * mortar_mask + 0.08 * np.clip(-cmu_fine * 5.0, 0.0, 1.0), 0.72, 0.98)
+    cmu_ao = np.clip(1.0 - 0.52 * mortar_mask - 0.22 * cmu_trough, 0.36, 1.0)
+    cmu_orm = np.stack([cmu_ao, cmu_rough, np.zeros_like(cmu_lum)], axis=-1)
+    h_cmu = 0.50 * cmu_lum + 1.15 * cmu_fine - 0.42 * mortar_mask
     mats["cmu_wall"] = make_pbr_mat(
-        "Mat_CMU_Cinderblock", cmu_base, cmu_orm, _height_to_normal(h_cmu, 6.8), normal_strength=1.15
+        "Mat_CMU_Cinderblock", cmu_base, cmu_orm, _sobel_normal(h_cmu, 6.4), normal_strength=1.22
     )
 
-    # 3. SCARRED OILED OAK BUTCHER-BLOCK WORKBENCH (2048px: deep walnut-oak patina, plank seams, oil & coffee rings!)
-    S = 2048
-    y = np.linspace(0, 1, S, dtype=np.float32)[:, None]
-    x = np.linspace(0, 1, S, dtype=np.float32)[None, :]
-    planks = 12.0
-    py = y * planks
-    p_idx = np.floor(py).astype(np.int32)
-    pfy = py - np.floor(py)
-    p_seam = np.clip((0.030 - np.minimum(pfy, 1.0 - pfy)) / 0.014, 0.0, 1.0)
-    p_var = (np.sin(p_idx * 41.3 + 1.7) * 0.5 + 0.5)
-    n_grain_x = _fbm(S, [4, 8, 16, 32], 31)
-    grain_phase = y * 56.0 + 4.4 * n_grain_x + p_idx * 2.7
-    grain = 0.5 + 0.5 * np.sin(grain_phase * 2.0 * np.pi)
-    fine_fibers = _fbm(S, [16, 64, 128, 256], 32)
-    oil_work = np.exp(-(((x - 0.50) / 0.34) ** 2 + ((y - 0.52) / 0.30) ** 2))
-    oil_ring = np.exp(-((np.sqrt((x - 0.73) ** 2 + (y - 0.36) ** 2) - 0.048) / 0.0065) ** 2) * 0.55
-    oil_ring2 = np.exp(-((np.sqrt((x - 0.28) ** 2 + (y - 0.62) ** 2) - 0.038) / 0.006) ** 2) * 0.42
-    scratches = np.clip((_fbm(S, [32, 64, 128], 33) - 0.63) * 5.2, 0.0, 1.0) * (np.sin((x * 23.0 + y * 9.0) * 6.28) > 0.64)
-    w_tone = 0.64 + 0.28 * p_var - 0.26 * oil_work - 0.28 * oil_ring - 0.20 * oil_ring2 - 0.17 * grain * 0.48 + 0.11 * (fine_fibers - 0.5) - 0.45 * p_seam + 0.22 * scratches
-    oak_base = np.stack([
-        np.clip(0.27 * w_tone, 0.022, 0.52),
-        np.clip(0.145 * w_tone, 0.012, 0.32),
-        np.clip(0.068 * w_tone, 0.006, 0.16),
-    ], axis=-1)
-    oak_rough = np.clip(0.50 + 0.22 * (1.0 - grain) - 0.22 * oil_work - 0.18 * oil_ring + 0.20 * scratches, 0.26, 0.84)
-    oak_orm = np.stack([
-        np.broadcast_to(np.clip(1.0 - 0.50 * p_seam, 0.45, 1.0), (S, S)),
-        oak_rough,
-        np.zeros((S, S), dtype=np.float32),
-    ], axis=-1)
-    h_oak = 0.55 + 0.22 * grain + 0.18 * fine_fibers - 0.58 * p_seam - 0.35 * scratches
+    # 3. AGED BUTCHER-BLOCK OAK WORKBENCH (1024px real photographic plate: coffee/oil rings, grain & wrench scratches!)
+    # Rotate 90 deg so the ~20 butcher-block oak strips run horizontally along the 2.4m workbench length (X axis)
+    oak_rgb = _load_plate_rgb("oak_workbench_wood.jpg", rot90=1)
+    oak_lum = 0.299 * oak_rgb[:, :, 0] + 0.587 * oak_rgb[:, :, 1] + 0.114 * oak_rgb[:, :, 2]
+    oak_macro = _box_blur(oak_lum, radius=14)
+    oak_fine = oak_lum - _box_blur(oak_lum, radius=2)
+    # Dark oil/coffee stain zones have satin-gloss oil sheen; dry scratches & plank joints are matte with deeper AO
+    oak_oil = np.clip((0.36 - oak_macro) * 5.0, 0.0, 1.0)
+    oak_grooves = np.clip((oak_macro - oak_lum) * 6.5, 0.0, 1.0)
+    oak_base = np.clip(np.power(oak_rgb, 1.06) * 0.95, 0.015, 0.95)
+    oak_rough = np.clip(0.52 + 0.24 * oak_grooves - 0.22 * oak_oil + 0.12 * np.clip(-oak_fine * 4.0, 0.0, 1.0), 0.24, 0.86)
+    oak_ao = np.clip(1.0 - 0.46 * oak_grooves, 0.44, 1.0)
+    oak_orm = np.stack([oak_ao, oak_rough, np.zeros_like(oak_lum)], axis=-1)
+    h_oak = 0.48 * oak_lum + 1.25 * oak_fine - 0.34 * oak_grooves
     mats["oak_bench"] = make_pbr_mat(
-        "Mat_Oak_ButcherBlock", oak_base, oak_orm, _height_to_normal(h_oak, 4.2), normal_strength=0.88
+        "Mat_Oak_ButcherBlock", oak_base, oak_orm, _sobel_normal(h_oak, 5.2), normal_strength=0.92, clearcoat=0.18, coat_roughness=0.30
     )
 
-    # 4. TIMBER RAFTERS & SHEATHING (512px dark aged framing lumber)
+    # 4. TIMBER RAFTERS & SHEATHING (512px dark aged framing lumber derived from oak grain)
     S = 512
     y = np.linspace(0, 1, S, dtype=np.float32)[:, None]
     t_n = _fbm(S, [4, 8, 24], 41)
@@ -580,7 +629,7 @@ def build_materials():
         np.zeros((S, S), dtype=np.float32),
     ], axis=-1)
     mats["timber"] = make_pbr_mat(
-        "Mat_Aged_Timber", timb_base, timb_orm, _height_to_normal(0.5 * t_grain + 0.5 * t_n, 2.8), normal_strength=0.68
+        "Mat_Aged_Timber", timb_base, timb_orm, _sobel_normal(0.5 * t_grain + 0.5 * t_n, 2.8), normal_strength=0.68
     )
 
     # 5. AGED GARAGE DRYWALL (512px dark-scuffed garage plaster)
@@ -595,50 +644,78 @@ def build_materials():
         np.zeros((S, S), dtype=np.float32),
     ], axis=-1)
     mats["drywall"] = make_pbr_mat(
-        "Mat_Aged_Drywall", dw_base, dw_orm, _height_to_normal(dw_f, 1.4), normal_strength=0.35
+        "Mat_Aged_Drywall", dw_base, dw_orm, _sobel_normal(dw_f, 1.4), normal_strength=0.35
     )
 
-    # 6. PERFORATED METAL PEGBOARD (1024px: weathered galvanized perforated steel with crisp recessed holes!)
-    S = 1024
+    # Load real 1024x1024 photographic CNC Brushed Steel plate (shared across machined steel, galvanized trim, pegboard & iron!)
+    steel_rgb = _load_plate_rgb("cnc_brushed_steel.jpg", rot90=0)
+    steel_lum = 0.299 * steel_rgb[:, :, 0] + 0.587 * steel_rgb[:, :, 1] + 0.114 * steel_rgb[:, :, 2]
+    steel_macro = _box_blur(steel_lum, radius=10)
+    steel_fine = steel_lum - _box_blur(steel_lum, radius=2)
+    steel_nrm = _sobel_normal(0.45 * (steel_lum - steel_macro) + 1.20 * steel_fine, 4.2)
+
+    # 6. PERFORATED METAL PEGBOARD (1024px: real photographic brushed steel substrate + crisp recessed holes!)
+    S = steel_rgb.shape[0]
     y = np.linspace(0, 1, S, dtype=np.float32)[:, None]
     x = np.linspace(0, 1, S, dtype=np.float32)[None, :]
     gx = (x * 48.0) % 1.0 - 0.5
     gy = (y * 26.0) % 1.0 - 0.5
     dist = np.sqrt(gx * gx + gy * gy)
-    hole = np.clip((0.20 - dist) / 0.04, 0.0, 1.0)
+    hole = np.clip((0.19 - dist) / 0.035, 0.0, 1.0)
+    bevel_rim = np.exp(-((dist - 0.225) / 0.028) ** 2) * 0.16
     in_field = (x > 0.03) & (x < 0.97) & (y > 0.04) & (y < 0.96)
     hole = hole * in_field.astype(np.float32)
-    p_m = _fbm(S, [8, 16, 32], 61)
-    pv = (0.30 + 0.07 * (p_m - 0.5)) * (1.0 - 0.94 * hole)
-    peg_base = np.stack([pv * 0.96, pv * 0.98, pv * 1.02], axis=-1)
+    bevel_rim = bevel_rim * in_field.astype(np.float32)
+    peg_base = np.clip(steel_rgb * 0.72 * (1.0 - 0.94 * hole[:, :, None]) + bevel_rim[:, :, None] * 0.12, 0.012, 0.88)
     peg_orm = np.stack([
-        1.0 - 0.88 * hole,
-        np.clip(0.44 + 0.15 * (1.0 - p_m) + 0.48 * hole, 0.28, 0.95),
-        np.clip(0.76 * (1.0 - hole), 0.0, 0.88),
+        np.clip(1.0 - 0.90 * hole, 0.08, 1.0),
+        np.clip(0.32 + 0.18 * (1.0 - steel_lum) + 0.56 * hole, 0.20, 0.96),
+        np.clip(0.84 * (1.0 - hole), 0.0, 0.90),
     ], axis=-1)
+    h_peg = 1.0 - hole + 0.14 * bevel_rim + 0.35 * steel_fine
     mats["pegboard"] = make_pbr_mat(
-        "Mat_Perforated_Pegboard", peg_base, peg_orm, _height_to_normal(1.0 - hole + 0.08 * p_m, 4.8), normal_strength=0.98
+        "Mat_Perforated_Pegboard", peg_base, peg_orm, _sobel_normal(h_peg, 5.2), normal_strength=0.96
     )
 
-    # 7. WEATHERED INDUSTRIAL GALVANIZED STEEL (512px: conduit, shelf uprights, tracks, edge trim)
-    S = 512
-    spangle = _fbm(S, [16, 32, 64, 128], 71)
-    g_m = _fbm(S, [4, 8, 16], 72)
-    rust = np.clip((_fbm(S, [6, 14, 32], 73) - 0.62) * 3.2, 0.0, 0.65)
-    gv = 0.34 + 0.10 * (spangle - 0.5) + 0.07 * (g_m - 0.5)
-    galv_base = np.stack([
-        gv * 0.96 * (1.0 - rust) + 0.26 * rust,
-        gv * 0.98 * (1.0 - rust) + 0.12 * rust,
-        gv * 1.02 * (1.0 - rust) + 0.06 * rust,
-    ], axis=-1)
+    # 7. WEATHERED INDUSTRIAL BRUSHED / GALVANIZED STEEL (512px from real cnc_brushed_steel.jpg plate!)
+    st512 = steel_rgb[::2, ::2, :]
+    stl512 = steel_lum[::2, ::2]
+    stf512 = steel_fine[::2, ::2]
+    st512_nrm = _sobel_normal(0.50 * stl512 + 1.15 * stf512, 3.8)
+    galv_base = np.clip(st512 * np.array([0.84, 0.86, 0.89], dtype=np.float32), 0.04, 0.90)
     galv_orm = np.stack([
-        np.clip(0.84 + 0.14 * g_m, 0.68, 1.0),
-        np.clip(0.38 + 0.18 * (1.0 - spangle) + 0.38 * rust, 0.24, 0.86),
-        np.clip(0.82 * (1.0 - rust * 0.85), 0.12, 0.86),
+        np.clip(0.86 + 0.14 * stl512, 0.68, 1.0),
+        np.clip(0.28 + 0.22 * (1.0 - stl512) + 0.14 * np.abs(stf512) * 4.0, 0.18, 0.62),
+        np.full_like(stl512, 0.88),
     ], axis=-1)
     mats["galv_steel"] = make_pbr_mat(
-        "Mat_Galvanized_Steel", galv_base, galv_orm, _height_to_normal(spangle + 0.4 * rust, 2.2), normal_strength=0.45
+        "Mat_Galvanized_Steel", galv_base, galv_orm, st512_nrm, normal_strength=0.52
     )
+
+    # 7B. MACHINED CNC BRUSHED STAINLESS / ALUMINUM (1024px full-res from real cnc_brushed_steel.jpg plate!)
+    alum_base = np.clip(steel_rgb * np.array([1.22, 1.25, 1.30], dtype=np.float32), 0.18, 0.96)
+    alum_orm = np.stack([
+        np.clip(0.90 + 0.10 * steel_lum, 0.78, 1.0),
+        np.clip(0.18 + 0.18 * (1.0 - steel_lum), 0.12, 0.42),
+        np.full_like(steel_lum, 0.94),
+    ], axis=-1)
+    mats["brushed_alum"] = make_pbr_mat(
+        "Mat_Brushed_Aluminum", alum_base, alum_orm, steel_nrm, normal_strength=0.46
+    )
+
+    # 7C. CAST IRON / GUNMETAL STEEL (512px real brushed steel micro-grain for dark bench frame & vise!)
+    iron_base = np.clip(st512 * np.array([0.16, 0.17, 0.19], dtype=np.float32), 0.025, 0.18)
+    iron_orm = np.stack([
+        np.clip(0.84 + 0.16 * stl512, 0.64, 1.0),
+        np.clip(0.42 + 0.22 * (1.0 - stl512), 0.30, 0.72),
+        np.full_like(stl512, 0.84),
+    ], axis=-1)
+    mats["dark_iron"] = make_pbr_mat(
+        "Mat_Cast_Iron", iron_base, iron_orm, st512_nrm, normal_strength=0.44
+    )
+
+    # Grounded contact AO shadow decal material
+    mats["contact_ao"] = make_contact_ao_mat()
 
     # 8. CHARCOAL-SLATE SILICONE MAGNETIC ASSEMBLY MAT (1024px: deep matte charcoal, recessed compartments & metric grid!)
     S = 1024
@@ -656,11 +733,11 @@ def build_materials():
     b_x = np.minimum(x, 1.0 - x)
     b_y = np.minimum(y, 1.0 - y)
     border = ((np.abs(b_x - 0.025) < 0.004) | (np.abs(b_y - 0.035) < 0.004)).astype(np.float32)
-    mat_v = 0.026 + 0.008 * (m_grain - 0.5) + 0.026 * grid_line + 0.045 * border - 0.010 * comp_well.astype(np.float32)
-    mat_base = np.stack([mat_v * 0.92, mat_v * 1.00, mat_v * 1.18], axis=-1)  # subtle slate-blue silicone cast
+    mat_v = 0.015 + 0.005 * (m_grain - 0.5) + 0.018 * grid_line + 0.028 * border - 0.006 * comp_well.astype(np.float32)
+    mat_base = np.stack([mat_v * 0.94, mat_v * 0.98, mat_v * 1.10], axis=-1)  # deep matte charcoal-slate ESD silicone
     mat_orm = np.stack([
         np.clip(0.95 - 0.25 * comp_well.astype(np.float32), 0.65, 1.0),
-        np.clip(0.80 + 0.09 * (1.0 - m_grain) - 0.10 * border, 0.62, 0.92),
+        np.clip(0.86 + 0.08 * (1.0 - m_grain) - 0.08 * border, 0.72, 0.96),
         np.zeros((S, S), dtype=np.float32),
     ], axis=-1)
     h_mat = 0.5 * m_grain - 0.45 * comp_well.astype(np.float32) + 0.30 * border
@@ -668,8 +745,8 @@ def build_materials():
         "Mat_Magnetic_Assembly_Mat", mat_base, mat_orm, _height_to_normal(h_mat, 2.2), normal_strength=0.45
     )
 
-    # 9. CORRUGATED KRAFT CARDBOARD (512px)
-    S = 512
+    # 9. CORRUGATED KRAFT CARDBOARD (256px)
+    S = 256
     y = np.linspace(0, 1, S, dtype=np.float32)[:, None]
     flute = 0.5 + 0.5 * np.sin(y * 2.0 * math.pi * 88.0)
     cb_n = _fbm(S, [8, 24, 64], 91)
@@ -770,8 +847,8 @@ def build_materials():
         "Mat_Dyno_Gauge_Dial", dg_base, dg_orm, _height_to_normal(g_n, 0.3), normal_strength=0.10
     )
 
-    # 12. VINTAGE GREEN ENAMEL LAMP PAINT (512px: rich glossy dark olive-forest enamel with subtle wear)
-    S = 512
+    # 12. VINTAGE GREEN ENAMEL LAMP PAINT (256px: rich glossy dark olive-forest enamel with subtle wear)
+    S = 256
     en_n = _fbm(S, [6, 16, 48], 121)
     en_base = np.stack([
         0.095 + 0.030 * (en_n - 0.5),
@@ -787,8 +864,8 @@ def build_materials():
         "Mat_Enamel_Green", en_base, en_orm, _height_to_normal(en_n, 1.0), normal_strength=0.22, clearcoat=0.75
     )
 
-    # 13. DEEP METALLIC SLATE-NAVY CLEARCOAT CAR PAINT (512px: rich midnight sedan paint + micro flake!)
-    S = 512
+    # 13. DEEP METALLIC SLATE-NAVY CLEARCOAT CAR PAINT (256px: rich midnight sedan paint + micro flake!)
+    S = 256
     cp_n = _fbm(S, [16, 48, 128], 131)
     cp_dust = _fbm(S, [4, 12, 32], 132)
     cp_base = np.stack([
@@ -805,8 +882,8 @@ def build_materials():
         "Mat_Car_Charcoal_Paint", cp_base, cp_orm, _height_to_normal(cp_n, 0.35), normal_strength=0.08, clearcoat=1.0, coat_roughness=0.06
     )
 
-    # 14. Grimy canvas cloth shop rag (512px)
-    S = 512
+    # 14. Grimy canvas cloth shop rag (256px)
+    S = 256
     rg_w = _fbm(S, [32, 64, 128], 141)
     rg_s = _fbm(S, [4, 8, 16], 142)
     rg_v = 0.65 + 0.25 * (rg_s - 0.5) + 0.08 * (rg_w - 0.5)
@@ -822,14 +899,35 @@ def build_materials():
     _build_branded_label_materials(mats)
 
     # 16. Physically Calibrated Linear-RGB Shared PBR Materials (ZERO pastel wash!)
-    mats["chrome"] = make_simple_mat("Mat_Chrome_Steel", (0.78, 0.81, 0.85), roughness=0.14, metallic=0.96)
-    mats["brushed_alum"] = make_simple_mat("Mat_Brushed_Aluminum", (0.64, 0.67, 0.71), roughness=0.26, metallic=0.92)
-    mats["dark_iron"] = make_simple_mat("Mat_Cast_Iron", (0.055, 0.060, 0.068), roughness=0.54, metallic=0.82)
-    mats["vise_blue"] = make_simple_mat("Mat_Vise_Enamel", (0.025, 0.055, 0.088), roughness=0.40, metallic=0.42, clearcoat=0.35)
-    mats["brass"] = make_simple_mat("Mat_Machined_Brass", (0.76, 0.54, 0.15), roughness=0.22, metallic=0.95)
+    mats["chrome"] = make_simple_mat("Mat_Chrome_Steel", (0.76, 0.78, 0.82), roughness=0.22, metallic=0.94)
+    mats["vise_blue"] = make_simple_mat("Mat_Vise_Enamel", (0.018, 0.042, 0.072), roughness=0.38, metallic=0.45, clearcoat=0.42)
+    mats["brass"] = make_simple_mat("Mat_Machined_Brass", (0.76, 0.54, 0.15), roughness=0.24, metallic=0.95)
     mats["copper"] = make_simple_mat("Mat_Copper", (0.70, 0.32, 0.14), roughness=0.26, metallic=0.92)
-    mats["tool_red"] = make_simple_mat("Mat_ToolChest_Red", (0.24, 0.015, 0.014), roughness=0.22, metallic=0.28, clearcoat=0.85)
-    mats["akro_blue"] = make_simple_mat("Mat_Akro_Blue", (0.022, 0.052, 0.105), roughness=0.44, metallic=0.05)
+    # Textured industrial powder-coat red (tool chest, toolbox, Akro bin) & navy shop plastic (Akro bin)
+    tr_n = _fbm(256, [8, 24, 64], 161)
+    tr_base = np.stack([
+        np.clip(0.24 + 0.03 * (tr_n - 0.5), 0.08, 0.34),
+        np.clip(0.014 + 0.004 * (tr_n - 0.5), 0.005, 0.03),
+        np.clip(0.012 + 0.004 * (tr_n - 0.5), 0.005, 0.03),
+    ], axis=-1)
+    tr_orm = np.stack([
+        np.full((256, 256), 0.94, dtype=np.float32),
+        np.clip(0.26 + 0.14 * (1.0 - tr_n), 0.16, 0.48),
+        np.full((256, 256), 0.24, dtype=np.float32),
+    ], axis=-1)
+    mats["tool_red"] = make_pbr_mat("Mat_ToolChest_Red", tr_base, tr_orm, _sobel_normal(tr_n, 1.2), normal_strength=0.18, clearcoat=0.78)
+    ab_n = _fbm(256, [12, 32, 64], 162)
+    ab_base = np.stack([
+        np.clip(0.016 + 0.005 * (ab_n - 0.5), 0.006, 0.04),
+        np.clip(0.040 + 0.010 * (ab_n - 0.5), 0.015, 0.07),
+        np.clip(0.082 + 0.016 * (ab_n - 0.5), 0.035, 0.13),
+    ], axis=-1)
+    ab_orm = np.stack([
+        np.full((256, 256), 0.94, dtype=np.float32),
+        np.clip(0.52 + 0.16 * (1.0 - ab_n), 0.38, 0.74),
+        np.full((256, 256), 0.04, dtype=np.float32),
+    ], axis=-1)
+    mats["akro_blue"] = make_pbr_mat("Mat_Akro_Blue", ab_base, ab_orm, _sobel_normal(ab_n, 1.4), normal_strength=0.22)
     mats["phone_cream"] = make_simple_mat("Mat_Vintage_Cream", (0.52, 0.44, 0.31), roughness=0.36, metallic=0.0, clearcoat=0.30)
     mats["rubber_black"] = make_simple_mat("Mat_Rubber_Black", (0.020, 0.022, 0.025), roughness=0.78, metallic=0.0)
     mats["tire_rubber"] = make_simple_mat("Mat_Tire_Rubber", (0.016, 0.017, 0.020), roughness=0.82, metallic=0.0)
@@ -1081,13 +1179,21 @@ def finish_obj(name, bm, mat_list, loc_gltf=(0, 0, 0), uv_scale=1.0, smooth_angl
 def build_architecture(mats):
     objs = []
 
-    # Concrete Slab Floor (exact top at y = 0.0!)
+    # Concrete Slab Floor (exact top at y = 0.0!) with real 2.0m photographic tiling & saw-cut expansion joint seams!
     bm = bmesh.new()
-    bm_box(bm, (0.0, -0.04, 0.0), (7.0, 0.08, 6.6), mat_idx=0)
-    uv_planar_top(bm, -3.5, 3.5, -3.3, 3.3)
-    objs.append(finish_obj("garage_floor", bm, [mats["concrete_slab"]], uv_scale=0.35, smooth_angle=None, custom_uv=True))
+    # 4 poured concrete slab quadrants separated by recessed 12mm expansion control joints (x=0.0, z=-0.35)
+    bm_beveled_box(bm, (-1.756, -0.04, -1.831), (3.488, 0.08, 2.938), bevel_w=0.004, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (+1.756, -0.04, -1.831), (3.488, 0.08, 2.938), bevel_w=0.004, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (-1.756, -0.04, +1.481), (3.488, 0.08, 3.638), bevel_w=0.004, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (+1.756, -0.04, +1.481), (3.488, 0.08, 3.638), bevel_w=0.004, segs=1, mat_idx=0)
+    # Dark recessed expansion joint caulk/shadow channels underneath the bevels
+    bm_box(bm, (0.0, -0.008, 0.0), (0.028, 0.012, 6.60), mat_idx=1)
+    bm_box(bm, (0.0, -0.008, -0.35), (7.00, 0.012, 0.028), mat_idx=1)
+    uv_box_project(bm, scale=0.50)  # 1 tile = 2.0m x 2.0m crisp photographic epoxy concrete scale!
+    objs.append(finish_obj("garage_floor", bm, [mats["concrete_slab"], mats["dark_iron"]], smooth_angle=35.0, custom_uv=True))
 
     # Back CMU Cinderblock Wall (z = -3.15) + Lower Cinderblock Curb around side walls
+    # 1 tile = 1.62m (8 courses x 20.3cm architectural CMU masonry scale -> uv_scale = 0.617!)
     bm = bmesh.new()
     bm_box(bm, (0.0, 1.50, -3.22), (6.95, 3.04, 0.14), mat_idx=0)
     bm_box(bm, (-3.47, 0.60, 0.0), (0.14, 1.20, 6.50), mat_idx=0)
@@ -1096,7 +1202,7 @@ def build_architecture(mats):
     bm_box(bm, (-3.00, 1.50, +3.22), (0.90, 3.04, 0.14), mat_idx=0)
     bm_box(bm, (+3.00, 1.50, +3.22), (0.90, 3.04, 0.14), mat_idx=0)
     bm_box(bm, (0.0, 2.66, +3.22), (5.20, 0.76, 0.14), mat_idx=0)
-    objs.append(finish_obj("garage_cmu_walls", bm, [mats["cmu_wall"]], uv_scale=0.55, smooth_angle=30.0))
+    objs.append(finish_obj("garage_cmu_walls", bm, [mats["cmu_wall"]], uv_scale=0.617, smooth_angle=30.0))
 
     # Upper Aged Drywall Walls with REAL cutouts for Left Window & Right House Door
     bm = bmesh.new()
@@ -1233,36 +1339,59 @@ def build_workbench_zone(mats):
     objs = []
 
     # Scarred Oiled Oak Butcher-Block Workbench (center x=0.0, z=-2.55, exact top surface y=0.900!)
+    # Real photographic oak_workbench_wood.jpg tiled at 1 tile = 0.85m (~4.25cm strips running lengthwise along X!)
     bm = bmesh.new()
-    bm_beveled_box(bm, (0.0, 0.8725, -2.55), (2.40, 0.055, 0.85), bevel_w=0.006, segs=2, mat_idx=0)
-    # Brushed galvanized steel front angle-iron reinforcement trim with countersunk bolts
-    bm_box(bm, (0.0, 0.8725, -2.122), (2.406, 0.058, 0.012), mat_idx=1)
+    oak_faces = bm_beveled_box(bm, (0.0, 0.8725, -2.55), (2.40, 0.055, 0.85), bevel_w=0.006, segs=3, mat_idx=0)
+    # Brushed CNC stainless steel front angle-iron reinforcement trim with countersunk hex bolts
+    bm_beveled_box(bm, (0.0, 0.8725, -2.121), (2.408, 0.058, 0.014), bevel_w=0.002, segs=2, mat_idx=5)
     for bx in np.linspace(-1.05, 1.05, 8):
-        bm_cyl(bm, (float(bx), 0.8725, -2.114), 0.006, 0.006, 0.006, axis="Z", segs=6, mat_idx=1)
+        bm_cyl(bm, (float(bx), 0.8725, -2.112), 0.0065, 0.0065, 0.007, axis="Z", segs=6, mat_idx=1)
     for lx in (-1.12, +1.12):
         for lz in (-2.91, -2.19):
-            bm_box(bm, (lx, 0.422, lz), (0.068, 0.844, 0.068), mat_idx=2)
-            bm_box(bm, (lx, 0.010, lz), (0.105, 0.020, 0.105), mat_idx=2)
-        bm_box(bm, (lx, 0.24, -2.55), (0.045, 0.045, 0.72), mat_idx=2)
-        bm_box(bm, (lx, 0.80, -2.55), (0.045, 0.055, 0.72), mat_idx=2)
-    bm_box(bm, (0.0, 0.80, -2.19), (2.24, 0.065, 0.045), mat_idx=2)
-    bm_box(bm, (0.0, 0.80, -2.91), (2.24, 0.065, 0.045), mat_idx=2)
-    bm_box(bm, (0.0, 0.25, -2.55), (2.20, 0.032, 0.72), mat_idx=3)
-    # Under-bench glossy crimson steel toolbox + oak crate + stacked wrenches
+            bm_beveled_box(bm, (lx, 0.422, lz), (0.068, 0.844, 0.068), bevel_w=0.004, segs=2, mat_idx=2)
+            bm_beveled_box(bm, (lx, 0.012, lz), (0.112, 0.024, 0.112), bevel_w=0.004, segs=2, mat_idx=2)
+            # Corner gusset anchor bolts on leveling footplates
+            for fx_o, fz_o in ((-0.038, -0.038), (0.038, -0.038), (-0.038, 0.038), (0.038, 0.038)):
+                bm_cyl(bm, (lx + fx_o, 0.026, lz + fz_o), 0.006, 0.006, 0.008, axis="Y", segs=6, mat_idx=1)
+        bm_beveled_box(bm, (lx, 0.24, -2.55), (0.045, 0.045, 0.72), bevel_w=0.003, segs=1, mat_idx=2)
+        bm_beveled_box(bm, (lx, 0.80, -2.55), (0.045, 0.055, 0.72), bevel_w=0.003, segs=1, mat_idx=2)
+        # Welded steel corner gusset brackets bracing upper frame
+        bm_beveled_box(bm, (lx, 0.74, -2.26), (0.040, 0.095, 0.095), bevel_w=0.003, segs=1, mat_idx=2)
+    bm_beveled_box(bm, (0.0, 0.80, -2.19), (2.24, 0.065, 0.045), bevel_w=0.003, segs=1, mat_idx=2)
+    bm_beveled_box(bm, (0.0, 0.80, -2.91), (2.24, 0.065, 0.045), bevel_w=0.003, segs=1, mat_idx=2)
+    bm_beveled_box(bm, (0.0, 0.25, -2.55), (2.20, 0.032, 0.72), bevel_w=0.004, segs=2, mat_idx=3)
+    # Under-bench glossy crimson steel toolbox + oak crate
     bm_beveled_box(bm, (-0.55, 0.37, -2.48), (0.48, 0.21, 0.24), bevel_w=0.008, segs=2, mat_idx=4)
-    bm_cyl(bm, (-0.55, 0.49, -2.48), 0.008, 0.008, 0.18, axis="X", segs=10, mat_idx=1)
-    bm_box(bm, (-0.55, 0.37, -2.356), (0.05, 0.038, 0.012), mat_idx=1)  # chrome clasp
-    bm_box(bm, (+0.48, 0.39, -2.52), (0.44, 0.25, 0.34), mat_idx=3)
-    objs.append(finish_obj("workbench", bm, [mats["oak_bench"], mats["galv_steel"], mats["dark_iron"], mats["timber"], mats["tool_red"]], uv_scale=0.85, smooth_angle=32.0))
+    bm_cyl(bm, (-0.55, 0.49, -2.48), 0.008, 0.008, 0.18, axis="X", segs=10, mat_idx=5)
+    bm_box(bm, (-0.55, 0.37, -2.356), (0.05, 0.038, 0.012), mat_idx=5)  # chrome clasp
+    bm_beveled_box(bm, (+0.48, 0.39, -2.52), (0.44, 0.25, 0.34), bevel_w=0.005, segs=1, mat_idx=3)
+    # Exact physical UV scale: 1.1765 tiles/m on oak slab (1 tile = 0.85m -> ~4.25cm butcher-block strips!)
+    uv_box_project(bm, scale=1.18)
+    uv_l = bm.loops.layers.uv.verify()
+    oak_set = set(oak_faces)
+    for f in bm.faces:
+        if f in oak_set:
+            n = f.normal
+            ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+            for lp in f.loops:
+                v = lp.vert.co
+                if az >= ax and az >= ay:
+                    # Top/bottom: offset U slightly so real coffee ring & oil grain land cleanly beside assembly mat!
+                    lp[uv_l].uv = ((v.x + 1.20) / 0.85 + 0.12, (v.y - 2.125) / 0.85)
+                elif ay >= ax and ay >= az:
+                    lp[uv_l].uv = ((v.x + 1.20) / 0.85 + 0.12, v.z / 0.85)
+                else:
+                    lp[uv_l].uv = ((v.y - 2.125) / 0.85, v.z / 0.85)
+    objs.append(finish_obj("workbench", bm, [mats["oak_bench"], mats["galv_steel"], mats["dark_iron"], mats["timber"], mats["tool_red"], mats["brushed_alum"]], smooth_angle=32.0, custom_uv=True))
 
     # Matte Dark Silicone Magnetic Assembly Mat (center x=0.0, y=0.900..0.904, z=-2.48)
     bm = bmesh.new()
-    bm_box(bm, (0.0, 0.902, -2.48), (0.86, 0.004, 0.50), mat_idx=0)
+    bm_beveled_box(bm, (0.0, 0.902, -2.48), (0.86, 0.004, 0.50), bevel_w=0.0015, segs=1, mat_idx=0)
     # Perimeter retention lip & molded fastener compartment dividers
-    bm_box(bm, (0.0, 0.905, -2.726), (0.86, 0.004, 0.008), mat_idx=0)
-    bm_box(bm, (0.0, 0.905, -2.234), (0.86, 0.004, 0.008), mat_idx=0)
-    bm_box(bm, (-0.426, 0.905, -2.48), (0.008, 0.004, 0.50), mat_idx=0)
-    bm_box(bm, (+0.426, 0.905, -2.48), (0.008, 0.004, 0.50), mat_idx=0)
+    bm_beveled_box(bm, (0.0, 0.905, -2.726), (0.86, 0.004, 0.008), bevel_w=0.0012, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (0.0, 0.905, -2.234), (0.86, 0.004, 0.008), bevel_w=0.0012, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (-0.426, 0.905, -2.48), (0.008, 0.004, 0.50), bevel_w=0.0012, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (+0.426, 0.905, -2.48), (0.008, 0.004, 0.50), bevel_w=0.0012, segs=1, mat_idx=0)
     for sx in (-0.305, +0.305):
         bm_box(bm, (sx, 0.905, -2.48), (0.006, 0.0035, 0.48), mat_idx=0)
     for dz in (-2.63, -2.53, -2.43, -2.33):
@@ -1273,19 +1402,22 @@ def build_workbench_zone(mats):
 
     # Interactive Articulated Green-Enamel & Brass Industrial Shop Lamp (prop_lamp at -0.62, 0.90, -2.65)
     bm = bmesh.new()
-    bm_cyl(bm, (0.0, 0.014, 0.0), 0.098, 0.090, 0.028, axis="Y", segs=32, mat_idx=0)
-    bm_cyl(bm, (0.0, 0.036, 0.0), 0.044, 0.026, 0.020, axis="Y", segs=24, mat_idx=0)
-    bm_cyl(bm, (0.0, 0.058, 0.0), 0.015, 0.015, 0.036, axis="Y", segs=16, mat_idx=1)
+    bm_cyl(bm, (0.0, 0.014, 0.0), 0.100, 0.090, 0.028, axis="Y", segs=36, mat_idx=0)
+    bm_cyl(bm, (0.0, 0.036, 0.0), 0.044, 0.026, 0.020, axis="Y", segs=28, mat_idx=0)
+    bm_cyl(bm, (0.0, 0.058, 0.0), 0.015, 0.015, 0.036, axis="Y", segs=18, mat_idx=1)
     for off in (-0.014, +0.014):
-        bm_tube_gltf(bm, [(off, 0.068, 0.0), (-0.10 + off, 0.38, -0.05)], 0.0068, segs=10, mat_idx=0)
-    bm_cyl(bm, (-0.10, 0.38, -0.05), 0.018, 0.018, 0.044, axis="Z", segs=16, mat_idx=1)
-    bm_tube_gltf(bm, [(-0.02, 0.14, 0.01), (-0.09, 0.34, -0.03)], 0.0052, segs=8, mat_idx=2)
+        bm_tube_gltf(bm, [(off, 0.068, 0.0), (-0.10 + off, 0.38, -0.05)], 0.0068, segs=12, mat_idx=0)
+    bm_cyl(bm, (-0.10, 0.38, -0.05), 0.018, 0.018, 0.044, axis="Z", segs=18, mat_idx=1)
+    # Brass wing-nut tension knob at articulated elbow
+    bm_beveled_box(bm, (-0.10, 0.38, -0.018), (0.034, 0.010, 0.008), bevel_w=0.002, segs=1, mat_idx=1)
+    bm_tube_gltf(bm, [(-0.02, 0.14, 0.01), (-0.09, 0.34, -0.03)], 0.0052, segs=10, mat_idx=2)
     for off in (-0.012, +0.012):
-        bm_tube_gltf(bm, [(-0.10, 0.38 + off, -0.05), (0.16, 0.59 + off, 0.09)], 0.0064, segs=10, mat_idx=0)
-    bm_cyl(bm, (0.16, 0.59, 0.09), 0.016, 0.016, 0.038, axis="Z", segs=16, mat_idx=1)
+        bm_tube_gltf(bm, [(-0.10, 0.38 + off, -0.05), (0.16, 0.59 + off, 0.09)], 0.0064, segs=12, mat_idx=0)
+    bm_cyl(bm, (0.16, 0.59, 0.09), 0.016, 0.016, 0.038, axis="Z", segs=18, mat_idx=1)
+    bm_beveled_box(bm, (0.16, 0.59, 0.118), (0.028, 0.009, 0.007), bevel_w=0.002, segs=1, mat_idx=1)
 
     head_bm = bmesh.new()
-    def _revolve_z(tbm, prof, segs=36, midx=0):
+    def _revolve_z(tbm, prof, segs=44, midx=0):
         rings = []
         for pz, pr in prof:
             r = max(pr, 1e-4)
@@ -1301,12 +1433,14 @@ def build_workbench_zone(mats):
         (+0.058, 0.001), (+0.058, 0.030), (+0.050, 0.034), (+0.008, 0.038),
         (-0.006, 0.056), (-0.045, 0.088), (-0.095, 0.114), (-0.125, 0.122),
         (-0.130, 0.120), (-0.126, 0.115),
-    ], segs=36, midx=0)
+    ], segs=44, midx=0)
+    # Rolled brass shade lip ring
+    _revolve_z(head_bm, [(-0.124, 0.122), (-0.128, 0.124), (-0.132, 0.121), (-0.128, 0.116)], segs=44, midx=1)
     _revolve_z(head_bm, [
         (-0.125, 0.115), (-0.092, 0.108), (-0.042, 0.082), (-0.004, 0.048), (+0.004, 0.024),
-    ], segs=36, midx=3)
-    _revolve_z(head_bm, [(+0.002, 0.018), (-0.025, 0.018)], segs=20, midx=1)
-    ret_b = bmesh.ops.create_uvsphere(head_bm, u_segments=20, v_segments=14, radius=0.034, matrix=Matrix.Translation((0.0, 0.0, -0.062)))
+    ], segs=44, midx=3)
+    _revolve_z(head_bm, [(+0.002, 0.018), (-0.025, 0.018)], segs=22, midx=1)
+    ret_b = bmesh.ops.create_uvsphere(head_bm, u_segments=24, v_segments=16, radius=0.034, matrix=Matrix.Translation((0.0, 0.0, -0.062)))
     for f in head_bm.faces:
         if all(v in set(ret_b["verts"]) for v in f.verts):
             f.material_index = 4
@@ -1319,49 +1453,62 @@ def build_workbench_zone(mats):
     head_bm.free()
     bm.from_mesh(me_tmp)
     bpy.data.meshes.remove(me_tmp)
-    objs.append(finish_obj("prop_lamp", bm, [mats["lamp_green"], mats["brass"], mats["chrome"], mats["lamp_inner_white"], mats["bulb_glow"]], loc_gltf=(-0.62, 0.90, -2.65), uv_scale=3.0, smooth_angle=42.0))
+    objs.append(finish_obj("prop_lamp", bm, [mats["lamp_green"], mats["brass"], mats["chrome"], mats["lamp_inner_white"], mats["bulb_glow"]], loc_gltf=(-0.62, 0.90, -2.65), uv_scale=3.0, smooth_angle=44.0))
 
-    # Sculpted Cast-Iron Bench Vise with Knurled Steel Jaws (-1.08, 0.90, -2.20)
+    # Sculpted Cast-Iron Bench Vise with Knurled Steel Jaws & Machined Anvil (-1.08, 0.90, -2.20)
     bm = bmesh.new()
-    bm_cyl(bm, (-1.08, 0.912, -2.20), 0.086, 0.092, 0.024, axis="Y", segs=28, mat_idx=0)
-    for bx_off in (-0.068, +0.068):
-        bm_cyl(bm, (-1.08 + bx_off, 0.928, -2.20), 0.011, 0.011, 0.014, axis="Y", segs=6, mat_idx=1)
-    bm_cyl(bm, (-1.08, 0.955, -2.23), 0.056, 0.052, 0.125, axis="Z", segs=20, mat_idx=0)
-    bm_beveled_box(bm, (-1.08, 0.985, -2.255), (0.095, 0.055, 0.075), bevel_w=0.008, segs=2, mat_idx=0)
-    bm_box(bm, (-1.08, 1.015, -2.255), (0.072, 0.008, 0.055), mat_idx=1)
-    bm_beveled_box(bm, (-1.08, 0.995, -2.185), (0.115, 0.085, 0.048), bevel_w=0.008, segs=2, mat_idx=0)
-    bm_beveled_box(bm, (-1.08, 0.995, -2.115), (0.115, 0.085, 0.042), bevel_w=0.008, segs=2, mat_idx=0)
-    bm_box(bm, (-1.08, 0.942, -2.16), (0.052, 0.042, 0.145), mat_idx=2)
+    bm_cyl(bm, (-1.08, 0.012 + 0.90, -2.20), 0.088, 0.094, 0.024, axis="Y", segs=32, mat_idx=0)
+    # 3 heavy hex mounting lag bolts + washers bolting vise onto oak tabletop
+    for ang_deg in (0, 120, 240):
+        rad_b = math.radians(ang_deg)
+        bx_o = math.cos(rad_b) * 0.072
+        bz_o = math.sin(rad_b) * 0.072
+        bm_cyl(bm, (-1.08 + bx_o, 0.925, -2.20 + bz_o), 0.015, 0.015, 0.004, axis="Y", segs=14, mat_idx=2)
+        bm_cyl(bm, (-1.08 + bx_o, 0.931, -2.20 + bz_o), 0.010, 0.010, 0.012, axis="Y", segs=6, mat_idx=1)
+    bm_cyl(bm, (-1.08, 0.955, -2.23), 0.056, 0.052, 0.125, axis="Z", segs=24, mat_idx=0)
+    bm_beveled_box(bm, (-1.08, 0.985, -2.255), (0.095, 0.055, 0.075), bevel_w=0.008, segs=3, mat_idx=0)
+    bm_beveled_box(bm, (-1.08, 1.016, -2.255), (0.074, 0.009, 0.058), bevel_w=0.002, segs=2, mat_idx=3)
+    bm_beveled_box(bm, (-1.08, 0.995, -2.185), (0.115, 0.085, 0.048), bevel_w=0.008, segs=3, mat_idx=0)
+    bm_beveled_box(bm, (-1.08, 0.995, -2.115), (0.115, 0.085, 0.042), bevel_w=0.008, segs=3, mat_idx=0)
+    bm_beveled_box(bm, (-1.08, 0.942, -2.16), (0.052, 0.042, 0.145), bevel_w=0.003, segs=2, mat_idx=2)
     # Knurled serrated steel jaw inserts
-    bm_box(bm, (-1.08, 1.022, -2.159), (0.118, 0.028, 0.010), mat_idx=1)
-    bm_box(bm, (-1.08, 1.022, -2.138), (0.118, 0.028, 0.010), mat_idx=1)
+    bm_beveled_box(bm, (-1.08, 1.022, -2.159), (0.118, 0.028, 0.010), bevel_w=0.0015, segs=1, mat_idx=3)
+    bm_beveled_box(bm, (-1.08, 1.022, -2.138), (0.118, 0.028, 0.010), bevel_w=0.0015, segs=1, mat_idx=3)
     for jx in np.linspace(-1.13, -1.03, 9):
         bm_box(bm, (float(jx), 1.022, -2.153), (0.004, 0.024, 0.004), mat_idx=2)
         bm_box(bm, (float(jx), 1.022, -2.144), (0.004, 0.024, 0.004), mat_idx=2)
-    bm_cyl(bm, (-1.08, 0.955, -2.065), 0.016, 0.016, 0.065, axis="Z", segs=16, mat_idx=1)
-    bm_cyl(bm, (-1.08, 0.955, -2.042), 0.006, 0.006, 0.22, axis="X", segs=12, mat_idx=1)
+    bm_cyl(bm, (-1.08, 0.955, -2.065), 0.016, 0.016, 0.065, axis="Z", segs=18, mat_idx=1)
+    bm_cyl(bm, (-1.08, 0.955, -2.042), 0.006, 0.006, 0.22, axis="X", segs=14, mat_idx=1)
     for hx in (-1.19, -0.97):
-        bm_cyl(bm, (hx, 0.955, -2.042), 0.012, 0.012, 0.016, axis="X", segs=12, mat_idx=1)
-    objs.append(finish_obj("bench_vise", bm, [mats["vise_blue"], mats["chrome"], mats["dark_iron"]], uv_scale=4.0, smooth_angle=38.0))
+        bm_cyl(bm, (hx, 0.955, -2.042), 0.012, 0.012, 0.016, axis="X", segs=14, mat_idx=1)
+    objs.append(finish_obj("bench_vise", bm, [mats["vise_blue"], mats["chrome"], mats["dark_iron"], mats["brushed_alum"]], uv_scale=4.0, smooth_angle=38.0))
 
     # Interactive Benchtop Thermal-Flow Dyno Test Rig (prop_dyno_rig at -0.78, 0.90, -2.35)
     bm = bmesh.new()
-    bm_beveled_box(bm, (0.0, 0.008, 0.0), (0.24, 0.016, 0.15), bevel_w=0.004, segs=2, mat_idx=1)
-    bm_beveled_box(bm, (-0.04, 0.052, 0.0), (0.105, 0.072, 0.085), bevel_w=0.005, segs=2, mat_idx=0)
-    bm_beveled_box(bm, (+0.05, 0.044, 0.0), (0.075, 0.056, 0.072), bevel_w=0.005, segs=2, mat_idx=0)
-    bm_cyl(bm, (-0.04, 0.095, 0.0), 0.036, 0.036, 0.018, axis="Y", segs=28, mat_idx=0)
-    bm_cyl(bm, (-0.04, 0.225, 0.0), 0.032, 0.032, 0.245, axis="Y", segs=32, mat_idx=2)
-    bm_cyl(bm, (-0.04, 0.352, 0.0), 0.036, 0.036, 0.022, axis="Y", segs=28, mat_idx=0)
-    bm_cyl(bm, (-0.04, 0.376, 0.0), 0.014, 0.014, 0.032, axis="Y", segs=6, mat_idx=0)
-    bm_cyl(bm, (-0.04, 0.18, 0.0), 0.009, 0.009, 0.16, axis="Y", segs=16, mat_idx=1)
+    # Rubber isolator feet + beveled CNC brushed aluminum baseplate + 4 corner socket-head bolts
+    for rx_f in (-0.105, +0.105):
+        for rz_f in (-0.060, +0.060):
+            bm_cyl(bm, (rx_f, 0.004, rz_f), 0.012, 0.012, 0.008, axis="Y", segs=12, mat_idx=3)
+            bm_cyl(bm, (rx_f, 0.023, rz_f), 0.0055, 0.0055, 0.006, axis="Y", segs=6, mat_idx=1)
+    bm_beveled_box(bm, (0.0, 0.014, 0.0), (0.24, 0.016, 0.15), bevel_w=0.004, segs=2, mat_idx=5)
+    bm_beveled_box(bm, (-0.04, 0.058, 0.0), (0.105, 0.072, 0.085), bevel_w=0.005, segs=2, mat_idx=0)
+    bm_beveled_box(bm, (+0.05, 0.050, 0.0), (0.075, 0.056, 0.072), bevel_w=0.005, segs=2, mat_idx=0)
+    bm_cyl(bm, (-0.04, 0.101, 0.0), 0.036, 0.036, 0.018, axis="Y", segs=32, mat_idx=0)
+    bm_cyl(bm, (-0.04, 0.231, 0.0), 0.032, 0.032, 0.245, axis="Y", segs=36, mat_idx=2)
+    bm_cyl(bm, (-0.04, 0.358, 0.0), 0.036, 0.036, 0.022, axis="Y", segs=32, mat_idx=0)
+    bm_cyl(bm, (-0.04, 0.382, 0.0), 0.014, 0.014, 0.032, axis="Y", segs=6, mat_idx=0)
+    bm_cyl(bm, (-0.04, 0.186, 0.0), 0.009, 0.009, 0.16, axis="Y", segs=18, mat_idx=1)
     for vx in (-0.115, +0.115):
-        bm_cyl(bm, (vx, 0.045, 0.0), 0.016, 0.016, 0.048, axis="X", segs=12, mat_idx=0)
-        bm_cyl(bm, (vx, 0.068, 0.0), 0.006, 0.006, 0.022, axis="Y", segs=8, mat_idx=1)
-        bm_box(bm, (vx, 0.082, 0.018), (0.010, 0.005, 0.048), mat_idx=1)
-    bm_tube_gltf(bm, [(-0.04, 0.39, 0.0), (-0.09, 0.40, -0.02), (-0.15, 0.30, -0.04), (-0.17, 0.12, -0.03), (-0.14, 0.02, 0.05), (-0.06, 0.045, 0.065)], 0.0085, segs=10, mat_idx=1)
-    bm_tube_gltf(bm, [(+0.05, 0.044, 0.04), (+0.07, 0.02, 0.11), (+0.02, 0.012, 0.14), (-0.08, 0.012, 0.12)], 0.008, segs=10, mat_idx=3)
-    bm_cyl(bm, (+0.05, 0.092, 0.01), 0.011, 0.011, 0.045, axis="Y", segs=6, mat_idx=0)
-    bm_cyl(bm, (+0.05, 0.165, 0.01), 0.058, 0.058, 0.034, axis="Z", segs=36, mat_idx=0)
+        bm_cyl(bm, (vx, 0.051, 0.0), 0.016, 0.016, 0.048, axis="X", segs=14, mat_idx=0)
+        bm_cyl(bm, (vx, 0.074, 0.0), 0.006, 0.006, 0.022, axis="Y", segs=8, mat_idx=1)
+        bm_box(bm, (vx, 0.088, 0.018), (0.010, 0.005, 0.048), mat_idx=1)
+    bm_tube_gltf(bm, [(-0.04, 0.396, 0.0), (-0.09, 0.406, -0.02), (-0.15, 0.306, -0.04), (-0.17, 0.126, -0.03), (-0.14, 0.026, 0.05), (-0.06, 0.051, 0.065)], 0.0085, segs=12, mat_idx=1)
+    bm_tube_gltf(bm, [(+0.05, 0.050, 0.04), (+0.07, 0.026, 0.11), (+0.02, 0.018, 0.14), (-0.08, 0.018, 0.12)], 0.008, segs=12, mat_idx=3)
+    bm_cyl(bm, (+0.05, 0.098, 0.01), 0.011, 0.011, 0.045, axis="Y", segs=6, mat_idx=0)
+    bm_cyl(bm, (+0.05, 0.165, 0.01), 0.058, 0.058, 0.034, axis="Z", segs=40, mat_idx=0)
+    # Beveled stainless steel dial bezel ring
+    bezel_pts = [(+0.05 + 0.056 * math.cos(2 * math.pi * k / 36), 0.165 + 0.056 * math.sin(2 * math.pi * k / 36), 0.028) for k in range(37)]
+    bm_tube_gltf(bm, bezel_pts, 0.0045, segs=8, mat_idx=1)
 
     dial_bm = bmesh.new()
     bm_cyl(dial_bm, (+0.05, 0.165, 0.028), 0.052, 0.052, 0.003, axis="Z", segs=36, mat_idx=4)
@@ -1372,8 +1519,8 @@ def build_workbench_zone(mats):
             u = (v.x - 0.05) / 0.104 + 0.5
             w = (v.z - 0.165) / 0.104 + 0.5
             lp[uv_l].uv = (u, w)
-    objs.append(finish_obj("prop_dyno_rig", bm, [mats["brass"], mats["chrome"], mats["acrylic_clear"], mats["rubber_black"], mats["dyno_dial"]], loc_gltf=(-0.78, 0.90, -2.35), uv_scale=4.0, smooth_angle=35.0))
-    dial_obj = finish_obj("prop_dyno_dial", dial_bm, [mats["brass"], mats["chrome"], mats["acrylic_clear"], mats["rubber_black"], mats["dyno_dial"]], loc_gltf=(-0.78, 0.90, -2.35), smooth_angle=None, custom_uv=True)
+    objs.append(finish_obj("prop_dyno_rig", bm, [mats["brass"], mats["chrome"], mats["acrylic_clear"], mats["rubber_black"], mats["dyno_dial"], mats["brushed_alum"]], loc_gltf=(-0.78, 0.90, -2.35), uv_scale=4.0, smooth_angle=35.0))
+    dial_obj = finish_obj("prop_dyno_dial", dial_bm, [mats["brass"], mats["chrome"], mats["acrylic_clear"], mats["rubber_black"], mats["dyno_dial"], mats["brushed_alum"]], loc_gltf=(-0.78, 0.90, -2.35), smooth_angle=None, custom_uv=True)
     dial_obj.parent = objs[-1]
     dial_obj.location = (0, 0, 0)
     objs.append(dial_obj)
@@ -2067,6 +2214,59 @@ def build_garage_dressing(mats):
         uv_scale=3.0, smooth_angle=35.0
     ))
 
+    # 7. Grounded Contact AO Shadow Decals (anchors bench legs, vise, dyno, lamp, chests, shelving, car & wall coves!)
+    ao_bm = bmesh.new()
+    ao_uv = ao_bm.loops.layers.uv.verify()
+
+    def _add_ao_quad(cx, cy, cz, sx, sz, yaw_deg=0.0):
+        hw, hd = sx * 0.5, sz * 0.5
+        rad = math.radians(yaw_deg)
+        c_y, s_y = math.cos(rad), math.sin(rad)
+        corners = [(-hw, -hd), (+hw, -hd), (+hw, +hd), (-hw, +hd)]
+        uvs = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+        verts = []
+        for lx, lz in corners:
+            wx = cx + lx * c_y - lz * s_y
+            wz = cz + lx * s_y + lz * c_y
+            verts.append(ao_bm.verts.new(g2b(wx, cy, wz)))
+        f = ao_bm.faces.new(verts)
+        f.material_index = 0
+        for lp, uv in zip(f.loops, uvs):
+            lp[ao_uv].uv = uv
+
+    # Floor contact AO: workbench footprint + 4 heavy leg footplates
+    _add_ao_quad(0.0, 0.0018, -2.55, 2.75, 1.15, 0.0)
+    for lx in (-1.12, +1.12):
+        for lz in (-2.91, -2.19):
+            _add_ao_quad(lx, 0.0024, lz, 0.28, 0.28, 0.0)
+    # Floor contact AO: red rolling mechanics tool chest, industrial shelving unit, parked sedan & tires
+    _add_ao_quad(-2.85, 0.0020, -1.95, 1.18, 0.78, 52.0)
+    _add_ao_quad(2.48, 0.0020, -2.52, 1.48, 0.82, -24.0)
+    _add_ao_quad(-1.85, 0.0018, 0.35, 2.15, 4.45, -16.0)
+    # Floor contact AO: jack stands, oil drain pan, gas jerrycan, floor fan, coiled extension cord
+    _add_ao_quad(-0.86, 0.0022, -1.25, 0.36, 0.36, 18.0)
+    _add_ao_quad(-0.58, 0.0022, -1.44, 0.36, 0.36, -28.0)
+    _add_ao_quad(-1.52, 0.0022, -0.78, 0.62, 0.62, 0.0)
+    _add_ao_quad(-3.05, 0.0022, -1.25, 0.48, 0.36, 20.0)
+    _add_ao_quad(2.55, 0.0022, -0.82, 0.56, 0.56, 0.0)
+    _add_ao_quad(1.18, 0.0022, -1.62, 0.68, 0.60, 0.0)
+    # Floor-to-wall perimeter cove occlusion along back CMU wall and side walls
+    _add_ao_quad(0.0, 0.0014, -3.02, 6.80, 0.42, 0.0)
+    _add_ao_quad(-3.26, 0.0014, 0.0, 0.40, 6.30, 0.0)
+    _add_ao_quad(+3.26, 0.0014, 0.0, 0.40, 6.30, 0.0)
+    # Workbench tabletop contact AO: bench vise base, coolant dyno rig, banker's lamp base, mat, ship box, mug, Akro bins
+    _add_ao_quad(-1.08, 0.9012, -2.20, 0.30, 0.30, 0.0)
+    _add_ao_quad(-0.78, 0.9012, -2.35, 0.36, 0.28, 0.0)
+    _add_ao_quad(-0.62, 0.9012, -2.65, 0.30, 0.30, 0.0)
+    _add_ao_quad(0.0, 0.9006, -2.48, 0.90, 0.54, 0.0)
+    _add_ao_quad(0.88, 0.9012, -2.42, 0.42, 0.34, 0.0)
+    _add_ao_quad(0.86, 0.9012, -2.74, 0.16, 0.16, 0.0)
+    _add_ao_quad(-0.46, 0.9012, -2.84, 0.22, 0.26, 0.0)
+    _add_ao_quad(-0.31, 0.9012, -2.84, 0.22, 0.26, 0.0)
+    _add_ao_quad(0.55, 0.9010, -2.34, 0.34, 0.26, 12.0)
+
+    objs.append(finish_obj("garage_contact_ao", ao_bm, [mats["contact_ao"]], smooth_angle=None, custom_uv=True))
+
     return objs
 
 
@@ -2103,6 +2303,16 @@ def write_manifest(all_objs):
             "prop_house_door": {"pos": [3.35, 0.0, 0.80], "role": "Interior house door (click to sleep & advance day)"},
             "prop_car": {"pos": [-1.85, 0.0, 0.35], "role": "Commuter sedan with propped-open hood & cooling loop"},
         },
+        "pbrPhotographic": {
+            "plates": [
+                "oak_workbench_wood.jpg",
+                "cinderblock_garage_wall.jpg",
+                "epoxy_concrete_floor.jpg",
+                "cnc_brushed_steel.jpg",
+            ],
+            "sobelNormalDerived": True,
+            "contactAoGrounded": True,
+        },
         "totalTriangles": total_tris,
         "objectCount": len(all_objs),
         "objects": nodes_info,
@@ -2120,7 +2330,7 @@ def export_glb():
         export_apply=True,
         export_materials="EXPORT",
         export_image_format="JPEG",
-        export_image_quality=85,
+        export_image_quality=82,
         export_draco_mesh_compression_enable=True,
         export_draco_mesh_compression_level=6,
         export_draco_position_quantization=14,
@@ -2220,7 +2430,8 @@ def main():
     all_objs.extend(build_garage_dressing(mats))
     write_manifest(all_objs)
     export_glb()
-    render_first_person_proof()
+    if os.environ.get("EPIPHANY_SKIP_CYCLES") != "1":
+        render_first_person_proof()
 
 
 if __name__ == "__main__":
