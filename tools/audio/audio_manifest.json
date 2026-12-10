@@ -38,8 +38,64 @@
       "phone_eq": true,
       "settings": {
         "stability": 0.52,
-        "similarity_boost": 0.80,
+        "similarity_boost": 0.8,
         "style": 0.25,
+        "use_speaker_boost": true
+      }
+    },
+    "player": {
+      "name": "Roger - Laid-Back, Casual, Resonant (the player's inner voice)",
+      "voice_id": "CwhRBWXzGAHq8TQ4Fs17",
+      "phone_eq": false,
+      "model": "eleven_v3",
+      "direction": "[quietly, thinking out loud to himself] ",
+      "fixed_gain_db": 2.6,
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8
+      }
+    },
+    "parts_counter": {
+      "name": "Drew - Deadpan Narrator (dealer parts counter)",
+      "voice_id": "lCfIptVKzlPoj4vLmTLz",
+      "phone_eq": true,
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8,
+        "style": 0.2,
+        "use_speaker_boost": true
+      }
+    },
+    "walt": {
+      "name": "Rusty Malone (Walt, job-shop machinist)",
+      "voice_id": "507tTFX0IPtqFzGd1CAL",
+      "phone_eq": true,
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8,
+        "style": 0.2,
+        "use_speaker_boost": true
+      }
+    },
+    "chain_buyer": {
+      "name": "Matilda - Knowledgable, Professional (parts chain buyer)",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "phone_eq": true,
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8,
+        "style": 0.2,
+        "use_speaker_boost": true
+      }
+    },
+    "tier1_reception": {
+      "name": "Clara - Reassuring Care Coordinator (Tier-1 receptionist)",
+      "voice_id": "cuTixVvCOWFxeH3oGE9m",
+      "phone_eq": true,
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8,
+        "style": 0.2,
         "use_speaker_boost": true
       }
     }
@@ -299,6 +355,422 @@
       "voice": "meridian",
       "seed": 203,
       "text": "I want twelve hand-built pilot units on my test fleet in five days. One hundred forty-five dollars a unit, Net-30 terms, one thousand seven hundred forty dollars total. Pass our pilot run, and we talk about a three-hundred-unit monthly contract. Can you build them?"
+    },
+    {
+      "id": "p_not_condensation",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "That's not condensation.",
+      "say": "[flat, certain] That's not condensation."
+    },
+    {
+      "id": "p_coolant",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Coolant.",
+      "say": "[flat, a diagnosis] Coolant."
+    },
+    {
+      "id": "p_door_first_a",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Door first.",
+      "say": "[mild, correcting himself] Door first."
+    },
+    {
+      "id": "p_door_first_b",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Not with the door down."
+    },
+    {
+      "id": "p_door_first_c",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Open the door."
+    },
+    {
+      "id": "p_still_cold",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 4,
+      "text": "Still cold?"
+    },
+    {
+      "id": "p_there",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "There."
+    },
+    {
+      "id": "p_plastic",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Of course it's plastic."
+    },
+    {
+      "id": "p_sure_it_isnt",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Sure it isn't."
+    },
+    {
+      "id": "p_too_hot_a",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Too hot."
+    },
+    {
+      "id": "p_too_hot_b",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Not yet."
+    },
+    {
+      "id": "p_too_hot_c",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Give it time."
+    },
+    {
+      "id": "p_stuck_a",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Come on.",
+      "say": "[straining, with effort] Come on."
+    },
+    {
+      "id": "p_stuck_b",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Let go."
+    },
+    {
+      "id": "p_stuck_c",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "There it goes."
+    },
+    {
+      "id": "p_rusted",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Rusted through.",
+      "say": "[flat] Rusted through."
+    },
+    {
+      "id": "p_chewed",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Chewed up."
+    },
+    {
+      "id": "p_cant_read",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Stamp's worn off."
+    },
+    {
+      "id": "p_six_weeks",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Six weeks?"
+    },
+    {
+      "id": "p_wait_a_second",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 3,
+      "text": "Wait a second...",
+      "say": "[slowly, a thought arriving] Wait a second..."
+    },
+    {
+      "id": "p_still_works",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "It still works."
+    },
+    {
+      "id": "p_eighty_two",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Eighty-two."
+    },
+    {
+      "id": "p_eighty_two_again",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Eighty-two again."
+    },
+    {
+      "id": "p_eight_mm",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Eight millimeters.",
+      "say": "[reading it off] Eight millimeters."
+    },
+    {
+      "id": "p_everybody",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "It's everybody."
+    },
+    {
+      "id": "p_same_seam",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Same seam."
+    },
+    {
+      "id": "p_keep_the_wax",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Keep the wax."
+    },
+    {
+      "id": "p_of_course_leaks",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Of course it leaks."
+    },
+    {
+      "id": "p_still_weeping",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Still weeping."
+    },
+    {
+      "id": "p_dry",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 3,
+      "text": "Dry."
+    },
+    {
+      "id": "p_come_on_open",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Come on, open."
+    },
+    {
+      "id": "p_late",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Late."
+    },
+    {
+      "id": "p_binding",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "It drags."
+    },
+    {
+      "id": "p_worse",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Worse.",
+      "say": "[flat] Worse."
+    },
+    {
+      "id": "p_nine_forty",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Nine forty."
+    },
+    {
+      "id": "p_sure_you_will",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Sure you will."
+    },
+    {
+      "id": "p_well_see",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "We'll see."
+    },
+    {
+      "id": "p_twelve_flat",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Twelve flat."
+    },
+    {
+      "id": "p_on_time",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Right on time."
+    },
+    {
+      "id": "p_wrong_a",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Not that one."
+    },
+    {
+      "id": "p_wrong_b",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Other way."
+    },
+    {
+      "id": "p_wrong_c",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 5,
+      "text": "Nope."
+    },
+    {
+      "id": "p_wrong_d",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Wrong side."
+    },
+    {
+      "id": "p_eureka_82",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Eighty-two.",
+      "say": "[almost a whisper, holding his breath] Eighty-two."
+    },
+    {
+      "id": "p_it_works",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 3,
+      "text": "It works."
+    },
+    {
+      "id": "p_dry_car",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Dry.",
+      "say": "[low, relieved] Dry."
+    },
+    {
+      "id": "p_seven_minutes",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Seven minutes."
+    },
+    {
+      "id": "p_this_early",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 3,
+      "text": "This early?",
+      "say": "[half awake] This early?"
+    },
+    {
+      "id": "p_huh",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Huh."
+    },
+    {
+      "id": "p_exhale",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 4,
+      "text": "",
+      "say": " ...",
+      "trim_threshold_db": -62
+    },
+    {
+      "id": "p_laugh",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "",
+      "trim_threshold_db": -62
+    },
+    {
+      "id": "v_counter_1",
+      "kind": "voice",
+      "voice": "parts_counter",
+      "seed": 1,
+      "text": "That valve? Three eighty-nine. Six weeks. National backorder."
+    },
+    {
+      "id": "v_walt_1",
+      "kind": "voice",
+      "voice": "walt",
+      "seed": 3,
+      "text": "Two sets. Nine forty. Thursday. Cash."
+    },
+    {
+      "id": "v_chain_1",
+      "kind": "voice",
+      "voice": "chain_buyer",
+      "seed": 2,
+      "text": "We don't buy from individuals."
+    },
+    {
+      "id": "v_tier1_1",
+      "kind": "voice",
+      "voice": "tier1_reception",
+      "seed": 3,
+      "text": "Send a spec sheet. We'll call you.",
+      "next_text": " the receptionist said pleasantly, on autopilot."
+    },
+    {
+      "id": "v_vance_0",
+      "kind": "voice",
+      "voice": "meridian",
+      "seed": 1,
+      "text": "We've got a pallet of those. Yours won't pass either. Ship it to my attention.",
+      "next_text": " he said, flat and unimpressed."
+    },
+    {
+      "id": "v_vance_1",
+      "kind": "voice",
+      "voice": "meridian",
+      "seed": 1,
+      "text": "It's Vance. We ran it twice. I owe you an apology.",
+      "next_text": " he said, quieter than before, and meaning it."
     }
   ]
 }

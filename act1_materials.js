@@ -446,7 +446,144 @@
     return { material: material, textures: [map] };
   }
 
+  // Simmering water in a pot: clear water (ior 1.333) whose surface trembles with small traveling ripples and
+  // rings where bubbles break. Use it on a CircleGeometry (local xy plane, meters) laid flat inside the pot.
+  // update(timeSeconds, heat): heat 0 is still water, 1 is a steady simmer.
+  function createSimmerWater(THREE, opts) {
+    const o = opts || {};
+    const uniforms = { uTime: { value: 0 }, uHeat: { value: 0 } };
+    const material = new THREE.MeshPhysicalMaterial({
+      name: o.name || "act1_water", color: 0xffffff, roughness: 0.03, metalness: 0.0,
+      transmission: 1.0, ior: 1.333, thickness: o.depthM || 0.05, attenuationColor: new THREE.Color(0xdfe8e6), attenuationDistance: 0.6
+    });
+    material.customProgramCacheKey = function () { return "act1_simmer_water_v1"; };
+    material.onBeforeCompile = function (shader) {
+      shader.uniforms.uTime = uniforms.uTime;
+      shader.uniforms.uHeat = uniforms.uHeat;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vAct1P;\nvarying vec3 vAct1Tx;\nvarying vec3 vAct1Ty;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvAct1P = position.xy;\nvAct1Tx = normalize(normalMatrix * vec3(1.0, 0.0, 0.0));\nvAct1Ty = normalize(normalMatrix * vec3(0.0, 1.0, 0.0));");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uHeat;\nvarying vec2 vAct1P;\nvarying vec3 vAct1Tx;\nvarying vec3 vAct1Ty;\nfloat act1Hash(float n) { return fract(sin(n) * 43758.5453); }")
+        .replace(
+          "#include <normal_fragment_maps>",
+          [
+            "#include <normal_fragment_maps>",
+            "vec2 wp = vAct1P * 100.0;",
+            "vec2 grad = vec2(0.0);",
+            "for (int i = 0; i < 5; i++) {",
+            "  float fi = float(i);",
+            "  float a = act1Hash(fi * 3.1) * 6.2832;",
+            "  vec2 k = vec2(cos(a), sin(a)) * (0.9 + act1Hash(fi * 7.7) * 1.6);",
+            "  grad += k * cos(dot(k, wp) + uTime * (3.0 + fi * 1.3)) * 0.03;",
+            "}",
+            "for (int i = 0; i < 6; i++) {",
+            "  float fi = float(i);",
+            "  float cyc = uTime * (0.7 + act1Hash(fi * 1.9) * 0.6) + act1Hash(fi * 5.3);",
+            "  float id = floor(cyc);",
+            "  float age = fract(cyc);",
+            "  vec2 c = (vec2(act1Hash(id * 12.9 + fi), act1Hash(id * 78.2 + fi)) - 0.5) * 12.0;",
+            "  vec2 d = wp - c;",
+            "  float r = length(d) + 1e-4;",
+            "  float ring = r - age * 6.0;",
+            "  float amp = 0.18 * (1.0 - age) * exp(-ring * ring * 1.5);",
+            "  grad += (d / r) * amp * cos(ring * 6.0);",
+            "}",
+            "normal = normalize(normal - uHeat * (grad.x * vAct1Tx + grad.y * vAct1Ty));"
+          ].join("\n")
+        );
+    };
+    return {
+      material: material,
+      textures: [],
+      update: function (t, heat) { uniforms.uTime.value = t; uniforms.uHeat.value = heat; }
+    };
+  }
+
+  // Steam from a simmering pot: soft, lit puffs that rise slowly, widen, drift and fade within about two seconds.
+  // Steam is visible water droplets, so it is white and matte and shows mainly where the lamp lights it against
+  // a dark background. Add object at the water surface (local y up). update(dt, camera, heat) each frame.
+  function createSteam(THREE, opts) {
+    const o = opts || {};
+    const count = o.count || 36, radius = o.radius || 0.08;
+    const n = noise2(71, 8), n2 = noise2(73, 16);
+    const alphaMap = makeTexture(THREE, 64, function (u, v) {
+      const dx = u - 0.5, dy = v - 0.5, r = Math.sqrt(dx * dx + dy * dy) * 2;
+      const fall = Math.max(0, 1 - r), w = n(u, v) * 0.55 + n2(u, v) * 0.45;
+      const a = Math.pow(fall, 1.5) * Math.min(1, Math.max(0, (w - 0.2) / 0.6));
+      return [a, a, a];
+    }, false);
+    alphaMap.wrapS = alphaMap.wrapT = THREE.ClampToEdgeWrapping;
+    const material = new THREE.MeshStandardMaterial({
+      name: o.name || "act1_steam", color: 0xeef1f2, roughness: 1, metalness: 0,
+      alphaMap: alphaMap, transparent: true, depthWrite: false, side: THREE.DoubleSide
+    });
+    material.customProgramCacheKey = function () { return "act1_steam_v2"; };
+    material.onBeforeCompile = function (shader) {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float aFade;\nvarying float vFade;\nvarying vec3 vSteamUp;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFade = aFade;\nvSteamUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);");
+      // A camera-facing puff lit from behind would turn darker than the room; steam scatters light forward and
+      // brightens instead. Shading it as an upward-facing surface lets the overhead lamp light it from any view.
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vFade;\nvarying vec3 vSteamUp;")
+        .replace("#include <alphamap_fragment>", "#include <alphamap_fragment>\ndiffuseColor.a *= vFade;")
+        .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = vSteamUp;");
+    };
+    const geometry = new THREE.PlaneGeometry(1, 1);
+    const fade = new Float32Array(count);
+    geometry.setAttribute("aFade", new THREE.InstancedBufferAttribute(fade, 1));
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.userData.dynamic = true;
+    let seed = 97;
+    const rnd = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const parts = [];
+    const spawn = function (p, age) {
+      const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * radius * 0.8;
+      p.x = Math.cos(a) * r; p.z = Math.sin(a) * r; p.y = 0;
+      p.vy = 0.10 + rnd() * 0.08; p.life = 1.6 + rnd() * 1.0; p.age = age;
+      p.roll = rnd() * Math.PI * 2; p.spin = (rnd() - 0.5) * 0.6; p.ph = rnd() * 10; p.s0 = 0.02 + rnd() * 0.015;
+    };
+    for (let i = 0; i < count; i++) { const p = {}; spawn(p, rnd() * 2.0); parts.push(p); }
+    const q = new THREE.Quaternion(), qr = new THREE.Quaternion(), y = new THREE.Vector3(0, 1, 0), z = new THREE.Vector3(0, 0, 1), cam = new THREE.Vector3();
+    const m = new THREE.Matrix4(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
+    let time = 0;
+    return {
+      object: mesh,
+      material: material,
+      textures: [alphaMap],
+      update: function (dt, camera, heat) {
+        time += dt;
+        // Puffs stay upright and turn only about the vertical toward the camera, so they never slice through the
+        // water surface below them as flat sheets with straight edges.
+        mesh.worldToLocal(camera.getWorldPosition(cam));
+        for (let i = 0; i < count; i++) {
+          const p = parts[i];
+          p.age += dt;
+          if (p.age >= p.life) spawn(p, 0);
+          const k = p.age / p.life;
+          p.y += p.vy * dt;
+          p.x += Math.sin(time * 1.7 + p.ph) * 0.02 * dt * (0.5 + k);
+          p.z += Math.cos(time * 1.3 + p.ph) * 0.02 * dt * (0.5 + k);
+          const s = p.s0 + 0.14 * k;
+          q.setFromAxisAngle(y, Math.atan2(cam.x - p.x, cam.z - p.z));
+          qr.setFromAxisAngle(z, 0.25 * Math.sin(p.roll + p.spin * p.age));
+          m.compose(pos.set(p.x, p.y + s * 0.8, p.z), q.multiply(qr), scl.set(s, s * 1.6, s));
+          mesh.setMatrixAt(i, m);
+          fade[i] = heat * 0.22 * Math.min(1, k / 0.15) * Math.pow(1 - k, 1.5);
+        }
+        mesh.instanceMatrix.needsUpdate = true;
+        geometry.attributes.aFade.needsUpdate = true;
+      },
+      dispose: function () { geometry.dispose(); material.dispose(); alphaMap.dispose(); }
+    };
+  }
+
   return {
+    createSimmerWater: createSimmerWater,
+    createSteam: createSteam,
     createTapeMaterial: createTapeMaterial,
     createGraphPaperMaterial: createGraphPaperMaterial,
     createNylonMaterial: createNylonMaterial,
