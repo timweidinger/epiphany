@@ -1,5 +1,5 @@
 /* Epiphany: Full Cross-Act Campaign Save / Auto-Save / Resume Persistence Engine
- * Serializes and restores sim.js (+ Act 2), factory_sim.js, oem_supply.js, org_hiring.js, and story_beats.js.
+ * Serializes and restores sim.js (+ Act 2), factory_sim.js, oem_supply.js, org_hiring.js, plants_network.js, and story_beats.js.
  * UMD compatible for both Browser and Node unit tests.
  */
 (function (root, factory) {
@@ -10,6 +10,7 @@
       factorySim: require("./factory_sim.js"),
       oemSupply: require("./oem_supply.js"),
       orgHiring: require("./org_hiring.js"),
+      plantsNetwork: require("./plants_network.js"),
       storyBeats: require("./story_beats.js")
     };
   }
@@ -30,6 +31,7 @@
   function getFsim() { return nodeDeps.factorySim || root.EPIPHANY_FACTORY_SIM || null; }
   function getOem() { return nodeDeps.oemSupply || root.EPIPHANY_OEM_SUPPLY || null; }
   function getOrg() { return nodeDeps.orgHiring || root.EPIPHANY_ORG_HIRING || null; }
+  function getPlants() { return nodeDeps.plantsNetwork || root.EPIPHANY_PLANTS_NETWORK || null; }
   function getStory() { return nodeDeps.storyBeats || root.EPIPHANY_STORY_BEATS || null; }
 
   function sanitizeScene(sceneName) {
@@ -72,9 +74,12 @@
     const f = o.factoryState || null;
     const oem = o.oemState || s.oemSupply || null;
     const org = o.orgState || s.orgHiring || null;
+    const plants = o.plantsState || s.plantsNetwork || null;
     const story = o.storyState || null;
     const STORY = getStory();
     const ORG = getOrg();
+    const PLANTS = getPlants();
+    const plantMods = PLANTS && plants ? PLANTS.getNetworkModifiers(plants) : null;
 
     const stage = Math.max(1, Number(s.stage || (f && f.stage) || 1));
     const marketSharePct = oem && typeof oem.tier1MarketSharePct === "number"
@@ -93,7 +98,7 @@
     const wornMachineCount = hmStats ? hmStats.wornCount : 0;
     const milestoneCount = story && Array.isArray(story.unlockOrder) ? story.unlockOrder.length : 0;
     const milestoneTotal = STORY && Array.isArray(STORY.MILESTONES) ? STORY.MILESTONES.length : 8;
-    const valuation = STORY ? STORY.computeIpoValuation(s, f, oem, org) : {
+    const valuation = STORY ? STORY.computeIpoValuation(s, f, oem, org, plants) : {
       valuationUsd: 50000,
       founderEquityPct: 100,
       badgeText: "$50K Valuation | Founder Stake 100%",
@@ -111,6 +116,9 @@
       activeShifts: activeShifts,
       execCount: execCount,
       execTotal: execTotal,
+      activePlantCount: plantMods ? plantMods.activePlantCount : 1,
+      commissionedSatelliteCount: plantMods ? plantMods.commissionedCount : 0,
+      satelliteUnitsPerHour: plantMods ? plantMods.satelliteUnitsPerHour : 0,
       machineCount: machineCount,
       factoryUnits: factoryUnits,
       avgMachineHealth: avgMachineHealth,
@@ -130,6 +138,7 @@
     const FSIM = getFsim();
     const OEM = getOem();
     const ORG = getOrg();
+    const PLANTS = getPlants();
     const STORY = getStory();
 
     if (!o.simState || typeof o.simState !== "object") {
@@ -138,17 +147,20 @@
 
     const oemSource = o.oemState || o.simState.oemSupply || (OEM ? OEM.createInitialOemState() : null);
     const orgSource = o.orgState || o.simState.orgHiring || (ORG ? ORG.createInitialOrgState() : null);
+    const plantsSource = o.plantsState || o.simState.plantsNetwork || (PLANTS ? PLANTS.createInitialPlantsState() : null);
     const storySource = o.storyState || (STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 });
 
-    // Strip embedded oemSupply / orgHiring from the sim slice so each module owns its clean canonical slot
+    // Strip embedded oemSupply / orgHiring / plantsNetwork from the sim slice so each module owns its clean canonical slot
     const simClean = safeClone(o.simState);
     delete simClean.oemSupply;
     delete simClean.orgHiring;
+    delete simClean.plantsNetwork;
 
     const simPayload = SIM ? JSON.parse(SIM.serializeState(simClean)) : simClean;
     const factoryPayload = o.factoryState && FSIM ? JSON.parse(FSIM.serializeFactory(o.factoryState)) : null;
     const oemPayload = oemSource && OEM ? JSON.parse(OEM.serializeOemState(oemSource)) : (oemSource ? safeClone(oemSource) : null);
     const orgPayload = orgSource && ORG ? JSON.parse(ORG.serializeOrgState(orgSource)) : (orgSource ? safeClone(orgSource) : null);
+    const plantsPayload = plantsSource && PLANTS ? JSON.parse(PLANTS.serializePlantsState(plantsSource)) : (plantsSource ? safeClone(plantsSource) : null);
     const storyPayload = STORY ? JSON.parse(STORY.serializeStoryState(storySource)) : safeClone(storySource);
 
     const activeScene = sanitizeScene(o.activeScene);
@@ -158,6 +170,7 @@
       factoryState: o.factoryState || null,
       oemState: oemSource,
       orgState: orgSource,
+      plantsState: plantsSource,
       storyState: storySource,
       activeScene: activeScene
     });
@@ -172,6 +185,7 @@
       factory: factoryPayload,
       oem: oemPayload,
       org: orgPayload,
+      plants: plantsPayload,
       story: storyPayload
     };
   }
@@ -185,6 +199,7 @@
     const FSIM = getFsim();
     const OEM = getOem();
     const ORG = getOrg();
+    const PLANTS = getPlants();
     const STORY = getStory();
 
     if (!raw) {
@@ -210,8 +225,10 @@
       }
       const oemRestored = OEM ? OEM.deserializeOemState(legacySim.oemSupply || null) : (legacySim.oemSupply || null);
       const orgRestored = ORG ? ORG.deserializeOrgState(legacySim.orgHiring || null) : (legacySim.orgHiring || null);
+      const plantsRestored = PLANTS ? PLANTS.deserializePlantsState(legacySim.plantsNetwork || null) : (legacySim.plantsNetwork || null);
       if (oemRestored) legacySim.oemSupply = oemRestored;
       if (orgRestored) legacySim.orgHiring = orgRestored;
+      if (plantsRestored) legacySim.plantsNetwork = plantsRestored;
 
       let storyRestored = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
       if (STORY) {
@@ -220,6 +237,7 @@
           factoryState: null,
           oemState: oemRestored,
           orgState: orgRestored,
+          plantsState: plantsRestored,
           activeScene: "garage"
         }).state;
       }
@@ -229,6 +247,7 @@
         factoryState: null,
         oemState: oemRestored,
         orgState: orgRestored,
+        plantsState: plantsRestored,
         storyState: storyRestored,
         activeScene: "garage"
       });
@@ -245,6 +264,7 @@
           factoryState: null,
           oemState: oemRestored,
           orgState: orgRestored,
+          plantsState: plantsRestored,
           storyState: storyRestored
         }
       };
@@ -265,10 +285,14 @@
     const orgRestored = ORG
       ? (parsed.org ? ORG.deserializeOrgState(parsed.org) : ORG.createInitialOrgState())
       : (parsed.org ? safeClone(parsed.org) : null);
+    const plantsRestored = PLANTS
+      ? (parsed.plants ? PLANTS.deserializePlantsState(parsed.plants) : PLANTS.createInitialPlantsState())
+      : (parsed.plants ? safeClone(parsed.plants) : null);
 
     // Re-attach canonical module states onto simState so all engines read unified references
     if (oemRestored) simRestored.oemSupply = oemRestored;
     if (orgRestored) simRestored.orgHiring = orgRestored;
+    if (plantsRestored) simRestored.plantsNetwork = plantsRestored;
 
     let factoryRestored = null;
     if (parsed.factory && FSIM) {
@@ -288,6 +312,7 @@
       factoryState: factoryRestored,
       oemState: oemRestored,
       orgState: orgRestored,
+      plantsState: plantsRestored,
       storyState: storyRestored,
       activeScene: activeScene
     });
@@ -304,6 +329,7 @@
         factoryState: factoryRestored,
         oemState: oemRestored,
         orgState: orgRestored,
+        plantsState: plantsRestored,
         storyState: storyRestored
       }
     };

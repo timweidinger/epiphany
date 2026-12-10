@@ -21,6 +21,41 @@
     return null;
   }
 
+  function getPlantsApi() {
+    if (root && root.EPIPHANY_PLANTS_NETWORK) return root.EPIPHANY_PLANTS_NETWORK;
+    if (typeof require === "function") {
+      try {
+        return require("./plants_network.js");
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function getPlantMods(simState) {
+    const PLANTS = getPlantsApi();
+    if (PLANTS && simState && simState.plantsNetwork) {
+      return PLANTS.getNetworkModifiers(simState.plantsNetwork);
+    }
+    return {
+      commissionedCount: 0,
+      activePlantCount: 1,
+      totalSatelliteSlots: 3,
+      totalTierLevels: 0,
+      onlinePlantIds: [],
+      satelliteUnitsPerHour: 0,
+      satelliteBaseOpexUsd: 0,
+      satelliteMonthlyOpexUsd: 0,
+      regionalLaborSavingsUsd: 0,
+      regionalLaborBurdenReductionPct: 0,
+      satelliteStaffCount: 0,
+      globalDefectReductionPct: 0,
+      globalDefectMult: 1.0,
+      oemMarginBoostByOem: { meridian: 0, bavaria: 0, kuroda: 0, apex_volt: 0 },
+      marketShareFootprintTotalPct: 0,
+      valuationMultipleBonus: 0
+    };
+  }
+
   function getOrgMods(simState) {
     const ORG = getOrgApi();
     if (ORG && simState && simState.orgHiring) {
@@ -558,9 +593,17 @@
     return Math.round((cert.auditFee || 0) * (mods.auditFeeMult || 1.0));
   }
 
-  function getEffectiveContractPrice(basePrice, simState) {
+  function getRegionalOemMarginBoostPct(simState, oemId) {
+    if (!oemId) return 0;
+    const pMods = getPlantMods(simState);
+    return (pMods.oemMarginBoostByOem && pMods.oemMarginBoostByOem[oemId]) || 0;
+  }
+
+  function getEffectiveContractPrice(basePrice, simState, oemId) {
     const mods = getOrgMods(simState);
-    return Number((Number(basePrice || 0) * (mods.oemPriceMult || 1.0)).toFixed(2));
+    const regionalPct = getRegionalOemMarginBoostPct(simState, oemId);
+    const regionalMult = 1 + regionalPct / 100;
+    return Number((Number(basePrice || 0) * (mods.oemPriceMult || 1.0) * regionalMult).toFixed(2));
   }
 
   function getEffectiveShockOption(opt, simState) {
@@ -595,7 +638,9 @@
     for (let i = 0; i <= certRank && i < CERTIFICATIONS.length; i++) {
       certBonus += CERTIFICATIONS[i].creditBonus;
     }
-    return 50000 + (stage - 2) * 35000 + certBonus;
+    const pMods = getPlantMods(simState);
+    const plantBonus = (pMods.commissionedCount || 0) * 75000;
+    return 50000 + (stage - 2) * 35000 + certBonus + plantBonus;
   }
 
   function computeCreditApr(oemState) {
@@ -624,13 +669,18 @@
     const floorPayrollUsd = Math.round(baseFloorPayrollUsd * (mods.shiftFloorPayrollMult || 1.0));
     const shiftDifferentialUsd = Math.max(0, floorPayrollUsd - baseFloorPayrollUsd);
     const executivePayrollUsd = Math.round(mods.executivePayrollMonthlyUsd || 0);
+    const pMods = getPlantMods(simState);
+    const satelliteOpexUsd = Math.round(pMods.satelliteMonthlyOpexUsd || 0);
+    const regionalLaborSavingsUsd = Math.round(pMods.regionalLaborSavingsUsd || 0);
     return {
       baseStaff: baseStaff,
       baseFloorPayrollUsd: baseFloorPayrollUsd,
       floorPayrollUsd: floorPayrollUsd,
       shiftDifferentialUsd: shiftDifferentialUsd,
       executivePayrollUsd: executivePayrollUsd,
-      totalMonthlyPayrollUsd: floorPayrollUsd + executivePayrollUsd
+      satelliteOpexUsd: satelliteOpexUsd,
+      regionalLaborSavingsUsd: regionalLaborSavingsUsd,
+      totalMonthlyPayrollUsd: floorPayrollUsd + executivePayrollUsd + satelliteOpexUsd
     };
   }
 
@@ -1045,17 +1095,24 @@
 
   // ===================== Live Factory Tick -> OEM PO & P&L Ledger =====================
   function recordFactoryTick(oemState, factoryState, simState, stepRes, dt) {
-    const shipped = (stepRes && stepRes.shippedDelta) || 0;
+    const floorShipped = (stepRes && stepRes.shippedDelta) || 0;
     const elapsedDt = Math.max(0, Number(dt || 0));
     const gen = (factoryState && factoryState.productGen) || 1;
     const m = inspectFactoryMetrics(factoryState);
     const mods = getOrgMods(simState);
+    const PLANTS = getPlantsApi();
+    let satelliteShipped = 0;
+    if (PLANTS && simState && simState.plantsNetwork && elapsedDt > 0) {
+      const satRes = PLANTS.advanceSatelliteProduction(simState.plantsNetwork, elapsedDt);
+      satelliteShipped = satRes.units || 0;
+    }
+    const shipped = floorShipped + satelliteShipped;
 
     let unitAsp = GEN_SPOT_ASP[gen] || 118;
     let poActiveMatchesGen = false;
     if (oemState.activeContract && gen >= oemState.activeContract.minGen) {
       poActiveMatchesGen = true;
-      unitAsp = getEffectiveContractPrice(oemState.activeContract.unitPrice, simState);
+      unitAsp = getEffectiveContractPrice(oemState.activeContract.unitPrice, simState, oemState.activeContract.oemId);
       if (oemState.activeContract.kaizenBonusPct > 0 && m.oeePct >= (oemState.activeContract.minOee + 5)) {
         unitAsp = Number((unitAsp * (1 + oemState.activeContract.kaizenBonusPct)).toFixed(2));
       }
@@ -1078,12 +1135,14 @@
       oemState.periodRevenue += revDelta;
       oemState.periodCogs += cogsDelta;
 
-      // Consume billet safety stock and auto-replenish small buffer drops cleanly from active supplier
-      const sup = getSupplierById(oemState.supplierId);
-      const effBuf = getEffectiveBufferMax(oemState, simState);
-      oemState.billetStock = Math.max(0, oemState.billetStock - shipped);
-      if (oemState.billetStock < Math.round(effBuf * 0.18)) {
-        oemState.billetStock = Math.min(effBuf, oemState.billetStock + Math.round(sup.replenishLot * 0.5));
+      // Consume Detroit local billet safety stock for Detroit floor units (satellites source billet regionally)
+      if (floorShipped > 0) {
+        const sup = getSupplierById(oemState.supplierId);
+        const effBuf = getEffectiveBufferMax(oemState, simState);
+        oemState.billetStock = Math.max(0, oemState.billetStock - floorShipped);
+        if (oemState.billetStock < Math.round(effBuf * 0.18)) {
+          oemState.billetStock = Math.min(effBuf, oemState.billetStock + Math.round(sup.replenishLot * 0.5));
+        }
       }
 
       // Incremental market share traction from real shipped volume (accelerated by VP OEM Sales)
@@ -1100,7 +1159,7 @@
           const oem = getOemById(ac.oemId);
           const effRelGain = Math.round(ac.relGain * (mods.relationAccelMult || 1.0));
           const effShareGain = Number((ac.marketShareGain * (mods.shareAccelMult || 1.0)).toFixed(1));
-          const effPoPrice = getEffectiveContractPrice(ac.unitPrice, simState);
+          const effPoPrice = getEffectiveContractPrice(ac.unitPrice, simState, ac.oemId);
           oemState.oemRelations[ac.oemId] = Math.min(100, (oemState.oemRelations[ac.oemId] || 0) + effRelGain);
           oemState.tier1MarketSharePct = Number(Math.min(100, oemState.tier1MarketSharePct + effShareGain).toFixed(1));
           if (ac.kaizenBonusPct > 0 && m.oeePct >= (ac.minOee + 5)) {
@@ -1192,6 +1251,8 @@
     const netCashDelta = Number((revDelta - cogsDelta + bonusCash).toFixed(2));
     return {
       shipped: shipped,
+      floorShipped: floorShipped,
+      satelliteShipped: satelliteShipped,
       revenueDelta: revDelta,
       cogsDelta: cogsDelta,
       cashDelta: netCashDelta,
@@ -1204,10 +1265,13 @@
     const m = inspectFactoryMetrics(factoryState);
     const gen = m.productGen || 1;
     const mods = getOrgMods(simState);
+    const pMods = getPlantMods(simState);
     const unitCogs = computeEffectiveUnitCogs(oemState, gen, simState);
     let unitAsp = GEN_SPOT_ASP[gen] || 118;
+    let activePoRegionalBoostPct = 0;
     if (oemState.activeContract && gen >= oemState.activeContract.minGen) {
-      unitAsp = getEffectiveContractPrice(oemState.activeContract.unitPrice, simState);
+      activePoRegionalBoostPct = getRegionalOemMarginBoostPct(simState, oemState.activeContract.oemId);
+      unitAsp = getEffectiveContractPrice(oemState.activeContract.unitPrice, simState, oemState.activeContract.oemId);
     }
     const unitGrossProfit = Number((unitAsp - unitCogs).toFixed(2));
     const unitGrossMarginPct = unitAsp > 0 ? Number(((unitGrossProfit / unitAsp) * 100).toFixed(1)) : 0;
@@ -1250,9 +1314,13 @@
       instantShiftAdj = targetShiftMult;
     }
 
-    // Monthly run rate derived from live factory Units/Hr (or trailing window fallback)
+    // Monthly run rate derived from live Detroit 3D floor Units/Hr + Global Satellite Plants Units/Hr
     const baseMonthlyUnits = m.unitsPerHour > 0 ? (m.unitsPerHour * 16) : Math.max(60, sumRev / Math.max(1, unitAsp));
-    const monthlyUnits = Math.round(baseMonthlyUnits * instantShiftAdj);
+    const detroitMonthlyUnits = Math.round(baseMonthlyUnits * instantShiftAdj);
+    const satelliteUnitsPerHour = pMods.satelliteUnitsPerHour || 0;
+    const satelliteMonthlyUnits = Math.round(satelliteUnitsPerHour * 16);
+    const monthlyUnits = detroitMonthlyUnits + satelliteMonthlyUnits;
+    const globalUnitsPerHour = m.unitsPerHour + satelliteUnitsPerHour;
     const monthlyRunRateUsd = Math.round(monthlyUnits * unitAsp);
     const payrollInfo = computePayrollBreakdown(simState, factoryState);
     const monthlyPayrollUsd = payrollInfo.totalMonthlyPayrollUsd;
@@ -1285,6 +1353,16 @@
       floorPayrollUsd: payrollInfo.floorPayrollUsd,
       shiftDifferentialUsd: payrollInfo.shiftDifferentialUsd,
       executivePayrollUsd: payrollInfo.executivePayrollUsd,
+      satelliteOpexUsd: payrollInfo.satelliteOpexUsd || 0,
+      regionalLaborSavingsUsd: payrollInfo.regionalLaborSavingsUsd || 0,
+      satelliteUnitsPerHour: satelliteUnitsPerHour,
+      globalUnitsPerHour: globalUnitsPerHour,
+      satelliteMonthlyUnits: satelliteMonthlyUnits,
+      commissionedSatelliteCount: pMods.commissionedCount || 0,
+      activePlantCount: pMods.activePlantCount || 1,
+      globalDefectReductionPct: pMods.globalDefectReductionPct || 0,
+      regionalMarginBoostPct: activePoRegionalBoostPct,
+      oemMarginBoostByOem: pMods.oemMarginBoostByOem || { meridian: 0, bavaria: 0, kuroda: 0, apex_volt: 0 },
       monthlyDebtServiceUsd: monthlyDebtServiceUsd,
       monthlyNetCashflow: monthlyNetCashflow,
       cashOnHandUsd: Math.round(cashOnHand),
@@ -1357,6 +1435,7 @@
     inspectFactoryMetrics,
     getEffectiveBufferMax,
     getEffectiveAuditFee,
+    getRegionalOemMarginBoostPct,
     getEffectiveContractPrice,
     getEffectiveShockOption,
     computeEffectiveUnitCogs,

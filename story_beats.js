@@ -8,10 +8,20 @@
     module.exports = api;
   }
   root.EPIPHANY_STORY_BEATS = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   "use strict";
 
   const STORY_VERSION = 1;
+
+  function getPlantsApi() {
+    if (root && root.EPIPHANY_PLANTS_NETWORK) return root.EPIPHANY_PLANTS_NETWORK;
+    if (typeof require === "function") {
+      try {
+        return require("./plants_network.js");
+      } catch (_) {}
+    }
+    return null;
+  }
 
   function hasCert(oemState, certId) {
     if (!oemState) return false;
@@ -37,11 +47,14 @@
     return sign + "$" + Math.round(abs).toLocaleString("en-US");
   }
 
-  function computeIpoValuation(simState, factoryState, oemState, orgState) {
+  function computeIpoValuation(simState, factoryState, oemState, orgState, plantsState) {
     const s = simState || {};
     const f = factoryState || null;
     const oem = oemState || (s && s.oemSupply) || null;
     const org = orgState || (s && s.orgHiring) || null;
+    const plants = plantsState || (s && s.plantsNetwork) || null;
+    const PLANTS = getPlantsApi();
+    const plantMods = PLANTS && plants ? PLANTS.getNetworkModifiers(plants) : null;
 
     const founderPctRaw = s.act2 && s.act2.capTable && typeof s.act2.capTable.founderPct === "number"
       ? s.act2.capTable.founderPct
@@ -79,30 +92,37 @@
     }
     const netCash = cash - totalDebt;
 
-    // Annualized revenue run-rate grounded in North American / Global Tier-1 thermal valve TAM (~$260M/yr)
+    // Annualized revenue run-rate grounded in North American / Global Tier-1 thermal valve TAM (~$260M/yr + multi-plant global hubs)
     const genMult = activeGen >= 3 ? 1.38 : activeGen === 2 ? 1.18 : 1.0;
     const shiftMult = activeShifts >= 3 ? 1.25 : activeShifts === 2 ? 1.12 : 1.0;
     const shippedTotal = Number(s.totalShipped || 0) + Number((oem && oem.totalUnitsShipped) || 0) + Number((f && f.totalShipped) || 0);
+    const satCount = plantMods ? (plantMods.commissionedCount || 0) : 0;
+    const satUph = plantMods ? (plantMods.satelliteUnitsPerHour || 0) : 0;
+    const satelliteAnnualizedRevUsd = satUph > 0 ? Math.round(satUph * 14000 * genMult) : 0;
 
     let annualizedRevUsd = 0;
     if (marketSharePct > 0) {
-      annualizedRevUsd = Math.round((marketSharePct * 2400000 + shippedTotal * 140) * genMult * shiftMult);
-    } else if (shippedTotal > 0) {
-      annualizedRevUsd = Math.round(Math.max(120000, shippedTotal * 145 * 24));
+      annualizedRevUsd = Math.round((marketSharePct * 2400000 + shippedTotal * 140) * genMult * shiftMult) + satelliteAnnualizedRevUsd;
+    } else if (shippedTotal > 0 || satelliteAnnualizedRevUsd > 0) {
+      annualizedRevUsd = Math.round(Math.max(120000, shippedTotal * 145 * 24)) + satelliteAnnualizedRevUsd;
     } else if (s.dyno && s.dyno.completed) {
       annualizedRevUsd = 180000;
     } else {
       annualizedRevUsd = 45000;
     }
 
-    // Tier-1 EBITDA margin (14% to 32%)
+    // Tier-1 EBITDA margin (14% to 32%, up to 35% with multi-plant global leverage)
     let ebitdaMargin = 0.16;
     if (hasIso) ebitdaMargin += 0.02;
     if (hasIatf) ebitdaMargin += 0.03;
     if (hasSixSigma) ebitdaMargin += 0.03;
     if (activeShifts >= 3) ebitdaMargin += 0.025;
     ebitdaMargin += Math.min(0.055, execCount * 0.009);
-    ebitdaMargin = Math.min(0.32, Number(ebitdaMargin.toFixed(3)));
+    if (satCount > 0) {
+      ebitdaMargin += satCount * 0.01;
+    }
+    const maxMarginCap = satCount > 0 ? 0.35 : 0.32;
+    ebitdaMargin = Math.min(maxMarginCap, Number(ebitdaMargin.toFixed(3)));
 
     const annualizedEbitdaUsd = Math.round(annualizedRevUsd * ebitdaMargin);
 
@@ -114,6 +134,9 @@
     if (activeShifts >= 3) evMultiple += 0.9;
     evMultiple += execCount * 0.35;
     if (marketSharePct >= 25.0) evMultiple += 2.2;
+    if (plantMods && plantMods.valuationMultipleBonus > 0) {
+      evMultiple += plantMods.valuationMultipleBonus;
+    }
     evMultiple = Number(evMultiple.toFixed(1));
 
     const enterpriseValueUsd = Math.round(annualizedEbitdaUsd * evMultiple);
@@ -131,10 +154,14 @@
       founderStakeUsd: founderStakeUsd,
       shortFounderStake: formatUsdShort(founderStakeUsd),
       annualizedRevUsd: annualizedRevUsd,
+      satelliteAnnualizedRevUsd: satelliteAnnualizedRevUsd,
       annualizedEbitdaUsd: annualizedEbitdaUsd,
       ebitdaMarginPct: Number((ebitdaMargin * 100).toFixed(1)),
       evMultiple: evMultiple,
       marketSharePct: marketSharePct,
+      activePlantCount: 1 + satCount,
+      commissionedSatelliteCount: satCount,
+      satelliteUnitsPerHour: satUph,
       isMarketLeader: marketSharePct >= 25.0,
       badgeText: badgeText
     };
@@ -327,8 +354,9 @@
     const simState = context.simState || {};
     const oemState = context.oemState || simState.oemSupply || null;
     const orgState = context.orgState || simState.orgHiring || null;
+    const plantsState = context.plantsState || simState.plantsNetwork || null;
     const factoryState = context.factoryState || null;
-    const valuation = computeIpoValuation(simState, factoryState, oemState, orgState);
+    const valuation = computeIpoValuation(simState, factoryState, oemState, orgState, plantsState);
 
     const next = {
       version: STORY_VERSION,

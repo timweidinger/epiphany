@@ -9,7 +9,7 @@
   let styleEl = null;
   let modalEl = null;
   let isOpenFlag = false;
-  let activeTab = "contracts"; // contracts | supply | pnl | org
+  let activeTab = "contracts"; // contracts | supply | pnl | org | plants
   let notice = null; // { text, tone }
 
   function getOemApi() {
@@ -18,6 +18,14 @@
 
   function getOrgApi() {
     return root.EPIPHANY_ORG_HIRING || null;
+  }
+
+  function getPlantsApi() {
+    return root.EPIPHANY_PLANTS_NETWORK || null;
+  }
+
+  function getStoryApi() {
+    return root.EPIPHANY_STORY_BEATS || null;
   }
 
   function esc(str) {
@@ -252,16 +260,51 @@
       "  border: 1px solid rgba(230, 162, 60, 0.48);",
       "}",
       ".orgTabCount.full { background: rgba(56, 201, 138, 0.20); color: #6ef5b8; border-color: rgba(56, 201, 138, 0.48); }",
+      ".plantMapWrap {",
+      "  padding: 12px 14px; border-radius: 12px;",
+      "  background: radial-gradient(ellipse at 50% 42%, #111c2b 0%, #0a1019 100%);",
+      "  border: 1px solid rgba(230, 162, 60, 0.36); margin-bottom: 12px;",
+      "}",
+      ".plantMapSvg { width: 100%; height: auto; display: block; user-select: none; }",
+      ".plantSvgPin { cursor: pointer; }",
+      ".plantSvgPin:hover circle.plantPinRing { stroke-opacity: 1; filter: brightness(1.18); }",
+      ".plantTierStrip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }",
+      ".plantTierBox {",
+      "  padding: 9px 10px; border-radius: 9px; background: rgba(12, 18, 26, 0.94);",
+      "  border: 1px solid rgba(186, 204, 224, 0.14);",
+      "}",
+      ".plantTierBox.done { border-color: rgba(56, 201, 138, 0.56); background: rgba(15, 38, 30, 0.86); }",
+      ".plantTierBox.next { border-color: rgba(230, 162, 60, 0.58); background: rgba(44, 33, 16, 0.72); }",
+      ".plantSummaryCard {",
+      "  display: flex; flex-direction: column; justify-content: space-between; gap: 8px;",
+      "  padding: 11px 12px; border-radius: 11px; background: #121a24;",
+      "  border: 1px solid rgba(186, 204, 224, 0.16); cursor: pointer;",
+      "  transition: border-color 0.14s ease, background 0.14s ease;",
+      "}",
+      ".plantSummaryCard:hover { border-color: rgba(230, 162, 60, 0.52); }",
+      ".plantSummaryCard.online { border-color: rgba(56, 201, 138, 0.52); background: linear-gradient(180deg, rgba(14, 34, 28, 0.92) 0%, #121a24 100%); }",
+      ".plantSummaryCard.selected { border-color: #f7c774; box-shadow: 0 0 0 1px rgba(247, 199, 116, 0.36); }",
+      ".ipoBanner {",
+      "  padding: 12px 14px; border-radius: 12px; margin-bottom: 12px;",
+      "  background: linear-gradient(135deg, rgba(16, 38, 32, 0.92) 0%, rgba(28, 24, 16, 0.94) 100%);",
+      "  border: 1px solid rgba(230, 162, 60, 0.48);",
+      "  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;",
+      "}",
       "@media (max-width: 960px), (max-height: 460px) {",
-      "  #oemModal { padding: 6px; }",
-      "  .oemShell { width: calc(100vw - 12px); height: calc(100vh - 12px); border-radius: 11px; }",
-      "  .oemHeader { padding: 8px 12px; gap: 6px; }",
-      "  .oemTitle { font-size: 14px; }",
-      "  .oemTabs { padding: 6px 12px; }",
-      "  .oemTabBtn { padding: 5px 10px; font-size: 11px; }",
-      "  .oemBody { padding: 10px 12px 12px; }",
+      "  #oemModal { padding: 5px; }",
+      "  .oemShell { width: calc(100vw - 10px); height: calc(100vh - 10px); border-radius: 11px; }",
+      "  .oemHeader { padding: 6px 10px; gap: 5px; }",
+      "  .oemTitle { font-size: 13px; }",
+      "  .oemTabs { padding: 5px 10px; }",
+      "  .oemTabBtn { padding: 4px 9px; font-size: 11px; }",
+      "  .oemBody { padding: 8px 10px 10px; }",
+      "  .oemMiniKpi { padding: 6px 9px; }",
+      "  .oemMiniKpi .kv { margin-top: 2px; font-size: 14px; }",
+      "  .oemMiniKpi .ks { margin-top: 2px; font-size: 10px; }",
+      "  .oemGrid4 { gap: 6px; margin-bottom: 8px; }",
+      "  .plantMapWrap { padding: 8px 10px; margin-bottom: 8px; }",
       "  .oemShareRow, .oemGrid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }",
-      "  .oemGrid2, .oemGrid3 { grid-template-columns: minmax(0, 1fr); }",
+      "  .oemGrid2, .oemGrid3, .plantTierStrip { grid-template-columns: minmax(0, 1fr); }",
       "}"
     ].join("\n");
     document.head.appendChild(styleEl);
@@ -278,7 +321,7 @@
       '  <div class="oemHeader">',
       '    <div>',
       '      <div class="oemEyebrow">Act 3+ Executive Operations War-Room</div>',
-      '      <h2 class="oemTitle" id="oemModalTitle">Tier-1 OEM, Supply, P&amp;L &amp; Executive Org</h2>',
+      '      <h2 class="oemTitle" id="oemModalTitle">Tier-1 OEM, Supply, P&amp;L, Org &amp; Global Plants</h2>',
       '    </div>',
       '    <div class="oemTopRight">',
       '      <span class="oemPill emerald" id="oemHeadCash">Cash: $0</span>',
@@ -293,6 +336,7 @@
       '    <button type="button" class="oemTabBtn" data-oem-tab="supply" id="oemTabSupply">Supply &amp; Quality</button>',
       '    <button type="button" class="oemTabBtn" data-oem-tab="pnl">P&amp;L &amp; Credit</button>',
       '    <button type="button" class="oemTabBtn" data-oem-tab="org" id="oemTabOrg">Team &amp; Org</button>',
+      '    <button type="button" class="oemTabBtn" data-oem-tab="plants" id="oemTabPlants">Global Plants</button>',
       '  </div>',
       '  <div class="oemBody" id="oemModalBody"></div>',
       '</div>'
@@ -457,16 +501,18 @@
       const oem = OEM.getOemById(ac.oemId);
       const pct = Math.min(100, Math.round((ac.shipped / Math.max(1, ac.qty)) * 100));
       const genMismatch = m.productGen < ac.minGen;
-      const effUnitPrice = OEM.getEffectiveContractPrice ? OEM.getEffectiveContractPrice(ac.unitPrice, simState) : ac.unitPrice;
+      const effUnitPrice = OEM.getEffectiveContractPrice ? OEM.getEffectiveContractPrice(ac.unitPrice, simState, ac.oemId) : ac.unitPrice;
+      const regionalBoost = OEM.getRegionalOemMarginBoostPct ? OEM.getRegionalOemMarginBoostPct(simState, ac.oemId) : 0;
+      const totalBoostPct = (summary.oemPriceBoostPct || 0) + regionalBoost;
       const poValue = ac.qty * effUnitPrice;
       html += '<div class="oemCard ' + (genMismatch ? "danger" : "emerald") + '" style="margin-bottom:12px;">';
       html += '  <div class="oemPoRow">';
       html += '    <div>';
-      html += '      <div class="oemSecLabel" style="margin-bottom:4px;color:' + (genMismatch ? "#ff9c94" : "#6ef5b8") + ';">Active Purchase Order (Live 3D Conveyor Fulfillment)</div>';
+      html += '      <div class="oemSecLabel" style="margin-bottom:4px;color:' + (genMismatch ? "#ff9c94" : "#6ef5b8") + ';">Active Purchase Order (' + (summary.commissionedSatelliteCount > 0 ? "Global Network + 3D Conveyor Fulfillment" : "Live 3D Conveyor Fulfillment") + ')</div>';
       html += '      <div style="font:700 16px/1.2 var(--font-ui);color:#eef2f6;">' + esc(oem.name) + ' (' + esc(oem.hq) + ') | ' + esc(ac.title) + '</div>';
       html += '    </div>';
       html += '    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">';
-      html += '      <span class="oemPill emerald">$' + effUnitPrice.toFixed(0) + '/unit' + (summary.oemPriceBoostPct > 0 ? (" (+" + summary.oemPriceBoostPct + "%)") : "") + '</span>';
+      html += '      <span class="oemPill emerald">$' + effUnitPrice.toFixed(0) + '/unit' + (totalBoostPct > 0 ? (" (+" + totalBoostPct + "%)") : "") + '</span>';
       html += '      <span class="oemPill amber">Net-' + ac.netDays + '</span>';
       html += '      <span class="oemPill cyan">PO Value: ' + fmtUsd(poValue) + '</span>';
       html += '      <span class="oemPill">+' + ac.marketShareGain.toFixed(1) + '% Mkt Share</span>';
@@ -517,7 +563,8 @@
         const oeeOk = m.oeePct >= c.minOee;
         const defOk = m.scrapRatePct <= c.maxDefectPct;
 
-        const effCPrice = OEM.getEffectiveContractPrice ? OEM.getEffectiveContractPrice(c.unitPrice, simState) : c.unitPrice;
+        const effCPrice = OEM.getEffectiveContractPrice ? OEM.getEffectiveContractPrice(c.unitPrice, simState, c.oemId) : c.unitPrice;
+        const regBoost = OEM.getRegionalOemMarginBoostPct ? OEM.getRegionalOemMarginBoostPct(simState, c.oemId) : 0;
         html += '<div class="oemContractItem">';
         html += '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">';
         html += '    <div style="font:700 12px/1.2 var(--font-ui);color:#eef2f6;">' + esc(c.title) + '</div>';
@@ -531,6 +578,9 @@
         html += '    <span class="oemChip">Net-' + c.netDays + '</span>';
         if (c.kaizenBonusPct > 0) {
           html += '    <span class="oemChip pass">Kaizen +' + Math.round(c.kaizenBonusPct * 100) + '%</span>';
+        }
+        if (regBoost > 0) {
+          html += '    <span class="oemChip pass">Plant +' + regBoost + '% Margin</span>';
         }
         html += '    <span class="oemChip">+' + c.marketShareGain.toFixed(1) + '% Share</span>';
         html += '  </div>';
@@ -965,7 +1015,29 @@
       ? oemState.pnlHistory[oemState.pnlHistory.length - 1]
       : { revenue: 0, cogs: 0, ebitda: 0 };
 
+    const STORY = getStoryApi();
+    const PLANTS = getPlantsApi();
+    const plantsState = PLANTS && simState ? PLANTS.ensurePlantsState(simState) : null;
+    const ipoVal = STORY ? STORY.computeIpoValuation(simState, factoryState, oemState, simState && simState.orgHiring, plantsState) : null;
+    const globalUph = typeof summary.globalUnitsPerHour === "number" ? summary.globalUnitsPerHour : summary.metrics.unitsPerHour;
+
     let html = "";
+    // Founder IPO Valuation & Global Network Run-Rate Banner
+    if (ipoVal) {
+      html += '<div class="ipoBanner">';
+      html += '  <div>';
+      html += '    <div class="oemSecLabel" style="margin-bottom:3px;color:#6ef5b8;">' + (ipoVal.isMarketLeader ? "Founder IPO Valuation | Global Tier-1 Leader" : "Live Enterprise &amp; IPO Valuation") + '</div>';
+      html += '    <div style="font:700 20px/1.15 var(--font-mono);color:#eef2f6;" id="oemLiveIpoVal">' + esc(ipoVal.badgeText) + '</div>';
+      html += '    <div style="font:500 11px/1.3 var(--font-mono);color:#b2c4d6;margin-top:3px;">Founder Stake: ' + esc(ipoVal.shortFounderStake) + ' | Annualized Rev: ' + esc(STORY.formatUsdShort(ipoVal.annualizedRevUsd)) + '/yr | EBITDA Margin: ' + ipoVal.ebitdaMarginPct.toFixed(1) + '%</div>';
+      html += '  </div>';
+      html += '  <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">';
+      html += '    <span class="oemPill amber">' + ipoVal.evMultiple.toFixed(1) + 'x EV/EBITDA</span>';
+      html += '    <span class="oemPill cyan">' + (summary.activePlantCount || 1) + '/4 Global Plants</span>';
+      html += '    <span class="oemPill emerald">' + globalUph.toLocaleString() + ' u/hr Global</span>';
+      html += '  </div>';
+      html += '</div>';
+    }
+
     // Unit-Economics KPI Strip
     html += '<div class="oemGrid4">';
     html += '  <div class="oemMiniKpi">';
@@ -976,7 +1048,7 @@
     html += '  <div class="oemMiniKpi">';
     html += '    <div class="kl">Monthly Run Rate</div>';
     html += '    <div class="kv" style="color:#7ee3ff;" id="oemLiveRunRate">' + fmtUsd(summary.monthlyRunRateUsd) + '</div>';
-    html += '    <div class="ks">' + esc(summary.shiftCode || "1-SHIFT") + ' (' + Number(summary.shiftThroughputMult || 1).toFixed(2) + 'x) | ' + summary.metrics.unitsPerHour.toLocaleString() + ' u/hr</div>';
+    html += '    <div class="ks">' + (summary.satelliteUnitsPerHour > 0 ? ("Detroit " + summary.metrics.unitsPerHour.toLocaleString() + " + Sat " + summary.satelliteUnitsPerHour.toLocaleString() + " u/hr") : (esc(summary.shiftCode || "1-SHIFT") + " (" + Number(summary.shiftThroughputMult || 1).toFixed(2) + "x) | " + summary.metrics.unitsPerHour.toLocaleString() + " u/hr")) + '</div>';
     html += '  </div>';
     html += '  <div class="oemMiniKpi">';
     html += '    <div class="kl">Cash Runway</div>';
@@ -1016,8 +1088,9 @@
     html += '      <tr><td>Raw Material COGS (' + esc(summary.supplier.name) + ')</td><td class="num" style="color:#f7c774;">-' + fmtUsd(summary.windowCogsUsd) + '</td><td class="num">-$' + summary.unitCogs.toFixed(2) + '/u</td></tr>';
     html += '      <tr><td><strong>Gross Profit</strong></td><td class="num" style="color:#6ef5b8;"><strong>' + fmtUsd(summary.windowGrossProfitUsd) + '</strong></td><td class="num"><strong>' + summary.grossMarginPct.toFixed(1) + '%</strong></td></tr>';
     const payDetail = (summary.shiftCode || "1-SHIFT") + " Floor " + fmtCompactUsd(summary.floorPayrollUsd || summary.monthlyPayrollUsd) +
-      (summary.executivePayrollUsd > 0 ? (" + " + summary.orgExecCount + " Execs " + fmtCompactUsd(summary.executivePayrollUsd)) : "");
-    html += '      <tr><td>Plant Payroll &amp; Burden <span style="font:500 10px/1 var(--font-mono);color:#8ea0b4;">(' + esc(payDetail) + ')</span></td><td class="num">-' + fmtUsd(summary.windowPayrollUsd) + '</td><td class="num" id="oemLivePayrollRate">' + fmtCompactUsd(summary.monthlyPayrollUsd) + '/mo</td></tr>';
+      (summary.executivePayrollUsd > 0 ? (" + " + summary.orgExecCount + " Execs " + fmtCompactUsd(summary.executivePayrollUsd)) : "") +
+      (summary.satelliteOpexUsd > 0 ? (" + " + summary.commissionedSatelliteCount + " Sat Plants " + fmtCompactUsd(summary.satelliteOpexUsd)) : "");
+    html += '      <tr><td>Global Payroll &amp; Plant OpEx <span style="font:500 10px/1 var(--font-mono);color:#8ea0b4;">(' + esc(payDetail) + ')</span></td><td class="num">-' + fmtUsd(summary.windowPayrollUsd) + '</td><td class="num" id="oemLivePayrollRate">' + fmtCompactUsd(summary.monthlyPayrollUsd) + '/mo</td></tr>';
     html += '      <tr><td>Credit &amp; Equipment Debt Service</td><td class="num">-' + fmtUsd(summary.windowDebtServiceUsd) + '</td><td class="num">' + fmtCompactUsd(summary.monthlyDebtServiceUsd) + '/mo</td></tr>';
     html += '      <tr><td><strong>Operating EBITDA</strong></td><td class="num" style="color:#7ee3ff;"><strong>' + fmtUsd(summary.windowEbitdaUsd) + '</strong></td><td class="num"><strong>' + fmtCompactUsd(summary.monthlyNetCashflow) + '/mo</strong></td></tr>';
     html += '    </tbody>';
@@ -1306,6 +1379,401 @@
     return html;
   }
 
+  function buildGlobalPlantsMapSvg(PLANTS, plantsState, netSummary, oemState) {
+    const W = 980;
+    const H = 336;
+    const detroit = PLANTS.DETROIT_HQ;
+    const sats = PLANTS.SATELLITE_PLANTS;
+    const selectedId = (plantsState && plantsState.selectedPlantId) || "stuttgart_annex";
+
+    // Subtle lat/lon engineering graticule
+    let grid = "";
+    for (let gx = 98; gx < W; gx += 98) {
+      grid += '<line x1="' + gx + '" y1="16" x2="' + gx + '" y2="' + (H - 28) + '" stroke="rgba(148,176,208,0.08)" stroke-width="1"/>';
+    }
+    for (let gy = 56; gy < H - 28; gy += 56) {
+      grid += '<line x1="16" y1="' + gy + '" x2="' + (W - 16) + '" y2="' + gy + '" stroke="rgba(148,176,208,0.08)" stroke-width="1"/>';
+    }
+
+    // Stylized dark-slate continental silhouettes
+    const continents = [
+      // North America
+      "M 62,56 L 160,42 L 266,46 L 314,76 L 298,118 L 262,150 L 240,168 L 216,172 L 208,200 L 176,184 L 144,148 L 122,110 L 88,88 Z",
+      // Greenland
+      "M 336,34 L 392,26 L 404,52 L 368,72 L 342,60 Z",
+      // South America
+      "M 248,206 L 300,214 L 336,246 L 312,292 L 284,316 L 266,312 L 258,266 L 236,228 Z",
+      // UK / Ireland
+      "M 454,88 L 468,84 L 470,104 L 454,106 Z",
+      // Continental Europe
+      "M 458,122 L 470,96 L 494,70 L 538,56 L 578,68 L 586,98 L 562,126 L 536,136 L 502,130 L 472,134 Z",
+      // Africa
+      "M 460,152 L 528,144 L 578,162 L 600,196 L 578,246 L 552,294 L 520,296 L 502,248 L 474,210 L 448,176 Z",
+      // Asia Mainland
+      "M 584,64 L 686,48 L 808,58 L 884,78 L 866,112 L 818,134 L 792,174 L 752,196 L 706,184 L 680,208 L 646,182 L 604,166 L 576,144 L 576,100 Z",
+      // Japan Archipelago
+      "M 810,126 L 828,120 L 838,144 L 822,164 L 804,158 L 808,142 Z",
+      // Maritime SE Asia
+      "M 754,216 L 794,218 L 828,232 L 786,236 L 748,228 Z",
+      // Australia
+      "M 776,252 L 846,246 L 876,274 L 862,306 L 804,310 L 768,284 Z"
+    ];
+    let landSvg = "";
+    for (let c = 0; c < continents.length; c++) {
+      landSvg += '<path d="' + continents[c] + '" fill="#162231" stroke="#2c4159" stroke-width="1.2" stroke-linejoin="round"/>';
+    }
+
+    // Trade-route corridor arcs (Detroit HQ -> Satellites, and Plants -> OEM Hubs)
+    const trunkSpecs = [
+      { id: "stuttgart_annex", from: detroit.mapCoords, to: sats[0].mapCoords, ctrl: { x: 378, y: 48 }, color: "#f7c774", label: "Transatlantic Corridor" },
+      { id: "aichi_lean", from: detroit.mapCoords, to: sats[1].mapCoords, ctrl: { x: 536, y: 20 }, color: "#38c98a", label: "APAC Kaizen Link" },
+      { id: "monterrey_giga", from: detroit.mapCoords, to: sats[2].mapCoords, ctrl: { x: 196, y: 146 }, color: "#38d8ff", label: "USMCA EV Spine" }
+    ];
+
+    let arcsSvg = "";
+    for (let i = 0; i < trunkSpecs.length; i++) {
+      const tr = trunkSpecs[i];
+      const rec = plantsState && plantsState.plants ? plantsState.plants[tr.id] : null;
+      const online = !!(rec && rec.tier > 0);
+      const d = "M " + tr.from.x + "," + tr.from.y + " Q " + tr.ctrl.x + "," + tr.ctrl.y + " " + tr.to.x + "," + tr.to.y;
+      if (online) {
+        arcsSvg += '<path d="' + d + '" fill="none" stroke="' + tr.color + '" stroke-opacity="0.34" stroke-width="6" filter="url(#plantGlow)"/>';
+        arcsSvg += '<path d="' + d + '" fill="none" stroke="' + tr.color + '" stroke-width="2.2" stroke-linecap="round"/>';
+      } else {
+        arcsSvg += '<path d="' + d + '" fill="none" stroke="#495f78" stroke-width="1.5" stroke-dasharray="6 5" stroke-opacity="0.72"/>';
+      }
+    }
+
+    // Local Plant -> OEM Customer Hub feeds
+    for (let h = 0; h < PLANTS.OEM_HUBS.length; h++) {
+      const hub = PLANTS.OEM_HUBS[h];
+      const plantDef = PLANTS.getPlantDef(hub.primaryPlantId);
+      if (!plantDef) continue;
+      const online = plantDef.isFlagship || !!(plantsState && plantsState.plants && plantsState.plants[plantDef.id] && plantsState.plants[plantDef.id].tier > 0);
+      const px = plantDef.mapCoords.x;
+      const py = plantDef.mapCoords.y;
+      const mx = Math.round((px + hub.x) * 0.5);
+      const my = Math.round((py + hub.y) * 0.5 - 10);
+      const d = "M " + px + "," + py + " Q " + mx + "," + my + " " + hub.x + "," + hub.y;
+      if (online) {
+        arcsSvg += '<path d="' + d + '" fill="none" stroke="' + hub.accent + '" stroke-width="2.1" filter="url(#plantGlow)"/>';
+      } else {
+        arcsSvg += '<path d="' + d + '" fill="none" stroke="#495f78" stroke-width="1.2" stroke-dasharray="3 4" stroke-opacity="0.65"/>';
+      }
+    }
+
+    // OEM Customer Hub Diamond Markers
+    let hubsSvg = "";
+    const hubLabelOffsets = {
+      meridian: { dx: 11, dy: 3, anchor: "start" },
+      bavaria: { dx: 11, dy: 4, anchor: "start" },
+      kuroda: { dx: 11, dy: 4, anchor: "start" },
+      apex_volt: { dx: 11, dy: 4, anchor: "start" }
+    };
+    const activePoOemId = oemState && oemState.activeContract ? oemState.activeContract.oemId : null;
+    for (let h = 0; h < PLANTS.OEM_HUBS.length; h++) {
+      const hub = PLANTS.OEM_HUBS[h];
+      const isPo = activePoOemId === hub.id;
+      const off = hubLabelOffsets[hub.id] || { dx: 10, dy: 4, anchor: "start" };
+      const r = isPo ? 6.5 : 5.2;
+      const pts = [
+        hub.x + "," + (hub.y - r),
+        (hub.x + r) + "," + hub.y,
+        hub.x + "," + (hub.y + r),
+        (hub.x - r) + "," + hub.y
+      ].join(" ");
+      hubsSvg += '<polygon points="' + pts + '" fill="' + (isPo ? hub.accent : "#182433") + '" stroke="' + hub.accent + '" stroke-width="' + (isPo ? "2" : "1.5") + '"/>';
+      hubsSvg += '<text x="' + (hub.x + off.dx) + '" y="' + (hub.y + off.dy) + '" text-anchor="' + off.anchor + '" fill="' + (isPo ? "#eef2f6" : "#9db1c7") + '" font-size="10" font-weight="' + (isPo ? "700" : "600") + '" font-family="IBM Plex Mono, monospace">' + esc(hub.shortName) + (isPo ? " [PO]" : "") + '</text>';
+    }
+
+    // Interactive Clickable Plant Pins (Detroit HQ + 3 Satellites)
+    const allPins = [
+      {
+        def: detroit,
+        online: true,
+        tierLabel: "HQ S" + netSummary.detroitStage,
+        uphText: netSummary.detroitUnitsPerHour.toLocaleString() + " u/hr",
+        labelPos: { dx: -16, dy: -22, anchor: "end" }
+      }
+    ];
+    const satLabelOffsets = {
+      stuttgart_annex: { dx: 0, dy: -36, anchor: "middle" },
+      aichi_lean: { dx: 12, dy: -30, anchor: "middle" },
+      monterrey_giga: { dx: -6, dy: 30, anchor: "middle" }
+    };
+    for (let i = 0; i < sats.length; i++) {
+      const def = sats[i];
+      const rec = plantsState && plantsState.plants ? plantsState.plants[def.id] : null;
+      const tier = rec ? rec.tier : 0;
+      const spec = tier > 0 ? PLANTS.getTierSpec(def.id, tier) : null;
+      allPins.push({
+        def: def,
+        online: tier > 0,
+        tierLabel: tier > 0 ? ("TIER " + tier) : "UNBUILT",
+        uphText: spec ? ("+" + spec.unitsPerHour.toLocaleString() + " u/hr") : ("$" + Math.round(def.commissionCapexUsd / 1000) + "K CapEx"),
+        labelPos: satLabelOffsets[def.id] || { dx: 0, dy: -24, anchor: "middle" }
+      });
+    }
+
+    let pinsSvg = "";
+    for (let p = 0; p < allPins.length; p++) {
+      const pin = allPins[p];
+      const x = pin.def.mapCoords.x;
+      const y = pin.def.mapCoords.y;
+      const isSel = selectedId === pin.def.id;
+      const ringCol = isSel ? "#f7c774" : (pin.online ? pin.def.accent : "#6d8198");
+      const coreCol = pin.online ? pin.def.accent : "#273649";
+      const lx = x + pin.labelPos.dx;
+      const ly = y + pin.labelPos.dy;
+
+      const hitX = Math.min(x - 18, pin.labelPos.anchor === "end" ? lx - 104 : (pin.labelPos.anchor === "start" ? lx - 4 : lx - 56));
+      const hitW = Math.max(36, (Math.max(x + 18, pin.labelPos.anchor === "end" ? lx + 4 : (pin.labelPos.anchor === "start" ? lx + 104 : lx + 56))) - hitX);
+      const hitY = Math.min(y - 18, ly - 13);
+      const hitH = Math.max(y + 18, ly + 17) - hitY;
+
+      pinsSvg += '<g class="plantSvgPin" data-select-plant="' + esc(pin.def.id) + '" role="button" tabindex="0" aria-label="' + esc(pin.def.name) + '">';
+      pinsSvg += '  <rect x="' + hitX + '" y="' + hitY + '" width="' + hitW + '" height="' + hitH + '" rx="8" fill="transparent"/>';
+      if (pin.online || isSel) {
+        pinsSvg += '  <circle cx="' + x + '" cy="' + y + '" r="' + (isSel ? "17" : "14") + '" fill="' + ringCol + '" fill-opacity="' + (isSel ? "0.22" : "0.14") + '"/>';
+      }
+      pinsSvg += '  <circle class="plantPinRing" cx="' + x + '" cy="' + y + '" r="10.5" fill="#0d1520" stroke="' + ringCol + '" stroke-width="' + (isSel ? "2.6" : "1.8") + '"' + (pin.online ? "" : ' stroke-dasharray="3 2"') + '/>';
+      pinsSvg += '  <circle cx="' + x + '" cy="' + y + '" r="4.8" fill="' + coreCol + '"/>';
+      pinsSvg += '  <text x="' + lx + '" y="' + ly + '" text-anchor="' + pin.labelPos.anchor + '" fill="' + (isSel ? "#f7c774" : (pin.online ? "#eef2f6" : "#a8b8c9")) + '" font-size="11" font-weight="700" font-family="Space Grotesk, sans-serif">' + esc(pin.def.shortName) + '</text>';
+      pinsSvg += '  <text x="' + lx + '" y="' + (ly + 13) + '" text-anchor="' + pin.labelPos.anchor + '" fill="' + (pin.online ? "#6ef5b8" : "#8d9fb4") + '" font-size="9.5" font-weight="700" font-family="IBM Plex Mono, monospace">' + esc(pin.tierLabel + " | " + pin.uphText) + '</text>';
+      pinsSvg += '</g>';
+    }
+
+    // Bottom Map Legend Bar
+    const legY = H - 14;
+    const legendSvg = [
+      '<rect x="14" y="' + (H - 27) + '" width="' + (W - 28) + '" height="22" rx="6" fill="rgba(10,16,25,0.88)" stroke="rgba(186,204,224,0.14)"/>',
+      '<line x1="28" y1="' + (legY - 2) + '" x2="54" y2="' + (legY - 2) + '" stroke="#38c98a" stroke-width="2.4"/>',
+      '<text x="60" y="' + (legY + 1) + '" fill="#cde8dc" font-size="10" font-family="IBM Plex Mono, monospace">Active Supply Corridor</text>',
+      '<line x1="226" y1="' + (legY - 2) + '" x2="252" y2="' + (legY - 2) + '" stroke="#6b8098" stroke-width="1.6" stroke-dasharray="4 3"/>',
+      '<text x="258" y="' + (legY + 1) + '" fill="#9db0c4" font-size="10" font-family="IBM Plex Mono, monospace">Planned Corridor</text>',
+      '<circle cx="404" cy="' + (legY - 2) + '" r="4.5" fill="#f7c774"/>',
+      '<text x="415" y="' + (legY + 1) + '" fill="#f7c774" font-size="10" font-family="IBM Plex Mono, monospace">Plant Hub (Click to Focus)</text>',
+      '<polygon points="618,' + (legY - 7) + ' 623,' + (legY - 2) + ' 618,' + (legY + 3) + ' 613,' + (legY - 2) + '" fill="#57bce8"/>',
+      '<text x="630" y="' + (legY + 1) + '" fill="#b9d6e8" font-size="10" font-family="IBM Plex Mono, monospace">Tier-1 OEM Hub (4 Partners)</text>',
+      '<text x="' + (W - 26) + '" y="' + (legY + 1) + '" text-anchor="end" fill="#6ef5b8" font-size="10" font-weight="700" font-family="IBM Plex Mono, monospace">NETWORK: ' + netSummary.globalUnitsPerHour.toLocaleString() + ' u/hr</text>'
+    ].join("");
+
+    return [
+      '<svg class="plantMapSvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Interactive Global Manufacturing and OEM Supply Network Map">',
+      '  <defs>',
+      '    <filter id="plantGlow" x="-25%" y="-25%" width="150%" height="150%">',
+      '      <feGaussianBlur stdDeviation="2.6" result="blur"/>',
+      '      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>',
+      '    </filter>',
+      '  </defs>',
+      '  <rect x="0" y="0" width="' + W + '" height="' + H + '" rx="9" fill="#091019"/>',
+      grid,
+      landSvg,
+      arcsSvg,
+      hubsSvg,
+      pinsSvg,
+      legendSvg,
+      '</svg>'
+    ].join("");
+  }
+
+  function renderGlobalPlantsTab(OEM, PLANTS, oemState, factoryState, simState, summary) {
+    const plantsState = PLANTS.ensurePlantsState(simState);
+    const orgState = simState && simState.orgHiring ? simState.orgHiring : null;
+    const netSummary = PLANTS.getGlobalNetworkSummary(plantsState, factoryState, oemState, simState, orgState);
+    const STORY = getStoryApi();
+    const selectedId = plantsState.selectedPlantId || "stuttgart_annex";
+    const selectedDef = PLANTS.getPlantDef(selectedId) || PLANTS.SATELLITE_PLANTS[0];
+
+    let html = "";
+
+    // Top 4-Card Global Network Telemetry Strip
+    html += '<div class="oemGrid4">';
+    html += '  <div class="oemMiniKpi">';
+    html += '    <div class="kl">Global Network Capacity</div>';
+    html += '    <div class="kv" style="color:#6ef5b8;" id="plantsLiveGlobalUph">' + netSummary.globalUnitsPerHour.toLocaleString() + ' u/hr</div>';
+    html += '    <div class="ks">Detroit 3D ' + netSummary.detroitUnitsPerHour.toLocaleString() + ' + Sat ' + netSummary.satelliteUnitsPerHour.toLocaleString() + ' u/hr</div>';
+    html += '  </div>';
+    html += '  <div class="oemMiniKpi">';
+    html += '    <div class="kl">Active Facilities</div>';
+    html += '    <div class="kv" style="color:#7ee3ff;" id="plantsLiveCount">' + netSummary.activePlantCount + ' / ' + (netSummary.totalSatelliteSlots + 1) + ' Online</div>';
+    html += '    <div class="ks">Global Staff: ' + netSummary.totalNetworkStaff.toLocaleString() + ' (' + netSummary.satelliteStaffCount + ' Sat)</div>';
+    html += '  </div>';
+    html += '  <div class="oemMiniKpi">';
+    html += '    <div class="kl">Satellite Network OpEx</div>';
+    html += '    <div class="kv" style="color:#f7c774;" id="plantsLiveOpex">' + fmtCompactUsd(netSummary.satelliteMonthlyOpexUsd) + '/mo</div>';
+    html += '    <div class="ks">' + (netSummary.regionalLaborSavingsUsd > 0 ? ("MX -22% Labor: -" + fmtCompactUsd(netSummary.regionalLaborSavingsUsd) + "/mo") : (netSummary.globalDefectReductionPct > 0 ? ("Kaizen Defect -" + netSummary.globalDefectReductionPct + "% Global") : "Regional Payroll &amp; Burden")) + '</div>';
+    html += '  </div>';
+    const valShort = STORY ? STORY.formatUsdShort(netSummary.valuationWithNetworkUsd) : fmtCompactUsd(netSummary.valuationWithNetworkUsd);
+    const upliftShort = STORY ? STORY.formatUsdShort(netSummary.valuationUpliftUsd) : fmtCompactUsd(netSummary.valuationUpliftUsd);
+    html += '  <div class="oemMiniKpi">';
+    html += '    <div class="kl">IPO Valuation Uplift</div>';
+    html += '    <div class="kv" style="color:#6ef5b8;" id="plantsLiveVal">' + esc(valShort) + '</div>';
+    html += '    <div class="ks">' + (netSummary.valuationUpliftUsd > 0 ? ("+" + esc(upliftShort) + " from Global Plants") : "Commission plants to scale EV/EBITDA") + '</div>';
+    html += '  </div>';
+    html += '</div>';
+
+    // Interactive SVG Global Supply Network Map
+    html += '<div class="plantMapWrap">';
+    html += '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">';
+    html += '    <div class="oemSecLabel" style="margin:0;">Global Manufacturing &amp; OEM Supply Corridor Map (Click Any Plant Pin to Manage)</div>';
+    html += '    <span class="oemPill emerald">Detroit 3D (' + netSummary.detroitUnitsPerHour.toLocaleString() + ') + Satellites (' + netSummary.satelliteUnitsPerHour.toLocaleString() + ') = ' + netSummary.globalUnitsPerHour.toLocaleString() + ' u/hr</span>';
+    html += '  </div>';
+    html += buildGlobalPlantsMapSvg(PLANTS, plantsState, netSummary, oemState);
+    html += '</div>';
+
+    // Quick Plant Selector Pill Strip
+    html += '<div class="orgRoleStrip">';
+    html += '<button type="button" class="orgRolePill filled' + (selectedId === "detroit_hq" ? " selected" : "") + '" data-select-plant="detroit_hq">' +
+      '<span>Detroit HQ</span><span style="font-family:var(--font-mono);font-size:10px;opacity:0.88;">LIVE S' + netSummary.detroitStage + '</span></button>';
+    for (let i = 0; i < PLANTS.SATELLITE_PLANTS.length; i++) {
+      const def = PLANTS.SATELLITE_PLANTS[i];
+      const rec = plantsState.plants[def.id];
+      const online = rec && rec.tier > 0;
+      const isSel = selectedId === def.id;
+      html += '<button type="button" class="orgRolePill' + (online ? " filled" : "") + (isSel ? " selected" : "") + '" data-select-plant="' + esc(def.id) + '">' +
+        '<span>' + esc(def.shortName) + '</span>' +
+        '<span style="font-family:var(--font-mono);font-size:10px;opacity:0.88;">' + (online ? ("TIER " + rec.tier) : "UNBUILT") + '</span>' +
+        '</button>';
+    }
+    html += '</div>';
+
+    // Focused Plant Command Card (Detroit Flagship HQ OR Selected Satellite Plant Commissioning / Tier 1->3 Upgrade)
+    if (selectedDef.isFlagship) {
+      html += '<div class="oemCard emerald" style="margin-bottom:12px;">';
+      html += '  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">';
+      html += '    <div>';
+      html += '      <div class="oemSecLabel" style="margin-bottom:3px;color:#6ef5b8;">Flagship Headquarters | ' + esc(selectedDef.city) + ' (' + esc(selectedDef.code) + ')</div>';
+      html += '      <div style="font:700 17px/1.2 var(--font-ui);color:#eef2f6;">' + esc(selectedDef.name) + '</div>';
+      html += '      <div style="font-size:12px;color:#c5d8d0;margin-top:3px;">' + esc(selectedDef.summary) + '</div>';
+      html += '    </div>';
+      html += '    <span class="oemPill emerald">ONLINE | LIVE 3D FLOOR</span>';
+      html += '  </div>';
+      html += '  <div class="oemGrid4" style="margin-top:10px;margin-bottom:0;">';
+      html += '    <div class="oemMiniKpi"><div class="kl">Live 3D Output</div><div class="kv" style="font-size:15px;color:#6ef5b8;">' + netSummary.detroitUnitsPerHour.toLocaleString() + ' u/hr</div><div class="ks">3D Conveyor &amp; Palletizers</div></div>';
+      html += '    <div class="oemMiniKpi"><div class="kl">Facility Stage</div><div class="kv" style="font-size:15px;color:#f7c774;">Stage ' + netSummary.detroitStage + '</div><div class="ks">Machines: ' + summary.metrics.machineCount + '</div></div>';
+      html += '    <div class="oemMiniKpi"><div class="kl">Active Shifts</div><div class="kv" style="font-size:15px;color:#7ee3ff;">' + esc(netSummary.detroitShiftCode) + '</div><div class="ks">OEE: ' + summary.metrics.oeePct.toFixed(1) + '%</div></div>';
+      html += '    <div class="oemMiniKpi"><div class="kl">Detroit Headcount</div><div class="kv" style="font-size:15px;">' + netSummary.detroitStaff + ' Staff</div><div class="ks">Partner: Meridian Auto</div></div>';
+      html += '  </div>';
+      html += '</div>';
+    } else {
+      const evalRes = PLANTS.evaluatePlantAction(plantsState, selectedDef.id, oemState, simState, factoryState);
+      const rec = plantsState.plants[selectedDef.id];
+      const curTier = rec ? rec.tier : 0;
+      const curSpec = curTier > 0 ? PLANTS.getTierSpec(selectedDef.id, curTier) : null;
+      const cardTone = curTier > 0 ? "emerald" : (evalRes.eligible ? "amber" : "");
+
+      html += '<div class="oemCard ' + cardTone + '" style="margin-bottom:12px;">';
+      html += '  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">';
+      html += '    <div style="min-width:0;flex:1;">';
+      html += '      <div class="oemSecLabel" style="margin-bottom:3px;">' + esc(selectedDef.region) + ' Satellite Hub | ' + esc(selectedDef.city) + ' (' + esc(selectedDef.code) + ')</div>';
+      html += '      <div style="font:700 17px/1.2 var(--font-ui);color:#eef2f6;">' + esc(selectedDef.name) + '</div>';
+      html += '      <div style="font-size:12px;color:#bdd0e0;margin-top:3px;">' + esc(selectedDef.summary) + '</div>';
+      html += '      <div class="oemChipRow" style="margin-top:7px;">';
+      for (let b = 0; b < selectedDef.bonusBadges.length; b++) {
+        html += '        <span class="oemChip pass">' + esc(selectedDef.bonusBadges[b]) + '</span>';
+      }
+      html += '        <span class="oemChip">OEM Hub: ' + esc(selectedDef.oemPartnerName) + '</span>';
+      if (rec && rec.shippedUnits > 0) {
+        html += '        <span class="oemChip pass">Shipped: ' + rec.shippedUnits.toLocaleString() + ' units</span>';
+      }
+      html += '      </div>';
+      html += '    </div>';
+      html += '    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">';
+      html += '      <span class="oemPill ' + (curTier > 0 ? "emerald" : "amber") + '">' + (curTier > 0 ? ("ONLINE TIER " + curTier + " | +" + curSpec.unitsPerHour.toLocaleString() + " u/hr") : "UNBUILT | SITE READY") + '</span>';
+      if (evalRes.action === "maxed") {
+        html += '      <button type="button" class="oemBtn emerald" disabled>Tier 3 Max Automation</button>';
+      } else {
+        const btnLabel = evalRes.action === "commission"
+          ? ("Commission Plant ($" + evalRes.capexUsd.toLocaleString() + ")")
+          : ("Upgrade to Tier " + evalRes.nextTier + " ($" + evalRes.capexUsd.toLocaleString() + ")");
+        html += '      <button type="button" class="oemBtn ' + (evalRes.eligible ? "primary" : "") + '" data-commission-plant="' + esc(selectedDef.id) + '"' + (evalRes.eligible ? "" : " disabled") + '>' + esc(btnLabel) + '</button>';
+      }
+      html += '    </div>';
+      html += '  </div>';
+
+      // Gate checklist if not maxed
+      if (evalRes.checks && evalRes.checks.length > 0) {
+        html += '  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px;margin-top:6px;">';
+        for (let k = 0; k < evalRes.checks.length; k++) {
+          const chk = evalRes.checks[k];
+          html += '    <div class="oemAuditRow">';
+          html += '      <span style="color:#cad6e3;">' + esc(chk.label) + '</span>';
+          html += '      <span style="display:flex;align-items:center;gap:6px;font-family:var(--font-mono);">';
+          html += '        <span style="color:#92a4b8;">' + esc(chk.current) + ' / ' + esc(chk.target) + '</span>';
+          html += '        <span class="oemChip ' + (chk.passed ? "pass" : "fail") + '">' + (chk.passed ? "PASS" : "LOCKED") + '</span>';
+          html += '      </span>';
+          html += '    </div>';
+        }
+        html += '  </div>';
+      }
+
+      // Tier 1 -> Tier 3 Expansion Ladder
+      html += '  <div class="plantTierStrip">';
+      for (let t = 0; t < selectedDef.tiers.length; t++) {
+        const ts = selectedDef.tiers[t];
+        const isDone = curTier >= ts.tier;
+        const isNext = curTier + 1 === ts.tier;
+        const boxCls = "plantTierBox" + (isDone ? " done" : (isNext ? " next" : ""));
+        html += '    <div class="' + boxCls + '">';
+        html += '      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">';
+        html += '        <span style="font:700 11px/1 var(--font-mono);color:' + (isDone ? "#6ef5b8" : (isNext ? "#f7c774" : "#8ea0b4")) + ';">TIER ' + ts.tier + '</span>';
+        html += '        <span class="oemChip ' + (isDone ? "pass" : "") + '">' + (isDone ? "ACTIVE" : ("$" + Math.round(ts.capexUsd / 1000) + "K")) + '</span>';
+        html += '      </div>';
+        html += '      <div style="font:700 13px/1.2 var(--font-ui);color:#eef2f6;margin-top:5px;">+' + ts.unitsPerHour.toLocaleString() + ' u/hr</div>';
+        html += '      <div style="font:500 10px/1.3 var(--font-mono);color:#9db0c4;margin-top:3px;">' + esc(ts.linesLabel) + '</div>';
+        html += '      <div style="font:600 10px/1.2 var(--font-mono);color:#c2d1e0;margin-top:5px;">OpEx: ' + fmtCompactUsd(ts.effectiveMonthlyOpexUsd) + '/mo | ' + ts.staffCount + ' staff</div>';
+        html += '    </div>';
+      }
+      html += '  </div>';
+      html += '</div>';
+    }
+
+    // All-4 Global Facility Overview Cards
+    html += '<div class="oemGrid4" style="margin-bottom:0;">';
+    html += '  <div class="plantSummaryCard online' + (selectedId === "detroit_hq" ? " selected" : "") + '" data-select-plant="detroit_hq">';
+    html += '    <div>';
+    html += '      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">';
+    html += '        <span style="font:700 10px/1 var(--font-mono);color:#6ef5b8;">US-DTW | HQ</span>';
+    html += '        <span class="oemChip pass">STAGE ' + netSummary.detroitStage + '</span>';
+    html += '      </div>';
+    html += '      <div style="font:700 13px/1.2 var(--font-ui);color:#eef2f6;margin-top:5px;">Detroit Flagship HQ</div>';
+    html += '      <div style="font:600 11px/1.3 var(--font-mono);color:#6ef5b8;margin-top:4px;">' + netSummary.detroitUnitsPerHour.toLocaleString() + ' u/hr Live 3D</div>';
+    html += '      <div style="font:500 10px/1.3 var(--font-mono);color:#8fa1b5;margin-top:3px;">' + esc(netSummary.detroitShiftCode) + ' | ' + netSummary.detroitStaff + ' staff</div>';
+    html += '    </div>';
+    html += '    <div style="font:600 10px/1.2 var(--font-mono);color:#9db1c7;">Meridian Auto Anchor Hub</div>';
+    html += '  </div>';
+
+    for (let i = 0; i < PLANTS.SATELLITE_PLANTS.length; i++) {
+      const def = PLANTS.SATELLITE_PLANTS[i];
+      const rec = plantsState.plants[def.id];
+      const tier = rec ? rec.tier : 0;
+      const spec = tier > 0 ? PLANTS.getTierSpec(def.id, tier) : null;
+      const ev = PLANTS.evaluatePlantAction(plantsState, def.id, oemState, simState, factoryState);
+      const isSel = selectedId === def.id;
+
+      html += '  <div class="plantSummaryCard' + (tier > 0 ? " online" : "") + (isSel ? " selected" : "") + '" data-select-plant="' + esc(def.id) + '">';
+      html += '    <div>';
+      html += '      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">';
+      html += '        <span style="font:700 10px/1 var(--font-mono);color:' + def.accent + ';">' + esc(def.code) + ' | ' + esc(def.country) + '</span>';
+      html += '        <span class="oemChip ' + (tier > 0 ? "pass" : "") + '">' + (tier > 0 ? ("TIER " + tier) : "OFFLINE") + '</span>';
+      html += '      </div>';
+      html += '      <div style="font:700 13px/1.2 var(--font-ui);color:#eef2f6;margin-top:5px;">' + esc(def.shortName) + '</div>';
+      html += '      <div style="font:600 11px/1.3 var(--font-mono);color:' + (tier > 0 ? "#6ef5b8" : "#f7c774") + ';margin-top:4px;">' + (spec ? ("+" + spec.unitsPerHour.toLocaleString() + " u/hr | " + fmtCompactUsd(spec.effectiveMonthlyOpexUsd) + "/mo") : ("+" + def.tiers[0].unitsPerHour.toLocaleString() + " u/hr | $" + Math.round(def.commissionCapexUsd / 1000) + "K")) + '</div>';
+      html += '      <div style="font:500 10px/1.3 var(--font-mono);color:#8fa1b5;margin-top:3px;">' + esc(def.bonusHeadline) + '</div>';
+      html += '    </div>';
+      if (ev.action === "maxed") {
+        html += '    <div style="font:700 10px/1.2 var(--font-mono);color:#6ef5b8;">MAX TIER 3 ONLINE</div>';
+      } else {
+        html += '    <div style="font:600 10px/1.2 var(--font-mono);color:' + (ev.eligible ? "#f7c774" : "#8fa1b5") + ';">' + (ev.eligible ? (ev.action === "commission" ? "Ready to Commission" : ("Ready for Tier " + ev.nextTier)) : esc(ev.reasons[0])) + '</div>';
+      }
+      html += '  </div>';
+    }
+    html += '</div>';
+
+    return html;
+  }
+
   function updateHeaderBadges(oemState, simState, summary) {
     const cashEl = document.getElementById("oemHeadCash");
     if (cashEl) cashEl.textContent = "Cash: " + fmtUsd(simState ? simState.cash : 0);
@@ -1335,6 +1803,18 @@
         const badgeCls = mods.vacantCount === 0 ? "orgTabCount full" : "orgTabCount";
         const badgeLbl = mods.vacantCount === 0 ? (mods.filledCount + "/" + mods.totalRoles) : (mods.vacantCount + " Open");
         orgTab.innerHTML = 'Team &amp; Org <span class="' + badgeCls + '">' + esc(badgeLbl) + '</span>';
+      }
+    }
+
+    const plantsTab = document.getElementById("oemTabPlants");
+    if (plantsTab) {
+      const PLANTS = getPlantsApi();
+      const pState = PLANTS && simState ? PLANTS.ensurePlantsState(simState) : null;
+      const pMods = PLANTS && pState ? PLANTS.getNetworkModifiers(pState) : null;
+      if (pMods) {
+        const badgeCls = pMods.commissionedCount >= pMods.totalSatelliteSlots ? "orgTabCount full" : "orgTabCount";
+        const badgeLbl = pMods.activePlantCount + "/" + (pMods.totalSatelliteSlots + 1);
+        plantsTab.innerHTML = 'Global Plants <span class="' + badgeCls + '">' + esc(badgeLbl) + '</span>';
       }
     }
   }
@@ -1530,6 +2010,43 @@
         });
       });
     }
+
+    const PLANTS = getPlantsApi();
+    if (PLANTS && simState) {
+      const plantsState = PLANTS.ensurePlantsState(simState);
+
+      body.querySelectorAll("[data-select-plant]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          const pid = el.getAttribute("data-select-plant");
+          if (pid && pid !== plantsState.selectedPlantId) {
+            plantsState.selectedPlantId = pid;
+            playSfx("sfx_ui_click");
+            render();
+          }
+        });
+      });
+
+      body.querySelectorAll("[data-commission-plant]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const pid = btn.getAttribute("data-commission-plant");
+          const res = PLANTS.commissionOrUpgradePlant(plantsState, pid, oemState, simState, factoryState);
+          if (res.ok) {
+            playSfx("sfx_order_chime");
+            const actionVerb = res.action === "commission" ? "Commissioned" : ("Upgraded to Tier " + res.newTier + ":");
+            showNotice(
+              actionVerb + " " + res.plantName + " (+" + res.addedUnitsPerHour.toLocaleString() + " u/hr, +" +
+                res.marketShareGain.toFixed(1) + "% Tier-1 Share).",
+              "emerald"
+            );
+            if (cfg && cfg.onMutated) cfg.onMutated({ plantsChanged: true });
+          } else {
+            playSfx("sfx_ratchet");
+            showNotice(res.reason, "danger");
+          }
+          render();
+        });
+      });
+    }
   }
 
   function render() {
@@ -1559,6 +2076,8 @@
       html += renderSupplyQualityTab(OEM, oemState, factoryState, simState, summary);
     } else if (activeTab === "org" && getOrgApi()) {
       html += renderTeamOrgTab(OEM, getOrgApi(), oemState, factoryState, simState, summary);
+    } else if (activeTab === "plants" && getPlantsApi()) {
+      html += renderGlobalPlantsTab(OEM, getPlantsApi(), oemState, factoryState, simState, summary);
     } else {
       html += renderPnlCreditTab(OEM, oemState, factoryState, simState, summary);
     }
@@ -1623,6 +2142,16 @@
     } else if (activeTab === "org") {
       const payEl = document.getElementById("orgLivePayroll");
       if (payEl) payEl.textContent = fmtCompactUsd(summary.monthlyPayrollUsd) + "/mo";
+    } else if (activeTab === "plants") {
+      const PLANTS = getPlantsApi();
+      const STORY = getStoryApi();
+      if (PLANTS && simState) {
+        const net = PLANTS.getGlobalNetworkSummary(PLANTS.ensurePlantsState(simState), factoryState, oemState, simState, simState.orgHiring);
+        const uphEl = document.getElementById("plantsLiveGlobalUph");
+        if (uphEl) uphEl.textContent = net.globalUnitsPerHour.toLocaleString() + " u/hr";
+        const valEl = document.getElementById("plantsLiveVal");
+        if (valEl && STORY) valEl.textContent = STORY.formatUsdShort(net.valuationWithNetworkUsd);
+      }
     }
   }
 
@@ -1632,7 +2161,7 @@
 
   function open(tab, silent) {
     if (!cfg) return;
-    if (tab === "contracts" || tab === "supply" || tab === "pnl" || tab === "org") {
+    if (tab === "contracts" || tab === "supply" || tab === "pnl" || tab === "org" || tab === "plants") {
       activeTab = tab;
     }
     ensureModal();
@@ -1672,7 +2201,7 @@
     isOpen: function () { return isOpenFlag; },
     getActiveTab: function () { return activeTab; },
     setTab: function (tab) {
-      if (tab === "contracts" || tab === "supply" || tab === "pnl" || tab === "org") {
+      if (tab === "contracts" || tab === "supply" || tab === "pnl" || tab === "org" || tab === "plants") {
         activeTab = tab;
         if (isOpenFlag) render();
       }

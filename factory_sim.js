@@ -20,6 +20,16 @@
     return null;
   }
 
+  function getPlantsApi() {
+    if (root && root.EPIPHANY_PLANTS_NETWORK) return root.EPIPHANY_PLANTS_NETWORK;
+    if (typeof require === "function") {
+      try {
+        return require("./plants_network.js");
+      } catch (_) {}
+    }
+    return null;
+  }
+
   const MAX_PARTS = 5000;
   const SUB_LANES = 3;
   const LANE_OFFSETS = [-0.24, 0.0, 0.24];
@@ -463,6 +473,10 @@
     const orgMods = ORG && simState && simState.orgHiring
       ? ORG.getOrgModifiers(simState.orgHiring)
       : null;
+    const PLANTS = getPlantsApi();
+    const plantMods = PLANTS && simState && simState.plantsNetwork
+      ? PLANTS.getNetworkModifiers(simState.plantsNetwork)
+      : null;
 
     const baseMachining = 1 + Math.min(0.6, machinists * 0.12) + Math.min(0.3, mfgEng * 0.1);
     const baseManualAsm = 1 + Math.min(0.5, operators * 0.1) + Math.min(0.3, mfgEng * 0.1);
@@ -474,6 +488,8 @@
     const robotMult = orgMods ? orgMods.roboticsSpeedMult : 1.0;
     const globalOrgMult = orgMods ? orgMods.globalSpeedMult : 1.0;
     const defectMult = orgMods ? orgMods.defectMult : 1.0;
+    const kaizenDefectMult = plantMods ? plantMods.globalDefectMult : 1.0;
+    const kaizenDefectReductionPct = plantMods ? plantMods.globalDefectReductionPct : 0;
     const wearReductionPct = orgMods && typeof orgMods.wearReductionPct === "number"
       ? Math.min(45, Math.max(0, orgMods.wearReductionPct))
       : 0;
@@ -484,7 +500,8 @@
       manualAsmSpeed: baseManualAsm,
       robotSpeed: Number((baseRobot * robotMult).toFixed(4)),
       globalSpeed: Number((baseGlobal * globalOrgMult).toFixed(4)),
-      scrapMultiplier: Number(Math.max(0.1, baseScrap * defectMult).toFixed(4)),
+      scrapMultiplier: Number(Math.max(0.08, baseScrap * defectMult * kaizenDefectMult).toFixed(4)),
+      kaizenDefectReductionPct: kaizenDefectReductionPct,
       oeeBoostPct: orgMods ? orgMods.oeeBoostPct : 0,
       downtimeReductionPct: orgMods ? orgMods.downtimeReductionPct : 0,
       wearReductionPct: wearReductionPct,

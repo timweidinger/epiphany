@@ -1941,6 +1941,7 @@ body.workbenchActive #milestoneToastHost {
 /*ACT2_UI*/
 </script>
 <script src="org_hiring.js"></script>
+<script src="plants_network.js"></script>
 <script src="factory_sim.js"></script>
 <script src="oem_supply.js"></script>
 <script src="story_beats.js"></script>
@@ -2262,6 +2263,7 @@ body.workbenchActive #milestoneToastHost {
       factoryState: fState,
       oemState: state && state.oemSupply ? state.oemSupply : null,
       orgState: state && state.orgHiring ? state.orgHiring : null,
+      plantsState: state && state.plantsNetwork ? state.plantsNetwork : null,
       storyState: storyState,
       activeScene: getActiveSceneName()
     };
@@ -2315,6 +2317,7 @@ body.workbenchActive #milestoneToastHost {
       factoryState: savedCampaign.factoryState || null,
       oemState: savedCampaign.oemState || null,
       orgState: savedCampaign.orgState || null,
+      plantsState: savedCampaign.plantsState || null,
       storyState: savedCampaign.storyState || null,
       activeScene: savedCampaign.activeScene || "garage"
     }) : null);
@@ -2453,7 +2456,7 @@ body.workbenchActive #milestoneToastHost {
       milestoneCount: 0, milestoneTotal: 8, valuationUsd: 50000, founderEquityPct: 100,
       valuationBadge: "$50K Valuation | Founder Stake 100%", isMarketLeader: false
     };
-    const val = STORY ? STORY.computeIpoValuation(snap.simState, snap.factoryState, snap.oemState, snap.orgState) : null;
+    const val = STORY ? STORY.computeIpoValuation(snap.simState, snap.factoryState, snap.oemState, snap.orgState, snap.plantsState) : null;
 
     const kpiGrid = document.getElementById("scKpiGrid");
     if (kpiGrid) {
@@ -2464,7 +2467,7 @@ body.workbenchActive #milestoneToastHost {
         '<div class="scKpi amber"><span>Mkt Share</span><b>' + sum.marketSharePct.toFixed(1) + "%</b></div>" +
         '<div class="scKpi"><span>Shifts</span><b>' + sum.activeShifts + "-Shift</b></div>" +
         '<div class="scKpi"><span>Exec Org</span><b>' + sum.execCount + "/" + sum.execTotal + "</b></div>" +
-        '<div class="scKpi"><span>Machines</span><b>' + sum.machineCount + "</b></div>" +
+        '<div class="scKpi"><span>Plants</span><b>' + (sum.activePlantCount || 1) + "/4</b></div>" +
         '<div class="scKpi emerald"><span>Units</span><b>' + Math.round(sum.factoryUnits + (state.totalShipped || 0)).toLocaleString("en-US") + "</b></div>";
     }
 
@@ -5874,6 +5877,7 @@ body.workbenchActive #milestoneToastHost {
     state = data.simState;
     if (data.oemState) state.oemSupply = data.oemState;
     if (data.orgState) state.orgHiring = data.orgState;
+    if (data.plantsState) state.plantsNetwork = data.plantsState;
     storyState = data.storyState || (STORY ? STORY.createInitialStoryState() : storyState);
     pendingRestoredFactoryState = data.factoryState || null;
 
@@ -6443,6 +6447,12 @@ body.workbenchActive #milestoneToastHost {
       getState: function () { return factoryFloor ? factoryFloor.getOrgState() : null; },
       getModifiers: function () { return factoryFloor ? factoryFloor.getOrgModifiers() : null; }
     },
+    plants: {
+      open: function () { if (factoryFloor) factoryFloor.openOemModal("plants"); },
+      getState: function () { return factoryFloor ? factoryFloor.getPlantsState() : null; },
+      getModifiers: function () { return factoryFloor ? factoryFloor.getPlantsModifiers() : null; },
+      getSummary: function () { return factoryFloor ? factoryFloor.getPlantsSummary() : null; }
+    },
     save: {
       saveNow: function () { return saveState(true); },
       exportJson: function () { return SAVE ? SAVE.serializeCampaign(getCampaignSnapshot()) : null; },
@@ -6471,7 +6481,7 @@ body.workbenchActive #milestoneToastHost {
       getMilestones: function () { return STORY ? STORY.getMilestoneStatuses(storyState) : []; },
       getValuation: function () {
         const snap = getCampaignSnapshot();
-        return STORY ? STORY.computeIpoValuation(snap.simState, snap.factoryState, snap.oemState, snap.orgState) : null;
+        return STORY ? STORY.computeIpoValuation(snap.simState, snap.factoryState, snap.oemState, snap.orgState, snap.plantsState) : null;
       },
       checkNow: function () { return checkStoryMilestones(false); },
       getActiveToast: function () { return activeMilestoneToast; },

@@ -4996,6 +4996,7 @@
         factoryState = FSIM.createStarterFactory(Math.max(2, (simS && simS.stage) || 2));
       }
       if (root.EPIPHANY_ORG_HIRING) root.EPIPHANY_ORG_HIRING.ensureOrgState(simS);
+      if (root.EPIPHANY_PLANTS_NETWORK) root.EPIPHANY_PLANTS_NETWORK.ensurePlantsState(simS);
       if (root.EPIPHANY_OEM_SUPPLY) root.EPIPHANY_OEM_SUPPLY.ensureOemState(simS);
       FSIM.syncProductGenFromSim(factoryState, simS);
       FSIM.computeWorkerAssignments(factoryState, simS);
@@ -5396,6 +5397,9 @@
       const simS = getSimState();
       if (root.EPIPHANY_ORG_HIRING) {
         root.EPIPHANY_ORG_HIRING.ensureOrgState(simS);
+      }
+      if (root.EPIPHANY_PLANTS_NETWORK) {
+        root.EPIPHANY_PLANTS_NETWORK.ensurePlantsState(simS);
       }
       if (root.EPIPHANY_OEM_SUPPLY) {
         root.EPIPHANY_OEM_SUPPLY.ensureOemState(simS);
@@ -5889,6 +5893,27 @@
       getOrgModifiers: function () {
         const ORG = root.EPIPHANY_ORG_HIRING;
         return ORG ? ORG.getOrgModifiers(ORG.ensureOrgState(getSimState())) : null;
+      },
+      getPlantsState: function () {
+        const PLANTS = root.EPIPHANY_PLANTS_NETWORK;
+        return PLANTS ? PLANTS.ensurePlantsState(getSimState()) : null;
+      },
+      getPlantsModifiers: function () {
+        const PLANTS = root.EPIPHANY_PLANTS_NETWORK;
+        return PLANTS ? PLANTS.getNetworkModifiers(PLANTS.ensurePlantsState(getSimState())) : null;
+      },
+      getPlantsSummary: function () {
+        const PLANTS = root.EPIPHANY_PLANTS_NETWORK;
+        const OEM = root.EPIPHANY_OEM_SUPPLY;
+        const s = getSimState();
+        if (!PLANTS) return null;
+        return PLANTS.getGlobalNetworkSummary(
+          PLANTS.ensurePlantsState(s),
+          factoryState,
+          OEM ? OEM.ensureOemState(s) : (s && s.oemSupply),
+          s,
+          s && s.orgHiring
+        );
       },
       getWebGLMemory: function () {
         return {
