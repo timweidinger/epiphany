@@ -55,7 +55,7 @@ const toManufacturing = async (page) => {
   });
 };
 // The live game ships with only Act 1 unlocked. These states are audited in that mode too ("locked" pass).
-export const LOCKED_STATES = /^(g0[1-7]|g1[145678])_/;
+export const LOCKED_STATES = /^(g0[1-7]|g1[14568]|g19|g20)_/;
 export const STATES = {
   g01_garage_start: async () => {},
   g02_workbench: async (page) => { await page.evaluate(() => window.__EPIPHANY__.setCameraMode("workbench")); },
@@ -73,7 +73,8 @@ export const STATES = {
   g13_act2_modal: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.openAct2("lot")); },
   g14_save_drawer: async (page) => { await page.evaluate(() => window.__EPIPHANY__.save.openDrawer()); },
   g16_stalled_objective: async (page) => { await page.evaluate(() => { const E = window.__EPIPHANY__; E.setCameraMode("fp"); document.getElementById("subtitleBar").classList.add("hidden"); E.hud.nudgeObjective(); }); },
-  g17_menu_open: async (page) => { await page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); }); await page.waitForTimeout(200); await page.click("#hud .epiNavToggle"); },
+  g19_pause_sheet: async (page) => { await page.evaluate(() => window.EPIPHANY_FP_SETTINGS.open()); },
+  g20_dyno_running: async (page) => { await page.evaluate(() => { const E = window.__EPIPHANY__, SIM = window.EPIPHANY_SIM; let s = E.getState(); for (let i = 1; i <= 20; i++) s = SIM.installPart(s, i, 12.0).state; E.setStateForTest(s); E.setCameraMode("dyno"); }); await page.click("#btnRunDyno").catch(() => {}); await page.waitForTimeout(1500); },
   g15_act1_ending: async (page) => { await toManufacturing(page); await page.evaluate(() => { const b = document.getElementById("navAct1Summary"); if (b) b.click(); }); },
   d01_depot_lot: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.depotLot.enter()); await page.waitForTimeout(2500); },
   d02_depot_negotiate: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.depotLot.enter()); await page.waitForTimeout(2500); await page.evaluate(() => { const api = window.__EPIPHANY__.depotLot.api(); const fn = api && api.openCandidateCard; if (fn) { const st = window.__EPIPHANY__.getState(); const pool = (st.act2 && st.act2.dailyPool) || []; if (pool[0]) fn.call(api, pool[0].id); } }); await page.waitForTimeout(400); },
@@ -201,7 +202,7 @@ export async function runAudit(opts) {
             if (E.factory.isActive()) E.factory.exit();
             if (E.depotLot.isActive()) E.depotLot.exit();
             if (E.pitchRoom.isActive()) E.pitchRoom.exit();
-            E.closeConsole(); E.closeAct2(); E.save.closeDrawer();
+            E.closeConsole(); E.closeAct2(); E.save.closeDrawer(); if (window.EPIPHANY_FP_SETTINGS) window.EPIPHANY_FP_SETTINGS.close();
             try { const acts = localStorage.getItem("epiphany_dev_acts"); localStorage.clear(); if (acts) localStorage.setItem("epiphany_dev_acts", acts); } catch (_) {}
             E.startNew();
             E.setMorning(false);
