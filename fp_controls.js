@@ -624,6 +624,8 @@
 
     // First-person input counts only while update() is being called: other scenes and station views stop calling it.
     function live() { return active && !focused && performance.now() - lastUpdateMs < 250; }
+    // Seated (sitIn) the player still aims and uses things within reach, unlike in other close-ups.
+    function seatedLive() { return active && focused && !!seat && performance.now() - lastUpdateMs < 250; }
 
     function refreshHint() {
       const free = active && !focused && !engaged();
@@ -681,7 +683,7 @@
     function syncMove() { ctl.setMove(held.f - held.b, held.r - held.l); }
 
     function useTarget() {
-      if (!live() || !engaged()) return false;
+      if (!(live() || seatedLive()) || !engaged()) return false;
       const t = targeting.update().target;
       if (!t) return false;
       t.action();
@@ -721,7 +723,7 @@
 
     canvas.addEventListener("mousedown", function (e) {
       if (e.button === 0 && stationLive() && !locked) { touchMode = false; requestLook(); return; }
-      if (e.button !== 0 || !live()) return;
+      if (e.button !== 0 || !(live() || seatedLive())) return;
       touchMode = false;
       if (!locked) requestLook(); else useTarget();
     });
@@ -772,6 +774,8 @@
       // Esc from keyboard play pauses, as Esc from a pointer lock does.
       if (e.code === "Escape" && keyMode && !locked && !focused && live()) { keyMode = false; clearHeld(); refreshHint(); return true; }
       if (!engaged() && live() && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyE" || e.code === "KeyC")) { keyMode = true; refreshHint(); }
+      // Seated, E uses what the crosshair is on; with nothing there it stands up as in any close-up.
+      if (e.code === "KeyE" && seatedLive() && engaged() && (e.repeat || useTarget())) return true;
       if (focused && focusLookAround > 0 && focusExitKeys && active && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyC" || (e.code === "KeyE" && !focusKeepE) || (e.code === "Escape" && !locked))) {
         exitFocus();
         return true;
@@ -989,7 +993,7 @@
         sinceAim = 0;
         targeting.update();
       }
-      const usable = active && !focused && engaged() ? targeting.result.target : null;
+      const usable = active && (!focused || seat) && engaged() ? targeting.result.target : null;
       if (usable !== shownTarget) {
         shownTarget = usable;
         if (cfg.onTarget) cfg.onTarget(usable);
