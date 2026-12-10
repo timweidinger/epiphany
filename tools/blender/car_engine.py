@@ -40,7 +40,7 @@ ENGINE_NODES = [
 ]
 
 # Key positions (car-local glTF meters)
-VALVE_C = (-0.43, 0.745, -1.58)          # center of the stock valve body
+VALVE_C = (-0.43, 0.730, -1.58)          # center of the stock valve body
 BELT_X = 0.372                            # plane of the accessory drive
 PULLEYS = {                               # name: (z, y, groove radius)
     "crank": (-1.42, 0.355, 0.070),
@@ -436,7 +436,7 @@ def build_structure(mats, parent):
     box(g, "felt", (0, 0.62, z1 - 0.008), (2 * hw - 0.18, 0.30, 0.018), bevel=0.006)
     us = list(np.linspace(-hw, hw, 50))
     vs = list(np.linspace(0.0, 0.07, 6))
-    gw.bm_sheet(g.bm, (0, 0.86, -0.995), (1, 0, 0), (0, 0.45, 0.89), us, vs,
+    gw.bm_sheet(g.bm, (0, 0.848, -0.995), (1, 0, 0), (0, 0.45, 0.89), us, vs,
                 lambda u, v: -0.004 if (0.02 < v < 0.05 and (u * 40) % 1.0 < 0.55 and abs(u) < 0.55) else 0.0,
                 mat=g.i("black_pp"), uv_scale=4.0, flip=True)
     box(g, "black_pp", (0, 0.85, z1 + 0.03), (2 * hw, 0.012, 0.03), bevel=0.003)
@@ -517,12 +517,12 @@ def build_engine(mats, parent):
     # Cast lettering on the front wall and a parting line around the cover
     _add_text(g, "alu", "MERIDIAN  1.8  DOHC  16V", (-0.01, (vc_y0 + vc_y1) / 2 + 0.006, -1.5202), 0.0105, ex=(-1, 0, 0), ey=(0, 1, 0),
               depth=0.0005)
-    for x in cyl_x:  # coil-on-plug units with their connectors
-        cyl(g, "black_pp", (x, vc_y1 - 0.025, -1.405), (x, vc_y1 + 0.012, -1.405), 0.016, segs=18)
-        box(g, "black_pp", (x, vc_y1 + 0.022, -1.400), (0.046, 0.022, 0.034), bevel=0.004)
-        box(g, "black_pp", (x - 0.015, vc_y1 + 0.022, -1.378), (0.018, 0.016, 0.016), bevel=0.002)
-        hexbolt(g, "steel", (x + 0.018, vc_y1 + 0.0335, -1.413), (0, 1, 0), af=0.008, h=0.004, washer=False)
-    harness = spline([(0.21, vc_y1 + 0.02, -1.372), (0.0, vc_y1 + 0.024, -1.372), (-0.22, vc_y1 + 0.02, -1.372), (-0.30, vc_y1 - 0.01, -1.36),
+    for x in cyl_x:  # coil-on-plug units with their connectors, low enough to clear the closed hood's cross rib
+        cyl(g, "black_pp", (x, vc_y1 - 0.025, -1.405), (x, vc_y1 + 0.002, -1.405), 0.016, segs=18)
+        box(g, "black_pp", (x, vc_y1 + 0.012, -1.400), (0.046, 0.022, 0.034), bevel=0.004)
+        box(g, "black_pp", (x - 0.015, vc_y1 + 0.012, -1.378), (0.018, 0.016, 0.016), bevel=0.002)
+        hexbolt(g, "steel", (x + 0.018, vc_y1 + 0.0235, -1.413), (0, 1, 0), af=0.008, h=0.004, washer=False)
+    harness = spline([(0.21, vc_y1 + 0.01, -1.372), (0.0, vc_y1 + 0.014, -1.372), (-0.22, vc_y1 + 0.01, -1.372), (-0.30, vc_y1 - 0.01, -1.36),
                       (-0.40, 0.725, -1.33), (-0.50, 0.72, -1.40), (-0.58, 0.70, -1.44)])
     tube(g, "loom", harness, 0.007, segs=10, uv=100.0)
     lathe(g, "yellow", (0.13, vc_y1 - 0.004, -1.315), (0, 1, 0),
@@ -533,11 +533,12 @@ def build_engine(mats, parent):
     box(g, "black_pp", (0.305, 0.53, -1.405), (0.05, 0.47, 0.30), bevel=0.02, segs=3)
     for y in np.linspace(0.36, 0.72, 8):
         box(g, "black_pp", (0.332, y, -1.405), (0.006, 0.008, 0.26), bevel=0.002)
-    dip = spline([(-0.05, 0.42, -1.600), (-0.055, 0.62, -1.605), (-0.06, 0.73, -1.61), (-0.06, 0.765, -1.612)])
+    dip = spline([(-0.05, 0.42, -1.600), (-0.055, 0.62, -1.605), (-0.06, 0.73, -1.61), (-0.06, 0.752, -1.612)])
     tube(g, "steel", dip, 0.0045, segs=8)
-    loop = ring_pts((-0.06, 0.792, -1.612), (0, 0, 1), 0.019, n=24)
+    # the loop leans back so it clears the hood's insulation pad when the hood is closed
+    loop = ring_pts((-0.06, 0.766, -1.606), (0, 0.92, 0.39), 0.019, n=24)
     tube(g, "yellow", loop, 0.0035, segs=8)
-    cyl(g, "yellow", (-0.06, 0.765, -1.612), (-0.06, 0.776, -1.612), 0.007, segs=12)
+    cyl(g, "yellow", (-0.06, 0.752, -1.612), (-0.06, 0.764, -1.612), 0.007, segs=12)
     # Exhaust heat shield (embossed aluminized steel) and the downpipe flange below it
     us = list(np.linspace(-0.24, 0.10, 70))
     vs = list(np.linspace(0.40, 0.64, 48))
@@ -995,7 +996,7 @@ def build_stock_valve(mats, parent):
                           (cx + 0.085, cy - 0.040, cz + 0.008), (-0.335, 0.68, -1.57), (-0.300, 0.68, -1.57)], per_m=220),
                   (1, 0, 0), (-0.304, 0.68, -1.57), (-1, 0, 0)),
         "radiator": (spline([(cx, cy + 0.004, cz - 0.041), (cx, cy + 0.004, cz - 0.060), (cx - 0.025, cy + 0.002, cz - 0.12),
-                             (-0.51, 0.74, -1.78), (-0.545, 0.727, -1.835), (-0.552, 0.700, -1.858), (-0.552, 0.676, -1.862)], per_m=200),
+                             (-0.51, 0.718, -1.78), (-0.541, 0.702, -1.830), (-0.551, 0.688, -1.852), (-0.552, 0.676, -1.862)], per_m=200),
                      (0, 0, -1), (-0.552, 0.668, RAD_Z), (0, -1, 0)),
         "bypass": (spline([(cx - 0.046, cy - 0.004, cz), (cx - 0.060, cy - 0.004, cz), (cx - 0.078, cy - 0.025, cz - 0.012),
                            (-0.51, 0.66, -1.615), (-0.49, 0.60, -1.640), (-0.42, 0.572, -1.645), (-0.30, 0.563, -1.645), (-0.10, 0.56, -1.645),

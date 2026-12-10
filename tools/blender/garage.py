@@ -53,6 +53,37 @@ def g2b(gx, gy, gz):
     return Vector((gx, -gz, gy))
 
 
+_LAYOUT_MOVES = None
+
+
+def layout_moves():
+    """garage_world.js LAYOUT as {node name: column-major glTF 4x4}, read through tools/blender/shell_lightmap_layout.mjs
+    so the contact AO is baked where the game places the props (needs node on PATH)."""
+    global _LAYOUT_MOVES
+    if _LAYOUT_MOVES is None:
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if node is None:
+            raise RuntimeError("node must be on PATH: the contact AO bake reads the room LAYOUT from garage_world.js")
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "layout.json")
+            subprocess.run([node, os.path.join(REPO_ROOT, "tools", "blender", "shell_lightmap_layout.mjs"), out], check=True)
+            with open(out) as f:
+                data = json.load(f)
+        _LAYOUT_MOVES = {n: mv["matrix"] for mv in data["moves"] for n in mv["nodes"]}
+    return _LAYOUT_MOVES
+
+
+def layout_place(node, cx, cz, yaw_deg=0.0):
+    """A ground-plane point and yaw that belong to garage.glb node 'node', moved by its LAYOUT entry."""
+    m = layout_moves().get(node)
+    if m is None:
+        return cx, cz, yaw_deg
+    return (m[0] * cx + m[8] * cz + m[12], m[2] * cx + m[10] * cz + m[14],
+            yaw_deg + math.degrees(math.atan2(m[8], m[0])))
+
+
 def reset_scene():
     _POLYHAVEN_RAW_CACHE.clear()
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -6512,16 +6543,20 @@ def build_garage_dressing(mats):
     # Bottom-left (512x512): Full Garage Concrete Floor Cycles AO (6.80m x 6.40m at y=0.0014)
     _add_baked_ao_plane(0.0, 0.0014, 0.0, 6.80, 6.40, 0.00, 0.50, 0.00, 0.50)
     # Top half (1024x512 -> 2.3mm x 1.6mm/px!): Oak Workbench Top Cycles Contact AO (y=0.9003 sits cleanly below caliper bottom!)
-    _add_baked_ao_plane(0.0, 0.9003, -2.55, 2.39, 0.84, 0.00, 1.00, 0.50, 1.00)
+    # Receivers sit where garage_world.js LAYOUT puts their props (garage_contact_ao itself is not moved at run time)
+    bx, bz, byaw = layout_place("workbench", 0.0, -2.55)
+    _add_baked_ao_plane(bx, 0.9003, bz, 2.39, 0.84, 0.00, 1.00, 0.50, 1.00, yaw_deg=byaw)
     # Bottom-right (512x512 -> 8 x 256x128 tiles!): All 4 Metal Shelving Decks of metal_shelving_bay & metal_shelving!
     shelf_deck_ys = (0.4312, 0.9212, 1.4112, 1.9012)
     for si, sy in enumerate(shelf_deck_ys):
         v_lo = si * 0.125
         v_hi = (si + 1) * 0.125
         # Column 0 (u: 0.50..0.75): metal_shelving_bay at (-3.14, 0.0, -1.16), yaw=90.0 deg
-        _add_baked_ao_plane(-3.14, sy, -1.16, 0.96, 0.43, 0.50, 0.75, v_lo, v_hi, yaw_deg=90.0)
+        px, pz, pyaw = layout_place("metal_shelving_bay", -3.14, -1.16, 90.0)
+        _add_baked_ao_plane(px, sy, pz, 0.96, 0.43, 0.50, 0.75, v_lo, v_hi, yaw_deg=pyaw)
         # Column 1 (u: 0.75..1.00): metal_shelving at (2.48, 0.0, -2.52), yaw=-24.0 deg
-        _add_baked_ao_plane(2.48, sy, -2.52, 0.96, 0.43, 0.75, 1.00, v_lo, v_hi, yaw_deg=-24.0)
+        px, pz, pyaw = layout_place("metal_shelving", 2.48, -2.52, -24.0)
+        _add_baked_ao_plane(px, sy, pz, 0.96, 0.43, 0.75, 1.00, v_lo, v_hi, yaw_deg=pyaw)
 
     objs.append(finish_obj("garage_contact_ao", ao_bm, [mats["contact_ao"]], smooth_angle=None, custom_uv=True))
 
@@ -6614,6 +6649,25 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
         return ao_lum
 
     # 1. Bake Garage Concrete Floor Cycles AO (512x256, 48 samples, 0.90m ray radius -> compact & crisp!)
+    # The contact AO receivers are baked in the room LAYOUT: occluders move there for these bakes and move back
+    # afterward (the export keeps garage.glb's own placement; garage_world.js moves them at run time). The sedan
+    # is garage_car.glb's now, so it casts no contact AO here.
+    g2b_m = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
+    layout_saved = []
+    for nm, m in layout_moves().items():
+        o = obj_by_name.get(nm)
+        if o is None:
+            continue
+        layout_saved.append((o, o.location.copy(), o.rotation_euler.copy(), o.scale.copy()))
+        mm = Matrix([[m[c * 4 + r] for c in range(4)] for r in range(4)])
+        o.matrix_world = g2b_m @ mm @ g2b_m.inverted() @ o.matrix_world
+    car_hidden = []
+    if "prop_car" in obj_by_name:
+        for o in [obj_by_name["prop_car"]] + list(obj_by_name["prop_car"].children_recursive):
+            car_hidden.append((o, o.hide_render))
+            o.hide_render = True
+    bpy.context.view_layer.update()
+
     print("[garage] Baking Cycles ray-traced Garage Floor Contact AO (512x256, 48 spp)...")
     floor_ao = _bake_planar_ao("floor", 0.0, 0.0014, 0.0, 6.80, 6.40, 512, 256, 0.90, 48, ["garage_floor"])
 
@@ -6621,8 +6675,9 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
     #    Pass A: razor-sharp 0.024m contact crevice AO (96 spp, ZERO washout blur -> locks calipers, M6 bolts/washers, wrenches, 4 dyno feet & Wilton vise base!)
     #    Pass B: soft 0.24m ambient penumbra AO (48 spp -> realistic overhang darkening under vise, dyno rails & shipping box!)
     print("[garage] Baking Dual-Radius Cycles Oak Workbench Contact AO (1024x256, 96+48 spp)...")
-    bench_tight = _bake_planar_ao("bench_tight", 0.0, 0.9002, -2.55, 2.39, 0.84, 1024, 256, 0.024, 96, ["workbench", "garage_floor"])
-    bench_med = _bake_planar_ao("bench_med", 0.0, 0.9002, -2.55, 2.39, 0.84, 1024, 256, 0.24, 48, ["workbench", "garage_floor"])
+    bx, bz, byaw = layout_place("workbench", 0.0, -2.55)
+    bench_tight = _bake_planar_ao("bench_tight", bx, 0.9002, bz, 2.39, 0.84, 1024, 256, 0.024, 96, ["workbench", "garage_floor"], yaw_deg=byaw)
+    bench_med = _bake_planar_ao("bench_med", bx, 0.9002, bz, 2.39, 0.84, 1024, 256, 0.24, 48, ["workbench", "garage_floor"], yaw_deg=byaw)
 
     # Gentle denoising blur + despeckling on concrete floor while keeping workbench 0mm contact crease razor sharp!
     fl_s = _box_blur(_box_blur(floor_ao, radius=2), radius=1)
@@ -6654,8 +6709,8 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
     fe_sx = np.minimum(np.linspace(0, 1, 256, dtype=np.float32), np.linspace(1, 0, 256, dtype=np.float32))
     sh_edge = np.clip(fe_sy[:, None] * 14.0, 0.0, 1.0) * np.clip(fe_sx[None, :] * 24.0, 0.0, 1.0)
     shelf_units = [
-        ("bay", -3.14, -1.16, 90.0, 0),
-        ("back", 2.48, -2.52, -24.0, 256),
+        ("bay",) + layout_place("metal_shelving_bay", -3.14, -1.16, 90.0) + (0,),
+        ("back",) + layout_place("metal_shelving", 2.48, -2.52, -24.0) + (256,),
     ]
     for u_tag, ux, uz, uyaw, col_off in shelf_units:
         for si, sy in enumerate(shelf_deck_ys):
@@ -6667,6 +6722,12 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
             a_comb = np.clip(np.maximum(a_tight, a_med), 0.0, 0.95) * sh_edge
             r0 = si * 64
             shelf_quad[r0:r0 + 64, col_off:col_off + 256] = a_comb
+
+    for o, loc, rot, scl in layout_saved:
+        o.location, o.rotation_euler, o.scale = loc, rot, scl
+    for o, hr in car_hidden:
+        o.hide_render = hr
+    bpy.context.view_layer.update()
 
     # 2B. Bake Cycles Ray-Traced Wall Shadow of 3D Pegboard Tools directly onto Mat_Perforated_Pegboard!
     print("[garage] Baking Cycles ray-traced 3D Pegboard Tool Wall Shadows (512x512, 32 spp)...")
@@ -7596,12 +7657,17 @@ def _swap_glb_images(glb_path, hq_quality=88):
     Label art (_LABEL_ART_EMBEDS) goes in as its original WebP bytes (EXT_texture_webp). Images in
     _HQ_JPEG_IMAGES are re-encoded from Blender at hq_quality. Everything else is untouched.
     """
+    # Only images an exported mesh still uses: nodes a world GLB supersedes (the sedan's engine labels) are gone
+    exported = {n.image.name for o in bpy.data.objects if o.type == "MESH" for m in o.data.materials
+                if m and m.use_nodes for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image}
     swaps = {}
     for img_name, art_path in _LABEL_ART_EMBEDS.items():
+        if img_name not in exported:
+            continue
         with open(art_path, "rb") as f:
             swaps[img_name] = (f.read(), "image/webp")
     with tempfile.TemporaryDirectory() as tmp_dir:
-        for img_name in sorted(_HQ_JPEG_IMAGES):
+        for img_name in sorted(_HQ_JPEG_IMAGES & exported):
             img = bpy.data.images.get(img_name)
             if img is None:
                 raise KeyError(f"HQ image {img_name} is not in the scene")

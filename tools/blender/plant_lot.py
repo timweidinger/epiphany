@@ -23,6 +23,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gw_common as gw  # noqa: E402
 import plant_common as pc  # noqa: E402
+from plant_cars import VARIANTS as PLANT_CAR_VARIANTS  # noqa: E402
 
 OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "plant_lot.glb")
 OUT_JSON = os.path.join(gw.REPO_ROOT, "assets", "plant_lot.json")
@@ -131,8 +132,6 @@ def build_materials():
                                      roughness=0.08, alpha=True)
     m["sodium"] = gw.pbr_material("pl_lens_sodium", base=(0.9, 0.7, 0.45), roughness=0.3,
                                   emission=(1.0, 0.58, 0.22), emission_strength=6.0)
-    m["sign_face"] = gw.pbr_material("pl_sign_face", base=(0.9, 0.9, 0.88), roughness=0.35,
-                                     emission=(1.0, 0.96, 0.86), emission_strength=1.0)
     m["wall_glow"] = glow_material("pl_wall_glow", gw.np_image("pl_wall_glow_color", fiberglass_image(512)),
                                    (1.0, 0.78, 0.5), 0.32)
     leaf_h = gw.fbm((512, 512), 64, 77, 4, periodic=True)
@@ -737,26 +736,97 @@ def build_canopy_and_signs(m, root):
         pc.tint(tt, text_c)
 
 
+def sign_face_image(wpx=1536, hpx=292, seed=5):
+    """Backlit polycarbonate face: five horizontal fluorescent tubes behind it show as soft bright bands, one tube is
+    failing over part of its length, the corners fall off, and dead insects and dirt collect along the bottom."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:hpx, 0:wpx].astype(np.float32)
+    u, v = xx / wpx, yy / hpx                      # v = 0 at the top row
+    tubes = [0.14, 0.32, 0.5, 0.68, 0.86]
+    lum = np.full((hpx, wpx), 0.55, dtype=np.float32)
+    for k, ty in enumerate(tubes):
+        gain = np.ones_like(u)
+        if k == 2:
+            gain = np.where((u > 0.52) & (u < 0.81), 0.35, 1.0)          # a failing tube: dim over a stretch
+        lum += 0.32 * gain * np.exp(-((v - ty) ** 2) / (2 * 0.07 ** 2))
+    # Tube ends and sockets: darker near the left and right edges.
+    lum *= 0.72 + 0.28 * np.clip(np.minimum(u, 1 - u) / 0.06, 0, 1)
+    lum *= 0.85 + 0.15 * np.clip(np.minimum(v, 1 - v) / 0.12, 0, 1)
+    # Bugs and grit settle in the bottom channel; a water line above them.
+    bottom = np.clip((v - 0.9) / 0.1, 0, 1)
+    specks = (gw.fbm((hpx, wpx), 90, seed, 2) > 0.58).astype(np.float32)
+    lum *= 1.0 - bottom * (0.35 + 0.45 * specks)
+    lum *= 1.0 - 0.08 * np.exp(-((v - 0.88) ** 2) / (2 * 0.01 ** 2))
+    lum *= 0.97 + 0.03 * gw.fbm((hpx, wpx), 20, seed + 1, 3)
+    col = np.stack([lum * 1.0, lum * 0.97, lum * 0.9], -1)
+    return np.clip(col, 0, 1.4).astype(np.float32) / 1.4
+
+
 def build_main_sign(m, root):
-    """Backlit box sign high on the siding: white acrylic face, dark blue applied letters."""
-    cx, cy, w, h = -8.0, 7.25, 16.6, 1.55
+    """Internally lit sign cabinet on standoff brackets: bronze extrusion and face retainers, a backlit face with
+    an invented logo (a stamped H with a bent red strip) and the company name in applied vinyl."""
+    cx, cy, w, h = -8.0, 7.4, 11.0, 2.1
+    zf = 0.36                                   # face plane
 
     def box(bm):
-        gw.bm_box(bm, (cx, cy, 0.17), (w + 0.12, h + 0.12, 0.28), bevel=0.02, segs=1, uv_scale=1.0)
-        for x in (cx - w / 2 + 1.0, cx, cx + w / 2 - 1.0):
-            gw.bm_box(bm, (x, cy - h / 2 - 0.5, 0.08), (0.06, 1.0, 0.06), uv_scale=1.0)
+        gw.bm_box(bm, (cx, cy, 0.2), (w + 0.16, h + 0.16, 0.32), bevel=0.02, segs=1, uv_scale=1.0)
+        # Face retainers: a raised frame around the face.
+        for (x, y, sx, sy) in ((cx, cy + h / 2 + 0.03, w + 0.16, 0.1), (cx, cy - h / 2 - 0.03, w + 0.16, 0.1),
+                               (cx - w / 2 - 0.03, cy, 0.1, h + 0.16), (cx + w / 2 + 0.03, cy, 0.1, h + 0.16)):
+            gw.bm_box(bm, (x, y, zf + 0.012), (sx, sy, 0.03), uv_scale=1.0)
+        # Standoff brackets (steel angles into the girts) above and below, a disconnect box and its conduit.
+        for x in (cx - w / 2 + 0.8, cx - w / 6, cx + w / 6, cx + w / 2 - 0.8):
+            for yb in (cy + h / 2 + 0.16, cy - h / 2 - 0.16):
+                gw.bm_box(bm, (x, yb, 0.12), (0.08, 0.16, 0.24), uv_scale=1.0)
+        gw.bm_box(bm, (cx + w / 2 + 0.45, cy - 0.6, 0.08), (0.22, 0.3, 0.14), bevel=0.01, segs=1, uv_scale=1.0)
+        gw.bm_cyl(bm, (cx + w / 2 + 0.45, cy - 0.75, 0.06), (cx + w / 2 + 0.45, BLOCK_H, 0.06), 0.012, segs=8)
+        gw.bm_cyl(bm, (cx + w / 2 + 0.34, cy - 0.5, 0.06), (cx + w / 2 + 0.08, cy - 0.5, 0.06), 0.012, segs=8)
 
     b = pc.bm_obj("plant_lot_main_sign_box", box, [m["paint"]], parent=root, smooth_angle=30)
-    pc.tint(b, C["bronze"])
+    pc.tint(b, C["bronze"], grime=lambda q: 0.8 + 0.2 * np.clip((q[:, 1] - cy + h / 2) / h, 0, 1))
 
     def face(bm):
-        pc.bm_quad(bm, (cx - w / 2, cy - h / 2, 0.315), (cx + w / 2, cy - h / 2, 0.315), (cx + w / 2, cy + h / 2, 0.315),
-                   (cx - w / 2, cy + h / 2, 0.315), uv_scale=1.0)
+        f = pc.bm_quad(bm, (cx - w / 2, cy - h / 2, zf), (cx + w / 2, cy - h / 2, zf), (cx + w / 2, cy + h / 2, zf),
+                       (cx - w / 2, cy + h / 2, zf))
+        uv = bm.loops.layers.uv.verify()
+        for lp in f.loops:
+            x, y = lp.vert.co.x, lp.vert.co.z           # Blender coords: z is up
+            lp[uv].uv = ((x - (cx - w / 2)) / w, (y - (cy - h / 2)) / h)
 
-    pc.bm_obj("plant_lot_main_sign_face", face, [m["sign_face"]], parent=root, smooth_angle=None)
-    t = pc.text_object("plant_lot_main_sign_text", "HALVORSEN STAMPING, INC.", 0.98, m["paint"], (cx, cy - 0.34, 0.317), (1, 0, 0), (0, 1, 0),
-                       depth=0.012, parent=root, max_width=w - 0.9)
-    pc.tint(t, C["blue"])
+    face_mat = glow_material("pl_sign_face", gw.np_image("pl_sign_face_color", sign_face_image()), (1.0, 0.96, 0.86), 1.25)
+    pc.bm_obj("plant_lot_main_sign_face", face, [face_mat], parent=root, smooth_angle=None)
+
+    # Logo: a navy square, a white H of three bars, a red strip bent across it like a formed part.
+    lx, ly, ls = cx - w / 2 + 1.15, cy, 1.55
+    zl = zf + 0.004
+
+    def logo_navy(bm):
+        pc.bm_quad(bm, (lx - ls / 2, ly - ls / 2, zl), (lx + ls / 2, ly - ls / 2, zl), (lx + ls / 2, ly + ls / 2, zl), (lx - ls / 2, ly + ls / 2, zl))
+
+    def logo_white(bm):
+        z = zl + 0.002
+        for (x0, x1, y0, y1) in ((-0.42, -0.22, -0.5, 0.5), (0.22, 0.42, -0.5, 0.5), (-0.22, 0.22, -0.08, 0.08)):
+            pc.bm_quad(bm, (lx + x0, ly + y0, z), (lx + x1, ly + y0, z), (lx + x1, ly + y1, z), (lx + x0, ly + y1, z))
+
+    def logo_red(bm):
+        z = zl + 0.004
+        # A strip that runs flat, then bends down at 30 degrees: a stamped flange.
+        pts = [(-0.7, -0.52), (0.05, -0.52), (0.62, -0.19), (0.62, -0.05), (0.02, -0.4), (-0.7, -0.4)]
+        vs = [bm.verts.new(gw.g2b(lx + x, ly + y, z)) for x, y in pts]
+        bm.faces.new((vs[0], vs[1], vs[4], vs[5]))
+        bm.faces.new((vs[1], vs[2], vs[3], vs[4]))
+
+    for nm, fn, col in (("plant_lot_main_sign_logo", logo_navy, C["blue"]), ("plant_lot_main_sign_logo_h", logo_white, (0.95, 0.95, 0.93)),
+                        ("plant_lot_main_sign_logo_strip", logo_red, C["red"])):
+        o = pc.bm_obj(nm, fn, [m["paint"]], parent=root, smooth_angle=None)
+        pc.tint(o, col)
+    tx = cx + 1.0
+    t1 = pc.text_object("plant_lot_main_sign_text", "HALVORSEN", 0.92, m["paint"], (tx, cy - 0.12, zf + 0.004), (1, 0, 0), (0, 1, 0),
+                        depth=0.0, parent=root, max_width=w - 3.2)
+    pc.tint(t1, C["blue"])
+    t2 = pc.text_object("plant_lot_main_sign_text_sub", "STAMPING, INC.", 0.4, m["paint"], (tx, cy - 0.78, zf + 0.004), (1, 0, 0), (0, 1, 0),
+                        depth=0.0, parent=root, max_width=w - 3.2)
+    pc.tint(t2, C["red"])
 
 
 def build_wall_lights(m, root):
@@ -834,6 +904,8 @@ def build_smoke_area(m, root):
         tbl = gw.import_ph_model("wooden_picnic_table", "plant_lot_picnic_table", res="1k", tex_size=512, loc=(cx, WALK_Y, cz), yaw_deg=94.0,
                                  scale=0.58)
         tbl.parent = root
+        pc.marker("plant_lot_smoker_bench", (cx, WALK_Y, cz), 94.0, parent=root)
+        pc.marker("plant_lot_coworker_smoker", (x0 + 0.8, WALK_Y, cz + 1.0), 160.0, parent=root)
     except Exception as exc:
         print("[lot] picnic table unavailable:", exc)
     try:
@@ -1142,8 +1214,14 @@ def build_building_mass(m, root):
 # ---------------------------------------------------------------------------
 # Cars: positions only (the runtime places garage_car.glb and the parked cars)
 # ---------------------------------------------------------------------------
-CAR_CLASSES = {"sedan": (4.5, 1.75, 1.40), "pickup": (5.4, 1.95, 1.85), "minivan": (5.0, 1.93, 1.72), "suv": (4.8, 1.85, 1.78)}
-PAINTS = ["#2c3e2d", "#5a1e22", "#9ea2a5", "#d9d7cf", "#151617", "#1f4d52", "#8a7d64", "#243450", "#6d6f70", "#7a2c1d"]
+# Background car variants (tools/blender/plant_cars.py): length, width, height.
+CAR_CLASSES = {k: (v["L"], v["W"], max(key[1] for key in v["keys"])) for k, v in PLANT_CAR_VARIANTS.items()}
+CAR_MIX = ["compact"] * 3 + ["midsize90"] * 2 + ["fullsize"] + ["pickup"] * 3 + ["minivan"] * 2 + ["suv_small"] * 2 + ["suv_boxy", "workvan"]
+NIGHT_CARS = 14                   # early arrivals parked at 5:41; the rest are there by 9:40
+ALDER_CARS = 2                    # repainted copies of the player's car, the lead's limit
+# Period paints, several faded (oxidized red and maroon, chalky navy and green).
+PAINTS = ["#2c3e2d", "#5a1e22", "#9ea2a5", "#d9d7cf", "#151617", "#1f4d52", "#8a7d64", "#243450", "#6d6f70", "#7a2c1d",
+          "#a7a9a6", "#c9c6bb", "#8e4a3c", "#4b5a66", "#6b5a3e", "#b3b4b0"]
 
 
 def place_cars(root):
@@ -1154,9 +1232,21 @@ def place_cars(root):
     pc.marker("plant_lot_car_spot", (player[0], 0.0, player[1]), 0.0, parent=root,
               extras={"note": "garage_car.glb root here, nose toward -z"})
     # Standing spot beside the open driver's door (the driver's side is -x when the nose faces -z).
-    pc.marker("plant_lot_player_stand", (player[0] - 1.45, 0.0, player[1] - 0.55), 0.0, parent=root)
-    pc.marker("plant_lot_player_seat", (player[0] - 0.37, 1.12, player[1] + 0.25), 0.0, parent=root,
-              extras={"note": "approximate driver eye point; epi-garage owns the exact value"})
+    # Facing the employee door (yaw about +y, 0 faces -z, positive turns toward -x).
+    sx, sz = player[0] - 1.45, player[1] - 0.55
+    pc.marker("plant_lot_player_stand", (sx, 0.0, sz), math.degrees(math.atan2(sx, sz)), parent=root)
+    # epi-garage's driver eye: car-local (-0.37, 1.13, 0.05), looking down the car's -z.
+    pc.marker("plant_lot_player_seat", (player[0] - 0.37, 1.13, player[1] + 0.05), 0.0, parent=root)
+    pc.marker("plant_lot_car_door", (player[0] - 1.0, 1.0, player[1] - 0.3), 0.0, parent=root, extras={"radius": 1.4})
+    pc.marker("plant_lot_car_hood", (player[0], 1.1, player[1] - 2.0), 0.0, parent=root)
+    # The drive out: back out into the C/D aisle, east along it, out the fence gap, east in the right lane.
+    aisle_z = (ROW_C[1] + row_z("D")[0]) / 2
+    gap_x = (DRIVE_X[0] + DRIVE_X[1]) / 2
+    path = [(player[0], player[1]), (player[0], aisle_z - 0.6), (player[0] + 6.0, aisle_z), (gap_x - 4.0, aisle_z),
+            (gap_x, aisle_z + 4.0), (gap_x, FENCE_Z), (gap_x, 52.0), (gap_x + 6.0, 55.6), (gap_x + 30.0, 55.6)]
+    for k, (px, pz) in enumerate(path):
+        pc.marker(f"plant_lot_exit_path_{k}", (px, 0.0, pz), 0.0, parent=root)
+    pc.marker("plant_lot_exit_path", (path[-1][0], 0.0, path[-1][1]), 0.0, parent=root, extras={"points": len(path)})
     fill = {"A": 0.88, "B": 0.62, "C": 0.42, "D": 0.16}
     for row in "ABCD":
         z0, z1 = row_z(row)
@@ -1173,7 +1263,7 @@ def place_cars(root):
             p = fill[row] * (1.15 - min(abs(x) / 60.0, 0.7))
             if rng.random() > p:
                 continue
-            cls = rng.choice(["sedan", "sedan", "sedan", "pickup", "pickup", "minivan", "suv"])
+            cls = str(rng.choice(CAR_MIX))
             paint = PAINTS[int(rng.integers(0, len(PAINTS)))]
             L = CAR_CLASSES[cls][0]
             zc = (z0 + 0.35 + L / 2) if row in "AC" else (z1 - 0.35 - L / 2)
@@ -1182,8 +1272,26 @@ def place_cars(root):
             cx = x + rng.normal(0, 0.12)
             cyaw = yaw + rng.normal(0, 2.0)
             name = f"plant_lot_parked_{len(cars)}"
-            pc.marker(name, (cx, 0.0, zc), cyaw, parent=root, extras={"class": cls, "paint": paint})
-            cars.append({"name": name, "class": cls, "paint": paint, "pos": [round(cx, 3), 0.0, round(zc, 3)], "yawDeg": round(cyaw, 2)})
+            car = {"name": name, "class": cls, "paint": paint, "pos": [round(cx, 3), 0.0, round(zc, 3)], "yawDeg": round(cyaw, 2)}
+            if rng.random() < 0.15:
+                car["panelPaint"] = PAINTS[int(rng.integers(0, len(PAINTS)))]
+            cars.append(car)
+    # Arrival order: early birds take the stalls nearest the door. The two cars closest to the walk from the
+    # player's car to the door are repainted Alders and are there from the start.
+    sx, sz = player
+    def walk_dist(c):
+        x, z = c["pos"][0], c["pos"][2]
+        # Projection onto the segment from the player's car (sx, sz) to the door (0, 0).
+        t = max(0.0, min(1.0, ((x - sx) * -sx + (z - sz) * -sz) / (sx * sx + sz * sz)))
+        return math.hypot(x - (sx - t * sx), z - (sz - t * sz))
+    alders = sorted(cars, key=walk_dist)[:ALDER_CARS]
+    for c in alders:
+        c["class"] = "alder"
+    order = alders + sorted([c for c in cars if c not in alders], key=lambda c: math.hypot(c["pos"][0], c["pos"][2]) + rng.normal(0, 6.0))
+    for k, c in enumerate(order):
+        c["arrive"] = k
+        c["sets"] = ["night", "morning"] if k < NIGHT_CARS else ["morning"]
+        pc.marker(c["name"], tuple(c["pos"]), c["yawDeg"], parent=root, extras={"class": c["class"], "paint": c["paint"], "arrive": k})
     return player, cars
 
 
@@ -1209,7 +1317,8 @@ def join(objs, name, parent):
 REQUIRED_NODES = [
     "plant_lot", "plant_lot_asphalt", "plant_lot_sidewalk", "plant_lot_block_wall", "plant_lot_siding", "plant_lot_wall_lights",
     "plant_lot_main_sign_face", "plant_lot_main_sign_text", "plant_lot_entrance_door", "plant_lot_entrance_door_leaf",
-    "plant_lot_badge_reader", "plant_lot_car_spot", "plant_lot_player_stand", "plant_lot_player_seat", "plant_lot_poles",
+    "plant_lot_badge_reader", "plant_lot_car_spot", "plant_lot_player_stand", "plant_lot_player_seat", "plant_lot_car_door",
+    "plant_lot_car_hood", "plant_lot_exit_path", "plant_lot_smoker_bench", "plant_lot_coworker_smoker", "plant_lot_poles",
     "plant_lot_pole_light_0", "plant_lot_wall_light_0", "plant_lot_door_light_lamp",
 ]
 
@@ -1217,9 +1326,9 @@ REQUIRED_NODES = [
 def write_contract(player, cars, poles):
     car_boxes = []
     for c in cars:
-        L, W, H = CAR_CLASSES[c["class"]]
+        L, W, H = CAR_CLASSES.get(c["class"], (4.42, 1.69, 1.385))
         car_boxes.append({"name": "col_" + c["name"], "center": [c["pos"][0], H / 2, c["pos"][2]], "half": [W / 2, H / 2, L / 2],
-                          "yawDeg": c["yawDeg"]})
+                          "yawDeg": c["yawDeg"], "sets": c["sets"]})
     data = {
         "glb": "assets/plant_lot.glb",
         "units": "meters_gltf_yup",
@@ -1228,12 +1337,17 @@ def write_contract(player, cars, poles):
         "playerCar": {"node": "plant_lot_car_spot", "pos": [round(player[0], 3), 0.0, round(player[1], 3)], "yawDeg": 0.0,
                       "noseToward": "-z", "garageCarGlbPosition": [-1.8, 0.0, 0.1]},
         "parkedCars": cars,
+        "nightCars": NIGHT_CARS,
+        "carsGlb": "assets/plant_cars.glb",
         "carClasses": {k: {"length": v[0], "width": v[1], "height": v[2]} for k, v in CAR_CLASSES.items()},
+        "doors": [{"node": "plant_lot_entrance_door", "hinge": [-0.457, 0.0, -0.06], "width": 0.914, "closedYawDeg": 0.0, "openYawDeg": -95.0,
+                   "currentYawDeg": 0.0}],
         "employeeDoor": {"hingeNode": "plant_lot_entrance_door", "width": DOOR_W, "height": DOOR_H, "openYawDeg": -95.0},
         "collision": {
             "out": "assets/plant_lot_collision.json",
+            "sets": {"night": "assets/plant_lot_collision.json", "morning": "assets/plant_lot_collision_morning.json"},
             "bounds": {"x": [FENCE_X - 0.5, LOT_X1 + 2.0], "z": [-1.0, FENCE_Z + 0.5]},
-            "cell": 0.12,
+            "cell": 0.16,
             "skipNodes": ["plant_lot_asphalt", "plant_lot_patches", "plant_lot_crack_seal", "plant_lot_lines", "plant_lot_puddles",
                           "plant_lot_oil_stains", "plant_lot_grass", "plant_lot_road", "plant_lot_road_lines", "plant_lot_stencil",
                           "plant_lot_tree_crowns", "plant_lot_tree_trunks", "plant_lot_far_buildings", "plant_lot_utility_poles", "plant_lot_building_mass", "plant_lot_press_bay_lights",

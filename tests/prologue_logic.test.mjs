@@ -57,13 +57,27 @@ test("Friday at the plant: each scene in order, in its space, with its word and 
       "follow plant_floor Follow 9:18 AM",
       "take_envelope plant_floor Take 9:22 AM",
       "return_badge plant_floor Return 9:30 AM",
-      "walk_out plant_entrance Leave 9:31 AM"
+      "walk_out plant_floor Leave 9:31 AM",
+      "clear_locker plant_entrance Leave 9:33 AM",
+      "to_car plant_lot Leave 9:37 AM"
     ]);
     assert.equal(world.getPrologueView(s).phase, "drive");
     assert.equal(world.getClock(s).label, "Friday | 9:45 AM");
     assert.equal(world.getLighting(s).daylight, 1, "the drive home is in daylight");
     assert.equal(world.getHudModel(s).objective.word, "Drive");
   });
+});
+
+test("Every scene names a start anchor that its space has, and only the car scenes start seated", () => {
+  const S = require("../prologue_standins.js");
+  const THREE = { Group: class { constructor() { this.children = []; this.position = { set() {} }; } add() {} }, Object3D: class { constructor() { this.userData = {}; this.position = { set() {} }; } },
+    Mesh: class { constructor() { this.userData = {}; this.position = { set() {} }; } }, HemisphereLight: class { constructor() { this.position = { set() {} }; } }, BoxGeometry: class { dispose() {} }, MeshStandardMaterial: class { dispose() {} } };
+  const scene = { children: [], add() {}, remove() {} };
+  for (const ph of sim.PROLOGUE_PHASES) {
+    const space = ph.space === "car" ? "plant_lot" : ph.space;
+    assert.ok(S.mount(space, { THREE, scene }).nodes[ph.startAt], ph.id + ": " + ph.startAt + " is in " + space);
+    assert.equal(!!ph.seated, ph.id === "lot" || ph.id === "drive", ph.id);
+  }
 });
 
 test("Scenes cannot be skipped, the garage cannot be used, and the day cannot be slept away", () => {

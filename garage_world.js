@@ -207,6 +207,9 @@
       o.receiveShadow = !helper || o.name.indexOf("stains") !== -1;
       if (o.name.indexOf("stains") !== -1) o.renderOrder = 1;
     });
+    // The car comes with its prop rod both raised and stowed; the garage's hood stands open
+    const stowed = root.getObjectByName("hood_prop_rod_stowed");
+    if (stowed) stowed.visible = false;
     ctx.scene.add(root);
     state.parts[part] = root;
     expect(part);
