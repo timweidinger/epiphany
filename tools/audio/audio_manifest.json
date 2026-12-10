@@ -485,7 +485,7 @@
       "kind": "voice",
       "voice": "player",
       "seed": 2,
-      "text": "Can't read it."
+      "text": "Stamp's worn off."
     },
     {
       "id": "p_six_weeks",
@@ -592,7 +592,7 @@
       "kind": "voice",
       "voice": "player",
       "seed": 1,
-      "text": "It's binding."
+      "text": "It drags."
     },
     {
       "id": "p_worse",

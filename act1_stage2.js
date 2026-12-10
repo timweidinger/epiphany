@@ -22,7 +22,7 @@
     vise: [-1.05, 0.9, -2.235], jawFace: -2.17, jawOpen: 0.08, jawShut: 0.019, jawTop: 1.05,
     viseView: { pos: [-0.62, 1.42, -1.74], look: [-1.0, 1.02, -2.16] },
     saw: [-0.62, 1.82, -3.085],
-    rag: [-0.66, 0.903, -2.36]
+    rag: [-0.5, 0.903, -2.24] // in front of the dyno rig, between the vise and the lamp
   };
 
   window.EPIPHANY_ACT1.addStage(function (K) {
@@ -669,13 +669,7 @@
     const cutMat = K.storyMat(MATS.createNylonMaterial(THREE, { cut: true }));
     const cutBottom = mesh(new THREE.RingGeometry(0.0125, 0.0299, 36), cutMat, K.valve); cutBottom.rotation.x = -Math.PI / 2; cutBottom.position.y = 0.0004;
     const cutTop = mesh(new THREE.RingGeometry(0.0125, 0.0299, 36), cutMat, topHalf); cutTop.rotation.x = Math.PI / 2; cutTop.position.y = -0.0004;
-    const boreTex = K.canvasTex(256, 128, function (g, w, h) {
-      g.fillStyle = "#2a2b2e"; g.fillRect(0, 0, w, h);
-      const r = K.rnd(29);
-      // Bright scoring on one side only: the spool cocked and rubbed there.
-      for (let i = 0; i < 70; i++) { const x = w * 0.12 + r() * w * 0.26; g.strokeStyle = "rgba(205,205,200," + (0.25 + r() * 0.5) + ")"; g.lineWidth = 1 + r() * 1.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + (r() - 0.5) * 6, h); g.stroke(); }
-    });
-    const bore = mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.03, 24, 1, true), mat({ map: boreTex, roughness: 0.5, side: THREE.BackSide }), topHalf); bore.position.y = 0.016;
+    const bore = mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.03, 24, 1, true), K.storyMat(MATS.createScoredBoreMaterial(THREE)), topHalf); bore.position.y = 0.016;
     const boreHole = mesh(new THREE.CircleGeometry(0.0125, 24), mat({ color: 0x050505, roughness: 1 }), K.valve); boreHole.rotation.x = -Math.PI / 2; boreHole.position.y = 0.0003;
     const seal = mesh(new THREE.TorusGeometry(0.022, 0.0019, 8, 36), mat({ color: 0x121212, roughness: 0.8 }), K.valve); seal.rotation.x = Math.PI / 2; seal.scale.z = 0.45; seal.position.y = 0.0008;
     const core = new THREE.Group(); K.valve.add(core);
@@ -694,8 +688,13 @@
     [cutTop, bore].forEach(function (m) { m.visible = false; });
 
     let apartK = 0;
-    const rag = mesh(new THREE.PlaneGeometry(0.3, 0.26, 6, 6), mat({ color: 0xa3281f, roughness: 0.95, side: THREE.DoubleSide }));
-    (function () { const a = rag.geometry.attributes.position; const r = K.rnd(43); for (let i = 0; i < a.count; i++) a.setZ(i, (r() - 0.5) * 0.008); a.needsUpdate = true; rag.geometry.computeVertexNormals(); })();
+    const rag = mesh(new THREE.PlaneGeometry(0.3, 0.26, 12, 12), K.storyMat(MATS.createShopRagMaterial(THREE, { widthM: 0.3, heightM: 0.26 })));
+    // Soft folds 1 to 2 cm high, so it reads as cloth and not paper.
+    (function () {
+      const a = rag.geometry.attributes.position; const r = K.rnd(43);
+      for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i); a.setZ(i, Math.max(0, Math.sin(x * 38 + 1.3) * 0.011 + Math.sin(y * 29 + x * 11) * 0.007) + r() * 0.002); }
+      a.needsUpdate = true; rag.geometry.computeVertexNormals();
+    })();
     rag.rotation.x = -Math.PI / 2; rag.position.copy(V(Q.rag)); rag.position.y += 0.002; rag.castShadow = false;
     K.addItem({ id: "valve_open", label: "Valve", mesh: viseHit, station: VISE, when: function () { const st = S(); return st.done.sawn && !st.done.halves_apart && !K.held(); }, action: function () {
       [seal, core, spool, spring, cutBottom, boreHole, cutTop, bore].forEach(function (m) { m.visible = true; });

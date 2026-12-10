@@ -209,7 +209,7 @@
     }
 
     function step(dt) {
-      dt = clamp(dt, 0, 0.1);
+      dt = clamp(dt, 0, 0.25); // a long frame moves the player in real time, but a stalled tab cannot teleport them
       s.crouch += ((s.crouching ? 1 : 0) - s.crouch) * (1 - Math.exp(-dt / T.crouchTau));
 
       let f = input.f, r = input.r;
@@ -449,7 +449,7 @@
   const SETTINGS_KEY = "epiphany_fp_settings_v1";
 
   // cfg: { THREE, MeshBVH, scene, camera, canvas, collision, getTargets(), isActive(), onTarget(target or null),
-  //        onFootstep(speed, crouched, leftFoot), fallbackBox: [minX, minZ, maxX, maxZ] }
+  //        onFootstep(speed, crouched, leftFoot), onPause(paused), fallbackBox: [minX, minZ, maxX, maxZ] }
   // Call update(dt) every frame while the garage is in first-person mode, and setMode(false / true) when a
   // station view takes the camera away and gives it back.
   function createGarageControls(cfg) {
@@ -463,7 +463,7 @@
     const focusPos = new THREE.Vector3(), focusQuat = new THREE.Quaternion(), focusMatrix = new THREE.Matrix4();
     const BLEND_SEC = 0.4;
     let blend = 1, blendSec = BLEND_SEC, focused = false, focusKeepsLook = false;
-    let focusLookAround = 0, focusRangeYaw = 0, focusRangePitch = 0, focusYaw = 0, focusPitch = 0;
+    let focusKeepE = false, focusLookAround = 0, focusRangeYaw = 0, focusRangePitch = 0, focusYaw = 0, focusPitch = 0;
     // Phones and tablets have no pointer to lock: they drag to look from the start.
     let touchMode = doc.defaultView.matchMedia("(hover: none) and (pointer: coarse)").matches;
     let active = false, locked = false, lockPending = false, rawLook = true, skipMove = false;
@@ -503,8 +503,11 @@
       const free = active && !focused && !engaged();
       hint.style.display = free ? "block" : "none";
       doc.body.classList.toggle("fpLookFree", free || (active && focused && !focusKeepsLook));
-      // The player released the mouse (Esc) in first person: the page shows its settings panel.
-      doc.body.classList.toggle("fpPaused", free);
+      // The player released the mouse (Esc) in first person: the page shows its settings panel and pauses.
+      if (free !== doc.body.classList.contains("fpPaused")) {
+        doc.body.classList.toggle("fpPaused", free);
+        if (cfg.onPause) cfg.onPause(free);
+      }
     }
 
     function requestLook() {
@@ -589,7 +592,7 @@
 
     const KEY_MOVES = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r" };
     doc.defaultView.addEventListener("keydown", function (e) {
-      if (focused && focusLookAround > 0 && active && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyC" || e.code === "KeyE")) {
+      if (focused && focusLookAround > 0 && active && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyC" || (e.code === "KeyE" && !focusKeepE))) {
         e.preventDefault();
         exitFocus();
         return;
@@ -629,6 +632,7 @@
     // opts.lookAround (radians, or { yaw, pitch }) lets the player look around from the pose, up to that far from
     // look; a movement key, C, E or Esc then stands the player back up (kneeling under the car, leaning over the
     // engine bay). opts.blendSec sets how long the camera takes to ease in, and back out on exit (default 0.4 s).
+    // opts.keepE leaves E to the caller (hold E to turn a screw) instead of standing the player up.
     function enterFocus(pos, look, opts) {
       focusPos.copy(pos);
       focusQuat.setFromRotationMatrix(focusMatrix.lookAt(pos, look, camera.up));
@@ -638,6 +642,7 @@
       focusRangePitch = typeof around === "number" ? around : around.pitch || 0;
       focusLookAround = Math.max(focusRangeYaw, focusRangePitch);
       blendSec = opts && opts.blendSec > 0 ? opts.blendSec : BLEND_SEC;
+      focusKeepE = !!(opts && opts.keepE);
       focusKeepsLook = !!(opts && opts.keepLook) || focusLookAround > 0;
       if (focusLookAround > 0) {
         const dx = look.x - pos.x, dy = look.y - pos.y, dz = look.z - pos.z;
@@ -732,6 +737,15 @@
       // The usable target under the crosshair, or null.
       getTarget: function () { return shownTarget; },
       getSavePose: ctl.getSavePose,
+      // Turns the standing view to (yaw, pitch) and puts the camera there at once (loading-screen warm-up).
+      setLook: function (yaw, pitch) {
+        ctl.setLook(yaw, pitch);
+        const p = ctl.getPose();
+        camera.position.set(p.eyeX, p.eyeY, p.eyeZ);
+        camera.quaternion.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
+        camera.updateMatrixWorld();
+        blend = 1;
+      },
       setPose: function (pose) { blend = 1; return ctl.setPose(pose); },
       setMoveKey: function (dir, down) {
         if (down && focused && focusLookAround > 0) { exitFocus(); return; }

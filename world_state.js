@@ -212,7 +212,7 @@
       return { text: "Eureka! Pack ThermoLock-82 into the shipping box for Meridian Auto (Detroit).", action: "ship" };
     }
     if (stage === "assembled" || stage === "on_dyno") {
-      return { text: "Mount ThermoLock-82 on the benchtop coolant dyno and run the 85C thermal cycle.", action: "dyno" };
+      return { text: "Mount ThermoLock-82 on the benchtop coolant dyno and run the thermal cycle.", action: "dyno" };
     }
     if (p === "title") return { text: "Explore your garage or step up to the oak workbench.", action: "workbench" };
     return { text: "Hand-assemble ThermoLock-82 on the workbench (" + state.installedParts.length + "/" + SIM.BOM_PARTS.length + " parts).", action: "workbench" };
@@ -286,7 +286,7 @@
   function getBenchCard(state) {
     const stage = getPrototypeStage(state);
     if (stage === "assembled") return { title: "Assembly Verified Ready for Thermal Dyno", next: "Press [X] for Exploded 3D CAD or Mount on Coolant Dyno", button: "Mount on Thermal Dyno Rig", action: "dyno", enabled: true };
-    if (stage === "on_dyno") return { title: "Mounted on the Coolant Dyno", next: "Run the 85C thermal cycle on the dyno rig", button: "Open Thermal Dyno Rig", action: "dyno", enabled: true };
+    if (stage === "on_dyno") return { title: "Mounted on the Coolant Dyno", next: "Run the thermal cycle on the dyno rig", button: "Open Thermal Dyno Rig", action: "dyno", enabled: true };
     if (stage === "tested") return { title: "82C Actuation Verified", next: "Pack the prototype for Meridian Auto (Detroit)", button: "Move to Shipping Box", action: "ship", enabled: true };
     if (stage === "packed") return { title: "Prototype Sealed in the Shipping Box", next: "Sleep: the courier collects the box overnight", button: "Packed for Overnight Courier", action: "ship", enabled: false };
     if (state.finishedUnits > 0) return { title: "Production Unit from Stock (" + state.finishedUnits + " on hand)", next: "The prototype is with Meridian Auto. This is a finished production unit.", button: "Open Factory Console", action: "console", enabled: true };

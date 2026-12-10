@@ -463,12 +463,12 @@
   "p_cant_read": {
     "file": "p_cant_read.mp3",
     "kind": "voice",
-    "durationSec": 0.96,
-    "lufs": -21.6,
-    "truePeakDbtp": -6.9,
-    "bytes": 12269,
+    "durationSec": 1.39,
+    "lufs": -20.1,
+    "truePeakDbtp": -7.3,
+    "bytes": 17598,
     "voice": "player",
-    "text": "Can't read it."
+    "text": "Stamp's worn off."
   },
   "p_six_weeks": {
     "file": "p_six_weeks.mp3",
@@ -613,12 +613,12 @@
   "p_binding": {
     "file": "p_binding.mp3",
     "kind": "voice",
-    "durationSec": 1.32,
-    "lufs": -19.3,
+    "durationSec": 1.29,
+    "lufs": -20.2,
     "truePeakDbtp": -3.5,
-    "bytes": 16657,
+    "bytes": 16344,
     "voice": "player",
-    "text": "It's binding."
+    "text": "It drags."
   },
   "p_worse": {
     "file": "p_worse.mp3",

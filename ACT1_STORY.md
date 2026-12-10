@@ -350,7 +350,7 @@ Rules that keep them apart:
 - Mix, agreed with epi-narrator: the inner voice is dry and close, no reverb, 80 Hz high-pass only, at -19 LUFS against the narrator's -16.
 - Exposition belongs to the world. The manual page, the forum posts, the receipt and the instruments carry the facts.
 
-### 9.2 Narrator script (11 lines, the lead's decision of 2026-12-10)
+### 9.2 Narrator script (12 lines, the lead's decision of 2026-12-10)
 
 The narrator is the storyteller looking back: past tense, second person, never an instruction, never over a thought or a phone line. Each line plays at a quiet boundary, between beats. Voice: David, deep and old-school Southern. Wording to be agreed line by line with epi-narrator before recording.
 
@@ -363,9 +363,10 @@ The narrator is the storyteller looking back: past tense, second person, never a
 | `n_proto1` | 22 | The first prototype weeps again after the sealant | Your father used to say the first one always leaks. | Warm, a half smile |
 | `n_proto2` | 24 | The spool comes out with rub marks | The second one taught you more than the first. | Even |
 | `n_day2` | 26 | The house door closes after Walt's quote | Nine hundred forty dollars was most of what they paid you to leave. | Plain, no self-pity |
-| `n_days` | 29 | The house door closes for the three nights | Three days is a long time when you've got nowhere to be. | Slow |
+| `n_days` | 29 | The house door closes for the three nights | Three days is a long time with nowhere to be. | Slow |
 | `n_eureka` | 32 | After `sfx_eureka` ends | Eighty-two degrees, same as the old one. Only this one would last. | Low, certain |
 | `n_sent` | 38 | The house door closes | You sent it off with the numbers in the box. Then you waited. | Even; a pause before the last sentence |
+| `n_ring` | 39 | The first ring, before "This early?" | The phone rang at six-forty on Tuesday morning. | Even, a little weight on Tuesday |
 | `n_close` | 39 | After the handset is hung up | Twelve units. It wasn't much. It was the first order you ever had. | Warm, restrained; replaces `v_after_call` |
 
 ### 9.3 Inner voice script (final)

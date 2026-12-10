@@ -1140,7 +1140,7 @@ body.workbenchActive #milestoneToastHost {
   pointer-events: auto;
   user-select: none;
 }
-body.fpPaused #fpSettings { display: block; }
+body.fpPaused #fpSettings, body.fpSettingsOpen #fpSettings { display: block; }
 body.fpPaused #fpLookHint { display: none !important; }
 #fpSettings h2 {
   margin: 0 0 10px;
@@ -1757,7 +1757,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   </div>
   <div class="titleMetaGrid">
     <div class="metaCard"><b>20-Part Precision Build</b><span>6061-T6 aluminum, C26000 82C wax actuator, EPDM seals, 12.0 Nm click-torque</span></div>
-    <div class="metaCard"><b>Benchtop Thermal Dyno</b><span>Live 22C to 88C coolant sweep, 8.0 mm stroke, 0.0 sccm bypass seal</span></div>
+    <div class="metaCard"><b>Benchtop Thermal Dyno</b><span>Live 22C to 95C coolant sweep, opens at 82C, 8.0 mm stroke, 0.0 sccm bypass seal</span></div>
     <div class="metaCard"><b>Real OEM Factory Sim</b><span>Net-30 receivables, SBA loans, 16 hiring roles, 5 stages, 5 R&amp;D generations</span></div>
   </div>
 </div>
@@ -1863,27 +1863,27 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       <h2>Benchtop Thermal-Flow Dyno</h2>
       <button class="btnGhost" id="btnCloseDyno" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
     </div>
-    <p style="margin:6px 0 8px;font-size:12px;color:var(--ink-soft);">50/50 ethylene glycol heated coolant loop. Verify zero-leak cold isolation below 82C and full 8.0 mm paraffin wax actuation by 88C.</p>
+    <p style="margin:6px 0 8px;font-size:12px;color:var(--ink-soft);">50/50 ethylene glycol heated coolant loop. Verify zero-leak cold isolation below 82C and the full 8.0 mm paraffin wax stroke by 95C.</p>
     <div class="kpiGrid">
       <div class="kpiTile amber"><span>Coolant Temp</span><b id="dynoTemp">22.0 C</b></div>
       <div class="kpiTile"><span>Wax Stroke</span><b id="dynoStroke">0.00 mm</b></div>
       <div class="kpiTile green"><span>Bypass Leak</span><b id="dynoLeak">0.0 sccm</b></div>
-      <div class="kpiTile green"><span>Warm-Up Gain</span><b id="dynoEff">+0.0%</b></div>
+      <div class="kpiTile green"><span>Opened At</span><b id="dynoOpened">--</b></div>
     </div>
     <div class="progressBar"><div class="progressFill" id="dynoProgressFill" style="width:0%"></div></div>
     <div id="eurekaBox" class="eurekaBanner hidden">
       <h3>Eureka: Zero-Leak Thermal Lock!</h3>
       <div class="eurekaMetrics">
-        <span>-38% Warm-Up Friction</span>
+        <span>Opened at 82.0 C</span>
         <span>|</span>
-        <span>+13.4% Cold-Start Efficiency</span>
+        <span>8.0 mm Stroke at 95 C</span>
         <span>|</span>
         <span>0.0 sccm Bypass Leak</span>
       </div>
       <p style="margin:7px 0 0;font-size:12px;color:#dff5ea;">Zero ECU wiring. Pure paraffin expansion physics. Ready to pack and ship overnight to Meridian Auto in Detroit.</p>
     </div>
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
-      <button id="btnRunDyno" class="btnPrimary" type="button" style="flex:1;">Run 85C Thermal Cycle</button>
+      <button id="btnRunDyno" class="btnPrimary" type="button" style="flex:1;">Run Thermal Cycle</button>
       <button id="btnGoPack" class="btnGhost btnEmerald hidden" type="button" style="flex:1;">Move to Shipping Box</button>
     </div>
   </div>
@@ -1903,8 +1903,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       4800 OAKMAN BLVD, DETROIT, MI 48207<br>
       <hr>
       PART: THERMOLOCK-82 REV A (20-PC BILLET)<br>
-      DYNO VERIFIED: 82C ACTUATION | 8.0 MM STROKE<br>
-      RESULT: -38% FRICTION | +13.4% EFF | 0.0 SCCM LEAK
+      DYNO VERIFIED: 22C TO 95C THERMAL CYCLE<br>
+      RESULT: OPENED 82.0C | 8.0 MM AT 95C | 0.0 SCCM LEAK
     </div>
     <button id="btnPackShip" class="btnPrimary" type="button" style="width:100%;">Pack in Foam, Print Slip &amp; Tape Box</button>
     <button id="btnGoSleep" class="btnGhost btnEmerald hidden" type="button" style="width:100%;margin-top:8px;">Walk to House Door &amp; Sleep</button>
@@ -2106,6 +2106,30 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   const SAVE = window.EPIPHANY_SAVE || null;
   const STORY = window.EPIPHANY_STORY_BEATS || null;
   const SPATIAL_AUDIO = window.EPIPHANY_AUDIO_SPATIAL || null;
+
+  // Game time: timers for game events (subtitle hides, the phone ring, scripted narration) count the frame loop's
+  // dt instead of the wall clock, so a pause, a hidden tab or a slow frame holds them exactly where they are.
+  // Times are in seconds. Menus and other plain UI keep setTimeout.
+  const GameTime = (function () {
+    let now = 0, nextId = 1;
+    const timers = new Map();
+    function add(sec, fn, every) { const id = nextId++; timers.set(id, { at: now + sec, fn: fn, every: every }); return id; }
+    function step(dt) {
+      now += dt;
+      timers.forEach(function (t, id) {
+        if (t.at > now) return;
+        if (t.every) t.at += t.every; else timers.delete(id);
+        t.fn();
+      });
+    }
+    return {
+      after: function (sec, fn) { return add(sec, fn, 0); },
+      every: function (sec, fn) { return add(sec, fn, sec); },
+      cancel: function (id) { timers.delete(id); },
+      step: step,
+      now: function () { return now; }
+    };
+  })();
   const ASSET_MANIFEST = /*ASSET_MANIFEST*/;
   const SAVE_KEY = SAVE ? SAVE.SAVE_KEY : "epiphany_save_v1";
 
@@ -2116,6 +2140,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     const pendingLoads = new Map();
     let ctx = null;
     let muted = false;
+    let paused = false;
     let musicSource = null;
     let ambSource = null;
     let voiceSource = null;
@@ -2126,6 +2151,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     let pendingThought = null;
     const THOUGHT_WAIT_IDS = new Set(["p_six_weeks", "p_wait_a_second", "p_still_works", "p_eureka_82", "p_it_works"]);
     const THOUGHT_WAIT_MS = 3000;
+    const LINE_GAP_MS = 500;
+    let pendingLine = null;
+    let lineTicker = null;
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -2139,7 +2167,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         const AC = window.AudioContext || window.webkitAudioContext;
         if (AC) ctx = new AC();
       }
-      if (ctx && ctx.state === "suspended") ctx.resume().catch(function () {});
+      if (ctx && ctx.state === "suspended" && !paused) ctx.resume().catch(function () {});
       return ctx;
     }
 
@@ -2329,7 +2357,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     }
 
     function cancelPendingThought() {
-      if (pendingThought) { clearInterval(pendingThought); pendingThought = null; }
+      if (pendingThought) { GameTime.cancel(pendingThought); pendingThought = null; }
     }
 
     function endVoice(kind) {
@@ -2360,14 +2388,51 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       });
     }
 
-    function playVoice(key, speaker, text) {
+    function startLine(key, speaker, text) {
       voiceLog.push(key);
       if (voiceLog.length > 40) voiceLog.shift();
       showSubtitle(speaker, text);
       cancelPendingThought();
-      lineBusyUntil = Date.now() + Math.max(4000, String(text || "").length * 65);
+      lineBusyUntil = GameTime.now() + Math.max(4, String(text || "").length * 0.065);
       if (muted) return;
       startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); });
+    }
+
+    function lineBusy() {
+      return voiceKind === "line" || (muted && GameTime.now() < lineBusyUntil);
+    }
+
+    // Starts the waiting narrator line once no line has played for LINE_GAP_MS of game time.
+    function armLineTicker() {
+      if (lineTicker) return;
+      let quietSince = null;
+      lineTicker = GameTime.every(0.1, function () {
+        if (!pendingLine) { GameTime.cancel(lineTicker); lineTicker = null; return; }
+        if (lineBusy()) { quietSince = null; return; }
+        if (quietSince === null) quietSince = GameTime.now();
+        if (GameTime.now() - quietSince < LINE_GAP_MS / 1000) return;
+        const next = pendingLine;
+        pendingLine = null;
+        GameTime.cancel(lineTicker);
+        lineTicker = null;
+        startLine(next.key, next.speaker, next.text);
+      });
+    }
+
+    // Narrator lines never cut a line off: a new one waits for the current line to end,
+    // and only the newest waiting one is kept. A phone line starts at once, stops a
+    // narrator line and clears the waiting one; it is interrupted only by stopVoice (hang-up).
+    function playVoice(key, speaker, text) {
+      if (speaker === "Narrator") {
+        if (lineBusy() || pendingLine) {
+          pendingLine = { key: key, speaker: speaker, text: text };
+          armLineTicker();
+          return;
+        }
+      } else {
+        pendingLine = null;
+      }
+      startLine(key, speaker, text);
     }
 
     // True while a narrator or phone line is loading or playing.
@@ -2376,7 +2441,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     }
 
     function lineBlocksThought() {
-      return voiceKind === "line" || (muted && Date.now() < lineBusyUntil);
+      return lineBusy() || !!pendingLine;
     }
 
     // Plays one inner thought unless a line is playing: dropped by default; the key
@@ -2393,11 +2458,11 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       cancelPendingThought();
       if (!lineBlocksThought()) { go(); return true; }
       if (ifBlocked !== "wait") return false;
-      const deadline = Date.now() + THOUGHT_WAIT_MS;
-      pendingThought = setInterval(function () {
+      const deadline = GameTime.now() + THOUGHT_WAIT_MS / 1000;
+      pendingThought = GameTime.every(0.1, function () {
         if (!lineBlocksThought()) { cancelPendingThought(); go(); }
-        else if (Date.now() >= deadline) cancelPendingThought();
-      }, 100);
+        else if (GameTime.now() >= deadline) cancelPendingThought();
+      });
       return false;
     }
 
@@ -2409,14 +2474,21 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     }
 
     function setPhoneRinging(on) {
-      if (phoneRingTimer) { clearInterval(phoneRingTimer); phoneRingTimer = null; }
+      if (phoneRingTimer) { GameTime.cancel(phoneRingTimer); phoneRingTimer = null; }
       if (on) {
         playSfx("sfx_phone_ring");
-        phoneRingTimer = setInterval(function () {
+        phoneRingTimer = GameTime.every(2.8, function () {
           if (state.phase === "morning_ringing") playSfx("sfx_phone_ring");
           else setPhoneRinging(false);
-        }, 2800);
+        });
       }
+    }
+
+    // Freezes music, ambience, narration and effects where they are, and resumes them from the same sample.
+    function setPaused(on) {
+      paused = !!on;
+      if (ctx) (paused ? ctx.suspend() : ctx.resume()).catch(function () {});
+      if (SPATIAL_AUDIO && SPATIAL_AUDIO.setPaused) SPATIAL_AUDIO.setPaused(paused);
     }
 
     function toggleMute() {
@@ -2437,17 +2509,19 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     function getStats() {
       return {
         muted: muted,
+        contextState: ctx ? ctx.state : "idle",
         activeSfxNodes: activeSfxNodes,
         activeLoopNodes: activeLoopNodes,
         totalCreatedNodes: totalCreatedNodes,
         totalDisconnectedNodes: totalDisconnectedNodes,
         sfxLog: sfxLog.slice(),
         voiceLog: voiceLog.slice(),
-        voiceKind: voiceKind
+        voiceKind: voiceKind,
+        pendingLine: pendingLine ? pendingLine.key : null
       };
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, playThought, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, isMuted: function () { return muted; }, getStats: getStats };
+    return { playSfx, playMusic, playAmbience, playVoice, playThought, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
   // ===================== State, Cross-Act Persistence & Career Milestones =====================
@@ -2475,6 +2549,17 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   // The first-person controller, once it exists; its standing pose is saved with the sim state as state.player.
   let fpForSave = null;
+
+  // The game pauses while the player has released the mouse in first person (Esc) or has the settings open
+  // from the menu: sound is suspended and the frame loop runs with dt 0 (see animate()).
+  let gamePaused = false, fpPausedByEsc = false, fpSettingsOpen = false;
+  function syncGamePause() {
+    const on = fpPausedByEsc || fpSettingsOpen;
+    document.body.classList.toggle("fpSettingsOpen", fpSettingsOpen);
+    if (on === gamePaused) return;
+    gamePaused = on;
+    AudioMgr.setPaused(on);
+  }
   function getCampaignSnapshot() {
     if (fpForSave && state && state.phase !== "title" && getActiveSceneName() === "garage") state.player = fpForSave.getSavePose();
     const fState = (factoryFloor && factoryFloor.getFactoryState && factoryFloor.getFactoryState()) || pendingRestoredFactoryState || null;
@@ -2574,7 +2659,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (!host || !item) return;
     activeMilestoneToast = item;
     if (milestoneToastTimer) {
-      clearTimeout(milestoneToastTimer);
+      GameTime.cancel(milestoneToastTimer);
       milestoneToastTimer = null;
     }
     const badgeHtml = item.valuationBadge
@@ -2596,15 +2681,15 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         dismissMilestoneToast();
       });
     }
-    milestoneToastTimer = setTimeout(function () {
+    milestoneToastTimer = GameTime.after(item.isIpoMilestone ? 7.6 : 5.4, function () {
       dismissMilestoneToast();
-    }, item.isIpoMilestone ? 7600 : 5400);
+    });
   }
 
   function dismissMilestoneToast() {
     const host = document.getElementById("milestoneToastHost");
     if (milestoneToastTimer) {
-      clearTimeout(milestoneToastTimer);
+      GameTime.cancel(milestoneToastTimer);
       milestoneToastTimer = null;
     }
     activeMilestoneToast = null;
@@ -2804,8 +2889,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     document.getElementById("subSpeaker").textContent = speaker || "";
     document.getElementById("subText").textContent = text || "";
     bar.classList.remove("hidden");
-    if (subtitleTimer) clearTimeout(subtitleTimer);
-    subtitleTimer = setTimeout(function () { bar.classList.add("hidden"); }, 6400);
+    if (subtitleTimer) GameTime.cancel(subtitleTimer);
+    subtitleTimer = GameTime.after(6.4, function () { bar.classList.add("hidden"); });
   }
 
   // ===================== Procedural Micro-Detail PBR Textures =====================
@@ -5775,6 +5860,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       document.getElementById("interactPrompt").classList.toggle("hidden", !target);
       if (target) document.getElementById("interactText").textContent = target.label;
     },
+    onPause: function (paused) { fpPausedByEsc = paused; syncGamePause(); },
     onFootstep: function (speed, crouched, leftFoot) {
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFootstep({ speed: speed, crouched: crouched, left: leftFoot });
     }
@@ -5793,7 +5879,17 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     Object.keys(toggles).forEach(function (k) {
       toggles[k].addEventListener("change", function () { const p = {}; p[k] = toggles[k].checked; show(FP.setSettings(p)); });
     });
-    document.getElementById("fpResume").addEventListener("click", function () { FP.requestLook(); });
+    document.getElementById("fpResume").addEventListener("click", function () {
+      fpSettingsOpen = false;
+      syncGamePause();
+      FP.requestLook();
+    });
+    // For the HUD menu: shows the same panel and pauses the game until close() or Resume.
+    window.EPIPHANY_FP_SETTINGS = {
+      open: function () { show(FP.getSettings()); fpSettingsOpen = true; syncGamePause(); },
+      close: function () { fpSettingsOpen = false; syncGamePause(); },
+      isOpen: function () { return fpSettingsOpen; }
+    };
   })();
   fpForSave = FP;
 
@@ -6215,31 +6311,31 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   const DYNO_CYCLE_SEC = 30;
   function renderDynoUI() {
     const d = state.dyno;
-    document.getElementById("dynoTemp").textContent = d.tempC.toFixed(1) + " C";
-    document.getElementById("dynoStroke").textContent = d.strokeMm.toFixed(2) + " mm";
-    document.getElementById("dynoLeak").textContent = d.leakSccm.toFixed(1) + " sccm";
-    document.getElementById("dynoEff").textContent = "+" + d.efficiencyGainPct.toFixed(1) + "%";
-    document.getElementById("dynoProgressFill").style.width = Math.round(d.progress * 100) + "%";
-
-    // Once the prototype is boxed or gone, the rig is empty: no result card, no button that acts on it.
+    // Once the prototype is boxed or gone, the rig is empty and cold: room temperature, no stroke, no result
+    // card, and no button that acts on it. The test result stays in the save and on the ending card.
     const protoStage = WORLD.getPrototypeStage(state);
     const rigEmpty = protoStage === "packed" || protoStage === "in_transit" || protoStage === "delivered";
+    document.getElementById("dynoTemp").textContent = (rigEmpty ? 22.0 : d.tempC).toFixed(1) + " C";
+    document.getElementById("dynoStroke").textContent = (rigEmpty ? 0 : d.strokeMm).toFixed(2) + " mm";
+    document.getElementById("dynoLeak").textContent = rigEmpty ? "--" : d.leakSccm.toFixed(1) + " sccm";
+    document.getElementById("dynoOpened").textContent = !rigEmpty && d.openedAtC ? d.openedAtC.toFixed(1) + " C" : "--";
+    document.getElementById("dynoProgressFill").style.width = (rigEmpty ? 0 : Math.round(d.progress * 100)) + "%";
     const canRun = state.installedParts.length === 20 && !d.running && !d.completed;
     const btnRun = document.getElementById("btnRunDyno");
     btnRun.disabled = !canRun;
     btnRun.textContent = rigEmpty
       ? (protoStage === "packed" ? "Rig Empty: Prototype Packed" : "Rig Empty: Prototype with Meridian Auto")
       : d.completed
-      ? "Thermal Cycle Passed (88.0 C)"
+      ? "Thermal Cycle Passed: Opened at 82.0 C"
       : d.running
         ? "Running Coolant Sweep..."
         : state.installedParts.length < 20
           ? ("Assemble 20 Parts First (" + state.installedParts.length + "/20)")
-          : "Run 85C Thermal Cycle";
+          : "Run Thermal Cycle";
 
     document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed || rigEmpty);
     document.getElementById("btnGoPack").classList.toggle("hidden", !d.completed || state.packedPrototype);
-    drawDynoGauge(d.tempC, d.efficiencyGainPct, d.strokeMm);
+    drawDynoGauge(rigEmpty ? 22.0 : d.tempC, 0, rigEmpty ? 0 : d.strokeMm);
   }
 
   document.getElementById("btnRunDyno").addEventListener("click", function () {
@@ -6420,10 +6516,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     }
     curtain.classList.add("show");
     sleepRevealPending = true;
-    setTimeout(function () {
+    GameTime.after(0.65, function () {
       finalizeWake();
-      setTimeout(function () { curtain.classList.remove("show"); }, 500);
-    }, 650);
+      GameTime.after(0.5, function () { curtain.classList.remove("show"); });
+    });
   }
 
   // ===================== Morning Wall Phone Call -> Meridian Auto 12-Unit Pilot PO =====================
@@ -6491,7 +6587,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (!res.ok) return;
     state = res.state;
     AudioMgr.playSfx("sfx_order_chime");
-    setTimeout(function () { AudioMgr.playSfx("sfx_phone_hangup"); }, 220);
+    GameTime.after(0.22, function () { AudioMgr.playSfx("sfx_phone_hangup"); });
     AudioMgr.playMusic("m_workshop");
     saveState();
     if (res.act1Complete) {
@@ -6534,7 +6630,16 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     host.classList.remove("hidden");
     if (document.pointerLockElement) document.exitPointerLock();
     document.getElementById("btnEndingStay").onclick = function () { host.classList.add("hidden"); };
+    // Starting over erases the run, so it takes a second click within 4 s, like Start Fresh on the title.
+    let restartArmedUntil = 0;
     document.getElementById("btnEndingRestart").onclick = function () {
+      const btn = document.getElementById("btnEndingRestart");
+      if (Date.now() > restartArmedUntil) {
+        restartArmedUntil = Date.now() + 4000;
+        btn.textContent = "Erase This Run? Click Again";
+        setTimeout(function () { if (Date.now() >= restartArmedUntil) btn.textContent = "Start Over"; }, 4100);
+        return;
+      }
       host.classList.add("hidden");
       resetCampaignRun();
     };
@@ -7445,17 +7550,12 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       act1WantsBegin = true;
       if (act1rt) act1rt.begin();
     } else {
-      setTimeout(function () {
+      GameTime.after(0.75, function () {
         if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
           AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
-        }
-      }, 750);
-      setTimeout(function () {
-        const log = AudioMgr.getStats().voiceLog;
-        if (!factoryFloorActive && !depotLotActive && !pitchRoomActive && log[log.length - 1] === "v_intro_1") {
           AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
         }
-      }, 15600);
+      });
     }
     saveState(true);
   }
@@ -7562,7 +7662,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   // ===================== Main 60 FPS Render & Physics Loop =====================
   let lastFrameMs = performance.now();
-  const loopStartMs = lastFrameMs;
+  let loopStartMs = lastFrameMs;
   const desiredCamPos = new THREE.Vector3();
   const desiredLook = new THREE.Vector3();
   const smoothLook = new THREE.Vector3(0.0, 1.35, -2.0);
@@ -7573,9 +7673,14 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   function animate() {
     requestAnimationFrame(animate);
     const nowMs = performance.now();
-    const dt = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
+    // While paused, time stands still: dt is 0 and elapsed stays where it was, so every animation resumes in place.
+    if (gamePaused) loopStartMs += nowMs - lastFrameMs;
+    // Walking uses the real frame time (up to 0.25 s), so a slow frame rate does not slow the player down.
+    const frameSec = gamePaused ? 0 : Math.min(0.25, Math.max(0, (nowMs - lastFrameMs) * 0.001));
+    const dt = gamePaused ? 0 : Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
     lastFrameMs = nowMs;
     const elapsed = (nowMs - loopStartMs) * 0.001;
+    GameTime.step(dt);
     if (dt > 0) {
       fpsAvg = fpsAvg * 0.92 + (1 / dt) * 0.08;
       frameCount++;
@@ -7784,16 +7889,21 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     }
 
     // Second-order damped spring-mass Bourdon pressure gauge needle physics (omega=14.5 rad/s, zeta=0.42)
-    const normT = Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 66));
-    // Map 22C..88C thermal ramp to 20 PSI (+2.08 rad) -> 285 PSI (-1.52 rad) with pump pulsation & 82C wax lock impulse!
-    const baseTargetZ = 2.08 - normT * 3.60;
+    // Coolant heat for the fluid column and bubbles: 0 at room temperature, 1 at the 95 C top of the cycle.
+    // Once the prototype is packed the rig is empty and cold.
+    const normT = state.packedPrototype ? 0 : Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 73));
+    // The needle reads loop pressure, not temperature: about 15 psi while the pump runs, zero when it is off.
+    // Dial calibration from the GLB face: 20 psi at +2.08 rad, 285 psi at -1.52 rad.
+    const loopPsi = state.dyno.running ? state.dyno.pressureBar * 14.5 : 0;
+    const baseTargetZ = 2.08 - (loopPsi - 20) * (3.60 / 265);
     const pumpPulse = state.dyno.running
       ? (Math.sin(elapsed * 29.0) * 0.032 + Math.sin(elapsed * 47.0) * 0.015)
       : (isEurekaActive ? Math.sin(elapsed * 6.5) * 0.010 : Math.sin(elapsed * 2.2) * 0.004);
     dynoNeedlePhysics.target = baseTargetZ + pumpPulse;
     // Inject crisp hydraulic pressure impulse as wax actuator crosses 82C lock threshold!
-    if (state.dyno.tempC >= 80.5 && dynoNeedlePhysics.lastTempC < 80.5) {
-      dynoNeedlePhysics.vel -= 4.2;
+    if (state.dyno.running && state.dyno.tempC >= 82.0 && dynoNeedlePhysics.lastTempC < 82.0) {
+      // The valve opening the radiator path gives a small pressure flick.
+      dynoNeedlePhysics.vel -= 0.6;
       dynoNeedlePhysics.impulseApplied = true;
     } else if (state.dyno.tempC < 40.0) {
       dynoNeedlePhysics.impulseApplied = false;
@@ -7807,6 +7917,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         - 2.0 * dynoNeedlePhysics.zeta * dynoNeedlePhysics.omega * dynoNeedlePhysics.vel;
       dynoNeedlePhysics.vel += acc * subDt;
       dynoNeedlePhysics.angle += dynoNeedlePhysics.vel * subDt;
+      // The stop pin at 0 psi: the needle cannot swing below zero.
+      const zeroPsiAngle = 2.08 + 20 * (3.60 / 265);
+      if (dynoNeedlePhysics.angle > zeroPsiAngle) { dynoNeedlePhysics.angle = zeroPsiAngle; dynoNeedlePhysics.vel = Math.min(0, dynoNeedlePhysics.vel); }
     }
     if (glbDynoNeedle) {
       glbDynoNeedle.rotation.z = dynoNeedlePhysics.angle;
@@ -7903,7 +8016,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         (endingCard && !endingCard.classList.contains("hidden")) ||
         !document.getElementById("factoryModal").classList.contains("hidden") ||
         (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen());
-      const aim = FP.update(dt, !modalOpen);
+      const aim = FP.update(frameSec, !modalOpen);
       camera.getWorldDirection(smoothLook).add(camera.position);
       // 35mm focus follows the surface under the crosshair, or a paper held up to read in Act 1
       const heldFocus = act1rt ? act1rt.heldFocus() : 0;
