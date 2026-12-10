@@ -230,8 +230,54 @@
 
     // Interactive machine 3D entries
     const machineVisuals = new Map();
+    const machineVisualList = []; // Same entries as machineVisuals, iterated without a per-frame closure
     const machineHitTargets = [];
     let builtLayoutVersion = -1;
+
+    // Performance engine state (epiphany_perf.js): merged templates, GPU instance batches, shadow scheduler, governor
+    const optimizedTemplates = new Map(); // nodeName -> rigid-body-merged clone of a factory_machines.glb node
+    let envBatched = false;
+    let machineInstancing = null;
+    let agvInstancing = null;
+    let workerInstancing = null;
+    let beaconGroups = [];   // Andon beacons: one InstancedMesh per status color and beacon geometry
+    let beaconBatchMeshes = [];
+    let factoryShadowScheduler = null;
+    let factoryPerfGovernor = null;
+    let depthProxyMat = null;              // Shared material of every depth pre-pass stand-in mesh
+    const workerDepthProxyGeos = new Map(); // archetype + geometry ids -> merged skinned depth-only geometry
+    let frameDt = 0;
+    let frameElapsed = 0;
+    let heatmapHiddenApplied = false;
+    const partCountsScratch = [0, 0, 0, 0];
+    const partArraysScratch = [null, null, null, null];
+    const IDLE_ROBOT_KIN = { waist: 0, shoulder: 0.16, elbow: 0.24, jawOpen: 1.0, contactDwell: false };
+    const IDLE_LEAK_CLAMP = { stroke: 0, testing: false, passPulse: false };
+    // Animated pivots inside factory_machines.glb. Each one is a rigid body that must keep moving after batching.
+    const DYNAMIC_PIVOT_NAMES = {
+      cnc_spindle_z: 1, cnc_spindle: 1, cnc_trunnion: 1, cnc_carousel: 1,
+      swiss_spindle: 1, leak_ram: 1, feeder_pusher: 1, pallet_head: 1, buffer_rotor: 1,
+      robot_waist: 1, robot_shoulder: 1, robot_elbow: 1, robot_jaw_l: 1, robot_jaw_r: 1,
+      agv_wheel_fl: 1, agv_wheel_fr: 1, agv_wheel_rl: 1, agv_wheel_rr: 1,
+      agv_lidar_f: 1, agv_lidar_r: 1, agv_beacon_spin: 1, agv_lift_deck: 1,
+      agv_cargo_billet: 1, agv_cargo_pallet: 1
+    };
+
+    function getPerfApi() {
+      return root.EPIPHANY_PERF || null;
+    }
+
+    function getDepthProxyMat() {
+      if (!depthProxyMat) {
+        depthProxyMat = trackMat(new THREE.MeshBasicMaterial({ name: "perf_depth_proxy" }));
+      }
+      return depthProxyMat;
+    }
+
+    function markShadowsDirty() {
+      if (factoryShadowScheduler) factoryShadowScheduler.markDirty();
+      renderer.shadowMap.needsUpdate = true;
+    }
 
     // DOM HUD root & style tag
     let hudRoot = null;
@@ -4135,6 +4181,7 @@
         scene.remove(envGroup);
       }
       clearEnvResources();
+      envBatched = false;
 
       envGroup = new THREE.Group();
       const W = factoryState.width;
@@ -4985,7 +5032,7 @@
       envGroup.traverse(function (obj) {
         if (obj !== roofGroup && obj !== envGroup) obj.matrixAutoUpdate = false;
       });
-      renderer.shadowMap.needsUpdate = true;
+      markShadowsDirty();
       buildBlueprintGridOverlay();
     }
 
@@ -5225,6 +5272,9 @@
     }
 
     function updateHeatmapVisuals(elapsed) {
+      const heatmapOff = !heatmapEnabled || !factoryState;
+      if (heatmapOff && heatmapHiddenApplied) return;
+      heatmapHiddenApplied = heatmapOff;
       const overlay = document.getElementById("fHeatmapOverlay");
       if (!heatmapEnabled || !factoryState) {
         if (heatmapTileInst) { heatmapTileInst.visible = false; heatmapTileInst.count = 0; }
@@ -5397,13 +5447,12 @@
     // Zero-allocation tight loop writing exact world matrices directly into InstancedMesh Float32Arrays
     function syncInstancedParts() {
       const pool = factoryState.parts;
-      const counts = [0, 0, 0, 0];
-      const arrays = [
-        partPools[0].instanceMatrix.array,
-        partPools[1].instanceMatrix.array,
-        partPools[2].instanceMatrix.array,
-        partPools[3].instanceMatrix.array
-      ];
+      const counts = partCountsScratch;
+      const arrays = partArraysScratch;
+      for (let s = 0; s < 4; s++) {
+        counts[s] = 0;
+        arrays[s] = partPools[s].instanceMatrix.array;
+      }
       const ledArr = (partStage3LedPool && activeProductGen === 3) ? partStage3LedPool.instanceMatrix.array : null;
 
       for (let i = 0; i < pool.highWater; i++) {
@@ -5432,13 +5481,21 @@
         }
       }
 
+      // Upload only the live slice of each 5,000-slot pool instead of the whole buffer
       for (let s = 0; s < 4; s++) {
-        partPools[s].count = counts[s];
-        partPools[s].instanceMatrix.needsUpdate = true;
+        const im = partPools[s];
+        im.count = counts[s];
+        im.instanceMatrix.clearUpdateRanges();
+        if (counts[s] > 0) {
+          im.instanceMatrix.addUpdateRange(0, counts[s] * 16);
+          im.instanceMatrix.needsUpdate = true;
+        }
       }
       if (partStage3LedPool) {
         partStage3LedPool.count = activeProductGen === 3 ? counts[3] : 0;
-        if (activeProductGen === 3) {
+        if (activeProductGen === 3 && counts[3] > 0) {
+          partStage3LedPool.instanceMatrix.clearUpdateRanges();
+          partStage3LedPool.instanceMatrix.addUpdateRange(0, counts[3] * 16);
           partStage3LedPool.instanceMatrix.needsUpdate = true;
         }
       }
@@ -5901,13 +5958,42 @@
       });
     }
 
-    function cloneBlenderEquipment(nodeName) {
+    // Returns a per-mount copy of a factory_machines.glb node whose rigid bodies are merged per material.
+    // Every clone of it shares those merged geometries, so identical machines batch into GPU instances.
+    function getOptimizedTemplate(nodeName) {
       const glb = getFactoryMachinesGlb();
       if (!glb) return null;
+      if (optimizedTemplates.has(nodeName)) return optimizedTemplates.get(nodeName);
       calibrateFactoryGlbMaterials(glb);
       const src = glb.getObjectByName(nodeName);
-      if (!src) return null;
-      const clone = src.clone(true);
+      let tpl = null;
+      if (src) {
+        tpl = src.clone(true);
+        tpl.position.set(0, 0, 0);
+        tpl.rotation.set(0, 0, 0);
+        tpl.scale.set(1, 1, 1);
+        const PERF = getPerfApi();
+        if (PERF && PERF.mergeRigidBodies) {
+          tpl.traverse(function (o) {
+            if (o === tpl) return;
+            if (DYNAMIC_PIVOT_NAMES[o.name] === 1) {
+              o.userData.dynamic = true;
+            } else if (/_beacon$/.test(o.name || "")) {
+              // Andon beacons swap material by machine status: keep their meshes separate
+              o.userData.noMerge = true;
+            }
+          });
+          PERF.mergeRigidBodies(tpl, { THREE: THREE, trackGeo: trackGeo, depthProxyMaterial: getDepthProxyMat() });
+        }
+      }
+      optimizedTemplates.set(nodeName, tpl);
+      return tpl;
+    }
+
+    function cloneBlenderEquipment(nodeName) {
+      const tpl = getOptimizedTemplate(nodeName);
+      if (!tpl) return null;
+      const clone = tpl.clone(true);
       clone.position.set(0, 0, 0);
       clone.rotation.set(0, 0, 0);
       clone.scale.set(1, 1, 1);
@@ -6726,27 +6812,54 @@
       hitBox.userData.machineId = m.id;
       g.add(hitBox);
 
-      return { group: g, hitBox: hitBox, type: m.type, tier: m.tier, lightMesh: lightMesh, anim: anim };
+      // Flag every animated node so batching keeps it as a live transform source
+      for (const animKey in anim) {
+        const node = anim[animKey];
+        if (node && node.isObject3D) {
+          node.userData.dynamic = true;
+        } else if (Array.isArray(node)) {
+          for (let ri = 0; ri < node.length; ri++) {
+            const rb = node[ri];
+            if (rb.waist) rb.waist.userData.dynamic = true;
+            if (rb.shoulder) rb.shoulder.userData.dynamic = true;
+            if (rb.elbow) rb.elbow.userData.dynamic = true;
+            if (rb.jawL) rb.jawL.userData.dynamic = true;
+            if (rb.jawR) rb.jawR.userData.dynamic = true;
+            if (rb.flash) rb.flash.userData.noBatch = true;
+          }
+        }
+      }
+      if (lightMesh) lightMesh.userData.noBatch = true;
+
+      return { id: m.id, group: g, hitBox: hitBox, type: m.type, tier: m.tier, lightMesh: lightMesh, beacon: null, anim: anim };
     }
 
     // Helper: create multi-material InstancedMesh batches from a shared factory_machines.glb template node (zero WebGL leaks!)
-    function createInstancedGlbBatches(nodeName, capacity, castShadow, receiveShadow) {
-      const glb = getFactoryMachinesGlb();
-      if (!glb || capacity <= 0) return [];
-      calibrateFactoryGlbMaterials(glb);
-      const src = glb.getObjectByName(nodeName);
+    function createInstancedGlbBatches(nodeName, capacity, castShadow, receiveShadow, useDepthProxy) {
+      if (capacity <= 0) return [];
+      const src = getOptimizedTemplate(nodeName);
       if (!src) return [];
       src.updateWorldMatrix(true, true);
       const invRoot = new THREE.Matrix4().copy(src.matrixWorld).invert();
       const batches = [];
       src.traverse(function (child) {
         if (!child.isMesh || !child.geometry || !child.material) return;
+        const isProxy = !!(child.userData && child.userData.depthProxy);
+        if (isProxy && !useDepthProxy) return;
         const relMat = new THREE.Matrix4().multiplyMatrices(invRoot, child.matrixWorld);
         const im = new THREE.InstancedMesh(child.geometry, child.material, capacity);
-        im.castShadow = !!castShadow;
-        im.receiveShadow = !!receiveShadow;
+        im.castShadow = !!castShadow && !isProxy;
+        im.receiveShadow = !!receiveShadow && !isProxy;
         im.frustumCulled = false;
         im.userData.relMat = relMat;
+        if (isProxy) {
+          // Depth pre-pass stand-in for the whole template: hidden everywhere else
+          im.visible = false;
+          im.userData.depthProxy = true;
+          im.userData.ptIgnore = true;
+        } else if (useDepthProxy && child.userData && child.userData.hasDepthProxy) {
+          im.userData.hasDepthProxy = true;
+        }
         batches.push(im);
       });
       return batches;
@@ -6774,6 +6887,7 @@
       disposeInstancedBatchList(convEstopBatches);
       convRollerMeta = null;
       convRollerCount = 0;
+      disposeMachineBatches();
       if (machineGroup) {
         scene.remove(machineGroup);
       }
@@ -6781,6 +6895,7 @@
 
       machineGroup = new THREE.Group();
       machineVisuals.clear();
+      machineVisualList.length = 0;
       machineHitTargets.length = 0;
       sparkEmitters = [];
       cncWorkLights = [];
@@ -6801,6 +6916,7 @@
           const vis = buildMachine3D(m);
           machineGroup.add(vis.group);
           machineVisuals.set(m.id, vis);
+          machineVisualList.push(vis);
           machineHitTargets.push(vis.hitBox);
 
           // Register strictly enclosed CNC interior machining spark emitters + warm transient workzone lights!
@@ -6859,9 +6975,9 @@
       const cCount = Math.max(1, conveyors.length);
       const ROLLERS_PER_TILE = 6;
       const totalRollers = conveyors.length * ROLLERS_PER_TILE;
-      convFrameBatches = createInstancedGlbBatches("mach_conveyor", cCount, true, true);
+      convFrameBatches = createInstancedGlbBatches("mach_conveyor", cCount, true, true, true);
       const rollerVarCap = Math.max(1, Math.ceil(totalRollers * 0.55) + 4);
-      const baseRollerBatches = createInstancedGlbBatches("conv_roller", rollerVarCap, false, true);
+      const baseRollerBatches = createInstancedGlbBatches("conv_roller", rollerVarCap, false, true, false);
       convRollerBatches = [];
       convRollerBatchesByVariant = [[], [], []];
       const rollerWearProfiles = [
@@ -6927,7 +7043,7 @@
         if ((c.x + c.z) % 3 === 0) estopConveyors.push(c);
       }
       convEstopBatches = estopConveyors.length > 0
-        ? createInstancedGlbBatches("prop_estop_sensor", estopConveyors.length, true, true)
+        ? createInstancedGlbBatches("prop_estop_sensor", estopConveyors.length, true, true, true)
         : [];
 
       convInstArrows = new THREE.InstancedMesh(GEO.flowArrow, MAT.flowArrow, cCount);
@@ -7071,7 +7187,303 @@
       builtLayoutVersion = factoryState.layoutVersion;
       rebuildAgvVisuals();
       rebuildWorkerVisuals();
-      renderer.shadowMap.needsUpdate = true;
+      optimizeFactoryBatches();
+      markShadowsDirty();
+    }
+
+    // ===================== Draw-Call Batching (epiphany_perf.js) =====================
+    function isFactoryInstanceableMaterial(mat) {
+      if (!mat || mat.visible === false) return false;
+      if (mat.isShaderMaterial || mat.isRawShaderMaterial) return false;
+      if (typeof mat.transmission === "number" && mat.transmission > 0) return false;
+      if (mat.transparent === true) {
+        // Coplanar floor decals never overlap their own kind, so draw order inside one batch cannot change the image
+        if (isCoplanarFloorDecal(mat)) return true;
+        // Thin machine glass: swapping the blend order of two overlapping panes shifts a pixel by at most
+        // opacity squared times their shading difference, which stays below one 8-bit step at these opacities
+        return mat.depthWrite === false && mat.opacity <= 0.5 && !mat.isMeshBasicMaterial;
+      }
+      return true;
+    }
+
+    function isCoplanarFloorDecal(mat) {
+      return !!MAT && (mat === MAT.contactAoRect || mat === MAT.contactAoRound || mat === MAT.oilDecal);
+    }
+
+    // Building decals and grime layers overlap each other, so they keep per-object back-to-front sorting
+    function isEnvMergeBlocked(node) {
+      if (!node.isMesh || !node.material || Array.isArray(node.material)) return false;
+      return node.material.transparent === true && !isCoplanarFloorDecal(node.material);
+    }
+
+    function isEnvInstanceableMaterial(mat) {
+      if (!mat || mat.visible === false) return false;
+      if (mat.isShaderMaterial || mat.isRawShaderMaterial) return false;
+      if (typeof mat.transmission === "number" && mat.transmission > 0) return false;
+      return mat.transparent !== true || isCoplanarFloorDecal(mat);
+    }
+
+    function disposeMachineBatches() {
+      if (machineInstancing) {
+        machineInstancing.dispose();
+        machineInstancing = null;
+      }
+      disposeInstancedBatchList(beaconBatchMeshes);
+      beaconGroups = [];
+    }
+
+    // Andon stack-light beacons change color with machine status. One InstancedMesh per status color and beacon
+    // geometry replaces one draw call per machine; a status change only rewrites that geometry's small buffers.
+    function buildBeaconBatches() {
+      const statusMats = [MAT.lightGreen, MAT.lightAmber, MAT.lightRed];
+      const byGeo = new Map();
+      machineGroup.updateMatrixWorld(true);
+      for (let i = 0; i < machineVisualList.length; i++) {
+        const vis = machineVisualList[i];
+        const lm = vis.lightMesh;
+        if (!lm || !lm.isMesh || !lm.geometry || (lm.children && lm.children.length > 0)) continue;
+        if (lm.matrixWorld.determinant() <= 1e-10) continue;
+        let grp = byGeo.get(lm.geometry.uuid);
+        if (!grp) {
+          grp = { geometry: lm.geometry, castShadow: !!lm.castShadow, receiveShadow: !!lm.receiveShadow, members: [] };
+          byGeo.set(lm.geometry.uuid, grp);
+        }
+        grp.members.push(vis);
+      }
+      byGeo.forEach(function (grp) {
+        const n = grp.members.length;
+        grp.matrices = new Float32Array(n * 16);
+        grp.status = new Uint8Array(n).fill(255);
+        grp.dirty = true;
+        grp.meshes = [];
+        for (let k = 0; k < 3; k++) {
+          const im = new THREE.InstancedMesh(grp.geometry, statusMats[k], n);
+          im.name = "andon_beacon_batch";
+          im.castShadow = grp.castShadow;
+          im.receiveShadow = grp.receiveShadow;
+          im.frustumCulled = false;
+          im.matrixAutoUpdate = false;
+          im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          im.count = 0;
+          machineGroup.add(im);
+          grp.meshes.push(im);
+          beaconBatchMeshes.push(im);
+        }
+        for (let i = 0; i < n; i++) {
+          const vis = grp.members[i];
+          grp.matrices.set(vis.lightMesh.matrixWorld.elements, i * 16);
+          vis.beacon = { group: grp, index: i };
+          // The source mesh stays as the fallback handle but never renders again
+          vis.lightMesh.visible = false;
+        }
+        beaconGroups.push(grp);
+      });
+    }
+
+    function flushBeaconBatches() {
+      for (let g = 0; g < beaconGroups.length; g++) {
+        const grp = beaconGroups[g];
+        if (!grp.dirty) continue;
+        grp.dirty = false;
+        let c0 = 0, c1 = 0, c2 = 0;
+        const src = grp.matrices;
+        const n = grp.status.length;
+        for (let i = 0; i < n; i++) {
+          const st = grp.status[i];
+          const im = grp.meshes[st];
+          if (!im) continue;
+          const slot = st === 0 ? c0++ : (st === 1 ? c1++ : c2++);
+          const dst = im.instanceMatrix.array;
+          const so = i * 16;
+          const d = slot * 16;
+          for (let k = 0; k < 16; k++) dst[d + k] = src[so + k];
+        }
+        grp.meshes[0].count = c0;
+        grp.meshes[1].count = c1;
+        grp.meshes[2].count = c2;
+        for (let k = 0; k < 3; k++) grp.meshes[k].instanceMatrix.needsUpdate = true;
+      }
+    }
+
+    // Idempotent: batches whatever the last rebuild left unbatched. Material classification by the shared PBR rig
+    // reads mesh names, so it runs first while every original mesh is still in place.
+    function optimizeFactoryBatches() {
+      const PERF = getPerfApi();
+      if (!PERF || !PERF.instanceRepeatedMeshes || !scene) return;
+      const rig = scene.userData ? scene.userData.__epiphanyPbrRig : null;
+      if (rig && typeof rig.enrichRoot === "function") rig.enrichRoot(scene);
+
+      if (!envBatched && envGroup && roofGroup) {
+        envBatched = true;
+        const roofWasVisible = roofGroup.visible;
+        roofGroup.visible = true;
+        // Cloned props bring their template's depth proxy along. The building gets one proxy of its own, so
+        // drop those and let the merge below decide again which meshes its proxy covers.
+        const staleProxies = [];
+        envGroup.traverse(function (o) {
+          if (!o.userData) return;
+          if (o.userData.depthProxy) staleProxies.push(o);
+          else if (o.userData.hasDepthProxy) o.userData.hasDepthProxy = false;
+        });
+        for (let i = 0; i < staleProxies.length; i++) {
+          if (staleProxies[i].parent) staleProxies[i].parent.remove(staleProxies[i]);
+        }
+        // The roof hides in blueprint view, so it batches on its own and keeps its own depth proxy
+        PERF.mergeStaticSceneGroups(roofGroup, {
+          THREE: THREE, trackGeo: trackEnvGeo, shouldExclude: isEnvMergeBlocked, depthProxyMaterial: getDepthProxyMat(),
+          maxVerticesPerBatch: 400000, pruneEmpty: true, sceneName: "factory"
+        });
+        PERF.mergeStaticSceneGroups(envGroup, {
+          THREE: THREE, trackGeo: trackEnvGeo, exclude: [roofGroup], shouldExclude: isEnvMergeBlocked,
+          depthProxyMaterial: getDepthProxyMat(),
+          maxVerticesPerBatch: 400000, pruneEmpty: true, sceneName: "factory", accumulate: true
+        });
+        const roofInst = PERF.instanceRepeatedMeshes(roofGroup, {
+          THREE: THREE, minCount: 1, allowMaterial: isEnvInstanceableMaterial
+        });
+        const envInst = PERF.instanceRepeatedMeshes(envGroup, {
+          THREE: THREE, minCount: 1, allowMaterial: isEnvInstanceableMaterial,
+          shouldExclude: function (node) { return node === roofGroup; }
+        });
+        for (let i = 0; i < roofInst.batches.length; i++) trackEnvInst(roofInst.batches[i]);
+        for (let i = 0; i < envInst.batches.length; i++) trackEnvInst(envInst.batches[i]);
+        roofGroup.visible = roofWasVisible;
+        PERF.freezeStaticMatrices(envGroup, { exclude: [roofGroup], enforceFrustum: false, sceneName: "factory" });
+        PERF.freezeStaticMatrices(roofGroup, { enforceFrustum: false, sceneName: "factory", accumulate: true });
+      }
+
+      if (!machineInstancing && machineGroup) {
+        buildBeaconBatches();
+        machineInstancing = PERF.instanceRepeatedMeshes(machineGroup, {
+          THREE: THREE, minCount: 1, allowMaterial: isFactoryInstanceableMaterial, pruneEmpty: true, sceneName: "factory"
+        });
+        PERF.freezeStaticMatrices(machineGroup, { enforceFrustum: false, sceneName: "factory", accumulate: true });
+      }
+
+      if (!workerInstancing && workerGroup && workerVisuals.length > 0) {
+        // Skinned bodies stay as they are: this batches the rigid props around them (floor decals, calipers, consoles)
+        workerInstancing = PERF.instanceRepeatedMeshes(workerGroup, {
+          THREE: THREE, minCount: 1, allowMaterial: isFactoryInstanceableMaterial, sceneName: "factory", accumulate: true
+        });
+      }
+
+      if (!agvInstancing && agvGroup && agvVisuals.length > 0) {
+        agvInstancing = PERF.instanceRepeatedMeshes(agvGroup, {
+          THREE: THREE, minCount: 1, allowMaterial: isFactoryInstanceableMaterial, pruneEmpty: true,
+          sceneName: "factory", accumulate: true
+        });
+      }
+      scene.userData.__depthPrePassDirty = true;
+    }
+
+    // Every skinned mesh of a cloned worker arrives with a private Skeleton over the same bones. Sharing one
+    // skeleton per worker cuts bone-matrix updates and bone-texture uploads from one per mesh to one per worker.
+    // A single skinned depth proxy then stands in for all of the worker's opaque meshes in the depth pre-pass.
+    function optimizeWorkerSkinning(archetype, clone) {
+      let lead = null;
+      const compatible = [];
+      clone.traverse(function (o) {
+        if (!o.isSkinnedMesh || !o.skeleton || !o.geometry) return;
+        if (!lead) {
+          lead = o;
+          compatible.push(o);
+          return;
+        }
+        const a = lead.skeleton;
+        const b = o.skeleton;
+        if (a === b) { compatible.push(o); return; }
+        if (a.bones.length !== b.bones.length) return;
+        for (let i = 0; i < a.bones.length; i++) {
+          if (a.bones[i] !== b.bones[i]) return;
+          const ea = a.boneInverses[i].elements;
+          const eb = b.boneInverses[i].elements;
+          for (let k = 0; k < 16; k++) {
+            if (Math.abs(ea[k] - eb[k]) > 1e-6) return;
+          }
+        }
+        const ba = lead.bindMatrix.elements;
+        const bb = o.bindMatrix.elements;
+        for (let k = 0; k < 16; k++) {
+          if (Math.abs(ba[k] - bb[k]) > 1e-6) return;
+        }
+        if (lead.bindMode !== o.bindMode) return;
+        o.skeleton = a;
+        compatible.push(o);
+      });
+      const PERF = getPerfApi();
+      if (!lead || !PERF || !PERF.isDepthOccluderMaterial || !THREE.SkinnedMesh) return;
+
+      const covered = [];
+      let key = archetype;
+      for (let i = 0; i < compatible.length; i++) {
+        const o = compatible[i];
+        const attrs = o.geometry.attributes;
+        if (!attrs.position || !attrs.skinIndex || !attrs.skinWeight) continue;
+        if (Array.isArray(o.material) || !PERF.isDepthOccluderMaterial(o.material)) continue;
+        if (o.children && o.children.length > 0) continue;
+        covered.push(o);
+        key += "|" + o.geometry.uuid;
+      }
+      if (covered.length < 2) return;
+
+      let geo = workerDepthProxyGeos.get(key);
+      if (!geo) {
+        let totalVerts = 0;
+        let totalIdx = 0;
+        for (let i = 0; i < covered.length; i++) {
+          const g = covered[i].geometry;
+          totalVerts += g.attributes.position.count;
+          totalIdx += g.index ? g.index.count : g.attributes.position.count;
+        }
+        const pos = new Float32Array(totalVerts * 3);
+        const skinIdx = new Uint16Array(totalVerts * 4);
+        const skinWgt = new Float32Array(totalVerts * 4);
+        const idx = totalVerts > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
+        let vOff = 0;
+        let iOff = 0;
+        for (let i = 0; i < covered.length; i++) {
+          const g = covered[i].geometry;
+          const pa = g.attributes.position;
+          const si = g.attributes.skinIndex;
+          const sw = g.attributes.skinWeight;
+          const pc = pa.count;
+          for (let v = 0; v < pc; v++) {
+            const o3 = (vOff + v) * 3;
+            const o4 = (vOff + v) * 4;
+            pos[o3] = pa.getX(v); pos[o3 + 1] = pa.getY(v); pos[o3 + 2] = pa.getZ(v);
+            skinIdx[o4] = si.getX(v); skinIdx[o4 + 1] = si.getY(v); skinIdx[o4 + 2] = si.getZ(v); skinIdx[o4 + 3] = si.getW(v);
+            skinWgt[o4] = sw.getX(v); skinWgt[o4 + 1] = sw.getY(v); skinWgt[o4 + 2] = sw.getZ(v); skinWgt[o4 + 3] = sw.getW(v);
+          }
+          if (g.index) {
+            const ia = g.index.array;
+            const ic = g.index.count;
+            for (let k = 0; k < ic; k++) idx[iOff + k] = ia[k] + vOff;
+            iOff += ic;
+          } else {
+            for (let k = 0; k < pc; k++) idx[iOff + k] = vOff + k;
+            iOff += pc;
+          }
+          vOff += pc;
+        }
+        geo = trackGeo(new THREE.BufferGeometry());
+        geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute("skinIndex", new THREE.BufferAttribute(skinIdx, 4));
+        geo.setAttribute("skinWeight", new THREE.BufferAttribute(skinWgt, 4));
+        geo.setIndex(new THREE.BufferAttribute(idx, 1));
+        workerDepthProxyGeos.set(key, geo);
+      }
+
+      const proxy = new THREE.SkinnedMesh(geo, getDepthProxyMat());
+      proxy.name = "worker_depth_proxy";
+      proxy.bindMode = lead.bindMode;
+      proxy.bind(lead.skeleton, lead.bindMatrix.clone());
+      proxy.visible = false;
+      proxy.castShadow = false;
+      proxy.receiveShadow = false;
+      proxy.userData.depthProxy = true;
+      proxy.userData.ptIgnore = true;
+      lead.parent.add(proxy);
+      for (let i = 0; i < covered.length; i++) covered[i].userData.hasDepthProxy = true;
     }
 
     // Zero-allocation GPU InstancedMesh updater spinning EVERY brushed-steel roller at exact omega = v / r!
@@ -7124,6 +7536,8 @@
     // ===================== Animated 3D Autonomous Guided Vehicles (AGVs) =====================
     function buildSingleAgvMesh() {
       const root = new THREE.Group();
+      // The whole vehicle drives every frame: batching treats everything below it as live transforms
+      root.userData.dynamic = true;
 
       // Grounded tight Contact-AO shadow decal strictly under AGV chassis (zero glowing holographic floor chevron overlays!)
       addContactAoDecal(root, 1.24, 0.86, false);
@@ -7260,6 +7674,10 @@
 
     function rebuildAgvVisuals() {
       if (!scene || !factoryState) return;
+      if (agvInstancing) {
+        agvInstancing.dispose();
+        agvInstancing = null;
+      }
       if (agvGroup) {
         scene.remove(agvGroup);
       }
@@ -7289,6 +7707,7 @@
       if (!factoryState || !factoryState.agvs) return;
       if (agvVisuals.length !== factoryState.agvs.length) {
         rebuildAgvVisuals();
+        optimizeFactoryBatches();
       }
 
       for (let i = 0; i < agvVisuals.length; i++) {
@@ -7323,6 +7742,10 @@
     // ===================== Blender-Sculpted Plant-Floor Workers (crew_workers.glb) =====================
     function rebuildWorkerVisuals() {
       if (!scene || !factoryState) return;
+      if (workerInstancing) {
+        workerInstancing.dispose();
+        workerInstancing = null;
+      }
       if (workerGroup) {
         // Shared GLB resources are tagged sharedCrewTemplate; never dispose them here -> guaranteed +0 GPU leaks!
         scene.remove(workerGroup);
@@ -7360,6 +7783,8 @@
 
         const holder = new THREE.Group();
         holder.name = w.id;
+        // Workers breathe and shift weight every frame: batching treats their rigid props as live transforms
+        holder.userData.dynamic = true;
         holder.position.set(w.x, 0, w.z);
         holder.rotation.y = w.rotY;
 
@@ -7414,6 +7839,7 @@
         });
         clone.scale.setScalar(0.96);
         holder.add(clone);
+        optimizeWorkerSkinning(w.archetype, clone);
 
         const head = findPivotByPrefix(clone, "head");
         const armL = findPivotByPrefix(clone, "arm_l");
@@ -7474,6 +7900,7 @@
       }
 
       scene.add(workerGroup);
+      scene.userData.__depthPrePassDirty = true;
     }
 
     // Smooth human gaze saccade helper: holds steady fixation for ~2.2s, then snaps smoothly in ~0.22s!
@@ -7546,7 +7973,8 @@
     function onCrewGlbReady() {
       if (mounted && scene && factoryState) {
         rebuildWorkerVisuals();
-        renderer.shadowMap.needsUpdate = true;
+        optimizeFactoryBatches();
+        markShadowsDirty();
       }
     }
 
@@ -7569,12 +7997,20 @@
         if (beltBumpTex) beltBumpTex.offset.x = beltTex.offset.x;
       }
 
-      machineVisuals.forEach(function (vis, id) {
-        const m = factoryState.machines[id];
-        if (!m) return;
+      for (let vi = 0; vi < machineVisualList.length; vi++) {
+        const vis = machineVisualList[vi];
+        const m = factoryState.machines[vis.id];
+        if (!m) continue;
 
         // 1. Live Andon Stack-Light beacon color
-        if (vis.lightMesh) {
+        if (vis.beacon) {
+          const beaconStatus = m.status === "blocked" ? 2 : m.status === "starved" ? 1 : 0;
+          const bGrp = vis.beacon.group;
+          if (bGrp.status[vis.beacon.index] !== beaconStatus) {
+            bGrp.status[vis.beacon.index] = beaconStatus;
+            bGrp.dirty = true;
+          }
+        } else if (vis.lightMesh) {
           const targetMat = m.status === "blocked" ? MAT.lightRed : m.status === "starved" ? MAT.lightAmber : MAT.lightGreen;
           if (vis.lightMesh.material !== targetMat) vis.lightMesh.material = targetMat;
         }
@@ -7639,9 +8075,9 @@
         // 4. Pneumatic Leak-Tester Clamping Dwell Ram Sync
         if (a.pressHead) {
           const baseY = typeof a.pressBaseY === "number" ? a.pressBaseY : 1.44;
-          const clampState = running ? FSIM.evalLeakClampCycle(ph * 0.45) : { stroke: 0, testing: false, passPulse: false };
+          const clampState = running ? FSIM.evalLeakClampCycle(ph * 0.45) : IDLE_LEAK_CLAMP;
           a.pressHead.position.y = baseY - clampState.stroke * 0.25;
-          if (vis.lightMesh && running && clampState.passPulse && m.type === "leak_tester") {
+          if (!vis.beacon && vis.lightMesh && running && clampState.passPulse && m.type === "leak_tester") {
             vis.lightMesh.material = MAT.lightGreen;
           }
         }
@@ -7652,9 +8088,7 @@
           for (let r = 0; r < a.robots.length; r++) {
             const rb = a.robots[r];
             const cycleU = running ? (ph * 0.28 + r * 0.5) : 0;
-            const kin = running
-              ? FSIM.evalRobotKinematics(cycleU)
-              : { waist: 0, shoulder: 0.16, elbow: 0.24, jawOpen: 1.0, contactDwell: false };
+            const kin = running ? FSIM.evalRobotKinematics(cycleU) : IDLE_ROBOT_KIN;
             const baseYaw = typeof rb.baseYaw === "number" ? rb.baseYaw : 0;
             const useBlenderDir = typeof rb.baseYaw === "number";
             rb.waist.rotation.y = baseYaw + kin.waist;
@@ -7698,12 +8132,14 @@
         if (a.rotor && running) {
           a.rotor.rotation.y += dt * 0.72;
         }
-      });
+      }
+      flushBeaconBatches();
 
       // 8. Update parabolic floor-bouncing machining & robot sparks + AGV fleet + natural asynchronous workers
       updateSparks(dt);
       syncAgvVisuals(elapsed);
       animateWorkers(elapsed);
+
     }
 
     function updateAndonBoard(tel) {
@@ -9168,6 +9604,7 @@
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.needsUpdate = true;
+      heatmapHiddenApplied = false;
 
       scene = new THREE.Scene();
       scene.background = new THREE.Color("#06080c");
@@ -9177,6 +9614,30 @@
       pmremTarget = buildFactoryPMREM();
       scene.environment = pmremTarget.texture;
       initFactoryPostProcessing();
+
+      const PERF = getPerfApi();
+      if (PERF) {
+        // The plant key light is fixed and its shadow map bakes the static layout: redraw it only after a rebuild
+        factoryShadowScheduler = PERF.createShadowMapScheduler(renderer, { staticOnly: true });
+        factoryPerfGovernor = PERF.createAdaptivePerfGovernor({
+          maxDpr: 1.5,
+          minDpr: 1.0,
+          onScaleChange: function (nextDpr) {
+            if (!mounted) return;
+            renderer.setPixelRatio(nextDpr);
+            if (factoryLookdev && factoryLookdev.setSize) {
+              factoryLookdev.setSize(window.innerWidth, window.innerHeight);
+            } else if (factoryComposer && factoryComposer.setPixelRatio) {
+              factoryComposer.setPixelRatio(nextDpr);
+            }
+          }
+        });
+        PERF.registerActiveScene("factory", {
+          renderer: renderer,
+          governor: factoryPerfGovernor,
+          shadowScheduler: factoryShadowScheduler
+        });
+      }
 
       // Balanced Industrial Plant Lighting Rig (crisp high-contrast shadow key + zero-cost HemisphereLight ceiling bounce!)
       const hemi = new THREE.HemisphereLight(0xaec4dc, 0x161c24, 0.36);
@@ -9296,6 +9757,7 @@
             if (meta && (meta.shiftChanged || meta.orgChanged)) {
               FSIM.computeWorkerAssignments(factoryState, curSim);
               rebuildWorkerVisuals();
+              optimizeFactoryBatches();
               renderBlueprintStampsBar();
             }
             const telNow = FSIM.getTelemetry(factoryState, curSim);
@@ -9371,6 +9833,24 @@
       convRollerBatchesByVariant = [[], [], []];
       disposeInstancedBatchList(convEstopBatches);
       disposeInstancedBatchList(envPropBatches);
+      disposeMachineBatches();
+      if (agvInstancing) {
+        agvInstancing.dispose();
+        agvInstancing = null;
+      }
+      if (workerInstancing) {
+        workerInstancing.dispose();
+        workerInstancing = null;
+      }
+      optimizedTemplates.clear();
+      workerDepthProxyGeos.clear();
+      depthProxyMat = null;
+      envBatched = false;
+      if (factoryShadowScheduler) {
+        factoryShadowScheduler.dispose();
+        factoryShadowScheduler = null;
+      }
+      factoryPerfGovernor = null;
       convRollerMeta = null;
       convRollerCount = 0;
       if (volConeInst && volConeInst.dispose) volConeInst.dispose();
@@ -9420,6 +9900,7 @@
       lastStampPreview = null;
       heatmapEnabled = false;
       machineVisuals.clear();
+      machineVisualList.length = 0;
       machineHitTargets.length = 0;
       envGroup = null;
       roofGroup = null;
@@ -9452,6 +9933,7 @@
     // ===================== Main Per-Frame Simulation & 60 FPS Render Tick =====================
     function tickAndRender(dt, elapsed) {
       if (!mounted || !scene || !camera) return;
+      const frameT0 = performance.now();
       if (dt > 0) fpsAvg = fpsAvg * 0.90 + (1 / dt) * 0.10;
 
       const simS = getSimState();
@@ -9487,6 +9969,7 @@
         rebuildFactoryScene();
       } else if (factoryState.workerAssignments && factoryState.workerAssignments.length !== workerVisuals.length && getCrewGlb()) {
         rebuildWorkerVisuals();
+        optimizeFactoryBatches();
       }
 
       syncInstancedParts();
@@ -9569,22 +10052,41 @@
       }
 
       updateHeatmapVisuals(elapsed);
-      const rasterRender = function () {
-        if (factoryLookdev) {
-          if (viewMode === "blueprint") {
-            factoryLookdev.setFocus(Math.max(8.0, bpDist), 2.65);
-          }
-          factoryLookdev.render(dt, elapsed);
-        } else if (factoryComposer) {
-          factoryComposer.render();
-        } else {
-          renderer.render(scene, camera);
-        }
-      };
+      frameDt = dt;
+      frameElapsed = elapsed;
+      if (factoryShadowScheduler) factoryShadowScheduler.beforeRender(false);
       if (factoryPathTracer && factoryPathTracer.isEnabled()) {
         factoryPathTracer.renderFrame(dt, elapsed, rasterRender);
       } else {
         rasterRender();
+      }
+      if (factoryPerfGovernor) {
+        factoryPerfGovernor.recordFrame(performance.now() - frameT0, dt * 1000);
+      }
+    }
+
+    // Hoisted out of tickAndRender so the frame loop allocates no closure
+    function rasterRender() {
+      // Resolve every world matrix once per frame, then copy the animated pivots into the GPU instance buffers.
+      // The depth pre-pass and the beauty pass reuse these matrices instead of each walking the scene graph again.
+      scene.updateMatrixWorld();
+      if (machineInstancing) machineInstancing.sync();
+      if (agvInstancing) agvInstancing.sync();
+      if (workerInstancing) workerInstancing.sync();
+      if (factoryLookdev) {
+        if (viewMode === "blueprint") {
+          factoryLookdev.setFocus(Math.max(8.0, bpDist), 2.65);
+        }
+        scene.matrixWorldAutoUpdate = false;
+        try {
+          factoryLookdev.render(frameDt, frameElapsed);
+        } finally {
+          scene.matrixWorldAutoUpdate = true;
+        }
+      } else if (factoryComposer) {
+        factoryComposer.render();
+      } else {
+        renderer.render(scene, camera);
       }
     }
 

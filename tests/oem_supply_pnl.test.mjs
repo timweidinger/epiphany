@@ -10,6 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
 const sim = require("../sim.js");
+sim.setActsUnlocked(5); // this file covers the later acts, which the live game keeps locked
 const fsim = require("../factory_sim.js");
 const oem = require("../oem_supply.js");
 

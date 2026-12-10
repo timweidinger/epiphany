@@ -363,3 +363,54 @@ test("build.sh bundles epiphany_aa.js cleanly, game.html loads it before epiphan
     assert.ok(fs.statSync(distAaPath).size <= 35 * 1024, "dist/epiphany_aa.js must stay <= 35 KiB");
   }
 });
+
+test("installCrispTransmission samples clear glass at LOD 0 and stays idempotent", () => {
+  const T = { ShaderChunk: { transmission_pars_fragment: "float lod = 1.0;\n\t\treturn textureBicubic( transmissionSamplerMap, fragCoord.xy, lod );" } };
+  assert.equal(AA.installCrispTransmission(T), true);
+  const patched = T.ShaderChunk.transmission_pars_fragment;
+  assert.ok(patched.includes(AA.CRISP_TRANSMISSION_MARKER));
+  assert.match(patched, /if \( lod < 1\.0 \)[\s\S]*textureLod\( transmissionSamplerMap, fragCoord\.xy, 0\.0 \)/, "Low-roughness glass must read the frame behind it at LOD 0");
+  assert.ok(patched.trimEnd().endsWith("return textureBicubic( transmissionSamplerMap, fragCoord.xy, lod );"), "Rough glass must keep three's bicubic mip blur");
+  assert.equal(AA.installCrispTransmission(T), true);
+  assert.equal(T.ShaderChunk.transmission_pars_fragment, patched, "Second call must not patch twice");
+  assert.equal(AA.installCrispTransmission({ ShaderChunk: { transmission_pars_fragment: "void main() {}" } }), false, "Unknown chunk text must be left alone");
+});
+
+test("auditSceneTextures tags readable surfaces for the sharp-map LOD bias once, by name or opt-in, and skips stains and unmapped materials", () => {
+  const mk = (name, extra) => Object.assign({ name: name, userData: {}, map: { image: { width: 512, height: 512 }, userData: {} }, needsUpdate: false }, extra || {});
+  const dial = mk("Mat_Dyno_Gauge_Dial");
+  const brick = mk("Mat_CMU_Cinderblock");
+  const stain = mk("Mat_Oil_Stain_Decal");
+  const optIn = mk("", { userData: { readable: true } });
+  const byMesh = mk("");
+  const noMap = { name: "Mat_Label_Blank", userData: {} };
+  const nodes = [{ material: dial }, { material: [brick, stain] }, { material: optIn }, { name: "placards_loto", material: byMesh }, { material: noMap }];
+  const scene = { traverse(fn) { nodes.forEach(fn); } };
+  const renderer = { capabilities: { isWebGL2: true, getMaxAnisotropy: () => 16 } };
+  const mockTHREE = { LinearMipmapLinearFilter: 1008, LinearFilter: 1006 };
+
+  const res = AA.auditSceneTextures(scene, renderer, mockTHREE);
+  assert.equal(res.readableTagged, 3);
+  for (const m of [dial, optIn, byMesh]) {
+    assert.equal(m.defines[AA.SHARP_MAP_DEFINE], "-1.0");
+    assert.equal(m.needsUpdate, true, "A newly tagged material must recompile");
+  }
+  for (const m of [brick, stain, noMap]) assert.equal(m.defines, undefined);
+
+  dial.needsUpdate = false;
+  assert.equal(AA.auditSceneTextures(scene, renderer, mockTHREE).readableTagged, 0, "Later audits must not retag or recompile");
+  assert.equal(dial.needsUpdate, false);
+});
+
+test("installSharpMapBias guards the biased color and emissive lookups behind the material define", () => {
+  const T = { ShaderChunk: {
+    map_fragment: "#ifdef USE_MAP\n\tvec4 sampledDiffuseColor = texture2D( map, vMapUv );\n#endif",
+    emissivemap_fragment: "#ifdef USE_EMISSIVEMAP\n\tvec4 emissiveColor = texture2D( emissiveMap, vEmissiveMapUv );\n#endif"
+  } };
+  assert.equal(AA.installSharpMapBias(T), true);
+  const map1 = T.ShaderChunk.map_fragment;
+  assert.match(map1, /#ifdef EPIPHANY_SHARP_MAP\s+vec4 sampledDiffuseColor = texture2D\( map, vMapUv, EPIPHANY_SHARP_MAP \);\s+#else\s+vec4 sampledDiffuseColor = texture2D\( map, vMapUv \);\s+#endif/);
+  assert.match(T.ShaderChunk.emissivemap_fragment, /texture2D\( emissiveMap, vEmissiveMapUv, EPIPHANY_SHARP_MAP \)/);
+  AA.installSharpMapBias(T);
+  assert.equal(T.ShaderChunk.map_fragment, map1, "Second call must not patch twice");
+});
