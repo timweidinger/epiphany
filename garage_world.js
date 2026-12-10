@@ -46,8 +46,8 @@
   ];
 
   // Top-level nodes only: a child moves with its parent, and listing it too would move it twice.
-  // garage.glb's baked floor shadows still show the old room until epi-clarity rebakes them from LAYOUT.
-  const LAYOUT_REMOVED = ["garage_contact_ao"];
+  // garage.glb nodes a layout change leaves stale (none now: garage_contact_ao is baked from LAYOUT, fbfd7e6).
+  const LAYOUT_REMOVED = [];
 
   // Column-major 4x4 matrix of a layout move
   function moveMatrix(move) {

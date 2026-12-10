@@ -944,23 +944,45 @@ def build_breaker_panel(mats, root):
 SHOP_LIGHT_Y, SHOP_LIGHT_Z = 2.56, -1.35
 
 
-def build_lights(mats, root):
-    """Twin fluorescent strip on chains over the bench aisle (the game's key light sits here)."""
-    from mathutils import Matrix
+# Three twin-tube 4 ft shop fixtures on chains from the joists (epi-shaders' canonical light list): over the bench aisle,
+# over the car's bay and over the right bay. Each hangs under a joist, so its chains meet wood.
+SHOP_LIGHTS = {"garage_shop_light": (0.0, -1.35), "garage_shop_light_car": (-1.65, None), "garage_shop_light_right_bay": (1.75, None)}
+SHOP_LIGHT_NEAR = {"garage_shop_light_car": -0.6, "garage_shop_light_right_bay": 0.5}
 
-    grp = gw.empty("garage_shop_light", (0.0, SHOP_LIGHT_Y, SHOP_LIGHT_Z), root)
-    for k, (part, dz) in enumerate((("mounted_fluorescent_lights_d", -0.045), ("mounted_fluorescent_lights_f", 0.045))):
-        o = gw.import_ph_model("mounted_fluorescent_lights", f"garage_shop_light_strip_{k}", tex_size=1024, parent=grp,
-                               loc=(0.0, SHOP_LIGHT_Y, SHOP_LIGHT_Z + dz), ground=False, only=[part], scale=1.32)
-        for slot in o.material_slots:
-            if "glass" in slot.material.name:
-                slot.material = mats["tube"]
-    bm = gw.new_bm()
-    for sx in (-0.50, 0.50):  # chains up to the joists, drawn as thin rods with links hinted by the normal
-        gw.bm_cyl(bm, (sx, 0.025, 0.0), (sx, JOIST_BOTTOM - SHOP_LIGHT_Y, 0.0), 0.0022, mat=0, segs=6)
-        gw.bm_box(bm, (sx, 0.02, 0.0), (0.012, 0.004, 0.12), mat=0)
-    gw.obj_from_bm("garage_shop_light_chains", bm, [mats["galv"]], parent=grp, smooth_angle=40.0)
-    return grp
+
+def shop_light_positions():
+    """Fixture centers (x, y, z); the added fixtures snap to the joist nearest the requested z."""
+    zs = joist_positions()
+    out = {}
+    for name, (x, z) in SHOP_LIGHTS.items():
+        if z is None:
+            z = min(zs, key=lambda j: abs(j - SHOP_LIGHT_NEAR[name]))
+        out[name] = (x, SHOP_LIGHT_Y, z)
+    return out
+
+
+def build_lights(mats, root):
+    """Twin fluorescent strips on chains (the game's shop lights sit at their tubes)."""
+    grps = []
+    for name, (x, y, z) in shop_light_positions().items():
+        grp = gw.empty(name, (x, y, z), root)
+        for k, (part, dz) in enumerate((("mounted_fluorescent_lights_d", -0.045), ("mounted_fluorescent_lights_f", 0.045))):
+            o = gw.import_ph_model("mounted_fluorescent_lights", f"{name}_strip_{k}", tex_size=1024, parent=grp,
+                                   loc=(x, y, z + dz), ground=False, only=[part], scale=1.32)
+            for slot in o.material_slots:
+                if "glass" in slot.material.name:
+                    slot.material = mats["tube"]
+        bm = gw.new_bm()
+        for sx in (-0.50, 0.50):  # chains up to the joists, drawn as thin rods with links hinted by the normal
+            gw.bm_cyl(bm, (sx, 0.025, 0.0), (sx, JOIST_BOTTOM - y, 0.0), 0.0022, mat=0, segs=6)
+            gw.bm_box(bm, (sx, 0.02, 0.0), (0.012, 0.004, 0.12), mat=0)
+        if name != "garage_shop_light":  # the added fixtures plug into a receptacle box on the joist
+            top = JOIST_BOTTOM - y
+            gw.bm_box(bm, (0.82, top - 0.03, 0.0), (0.10, 0.06, 0.05), mat=0)
+            gw.bm_tube(bm, gw.sag_curve((0.62, 0.035, 0.0), (0.80, top - 0.06, 0.0), 0.05, n=12), 0.0035, mat=1, segs=8)
+        gw.obj_from_bm(f"{name}_chains", bm, [mats["galv"], mats["cable_white"]], parent=grp, smooth_angle=40.0)
+        grps.append(grp)
+    return grps
 
 
 # ---------------------------------------------------------------------------
@@ -971,7 +993,7 @@ REQUIRED_NODES = [
     "garage_driveway", "garage_floor_stains", "garage_ceiling_sheathing", "garage_ceiling_joists", "garage_door",
     "garage_door_panel_0", "garage_door_panel_1", "garage_door_panel_2", "garage_door_panel_3", "garage_door_handle",
     "garage_door_tracks", "prop_house_door", "garage_window", "window_glass", "window_backdrop", "garage_conduit",
-    "garage_breaker_panel", "garage_shop_light",
+    "garage_breaker_panel", "garage_shop_light", "garage_shop_light_car", "garage_shop_light_right_bay",
 ]
 
 
