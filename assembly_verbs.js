@@ -211,6 +211,7 @@
     const box = new THREE.Box3();
     let held = null;
     let knobDrag = null;
+    let restingInFit = null; // the last part let go half-way into its hole: the camera stays on it
     let pendingTurn = 0;
     let rayValid = false;
 
@@ -280,6 +281,19 @@
         const hits = raycaster.intersectObject(h.object, true);
         if (hits.length && hits[0].distance < bestD) { bestD = hits[0].distance; best = { h: h }; }
       });
+      if (best) return best;
+      // Nothing under the cursor: a small part whose center passes close to the ray still counts, as a hand
+      // reaching a few millimeters off would still close on it.
+      let bestMiss = Infinity;
+      holdables.forEach(function (h) {
+        if (!h.object.visible || !grabbable(h)) return;
+        centroidWorld(h, v4);
+        const along = v3.copy(v4).sub(r.origin).dot(r.direction);
+        if (along <= 0) return;
+        const miss = r.distanceToPoint(v4);
+        const reach = Math.max(0.012, h.radius * 0.9);
+        if (miss < reach && miss / reach < bestMiss) { bestMiss = miss / reach; best = { h: h }; }
+      });
       return best;
     }
 
@@ -296,6 +310,7 @@
       frame.updateMatrixWorld(true);
       cfg.carryParent.attach(h.object);
       const fromState = h.state;
+      restingInFit = null;
       h.state = "held";
       h.owned = true;
       held = {
@@ -309,6 +324,7 @@
         target: new THREE.Vector3(),
         lastTarget: new THREE.Vector3(),
         flipped: false,
+        alongTarget: 0,
         flip: null,
         s: 0,
         lateral: 1,
@@ -321,6 +337,7 @@
         held.a = 1;
         held.flipped = !!h.flippedInFit;
         h.st = h.st || createEngageState(held.fit, true);
+        held.alongTarget = h.st.along;
         held.quat.copy(h.restQuat);
       } else {
         h.st = null;
@@ -365,11 +382,29 @@
         pendingTurn += dragToTurn(knobDrag.center(), knobDrag.axis, knobDrag.radius, dx, dy, 1);
         return;
       }
-      if (held && held.phase === "engaged" && held.fit && held.fit.verb === "thread") {
+      if (held && held.phase === "engaged" && held.fit && held.h.st) {
+        // On the axis the drag splits in two: along the hole's axis on screen pushes or pulls, across it turns.
         const f = held.fit;
-        fitAxisWorld(f, v4);
-        const c = fitPointWorld(f, held.h.st.along, new THREE.Vector3());
-        pendingTurn += dragToTurn(c, v4, held.h.radius * 0.8, dx, dy, -1);
+        const vp = cfg.viewport();
+        fitAxisWorld(f, _dragAxis);
+        fitPointWorld(f, held.h.st.along, _dragA);
+        fitPointWorld(f, held.h.st.along + 0.01, _dragB);
+        _dragA.project(camera);
+        _dragB.project(camera);
+        const ax = (_dragB.x - _dragA.x) * 0.5 * vp.w;  // pixels per cm outward along the axis
+        const ay = -(_dragB.y - _dragA.y) * 0.5 * vp.h;
+        const len = Math.hypot(ax, ay);
+        if (len > 0.5) {
+          const along = (dx * ax + dy * ay) / len;      // pixels of the drag along the axis
+          held.alongTarget += (along / len) * 0.01;
+          held.alongTarget = clamp(held.alongTarget, held.h.st.along - 0.03, f.approach + 0.12);
+          dx -= (ax / len) * along;
+          dy -= (ay / len) * along;
+        }
+        if (f.verb === "thread") {
+          const c = fitPointWorld(f, held.h.st.along, _dragC);
+          pendingTurn += dragToTurn(c, _dragAxis, held.h.radius * 0.8, dx, dy, -1);
+        }
       }
     }
 
@@ -407,6 +442,7 @@
       if (held.phase === "engaged") {
         h.state = h.st && h.st.seated ? "seated" : "fitted";
         h.flippedInFit = held.flipped;
+        restingInFit = h.state === "fitted" ? h : null;
         h.restQuat.copy(h.object.quaternion);
         h.owned = h.state !== "seated";
         emit("release", { id: h.id, state: h.state });
@@ -451,6 +487,10 @@
       return moved;
     }
 
+    const _dragAxis = new THREE.Vector3();
+    const _dragA = new THREE.Vector3();
+    const _dragB = new THREE.Vector3();
+    const _dragC = new THREE.Vector3();
     const _axisW = new THREE.Vector3();
     const _origin = new THREE.Vector3();
     const _freeQ = new THREE.Quaternion();
@@ -503,9 +543,13 @@
       const bnd = cfg.bounds;
       held.target.x = clamp(held.target.x, bnd.minX, bnd.maxX);
       held.target.z = clamp(held.target.z, bnd.minZ, bnd.maxZ);
-      // How fast the hand is moving (from the cursor, so it counts while the part is pinned to an axis too).
-      if (dt > 0) held.speed = follow(held.speed, held.target.distanceTo(held.lastTarget) / dt, dt, 10);
+      // How fast the hand is moving. On an axis only the push counts: turning the part is not an unsteady hand.
+      if (dt > 0) {
+        const moved = held.phase === "engaged" ? Math.abs(held.alongTarget - (held.lastAlongTarget === undefined ? held.alongTarget : held.lastAlongTarget)) : held.target.distanceTo(held.lastTarget);
+        held.speed = follow(held.speed, moved / dt, dt, 10);
+      }
       held.lastTarget.copy(held.target);
+      held.lastAlongTarget = held.alongTarget;
 
       // 2. Where the cursor ray passes the part's hole axis.
       let lateral = Infinity;
@@ -559,6 +603,7 @@
             held.phase = "engaged";
             held.a = 1;
             h.st = createEngageState(f, false);
+            held.alongTarget = Math.max(s, 0);
             emit("align", { id: h.id, flipped: held.flipped });
           }
         }
@@ -567,11 +612,11 @@
         if (!fitOn && !(h.st && h.st.seated)) {
           held.phase = "aligning";
         } else {
-          const alongTarget = lateral < f.captureR * 2.5 ? s : h.st.along;
-          const evs = stepEngaged(f, h.st, { alongTarget: alongTarget, turn: pendingTurn, handSpeed: held.speed, flipped: held.flipped }, dt);
+          const evs = stepEngaged(f, h.st, { alongTarget: held.alongTarget, turn: pendingTurn, handSpeed: held.speed, flipped: held.flipped }, dt);
           for (let i = 0; i < evs.length; i++) {
             const e = evs[i];
             if (e.type === "exit") {
+              // Pulled clear of the hole: the hand is where the part is, and the cursor takes over again.
               held.phase = "aligning";
               held.a = 0.9;
               h.st = null;
@@ -637,6 +682,11 @@
 
     // What the camera should look at: the hole the held part is lining up with.
     function getFocus() {
+      if (!held && restingInFit && restingInFit.state === "fitted" && restingInFit.st) {
+        const f = fits.get(restingInFit.fitId);
+        fitAxisWorld(f, _axisW);
+        return { point: fitPointWorld(f, restingInFit.st.along * 0.5, new THREE.Vector3()), axis: _axisW.clone(), fitId: f.id, phase: "fitted", a: 1 };
+      }
       if (!held || !held.fit || held.phase === "carry") return null;
       const f = held.fit;
       fitAxisWorld(f, _axisW);
@@ -656,6 +706,7 @@
     function forget(id) {
       const h = holdables.get(id);
       if (!h) return;
+      if (restingInFit === h) restingInFit = null;
       if (held && held.h === h) held = null;
       h.state = "rest";
       h.owned = false;
@@ -665,6 +716,7 @@
     function markSeated(id) {
       const h = holdables.get(id);
       if (!h) return;
+      if (restingInFit === h) restingInFit = null;
       if (held && held.h === h) held = null;
       h.state = "seated";
       h.owned = false;
@@ -674,6 +726,7 @@
     function reset() {
       held = null;
       knobDrag = null;
+      restingInFit = null;
       holdables.forEach(function (h) { h.state = "rest"; h.owned = false; h.st = null; });
     }
 

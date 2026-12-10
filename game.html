@@ -8262,7 +8262,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         assemblyRoot.localToWorld(v);
         return [v.x, v.y, v.z];
       },
-      viseHandle: function () { const v = asmViseHandle.getWorldPosition(new THREE.Vector3()); return [v.x + 0.03, v.y, v.z]; },
+      viseHandle: function () { const v = asmViseHandle.getWorldPosition(new THREE.Vector3()); return [v.x, v.y, v.z]; },
+      setVise: function (v) { setViseClamp(v); },
       pickAt: function (x, y) {
         pointerNdc.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
         raycaster.setFromCamera(pointerNdc, camera);
