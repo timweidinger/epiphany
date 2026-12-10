@@ -151,14 +151,16 @@ test("nothing can be picked up, by mouse or Tab, while the last part is still se
   assert.equal(bench.getHeld(), 2);
 });
 
-test("the seat outline waits for the housing, for the last part to settle, and for a held part", () => {
-  const base = { installedCount: 3, settling: false, heldId: 4, heldPhase: "carry", canInstall: true };
-  assert.equal(verbs.showTargetOutline(base), true);
-  assert.equal(verbs.showTargetOutline({ ...base, installedCount: 0, heldId: 1 }), false, "none before part 1 is in");
-  assert.equal(verbs.showTargetOutline({ ...base, settling: true }), false, "none while the last part settles");
-  assert.equal(verbs.showTargetOutline({ ...base, heldId: null }), false, "none at rest");
-  assert.equal(verbs.showTargetOutline({ ...base, heldPhase: "engaged" }), false, "gone once on the axis");
-  assert.equal(verbs.showTargetOutline({ ...base, canInstall: false }), false, "not for a part out of order");
+test("the cue shows the next part and its seat once the last part settles, and the seat marker goes on the axis", () => {
+  const base = { target: 4, live: true, installedCount: 3, settling: false, heldId: null, heldPhase: null };
+  assert.deepEqual(verbs.benchCue(base), { glow: true, outline: true, arrow: true }, "part and seat both show before it is picked up");
+  assert.deepEqual(verbs.benchCue({ ...base, heldId: 4, heldPhase: "carry" }), { glow: true, outline: true, arrow: true }, "and while it is carried");
+  assert.deepEqual(verbs.benchCue({ ...base, heldId: 4, heldPhase: "engaged" }), { glow: true, outline: false, arrow: false }, "the seat marker goes on the axis");
+  assert.deepEqual(verbs.benchCue({ ...base, settling: true }), { glow: false, outline: false, arrow: false }, "nothing while the last part settles");
+  assert.deepEqual(verbs.benchCue({ ...base, target: 1, installedCount: 0 }), { glow: true, outline: false, arrow: true }, "part 1: no housing outline, an arrow into the vise");
+  assert.deepEqual(verbs.benchCue({ ...base, target: "vise", installedCount: 1 }), { glow: true, outline: false, arrow: false });
+  assert.deepEqual(verbs.benchCue({ ...base, target: "wrench" }), { glow: true, outline: false, arrow: true });
+  assert.equal(verbs.benchCue({ ...base, heldId: "wrench" }).glow, false, "something else in the hand");
 });
 
 test("the dome cap compresses its springs: it rides back out unless the hand keeps pushing", () => {

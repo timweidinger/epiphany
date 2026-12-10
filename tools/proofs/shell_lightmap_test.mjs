@@ -39,18 +39,45 @@ try {
     await page.evaluate((m) => window.__EPIPHANY__.setMorning(m === "dawn"), st);
     await page.waitForTimeout(2500);
     await page.evaluate(() => window.__shellLm && window.__shellLm.off());
+    // Live mode: once garage_lighting.js applies the lightmap itself (applyShellLightmap), "after" is the game's
+    // own frame and "before" strips the map and gives the environment back for one shot
+    const live = await page.evaluate((names) => {
+      const set = new Set(names), mats = [];
+      window.__pipeOpts.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        let n = o, hit = false;
+        while (n && !hit) { hit = set.has(n.name); n = n.parent; }
+        if (hit) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (m && m.lightMap) mats.push(m); });
+      });
+      window.__shellLmLive = mats;
+      return mats.length;
+    }, manifest.meshes);
     for (const v of views) {
       await page.evaluate((cam) => { window.__EPIPHANY__.setCameraMode("workbench"); window.__EPIPHANY__.setCustomCamera(...cam); }, VIEWS[v]);
       await page.waitForTimeout(5000);
       await frames(page, 45);
       const base = `${outDir}/${st}_${v}`;
+      if (live) {
+        await page.evaluate(() => window.__shellLmLive.forEach((m) => {
+          m.userData.lmSaved = [m.lightMap, m.envMap, m.envMapIntensity];
+          m.lightMap = null; m.envMap = null; m.envMapIntensity = 1; m.needsUpdate = true;
+        }));
+        await frames(page, 30);
+      }
       await page.screenshot({ path: `${base}_raster_before.png`, timeout: 300000 });
-      await page.evaluate(async (n) => { const pt = window.__epiphanyPathTracer; pt.setDenoise(true); pt.setMaxSamples(n); await pt.enable(); await pt.renderSamples(n, { denoise: true }); }, SAMPLES);
+      if (live) {
+        await page.evaluate(() => window.__shellLmLive.forEach((m) => {
+          [m.lightMap, m.envMap, m.envMapIntensity] = m.userData.lmSaved; m.needsUpdate = true;
+        }));
+      }
+      // The path tracer skips the grade and tone maps at its own exposure, so give it the grade's current exposure
+      // (GARAGE_EXPOSURE in game.html) to compare like for like
+      await page.evaluate(async (n) => { const pt = window.__epiphanyPathTracer; pt.setDenoise(true); pt.setMaxSamples(n); pt.setExposure(window.__pipe.getStatus().exposure); await pt.enable(); await pt.renderSamples(n, { denoise: true }); }, SAMPLES);
       await frames(page, 2);
       await page.screenshot({ path: `${base}_pt.png`, timeout: 300000 });
       await page.evaluate(() => window.__epiphanyPathTracer.disable());
-      // Apply the lightmap (rebuilding local UVs on first use)
-      const applied = await page.evaluate(({ localUv, entry }) => {
+      // Apply the lightmap (rebuilding local UVs on first use), unless the game already does
+      const applied = live ? [] : await page.evaluate(({ localUv, entry }) => {
         const THREE = window.THREE, scene = window.__pipeOpts.scene;
         if (!window.__shellLm) {
           const byName = {};
@@ -107,6 +134,7 @@ try {
               if (!t) {
                 t = await loader.loadAsync(entry.file);
                 t.colorSpace = THREE.SRGBColorSpace;
+                t.flipY = false; // glTF UV convention, as GLTFLoader sets for every texture
                 t.channel = 1;
                 this.tex[entry.file] = t;
               }
@@ -134,8 +162,8 @@ try {
         sweep[ex] = await luma(`${base}_raster_after_exp${ex}.png`);
       }
       if (Object.keys(sweep).length) await page.evaluate(() => window.__EPIPHANY__.perf.setGrade({ exposure: 1.06 }));
-      await page.evaluate(() => window.__shellLm.off());
-      results[`${st}_${v}`] = { before: await luma(`${base}_raster_before.png`), after: await luma(`${base}_raster_after.png`), pt: await luma(`${base}_pt.png`), meshes: applied.length, exposureSweep: sweep };
+      if (!live) await page.evaluate(() => window.__shellLm.off());
+      results[`${st}_${v}`] = { before: await luma(`${base}_raster_before.png`), after: await luma(`${base}_raster_after.png`), pt: await luma(`${base}_pt.png`), meshes: live || applied.length, live: !!live, exposureSweep: sweep };
       console.log(st, v, JSON.stringify(results[`${st}_${v}`]));
     }
   }

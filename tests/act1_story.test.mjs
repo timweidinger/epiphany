@@ -125,3 +125,21 @@ test("stage 2: the valve comes out only after three clamps, three hoses and two 
   s = run(s, ["bolt_b", "valve_out", "valve_in_vise", "sawn", "halves_apart", "core_seen"]);
   assert.equal(STORY.isStageComplete(s.act1, 2), true, "the spring and the bore are optional");
 });
+
+test("after the teardown, the bridge orders the parts, sleeps to their delivery and opens the box into the assembly", () => {
+  // Every step before the bridge, in table order, with the garage door and lamp set as each row requires.
+  let s = start();
+  const before = STORY.STEPS.slice(0, STORY.STEPS.findIndex((st) => st.id === "walt_order"));
+  for (const st of before) {
+    if (st.needsFlag) s = SIM.act1SetFlag(s, st.needsFlag, true);
+    if (st.forbidsFlag) s = SIM.act1SetFlag(s, st.forbidsFlag, false);
+    s = run(s, [st.id]);
+  }
+  assert.equal(SIM.installPart(s, 1, 12).ok, false);
+  s = run(s, ["walt_order"]);
+  const slept = SIM.sleepAndWake(s, { until: "parts_delivered" });
+  assert.equal(slept.ok, true, slept.reason);
+  s = run(slept.state, ["box_opened"]);
+  assert.equal(s.phase, "explore_garage");
+  assert.equal(SIM.installPart(s, 1, 12).ok, true);
+});

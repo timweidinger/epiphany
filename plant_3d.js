@@ -39,7 +39,8 @@
       lighting: "fluorescent",
       car: false,
       spawnNode: "plant_entrance_spawn",
-      keepSeparate: ["plant_entrance_locker_thermos", "plant_entrance_locker_photo", "plant_entrance_flyer", "plant_entrance_time_clock_display"]
+      keepSeparate: ["plant_entrance_locker_thermos", "plant_entrance_locker_photo", "plant_entrance_flyer", "plant_entrance_time_clock_display",
+        "plant_entrance_time_clock", "plant_entrance_bulletin_board"]
     }),
     plant_floor: Object.freeze({
       glb: "assets/plant_floor.glb",
@@ -85,7 +86,8 @@
       // About 9:40 AM in mid-October near Detroit: the sun is low in the southeast behind thin overcast.
       sun: { color: 0xf2efe8, intensity: 4.5, dir: [0.62, 0.42, 0.66] },
       puddle: { roughness: 0.35, envMapIntensity: 0.15 },
-      fog: { color: 0xc3c8cc, density: 0.0040 },
+      // Light haze: the ground fog has burned off by 9:40, so the signal and buildings read at 200 m.
+      fog: { color: 0xc3c8cc, density: 0.0019 },
       emissiveScale: 0.25
     }),
     // The factory-floor HDR only feeds reflections; the background is the dark lot seen through the door lite.
@@ -105,10 +107,11 @@
       hemi: { sky: 0xdfe6ea, ground: 0x55524c, intensity: 0.12 },
       highbay: { color: 0xfff1e0, intensity: 300, distance: 30, angle: 1.15, penumbra: 0.7, decay: 2 },
       officeLamp: { color: 0xe9f1ff, intensity: 22, distance: 9, decay: 2 },
-      daylight: { hemi: 0.6, environment: 0.45, window: [0.03, 1.6] },
+      daylight: { hemi: 0.6, environment: 0.45, window: [0.03, 1.15], fog: 0x8e9396 },
       sun: null,
       puddle: { roughness: 0.2, envMapIntensity: 0.3 },
-      fog: null,
+      // Faint haze under the roof (press oil mist and dust): about 15% at the far wall, lighter once daylight comes in.
+      fog: { color: 0x26292c, density: 0.0095 },
       emissiveScale: 1.0
     })
   });
@@ -295,6 +298,7 @@
       f = Math.max(0, Math.min(1, f));
       floor.daylight = f;
       if (floor.windowMat) floor.windowMat.emissiveIntensity = D.window[0] + (D.window[1] - D.window[0]) * f;
+      if (D.fog !== undefined && scene.fog && L.fog) scene.fog.color.setHex(L.fog.color).lerp(new THREE.Color(D.fog), f);
       if (hemiLight) hemiLight.intensity = L.hemi.intensity + (D.hemi - L.hemi.intensity) * f;
       scene.environmentIntensity = L.sky.environmentIntensity + (D.environment - L.sky.environmentIntensity) * f;
     }

@@ -34,7 +34,11 @@
     shift([Q.manualBench, Q.stool, Q.sit.pos, Q.sit.look, Q.vise, Q.viseView.pos, Q.viseView.look, Q.saw, Q.rag], a.bench);
     shift([Q.manualShelf], a.shelf);
     // The drain: the pan goes under epi-garage's radiator drain cock, and the crouch view follows the cock.
-    shift([Q.cock, Q.panUnder, Q.panStart, Q.drain.pos, Q.drain.look], a.cock);
+    shift([Q.cock, Q.panUnder, Q.panStart], a.cock);
+    // Lying on the floor 0.95 m in front of the cock, under the nose: the cock, the pan sliding under it, the cardboard.
+    Q.drain.pos = [Q.cock[0] + 0.05, 0.22, Q.cock[2] - 0.95]; Q.drain.look = [Q.cock[0], Q.cock[1] - 0.05, Q.cock[2]];
+    // Over the vise at arm's length, with the bench to its right where the halves, the spring and the rag go.
+    Q.viseView.pos = [Q.vise[0] + 0.32, Q.vise[1] + 0.42, Q.vise[2] + 0.3]; Q.viseView.look = [Q.vise[0] + 0.02, Q.vise[1] + 0.1, Q.vise[2]];
     // The valve's removal view leans in from the left aisle; the tools and bolts lie on the left fender beside it.
     const v = a.valve;
     Q.bay.pos = [v[0] - 0.45, v[1] + 0.4, v[2] + 0.2]; Q.bay.look = [v[0] + 0.02, v[1] + 0.01, v[2] - 0.02];
@@ -867,6 +871,24 @@
           after(0.9, function () { if (!S().done[step]) { K.doStep(step); K.say(line); } });
         } });
     }
+    // Bridge to the assembly (until beats 11 to 30 exist): once the spring, the bore and the core have been looked at,
+    // the narrator covers the days, the parts are ordered and delivered, and the box is opened onto the bench.
+    let bridged = false;
+    K.onTick(function () {
+      const st = S();
+      if (bridged || !st.done.spring_seen || !st.done.bore_seen || !st.done.core_seen || st.done.box_opened) return;
+      bridged = true;
+      after(4, function () {
+        K.say("n_bridge");
+        after(7, function () {
+          if (!S().done.walt_order) K.doStep("walt_order");
+          const r = K.SIM.sleepAndWake(K.ctx.getState(), { until: "parts_delivered" });
+          if (r.ok) K.ctx.setState(r.state);
+          const o = K.doStep("box_opened");
+          if (!o || !o.ok) console.error("[act1] bridge to the assembly failed: " + (o && o.reason));
+        });
+      });
+    });
     inspectable("spring", spring, "Spring", { pos: [0.0, -0.02, -0.2], rot: [0.5, 0, 0.3], read: true }, "spring_seen", "p_rusted", [0.07, 0.004, -0.05, Math.PI / 2, 0]);
     inspectable("top_half", topHalf, "Valve half", { pos: [0.0, -0.01, -0.2], rot: [-0.8, 0.45, 0.2], read: true }, "bore_seen", "p_chewed", [-0.06, 0.035, 0.02, Math.PI, 0.3]);
     inspectable("core", core, "Brass core", { pos: [0.0, -0.01, -0.17], rot: [0.35, 0, 0.25], read: true }, "core_seen", "p_huh", [0.02, 0.012, 0.04, 0, Math.PI / 2]);

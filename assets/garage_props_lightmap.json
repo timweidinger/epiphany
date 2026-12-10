@@ -1,0 +1,30 @@
+{
+ "uvSet": 1,
+ "encoding": "sRGB of irradiance / intensity",
+ "meshes": [
+  "assembly_mat",
+  "bench_calipers",
+  "bench_tools",
+  "bench_vise",
+  "metal_shelving",
+  "metal_shelving_bay",
+  "pegboard_panel",
+  "pegboard_tools",
+  "prop_dyno_gauge",
+  "prop_dyno_rig",
+  "red_tool_chest",
+  "workbench"
+ ],
+ "states": {
+  "night": {
+   "file": "assets/garage_props_lightmap_night.webp",
+   "intensity": 0.181,
+   "meanIrradiance": 0.01633
+  },
+  "dawn": {
+   "file": "assets/garage_props_lightmap_dawn.webp",
+   "intensity": 0.18523,
+   "meanIrradiance": 0.01587
+  }
+ }
+}

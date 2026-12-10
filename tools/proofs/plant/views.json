@@ -141,6 +141,45 @@
    "pitch": 0,
    "focus": 60,
    "perch": true
+  },
+  "14_road_200m_before_signal": {
+   "pos": [
+    355,
+    1.15,
+    55.95
+   ],
+   "yaw": -1.5708,
+   "pitch": 0.02,
+   "focus": 200,
+   "perch": true,
+   "calls": [
+    [
+     "setSignal",
+     "red"
+    ]
+   ]
+  },
+  "15_title_backdrop_a": {
+   "pos": [
+    -16.5,
+    1.7,
+    30.5
+   ],
+   "yaw": 0.5474,
+   "pitch": -0.1049,
+   "focus": 8.5,
+   "perch": true
+  },
+  "16_title_backdrop_b": {
+   "pos": [
+    -25.5,
+    1.9,
+    31.0
+   ],
+   "yaw": -0.5281,
+   "pitch": -0.1212,
+   "focus": 9.0,
+   "perch": true
   }
  },
  "plant_entrance": {

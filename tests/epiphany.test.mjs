@@ -259,3 +259,29 @@ test("Net-30 receivables mature naturally on due day and financial runway reflec
   assert.ok(fin.runwayDays > 0 && fin.runwayDays < 999);
 });
 
+
+test("only the last part in comes back out, never a torqued bolt, and a finished valve goes back to assembling", () => {
+  const world = require("../world_state.js");
+  let s = sim.startAct1(sim.createInitialState());
+  for (let i = 1; i <= 16; i++) s = sim.installPart(s, i).state;
+  assert.equal(sim.removePart(s, 15).ok, false, "a part under another stays");
+  let r = sim.removePart(s, 16);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.state.installedParts, Array.from({ length: 15 }, (_, i) => i + 1));
+  assert.deepEqual(world.checkInvariants(r.state), []);
+  assert.equal(sim.getPrototypeStage(r.state), "assembling");
+  s = sim.installPart(r.state, 16).state;
+  for (let i = 17; i <= 20; i++) s = sim.installPart(s, i, 12.0).state;
+  assert.equal(s.phase, "dyno_ready");
+  assert.equal(sim.removePart(s, 19).ok, false);
+  r = sim.removePart(s, 20);
+  assert.equal(r.ok, true);
+  assert.equal(r.state.phase, "assemble", "no longer ready for the dyno");
+  assert.equal(sim.getPrototypeStage(r.state), "assembling");
+  const loaded = sim.loadState(sim.serializeState(r.state)).state;
+  assert.equal(loaded.installedParts.length, 19, "a save keeps the part out");
+  assert.equal(loaded.phase, "assemble");
+  assert.equal(sim.removePart(r.state, 19).ok, false, "a torqued bolt stays");
+  const tested = Object.assign({}, s, { dyno: Object.assign({}, s.dyno, { mounted: true }) });
+  assert.equal(sim.removePart(tested, 20).ok, false, "not once it is on the dyno");
+});
