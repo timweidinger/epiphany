@@ -24,7 +24,7 @@
     restlessSpeed: 0.08,   // m/s of hand motion that keeps a part from sitting square
     crossBindTurns: 0.4,   // turns a cross-threaded part goes before it binds
     crossTravel: 0.5,      // share of the normal travel per turn while cross-threaded
-    crossTilt2: 0.09,      // rad: how cocked a bound part looks
+    crossTilt2: 0.12,      // rad: how cocked a bound part looks (about 7 degrees, readable at bench distance)
     bindCooldownS: 0.35,
     pressGain: 0.6,        // (m/s) of press travel per m the hand pushes past the part
     pressMaxRate: 0.018,   // m/s, fastest a press fit moves

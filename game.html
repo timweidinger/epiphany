@@ -4073,6 +4073,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   const assemblyVise = new THREE.Group();
   assemblyVise.name = "assembly_vise";
   const viseIron = new THREE.MeshStandardMaterial({ color: 0x2f3a44, metalness: 0.55, roughness: 0.48 });
+  // Turned and lightly oiled steel: rough enough that the bench lamp does not blow it out to a white streak.
+  const viseSteel = new THREE.MeshStandardMaterial({ color: 0x8e979f, metalness: 0.85, roughness: 0.42 });
   const viseJaws = [];
   (function buildVise() {
     const box = function (w, h, d, mat, x, y, z, parent) {
@@ -4095,7 +4097,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     assemblyVise.add(moving);
     viseJaws.push(moving);
     box(0.034, 0.016, 0.012, viseIron, VISE_X, baseTop + 0.008, 0.082);
-    const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.1, 16), MAT.steel);
+    const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.1, 16), viseSteel);
     screw.rotation.x = Math.PI / 2;
     screw.position.set(VISE_X, VISE_SCREW_Y, 0.085);
     screw.castShadow = true;
@@ -4103,10 +4105,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     viseJaws.push(screw);
     const handle = new THREE.Group();
     handle.name = "assembly_vise_handle";
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.074, 12), MAT.steel);
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.074, 12), viseSteel);
     bar.rotation.z = Math.PI / 2;
     bar.castShadow = true;
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.012, 16), MAT.steel);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.012, 16), viseSteel);
     hub.rotation.x = Math.PI / 2;
     handle.add(bar, hub);
     [-1, 1].forEach(function (sx) {
