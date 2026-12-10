@@ -975,6 +975,76 @@ REQUIRED_NODES = [
 ]
 
 
+# Second UV set (TEXCOORD_1) for epi-clarity's room lightmap: one shared atlas, no overlaps, one texel density.
+# Flat surfaces get one island each from a straight projection along their thin axis (the displaced brick and floor
+# would shatter under Smart UV Project); the rest are smart-projected. The floor stains reuse the floor's mapping.
+LIGHTMAP_FLAT = ["garage_floor", "garage_wall_back", "garage_wall_front", "garage_wall_left", "garage_wall_right",
+                 "garage_ceiling_sheathing", "garage_door_panel_0", "garage_door_panel_1", "garage_door_panel_2",
+                 "garage_door_panel_3"]
+LIGHTMAP_SMART = ["garage_ceiling_joists", "garage_door_tracks", "garage_breaker_panel", "garage_window", "prop_house_door"]
+LIGHTMAP_UV = "lightmap"
+
+
+def add_lightmap_uvs():
+    objs = [bpy.data.objects[n] for n in LIGHTMAP_FLAT + LIGHTMAP_SMART]
+    for o in objs:
+        me = o.data
+        keep = me.uv_layers.active_index
+        lay = me.uv_layers.new(name=LIGHTMAP_UV)
+        me.uv_layers.active = lay
+        if me.uv_layers[keep].active_render is False:
+            me.uv_layers[keep].active_render = True  # materials keep sampling the first set
+        if o.name in LIGHTMAP_FLAT:
+            co = np.array([o.matrix_world @ v.co for v in me.vertices])
+            thin = int(np.argmin(co.max(axis=0) - co.min(axis=0)))
+            a, b = [k for k in range(3) if k != thin]
+            loops = np.empty(len(me.loops), dtype=np.int64)
+            me.loops.foreach_get("vertex_index", loops)
+            uv = co[loops][:, [a, b]]
+            lay.data.foreach_set("uv", uv.astype(np.float32).ravel())
+    for o in objs:  # smart-project the non-flat meshes one at a time
+        if o.name not in LIGHTMAP_SMART:
+            continue
+        bpy.ops.object.select_all(action="DESELECT")
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.0, scale_to_bounds=False)
+        bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.average_islands_scale(scale_uv=False)
+    bpy.ops.uv.pack_islands(udim_source="CLOSEST_UDIM", rotate=True, margin_method="FRACTION", margin=0.002, shape_method="AABB")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # Floor stains: the floor's mapping, fitted as an affine map from world (x, z) to the floor's packed UV
+    fl = bpy.data.objects["garage_floor"]
+    fco = np.array([fl.matrix_world @ v.co for v in fl.data.vertices])
+    floops = np.empty(len(fl.data.loops), dtype=np.int64)
+    fl.data.loops.foreach_get("vertex_index", floops)
+    fuv = np.empty(len(fl.data.loops) * 2, dtype=np.float32)
+    fl.data.uv_layers[LIGHTMAP_UV].data.foreach_get("uv", fuv)
+    X = np.c_[fco[floops][:, [0, 1]], np.ones(len(floops))]  # Blender x, y is the ground plane
+    A, *_ = np.linalg.lstsq(X, fuv.reshape(-1, 2), rcond=None)
+    st = bpy.data.objects["garage_floor_stains"]
+    lay = st.data.uv_layers.new(name=LIGHTMAP_UV)
+    sco = np.array([st.matrix_world @ v.co for v in st.data.vertices])
+    sloops = np.empty(len(st.data.loops), dtype=np.int64)
+    st.data.loops.foreach_get("vertex_index", sloops)
+    suv = np.c_[sco[sloops][:, [0, 1]], np.ones(len(sloops))] @ A
+    lay.data.foreach_set("uv", suv.astype(np.float32).ravel())
+    for o in objs + [st]:
+        o.data.uv_layers.active_index = 0
+        o.data.uv_layers[0].active_render = True
+    bad = [o.name for o in objs + [st] if o.data.uv_layers[1].name != LIGHTMAP_UV]
+    assert not bad, f"lightmap UV is not the second set on {bad}"
+
+
 def write_contract():
     boxes = [
         {"name": "col_wall_back", "center": [0, 1.5, Z_BACK - 0.11], "half": [3.6, 1.5, 0.11]},
@@ -1022,6 +1092,7 @@ def main():
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
     print(f"[shell] total triangles {tris}")
+    add_lightmap_uvs()
     if os.environ.get("EPIPHANY_NO_EXPORT") != "1":
         write_contract()
         gw.export_glb(OUT_GLB)
