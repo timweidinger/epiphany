@@ -84,10 +84,97 @@
     return mat;
   }
 
+  // Dried UV dye: an irregular patch with a brighter rim where the liquid dried last (the coffee-ring effect),
+  // stretched along v when it ran downhill. Alpha only, tileable is not needed: one patch per quad.
+  function createDyeStainTexture(THREE, opts) {
+    const o = opts || {};
+    const n = o.size || 128;
+    let seed = o.seed || 11;
+    const rnd = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const lobes = [];
+    for (let i = 0; i < 7; i++) lobes.push({ a: rnd() * Math.PI * 2, r: 0.05 + rnd() * 0.09, f: 2 + Math.floor(rnd() * 5) });
+    for (let i = 0; i < 6; i++) lobes.push({ a: rnd() * Math.PI * 2, r: 0.006 + rnd() * 0.01, f: 9 + Math.floor(rnd() * 14) });
+    const px = new Uint8Array(n * n * 4);
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const u = x / (n - 1) - 0.5, v = y / (n - 1) - 0.5;
+        const ang = Math.atan2(v, u);
+        let edge = 0.36;
+        for (let i = 0; i < lobes.length; i++) edge += lobes[i].r * 0.25 * Math.sin(ang * lobes[i].f + lobes[i].a);
+        const d = Math.sqrt(u * u + v * v) / Math.max(0.12, edge);
+        const body = d < 1 ? 0.45 + 0.1 * rnd() : 0;
+        const rim = Math.exp(-Math.pow((d - 0.93) / 0.06, 2));
+        const a = Math.min(1, body + 0.75 * rim * (d < 1.05 ? 1 : 0));
+        const p = (y * n + x) * 4;
+        px[p] = px[p + 1] = px[p + 2] = 255;
+        px[p + 3] = Math.round(a * 255);
+      }
+    }
+    const tex = new THREE.DataTexture(px, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.name = "act1_dye_stain";
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  // UV-reactive dye (fluorescein): invisible under room light, a yellow-green glow where the UV flashlight's
+  // cone reaches it in the dark. uniforms are shared by every dye material, so one setLight() drives them all.
+  // Raster only: the path tracer ignores ShaderMaterial, so give it an emissive standard twin if it must show.
+  function createUvDye(THREE) {
+    const uniforms = {
+      uPos: { value: new THREE.Vector3() },
+      uDir: { value: new THREE.Vector3(0, 0, -1) },
+      uOn: { value: 0 },
+      uCos: { value: Math.cos(0.36) },
+      uDark: { value: 0 }
+    };
+    let stain = null;
+
+    function material(opts) {
+      const o = opts || {};
+      if (!o.map && !stain) stain = createDyeStainTexture(THREE);
+      const map = o.map || stain;
+      const m = new THREE.ShaderMaterial({
+        name: "act1_uvdye",
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -4,
+        uniforms: Object.assign({ uMap: { value: map }, uGain: { value: typeof o.gain === "number" ? o.gain : 1 } }, uniforms),
+        vertexShader: "varying vec3 vW; varying vec2 vUv; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
+        fragmentShader: [
+          "uniform vec3 uPos; uniform vec3 uDir; uniform float uOn; uniform float uCos; uniform float uDark; uniform float uGain; uniform sampler2D uMap; varying vec3 vW; varying vec2 vUv;",
+          "void main(){",
+          "  vec3 L = vW - uPos; float d = length(L); float c = dot(L / max(d, 0.0001), uDir);",
+          "  float cone = smoothstep(uCos, uCos + 0.045, c) / (1.0 + d * d * 0.55);",
+          "  float g = texture2D(uMap, vUv).a * cone * uOn * uDark * uGain;",
+          "  gl_FragColor = vec4(vec3(0.62, 1.0, 0.12) * g * 2.6, g);",
+          "}"
+        ].join("\n")
+      });
+      m.userData.act1NoDim = true;
+      return m;
+    }
+
+    function setLight(s) {
+      if (typeof s.on === "number") uniforms.uOn.value = s.on;
+      if (typeof s.dark === "number") uniforms.uDark.value = s.dark;
+      if (typeof s.cosAngle === "number") uniforms.uCos.value = s.cosAngle;
+      if (s.position) uniforms.uPos.value.copy(s.position);
+      if (s.direction) uniforms.uDir.value.copy(s.direction);
+    }
+
+    function dispose() { if (stain) stain.dispose(); stain = null; }
+
+    return { uniforms: uniforms, material: material, setLight: setLight, dispose: dispose };
+  }
+
   return {
     COOLANT: COOLANT,
     createCoolantMaterial: createCoolantMaterial,
     createThinGlassMaterial: createThinGlassMaterial,
-    createBubbleMaterial: createBubbleMaterial
+    createBubbleMaterial: createBubbleMaterial,
+    createDyeStainTexture: createDyeStainTexture,
+    createUvDye: createUvDye
   };
 });
