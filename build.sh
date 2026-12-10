@@ -178,6 +178,7 @@ pathlib.Path("dist/epiphany_aa.js").write_text(out, encoding="utf-8")
 fi
 [ -f epiphany_lookdev.js ] && cp epiphany_lookdev.js dist/epiphany_lookdev.js
 [ -f epiphany_perf.js ] && cp epiphany_perf.js dist/epiphany_perf.js
+[ -f garage_lighting.js ] && cp garage_lighting.js dist/garage_lighting.js
 if [ -f pbr_textures_shaders.js ]; then
   PBR_ESBUILD="$(command -v esbuild || true)"
   [ -z "$PBR_ESBUILD" ] && [ -x "/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild" ] && PBR_ESBUILD="/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild"

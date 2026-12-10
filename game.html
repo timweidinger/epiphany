@@ -1977,6 +1977,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
 <!-- Self-Contained Local Three.js r187 + Loaders + Post-Processing + GPU Path Tracer -->
 <script src="vendor/three-bundle.js"></script>
+<script src="garage_lighting.js"></script>
 
 <!-- Inline Deterministic Simulation Engine -->
 <script>
@@ -3201,6 +3202,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   const eurekaLight = new THREE.PointLight(0x1a8832, 0.0, 1.8, 2.0);
   eurekaLight.position.set(-0.76, 1.24, -2.22);
   scene.add(eurekaLight);
+  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
 
   // ===================== Custom GLSL Volumetric Light Shafts & Atmospheric FX (Root Scene!) =====================
   const volumetricMats = [];
@@ -4735,7 +4737,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
               bmName.indexOf("slotted_steel") !== -1
             );
             lmMat.lightMap = garageLightMapTex;
-            lmMat.lightMapIntensity = isBenchOrShelf ? 1.05 : 1.28;
+            lmMat.lightMapIntensity = (isBenchOrShelf ? 1.05 : 1.28) * (garageLighting ? garageLighting.lightMapScale : 1.0);
             // Three.js shares vUv2 between aoMap and lightMap -> detach tiling aoMap so Cycles GI lightmap + COLOR_0 rule cleanly!
             lmMat.aoMap = null;
             lmMat.needsUpdate = true;
@@ -6164,6 +6166,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         renderer.toneMappingExposure = 1.06;
       }
     }
+    if (garageLighting) garageLighting.apply(isMorning);
   }
 
   let sleepRevealPending = false;
