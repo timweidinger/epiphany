@@ -22,6 +22,7 @@ import gw_common as gw  # noqa: E402
 import plant_common as pc  # noqa: E402
 import plant_entrance as pe  # noqa: E402
 import plant_lot as pl  # noqa: E402
+import plant_floor_kit as kit  # noqa: E402
 from mathutils import Euler, Vector  # noqa: E402
 
 OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "plant_floor.glb")
@@ -58,10 +59,33 @@ C = {
 RNG = np.random.default_rng(1017)
 
 
+def window_image(w=1024, h=256):
+    """Clerestory glass from inside: an overcast sky (soft cloud, a little bluer up high) through glass that is
+    dusty toward the sill and streaked by rain. u spans 11 m of wall, v the 2.2 m of glass; tiles in u."""
+    v = (np.arange(h, dtype=np.float32) + 0.5)[:, None] / h
+    cloud = gw.fbm((h, w), 6, 77, 4, periodic=True)
+    sky = 0.74 + 0.12 * v + 0.1 * (cloud - 0.5)
+    col = np.stack([sky * 0.97, sky * 0.99, sky * 1.03], axis=-1)
+    dust = 0.3 * np.clip(1.0 - v * 2.6, 0, 1) + 0.12 * gw.fbm((h, w), 30, 78, 3, periodic=True)
+    streak = np.repeat(gw.fbm((8, w), 160, 79, 2, periodic=True)[:1], h, axis=0)
+    dust = dust + 0.18 * np.clip((streak - 0.55) * 4.0, 0, 1) * (1.0 - v)
+    col = col * (1.0 - np.clip(dust, 0, 0.6))[:, :, None] * np.array([1.0, 0.97, 0.92], dtype=np.float32)
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    rgba[:, :, :3] = np.clip(col, 0, 1)
+    return rgba
+
+
 def build_materials():
     m = pe.build_materials()
     m["concrete"] = gw.ph_material("pf_concrete", "concrete_floor_worn_001", 1024, vertex_color=True, tile_m=3.0)
-    m["window"] = gw.pbr_material("pf_window", base=(0.55, 0.6, 0.62), roughness=0.15, emission=(0.82, 0.88, 0.95), emission_strength=1.0)
+    win = gw.np_image("pf_window_color", window_image())
+    m["window"] = gw.pbr_material("pf_window", color=win, roughness=0.15, emission=(1.0, 1.0, 1.0), emission_strength=1.0, double_sided=True)
+    nt = m["window"].node_tree
+    tex = next(n for n in nt.nodes if n.type == "TEX_IMAGE")
+    nt.links.new(tex.outputs["Color"], next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED").inputs["Emission Color"])
+    m["press"] = kit.chipped_paint("pf_press_paint", (0.25, 0.34, 0.42), seed=41)
+    m["guardy"] = kit.chipped_paint("pf_guard_paint", (0.85, 0.64, 0.09), seed=43, coverage=0.975)
+    m["die"] = kit.chipped_paint("pf_die_paint", (0.52, 0.2, 0.14), seed=47, coverage=0.97, oil=0.6)
     m["highbay"] = gw.pbr_material("pf_highbay_lens", base=(0.95, 0.93, 0.88), roughness=0.3, emission=(1.0, 0.95, 0.86), emission_strength=6.0)
     for k, col in (("red", (1.0, 0.08, 0.05)), ("yellow", (1.0, 0.7, 0.05)), ("green", (0.1, 1.0, 0.25))):
         m["andon_" + k] = gw.pbr_material("pf_andon_" + k, base=tuple(c * 0.6 for c in col), roughness=0.3, emission=col, emission_strength=4.0)
@@ -145,11 +169,16 @@ def build_shell(m, root):
     pc.tint(ln, C["liner"], grime=lambda q: 1.0 - 0.18 * np.clip((q[:, 1] - 7.0) / 2.0, 0, 1))
 
     def windows(bm):
+        uv = bm.loops.layers.uv.verify()
         for x, sgn in ((BX0, -1), (BX1, 1)):
             for zc in win_bays:
                 for k in range(4):
                     za = zc + 2.0 - k * 1.0
-                    box(bm, x + sgn * 0.01, x + sgn * 0.02, WIN_Y[0], WIN_Y[1], za - 0.97, za - 0.03)
+                    xx = x + sgn * 0.015
+                    f = pc.bm_quad(bm, (xx, WIN_Y[0], za - 0.03), (xx, WIN_Y[0], za - 0.97), (xx, WIN_Y[1], za - 0.97), (xx, WIN_Y[1], za - 0.03))
+                    for lp in f.loops:
+                        co = lp.vert.co
+                        lp[uv].uv = (-co.y / 11.0, (co.z - WIN_Y[0]) / (WIN_Y[1] - WIN_Y[0]))
 
     pc.bm_obj("plant_floor_windows", windows, [m["window"]], parent=root, smooth_angle=None)
 
@@ -255,11 +284,9 @@ def build_markings(m, root):
 def build_line(m, root):
     z = LINE_Z
 
-    def coil(bm):
-        gw.bm_lathe(bm, (-21.5, 0.95, z), (0, 0, 1), [(0.32, -0.32), (0.78, -0.32), (0.78, 0.32), (0.32, 0.32), (0.32, -0.32)], segs=40)
-
-    cl = pc.bm_obj("plant_floor_coil", coil, [m["paint"]], parent=root, smooth_angle=40)
-    pc.tint(cl, C["coil"])
+    cl = pc.bm_obj("plant_floor_coil", lambda bm: kit.coil(bm, -21.5, 0.95, z, 0.32, 0.78, 0.64), [m["steel"], m["steel"]], parent=root,
+                   smooth_angle=40)
+    kit.tint_mats(cl, [(0.6, 0.61, 0.62), (0.22, 0.24, 0.27)])
 
     def cradle(bm):
         box(bm, -22.6, -20.4, 0.0, 0.28, z - 0.6, z + 0.6)
@@ -273,49 +300,39 @@ def build_line(m, root):
     pc.tint(cr, C["press"])
 
     def strip(bm):
-        box(bm, -21.0, -18.4, 1.0, 1.006, z - 0.3, z + 0.3)
+        for (a, b) in (((-21.5, 1.734), (-18.4, 1.2)),):
+            for flip in (False, True):
+                q = [(a[0], a[1], z - 0.3), (b[0], b[1], z - 0.3), (b[0], b[1], z + 0.3), (a[0], a[1], z + 0.3)]
+                pc.bm_quad(bm, *(q[::-1] if flip else q))
         box(bm, -16.6, PRESS_X[0] - 1.0, 1.05, 1.056, z - 0.3, z + 0.3)
 
     sp = pc.bm_obj("plant_floor_strip", strip, [m["steel"]], parent=root, smooth_angle=None)
     pc.tint(sp, (0.75, 0.76, 0.77))
 
+    frame_mats = [m["press"], m["steel"], m["plastic"], m["guardy"], m["led_green"], m["lcd"], m["plastic"]]
     for k, px in enumerate(PRESS_X, start=1):
-        def frame(bm, px=px):
-            box(bm, px - 1.55, px + 1.55, 0.0, 1.0, z - 1.25, z + 1.25)                 # bed
-            for dx in (-1.25, 1.25):
-                box(bm, px + dx - 0.3, px + dx + 0.3, 1.0, 5.6, z - 1.15, z + 1.15)     # uprights
-            box(bm, px - 1.6, px + 1.6, 5.6, 7.1, z - 1.3, z + 1.3)                     # crown
-            gw.bm_cyl(bm, (px + 0.9, 7.6, z - 0.9), (px + 0.9, 7.6, z - 0.55), 0.85, segs=28)   # flywheel
-            box(bm, px - 1.0, px + 0.2, 7.1, 7.8, z - 0.6, z + 0.6)                     # motor and drive
-            box(bm, px - 1.2, px + 1.2, 1.0, 1.12, z - 1.0, z + 1.0)                    # bolster
-            # Ladder and walkway rail on the crown.
-            for dz in (-0.2, 0.2):
-                gw.bm_cyl(bm, (px + 1.62, 1.0, z + 1.2 + dz), (px + 1.62, 7.1, z + 1.2 + dz), 0.02, segs=6)
-            y = 1.3
-            while y < 7.0:
-                gw.bm_cyl(bm, (px + 1.62, y, z + 1.0), (px + 1.62, y, z + 1.4), 0.015, segs=6)
-                y += 0.3
-
-        f = pc.bm_obj(f"plant_floor_press_{k}", frame, [m["paint"]], parent=root, smooth_angle=None)
-        pc.tint(f, C["press"], grime=lambda q: 1.0 - 0.25 * np.clip(1.0 - q[:, 1] / 1.2, 0, 1))
-
-        def ram(bm, px=px):
-            box(bm, px - 0.95, px + 0.95, 3.0, 4.0, z - 0.85, z + 0.85)                 # slide
-            box(bm, px - 0.8, px + 0.8, 2.5, 3.0, z - 0.7, z + 0.7)                     # upper die
-            for dx in (-0.6, 0.6):
-                box(bm, px + dx - 0.06, px + dx + 0.06, 2.75, 2.85, z + 0.7, z + 0.78)  # lifting lugs
-
-        r = pc.bm_obj(f"plant_floor_press_{k}_ram", ram, [m["paint"]], parent=root, smooth_angle=None)
-        pc.tint(r, (0.42, 0.44, 0.46))
-
-        def lower_die(bm, px=px):
-            box(bm, px - 0.8, px + 0.8, 1.12, 1.55, z - 0.7, z + 0.7)
-
-        ld = pc.bm_obj(f"plant_floor_press_{k}_die", lower_die, [m["paint"]], parent=root, smooth_angle=None)
-        pc.tint(ld, (0.38, 0.4, 0.42))
-        plate = pc.text_object(f"plant_floor_press_{k}_plate", f"KRAMER-VOSS  400 T   No. {k}", 0.09, m["plastic"], (px, 6.35, z + 1.305),
-                               (1, 0, 0), (0, 1, 0), depth=0.002, parent=root, max_width=2.6)
-        pc.tint(plate, C["white"])
+        f = pc.bm_obj(f"plant_floor_press_{k}", lambda bm, px=px: kit.press_frame(bm, px, z), frame_mats, parent=root, smooth_angle=30)
+        kit.tint_mats(f, kit.FRAME_TINT, grime=lambda q: 1.0 - 0.3 * np.clip(1.0 - q[:, 1] / 1.1, 0, 1))
+        r = pc.bm_obj(f"plant_floor_press_{k}_ram", lambda bm, px=px: kit.press_ram(bm, px, z), [m["press"]], parent=root, smooth_angle=None)
+        pc.tint(r, (0.9, 0.9, 0.9))
+        for suffix, fn, mat, col in (("_ram_steel", kit.press_ram_steel, m["steel"], (0.5, 0.51, 0.52)), ("_ram_die", kit.press_ram_die, m["die"], (1, 1, 1))):
+            o = pc.bm_obj(f"plant_floor_press_{k}{suffix}", lambda bm, px=px, fn=fn: fn(bm, px, z), [mat], parent=root, smooth_angle=30)
+            pc.tint(o, col)
+            reparent(o, r)
+        ld = pc.bm_obj(f"plant_floor_press_{k}_die", lambda bm, px=px: kit.press_die(bm, px, z), [m["die"]], parent=root, smooth_angle=None)
+        pc.tint(ld, (1, 1, 1))
+        ds = pc.bm_obj(f"plant_floor_press_{k}_die_steel", lambda bm, px=px: kit.press_die_steel(bm, px, z), [m["steel"], m["paint"]], parent=root,
+                       smooth_angle=30)
+        kit.tint_mats(ds, [(0.5, 0.51, 0.52), pc.hexc("#a8261c")])
+        brand = pc.text_object(f"plant_floor_press_{k}_brand", "KRAMER-VOSS", 0.24, m["plastic"], (px, 6.3, z + 1.305), (1, 0, 0), (0, 1, 0),
+                               depth=0.006, parent=root, max_width=2.9)
+        pc.tint(brand, (0.78, 0.76, 0.68))
+        plate = pc.text_object(f"plant_floor_press_{k}_plate", f"400 TON     No. {k}", 0.085, m["plastic"], (px, 5.92, z + 1.305), (1, 0, 0), (0, 1, 0),
+                               depth=0.002, parent=root, max_width=2.6)
+        pc.tint(plate, (0.78, 0.76, 0.68))
+        tag = pc.text_object(f"plant_floor_press_{k}_die_tag", f"DIE 31-{k}07   SH 18.250", 0.02, m["plastic"], (px, 1.36, z + 0.552), (1, 0, 0),
+                             (0, 1, 0), depth=0.0, parent=root)
+        pc.tint(tag, (0.85, 0.85, 0.82))
 
     # Transfers between presses, and the out-conveyor to the station.
     def conveyors(bm):
@@ -347,9 +364,6 @@ def build_line(m, root):
         while x <= 13.6:
             box(bm, x - 0.03, x + 0.03, 0.0, 2.2, z - 2.43, z - 2.37)
             x += 1.5
-        for px in PRESS_X:
-            for dx in (-1.05, 1.05):
-                box(bm, px + dx - 0.04, px + dx + 0.04, 0.6, 2.2, z + 1.36, z + 1.44)
 
     gp = pc.bm_obj("plant_floor_guard_posts", guard_posts, [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(gp, C["guard"])
@@ -443,12 +457,50 @@ def build_storage(m, root):
     b = pc.bm_obj("plant_floor_bins", bins, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(b, np.array([pc.hexc("#2b5a8f"), pc.hexc("#6b6f73"), pc.hexc("#7a5a2e")])[(np.arange(len(b.data.vertices)) // 16) % 3])
 
-    def hopper(bm):
-        x = PRESS_X[2]
-        box(bm, x - 0.7, x + 0.7, 0.0, 0.9, LINE_Z - 2.2, LINE_Z - 1.4)
+    # Behind each press: a chute from the die area down into a scrap tub on skids.
+    def scrap_tubs(bm):
+        for px in PRESS_X:
+            x0, x1, z0, z1 = px - 1.2, px - 0.1, LINE_Z - 2.25, LINE_Z - 1.5
+            kit.B(bm, x0 + 0.05, x0 + 0.15, 0.0, 0.1, z0, z1)
+            kit.B(bm, x1 - 0.15, x1 - 0.05, 0.0, 0.1, z0, z1)
+            kit.B(bm, x0, x1, 0.1, 0.13, z0, z1)
+            for (a, b, c, d) in ((x0, x1, z0, z0 + 0.03), (x0, x1, z1 - 0.03, z1), (x0, x0 + 0.03, z0, z1), (x1 - 0.03, x1, z0, z1)):
+                kit.B(bm, a, b, 0.13, 0.7, c, d)
+            kit.B(bm, x0 - 0.04, x1 + 0.04, 0.66, 0.72, z1 - 0.02, z1 + 0.02)
 
-    h = pc.bm_obj("plant_floor_scrap_hopper", hopper, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(h, pc.hexc("#3a3f3a"))
+    h = pc.bm_obj("plant_floor_scrap_tubs", scrap_tubs, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(h, pc.hexc("#3d4240"), grime=lambda q: 0.75 + 0.25 * np.clip(q[:, 1] / 0.7, 0, 1))
+
+    def chutes(bm):
+        for px in PRESS_X:
+            a, b = (1.06, LINE_Z - 1.0), (0.78, LINE_Z - 1.75)
+            x0, x1 = px - 0.9, px - 0.4
+            for flip in (False, True):
+                q = [(x0, a[0], a[1]), (x1, a[0], a[1]), (x1, b[0], b[1]), (x0, b[0], b[1])]
+                pc.bm_quad(bm, *(q[::-1] if flip else q))
+                for xs in (x0, x1):
+                    q = [(xs, a[0], a[1]), (xs, b[0], b[1]), (xs, b[0] + 0.12, b[1]), (xs, a[0] + 0.12, a[1])]
+                    pc.bm_quad(bm, *(q[::-1] if flip else q))
+
+    ch = pc.bm_obj("plant_floor_scrap_chutes", chutes, [m["steel"]], parent=root, smooth_angle=None)
+    pc.tint(ch, (0.42, 0.42, 0.41))
+
+    # Spare coils on wooden saddles and banded blank stacks on pallets, north of the coil end of the line.
+    def spare_coils(bm):
+        for (x, w) in ((-22.6, 0.64), (-20.6, 0.5)):
+            kit.coil(bm, x, 0.83, LINE_Z - 5.2, 0.32, 0.78, w, axis="x")
+            for dz in (-0.45, 0.45):
+                kit.B(bm, x - w / 2 - 0.05, x + w / 2 + 0.05, 0.0, 0.16, LINE_Z - 5.2 + dz - 0.12, LINE_Z - 5.2 + dz + 0.12, mat=2)
+
+    sc = pc.bm_obj("plant_floor_spare_coils", spare_coils, [m["steel"], m["steel"], m["paint"]], parent=root, smooth_angle=40)
+    kit.tint_mats(sc, [(0.58, 0.59, 0.6), (0.2, 0.22, 0.25), pc.hexc("#8a6a44")])
+
+    def blanks(bm):
+        for (x, n, yaw) in ((-16.8, 240, 0.0), (-15.4, 180, 0.04), (-14.0, 260, -0.03)):
+            kit.blank_stack(bm, x, LINE_Z - 5.4, n, yaw=yaw)
+
+    bk = pc.bm_obj("plant_floor_blanks", blanks, [m["steel"], m["steel"], m["paint"]], parent=root, smooth_angle=None)
+    kit.tint_mats(bk, [(0.62, 0.63, 0.64), (0.2, 0.22, 0.25), pc.hexc("#8a6a44")])
 
 
 # ---------------------------------------------------------------------------
@@ -569,17 +621,11 @@ def build_details(m, root):
 
     def hardware(bm):
         for px in PRESS_X:
-            # Gibs down the uprights' inner faces, the overload pump on the crown with its hoses, the drip pan.
-            for dx in (-0.95, 0.95):
-                box(bm, px + dx - 0.04 * np.sign(dx), px + dx, 1.2, 5.5, z - 0.5, z + 0.5)
-            box(bm, px + 0.4, px + 1.3, 7.1, 7.7, z + 0.2, z + 1.0)
+            # The hydraulic overload pump on the crown's rear with its hoses down the back, the drip pan.
+            box(bm, px - 1.35, px - 0.45, 7.1, 7.55, z - 1.15, z - 0.65)
             for k in range(3):
-                gw.bm_tube(bm, gw.sag_curve((px + 0.5 + k * 0.3, 7.15, z + 1.0), (px + 1.0 + k * 0.1, 5.4, z + 1.32), 0.3, n=8), 0.018, segs=6)
+                gw.bm_tube(bm, gw.sag_curve((px - 1.2 + k * 0.3, 7.15, z - 1.15), (px - 1.0 + k * 0.1, 5.4, z - 1.32), 0.3, n=8), 0.018, segs=6)
             box(bm, px - 1.7, px + 1.7, 0.0, 0.05, z - 1.4, z + 1.4)
-            # Control cabinet behind the press, conduit up to the crown.
-            box(bm, px - 0.5, px + 0.5, 0.0, 1.9, z - 2.25, z - 1.85)
-            gw.bm_cyl(bm, (px + 0.35, 1.9, z - 2.05), (px + 0.35, 5.8, z - 2.05), 0.02, segs=6)
-            gw.bm_cyl(bm, (px + 0.35, 5.8, z - 2.05), (px + 0.35, 5.8, z - 1.3), 0.02, segs=6)
             # Two-hand control station on its pedestal at the operator's side.
             gw.bm_cyl(bm, (px - 0.55, 0.0, z + 2.05), (px - 0.55, 0.95, z + 2.05), 0.04, segs=8)
             gw.bm_cyl(bm, (px - 0.55, 0.0, z + 2.05), (px - 0.55, 0.02, z + 2.05), 0.22, segs=14)
@@ -589,6 +635,11 @@ def build_details(m, root):
     v = pc.world_verts(hw)
     gray, blue = np.array(pc.hexc("#6d7275")), np.array(C["press"])
     pc.tint(hw, np.where(((v[:, 1] > 6.9) | (v[:, 1] < 0.06))[:, None], gray[None, :], blue[None, :]))
+
+    cab = pc.bm_obj("plant_floor_press_cabinets", lambda bm: [kit.press_cabinet(bm, px, z) for px in PRESS_X],
+                    [m["paint"], m["steel"], m["plastic"], m["paint"], m["paint"]], parent=root, smooth_angle=30)
+    kit.tint_mats(cab, [pc.hexc("#8f938d"), (0.5, 0.51, 0.52), (0.08, 0.08, 0.09), pc.hexc("#c8271e"), pc.hexc("#e2b51c")],
+                  grime=lambda q: pc.ground_dirt(q, height=0.6, strength=0.3))
 
     # Two green palm buttons and the red emergency stop between them.
     def palms(bm):
@@ -608,7 +659,7 @@ def build_details(m, root):
 
     # Danger signs on the uprights, hearing protection on the columns facing the line.
     for k, px in enumerate(PRESS_X):
-        pe.sign_plate(m, f"plant_floor_press_{k + 1}_danger", (px + 1.25, 2.0, z + 1.16), (0.0, 1.0), 0.42, 0.3, pe.C["white"],
+        pe.sign_plate(m, f"plant_floor_press_{k + 1}_danger", (px + 1.28, 3.0, z + 1.16), (0.0, 1.0), 0.42, 0.3, pe.C["white"],
                       ["DANGER", "KEEP HANDS", "OUT OF DIE"], pe.C["red"], root, sizes=[0.06, 0.035, 0.035])
     for x in (-13.0, 0.0, 13.0):
         pe.sign_plate(m, f"plant_floor_hearing_{int(x + 13)}", (x, 2.2, -26.0 - 0.19), (0.0, -1.0), 0.45, 0.35, pe.C["blue"],
@@ -632,9 +683,19 @@ def build_details(m, root):
                 h = 0.17 + 0.62 * (j / 90.0) + rng.normal(0, 0.03)
                 c = (21.7 + rng.uniform(-0.33, 0.33), min(h, 0.8 - 0.05 * abs(rng.normal())), tz + rng.uniform(-0.48, 0.48))
                 bracket(bm, c, tuple(rng.uniform(0, 6.28, 3)))
-        for j in range(40):
-            c = (PRESS_X[2] + rng.uniform(-0.6, 0.6), 0.75 + rng.uniform(0, 0.14), z - 1.8 + rng.uniform(-0.3, 0.3))
-            gw.bm_box(bm, c, (rng.uniform(0.04, 0.2), 0.003, rng.uniform(0.03, 0.12)), rot=Euler(tuple(rng.uniform(0, 6.28, 3))).to_matrix(), uv_scale=1.0)
+        for px in PRESS_X:
+            for j in range(40):
+                c = (px - 0.65 + rng.uniform(-0.45, 0.45), 0.2 + 0.3 * (j / 40.0) + rng.uniform(0, 0.08), z - 1.88 + rng.uniform(-0.28, 0.28))
+                gw.bm_box(bm, c, (rng.uniform(0.04, 0.2), 0.003, rng.uniform(0.03, 0.12)), rot=Euler(tuple(rng.uniform(0, 6.28, 3))).to_matrix(),
+                          uv_scale=1.0)
+        # On the transfers: flat blanks after press 1, then the bracket taking shape.
+        for i, (a, b) in enumerate(zip(PRESS_X[:-1], PRESS_X[1:])):
+            for x in np.arange(a + 2.0, b - 1.7, 0.85):
+                if i == 0:
+                    gw.bm_box(bm, (x, 0.872, z + rng.uniform(-0.05, 0.05)), (0.16, 0.003, 0.17), rot=Euler((0, 0, rng.uniform(-0.1, 0.1))).to_matrix(),
+                              uv_scale=1.0)
+                else:
+                    bracket(bm, (x, 0.8715, z + rng.uniform(-0.05, 0.05)), (0.0, 0.0, rng.uniform(-0.1, 0.1)))
 
     pt = pc.bm_obj("plant_floor_finished_parts", parts, [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(pt, (0.52, 0.54, 0.56))
@@ -747,7 +808,7 @@ def write_contract():
                           "plant_floor_strip", "plant_floor_envelope", "plant_floor_office_lid", "plant_floor_oil_stains", "plant_floor_finished_parts",
                           "plant_floor_press_buttons", "plant_floor_press_estops", "plant_floor_office_papers", "plant_floor_office_wall_things", "plant_floor_office_clock_face",
                           "plant_floor_office_clock_hands",
-                          "plant_floor_line_sign_board"]
+                          "plant_floor_line_sign_board", "plant_floor_scrap_chutes"]
                          # Door pivots (their leaves report the pivot's name): the runtime blocks doorways with the doors'
                          # dynamic boxes.
                          + ["plant_floor_office_door", "plant_floor_entrance_door_l", "plant_floor_entrance_door_r"],
@@ -758,7 +819,8 @@ def write_contract():
             ],
             "footprints": ["plant_floor_walls", "plant_floor_columns", "plant_floor_coil", "plant_floor_coil_cradle", "plant_floor_press_1",
                            "plant_floor_press_2", "plant_floor_press_3", "plant_floor_press_4", "plant_floor_out_conveyor", "plant_floor_guard_posts",
-                           "plant_floor_tub", "plant_floor_andon_post", "plant_floor_dies", "plant_floor_bins", "plant_floor_scrap_hopper",
+                           "plant_floor_tub", "plant_floor_andon_post", "plant_floor_dies", "plant_floor_bins", "plant_floor_scrap_tubs",
+                           "plant_floor_press_cabinets", "plant_floor_spare_coils", "plant_floor_blanks",
                            "plant_floor_office_walls", "plant_floor_office_desk", "plant_floor_press_hardware", "plant_floor_full_tubs",
                            "plant_floor_bay_gear"],
         },
