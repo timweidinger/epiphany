@@ -223,12 +223,12 @@
   "v_eureka": {
     "file": "v_eureka.mp3",
     "kind": "voice",
-    "durationSec": 12.15,
+    "durationSec": 7.7,
     "lufs": -16.1,
     "truePeakDbtp": -2.4,
-    "bytes": 146747,
+    "bytes": 93144,
     "voice": "narrator",
-    "text": "Eighty-two degrees. The wax strokes clean, the bypass seals shut, and cold-start fuel loss drops thirteen percent on the first run. It works. It actually works."
+    "text": "Eighty-two degrees. The wax strokes clean, the bypass seals shut. It works. It actually works."
   },
   "v_ship": {
     "file": "v_ship.mp3",

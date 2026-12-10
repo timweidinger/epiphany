@@ -1364,6 +1364,7 @@ body.actsLocked #titleScreen .brandPill,
 body.actsLocked #titleScreen .titleMetaGrid { display: none !important; }
 /* Act 1 title shows the real garage (live 3D) behind the text; plain dark until the garage has loaded. */
 body.actsLocked #titleScreen { background: linear-gradient(90deg, rgba(8, 11, 16, 0.86) 0%, rgba(8, 11, 16, 0.35) 55%, rgba(8, 11, 16, 0.12) 100%); }
+body.actsLocked #titleScreen .titleLead { text-wrap: balance; }
 body.actsLocked #titleScreen::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #080b10; pointer-events: none; transition: opacity 1.4s ease; }
 body.actsLocked.garageReady #titleScreen::before { opacity: 0; }
 /* Act 1 bench: subtitles sit just under the bench bar so the tray rows stay visible. */
@@ -2044,6 +2045,10 @@ window.EPI_BOOT = (function () {
     const PHONE_GAP_S = 0.3;
     const NARRATOR_FADE_S = 0.4;
     const HINT_STALE_S = 8;
+    // A waiting narrator line belongs to the moment it was queued in: it is dropped after
+    // 6 s of game time, or as soon as the story moves on (storyProbe's value changes).
+    const LINE_MAX_WAIT_S = 6;
+    let storyProbe = function () { return ""; };
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -2304,7 +2309,8 @@ window.EPI_BOOT = (function () {
       let quietSince = null;
       voiceTicker = GameTime.every(0.1, function () {
         const now = GameTime.now();
-        if (pendingHint && now > pendingHint.until) pendingHint = null;
+        if (pendingHint && (now > pendingHint.until || !stillCurrent(pendingHint))) pendingHint = null;
+        if (pendingLine && (now - pendingLine.queuedAt > pendingLine.maxWaitS || !stillCurrent(pendingLine))) pendingLine = null;
         if (!pendingLine && !pendingHint && !pendingPhone) { GameTime.cancel(voiceTicker); voiceTicker = null; return; }
         if (lineBusy()) { quietSince = null; return; }
         if (quietSince === null) quietSince = now;
@@ -2376,10 +2382,22 @@ window.EPI_BOOT = (function () {
     // Narrator lines never cut a line off: a new one waits for the current line to end,
     // and only the newest waiting one is kept. A phone line clears any waiting narrator
     // line or hint; it is interrupted only by stopVoice (hang-up).
-    function playVoice(key, speaker, text) {
+    function stillCurrent(item) {
+      return item.valid ? !!item.valid() : storyProbe() === item.story;
+    }
+
+    // opts.maxWaitS lengthens the 6 s wait for a line chained on purpose (v_intro_2);
+    // opts.valid() replaces the story check for callers with their own story steps.
+    function playVoice(key, speaker, text, opts) {
       if (speaker === "Narrator") {
         if (lineBusy() || pendingLine || pendingPhone) {
-          pendingLine = { key: key, speaker: speaker, text: text };
+          pendingLine = {
+            key: key, speaker: speaker, text: text,
+            queuedAt: GameTime.now(),
+            maxWaitS: (opts && opts.maxWaitS) || LINE_MAX_WAIT_S,
+            story: storyProbe(),
+            valid: opts && opts.valid
+          };
           armVoiceTicker();
           return;
         }
@@ -2400,7 +2418,7 @@ window.EPI_BOOT = (function () {
     // the newest, drops itself after 8 s of waiting. opts.onPlay runs when it starts, so
     // the caller can record it once per save.
     function playHint(key, text, opts) {
-      pendingHint = { key: key, text: text, onPlay: opts && opts.onPlay, until: GameTime.now() + HINT_STALE_S };
+      pendingHint = { key: key, text: text, onPlay: opts && opts.onPlay, until: GameTime.now() + HINT_STALE_S, story: storyProbe(), valid: opts && opts.valid };
       armVoiceTicker();
     }
 
@@ -2434,6 +2452,24 @@ window.EPI_BOOT = (function () {
       });
       return false;
     }
+
+    // Drops everything waiting (lines, hints, a call, a thought) when the story jumps:
+    // sleep, the end of the act, a scene change. With fade, the line playing now fades out too.
+    function clearVoiceQueue(fade) {
+      pendingLine = null;
+      pendingHint = null;
+      pendingPhone = null;
+      cancelPendingThought();
+      if (fade && voiceSource && voiceSource.gain && ctx) {
+        const h = voiceSource;
+        const t0 = ctx.currentTime;
+        h.gain.gain.setValueAtTime(h.gain.gain.value, t0);
+        h.gain.gain.linearRampToValueAtTime(0.0001, t0 + NARRATOR_FADE_S);
+        try { h.src.stop(t0 + NARRATOR_FADE_S + 0.02); } catch (_) {}
+      }
+    }
+
+    function setStoryProbe(fn) { storyProbe = fn; }
 
     function stopVoice() {
       cancelPendingThought();
@@ -2493,11 +2529,12 @@ window.EPI_BOOT = (function () {
       };
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, playThought, playHint, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
+    return { playSfx, playMusic, playAmbience, playVoice, playThought, playHint, isVoicePlaying, clearVoiceQueue, setStoryProbe, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
   // ===================== State, Cross-Act Persistence & Career Milestones =====================
   let state = SIM.createInitialState();
+  AudioMgr.setStoryProbe(function () { return state.phase + "|" + state.day; });
   let storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
   let pendingRestoredFactoryState = null;
   let depotLotActive = false;
@@ -7143,6 +7180,7 @@ window.EPI_BOOT = (function () {
 
   let sleepRevealPending = false;
   function triggerSleep(instant) {
+    AudioMgr.clearVoiceQueue(true);
     if (sleepRevealPending) return;
     const res = SIM.sleepAndWake(state);
     if (!res.ok) {
@@ -7268,6 +7306,7 @@ window.EPI_BOOT = (function () {
     saveState();
     if (res.act1Complete) {
       const ending = WORLD.getAct1Summary(state);
+      AudioMgr.clearVoiceQueue(false);
       AudioMgr.playVoice("v_act1_end", "Narrator", ending.closingLine);
       showAct1Ending();
       setCameraMode("fp");
@@ -7991,6 +8030,7 @@ window.EPI_BOOT = (function () {
       try { document.exitPointerLock(); } catch (_) {}
     }
     depotLotActive = true;
+    AudioMgr.clearVoiceQueue(true);
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     depotLot.mount();
@@ -8079,6 +8119,7 @@ window.EPI_BOOT = (function () {
       try { document.exitPointerLock(); } catch (_) {}
     }
     pitchRoomActive = true;
+    AudioMgr.clearVoiceQueue(true);
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     pitchRoom.mount(optionalInvestorId || null);
@@ -8153,6 +8194,7 @@ window.EPI_BOOT = (function () {
     const banner = document.getElementById("act2PilotBanner");
     if (banner) banner.classList.add("hidden");
     factoryFloorActive = true;
+    AudioMgr.clearVoiceQueue(true);
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     const targetFactory = pendingRestoredFactoryState || null;
@@ -8317,7 +8359,7 @@ window.EPI_BOOT = (function () {
       GameTime.after(0.75, function () {
         if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
           AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
-          AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
+          AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.", { maxWaitS: 30 });
         }
       });
     });
@@ -8678,7 +8720,7 @@ window.EPI_BOOT = (function () {
           SPATIAL_AUDIO.playDynoValve({ phase: "eureka", tempC: state.dyno.tempC });
           SPATIAL_AUDIO.updateDynoState(state.dyno);
         }
-        AudioMgr.playVoice("v_eureka", "Narrator", "Eighty-two degrees. The wax strokes clean, the bypass seals shut, and cold-start fuel loss drops thirteen percent on the first run. It works. It actually works.");
+        AudioMgr.playVoice("v_eureka", "Narrator", "Eighty-two degrees. The wax strokes clean, the bypass seals shut. It works. It actually works.");
         saveState();
         updateHud();
       }
@@ -8829,10 +8871,10 @@ window.EPI_BOOT = (function () {
       }
     } else if (state.phase === "title") {
       if (ACTS_LOCKED) {
-        // Act 1 title: close on the bench under the lamp, with a drift of a few centimeters
-        camera.position.set(0.18 + Math.sin(elapsed * 0.12) * 0.03, 1.30 + Math.sin(elapsed * 0.09) * 0.012, -1.62);
-        camera.lookAt(0.42, 0.91, -2.20);
-        if (lookdevPipeline) lookdevPipeline.setFocus(0.75, 1.28);
+        // Act 1 title: the open engine bay of the leaking car, the bench lamp behind it; nothing of the invention in frame
+        camera.position.set(-0.55 + Math.sin(elapsed * 0.12) * 0.03, 1.48 + Math.sin(elapsed * 0.09) * 0.012, -0.20);
+        camera.lookAt(-2.15, 0.92, -1.30);
+        if (lookdevPipeline) lookdevPipeline.setFocus(1.75, 1.28);
       } else {
         // Gentle atmospheric orbit behind title screen
         camera.position.set(Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);

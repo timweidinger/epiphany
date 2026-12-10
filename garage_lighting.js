@@ -184,8 +184,10 @@
       mesh: mesh,
       setTime: function (isMorning) {
         mat.map = isMorning ? dayTex : nightTex;
-        // Daylight outside is far brighter than the room, so the view overexposes slightly, as in a photo.
-        mat.color.setScalar(isMorning ? 1.5 : 1.0);
+        // Daylight outside is far brighter than the room, so the view overexposes slightly, as in a photo. The
+        // photo was shot under a cool overcast sky; a warm low-sun tint matches it to the sunbeam in the room.
+        if (isMorning) mat.color.setRGB(2.0, 1.62, 1.12);
+        else mat.color.setScalar(1.0);
         mat.needsUpdate = true;
       }
     };
