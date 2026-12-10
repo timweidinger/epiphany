@@ -6260,14 +6260,15 @@ def _child(obj, parent, rot=None):
     return obj
 
 
-def _sheet_slab(bm, uvl, sx, sz, t, mat=0):
+def _sheet_slab(bm, uvl, sx, sz, t, mat=0, rect=(0.0, 0.0, 1.0, 1.0)):
     """A thin sheet (card, label) lying on y = 0..t, centered on x and z, its top face mapped 0..1 with the art's top
     edge toward -z; the other faces sample the art's blank corner."""
     xs, zs = (-sx / 2, sx / 2), (-sz / 2, sz / 2)
     vb = {(i, j): bm.verts.new(g2b(xs[i], 0.0, zs[j])) for i in (0, 1) for j in (0, 1)}
     vt = {(i, j): bm.verts.new(g2b(xs[i], t, zs[j])) for i in (0, 1) for j in (0, 1)}
-    blank = (0.015, 0.015)
-    faces = [([vt[0, 1], vt[1, 1], vt[1, 0], vt[0, 0]], [(0, 0), (1, 0), (1, 1), (0, 1)]),
+    u0, v0, u1, v1 = rect
+    blank = (u0 + 0.015 * (u1 - u0), v0 + 0.015 * (v1 - v0))
+    faces = [([vt[0, 1], vt[1, 1], vt[1, 0], vt[0, 0]], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]),
              ([vb[0, 0], vb[1, 0], vb[1, 1], vb[0, 1]], None)]
     for a, b in (((0, 0), (1, 0)), ((1, 0), (1, 1)), ((1, 1), (0, 1)), ((0, 1), (0, 0))):
         faces.append(([vb[a], vb[b], vt[b], vt[a]], None))
@@ -6294,6 +6295,68 @@ def _prism_with_holes(bm, loops, y0, y1, mat=0):
             j = (i + 1) % len(lp)
             bm.faces.new((vb[k + i], vb[k + j], vt[k + j], vt[k + i])).material_index = mat
         k += len(lp)
+
+
+def _sheet_mat(name, art, rough):
+    """A printed paper material from tools/label_art art (embedded as its WebP)."""
+    img = _load_label_art(art, embed_as=name + "_albedo")
+    orm = np.stack([np.ones((64, 64)), np.full((64, 64), rough), np.zeros((64, 64))], axis=-1).astype(np.float32)
+    return make_pbr_mat(name, img, orm, _height_to_normal(_fbm(64, [4, 12], 307), 0.3), normal_strength=0.1)
+
+
+def _moved(bm, start, rot=None, offset=(0.0, 0.0, 0.0)):
+    """Rotate (Blender 3x3) and then shift (glTF) the verts added to bm since index start."""
+    bm.verts.ensure_lookup_table()
+    off = Vector(g2b(*offset))
+    for v in bm.verts[start:]:
+        v.co = (rot @ v.co if rot is not None else v.co) + off
+
+
+def build_story_props(mats):
+    """Look-at props for epi-story: unopened bills on the bench's right end and the October calendar near the phone.
+    Both are top-level nodes that move with the bench group in garage_world.js."""
+    out = []
+    # Three #10 window envelopes, the power bill on top with its PAST DUE stamp, squared up loosely
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.verify()
+    for k, (dx, dz, yaw) in enumerate(((0.004, -0.003, 2.0), (-0.006, 0.004, -4.0), (0.0, 0.0, 0.0))):
+        start = len(bm.verts)
+        _sheet_slab(bm, uvl, 0.241, 0.105, 0.0011, rect=(0.0, 1.0 - (k + 1) / 3.0, 1.0, 1.0 - k / 3.0))
+        _moved(bm, start, _gltf_rot("Y", yaw), (dx, 0.0012 * (2 - k), dz))
+    bills = finish_obj("bench_bills", bm, [_sheet_mat("Mat_Bench_Bills", "bench_bills", 0.7)],
+                       loc_gltf=(1.135, 0.9002, -2.445), custom_uv=True, smooth_angle=None)
+    bills.rotation_euler = (0.0, 0.0, math.radians(-92.0))  # the stamped end toward the bench front
+    out.append(bills)
+    # Parts-store wall calendar on a nail, October up, on the bare brick left of the torque chart (it moves with the
+    # bench group, like the chart); the phone's other side has no room before the pegboard
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.verify()
+    _sheet_slab(bm, uvl, 0.20, 0.32, 0.003)
+    _moved(bm, 0, _gltf_rot("X", 90.0), (0.0, -0.16 - 0.006, 0.0))
+    bm_cyl(bm, (0.0, -0.006, 0.0), 0.0016, 0.0016, 0.012, axis="Z", segs=8, mat_idx=1)
+    out.append(finish_obj("wall_calendar", bm, [_sheet_mat("Mat_Wall_Calendar", "wall_calendar", 0.75), mats["dark_iron"]],
+                          loc_gltf=(-1.83, 1.795, -3.1165), custom_uv=True, smooth_angle=None))
+    return out
+
+
+def _family_photo_bm():
+    """A 5 x 7 snapshot in a dark wood frame with an easel back, standing and leaning back 12 degrees; origin at the
+    bottom front center. Materials: 0 frame, 1 photo, 2 backing."""
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.verify()
+    W, H, b, d = 0.201, 0.154, 0.018, 0.014
+    for cx, cy, sx, sy in ((0, b / 2, W, b), (0, H - b / 2, W, b), (-W / 2 + b / 2, H / 2, b, H - 2 * b), (W / 2 - b / 2, H / 2, b, H - 2 * b)):
+        bm_box(bm, (cx, cy, 0.0), (sx, sy, d), mat_idx=0)
+    uv_box_project(bm, scale=6.0)
+    start = len(bm.verts)
+    _sheet_slab(bm, uvl, W - 2 * b + 0.004, H - 2 * b + 0.004, 0.001, mat=1)
+    _moved(bm, start, _gltf_rot("X", 90.0), (0.0, H / 2, -0.002))
+    bm_box(bm, (0.0, H / 2, -d / 2 + 0.0015), (W - 0.004, H - 0.004, 0.003), mat_idx=2)
+    bm_box(bm, (0.0, H * 0.42, -0.045), (0.03, H * 0.80, 0.003), rot_euler_gltf=(math.radians(-24), 0, 0), mat_idx=2)
+    rot = _gltf_rot("X", -12.0)
+    for v in bm.verts:
+        v.co = rot @ v.co
+    return bm
 
 
 def build_ship_box(mats):
@@ -6689,6 +6752,13 @@ def build_garage_dressing(mats):
     stack = _join_objects_into("shelf_flat_cartons", cartons)
     stack.parent = objs[-1]
     stack.matrix_parent_inverse.identity()
+    # The family snapshot, standing at the front of shelf 2 (epi-story's look-at), its own node
+    photo = finish_obj("shelf_family_photo", _family_photo_bm(),
+                       [mats["timber"], _sheet_mat("Mat_Family_Photo", "family_photo", 0.32), mats["kraft"]],
+                       loc_gltf=(0.03, 0.9205, 0.15), custom_uv=True, smooth_angle=30.0)
+    photo.rotation_euler = (0.0, 0.0, math.radians(-6.0))
+    photo.parent = objs[-1]
+    photo.matrix_parent_inverse.identity()
 
     # 1B. Car-Bay Left-Wall Real Scanned Weathered Steel Shelving Unit (beside Open-Hood Sedan & Red Tool Chest!)
     objs.append(_build_slotted_shelving_unit("metal_shelving_bay", (-3.14, 0.0, -1.16), 90.0, mats, bay_variant=True))
@@ -8322,6 +8392,7 @@ def main():
     all_objs.extend(build_workbench_zone(mats))
     all_objs.append(build_parked_car(mats))
     all_objs.extend(build_garage_dressing(mats))
+    all_objs.extend(build_story_props(mats))
     bake_cycles_ao_maps_and_vcols(all_objs, mats)
     bake_cycles_gi_lightmap(all_objs, mats)
     # After the bakes: garage.py's own back wall stands 23 mm in front of garage_shell.glb's brick, where the
