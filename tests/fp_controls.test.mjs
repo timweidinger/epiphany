@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { createRequire } from "node:module";
-import { parseGlb, forEachPrimitive } from "../tools/build_collision.mjs";
+import { parseGlb, forEachPrimitive, collisionSources } from "../tools/build_collision.mjs";
 
 const require = createRequire(import.meta.url);
 const FP = require("../fp_controls.js");
 const collision = JSON.parse(fs.readFileSync(new URL("../assets/garage_collision.json", import.meta.url), "utf8"));
-const glb = fs.readFileSync(new URL("../assets/garage.glb", import.meta.url));
+const sources = collisionSources(new URL("..", import.meta.url).pathname);
 
 const T = FP.TUNING;
 const R = T.bodyRadius;
@@ -34,33 +34,38 @@ function walk(ctl, forward, right, seconds, fps, each) {
 // Yaw that faces the point (x, z) from (fromX, fromZ).
 function yawToward(fromX, fromZ, x, z) { return Math.atan2(-(x - fromX), -(z - fromZ)); }
 
-// XZ bounds of each top-level garage.glb object, read from the accessor bounds (no mesh decoding needed).
+// XZ bounds of each object in the collision sources, read from the accessor bounds (no mesh decoding needed).
 function glbFootprints() {
-  const { json } = parseGlb(glb);
   const out = {};
-  forEachPrimitive(json, function (name, m, prim) {
-    const acc = json.accessors[prim.attributes.POSITION];
-    const b = out[name] || (out[name] = [Infinity, Infinity, -Infinity, -Infinity]);
-    for (let i = 0; i < 8; i++) {
-      const x = i & 1 ? acc.max[0] : acc.min[0], y = i & 2 ? acc.max[1] : acc.min[1], z = i & 4 ? acc.max[2] : acc.min[2];
-      const wx = m[0] * x + m[4] * y + m[8] * z + m[12], wz = m[2] * x + m[6] * y + m[10] * z + m[14];
-      b[0] = Math.min(b[0], wx); b[1] = Math.min(b[1], wz); b[2] = Math.max(b[2], wx); b[3] = Math.max(b[3], wz);
-    }
-  });
+  for (const src of sources) {
+    const { json } = parseGlb(fs.readFileSync(src.file));
+    forEachPrimitive(json, function (name, m, prim) {
+      if (src.skip.has(name)) return;
+      const acc = json.accessors[prim.attributes.POSITION];
+      const b = out[name] || (out[name] = [Infinity, Infinity, -Infinity, -Infinity]);
+      for (let i = 0; i < 8; i++) {
+        const x = i & 1 ? acc.max[0] : acc.min[0], y = i & 2 ? acc.max[1] : acc.min[1], z = i & 4 ? acc.max[2] : acc.min[2];
+        const wx = m[0] * x + m[4] * y + m[8] * z + m[12], wz = m[2] * x + m[6] * y + m[10] * z + m[14];
+        b[0] = Math.min(b[0], wx); b[1] = Math.min(b[1], wz); b[2] = Math.max(b[2], wx); b[3] = Math.max(b[3], wz);
+      }
+    }, src.nameDepth);
+  }
   return out;
 }
 
-test("collision map was built from the current garage.glb", () => {
-  assert.equal(collision.sourceSha256, crypto.createHash("sha256").update(glb).digest("hex"),
-    "assets/garage_collision.json is stale: garage.glb changed. " + REGEN);
+test("collision map was built from the current garage GLBs", () => {
+  const current = sources.map(function (src) {
+    return { path: src.path, sha256: crypto.createHash("sha256").update(fs.readFileSync(src.file)).digest("hex") };
+  });
+  assert.deepEqual(collision.sources, current, "assets/garage_collision.json is stale: a garage GLB was added or changed. " + REGEN);
 });
 
-test("each collider matches its object in garage.glb", () => {
+test("each collider matches its object in the garage GLBs", () => {
   const { nav } = world();
   const real = glbFootprints();
   for (const name of ["workbench", "prop_car", "metal_shelving", "metal_shelving_bay", "red_tool_chest", "prop_house_door"]) {
     const stored = collision.footprints[name], box = real[name];
-    assert.ok(stored && box, name + " must exist in both the collision map and garage.glb. " + REGEN);
+    assert.ok(stored && box, name + " must exist in both the collision map and the garage GLBs. " + REGEN);
     for (let i = 0; i < 4; i++) {
       const inside = i < 2 ? stored[i] >= box[i] - 0.03 : stored[i] <= box[i] + 0.03;
       assert.ok(inside, name + " collider extends past its mesh bounds. " + REGEN);

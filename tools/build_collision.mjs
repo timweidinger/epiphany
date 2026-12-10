@@ -1,8 +1,10 @@
 // Builds assets/garage_collision.json: the 2D floor plan the first-person controller collides with, stored as
-// a distance field. It is derived from the triangles of assets/garage.glb, so it follows the model. Rerun after every garage.glb rebuild:
+// a distance field. It is derived from the triangles of assets/garage.glb and of every world GLB beside it (an
+// assets/*.json with "glb" and "supersedesInGarageGlb", such as garage_shell.json), minus the garage.glb nodes each
+// world GLB replaces, so it follows the models. Rerun after every rebuild of any of them:
 //   bash build.sh && node tools/build_collision.mjs
 // (build.sh fetches the three.js package whose Draco decoder this script uses.)
-// tests/fp_controls.test.mjs fails when the stored sha256 no longer matches garage.glb.
+// tests/fp_controls.test.mjs fails when the stored sources or their sha256 no longer match the GLBs.
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -60,17 +62,35 @@ function nodeLocalMatrix(n) {
   ];
 }
 
-// Calls visit(topLevelName, worldMatrix, primitive) for every mesh primitive in the default scene.
-export function forEachPrimitive(json, visit) {
+// Calls visit(objectName, worldMatrix, primitive) for every mesh primitive in the default scene. objectName is the
+// name of the primitive's ancestor at nameDepth (0: the top-level node; 1: its child, for GLBs wrapped in one root).
+export function forEachPrimitive(json, visit, nameDepth) {
   const IDENT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  const walk = function (idx, parent, topName) {
+  const walk = function (idx, parent, depth, objName) {
     const n = json.nodes[idx];
     const world = mat4Mul(parent, nodeLocalMatrix(n));
-    const name = topName || n.name || "";
+    const name = depth <= (nameDepth || 0) ? n.name || "" : objName;
     if (n.mesh !== undefined) json.meshes[n.mesh].primitives.forEach(function (p) { visit(name, world, p); });
-    (n.children || []).forEach(function (c) { walk(c, world, name); });
+    (n.children || []).forEach(function (c) { walk(c, world, depth + 1, name); });
   };
-  json.scenes[json.scene || 0].nodes.forEach(function (i) { walk(i, IDENT, ""); });
+  json.scenes[json.scene || 0].nodes.forEach(function (i) { walk(i, IDENT, 0, ""); });
+}
+
+// The GLBs the collision map is built from: garage.glb, then each world GLB that replaces some of its nodes.
+// Each source is { path (relative to the repo), file, nameDepth, skip: Set of object names left out }.
+export function collisionSources(repo) {
+  const assets = path.join(repo, "assets");
+  const garageSkip = new Set(SKIP_NODES);
+  const worlds = [];
+  fs.readdirSync(assets).filter(function (f) { return f.endsWith(".json"); }).sort().forEach(function (f) {
+    let spec;
+    try { spec = JSON.parse(fs.readFileSync(path.join(assets, f), "utf8")); } catch (e) { return; }
+    if (!spec || typeof spec.glb !== "string" || !Array.isArray(spec.supersedesInGarageGlb)) return;
+    if (!fs.existsSync(path.join(repo, spec.glb))) return;
+    spec.supersedesInGarageGlb.forEach(function (n) { garageSkip.add(n); });
+    worlds.push({ path: spec.glb, file: path.join(repo, spec.glb), nameDepth: 1, skip: new Set(SKIP_NODES) });
+  });
+  return [{ path: "assets/garage.glb", file: path.join(assets, "garage.glb"), nameDepth: 0, skip: garageSkip }].concat(worlds);
 }
 
 async function loadDraco() {
@@ -174,11 +194,9 @@ function packField(dist) {
   return Buffer.from(q).toString("base64");
 }
 
-export async function buildCollision(glbPath) {
-  const buf = fs.readFileSync(glbPath);
-  const { json, bin } = parseGlb(buf);
+export async function buildCollision(repo) {
   const draco = await loadDraco();
-  const manifest = JSON.parse(fs.readFileSync(path.join(path.dirname(glbPath), "garage_manifest.json"), "utf8"));
+  const manifest = JSON.parse(fs.readFileSync(path.join(repo, "assets/garage_manifest.json"), "utf8"));
   const bx = manifest.bounds.x, bz = manifest.bounds.z;
   const pad = 0.24;
   const x0 = bx[0] - pad, z0 = bz[0] - pad;
@@ -186,36 +204,40 @@ export async function buildCollision(glbPath) {
   const body = { cell: CELL, x0, z0, cols, rows, dist: new Float32Array(cols * rows).fill(MAX_DIST) };
   const head = { cell: CELL, x0, z0, cols, rows, dist: new Float32Array(cols * rows).fill(MAX_DIST) };
   const footprints = {};
-  forEachPrimitive(json, function (name, m, prim) {
-    if (SKIP_NODES.has(name)) return;
-    const { pos, idx } = decodePrimitive(draco, json, bin, prim);
-    const w = new Float32Array(pos.length);
-    for (let i = 0; i < pos.length; i += 3) {
-      const x = pos[i], y = pos[i + 1], z = pos[i + 2];
-      w[i] = m[0] * x + m[4] * y + m[8] * z + m[12];
-      w[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
-      w[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
-    }
-    const fp = NAMED_FOOTPRINTS.indexOf(name) !== -1 ? (footprints[name] || (footprints[name] = [Infinity, Infinity, -Infinity, -Infinity])) : null;
-    for (let t = 0; t < idx.length; t += 3) {
-      const tri = [];
-      for (let k = 0; k < 3; k++) { const v = idx[t + k] * 3; tri.push(w[v], w[v + 1], w[v + 2]); }
-      let poly = clipY(tri, BAND_MIN_Y, 1);
-      if (poly.length >= 9) poly = clipY(poly, BAND_MAX_Y, -1);
-      if (poly.length < 9) continue;
-      stampPoly(body, poly);
-      if (fp) for (let k = 0; k < poly.length; k += 3) {
-        fp[0] = Math.min(fp[0], poly[k]); fp[1] = Math.min(fp[1], poly[k + 2]);
-        fp[2] = Math.max(fp[2], poly[k]); fp[3] = Math.max(fp[3], poly[k + 2]);
+  const sources = collisionSources(repo).map(function (src) {
+    const buf = fs.readFileSync(src.file);
+    const { json, bin } = parseGlb(buf);
+    forEachPrimitive(json, function (name, m, prim) {
+      if (src.skip.has(name)) return;
+      const { pos, idx } = decodePrimitive(draco, json, bin, prim);
+      const w = new Float32Array(pos.length);
+      for (let i = 0; i < pos.length; i += 3) {
+        const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+        w[i] = m[0] * x + m[4] * y + m[8] * z + m[12];
+        w[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+        w[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
       }
-      const hp = clipY(poly, HEAD_MIN_Y, 1);
-      if (hp.length >= 9) stampPoly(head, hp);
-    }
+      const fp = NAMED_FOOTPRINTS.indexOf(name) !== -1 ? (footprints[name] || (footprints[name] = [Infinity, Infinity, -Infinity, -Infinity])) : null;
+      for (let t = 0; t < idx.length; t += 3) {
+        const tri = [];
+        for (let k = 0; k < 3; k++) { const v = idx[t + k] * 3; tri.push(w[v], w[v + 1], w[v + 2]); }
+        let poly = clipY(tri, BAND_MIN_Y, 1);
+        if (poly.length >= 9) poly = clipY(poly, BAND_MAX_Y, -1);
+        if (poly.length < 9) continue;
+        stampPoly(body, poly);
+        if (fp) for (let k = 0; k < poly.length; k += 3) {
+          fp[0] = Math.min(fp[0], poly[k]); fp[1] = Math.min(fp[1], poly[k + 2]);
+          fp[2] = Math.max(fp[2], poly[k]); fp[3] = Math.max(fp[3], poly[k + 2]);
+        }
+        const hp = clipY(poly, HEAD_MIN_Y, 1);
+        if (hp.length >= 9) stampPoly(head, hp);
+      }
+    }, src.nameDepth);
+    return { path: src.path, sha256: crypto.createHash("sha256").update(buf).digest("hex") };
   });
   Object.keys(footprints).forEach(function (k) { footprints[k] = footprints[k].map(function (v) { return Math.round(v * 1000) / 1000; }); });
   return {
-    source: "assets/garage.glb",
-    sourceSha256: crypto.createHash("sha256").update(buf).digest("hex"),
+    sources,
     bandY: [BAND_MIN_Y, BAND_MAX_Y],
     headBandY: [HEAD_MIN_Y, BAND_MAX_Y],
     cell: CELL,
@@ -233,7 +255,7 @@ export async function buildCollision(glbPath) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const out = path.join(REPO, "assets/garage_collision.json");
-  const data = await buildCollision(path.join(REPO, "assets/garage.glb"));
+  const data = await buildCollision(REPO);
   fs.writeFileSync(out, JSON.stringify(data) + "\n");
   console.log("wrote " + out + " (" + data.cols + " x " + data.rows + " cells of " + data.cell + " m)");
 }

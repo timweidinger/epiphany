@@ -299,7 +299,9 @@
       if (geo.boundsTree && !mesh.isInstancedMesh && !mesh.isSkinnedMesh) {
         stats.treeCasts++;
         localRay.copy(ray).applyMatrix4(inverse.copy(mesh.matrixWorld).invert());
-        const hit = geo.boundsTree.raycastFirst(localRay, THREE.DoubleSide);
+        // A depth proxy is grouped by its source faces' side: a one-sided wall must not block from behind.
+        const side = mesh.userData.depthProxy ? mesh.material.side : THREE.DoubleSide;
+        const hit = geo.boundsTree.raycastFirst(localRay, side);
         if (!hit) return;
         const d = point.copy(hit.point).applyMatrix4(mesh.matrixWorld).distanceTo(ray.origin);
         if (d < bestDistance) bestDistance = d;
