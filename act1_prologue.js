@@ -5,8 +5,8 @@
  * are epi-logic's stand-ins (prologue_standins.js) until epi-plant builds them. Both mount as { collision, spawn,
  * nodes, dispose } with the same node names. The player walks
  * with FP.setSpace and sits with FP.sitIn. The drive home is in the real car, on epi-plant's road east of the morning
- * lot, to the red light. Off unless
- * SIM.isPrologueEnabled() (localStorage epiphany_dev_prologue = "1").
+ * lot, to the red light.
+ * On by default (SIM.isPrologueEnabled()); localStorage epiphany_dev_prologue = "0" turns it off.
  */
 (function () {
   "use strict";

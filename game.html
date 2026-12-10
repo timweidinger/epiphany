@@ -1474,7 +1474,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   </div>
   <div class="titleHero">
     <h1>EPIPHANY</h1>
-    <p class="titleLead">Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, win Detroit, and scale into a global automotive factory.</p>
+    <p class="titleLead">Friday, 5:41 AM. Twenty minutes early, like every shift for eleven years.</p>
     <div id="resumeRunBanner" class="hidden">
       <div class="resumeHead">
         <span class="resumeBadge"><span class="brandDot"></span> Saved Campaign Ready</span>
@@ -1493,7 +1493,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       </div>
     </div>
     <div class="titleActions" id="titleDefaultActions">
-      <button id="btnStart" class="btnPrimary" type="button">Enter the Garage</button>
+      <button id="btnStart" class="btnPrimary" type="button">Clock In</button>
     </div>
     <div class="titleBootLine" id="titleBootLine">Loading the garage</div>
   </div>
@@ -1976,6 +1976,12 @@ window.EPI_BOOT = (function () {
   const SIM = window.EPIPHANY_SIM;
   try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
   try { SIM.setPrologueEnabled(localStorage.getItem("epiphany_dev_prologue")); } catch (_) {}
+  // With the opening switched off, a new game starts in the garage: the title says so.
+  if (SIM && !SIM.isPrologueEnabled()) {
+    const lead = document.querySelector("#titleScreen .titleLead"), start = document.getElementById("btnStart");
+    if (lead) lead.textContent = "Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, win Detroit, and scale into a global automotive factory.";
+    if (start) start.textContent = "Enter the Garage";
+  }
   try { SIM.setHandPackEnabled(localStorage.getItem("epiphany_dev_handpack")); } catch (_) {}
   if (!SIM || SIM.getActsUnlocked() < 2) return;
   const tpl = document.getElementById("laterActScripts");
@@ -2005,7 +2011,8 @@ window.EPI_BOOT = (function () {
   const ACTS_LOCKED = SIM.getActsUnlocked() < 2;
   document.body.classList.toggle("actsLocked", ACTS_LOCKED);
   if (ACTS_LOCKED) {
-    document.querySelector(".titleLead").textContent = "October. A garage, a car that leaks, and no job to go back to.";
+    // A new game opens in the plant lot before dawn (the prologue), or in the garage with the switch at "0".
+    document.querySelector(".titleLead").textContent = SIM.isPrologueEnabled() ? "Friday, 5:41 AM. Twenty minutes early, like every shift for eleven years." : "October. A garage, a car that leaks, and no job to go back to.";
     document.querySelectorAll(".titleMetaGrid .metaCard")[2].innerHTML = "<b>Overnight to Detroit</b><span>Foam-pack the prototype, tape the box, and wait for the morning call from Meridian Auto</span>";
     document.getElementById("navHelp").setAttribute("data-tip-keys", "W A S D=Move|Mouse=Look|E=Use what you face|X=Exploded view|F5=Save|Esc=Step back");
     document.querySelector("#titleScreen .brandPill").lastChild.textContent = " Act 1: The Garage";
