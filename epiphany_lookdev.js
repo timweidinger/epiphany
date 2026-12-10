@@ -72,9 +72,9 @@
         exposure: 1.06,
         contrast: 0.20,
         saturation: 1.10,
-        vignette: 0.18,
+        vignette: 0.07,
         chroma: 0.00055,
-        grain: 0.016,
+        grain: 0.03,
         warmth: 0.0,
         shadowTint: Object.freeze([1.01, 0.985, 0.945]),
         highlightTint: Object.freeze([1.03, 0.992, 0.94])
@@ -115,9 +115,9 @@
         exposure: 1.08,
         contrast: 0.19,
         saturation: 1.07,
-        vignette: 0.18,
+        vignette: 0.07,
         chroma: 0.00055,
-        grain: 0.015,
+        grain: 0.03,
         warmth: 0.0,
         shadowTint: Object.freeze([1.00, 0.99, 0.965]),
         highlightTint: Object.freeze([1.025, 0.995, 0.96])
@@ -158,9 +158,9 @@
         exposure: 1.05,
         contrast: 0.19,
         saturation: 1.08,
-        vignette: 0.17,
+        vignette: 0.07,
         chroma: 0.00055,
-        grain: 0.015,
+        grain: 0.03,
         warmth: 0.0,
         shadowTint: Object.freeze([1.00, 0.99, 0.96]),
         highlightTint: Object.freeze([1.03, 0.995, 0.95])
@@ -201,9 +201,9 @@
         exposure: 1.06,
         contrast: 0.20,
         saturation: 1.08,
-        vignette: 0.18,
+        vignette: 0.07,
         chroma: 0.00055,
-        grain: 0.016,
+        grain: 0.03,
         warmth: 0.0,
         shadowTint: Object.freeze([1.01, 0.985, 0.95]),
         highlightTint: Object.freeze([1.03, 0.995, 0.95])
@@ -1852,7 +1852,8 @@
         uApertureRange: { value: 1.2 },
         uMaxBlur: { value: 0.90 },
         uMaxRadiusPx: { value: 5.2 },
-        uNearScale: { value: 0.50 }
+        uNearScale: { value: 0.50 },
+        uCloseFocus: { value: 0.0 }
       },
       vertexShader: FULLSCREEN_VERTEX,
       fragmentShader: [
@@ -1868,6 +1869,7 @@
         "uniform float uMaxBlur;",
         "uniform float uMaxRadiusPx;",
         "uniform float uNearScale;",
+        "uniform float uCloseFocus;",
         "varying vec2 vUv;",
         "float gFocus;",
         "float gNearScale;",
@@ -1877,6 +1879,10 @@
         "}",
         "float computeCoC(float z) {",
         "  float raw = abs(z - gFocus) / max(z * uApertureRange, 0.001);",
+        // A real lens blurs in proportion to 1 / focus distance: close focus (a gauge at half a meter) throws the
+        // background much further out of focus than room-scale focus, which the aperture values were tuned for.
+        // Only in stations and close-ups (uCloseFocus): while walking, eyes refocus at once and blur reads as a camera.
+        "  raw *= mix(1.0, clamp(1.2 / max(gFocus, 0.05), 1.0, 3.0), uCloseFocus);",
         "  if (z < gFocus) raw *= gNearScale;",
         "  raw = max(0.0, raw - 0.045);",
         "  return clamp(raw, 0.0, uMaxBlur);",
@@ -1937,9 +1943,9 @@
         uExposure: { value: 1.06 },
         uContrast: { value: 0.20 },
         uSaturation: { value: 1.09 },
-        uVignette: { value: 0.18 },
+        uVignette: { value: 0.07 },
         uChroma: { value: 0.00055 },
-        uGrain: { value: 0.016 },
+        uGrain: { value: 0.03 },
         uTime: { value: 0.0 },
         uWarmth: { value: 0.0 },
         uShadowTint: { value: new THREE.Vector3(1.01, 0.985, 0.95) },
@@ -1992,12 +1998,20 @@
         "  float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));",
         "  col = clamp(mix(vec3(l2), col, uSaturation), 0.0, 1.0);",
         "  vec2 vc = centered * vec2(1.12, 1.0);",
-        "  float vig = 1.0 - smoothstep(0.22, 0.95, dot(vc, vc) * 1.85) * uVignette;",
+        // Lens falloff: grows with the fourth power of the distance from center, so it is only felt in the corners
+        "  float vr = clamp(dot(vc, vc) * 1.85, 0.0, 1.0);",
+        "  float vig = 1.0 - vr * vr * uVignette;",
         "  col *= vig;",
         "  col = srgbEncode(max(col, vec3(0.0)));",
         "  float grainSeed = fract(uTime * 13.7) * 97.0;",
-        "  float n = (hash12(gl_FragCoord.xy + grainSeed) - 0.5) * uGrain * (1.15 - 0.55 * l2);",
-        "  col = clamp(col + vec3(n), 0.0, 1.0);",
+        // Sensor noise: fine luminance noise with a slight two-pixel clump (demosaicing spreads it), about four
+        // times stronger in the shadows than the highlights, plus a little chroma noise in the shadows
+        "  vec2 gp = gl_FragCoord.xy + grainSeed;",
+        "  float fine = hash12(gp) - 0.5;",
+        "  float clump = hash12(floor(gl_FragCoord.xy * 0.5) + grainSeed * 1.7) - 0.5;",
+        "  float lumaN = (0.7 * fine + 0.45 * clump) * uGrain * (1.6 - 1.25 * l2);",
+        "  vec3 chromaN = (vec3(hash12(gp + 17.1), hash12(gp + 41.3), hash12(gp + 73.9)) - 0.5) * uGrain * 0.25 * (1.0 - l2);",
+        "  col = clamp(col + vec3(lumaN) + chromaN, 0.0, 1.0);",
         "  gl_FragColor = vec4(col, 1.0);",
         "}"
       ].join("\n")
@@ -2575,6 +2589,7 @@
         pcssInstalled: !!pcssInstalled,
         dofEnabled: !!dofPass.enabled,
         autoFocus: !!(autoFocusOn && focusTargets && dofPass.enabled),
+        closeFocusBlur: dofPass.uniforms.uCloseFocus.value > 0.5,
         bloomEnabled: !!(bloomPass && bloomPass.enabled),
         depthReady: !!depthTarget,
         photoIblLoaded: !!(photoIblHandle && photoIblHandle.isLoaded()),
@@ -2923,6 +2938,8 @@
       setFocus: setFocus,
       setFocusImmediate: setFocusImmediate,
       setAutoFocus: setAutoFocus,
+      // Close-focus blur scaling for stations and close-ups; off while walking
+      setCloseFocusBlur: function (on) { dofPass.uniforms.uCloseFocus.value = on ? 1.0 : 0.0; },
       updateAutoFocus: updateAutoFocus,
       setGradeParams: setGradeParams,
       setEnabled: setEnabled,
