@@ -1523,6 +1523,27 @@
     return { state: s, ok: true, part: part, completed: s.installedParts.length === BOM_PARTS.length };
   }
 
+  // Taking a part back out by hand. Only the last part in comes out (everything before it is under it), never a
+  // torqued bolt (that needs the wrench), and only before the valve goes on the dyno. The installed list stays the
+  // sequence 1..n, and a finished valve goes back to assembling.
+  function canRemovePart(state, idx) {
+    const n = state.installedParts.length;
+    const d = state.dyno || {};
+    if (n === 0 || state.installedParts[n - 1] !== idx) return false;
+    if (d.mounted || d.running || d.completed || state.packedPrototype) return false;
+    if (PHASE_RANK[state.phase] > 2) return false;
+    return !BOM_PARTS[idx - 1].needsTorque;
+  }
+
+  function removePart(state, idx) {
+    const s = cloneState(state);
+    if (!canRemovePart(s, idx)) return { state: s, ok: false, reason: "Only the last part in can come out, before the dyno." };
+    s.installedParts.pop();
+    delete s.torqueResults[idx];
+    if (s.phase === "dyno_ready") s.phase = "assemble";
+    return { state: s, ok: true, part: BOM_PARTS[idx - 1] };
+  }
+
   function mountOnDyno(state) {
     const s = cloneState(state);
     if (s.installedParts.length < BOM_PARTS.length) {
@@ -2949,6 +2970,8 @@
     getNextPart,
     canInstallPart,
     installPart,
+    canRemovePart,
+    removePart,
     getPartEngineeringSpec,
     getTotalBomCogs,
     ASSEMBLY_KINEMATICS,
