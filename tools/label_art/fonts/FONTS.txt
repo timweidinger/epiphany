@@ -1,0 +1,3 @@
+TeX Gyre Heros and TeX Gyre Heros Condensed (regular and bold), version 2.501, by GUST e-foundry.
+Licensed under the GUST Font License (http://www.gust.org.pl/fonts/licenses/GUST-FONT-LICENSE.txt).
+Used only by render_labels.mjs to draw label art at build time. The fonts are not shipped in dist/.

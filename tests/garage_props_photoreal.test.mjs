@@ -174,9 +174,8 @@ test("game.html wires Cycles GI lightMap on UV2 with clean disposal, removes flo
   assert.match(html, /dynoBubblesMesh\.geometry\.dispose\(\)/, "disposeComposer must dispose dynoBubblesMesh geometry for +0/+0 teardown");
   assert.match(html, /dynoBubblesMesh\.material\.dispose\(\)/, "disposeComposer must dispose dynoBubblesMesh material for +0/+0 teardown");
 
-  // Weighted spring-damped part seating with thread rotation
-  assert.match(html, /isThreaded/, "ThermoLock-82 part seating must differentiate threaded fittings/bolts");
-  assert.match(html, /springRemain/, "ThermoLock-82 part seating must use damped mechanical spring settle");
+  // Part seating runs on the shared axis kinematics (behavior covered in tests/assembly_axes.test.mjs)
+  assert.match(html, /SIM\.computeInstallPose\(/, "ThermoLock-82 part seating must use the sim.js install kinematics");
   assert.match(html, /getDynoPhysics\s*:/, "window.__EPIPHANY__ must expose getDynoPhysics telemetry");
 });
 

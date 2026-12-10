@@ -63,7 +63,7 @@
   }
 
   // Full-screen dialogs. While one is open the notification stack waits underneath it.
-  const MODALS = "#factoryModal:not(.hidden), #act2Modal:not(.hidden), #oemModal:not(.hidden), #saveCareerDrawer:not(.hidden), .epiHud:not(.hidden) .epiNav.open";
+  const MODALS = "#factoryModal:not(.hidden), #act2Modal:not(.hidden), #oemModal:not(.hidden), #saveCareerDrawer:not(.hidden), #act1Ending:not(.hidden), .epiHud:not(.hidden) .epiNav.open";
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -109,11 +109,13 @@
     ship: ["Pack the prototype", "shipping box"],
     sleep: ["Sleep until morning", "house door"],
     phone: ["Answer the wall phone", "wall phone"],
-    console: ["Sign the next contract", "factory console"]
+    console: ["Sign the next contract", "factory console"],
+    ending: ["Act 1 complete", "Act 1 summary"]
   };
   function objectiveLine(model) {
     const action = model.objective.action;
-    const words = OBJECTIVE_WORDS[action] || ["Explore the garage", "workbench"];
+    // An action without fixed wording (the discovery story) shows the model's own sentence, cut to one line by CSS.
+    const words = OBJECTIVE_WORDS[action] || [model.objective.text || "Explore the garage", ""];
     const p = model.progress;
     const shipping = action === "console" && p && model.deadlines.length > 0;
     return {

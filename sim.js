@@ -30,7 +30,37 @@
     ship_batch: 30,
     crew_shift: 480
   };
-  const PHASE_RANK = { title: 0, explore_garage: 1, assemble: 1, dyno_ready: 2, dyno_running: 2, eureka: 3, pack_ready: 3, packed: 4, sleep_ready: 4, morning_ringing: 5, phone_call: 5, manufacturing: 6 };
+  // How many acts the live game lets the player reach. Act 2 and later stay in the repo behind this lock.
+  // Developers raise it for a session with setActsUnlocked (game.html reads the localStorage key
+  // "epiphany_dev_acts"); nothing in the normal UI, URL or keyboard can change it.
+  const ACTS_UNLOCKED_DEFAULT = 1;
+  let actsUnlocked = ACTS_UNLOCKED_DEFAULT;
+  function getActsUnlocked() { return actsUnlocked; }
+  function setActsUnlocked(n) {
+    const v = Math.floor(Number(n));
+    actsUnlocked = v >= 1 && v <= 5 ? v : ACTS_UNLOCKED_DEFAULT;
+    return actsUnlocked;
+  }
+  // Act 1 "The Discovery" (ACT1_STORY.md). A state with an `act1` object plays it; a state without one plays
+  // the older night-at-the-bench Act 1 unchanged. Day 1 is Saturday, October 18.
+  const DISCOVERY_START_MIN = 490; // Saturday 8:10 AM
+  const DISCOVERY_WAKE_MIN = 480; // 8:00 AM
+  const DAY1_WEEKDAY = 6; // 0 Sunday .. 6 Saturday
+  const DAY1_MONTH = 9; // October (0-based)
+  const DAY1_DATE = 18;
+  const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  // Carrier and supplier rules. Pickups and deliveries happen on business days only.
+  const COURIER_PICKUP_MIN = 900; // 3:00 PM daily pickup
+  const COURIER_OVERNIGHT_ARRIVE_MIN = 630; // 10:30 AM next business day
+  const COURIER_OVERNIGHT_USD = 64;
+  const LAB_CALL_MIN = 400; // 6:40 AM, the business morning after the lab tests a part
+  const MACHINED_PARTS = { supplier: "Dunmore Tool and Die", usd: 940, bushingDiscountUsd: 120, leadBusinessDays: 4, arriveMin: 1030 }; // ordered Sunday, Thursday 5:10 PM
+  // Story step ids (act1_story.js) whose effects the sim owns.
+  const ACT1_STEP_ORDER_PARTS = "walt_order";
+  const ACT1_STEP_BUSHING = "bushing_done";
+  const ACT1_STEP_BOX_OPENED = "box_opened";
+  const PHASE_RANK = { discovery: 1, act1_complete: 6, title: 0, explore_garage: 1, assemble: 1, dyno_ready: 2, dyno_running: 2, eureka: 3, pack_ready: 3, packed: 4, sleep_ready: 4, awaiting_call: 5, morning_ringing: 5, phone_call: 5, manufacturing: 6 };
   const LABOR_BURDEN = 1.45;
   const FOUNDER_DAILY_HOURS = 10;
 
@@ -1021,6 +1051,7 @@
       invoiceSeq: 0,
       failedContracts: [],
       phoneStep: 0,
+      pilotOrder: null, // the signed Meridian pilot order: { id, customer, title, qty, unitPrice, netDays, deadlineDays, signedDay, signedClockMin }
       // Manufacturing & Business Economy
       cash: 2400,
       rawKits: 0,
@@ -1051,8 +1082,8 @@
     return JSON.parse(JSON.stringify(s));
   }
 
-  function addLog(s, msg) {
-    s.log.unshift("Day " + s.day + ": " + msg);
+  function addLog(s, msg, day) {
+    s.log.unshift("Day " + (day || s.day) + ": " + msg);
     if (s.log.length > 40) s.log.length = 40;
   }
 
@@ -1072,9 +1103,244 @@
   }
 
   // The only way a work action moves the clock within a day. Mutates the given (already cloned) state.
-  function spendClock(s, minutes) {
+  // Scheduled moments (courier pickups, deliveries, calls) that fall inside the time spent happen on the way.
+  function spendClock(s, minutes, events) {
     s.clockMin = Math.round((typeof s.clockMin === "number" ? s.clockMin : DAY_START_MIN) + Math.max(0, minutes));
     s.timeOfDay = timeOfDayFromClock(s.clockMin);
+    if (s.act1) processDue(s, events || []);
+  }
+
+  // ---------- Calendar ----------
+  function getWeekday(day) {
+    return (DAY1_WEEKDAY + Math.max(1, Math.floor(day)) - 1) % 7;
+  }
+  function getWeekdayName(day) {
+    return WEEKDAY_NAMES[getWeekday(day)];
+  }
+  function isBusinessDay(day) {
+    const w = getWeekday(day);
+    return w >= 1 && w <= 5;
+  }
+  function nextBusinessDay(day) {
+    let d = day + 1;
+    while (!isBusinessDay(d)) d++;
+    return d;
+  }
+  function getCalendarDate(day) {
+    // A year whose October and November have the usual lengths; only month and date are used.
+    const dt = new Date(Date.UTC(2001, DAY1_MONTH, DAY1_DATE + Math.max(1, Math.floor(day)) - 1));
+    const month = MONTH_NAMES[dt.getUTCMonth()];
+    return { weekday: getWeekdayName(day), month: month, date: dt.getUTCDate(), label: month + " " + dt.getUTCDate() };
+  }
+  // Minutes since the start of Day 1. A game day's clock may pass 1440 (after midnight), which is still before
+  // the next game day's wake-up, so this orders any two moments correctly.
+  function absMin(day, clockMin) {
+    return (day - 1) * 1440 + clockMin;
+  }
+  function nowAbs(s) {
+    return absMin(s.day, s.clockMin);
+  }
+
+  // ---------- Act 1 "The Discovery": sim side ----------
+  // The story table (steps, costs, voices) lives in act1_story.js as EPIPHANY_ACT1_STORY. The sim owns the
+  // clock, the cash, the calendar, the save, and every consequence that happens off screen.
+  function getAct1Story() {
+    const g = typeof globalThis !== "undefined" ? globalThis : {};
+    return g.EPIPHANY_ACT1_STORY || null;
+  }
+
+  function normalizeAct1(a) {
+    const story = getAct1Story();
+    const base = story && typeof story.createState === "function" ? story.createState() : {};
+    const src = a && typeof a === "object" && !Array.isArray(a) ? a : {};
+    const out = Object.assign({}, base, JSON.parse(JSON.stringify(src)));
+    delete out.clockMin;
+    delete out.day;
+    delete out.cash;
+    out.done = src.done && typeof src.done === "object" && !Array.isArray(src.done) ? Object.assign({}, src.done) : {};
+    out.flags = Object.assign({}, base.flags || {}, src.flags && typeof src.flags === "object" ? src.flags : {});
+    out.altIdx = src.altIdx && typeof src.altIdx === "object" ? Object.assign({}, src.altIdx) : {};
+    Object.keys(out.done).forEach(function (k) { if (out.done[k] !== true) delete out.done[k]; });
+    const order = (Array.isArray(src.order) ? src.order : []).filter(function (id, i, arr) { return out.done[id] && arr.indexOf(id) === i; });
+    Object.keys(out.done).forEach(function (id) { if (order.indexOf(id) === -1) order.push(id); });
+    out.order = order;
+    return out;
+  }
+
+  function findShipment(s, kind) {
+    return (s.shipments || []).find(function (x) { return x && x.kind === kind; }) || null;
+  }
+
+  // Overnight courier booked at a moment t (absMin): collected at the next business-day pickup after t,
+  // delivered the next business morning.
+  function bookOvernight(sh, t) {
+    let d = Math.floor(t / 1440) + 1;
+    if (!(isBusinessDay(d) && t < absMin(d, COURIER_PICKUP_MIN))) d = nextBusinessDay(d);
+    sh.pickupDay = d;
+    sh.pickupMin = COURIER_PICKUP_MIN;
+    sh.arriveDay = nextBusinessDay(d);
+    sh.arriveMin = COURIER_OVERNIGHT_ARRIVE_MIN;
+    return sh;
+  }
+
+  // Applies everything whose moment has come, earliest first, so a long sleep gives the same result as many
+  // short ones. Only timestamped records (Act 1 discovery) are handled here; older records use advanceOneDay.
+  function processDue(s, events) {
+    const now = nowAbs(s);
+    for (let guard = 0; guard < 50; guard++) {
+      let best = null;
+      const consider = function (at, apply) { if (at <= now && (!best || at < best.at)) best = { at: at, apply: apply }; };
+      (s.shipments || []).forEach(function (sh) {
+        if (sh.status === "awaiting_pickup" && Number.isFinite(sh.pickupDay)) {
+          consider(absMin(sh.pickupDay, sh.pickupMin), function () {
+            sh.status = "in_transit";
+            sh.departDay = sh.pickupDay;
+            if (sh.kind === "prototype") {
+              s.shippedPrototype = true;
+              if (s.phase === "sleep_ready" || s.phase === "packed") s.phase = "awaiting_call";
+            }
+            addLog(s, "Courier collected " + sh.label + ".", sh.pickupDay);
+            events.push({ type: "shipment_departed", day: sh.pickupDay, shipmentId: sh.id, kind: sh.kind, text: "Courier collected " + sh.label + "." });
+          });
+        } else if (sh.status === "in_transit" && Number.isFinite(sh.arriveMin)) {
+          consider(absMin(sh.arriveDay, sh.arriveMin), function () {
+            sh.status = "delivered";
+            addLog(s, "Delivered: " + sh.label + ".", sh.arriveDay);
+            events.push({ type: "shipment_delivered", day: sh.arriveDay, shipmentId: sh.id, kind: sh.kind, text: "Delivered: " + sh.label + "." });
+            if (sh.kind === "prototype") {
+              // The lab tests it the day it arrives and calls the next business morning.
+              if (!Array.isArray(s.scheduled)) s.scheduled = [];
+              s.scheduled.push({ id: "CALL-MERIDIAN", kind: "phone_call", caller: "meridian", day: nextBusinessDay(sh.arriveDay), clockMin: LAB_CALL_MIN });
+            }
+            if (sh.kind === "machined_parts" && sh.amountDueUsd > 0) {
+              s.cash = Number((s.cash - sh.amountDueUsd).toFixed(2));
+              addLog(s, "Paid " + MACHINED_PARTS.supplier + " $" + sh.amountDueUsd + " cash for the machined parts.", sh.arriveDay);
+              events.push({ type: "payment", day: sh.arriveDay, amount: -sh.amountDueUsd, text: "Paid " + MACHINED_PARTS.supplier + " $" + sh.amountDueUsd + "." });
+              sh.paidUsd = sh.amountDueUsd;
+              sh.amountDueUsd = 0;
+            }
+          });
+        }
+      });
+      (s.scheduled || []).forEach(function (ev) {
+        consider(absMin(ev.day, ev.clockMin), function () {
+          s.scheduled = s.scheduled.filter(function (x) { return x !== ev; });
+          if (ev.kind === "phone_call" && ev.caller === "meridian" && (s.phase === "awaiting_call" || s.phase === "sleep_ready")) {
+            s.phase = "morning_ringing";
+            addLog(s, "The wall phone is ringing.", ev.day);
+            events.push({ type: "morning_ringing", day: ev.day, text: "The wall phone is ringing." });
+          }
+        });
+      });
+      if (!best) return;
+      best.apply();
+    }
+  }
+
+  // Starts the discovery story on a new game: Saturday 8:10 AM, nothing done yet.
+  function startDiscovery(state) {
+    const s = cloneState(state);
+    if (s.phase !== "title" && !(s.phase === "explore_garage" && s.installedParts.length === 0 && !s.act1)) {
+      return { state: s, ok: false, reason: "The discovery starts only on a new game." };
+    }
+    s.act1 = normalizeAct1(null);
+    s.phase = "discovery";
+    s.day = 1;
+    s.clockMin = DISCOVERY_START_MIN;
+    s.timeOfDay = timeOfDayFromClock(s.clockMin);
+    if (!Array.isArray(s.scheduled)) s.scheduled = [];
+    s.log = [];
+    addLog(s, "Saturday morning. The car is dripping onto the garage floor.");
+    return { state: s, ok: true };
+  }
+
+  // One story step done by hand: checks the story's rules, spends its game time, applies its cash.
+  function act1Advance(state, stepId) {
+    const s = cloneState(state);
+    if (!s.act1) return { state: s, ok: false, reason: "The discovery is not running." };
+    const story = getAct1Story();
+    if (!story || !story.STEP_MAP) return { state: s, ok: false, reason: "The story table is not loaded." };
+    const st = story.STEP_MAP[stepId];
+    if (!st) return { state: s, ok: false, reason: "unknown_step" };
+    s.act1 = normalizeAct1(s.act1);
+    const check = story.canDo(s.act1, stepId);
+    if (!check.ok) return { state: s, ok: false, reason: check.reason };
+    const events = [];
+    if (stepId === ACT1_STEP_BOX_OPENED) {
+      const parts = findShipment(s, "machined_parts");
+      if (!parts || parts.status !== "delivered") return { state: s, ok: false, reason: "The machined parts have not arrived." };
+    }
+    if (stepId === ACT1_STEP_ORDER_PARTS && findShipment(s, "machined_parts")) {
+      return { state: s, ok: false, reason: "The parts are already ordered." };
+    }
+    s.act1.done[stepId] = true;
+    s.act1.order.push(stepId);
+    if (st.sets && typeof st.sets === "object") Object.assign(s.act1.flags, st.sets);
+    if (isFinite(st.cash) && st.cash) s.cash = Number((s.cash + st.cash).toFixed(2));
+    spendClock(s, isFinite(st.min) ? st.min : 0, events);
+    if (stepId === ACT1_STEP_ORDER_PARTS) {
+      let d = s.day + (s.clockMin >= 1440 ? 1 : 0);
+      for (let i = 0; i < MACHINED_PARTS.leadBusinessDays; i++) d = nextBusinessDay(d);
+      s.shipmentSeq = (s.shipmentSeq || 0) + 1;
+      s.shipments.push({
+        id: "SHP-" + s.shipmentSeq, kind: "machined_parts", label: "Two machined ThermoLock-82 sets and four 82 C cores from " + MACHINED_PARTS.supplier,
+        qty: 2, status: "in_transit", packedDay: s.day, departDay: s.day, arriveDay: d, arriveMin: MACHINED_PARTS.arriveMin,
+        amountDueUsd: MACHINED_PARTS.usd - (s.act1.done[ACT1_STEP_BUSHING] ? MACHINED_PARTS.bushingDiscountUsd : 0)
+      });
+      addLog(s, "Ordered two machined sets from " + MACHINED_PARTS.supplier + ": $" + MACHINED_PARTS.usd + " cash on delivery, " + getWeekdayName(d) + ".");
+    }
+    if (stepId === ACT1_STEP_BUSHING) {
+      const parts = findShipment(s, "machined_parts");
+      if (parts && parts.status !== "delivered") parts.amountDueUsd = MACHINED_PARTS.usd - MACHINED_PARTS.bushingDiscountUsd;
+    }
+    if (stepId === ACT1_STEP_BOX_OPENED && s.phase === "discovery") {
+      s.phase = "explore_garage";
+      addLog(s, "Opened the box from " + MACHINED_PARTS.supplier + ": twenty machined parts in foam.");
+    }
+    return { state: s, ok: true, step: st, events: events };
+  }
+
+  function act1SetFlag(state, flag, value) {
+    const s = cloneState(state);
+    if (!s.act1) return s;
+    s.act1 = normalizeAct1(s.act1);
+    s.act1.flags[flag] = !!value;
+    return s;
+  }
+
+  // When the founder would wake for a given reason, or null if that is not pending.
+  function getWakeTarget(s, until, wakeMin) {
+    if (until === "parts_delivered") {
+      const p = findShipment(s, "machined_parts");
+      return p && p.status === "in_transit" ? { day: p.arriveDay, clockMin: p.arriveMin } : null;
+    }
+    if (until === "meridian_call") {
+      const call = (s.scheduled || []).find(function (x) { return x.kind === "phone_call" && x.caller === "meridian"; });
+      if (call) return { day: call.day, clockMin: call.clockMin };
+      const p = findShipment(s, "prototype");
+      return p && p.status !== "delivered" && Number.isFinite(p.arriveDay) ? { day: nextBusinessDay(p.arriveDay), clockMin: LAB_CALL_MIN } : null;
+    }
+    return { day: s.day + 1, clockMin: isFinite(wakeMin) ? Math.round(wakeMin) : DISCOVERY_WAKE_MIN };
+  }
+
+  // Sleep in the discovery story. opts.until: "parts_delivered" or "meridian_call" sleeps through the days in
+  // between; otherwise the founder wakes the next morning at opts.wakeMin (default 8:00 AM).
+  function sleepDiscovery(state, opts) {
+    const o = opts || {};
+    if (state.phase === "morning_ringing" || state.phase === "phone_call") {
+      return { state: cloneState(state), ok: false, reason: "Answer the wall phone before you go back inside." };
+    }
+    if (state.dyno && state.dyno.running) return { state: cloneState(state), ok: false, reason: "The dyno cycle is still running." };
+    const target = getWakeTarget(state, o.until, o.wakeMin);
+    if (!target) return { state: cloneState(state), ok: false, reason: o.until === "parts_delivered" ? "No parts are on the way." : "Nothing is on the way to Meridian yet." };
+    if (target.day <= state.day) return { state: cloneState(state), ok: false, reason: "That happens today; there is no night to sleep through." };
+    const res = advanceTime(state, target.day - state.day);
+    const s = res.state;
+    s.clockMin = target.clockMin;
+    s.timeOfDay = timeOfDayFromClock(s.clockMin);
+    processDue(s, res.events);
+    res.event = s.phase === "morning_ringing" ? "morning_ringing" : "new_day";
+    return res;
   }
 
   // Single authoritative life-cycle stage of the Act 1 prototype valve.
@@ -1114,6 +1380,9 @@
 
   function installPart(state, idx, torqueReading) {
     const s = cloneState(state);
+    if (s.act1 && !(s.act1.done && s.act1.done[ACT1_STEP_BOX_OPENED])) {
+      return { state: s, ok: false, reason: "The machined parts have not arrived yet." };
+    }
     if (!canInstallPart(s, idx)) {
       return { state: s, ok: false, reason: "Parts must be installed in mechanical sequence." };
     }
@@ -1257,8 +1526,15 @@
     s.packedPrototype = true;
     s.dyno.mounted = false;
     spendClock(s, ACTION_COSTS.pack_prototype);
-    addShipment(s, { kind: "prototype", label: "ThermoLock-82 prototype to Meridian Auto (Detroit)", qty: 1, status: "awaiting_pickup" });
+    const sh = addShipment(s, { kind: "prototype", label: "ThermoLock-82 prototype to Meridian Auto (Detroit)", qty: 1, status: "awaiting_pickup" });
     s.phase = "sleep_ready";
+    if (s.act1) {
+      bookOvernight(sh, nowAbs(s));
+      const d = sh.pickupDay;
+      s.cash = Number((s.cash - COURIER_OVERNIGHT_USD).toFixed(2));
+      addLog(s, "Packed the ThermoLock-82 with a card of test numbers. Overnight to Meridian Auto ($" + COURIER_OVERNIGHT_USD + "): pickup " + getWeekdayName(d) + ", delivery " + getWeekdayName(sh.arriveDay) + ".");
+      return { state: s, ok: true };
+    }
     addLog(s, "Packed ThermoLock-82 in charcoal foam and taped the box. Priority Overnight courier pickup is booked for Meridian Auto Powertrain Lab (Detroit).");
     return { state: s, ok: true };
   }
@@ -1268,12 +1544,12 @@
     // 1. Evening courier pickup: everything packed and waiting leaves the garage.
     for (let i = 0; i < s.shipments.length; i++) {
       const sh = s.shipments[i];
-      if (sh.status === "awaiting_pickup") {
+      if (sh.status === "awaiting_pickup" && !Number.isFinite(sh.pickupDay)) {
         sh.status = "in_transit";
         sh.departDay = s.day;
         sh.arriveDay = s.day + 1;
         if (sh.kind === "prototype") s.shippedPrototype = true;
-        addLog(s, "Courier collected " + sh.label + ".");
+        addLog(s, "Courier collected " + sh.label + ".", sh.pickupDay);
         events.push({ type: "shipment_departed", day: s.day, shipmentId: sh.id, kind: sh.kind, text: "Courier collected " + sh.label + "." });
       }
     }
@@ -1287,7 +1563,7 @@
     // 3. Deliveries due today arrive.
     for (let i = 0; i < s.shipments.length; i++) {
       const sh = s.shipments[i];
-      if (sh.status === "in_transit" && s.day >= sh.arriveDay) {
+      if (sh.status === "in_transit" && !Number.isFinite(sh.arriveMin) && s.day >= sh.arriveDay) {
         sh.status = "delivered";
         addLog(s, "Delivered: " + sh.label + ".");
         events.push({ type: "shipment_delivered", day: s.day, shipmentId: sh.id, kind: sh.kind, text: "Delivered: " + sh.label + "." });
@@ -1301,7 +1577,7 @@
     const kept = [];
     for (let i = 0; i < s.shipments.length; i++) {
       const sh = s.shipments[i];
-      if (sh.kind === "prototype" || sh.status !== "delivered" || s.day - sh.arriveDay < 2) kept.push(sh);
+      if (sh.kind === "prototype" || sh.kind === "machined_parts" || sh.status !== "delivered" || s.day - sh.arriveDay < 2) kept.push(sh);
     }
     s.shipments = kept;
 
@@ -1404,13 +1680,14 @@
     };
   }
 
-  function sleepAndWake(state) {
+  function sleepAndWake(state, opts) {
+    if (state.act1 && state.phase !== "act1_complete" && state.phase !== "manufacturing") return sleepDiscovery(state, opts);
     if (state.phase === "sleep_ready" || state.phase === "packed") {
       const res = advanceTime(state, 1);
       res.event = res.state.phase === "morning_ringing" ? "morning_ringing" : "new_day";
       return res;
     }
-    if (state.phase === "manufacturing") {
+    if (state.phase === "manufacturing" || state.phase === "act1_complete") {
       return advanceManufacturingDay(state);
     }
     const reason = state.phase === "morning_ringing" || state.phase === "phone_call"
@@ -1446,22 +1723,44 @@
       return { state: s, ok: false, reason: "Answer Meridian Auto on the wall phone first." };
     }
     const po = OEM_CONTRACTS[0];
-    s.activeContract = {
+    s.pilotOrder = {
       id: po.id,
       customer: po.customer,
       title: po.title,
       qty: po.qty,
-      shipped: 0,
       unitPrice: po.unitPrice,
       netDays: po.netDays,
-      acceptedDay: s.day,
-      dueDay: s.day + po.deadlineDays,
-      reputationReward: po.reputationReward
+      deadlineDays: po.deadlineDays,
+      signedDay: s.day,
+      signedClockMin: s.clockMin
     };
+    s.timeOfDay = timeOfDayFromClock(s.clockMin);
+    if (actsUnlocked < 2) {
+      // Act 1 ends here. The order is signed, but its delivery clock only starts when Act 2 opens.
+      s.phase = "act1_complete";
+      addLog(s, "Signed the Meridian Auto Pilot PO: 12 units @ $145/unit ($1,740 total, Net-30). Act 1 complete.");
+      return { state: s, ok: true, contract: s.pilotOrder, act1Complete: true };
+    }
+    s.activeContract = pilotContractFromOrder(s.pilotOrder, s.day);
     s.phase = "manufacturing";
-    s.timeOfDay = "morning";
     addLog(s, "Accepted Meridian Auto Pilot PO: 12 units @ $145/unit ($1,740 total, Net-30, due Day " + s.activeContract.dueDay + ").");
     return { state: s, ok: true, contract: s.activeContract };
+  }
+
+  function pilotContractFromOrder(order, startDay) {
+    const po = OEM_CONTRACTS[0];
+    return {
+      id: order.id,
+      customer: order.customer,
+      title: order.title,
+      qty: order.qty,
+      shipped: 0,
+      unitPrice: order.unitPrice,
+      netDays: order.netDays,
+      acceptedDay: startDay,
+      dueDay: startDay + order.deadlineDays,
+      reputationReward: po.reputationReward
+    };
   }
 
   // ---- Factory & Manufacturing Economics ----
@@ -1885,6 +2184,77 @@
     ];
   }
 
+  // How each ThermoLock-82 part goes in (assets/thermolock82.glb layout: the main bore runs along +X).
+  // axis: unit vector, in assembly space, pointing out of the hole the part seats in. It is also the part's own
+  //   symmetry axis, so a threaded part turns about it and nothing else.
+  // approach: distance from the seat, along axis, at which the part is fully clear of the hole (meters).
+  // threadPitch (meters per turn) and threadTurns: right-hand thread run-down.
+  // torqueAngle: final angle the torque wrench turns the bolt through (radians).
+  // wrenchStartDeg: wrench handle direction at the start of the pull, measured about axis from +Y.
+  const ASSEMBLY_KINEMATICS = {
+    1:  { axis: [0, 1, 0], approach: 0.050 },
+    2:  { axis: [1, 0, 0], approach: 0.097 },
+    3:  { axis: [-1, 0, 0], approach: 0.030, threadPitch: 0.004, threadTurns: 1 },
+    4:  { axis: [0, 0, 1], approach: 0.030, threadPitch: 0.004, threadTurns: 1 },
+    5:  { axis: [1, 0, 0], approach: 0.097 },
+    6:  { axis: [1, 0, 0], approach: 0.064, elastomer: true },
+    7:  { axis: [1, 0, 0], approach: 0.057 },
+    8:  { axis: [1, 0, 0], approach: 0.058 },
+    9:  { axis: [1, 0, 0], approach: 0.051 },
+    10: { axis: [1, 0, 0], approach: 0.067 },
+    11: { axis: [1, 0, 0], approach: 0.031, elastomer: true },
+    12: { axis: [1, 0, 0], approach: 0.039 },
+    13: { axis: [1, 0, 0], approach: 0.028 },
+    14: { axis: [1, 0, 0], approach: 0.023 },
+    15: { axis: [1, 0, 0], approach: 0.020, elastomer: true },
+    16: { axis: [1, 0, 0], approach: 0.030 },
+    17: { axis: [1, 0, 0], approach: 0.044, threadPitch: 0.0022, threadTurns: 5, torqueAngle: Math.PI / 3, wrenchStartDeg: 40 },
+    18: { axis: [1, 0, 0], approach: 0.044, threadPitch: 0.0022, threadTurns: 5, torqueAngle: Math.PI / 3, wrenchStartDeg: 85 },
+    19: { axis: [1, 0, 0], approach: 0.044, threadPitch: 0.0022, threadTurns: 5, torqueAngle: Math.PI / 3, wrenchStartDeg: -5 },
+    20: { axis: [0, 1, 0], approach: 0.030, threadPitch: 0.0023, threadTurns: 5 }
+  };
+  const INSTALL_CARRY_S = 0.55;
+  const INSTALL_TORQUE_S = 0.4;
+  const INSTALL_THREAD_TURNS_PER_S = 2.5;
+
+  // Pose of a part t seconds into its install, as three numbers the renderer turns into a transform:
+  //   carry: 0..1 along the hand-carry from the tray to the approach point on the axis (orientation lines up here);
+  //   along: distance from the seat along axis (approach down to 0);
+  //   spin:  angle still to turn, about axis. It only ever falls, which is clockwise seen from the head
+  //          (right-hand thread), and while threads are engaged along === spin / 2pi * threadPitch.
+  // stage "full" runs tray to seat, "snug" stops with torqueAngle left for the wrench, "torque" is that last pull.
+  function computeInstallPose(kin, t, stage) {
+    const k = kin || {};
+    const smooth = function (u) { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
+    const pitch = k.threadPitch || 0;
+    const perRad = pitch / (2 * Math.PI);
+    const fullSpin = (k.threadTurns || 0) * 2 * Math.PI;
+    const torqueAngle = Math.min(k.torqueAngle || 0, fullSpin);
+    if (stage === "torque") {
+      const u = Math.max(0, Math.min(1, t / INSTALL_TORQUE_S));
+      const spin = torqueAngle * (1 - u) * (1 - u);
+      return { carry: 1, along: spin * perRad, spin: spin, done: u >= 1, duration: INSTALL_TORQUE_S };
+    }
+    const endSpin = stage === "snug" ? torqueAngle : 0;
+    const threadTravel = fullSpin * perRad;
+    const approach = Math.max(k.approach || 0, threadTravel);
+    const insertS = 0.2 + (approach - threadTravel) / 0.3;
+    const threadS = (fullSpin - endSpin) / (2 * Math.PI) / INSTALL_THREAD_TURNS_PER_S;
+    const duration = INSTALL_CARRY_S + insertS + threadS;
+    const time = Math.max(0, t);
+    const done = time >= duration - 1e-9;
+    if (time < INSTALL_CARRY_S) {
+      return { carry: smooth(time / INSTALL_CARRY_S), along: approach, spin: fullSpin, done: false, duration: duration };
+    }
+    if (!done && time < INSTALL_CARRY_S + insertS) {
+      const u = smooth((time - INSTALL_CARRY_S) / insertS);
+      return { carry: 1, along: approach + (threadTravel - approach) * u, spin: fullSpin, done: false, duration: duration };
+    }
+    const u = done || threadS <= 0 ? 1 : smooth((time - INSTALL_CARRY_S - insertS) / threadS);
+    const spin = fullSpin + (endSpin - fullSpin) * u;
+    return { carry: 1, along: spin * perRad, spin: spin, done: done, duration: duration };
+  }
+
   function computeAllExplodedPositions(factor, opts) {
     const cfg = opts || {};
     const installedMap = cfg.installedOffsets || null;
@@ -1911,7 +2281,7 @@
       : 0.0;
 
     const dynoDone = !!(s.dyno && s.dyno.completed) || !!s.packedPrototype || !!s.shippedPrototype || s.phase === "manufacturing" || stage >= 2;
-    const poSigned = s.phase === "manufacturing" || !!s.activeContract || (Array.isArray(s.completedContracts) && s.completedContracts.length > 0) || stage >= 2;
+    const poSigned = s.phase === "manufacturing" || s.phase === "act1_complete" || !!s.activeContract || (Array.isArray(s.completedContracts) && s.completedContracts.length > 0) || stage >= 2;
     const crewHired = !!(a2 && (
       (Array.isArray(a2.crew) && a2.crew.length > 0) ||
       Number(a2.shiftCount || 0) > 0 ||
@@ -2018,7 +2388,15 @@
       }
     ];
 
-    let activeIndex = 3;
+    // Locked acts are not mentioned at all: the arc ends with the step the player can reach.
+    if (actsUnlocked < 2) {
+      steps.length = 1;
+      if (step1Done) {
+        steps[0].progressText = "82C Verified | Pilot PO Signed | Act 1 Complete";
+        steps[0].action = "ending";
+      }
+    }
+    let activeIndex = steps.length - 1;
     for (let i = 0; i < steps.length; i++) {
       if (steps[i].status === "active") {
         activeIndex = i;
@@ -2131,7 +2509,7 @@
     // Version 1 set the shipped flag at packing time, before the courier came. Under the current rules the
     // prototype ships when the founder sleeps, so a version 1 save that has not slept yet is only packed.
     if (fromVersion === 1 && PHASE_RANK[m.phase] === 4) m.shippedPrototype = false;
-    const hasBusiness = m.stage >= 2 || !!m.activeContract || m.completedContracts.length > 0 || m.totalShipped > 0;
+    const hasBusiness = m.phase !== "act1_complete" && (m.stage >= 2 || !!m.activeContract || m.completedContracts.length > 0 || m.totalShipped > 0);
     let rank = PHASE_RANK[m.phase];
     if (m.phase !== "title") {
       if (hasBusiness && rank < 6) fix("phase", "manufacturing", "Phase advanced to match signed business.");
@@ -2153,15 +2531,42 @@
     fix("packedPrototype", rank >= 4, rank >= 4 ? "Prototype marked packed to match the phase." : "Prototype unpacked to match the phase.");
     fix("shippedPrototype", rank >= 5, rank >= 5 ? "Prototype marked shipped: it left the garage." : "Prototype marked not yet collected.");
     if (rank >= 5 && m.day < 2) fix("day", 2, "Day advanced past the first night.");
+
+    // Act lock. A save from Act 2 or later loads as a finished Act 1 in the garage; its later-act progress is
+    // kept untouched in the save (lockedProgress plus the act2, factory and OEM data) and comes back when the
+    // acts are unlocked. A finished Act 1 save opened with Act 2 unlocked starts the pilot order's clock then.
+    if (rank >= 6 && (!m.pilotOrder || typeof m.pilotOrder !== "object")) {
+      const po = OEM_CONTRACTS[0];
+      const signedDay = m.activeContract && isFinite(m.activeContract.acceptedDay) ? m.activeContract.acceptedDay : 2;
+      m.pilotOrder = { id: po.id, customer: po.customer, title: po.title, qty: po.qty, unitPrice: po.unitPrice, netDays: po.netDays, deadlineDays: po.deadlineDays, signedDay: signedDay, signedClockMin: DAY_START_MIN + ACTION_COSTS.phone_call };
+    }
+    if (actsUnlocked < 2 && m.phase === "manufacturing") {
+      m.lockedProgress = { phase: "manufacturing", activeContract: m.activeContract || null };
+      m.phase = "act1_complete";
+      m.activeContract = null;
+      if (fromVersion === SAVE_VERSION) repairs.push("Later acts are locked: loaded as a finished Act 1.");
+    } else if (actsUnlocked >= 2 && m.phase === "act1_complete") {
+      const kept = m.lockedProgress && typeof m.lockedProgress === "object" ? m.lockedProgress : null;
+      m.phase = "manufacturing";
+      m.activeContract = kept ? kept.activeContract : (m.completedContracts.indexOf(m.pilotOrder.id) === -1 ? pilotContractFromOrder(m.pilotOrder, m.day) : null);
+      delete m.lockedProgress;
+    }
+    if (m.phase === "act1_complete" && m.activeContract) fix("activeContract", null, "No order clock runs while Act 2 is locked.");
     if (rank < 6 && m.activeContract) fix("activeContract", null, "Removed a contract signed before the pilot call.");
 
     // Shipments: the prototype has exactly one record once packed, and none before.
     const ships = m.shipments.filter(function (sh) {
+      if (sh && typeof sh === "object" && sh.kind === "machined_parts" && m.act1) return true; // checked by repairDiscovery
       return sh && typeof sh === "object" && sh.kind === "units" && sh.qty >= 1 &&
         (sh.status === "delivered" || (sh.status === "in_transit" && isFinite(sh.arriveDay)));
     });
-    if (m.packedPrototype) {
-      const old = m.shipments.find(function (sh) { return sh && typeof sh === "object" && sh.kind === "prototype"; }) || {};
+    const protoIdx = m.shipments.findIndex(function (sh) { return sh && typeof sh === "object" && sh.kind === "prototype"; });
+    const oldProto = protoIdx >= 0 ? m.shipments[protoIdx] : null;
+    if (m.packedPrototype && m.act1 && oldProto && Number.isFinite(oldProto.arriveMin)) {
+      // A booked courier waybill: kept as saved, in its place; repairDiscovery checks it against the clock.
+      ships.splice(Math.min(protoIdx, ships.length), 0, JSON.parse(JSON.stringify(oldProto)));
+    } else if (m.packedPrototype) {
+      const old = oldProto || {};
       const departDay = isFinite(old.departDay) && old.departDay ? old.departDay : Math.max(1, m.day - 1);
       ships.unshift({
         id: typeof old.id === "string" ? old.id : "SHP-PROTO",
@@ -2204,7 +2609,106 @@
     m.clockMin = Math.max(0, Math.round(Number(m.clockMin)));
     m.timeOfDay = timeOfDayFromClock(m.clockMin);
 
+    repairDiscovery(m, parsed, repairs);
+
     return { state: m, repairs: repairs, fromVersion: fromVersion, error: null };
+  }
+
+  // Act 1 discovery saves: the story steps, the parts order, the courier waybill and the call must agree with
+  // each other and with the clock. As elsewhere in loadState, the furthest evidence of progress wins.
+  function repairDiscovery(m, parsed, repairs) {
+    if (m.phase === "discovery" && !m.act1) { m.phase = "explore_garage"; repairs.push("Reset a discovery phase that had no story progress."); }
+    if (m.act1 === undefined || m.act1 === null) { delete m.act1; delete m.scheduled; return; }
+    if (typeof m.act1 !== "object" || Array.isArray(m.act1)) repairs.push("Reset damaged discovery progress.");
+    const before = JSON.stringify(parsed.act1 && parsed.act1.done ? parsed.act1.done : {});
+    m.act1 = normalizeAct1(m.act1);
+    const a = m.act1;
+    const story = getAct1Story();
+    const markWithNeeds = function (id) {
+      if (story && story.STEP_MAP && !story.STEP_MAP[id]) return;
+      a.done[id] = true;
+      const st = story && story.STEP_MAP ? story.STEP_MAP[id] : null;
+      (st && Array.isArray(st.needs) ? st.needs : []).forEach(function (n) { if (!a.done[n]) markWithNeeds(n); });
+    };
+    if (story && story.STEP_MAP) {
+      Object.keys(a.done).forEach(function (id) { if (!story.STEP_MAP[id]) delete a.done[id]; });
+      Object.keys(a.done).forEach(markWithNeeds);
+    }
+    const n = m.installedParts.length;
+    let rank = PHASE_RANK[m.phase];
+    if (n > 0 || rank >= 2) markWithNeeds(ACT1_STEP_BOX_OPENED);
+    if (a.done[ACT1_STEP_BOX_OPENED]) markWithNeeds(ACT1_STEP_ORDER_PARTS);
+
+    // The parts order: exactly one record once ordered, delivered once the box is opened.
+    const oldParts = (Array.isArray(parsed.shipments) ? parsed.shipments : []).find(function (x) { return x && x.kind === "machined_parts"; });
+    let parts = null;
+    if (oldParts && Number.isFinite(oldParts.arriveDay) && Number.isFinite(oldParts.arriveMin)) {
+      parts = JSON.parse(JSON.stringify(oldParts));
+      if (parts.status !== "delivered" && parts.status !== "in_transit") parts.status = "in_transit";
+      if (!Number.isFinite(parts.amountDueUsd) || parts.amountDueUsd < 0) parts.amountDueUsd = parts.status === "delivered" ? 0 : MACHINED_PARTS.usd;
+    }
+    if (parts && !a.done[ACT1_STEP_ORDER_PARTS]) markWithNeeds(ACT1_STEP_ORDER_PARTS);
+    if (!parts && a.done[ACT1_STEP_ORDER_PARTS]) {
+      let d = m.day;
+      for (let i = 0; i < MACHINED_PARTS.leadBusinessDays; i++) d = nextBusinessDay(d);
+      parts = { id: "SHP-PARTS", kind: "machined_parts", label: "Two machined ThermoLock-82 sets and four 82 C cores from " + MACHINED_PARTS.supplier, qty: 2, status: "in_transit", packedDay: m.day, departDay: m.day, arriveDay: d, arriveMin: MACHINED_PARTS.arriveMin, amountDueUsd: MACHINED_PARTS.usd };
+      repairs.push("Rebuilt the machined parts order.");
+    }
+    if (parts && a.done[ACT1_STEP_BOX_OPENED] && parts.status !== "delivered") {
+      parts.status = "delivered";
+      parts.amountDueUsd = 0;
+      repairs.push("Marked the machined parts delivered: the box is open.");
+    }
+    if (parts) {
+      parts.id = typeof parts.id === "string" ? parts.id : "SHP-PARTS";
+      const at = m.shipments.findIndex(function (x) { return x.kind === "machined_parts"; });
+      if (at >= 0) m.shipments[at] = parts;
+      else m.shipments.unshift(parts);
+    }
+    if (m.phase === "discovery" && a.done[ACT1_STEP_BOX_OPENED]) m.phase = "explore_garage";
+    if (rank <= 1 && m.phase === "explore_garage" && !a.done[ACT1_STEP_BOX_OPENED]) m.phase = "discovery";
+
+    // The prototype's waybill decides where it is; the clock decides how far it got.
+    m.scheduled = (Array.isArray(parsed.scheduled) ? parsed.scheduled : []).filter(function (x) {
+      return x && x.kind === "phone_call" && x.caller === "meridian" && Number.isFinite(x.day) && Number.isFinite(x.clockMin);
+    }).slice(0, 1);
+    const proto = findShipment(m, "prototype");
+    if (proto) {
+      const oldProto = (Array.isArray(parsed.shipments) ? parsed.shipments : []).find(function (x) { return x && x.kind === "prototype"; }) || {};
+      if (Number.isFinite(oldProto.pickupDay) && Number.isFinite(oldProto.pickupMin) && Number.isFinite(oldProto.arriveDay) && Number.isFinite(oldProto.arriveMin)) {
+        proto.pickupDay = oldProto.pickupDay;
+        proto.pickupMin = oldProto.pickupMin;
+        proto.arriveDay = oldProto.arriveDay;
+        proto.arriveMin = oldProto.arriveMin;
+      } else {
+        bookOvernight(proto, absMin(Number.isFinite(proto.packedDay) ? proto.packedDay : m.day, m.clockMin));
+        repairs.push("Rebuilt the courier booking for the prototype.");
+      }
+      const t = nowAbs(m);
+      const called = rank >= 5 && m.phase !== "awaiting_call";
+      proto.status = called || t >= absMin(proto.arriveDay, proto.arriveMin) ? "delivered" : t >= absMin(proto.pickupDay, proto.pickupMin) ? "in_transit" : "awaiting_pickup";
+      proto.departDay = proto.status === "awaiting_pickup" ? null : proto.pickupDay;
+      m.shippedPrototype = proto.status !== "awaiting_pickup";
+      if (!called) {
+        const phase = m.shippedPrototype ? "awaiting_call" : "sleep_ready";
+        if (m.phase !== phase) { m.phase = phase; repairs.push("Phase set to match where the prototype is."); }
+        if (proto.status === "delivered" && !m.scheduled.length) {
+          m.scheduled.push({ id: "CALL-MERIDIAN", kind: "phone_call", caller: "meridian", day: nextBusinessDay(proto.arriveDay), clockMin: LAB_CALL_MIN });
+          repairs.push("Rescheduled Meridian's call.");
+        }
+        if (proto.status !== "delivered") m.scheduled = [];
+        if (m.scheduled.length && t >= absMin(m.scheduled[0].day, m.scheduled[0].clockMin)) {
+          m.scheduled = [];
+          m.phase = "morning_ringing";
+          repairs.push("The call was due: the phone is ringing.");
+        }
+      } else {
+        m.scheduled = [];
+      }
+    } else {
+      m.scheduled = [];
+    }
+    if (JSON.stringify(a.done) !== before && parsed.act1 && typeof parsed.act1 === "object") repairs.push("Repaired the discovery steps to match the progress in the save.");
   }
 
   function deserializeState(json) {
@@ -2232,6 +2736,8 @@
     installPart,
     getPartEngineeringSpec,
     getTotalBomCogs,
+    ASSEMBLY_KINEMATICS,
+    computeInstallPose,
     computeExplodedPosition,
     computeAllExplodedPositions,
     getCampaignJourneyProgress,
@@ -2264,6 +2770,25 @@
     upgradeFactoryStage,
     advanceManufacturingDay,
     advanceTime,
+    startDiscovery,
+    act1Advance,
+    act1SetFlag,
+    getWakeTarget,
+    getWeekday,
+    getWeekdayName,
+    isBusinessDay,
+    nextBusinessDay,
+    getCalendarDate,
+    DISCOVERY_START_MIN,
+    DISCOVERY_WAKE_MIN,
+    COURIER_OVERNIGHT_USD,
+    MACHINED_PARTS,
+    ACT1_STEP_ORDER_PARTS,
+    ACT1_STEP_BUSHING,
+    ACT1_STEP_BOX_OPENED,
+    ACTS_UNLOCKED_DEFAULT,
+    getActsUnlocked,
+    setActsUnlocked,
     getPrototypeStage,
     timeOfDayFromClock,
     formatClock,

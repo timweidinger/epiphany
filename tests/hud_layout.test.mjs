@@ -62,12 +62,18 @@ test("The objective line stays short in every phase and carries the world model'
   check(s);
   s = sim.sleepAndWake(s).state;
   check(s);
-  s = sim.acceptPilotPO(sim.answerPhone(s).state).state;
-  line = check(s);
+  const called = sim.answerPhone(s).state;
+  assert.equal(check(sim.acceptPilotPO(called).state).text, "Act 1 complete", "with only Act 1 unlocked the run ends here");
+  sim.setActsUnlocked(5);
+  try {
+    line = check(sim.acceptPilotPO(called).state);
+  } finally {
+    sim.setActsUnlocked(sim.ACTS_UNLOCKED_DEFAULT);
+  }
   assert.equal(line.text, "Ship 12 valves");
   assert.equal(line.count, "0/12");
   assert.equal(line.pct, 0);
-  assert.ok(new Set(seen).size >= 5, "each step of Act 1 gets its own wording");
+  assert.ok(new Set(seen).size >= 6, "each step of Act 1 gets its own wording");
 });
 
 test("Decluttered world labels never overlap each other and never leave their bounds", () => {
@@ -124,15 +130,23 @@ const browserReason = process.env.EPIPHANY_HUD_BROWSER !== "1"
       : false;
 
 test("No two HUD boxes intersect and none leaves the viewport, in every scene state at every viewport", { skip: browserReason, timeout: 3600000 }, async () => {
-  const report = await audit.runAudit({ dist: path.join(ROOT, "dist"), log: (m) => console.log("  " + m) });
-  const errors = report.__errors;
-  delete report.__errors;
-  const keys = Object.keys(report);
-  assert.equal(keys.length, Object.keys(audit.STATES).length * audit.VIEWPORTS.length, "every state ran at every viewport");
+  // Pass 1: the game as shipped (Act 1 only). Pass 2: every act unlocked, every state.
+  const dist = path.join(ROOT, "dist");
+  const log = (m) => console.log("  " + m);
+  const locked = await audit.runAudit({ dist, stateFilter: audit.LOCKED_STATES, log: (m) => log("[act 1 only] " + m) });
+  const all = await audit.runAudit({ dist, acts: 5, log });
+  const errors = locked.__errors.concat(all.__errors);
+  delete locked.__errors;
+  delete all.__errors;
+  const lockedCount = Object.keys(audit.STATES).filter((k) => audit.LOCKED_STATES.test(k)).length;
+  assert.equal(Object.keys(locked).length, lockedCount * audit.VIEWPORTS.length, "every Act 1 state ran at every viewport");
+  assert.equal(Object.keys(all).length, Object.keys(audit.STATES).length * audit.VIEWPORTS.length, "every state ran at every viewport");
   const problems = [];
-  for (const k of keys) {
-    for (const o of report[k].overlaps) problems.push(k + " overlap: " + o);
-    for (const c of report[k].clipped) problems.push(k + " leaves the viewport: " + c);
+  for (const [tag, report] of [["act 1 only", locked], ["all acts", all]]) {
+    for (const k of Object.keys(report)) {
+      for (const o of report[k].overlaps) problems.push(tag + " " + k + " overlap: " + o);
+      for (const c of report[k].clipped) problems.push(tag + " " + k + " leaves the viewport: " + c);
+    }
   }
   assert.deepEqual(errors, [], "no page errors and no state failed to load");
   assert.deepEqual(problems, [], "HUD layout problems");

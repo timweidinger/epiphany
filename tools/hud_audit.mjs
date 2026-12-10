@@ -1,6 +1,7 @@
 // HUD layout audit. Loads every scene state at each viewport in headless Chromium and reports, per state,
 // the visible HUD boxes, the words on screen, every pair of boxes that intersect and every box that leaves the viewport.
-// CLI: node tools/hud_audit.mjs <distDir> <outDir> [stateRegex] [viewportRegex]   (writes screenshots and audit.json)
+// CLI: node tools/hud_audit.mjs <distDir> <outDir> [stateRegex] [viewportRegex] [acts]   (writes screenshots and audit.json)
+// acts: 5 unlocks every act for the audit; omit it to audit the game as shipped (Act 1 only).
 // Used by tests/hud_layout.test.mjs through runAudit().
 import http from "node:http";
 import fs from "node:fs";
@@ -53,6 +54,8 @@ const toManufacturing = async (page) => {
     E.setCameraMode("fp");
   });
 };
+// The live game ships with only Act 1 unlocked. These states are audited in that mode too ("locked" pass).
+export const LOCKED_STATES = /^(g0[1-7]|g11|g14|g15)_/;
 export const STATES = {
   g01_garage_start: async () => {},
   g02_workbench: async (page) => { await page.evaluate(() => window.__EPIPHANY__.setCameraMode("workbench")); },
@@ -68,6 +71,7 @@ export const STATES = {
   g12_console: async (page) => { await toManufacturing(page); await page.evaluate(() => { const b = document.getElementById("act2PilotBanner"); if (b) b.classList.add("hidden"); window.__EPIPHANY__.openConsole("ops"); }); },
   g13_act2_modal: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.openAct2("lot")); },
   g14_save_drawer: async (page) => { await page.evaluate(() => window.__EPIPHANY__.save.openDrawer()); },
+  g15_act1_ending: async (page) => { await toManufacturing(page); await page.evaluate(() => { const b = document.getElementById("navAct1Summary"); if (b) b.click(); }); },
   d01_depot_lot: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.depotLot.enter()); await page.waitForTimeout(2500); },
   d02_depot_negotiate: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.depotLot.enter()); await page.waitForTimeout(2500); await page.evaluate(() => { const api = window.__EPIPHANY__.depotLot.api(); const fn = api && api.openCandidateCard; if (fn) { const st = window.__EPIPHANY__.getState(); const pool = (st.act2 && st.act2.dailyPool) || []; if (pool[0]) fn.call(api, pool[0].id); } }); await page.waitForTimeout(400); },
   p01_pitch_room: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.pitchRoom.enter("great_lakes_angels")); await page.waitForTimeout(3000); },
@@ -180,6 +184,7 @@ export async function runAudit(opts) {
       if (opts.viewportFilter && !opts.viewportFilter.test(vp.name)) continue;
       const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1, hasTouch: !!vp.touch, isMobile: !!vp.touch });
       const page = await ctx.newPage();
+      if (opts.acts) await page.addInitScript((n) => { try { localStorage.setItem("epiphany_dev_acts", String(n)); } catch (_) {} }, opts.acts);
       page.on("pageerror", (e) => { report.__errors.push(vp.name + ": " + e.message); log("[PAGEERROR] " + vp.name + " " + e.message); });
       await page.goto("http://127.0.0.1:" + port + "/index.html", { waitUntil: "load", timeout: 120000 });
       await page.waitForFunction(() => { const a = window.__EPIPHANY__; if (!a || !a.getGlbStatus) return false; const g = a.getGlbStatus(); return g.garage && g.thermolock && g.crewWorkers && g.factoryMachines; }, null, { timeout: 180000 });
@@ -194,7 +199,7 @@ export async function runAudit(opts) {
             if (E.depotLot.isActive()) E.depotLot.exit();
             if (E.pitchRoom.isActive()) E.pitchRoom.exit();
             E.closeConsole(); E.closeAct2(); E.save.closeDrawer();
-            try { localStorage.clear(); } catch (_) {}
+            try { const acts = localStorage.getItem("epiphany_dev_acts"); localStorage.clear(); if (acts) localStorage.setItem("epiphany_dev_acts", acts); } catch (_) {}
             E.startNew();
             E.setMorning(false);
             if (window.EPI_HUD) window.EPI_HUD.setIdleFade(false);
@@ -228,6 +233,7 @@ if (process.argv[1] && process.argv[1].endsWith("hud_audit.mjs")) {
     out: process.argv[3],
     stateFilter: process.argv[4] ? new RegExp(process.argv[4]) : null,
     viewportFilter: process.argv[5] ? new RegExp(process.argv[5]) : null,
+    acts: process.argv[6] ? Number(process.argv[6]) : 0,
     log: (m) => console.log(m)
   }).catch((e) => { console.error(e); process.exit(1); });
 }
