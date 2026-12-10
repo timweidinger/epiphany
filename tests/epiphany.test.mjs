@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const sim = require("../sim.js");
+sim.setActsUnlocked(5); // this file covers the later acts, which the live game keeps locked
 
 test("DFR data integrity: 20 BOM parts, 4 subassemblies, 5 stages, 16 hiring roles, 5 R&D gens", () => {
   assert.equal(sim.BOM_PARTS.length, 20);
