@@ -184,7 +184,9 @@
       voiceLog.push(id);
       if (line.kind === "p") sched.lastPlayerAt = now;
       else sched.otherBusyUntil = now + lineSeconds(line.text);
-      if (ctx.audio && ctx.audio.playVoice) ctx.audio.playVoice(id, line.kind === "n" ? "Narrator" : "", line.text);
+      // Thoughts go through the engine's thought API (it also enforces the overlap rule); lines through playVoice.
+      if (line.kind === "p" && ctx.audio && ctx.audio.playThought) ctx.audio.playThought(id, line.text);
+      else if (ctx.audio && ctx.audio.playVoice) ctx.audio.playVoice(id, line.kind === "n" ? "Narrator" : "", line.text);
     }
     function say(id, opts) {
       if (!STORY.LINES[id]) return;
