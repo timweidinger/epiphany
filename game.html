@@ -7260,8 +7260,92 @@ window.EPI_BOOT = (function () {
     }
     return true;
   }
-  window.addEventListener("keyup", function (e) { benchKeyEvent(e, false); });
-  window.addEventListener("blur", function () { benchKeys.down.clear(); });
+  window.addEventListener("keyup", function (e) { benchKeyEvent(e, false); packKeyEvent(e, false); });
+  window.addEventListener("blur", function () { benchKeys.down.clear(); packKeys.down.clear(); });
+
+  // The packing bench by keyboard. Tab takes the next item (or the tape gun) and puts it back down; the arrows or
+  // WASD carry it over its spot and hold Space to push it home. With nothing in hand, the arrows fold the next flap
+  // shut, or run the tape along the seam once the gun sits on it.
+  const packKeys = { down: new Set(), on: false, knob: false, x: 0, y: 0 }; // knob: the keys hold a flap or the tape
+  function packKeyRay() {
+    _keyNdc.set((packKeys.x / window.innerWidth) * 2 - 1, -(packKeys.y / window.innerHeight) * 2 + 1);
+    raycaster.setFromCamera(_keyNdc, camera);
+    return raycaster.ray;
+  }
+  // The id of what the next packing step is done with: an item, a flap, or the tape run ("tape").
+  function packKeyTarget() {
+    const next = SIM.ACT1_PACK_STEPS.find(function (id) { return !packDone(id); });
+    if (!next || !packStepReady(next)) return null;
+    if (next === "flaps_closed") return PACK_FLAPS.find(function (f) { return packBench.knobs.get(f).value < 1; }) || null;
+    if (next === "box_taped") return packTapeOn ? "tape" : "tape_gun";
+    const it = PACK_ITEMS.find(function (x) { return x.step === next; });
+    return it ? it.id : null;
+  }
+  function packKeyTab() {
+    if (packBench.getHeld() !== null) { packBench.pointerUp(); packKeys.on = false; return; }
+    const id = packKeyTarget();
+    if (id === null || !packBench.holdables.get(id) || !packBench.take(id)) return;
+    packKeys.on = true;
+    // The key pointer starts on the item, so carrying it begins from where it lies.
+    const p = packBench.holdables.get(id).object.getWorldPosition(new THREE.Vector3()).project(camera);
+    packKeys.x = (p.x + 1) * 0.5 * window.innerWidth;
+    packKeys.y = (1 - p.y) * 0.5 * window.innerHeight;
+    packBench.pointerMove(packKeyRay(), 0, 0);
+  }
+  function packKeysUpdate(dt) {
+    if (!packBenchLive()) {
+      // The last step closed the job (or the station shut): the hand lets go of whatever it held.
+      if (packKeys.on || packKeys.knob) { packBench.pointerUp(); packKeys.on = packKeys.knob = false; }
+      return;
+    }
+    const d = packKeys.down;
+    const kx = (d.has("d") || d.has("arrowright") ? 1 : 0) - (d.has("a") || d.has("arrowleft") ? 1 : 0);
+    const ky = (d.has("s") || d.has("arrowdown") ? 1 : 0) - (d.has("w") || d.has("arrowup") ? 1 : 0);
+    if (!packKeys.on) {
+      // Nothing in hand: any arrow works the next flap or the tape run, which only goes one way. A flap the mouse
+      // is folding is left to the mouse.
+      if (packPointerId !== null) return;
+      const id = packKeyTarget();
+      if ((kx || ky) && id !== null && packBench.knobs.get(id)) {
+        if (!packKeys.knob) { if (!packBench.take(id)) return; packKeys.knob = true; }
+        packBench.keyPush(dt);
+        const k = packBench.getState().knob;
+        if (!k || k.value >= 1) { packBench.pointerUp(); packKeys.knob = false; }
+      } else if (packKeys.knob) { packBench.pointerUp(); packKeys.knob = false; }
+      return;
+    }
+    if (kx || ky) {
+      const dx = kx * BENCH_KEY_PX_S * dt, dy = ky * BENCH_KEY_PX_S * dt;
+      packKeys.x = Math.max(0, Math.min(window.innerWidth, packKeys.x + dx));
+      packKeys.y = Math.max(0, Math.min(window.innerHeight, packKeys.y + dy));
+      packBench.pointerMove(packKeyRay(), dx, dy);
+    }
+    if (d.has(" ")) packBench.keyPush(dt);
+    const s = packBench.getState();
+    // Home: the hand lets go.
+    if (!s.held || s.held.seated) {
+      if (s.held) packBench.pointerUp();
+      packKeys.on = false;
+    }
+  }
+  function packKeyEvent(e, down) {
+    if (!packBenchLive() || state.phase === "title") return false;
+    const k = e.key.toLowerCase();
+    if (k === "tab") {
+      if (e.shiftKey) return false;
+      e.preventDefault();
+      if (down && !e.repeat) packKeyTab();
+      return true;
+    }
+    if (k !== " " && k !== "w" && k !== "a" && k !== "s" && k !== "d" && k.indexOf("arrow") !== 0) return false;
+    e.preventDefault(); // Space would also press a focused button, and the arrows would scroll
+    if (down) packKeys.down.add(k);
+    else {
+      packKeys.down.delete(k);
+      if (k === " ") packBench.keyEase();
+    }
+    return true;
+  }
 
   // The packing bench at the ship station: the same hand as the workbench, on the box.
   function packRayFromEvent(e) { return handsOnRayFromEvent(e); }
@@ -7535,6 +7619,8 @@ window.EPI_BOOT = (function () {
   });
   // Hands-on assembly at the bench: Tab, Space, WASD and the arrows work the hand.
   gameKeys.add("hands-on bench", function (e) { return benchKeyEvent(e, true); });
+  // Packing by hand at the ship station: before the station panel, so Tab takes the next thing instead of a button.
+  gameKeys.add("packing bench", function (e) { return packKeyEvent(e, true); });
   // Station panels (dyno, shipping, phone): Tab and Shift+Tab step through the panel's buttons, actions first and
   // Back last, and Enter or Space presses the focused one.
   const STATION_PANELS = { dyno: "dynoPanel", ship: "shipPanel", phone: "phonePanel" };
@@ -9765,7 +9851,7 @@ window.EPI_BOOT = (function () {
       settleLeft = Math.max(0, settleLeft - dt);
       if (cameraMode === "workbench") benchKeysUpdate(dt);
       handsOn.update(dt);
-      if (packBench && cameraMode === "ship") packBench.update(dt);
+      if (packBench && cameraMode === "ship") { packKeysUpdate(dt); packBench.update(dt); }
       updateHandsGhost(dt);
       // While a hand holds a part or a tool, the HUD fades out of the way (epiphany_hud.js reads this class).
       const grabbing = handsOn.isBusy();
@@ -10533,7 +10619,9 @@ window.EPI_BOOT = (function () {
         return [p.x, p.y, p.z];
       },
       knobDragDir: function (id) { return packBench.knobDragDir(id); },
-      approach: function (id) { return packBench.fits.get(id).approach; }
+      approach: function (id) { return packBench.fits.get(id).approach; },
+      keyTarget: function () { return packKeyTarget(); },
+      keys: function () { return { on: packKeys.on, x: packKeys.x, y: packKeys.y }; }
     },
     handsOn: {
       state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible, cue: { target: benchKeyTarget(), glow: cueShells.visible ? +cueShellMat.uniforms.opacity.value.toFixed(3) : 0, outline: handsGhost.visible ? +handsGhostMat.opacity.toFixed(3) : 0, arrow: cueArrow.visible ? +cueArrowMat.opacity.toFixed(3) : 0, label: cueLabelIdx }, keys: { on: benchKeys.on, out: benchKeys.out, x: benchKeys.x, y: benchKeys.y } }) : null; },
