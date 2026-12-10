@@ -532,6 +532,7 @@
       stage: new Uint8Array(MAX_PARTS),
       tile: new Int16Array(MAX_PARTS),
       progress: new Float32Array(MAX_PARTS),
+      vel: new Float32Array(MAX_PARTS),
       lane: new Uint8Array(MAX_PARTS),
       dir: new Uint8Array(MAX_PARTS),
       fromDir: new Uint8Array(MAX_PARTS),
@@ -548,6 +549,7 @@
     pool.highWater = 0;
     pool.freeCount = MAX_PARTS;
     pool.active.fill(0);
+    pool.vel.fill(0);
     for (let i = 0; i < MAX_PARTS; i++) {
       pool.freeList[i] = MAX_PARTS - 1 - i;
     }
@@ -587,6 +589,8 @@
       grid: new Array(size).fill(null), // machineId or null
       tileCounts: new Uint16Array(size), // live parts per tile
       tileLaneCounts: new Uint8Array(size * SUB_LANES),
+      laneHeads: new Int32Array(size * SUB_LANES).fill(-1),
+      partNext: new Int32Array(MAX_PARTS).fill(-1),
       machines: {}, // id -> machine object
       machineIds: [],
       nextMachineId: 1,
@@ -645,6 +649,154 @@
       setProductGen(fState, unlocked, { manual: false });
     }
     return getProductGenSpec(fState.productGen);
+  }
+
+  // ===================== Physical Kinematics Helpers (Shared by Sim, 3D & Unit Tests) =====================
+  const CONVEYOR_ROLLER_RADIUS = 0.032; // Exact match to conv_roller GLB radius (m)
+  const AGV_WHEEL_RADIUS = 0.095;       // Exact match to agv_wheel_* GLB radius (m)
+  const AGV_MAX_ACCEL = 1.65;           // m/s^2 trapezoidal longitudinal acceleration
+  const AGV_MAX_DECEL = 2.15;           // m/s^2 braking deceleration
+  const AGV_LIFT_MAX = 0.14;            // m vertical scissor lift deck stroke
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+  }
+
+  function smoothstep(t) {
+    const x = clamp(t, 0, 1);
+    return x * x * (3 - 2 * x);
+  }
+
+  function evalAgvSuspensionPitch(accel) {
+    return clamp(-accel * 0.018, -0.04, 0.04);
+  }
+
+  /**
+   * 6-Phase Trapezoidal-Velocity Industrial Robot Pick-and-Place Profile (u in [0, 1)):
+   *  0.00-0.18: Rapid ease-out slew to pick zone (jaws open)
+   *  0.18-0.30: Damped 0.18s settle dwell + pneumatic jaw close
+   *  0.30-0.54: Smooth arc transfer to torque/assembly station
+   *  0.54-0.72: Damped torque contact dwell (sparks fire ONLY during this contact dwell!)
+   *  0.72-0.82: Pneumatic jaw release + retract lift
+   *  0.82-1.00: Smooth return to ready home pose
+   */
+  function evalRobotKinematics(cyclePhase) {
+    const u = ((cyclePhase % 1) + 1) % 1;
+    let waist = -0.42;
+    let shoulder = 0.16;
+    let elbow = 0.24;
+    let jawOpen = 1.0; // 1.0 = open, 0.0 = clamped closed
+    let contactDwell = false;
+
+    if (u < 0.18) {
+      const s = smoothstep(u / 0.18);
+      waist = -0.42 + s * (-0.10);
+      shoulder = 0.16 + s * 0.34;
+      elbow = 0.24 - s * 0.28;
+      jawOpen = 1.0;
+    } else if (u < 0.30) {
+      const t = (u - 0.18) / 0.12;
+      const settle = Math.exp(-9.0 * t) * Math.sin(18.0 * t) * 0.014;
+      waist = -0.52 + settle;
+      shoulder = 0.50 + settle * 0.7;
+      elbow = -0.04 - settle * 0.6;
+      jawOpen = 1.0 - smoothstep((t - 0.22) / 0.65);
+    } else if (u < 0.54) {
+      const t = (u - 0.30) / 0.24;
+      const s = smoothstep(t);
+      const liftArc = Math.sin(s * Math.PI) * 0.26;
+      waist = -0.52 + s * 1.04;
+      shoulder = 0.50 - liftArc + s * (-0.02);
+      elbow = -0.04 + liftArc * 0.85 + s * (-0.06);
+      jawOpen = 0.0;
+    } else if (u < 0.72) {
+      const t = (u - 0.54) / 0.18;
+      const settle = Math.exp(-10.0 * t) * Math.sin(20.0 * t) * 0.010;
+      waist = 0.52 + settle * 0.6;
+      shoulder = 0.48 + settle;
+      elbow = -0.10 - settle;
+      jawOpen = 0.0;
+      contactDwell = t >= 0.14 && t <= 0.86;
+    } else if (u < 0.82) {
+      const t = (u - 0.72) / 0.10;
+      const s = smoothstep(t);
+      waist = 0.52;
+      shoulder = 0.48 - s * 0.18;
+      elbow = -0.10 + s * 0.18;
+      jawOpen = smoothstep(t / 0.72);
+    } else {
+      const s = smoothstep((u - 0.82) / 0.18);
+      waist = 0.52 - s * 0.94;
+      shoulder = 0.30 - s * 0.14;
+      elbow = 0.08 + s * 0.16;
+      jawOpen = 1.0;
+    }
+
+    return {
+      waist: waist,
+      shoulder: shoulder,
+      elbow: elbow,
+      jawOpen: jawOpen,
+      contactDwell: contactDwell
+    };
+  }
+
+  /**
+   * 4-Phase Pneumatic Leak-Tester Clamping Ram Cycle (u in [0, 1)):
+   *  0.00-0.22: Rapid pneumatic stroke down onto part
+   *  0.22-0.68: Sealed pressure-decay test dwell (ram clamped at max stroke)
+   *  0.68-0.84: Crisp pneumatic retract
+   *  0.84-1.00: Clear passage window for part exit / next arrival
+   */
+  function evalLeakClampCycle(cyclePhase) {
+    const u = ((cyclePhase % 1) + 1) % 1;
+    let stroke = 0;
+    let testing = false;
+    let passPulse = false;
+    if (u < 0.22) {
+      stroke = smoothstep(u / 0.22);
+    } else if (u < 0.68) {
+      stroke = 1.0;
+      testing = true;
+      passPulse = u > 0.54;
+    } else if (u < 0.84) {
+      stroke = 1.0 - smoothstep((u - 0.68) / 0.16);
+    } else {
+      stroke = 0.0;
+    }
+    return { stroke: stroke, testing: testing, passPulse: passPulse };
+  }
+
+  /**
+   * Hydraulic Billet-Feeder Pusher Cycle (u in [0, 1)):
+   *  Fast push -> brief push-off dwell -> smooth hydraulic retract -> rest
+   */
+  function evalFeederPusherCycle(cyclePhase) {
+    const u = ((cyclePhase % 1) + 1) % 1;
+    if (u < 0.24) return smoothstep(u / 0.24);
+    if (u < 0.36) return 1.0;
+    if (u < 0.72) return 1.0 - smoothstep((u - 0.36) / 0.36);
+    return 0.0;
+  }
+
+  /**
+   * Parabolic Gravity & Floor-Bounce Spark Ballistics (g = 9.81 m/s^2, floor y = 0.02m, e = 0.36, friction = 0.72)
+   */
+  function stepSparkBallistics(p, dt, floorY) {
+    const fY = typeof floorY === "number" ? floorY : 0.02;
+    p.vy -= 9.81 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.z += p.vz * dt;
+    let bounced = false;
+    if (p.y <= fY) {
+      p.y = fY;
+      p.vy = Math.abs(p.vy) * 0.36;
+      p.vx *= 0.72;
+      p.vz *= 0.72;
+      bounced = true;
+    }
+    return bounced;
   }
 
   // ===================== Autonomous Guided Vehicle (AGV) Fleet & Aisle Routing =====================
@@ -778,7 +930,8 @@
       }
     }
     const xWest = Math.max(-0.85, Math.min(0.22, minMx - 0.82));
-    const xEast = Math.min(W + 0.35, Math.max(maxMx + 1.95, W - 0.45));
+    // Route Eastbound shipping deliveries right onto the recessed East dock leveler apron!
+    const xEast = Math.min(W + 0.62, Math.max(maxMx + 2.15, W + 0.12));
 
     // Build non-conflicting closed loops between West Billet Feeders and East Roll-Up Shipping Docks
     const loops = [];
@@ -788,16 +941,16 @@
       const zCenter = aisles[1];
       const zSouth = aisles[aisles.length - 1];
       loops.push([
-        { x: xWest, z: zCenter, pause: 1.0, role: "pickup_pallet", cargoAfter: "shipping_pallet" },
-        { x: xEast, z: zCenter, pause: 1.4, role: "dock_unload", cargoAfter: "billet_crate" },
-        { x: xEast, z: zNorth, pause: 0.4, role: "corner", cargoAfter: "billet_crate" },
-        { x: xWest, z: zNorth, pause: 1.2, role: "feeder_drop", cargoAfter: "shipping_pallet" }
+        { x: xWest, z: zCenter, pause: 1.3, role: "pickup_pallet", cargoAfter: "shipping_pallet" },
+        { x: xEast, z: zCenter, pause: 1.6, role: "dock_unload", cargoAfter: "billet_crate" },
+        { x: xEast, z: zNorth, pause: 0.35, role: "corner", cargoAfter: "billet_crate" },
+        { x: xWest, z: zNorth, pause: 1.4, role: "feeder_drop", cargoAfter: "shipping_pallet" }
       ]);
       loops.push([
-        { x: xEast, z: zSouth, pause: 1.2, role: "dock_load", cargoAfter: "billet_crate" },
-        { x: xWest, z: zSouth, pause: 1.2, role: "feeder_drop", cargoAfter: "shipping_pallet" },
-        { x: xWest, z: zCenter, pause: 0.4, role: "corner", cargoAfter: "shipping_pallet" },
-        { x: xEast, z: zCenter, pause: 1.4, role: "dock_unload", cargoAfter: "billet_crate" }
+        { x: xEast, z: zSouth, pause: 1.4, role: "dock_load", cargoAfter: "billet_crate" },
+        { x: xWest, z: zSouth, pause: 1.4, role: "feeder_drop", cargoAfter: "shipping_pallet" },
+        { x: xWest, z: zCenter, pause: 0.35, role: "corner", cargoAfter: "shipping_pallet" },
+        { x: xEast, z: zCenter, pause: 1.6, role: "dock_unload", cargoAfter: "billet_crate" }
       ]);
     } else if (aisles.length >= 4) {
       // Stage 5 Mega-Line: Two completely disjoint high-capacity loops (3 staggered AGVs per loop = 6 AGVs!)
@@ -806,25 +959,25 @@
       const zMidB = aisles[2];
       const zBot = aisles[aisles.length - 1];
       loops.push([
-        { x: xWest, z: zMidA, pause: 1.0, role: "pickup_pallet", cargoAfter: "shipping_pallet" },
-        { x: xEast, z: zMidA, pause: 1.3, role: "dock_unload", cargoAfter: "billet_crate" },
+        { x: xWest, z: zMidA, pause: 1.2, role: "pickup_pallet", cargoAfter: "shipping_pallet" },
+        { x: xEast, z: zMidA, pause: 1.5, role: "dock_unload", cargoAfter: "billet_crate" },
         { x: xEast, z: zTop, pause: 0.3, role: "corner", cargoAfter: "billet_crate" },
-        { x: xWest, z: zTop, pause: 1.1, role: "feeder_drop", cargoAfter: "shipping_pallet" }
+        { x: xWest, z: zTop, pause: 1.3, role: "feeder_drop", cargoAfter: "shipping_pallet" }
       ]);
       loops.push([
-        { x: xWest, z: zMidB, pause: 1.0, role: "pickup_pallet", cargoAfter: "shipping_pallet" },
-        { x: xEast, z: zMidB, pause: 1.3, role: "dock_unload", cargoAfter: "billet_crate" },
+        { x: xWest, z: zMidB, pause: 1.2, role: "pickup_pallet", cargoAfter: "shipping_pallet" },
+        { x: xEast, z: zMidB, pause: 1.5, role: "dock_unload", cargoAfter: "billet_crate" },
         { x: xEast, z: zBot, pause: 0.3, role: "corner", cargoAfter: "billet_crate" },
-        { x: xWest, z: zBot, pause: 1.1, role: "feeder_drop", cargoAfter: "shipping_pallet" }
+        { x: xWest, z: zBot, pause: 1.3, role: "feeder_drop", cargoAfter: "shipping_pallet" }
       ]);
     } else {
       const zA = aisles[0];
       const zB = aisles[aisles.length - 1];
       loops.push([
-        { x: xWest, z: zB, pause: 1.0, role: "pickup_pallet", cargoAfter: "shipping_pallet" },
-        { x: xEast, z: zB, pause: 1.3, role: "dock_unload", cargoAfter: "billet_crate" },
+        { x: xWest, z: zB, pause: 1.2, role: "pickup_pallet", cargoAfter: "shipping_pallet" },
+        { x: xEast, z: zB, pause: 1.5, role: "dock_unload", cargoAfter: "billet_crate" },
         { x: xEast, z: zA, pause: 0.3, role: "corner", cargoAfter: "billet_crate" },
-        { x: xWest, z: zA, pause: 1.1, role: "feeder_drop", cargoAfter: "shipping_pallet" }
+        { x: xWest, z: zA, pause: 1.3, role: "feeder_drop", cargoAfter: "shipping_pallet" }
       ]);
     }
 
@@ -858,7 +1011,10 @@
         z: init.z,
         yaw: init.yaw,
         speed: 1.85 + (i % 3) * 0.18,
-        curSpeed: 1.85,
+        curSpeed: 1.45,
+        accel: 0,
+        pitch: 0,
+        liftHeight: 0,
         pauseTimer: 0,
         state: "driving",
         cargo: init.cargo,
@@ -878,19 +1034,38 @@
       rebuildAgvFleet(fState);
     }
     const list = fState.agvs;
-    const turnRate = 3.4;
+    const turnRate = 2.65;
+    const pitchBlend = Math.min(1, dt * 11.0);
 
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
       a.beaconAngle = (a.beaconAngle + dt * 6.5) % (Math.PI * 2);
+      if (typeof a.accel !== "number") a.accel = 0;
+      if (typeof a.pitch !== "number") a.pitch = 0;
+      if (typeof a.liftHeight !== "number") a.liftHeight = 0;
 
-      // Pause briefly at Shipping Dock / Billet Feeder load & unload waypoints
+      // Station transfer dwell: smoothly raise/lower hydraulic scissor lift deck & swap cargo at midpoint!
       if (a.pauseTimer > 0) {
         const prev = a.pauseTimer;
         a.pauseTimer = Math.max(0, a.pauseTimer - dt);
-        a.curSpeed = 0;
-        // Swap cargo cleanly at midpoint of station dwell
+        const rawAccel = (0 - a.curSpeed) / Math.max(dt, 1e-4);
+        a.curSpeed = Math.max(0, a.curSpeed - AGV_MAX_DECEL * dt);
+        a.accel += (clamp(rawAccel, -AGV_MAX_DECEL, AGV_MAX_ACCEL) - a.accel) * pitchBlend;
+        a.pitch = evalAgvSuspensionPitch(a.accel);
+
         const curWp = a.waypoints[a.wpIndex];
+        const isTransfer = curWp && curWp.role !== "corner";
+        if (curWp && curWp.pause > 0.05 && isTransfer) {
+          const u = 1.0 - (a.pauseTimer / curWp.pause);
+          let liftFrac = 0;
+          if (u < 0.36) liftFrac = smoothstep(u / 0.36);
+          else if (u < 0.64) liftFrac = 1.0;
+          else liftFrac = 1.0 - smoothstep((u - 0.64) / 0.36);
+          a.liftHeight = liftFrac * AGV_LIFT_MAX;
+        } else {
+          a.liftHeight = Math.max(0, a.liftHeight - dt * 0.45);
+        }
+
         if (curWp && curWp.cargoAfter && prev > curWp.pause * 0.5 && a.pauseTimer <= curWp.pause * 0.5) {
           a.cargo = curWp.cargoAfter;
           if (curWp.role === "dock_unload" || curWp.role === "feeder_drop") {
@@ -898,11 +1073,14 @@
           }
         }
         if (a.pauseTimer === 0) {
+          a.liftHeight = 0;
           a.wpIndex = (a.wpIndex + 1) % a.waypoints.length;
           a.state = "turning";
         }
         continue;
       }
+
+      a.liftHeight = Math.max(0, a.liftHeight - dt * 0.5);
 
       const target = a.waypoints[a.wpIndex];
       const dx = target.x - a.x;
@@ -912,10 +1090,13 @@
       if (dist <= 0.08) {
         a.x = target.x;
         a.z = target.z;
+        const rawBrake = -a.curSpeed / Math.max(dt, 1e-4);
+        a.accel += (clamp(rawBrake, -AGV_MAX_DECEL, 0) - a.accel) * pitchBlend;
+        a.pitch = evalAgvSuspensionPitch(a.accel);
+        a.curSpeed = 0;
         if (target.pause > 0) {
           a.pauseTimer = target.pause;
-          a.curSpeed = 0;
-          a.state = target.role === "dock_unload" ? "unloading" : "loading";
+          a.state = target.role === "dock_unload" ? "unloading" : (target.role === "corner" ? "turning" : "loading");
         } else {
           if (target.cargoAfter) a.cargo = target.cargoAfter;
           a.wpIndex = (a.wpIndex + 1) % a.waypoints.length;
@@ -927,30 +1108,55 @@
       const desiredYaw = Math.atan2(-dz, dx);
       const yawDiff = normalizeAngle(desiredYaw - a.yaw);
 
-      if (Math.abs(yawDiff) > 0.06) {
-        // Smooth corner rotation before accelerating straight down the aisle
+      if (Math.abs(yawDiff) > 0.045) {
+        // Smooth 90-degree differential-drive turn with smooth speed & heading ramp
         a.state = "turning";
+        const turnSpeedTarget = Math.min(a.speed * 0.16, 0.24);
+        const prevSpd = a.curSpeed;
+        const nextSpd = prevSpd > turnSpeedTarget
+          ? Math.max(turnSpeedTarget, prevSpd - AGV_MAX_DECEL * dt)
+          : Math.min(turnSpeedTarget, prevSpd + AGV_MAX_ACCEL * 0.5 * dt);
+        const instAccel = (nextSpd - prevSpd) / Math.max(dt, 1e-4);
+        a.accel += (clamp(instAccel, -AGV_MAX_DECEL, AGV_MAX_ACCEL) - a.accel) * pitchBlend;
+        a.pitch = evalAgvSuspensionPitch(a.accel);
+        a.curSpeed = nextSpd;
+
         const maxStep = turnRate * dt;
-        if (Math.abs(yawDiff) <= maxStep) {
-          a.yaw = desiredYaw;
-        } else {
-          a.yaw = normalizeAngle(a.yaw + Math.sign(yawDiff) * maxStep);
-        }
-        a.curSpeed = a.speed * 0.18;
-        a.wheelAngle += a.curSpeed * dt * 8.0;
+        const yawDelta = Math.abs(yawDiff) <= maxStep ? yawDiff : Math.sign(yawDiff) * maxStep;
+        a.yaw = normalizeAngle(a.yaw + yawDelta);
+        // Differential wheel rolling arc: trackHalf = 0.35m -> ds = |yawDelta| * 0.35
+        a.wheelAngle += (Math.abs(yawDelta) * 0.35) / AGV_WHEEL_RADIUS;
         continue;
       }
 
       a.yaw = desiredYaw;
       a.state = "driving";
-      // Smooth deceleration within 0.85m of a stop waypoint
-      const decel = target.pause > 0 && dist < 0.85 ? Math.max(0.32, dist / 0.85) : 1.0;
-      const spd = a.speed * decel;
-      const step = Math.min(dist, spd * dt);
+
+      // Trapezoidal Longitudinal Kinematics: compute exact kinematic braking speed curve v = sqrt(v_end^2 + 2 * a_decel * d)
+      const endSpeed = target.pause > 0 ? 0.0 : 0.24;
+      const brakeSpeed = Math.sqrt(endSpeed * endSpeed + 2.0 * AGV_MAX_DECEL * Math.max(0, dist - 0.04));
+      const targetSpeed = Math.min(a.speed, brakeSpeed);
+
+      const prevSpd = a.curSpeed;
+      let nextSpd;
+      if (targetSpeed > prevSpd) {
+        nextSpd = Math.min(targetSpeed, prevSpd + AGV_MAX_ACCEL * dt);
+      } else {
+        nextSpd = Math.max(targetSpeed, prevSpd - AGV_MAX_DECEL * dt);
+      }
+      // Guarantee forward progress toward close target without stalling short of 0.08m capture radius
+      if (dist > 0.08 && nextSpd < 0.14) nextSpd = Math.min(0.14, dist / Math.max(dt, 0.016));
+
+      const instAccel = (nextSpd - prevSpd) / Math.max(dt, 1e-4);
+      a.accel += (clamp(instAccel, -AGV_MAX_DECEL, AGV_MAX_ACCEL) - a.accel) * pitchBlend;
+      a.pitch = evalAgvSuspensionPitch(a.accel);
+
+      const step = Math.min(dist, nextSpd * dt);
       a.x += (dx / dist) * step;
       a.z += (dz / dist) * step;
-      a.curSpeed = spd;
-      a.wheelAngle += step * 11.5;
+      a.curSpeed = nextSpd;
+      // Exact no-slip rolling wheel kinematics: dTheta = ds / wheelRadius
+      a.wheelAngle += step / AGV_WHEEL_RADIUS;
     }
   }
 
@@ -1374,6 +1580,7 @@
     fState.grid = newGrid;
     fState.tileCounts = newTileCounts;
     fState.tileLaneCounts = newTileLaneCounts;
+    fState.laneHeads = new Int32Array(newSize * SUB_LANES).fill(-1);
     fState.layoutVersion++;
     return { ok: true, expanded: true, width: newW, height: newH };
   }
@@ -1410,13 +1617,14 @@
       wz = tz + 0.5 + DZ[dir] * (p - 0.5) + perpZ * laneOff;
     }
 
-    let wy = 0.90;
+    // Rest flush on top of spinning galvanized steel rollers (center y=0.855 + r=0.032 = 0.887m)
+    let wy = 0.887;
     // Physical sideways divert animation for rejected scrap at leak tester
     if (pool.qa[id] === 2) {
       const s = Math.min(1, pool.scrapTimer[id] * 1.8);
       wx += perpX * (0.28 + s * 0.55);
       wz += perpZ * (0.28 + s * 0.55);
-      wy = 0.90 + Math.sin(s * Math.PI) * 0.18 - s * 0.38;
+      wy = 0.887 + Math.sin(s * Math.PI) * 0.18 - s * 0.38;
     }
 
     pool.x[id] = wx;
@@ -1433,6 +1641,7 @@
     pool.stage[id] = stage;
     pool.tile[id] = idx;
     pool.progress[id] = initialProgress != null ? initialProgress : 0.05;
+    pool.vel[id] = fState.surgeDensity ? 2.6 : 1.05;
     pool.lane[id] = lane % SUB_LANES;
     pool.dir[id] = dir;
     pool.fromDir[id] = fromDir != null ? fromDir : dir;
@@ -1524,11 +1733,17 @@
     let scrapThisTick = 0;
     let revenueThisTick = 0;
 
-    // 1. Advance all live moving parts on conveyors (zero-allocation SoA loop)
+    // 1. Advance all live moving parts on spinning roller conveyors with O(N) zero-GC anti-overlap queue physics!
+    const laneBuckets = fState.laneHeads && fState.laneHeads.length === fState.grid.length * SUB_LANES
+      ? fState.laneHeads
+      : (fState.laneHeads = new Int32Array(fState.grid.length * SUB_LANES));
+    const partNext = fState.partNext || (fState.partNext = new Int32Array(MAX_PARTS));
+    laneBuckets.fill(-1);
+
+    // Pre-pass: handle scrap diverts + orphaned cleanup, and bucket conveyor parts per (tile, lane) descending by progress
     for (let i = 0; i < pool.highWater; i++) {
       if (!pool.active[i]) continue;
 
-      // Handle scrap physical divert animation then free
       if (pool.qa[i] === 2) {
         pool.scrapTimer[i] += clampedDt;
         computePartWorldCoords(fState, i);
@@ -1546,63 +1761,137 @@
       const mId = fState.grid[tIdx];
       const conv = mId !== null ? fState.machines[mId] : null;
       if (!conv || conv.type !== "conveyor") {
-        // Orphaned part safety cleanup
         if (fState.tileCounts[tIdx] > 0) fState.tileCounts[tIdx]--;
         freePart(pool, i);
         continue;
       }
 
+      const bKey = tIdx * SUB_LANES + pool.lane[i];
+      const pVal = pool.progress[i];
+      let head = laneBuckets[bKey];
+      if (head === -1 || pVal >= pool.progress[head]) {
+        partNext[i] = head;
+        laneBuckets[bKey] = i;
+      } else {
+        let prev = head;
+        let cur = partNext[head];
+        while (cur !== -1 && pool.progress[cur] > pVal) {
+          prev = cur;
+          cur = partNext[cur];
+        }
+        partNext[prev] = i;
+        partNext[i] = cur;
+      }
+    }
+
+    // Physical anti-overlap queue integration front-to-back along every active (tile, lane)
+    const minSpacing = fState.surgeDensity ? 0.16 : 0.28;
+    const rollerAccel = 14.0;
+    const rollerBrake = 16.0;
+    for (let bKey = 0; bKey < laneBuckets.length; bKey++) {
+      let i = laneBuckets[bKey];
+      if (i === -1) continue;
+      const tIdx = (bKey / SUB_LANES) | 0;
+      const lane = bKey % SUB_LANES;
+      const mId = fState.grid[tIdx];
+      const conv = mId !== null ? fState.machines[mId] : null;
+      if (!conv) continue;
+
       const spec = getMachineSpec("conveyor", conv.tier);
       const beltSpeed = spec.speed * bonuses.globalSpeed * shiftMult * (conv.tier >= 2 ? bonuses.robotSpeed : 1.0);
-      const nextP = pool.progress[i] + beltSpeed * clampedDt;
+      let leaderProg = 2.0; // No leader ahead on this tile initially
+      let leaderVel = beltSpeed;
 
-      if (nextP < 1.0) {
-        pool.progress[i] = nextP;
-        computePartWorldCoords(fState, i);
-      } else {
-        // Reached exit of conveyor tile -> hand off to forward tile
-        const nx = conv.x + DX[conv.dir];
-        const nz = conv.z + DZ[conv.dir];
-        const nextM = getMachineAt(fState, nx, nz);
-        if (!nextM) {
-          pool.progress[i] = 0.96;
-          conv.status = "blocked";
-          computePartWorldCoords(fState, i);
-          continue;
-        }
-        const nIdx = tileIndex(w, nx, nz);
-        if (nextM.type === "conveyor") {
-          const cap = getConveyorCapacity(nextM, fState.surgeDensity);
-          const perLaneCap = Math.ceil(cap / SUB_LANES);
-          const lane = pool.lane[i];
-          if (fState.tileCounts[nIdx] < cap && fState.tileLaneCounts[nIdx * SUB_LANES + lane] < perLaneCap) {
-            // Move part seamlessly to next conveyor tile
-            if (fState.tileCounts[tIdx] > 0) fState.tileCounts[tIdx]--;
-            if (fState.tileLaneCounts[tIdx * SUB_LANES + lane] > 0) fState.tileLaneCounts[tIdx * SUB_LANES + lane]--;
-            pool.tile[i] = nIdx;
-            pool.progress[i] = nextP - 1.0;
-            pool.fromDir[i] = conv.dir;
-            pool.dir[i] = nextM.dir;
-            fState.tileCounts[nIdx]++;
-            fState.tileLaneCounts[nIdx * SUB_LANES + lane]++;
-            computePartWorldCoords(fState, i);
-          } else {
-            pool.progress[i] = 0.96;
-            conv.status = "blocked";
-            computePartWorldCoords(fState, i);
+      while (i !== -1) {
+        const nextInBucket = partNext[i];
+        let targetSpeed = beltSpeed;
+        const curP = pool.progress[i];
+
+        if (leaderProg < 1.5) {
+          const gap = leaderProg - curP;
+          if (gap <= minSpacing * 1.45) {
+            const frac = clamp((gap - minSpacing) / (minSpacing * 0.45), 0, 1);
+            targetSpeed = Math.min(beltSpeed, leaderVel + (beltSpeed - leaderVel) * frac);
+            if (gap <= minSpacing) {
+              targetSpeed = Math.min(targetSpeed, leaderVel * 0.85);
+            }
           }
+        }
+
+        let v = pool.vel[i];
+        if (v < targetSpeed) {
+          v = Math.min(targetSpeed, v + rollerAccel * clampedDt);
         } else {
-          if (tryAcceptIntoMachine(fState, nextM, pool.stage[i], pool.qa[i])) {
-            const lane = pool.lane[i];
-            if (fState.tileCounts[tIdx] > 0) fState.tileCounts[tIdx]--;
-            if (fState.tileLaneCounts[tIdx * SUB_LANES + lane] > 0) fState.tileLaneCounts[tIdx * SUB_LANES + lane]--;
-            freePart(pool, i);
-          } else {
-            pool.progress[i] = 0.96;
+          v = Math.max(targetSpeed, v - rollerBrake * clampedDt);
+        }
+        pool.vel[i] = v;
+
+        let nextP = curP + v * clampedDt;
+        if (leaderProg < 1.5 && nextP > leaderProg - minSpacing) {
+          nextP = Math.max(curP, leaderProg - minSpacing);
+          pool.vel[i] = Math.min(pool.vel[i], leaderVel);
+        }
+
+        if (nextP < 1.0) {
+          pool.progress[i] = nextP;
+          computePartWorldCoords(fState, i);
+          leaderProg = nextP;
+          leaderVel = pool.vel[i];
+        } else {
+          // Reached exit of conveyor tile -> hand off to forward tile or station
+          const nx = conv.x + DX[conv.dir];
+          const nz = conv.z + DZ[conv.dir];
+          const nextM = getMachineAt(fState, nx, nz);
+          if (!nextM) {
+            pool.progress[i] = Math.min(0.95, leaderProg - minSpacing);
+            pool.vel[i] = 0;
             conv.status = "blocked";
             computePartWorldCoords(fState, i);
+            leaderProg = pool.progress[i];
+            leaderVel = 0;
+            i = nextInBucket;
+            continue;
+          }
+          const nIdx = tileIndex(w, nx, nz);
+          if (nextM.type === "conveyor") {
+            const cap = getConveyorCapacity(nextM, fState.surgeDensity);
+            const perLaneCap = Math.ceil(cap / SUB_LANES);
+            if (fState.tileCounts[nIdx] < cap && fState.tileLaneCounts[nIdx * SUB_LANES + lane] < perLaneCap) {
+              if (fState.tileCounts[tIdx] > 0) fState.tileCounts[tIdx]--;
+              if (fState.tileLaneCounts[tIdx * SUB_LANES + lane] > 0) fState.tileLaneCounts[tIdx * SUB_LANES + lane]--;
+              pool.tile[i] = nIdx;
+              pool.progress[i] = Math.min(0.25, nextP - 1.0);
+              pool.fromDir[i] = conv.dir;
+              pool.dir[i] = nextM.dir;
+              fState.tileCounts[nIdx]++;
+              fState.tileLaneCounts[nIdx * SUB_LANES + lane]++;
+              computePartWorldCoords(fState, i);
+              leaderProg = 1.0 + pool.progress[i];
+              leaderVel = pool.vel[i];
+            } else {
+              pool.progress[i] = Math.min(0.95, leaderProg - minSpacing);
+              pool.vel[i] = 0;
+              conv.status = "blocked";
+              computePartWorldCoords(fState, i);
+              leaderProg = pool.progress[i];
+              leaderVel = 0;
+            }
+          } else {
+            if (tryAcceptIntoMachine(fState, nextM, pool.stage[i], pool.qa[i])) {
+              if (fState.tileCounts[tIdx] > 0) fState.tileCounts[tIdx]--;
+              if (fState.tileLaneCounts[tIdx * SUB_LANES + lane] > 0) fState.tileLaneCounts[tIdx * SUB_LANES + lane]--;
+              freePart(pool, i);
+            } else {
+              pool.progress[i] = Math.min(0.95, leaderProg - minSpacing);
+              pool.vel[i] = 0;
+              conv.status = "blocked";
+              computePartWorldCoords(fState, i);
+              leaderProg = pool.progress[i];
+              leaderVel = 0;
+            }
           }
         }
+        i = nextInBucket;
       }
     }
 
@@ -2388,7 +2677,7 @@
       put("palletizer", 38, z, 1, 3);
     }
 
-    // Seed dense high-volume moving streams immediately across all 10 conveyor lines (~3,600 seeded -> ~2,700+ steady!)
+    // Seed dense high-volume moving streams immediately across all 10 conveyor lines (~3,840 seeded -> 3,000+ steady!)
     for (let r = 0; r < lineRows.length; r++) {
       const z = lineRows[r];
       for (let x = 2; x <= 37; x++) {
@@ -2398,8 +2687,9 @@
         const qa = x > 30 ? 1 : 0;
         for (let lane = 0; lane < SUB_LANES; lane++) {
           for (let slot = 0; slot < 4; slot++) {
-            const p = 0.08 + slot * 0.23 + (lane * 0.04);
-            spawnPartOnTile(f, x, z, stage, 1, 1, lane, qa, Math.min(0.95, p));
+            const p = 0.06 + slot * 0.23 + (lane * 0.03);
+            const pid = spawnPartOnTile(f, x, z, stage, 1, 1, lane, qa, Math.min(0.94, p));
+            if (pid !== -1) f.parts.vel[pid] = 3.1;
           }
         }
       }
@@ -2480,6 +2770,11 @@
     DIR_NAMES,
     DX,
     DZ,
+    CONVEYOR_ROLLER_RADIUS,
+    AGV_WHEEL_RADIUS,
+    AGV_MAX_ACCEL,
+    AGV_MAX_DECEL,
+    AGV_LIFT_MAX,
     PART_STAGES,
     FACTORY_PRODUCT_GENS,
     STAGE_GRIDS,
@@ -2491,6 +2786,11 @@
     MACHINE_WEAR_RATES,
     BLUEPRINT_STAMPS,
     BLUEPRINT_STAMP_MAP,
+    evalAgvSuspensionPitch,
+    evalRobotKinematics,
+    evalLeakClampCycle,
+    evalFeederPusherCycle,
+    stepSparkBallistics,
     getMachineSpec,
     getProductGenSpec,
     setProductGen,
