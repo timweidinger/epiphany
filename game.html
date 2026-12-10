@@ -1495,6 +1495,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 <script src="factory_sim.js"></script>
 <script src="oem_supply.js"></script>
 <script src="story_beats.js"></script>
+<script src="world_state.js"></script>
 <script src="save_state.js"></script>
 <script src="globe_map_3d.js"></script>
 <script src="oem_ui.js"></script>
@@ -1512,6 +1513,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
   const SIM = window.EPIPHANY_SIM;
   const HUD = window.EPI_HUD;
+  const WORLD = window.EPIPHANY_WORLD;
   const SAVE = window.EPIPHANY_SAVE || null;
   const STORY = window.EPIPHANY_STORY_BEATS || null;
   const SPATIAL_AUDIO = window.EPIPHANY_AUDIO_SPATIAL || null;
@@ -3480,6 +3482,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   let glbDynoNeedle = null;
   let glbDynoFluid = null;
   let glbShipLid = null;
+  let glbShipBox = null;
   let glbPhoneHandset = null;
 
   for (let i = 1; i <= 20; i++) {
@@ -3508,6 +3511,51 @@ button { font: inherit; color: inherit; cursor: pointer; }
   shipReplicaHolder.rotation.z = Math.PI / 2;
   shipReplicaHolder.visible = false;
   partsLayer.add(shipReplicaHolder);
+
+  // Courier pickup receipt left on the bench where the box stood, and the tape strip across the sealed lid.
+  // Both are shown and hidden only by syncGarageWorld.
+  const courierReceipt = new THREE.Group();
+  courierReceipt.name = "prop_courier_receipt";
+  courierReceipt.position.set(1.02, 0.909, -2.02);
+  courierReceipt.rotation.y = 0.22;
+  courierReceipt.visible = false;
+  courierReceipt.add(new THREE.Mesh(
+    new THREE.PlaneGeometry(0.105, 0.148),
+    new THREE.MeshStandardMaterial({
+      map: makeCanvasTex(256, 360, function (g, w, h) {
+        g.fillStyle = "#efe9d8"; g.fillRect(0, 0, w, h);
+        g.fillStyle = "#b3261e"; g.fillRect(0, 0, w, 44);
+        g.fillStyle = "#fff"; g.font = "bold 20px monospace"; g.fillText("PRIORITY OVERNIGHT", 14, 30);
+        g.fillStyle = "#1d1b17"; g.font = "bold 17px monospace"; g.fillText("PICKUP RECEIPT", 14, 76);
+        g.font = "14px monospace";
+        ["1 PC  PROTOTYPE SAMPLE", "THERMOLOCK-82 REV A", "", "TO: MERIDIAN AUTO", "POWERTRAIN LAB", "DETROIT, MI 48207", "", "COLLECTED: OVERNIGHT", "DELIVERY: NEXT MORNING"].forEach(function (line, i) {
+          g.fillText(line, 14, 108 + i * 24);
+        });
+        g.strokeStyle = "#1d1b17"; g.lineWidth = 2; g.strokeRect(10, 320, w - 20, 26);
+        g.font = "12px monospace"; g.fillText("DRIVER SIGNATURE ON FILE", 18, 338);
+      }),
+      roughness: 0.92
+    })
+  ));
+  courierReceipt.children[0].rotation.x = -Math.PI / 2;
+  courierReceipt.children[0].receiveShadow = true;
+  partsLayer.add(courierReceipt);
+
+  const shipTape = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 0.0016, 0.052),
+    new THREE.MeshStandardMaterial({ color: 0xb08a4e, roughness: 0.42, metalness: 0.0 })
+  );
+  shipTape.name = "prop_ship_tape";
+  shipTape.visible = false;
+  partsLayer.add(shipTape);
+  const sealedLidPivot = new THREE.Group();
+  sealedLidPivot.name = "prop_ship_sealed_lid";
+  sealedLidPivot.visible = false;
+  const sealedLidSlab = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), shipTape.material);
+  sealedLidSlab.castShadow = true;
+  sealedLidSlab.receiveShadow = true;
+  sealedLidPivot.add(sealedLidSlab);
+  partsLayer.add(sealedLidPivot);
 
   function buildAssembledReplica(targetGroup, scale) {
     while (targetGroup.children.length) targetGroup.remove(targetGroup.children[0]);
@@ -4166,6 +4214,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
         glbDynoNeedle = root.getObjectByName("dyno_gauge_needle") || root.getObjectByName("prop_dyno_needle") || null;
         glbDynoFluid = root.getObjectByName("dyno_fluid") || null;
         glbShipLid = root.getObjectByName("prop_ship_lid") || null;
+        glbShipBox = root.getObjectByName("prop_ship_box") || null;
+        glbShipBox.traverse(function (c) {
+          if (c.isMesh && sealedLidSlab.material === shipTape.material) sealedLidSlab.material = c.material;
+        });
         glbPhoneHandset = root.getObjectByName("prop_phone_handset") || null;
         if (glbDynoFluid) {
           glbDynoFluid.traverse(function (c) { if (c.isMesh) c.renderOrder = 0; });
@@ -4219,6 +4271,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
         const shipPos = (ip.prop_ship_box && ip.prop_ship_box.pos) || [0.88, 0.9, -2.42];
         shipReplicaHolder.position.set(shipPos[0], shipPos[1] + 0.085, shipPos[2]);
         shipReplicaHolder.rotation.set(0, 0, 0);
+        courierReceipt.position.set(shipPos[0], shipPos[1] + 0.004, shipPos[2]);
 
         CAM_PRESETS.workbench.pos.set(0.0, 1.44, -1.86);
         CAM_PRESETS.workbench.look.set(0.0, 0.96, -2.48);
@@ -4855,15 +4908,72 @@ button { font: inherit; color: inherit; cursor: pointer; }
       }
     }
     updateExplodedVisuals(explodedAnim);
-    const hideBenchValve = state.dyno.mounted || state.dyno.completed || state.packedPrototype;
-    assemblyRoot.visible = !hideBenchValve || cameraMode === "workbench";
-    dynoReplicaHolder.visible = (state.dyno.mounted || state.dyno.completed) && !state.packedPrototype;
-    shipReplicaHolder.visible = state.packedPrototype;
-    dynoValveMount.visible = false;
-    packedValvePreview.visible = false;
+    syncGarageWorld();
     rebuildGhostForNextPart();
     refreshPartHighlight();
     updateCadSpecStrip();
+  }
+
+  // The single place that shows, hides and seals the garage's state-driven objects. WORLD.getGarageWorld
+  // decides from game state; this applies it. It runs on scene load, on every state change, after sleeping
+  // and after loading a save (all of those call syncPartVisuals). Nothing else may set these flags.
+  let garageWorld = WORLD.getGarageWorld(state, null);
+  let shipPackAnim = false; // true only while the lid closes right after the player packs the box
+  // The lid in garage.glb is modeled open and cannot fold flat, so the sealed box uses a lid built here:
+  // a slab hinged on the rear rim with the tape strip on top. The GLB lid shows only while the box is open.
+  let shipPackAnimStartMs = 0;
+  const GLB_LID_OPEN = -1.45;
+  const SEALED_LID_OPEN = -1.75;
+  function isShownInScene(obj) {
+    for (let o = obj; o; o = o.parent) {
+      if (!o.visible) return false;
+      if (o === scene) return true;
+    }
+    return false;
+  }
+  function syncGarageWorld() {
+    const w = WORLD.getGarageWorld(state, { cameraMode: cameraMode });
+    garageWorld = w;
+    const boxHere = w.shipBox !== "gone";
+    const sealed = w.shipBox === "sealed";
+    if (!sealed) shipPackAnim = false;
+    assemblyRoot.visible = w.benchValve;
+    dynoReplicaHolder.visible = w.dynoValve;
+    dynoValveMount.visible = false;
+    packedValvePreview.visible = false;
+    shipGroup.visible = boxHere;
+    if (glbShipBox) glbShipBox.visible = boxHere;
+    const glbBox = glbShipBox && glbGarageLoaded;
+    if (glbShipLid) glbShipLid.visible = boxHere && !sealed;
+    courierReceipt.visible = w.courierReceipt;
+    // The packed valve is inside the closed box: it is drawn only while the lid is still closing.
+    shipReplicaHolder.visible = w.boxValve && shipPackAnim;
+    sealedLidPivot.visible = sealed && glbBox;
+    shipTape.visible = sealed && (glbBox || !shipPackAnim);
+    if (!shipPackAnim) {
+      shipLidPivot.rotation.x = sealed ? 0.0 : -1.65;
+      sealedLidPivot.rotation.x = 0.0;
+    }
+    if (sealed) {
+      const boxObj = glbBox ? glbShipBox : shipGroup;
+      boxObj.updateWorldMatrix(true, true);
+      const bb = new THREE.Box3().setFromObject(boxObj);
+      const sx = bb.max.x - bb.min.x;
+      const sz = bb.max.z - bb.min.z;
+      if (glbBox) {
+        // Lid slab and tape ride on the hinge pivot at the rear rim, so the tape closes with the lid.
+        sealedLidPivot.position.set((bb.min.x + bb.max.x) / 2, bb.max.y, bb.min.z);
+        sealedLidSlab.scale.set(sx + 0.008, 0.012, sz + 0.008);
+        sealedLidSlab.position.set(0, 0.006, sz / 2);
+        if (shipTape.parent !== sealedLidPivot) sealedLidPivot.add(shipTape);
+        shipTape.position.set(0, 0.0128, sz / 2);
+        shipTape.scale.set(sx + 0.01, 1, 1);
+      } else {
+        if (shipTape.parent !== partsLayer) partsLayer.add(shipTape);
+        shipTape.position.set((bb.min.x + bb.max.x) / 2, bb.max.y + 0.001, (bb.min.z + bb.max.z) / 2);
+        shipTape.scale.set(sx * 1.004, 1, 1);
+      }
+    }
   }
 
   // Register First-Person Interactive World Targets
@@ -5120,6 +5230,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     let bestDist = 4.6;
     for (let i = 0; i < interactables.length; i++) {
       const item = interactables[i];
+      if (!isShownInScene(item.mesh)) continue;
       const hits = raycaster.intersectObject(item.mesh, true);
       if (hits.length > 0 && hits[0].distance < bestDist) {
         bestDist = hits[0].distance;
@@ -5162,17 +5273,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
       telCogs.textContent = "$" + focusSpec.unitCostUsd.toFixed(2) + " / $" + SIM.getTotalBomCogs().toFixed(0);
     }
 
+    btnFit.disabled = false;
     if (!next) {
+      const benchCard = WORLD.getBenchCard(state);
       torqueActive = false;
       torqueBox.classList.add("hidden");
       specCard.innerHTML =
         '<div class="partIdx" style="color:var(--emerald);">20 / 20 COMPLETE | THERMOLOCK-82</div>' +
-        '<div class="partName">Assembly Verified Ready for Thermal Dyno</div>' +
+        '<div class="partName">' + benchCard.title + '</div>' +
         '<div class="specRow"><span>Tolerance Stack</span><strong>+/- 0.015 mm Bore | 0.03 mm Flange Flatness</strong></div>' +
         '<div class="specRow"><span>Torque Verification</span><strong>3x M6 Flange Bolts @ 12.0 Nm | Total BOM $' + SIM.getTotalBomCogs().toFixed(2) + '</strong></div>' +
-        '<div class="specRow"><span>Next Step</span><strong>Press [X] for Exploded 3D CAD or Mount on Coolant Dyno</strong></div>';
-      btnFit.textContent = "Mount on Thermal Dyno Rig";
-      btnFit.onclick = function () { setCameraMode("dyno"); };
+        '<div class="specRow"><span>Next Step</span><strong>' + benchCard.next + '</strong></div>';
+      btnFit.textContent = benchCard.button;
+      btnFit.disabled = !benchCard.enabled;
+      btnFit.onclick = function () {
+        if (benchCard.action === "console") { setCameraMode("fp"); toggleFactoryConsole(true, "ops"); }
+        else setCameraMode(benchCard.action);
+      };
     } else {
       specCard.innerHTML =
         '<div class="partIdx">Part ' + next.idx + ' / 20 | ' + next.subassemblyName + '</div>' +
@@ -5376,18 +5493,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
   function renderShipUI() {
     const btnPack = document.getElementById("btnPackShip");
     const btnSleep = document.getElementById("btnGoSleep");
-    if (state.packedPrototype) {
-      btnPack.disabled = true;
-      btnPack.textContent = "Dispatched Overnight to Meridian Auto (Detroit)";
-      btnSleep.classList.remove("hidden");
-    } else if (!state.dyno.completed) {
-      btnPack.disabled = true;
+    const stage = WORLD.getPrototypeStage(state);
+    const can = WORLD.getActionAvailability(state, "pack_prototype");
+    btnPack.disabled = !can.ok;
+    btnPack.title = can.reason;
+    btnSleep.classList.toggle("hidden", stage !== "packed");
+    if (stage === "packed") {
+      btnPack.textContent = "Box Taped | Courier Pickup Tonight";
+    } else if (stage === "in_transit" || stage === "delivered") {
+      btnPack.textContent = "Delivered to Meridian Auto (Detroit)";
+    } else if (!can.ok) {
       btnPack.textContent = "Pass Benchtop Thermal Dyno First";
-      btnSleep.classList.add("hidden");
     } else {
-      btnPack.disabled = false;
       btnPack.textContent = "Pack in Foam, Print Slip & Tape Box";
-      btnSleep.classList.add("hidden");
     }
   }
 
@@ -5395,8 +5513,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const res = SIM.packAndShipPrototype(state);
     if (!res.ok) return;
     state = res.state;
+    shipPackAnim = true;
+    shipPackAnimStartMs = performance.now();
     AudioMgr.playSfx("sfx_box_pack");
-    AudioMgr.playVoice("v_ship", "Inventor", "Meridian Auto Powertrain Lab, Detroit. Twenty machined parts in charcoal foam. If that 82-degree wax curve holds in their cold box, everything changes tomorrow.");
+    AudioMgr.playVoice("v_ship", "Narrator", "Pack the prototype in foam, seal the box, and ship it overnight to Meridian Auto in Detroit. Then get some sleep. Tomorrow changes everything.");
     saveState();
     syncPartVisuals();
     renderShipUI();
@@ -5484,10 +5604,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
     }
     AudioMgr.playSfx("sfx_door_sleep");
     const curtain = document.getElementById("sleepCurtain");
-    document.getElementById("sleepTitle").textContent = res.event === "morning_ringing" ? "Morning | Day 2" : ("Day " + res.state.day + " Morning");
+    const wakeNotice = (res.events || []).filter(function (ev) {
+      return ev.type === "deadline_warning" || ev.type === "deadline_missed" || ev.type === "contract_canceled";
+    }).map(function (ev) { return ev.text; }).join(" ");
+    document.getElementById("sleepTitle").textContent = "Day " + res.state.day + " | " + WORLD.getClock(res.state).timeLabel;
     document.getElementById("sleepDesc").textContent = res.event === "morning_ringing"
-      ? "Golden morning sunlight hits the garage floor. The cream wall phone starts ringing..."
-      : ("Collected $" + (res.collected || 0) + " AR | Crew Built " + (res.autoBuilt || 0) + " Units");
+      ? "The courier collected the box overnight. Golden morning sunlight hits the garage floor. The cream wall phone starts ringing..."
+      : ("Collected $" + (res.collected || 0) + " AR | Crew Built " + (res.autoBuilt || 0) + " Units" + (wakeNotice ? " | " + wakeNotice : ""));
 
     function finalizeWake() {
       state = res.state;
@@ -5501,6 +5624,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
       setCameraMode("fp");
       syncPartVisuals();
       updateHud();
+      if (wakeNotice) showSubtitle("Purchase Order Deadline", wakeNotice);
       if (!document.getElementById("factoryModal").classList.contains("hidden")) {
         renderConsoleTab();
       }
@@ -5898,13 +6022,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
   // ===================== HUD & Top Navigation =====================
   function updateHud() {
-    const isNight = state.timeOfDay === "night";
+    const hudModel = WORLD.getHudModel(state);
+    const clock = hudModel.clock;
     const stageName = state.stage === 1 ? "Garage" : state.stage === 2 ? "Machine Shop" : "Tier-1 Plant";
     const dayChip = document.getElementById("hudDayChip");
-    document.getElementById("hudDay").textContent = "Day " + state.day;
-    dayChip.setAttribute("data-ic", isNight ? "moon" : "sun");
-    dayChip.setAttribute("data-tip-title", "Day " + state.day + ", " + (isNight ? "night" : "morning"));
+    document.getElementById("hudDay").textContent = clock.label;
+    dayChip.setAttribute("data-ic", clock.timeOfDay === "night" ? "moon" : "sun");
+    dayChip.setAttribute("data-tip-title", "Day " + clock.day + ", " + clock.timeLabel);
+    dayChip.setAttribute("data-tip-badge", clock.timeOfDayLabel);
     dayChip.setAttribute("data-tip-body", "Sleep at the house door to end the day.");
+    dayChip.setAttribute("data-tip-rows", hudModel.deadlines.map(function (d) { return d.customer + "=" + d.done + "/" + d.total + ", due Day " + d.dueDay; }).join("|"));
     document.getElementById("hudCash").textContent = "$" + Math.round(state.cash).toLocaleString();
     const fin = SIM.getFinancialSummary(state);
     const cashChip = document.getElementById("hudCashChip");
@@ -5921,17 +6048,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
     stageChip.setAttribute("data-tip-title", "Stage " + state.stage + ": " + stageName);
     stageChip.setAttribute("data-tip-body", "Grow from the garage to a Tier-1 plant. Expand in the factory console.");
 
-    const obj = HUD.objectiveFor(state);
-    const hasCount = typeof obj.total === "number";
+    const obj = HUD.objectiveLine(hudModel);
     const objCard = document.getElementById("objCard");
     document.getElementById("objText").textContent = obj.text;
-    document.getElementById("objCount").textContent = hasCount ? obj.done + "/" + obj.total : "";
-    document.getElementById("objBarFill").style.width = hasCount ? Math.round(100 * obj.done / Math.max(1, obj.total)) + "%" : "0%";
+    document.getElementById("objCount").textContent = obj.count;
+    document.getElementById("objBarFill").style.width = obj.pct + "%";
     objCard.setAttribute("data-tip-title", obj.text);
     objCard.setAttribute("data-tip-badge", "Current step");
-    objCard.setAttribute("data-tip-body", obj.detail);
-    objCard.setAttribute("data-tip-keys", "Click=Go to " + obj.where.toLowerCase());
-    objCard.dataset.action = obj.action;
+    objCard.setAttribute("data-tip-body", [hudModel.objective.text].concat(hudModel.inTransit.map(function (t) { return t.label + ": " + t.text; })).join("|"));
+    objCard.setAttribute("data-tip-keys", "Click=Go to the " + obj.where);
+    objCard.dataset.action = hudModel.objective.action;
 
     // Highlight active nav / pulsing phone alert
     document.getElementById("navWalk").classList.toggle("active", cameraMode === "fp");
@@ -6340,6 +6466,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     AudioMgr.playSfx("sfx_metal_pick");
   }
 
+  let lastRecap = null;
   function restoreCampaignData(data, opts) {
     const o = opts || {};
     if (!data || !data.simState) return false;
@@ -6363,6 +6490,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
     syncPartVisuals();
     updateHud();
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
+    lastRecap = WORLD.getRecap(state);
+    HUD.toast({ id: "recap", icon: "clock", title: lastRecap.title, text: lastRecap.lines[0], detail: lastRecap.lines.slice(1), ttl: 12000 });
 
     const titleEl = document.getElementById("titleScreen");
     titleEl.classList.add("fadeOut");
@@ -6371,6 +6500,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
     AudioMgr.playMusic("m_opening");
     AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
+    AudioMgr.setPhoneRinging(state.phase === "morning_ringing");
     if (state.phase === "morning_ringing") {
       AudioMgr.setPhoneRinging(true);
     }
@@ -6457,6 +6587,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
         AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
       }
     }, 750);
+    setTimeout(function () {
+      const log = AudioMgr.getStats().voiceLog;
+      if (!factoryFloorActive && !depotLotActive && !pitchRoomActive && log[log.length - 1] === "v_intro_1") {
+        AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
+      }
+    }, 13200);
     saveState(true);
   }
 
@@ -6712,7 +6848,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
           SPATIAL_AUDIO.playDynoValve({ phase: "eureka", tempC: state.dyno.tempC });
           SPATIAL_AUDIO.updateDynoState(state.dyno);
         }
-        AudioMgr.playVoice("v_eureka", "Inventor", "Eighty-two degrees. Full eight-millimeter wax stroke, zero-point-zero bypass leak, thirteen-point-four percent cold-start efficiency gain. It works!");
+        AudioMgr.playVoice("v_eureka", "Narrator", "Eighty-two degrees. The wax strokes clean, the bypass seals shut, and cold-start fuel loss drops thirteen percent on the first run. It works. It actually works.");
         saveState();
         updateHud();
       }
@@ -6737,11 +6873,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
     }
 
     // 6. Shipping box lid smooth close + Second-Order Damped Spring-Mass Bourdon Gauge Needle + Glycol Convection Bubbles!
-    const targetLidRot = state.packedPrototype ? 0.0 : -1.65;
-    shipLidPivot.rotation.x += (targetLidRot - shipLidPivot.rotation.x) * Math.min(1, dt * 5);
-    if (glbShipLid) {
-      const targetGlbLid = state.packedPrototype ? 0.0 : -1.45;
-      glbShipLid.rotation.x += (targetGlbLid - glbShipLid.rotation.x) * Math.min(1, dt * 5);
+    if (shipPackAnim) {
+      // Presentation only: the lid folds shut over 0.8 s of real time, whatever the frame rate.
+      const lidT = Math.min(1, (nowMs - shipPackAnimStartMs) / 800);
+      const lidK = lidT * lidT * (3 - 2 * lidT);
+      shipLidPivot.rotation.x = -1.65 * (1 - lidK);
+      sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
+      if (lidT >= 1) {
+        shipPackAnim = false;
+        syncGarageWorld();
+      }
     }
 
     // Second-order damped spring-mass Bourdon pressure gauge needle physics (omega=14.5 rad/s, zeta=0.42)
@@ -6936,6 +7077,56 @@ button { font: inherit; color: inherit; cursor: pointer; }
   // Expose deterministic inspection/control API for automated verification
   window.__EPIPHANY__ = {
     getState: function () { return state; },
+    // What the scene actually draws next to what the state says it should (for automated world checks).
+    getWorldProbe: function () {
+      const boxObj = glbShipBox && glbGarageLoaded ? glbShipBox : shipGroup;
+      const partPlaces = {};
+      for (let i = 1; i <= 20; i++) {
+        const m = partMeshes[i];
+        partPlaces[i] = !m ? "missing" : m.parent === assemblyRoot ? "assembly" : (isShownInScene(m) ? "tray" : "hidden");
+      }
+      return {
+        expected: WORLD.getGarageWorld(state, { cameraMode: cameraMode }),
+        invariants: WORLD.checkInvariants(state),
+        hud: WORLD.getHudModel(state),
+        recap: lastRecap,
+        scene: {
+          glbGarageLoaded: glbGarageLoaded,
+          benchValve: isShownInScene(assemblyRoot),
+          dynoValve: isShownInScene(dynoReplicaHolder),
+          boxValve: isShownInScene(shipReplicaHolder),
+          shipBox: isShownInScene(boxObj),
+          lidClosed: glbShipBox && glbGarageLoaded
+            ? isShownInScene(sealedLidPivot) && Math.abs(sealedLidPivot.rotation.x) < 0.02
+            : Math.abs(shipLidPivot.rotation.x) < 0.02,
+          shipLid: glbShipBox && glbGarageLoaded ? (isShownInScene(glbShipLid) || isShownInScene(sealedLidPivot)) : isShownInScene(shipLidPivot),
+          shipTape: isShownInScene(shipTape),
+          courierReceipt: isShownInScene(courierReceipt),
+          parts: partPlaces
+        },
+        ui: {
+          hudDay: document.getElementById("hudDay").textContent,
+          objective: document.getElementById("objText").textContent,
+          packButton: document.getElementById("btnPackShip").textContent,
+          packDisabled: document.getElementById("btnPackShip").disabled
+        }
+      };
+    },
+    // Lists scene objects whose name matches a pattern, with real visibility and world bounds.
+    findObjects: function (pattern) {
+      const re = new RegExp(pattern, "i");
+      const out = [];
+      scene.traverse(function (o) {
+        if (!re.test(o.name)) return;
+        const bb = new THREE.Box3().setFromObject(o);
+        out.push({
+          name: o.name, type: o.type, shown: isShownInScene(o), parent: o.parent ? o.parent.name : "",
+          rot: [o.rotation.x, o.rotation.y, o.rotation.z], pos: o.position.toArray(),
+          min: bb.min.toArray(), max: bb.max.toArray(), children: o.children.map(function (c) { return c.name; })
+        });
+      });
+      return out;
+    },
     getFps: function () { return Math.round(fpsAvg); },
     getFrameCount: function () { return frameCount; },
     startNew: function () { beginSession(null); },

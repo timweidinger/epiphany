@@ -101,33 +101,28 @@
     return { x: x, y: y, w: w, h: h, side: side };
   }
 
-  // One short objective line for the garage HUD, from the sim state. Detail goes to the tooltip.
-  function objectiveFor(s) {
-    const p = s && s.phase;
-    const n = s && s.installedParts ? s.installedParts.length : 0;
-    if (p === "explore_garage" || p === "assemble") {
-      return { text: "Assemble the valve", done: n, total: 20, action: "workbench", where: "Workbench", detail: "Seat all 20 ThermoLock-82 parts on the oak workbench and torque the 3 flange bolts to 12.0 Nm." };
-    }
-    if (p === "dyno_ready" || p === "dyno_running") {
-      return { text: "Run the 85C dyno test", action: "dyno", where: "Thermal dyno", detail: "Mount ThermoLock-82 on the benchtop coolant dyno and run the 85C thermal cycle." };
-    }
-    if (p === "eureka" || p === "pack_ready") {
-      return { text: "Pack the prototype", action: "ship", where: "Shipping box", detail: "Pack ThermoLock-82 into the shipping box for Meridian Auto in Detroit." };
-    }
-    if (p === "sleep_ready" || p === "packed") {
-      return { text: "Sleep until morning", action: "sleep", where: "House door", detail: "The prototype shipped. Walk to the east house door and sleep until morning." };
-    }
-    if (p === "morning_ringing" || p === "phone_call") {
-      return { text: "Answer the wall phone", action: "phone", where: "Wall phone", detail: "Meridian Auto in Detroit is calling about your prototype." };
-    }
-    if (p === "manufacturing") {
-      const c = s.activeContract;
-      if (c) {
-        return { text: "Ship " + c.qty + " valves", done: c.shipped, total: c.qty, action: "console", where: "Factory console", detail: "Build and ship " + c.qty + " units for " + c.customer + ". Order kits, build and ship from the factory console." };
-      }
-      return { text: "Sign the next contract", action: "console", where: "Factory console", detail: "Sign your next OEM contract, hire staff, or expand to Stage 2 in the factory console." };
-    }
-    return { text: "Explore the garage", action: "workbench", where: "Workbench", detail: "Look around, then step up to the oak workbench." };
+  // One short objective line drawn from the world model (world_state.js getHudModel). The model owns the facts;
+  // this only picks the short wording for model.objective.action. The full sentence goes to the tooltip.
+  const OBJECTIVE_WORDS = {
+    workbench: ["Assemble the valve", "workbench"],
+    dyno: ["Run the 85C dyno test", "thermal dyno"],
+    ship: ["Pack the prototype", "shipping box"],
+    sleep: ["Sleep until morning", "house door"],
+    phone: ["Answer the wall phone", "wall phone"],
+    console: ["Sign the next contract", "factory console"]
+  };
+  function objectiveLine(model) {
+    const action = model.objective.action;
+    const words = OBJECTIVE_WORDS[action] || ["Explore the garage", "workbench"];
+    const p = model.progress;
+    const shipping = action === "console" && p && model.deadlines.length > 0;
+    return {
+      text: shipping ? "Ship " + p.total + " valves" : words[0],
+      where: words[1],
+      count: p ? p.done + "/" + p.total : "",
+      pct: p ? Math.round(100 * p.done / Math.max(1, p.total)) : 0,
+      late: model.deadlines.some(function (d) { return d.status === "late" || d.status === "due_today"; })
+    };
   }
 
   // Resolve overlaps between world-anchored labels. items: [{x, y, w, h}] with (x, y) the bottom-center anchor.
@@ -158,7 +153,7 @@
     return out;
   }
 
-  const PURE = { ICON_NAMES: Object.keys(ICONS), placeTip: placeTip, objectiveFor: objectiveFor, declutterLabels: declutterLabels };
+  const PURE = { ICON_NAMES: Object.keys(ICONS), placeTip: placeTip, objectiveLine: objectiveLine, declutterLabels: declutterLabels };
   if (typeof module !== "undefined" && module.exports) module.exports = PURE;
   if (typeof document === "undefined") return;
 
@@ -670,7 +665,7 @@
     setIdleFade: function (on) { fadeEnabled = !!on; if (!on) { clearTimeout(idleTimer); setIdle(false); } else wake(); },
     tip: { provide: function (el, fn) { el.setAttribute("data-epi-tip", "1"); providers.set(el, fn); }, show: showTip, hide: hideTip, isOpen: function () { return tipVisible; } },
     placeTip: placeTip,
-    objectiveFor: objectiveFor,
+    objectiveLine: objectiveLine,
     declutterLabels: declutterLabels
   };
 })(typeof window !== "undefined" ? window : globalThis);
