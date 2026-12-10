@@ -78,6 +78,7 @@
     const ownedTexs = [];
     const envGeos = [];
     const envMats = [];
+    const envInsts = [];
     const machineMats = [];
 
     function trackGeo(g) { ownedGeos.push(g); return g; }
@@ -85,9 +86,14 @@
     function trackTex(t) { ownedTexs.push(t); return t; }
     function trackEnvGeo(g) { envGeos.push(g); return g; }
     function trackEnvMat(m) { envMats.push(m); return m; }
+    function trackEnvInst(im) { envInsts.push(im); return im; }
     function trackMachineMat(m) { machineMats.push(m); return m; }
 
     function clearEnvResources() {
+      for (let i = 0; i < envInsts.length; i++) {
+        if (envInsts[i] && envInsts[i].dispose) envInsts[i].dispose();
+      }
+      envInsts.length = 0;
       for (let i = 0; i < envGeos.length; i++) envGeos[i].dispose();
       envGeos.length = 0;
       for (let i = 0; i < envMats.length; i++) envMats[i].dispose();
@@ -539,13 +545,13 @@
       return c;
     }
 
-    // High-Contrast Chiaroscuro Industrial Skylight HDR PMREM Environment Map
-    // Near-black dark steel ceiling void + razor-sharp intense 8.5+ HDR skylight/LED strips for dramatic metallic reflections!
+    // High-Contrast Industrial Skylight & Overhead Bay HDR PMREM Environment Map
+    // Balanced satin-steel ceiling bounce + crisp high-bay LED luminaires + cool Michigan dock daylight portal!
     function buildFactoryPMREM() {
       const pmrem = new THREE.PMREMGenerator(renderer);
       pmrem.compileEquirectangularShader();
       const envScene = new THREE.Scene();
-      envScene.background = new THREE.Color("#040609");
+      envScene.background = new THREE.Color("#10141a");
 
       const tmpGeos = [];
       const tmpMats = [];
@@ -563,121 +569,152 @@
         tmpMats.push(m);
       }
 
-      // Deep dark architectural steel ceiling surround so reflections have true dark-to-bright metallic contrast
-      addEnvPlane(26, 26, 0x050608, 0, 7.8, 0, Math.PI / 2, 0, 1.0);
+      // Satin-steel industrial ceiling deck bounce so overhead trusses & galvanized spiral ducts catch real light
+      addEnvPlane(26, 26, 0x222830, 0, 7.8, 0, Math.PI / 2, 0, 0.95);
 
-      // Discrete overhead high-bay LED luminaire grid (matches DSLR factory ref: crisp distinct specular pools, ZERO giant vertical white stripes!)
+      // Discrete overhead high-bay LED luminaire grid (crisp distinct specular pools on machined metal & localized oil patches)
       const bayX = [-6.0, 0.0, 6.0];
       const bayZ = [-5.5, 0.0, 5.5];
       for (let ix = 0; ix < bayX.length; ix++) {
         for (let iz = 0; iz < bayZ.length; iz++) {
-          addEnvPlane(1.8, 0.72, 0xfff8ec, bayX[ix], 7.1, bayZ[iz], Math.PI / 2, 0, 5.2);
+          addEnvPlane(1.8, 0.72, 0xfff7ea, bayX[ix], 7.1, bayZ[iz], Math.PI / 2, 0, 4.6);
         }
       }
 
-      // Subtle warm amber loading-dock reflection accent on East (+X) side
-      addEnvPlane(8, 1.4, 0xff9d36, 10.6, 2.5, 0, 0, -Math.PI / 2, 2.0);
+      // Cool overcast Michigan daylight shipping-dock portal bounce on East (+X) side
+      addEnvPlane(10, 3.2, 0xb8cee4, 10.6, 2.4, 0, 0, -Math.PI / 2, 1.35);
 
-      // Dark neutral charcoal walls (NO pale blue wash!) with restrained internal worklight accents
-      addEnvPlane(22, 9, 0x07090c, 0, 2.2, -10.0, 0, 0, 0.45);
-      addEnvPlane(22, 9, 0x07090c, 0, 2.2, 10.0, 0, Math.PI, 0.45);
-      addEnvPlane(20, 9, 0x080a0d, -10.5, 2.2, 0, 0, Math.PI / 2, 0.45);
-      addEnvPlane(5, 0.40, 0xffd084, -2.5, 1.8, -9.2, 0, 0, 1.5);
+      // Weathered concrete tilt-up wall bounce surround
+      addEnvPlane(22, 9, 0x1b2026, 0, 2.2, -10.0, 0, 0, 0.72);
+      addEnvPlane(22, 9, 0x1b2026, 0, 2.2, 10.0, 0, Math.PI, 0.72);
+      addEnvPlane(20, 9, 0x1d2228, -10.5, 2.2, 0, 0, Math.PI / 2, 0.72);
+      addEnvPlane(5, 0.45, 0xffd28c, -2.5, 1.8, -9.2, 0, 0, 1.25);
 
-      // Deep dark oil-epoxy floor bounce so underside reflections stay rich and grounded
-      addEnvPlane(26, 26, 0x090b0f, 0, -4.5, 0, -Math.PI / 2, 0, 0.42);
+      // Matte dusted concrete floor bounce so underside of overhead trusses & ducts never crushes to pure black
+      addEnvPlane(26, 26, 0x1e2228, 0, -4.5, 0, -Math.PI / 2, 0, 0.78);
 
-      const rt = pmrem.fromScene(envScene, 0.020);
+      const rt = pmrem.fromScene(envScene, 0.022);
       for (let i = 0; i < tmpGeos.length; i++) tmpGeos[i].dispose();
       for (let i = 0; i < tmpMats.length; i++) tmpMats[i].dispose();
       pmrem.dispose();
       return rt;
     }
 
-    // Generate 2K Weathered Epoxy-Concrete Floor Suite (Color 2048 + Roughness 1024 + Bump 1024)
+    // Generate 2K Multi-Layer Michigan Tier-1 Industrial Concrete Floor Suite (Color 2048 + Roughness 1024 + Normal 1024)
+    // Physically grounded matte dusted troweled concrete (0.66..0.86) + localized oil/coolant sheen (0.14..0.28) + rubber tire scuffs!
     function buildFloorPbrTextures() {
-      const rng = mulberry32(9001);
-      const noiseA = buildNoiseStamp(101, 20, 68, 0.24);
-      const noiseB = buildNoiseStamp(202, 110, 165, 0.14);
+      const rng = mulberry32(9017);
+      const noiseA = buildNoiseStamp(101, 22, 74, 0.28);
+      const noiseB = buildNoiseStamp(202, 124, 186, 0.18);
+      const roughMicro = buildNoiseStamp(303, 168, 222, 0.24);
 
-      // Pre-generate shared feature list (oil patches, wear zones, forklift skid arcs, cracks) so Color + Roughness + Bump match!
+      // Pre-generate shared feature list (subtle aged traffic patina, matte dusty concrete wear, straighter forklift scuffs, cracks)
       const oilSpots = [];
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < 8; i++) {
+        const lobes = [];
+        const lobeCount = 3 + Math.floor(rng() * 3);
+        for (let l = 0; l < lobeCount; l++) {
+          lobes.push({
+            ox: (rng() - 0.5) * 0.065,
+            oy: (rng() - 0.5) * 0.042,
+            rx: 0.036 + rng() * 0.075,
+            ry: 0.022 + rng() * 0.045,
+            ang: (rng() - 0.5) * 0.65
+          });
+        }
         oilSpots.push({
-          x: rng(),
-          y: rng(),
-          r: 0.035 + rng() * 0.085,
-          irid: rng() > 0.55
+          x: 0.12 + rng() * 0.76,
+          y: 0.12 + rng() * 0.76,
+          r: 0.040 + rng() * 0.068,
+          // Broad organic semi-satin traffic wear (0.42..0.56 = rgb 108..144) on base tile (ZERO repeating polka-dot mirrors!)
+          // True localized wet 0.16..0.26 oil sheen comes from non-repeating machine & dock pit oil decals!
+          roughVal: Math.round(108 + rng() * 36),
+          irid: rng() > 0.55,
+          lobes: lobes
         });
       }
       const dustyZones = [];
-      for (let i = 0; i < 14; i++) {
+      for (let i = 0; i < 20; i++) {
         dustyZones.push({
           x: rng(),
           y: rng(),
-          rx: 0.07 + rng() * 0.14,
-          ry: 0.05 + rng() * 0.11,
+          rx: 0.08 + rng() * 0.17,
+          ry: 0.06 + rng() * 0.14,
           ang: rng() * Math.PI
         });
       }
       const tireTracks = [];
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 5; i++) {
         tireTracks.push({
           y: 0.14 + rng() * 0.72,
-          amp: 0.015 + rng() * 0.03,
+          amp: 0.004 + rng() * 0.008,
           phase: rng() * Math.PI * 2,
-          alpha: 0.14 + rng() * 0.14
+          alpha: 0.12 + rng() * 0.10,
+          width: 16 + rng() * 8
         });
       }
       const cracks = [];
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < 11; i++) {
         const pts = [];
         let cx = rng();
         let cy = rng();
         pts.push([cx, cy]);
-        const segs = 4 + Math.floor(rng() * 5);
+        const segs = 4 + Math.floor(rng() * 6);
         for (let s = 0; s < segs; s++) {
-          cx += (rng() - 0.5) * 0.12;
-          cy += (rng() - 0.5) * 0.12;
+          cx += (rng() - 0.5) * 0.11;
+          cy += (rng() - 0.5) * 0.11;
           pts.push([cx, cy]);
         }
         cracks.push(pts);
       }
 
-      // 1. 2048x2048 Color Map (represents 4m x 4m real-world slab: 4x4 concrete joints!)
+      // 1. 2048x2048 Color Map (represents 4m x 4m real-world concrete bay with 2.0m saw-cut expansion joints!)
       const colorTex = makeCanvasTex(2048, 2048, function (g, w, h) {
-        // Base deep troweled industrial epoxy slate concrete
-        g.fillStyle = "#1b222b";
+        // Base weathered mid-slate troweled concrete (real matte dusted Michigan shop slab, never black plastic!)
+        g.fillStyle = "#3c4147";
         g.fillRect(0, 0, w, h);
 
-        // Organic troweled epoxy tonal clouds
-        for (let i = 0; i < 42; i++) {
+        // Broad organic power-troweled concrete moisture & mineral tonal clouds
+        for (let i = 0; i < 56; i++) {
           const cx = rng() * w;
           const cy = rng() * h;
-          const rad = 120 + rng() * 320;
-          const grad = g.createRadialGradient(cx, cy, 10, cx, cy, rad);
-          const bright = rng() > 0.45;
-          grad.addColorStop(0, bright ? "rgba(54, 67, 82, 0.24)" : "rgba(12, 16, 22, 0.34)");
-          grad.addColorStop(1, "rgba(27, 34, 43, 0)");
+          const rad = 110 + rng() * 340;
+          const grad = g.createRadialGradient(cx, cy, 14, cx, cy, rad);
+          const bright = rng() > 0.44;
+          grad.addColorStop(0, bright ? "rgba(96, 100, 104, 0.26)" : "rgba(32, 36, 41, 0.30)");
+          grad.addColorStop(0.65, bright ? "rgba(76, 80, 84, 0.10)" : "rgba(40, 44, 49, 0.12)");
+          grad.addColorStop(1, "rgba(60, 65, 71, 0)");
           g.fillStyle = grad;
           g.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
         }
 
-        // Stamp fine concrete aggregate grain
-        const patA = g.createPattern(noiseA, "repeat");
-        g.fillStyle = patA;
+        // Stamp multi-scale concrete aggregate & fine mineral sand grain
+        g.fillStyle = g.createPattern(noiseA, "repeat");
+        g.fillRect(0, 0, w, h);
+        g.fillStyle = g.createPattern(noiseB, "repeat");
         g.fillRect(0, 0, w, h);
 
-        // Dusty foot-traffic & concrete wear patches
+        // Fine aggregate pebble flecks & dry concrete dusting speckle
+        for (let i = 0; i < 900; i++) {
+          const sx = rng() * w;
+          const sy = rng() * h;
+          const sr = 1.0 + rng() * 2.6;
+          g.fillStyle = rng() > 0.48
+            ? ("rgba(116, 114, 108, " + (0.08 + rng() * 0.14).toFixed(2) + ")")
+            : ("rgba(26, 28, 32, " + (0.10 + rng() * 0.16).toFixed(2) + ")");
+          g.fillRect(sx, sy, sr, sr);
+        }
+
+        // Dusty foot-traffic & dry chalky forklift aisle wear zones
         for (let i = 0; i < dustyZones.length; i++) {
           const dz = dustyZones[i];
           g.save();
           g.translate(dz.x * w, dz.y * h);
           g.rotate(dz.ang);
-          const grad = g.createRadialGradient(0, 0, 10, 0, 0, dz.rx * w);
-          grad.addColorStop(0, "rgba(74, 83, 94, 0.26)");
-          grad.addColorStop(0.6, "rgba(60, 68, 78, 0.12)");
-          grad.addColorStop(1, "rgba(50, 58, 68, 0)");
+          const grad = g.createRadialGradient(0, 0, 12, 0, 0, dz.rx * w);
+          grad.addColorStop(0, "rgba(118, 117, 112, 0.28)");
+          grad.addColorStop(0.55, "rgba(98, 99, 97, 0.14)");
+          grad.addColorStop(1, "rgba(72, 75, 78, 0)");
           g.fillStyle = grad;
           g.beginPath();
           g.ellipse(0, 0, dz.rx * w, dz.ry * h, 0, 0, Math.PI * 2);
@@ -685,13 +722,13 @@
           g.restore();
         }
 
-        // Worn vulcanized forklift rubber tire tracks running along X
+        // Worn vulcanized forklift & AGV dark rubber tire tracks with chevron lug chatter
         for (let i = 0; i < tireTracks.length; i++) {
           const tr = tireTracks[i];
           for (let pair = -1; pair <= 1; pair += 2) {
-            const baseY = tr.y * h + pair * 38;
-            g.strokeStyle = "rgba(12, 15, 19, " + tr.alpha.toFixed(2) + ")";
-            g.lineWidth = 24;
+            const baseY = tr.y * h + pair * 44;
+            g.strokeStyle = "rgba(18, 20, 23, " + (tr.alpha * 0.55).toFixed(2) + ")";
+            g.lineWidth = tr.width * 1.45;
             g.lineCap = "round";
             g.beginPath();
             for (let x = 0; x <= w; x += 64) {
@@ -700,40 +737,60 @@
             }
             g.stroke();
 
-            // Subtle chevron tread marks inside rubber track
-            g.strokeStyle = "rgba(10, 13, 17, " + (tr.alpha * 0.7).toFixed(2) + ")";
-            g.lineWidth = 4;
-            for (let x = 0; x < w; x += 28) {
+            g.strokeStyle = "rgba(13, 15, 18, " + tr.alpha.toFixed(2) + ")";
+            g.lineWidth = tr.width;
+            g.beginPath();
+            for (let x = 0; x <= w; x += 64) {
+              const yy = baseY + Math.sin((x / w) * Math.PI * 2 + tr.phase) * tr.amp * h;
+              if (x === 0) g.moveTo(x, yy); else g.lineTo(x, yy);
+            }
+            g.stroke();
+
+            // Stamped rubber lug/chevron chatter inside tire tracks
+            g.strokeStyle = "rgba(10, 12, 14, " + Math.min(0.45, tr.alpha * 0.85).toFixed(2) + ")";
+            g.lineWidth = 3.5;
+            for (let x = 0; x < w; x += 26) {
               const yy = baseY + Math.sin((x / w) * Math.PI * 2 + tr.phase) * tr.amp * h;
               g.beginPath();
-              g.moveTo(x - 6, yy - 10);
-              g.lineTo(x + 6, yy);
-              g.lineTo(x - 6, yy + 10);
+              g.moveTo(x - 6, yy - tr.width * 0.42);
+              g.lineTo(x + 5, yy);
+              g.lineTo(x - 6, yy + tr.width * 0.42);
               g.stroke();
             }
           }
         }
 
-        // Dark glossy oil & coolant drip stains with subtle iridescent halo
+        // Localized dark oil & coolant sheen stains (organic multi-lobe seepage puddles with dry rim ring!)
         for (let i = 0; i < oilSpots.length; i++) {
           const os = oilSpots[i];
           const ox = os.x * w;
           const oy = os.y * h;
-          const orad = os.r * w;
-          const grad = g.createRadialGradient(ox, oy, orad * 0.12, ox, oy, orad);
-          grad.addColorStop(0, "rgba(9, 13, 17, 0.62)");
-          grad.addColorStop(0.55, os.irid ? "rgba(22, 46, 56, 0.34)" : "rgba(16, 20, 25, 0.32)");
-          grad.addColorStop(0.82, os.irid ? "rgba(58, 44, 24, 0.16)" : "rgba(18, 22, 28, 0.12)");
-          grad.addColorStop(1, "rgba(20, 26, 34, 0)");
-          g.fillStyle = grad;
-          g.beginPath();
-          g.arc(ox, oy, orad, 0, Math.PI * 2);
-          g.fill();
+          for (let l = 0; l < os.lobes.length; l++) {
+            const lb = os.lobes[l];
+            const lx = ox + lb.ox * w;
+            const ly = oy + lb.oy * h;
+            const rx = lb.rx * w;
+            const ry = lb.ry * h;
+            const maxR = Math.max(rx, ry);
+            g.save();
+            g.translate(lx, ly);
+            g.rotate(lb.ang);
+            const grad = g.createRadialGradient(0, 0, maxR * 0.14, 0, 0, maxR);
+            grad.addColorStop(0.0, "rgba(14, 17, 20, 0.56)");
+            grad.addColorStop(0.55, os.irid ? "rgba(24, 38, 42, 0.34)" : "rgba(22, 24, 26, 0.32)");
+            grad.addColorStop(0.84, os.irid ? "rgba(56, 46, 28, 0.16)" : "rgba(30, 32, 34, 0.14)");
+            grad.addColorStop(1.0, "rgba(42, 46, 50, 0)");
+            g.fillStyle = grad;
+            g.beginPath();
+            g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+            g.fill();
+            g.restore();
+          }
         }
 
         // Hairline concrete shrinkage cracks
-        g.strokeStyle = "rgba(8, 11, 15, 0.52)";
-        g.lineWidth = 2.2;
+        g.strokeStyle = "rgba(14, 16, 19, 0.56)";
+        g.lineWidth = 2.0;
         for (let i = 0; i < cracks.length; i++) {
           const pts = cracks[i];
           g.beginPath();
@@ -742,35 +799,69 @@
           g.stroke();
         }
 
-        // Soft weathered saw-cut control joints every 2.0m with dusty beveled edges (zero razor-sharp black grid lines!)
+        // Recessed expansion joint saw-cuts every 2.0m with dusty mineral fill & chipped bevel lip
         const step = w / 2;
         for (let k = 0; k < 2; k++) {
           const p = Math.floor(k * step);
-          g.fillStyle = "rgba(18, 20, 23, 0.34)";
-          g.fillRect(p - 1, 0, 3, h);
-          g.fillRect(0, p - 1, w, 3);
-          g.fillStyle = "rgba(110, 114, 118, 0.14)";
-          g.fillRect(p + 2, 0, 3, h);
-          g.fillRect(0, p + 2, w, 3);
+          // Soft dusty concrete halo flanking the saw cut
+          const jGradX = g.createLinearGradient(p - 16, 0, p + 18, 0);
+          jGradX.addColorStop(0.0, "rgba(116, 114, 108, 0)");
+          jGradX.addColorStop(0.38, "rgba(116, 114, 108, 0.18)");
+          jGradX.addColorStop(0.50, "rgba(16, 18, 20, 0.58)");
+          jGradX.addColorStop(0.62, "rgba(124, 122, 116, 0.16)");
+          jGradX.addColorStop(1.0, "rgba(116, 114, 108, 0)");
+          g.fillStyle = jGradX;
+          g.fillRect(p - 16, 0, 34, h);
+
+          const jGradY = g.createLinearGradient(0, p - 16, 0, p + 18);
+          jGradY.addColorStop(0.0, "rgba(116, 114, 108, 0)");
+          jGradY.addColorStop(0.38, "rgba(116, 114, 108, 0.18)");
+          jGradY.addColorStop(0.50, "rgba(16, 18, 20, 0.58)");
+          jGradY.addColorStop(0.62, "rgba(124, 122, 116, 0.16)");
+          jGradY.addColorStop(1.0, "rgba(116, 114, 108, 0)");
+          g.fillStyle = jGradY;
+          g.fillRect(0, p - 16, w, 34);
+
+          // Crisp recessed saw-cut dirt shadow groove
+          g.fillStyle = "rgba(14, 16, 18, 0.62)";
+          g.fillRect(p - 2, 0, 4, h);
+          g.fillRect(0, p - 2, w, 4);
         }
       }, 1, 1, false);
 
-      // 2. 1024x1024 Linear Roughness Map (broad organic 0.36..0.82 satin forklift lanes vs dusty matte concrete!)
+      // 2. 1024x1024 Linear Roughness Map (TRUE matte dusted concrete 0.68..0.86 + localized wet oil sheen 0.14..0.26!)
       const roughTex = makeCanvasTex(1024, 1024, function (g, w, h) {
-        // Base smooth-troweled matte-satin concrete (~0.58 = rgb 148)
-        g.fillStyle = "rgb(148, 148, 148)";
+        // Base matte dusted troweled concrete (~0.75 = rgb 191, NEVER plastic glossy!)
+        g.fillStyle = "rgb(191, 191, 191)";
         g.fillRect(0, 0, w, h);
 
-        // Dusty matte wear zones -> high roughness ~0.78 (rgb 198)
+        // Broad organic trowel roughness clouds (0.64..0.82 = rgb 163..210)
+        for (let i = 0; i < 40; i++) {
+          const cx = rng() * w;
+          const cy = rng() * h;
+          const rad = 64 + rng() * 170;
+          const v = rng() > 0.42 ? Math.round(198 + rng() * 22) : Math.round(162 + rng() * 20);
+          const grad = g.createRadialGradient(cx, cy, 8, cx, cy, rad);
+          grad.addColorStop(0, "rgba(" + v + "," + v + "," + v + ",0.62)");
+          grad.addColorStop(1, "rgba(191,191,191,0)");
+          g.fillStyle = grad;
+          g.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+        }
+
+        // Fine concrete aggregate micro-roughness noise so grazing highlights break up organically
+        g.fillStyle = g.createPattern(roughMicro, "repeat");
+        g.fillRect(0, 0, w, h);
+
+        // Dusty matte chalky concrete wear zones -> high roughness ~0.84..0.90 (rgb 214..230)
         for (let i = 0; i < dustyZones.length; i++) {
           const dz = dustyZones[i];
           g.save();
           g.translate(dz.x * w, dz.y * h);
           g.rotate(dz.ang);
-          const grad = g.createRadialGradient(0, 0, 12, 0, 0, dz.rx * w);
-          grad.addColorStop(0, "rgba(206, 206, 206, 0.88)");
-          grad.addColorStop(0.65, "rgba(182, 182, 182, 0.48)");
-          grad.addColorStop(1, "rgba(148, 148, 148, 0)");
+          const grad = g.createRadialGradient(0, 0, 10, 0, 0, dz.rx * w);
+          grad.addColorStop(0, "rgba(224, 224, 224, 0.88)");
+          grad.addColorStop(0.65, "rgba(208, 208, 208, 0.52)");
+          grad.addColorStop(1, "rgba(191, 191, 191, 0)");
           g.fillStyle = grad;
           g.beginPath();
           g.ellipse(0, 0, dz.rx * w, dz.ry * h, 0, 0, Math.PI * 2);
@@ -778,13 +869,13 @@
           g.restore();
         }
 
-        // Rubber tire scuffs -> matte rubber ~0.76
+        // Rubber tire scuffs -> matte vulcanized rubber ~0.82..0.86 (rgb 209..220)
         for (let i = 0; i < tireTracks.length; i++) {
           const tr = tireTracks[i];
           for (let pair = -1; pair <= 1; pair += 2) {
-            const baseY = tr.y * h + pair * 19;
-            g.strokeStyle = "rgba(194, 194, 194, 0.50)";
-            g.lineWidth = 14;
+            const baseY = tr.y * h + pair * 22;
+            g.strokeStyle = "rgba(216, 216, 216, 0.68)";
+            g.lineWidth = Math.max(10, tr.width * 0.58);
             g.beginPath();
             for (let x = 0; x <= w; x += 32) {
               const yy = baseY + Math.sin((x / w) * Math.PI * 2 + tr.phase) * tr.amp * h;
@@ -794,33 +885,46 @@
           }
         }
 
-        // Broad subtle worn satin forklift traffic lanes & aged grease patina (~0.38 = rgb 97, NOT wet plastic!)
+        // Broad organic worn semi-satin traffic patches (0.42..0.58) breaking up matte 0.75 concrete without mirror dots
         for (let i = 0; i < oilSpots.length; i++) {
           const os = oilSpots[i];
           const ox = os.x * w;
           const oy = os.y * h;
-          const orad = os.r * w * 1.45;
-          const grad = g.createRadialGradient(ox, oy, orad * 0.15, ox, oy, orad);
-          grad.addColorStop(0, "rgba(96, 96, 96, 0.72)");
-          grad.addColorStop(0.65, "rgba(116, 116, 116, 0.42)");
-          grad.addColorStop(1, "rgba(148, 148, 148, 0)");
-          g.fillStyle = grad;
-          g.beginPath();
-          g.arc(ox, oy, orad, 0, Math.PI * 2);
-          g.fill();
+          const rv = os.roughVal;
+          const rvEdge = Math.min(176, rv + 34);
+          for (let l = 0; l < os.lobes.length; l++) {
+            const lb = os.lobes[l];
+            const lx = ox + lb.ox * w;
+            const ly = oy + lb.oy * h;
+            const rx = lb.rx * w * 1.35;
+            const ry = lb.ry * h * 1.35;
+            const maxR = Math.max(rx, ry);
+            g.save();
+            g.translate(lx, ly);
+            g.rotate(lb.ang);
+            const grad = g.createRadialGradient(0, 0, maxR * 0.18, 0, 0, maxR);
+            grad.addColorStop(0.0, "rgba(" + rv + "," + rv + "," + rv + ",0.72)");
+            grad.addColorStop(0.58, "rgba(" + rvEdge + "," + rvEdge + "," + rvEdge + ",0.46)");
+            grad.addColorStop(1.0, "rgba(191, 191, 191, 0)");
+            g.fillStyle = grad;
+            g.beginPath();
+            g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+            g.fill();
+            g.restore();
+          }
         }
 
-        // Weathered saw-cut control joints matte dusty (~0.80)
+        // Dirt-filled saw-cut control joints matte (~0.88 = rgb 225)
         const step = w / 2;
-        g.fillStyle = "rgb(204, 204, 204)";
+        g.fillStyle = "rgb(225, 225, 225)";
         for (let k = 0; k < 2; k++) {
           const p = Math.floor(k * step);
-          g.fillRect(p, 0, 3, h);
-          g.fillRect(0, p, w, 3);
+          g.fillRect(p - 2, 0, 5, h);
+          g.fillRect(0, p - 2, w, 5);
         }
       }, 1, 1, true);
 
-      // 3. 1024x1024 Smooth Power-Troweled Concrete Normal Map (gentle trowel finish, zero spiky plastic bump!)
+      // 3. 1024x1024 Power-Troweled Concrete Micro-Grain & Control-Joint Normal Map
       const hCanvas = document.createElement("canvas");
       hCanvas.width = 1024;
       hCanvas.height = 1024;
@@ -828,16 +932,21 @@
       hg.fillStyle = "rgb(138, 138, 138)";
       hg.fillRect(0, 0, 1024, 1024);
 
+      // Subtle concrete aggregate micro-relief
+      const fineH = buildNoiseStamp(309, 118, 158, 0.24);
+      hg.fillStyle = hg.createPattern(fineH, "repeat");
+      hg.fillRect(0, 0, 1024, 1024);
+
       // Subtle concrete power-trowel macro swirl arcs
-      hg.strokeStyle = "rgba(148, 148, 148, 0.16)";
+      hg.strokeStyle = "rgba(154, 154, 154, 0.18)";
       hg.lineWidth = 10;
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 24; i++) {
         hg.beginPath();
-        hg.arc(rng() * 1024, rng() * 1024, 52 + rng() * 115, rng() * Math.PI, rng() * Math.PI + 1.4);
+        hg.arc(rng() * 1024, rng() * 1024, 48 + rng() * 120, rng() * Math.PI, rng() * Math.PI + 1.5);
         hg.stroke();
       }
       // Subtle recessed shrinkage hairlines
-      hg.strokeStyle = "rgba(96, 96, 96, 0.55)";
+      hg.strokeStyle = "rgba(86, 86, 86, 0.62)";
       hg.lineWidth = 1.6;
       for (let i = 0; i < cracks.length; i++) {
         const pts = cracks[i];
@@ -846,21 +955,21 @@
         for (let p = 1; p < pts.length; p++) hg.lineTo(pts[p][0] * 1024, pts[p][1] * 1024);
         hg.stroke();
       }
-      // Gentle beveled saw-cut control joints every 2.0m
+      // Crisp beveled saw-cut control joints every 2.0m
       const stepN = 1024 / 2;
       for (let k = 0; k < 2; k++) {
         const p = Math.floor(k * stepN);
-        hg.fillStyle = "rgb(82, 82, 82)";
-        hg.fillRect(p, 0, 3, 1024);
-        hg.fillRect(0, p, 1024, 3);
+        hg.fillStyle = "rgb(66, 66, 66)";
+        hg.fillRect(p - 1, 0, 4, 1024);
+        hg.fillRect(0, p - 1, 1024, 4);
       }
-      const normalTex = makeNormalTexFromCanvas(hCanvas, 0.95, 1, 1);
+      const normalTex = makeNormalTexFromCanvas(hCanvas, 1.35, 1, 1);
 
       return { map: colorTex, roughnessMap: roughTex, normalMap: normalTex };
     }
 
     // Generate High-Resolution Shipping Bay Concrete Floor Grime, Curved Forklift/AGV Tire Skid Arcs,
-    // Pallet Drag Scuffs, Dock-Leveler Pit Oil Seepage & Concrete Expansion-Joint Dust Decals!
+    // Pallet Drag Scuffs, Dock-Leveler Pit Oil Seepage, Main Aisle Tire Tracks & Concrete Expansion-Joint Dust!
     function buildDockFloorGrimeTextures() {
       const rng = mulberry32(8421);
 
@@ -886,8 +995,8 @@
             pts.push([px + nx * off, py + ny * off, tx / len, ty / len, nx, ny]);
           }
           // Soft outer rubber smear halo
-          g.strokeStyle = "rgba(10, 12, 14, " + (alpha * 0.42).toFixed(3) + ")";
-          g.lineWidth = widthPx * 1.45;
+          g.strokeStyle = "rgba(10, 12, 14, " + (alpha * 0.44).toFixed(3) + ")";
+          g.lineWidth = widthPx * 1.48;
           g.beginPath();
           for (let s = 0; s < pts.length; s++) {
             if (s === 0) g.moveTo(pts[s][0], pts[s][1]); else g.lineTo(pts[s][0], pts[s][1]);
@@ -902,7 +1011,7 @@
           }
           g.stroke();
           // Stamped lug/chevron tire tread texture across the turning arc
-          g.strokeStyle = "rgba(5, 6, 8, " + Math.min(0.85, alpha * 1.15).toFixed(3) + ")";
+          g.strokeStyle = "rgba(5, 6, 8, " + Math.min(0.88, alpha * 1.18).toFixed(3) + ")";
           g.lineWidth = Math.max(2, widthPx * 0.16);
           for (let s = 2; s < pts.length - 2; s += 2) {
             const p = pts[s];
@@ -918,19 +1027,18 @@
       }
 
       // 1. 1024x1024 Shipping Bay Apron Color+Alpha Decal (maps 6.4m X by 5.2m Z around each dock leveler!)
-      // Plane X (u=0..1) runs West->East (W-4.35 to W+2.05); dock leveler pit sits around u=[0.55..0.94], v=[0.24..0.76]
       const bayMap = makeCanvasTex(1024, 1024, function (g, w, h) {
         g.clearRect(0, 0, w, h);
 
         // Weathered dusty concrete grime clouds & expansion-joint dust across the bay apron
-        for (let i = 0; i < 36; i++) {
-          const cx = (0.10 + rng() * 0.82) * w;
-          const cy = (0.10 + rng() * 0.80) * h;
-          const rad = (0.07 + rng() * 0.14) * w;
-          const isDust = rng() > 0.45;
+        for (let i = 0; i < 42; i++) {
+          const cx = (0.08 + rng() * 0.84) * w;
+          const cy = (0.08 + rng() * 0.84) * h;
+          const rad = (0.07 + rng() * 0.15) * w;
+          const isDust = rng() > 0.44;
           const grad = g.createRadialGradient(cx, cy, rad * 0.08, cx, cy, rad);
-          grad.addColorStop(0.0, isDust ? "rgba(132, 126, 115, 0.24)" : "rgba(22, 23, 24, 0.28)");
-          grad.addColorStop(0.6, isDust ? "rgba(116, 110, 100, 0.10)" : "rgba(26, 27, 28, 0.12)");
+          grad.addColorStop(0.0, isDust ? "rgba(138, 132, 122, 0.28)" : "rgba(20, 21, 22, 0.32)");
+          grad.addColorStop(0.6, isDust ? "rgba(118, 112, 104, 0.12)" : "rgba(24, 25, 26, 0.14)");
           grad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
           g.fillStyle = grad;
           g.beginPath();
@@ -945,9 +1053,9 @@
           const jx = jointsX[i] * w;
           const dustGrad = g.createLinearGradient(jx - 26, 0, jx + 26, 0);
           dustGrad.addColorStop(0.0, "rgba(128, 122, 112, 0)");
-          dustGrad.addColorStop(0.45, "rgba(128, 122, 112, 0.24)");
-          dustGrad.addColorStop(0.50, "rgba(18, 19, 21, 0.46)");
-          dustGrad.addColorStop(0.55, "rgba(128, 122, 112, 0.22)");
+          dustGrad.addColorStop(0.45, "rgba(128, 122, 112, 0.26)");
+          dustGrad.addColorStop(0.50, "rgba(16, 17, 19, 0.52)");
+          dustGrad.addColorStop(0.55, "rgba(128, 122, 112, 0.24)");
           dustGrad.addColorStop(1.0, "rgba(128, 122, 112, 0)");
           g.fillStyle = dustGrad;
           g.fillRect(jx - 26, h * 0.06, 52, h * 0.88);
@@ -956,32 +1064,31 @@
           const jy = jointsY[i] * h;
           const dustGrad = g.createLinearGradient(0, jy - 22, 0, jy + 22);
           dustGrad.addColorStop(0.0, "rgba(124, 118, 108, 0)");
-          dustGrad.addColorStop(0.45, "rgba(124, 118, 108, 0.20)");
-          dustGrad.addColorStop(0.50, "rgba(18, 19, 21, 0.40)");
-          dustGrad.addColorStop(0.55, "rgba(124, 118, 108, 0.18)");
+          dustGrad.addColorStop(0.45, "rgba(124, 118, 108, 0.22)");
+          dustGrad.addColorStop(0.50, "rgba(16, 17, 19, 0.44)");
+          dustGrad.addColorStop(0.55, "rgba(124, 118, 108, 0.20)");
           dustGrad.addColorStop(1.0, "rgba(124, 118, 108, 0)");
           g.fillStyle = dustGrad;
           g.fillRect(w * 0.06, jy - 22, w * 0.88, 44);
         }
 
         // Curved dark rubber forklift & AGV tire skid arcs sweeping into the dock leveler ramp!
-        drawTireArc(g, 0.12 * w, 0.10 * h, 0.24 * w, 0.40 * h, 0.42 * w, 0.46 * h, 0.68 * w, 0.48 * h, 18, 0.46, 108);
-        drawTireArc(g, 0.16 * w, 0.90 * h, 0.28 * w, 0.62 * h, 0.44 * w, 0.56 * h, 0.68 * w, 0.53 * h, 17, 0.44, 104);
-        drawTireArc(g, 0.08 * w, 0.34 * h, 0.26 * w, 0.44 * h, 0.40 * w, 0.50 * h, 0.64 * w, 0.51 * h, 14, 0.34, 88);
-        drawTireArc(g, 0.34 * w, 0.86 * h, 0.42 * w, 0.70 * h, 0.48 * w, 0.54 * h, 0.66 * w, 0.45 * h, 15, 0.36, 94);
-        // Tight brake/pivot rubber scuff arcs right in front of the dock leveler threshold
-        drawTireArc(g, 0.36 * w, 0.20 * h, 0.44 * w, 0.36 * h, 0.48 * w, 0.62 * h, 0.36 * w, 0.80 * h, 13, 0.30, 74);
+        drawTireArc(g, 0.12 * w, 0.10 * h, 0.24 * w, 0.40 * h, 0.42 * w, 0.46 * h, 0.68 * w, 0.48 * h, 19, 0.54, 108);
+        drawTireArc(g, 0.16 * w, 0.90 * h, 0.28 * w, 0.62 * h, 0.44 * w, 0.56 * h, 0.68 * w, 0.53 * h, 18, 0.52, 104);
+        drawTireArc(g, 0.08 * w, 0.34 * h, 0.26 * w, 0.44 * h, 0.40 * w, 0.50 * h, 0.64 * w, 0.51 * h, 15, 0.40, 88);
+        drawTireArc(g, 0.34 * w, 0.86 * h, 0.42 * w, 0.70 * h, 0.48 * w, 0.54 * h, 0.66 * w, 0.45 * h, 16, 0.42, 94);
+        drawTireArc(g, 0.36 * w, 0.20 * h, 0.44 * w, 0.36 * h, 0.48 * w, 0.62 * h, 0.36 * w, 0.80 * h, 14, 0.36, 74);
 
         // Pallet drag scuffs & scraped epoxy scratch fans approaching the dock leveler
-        for (let i = 0; i < 42; i++) {
-          const sx = (0.20 + rng() * 0.36) * w;
-          const sy = (0.18 + rng() * 0.64) * h;
-          const len = (0.05 + rng() * 0.13) * w;
+        for (let i = 0; i < 48; i++) {
+          const sx = (0.18 + rng() * 0.38) * w;
+          const sy = (0.16 + rng() * 0.68) * h;
+          const len = (0.05 + rng() * 0.14) * w;
           const ang = (rng() - 0.5) * 0.55;
           const pale = rng() > 0.42;
           g.strokeStyle = pale
-            ? ("rgba(154, 149, 140, " + (0.16 + rng() * 0.18).toFixed(3) + ")")
-            : ("rgba(28, 24, 20, " + (0.16 + rng() * 0.18).toFixed(3) + ")");
+            ? ("rgba(156, 150, 140, " + (0.18 + rng() * 0.20).toFixed(3) + ")")
+            : ("rgba(26, 22, 18, " + (0.18 + rng() * 0.20).toFixed(3) + ")");
           g.lineWidth = 1.8 + rng() * 4.2;
           g.lineCap = "round";
           g.beginPath();
@@ -990,14 +1097,14 @@
           g.stroke();
         }
 
-        // Oil & hydraulic grease seepage stains creeping outward from dock-leveler pit curb seams (u ~ 0.55, v ~ 0.24..0.76)
+        // Oil & hydraulic grease seepage stains creeping outward from dock-leveler pit curb seams
         const oilSeams = [
-          [0.545, 0.34, 0.085, 0.048],
-          [0.540, 0.50, 0.105, 0.058],
-          [0.548, 0.67, 0.078, 0.046],
-          [0.640, 0.24, 0.075, 0.040],
-          [0.740, 0.76, 0.082, 0.044],
-          [0.485, 0.58, 0.062, 0.052],
+          [0.545, 0.34, 0.088, 0.052],
+          [0.540, 0.50, 0.112, 0.062],
+          [0.548, 0.67, 0.084, 0.048],
+          [0.640, 0.24, 0.078, 0.042],
+          [0.740, 0.76, 0.086, 0.046],
+          [0.485, 0.58, 0.068, 0.054]
         ];
         for (let i = 0; i < oilSeams.length; i++) {
           const os = oilSeams[i];
@@ -1008,9 +1115,9 @@
           g.save();
           g.translate(ox, oy);
           const grad = g.createRadialGradient(0, 0, rx * 0.10, 0, 0, Math.max(rx, ry));
-          grad.addColorStop(0.0, "rgba(10, 9, 8, 0.62)");
-          grad.addColorStop(0.45, "rgba(22, 18, 12, 0.38)");
-          grad.addColorStop(0.80, "rgba(38, 30, 20, 0.14)");
+          grad.addColorStop(0.0, "rgba(10, 9, 8, 0.68)");
+          grad.addColorStop(0.45, "rgba(20, 17, 12, 0.42)");
+          grad.addColorStop(0.80, "rgba(38, 30, 20, 0.16)");
           grad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
           g.fillStyle = grad;
           g.beginPath();
@@ -1019,11 +1126,11 @@
           g.restore();
         }
 
-        // Gritty floor dust & exhaust darkening along East dock wall base (u > 0.88)
+        // Gritty floor dust & exhaust darkening along East dock wall base
         const wallGrad = g.createLinearGradient(w * 0.82, 0, w, 0);
         wallGrad.addColorStop(0.0, "rgba(24, 22, 19, 0)");
-        wallGrad.addColorStop(0.65, "rgba(24, 22, 19, 0.28)");
-        wallGrad.addColorStop(1.0, "rgba(16, 15, 13, 0.44)");
+        wallGrad.addColorStop(0.65, "rgba(24, 22, 19, 0.32)");
+        wallGrad.addColorStop(1.0, "rgba(16, 15, 13, 0.48)");
         g.fillStyle = wallGrad;
         g.fillRect(w * 0.82, 0, w * 0.18, h);
 
@@ -1047,9 +1154,9 @@
       }, 1, 1, false);
       bayMap.wrapS = bayMap.wrapT = THREE.ClampToEdgeWrapping;
 
-      // 2. 512x512 Linear Roughness Map (matte rubber tires ~0.82, dusty concrete ~0.88, glossy oil seepage ~0.24!)
+      // 2. 512x512 Linear Roughness Map (matte rubber tires ~0.84, dusty concrete ~0.88, wet oil seepage ~0.18!)
       const bayRough = makeCanvasTex(512, 512, function (g, w, h) {
-        g.fillStyle = "rgb(214, 214, 214)";
+        g.fillStyle = "rgb(218, 218, 218)";
         g.fillRect(0, 0, w, h);
         const oilSeams = [
           [0.545, 0.34, 0.095, 0.056],
@@ -1057,17 +1164,17 @@
           [0.548, 0.67, 0.088, 0.052],
           [0.640, 0.24, 0.082, 0.046],
           [0.740, 0.76, 0.090, 0.050],
-          [0.485, 0.58, 0.068, 0.058],
+          [0.485, 0.58, 0.068, 0.058]
         ];
         for (let i = 0; i < oilSeams.length; i++) {
           const os = oilSeams[i];
           const ox = os[0] * w;
           const oy = os[1] * h;
           const rad = Math.max(os[2] * w, os[3] * h);
-          const grad = g.createRadialGradient(ox, oy, rad * 0.1, ox, oy, rad);
-          grad.addColorStop(0.0, "rgb(58, 58, 58)");
-          grad.addColorStop(0.6, "rgb(112, 112, 112)");
-          grad.addColorStop(1.0, "rgb(214, 214, 214)");
+          const grad = g.createRadialGradient(ox, oy, rad * 0.12, ox, oy, rad);
+          grad.addColorStop(0.0, "rgb(44, 44, 44)");
+          grad.addColorStop(0.55, "rgb(82, 82, 82)");
+          grad.addColorStop(1.0, "rgb(218, 218, 218)");
           g.fillStyle = grad;
           g.beginPath();
           g.arc(ox, oy, rad, 0, Math.PI * 2);
@@ -1079,13 +1186,12 @@
       // 3. 512x512 Tiled East Shipping Corridor Longitudinal Tire-Track & Dust Strip Decal
       const laneMap = makeCanvasTex(512, 512, function (g, w, h) {
         g.clearRect(0, 0, w, h);
-        // Subtle dusty tire corridor wear along the shipping lane (V runs along Z)
-        for (let i = 0; i < 18; i++) {
-          const cx = (0.16 + rng() * 0.68) * w;
+        for (let i = 0; i < 22; i++) {
+          const cx = (0.14 + rng() * 0.72) * w;
           const cy = rng() * h;
-          const rad = 42 + rng() * 78;
+          const rad = 42 + rng() * 82;
           const grad = g.createRadialGradient(cx, cy, 6, cx, cy, rad);
-          grad.addColorStop(0.0, rng() > 0.5 ? "rgba(128, 122, 112, 0.16)" : "rgba(20, 22, 24, 0.20)");
+          grad.addColorStop(0.0, rng() > 0.48 ? "rgba(132, 126, 116, 0.20)" : "rgba(18, 20, 22, 0.24)");
           grad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
           g.fillStyle = grad;
           g.beginPath();
@@ -1093,11 +1199,11 @@
           g.fill();
         }
         // Dual parallel longitudinal AGV / forklift tire wear tracks along Z
-        const trackXs = [0.26, 0.44, 0.58, 0.76];
+        const trackXs = [0.24, 0.42, 0.58, 0.76];
         for (let i = 0; i < trackXs.length; i++) {
           const tx = trackXs[i] * w;
-          g.strokeStyle = "rgba(10, 12, 14, " + (i % 2 === 0 ? "0.28" : "0.24") + ")";
-          g.lineWidth = 18;
+          g.strokeStyle = "rgba(10, 12, 14, " + (i % 2 === 0 ? "0.34" : "0.28") + ")";
+          g.lineWidth = 20;
           g.beginPath();
           for (let y = 0; y <= h; y += 32) {
             const wx = tx + Math.sin((y / h) * Math.PI * 2 + i * 1.4) * 10;
@@ -1108,14 +1214,13 @@
         // Horizontal concrete expansion-joint dust seam every 4.0m
         const jGrad = g.createLinearGradient(0, h * 0.46, 0, h * 0.54);
         jGrad.addColorStop(0.0, "rgba(128, 122, 112, 0)");
-        jGrad.addColorStop(0.45, "rgba(128, 122, 112, 0.20)");
-        jGrad.addColorStop(0.50, "rgba(18, 20, 22, 0.36)");
-        jGrad.addColorStop(0.55, "rgba(128, 122, 112, 0.18)");
+        jGrad.addColorStop(0.45, "rgba(128, 122, 112, 0.22)");
+        jGrad.addColorStop(0.50, "rgba(16, 18, 20, 0.42)");
+        jGrad.addColorStop(0.55, "rgba(128, 122, 112, 0.20)");
         jGrad.addColorStop(1.0, "rgba(128, 122, 112, 0)");
         g.fillStyle = jGrad;
         g.fillRect(w * 0.08, h * 0.46, w * 0.84, h * 0.08);
 
-        // Feather left & right X edges smoothly to zero alpha
         g.globalCompositeOperation = "destination-in";
         const fx = g.createLinearGradient(0, 0, w, 0);
         fx.addColorStop(0.00, "rgba(255,255,255,0)");
@@ -1129,7 +1234,478 @@
       laneMap.wrapS = THREE.ClampToEdgeWrapping;
       laneMap.wrapT = THREE.RepeatWrapping;
 
-      return { bayMap: bayMap, bayRough: bayRough, laneMap: laneMap };
+      // 4. 512x256 Main Factory Transport Aisle Twin-Wheel Rubber Tire-Scuff & Dusty Track Decal (runs along X)
+      const aisleTireMap = makeCanvasTex(512, 256, function (g, w, h) {
+        g.clearRect(0, 0, w, h);
+        // Subtle chalky center dust wear + dual dark vulcanized AGV/forklift wheel paths
+        const wheelYs = [0.27, 0.42, 0.58, 0.73];
+        for (let i = 0; i < wheelYs.length; i++) {
+          const wy = wheelYs[i] * h;
+          const isInner = (i === 1 || i === 2);
+          g.strokeStyle = isInner ? "rgba(14, 16, 18, 0.30)" : "rgba(16, 18, 20, 0.22)";
+          g.lineWidth = isInner ? 18 : 13;
+          g.beginPath();
+          for (let x = 0; x <= w; x += 32) {
+            const dy = Math.sin((x / w) * Math.PI * 2 + i * 1.7) * 5;
+            if (x === 0) g.moveTo(x, wy + dy); else g.lineTo(x, wy + dy);
+          }
+          g.stroke();
+        }
+        // Subtle dusty tire scrub clouds & brake marks
+        for (let i = 0; i < 24; i++) {
+          const cx = rng() * w;
+          const cy = (0.20 + rng() * 0.60) * h;
+          const rx = 24 + rng() * 64;
+          const ry = 8 + rng() * 18;
+          const grad = g.createRadialGradient(cx, cy, 2, cx, cy, rx);
+          grad.addColorStop(0.0, rng() > 0.45 ? "rgba(128, 124, 116, 0.16)" : "rgba(14, 16, 18, 0.22)");
+          grad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+          g.fillStyle = grad;
+          g.beginPath();
+          g.ellipse(cx, cy, rx, ry, (rng() - 0.5) * 0.2, 0, Math.PI * 2);
+          g.fill();
+        }
+        // Soft vertical feathering at top & bottom of aisle corridor
+        g.globalCompositeOperation = "destination-in";
+        const fy = g.createLinearGradient(0, 0, 0, h);
+        fy.addColorStop(0.00, "rgba(255,255,255,0)");
+        fy.addColorStop(0.16, "rgba(255,255,255,1)");
+        fy.addColorStop(0.84, "rgba(255,255,255,1)");
+        fy.addColorStop(1.00, "rgba(255,255,255,0)");
+        g.fillStyle = fy;
+        g.fillRect(0, 0, w, h);
+        g.globalCompositeOperation = "source-over";
+      }, 1, 1, false);
+      aisleTireMap.wrapS = THREE.RepeatWrapping;
+      aisleTireMap.wrapT = THREE.ClampToEdgeWrapping;
+
+      return { bayMap: bayMap, bayRough: bayRough, laneMap: laneMap, aisleTireMap: aisleTireMap };
+    }
+
+    // Generate Fluted Corrugated Galvanized Steel Roof Deck PBR Suite (albedo + normal + roughness)
+    function buildRoofDeckPbrTextures() {
+      const rng = mulberry32(7109);
+      const fluteCount = 8;
+      const colorTex = makeCanvasTex(512, 512, function (g, w, h) {
+        const fw = w / fluteCount;
+        for (let i = 0; i < fluteCount; i++) {
+          const x = i * fw;
+          const grad = g.createLinearGradient(x, 0, x + fw, 0);
+          grad.addColorStop(0.00, "#5e6670");
+          grad.addColorStop(0.18, "#868f9a");
+          grad.addColorStop(0.45, "#949da8");
+          grad.addColorStop(0.55, "#606872");
+          grad.addColorStop(0.85, "#505862");
+          grad.addColorStop(1.00, "#5e6670");
+          g.fillStyle = grad;
+          g.fillRect(x, 0, fw + 1, h);
+        }
+        // Subtle industrial dust streaks & sheet lap joints across roof decking
+        for (let i = 0; i < 36; i++) {
+          g.fillStyle = rng() > 0.5 ? "rgba(182, 188, 196, 0.08)" : "rgba(38, 42, 48, 0.10)";
+          g.fillRect(rng() * w, rng() * h, 18 + rng() * 64, 40 + rng() * 140);
+        }
+        g.fillStyle = "rgba(32, 36, 42, 0.34)";
+        g.fillRect(0, h * 0.5 - 2, w, 4);
+      }, 1, 1, false);
+
+      const hCanvas = document.createElement("canvas");
+      hCanvas.width = 256;
+      hCanvas.height = 256;
+      const hg = hCanvas.getContext("2d");
+      const fwH = 256 / fluteCount;
+      for (let i = 0; i < fluteCount; i++) {
+        const x = i * fwH;
+        const grad = hg.createLinearGradient(x, 0, x + fwH, 0);
+        grad.addColorStop(0.00, "rgb(90,90,90)");
+        grad.addColorStop(0.18, "rgb(205,205,205)");
+        grad.addColorStop(0.46, "rgb(212,212,212)");
+        grad.addColorStop(0.58, "rgb(82,82,82)");
+        grad.addColorStop(0.88, "rgb(78,78,78)");
+        grad.addColorStop(1.00, "rgb(90,90,90)");
+        hg.fillStyle = grad;
+        hg.fillRect(x, 0, fwH + 1, 256);
+      }
+      const normalTex = makeNormalTexFromCanvas(hCanvas, 1.8, 1, 1);
+
+      const roughTex = makeCanvasTex(256, 256, function (g, w, h) {
+        g.fillStyle = "rgb(174, 174, 174)"; // ~0.68 satin industrial primer-galv underside
+        g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 32; i++) {
+          const v = Math.round(154 + rng() * 44);
+          g.fillStyle = "rgba(" + v + "," + v + "," + v + ",0.36)";
+          g.fillRect(rng() * w, rng() * h, 18 + rng() * 52, 24 + rng() * 78);
+        }
+      }, 1, 1, true);
+
+      return { map: colorTex, normalMap: normalTex, roughnessMap: roughTex };
+    }
+
+    // Generate Galvanized Spiral-Lock-Seam Round HVAC Duct PBR Suite (albedo + normal + roughness)
+    function buildSpiralDuctPbrTextures() {
+      const rng = mulberry32(7213);
+      const colorTex = makeCanvasTex(512, 256, function (g, w, h) {
+        g.fillStyle = "#adb6c0";
+        g.fillRect(0, 0, w, h);
+        // Galvanized zinc spangle crystalline patina flecks
+        for (let i = 0; i < 420; i++) {
+          const v = Math.round(156 + rng() * 54);
+          g.fillStyle = "rgba(" + v + "," + (v + 3) + "," + (v + 6) + ",0.34)";
+          g.fillRect(rng() * w, rng() * h, 6 + rng() * 18, 4 + rng() * 14);
+        }
+        // Helical spiral-lock-seam ribs wrapping diagonally along the cylindrical duct
+        for (let k = -h; k < w + h; k += 44) {
+          g.strokeStyle = "rgba(56, 62, 70, 0.56)";
+          g.lineWidth = 4;
+          g.beginPath();
+          g.moveTo(k, 0);
+          g.lineTo(k + 54, h);
+          g.stroke();
+
+          g.strokeStyle = "rgba(232, 238, 246, 0.44)";
+          g.lineWidth = 2.5;
+          g.beginPath();
+          g.moveTo(k + 4, 0);
+          g.lineTo(k + 58, h);
+          g.stroke();
+        }
+      }, 3, 1, false);
+
+      const hCanvas = document.createElement("canvas");
+      hCanvas.width = 512;
+      hCanvas.height = 256;
+      const hg = hCanvas.getContext("2d");
+      hg.fillStyle = "rgb(128, 128, 128)";
+      hg.fillRect(0, 0, 512, 256);
+      for (let k = -256; k < 768; k += 44) {
+        hg.strokeStyle = "rgb(220, 220, 220)";
+        hg.lineWidth = 5;
+        hg.beginPath();
+        hg.moveTo(k + 3, 0);
+        hg.lineTo(k + 57, 256);
+        hg.stroke();
+        hg.strokeStyle = "rgb(52, 52, 52)";
+        hg.lineWidth = 3;
+        hg.beginPath();
+        hg.moveTo(k, 0);
+        hg.lineTo(k + 54, 256);
+        hg.stroke();
+      }
+      const normalTex = makeNormalTexFromCanvas(hCanvas, 1.5, 3, 1);
+
+      const roughTex = makeCanvasTex(256, 128, function (g, w, h) {
+        g.fillStyle = "rgb(88, 88, 88)"; // ~0.34 bright galvanized sheen
+        g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 160; i++) {
+          const v = Math.round(72 + rng() * 48);
+          g.fillStyle = "rgba(" + v + "," + v + "," + v + ",0.45)";
+          g.fillRect(rng() * w, rng() * h, 6 + rng() * 18, 4 + rng() * 12);
+        }
+      }, 3, 1, true);
+
+      return { map: colorTex, normalMap: normalTex, roughnessMap: roughTex };
+    }
+
+    // Generate Grime-Rimmed Translucent Wired-Glass Shipping Dock Door Window Pane PBR Suite
+    // Eliminates flat solid-white dock window tell in BOTH 4x MSAA raster AND 64-spp GPU Path Tracing!
+    function buildDockGlassTextures() {
+      const rng = mulberry32(7331);
+      function paintPane(g, w, h, isEmissive) {
+        // Soft overcast Michigan daylight gradient (#b2c8dc top -> #d8e6f2 mid -> #a8bccb lower dusty sill)
+        const sky = g.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0.00, isEmissive ? "#8ea8be" : "#9db6cc");
+        sky.addColorStop(0.32, isEmissive ? "#c2d6e8" : "#d8e6f2");
+        sky.addColorStop(0.68, isEmissive ? "#b6cadb" : "#cadbe8");
+        sky.addColorStop(1.00, isEmissive ? "#6e7e8c" : "#7e8e9c");
+        g.fillStyle = sky;
+        g.fillRect(0, 0, w, h);
+
+        // Soft diffused industrial sky halation glow in center of each half-pane (u=0.25 and u=0.75)
+        const centers = [0.26, 0.74];
+        for (let c = 0; c < centers.length; c++) {
+          const cx = centers[c] * w;
+          const cy = h * 0.44;
+          const rad = w * 0.24;
+          const glow = g.createRadialGradient(cx, cy, rad * 0.08, cx, cy, rad);
+          glow.addColorStop(0.0, isEmissive ? "rgba(228, 240, 250, 0.52)" : "rgba(232, 242, 252, 0.44)");
+          glow.addColorStop(0.65, "rgba(196, 214, 230, 0.14)");
+          glow.addColorStop(1.0, "rgba(150, 170, 188, 0)");
+          g.fillStyle = glow;
+          g.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+        }
+
+        // Subtle frosted glass mottling & condensation haze patches
+        for (let i = 0; i < 48; i++) {
+          const cx = rng() * w;
+          const cy = rng() * h;
+          const rad = 18 + rng() * 58;
+          const grad = g.createRadialGradient(cx, cy, 4, cx, cy, rad);
+          grad.addColorStop(0.0, rng() > 0.46 ? "rgba(236, 244, 252, 0.14)" : "rgba(74, 84, 94, 0.20)");
+          grad.addColorStop(1.0, "rgba(140, 155, 168, 0)");
+          g.fillStyle = grad;
+          g.beginPath();
+          g.arc(cx, cy, rad, 0, Math.PI * 2);
+          g.fill();
+        }
+
+        // Embedded industrial safety wired-glass diamond reinforcement mesh
+        g.strokeStyle = isEmissive ? "rgba(44, 52, 60, 0.34)" : "rgba(48, 56, 64, 0.42)";
+        g.lineWidth = 1.4;
+        const step = 22;
+        for (let x = -h; x < w + h; x += step) {
+          g.beginPath();
+          g.moveTo(x, 0);
+          g.lineTo(x + h, h);
+          g.stroke();
+          g.beginPath();
+          g.moveTo(x + h, 0);
+          g.lineTo(x, h);
+          g.stroke();
+        }
+
+        // Vertical rainwater / condensation grime drip streaks descending from top gasket
+        for (let i = 0; i < 38; i++) {
+          const sx = (0.04 + rng() * 0.92) * w;
+          const sy = rng() * h * 0.35;
+          const slen = 36 + rng() * (h * 0.55);
+          const dg = g.createLinearGradient(sx, sy, sx, sy + slen);
+          dg.addColorStop(0.0, "rgba(52, 58, 62, 0.28)");
+          dg.addColorStop(0.7, "rgba(62, 68, 72, 0.12)");
+          dg.addColorStop(1.0, "rgba(62, 68, 72, 0)");
+          g.strokeStyle = dg;
+          g.lineWidth = 1.6 + rng() * 3.2;
+          g.beginPath();
+          g.moveTo(sx, sy);
+          g.lineTo(sx + (rng() - 0.5) * 4, sy + slen);
+          g.stroke();
+        }
+
+        // Heavy dusty perimeter vignette & rubber gasket grime seal around outer frame + center mullion bar
+        const edgeX = g.createLinearGradient(0, 0, w, 0);
+        edgeX.addColorStop(0.00, "rgba(30, 34, 38, 0.78)");
+        edgeX.addColorStop(0.07, "rgba(44, 48, 52, 0.24)");
+        edgeX.addColorStop(0.16, "rgba(44, 48, 52, 0.00)");
+        edgeX.addColorStop(0.45, "rgba(44, 48, 52, 0.00)");
+        edgeX.addColorStop(0.50, "rgba(28, 32, 36, 0.68)");
+        edgeX.addColorStop(0.55, "rgba(44, 48, 52, 0.00)");
+        edgeX.addColorStop(0.84, "rgba(44, 48, 52, 0.00)");
+        edgeX.addColorStop(0.93, "rgba(44, 48, 52, 0.24)");
+        edgeX.addColorStop(1.00, "rgba(30, 34, 38, 0.78)");
+        g.fillStyle = edgeX;
+        g.fillRect(0, 0, w, h);
+
+        const edgeY = g.createLinearGradient(0, 0, 0, h);
+        edgeY.addColorStop(0.00, "rgba(28, 32, 36, 0.76)");
+        edgeY.addColorStop(0.14, "rgba(46, 50, 54, 0.20)");
+        edgeY.addColorStop(0.28, "rgba(46, 50, 54, 0.00)");
+        edgeY.addColorStop(0.68, "rgba(52, 54, 52, 0.04)");
+        edgeY.addColorStop(0.86, "rgba(48, 46, 42, 0.42)");
+        edgeY.addColorStop(1.00, "rgba(26, 28, 30, 0.84)");
+        g.fillStyle = edgeY;
+        g.fillRect(0, 0, w, h);
+      }
+
+      const map = makeCanvasTex(512, 256, function (g, w, h) { paintPane(g, w, h, false); }, 1, 1, false);
+      map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
+      const emissiveMap = makeCanvasTex(512, 256, function (g, w, h) { paintPane(g, w, h, true); }, 1, 1, false);
+      emissiveMap.wrapS = emissiveMap.wrapT = THREE.ClampToEdgeWrapping;
+
+      // Roughness: smoother ~0.28 glass center, rougher ~0.68 dusty perimeter corners & lower sill!
+      const roughnessMap = makeCanvasTex(256, 128, function (g, w, h) {
+        g.fillStyle = "rgb(78, 78, 78)";
+        g.fillRect(0, 0, w, h);
+        const rim = g.createLinearGradient(0, 0, 0, h);
+        rim.addColorStop(0.00, "rgba(176, 176, 176, 0.82)");
+        rim.addColorStop(0.22, "rgba(120, 120, 120, 0.20)");
+        rim.addColorStop(0.72, "rgba(110, 110, 110, 0.16)");
+        rim.addColorStop(1.00, "rgba(192, 192, 192, 0.90)");
+        g.fillStyle = rim;
+        g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 42; i++) {
+          const v = Math.round(92 + rng() * 88);
+          g.fillStyle = "rgba(" + v + "," + v + "," + v + ",0.35)";
+          g.beginPath();
+          g.arc(rng() * w, rng() * h, 8 + rng() * 26, 0, Math.PI * 2);
+          g.fill();
+        }
+      }, 1, 1, true);
+      roughnessMap.wrapS = roughnessMap.wrapT = THREE.ClampToEdgeWrapping;
+
+      return { map: map, emissiveMap: emissiveMap, roughnessMap: roughnessMap };
+    }
+
+    // Generate Weathered Pine/Oak Shipping Pallet Wood Grain Texture (scuffs, knots, forklift scrapes & HT stamp)
+    function buildWeatheredWoodPalletTex() {
+      const rng = mulberry32(7419);
+      const map = makeCanvasTex(512, 256, function (g, w, h) {
+        g.fillStyle = "#8a6d4b";
+        g.fillRect(0, 0, w, h);
+        // Horizontal weathered lumber grain fibers
+        for (let y = 0; y < h; y += 2) {
+          const v = Math.round((rng() - 0.5) * 26);
+          g.fillStyle = "rgb(" + (136 + v) + "," + (108 + v) + "," + (74 + Math.round(v * 0.7)) + ")";
+          g.fillRect(0, y, w, 2);
+        }
+        // Gray sun/moisture weathering streaks & dark forklift tine grease smudges
+        for (let i = 0; i < 36; i++) {
+          const gx = rng() * w;
+          const gy = rng() * h;
+          const gw = 38 + rng() * 140;
+          const gh = 6 + rng() * 22;
+          g.fillStyle = rng() > 0.45 ? "rgba(104, 98, 88, 0.26)" : "rgba(38, 30, 22, 0.28)";
+          g.fillRect(gx, gy, gw, gh);
+        }
+        // Wood knots & dark nail heads
+        for (let i = 0; i < 12; i++) {
+          g.fillStyle = "rgba(52, 36, 20, 0.52)";
+          g.beginPath();
+          g.ellipse(rng() * w, rng() * h, 6 + rng() * 10, 3 + rng() * 5, 0, 0, Math.PI * 2);
+          g.fill();
+        }
+        // Subtle heat-treat shipping stencil mark
+        g.fillStyle = "rgba(28, 22, 16, 0.56)";
+        g.font = "700 22px monospace";
+        g.fillText("HT  US-48120", 28, h * 0.62);
+      }, 1, 1, false);
+      return map;
+    }
+
+    // Generate Scuffed OSHA Yellow/Black Diagonal Caution Striping Texture (chipped paint & forklift scuffs!)
+    function buildScuffedHazardTex() {
+      const rng = mulberry32(7523);
+      return makeCanvasTex(256, 256, function (g, w, h) {
+        g.fillStyle = "#cc9418";
+        g.fillRect(0, 0, w, h);
+        g.fillStyle = "#181b20";
+        for (let i = -h; i < w + h; i += 64) {
+          g.beginPath();
+          g.moveTo(i, 0);
+          g.lineTo(i + 32, 0);
+          g.lineTo(i - h + 32, h);
+          g.lineTo(i - h, h);
+          g.closePath();
+          g.fill();
+        }
+        // Realistic forklift scrape chips exposing dark primer steel & shop dust
+        for (let i = 0; i < 120; i++) {
+          const sx = rng() * w;
+          const sy = rng() * h;
+          const sw = 3 + rng() * 18;
+          const sh = 2 + rng() * 7;
+          g.fillStyle = rng() > 0.42 ? "rgba(56, 60, 66, 0.62)" : "rgba(18, 20, 22, 0.46)";
+          g.fillRect(sx, sy, sw, sh);
+        }
+        // Lower floor-level grease & exhaust darkening gradient
+        const grime = g.createLinearGradient(0, h * 0.55, 0, h);
+        grime.addColorStop(0, "rgba(22, 20, 18, 0)");
+        grime.addColorStop(1, "rgba(16, 15, 14, 0.54)");
+        g.fillStyle = grime;
+        g.fillRect(0, h * 0.55, w, h * 0.45);
+      }, 1, 1, false);
+    }
+
+    // Generate Crisp Weathered Industrial Hazard / Lockout-Tagout / Forklift Safety Placards
+    function buildHazardPlacardTex(kind) {
+      const rng = mulberry32(kind === "hv" ? 7601 : (kind === "loto" ? 7607 : 7613));
+      return makeCanvasTex(256, 192, function (g, w, h) {
+        g.fillStyle = "#dedcd4";
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = "#1a1e24";
+        g.lineWidth = 8;
+        g.strokeRect(5, 5, w - 10, h - 10);
+        if (kind === "hv") {
+          g.fillStyle = "#b82420";
+          g.fillRect(10, 10, w - 20, 56);
+          g.fillStyle = "#f4f2ec";
+          g.font = "900 30px sans-serif";
+          g.textAlign = "center";
+          g.fillText("DANGER", w * 0.5, 49);
+          g.fillStyle = "#16191e";
+          g.font = "800 22px sans-serif";
+          g.fillText("480V HIGH VOLTAGE", w * 0.5, 108);
+          g.font = "700 15px monospace";
+          g.fillText("AUTHORIZED PERSONNEL ONLY", w * 0.5, 144);
+        } else if (kind === "loto") {
+          g.fillStyle = "#b82420";
+          g.fillRect(10, 10, w - 20, 56);
+          g.fillStyle = "#f4f2ec";
+          g.font = "900 30px sans-serif";
+          g.textAlign = "center";
+          g.fillText("DANGER", w * 0.5, 49);
+          g.fillStyle = "#16191e";
+          g.font = "800 21px sans-serif";
+          g.fillText("LOCKOUT / TAGOUT", w * 0.5, 106);
+          g.font = "700 15px monospace";
+          g.fillText("DE-ENERGIZE BEFORE SERVICE", w * 0.5, 142);
+        } else {
+          g.fillStyle = "#d89c1c";
+          g.fillRect(10, 10, w - 20, 56);
+          g.fillStyle = "#14181e";
+          g.font = "900 30px sans-serif";
+          g.textAlign = "center";
+          g.fillText("CAUTION", w * 0.5, 49);
+          g.font = "800 21px sans-serif";
+          g.fillText("FORKLIFT & AGV LANE", w * 0.5, 106);
+          g.font = "700 15px monospace";
+          g.fillText("SOUND HORN - KEEP CLEAR", w * 0.5, 142);
+        }
+        g.textAlign = "left";
+        // Subtle corner bolt rivets & industrial dust edge grime
+        g.fillStyle = "#484e56";
+        const rivets = [[20, 20], [w - 20, 20], [20, h - 20], [w - 20, h - 20]];
+        for (let r = 0; r < rivets.length; r++) {
+          g.beginPath();
+          g.arc(rivets[r][0], rivets[r][1], 4, 0, Math.PI * 2);
+          g.fill();
+        }
+        for (let i = 0; i < 24; i++) {
+          g.fillStyle = "rgba(48, 42, 34, " + (0.06 + rng() * 0.12).toFixed(2) + ")";
+          g.fillRect(rng() * w, rng() * h, 8 + rng() * 28, 4 + rng() * 14);
+        }
+      }, 1, 1, false);
+    }
+
+    // Generate Subtle Vertical Coolant/Grease Drip Weathering & Baseboard Scuff Alpha Decal
+    function buildWallGrimeDripTex() {
+      const rng = mulberry32(7717);
+      const tex = makeCanvasTex(256, 256, function (g, w, h) {
+        g.clearRect(0, 0, w, h);
+        // Dark baseboard grime rising softly from floor level
+        const baseG = g.createLinearGradient(0, h * 0.45, 0, h);
+        baseG.addColorStop(0.0, "rgba(18, 20, 22, 0)");
+        baseG.addColorStop(0.65, "rgba(20, 18, 16, 0.28)");
+        baseG.addColorStop(1.0, "rgba(12, 13, 14, 0.54)");
+        g.fillStyle = baseG;
+        g.fillRect(0, h * 0.45, w, h * 0.55);
+        // Organic coolant & grease drip streaks
+        for (let i = 0; i < 18; i++) {
+          const sx = (0.10 + rng() * 0.80) * w;
+          const sy = (0.08 + rng() * 0.35) * h;
+          const slen = (0.28 + rng() * 0.54) * h;
+          const dg = g.createLinearGradient(sx, sy, sx, sy + slen);
+          dg.addColorStop(0.0, "rgba(18, 17, 15, 0.44)");
+          dg.addColorStop(0.6, "rgba(26, 23, 18, 0.24)");
+          dg.addColorStop(1.0, "rgba(26, 23, 18, 0)");
+          g.strokeStyle = dg;
+          g.lineWidth = 2.0 + rng() * 5.0;
+          g.beginPath();
+          g.moveTo(sx, sy);
+          g.lineTo(sx + (rng() - 0.5) * 6, sy + slen);
+          g.stroke();
+        }
+        // Soft left/right feathering
+        g.globalCompositeOperation = "destination-in";
+        const fx = g.createLinearGradient(0, 0, w, 0);
+        fx.addColorStop(0.0, "rgba(255,255,255,0)");
+        fx.addColorStop(0.18, "rgba(255,255,255,1)");
+        fx.addColorStop(0.82, "rgba(255,255,255,1)");
+        fx.addColorStop(1.0, "rgba(255,255,255,0)");
+        g.fillStyle = fx;
+        g.fillRect(0, 0, w, h);
+        g.globalCompositeOperation = "source-over";
+      }, 1, 1, false);
+      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      return tex;
     }
 
     // Generate Weathered Stained Warm-Gray Concrete Tilt-Up Wall Panels (matches ref_factory_docks_and_props_v2!)
@@ -1773,17 +2349,46 @@
         g.fillRect(0, 0, w, h);
       }, 1, 1, false);
 
-      // Subtle under-pan coolant sheen decal (strictly tucked beneath CNC/Swiss pan, zero open-floor blob!)
+      // Organic splashed coolant & hydraulic oil sheen decal (tucked beneath & beside CNC/Swiss/Wash pans)
       const oilDecalTex = makeCanvasTex(256, 256, function (g, w, h) {
+        const orng = mulberry32(9073);
         g.clearRect(0, 0, w, h);
-        const grad = g.createRadialGradient(w * 0.5, h * 0.5, 8, w * 0.5, h * 0.5, w * 0.40);
-        grad.addColorStop(0.0, "rgba(5, 7, 10, 0.54)");
-        grad.addColorStop(0.55, "rgba(10, 14, 18, 0.26)");
-        grad.addColorStop(1.0, "rgba(10, 12, 16, 0.0)");
-        g.fillStyle = grad;
-        g.beginPath();
-        g.ellipse(w * 0.5, h * 0.5, w * 0.40, h * 0.34, 0.2, 0, Math.PI * 2);
-        g.fill();
+        const lobes = [
+          [0.50, 0.50, 0.34, 0.28, 0.2],
+          [0.36, 0.44, 0.24, 0.20, -0.4],
+          [0.64, 0.56, 0.22, 0.18, 0.5],
+          [0.48, 0.64, 0.20, 0.16, 0.1]
+        ];
+        for (let i = 0; i < lobes.length; i++) {
+          const lb = lobes[i];
+          const cx = lb[0] * w;
+          const cy = lb[1] * h;
+          const rx = lb[2] * w;
+          const ry = lb[3] * h;
+          g.save();
+          g.translate(cx, cy);
+          g.rotate(lb[4]);
+          const grad = g.createRadialGradient(0, 0, rx * 0.12, 0, 0, Math.max(rx, ry));
+          grad.addColorStop(0.0, "rgba(8, 11, 14, 0.64)");
+          grad.addColorStop(0.55, "rgba(16, 22, 26, 0.34)");
+          grad.addColorStop(0.84, "rgba(28, 24, 18, 0.12)");
+          grad.addColorStop(1.0, "rgba(12, 14, 16, 0.0)");
+          g.fillStyle = grad;
+          g.beginPath();
+          g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+          g.fill();
+          g.restore();
+        }
+        // Subtle fine coolant splash droplets near the main puddle
+        for (let s = 0; s < 14; s++) {
+          const sx = (0.18 + orng() * 0.64) * w;
+          const sy = (0.18 + orng() * 0.64) * h;
+          const sr = 3 + orng() * 8;
+          g.fillStyle = "rgba(10, 14, 18, 0.36)";
+          g.beginPath();
+          g.arc(sx, sy, sr, 0, Math.PI * 2);
+          g.fill();
+        }
       }, 1, 1, false);
 
       // Realistically chipped & scuffed painted safety-yellow factory aisle lines (concrete showing through worn wheel crossings!)
@@ -1792,48 +2397,48 @@
         g.clearRect(0, 0, w, h);
         const drawChippedStripe = function (y0, stripeH) {
           // Slightly weathered dusty industrial safety yellow base
-          g.fillStyle = "rgba(190, 140, 32, 0.78)";
+          g.fillStyle = "rgba(186, 138, 30, 0.80)";
           g.fillRect(0, y0, w, stripeH);
           // Organic paint thickness variation & faded dust streaks
-          for (let i = 0; i < 65; i++) {
+          for (let i = 0; i < 72; i++) {
             const x = srng() * w;
             const sw = 8 + srng() * 28;
-            g.fillStyle = srng() > 0.45 ? "rgba(164, 118, 24, 0.28)" : "rgba(210, 162, 48, 0.18)";
+            g.fillStyle = srng() > 0.45 ? "rgba(156, 112, 22, 0.32)" : "rgba(208, 162, 48, 0.20)";
             g.fillRect(x, y0 + srng() * (stripeH * 0.4), sw, stripeH * (0.4 + srng() * 0.6));
           }
           // Erase organic chipped concrete flakes & forklift wheel crossing scuffs so real concrete shows right through!
           g.globalCompositeOperation = "destination-out";
-          // Broad worn forklift wheel crossing bands
-          for (let c = 0; c < 6; c++) {
+          // Broad worn forklift wheel crossing breaks (realistic breaks in painted safety line!)
+          for (let c = 0; c < 8; c++) {
             const cx = srng() * w;
-            const cw = 18 + srng() * 34;
+            const cw = 20 + srng() * 44;
             const grad = g.createLinearGradient(cx - cw * 0.5, y0, cx + cw * 0.5, y0 + stripeH);
             grad.addColorStop(0, "rgba(0,0,0,0.0)");
-            grad.addColorStop(0.5, "rgba(0,0,0," + (0.48 + srng() * 0.36).toFixed(2) + ")");
+            grad.addColorStop(0.5, "rgba(0,0,0," + (0.58 + srng() * 0.34).toFixed(2) + ")");
             grad.addColorStop(1, "rgba(0,0,0,0.0)");
             g.fillStyle = grad;
             g.fillRect(cx - cw * 0.5, y0 - 2, cw, stripeH + 4);
           }
           // Fine chipped edge aggregate flecks
-          for (let k = 0; k < 160; k++) {
+          for (let k = 0; k < 210; k++) {
             const fx = srng() * w;
             const fy = y0 + srng() * stripeH;
-            const r = 1.0 + srng() * 3.4;
-            g.fillStyle = "rgba(0,0,0," + (0.35 + srng() * 0.55).toFixed(2) + ")";
+            const r = 1.2 + srng() * 3.8;
+            g.fillStyle = "rgba(0,0,0," + (0.38 + srng() * 0.56).toFixed(2) + ")";
             g.beginPath();
-            g.ellipse(fx, fy, r * (1.0 + srng() * 1.4), r * 0.75, srng() * Math.PI, 0, Math.PI * 2);
+            g.ellipse(fx, fy, r * (1.0 + srng() * 1.5), r * 0.80, srng() * Math.PI, 0, Math.PI * 2);
             g.fill();
           }
           g.globalCompositeOperation = "source-over";
-          // Faint dark rubber tire drag smudges across remaining paint
-          for (let t = 0; t < 14; t++) {
+          // Dark rubber tire drag smudges across remaining yellow paint
+          for (let t = 0; t < 20; t++) {
             const tx = srng() * w;
-            g.fillStyle = "rgba(22, 22, 24, " + (0.18 + srng() * 0.24).toFixed(2) + ")";
-            g.fillRect(tx, y0, 4 + srng() * 14, stripeH);
+            g.fillStyle = "rgba(18, 18, 20, " + (0.22 + srng() * 0.28).toFixed(2) + ")";
+            g.fillRect(tx, y0, 4 + srng() * 16, stripeH);
           }
         };
-        drawChippedStripe(14, 11);
-        drawChippedStripe(h - 25, 11);
+        drawChippedStripe(14, 12);
+        drawChippedStripe(h - 26, 12);
       }, 1, 1, false);
 
       // Dedicated chipped & scuffed painted yellow safety border stripe texture (replaces spotless yellow boxes!)
@@ -2036,6 +2641,15 @@
     function initSharedAssets() {
       const floorPbr = buildFloorPbrTextures();
       const dockGrimePbr = buildDockFloorGrimeTextures();
+      const roofDeckPbr = buildRoofDeckPbrTextures();
+      const spiralDuctPbr = buildSpiralDuctPbrTextures();
+      const dockGlassPbr = buildDockGlassTextures();
+      const palletWoodTex = buildWeatheredWoodPalletTex();
+      const scuffedHazardTex = buildScuffedHazardTex();
+      const placardHvTex = buildHazardPlacardTex("hv");
+      const placardLotoTex = buildHazardPlacardTex("loto");
+      const placardForkliftTex = buildHazardPlacardTex("forklift");
+      const wallGrimeDripTex = buildWallGrimeDripTex();
       const wallPbr = buildWallPbrTextures();
       const dadoPbr = buildDadoPbrTextures();
       const cncPanel = buildMachinePanelTextures("#cfd7e0", "#ef6a16", 401);
@@ -2369,16 +2983,16 @@
         return mat;
       }
 
-      // Shared Unreal-5 Chiaroscuro Industrial PBR Materials (matches DSLR automotive-plant ref!)
+      // Shared Industrial Tier-1 Plant PBR Materials (physically calibrated matte/oily concrete + satin steel trusses!)
       MAT = {
         floor: trackMat(new THREE.MeshStandardMaterial({
           map: floorPbr.map,
           roughnessMap: floorPbr.roughnessMap,
           normalMap: floorPbr.normalMap,
-          normalScale: new THREE.Vector2(0.15, 0.15),
+          normalScale: new THREE.Vector2(0.22, 0.22),
           roughness: 1.0,
-          metalness: 0.14,
-          envMapIntensity: 1.78
+          metalness: 0.03,
+          envMapIntensity: 0.78
         })),
         wall: trackMat(new THREE.MeshStandardMaterial({
           map: wallPbr.map,
@@ -2398,11 +3012,17 @@
           envMapIntensity: 0.28
         })),
         roofDeck: trackMat(new THREE.MeshStandardMaterial({
-          name: "factory_roof_deck",
-          color: 0x20262e,
-          roughness: 0.84,
-          metalness: 0.24,
-          envMapIntensity: 0.30
+          name: "factory_corrugated_deck",
+          map: roofDeckPbr.map,
+          normalMap: roofDeckPbr.normalMap,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          roughnessMap: roofDeckPbr.roughnessMap,
+          color: 0xa6afb9,
+          emissive: 0x1a2028,
+          emissiveIntensity: 0.24,
+          roughness: 1.0,
+          metalness: 0.32,
+          envMapIntensity: 0.68
         })),
         rollupDoor: trackMat(new THREE.MeshStandardMaterial({
           map: rollupPbr.map,
@@ -2413,39 +3033,147 @@
           envMapIntensity: 0.52
         })),
         truss: trackMat(new THREE.MeshStandardMaterial({
-          name: "factory_roof_truss",
+          name: "factory_steel_warren",
           vertexColors: true,
-          roughness: 0.68,
-          metalness: 0.40,
-          envMapIntensity: 0.38
+          roughness: 0.58,
+          metalness: 0.62,
+          envMapIntensity: 0.74
         })),
         trussSolid: trackMat(new THREE.MeshStandardMaterial({
-          name: "factory_roof_truss_solid",
-          color: 0x28303a,
-          roughness: 0.72,
-          metalness: 0.38,
-          envMapIntensity: 0.36
+          name: "factory_steel_joist_primer",
+          color: 0x565d66,
+          roughness: 0.58,
+          metalness: 0.62,
+          envMapIntensity: 0.72
+        })),
+        spiralDuct: trackMat(new THREE.MeshStandardMaterial({
+          name: "factory_spiral_hvac_duct",
+          map: spiralDuctPbr.map,
+          normalMap: spiralDuctPbr.normalMap,
+          normalScale: new THREE.Vector2(0.75, 0.75),
+          roughnessMap: spiralDuctPbr.roughnessMap,
+          color: 0xc2cbd4,
+          roughness: 1.0,
+          metalness: 0.76,
+          envMapIntensity: 0.94
+        })),
+        emtConduit: trackMat(new THREE.MeshStandardMaterial({
+          name: "factory_emt_conduit",
+          map: conduitPatinaTex,
+          color: 0x9aa4ae,
+          roughness: 0.38,
+          metalness: 0.76,
+          envMapIntensity: 0.82
+        })),
+        copperPipe: trackMat(new THREE.MeshStandardMaterial({
+          name: "factory_copper_header",
+          map: conduitPatinaTex,
+          color: 0xb6724a,
+          roughness: 0.36,
+          metalness: 0.82,
+          envMapIntensity: 0.88
+        })),
+        sprinklerRed: trackMat(new THREE.MeshStandardMaterial({
+          name: "factory_sprinkler_main",
+          map: conduitPatinaTex,
+          color: 0x8f2b24,
+          roughness: 0.46,
+          metalness: 0.34,
+          envMapIntensity: 0.58
         })),
         conduitBlue: trackMat(new THREE.MeshStandardMaterial({
           map: conduitPatinaTex,
-          color: 0x2a5678,
-          roughness: 0.58,
+          color: 0x2a6696,
+          roughness: 0.48,
           metalness: 0.42,
-          envMapIntensity: 0.42
+          envMapIntensity: 0.56
         })),
         conduitAmber: trackMat(new THREE.MeshStandardMaterial({
           map: conduitPatinaTex,
           color: 0x9c6e26,
-          roughness: 0.60,
-          metalness: 0.38,
-          envMapIntensity: 0.42
+          roughness: 0.54,
+          metalness: 0.40,
+          envMapIntensity: 0.48
         })),
         conduitGalv: trackMat(new THREE.MeshStandardMaterial({
           map: conduitPatinaTex,
-          color: 0x5c6268,
-          roughness: 0.52,
-          metalness: 0.64,
-          envMapIntensity: 0.48
+          color: 0x767e86,
+          roughness: 0.44,
+          metalness: 0.70,
+          envMapIntensity: 0.68
+        })),
+        dockGlassPane: trackMat(new THREE.MeshStandardMaterial({
+          name: "mat_glass_dock_frosted",
+          map: dockGlassPbr.map,
+          emissiveMap: dockGlassPbr.emissiveMap,
+          roughnessMap: dockGlassPbr.roughnessMap,
+          color: 0xe6eff8,
+          emissive: 0xcfe0f2,
+          emissiveIntensity: 0.54,
+          roughness: 1.0,
+          metalness: 0.04,
+          envMapIntensity: 0.52
+        })),
+        scuffedHazard: trackMat(new THREE.MeshStandardMaterial({
+          map: scuffedHazardTex,
+          roughness: 0.62,
+          metalness: 0.16,
+          envMapIntensity: 0.52
+        })),
+        placardHv: trackMat(new THREE.MeshStandardMaterial({
+          map: placardHvTex,
+          roughness: 0.46,
+          metalness: 0.24,
+          envMapIntensity: 0.52
+        })),
+        placardLoto: trackMat(new THREE.MeshStandardMaterial({
+          map: placardLotoTex,
+          roughness: 0.46,
+          metalness: 0.24,
+          envMapIntensity: 0.52
+        })),
+        placardForklift: trackMat(new THREE.MeshStandardMaterial({
+          map: placardForkliftTex,
+          roughness: 0.48,
+          metalness: 0.22,
+          envMapIntensity: 0.52
+        })),
+        grimeDripDecal: trackMat(new THREE.MeshStandardMaterial({
+          map: wallGrimeDripTex,
+          transparent: true,
+          opacity: 0.78,
+          roughness: 0.82,
+          metalness: 0.02,
+          envMapIntensity: 0.25,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2
+        })),
+        palletWood: trackMat(new THREE.MeshStandardMaterial({
+          map: palletWoodTex,
+          color: 0xffffff,
+          roughness: 0.86,
+          metalness: 0.02,
+          envMapIntensity: 0.34
+        })),
+        wireBinSteel: trackMat(new THREE.MeshStandardMaterial({
+          name: "factory_wire_gaylord_steel",
+          color: 0x929ca6,
+          roughness: 0.44,
+          metalness: 0.74,
+          envMapIntensity: 0.82
+        })),
+        aisleTireWear: trackMat(new THREE.MeshStandardMaterial({
+          map: dockGrimePbr.aisleTireMap,
+          transparent: true,
+          opacity: 0.84,
+          roughness: 0.84,
+          metalness: 0.02,
+          envMapIntensity: 0.32,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -1
         })),
         ledFixture: trackMat(new THREE.MeshStandardMaterial({
           name: "factory_led_fixture",
@@ -2484,10 +3212,10 @@
         oilDecal: trackMat(new THREE.MeshStandardMaterial({
           map: robDet.oilDecalTex,
           transparent: true,
-          opacity: 0.34,
-          roughness: 0.14,
-          metalness: 0.20,
-          envMapIntensity: 1.25,
+          opacity: 0.62,
+          roughness: 0.16,
+          metalness: 0.05,
+          envMapIntensity: 1.78,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -2
@@ -2495,10 +3223,10 @@
         aisleDecal: trackMat(new THREE.MeshStandardMaterial({
           map: robDet.aisleTex,
           transparent: true,
-          opacity: 0.84,
-          roughness: 0.72,
+          opacity: 0.86,
+          roughness: 0.78,
           metalness: 0.02,
-          envMapIntensity: 0.34,
+          envMapIntensity: 0.28,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -1
@@ -2507,10 +3235,10 @@
           map: dockGrimePbr.bayMap,
           roughnessMap: dockGrimePbr.bayRough,
           roughness: 1.0,
-          metalness: 0.06,
-          envMapIntensity: 0.92,
+          metalness: 0.03,
+          envMapIntensity: 0.82,
           transparent: true,
-          opacity: 0.92,
+          opacity: 0.94,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -2,
@@ -2518,11 +3246,11 @@
         })),
         shippingLaneWear: trackMat(new THREE.MeshStandardMaterial({
           map: dockGrimePbr.laneMap,
-          roughness: 0.80,
-          metalness: 0.04,
-          envMapIntensity: 0.55,
+          roughness: 0.84,
+          metalness: 0.02,
+          envMapIntensity: 0.38,
           transparent: true,
-          opacity: 0.82,
+          opacity: 0.86,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -2,
@@ -2928,18 +3656,152 @@
           { kind: "box", w: 0.04, h: 0.04, d: 1.24, x:  0.13, y: -0.045, z: 0, color: 0x181d24 }
         ], false),
 
-        // Sculpted Structural Steel I-Beam Column with Bolted Baseplate & Overhead Knee-Brace Gusset (dark DSLR architectural steel!)
+        // Sculpted Structural Steel I-Beam Column with Bolted Baseplate & Overhead Knee-Brace Gusset (satin primer steel!)
         iBeamCol: buildMergedColoredGeo([
           // Center web
-          { kind: "box", w: 0.06, h: 6.6, d: 0.30, x: 0, y: 3.3, z: 0, color: 0x15191f },
+          { kind: "box", w: 0.06, h: 6.6, d: 0.30, x: 0, y: 3.3, z: 0, color: 0x454d58 },
           // Front & Back wide flanges
-          { kind: "box", w: 0.30, h: 6.6, d: 0.045, x: 0, y: 3.3, z: -0.15, color: 0x1d232b },
-          { kind: "box", w: 0.30, h: 6.6, d: 0.045, x: 0, y: 3.3, z: 0.15, color: 0x1d232b },
+          { kind: "box", w: 0.30, h: 6.6, d: 0.045, x: 0, y: 3.3, z: -0.15, color: 0x545d68 },
+          { kind: "box", w: 0.30, h: 6.6, d: 0.045, x: 0, y: 3.3, z: 0.15, color: 0x545d68 },
           // Heavy bolted steel floor baseplate + muted safety-yellow bumper guard
-          { kind: "box", w: 0.52, h: 0.06, d: 0.52, x: 0, y: 0.03, z: 0, color: 0x262c34 },
+          { kind: "box", w: 0.52, h: 0.06, d: 0.52, x: 0, y: 0.03, z: 0, color: 0x3b424c },
           { kind: "box", w: 0.36, h: 0.22, d: 0.36, x: 0, y: 0.16, z: 0, color: 0xc28a1c },
           // Top steel bolted gusset plate
-          { kind: "box", w: 0.42, h: 0.52, d: 0.42, x: 0, y: 6.18, z: 0, color: 0x1b2028 }
+          { kind: "box", w: 0.42, h: 0.52, d: 0.42, x: 0, y: 6.18, z: 0, color: 0x4d5560 }
+        ]),
+
+        // 6.0m-Span Open-Web K-Series Steel Bar-Joist Module (instanced across every roof bay for dense industrial ceiling!)
+        barJoist6m: (function () {
+          const span = 6.0;
+          const depth = 0.42;
+          const bays = 8;
+          const bLen = span / bays;
+          const dLen = Math.hypot(bLen * 0.5, depth);
+          const dAng = Math.atan2(depth, bLen * 0.5);
+          const parts = [
+            // Double top chord steel angles + bearing seats
+            { kind: "box", w: span, h: 0.055, d: 0.085, x: 0, y: depth * 0.5, z: 0, color: 0x5d6570 },
+            // Bottom tension chord
+            { kind: "box", w: span - 0.16, h: 0.048, d: 0.072, x: 0, y: -depth * 0.5, z: 0, color: 0x4f5660 },
+            // End bearing shoes
+            { kind: "box", w: 0.14, h: 0.14, d: 0.11, x: -span * 0.5 + 0.07, y: depth * 0.5 - 0.04, z: 0, color: 0x464d56 },
+            { kind: "box", w: 0.14, h: 0.14, d: 0.11, x:  span * 0.5 - 0.07, y: depth * 0.5 - 0.04, z: 0, color: 0x464d56 }
+          ];
+          for (let bi = 0; bi < bays; bi++) {
+            const x0 = -span * 0.5 + bi * bLen;
+            parts.push({
+              kind: "box", w: dLen, h: 0.032, d: 0.034,
+              x: x0 + bLen * 0.25, y: 0, z: 0,
+              rz: dAng, color: 0x626a74
+            });
+            parts.push({
+              kind: "box", w: dLen, h: 0.032, d: 0.034,
+              x: x0 + bLen * 0.75, y: 0, z: 0,
+              rz: -dAng, color: 0x505762
+            });
+          }
+          return buildMergedColoredGeo(parts, false);
+        })(),
+
+        // Galvanized Round HVAC Duct Cylinder Segment (1.0m length, radius 1.0 scaled per instance)
+        spiralDuctCyl: trackGeo(new THREE.CylinderGeometry(1.0, 1.0, 1.0, 18, 1, false)),
+
+        // Galvanized HVAC Strap Clamp Band + Top Clevis Lug (fits r=0.23m main spiral duct)
+        ductClamp: buildMergedColoredGeo([
+          { kind: "cyl", rt: 0.246, rb: 0.246, h: 0.055, seg: 16, rz: Math.PI * 0.5, x: 0, y: 0, z: 0, color: 0x86909a },
+          { kind: "box", w: 0.06, h: 0.09, d: 0.08, x: 0, y: 0.26, z: 0, color: 0x6e7782 }
+        ]),
+
+        // Flanged Round Galvanized HVAC Diffuser Collar Drop + Flared Cone + Recessed Damper
+        ductDiffuser: buildMergedColoredGeo([
+          { kind: "cyl", rt: 0.15, rb: 0.15, h: 0.22, seg: 14, x: 0, y: -0.10, z: 0, color: 0x9aa4ae },
+          { kind: "cyl", rt: 0.18, rb: 0.24, h: 0.08, seg: 16, x: 0, y: -0.24, z: 0, color: 0xb2bcc6 },
+          { kind: "cyl", rt: 0.15, rb: 0.19, h: 0.03, seg: 14, x: 0, y: -0.27, z: 0, color: 0x363d46 }
+        ]),
+
+        // Authentic Slatted Wooden Shipping Pallet (1.20m x 0.145m x 1.00m with 7 separated deckboards & visible slat gaps!)
+        slatPallet: (function () {
+          const parts = [];
+          // 7 Top deckboards with genuine 3.6cm open air gaps between every slat
+          for (let s = 0; s < 7; s++) {
+            const sz = -0.44 + s * (0.88 / 6);
+            parts.push({ kind: "box", w: 1.20, h: 0.022, d: 0.108, x: 0, y: 0.134, z: sz, color: 0xffffff });
+          }
+          // 3 Transverse stringer support boards under top slats
+          for (let b = -1; b <= 1; b++) {
+            parts.push({ kind: "box", w: 0.11, h: 0.022, d: 0.98, x: b * 0.51, y: 0.112, z: 0, color: 0xeeeeee });
+          }
+          // 9 Heavy chamfered corner/center spacer blocks
+          for (let bx = -1; bx <= 1; bx++) {
+            for (let bz = -1; bz <= 1; bz++) {
+              parts.push({ kind: "box", w: 0.13, h: 0.078, d: 0.11, x: bx * 0.51, y: 0.062, z: bz * 0.42, color: 0xdcdcdc });
+            }
+          }
+          // 3 Bottom runner deckboards
+          for (let bz = -1; bz <= 1; bz++) {
+            parts.push({ kind: "box", w: 1.20, h: 0.022, d: 0.115, x: 0, y: 0.011, z: bz * 0.42, color: 0xe6e6e6 });
+          }
+          return buildMergedColoredGeo(parts, false);
+        })(),
+
+        // Detailed Open-Top Welded Steel Wire-Mesh Gaylord Parts Bin (1.06m x 0.84m x 0.84m, real 3D wire grid!)
+        wireGaylordBin: (function () {
+          const w = 1.06;
+          const h = 0.78;
+          const d = 0.84;
+          const parts = [];
+          // Forklift base skids & corner stacking feet
+          for (let sx = -1; sx <= 1; sx += 2) {
+            for (let sz = -1; sz <= 1; sz += 2) {
+              parts.push({ kind: "box", w: 0.075, h: 0.10, d: 0.075, x: sx * (w * 0.5), y: 0.05, z: sz * (d * 0.5), color: 0x7e8892 });
+              parts.push({ kind: "box", w: 0.042, h: h, d: 0.042, x: sx * (w * 0.5), y: 0.08 + h * 0.5, z: sz * (d * 0.5), color: 0x909aa4 });
+            }
+          }
+          // Steel floor pan + forklift stirrup runners
+          parts.push({ kind: "box", w: w, h: 0.032, d: d, x: 0, y: 0.115, z: 0, color: 0x6e7882 });
+          for (let sz = -1; sz <= 1; sz += 2) {
+            parts.push({ kind: "box", w: w, h: 0.034, d: 0.038, x: 0, y: 0.115, z: sz * (d * 0.5), color: 0x909aa4 });
+            parts.push({ kind: "box", w: w, h: 0.034, d: 0.038, x: 0, y: 0.08 + h, z: sz * (d * 0.5), color: 0x909aa4 });
+          }
+          for (let sx = -1; sx <= 1; sx += 2) {
+            parts.push({ kind: "box", w: 0.038, h: 0.034, d: d, x: sx * (w * 0.5), y: 0.115, z: 0, color: 0x909aa4 });
+            parts.push({ kind: "box", w: 0.038, h: 0.034, d: d, x: sx * (w * 0.5), y: 0.08 + h, z: 0, color: 0x909aa4 });
+          }
+          // Dense 3D welded galvanized wire-mesh grid bars on all 4 sides (light passes cleanly onto manifolds inside!)
+          const hYs = [0.22, 0.34, 0.46, 0.58, 0.70, 0.80];
+          for (let i = 0; i < hYs.length; i++) {
+            for (let sz = -1; sz <= 1; sz += 2) {
+              parts.push({ kind: "box", w: w - 0.04, h: 0.009, d: 0.009, x: 0, y: hYs[i], z: sz * (d * 0.5), color: 0xa0aab4 });
+            }
+            for (let sx = -1; sx <= 1; sx += 2) {
+              parts.push({ kind: "box", w: 0.009, h: 0.009, d: d - 0.04, x: sx * (w * 0.5), y: hYs[i], z: 0, color: 0xa0aab4 });
+            }
+          }
+          const vXs = [-0.40, -0.24, -0.08, 0.08, 0.24, 0.40];
+          for (let i = 0; i < vXs.length; i++) {
+            for (let sz = -1; sz <= 1; sz += 2) {
+              parts.push({ kind: "box", w: 0.009, h: h - 0.04, d: 0.009, x: vXs[i], y: 0.08 + h * 0.5, z: sz * (d * 0.5), color: 0xa0aab4 });
+            }
+          }
+          const vZs = [-0.28, -0.14, 0.0, 0.14, 0.28];
+          for (let i = 0; i < vZs.length; i++) {
+            for (let sx = -1; sx <= 1; sx += 2) {
+              parts.push({ kind: "box", w: 0.009, h: h - 0.04, d: 0.009, x: sx * (w * 0.5), y: 0.08 + h * 0.5, z: vZs[i], color: 0xa0aab4 });
+            }
+          }
+          // Front inventory lot placard holder backing plate
+          parts.push({ kind: "box", w: 0.26, h: 0.16, d: 0.014, x: 0.22, y: 0.62, z: d * 0.5 + 0.008, color: 0xd8d2c4 });
+          return buildMergedColoredGeo(parts, false);
+        })(),
+
+        // Crisp Lightweight Machined 6061-T6 Aluminum Manifold for Wire-Mesh Bin Piles (~76 tris each -> blazing 60 FPS & fast PT BVH!)
+        binManifold: buildMergedColoredGeo([
+          { kind: "box", w: 0.22, h: 0.068, d: 0.148, x: 0, y: 0.034, z: 0, color: 0xdce2e9 },
+          { kind: "box", w: 0.16, h: 0.018, d: 0.102, x: 0, y: 0.077, z: 0, color: 0xe8edf4 },
+          { kind: "cyl", rt: 0.016, rb: 0.016, h: 0.154, seg: 6, rx: Math.PI * 0.5, x: -0.068, y: 0.034, z: 0, color: 0x2a3038 },
+          { kind: "cyl", rt: 0.016, rb: 0.016, h: 0.154, seg: 6, rx: Math.PI * 0.5, x:  0.000, y: 0.034, z: 0, color: 0x2a3038 },
+          { kind: "cyl", rt: 0.016, rb: 0.016, h: 0.154, seg: 6, rx: Math.PI * 0.5, x:  0.068, y: 0.034, z: 0, color: 0x2a3038 },
+          { kind: "cyl", rt: 0.012, rb: 0.012, h: 0.014, seg: 6, x: 0.048, y: 0.092, z: 0.02, color: 0xd4a438 }
         ]),
 
         // Fallback Galvanized Steel C-Channel Roller Conveyor Chassis (used only before factory_machines.glb loads)
@@ -3233,18 +4095,24 @@
           }, undefined, function () {});
         }
         loadPhotoPlate("assets/factory_floor_albedo.webp", false, function (tex) {
-          MAT.floor.map = tex;
+          // Composite subtle 14% photographic trowel variation into our high-res multi-layer matte/oily concrete albedo
+          // without overwriting the physically calibrated matte concrete + oil-sheen + tire-scuff floor pipeline!
+          if (MAT.floor.map && MAT.floor.map.image && MAT.floor.map.image.getContext && tex.image) {
+            const fg = MAT.floor.map.image.getContext("2d");
+            fg.save();
+            fg.globalAlpha = 0.14;
+            fg.drawImage(tex.image, 0, 0, MAT.floor.map.image.width, MAT.floor.map.image.height);
+            fg.restore();
+            MAT.floor.map.needsUpdate = true;
+          }
+        });
+        loadPhotoPlate("assets/factory_floor_normal.webp", true, function () {
+          // Preserve our crisp 1024x1024 aggregate + saw-cut normalMap in smooth trowel range (0.22)
+          MAT.floor.normalScale.set(0.22, 0.22);
           MAT.floor.needsUpdate = true;
         });
-        loadPhotoPlate("assets/factory_floor_normal.webp", true, function (tex) {
-          MAT.floor.normalMap = tex;
-          MAT.floor.normalScale.set(0.15, 0.15);
-          MAT.floor.needsUpdate = true;
-        });
-        loadPhotoPlate("assets/factory_floor_rough.webp", true, function (tex) {
-          MAT.floor.roughnessMap = tex;
-          MAT.floor.roughness = 1.0;
-          MAT.floor.needsUpdate = true;
+        loadPhotoPlate("assets/factory_floor_rough.webp", true, function () {
+          // Preserve our calibrated 0.14..0.88 matte-concrete + localized-oil roughnessMap (ZERO uniform glossy floor!)
         });
         loadPhotoPlate("assets/factory_dado_albedo.webp", false, function (tex) {
           MAT.dado.map = tex;
@@ -3306,6 +4174,14 @@
         aisleMesh.position.set(W * 0.5, 0.005, paintedAisles[a]);
         aisleMesh.receiveShadow = true;
         envGroup.add(aisleMesh);
+
+        // Twin-wheel rubber forklift/AGV tire-scuff & dusty track overlay along every main transport aisle
+        const tireGeo = makeTiledPlaneGeo(aisleW, 1.64, 5.2, 1.64);
+        const tireMesh = new THREE.Mesh(tireGeo, MAT.aisleTireWear);
+        tireMesh.rotation.x = -Math.PI / 2;
+        tireMesh.position.set(W * 0.5, 0.006, paintedAisles[a]);
+        tireMesh.receiveShadow = true;
+        envGroup.add(tireMesh);
       }
 
       // Chipped & Scuffed Painted Safety-Yellow Perimeter Walkway Lines (concrete showing through worn wheel crossings!)
@@ -3402,13 +4278,38 @@
         envGroup.add(plaque);
       }
 
+      // Helper: build a tracked InstancedMesh batch cleanly (1 draw call + auto-expanded in 64-spp GPU Path Tracing + +0 leak teardown!)
+      const instDummy = new THREE.Object3D();
+      function addInstancedBatch(geo, mat, transforms, parentGrp, opts) {
+        if (!geo || !mat || !transforms || transforms.length === 0) return null;
+        const im = trackEnvInst(new THREE.InstancedMesh(geo, mat, transforms.length));
+        if (opts && opts.name) im.name = opts.name;
+        im.castShadow = !!(opts && opts.castShadow);
+        im.receiveShadow = !!(opts && opts.receiveShadow);
+        for (let i = 0; i < transforms.length; i++) {
+          const t = transforms[i];
+          instDummy.position.set(t.x || 0, t.y || 0, t.z || 0);
+          instDummy.rotation.set(t.rx || 0, t.ry || 0, t.rz || 0);
+          instDummy.scale.set(t.sx != null ? t.sx : 1, t.sy != null ? t.sy : 1, t.sz != null ? t.sz : 1);
+          instDummy.updateMatrix();
+          im.setMatrixAt(i, instDummy.matrix);
+        }
+        im.instanceMatrix.needsUpdate = true;
+        (parentGrp || envGroup).add(im);
+        return im;
+      }
+
       // Helper: clone a shared Blender prop from factory_machines.glb cleanly (zero leaks, audited tight Contact-AO!)
+      const placedCageCoords = [];
       function placeEnvProp(nodeName, x, y, z, ry, parentGrp, aoW, aoD, isRoundAo, aoOffX, aoOffZ) {
         const clone = cloneBlenderEquipment(nodeName);
         if (!clone) return null;
         clone.position.set(x, y, z);
         clone.rotation.set(0, ry || 0, 0);
         (parentGrp || envGroup).add(clone);
+        if (nodeName === "prop_mesh_cage") {
+          placedCageCoords.push({ x: x, y: y, z: z, ry: ry || 0, tiers: 2 });
+        }
         if (aoW && aoD) {
           const rotY = ry || 0;
           const ox = aoOffX || 0;
@@ -3427,17 +4328,44 @@
         return clone;
       }
 
-      // 6. East Wall Galvanized Sectional Roll-Up Shipping Dock Doors + Recessed Diamond-Plate Levelers + Rubber Bumpers + Yellow Bollards!
+      // 6. East Wall Galvanized Sectional Roll-Up Shipping Dock Doors + Grime-Rimmed Wired-Glass Windows + Levelers + OSHA Bumpers!
       const dockCount = H >= 18 ? 3 : 2;
       const dockPositions = [];
       const placedBollardZs = [];
+      const dockMullionTransforms = [];
+      const oshaGuardTransforms = [];
+      const wallDripTransforms = [];
+      const placardForkliftTransforms = [];
+      const placardHvTransforms = [];
+      const placardLotoTransforms = [];
+
       for (let d = 0; d < dockCount; d++) {
         const dz = ((d + 1) / (dockCount + 1)) * H;
         dockPositions.push(dz);
 
-        // Prefer DSLR-accurate Blender sectional ribbed galvanized dock door with tracks & frosted vision lites
+        // Prefer DSLR-accurate Blender sectional ribbed galvanized dock door with tracks & dirty wired-glass vision lites
         const glbDoor = placeEnvProp("prop_dock_door", W + 1.94, 0, dz, 0, envGroup);
-        if (!glbDoor) {
+        if (glbDoor) {
+          // Bind our grime-rimmed translucent wired-glass pane material onto every dock vision lite mesh!
+          glbDoor.traverse(function (child) {
+            if (!child.isMesh || !child.material) return;
+            if (Array.isArray(child.material)) {
+              child.material = child.material.map(function (m) {
+                return (m && m.name && m.name.toLowerCase().indexOf("glass_dock_frosted") !== -1) ? MAT.dockGlassPane : m;
+              });
+            } else if (child.material.name && child.material.name.toLowerCase().indexOf("glass_dock_frosted") !== -1) {
+              child.material = MAT.dockGlassPane;
+            }
+          });
+          // Fine recessed 3D horizontal & secondary vertical muntin frame bars across each dock vision lite
+          for (let vzIdx = -1; vzIdx <= 1; vzIdx += 2) {
+            const vz = dz + vzIdx * 0.54;
+            // Horizontal mid-bar + two quarter-span vertical wire-glass muntins per lite
+            dockMullionTransforms.push({ x: W + 1.886, y: 1.62, z: vz, sx: 0.014, sy: 0.012, sz: 0.60 });
+            dockMullionTransforms.push({ x: W + 1.886, y: 1.62, z: vz - 0.15, sx: 0.012, sy: 0.22, sz: 0.010 });
+            dockMullionTransforms.push({ x: W + 1.886, y: 1.62, z: vz + 0.15, sx: 0.012, sy: 0.22, sz: 0.010 });
+          }
+        } else {
           const doorMesh = new THREE.Mesh(GEO.unitPlane, MAT.rollupDoor);
           doorMesh.scale.set(3.2, 3.65, 1);
           doorMesh.position.set(W + 1.92, 1.825, dz);
@@ -3450,6 +4378,15 @@
             envGroup.add(track);
           }
         }
+
+        // Scuffed OSHA yellow/black diagonal caution bumper pilasters flanking every dock door
+        for (let ps = -1; ps <= 1; ps += 2) {
+          oshaGuardTransforms.push({ x: W + 1.93, y: 0.88, z: dz + ps * 1.76, sx: 0.12, sy: 1.72, sz: 0.16 });
+          // Subtle vertical grease & exhaust drip weathering decal beside each dock bumper base
+          wallDripTransforms.push({ x: W + 1.955, y: 0.68, z: dz + ps * 2.08, ry: -Math.PI * 0.5, sx: 0.72, sy: 1.32, sz: 1 });
+        }
+        // Forklift traffic caution placard mounted on dock pilaster at eye height
+        placardForkliftTransforms.push({ x: W + 1.945, y: 1.96, z: dz - 2.02, ry: -Math.PI * 0.5, sx: 0.44, sy: 0.33, sz: 1 });
 
         // Soft inward-placed cool overcast Michigan daylight floor bounce well clear of dock door slats (zero circular spotlight hotspot!)
         const dockDaylight = new THREE.PointLight(0xd8e8f8, 4.2, 11.5, 1.65);
@@ -3477,7 +4414,7 @@
         }
         const dockConduit = new THREE.Mesh(GEO.pipeCyl, MAT.conduitGalv);
         dockConduit.scale.set(0.72, 6.2, 0.72);
-        dockConduit.position.set(W + 1.92, 3.1, dz - 1.82);
+        dockConduit.position.set(W + 1.92, 3.1, (d === 0) ? (dz - 1.90) : (dz + 1.90));
         envGroup.add(dockConduit);
 
         // Framed industrial wall-pack dock bay light fixture above each truck bay (zero flat floating white box!)
@@ -3581,7 +4518,94 @@
       for (let sx = 3.5; sx < W - 1.5; sx += 9.0) {
         placeEnvProp("prop_switchgear", sx, 0, -1.82, 0, envGroup);
         placeEnvProp("prop_switchgear", sx + 4.0, 0, H + 1.82, Math.PI, envGroup);
+        placardHvTransforms.push({ x: sx + 0.85, y: 1.72, z: -1.94, ry: 0, sx: 0.42, sy: 0.32, sz: 1 });
+        placardHvTransforms.push({ x: sx + 4.85, y: 1.72, z: H + 1.94, ry: Math.PI, sx: 0.42, sy: 0.32, sz: 1 });
       }
+
+      // 6c. Richer Shipping-Bay Staging Clutter: Stacked Weathered Slatted Pallets + Wire-Mesh Gaylord Bins Packed with Aluminum Manifolds!
+      const palletStackSpecs = [];
+      const gaylordBinSpecs = [];
+      if (H >= 18 && dockPositions.length >= 3) {
+        // Stage 4/5 Mega-Line AGV-free middle & south shipping bays
+        palletStackSpecs.push({ x: W + 0.12, z: 10.35, count: 4, ry: 0.06 });
+        palletStackSpecs.push({ x: W - 0.10, z: 16.55, count: 3, ry: -0.05 });
+        palletStackSpecs.push({ x: W * 0.72, z: H + 1.24, count: 4, ry: Math.PI + 0.04 });
+        gaylordBinSpecs.push({ x: W + 1.34, z: 10.35, ry: -Math.PI * 0.5 });
+        gaylordBinSpecs.push({ x: W - 0.15, z: 13.45, ry: -Math.PI * 0.5 + 0.08 });
+        gaylordBinSpecs.push({ x: W * 0.78, z: H + 1.26, ry: Math.PI });
+      } else {
+        // Starter / Mid-Stage Shop AGV-clear North-East & South-East shipping staging bays
+        palletStackSpecs.push({ x: W - 4.25, z: -1.18, count: 4, ry: 0.05 });
+        palletStackSpecs.push({ x: W - 3.95, z: H + 1.05, count: 3, ry: -0.06 });
+        gaylordBinSpecs.push({ x: W - 2.05, z: 0.22, ry: -Math.PI * 0.5 + 0.09 });
+        gaylordBinSpecs.push({ x: W - 5.45, z: H + 1.12, ry: Math.PI - 0.05 });
+      }
+
+      const slatPalletTransforms = [];
+      const gaylordBinTransforms = [];
+      const binManifoldTransforms = [];
+      const binRng = mulberry32(8849);
+      for (let i = 0; i < palletStackSpecs.length; i++) {
+        const ps = palletStackSpecs[i];
+        for (let k = 0; k < ps.count; k++) {
+          slatPalletTransforms.push({
+            x: ps.x + (binRng() - 0.5) * 0.035,
+            y: k * 0.146,
+            z: ps.z + (binRng() - 0.5) * 0.035,
+            ry: ps.ry + (binRng() - 0.5) * 0.09
+          });
+        }
+        const ao = new THREE.Mesh(GEO.unitPlane, MAT.contactAoRect);
+        ao.rotation.x = -Math.PI / 2;
+        ao.rotation.z = ps.ry;
+        ao.scale.set(1.32, 1.12, 1);
+        ao.position.set(ps.x, 0.008, ps.z);
+        envGroup.add(ao);
+      }
+
+      function fillBinWithManifolds(bx, by, bz, bry, yBase, partCount) {
+        const cosR = Math.cos(bry);
+        const sinR = Math.sin(bry);
+        for (let p = 0; p < partCount; p++) {
+          const layer = Math.floor(p / 6);
+          const lx = (binRng() - 0.5) * 0.68;
+          const lz = (binRng() - 0.5) * 0.52;
+          const ly = by + yBase + 0.15 + layer * 0.13 + binRng() * 0.05;
+          binManifoldTransforms.push({
+            x: bx + lx * cosR + lz * sinR,
+            y: ly,
+            z: bz - lx * sinR + lz * cosR,
+            rx: (binRng() - 0.5) * 0.85,
+            ry: binRng() * Math.PI * 2,
+            rz: (binRng() - 0.5) * 0.72,
+            sx: 1.0, sy: 1.0, sz: 1.0
+          });
+        }
+      }
+
+      for (let i = 0; i < gaylordBinSpecs.length; i++) {
+        const gb = gaylordBinSpecs[i];
+        gaylordBinTransforms.push({ x: gb.x, y: 0, z: gb.z, ry: gb.ry });
+        fillBinWithManifolds(gb.x, 0, gb.z, gb.ry, 0.02, 20);
+        const ao = new THREE.Mesh(GEO.unitPlane, MAT.contactAoRect);
+        ao.rotation.x = -Math.PI / 2;
+        ao.rotation.z = gb.ry;
+        ao.scale.set(1.18, 0.96, 1);
+        ao.position.set(gb.x, 0.008, gb.z);
+        envGroup.add(ao);
+      }
+      // Also top up EVERY placed Blender prop_mesh_cage (lower & upper tiers!) with tumbled machined 6061 aluminum manifolds!
+      for (let i = 0; i < placedCageCoords.length; i++) {
+        const cc = placedCageCoords[i];
+        fillBinWithManifolds(cc.x, cc.y, cc.z, cc.ry, 0.24, 10);
+        if (cc.tiers >= 2) {
+          fillBinWithManifolds(cc.x, cc.y, cc.z, cc.ry, 1.12, 10);
+        }
+      }
+
+      addInstancedBatch(GEO.slatPallet, MAT.palletWood, slatPalletTransforms, envGroup, { name: "shipping_weathered_pallets", castShadow: true, receiveShadow: true });
+      addInstancedBatch(GEO.wireGaylordBin, MAT.wireBinSteel, gaylordBinTransforms, envGroup, { name: "shipping_wire_gaylord_bins", castShadow: true, receiveShadow: true });
+      addInstancedBatch(GEO.binManifold, MAT.partStage2, binManifoldTransforms, envGroup, { name: "shipping_bin_aluminum_manifolds", castShadow: false, receiveShadow: true });
 
       // Yellow Steel-Post Wire-Mesh Perimeter Safety Fencing along North & South robotic staging bays (AGV-clear!)
       const northFenceZ = minAisleZ >= 0.45 ? -1.18 : -1.70;
@@ -3627,106 +4651,256 @@
         dirKeyLight.shadow.camera.updateProjectionMatrix();
       }
 
-      // 7. Sculpted Dark Steel I-Beam Columns + Dark Moody Warren Roof Trusses + Roof Deck + High-Bay LEDs!
+      // 7. Satin-Steel I-Beam Columns + Dense Open-Web Steel Ceiling Trusses + Spiral HVAC Ductwork + Overhead Conduits!
       roofGroup = new THREE.Group();
       const colStep = 6;
       const ledFixtureCoords = [];
 
-      // Dark matte steel corrugated ceiling deck so rafters silhouette dramatically (zero empty blue void!)
-      const roofDeckGeo = trackEnvGeo(new THREE.PlaneGeometry(W + 4.4, H + 4.4));
+      // Fluted Corrugated Galvanized Steel Ceiling Deck (tiled at 2.4m flutes, realistically illuminated by ceiling bounce!)
+      const roofDeckGeo = makeTiledPlaneGeo(W + 4.4, H + 4.4, 2.4, 2.4);
       const roofDeck = new THREE.Mesh(roofDeckGeo, MAT.roofDeck);
       roofDeck.rotation.x = Math.PI / 2;
       roofDeck.position.set(W * 0.5, wallH + 0.04, H * 0.5);
       roofGroup.add(roofDeck);
 
-      // Shared steel Warren roof truss geometry in moody charcoal steel (#12171f / #18202a matching DSLR ref!)
+      // Shared steel Warren roof girder geometry in realistic satin gray primer steel (#565d66 / #626a74, NOT crushed black!)
       const trussSpan = H + 3.6;
-      const trussBays = Math.max(6, Math.round(trussSpan / 2.2));
+      const trussBays = Math.max(8, Math.round(trussSpan / 1.85));
       const bayLen = trussSpan / trussBays;
-      const trussDepth = 0.62;
+      const trussDepth = 0.68;
       const diagLen = Math.hypot(bayLen * 0.5, trussDepth);
       const diagAng = Math.atan2(trussDepth, bayLen * 0.5);
       const warrenParts = [
-        { kind: "box", w: 0.18, h: 0.12, d: trussSpan, x: 0, y: trussDepth * 0.5, z: 0, color: 0x2d3642 },
-        { kind: "box", w: 0.16, h: 0.11, d: trussSpan, x: 0, y: -trussDepth * 0.5, z: 0, color: 0x252d38 }
+        { kind: "box", w: 0.20, h: 0.12, d: trussSpan, x: 0, y: trussDepth * 0.5, z: 0, color: 0x5c646e },
+        { kind: "box", w: 0.18, h: 0.11, d: trussSpan, x: 0, y: -trussDepth * 0.5, z: 0, color: 0x4f5660 }
       ];
       for (let bi = 0; bi < trussBays; bi++) {
         const zStart = -trussSpan * 0.5 + bi * bayLen;
         warrenParts.push({
-          kind: "box", w: 0.09, h: 0.08, d: diagLen,
+          kind: "box", w: 0.085, h: 0.075, d: diagLen,
           x: 0, y: 0, z: zStart + bayLen * 0.25,
-          rx: diagAng, color: 0x353f4d
+          rx: diagAng, color: 0x646c76
         });
         warrenParts.push({
-          kind: "box", w: 0.09, h: 0.08, d: diagLen,
+          kind: "box", w: 0.085, h: 0.075, d: diagLen,
           x: 0, y: 0, z: zStart + bayLen * 0.75,
-          rx: -diagAng, color: 0x2a3340
+          rx: -diagAng, color: 0x525a64
         });
+        // Vertical web stiffener post at every second panel point
+        if (bi % 2 === 0) {
+          warrenParts.push({
+            kind: "box", w: 0.065, h: trussDepth, d: 0.065,
+            x: 0, y: 0, z: zStart,
+            color: 0x58606a
+          });
+        }
       }
       const warrenTrussGeo = buildMergedColoredGeo(warrenParts, true);
 
+      const girderXs = [];
+      const colDropEmtTransforms = [];
+      const colDropBlueTransforms = [];
+      const colDropBoxTransforms = [];
       for (let x = 0; x <= W; x += colStep) {
-        // Sculpted I-Beam North & South columns with bolted baseplates & gussets
+        girderXs.push(x);
+        // Sculpted Satin-Steel I-Beam North & South columns + OSHA caution crash guards + LOTO placards + vertical pipe drops
         for (let side = 0; side < 2; side++) {
           const cz = side === 0 ? -1.78 : H + 1.78;
+          const dirIn = side === 0 ? 1 : -1;
           const col = new THREE.Mesh(GEO.iBeamCol, MAT.truss);
           col.position.set(x, 0, cz);
           col.castShadow = true;
           envGroup.add(col);
+
+          // Scuffed OSHA yellow/black diagonal caution wrap on lower 0.14..1.18m of column
+          oshaGuardTransforms.push({ x: x, y: 0.68, z: cz, sx: 0.34, sy: 1.04, sz: 0.34 });
+
+          // Weathered LOTO / High-Voltage safety placard mounted on inward column flange
+          if (x > 0 && x < W) {
+            placardLotoTransforms.push({ x: x, y: 1.72, z: cz + dirIn * 0.185, ry: side === 0 ? 0 : Math.PI, sx: 0.34, sy: 0.26, sz: 1 });
+          }
+
+          // Subtle grease/coolant drip weathering at column baseplate
+          wallDripTransforms.push({ x: x, y: 0.56, z: cz - dirIn * 0.18, ry: side === 0 ? 0 : Math.PI, sx: 0.62, sy: 1.12, sz: 1 });
+
+          // Vertical EMT electrical conduit + blue compressed-air utility drops descending cleanly down columns to CNC bays
+          colDropEmtTransforms.push({ x: x + 0.19, y: 3.15, z: cz + dirIn * 0.08, sx: 0.58, sy: 5.5, sz: 0.58 });
+          colDropBlueTransforms.push({ x: x - 0.19, y: 2.95, z: cz + dirIn * 0.08, sx: 0.72, sy: 5.1, sz: 0.72 });
+          colDropBoxTransforms.push({ x: x + 0.19, y: 1.42, z: cz + dirIn * 0.11, sx: 0.16, sy: 0.22, sz: 0.10 });
+          colDropBoxTransforms.push({ x: x - 0.19, y: 1.32, z: cz + dirIn * 0.11, sx: 0.12, sy: 0.18, sz: 0.09 });
         }
 
-        // Overhead Steel Warren Roof Truss spanning North-to-South
+        // Overhead Steel Warren Roof Girder spanning North-to-South
         const beam = new THREE.Mesh(warrenTrussGeo, MAT.truss);
-        beam.position.set(x, wallH - 0.34, H * 0.5);
+        beam.position.set(x, wallH - 0.36, H * 0.5);
         roofGroup.add(beam);
-
-        // Cross-bay compressed air & electrical overhead drop conduit along every second truss
-        if ((x / colStep) % 2 === 1) {
-          const crossPipe = new THREE.Mesh(GEO.pipeCyl, MAT.conduitBlue);
-          crossPipe.rotation.x = Math.PI / 2;
-          crossPipe.scale.set(0.85, H + 3.2, 0.85);
-          crossPipe.position.set(x + 0.22, wallH - 0.56, H * 0.5);
-          roofGroup.add(crossPipe);
-        }
 
         // Beveled Die-Cast Aluminum High-Bay LED Fixtures with Finned Heatsinks, Hangers & Recessed Prismatic Lens!
         const fixtureRows = H >= 18 ? 3 : 2;
         for (let r = 0; r < fixtureRows; r++) {
           const fz = ((r + 0.5) / fixtureRows) * H;
           const housing = new THREE.Mesh(GEO.highBayHousing, MAT.truss);
-          housing.position.set(x, wallH - 0.74, fz);
+          housing.position.set(x, wallH - 0.78, fz);
           roofGroup.add(housing);
 
           const led = new THREE.Mesh(GEO.unitBox, MAT.ledFixture);
           led.scale.set(0.52, 0.024, 1.80);
-          led.position.set(x, wallH - 0.768, fz);
+          led.position.set(x, wallH - 0.808, fz);
           roofGroup.add(led);
 
-          ledFixtureCoords.push([x, wallH - 0.78, fz]);
+          ledFixtureCoords.push([x, wallH - 0.82, fz]);
         }
       }
 
-      // Dedicated East Shipping Bay Overhead Steel Warren Roof Truss & Longitudinal Bar-Joist Purlins framing the dock bays!
+      // Dedicated East Shipping Bay Overhead Steel Warren Roof Girder framing the dock bays!
       const eastTrussX = W + 0.18;
       if (eastTrussX - Math.floor(W / colStep) * colStep > 1.8) {
         const eastBeam = new THREE.Mesh(warrenTrussGeo, MAT.truss);
-        eastBeam.position.set(eastTrussX, wallH - 0.34, H * 0.5);
+        eastBeam.position.set(eastTrussX, wallH - 0.36, H * 0.5);
         roofGroup.add(eastBeam);
+        girderXs.push(eastTrussX);
       }
-      // Longitudinal steel roof purlins & red/galv fire-sprinkler header spanning into East dock wall
-      const purlinCount = Math.max(3, Math.round(H / 3.8));
-      for (let pi = 0; pi < purlinCount; pi++) {
-        const pz = ((pi + 0.5) / purlinCount) * H;
-        const purlin = new THREE.Mesh(GEO.unitBox, MAT.trussSolid);
-        purlin.scale.set(W + 3.6, 0.14, 0.12);
-        purlin.position.set(W * 0.5, wallH - 0.68, pz);
-        roofGroup.add(purlin);
+
+      // 7b. Dense Open-Web K-Series Steel Bar-Joists & Cross-Bridging Purlins across EVERY Roof Bay (GPU-Instanced!)
+      const barJoistTransforms = [];
+      const crossBridgeTransforms = [];
+      const joistY = wallH - 0.24;
+      // Cover from West wall (-1.8) to East dock wall (W + 1.8) in seamless bay modules
+      const bayXSpans = [];
+      bayXSpans.push([-1.8, 0.0]);
+      for (let i = 0; i < girderXs.length - 1; i++) {
+        bayXSpans.push([girderXs[i], girderXs[i + 1]]);
       }
-      const eastSprinkler = new THREE.Mesh(GEO.pipeCyl, MAT.conduitGalv);
-      eastSprinkler.rotation.x = Math.PI / 2;
-      eastSprinkler.scale.set(0.75, H + 3.2, 0.75);
-      eastSprinkler.position.set(W + 1.05, wallH - 0.88, H * 0.5);
-      roofGroup.add(eastSprinkler);
+      bayXSpans.push([girderXs[girderXs.length - 1], W + 1.85]);
+
+      for (let bx = 0; bx < bayXSpans.length; bx++) {
+        const x0 = bayXSpans[bx][0];
+        const x1 = bayXSpans[bx][1];
+        const spanW = x1 - x0;
+        if (spanW < 0.8) continue;
+        const midX = (x0 + x1) * 0.5;
+        const sxScale = spanW / 6.0;
+        // Open-web bar-joist every 2.0m along Z across the entire plant roof!
+        for (let jz = -1.2; jz <= H + 1.25; jz += 2.0) {
+          barJoistTransforms.push({ x: midX, y: joistY, z: jz, sx: sxScale, sy: 1.0, sz: 1.0 });
+        }
+        // Longitudinal horizontal cross-bridging angle strut tying bottom chords together at bay mid-span
+        crossBridgeTransforms.push({ x: midX, y: joistY - 0.20, z: H * 0.5, sx: 0.055, sy: 0.055, sz: H + 3.4 });
+        if (spanW >= 4.5) {
+          // Quarter-span cross-bridging + diagonal roof wind X-bracing rods in outer bays
+          crossBridgeTransforms.push({ x: x0 + spanW * 0.25, y: joistY - 0.18, z: H * 0.5, sx: 0.042, sy: 0.042, sz: H + 3.4 });
+          crossBridgeTransforms.push({ x: x0 + spanW * 0.75, y: joistY - 0.18, z: H * 0.5, sx: 0.042, sy: 0.042, sz: H + 3.4 });
+          // Horizontal wind X-bracing diagonals in North & South end bays
+          const diagRodLen = Math.hypot(spanW, 4.0);
+          const diagYaw = Math.atan2(4.0, spanW);
+          crossBridgeTransforms.push({ x: midX, y: joistY + 0.12, z: 0.8, ry: diagYaw, sx: diagRodLen, sy: 0.032, sz: 0.032 });
+          crossBridgeTransforms.push({ x: midX, y: joistY + 0.12, z: 0.8, ry: -diagYaw, sx: diagRodLen, sy: 0.032, sz: 0.032 });
+          crossBridgeTransforms.push({ x: midX, y: joistY + 0.12, z: H - 0.8, ry: diagYaw, sx: diagRodLen, sy: 0.032, sz: 0.032 });
+          crossBridgeTransforms.push({ x: midX, y: joistY + 0.12, z: H - 0.8, ry: -diagYaw, sx: diagRodLen, sy: 0.032, sz: 0.032 });
+        }
+      }
+      addInstancedBatch(GEO.barJoist6m, MAT.trussSolid, barJoistTransforms, roofGroup, { name: "ceiling_openweb_bar_joists" });
+      addInstancedBatch(GEO.unitBox, MAT.trussSolid, crossBridgeTransforms, roofGroup, { name: "ceiling_cross_bridging_struts" });
+
+      // 7c. Galvanized Spiral HVAC Round Ductwork + Threaded Hanger Rods + Strap Clamps + Round Diffuser Collars!
+      const spiralDuctTransforms = [];
+      const ductClampTransforms = [];
+      const hangerRodTransforms = [];
+      const ductDiffuserTransforms = [];
+      const ductY = wallH - 1.14;
+      // Align main spiral trunks dead-center with overhead prop_hvac_unit plenums (H*0.28 and H*0.72)!
+      const trunkZs = H >= 18 ? [H * 0.28, H * 0.50, H * 0.72] : [H * 0.28, H * 0.72];
+      const trunkSpanX = W + 2.8;
+      const trunkCenterX = W * 0.5;
+      for (let ti = 0; ti < trunkZs.length; ti++) {
+        const tz = trunkZs[ti];
+        // Main 0.46m diameter East-West spiral galvanized HVAC trunk
+        spiralDuctTransforms.push({ x: trunkCenterX, y: ductY, z: tz, rz: Math.PI * 0.5, sx: 0.23, sy: trunkSpanX, sz: 0.23 });
+        // Strap clamp bands + vertical threaded suspension rods anchored up to the bar-joists every 2.8m
+        for (let cx = 0.8; cx <= W + 1.2; cx += 2.8) {
+          ductClampTransforms.push({ x: cx, y: ductY, z: tz });
+          const rodH = (joistY - 0.14) - (ductY + 0.24);
+          hangerRodTransforms.push({ x: cx, y: ductY + 0.24 + rodH * 0.5, z: tz - 0.14, sx: 0.014, sy: rodH, sz: 0.014 });
+          hangerRodTransforms.push({ x: cx, y: ductY + 0.24 + rodH * 0.5, z: tz + 0.14, sx: 0.014, sy: rodH, sz: 0.014 });
+        }
+        // Round flanged air-diffuser register drops every 6.0m along each spiral trunk
+        for (let dx = 3.0; dx <= W - 1.0; dx += 6.0) {
+          ductDiffuserTransforms.push({ x: dx, y: ductY - 0.18, z: tz });
+        }
+      }
+      // Cross-bay secondary spiral HVAC branches (r = 0.15m) feeding the East shipping dock bays & mid-plant aisles
+      const branchXs = H >= 18 ? [6.0, 18.0, 30.0, W + 0.45] : [6.0, 12.0, W + 0.45];
+      for (let bi = 0; bi < branchXs.length; bi++) {
+        const bx = branchXs[bi];
+        spiralDuctTransforms.push({ x: bx, y: ductY + 0.08, z: H * 0.5, rx: Math.PI * 0.5, sx: 0.15, sy: H + 2.2, sz: 0.15 });
+        for (let bz = 1.5; bz <= H - 1.0; bz += 3.5) {
+          const rodH = (joistY - 0.14) - (ductY + 0.22);
+          hangerRodTransforms.push({ x: bx, y: ductY + 0.22 + rodH * 0.5, z: bz, sx: 0.014, sy: rodH, sz: 0.014 });
+        }
+      }
+      addInstancedBatch(GEO.spiralDuctCyl, MAT.spiralDuct, spiralDuctTransforms, roofGroup, { name: "ceiling_spiral_hvac_ducts" });
+      addInstancedBatch(GEO.ductClamp, MAT.emtConduit, ductClampTransforms, roofGroup, { name: "ceiling_hvac_strap_clamps" });
+      addInstancedBatch(GEO.ductDiffuser, MAT.emtConduit, ductDiffuserTransforms, roofGroup, { name: "ceiling_hvac_diffusers" });
+
+      // 7d. Parallel Bundles of Overhead EMT Electrical Conduit + Compressed-Air Blue + Copper Headers + Red Fire Sprinkler!
+      const emtOverheadTransforms = [];
+      const blueAirOverheadTransforms = [];
+      const copperOverheadTransforms = [];
+      const sprinklerOverheadTransforms = [];
+      const trapezeStrutTransforms = [];
+      const pipeY = wallH - 0.84;
+      const bundleZs = H >= 18 ? [H * 0.34, H * 0.66] : [H * 0.50];
+      for (let bi = 0; bi < bundleZs.length; bi++) {
+        const bz = bundleZs[bi];
+        // 3 Parallel galvanized EMT electrical conduits running full length East-West
+        for (let c = -1; c <= 1; c++) {
+          emtOverheadTransforms.push({ x: W * 0.5, y: pipeY, z: bz + c * 0.075, rz: Math.PI * 0.5, sx: 0.52, sy: W + 3.2, sz: 0.52 });
+        }
+        // Safety-blue compressed-air header main alongside the EMT bundle
+        blueAirOverheadTransforms.push({ x: W * 0.5, y: pipeY, z: bz + 0.22, rz: Math.PI * 0.5, sx: 0.88, sy: W + 3.2, sz: 0.88 });
+        // Oxidized brushed copper hydraulic/coolant header pipe alongside the EMT bundle
+        copperOverheadTransforms.push({ x: W * 0.5, y: pipeY, z: bz - 0.22, rz: Math.PI * 0.5, sx: 0.76, sy: W + 3.2, sz: 0.76 });
+        // Unistrut trapeze hanger cross-channels + twin threaded rods every 3.0m
+        for (let tx = 1.5; tx <= W + 0.5; tx += 3.0) {
+          trapezeStrutTransforms.push({ x: tx, y: pipeY - 0.055, z: bz, sx: 0.048, sy: 0.044, sz: 0.72 });
+          const rodH = (joistY - 0.14) - (pipeY - 0.04);
+          hangerRodTransforms.push({ x: tx, y: pipeY - 0.04 + rodH * 0.5, z: bz - 0.32, sx: 0.012, sy: rodH, sz: 0.012 });
+          hangerRodTransforms.push({ x: tx, y: pipeY - 0.04 + rodH * 0.5, z: bz + 0.32, sx: 0.012, sy: rodH, sz: 0.012 });
+        }
+      }
+      // Cross-bay overhead utility feeder bundles (EMT + blue air + copper + red fire-sprinkler main) every 6m & along East dock bay
+      for (let gi = 0; gi < girderXs.length; gi++) {
+        const gx = girderXs[gi];
+        if (gi % 2 === 1) {
+          blueAirOverheadTransforms.push({ x: gx + 0.24, y: wallH - 0.64, z: H * 0.5, rx: Math.PI * 0.5, sx: 0.82, sy: H + 3.2, sz: 0.82 });
+          emtOverheadTransforms.push({ x: gx + 0.36, y: wallH - 0.64, z: H * 0.5, rx: Math.PI * 0.5, sx: 0.52, sy: H + 3.2, sz: 0.52 });
+          copperOverheadTransforms.push({ x: gx - 0.24, y: wallH - 0.64, z: H * 0.5, rx: Math.PI * 0.5, sx: 0.70, sy: H + 3.2, sz: 0.70 });
+        }
+        // Red overhead fire-protection sprinkler branch line across every structural bay
+        sprinklerOverheadTransforms.push({ x: gx + 0.52, y: wallH - 0.54, z: H * 0.5, rx: Math.PI * 0.5, sx: 0.76, sy: H + 3.2, sz: 0.76 });
+      }
+      // East shipping bay red fire-sprinkler header & parallel EMT conduit trunk framing the dock bays
+      sprinklerOverheadTransforms.push({ x: W + 1.08, y: wallH - 0.86, z: H * 0.5, rx: Math.PI * 0.5, sx: 0.82, sy: H + 3.2, sz: 0.82 });
+      emtOverheadTransforms.push({ x: W + 1.24, y: wallH - 0.86, z: H * 0.5, rx: Math.PI * 0.5, sx: 0.56, sy: H + 3.2, sz: 0.56 });
+      emtOverheadTransforms.push({ x: W + 1.34, y: wallH - 0.86, z: H * 0.5, rx: Math.PI * 0.5, sx: 0.56, sy: H + 3.2, sz: 0.56 });
+
+      addInstancedBatch(GEO.pipeCyl, MAT.emtConduit, emtOverheadTransforms, roofGroup, { name: "ceiling_emt_conduits" });
+      addInstancedBatch(GEO.pipeCyl, MAT.conduitBlue, blueAirOverheadTransforms, roofGroup, { name: "ceiling_air_blue_headers" });
+      addInstancedBatch(GEO.pipeCyl, MAT.copperPipe, copperOverheadTransforms, roofGroup, { name: "ceiling_copper_headers" });
+      addInstancedBatch(GEO.pipeCyl, MAT.sprinklerRed, sprinklerOverheadTransforms, roofGroup, { name: "ceiling_red_sprinklers" });
+      addInstancedBatch(GEO.unitBox, MAT.conduitGalv, trapezeStrutTransforms, roofGroup, { name: "ceiling_trapeze_struts" });
+      addInstancedBatch(GEO.unitBox, MAT.emtConduit, hangerRodTransforms, roofGroup, { name: "ceiling_threaded_hanger_rods" });
+
+      // Commit column utility drops, dock window mullions, OSHA crash guards, safety placards & wall drip decals!
+      addInstancedBatch(GEO.pipeCyl, MAT.emtConduit, colDropEmtTransforms, envGroup, { name: "column_emt_drops" });
+      addInstancedBatch(GEO.pipeCyl, MAT.conduitBlue, colDropBlueTransforms, envGroup, { name: "column_air_drops" });
+      addInstancedBatch(GEO.unitBox, MAT.conduitGalv, colDropBoxTransforms, envGroup, { name: "column_junction_boxes" });
+      addInstancedBatch(GEO.unitBox, MAT.steelDark, dockMullionTransforms, envGroup, { name: "dock_window_mullions" });
+      addInstancedBatch(GEO.unitBox, MAT.scuffedHazard, oshaGuardTransforms, envGroup, { name: "osha_caution_guards", receiveShadow: true });
+      addInstancedBatch(GEO.unitPlane, MAT.placardForklift, placardForkliftTransforms, envGroup, { name: "placards_forklift" });
+      addInstancedBatch(GEO.unitPlane, MAT.placardHv, placardHvTransforms, envGroup, { name: "placards_high_voltage" });
+      addInstancedBatch(GEO.unitPlane, MAT.placardLoto, placardLotoTransforms, envGroup, { name: "placards_loto" });
+      addInstancedBatch(GEO.unitPlane, MAT.grimeDripDecal, wallDripTransforms, envGroup, { name: "wall_grime_drip_decals" });
 
       // Single InstancedMesh for ALL Volumetric High-Bay LED Light Cones (1 draw call!)
       if (ledFixtureCoords.length > 0) {
@@ -3766,13 +4940,7 @@
       scene.userData.__factoryPtBounds = { width: W, height: H, wallH: wallH };
       scene.userData.__factoryDockZs = dockPositions.slice();
 
-      // Longitudinal Purlin Beams along roof + Suspended Overhead Industrial HVAC / Air-Handler Units!
-      for (let z = 3; z < H; z += 6) {
-        const purlin = new THREE.Mesh(GEO.unitBox, MAT.trussSolid);
-        purlin.scale.set(W + 3.6, 0.16, 0.16);
-        purlin.position.set(W * 0.5, wallH - 0.18, z);
-        roofGroup.add(purlin);
-      }
+      // Suspended Overhead Industrial HVAC / Air-Handler Units tied cleanly into the spiral ductwork!
       for (let hx = 5.5; hx < W - 2.0; hx += 11.0) {
         placeEnvProp("prop_hvac_unit", hx, wallH - 1.25, H * 0.28, 0, roofGroup);
         placeEnvProp("prop_hvac_unit", hx + 3.0, wallH - 1.25, H * 0.72, Math.PI, roofGroup);
@@ -4491,8 +5659,8 @@
     function addOilDripUnderMachine(group) {
       const drip = new THREE.Mesh(GEO.unitPlane, MAT.oilDecal);
       drip.rotation.x = -Math.PI / 2;
-      drip.scale.set(0.98, 0.94, 1);
-      drip.position.set(0.0, 0.009, 0.02);
+      drip.scale.set(1.42, 1.24, 1);
+      drip.position.set(0.04, 0.009, 0.22);
       group.add(drip);
     }
 
@@ -4526,16 +5694,16 @@
         let out = m;
         const nm = (m.name || "").toLowerCase();
         if (nm.indexOf("glass_dock_frosted") !== -1) {
-          // Subtle frosted overcast Michigan sky vertical gradient (#c8d6e4 -> #dde4ec) + gasket grime (never blown-out solid #ffffff!)
+          // Grime-rimmed translucent wired-glass Michigan daylight pane (never blown-out flat solid white!)
           m.transparent = false;
           m.opacity = 1.0;
           m.depthWrite = true;
           if (m.color) m.color.setHex(0xe6eff8);
           if (m.emissive) m.emissive.setHex(0xcfe0f2);
-          m.emissiveIntensity = 0.78;
-          m.roughness = 0.34;
+          m.emissiveIntensity = 0.54;
+          m.roughness = 0.44;
           m.metalness = 0.04;
-          m.envMapIntensity = 0.62;
+          m.envMapIntensity = 0.52;
           m.needsUpdate = true;
         } else if (nm.indexOf("glass_cnc_window") !== -1) {
           // Tempered CNC safety window: Three.js r147 physical Fresnel IOR 1.52 + clearcoat specular (zero mega-line FPS hit)
@@ -4790,6 +5958,7 @@
         }
         lightMesh = findFirstMesh(clone.getObjectByName("swiss_beacon"));
       } else if (m.type === "wash_anodize") {
+        addOilDripUnderMachine(g);
         lightMesh = findFirstMesh(clone.getObjectByName("wash_beacon"));
       } else if (m.type === "leak_tester") {
         const ram = clone.getObjectByName("leak_ram");
@@ -8009,8 +9178,8 @@
       scene.environment = pmremTarget.texture;
       initFactoryPostProcessing();
 
-      // Dramatic Chiaroscuro Industrial Lighting Rig (low ambient wash + crisp high-contrast shadow key!)
-      const hemi = new THREE.HemisphereLight(0x88a8cc, 0x0b0e14, 0.20);
+      // Balanced Industrial Plant Lighting Rig (crisp high-contrast shadow key + zero-cost HemisphereLight ceiling bounce!)
+      const hemi = new THREE.HemisphereLight(0xaec4dc, 0x161c24, 0.36);
       scene.add(hemi);
 
       const dirKey = new THREE.DirectionalLight(0xfff2de, 1.85);

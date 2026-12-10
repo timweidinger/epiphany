@@ -229,6 +229,86 @@
     let depotContactAoMat = null;
     let depotTruckAttachCtx = null;
     let proceduralTruckFallbackFn = null;
+    let depotShadowScheduler = null;
+    let depotPerfGovernor = null;
+    let rayNdcScratch = null;
+    const rayBoxesScratch = [];
+    let cachedHudCross = null;
+    let cachedHudPrompt = null;
+    let lastRayFrame = -999;
+    let lastRayHitId = null;
+    let depotFrameIdx = 0;
+    let lastCamPosKey = "";
+
+    function getPerfApi() {
+      return root.EPIPHANY_PERF || null;
+    }
+
+    function wrapCachedCanvasTex(canvas, isSrgb, repX, repY) {
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      if (isSrgb) tex.colorSpace = THREE.SRGBColorSpace;
+      if (repX != null && repY != null) {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repX, repY);
+      }
+      tex.anisotropy = maxAniso;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      return tex;
+    }
+
+    function buildNormalCanvasFromHeight(heightArr, w, h, strength) {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      for (let y = 0; y < h; y++) {
+        const ym = (y - 1 + h) % h;
+        const yp = (y + 1) % h;
+        const rowOff = y * w;
+        const ymOff = ym * w;
+        const ypOff = yp * w;
+        for (let x = 0; x < w; x++) {
+          const xm = (x - 1 + w) % w;
+          const xp = (x + 1) % w;
+          const gx = (heightArr[rowOff + xp] - heightArr[rowOff + xm]) * strength;
+          const gy = (heightArr[ypOff + x] - heightArr[ymOff + x]) * strength;
+          const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
+          const idx = (rowOff + x) * 4;
+          const nx = (-gx * inv * 0.5 + 0.5) * 255;
+          const ny = (-gy * inv * 0.5 + 0.5) * 255;
+          const nz = (inv * 0.5 + 0.5) * 255;
+          d[idx] = nx < 0 ? 0 : nx > 255 ? 255 : (nx + 0.5) | 0;
+          d[idx + 1] = ny < 0 ? 0 : ny > 255 ? 255 : (ny + 0.5) | 0;
+          d[idx + 2] = nz < 0 ? 0 : nz > 255 ? 255 : (nz + 0.5) | 0;
+          d[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      return c;
+    }
+
+    function buildRoughCanvasFromArray(roughArr, w, h) {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      const total = w * h;
+      for (let i = 0; i < total; i++) {
+        const raw = roughArr[i] * 255;
+        const v = raw < 0 ? 0 : raw > 255 ? 255 : (raw + 0.5) | 0;
+        const idx = i * 4;
+        d[idx] = v;
+        d[idx + 1] = v;
+        d[idx + 2] = v;
+        d[idx + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      return c;
+    }
 
     // ===================== Procedural Dawn PBR Textures (Albedo + Normal + Roughness) =====================
     function buildNormalTexFromHeight(heightArr, w, h, strength, repX, repY) {
@@ -306,144 +386,179 @@
 
     function makeAsphaltPBRMaps() {
       const sz = 512;
-      const cCol = document.createElement("canvas");
-      cCol.width = sz;
-      cCol.height = sz;
-      const ctx = cCol.getContext("2d");
-      ctx.fillStyle = "#262a31";
-      ctx.fillRect(0, 0, sz, sz);
-
-      const heightArr = new Float32Array(sz * sz);
-      const roughArr = new Float32Array(sz * sz);
-      roughArr.fill(0.89);
-
-      let seed = 918273;
-      function rnd() {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        return seed / 4294967296;
-      }
-
-      // Fine mineral aggregate speckle (drives both albedo & micro-relief heightfield)
-      for (let i = 0; i < 24000; i++) {
-        const x = Math.floor(rnd() * sz);
-        const y = Math.floor(rnd() * sz);
-        const rVal = rnd();
-        const v = Math.floor(24 + rVal * 46);
-        ctx.fillStyle = "rgb(" + v + "," + (v + 2) + "," + (v + 5) + ")";
-        ctx.fillRect(x, y, 2, 2);
-        const hDelta = (rVal - 0.5) * 0.42;
-        heightArr[y * sz + x] += hDelta;
-        heightArr[y * sz + ((x + 1) % sz)] += hDelta * 0.6;
-      }
-
-      // Organic low-frequency damp dawn moisture variation (ZERO repetitive circular puddle blotches!)
-      for (let y = 0; y < sz; y++) {
-        const ny = (y / sz) * Math.PI * 2;
-        for (let x = 0; x < sz; x++) {
-          const nx = (x / sz) * Math.PI * 2;
-          const wave =
-            Math.sin(nx * 2 + Math.cos(ny * 2)) * 0.38
-            + Math.sin(nx * 3 - ny * 2 + 1.4) * 0.32
-            + Math.cos(nx * 1 + ny * 3 + 0.7) * 0.30;
-          const wet = Math.max(0, Math.min(1, wave * 0.5 + 0.45));
-          const idx = y * sz + x;
-          // Realistic flat dark weathered charcoal dawn asphalt (roughness 0.50-0.80, ZERO glossy puddle blotches!)
-          roughArr[idx] = 0.80 - wet * 0.28 + heightArr[idx] * 0.04;
-          if (wet > 0.35) heightArr[idx] *= (1.0 - wet * 0.30);
+      const PERF = getPerfApi();
+      const buildBundle = function () {
+        const cCol = document.createElement("canvas");
+        cCol.width = sz;
+        cCol.height = sz;
+        const ctx = cCol.getContext("2d");
+        const img = ctx.createImageData(sz, sz);
+        const d = img.data;
+        for (let i = 0; i < sz * sz * 4; i += 4) {
+          d[i] = 38; d[i + 1] = 42; d[i + 2] = 49; d[i + 3] = 255;
         }
-      }
 
-      // Sinuous tar-sealed cracks carved into both albedo & normal heightfield
-      ctx.strokeStyle = "rgba(9,10,13,0.78)";
-      ctx.lineWidth = 2.4;
-      for (let cr = 0; cr < 8; cr++) {
-        ctx.beginPath();
-        let cx = rnd() * sz;
-        let cy = rnd() * sz;
-        ctx.moveTo(cx, cy);
-        for (let s = 0; s < 12; s++) {
-          const nx = cx + (rnd() - 0.5) * 44;
-          const ny = cy + 16 + rnd() * 34;
-          ctx.lineTo(nx, ny);
-          for (let t = 0; t <= 16; t++) {
-            const ix = ((Math.round(cx + (nx - cx) * (t / 16)) % sz) + sz) % sz;
-            const iy = ((Math.round(cy + (ny - cy) * (t / 16)) % sz) + sz) % sz;
-            heightArr[iy * sz + ix] -= 0.72;
-            roughArr[iy * sz + ix] = Math.min(roughArr[iy * sz + ix], 0.36);
+        const heightArr = new Float32Array(sz * sz);
+        const roughArr = new Float32Array(sz * sz);
+        roughArr.fill(0.89);
+
+        let seed = 918273;
+        function rnd() {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          return seed / 4294967296;
+        }
+
+        // Direct ImageData aggregate speckle (eliminates 24,000 Canvas2D fillStyle + fillRect calls)
+        for (let i = 0; i < 24000; i++) {
+          const x = (rnd() * sz) | 0;
+          const y = (rnd() * sz) | 0;
+          const rVal = rnd();
+          const v = (24 + rVal * 46) | 0;
+          const v1 = v + 2;
+          const v2 = v + 5;
+          for (let dy = 0; dy < 2; dy++) {
+            const yy = y + dy;
+            if (yy >= sz) continue;
+            const row = yy * sz;
+            for (let dx = 0; dx < 2; dx++) {
+              const xx = x + dx;
+              if (xx >= sz) continue;
+              const p4 = (row + xx) * 4;
+              d[p4] = v; d[p4 + 1] = v1; d[p4 + 2] = v2;
+            }
           }
-          cx = nx;
-          cy = ny;
+          const hDelta = (rVal - 0.5) * 0.42;
+          heightArr[y * sz + x] += hDelta;
+          heightArr[y * sz + ((x + 1) % sz)] += hDelta * 0.6;
         }
-        ctx.stroke();
-      }
+        ctx.putImageData(img, 0, 0);
 
-      const map = trackTex(new THREE.CanvasTexture(cCol));
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(14, 14);
-      map.anisotropy = maxAniso;
-      map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 0.72, 14, 14);
-      const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, 14, 14);
+        for (let y = 0; y < sz; y++) {
+          const ny = (y / sz) * Math.PI * 2;
+          const cosNy2 = Math.cos(ny * 2);
+          const row = y * sz;
+          for (let x = 0; x < sz; x++) {
+            const nx = (x / sz) * Math.PI * 2;
+            const wave =
+              Math.sin(nx * 2 + cosNy2) * 0.38
+              + Math.sin(nx * 3 - ny * 2 + 1.4) * 0.32
+              + Math.cos(nx + ny * 3 + 0.7) * 0.30;
+            const wet = Math.max(0, Math.min(1, wave * 0.5 + 0.45));
+            const idx = row + x;
+            roughArr[idx] = 0.80 - wet * 0.28 + heightArr[idx] * 0.04;
+            if (wet > 0.35) heightArr[idx] *= (1.0 - wet * 0.30);
+          }
+        }
+
+        ctx.strokeStyle = "rgba(9,10,13,0.78)";
+        ctx.lineWidth = 2.4;
+        for (let cr = 0; cr < 8; cr++) {
+          ctx.beginPath();
+          let cx = rnd() * sz;
+          let cy = rnd() * sz;
+          ctx.moveTo(cx, cy);
+          for (let s = 0; s < 12; s++) {
+            const nx = cx + (rnd() - 0.5) * 44;
+            const ny = cy + 16 + rnd() * 34;
+            ctx.lineTo(nx, ny);
+            for (let t = 0; t <= 16; t++) {
+              const ix = ((Math.round(cx + (nx - cx) * (t / 16)) % sz) + sz) % sz;
+              const iy = ((Math.round(cy + (ny - cy) * (t / 16)) % sz) + sz) % sz;
+              heightArr[iy * sz + ix] -= 0.72;
+              roughArr[iy * sz + ix] = Math.min(roughArr[iy * sz + ix], 0.36);
+            }
+            cx = nx;
+            cy = ny;
+          }
+          ctx.stroke();
+        }
+
+        return {
+          cCol: cCol,
+          cNorm: buildNormalCanvasFromHeight(heightArr, sz, sz, 0.72),
+          cRough: buildRoughCanvasFromArray(roughArr, sz, sz),
+          albedoUpgraded: false,
+          normUpgraded: false,
+          roughUpgraded: false
+        };
+      };
+
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset("depot_asphalt_pbr_v1", buildBundle)
+        : buildBundle();
+
+      const map = wrapCachedCanvasTex(bundle.cCol, true, 14, 14);
+      const normalMap = wrapCachedCanvasTex(bundle.cNorm, false, 14, 14);
+      const roughnessMap = wrapCachedCanvasTex(bundle.cRough, false, 14, 14);
 
       const outPbr = { map: map, normalMap: normalMap, roughnessMap: roughnessMap, onAsphaltNormalReady: null };
 
       // Upgrade albedo, photogrammetric normal, and calibrated matte-satin roughness from CC0 Poly Haven asphalt_02 maps
       if (typeof Image !== "undefined") {
-        const albedoImg = new Image();
-        albedoImg.onload = function () {
-          if (!mounted) return;
-          ctx.drawImage(albedoImg, 0, 0, sz, sz);
-          // Subtle dawn charcoal deepening preserving real stone aggregate & sinuous micro-cracks
-          ctx.fillStyle = "rgba(10, 11, 14, 0.28)";
-          ctx.fillRect(0, 0, sz, sz);
-          map.needsUpdate = true;
-        };
-        albedoImg.onerror = function () {
-          if (!mounted) return;
-          const fallbackImg = new Image();
-          fallbackImg.onload = function () {
-            if (!mounted) return;
-            ctx.drawImage(fallbackImg, 0, 0, sz, sz);
-            ctx.fillStyle = "rgba(10, 11, 14, 0.44)";
+        if (!bundle.albedoUpgraded) {
+          const ctx = bundle.cCol.getContext("2d");
+          const albedoImg = new Image();
+          albedoImg.onload = function () {
+            ctx.drawImage(albedoImg, 0, 0, sz, sz);
+            ctx.fillStyle = "rgba(10, 11, 14, 0.28)";
             ctx.fillRect(0, 0, sz, sz);
-            map.needsUpdate = true;
+            bundle.albedoUpgraded = true;
+            if (mounted) map.needsUpdate = true;
           };
-          fallbackImg.src = "assets/act2_plates/asphalt_wet_parking.webp";
-        };
-        albedoImg.src = "assets/act2_plates/asphalt_02_albedo.webp";
+          albedoImg.onerror = function () {
+            const fallbackImg = new Image();
+            fallbackImg.onload = function () {
+              ctx.drawImage(fallbackImg, 0, 0, sz, sz);
+              ctx.fillStyle = "rgba(10, 11, 14, 0.44)";
+              ctx.fillRect(0, 0, sz, sz);
+              bundle.albedoUpgraded = true;
+              if (mounted) map.needsUpdate = true;
+            };
+            fallbackImg.src = "assets/act2_plates/asphalt_wet_parking.webp";
+          };
+          albedoImg.src = "assets/act2_plates/asphalt_02_albedo.webp";
+        }
 
-        const normImg = new Image();
-        normImg.onload = function () {
-          if (!mounted) return;
-          const nCtx = normalMap.image.getContext("2d");
-          nCtx.drawImage(normImg, 0, 0, sz, sz);
-          normalMap.needsUpdate = true;
-          if (typeof outPbr.onAsphaltNormalReady === "function") outPbr.onAsphaltNormalReady();
-        };
-        normImg.src = "assets/act2_plates/asphalt_02_normal.webp";
+        if (!bundle.normUpgraded) {
+          const normImg = new Image();
+          normImg.onload = function () {
+            const nCtx = bundle.cNorm.getContext("2d");
+            nCtx.drawImage(normImg, 0, 0, sz, sz);
+            bundle.normUpgraded = true;
+            if (mounted) {
+              normalMap.needsUpdate = true;
+              if (typeof outPbr.onAsphaltNormalReady === "function") outPbr.onAsphaltNormalReady();
+            }
+          };
+          normImg.src = "assets/act2_plates/asphalt_02_normal.webp";
+        } else {
+          // Already upgraded from previous mount: trigger callback cleanly on next microtask
+          Promise.resolve().then(function () {
+            if (mounted && typeof outPbr.onAsphaltNormalReady === "function") outPbr.onAsphaltNormalReady();
+          });
+        }
 
-        const roughImg = new Image();
-        roughImg.onload = function () {
-          if (!mounted) return;
-          const rCanvas = roughnessMap.image;
-          const rCtx = rCanvas.getContext("2d");
-          rCtx.drawImage(roughImg, 0, 0, sz, sz);
-          const rData = rCtx.getImageData(0, 0, sz, sz);
-          const rd = rData.data;
-          for (let i = 0; i < sz * sz; i++) {
-            const p4 = i * 4;
-            const rawR = rd[p4] / 255.0;
-            // Calibrate photogrammetric asphalt roughness into physical dawn range (0.58..0.88, rich aggregate breakup)
-            const calR = Math.max(0.58, Math.min(0.88, 0.56 + rawR * 0.34));
-            const rv = Math.round(calR * 255);
-            rd[p4] = rd[p4 + 1] = rd[p4 + 2] = rv;
-            rd[p4 + 3] = 255;
-          }
-          rCtx.putImageData(rData, 0, 0);
-          roughnessMap.needsUpdate = true;
-        };
-        roughImg.src = "assets/act2_plates/asphalt_02_rough.webp";
+        if (!bundle.roughUpgraded) {
+          const roughImg = new Image();
+          roughImg.onload = function () {
+            const rCtx = bundle.cRough.getContext("2d");
+            rCtx.drawImage(roughImg, 0, 0, sz, sz);
+            const rData = rCtx.getImageData(0, 0, sz, sz);
+            const rd = rData.data;
+            for (let i = 0; i < sz * sz; i++) {
+              const p4 = i * 4;
+              const rawR = rd[p4] / 255.0;
+              const calR = Math.max(0.58, Math.min(0.88, 0.56 + rawR * 0.34));
+              const rv = (calR * 255 + 0.5) | 0;
+              rd[p4] = rd[p4 + 1] = rd[p4 + 2] = rv;
+              rd[p4 + 3] = 255;
+            }
+            rCtx.putImageData(rData, 0, 0);
+            bundle.roughUpgraded = true;
+            if (mounted) roughnessMap.needsUpdate = true;
+          };
+          roughImg.src = "assets/act2_plates/asphalt_02_rough.webp";
+        }
       }
       return outPbr;
     }
@@ -524,65 +639,86 @@
 
     function makeConcretePBRMaps() {
       const sz = 512;
-      const c = document.createElement("canvas");
-      c.width = sz;
-      c.height = sz;
-      const ctx = c.getContext("2d");
-      ctx.fillStyle = "#7c7f82";
-      ctx.fillRect(0, 0, sz, sz);
+      const PERF = getPerfApi();
+      const buildBundle = function () {
+        const c = document.createElement("canvas");
+        c.width = sz;
+        c.height = sz;
+        const ctx = c.getContext("2d");
+        const img = ctx.createImageData(sz, sz);
+        const d = img.data;
+        for (let i = 0; i < sz * sz * 4; i += 4) {
+          d[i] = 124; d[i + 1] = 127; d[i + 2] = 130; d[i + 3] = 255;
+        }
 
-      const heightArr = new Float32Array(sz * sz);
-      const roughArr = new Float32Array(sz * sz);
-      roughArr.fill(0.88);
+        const heightArr = new Float32Array(sz * sz);
+        const roughArr = new Float32Array(sz * sz);
+        roughArr.fill(0.88);
 
-      let s = 44123;
-      function rnd() { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }
-      for (let i = 0; i < 12000; i++) {
-        const x = Math.floor(rnd() * sz);
-        const y = Math.floor(rnd() * sz);
-        const rv = rnd();
-        const v = Math.floor(104 + rv * 36);
-        ctx.fillStyle = "rgb(" + v + "," + v + "," + (v - 2) + ")";
-        ctx.fillRect(x, y, 4, 2);
-        heightArr[y * sz + x] += (rv - 0.5) * 0.35;
-        roughArr[y * sz + x] = 0.80 + rv * 0.16;
-      }
-      // Subtle weathered broom-finish streaks & damp edge staining
-      for (let y = 0; y < sz; y += 2) {
-        const streak = Math.sin(y * 0.37) * 0.08;
-        for (let x = 0; x < sz; x++) heightArr[y * sz + x] += streak;
-      }
-      // Deeply scored sidewalk expansion joints (albedo + normal)
-      ctx.strokeStyle = "rgba(32,34,38,0.72)";
-      ctx.lineWidth = 3;
-      for (let gx = 0; gx <= sz; gx += 128) {
-        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, sz); ctx.stroke();
-        const cx = gx % sz;
-        for (let y = 0; y < sz; y++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            heightArr[y * sz + ((cx + dx + sz) % sz)] -= 0.85;
+        let s = 44123;
+        function rnd() { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }
+        for (let i = 0; i < 12000; i++) {
+          const x = (rnd() * sz) | 0;
+          const y = (rnd() * sz) | 0;
+          const rv = rnd();
+          const v = (104 + rv * 36) | 0;
+          const vb = v - 2;
+          for (let dy = 0; dy < 2; dy++) {
+            const yy = y + dy;
+            if (yy >= sz) continue;
+            const row = yy * sz;
+            for (let dx = 0; dx < 4; dx++) {
+              const xx = x + dx;
+              if (xx >= sz) continue;
+              const p4 = (row + xx) * 4;
+              d[p4] = v; d[p4 + 1] = v; d[p4 + 2] = vb;
+            }
+          }
+          heightArr[y * sz + x] += (rv - 0.5) * 0.35;
+          roughArr[y * sz + x] = 0.80 + rv * 0.16;
+        }
+        ctx.putImageData(img, 0, 0);
+
+        for (let y = 0; y < sz; y += 2) {
+          const streak = Math.sin(y * 0.37) * 0.08;
+          const row = y * sz;
+          for (let x = 0; x < sz; x++) heightArr[row + x] += streak;
+        }
+        ctx.strokeStyle = "rgba(32,34,38,0.72)";
+        ctx.lineWidth = 3;
+        for (let gx = 0; gx <= sz; gx += 128) {
+          ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, sz); ctx.stroke();
+          const cx = gx % sz;
+          for (let y = 0; y < sz; y++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              heightArr[y * sz + ((cx + dx + sz) % sz)] -= 0.85;
+            }
           }
         }
-      }
-      ctx.beginPath(); ctx.moveTo(0, 256); ctx.lineTo(sz, 256); ctx.stroke();
-      for (let x = 0; x < sz; x++) {
-        for (let dy = -1; dy <= 1; dy++) heightArr[(256 + dy) * sz + x] -= 0.85;
-      }
+        ctx.beginPath(); ctx.moveTo(0, 256); ctx.lineTo(sz, 256); ctx.stroke();
+        for (let x = 0; x < sz; x++) {
+          for (let dy = -1; dy <= 1; dy++) heightArr[(256 + dy) * sz + x] -= 0.85;
+        }
+        return {
+          cCol: c,
+          cNorm: buildNormalCanvasFromHeight(heightArr, sz, sz, 1.5),
+          cRough: buildRoughCanvasFromArray(roughArr, sz, sz),
+          upgraded: false
+        };
+      };
 
-      const map = trackTex(new THREE.CanvasTexture(c));
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(8, 2);
-      map.anisotropy = maxAniso;
-      map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.5, 8, 2);
-      const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, 8, 2);
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset("depot_concrete_pbr_v1", buildBundle)
+        : buildBundle();
 
-      // Upgrade concrete apron/curb in-place from photographic masonry plate (zero extra textures!)
-      if (typeof Image !== "undefined") {
+      const map = wrapCachedCanvasTex(bundle.cCol, true, 8, 2);
+      const normalMap = wrapCachedCanvasTex(bundle.cNorm, false, 8, 2);
+      const roughnessMap = wrapCachedCanvasTex(bundle.cRough, false, 8, 2);
+
+      if (typeof Image !== "undefined" && !bundle.upgraded) {
+        const ctx = bundle.cCol.getContext("2d");
         const pImg = new Image();
         pImg.onload = function () {
-          if (!mounted) return;
           ctx.globalAlpha = 0.72;
           ctx.drawImage(pImg, 0, 0, sz, sz);
           ctx.globalAlpha = 1.0;
@@ -592,7 +728,8 @@
             ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, sz); ctx.stroke();
           }
           ctx.beginPath(); ctx.moveTo(0, 256); ctx.lineTo(sz, 256); ctx.stroke();
-          map.needsUpdate = true;
+          bundle.upgraded = true;
+          if (mounted) map.needsUpdate = true;
         };
         pImg.src = "assets/act2_plates/cinderblock_garage_wall.webp";
       }
@@ -601,87 +738,100 @@
 
     function makeCorrugatedFacadePBRMaps(baseHex, ribCount, horizontal, repX, repY) {
       const sz = horizontal ? 256 : 512;
-      const c = document.createElement("canvas");
-      c.width = sz;
-      c.height = sz;
-      const ctx = c.getContext("2d");
-      ctx.fillStyle = baseHex;
-      ctx.fillRect(0, 0, sz, sz);
+      const PERF = getPerfApi();
+      const cacheKey = "depot_corrugated_" + baseHex + "_" + ribCount + "_" + (horizontal ? 1 : 0);
+      const buildBundle = function () {
+        const c = document.createElement("canvas");
+        c.width = sz;
+        c.height = sz;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(0, 0, sz, sz);
 
-      const heightArr = new Float32Array(sz * sz);
-      const roughArr = new Float32Array(sz * sz);
-      let s = horizontal ? 71923 : 61417;
-      function rnd() { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }
+        const heightArr = new Float32Array(sz * sz);
+        const roughArr = new Float32Array(sz * sz);
+        let s = horizontal ? 71923 : 61417;
+        function rnd() { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }
 
-      for (let y = 0; y < sz; y++) {
-        for (let x = 0; x < sz; x++) {
-          const coord = horizontal ? y : x;
-          const phase = (coord / sz) * ribCount * Math.PI * 2;
-          const rib = Math.sin(phase) * 0.5 + 0.5;
-          const grit = (rnd() - 0.5) * 0.14;
-          const h = rib * 0.85 + grit;
-          heightArr[y * sz + x] = h;
-          roughArr[y * sz + x] = (horizontal ? 0.42 : 0.62) + (1.0 - rib) * 0.16 + grit * 0.2;
+        for (let y = 0; y < sz; y++) {
+          const row = y * sz;
+          for (let x = 0; x < sz; x++) {
+            const coord = horizontal ? y : x;
+            const phase = (coord / sz) * ribCount * Math.PI * 2;
+            const rib = Math.sin(phase) * 0.5 + 0.5;
+            const grit = (rnd() - 0.5) * 0.14;
+            heightArr[row + x] = rib * 0.85 + grit;
+            roughArr[row + x] = (horizontal ? 0.42 : 0.62) + (1.0 - rib) * 0.16 + grit * 0.2;
+          }
         }
-      }
-      // Subtle rib shadow bands & vertical rain streaks on warehouse facade
-      for (let i = 0; i < ribCount; i++) {
-        const pos = (i / ribCount) * sz;
-        const step = sz / ribCount;
-        ctx.fillStyle = "rgba(14,18,24,0.18)";
-        if (horizontal) ctx.fillRect(0, pos, sz, step * 0.38);
-        else ctx.fillRect(pos, 0, step * 0.36, sz);
-        ctx.fillStyle = "rgba(255,255,255,0.08)";
-        if (horizontal) ctx.fillRect(0, pos + step * 0.5, sz, step * 0.22);
-        else ctx.fillRect(pos + step * 0.48, 0, step * 0.20, sz);
-      }
+        for (let i = 0; i < ribCount; i++) {
+          const pos = (i / ribCount) * sz;
+          const step = sz / ribCount;
+          ctx.fillStyle = "rgba(14,18,24,0.18)";
+          if (horizontal) ctx.fillRect(0, pos, sz, step * 0.38);
+          else ctx.fillRect(pos, 0, step * 0.36, sz);
+          ctx.fillStyle = "rgba(255,255,255,0.08)";
+          if (horizontal) ctx.fillRect(0, pos + step * 0.5, sz, step * 0.22);
+          else ctx.fillRect(pos + step * 0.48, 0, step * 0.20, sz);
+        }
+        return {
+          cCol: c,
+          cNorm: buildNormalCanvasFromHeight(heightArr, sz, sz, 1.7),
+          cRough: buildRoughCanvasFromArray(roughArr, sz, sz),
+          colUpgraded: false,
+          normUpgraded: false,
+          roughUpgraded: false
+        };
+      };
 
-      const map = trackTex(new THREE.CanvasTexture(c));
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(repX, repY);
-      map.anisotropy = maxAniso;
-      map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.7, repX, repY);
-      const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, repX, repY);
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset(cacheKey, buildBundle)
+        : buildBundle();
 
-      // Upgrade vertical warehouse corrugated siding & canopy soffit in-place from CC0 Poly Haven corrugated_iron_02 PBR maps!
+      const map = wrapCachedCanvasTex(bundle.cCol, true, repX, repY);
+      const normalMap = wrapCachedCanvasTex(bundle.cNorm, false, repX, repY);
+      const roughnessMap = wrapCachedCanvasTex(bundle.cRough, false, repX, repY);
+
       if (!horizontal && typeof Image !== "undefined") {
-        const wImg = new Image();
-        wImg.onload = function () {
-          if (!mounted) return;
-          ctx.drawImage(wImg, 0, 0, sz, sz);
-          map.needsUpdate = true;
-        };
-        wImg.onerror = function () {
-          if (!mounted) return;
-          const fbImg = new Image();
-          fbImg.onload = function () {
-            if (!mounted) return;
-            ctx.drawImage(fbImg, 0, 0, sz, sz);
-            map.needsUpdate = true;
+        if (!bundle.colUpgraded) {
+          const ctx = bundle.cCol.getContext("2d");
+          const wImg = new Image();
+          wImg.onload = function () {
+            ctx.drawImage(wImg, 0, 0, sz, sz);
+            bundle.colUpgraded = true;
+            if (mounted) map.needsUpdate = true;
           };
-          fbImg.src = "assets/act2_plates/corrugated_warehouse_wall.webp";
-        };
-        wImg.src = "assets/act2_plates/corrugated_iron_02_albedo.webp";
-
-        const nImg = new Image();
-        nImg.onload = function () {
-          if (!mounted) return;
-          const nCtx = normalMap.image.getContext("2d");
-          nCtx.drawImage(nImg, 0, 0, sz, sz);
-          normalMap.needsUpdate = true;
-        };
-        nImg.src = "assets/act2_plates/corrugated_iron_02_normal.webp";
-
-        const rImg = new Image();
-        rImg.onload = function () {
-          if (!mounted) return;
-          const rCtx = roughnessMap.image.getContext("2d");
-          rCtx.drawImage(rImg, 0, 0, sz, sz);
-          roughnessMap.needsUpdate = true;
-        };
-        rImg.src = "assets/act2_plates/corrugated_iron_02_rough.webp";
+          wImg.onerror = function () {
+            const fbImg = new Image();
+            fbImg.onload = function () {
+              ctx.drawImage(fbImg, 0, 0, sz, sz);
+              bundle.colUpgraded = true;
+              if (mounted) map.needsUpdate = true;
+            };
+            fbImg.src = "assets/act2_plates/corrugated_warehouse_wall.webp";
+          };
+          wImg.src = "assets/act2_plates/corrugated_iron_02_albedo.webp";
+        }
+        if (!bundle.normUpgraded) {
+          const nImg = new Image();
+          nImg.onload = function () {
+            const nCtx = bundle.cNorm.getContext("2d");
+            nCtx.drawImage(nImg, 0, 0, sz, sz);
+            bundle.normUpgraded = true;
+            if (mounted) normalMap.needsUpdate = true;
+          };
+          nImg.src = "assets/act2_plates/corrugated_iron_02_normal.webp";
+        }
+        if (!bundle.roughUpgraded) {
+          const rImg = new Image();
+          rImg.onload = function () {
+            const rCtx = bundle.cRough.getContext("2d");
+            rCtx.drawImage(rImg, 0, 0, sz, sz);
+            bundle.roughUpgraded = true;
+            if (mounted) roughnessMap.needsUpdate = true;
+          };
+          rImg.src = "assets/act2_plates/corrugated_iron_02_rough.webp";
+        }
       }
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
@@ -1035,7 +1185,10 @@
           "}"
         ].join("\n")
       }));
-      env.add(new THREE.Mesh(skyGeo, skyMat));
+      const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+      skyMesh.userData.noMerge = true;
+      skyMesh.userData.disableFrustumCull = true;
+      env.add(skyMesh);
 
       // Shared calibrated photorealistic PBR materials (CC0 Poly Haven asphalt_02 & corrugated_iron_02 albedo + normal + roughness)
       const asphaltPbr = makeAsphaltPBRMaps();
@@ -1911,6 +2064,8 @@
                 side: THREE.DoubleSide
               }));
               const sp = new THREE.Mesh(steamPlaneGeo, sMat);
+              sp.userData.dynamic = true;
+              sp.userData.noMerge = true;
               sp.position.set(co[0], 1.32 + s * 0.14, co[1]);
               tr.add(sp);
               steamSprites.push({
@@ -2026,7 +2181,16 @@
       const horizonCyl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(46.0, 46.0, 22.0, 48, 1, true)), horizonMat);
       horizonCyl.position.set(0.0, 6.2, 2.0);
       horizonCyl.rotation.y = 0.65;
+      horizonCyl.userData.noMerge = true;
+      horizonCyl.userData.disableFrustumCull = true;
       env.add(horizonCyl);
+
+      const PERF = getPerfApi();
+      if (PERF) {
+        PERF.deduplicateSceneMaterials(env, { sceneName: "depot_lot" });
+        PERF.mergeStaticSceneGroups(env, { THREE: THREE, trackGeo: trackGeo, sceneName: "depot_lot" });
+        PERF.freezeStaticMatrices(env, { sceneName: "depot_lot" });
+      }
 
       scene.add(env);
     }
@@ -2068,21 +2232,7 @@
       act2PropsLoaded = false;
       const myToken = ++act2PropsLoadToken;
 
-      const loader = new THREE.GLTFLoader();
-      if (THREE.DRACOLoader) {
-        if (act2DracoLoader) {
-          act2DracoLoader.dispose();
-          act2DracoLoader = null;
-        }
-        const draco = new THREE.DRACOLoader();
-        draco.setDecoderPath("vendor/draco/");
-        loader.setDRACOLoader(draco);
-        act2DracoLoader = draco;
-      }
-
-      loader.load(
-        "assets/act2_props.glb",
-        function (gltf) {
+      const onGlbSuccess = function (gltf) {
           if (act2DracoLoader) {
             act2DracoLoader.dispose();
             act2DracoLoader = null;
@@ -2349,6 +2499,8 @@
                       side: THREE.DoubleSide
                     }));
                     const sp = new THREE.Mesh(steamPlaneGeo, sMat);
+                    sp.userData.dynamic = true;
+                    sp.userData.noMerge = true;
                     sp.position.set(co[0], 1.38 + s * 0.14, co[1]);
                     holder.add(sp);
                     steamSprites.push({
@@ -2377,20 +2529,46 @@
             proceduralTruckFallbackFn();
           }
 
+          const PERF = getPerfApi();
+          if (PERF && act2PropsGroup) {
+            PERF.deduplicateSceneMaterials(act2PropsGroup);
+            PERF.mergeStaticSceneGroups(act2PropsGroup, { THREE: THREE, trackGeo: trackGeo, sceneName: "depot_lot", accumulate: true });
+            PERF.freezeStaticMatrices(act2PropsGroup, { sceneName: "depot_lot", accumulate: true });
+          }
+
           act2PropsLoaded = true;
+          if (depotShadowScheduler) depotShadowScheduler.markDirty();
           if (renderer && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
-        },
-        undefined,
-        function () {
+      };
+
+      const onGlbError = function () {
           if (act2DracoLoader) {
             act2DracoLoader.dispose();
             act2DracoLoader = null;
           }
           if (mounted && typeof proceduralTruckFallbackFn === "function") {
             proceduralTruckFallbackFn();
+            if (depotShadowScheduler) depotShadowScheduler.markDirty();
           }
+      };
+
+      const PERF = getPerfApi();
+      if (PERF && PERF.sharedAssetCache) {
+        PERF.sharedAssetCache.loadGlbCached(THREE, "assets/act2_props.glb", onGlbSuccess, onGlbError, "vendor/draco/");
+      } else {
+        const loader = new THREE.GLTFLoader();
+        if (THREE.DRACOLoader) {
+          if (act2DracoLoader) {
+            act2DracoLoader.dispose();
+            act2DracoLoader = null;
+          }
+          const draco = new THREE.DRACOLoader();
+          draco.setDecoderPath("vendor/draco/");
+          loader.setDRACOLoader(draco);
+          act2DracoLoader = draco;
         }
-      );
+        loader.load("assets/act2_props.glb", onGlbSuccess, undefined, onGlbError);
+      }
     }
 
     // ===================== Populate Real Blender Day-Laborers Along Curb =====================
@@ -3212,14 +3390,16 @@
     // ===================== Raycast & Input Handling =====================
     function raycastCandidate(ndcX, ndcY) {
       if (!raycaster || !camera || candidateActors.length === 0) return null;
-      raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
-      const boxes = [];
+      if (!rayNdcScratch) rayNdcScratch = new THREE.Vector2();
+      rayNdcScratch.set(ndcX, ndcY);
+      raycaster.setFromCamera(rayNdcScratch, camera);
+      rayBoxesScratch.length = 0;
       for (let i = 0; i < candidateActors.length; i++) {
         if (!candidateActors[i].walkingOff || candidateActors[i].walkProgress < 0.85) {
-          boxes.push(candidateActors[i].hitBox);
+          rayBoxesScratch.push(candidateActors[i].hitBox);
         }
       }
-      const hits = raycaster.intersectObjects(boxes, false);
+      const hits = raycaster.intersectObjects(rayBoxesScratch, false);
       if (hits.length > 0 && hits[0].distance <= 9.5) {
         return hits[0].object.userData.candidateId || null;
       }
@@ -3565,6 +3745,12 @@
       }
 
       injectHud();
+      cachedHudCross = hudRoot ? hudRoot.querySelector("#dlCrosshair") : null;
+      cachedHudPrompt = hudRoot ? hudRoot.querySelector("#dlPrompt") : null;
+      lastRayFrame = -999;
+      lastRayHitId = null;
+      depotFrameIdx = 0;
+      lastCamPosKey = "";
       buildEnvironment();
       buildCandidates();
       loadAct2DepotLotProps();
@@ -3573,6 +3759,29 @@
       }
       bindInputEvents();
       initDepotPostProcessing();
+
+      const PERF = getPerfApi();
+      if (PERF) {
+        depotShadowScheduler = PERF.createShadowMapScheduler(renderer, { interval: 3 });
+        depotPerfGovernor = PERF.createAdaptivePerfGovernor({
+          maxDpr: 1.5,
+          minDpr: 1.0,
+          onScaleChange: function (nextDpr) {
+            if (!mounted) return;
+            renderer.setPixelRatio(nextDpr);
+            if (depotLookdev && depotLookdev.setSize) {
+              depotLookdev.setSize(window.innerWidth, window.innerHeight);
+            } else if (depotComposer && depotComposer.setPixelRatio) {
+              depotComposer.setPixelRatio(nextDpr);
+            }
+          }
+        });
+        PERF.registerActiveScene("depot_lot", {
+          renderer: renderer,
+          governor: depotPerfGovernor,
+          shadowScheduler: depotShadowScheduler
+        });
+      }
 
       const LOOKDEV = root.EPIPHANY_LOOKDEV || null;
       depotPathTracer = (LOOKDEV && LOOKDEV.createHybridPathTracer && root.THREE_PT)
@@ -3607,6 +3816,15 @@
         root.EPIPHANY_AUDIO_SPATIAL.setScene("garage");
       }
       clearEvents();
+      if (depotShadowScheduler) {
+        depotShadowScheduler.dispose();
+        depotShadowScheduler = null;
+      }
+      depotPerfGovernor = null;
+      cachedHudCross = null;
+      cachedHudPrompt = null;
+      rayNdcScratch = null;
+      rayBoxesScratch.length = 0;
       if (depotPathTracer) {
         depotPathTracer.disable();
         depotPathTracer = null;
@@ -3678,9 +3896,55 @@
       renderer.shadowMap.needsUpdate = true;
     }
 
+    const DEPOT_TALK_LOOK = [[0.0, 0.02], [0.06, 0.01], [-0.05, 0.03], [0.02, -0.02], [-0.04, 0.01], [0.04, 0.02]];
+    let _renderDepotDt = 0;
+    let _renderDepotElapsed = 0;
+
+    function renderDepotRaster() {
+      if (depotLookdev) {
+        let desiredFocus = 4.6;
+        let desiredAperture = 1.26;
+        if (activeCandidateId) {
+          for (let ci = 0; ci < candidateActors.length; ci++) {
+            const act = candidateActors[ci];
+            if (act.id === activeCandidateId && act.root) {
+              desiredFocus = Math.max(1.15, Math.min(6.0, camera.position.distanceTo(act.root.position)));
+              desiredAperture = 1.14;
+              break;
+            }
+          }
+        } else if (candidateActors.length > 0) {
+          let nearestFront = 6.2;
+          const fwdX = -Math.sin(fpYaw);
+          const fwdZ = -Math.cos(fpYaw);
+          for (let ci = 0; ci < candidateActors.length; ci++) {
+            const act = candidateActors[ci];
+            if (!act.root || act.walkingOff) continue;
+            const dx = act.root.position.x - camera.position.x;
+            const dz = act.root.position.z - camera.position.z;
+            const fwdDot = dx * fwdX + dz * fwdZ;
+            if (fwdDot > 0.6) {
+              const d = Math.hypot(dx, dz);
+              if (d < nearestFront) nearestFront = d;
+            }
+          }
+          desiredFocus = Math.max(2.6, Math.min(5.6, nearestFront));
+          desiredAperture = 1.26;
+        }
+        depotLookdev.setFocus(desiredFocus, desiredAperture);
+        depotLookdev.render(_renderDepotDt, _renderDepotElapsed);
+      } else if (depotComposer) {
+        depotComposer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+    }
+
     // ===================== Per-Frame Walk, Animation & Render Tick =====================
     function tickAndRender(dt, elapsed) {
       if (!mounted || !scene || !camera) return;
+      const frameT0 = typeof performance !== "undefined" ? performance.now() : 0;
+      depotFrameIdx++;
       if (dt > 0) fpsAvg = fpsAvg * 0.90 + (1 / dt) * 0.10;
 
       // 1. First-person movement or smooth face-to-face negotiation framing (freeze idle sway/bob while PT accumulates)
@@ -3738,6 +4002,7 @@
       // 3. Animate standing day-laborers with lifelike asynchronous breathing, gaze saccades, weight shifts & gestures
       const halfW = window.innerWidth * 0.5;
       const halfH = window.innerHeight * 0.5;
+      let anyWalkingOff = false;
       for (let i = 0; i < candidateActors.length; i++) {
         const a = candidateActors[i];
         const breathRad = elapsed * (Math.PI * 2.0) * (a.breathHz || 0.25) + a.phase;
@@ -3745,6 +4010,7 @@
         const swayRad = elapsed * (Math.PI * 2.0) * (a.swayHz || 0.09) + a.phase * 1.7;
 
         if (a.walkingOff) {
+          anyWalkingOff = true;
           a.walkProgress = Math.min(1.0, a.walkProgress + dt * 0.18);
           a.root.position.x = a.basePos.x + a.walkProgress * 12.5;
           a.root.rotation.y = Math.PI * 0.5;
@@ -3853,12 +4119,19 @@
           if (a.gazeHold <= 0) {
             a.gazeStep = (a.gazeStep + 1) % 6;
             a.gazeHold = talking ? (1.8 + ((a.gazeStep * 7 + i) % 4) * 0.55) : (2.3 + ((a.gazeStep * 5 + i) % 5) * 0.52);
-            const lookPattern = talking
-              ? [[0.0, 0.02], [0.06, 0.01], [-0.05, 0.03], [0.02, -0.02], [-0.04, 0.01], [0.04, 0.02]]
-              : [[headBiasYaw, headBiasPitch], [headBiasYaw + 0.14, -0.02], [headBiasYaw - 0.16, 0.02], [0.04, 0.01], [headBiasYaw + 0.08, 0.03], [headBiasYaw - 0.08, -0.02]];
-            const tgt = lookPattern[(a.gazeStep + i) % lookPattern.length];
-            a.gazeTargetYaw = tgt[0];
-            a.gazeTargetPitch = tgt[1];
+            if (talking) {
+              const tgt = DEPOT_TALK_LOOK[(a.gazeStep + i) % 6];
+              a.gazeTargetYaw = tgt[0];
+              a.gazeTargetPitch = tgt[1];
+            } else {
+              const idxG = (a.gazeStep + i) % 6;
+              if (idxG === 0) { a.gazeTargetYaw = headBiasYaw; a.gazeTargetPitch = headBiasPitch; }
+              else if (idxG === 1) { a.gazeTargetYaw = headBiasYaw + 0.14; a.gazeTargetPitch = -0.02; }
+              else if (idxG === 2) { a.gazeTargetYaw = headBiasYaw - 0.16; a.gazeTargetPitch = 0.02; }
+              else if (idxG === 3) { a.gazeTargetYaw = 0.04; a.gazeTargetPitch = 0.01; }
+              else if (idxG === 4) { a.gazeTargetYaw = headBiasYaw + 0.08; a.gazeTargetPitch = 0.03; }
+              else { a.gazeTargetYaw = headBiasYaw - 0.08; a.gazeTargetPitch = -0.02; }
+            }
           }
           const saccadeRate = Math.min(1, dt * 4.6);
           a.gazeCurYaw += (a.gazeTargetYaw - a.gazeCurYaw) * saccadeRate;
@@ -3876,90 +4149,81 @@
           }
         }
 
-        // Project floating badge above worker head
+        // Project floating badge above worker head (dirty-checked to eliminate redundant DOM layout/paint thrash!)
         if (a.badgeEl) {
           if (activeCandidateId || a.walkProgress > 0.72) {
-            a.badgeEl.style.display = "none";
+            if (a._badgeVis !== false) {
+              a.badgeEl.style.display = "none";
+              a._badgeVis = false;
+            }
           } else {
             tmpVec3.set(a.root.position.x, a.root.position.y + 1.98, a.root.position.z);
             tmpVec3.project(camera);
             if (tmpVec3.z < 1.0 && tmpVec3.x > -1.05 && tmpVec3.x < 1.05 && tmpVec3.y > -1.05 && tmpVec3.y < 1.05) {
-              a.badgeEl.style.display = "inline-flex";
-              a.badgeEl.style.left = Math.round(tmpVec3.x * halfW + halfW) + "px";
-              a.badgeEl.style.top = Math.round(-tmpVec3.y * halfH + halfH) + "px";
-            } else {
+              const bx = Math.round(tmpVec3.x * halfW + halfW);
+              const by = Math.round(-tmpVec3.y * halfH + halfH);
+              if (a._badgeVis !== true) {
+                a.badgeEl.style.display = "inline-flex";
+                a._badgeVis = true;
+              }
+              if (a._badgeX !== bx) {
+                a.badgeEl.style.left = bx + "px";
+                a._badgeX = bx;
+              }
+              if (a._badgeY !== by) {
+                a.badgeEl.style.top = by + "px";
+                a._badgeY = by;
+              }
+            } else if (a._badgeVis !== false) {
               a.badgeEl.style.display = "none";
+              a._badgeVis = false;
             }
           }
         }
       }
 
-      // 4. Update crosshair & interaction prompt when walking freely
+      // 4. Update crosshair & interaction prompt when walking freely (throttled when camera & crowd are stationary!)
       if (hudRoot && !activeCandidateId) {
-        const hitId = raycastCandidate(0, 0);
-        const cross = hudRoot.querySelector("#dlCrosshair");
-        const prompt = hudRoot.querySelector("#dlPrompt");
-        if (hitId) {
-          const s = ACT2.ensureAct2State(getSimState());
-          const c = s.act2.dailyPool.find(function (p) { return p.id === hitId; });
-          if (cross) cross.classList.add("hot");
-          if (prompt && c) {
-            prompt.textContent = "[E] or Click | Talk to " + c.name + " ($" + (c.counterRate || c.askRate) + "/hr)";
-            prompt.classList.remove("hidden");
+        const camKey = ((camera.position.x * 100) | 0) + "|" + ((camera.position.z * 100) | 0) + "|" + ((fpYaw * 200) | 0) + "|" + ((fpPitch * 200) | 0);
+        const needRay = anyWalkingOff || dragging || camKey !== lastCamPosKey || (depotFrameIdx - lastRayFrame) >= 8;
+        if (needRay) {
+          lastCamPosKey = camKey;
+          lastRayFrame = depotFrameIdx;
+          const hitId = raycastCandidate(0, 0);
+          if (hitId !== lastRayHitId) {
+            lastRayHitId = hitId;
+            if (hitId) {
+              const s = ACT2.ensureAct2State(getSimState());
+              const c = s.act2.dailyPool.find(function (p) { return p.id === hitId; });
+              if (cachedHudCross) cachedHudCross.classList.add("hot");
+              if (cachedHudPrompt && c) {
+                cachedHudPrompt.textContent = "[E] or Click | Talk to " + c.name + " ($" + (c.counterRate || c.askRate) + "/hr)";
+                cachedHudPrompt.classList.remove("hidden");
+              }
+            } else {
+              if (cachedHudCross) cachedHudCross.classList.remove("hot");
+              if (cachedHudPrompt) cachedHudPrompt.classList.add("hidden");
+            }
           }
-        } else {
-          if (cross) cross.classList.remove("hot");
-          if (prompt) prompt.classList.add("hidden");
         }
-      } else if (hudRoot) {
-        const prompt = hudRoot.querySelector("#dlPrompt");
-        if (prompt) prompt.classList.add("hidden");
+      } else if (cachedHudPrompt && lastRayHitId !== null) {
+        lastRayHitId = null;
+        cachedHudPrompt.classList.add("hidden");
       }
 
-      const rasterRender = function () {
-        if (depotLookdev) {
-          let desiredFocus = 4.6;
-          let desiredAperture = 1.26;
-          if (activeCandidateId) {
-            for (let ci = 0; ci < candidateActors.length; ci++) {
-              const act = candidateActors[ci];
-              if (act.id === activeCandidateId && act.root) {
-                desiredFocus = Math.max(1.15, Math.min(6.0, camera.position.distanceTo(act.root.position)));
-                desiredAperture = 1.14;
-                break;
-              }
-            }
-          } else if (candidateActors.length > 0) {
-            let nearestFront = 6.2;
-            const fwdX = -Math.sin(fpYaw);
-            const fwdZ = -Math.cos(fpYaw);
-            for (let ci = 0; ci < candidateActors.length; ci++) {
-              const act = candidateActors[ci];
-              if (!act.root || act.walkingOff) continue;
-              const dx = act.root.position.x - camera.position.x;
-              const dz = act.root.position.z - camera.position.z;
-              const fwdDot = dx * fwdX + dz * fwdZ;
-              if (fwdDot > 0.6) {
-                const d = Math.hypot(dx, dz);
-                if (d < nearestFront) nearestFront = d;
-              }
-            }
-            desiredFocus = Math.max(2.6, Math.min(5.6, nearestFront));
-            desiredAperture = 1.26;
-          }
-          depotLookdev.setFocus(desiredFocus, desiredAperture);
-          depotLookdev.render(dt, elapsed);
-        } else if (depotComposer) {
-          depotComposer.render();
-        } else {
-          renderer.render(scene, camera);
-        }
-      };
+      if (depotShadowScheduler) {
+        depotShadowScheduler.beforeRender(anyWalkingOff);
+      }
 
+      _renderDepotDt = dt;
+      _renderDepotElapsed = elapsed;
       if (depotPathTracer && depotPathTracer.isEnabled()) {
-        depotPathTracer.renderFrame(dt, elapsed, rasterRender);
+        depotPathTracer.renderFrame(dt, elapsed, renderDepotRaster);
       } else {
-        rasterRender();
+        renderDepotRaster();
+      }
+      if (depotPerfGovernor && frameT0 > 0) {
+        depotPerfGovernor.recordFrame(performance.now() - frameT0, dt * 1000);
       }
     }
 

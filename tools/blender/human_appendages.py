@@ -984,6 +984,45 @@ def _add_elliptical_sleeve_loft(bm, origin, axis_u, u_ax, v_ax, stations, mat_id
     bm_add_loft_fn(bm, rings, mat_idx=mat_idx, cap_start=False, cap_end=False, uv_u_scale=uv_u, uv_v_scale=uv_v)
 
 
+def _limb_radius_profile(pts, origin, axis_u, u_ax, v_ax, s_lo, s_hi, segs, fallback):
+    """Largest limb radius per angular sector between two stations, so a cuff can enclose the limb."""
+    proj = np.sum((pts - origin[None, :]) * axis_u[None, :], axis=1)
+    m = (proj >= s_lo) & (proj <= s_hi)
+    if int(m.sum()) < 8:
+        return [fallback] * segs
+    rel = pts[m] - (origin[None, :] + proj[m][:, None] * axis_u[None, :])
+    us = np.sum(rel * u_ax[None, :], axis=1)
+    vs = np.sum(rel * v_ax[None, :], axis=1)
+    ang = np.arctan2(vs, us)
+    rad = np.hypot(us, vs)
+    half = 2.0 * math.pi / segs * 1.6
+    prof = []
+    for k in range(segs):
+        th = 2.0 * math.pi * k / segs
+        d = np.abs(np.arctan2(np.sin(ang - th), np.cos(ang - th)))
+        sel = rad[d < half]
+        prof.append(float(sel.max()) if len(sel) else fallback)
+    smooth = [0.25 * prof[(k - 1) % segs] + 0.5 * prof[k] + 0.25 * prof[(k + 1) % segs] for k in range(segs)]
+    return [max(a, b) for a, b in zip(prof, smooth)]
+
+
+def _add_fitted_cuff_loft(bm, origin, axis_u, u_ax, v_ax, prof, stations, mat_idx, bm_add_loft_fn,
+                          uv_u=1.5, uv_v=0.45):
+    """Loft a cuff from (station, margin) pairs; each ring is the limb profile plus its margin."""
+    segs = len(prof)
+    rings = []
+    for s_off, margin in stations:
+        ctr = origin + axis_u * s_off
+        ring = []
+        for k in range(segs):
+            th = 2.0 * math.pi * k / segs
+            r = prof[k] + margin
+            pt = ctr + u_ax * (r * math.cos(th)) + v_ax * (r * math.sin(th))
+            ring.append((float(pt[0]), float(pt[1]), float(pt[2])))
+        rings.append(ring)
+    bm_add_loft_fn(bm, rings, mat_idx=mat_idx, cap_start=False, cap_end=False, uv_u_scale=uv_u, uv_v_scale=uv_v)
+
+
 def _add_wristwatch(bm, wr_ctr, fa_u, u_ax, v_ax, ru, rv, band_mat, case_mat, dial_mat,
                     bm_add_loft_fn, bm_cyl_fn, dress=True):
     """Lean sculpted wristwatch hugging the real elliptical wrist contour with bezel & recessed dial."""
@@ -1036,15 +1075,13 @@ def build_anatomical_cuffs_and_watch(bm_upper, cfg, mi, v_posed, arm_side_tag,
         if rolled:
             prev_vs = set(bm_upper.verts)
             c_el, ru_e, rv_e = _measure_limb_ellipse(arm_pts, el_p, fa_u, u_ax, v_ax, -0.012, 0.042, 0.045, 0.042)
+            # Rolled cuff fitted around the elbow: clears the sleeve above the cut and hugs the bare forearm below
+            prof_e = _limb_radius_profile(arm_pts, c_el, fa_u, u_ax, v_ax, -0.022, 0.046, 16, max(ru_e, rv_e))
             stations = [
-                (-0.014, ru_e * 1.06, rv_e * 1.06, 0.018, 4.0),
-                (-0.002, ru_e * 1.20, rv_e * 1.18, 0.028, 5.0),
-                ( 0.012, ru_e * 1.14, rv_e * 1.13, 0.022, 6.0),
-                ( 0.024, ru_e * 1.23, rv_e * 1.21, 0.025, 5.0),
-                ( 0.036, ru_e * 1.20, rv_e * 1.18, 0.018, 4.0),
-                ( 0.039, ru_e * 0.96, rv_e * 0.96, 0.000, 0.0),
+                (-0.018, 0.0215), (-0.006, 0.0265), (0.008, 0.0235), (0.012, 0.0270),
+                (0.026, 0.0250), (0.038, 0.0190), (0.042, 0.0008),
             ]
-            _add_elliptical_sleeve_loft(bm_upper, c_el, fa_u, u_ax, v_ax, stations, sleeve_i, bm_add_loft_fn, segs=14)
+            _add_fitted_cuff_loft(bm_upper, c_el, fa_u, u_ax, v_ax, prof_e, stations, sleeve_i, bm_add_loft_fn)
 
             dvert_r = bm_upper.verts.layers.deform.verify()
             for rv in new_bm_verts_since_fn(bm_upper, prev_vs):
@@ -1129,26 +1166,18 @@ def build_anatomical_cuffs_and_watch(bm_upper, cfg, mi, v_posed, arm_side_tag,
             cuff_m = mi["hoodie_rib_charcoal"] if cfg["name"] == "worker_mechanic" else (
                 mi["hoodie_rib_navy"] if cfg["name"] == "worker_packer" else sleeve_i
             )
+            # Cuff fitted to the wrist profile: wide enough to swallow the sleeve end, closed onto the wrist
+            prof_w = _limb_radius_profile(arm_pts, c_wr, fa_u, u_ax, v_ax, -0.085, -0.012 if is_hoodie else -0.004, 16, max(ru_w, rv_w))
             if is_hoodie:
-                # Smooth tapered knit cuff matching full draped sleeve width & overlapping cleanly onto glove cuff!
-                stations = [
-                    (-0.072, ru_w + 0.017, rv_w + 0.016, 0.018, 5.0),
-                    (-0.048, ru_w + 0.012, rv_w + 0.011, 0.020, 10.0),
-                    (-0.022, ru_w + 0.007, rv_w + 0.006, 0.018, 10.0),
-                    (-0.010, ru_w + 0.006, rv_w + 0.005, 0.012, 10.0),
-                    (-0.009, ru_w * 0.96,  rv_w * 0.96,  0.000, 0.0),
-                ]
+                # Knit rib cuff: gathers the sleeve, then hugs the wrist
+                stations = [(-0.088, 0.0205), (-0.074, 0.0140), (-0.064, 0.0080), (-0.022, 0.0066), (-0.016, 0.0056), (-0.014, 0.0008)]
             else:
-                stations = [
-                    (-0.068, ru_w + 0.016, rv_w + 0.015, 0.018, 4.0),
-                    (-0.034, ru_w + 0.012, rv_w + 0.011, 0.014, 4.0),
-                    (-0.012, ru_w + 0.010, rv_w + 0.009, 0.010, 4.0),
-                    (-0.011, ru_w * 0.95,  rv_w * 0.95,  0.000, 0.0),
-                ]
-            _add_elliptical_sleeve_loft(bm_upper, c_wr, fa_u, u_ax, v_ax, stations, cuff_m, bm_add_loft_fn, segs=14)
+                # Buttoned shirt / jacket cuff band with a turned edge
+                stations = [(-0.082, 0.0215), (-0.058, 0.0190), (-0.056, 0.0165), (-0.012, 0.0140), (-0.008, 0.0125), (-0.006, 0.0008)]
+            _add_fitted_cuff_loft(bm_upper, c_wr, fa_u, u_ax, v_ax, prof_w, stations, cuff_m, bm_add_loft_fn)
 
             if not is_hoodie:
-                bp = c_wr - fa_u * 0.024 + u_ax * (ru_w + 0.011)
+                bp = c_wr - fa_u * 0.030 + u_ax * (prof_w[0] + 0.0150)
                 bm_cyl_fn(bm_upper, tuple(bp - u_ax * 0.001), tuple(bp + u_ax * 0.0024), 0.0040, 0.0036, segs=6, mat_idx=mi["brass_buckle"])
 
             if cfg.get("glove_mat"):
@@ -1247,70 +1276,18 @@ def shape_anatomical_trouser_vertex(p, n, p_out, leg_joints, seated=False):
     return p_out
 
 
-def add_inward_trouser_hem_turn(bm_legs, hem_y, pants_i):
-    """
-    Extrude the actual post-cloth-sim lower trouser boundary ring cleanly INWARD & UPWARD
-    to create a crisp 4mm folded denim/wool hem thickness with dark interior cuff shadow and
-    ZERO chunky external gaiter lump!
-    """
-    bm_legs.verts.ensure_lookup_table()
-    bm_legs.edges.ensure_lookup_table()
-    uv_l = bm_legs.loops.layers.uv.verify()
-
-    hem_edges = [
-        e for e in bm_legs.edges
-        if e.is_boundary and all(float(v.co.z) <= hem_y + 0.022 for v in e.verts)
-    ]
-    if not hem_edges:
-        return
-
-    hem_verts = list({v for e in hem_edges for v in e.verts})
-    side_ctrs = {}
-    for side in (1, -1):
-        sv = [v for v in hem_verts if (float(v.co.x) >= 0.0 if side > 0 else float(v.co.x) < 0.0)]
-        if sv:
-            side_ctrs[side] = (
-                sum(float(v.co.x) for v in sv) / len(sv),
-                sum(float(v.co.y) for v in sv) / len(sv),
-            )
-
-    v_lip = {}
-    v_inner = {}
-    for v in hem_verts:
-        side = 1 if float(v.co.x) >= 0.0 else -1
-        cx, cy = side_ctrs.get(side, (float(v.co.x), float(v.co.y)))
-        dx, dy = cx - float(v.co.x), cy - float(v.co.y)
-        dlen = math.hypot(dx, dy) + 1e-6
-        inx, iny = dx / dlen, dy / dlen
-        v_lip[v] = bm_legs.verts.new(Vector((v.co.x + inx * 0.0040, v.co.y + iny * 0.0040, v.co.z - 0.0016)))
-        # Turn cleanly inward 15mm & upward 22mm (stays cleanly clear of the forward boot tongue -> ZERO Z-fighting!)
-        v_inner[v] = bm_legs.verts.new(Vector((v.co.x + inx * 0.0150, v.co.y + iny * 0.0150, v.co.z + 0.022)))
-
-    for e in hem_edges:
-        v0, v1 = e.verts[0], e.verts[1]
-        for q in ((v0, v1, v_lip[v1], v_lip[v0]), (v_lip[v0], v_lip[v1], v_inner[v1], v_inner[v0])):
-            try:
-                f = bm_legs.faces.new(q)
-                f.material_index = pants_i
-                f.smooth = True
-                for lp in f.loops:
-                    lp[uv_l].uv = (0.5, 0.1)
-            except ValueError:
-                pass
-    bmesh.ops.recalc_face_normals(bm_legs, faces=bm_legs.faces)
-
-
 # ---------------------------------------------------------------------------
 # 7. Lean Sculpted Multi-Part Footwear (Goodyear-Welted Work Boots & Cap-Toe Oxfords)
 # ---------------------------------------------------------------------------
-def _foot_contour_pt(th, w_fore, w_heel, l_fore, l_heel, z_off, side_sign, arch_pinch=0.16):
+def _foot_contour_pt(th, w_fore, w_heel, l_fore, l_heel, z_off, side_sign, arch_pinch=0.16, toe_round=1.0):
     ct = math.cos(th)
     st = math.sin(th)
     is_medial = (ct * (-side_sign)) > 0.0
     if st >= 0.0:
-        lz = l_fore * (st ** 0.88) + z_off
+        # toe_round < 1 squares the toe toward a broad round work-boot toe box
+        lz = l_fore * (st ** (0.88 * toe_round)) + z_off
         ball_w = w_fore * (0.94 + 0.10 * math.sin(st * math.pi))
-        lx = ball_w * ct
+        lx = ball_w * math.copysign(abs(ct) ** toe_round, ct)
         if not is_medial and st > 0.45:
             lx *= (1.0 - 0.10 * ((st - 0.45) / 0.55))
     else:
@@ -1327,13 +1304,26 @@ def _foot_contour_pt(th, w_fore, w_heel, l_fore, l_heel, z_off, side_sign, arch_
     return lx, lz
 
 
+def _add_lace_rows(bm, xf, lace_rows, half_w, lace_idx, metal_idx, bm_cyl_fn):
+    """Horizontal lace bars, crossed laces between rows and small metal eyelets at each end."""
+    for lz, ly in lace_rows:
+        bm_cyl_fn(bm, xf(-half_w, ly, lz), xf(half_w, ly, lz), 0.0021, 0.0021, segs=5, mat_idx=lace_idx)
+        for se in (-1.0, 1.0):
+            bm_cyl_fn(bm, xf(se * half_w, ly - 0.001, lz), xf(se * (half_w + 0.002), ly + 0.0015, lz), 0.0032, 0.0030, segs=6, mat_idx=metal_idx)
+    for k in range(len(lace_rows) - 1):
+        z0, y0 = lace_rows[k]
+        z1, y1 = lace_rows[k + 1]
+        bm_cyl_fn(bm, xf(-half_w, y0 + 0.001, z0), xf(half_w, y1 + 0.001, z1), 0.0018, 0.0018, segs=4, mat_idx=lace_idx)
+        bm_cyl_fn(bm, xf(half_w, y0 + 0.001, z0), xf(-half_w, y1 + 0.001, z1), 0.0018, 0.0018, segs=4, mat_idx=lace_idx)
+
+
 def build_sculpted_footwear(bm, ankle_pos, side_sign, boot_idx, sole_idx, metal_idx,
                             welt_idx, lace_idx, collar_idx, bm_add_loft_fn, bm_box_fn, bm_cyl_fn,
                             dress_shoe=False, foot_yaw=None):
     """
-    Ultra-lean, high-detail sculpted footwear grounded DEAD-FLAT at y = 0.000m!
-    Uses continuous sculpted lug-tooth sole lofts (NOT dozens of separate lug boxes)
-    to deliver crisp close-up detail at minimal Draco byte cost.
+    Full-size footwear grounded flat at y = 0: a 29.5 cm work boot with a 3 cm heeled rubber sole,
+    domed toe box, rising laced vamp and ankle shaft, or a slim 29.5 cm leather Oxford with a low
+    stacked heel. Every part is a stack of smooth foot-contour rings, so the silhouette stays clean.
     """
     cx, cz = float(ankle_pos[0]), float(ankle_pos[2])
     toe_yaw = float(foot_yaw) if foot_yaw is not None else (side_sign * (0.09 if dress_shoe else 0.14))
@@ -1342,137 +1332,319 @@ def build_sculpted_footwear(bm, ankle_pos, side_sign, boot_idx, sole_idx, metal_
     def xf(lx, ly, lz):
         return (cx + lx * c_y + lz * s_y, ly, cz - lx * s_y + lz * c_y)
 
+    toe_round = 0.90 if dress_shoe else 0.74
+
+    def contour_rings(prof, segs, ground=False, arch_lift=0.0, toe_spring=0.0):
+        rings = []
+        for yu, wf, wh, lf, lh, zo, ap in prof:
+            ring = []
+            for i in range(segs):
+                th = 2.0 * math.pi * i / segs
+                lx, lz = _foot_contour_pt(th, wf, wh, lf, lh, zo, side_sign, arch_pinch=ap, toe_round=toe_round)
+                y_loc = yu
+                if ground and yu < 0.008:
+                    # Raised shank between heel block and forefoot, and a slight toe spring
+                    shank = float(_smoothstep(-0.018, 0.004, lz)) * (1.0 - float(_smoothstep(0.048, 0.078, lz)))
+                    y_loc += arch_lift * shank + toe_spring * float(_smoothstep(0.150, 0.240, lz))
+                ring.append(xf(lx, y_loc, lz))
+            rings.append(ring)
+        return rings
+
     if not dress_shoe:
-        # ---------------- GOODYEAR-WELTED LUG-SOLE WORK BOOT ----------------
-        w_fore, w_heel = 0.056, 0.043
-        l_fore, l_heel, z_off = 0.158, 0.094, 0.042
-
-        # 1. Continuous Sculpted Lug-Tooth Rubber Outsole with recessed arch & heel block (DEAD-FLAT y=0.000!)
-        segs_s = 22
-        sole_rings = []
-        for ys, sc_w, sc_l, lug_a in (
-            (0.000, 0.99, 0.99, 0.058),
-            (0.011, 1.02, 1.01, 0.058),
-            (0.015, 1.03, 1.02, 0.012),
-            (0.023, 1.01, 1.00, 0.000),
-        ):
-            ring = []
-            for i in range(segs_s):
-                th = 2.0 * math.pi * i / segs_s
-                lug_tooth = 1.0 + lug_a * (1.0 if (i % 2 == 0) else -0.45)
-                lx, lz = _foot_contour_pt(th, w_fore * sc_w * lug_tooth, w_heel * sc_w * lug_tooth, l_fore * sc_l, l_heel * sc_l, z_off, side_sign)
-                y_loc = ys + (0.007 if (ys < 0.005 and -0.010 < lz < 0.042) else 0.0)
-                ring.append(xf(lx, y_loc, lz))
-            sole_rings.append(ring)
-        bm_add_loft_fn(bm, sole_rings, mat_idx=sole_idx, cap_start=True, cap_end=True)
-
-        # 2. Contrasting Tan Leather Goodyear Storm Welt (y = 0.023..0.030!)
-        segs_u = 16
-        welt_rings = []
-        for yw, sc_w, sc_l in ((0.022, 1.05, 1.035), (0.027, 1.055, 1.04), (0.030, 0.99, 0.99)):
-            ring = []
-            for i in range(segs_u):
-                th = 2.0 * math.pi * i / segs_u
-                lx, lz = _foot_contour_pt(th, w_fore * sc_w, w_heel * sc_w, l_fore * sc_l, l_heel * sc_l, z_off, side_sign)
-                ring.append(xf(lx, yw, lz))
-            welt_rings.append(ring)
-        bm_add_loft_fn(bm, welt_rings, mat_idx=welt_idx, cap_start=False, cap_end=False)
-
-        # 3. Sculpted Leather Boot Upper with vamp crease & toe-box moc-ridge silhouette
-        # Upper shaft tapers cleanly inside trouser hem above y=0.086 so boot collar NEVER pokes through front denim!
+        # Heeled rubber outsole (0 to 3.0 cm) with a dark welt ledge
+        sole_prof = [
+            (0.000, 0.0565, 0.0440, 0.190, 0.101, 0.045, 0.10),
+            (0.006, 0.0585, 0.0455, 0.193, 0.103, 0.045, 0.10),
+            (0.026, 0.0585, 0.0455, 0.193, 0.103, 0.045, 0.10),
+            (0.030, 0.0600, 0.0468, 0.195, 0.104, 0.045, 0.10),
+            (0.034, 0.0600, 0.0468, 0.195, 0.104, 0.045, 0.10),
+            (0.036, 0.0560, 0.0440, 0.189, 0.100, 0.045, 0.10),
+        ]
+        bm_add_loft_fn(bm, contour_rings(sole_prof, 28, ground=True, arch_lift=0.011, toe_spring=0.007),
+                       mat_idx=sole_idx, cap_start=True, cap_end=False)
+        # Leather upper: domed toe box, vamp rising to the ankle, shaft hidden inside the trouser leg
         upper_prof = [
-            (0.028, 0.053, 0.041, 0.152, 0.090, 0.040, 0.15, 0.000),
-            (0.050, 0.050, 0.039, 0.144, 0.084, 0.036, 0.14, 0.001),
-            (0.068, 0.046, 0.038, 0.112, 0.076, 0.022, 0.10, 0.002),
-            (0.086, 0.040, 0.037, 0.054, 0.054, 0.000, 0.04, 0.001),
-            (0.118, 0.036, 0.036, 0.038, 0.040, -0.006, 0.00, 0.000),
+            (0.035, 0.0560, 0.0438, 0.188, 0.100, 0.045, 0.12),
+            (0.054, 0.0570, 0.0440, 0.190, 0.101, 0.045, 0.12),
+            (0.068, 0.0545, 0.0430, 0.184, 0.099, 0.045, 0.10),
+            (0.078, 0.0490, 0.0425, 0.164, 0.096, 0.045, 0.08),
+            (0.084, 0.0440, 0.0420, 0.095, 0.092, 0.035, 0.05),
+            (0.095, 0.0420, 0.0420, 0.075, 0.078, 0.025, 0.03),
+            (0.110, 0.0420, 0.0420, 0.060, 0.066, 0.015, 0.00),
+            (0.130, 0.0430, 0.0430, 0.052, 0.054, 0.005, 0.00),
+            (0.172, 0.0450, 0.0450, 0.050, 0.050, 0.000, 0.00),
         ]
-        upper_rings = []
-        for yu, wf, wh, lf, lh, zo, ap, cr in upper_prof:
-            ring = []
-            for i in range(segs_u):
-                th = 2.0 * math.pi * i / segs_u
-                lx, lz = _foot_contour_pt(th, wf, wh, lf, lh, zo, side_sign, arch_pinch=ap)
-                y_loc = yu + (cr * math.sin(th * 6.0) if (cr > 0.0 and math.sin(th) > 0.4) else 0.0)
-                ring.append(xf(lx, y_loc, lz))
-            upper_rings.append(ring)
-        bm_add_loft_fn(bm, upper_rings, mat_idx=boot_idx, cap_start=True, cap_end=False)
-
-        # 4. Crisp Stitched Cap-Toe / Moc-Toe Ridge Seam (5 lean segments)
-        cap_pts = []
-        for i in range(6):
-            t = i / 5.0
-            ang = math.radians(24.0 + t * 132.0)
-            lx = 0.044 * math.cos(ang)
-            lz = 0.124 + 0.044 * math.sin(ang)
-            ly = 0.057 - 0.010 * (1.0 - math.sin(ang))
-            cap_pts.append(xf(lx, ly, lz))
-        for i in range(len(cap_pts) - 1):
-            bm_cyl_fn(bm, cap_pts[i], cap_pts[i + 1], 0.0028, 0.0028, segs=4, mat_idx=welt_idx)
-
-        # 5. Padded Dark Leather Ankle Collar (slim inside draped trouser hem -> ZERO denim clipping!)
-        col_rings = []
-        for yc, rc in ((0.116, 0.036), (0.126, 0.039), (0.134, 0.035)):
-            ring = []
-            for i in range(10):
-                th = 2.0 * math.pi * i / 10
-                ring.append(xf(rc * 0.96 * math.cos(th), yc, rc * 1.02 * math.sin(th) - 0.008))
-            col_rings.append(ring)
-        bm_add_loft_fn(bm, col_rings, mat_idx=collar_idx, cap_start=False, cap_end=True)
-
-        # 6. Gusseted Tongue + Brass Eyelets + Crisscrossed 3D Laces (cleanly seated below front trouser hem!)
-        bm_box_fn(bm, xf(0.0, 0.072, 0.068), (0.030, 0.034, 0.009), rot_euler_g=(-0.62, toe_yaw, 0.0), mat_idx=collar_idx, bevel=0.0)
-        lace_rows = [
-            (0.056, 0.114, 0.020),
-            (0.066, 0.098, 0.021),
-            (0.076, 0.083, 0.021),
-        ]
-        for ey, ez, ex in lace_rows:
-            for se in (-1.0, 1.0):
-                bm_cyl_fn(bm, xf(se * ex, ey, ez), xf(se * (ex + 0.003), ey + 0.001, ez + 0.003), 0.0030, 0.0028, segs=5, mat_idx=metal_idx)
-        for k in range(len(lace_rows) - 1):
-            y0, z0, x0 = lace_rows[k]
-            y1, z1, x1 = lace_rows[k + 1]
-            bm_cyl_fn(bm, xf(-x0, y0 + 0.002, z0 + 0.003), xf( x1, y1 + 0.002, z1 + 0.003), 0.0023, 0.0023, segs=4, mat_idx=lace_idx)
-            bm_cyl_fn(bm, xf( x0, y0 + 0.002, z0 + 0.003), xf(-x1, y1 + 0.002, z1 + 0.003), 0.0023, 0.0023, segs=4, mat_idx=lace_idx)
-        y0, z0, x0 = lace_rows[0]
-        bm_cyl_fn(bm, xf(-x0, y0 + 0.002, z0 + 0.004), xf(x0, y0 + 0.002, z0 + 0.004), 0.0024, 0.0024, segs=4, mat_idx=lace_idx)
-
+        bm_add_loft_fn(bm, contour_rings(upper_prof, 20), mat_idx=boot_idx, cap_start=False, cap_end=True)
+        _add_lace_rows(bm, xf, [(0.122, 0.0890), (0.106, 0.0950), (0.090, 0.1040), (0.074, 0.1150)],
+                       0.019, lace_idx, metal_idx, bm_cyl_fn)
     else:
-        # ---------------- POLISHED CAP-TOE EXECUTIVE LEATHER OXFORD ----------------
-        w_fore, w_heel = 0.046, 0.036
-        l_fore, l_heel, z_off = 0.156, 0.090, 0.044
-        segs_o = 14
-
-        sole_rings = []
-        for ys, sc_w, sc_l in ((0.000, 0.99, 0.99), (0.011, 1.02, 1.01), (0.016, 1.00, 1.00)):
-            ring = []
-            for i in range(segs_o):
-                th = 2.0 * math.pi * i / segs_o
-                lx, lz = _foot_contour_pt(th, w_fore * sc_w, w_heel * sc_w, l_fore * sc_l, l_heel * sc_l, z_off, side_sign, arch_pinch=0.22)
-                y_loc = ys + (0.006 if (ys < 0.004 and -0.012 < lz < 0.042) else 0.0)
-                ring.append(xf(lx, y_loc, lz))
-            sole_rings.append(ring)
-        bm_add_loft_fn(bm, sole_rings, mat_idx=sole_idx, cap_start=True, cap_end=True)
-
-        upper_prof = [
-            (0.015, 0.044, 0.035, 0.152, 0.088, 0.042, 0.20),
-            (0.040, 0.042, 0.034, 0.134, 0.082, 0.034, 0.18),
-            (0.066, 0.039, 0.034, 0.084, 0.066, 0.014, 0.12),
-            (0.096, 0.038, 0.038, 0.044, 0.044, 0.000, 0.00),
+        sole_prof = [
+            (0.000, 0.0480, 0.0355, 0.194, 0.098, 0.045, 0.20),
+            (0.004, 0.0500, 0.0370, 0.197, 0.100, 0.045, 0.20),
+            (0.012, 0.0500, 0.0370, 0.197, 0.100, 0.045, 0.20),
+            (0.014, 0.0480, 0.0355, 0.193, 0.098, 0.045, 0.20),
         ]
-        upper_rings = []
-        for yu, wf, wh, lf, lh, zo, ap in upper_prof:
-            ring = []
-            for i in range(segs_o):
-                th = 2.0 * math.pi * i / segs_o
-                lx, lz = _foot_contour_pt(th, wf, wh, lf, lh, zo, side_sign, arch_pinch=ap)
-                ring.append(xf(lx, yu, lz))
-            upper_rings.append(ring)
-        bm_add_loft_fn(bm, upper_rings, mat_idx=boot_idx, cap_start=True, cap_end=True)
+        bm_add_loft_fn(bm, contour_rings(sole_prof, 24, ground=True, arch_lift=0.007, toe_spring=0.004),
+                       mat_idx=sole_idx, cap_start=True, cap_end=False)
+        upper_prof = [
+            (0.013, 0.0482, 0.0358, 0.193, 0.098, 0.045, 0.20),
+            (0.028, 0.0488, 0.0362, 0.192, 0.098, 0.045, 0.18),
+            (0.040, 0.0460, 0.0358, 0.180, 0.096, 0.045, 0.16),
+            (0.048, 0.0410, 0.0355, 0.150, 0.094, 0.045, 0.12),
+            (0.054, 0.0380, 0.0360, 0.095, 0.088, 0.035, 0.06),
+            (0.064, 0.0370, 0.0370, 0.078, 0.074, 0.022, 0.02),
+            (0.078, 0.0370, 0.0370, 0.062, 0.060, 0.010, 0.00),
+            (0.100, 0.0380, 0.0380, 0.046, 0.046, 0.000, 0.00),
+        ]
+        bm_add_loft_fn(bm, contour_rings(upper_prof, 18), mat_idx=boot_idx, cap_start=False, cap_end=True)
+        _add_lace_rows(bm, xf, [(0.118, 0.0600), (0.104, 0.0655), (0.090, 0.0720)],
+                       0.013, lace_idx, lace_idx, bm_cyl_fn)
 
-        bm_cyl_fn(bm, xf(-0.034, 0.044, 0.134), xf(0.034, 0.044, 0.134), 0.0020, 0.0020, segs=5, mat_idx=boot_idx)
-        for k in range(3):
-            ly = 0.058 + k * 0.009
-            lz = 0.092 - k * 0.013
-            bm_cyl_fn(bm, xf(-0.016, ly, lz), xf(0.016, ly, lz), 0.0018, 0.0018, segs=5, mat_idx=lace_idx)
+
+# ---------------------------------------------------------------------------
+# 8. Trouser Leg Volume, Knee / Calf Shape and Clean Hem With a Break Over the Shoe
+# ---------------------------------------------------------------------------
+def enforce_trouser_volume(bm_legs, leg_joints):
+    """
+    Restore straight-cut trouser volume after the cloth pass, which shrinks the legs back onto the
+    body. Sets a per-height minimum radius around each leg axis, with a knee cap, a calf swell,
+    a hollow behind the knee, and soft low-frequency folds at the knee and above the hem.
+    """
+    moved = []
+    for v in bm_legs.verts:
+        p = b2g(v.co)
+        side = 1 if p[0] >= 0.0 else -1
+        hip, kn, an = leg_joints[side]
+        top_y = float(hip[1]) - 0.035
+        if float(p[1]) > top_y:
+            continue
+        d_th, t_th = _dist_to_segment(p[None, :], hip, kn)
+        d_sh, t_sh = _dist_to_segment(p[None, :], kn, an)
+        thigh = float(d_th[0]) <= float(d_sh[0])
+        a_pt, b_pt, t = (hip, kn, float(t_th[0])) if thigh else (kn, an, float(t_sh[0]))
+        axis = _normalize(b_pt - a_pt)
+        rad_v = p - (a_pt + t * (b_pt - a_pt))
+        rad_v = rad_v - axis * float(np.dot(rad_v, axis))
+        cur_r = float(np.linalg.norm(rad_v)) + 1e-6
+        d = rad_v / cur_r
+        front = max(0.0, float(d[2]))
+        back = max(0.0, -float(d[2]))
+        dy_kn = float(p[1]) - float(kn[1])
+        knee_w = math.exp(-((dy_kn / 0.055) ** 2))
+        if thigh:
+            target = 0.112 - 0.019 * (t ** 0.9) + 0.006 * front * (1.0 - t)
+        else:
+            calf = math.exp(-(((t - 0.30) / 0.22) ** 2))
+            target = 0.093 - 0.010 * t + 0.010 * calf * back + 0.003 * calf
+        target += knee_w * (0.005 * front - 0.007 * back)
+        # Soft cloth folds: horizontal creases behind the knee, stacking above the hem
+        target += 0.0045 * knee_w * back * math.sin(dy_kn * 70.0 + side * 0.6)
+        if not thigh and t > 0.45:
+            stack_w = float(_smoothstep(0.45, 0.80, t))
+            target += 0.0040 * stack_w * math.sin(float(p[1]) * 55.0 + float(d[0]) * 2.2 + side)
+        blend = float(_smoothstep(top_y, top_y - 0.11, float(p[1])))
+        new_r = cur_r + (target - cur_r) * blend
+        if new_r <= cur_r and blend < 0.999:
+            continue
+        p_new = p + d * (new_r - cur_r)
+        if p_new[0] * side < 0.005:
+            p_new[0] = 0.005 * side
+        v.co = g2b(p_new[0], p_new[1], p_new[2])
+        moved.append(v)
+    inner = [v for v in moved if not v.is_boundary]
+    if inner:
+        bmesh.ops.smooth_vert(bm_legs, verts=inner, factor=0.35, use_axis_x=True, use_axis_y=True, use_axis_z=False)
+
+
+def build_clean_trouser_hem(bm_legs, cut_y, pants_i, ankles, foot_yaws, seated=False):
+    """
+    Rebuild each trouser leg below the cut as a clean loft: round the cut ring, drop it to a hem
+    that sits low at the heel and breaks over the shoe vamp in front, then turn the hem inward.
+    """
+    uv_l = bm_legs.loops.layers.uv.verify()
+    hem_edges = [
+        e for e in bm_legs.edges
+        if e.is_boundary and all(float(v.co.z) <= cut_y + 0.030 for v in e.verts)
+    ]
+    if seated:
+        rx_t, rz_f, rz_b, y_back, y_front = 0.064, 0.082, 0.066, 0.046, 0.082
+    else:
+        rx_t, rz_f, rz_b, y_back, y_front = 0.080, 0.090, 0.080, 0.030, 0.106
+    for side in (1, -1):
+        es = [e for e in hem_edges if (float(e.verts[0].co.x) + float(e.verts[1].co.x)) * side > 0.0]
+        vs = list({v for e in es for v in e.verts})
+        if len(vs) < 6:
+            continue
+        mx = sum(float(v.co.x) for v in vs) / len(vs)
+        mz = sum(-float(v.co.y) for v in vs) / len(vs)
+        ang = {v: math.atan2(float(v.co.x) - mx, -float(v.co.y) - mz) for v in vs}
+        rad = {v: math.hypot(float(v.co.x) - mx, -float(v.co.y) - mz) for v in vs}
+        order = sorted(vs, key=lambda q: ang[q])
+        n = len(order)
+        rs = [rad[q] for q in order]
+        for _ in range(6):
+            rs = [0.25 * rs[(i - 1) % n] + 0.5 * rs[i] + 0.25 * rs[(i + 1) % n] for i in range(n)]
+        r_mean = sum(rs) / n
+        r0 = {}
+        for q, r_s in zip(order, rs):
+            r0[q] = 0.5 * (r_s + r_mean)
+            q.co = g2b(mx + r0[q] * math.sin(ang[q]), cut_y, mz + r0[q] * math.cos(ang[q]))
+        yaw = float(foot_yaws[side])
+        an = ankles[side]
+        tcx = float(an[0]) + math.sin(yaw) * 0.012
+        tcz = float(an[2]) + math.cos(yaw) * 0.012
+
+        def hem_pt(q, f, r_shrink=0.0, y_add=0.0):
+            a = ang[q]
+            ca = math.cos(a - yaw)
+            sa = math.sin(a - yaw)
+            front = max(0.0, ca)
+            rz_t = rz_f if ca >= 0.0 else rz_b
+            r_t = 1.0 / math.sqrt((sa / rx_t) ** 2 + (ca / rz_t) ** 2)
+            fs = f * f * (3.0 - 2.0 * f)
+            r = r0[q] + (r_t - r0[q]) * fs + 0.007 * math.sin(math.pi * f) * (front ** 2) - r_shrink
+            ccx = mx + (tcx - mx) * fs
+            ccz = mz + (tcz - mz) * fs
+            y_h = y_back + (y_front - y_back) * (front ** 1.5)
+            y = cut_y + (y_h - cut_y) * f + y_add
+            return bm_legs.verts.new(g2b(ccx + r * math.sin(a), y, ccz + r * math.cos(a)))
+
+        rows = [{q: q for q in vs}]
+        for f in (0.30, 0.62, 0.86, 1.0):
+            rows.append({q: hem_pt(q, f) for q in vs})
+        rows.append({q: hem_pt(q, 1.0, r_shrink=0.004, y_add=-0.003) for q in vs})
+        rows.append({q: hem_pt(q, 1.0, r_shrink=0.020, y_add=0.020) for q in vs})
+        for e in es:
+            v0, v1 = e.verts[0], e.verts[1]
+            for k in range(len(rows) - 1):
+                try:
+                    f_new = bm_legs.faces.new((rows[k][v0], rows[k][v1], rows[k + 1][v1], rows[k + 1][v0]))
+                except ValueError:
+                    continue
+                f_new.material_index = pants_i
+                f_new.smooth = True
+                for lp in f_new.loops:
+                    lp[uv_l].uv = (0.5 + 0.4 * math.sin(ang.get(v0, 0.0)), 0.04 * k)
+    bmesh.ops.recalc_face_normals(bm_legs, faces=bm_legs.faces)
+
+
+# ---------------------------------------------------------------------------
+# 9. Fold-Over Collars and Rib Neckbands
+# ---------------------------------------------------------------------------
+def build_foldover_collar(bm, cx, cy, cz, rx, rz, mat_idx, stand_h=0.026, leaf_back=0.040,
+                          leaf_front=0.066, gap_deg=8.0, spread=0.30, lay=0.0, n_arc=30, thick=0.0035,
+                          end_taper=False):
+    """
+    One clean fold-over collar around the neck ellipse (center cx/cz, radii rx/rz, base height cy):
+    an inner stand, a fold line that dips toward the front, and a leaf with real thickness that lies
+    on the shoulders and ends in two collar points. gap_deg is the half-opening at the front,
+    spread pushes the points apart, lay flattens the leaf onto the shoulders. Returns the new verts.
+    """
+    uv_l = bm.loops.layers.uv.verify()
+    th0 = math.radians(gap_deg)
+    th1 = 2.0 * math.pi - th0
+    rows = [[] for _ in range(8)]
+    created = []
+    for i in range(n_arc + 1):
+        t = i / float(n_arc)
+        th = th0 + t * (th1 - th0)
+        sx, cs = math.sin(th), math.cos(th)
+        af = (abs(th - math.pi) / math.pi) ** 2.2
+        side = 1.0 if sx >= 0.0 else -1.0
+        nl = math.hypot(sx * rz, cs * rx) + 1e-8
+        nx, nz = sx * rz / nl, cs * rx / nl
+        tl = math.hypot(cs * rx, sx * rz) + 1e-8
+        ax, az = side * cs * rx / tl, -side * sx * rz / tl
+        bx, bz = cx + rx * sx, cz + rz * cs
+        fold_y = cy + stand_h * (1.0 - 0.45 * af)
+        leaf = leaf_back + (leaf_front - leaf_back) * af
+        if end_taper:
+            # Jacket collar: sink the stand and shorten the leaf where it meets the lapels
+            e_t = float(_smoothstep(0.0, 0.16, min(t, 1.0 - t)))
+            fold_y = cy - 0.010 + (fold_y - cy + 0.010) * e_t
+            leaf *= 0.45 + 0.55 * e_t
+        out = min(0.94, (0.44 + 0.26 * abs(sx)) * (1.0 + lay))
+        down = math.sqrt(1.0 - out * out)
+        o0 = thick + 0.002
+
+        def pt(r_off, y, tang=0.0):
+            nv = bm.verts.new(g2b(bx + nx * r_off + ax * tang, y, bz + nz * r_off + az * tang))
+            created.append(nv)
+            return nv
+
+        tg = spread * leaf * af
+        prof = (
+            pt(0.0, cy - 0.014),
+            pt(0.0, fold_y),
+            pt(o0, fold_y + 0.001),
+            pt(o0 + 0.5 * leaf * out, fold_y - 0.5 * leaf * down, 0.5 * tg),
+            pt(o0 + leaf * out, fold_y - leaf * down, tg),
+            pt(o0 + leaf * out - 0.0030, fold_y - leaf * down - 0.0022, tg),
+            pt(o0 + 0.5 * leaf * out - 0.0040, fold_y - 0.5 * leaf * down - 0.0032, 0.5 * tg),
+            pt(thick * 0.5, cy - 0.014),
+        )
+        for k in range(8):
+            rows[k].append(prof[k])
+    new_faces = []
+    for k in range(7):
+        for i in range(n_arc):
+            try:
+                f = bm.faces.new((rows[k][i], rows[k][i + 1], rows[k + 1][i + 1], rows[k + 1][i]))
+            except ValueError:
+                continue
+            f.material_index = mat_idx
+            f.smooth = True
+            for lp_i, (uu, vv) in enumerate(((i, k), (i + 1, k), (i + 1, k + 1), (i, k + 1))):
+                f.loops[lp_i][uv_l].uv = (uu / float(n_arc) * 3.0, vv / 7.0)
+            new_faces.append(f)
+    for i_end in (0, n_arc):
+        try:
+            f = bm.faces.new(tuple(rows[k][i_end] for k in range(8)))
+        except ValueError:
+            continue
+        f.material_index = mat_idx
+        f.smooth = True
+        for lp in f.loops:
+            lp[uv_l].uv = (0.5, 0.5)
+        new_faces.append(f)
+    bmesh.ops.recalc_face_normals(bm, faces=new_faces)
+    return created
+
+
+def build_rib_neckband(bm, cx, cy, cz, rx, rz, mat_idx, r_minor=0.010, back_bulk=0.0, n_arc=28, n_minor=7):
+    """Closed soft rolled neckband (crew neck or hoodie collar); back_bulk thickens it behind the neck."""
+    uv_l = bm.loops.layers.uv.verify()
+    created = []
+    rings = []
+    for i in range(n_arc):
+        th = 2.0 * math.pi * i / n_arc
+        sx, cs = math.sin(th), math.cos(th)
+        nl = math.hypot(sx * rz, cs * rx) + 1e-8
+        nx, nz = sx * rz / nl, cs * rx / nl
+        rm = r_minor + back_bulk * max(0.0, -cs) ** 1.5
+        ring = []
+        for k in range(n_minor):
+            ph = 2.0 * math.pi * k / n_minor
+            r_off = rm * 0.9 + rm * math.cos(ph)
+            nv = bm.verts.new(g2b(cx + rx * sx + nx * r_off, cy + rm * 0.6 + rm * 1.15 * math.sin(ph), cz + rz * cs + nz * r_off))
+            ring.append(nv)
+            created.append(nv)
+        rings.append(ring)
+    new_faces = []
+    for i in range(n_arc):
+        r0, r1 = rings[i], rings[(i + 1) % n_arc]
+        for k in range(n_minor):
+            kn = (k + 1) % n_minor
+            try:
+                f = bm.faces.new((r0[k], r1[k], r1[kn], r0[kn]))
+            except ValueError:
+                continue
+            f.material_index = mat_idx
+            f.smooth = True
+            f.loops[0][uv_l].uv = (i / float(n_arc) * 4.0, k / float(n_minor))
+            f.loops[1][uv_l].uv = ((i + 1) / float(n_arc) * 4.0, k / float(n_minor))
+            f.loops[2][uv_l].uv = ((i + 1) / float(n_arc) * 4.0, (k + 1) / float(n_minor))
+            f.loops[3][uv_l].uv = (i / float(n_arc) * 4.0, (k + 1) / float(n_minor))
+            new_faces.append(f)
+    bmesh.ops.recalc_face_normals(bm, faces=new_faces)
+    return created

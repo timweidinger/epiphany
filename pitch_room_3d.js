@@ -191,6 +191,78 @@
     let boardroomAoPlaneGeo = null;
     let boardroomTableAoMat = null;
     let boardroomFloorAoMat = null;
+    let pitchShadowScheduler = null;
+    let pitchPerfGovernor = null;
+
+    function getPerfApi() {
+      return root.EPIPHANY_PERF || null;
+    }
+
+    function wrapCachedCanvasTex(canvas, isSrgb, repX, repY) {
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      if (isSrgb) tex.colorSpace = THREE.SRGBColorSpace;
+      if (repX != null && repY != null) {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repX, repY);
+      }
+      tex.anisotropy = maxAniso;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      return tex;
+    }
+
+    function buildNormalCanvasFromHeight(heightArr, w, h, strength) {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      for (let y = 0; y < h; y++) {
+        const ym = (y - 1 + h) % h;
+        const yp = (y + 1) % h;
+        const rowOff = y * w;
+        const ymOff = ym * w;
+        const ypOff = yp * w;
+        for (let x = 0; x < w; x++) {
+          const xm = (x - 1 + w) % w;
+          const xp = (x + 1) % w;
+          const gx = (heightArr[rowOff + xp] - heightArr[rowOff + xm]) * strength;
+          const gy = (heightArr[ypOff + x] - heightArr[ymOff + x]) * strength;
+          const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
+          const idx = (rowOff + x) * 4;
+          const nx = (-gx * inv * 0.5 + 0.5) * 255;
+          const ny = (-gy * inv * 0.5 + 0.5) * 255;
+          const nz = (inv * 0.5 + 0.5) * 255;
+          d[idx] = nx < 0 ? 0 : nx > 255 ? 255 : (nx + 0.5) | 0;
+          d[idx + 1] = ny < 0 ? 0 : ny > 255 ? 255 : (ny + 0.5) | 0;
+          d[idx + 2] = nz < 0 ? 0 : nz > 255 ? 255 : (nz + 0.5) | 0;
+          d[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      return c;
+    }
+
+    function buildRoughCanvasFromArray(roughArr, w, h) {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      const total = w * h;
+      for (let i = 0; i < total; i++) {
+        const raw = roughArr[i] * 255;
+        const v = raw < 0 ? 0 : raw > 255 ? 255 : (raw + 0.5) | 0;
+        const idx = i * 4;
+        d[idx] = v;
+        d[idx + 1] = v;
+        d[idx + 2] = v;
+        d[idx + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      return c;
+    }
 
     let fpsAvg = 60;
     let camYawOffset = 0;
@@ -287,71 +359,79 @@
     function makeWalnutPBRMaps() {
       const w = 1024;
       const h = 512;
-      const c = document.createElement("canvas");
-      c.width = w;
-      c.height = h;
-      const ctx = c.getContext("2d");
-      const img = ctx.createImageData(w, h);
-      const d = img.data;
-
-      // Normal & roughness maps at crisp 512x256 for fast mount & rich wood-pore micro-relief
       const nw = 512;
       const nh = 256;
-      const heightArr = new Float32Array(nw * nh);
-      const roughArr = new Float32Array(nw * nh);
+      const PERF = getPerfApi();
+      const buildBundle = function () {
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext("2d");
+        const img = ctx.createImageData(w, h);
+        const d = img.data;
 
-      // Book-matched American Walnut cathedral grain mirrored symmetrically across center join (y = h/2)
-      for (let y = 0; y < h; y++) {
-        const my = y < h / 2 ? y : (h - 1 - y);
-        const ny = my / (h * 0.5);
-        for (let x = 0; x < w; x++) {
-          const nx = x / w;
-          const warp = Math.sin(nx * 6.28318 * 2.0 + Math.sin(ny * 5.0) * 1.1) * 0.14
-            + Math.sin(nx * 6.28318 * 5.0 - ny * 4.0) * 0.045;
-          const ringCoord = (ny * 9.5 + warp * 4.5 + Math.sin(nx * 9.0) * 0.45);
-          const cathedral = Math.sin(ringCoord * 6.28318) * 0.5 + 0.5;
-          const finePore = Math.sin(nx * 320.0 + ny * 38.0 + cathedral * 4.0) * 0.5 + 0.5;
-          const sapMix = 0.25 + 0.75 * Math.pow(cathedral, 0.72);
+        const heightArr = new Float32Array(nw * nh);
+        const roughArr = new Float32Array(nw * nh);
+
+        for (let y = 0; y < h; y++) {
+          const my = y < h / 2 ? y : (h - 1 - y);
+          const ny = my / (h * 0.5);
+          const sinNy5 = Math.sin(ny * 5.0) * 1.1;
           const centerSeam = Math.abs(y - h * 0.5) < 1.5 ? 0.42 : 1.0;
+          const row = y * w;
+          const evenY = (y & 1) === 0;
+          const nRow = (y >> 1) * nw;
+          for (let x = 0; x < w; x++) {
+            const nx = x / w;
+            const warp = Math.sin(nx * 12.56636 + sinNy5) * 0.14
+              + Math.sin(nx * 31.4159 - ny * 4.0) * 0.045;
+            const ringCoord = (ny * 9.5 + warp * 4.5 + Math.sin(nx * 9.0) * 0.45);
+            const cathedral = Math.sin(ringCoord * 6.28318) * 0.5 + 0.5;
+            const finePore = Math.sin(nx * 320.0 + ny * 38.0 + cathedral * 4.0) * 0.5 + 0.5;
+            const sapMix = 0.25 + 0.75 * Math.pow(cathedral, 0.72);
 
-          // Rich warm American walnut espresso-amber palette
-          const r = Math.max(0, Math.min(255, Math.round((24 + sapMix * 58 + finePore * 8) * centerSeam)));
-          const g = Math.max(0, Math.min(255, Math.round((13 + sapMix * 33 + finePore * 5) * centerSeam)));
-          const b = Math.max(0, Math.min(255, Math.round((8 + sapMix * 17 + finePore * 3) * centerSeam)));
-          const idx = (y * w + x) * 4;
-          d[idx] = r;
-          d[idx + 1] = g;
-          d[idx + 2] = b;
-          d[idx + 3] = 255;
+            const r = ((24 + sapMix * 58 + finePore * 8) * centerSeam + 0.5) | 0;
+            const g = ((13 + sapMix * 33 + finePore * 5) * centerSeam + 0.5) | 0;
+            const b = ((8 + sapMix * 17 + finePore * 3) * centerSeam + 0.5) | 0;
+            const idx = (row + x) * 4;
+            d[idx] = r > 255 ? 255 : r;
+            d[idx + 1] = g > 255 ? 255 : g;
+            d[idx + 2] = b > 255 ? 255 : b;
+            d[idx + 3] = 255;
 
-          if ((x & 1) === 0 && (y & 1) === 0) {
-            const ni = (y >> 1) * nw + (x >> 1);
-            heightArr[ni] = (cathedral * 0.55 + finePore * 0.45) * centerSeam;
-            // Hand-rubbed lacquer varnish micro-variation (multiplied by roughness: 0.18 on tableMat)
-            roughArr[ni] = 0.78 + (1.0 - finePore) * 0.20;
+            if (evenY && (x & 1) === 0) {
+              const ni = nRow + (x >> 1);
+              heightArr[ni] = (cathedral * 0.55 + finePore * 0.45) * centerSeam;
+              roughArr[ni] = 0.78 + (1.0 - finePore) * 0.22;
+            }
           }
         }
-      }
-      ctx.putImageData(img, 0, 0);
+        ctx.putImageData(img, 0, 0);
+        return {
+          cCol: c,
+          cNorm: buildNormalCanvasFromHeight(heightArr, nw, nh, 1.15),
+          cRough: buildRoughCanvasFromArray(roughArr, nw, nh),
+          upgraded: false
+        };
+      };
 
-      const map = trackTex(new THREE.CanvasTexture(c));
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.anisotropy = maxAniso;
-      map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, nw, nh, 1.15, 1, 1);
-      const roughnessMap = buildRoughTexFromArray(roughArr, nw, nh, 1, 1);
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset("boardroom_walnut_pbr_v1", buildBundle)
+        : buildBundle();
 
-      // Upgrade conference table in-place from real photographic American Walnut veneer plate (zero extra textures!)
-      if (typeof Image !== "undefined") {
+      const map = wrapCachedCanvasTex(bundle.cCol, true, null, null);
+      const normalMap = wrapCachedCanvasTex(bundle.cNorm, false, 1, 1);
+      const roughnessMap = wrapCachedCanvasTex(bundle.cRough, false, 1, 1);
+
+      if (typeof Image !== "undefined" && !bundle.upgraded) {
+        const ctx = bundle.cCol.getContext("2d");
         const plateImg = new Image();
         plateImg.onload = function () {
-          if (!mounted) return;
           ctx.save();
           ctx.translate(w * 0.5, h * 0.5);
           ctx.rotate(Math.PI * 0.5);
           ctx.drawImage(plateImg, -h * 0.5, -w * 0.5, h, w);
           ctx.restore();
-          // Rich executive espresso-varnish depth & crisp book-match center seam
           ctx.fillStyle = "rgba(14, 7, 3, 0.42)";
           ctx.fillRect(0, 0, w, h);
           ctx.fillStyle = "rgba(10, 5, 2, 0.60)";
@@ -361,49 +441,55 @@
           const hPhoto = new Float32Array(nw * nh);
           const rPhoto = new Float32Array(nw * nh);
           for (let y = 0; y < nh; y++) {
+            const srcRow = (y << 1) * w;
+            const nRow = y * nw;
             for (let x = 0; x < nw; x++) {
-              const p4 = ((y << 1) * w + (x << 1)) * 4;
+              const p4 = (srcRow + (x << 1)) * 4;
               const lum = (px[p4] * 0.299 + px[p4 + 1] * 0.587 + px[p4 + 2] * 0.114) / 255.0;
-              const ni = y * nw + x;
+              const ni = nRow + x;
               hPhoto[ni] = lum;
-              rPhoto[ni] = 0.72 + (1.0 - lum) * 0.24;
+              rPhoto[ni] = 0.78 + (1.0 - lum) * 0.22;
             }
           }
-          const nCanvas = normalMap.image;
-          const nCtx = nCanvas.getContext("2d");
+          const nCtx = bundle.cNorm.getContext("2d");
           const nImg = nCtx.createImageData(nw, nh);
           const nd = nImg.data;
           for (let y = 0; y < nh; y++) {
             const ym = (y - 1 + nh) % nh;
             const yp = (y + 1) % nh;
+            const rCur = y * nw;
+            const rPrev = ym * nw;
+            const rNext = yp * nw;
             for (let x = 0; x < nw; x++) {
               const xm = (x - 1 + nw) % nw;
               const xp = (x + 1) % nw;
-              const gx = (hPhoto[y * nw + xp] - hPhoto[y * nw + xm]) * 1.45;
-              const gy = (hPhoto[yp * nw + x] - hPhoto[ym * nw + x]) * 1.45;
+              const gx = (hPhoto[rCur + xp] - hPhoto[rCur + xm]) * 1.45;
+              const gy = (hPhoto[rNext + x] - hPhoto[rPrev + x]) * 1.45;
               const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
-              const idx = (y * nw + x) * 4;
-              nd[idx] = Math.max(0, Math.min(255, Math.round((-gx * inv * 0.5 + 0.5) * 255)));
-              nd[idx + 1] = Math.max(0, Math.min(255, Math.round((-gy * inv * 0.5 + 0.5) * 255)));
-              nd[idx + 2] = Math.max(0, Math.min(255, Math.round((inv * 0.5 + 0.5) * 255)));
+              const idx = (rCur + x) * 4;
+              nd[idx] = Math.max(0, Math.min(255, ((-gx * inv * 0.5 + 0.5) * 255 + 0.5) | 0));
+              nd[idx + 1] = Math.max(0, Math.min(255, ((-gy * inv * 0.5 + 0.5) * 255 + 0.5) | 0));
+              nd[idx + 2] = Math.max(0, Math.min(255, ((inv * 0.5 + 0.5) * 255 + 0.5) | 0));
               nd[idx + 3] = 255;
             }
           }
           nCtx.putImageData(nImg, 0, 0);
-          const rCanvas = roughnessMap.image;
-          const rCtx = rCanvas.getContext("2d");
+          const rCtx = bundle.cRough.getContext("2d");
           const rImg = rCtx.createImageData(nw, nh);
           const rd = rImg.data;
           for (let i = 0; i < nw * nh; i++) {
-            const rv = Math.max(0, Math.min(255, Math.round(rPhoto[i] * 255)));
+            const rv = Math.max(0, Math.min(255, (rPhoto[i] * 255 + 0.5) | 0));
             const idx = i * 4;
             rd[idx] = rd[idx + 1] = rd[idx + 2] = rv;
             rd[idx + 3] = 255;
           }
           rCtx.putImageData(rImg, 0, 0);
-          map.needsUpdate = true;
-          normalMap.needsUpdate = true;
-          roughnessMap.needsUpdate = true;
+          bundle.upgraded = true;
+          if (mounted) {
+            map.needsUpdate = true;
+            normalMap.needsUpdate = true;
+            roughnessMap.needsUpdate = true;
+          }
         };
         plateImg.src = "assets/act2_plates/walnut_boardroom_table.webp";
       }
@@ -523,95 +609,106 @@
 
     function makeOakFloorPBRMaps() {
       const sz = 512;
-      const c = document.createElement("canvas");
-      c.width = sz;
-      c.height = sz;
-      const ctx = c.getContext("2d");
-      ctx.fillStyle = "#3a2719";
-      ctx.fillRect(0, 0, sz, sz);
-
       const nw = 256;
       const nh = 256;
-      const heightArr = new Float32Array(nw * nh);
-      const roughArr = new Float32Array(nw * nh);
-      roughArr.fill(0.42);
+      const PERF = getPerfApi();
+      const buildBundle = function () {
+        const c = document.createElement("canvas");
+        c.width = sz;
+        c.height = sz;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#3a2719";
+        ctx.fillRect(0, 0, sz, sz);
 
-      let seed = 33917;
-      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+        const heightArr = new Float32Array(nw * nh);
+        const roughArr = new Float32Array(nw * nh);
+        roughArr.fill(0.42);
 
-      const rows = 6;
-      const rowH = sz / rows;
-      for (let r = 0; r < rows; r++) {
-        const y0 = r * rowH;
-        const shift = (r % 2) * 180;
-        const plankRough = 0.62 + rnd() * 0.14;
-        for (let seg = -1; seg < 3; seg++) {
-          const x0 = seg * 256 + shift;
-          const shade = 38 + Math.floor(rnd() * 14);
-          ctx.fillStyle = "rgb(" + (shade + 18) + "," + (shade + 4) + "," + Math.max(12, shade - 8) + ")";
-          ctx.fillRect(x0, y0, 256, rowH);
-          for (let g = 0; g < 10; g++) {
-            ctx.strokeStyle = "rgba(22,12,6,0.16)";
-            ctx.lineWidth = 1.2;
-            ctx.beginPath();
-            const gy = y0 + (g + 0.5) * (rowH / 10);
-            ctx.moveTo(x0, gy);
-            ctx.lineTo(x0 + 256, gy + (rnd() - 0.5) * 2.5);
-            ctx.stroke();
+        let seed = 33917;
+        function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+
+        const rows = 6;
+        const rowH = sz / rows;
+        for (let r = 0; r < rows; r++) {
+          const y0 = r * rowH;
+          const shift = (r % 2) * 180;
+          const plankRough = 0.62 + rnd() * 0.14;
+          for (let seg = -1; seg < 3; seg++) {
+            const x0 = seg * 256 + shift;
+            const shade = 38 + Math.floor(rnd() * 14);
+            ctx.fillStyle = "rgb(" + (shade + 18) + "," + (shade + 4) + "," + Math.max(12, shade - 8) + ")";
+            ctx.fillRect(x0, y0, 256, rowH);
+            for (let g = 0; g < 10; g++) {
+              ctx.strokeStyle = "rgba(22,12,6,0.16)";
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              const gy = y0 + (g + 0.5) * (rowH / 10);
+              ctx.moveTo(x0, gy);
+              ctx.lineTo(x0 + 256, gy + (rnd() - 0.5) * 2.5);
+              ctx.stroke();
+            }
+            ctx.strokeStyle = "rgba(16,10,6,0.28)";
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(x0, y0, 256, rowH);
           }
-          ctx.strokeStyle = "rgba(16,10,6,0.28)";
-          ctx.lineWidth = 1.4;
-          ctx.strokeRect(x0, y0, 256, rowH);
-        }
-        const ny0 = Math.floor(y0 * 0.5);
-        const ny1 = Math.floor((y0 + rowH) * 0.5);
-        for (let ny = ny0; ny < ny1; ny++) {
-          const isSeam = (ny === ny0 || ny === ny1 - 1);
-          for (let nx = 0; nx < nw; nx++) {
-            const grain = Math.sin(nx * 0.14 + Math.sin(ny * 0.7 + r) * 1.8) * 0.12;
-            heightArr[ny * nw + nx] = isSeam ? -0.22 : grain;
-            roughArr[ny * nw + nx] = isSeam ? 0.82 : (plankRough + grain * 0.05);
+          const ny0 = Math.floor(y0 * 0.5);
+          const ny1 = Math.floor((y0 + rowH) * 0.5);
+          for (let ny = ny0; ny < ny1; ny++) {
+            const isSeam = (ny === ny0 || ny === ny1 - 1);
+            const sinNy = Math.sin(ny * 0.7 + r) * 1.8;
+            const nRow = ny * nw;
+            for (let nx = 0; nx < nw; nx++) {
+              const grain = Math.sin(nx * 0.14 + sinNy) * 0.12;
+              heightArr[nRow + nx] = isSeam ? -0.22 : grain;
+              roughArr[nRow + nx] = isSeam ? 0.82 : (plankRough + grain * 0.05);
+            }
           }
         }
-      }
-      const map = trackTex(new THREE.CanvasTexture(c));
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(3.5, 3);
-      map.anisotropy = maxAniso;
-      map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, nw, nh, 0.55, 3.5, 3);
-      const roughnessMap = buildRoughTexFromArray(roughArr, nw, nh, 3.5, 3);
-      return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
+        return {
+          cCol: c,
+          cNorm: buildNormalCanvasFromHeight(heightArr, nw, nh, 0.55),
+          cRough: buildRoughCanvasFromArray(roughArr, nw, nh)
+        };
+      };
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset("boardroom_oak_pbr_v1", buildBundle)
+        : buildBundle();
+      return {
+        map: wrapCachedCanvasTex(bundle.cCol, true, 3.5, 3),
+        normalMap: wrapCachedCanvasTex(bundle.cNorm, false, 3.5, 3),
+        roughnessMap: wrapCachedCanvasTex(bundle.cRough, false, 3.5, 3)
+      };
     }
 
     function makeDetroitSunsetSkyTexture() {
-      const c = document.createElement("canvas");
-      c.width = 1280;
-      c.height = 720;
-      const ctx = c.getContext("2d");
+      const PERF = getPerfApi();
+      const buildBundle = function () {
+        const c = document.createElement("canvas");
+        c.width = 1280;
+        c.height = 720;
+        const ctx = c.getContext("2d");
 
-      // Crisp overcast Detroit morning skyline fallback before photographic plate finishes decoding
-      const sky = ctx.createLinearGradient(0, 0, 0, 720);
-      sky.addColorStop(0.00, "#7f8fa4");
-      sky.addColorStop(0.42, "#aebbc9");
-      sky.addColorStop(0.72, "#d0d6dc");
-      sky.addColorStop(1.00, "#5e6a78");
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, 1280, 720);
+        const sky = ctx.createLinearGradient(0, 0, 0, 720);
+        sky.addColorStop(0.00, "#7f8fa4");
+        sky.addColorStop(0.42, "#aebbc9");
+        sky.addColorStop(0.72, "#d0d6dc");
+        sky.addColorStop(1.00, "#5e6a78");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, 1280, 720);
+        return { canvas: c, upgraded: false };
+      };
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset("boardroom_detroit_sky_v1", buildBundle)
+        : buildBundle();
 
-      const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = maxAniso;
-      tex.minFilter = THREE.LinearMipmapLinearFilter;
-
-      // Upgrade panoramic 18th-floor curtain-wall backdrop in-place to real DSLR Detroit skyline photo!
-      if (typeof Image !== "undefined") {
+      const tex = wrapCachedCanvasTex(bundle.canvas, true, null, null);
+      if (typeof Image !== "undefined" && !bundle.upgraded) {
+        const ctx = bundle.canvas.getContext("2d");
         const skyImg = new Image();
         skyImg.onload = function () {
-          if (!mounted) return;
           ctx.drawImage(skyImg, 0, 0, 1280, 720);
-          tex.needsUpdate = true;
+          bundle.upgraded = true;
+          if (mounted) tex.needsUpdate = true;
         };
         skyImg.src = "assets/act2_plates/detroit_skyline_backdrop.webp";
       }
@@ -620,43 +717,117 @@
 
     function makeConcreteColumnPBRMaps() {
       const sz = 256;
-      const c = document.createElement("canvas");
-      c.width = sz;
-      c.height = sz;
-      const ctx = c.getContext("2d");
-      ctx.fillStyle = "#5a5f66";
-      ctx.fillRect(0, 0, sz, sz);
-      const heightArr = new Float32Array(sz * sz);
-      let seed = 88241;
-      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-      for (let i = 0; i < 6000; i++) {
-        const x = Math.floor(rnd() * sz);
-        const y = Math.floor(rnd() * sz);
-        const rv = rnd();
-        const v = Math.floor(74 + rv * 36);
-        ctx.fillStyle = "rgb(" + v + "," + (v + 2) + "," + (v + 4) + ")";
-        ctx.fillRect(x, y, 3, 2);
-        heightArr[y * sz + x] = (rv - 0.5) * 0.45;
-      }
-      const map = trackTex(new THREE.CanvasTexture(c));
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(1, 3);
-      map.anisotropy = maxAniso;
-      map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.3, 1, 3);
-      if (typeof Image !== "undefined") {
+      const PERF = getPerfApi();
+      const buildBundle = function () {
+        const c = document.createElement("canvas");
+        c.width = sz;
+        c.height = sz;
+        const ctx = c.getContext("2d");
+        const img = ctx.createImageData(sz, sz);
+        const d = img.data;
+        for (let i = 0; i < sz * sz * 4; i += 4) {
+          d[i] = 90; d[i + 1] = 95; d[i + 2] = 102; d[i + 3] = 255;
+        }
+        const heightArr = new Float32Array(sz * sz);
+        let seed = 88241;
+        function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+        for (let i = 0; i < 6000; i++) {
+          const x = (rnd() * sz) | 0;
+          const y = (rnd() * sz) | 0;
+          const rv = rnd();
+          const v = (74 + rv * 36) | 0;
+          for (let dy = 0; dy < 2; dy++) {
+            const yy = y + dy;
+            if (yy >= sz) continue;
+            const row = yy * sz;
+            for (let dx = 0; dx < 3; dx++) {
+              const xx = x + dx;
+              if (xx >= sz) continue;
+              const p4 = (row + xx) * 4;
+              d[p4] = v; d[p4 + 1] = v + 2; d[p4 + 2] = v + 4;
+            }
+          }
+          heightArr[y * sz + x] = (rv - 0.5) * 0.45;
+        }
+        ctx.putImageData(img, 0, 0);
+        return {
+          cCol: c,
+          cNorm: buildNormalCanvasFromHeight(heightArr, sz, sz, 1.3),
+          upgraded: false
+        };
+      };
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset("boardroom_column_pbr_v1", buildBundle)
+        : buildBundle();
+      const map = wrapCachedCanvasTex(bundle.cCol, true, 1, 3);
+      const normalMap = wrapCachedCanvasTex(bundle.cNorm, false, 1, 3);
+      if (typeof Image !== "undefined" && !bundle.upgraded) {
+        const ctx = bundle.cCol.getContext("2d");
         const cImg = new Image();
         cImg.onload = function () {
-          if (!mounted) return;
           ctx.drawImage(cImg, 0, 0, sz, sz);
           ctx.fillStyle = "rgba(42, 46, 52, 0.36)";
           ctx.fillRect(0, 0, sz, sz);
-          map.needsUpdate = true;
+          bundle.upgraded = true;
+          if (mounted) map.needsUpdate = true;
         };
         cImg.src = "assets/act2_plates/cinderblock_garage_wall.webp";
       }
       return { map: map, normalMap: normalMap };
+    }
+
+    function makeCeilingTilePBRMaps() {
+      const sz = 256;
+      const PERF = getPerfApi();
+      const buildBundle = function () {
+        const c = document.createElement("canvas");
+        c.width = sz;
+        c.height = sz;
+        const ctx = c.getContext("2d");
+        const img = ctx.createImageData(sz, sz);
+        const d = img.data;
+        for (let i = 0; i < sz * sz * 4; i += 4) {
+          d[i] = 52; d[i + 1] = 58; d[i + 2] = 68; d[i + 3] = 255;
+        }
+        const heightArr = new Float32Array(sz * sz);
+        let seed = 95321;
+        function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+        for (let i = 0; i < 4200; i++) {
+          const x = (rnd() * sz) | 0;
+          const y = (rnd() * sz) | 0;
+          const rv = rnd();
+          const isPin = rv < 0.16;
+          const v = isPin ? ((28 + rv * 40) | 0) : ((46 + rv * 18) | 0);
+          const szDot = isPin ? 2 : 1;
+          for (let dy = 0; dy < szDot; dy++) {
+            const yy = y + dy;
+            if (yy >= sz) continue;
+            const row = yy * sz;
+            for (let dx = 0; dx < szDot; dx++) {
+              const xx = x + dx;
+              if (xx >= sz) continue;
+              const p4 = (row + xx) * 4;
+              d[p4] = v; d[p4 + 1] = v + 3; d[p4 + 2] = v + 7;
+            }
+          }
+          heightArr[y * sz + x] = isPin ? -0.42 : (rv - 0.5) * 0.18;
+        }
+        ctx.putImageData(img, 0, 0);
+        ctx.strokeStyle = "rgba(14,17,22,0.72)";
+        ctx.lineWidth = 4;
+        ctx.strokeRect(2, 2, sz - 4, sz - 4);
+        return {
+          cCol: c,
+          cNorm: buildNormalCanvasFromHeight(heightArr, sz, sz, 0.72)
+        };
+      };
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset("boardroom_ceiling_pbr_v1", buildBundle)
+        : buildBundle();
+      return {
+        map: wrapCachedCanvasTex(bundle.cCol, true, 11, 9),
+        normalMap: wrapCachedCanvasTex(bundle.cNorm, false, 11, 9)
+      };
     }
 
     // Dedicated NaN-proof Detroit Morning Golden-Hour Boardroom PMREM Environment
@@ -916,6 +1087,7 @@
       const metalPbr = makeBrushedMetalPBRMaps();
       const leatherPbr = makeLeatherPBRMaps();
       const concretePbr = makeConcreteColumnPBRMaps();
+      const ceilingPbr = makeCeilingTilePBRMaps();
       const skyTex = makeDetroitSunsetSkyTexture();
       const contactAoTex = makeContactAoTexture();
       const contactAoMat = trackMat(new THREE.MeshBasicMaterial({
@@ -1000,9 +1172,35 @@
       rug.receiveShadow = true;
       scene.add(rug);
 
-      // 2. Architectural Matte Charcoal Walls, Brushed Anodized Aluminum Mullions & Acoustic Walnut Slats
-      const wallMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x181e27, roughness: 0.86, metalness: 0.06 }));
-      const ceilMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x141922, roughness: 0.88, metalness: 0.04 }));
+      // 2. Architectural Matte Charcoal Walls, Acoustic Mineral-Fiber Ceiling Grid, Bronze Mullions & Walnut Acoustic Slats
+      const wallMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1b212b, roughness: 0.86, metalness: 0.05 }));
+      const acousticFeltMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0f1319, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.12 }));
+      const ceilMat = trackMat(new THREE.MeshStandardMaterial({
+        map: ceilingPbr.map,
+        normalMap: ceilingPbr.normalMap,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        color: 0xbac2cc,
+        roughness: 0.90,
+        metalness: 0.02,
+        envMapIntensity: 0.24
+      }));
+      const tbarAlumMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0x707882,
+        normalMap: metalPbr.normalMap,
+        normalScale: new THREE.Vector2(0.22, 0.22),
+        roughness: 0.36,
+        metalness: 0.82,
+        envMapIntensity: 0.85
+      }));
+      const bronzeMullionMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0x2a2521,
+        normalMap: metalPbr.normalMap,
+        normalScale: new THREE.Vector2(0.32, 0.32),
+        roughness: 0.38,
+        metalness: 0.80,
+        envMapIntensity: 0.95
+      }));
+      const epdmGasketMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x121418, roughness: 0.88, metalness: 0.02 }));
       const brassMat = trackMat(new THREE.MeshStandardMaterial({
         color: 0xc99f58,
         normalMap: metalPbr.normalMap,
@@ -1024,20 +1222,60 @@
         map: walnutPbr.map,
         normalMap: walnutPbr.normalMap,
         normalScale: new THREE.Vector2(0.45, 0.45),
-        roughness: 0.52,
-        metalness: 0.02
+        roughness: 0.50,
+        metalness: 0.02,
+        envMapIntensity: 0.38
       }));
 
-      // Ceiling slab (y = 3.55)
+      // Recessed acoustic mineral-fiber ceiling tile plane (y = 3.55) + Aluminum T-bar grid rails
       const ceil = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(13.0, 10.5)), ceilMat);
       ceil.rotation.x = Math.PI / 2;
       ceil.position.set(0, 3.55, 0);
       scene.add(ceil);
 
-      // Recessed architectural ceiling coffer beam & warm indirect light edge
-      const coffer = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.4, 0.14, 2.4)), darkSteelMat);
-      coffer.position.set(0, 3.48, -0.25);
-      scene.add(coffer);
+      // Brushed aluminum T-bar acoustic ceiling rails (1.20m architectural module grid)
+      const tbarXGeo = trackGeo(new THREE.BoxGeometry(11.0, 0.026, 0.032));
+      for (let tz = -3.4; tz <= 3.9; tz += 1.2) {
+        const rail = new THREE.Mesh(tbarXGeo, tbarAlumMat);
+        rail.position.set(0.0, 3.537, tz);
+        scene.add(rail);
+      }
+      const tbarZGeo = trackGeo(new THREE.BoxGeometry(0.032, 0.026, 8.2));
+      for (let tx = -4.8; tx <= 4.9; tx += 1.2) {
+        const rail = new THREE.Mesh(tbarZGeo, tbarAlumMat);
+        rail.position.set(tx, 3.537, 0.25);
+        scene.add(rail);
+      }
+
+      // Recessed Linear LED Architectural Troffer Housings (calibrated emissive strictly below bloom threshold -> zero ceiling halos!)
+      const trofferDiffMat = trackMat(new THREE.MeshStandardMaterial({
+        name: "boardroom_ceiling_troffer",
+        color: 0xded9cf,
+        emissive: 0xffe8c2,
+        emissiveIntensity: 0.54,
+        roughness: 0.44,
+        metalness: 0.0
+      }));
+      const trofferFrameGeo = trackGeo(new THREE.BoxGeometry(1.16, 0.044, 0.20));
+      const trofferBaffleGeo = trackGeo(new THREE.BoxGeometry(1.08, 0.018, 0.14));
+      const trofferDiffGeo = trackGeo(new THREE.BoxGeometry(1.04, 0.010, 0.11));
+      const trofferCoords = [
+        [-2.4, -2.5], [0.0, -2.5], [2.4, -2.5],
+        [-2.4, -0.7], [0.0, -0.7], [2.4, -0.7]
+      ];
+      for (let ti = 0; ti < trofferCoords.length; ti++) {
+        const trX = trofferCoords[ti][0];
+        const trZ = trofferCoords[ti][1];
+        const housing = new THREE.Mesh(trofferFrameGeo, bronzeMullionMat);
+        housing.position.set(trX, 3.532, trZ);
+        scene.add(housing);
+        const baffle = new THREE.Mesh(trofferBaffleGeo, tbarAlumMat);
+        baffle.position.set(trX, 3.516, trZ);
+        scene.add(baffle);
+        const lDiff = new THREE.Mesh(trofferDiffGeo, trofferDiffMat);
+        lDiff.position.set(trX, 3.511, trZ);
+        scene.add(lDiff);
+      }
 
       // Right wall (+X) and Back wall (+Z behind camera)
       const rightWall = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10.5, 3.6)), wallMat);
@@ -1056,37 +1294,72 @@
       leftWall.position.set(-5.2, 1.8, 0);
       scene.add(leftWall);
 
-      // Vertical acoustic walnut timber slats along the left-back architectural corner
-      const slatGeo = trackGeo(new THREE.BoxGeometry(0.055, 3.5, 0.04));
-      for (let i = 0; i < 16; i++) {
-        const sl = new THREE.Mesh(slatGeo, slatWalnutMat);
-        sl.position.set(-5.15, 1.75, -3.2 + i * 0.42);
-        scene.add(sl);
+      // Walnut Slatted Acoustic Wall Paneling with Dark Felt Shadow Gaps on Left & Right Walls
+      const feltLeft = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.018, 3.44, 6.8)), acousticFeltMat);
+      feltLeft.position.set(-5.18, 1.82, 0.0);
+      scene.add(feltLeft);
+      const feltRight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.018, 3.44, 6.8)), acousticFeltMat);
+      feltRight.position.set(5.38, 1.82, 0.0);
+      scene.add(feltRight);
+      const slatGeo = trackGeo(new THREE.BoxGeometry(0.038, 3.42, 0.046));
+      for (let i = 0; i < 36; i++) {
+        const sz = -3.15 + i * 0.18;
+        const slL = new THREE.Mesh(slatGeo, slatWalnutMat);
+        slL.position.set(-5.145, 1.82, sz);
+        scene.add(slL);
+        const slR = new THREE.Mesh(slatGeo, slatWalnutMat);
+        slR.position.set(5.345, 1.82, sz);
+        scene.add(slR);
       }
 
-      // 3. Two Suspended Linear Brass & Frosted-Diffuser Pendant Fixtures over Walnut Table
-      const pendGlowMat = trackMat(new THREE.MeshBasicMaterial({ name: "boardroom_pendant_diffuser", color: 0xffebc6 }));
-      for (let p = 0; p < 2; p++) {
-        const pz = p === 0 ? -0.45 : 0.18;
-        const bar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.85, 0.045, 0.065)), darkSteelMat);
-        bar.position.set(0.0, 2.74, pz);
-        scene.add(bar);
-        const trim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.87, 0.012, 0.070)), brassMat);
-        trim.position.set(0.0, 2.765, pz);
-        scene.add(trim);
-        const diff = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.74, 0.016, 0.044)), pendGlowMat);
-        diff.position.set(0.0, 2.715, pz);
-        scene.add(diff);
-        // Suspension rods to ceiling
-        for (let sx = -1.15; sx <= 1.16; sx += 2.30) {
-          const rod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.006, 0.006, 0.78, 8)), darkSteelMat);
-          rod.position.set(sx, 3.14, pz);
-          scene.add(rod);
-        }
+      // Authentic Architectural Baseboard Molding with Shadow Reveal along Side & Back Walls
+      const baseLeft = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.032, 0.11, 8.6)), bronzeMullionMat);
+      baseLeft.position.set(-5.16, 0.055, 0.35);
+      scene.add(baseLeft);
+      const baseLeftTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.036, 0.010, 8.6)), brassMat);
+      baseLeftTrim.position.set(-5.158, 0.114, 0.35);
+      scene.add(baseLeftTrim);
+      const baseRight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.032, 0.11, 8.6)), bronzeMullionMat);
+      baseRight.position.set(5.36, 0.055, 0.35);
+      scene.add(baseRight);
+      const baseRightTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.036, 0.010, 8.6)), brassMat);
+      baseRightTrim.position.set(5.358, 0.114, 0.35);
+      scene.add(baseRightTrim);
+      const baseBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.11, 0.032)), bronzeMullionMat);
+      baseBack.position.set(0.1, 0.055, 4.38);
+      scene.add(baseBack);
+
+      // 3. Sleek Architectural Suspended Linear Bronze & Brass Pendant Fixture over Walnut Table (zero ceiling blowout!)
+      const pendGlowMat = trackMat(new THREE.MeshStandardMaterial({
+        name: "boardroom_pendant_diffuser",
+        color: 0xe8d8be,
+        emissive: 0xffdfad,
+        emissiveIntensity: 0.68,
+        roughness: 0.42,
+        metalness: 0.0
+      }));
+      const pendY = 2.94;
+      const pendZ = -0.18;
+      const pendBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.96, 0.044, 0.072)), bronzeMullionMat);
+      pendBar.position.set(0.0, pendY, pendZ);
+      scene.add(pendBar);
+      const pendBrass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.98, 0.012, 0.076)), brassMat);
+      pendBrass.position.set(0.0, pendY + 0.024, pendZ);
+      scene.add(pendBrass);
+      const pendDiff = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.84, 0.012, 0.044)), pendGlowMat);
+      pendDiff.position.set(0.0, pendY - 0.022, pendZ);
+      scene.add(pendDiff);
+      for (let sx = -1.24; sx <= 1.25; sx += 2.48) {
+        const cable = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.004, 0.004, 0.58, 8)), tbarAlumMat);
+        cable.position.set(sx, pendY + 0.31, pendZ);
+        scene.add(cable);
+        const canopy = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.038, 0.038, 0.018, 16)), bronzeMullionMat);
+        canopy.position.set(sx, 3.538, pendZ);
+        scene.add(canopy);
       }
 
-      // 4. Floor-to-Ceiling Glass Curtain Wall (-Z) Overlooking Downtown Detroit
-      // Subtle warm interior-facing anodized bronze/steel reflection trim on mullions
+      // 4. Multi-Step Architectural Bronze-Aluminum Glass Curtain Wall (-Z) Overlooking Downtown Detroit
+      // Subtle warm interior-facing anodized bronze reflection trim on stepped mullions
       const mullionWarmMat = trackMat(new THREE.MeshStandardMaterial({
         color: 0x3b3530,
         normalMap: metalPbr.normalMap,
@@ -1095,61 +1368,104 @@
         metalness: 0.78,
         envMapIntensity: 1.05
       }));
-      const mullionGeo = trackGeo(new THREE.BoxGeometry(0.09, 3.58, 0.16));
-      const mullionInGeo = trackGeo(new THREE.BoxGeometry(0.062, 3.56, 0.018));
+      const mullionOuterGeo = trackGeo(new THREE.BoxGeometry(0.098, 3.58, 0.14));
+      const mullionFinGeo = trackGeo(new THREE.BoxGeometry(0.056, 3.56, 0.18));
+      const mullionInGeo = trackGeo(new THREE.BoxGeometry(0.064, 3.56, 0.022));
+      const gasketVertGeo = trackGeo(new THREE.BoxGeometry(0.012, 3.56, 0.024));
       const mullionXs = [-4.6, -2.75, -0.92, 0.92, 2.75, 4.6];
       for (let i = 0; i < mullionXs.length; i++) {
-        const m = new THREE.Mesh(mullionGeo, darkSteelMat);
-        m.position.set(mullionXs[i], 1.78, -3.65);
-        scene.add(m);
+        const mx = mullionXs[i];
+        const mOuter = new THREE.Mesh(mullionOuterGeo, bronzeMullionMat);
+        mOuter.position.set(mx, 1.78, -3.68);
+        scene.add(mOuter);
+        const mFin = new THREE.Mesh(mullionFinGeo, darkSteelMat);
+        mFin.position.set(mx, 1.78, -3.57);
+        scene.add(mFin);
         const warmFace = new THREE.Mesh(mullionInGeo, mullionWarmMat);
-        warmFace.position.set(mullionXs[i], 1.78, -3.566);
+        warmFace.position.set(mx, 1.78, -3.478);
         scene.add(warmFace);
+        // Dark EPDM rubber glazing gaskets framing both edges of each glass bay
+        for (let gs = -1; gs <= 1; gs += 2) {
+          const gk = new THREE.Mesh(gasketVertGeo, epdmGasketMat);
+          gk.position.set(mx + gs * 0.052, 1.78, -3.655);
+          scene.add(gk);
+        }
       }
-      // Top transom header & sleek low window sill rail
-      const transom = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.14, 0.18)), darkSteelMat);
-      transom.position.set(0, 3.48, -3.65);
+      // Upper intermediate horizontal transom rail (y = 2.86m) + heavy stepped head transom & motorized shade pocket (y = 3.44m)
+      const midTransom = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.6, 0.072, 0.14)), bronzeMullionMat);
+      midTransom.position.set(0, 2.86, -3.63);
+      scene.add(midTransom);
+      const midTransomCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.6, 0.048, 0.022)), mullionWarmMat);
+      midTransomCap.position.set(0, 2.86, -3.555);
+      scene.add(midTransomCap);
+      const transom = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.16, 0.22)), bronzeMullionMat);
+      transom.position.set(0, 3.47, -3.62);
       scene.add(transom);
-      const sill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.24, 0.34)), darkSteelMat);
-      sill.position.set(0, 0.12, -3.56);
-      scene.add(sill);
-      const sillTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.02, 0.36)), brassMat);
-      sillTrim.position.set(0, 0.245, -3.56);
-      scene.add(sillTrim);
+      const shadePocket = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.6, 0.032, 0.065)), epdmGasketMat);
+      shadePocket.position.set(0, 3.385, -3.50);
+      scene.add(shadePocket);
 
-      // Subtle architectural low-glare anti-reflective curtain-wall glass (eliminates white pinpoint sun-orb glare in sky!)
+      // Stepped Window Sill Ledge with Linear Convector HVAC Grille Louvers & Brushed Bronze Nose Trim
+      const sill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.26, 0.36)), bronzeMullionMat);
+      sill.position.set(0, 0.13, -3.54);
+      sill.receiveShadow = true;
+      scene.add(sill);
+      const sillCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.028, 0.38)), mullionWarmMat);
+      sillCap.position.set(0, 0.272, -3.54);
+      sillCap.receiveShadow = true;
+      scene.add(sillCap);
+      const sillTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.014, 0.022)), brassMat);
+      sillTrim.position.set(0, 0.278, -3.352);
+      scene.add(sillTrim);
+      // Recessed linear HVAC supply louver slots along sill top
+      const grilleRecess = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(9.6, 0.008, 0.11)), epdmGasketMat);
+      grilleRecess.position.set(0, 0.285, -3.55);
+      scene.add(grilleRecess);
+      const louverGeo = trackGeo(new THREE.BoxGeometry(9.5, 0.006, 0.010));
+      for (let li = -2; li <= 2; li++) {
+        const lv = new THREE.Mesh(louverGeo, darkSteelMat);
+        lv.position.set(0, 0.289, -3.55 + li * 0.020);
+        scene.add(lv);
+      }
+
+      // Subtle architectural low-glare anti-reflective curtain-wall glass (crisp reflections without neon washout!)
       const glassMat = trackMat(new THREE.MeshPhysicalMaterial({
-        color: 0xd8c8b6,
+        color: 0xcfdbe6,
         roughness: 0.42,
-        metalness: 0.06,
+        metalness: 0.05,
         clearcoat: 1.0,
         clearcoatRoughness: 0.48,
         transparent: true,
-        opacity: 0.06,
-        envMapIntensity: 0.55,
+        opacity: 0.045,
+        envMapIntensity: 0.48,
         depthWrite: false
       }));
       const glassPane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10.6, 3.25)), glassMat);
-      glassPane.position.set(0, 1.86, -3.66);
+      glassPane.position.set(0, 1.86, -3.67);
       scene.add(glassPane);
 
       // 5. Real Photographic Curved Panoramic Downtown Detroit Skyline Outside 18th-Floor Glass Curtain Wall!
-      // Replaces flat procedural skyscraper boxes with real DSLR Detroit Renaissance Center & Detroit River panorama
       const concreteColMat = trackMat(new THREE.MeshStandardMaterial({
         map: concretePbr.map,
         normalMap: concretePbr.normalMap,
-        normalScale: new THREE.Vector2(0.55, 0.55),
+        normalScale: new THREE.Vector2(0.45, 0.45),
         roughness: 0.88,
         metalness: 0.04,
-        envMapIntensity: 0.35
+        envMapIntensity: 0.32
       }));
-      // Architectural raw poured-concrete structural columns flanking the corner curtain wall
+      // Architectural poured-concrete structural columns flanking the corner curtain wall with horizontal formwork reveals
+      const revealBandGeo = trackGeo(new THREE.BoxGeometry(0.692, 0.014, 0.692));
       for (let cx = -4.95; cx <= 4.96; cx += 9.90) {
         const colMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 3.58, 0.68)), concreteColMat);
         colMesh.position.set(cx, 1.79, -3.52);
         colMesh.castShadow = true;
         colMesh.receiveShadow = true;
         scene.add(colMesh);
+        for (let ry = 0.85; ry <= 2.95; ry += 0.95) {
+          const rev = new THREE.Mesh(revealBandGeo, epdmGasketMat);
+          rev.position.set(cx, ry, -3.52);
+          scene.add(rev);
+        }
       }
 
       const skylineMat = trackMat(new THREE.MeshBasicMaterial({
@@ -1206,29 +1522,65 @@
       cred.position.set(0, -1.56, 0.14);
       screenGroup.add(cred);
 
-      // 7. Book-Matched American Walnut Conference Table (roughness 0.18, satin-clearcoat varnish + calibrated window reflection!)
+      // 7. Book-Matched Satin American Walnut Conference Table (beveled bullnose edge, roughness 0.32..0.42, zero plastic glare!)
       const tableMat = trackMat(new THREE.MeshPhysicalMaterial({
         map: walnutPbr.map,
         normalMap: walnutPbr.normalMap,
-        normalScale: new THREE.Vector2(0.46, 0.46),
+        normalScale: new THREE.Vector2(0.52, 0.52),
         roughnessMap: walnutPbr.roughnessMap,
-        roughness: 0.18,
-        metalness: 0.03,
-        clearcoat: 0.92,
-        clearcoatRoughness: 0.18,
+        roughness: 0.42,
+        metalness: 0.02,
+        clearcoat: 0.14,
+        clearcoatRoughness: 0.44,
         clearcoatNormalMap: walnutPbr.normalMap,
-        clearcoatNormalScale: new THREE.Vector2(0.10, 0.10),
-        envMapIntensity: 0.36
+        clearcoatNormalScale: new THREE.Vector2(0.14, 0.14),
+        envMapIntensity: 0.40
       }));
-      const tableSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.86, 0.072, 1.44)), tableMat);
-      tableSlab.position.set(0.0, 0.714, -0.18);
+      const tHalfW = 1.915;
+      const tHalfD = 0.705;
+      const tCornerR = 0.075;
+      const tableShape = new THREE.Shape();
+      tableShape.moveTo(-tHalfW + tCornerR, -tHalfD);
+      tableShape.lineTo(tHalfW - tCornerR, -tHalfD);
+      tableShape.quadraticCurveTo(tHalfW, -tHalfD, tHalfW, -tHalfD + tCornerR);
+      tableShape.lineTo(tHalfW, tHalfD - tCornerR);
+      tableShape.quadraticCurveTo(tHalfW, tHalfD, tHalfW - tCornerR, tHalfD);
+      tableShape.lineTo(-tHalfW + tCornerR, tHalfD);
+      tableShape.quadraticCurveTo(-tHalfW, tHalfD, -tHalfW, tHalfD - tCornerR);
+      tableShape.lineTo(-tHalfW, -tHalfD + tCornerR);
+      tableShape.quadraticCurveTo(-tHalfW, -tHalfD, -tHalfW + tCornerR, -tHalfD);
+      const tableSlabGeo = trackGeo(new THREE.ExtrudeGeometry(tableShape, {
+        depth: 0.044,
+        bevelEnabled: true,
+        bevelThickness: 0.014,
+        bevelSize: 0.015,
+        bevelSegments: 4,
+        curveSegments: 10
+      }));
+      tableSlabGeo.rotateX(-Math.PI * 0.5);
+      // Shift so top face rests at exact local y = 0.000 (world y = 0.750m)
+      tableSlabGeo.translate(0.0, -0.058, 0.0);
+      // Normalize top & bullnose planar UVs so book-matched walnut grain maps seamlessly across 3.86m x 1.44m
+      const tPos = tableSlabGeo.attributes.position;
+      const tUv = tableSlabGeo.attributes.uv;
+      for (let vi = 0; vi < tPos.count; vi++) {
+        const vx = tPos.getX(vi);
+        const vz = tPos.getZ(vi);
+        tUv.setXY(vi, (vx + 1.93) / 3.86, (vz + 0.72) / 1.44);
+      }
+      tUv.needsUpdate = true;
+      const tableSlab = new THREE.Mesh(tableSlabGeo, tableMat);
+      tableSlab.position.set(0.0, 0.750, -0.18);
       tableSlab.castShadow = true;
       tableSlab.receiveShadow = true;
       scene.add(tableSlab);
 
-      // Brushed brass perimeter reveal beneath tabletop
-      const tableBrass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.78, 0.018, 1.36)), brassMat);
-      tableBrass.position.set(0.0, 0.670, -0.18);
+      // Recessed dark chamfered under-apron & brushed brass perimeter reveal beneath tabletop
+      const tableApron = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.66, 0.022, 1.24)), bronzeMullionMat);
+      tableApron.position.set(0.0, 0.668, -0.18);
+      scene.add(tableApron);
+      const tableBrass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.76, 0.014, 1.34)), brassMat);
+      tableBrass.position.set(0.0, 0.674, -0.18);
       scene.add(tableBrass);
 
       // Architectural twin steel & walnut pedestal legs + grounded contact-AO shadow
@@ -1237,7 +1589,10 @@
         leg.position.set(lx, 0.33, -0.18);
         leg.castShadow = true;
         scene.add(leg);
-        const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.035, 1.06)), brassMat);
+        const legInlay = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.252, 0.52, 0.56)), slatWalnutMat);
+        legInlay.position.set(lx, 0.34, -0.18);
+        scene.add(legInlay);
+        const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.032, 1.06)), brassMat);
         foot.position.set(lx, 0.018, -0.18);
         scene.add(foot);
         addContactAo(lx, 0.016, -0.18, 0.95, 1.55);
@@ -1304,6 +1659,7 @@
       const mugHandleGeo = trackGeo(new THREE.TorusGeometry(0.022, 0.0046, 10, 18, Math.PI));
       proceduralTableFallbackGroup = new THREE.Group();
       proceduralTableFallbackGroup.name = "boardroom_procedural_table_fallback";
+      proceduralTableFallbackGroup.userData.noMerge = true;
       scene.add(proceduralTableFallbackGroup);
 
       for (let i = 0; i < INVESTOR_SEATS.length; i++) {
@@ -1356,14 +1712,12 @@
         fbNoteGrp.add(pen);
         proceduralTableFallbackGroup.add(fbNoteGrp);
 
-        // Hollow beveled stoneware coffee mug with recessed glossy dark coffee surface inside + tight base Contact-AO
+        // Fallback procedural mug hidden automatically once sculpted Blender Prop_CeramicMug mounts
         const fGrp = new THREE.Group();
         fGrp.position.set(st.x, 0.752, -0.58);
         fGrp.rotation.y = st.rotY * 0.6;
         const mx = (i === 0 ? -0.23 : 0.23);
         const mz = -0.04;
-        addTableContactAo(st.x + mx, 0.7508, -0.58 + mz, 0.125, 0.125, 0);
-        addContactAo(st.x + mx, 0.7505, -0.58 + mz, 0.175, 0.175);
         const mug = new THREE.Mesh(mugBodyGeo, mugCeramicMat);
         mug.position.set(mx, -0.001, mz);
         mug.castShadow = true;
@@ -1378,10 +1732,10 @@
         coffee.rotation.x = -Math.PI * 0.5;
         coffee.position.set(mx, 0.078, mz);
         fGrp.add(coffee);
-        scene.add(fGrp);
+        proceduralTableFallbackGroup.add(fGrp);
       }
 
-      // Fallback executive tablet replaced automatically by laser-scanned Poly Haven Prop_Laptop on GLB load
+      // Fallback executive tablet replaced automatically by sculpted Blender Prop_Ultrabook on GLB load
       const fbTabAo = new THREE.Mesh(aoPlaneGeo, tableContactAoMat);
       fbTabAo.rotation.x = -Math.PI * 0.5;
       fbTabAo.rotation.z = 0.16;
@@ -1399,10 +1753,10 @@
       proceduralTableFallbackGroup.add(tabScreen);
 
       // Brushed-Stainless Vacuum Carafe + 3 Stoneware Espresso Cups seated FLUSH on dark brushed slate tray
-      addTableContactAo(0.56, 0.7506, 0.04, 0.49, 0.32, 0);
-      addContactAo(0.56, 0.7504, 0.04, 0.58, 0.40);
+      addTableContactAo(0.74, 0.7506, 0.06, 0.49, 0.32, 0);
+      addContactAo(0.74, 0.7504, 0.06, 0.58, 0.40);
       const trayGrp = new THREE.Group();
-      trayGrp.position.set(0.56, 0.752, 0.04);
+      trayGrp.position.set(0.74, 0.752, 0.06);
       scene.add(trayGrp);
       const tray = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.012, 0.26)), darkSteelMat);
       tray.castShadow = true;
@@ -1520,22 +1874,50 @@
         trayGrp.add(cGrp);
       }
 
-      // 9. Presentation Plinth + REAL 3D Machined ThermoLock-82 Prototype seated FLUSH onto plinth top!
-      addTableContactAo(-0.26, 0.7507, 0.14, 0.56, 0.45, 0);
-      addContactAo(-0.26, 0.7504, 0.14, 0.72, 0.58);
-      const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.024, 0.36)), darkSteelMat);
-      plinth.position.set(-0.26, 0.762, 0.14);
+      // 9. Chamfered Presentation Plinth + REAL 3D Machined ThermoLock-82 Prototype seated FLUSH onto plinth top!
+      const protoX = -0.14;
+      const protoZ = 0.18;
+      addTableContactAo(protoX, 0.7507, protoZ, 0.56, 0.45, 0);
+      addContactAo(protoX, 0.7504, protoZ, 0.72, 0.58);
+      const plinthShape = new THREE.Shape();
+      plinthShape.moveTo(-0.225, -0.175);
+      plinthShape.lineTo(0.225, -0.175);
+      plinthShape.lineTo(0.225, 0.175);
+      plinthShape.lineTo(-0.225, 0.175);
+      plinthShape.closePath();
+      const plinthGeo = trackGeo(new THREE.ExtrudeGeometry(plinthShape, {
+        depth: 0.016,
+        bevelEnabled: true,
+        bevelThickness: 0.004,
+        bevelSize: 0.005,
+        bevelSegments: 2
+      }));
+      plinthGeo.rotateX(-Math.PI * 0.5);
+      const plinthLacquerMat = trackMat(new THREE.MeshPhysicalMaterial({
+        color: 0x12151c,
+        normalMap: metalPbr.normalMap,
+        normalScale: new THREE.Vector2(0.12, 0.12),
+        roughness: 0.18,
+        metalness: 0.14,
+        clearcoat: 0.92,
+        clearcoatRoughness: 0.44,
+        envMapIntensity: 0.28
+      }));
+      const plinth = new THREE.Mesh(plinthGeo, plinthLacquerMat);
+      plinth.position.set(protoX, 0.754, protoZ);
       plinth.castShadow = true;
       plinth.receiveShadow = true;
       scene.add(plinth);
-      const plinthTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.48, 0.008, 0.38)), brassMat);
-      plinthTrim.position.set(-0.26, 0.752, 0.14);
+      const plinthTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.476, 0.006, 0.376)), brassMat);
+      plinthTrim.position.set(protoX, 0.753, protoZ);
       scene.add(plinthTrim);
       // Crisp tight contact-AO shadow directly beneath ThermoLock-82 on top of the plinth (plinthTopY = 0.774)
-      addTableContactAo(-0.26, 0.7747, 0.14, 0.34, 0.24, 0);
+      addTableContactAo(protoX, 0.7747, protoZ, 0.34, 0.24, 0);
 
       prototypeAnchor = new THREE.Group();
-      prototypeAnchor.position.set(-0.26, 0.773, 0.14);
+      prototypeAnchor.position.set(protoX, 0.773, protoZ);
+      prototypeAnchor.userData.dynamic = true;
+      prototypeAnchor.userData.noMerge = true;
       scene.add(prototypeAnchor);
       mountThermolockPrototype();
 
@@ -1606,10 +1988,10 @@
         gGrp.position.set(gx, 0.750, gz);
         scene.add(gGrp);
       }
-      addMachinedGear(0.14, 0.12, 0.056, 0.022, 14);
-      addMachinedGear(0.24, 0.22, 0.038, 0.018, 12);
-      addTableContactAo(-0.62, 0.7507, 0.22, 0.115, 0.115, 0);
-      addContactAo(-0.62, 0.7504, 0.22, 0.165, 0.165);
+      addMachinedGear(0.24, 0.14, 0.056, 0.022, 14);
+      addMachinedGear(0.34, 0.25, 0.038, 0.018, 12);
+      addTableContactAo(-0.56, 0.7507, 0.24, 0.115, 0.115, 0);
+      addContactAo(-0.56, 0.7504, 0.24, 0.165, 0.165);
       const bushPts = [
         new THREE.Vector2(0.020, 0.000),
         new THREE.Vector2(0.034, 0.000),
@@ -1624,7 +2006,7 @@
         new THREE.Vector2(0.020, 0.000)
       ];
       const bushing = new THREE.Mesh(trackGeo(new THREE.LatheGeometry(bushPts, 24)), gearMat);
-      bushing.position.set(-0.62, 0.750, 0.22);
+      bushing.position.set(-0.56, 0.750, 0.24);
       bushing.castShadow = true;
       bushing.receiveShadow = true;
       scene.add(bushing);
@@ -1757,8 +2139,16 @@
           pad.castShadow = true;
           ch.add(pad);
         });
-        scene.add(ch);
+        proceduralTableFallbackGroup.add(ch);
         addContactAo(st.x, 0.016, st.z, 1.02, 1.02);
+      }
+
+      const PERF = getPerfApi();
+      if (PERF) {
+        const envExclude = [prototypeAnchor, proceduralTableFallbackGroup];
+        PERF.deduplicateSceneMaterials(scene, { exclude: envExclude, sceneName: "boardroom" });
+        PERF.mergeStaticSceneGroups(scene, { THREE: THREE, trackGeo: trackGeo, exclude: envExclude, sceneName: "boardroom" });
+        PERF.freezeStaticMatrices(scene, { exclude: envExclude, sceneName: "boardroom" });
       }
     }
 
@@ -1820,21 +2210,7 @@
       act2PropsLoaded = false;
       const myToken = ++act2PropsLoadToken;
 
-      const loader = new THREE.GLTFLoader();
-      if (THREE.DRACOLoader) {
-        if (act2DracoLoader) {
-          act2DracoLoader.dispose();
-          act2DracoLoader = null;
-        }
-        const draco = new THREE.DRACOLoader();
-        draco.setDecoderPath("vendor/draco/");
-        loader.setDRACOLoader(draco);
-        act2DracoLoader = draco;
-      }
-
-      loader.load(
-        "assets/act2_props.glb",
-        function (gltf) {
+      const onGlbSuccess = function (gltf) {
           if (act2DracoLoader) {
             act2DracoLoader.dispose();
             act2DracoLoader = null;
@@ -1864,16 +2240,16 @@
               if (!m) return m;
               const nm = (m.name || "").toLowerCase();
               let finalMat = m;
-              if (nm.indexOf("modern_arm_chair_01_pillow") !== -1 && ldApi && ldApi.upgradeStandardToPhysical) {
+              if ((nm.indexOf("execchair_leather") !== -1 || nm.indexOf("modern_arm_chair_01_pillow") !== -1) && ldApi && ldApi.upgradeStandardToPhysical) {
                 if (!upgradedChairMats.has(m)) {
                   const pm = ldApi.upgradeStandardToPhysical(THREE, m, {
-                    sheen: 0.48,
+                    sheen: 0.44,
                     sheenRoughness: 0.68,
-                    sheenColor: 0x5c4232,
+                    sheenColor: 0x523b2c,
                     clearcoat: 0.14,
-                    clearcoatRoughness: 0.52
+                    clearcoatRoughness: 0.48
                   });
-                  pm.envMapIntensity = 0.62;
+                  pm.envMapIntensity = 0.58;
                   upgradedChairMats.set(m, pm);
                   // Track original source material too so its program reference is cleanly disposed
                   if (!mSeen.has(m)) {
@@ -1884,7 +2260,7 @@
                 finalMat = upgradedChairMats.get(m);
               } else {
                 if (typeof finalMat.envMapIntensity === "number") {
-                  finalMat.envMapIntensity = Math.min(finalMat.envMapIntensity, 0.85);
+                  finalMat.envMapIntensity = Math.min(finalMat.envMapIntensity, 0.90);
                 }
               }
               if (!mSeen.has(finalMat)) {
@@ -1942,60 +2318,105 @@
             return inst;
           }
 
-          // Hide procedural fallback notebooks/pens/tablet once real scanned Poly Haven props mount
+          // Detach procedural fallback chairs/mugs/notebooks/tablet so neither Raster nor GPU Path Tracer renders duplicates!
           if (proceduralTableFallbackGroup) {
             proceduralTableFallbackGroup.visible = false;
+            if (proceduralTableFallbackGroup.parent) {
+              proceduralTableFallbackGroup.parent.remove(proceduralTableFallbackGroup);
+            }
           }
 
-          // 1. Real scanned yellow legal notepads + A4 stacks + executive fountain pens in front of all 3 investors
-          //    Positioned cleanly ahead of seated wrists/hands (z = -0.45) with ZERO clipping and tight Contact-AO!
-          const notepadPlacements = [
-            { x: -1.04, z: -0.44, rotY: 0.22, sc: 0.85, penDx: 0.145, penDz: 0.055, penRot: 0.58 },
-            { x: -0.25, z: -0.46, rotY: 0.05, sc: 0.85, penDx: 0.145, penDz: 0.048, penRot: 0.34 },
-            { x:  0.42, z: -0.46, rotY: -0.18, sc: 0.84, penDx: -0.145, penDz: 0.052, penRot: -0.46 }
+          // 1. Sculpted Printed Investor Pitch Decks (30 fanned matte ivory sheets + wire-O spine + brass/gunmetal pen)
+          //    Positioned cleanly ahead of all 3 seated investors' hands/wrists with ZERO clipping and tight Contact-AO!
+          const binderPlacements = [
+            { x: -1.02, z: -0.44, rotY: 0.22, sc: 0.94 },
+            { x: -0.24, z: -0.46, rotY: 0.05, sc: 0.94 },
+            { x:  0.48, z: -0.44, rotY: -0.18, sc: 0.94 }
           ];
-          for (let i = 0; i < notepadPlacements.length; i++) {
-            const np = notepadPlacements[i];
-            spawnProp("Prop_OfficeNotepads", np.x, tableTopY, np.z, np.rotY, np.sc);
-            addPropAo(np.x, tableTopY + 0.0006, np.z, 0.38, 0.34, np.rotY, true);
-            spawnProp("Prop_ExecPen", np.x + np.penDx, tableTopY, np.z + np.penDz, np.penRot, 1.0);
+          for (let i = 0; i < binderPlacements.length; i++) {
+            const bp = binderPlacements[i];
+            spawnProp("Prop_PitchBinder", bp.x, tableTopY, bp.z, bp.rotY, bp.sc);
+            addPropAo(bp.x, tableTopY + 0.0006, bp.z, 0.38, 0.28, bp.rotY, true);
           }
 
-          // 2. Hero open angled laser-scanned laptop on the left/founder side of the walnut conference table
-          spawnProp("Prop_Laptop", -1.08, tableTopY, 0.16, 0.48, 1.0);
-          addPropAo(-1.08, tableTopY + 0.0006, 0.16, 0.46, 0.36, 0.48, true);
+          // 2. Sculpted Two-Tone Stoneware Coffee Mugs on Beveled Slate/Cork Coasters (glossy dark espresso meniscus)
+          const mugPlacements = [
+            { x: -1.38, z: -0.42, rotY: 2.55 },
+            { x:  0.06, z: -0.44, rotY: -0.45 },
+            { x:  0.84, z: -0.42, rotY: -0.85 },
+            { x: -1.42, z:  0.16, rotY: 2.35 }
+          ];
+          for (let mi = 0; mi < mugPlacements.length; mi++) {
+            const mp = mugPlacements[mi];
+            spawnProp("Prop_CeramicMug", mp.x, tableTopY, mp.z, mp.rotY, 1.0);
+            addPropAo(mp.x, tableTopY + 0.0006, mp.z, 0.145, 0.145, 0, true);
+          }
 
-          // 3. Real scanned brushed-metal pencil cup & stationery set on the right mid-table
-          spawnProp("Prop_Stationery", 1.06, tableTopY, -0.22, -0.35, 1.0);
-          addPropAo(1.06, tableTopY + 0.0006, -0.22, 0.26, 0.20, -0.35, true);
+          // 3. Hero CNC Brushed-Aluminum Ultrabook on left/founder side + Flush Brushed-Brass Table Power Grommet & Braided USB-C Cable!
+          spawnProp("Prop_Ultrabook", -1.04, tableTopY, 0.14, 0.42, 1.0);
+          addPropAo(-1.04, tableTopY + 0.0006, 0.14, 0.42, 0.30, 0.42, true);
+          spawnProp("Prop_TableGrommet", -0.56, tableTopY, -0.06, 0.0, 1.0);
+          addPropAo(-0.56, tableTopY + 0.0005, -0.06, 0.28, 0.15, 0.0, true);
 
-          // 4. Real scanned wooden/steel pitch clipboard resting on founder's right-foreground side of table
-          spawnProp("Prop_Clipboard", 1.00, tableTopY, 0.24, -0.34, 0.96);
-          addPropAo(1.00, tableTopY + 0.0006, 0.24, 0.30, 0.40, -0.34, true);
+          // 4. Real scanned brushed-metal pencil cup & executive clipboard accents on right side of walnut table
+          spawnProp("Prop_Stationery", 1.32, tableTopY, -0.26, -0.35, 1.0);
+          addPropAo(1.32, tableTopY + 0.0006, -0.26, 0.24, 0.20, -0.35, true);
+          spawnProp("Prop_Clipboard", 1.26, tableTopY, 0.24, -0.32, 0.94);
+          addPropAo(1.26, tableTopY + 0.0006, 0.24, 0.30, 0.40, -0.32, true);
 
-          // 5. Real scanned walnut-leg & dark-espresso leather executive armchairs flanking the table (rug top y = 0.016m)
+          // 5. Sculpted High-Back Ribbed Leather Executive Chairs (cast-aluminum loop armrests & 5-star caster bases on rug y = 0.016m)
+          //    3 chairs fitted directly to the 3 seated investors + 3 matching chairs flanking the conference table!
+          for (let i = 0; i < INVESTOR_SEATS.length; i++) {
+            const st = INVESTOR_SEATS[i];
+            spawnProp("Prop_ExecChair", st.x, 0.016, st.z, st.rotY, 1.00);
+          }
           const execChairPlacements = [
-            { x:  1.44, y: 0.016, z: -1.06, rotY: -0.38, sc: 1.00 },
-            { x: -2.06, y: 0.016, z: -0.18, rotY: Math.PI * 0.48, sc: 1.00 },
-            { x: -2.18, y: 0.016, z: -1.24, rotY: 0.52, sc: 0.98 }
+            { x:  1.36, y: 0.016, z: -1.04, rotY: -0.34, sc: 1.00 },
+            { x: -2.12, y: 0.016, z: -0.18, rotY: Math.PI * 0.46, sc: 1.00 },
+            { x:  2.12, y: 0.016, z: -0.18, rotY: -Math.PI * 0.46, sc: 1.00 }
           ];
           for (let c = 0; c < execChairPlacements.length; c++) {
             const cp = execChairPlacements[c];
             spawnProp("Prop_ExecChair", cp.x, cp.y, cp.z, cp.rotY, cp.sc);
-            addPropAo(cp.x, cp.y + 0.0006, cp.z, 1.05, 1.05, cp.rotY, false);
+            addPropAo(cp.x, cp.y + 0.0006, cp.z, 1.02, 1.02, cp.rotY, false);
+          }
+
+          const PERF = getPerfApi();
+          if (PERF && act2PropsGroup) {
+            PERF.deduplicateSceneMaterials(act2PropsGroup);
+            PERF.mergeStaticSceneGroups(act2PropsGroup, { THREE: THREE, trackGeo: trackGeo, sceneName: "boardroom", accumulate: true });
+            PERF.freezeStaticMatrices(act2PropsGroup, { sceneName: "boardroom", accumulate: true });
           }
 
           act2PropsLoaded = true;
+          if (pitchShadowScheduler) pitchShadowScheduler.markDirty();
           if (renderer && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
-        },
-        undefined,
-        function () {
+      };
+
+      const onGlbError = function () {
           if (act2DracoLoader) {
             act2DracoLoader.dispose();
             act2DracoLoader = null;
           }
+      };
+
+      const PERF = getPerfApi();
+      if (PERF && PERF.sharedAssetCache) {
+        PERF.sharedAssetCache.loadGlbCached(THREE, "assets/act2_props.glb", onGlbSuccess, onGlbError, "vendor/draco/");
+      } else {
+        const loader = new THREE.GLTFLoader();
+        if (THREE.DRACOLoader) {
+          if (act2DracoLoader) {
+            act2DracoLoader.dispose();
+            act2DracoLoader = null;
+          }
+          const draco = new THREE.DRACOLoader();
+          draco.setDecoderPath("vendor/draco/");
+          loader.setDRACOLoader(draco);
+          act2DracoLoader = draco;
         }
-      );
+        loader.load("assets/act2_props.glb", onGlbSuccess, undefined, onGlbError);
+      }
     }
 
     // ===================== Spawn 3 Seated 3D Investors from crew_workers.glb =====================
@@ -2815,13 +3236,13 @@
       scene.add(windowCoolFill);
 
       // Sculpted warm interior 3/4 Rembrandt fill from overhead linear brass pendant (cool window key vs warm interior depth!)
-      const pendantKey = new THREE.PointLight(0xffd8a4, 7.8, 8.2, 2.0);
-      pendantKey.position.set(1.25, 2.34, 1.45);
+      const pendantKey = new THREE.PointLight(0xffd8a4, 6.4, 8.2, 2.0);
+      pendantKey.position.set(1.25, 2.38, 1.45);
       scene.add(pendantKey);
 
       // Focused tight museum spotlight carving metallic highlights purely on the machined ThermoLock-82 prototype
-      const protoSpot = new THREE.PointLight(0xfff4e2, 8.8, 2.3, 2.0);
-      protoSpot.position.set(-0.26, 1.46, 0.42);
+      const protoSpot = new THREE.PointLight(0xfff4e2, 5.6, 2.1, 2.0);
+      protoSpot.position.set(-0.14, 1.48, 0.44);
       scene.add(protoSpot);
 
       // Soft cool slate-blue rim bounce repositioned forward/low so ZERO circular point-light specular orb hits the wall screen!
@@ -2851,6 +3272,29 @@
       injectHud();
       bindInputEvents();
       initPitchPostProcessing();
+
+      const PERF = getPerfApi();
+      if (PERF) {
+        pitchShadowScheduler = PERF.createShadowMapScheduler(renderer, { interval: 3 });
+        pitchPerfGovernor = PERF.createAdaptivePerfGovernor({
+          maxDpr: 1.5,
+          minDpr: 1.0,
+          onScaleChange: function (nextDpr) {
+            if (!mounted) return;
+            renderer.setPixelRatio(nextDpr);
+            if (pitchLookdev && pitchLookdev.setSize) {
+              pitchLookdev.setSize(window.innerWidth, window.innerHeight);
+            } else if (pitchComposer && pitchComposer.setPixelRatio) {
+              pitchComposer.setPixelRatio(nextDpr);
+            }
+          }
+        });
+        PERF.registerActiveScene("boardroom", {
+          renderer: renderer,
+          governor: pitchPerfGovernor,
+          shadowScheduler: pitchShadowScheduler
+        });
+      }
 
       const LOOKDEV = root.EPIPHANY_LOOKDEV || null;
       pitchPathTracer = (LOOKDEV && LOOKDEV.createHybridPathTracer && root.THREE_PT)
@@ -2885,6 +3329,11 @@
         root.EPIPHANY_AUDIO_SPATIAL.setScene("garage");
       }
       clearEvents();
+      if (pitchShadowScheduler) {
+        pitchShadowScheduler.dispose();
+        pitchShadowScheduler = null;
+      }
+      pitchPerfGovernor = null;
       if (pitchPathTracer) {
         pitchPathTracer.disable();
         pitchPathTracer = null;
@@ -2920,6 +3369,10 @@
       styleEl = null;
 
       if (sunsetDirLight && sunsetDirLight.shadow && sunsetDirLight.shadow.map) {
+        if (sunsetDirLight.shadow.map.depthTexture) {
+          sunsetDirLight.shadow.map.depthTexture.dispose();
+          sunsetDirLight.shadow.map.depthTexture = null;
+        }
         sunsetDirLight.shadow.map.dispose();
         sunsetDirLight.shadow.map = null;
       }
@@ -2954,9 +3407,43 @@
       renderer.shadowMap.needsUpdate = true;
     }
 
+    const EXEC_POSE_L = [
+      { ax: 0.008, ay: 0.04, az: 0.012, fx: -0.012, fy: -0.07 },
+      { ax: 0.014, ay: 0.06, az: 0.018, fx: -0.016, fy: 0.08 },
+      { ax: 0.010, ay: -0.02, az: 0.010, fx: -0.012, fy: -0.08 }
+    ];
+    const EXEC_POSE_R = [
+      { ax: 0.010, ay: -0.05, az: -0.012, fx: -0.014, fy: 0.08 },
+      { ax: 0.012, ay: -0.03, az: -0.014, fx: -0.015, fy: 0.05 },
+      { ax: 0.014, ay: -0.04, az: -0.016, fx: -0.016, fy: 0.06 }
+    ];
+    let _renderPitchDt = 0;
+    let _renderPitchElapsed = 0;
+    let _renderPitchIsTermSheet = false;
+
+    function renderPitchRaster() {
+      if (pitchLookdev) {
+        let targetFocus = _renderPitchIsTermSheet ? 2.75 : 3.12;
+        if (camOverride) {
+          targetFocus = Math.max(0.8, Math.min(6.0, Math.hypot(
+            camOverride.pos[0] - camOverride.look[0],
+            camOverride.pos[1] - camOverride.look[1],
+            camOverride.pos[2] - camOverride.look[2]
+          )));
+        }
+        pitchLookdev.setFocus(targetFocus, 1.38);
+        pitchLookdev.render(_renderPitchDt, _renderPitchElapsed);
+      } else if (pitchComposer) {
+        pitchComposer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+    }
+
     // ===================== Per-Frame Investor Reactions & Render Tick =====================
     function tickAndRender(dt, elapsed) {
       if (!mounted || !scene || !camera) return;
+      const frameT0 = typeof performance !== "undefined" ? performance.now() : 0;
       if (dt > 0) fpsAvg = fpsAvg * 0.90 + (1 / dt) * 0.10;
 
       const raw = getSimState();
@@ -3037,17 +3524,12 @@
         if (a.gazeHold <= 0) {
           a.gazeStep = (a.gazeStep + 1) % 5;
           a.gazeHold = 2.1 + ((a.gazeStep * 7 + i * 3) % 5) * 0.55;
-          // [yaw, pitch]: founder (0, 0), prototype on table (down), 4K screen (left-up), partner glance (side)
-          const targets = [
-            [0.02, 0.00],       // Direct eye contact with founder
-            [-0.08, 0.14],      // Inspecting ThermoLock-82 prototype on walnut table
-            [-0.32, -0.05],     // Reading 4K Wall Pitch Screen metrics
-            [i === 0 ? 0.22 : -0.18, 0.02], // Glancing at fellow boardroom partner
-            [0.05, 0.09]        // Checking leather portfolio notes
-          ];
-          const picked = targets[(a.gazeStep + i) % targets.length];
-          a.gazeTargetYaw = picked[0];
-          a.gazeTargetPitch = picked[1];
+          const idxG = (a.gazeStep + i) % 5;
+          if (idxG === 0) { a.gazeTargetYaw = 0.02; a.gazeTargetPitch = 0.00; }
+          else if (idxG === 1) { a.gazeTargetYaw = -0.08; a.gazeTargetPitch = 0.14; }
+          else if (idxG === 2) { a.gazeTargetYaw = -0.32; a.gazeTargetPitch = -0.05; }
+          else if (idxG === 3) { a.gazeTargetYaw = i === 0 ? 0.22 : -0.18; a.gazeTargetPitch = 0.02; }
+          else { a.gazeTargetYaw = 0.05; a.gazeTargetPitch = 0.09; }
         }
         const saccadeLerp = Math.min(1, dt * 4.5);
         a.gazeCurYaw += (a.gazeTargetYaw - a.gazeCurYaw) * saccadeLerp;
@@ -3084,12 +3566,9 @@
         const g1 = Math.sin(elapsed * 1.05 + a.phase) * Math.sin(elapsed * 0.38 + a.phase * 1.6);
         const g2 = Math.cos(elapsed * 0.98 + a.phase * 0.8) * Math.sin(elapsed * 0.34 + a.phase);
         const leanComp = -a.currentLean * 0.42;
-        const poseL = i === 0 ? { ax: 0.008, ay: 0.04, az: 0.012, fx: -0.012, fy: -0.07 }
-          : i === 1 ? { ax: 0.014, ay: 0.06, az: 0.018, fx: -0.016, fy: 0.08 }
-          : { ax: 0.010, ay: -0.02, az: 0.010, fx: -0.012, fy: -0.08 };
-        const poseR = i === 0 ? { ax: 0.010, ay: -0.05, az: -0.012, fx: -0.014, fy: 0.08 }
-          : i === 1 ? { ax: 0.012, ay: -0.03, az: -0.014, fx: -0.015, fy: 0.05 }
-          : { ax: 0.014, ay: -0.04, az: -0.016, fx: -0.016, fy: 0.06 };
+        const poseIdx = i < 3 ? i : 2;
+        const poseL = EXEC_POSE_L[poseIdx];
+        const poseR = EXEC_POSE_R[poseIdx];
         if (a.armL) {
           a.armL.rotation.x = leanComp + poseL.ax + (eager ? -0.006 : isLow ? 0.006 : 0.0) + g1 * 0.006;
           a.armL.rotation.y = poseL.ay;
@@ -3110,29 +3589,20 @@
         }
       }
 
-      const rasterRender = function () {
-        if (pitchLookdev) {
-          // Focus crisply on seated executives & walnut prototype (or exact camOverride distance for close-up inspection!)
-          let targetFocus = isTermSheet ? 2.75 : 3.12;
-          if (camOverride) {
-            targetFocus = Math.max(0.8, Math.min(6.0, Math.hypot(
-              camOverride.pos[0] - camOverride.look[0],
-              camOverride.pos[1] - camOverride.look[1],
-              camOverride.pos[2] - camOverride.look[2]
-            )));
-          }
-          pitchLookdev.setFocus(targetFocus, 1.38);
-          pitchLookdev.render(dt, elapsed);
-        } else if (pitchComposer) {
-          pitchComposer.render();
-        } else {
-          renderer.render(scene, camera);
-        }
-      };
+      if (pitchShadowScheduler) {
+        pitchShadowScheduler.beforeRender(reactionTimer > 0 || dragging);
+      }
+
+      _renderPitchDt = dt;
+      _renderPitchElapsed = elapsed;
+      _renderPitchIsTermSheet = !!isTermSheet;
       if (pitchPathTracer && pitchPathTracer.isEnabled()) {
-        pitchPathTracer.renderFrame(dt, elapsed, rasterRender);
+        pitchPathTracer.renderFrame(dt, elapsed, renderPitchRaster);
       } else {
-        rasterRender();
+        renderPitchRaster();
+      }
+      if (pitchPerfGovernor && frameT0 > 0) {
+        pitchPerfGovernor.recordFrame(performance.now() - frameT0, dt * 1000);
       }
     }
 
