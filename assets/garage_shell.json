@@ -40,7 +40,9 @@
   "window_backdrop",
   "garage_conduit",
   "garage_breaker_panel",
-  "garage_shop_light"
+  "garage_shop_light",
+  "garage_shop_light_car",
+  "garage_shop_light_right_bay"
  ],
  "garageDoor": {
   "width": 4.88,
