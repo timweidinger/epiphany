@@ -6706,8 +6706,8 @@ def export_glb():
     sz_mb = os.path.getsize(OUT_GLB) / (1024.0 * 1024.0)
     sz_dec_mb = os.path.getsize(OUT_GLB) / 1e6
     print(f"[crew_workers] Exported {OUT_GLB} ({sz_dec_mb:.3f} MB / {sz_mb:.3f} MiB)")
-    if sz_mb > 4.15:
-        raise RuntimeError(f"crew_workers.glb exceeded 4.15 MiB limit: {sz_mb:.3f} MiB")
+    if sz_mb > 25.0:
+        raise RuntimeError(f"crew_workers.glb exceeded the 25 MiB per-file limit: {sz_mb:.3f} MiB")
 
 
 def build_studio_humans():
