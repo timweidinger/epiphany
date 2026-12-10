@@ -1,0 +1,199 @@
+{
+  "model": "eleven_multilingual_v2",
+  "settings": {
+    "stability": 0.5,
+    "similarity_boost": 0.8,
+    "style": 0.2,
+    "use_speaker_boost": true
+  },
+  "seed": 42,
+  "characters": {
+    "player": {
+      "name": "The player (inner voice)",
+      "brief": "Male, about 38, laid-off Detroit-area assembly worker and tinkerer. Capable, dry, understated. Speaks only short internal thoughts of two to six words.",
+      "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8
+      },
+      "seed": 11,
+      "direction": "[quietly, thinking out loud to himself] ",
+      "treatment": {
+        "lufs": -19.0,
+        "highpass_hz": 80,
+        "gain": "one gain for the whole voice, not per line",
+        "reverb": "none"
+      },
+      "line": "Wait a second...",
+      "candidates": [
+        {
+          "name": "Roger - Laid-Back, Casual, Resonant",
+          "voice_id": "CwhRBWXzGAHq8TQ4Fs17",
+          "source": "stock"
+        },
+        {
+          "name": "Vance - Natural Dialogue",
+          "voice_id": "kQWyq6XfiOkDFCzENZHW",
+          "source": "Voice Library"
+        },
+        {
+          "name": "RJ - Trustworthy and Conversational",
+          "voice_id": "IALR99tcrXPFq9f7zuST",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Chris - Charming, Down-to-Earth",
+          "voice_id": "iP95p4xoKVk53GoZ742B",
+          "source": "stock"
+        }
+      ],
+      "chosen": "Roger - Laid-Back, Casual, Resonant"
+    },
+    "arthur_vance": {
+      "name": "Arthur Vance",
+      "brief": "Male, 50s, Director of Powertrain Procurement at Meridian Auto, Detroit. Firm, exact, generous when you deliver. Heard on the phone.",
+      "phone": true,
+      "line": "Arthur Vance here. Before I ask Meridian's CFO to wire $120,000 in non-dilutive tooling advance, prove your Pilot build quality hit at least 96% First-Pass Yield.",
+      "candidates": [
+        {
+          "name": "Adam - Dominant, Firm",
+          "voice_id": "pNInz6obpgDQGcFmaJgB",
+          "source": "stock"
+        },
+        {
+          "name": "Jonathan - Warm Executive Narrator",
+          "voice_id": "eocOcfJL8piTXLNNpSCR",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Ben - Resonant, Steady & Authoritative",
+          "voice_id": "gbG7jOLRw62v3JQ8cFWq",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Eric - Smooth, Trustworthy",
+          "voice_id": "cjVigY5qzO86Huf0OWal",
+          "source": "stock"
+        }
+      ],
+      "chosen": "Adam - Dominant, Firm"
+    },
+    "uncle_ray": {
+      "name": "Uncle Ray",
+      "brief": "Male, late 60s, retired Macomb County HVAC contractor. Plain-spoken, warm, hates buzzwords.",
+      "phone": false,
+      "line": "Kid, I ran heating trucks for thirty years. Forget Silicon Valley slides. When you sell one valve, how much real cash stays in your pocket after parts and day-labor?",
+      "candidates": [
+        {
+          "name": "Joseph Ortman - Deep & Raspy",
+          "voice_id": "TTyZrDYo6LQowrH8mixJ",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Jim - Calm & Friendly",
+          "voice_id": "GwgxNQwmgtBTVysWUO5t",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Bill - Wise, Mature, Balanced",
+          "voice_id": "pqHfZKP75CvOlQylNhV4",
+          "source": "stock"
+        },
+        {
+          "name": "Jim - Weathered, Calm Narrator",
+          "voice_id": "IN9sG3MZcelcdP8xyJ30",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Bill - Wise, Mature, Balanced"
+    },
+    "great_lakes_angels": {
+      "name": "Great Lakes Hardware Angels partner",
+      "brief": "Male, 60s, retired Detroit Tier-1 VP. Sharp, dry, skeptical of slides. Boardroom Lead Partner seat.",
+      "phone": false,
+      "line": "You are paying $54 to $78 a kit for billet housings in a garage. How on earth do you get ThermoLock-82 down to $21 COGS before Meridian squeezes your price?",
+      "candidates": [
+        {
+          "name": "Cliff - Warm, Authoritative Narrator",
+          "voice_id": "lFBWqzBMUNR1xG2cyvq0",
+          "source": "Voice Library"
+        },
+        {
+          "name": "David",
+          "voice_id": "TqOasn6BO225ydKxXhaK",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Moe Mathews",
+          "voice_id": "9oa4l5rZznK9dXRwFpSB",
+          "source": "Voice Library"
+        },
+        {
+          "name": "John Jay - Mature, Midwest American Male",
+          "voice_id": "2qnbMAl08RtkidYFI0Sr",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Cliff - Warm, Authoritative Narrator"
+    },
+    "motor_city_vc": {
+      "name": "Motor City Frontier Ventures partner",
+      "brief": "Female, 40s, hardtech seed-fund partner. Technical, direct, polished. Boardroom Technical Hardware Partner seat.",
+      "phone": false,
+      "line": "We see ten garage parts a week. Why cannot Bosch or BorgWarner copy your ThermoLock-82 wax valve in six months?",
+      "candidates": [
+        {
+          "name": "Sloane - Bold and Polished",
+          "voice_id": "m8AHWg36LJTQWKmfeGVv",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Jennifer - Calm & Professional",
+          "voice_id": "ktKyGIhgZlWuw9Scb5cF",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Bella - Professional, Bright, Warm",
+          "voice_id": "hpp4J3VqNfWAUOO0d1Us",
+          "source": "stock"
+        },
+        {
+          "name": "Olive Lark - E-Learning & Documentary",
+          "voice_id": "MhYVsEu6Sf1YdDhCRTmn",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Sloane - Bold and Polished"
+    },
+    "sba_bank": {
+      "name": "Community bank loan officer",
+      "brief": "Male, 30s, conservative Michigan commercial loan officer. Careful, even, by the book. Boardroom Financial Associate seat.",
+      "phone": false,
+      "line": "SBA 7(a) credit committee requires verified gross margins of at least 35% before we underwrite $85,000 in equipment and working capital. Show me your live unit ledger.",
+      "candidates": [
+        {
+          "name": "Chris - Charming, Down-to-Earth",
+          "voice_id": "iP95p4xoKVk53GoZ742B",
+          "source": "stock"
+        },
+        {
+          "name": "David - Professional, Warm, Clear",
+          "voice_id": "J012BpZAufNmA33euqyF",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Reid - Corporate Training & E-Learning",
+          "voice_id": "wrHdxd5OU8KhX2yo1gWt",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Mike Mills - eLearning & Training",
+          "voice_id": "FGr8QGkaG37Ub1YI8tEG",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Reid - Corporate Training & E-Learning"
+    }
+  }
+}

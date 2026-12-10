@@ -8,7 +8,29 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  const SAVE_VERSION = 1;
+  const SAVE_VERSION = 2;
+  // Game clock: a game day runs from waking (6:30 AM) until the founder sleeps. clockMin counts minutes
+  // since the midnight that began the day and may pass 1440 when the founder works through the night.
+  const DAY_START_MIN = 390;
+  const ACT1_START_MIN = 1410;
+  const CREW_SHIFT_END_MIN = 900;
+  const DEADLINE_WARNING_DAYS = 2;
+  const LATE_GRACE_DAYS = 3;
+  const LATE_PRICE_FACTOR = 0.9;
+  const LATE_REPUTATION_PENALTY = 8;
+  const CANCEL_REPUTATION_PENALTY = 15;
+  // Stated time cost of every action that moves the clock, in game minutes.
+  const ACTION_COSTS = {
+    install_part: 4,
+    dyno_cycle: 20,
+    pack_prototype: 15,
+    phone_call: 10,
+    precision_build: 120,
+    bench_unit: 90,
+    ship_batch: 30,
+    crew_shift: 480
+  };
+  const PHASE_RANK = { title: 0, explore_garage: 1, assemble: 1, dyno_ready: 2, dyno_running: 2, eureka: 3, pack_ready: 3, packed: 4, sleep_ready: 4, morning_ringing: 5, phone_call: 5, manufacturing: 6 };
   const LABOR_BURDEN = 1.45;
   const FOUNDER_DAILY_HOURS = 10;
 
@@ -970,8 +992,9 @@
     return {
       version: SAVE_VERSION,
       phase: "title", // title | explore_garage | assemble | dyno_ready | dyno_running | eureka | pack_ready | packed | sleep_ready | morning_ringing | phone_call | manufacturing
-      timeOfDay: "night", // night | morning | day
+      timeOfDay: "night", // night | morning | day (derived from clockMin by spendClock and advanceTime)
       day: 1,
+      clockMin: ACT1_START_MIN,
       workHoursLeft: FOUNDER_DAILY_HOURS,
       // Assembly progress for Act 1 hero prototype (and hands-on precision mode)
       installedParts: [], // array of part idx (1..20)
@@ -991,8 +1014,12 @@
         progress: 0
       },
       // Shipping & Phone
-      packedPrototype: false,
-      shippedPrototype: false,
+      packedPrototype: false, // sealed in the shipping box, waiting on the bench for the courier
+      shippedPrototype: false, // collected by the courier: it has left the garage
+      shipments: [], // [{ id, kind: "prototype" | "units", label, qty, status: "awaiting_pickup" | "in_transit" | "delivered", packedDay, departDay, arriveDay }]
+      shipmentSeq: 0,
+      invoiceSeq: 0,
+      failedContracts: [],
       phoneStep: 0,
       // Manufacturing & Business Economy
       cash: 2400,
@@ -1029,6 +1056,43 @@
     if (s.log.length > 40) s.log.length = 40;
   }
 
+  function timeOfDayFromClock(clockMin) {
+    const m = ((Math.round(clockMin) % 1440) + 1440) % 1440;
+    if (m >= 300 && m < 720) return "morning";
+    if (m >= 720 && m < 1260) return "day";
+    return "night";
+  }
+
+  function formatClock(clockMin) {
+    const m = ((Math.round(clockMin) % 1440) + 1440) % 1440;
+    const h24 = Math.floor(m / 60);
+    const mm = m % 60;
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return h12 + ":" + (mm < 10 ? "0" : "") + mm + " " + (h24 < 12 ? "AM" : "PM");
+  }
+
+  // The only way a work action moves the clock within a day. Mutates the given (already cloned) state.
+  function spendClock(s, minutes) {
+    s.clockMin = Math.round((typeof s.clockMin === "number" ? s.clockMin : DAY_START_MIN) + Math.max(0, minutes));
+    s.timeOfDay = timeOfDayFromClock(s.clockMin);
+  }
+
+  // Single authoritative life-cycle stage of the Act 1 prototype valve.
+  function getPrototypeStage(state) {
+    const s = state || {};
+    const n = Array.isArray(s.installedParts) ? s.installedParts.length : 0;
+    const d = s.dyno || {};
+    if (s.shippedPrototype) {
+      const sh = (s.shipments || []).find(function (x) { return x.kind === "prototype"; });
+      return sh && sh.status === "in_transit" ? "in_transit" : "delivered";
+    }
+    if (s.packedPrototype) return "packed";
+    if (d.completed) return "tested";
+    if (d.mounted || d.running) return "on_dyno";
+    if (n >= BOM_PARTS.length) return "assembled";
+    return n > 0 ? "assembling" : "parts_on_bench";
+  }
+
   function startAct1(state) {
     const s = cloneState(state);
     if (s.phase === "title") {
@@ -1062,6 +1126,7 @@
       s.torqueResults[idx] = Number(nm.toFixed(1));
     }
     s.installedParts.push(idx);
+    spendClock(s, ACTION_COSTS.install_part);
     if (s.phase === "explore_garage") s.phase = "assemble";
     if (s.installedParts.length === BOM_PARTS.length) {
       if (s.phase === "assemble") {
@@ -1076,6 +1141,12 @@
     const s = cloneState(state);
     if (s.installedParts.length < BOM_PARTS.length) {
       return { state: s, ok: false, reason: "Complete all 20 parts before dyno testing." };
+    }
+    if (s.dyno.completed || s.packedPrototype) {
+      return { state: s, ok: false, reason: "The prototype already passed the dyno." };
+    }
+    if (s.dyno.running) {
+      return { state: s, ok: false, reason: "The dyno cycle is already running." };
     }
     s.dyno.mounted = true;
     s.dyno.tempC = 22.0;
@@ -1114,6 +1185,12 @@
     if (s.installedParts.length < BOM_PARTS.length) {
       return { state: s, ok: false, reason: "Assemble all 20 parts first." };
     }
+    if (s.dyno.completed || s.packedPrototype) {
+      return { state: s, ok: false, reason: "The prototype already passed the dyno." };
+    }
+    if (s.dyno.running) {
+      return { state: s, ok: false, reason: "The dyno cycle is already running." };
+    }
     s.dyno.mounted = true;
     s.dyno.running = true;
     s.dyno.progress = 0;
@@ -1136,6 +1213,7 @@
     if (s.dyno.progress >= 1) {
       s.dyno.running = false;
       s.dyno.completed = true;
+      spendClock(s, ACTION_COSTS.dyno_cycle);
       s.phase = "eureka";
       addLog(s, "EUREKA! -38% warm-up friction, +13.4% cold-start efficiency, 0.0 sccm bypass leak!");
       return { state: s, completed: true };
@@ -1149,32 +1227,196 @@
     return stepDynoCycle(started.state, 1.0);
   }
 
+  function addShipment(s, spec) {
+    s.shipmentSeq = (s.shipmentSeq || 0) + 1;
+    const sh = {
+      id: "SHP-" + s.shipmentSeq,
+      kind: spec.kind,
+      label: spec.label,
+      qty: spec.qty,
+      status: spec.status,
+      packedDay: s.day,
+      departDay: spec.status === "in_transit" ? s.day : null,
+      arriveDay: spec.status === "in_transit" ? s.day + 1 : null
+    };
+    if (!Array.isArray(s.shipments)) s.shipments = [];
+    s.shipments.push(sh);
+    return sh;
+  }
+
+  // Seals the tested prototype in the shipping box. The box waits on the bench until the overnight courier
+  // collects it (when the founder sleeps); it reaches Detroit the next morning.
   function packAndShipPrototype(state) {
     const s = cloneState(state);
-    if (!s.dyno.completed) {
+    if (s.packedPrototype || s.shippedPrototype) {
+      return { state: s, ok: false, reason: s.shippedPrototype ? "The prototype already shipped to Meridian Auto." : "The prototype is already packed. The courier collects it overnight." };
+    }
+    if (s.installedParts.length < BOM_PARTS.length || !s.dyno.completed) {
       return { state: s, ok: false, reason: "Pass the thermal dyno test before shipping." };
     }
     s.packedPrototype = true;
-    s.shippedPrototype = true;
+    s.dyno.mounted = false;
+    spendClock(s, ACTION_COSTS.pack_prototype);
+    addShipment(s, { kind: "prototype", label: "ThermoLock-82 prototype to Meridian Auto (Detroit)", qty: 1, status: "awaiting_pickup" });
     s.phase = "sleep_ready";
-    addLog(s, "Packed ThermoLock-82 in charcoal foam and dispatched overnight to Meridian Auto Powertrain Lab (Detroit).");
+    addLog(s, "Packed ThermoLock-82 in charcoal foam and taped the box. Priority Overnight courier pickup is booked for Meridian Auto Powertrain Lab (Detroit).");
     return { state: s, ok: true };
   }
 
-  function sleepAndWake(state) {
+  // Processes exactly one night and the following morning, in a fixed order. Mutates s; appends to events.
+  function advanceOneDay(s, totals, events) {
+    // 1. Evening courier pickup: everything packed and waiting leaves the garage.
+    for (let i = 0; i < s.shipments.length; i++) {
+      const sh = s.shipments[i];
+      if (sh.status === "awaiting_pickup") {
+        sh.status = "in_transit";
+        sh.departDay = s.day;
+        sh.arriveDay = s.day + 1;
+        if (sh.kind === "prototype") s.shippedPrototype = true;
+        addLog(s, "Courier collected " + sh.label + ".");
+        events.push({ type: "shipment_departed", day: s.day, shipmentId: sh.id, kind: sh.kind, text: "Courier collected " + sh.label + "." });
+      }
+    }
+
+    // 2. A new day starts at 6:30 AM.
+    s.day += 1;
+    s.clockMin = DAY_START_MIN;
+    s.timeOfDay = "morning";
+    s.workHoursLeft = FOUNDER_DAILY_HOURS;
+
+    // 3. Deliveries due today arrive.
+    for (let i = 0; i < s.shipments.length; i++) {
+      const sh = s.shipments[i];
+      if (sh.status === "in_transit" && s.day >= sh.arriveDay) {
+        sh.status = "delivered";
+        addLog(s, "Delivered: " + sh.label + ".");
+        events.push({ type: "shipment_delivered", day: s.day, shipmentId: sh.id, kind: sh.kind, text: "Delivered: " + sh.label + "." });
+        if (sh.kind === "prototype" && (s.phase === "sleep_ready" || s.phase === "packed")) {
+          s.phase = "morning_ringing";
+          addLog(s, "Morning sunlight fills the garage. The wall phone is ringing!");
+          events.push({ type: "morning_ringing", day: s.day, text: "The wall phone is ringing." });
+        }
+      }
+    }
+    const kept = [];
+    for (let i = 0; i < s.shipments.length; i++) {
+      const sh = s.shipments[i];
+      if (sh.kind === "prototype" || sh.status !== "delivered" || s.day - sh.arriveDay < 2) kept.push(sh);
+    }
+    s.shipments = kept;
+
+    // 4. Customers pay invoices that are due.
+    const remainingAR = [];
+    for (let i = 0; i < s.receivables.length; i++) {
+      const inv = s.receivables[i];
+      if (s.day >= inv.dueDay) {
+        s.cash = Number((s.cash + inv.amount).toFixed(2));
+        totals.collected = Number((totals.collected + inv.amount).toFixed(2));
+        addLog(s, "Wire received: " + inv.id + " from " + inv.customer + " (+$" + inv.amount + ").");
+        events.push({ type: "invoice_paid", day: s.day, invoiceId: inv.id, amount: inv.amount, text: inv.customer + " paid " + inv.id + " (+$" + inv.amount + ")." });
+      } else {
+        remainingAR.push(inv);
+      }
+    }
+    s.receivables = remainingAR;
+
+    // 5. Daily burdened payroll and loan debt service.
+    const payroll = getDailyPayroll(s);
+    if (payroll > 0) {
+      s.cash = Number((s.cash - payroll).toFixed(2));
+      totals.payroll = Number((totals.payroll + payroll).toFixed(2));
+    }
+    const activeLoans = [];
+    for (let i = 0; i < s.loans.length; i++) {
+      const l = s.loans[i];
+      const pay = Math.min(l.balance, l.dailyPayment);
+      l.balance = Number((l.balance - pay).toFixed(2));
+      s.cash = Number((s.cash - pay).toFixed(2));
+      totals.debtPaid = Number((totals.debtPaid + pay).toFixed(2));
+      if (l.balance > 0.01) activeLoans.push(l);
+    }
+    s.loans = activeLoans;
+
+    // 6. Hired shop staff build from kits on hand.
+    const autoCap = getDailyAutoCapacity(s);
+    if (autoCap > 0 && s.rawKits > 0) {
+      const used = Math.min(autoCap, s.rawKits);
+      const q = getQualityMetrics(s);
+      const scrap = Math.floor(used * q.scrapRate);
+      const built = used - scrap;
+      s.rawKits -= used;
+      s.finishedUnits += built;
+      s.totalBuilt += built;
+      s.totalScrap += scrap;
+      totals.autoBuilt += built;
+      addLog(s, "Shop crew built " + built + " units overnight (" + scrap + " scrap).");
+      events.push({ type: "production", day: s.day, built: built, scrap: scrap, text: "Shop crew built " + built + " units overnight." });
+    }
+
+    // 7. Purchase-order deadline: fair warning first, then a real consequence.
+    const c = s.activeContract;
+    if (c) {
+      const daysLeft = c.dueDay - s.day;
+      const open = c.qty - c.shipped;
+      if (!c.late && daysLeft >= 0 && daysLeft <= DEADLINE_WARNING_DAYS) {
+        const when = daysLeft === 0 ? "today" : ("in " + daysLeft + (daysLeft === 1 ? " day" : " days"));
+        const text = c.customer + " expects " + open + " more units " + when + " (due Day " + c.dueDay + ").";
+        addLog(s, "Deadline warning: " + text);
+        events.push({ type: "deadline_warning", day: s.day, contractId: c.id, daysLeft: daysLeft, text: text });
+      } else if (!c.late && daysLeft < 0) {
+        c.late = true;
+        c.finalDay = c.dueDay + LATE_GRACE_DAYS;
+        c.unitPrice = Math.round(c.unitPrice * LATE_PRICE_FACTOR);
+        s.reputation = Math.max(0, s.reputation - LATE_REPUTATION_PENALTY);
+        const text = "Missed the Day " + c.dueDay + " deadline for " + c.customer + ". Price cut to $" + c.unitPrice + " per unit, reputation -" + LATE_REPUTATION_PENALTY + ". Deliver the last " + open + " by Day " + c.finalDay + " or the order is canceled.";
+        addLog(s, text);
+        events.push({ type: "deadline_missed", day: s.day, contractId: c.id, text: text });
+      } else if (c.late && s.day > c.finalDay) {
+        s.reputation = Math.max(0, s.reputation - CANCEL_REPUTATION_PENALTY);
+        if (!Array.isArray(s.failedContracts)) s.failedContracts = [];
+        s.failedContracts.push({ id: c.id, day: s.day, shipped: c.shipped, qty: c.qty });
+        const text = c.customer + " canceled " + c.title + " after " + c.shipped + "/" + c.qty + " units. Reputation -" + CANCEL_REPUTATION_PENALTY + ". Sign a new order in the Factory console.";
+        addLog(s, text);
+        events.push({ type: "contract_canceled", day: s.day, contractId: c.id, text: text });
+        s.activeContract = null;
+      }
+    }
+  }
+
+  // The single path that moves the calendar. Processes each day in order, so skipping n days at once gives
+  // exactly the same state as advancing one day n times.
+  function advanceTime(state, days) {
     const s = cloneState(state);
-    if (s.phase === "sleep_ready" || s.phase === "packed") {
-      s.day += 1;
-      s.timeOfDay = "morning";
-      s.workHoursLeft = FOUNDER_DAILY_HOURS;
-      s.phase = "morning_ringing";
-      addLog(s, "Morning sunlight fills the garage. The wall phone is ringing!");
-      return { state: s, ok: true, event: "morning_ringing" };
+    const n = Math.max(0, Math.floor(Number(days) || 0));
+    const totals = { collected: 0, payroll: 0, debtPaid: 0, autoBuilt: 0 };
+    const events = [];
+    if (!Array.isArray(s.shipments)) s.shipments = [];
+    for (let i = 0; i < n; i++) advanceOneDay(s, totals, events);
+    return {
+      state: s,
+      ok: true,
+      days: n,
+      events: events,
+      collected: totals.collected,
+      payroll: totals.payroll,
+      debtPaid: totals.debtPaid,
+      autoBuilt: totals.autoBuilt
+    };
+  }
+
+  function sleepAndWake(state) {
+    if (state.phase === "sleep_ready" || state.phase === "packed") {
+      const res = advanceTime(state, 1);
+      res.event = res.state.phase === "morning_ringing" ? "morning_ringing" : "new_day";
+      return res;
     }
-    if (s.phase === "manufacturing") {
-      return advanceManufacturingDay(s);
+    if (state.phase === "manufacturing") {
+      return advanceManufacturingDay(state);
     }
-    return { state: s, ok: false, reason: "Ship the prototype before going inside to sleep." };
+    const reason = state.phase === "morning_ringing" || state.phase === "phone_call"
+      ? "Answer the wall phone before you go back inside."
+      : "Ship the prototype before going inside to sleep.";
+    return { state: cloneState(state), ok: false, reason: reason };
   }
 
   function answerPhone(state) {
@@ -1184,6 +1426,7 @@
     }
     s.phase = "phone_call";
     s.phoneStep = 0;
+    spendClock(s, ACTION_COSTS.phone_call);
     return { state: s, ok: true, line: PHONE_DIALOGUE[0] };
   }
 
@@ -1281,6 +1524,7 @@
     if (s.workHoursLeft < 2) return { state: s, ok: false, reason: "Not enough hours left today. Sleep to start a fresh shift." };
     s.rawKits -= 1;
     s.workHoursLeft -= 2;
+    spendClock(s, ACTION_COSTS.precision_build);
     s.finishedUnits += 1;
     s.totalBuilt += 1;
     s.cpk = Math.max(s.cpk, 1.67);
@@ -1296,9 +1540,10 @@
     if (qty < 1) return { state: s, ok: false, reason: "Need at least 1.5 work hours left today." };
     const q = getQualityMetrics(s);
     const scrap = Math.floor(qty * q.scrapRate + (qty >= 5 && q.scrapRate > 0 ? 0.4 : 0));
-    const good = Math.max(1, qty - scrap);
+    const good = qty - scrap;
     s.rawKits -= qty;
     s.workHoursLeft = Number((s.workHoursLeft - qty * 1.5).toFixed(1));
+    spendClock(s, qty * ACTION_COSTS.bench_unit);
     s.finishedUnits += good;
     s.totalBuilt += good;
     s.totalScrap += scrap;
@@ -1351,14 +1596,19 @@
     if (!s.activeContract) return { state: s, ok: false, reason: "No active OEM purchase order." };
     if (s.finishedUnits < 1) return { state: s, ok: false, reason: "No finished units ready to ship." };
     const remaining = s.activeContract.qty - s.activeContract.shipped;
-    const shipQty = Math.min(requestedQty || s.finishedUnits, s.finishedUnits, remaining);
+    const wanted = requestedQty === undefined || requestedQty === null ? s.finishedUnits : Math.floor(Number(requestedQty));
+    if (!(wanted >= 1)) return { state: s, ok: false, reason: "Ship at least one unit." };
+    const shipQty = Math.min(wanted, s.finishedUnits, remaining);
     if (shipQty < 1) return { state: s, ok: false, reason: "Order is already fulfilled." };
 
     const invoiceAmount = Number((shipQty * s.activeContract.unitPrice).toFixed(2));
     s.finishedUnits -= shipQty;
     s.totalShipped += shipQty;
     s.activeContract.shipped += shipQty;
-    const invId = "INV-" + s.day + "-" + (s.receivables.length + 1);
+    s.invoiceSeq = Math.max(s.invoiceSeq || 0, s.receivables.length) + 1;
+    const invId = "INV-" + s.day + "-" + s.invoiceSeq;
+    spendClock(s, ACTION_COSTS.ship_batch);
+    addShipment(s, { kind: "units", label: shipQty + " ThermoLock units to " + s.activeContract.customer, qty: shipQty, status: "in_transit" });
     s.receivables.push({
       id: invId,
       customer: s.activeContract.customer,
@@ -1532,67 +1782,9 @@
   }
 
   function advanceManufacturingDay(state) {
-    const s = cloneState(state);
-    s.day += 1;
-    s.timeOfDay = "morning";
-    s.workHoursLeft = FOUNDER_DAILY_HOURS;
-
-    // 1. Collect matured Net-30/60 invoices
-    let collected = 0;
-    const remainingAR = [];
-    for (let i = 0; i < s.receivables.length; i++) {
-      const inv = s.receivables[i];
-      if (s.day >= inv.dueDay) {
-        s.cash = Number((s.cash + inv.amount).toFixed(2));
-        collected += inv.amount;
-        addLog(s, "Wire received: " + inv.id + " from " + inv.customer + " (+$" + inv.amount + ").");
-      } else {
-        remainingAR.push(inv);
-      }
-    }
-    s.receivables = remainingAR;
-
-    // 2. Daily burdened payroll + loan debt service
-    const payroll = getDailyPayroll(s);
-    if (payroll > 0) {
-      s.cash = Number((s.cash - payroll).toFixed(2));
-    }
-    let debtPaid = 0;
-    const activeLoans = [];
-    for (let i = 0; i < s.loans.length; i++) {
-      const l = s.loans[i];
-      const pay = Math.min(l.balance, l.dailyPayment);
-      l.balance = Number((l.balance - pay).toFixed(2));
-      s.cash = Number((s.cash - pay).toFixed(2));
-      debtPaid += pay;
-      if (l.balance > 0.01) activeLoans.push(l);
-    }
-    s.loans = activeLoans;
-
-    // 3. Automated staff bench production
-    const autoCap = getDailyAutoCapacity(s);
-    let autoBuilt = 0;
-    if (autoCap > 0 && s.rawKits > 0) {
-      const used = Math.min(autoCap, s.rawKits);
-      const q = getQualityMetrics(s);
-      const scrap = Math.floor(used * q.scrapRate);
-      autoBuilt = Math.max(1, used - scrap);
-      s.rawKits -= used;
-      s.finishedUnits += autoBuilt;
-      s.totalBuilt += autoBuilt;
-      s.totalScrap += scrap;
-      addLog(s, "Shop crew built " + autoBuilt + " units overnight (" + scrap + " scrap).");
-    }
-
-    return {
-      state: s,
-      ok: true,
-      event: "new_day",
-      collected: collected,
-      payroll: payroll,
-      debtPaid: debtPaid,
-      autoBuilt: autoBuilt
-    };
+    const res = advanceTime(state, 1);
+    res.event = "new_day";
+    return res;
   }
 
   function getFinancialSummary(state) {
@@ -1789,7 +1981,7 @@
       ? Number(oem.tier1MarketSharePct.toFixed(1))
       : 0.0;
 
-    const dynoDone = !!(s.dyno && s.dyno.completed) || !!s.shippedPrototype || s.phase === "manufacturing" || stage >= 2;
+    const dynoDone = !!(s.dyno && s.dyno.completed) || !!s.packedPrototype || !!s.shippedPrototype || s.phase === "manufacturing" || stage >= 2;
     const poSigned = s.phase === "manufacturing" || !!s.activeContract || (Array.isArray(s.completedContracts) && s.completedContracts.length > 0) || stage >= 2;
     const crewHired = !!(a2 && (
       (Array.isArray(a2.crew) && a2.crew.length > 0) ||
@@ -1811,7 +2003,7 @@
     const step1Prog = step1Done
       ? "82C Verified | Pilot PO Signed"
       : dynoDone
-        ? (s.shippedPrototype ? "Prototype Shipped | Answer Phone" : "82C Eureka! Pack & Ship Prototype")
+        ? (s.shippedPrototype ? "Prototype Shipped | Answer Phone" : s.packedPrototype ? "Box Taped | Sleep Until Pickup" : "82C Eureka! Pack & Ship Prototype")
         : installedCount >= 20
           ? "20/20 Built | Run 85C Dyno Cycle"
           : (installedCount + "/20 Parts Seated");
@@ -1925,27 +2117,169 @@
     return JSON.stringify(state);
   }
 
-  function deserializeState(json) {
+  // Loads a sim state of any supported version: migrates version 1 saves, validates every field, and
+  // repairs contradictions so the world can be rebuilt from it. Never throws. Returns
+  // { state, repairs, fromVersion, error }, with state null only when nothing usable is left.
+  function loadState(json) {
+    let parsed = null;
     try {
-      const parsed = typeof json === "string" ? JSON.parse(json) : (json && typeof json === "object" ? JSON.parse(JSON.stringify(json)) : null);
-      if (!parsed || parsed.version !== SAVE_VERSION || !Array.isArray(parsed.installedParts)) {
-        return null;
-      }
-      const base = createInitialState();
-      const merged = Object.assign(base, parsed);
-      merged.dyno = Object.assign(base.dyno, parsed.dyno || {});
-      merged.torqueResults = Object.assign({}, parsed.torqueResults || {});
-      merged.hiredStaff = Object.assign({}, parsed.hiredStaff || {});
-      merged.unlockedGens = Array.isArray(parsed.unlockedGens) && parsed.unlockedGens.length ? parsed.unlockedGens.slice() : [1];
-      merged.completedContracts = Array.isArray(parsed.completedContracts) ? parsed.completedContracts.slice() : [];
-      merged.receivables = Array.isArray(parsed.receivables) ? parsed.receivables : [];
-      merged.loans = Array.isArray(parsed.loans) ? parsed.loans : [];
-      merged.campaignsDone = Array.isArray(parsed.campaignsDone) ? parsed.campaignsDone.slice() : [];
-      merged.log = Array.isArray(parsed.log) ? parsed.log.slice(0, 40) : base.log;
-      return merged;
+      parsed = typeof json === "string" ? JSON.parse(json) : (json && typeof json === "object" ? JSON.parse(JSON.stringify(json)) : null);
     } catch (_) {
-      return null;
+      return { state: null, repairs: [], fromVersion: null, error: "Corrupted JSON." };
     }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !Array.isArray(parsed.installedParts)) {
+      return { state: null, repairs: [], fromVersion: null, error: "Not an Epiphany sim state." };
+    }
+    const fromVersion = Number(parsed.version);
+    if (fromVersion !== 1 && fromVersion !== SAVE_VERSION) {
+      return { state: null, repairs: [], fromVersion: fromVersion, error: "Unsupported save version." };
+    }
+
+    const repairs = [];
+    const base = createInitialState();
+    const m = Object.assign({}, base, parsed);
+    m.version = SAVE_VERSION;
+    function fix(key, value, why) {
+      if (JSON.stringify(m[key]) !== JSON.stringify(value)) repairs.push(why);
+      m[key] = value;
+    }
+    function num(key, lo, hi, integer) {
+      let v = Number(m[key]);
+      if (!isFinite(v)) v = base[key];
+      if (integer) v = Math.round(v);
+      v = Math.min(hi, Math.max(lo, v));
+      fix(key, v, "Reset invalid " + key + ".");
+    }
+    function list(key) {
+      if (!Array.isArray(m[key])) fix(key, [], "Reset invalid " + key + ".");
+    }
+    function obj(key) {
+      if (!m[key] || typeof m[key] !== "object" || Array.isArray(m[key])) fix(key, JSON.parse(JSON.stringify(base[key])), "Reset invalid " + key + ".");
+    }
+
+    num("day", 1, 1e6, true);
+    num("cash", -1e12, 1e12, false);
+    num("rawKits", 0, 1e9, true);
+    num("finishedUnits", 0, 1e9, true);
+    num("totalBuilt", 0, 1e9, true);
+    num("totalShipped", 0, 1e9, true);
+    num("totalScrap", 0, 1e9, true);
+    num("reputation", 0, 1e9, false);
+    num("cpk", 0, 5, false);
+    num("stage", 1, FACTORY_STAGES.length, true);
+    num("activeGen", 1, PRODUCT_GENERATIONS.length, true);
+    num("workHoursLeft", 0, FOUNDER_DAILY_HOURS, false);
+    num("phoneStep", 0, PHONE_DIALOGUE.length - 1, true);
+    num("shipmentSeq", 0, 1e9, true);
+    num("invoiceSeq", 0, 1e9, true);
+    obj("dyno");
+    obj("torqueResults");
+    obj("hiredStaff");
+    list("completedContracts");
+    list("campaignsDone");
+    list("failedContracts");
+    list("shipments");
+    m.dyno = Object.assign({}, base.dyno, m.dyno);
+    if (!Array.isArray(m.unlockedGens) || !m.unlockedGens.length) m.unlockedGens = [1];
+    m.receivables = (Array.isArray(m.receivables) ? m.receivables : []).filter(function (r) {
+      return r && typeof r === "object" && typeof r.id === "string" && isFinite(r.amount) && r.amount > 0 && isFinite(r.dueDay);
+    });
+    m.loans = (Array.isArray(m.loans) ? m.loans : []).filter(function (l) {
+      return l && typeof l === "object" && isFinite(l.balance) && l.balance > 0 && isFinite(l.dailyPayment) && l.dailyPayment > 0;
+    });
+    m.log = (Array.isArray(m.log) ? m.log : base.log).filter(function (x) { return typeof x === "string"; }).slice(0, 40);
+
+    // Parts seat in strict sequence, so the only valid set is 1..n.
+    let n = 0;
+    for (let i = 0; i < m.installedParts.length; i++) {
+      if (m.installedParts[i] === n + 1 && n < BOM_PARTS.length) n++;
+    }
+    const seq = function (count) { const a = []; for (let i = 1; i <= count; i++) a.push(i); return a; };
+    fix("installedParts", seq(n), "Rebuilt the installed-parts list in assembly order.");
+
+    // Phase and progress flags must tell the same story. The furthest evidence of progress wins.
+    if (!Object.prototype.hasOwnProperty.call(PHASE_RANK, m.phase)) fix("phase", "explore_garage", "Reset unknown phase.");
+    // Version 1 set the shipped flag at packing time, before the courier came. Under the current rules the
+    // prototype ships when the founder sleeps, so a version 1 save that has not slept yet is only packed.
+    if (fromVersion === 1 && PHASE_RANK[m.phase] === 4) m.shippedPrototype = false;
+    const hasBusiness = m.stage >= 2 || !!m.activeContract || m.completedContracts.length > 0 || m.totalShipped > 0;
+    let rank = PHASE_RANK[m.phase];
+    if (m.phase !== "title") {
+      if (hasBusiness && rank < 6) fix("phase", "manufacturing", "Phase advanced to match signed business.");
+      else if (m.shippedPrototype && rank < 5) fix("phase", "morning_ringing", "Phase advanced to match the shipped prototype.");
+      else if (m.packedPrototype && !m.shippedPrototype && rank < 4) fix("phase", "sleep_ready", "Phase advanced to match the packed prototype.");
+      else if (m.dyno.completed && rank < 3) fix("phase", "eureka", "Phase advanced to match the passed dyno test.");
+      else if (n >= BOM_PARTS.length && rank < 2) fix("phase", "dyno_ready", "Phase advanced to match the finished assembly.");
+    }
+    if (m.phase === "dyno_running" && !m.dyno.running) fix("phase", "dyno_ready", "Dyno cycle was not running.");
+    rank = PHASE_RANK[m.phase];
+    if (rank >= 2 && n < BOM_PARTS.length) fix("installedParts", seq(BOM_PARTS.length), "Completed the assembly to match the phase.");
+    if (rank >= 3 && !m.dyno.completed) {
+      Object.assign(m.dyno, computeDynoTelemetry(1), { completed: true, progress: 1 });
+      repairs.push("Marked the dyno test passed to match the phase.");
+    }
+    if (m.dyno.running && (m.phase !== "dyno_running" || m.dyno.completed)) { m.dyno.running = false; repairs.push("Stopped a stale dyno cycle."); }
+    if (rank < 2 && m.dyno.mounted) { m.dyno.mounted = false; repairs.push("Removed an unfinished valve from the dyno."); }
+    if (rank >= 4) m.dyno.mounted = false;
+    fix("packedPrototype", rank >= 4, rank >= 4 ? "Prototype marked packed to match the phase." : "Prototype unpacked to match the phase.");
+    fix("shippedPrototype", rank >= 5, rank >= 5 ? "Prototype marked shipped: it left the garage." : "Prototype marked not yet collected.");
+    if (rank >= 5 && m.day < 2) fix("day", 2, "Day advanced past the first night.");
+    if (rank < 6 && m.activeContract) fix("activeContract", null, "Removed a contract signed before the pilot call.");
+
+    // Shipments: the prototype has exactly one record once packed, and none before.
+    const ships = m.shipments.filter(function (sh) {
+      return sh && typeof sh === "object" && sh.kind === "units" && sh.qty >= 1 &&
+        (sh.status === "delivered" || (sh.status === "in_transit" && isFinite(sh.arriveDay)));
+    });
+    if (m.packedPrototype) {
+      const old = m.shipments.find(function (sh) { return sh && typeof sh === "object" && sh.kind === "prototype"; }) || {};
+      const departDay = isFinite(old.departDay) && old.departDay ? old.departDay : Math.max(1, m.day - 1);
+      ships.unshift({
+        id: typeof old.id === "string" ? old.id : "SHP-PROTO",
+        kind: "prototype",
+        label: "ThermoLock-82 prototype to Meridian Auto (Detroit)",
+        qty: 1,
+        status: m.shippedPrototype ? "delivered" : "awaiting_pickup",
+        packedDay: isFinite(old.packedDay) ? old.packedDay : (m.shippedPrototype ? departDay : m.day),
+        departDay: m.shippedPrototype ? departDay : null,
+        arriveDay: m.shippedPrototype ? departDay + 1 : null
+      });
+    }
+    if (JSON.stringify(ships) !== JSON.stringify(m.shipments)) {
+      if (fromVersion === SAVE_VERSION) repairs.push("Rebuilt shipment records.");
+      m.shipments = ships;
+    }
+
+    // Contract and stock conservation.
+    const c = m.activeContract;
+    if (c) {
+      const valid = typeof c === "object" && c.qty >= 1 && isFinite(c.unitPrice) && isFinite(c.dueDay) && isFinite(c.shipped);
+      if (!valid) fix("activeContract", null, "Removed a damaged contract.");
+      else {
+        c.qty = Math.round(c.qty);
+        c.shipped = Math.max(0, Math.round(c.shipped));
+        if (c.shipped >= c.qty) {
+          if (typeof c.id === "string" && m.completedContracts.indexOf(c.id) === -1) m.completedContracts.push(c.id);
+          fix("activeContract", null, "Closed a contract that was already fully shipped.");
+        }
+      }
+    }
+    if (m.totalBuilt !== m.finishedUnits + m.totalShipped) {
+      fix("totalBuilt", m.finishedUnits + m.totalShipped, "Recounted units built so that built minus shipped equals stock on hand.");
+    }
+
+    // Clock: version 1 saves had no clock, so derive it from the hours already worked.
+    if (!isFinite(Number(m.clockMin)) || parsed.clockMin === undefined) {
+      m.clockMin = m.day === 1 && m.timeOfDay === "night" ? ACT1_START_MIN : Math.round(DAY_START_MIN + (FOUNDER_DAILY_HOURS - m.workHoursLeft) * 60);
+    }
+    m.clockMin = Math.max(0, Math.round(Number(m.clockMin)));
+    m.timeOfDay = timeOfDayFromClock(m.clockMin);
+
+    return { state: m, repairs: repairs, fromVersion: fromVersion, error: null };
+  }
+
+  function deserializeState(json) {
+    return loadState(json).state;
   }
 
   return {
@@ -2002,6 +2336,18 @@
     unlockGeneration,
     upgradeFactoryStage,
     advanceManufacturingDay,
+    advanceTime,
+    getPrototypeStage,
+    timeOfDayFromClock,
+    formatClock,
+    loadState,
+    ACTION_COSTS,
+    DAY_START_MIN,
+    ACT1_START_MIN,
+    CREW_SHIFT_END_MIN,
+    DEADLINE_WARNING_DAYS,
+    LATE_GRACE_DAYS,
+    PHASE_RANK,
     getFinancialSummary,
     serializeState,
     deserializeState
