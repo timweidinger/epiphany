@@ -135,11 +135,12 @@
         beam.scale.copy(nightBeam.scale);
       } else {
         // The dust shaft runs from the window along the sun direction. Sun rays are parallel, so the cone is
-        // narrowed to a gentle flare.
+        // narrowed to a gentle flare, and it fades out about a meter in: the shaft mesh has no soft depth fade,
+        // so a longer one cuts a hard-edged oval into the car beside the window.
         const d = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0].aim;
         beam.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
         beam.quaternion.setFromUnitVectors(beam.up.clone().set(0, -1, 0), beam.up.clone().set(d[0], d[1], d[2]).normalize());
-        beam.scale.set(0.7, 5.6 / 3.6, 0.7);
+        beam.scale.set(0.45, 0.3, 0.45);
       }
       beam.updateMatrixWorld();
     }
@@ -170,6 +171,9 @@
           new THREE.TextureLoader().load(lightmapManifest.states[state].file, function (t) {
             t.colorSpace = THREE.SRGBColorSpace;
             t.channel = lightmapManifest.uvSet;
+            // glTF UVs have their origin at the top left, like every texture GLTFLoader loads; the default flip
+            // put each texel on the wrong surface.
+            t.flipY = false;
             resolve(t);
           }, undefined, reject);
         });

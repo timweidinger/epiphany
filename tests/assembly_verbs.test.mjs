@@ -123,7 +123,7 @@ function loadThree() {
   return ctx.THREE;
 }
 
-test("nothing can be picked up while the last part is still settling", () => {
+test("nothing can be picked up, by mouse or Tab, while the last part is still settling", () => {
   const THREE = loadThree();
   const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 10);
   camera.position.set(0, 0.3, 0.6);
@@ -144,6 +144,7 @@ test("nothing can be picked up while the last part is still settling", () => {
   bench.registerHoldable({ id: 2, object: part, centroid: new THREE.Vector3(), radius: 0.02, axisLocal: new THREE.Vector3(1, 0, 0), fitId: 2 });
   const ray = new THREE.Ray(camera.position.clone(), new THREE.Vector3().sub(camera.position).normalize());
   assert.equal(bench.pointerDown(ray), false, "refused while settling");
+  assert.equal(bench.take(2), false, "Tab is refused too");
   assert.equal(bench.getHeld(), null);
   settling = false;
   assert.equal(bench.pointerDown(ray), true, "taken once settled");

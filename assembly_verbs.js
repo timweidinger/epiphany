@@ -33,7 +33,10 @@
     springBack: 0.005,     // m/s a spring-loaded press rides back out against the hand
     springRate: 0.7,       // share of the press rate left while compressing a spring (a full push nets 7.6 mm/s)
     tickAngle: TAU / 6,    // rad between thread ticks
-    exitMargin: 0.03       // m past the approach point at which the part leaves the hole's line
+    exitMargin: 0.03,      // m past the approach point at which the part leaves the hole's line
+    keyPushPast: 0.04,     // m past the part a held Space key pushes it (the press rate's cap still limits it)
+    keyTurnRate: TAU,      // rad/s a held Space key runs a thread down (one turn a second)
+    keyLeverS: 1.8         // s a held Space key takes to work a lever through its travel (vise, torque wrench)
   };
 
   // How each ThermoLock-82 part goes in by hand. Geometry (axis, approach, pitch, turns) comes from
@@ -474,6 +477,40 @@
       }
     }
 
+    // Keyboard: takes a part, the wrench or a lever by id, as a click on it would. Refused while it cannot be taken.
+    function take(id) {
+      const k = knobs.get(id);
+      if (k) {
+        if (k.enabled && !k.enabled()) return false;
+        knobDrag = k; restingKnob = null; restingInFit = null;
+        emit("knobGrab", { id: k.id });
+        return true;
+      }
+      const h = holdables.get(id);
+      if (!h || held || !h.object.visible || !grabbable(h)) return false;
+      grab(h);
+      return true;
+    }
+
+    // Keyboard: Space held for dt. Pulls a held lever round, or pushes a part on its hole's axis home (and runs a
+    // thread down). Returns whether it acted.
+    function keyPush(dt) {
+      if (knobDrag) { pendingTurn += (knobDrag.turns || 1) * TAU / TUNING.keyLeverS * dt; return true; }
+      // Lined up over its hole: Space moves it in onto the axis, as the hand moving toward the hole would.
+      if (held && held.phase === "aligning") { held.keyIn = true; return true; }
+      if (!held || held.phase !== "engaged" || !held.fit || !held.h.st) return false;
+      held.alongTarget = held.h.st.along - TUNING.keyPushPast;
+      // A thread starts turning only once the part sits square on it, so a held key never cross-threads it.
+      const st = held.h.st, f = held.fit;
+      if (f.verb === "thread" && (st.spin < (f.turns || 0) * TAU - 1e-9 || st.tilt < TUNING.crossTilt * 0.5)) pendingTurn += TUNING.keyTurnRate * dt;
+      return true;
+    }
+
+    // Keyboard: Space let go. The hand stops pushing and holds the part where it is (springs can push it back).
+    function keyEase() {
+      if (held && held.h.st) held.alongTarget = held.h.st.along;
+    }
+
     // Mouse wheel or a two-finger twist: positive deltaY loosens, like turning a knob away.
     function wheel(deltaY) {
       if (knobDrag || (held && held.phase === "engaged")) {
@@ -671,11 +708,11 @@
         if (held.phase === "aligning") {
           v3.copy(h.axisLocal).applyQuaternion(held.quat);
           held.flipped = v3.dot(_axisW) < -0.05;
-          if (held.a > 0.95 && s <= f.approach + 0.012 && !held.flip) {
+          if (held.a > 0.95 && (s <= f.approach + 0.012 || held.keyIn) && !held.flip) {
             held.phase = "engaged";
             held.a = 1;
             h.st = createEngageState(f, false);
-            held.alongTarget = Math.max(s, 0);
+            held.alongTarget = held.keyIn ? Math.min(Math.max(s, 0), f.approach) : Math.max(s, 0);
             emit("align", { id: h.id, flipped: held.flipped });
           }
         }
@@ -701,6 +738,7 @@
         }
       }
       pendingTurn = 0;
+      held.keyIn = false;
 
       // 5. Pose. Free: the part's center follows the hand, swaying a little with its motion.
       _freeQ.copy(held.quat);
@@ -831,6 +869,9 @@
       pointerMove: pointerMove,
       pointerUp: pointerUp,
       wheel: wheel,
+      take: take,
+      keyPush: keyPush,
+      keyEase: keyEase,
       flip: flip,
       hover: hover,
       update: update,
