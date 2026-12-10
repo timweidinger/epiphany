@@ -1,18 +1,27 @@
 """
-Hand and limb poses for the Epiphany crew, applied to the MakeHuman default rig before the
-meshes are captured and re-skinned onto the 7-bone game armature.
+Hand and limb poses for the Epiphany crew on the MakeHuman default rig.
 
-The game armature has no finger, leg or foot bones, so everything set here is baked into the
-exported mesh: finger curls and grips, foot placement and the standing weight shift.
+Two stages, both called by the character builder while bones still have MakeHuman names:
 
-Entry points: pose_standing(rig, spec) and pose_seated(rig, spec, scale). Both read spec["pose"].
+1. Bind pose: pose_standing(rig, spec) or pose_seated(rig, spec, scale), or apply_bind_pose
+   which picks one. The meshes are captured in this pose and it becomes the rest pose.
+2. Clips: build_pose_actions(rig, spec) returns Actions named "<character>|<clip>", keyed as
+   bone-local rotations relative to the bind pose. Each clip keys only the bones it owns, so
+   the game can layer a grip, breathing and its own arm rotations.
+
+The finger axes and bind curl angles are measured on the original rest pose and stored on the
+rig object (rig["hp_fingers"]), because they cannot be recovered once the bind pose is applied.
 """
+import json
 import math
 
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
 LEFT, RIGHT = "L", "R"
+FINGERS = {"index": 2, "middle": 3, "ring": 4, "pinky": 5}
+_CURL_GAINS = (0.85, 1.0, 0.7)
+_THUMB_GAINS = (0.5, 1.0, 0.8)
 
 
 def _update():
@@ -38,10 +47,6 @@ def aim(rig, name, direction):
     """Swing a pose bone along the shortest arc so that it points along a world direction."""
     cur = bone_dir(rig, name)
     rotate_world(rig, name, cur.rotation_difference(Vector(direction).normalized()))
-
-
-def twist(rig, name, angle):
-    rotate_world(rig, name, Quaternion(bone_dir(rig, name), angle))
 
 
 def aim_with_normal(rig, name, direction, local_normal, want_normal):
@@ -78,41 +83,85 @@ def palm_local_normal(rig, side):
     return rest_local(rig, "wrist." + side, n)
 
 
-def curl_fingers(rig, side, curls, spread=0.0, thumb=0.25):
-    """
-    Curl fingers toward the palm with local rotations measured on the rest pose.
-    curls: four base curl angles (index, middle, ring, pinky) in radians.
-    """
+def _finger_store(rig):
+    return json.loads(rig.get("hp_fingers", "{}"))
+
+
+def _finger_axes(rig, side):
+    """Bone-local flex and spread axes of every finger bone, measured on the flat rest hand."""
     b = rig.data.bones
     down = Vector((0.0, 0.0, -1.0))
-    for fi, base in zip((2, 3, 4, 5), curls):
-        for seg, gain in ((1, 0.85), (2, 1.0), (3, 0.7)):
+    idx_base = b["finger2-1." + side].head_local
+    axes = {}
+    for fi in range(1, 6):
+        for seg in (1, 2, 3):
             name = f"finger{fi}-{seg}.{side}"
             d = (b[name].tail_local - b[name].head_local).normalized()
-            axis_w = d.cross(down)
+            toward = (idx_base - b[name].head_local).normalized() if fi == 1 else down
+            axis_w = d.cross(toward)
             if axis_w.length < 1e-5:
                 continue
-            axis_l = rest_local(rig, name, axis_w.normalized())
-            pb = rig.pose.bones[name]
-            pb.rotation_mode = "QUATERNION"
-            q = Quaternion(axis_l, base * gain)
-            if seg == 1 and spread:
-                up_l = rest_local(rig, name, down)
-                q = Quaternion(up_l, spread * (fi - 3.5) * (1.0 if side == LEFT else -1.0)) @ q
-            pb.rotation_quaternion = q
-    # Thumb: fold toward the index knuckle.
-    idx_base = b["finger2-1." + side].head_local
-    for seg, gain in ((1, 0.5), (2, 1.0), (3, 0.8)):
-        name = f"finger1-{seg}.{side}"
-        d = (b[name].tail_local - b[name].head_local).normalized()
-        to_idx = (idx_base - b[name].head_local).normalized()
-        axis_w = d.cross(to_idx)
-        if axis_w.length < 1e-5:
-            continue
+            axes[name] = {
+                "flex": list(rest_local(rig, name, axis_w.normalized())),
+                "spread": list(rest_local(rig, name, down)),
+                # Swings the bone out of the palm plane; on the thumb base this is opposition.
+                "oppose": list(rest_local(rig, name, d.cross(down).normalized())),
+            }
+    return axes
+
+
+def set_hand(rig, side, flex, spread=0.0, bind=False, oppose=0.0):
+    """
+    Set absolute finger flexion. flex maps "finger<f>-<seg>.<side>" to radians from the flat
+    rest hand (finger1 is the thumb). spread fans (positive) or closes (negative) the fingers.
+    With bind=True the angles are stored as the bind pose; otherwise the bone rotations are
+    written relative to the stored bind pose, for keying clips after the bind pose is applied.
+    oppose swings the thumb base under the palm to face the fingers (the bind pose has none).
+    """
+    store = _finger_store(rig)
+    axes = _finger_axes(rig, side) if bind else None
+    sgn = 1.0 if side == LEFT else -1.0
+    for name, ang in flex.items():
+        fi, seg = int(name[6]), int(name[8])
+        sp = spread * (fi - 3.5) * sgn if (seg == 1 and fi >= 2) else 0.0
+        if bind:
+            if name not in axes:
+                continue
+            store[name] = dict(axes[name], bind_flex=ang, bind_spread=sp)
+            d_flex, d_spread = ang, sp
+        else:
+            if name not in store:
+                continue
+            d_flex, d_spread = ang - store[name]["bind_flex"], sp - store[name]["bind_spread"]
+        rec = store[name]
         pb = rig.pose.bones[name]
         pb.rotation_mode = "QUATERNION"
-        pb.rotation_quaternion = Quaternion(rest_local(rig, name, axis_w.normalized()), thumb * gain)
+        q = Quaternion(Vector(rec["spread"]), d_spread) @ Quaternion(Vector(rec["flex"]), d_flex)
+        if fi == 1 and seg == 1 and oppose and not bind:
+            q = Quaternion(Vector(rec["oppose"]), oppose) @ q
+        pb.rotation_quaternion = q
+    if bind:
+        rig["hp_fingers"] = json.dumps(store)
     _update()
+
+
+def hand_flex(side, curls, thumb=0.25, mcp=_CURL_GAINS[0], pip=_CURL_GAINS[1], dip=_CURL_GAINS[2]):
+    """Finger flexion table from four base curls (index..pinky) and one thumb curl."""
+    flex = {}
+    for fi, base in zip((2, 3, 4, 5), curls):
+        for seg, gain in zip((1, 2, 3), (mcp, pip, dip)):
+            flex[f"finger{fi}-{seg}.{side}"] = base * gain
+    for seg, gain in zip((1, 2, 3), _THUMB_GAINS):
+        flex[f"finger1-{seg}.{side}"] = thumb * gain
+    return flex
+
+
+def curl_fingers(rig, side, curls, spread=0.0, thumb=0.25):
+    """
+    Curl fingers toward the palm for the bind pose and remember the angles for later clips.
+    curls: four base curl angles (index, middle, ring, pinky) in radians.
+    """
+    set_hand(rig, side, hand_flex(side, curls, thumb), spread=spread, bind=True)
 
 
 def two_bone_elbow(shoulder, wrist, l1, l2, pole):
@@ -189,9 +238,200 @@ def pose_seated(rig, spec, scale):
                      thumb=a.get("thumb", 0.12))
 
 
-def seat_root_offset(rig, scale, hip_height):
-    """Vertical offset (rig units) that puts the hip joints at the seated height in meters."""
-    hip = 0.5 * (rig.pose.bones["upperleg01.L"].head.z + rig.pose.bones["upperleg01.R"].head.z)
-    return hip_height / scale - hip
+def apply_bind_pose(rig, spec, scale=1.0):
+    """Pose the rig for mesh capture: seated at the table or standing with weight on one leg."""
+    if spec.get("seated"):
+        pose_seated(rig, spec, scale)
+    else:
+        pose_standing(rig, spec)
 
 
+# ---------------------------------------------------------------------------
+# Clips: Actions keyed relative to the applied bind pose
+# ---------------------------------------------------------------------------
+FPS = 24.0
+_ARM_CHAIN = ("clavicle", "upperarm01", "lowerarm01", "wrist")
+_LEG_CHAIN = ("upperleg01", "lowerleg01", "foot")
+
+# Absolute hand shapes (radians from the flat hand): per finger (mcp, pip, dip), thumb, spread.
+GRIPS = {
+    # Fingers flat under a board, thumb clamped on top.
+    "clipboard": {"index": (0.10, 0.12, 0.06), "middle": (0.12, 0.14, 0.08), "ring": (0.14, 0.18, 0.10),
+                  "pinky": (0.18, 0.22, 0.12), "thumb": (0.30, 0.42, 0.30), "spread": 0.02, "oppose": 0.25},
+    # Wrapped around a mug or a 45 mm housing.
+    "cylinder": {"index": (0.62, 0.95, 0.50), "middle": (0.70, 1.00, 0.55), "ring": (0.76, 1.02, 0.55),
+                 "pinky": (0.82, 1.00, 0.55), "thumb": (0.34, 0.30, 0.42), "spread": -0.05, "oppose": 0.85},
+    # Closed on a 25 mm tool handle.
+    "handle": {"index": (0.95, 1.35, 0.75), "middle": (1.05, 1.42, 0.80), "ring": (1.10, 1.45, 0.80),
+               "pinky": (1.15, 1.42, 0.80), "thumb": (0.42, 0.50, 0.62), "spread": -0.08, "oppose": 0.75},
+    # Thumb and index pinch a small part, other fingers tucked.
+    "pinch": {"index": (0.72, 0.80, 0.42), "middle": (0.95, 1.20, 0.70), "ring": (1.05, 1.28, 0.72),
+              "pinky": (1.10, 1.28, 0.72), "thumb": (0.46, 0.34, 0.50), "spread": -0.06, "oppose": 0.8},
+    # Pen held between thumb, index and middle.
+    "pen": {"index": (0.68, 0.92, 0.48), "middle": (0.78, 1.02, 0.55), "ring": (1.00, 1.22, 0.70),
+            "pinky": (1.06, 1.24, 0.70), "thumb": (0.44, 0.40, 0.46), "spread": -0.06, "oppose": 0.7},
+    # Open palm pressing down.
+    "flat": {"index": (0.03, 0.05, 0.02), "middle": (0.03, 0.05, 0.02), "ring": (0.04, 0.06, 0.03),
+             "pinky": (0.06, 0.08, 0.04), "thumb": (0.10, 0.10, 0.06), "spread": 0.06, "oppose": 0.0},
+}
+
+
+def _grip_flex(side, grip):
+    g = GRIPS[grip]
+    flex = {}
+    for fname, fi in FINGERS.items():
+        for seg, ang in zip((1, 2, 3), g[fname]):
+            flex[f"finger{fi}-{seg}.{side}"] = ang
+    for seg, ang in zip((1, 2, 3), g["thumb"]):
+        flex[f"finger1-{seg}.{side}"] = ang
+    return flex, g["spread"], g["oppose"]
+
+
+def _bind_flex(rig, side):
+    store = _finger_store(rig)
+    return {n: r["bind_flex"] for n, r in store.items() if n.endswith("." + side)}
+
+
+def _finger_bones(side):
+    return [f"finger{fi}-{seg}.{side}" for fi in range(1, 6) for seg in (1, 2, 3)]
+
+
+def _clear_pose(rig):
+    for pb in rig.pose.bones:
+        pb.matrix_basis = Matrix.Identity(4)
+    _update()
+
+
+def _begin(rig, spec, clip):
+    """Start a new Action named "<character>|<clip>" on the rig, from the bind pose."""
+    _clear_pose(rig)
+    if rig.animation_data is None:
+        rig.animation_data_create()
+    act = bpy.data.actions.new(f"{spec['name']}|{clip}")
+    act.use_fake_user = True
+    rig.animation_data.action = act
+    return act
+
+
+def _key(rig, bones, seconds, location=()):
+    frame = 1.0 + seconds * FPS
+    for name in bones:
+        pb = rig.pose.bones.get(name)
+        if pb is None:
+            continue
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = pb.matrix_basis.to_quaternion()
+        pb.keyframe_insert("rotation_quaternion", frame=frame)
+        if name in location:
+            pb.keyframe_insert("location", frame=frame)
+
+
+def _swing_joint(rig, bone, child, target):
+    """Rotate a bone about its head so that the head of a descendant bone lands on target."""
+    pbs = rig.pose.bones
+    head = pbs[bone].head
+    cur = pbs[child].head - head
+    want = Vector(target) - head
+    if cur.length > 1e-6 and want.length > 1e-6:
+        rotate_world(rig, bone, cur.rotation_difference(want))
+
+
+def _plant_feet(rig, planted):
+    """Re-solve both legs so the ankles and feet return to the stored armature-space matrices."""
+    pbs = rig.pose.bones
+    for side in (LEFT, RIGHT):
+        foot_m = planted[side]
+        hip = pbs["upperleg01." + side].head.copy()
+        knee0 = pbs["lowerleg01." + side].head.copy()
+        l1 = (knee0 - hip).length
+        l2 = (pbs["foot." + side].head - knee0).length
+        knee, ankle = two_bone_elbow(hip, foot_m.translation, l1, l2, Vector((0.0, -1.0, 0.15)))
+        _swing_joint(rig, "upperleg01." + side, "lowerleg01." + side, knee)
+        _swing_joint(rig, "lowerleg01." + side, "foot." + side, ankle)
+        pb = pbs["foot." + side]
+        m = foot_m.copy()
+        m.translation = pb.matrix.translation
+        pb.matrix = m
+        _update()
+
+
+def _shift_weight(rig, planted, lateral, roll, drop=0.0):
+    """Move and roll the pelvis over one leg, counter-roll the spine, keep both feet planted."""
+    pb = rig.pose.bones["root"]
+    pb.matrix = Matrix.Translation((lateral, 0.0, -drop)) @ pb.matrix
+    _update()
+    rotate_world(rig, "root", Quaternion(Vector((0, 1, 0)), roll))
+    rotate_world(rig, "spine03", Quaternion(Vector((0, 1, 0)), -roll * 0.9))
+    rotate_world(rig, "neck01", Quaternion(Vector((0, 1, 0)), -roll * 0.15))
+    _plant_feet(rig, planted)
+
+
+def _breath(rig, amount):
+    rotate_world(rig, "spine02", Quaternion(Vector((1, 0, 0)), 0.014 * amount))
+    rotate_world(rig, "neck01", Quaternion(Vector((1, 0, 0)), -0.012 * amount))
+    for side, sx in ((LEFT, 1.0), (RIGHT, -1.0)):
+        rotate_world(rig, "clavicle." + side, Quaternion(Vector((0, 1, 0)), -sx * 0.016 * amount))
+
+
+def build_pose_actions(rig, spec, scale=1.0):
+    """
+    Build the clip library for one character. Call after the bind pose has been applied as the
+    rest pose, with the rig in meters. Returns the list of Actions.
+    """
+    seated = bool(spec.get("seated"))
+    actions = []
+    _clear_pose(rig)
+    planted = {s: rig.pose.bones["foot." + s].matrix.copy() for s in (LEFT, RIGHT)}
+    leg_bones = [f"{b}.{s}" for s in (LEFT, RIGHT) for b in _LEG_CHAIN]
+    weight_bones = ["root", "spine03", "neck01"] + leg_bones
+    breath_bones = ["spine02", "neck01", "clavicle.L", "clavicle.R"]
+
+    # Bind hand shape as a clip, so a scene can return a hand from a grip.
+    for side in (LEFT, RIGHT):
+        actions.append(_begin(rig, spec, "hand_relaxed_" + side.lower()))
+        _key(rig, _finger_bones(side), 0.0)
+
+    # Grips: one hand's fingers only. The scene places the arm and wrist.
+    for grip in GRIPS:
+        for side in (LEFT, RIGHT):
+            actions.append(_begin(rig, spec, f"grip_{grip}_{side.lower()}"))
+            flex, spread, oppose = _grip_flex(side, grip)
+            set_hand(rig, side, flex, spread=spread, oppose=oppose)
+            _key(rig, _finger_bones(side), 0.0)
+
+    # Breathing loop, 4 s: quicker inhale, slower exhale.
+    actions.append(_begin(rig, spec, "breathe"))
+    for t, amt in ((0.0, 0.0), (1.6, 1.0), (4.0, 0.0)):
+        _clear_pose(rig)
+        _breath(rig, amt)
+        _key(rig, breath_bones, t)
+
+    # Finger idle loop, 6 s: small uneven flexion of both hands.
+    actions.append(_begin(rig, spec, "finger_idle"))
+    for t, phase in ((0.0, 0.0), (2.2, 1.0), (4.1, -0.6), (6.0, 0.0)):
+        _clear_pose(rig)
+        for side in (LEFT, RIGHT):
+            flex = _bind_flex(rig, side)
+            for name in flex:
+                fi = int(name[6])
+                wob = 0.05 * phase * math.sin(1.7 * fi + (0.0 if side == LEFT else 1.3))
+                flex[name] += wob * (1.0 if int(name[8]) < 3 else 0.5)
+            set_hand(rig, side, flex)
+        _key(rig, _finger_bones(LEFT) + _finger_bones(RIGHT), t)
+
+    if not seated:
+        # Static weight poses and a slow 9 s shift between them. Feet stay planted.
+        for clip, sgn in (("weight_left", 1.0), ("weight_right", -1.0)):
+            actions.append(_begin(rig, spec, clip))
+            _shift_weight(rig, planted, 0.022 * sgn * scale, -0.030 * sgn, drop=0.004 * scale)
+            _key(rig, weight_bones, 0.0, location=("root",))
+        actions.append(_begin(rig, spec, "weight_shift"))
+        for t, sgn in ((0.0, 0.0), (3.0, 1.0), (5.5, 0.85), (9.0, 0.0)):
+            _clear_pose(rig)
+            if sgn:
+                _shift_weight(rig, planted, 0.016 * sgn * scale, -0.022 * sgn, drop=0.003 * scale)
+            _key(rig, weight_bones, t, location=("root",))
+
+    _clear_pose(rig)
+    rig.animation_data.action = None
+    return actions
