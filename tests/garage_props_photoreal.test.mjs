@@ -168,9 +168,9 @@ test("game.html wires Cycles GI lightMap on UV2 with clean disposal, removes flo
   assert.match(html, /dyno_gauge_needle/, "game.html must bind Blender dyno_gauge_needle pivot");
   assert.match(html, /dyno_fluid/, "game.html must bind Blender dyno_fluid thermal expansion mesh");
 
-  // Instanced rising convection micro-bubbles (72 droplets) + Beer-Lambert volumetric fluid shader with explicit disposal
+  // Instanced rising convection micro-bubbles (72 droplets) inside the shared transmissive coolant, with explicit disposal
   assert.match(html, /DYNO_BUBBLE_COUNT\s*=\s*72/, "game.html must animate 72 rising convection micro-bubbles inside borosilicate tube");
-  assert.match(html, /dyno_beer_lambert_r8/, "game.html must attach onBeforeCompile Beer-Lambert volumetric shader to Mat_Dyno_Fluid");
+  assert.match(html, /dyno_fluid[\s\S]{0,200}EPIPHANY_ACT1_MATERIALS\.createCoolantMaterial/, "game.html must build Mat_Dyno_Fluid from the shared transmissive coolant");
   assert.match(html, /dynoBubblesMesh\.geometry\.dispose\(\)/, "disposeComposer must dispose dynoBubblesMesh geometry for +0/+0 teardown");
   assert.match(html, /dynoBubblesMesh\.material\.dispose\(\)/, "disposeComposer must dispose dynoBubblesMesh material for +0/+0 teardown");
 

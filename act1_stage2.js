@@ -287,8 +287,9 @@
       const pts = [[0, 0], [0.2, 0], [0.215, 0.01], [0.235, 0.07], [0.245, 0.075]].map(function (p) { return new THREE.Vector2(p[0], p[1]); });
       const body = mesh(new THREE.LatheGeometry(pts, 36), panMat, pan); body.scale.set(1, 1, 0.7);
       panMat.side = THREE.DoubleSide;
+      const floor = mesh(new THREE.CircleGeometry(0.2, 36), panMat, pan); floor.rotation.x = -Math.PI / 2; floor.scale.set(1, 0.7, 1); floor.position.y = 0.002;
     })();
-    const panFluidMat = mat({ color: 0x6aa232, roughness: 0.08, emissive: 0x1a3008, emissiveIntensity: 0.3, transparent: true, opacity: 0.92 });
+    const panFluidMat = mat({ color: 0x4f7a26, roughness: 0.08, transparent: true, opacity: 0.94 });
     const panFluid = mesh(new THREE.CircleGeometry(0.21, 32), panFluidMat, pan); panFluid.rotation.x = -Math.PI / 2; panFluid.scale.set(0.95, 0.7, 1); panFluid.position.y = 0.004; panFluid.visible = false;
     pan.position.copy(V(Q.panStart)); pan.rotation.y = 0.2;
     let panK = 0, panFill = 0;
@@ -299,7 +300,7 @@
     const spout = mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.016, 10), cockMat, cock); spout.position.y = -0.016;
     cock.position.copy(V(Q.cock));
     const cockHit = invisibleBall(0.03, cock);
-    const drainStreamMat = mat({ color: 0x7fbf38, roughness: 0.05, transparent: true, opacity: 0.85, emissive: 0x2a4a0c, emissiveIntensity: 0.4 });
+    const drainStreamMat = mat({ color: 0x6a9a30, roughness: 0.05, transparent: true, opacity: 0.85 });
     const drainStream = mesh(new THREE.CylinderGeometry(0.003, 0.0026, 1, 8), drainStreamMat); drainStream.visible = false; drainStream.castShadow = false;
     const DRAIN = {
       pos: Q.drain.pos, look: Q.drain.look,

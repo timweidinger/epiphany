@@ -246,11 +246,9 @@
     // ---------- Interactables ----------
     const items = [];
     function addItem(def) { items.push(def); return def; }
-    let itemKey = "";
     function syncInteractables() {
       const list = ctx.interactables;
       for (let i = list.length - 1; i >= 0; i--) if (list[i].act1) list.splice(i, 1);
-      let key = "";
       // Outside a close-up only free-standing items are offered. Inside one, only the items that belong to it,
       // and none while a motion or an animation has the player's hands.
       const inView = station && station.dir > 0 && station.k >= 1 && !activeDrag ? station.def : null;
@@ -260,11 +258,33 @@
           if (it.station !== "any" && (it.station || null) !== inView) continue;
           if (it.when && !it.when()) continue;
           const label = typeof it.label === "function" ? it.label() : it.label;
-          key += it.id + ":" + label + "|";
-          list.push({ id: "act1_" + it.id, act1: true, label: label, mesh: it.mesh, action: it.action });
+          list.push({ id: "act1_" + it.id, act1: true, label: label, mesh: it.mesh, action: it.action, cone: it.cone, reach: it.reach, hitDistance: it.hitDistance || hitDistanceOf(it.mesh) });
         }
       }
-      if (key !== itemKey) { itemKey = key; if (ctx.invalidateTarget) ctx.invalidateTarget(); }
+    }
+    // The shared targeting skips invisible materials, and many targets here are invisible hit boxes.
+    const hitFns = new Map();
+    function hitDistanceOf(m) {
+      let f = hitFns.get(m);
+      if (!f) { f = function (rc) { const h = rc.intersectObject(m, true)[0]; return h ? h.distance : Infinity; }; hitFns.set(m, f); }
+      return f;
+    }
+    // Inside a close-up the story owns the camera: the target is the nearest offered item on the center ray.
+    const centerRc = new THREE.Raycaster();
+    const centerNdc = new THREE.Vector2(0, 0);
+    function stationTarget() {
+      if (!station || station.k < 1) return null;
+      camera.updateMatrixWorld();
+      centerRc.setFromCamera(centerNdc, camera);
+      centerRc.far = 2.5;
+      let best = null, bestD = Infinity;
+      const list = ctx.interactables;
+      for (let i = 0; i < list.length; i++) {
+        if (!list[i].act1) continue;
+        const d = list[i].hitDistance(centerRc);
+        if (d < bestD) { bestD = d; best = list[i]; }
+      }
+      return best;
     }
 
     // ---------- Held object: follows the camera at hand level ----------
@@ -359,7 +379,7 @@
       stationCam.rotateY(st.lookYaw); stationCam.rotateX(st.lookPitch);
       if (st.dir < 0) {
         const fp = st.savedFp;
-        camFrom.set(fp.x, 1.62, fp.z);
+        camFrom.set(fp.x, fp.eyeY || 1.66, fp.z);
         tmpE.set(fp.pitch, fp.yaw, 0, "YXZ");
         camFromQ.setFromEuler(tmpE);
       }
@@ -400,7 +420,10 @@
     listen(window, "keydown", function (e) {
       if (!active) return;
       const k = e.key.toLowerCase();
-      if (k === "e") holding = true;
+      if (k === "e") {
+        if (station && !e.repeat) { const t = stationTarget(); if (t) t.action(); }
+        holding = true;
+      }
       if (station && (k === "escape" || k === "s" || k === "arrowdown")) leaveStation();
     });
     listen(window, "keyup", function (e) { if (e.key.toLowerCase() === "e") holding = false; });
@@ -940,9 +963,44 @@
     scene.add(daySpill); scene.add(daySpill.target);
     const dayFill = new THREE.HemisphereLight(0xdfeaff, 0x6a6458, 0);
     scene.add(dayFill);
+    // epi-garage's sectional door (garage_shell.glb): four panels that roll up the tracks. Found once it loads.
+    const DOOR_SEAL = 0.018, DOOR_SEC = (2.134 - 0.018) / 4, TRACK_R = 0.3, TRACK_TOP = 2.254, TRACK_V = TRACK_TOP - TRACK_R;
+    const DOOR_TRAVEL = TRACK_V + TRACK_R * Math.PI / 2 - DOOR_SEAL + 0.05;
+    let panels = null;
+    function findPanels() {
+      if (panels) return panels;
+      const ps = [0, 1, 2, 3].map(function (i) { return scene.getObjectByName("garage_door_panel_" + i); });
+      if (!ps[0] || !ps[3]) return null;
+      panels = ps.map(function (o) { return { o: o, y0: o.position.y }; });
+      const handle = scene.getObjectByName("garage_door_handle");
+      if (handle) ps[0].attach(handle);
+      drive.visible = false; // the shell has its own driveway
+      return panels;
+    }
+    function trackPoint(u, out) {
+      // Door-local: up the vertical track, around the radius, then back along the horizontal track (-z).
+      if (u <= TRACK_V) return out.set(0, u, 0);
+      const arc = (u - TRACK_V) / TRACK_R;
+      if (arc <= Math.PI / 2) return out.set(0, TRACK_V + TRACK_R * Math.sin(arc), -TRACK_R + TRACK_R * Math.cos(arc));
+      return out.set(0, TRACK_TOP, -TRACK_R - (u - TRACK_V - TRACK_R * Math.PI / 2));
+    }
+    const tpA = new THREE.Vector3(), tpB = new THREE.Vector3();
+    function rollPanels(k) {
+      const ps = findPanels();
+      if (!ps) return false;
+      const d = k * DOOR_TRAVEL;
+      for (let i = 0; i < ps.length; i++) {
+        const u = ps[i].y0 + d;
+        trackPoint(u, tpA); trackPoint(u + DOOR_SEC, tpB);
+        ps[i].o.position.set(ps[i].o.position.x, tpA.y, tpA.z);
+        ps[i].o.rotation.x = Math.atan2(tpB.z - tpA.z, tpB.y - tpA.y);
+      }
+      return true;
+    }
     function applyDoor(k) {
       doorK = k;
-      if (doorNode) doorNode.position.y = doorY0 + k * P.door.lift;
+      if (rollPanels(k)) doorHandle.visible = false;
+      else if (doorNode) doorNode.position.y = doorY0 + k * P.door.lift;
       outside.visible = k > 0.002;
       daySpill.intensity = 46 * k;
       dayFill.intensity = 0.55 * k;
@@ -1417,7 +1475,7 @@
       hold: function (on) { holding = !!on; },
       nudge: function (dx, dy) { dragDx += dx || 0; dragDy += dy || 0; },
       leave: leaveStation,
-      aim: function (x, y, z) { const fp = ctx.getFp(); const dx = x - fp.x, dy = y - 1.62, dz = z - fp.z; ctx.setFp(fp.x, fp.z, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))); },
+      aim: function (x, y, z) { const fp = ctx.getFp(); const dx = x - fp.x, dy = y - (fp.eyeY || 1.66), dz = z - fp.z; ctx.setFp(fp.x, fp.z, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))); },
       thermo: function () { return thermoTemp; },
       clock: function () { return STORY.formatClock(clockShown); },
       P: P, scanBay: scanBay,
@@ -1474,7 +1532,7 @@
     (window.EPIPHANY_ACT1.stages || []).forEach(function (fn) { fn(kit); });
 
     function isActive() { return active; }
-    return { isActive: isActive, begin: begin, update: update, cameraOverride: cameraOverride, focusDistance: focusDistance, heldFocus: heldFocus, dispose: dispose, debug: debug };
+    return { isActive: isActive, begin: begin, update: update, cameraOverride: cameraOverride, focusDistance: focusDistance, heldFocus: heldFocus, stationTarget: stationTarget, dispose: dispose, debug: debug };
   }
 
   window.EPIPHANY_ACT1 = { enabled: enabled, create: create, rt: null, stages: [], addStage: function (fn) { this.stages.push(fn); } };
