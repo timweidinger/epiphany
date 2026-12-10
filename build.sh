@@ -31,9 +31,8 @@ fetch_cached "UnrealBloomPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/ex
 
 # Copy concept art, Blender GLB assets, satellite Earth & factory photographic PBR WebP textures, ElevenLabs audio, and modular Factory Floor engines if present
 [ -d concept ] && cp -r concept/. dist/concept/
-if [ -d assets ]; then
-  find assets -maxdepth 1 -type f -exec cp {} dist/assets/ \;
-fi
+[ -d assets ] && cp -r assets/. dist/assets/
+rm -rf dist/assets/pbr_plates dist/assets/cc0_human
 compgen -G "assets/earth_*.webp" >/dev/null && cp assets/earth_*.webp dist/assets/
 compgen -G "assets/factory_*.webp" >/dev/null && cp assets/factory_*.webp dist/assets/
 [ -d public ] && cp -r public/. dist/
