@@ -83,7 +83,8 @@
       // About 9:40 AM in mid-October near Detroit: the sun is low in the southeast behind thin overcast.
       sun: { color: 0xf2efe8, intensity: 4.5, dir: [0.62, 0.42, 0.66] },
       puddle: { roughness: 0.35, envMapIntensity: 0.15 },
-      fog: { color: 0xc3c8cc, density: 0.0040 },
+      // Light haze: the ground fog has burned off by 9:40, so the signal and buildings read at 200 m.
+      fog: { color: 0xc3c8cc, density: 0.0019 },
       emissiveScale: 0.25
     }),
     // The factory-floor HDR only feeds reflections; the background is the dark lot seen through the door lite.

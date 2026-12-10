@@ -141,6 +141,23 @@
    "pitch": 0,
    "focus": 60,
    "perch": true
+  },
+  "14_road_200m_before_signal": {
+   "pos": [
+    355,
+    1.15,
+    55.95
+   ],
+   "yaw": -1.5708,
+   "pitch": 0.02,
+   "focus": 200,
+   "perch": true,
+   "calls": [
+    [
+     "setSignal",
+     "red"
+    ]
+   ]
   }
  },
  "plant_entrance": {
