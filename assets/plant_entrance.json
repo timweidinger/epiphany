@@ -74,6 +74,7 @@
    "plant_int_troffer_lenses",
    "plant_int_troffer_frames",
    "plant_entrance_floor_mat",
+   "plant_int_wear",
    "plant_entrance_threshold_tape",
    "plant_entrance_threshold_tape_b",
    "plant_int_cove_base"
@@ -98,7 +99,10 @@
    "plant_int_walls",
    "plant_entrance_time_clock",
    "plant_brk_tables",
-   "plant_lkr_bench"
+   "plant_lkr_bench",
+   "plant_brk_chair_stack",
+   "plant_brk_fan",
+   "plant_int_sprinkler_riser"
   ]
  },
  "lights": {
