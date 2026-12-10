@@ -923,7 +923,7 @@ body.fpPaused #subtitleBar, body.fpSettingsOpen #subtitleBar, body.fpPaused #not
 }
 #fpSettings .fpResume:hover { border-color: var(--epi-brass, var(--amber)); color: var(--epi-ink, var(--ink)); }
 /* Keyboard players move through the panel with Tab: the focused control shows a ring. */
-#fpSettings :focus-visible { outline: 2px solid var(--epi-brass, var(--amber)); outline-offset: 2px; }
+#fpSettings :focus-visible, .stationPanel button:focus-visible { outline: 2px solid var(--epi-brass, var(--amber)); outline-offset: 2px; }
 /* Touch players open this panel from the HUD menu: 44 px targets. */
 @media (pointer: coarse) {
   #fpSettings .fpRow, #fpSettings .fpResume { min-height: 44px; }
@@ -1834,7 +1834,8 @@ window.EPI_BOOT = (function () {
   <label class="fpRow" for="fpInvertY">Invert up and down <input id="fpInvertY" type="checkbox"></label>
   <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
   <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
-  <div class="fpKeys fpKeysDesk"><div>WASD to move, the mouse or arrows to look</div><div>E to use, C to crouch, + and - to zoom</div><div>Esc to go back or pause, Enter to resume</div></div>
+  <div class="fpKeys fpKeysDesk"><div>WASD to move, the mouse or arrows to look</div><div>E to use, C to crouch, + and - to zoom</div><div>Esc to go back or pause, Enter to resume</div><div>At a station: Tab to choose, Enter to press</div></div>
+  <div class="fpKeys fpKeysDesk"><div>At the bench: Tab to take, Tab to set down</div><div>WASD or arrows to slide, R to turn</div><div>Hold Space to push, X exploded, Esc back</div></div>
     <div class="fpKeys fpKeysTouch"><div>Drag to look, pad to walk</div><div>Tap to use</div></div>
   <button class="fpResume" id="fpResume" type="button">Resume</button>
   <div class="fpMenu">
@@ -5753,22 +5754,25 @@ window.EPI_BOOT = (function () {
     fallbackBytes: ASSET_BYTES,
     isAvailable: function (url) { return Object.prototype.hasOwnProperty.call(ASSET_BYTES, url); },
     spaces: {
-      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/plant_lot_collision.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" }, screen: { heading: "Opening the plant lot", models: "Lot models and lighting", noun: "the plant lot", ready: "Ready", codeOnly: true } },
+      // The lot at night has its own walk map; mounted in the morning (the drive home) it takes the morning walk map
+      // and the road east to the red light (plant_3d.js SPACES.plant_lot.road).
+      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], variants: { night: ["assets/plant_lot_collision.json"], morning: ["assets/plant_lot_collision_morning.json", "assets/plant_road.glb", "assets/plant_road.json"] }, texts: { downloading: "Downloading the plant lot", ready: "Lot ready" }, screen: { heading: "Opening the plant lot", models: "Lot models and lighting", noun: "the plant lot", ready: "Ready", codeOnly: true } },
       // plant_interior.glb is the entrance until epi-plant renames it; whichever ships is fetched.
       plant_entrance: { files: ["assets/plant_entrance.glb", "assets/plant_entrance.json", "assets/plant_entrance_collision.json", "assets/plant_interior.glb", "assets/plant_interior.json", "assets/plant_interior_collision.json", "assets/ibl/ibl_factory_floor.hdr"], texts: { downloading: "Downloading the plant", ready: "Plant ready" }, screen: { heading: "Opening the plant", models: "Plant models and lighting", noun: "the plant", ready: "Ready", codeOnly: true } },
       plant_floor: { files: ["assets/plant_floor.glb", "assets/plant_floor.json", "assets/plant_floor_collision.json"], texts: { downloading: "Downloading the press floor", ready: "Press floor ready" }, screen: { heading: "Opening the press floor", models: "Press floor models and lighting", noun: "the press floor", ready: "Ready", codeOnly: true } },
-      plant_road: { files: ["assets/plant_road.glb", "assets/plant_road.json"], texts: { downloading: "Downloading the drive home", ready: "Road ready" }, screen: { heading: "Heading home", models: "Road models and lighting", noun: "the drive home", ready: "Ready", codeOnly: true } },
       garage: { files: ["assets/garage_shell.glb", "assets/garage_car.glb", "assets/garage.glb", "assets/thermolock82.glb"], texts: { downloading: "Downloading garage models", ready: "Garage ready" } }
     },
     phases: {
-      lot: { space: "plant_lot", prefetch: ["plant_entrance"] },
+      lot: { space: "plant_lot", variant: "night", prefetch: ["plant_entrance"] },
       clock_in: { space: "plant_entrance", prefetch: ["plant_floor"] },
       press: { space: "plant_floor" },
       follow: { space: "plant_floor" },
       take_envelope: { space: "plant_floor" },
       return_badge: { space: "plant_floor" },
-      walk_out: { space: "plant_entrance", prefetch: ["plant_road"] },
-      drive: { space: "plant_road", prefetch: ["garage"] }
+      walk_out: { space: "plant_floor", prefetch: ["plant_entrance"] },
+      clear_locker: { space: "plant_entrance", prefetch: [{ space: "plant_lot", variant: "night" }] },
+      to_car: { space: "plant_lot", variant: "night", prefetch: [{ space: "plant_lot", variant: "morning" }] },
+      drive: { space: "plant_lot", variant: "morning", prefetch: ["garage"] }
     }
   }) : null;
   // Boot loads the space the player will enter: the prologue's current space for a new game or a save inside
@@ -7458,6 +7462,23 @@ window.EPI_BOOT = (function () {
   });
   // Hands-on assembly at the bench: Tab, Space, WASD and the arrows work the hand.
   gameKeys.add("hands-on bench", function (e) { return benchKeyEvent(e, true); });
+  // Station panels (dyno, shipping, phone): Tab and Shift+Tab step through the panel's buttons, actions first and
+  // Back last, and Enter or Space presses the focused one.
+  const STATION_PANELS = { dyno: "dynoPanel", ship: "shipPanel", phone: "phonePanel" };
+  gameKeys.add("station panel", function (e) {
+    const panel = STATION_PANELS[cameraMode] && document.getElementById(STATION_PANELS[cameraMode]);
+    if (!panel || panel.classList.contains("hidden")) return false;
+    const k = keyOf(e), ae = document.activeElement;
+    if ((k === "enter" || k === " ") && ae && ae.tagName === "BUTTON" && panel.contains(ae)) return "pass";
+    if (k !== "tab") return false;
+    const isBack = function (b) { return b.id.indexOf("btnClose") === 0 ? 1 : 0; };
+    const btns = Array.from(panel.querySelectorAll("button")).filter(function (b) { return !b.disabled && b.offsetParent !== null; })
+      .sort(function (a, b) { return isBack(a) - isBack(b); });
+    if (!btns.length) return true;
+    const i = btns.indexOf(ae), step = e.shiftKey ? -1 : 1;
+    btns[i < 0 ? (step > 0 ? 0 : btns.length - 1) : (i + step + btns.length) % btns.length].focus({ preventScroll: true });
+    return true;
+  });
   gameKeys.add("bench", function (e) {
     if (cameraMode !== "workbench") return false;
     const k = keyOf(e);
@@ -8692,6 +8713,7 @@ window.EPI_BOOT = (function () {
     // shaders are compiled and a warm-up turn renders steadily.
     let built = false;
     plantGate = prologueSpaces ? prologueSpaces.enter(id, {
+      variant: id === "plant_lot" ? (opts && opts.timeOfDay === "morning" ? "morning" : "night") : undefined,
       THREE: THREE,
       renderer: renderer,
       getScene: function () { return scene; },

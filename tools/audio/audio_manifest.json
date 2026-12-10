@@ -943,6 +943,330 @@
       "text": "You've got to be kidding me."
     },
     {
+      "id": "p_look_stub",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Twenty-four hundred. That's it."
+    },
+    {
+      "id": "p_look_bills",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Power, phone, gas. All due."
+    },
+    {
+      "id": "p_look_photo",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Haven't told them yet."
+    },
+    {
+      "id": "p_look_phone",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Should call somebody. Not yet."
+    },
+    {
+      "id": "p_look_car",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Fifteen years. Don't quit on me now."
+    },
+    {
+      "id": "p_look_valve",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Twelve dollars of plastic. Figures."
+    },
+    {
+      "id": "p_look_calendar",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "First of the month. Close."
+    },
+    {
+      "id": "p_look_lot",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Same spot as always."
+    },
+    {
+      "id": "p_look_clock",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Punched that thing ten thousand times."
+    },
+    {
+      "id": "p_look_locker",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Not much to show for it."
+    },
+    {
+      "id": "p_look_notebook",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "say": "[soft, fond] Dad's handwriting. Still neat.",
+      "text": "Dad's handwriting. Still neat."
+    },
+    {
+      "id": "p_look_vise",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "say": "[flat, quiet approval, a statement] Dad's vise. Still square.",
+      "text": "Dad's vise. Still square."
+    },
+    {
+      "id": "p_look_dyno",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "say": "[mildly surprised at himself] Haven't fired this up in years.",
+      "text": "Haven't fired this up in years."
+    },
+    {
+      "id": "p_quiet_1",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Should've seen it coming."
+    },
+    {
+      "id": "p_quiet_2",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "say": "[steadying himself] One thing at a time.",
+      "text": "One thing at a time."
+    },
+    {
+      "id": "p_quiet_3",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Fix the car first."
+    },
+    {
+      "id": "p_quiet_4",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Hands still smell like oil."
+    },
+    {
+      "id": "p_quiet_5",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Monday's going to be strange."
+    },
+    {
+      "id": "p_quiet_6",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Twenty-four hundred won't last."
+    },
+    {
+      "id": "p_quiet_7",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "say": "[dry, self-mocking] Stamping brackets. Great resume.",
+      "text": "Stamping brackets. Great resume."
+    },
+    {
+      "id": "p_quiet_8",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "say": "[thinking it over] Could pick up nights somewhere.",
+      "text": "Could pick up nights somewhere."
+    },
+    {
+      "id": "p_quiet_9",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Dad would've figured this out."
+    },
+    {
+      "id": "p_quiet_10",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Don't think about Monday."
+    },
+    {
+      "id": "p_quiet_11",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "say": "[deadpan] Coffee first. Then panic.",
+      "text": "Coffee first. Then panic."
+    },
+    {
+      "id": "p_quiet_12",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Quiet without the presses."
+    },
+    {
+      "id": "p_beat_manual",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Diagram's no help."
+    },
+    {
+      "id": "p_beat_quote",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 4,
+      "text": "Three eighty-nine. For that?"
+    },
+    {
+      "id": "p_beat_saw",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Let's see your insides."
+    },
+    {
+      "id": "p_beat_spring",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "That spring's half gone."
+    },
+    {
+      "id": "p_beat_bore",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Bare plastic bore. That's why."
+    },
+    {
+      "id": "p_beat_drawing",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Cup, pin, spool, body."
+    },
+    {
+      "id": "p_fit_backwards",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Wrong way round."
+    },
+    {
+      "id": "p_fit_seat",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Doesn't seat."
+    },
+    {
+      "id": "p_fit_tight",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Too tight. Back it off."
+    },
+    {
+      "id": "p_fit_force",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Don't force it."
+    },
+    {
+      "id": "p_fit_snug",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "That's snug."
+    },
+    {
+      "id": "p_fit_next",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "say": "[brisk and flat, moving on] Good. Next.",
+      "text": "Good. Next."
+    },
+    {
+      "id": "p_fit_half",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Halfway. Don't get cocky."
+    },
+    {
+      "id": "p_fit_last",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Last one."
+    },
+    {
+      "id": "p_dyno_watch",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "say": "[focused, tense] Okay. Watch the pin.",
+      "text": "Okay. Watch the pin."
+    },
+    {
+      "id": "p_dyno_towel",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Towel's still clean."
+    },
+    {
+      "id": "p_dyno_again",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Run it again."
+    },
+    {
+      "id": "p_dyno_numbers",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Write that down."
+    },
+    {
+      "id": "p_drive_needle",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Needle's sitting right. Finally."
+    },
+    {
+      "id": "p_drive_quiet",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Engine sounds happy."
+    },
+    {
       "id": "a_plant_floor",
       "kind": "ambience",
       "secs": 20.0,

@@ -1809,9 +1809,10 @@
   }
 
   // Which files each space needs and when to fetch them ahead, for spaces entered in sequence (the prologue).
-  // cfg: cache (createAssetPreloadCache), boot, spaces { id: { files: [url], texts, screen (boot.begin's words) } }, phases { phaseId: { space,
-  // prefetch: [spaceId] fetched after the phase's own space, onEnter() } }, isAvailable(url) (false skips a file
-  // this build does not ship), fallbackBytes. enter(spaceId, hooks) returns a createSceneGate that waits for the
+  // cfg: cache (createAssetPreloadCache), boot, spaces { id: { files: [url], variants: { name: [url] } (extra files for
+  // one state of the space, such as the morning lot's road), texts, screen (boot.begin's words) } }, phases { phaseId:
+  // { space, variant, prefetch: [spaceId or { space, variant }] fetched after the phase's own space, onEnter() } }, isAvailable(url) (false skips a file
+  // this build does not ship), fallbackBytes. enter(spaceId, hooks; hooks.variant picks the variant) returns a createSceneGate that waits for the
   // space's files; the caller mounts the space, passes gate hooks (pending, gpuPrep or THREE/renderer/getScene/
   // getCamera for the default GPU prep, getLook, setLook, onOpen) and calls gate.tick(now) each frame.
   function createSpaceLoader(cfg) {
@@ -1820,13 +1821,15 @@
     const available = typeof cfg.isAvailable === "function" ? cfg.isAvailable : function () { return true; };
     const started = [];
     let lastPhase = null;
-    function filesFor(spaceId) {
+    function filesFor(spaceId, variant) {
       const sp = spaces[spaceId];
-      return sp ? sp.files.filter(available) : [];
+      if (!sp) return [];
+      const extra = variant && sp.variants && sp.variants[variant] || [];
+      return sp.files.concat(extra).filter(available);
     }
-    function prefetch(spaceId) {
-      const files = filesFor(spaceId);
-      if (files.length) started.push(spaceId);
+    function prefetch(spaceId, variant) {
+      const files = filesFor(spaceId, variant);
+      if (files.length) started.push(variant ? spaceId + ":" + variant : spaceId);
       return Promise.all(files.map(function (url) { return cfg.cache.preloadUrl(url); }));
     }
     function onPhase(phaseId) {
@@ -1835,9 +1838,9 @@
       const ph = phases[phaseId];
       if (!ph) return null;
       if (typeof ph.onEnter === "function") ph.onEnter();
-      const own = ph.space ? prefetch(ph.space) : Promise.resolve();
+      const own = ph.space ? prefetch(ph.space, ph.variant) : Promise.resolve();
       const next = ph.prefetch || [];
-      if (next.length) own.then(function () { next.forEach(prefetch); });
+      if (next.length) own.then(function () { next.forEach(function (n) { if (typeof n === "string") prefetch(n); else prefetch(n.space, n.variant); }); });
       return ph.space || null;
     }
     function enter(spaceId, hooks) {
@@ -1861,7 +1864,7 @@
         const leave = gate.leave;
         gate.leave = function () { leave(); prep.dispose(); };
       }
-      filesFor(spaceId).forEach(function (url) {
+      filesFor(spaceId, h.variant).forEach(function (url) {
         gate.expect(url);
         const track = gate.trackBytes(url);
         cfg.cache.fetchArrayBuffer(url, track).then(function () { gate.done(url); }, function (err) {
