@@ -2122,6 +2122,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     let pendingThought = null;
     const THOUGHT_WAIT_IDS = new Set(["p_six_weeks", "p_wait_a_second", "p_still_works", "p_eureka_82", "p_it_works"]);
     const THOUGHT_WAIT_MS = 3000;
+    const LINE_GAP_MS = 500;
+    let pendingLine = null;
+    let lineTicker = null;
+    let pausedAt = 0;
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -2356,7 +2360,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       });
     }
 
-    function playVoice(key, speaker, text) {
+    function startLine(key, speaker, text) {
       voiceLog.push(key);
       if (voiceLog.length > 40) voiceLog.shift();
       showSubtitle(speaker, text);
@@ -2366,13 +2370,51 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); });
     }
 
+    function lineBusy() {
+      return voiceKind === "line" || (muted && Date.now() < lineBusyUntil);
+    }
+
+    // Starts the waiting narrator line once no line has played for LINE_GAP_MS of unpaused time.
+    function armLineTicker() {
+      if (lineTicker) return;
+      let quietMs = 0;
+      lineTicker = setInterval(function () {
+        if (paused) return;
+        if (!pendingLine) { clearInterval(lineTicker); lineTicker = null; return; }
+        if (lineBusy()) { quietMs = 0; return; }
+        quietMs += 100;
+        if (quietMs < LINE_GAP_MS) return;
+        const next = pendingLine;
+        pendingLine = null;
+        clearInterval(lineTicker);
+        lineTicker = null;
+        startLine(next.key, next.speaker, next.text);
+      }, 100);
+    }
+
+    // Narrator lines never cut a line off: a new one waits for the current line to end,
+    // and only the newest waiting one is kept. A phone line starts at once, stops a
+    // narrator line and clears the waiting one; it is interrupted only by stopVoice (hang-up).
+    function playVoice(key, speaker, text) {
+      if (speaker === "Narrator") {
+        if (lineBusy() || pendingLine) {
+          pendingLine = { key: key, speaker: speaker, text: text };
+          armLineTicker();
+          return;
+        }
+      } else {
+        pendingLine = null;
+      }
+      startLine(key, speaker, text);
+    }
+
     // True while a narrator or phone line is loading or playing.
     function isVoicePlaying() {
       return voiceKind === "line";
     }
 
     function lineBlocksThought() {
-      return voiceKind === "line" || (muted && Date.now() < lineBusyUntil);
+      return lineBusy() || !!pendingLine;
     }
 
     // Plays one inner thought unless a line is playing: dropped by default; the key
@@ -2389,10 +2431,12 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       cancelPendingThought();
       if (!lineBlocksThought()) { go(); return true; }
       if (ifBlocked !== "wait") return false;
-      const deadline = Date.now() + THOUGHT_WAIT_MS;
+      let waitedMs = 0;
       pendingThought = setInterval(function () {
+        if (paused) return;
+        waitedMs += 100;
         if (!lineBlocksThought()) { cancelPendingThought(); go(); }
-        else if (Date.now() >= deadline) cancelPendingThought();
+        else if (waitedMs >= THOUGHT_WAIT_MS) cancelPendingThought();
       }, 100);
       return false;
     }
@@ -2417,6 +2461,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
     // Freezes music, ambience, narration and effects where they are, and resumes them from the same sample.
     function setPaused(on) {
+      if (on && !paused) pausedAt = Date.now();
+      if (!on && paused) lineBusyUntil += Date.now() - pausedAt;
       paused = !!on;
       if (ctx) (paused ? ctx.suspend() : ctx.resume()).catch(function () {});
       if (SPATIAL_AUDIO && SPATIAL_AUDIO.setPaused) SPATIAL_AUDIO.setPaused(paused);
@@ -2447,7 +2493,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         totalDisconnectedNodes: totalDisconnectedNodes,
         sfxLog: sfxLog.slice(),
         voiceLog: voiceLog.slice(),
-        voiceKind: voiceKind
+        voiceKind: voiceKind,
+        pendingLine: pendingLine ? pendingLine.key : null
       };
     }
 
@@ -7447,14 +7494,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     setTimeout(function () {
       if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
         AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
-      }
-    }, 750);
-    setTimeout(function () {
-      const log = AudioMgr.getStats().voiceLog;
-      if (!factoryFloorActive && !depotLotActive && !pitchRoomActive && log[log.length - 1] === "v_intro_1") {
         AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
       }
-    }, 15600);
+    }, 750);
     saveState(true);
   }
 
