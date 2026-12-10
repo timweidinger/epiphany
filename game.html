@@ -1298,7 +1298,8 @@ body.actsLocked #torqueBox { flex: 1 0 100%; }
   body.actsLocked:has(#benchPanel:not(.hidden)) .epiR-dock { top: var(--epi-pad); left: 50%; right: auto; width: min(760px, calc(100vw - 120px)); transform: translateX(-50%); }
 }
 #hud:has(.epiNav.open) #crosshair { display: none; }
-body:has(#hud .epiNav.open) #fpLookHint { display: none !important; }
+body:has(#hud .epiNav.open) #fpLookHint,
+body:has(#hud .epiNav.open) #fpSettings { display: none !important; }
 /* Stalled objective stays readable through the idle fade. */
 body.actsLocked.epiStalled.epiIdle #hud .epiR-left.epiFade { opacity: 1; }
 /* Compact screens: the call plays as subtitles, so the panel keeps only the offer and its button above the fold. */
@@ -1710,6 +1711,30 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   const SAVE = window.EPIPHANY_SAVE || null;
   const STORY = window.EPIPHANY_STORY_BEATS || null;
   const SPATIAL_AUDIO = window.EPIPHANY_AUDIO_SPATIAL || null;
+
+  // Game time: timers for game events (subtitle hides, the phone ring, scripted narration) count the frame loop's
+  // dt instead of the wall clock, so a pause, a hidden tab or a slow frame holds them exactly where they are.
+  // Times are in seconds. Menus and other plain UI keep setTimeout.
+  const GameTime = (function () {
+    let now = 0, nextId = 1;
+    const timers = new Map();
+    function add(sec, fn, every) { const id = nextId++; timers.set(id, { at: now + sec, fn: fn, every: every }); return id; }
+    function step(dt) {
+      now += dt;
+      timers.forEach(function (t, id) {
+        if (t.at > now) return;
+        if (t.every) t.at += t.every; else timers.delete(id);
+        t.fn();
+      });
+    }
+    return {
+      after: function (sec, fn) { return add(sec, fn, 0); },
+      every: function (sec, fn) { return add(sec, fn, sec); },
+      cancel: function (id) { timers.delete(id); },
+      step: step,
+      now: function () { return now; }
+    };
+  })();
   const ASSET_MANIFEST = /*ASSET_MANIFEST*/;
   const SAVE_KEY = SAVE ? SAVE.SAVE_KEY : "epiphany_save_v1";
 
@@ -1731,6 +1756,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     let pendingThought = null;
     const THOUGHT_WAIT_IDS = new Set(["p_six_weeks", "p_wait_a_second", "p_still_works", "p_eureka_82", "p_it_works"]);
     const THOUGHT_WAIT_MS = 3000;
+    const LINE_GAP_MS = 500;
+    let pendingLine = null;
+    let lineTicker = null;
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -1934,7 +1962,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
 
     function cancelPendingThought() {
-      if (pendingThought) { clearInterval(pendingThought); pendingThought = null; }
+      if (pendingThought) { GameTime.cancel(pendingThought); pendingThought = null; }
     }
 
     function endVoice(kind) {
@@ -1966,14 +1994,51 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       });
     }
 
-    function playVoice(key, speaker, text) {
+    function startLine(key, speaker, text) {
       voiceLog.push(key);
       if (voiceLog.length > 40) voiceLog.shift();
       showSubtitle(speaker, text);
       cancelPendingThought();
-      lineBusyUntil = Date.now() + Math.max(4000, String(text || "").length * 65);
+      lineBusyUntil = GameTime.now() + Math.max(4, String(text || "").length * 0.065);
       if (muted) return;
       startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); });
+    }
+
+    function lineBusy() {
+      return voiceKind === "line" || (muted && GameTime.now() < lineBusyUntil);
+    }
+
+    // Starts the waiting narrator line once no line has played for LINE_GAP_MS of game time.
+    function armLineTicker() {
+      if (lineTicker) return;
+      let quietSince = null;
+      lineTicker = GameTime.every(0.1, function () {
+        if (!pendingLine) { GameTime.cancel(lineTicker); lineTicker = null; return; }
+        if (lineBusy()) { quietSince = null; return; }
+        if (quietSince === null) quietSince = GameTime.now();
+        if (GameTime.now() - quietSince < LINE_GAP_MS / 1000) return;
+        const next = pendingLine;
+        pendingLine = null;
+        GameTime.cancel(lineTicker);
+        lineTicker = null;
+        startLine(next.key, next.speaker, next.text);
+      });
+    }
+
+    // Narrator lines never cut a line off: a new one waits for the current line to end,
+    // and only the newest waiting one is kept. A phone line starts at once, stops a
+    // narrator line and clears the waiting one; it is interrupted only by stopVoice (hang-up).
+    function playVoice(key, speaker, text) {
+      if (speaker === "Narrator") {
+        if (lineBusy() || pendingLine) {
+          pendingLine = { key: key, speaker: speaker, text: text };
+          armLineTicker();
+          return;
+        }
+      } else {
+        pendingLine = null;
+      }
+      startLine(key, speaker, text);
     }
 
     // True while a narrator or phone line is loading or playing.
@@ -1982,7 +2047,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
 
     function lineBlocksThought() {
-      return voiceKind === "line" || (muted && Date.now() < lineBusyUntil);
+      return lineBusy() || !!pendingLine;
     }
 
     // Plays one inner thought unless a line is playing: dropped by default; the key
@@ -1999,11 +2064,11 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       cancelPendingThought();
       if (!lineBlocksThought()) { go(); return true; }
       if (ifBlocked !== "wait") return false;
-      const deadline = Date.now() + THOUGHT_WAIT_MS;
-      pendingThought = setInterval(function () {
+      const deadline = GameTime.now() + THOUGHT_WAIT_MS / 1000;
+      pendingThought = GameTime.every(0.1, function () {
         if (!lineBlocksThought()) { cancelPendingThought(); go(); }
-        else if (Date.now() >= deadline) cancelPendingThought();
-      }, 100);
+        else if (GameTime.now() >= deadline) cancelPendingThought();
+      });
       return false;
     }
 
@@ -2015,13 +2080,13 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
 
     function setPhoneRinging(on) {
-      if (phoneRingTimer) { clearInterval(phoneRingTimer); phoneRingTimer = null; }
+      if (phoneRingTimer) { GameTime.cancel(phoneRingTimer); phoneRingTimer = null; }
       if (on) {
         playSfx("sfx_phone_ring");
-        phoneRingTimer = setInterval(function () {
+        phoneRingTimer = GameTime.every(2.8, function () {
           if (state.phase === "morning_ringing") playSfx("sfx_phone_ring");
           else setPhoneRinging(false);
-        }, 2800);
+        });
       }
     }
 
@@ -2057,7 +2122,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         totalDisconnectedNodes: totalDisconnectedNodes,
         sfxLog: sfxLog.slice(),
         voiceLog: voiceLog.slice(),
-        voiceKind: voiceKind
+        voiceKind: voiceKind,
+        pendingLine: pendingLine ? pendingLine.key : null
       };
     }
 
@@ -2411,8 +2477,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     holdSubtitle(ms || Math.max(4000, String(text || "").length * 65));
   }
   function holdSubtitle(ms) {
-    if (subtitleTimer) clearTimeout(subtitleTimer);
-    subtitleTimer = setTimeout(function () { document.getElementById("subtitleBar").classList.add("hidden"); }, ms);
+    if (subtitleTimer) GameTime.cancel(subtitleTimer);
+    subtitleTimer = GameTime.after(ms / 1000, function () { document.getElementById("subtitleBar").classList.add("hidden"); });
   }
 
   // ===================== Procedural Micro-Detail PBR Textures =====================
@@ -6019,10 +6085,10 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
     curtain.classList.add("show");
     sleepRevealPending = true;
-    setTimeout(function () {
+    GameTime.after(0.65, function () {
       finalizeWake();
-      setTimeout(function () { curtain.classList.remove("show"); }, 500);
-    }, 650);
+      GameTime.after(0.5, function () { curtain.classList.remove("show"); });
+    });
   }
 
   // ===================== Morning Wall Phone Call -> Meridian Auto 12-Unit Pilot PO =====================
@@ -6090,7 +6156,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (!res.ok) return;
     state = res.state;
     AudioMgr.playSfx("sfx_order_chime");
-    setTimeout(function () { AudioMgr.playSfx("sfx_phone_hangup"); }, 220);
+    GameTime.after(0.22, function () { AudioMgr.playSfx("sfx_phone_hangup"); });
     AudioMgr.playMusic("m_workshop");
     saveState();
     if (res.act1Complete) {
@@ -7074,17 +7140,12 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     AudioMgr.playMusic("m_opening");
     AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
-    setTimeout(function () {
+    GameTime.after(0.75, function () {
       if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
         AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
-      }
-    }, 750);
-    setTimeout(function () {
-      const log = AudioMgr.getStats().voiceLog;
-      if (!factoryFloorActive && !depotLotActive && !pitchRoomActive && log[log.length - 1] === "v_intro_1") {
         AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
       }
-    }, 15600);
+    });
     saveState(true);
   }
 
@@ -7209,6 +7270,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     const dt = gamePaused ? 0 : Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
     lastFrameMs = nowMs;
     const elapsed = (nowMs - loopStartMs) * 0.001;
+    GameTime.step(dt);
     if (dt > 0) {
       fpsAvg = fpsAvg * 0.92 + (1 / dt) * 0.08;
       frameCount++;
