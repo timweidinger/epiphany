@@ -67,3 +67,23 @@ test("raster and the path tracer get exactly the fixture list, with the sun only
   assert.equal(pt.length, GL.FIXTURES.dawn.length + upLights("dawn"), "plus one upward panel per bare-tube fixture");
   assert.equal(pt.filter((l) => l.kind === "sun")[0].intensity, rig.lights.sun.intensity, "same sun in both renderers");
 });
+
+test("The contact shadow darkens most under a body on the floor and spreads and fades out as the body rises", async () => {
+  const vm = await import("node:vm");
+  const fs = await import("node:fs");
+  const ctx = { console, performance: { now: () => 0 }, document: { createElement: () => ({}) }, URL };
+  ctx.globalThis = ctx; ctx.window = ctx; ctx.self = ctx;
+  vm.runInNewContext(fs.readFileSync(new URL("../dist/vendor/three-bundle.js", import.meta.url), "utf8"), ctx);
+  const c = GL.createContactShadow(ctx.THREE);
+  c.update(1, 2, 0.05, 0, 0);
+  assert.deepEqual([c.object.position.x, c.object.position.z], [1, 2]);
+  assert.ok(c.object.position.y > 0.05, "just above the floor");
+  const standing = c.object.material.opacity;
+  const w0 = c.object.scale.x;
+  c.update(1, 2, 0.05, 0.45, 0);
+  assert.ok(c.object.material.opacity < standing * 0.5 && c.object.scale.x > w0, "seated: wider and fainter");
+  c.update(1, 2, 0.05, 1.0, 0);
+  assert.equal(c.object.visible, false, "a body a meter up leaves no contact patch");
+  assert.equal(c.object.userData.ptIgnore, true);
+  c.dispose();
+});

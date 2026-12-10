@@ -670,8 +670,61 @@
     return { capture: capture, captureWhenReady: captureWhenReady, whenReady: function () { return ready; }, dispose: dispose };
   }
 
+  /*
+   * The soft dark patch a standing body leaves on the floor under three overlapping shop lights. Each fixture's own
+   * shadow of a body is real but faint (the other two fill it in: about 10 percent darker in linear light), and the
+   * baked bounce light never sees the body at all. This patch stands in for both: occlusion of the floor's light
+   * by the body, strongest under the feet and gone by about the body's width. Raster only (ptIgnore).
+   * update(x, z, floorY, lift): lift is how far the body's lowest point is above the floor, in meters; the patch
+   * spreads and fades as it rises (a seated body on a car seat, a crouch).
+   */
+  function createContactShadow(THREE, opts) {
+    const o = opts || {};
+    const N = 64;
+    const px = new Uint8Array(N * N * 4);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const u = (x + 0.5) / N * 2 - 1, v = (y + 0.5) / N * 2 - 1;
+        const r = Math.min(1, Math.sqrt(u * u + v * v));
+        const i = (y * N + x) * 4;
+        px[i + 3] = Math.round(255 * Math.pow(1 - r * r, 1.5));
+      }
+    }
+    const tex = new THREE.DataTexture(px, N, N, THREE.RGBAFormat);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    const strength = o.strength !== undefined ? o.strength : 0.65;
+    const size = o.size || [0.9, 0.7];
+    const mat = new THREE.MeshBasicMaterial({ color: 0x000000, map: tex, transparent: true, opacity: strength, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false, fog: false });
+    mat.name = "contact_shadow";
+    const geo = new THREE.PlaneGeometry(1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = "contact_shadow";
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.renderOrder = 1;
+    mesh.userData.ptIgnore = true;
+    return {
+      object: mesh,
+      update: function (x, z, floorY, lift, yaw) {
+        const h = Math.max(0, lift || 0);
+        const spread = 1 + h * 0.8;
+        mesh.position.set(x, floorY + 0.002, z);
+        mesh.rotation.y = yaw || 0;
+        mesh.scale.set(size[0] * spread, 1, size[1] * spread);
+        mat.opacity = strength * Math.max(0, 1 - h / 0.9) / spread;
+        mesh.visible = mat.opacity > 0.005;
+      },
+      dispose: function () { geo.dispose(); mat.dispose(); tex.dispose(); }
+    };
+  }
+
   return {
     install: install,
+    createContactShadow: createContactShadow,
     createRoomProbe: createRoomProbe,
     createDynoReflections: createDynoReflections,
     createCarReflections: createCarReflections,
