@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { measureTickRatio, MAX_MEDIAN_RATIO } from "./load_tolerant_timing.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
@@ -575,7 +576,7 @@ test("createAssetPreloadCache deduplicates fetches, reuses shared DRACOLoader, a
   assert.equal(dracoDisposed, 1, "clear() must dispose shared DRACOLoader");
 });
 
-test("factory_sim.js Stage 5 Mega-Line (3,000+ live parts) runs 200 ticks fast with memoized specs and preserved throughput", () => {
+test("factory_sim.js Stage 5 Mega-Line (3,000+ live parts) runs 350 ticks fast with memoized specs and preserved throughput", () => {
   const s1 = FSIM.getMachineSpec("conveyor", 3);
   const s2 = FSIM.getMachineSpec("conveyor", 3);
   assert.equal(s1, s2, "getMachineSpec must return memoized frozen spec object with zero allocation");
@@ -585,18 +586,14 @@ test("factory_sim.js Stage 5 Mega-Line (3,000+ live parts) runs 200 ticks fast w
   const startTel = FSIM.getTelemetry(f);
   assert.ok(startTel.activeParts >= 3000, `Expected >= 3000 active parts on Stage 5 Mega-Line, got ${startTel.activeParts}`);
 
-  const t0 = performance.now();
+  // Timed against a calibration workload so machine load cancels out.
   let totalShippedDelta = 0;
-  for (let i = 0; i < 200; i++) {
-    const res = FSIM.stepFactory(f, 0.0167, null);
-    totalShippedDelta += res.shippedDelta;
-  }
-  const avgMs = (performance.now() - t0) / 200;
+  const t = measureTickRatio(() => { totalShippedDelta += FSIM.stepFactory(f, 0.0167, null).shippedDelta; });
   const endTel = FSIM.getTelemetry(f);
 
-  assert.ok(endTel.activeParts >= 2500, `Expected >= 2500 steady parts after 200 ticks, got ${endTel.activeParts}`);
+  assert.ok(endTel.activeParts >= 2500, `Expected >= 2500 steady parts after 350 ticks, got ${endTel.activeParts}`);
   assert.ok(totalShippedDelta > 0, "Stage 5 Mega-Line must continue shipping finished units");
-  assert.ok(avgMs < 2.5, `Expected Stage 5 tick average < 2.5 ms, got ${avgMs.toFixed(3)} ms`);
+  assert.ok(t.median < MAX_MEDIAN_RATIO, `Expected Stage 5 median tick < ${MAX_MEDIAN_RATIO}x calibration, got ${t.median.toFixed(2)}x`);
 });
 
 test("Performance engine wiring, dist/ bundling, and strict hygiene hold", () => {
