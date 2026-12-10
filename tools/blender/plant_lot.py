@@ -134,9 +134,6 @@ def build_materials():
                                   emission=(1.0, 0.58, 0.22), emission_strength=6.0)
     m["wall_glow"] = glow_material("pl_wall_glow", gw.np_image("pl_wall_glow_color", fiberglass_image(512)),
                                    (1.0, 0.78, 0.5), 0.32)
-    leaf_h = gw.fbm((512, 512), 64, 77, 4, periodic=True)
-    m["foliage"] = gw.pbr_material("pl_foliage", base=(1.0, 1.0, 1.0), roughness=0.9, vertex_color=True,
-                                   normal=gw.np_image("pl_foliage_normal", gw.height_to_normal(leaf_h * 0.004, 1.0), "Non-Color"))
     m["warm_lens"] = gw.pbr_material("pl_lens_warm", base=(0.95, 0.9, 0.8), roughness=0.2,
                                      emission=(1.0, 0.8, 0.55), emission_strength=4.0)
     return m
@@ -1072,118 +1069,207 @@ def build_fence_and_beyond(m, root):
 
 
 # October in Michigan: maples turning red and orange, ash and poplar yellow, oaks still green-brown.
-LEAF_COLORS = ["#56603a", "#646238", "#7a6634", "#8a5a34", "#7a4430", "#8e7a3c", "#4c5636", "#6a4c34", "#5a5a40"]
-CONIFER = "#2e3a2c"
+
+
+TREE_TILE = 512
+TREE_KINDS = ["maple", "oak", "yellow", "mixed", "thinning", "bare", "spruce", "brush"]
+BARK = np.array(pc.hexc("#3b332b"), dtype=np.float32)
+LEAF_PALETTES = {
+    "maple": ["#9c2f1f", "#b4441f", "#c0661e", "#7d2a1c", "#a85a24"],
+    "oak": ["#7a5a2e", "#6b4f2a", "#8a6a34", "#5e5a30", "#73532b"],
+    "yellow": ["#c9a227", "#b58f24", "#d2b03a", "#9c8a2e", "#a9952f"],
+    "mixed": ["#6f7a33", "#8a7b2e", "#b0662a", "#5d6a30", "#9c8530"],
+    "thinning": ["#a87a2c", "#8e5e26", "#b9942f", "#7d6a2c"],
+    "brush": ["#6b5a2e", "#5c5a30", "#7a4e2a", "#4f5530", "#8a6a2c", "#3f4a2c"],
+}
+
+
+def _stamp_disc(img, a, cx, cy, r, col, alpha=1.0):
+    h, w = a.shape
+    x0, x1 = int(max(0, cx - r - 1)), int(min(w, cx + r + 2))
+    y0, y1 = int(max(0, cy - r - 1)), int(min(h, cy + r + 2))
+    if x0 >= x1 or y0 >= y1:
+        return
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    cov = np.clip(r + 0.5 - np.hypot(xx - cx, yy - cy), 0, 1) * alpha
+    img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - cov[:, :, None]) + col * cov[:, :, None]
+    a[y0:y1, x0:x1] = np.maximum(a[y0:y1, x0:x1], cov)
+
+
+def _stamp_segment(img, a, x0, y0, x1, y1, w0, w1, col):
+    h, w = a.shape
+    r = max(w0, w1) / 2 + 1
+    bx0, bx1 = int(max(0, min(x0, x1) - r)), int(min(w, max(x0, x1) + r + 1))
+    by0, by1 = int(max(0, min(y0, y1) - r)), int(min(h, max(y0, y1) + r + 1))
+    if bx0 >= bx1 or by0 >= by1:
+        return
+    yy, xx = np.mgrid[by0:by1, bx0:bx1].astype(np.float32)
+    dx, dy = x1 - x0, y1 - y0
+    L2 = max(dx * dx + dy * dy, 1e-6)
+    t = np.clip(((xx - x0) * dx + (yy - y0) * dy) / L2, 0, 1)
+    d = np.hypot(xx - (x0 + t * dx), yy - (y0 + t * dy))
+    half = (w0 + (w1 - w0) * t) / 2
+    cov = np.clip(half + 0.5 - d, 0, 1)
+    shade = 0.8 + 0.4 * np.clip((xx - (x0 + t * dx)) / np.maximum(half, 0.5), -1, 1)[..., None] * 0.5
+    img[by0:by1, bx0:bx1] = img[by0:by1, bx0:bx1] * (1 - cov[:, :, None]) + (col * shade) * cov[:, :, None]
+    a[by0:by1, bx0:bx1] = np.maximum(a[by0:by1, bx0:bx1], cov)
+
+
+def tree_tile(kind, rng, n=TREE_TILE):
+    """One tree on a transparent tile, trunk at the bottom center: recursive branches, then leaf clusters (none on
+    the bare tree, few on the thinning one); spruces are whorls of dark needles."""
+    img = np.zeros((n, n, 3), dtype=np.float32)
+    a = np.zeros((n, n), dtype=np.float32)
+    tips = []
+    if kind == "spruce":
+        _stamp_segment(img, a, n / 2, n - 1, n / 2, n * 0.04, 10, 2, BARK)
+        for k in range(46):
+            f = k / 45.0
+            y = n * (0.92 - 0.86 * f)
+            half = n * 0.30 * (1 - f) ** 0.9 + 4
+            for s in (-1, 1):
+                for j in range(14):
+                    u = rng.uniform(0.1, 1.0)
+                    x = n / 2 + s * half * u
+                    yy = y + half * 0.25 * u + rng.normal(0, 3)
+                    col = np.array(pc.hexc("#26331f"), dtype=np.float32) * rng.uniform(0.7, 1.25) * (0.75 + 0.35 * (1 - u))
+                    _stamp_disc(img, a, x, yy, rng.uniform(2.0, 4.5), col)
+        return img, a
+    if kind == "brush":
+        # Dense brush to the ground: stems, then leaves filling below an irregular top edge.
+        pal = [np.array(pc.hexc(c), dtype=np.float32) for c in LEAF_PALETTES["brush"]]
+        for j in range(26):
+            x = rng.uniform(0.08, 0.92) * n
+            _stamp_segment(img, a, x, n - 1, x + rng.normal(0, 14), n * rng.uniform(0.75, 0.9), 3, 1.5, BARK)
+        ph = rng.uniform(0, 6.28, 3)
+        for j in range(5200):
+            u = rng.uniform(0.02, 0.98)
+            top = n * (0.4 + 0.1 * math.sin(u * 7 + ph[0]) + 0.06 * math.sin(u * 17 + ph[1]) + 0.25 * (abs(u - 0.5) * 2) ** 2)
+            y = rng.uniform(top, n - 1)
+            col = pal[int(rng.integers(0, len(pal)))] * rng.uniform(0.6, 1.1) * (0.6 + 0.4 * (1 - (y - top) / max(n - top, 1)))
+            _stamp_disc(img, a, u * n, y, rng.uniform(2.0, 5.0), col)
+        return img, a
+    # Lay the branches out first, then scale the tree to fit its tile and draw it.
+    segs = []
+    def grow(x, y, ang, length, width, depth):
+        x1, y1 = x + math.sin(ang) * length, y - math.cos(ang) * length
+        segs.append((x, y, x1, y1, width, width * 0.68))
+        if depth == 0 or length < 5:
+            tips.append((x1, y1))
+            return
+        kids = 2 if rng.random() < 0.55 else 3
+        for i in range(kids):
+            da = rng.uniform(0.22, 0.5) * (1 if i % 2 == 0 else -1) + rng.normal(0, 0.1)
+            grow(x1, y1, ang * 0.75 + da, length * rng.uniform(0.68, 0.82), width * 0.68, depth - 1)
+        # Leaves along the inner branches as well as at the tips, so the crown is full, not a shell.
+        if depth <= 4:
+            tips.append((x1, y1))
+            tips.append(((x + x1) / 2, (y + y1) / 2))
+    trunk_h = n * 0.08
+    segs.append((n / 2, n - 1, n / 2 + rng.normal(0, 3), n - 1 - trunk_h, 16, 11))
+    grow(segs[0][2], segs[0][3], rng.normal(0, 0.06), n * 0.2, 11, 6)
+    leafy = kind != "bare"
+    margin = n * (0.07 if leafy else 0.01)
+    xs = [p for sg in segs for p in (sg[0], sg[2])]
+    ys = [p for sg in segs for p in (sg[1], sg[3])]
+    half = max(n / 2 - min(xs), max(xs) - n / 2) + margin
+    height = (n - 1) - min(ys) + margin
+    k = min(1.0, (n * 0.48) / half, (n * 0.97) / height)
+    sx = lambda x: n / 2 + (x - n / 2) * k
+    sy = lambda y: (n - 1) - ((n - 1) - y) * k
+    for (x0, y0, x1, y1, w0, w1) in segs:
+        _stamp_segment(img, a, sx(x0), sy(y0), sx(x1), sy(y1), max(1.2, w0 * k), max(1.0, w1 * k), BARK * rng.uniform(0.85, 1.15))
+    if not leafy:
+        return img, a
+    pal = [np.array(pc.hexc(c), dtype=np.float32) for c in LEAF_PALETTES[kind]]
+    cx = n / 2
+    per_tip = 7 if kind != "thinning" else 2
+    for (tx, ty) in tips:
+        tx, ty = sx(tx), sy(ty)
+        for j in range(per_tip):
+            x = tx + rng.normal(0, n * 0.035)
+            y = ty + rng.normal(0, n * 0.03)
+            col = pal[int(rng.integers(0, len(pal)))] * rng.uniform(0.75, 1.15)
+            # Darker toward the bottom and the inside of the crown, lighter on the upper right.
+            col = col * (0.7 + 0.3 * np.clip(1.2 - y / n, 0, 1)) * (0.85 + 0.25 * np.clip((x - cx) / (n * 0.4), -1, 1) * 0.5 + 0.1)
+            _stamp_disc(img, a, x, y, rng.uniform(2.5, 6.0) * max(k, 0.7), col)
+    return img, a
+
+
+def tree_atlas_image():
+    """Eight 512 px tree tiles side by side in two rows (4 x 2), RGBA."""
+    rng = np.random.default_rng(1017)
+    n = TREE_TILE
+    atlas = np.zeros((2 * n, 4 * n, 4), dtype=np.float32)
+    for k, kind in enumerate(TREE_KINDS):
+        img, a = tree_tile(kind, rng)
+        r, c = k // 4, k % 4
+        atlas[r * n:(r + 1) * n, c * n:(c + 1) * n, :3] = img
+        atlas[r * n:(r + 1) * n, c * n:(c + 1) * n, 3] = a
+    # Colors were built linear (pc.hexc): encode to sRGB for the sRGB image. np_image rows run bottom-up, so flip
+    # the rows to put tile row 0 at the top.
+    rgb = atlas[:, :, :3]
+    atlas[:, :, :3] = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.power(np.clip(rgb, 0, None), 1 / 2.4) - 0.055)
+    return atlas[::-1].copy()
 
 
 def build_tree_lines(m, root):
-    """Deciduous tree lines as 3D crowns (noisy ellipsoids) on trunks: across the road and behind the plant."""
+    """Tree lines across the road and behind the plant: each tree is two crossed alpha cards cut from a generated
+    atlas of October trees (maples, oaks, yellows, mixed, thinning, bare), spruces and saplings."""
     rng = np.random.default_rng(31)
-    crowns_v, crowns_t, crowns_c = [], [], []
-    trunks = []
-    base = icosphere(2)
-    cone = cone_mesh(10)
+    mat = gw.pbr_material("pl_trees_cutout", color=gw.np_image("pl_trees_color", tree_atlas_image()), roughness=0.9, alpha=True,
+                          vertex_color=True, double_sided=True)
+    weights = np.array([3, 3, 3, 3, 2, 1.2, 1.4, 1.0])
+    weights = weights / weights.sum()
+    verts, tris, uvs, cols = [], [], [], []
     for (z0, depth, x0, x1) in ((86.0, 22.0, -175.0, 195.0), (-126.0, 24.0, -175.0, 195.0)):
         sgn = 1 if z0 > 0 else -1
         for row in range(3):
             x = x0 + rng.uniform(0, 3)
             while x < x1:
-                if row == 0 and rng.random() < 0.04:
-                    x += rng.uniform(5, 10)
-                    continue
+                k = int(rng.choice(len(TREE_KINDS), p=weights))
+                kind = TREE_KINDS[k]
+                if kind == "brush":
+                    kind, k = "mixed", TREE_KINDS.index("mixed")
+                h = rng.uniform(9.0, 17.0) * (1.0 + 0.12 * row)
+                w = h * (0.55 if kind == "spruce" else rng.uniform(0.85, 1.05))
                 z = z0 + sgn * (row * depth / 3.0 + rng.uniform(0, depth / 3.0))
-                conifer = rng.random() < 0.14
-                if conifer:
-                    r = rng.uniform(1.8, 2.8)
-                    h = rng.uniform(9.0, 15.0)
-                    v = cone[0] * np.array([r, h, r]) + np.array([x, 0.8, z])
-                    tris = cone[1]
-                    col = np.array(pc.hexc(CONIFER)) * rng.uniform(0.8, 1.1)
-                    shade = np.clip(0.5 + 0.5 * cone[0][:, 1], 0, 1)
-                else:
-                    r = rng.uniform(3.2, 5.6)
-                    h_trunk = rng.uniform(1.2, 3.0)
-                    cy = h_trunk + r * 0.85
-                    c = LEAF_COLORS[int(rng.integers(0, len(LEAF_COLORS)))]
-                    col = np.array(pc.hexc(c)) * rng.uniform(0.8, 1.05)
-                    v = base.copy()
-                    ph = rng.uniform(0, 6.28, 4)
-                    bump = (1.0 + 0.14 * np.sin(v[:, 0] * 3.1 + ph[0]) * np.sin(v[:, 2] * 2.7 + ph[1])
-                            + 0.09 * np.sin(v[:, 1] * 4.3 + ph[2]) + 0.06 * np.sin(v[:, 0] * 7.0 + v[:, 2] * 6.0 + ph[3]))
-                    v = v * bump[:, None]
-                    v[:, 1] = np.where(v[:, 1] < -0.35, -0.35 + (v[:, 1] + 0.35) * 0.35, v[:, 1])
-                    v = v * np.array([r * rng.uniform(1.0, 1.3), r * rng.uniform(0.8, 1.1), r]) + np.array([x, cy, z])
-                    tris = ICO_TRIS[2]
-                    shade = np.clip(0.45 + 0.55 * (base[:, 1] * 0.5 + 0.5), 0, 1)
-                    trunks.append((x, z, h_trunk + r * 0.3, r * 0.05 + 0.1))
-                b0 = sum(len(a) for a in crowns_v)
-                crowns_v.append(v)
-                crowns_c.append(col[None, :] * shade[:, None])
-                crowns_t.append(tris + b0)
-                x += rng.uniform(2.2, 4.2) * (1.0 + 0.4 * row)
-    V = np.concatenate(crowns_v)
-    T = np.concatenate(crowns_t)
-    Cc = np.concatenate(crowns_c)
-    verts = np.stack([V[:, 0], -V[:, 2], V[:, 1]], 1)
-    me = gw.mesh_from_arrays("plant_lot_tree_crowns", verts, T, uvs=np.stack([V[:, 0] / 3.0, V[:, 1] / 3.0], 1), colors=Cc)
-    me.materials.append(m["foliage"])
-    gw.link(bpy.data.objects.new("plant_lot_tree_crowns", me), root)
+                tint = rng.uniform(0.78, 1.05) * (1.0 - 0.06 * row)
+                u0, v0 = (k % 4) / 4.0, 1.0 - (k // 4 + 1) / 2.0
+                yaw = rng.uniform(0, math.pi)
+                for a in (yaw, yaw + math.pi / 2):
+                    dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
+                    b = len(verts)
+                    for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0), (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
+                        verts.append((px, py, pz))
+                        uvs.append((u0 + uu * 0.25, v0 + vv * 0.5))
+                        cols.append((tint, tint, tint))
+                    tris += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
+                x += rng.uniform(3.0, 5.5) * (1.0 + 0.3 * row)
+        for (zoff, hmin, hmax, step, tmin, tmax) in ((rng.uniform(0, 2), 2.6, 4.8, 3.2, 0.7, 0.95), (depth + 3.0, 7.0, 11.0, 5.0, 0.45, 0.65)):
+          x = x0
+          while x < x1:
+            k = TREE_KINDS.index("brush")
+            h = rng.uniform(hmin, hmax)
+            w = h * rng.uniform(1.4, 2.0)
+            z = z0 + sgn * (zoff + rng.uniform(0.0, 2.0))
+            tint = rng.uniform(tmin, tmax)
+            u0, v0 = (k % 4) / 4.0, 1.0 - (k // 4 + 1) / 2.0
+            a = rng.uniform(0, math.pi)
+            dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
+            b = len(verts)
+            for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0), (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
+                verts.append((px, py, pz))
+                uvs.append((u0 + uu * 0.25, v0 + vv * 0.5))
+                cols.append((tint, tint, tint))
+            tris += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
+            x += rng.uniform(0.6, 1.0) * step
+    V = np.array(verts, dtype=np.float32)
+    me = gw.mesh_from_arrays("plant_lot_trees", np.stack([V[:, 0], -V[:, 2], V[:, 1]], 1), np.array(tris, dtype=np.int32),
+                             uvs=np.array(uvs, dtype=np.float32), colors=np.array(cols, dtype=np.float32), smooth=False)
+    me.materials.append(mat)
+    gw.link(bpy.data.objects.new("plant_lot_trees", me), root)
 
-    def trunk_bm(bm):
-        for (x, z, h, rad) in trunks:
-            gw.bm_cyl(bm, (x, -0.3, z), (x, h, z), rad, segs=6, radius2=rad * 0.6, cap=False)
-
-    tr = pc.bm_obj("plant_lot_tree_trunks", trunk_bm, [m["paint"]], parent=root, smooth_angle=60)
-    pc.tint(tr, pc.hexc("#3a3128"))
-
-
-ICO_TRIS = {}
-
-
-def cone_mesh(segs):
-    """Spruce-like cone: unit radius at y = 0, apex at y = 1, with a slight drape between whorls."""
-    v = [(0.0, 1.0, 0.0)]
-    rings = [(0.0, 1.0), (0.35, 0.72), (0.6, 0.45), (0.85, 0.2), (1.0, 0.0)]
-    for rr, y in rings[1:]:
-        for k in range(segs):
-            a = 2 * math.pi * k / segs
-            v.append((rr * math.cos(a), y, rr * math.sin(a)))
-    f = []
-    for k in range(segs):
-        f.append((0, 1 + (k + 1) % segs, 1 + k))
-    for ri in range(len(rings) - 2):
-        b0, b1 = 1 + ri * segs, 1 + (ri + 1) * segs
-        for k in range(segs):
-            k1 = (k + 1) % segs
-            f += [(b0 + k, b0 + k1, b1 + k1), (b0 + k, b1 + k1, b1 + k)]
-    return np.array(v, dtype=np.float32), np.array([(a, c, b) for a, b, c in f], dtype=np.int32)
-
-
-def icosphere(level):
-    """Unit icosphere vertices (V,3) in glTF axes; its triangles are stored in ICO_TRIS[level]."""
-    t = (1.0 + 5 ** 0.5) / 2.0
-    v = [(-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t), (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1)]
-    f = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
-         (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)]
-    v = [np.array(p, dtype=np.float64) / np.linalg.norm(p) for p in v]
-    for _ in range(level):
-        cache, nf = {}, []
-
-        def mid(a, b):
-            k = (min(a, b), max(a, b))
-            if k not in cache:
-                p = (v[a] + v[b]) / 2.0
-                v.append(p / np.linalg.norm(p))
-                cache[k] = len(v) - 1
-            return cache[k]
-
-        for a, b, c in f:
-            ab, bc, ca = mid(a, b), mid(b, c), mid(c, a)
-            nf += [(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)]
-        f = nf
-    # Wind triangles outward in Blender space (the y/z swap in mesh_from_arrays mirrors them).
-    ICO_TRIS[level] = np.array([(a, c, b) for a, b, c in f], dtype=np.int32)
-    return np.array(v, dtype=np.float32)
 
 
 def build_building_mass(m, root):
@@ -1350,7 +1436,7 @@ def write_contract(player, cars, poles):
             "cell": 0.16,
             "skipNodes": ["plant_lot_asphalt", "plant_lot_patches", "plant_lot_crack_seal", "plant_lot_lines", "plant_lot_puddles",
                           "plant_lot_oil_stains", "plant_lot_grass", "plant_lot_road", "plant_lot_road_lines", "plant_lot_stencil",
-                          "plant_lot_tree_crowns", "plant_lot_tree_trunks", "plant_lot_far_buildings", "plant_lot_utility_poles", "plant_lot_building_mass", "plant_lot_press_bay_lights",
+                          "plant_lot_trees", "plant_lot_far_buildings", "plant_lot_utility_poles", "plant_lot_building_mass", "plant_lot_press_bay_lights",
                           "plant_lot_sidewalk_joints", "plant_lot_curb_paint", "plant_lot_catch_basins", "plant_lot_wheel_stops",
                           "plant_lot_entrance_door"],
             "boxes": car_boxes + [{"name": "col_entrance_door_closed", "center": [0.0, 1.07, -0.035], "half": [0.46, 1.07, 0.03],

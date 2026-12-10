@@ -8,7 +8,7 @@ await H.cast(P+"_13_sleep", 4000, 8, async()=>{ await sleep(100); await page.cli
 await sleep(1500); log("MORNING", await st(), "|", await sub()); log((await hudLean()).filter(h=>/hudDay|objText|journey|NEXT|sleep|recap/i.test(h)));
 await shot(P+"_14_morning_fp"); 
 await H.look(120,40); await sleep(500); await shot(P+"_14_morning_bench_right");
-await page.click("#navBench"); await sleep(1500); await shot(P+"_15_morning_workbench"); log("BENCH morning:", (await page.evaluate(()=>document.getElementById("partSpecCard").innerText+" // "+document.getElementById("btnFitPart").textContent)).replace(/\n+/g," / ").slice(0,300));
+await page.click("#navBench"); await sleep(1500); await shot(P+"_15_morning_workbench"); log("BENCH morning:", (await page.evaluate(()=>document.getElementById("partSpecCard").innerText+" // "+(document.getElementById("btnBenchNext")||document.getElementById("btnFitPart")||{}).textContent)).replace(/\n+/g," / ").slice(0,300));
 await page.click("#navDyno"); await sleep(1500); await shot(P+"_15_morning_dyno"); log("DYNO morning:", (await page.evaluate(()=>document.getElementById("dynoPanel").innerText)).replace(/\n+/g," / ").slice(0,300));
 await page.click("#navShip"); await sleep(1500); await shot(P+"_15_morning_ship"); log("SHIP morning:", (await page.evaluate(()=>document.getElementById("shipPanel").innerText)).replace(/\n+/g," / ").slice(-200));
 await page.click("#navPhone"); await sleep(1200); await page.click("#btnAnswerPhone"); await sleep(1500); const lines=[]; lines.push(await page.evaluate(()=>document.getElementById("callTranscript").textContent));
