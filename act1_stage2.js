@@ -729,7 +729,7 @@
     function inspectable(id, obj, label, pose, step, line, restAt) {
       let picked = false;
       K.addItem({ id: id, label: function () { const h = K.held(); return h && h.id === id ? "Put it down" : label; }, mesh: obj, station: "any",
-        when: function () { const st = S(); return st.done.halves_apart && (!K.held() || K.held().id === id); },
+        when: function () { return S().done.halves_apart; }, // taking one part puts the one in hand down
         action: function () {
           const h = K.held();
           if (h && h.id === id) { K.putDown(); return; }

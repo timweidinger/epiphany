@@ -568,3 +568,56 @@ What differs from the design, and why:
 - **Act 2 balance** with $1,396 instead of $2,400: epi-logic and epi-funding need to check kit costs.
 - **Time of day.** The act now runs in daylight on Days 1 to 3 and at night on Day 6. The garage has morning and night lighting; a midday and an evening state are needed.
 - **Open answers I am waiting for:** epi-assembly on inputs and verbs; epi-mpfb2 and epi-appendages on hands; epi-hud on the subtitle convention and the stalled-objective behavior.
+
+## 13. David's hints (Tim's request, 2026-12-10)
+
+When the player stalls, the objective line is voiced by David, the narrator: warm, plain, short (under about 3 seconds), and clear about what to do. These may address the player directly; his past-tense story lines stay as they are. Ids are `h_` plus the objective. To be agreed with epi-narrator before recording.
+
+| Id | Objective on screen | David says |
+|---|---|---|
+| `h_check_car` | Check on the car | Go see about that car. |
+| `h_find_drip` | Find what is dripping | Something's dripping under the front end. |
+| `h_check_fluid` | Check the fluid | Dab that puddle. See what it is. |
+| `h_add_dye` | Add dye and top up | Dye in the reservoir, then top it off. |
+| `h_raise_door` | Raise the garage door | Get that big door up before you start her. |
+| `h_run_engine` | Run the engine ten minutes | Let her idle ten minutes. |
+| `h_clip_thermo` | Clip the thermometer on | Clip the thermometer on the upper hose. |
+| `h_shut_off` | Shut it off | Go on and shut her off. |
+| `h_lower_door` | Lower the garage door | Bring the door down. You need it dark. |
+| `h_make_dark` | Make it dark | Kill the lights. Dye shows in the dark. |
+| `h_trace_glow` | Trace the glow | Follow that glow with the flashlight. |
+| `h_light_on` | Turn the light on | Get the lights back on. |
+| `h_read_manual` | Read the manual | The manual's on the shelf. Read up first. |
+| `h_let_cool` | Let it cool | Still too hot. Sit a spell and let it cool. |
+| `h_drain` | Drain below the valve | Pan under the drain cock, then open it. |
+| `h_remove_valve` | Remove the valve | Clamps, hoses, then the two bolts. |
+| `h_open_it` | Open it up | Put it in the vise and saw it open. |
+| `h_look_inside` | Look inside | Have a look at what's inside. |
+| `h_clean_core` | Clean the brass core | Drop that core in the pot to clean it. |
+| `h_call_part` | Call for a part | Call the dealer. Number's on the manual. |
+| `h_look_pot` | Look in the pot | Go look in that pot. |
+| `h_take_out` | Take it out | Fish it out with the tongs. |
+| `h_measure` | Measure it | Thermometer and rule. Measure it proper. |
+| `h_forum` | See if it is only yours | Check the forum on the laptop. |
+| `h_old_one` | Find the old one | Your old one's in the coffee can. |
+| `h_call_day` | Call it a day | That's enough for today. Head inside. |
+| `h_sketch` | Sketch the idea | Get it down on paper. |
+| `h_build_first` | Build the first one | Build one from what's in the bin. |
+| `h_test` | Test it | Put it on the dyno. |
+| `h_stop_leak` | Stop the leak | Fix that leak right this time. |
+| `h_test_second` | Test the second one | Run the second one. |
+| `h_why_sticks` | Find why it sticks | Pull it apart. Find why it sticks. |
+| `h_order_parts` | Order the machined parts | Call Walt about the machined parts. |
+| `h_find_buyer` | Find a buyer | Somebody's got to buy it. Start calling. |
+| `h_bushing` | Turn the bushing | Turn that bushing on the lathe. |
+| `h_wait_thursday` | Wait for Thursday | Nothing to do but wait on Thursday. |
+| `h_get_door` | Get the door | Somebody's at the door. |
+| `h_name_it` | Name it | Give it a name. |
+| `h_build_second` | Build the second one | Now build the second one. |
+| `h_fit_car` | Fit one to the car | Put one on the car. |
+| `h_check_leaks` | Check for leaks | Check it for leaks. |
+| `h_pack` | Pack it for Meridian | Pack it up for Meridian. |
+| `h_sleep` | Get some sleep | Get some sleep. |
+| `h_phone` | Answer the phone | Phone's ringing. Better get it. |
+
+The assembly hints (beat 31, the existing 20-part build) and the controls hints come from epi-hud's inventory and are written there.

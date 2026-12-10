@@ -559,7 +559,9 @@
         gr.addColorStop(1, "rgba(20,18,10,0)");
         stainCtx.fillStyle = gr; stainCtx.beginPath(); stainCtx.arc(cx, cy, rr, 0, Math.PI * 2); stainCtx.fill();
         const gg = glowCtx.createRadialGradient(cx, cy, 0, cx, cy, rr);
-        gg.addColorStop(0, "rgba(255,255,255," + (0.5 * wet) + ")"); gg.addColorStop(0.85, "rgba(255,255,255," + (0.35 * wet) + ")"); gg.addColorStop(1, "rgba(255,255,255,0)");
+        // Dye concentrates where the stain dries last, so the rim glows brighter than the body.
+        gg.addColorStop(0, "rgba(255,255,255," + (0.32 * wet) + ")"); gg.addColorStop(0.8, "rgba(255,255,255," + (0.3 * wet) + ")");
+        gg.addColorStop(0.93, "rgba(255,255,255," + (0.75 * wet) + ")"); gg.addColorStop(1, "rgba(255,255,255,0)");
         glowCtx.fillStyle = gg; glowCtx.beginPath(); glowCtx.arc(cx, cy, rr, 0, Math.PI * 2); glowCtx.fill();
       }
       stainTex.needsUpdate = true; glowTex.needsUpdate = true;
