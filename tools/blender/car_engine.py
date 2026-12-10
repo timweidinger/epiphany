@@ -1400,6 +1400,9 @@ def build_prop_pivot(mats, parent):
     g = Group(mats)
     x, y, z = F.PROP_ROD_BASE
     box(g, "black_pp", (0, -0.004, 0), (0.03, 0.008, 0.026), bevel=0.002)
+    box(g, "steel", (0, -0.0095, 0.002), (0.040, 0.003, 0.040), bevel=0.001)  # stamped plate bolted to the tie bar
+    for s in (-1, 1):
+        cyl(g, "steel", (s * 0.014, -0.008, 0.014), (s * 0.014, -0.0045, 0.014), 0.0045, segs=6)
     for s in (-1, 1):
         box(g, "black_pp", (s * 0.009, 0.008, 0), (0.004, 0.018, 0.02), bevel=0.0015)
     cyl(g, "steel", (-0.012, 0.010, 0), (0.012, 0.010, 0), 0.0028, segs=10)
