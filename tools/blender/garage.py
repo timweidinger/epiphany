@@ -2871,35 +2871,15 @@ def _load_polyhaven_raw(name, max_tex_res=512, exclude_substrings=("icosphere",)
 
         # Reference-matched industrial re-tinting of CC0 Poly Haven photogrammetry maps
         if name == "bench_vice_01":
-            # Crisp dark charcoal cast-iron body + sharp sand-cast iron grain + bright machined steel jaws & handle!
+            # The scan's own surface: worn green paint over cream primer, rust in the recesses and bare iron where hands
+            # and work rub it (blind round 3 named the old charcoal re-tint "uniform dark material"). Only a light
+            # unsharp mask for close-up crispness; colors and the scan's dielectric paint versus bare metal stay.
             if is_color:
-                r_c, g_c, b_c = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
-                lum_c = 0.299 * r_c + 0.587 * g_c + 0.114 * b_c
-                sat_c = np.maximum(np.maximum(r_c, g_c), b_c) - np.minimum(np.minimum(r_c, g_c), b_c)
-                # Suppress muddy cream-beige & teal-blue peeled-paint blotches into heavy dark charcoal cast-iron!
-                is_muddy_paint = np.clip((sat_c - 0.05) * 6.5, 0.0, 1.0)
-                is_bare_steel = (1.0 - is_muddy_paint) * np.clip((lum_c - 0.24) * 3.8, 0.0, 1.0)
-                # Fine high-frequency sand-cast iron grain + unsharp mask for razor-crisp close-up detail
-                blur_l = _box_blur(lum_c, radius=1)
-                sharp_l = np.clip(lum_c + 0.55 * (lum_c - blur_l), 0.02, 0.92)
-                cast_grain = _fbm(w, [64, 160, 320], 911) if w == h else 0.5
-                iron_v = np.clip((0.12 + 0.34 * sharp_l) * (0.90 + 0.20 * cast_grain), 0.04, 0.54)
-                # Subtle warm iron-oxide trace ONLY in crevices; crisp cool steel sheen on machined jaws/handle
-                iron_rgb = np.stack([
-                    iron_v * (1.02 - 0.04 * is_bare_steel) + 0.11 * is_bare_steel,
-                    iron_v * (1.00 - 0.01 * is_bare_steel) + 0.12 * is_bare_steel,
-                    iron_v * (0.97 + 0.05 * is_bare_steel) + 0.135 * is_bare_steel,
-                ], axis=-1)
-                # Keep tiny subtle dark rust hints (only 16% of original hue) so it stays authentic cast iron, never muddy yellow!
-                desat_orig = lum_c[:, :, None] + (arr[:, :, :3] - lum_c[:, :, None]) * 0.16
-                arr[:, :, :3] = np.clip(0.76 * iron_rgb + 0.24 * (desat_orig * 0.58), 0.03, 0.72)
+                rgb_c = arr[:, :, :3]
+                blur_c = np.stack([_box_blur(rgb_c[:, :, c], radius=1) for c in range(3)], axis=-1)
+                arr[:, :, :3] = np.clip(rgb_c + 0.35 * (rgb_c - blur_c), 0.0, 1.0)
             elif "arm" in lname_im or "rough" in lname_im:
-                # ARM: R=AO, G=Roughness, B=Metalness -> boost crisp metallic specular on machined steel jaws/leadscrew!
-                ao_c, rgh_c, met_c = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
-                bare_m = np.clip((met_c - 0.42) * 2.4, 0.0, 1.0)
-                arr[:, :, 0] = np.clip(ao_c, 0.22, 1.0)
-                arr[:, :, 1] = np.clip(rgh_c * (1.0 - 0.34 * bare_m) + 0.26 * (0.34 * bare_m), 0.22, 0.78)
-                arr[:, :, 2] = np.clip(np.maximum(met_c * 1.15, 0.66 + 0.28 * bare_m), 0.52, 0.96)
+                arr[:, :, 0] = np.clip(arr[:, :, 0], 0.22, 1.0)
             elif "nor" in lname_im or "bump" in lname_im:
                 # Preserve crisp 1024px photogrammetry normal map + blend subtle high-frequency cast-iron sand-casting micro-grain!
                 if w == h:
