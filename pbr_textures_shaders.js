@@ -818,8 +818,9 @@
         changed = true;
       }
 
-      // Human skin gets its micro-relief from the human skin shader, not from a tiled class map.
-      const classDetail = humanKind !== "skin";
+      // Human skin gets its micro-relief from the human skin shader, not from a tiled class map. Plain surfaces
+      // (print, lenses, car glass) get no class relief either: on near-mirror glass it glints as white speckle.
+      const classDetail = humanKind !== "skin" && !info.plain;
 
       if (classDetail && !mat.normalMap && !mat.bumpMap) {
         mat.normalMap = pack.normalMap;

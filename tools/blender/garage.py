@@ -493,6 +493,16 @@ def _build_branded_label_materials(mats):
     # Shared subtle paper-wear normal map for branded shelf containers (192px keeps GLB texture footprint tiny!)
     S = 192
     shared_lbl_nrm = _make_image("Shared_LabelWear_192_normal", _height_to_normal(_fbm(S, [6, 16, 48], 201), 0.9), "Non-Color")
+    # Wall phone key caps and number card (tools/label_art phone_keypad, 768 x 512)
+    img = _load_label_art("phone_keypad", embed_as="Mat_Phone_Keypad_albedo")
+    n_wear = _fbm(S, [6, 16, 48], 214)
+    orm = np.stack([
+        np.clip(0.86 + 0.14 * n_wear, 0.70, 1.0),
+        np.clip(0.46 + 0.18 * (1.0 - n_wear), 0.36, 0.70),
+        np.full((S, S), 0.0, dtype=np.float32),
+    ], axis=-1)
+    mats["phone_keypad"] = make_pbr_mat("Mat_Phone_Keypad", img, orm, shared_lbl_nrm, normal_strength=0.15)
+
     # A. 5W-30 SYNTHETIC MOTOR OIL jug wrap (vector art from tools/label_art, 768px)
     n_wear = _fbm(S, [6, 16, 48], 201)
     img = _load_label_art("label_motor_oil", embed_as="Mat_Label_MotorOil_albedo")
@@ -1329,6 +1339,22 @@ def build_materials():
     ], axis=-1)
     mats["aged_brass"] = make_pbr_mat(
         "Mat_Aged_Brass", brass_base, brass_orm, _sobel_normal(0.55 * stl512 + 0.45 * enl512, 3.4), normal_strength=0.45
+    )
+    # The gauge bezel has hung on a shop bench for years: browner, duller brass with mottled brown tarnish and
+    # handling grime; the lathe recesses darken further through the baked crevice AO in its vertex colors.
+    gb_tarnish = np.clip(0.35 + 0.9 * (_fbm(512, [4, 12, 40], 733) - 0.5) + 0.25 * br_tarnish, 0.0, 1.0)
+    gauge_brass_base = np.clip(
+        np.array([0.64, 0.50, 0.29], dtype=np.float32) * (1.0 - 0.38 * gb_tarnish[:, :, None])
+        * np.array([1.0, 0.97, 0.92], dtype=np.float32) ** (gb_tarnish[:, :, None] * 3.0),
+        0.05, 0.80
+    )
+    gauge_brass_orm = np.stack([
+        np.clip(0.82 - 0.10 * gb_tarnish, 0.54, 1.0),
+        np.clip(0.36 + 0.26 * gb_tarnish + 0.06 * (1.0 - stl512), 0.30, 0.70),
+        np.clip(0.90 - 0.10 * gb_tarnish, 0.74, 0.96),
+    ], axis=-1)
+    mats["gauge_brass"] = make_pbr_mat(
+        "Mat_Aged_Brass_Gauge", gauge_brass_base, gauge_brass_orm, _sobel_normal(0.55 * stl512 + 0.45 * enl512, 3.4), normal_strength=0.45
     )
 
     # 7H. RED/BLACK BRAIDED THERMOCOUPLE SENSOR WIRE (256px diagonal woven jacket!)
@@ -3829,19 +3855,27 @@ def build_workbench_zone(mats):
     gauge_faces = set(bm.faces) - faces_before_gauge
 
     # 6. Zero-Segmentation Sweeping Braided Stainless-Steel AN-8 Hoses (120 smooth rings x 28 radial segs!) + Crisp Worm-Gear Clamps!
-    # A. Hero sweeping right-arch braided stainless hose (top elbow -> wide graceful right arc -> brass tee right port!)
+    # A. Main braided hose: top elbow -> right arc down past the right upright -> the valve under test's far port.
+    #    The valve (dynoReplicaHolder in game.html) sits in line with the tee's right port at x 0.135..0.287,
+    #    joined to the tee by a short brass nipple, so the hose runs beside the valve, never in front of it.
+    valve_x0, valve_x1 = 0.135, 0.287
     hose_main = [
         (cyl_x + 0.026, 0.312, cyl_z),
         (+0.055, 0.316, +0.002),
-        (+0.148, 0.288, -0.004),
-        (+0.200, 0.212, -0.004),
-        (+0.194, 0.122, +0.004),
-        (+0.144, 0.072, +0.010),
-        (tee_x + 0.026, tee_y, tee_z),
+        (+0.150, 0.294, +0.000),
+        (+0.245, 0.242, +0.004),
+        (+0.318, 0.160, +0.008),
+        (+0.334, 0.098, +0.010),
+        (+0.318, 0.072, tee_z),
+        (valve_x1 + 0.004, tee_y, tee_z),
     ]
     custom_uv_faces.update(bm_braided_hose_gltf(bm, hose_main, 0.0112, segs=28, mat_idx=4, subdiv=28, u_reps=1.25, v_per_m=15.0, weave_amp=0.0, target_rings=108))
     bm_worm_clamp_gltf(bm, (cyl_x + 0.034, 0.312, cyl_z), 0.0112, axis="X", band_mat_idx=0, screw_mat_idx=1, slot_mat_idx=8, housing_angle_deg=24.0)
-    bm_worm_clamp_gltf(bm, (tee_x + 0.032, tee_y, tee_z), 0.0112, axis="X", band_mat_idx=0, screw_mat_idx=1, slot_mat_idx=8, housing_angle_deg=36.0)
+    bm_worm_clamp_gltf(bm, (valve_x1 + 0.012, tee_y, tee_z), 0.0112, axis="X", band_mat_idx=0, screw_mat_idx=1, slot_mat_idx=8, housing_angle_deg=36.0)
+    # Brass close nipple from the tee's right port to the valve's near port, with a hex union nut at the valve
+    nip_x0 = tee_x + 0.024
+    bm_cyl(bm, ((nip_x0 + valve_x0) * 0.5, tee_y, tee_z), 0.0085, 0.0085, valve_x0 - nip_x0, axis="X", segs=18, mat_idx=3)
+    bm_chamfered_hex_gltf(bm, (valve_x0 - 0.006, tee_y, tee_z), 0.0130, 0.012, axis="X", mat_idx=3, chamfer=0.0015)
 
     # B. Lower return braided stainless hose (bottom manifold elbow -> under frame -> rear of brass tee)
     hose_bot = [
@@ -3934,7 +3968,10 @@ def build_workbench_zone(mats):
     bmesh.ops.delete(bm, geom=list(gauge_faces), context="FACES")
     obj_dyno = finish_obj("prop_dyno_rig", bm, dyno_mats, loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
     objs.append(obj_dyno)
-    obj_gauge = finish_obj("prop_dyno_gauge", gauge_bm, dyno_mats, loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
+    for f in gauge_bm.faces:
+        if f.material_index == 3:
+            f.material_index = len(dyno_mats)
+    obj_gauge = finish_obj("prop_dyno_gauge", gauge_bm, dyno_mats + [mats["gauge_brass"]], loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
     objs.append(obj_gauge)
 
     # Recessed Printed Bourdon Gauge Dial Face (3.5mm behind the flat glass lens for true optical parallax!)
@@ -4495,7 +4532,32 @@ def build_workbench_zone(mats):
         cz = 0.045 + 0.011 * math.sin(th)
         cord_coil.append((cx, cy, cz))
     bm_tube_gltf(bm, cord_coil, 0.0038, segs=6, mat_idx=2)
-    objs.append(finish_obj("prop_phone", bm, [mats["phone_cream"], mats["dark_iron"], mats["rubber_black"], mats["chrome"]], loc_gltf=(1.48, 1.56, -3.10), uv_scale=4.0, smooth_angle=35.0))
+    phone_obj = finish_obj("prop_phone", bm, [mats["phone_cream"], mats["dark_iron"], mats["rubber_black"], mats["chrome"]], loc_gltf=(1.48, 1.56, -3.10), uv_scale=4.0, smooth_angle=35.0)
+    objs.append(phone_obj)
+
+    # Printed key caps on the twelve keys and the typed number card above the keypad, as thin decals
+    kp_bm = bmesh.new()
+    kp_uv = kp_bm.loops.layers.uv.verify()
+
+    def kp_quad(cx, cy, cz, hw, hh, u0, v0, u1, v1):
+        vs = [kp_bm.verts.new(g2b(cx + dx, cy + dy, cz)) for dx, dy in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
+        f = kp_bm.faces.new(vs)
+        for lp, uv in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+            lp[kp_uv].uv = uv
+    for r in range(4):
+        for c in range(3):
+            kp_quad(+0.009 + c * 0.023, +0.015 - r * 0.024, 0.0982, 0.0078, 0.0078,
+                    c * 128 / 768 + 0.004, 1 - (r + 1) * 0.25 + 0.006, (c + 1) * 128 / 768 - 0.004, 1 - r * 0.25 - 0.006)
+    kp_quad(+0.032, +0.066, 0.0853, 0.030, 0.020, 0.5, 0.5, 1.0, 1.0)
+    keypad_obj = finish_obj("prop_phone_keypad", kp_bm, [mats["phone_keypad"]], loc_gltf=(1.48, 1.56, -3.10), smooth_angle=None, custom_uv=True)
+    # Out from the wall is glTF +z, Blender -y: flip any quad the normal recalculation turned toward the wall
+    for poly in keypad_obj.data.polygons:
+        if poly.normal.y > 0:
+            poly.flip()
+    keypad_obj.data.update()
+    keypad_obj.parent = phone_obj
+    keypad_obj.location = (0, 0, 0)
+    objs.append(keypad_obj)
 
     bm = bmesh.new()
     bm_beveled_box(bm, (0.0, 0.0, 0.0), (0.036, 0.155, 0.026), bevel_w=0.007, segs=2, mat_idx=0)
