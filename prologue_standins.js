@@ -15,8 +15,9 @@
   function faceYaw(dx, dz) { return Math.atan2(-dx, -dz); }
 
   // Coordinates are relative to the space's origin, which sits far from the garage so the two never overlap.
-  // bounds: [minX, minZ, maxX, maxZ] of the walkable floor; walls stand on its edges. boxes: solid furniture
-  // { name, at: [x, z], size: [w, h, d], color }. points: anchors { name, at: [x, y, z], radius (zones) }.
+  // bounds: [minX, minZ, maxX, maxZ] of the walkable floor; walls stand on its edges. boxes: furniture
+  // { name, at: [x, z], size: [w, h, d], color, y (center height, default on the floor), solid (default true) }.
+  // points: anchors { name, at: [x, y, z], radius (zones), data (userData) }.
   const SPACES = Object.freeze({
     plant_lot: {
       origin: [200, 0],
@@ -49,7 +50,9 @@
       wallHeight: 3.0,
       floorColor: 0x7c7a72,
       boxes: [
-        { name: "plant_entrance_locker", at: [-2.0, 1.32], size: [0.6, 1.8, 0.55], color: 0x50606e, data: { openDeg: 105 } }
+        { name: "plant_entrance_locker", at: [-2.0, 1.32], size: [0.6, 1.8, 0.55], color: 0x50606e, data: { openDeg: 105 } },
+        // The time clock's display: a thin panel on the north wall, its face toward +z (into the hallway).
+        { name: "plant_entrance_time_clock_display", at: [1.0, -1.585], size: [0.22, 0.12, 0.01], y: 1.5, color: 0x1c2a22, solid: false }
       ],
       points: [
         { name: "plant_entrance_spawn", at: [-5.0, 0, 0] },
@@ -58,7 +61,6 @@
         { name: "plant_entrance_door_floor_l", at: [5.95, 1.1, -0.6] },
         { name: "plant_entrance_door_floor_r", at: [5.95, 1.1, 0.6] },
         { name: "plant_entrance_time_clock", at: [1.0, 1.4, -1.55] },
-        { name: "plant_entrance_time_clock_display", at: [1.0, 1.5, -1.53] },
         { name: "plant_entrance_bulletin_board", at: [3.0, 1.5, -1.59] },
         { name: "plant_entrance_flyer", at: [3.0, 1.5, -1.58] },
         { name: "plant_entrance_locker_thermos", at: [-2.0, 1.5, 1.2] },
@@ -98,7 +100,7 @@
         { name: "plant_floor_coworker_2", at: [4.0, 0, -1.5] },
         { name: "plant_floor_coworker_3", at: [-7.0, 0, 4.0] },
         { name: "plant_floor_dale_start", at: [-6.0, 0, 2.0] },
-        { name: "plant_floor_supervisor_stop", at: [-1.5, 0, -3.0] },
+        { name: "plant_floor_supervisor_stop", at: [-1.9, 0, -2.9] },
         { name: "plant_floor_office_chair_player", at: [9.5, 0, -4.6] },
         { name: "plant_floor_office_chair_hr", at: [9.5, 0, -6.6] },
         { name: "plant_floor_office_chair_supervisor", at: [10.8, 0, -6.2] },
@@ -129,6 +131,7 @@
     let d = Math.min(x - b[0], b[2] - x, z - b[1], b[3] - z);
     for (let i = 0; i < def.boxes.length; i++) {
       const bx = def.boxes[i];
+      if (bx.solid === false) continue;
       const ox = Math.abs(x - bx.at[0]) - bx.size[0] / 2, oz = Math.abs(z - bx.at[1]) - bx.size[2] / 2;
       d = Math.min(d, Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) + Math.min(Math.max(ox, oz), 0));
     }
@@ -184,7 +187,7 @@
       box(spaceId + "_wall_e", b[2] + 0.05, h / 2, cz, 0.1, h, d, 0xa29d90);
     }
     def.boxes.forEach(function (bx) {
-      nodes[bx.name] = box(bx.name, bx.at[0], bx.size[1] / 2, bx.at[1], bx.size[0], bx.size[1], bx.size[2], bx.color);
+      nodes[bx.name] = box(bx.name, bx.at[0], bx.y !== undefined ? bx.y : bx.size[1] / 2, bx.at[1], bx.size[0], bx.size[1], bx.size[2], bx.color);
       if (bx.data) Object.assign(nodes[bx.name].userData, bx.data);
     });
     def.points.forEach(function (p) {

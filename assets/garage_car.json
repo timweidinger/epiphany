@@ -16,6 +16,8 @@
   "prop_car",
   "car_hood",
   "hood_prop_rod",
+  "hood_prop_rod_stowed",
+  "hood_prop_rod_clip",
   "car_door_fl",
   "car_door_handle_fl",
   "car_glass_windshield",
@@ -27,6 +29,9 @@
   "car_bay_cowl",
   "car_bay_strut_tower_l",
   "car_bay_strut_tower_r",
+  "car_seat_eye_fl",
+  "car_stand_fl",
+  "car_steam_emitter",
   "car_engine_bay",
   "splash_shield",
   "radiator",
@@ -87,7 +92,15 @@
   "car_sun_visors",
   "car_rearview_mirror",
   "car_pillar_trims",
-  "car_parcel_shelf"
+  "car_parcel_shelf",
+  "car_gauge_tach_needle",
+  "car_gauge_speed_needle",
+  "car_gauge_fuel_needle",
+  "car_gauge_temp_needle",
+  "car_door_handle_inner_fl",
+  "car_door_handle_inner_fr",
+  "car_door_handle_inner_rl",
+  "car_door_handle_inner_rr"
  ],
  "hood": {
   "hingeY": 0.905,
@@ -98,6 +111,72 @@
   "node": "car_door_fl",
   "axis": "y",
   "openDegMax": 62.0
+ },
+ "insideHandles": {
+  "fl": {
+   "node": "car_door_handle_inner_fl",
+   "axis": "y",
+   "pullDeg": 28.0
+  },
+  "fr": {
+   "node": "car_door_handle_inner_fr",
+   "axis": "y",
+   "pullDeg": -28.0
+  },
+  "rl": {
+   "node": "car_door_handle_inner_rl",
+   "axis": "y",
+   "pullDeg": 28.0
+  },
+  "rr": {
+   "node": "car_door_handle_inner_rr",
+   "axis": "y",
+   "pullDeg": -28.0
+  }
+ },
+ "propRod": {
+  "raised": "hood_prop_rod",
+  "stowed": "hood_prop_rod_stowed",
+  "note": "show one: raised with the hood propped open, stowed with it closed"
+ },
+ "seat": {
+  "eye": "car_seat_eye_fl",
+  "stand": "car_stand_fl"
+ },
+ "gauges": {
+  "tach": {
+   "needle": "car_gauge_tach_needle",
+   "sweepDeg": 270,
+   "restT": 0.0,
+   "rotate": "needle.rotation.z = -radians(sweepDeg) * t, t from 0 to 1 across the scale"
+  },
+  "speed": {
+   "needle": "car_gauge_speed_needle",
+   "sweepDeg": 270,
+   "restT": 0.0,
+   "rotate": "needle.rotation.z = -radians(sweepDeg) * t, t from 0 to 1 across the scale"
+  },
+  "fuel": {
+   "needle": "car_gauge_fuel_needle",
+   "sweepDeg": 120,
+   "restT": 0.22,
+   "rotate": "needle.rotation.z = -radians(sweepDeg) * t, t from 0 to 1 across the scale"
+  },
+  "temp": {
+   "needle": "car_gauge_temp_needle",
+   "sweepDeg": 120,
+   "restT": 0.0,
+   "rotate": "needle.rotation.z = -radians(sweepDeg) * t, t from 0 to 1 across the scale"
+  }
+ },
+ "steam": {
+  "node": "car_steam_emitter",
+  "halfWidthX": 0.45,
+  "direction": [
+   0.0,
+   1.0,
+   -0.25
+  ]
  },
  "collisionBoxes": [],
  "supersedesInGarageGlb": [
