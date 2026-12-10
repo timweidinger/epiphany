@@ -5925,6 +5925,16 @@ window.EPI_BOOT = (function () {
         } else {
           glbGarageCarLoaded = true;
           glbGarageCarRoot = gltf.scene;
+          // The paint's clear-coat normal map holds swirls at about 0.3 mm per texel. Raster filters it through mipmaps;
+          // the path tracer samples it unfiltered, which shows as speckle (T12), so path tracing uses the paint without it.
+          gltf.scene.traverse(function (o) {
+            const m = o.isMesh && o.material;
+            if (m && m.name === "gw_car_paint" && m.clearcoatNormalMap && !m.userData.pathTracerMaterial) {
+              const pt = m.clone();
+              pt.clearcoatNormalMap = null;
+              m.userData.pathTracerMaterial = pt;
+            }
+          });
           scheduleCarReflections();
         }
         garageAssetDone(part);
