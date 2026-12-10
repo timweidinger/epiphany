@@ -3167,7 +3167,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   const eurekaLight = new THREE.PointLight(0x1a8832, 0.0, 1.8, 2.0);
   eurekaLight.position.set(-0.76, 1.24, -2.22);
   scene.add(eurekaLight);
-  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
+  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ THREE: THREE, lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
   const dynoReflections = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.createDynoReflections({ THREE: THREE, renderer: renderer, scene: scene }) : null;
   // Re-render the dyno's reflections once the room is complete and after each lighting change (never per frame).
   function scheduleDynoReflections() {
@@ -3239,6 +3239,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   fxWindowBeam.position.set(-3.34, 1.72, 0.45);
   fxWindowBeam.rotation.set(-0.18, 0.0, 1.12);
   scene.add(fxWindowBeam);
+  if (garageLighting) garageLighting.setWindowBeam(fxWindowBeam);
 
   // 3. Morning Garage-Door Upper Glass Panes Horizontal Golden Sunbeams (towards ringing wall telephone!)
   const fxDoorBeamMat = createVolumetricBeamMat(0xffc060, 0.0);
@@ -5079,7 +5080,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         const fluidPos = (ip.dyno_fluid && ip.dyno_fluid.pos) || [dynoPos[0] - 0.044, dynoPos[1] + 0.106, dynoPos[2] + 0.004];
         eurekaLight.position.set(dynoPos[0], dynoPos[1] + 0.34, dynoPos[2] + 0.14);
         dynoGlowLight.position.set(fluidPos[0], fluidPos[1] + 0.07, fluidPos[2] + 0.03);
-        dynoReplicaHolder.position.set(dynoPos[0] + 0.19, dynoPos[1] + 0.052, dynoPos[2] - 0.06);
+        // The valve under test sits in line with the tee's right port (garage.py: x 0.135..0.287, tee y 0.068, z 0.010)
+        dynoReplicaHolder.position.set(dynoPos[0] + 0.205, dynoPos[1] + 0.063, dynoPos[2] - 0.002);
         if (dynoBubblesMesh) {
           dynoBubblesMesh.position.set(fluidPos[0], fluidPos[1], fluidPos[2]);
           dynoBubblesMesh.visible = true;
@@ -5150,6 +5152,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       loader.load("assets/garage_shell.glb", function (gltf) {
         window.EPIPHANY_GARAGE_WORLD.attach("shell", gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
         glbGarageShellLoaded = true;
+        if (garageLighting) garageLighting.attachShell(gltf.scene);
         scheduleDynoReflections();
       });
     }
@@ -5472,6 +5475,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
   // ===================== Exploded 3D CAD Brass Centerlines & Part Inspection =====================
   const CAD_GLB_EXPLODE_SCALE = 0.72;
+  const CAD_GLB_EXPLODE_LIFT = 0.04; // m the exploded valve rises as it opens, so its parts clear the props on the bench
   let explodedAnim = state.explodedView ? 1.0 : 0.0;
   let hoveredPartIdx = null;
   let inspectedPartIdx = null;
@@ -5627,6 +5631,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     const scale = getActiveExplodeScale();
     const clamped = Math.max(0, Math.min(1, factor));
     const eased = clamped <= 0 ? 0 : (clamped >= 1 ? 1 : clamped * clamped * (3 - 2 * clamped));
+    assemblyRoot.position.y = ASSEMBLY_CENTER.y + eased * CAD_GLB_EXPLODE_LIFT;
 
     let seg = 0;
     let maxX = 0.0;
@@ -5808,7 +5813,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     markGarageShadowsDirty();
     const w = WORLD.getGarageWorld(state, { cameraMode: cameraMode });
     garageWorld = w;
-    const boxHere = w.shipBox !== "gone";
+    const boxHere = w.shipBox !== "gone" && w.shipBox !== "none";
     const sealed = w.shipBox === "sealed";
     if (!sealed) shipPackAnim = false;
     assemblyRoot.visible = w.benchValve;
@@ -6537,7 +6542,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         m.emissiveIntensity = 2.35;
       });
       if (lookdevPipeline) {
-        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 1.0 });
+        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 0.0 });
       } else {
         renderer.toneMappingExposure = 1.08;
       }
@@ -8241,12 +8246,14 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       smoothLook.lerp(desiredLook, Math.min(1, dt * 7));
       camera.lookAt(smoothLook);
       if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.48, camera.position.distanceTo(desiredLook)), 1.16);
-      // Focus follows the part in flight to its seat, else the surface under the mouse cursor, else the view's
-      // center, which is the assembly or wherever the camera has moved in (a hole, the vise)
+      // Focus follows the part in hand (hands-on drag) or in flight to its seat, else the surface under the mouse
+      // cursor, else the view's center, which is the assembly or wherever the camera has moved in (a hole, the vise)
       benchFocusUv = benchCursorUv;
       const flying = Object.keys(partAnims);
-      if (flying.length && partMeshes[flying[flying.length - 1]]) {
-        partMeshes[flying[flying.length - 1]].getWorldPosition(_benchFocusP).project(camera);
+      const heldId = handsOn ? handsOn.getHeld() : null;
+      const focusPartId = heldId !== null && heldId !== undefined ? heldId : flying[flying.length - 1];
+      if (focusPartId !== undefined && partMeshes[focusPartId]) {
+        partMeshes[focusPartId].getWorldPosition(_benchFocusP).project(camera);
         if (Math.abs(_benchFocusP.x) < 0.95 && Math.abs(_benchFocusP.y) < 0.95 && _benchFocusP.z < 1) {
           benchFocusUv = { x: _benchFocusP.x * 0.5 + 0.5, y: _benchFocusP.y * 0.5 + 0.5 };
         }
@@ -8268,7 +8275,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (lookdevPipeline) {
       const benchView = !customCamOverride && state.phase !== "title" && cameraMode === "workbench";
       lookdevPipeline.setAutoFocus(
-        !customCamOverride && state.phase !== "title" && (cameraMode === "fp" || benchView),
+        // At the dyno the player can turn the head about the station view, so focus samples the turned view's center
+        !customCamOverride && state.phase !== "title" && (cameraMode === "fp" || cameraMode === "dyno" || benchView),
         benchView ? benchFocusUv : null,
         benchView ? 0.18 : 0.07
       );
