@@ -58,14 +58,15 @@ STATES = os.environ.get("STATES", "night,dawn").split(",")
 # backings, thin hardware and the stain decal do not.
 LIGHTMAPPED = [
     "garage_floor", "garage_wall_back", "garage_wall_front", "garage_wall_left", "garage_wall_right",
-    "garage_ceiling_sheathing", "garage_ceiling_joists", "garage_door_panel_0", "garage_door_panel_1",
+    "garage_ceiling_sheathing", "garage_ceiling_joists", "garage_ceiling_paint_runs", "garage_door_panel_0", "garage_door_panel_1",
     "garage_door_panel_2", "garage_door_panel_3", "garage_door_tracks", "garage_breaker_panel",
     "garage_window", "prop_house_door",
 ]
 # Hidden during the bake so light passes through, as transmission does in the path tracer
 SEE_THROUGH = ("glass", "lens", "coolant")
 
-STAIN_DECAL = "garage_floor_stains"
+# Alpha decals mapped onto the surface under them by its own lightmap UVs: hidden in the bake, lightmapped at runtime
+DECALS = ("garage_floor_stains", "garage_ceiling_water_stain")
 # TARGET=props bakes garage.glb's static props instead, on the second UV set garage.py packs for them (its old
 # Cycles GI atlas), in the same scene and from the same canonical lights, so props and room agree
 TARGET = os.environ.get("TARGET", "shell")
@@ -111,8 +112,8 @@ def build_scene(layout):
         if o.type == "MESH" and any(k in " ".join(s.material.name.lower() for s in o.material_slots if s.material) for k in SEE_THROUGH):
             o.hide_render = True
     for o in shell:
-        if o.name.split(".")[0] == STAIN_DECAL:
-            o.hide_render = True  # a decal 1 mm over the floor would shade the floor texels it shares
+        if o.name.split(".")[0] in DECALS:
+            o.hide_render = True  # a decal a millimeter off its surface would shade the texels it shares
     if TARGET == "props":
         props = [o for o in bpy.data.objects if o.type == "MESH" and o.name in PROPS and len(o.data.uv_layers) >= 2]
         # garage.py's AO passes leave some live props render-disabled in the source scene; they ship visible
@@ -494,7 +495,7 @@ def main():
     sc.cycles.caustics_refractive = False
     sc.cycles.sample_clamp_indirect = 1.0
     # The stain decal reads the floor's texels through its own copy of the floor's second UV set
-    manifest = {"uvSet": 1, "encoding": "sRGB of irradiance / intensity", "meshes": names + ([] if TARGET == "props" else [STAIN_DECAL]), "states": {}}
+    manifest = {"uvSet": 1, "encoding": "sRGB of irradiance / intensity", "meshes": names + ([] if TARGET == "props" else list(DECALS)), "states": {}}
     for st in STATES:
         if fixtures:
             entries, settings, K = fixture_state(fixtures, st)
