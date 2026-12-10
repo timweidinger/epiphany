@@ -57,6 +57,11 @@ def cuff_side(pos, used, bones, side, dorsal, rng, cut_frac=0.42):
         c = rng.uniform(-np.pi, np.pi)
         dth = np.angle(np.exp(1j * (th - c)))
         pinch -= rng.uniform(0.4, 1.2) * MM * gauss(dth, rng.uniform(0.10, 0.20))
+    # Soft cotton: the sleeve drapes and buckles in folds that wander around the arm and along it.
+    def drape(s_val, amp):
+        q = np.stack([np.cos(th) * 0.05, np.sin(th) * 0.05, np.full_like(th, float(np.mean(s_val)) * 0.8)], 1)
+        return amp * MM * (fbm(q, 0.016, 91, 3) - 0.5) * 2.0
+
     # Profile in (s, r) per angle: elbow tube, roll top, outer band with folds, lip, inner face.
     prof_s, prof_r = [], []
     tube_s = np.linspace(0.06 * L, s_low + H - 0.004, 12)
@@ -66,7 +71,7 @@ def cuff_side(pos, used, bones, side, dorsal, rng, cut_frac=0.42):
         # The arm widens toward the elbow, so the tube follows the skin measured at its own station.
         sm = float(np.mean(s))
         r_loc = _skin_radius(pos, used, E, a, d, l, sm - 0.015, sm + 0.015)
-        prof_r.append(np.maximum(base, r_loc + clear) + (9.0 - 5.0 * t) * MM)
+        prof_r.append(np.maximum(base, r_loc + clear) + (9.0 - 5.0 * t) * MM + np.maximum(drape(s, 4.0), -2.0 * MM))
     band = np.linspace(1.0, 0.0, 22)
     for u in band:
         s = s_low + H * u
@@ -74,7 +79,7 @@ def cuff_side(pos, used, bones, side, dorsal, rng, cut_frac=0.42):
         for k, c in enumerate((0.36, 0.68)):
             c_th = c + 0.10 * (rid[(k + 2) % 3] - 1.0)
             thick = thick + 2.6 * MM * rid[k + 1] * gauss(u - c_th, 0.05 + 0.03 * rid[k])
-        thick = thick - 1.2 * MM * gauss(u - 0.52, 0.06) + pinch
+        thick = thick - 1.2 * MM * gauss(u - 0.52, 0.06) + pinch + np.maximum(drape(s, 2.0), -1.0 * MM)
         prof_s.append(s)
         prof_r.append(base + thick)
     for ang in np.linspace(0.0, np.pi, 7)[1:]:
@@ -86,6 +91,11 @@ def cuff_side(pos, used, bones, side, dorsal, rng, cut_frac=0.42):
         prof_r.append(np.maximum(base - 1.5 * MM, r_skin + 1.0 * MM))
     S = np.stack(prof_s, 0)  # (P, T)
     R = np.stack(prof_r, 0)
+    # Under the rolled band the sleeve tube must stay inside it, or it shows through as dark patches.
+    n_tube, n_band = len(tube_s), len(band)
+    lim = R[n_tube:n_tube + n_band].min(axis=0) - 1.5 * MM
+    under = S[:n_tube] > S[n_tube + n_band - 1][None, :] - 0.004
+    R[:n_tube] = np.where(under, np.minimum(R[:n_tube], lim[None, :]), R[:n_tube])
     P_n, T_n = S.shape
     ct, st = np.cos(th), np.sin(th)
     pts = (E[None, None, :] + S[..., None] * a + (R * ct[None, :])[..., None] * d + (R * st[None, :])[..., None] * l)
