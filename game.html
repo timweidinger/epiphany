@@ -7989,6 +7989,9 @@ window.EPI_BOOT = (function () {
   let garageTurnUntilMs = 0;
   let garageLastFrameMs = 0;
   let garageAppliedKey = "";
+  // Captures and tests pin a level so the governor cannot lower quality under them. Automated browsers start
+  // pinned at full quality, so proof screenshots on a busy machine stay comparable; pinGovernor(null) releases it.
+  let garageGovernorPinned = !!(navigator && navigator.webdriver);
   const garageLastCamQuat = new THREE.Quaternion();
   function applyGarageQuality() {
     if (!lookdevPipeline || !lookdevPipeline.setQuality) return;
@@ -8011,7 +8014,7 @@ window.EPI_BOOT = (function () {
     garageLastCamQuat.copy(camera.quaternion);
     if (interval > 0 && ang / (interval * 0.001) > 1.0) garageTurnUntilMs = nowMs + 200;
     garageTurning = nowMs < garageTurnUntilMs;
-    if (garageGovernor) garageGovernor.record(interval, nowMs);
+    if (garageGovernor && !garageGovernorPinned) garageGovernor.record(interval, nowMs);
     applyGarageQuality();
   }
 
@@ -8651,7 +8654,17 @@ window.EPI_BOOT = (function () {
       getQuality: function () { return lookdevPipeline && lookdevPipeline.getQuality ? lookdevPipeline.getQuality() : null; },
       drawCalls: function () { return renderer.info.render.calls; },
       getGovernor: function () { return garageGovernor ? Object.assign(garageGovernor.getStats(), { turning: garageTurning, quality: lookdevPipeline && lookdevPipeline.getQuality ? lookdevPipeline.getQuality() : null }) : null; },
-      setGovernorLevel: function (n) { if (garageGovernor) garageGovernor.setLevel(n); }
+      setGovernorLevel: function (n) { if (garageGovernor) garageGovernor.setLevel(n); },
+      // Proof hook for the bloom clamp: a very large value turns it off
+      setBloomMaxLuminance: function (v) {
+        const hp = lookdevPipeline && lookdevPipeline.bloomPass && lookdevPipeline.bloomPass.materialHighPassFilter;
+        if (hp && hp.uniforms.uMaxLuminance) hp.uniforms.uMaxLuminance.value = v;
+      },
+      // pinGovernor(0) holds full quality (for screenshots); pinGovernor(null) lets it act again
+      pinGovernor: function (n) {
+        garageGovernorPinned = typeof n === "number";
+        if (garageGovernor && garageGovernorPinned) garageGovernor.setLevel(n);
+      }
     },
     getGarageGate: function () { return { stage: garageGate.stage, session: garageGate.session, ready: garageGate.ready, timings: Object.assign({}, garageGate.timings) }; },
     ensureCrewGlb: ensureCrewGlb,
