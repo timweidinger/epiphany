@@ -4641,6 +4641,10 @@ window.EPI_BOOT = (function () {
   let handsOn = null;
   let handsOnFocusAmt = 0;
   let benchGrabShown = false;
+  // After a part goes in it settles (its seat animation, the seat sound) before the next one can be taken up.
+  const SETTLE_S = 0.6;
+  let settleLeft = 0;
+  function handsOnSettling() { return settleLeft > 0 || Object.keys(partAnims).length > 0; }
   let handsOnYawBefore = null; // the player's own view angle before the camera turned to a hole; it goes back after
   const handsOnFocusPoint = new THREE.Vector3();
   let handsOnPointerId = null;
@@ -4782,6 +4786,7 @@ window.EPI_BOOT = (function () {
         }
         return handsOnColliders;
       },
+      isSettling: handsOnSettling,
       groundY: function (x, z, h) {
         if (h.id === "wrench") return benchTopY() + WRENCH_REST_LIFT;
         return TRAY_SLOTS[h.id] ? TRAY_SLOTS[h.id].y : 0.92;
@@ -4943,10 +4948,15 @@ window.EPI_BOOT = (function () {
 
   function updateHandsGhost() {
     const id = handsOn.getHeld();
-    const phase = handsOn.getHeldPhase();
-    const want = typeof id === "number" && SIM.canInstallPart(state, id) && handsOnBenchLive() ? id : 0;
-    if (want && want !== handsGhostIdx) rebuildHandsGhost(want);
-    handsGhost.visible = !!want && phase !== "engaged";
+    const show = VERB_LIB.showTargetOutline({
+      installedCount: state.installedParts.length,
+      settling: handsOnSettling(),
+      heldId: typeof id === "number" ? id : null,
+      heldPhase: handsOn.getHeldPhase(),
+      canInstall: typeof id === "number" && SIM.canInstallPart(state, id) && handsOnBenchLive()
+    });
+    if (show && id !== handsGhostIdx) rebuildHandsGhost(id);
+    handsGhost.visible = show;
   }
 
   function handFoley(kind) {
@@ -7247,6 +7257,7 @@ window.EPI_BOOT = (function () {
     const res = SIM.installPart(state, idx, torqueReading);
     if (!res.ok) return;
     state = res.state;
+    settleLeft = SETTLE_S;
     const playSeatSound = function () {
       AudioMgr.playSfx(part.sfx);
       if (SPATIAL_AUDIO) {
@@ -8993,6 +9004,7 @@ window.EPI_BOOT = (function () {
     // 2a. Hands-on assembly: the part in the hand, the vise handle and the housing cutaway.
     if (handsOn) {
       syncHandsOnBounds();
+      settleLeft = Math.max(0, settleLeft - dt);
       handsOn.update(dt);
       updateHandsGhost();
       // While a hand holds a part or a tool, the HUD fades out of the way (epiphany_hud.js reads this class).
@@ -9608,7 +9620,7 @@ window.EPI_BOOT = (function () {
     },
     // Hands-on assembly: state, and screen pixels of world points so scripts can drive the real pointer.
     handsOn: {
-      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt }) : null; },
+      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible }) : null; },
       screenOf: function (x, y, z) {
         const v = new THREE.Vector3(x, y, z).project(camera);
         return { x: (v.x + 1) * 0.5 * window.innerWidth, y: (1 - v.y) * 0.5 * window.innerHeight };

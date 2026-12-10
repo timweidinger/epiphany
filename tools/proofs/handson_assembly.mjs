@@ -1,7 +1,7 @@
 // Usage: node tools/proofs/handson_assembly.mjs <distDir> <outDir> [port]
 // Builds the ThermoLock-82 by hand with real pointer events on a paused clock stepped 16 ms at a time: parts 1 to 5
 // with their scripted mistakes, parts 6 to 20 on the generic path, and the torque wrench on bolts 17 to 19.
-// Env: FROM=n installs parts 1..n-1 through the API first; CAP_EVERY=n saves every
+// Env: FROM=n installs parts 1..n-1 through the API first; UNTIL=n stops after part n (3, or 5 and up); CAP_EVERY=n saves every
 // nth frame; SNUG_EXPLODE=1 opens the exploded view with bolt 17 snug and again with the wrench on it.
 import { createRequire } from "node:module";
 import http from "node:http";
@@ -62,7 +62,7 @@ async function capture() {
   const f = path.join(outDir, "frames", String(frameNo).padStart(4, "0") + ".jpg");
   try { await page.screenshot({ path: f, type: "jpeg", quality: 72, timeout: 120000 }); } catch (e) { console.log("skip frame", frameNo); }
   const s = await st();
-  log.push({ frame: frameNo, label, mouse: { ...mouse }, held: s.held, vise: s.vise, cut: Number(s.cut.toFixed(3)), parts: Object.entries(s.parts).filter(([, v]) => v !== "rest").map(([k, v]) => k + ":" + v).join(" ") });
+  log.push({ frame: frameNo, label, mouse: { ...mouse }, held: s.held, vise: s.vise, settling: s.settling, outline: s.outline, cut: Number(s.cut.toFixed(3)), parts: Object.entries(s.parts).filter(([, v]) => v !== "rest").map(([k, v]) => k + ":" + v).join(" ") });
   fs.appendFileSync(path.join(outDir, "log.jsonl"), JSON.stringify(log[log.length - 1]) + "\n");
   frameNo++;
 }
@@ -156,6 +156,8 @@ async function turnUntil(idx, pred, maxMs, sign0, fixed) {
 }
 
 async function grabPart(idx) {
+  // The last part settles before the next can be taken up (the game refuses the pick until then).
+  await until((s) => !s.settling, 3000);
   const c = await partPt(idx);
   await glide(c, 350);
   await page.mouse.down();
@@ -167,6 +169,7 @@ const marks = [];
 const mark = (m) => { label = m; marks.push({ frame: frameNo, label: m }); console.log(frameNo, m); };
 
 await capture();
+const UNTIL = Number(process.env.UNTIL || 20);
 const FROM = Number(process.env.FROM || (process.env.FROM_P2 ? 2 : 1));
 if (FROM > 1) {
   await page.evaluate((n) => { for (let i = 1; i < n; i++) window.__EPIPHANY__.assemblePart(i, 12.0); window.__EPIPHANY__.handsOn.setVise(1); }, FROM);
@@ -232,6 +235,7 @@ await turnUntil(3, (s) => s.parts[3] === "seated" || (s.held && s.held.seated), 
 await page.mouse.up();
 await hold(300);
 
+if (UNTIL >= 4) {
 mark("p4 fitting: rushed start");
 await grabPart(4);
 await glide(async () => fitPt(4, kins[4] + 0.03), 700);
@@ -270,6 +274,7 @@ await glide(async () => fitPt(5, -0.09), 1100);
 await until((s) => s.parts[5] === "seated", 2500);
 await page.mouse.up();
 await hold(1500);
+}
 }
 
 // Parts 6 to 20: pick up, carry to the hole, line up, then push home (insert) or push and turn (thread).
@@ -352,7 +357,7 @@ async function torqueBolt(idx) {
   await hold(500);
 }
 
-for (let idx = Math.max(6, FROM); idx <= 20; idx++) {
+for (let idx = Math.max(6, FROM); idx <= UNTIL; idx++) {
   await genericPart(idx);
   if ((await st()).parts[idx] !== "seated") break;
   if (idx >= 17 && idx <= 19) await torqueBolt(idx);
