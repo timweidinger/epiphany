@@ -265,10 +265,12 @@
   // ===================== Crosshair targeting (browser) =====================
 
   // cfg: { scene, camera, getTargets(), reach, aimFar }
-  // A target is { id, label, mesh: Object3D or [Object3D], action(), reach?, cone?, center?: Vector3, enabled?() }.
-  // The usable target is the nearest visible surface under the crosshair, if a target owns it and it is within reach.
-  // Small targets may set cone (radians): they also count when the crosshair passes that close to their center
-  // and nothing nearer blocks the view.
+  // A target is { id, label, mesh: Object3D, live?: [Object3D], hitDistance?(raycaster), action(), reach?, cone?,
+  //               center?: Vector3, enabled?() }.
+  // mesh is the target's anchor: the target exists only while it is shown. Its distance along the crosshair is the
+  // nearest of hitDistance (a prebuilt proxy, used when the prop's meshes were merged into the static shell) and
+  // the meshes under mesh and live. The usable target is the nearest one within reach that nothing else hides.
+  // Small targets may set cone (radians): they also count when the crosshair passes that close to their center.
   function createTargeting(THREE, cfg) {
     const ray = new THREE.Ray(), localRay = new THREE.Ray(), inverse = new THREE.Matrix4();
     const sphere = new THREE.Sphere(), point = new THREE.Vector3(), toCenter = new THREE.Vector3();
@@ -277,9 +279,13 @@
     // Work done by the last update, for performance checks: meshes whose bounds the ray met, and how many
     // triangles were tested one by one because their mesh had no acceleration tree yet.
     const stats = { meshes: 0, treeCasts: 0, slowCasts: 0, slowTriangles: 0, treesPending: 0 };
-    let bestDistance = 0, bestObject = null;
+    const SAME_SURFACE = 0.03; // m: a target hit this close to the nearest surface is that surface
+    let bestDistance = 0, wholeScene = false;
 
     function blocksView(mesh) {
+      // The static shell's depth proxies stand in for the merged meshes they cover.
+      if (mesh.userData.depthProxy) return wholeScene;
+      if (wholeScene && mesh.userData.hasDepthProxy) return false;
       const m = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
       return !!m && m.visible !== false && m.depthWrite !== false && !(m.transparent && m.opacity < 0.2);
     }
@@ -296,17 +302,16 @@
         const hit = geo.boundsTree.raycastFirst(localRay, THREE.DoubleSide);
         if (!hit) return;
         const d = point.copy(hit.point).applyMatrix4(mesh.matrixWorld).distanceTo(ray.origin);
-        if (d < bestDistance) { bestDistance = d; bestObject = mesh; }
+        if (d < bestDistance) bestDistance = d;
         return;
       }
       stats.slowCasts++;
       stats.slowTriangles += (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
       hits.length = 0;
-      raycaster.ray.copy(ray);
       raycaster.far = bestDistance;
       mesh.raycast(raycaster, hits);
       for (let i = 0; i < hits.length; i++) {
-        if (hits[i].distance < bestDistance) { bestDistance = hits[i].distance; bestObject = mesh; }
+        if (hits[i].distance < bestDistance) bestDistance = hits[i].distance;
       }
     }
 
@@ -317,42 +322,53 @@
       for (let i = 0; i < kids.length; i++) visit(kids[i]);
     }
 
-    function owns(target, obj) {
-      return Array.isArray(target.mesh) ? target.mesh.indexOf(obj) !== -1 : target.mesh === obj;
+    function shown(obj) {
+      for (let p = obj; p; p = p.parent) if (!p.visible) return false;
+      return true;
+    }
+
+    // Distance along the crosshair to the nearest surface of a target, or Infinity.
+    function targetDistance(t, limit) {
+      if (!shown(t.mesh)) return Infinity;
+      bestDistance = limit;
+      if (t.hitDistance) bestDistance = Math.min(bestDistance, t.hitDistance(raycaster));
+      visit(t.mesh);
+      if (t.live) for (let i = 0; i < t.live.length; i++) if (shown(t.live[i])) visit(t.live[i]);
+      return bestDistance < limit ? bestDistance : Infinity;
     }
 
     function update() {
       const cam = cfg.camera, targets = cfg.getTargets();
       cam.getWorldPosition(ray.origin);
       cam.getWorldDirection(ray.direction);
-      bestDistance = cfg.aimFar;
-      bestObject = null;
+      raycaster.ray.copy(ray);
+      raycaster.near = 0;
+      raycaster.far = cfg.aimFar;
       stats.meshes = stats.treeCasts = stats.slowCasts = stats.slowTriangles = 0;
+      bestDistance = cfg.aimFar;
+      wholeScene = true;
       visit(cfg.scene);
-      result.aimDistance = bestDistance;
+      wholeScene = false;
+      const nearest = bestDistance;
+      result.aimDistance = nearest;
       result.target = null;
       result.distance = Infinity;
-      for (let p = bestObject; p && !result.target; p = p.parent) {
-        for (let i = 0; i < targets.length; i++) {
-          const t = targets[i];
-          if (owns(t, p) && bestDistance <= (t.reach || cfg.reach) && (!t.enabled || t.enabled())) {
-            result.target = t;
-            result.distance = bestDistance;
-            break;
-          }
-        }
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        if (t.enabled && !t.enabled()) continue;
+        const d = targetDistance(t, Math.min(t.reach || cfg.reach, nearest + SAME_SURFACE, result.distance));
+        if (d < result.distance) { result.target = t; result.distance = d; }
       }
       if (result.target) return result;
       let bestAngle = Infinity;
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];
-        if (!t.cone || (t.enabled && !t.enabled())) continue;
-        const obj = Array.isArray(t.mesh) ? t.mesh[0] : t.mesh;
-        if (t.center) toCenter.copy(t.center); else obj.getWorldPosition(toCenter);
+        if (!t.cone || (t.enabled && !t.enabled()) || !shown(t.mesh)) continue;
+        if (t.center) toCenter.copy(t.center); else t.mesh.getWorldPosition(toCenter);
         const dist = toCenter.sub(ray.origin).length();
         if (dist > (t.reach || cfg.reach) || dist < 1e-4) continue;
         const angle = Math.acos(clamp(toCenter.dot(ray.direction) / dist, -1, 1));
-        if (angle <= t.cone && angle < bestAngle && bestDistance >= dist - 0.05) {
+        if (angle <= t.cone && angle < bestAngle && nearest >= dist - 0.05) {
           bestAngle = angle;
           result.target = t;
           result.distance = dist;
@@ -367,7 +383,7 @@
       if (!MeshBVH) return;
       const queue = [];
       rootObj.traverse(function (obj) {
-        const geo = obj.isMesh && !obj.isInstancedMesh && !obj.isSkinnedMesh ? obj.geometry : null;
+        const geo = obj.isMesh && !obj.isInstancedMesh && !obj.isSkinnedMesh && !obj.userData.hasDepthProxy ? obj.geometry : null;
         if (geo && !geo.boundsTree && geo.attributes.position && geo.attributes.position.count > 300 && queue.indexOf(geo) === -1) queue.push(geo);
       });
       const idle = typeof requestIdleCallback === "function" ? requestIdleCallback : function (fn) { return setTimeout(fn, 30); };
@@ -545,8 +561,12 @@
 
     // Tells the controller whether the garage is in first-person mode (false while a station view owns the camera).
     function setMode(firstPerson) {
-      if (firstPerson) { startBlend(); refreshHint(); }
-      else { active = false; clearHeld(); releaseLook(); refreshHint(); }
+      if (firstPerson) startBlend();
+      else { active = false; clearHeld(); releaseLook(); }
+      refreshHint();
+      // The station view hides the prompt itself, so the next first-person frame must report its target again.
+      shownTarget = null;
+      if (cfg.onTarget) cfg.onTarget(null);
     }
 
     // Eases the camera to a close-up pose and holds it. Walking stops; exitFocus() returns to the standing view.

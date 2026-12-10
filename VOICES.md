@@ -54,7 +54,23 @@ The player says only short internal thoughts, two to six words each, never speec
 
 ## Narrator status
 
-David is the chosen narrator. His nine directed recordings are waiting for approval; until they ship, the clips in `public/audio/` still use the earlier voice, "Jason - Warm American Storyteller" (`FmtiHEcHpocK7YiZwa46`).
+David voices all nine narrator lines in `public/audio/` (`v_intro_1`, `v_intro_2`, `v_sub_b`, `v_sub_c`, `v_sub_d`, `v_eureka`, `v_ship`, `v_morning_ring`, `v_after_call`). **These are an interim:** the lines are due to change with the Act 1 story, so expect them to be re-recorded or retired. Each was chosen from 6 to 15 directed takes.
+
+- **Direction:** the narrator voice gets no inline tags. Each line is steered with punctuation and short sentences (the `say` field in `tools/audio/audio_manifest.json`); two lines also get an unspoken mood cue as `next_text`. The subtitle (`text`) stays word for word.
+- **Landing check:** a take is rejected when its last 0.6 s of speech, or any key phrase, is more than 3 dB under the line's average, when a word is misread, or when the model adds a stray sound after the last word.
+- **`v_eureka`:** recorded with style 0.45 and speed 1.07 (about 7% faster). The generator does not apply per-clip settings, so regenerating it needs those two values set by hand.
+
+| Line | Emotion and energy | Key words to land | Pace | Shape |
+| --- | --- | --- | --- | --- |
+| `v_intro_1` | Grounded, low, unhurried. A man starting a story he has told before. | stubborn hunch; refused to let you sleep | Slow | Stay low and level; each short sentence is its own beat; hold firm through "sleep". |
+| `v_intro_2` | Building confidence. A spec read with pride. | Zero electronics; ThermoLock-82 | Slow to medium | Firm on the two short opening sentences; rise slightly into "build the first"; land the product name. |
+| `v_sub_b` | Steady, matter-of-fact. A foreman's instruction. | thermal cartridge; no computer needs to touch | Medium | Level; a small dry lift on "no computer"; firm close. |
+| `v_sub_c` | Steady, matter-of-fact. Counting off parts. | Core locked; relief disc | Medium | Clipped "Core locked."; the list must not fade; firm on "relief disc". |
+| `v_sub_d` | Firm and exact. The stakes of getting it right. | to spec; a leak | Medium | Level on the instruction; a beat before "and a leak"; land "leak" hard, do not trail. |
+| `v_eureka` | The peak. Contained excitement: he just watched it work. | thirteen percent; It actually works | Quicker (about 7% faster) | Energy up from the first word; short clipped sentences; a held beat before "thirteen percent"; pitch rises on "actually works"; never a shout. |
+| `v_ship` | Pride and resolve. | Meridian Auto; Tomorrow changes everything | Medium | Steady through the list; settle on "get some sleep"; firm and certain on the last sentence. |
+| `v_morning_ring` | Tension and anticipation. | spill their coffee; Answer it | Medium, with a held pause | Quiet start; pause after "at dawn"; wry on "coffee"; "Answer it" is a firm command. |
+| `v_after_call` | Satisfaction, with the weight of what comes next. | purchase order; a factory floor | Slow to medium | Even on the numbers; firm on "You have a purchase order."; build through the list; a beat before "to a factory floor" and land it. |
 
 ## Not cast yet
 
