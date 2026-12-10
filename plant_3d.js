@@ -787,7 +787,9 @@
           if (disposed) return handle;
           if (variants) track(variants.scene);
           placePlayerCar(car.scene, contract);
-          placeParked(car.scene, variants ? variants.scene : null, contract);
+          // The morning road's cars (at the tool shop, the station, waiting at the light) are parked the same way.
+          const roadCars = handle.road && handle.road.parkedCars ? handle.road.parkedCars : [];
+          placeParked(car.scene, variants ? variants.scene : null, roadCars.length ? { parkedCars: (contract.parkedCars || []).concat(roadCars) } : contract);
           placeArrival(variants ? variants.scene : null, contract);
           group.updateMatrixWorld(true);
           return handle;
