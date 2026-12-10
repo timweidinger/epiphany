@@ -682,7 +682,7 @@
       // Hair and eyes take a dedicated human shader and no procedural class maps.
       const humanKind = humanRig ? humanRig.classify(mat) : null;
       if (humanKind === "hair" || humanKind === "eye") {
-        const patched = humanRig.apply(mat, humanKind, mesh);
+        const patched = humanRig.apply(mat, humanKind);
         if (patched) {
           stats.shadersInjected += 1;
           stats.humanShaders += 1;

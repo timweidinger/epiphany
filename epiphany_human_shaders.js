@@ -6,9 +6,9 @@
  *       nostrils, fingers) and a dual-lobe specular with pore-scale breakup.
  * Hair: dual-lobe Kajiya-Kay anisotropic highlights along the strand direction (primary plus
  *       tinted secondary), a back-lit rim, per-strand highlight shifts, root darkening and soft
- *       alphaToCoverage edges. Covers head hair, brows, lashes and beards. Meshes that follow the
- *       groom card contract (uv1 = root-to-tip and card ID, data texture R = strand ID, bent
- *       normals, COLOR_0 hair color) get "groom" mode; any other hair card gets the generic mode.
+ *       alphaToCoverage edges. Covers head hair, brows, lashes and beards. Cards textured with the
+ *       shared groom atlas (texture name contains "hair_atlas": data texture R = strand ID, vertex
+ *       normals bent toward the scalp) get "groom" mode; any other hair card gets the generic mode.
  * Eye:  corneal parallax iris depth, limbal ring, radial iris fibers, sclera edge tint, an
  *       upper-eyelid shadow over the top of the eyeball and a crisp wet catchlight.
  *
@@ -204,17 +204,16 @@
       defines: "#define HU_CURV_SCALE 5.0\n#define HU_CURV_MAX 0.62\n#define HU_PORE_BUMP 0.00006\n#define HU_BLOTCH 1.0\n"
     }),
     hair: Object.freeze({
-      globals: "varying vec3 vHuDome;\n#ifdef HU_GROOM\nvarying vec2 vHuUv1;\n#endif\n" +
+      globals: "varying vec3 vHuDome;\n" +
         "uniform float uHumanStrandAxis;\nvec3 huT;float huStrand=0.5;float huRoot=1.0;float huAo=1.0;\n" +
         "float huKK(vec3 T,vec3 H,float e){float th=dot(T,H);return smoothstep(-1.0,0.0,th)*pow(max(1.0-th*th,0.0),e*0.5);}\n",
-      vertGlobals: "varying vec3 vHuDome;\n#ifdef HU_GROOM\n#ifndef USE_UV1\nattribute vec2 uv1;\n#endif\nvarying vec2 vHuUv1;\n#endif\n",
+      vertGlobals: "varying vec3 vHuDome;\n",
       // Smooth dome normal around the head axis so separate hair cards shade as one volume (generic mode).
-      vertBody: "vHuDome=normalMatrix*normalize(vec3(position.x,0.055,position.z-0.04));\n#ifdef HU_GROOM\nvHuUv1=uv1;\n#endif\n",
+      vertBody: "vHuDome=normalMatrix*normalize(vec3(position.x,0.055,position.z-0.04));\n",
       replace: Object.freeze({
-        // Soft coverage instead of a hard alpha cutout; strands with a low ID end sooner, so tips fray.
-        alphatest_fragment:
-          "#ifdef USE_ALPHATEST\n{float huLo=mix(0.24,alphaTest*0.5,huStrand);diffuseColor.a=smoothstep(huLo,huLo+0.40,diffuseColor.a);" +
-          "if(diffuseColor.a<=0.004)discard;}\n#endif",
+        // The baked strand alpha goes to alpha-to-coverage as is. Sharpening or thresholding it erases
+        // brows, stubble and wisps once mipmaps average the coverage.
+        alphatest_fragment: "#ifdef USE_ALPHATEST\nif(diffuseColor.a<alphaTest*0.5)discard;\n#endif",
         map_fragment:
           "#ifdef USE_MAP\n{vec4 sampledDiffuseColor=texture2D(map,vMapUv);\n#ifndef HU_GROOM\n" +
           // Generic cards carry no strand ID, so take it from the texture: strands brighter than their blurred surroundings.
@@ -223,9 +222,7 @@
           "#endif\n" +
           "diffuseColor*=sampledDiffuseColor;}\n#endif\n" +
           "#ifdef HU_GROOM\n{float huSid=0.5;\n#ifdef USE_ROUGHNESSMAP\nhuSid=texture2D(roughnessMap,vRoughnessMapUv).r;\n#endif\n" +
-          "huStrand=clamp(0.5+(huSid-0.5)*0.8+(vHuUv1.y-0.5)*0.5,0.0,1.0);\n" +
-          "huRoot=mix(HU_ROOT_DARK,1.0,smoothstep(0.0,0.32,vHuUv1.x));\n" +
-          "diffuseColor.a*=1.0-smoothstep(0.70,1.0,vHuUv1.x)*(1.0-huSid)*0.85;}\n#endif"
+          "huStrand=huSid;}\n#endif"
       }),
       after: Object.freeze({
         lights_physical_pars_fragment:
@@ -258,9 +255,7 @@
           "huT=normalize(huT-normal*dot(normal,huT)+huT*0.02);\n" +
           "huAo=huRoot*mix(0.62,1.0,smoothstep(0.20,0.60,huStrand));\n" +
           // Generic cards have no baked occlusion: top layers are lit, under layers are shaded.
-          "#ifndef HU_GROOM\nhuAo*=mix(0.50,1.0,smoothstep(-0.55,0.55,inverseTransformDirection(normal,viewMatrix).y));\n#endif\n" +
-          // Cards seen edge-on dissolve instead of showing as blades.
-          "diffuseColor.a*=smoothstep(0.04,HU_FEATHER,abs(dot(huNf,huV))+(huStrand-0.5)*0.30);}",
+          "#ifndef HU_GROOM\nhuAo*=mix(0.50,1.0,smoothstep(-0.55,0.55,inverseTransformDirection(normal,viewMatrix).y));\n#endif\n}",
         lights_fragment_end:
           // Soft overhead light still draws highlight bands across hair: run both lobes once more for the
           // ambient light, treated as a broad source above and slightly in front of the viewer.
@@ -273,7 +268,7 @@
           "reflectedLight.directDiffuse*=huAo;reflectedLight.indirectDiffuse*=huAo;reflectedLight.directSpecular*=huAo;" +
           "reflectedLight.indirectSpecular*=huAo*0.30;}"
       }),
-      defines: "#define HU_SPEC_R 0.034\n#define HU_SPEC_TRT 0.055\n#define HU_RIM 0.14\n#define HU_FEATHER 0.16\n#define HU_DOME 0.35\n#define HU_ENV_SPEC 2.2\n#define HU_ENV_RIM 0.35\n#define HU_ROOT_DARK 0.55\n"
+      defines: "#define HU_SPEC_R 0.034\n#define HU_SPEC_TRT 0.055\n#define HU_RIM 0.14\n#define HU_DOME 0.30\n#define HU_ENV_SPEC 2.2\n#define HU_ENV_RIM 0.35\n"
     }),
     eye: Object.freeze({
       globals: "uniform vec3 uHumanIris;uniform vec3 uHumanIris2;uniform vec4 uHumanIrisColor;\nvec3 huNg;vec3 huRadV=vec3(0.0);float huIris=0.0;float huRad=0.0;float huCatch=0.0;\n",
@@ -522,10 +517,11 @@
     }
   }
 
-  // Groom cards carry root-to-tip and card ID in uv1 (see the header comment).
-  function isGroomMesh(mat, mesh) {
-    const attrs = mesh && mesh.geometry && mesh.geometry.attributes;
-    return !!(attrs && attrs.uv1 && /hair_card/i.test(mat.name || ""));
+  // Groom cards share the hair atlas (see the header comment); userData.humanHair.groom overrides.
+  function isGroomMaterial(mat) {
+    const cfg = mat.userData && mat.userData.humanHair;
+    if (cfg && typeof cfg.groom === "boolean") return cfg.groom;
+    return !!(mat.map && /hair_atlas/i.test(mat.map.name || ""));
   }
 
   function installHumanShader(mat, kind, opts) {
@@ -589,12 +585,11 @@
     const bound = [];
     const stats = { skin: 0, hair: 0, eye: 0 };
 
-    // mesh is optional; it lets hair detect the groom card contract from the geometry.
-    function apply(mat, kind, mesh) {
+    function apply(mat, kind) {
       if (disposed || !mat) return false;
       const k = kind || classifyHumanMaterial(mat);
       if (!k) return false;
-      const fresh = installHumanShader(mat, k, { groom: k === "hair" && isGroomMesh(mat, mesh) });
+      const fresh = installHumanShader(mat, k, { groom: k === "hair" && isGroomMaterial(mat) });
       const u = getHumanUniforms(mat);
       if (!u) return false;
       if (k === "skin") {

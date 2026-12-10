@@ -148,7 +148,7 @@ test("Human materials classify by name: every crew skin, hair and eye material, 
 test("Each human shader patches the physical shader once and leaves an incomplete shader untouched", () => {
   const expectations = {
     skin: ["uniform sampler2D uHumanSkinLut", "#define RE_Direct RE_Direct_HumanSkin", "huThin", "huSp2"],
-    hair: ["#define RE_Direct RE_Direct_HumanHair", "huKK(huT1", "huKK(huT2", "huRim", "diffuseColor.a*=smoothstep", "normal*=faceDirection", "uHumanStrandAxis"],
+    hair: ["#define RE_Direct RE_Direct_HumanHair", "huKK(huT1", "huKK(huT2", "huRim", "if(diffuseColor.a<alphaTest*0.5)discard;", "normal*=faceDirection", "uHumanStrandAxis"],
     eye: ["uniform vec3 uHumanIris", "uniform vec3 uHumanIris2", "uHumanIrisColor", "huPar", "huCatch", "HU_LID_SHADOW", "HU_PUPIL", "clearcoatNormal=huNg"]
   };
   for (const kind of Object.keys(expectations)) {
@@ -174,18 +174,14 @@ test("Each human shader patches the physical shader once and leaves an incomplet
   HUMAN.patchHumanShader(eye, "eye");
   assert.ok(!eye.fragmentShader.includes("#include <map_fragment>"));
 
-  // Groom mode is a compile-time variant: it reads uv1 and the strand ID texture and keeps the mesh normals.
+  // Groom mode is a compile-time variant: it reads the strand ID texture and keeps the mesh normals.
   const generic = makeShaderSource();
   HUMAN.patchHumanShader(generic, "hair");
   assert.ok(!generic.fragmentShader.includes("#define HU_GROOM"));
   const groom = makeShaderSource();
   HUMAN.patchHumanShader(groom, "hair", null, "#define HU_GROOM\n");
-  assert.ok(groom.vertexShader.startsWith("#include <common>\n#define HU_GROOM"));
   assert.ok(groom.fragmentShader.includes("#include <common>\n#define HU_GROOM"));
-  for (const needle of ["vHuUv1=uv1;", "attribute vec2 uv1;"]) assert.ok(groom.vertexShader.includes(needle), needle);
-  for (const needle of ["texture2D(roughnessMap,vRoughnessMapUv).r", "HU_ROOT_DARK", "vHuUv1.x", "vHuUv1.y"]) {
-    assert.ok(groom.fragmentShader.includes(needle), needle);
-  }
+  assert.ok(groom.fragmentShader.includes("texture2D(roughnessMap,vRoughnessMapUv).r"));
 
   const basic = { uniforms: {}, vertexShader: "#include <common>\n#include <begin_vertex>", fragmentShader: "#include <common>\nvoid main(){}" };
   assert.equal(HUMAN.patchHumanShader(basic, "skin"), false, "non-physical shaders are left alone");
@@ -252,16 +248,14 @@ test("PBR rig routes skin, hair and eyes to human shaders, shares one lookup tex
   assert.equal(counter.disposed, counter.created, `every created texture (${counter.created}) must be disposed (got ${counter.disposed})`);
 });
 
-test("Groom hair cards are detected from the mesh and compile as their own shader variant", () => {
+test("Groom hair cards are detected from the shared atlas texture and compile as their own shader variant", () => {
   const counter = { created: 0, disposed: 0 };
   const rig = HUMAN.createHumanShaderRig({ THREE: makeMockThree(counter) });
-  const groomMat = makeMat("mat_hair_card_groom", { transparent: false });
-  const plainMat = makeMat("mat_hair_card_dark_ponytail01", { transparent: false });
-  const groomMesh = { geometry: { attributes: { uv: {}, uv1: {}, color: {} } } };
-  const plainMesh = { geometry: { attributes: { uv: {} } } };
+  const groomMat = makeMat("mat_hair_card_worker_packer", { transparent: false, map: { isTexture: true, name: "tex_hair_atlas_color" } });
+  const plainMat = makeMat("mat_hair_card_dark_ponytail01", { transparent: false, map: { isTexture: true, name: "short04_diffuse" } });
 
-  assert.equal(rig.apply(groomMat, null, groomMesh), true);
-  assert.equal(rig.apply(plainMat, null, plainMesh), true);
+  assert.equal(rig.apply(groomMat), true);
+  assert.equal(rig.apply(plainMat), true);
   assert.equal(groomMat.userData.__epiphanyHumanGroom, true);
   assert.equal(plainMat.userData.__epiphanyHumanGroom, undefined);
   assert.notEqual(groomMat.customProgramCacheKey(), plainMat.customProgramCacheKey(), "variants must not share a compiled program");
