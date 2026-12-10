@@ -149,6 +149,7 @@
     let camTargetLook = null;
     let camCurrentPos = null;
     let camCurrentLook = null;
+    let camOverride = null;
 
     // Physical reaction animation timers
     let reactionKind = "neutral"; // neutral | good | bluff | term_sheet | closed
@@ -419,32 +420,41 @@
       let seed = 66109;
       function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
 
-      // Full-aniline pebble grain with subtle executive stitched channel creases
-      const grid = new Float32Array(32 * 32);
-      for (let i = 0; i < grid.length; i++) grid[i] = rnd();
+      // Rich dark-espresso full-aniline leather with organic multi-scale pebble grain (ZERO periodic grid mesh!)
+      const grid1 = new Float32Array(32 * 32);
+      const grid2 = new Float32Array(64 * 64);
+      for (let i = 0; i < grid1.length; i++) grid1[i] = rnd();
+      for (let i = 0; i < grid2.length; i++) grid2[i] = rnd();
+      function sampleNoise(gArr, gSz, u, v) {
+        const gx = u * gSz;
+        const gy = v * gSz;
+        const x0 = Math.floor(gx) & (gSz - 1);
+        const y0 = Math.floor(gy) & (gSz - 1);
+        const x1 = (x0 + 1) & (gSz - 1);
+        const y1 = (y0 + 1) & (gSz - 1);
+        const fx = gx - Math.floor(gx);
+        const fy = gy - Math.floor(gy);
+        const sx = fx * fx * (3 - 2 * fx);
+        const sy = fy * fy * (3 - 2 * fy);
+        const a = gArr[y0 * gSz + x0] * (1 - sx) + gArr[y0 * gSz + x1] * sx;
+        const b = gArr[y1 * gSz + x0] * (1 - sx) + gArr[y1 * gSz + x1] * sx;
+        return a * (1 - sy) + b * sy;
+      }
       for (let y = 0; y < sz; y++) {
-        const stitchRow = (y % 64) < 3 ? -0.65 : 0.0;
+        const ny = y / sz;
         for (let x = 0; x < sz; x++) {
-          const gx = (x / sz) * 32;
-          const gy = (y / sz) * 32;
-          const x0 = Math.floor(gx) & 31;
-          const y0 = Math.floor(gy) & 31;
-          const x1 = (x0 + 1) & 31;
-          const y1 = (y0 + 1) & 31;
-          const fx = gx - Math.floor(gx);
-          const fy = gy - Math.floor(gy);
-          const a = grid[y0 * 32 + x0] * (1 - fx) + grid[y0 * 32 + x1] * fx;
-          const b = grid[y1 * 32 + x0] * (1 - fx) + grid[y1 * 32 + x1] * fx;
-          const pebble = (a * (1 - fy) + b * fy) * 0.6 + (Math.sin(x * 0.85) * Math.sin(y * 0.85) * 0.5 + 0.5) * 0.4;
-          const hVal = pebble + stitchRow;
-          heightArr[y * sz + x] = hVal;
-          // Executive aniline leather sheen (lower roughness 0.36 on pebble crests, matte 0.68 in creases)
-          roughArr[y * sz + x] = stitchRow < 0 ? 0.78 : (0.38 + (1.0 - pebble) * 0.28);
-          const baseV = Math.max(10, Math.min(34, Math.round(16 + pebble * 13 + stitchRow * 8)));
+          const nx = x / sz;
+          const nCoarse = sampleNoise(grid1, 32, nx, ny);
+          const nFine = sampleNoise(grid2, 64, nx, ny);
+          const pebble = nCoarse * 0.62 + nFine * 0.38;
+          heightArr[y * sz + x] = pebble;
+          // Subtle matte-satin dark-espresso leather roughness (0.48..0.66)
+          roughArr[y * sz + x] = 0.48 + (1.0 - pebble) * 0.18;
+          const baseV = Math.max(16, Math.min(44, Math.round(22 + pebble * 18)));
           const idx = (y * sz + x) * 4;
-          d[idx] = baseV;
-          d[idx + 1] = baseV + 1;
-          d[idx + 2] = baseV + 3;
+          d[idx] = Math.round(baseV * 1.18);
+          d[idx + 1] = Math.round(baseV * 0.86);
+          d[idx + 2] = Math.round(baseV * 0.70);
           d[idx + 3] = 255;
         }
       }
@@ -453,7 +463,7 @@
       map.encoding = THREE.sRGBEncoding;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
       map.repeat.set(2, 2);
-      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 2.2, 2, 2);
+      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.05, 2, 2);
       const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, 2, 2);
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
@@ -989,12 +999,25 @@
       }
 
       // 4. Floor-to-Ceiling Glass Curtain Wall (-Z) Overlooking Downtown Detroit
+      // Subtle warm interior-facing anodized bronze/steel reflection trim on mullions
+      const mullionWarmMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0x3b3530,
+        normalMap: metalPbr.normalMap,
+        normalScale: new THREE.Vector2(0.28, 0.28),
+        roughness: 0.34,
+        metalness: 0.78,
+        envMapIntensity: 1.05
+      }));
       const mullionGeo = trackGeo(new THREE.BoxGeometry(0.09, 3.58, 0.16));
+      const mullionInGeo = trackGeo(new THREE.BoxGeometry(0.062, 3.56, 0.018));
       const mullionXs = [-4.6, -2.75, -0.92, 0.92, 2.75, 4.6];
       for (let i = 0; i < mullionXs.length; i++) {
         const m = new THREE.Mesh(mullionGeo, darkSteelMat);
         m.position.set(mullionXs[i], 1.78, -3.65);
         scene.add(m);
+        const warmFace = new THREE.Mesh(mullionInGeo, mullionWarmMat);
+        warmFace.position.set(mullionXs[i], 1.78, -3.566);
+        scene.add(warmFace);
       }
       // Top transom header & sleek low window sill rail
       const transom = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.14, 0.18)), darkSteelMat);
@@ -1007,16 +1030,17 @@
       sillTrim.position.set(0, 0.245, -3.56);
       scene.add(sillTrim);
 
-      // Crisp floor-to-ceiling architectural glass curtain wall with subtle physical reflections
+      // Subtle architectural low-glare anti-reflective curtain-wall glass (eliminates white pinpoint sun-orb glare in sky!)
       const glassMat = trackMat(new THREE.MeshPhysicalMaterial({
-        color: 0x9ec0e4,
-        roughness: 0.04,
-        metalness: 0.16,
+        color: 0xd8c8b6,
+        roughness: 0.42,
+        metalness: 0.06,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
+        clearcoatRoughness: 0.48,
         transparent: true,
-        opacity: 0.12,
-        envMapIntensity: 1.45
+        opacity: 0.06,
+        envMapIntensity: 0.55,
+        depthWrite: false
       }));
       const glassPane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10.6, 3.25)), glassMat);
       glassPane.position.set(0, 1.86, -3.66);
@@ -1153,11 +1177,20 @@
         envMapIntensity: 1.2
       }));
 
-      const mugCeramicMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb9aa96, roughness: 0.36, metalness: 0.04, envMapIntensity: 0.45 }));
-      const coffeeDarkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x160b06, roughness: 0.10, metalness: 0.06, envMapIntensity: 0.85 }));
+      const mugCeramicMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.30, metalness: 0.05, envMapIntensity: 0.62 }));
+      const espressoStonewareMat = trackMat(new THREE.MeshPhysicalMaterial({
+        color: 0x2a2523,
+        roughness: 0.26,
+        metalness: 0.06,
+        clearcoat: 0.68,
+        clearcoatRoughness: 0.16,
+        envMapIntensity: 0.72
+      }));
+      const espressoRimMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b5645, roughness: 0.54, metalness: 0.04 }));
+      const coffeeDarkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1a0c05, roughness: 0.10, metalness: 0.06, envMapIntensity: 0.85 }));
       const tabletGlassMat = trackMat(new THREE.MeshPhysicalMaterial({ color: 0x101620, roughness: 0.10, metalness: 0.25, clearcoat: 0.9, envMapIntensity: 1.1 }));
 
-      // Real hollow stoneware coffee mug with beveled lip & interior cavity (LatheGeometry!)
+      // Real hollow stoneware coffee mug with beveled lip & interior cavity (32-segment LatheGeometry!)
       const mugLathePts = [
         new THREE.Vector2(0.000, 0.000),
         new THREE.Vector2(0.032, 0.000),
@@ -1169,11 +1202,14 @@
         new THREE.Vector2(0.030, 0.014),
         new THREE.Vector2(0.000, 0.012)
       ];
-      const mugBodyGeo = trackGeo(new THREE.LatheGeometry(mugLathePts, 24));
-      const mugHandleGeo = trackGeo(new THREE.TorusGeometry(0.022, 0.0046, 10, 16, Math.PI));
+      const mugBodyGeo = trackGeo(new THREE.LatheGeometry(mugLathePts, 32));
+      const mugHandleGeo = trackGeo(new THREE.TorusGeometry(0.022, 0.0046, 10, 18, Math.PI));
       for (let i = 0; i < INVESTOR_SEATS.length; i++) {
         const st = INVESTOR_SEATS[i];
-        addContactAo(st.x, 0.751, -0.58, 0.46, 0.36);
+        addContactAo(st.x, 0.751, -0.58, 0.48, 0.38);
+        // Grounded Contact-AO directly under each seated investor's left & right forearms/wrists on the walnut tabletop!
+        addContactAo(st.x - 0.17, 0.7512, -0.66, 0.24, 0.26);
+        addContactAo(st.x + 0.17, 0.7512, -0.66, 0.24, 0.26);
         const fGrp = new THREE.Group();
         fGrp.position.set(st.x, 0.752, -0.58);
         fGrp.rotation.y = st.rotY * 0.6;
@@ -1192,7 +1228,7 @@
         const spine = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.014, 0.009, 0.235)), leatherMat);
         spine.position.set(0.0, 0.004, 0.0);
         fGrp.add(spine);
-        const pen = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0042, 0.0038, 0.142, 10)), chromeMat);
+        const pen = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0042, 0.0038, 0.142, 12)), chromeMat);
         pen.rotation.z = Math.PI / 2;
         pen.rotation.y = 0.28;
         pen.position.set(0.04, 0.012, 0.065);
@@ -1200,7 +1236,7 @@
         // Hollow beveled stoneware coffee mug with recessed glossy dark coffee surface inside
         const mx = (i === 0 ? -0.23 : 0.23);
         const mz = -0.04;
-        addContactAo(st.x + mx, 0.751, -0.58 + mz, 0.14, 0.14);
+        addContactAo(st.x + mx, 0.7512, -0.58 + mz, 0.16, 0.16);
         const mug = new THREE.Mesh(mugBodyGeo, mugCeramicMat);
         mug.position.set(mx, -0.001, mz);
         mug.castShadow = true;
@@ -1211,7 +1247,7 @@
         handle.rotation.y = i === 0 ? Math.PI : 0.0;
         handle.position.set(mx + (i === 0 ? -0.036 : 0.036), 0.048, mz);
         fGrp.add(handle);
-        const coffee = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.031, 20)), coffeeDarkMat);
+        const coffee = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.031, 24)), coffeeDarkMat);
         coffee.rotation.x = -Math.PI * 0.5;
         coffee.position.set(mx, 0.078, mz);
         fGrp.add(coffee);
@@ -1275,11 +1311,80 @@
       carafeHandle.position.set(-0.144, 0.144, 0.0);
       trayGrp.add(carafeHandle);
 
-      const glassOffsets = [[0.06, -0.05], [0.14, 0.03], [0.05, 0.06]];
-      for (let g = 0; g < glassOffsets.length; g++) {
-        const gl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.030, 0.025, 0.088, 16)), crystalMat);
-        gl.position.set(glassOffsets[g][0], 0.050, glassOffsets[g][1]);
-        trayGrp.add(gl);
+      // Carafe Contact-AO directly on the dark slate tray top (y = 0.0066)
+      const carafeAo = new THREE.Mesh(aoPlaneGeo, contactAoMat);
+      carafeAo.rotation.x = -Math.PI * 0.5;
+      carafeAo.position.set(-0.09, 0.0066, 0.0);
+      carafeAo.scale.set(0.18, 0.18, 1);
+      trayGrp.add(carafeAo);
+
+      // Smooth 32-segment beveled dark stoneware ceramic espresso cups with matching saucers & Contact-AO (ZERO stark white cylinders!)
+      const saucerPts = [
+        new THREE.Vector2(0.000, 0.006),
+        new THREE.Vector2(0.026, 0.006),
+        new THREE.Vector2(0.032, 0.008),
+        new THREE.Vector2(0.052, 0.015),
+        new THREE.Vector2(0.054, 0.0175),
+        new THREE.Vector2(0.050, 0.0185),
+        new THREE.Vector2(0.029, 0.011),
+        new THREE.Vector2(0.000, 0.010)
+      ];
+      const saucerGeo = trackGeo(new THREE.LatheGeometry(saucerPts, 32));
+      const espressoPts = [
+        new THREE.Vector2(0.000, 0.010),
+        new THREE.Vector2(0.021, 0.010),
+        new THREE.Vector2(0.025, 0.016),
+        new THREE.Vector2(0.031, 0.044),
+        new THREE.Vector2(0.033, 0.064),
+        new THREE.Vector2(0.032, 0.068),
+        new THREE.Vector2(0.029, 0.069),
+        new THREE.Vector2(0.026, 0.066),
+        new THREE.Vector2(0.024, 0.018),
+        new THREE.Vector2(0.000, 0.016)
+      ];
+      const espressoCupGeo = trackGeo(new THREE.LatheGeometry(espressoPts, 32));
+      const espressoHandleGeo = trackGeo(new THREE.TorusGeometry(0.014, 0.0036, 10, 18, Math.PI));
+      const espressoRimGeo = trackGeo(new THREE.TorusGeometry(0.0305, 0.0018, 8, 32));
+      const espressoPoolGeo = trackGeo(new THREE.CircleGeometry(0.0265, 24));
+      const cupTrayOffsets = [
+        [0.055, -0.056, 0.4],
+        [0.145, 0.012, -0.8],
+        [0.048, 0.064, 1.1]
+      ];
+      for (let g = 0; g < cupTrayOffsets.length; g++) {
+        const cx = cupTrayOffsets[g][0];
+        const cz = cupTrayOffsets[g][1];
+        const cRot = cupTrayOffsets[g][2];
+        const sAo = new THREE.Mesh(aoPlaneGeo, contactAoMat);
+        sAo.rotation.x = -Math.PI * 0.5;
+        sAo.position.set(cx, 0.0066, cz);
+        sAo.scale.set(0.145, 0.145, 1);
+        trayGrp.add(sAo);
+
+        const cGrp = new THREE.Group();
+        cGrp.position.set(cx, 0.0, cz);
+        cGrp.rotation.y = cRot;
+        const saucer = new THREE.Mesh(saucerGeo, espressoStonewareMat);
+        saucer.castShadow = true;
+        saucer.receiveShadow = true;
+        cGrp.add(saucer);
+        const cup = new THREE.Mesh(espressoCupGeo, espressoStonewareMat);
+        cup.castShadow = true;
+        cup.receiveShadow = true;
+        cGrp.add(cup);
+        const rim = new THREE.Mesh(espressoRimGeo, espressoRimMat);
+        rim.rotation.x = Math.PI * 0.5;
+        rim.position.y = 0.068;
+        cGrp.add(rim);
+        const hdl = new THREE.Mesh(espressoHandleGeo, espressoStonewareMat);
+        hdl.rotation.z = -Math.PI * 0.5;
+        hdl.position.set(0.031, 0.042, 0.0);
+        cGrp.add(hdl);
+        const crema = new THREE.Mesh(espressoPoolGeo, coffeeDarkMat);
+        crema.rotation.x = -Math.PI * 0.5;
+        crema.position.y = 0.058;
+        cGrp.add(crema);
+        trayGrp.add(cGrp);
       }
 
       // 9. Presentation Plinth + REAL 3D Machined ThermoLock-82 Prototype seated FLUSH onto plinth top!
@@ -1388,53 +1493,133 @@
       bushing.receiveShadow = true;
       scene.add(bushing);
 
-      // 10. Sculpted Executive Pebble-Grain Leather & Chrome Conference Chairs behind the table
+      // 10. Sculpted Curved Dark-Espresso Leather Ergonomic Executive Conference Chairs (ZERO flat gridded planes!)
       const chairLeatherMat = trackMat(new THREE.MeshPhysicalMaterial({
+        color: 0x2c2019,
         map: leatherPbr.map,
         normalMap: leatherPbr.normalMap,
-        normalScale: new THREE.Vector2(0.75, 0.75),
+        normalScale: new THREE.Vector2(0.32, 0.32),
         roughnessMap: leatherPbr.roughnessMap,
         roughness: 1.0,
-        metalness: 0.05,
-        clearcoat: 0.24,
-        clearcoatRoughness: 0.42,
-        envMapIntensity: 0.78
+        metalness: 0.03,
+        clearcoat: 0.14,
+        clearcoatRoughness: 0.52,
+        envMapIntensity: 0.52
       }));
+      const chairShellMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0x1b1512,
+        roughness: 0.44,
+        metalness: 0.18,
+        envMapIntensity: 0.60
+      }));
+      // Sculpted curved ergonomic backrest cross-section (gently wraps shoulders & lumbar!)
+      const backCurveShape = new THREE.Shape();
+      backCurveShape.moveTo(-0.245, 0.035);
+      backCurveShape.quadraticCurveTo(0.0, -0.035, 0.245, 0.035);
+      backCurveShape.quadraticCurveTo(0.268, 0.015, 0.252, -0.022);
+      backCurveShape.quadraticCurveTo(0.0, -0.095, -0.252, -0.022);
+      backCurveShape.quadraticCurveTo(-0.268, 0.015, -0.245, 0.035);
+      const backShellGeo = trackGeo(new THREE.ExtrudeGeometry(backCurveShape, {
+        depth: 0.58,
+        bevelEnabled: true,
+        bevelThickness: 0.024,
+        bevelSize: 0.018,
+        bevelSegments: 4,
+        curveSegments: 18
+      }));
+      backShellGeo.rotateX(-Math.PI * 0.5);
+      const bolsterGeo = trackGeo(new THREE.CylinderGeometry(0.044, 0.044, 0.45, 18));
+      const sideBolsterGeo = trackGeo(new THREE.CylinderGeometry(0.038, 0.042, 0.54, 16));
+      const seatMainGeo = trackGeo(new THREE.CylinderGeometry(0.255, 0.245, 0.082, 24));
+      const armLoopGeo = trackGeo(new THREE.TorusGeometry(0.115, 0.014, 10, 20, Math.PI));
+      const armPadGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.30, 14));
+      const casterGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.022, 12));
+
       for (let i = 0; i < INVESTOR_SEATS.length; i++) {
         const st = INVESTOR_SEATS[i];
         const ch = new THREE.Group();
         ch.position.set(st.x, 0.0, st.z);
         ch.rotation.y = st.rotY;
 
-        // Swivel base + chrome column
-        const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.032, 0.38, 12)), chromeMat);
+        // Polished 5-star aluminum swivel base with dual-wheel casters & pneumatic column
+        const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.032, 0.38, 16)), chromeMat);
         col.position.set(0, 0.21, -0.02);
         ch.add(col);
         for (let k = 0; k < 5; k++) {
           const ang = (k / 5) * Math.PI * 2;
-          const spoke = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.035, 0.022, 0.30)), chromeMat);
-          spoke.position.set(Math.sin(ang) * 0.14, 0.045, -0.02 + Math.cos(ang) * 0.14);
+          const spoke = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.032, 0.020, 0.31)), chromeMat);
+          spoke.position.set(Math.sin(ang) * 0.145, 0.052, -0.02 + Math.cos(ang) * 0.145);
           spoke.rotation.y = ang;
           ch.add(spoke);
+          const caster = new THREE.Mesh(casterGeo, chairShellMat);
+          caster.rotation.z = Math.PI * 0.5;
+          caster.position.set(Math.sin(ang) * 0.285, 0.024, -0.02 + Math.cos(ang) * 0.285);
+          ch.add(caster);
         }
-        // Leather seat cushion & high executive backrest
-        const seat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.50, 0.075, 0.46)), chairLeatherMat);
-        seat.position.set(0, 0.42, 0.04);
+
+        // Contoured rounded leather seat cushion with waterfall front bolster
+        const seat = new THREE.Mesh(seatMainGeo, chairLeatherMat);
+        seat.scale.set(1.02, 1.0, 0.94);
+        seat.position.set(0, 0.425, 0.04);
         seat.castShadow = true;
+        seat.receiveShadow = true;
         ch.add(seat);
-        const back = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.48, 0.64, 0.075)), chairLeatherMat);
-        back.position.set(0, 0.76, -0.18);
-        back.rotation.x = -0.08;
-        back.castShadow = true;
-        ch.add(back);
-        // Chrome armrests
-        for (let sx = -0.25; sx <= 0.26; sx += 0.50) {
-          const arm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.04, 0.035, 0.34)), chairLeatherMat);
-          arm.position.set(sx, 0.62, 0.02);
-          ch.add(arm);
-        }
+        const seatFront = new THREE.Mesh(bolsterGeo, chairLeatherMat);
+        seatFront.rotation.z = Math.PI * 0.5;
+        seatFront.position.set(0, 0.420, 0.245);
+        ch.add(seatFront);
+
+        // Sculpted curved dark-espresso leather ergonomic backrest + padded lumbar/mid/shoulder bolsters + side wings!
+        const backGrp = new THREE.Group();
+        backGrp.position.set(0, 0.46, -0.175);
+        backGrp.rotation.x = -0.10;
+        const backShell = new THREE.Mesh(backShellGeo, chairLeatherMat);
+        backShell.castShadow = true;
+        backShell.receiveShadow = true;
+        backGrp.add(backShell);
+        // Rounded horizontal padded lumbar, mid-back, and curved top headrest bolsters
+        [
+          [0.14, 0.015, 0.96],
+          [0.34, 0.005, 0.98],
+          [0.54, 0.018, 0.92]
+        ].forEach(function (bSpec) {
+          const bol = new THREE.Mesh(bolsterGeo, chairLeatherMat);
+          bol.rotation.z = Math.PI * 0.5;
+          bol.scale.set(0.85, bSpec[2], 0.92);
+          bol.position.set(0, bSpec[0], bSpec[1]);
+          bol.castShadow = true;
+          backGrp.add(bol);
+        });
+        // Padded curved side wing bolsters flanking the shoulders & waist
+        [-0.238, 0.238].forEach(function (wx) {
+          const wing = new THREE.Mesh(sideBolsterGeo, chairLeatherMat);
+          wing.position.set(wx, 0.29, 0.022);
+          wing.rotation.z = wx > 0 ? 0.05 : -0.05;
+          wing.castShadow = true;
+          backGrp.add(wing);
+        });
+        // Brushed chrome spine rib supporting the curved backrest cleanly from the column
+        const spine = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.068, 0.46, 0.024)), chromeMat);
+        spine.position.set(0, 0.22, -0.088);
+        backGrp.add(spine);
+        ch.add(backGrp);
+
+        // Curved chrome loop brackets + rounded dark-espresso leather padded armrests
+        [-0.265, 0.265].forEach(function (sx) {
+          const loop = new THREE.Mesh(armLoopGeo, chromeMat);
+          loop.rotation.y = Math.PI * 0.5;
+          loop.rotation.z = Math.PI * 0.5;
+          loop.position.set(sx, 0.54, 0.03);
+          ch.add(loop);
+          const pad = new THREE.Mesh(armPadGeo, chairLeatherMat);
+          pad.rotation.x = Math.PI * 0.5;
+          pad.scale.set(1.15, 0.72, 1.0);
+          pad.position.set(sx, 0.648, 0.03);
+          pad.castShadow = true;
+          ch.add(pad);
+        });
         scene.add(ch);
-        addContactAo(st.x, 0.016, st.z, 0.96, 0.96);
+        addContactAo(st.x, 0.016, st.z, 1.02, 1.02);
       }
     }
 
@@ -2134,6 +2319,7 @@
       camCurrentLook = new THREE.Vector3().fromArray(BOARDROOM_DEFAULTS.lookAt);
       camTargetPos = camCurrentPos.clone();
       camTargetLook = camCurrentLook.clone();
+      camOverride = null;
       camYawOffset = 0;
       camPitchOffset = 0;
       reactionKind = "neutral";
@@ -2226,6 +2412,7 @@
       clearEvents();
       disposePitchPostProcessing();
       dragging = false;
+      camOverride = null;
 
       clearInvestors();
       if (prototypeAnchor) {
@@ -2302,14 +2489,19 @@
       camCurrentPos.lerp(camTargetPos, Math.min(1, dt * 3.0));
       camCurrentLook.lerp(camTargetLook, Math.min(1, dt * 3.0));
 
-      camera.position.set(
-        camCurrentPos.x + Math.sin(elapsed * 0.35) * 0.015,
-        camCurrentPos.y + Math.cos(elapsed * 0.45) * 0.008,
-        camCurrentPos.z
-      );
-      const lookX = camCurrentLook.x + camYawOffset * 2.2;
-      const lookY = camCurrentLook.y + camPitchOffset * 1.4;
-      camera.lookAt(lookX, lookY, camCurrentLook.z);
+      if (camOverride) {
+        camera.position.set(camOverride.pos[0], camOverride.pos[1], camOverride.pos[2]);
+        camera.lookAt(camOverride.look[0], camOverride.look[1], camOverride.look[2]);
+      } else {
+        camera.position.set(
+          camCurrentPos.x + Math.sin(elapsed * 0.35) * 0.015,
+          camCurrentPos.y + Math.cos(elapsed * 0.45) * 0.008,
+          camCurrentPos.z
+        );
+        const lookX = camCurrentLook.x + camYawOffset * 2.2;
+        const lookY = camCurrentLook.y + camPitchOffset * 1.4;
+        camera.lookAt(lookX, lookY, camCurrentLook.z);
+      }
 
       // Subtle executive glint rotation on the machined ThermoLock-82 prototype on the table
       if (prototypeObj) {
@@ -2404,8 +2596,15 @@
       }
 
       if (pitchLookdev) {
-        // Focus crisply on seated executives & walnut prototype while melting the 18th-floor skyline into subtle 35mm bokeh
-        const targetFocus = isTermSheet ? 2.75 : 3.12;
+        // Focus crisply on seated executives & walnut prototype (or exact camOverride distance for close-up inspection!)
+        let targetFocus = isTermSheet ? 2.75 : 3.12;
+        if (camOverride) {
+          targetFocus = Math.max(0.8, Math.min(6.0, Math.hypot(
+            camOverride.pos[0] - camOverride.look[0],
+            camOverride.pos[1] - camOverride.look[1],
+            camOverride.pos[2] - camOverride.look[2]
+          )));
+        }
         pitchLookdev.setFocus(targetFocus, 1.38);
         pitchLookdev.render(dt, elapsed);
       } else if (pitchComposer) {
@@ -2432,6 +2631,9 @@
       triggerReaction: triggerReaction,
       onCrewGlbReady: onCrewGlbReady,
       onThermolockReady: onThermolockReady,
+      setCamOverride: function (pos, look) {
+        camOverride = (pos && look) ? { pos: pos, look: look } : null;
+      },
       getStats: function () {
         const ld = pitchLookdev ? pitchLookdev.getStatus() : null;
         return {
