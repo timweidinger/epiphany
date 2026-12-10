@@ -3417,9 +3417,14 @@ def build_architecture(mats):
                 fe.material_index = 2
                 for lp in fe.loops:
                     lp[uv_l].uv = (0.5, 0.05)
+    # Each chart is its own top-level node, left to right, so garage_world.js LAYOUT can move them separately
+    chart_mats = [mats["wall_charts"], mats["dark_iron"], mats["masking_tape"]]
+    objs.append(finish_obj("wall_chart_0", ch_bm, chart_mats, smooth_angle=30.0, custom_uv=True))
+    ch_bm = bmesh.new()
+    uv_l = ch_bm.loops.layers.uv.verify()
     # Above/left of phone on back CMU wall: Framed ThermoLock-82 Flow Schematic (+1.48, 2.24, -3.12)
     _add_wall_poster(1.48, 2.24, -3.12, 0.56, 0.42, 0.5, 1.0, frame_mat=1)
-    objs.append(finish_obj("wall_charts", ch_bm, [mats["wall_charts"], mats["dark_iron"], mats["masking_tape"]], smooth_angle=30.0, custom_uv=True))
+    objs.append(finish_obj("wall_chart_1", ch_bm, chart_mats, smooth_angle=30.0, custom_uv=True))
 
     # Subtle weathered motor-oil soak puddles strictly underneath the sedan engine sump & oil pan (ZERO stray dots near front fender!)
     oil_bm = bmesh.new()
@@ -4331,7 +4336,7 @@ def build_workbench_zone(mats):
             "ratchet_wrench",
             target_parent_or_name="_ph_wb_ratchet_wrench",
             target_bbox_size_or_scale=0.66,
-            location=(-0.485, 0.900, -2.445),
+            location=(-0.345, 0.900, -2.445),  # clear of the in-line valve and the dyno hose loop
             rotation_euler=(math.radians(90.0), 0.0, math.radians(-10.0)),
             decimate_ratio=0.18,
             max_tex_res=384,
