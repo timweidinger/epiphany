@@ -824,9 +824,9 @@ body.fpLookFree #interactPrompt {
   transform: translate(-50%, -50%);
   width: 340px;
   padding: 14px 16px 16px;
-  border-radius: 12px;
-  background: var(--panel);
-  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--epi-slate, var(--panel));
+  border: 1px solid var(--epi-line, var(--line));
   backdrop-filter: blur(8px);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
   z-index: 15;
@@ -848,28 +848,32 @@ body.fpPaused #fpLookHint { display: none !important; }
   justify-content: space-between;
   gap: 12px;
   padding: 7px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--epi-line, var(--line));
   font-size: 13px;
-  color: var(--ink-soft);
+  color: var(--epi-ink-soft, var(--ink-soft));
   cursor: pointer;
 }
 #fpSettings .fpRow:first-of-type { border-top: 0; }
-#fpSettings input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--amber); cursor: pointer; }
-#fpSettings input[type="range"] { width: 110px; margin: 0; accent-color: var(--amber); cursor: pointer; }
-#fpSettings .fpVal { min-width: 34px; text-align: right; font: 700 12px/1 var(--font-mono); color: var(--amber-hi); font-variant-numeric: tabular-nums; }
+#fpSettings input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--epi-brass, var(--amber)); cursor: pointer; }
+#fpSettings input[type="range"] { width: 110px; margin: 0; accent-color: var(--epi-brass, var(--amber)); cursor: pointer; }
+#fpSettings .fpVal { min-width: 34px; text-align: right; font: 700 12px/1 var(--font-mono); color: var(--epi-brass-hi, var(--amber-hi)); font-variant-numeric: tabular-nums; }
 #fpSettings .fpSens { display: flex; align-items: center; gap: 8px; }
 #fpSettings .fpKeys { margin: 10px 0 12px; font: 500 11px/1.5 var(--font-mono); color: var(--ink-dim); }
 #fpSettings .fpResume {
   width: 100%;
   padding: 8px 12px;
-  border-radius: 9px;
-  border: 1px solid var(--line-amber);
+  border-radius: 8px;
+  border: 1px solid var(--epi-brass-line, var(--line-amber));
   background: rgba(45, 34, 18, 0.85);
-  color: var(--amber-hi);
+  color: var(--epi-brass-hi, var(--amber-hi));
   font: 600 12px/1 var(--font-mono);
   letter-spacing: 0.04em;
 }
-#fpSettings .fpResume:hover { border-color: var(--amber); color: var(--ink); }
+#fpSettings .fpResume:hover { border-color: var(--epi-brass, var(--amber)); color: var(--epi-ink, var(--ink)); }
+/* Touch players open this panel from the HUD menu: 44 px targets. */
+@media (pointer: coarse) {
+  #fpSettings .fpRow, #fpSettings .fpResume { min-height: 44px; }
+}
 
 /* Title Resume Saved Run Card */
 #resumeRunBanner {
@@ -1559,14 +1563,14 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
 <!-- First-person settings (shown by fp_controls.js through body.fpPaused) -->
 <div id="fpSettings" role="dialog" aria-label="Controls settings">
-  <h2>Paused | Controls</h2>
+  <h2>Paused</h2>
   <label class="fpRow" for="fpSensitivity">Mouse sensitivity
     <span class="fpSens"><input id="fpSensitivity" type="range" min="0.2" max="4" step="0.05"><span class="fpVal" id="fpSensitivityVal">1.00</span></span>
   </label>
   <label class="fpRow" for="fpInvertY">Invert mouse Y <input id="fpInvertY" type="checkbox"></label>
   <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
   <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
-  <div class="fpKeys">WASD Move | Mouse Look | E Use | C Crouch | Esc Pause | Click the garage to resume</div>
+  <div class="fpKeys"><div>WASD to move, mouse to look</div><div>E to use, C to crouch</div><div>Esc to pause, click the garage to resume</div></div>
   <button class="fpResume" id="fpResume" type="button">Resume</button>
 </div>
 
@@ -4677,7 +4681,14 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         if (dynoObj) interactables.push({ id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoObj, also: stationProps("prop_dyno_dial"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
         if (shipObj) interactables.push({ id: "ship", label: "Meridian Auto Shipping Box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
         if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
-        if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, action: function () {
+        // The engine-bay prompt counts only crosshair hits inside the open bay (car frame, nose toward -z): not the
+        // roof, the doors, the raised hood or the bumper.
+        const bayPoint = new THREE.Vector3();
+        const inEngineBay = function (p) {
+          const l = carObj.worldToLocal(bayPoint.copy(p));
+          return l.z > -2.08 && l.z < -1.12 && Math.abs(l.x) < 0.78 && l.y > 0.45 && l.y < 1.0;
+        };
+        if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, acceptHit: inEngineBay, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
         }});
