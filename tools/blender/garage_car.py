@@ -115,9 +115,9 @@ def build_materials():
     m["rubber_2s"] = gw.pbr_material("gw_car_weatherstrip", base=(0.015, 0.015, 0.016), roughness=0.8, double_sided=True)
     m["rubber"] = gw.pbr_material("gw_car_rubber_seal", base=(0.015, 0.015, 0.016), roughness=0.85)
     # Fifteen years of sun: the polycarbonate lenses are hazed and a little yellow, with molded prism flutes
-    m["lens"] = gw.pbr_material("gw_car_headlamp_lens", normal=_rib_normal("gw_car_lens_flutes", 128, 6, 0.55, True),
+    m["lens"] = gw.pbr_material("gw_car_headlamp_lens", normal=_rib_normal("gw_car_lens_flutes", 128, 10, 0.28, True),
                                 base=(0.93, 0.89, 0.74), roughness=0.10, transmission=1.0, ior=1.49)
-    m["amber_lens"] = gw.pbr_material("gw_car_corner_lens", normal=_rib_normal("gw_car_corner_flutes", 128, 10, 0.6, True),
+    m["amber_lens"] = gw.pbr_material("gw_car_corner_lens", normal=_rib_normal("gw_car_corner_flutes", 128, 16, 0.32, True),
                                       base=(1.0, 0.46, 0.06), roughness=0.08, transmission=0.9, ior=1.49)
     m["condenser"] = gw.pbr_material("gw_car_condenser", normal=_rib_normal("gw_car_condenser_fins", 128, 32, 0.9, False),
                                      base=(0.05, 0.05, 0.05), roughness=0.55, metallic=0.6)
@@ -338,8 +338,8 @@ def build_grille(bm, mats, root):
     nd = int((x1 - x0) / 0.045)
     for k in range(1, nd):
         xx = x0 + (x1 - x0) * k / nd
-        gw.bm_box(sl, (xx, (z0 + z1) / 2, front + 0.045), (0.004, z1 - z0 - 0.02, 0.05))
-    gw.bm_box(sl, (0.0, (z0 + z1) / 2, front + 0.045), (x1 - x0 - 0.02, 0.004, 0.05))
+        gw.bm_box(sl, (xx, (z0 + z1) / 2, front + 0.034), (0.004, (z1 - z0) * 0.78, 0.03))
+    gw.bm_box(sl, (0.0, (z0 + z1) / 2, front + 0.034), (x1 - x0 - 0.04, 0.004, 0.03))
     # A bright strip along the top bar
     gw.bm_box(sl, (0.0, z0 + (z1 - z0) * 0.86 + 0.0047, front + 0.010), (x1 - x0 - 0.03, 0.0016, 0.010), mat=1)
     gw.obj_from_bm("car_grille_slats", sl, [mats["trim"], mats["chrome"]], parent=root)

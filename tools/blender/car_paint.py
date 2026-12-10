@@ -236,13 +236,13 @@ def paint_texels(P, N, cov, ts, rng):
     chip_w = (front * np.clip((1.0 - y) / 0.6, 0.2, 1) + 0.5 * lip + rocker) * cov
     chips = np.zeros_like(x)
     primer = np.zeros_like(x)
-    for cy, cx in _pick(chip_w, 320, rng):
+    for cy, cx in _pick(chip_w, 220, rng):
         r_m = float(np.clip(rng.lognormal(math.log(0.0008), 0.5), 0.0003, 0.004))
         win, c = _stamp(chips, cy, cx, r_m / ts[cy, cx], rng, 0.35)
         if r_m > 0.0018:
             _stamp(primer, cy, cx, 0.55 * r_m / ts[cy, cx], rng, 0.4)
-    chip_col = np.array([0.22, 0.22, 0.21], np.float32)  # gray primer
-    metal_col = np.array([0.34, 0.34, 0.34], np.float32)  # bare steel in the bigger ones
+    chip_col = np.array([0.13, 0.13, 0.125], np.float32)  # gray primer
+    metal_col = np.array([0.22, 0.22, 0.22], np.float32)  # bare steel in the bigger ones
     col = col * (1 - chips[..., None]) + chip_col * chips[..., None]
     col = col * (1 - primer[..., None]) + metal_col * primer[..., None]
     rough = rough * (1 - chips) + 0.62 * chips
