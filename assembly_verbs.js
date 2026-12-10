@@ -317,8 +317,10 @@
       return p ? (p.knob ? p.knob.id : p.h.id) : null;
     }
 
+    // World center of a part, wherever it hangs (a tray part sits in the bench group, which can be moved).
     function centroidWorld(h, out) {
-      return out.copy(h.centroid).applyQuaternion(h.object.quaternion).add(h.object.position);
+      h.object.updateMatrixWorld(true);
+      return out.copy(h.centroid).applyMatrix4(h.object.matrixWorld);
     }
 
     function grab(h) {

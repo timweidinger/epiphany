@@ -5843,16 +5843,38 @@ window.EPI_BOOT = (function () {
         if (dynoObj) interactables.push({ id: "dyno", label: "Dyno rig", mesh: dynoObj, also: stationProps("prop_dyno_gauge"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
         if (shipObj) interactables.push({ id: "ship", label: "Shipping box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
         if (phoneObj) interactables.push({ id: "phone", label: "Wall phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
-        // The engine-bay prompt counts only crosshair hits inside the open bay (car frame, nose toward -z): not the
-        // roof, the doors, the raised hood or the bumper.
-        // The bay volume itself also counts, so looking into a gap between engine parts still finds the bay.
+        // The engine-bay prompt counts crosshair hits on the bay's own parts (meshes under car_engine_bay in the
+        // detailed car) and anywhere inside the bay volume, which also counts on its own so looking into a gap
+        // between parts still finds the bay; not the roof, the doors, the raised hood or the bumper. The volume
+        // comes from the car's bay landmarks (core support, cowl, strut towers) in the car's frame, nose toward -z;
+        // the box below is what they give, for the plain car that has none.
         const bayPoint = new THREE.Vector3();
-        const engineBay = { object: carObj, box: new THREE.Box3(new THREE.Vector3(-0.78, 0.45, -2.08), new THREE.Vector3(0.78, 1.0, -1.12)) };
-        const inEngineBay = function (p) { return engineBay.box.containsPoint(carObj.worldToLocal(bayPoint.copy(p))); };
-        if (carObj && !act1Enabled) interactables.push({ id: "sedan", label: "Engine bay", mesh: carObj, acceptHit: inEngineBay, hitBox: engineBay, action: function () {
+        const sedan = { id: "sedan", label: "Engine bay", mesh: carObj, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
-        }});
+        }};
+        const bayBox = new THREE.Box3(new THREE.Vector3(-0.78, 0.45, -2.08), new THREE.Vector3(0.78, 1.0, -1.12));
+        let bayBoxCar = null;
+        const engineBay = {
+          get object() { return sedan.mesh; },
+          get box() {
+            if (bayBoxCar === sedan.mesh) return bayBox;
+            bayBoxCar = sedan.mesh;
+            const at = function (name) { const o = sedan.mesh.getObjectByName("car_bay_" + name); return o ? o.position : null; };
+            const core = at("core_support"), cowl = at("cowl"), left = at("strut_tower_l"), right = at("strut_tower_r");
+            if (core && cowl && left && right) {
+              bayBox.min.set(left.x - 0.215, Math.min(core.y, cowl.y, left.y, right.y) - 0.25, core.z - 0.13);
+              bayBox.max.set(right.x + 0.215, Math.max(core.y, cowl.y, left.y, right.y) + 0.12, cowl.z - 0.14);
+            }
+            return bayBox;
+          }
+        };
+        sedan.hitBox = engineBay;
+        sedan.acceptHit = function (p, mesh) {
+          for (let o = mesh; o && o !== sedan.mesh; o = o.parent) if (o.name === "car_engine_bay") return true;
+          return engineBay.box.containsPoint(sedan.mesh.worldToLocal(bayPoint.copy(p)));
+        };
+        if (carObj && !act1Enabled) interactables.push(sedan);
         if (doorObj) interactables.push({ id: "house_door", label: "Go inside and sleep", mesh: doorObj, action: function () { triggerSleep(); } });
         // Before the static merge below, so the replaced garage.glb nodes are still findable by name
         if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
@@ -6729,18 +6751,32 @@ window.EPI_BOOT = (function () {
   // Close looks at the car (fp_controls.js CAR_SPOTS) for story beats. The player can look around from each one;
   // a movement key, C, E or Esc stands them back up. A spot the car's placement has pushed into a wall or another
   // object is refused (returns false) rather than shown from inside it.
+  // Eases into a close look at world points eye and look, unless the eye is inside a wall or an object (ignore
+  // names a footprint that does not count, such as the car the spot belongs to). Returns whether it went in.
+  function enterSpot(eye, look, opts, ignore) {
+    if (cameraMode !== "fp") return false;
+    if (!window.EPIPHANY_FP.spotIsClear(FP.nav, eye.x, eye.y, eye.z, ignore || null)) {
+      console.warn("Close-up spot at " + eye.toArray().map(function (v) { return v.toFixed(2); }).join(", ") + " is blocked; staying in the standing view.");
+      return false;
+    }
+    FP.enterFocus(eye, look, opts || {});
+    return true;
+  }
+
   function enterCarSpot(name) {
     const spot = window.EPIPHANY_FP.CAR_SPOTS[name], sedan = interactables.find(function (t) { return t.id === "sedan"; });
-    if (!spot || !sedan || cameraMode !== "fp") return false;
+    if (!spot || !sedan) return false;
     sedan.mesh.updateMatrixWorld();
     const eye = sedan.mesh.localToWorld(new THREE.Vector3().fromArray(spot.eye));
     const look = sedan.mesh.localToWorld(new THREE.Vector3().fromArray(spot.look));
-    if (!window.EPIPHANY_FP.spotIsClear(FP.nav, eye.x, eye.y, eye.z, "prop_car")) {
-      console.warn("Car spot " + name + " is blocked at its current placement; staying in the standing view.");
-      return false;
-    }
-    FP.enterFocus(eye, look, { lookAround: spot.lookAround });
-    return true;
+    return enterSpot(eye, look, { lookAround: spot.lookAround }, "prop_car");
+  }
+
+  function enterGarageSpot(name) {
+    const spot = window.EPIPHANY_FP.GARAGE_SPOTS[name], GW = window.EPIPHANY_GARAGE_WORLD;
+    if (!spot) return false;
+    const at = function (p) { return new THREE.Vector3().fromArray(spot.moveWith && GW ? GW.movePoint(spot.moveWith, p) : p); };
+    return enterSpot(at(spot.eye), at(spot.look), { lookAround: spot.lookAround });
   }
 
   let dragging = false;
@@ -8093,26 +8129,28 @@ window.EPI_BOOT = (function () {
           benchShopArea.lookAt(-0.65 + bx, 0.90, -2.25);
           lights.push(benchShopArea);
 
-          // Overhead fluorescent shop tubes illuminating car bay, open-hood engine bay & shelves
+          // Overhead fluorescent shop tubes illuminating car bay, open-hood engine bay & shelves. Aimed at the sedan
+          // at x -1.65: cowl (z -1.0), engine bay center (z -1.5) and engine front (z -1.6); hood hinged at the cowl.
           const carBayStrip = new TPT.ShapedAreaLight(0xfff1d8, 56.0, 1.55, 0.36);
           carBayStrip.position.set(-0.82, 2.48, -1.78);
-          carBayStrip.lookAt(-1.95, 0.88, -0.82);
+          carBayStrip.lookAt(-1.65, 0.85, -1.00);
           lights.push(carBayStrip);
 
           const centerBayStrip = new TPT.ShapedAreaLight(0xffebd0, 38.0, 1.40, 0.34);
           centerBayStrip.position.set(-0.14, 2.46, -0.58);
-          centerBayStrip.lookAt(-2.05, 0.92, -1.24);
+          centerBayStrip.lookAt(-1.65, 0.80, -1.50);
           lights.push(centerBayStrip);
 
-          // Calibrated soft overhead fluorescent indirect bounce fill lifting open hood underside bracing, valve cover, alternator & front grille!
-          const hoodUnderBounceArea = new TPT.ShapedAreaLight(0xf4efe6, 11.5, 1.25, 0.78);
-          hoodUnderBounceArea.position.set(-1.14, 1.04, -1.82);
-          hoodUnderBounceArea.lookAt(-1.54, 1.38, -0.73);
+          // Bounce fill for the raised hood's underside, which the overhead strips cannot reach. It sits above the
+          // radiator support and faces back and up, so from the front of the car only its unlit back is in view.
+          const hoodUnderBounceArea = new TPT.ShapedAreaLight(0xf4efe6, 11.5, 0.9, 0.4);
+          hoodUnderBounceArea.position.set(-1.65, 1.0, -1.92);
+          hoodUnderBounceArea.lookAt(-1.65, 1.45, -1.0);
           lights.push(hoodUnderBounceArea);
 
           const engineFrontFill = new TPT.ShapedAreaLight(0xfff4e4, 21.0, 1.35, 0.36);
           engineFrontFill.position.set(-0.98, 2.26, -2.02);
-          engineFrontFill.lookAt(-1.34, 0.72, -1.26);
+          engineFrontFill.lookAt(-1.50, 0.72, -1.60);
           lights.push(engineFrontFill);
 
           const windowPortal = new TPT.ShapedAreaLight(0x8eaed8, 3.0, 1.25, 0.95);
@@ -9409,6 +9447,8 @@ window.EPI_BOOT = (function () {
     setCameraMode: setCameraMode,
     fp: FP,
     enterCarSpot: enterCarSpot,
+    enterGarageSpot: enterGarageSpot,
+    enterSpot: enterSpot,
     // Live camera and scene, for proof scripts that check what the view could clip into.
     getView: function () { return { camera: camera, scene: scene }; },
     // Places the player on the floor at (x, z); y is ignored (eye height comes from the controller).

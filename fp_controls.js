@@ -43,8 +43,17 @@
   // Close looks at the car for story beats, in the car node's own frame (nose toward -z), so they follow the car.
   // eye and look are local meters; lookAround is how far the player may look away from look, in radians.
   const CAR_SPOTS = {
-    under_car: { eye: [1.2, 0.12, -0.2], look: [0, 0.1, -0.2], lookAround: 0.7 },   // lying beside the right sill
-    engine_bay: { eye: [0.75, 1.30, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 } // leaning over the right fender
+    under_car: { eye: [1.2, 0.12, -0.2], look: [0, 0.1, -0.2], lookAround: 0.7 },          // lying beside the right sill
+    engine_bay: { eye: [0.75, 1.30, -1.35], look: [-0.43, 0.75, -1.58], lookAround: 0.6 }, // over the right fender, at the valve
+    reservoir: { eye: [0.98, 1.1, -1.75], look: [0.53, 0.71, -1.78], lookAround: 0.5 },    // stooped at the right fender
+    under_car_front: { eye: [-0.55, 0.3, -2.7], look: [-0.5, 0.1, -1.66], lookAround: 0.6 } // kneeling at the nose, at the leak
+  };
+
+  // Close looks at the rest of the garage in garage.glb's authored world meters; moveWith names the node whose
+  // layout move (garage_world.js) carries the spot along.
+  const GARAGE_SPOTS = {
+    vise: { moveWith: "bench_vise", eye: [-0.62, 1.42, -1.74], look: [-1.0, 1.02, -2.16], lookAround: 0.5 },
+    garage_door: { eye: [0.5, 1.5, 1.75], look: [0.5, 1.0, 3.08], lookAround: 0.6 }
   };
 
   // Turns angle a by d toward or past a soft limit: moving outward slows smoothly as a nears lim and never reaches
@@ -341,9 +350,10 @@
   // nearest of hitDistance (a prebuilt proxy, used when the prop's meshes were merged into the static shell) and
   // the meshes under mesh and live. The usable target is the nearest one within reach that nothing else hides.
   // Small targets may set cone (radians): they also count when the crosshair passes that close to their center.
-  // A target may set acceptHit(worldPoint): only crosshair hits on its meshes that it accepts count (a region of a
-  // large object, such as the car's open engine bay). hitBox { object, box: Box3 in object's local frame } also makes
-  // the crosshair count when it enters that volume with nothing in front of it (looking into a gap in the bay).
+  // A target may set acceptHit(worldPoint, mesh): only crosshair hits on its meshes that it accepts count (a region of
+  // a large object, such as the car's open engine bay); mesh is null for a hit on a prebuilt proxy. hitBox { object,
+  // box: Box3 in object's local frame } also makes the crosshair count when it enters that volume with nothing in
+  // front of it (looking into a gap in the bay).
   function createTargeting(THREE, cfg) {
     const ray = new THREE.Ray(), localRay = new THREE.Ray(), inverse = new THREE.Matrix4();
     const sphere = new THREE.Sphere(), point = new THREE.Vector3(), toCenter = new THREE.Vector3(), boxRay = new THREE.Ray();
@@ -377,7 +387,7 @@
         const hit = geo.boundsTree.raycastFirst(localRay, side);
         if (!hit) return;
         point.copy(hit.point).applyMatrix4(mesh.matrixWorld);
-        if (acceptHit && !acceptHit(point)) return;
+        if (acceptHit && !acceptHit(point, mesh)) return;
         const d = point.distanceTo(ray.origin);
         if (d < bestDistance) bestDistance = d;
         return;
@@ -388,7 +398,7 @@
       raycaster.far = bestDistance;
       mesh.raycast(raycaster, hits);
       for (let i = 0; i < hits.length; i++) {
-        if (acceptHit && !acceptHit(hits[i].point)) continue;
+        if (acceptHit && !acceptHit(hits[i].point, mesh)) continue;
         if (hits[i].distance < bestDistance) bestDistance = hits[i].distance;
       }
     }
@@ -413,7 +423,7 @@
         const d = t.hitDistance(raycaster);
         // The prebuilt proxy reports only its first hit: a region filter checks that point, and the target's own
         // meshes (visited below) still find hits behind it.
-        if (d < bestDistance && (!t.acceptHit || t.acceptHit(ray.at(d, point)))) bestDistance = d;
+        if (d < bestDistance && (!t.acceptHit || t.acceptHit(ray.at(d, point), null))) bestDistance = d;
       }
       if (t.hitBox) {
         const o = t.hitBox.object;
@@ -980,6 +990,7 @@
   return {
     TUNING: TUNING,
     CAR_SPOTS: CAR_SPOTS,
+    GARAGE_SPOTS: GARAGE_SPOTS,
     spotIsClear: spotIsClear,
     doorBlocker: doorBlocker,
     roomCollision: roomCollision,
