@@ -5733,7 +5733,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   let shipPackAnim = false; // true only while the lid closes right after the player packs the box
   // The lid in garage.glb is modeled open and cannot fold flat, so the sealed box uses a lid built here:
   // a slab hinged on the rear rim with the tape strip on top. The GLB lid shows only while the box is open.
-  let shipPackAnimStartMs = 0;
+  let shipPackAnimStartSec = 0; // GameTime seconds, so a pause holds the lid mid-motion
   const GLB_LID_OPEN = -1.45;
   const SEALED_LID_OPEN = -1.75;
   function isShownInScene(obj) {
@@ -5769,7 +5769,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     } else {
       // Mid-close: pose the lid where the close animation has it. Without this the sealed lid is drawn shut
       // for the first frame after packing, then jumps open and closes again.
-      const lidT = Math.min(1, (performance.now() - shipPackAnimStartMs) / 800);
+      const lidT = Math.min(1, (GameTime.now() - shipPackAnimStartSec) / 0.8);
       const lidK = lidT * lidT * (3 - 2 * lidT);
       shipLidPivot.rotation.x = -1.65 * (1 - lidK);
       sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
@@ -6352,7 +6352,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (!res.ok) return;
     state = res.state;
     shipPackAnim = true;
-    shipPackAnimStartMs = performance.now();
+    shipPackAnimStartSec = GameTime.now();
     AudioMgr.playSfx("sfx_box_pack");
     AudioMgr.playVoice("v_ship", "Narrator", "Pack the prototype in foam, seal the box, and ship it overnight to Meridian Auto in Detroit. Then get some sleep. Tomorrow changes everything.");
     saveState();
@@ -7844,8 +7844,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     // 6. Shipping box lid smooth close + Second-Order Damped Spring-Mass Bourdon Gauge Needle + Glycol Convection Bubbles!
     if (shipPackAnim) {
       garageShadowsMoving = true;
-      // Presentation only: the lid folds shut over 0.8 s of real time, whatever the frame rate.
-      const lidT = Math.min(1, (nowMs - shipPackAnimStartMs) / 800);
+      // Presentation only: the lid folds shut over 0.8 s of game time (the loop dt), so a pause freezes it.
+      const lidT = Math.min(1, (GameTime.now() - shipPackAnimStartSec) / 0.8);
       const lidK = lidT * lidT * (3 - 2 * lidT);
       shipLidPivot.rotation.x = -1.65 * (1 - lidK);
       sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);

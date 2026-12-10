@@ -179,43 +179,56 @@
     return out;
   }
 
+  // The discovery story's current hand step, if it is the thing to do now: the first undone, non-optional step
+  // in the story table whose afterStage (a prototype stage it waits for) has been reached. Null when the sim's
+  // own next action (assemble, test, pack, sleep, answer) comes first.
+  function getStoryStep(state) {
+    const story = root.EPIPHANY_ACT1_STORY;
+    if (!story || !state.act1 || !Array.isArray(story.STEPS)) return null;
+    const done = state.act1.done || {};
+    const st = story.STEPS.find(function (x) { return !done[x.id] && !x.optional; });
+    if (!st) return null;
+    if (st.afterStage && PROTOTYPE_STAGES.indexOf(getPrototypeStage(state)) < PROTOTYPE_STAGES.indexOf(st.afterStage)) return null;
+    return st;
+  }
+
+  // The current task. text: the full objective; action: what it opens; word: one always-visible verb for it.
   function getObjective(state) {
     const SIM = getSim();
     const stage = getPrototypeStage(state);
     const p = state.phase;
     if (p === "manufacturing") {
       const c = state.activeContract;
-      if (!c) return { text: "Sign your next OEM contract, hire staff, or expand to Stage 2 in Factory [Tab].", action: "console" };
+      if (!c) return { text: "Sign your next OEM contract, hire staff, or expand to Stage 2 in Factory [Tab].", action: "console", word: "Sell" };
       const d = getDeadlines(state)[0];
-      return { text: "Build and ship " + c.shipped + "/" + c.qty + " units for " + c.customer + ". " + d.text + " (Open Factory [Tab].)", action: "console" };
+      return { text: "Build and ship " + c.shipped + "/" + c.qty + " units for " + c.customer + ". " + d.text + " (Open Factory [Tab].)", action: "console", word: "Ship" };
     }
     if (p === "act1_complete") {
-      return { text: "Act 1 complete: Meridian Auto signed the 12-unit pilot order. The garage is yours to keep tinkering in.", action: "ending" };
-    }
-    if (p === "discovery") {
-      const story = root.EPIPHANY_ACT1_STORY;
-      return { text: story && state.act1 ? story.getObjective(state.act1) : "", action: "story" };
+      return { text: "Act 1 complete: Meridian Auto signed the 12-unit pilot order. The garage is yours to keep tinkering in.", action: "ending", word: "Done" };
     }
     if (p === "awaiting_call") {
-      return { text: "The prototype is with Meridian Auto. Wait for their call.", action: "sleep" };
+      return { text: "The prototype is with Meridian Auto. Wait for their call.", action: "sleep", word: "Wait" };
     }
     if (p === "morning_ringing" || p === "phone_call") {
-      return { text: "The cream wall phone is ringing! Answer the call from Meridian Auto (Detroit).", action: "phone" };
+      return { text: "The cream wall phone is ringing! Answer the call from Meridian Auto (Detroit).", action: "phone", word: "Answer" };
     }
+    const storyStep = getStoryStep(state);
+    if (storyStep) return { text: storyStep.objective || "", action: "story", word: storyStep.word || null };
+    if (p === "discovery") return { text: "", action: "story", word: null };
     if (stage === "packed" && state.act1) {
-      return { text: "The box is packed for Meridian. Get some sleep.", action: "sleep" };
+      return { text: "The box is packed for Meridian. Get some sleep.", action: "sleep", word: "Sleep" };
     }
     if (stage === "packed") {
-      return { text: "Box taped and labeled. Walk to the East house door and sleep: the courier collects it overnight.", action: "sleep" };
+      return { text: "Box taped and labeled. Walk to the East house door and sleep: the courier collects it overnight.", action: "sleep", word: "Sleep" };
     }
     if (stage === "tested") {
-      return { text: "Eureka! Pack ThermoLock-82 into the shipping box for Meridian Auto (Detroit).", action: "ship" };
+      return { text: "Eureka! Pack ThermoLock-82 into the shipping box for Meridian Auto (Detroit).", action: "ship", word: "Pack" };
     }
     if (stage === "assembled" || stage === "on_dyno") {
-      return { text: "Mount ThermoLock-82 on the benchtop coolant dyno and run the thermal cycle.", action: "dyno" };
+      return { text: "Mount ThermoLock-82 on the benchtop coolant dyno and run the thermal cycle.", action: "dyno", word: "Test" };
     }
-    if (p === "title") return { text: "Explore your garage or step up to the oak workbench.", action: "workbench" };
-    return { text: "Hand-assemble ThermoLock-82 on the workbench (" + state.installedParts.length + "/" + SIM.BOM_PARTS.length + " parts).", action: "workbench" };
+    if (p === "title") return { text: "Explore your garage or step up to the oak workbench.", action: "workbench", word: "Assemble" };
+    return { text: "Hand-assemble ThermoLock-82 on the workbench (" + state.installedParts.length + "/" + SIM.BOM_PARTS.length + " parts).", action: "workbench", word: "Assemble" };
   }
 
   function getProgress(state) {
@@ -425,6 +438,7 @@
     getDeadlines: getDeadlines,
     getInTransit: getInTransit,
     getObjective: getObjective,
+    getStoryStep: getStoryStep,
     getProgress: getProgress,
     getHudModel: getHudModel,
     getRecap: getRecap,
