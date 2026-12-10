@@ -9,6 +9,8 @@ angles in degrees, measured on the asset's own joints, so they do not depend on 
 - fingers: (MCP, PIP, DIP) flexion of index, middle, ring and pinky; 0 is a straight joint.
 - spread: angle of a finger away from the middle finger in the palm plane.
 - cup: how far the ring and pinky metacarpals roll toward the palm.
+- Grip angles come from a contact fit against the prop at its real size: every contact pad within
+  about 2 mm of the surface, nothing more than 0.3 mm inside it.
 - thumb: changes from the bind pose. abd tips the thumb out of the palm plane toward the palm side,
   opp swings it across the palm toward the pinky, mcp and ip curl its two outer joints.
 
@@ -42,36 +44,50 @@ POSES = {
     "relaxed": {"fingers": {"index": (26, 34, 10), "middle": (32, 40, 12), "ring": (38, 45, 14), "pinky": (44, 48, 15)},
                 "spread": {"index": 6, "ring": 4, "pinky": 10}, "cup": 5,
                 "thumb": {"abd": 12, "opp": 6, "roll": 12, "mcp": 10, "ip": 12}},
-    # Power grip on a 26 mm handle (torque wrench, ratchet, nut driver, hacksaw, flashlight, jug handle).
-    # The handle runs diagonally from the index base to the heel of the hand; the thumb wraps over it.
-    "handle": {"fingers": {"index": (55, 85, 40), "middle": (62, 90, 45), "ring": (68, 92, 45), "pinky": (75, 90, 42)},
-               "spread": {"index": 2, "ring": 3, "pinky": 6}, "cup": 10,
-               "thumb": {"abd": 15, "opp": 45, "roll": 0, "mcp": 15, "ip": 30},
-               "socket": {"at": (0.026, -0.012, 0.0), "axis": (0.0, 0.34, 0.94)}, "radius": 0.013},
-    # Wrap on a 66 mm body (the valve housing, dye bottle, handset), thumb on the far side.
-    "cylinder": {"fingers": {"index": (35, 60, 30), "middle": (38, 62, 32), "ring": (42, 62, 32), "pinky": (48, 60, 30)},
-                 "spread": {"index": 3, "ring": 3, "pinky": 7}, "cup": 8,
-                 "thumb": {"abd": 55, "opp": 20, "roll": 0, "mcp": 10, "ip": 15},
-                 "socket": {"at": (0.046, 0.005, 0.0), "axis": (0.0, 0.15, 0.99)}, "radius": 0.033},
-    # Thumb and index pads meet on a small part (bolt, O-ring edge, pin, fitting); pads 19 mm apart.
-    "pinch": {"fingers": {"index": (62, 70, 20), "middle": (55, 70, 30), "ring": (65, 80, 38), "pinky": (72, 82, 38)},
-              "spread": {"index": 2, "ring": 3, "pinky": 7}, "cup": 6,
-              "thumb": {"abd": 30, "opp": 40, "roll": 0, "mcp": 10, "ip": 15},
-              "socket": {"at_pads": True, "axis": (0.0, 1.0, 0.0)}},
-    # Tripod on a 7 mm pencil or marker: thumb and index pads on the pencil, which lies back through the
-    # web of the thumb.
-    "pen": {"fingers": {"index": (45, 48, 22), "middle": (55, 62, 28), "ring": (68, 80, 38), "pinky": (75, 82, 38)},
-            "spread": {"index": 0, "ring": 3, "pinky": 7}, "cup": 8,
-            "thumb": {"abd": 10, "opp": 35, "roll": 0, "mcp": 5, "ip": -5},
-            "socket": {"at_pads": True, "axis": (-0.30, -0.70, 0.65)}},
-    # Open palm pressing on a surface; the thumb lies in the palm plane.
-    "flat": {"fingers": {"index": (4, 6, 2), "middle": (4, 6, 2), "ring": (5, 7, 3), "pinky": (6, 8, 3)},
-             "spread": {"index": 8, "ring": 5, "pinky": 12}, "cup": 0,
-             "thumb": {"abd": -30, "opp": -5, "roll": 0, "mcp": 5, "ip": 5},
-             "socket": {"at": (0.012, -0.03, 0.0), "axis": (0.0, 0.0, 1.0)}},
+    # Power grip on a 26 mm handle (torque wrench, nut driver, hacksaw grip, UV flashlight, jug handle). The handle
+    # runs diagonally from the index base to the heel of the hand; the thumb wraps over it.
+    "handle": {"fingers": {"index": (40, 57, 51), "middle": (42, 122, 47), "ring": (54, 105, 51), "pinky": (77, 90, 74)},
+        "spread": {"index": 2, "ring": 3, "pinky": 6}, "cup": 10,
+        "thumb": {"abd": 23, "opp": 59, "roll": 0, "mcp": 7, "ip": 22},
+        "socket": {"at": (0.03329, -0.012, 0.0), "axis": (0.0, 0.34, 0.94)}, "radius": 0.013},
+    # Wrap on the 66 mm ThermoLock housing (also the 60 mm stock valve), thumb on the far side.
+    "cylinder": {"fingers": {"index": (13, 45, 30), "middle": (35, 41, 24), "ring": (26, 55, 17), "pinky": (46, 56, 33)},
+        "spread": {"index": 3, "ring": 3, "pinky": 7}, "cup": 8,
+        "thumb": {"abd": 54, "opp": 15, "roll": 0, "mcp": 10, "ip": 1},
+        "socket": {"at": (0.0528, 0.005, 0.0), "axis": (0.0, 0.15, 0.99)}, "radius": 0.033},
+    # Wrap on a 48 mm body (UV dye bottle).
+    "bottle": {"fingers": {"index": (16, 51, 30), "middle": (36, 52, 24), "ring": (40, 40, 16), "pinky": (18, 94, 33)},
+        "spread": {"index": 3, "ring": 3, "pinky": 7}, "cup": 8,
+        "thumb": {"abd": 43, "opp": 6, "roll": 0, "mcp": 10, "ip": 21},
+        "socket": {"at": (0.04357, 0.005, 0.0), "axis": (0.0, 0.15, 0.99)}, "radius": 0.024},
+    # Thumb and index pads on a small part (M6 bolt, pin, O-ring edge, fitting).
+    "pinch": {"fingers": {"index": (81, 62, 20), "middle": (55, 70, 30), "ring": (65, 80, 38), "pinky": (72, 82, 38)},
+        "spread": {"index": 2, "ring": 3, "pinky": 7}, "cup": 6,
+        "thumb": {"abd": 38, "opp": 47, "roll": 0, "mcp": 10, "ip": 15},
+        "socket": {"at": (0.05292, -0.01406, 0.00899), "axis": (0.0, 1.0, 0.0)}, "radius": 0.005},
+    # Tripod on a 7 mm pencil: thumb, index and the side of the middle finger.
+    "pen": {"fingers": {"index": (31, 43, 36), "middle": (55, 38, 28), "ring": (68, 80, 38), "pinky": (75, 82, 38)},
+        "spread": {"index": 0, "ring": 3, "pinky": 7}, "cup": 8,
+        "thumb": {"abd": 15, "opp": 35, "roll": 0, "mcp": 20, "ip": -11},
+        "socket": {"at": (0.05292, 0.00672, 0.01553), "axis": (-0.3, -0.7, 0.65)}, "radius": 0.0035},
+    # Open palm and finger pads on a surface.
+    "flat": {"fingers": {"index": (12, 6, 10), "middle": (12, 22, 8), "ring": (14, 26, 6), "pinky": (14, 14, 3)},
+        "spread": {"index": 8, "ring": 5, "pinky": 12}, "cup": 0,
+        "thumb": {"abd": -23, "opp": -5, "roll": 0, "mcp": -11, "ip": 2},
+        "socket": {"at": (0.02958, -0.03, 0.0), "axis": (0.0, 0.0, 1.0)}},
 }
 # Two-handed holds during assembly: one hand holds the housing, the other fits the part.
 COMBOS = {"two_hand": {"l": "cylinder", "r": "pinch"}}
+
+# First-person arm model. Positions are meters in the player's yaw frame: eye at the origin, +x right, +y up,
+# -z forward, not pitched with the look. The right arm is given; mirror x for the left. The elbow comes from
+# two-bone IK (pole down and out); the forearm aims from the elbow at the wrist, its roll is chosen to leave
+# the smallest wrist bend, and the rest is bent at the wrist bone within these limits (degrees).
+ARM = {"shoulder_r": (0.19, -0.24, 0.06), "upper": 0.30, "forearm": 0.27, "pole_r": (0.45, -1.0, 0.15),
+       "wrist_limits": {"flex": 40, "deviation": 15, "twist": 5}, "near_min": 0.05}
+# Default hold per grip, as used for the review renders: where the held part's socket sits, its axis (the part
+# may tilt up to tilt_max degrees to spare the wrist) and the look pitch the shot assumes.
+HOLDS = {"handle": {"pos": [0.05, -0.51, -0.33], "axis": [-0.85, 0.0, -0.5], "look_pitch": -40, "tilt_max": 15}, "cylinder": {"pos": [0.05, -0.256, -0.26], "axis": [0.0, 1.0, 0.0], "look_pitch": -35, "tilt_max": 30}, "bottle": {"pos": [0.05, -0.223, -0.287], "axis": [0.12, 1.0, 0.08], "look_pitch": -30, "tilt_max": 30}, "pinch": {"pos": [0.03, -0.16, -0.293], "axis": [-0.4, 0.15, -1.0], "look_pitch": -20, "tilt_max": 20}, "pen": {"pos": [0.075, -0.491, -0.376], "axis": [0.3, 0.8, 0.52], "look_pitch": -45, "tilt_max": 0}, "flat": {"pos": [0.08, -0.55, -0.42], "axis": [0.0, -1.0, 0.0], "look_pitch": -45, "tilt_max": 0}, "two_hand": {"l": {"pos": [-0.06, -0.267, -0.262], "axis": [0.0, 1.0, 0.0], "tilt_max": 30}, "r": {"pos": [0.06, -0.223, -0.287], "axis": [-1.0, -0.1, -0.35], "tilt_max": 20}, "look_pitch": -30}}
 
 # Blender (Z up) to glTF (Y up).
 C = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
@@ -211,11 +227,8 @@ class Hand:
     def socket(self, p):
         """Socket position and axes (armature space) on the posed hand."""
         s = p["socket"]
-        if s.get("at_pads"):
-            pos = (self.pad("finger1_3") + self.pad("finger2_3")) * 0.5
-        else:
-            a = s["at"]
-            pos = self.MID + self.N * a[0] + self.ALONG * a[1] + self.LAT * a[2]
+        a = s["at"]
+        pos = self.MID + self.N * a[0] + self.ALONG * a[1] + self.LAT * a[2]
         ax = s["axis"]
         x = (self.N * ax[0] + self.ALONG * ax[1] + self.LAT * ax[2]).normalized()
         z = (self.N - x * self.N.dot(x)).normalized()
@@ -263,7 +276,7 @@ def main():
     arm, body = load()
     hands = {s: Hand(arm, body, s) for s in ("l", "r")}
     data = {"source": "assets/fp_hands.glb", "convention": __doc__.strip().split("\n\n")[-1].replace("\n", " "),
-            "poses": {}, "combos": COMBOS}
+            "poses": {}, "combos": COMBOS, "arm": ARM, "holds": HOLDS}
     for name, p in POSES.items():
         entry = {}
         for s, h in hands.items():
