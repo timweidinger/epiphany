@@ -8071,10 +8071,11 @@ window.EPI_BOOT = (function () {
           centerBayStrip.lookAt(-1.65, 0.80, -1.50);
           lights.push(centerBayStrip);
 
-          // Calibrated soft overhead fluorescent indirect bounce fill lifting open hood underside bracing, valve cover, alternator & front grille!
-          const hoodUnderBounceArea = new TPT.ShapedAreaLight(0xf4efe6, 11.5, 1.25, 0.78);
-          hoodUnderBounceArea.position.set(-0.84, 1.04, -1.82);
-          hoodUnderBounceArea.lookAt(-1.65, 1.30, -1.35);
+          // Bounce fill for the raised hood's underside, which the overhead strips cannot reach. It sits above the
+          // radiator support and faces back and up, so from the front of the car only its unlit back is in view.
+          const hoodUnderBounceArea = new TPT.ShapedAreaLight(0xf4efe6, 11.5, 0.9, 0.4);
+          hoodUnderBounceArea.position.set(-1.65, 1.0, -1.92);
+          hoodUnderBounceArea.lookAt(-1.65, 1.45, -1.0);
           lights.push(hoodUnderBounceArea);
 
           const engineFrontFill = new TPT.ShapedAreaLight(0xfff4e4, 21.0, 1.35, 0.36);
