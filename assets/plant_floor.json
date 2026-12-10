@@ -94,6 +94,14 @@
    "plant_floor_strip",
    "plant_floor_envelope",
    "plant_floor_office_lid",
+   "plant_floor_oil_stains",
+   "plant_floor_finished_parts",
+   "plant_floor_press_buttons",
+   "plant_floor_press_estops",
+   "plant_floor_office_papers",
+   "plant_floor_office_wall_things",
+   "plant_floor_office_clock_face",
+   "plant_floor_office_clock_hands",
    "plant_floor_line_sign_board",
    "plant_floor_office_door",
    "plant_floor_entrance_door_l",
@@ -145,7 +153,10 @@
    "plant_floor_bins",
    "plant_floor_scrap_hopper",
    "plant_floor_office_walls",
-   "plant_floor_office_desk"
+   "plant_floor_office_desk",
+   "plant_floor_press_hardware",
+   "plant_floor_full_tubs",
+   "plant_floor_bay_gear"
   ]
  },
  "lights": {
