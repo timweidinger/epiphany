@@ -329,3 +329,18 @@ test("every car close-up spot is in open air at the car's current placement", as
     assert.ok(firstHit > 0.6, name + ": the car body blocks the view " + (firstHit * 100).toFixed(0) + "% of the way to its target");
   }
 });
+
+test("station look-around eases into its limits without a hard stop and comes straight back", () => {
+  const lim = 0.7;
+  let a = 0;
+  const path = [];
+  for (let i = 0; i < 40; i++) { a = FP.softTurn(a, 0.05, lim); path.push(a); } // 2 rad of mouse motion
+  assert.ok(path.every((v, i) => i === 0 || v > path[i - 1]), "keeps turning outward, slower and slower");
+  assert.ok(a < lim && a > lim * 0.98, "approaches the limit but never reaches it: " + a);
+  assert.ok(FP.softTurn(0, 0.05, lim) > 0.0499, "near the center the turn is one to one");
+  const back = FP.softTurn(a, -0.1, lim);
+  assert.ok(Math.abs(back - (a - 0.1)) < 1e-12, "turning back toward the center is one to one");
+  const across = FP.softTurn(0.1, -0.3, lim);
+  assert.ok(across < -0.19 && across > -0.2, "crossing the center continues on the other side: " + across);
+  assert.ok(Math.abs(FP.softTurn(a, 50, lim)) < lim, "a huge flick still stays inside the limit");
+});

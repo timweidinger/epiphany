@@ -1498,7 +1498,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       <p style="margin:7px 0 0;font-size:12px;color:#dff5ea;">Zero ECU wiring. Pure paraffin expansion physics. Ready to pack and ship overnight to Meridian Auto in Detroit.</p>
     </div>
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
-      <button id="btnRunDyno" class="btnPrimary" type="button" style="flex:1;">Run Thermal Cycle</button>
+      <button id="btnRunDyno" class="btnPrimary" type="button" style="flex:1;">Run Thermal Cycle [R]</button>
       <button id="btnGoPack" class="btnGhost btnEmerald hidden" type="button" style="flex:1;">Move to Shipping Box</button>
     </div>
   </div>
@@ -4285,7 +4285,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         specularIntensity: 1.0,
         attenuationColor: new THREE.Color(0xf8fbfc),
         attenuationDistance: 0.55,
-        envMapIntensity: 2.00,
+        // The room probe in garage_lighting.js supplies real radiance, so the reflection is not boosted
+        envMapIntensity: 1.0,
         transparent: false,
         opacity: 1.0
       });
@@ -4650,8 +4651,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
         CAM_PRESETS.workbench.pos.set(0.0, 1.44, -1.86);
         CAM_PRESETS.workbench.look.set(0.0, 0.96, -2.48);
-        CAM_PRESETS.dyno.pos.set(dynoPos[0] - 0.06, 1.19, dynoPos[2] + 0.56);
-        CAM_PRESETS.dyno.look.set(dynoPos[0] - 0.08, dynoPos[1] + 0.14, dynoPos[2] + 0.01);
+        CAM_PRESETS.dyno.pos.set(dynoPos[0] - 0.02, 1.17, dynoPos[2] + 0.43);
+        CAM_PRESETS.dyno.look.set(dynoPos[0] - 0.03, dynoPos[1] + 0.16, dynoPos[2] + 0.01);
         CAM_PRESETS.ship.pos.set(shipPos[0] - 0.04, 1.34, shipPos[2] + 0.58);
         CAM_PRESETS.ship.look.set(shipPos[0], shipPos[1] + 0.07, shipPos[2]);
         CAM_PRESETS.phone.pos.set(phonePos[0] - 0.06, phonePos[1], phonePos[2] + 0.68);
@@ -5514,9 +5515,17 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     phone:     { pos: new THREE.Vector3(1.22, 1.66, -1.86), look: new THREE.Vector3(1.28, 1.66, -2.54) }
   };
 
+  // Base camera position of a station view; the dyno's look-around turns the head around it (FP.applyStationLook).
+  const stationBasePos = new THREE.Vector3();
+
   function setCameraMode(mode) {
+    const prevMode = cameraMode;
     cameraMode = mode;
     FP.setMode(mode === "fp");
+    if (mode !== prevMode && mode !== "fp" && mode !== "workbench") stationBasePos.copy(camera.position);
+    // At the dyno the player can look around (about 40 degrees left and right, 25 up and down) during a run.
+    if (mode === "dyno" && prevMode !== "dyno") FP.beginStationLook(0.70, 0.44);
+    else if (mode !== "dyno") FP.endStationLook();
     // Mouse look takes the pointer, so it waits while the Act 1 ending card needs the cursor for its buttons.
     const endingUp = document.getElementById("act1Ending");
     if (mode === "fp" && !(endingUp && !endingUp.classList.contains("hidden"))) FP.requestLook();
@@ -5657,9 +5666,15 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (k === "escape") {
       if (!document.getElementById("factoryModal").classList.contains("hidden")) {
         toggleFactoryConsole(false);
-      } else if (cameraMode !== "fp") {
+      } else if (cameraMode !== "fp" && !FP.escFreesMouse()) {
+        // At the dyno, an Esc that only freed the mouse from look-around does not also leave the station.
         setCameraMode("fp");
       }
+      return;
+    }
+    if (k === "r" && cameraMode === "dyno" && !e.repeat) {
+      const runBtn = document.getElementById("btnRunDyno");
+      if (!runBtn.disabled) runBtn.click();
       return;
     }
     if (k === "p" && e.shiftKey) {
@@ -5921,7 +5936,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         ? "Running Coolant Sweep..."
         : state.installedParts.length < 20
           ? ("Assemble 20 Parts First (" + state.installedParts.length + "/20)")
-          : "Run Thermal Cycle";
+          : "Run Thermal Cycle [R]";
 
     document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed || rigEmpty);
     document.getElementById("btnGoPack").classList.toggle("hidden", !d.completed || state.packedPrototype);
@@ -7667,14 +7682,19 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.48, camera.position.distanceTo(desiredLook)), 1.16);
     } else {
       const preset = CAM_PRESETS[cameraMode] || CAM_PRESETS.workbench;
-      camera.position.lerp(preset.pos, Math.min(1, dt * 6.5));
+      stationBasePos.lerp(preset.pos, Math.min(1, dt * 6.5));
+      camera.position.copy(stationBasePos);
       smoothLook.lerp(preset.look, Math.min(1, dt * 6.5));
       camera.lookAt(smoothLook);
+      // A panel that needs the cursor (the factory console, saves) frees it from the dyno look-around.
+      if (FP.isLocked() && (saveDrawerOpen || !document.getElementById("factoryModal").classList.contains("hidden"))) FP.releaseLook();
+      FP.applyStationLook(camera);
       if (lookdevPipeline) {
         const stationFocus = Math.max(0.45, camera.position.distanceTo(preset.look));
         lookdevPipeline.setFocus(stationFocus, cameraMode === "dyno" ? 1.08 : 1.18);
       }
     }
+    if (lookdevPipeline) lookdevPipeline.setAutoFocus(!customCamOverride && state.phase !== "title" && cameraMode === "fp");
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
     frameDtShared = dt;
@@ -7780,6 +7800,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     setCameraMode: setCameraMode,
     fp: FP,
     enterCarSpot: enterCarSpot,
+    // Live camera and scene, for proof scripts that check what the view could clip into.
+    getView: function () { return { camera: camera, scene: scene }; },
     // Places the player on the floor at (x, z); y is ignored (eye height comes from the controller).
     setFpView: function (x, y, z, yaw, pitch) {
       FP.setPose({ x: x, z: z, yaw: yaw, pitch: pitch });
