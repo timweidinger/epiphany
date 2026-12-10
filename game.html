@@ -1367,8 +1367,8 @@ body.actsLocked #partSpecCard .partIdx { display: inline; margin: 0 8px 0 0; }
 body.actsLocked #partSpecCard .partName { display: inline; font-size: 14px; }
 /* No part name strip in Act 1: the parts are on the mat. With a keyboard the bar is a small key hint (Tab Take,
    X Exploded, Esc Back) plus the finish button once all 20 parts are in; touch keeps Exploded and Back buttons.
-   While a part or a tool is held (body.benchGrab) the hint is Space Push, plus R Turn while the part is the wrong
-   end first (body.benchReversed), and the subtitle dims. */
+   While a part or a tool is held (body.benchGrab) the hint is Space Push (Space Pull while a part comes back out,
+   body.benchOut), plus R Turn while the part is the wrong end first (body.benchReversed), and the subtitle dims. */
 body.actsLocked #partSpecCard { display: none !important; }
 @media not all and (pointer: coarse) {
   body.actsLocked #benchPanel { background: none; border: none; box-shadow: none; backdrop-filter: none; padding: 0; justify-content: center; }
@@ -1377,6 +1377,7 @@ body.actsLocked #partSpecCard { display: none !important; }
 }
 body.actsLocked #benchPanel .stationKeys, body.actsLocked #subtitleBar, body.actsLocked #noticeLine { transition: opacity 0.3s ease; }
 body:not(.benchGrab) #benchPanel .stationKeys .kHeld, body:not(.benchReversed) #benchPanel .stationKeys .kTurn,
+body:not(.benchOut) #benchPanel .stationKeys .kOut, body.benchOut #benchPanel .stationKeys .kHeld,
 body.benchGrab #benchPanel .stationKeys .kFree { display: none; }
 body.actsLocked.benchGrab.workbenchActive #subtitleBar, body.actsLocked.benchGrab.workbenchActive #noticeLine { opacity: 0.35; }
 @media (min-width: 700px) {
@@ -1734,7 +1735,7 @@ window.EPI_BOOT = (function () {
       <button id="btnBenchNext" class="btnPrimary hidden" type="button" style="flex:1;min-height:40px;"></button>
       <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded View [X]</button>
     </div>
-    <div class="stationKeys"><span class="kFree"><kbd class="epiKbd">Tab</kbd>Take</span><span class="kHeld"><kbd class="epiKbd">Space</kbd>Push</span><span class="kTurn"><kbd class="epiKbd">R</kbd>Turn</span><span class="kFree"><kbd class="epiKbd">X</kbd>Exploded</span><span class="kFree"><kbd class="epiKbd">Esc</kbd>Back</span></div>
+    <div class="stationKeys"><span class="kFree"><kbd class="epiKbd">Tab</kbd>Take</span><span class="kHeld"><kbd class="epiKbd">Space</kbd>Push</span><span class="kOut"><kbd class="epiKbd">Space</kbd>Pull</span><span class="kTurn"><kbd class="epiKbd">R</kbd>Turn</span><span class="kFree"><kbd class="epiKbd">X</kbd>Exploded</span><span class="kFree"><kbd class="epiKbd">Esc</kbd>Back</span></div>
     <div class="partChecklist" id="partChecklist"></div>
   </div>
 
@@ -4592,7 +4593,7 @@ window.EPI_BOOT = (function () {
   const VERB_LIB = window.EPIPHANY_VERBS || null;
   let handsOn = null;
   let handsOnFocusAmt = 0;
-  let benchGrabShown = false, benchReversedShown = false;
+  let benchGrabShown = false, benchReversedShown = false, benchOutShown = false;
   let handsOnPitchBefore = 0;
   let handsOnBoreAmt = 0;
   // After a part goes in it settles (its seat animation, the seat sound) before the next one can be taken up.
@@ -9389,6 +9390,12 @@ window.EPI_BOOT = (function () {
       if (reversed !== benchReversedShown) {
         benchReversedShown = reversed;
         document.body.classList.toggle("benchReversed", reversed);
+      }
+      // Taking a part back out (Shift+Tab): Space pulls it, so the hint says Pull.
+      const pulling = grabbing && benchKeys.out;
+      if (pulling !== benchOutShown) {
+        benchOutShown = pulling;
+        document.body.classList.toggle("benchOut", pulling);
       }
       updateHousingCutaway(dt, handsOn.getFocus());
     }
