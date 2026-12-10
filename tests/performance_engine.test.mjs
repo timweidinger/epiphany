@@ -802,3 +802,28 @@ test("createSceneGate watchdog lifts after 20 s without progress, never while by
   assert.equal(left.gate.inputBlocked(), false);
   assert.equal(left.gate.isReady(), false, "it can still open later");
 });
+
+test("Path tracer texture array stays under the browser's 1 GiB allocation limit with readable layers", () => {
+  const LOOKDEV = require(path.join(ROOT, "epiphany_lookdev.js"));
+  const LIMIT = 1024 * 1048576;
+  for (const layers of [1, 50, 256, 357, 600, 1000, 4096]) {
+    const size = LOOKDEV.ptTextureLayerSize(layers);
+    assert.ok(size <= 1024 && size % 32 === 0, `layer size ${size} for ${layers} layers`);
+    assert.ok(size * size * 4 * layers <= LOOKDEV.PT_TEXTURE_ARRAY_BUDGET_BYTES, `${layers} layers at ${size} px exceed the budget`);
+    assert.ok(LOOKDEV.PT_TEXTURE_ARRAY_BUDGET_BYTES < LIMIT);
+  }
+  assert.equal(LOOKDEV.ptTextureLayerSize(100), 1024, "a small scene keeps full-size layers");
+  // Every image in the garage GLBs, plus room for the procedural PBR classes, lightmap and probes
+  let images = 0;
+  for (const f of ["garage.glb", "garage_shell.glb", "garage_car.glb", "thermolock82.glb"]) {
+    const p = path.join(ROOT, "assets", f);
+    if (!fs.existsSync(p)) continue;
+    const buf = fs.readFileSync(p);
+    images += (JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString()).images || []).length;
+  }
+  const layers = images + 40;
+  const size = LOOKDEV.ptTextureLayerSize(layers);
+  assert.ok(size >= 512, `the garage's ${layers} path tracer texture layers would shrink to ${size} px; dedupe or trim textures before adding more`);
+  const lookdevSrc = fs.readFileSync(path.join(ROOT, "epiphany_lookdev.js"), "utf8");
+  assert.match(lookdevSrc, /pt\.textureSize\.set\(layerSize, layerSize\);\s*\n\s*const t0[^\n]*\n\s*await withUpstreamPtWarnFilterAsync\(function \(\) \{\s*\n\s*return pt\.setScene/, "the layer size must be set right before setScene");
+});
