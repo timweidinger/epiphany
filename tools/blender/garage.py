@@ -881,23 +881,23 @@ def build_materials():
         "Mat_Slotted_Steel", sl_base, sl_orm, _sobel_normal(0.5 * enl512 - 0.75 * is_slot, 5.2), normal_strength=0.88
     )
 
-    # 7L. MULTI-REFLECTOR FLUTED HEADLIGHT GLASS LENS (256px crisp vertical optical prism flutes over dark reflector!)
+    # 7L. CLEAR MULTI-REFLECTOR AUTOMOTIVE HEADLIGHT GLASS LENS (256px subtle optical glass flutes over dark reflector!)
     S = 256
     yy = np.linspace(0.0, 1.0, S, dtype=np.float32)[:, None]
     xx = np.linspace(0.0, 1.0, S, dtype=np.float32)[None, :]
-    flute_hl = 0.5 + 0.35 * np.sin(xx * 2.0 * math.pi * 28.0) + 0.15 * np.sin(yy * 2.0 * math.pi * 8.0)
-    hl_base = np.stack([
-        0.26 + 0.22 * flute_hl,
-        0.28 + 0.23 * flute_hl,
-        0.31 + 0.24 * flute_hl,
-    ], axis=-1)
+    # Subtle glass micro-fluting + bright parabolic reflector zones behind clear automotive glass
+    flute_hl = 0.5 + 0.14 * np.sin(xx * 2.0 * math.pi * 16.0) + 0.06 * np.sin(yy * 2.0 * math.pi * 6.0)
+    bowl1 = np.exp(-(((xx - 0.34) / 0.20) ** 2 + ((yy - 0.50) / 0.34) ** 2))
+    bowl2 = np.exp(-(((xx - 0.72) / 0.17) ** 2 + ((yy - 0.50) / 0.30) ** 2))
+    refl = np.clip(0.14 + 0.34 * bowl1 + 0.28 * bowl2 + 0.06 * flute_hl, 0.08, 0.62)
+    hl_base = np.stack([refl * 0.98, refl * 0.97, refl * 0.94], axis=-1)
     hl_orm = np.stack([
-        np.full((S, S), 0.90, dtype=np.float32),
-        np.clip(0.06 + 0.08 * (1.0 - flute_hl), 0.04, 0.18),
-        np.full((S, S), 0.52, dtype=np.float32),
+        np.clip(0.75 + 0.25 * (bowl1 + bowl2), 0.65, 1.0),
+        np.clip(0.07 + 0.08 * (1.0 - refl), 0.04, 0.18),
+        np.clip(0.45 + 0.35 * (bowl1 + bowl2), 0.35, 0.85),
     ], axis=-1)
     mats["headlight_multi"] = make_pbr_mat(
-        "Mat_Headlight_Multi", np.clip(hl_base, 0.14, 0.68), hl_orm, _sobel_normal(flute_hl, 4.6), normal_strength=0.72, clearcoat=1.0, coat_roughness=0.03
+        "Mat_Headlight_Multi", hl_base, hl_orm, _sobel_normal(0.5 * flute_hl + 0.3 * (bowl1 + bowl2), 1.8), normal_strength=0.28, clearcoat=1.0, coat_roughness=0.03
     )
 
     # Grounded contact AO shadow decal material
@@ -1127,14 +1127,14 @@ def build_materials():
     enl256 = enl512[::2, ::2]
     tr_scuff = _fbm(256, [8, 24, 64], 161)
     tr_base = np.stack([
-        np.clip(0.32 * (0.72 + 0.56 * enl256) + 0.05 * (tr_scuff - 0.5), 0.08, 0.44),
+        np.clip(0.42 * (0.72 + 0.52 * enl256) + 0.06 * (tr_scuff - 0.5), 0.14, 0.54),
+        np.clip(0.028 * (0.75 + 0.45 * enl256) + 0.014 * (tr_scuff - 0.5), 0.008, 0.07),
         np.clip(0.022 * (0.75 + 0.45 * enl256) + 0.012 * (tr_scuff - 0.5), 0.006, 0.06),
-        np.clip(0.018 * (0.75 + 0.45 * enl256) + 0.010 * (tr_scuff - 0.5), 0.005, 0.05),
     ], axis=-1)
     tr_orm = np.stack([
         np.clip(0.84 + 0.16 * enl256, 0.64, 1.0),
-        np.clip(0.24 + 0.22 * (1.0 - tr_scuff) + 0.10 * (1.0 - enl256), 0.16, 0.58),
-        np.full((256, 256), 0.26, dtype=np.float32),
+        np.clip(0.24 + 0.20 * (1.0 - tr_scuff) + 0.10 * (1.0 - enl256), 0.16, 0.56),
+        np.full((256, 256), 0.22, dtype=np.float32),
     ], axis=-1)
     mats["tool_red"] = make_pbr_mat("Mat_ToolChest_Red", tr_base, tr_orm, _sobel_normal(0.55 * enl256 + 0.45 * tr_scuff, 2.2), normal_strength=0.34, clearcoat=0.72)
     ab_n = _fbm(256, [12, 32, 64], 162)
@@ -2532,10 +2532,10 @@ def build_parked_car(mats):
         if side < 0:
             fender_stations = [(z, list(reversed(pts))) for z, pts in fender_stations]
         _add_lofted_shell(bm, fender_stations, mat_idx=0, cap_start=True, cap_end=True)
-        # Inner stamped steel fender apron & engine bay side flange rail with bolt heads!
-        bm_box(bm, (side * 0.66, 0.74, -1.36), (0.045, 0.24, 1.24), mat_idx=6)
+        # Thin stamped sheet-metal inner fender flange lip with small fender mounting bolts!
+        bm_box(bm, (side * 0.655, 0.72, -1.36), (0.018, 0.22, 1.22), mat_idx=6)
         for fbz in np.linspace(-1.82, -0.92, 6):
-            bm_cyl(bm, (side * 0.675, 0.855, float(fbz)), 0.007, 0.007, 0.008, axis="Y", segs=6, mat_idx=2)
+            bm_cyl(bm, (side * 0.662, 0.835, float(fbz)), 0.006, 0.006, 0.006, axis="Y", segs=6, mat_idx=2)
 
     for wx, wy, wz in wheel_coords:
         side = 1.0 if wx > 0 else -1.0
@@ -2543,44 +2543,97 @@ def build_parked_car(mats):
         bm_tube_gltf(bm, arch_pts, 0.024, segs=12, mat_idx=0)
         bm_cyl(bm, (wx - side * 0.06, wy + 0.04, wz), 0.345, 0.345, 0.22, axis="X", segs=24, mat_idx=6)
 
-    # 5. Smooth Rounded Late-90s Front Bumper, Flush Horizontal-Slat Grille, Multi-Reflector Headlights & Amber Markers!
+    # 5. Smooth Rounded Late-90s Front Bumper, Flush Horizontal-Slat Grille, Curved Flush Headlights & Amber Markers!
     bumper_stations = [
-        (-2.15, [(-0.56, 0.24), (-0.68, 0.30), (-0.73, 0.42), (-0.70, 0.50), (-0.58, 0.545), (+0.58, 0.545), (+0.70, 0.50), (+0.73, 0.42), (+0.68, 0.30), (+0.56, 0.24)]),
-        (-2.08, [(-0.68, 0.22), (-0.79, 0.29), (-0.83, 0.44), (-0.80, 0.535), (-0.70, 0.565), (+0.70, 0.565), (+0.80, 0.535), (+0.83, 0.44), (+0.79, 0.29), (+0.68, 0.22)]),
-        (-1.97, [(-0.75, 0.21), (-0.84, 0.30), (-0.86, 0.47), (-0.83, 0.56), (-0.76, 0.575), (+0.76, 0.575), (+0.83, 0.56), (+0.86, 0.47), (+0.84, 0.30), (+0.75, 0.21)]),
-        (-1.82, [(-0.78, 0.21), (-0.86, 0.32), (-0.87, 0.50), (-0.84, 0.58), (-0.78, 0.60), (+0.78, 0.60), (+0.84, 0.58), (+0.87, 0.50), (+0.86, 0.32), (+0.78, 0.21)]),
+        (-2.14, [(-0.56, 0.24), (-0.68, 0.30), (-0.73, 0.42), (-0.70, 0.51), (-0.58, 0.56), (+0.58, 0.56), (+0.70, 0.51), (+0.73, 0.42), (+0.68, 0.30), (+0.56, 0.24)]),
+        (-2.07, [(-0.68, 0.22), (-0.79, 0.29), (-0.83, 0.44), (-0.80, 0.54), (-0.70, 0.58), (+0.70, 0.58), (+0.80, 0.54), (+0.83, 0.44), (+0.79, 0.29), (+0.68, 0.22)]),
+        (-1.96, [(-0.75, 0.21), (-0.84, 0.30), (-0.86, 0.48), (-0.83, 0.57), (-0.76, 0.59), (+0.76, 0.59), (+0.83, 0.57), (+0.86, 0.48), (+0.84, 0.30), (+0.75, 0.21)]),
+        (-1.82, [(-0.78, 0.21), (-0.86, 0.32), (-0.87, 0.51), (-0.84, 0.60), (-0.78, 0.62), (+0.78, 0.62), (+0.84, 0.60), (+0.87, 0.51), (+0.86, 0.32), (+0.78, 0.21)]),
     ]
     _add_lofted_shell(bm, bumper_stations, mat_idx=0, cap_start=True, cap_end=True)
     # Matte-black lower chin spoiler, wide lower grille intake slot, & flush recessed AMBER bumper turn signals!
-    bm_beveled_box(bm, (0.0, 0.21, -2.04), (1.46, 0.052, 0.16), bevel_w=0.015, segs=2, mat_idx=6)
-    bm_beveled_box(bm, (0.0, 0.31, -2.13), (0.86, 0.088, 0.036), bevel_w=0.010, segs=2, mat_idx=6)
+    bm_beveled_box(bm, (0.0, 0.21, -2.03), (1.44, 0.050, 0.16), bevel_w=0.015, segs=2, mat_idx=6)
+    bm_beveled_box(bm, (0.0, 0.31, -2.12), (0.86, 0.086, 0.034), bevel_w=0.010, segs=2, mat_idx=6)
     for lgy in (0.295, 0.325):
-        bm_box(bm, (0.0, lgy, -2.144), (0.82, 0.009, 0.018), mat_idx=1)
+        bm_box(bm, (0.0, lgy, -2.134), (0.82, 0.009, 0.016), mat_idx=1)
     for side in (-1.0, +1.0):
-        # Flush recessed rectangular amber lower bumper turn signal lenses (centered well inside bumper width!)
-        bm_beveled_box(bm, (side * 0.50, 0.33, -2.136), (0.165, 0.044, 0.024), rot_euler_gltf=(0, side * -0.10, 0), bevel_w=0.006, segs=2, mat_idx=6)
-        bm_beveled_box(bm, (side * 0.50, 0.33, -2.146), (0.150, 0.034, 0.014), rot_euler_gltf=(0, side * -0.10, 0), bevel_w=0.004, segs=2, mat_idx=9)
+        bm_beveled_box(bm, (side * 0.49, 0.33, -2.126), (0.160, 0.042, 0.022), rot_euler_gltf=(0, side * -0.10, 0), bevel_w=0.006, segs=2, mat_idx=6)
+        bm_beveled_box(bm, (side * 0.49, 0.33, -2.135), (0.146, 0.032, 0.012), rot_euler_gltf=(0, side * -0.10, 0), bevel_w=0.004, segs=2, mat_idx=9)
 
-    # Flush Dark Horizontal-Slat Front Grille + Steel Hood Latch Mechanism recessed neatly behind grille!
-    bm_beveled_box(bm, (0.0, 0.635, -1.97), (0.64, 0.118, 0.055), bevel_w=0.008, segs=2, mat_idx=6)
-    for gy in (0.60, 0.635, 0.67):
-        bm_box(bm, (0.0, gy, -1.995), (0.60, 0.010, 0.018), mat_idx=1)
-    bm_beveled_box(bm, (0.0, 0.66, -1.955), (0.095, 0.095, 0.042), bevel_w=0.005, segs=1, mat_idx=6)
-    bm_cyl(bm, (0.0, 0.68, -1.945), 0.014, 0.014, 0.028, axis="Z", segs=12, mat_idx=2)
+    # Flush Dark Horizontal-Slat Front Grille + Recessed Steel Hood Latch Mechanism!
+    bm_beveled_box(bm, (0.0, 0.642, -1.965), (0.60, 0.112, 0.050), bevel_w=0.008, segs=2, mat_idx=6)
+    for gy in (0.610, 0.642, 0.674):
+        bm_box(bm, (0.0, gy, -1.992), (0.56, 0.009, 0.014), mat_idx=1)
+    bm_beveled_box(bm, (0.0, 0.66, -1.948), (0.088, 0.088, 0.038), bevel_w=0.005, segs=1, mat_idx=6)
+    bm_cyl(bm, (0.0, 0.675, -1.938), 0.013, 0.013, 0.024, axis="Z", segs=12, mat_idx=2)
 
-    # Flush Recessed Multi-Reflector Glass Headlights + Seamless Wraparound Amber Corner Marker Lights!
+    # Smooth Curved Flush Wraparound Late-90s Headlights (lofted along nose contour -> zero blocky protruding strips!)
     for side in (-1.0, +1.0):
-        hx = side * 0.49
-        # Dark recessed headlight housing bucket seated seamlessly atop front bumper shelf (y=0.575..0.695)
-        bm_beveled_box(bm, (hx, 0.635, -1.965), (0.31, 0.112, 0.068), rot_euler_gltf=(0, side * -0.12, 0), bevel_w=0.012, segs=2, mat_idx=6)
-        # Dual parabolic chrome reflector bowls + halogen bulb capsules inside clear fluted glass lens
-        bm_cyl(bm, (hx - side * 0.068, 0.635, -1.984), 0.042, 0.028, 0.026, axis="Z", segs=20, mat_idx=10)
-        bm_cyl(bm, (hx + side * 0.048, 0.635, -1.978), 0.036, 0.024, 0.024, axis="Z", segs=20, mat_idx=10)
-        bm_cyl(bm, (hx - side * 0.068, 0.635, -1.994), 0.011, 0.011, 0.016, axis="Z", segs=12, mat_idx=2)
-        # Flush fluted clear-glass multi-reflector lens cover
-        bm_beveled_box(bm, (hx, 0.635, -2.002), (0.30, 0.104, 0.016), rot_euler_gltf=(0, side * -0.12, 0), bevel_w=0.007, segs=2, mat_idx=4)
-        # Flush Wraparound Amber Corner Marker Lamp tucked cleanly at outer headlight corner into fender!
-        bm_beveled_box(bm, (side * 0.705, 0.635, -1.925), (0.110, 0.102, 0.092), rot_euler_gltf=(0, side * -0.46, 0), bevel_w=0.012, segs=2, mat_idx=9)
+        # Curved recessed dark headlight housing backing following the exact bumper-to-fender sweep
+        hl_back_pts = [
+            (side * 0.30, -1.995, 0.585, 0.695),
+            (side * 0.44, -1.988, 0.585, 0.698),
+            (side * 0.58, -1.965, 0.588, 0.700),
+            (side * 0.67, -1.932, 0.592, 0.702),
+        ]
+        # Build smooth curved clear headlight lens flush with the bumper upper contour
+        lens_rings = []
+        for lx, lz, y0, y1 in hl_back_pts:
+            r_pts = [
+                bm.verts.new(g2b(lx, y0, lz + 0.042)),
+                bm.verts.new(g2b(lx, y0, lz)),
+                bm.verts.new(g2b(lx, (y0 + y1) * 0.5, lz - 0.012)),
+                bm.verts.new(g2b(lx, y1, lz + 0.004)),
+                bm.verts.new(g2b(lx, y1, lz + 0.045)),
+            ]
+            lens_rings.append(r_pts)
+        for ri in range(len(lens_rings) - 1):
+            r0, r1 = lens_rings[ri], lens_rings[ri + 1]
+            for s in range(len(r0)):
+                s2 = (s + 1) % len(r0)
+                try:
+                    verts_q = (r0[s], r0[s2], r1[s2], r1[s]) if side > 0 else (r0[s2], r0[s], r1[s], r1[s2])
+                    f = bm.faces.new(verts_q)
+                    # Front 2 curved faces get clear multi-reflector glass lens UV; top/back get dark housing!
+                    f.material_index = 4 if s in (1, 2) else 6
+                except ValueError:
+                    pass
+        try:
+            bm.faces.new(list(reversed(lens_rings[0])) if side > 0 else lens_rings[0]).material_index = 6
+            bm.faces.new(lens_rings[-1] if side > 0 else list(reversed(lens_rings[-1]))).material_index = 6
+        except ValueError:
+            pass
+        # Smooth curved wraparound AMBER corner marker lens continuing the headlight arc into the front fender!
+        amb_pts = [
+            (side * 0.67, -1.932, 0.592, 0.702),
+            (side * 0.75, -1.895, 0.596, 0.706),
+            (side * 0.80, -1.845, 0.600, 0.710),
+        ]
+        amb_rings = []
+        for ax, az, y0, y1 in amb_pts:
+            amb_rings.append([
+                bm.verts.new(g2b(ax - side * 0.032, y0, az + 0.020)),
+                bm.verts.new(g2b(ax, y0, az)),
+                bm.verts.new(g2b(ax + side * 0.008, (y0 + y1) * 0.5, az - 0.006)),
+                bm.verts.new(g2b(ax, y1, az + 0.004)),
+                bm.verts.new(g2b(ax - side * 0.032, y1, az + 0.020)),
+            ])
+        for ri in range(len(amb_rings) - 1):
+            r0, r1 = amb_rings[ri], amb_rings[ri + 1]
+            for s in range(len(r0)):
+                s2 = (s + 1) % len(r0)
+                try:
+                    verts_q = (r0[s], r0[s2], r1[s2], r1[s]) if side > 0 else (r0[s2], r0[s], r1[s], r1[s2])
+                    bm.faces.new(verts_q).material_index = 9 if s in (1, 2) else 6
+                except ValueError:
+                    pass
+        try:
+            bm.faces.new(list(reversed(amb_rings[0])) if side > 0 else amb_rings[0]).material_index = 6
+            bm.faces.new(amb_rings[-1] if side > 0 else list(reversed(amb_rings[-1]))).material_index = 6
+        except ValueError:
+            pass
+        # Dark horizontal upper header tie-strip smoothly framing top of grille & headlights
+        bm_beveled_box(bm, (side * 0.49, 0.706, -1.945), (0.38, 0.016, 0.044), rot_euler_gltf=(0, side * -0.14, 0), bevel_w=0.004, segs=1, mat_idx=6)
 
     # Rear Taillights + Exhaust Tip
     for side in (-1.0, +1.0):
@@ -2665,20 +2718,20 @@ def build_parked_car(mats):
     ]
     _add_lofted_shell(hood_bm, hood_stations, mat_idx=0, cap_start=True, cap_end=True)
 
-    # Stamped dark-charcoal inner-hood structural skeleton (perimeter rail + central spine + diagonal X-ribs + spec label!)
-    bm_beveled_box(hood_bm, (0.0, -0.016, -0.08), (1.22, 0.024, 0.075), bevel_w=0.005, segs=1, mat_idx=6)
-    bm_beveled_box(hood_bm, (0.0, -0.032, -1.08), (1.02, 0.024, 0.075), bevel_w=0.005, segs=1, mat_idx=6)
-    for sx_h in (-0.56, +0.56):
-        bm_beveled_box(hood_bm, (sx_h, -0.022, -0.58), (0.075, 0.024, 0.98), rot_euler_gltf=(0, sx_h * -0.10, 0), bevel_w=0.005, segs=1, mat_idx=6)
-    # Cross-bracing stamped diagonal ribs forming realistic triangular lightening pockets on hood underside!
-    bm_beveled_box(hood_bm, (0.0, -0.014, -0.58), (0.070, 0.024, 0.92), bevel_w=0.005, segs=1, mat_idx=6)
-    bm_beveled_box(hood_bm, (0.0, -0.014, -0.56), (1.06, 0.022, 0.068), bevel_w=0.005, segs=1, mat_idx=6)
+    # Thin stamped dark-charcoal inner-hood sheet-metal reinforcement skin + subtle low-profile stamped ribs!
+    bm_beveled_box(hood_bm, (0.0, -0.008, -0.08), (1.18, 0.008, 0.055), bevel_w=0.003, segs=1, mat_idx=6)
+    bm_beveled_box(hood_bm, (0.0, -0.024, -1.08), (0.98, 0.008, 0.055), bevel_w=0.003, segs=1, mat_idx=6)
+    for sx_h in (-0.54, +0.54):
+        bm_beveled_box(hood_bm, (sx_h, -0.014, -0.58), (0.055, 0.008, 0.96), rot_euler_gltf=(0, sx_h * -0.10, 0), bevel_w=0.003, segs=1, mat_idx=6)
+    # Subtle thin stamped inner-hood ribs (8mm relief, matches real automotive stamped underside!)
+    bm_beveled_box(hood_bm, (0.0, -0.004, -0.58), (0.048, 0.008, 0.90), bevel_w=0.003, segs=1, mat_idx=6)
+    bm_beveled_box(hood_bm, (0.0, -0.004, -0.56), (1.02, 0.008, 0.045), bevel_w=0.003, segs=1, mat_idx=6)
     for ang_d in (-0.58, +0.58):
-        bm_beveled_box(hood_bm, (-0.28, -0.016, -0.58), (0.052, 0.020, 0.62), rot_euler_gltf=(0, ang_d, 0), bevel_w=0.004, segs=1, mat_idx=6)
-        bm_beveled_box(hood_bm, (+0.28, -0.016, -0.58), (0.052, 0.020, 0.62), rot_euler_gltf=(0, -ang_d, 0), bevel_w=0.004, segs=1, mat_idx=6)
-    # Central hood striker loop + white factory emissions decal sticker on hood underside
-    bm_tube_gltf(hood_bm, [(-0.022, -0.044, -1.12), (-0.018, -0.072, -1.12), (+0.018, -0.072, -1.12), (+0.022, -0.044, -1.12)], 0.0045, segs=6, mat_idx=2)
-    bm_box(hood_bm, (-0.34, -0.018, -0.94), (0.14, 0.004, 0.085), mat_idx=15)
+        bm_beveled_box(hood_bm, (-0.27, -0.005, -0.58), (0.036, 0.007, 0.58), rot_euler_gltf=(0, ang_d, 0), bevel_w=0.003, segs=1, mat_idx=6)
+        bm_beveled_box(hood_bm, (+0.27, -0.005, -0.58), (0.036, 0.007, 0.58), rot_euler_gltf=(0, -ang_d, 0), bevel_w=0.003, segs=1, mat_idx=6)
+    # Central hood striker loop + subtle muted factory emissions decal sticker on hood underside
+    bm_tube_gltf(hood_bm, [(-0.022, -0.040, -1.12), (-0.018, -0.066, -1.12), (+0.018, -0.066, -1.12), (+0.022, -0.040, -1.12)], 0.004, segs=6, mat_idx=2)
+    bm_box(hood_bm, (-0.34, -0.012, -0.94), (0.11, 0.002, 0.065), mat_idx=15)
 
     # Pitch sculpted hood open +52 deg (clear unobstructed view into the hyper-detailed engine bay!)
     m_hood = Matrix.Translation(g2b(0.0, 0.895, -0.74)) @ Matrix.Rotation(math.radians(52.0), 4, "X")

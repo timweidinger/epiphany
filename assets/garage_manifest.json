@@ -120,7 +120,7 @@
     "contactAoGrounded": true,
     "braidedSteelHoseNormal": true
   },
-  "totalTriangles": 68778,
+  "totalTriangles": 68238,
   "objectCount": 33,
   "objects": {
     "garage_floor": {
@@ -372,7 +372,7 @@
         0.0,
         0.35
       ],
-      "triangles": 19062,
+      "triangles": 18522,
       "materials": 16
     },
     "metal_shelving": {
