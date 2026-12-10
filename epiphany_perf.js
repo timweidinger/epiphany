@@ -1809,9 +1809,12 @@
   }
 
   // Which files each space needs and when to fetch them ahead, for spaces entered in sequence (the prologue).
-  // cfg: cache (createAssetPreloadCache), boot, spaces { id: { files: [url], texts, screen (boot.begin's words) } }, phases { phaseId: { space,
-  // prefetch: [spaceId] fetched after the phase's own space, onEnter() } }, isAvailable(url) (false skips a file
-  // this build does not ship), fallbackBytes. enter(spaceId, hooks) returns a createSceneGate that waits for the
+  // cfg: cache (createAssetPreloadCache), boot, spaces { id: { files: [url], variants: { name: { files, texts, screen } }
+  // (one state of the space, such as the morning lot with its road: extra files and its own words), texts, screen
+  // (boot.begin's words; screen.quietWhenLoaded: with every file already downloaded the screen stays a plain dark
+  // cover, as a fade continuing, rather than a loading screen) } }, phases { phaseId:
+  // { space, variant, prefetch: [spaceId or { space, variant }] fetched after the phase's own space, onEnter() } }, isAvailable(url) (false skips a file
+  // this build does not ship), fallbackBytes. enter(spaceId, hooks; hooks.variant picks the variant) returns a createSceneGate that waits for the
   // space's files; the caller mounts the space, passes gate hooks (pending, gpuPrep or THREE/renderer/getScene/
   // getCamera for the default GPU prep, getLook, setLook, onOpen) and calls gate.tick(now) each frame.
   function createSpaceLoader(cfg) {
@@ -1820,13 +1823,15 @@
     const available = typeof cfg.isAvailable === "function" ? cfg.isAvailable : function () { return true; };
     const started = [];
     let lastPhase = null;
-    function filesFor(spaceId) {
+    function filesFor(spaceId, variant) {
       const sp = spaces[spaceId];
-      return sp ? sp.files.filter(available) : [];
+      if (!sp) return [];
+      const v = variant && sp.variants && sp.variants[variant];
+      return sp.files.concat(v && v.files || []).filter(available);
     }
-    function prefetch(spaceId) {
-      const files = filesFor(spaceId);
-      if (files.length) started.push(spaceId);
+    function prefetch(spaceId, variant) {
+      const files = filesFor(spaceId, variant);
+      if (files.length) started.push(variant ? spaceId + ":" + variant : spaceId);
       return Promise.all(files.map(function (url) { return cfg.cache.preloadUrl(url); }));
     }
     function onPhase(phaseId) {
@@ -1835,14 +1840,20 @@
       const ph = phases[phaseId];
       if (!ph) return null;
       if (typeof ph.onEnter === "function") ph.onEnter();
-      const own = ph.space ? prefetch(ph.space) : Promise.resolve();
+      const own = ph.space ? prefetch(ph.space, ph.variant) : Promise.resolve();
       const next = ph.prefetch || [];
-      if (next.length) own.then(function () { next.forEach(prefetch); });
+      if (next.length) own.then(function () { next.forEach(function (n) { if (typeof n === "string") prefetch(n); else prefetch(n.space, n.variant); }); });
       return ph.space || null;
     }
     function enter(spaceId, hooks) {
       const h = hooks || {};
       const sp = spaces[spaceId] || {};
+      const v = h.variant && sp.variants && sp.variants[h.variant] || {};
+      const files = filesFor(spaceId, h.variant);
+      let screen = v.screen || sp.screen;
+      if (screen && screen.quietWhenLoaded) {
+        screen = Object.assign({}, screen, { quiet: files.every(function (url) { return cfg.cache.isCached(url); }) });
+      }
       let prep = null;
       if (!h.gpuPrep && h.THREE && h.renderer && h.getScene && h.getCamera) {
         prep = createGpuPrep({ THREE: h.THREE, renderer: h.renderer, boot: cfg.boot, getScene: h.getScene, getCamera: h.getCamera });
@@ -1850,8 +1861,8 @@
       const gate = createSceneGate(Object.assign({
         name: spaceId,
         boot: cfg.boot,
-        texts: sp.texts,
-        screen: sp.screen,
+        texts: v.texts || sp.texts,
+        screen: screen,
         fallbackBytes: cfg.fallbackBytes || {},
         gpuPrep: prep ? prep.gpuPrep : undefined,
         resetGpu: prep ? prep.reset : undefined,
@@ -1861,7 +1872,7 @@
         const leave = gate.leave;
         gate.leave = function () { leave(); prep.dispose(); };
       }
-      filesFor(spaceId).forEach(function (url) {
+      files.forEach(function (url) {
         gate.expect(url);
         const track = gate.trackBytes(url);
         cfg.cache.fetchArrayBuffer(url, track).then(function () { gate.done(url); }, function (err) {

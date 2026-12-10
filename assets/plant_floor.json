@@ -104,6 +104,9 @@
    "plant_floor_office_clock_hands",
    "plant_floor_line_sign_board",
    "plant_floor_scrap_chutes",
+   "plant_floor_crane",
+   "plant_floor_bus_duct",
+   "plant_floor_rack_decks",
    "plant_floor_office_door",
    "plant_floor_entrance_door_l",
    "plant_floor_entrance_door_r"

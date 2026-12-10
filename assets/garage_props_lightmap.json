@@ -12,20 +12,19 @@
   "pegboard_tools",
   "prop_dyno_gauge",
   "prop_dyno_rig",
-  "prop_ship_box",
   "red_tool_chest",
   "workbench"
  ],
  "states": {
   "night": {
    "file": "assets/garage_props_lightmap_night.webp",
-   "intensity": 0.1766,
-   "meanIrradiance": 0.01627
+   "intensity": 0.181,
+   "meanIrradiance": 0.01633
   },
   "dawn": {
    "file": "assets/garage_props_lightmap_dawn.webp",
-   "intensity": 0.17853,
-   "meanIrradiance": 0.01579
+   "intensity": 0.18523,
+   "meanIrradiance": 0.01587
   }
  }
 }
