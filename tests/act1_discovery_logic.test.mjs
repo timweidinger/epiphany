@@ -16,8 +16,15 @@ const STEPS = [
   { id: "bushing_done", needs: ["walt_order"], min: 150, optional: true, word: "Turn" },
   { id: "box_opened", needs: ["walt_order"], min: 5, word: "Unpack" },
   { id: "fit_to_car", needs: ["box_opened"], min: 40, word: "Install", afterStage: "tested" },
-  { id: "box_fetched", needs: [], min: 1, word: "Fetch", afterStage: "tested" }
+  { id: "box_fetched", needs: [], min: 1, word: "Fetch", afterStage: "tested" },
+  { id: "foam_in", needs: ["box_fetched"], min: 2, word: "Pack", afterStage: "tested", handPack: true },
+  { id: "valve_boxed", needs: ["foam_in"], min: 2, word: "Pack", afterStage: "tested", handPack: true },
+  { id: "card_in", needs: ["valve_boxed"], min: 2, word: "Pack", afterStage: "tested", handPack: true },
+  { id: "flaps_closed", needs: ["card_in"], min: 2, word: "Pack", afterStage: "tested", handPack: true },
+  { id: "box_taped", needs: ["flaps_closed"], min: 4, word: "Pack", afterStage: "tested", handPack: true },
+  { id: "label_on", needs: ["box_taped"], min: 3, word: "Pack", afterStage: "tested", handPack: true }
 ];
+const PACK = ["foam_in", "valve_boxed", "card_in", "flaps_closed", "box_taped", "label_on"];
 const STEP_MAP = Object.fromEntries(STEPS.map((x) => [x.id, x]));
 globalThis.EPIPHANY_ACT1_STORY = {
   STEPS,
@@ -274,4 +281,79 @@ test("The shelf box: a packed save that never fetched it is repaired, and a stor
   } finally {
     STEP_MAP.box_fetched = row;
   }
+});
+
+// The tested valve on the dyno with the empty box down from the shelf, ready to pack.
+function toReadyToPack() {
+  let s = toPartsOpened(false);
+  for (let i = 1; i <= 20; i++) s = sim.installPart(s, i, 12.0).state;
+  s = step(sim.completeDynoNow(sim.mountOnDyno(s).state).state, "fit_to_car");
+  return step(s, "box_fetched");
+}
+
+test("Hand-packing off: the Pack button does every packing step at once and the steps cannot be done by hand", () => {
+  let s = toReadyToPack();
+  assert.equal(sim.act1Advance(s, "foam_in").reason, "hand_pack_off");
+  assert.equal(world.getObjective(s).word, "Pack");
+  assert.equal(world.getObjective(s).action, "ship", "the panel's Pack, not a hand step");
+  s = sound(sim.packAndShipPrototype(s).state, "packed by button");
+  for (const id of PACK) assert.equal(s.act1.done[id], true, id);
+  assert.deepEqual(Object.values(world.getGarageWorld(s, null).packing), [true, true, true, true, true, true]);
+});
+
+test("Hand-packing on: six steps fill and seal the box, and the last one books the courier like the Pack button", () => {
+  sim.setHandPackEnabled(true);
+  try {
+    const byButton = (() => { sim.setHandPackEnabled(false); const r = sim.packAndShipPrototype(toReadyToPack()).state; sim.setHandPackEnabled(true); return r; })();
+    let s = toPartsOpened(false);
+    for (let i = 1; i <= 20; i++) s = sim.installPart(s, i, 12.0).state;
+    s = sim.mountOnDyno(s).state;
+    assert.equal(sim.act1Advance(s, "foam_in").reason, "needs:box_fetched");
+    s = step(sim.completeDynoNow(s).state, "fit_to_car");
+    s = step(s, "box_fetched");
+    assert.equal(sim.packAndShipPrototype(s).reason, "Pack the box by hand.");
+    assert.equal(sim.act1Advance(s, "valve_boxed").reason, "needs:foam_in", "the steps go in order");
+    const keys = ["foam", "valve", "card", "flapsClosed", "taped", "labeled"];
+    for (let i = 0; i < PACK.length; i++) {
+      assert.equal(world.getObjective(s).word, "Pack", "before " + PACK[i]);
+      s = step(s, PACK[i]);
+      const w = world.getGarageWorld(s, null);
+      keys.forEach((k, j) => assert.equal(w.packing[k], j <= i, PACK[i] + ": " + k));
+      if (PACK[i] === "valve_boxed") {
+        assert.equal(w.valveAt, "box", "the valve leaves the dyno for the box");
+        assert.equal(w.dynoValve, false);
+        assert.equal(w.shipBox, "open");
+      }
+    }
+    assert.equal(world.getGarageWorld(s, null).shipBox, "sealed");
+    assert.equal(world.getObjective(s).word, "Sleep");
+    assert.equal(s.phase, byButton.phase);
+    assert.equal(s.clockMin, byButton.clockMin, "the six steps take as long as the Pack button");
+    assert.equal(s.cash, byButton.cash, "the courier is paid once");
+    assert.deepEqual(s.shipments, byButton.shipments);
+  } finally {
+    sim.setHandPackEnabled(false);
+  }
+});
+
+test("Packing saves are repaired: a sealed box has every step, an unsealed one has no label, nothing is packed before the test", () => {
+  const sealed = JSON.parse(sim.serializeState(toPacked(false)));
+  for (const id of PACK) delete sealed.act1.done[id];
+  let loaded = sim.loadState(JSON.stringify(sealed)).state;
+  for (const id of PACK) assert.equal(loaded.act1.done[id], true, id);
+  assert.deepEqual(world.checkInvariants(loaded), []);
+
+  const open = JSON.parse(sim.serializeState(toReadyToPack()));
+  for (const id of PACK) open.act1.done[id] = true;
+  loaded = sim.loadState(JSON.stringify(open)).state;
+  assert.equal(loaded.act1.done.label_on, undefined, "the label comes off a box that never sealed");
+  assert.equal(loaded.act1.done.box_taped, true, "the rest of the packing stays");
+  assert.equal(loaded.dyno.mounted, false, "the boxed valve is off the dyno");
+  assert.deepEqual(world.checkInvariants(loaded), []);
+
+  const early = JSON.parse(sim.serializeState(toPartsOpened(false)));
+  early.act1.done.foam_in = true;
+  loaded = sim.loadState(JSON.stringify(early)).state;
+  assert.equal(loaded.act1.done.foam_in, undefined, "no packing before the test passes");
+  assert.deepEqual(world.checkInvariants(loaded), []);
 });

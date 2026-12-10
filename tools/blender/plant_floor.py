@@ -1,0 +1,621 @@
+#!/usr/bin/env python3
+"""
+Epiphany prologue: the press floor at Halvorsen Stamping (Blender 5.2): line 3, a four-press tandem line fed from a
+coil, the player's station at the end of the out-conveyor, and the supervisor's office in the southeast corner.
+
+Run:   blender --background --python tools/blender/plant_floor.py
+Writes assets/plant_floor.glb and assets/plant_floor.json.
+
+Same plant frame as plant_lot.glb and plant_entrance.glb: the building runs north toward -z, x east. The bay starts
+behind the entrance's double doors (z = -16.4) and runs to z = -60.4; the line runs west to east along z = -36.
+"""
+import json
+import math
+import os
+import sys
+
+import bpy
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gw_common as gw  # noqa: E402
+import plant_common as pc  # noqa: E402
+import plant_entrance as pe  # noqa: E402
+
+OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "plant_floor.glb")
+OUT_JSON = os.path.join(gw.REPO_ROOT, "assets", "plant_floor.json")
+
+BX0, BX1, BZ0, BZ1 = -26.0, 26.0, -16.4, -60.4   # bay inside faces
+EAVE = 9.2
+BLOCK_H = 2.44
+LINE_Z = -36.0
+PRESS_X = [-11.0, -3.5, 4.0, 11.5]
+CONV = (14.0, 18.6)                               # out-conveyor x extent
+STATION = (19.4, LINE_Z)
+OFFICE = (22.0, 26.0, -16.4, -20.4)               # x0, x1, z0 (south wall), z1
+OFFICE_H = 2.75
+OFFICE_DOOR_Z = OFFICE[3] + 1.15  # hinge; the opening runs 0.98 m north from it
+WIN_Y = (6.0, 8.2)
+LIGHTS = [(x, z) for z in (-24.0, -36.0, -48.0) for x in (-18.0, -6.0, 6.0, 18.0)]
+
+C = {
+    "press": pc.hexc("#3d5873"),
+    "guard": pc.hexc("#e2b51c"),
+    "black": pc.hexc("#151515"),
+    "liner": pc.hexc("#c9c7bd"),
+    "block": pc.hexc("#8d9088"),
+    "steel": pc.hexc("#7a7d7e"),
+    "coil": pc.hexc("#8e9294"),
+    "belt": pc.hexc("#1d1d1c"),
+    "office": pc.hexc("#d6ccb2"),
+    "desk": pc.hexc("#7d8471"),
+    "red": pc.hexc("#b3261e"),
+    "white": pc.hexc("#efede6"),
+    "blue": pc.hexc("#2b5a8f"),
+}
+RNG = np.random.default_rng(1017)
+
+
+def build_materials():
+    m = pe.build_materials()
+    m["concrete"] = gw.ph_material("pf_concrete", "concrete_floor_worn_001", 1024, vertex_color=True, tile_m=3.0)
+    m["window"] = gw.pbr_material("pf_window", base=(0.55, 0.6, 0.62), roughness=0.15, emission=(0.82, 0.88, 0.95), emission_strength=1.0)
+    m["highbay"] = gw.pbr_material("pf_highbay_lens", base=(0.95, 0.93, 0.88), roughness=0.3, emission=(1.0, 0.95, 0.86), emission_strength=6.0)
+    for k, col in (("red", (1.0, 0.08, 0.05)), ("yellow", (1.0, 0.7, 0.05)), ("green", (0.1, 1.0, 0.25))):
+        m["andon_" + k] = gw.pbr_material("pf_andon_" + k, base=tuple(c * 0.6 for c in col), roughness=0.3, emission=col, emission_strength=4.0)
+    # Welded-wire guard panels: a 5 cm grid, alpha cutout.
+    n = 256
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    wire = ((np.abs(((xx + 0.5) % 32) - 16) > 14.5) | (np.abs(((yy + 0.5) % 32) - 16) > 14.5)).astype(np.float32)
+    rgba = np.ones((n, n, 4), dtype=np.float32)
+    rgba[:, :, :3] = 0.85
+    rgba[:, :, 3] = wire
+    m["mesh"] = gw.pbr_material("pf_guard_mesh_cutout", color=gw.np_image("pf_guard_mesh_color", rgba), roughness=0.5, metallic=0.6,
+                                alpha=True, double_sided=True, vertex_color=True)
+    return m
+
+
+def box(bm, x0, x1, y0, y1, z0, z1, bevel=0.0):
+    """Axis-aligned box between two corners (glTF)."""
+    c = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    size = (abs(x1 - x0), abs(y1 - y0), abs(z1 - z0))
+    if bevel:
+        gw.bm_box(bm, c, size, bevel=bevel, segs=1, uv_scale=1.0)
+    else:
+        gw.bm_box(bm, c, size, uv_scale=1.0)
+
+
+def reparent(obj, parent):
+    """Parent keeping the world transform."""
+    bpy.context.view_layer.update()
+    obj.parent = parent
+    obj.matrix_parent_inverse = parent.matrix_world.inverted()
+
+
+# ---------------------------------------------------------------------------
+# Building: slab, block and liner walls, clerestory windows, bar joists and deck, columns, high bays
+# ---------------------------------------------------------------------------
+def build_shell(m, root):
+    def slab(bm):
+        pc.bm_quad(bm, (BX0 - 0.3, 0.0, BZ0 + 0.3), (BX1 + 0.3, 0.0, BZ0 + 0.3), (BX1 + 0.3, 0.0, BZ1 - 0.3), (BX0 - 0.3, 0.0, BZ1 - 0.3), uv_scale=1 / 3.0)
+
+    s = pc.bm_obj("plant_floor_slab", slab, [m["concrete"]], parent=root, smooth_angle=None)
+    pc.tint(s, (0.72, 0.71, 0.68))
+
+    win_bays = [z for z in np.arange(BZ0 - 4.0, BZ1 + 3.0, -6.0)]
+
+    def block(bm):
+        t = 0.2
+        # South wall with the double-door opening on x = 0, north wall, east and west walls.
+        for (a, b) in ((BX0, -0.97), (0.97, BX1)):
+            box(bm, a, b, 0.0, BLOCK_H, BZ0, BZ0 + t)
+        box(bm, -0.97, 0.97, 2.24, BLOCK_H, BZ0, BZ0 + t)
+        box(bm, BX0, BX1, 0.0, BLOCK_H, BZ1 - t, BZ1)
+        box(bm, BX0 - t, BX0, 0.0, BLOCK_H, BZ1, BZ0)
+        box(bm, BX1, BX1 + t, 0.0, BLOCK_H, BZ1, BZ0)
+
+    w = pc.bm_obj("plant_floor_walls", block, [m["cmu"]], parent=root, smooth_angle=None)
+    pc.tint(w, C["block"], grime=lambda q: pc.ground_dirt(q, height=0.7, strength=0.35))
+
+    def liner(bm):
+        # Liner panels from the block to the eave, cut for the clerestory band on the east and west walls.
+        t = 0.05
+        box(bm, BX0, BX1, BLOCK_H, EAVE, BZ0, BZ0 + t)
+        box(bm, BX0, BX1, BLOCK_H, EAVE, BZ1 - t, BZ1)
+        for x, sgn in ((BX0, -1), (BX1, 1)):
+            box(bm, x, x + sgn * t, BLOCK_H, WIN_Y[0], BZ1, BZ0)
+            box(bm, x, x + sgn * t, WIN_Y[1], EAVE, BZ1, BZ0)
+            edges = [BZ0]
+            for zc in win_bays:
+                edges += [zc + 2.0, zc - 2.0]
+            edges.append(BZ1)
+            for z0, z1 in zip(edges[0::2], edges[1::2]):
+                box(bm, x, x + sgn * t, WIN_Y[0], WIN_Y[1], z0, z1)
+        # Ribs every 0.3 m on the long walls.
+        for x, sgn in ((BX0, -1), (BX1, 1)):
+            z = BZ0 - 0.15
+            while z > BZ1:
+                for (ya, yb) in ((BLOCK_H, WIN_Y[0]), (WIN_Y[1], EAVE)):
+                    box(bm, x - sgn * 0.0, x - sgn * 0.03, ya, yb, z - 0.03, z + 0.03)
+                z -= 0.3048
+
+    ln = pc.bm_obj("plant_floor_liner", liner, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(ln, C["liner"], grime=lambda q: 1.0 - 0.18 * np.clip((q[:, 1] - 7.0) / 2.0, 0, 1))
+
+    def windows(bm):
+        for x, sgn in ((BX0, -1), (BX1, 1)):
+            for zc in win_bays:
+                for k in range(4):
+                    za = zc + 2.0 - k * 1.0
+                    box(bm, x + sgn * 0.01, x + sgn * 0.02, WIN_Y[0], WIN_Y[1], za - 0.97, za - 0.03)
+
+    pc.bm_obj("plant_floor_windows", windows, [m["window"]], parent=root, smooth_angle=None)
+
+    def mullions(bm):
+        for x, sgn in ((BX0, -1), (BX1, 1)):
+            for zc in win_bays:
+                for k in range(5):
+                    z = zc + 2.0 - k * 1.0
+                    box(bm, x - 0.04 * sgn, x + 0.02 * sgn, WIN_Y[0], WIN_Y[1], z - 0.03, z + 0.03)
+                box(bm, x - 0.04 * sgn, x + 0.02 * sgn, (WIN_Y[0] + WIN_Y[1]) / 2 - 0.03, (WIN_Y[0] + WIN_Y[1]) / 2 + 0.03, zc - 2.0, zc + 2.0)
+
+    mu = pc.bm_obj("plant_floor_mullions", mullions, [m["steel"]], parent=root, smooth_angle=None)
+    pc.tint(mu, (0.3, 0.3, 0.3))
+
+    def roof(bm):
+        pc.bm_quad(bm, (BX0, EAVE + 0.6, BZ1), (BX1, EAVE + 0.6, BZ1), (BX1, EAVE + 0.6, BZ0), (BX0, EAVE + 0.6, BZ0), uv_scale=1 / 2.0)
+        # Bar joists spanning east to west every 1.8 m, girders along z on the column lines.
+        z = BZ0 - 0.9
+        while z > BZ1:
+            box(bm, BX0, BX1, EAVE + 0.52, EAVE + 0.58, z - 0.04, z + 0.04)
+            box(bm, BX0, BX1, EAVE - 0.18, EAVE - 0.12, z - 0.04, z + 0.04)
+            x = BX0
+            while x < BX1 - 0.6:
+                gw.bm_cyl(bm, (x, EAVE - 0.15, z), (x + 0.6, EAVE + 0.55, z), 0.012, segs=4)
+                gw.bm_cyl(bm, (x + 0.6, EAVE + 0.55, z), (x + 1.2, EAVE - 0.15, z), 0.012, segs=4)
+                x += 1.2
+            z -= 1.8
+        for x in (-13.0, 0.0, 13.0):
+            box(bm, x - 0.15, x + 0.15, EAVE - 0.6, EAVE - 0.15, BZ1, BZ0)
+
+    rf = pc.bm_obj("plant_floor_roof", roof, [m["steel"]], parent=root, smooth_angle=None)
+    pc.tint(rf, (0.34, 0.34, 0.33))
+
+    def columns(bm):
+        for x in (-13.0, 0.0, 13.0):
+            for z in (-26.0, -46.0):
+                box(bm, x - 0.18, x + 0.18, 0.0, EAVE - 0.6, z - 0.01, z + 0.01)
+                for dz in (-0.17, 0.17):
+                    box(bm, x - 0.18, x + 0.18, 0.0, EAVE - 0.6, z + dz - 0.012, z + dz + 0.012)
+                box(bm, x - 0.012, x + 0.012, 0.0, EAVE - 0.6, z - 0.17, z + 0.17)
+
+    cl = pc.bm_obj("plant_floor_columns", columns, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(cl, C["guard"], grime=lambda q: np.where(q[:, 1] > 2.2, 0.42, 1.0))
+
+    def highbays(bm):
+        for (x, z) in LIGHTS:
+            gw.bm_cyl(bm, (x, EAVE - 0.15, z), (x, EAVE - 0.9, z), 0.012, segs=6)
+            gw.bm_lathe(bm, (x, EAVE - 1.25, z), (0, 1, 0), [(0.0, 0.4), (0.12, 0.4), (0.14, 0.28), (0.26, 0.05), (0.27, 0.0)], segs=18)
+
+    hb = pc.bm_obj("plant_floor_highbays", highbays, [m["paint"]], parent=root, smooth_angle=40)
+    pc.tint(hb, (0.55, 0.56, 0.55))
+
+    def lenses(bm):
+        for (x, z) in LIGHTS:
+            gw.bm_cyl(bm, (x, EAVE - 1.248, z), (x, EAVE - 1.26, z), 0.26, segs=18)
+
+    pc.bm_obj("plant_floor_highbay_lenses", lenses, [m["highbay"]], parent=root, smooth_angle=None)
+    for k, (x, z) in enumerate(LIGHTS):
+        pc.marker(f"plant_floor_light_{k}", (x, EAVE - 1.35, z), 0.0, parent=root, extras={"kind": "highbay"})
+
+    # The floor side of the entrance doors, closed, and the zone in front of them.
+    pe.door_leaf(m, "plant_floor_entrance_door_l", (-0.92, 0.0, BZ0 + 0.1), 0.915, 2.134, 0.0, 0.0, root, lite=(0.2, 0.4, 1.1, 1.85),
+                 color=pe.C["door"], swing=-90.0)
+    pe.door_leaf(m, "plant_floor_entrance_door_r", (0.92, 0.0, BZ0 + 0.1), 0.915, 2.134, 0.0, 180.0, root, lite=(0.2, 0.4, 1.1, 1.85),
+                 color=pe.C["door"], swing=90.0)
+    pc.marker("plant_floor_door_entrance", (0.0, 1.1, BZ0 - 0.6), 0.0, parent=root, extras={"radius": 1.0})
+    pc.marker("plant_floor_spawn", (0.3, 0.0, BZ0 - 1.2), 0.0, parent=root)
+
+
+def build_markings(m, root):
+    """Yellow aisle lines either side of the line and around the office; black and yellow hazard stripes at the
+    press bases and the conveyor end."""
+    def lines(bm):
+        for z in (LINE_Z + 4.2, LINE_Z - 4.2):
+            pc.bm_strip_on_ground(bm, (BX0 + 1.0, z), (BX1 - 1.0, z), 0.1, 0.004)
+        for x in (-1.6, 1.6):
+            pc.bm_strip_on_ground(bm, (x, BZ0 - 0.4), (x, LINE_Z + 4.2), 0.1, 0.004)
+        pc.bm_strip_on_ground(bm, (OFFICE[0] - 1.2, BZ0 - 0.4), (OFFICE[0] - 1.2, OFFICE[3] - 1.2), 0.1, 0.004)
+        pc.bm_strip_on_ground(bm, (OFFICE[0] - 1.2, OFFICE[3] - 1.2), (BX1 - 0.4, OFFICE[3] - 1.2), 0.1, 0.004)
+
+    ln = pc.bm_obj("plant_floor_lines", lines, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(ln, pe.C["yellow"], grime=lambda q: 0.8 + 0.2 * np.sin(q[:, 0] * 0.7 + q[:, 2] * 0.4))
+
+    def stripes(bm):
+        for px in PRESS_X:
+            x0, x1, z0, z1 = px - 2.3, px + 2.3, LINE_Z - 1.9, LINE_Z + 1.9
+            k = 0
+            x = x0
+            while x < x1:
+                for zz in (z0, z1):
+                    if k % 2 == 0:
+                        pc.bm_quad(bm, (x, 0.005, zz + 0.12), (x + 0.2, 0.005, zz + 0.12), (x + 0.2, 0.005, zz - 0.12), (x, 0.005, zz - 0.12))
+                x += 0.2
+                k += 1
+
+    st = pc.bm_obj("plant_floor_hazard_stripes", stripes, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(st, pe.C["yellow"])
+
+
+# ---------------------------------------------------------------------------
+# Line 3: coil, straightener, four presses with rams and dies, transfers, guarding, out-conveyor, station
+# ---------------------------------------------------------------------------
+def build_line(m, root):
+    z = LINE_Z
+
+    def coil(bm):
+        gw.bm_lathe(bm, (-21.5, 0.95, z), (0, 0, 1), [(0.32, -0.32), (0.78, -0.32), (0.78, 0.32), (0.32, 0.32), (0.32, -0.32)], segs=40)
+
+    cl = pc.bm_obj("plant_floor_coil", coil, [m["paint"]], parent=root, smooth_angle=40)
+    pc.tint(cl, C["coil"])
+
+    def cradle(bm):
+        box(bm, -22.6, -20.4, 0.0, 0.28, z - 0.6, z + 0.6)
+        for dx in (-0.55, 0.55):
+            gw.bm_cyl(bm, (-21.5 + dx, 0.4, z - 0.5), (-21.5 + dx, 0.4, z + 0.5), 0.12, segs=14)
+        # Straightener: a housing with a stack of rolls, and the strip running from coil to press 1.
+        box(bm, -18.4, -16.6, 0.0, 1.5, z - 0.75, z + 0.75)
+        box(bm, -18.2, -16.8, 1.5, 1.9, z - 0.55, z + 0.55)
+
+    cr = pc.bm_obj("plant_floor_coil_cradle", cradle, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(cr, C["press"])
+
+    def strip(bm):
+        box(bm, -21.0, -18.4, 1.0, 1.006, z - 0.3, z + 0.3)
+        box(bm, -16.6, PRESS_X[0] - 1.0, 1.05, 1.056, z - 0.3, z + 0.3)
+
+    sp = pc.bm_obj("plant_floor_strip", strip, [m["steel"]], parent=root, smooth_angle=None)
+    pc.tint(sp, (0.75, 0.76, 0.77))
+
+    for k, px in enumerate(PRESS_X, start=1):
+        def frame(bm, px=px):
+            box(bm, px - 1.55, px + 1.55, 0.0, 1.0, z - 1.25, z + 1.25)                 # bed
+            for dx in (-1.25, 1.25):
+                box(bm, px + dx - 0.3, px + dx + 0.3, 1.0, 5.6, z - 1.15, z + 1.15)     # uprights
+            box(bm, px - 1.6, px + 1.6, 5.6, 7.1, z - 1.3, z + 1.3)                     # crown
+            gw.bm_cyl(bm, (px + 0.9, 7.6, z - 0.9), (px + 0.9, 7.6, z - 0.55), 0.85, segs=28)   # flywheel
+            box(bm, px - 1.0, px + 0.2, 7.1, 7.8, z - 0.6, z + 0.6)                     # motor and drive
+            box(bm, px - 1.2, px + 1.2, 1.0, 1.12, z - 1.0, z + 1.0)                    # bolster
+            # Ladder and walkway rail on the crown.
+            for dz in (-0.2, 0.2):
+                gw.bm_cyl(bm, (px + 1.62, 1.0, z + 1.2 + dz), (px + 1.62, 7.1, z + 1.2 + dz), 0.02, segs=6)
+            y = 1.3
+            while y < 7.0:
+                gw.bm_cyl(bm, (px + 1.62, y, z + 1.0), (px + 1.62, y, z + 1.4), 0.015, segs=6)
+                y += 0.3
+
+        f = pc.bm_obj(f"plant_floor_press_{k}", frame, [m["paint"]], parent=root, smooth_angle=None)
+        pc.tint(f, C["press"], grime=lambda q: 1.0 - 0.25 * np.clip(1.0 - q[:, 1] / 1.2, 0, 1))
+
+        def ram(bm, px=px):
+            box(bm, px - 0.95, px + 0.95, 3.0, 4.0, z - 0.85, z + 0.85)                 # slide
+            box(bm, px - 0.8, px + 0.8, 2.5, 3.0, z - 0.7, z + 0.7)                     # upper die
+            for dx in (-0.6, 0.6):
+                box(bm, px + dx - 0.06, px + dx + 0.06, 2.75, 2.85, z + 0.7, z + 0.78)  # lifting lugs
+
+        r = pc.bm_obj(f"plant_floor_press_{k}_ram", ram, [m["paint"]], parent=root, smooth_angle=None)
+        pc.tint(r, (0.42, 0.44, 0.46))
+
+        def lower_die(bm, px=px):
+            box(bm, px - 0.8, px + 0.8, 1.12, 1.55, z - 0.7, z + 0.7)
+
+        ld = pc.bm_obj(f"plant_floor_press_{k}_die", lower_die, [m["paint"]], parent=root, smooth_angle=None)
+        pc.tint(ld, (0.38, 0.4, 0.42))
+        plate = pc.text_object(f"plant_floor_press_{k}_plate", f"KRAMER-VOSS  400 T   No. {k}", 0.09, m["plastic"], (px, 6.35, z + 1.305),
+                               (1, 0, 0), (0, 1, 0), depth=0.002, parent=root, max_width=2.6)
+        pc.tint(plate, C["white"])
+
+    # Transfers between presses, and the out-conveyor to the station.
+    def conveyors(bm):
+        for a, b in zip(PRESS_X[:-1], PRESS_X[1:]):
+            box(bm, a + 1.6, b - 1.6, 0.0, 0.85, z - 0.35, z + 0.35)
+        box(bm, CONV[0], CONV[1], 0.0, 0.82, z - 0.45, z + 0.45)
+        for x in np.arange(CONV[0] + 0.3, CONV[1], 1.2):
+            for dz in (-0.42, 0.42):
+                box(bm, x - 0.03, x + 0.03, 0.0, 0.82, z + dz - 0.03, z + dz + 0.03)
+
+    cv = pc.bm_obj("plant_floor_out_conveyor", conveyors, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(cv, pc.hexc("#4a5a44"))
+
+    def belt(bm):
+        for a, b in zip(PRESS_X[:-1], PRESS_X[1:]):
+            box(bm, a + 1.6, b - 1.6, 0.85, 0.87, z - 0.3, z + 0.3)
+        box(bm, CONV[0], CONV[1] + 0.05, 0.82, 0.86, z - 0.38, z + 0.38)
+        box(bm, CONV[0] - 0.05, CONV[1] + 0.1, 0.86, 0.95, z - 0.46, z - 0.42)          # side rails
+        box(bm, CONV[0] - 0.05, CONV[1] + 0.1, 0.86, 0.95, z + 0.42, z + 0.46)
+
+    bl = pc.bm_obj("plant_floor_belts", belt, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(bl, C["belt"])
+    pc.marker("plant_floor_part_spawn", (CONV[0] + 0.4, 0.87, z), 90.0, parent=root, extras={"note": "brackets ride +x to the conveyor end"})
+    pc.marker("plant_floor_conveyor_end", (CONV[1], 0.87, z), 90.0, parent=root)
+
+    # Guarding: welded-wire panels on yellow posts along the back (north) of the line, light curtains at each press.
+    def guard_posts(bm):
+        x = -19.5
+        while x <= 13.6:
+            box(bm, x - 0.03, x + 0.03, 0.0, 2.2, z - 2.43, z - 2.37)
+            x += 1.5
+        for px in PRESS_X:
+            for dx in (-1.05, 1.05):
+                box(bm, px + dx - 0.04, px + dx + 0.04, 0.6, 2.2, z + 1.36, z + 1.44)
+
+    gp = pc.bm_obj("plant_floor_guard_posts", guard_posts, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(gp, C["guard"])
+
+    def guard_mesh(bm):
+        x = -19.5
+        while x < 13.6:
+            pc.bm_quad(bm, (x + 0.03, 0.15, z - 2.4), (x + 1.47, 0.15, z - 2.4), (x + 1.47, 2.15, z - 2.4), (x + 0.03, 2.15, z - 2.4), uv_scale=1 / 1.6)
+            x += 1.5
+
+    gm = pc.bm_obj("plant_floor_guard_mesh", guard_mesh, [m["mesh"]], parent=root, smooth_angle=None)
+    pc.tint(gm, C["guard"])
+
+    # The station: anti-fatigue mat, the tub of finished brackets, the andon stack on its post.
+    sx, sz = STATION
+
+    def mat(bm):
+        box(bm, sx - 0.5, sx + 0.6, 0.0, 0.018, sz - 0.75, sz + 0.75, bevel=0.008)
+
+    mt = pc.bm_obj("plant_floor_station_mat", mat, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(mt, C["black"])
+    pc.marker("plant_floor_station", (sx, 0.0, sz), 90.0, parent=root, extras={"note": "stand spot, facing the conveyor end (-x)"})
+
+    def tub(bm):
+        tx, tz = sx + 0.15, sz + 1.25
+        box(bm, tx - 0.45, tx + 0.45, 0.12, 0.16, tz - 0.6, tz + 0.6)
+        for (a, b, c, d) in ((tx - 0.45, tx + 0.45, tz - 0.6, tz - 0.57), (tx - 0.45, tx + 0.45, tz + 0.57, tz + 0.6),
+                             (tx - 0.45, tx - 0.42, tz - 0.6, tz + 0.6), (tx + 0.42, tx + 0.45, tz - 0.6, tz + 0.6)):
+            box(bm, a, b, 0.12, 0.82, c, d)
+        for (dx, dz) in ((-0.38, -0.52), (0.38, -0.52), (-0.38, 0.52), (0.38, 0.52)):
+            box(bm, tx + dx - 0.05, tx + dx + 0.05, 0.0, 0.12, tz + dz - 0.05, tz + dz + 0.05)
+
+    tb = pc.bm_obj("plant_floor_tub", tub, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(tb, pc.hexc("#5a6670"), grime=lambda q: 0.8 + 0.2 * np.clip(q[:, 1] / 0.8, 0, 1))
+
+    ax, az = sx + 0.3, sz - 1.3
+    andon = gw.empty("plant_floor_andon", (ax, 0.0, az), root)
+
+    def post(bm):
+        gw.bm_cyl(bm, (ax, 0.0, az), (ax, 2.0, az), 0.025, segs=10)
+        gw.bm_cyl(bm, (ax, 0.0, az), (ax, 0.02, az), 0.15, segs=16)
+        gw.bm_cyl(bm, (ax, 2.44, az), (ax, 2.5, az), 0.07, segs=16)
+
+    ps = pc.bm_obj("plant_floor_andon_post", post, [m["steel"]], parent=root, smooth_angle=40)
+    pc.tint(ps, (0.3, 0.3, 0.3))
+    for i, k in enumerate(("green", "yellow", "red")):
+        def lens(bm, i=i):
+            gw.bm_cyl(bm, (ax, 2.0 + i * 0.145, az), (ax, 2.14 + i * 0.145, az), 0.065, segs=18)
+
+        o = pc.bm_obj(f"plant_floor_andon_{k}", lens, [m["andon_" + k]], parent=root, smooth_angle=None)
+        reparent(o, andon)
+
+    def board(bm):
+        box(bm, 0.6, 3.4, 4.85, 5.85, z + 2.56, z + 2.6)
+        for x in (0.9, 3.1):
+            gw.bm_cyl(bm, (x, 5.85, z + 2.58), (x, EAVE - 0.15, z + 2.58), 0.006, segs=4)
+
+    bd = pc.bm_obj("plant_floor_line_sign_board", board, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(bd, (0.06, 0.06, 0.07))
+    sign = pc.text_object("plant_floor_line_sign", "LINE 3", 0.5, m["plastic"], (2.0, 5.15, z + 2.605), (1, 0, 0), (0, 1, 0), depth=0.01,
+                          parent=root)
+    pc.tint(sign, pe.C["yellow"])
+
+    # Coworkers and the supervisor's walk (foot level; yaw 0 faces -z).
+    pc.marker("plant_floor_coworker_1", (PRESS_X[1] + 0.3, 0.0, z + 1.9), 0.0, parent=root)
+    pc.marker("plant_floor_coworker_2", (-19.2, 0.0, z + 1.5), 20.0, parent=root)
+    pc.marker("plant_floor_coworker_3", (PRESS_X[3] - 0.4, 0.0, z + 1.9), 0.0, parent=root)
+    pc.marker("plant_floor_dale_start", (OFFICE[0] - 0.8, 0.0, -19.4), 6.0, parent=root)
+    pc.marker("plant_floor_supervisor_stop", (sx + 0.4, 0.0, sz + 2.4), 10.0, parent=root)
+
+
+def build_storage(m, root):
+    """Die racks and spare dies along the north wall, gaylords and parts bins, a scrap hopper, pallets."""
+    def dies(bm):
+        for k in range(8):
+            x = -20.0 + k * 3.6
+            box(bm, x - 1.4, x + 1.4, 0.0, 0.12, BZ1 + 0.6, BZ1 + 2.0)
+            for j in range(int(RNG.integers(1, 3))):
+                h = RNG.uniform(0.35, 0.6)
+                y0 = 0.12 + j * 0.62
+                box(bm, x - RNG.uniform(0.6, 1.0), x + RNG.uniform(0.6, 1.0), y0, y0 + h, BZ1 + 0.75, BZ1 + 1.85)
+
+    d = pc.bm_obj("plant_floor_dies", dies, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(d, (0.4, 0.41, 0.42))
+
+    def bins(bm):
+        for (x, z) in ((16.0, -31.0), (17.4, -31.0), (-8.0, -42.5), (-6.5, -42.5), (8.0, -42.5), (22.0, -44.0), (22.0, -45.5)):
+            box(bm, x - 0.6, x + 0.6, 0.0, 0.13, z - 0.5, z + 0.5)                     # pallet
+            box(bm, x - 0.55, x + 0.55, 0.13, 0.95, z - 0.47, z + 0.47)
+
+    b = pc.bm_obj("plant_floor_bins", bins, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(b, np.array([pc.hexc("#2b5a8f"), pc.hexc("#6b6f73"), pc.hexc("#7a5a2e")])[(np.arange(len(b.data.vertices)) // 16) % 3])
+
+    def hopper(bm):
+        x = PRESS_X[2]
+        box(bm, x - 0.7, x + 0.7, 0.0, 0.9, LINE_Z - 2.2, LINE_Z - 1.4)
+
+    h = pc.bm_obj("plant_floor_scrap_hopper", hopper, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(h, pc.hexc("#3a3f3a"))
+
+
+# ---------------------------------------------------------------------------
+# Supervisor's office: block walls under a lid, a window to the floor, desk, three chairs, envelope and badge spot
+# ---------------------------------------------------------------------------
+def build_office(m, root):
+    x0, x1, z0, z1 = OFFICE
+    door_z = OFFICE_DOOR_Z        # hinge on the west wall; the leaf swings in toward the north end
+    win = (z0 - 0.6, z0 - 2.2)    # window in the west wall, sill 1.0, head 2.1
+
+    def walls(bm):
+        t = 0.15
+        box(bm, x0, x1, 0.0, OFFICE_H, z1 - t, z1)
+        # West wall: around the door (0.95 m) and the window.
+        box(bm, x0 - t, x0, 0.0, OFFICE_H, z0, win[0])
+        box(bm, x0 - t, x0, 0.0, 1.0, win[0], win[1])
+        box(bm, x0 - t, x0, 2.1, OFFICE_H, win[0], win[1])
+        box(bm, x0 - t, x0, 0.0, OFFICE_H, win[1], door_z + 0.03)
+        box(bm, x0 - t, x0, 2.13, OFFICE_H, door_z + 0.03, door_z - 0.95)
+        box(bm, x0 - t, x0, 0.0, OFFICE_H, door_z - 0.95, z1 - t)
+
+    w = pc.bm_obj("plant_floor_office_walls", walls, [m["cmu"]], parent=root, smooth_angle=None)
+    pc.tint(w, C["office"], grime=lambda q: pc.ground_dirt(q, height=0.5, strength=0.3))
+
+    def lid(bm):
+        box(bm, x0 - 0.15, x1, OFFICE_H, OFFICE_H + 0.1, z0, z1 - 0.15)
+
+    ld = pc.bm_obj("plant_floor_office_lid", lid, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(ld, (0.82, 0.81, 0.78))
+
+    def glass(bm):
+        box(bm, x0 - 0.08, x0 - 0.074, 1.0, 2.1, win[1], win[0])
+
+    pc.bm_obj("plant_floor_office_window", glass, [m["glass"]], parent=root, smooth_angle=None)
+    pe.door_leaf(m, "plant_floor_office_door", (x0 - 0.075, 0.0, door_z), 0.914, 2.134, 0.0, 90.0, root, lite=(0.15, 0.35, 1.05, 1.85),
+                 color=pe.C["door"], swing=90.0)
+
+    def ceiling_light(bm):
+        box(bm, 23.5, 24.7, OFFICE_H - 0.02, OFFICE_H - 0.005, -18.1, -18.7)
+
+    pc.bm_obj("plant_floor_office_troffer", ceiling_light, [m["troffer"]], parent=root, smooth_angle=None)
+    pc.marker("plant_floor_office_light", (24.1, OFFICE_H - 0.1, -18.4), 0.0, parent=root)
+
+    # Steel desk, its long side along z, the supervisor behind it on the east side.
+    dx, dz = 24.4, -18.45
+
+    def desk(bm):
+        box(bm, dx - 0.38, dx + 0.38, 0.73, 0.76, dz - 0.76, dz + 0.76, bevel=0.01)
+        box(bm, dx - 0.36, dx + 0.36, 0.0, 0.73, dz + 0.3, dz + 0.74)
+        box(bm, dx - 0.36, dx + 0.36, 0.0, 0.73, dz - 0.74, dz - 0.3)
+        box(bm, dx - 0.37, dx - 0.35, 0.15, 0.73, dz - 0.3, dz + 0.3)                  # modesty panel
+        # File cabinet in the corner and a CRT monitor and phone on the desk.
+        box(bm, 25.4, 25.9, 0.0, 1.32, z1 - 0.15 + 0.62, z1 - 0.15 + 0.02)
+
+    dk = pc.bm_obj("plant_floor_office_desk", desk, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(dk, C["desk"])
+
+    def crt(bm):
+        box(bm, dx + 0.0, dx + 0.36, 0.76, 1.1, dz - 0.62, dz - 0.26, bevel=0.02)
+        box(bm, dx + 0.36, dx + 0.375, 0.81, 1.05, dz - 0.59, dz - 0.29, bevel=0.01)          # bezel, facing the supervisor
+        box(bm, dx - 0.2, dx - 0.0, 0.76, 0.83, dz + 0.4, dz + 0.62, bevel=0.01)       # phone
+
+    cr = pc.bm_obj("plant_floor_office_crt", crt, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(cr, pc.hexc("#cfc6ae"))
+    for name, (cx, cz, yaw) in (("plant_floor_office_chair_supervisor", (dx + 0.75, dz, 90.0)),
+                                ("plant_floor_office_chair_player", (dx - 0.85, dz, -90.0)),
+                                ("plant_floor_office_chair_hr", (dx + 0.7, dz + 1.05, 35.0))):
+        def ch(bm, cx=cx, cz=cz, yaw=yaw):
+            pe.chair(bm, cx, cz, math.radians(yaw))
+
+        fr = pc.bm_obj(name + "_frame", ch, [m["steel"]], parent=root, smooth_angle=40)
+        pc.tint(fr, (0.35, 0.35, 0.35))
+        c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+
+        def seat(bm, cx=cx, cz=cz, c=c, s_=s_):
+            gw.bm_box(bm, (cx, 0.455, cz), (0.46, 0.05, 0.46), bevel=0.012, segs=1, uv_scale=1.0)
+            gw.bm_box(bm, (cx + s_ * 0.22, 0.72, cz + c * 0.22), (0.44 * abs(c) + 0.05 * abs(s_), 0.3, 0.44 * abs(s_) + 0.05 * abs(c)),
+                      bevel=0.012, segs=1, uv_scale=1.0)
+
+        st = pc.bm_obj(name + "_seat", seat, [m["plastic"]], parent=root, smooth_angle=None)
+        pc.tint(st, pc.hexc("#4b4f3e"))
+        mk = pc.marker(name, (cx, 0.0, cz), yaw, parent=root, extras={"seatY": 0.48})
+        reparent(fr, mk)
+        reparent(st, mk)
+    pc.marker("plant_floor_linda", (dx + 0.7, 0.0, dz + 1.05), 35.0, parent=root, extras={"note": "HR (Linda), seated in the HR chair"})
+
+    # The #10 envelope with the Halvorsen return address, and the spot where the badge is put down.
+    def env(bm):
+        box(bm, -0.1205, 0.1205, 0.0, 0.0015, -0.0525, 0.0525)
+
+    ev = pc.bm_obj("plant_floor_envelope", env, [m["paper"]], parent=root, smooth_angle=None)
+    pc.tint(ev, pc.hexc("#f1ede2"))
+    ev.location = gw.g2b(dx - 0.2, 0.761, dz + 0.1)
+    bpy.context.view_layer.update()
+    # Turned so the address reads toward the player's chair (west of the desk).
+    ev.rotation_euler = (0.0, 0.0, math.radians(-90.0))
+    for k, (txt, size, zt) in enumerate((("HALVORSEN STAMPING, INC.", 0.0055, -0.041), ("PERSONNEL", 0.0042, -0.034))):
+        t = pc.text_object(f"plant_floor_envelope_text_{k}", txt, size, m["plastic"], (-0.112, 0.0016, zt), (1, 0, 0), (0, 0, -1),
+                           depth=0.0, align="LEFT", parent=ev)
+        pc.tint(t, pc.hexc("#1f2a44"))
+    pc.marker("plant_floor_badge_drop", (dx - 0.2, 0.761, dz - 0.15), 90.0, parent=root)
+
+
+# ---------------------------------------------------------------------------
+REQUIRED_NODES = [
+    "plant_floor_spawn", "plant_floor_door_entrance", "plant_floor_station", "plant_floor_out_conveyor", "plant_floor_part_spawn",
+    "plant_floor_tub", "plant_floor_press_1_ram", "plant_floor_press_2_ram", "plant_floor_press_3_ram", "plant_floor_press_4_ram",
+    "plant_floor_andon", "plant_floor_andon_red", "plant_floor_andon_yellow", "plant_floor_andon_green",
+    "plant_floor_coworker_1", "plant_floor_coworker_2", "plant_floor_coworker_3", "plant_floor_dale_start", "plant_floor_supervisor_stop",
+    "plant_floor_office_door", "plant_floor_office_desk", "plant_floor_office_chair_player", "plant_floor_office_chair_hr",
+    "plant_floor_office_chair_supervisor", "plant_floor_linda", "plant_floor_envelope", "plant_floor_badge_drop",
+]
+
+
+def write_contract():
+    data = {
+        "glb": "assets/plant_floor.glb",
+        "units": "meters_gltf_yup",
+        "frame": "plant (same as plant_lot.glb and plant_entrance.glb): building toward -z; the bay starts at the entrance's floor doors",
+        "requiredNodes": REQUIRED_NODES,
+        "bay": {"x": [BX0, BX1], "z": [BZ1, BZ0], "eave": EAVE},
+        "line": {"z": LINE_Z, "pressX": PRESS_X, "ramStroke": 1.0, "conveyor": list(CONV)},
+        "office": {"x": [OFFICE[0], OFFICE[1]], "z": [OFFICE[3], OFFICE[2]], "height": OFFICE_H},
+        "collision": {
+            "out": "assets/plant_floor_collision.json",
+            "bounds": {"x": [BX0 - 0.4, BX1 + 0.4], "z": [BZ1 - 0.4, BZ0 + 0.4]},
+            "cell": 0.08,
+            "skipNodes": ["plant_floor_slab", "plant_floor_lines", "plant_floor_hazard_stripes", "plant_floor_roof", "plant_floor_highbays",
+                          "plant_floor_highbay_lenses", "plant_floor_liner", "plant_floor_windows", "plant_floor_mullions", "plant_floor_station_mat",
+                          "plant_floor_strip", "plant_floor_envelope", "plant_floor_office_lid",
+                          "plant_floor_line_sign_board"]
+                         # Door pivots (their leaves report the pivot's name): the runtime blocks doorways with the doors'
+                         # dynamic boxes.
+                         + ["plant_floor_office_door", "plant_floor_entrance_door_l", "plant_floor_entrance_door_r"],
+            "boxes": [
+                {"name": "col_floor_entrance_doors", "center": [0.0, 1.1, BZ0 + 0.1], "half": [0.95, 1.1, 0.04]},
+                {"name": "col_office_door_closed", "center": [OFFICE[0] - 0.075, 1.07, OFFICE_DOOR_Z - 0.46], "half": [0.03, 1.07, 0.46],
+                 "dynamic": "plant_floor_office_door"},
+            ],
+            "footprints": ["plant_floor_walls", "plant_floor_columns", "plant_floor_coil", "plant_floor_coil_cradle", "plant_floor_press_1",
+                           "plant_floor_press_2", "plant_floor_press_3", "plant_floor_press_4", "plant_floor_out_conveyor", "plant_floor_guard_posts",
+                           "plant_floor_tub", "plant_floor_andon_post", "plant_floor_dies", "plant_floor_bins", "plant_floor_scrap_hopper",
+                           "plant_floor_office_walls", "plant_floor_office_desk"],
+        },
+        "lights": {"highbays": [[x, EAVE - 1.35, z] for x, z in LIGHTS]},
+        "doors": pe.DOORS,
+    }
+    with open(OUT_JSON, "w") as f:
+        json.dump(data, f, indent=1)
+        f.write("\n")
+
+
+def main():
+    gw.reset_scene()
+    m = build_materials()
+    root = gw.empty("plant_floor")
+    build_shell(m, root)
+    build_markings(m, root)
+    build_line(m, root)
+    build_storage(m, root)
+    build_office(m, root)
+    missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
+    assert not missing, f"missing nodes: {missing}"
+    tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
+    print(f"[floor] total triangles {tris}")
+    if os.environ.get("EPIPHANY_NO_EXPORT") != "1":
+        write_contract()
+        gw.export_glb(OUT_GLB)
+
+
+if __name__ == "__main__":
+    main()

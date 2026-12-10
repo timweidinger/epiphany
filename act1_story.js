@@ -54,7 +54,14 @@
     { id: "core_seen", beat: 10, stage: 2, word: "Look", needs: ["halves_apart"], min: 1, objective: "Look inside" },
 
     // Stage 5 (beat 37), fixed early so the world model can key the shipping box to it: the box waits on a shelf until fetched.
-    { id: "box_fetched", beat: 37, stage: 5, word: "Fetch", afterStage: "tested", needs: [], min: 1, objective: "Get the shipping box" }
+    { id: "box_fetched", beat: 37, stage: 5, word: "Fetch", afterStage: "tested", needs: [], min: 1, objective: "Get the shipping box" },
+    // Beat 37 packed by hand. `handPack` rows run only with the hand-pack switch on; with it off the Pack button does all six.
+    { id: "foam_in", beat: 37, stage: 5, word: "Pack", afterStage: "tested", handPack: true, needs: ["box_fetched"], min: 2, objective: "Pack it for Meridian" },
+    { id: "valve_boxed", beat: 37, stage: 5, word: "Pack", afterStage: "tested", handPack: true, needs: ["foam_in"], min: 2, objective: "Pack it for Meridian" },
+    { id: "card_in", beat: 37, stage: 5, word: "Pack", afterStage: "tested", handPack: true, needs: ["valve_boxed"], min: 2, objective: "Pack it for Meridian" },
+    { id: "flaps_closed", beat: 37, stage: 5, word: "Pack", afterStage: "tested", handPack: true, needs: ["card_in"], min: 2, objective: "Pack it for Meridian" },
+    { id: "box_taped", beat: 37, stage: 5, word: "Pack", afterStage: "tested", handPack: true, needs: ["flaps_closed"], min: 4, objective: "Pack it for Meridian" },
+    { id: "label_on", beat: 37, stage: 5, word: "Pack", afterStage: "tested", handPack: true, needs: ["box_taped"], min: 3, objective: "Pack it for Meridian" }
   ];
 
   const STEP_MAP = {};
