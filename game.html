@@ -8469,8 +8469,9 @@ window.EPI_BOOT = (function () {
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
-    HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), ACTS_LOCKED ? [["W A S D", "walk"], ["Mouse", "look"], ["E", "use"]] : [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"], ["Tab", "Console"]]);
-    if (ACTS_LOCKED && HINT_KEYS_OK) queueHint("hint_keys", null, null, true);
+    // In Act 1 David reads the keys and the subtitle shows them, so there is no key card.
+    if (!ACTS_LOCKED) HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"], ["Tab", "Console"]]);
+    else if (HINT_KEYS_OK) queueHint("hint_keys", null, null, true);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
 
     const titleEl = document.getElementById("titleScreen");
