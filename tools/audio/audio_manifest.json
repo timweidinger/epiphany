@@ -1085,6 +1085,36 @@
       "text": "Too early to turn in."
     },
     {
+      "id": "hint_next_glowing",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Next part's the one glowing on the mat."
+    },
+    {
+      "id": "hint_clamp_vise",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "Clamp the housing. Turn the vise handle."
+    },
+    {
+      "id": "hint_torque_wrench",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "next_text": " he said quietly, close and helpful.",
+      "text": "Bolt's snug. Put the torque wrench on it."
+    },
+    {
+      "id": "hint_torque_click",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "next_text": " he said quietly, close and helpful.",
+      "text": "Pull the wrench round till it clicks."
+    },
+    {
       "id": "v_call_meridian_1",
       "kind": "voice",
       "voice": "meridian",

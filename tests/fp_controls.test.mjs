@@ -176,7 +176,7 @@ test("look: sensitivity, invert, pitch clamp and yaw wrap", () => {
 
 test("every Act 1 station has a standing spot within arm's reach", () => {
   const { nav } = world();
-  for (const name of ["workbench", "prop_dyno_rig", "prop_ship_box", "prop_phone", "prop_car", "prop_house_door", "garage_door"]) {
+  for (const name of ["workbench", "prop_dyno_rig", "box_root", "prop_phone", "prop_car", "prop_house_door", "garage_door"]) {
     const b = collision.footprints[name];
     let best = Infinity;
     for (let z = b[1] - 1; z <= b[3] + 1; z += 0.04) for (let x = b[0] - 1; x <= b[2] + 1; x += 0.04) {
@@ -406,4 +406,31 @@ test("a closed door blocks its doorway, an open one lets the player through, and
   walk(ctl, 0, 0, 0.1, 60);
   const p = ctl.getPose();
   assert.ok(nav.distance(p.x, p.z) >= R - 0.006, "pushed clear of the leaf: " + nav.distance(p.x, p.z).toFixed(3));
+});
+
+test("one key press reaches one handler: the first that takes it stops the event for everyone else", () => {
+  const press = () => ({ prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } });
+  const calls = [];
+  const keys = FP.createKeyDispatcher();
+  keys.add("bench", () => { calls.push("bench"); return false; });
+  keys.add("leave station", () => { calls.push("leave station"); return true; });
+  keys.add("first person", () => { calls.push("first person"); return true; });
+  const e = press();
+  assert.equal(keys.handle(e), "leave station");
+  assert.deepEqual(calls, ["bench", "leave station"], "the first person handler never sees a press the station took");
+  assert.ok(e.stopped && e.prevented, "a taken press is stopped, so listeners outside the dispatcher do not see it either");
+
+  const overlay = FP.createKeyDispatcher(), seen = [];
+  overlay.add("overlay", () => "pass");
+  overlay.add("first person", () => { seen.push("first person"); return true; });
+  const o = press();
+  assert.equal(overlay.handle(o), "pass");
+  assert.deepEqual(seen, [], "with an overlay open no handler in the dispatcher acts");
+  assert.ok(!o.stopped && !o.prevented, "and the press goes on, untouched, to the overlay's own listener");
+
+  const none = FP.createKeyDispatcher();
+  none.add("bench", () => false);
+  const n = press();
+  assert.equal(none.handle(n), null);
+  assert.ok(!n.stopped && !n.prevented, "a press nobody takes is left alone (browser shortcuts keep working)");
 });

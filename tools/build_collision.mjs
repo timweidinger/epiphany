@@ -34,7 +34,7 @@ GARAGE_WORLD.LAYOUT.forEach(function (move) {
   const m = GARAGE_WORLD.moveMatrix(move);
   move.nodes.forEach(function (n) { LAYOUT_MOVES.set(n, m); });
 });
-const NAMED_FOOTPRINTS = ["workbench", "prop_car", "prop_house_door", "garage_door", "metal_shelving", "metal_shelving_bay", "red_tool_chest", "prop_phone", "prop_dyno_rig", "prop_ship_box"];
+const NAMED_FOOTPRINTS = ["workbench", "prop_car", "prop_house_door", "garage_door", "metal_shelving", "metal_shelving_bay", "red_tool_chest", "prop_phone", "prop_dyno_rig", "box_root"];
 
 export function parseGlb(buf) {
   if (buf.readUInt32LE(0) !== 0x46546c67) throw new Error("not a GLB file");
