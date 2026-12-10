@@ -820,6 +820,186 @@
     "voice": "narrator_hint",
     "text": "Phone's ringing. Better get it."
   },
+  "hint_keys": {
+    "file": "hint_keys.mp3",
+    "kind": "voice",
+    "durationSec": 3.45,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.6,
+    "bytes": 42362,
+    "voice": "narrator_hint",
+    "text": "W A S D to walk, the mouse to look, E to use."
+  },
+  "hint_click_look": {
+    "file": "hint_click_look.mp3",
+    "kind": "voice",
+    "durationSec": 1.17,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.9,
+    "bytes": 14777,
+    "voice": "narrator_hint",
+    "text": "Click to look around."
+  },
+  "hint_task_assemble": {
+    "file": "hint_task_assemble.mp3",
+    "kind": "voice",
+    "durationSec": 1.31,
+    "lufs": -18.9,
+    "truePeakDbtp": -5.2,
+    "bytes": 16344,
+    "voice": "narrator_hint",
+    "text": "Put the valve together."
+  },
+  "hint_task_wait": {
+    "file": "hint_task_wait.mp3",
+    "kind": "voice",
+    "durationSec": 1.44,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.6,
+    "bytes": 18225,
+    "voice": "narrator_hint",
+    "text": "Nothing to do now but wait."
+  },
+  "hint_task_build": {
+    "file": "hint_task_build.mp3",
+    "kind": "voice",
+    "durationSec": 1.07,
+    "lufs": -19.1,
+    "truePeakDbtp": -3.9,
+    "bytes": 13523,
+    "voice": "narrator_hint",
+    "text": "Build the batch."
+  },
+  "hint_task_explore": {
+    "file": "hint_task_explore.mp3",
+    "kind": "voice",
+    "durationSec": 1.5,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.1,
+    "bytes": 18852,
+    "voice": "narrator_hint",
+    "text": "Have a look around the garage."
+  },
+  "hint_use_bench": {
+    "file": "hint_use_bench.mp3",
+    "kind": "voice",
+    "durationSec": 1.57,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.4,
+    "bytes": 19792,
+    "voice": "narrator_hint",
+    "text": "Press E to use the workbench."
+  },
+  "hint_use_dyno": {
+    "file": "hint_use_dyno.mp3",
+    "kind": "voice",
+    "durationSec": 1.56,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.8,
+    "bytes": 19479,
+    "voice": "narrator_hint",
+    "text": "Press E to use the dyno rig."
+  },
+  "hint_use_box": {
+    "file": "hint_use_box.mp3",
+    "kind": "voice",
+    "durationSec": 1.88,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.7,
+    "bytes": 23554,
+    "voice": "narrator_hint",
+    "text": "Press E to use the shipping box."
+  },
+  "hint_use_phone": {
+    "file": "hint_use_phone.mp3",
+    "kind": "voice",
+    "durationSec": 1.56,
+    "lufs": -19.0,
+    "truePeakDbtp": -6.2,
+    "bytes": 19479,
+    "voice": "narrator_hint",
+    "text": "Press E to use the wall phone."
+  },
+  "hint_use_engine": {
+    "file": "hint_use_engine.mp3",
+    "kind": "voice",
+    "durationSec": 1.74,
+    "lufs": -19.0,
+    "truePeakDbtp": -6.3,
+    "bytes": 21673,
+    "voice": "narrator_hint",
+    "text": "Press E to look at the engine bay."
+  },
+  "hint_use_door": {
+    "file": "hint_use_door.mp3",
+    "kind": "voice",
+    "durationSec": 1.69,
+    "lufs": -18.9,
+    "truePeakDbtp": -4.7,
+    "bytes": 21046,
+    "voice": "narrator_hint",
+    "text": "Press E to go inside and sleep."
+  },
+  "hint_engine_notes": {
+    "file": "hint_engine_notes.mp3",
+    "kind": "voice",
+    "durationSec": 2.02,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.6,
+    "bytes": 25121,
+    "voice": "narrator_hint",
+    "text": "The valve goes in the upper coolant hose."
+  },
+  "hint_torque": {
+    "file": "hint_torque.mp3",
+    "kind": "voice",
+    "durationSec": 2.77,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.1,
+    "bytes": 34212,
+    "voice": "narrator_hint",
+    "text": "Click when the needle reaches the green band."
+  },
+  "hint_built": {
+    "file": "hint_built.mp3",
+    "kind": "voice",
+    "durationSec": 2.93,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.8,
+    "bytes": 35779,
+    "voice": "narrator_hint",
+    "text": "All twenty parts are in. Take it to the dyno."
+  },
+  "hint_not_yet_phone": {
+    "file": "hint_not_yet_phone.mp3",
+    "kind": "voice",
+    "durationSec": 3.05,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.8,
+    "bytes": 37346,
+    "voice": "narrator_hint",
+    "text": "Answer the wall phone before you go back inside."
+  },
+  "hint_not_yet_dyno": {
+    "file": "hint_not_yet_dyno.mp3",
+    "kind": "voice",
+    "durationSec": 1.27,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.5,
+    "bytes": 16030,
+    "voice": "narrator_hint",
+    "text": "The dyno's still running."
+  },
+  "hint_not_yet_today": {
+    "file": "hint_not_yet_today.mp3",
+    "kind": "voice",
+    "durationSec": 1.28,
+    "lufs": -19.0,
+    "truePeakDbtp": -6.3,
+    "bytes": 16030,
+    "voice": "narrator_hint",
+    "text": "Too early to turn in."
+  },
   "v_call_meridian_1": {
     "file": "v_call_meridian_1.mp3",
     "kind": "voice",
