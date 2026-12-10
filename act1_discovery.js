@@ -231,14 +231,16 @@
     const waiting = [];
     const voiceLog = [];
     function lineSeconds(text) { return 0.7 + text.split(/\s+/).length * 0.42; }
-    function playLine(id) {
+    // Returns what the engine returns (playThought: false when the thought could not start now).
+    function playLine(id, opts) {
       const line = STORY.LINES[id];
       voiceLog.push(id);
       if (line.kind === "p") sched.lastPlayerAt = now;
       else sched.otherBusyUntil = now + lineSeconds(line.text);
       // Thoughts go through the engine's thought API (it also enforces the overlap rule); lines through playVoice.
-      if (line.kind === "p" && ctx.audio && ctx.audio.playThought) ctx.audio.playThought(id, line.text);
-      else if (ctx.audio && ctx.audio.playVoice) ctx.audio.playVoice(id, line.speaker || (line.kind === "n" ? "Narrator" : ""), line.text);
+      if (line.kind === "p" && ctx.audio && ctx.audio.playThought) return ctx.audio.playThought(id, line.text, opts);
+      if (ctx.audio && ctx.audio.playVoice) return ctx.audio.playVoice(id, line.speaker || (line.kind === "n" ? "Narrator" : ""), line.text, opts);
+      return false;
     }
     function say(id, opts) {
       if (!STORY.LINES[id]) return;
@@ -345,7 +347,7 @@
       if (!station || station.k < 1) return null;
       camera.updateMatrixWorld();
       centerRc.setFromCamera(centerNdc, camera);
-      centerRc.far = station.def.reach || 2.5;
+      centerRc.far = 2.5;
       let best = null, bestD = Infinity;
       const list = ctx.interactables;
       for (let i = 0; i < list.length; i++) {
@@ -428,7 +430,7 @@
     function enterStation(def) {
       if (station && station.def === def) return;
       station = { def: def, k: 0, dir: 1, lookYaw: 0, lookPitch: 0, savedFp: ctx.getFp() };
-      hud("setCinematic", !def.walk);
+      hud("setCinematic", true);
       camFrom.copy(camera.position); camFromQ.copy(camera.quaternion);
       burst(0.18, 0.03, "lowpass", 300, 0.6);
     }
@@ -442,7 +444,7 @@
     function cameraOverride(cam, dt) {
       if (!station) return false;
       const st = station;
-      st.k = Math.max(0, Math.min(1, st.k + st.dir * dt / (st.def.blend || 0.6)));
+      st.k = Math.max(0, Math.min(1, st.k + st.dir * dt / 0.6));
       const d = st.def;
       stationCam.position.set(d.pos[0], d.pos[1], d.pos[2]);
       stationCam.lookAt(d.look[0], d.look[1], d.look[2]);
@@ -483,9 +485,8 @@
       const mx = e.movementX || 0, my = e.movementY || 0;
       if (holding && (activeDrag || station.def.drag)) { dragDx += mx; dragDy += my; return; }
       if (document.pointerLockElement || (e.buttons & 1)) {
-        const lr = station.def.lookRange || [0.5, 0.4];
-        station.lookYaw = Math.max(-lr[0], Math.min(lr[0], station.lookYaw - mx * 0.002));
-        station.lookPitch = Math.max(-lr[1], Math.min(lr[1], station.lookPitch - my * 0.002));
+        station.lookYaw = Math.max(-0.5, Math.min(0.5, station.lookYaw - mx * 0.002));
+        station.lookPitch = Math.max(-0.4, Math.min(0.4, station.lookPitch - my * 0.002));
       }
     });
     listen(window, "keydown", function (e) {
@@ -495,7 +496,7 @@
         if (station && !e.repeat) { const t = stationTarget(); if (t) t.action(); }
         holding = true;
       }
-      if (station && !station.def.walk && (k === "escape" || k === "s" || k === "arrowdown")) leaveStation();
+      if (station && (k === "escape" || k === "s" || k === "arrowdown")) leaveStation();
     });
     listen(window, "keyup", function (e) { if (e.key.toLowerCase() === "e") holding = false; });
 
@@ -1118,7 +1119,9 @@
     let doorLatched = false;
 
     // ----- Engine: start, idle shake, exhaust haze, stop -----
-    const carNode = ctx.root.getObjectByName("prop_car");
+    // epi-garage's car (garage_car.glb) is attached to the scene, beside garage.glb's root: take the prop_car with geometry.
+    let carNode = null;
+    scene.traverse(function (o) { if (!carNode && o.name === "prop_car" && !new THREE.Box3().setFromObject(o).isEmpty()) carNode = o; });
     const carHome = carNode ? carNode.position.clone() : new THREE.Vector3();
     const carRot = carNode ? carNode.rotation.clone() : new THREE.Euler();
     let engine = 0; // 0 off, 1 idling; in between while cranking or dying
@@ -1597,6 +1600,14 @@
       aim: function (x, y, z) { const fp = ctx.getFp(); const dx = x - fp.x, dy = y - (fp.eyeY || 1.66), dz = z - fp.z; ctx.setFp(fp.x, fp.z, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))); },
       thermo: function () { return thermoTemp; },
       clock: function () { return STORY.formatClock(clockShown); },
+      // Where the UV cone points and how close the dye trail and the stain are to it (angle in radians).
+      uvProbe: function () {
+        const r = function (v) { return [v.x, v.y, v.z].map(function (x) { return Math.round(x * 1000) / 1000; }); };
+        const off = function (p) { const d = p.clone().sub(uvUniforms.uPos.value); return { d: Math.round(d.length() * 100) / 100, a: Math.round(Math.acos(Math.min(1, d.normalize().dot(uvUniforms.uDir.value))) * 100) / 100 }; };
+        const sg = new THREE.Vector3(); stainGlow.getWorldPosition(sg);
+        return { pos: r(uvUniforms.uPos.value), dir: r(uvUniforms.uDir.value), half: Math.round(Math.acos(uvUniforms.uCos.value) * 100) / 100, trail: trail.length,
+          trail0: trail.length ? off(trail[0].position.clone()) : null, trailLast: trail.length ? off(trail[trail.length - 1].position.clone()) : null, stain: off(sg), stainPos: r(sg) };
+      },
       P: P, scanBay: scanBay, root: function () { return ctx.root; }, scene: function () { return scene; },
       find: function (re) {
         const rx = new RegExp(re, "i"); const out = [];

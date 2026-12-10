@@ -1,50 +1,64 @@
-// The prologue end to end on the stand-in rooms: every phase advances through the same E actions a player uses.
+// The prologue end to end on the stand-in spaces, through the runtime's test hooks (window.__EPIPHANY__.prologue):
+// interact(anchor) runs what E runs there, enterZone(name, dx, dz) stands the player at a node, lookAt(name) turns
+// to it. The developer switch (localStorage epiphany_dev_prologue = "1") is set before load.
 // Usage: node prologue_run.mjs <out dir>   (serves from http://localhost:8931, dist/ of this worktree)
 import { open } from "./lib.mjs";
 const out = process.argv[2];
 const g = await open({ init: () => localStorage.setItem("epiphany_dev_prologue", "1") });
 let n = 0;
 const shot = async (name) => { n++; await g.shot(`${out}/p${String(n).padStart(2, "0")}_${name}.png`); };
-const pro = () => g.dbg("prologue");
+const H = (fn, ...a) => g.page.evaluate(([fn, a]) => window.__EPIPHANY__.prologue[fn](...a), [fn, a]);
 const until = async (what, test, max = 60000) => {
   const t0 = Date.now();
-  while (Date.now() - t0 < max) { const v = await pro(); if (test(v)) return v; await g.wait(150); }
-  console.log("TIMEOUT", what, JSON.stringify(await pro()));
+  while (Date.now() - t0 < max) { const v = await H("view"); if (test(v)) return v; await g.wait(150); }
+  console.log("TIMEOUT", what, JSON.stringify(await H("view")));
 };
-const use = async (id) => { const r = await g.dbg("use", "pro_" + id); if (r !== "ok") console.log("use", id, r, JSON.stringify(await pro())); return r; };
-const t0 = Date.now();
-await until("lot", (v) => v.phase === "lot");
 const heard = async (id, max = 40000) => { const t = Date.now(); while (Date.now() - t < max) { if ((await g.dbg("voiceLog")).includes(id)) return; await g.wait(200); } console.log("never heard", id); };
-for (let i = 0; i < 100; i++) { const st = await g.dbg("station"); if (st && st.k >= 1) break; await g.wait(150); }
-await g.wait(500); await shot("lot_seat");
-await heard("p_pro_early");
-await use("car_door"); for (let i = 0; i < 100; i++) { const st = await g.dbg("station"); if (st && st.k >= 1) break; await g.wait(150); } await shot("lot_door");
-await use("staff_door"); await until("clock_in", (v) => v.phase === "clock_in" && v.spot === "clock"); await heard("p_pro_flyer"); await g.wait(800); await shot("clock_flyer"); await heard("p_pro_nothing");
-await use("locker"); await g.wait(2400);
-await use("time_clock"); await g.wait(600); await shot("clocked_in");
-await until("press", (v) => v.phase === "press"); await g.wait(5400); await shot("press_work");
-for (let i = 0; i < 6; i++) { await use("bracket"); await g.wait(1100); if (i === 3) await shot("press_tub"); }
-await until("follow", (v) => v.phase === "follow"); await g.wait(1500); await shot("line_stopped");
-await until("dale lines", (v) => v.ready.follow, 40000); await shot("dale_here");
-await use("dale"); await until("take_envelope", (v) => v.phase === "take_envelope");
-await g.wait(3500); await shot("office");
-await until("envelope ready", (v) => v.ready.envelope, 60000); await use("envelope");
-await until("return_badge", (v) => v.phase === "return_badge"); await g.wait(800); await shot("envelope_taken");
-await until("badge ready", (v) => v.ready.badge, 20000); await shot("badge_asked"); await use("desk");
-await until("walk_out", (v) => v.phase === "walk_out");
-await until("locker ready", (v) => v.ready.locker, 30000); await shot("aisle");
-await use("locker"); await g.wait(6400); await use("locker"); await g.wait(1500); await shot("locker_bag");
-await until("outside", (v) => v.spot === "outside", 30000); await g.wait(1500); await shot("lot_back");
-await use("car_door");
-// The drive runs on game time, which lags real time in headless runs: time the frames by the drive clock.
-await until("drive 6 s", (v) => v.drive >= 6); await shot("drive");
+const act = async (anchor) => { const r = await H("interact", anchor); if (r !== "ok") console.log("interact", anchor, r, JSON.stringify(await H("view"))); return r; };
+const zone = async (name, dx, dz) => { const r = await H("enterZone", name, dx || 0, dz || 0); if (r !== "ok") console.log("zone", name, r); await g.wait(300); };
+const look = async (name) => { await H("lookAt", name); await g.wait(500); };
+const t0 = Date.now();
+// 1. lot: seated in the dark, the opening line, out of the car, to the staff door
+await until("lot seated", (v) => v.phase === "lot" && v.seated); await g.wait(1500); await shot("lot_seat");
+await heard("p_pro_early"); await H("standUp"); await g.wait(1200);
+await look("plant_lot_entrance_door"); await shot("lot_standing");
+await zone("plant_lot_entrance_door", 0, 1.0); await look("plant_lot_entrance_door"); await act("plant_lot_entrance_door");
+// 2. clock_in: the flyer, the locker, the time clock
+await until("entrance", (v) => v.phase === "clock_in" && v.space === "plant_entrance"); await g.wait(1500); await shot("entrance");
+await zone("plant_entrance_flyer", 0, 1.4); await look("plant_entrance_flyer"); await heard("p_pro_flyer"); await shot("flyer"); await heard("p_pro_nothing");
+await zone("plant_entrance_locker", 0, -0.9); await look("plant_entrance_locker"); await act("plant_entrance_locker"); await g.wait(1200);
+await zone("plant_entrance_time_clock", 0, 0.9); await look("plant_entrance_time_clock"); await act("plant_entrance_time_clock"); await g.wait(300); await shot("clocked_in");
+// 3. press: six brackets into the tub
+await until("floor", (v) => v.phase === "press" && v.space === "plant_floor"); await g.wait(1800); await look("plant_floor_tub"); await shot("press");
+for (let i = 0; i < 6; i++) { await act("plant_floor_out_conveyor"); await g.wait(1100); if (i === 3) await shot("press_tub"); }
+// 4. follow: the line stops, Dale comes over, the office door
+await until("follow", (v) => v.phase === "follow"); await g.wait(2500); await shot("line_stopped");
+await until("dale lines", (v) => v.ready.follow, 60000); await shot("dale_here");
+await zone("plant_floor_office_door");
+// 5 and 6. the office: the envelope, the badge
+await until("take_envelope", (v) => v.phase === "take_envelope"); await g.wait(2500); await shot("office");
+await until("envelope ready", (v) => v.ready.envelope, 90000); await act("plant_floor_envelope");
+await until("return_badge", (v) => v.phase === "return_badge"); await until("badge ready", (v) => v.ready.badge, 30000); await shot("badge_asked");
+await act("plant_floor_badge_drop");
+// 7. walk_out: across the floor, the locker, past the time clock, the lot, the car
+await until("walk_out standing", (v) => v.phase === "walk_out" && !v.seated, 30000); await g.wait(800);
+await zone("plant_floor_office_desk", -3.2, 0.6); await heard("p_pro_dont_look"); await shot("walking_out");
+await zone("plant_floor_door_entrance");
+await until("entrance again", (v) => v.space === "plant_entrance");
+await zone("plant_entrance_locker", 0, -0.9); await look("plant_entrance_locker"); await act("plant_entrance_locker");
+await until("bagged", (v) => v.ready.bagged); await heard("p_pro_money"); await shot("locker");
+await zone("plant_entrance_time_clock", 0, 1.0); await heard("p_pro_badge");
+await zone("plant_entrance_door_lot");
+await until("lot again", (v) => v.space === "plant_lot"); await heard("p_pro_okay"); await shot("lot_back");
+await zone("plant_lot_car_door", 0.7, 0); await look("plant_lot_car_door"); await act("plant_lot_car_door");
+// 8. drive: timed by the drive clock, which runs on game time
+await until("drive", (v) => v.phase === "drive" && v.drive >= 6, 60000); await shot("drive");
 await until("drive 14 s", (v) => v.drive >= 14); await shot("drive_gauge");
 await until("drive 21 s", (v) => v.drive >= 21); await shot("drive_steam");
 await until("garage", (v) => v.phase === null, 30000);
-for (let i = 0; i < 100 && !(await g.dbg("voiceLog")).includes("n_open_pro"); i++) await g.wait(200);
-await g.wait(1500); await shot("garage_after");
-const st = await g.page.evaluate(() => { const s = window.__EPIPHANY__.getState ? window.__EPIPHANY__.getState() : null; return s ? { phase: s.phase, prologue: s.prologue, clock: s.clockMin, day: s.day } : null; });
-console.log("game", JSON.stringify(st));
+await heard("n_open_pro", 30000); await g.wait(1500); await shot("garage_after");
+const st = await g.page.evaluate(() => { const s = window.__EPIPHANY__.getState(); return { phase: s.phase, prologue: s.prologue, clock: s.clockMin, day: s.day }; });
+console.log("game", JSON.stringify(st), "pose", JSON.stringify((await H("view")).pose));
 console.log("voice:", (await g.dbg("voiceLog")).join(","));
 console.log("clock", await g.dbg("clock"), "seconds", Math.round((Date.now() - t0) / 1000));
 console.log("errs:", JSON.stringify(g.errs.slice(0, 8)));
