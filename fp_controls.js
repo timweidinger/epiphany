@@ -40,6 +40,13 @@
     spawn: { x: 0.95, z: 0.35, yaw: 0.32, pitch: -0.1 }
   };
 
+  // Close looks at the car for story beats, in the car node's own frame (nose toward -z), so they follow the car.
+  // eye and look are local meters; lookAround is how far the player may look away from look, in radians.
+  const CAR_SPOTS = {
+    under_car: { eye: [1.2, 0.12, -0.2], look: [0, 0.1, -0.2], lookAround: 0.7 },   // lying beside the right sill
+    engine_bay: { eye: [0.75, 1.38, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 } // leaning over the right fender
+  };
+
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
   function smooth01(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 
@@ -127,6 +134,21 @@
   }
 
   // A plain rectangle of open floor, for when no collision data was built.
+  // Whether a close-up camera position (world meters) is in open air: above the floor and below the rafters,
+  // inside the room, clear of every named object except `into` (the object the spot looks into), and, outside
+  // that object's footprint, clear of every other blocking surface by 5 cm.
+  function spotIsClear(nav, x, y, z, into) {
+    const d = nav.data, fps = d.footprints || {}, room = d.room, m = 0.05;
+    if (!(y > m && y < 1.9)) return false;
+    if (room && (x < room.x[0] + 2 * m || x > room.x[1] - 2 * m || z < room.z[0] + 2 * m || z > room.z[1] - 2 * m)) return false;
+    for (const k in fps) {
+      const f = fps[k];
+      if (k !== into && x > f[0] - m && x < f[2] + m && z > f[1] - m && z < f[3] + m) return false;
+    }
+    const own = fps[into];
+    return !!(own && x >= own[0] && x <= own[2] && z >= own[1] && z <= own[3]) || nav.distance(x, z) >= m;
+  }
+
   function createBoxNav(minX, minZ, maxX, maxZ) {
     const cell = 0.1, step = 0.01, pad = 2;
     const cols = Math.ceil((maxX - minX) / cell) + pad * 2, rows = Math.ceil((maxZ - minZ) / cell) + pad * 2;
@@ -148,7 +170,7 @@
     const o = opts || {};
     const T = Object.assign({}, TUNING, o.tuning);
     const bench = nav.data.footprints && nav.data.footprints.workbench;
-    const settings = { sensitivity: 1, invertY: false, headBob: true };
+    const settings = { sensitivity: 1, invertY: false, headBob: true, lookLean: true };
     const s = { x: T.spawn.x, z: T.spawn.z, vx: 0, vz: 0, yaw: T.spawn.yaw, pitch: T.spawn.pitch, crouching: false, crouch: 0, lean: 0, stride: 0.5, bobGain: 0 };
     const input = { f: 0, r: 0 };
     const eye = { x: s.x, y: T.eyeStand, z: s.z };
@@ -218,7 +240,7 @@
       s.bobGain += (Math.min(1, speed / T.walkSpeed) - s.bobGain) * (1 - Math.exp(-dt / 0.15));
       const bob = settings.headBob ? -T.bobHeight * s.bobGain * (0.5 + 0.5 * Math.cos(2 * Math.PI * s.stride)) : 0;
 
-      const down = smooth01((-s.pitch - T.leanStartPitch) / (T.leanFullPitch - T.leanStartPitch)) * (1 - s.crouch);
+      const down = settings.lookLean ? smooth01((-s.pitch - T.leanStartPitch) / (T.leanFullPitch - T.leanStartPitch)) * (1 - s.crouch) : 0;
       const allowed = allowedLean(T.leanForward * down, -sin, -cos);
       s.lean = Math.min(allowed, s.lean + (allowed - s.lean) * (1 - Math.exp(-dt / T.leanTau)));
 
@@ -256,6 +278,13 @@
     step(0);
     return {
       tuning: T, settings: settings, look: look, setMove: setMove, step: step, getPose: getPose, setPose: setPose, getSavePose: getSavePose,
+      // Points the view at (yaw, pitch), or clamps the current view to within rangeYaw and rangePitch radians of it.
+      setLook: function (yaw, pitch, rangeYaw, rangePitch) {
+        const ry = rangeYaw || 0, rp = rangePitch === undefined ? ry : rangePitch;
+        const dy = Math.atan2(Math.sin(s.yaw - yaw), Math.cos(s.yaw - yaw));
+        s.yaw = yaw + clamp(dy, -ry, ry);
+        s.pitch = clamp(clamp(s.pitch, pitch - rp, pitch + rp), -T.pitchLimit, T.pitchLimit);
+      },
       setCrouching: function (flag) { s.crouching = !!flag; },
       isCrouching: function () { return s.crouching; },
       stop: function () { input.f = 0; input.r = 0; }
@@ -380,9 +409,10 @@
     }
 
     // Builds ray acceleration trees for the big static meshes under rootObj, one mesh per idle period.
-    // Until a mesh has its tree, the ray tests its triangles one by one.
-    function prepare(rootObj, MeshBVH) {
-      if (!MeshBVH) return;
+    // Until a mesh has its tree, the ray tests its triangles one by one. Returns a promise that resolves when
+    // all of them are built, for a loading screen that wants to wait; opts.sync builds them all at once.
+    function prepare(rootObj, MeshBVH, opts) {
+      if (!MeshBVH) return Promise.resolve();
       const queue = [];
       rootObj.traverse(function (obj) {
         const geo = obj.isMesh && !obj.isInstancedMesh && !obj.isSkinnedMesh && !obj.userData.hasDepthProxy ? obj.geometry : null;
@@ -392,14 +422,23 @@
       // Largest first: those are the meshes that cost the most to test triangle by triangle.
       queue.sort(function (a, b) { return b.attributes.position.count - a.attributes.position.count; });
       stats.treesPending += queue.length;
-      const next = function () {
-        const geo = queue.shift();
-        if (!geo) return;
+      const build = function (geo) {
         stats.treesPending--;
         if (!geo.boundsTree) geo.boundsTree = new MeshBVH(geo, { indirect: true });
-        idle(next);
       };
-      idle(next);
+      if (opts && opts.sync) {
+        while (queue.length) build(queue.shift());
+        return Promise.resolve();
+      }
+      return new Promise(function (resolve) {
+        const next = function () {
+          const geo = queue.shift();
+          if (!geo) { resolve(); return; }
+          build(geo);
+          idle(next);
+        };
+        idle(next);
+      });
     }
 
     return { update: update, prepare: prepare, result: result, ray: ray, stats: stats };
@@ -423,12 +462,15 @@
     const goalPos = new THREE.Vector3(), goalQuat = new THREE.Quaternion(), goalEuler = new THREE.Euler(0, 0, 0, "YXZ");
     const focusPos = new THREE.Vector3(), focusQuat = new THREE.Quaternion(), focusMatrix = new THREE.Matrix4();
     const BLEND_SEC = 0.4;
-    let blend = 1, focused = false, focusKeepsLook = false;
+    let blend = 1, blendSec = BLEND_SEC, focused = false, focusKeepsLook = false;
+    let focusLookAround = 0, focusRangeYaw = 0, focusRangePitch = 0, focusYaw = 0, focusPitch = 0;
     // Phones and tablets have no pointer to lock: they drag to look from the start.
     let touchMode = doc.defaultView.matchMedia("(hover: none) and (pointer: coarse)").matches;
     let active = false, locked = false, lockPending = false, rawLook = true, skipMove = false;
     let shownTarget = null, sinceAim = 0, lastPoseKey = 0, lastUpdateMs = -1e9;
     let touchId = null, touchX = 0, touchY = 0, touchMoved = false;
+    // Optional fn(dx, dy) that sees look motion first; returning true keeps it from turning the camera (drags).
+    let lookConsumer = null;
 
     try {
       const saved = JSON.parse(storage().getItem(SETTINGS_KEY) || "null");
@@ -442,6 +484,7 @@
       if (Number.isFinite(partial.sensitivity)) st.sensitivity = clamp(partial.sensitivity, 0.2, 4);
       if (typeof partial.invertY === "boolean") st.invertY = partial.invertY;
       if (typeof partial.headBob === "boolean") st.headBob = partial.headBob;
+      if (typeof partial.lookLean === "boolean") st.lookLean = partial.lookLean;
     }
 
     const hint = doc.createElement("div");
@@ -460,6 +503,8 @@
       const free = active && !focused && !engaged();
       hint.style.display = free ? "block" : "none";
       doc.body.classList.toggle("fpLookFree", free || (active && focused && !focusKeepsLook));
+      // The player released the mouse (Esc) in first person: the page shows its settings panel.
+      doc.body.classList.toggle("fpPaused", free);
     }
 
     function requestLook() {
@@ -500,6 +545,7 @@
       // The first motion event after a lock can carry the distance the cursor traveled while it was free.
       skipMove = locked;
       if (!locked) clearHeld();
+      if (!locked && focused && focusLookAround > 0) { focused = false; focusLookAround = 0; startBlend(); }
       refreshHint();
     });
     doc.addEventListener("pointerlockerror", function () { lockPending = false; refreshHint(); });
@@ -507,6 +553,7 @@
     doc.addEventListener("mousemove", function (e) {
       if (!locked || !active || (focused && !focusKeepsLook) || performance.now() - lastUpdateMs >= 250) return;
       if (skipMove) { skipMove = false; return; }
+      if (lookConsumer && lookConsumer(e.movementX, e.movementY)) return;
       ctl.look(e.movementX, e.movementY);
     });
 
@@ -517,7 +564,7 @@
     });
 
     doc.addEventListener("pointerdown", function (e) {
-      if (e.pointerType === "mouse" || !live()) return;
+      if (e.pointerType === "mouse" || !(live() || (focused && focusLookAround > 0 && active))) return;
       touchMode = true;
       refreshHint();
       if (e.target !== canvas || touchId !== null) return;
@@ -529,7 +576,8 @@
       if (Math.abs(dx) + Math.abs(dy) > 6) touchMoved = true;
       if (!touchMoved) return;
       touchX = e.clientX; touchY = e.clientY;
-      if (live()) ctl.look(dx * ctl.tuning.touchLookScale, dy * ctl.tuning.touchLookScale);
+      if (!(live() || (focused && focusLookAround > 0 && active)) || (lookConsumer && lookConsumer(dx, dy))) return;
+      ctl.look(dx * ctl.tuning.touchLookScale, dy * ctl.tuning.touchLookScale);
     });
     const endTouch = function (e) {
       if (e.pointerId !== touchId) return;
@@ -541,6 +589,11 @@
 
     const KEY_MOVES = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r" };
     doc.defaultView.addEventListener("keydown", function (e) {
+      if (focused && focusLookAround > 0 && active && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyC" || e.code === "KeyE")) {
+        e.preventDefault();
+        exitFocus();
+        return;
+      }
       if (!live() || !engaged() || e.ctrlKey || e.metaKey || e.altKey) return;
       const dir = KEY_MOVES[e.code];
       if (dir) { held[dir] = 1; syncMove(); e.preventDefault(); return; }
@@ -573,11 +626,25 @@
 
     // Eases the camera to a close-up pose and holds it. Walking stops; exitFocus() returns to the standing view.
     // opts.keepLook keeps mouse look and the hidden cursor (for hands-on work); the default frees the cursor.
+    // opts.lookAround (radians, or { yaw, pitch }) lets the player look around from the pose, up to that far from
+    // look; a movement key, C, E or Esc then stands the player back up (kneeling under the car, leaning over the
+    // engine bay). opts.blendSec sets how long the camera takes to ease in, and back out on exit (default 0.4 s).
     function enterFocus(pos, look, opts) {
       focusPos.copy(pos);
       focusQuat.setFromRotationMatrix(focusMatrix.lookAt(pos, look, camera.up));
       focused = true;
-      focusKeepsLook = !!(opts && opts.keepLook);
+      const around = (opts && opts.lookAround) || 0;
+      focusRangeYaw = typeof around === "number" ? around : around.yaw || 0;
+      focusRangePitch = typeof around === "number" ? around : around.pitch || 0;
+      focusLookAround = Math.max(focusRangeYaw, focusRangePitch);
+      blendSec = opts && opts.blendSec > 0 ? opts.blendSec : BLEND_SEC;
+      focusKeepsLook = !!(opts && opts.keepLook) || focusLookAround > 0;
+      if (focusLookAround > 0) {
+        const dx = look.x - pos.x, dy = look.y - pos.y, dz = look.z - pos.z;
+        focusYaw = Math.atan2(-dx, -dz);
+        focusPitch = Math.atan2(dy, Math.hypot(dx, dz));
+        ctl.setLook(focusYaw, focusPitch);
+      }
       clearHeld();
       if (!focusKeepsLook) releaseLook();
       startBlend();
@@ -587,6 +654,7 @@
     function exitFocus() {
       if (!focused) return;
       focused = false;
+      focusLookAround = 0;
       startBlend();
       requestLook();
       refreshHint();
@@ -609,13 +677,17 @@
       const p = ctl.getPose();
       if (focused) {
         goalPos.copy(focusPos);
-        goalQuat.copy(focusQuat);
+        if (focusLookAround > 0) {
+          ctl.setLook(focusYaw, focusPitch, focusRangeYaw, focusRangePitch);
+          goalQuat.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
+        } else goalQuat.copy(focusQuat);
       } else {
         goalPos.set(p.eyeX, p.eyeY, p.eyeZ);
         goalQuat.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
       }
       if (blend < 1) {
-        blend = Math.min(1, blend + dt / BLEND_SEC);
+        blend = Math.min(1, blend + dt / blendSec);
+        if (blend === 1 && !focused) blendSec = BLEND_SEC;
         const e = smooth01(blend);
         camera.position.lerpVectors(blendFromPos, goalPos, e);
         camera.quaternion.slerpQuaternions(blendFromQuat, goalQuat, e);
@@ -661,7 +733,11 @@
       getTarget: function () { return shownTarget; },
       getSavePose: ctl.getSavePose,
       setPose: function (pose) { blend = 1; return ctl.setPose(pose); },
-      setMoveKey: function (dir, down) { held[dir] = down && live() ? 1 : 0; syncMove(); },
+      setMoveKey: function (dir, down) {
+        if (down && focused && focusLookAround > 0) { exitFocus(); return; }
+        held[dir] = down && live() ? 1 : 0;
+        syncMove();
+      },
       setCrouching: ctl.setCrouching,
       getSettings: function () { return Object.assign({}, ctl.settings); },
       setSettings: function (partial) {
@@ -669,13 +745,19 @@
         try { storage().setItem(SETTINGS_KEY, JSON.stringify(ctl.settings)); } catch (_) {}
         return Object.assign({}, ctl.settings);
       },
-      prepareOccluders: function (rootObj) { targeting.prepare(rootObj, cfg.MeshBVH); },
+      // fn(dx, dy) receives look motion (pointer-lock counts, or touch pixels) before the camera does; it returns
+      // true to consume it. Pass null to give the motion back to the camera.
+      setLookConsumer: function (fn) { lookConsumer = typeof fn === "function" ? fn : null; },
+      // Returns a promise that resolves when the aim ray's trees for rootObj are built; { sync: true } builds them now.
+      prepareOccluders: function (rootObj, opts) { return targeting.prepare(rootObj, cfg.MeshBVH, opts); },
       aimStats: targeting.stats
     };
   }
 
   return {
     TUNING: TUNING,
+    CAR_SPOTS: CAR_SPOTS,
+    spotIsClear: spotIsClear,
     createNav: createNav,
     createBoxNav: createBoxNav,
     createController: createController,
