@@ -135,11 +135,12 @@
         beam.scale.copy(nightBeam.scale);
       } else {
         // The dust shaft runs from the window along the sun direction. Sun rays are parallel, so the cone is
-        // narrowed to a gentle flare.
+        // narrowed to a gentle flare, and it fades out about a meter in: the shaft mesh has no soft depth fade,
+        // so a longer one cuts a hard-edged oval into the car beside the window.
         const d = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0].aim;
         beam.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
         beam.quaternion.setFromUnitVectors(beam.up.clone().set(0, -1, 0), beam.up.clone().set(d[0], d[1], d[2]).normalize());
-        beam.scale.set(0.7, 5.6 / 3.6, 0.7);
+        beam.scale.set(0.45, 0.3, 0.45);
       }
       beam.updateMatrixWorld();
     }
@@ -153,6 +154,84 @@
       if (scene) scene.environmentIntensity = ENVIRONMENT[lastMorning ? "dawn" : "night"];
       aimBeam(lastMorning);
       if (exterior) exterior.setTime(lastMorning);
+      if (lightmapped) applyShellLightmap(lastMorning ? "dawn" : "night");
+    }
+
+    // epi-clarity's room-bounce bake for the shell: per state, a lightmap on uv channel 1 holding all indirect light
+    // (bounce from the tubes, the tubes' upward share, the environment through the openings). The tubes' downward
+    // direct light, the sun's direct light and the desk lamp stay live. The map replaces the environment's light on
+    // these surfaces, so their environment contribution is set to zero.
+    const LIGHTMAP_MANIFEST = "assets/garage_shell_lightmap.json";
+    let lightmapped = null;      // [{ mesh, material }] once the shell and the manifest are in
+    let lightmapManifest = null;
+    const lightmapTextures = {};
+    function lightmapTexture(state) {
+      if (!lightmapTextures[state]) {
+        lightmapTextures[state] = new Promise(function (resolve, reject) {
+          new THREE.TextureLoader().load(lightmapManifest.states[state].file, function (t) {
+            t.colorSpace = THREE.SRGBColorSpace;
+            t.channel = lightmapManifest.uvSet;
+            // glTF UVs have their origin at the top left, like every texture GLTFLoader loads; the default flip
+            // put each texel on the wrong surface.
+            t.flipY = false;
+            resolve(t);
+          }, undefined, reject);
+        });
+      }
+      return lightmapTextures[state];
+    }
+    function applyShellLightmap(state) {
+      if (!lightmapped || !lightmapManifest.states[state]) return Promise.resolve(false);
+      return lightmapTexture(state).then(function (tex) {
+        if ((lastMorning ? "dawn" : "night") !== state) return false;
+        lightmapped.forEach(function (m) {
+          m.lightMap = tex;
+          m.lightMapIntensity = lightmapManifest.states[state].intensity;
+          // An explicit envMap at intensity 0: with no envMap of its own a material takes scene.environment at the
+          // scene's environmentIntensity, whatever its envMapIntensity says.
+          m.envMap = scene.environment;
+          m.envMapIntensity = 0;
+          m.needsUpdate = true;
+        });
+        // Load the other state in the background so a time-of-day change swaps without a wait.
+        lightmapTexture(state === "dawn" ? "night" : "dawn");
+        return true;
+      });
+    }
+    function prepareShellLightmap(shellRoot) {
+      if (typeof fetch !== "function") return;
+      fetch(LIGHTMAP_MANIFEST).then(function (r) { return r.ok ? r.json() : null; }).then(function (manifest) {
+        if (!manifest) return;
+        lightmapManifest = manifest;
+        const listed = new Set();
+        manifest.meshes.forEach(function (name) {
+          const node = shellRoot.getObjectByName(name);
+          if (node) node.traverse(function (o) { if (o.isMesh) listed.add(o); });
+        });
+        // A material also used by a mesh outside the bake gets its own copy for the baked meshes.
+        const shared = new Set();
+        shellRoot.traverse(function (o) { if (o.isMesh && !listed.has(o) && o.material && !Array.isArray(o.material)) shared.add(o.material); });
+        const copies = new Map();
+        const mats = new Set();
+        listed.forEach(function (o) {
+          let m = o.material;
+          if (!m || Array.isArray(m)) return;
+          if (shared.has(m)) {
+            if (!copies.has(m)) {
+              const c = m.clone();
+              c.onBeforeCompile = m.onBeforeCompile;
+              c.customProgramCacheKey = m.customProgramCacheKey;
+              // clone() copies userData through JSON, which would flatten the path tracer's stand-in material.
+              c.userData.pathTracerMaterial = m.userData.pathTracerMaterial;
+              copies.set(m, c);
+            }
+            m = o.material = copies.get(m);
+          }
+          mats.add(m);
+        });
+        lightmapped = Array.from(mats);
+        applyShellLightmap(lastMorning ? "dawn" : "night");
+      }).catch(function () {});
     }
 
     // Called once the shell GLB is in the scene: puts the outdoors behind its window glass and weathers the brick.
@@ -162,6 +241,7 @@
       if (exterior) exterior.setTime(lastMorning);
       weatherBrick(shellRoot);
       sealShellForPathTracer(shellRoot);
+      prepareShellLightmap(shellRoot);
     }
 
     // The shell's walls and ceiling are single-sided, which the path tracer honors: seen from outside they let the
@@ -212,6 +292,14 @@
             upLight.color.setRGB(rgb[0], rgb[1], rgb[2]);
             out.push(upLight);
           }
+        } else if (TPT.PhysicalSpotLight) {
+          // A spot with the shade mouth's radius and the raster cone, not a disc: a disc emits into the whole
+          // hemisphere and lit the wall behind the lamp at grazing angles, where the real shade cuts the light off.
+          light = new TPT.PhysicalSpotLight(0xffffff, rasterIntensity(f), 0, f.halfAngleDeg * Math.PI / 180, 0.85, 2.0);
+          light.radius = f.radius;
+          light.position.set(f.position[0], f.position[1], f.position[2]);
+          light.target.position.set(f.position[0] + f.aim[0], f.position[1] + f.aim[1], f.position[2] + f.aim[2]);
+          light.target.updateMatrixWorld();
         } else {
           light = new TPT.ShapedAreaLight(0xffffff, areaLuminance(f), f.radius * 2, f.radius * 2);
           light.isCircular = true;
@@ -227,6 +315,7 @@
     apply(false);
     return {
       apply: apply, attachShell: attachShell, setWindowBeam: setWindowBeam, buildPathTracerLights: buildPathTracerLights,
+      applyShellLightmap: applyShellLightmap,
       lights: lights, isMorning: function () { return lastMorning; }, lightMapScale: LIGHTMAP_SCALE
     };
   }

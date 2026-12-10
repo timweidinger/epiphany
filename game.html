@@ -6941,6 +6941,83 @@ window.EPI_BOOT = (function () {
     return raycaster.ray;
   }
 
+  // Keyboard path at the bench: Tab takes what comes next (the part, the vise handle, the wrench or its handle),
+  // WASD or the arrows slide it (a pointer the keys move), and holding Space pushes it home, runs its thread down or
+  // pulls the handle round. Tab again sets down a part the hand holds.
+  const BENCH_KEY_PX_S = 420;
+  const benchKeys = { down: new Set(), on: false, x: 0, y: 0 };
+  const _keyNdc = new THREE.Vector2();
+  function benchKeyRay() {
+    _keyNdc.set((benchKeys.x / window.innerWidth) * 2 - 1, -(benchKeys.y / window.innerHeight) * 2 + 1);
+    raycaster.setFromCamera(_keyNdc, camera);
+    return raycaster.ray;
+  }
+  function benchKeyTarget() {
+    if (state.installedParts.indexOf(1) !== -1 && viseClamp < 0.999) return "vise";
+    if (wrenchOnBolt) return "torque";
+    if (handsOnSnugBolt) return "wrench";
+    const next = SIM.getNextPart(state);
+    return next ? next.idx : null;
+  }
+  function benchKeyTab() {
+    if (handsOn.getHeld() !== null) { handsOn.pointerUp(); benchKeys.on = false; return; }
+    const id = benchKeyTarget();
+    if (id === null || !handsOn.take(id)) return;
+    benchKeys.on = true;
+    // The key pointer starts on the part, so carrying it begins from where it lies.
+    const h = handsOn.holdables.get(id);
+    const p = (h ? h.object : torqueWrench).getWorldPosition(new THREE.Vector3()).project(camera);
+    benchKeys.x = (p.x + 1) * 0.5 * window.innerWidth;
+    benchKeys.y = (1 - p.y) * 0.5 * window.innerHeight;
+    if (h) handsOn.pointerMove(benchKeyRay(), 0, 0);
+  }
+  function benchKeysUpdate(dt) {
+    const d = benchKeys.down;
+    if (!benchKeys.on) {
+      // Space with nothing taken works the next lever (the vise, or the wrench once it sits on a bolt).
+      const t = benchKeyTarget();
+      if (d.has(" ") && (t === "vise" || t === "torque") && handsOn.take(t)) benchKeys.on = true;
+      else return;
+    }
+    const kx = (d.has("d") || d.has("arrowright") ? 1 : 0) - (d.has("a") || d.has("arrowleft") ? 1 : 0);
+    const ky = (d.has("s") || d.has("arrowdown") ? 1 : 0) - (d.has("w") || d.has("arrowup") ? 1 : 0);
+    if (kx || ky) {
+      const dx = kx * BENCH_KEY_PX_S * dt, dy = ky * BENCH_KEY_PX_S * dt;
+      benchKeys.x = Math.max(0, Math.min(window.innerWidth, benchKeys.x + dx));
+      benchKeys.y = Math.max(0, Math.min(window.innerHeight, benchKeys.y + dy));
+      handsOn.pointerMove(benchKeyRay(), dx, dy);
+    }
+    if (d.has(" ")) handsOn.keyPush(dt);
+    const s = handsOn.getState();
+    // Home, or the handle at the end of its travel: the hand lets go.
+    if ((s.held && s.held.seated) || (s.knob && s.knob.value >= 1) || (!s.held && !s.knob)) {
+      if (s.held || s.knob) handsOn.pointerUp();
+      benchKeys.on = false;
+    }
+  }
+  function benchKeyEvent(e, down) {
+    if (!handsOn || cameraMode !== "workbench" || state.phase === "title") return false;
+    const k = e.key.toLowerCase();
+    if (k === "tab") {
+      e.preventDefault();
+      if (down && !e.repeat) benchKeyTab();
+      return true;
+    }
+    if (k !== " " && k !== "w" && k !== "a" && k !== "s" && k !== "d" && k.indexOf("arrow") !== 0) return false;
+    e.preventDefault(); // Space would also press a focused button, and the arrows would scroll
+    if (down) benchKeys.down.add(k);
+    else {
+      benchKeys.down.delete(k);
+      if (k === " ") {
+        handsOn.keyEase();
+        if (handsOn.getState().knob) { handsOn.pointerUp(); benchKeys.on = false; }
+      }
+    }
+    return true;
+  }
+  window.addEventListener("keyup", function (e) { benchKeyEvent(e, false); });
+  window.addEventListener("blur", function () { benchKeys.down.clear(); });
+
   renderer.domElement.addEventListener("pointerdown", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
     if (handsOn && cameraMode === "workbench") {
@@ -7070,6 +7147,7 @@ window.EPI_BOOT = (function () {
   window.addEventListener("keydown", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive || saveDrawerOpen) return;
     const k = e.key.toLowerCase();
+    if (benchKeyEvent(e, true)) return;
     if (k === "tab") {
       e.preventDefault();
       toggleFactoryConsole();
@@ -7355,6 +7433,9 @@ window.EPI_BOOT = (function () {
       if (can.ok) btnPack.textContent = "Pack";
       btnSleep.classList.add("hidden");
     }
+    // With hand-packing on, packing happens in the world: no Pack button at all.
+    if (SIM.isHandPackEnabled()) btnPack.classList.add("hidden");
+    else if (!ACTS_LOCKED) btnPack.classList.remove("hidden");
   }
 
   document.getElementById("btnPackShip").addEventListener("click", function () {
@@ -8926,6 +9007,7 @@ window.EPI_BOOT = (function () {
     if (handsOn) {
       syncHandsOnBounds();
       settleLeft = Math.max(0, settleLeft - dt);
+      if (cameraMode === "workbench") benchKeysUpdate(dt);
       handsOn.update(dt);
       updateHandsGhost();
       // While a hand holds a part or a tool, the HUD fades out of the way (epiphany_hud.js reads this class).
@@ -9386,6 +9468,20 @@ window.EPI_BOOT = (function () {
       sit: function () {
         const n = plantSpace && plantSpace.nodes;
         return !!(n && n.plant_lot_player_seat && FP.sitIn(n.plant_lot_player_seat, n.plant_lot_player_stand, { instant: true }));
+      },
+      // Proof shots: the eye at a plant-frame point (x, y, z) facing (yaw, pitch), anywhere (the road included), as if
+      // seated there; sitIn copies the pose, so the temporary node goes again at once.
+      perch: function (x, y, z, yaw, pitch) {
+        if (!plantSpace) return false;
+        const w = plantSpace.toWorld(x, z);
+        const seat = new THREE.Object3D();
+        seat.position.set(w.x, y, w.z);
+        seat.rotation.set(pitch || 0, yaw || 0, 0, "YXZ");
+        scene.add(seat);
+        const stand = plantSpace.nodes[plantSpace.spaceId + "_spawn"] || plantSpace.nodes.plant_lot_player_stand || seat;
+        const ok = FP.sitIn(seat, stand, { instant: true });
+        scene.remove(seat);
+        return !!ok;
       }
     },
     // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
@@ -9549,7 +9645,7 @@ window.EPI_BOOT = (function () {
     },
     // Hands-on assembly: state, and screen pixels of world points so scripts can drive the real pointer.
     handsOn: {
-      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible }) : null; },
+      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible, keys: { on: benchKeys.on, x: benchKeys.x, y: benchKeys.y } }) : null; },
       screenOf: function (x, y, z) {
         const v = new THREE.Vector3(x, y, z).project(camera);
         return { x: (v.x + 1) * 0.5 * window.innerWidth, y: (1 - v.y) * 0.5 * window.innerHeight };
