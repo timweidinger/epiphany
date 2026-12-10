@@ -80,19 +80,19 @@ test("depot_lot_3d.js exports cleanly, maps every Act 2 roster candidate, and in
   }
 
   // Verify wiring in act2_ui.js, game.html, and depot_lot_3d.js
-  assert.ok(act2UiJs.includes("Drive to Home Depot Lot (3D)"), "act2_ui.js must expose Drive to Home Depot Lot (3D) button");
+  assert.ok(act2UiJs.includes("Drive to Home Supply Depot Lot (3D)"), "act2_ui.js must expose Drive to Home Supply Depot Lot (3D) button");
   assert.ok(act2UiJs.includes("sharedCrewTemplate"), "act2_ui.js disposeGroup3D must preserve sharedCrewTemplate resources");
   assert.ok(gameHtml.includes("assets/crew_workers.glb"), "game.html must load assets/crew_workers.glb");
   assert.ok(gameHtml.includes('src="depot_lot_3d.js"'), "game.html must include depot_lot_3d.js");
   assert.ok(gameHtml.includes("enterDepotLot") && gameHtml.includes("exitDepotLot"), "game.html must bridge enterDepotLot/exitDepotLot");
   assert.ok(depotLotJs.includes("HOME SUPPLY DEPOT"), "depot_lot_3d.js must render HOME SUPPLY DEPOT signage");
-  assert.ok(depotLotJs.includes("Back to Garage"), "depot_lot_3d.js must expose Back to Garage top-bar button");
+  assert.ok(depotLotJs.includes('id="dlBtnExit"') && depotLotJs.includes("Back to the garage"), "depot_lot_3d.js must expose the Back to the garage top-bar button");
   assert.ok(depotLotJs.includes("Load Up &amp; Head to Garage"), "depot_lot_3d.js must expose Load Up & Head to Garage action on hire");
   assert.ok(depotLotJs.includes("prevToneMapping = renderer.toneMapping"), "depot_lot_3d.js must save and restore renderer toneMapping");
   assert.ok(depotLotJs.includes("renderer.toneMapping = THREE.ACESFilmicToneMapping"), "depot_lot_3d.js must enable ACESFilmic tone mapping");
 });
 
-test("Standing hard rules hold across new Act 2 3D worker & Home Depot lot files", () => {
+test("Standing hard rules hold across new Act 2 3D worker & Home Supply Depot lot files", () => {
   const sources = [
     ["depot_lot_3d.js", depotLotJs],
     ["act2_ui.js", act2UiJs],
