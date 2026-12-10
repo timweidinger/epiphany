@@ -199,7 +199,7 @@
           // Baked maps, when the asset has them, replace the screen-space estimates: R is the LUT's curvature
           // axis for the true curvature (scaled like the estimate), G thickness (1 = 0 mm, 0 = 20 mm), B cavity.
           "#if defined(HU_SKIN_CT)&&defined(USE_MAP)\n{vec3 huCT=texture2D(uHumanSkinCT,vMapUv).rgb;" +
-          "huCurv=clamp(huCT.r*HU_CT_CURV,0.0,HU_CURV_MAX);huThin=smoothstep(0.35,0.85,huCT.g);huCav=huCT.b;}\n#endif",
+          "huCurv=clamp(huCT.r*HU_CT_CURV,0.0,HU_CURV_MAX);huThin=smoothstep(0.08,0.45,huCT.g);huCav=huCT.b;}\n#endif",
         lights_fragment_maps:
           // Ambient light scatters too: red, which travels farthest under the skin, takes the smooth normal's irradiance.
           "#if defined(USE_ENVMAP)&&defined(STANDARD)&&defined(ENVMAP_TYPE_CUBE_UV)\n" +
@@ -413,6 +413,32 @@
     if (u && u.uHumanSkinCT) u.uHumanSkinCT.value = tex;
     mat.needsUpdate = true;
     return true;
+  }
+
+  /*
+   * Loads each skin material's baked map from a GLTFLoader result. The asset names it with
+   * material extras epiphany_skin_ct = an index into gltf.images (no texture entry), on the albedo's UVs.
+   * Resolves to the number of materials wired.
+   */
+  function loadSkinCtMaps(THREE, gltf) {
+    const parser = gltf && gltf.parser;
+    if (!parser || !gltf.scene) return Promise.resolve(0);
+    const mats = new Set();
+    gltf.scene.traverse(function (o) {
+      const list = o.isMesh ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      for (const m of list) if (m && m.userData && typeof m.userData.epiphany_skin_ct === "number") mats.add(m);
+    });
+    return Promise.all(Array.from(mats).map(function (m) {
+      return parser.loadImageSource(m.userData.epiphany_skin_ct, parser.textureLoader).then(function (tex) {
+        tex.name = "human_skin_ct";
+        tex.flipY = false;
+        tex.colorSpace = THREE.NoColorSpace;
+        tex.channel = m.map ? m.map.channel : 0;
+        if (m.map) { tex.wrapS = m.map.wrapS; tex.wrapT = m.map.wrapT; tex.minFilter = m.map.minFilter; tex.magFilter = m.map.magFilter; }
+        tex.needsUpdate = true;
+        return setSkinCtMap(m, tex) ? 1 : 0;
+      });
+    })).then(function (r) { return r.reduce(function (a, b) { return a + b; }, 0); });
   }
 
   function getHumanUniforms(mat) {
@@ -853,6 +879,7 @@
     bakeEyePixels: bakeEyePixels,
     setDetail: setDetail,
     setSkinCtMap: setSkinCtMap,
+    loadSkinCtMaps: loadSkinCtMaps,
     patchHumanShader: patchHumanShader,
     installHumanShader: installHumanShader,
     getHumanUniforms: getHumanUniforms,
