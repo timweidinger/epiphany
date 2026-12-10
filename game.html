@@ -1511,7 +1511,7 @@ window.EPI_BOOT = (function () {
   "use strict";
   // The external scripts below, in order. tests/performance_engine.test.mjs keeps this list in step with the tags.
   // The later-act scripts in #laterActScripts join it through addCodeFiles when those acts are unlocked.
-  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js"];
+  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "act1_prologue.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js"];
   const WEIGHTS = { code: 0.25, models: 0.55, gpu: 0.12, frames: 0.08 };
   const frac = { code: 0, models: 0, gpu: 0, frames: 0 };
   const label = { code: "", models: "", gpu: "", frames: "" };
@@ -1962,6 +1962,7 @@ window.EPI_BOOT = (function () {
 <script src="act1_story.js"></script>
 <script src="act1_discovery.js"></script>
 <script src="act1_stage2.js"></script>
+<script src="act1_prologue.js"></script>
 <script src="assembly_verbs.js"></script>
 <script src="epiphany_hud.js"></script>
 <script src="garage_world.js"></script>
@@ -8388,7 +8389,9 @@ window.EPI_BOOT = (function () {
     pendingRestoredFactoryState = null;
     if (factoryFloor && factoryFloor.setFactoryState) factoryFloor.setFactoryState(null);
     storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
-    state = SIM.startAct1(SIM.createInitialState());
+    // With the developer prologue switch on, a new game opens at the plant on Friday instead of in the garage.
+    const prologueStart = act1Enabled && SIM.isPrologueEnabled() ? SIM.startPrologue(SIM.createInitialState()) : null;
+    state = prologueStart && prologueStart.ok ? prologueStart.state : SIM.startAct1(SIM.createInitialState());
     FP.setPose(null);
     FP.requestLook();
     applyTimeOfDayLighting(state.timeOfDay !== "night");
@@ -8402,8 +8405,10 @@ window.EPI_BOOT = (function () {
     setTimeout(function () { titleEl.classList.add("hidden"); }, 660);
     document.getElementById("hud").classList.remove("hidden");
 
-    AudioMgr.playMusic("m_opening");
-    AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
+    if (state.phase !== "prologue") {
+      AudioMgr.playMusic("m_opening");
+      AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
+    }
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     if (act1Enabled) {
       act1WantsBegin = true;

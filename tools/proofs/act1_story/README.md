@@ -10,5 +10,6 @@ Headless Chromium drivers for the discovery story (`?discovery=1`), used for the
 - `probe14.mjs`: the bore at several turns (`debug.inspect`, `boreTurn`).
 - `probe15.mjs`: the stage 2 review fixes without replaying the story: the held stub, the manual, the pan, the hacksaw and the cut face.
 - `probe16.mjs`: close looks at the hacksaw.
+- `prologue_run.mjs`: the layoff prologue end to end on the stand-in rooms, with the developer switch (`localStorage.epiphany_dev_prologue = "1"`) set before load. It ends in the garage and prints the game phase, the voice log and the clock.
 
 Headless Chromium stops drawing frames when the page is idle; the scripts wait on animation frames or force them with screenshots.

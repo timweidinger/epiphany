@@ -625,7 +625,7 @@ The assembly hints (beat 31, the existing 20-part build) and the controls hints 
 
 ## 14. Prologue: the layoff (Tim's request, approved 2026-12-10)
 
-Friday, October 17 (day 0), early 2010s, Halvorsen Stamping. It plays before the discovery behind `?prologue=1` (runtime `act1_prologue.js`, `window.EPIPHANY_PROLOGUE.enabled()`), and needs `?discovery=1` too. Spaces by epi-plant, car by epi-garage, state by epi-logic, voices by epi-narrator. The final pay stub in the severance envelope is the stub on the garage bench Saturday.
+Friday, October 17 (day 0), early 2010s, Halvorsen Stamping. It plays before the discovery when the developer switch is on (`localStorage.epiphany_dev_prologue = "1"`, read by the sim's `setPrologueEnabled`), and needs `?discovery=1` too. The runtime is `act1_prologue.js`. Spaces by epi-plant, car by epi-garage, state by epi-logic, voices by epi-narrator. The final pay stub in the severance envelope is the stub on the garage bench Saturday.
 
 | Phase | Time | Word | What the player does |
 |---|---|---|---|
@@ -661,3 +661,16 @@ Friday, October 17 (day 0), early 2010s, Halvorsen Stamping. It plays before the
 | `p_pro_gauge` | Roger | The needle climbs | No. Not today. |
 | `p_pro_kidding` | Roger | Steam at the red light | You've got to be kidding me. |
 | `n_open_pro` | David | Garage, replaces `n_open` after the prologue | He made it home with the needle in the red. By Saturday morning, the car was dripping on the floor. |
+
+**Runtime, stand-in stage (agreed with epi-logic).** Until epi-plant's spaces and epi-controls' walking outside the garage land, the plant, the lot and the drive are box rooms 60 m east of the garage, and the player moves between fixed spots: each E that leads somewhere walks the camera there through the doorways. Triggers, in order:
+
+1. `lot`: seated, `n_pro_open`, then `p_pro_early`. E on the car door gets out; E on the staff door advances.
+2. `clock_in`: arriving at the time clock plays the flyer pair. The locker is an optional E with no state change. E on the time clock shows the punch (IN and the time) and advances.
+3. `press`: the `a_plant_floor` bed starts. Each E moves the front bracket into the tub; `p_pro_rhythm` after the 4th; after the 6th, a fade (the time cut to 9:15) and the advance.
+4. `follow`: the presses wind down, the andon goes amber, the bed changes to `a_plant_stopped`, then `p_pro_stopped`. Dale walks over: `v_pro_dale_office`, then `p_pro_minute`. E on Dale walks the player to the office door and advances.
+5. `take_envelope`: seated, the office lines chain on `epiphany:voice-ended`; E on the envelope after `v_pro_linda_envelope` advances.
+6. `return_badge`: `v_pro_linda_badge`; E on the desk sets the badge down and advances.
+7. `walk_out`: `v_pro_dale_sorry`; walking out, `p_pro_dont_look`. E on the locker walks there, a second E bags the thermos and photo (`p_pro_money`). The walk past the time clock plays `p_pro_badge`, and the lot `p_pro_okay`. E on the car door seats the player, fades and advances.
+8. `drive`: about 24 s of game time. The gauge climbs from 8 s, `p_pro_gauge` at 12 s, the stop at the red light at 18 s with steam from the hood, `p_pro_kidding` at 20 s, the fade, and the hand-off to Saturday 8:10 AM, where `n_open_pro` replaces `n_open`.
+
+A line that is still queued when its phase advances is dropped, except the flyer pair.

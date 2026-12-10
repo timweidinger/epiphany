@@ -292,7 +292,7 @@
       if (!station || station.k < 1) return null;
       camera.updateMatrixWorld();
       centerRc.setFromCamera(centerNdc, camera);
-      centerRc.far = 2.5;
+      centerRc.far = station.def.reach || 2.5;
       let best = null, bestD = Infinity;
       const list = ctx.interactables;
       for (let i = 0; i < list.length; i++) {
@@ -375,7 +375,7 @@
     function enterStation(def) {
       if (station && station.def === def) return;
       station = { def: def, k: 0, dir: 1, lookYaw: 0, lookPitch: 0, savedFp: ctx.getFp() };
-      hud("setCinematic", true);
+      hud("setCinematic", !def.walk);
       camFrom.copy(camera.position); camFromQ.copy(camera.quaternion);
       burst(0.18, 0.03, "lowpass", 300, 0.6);
     }
@@ -430,8 +430,9 @@
       const mx = e.movementX || 0, my = e.movementY || 0;
       if (holding && (activeDrag || station.def.drag)) { dragDx += mx; dragDy += my; return; }
       if (document.pointerLockElement || (e.buttons & 1)) {
-        station.lookYaw = Math.max(-0.5, Math.min(0.5, station.lookYaw - mx * 0.002));
-        station.lookPitch = Math.max(-0.4, Math.min(0.4, station.lookPitch - my * 0.002));
+        const lr = station.def.lookRange || [0.5, 0.4];
+        station.lookYaw = Math.max(-lr[0], Math.min(lr[0], station.lookYaw - mx * 0.002));
+        station.lookPitch = Math.max(-lr[1], Math.min(lr[1], station.lookPitch - my * 0.002));
       }
     });
     listen(window, "keydown", function (e) {
@@ -441,7 +442,7 @@
         if (station && !e.repeat) { const t = stationTarget(); if (t) t.action(); }
         holding = true;
       }
-      if (station && (k === "escape" || k === "s" || k === "arrowdown")) leaveStation();
+      if (station && !station.def.walk && (k === "escape" || k === "s" || k === "arrowdown")) leaveStation();
     });
     listen(window, "keyup", function (e) { if (e.key.toLowerCase() === "e") holding = false; });
 
@@ -1479,6 +1480,8 @@
       prologueParts.forEach(function (p) { p.end(); });
       prologue = false;
       station = null; activeDrag = null; hud("setCinematic", false);
+      // begin() restarts the runtime clock at 0, so the voice schedule from the prologue must not carry over.
+      sched.otherBusyUntil = 0; sched.lastPlayerAt = null; waiting.length = 0;
       begin();
     }
     function begin() {
@@ -1612,7 +1615,7 @@
       addPrologue: function (part) { prologueParts.push(part); },
       endPrologue: endPrologue,
       isPrologue: function () { return prologue; },
-      SIM: SIM, hud: hud,
+      SIM: SIM, hud: hud, line: playLine,
       debug: debug
     };
     (window.EPIPHANY_ACT1.stages || []).forEach(function (fn) { fn(kit); });
