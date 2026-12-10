@@ -103,6 +103,7 @@
     let prevShadowAutoUpdate = null;
     let prevShadowType = null;
     let maxAniso = 8;
+    let pitchLookdev = null;
     let pitchComposer = null;
     let pitchBloomPass = null;
     let pitchAcesPass = null;
@@ -475,28 +476,28 @@
       let seed = 33917;
       function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
 
-      const rows = 8;
+      const rows = 6;
       const rowH = sz / rows;
       for (let r = 0; r < rows; r++) {
         const y0 = r * rowH;
         const shift = (r % 2) * 180;
-        const plankRough = 0.34 + rnd() * 0.16;
+        const plankRough = 0.62 + rnd() * 0.14;
         for (let seg = -1; seg < 3; seg++) {
           const x0 = seg * 256 + shift;
-          const shade = 46 + Math.floor(rnd() * 24);
-          ctx.fillStyle = "rgb(" + (shade + 24) + "," + (shade + 3) + "," + Math.max(14, shade - 14) + ")";
+          const shade = 38 + Math.floor(rnd() * 14);
+          ctx.fillStyle = "rgb(" + (shade + 18) + "," + (shade + 4) + "," + Math.max(12, shade - 8) + ")";
           ctx.fillRect(x0, y0, 256, rowH);
-          for (let g = 0; g < 12; g++) {
-            ctx.strokeStyle = "rgba(22,12,6,0.24)";
+          for (let g = 0; g < 10; g++) {
+            ctx.strokeStyle = "rgba(22,12,6,0.16)";
             ctx.lineWidth = 1.2;
             ctx.beginPath();
-            const gy = y0 + (g + 0.5) * (rowH / 12);
+            const gy = y0 + (g + 0.5) * (rowH / 10);
             ctx.moveTo(x0, gy);
-            ctx.lineTo(x0 + 256, gy + (rnd() - 0.5) * 3);
+            ctx.lineTo(x0 + 256, gy + (rnd() - 0.5) * 2.5);
             ctx.stroke();
           }
-          ctx.strokeStyle = "rgba(12,7,4,0.70)";
-          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = "rgba(16,10,6,0.28)";
+          ctx.lineWidth = 1.4;
           ctx.strokeRect(x0, y0, 256, rowH);
         }
         const ny0 = Math.floor(y0 * 0.5);
@@ -504,20 +505,20 @@
         for (let ny = ny0; ny < ny1; ny++) {
           const isSeam = (ny === ny0 || ny === ny1 - 1);
           for (let nx = 0; nx < nw; nx++) {
-            const grain = Math.sin(nx * 0.18 + Math.sin(ny * 0.9 + r) * 2.2) * 0.22;
-            heightArr[ny * nw + nx] = isSeam ? -0.9 : grain;
-            roughArr[ny * nw + nx] = isSeam ? 0.78 : (plankRough + grain * 0.08);
+            const grain = Math.sin(nx * 0.14 + Math.sin(ny * 0.7 + r) * 1.8) * 0.12;
+            heightArr[ny * nw + nx] = isSeam ? -0.22 : grain;
+            roughArr[ny * nw + nx] = isSeam ? 0.82 : (plankRough + grain * 0.05);
           }
         }
       }
       const map = trackTex(new THREE.CanvasTexture(c));
       map.encoding = THREE.sRGBEncoding;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(5, 4);
+      map.repeat.set(3.5, 3);
       map.anisotropy = maxAniso;
       map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, nw, nh, 1.35, 5, 4);
-      const roughnessMap = buildRoughTexFromArray(roughArr, nw, nh, 5, 4);
+      const normalMap = buildNormalTexFromHeight(heightArr, nw, nh, 0.55, 3.5, 3);
+      const roughnessMap = buildRoughTexFromArray(roughArr, nw, nh, 3.5, 3);
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
 
@@ -869,32 +870,36 @@
         scene.add(m);
       }
 
-      // 1. Dark Oak Hardwood Plank Floor with Satin-Varnish PBR Maps
+      // 1. Dark Oak Hardwood Plank Floor with Satin-Matte PBR Maps (zero grazing-angle seam striping!)
       const floorGeo = trackGeo(new THREE.PlaneGeometry(13.0, 10.5));
       const floorMat = trackMat(new THREE.MeshStandardMaterial({
         map: oakPbr.map,
         normalMap: oakPbr.normalMap,
-        normalScale: new THREE.Vector2(0.55, 0.55),
+        normalScale: new THREE.Vector2(0.22, 0.22),
         roughnessMap: oakPbr.roughnessMap,
         roughness: 1.0,
-        metalness: 0.04,
-        envMapIntensity: 0.85
+        metalness: 0.02,
+        envMapIntensity: 0.36
       }));
       const floor = new THREE.Mesh(floorGeo, floorMat);
       floor.rotation.x = -Math.PI / 2;
       floor.receiveShadow = true;
       scene.add(floor);
 
-      // Subtle low-pile dark charcoal architectural rug under the walnut conference table
-      const rugGeo = trackGeo(new THREE.BoxGeometry(5.1, 0.014, 3.0));
+      // Subtle low-pile dark charcoal architectural rug under the walnut conference table (polygonOffset prevents floor z-fighting!)
+      const rugGeo = trackGeo(new THREE.BoxGeometry(5.1, 0.016, 3.0));
       const rugMat = trackMat(new THREE.MeshStandardMaterial({
         color: 0x161920,
         roughness: 0.96,
         metalness: 0.0,
-        envMapIntensity: 0.12
+        envMapIntensity: 0.12,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1
       }));
       const rug = new THREE.Mesh(rugGeo, rugMat);
-      rug.position.set(0.0, 0.007, -0.22);
+      rug.position.set(0.0, 0.008, -0.22);
+      rug.castShadow = false;
       rug.receiveShadow = true;
       scene.add(rug);
 
@@ -1835,11 +1840,12 @@
         if (!mounted || !camera) return;
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();
-        if (pitchComposer) pitchComposer.setSize(window.innerWidth, window.innerHeight);
+        if (pitchLookdev) pitchLookdev.setSize(window.innerWidth, window.innerHeight);
+        else if (pitchComposer) pitchComposer.setSize(window.innerWidth, window.innerHeight);
       });
     }
 
-    // ===================== Zero-Leak 4x MSAA HDR ACES Filmic + Selective Boardroom Bloom =====================
+    // ===================== Unified 35mm DSLR Lookdev (SSAO + Bokeh DoF + 4x MSAA HDR) =====================
     const BoardroomAcesShader = {
       uniforms: {
         tDiffuse: { value: null },
@@ -1878,6 +1884,15 @@
     };
 
     function disposePitchPostProcessing() {
+      if (pitchLookdev) {
+        pitchLookdev.dispose();
+        pitchLookdev = null;
+        pitchComposer = null;
+        pitchBloomPass = null;
+        pitchAcesPass = null;
+        msaaSamplesActive = 0;
+        return;
+      }
       if (pitchBloomPass) {
         if (pitchBloomPass.dispose) pitchBloomPass.dispose();
         if (pitchBloomPass.basic && pitchBloomPass.basic.dispose) pitchBloomPass.basic.dispose();
@@ -1909,6 +1924,32 @@
 
     function initPitchPostProcessing() {
       disposePitchPostProcessing();
+      const LOOKDEV = root.EPIPHANY_LOOKDEV || null;
+      const pr = Math.min(window.devicePixelRatio || 1, 1.5);
+      renderer.setPixelRatio(pr);
+      if (LOOKDEV && LOOKDEV.createCameraOpticsPipeline) {
+        pitchLookdev = LOOKDEV.createCameraOpticsPipeline({
+          THREE: THREE,
+          renderer: renderer,
+          scene: scene,
+          camera: camera,
+          width: window.innerWidth,
+          height: window.innerHeight,
+          pixelRatio: pr,
+          preset: "boardroom",
+          overrides: {
+            dof: { focusDistance: 3.1, apertureRange: 1.40 },
+            grade: { exposure: 0.96 }
+          }
+        });
+        if (pitchLookdev) {
+          pitchComposer = pitchLookdev.composer;
+          pitchBloomPass = pitchLookdev.bloomPass;
+          pitchAcesPass = pitchLookdev.gradePass;
+          msaaSamplesActive = pitchLookdev.msaaSamples || 0;
+          return;
+        }
+      }
       if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.UnrealBloomPass || !THREE.ShaderPass) return;
       const isWebGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
       const hasFloatRt = isWebGL2 && !!(renderer.extensions && (
@@ -1916,8 +1957,6 @@
         renderer.extensions.get("EXT_color_buffer_half_float")
       ));
       const rtType = hasFloatRt ? THREE.HalfFloatType : THREE.UnsignedByteType;
-      const pr = Math.min(window.devicePixelRatio || 1, 2);
-      renderer.setPixelRatio(pr);
       const rtW = Math.max(1, Math.floor(window.innerWidth * pr));
       const rtH = Math.max(1, Math.floor(window.innerHeight * pr));
       const rtParams = {
@@ -2006,20 +2045,33 @@
       const hemi = new THREE.HemisphereLight(0x88a8d8, 0x16100b, 0.24);
       scene.add(hemi);
 
-      // Clean architectural Detroit daylight raking diagonally through curtain wall (bias tuned for ZERO floor shadow acne!)
+      // Clean architectural Detroit daylight raking diagonally through curtain wall (standardized shadow bias -> ZERO floor acne!)
       const dirSun = new THREE.DirectionalLight(0xffcf92, 2.20);
       dirSun.position.set(5.8, 5.6, -7.2);
-      dirSun.castShadow = true;
-      dirSun.shadow.mapSize.width = 2048;
-      dirSun.shadow.mapSize.height = 2048;
-      dirSun.shadow.camera.near = 1.0;
-      dirSun.shadow.camera.far = 20.0;
-      dirSun.shadow.camera.left = -4.2;
-      dirSun.shadow.camera.right = 4.2;
-      dirSun.shadow.camera.top = 3.6;
-      dirSun.shadow.camera.bottom = -1.8;
-      dirSun.shadow.bias = -0.0014;
-      dirSun.shadow.normalBias = 0.065;
+      if (root.EPIPHANY_LOOKDEV && root.EPIPHANY_LOOKDEV.applyCleanShadowBias) {
+        root.EPIPHANY_LOOKDEV.applyCleanShadowBias(dirSun, 2048, {
+          near: 1.0,
+          far: 22.0,
+          left: -5.5,
+          right: 5.5,
+          top: 4.5,
+          bottom: -4.5,
+          bias: -0.00035,
+          normalBias: 0.024,
+          radius: 2.5
+        });
+      } else {
+        dirSun.castShadow = true;
+        dirSun.shadow.mapSize.set(2048, 2048);
+        dirSun.shadow.camera.near = 1.0;
+        dirSun.shadow.camera.far = 22.0;
+        dirSun.shadow.camera.left = -5.5;
+        dirSun.shadow.camera.right = 5.5;
+        dirSun.shadow.camera.top = 4.5;
+        dirSun.shadow.camera.bottom = -4.5;
+        dirSun.shadow.bias = -0.00035;
+        dirSun.shadow.normalBias = 0.024;
+      }
       sunsetDirLight = dirSun;
       scene.add(dirSun);
 
@@ -2053,6 +2105,9 @@
 
       buildEnvironment();
       buildInvestors();
+      if (root.EPIPHANY_LOOKDEV && root.EPIPHANY_LOOKDEV.applyMaxAnisotropy) {
+        root.EPIPHANY_LOOKDEV.applyMaxAnisotropy(scene, renderer);
+      }
       injectHud();
       bindInputEvents();
       initPitchPostProcessing();
@@ -2244,8 +2299,16 @@
         if (a.forearmR) a.forearmR.rotation.x = (eager ? -0.022 : 0.0) + g2 * 0.018;
       }
 
-      if (pitchComposer) pitchComposer.render();
-      else renderer.render(scene, camera);
+      if (pitchLookdev) {
+        // Focus crisply on seated executives & walnut prototype while melting the 18th-floor skyline into subtle 35mm bokeh
+        const targetFocus = isTermSheet ? 2.75 : 3.12;
+        pitchLookdev.setFocus(targetFocus, 1.38);
+        pitchLookdev.render(dt, elapsed);
+      } else if (pitchComposer) {
+        pitchComposer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
     }
 
     function onCrewGlbReady() {
@@ -2266,10 +2329,15 @@
       onCrewGlbReady: onCrewGlbReady,
       onThermolockReady: onThermolockReady,
       getStats: function () {
+        const ld = pitchLookdev ? pitchLookdev.getStatus() : null;
         return {
           mounted: mounted,
           fps: Math.round(fpsAvg),
-          msaaSamples: msaaSamplesActive,
+          msaaSamples: ld ? ld.msaaSamples : msaaSamplesActive,
+          ssaoEnabled: ld ? ld.ssaoEnabled : false,
+          dofEnabled: ld ? ld.dofEnabled : false,
+          focusDistance: ld ? ld.focusDistance : 0,
+          preset: ld ? ld.preset : "boardroom",
           investorsSeated: investorActors.length,
           hasPrototype: !!prototypeObj,
           reactionKind: reactionKind

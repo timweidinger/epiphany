@@ -276,9 +276,11 @@ test("createCameraOpticsPipeline wires 4x MSAA HDR, DepthTexture, SSAO, Bokeh Do
   assert.equal(disposed.filter((x) => x === "ShaderPassMat").length, 3, "Must dispose SSAO, DoF, and DSLRGrade shader materials");
 });
 
-test("build.sh bundles epiphany_lookdev.js, game.html loads it before 3D scenes, and factory_3d.js wires it cleanly", () => {
+test("build.sh bundles epiphany_lookdev.js, game.html loads it before 3D scenes, and all 4 3D scenes wire createCameraOpticsPipeline", () => {
   const buildSh = fs.readFileSync(path.join(ROOT, "build.sh"), "utf8");
   const gameHtml = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  const depotJs = fs.readFileSync(path.join(ROOT, "depot_lot_3d.js"), "utf8");
+  const pitchJs = fs.readFileSync(path.join(ROOT, "pitch_room_3d.js"), "utf8");
   const factoryJs = fs.readFileSync(path.join(ROOT, "factory_3d.js"), "utf8");
 
   assert.ok(buildSh.includes("cp epiphany_lookdev.js dist/epiphany_lookdev.js"), "build.sh must copy epiphany_lookdev.js into dist/");
@@ -291,11 +293,19 @@ test("build.sh bundles epiphany_lookdev.js, game.html loads it before 3D scenes,
   assert.ok(idxLookdev > 0, "game.html must include epiphany_lookdev.js script tag");
   assert.ok(idxLookdev < idxFactory && idxLookdev < idxDepot && idxLookdev < idxPitch, "epiphany_lookdev.js must load BEFORE factory_3d.js, depot_lot_3d.js, and pitch_room_3d.js");
 
-  assert.ok(gameHtml.includes("createCameraOpticsPipeline"), "game.html must create unified camera optics pipeline");
-  assert.ok(gameHtml.includes("applyCleanShadowBias"), "game.html must standardize shadow bias via EPIPHANY_LOOKDEV");
+  for (const [label, src, presetName] of [
+    ["game.html", gameHtml, '"garage"'],
+    ["depot_lot_3d.js", depotJs, '"depot_lot"'],
+    ["pitch_room_3d.js", pitchJs, '"boardroom"'],
+    ["factory_3d.js", factoryJs, '"factory"']
+  ]) {
+    assert.ok(src.includes("createCameraOpticsPipeline"), `${label} must create unified camera optics pipeline`);
+    assert.ok(src.includes(`preset: ${presetName}`), `${label} must configure preset ${presetName}`);
+    assert.ok(src.includes("applyCleanShadowBias"), `${label} must standardize shadow bias via EPIPHANY_LOOKDEV`);
+  }
   assert.ok(gameHtml.includes("applyMaxAnisotropy"), "game.html must apply max anisotropy via EPIPHANY_LOOKDEV");
-  assert.ok(factoryJs.includes("createCameraOpticsPipeline"), "factory_3d.js must create unified camera optics pipeline");
-  assert.ok(factoryJs.includes("applyCleanShadowBias"), "factory_3d.js must standardize shadow bias via EPIPHANY_LOOKDEV");
+  assert.ok(depotJs.includes("applyMaxAnisotropy"), "depot_lot_3d.js must apply max anisotropy via EPIPHANY_LOOKDEV");
+  assert.ok(pitchJs.includes("applyMaxAnisotropy"), "pitch_room_3d.js must apply max anisotropy via EPIPHANY_LOOKDEV");
 });
 
 test("Strict hygiene holds across all lookdev files and dist/ stays <= 24 MB", () => {
@@ -324,6 +334,8 @@ test("Strict hygiene holds across all lookdev files and dist/ stays <= 24 MB", (
   const files = [
     "epiphany_lookdev.js",
     "game.html",
+    "depot_lot_3d.js",
+    "pitch_room_3d.js",
     "factory_3d.js",
     "tests/unified_dslr_lookdev.test.mjs"
   ];

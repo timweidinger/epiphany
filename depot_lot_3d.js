@@ -84,6 +84,7 @@
     let prevShadowAutoUpdate = null;
     let prevShadowType = null;
     let maxAniso = 8;
+    let depotLookdev = null;
     let depotComposer = null;
     let depotBloomPass = null;
     let depotAcesPass = null;
@@ -1950,10 +1951,15 @@
         if (!mounted || !camera) return;
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();
+        if (depotLookdev) {
+          depotLookdev.setSize(window.innerWidth, window.innerHeight);
+        } else if (depotComposer) {
+          depotComposer.setSize(window.innerWidth, window.innerHeight);
+        }
       });
     }
 
-    // ===================== Zero-Leak 4x MSAA HDR ACES Filmic + Selective Sunrise Bloom =====================
+    // ===================== Unified 35mm DSLR Lookdev (SSAO + Bokeh DoF + 4x MSAA HDR) =====================
     const DepotAcesShader = {
       uniforms: {
         tDiffuse: { value: null },
@@ -1992,6 +1998,15 @@
     };
 
     function disposeDepotPostProcessing() {
+      if (depotLookdev) {
+        depotLookdev.dispose();
+        depotLookdev = null;
+        depotComposer = null;
+        depotBloomPass = null;
+        depotAcesPass = null;
+        msaaSamplesActive = 0;
+        return;
+      }
       if (depotBloomPass) {
         if (depotBloomPass.dispose) depotBloomPass.dispose();
         if (depotBloomPass.basic && depotBloomPass.basic.dispose) depotBloomPass.basic.dispose();
@@ -2023,6 +2038,32 @@
 
     function initDepotPostProcessing() {
       disposeDepotPostProcessing();
+      const LOOKDEV = root.EPIPHANY_LOOKDEV || null;
+      const pr = Math.min(window.devicePixelRatio || 1, 1.5);
+      renderer.setPixelRatio(pr);
+      if (LOOKDEV && LOOKDEV.createCameraOpticsPipeline) {
+        depotLookdev = LOOKDEV.createCameraOpticsPipeline({
+          THREE: THREE,
+          renderer: renderer,
+          scene: scene,
+          camera: camera,
+          width: window.innerWidth,
+          height: window.innerHeight,
+          pixelRatio: pr,
+          preset: "depot_lot",
+          overrides: {
+            dof: { focusDistance: 5.0, apertureRange: 1.28 },
+            grade: { exposure: 0.98 }
+          }
+        });
+        if (depotLookdev) {
+          depotComposer = depotLookdev.composer;
+          depotBloomPass = depotLookdev.bloomPass;
+          depotAcesPass = depotLookdev.gradePass;
+          msaaSamplesActive = depotLookdev.msaaSamples || 0;
+          return;
+        }
+      }
       if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.UnrealBloomPass || !THREE.ShaderPass) return;
       const isWebGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
       const hasFloatRt = isWebGL2 && !!(renderer.extensions && (
@@ -2030,8 +2071,6 @@
         renderer.extensions.get("EXT_color_buffer_half_float")
       ));
       const rtType = hasFloatRt ? THREE.HalfFloatType : THREE.UnsignedByteType;
-      const pr = Math.min(window.devicePixelRatio || 1, 2);
-      renderer.setPixelRatio(pr);
       const rtW = Math.max(1, Math.floor(window.innerWidth * pr));
       const rtH = Math.max(1, Math.floor(window.innerHeight * pr));
       const rtParams = {
@@ -2113,16 +2152,27 @@
       // Low-angle 6:30 AM golden-hour sunrise sunlight casting long dramatic raking shadows across wet dawn asphalt!
       const dirSun = new THREE.DirectionalLight(0xffb058, 3.65);
       dirSun.position.set(24, 6.8, 14);
-      dirSun.castShadow = true;
-      dirSun.shadow.mapSize.set(2048, 2048);
-      dirSun.shadow.camera.near = 2;
-      dirSun.shadow.camera.far = 66;
-      dirSun.shadow.camera.left = -20;
-      dirSun.shadow.camera.right = 20;
-      dirSun.shadow.camera.top = 16;
-      dirSun.shadow.camera.bottom = -16;
-      dirSun.shadow.bias = -0.0005;
-      dirSun.shadow.normalBias = 0.025;
+      if (root.EPIPHANY_LOOKDEV && root.EPIPHANY_LOOKDEV.applyCleanShadowBias) {
+        root.EPIPHANY_LOOKDEV.applyCleanShadowBias(dirSun, 2048, {
+          near: 2,
+          far: 66,
+          left: -20,
+          right: 20,
+          top: 16,
+          bottom: -16
+        });
+      } else {
+        dirSun.castShadow = true;
+        dirSun.shadow.mapSize.set(2048, 2048);
+        dirSun.shadow.camera.near = 2;
+        dirSun.shadow.camera.far = 66;
+        dirSun.shadow.camera.left = -20;
+        dirSun.shadow.camera.right = 20;
+        dirSun.shadow.camera.top = 16;
+        dirSun.shadow.camera.bottom = -16;
+        dirSun.shadow.bias = -0.00035;
+        dirSun.shadow.normalBias = 0.024;
+      }
       dirSunLight = dirSun;
       scene.add(dirSun);
 
@@ -2157,6 +2207,9 @@
       injectHud();
       buildEnvironment();
       buildCandidates();
+      if (root.EPIPHANY_LOOKDEV && root.EPIPHANY_LOOKDEV.applyMaxAnisotropy) {
+        root.EPIPHANY_LOOKDEV.applyMaxAnisotropy(scene, renderer);
+      }
       bindInputEvents();
       initDepotPostProcessing();
 
@@ -2399,8 +2452,43 @@
         if (prompt) prompt.classList.add("hidden");
       }
 
-      if (depotComposer) depotComposer.render();
-      else renderer.render(scene, camera);
+      if (depotLookdev) {
+        let desiredFocus = 4.6;
+        let desiredAperture = 1.26;
+        if (activeCandidateId) {
+          for (let ci = 0; ci < candidateActors.length; ci++) {
+            const act = candidateActors[ci];
+            if (act.id === activeCandidateId && act.root) {
+              desiredFocus = Math.max(1.15, Math.min(6.0, camera.position.distanceTo(act.root.position)));
+              desiredAperture = 1.14;
+              break;
+            }
+          }
+        } else if (candidateActors.length > 0) {
+          let nearestFront = 6.2;
+          const fwdX = -Math.sin(fpYaw);
+          const fwdZ = -Math.cos(fpYaw);
+          for (let ci = 0; ci < candidateActors.length; ci++) {
+            const act = candidateActors[ci];
+            if (!act.root || act.walkingOff) continue;
+            const dx = act.root.position.x - camera.position.x;
+            const dz = act.root.position.z - camera.position.z;
+            const fwdDot = dx * fwdX + dz * fwdZ;
+            if (fwdDot > 0.6) {
+              const d = Math.hypot(dx, dz);
+              if (d < nearestFront) nearestFront = d;
+            }
+          }
+          desiredFocus = Math.max(2.6, Math.min(5.6, nearestFront));
+          desiredAperture = 1.26;
+        }
+        depotLookdev.setFocus(desiredFocus, desiredAperture);
+        depotLookdev.render(dt, elapsed);
+      } else if (depotComposer) {
+        depotComposer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
     }
 
     function setFpView(x, y, z, yaw, pitch) {
@@ -2427,10 +2515,15 @@
       onCrewGlbReady: onCrewGlbReady,
       getCandidateIds: function () { return candidateActors.map(function (a) { return a.id; }); },
       getStats: function () {
+        const ld = depotLookdev ? depotLookdev.getStatus() : null;
         return {
           mounted: mounted,
           fps: Math.round(fpsAvg),
-          msaaSamples: msaaSamplesActive,
+          msaaSamples: ld ? ld.msaaSamples : msaaSamplesActive,
+          ssaoEnabled: ld ? ld.ssaoEnabled : false,
+          dofEnabled: ld ? ld.dofEnabled : false,
+          focusDistance: ld ? ld.focusDistance : 0,
+          preset: ld ? ld.preset : "depot_lot",
           candidatesVisible: candidateActors.length,
           activeCandidateId: activeCandidateId
         };
