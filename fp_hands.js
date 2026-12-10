@@ -227,8 +227,14 @@
     return { update: update, onEvent: onEvent, dispose: dispose };
   }
 
+  // True only with ?hands=1 in the page URL. Read here, not in game.html, which reads no URL parameters.
+  function flagOn() {
+    return typeof location !== "undefined" && /[?&]hands=1(&|$)/.test(location.search);
+  }
+
   return {
     REGRIP_S: REGRIP_S,
+    flagOn: flagOn,
     qmul: qmul, qrot: qrot, qslerp: qslerp, mirrorQuat: mirrorQuat,
     wristFromPart: wristFromPart,
     solveElbow: solveElbow,

@@ -1677,6 +1677,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 <script src="story_beats.js"></script>
 <script src="world_state.js"></script>
 <script src="fp_controls.js"></script>
+<script src="fp_hands.js"></script>
 <script src="save_state.js"></script>
 <script src="globe_map_3d.js"></script>
 <script src="oem_ui.js"></script>
@@ -7671,6 +7672,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
     frameDtShared = dt;
     frameElapsedShared = elapsed;
+    if (fpHands) fpHands.update(frameSec);
     // Shadow maps refresh every third frame, or at once while a shadow caster is moving
     if (garageShadowScheduler) garageShadowScheduler.beforeRender(garageShadowsMoving);
     if (hybridPathTracer && hybridPathTracer.isEnabled()) {
@@ -7678,6 +7680,39 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     } else {
       garageRasterRender();
     }
+  }
+
+  // First-person hands, only with ?hands=1 (under review, not shown to players). Without the flag nothing loads.
+  let fpHands = null;
+  if (window.EPIPHANY_FP_HANDS && window.EPIPHANY_FP_HANDS.flagOn() && THREE.GLTFLoader) {
+    const loader = new THREE.GLTFLoader();
+    if (THREE.DRACOLoader) {
+      const draco = new THREE.DRACOLoader();
+      draco.setDecoderPath("vendor/draco/");
+      loader.setDRACOLoader(draco);
+    }
+    const eye = { pos: [0, 0, 0], yaw: 0 };
+    const look = new THREE.Vector3();
+    fetch("assets/fp_hand_poses.json").then(function (r) { return r.json(); }).then(function (poses) {
+      loader.load("assets/fp_hands.glb", function (gltf) {
+        fpHands = window.EPIPHANY_FP_HANDS.createHands({
+          THREE: THREE, scene: scene, hands: gltf.scene, poses: poses, camera: camera,
+          active: function () { return cameraMode === "fp" || cameraMode === "workbench"; },
+          eye: function () {
+            camera.getWorldDirection(look);
+            eye.pos[0] = camera.position.x; eye.pos[1] = camera.position.y; eye.pos[2] = camera.position.z;
+            eye.yaw = Math.atan2(-look.x, -look.z);
+            return eye;
+          },
+          held: function () {
+            const bench = typeof handsOn !== "undefined" ? handsOn : null;
+            const id = bench && bench.getHeld();
+            const h = id && bench.holdables.get(id);
+            return h ? { object: h.object, grip: h.grip, hand: h.hand || "pinch" } : null;
+          }
+        });
+      });
+    });
   }
 
   // Hoisted out of animate() so the frame loop allocates no closure

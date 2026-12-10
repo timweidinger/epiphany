@@ -152,6 +152,7 @@ fi
 [ -f save_state.js ] && cp save_state.js dist/save_state.js
 [ -f world_state.js ] && cp world_state.js dist/world_state.js
 [ -f fp_controls.js ] && cp fp_controls.js dist/fp_controls.js
+[ -f fp_hands.js ] && cp fp_hands.js dist/fp_hands.js
 [ -f globe_map_3d.js ] && cp globe_map_3d.js dist/globe_map_3d.js
 [ -f oem_ui.js ] && cp oem_ui.js dist/oem_ui.js
 if [ -f epiphany_aa.js ]; then
