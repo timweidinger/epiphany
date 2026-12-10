@@ -366,6 +366,17 @@ body.fpLookFree #interactPrompt {
   margin-bottom: 4px;
 }
 
+/* A notice that arrives while David is speaking: its own line above his subtitle, which it never replaces. */
+#noticeLine {
+  max-width: min(640px, 100%);
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.35;
+  color: rgba(244, 239, 228, 0.92);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 12px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+
 /* Workbench Assembly Panel */
 #benchPanel {
   position: fixed;
@@ -928,7 +939,7 @@ body.fpPaused #fpLookHint { display: none !important; }
 #fpSettings .fpKeys { margin: 10px 0 12px; font: 500 11px/1.5 var(--font-mono); color: var(--ink-dim); }
 #fpSettings .fpKeysTouch { display: none; }
 /* While the panel is up the game is paused: its subtitle waits underneath instead of showing through. */
-body.fpPaused #subtitleBar, body.fpSettingsOpen #subtitleBar { visibility: hidden; }
+body.fpPaused #subtitleBar, body.fpSettingsOpen #subtitleBar, body.fpPaused #noticeLine, body.fpSettingsOpen #noticeLine { visibility: hidden; }
 #fpSettings .fpResume {
   width: 100%;
   padding: 8px 12px;
@@ -1397,7 +1408,7 @@ body.actsLocked.epiStalled #taskWord { color: rgba(252, 247, 236, 0.98); }
 body.workbenchActive #taskWord, body.stationActive #taskWord, body.epiCinematic #taskWord, body.fpPaused #taskWord, body.fpSettingsOpen #taskWord, body:has(#hud .epiNav.open) #taskWord { opacity: 0 !important; }
 @media (min-width: 1800px) and (min-height: 1000px) { body.actsLocked #taskWord { font-size: 17px; } }
 /* Desktop has Esc for the pause sheet; only touch keeps the menu button, and it opens the same sheet. */
-@media (hover: hover) and (pointer: fine) { body.actsLocked #hud .epiNavToggle { display: none !important; } }
+@media not all and (pointer: coarse) { body.actsLocked #hud .epiNavToggle { display: none !important; } }
 /* While paused, the pause sheet is the only thing on screen. */
 body.fpPaused #hud, body.fpSettingsOpen #hud { visibility: hidden; }
 #fpSettings .fpMenu { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 0; }
@@ -1684,6 +1695,7 @@ window.EPI_BOOT = (function () {
 
   <div id="crosshair"></div>
   <div class="epiR-bottom">
+    <div id="noticeLine" class="hidden"></div>
     <div id="subtitleBar" class="hidden">
       <span class="subSpeaker" id="subSpeaker"></span>
       <span id="subText"></span>
@@ -2934,16 +2946,32 @@ window.EPI_BOOT = (function () {
     }
   }, true);
 
-  let subtitleTimer = null;
+  let subtitleTimer = null, subtitleIsNotice = false;
   // ms: how long the line plays. Without it, a reading-time estimate of 65 ms per character, 4 s minimum.
   function showSubtitle(speaker, text, ms) {
     const bar = document.getElementById("subtitleBar");
+    subtitleIsNotice = false;
     document.getElementById("subSpeaker").textContent = speaker || "";
     document.getElementById("subText").textContent = text || "";
     bar.classList.toggle("thought", !speaker);
     bar.classList.toggle("noLabel", !speaker || speaker === "Narrator");
     bar.classList.remove("hidden");
     holdSubtitle(ms || Math.max(4000, String(text || "").length * 65));
+  }
+  // A notice while a line holds the subtitle (voiced, muted or a thought) goes on its own line above it for its
+  // reading time, so the line stays until it ends.
+  let noticeTimer = null;
+  function showNotice(text) {
+    if (subtitleIsNotice || document.getElementById("subtitleBar").classList.contains("hidden")) {
+      showSubtitle("", text);
+      subtitleIsNotice = true;
+      return;
+    }
+    const el = document.getElementById("noticeLine");
+    el.textContent = text;
+    el.classList.remove("hidden");
+    if (noticeTimer) GameTime.cancel(noticeTimer);
+    noticeTimer = GameTime.after(Math.max(3, text.length * 0.065), function () { el.classList.add("hidden"); });
   }
   function hideSubtitle() {
     if (subtitleTimer) { GameTime.cancel(subtitleTimer); subtitleTimer = null; }
@@ -6762,7 +6790,7 @@ window.EPI_BOOT = (function () {
   // A notice answers what the player just did, so it shows at once: David reads it the first time per save
   // when he is free now, and otherwise its text shows silently and he reads it a later time.
   function hintNotice(id, also) {
-    if (hintVoiced(id) || AudioMgr.isVoicePlaying() || GameTime.now() < hintHoldUntil) showSubtitle("", HINT_TEXT[id]);
+    if (hintVoiced(id) || AudioMgr.isVoicePlaying() || GameTime.now() < hintHoldUntil) showNotice(HINT_TEXT[id]);
     else queueHint(id, null, also, true);
   }
 
@@ -8728,7 +8756,18 @@ window.EPI_BOOT = (function () {
     updateHud();
     // In Act 1 David reads the keys and the subtitle shows them, so there is no key card.
     if (!ACTS_LOCKED) HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"], ["Tab", "Console"]]);
-    else if (HINT_KEYS_OK) queueHint("hint_keys", null, null, true);
+    else if (HINT_KEYS_OK) {
+      // Only once the player is on foot: not in a car seat, a close-up or a scripted shot.
+      const onFoot = function () { return cameraMode === "fp" && !FP.isFocused() && !hudCinematic; };
+      if (onFoot()) queueHint("hint_keys", onFoot, null, true);
+      else {
+        const keysWatch = GameTime.every(0.5, function () {
+          if (!onFoot()) return;
+          GameTime.cancel(keysWatch);
+          queueHint("hint_keys", onFoot, null, true);
+        });
+      }
+    }
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
 
     const titleEl = document.getElementById("titleScreen");
