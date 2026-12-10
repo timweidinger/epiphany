@@ -289,6 +289,7 @@ body.fpLookFree #interactPrompt {
   line-height: 1.4;
   color: #f4efe4;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
 }
 #subtitleBar .subSpeaker {
   display: block;
@@ -824,9 +825,9 @@ body.fpLookFree #interactPrompt {
   transform: translate(-50%, -50%);
   width: 340px;
   padding: 14px 16px 16px;
-  border-radius: 12px;
-  background: var(--panel);
-  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--epi-slate, var(--panel));
+  border: 1px solid var(--epi-line, var(--line));
   backdrop-filter: blur(8px);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
   z-index: 15;
@@ -848,28 +849,38 @@ body.fpPaused #fpLookHint { display: none !important; }
   justify-content: space-between;
   gap: 12px;
   padding: 7px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--epi-line, var(--line));
   font-size: 13px;
-  color: var(--ink-soft);
+  color: var(--epi-ink-soft, var(--ink-soft));
   cursor: pointer;
 }
 #fpSettings .fpRow:first-of-type { border-top: 0; }
-#fpSettings input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--amber); cursor: pointer; }
-#fpSettings input[type="range"] { width: 110px; margin: 0; accent-color: var(--amber); cursor: pointer; }
-#fpSettings .fpVal { min-width: 34px; text-align: right; font: 700 12px/1 var(--font-mono); color: var(--amber-hi); font-variant-numeric: tabular-nums; }
+#fpSettings input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--epi-brass, var(--amber)); cursor: pointer; }
+#fpSettings input[type="range"] { width: 110px; margin: 0; accent-color: var(--epi-brass, var(--amber)); cursor: pointer; }
+#fpSettings .fpVal { min-width: 34px; text-align: right; font: 700 12px/1 var(--font-mono); color: var(--epi-brass-hi, var(--amber-hi)); font-variant-numeric: tabular-nums; }
 #fpSettings .fpSens { display: flex; align-items: center; gap: 8px; }
 #fpSettings .fpKeys { margin: 10px 0 12px; font: 500 11px/1.5 var(--font-mono); color: var(--ink-dim); }
+#fpSettings .fpKeysTouch { display: none; }
+/* While the panel is up the game is paused: its subtitle waits underneath instead of showing through. */
+body.fpPaused #subtitleBar, body.fpSettingsOpen #subtitleBar { visibility: hidden; }
 #fpSettings .fpResume {
   width: 100%;
   padding: 8px 12px;
-  border-radius: 9px;
-  border: 1px solid var(--line-amber);
+  border-radius: 8px;
+  border: 1px solid var(--epi-brass-line, var(--line-amber));
   background: rgba(45, 34, 18, 0.85);
-  color: var(--amber-hi);
+  color: var(--epi-brass-hi, var(--amber-hi));
   font: 600 12px/1 var(--font-mono);
   letter-spacing: 0.04em;
 }
-#fpSettings .fpResume:hover { border-color: var(--amber); color: var(--ink); }
+#fpSettings .fpResume:hover { border-color: var(--epi-brass, var(--amber)); color: var(--epi-ink, var(--ink)); }
+/* Touch players open this panel from the HUD menu: 44 px targets. */
+@media (pointer: coarse) {
+  #fpSettings .fpRow, #fpSettings .fpResume { min-height: 44px; }
+  #fpSettings .fpKeysDesk { display: none; }
+  #fpSettings .fpKeysTouch { display: block; }
+}
+#fpSettings { max-height: calc(100vh - 24px); overflow-y: auto; }
 
 /* Title Resume Saved Run Card */
 #resumeRunBanner {
@@ -1276,7 +1287,7 @@ body.actsLocked #eurekaBox,
 body.actsLocked #shipPanel > p,
 body.actsLocked #shipSlip,
 body.actsLocked #phoneRingingView > p,
-body.actsLocked:not(.epiStalled) #objCard { display: none !important; }
+body.actsLocked #objCard { display: none !important; }
 body.actsLocked #objCard { pointer-events: none; animation: epiObjIn 0.4s ease; }
 body.actsLocked #objCard .epiObjBar { display: none; }
 @keyframes epiObjIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
@@ -1300,14 +1311,46 @@ body.actsLocked #torqueBox { flex: 1 0 100%; }
 #hud:has(.epiNav.open) #crosshair { display: none; }
 body:has(#hud .epiNav.open) #fpLookHint,
 body:has(#hud .epiNav.open) #fpSettings { display: none !important; }
-/* Stalled objective stays readable through the idle fade. */
-body.actsLocked.epiStalled.epiIdle #hud .epiR-left.epiFade { opacity: 1; }
-/* Compact screens: the call plays as subtitles, so the panel keeps only the offer and its button above the fold. */
-@media (max-width: 699px), (max-height: 460px) {
-  body.actsLocked #phoneCallView > .specCard,
-  body.actsLocked #poOfferCard .kpiGrid { display: none !important; }
-  body.actsLocked #hud:has(#phonePanel:not(.hidden) #phoneCallView:not(.hidden)) #subtitleBar:not(.hidden) { display: block; }
-}
+/* Act 1 task word: one quiet word for the current task, crossfaded on change, brighter when the player stalls. */
+#taskWord { display: none; }
+body.actsLocked #taskWord { display: block; position: fixed; top: calc(var(--epi-pad) + 10px); left: 50%; transform: translateX(-50%); padding-left: 0.34em; pointer-events: none; white-space: nowrap; font: 300 15px/1 var(--font-ui, 'Inter', system-ui, sans-serif); letter-spacing: 0.34em; text-transform: uppercase; color: rgba(244, 238, 226, 0.7); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55); transition: opacity 0.3s ease, color 0.6s ease; }
+body.actsLocked #taskWord.out, body.actsLocked #taskWord:empty { opacity: 0; }
+body.actsLocked.epiStalled #taskWord { color: rgba(252, 247, 236, 0.98); }
+body.workbenchActive #taskWord, body.stationActive #taskWord, body.epiCinematic #taskWord, body.fpPaused #taskWord, body.fpSettingsOpen #taskWord, body:has(#hud .epiNav.open) #taskWord { opacity: 0 !important; }
+@media (min-width: 1800px) and (min-height: 1000px) { body.actsLocked #taskWord { font-size: 17px; } }
+/* Desktop has Esc for the pause sheet; only touch keeps the menu button, and it opens the same sheet. */
+@media (hover: hover) and (pointer: fine) { body.actsLocked #hud .epiNavToggle { display: none !important; } }
+/* While paused, the pause sheet is the only thing on screen. */
+body.fpPaused #hud, body.fpSettingsOpen #hud { visibility: hidden; }
+#fpSettings .fpMenu { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 0; }
+#fpSettings .fpMenuBtn { min-height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: rgba(22, 30, 40, 0.9); color: var(--ink); font: 600 12px/1 var(--font-mono); cursor: pointer; }
+#fpSettings .fpMenuBtn:hover { border-color: var(--line-amber); }
+#fpAct1Summary { grid-column: 1 / -1; }
+body:not(.act1Done) #fpAct1Summary { display: none; }
+#fpSettings { max-height: calc(100vh - 16px); overflow-y: auto; }
+@media (pointer: coarse) { #fpSettings .fpMenuBtn, #fpSettings .fpResume { min-height: 44px; } #fpSettings .fpKeys { display: none; } }
+/* Act 1 save sheet: Save Now up front; export, import and reset behind More; no milestones, day, cash or save-time chip. */
+body.actsLocked #scKpiGrid,
+body.actsLocked #scSaveStatus,
+body.actsLocked #saveCareerDrawer .scBody > div:has(#scMilestoneList),
+body.actsLocked .resumeStats,
+body.actsLocked #saveCareerDrawer:not(.scMore) #btnExportSave,
+body.actsLocked #saveCareerDrawer:not(.scMore) #btnToggleImport,
+body.actsLocked #saveCareerDrawer:not(.scMore) #btnResetRun,
+body:not(.actsLocked) #btnSaveMore { display: none !important; }
+body.actsLocked #saveCareerDrawer { bottom: auto; height: auto; max-height: calc(100vh - 28px); }
+/* Subtitles: phone voices carry the speaker's name; the narrator has no label; inner thoughts are italic. */
+#subtitleBar.noLabel .subSpeaker { display: none; }
+#subtitleBar.thought #subText { font-style: italic; }
+/* Act 1 dyno: temperature and stroke while the test runs; leak and opening temperature as the result. */
+body.actsLocked #dynoPanel:not([data-phase="running"]):not([data-phase="done"]) .kpiGrid,
+body.actsLocked #dynoPanel:not([data-phase="running"]) .progressBar,
+body.actsLocked #dynoPanel[data-phase="running"] .kpiTile:nth-child(n+3),
+body.actsLocked #dynoPanel[data-phase="done"] .kpiTile:nth-child(-n+2) { display: none !important; }
+/* The call plays as subtitles, so the panel keeps only the offer and its button. */
+body.actsLocked #phoneCallView > .specCard,
+body.actsLocked #poOfferCard .kpiGrid { display: none !important; }
+body.actsLocked #hud:has(#phonePanel:not(.hidden) #phoneCallView:not(.hidden)) #subtitleBar:not(.hidden) { display: block; }
 body.actsLocked #partSpecCard .partName { margin-bottom: 0; }
 body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-row2) - var(--epi-pad)); }
 @media (max-width: 699px) {
@@ -1337,7 +1380,6 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 <div id="titleScreen">
   <div class="titleTop">
     <div class="brandPill"><span class="brandDot"></span> Act 1 | Home Garage to Tier-1 OEM</div>
-    <div class="buildTag">EPIPHANY BUILD /*BUILD*/</div>
   </div>
   <div class="titleHero">
     <h1>EPIPHANY</h1>
@@ -1393,11 +1435,12 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       <span class="epiSep"></span>
       <button class="epiBtn navBtn savePill" id="navSave" type="button" data-ic="save" data-tip-title="Save and milestones" data-tip-keys="F5=Open or close">Save and milestones</button>
       <button class="epiBtn navBtn ptPill" id="navPathTrace" type="button" data-ic="ray" data-tip-title="Path tracing" data-tip-live data-tip-body="Progressive GPU path tracing for photo-real stills." data-tip-keys="Shift+P=Toggle">Path Trace</button>
-      <button class="epiBtn navBtn" id="navMute" type="button" data-ic="sound" data-tip-title="Sound" data-tip-live>SFX On</button>
+      <button class="epiBtn navBtn" id="navMute" type="button" data-ic="sound" data-tip-title="Sound" data-tip-live>Sound: On</button>
       <button class="epiBtn navBtn" id="navHelp" type="button" data-ic="keys" data-tip-title="Settings and controls" data-tip-keys="W A S D=Move|Drag=Look|E=Use what you face|X=Exploded view|Tab=Factory console|Shift+P=Path tracing|F5=Save and milestones|Esc=Step back">Settings</button>
     </div>
   </div>
 
+  <div id="taskWord" aria-live="polite"></div>
   <div class="epiR-left epiFade">
     <button class="epiObj objectiveCard" id="objCard" type="button" data-ic="target" data-epi-wake><span class="epiObjText" id="objText">Assemble the valve</span><span class="epiObjCount" id="objCount"></span><span class="epiObjBar"><i id="objBarFill"></i></span></button>
     <!-- Campaign arc: one dot per step, names and gates in the tooltips -->
@@ -1559,15 +1602,21 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
 <!-- First-person settings (shown by fp_controls.js through body.fpPaused) -->
 <div id="fpSettings" role="dialog" aria-label="Controls settings">
-  <h2>Paused | Controls</h2>
-  <label class="fpRow" for="fpSensitivity">Mouse sensitivity
+  <h2>Paused</h2>
+  <label class="fpRow" for="fpSensitivity">Look sensitivity
     <span class="fpSens"><input id="fpSensitivity" type="range" min="0.2" max="4" step="0.05"><span class="fpVal" id="fpSensitivityVal">1.00</span></span>
   </label>
-  <label class="fpRow" for="fpInvertY">Invert mouse Y <input id="fpInvertY" type="checkbox"></label>
+  <label class="fpRow" for="fpInvertY">Invert up and down <input id="fpInvertY" type="checkbox"></label>
   <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
   <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
-  <div class="fpKeys">WASD Move | Mouse Look | E Use | C Crouch | Esc Pause | Click the garage to resume</div>
+  <div class="fpKeys fpKeysDesk"><div>WASD to move, mouse to look</div><div>E to use, C to crouch</div><div>Esc to pause, click the garage to resume</div></div>
+    <div class="fpKeys fpKeysTouch"><div>Drag to look, pad to walk</div><div>Tap to use</div></div>
   <button class="fpResume" id="fpResume" type="button">Resume</button>
+  <div class="fpMenu">
+    <button class="fpMenuBtn" id="fpSave" type="button">Save</button>
+    <button class="fpMenuBtn" id="fpSound" type="button">Sound: On</button>
+    <button class="fpMenuBtn" id="fpAct1Summary" type="button">Act 1 summary</button>
+  </div>
 </div>
 
 <!-- Sleep Transition Curtain -->
@@ -1623,6 +1672,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       <button id="btnExportSave" class="scBtn" type="button">Export JSON</button>
       <button id="btnToggleImport" class="scBtn" type="button">Import JSON</button>
       <button id="btnResetRun" class="scBtn danger" type="button">Reset Run</button>
+      <button id="btnSaveMore" class="scBtn" type="button">More</button>
     </div>
     <div id="scFeedback" class="scFeedback hidden"></div>
     <div id="scImportBox" class="scImportBox hidden">
@@ -1682,6 +1732,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 <script src="depot_lot_3d.js"></script>
 <script src="pitch_room_3d.js"></script>
 <script src="audio_spatial.js"></script>
+<script src="assembly_verbs.js"></script>
 <script src="epiphany_hud.js"></script>
 <script src="garage_world.js"></script>
 
@@ -1695,6 +1746,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   // Developer-only override of the act lock, read once before any save is loaded. Set the key by hand in
   // DevTools (or from a test's init script); no menu, key or URL parameter writes it.
   try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
+  console.info("Epiphany build /*BUILD*/");
   const ACTS_LOCKED = SIM.getActsUnlocked() < 2;
   document.body.classList.toggle("actsLocked", ACTS_LOCKED);
   if (ACTS_LOCKED) {
@@ -1758,7 +1810,17 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     const THOUGHT_WAIT_MS = 3000;
     const LINE_GAP_MS = 500;
     let pendingLine = null;
-    let lineTicker = null;
+    let voiceTicker = null;
+    // A hint is a low-priority narrator line; a phone line may wait for the narrator to finish.
+    let pendingHint = null;
+    let pendingPhone = null;
+    let currentLineIsNarrator = false;
+    let voiceStartedAt = 0;
+    let voiceBuf = null;
+    const PHONE_WAIT_MAX_S = 3;
+    const PHONE_GAP_S = 0.3;
+    const NARRATOR_FADE_S = 0.4;
+    const HINT_STALE_S = 8;
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -1986,6 +2048,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         const handle = startBuffer(buf, 0.90, false);
         voiceSource = handle;
         if (!handle) { onMissing(); return; }
+        voiceStartedAt = ctx.currentTime;
+        voiceBuf = buf;
         holdSubtitle(buf.duration * 1000 + 600);
         handle.src.onended = function () {
           handle.cleanup();
@@ -1994,7 +2058,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       });
     }
 
-    function startLine(key, speaker, text) {
+    function startLine(key, speaker, text, isNarrator) {
+      currentLineIsNarrator = !!isNarrator;
+      voiceBuf = null;
       voiceLog.push(key);
       if (voiceLog.length > 40) voiceLog.shift();
       showSubtitle(speaker, text);
@@ -2008,42 +2074,116 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       return voiceKind === "line" || (muted && GameTime.now() < lineBusyUntil);
     }
 
-    // Starts the waiting narrator line once no line has played for LINE_GAP_MS of game time.
-    function armLineTicker() {
-      if (lineTicker) return;
+    // Starts what is waiting once no line has played for a short gap of game time:
+    // a waiting phone line first, then the newest narrator line, then a hint.
+    function armVoiceTicker() {
+      if (voiceTicker) return;
       let quietSince = null;
-      lineTicker = GameTime.every(0.1, function () {
-        if (!pendingLine) { GameTime.cancel(lineTicker); lineTicker = null; return; }
+      voiceTicker = GameTime.every(0.1, function () {
+        const now = GameTime.now();
+        if (pendingHint && now > pendingHint.until) pendingHint = null;
+        if (!pendingLine && !pendingHint && !pendingPhone) { GameTime.cancel(voiceTicker); voiceTicker = null; return; }
         if (lineBusy()) { quietSince = null; return; }
-        if (quietSince === null) quietSince = GameTime.now();
-        if (GameTime.now() - quietSince < LINE_GAP_MS / 1000) return;
-        const next = pendingLine;
-        pendingLine = null;
-        GameTime.cancel(lineTicker);
-        lineTicker = null;
-        startLine(next.key, next.speaker, next.text);
+        if (quietSince === null) quietSince = now;
+        const quiet = now - quietSince;
+        if (pendingPhone) {
+          if (now < pendingPhone.notBefore || quiet < PHONE_GAP_S) return;
+          const ph = pendingPhone;
+          pendingPhone = null;
+          quietSince = null;
+          startLine(ph.key, ph.speaker, ph.text, false);
+          return;
+        }
+        if (quiet < LINE_GAP_MS / 1000) return;
+        if (pendingLine) {
+          const next = pendingLine;
+          pendingLine = null;
+          quietSince = null;
+          startLine(next.key, next.speaker, next.text, true);
+        } else if (pendingHint && voiceKind !== "thought") {
+          const h = pendingHint;
+          pendingHint = null;
+          quietSince = null;
+          if (h.onPlay) h.onPlay();
+          startLine(h.key, "Narrator", h.text, true);
+        }
       });
     }
 
+    // Seconds from now to the next pause between words (20 ms under a tenth of the clip's
+    // average level) within maxAhead seconds, or 0 when there is none.
+    function nextWordGap(buf, pos, maxAhead) {
+      const data = buf.getChannelData(0);
+      const sr = buf.sampleRate;
+      const win = Math.round(sr * 0.02);
+      if (buf.__rms === undefined) {
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 4) sum += data[i] * data[i];
+        buf.__rms = Math.sqrt(sum / Math.max(1, data.length / 4));
+      }
+      const limit = buf.__rms * 0.1;
+      const end = Math.min(data.length - win, Math.round((pos + maxAhead) * sr));
+      for (let i = Math.max(0, Math.round(pos * sr)); i < end; i += win) {
+        let sum = 0;
+        for (let j = i; j < i + win; j++) sum += data[j] * data[j];
+        if (Math.sqrt(sum / win) < limit) return i / sr - pos;
+      }
+      return 0;
+    }
+
+    // A phone line never hard-cuts the narrator: with 3 s or less left the call waits for
+    // the line to end; otherwise the narrator fades over 0.4 s at the next word gap.
+    function phoneOverNarrator(key, speaker, text) {
+      const ac = ctx;
+      const handle = voiceSource;
+      const left = voiceBuf.duration - (ac.currentTime - voiceStartedAt);
+      if (left <= PHONE_WAIT_MAX_S) {
+        pendingPhone = { key: key, speaker: speaker, text: text, notBefore: 0 };
+      } else {
+        const gap = nextWordGap(voiceBuf, ac.currentTime - voiceStartedAt, 1.2);
+        const t0 = ac.currentTime + gap;
+        handle.gain.gain.setValueAtTime(0.90, t0);
+        handle.gain.gain.linearRampToValueAtTime(0.0001, t0 + NARRATOR_FADE_S);
+        try { handle.src.stop(t0 + NARRATOR_FADE_S + 0.02); } catch (_) {}
+        pendingPhone = { key: key, speaker: speaker, text: text, notBefore: GameTime.now() + gap + NARRATOR_FADE_S };
+      }
+      armVoiceTicker();
+    }
+
     // Narrator lines never cut a line off: a new one waits for the current line to end,
-    // and only the newest waiting one is kept. A phone line starts at once, stops a
-    // narrator line and clears the waiting one; it is interrupted only by stopVoice (hang-up).
+    // and only the newest waiting one is kept. A phone line clears any waiting narrator
+    // line or hint; it is interrupted only by stopVoice (hang-up).
     function playVoice(key, speaker, text) {
       if (speaker === "Narrator") {
-        if (lineBusy() || pendingLine) {
+        if (lineBusy() || pendingLine || pendingPhone) {
           pendingLine = { key: key, speaker: speaker, text: text };
-          armLineTicker();
+          armVoiceTicker();
           return;
         }
-      } else {
-        pendingLine = null;
+        startLine(key, speaker, text, true);
+        return;
       }
-      startLine(key, speaker, text);
+      pendingLine = null;
+      pendingHint = null;
+      if (!muted && voiceKind === "line" && currentLineIsNarrator && voiceSource && voiceBuf) {
+        phoneOverNarrator(key, speaker, text);
+        return;
+      }
+      pendingPhone = null;
+      startLine(key, speaker, text, false);
+    }
+
+    // A stall hint in David's quieter read: waits behind every line and thought, keeps only
+    // the newest, drops itself after 8 s of waiting. opts.onPlay runs when it starts, so
+    // the caller can record it once per save.
+    function playHint(key, text, opts) {
+      pendingHint = { key: key, text: text, onPlay: opts && opts.onPlay, until: GameTime.now() + HINT_STALE_S };
+      armVoiceTicker();
     }
 
     // True while a narrator or phone line is loading or playing.
     function isVoicePlaying() {
-      return voiceKind === "line";
+      return voiceKind === "line" || !!pendingPhone;
     }
 
     function lineBlocksThought() {
@@ -2074,6 +2214,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
     function stopVoice() {
       cancelPendingThought();
+      pendingPhone = null;
       ++activeVoiceToken;
       stopNode(voiceSource);
       endVoice(voiceKind);
@@ -2107,7 +2248,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         stopVoice();
       }
       const navBtn = document.getElementById("navMute");
-      if (navBtn) navBtn.textContent = muted ? "SFX Off" : "SFX On";
+      if (navBtn) navBtn.textContent = muted ? "Sound: Off" : "Sound: On";
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.setMuted(muted);
       return muted;
     }
@@ -2123,11 +2264,13 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         sfxLog: sfxLog.slice(),
         voiceLog: voiceLog.slice(),
         voiceKind: voiceKind,
-        pendingLine: pendingLine ? pendingLine.key : null
+        pendingLine: pendingLine ? pendingLine.key : null,
+        pendingHint: pendingHint ? pendingHint.key : null,
+        pendingPhone: pendingPhone ? pendingPhone.key : null
       };
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, playThought, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
+    return { playSfx, playMusic, playAmbience, playVoice, playThought, playHint, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
   // ===================== State, Cross-Act Persistence & Career Milestones =====================
@@ -2473,6 +2616,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     const bar = document.getElementById("subtitleBar");
     document.getElementById("subSpeaker").textContent = speaker || "";
     document.getElementById("subText").textContent = text || "";
+    bar.classList.toggle("thought", !speaker);
+    bar.classList.toggle("noLabel", !speaker || speaker === "Narrator");
     bar.classList.remove("hidden");
     holdSubtitle(ms || Math.max(4000, String(text || "").length * 65));
   }
@@ -4010,6 +4155,304 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   torqueWrench.visible = false;
   assemblyRoot.add(torqueWrench);
 
+  // ===================== Hands-on assembly: vise, tray labels, housing cutaway, verbs =====================
+  // Off unless localStorage.epiphany_dev_handson is "1", until every part and the torque wrench work by hand.
+  const HANDS_ON = (function () { try { return localStorage.getItem("epiphany_dev_handson") === "1"; } catch (_) { return false; } })();
+  // The housing stands on its foot (local y = -0.0522, x -0.034..0.052, z +/-0.028) in a small soft-jaw vise.
+  // The vise base lifts the whole assembly by its thickness.
+  const VISE_BASE = HANDS_ON ? 0.010 : 0;
+  const VISE_FOOT_HALF = 0.028;
+  const VISE_OPEN = 0.008; // m the moving jaw stands off the foot when fully open
+  const VISE_TURNS = 2;    // handle turns from open to clamped
+  const VISE_SCREW_Y = -0.046;
+  const VISE_X = 0.009;
+  const assemblyVise = new THREE.Group();
+  assemblyVise.name = "assembly_vise";
+  const viseIron = new THREE.MeshStandardMaterial({ color: 0x2f3a44, metalness: 0.55, roughness: 0.48 });
+  // Turned and lightly oiled steel: rough enough that the bench lamp does not blow it out to a white streak.
+  const viseSteel = new THREE.MeshStandardMaterial({ color: 0x8e979f, metalness: 0.85, roughness: 0.42 });
+  const viseJaws = [];
+  (function buildVise() {
+    const box = function (w, h, d, mat, x, y, z, parent) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      (parent || assemblyVise).add(m);
+      return m;
+    };
+    const baseTop = -0.0522;
+    box(0.13, VISE_BASE, 0.15, viseIron, -0.006, baseTop - VISE_BASE / 2, 0.012);
+    // Fixed jaw at -Z with a soft aluminum face; moving jaw at +Z on the screw.
+    box(0.074, 0.013, 0.016, viseIron, VISE_X, baseTop + 0.0065, -VISE_FOOT_HALF - 0.010);
+    box(0.072, 0.012, 0.002, MAT.alumDark, VISE_X, baseTop + 0.006, -VISE_FOOT_HALF - 0.001);
+    const moving = new THREE.Group();
+    box(0.074, 0.013, 0.016, viseIron, 0, 0, 0.009, moving);
+    box(0.072, 0.012, 0.002, MAT.alumDark, 0, -0.0005, 0.001, moving);
+    moving.position.set(VISE_X, baseTop + 0.0065, VISE_FOOT_HALF + VISE_OPEN);
+    assemblyVise.add(moving);
+    viseJaws.push(moving);
+    box(0.034, 0.016, 0.012, viseIron, VISE_X, baseTop + 0.008, 0.082);
+    const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.1, 16), viseSteel);
+    screw.rotation.x = Math.PI / 2;
+    screw.position.set(VISE_X, VISE_SCREW_Y, 0.085);
+    screw.castShadow = true;
+    assemblyVise.add(screw);
+    viseJaws.push(screw);
+    const handle = new THREE.Group();
+    handle.name = "assembly_vise_handle";
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.074, 12), viseSteel);
+    bar.rotation.z = Math.PI / 2;
+    bar.castShadow = true;
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.012, 16), viseSteel);
+    hub.rotation.x = Math.PI / 2;
+    handle.add(bar, hub);
+    [-1, 1].forEach(function (sx) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 14, 10), MAT.epdm);
+      ball.position.x = sx * 0.037;
+      ball.castShadow = true;
+      handle.add(ball);
+    });
+    handle.position.set(VISE_X, VISE_SCREW_Y, 0.135);
+    assemblyVise.add(handle);
+    viseJaws.push(handle);
+  })();
+  assemblyVise.visible = HANDS_ON;
+  assemblyRoot.add(assemblyVise);
+  const asmViseHandle = viseJaws[2];
+  let viseClamp = 0; // 0 open, 1 clamped on the housing foot
+
+  function setViseClamp(v) {
+    viseClamp = Math.max(0, Math.min(1, v));
+    const open = VISE_OPEN * (1 - viseClamp);
+    viseJaws[0].position.z = VISE_FOOT_HALF + open;
+    viseJaws[1].position.z = 0.085 + open;
+    asmViseHandle.position.z = 0.135 + open;
+    asmViseHandle.rotation.z = viseClamp * VISE_TURNS * Math.PI * 2;
+  }
+
+  // Numbered masking-tape labels on the mat beside each tray part: the kit tray tells the order, not the HUD.
+  const trayLabels = new THREE.Group();
+  trayLabels.name = "assembly_tray_labels";
+  const trayLabelTex = makeCanvasTex(640, 128, function (g, w, h) {
+    for (let i = 0; i < 20; i++) {
+      const cx = (i % 10) * 64, cy = Math.floor(i / 10) * 64;
+      g.fillStyle = "#b9aa82";
+      g.fillRect(cx + 2, cy + 6, 60, 52);
+      g.fillStyle = "rgba(120,96,50,0.22)";
+      g.fillRect(cx + 2, cy + 6, 60, 4);
+      g.fillStyle = "#1b1d22";
+      g.font = "bold 34px 'Comic Sans MS', 'Segoe Print', cursive";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(String(i + 1), cx + 32, cy + 34);
+    }
+  }, 0, 0, true);
+  trayLabelTex.wrapS = trayLabelTex.wrapT = THREE.ClampToEdgeWrapping;
+  const trayLabelMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, roughness: 0.9, metalness: 0 });
+  for (let i = 1; i <= 20; i++) {
+    const geo = new THREE.PlaneGeometry(0.017, 0.0145);
+    const uv = geo.attributes.uv;
+    const u0 = ((i - 1) % 10) / 10, v0 = 1 - (Math.floor((i - 1) / 10) + 1) / 2;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) * 0.1, v0 + uv.getY(k) * 0.5);
+    const lab = new THREE.Mesh(geo, trayLabelMat);
+    lab.rotation.set(-Math.PI / 2, 0, ((i * 37) % 11 - 5) * 0.02);
+    lab.receiveShadow = true;
+    lab.userData.partIdx = 0;
+    trayLabels.add(lab);
+  }
+  trayLabels.visible = HANDS_ON;
+  partsLayer.add(trayLabels);
+
+  // Quarter cutaway of the housing (front and top, toward the bench camera) while internal parts go in.
+  const housingClipPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 0), new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)];
+  const HOUSING_INTERNAL = { 2: 1, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1 };
+  let housingCut = 0;
+  let housingCutHoldS = 0;
+  let housingCutSide = false;
+  const housingCutMats = [];
+  if (HANDS_ON) renderer.localClippingEnabled = true;
+
+  function prepareHousingCutaway(housing) {
+    housingCutMats.length = 0;
+    housing.traverse(function (o) {
+      if (!o.isMesh || !o.material) return;
+      o.material = o.material.clone(); // the dyno and shipping replicas keep the uncut materials
+      o.material.clippingPlanes = housingClipPlanes;
+      o.material.clipIntersection = true;
+      housingCutMats.push(o.material);
+    });
+    housingCutSide = false;
+  }
+
+  function updateHousingCutaway(dt, focus) {
+    const internal = focus && HOUSING_INTERNAL[focus.fitId];
+    if (internal) housingCutHoldS = 1.6;
+    else housingCutHoldS = Math.max(0, housingCutHoldS - dt);
+    const goal = housingCutHoldS > 0 && cameraMode === "workbench" && !state.explodedView ? 1 : 0;
+    housingCut += (goal - housingCut) * (1 - Math.exp(-dt * 5));
+    if (Math.abs(goal - housingCut) < 0.002) housingCut = goal;
+    // Cut back from beyond the housing (no cut) to just below the bore axis.
+    const zc = 0.075 - housingCut * 0.075;
+    const yc = 0.075 - housingCut * 0.079;
+    const wp = assemblyRoot.position;
+    housingClipPlanes[0].constant = wp.z + zc;
+    housingClipPlanes[1].constant = wp.y + yc;
+    const side = housingCut > 0.01;
+    if (side !== housingCutSide) {
+      housingCutSide = side;
+      for (let i = 0; i < housingCutMats.length; i++) housingCutMats[i].side = side ? THREE.DoubleSide : THREE.FrontSide;
+    }
+  }
+
+  // Bench runtime for picking parts up and fitting them by hand (assembly_verbs.js).
+  const handsOnBoxes = [];
+  for (let i = 0; i <= 20; i++) handsOnBoxes.push(new THREE.Box3());
+  const partLocalBoxes = {};
+  const handsOnColliders = [];
+  const handsOnViewport = { w: 1, h: 1 };
+  const VERB_LIB = HANDS_ON ? window.EPIPHANY_VERBS || null : null;
+  let handsOn = null;
+  let handsOnFocusAmt = 0;
+  let handsOnYawBefore = null; // the player's own view angle before the camera turned to a hole; it goes back after
+  const handsOnFocusPoint = new THREE.Vector3();
+  let handsOnPointerId = null;
+  let handsOnLastX = 0;
+  let handsOnLastY = 0;
+
+  function handsOnPartIsTorqued(idx) { return !!SIM.BOM_PARTS[idx - 1].needsTorque; }
+
+  function handsOnBenchLive() {
+    return cameraMode === "workbench" && !state.explodedView && state.phase !== "title";
+  }
+
+  if (VERB_LIB) {
+    handsOn = VERB_LIB.createBench({
+      THREE: THREE,
+      camera: camera,
+      frame: assemblyRoot,
+      carryParent: partsLayer,
+      carryY: 1.01,
+      bounds: { minX: -0.44, maxX: 0.44, minZ: -2.72, maxZ: -2.22 },
+      viewport: function () { handsOnViewport.w = window.innerWidth; handsOnViewport.h = window.innerHeight; return handsOnViewport; },
+      colliders: function () {
+        handsOnColliders.length = 0;
+        handsOnBoxes[0].min.set(-0.07, -0.0622, -0.064);
+        handsOnBoxes[0].max.set(0.06, -0.038, 0.088);
+        handsOnColliders.push(handsOnBoxes[0]);
+        for (let k = 0; k < state.installedParts.length; k++) {
+          const idx = state.installedParts[k];
+          const lb = partLocalBoxes[idx];
+          if (!lb) continue;
+          const off = INSTALLED_OFFSETS[idx];
+          handsOnBoxes[idx].copy(lb).translate(_kinA.set(off[0], off[1], off[2]));
+          handsOnColliders.push(handsOnBoxes[idx]);
+        }
+        return handsOnColliders;
+      },
+      groundY: function (x, z, h) { return TRAY_SLOTS[h.id] ? TRAY_SLOTS[h.id].y : 0.92; },
+      onEvent: onHandsOnEvent
+    });
+    handsOn.registerKnob({
+      id: "vise",
+      object: asmViseHandle,
+      center: function () { return asmViseHandle.getWorldPosition(_kinB); },
+      axis: new THREE.Vector3(0, 0, 1),
+      radius: 0.037,
+      turns: VISE_TURNS,
+      enabled: function () { return handsOnBenchLive() && (state.installedParts.indexOf(1) !== -1 || viseClamp > 0); },
+      onChange: function (v, dv) {
+        const wasClamped = viseClamp >= 0.999;
+        setViseClamp(v);
+        if (!wasClamped && viseClamp >= 0.999 && state.installedParts.indexOf(1) !== -1 && SPATIAL_AUDIO) handFoley("clamp");
+        else if (Math.abs(dv) > 0 && SPATIAL_AUDIO && Math.floor((v - dv) * 12) !== Math.floor(v * 12)) handFoley("tick");
+      }
+    });
+  }
+
+  // Registers every part as something the hand can take, with the hole it goes in. Runs again when the GLB parts
+  // replace the hand-built ones.
+  function registerHandsOnParts() {
+    if (!handsOn) return;
+    for (let i = 1; i <= 20; i++) {
+      const m = partMeshes[i];
+      if (!m) continue;
+      const kin = getPartKinematics(i);
+      const verbDef = VERB_LIB.THERMOLOCK_VERBS[i];
+      m.updateMatrixWorld(true);
+      const q0 = m.quaternion.clone();
+      const p0 = m.position.clone();
+      m.quaternion.identity();
+      m.position.set(0, 0, 0);
+      m.updateMatrixWorld(true);
+      const lb = new THREE.Box3().setFromObject(m);
+      m.quaternion.copy(q0);
+      m.position.copy(p0);
+      m.updateMatrixWorld(true);
+      partLocalBoxes[i] = lb;
+      const size = lb.getSize(new THREE.Vector3());
+      const radius = Math.max(0.006, 0.5 * Math.max(size.x, size.y, size.z) * 0.75);
+      const axis = new THREE.Vector3().fromArray(kin.axis);
+      handsOn.registerHoldable({
+        id: i,
+        object: m,
+        centroid: (partCentroids[i] || lb.getCenter(new THREE.Vector3())).clone(),
+        radius: radius,
+        axisLocal: axis.clone(),
+        fitId: i,
+        canGrab: function (st) {
+          if (!handsOnBenchLive() || handsOnPartIsTorqued(i)) return false;
+          if (state.installedParts.indexOf(i) !== -1) return false; // taking parts back out comes with removal
+          return st === "rest" || st === "fitted";
+        }
+      });
+      const rot = INSTALLED_ROTS[i] || [0, 0, 0];
+      const off = INSTALLED_OFFSETS[i] || [0, 0, 0];
+      handsOn.registerFit({
+        id: i,
+        seatPos: new THREE.Vector3(off[0], off[1], off[2]),
+        seatQuat: new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2])),
+        axis: axis,
+        verb: verbDef.verb,
+        approach: kin.approach,
+        pitch: kin.threadPitch || 0,
+        turns: kin.threadTurns || 0,
+        endSpin: 0,
+        interference: verbDef.interference,
+        symmetric: !!verbDef.symmetric,
+        captureR: i === 1 ? 0.045 : 0.03,
+        enabled: function () {
+          return handsOnBenchLive() && SIM.canInstallPart(state, i) && !handsOnPartIsTorqued(i) && (i === 1 || viseClamp >= 0.999);
+        }
+      });
+      const lab = trayLabels.children[i - 1];
+      lab.position.set(TRAY_SLOTS[i].x + 0.004, 0.9055, TRAY_SLOTS[i].z + Math.max(0.026, Math.max(size.x, size.z) * 0.5 + 0.012));
+    }
+  }
+
+  function handFoley(kind) {
+    if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFoley(window.EPIPHANY_VERBS.HAND_FOLEY[kind], { kind: kind });
+  }
+
+  function onHandsOnEvent(type, d) {
+    const idx = d.id;
+    const sa = SPATIAL_AUDIO;
+    if (type === "grab") {
+      handFoley("pickup");
+    } else if (type === "setdown") {
+      handFoley("setdown");
+    } else if (type === "contact" || type === "align") {
+      handFoley("contact");
+    } else if (type === "tick" || type === "creak" || type === "bind" || type === "blocked") {
+      handFoley(type);
+      if (type === "bind") AudioMgr.playSfx("sfx_ratchet");
+    } else if (type === "seat") {
+      executePartInstall(idx, 0, true);
+    }
+  }
+  registerHandsOnParts();
+  setViseClamp(0);
+
   // Move phoneHalo into root scene so it works with Blender garage.glb too
   const activePhoneHalo = phoneHalo.clone();
   activePhoneHalo.material = phoneHalo.material.clone();
@@ -4676,15 +5119,21 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         const phoneObj = root.getObjectByName("prop_phone");
         const carObj = root.getObjectByName("prop_car");
         const doorObj = root.getObjectByName("prop_house_door");
-        if (wbObj) interactables.push({ id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: wbObj, also: stationProps("assembly_mat", "bench_tools", "bench_blueprints", "bench_calipers"), live: [partsLayer, assemblyRoot], action: function () { setCameraMode("workbench"); } });
-        if (dynoObj) interactables.push({ id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoObj, also: stationProps("prop_dyno_gauge"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
-        if (shipObj) interactables.push({ id: "ship", label: "Meridian Auto Shipping Box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
-        if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
-        if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, action: function () {
+        if (wbObj) interactables.push({ id: "workbench", label: "Workbench", mesh: wbObj, also: stationProps("assembly_mat", "bench_tools", "bench_blueprints", "bench_calipers"), live: [partsLayer, assemblyRoot], action: function () { setCameraMode("workbench"); } });
+        if (dynoObj) interactables.push({ id: "dyno", label: "Dyno rig", mesh: dynoObj, also: stationProps("prop_dyno_gauge"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
+        if (shipObj) interactables.push({ id: "ship", label: "Shipping box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
+        if (phoneObj) interactables.push({ id: "phone", label: "Wall phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
+        // The engine-bay prompt counts only crosshair hits inside the open bay (car frame, nose toward -z): not the
+        // roof, the doors, the raised hood or the bumper.
+        // The bay volume itself also counts, so looking into a gap between engine parts still finds the bay.
+        const bayPoint = new THREE.Vector3();
+        const engineBay = { object: carObj, box: new THREE.Box3(new THREE.Vector3(-0.78, 0.45, -2.08), new THREE.Vector3(0.78, 1.0, -1.12)) };
+        const inEngineBay = function (p) { return engineBay.box.containsPoint(carObj.worldToLocal(bayPoint.copy(p))); };
+        if (carObj) interactables.push({ id: "sedan", label: "Engine bay", mesh: carObj, acceptHit: inEngineBay, hitBox: engineBay, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
         }});
-        if (doorObj) interactables.push({ id: "house_door", label: "Go Inside & Sleep", mesh: doorObj, action: function () { triggerSleep(); } });
+        if (doorObj) interactables.push({ id: "house_door", label: "Go inside and sleep", mesh: doorObj, action: function () { triggerSleep(); } });
         // Before the static merge below, so the replaced garage.glb nodes are still findable by name
         if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
@@ -4708,7 +5157,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       loader.load("assets/thermolock82.glb", function (gltf) {
         const spec = ASSET_MANIFEST.thermolockSpec;
         if (spec && spec.assemblyCenterWorld) {
-          ASSEMBLY_CENTER.set(spec.assemblyCenterWorld[0], spec.assemblyCenterWorld[1], spec.assemblyCenterWorld[2]);
+          ASSEMBLY_CENTER.set(spec.assemblyCenterWorld[0], spec.assemblyCenterWorld[1] + VISE_BASE, spec.assemblyCenterWorld[2]);
           assemblyRoot.position.copy(ASSEMBLY_CENTER);
         }
         gltf.scene.traverse(function (child) {
@@ -4721,7 +5170,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
               INSTALLED_ROTS[idx] = pSpec.installedRot || [0, 0, 0];
               EXPLODED_OFFSETS[idx] = pSpec.explodedOffset || [0, 0, 0];
               TRAY_SLOTS[idx] = new THREE.Vector3(pSpec.trayPos[0], pSpec.trayPos[1], pSpec.trayPos[2]);
-              TRAY_ROTS[idx] = pSpec.trayRot || [0, 0, 0];
+              TRAY_ROTS[idx] = (pSpec.trayRot || [0, 0, 0]).slice();
+              if (VERB_LIB && VERB_LIB.TRAY_FLIPPED.indexOf(idx) !== -1) TRAY_ROTS[idx][1] += Math.PI;
             }
             const clone = child.clone();
             clone.traverse(function (o) {
@@ -4741,6 +5191,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
             clone.updateMatrixWorld(true);
             partCentroids[idx] = new THREE.Box3().setFromObject(clone).getCenter(new THREE.Vector3());
             partTemplates[idx] = clone.clone();
+            if (idx === 1 && HANDS_ON) prepareHousingCutaway(clone);
             const old = partMeshes[idx];
             if (old && old.parent) old.parent.remove(old);
             partsLayer.add(clone);
@@ -4748,6 +5199,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
           }
         });
         glbThermolockLoaded = true;
+        if (handsOn) handsOn.reset();
+        registerHandsOnParts();
         buildAssembledReplica(dynoReplicaHolder, 0.56);
         buildAssembledReplica(shipReplicaHolder, 0.92);
         syncPartVisuals();
@@ -5297,8 +5750,17 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     renderBenchUI();
   }
 
+  let handsOnInstalledCount = 0;
   function syncPartVisuals() {
     const installedSet = new Set(state.installedParts);
+    if (handsOn && state.installedParts.length < handsOnInstalledCount) {
+      // Reset or an older save: every part goes back to its tray spot.
+      handsOn.reset();
+      setViseClamp(0);
+    }
+    handsOnInstalledCount = state.installedParts.length;
+    if (!installedSet.has(1)) setViseClamp(0);
+    else if (state.installedParts.length > 1) setViseClamp(1);
     if (torqueStagedIdx && (!torqueActive || state.installedParts.length + 1 !== torqueStagedIdx)) {
       // The run was reset or restored under the wrench: the bolt goes back to the tray and the torque step starts over.
       delete partAnims[torqueStagedIdx];
@@ -5310,7 +5772,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       if (!m) continue;
       if (installedSet.has(i)) {
         if (m.parent !== assemblyRoot) assemblyRoot.add(m);
-      } else if (i !== torqueStagedIdx) {
+      } else if (i !== torqueStagedIdx && !(handsOn && handsOn.owns(i))) {
         if (m.parent !== partsLayer) partsLayer.add(m);
         m.position.copy(TRAY_SLOTS[i]);
         if (TRAY_ROTS[i]) m.rotation.set(TRAY_ROTS[i][0], TRAY_ROTS[i][1], TRAY_ROTS[i][2]);
@@ -5331,7 +5793,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   let shipPackAnim = false; // true only while the lid closes right after the player packs the box
   // The lid in garage.glb is modeled open and cannot fold flat, so the sealed box uses a lid built here:
   // a slab hinged on the rear rim with the tape strip on top. The GLB lid shows only while the box is open.
-  let shipPackAnimStartMs = 0;
+  let shipPackAnimStartSec = 0; // GameTime seconds, so a pause holds the lid mid-motion
   const GLB_LID_OPEN = -1.45;
   const SEALED_LID_OPEN = -1.75;
   function isShownInScene(obj) {
@@ -5367,7 +5829,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     } else {
       // Mid-close: pose the lid where the close animation has it. Without this the sealed lid is drawn shut
       // for the first frame after packing, then jumps open and closes again.
-      const lidT = Math.min(1, (performance.now() - shipPackAnimStartMs) / 800);
+      const lidT = Math.min(1, (GameTime.now() - shipPackAnimStartSec) / 0.8);
       const lidK = lidT * lidT * (3 - 2 * lidT);
       shipLidPivot.rotation.x = -1.65 * (1 - lidK);
       sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
@@ -5397,15 +5859,15 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   // Register First-Person Interactive World Targets
   function registerInteractables() {
     interactables.push(
-      { id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: benchTop, action: function () { setCameraMode("workbench"); } },
-      { id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoGroup, action: function () { setCameraMode("dyno"); } },
-      { id: "ship", label: "Meridian Auto Shipping Box", mesh: shipGroup, action: function () { setCameraMode("ship"); } },
-      { id: "phone", label: "Wall Phone", mesh: phoneGroup, action: function () { setCameraMode("phone"); } },
-      { id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: sedanGroup, action: function () {
+      { id: "workbench", label: "Workbench", mesh: benchTop, action: function () { setCameraMode("workbench"); } },
+      { id: "dyno", label: "Dyno rig", mesh: dynoGroup, action: function () { setCameraMode("dyno"); } },
+      { id: "ship", label: "Shipping box", mesh: shipGroup, action: function () { setCameraMode("ship"); } },
+      { id: "phone", label: "Wall phone", mesh: phoneGroup, action: function () { setCameraMode("phone"); } },
+      { id: "sedan", label: "Engine bay", mesh: sedanGroup, action: function () {
         AudioMgr.playSfx("sfx_metal_pick");
         showSubtitle("Workbench Notes", "2008 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices straight into the 19 mm upper coolant bypass hose.");
       }},
-      { id: "house_door", label: "Go Inside & Sleep", mesh: houseDoorGroup, action: function () { triggerSleep(); } }
+      { id: "house_door", label: "Go inside and sleep", mesh: houseDoorGroup, action: function () { triggerSleep(); } }
     );
   }
   registerInteractables();
@@ -5550,8 +6012,30 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
 
+  function handsOnRayFromEvent(e) {
+    pointerNdc.x = (e.clientX / window.innerWidth) * 2 - 1;
+    pointerNdc.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(pointerNdc, camera);
+    return raycaster.ray;
+  }
+
   renderer.domElement.addEventListener("pointerdown", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
+    if (handsOn && cameraMode === "workbench") {
+      if (handsOnPointerId !== null) {
+        // A second finger or the right button while holding: turn the part end for end.
+        if (e.pointerId !== handsOnPointerId || e.button === 2) handsOn.flip();
+        return;
+      }
+      if (e.button === 0 && handsOn.pointerDown(handsOnRayFromEvent(e))) {
+        handsOnPointerId = e.pointerId;
+        handsOnLastX = e.clientX;
+        handsOnLastY = e.clientY;
+        try { renderer.domElement.setPointerCapture(e.pointerId); } catch (_) {}
+        renderer.domElement.style.cursor = "grabbing";
+        return;
+      }
+    }
     dragging = true;
     dragStartX = e.clientX;
     dragStartY = e.clientY;
@@ -5567,8 +6051,20 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     benchCursorUv = (e.pointerType === "mouse" && e.target === renderer.domElement)
       ? { x: e.clientX / window.innerWidth, y: 1 - e.clientY / window.innerHeight }
       : null;
+    if (handsOnPointerId !== null) {
+      if (e.pointerId !== handsOnPointerId) return;
+      handsOn.pointerMove(handsOnRayFromEvent(e), e.clientX - handsOnLastX, e.clientY - handsOnLastY);
+      handsOnLastX = e.clientX;
+      handsOnLastY = e.clientY;
+      return;
+    }
+    if (!dragging && handsOn && cameraMode === "workbench" && e.target === renderer.domElement && !state.explodedView) {
+      const overId = handsOn.hover(handsOnRayFromEvent(e));
+      renderer.domElement.style.cursor = overId ? "grab" : "";
+      return;
+    }
     if (!dragging) {
-      if (cameraMode === "workbench" && state.installedParts.length > 0 && e.target === renderer.domElement) {
+      if (cameraMode === "workbench" && (!handsOn || state.explodedView) && state.installedParts.length > 0 && e.target === renderer.domElement) {
         const nowMs = performance.now();
         if (nowMs - cadHoverRayTimer >= 36) {
           cadHoverRayTimer = nowMs;
@@ -5605,7 +6101,21 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
   });
 
+  function endHandsOnPointer(e) {
+    if (handsOnPointerId === null || e.pointerId !== handsOnPointerId) return false;
+    handsOnPointerId = null;
+    handsOn.pointerUp();
+    renderer.domElement.style.cursor = "";
+    return true;
+  }
+  window.addEventListener("pointercancel", endHandsOnPointer);
+  renderer.domElement.addEventListener("contextmenu", function (e) { if (handsOn && cameraMode === "workbench") e.preventDefault(); });
+  renderer.domElement.addEventListener("wheel", function (e) {
+    if (handsOn && cameraMode === "workbench" && handsOn.wheel(e.deltaY)) e.preventDefault();
+  }, { passive: false });
+
   window.addEventListener("pointerup", function (e) {
+    if (endHandsOnPointer(e)) return;
     if (!dragging || factoryFloorActive || depotLotActive || pitchRoomActive) return;
     dragging = false;
     if (dragMoved || state.phase === "title") return;
@@ -5634,9 +6144,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
       const targets = [];
       const next = SIM.getNextPart(state);
-      if (next && partMeshes[next.idx]) targets.push(partMeshes[next.idx]);
-      if (ghostMesh) targets.push(ghostMesh);
-      const hits = raycaster.intersectObjects(targets, true);
+      if (next && (!handsOn || next.needsTorque) && partMeshes[next.idx]) targets.push(partMeshes[next.idx]);
+      if (ghostMesh && !handsOn) targets.push(ghostMesh);
+      const hits = targets.length ? raycaster.intersectObjects(targets, true) : [];
       if (hits.length > 0 && next) {
         attemptInstallNextPart();
       }
@@ -5682,6 +6192,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         setCameraMode("workbench");
         if (!state.explodedView) toggleExplodedView();
       }
+    }
+    if (k === "r" && cameraMode === "workbench" && handsOn && handsOn.flip()) {
+      e.preventDefault();
     }
     if (k === " " && cameraMode === "workbench" && torqueActive) {
       e.preventDefault();
@@ -5762,7 +6275,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         btnFit.classList.add("hidden");
       } else {
         torqueBox.classList.add("hidden");
-        btnFit.classList.remove("hidden");
+        // Parts go in by hand in the scene; only the torque bolts still use the button.
+        btnFit.classList.toggle("hidden", !!handsOn && !next.needsTorque);
         btnFit.textContent = next.needsTorque
           ? ("Torque Bolt #" + (next.idx - 16) + " (12.0 Nm)")
           : ("Install Part #" + next.idx);
@@ -5836,7 +6350,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     partAnims[idx] = { t: 0, stage: stage, kin: getPartKinematics(idx), fromPos: m.position.clone(), fromQuat: m.quaternion.clone(), flex: 0 };
   }
 
-  function executePartInstall(idx, torqueReading) {
+  // byHand: the player already put the part on its seat with the hands-on verbs, so there is nothing to animate.
+  function executePartInstall(idx, torqueReading, byHand) {
     const part = SIM.BOM_PARTS[idx - 1];
     if (!part) return;
     const res = SIM.installPart(state, idx, torqueReading);
@@ -5853,7 +6368,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       }
     };
     // A bolt staged under the wrench finishes running down, then takes the final pull to torque.
-    if (torqueStagedIdx === idx && partAnims[idx]) partAnims[idx].thenTorque = true;
+    if (byHand) {
+      if (handsOn) handsOn.markSeated(idx);
+    } else if (torqueStagedIdx === idx && partAnims[idx]) partAnims[idx].thenTorque = true;
     else startPartInstallAnim(idx, "full");
     torqueStagedIdx = 0;
     // The seat or torque click sounds when the part actually lands.
@@ -5928,6 +6445,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
           : "Run Thermal Cycle [R]";
 
     document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed || rigEmpty);
+    document.getElementById("dynoPanel").dataset.phase = rigEmpty ? "empty" : d.completed ? "done" : d.running ? "running" : "idle";
     document.getElementById("btnGoPack").classList.toggle("hidden", !d.completed || state.packedPrototype);
     drawDynoGauge(rigEmpty ? 22.0 : d.tempC, 0, rigEmpty ? 0 : d.strokeMm);
   }
@@ -5973,7 +6491,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (!res.ok) return;
     state = res.state;
     shipPackAnim = true;
-    shipPackAnimStartMs = performance.now();
+    shipPackAnimStartSec = GameTime.now();
     AudioMgr.playSfx("sfx_box_pack");
     AudioMgr.playVoice("v_ship", "Narrator", "Pack the prototype in foam, seal the box, and ship it overnight to Meridian Auto in Detroit. Then get some sleep. Tomorrow changes everything.");
     saveState();
@@ -6595,6 +7113,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     objCard.setAttribute("data-tip-body", [hudModel.objective.text].concat(hudModel.inTransit.map(function (t) { return t.label + ": " + t.text; })).join("|"));
     objCard.setAttribute("data-tip-keys", obj.where ? "Click=Go to the " + obj.where : "");
     objCard.dataset.action = hudModel.objective.action;
+    if (ACTS_LOCKED) setTaskWord(HUD.taskWord(hudModel, state.phase));
 
     // Highlight active nav / pulsing phone alert
     document.getElementById("navWalk").classList.toggle("active", cameraMode === "fp");
@@ -6611,6 +7130,44 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   }
 
   HUD.initRoot(document.getElementById("hud"));
+
+  // Act 1 task word: the old word fades out, the new one fades in (0.3 s each).
+  let taskWordTimer = null;
+  function setTaskWord(word) {
+    const el = document.getElementById("taskWord");
+    if (el.dataset.word === word) return;
+    el.dataset.word = word;
+    clearTimeout(taskWordTimer);
+    if (!el.textContent) { el.textContent = word; return; }
+    el.classList.add("out");
+    taskWordTimer = setTimeout(function () { el.textContent = word; el.classList.remove("out"); }, 300);
+  }
+
+  // One pause sheet (epi-controls' #fpSettings): Esc opens it on desktop; on touch the menu button does.
+  if (ACTS_LOCKED) {
+    document.querySelector("#hud .epiNavToggle").addEventListener("click", function (e) {
+      e.stopImmediatePropagation();
+      if (window.EPIPHANY_FP_SETTINGS) window.EPIPHANY_FP_SETTINGS.open();
+    }, true);
+  }
+  const fpSoundBtn = document.getElementById("fpSound");
+  const syncFpSound = function () { fpSoundBtn.textContent = AudioMgr.isMuted() ? "Sound: Off" : "Sound: On"; };
+  new MutationObserver(syncFpSound).observe(document.getElementById("navMute"), { childList: true, characterData: true, subtree: true });
+  syncFpSound();
+  fpSoundBtn.addEventListener("click", function () { document.getElementById("navMute").click(); syncFpSound(); });
+  document.getElementById("fpSave").addEventListener("click", function () {
+    if (window.EPIPHANY_FP_SETTINGS) window.EPIPHANY_FP_SETTINGS.close();
+    openSaveDrawer(false);
+  });
+  document.getElementById("fpAct1Summary").addEventListener("click", function () {
+    if (window.EPIPHANY_FP_SETTINGS) window.EPIPHANY_FP_SETTINGS.close();
+    document.getElementById("navAct1Summary").click();
+  });
+  document.getElementById("btnSaveMore").addEventListener("click", function () {
+    const d = document.getElementById("saveCareerDrawer");
+    d.classList.toggle("scMore");
+    this.textContent = d.classList.contains("scMore") ? "Less" : "More";
+  });
 
   // Act 1 stalled-objective line: shown after STALL_MS without progress while walking, for SHOW_MS, then the wait restarts.
   const STALL_MS = 40000, STALL_SHOW_MS = 12000;
@@ -6824,7 +7381,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   });
   document.getElementById("navMute").addEventListener("click", function () {
     const m = AudioMgr.toggleMute();
-    document.getElementById("navMute").textContent = m ? "SFX Off" : "SFX On";
+    document.getElementById("navMute").textContent = m ? "Sound: Off" : "Sound: On";
   });
 
   // ===================== Modular Act 2 Home Supply Depot Parking Lot 3D Bridge =====================
@@ -6888,7 +7445,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
     document.getElementById("hud").classList.remove("hidden");
     const navMuteBtn = document.getElementById("navMute");
-    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "SFX Off" : "SFX On";
+    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "Sound: Off" : "Sound: On";
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
@@ -6974,7 +7531,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
     document.getElementById("hud").classList.remove("hidden");
     const navMuteBtn = document.getElementById("navMute");
-    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "SFX Off" : "SFX On";
+    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "Sound: Off" : "Sound: On";
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
@@ -7047,7 +7604,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
     document.getElementById("hud").classList.remove("hidden");
     const navMuteBtn = document.getElementById("navMute");
-    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "SFX Off" : "SFX On";
+    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "Sound: Off" : "Sound: On";
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     updateHud();
@@ -7081,7 +7638,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     updateHud();
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
     lastRecap = WORLD.getRecap(state);
-    HUD.toast({ id: "recap", icon: "clock", title: lastRecap.title, text: lastRecap.lines[0], detail: lastRecap.lines.slice(1), ttl: 12000 });
+    if (!ACTS_LOCKED) HUD.toast({ id: "recap", icon: "clock", title: lastRecap.title, text: lastRecap.lines[0], detail: lastRecap.lines.slice(1), ttl: 12000 });
 
     const titleEl = document.getElementById("titleScreen");
     titleEl.classList.add("fadeOut");
@@ -7163,7 +7720,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
-    HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"]].concat(ACTS_LOCKED ? [] : [["Tab", "Console"]]));
+    HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"]].concat(ACTS_LOCKED ? [] : [["Tab", "Console"]]));
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
 
     const titleEl = document.getElementById("titleScreen");
@@ -7355,6 +7912,12 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
+    // 2a. Hands-on assembly: the part in the hand, the vise handle and the housing cutaway.
+    if (handsOn) {
+      handsOn.update(dt);
+      updateHousingCutaway(dt, handsOn.getFocus());
+    }
+
     // 2. Part seating: carry to the hole's axis while lining up, slide in along that axis, then turn about it.
     torqueWrench.visible = false;
     const animKeys = Object.keys(partAnims);
@@ -7444,12 +8007,13 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
 
     // 3. Blueprint ghost pulse & next-part highlight hover
+    const nextPart = SIM.getNextPart(state);
+    const nextByButton = !handsOn || (nextPart && nextPart.needsTorque);
     if (ghostMesh) {
-      ghostMesh.visible = !torqueStagedIdx;
+      ghostMesh.visible = !torqueStagedIdx && !!nextByButton;
       MAT.ghost.opacity = 0.28 + Math.sin(elapsed * 4.5) * 0.14;
     }
-    const nextPart = SIM.getNextPart(state);
-    if (nextPart && partMeshes[nextPart.idx] && !partAnims[nextPart.idx]) {
+    if (nextByButton && nextPart && partMeshes[nextPart.idx] && !partAnims[nextPart.idx]) {
       partMeshes[nextPart.idx].position.y = TRAY_SLOTS[nextPart.idx].y + Math.sin(elapsed * 5.0) * 0.006;
     }
 
@@ -7501,8 +8065,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     // 6. Shipping box lid smooth close + Second-Order Damped Spring-Mass Bourdon Gauge Needle + Glycol Convection Bubbles!
     if (shipPackAnim) {
       garageShadowsMoving = true;
-      // Presentation only: the lid folds shut over 0.8 s of real time, whatever the frame rate.
-      const lidT = Math.min(1, (nowMs - shipPackAnimStartMs) / 800);
+      // Presentation only: the lid folds shut over 0.8 s of game time (the loop dt), so a pause freezes it.
+      const lidT = Math.min(1, (GameTime.now() - shipPackAnimStartSec) / 0.8);
       const lidK = lidT * lidT * (3 - 2 * lidT);
       shipLidPivot.rotation.x = -1.65 * (1 - lidK);
       sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
@@ -7638,15 +8202,40 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     } else if (cameraMode === "workbench") {
       const expEase = explodedAnim * explodedAnim * (3 - 2 * explodedAnim);
       const glbSpread = glbThermolockLoaded ? 1.0 : 0.0;
-      const dist = 0.72 + expEase * (glbSpread ? 0.34 : 0.18);
-      const lookShiftX = expEase * (glbSpread ? 0.22 : 0.0);
-      const lookShiftY = 0.02 + expEase * (glbSpread ? 0.05 : 0.12);
+      // Hands-on: the camera moves in on the hole the held part is lining up with, and turns to see into it.
+      const handsFocus = handsOn ? handsOn.getFocus() : null;
+      if (handsFocus && handsOnYawBefore === null) handsOnYawBefore = benchOrbitYaw;
+      if (dragging) handsOnYawBefore = null; // the player orbited: their new view is the one to keep
+      if (!handsFocus && handsOnYawBefore !== null) {
+        let back = handsOnYawBefore - benchOrbitYaw;
+        back = Math.atan2(Math.sin(back), Math.cos(back));
+        benchOrbitYaw += back * (1 - Math.exp(-dt * 1.6));
+        if (Math.abs(back) < 0.002) handsOnYawBefore = null;
+      }
+      handsOnFocusAmt += ((handsFocus ? 1 : 0) - handsOnFocusAmt) * (1 - Math.exp(-dt * (handsFocus ? 3.2 : 1.6)));
+      if (handsFocus) {
+        if (handsOnFocusAmt < 0.05) handsOnFocusPoint.copy(handsFocus.point);
+        else handsOnFocusPoint.lerp(handsFocus.point, 1 - Math.exp(-dt * 6));
+        const ax = handsFocus.axis;
+        if (Math.abs(ax.y) < 0.7) {
+          const side = Math.sin(benchOrbitYaw) * -ax.z + Math.cos(benchOrbitYaw) * ax.x >= 0 ? 1 : -1;
+          const vx = -ax.z * side * 0.82 + ax.x * 0.57;
+          const vz = ax.x * side * 0.82 + ax.z * 0.57;
+          let dy = Math.atan2(vx, vz) - benchOrbitYaw;
+          dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+          benchOrbitYaw += dy * (1 - Math.exp(-dt * 2.2)) * handsFocus.a;
+        }
+      }
+      const dist = (0.72 + expEase * (glbSpread ? 0.34 : 0.18)) * (1 - 0.42 * handsOnFocusAmt);
+      const lookShiftX = expEase * (glbSpread ? 0.22 : 0.0) + (handsOnFocusPoint.x - ASSEMBLY_CENTER.x) * handsOnFocusAmt;
+      const lookShiftY = 0.02 + expEase * (glbSpread ? 0.05 : 0.12) + (handsOnFocusPoint.y - ASSEMBLY_CENTER.y - 0.02) * handsOnFocusAmt;
+      const lookShiftZ = (handsOnFocusPoint.z - ASSEMBLY_CENTER.z) * handsOnFocusAmt;
       desiredCamPos.set(
         ASSEMBLY_CENTER.x + lookShiftX + Math.sin(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist,
         ASSEMBLY_CENTER.y + Math.sin(benchOrbitPitch) * dist + 0.08,
-        ASSEMBLY_CENTER.z + Math.cos(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist
+        ASSEMBLY_CENTER.z + lookShiftZ + Math.cos(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist
       );
-      desiredLook.set(ASSEMBLY_CENTER.x + lookShiftX, ASSEMBLY_CENTER.y + lookShiftY, ASSEMBLY_CENTER.z);
+      desiredLook.set(ASSEMBLY_CENTER.x + lookShiftX, ASSEMBLY_CENTER.y + lookShiftY, ASSEMBLY_CENTER.z + lookShiftZ);
       camera.position.lerp(desiredCamPos, Math.min(1, dt * 7));
       smoothLook.lerp(desiredLook, Math.min(1, dt * 7));
       camera.lookAt(smoothLook);
@@ -7727,7 +8316,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     getState: function () { return state; },
     // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
     hud: {
-      setCinematic: function (on) { hudCinematic = !!on; showFpTarget(cameraMode === "fp" ? FP.getTarget() : null); },
+      setCinematic: function (on) { hudCinematic = !!on; document.body.classList.toggle("epiCinematic", hudCinematic); showFpTarget(cameraMode === "fp" ? FP.getTarget() : null); },
       progress: function () { hudProgress(); },
       nudgeObjective: function () { hudNudgeObjective(); },
       isStalled: function () { return document.body.classList.contains("epiStalled"); }
@@ -7761,7 +8350,10 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         },
         ui: {
           hudDay: document.getElementById("hudDay").textContent,
+          hudTime: document.getElementById("hudTime").textContent,
           objective: document.getElementById("objText").textContent,
+          // What the HUD should show for the current world model (its own pure line builder).
+          expectedObjective: HUD.objectiveLine(WORLD.getHudModel(state)).text,
           packButton: document.getElementById("btnPackShip").textContent,
           packDisabled: document.getElementById("btnPackShip").disabled
         }
@@ -7861,6 +8453,37 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     toggleMute: function () { return AudioMgr.toggleMute(); },
     assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
     installNextPart: attemptInstallNextPart,
+    // Hands-on assembly: state, and screen pixels of world points so scripts can drive the real pointer.
+    handsOn: {
+      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt }) : null; },
+      screenOf: function (x, y, z) {
+        const v = new THREE.Vector3(x, y, z).project(camera);
+        return { x: (v.x + 1) * 0.5 * window.innerWidth, y: (1 - v.y) * 0.5 * window.innerHeight };
+      },
+      partCenter: function (idx) {
+        const m = partMeshes[idx];
+        if (!m) return null;
+        m.updateMatrixWorld(true);
+        const c = (partCentroids[idx] || new THREE.Vector3()).clone().applyMatrix4(m.matrixWorld);
+        return [c.x, c.y, c.z];
+      },
+      fitPoint: function (idx, along) {
+        const kin = getPartKinematics(idx);
+        const off = INSTALLED_OFFSETS[idx];
+        assemblyRoot.updateMatrixWorld(true);
+        const v = new THREE.Vector3(off[0] + kin.axis[0] * along, off[1] + kin.axis[1] * along, off[2] + kin.axis[2] * along);
+        assemblyRoot.localToWorld(v);
+        return [v.x, v.y, v.z];
+      },
+      viseHandle: function () { const v = asmViseHandle.getWorldPosition(new THREE.Vector3()); return [v.x, v.y, v.z]; },
+      setVise: function (v) { setViseClamp(v); },
+      pickAt: function (x, y) {
+        pointerNdc.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+        raycaster.setFromCamera(pointerNdc, camera);
+        const el = document.elementFromPoint(x, y);
+        return { hover: handsOn ? handsOn.hover(raycaster.ray) : null, element: el ? (el.id || el.tagName) : null };
+      }
+    },
     commitTorque: function (nm) { torqueCurrentNm = nm || 12.0; commitTorqueClick(); },
     getInstallTelemetry: function (idx) {
       const m = partMeshes[idx];

@@ -71,7 +71,7 @@ function createSpatialAudioEngine(options) {
   let ctx = null, wBuf = null, pBuf = null, muted = false, paused = false, scene = "muted", disposed = false, hooked = false;
   let activeBed = null, dynoBed = null, lastDynoT = 22, dynoRelief = false, created = 0, disconn = 0;
   const fading = [], events = [], nodes = new Set(), shots = new Set(), timers = new Set(), ints = new Set();
-  const counts = { torqueClick: 0, partSeat: 0, caliperSlide: 0, dynoValve: 0, boardroomCue: 0, sceneChanges: 0 };
+  const counts = { handFoley: 0, torqueClick: 0, partSeat: 0, caliperSlide: 0, dynoValve: 0, boardroomCue: 0, sceneChanges: 0 };
   const dyno = { running: false, tempC: 22, strokeMm: 0, completed: false };
   const fac = { stage: 2, runningCncCount: 1, activeWashCount: 0, activeAssemblyCount: 1, conveyorCount: 4, cameraDistance: 16 };
 
@@ -207,6 +207,14 @@ function createSpatialAudioEngine(options) {
     if (!ac) return missRes({ material: mat });
     playProfile(ac, SEAT[mat] || SEAT.aluminum, c.pan);
     return { played: true, material: mat };
+  }
+
+  // prof: a tone/noise profile such as EPIPHANY_VERBS.HAND_FOLEY[kind]; cfg: { kind, pan }.
+  function playFoley(prof, cfg) {
+    const c = cfg || {}, ac = startFoley("handFoley", { kind: c.kind });
+    if (!ac) return missRes({ kind: c.kind });
+    playProfile(ac, prof, c.pan);
+    return { played: true, kind: c.kind };
   }
 
   // cfg: { speed (m/s), crouched, left }. Louder and brighter at a full walk, softer when careful or crouched.
@@ -439,7 +447,7 @@ function createSpatialAudioEngine(options) {
   }
 
   return {
-    setScene, setMuted, setPaused, isMuted: () => muted, playTorqueClick, playPartSeat, playCaliperSlide,
+    setScene, setMuted, setPaused, isMuted: () => muted, playTorqueClick, playPartSeat, playFoley, playCaliperSlide,
     playFootstep, playDynoValve, playBoardroomCue, updateDynoState, updateFactoryState, dispose, getStatus
   };
 }

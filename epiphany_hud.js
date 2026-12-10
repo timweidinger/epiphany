@@ -127,6 +127,17 @@
     };
   }
 
+  // One word for the current task (Act 1 HUD). The world model may supply objective.word; otherwise the action decides.
+  const TASK_WORDS = { workbench: "Assemble", dyno: "Test", ship: "Pack", sleep: "Sleep", phone: "Answer", console: "Build" };
+  function taskWord(model, phase) {
+    const o = model && model.objective;
+    if (!o) return "";
+    if (o.word) return o.word;
+    if (o.action === "sleep" && phase === "awaiting_call") return "Wait";
+    if (o.action === "story") return o.text ? "Explore" : "";
+    return TASK_WORDS[o.action] || "";
+  }
+
   // Resolve overlaps between world-anchored labels. items: [{x, y, w, h}] with (x, y) the bottom-center anchor.
   // Returns [{left, top, visible}] in the same order; a label that cannot fit inside bounds is hidden.
   function declutterLabels(items, bounds) {
@@ -155,7 +166,7 @@
     return out;
   }
 
-  const PURE = { ICON_NAMES: Object.keys(ICONS), placeTip: placeTip, objectiveLine: objectiveLine, declutterLabels: declutterLabels };
+  const PURE = { ICON_NAMES: Object.keys(ICONS), placeTip: placeTip, objectiveLine: objectiveLine, taskWord: taskWord, declutterLabels: declutterLabels };
   if (typeof module !== "undefined" && module.exports) module.exports = PURE;
   if (typeof document === "undefined") return;
 
@@ -692,6 +703,7 @@
     tip: { provide: function (el, fn) { el.setAttribute("data-epi-tip", "1"); providers.set(el, fn); }, show: showTip, hide: hideTip, isOpen: function () { return tipVisible; } },
     placeTip: placeTip,
     objectiveLine: objectiveLine,
+    taskWord: taskWord,
     declutterLabels: declutterLabels
   };
 })(typeof window !== "undefined" ? window : globalThis);

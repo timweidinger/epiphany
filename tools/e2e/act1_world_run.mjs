@@ -79,8 +79,8 @@ async function checkWorld(step, want) {
     if (s.parts[i] === "missing") continue;
     expect(s.parts[i] === e.parts[i], step, "part " + i + " drawn=" + s.parts[i] + " state=" + e.parts[i]);
   }
-  expect(p.ui.objective === p.hud.objective.text, step, "objective text differs from state");
-  expect(p.ui.hudDay === p.hud.clock.day + " | " + p.hud.clock.timeLabel, step, "HUD clock differs from state: " + p.ui.hudDay);
+  expect(p.ui.objective === p.ui.expectedObjective, step, "objective text differs from state: " + p.ui.objective + " / " + p.ui.expectedObjective);
+  expect(p.ui.hudDay === "Day " + p.hud.clock.day && p.ui.hudTime === p.hud.clock.timeLabel, step, "HUD clock differs from state: " + p.ui.hudDay + " " + p.ui.hudTime);
   for (const k of Object.keys(want || {})) {
     const got = k in e ? e[k] : p.state;
     expect(JSON.stringify(got) === JSON.stringify(want[k]), step, k + " expected " + JSON.stringify(want[k]) + " got " + JSON.stringify(got));
@@ -155,10 +155,17 @@ await shot("bench_3_next_morning");
 
 // ---- Phone call and pilot PO ----
 await api("setCameraMode", "phone");
-await page.click("#btnAnswerPhone");
-await page.click("#btnNextCallLine");
-await page.click("#btnNextCallLine");
-await page.click("#btnAcceptPO");
+// The call waits for each spoken line to end before Continue works. Voice timing runs on game time, which only
+// advances with animation frames, so force frames while waiting.
+async function clickWhenEnabled(sel) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < 120000 && !(await page.isEnabled(sel))) await page.screenshot({ timeout: 180000 });
+  await page.click(sel);
+}
+await clickWhenEnabled("#btnAnswerPhone");
+await clickWhenEnabled("#btnNextCallLine");
+await clickWhenEnabled("#btnNextCallLine");
+await clickWhenEnabled("#btnAcceptPO");
 await page.waitForTimeout(300);
 const locked = await page.evaluate(() => document.body.classList.contains("actsLocked"));
 if (locked) {
@@ -186,7 +193,7 @@ if (locked) {
 } else {
 p = await checkWorld("pilot PO signed", { shipBox: "gone", valveAt: "gone" });
 expect(p.hud.deadlines.length === 1 && p.hud.deadlines[0].daysLeft === 5, "pilot PO signed", "deadline must show 5 days left");
-expect(/0\/12/.test(p.ui.objective) && /5 days/.test(p.ui.objective), "pilot PO signed", "objective must show 0/12 and the countdown: " + p.ui.objective);
+expect(/0\/12/.test(p.hud.objective.text) && /5 days/.test(p.hud.objective.text), "pilot PO signed", "objective must show 0/12 and the countdown: " + p.hud.objective.text);
 
 // ---- Another night: the box must stay gone and the countdown must move ----
 await api("sleepInstant");
@@ -231,7 +238,7 @@ expect(await page.evaluate((n) => new RegExp("Shipped: " + n + " \\/ 12 units").
 expect(await page.evaluate(() => document.querySelector('[data-act="ship_all"]').disabled), "ship units", "ship button must be disabled with no stock");
 await api("closeConsole");
 p = await checkWorld("units shipped");
-expect(p.ui.objective.includes(builtByCrew + "/12"), "units shipped", "objective must show " + builtByCrew + "/12: " + p.ui.objective);
+expect(p.hud.objective.text.includes(builtByCrew + "/12"), "units shipped", "objective must show " + builtByCrew + "/12: " + p.hud.objective.text);
 expect(p.hud.inTransit.some((x) => x.kind === "units" && x.status === "in_transit" && x.qty === builtByCrew), "units shipped", "the batch must be listed in transit");
 await api("sleepInstant");
 await page.waitForTimeout(400);
@@ -270,6 +277,8 @@ if (locked) {
   expect(await page.evaluate(() => !window.__EPIPHANY__.factory.isActive() && !window.__EPIPHANY__.depotLot.isActive()), "migrated version 1 save", "it must load into the garage");
   // Mouse look holds the pointer after a resume; a player presses Esc to free the cursor before using the bar.
   await page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); });
+  // The slim HUD keeps the bar's buttons in a menu sheet; open it first when the button is not on screen.
+  if (!(await page.isVisible("#navAct1Summary"))) await page.click("#hud .epiNavToggle");
   await page.click("#navAct1Summary");
   expect(await page.evaluate(() => !document.getElementById("act1Ending").classList.contains("hidden")), "migrated version 1 save", "the ending must be available");
   await page.click("#btnEndingRestart");
