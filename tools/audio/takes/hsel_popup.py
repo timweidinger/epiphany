@@ -1,12 +1,13 @@
 import json, os, sys
 OUT = "/home/tim/dirac/docs/epiphany/proofs/r17_narrator_us/david_hints"
-LINES = {k: v for k, v in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lines.json"))).items() if k != "hint_task_test"}
+LINES = {k: v for k, v in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "popup_lines.json"))).items() if k != "hint_task_test"}
 res = [r for r in json.load(open(OUT + "/takes/metrics.json")) if "error" not in r]
-# Speech-to-text cannot tell "dye" from "die", or hear the elided d in "machined parts"
-SAME = {"die": "dye", "machine": "machined", "dino": "dyno", "dyno's": "dyno's", "dino's": "dyno's", "wasd": "w a s d"}
+# Speech-to-text cannot tell "dye" from "die" or "vise" from "vice", or hear the elided d in "machined parts"
+# or the 's in "Bolt's snug", which runs into the s of "snug"
+SAME = {"die": "dye", "machine": "machined", "dino": "dyno", "dyno's": "dyno's", "dino's": "dyno's", "wasd": "w a s d", "vice": "vise"}
 def wer_ok(r):
     import re
-    norm = lambda t: [SAME.get(w, w) for w in re.findall(r"[a-z0-9']+", t.lower().replace("10", "ten").replace("20", "twenty").replace("wasd", "w a s d"))]
+    norm = lambda t: [SAME.get(w, w) for w in re.findall(r"[a-z0-9']+", t.lower().replace("10", "ten").replace("20", "twenty").replace("wasd", "w a s d").replace("bolt's snug", "bolt snug"))]
     return norm(r["heard"]) == norm(LINES[r["clip"]])
 def gate(r):
     why = []
