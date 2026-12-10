@@ -4823,7 +4823,8 @@ window.EPI_BOOT = (function () {
         grip: { pos: axis.clone().multiplyScalar(centroid.dot(axis)), quat: new THREE.Quaternion().setFromUnitVectors(_kinX, axis) },
         canGrab: function (st) {
           if (!handsOnBenchLive()) return false;
-          if (state.installedParts.indexOf(i) !== -1) return false; // taking parts back out comes with removal
+          // The last part in can be taken back out of its seat (not a torqued bolt; the housing only from an open vise).
+          if (state.installedParts.indexOf(i) !== -1) return st === "seated" && SIM.canRemovePart(state, i) && (i !== 1 || viseClamp <= 0.001);
           const next = SIM.getNextPart(state);
           if (!next || next.idx !== i) return false; // out of turn: refused, and the right part pulses (refuseBenchPick)
           return st === "rest" || st === "fitted";
@@ -5095,6 +5096,18 @@ window.EPI_BOOT = (function () {
       } else {
         if (VERB_LIB.THERMOLOCK_VERBS[idx] && VERB_LIB.THERMOLOCK_VERBS[idx].snap) handFoley("clamp"); // the circlip clicks into its groove
         executePartInstall(idx, 0, true);
+      }
+    } else if (type === "unseat" && typeof idx === "number" && state.installedParts[state.installedParts.length - 1] === idx) {
+      // Worked back off its seat: the part is out of the valve again, in the hand.
+      const res = SIM.removePart(state, idx);
+      if (res.ok) {
+        state = res.state;
+        handsOnInstalledCount = state.installedParts.length; // a removal, not a reset: the hand keeps the part
+        handFoley("contact");
+        saveState();
+        syncPartVisuals();
+        renderBenchUI();
+        updateHud();
       }
     } else if (type === "release" && idx === "wrench" && d.state === "falling") {
       torqueWrench.quaternion.copy(WRENCH_REST_Q); // put down, it lies on its side
@@ -6622,7 +6635,7 @@ window.EPI_BOOT = (function () {
       const exp = EXPLODED_OFFSETS[i] || SIM.BOM_PARTS[i - 1].explodeVec;
       const pos = SIM.computeExplodedPosition(off, exp, clamped, scale);
 
-      if (installedSet.has(i) && m && !partAnims[i]) {
+      if (installedSet.has(i) && m && !partAnims[i] && !(handsOn && handsOn.owns(i))) { // a hand working it out poses it
         if (m.parent !== assemblyRoot) assemblyRoot.add(m);
         m.position.set(pos[0], pos[1], pos[2]);
         if (INSTALLED_ROTS[i]) m.rotation.set(INSTALLED_ROTS[i][0], INSTALLED_ROTS[i][1], INSTALLED_ROTS[i][2]);
@@ -6753,7 +6766,10 @@ window.EPI_BOOT = (function () {
       const m = partMeshes[i];
       if (!m) continue;
       if (installedSet.has(i)) {
-        if (m.parent !== assemblyRoot) assemblyRoot.add(m);
+        if (m.parent !== assemblyRoot && !(handsOn && handsOn.owns(i))) assemblyRoot.add(m);
+        // An installed part sits in its seat for the hands too, so the last one can be taken back out.
+        const h = handsOn ? handsOn.holdables.get(i) : null;
+        if (h && h.state !== "seated" && h.state !== "held") handsOn.markSeated(i);
       } else if (!(handsOn && (handsOn.owns(i) || i === handsOnSnugBolt))) {
         if (m.parent !== partsLayer) partsLayer.add(m);
         m.position.copy(TRAY_SLOTS[i]);
@@ -9860,6 +9876,13 @@ window.EPI_BOOT = (function () {
       },
       viseHandle: function () { const v = asmViseHandle.getWorldPosition(new THREE.Vector3()); return [v.x, v.y, v.z]; },
       setVise: function (v) { setViseClamp(v); },
+      // A holdable's pick state, for proof scripts: whether it can be taken, and where it is.
+      debugHoldable: function (id) {
+        const h = handsOn.holdables.get(id);
+        if (!h) return null;
+        const w = h.object.getWorldPosition(new THREE.Vector3());
+        return { state: h.state, canGrab: h.canGrab ? h.canGrab(h.state) : null, visible: h.object.visible, parent: h.object.parent && h.object.parent.name, pos: [w.x, w.y, w.z].map(function (v) { return +v.toFixed(3); }), remove: SIM.canRemovePart(state, id) };
+      },
       pickAt: function (x, y) {
         pointerNdc.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
         raycaster.setFromCamera(pointerNdc, camera);
