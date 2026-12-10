@@ -431,7 +431,7 @@
   }
 
   // Snake-case-safe material classification patterns (American English)
-  const RE_OPTICAL_EXEMPT = /cornea|eye_cornea|glasses_lens|borosilicate|acrylic_tube|dyno_fluid|dyno_meniscus|gauge_glass|moonlight_glass|glass_cnc_window|pvc_curtain|eyelash|hair_card|(?:^|[^a-z])(mirror|coffee)(?:[^a-z]|$)/i;
+  const RE_OPTICAL_EXEMPT = /cornea|eye_cornea|glasses_lens|borosilicate|acrylic_tube|dyno_fluid|dyno_meniscus|gauge_glass|car_glass|moonlight_glass|glass_cnc_window|pvc_curtain|eyelash|hair_card|(?:^|[^a-z])(mirror|coffee)(?:[^a-z]|$)/i;
   const RE_EMISSIVE_DIFFUSER = /led_|_led(?:[^a-z]|$)|bulb|shop_tube|headlight|troffer|monitor_screen|(?:^|[^a-z])display(?:[^a-z]|$)|fixture|neon|beacon/i;
   // Printed, drawn or lens surfaces: the procedural breakup shaders would only add noise over text and
   // graphics, or streaks over glass, so these keep their own textures and get no class shader.
