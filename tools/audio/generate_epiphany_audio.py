@@ -327,6 +327,9 @@ def master_sfx(raw_wav, out_mp3, clip, targets):
     return measure_loudness(out_mp3)
 
 
+PHONE_HISS = 0.0007
+
+
 def master_voice(raw_wav, out_mp3, clip, voice_cfg, targets):
     kbps = int(targets["voice_kbps"])
     if "fixed_gain_db" in voice_cfg:
@@ -354,9 +357,13 @@ def master_voice(raw_wav, out_mp3, clip, voice_cfg, targets):
         "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.08,"
         "areverse"
     )
+    line = ""
     if voice_cfg.get("phone_eq"):
-        # Tasteful wideband telephone handset EQ: crisp, authentic, zero muddiness
-        eq = "highpass=f=240:poles=2,lowpass=f=4400:poles=2,equalizer=f=1800:width_type=q:width=1.2:g=2.5"
+        # Classic landline: a steep 300 Hz to 3.4 kHz band, a small presence lift, and a faint
+        # band-limited hiss under the voice (added after the gain, so every call has the same hiss)
+        band = "highpass=f=300:poles=2,highpass=f=300:poles=2,lowpass=f=3400:poles=2,lowpass=f=3400:poles=2"
+        eq = f"{band},equalizer=f=1800:width_type=q:width=1.2:g=2.5"
+        line = f"aeval=exprs=val(0)+{PHONE_HISS}*(random(0)-0.5):channel_layout=mono,{band},"
     else:
         eq = "highpass=f=70"
 
@@ -374,7 +381,7 @@ def master_voice(raw_wav, out_mp3, clip, voice_cfg, targets):
     first = gain
     for _ in range(4):
         chain = (
-            f"{pre_af},volume={gain:.2f}dB,"
+            f"{pre_af},volume={gain:.2f}dB,{line}"
             f"alimiter=limit=0.78:attack=2:release=50:level=false,apad=pad_dur=0.06"
         )
         subprocess.run(
@@ -391,7 +398,7 @@ def master_voice(raw_wav, out_mp3, clip, voice_cfg, targets):
         if tp > -1.0:
             gain -= (tp + 1.2)
         else:
-            gain = min(gain + (target_lufs - got), first + 4.0)
+            gain = min(gain + (target_lufs - got), first + 8.0)
     return measure_loudness(out_mp3)
 
 

@@ -373,10 +373,10 @@
   "v_call_meridian_1": {
     "file": "v_call_meridian_1.mp3",
     "kind": "voice",
-    "durationSec": 11.46,
-    "lufs": -16.1,
+    "durationSec": 11.48,
+    "lufs": -16.2,
     "truePeakDbtp": -2.4,
-    "bytes": 138284,
+    "bytes": 138597,
     "voice": "meridian",
     "text": "Hello? Is this the engineer who overnighted the ThermoLock-82 valve to Meridian Auto in Detroit? This is Arthur Vance, Director of Powertrain Procurement."
   },
@@ -384,8 +384,8 @@
     "file": "v_call_meridian_2.mp3",
     "kind": "voice",
     "durationSec": 14.98,
-    "lufs": -16.2,
-    "truePeakDbtp": -2.3,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
     "bytes": 180602,
     "voice": "meridian",
     "text": "Our cold-chamber test engineers ran your sample twice because they didn't believe the first printout. Zero bypass leak below eighty-two degrees, and thirty-six percent faster warm-up. No wiring harness, no ECU reflash."
@@ -393,10 +393,10 @@
   "v_call_meridian_3": {
     "file": "v_call_meridian_3.mp3",
     "kind": "voice",
-    "durationSec": 19.1,
+    "durationSec": 17.95,
     "lufs": -16.2,
     "truePeakDbtp": -2.4,
-    "bytes": 230130,
+    "bytes": 216337,
     "voice": "meridian",
     "text": "I want twelve hand-built pilot units on my test fleet in five days. One hundred forty-five dollars a unit, Net-30 terms, one thousand seven hundred forty dollars total. Pass our pilot run, and we talk about a three-hundred-unit monthly contract. Can you build them?"
   },
@@ -914,8 +914,8 @@
     "file": "v_counter_1.mp3",
     "kind": "voice",
     "durationSec": 6.07,
-    "lufs": -16.6,
-    "truePeakDbtp": -2.3,
+    "lufs": -16.4,
+    "truePeakDbtp": -2.4,
     "bytes": 73709,
     "voice": "parts_counter",
     "text": "That valve? Three eighty-nine. Six weeks. National backorder."
@@ -934,8 +934,8 @@
     "file": "v_chain_1.mp3",
     "kind": "voice",
     "durationSec": 1.63,
-    "lufs": -16.1,
-    "truePeakDbtp": -2.4,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.5,
     "bytes": 20419,
     "voice": "chain_buyer",
     "text": "We don't buy from individuals."
@@ -954,7 +954,7 @@
     "file": "v_vance_0.mp3",
     "kind": "voice",
     "durationSec": 4.95,
-    "lufs": -16.3,
+    "lufs": -16.2,
     "truePeakDbtp": -2.4,
     "bytes": 60230,
     "voice": "meridian",

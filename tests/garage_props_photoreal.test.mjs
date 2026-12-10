@@ -41,12 +41,14 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "metal_shelving",
     "metal_shelving_bay",
     "red_tool_chest",
-    "garage_conduit",
-    "floor_oil_stains",
     "garage_contact_ao",
   ];
   for (const nm of requiredNodes) {
     assert.ok(nodeNames.has(nm), `garage.glb must contain hero prop node ${nm}`);
+  }
+  const shell = JSON.parse(fs.readFileSync(path.join(ROOT, "assets", "garage_shell.json"), "utf8"));
+  for (const nm of shell.supersedesInGarageGlb) {
+    assert.ok(!nodeNames.has(nm), `garage.glb must not export ${nm}; garage_shell.glb builds it`);
   }
 
   // Verify Cycles vertex-color crevice AO (COLOR_0) exported on hero meshes
@@ -71,7 +73,6 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "Mat_Cast_Alum_Engine",
     "Mat_Radiator_Alum_Fins",
     "Mat_Overflow_Tank",
-    "Mat_Oil_Stain_Decal",
     "Mat_TIG_Weld_Steel",
     "Mat_ToolChest_Red",
     "Mat_Car_Charcoal_Paint",
@@ -90,7 +91,6 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "Mat_PH_ratchet_wrench",
     "Mat_PH_pliers",
     "Mat_PH_screwdrivers_02",
-    "Mat_PH_power_box_01",
   ];
   for (const mName of requiredPbrMats) {
     assert.ok(matByName.has(mName), `garage.glb must include PBR material ${mName}`);
@@ -107,7 +107,6 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "Mat_PH_desk_lamp_arm_01",
     "Mat_PH_worn_metal_rack",
     "Mat_PH_lubricant_spray",
-    "Mat_PH_power_box_01",
   ]) {
     const m = matByName.get(nrmMat);
     assert.ok(m.normalTexture, `${nrmMat} must carry a tangent-space normalTexture`);
