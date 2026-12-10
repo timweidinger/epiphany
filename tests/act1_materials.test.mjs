@@ -40,3 +40,13 @@ test("UV dye materials share one flashlight state and default to an irregular dr
   uv.dispose();
   assert.equal(a.uniforms.uMap.value.disposed, true);
 });
+
+test("wet stain is glossy only where liquid still stands on top, and matte where it soaked in", () => {
+  const m = A.createWetStainMaterial(THREE, { map: { name: "stain" } });
+  assert.equal(m.name, "act1_stain");
+  assert.ok(m.roughness > 0.7, "soaked cardboard stays matte");
+  const shader = { fragmentShader: "#include <roughnessmap_fragment>\n#include <lights_physical_fragment>" };
+  m.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /act1Pool = smoothstep\(0\.6, 0\.9, diffuseColor\.a\)/);
+  assert.ok(shader.fragmentShader.indexOf("material.clearcoat *= act1Pool") > shader.fragmentShader.indexOf("#include <lights_physical_fragment>"), "the clear coat is gated after three sets it");
+});
