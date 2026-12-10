@@ -23,7 +23,10 @@
       origin: [1000, 0],
       far: 420,
       car: true,
-      spawnNode: "plant_lot_player_stand"
+      spawnNode: "plant_lot_player_stand",
+      // Meshes that move, change or get hidden stay out of the static batches (merging joins every mesh that
+      // shares a material, so a batch would carry them along).
+      keepSeparate: ["plant_lot_car_shadows_night", "plant_lot_car_shadows_morning"]
     }),
     plant_entrance: Object.freeze({
       glb: "assets/plant_entrance.glb",
@@ -33,7 +36,8 @@
       far: 80,
       lighting: "fluorescent",
       car: false,
-      spawnNode: "plant_entrance_spawn"
+      spawnNode: "plant_entrance_spawn",
+      keepSeparate: ["plant_entrance_locker_thermos", "plant_entrance_locker_photo", "plant_entrance_flyer", "plant_entrance_time_clock_display"]
     }),
     plant_floor: Object.freeze({
       glb: "assets/plant_floor.glb",
@@ -43,7 +47,9 @@
       far: 140,
       lighting: "floor",
       car: false,
-      spawnNode: "plant_floor_spawn"
+      spawnNode: "plant_floor_spawn",
+      keepSeparate: ["plant_floor_press_1_ram", "plant_floor_press_2_ram", "plant_floor_press_3_ram", "plant_floor_press_4_ram",
+        "plant_floor_andon", "plant_floor_envelope", "plant_floor_tub"]
     })
   });
 
@@ -655,11 +661,16 @@
         handle.collision = shiftCollision(res[2], def.origin[0], def.origin[1]);
         prepareMaterials(spaceRoot);
         prepareFloor(spaceRoot);
-        // Everything but the doors (hinge Empties carry an open angle) is static: batch it by material.
+        // Everything but the doors (hinge Empties carry an open angle) and the space's keepSeparate nodes is static:
+        // batch it by material.
+        const keep = new Set(def.keepSeparate || []);
         spaceRoot.traverse(function (o) {
           const u = o.userData || {};
-          if (u.openDeg !== undefined || u.openYawDeg !== undefined) u.noMerge = true;
+          if (u.openDeg !== undefined || u.openYawDeg !== undefined || keep.has(o.name)) u.noMerge = true;
         });
+        // Contact shadows are baked per car set; show the one for this time of day.
+        const shadowsOff = spaceRoot.getObjectByName(lightKey === "morning" ? "plant_lot_car_shadows_night" : "plant_lot_car_shadows_morning");
+        if (shadowsOff) shadowsOff.visible = false;
         if (PERF && PERF.mergeStaticSceneGroups) PERF.mergeStaticSceneGroups(spaceRoot, { THREE: THREE, keepNames: true, trackGeo: function (g) { owned.geos.add(g); } });
         group.add(spaceRoot);
         track(spaceRoot);
@@ -677,9 +688,6 @@
           placePlayerCar(car.scene, contract);
           placeParked(car.scene, variants ? variants.scene : null, contract);
           placeArrival(variants ? variants.scene : null, contract);
-          // Contact shadows are baked per car set; show the one for this time of day.
-          const shadowsOff = spaceRoot.getObjectByName(lightKey === "morning" ? "plant_lot_car_shadows_night" : "plant_lot_car_shadows_morning");
-          if (shadowsOff) shadowsOff.visible = false;
           group.updateMatrixWorld(true);
           return handle;
         });
