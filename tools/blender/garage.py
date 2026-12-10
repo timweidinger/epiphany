@@ -1758,6 +1758,31 @@ def build_materials():
         "Mat_Corrugated_Cardboard", cb_base, cb_orm, _height_to_normal(0.6 * flute + 0.4 * cb_n, 1.8), normal_strength=0.45
     )
 
+    # 9b. Kraft board (_kraft_maps): the tiled liner, the shipping box's printed long wall, and the fluted cut edges
+    kb, ko, kh, _ = _kraft_maps(512, 512, KRAFT_TILE, KRAFT_TILE, 301)
+    mats["kraft"] = make_pbr_mat("Mat_Kraft_Board", kb, ko, _height_to_normal(kh, 1.6), normal_strength=0.40)
+    art = _load_label_art("box_print")[:, :, 0]  # 768 x 1536, black ink on white
+    ink = 1.0 - art.repeat(2, 0).repeat(2, 1).reshape(512, 3, 1024, 3).mean(axis=(1, 3))
+    pb, po, ph, pm = _kraft_maps(512, 1024, SHIP_BOX[0], SHIP_BOX[2] - BOARD_T, 302)
+    ink = np.clip(ink * (0.78 + 0.30 * pm), 0.0, 1.0)  # flexo ink sits unevenly on the rough liner
+    pb = pb * (1.0 - 0.86 * ink[:, :, None])
+    po[:, :, 1] -= 0.10 * ink
+    mats["kraft_print"] = make_pbr_mat("Mat_Kraft_Board_Print", pb, po, _height_to_normal(ph, 1.6), normal_strength=0.40)
+    _HQ_JPEG_IMAGES.add("Mat_Kraft_Board_Print_albedo")
+    eu = (np.arange(256, dtype=np.float32)[None, :] + 0.5) / 256 * 4.0
+    ev = (np.arange(32, dtype=np.float32)[:, None] + 0.5) / 32
+    solid = ((ev < 0.11) | (ev > 0.89) | (np.abs(ev - (0.5 + 0.36 * np.sin(2.0 * math.pi * eu))) < 0.05)).astype(np.float32)
+    eb = np.stack([0.20 + 0.52 * solid, 0.14 + 0.48 * solid, 0.09 + 0.36 * solid], axis=-1)
+    eo = np.stack([0.55 + 0.45 * solid, np.full_like(solid, 0.95), np.zeros_like(solid)], axis=-1)
+    mats["kraft_edge"] = make_pbr_mat("Mat_Kraft_Board_Edge", eb, eo, _height_to_normal(solid, 1.2), normal_strength=0.5)
+    mats["packing_tape"] = make_simple_mat("Mat_Packing_Tape", (0.30, 0.16, 0.06), roughness=0.30, metallic=0.0)
+    sheet_n = _height_to_normal(_fbm(64, [4, 12], 305), 0.3)
+    for key, art_name, rough in (("ship_label", "ship_label", 0.55), ("ship_card", "ship_card", 0.78)):
+        mat_name = "Mat_" + "".join(w.capitalize() for w in key.split("_"))
+        img = _load_label_art(art_name, embed_as=mat_name + "_albedo")
+        orm = np.stack([np.ones((64, 64)), np.full((64, 64), rough), np.zeros((64, 64))], axis=-1).astype(np.float32)
+        mats[key] = make_pbr_mat(mat_name, img, orm, sheet_n, normal_strength=0.1)
+
     # 10. STAINED ENGINEERING DRAWING: THERMOLOCK-82 CROSS-SECTION (1536px vector print, 512px paper normal)
     S = 512
     p_tex = _fbm(S, [6, 16, 48], 101)
@@ -4124,25 +4149,8 @@ def build_workbench_zone(mats):
         loc_gltf=needle_origin, uv_scale=12.0, smooth_angle=35.0
     ))
 
-    # Interactive Corrugated Foam-Lined Shipping Box (prop_ship_box + prop_ship_lid)
-    bm = bmesh.new()
-    t = 0.007
-    bm_box(bm, (0.0, 0.004, 0.0), (0.30, 0.008, 0.22), mat_idx=0)
-    bm_box(bm, (0.0, 0.0625, +0.1065), (0.30, 0.125, t), mat_idx=0)
-    bm_box(bm, (0.0, 0.0625, -0.1065), (0.30, 0.125, t), mat_idx=0)
-    bm_box(bm, (-0.1465, 0.0625, 0.0), (t, 0.125, 0.22), mat_idx=0)
-    bm_box(bm, (+0.1465, 0.0625, 0.0), (t, 0.125, 0.22), mat_idx=0)
-    bm_box(bm, (0.0, 0.022, 0.0), (0.282, 0.028, 0.202), mat_idx=1)
-    bm_box(bm, (0.0, 0.068, -0.078), (0.282, 0.064, 0.046), mat_idx=1)
-    bm_box(bm, (0.0, 0.068, +0.078), (0.282, 0.064, 0.046), mat_idx=1)
-    bm_box(bm, (-0.118, 0.068, 0.0), (0.046, 0.064, 0.110), mat_idx=1)
-    bm_box(bm, (+0.118, 0.068, 0.0), (0.046, 0.064, 0.110), mat_idx=1)
-    objs.append(finish_obj("prop_ship_box", bm, [mats["cardboard"], mats["foam_charcoal"]], loc_gltf=(0.88, 0.90, -2.42), uv_scale=3.0, smooth_angle=30.0))
-
-    bm = bmesh.new()
-    bm_box(bm, (0.0, 0.112, -0.028), (0.30, 0.22, 0.008), rot_euler_gltf=(-0.24, 0, 0), mat_idx=0)
-    bm_box(bm, (0.0, 0.232, +0.012), (0.30, 0.036, 0.055), rot_euler_gltf=(0.15, 0, 0), mat_idx=0)
-    objs.append(finish_obj("prop_ship_lid", bm, [mats["cardboard"]], loc_gltf=(0.88, 1.025, -2.53), uv_scale=3.0, smooth_angle=30.0))
+    # The sample's shipping box, open, with its foam, card, label and tape gun beside it (build_ship_box)
+    objs.extend(build_ship_box(mats))
 
     # Precision Satin Machined Stainless Digital Vernier Calipers (#8e969e, metalness 0.90, roughness 0.28!)
     # Beveled tapered stainless jaws, crisp dark millimeter beam ticks, deep matte LCD bezel ("82.00 MM"), knurled thumb roller!
@@ -6054,6 +6062,373 @@ def build_parked_car(mats):
 # ---------------------------------------------------------------------------
 # 4. Rich Garage Dressing: Slotted Steel Shelving, Red Rolling Tool Chest (Ajar Drawer!), Billet Bars
 # ---------------------------------------------------------------------------
+# ---- Corrugated kraft board: the sample's shipping box and the knocked-down cartons on the shelving ----
+KRAFT_TILE = 0.25               # meters covered by one repeat of the tiled kraft texture
+FLUTE_PITCH = KRAFT_TILE / 31   # C flute, about 8 mm: a whole number of flutes per tile
+EDGE_TILE = 4 * FLUTE_PITCH     # the cut-edge texture holds four flutes
+BOARD_T = 0.004                 # single-wall C flute board
+SHIP_BOX = (0.305, 0.254, 0.152)  # 12 x 10 x 6 in regular slotted carton, outside size
+SHIP_BOX_ROOT = (0.88, 0.90, -2.45)
+# Shipping box parts the story shows, hides or moves: kept out of the AO and GI bakes so no baked shadow stays behind
+SHIP_BOX_TRANSIENT = ["prop_ship_box", "prop_flat_ship_box", "flap_end_a", "flap_end_b", "flap_long_a", "flap_long_b",
+                      "tape_strip", "foam_insert", "card", "label", "tape_gun"]
+# The ThermoLock-82's top silhouette in its own frame (x along the bore, z across), sampled every 6.8 mm from
+# assets/thermolock82.glb as (x, z min, z max); the foam's die-cut pocket follows it with 3 mm clearance
+TL82_TOP = [(-0.1256, -0.017, 0.0171), (-0.1188, -0.017, 0.0171), (-0.112, -0.0175, 0.0177), (-0.1052, -0.0181, 0.0177),
+            (-0.0984, -0.0225, 0.0221), (-0.078, -0.0225, 0.0221), (-0.0712, -0.0291, 0.0292), (-0.0576, -0.0291, 0.0292),
+            (-0.0508, -0.0434, 0.0435), (-0.044, -0.0439, 0.0524), (-0.0372, -0.0494, 0.1013), (-0.0032, -0.0494, 0.1013),
+            (0.0036, -0.0494, 0.0524), (0.0104, -0.0494, 0.0496), (0.024, -0.0494, 0.0496), (0.0308, -0.0505, 0.0507),
+            (0.0376, -0.0593, 0.0595), (0.0648, -0.0593, 0.0595), (0.0716, -0.0571, 0.0573), (0.0784, -0.0549, 0.0551),
+            (0.0852, -0.0439, 0.0441), (0.0988, -0.0439, 0.0441), (0.1056, -0.0357, 0.0358), (0.1124, -0.0203, 0.0199),
+            (0.126, -0.0203, 0.0199), (0.1328, -0.0225, 0.0226), (0.1464, -0.023, 0.0226)]
+TL82_HALF_BIN = 0.0034
+TL82_BOTTOM = -0.052            # the valve's lowest point below its origin
+_G2B = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0)))  # g2b as a matrix: (x, y, z) -> (x, -z, y)
+
+
+def _gltf_rot(axis, deg):
+    """A glTF-space rotation about axis "X", "Y" or "Z", as a Blender-space 3x3 matrix."""
+    return _G2B @ Matrix.Rotation(math.radians(deg), 3, axis) @ _G2B.transposed()
+
+
+def _aniso_noise(h, w, fy, fx, seed):
+    """Tileable value noise with fy x fx cells over an h x w image (rows, columns), smoothstep-interpolated."""
+    g = np.random.default_rng(seed).random((fy, fx), dtype=np.float32)
+    ys = np.arange(h, dtype=np.float32) * fy / h
+    xs = np.arange(w, dtype=np.float32) * fx / w
+    y0, x0 = ys.astype(int), xs.astype(int)
+    ty, tx = (ys - y0)[:, None], (xs - x0)[None, :]
+    ty, tx = ty * ty * (3 - 2 * ty), tx * tx * (3 - 2 * tx)
+    y1, x1 = (y0 + 1) % fy, (x0 + 1) % fx
+    top = g[y0][:, x0] * (1 - tx) + g[y0][:, x1] * tx
+    bot = g[y1][:, x0] * (1 - tx) + g[y1][:, x1] * tx
+    return top * (1 - ty) + bot * ty
+
+
+def _kraft_maps(h, w, span_u, span_v, seed):
+    """Unbleached kraft liner over a span_u x span_v meter patch (h x w px): sRGB albedo, ORM, height, mottle.
+    Feature sizes are set in meters, so the printed wall and the tiled board read as the same paper."""
+    def n(cu, cv, s):  # cells per meter along u (columns) and v (rows)
+        return _aniso_noise(h, w, max(1, round(cv * span_v)), max(1, round(cu * span_u)), seed + s)
+    mottle = 0.6 * n(10, 10, 1) + 0.4 * n(36, 36, 2)
+    fiber = 0.5 * n(220, 700, 3) + 0.5 * n(600, 1600, 4)  # short fibers, slightly aligned across the flutes
+    speck = np.clip((n(1400, 1400, 5) - 0.86) * 9.0, 0.0, 1.0)
+    scuff = np.clip((n(12, 12, 6) - 0.68) * 5.0, 0.0, 1.0) * (0.5 + 0.5 * n(60, 240, 7))
+    u = np.arange(w, dtype=np.float32)[None, :] * span_u / w
+    flute = (0.5 + 0.5 * np.cos(2.0 * math.pi * u / FLUTE_PITCH)) * np.ones((h, 1), np.float32)
+    v = 1.0 + 0.10 * (mottle - 0.5) + 0.04 * (fiber - 0.5) - 0.004 * flute - 0.05 * scuff - 0.28 * speck
+    # Color matched to Poly Haven's photo-scanned cardboard_box_01 (median face albedo about sRGB 0.65, 0.56, 0.38)
+    base = np.stack([0.67 * v, 0.565 * v * (1.0 + 0.03 * (mottle - 0.5)), 0.385 * v], axis=-1)
+    orm = np.stack([1.0 - 0.015 * flute, np.clip(0.88 + 0.05 * (fiber - 0.5) - 0.04 * scuff, 0.76, 0.95), np.zeros_like(v)], axis=-1)
+    height = 0.03 * flute + 0.25 * fiber + 0.72 * mottle
+    return base.astype(np.float32), orm.astype(np.float32), height.astype(np.float32), mottle
+
+
+def _kraft_panel(bm, uvl, o, eu, ev, a, b, t, nu=1, nv=1, disp=None, mats=(0, 0, 2), printed=False, crush=0.0, seed=0):
+    """One corrugated board panel. o is a corner, eu x ev the outer normal, a x b the size, t the thickness, and the
+    flutes run along ev. mats = (outer face, inner face, cut edges). A printed outer face maps the print 0..1 over the
+    panel; other faces tile the kraft texture in meters. disp(s, r) bows the panel along its normal (s, r in 0..1) and
+    crush dents each corner by up to that many meters."""
+    o, eu, ev = Vector(o), Vector(eu).normalized(), Vector(ev).normalized()
+    nrm = eu.cross(ev)
+    rnd = np.random.default_rng(seed)
+    dent = {c: crush * float(rnd.random()) for c in ((0, 0), (nu, 0), (0, nv), (nu, nv))}
+    off = rnd.random(4) * KRAFT_TILE
+    layers = []
+    for w in (0.0, t):
+        g = {}
+        for i in range(nu + 1):
+            for j in range(nv + 1):
+                u, v, ww = a * i / nu, b * j / nv, w
+                c = dent.get((i, j), 0.0)
+                if c:  # a crushed corner: pulled in and squeezed thinner
+                    u += c if i == 0 else -c
+                    v += c if j == 0 else -c
+                    ww = t * 0.5 + (w - t * 0.5) * 0.4
+                p = o + eu * u + ev * v + nrm * ((disp(i / nu, j / nv) if disp else 0.0) + ww)
+                g[i, j] = (bm.verts.new(g2b(p.x, p.y, p.z)), u, v)
+        layers.append(g)
+    bot, top = layers
+
+    def face(vs, mat, uvs):
+        f = bm.faces.new(vs)
+        f.material_index = mat
+        for lp, uv in zip(f.loops, uvs):
+            lp[uvl].uv = uv
+
+    for i in range(nu):
+        for j in range(nv):
+            ids = ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))
+            if printed:
+                uvs = [(top[k][1] / a, top[k][2] / b) for k in ids]
+            else:
+                uvs = [((top[k][1] + off[0]) / KRAFT_TILE, (top[k][2] + off[1]) / KRAFT_TILE) for k in ids]
+            face([top[k][0] for k in ids], mats[0], uvs)
+            rid = ids[::-1]
+            face([bot[k][0] for k in rid], mats[1], [((bot[k][1] + off[2]) / KRAFT_TILE, (bot[k][2] + off[3]) / KRAFT_TILE) for k in rid])
+    # Cut edges: across the flutes they show the fluting, along the flutes a straight slice of liner and medium
+    ring = [(i, 0) for i in range(nu)] + [(nu, j) for j in range(nv)] + [(i, nv) for i in range(nu, 0, -1)] + [(0, j) for j in range(nv, 0, -1)]
+    for k, p in enumerate(ring):
+        q = ring[(k + 1) % len(ring)]
+        if p[1] == q[1]:
+            s0, s1 = top[p][1], top[q][1]
+            ua = (s0 / EDGE_TILE) % 1.0
+            ub = ua + (s1 - s0) / EDGE_TILE
+        else:
+            ua, ub = 0.11, 0.11 + 0.002
+        face((bot[p][0], bot[q][0], top[q][0], top[p][0]), mats[2], ((ua, 0.0), (ub, 0.0), (ub, 1.0), (ua, 1.0)))
+
+
+def _flat_carton_bm(L, W, H, seed=0, printed=True):
+    """A knocked-down regular slotted carton lying flat, centered on x and z and resting on y = 0: two layers, each a
+    long and a short side panel with their flaps, slots between the flaps, crease gaps at the scores. The flaps spring
+    up a little at their creases, the panels dome slightly, the corners are worn, and the whole carton curls up toward
+    its ends the way a stored knocked-down box does. The top layer's long panel carries the maker's print.
+    Materials: 0 kraft, 1 printed kraft, 2 cut edges."""
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.verify()
+    t, gap, slot = BOARD_T, 0.0015, 0.003
+    X, Z = L + W + slot, H + W
+    dome = lambda s, r: 0.0010 * math.sin(math.pi * s) * math.sin(math.pi * r)
+    for layer in range(2):
+        y = layer * t
+        x0 = -X / 2
+        widths = (L, W) if layer else (W, L)
+        for k, wd in enumerate(widths):
+            sd = seed * 10 + layer * 4 + k
+            pr = printed and layer == 1 and wd == L
+            # Body panel, then the two flaps beyond its scores; ev runs -z so the flutes run across the scores
+            _kraft_panel(bm, uvl, (x0, y, H / 2 - gap), (1, 0, 0), (0, 0, -1), wd, H - 2 * gap, t, 6, 4, dome,
+                         mats=(1 if pr else 0, 0, 2), printed=pr, crush=0.003, seed=sd)
+            hump = lambda s, r: 0.0018 * math.sin(math.pi * min(r / 0.45, 1.0))
+            _kraft_panel(bm, uvl, (x0 + slot / 2, y, H / 2 + W / 2), (1, 0, 0), (0, 0, -1), wd - slot, W / 2 - gap, t, 4, 4,
+                         lambda s, r: hump(s, 1.0 - r), crush=0.004, seed=sd + 100)
+            _kraft_panel(bm, uvl, (x0 + slot / 2, y, -H / 2 - gap), (1, 0, 0), (0, 0, -1), wd - slot, W / 2 - gap, t, 4, 4,
+                         hump, crush=0.004, seed=sd + 200)
+            x0 += wd + slot
+    # The stack's curl: lowest in the middle, ends lifted a few millimeters
+    for v in bm.verts:
+        gx, gz = v.co.x / (X / 2), -v.co.y / (Z / 2)
+        v.co.z += 0.0035 * (0.6 * gx ** 4 + 0.4 * gz * gz) + 0.0006 * math.sin(7.0 * gx + seed)
+    return bm
+
+
+def _empty(name, parent, loc, rot=None):
+    """An empty at glTF loc (in its parent's space) with an optional Blender-space 3x3 rotation."""
+    e = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(e)
+    e.empty_display_size = 0.03
+    if parent is not None:
+        e.parent = parent
+        e.matrix_parent_inverse.identity()
+    e.matrix_basis = Matrix.Translation(g2b(*loc)) @ (rot.to_4x4() if rot is not None else Matrix.Identity(4))
+    return e
+
+
+def _child(obj, parent, rot=None):
+    """Parent obj under parent without moving its glTF location (now read in the parent's space)."""
+    obj.parent = parent
+    obj.matrix_parent_inverse.identity()
+    if rot is not None:
+        obj.matrix_basis = Matrix.Translation(obj.location) @ rot.to_4x4()
+    return obj
+
+
+def _sheet_slab(bm, uvl, sx, sz, t, mat=0):
+    """A thin sheet (card, label) lying on y = 0..t, centered on x and z, its top face mapped 0..1 with the art's top
+    edge toward -z; the other faces sample the art's blank corner."""
+    xs, zs = (-sx / 2, sx / 2), (-sz / 2, sz / 2)
+    vb = {(i, j): bm.verts.new(g2b(xs[i], 0.0, zs[j])) for i in (0, 1) for j in (0, 1)}
+    vt = {(i, j): bm.verts.new(g2b(xs[i], t, zs[j])) for i in (0, 1) for j in (0, 1)}
+    blank = (0.015, 0.015)
+    faces = [([vt[0, 1], vt[1, 1], vt[1, 0], vt[0, 0]], [(0, 0), (1, 0), (1, 1), (0, 1)]),
+             ([vb[0, 0], vb[1, 0], vb[1, 1], vb[0, 1]], None)]
+    for a, b in (((0, 0), (1, 0)), ((1, 0), (1, 1)), ((1, 1), (0, 1)), ((0, 1), (0, 0))):
+        faces.append(([vb[a], vb[b], vt[b], vt[a]], None))
+    for vs, uvs in faces:
+        f = bm.faces.new(vs)
+        f.material_index = mat
+        for k, lp in enumerate(f.loops):
+            lp[uvl].uv = uvs[k] if uvs else blank
+
+
+def _prism_with_holes(bm, loops, y0, y1, mat=0):
+    """Extrude a 2D outline (glTF x, z) with holes from y0 to y1: loops[0] is the outline, the rest are holes."""
+    from mathutils.geometry import tessellate_polygon
+    tris = tessellate_polygon([[Vector((x, z, 0.0)) for x, z in lp] for lp in loops])
+    flat = [p for lp in loops for p in lp]
+    vb = [bm.verts.new(g2b(x, y0, z)) for x, z in flat]
+    vt = [bm.verts.new(g2b(x, y1, z)) for x, z in flat]
+    for a, b, c in tris:
+        bm.faces.new((vt[a], vt[b], vt[c])).material_index = mat
+        bm.faces.new((vb[c], vb[b], vb[a])).material_index = mat
+    k = 0
+    for lp in loops:
+        for i in range(len(lp)):
+            j = (i + 1) % len(lp)
+            bm.faces.new((vb[k + i], vb[k + j], vt[k + j], vt[k + i])).material_index = mat
+        k += len(lp)
+
+
+def build_ship_box(mats):
+    """The sample's 12 x 10 x 6 in shipping box on the bench, open, with what goes in it laid out beside it.
+
+    Node contract for game.html and epi-assembly (glTF Y-up; box space is box_root's frame, origin at the box's
+    bottom center, +x along its length, +z toward the bench front):
+      box_root                      the box's spot on the bench (garage_world.js LAYOUT moves it with the bench)
+        prop_ship_box               body: four walls and the closed bottom (material 0 is the kraft)
+        prop_ship_lid               identity group of the four top flaps (game.html hides it once the box is sealed)
+          flap_end_a, flap_end_b    +x and -x end flaps: origin on the crease, close by extras.closedDeg about local z
+          flap_long_a, flap_long_b  +z and -z long flaps: origin on the crease, close by extras.closedDeg about local x
+                                    (end flaps close first, the long flaps lie over them)
+        tape_strip                  the sealing tape as it lies on the closed box; UV u runs 0..1 from tape_start
+        foam_seat, valve_seat, card_seat, label_seat, tape_start, tape_end   empties
+      foam_insert, card, tape_gun, label   loose, each at its bench rest spot, with a <name>_rest empty there.
+                                    Each one's origin is its own seat point: put its node on the matching seat.
+    """
+    L, W, H = SHIP_BOX
+    t = BOARD_T
+    kraft = [mats["kraft"], mats["kraft_print"], mats["kraft_edge"]]
+    out = []
+    root = _empty("box_root", None, SHIP_BOX_ROOT)
+
+    # Body: long walls printed outside, end walls between them, two layers of closed bottom flaps, the glued joint
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.verify()
+    bulge = lambda s, r: 0.0018 * math.sin(math.pi * s) * math.sin(math.pi * min(r * 1.15, 1.0))
+    _kraft_panel(bm, uvl, (-L / 2, 0, W / 2 - t), (1, 0, 0), (0, 1, 0), L, H - t, t, 10, 5, bulge, (1, 0, 2), True, 0.003, 11)
+    _kraft_panel(bm, uvl, (L / 2, 0, -W / 2 + t), (-1, 0, 0), (0, 1, 0), L, H - t, t, 10, 5, bulge, (1, 0, 2), True, 0.003, 12)
+    _kraft_panel(bm, uvl, (L / 2 - t, 0, W / 2 - t), (0, 0, -1), (0, 1, 0), W - 2 * t, H - 1.5 * t, t, 8, 5, bulge, seed=13)
+    _kraft_panel(bm, uvl, (-L / 2 + t, 0, -W / 2 + t), (0, 0, 1), (0, 1, 0), W - 2 * t, H - 1.5 * t, t, 8, 5, bulge, seed=14)
+    _kraft_panel(bm, uvl, (-L / 2 + t, 0, W / 2 - t), (1, 0, 0), (0, 0, -1), L - 2 * t, W - 2 * t, 2 * t, seed=15)
+    _kraft_panel(bm, uvl, (-L / 2 + t, 2 * t, -W / 2 + t), (1, 0, 0), (0, 1, 0), 0.032, H - 3 * t, 0.003, seed=16)
+    body = finish_obj("prop_ship_box", bm, kraft, custom_uv=True, smooth_angle=30.0)
+    out.append(_child(body, root))
+
+    # Top flaps, modeled standing open and leaning out; each closes about its crease by closedDeg
+    lid = _empty("prop_ship_lid", root, (0.0, 0.0, 0.0))
+    sag = lambda s, r: -0.0012 * math.sin(math.pi * s) * math.sin(math.pi * r)
+    flaps = (
+        # name, closed panel (corner, eu, ev, a, b), hinge (box space), axis, closedDeg
+        ("flap_long_a", ((-L / 2 + 0.0015, H - t, W / 2), (1, 0, 0), (0, 0, -1), L - 0.003, W / 2 - 0.0008), (0.0, H - t / 2, W / 2 - t / 2), "X", -108.0),
+        ("flap_long_b", ((L / 2 - 0.0015, H - t, -W / 2), (-1, 0, 0), (0, 0, 1), L - 0.003, W / 2 - 0.0008), (0.0, H - t / 2, -W / 2 + t / 2), "X", 114.0),
+        ("flap_end_a", ((L / 2, H - 2 * t, W / 2 - t - 0.001), (0, 0, -1), (-1, 0, 0), W - 2 * t - 0.002, W / 2), (L / 2 - t / 2, H - 1.5 * t, 0.0), "Z", 125.0),
+        ("flap_end_b", ((-L / 2, H - 2 * t, -W / 2 + t + 0.001), (0, 0, 1), (1, 0, 0), W - 2 * t - 0.002, W / 2), (-L / 2 + t / 2, H - 1.5 * t, 0.0), "Z", -118.0),
+    )
+    for k, (name, (o, eu, ev, a, b), hinge, axis, closed_deg) in enumerate(flaps):
+        bm = bmesh.new()
+        uvl = bm.loops.layers.uv.verify()
+        _kraft_panel(bm, uvl, o, eu, ev, a, b, t, 6, 4, sag, crush=0.004, seed=21 + k)
+        h = Vector(g2b(*hinge))
+        rot = _gltf_rot(axis, -closed_deg)
+        for v in bm.verts:
+            v.co = rot @ (v.co - h)
+        flap = finish_obj(name, bm, kraft, loc_gltf=hinge, custom_uv=True, smooth_angle=30.0)
+        flap["closedDeg"] = closed_deg
+        flap["hingeAxis"] = axis.lower()
+        out.append(_child(flap, lid))
+
+    # Sealing tape over the closed long flaps' seam and 60 mm down each end, 48 mm wide, a hair off the board
+    lift, drop, hw = 0.0003, 0.060, 0.024
+    path = [(-L / 2 - lift, H - drop)]
+    for cx, angles in ((-L / 2 + 0.004, (180, 135, 90)), (L / 2 - 0.004, (90, 45, 0))):
+        path += [(cx + (0.004 + lift) * math.cos(math.radians(d)), H - 0.004 + (0.004 + lift) * math.sin(math.radians(d))) for d in angles]
+    path.append((L / 2 + lift, H - drop))
+    seg = [0.0] + [math.dist(path[i], path[i + 1]) for i in range(len(path) - 1)]
+    cum = np.cumsum(seg) / sum(seg)
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.verify()
+    rows = []
+    for i, ((px, py), u) in enumerate(zip(path, cum)):
+        (ax, ay), (bx, by) = path[max(i - 1, 0)], path[min(i + 1, len(path) - 1)]
+        nx, ny = by - ay, ax - bx
+        if nx * px + ny * (py - H / 2) < 0:
+            nx, ny = -nx, -ny
+        k = 0.00015 / math.hypot(nx, ny)  # the tape's back face, toward the board
+        rows.append(([bm.verts.new(g2b(px, py, z)) for z in (-hw, hw)],
+                     [bm.verts.new(g2b(px - nx * k, py - ny * k, z)) for z in (-hw, hw)], u))
+    for i in range(len(rows) - 1):
+        (o0, i0, u0), (o1, i1, u1) = rows[i], rows[i + 1]
+        for vs, uvs in (((o0[0], o1[0], o1[1], o0[1]), ((u0, 0), (u1, 0), (u1, 1), (u0, 1))),
+                        ((i0[1], i1[1], i1[0], i0[0]), ((u0, 1), (u1, 1), (u1, 0), (u0, 0))),
+                        ((o0[0], i0[0], i1[0], o1[0]), ((u0, 0), (u0, 0), (u1, 0), (u1, 0))),
+                        ((o1[1], i1[1], i0[1], o0[1]), ((u1, 1), (u1, 1), (u0, 1), (u0, 1)))):
+            f = bm.faces.new(vs)
+            for lp, uv in zip(f.loops, uvs):
+                lp[uvl].uv = uv
+    for o_, i_, _u in (rows[0], rows[-1]):
+        bm.faces.new((o_[0], o_[1], i_[1], i_[0]))
+    out.append(_child(finish_obj("tape_strip", bm, [mats["packing_tape"]], custom_uv=True, smooth_angle=50.0), root))
+
+    # Seats in box space
+    foam_y = 2 * t
+    valve_seat = (-0.0104, foam_y + 0.010 - TL82_BOTTOM, -0.021)  # centers the valve's silhouette, bottom on the pocket floor
+    card_y = foam_y + 0.042 + 0.0907 / 2  # standing on edge in the foam's slot
+    _empty("foam_seat", root, (0.0, foam_y, 0.0))
+    _empty("valve_seat", root, valve_seat)
+    _empty("card_seat", root, (0.0, card_y, -0.105), _gltf_rot("X", 90.0))
+    _empty("label_seat", root, (0.06, H + 0.0004, 0.0), _gltf_rot("Y", 3.0))
+    _empty("tape_start", root, (-L / 2 - lift, H - drop, 0.0))
+    _empty("tape_end", root, (L / 2 + lift, H - drop, 0.0))
+
+    # Rest spots on the bench (garage space, before LAYOUT): foam back right, card and label front right, gun at the back
+    rests = {"foam_insert": ((1.07, 0.90, -2.80), 90.0), "card": ((1.10, 0.9002, -2.215), -8.0),
+             "label": ((0.94, 0.9002, -2.215), 5.0), "tape_gun": ((0.58, 0.90, -2.86), 15.0)}
+
+    # Foam insert: charcoal polyethylene, die-cut pocket for the valve and a slot that holds the card on edge
+    c = 0.003
+    up = [(TL82_TOP[0][0] - TL82_HALF_BIN - c, TL82_TOP[0][2] + c)] + [(x, z1 + c) for x, z0, z1 in TL82_TOP] + [(TL82_TOP[-1][0] + TL82_HALF_BIN + c, TL82_TOP[-1][2] + c)]
+    lo = [(TL82_TOP[-1][0] + TL82_HALF_BIN + c, TL82_TOP[-1][1] - c)] + [(x, z0 - c) for x, z0, z1 in reversed(TL82_TOP)] + [(TL82_TOP[0][0] - TL82_HALF_BIN - c, TL82_TOP[0][1] - c)]
+    pocket = [(x + valve_seat[0], z + valve_seat[2]) for x, z in up + lo]
+    fx, fz = L / 2 - t - 0.002, W / 2 - t - 0.0015
+    rect = [(-fx, -fz), (fx, -fz), (fx, fz), (-fx, fz)]
+    slot = [(-0.066, -0.1068), (0.066, -0.1068), (0.066, -0.1032), (-0.066, -0.1032)]
+    bm = bmesh.new()
+    _prism_with_holes(bm, [rect], 0.0, 0.010)
+    _prism_with_holes(bm, [rect, pocket], 0.010, 0.042)
+    _prism_with_holes(bm, [rect, pocket, slot], 0.042, 0.085)
+    foam = finish_obj("foam_insert", bm, [mats["foam_charcoal"]], loc_gltf=rests["foam_insert"][0], uv_scale=3.0, smooth_angle=None)
+    out.append(foam)
+
+    # Sample card (5 x 3.6 in) and the 4 x 6 in thermal shipping label
+    bm = bmesh.new()
+    _sheet_slab(bm, bm.loops.layers.uv.verify(), 0.127, 0.0907, 0.0004)
+    out.append(finish_obj("card", bm, [mats["ship_card"]], loc_gltf=rests["card"][0], custom_uv=True, smooth_angle=None))
+    bm = bmesh.new()
+    _sheet_slab(bm, bm.loops.layers.uv.verify(), 0.1016, 0.1524, 0.00025)
+    out.append(finish_obj("label", bm, [mats["ship_label"]], loc_gltf=rests["label"][0], custom_uv=True, smooth_angle=None))
+
+    # Hand tape gun: origin where the roller meets the box, +x the way it travels, the roll's tape running along z
+    bm = bmesh.new()
+    RUB, CHR, RED, TAPE, KRA = range(5)
+    pz = -0.029
+    bm_cyl(bm, (0.0, 0.011, 0.0), 0.011, 0.011, 0.052, axis="Z", segs=24, mat_idx=RUB)          # pressure roller
+    bm_cyl(bm, (0.0, 0.011, -0.012), 0.003, 0.003, 0.036, axis="Z", segs=10, mat_idx=CHR)       # its axle
+    bm_box(bm, (-0.017, 0.009, 0.0), (0.0016, 0.013, 0.056), rot_euler_gltf=(0, 0, math.radians(-28)), mat_idx=CHR)  # blade
+    for k in range(14):  # the blade's teeth
+        bm_box(bm, (-0.0205, 0.0026, -0.026 + k * 0.004), (0.0016, 0.0022, 0.0014), rot_euler_gltf=(0, 0, math.radians(-28)), mat_idx=CHR)
+    bm_box(bm, (0.0175, 0.053, pz), (0.091, 0.022, 0.003), rot_euler_gltf=(0, 0, math.radians(67.4)), mat_idx=RED)  # frame arm
+    bm_box(bm, (0.070, 0.0835, pz), (0.074, 0.020, 0.003), rot_euler_gltf=(0, 0, math.radians(-18.2)), mat_idx=RED)
+    bm_box(bm, (-0.009, 0.010, pz), (0.022, 0.012, 0.003), mat_idx=RED)
+    bm_box(bm, (0.104, 0.073, -0.015), (0.020, 0.012, 0.030), mat_idx=RED)                       # handle bracket
+    bm_cyl(bm, (0.035, 0.095, pz), 0.032, 0.032, 0.003, axis="Z", segs=32, mat_idx=RED)          # hub plate
+    bm_cyl(bm, (0.035, 0.095, -0.036), 0.014, 0.012, 0.011, axis="Z", segs=20, mat_idx=RUB)      # tension knob
+    bm_cyl(bm, (0.035, 0.095, 0.0), 0.058, 0.058, 0.048, axis="Z", segs=48, mat_idx=TAPE)        # the roll
+    bm_cyl(bm, (0.035, 0.095, 0.0), 0.0385, 0.0385, 0.0494, axis="Z", segs=36, mat_idx=KRA)      # its core
+    bm_cyl(bm, (0.035, 0.095, 0.0), 0.030, 0.030, 0.052, axis="Z", segs=24, mat_idx=RED)         # hub
+    bm_box(bm, (-0.011, 0.034, 0.0), (0.0006, 0.044, 0.048), rot_euler_gltf=(0, 0, math.radians(4)), mat_idx=TAPE)  # web to the roller
+    bm_cyl(bm, (0.135, 0.040, 0.0), 0.015, 0.016, 0.081, axis="Y", segs=20, rot_euler_gltf=(0, 0, math.radians(48)), mat_idx=RUB)  # grip
+    gun = finish_obj("tape_gun", bm, [mats["rubber_black"], mats["chrome"], mats["tool_red"], mats["packing_tape"], mats["kraft"]],
+                     loc_gltf=rests["tape_gun"][0], uv_scale=8.0, smooth_angle=40.0)
+    out.append(gun)
+
+    for name, (loc, yaw) in rests.items():
+        obj = next(o for o in out if o.name == name)
+        obj.rotation_euler = (0.0, 0.0, math.radians(yaw))
+        _empty(name + "_rest", None, loc, _gltf_rot("Y", yaw))
+    return out
+
+
 def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=False):
     """
     Build an authentic weathered steel garage shelving unit from real CC0 Poly Haven
@@ -6092,11 +6467,12 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
     # 6061 Aluminum Billet Stock & Folded Shop Rags on Shelf 1 (y=0.430) + Rags on Shelves 2/3
     bm = bmesh.new()
     s1_y = 0.430
-    bm_beveled_box(bm, (-0.16, s1_y + 0.024, +0.09), (0.62, 0.048, 0.062), rot_euler_gltf=(0, 0.06, 0), bevel_w=0.003, segs=1, mat_idx=0)
-    bm_beveled_box(bm, (-0.10, s1_y + 0.026, -0.02), (0.70, 0.052, 0.068), rot_euler_gltf=(0, -0.04, 0), bevel_w=0.003, segs=1, mat_idx=0)
-    bm_beveled_box(bm, (-0.18, s1_y + 0.022, -0.11), (0.56, 0.044, 0.056), rot_euler_gltf=(0, 0.05, 0), bevel_w=0.003, segs=1, mat_idx=0)
-    bm_beveled_box(bm, (-0.12, s1_y + 0.072, +0.03), (0.58, 0.044, 0.058), rot_euler_gltf=(0, -0.08, 0), bevel_w=0.003, segs=1, mat_idx=0)
-    bm_cyl(bm, (-0.18, s1_y + 0.070, -0.09), 0.025, 0.025, 0.50, axis="X", segs=18, rot_euler_gltf=(0, 0.10, 0), mat_idx=0)
+    if bay_variant:  # the bench unit's bottom shelf holds the flattened cartons instead
+        bm_beveled_box(bm, (-0.16, s1_y + 0.024, +0.09), (0.62, 0.048, 0.062), rot_euler_gltf=(0, 0.06, 0), bevel_w=0.003, segs=1, mat_idx=0)
+        bm_beveled_box(bm, (-0.10, s1_y + 0.026, -0.02), (0.70, 0.052, 0.068), rot_euler_gltf=(0, -0.04, 0), bevel_w=0.003, segs=1, mat_idx=0)
+        bm_beveled_box(bm, (-0.18, s1_y + 0.022, -0.11), (0.56, 0.044, 0.056), rot_euler_gltf=(0, 0.05, 0), bevel_w=0.003, segs=1, mat_idx=0)
+        bm_beveled_box(bm, (-0.12, s1_y + 0.072, +0.03), (0.58, 0.044, 0.058), rot_euler_gltf=(0, -0.08, 0), bevel_w=0.003, segs=1, mat_idx=0)
+        bm_cyl(bm, (-0.18, s1_y + 0.070, -0.09), 0.025, 0.025, 0.50, axis="X", segs=18, rot_euler_gltf=(0, 0.10, 0), mat_idx=0)
     rag_pre_faces = set(bm.faces)
     if bay_variant:
         _add_sculpted_folded_rag(bm, +0.16, 0.920, +0.03, 0.095, 0.082, 6.2, midx=1, yaw_deg=-15.0, thickness=0.0085, nx=10, nz=8)
@@ -6221,6 +6597,9 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
         _add_ph("plastic_bottle_gallon", "s4_jug", 0.92, (+0.29, 1.900, -0.02), yaw_d=-44.0, decimate=0.06)
     else:
         # Back-Right Garage Shelving (visible in Hero FP shot!)
+        # Bottom shelf (S1): flattened cartons kept for reuse, built in build_garage_dressing as their own node so the
+        # shelving's small lightmap tile does not land on them
+
         _add_ph("cardboard_box_01", "fl_box", 0.82, (-0.16, 0.000, 0.02), yaw_d=6.0, decimate=0.05)
         _add_ph("oil_tin", "fl_oil", 1.05, (+0.28, 0.000, 0.03), yaw_d=-24.0, decimate=0.20)
 
@@ -6246,6 +6625,26 @@ def build_garage_dressing(mats):
 
     # 1A. Back-Right Real Scanned Weathered Steel Shelving Unit (visible in Hero FP opening shot!)
     objs.append(_build_slotted_shelving_unit("metal_shelving", (2.48, 0.0, -2.52), -24.0, mats, bay_variant=False))
+    # The sample's shipping box, knocked flat and laid on the other cartons on the bottom shelf; game.html shows it
+    # only while the story says it is on the shelf (beat 37)
+    flat = finish_obj("prop_flat_ship_box", _flat_carton_bm(*SHIP_BOX, seed=7),
+                      [mats["kraft"], mats["kraft_print"], mats["kraft_edge"]],
+                      loc_gltf=(-0.07, 0.430 + 0.022, 0.006), custom_uv=True, smooth_angle=30.0)
+    flat.rotation_euler = (0.0, 0.0, math.radians(7.0))
+    flat.parent = objs[-1]
+    flat.matrix_parent_inverse.identity()
+    # The other knocked-down cartons under it, one node in the shelving's space, lit live like prop_flat_ship_box
+    cartons = []
+    for k, ((L, W, H), (px, pz), yaw) in enumerate((((0.41, 0.26, 0.20), (-0.13, 0.004), 4.0),
+                                                     ((0.36, 0.25, 0.175), (-0.09, -0.012), -3.0))):
+        o = finish_obj(f"_shelf_flat_carton_{k}", _flat_carton_bm(L, W, H, seed=k + 1),
+                       [mats["kraft"], mats["kraft_print"], mats["kraft_edge"]],
+                       loc_gltf=(px, 0.430 + 0.011 * k, pz), custom_uv=True, smooth_angle=30.0)
+        o.rotation_euler = (0.0, 0.0, math.radians(yaw))
+        cartons.append(o)
+    stack = _join_objects_into("shelf_flat_cartons", cartons)
+    stack.parent = objs[-1]
+    stack.matrix_parent_inverse.identity()
 
     # 1B. Car-Bay Left-Wall Real Scanned Weathered Steel Shelving Unit (beside Open-Hood Sedan & Red Tool Chest!)
     objs.append(_build_slotted_shelving_unit("metal_shelving_bay", (-3.14, 0.0, -1.16), 90.0, mats, bay_variant=True))
@@ -6567,7 +6966,7 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
 
     obj_by_name = {o.name: o for o in all_objs}
     # Hide decals & translucent fluid during all AO bakes so they never cast fake opaque shadows
-    always_hidden = ["garage_contact_ao", "floor_oil_stains", "dyno_fluid"]
+    always_hidden = ["garage_contact_ao", "floor_oil_stains", "dyno_fluid"] + SHIP_BOX_TRANSIENT
     for nm in always_hidden:
         if nm in obj_by_name:
             obj_by_name[nm].hide_render = True
@@ -7007,7 +7406,6 @@ def bake_cycles_gi_lightmap(all_objs, mats):
         ("pegboard_panel",     0.860, 0.680, 0.930, 0.900),
         ("pegboard_tools",     0.930, 0.680, 1.000, 0.900),
         # Row 3 (v: 0.90..1.00): Shipping box (crisp thin paper wall_charts & bench_blueprints excluded)
-        ("prop_ship_box",      0.000, 0.900, 0.250, 1.000),
     ]
 
     print(f"[garage] Packing non-overlapping UVMap_GI (TEXCOORD_1) across {len(atlas_layout)} hero garage meshes...")
@@ -7152,7 +7550,7 @@ def bake_cycles_gi_lightmap(all_objs, mats):
     scene.cycles.sample_clamp_indirect = 4.5
 
     # Hide decals & original lightmapped meshes during bake (originals replaced by unified proxy; lamp/window/fluid remain visible!)
-    hide_during_bake = [o.name for o in packed_objs] + ["garage_contact_ao", "floor_oil_stains", "dyno_fluid"]
+    hide_during_bake = [o.name for o in packed_objs] + ["garage_contact_ao", "floor_oil_stains", "dyno_fluid"] + SHIP_BOX_TRANSIENT
     saved_hide = {}
     for nm in hide_during_bake:
         if nm in obj_by_name:
@@ -7531,8 +7929,8 @@ def write_manifest(all_objs):
             "dyno_fluid": {"pos": [-0.804, 1.006, -2.356], "role": "Translucent emerald glycol fluid column with meniscus (scale Y for thermal expansion)"},
             "dyno_gauge_needle": {"pos": [-0.698, 1.068, -2.3265], "role": "Animated Bourdon pressure gauge needle pivot (second-order spring-mass Z sweep)"},
             "prop_dyno_needle": {"pos": [-0.698, 1.068, -2.3265], "role": "Alias coordinates for Bourdon pressure gauge needle pivot"},
-            "prop_ship_box": {"pos": [0.88, 0.90, -2.42], "role": "Corrugated foam-lined OEM sample shipping box"},
-            "prop_ship_lid": {"pos": [0.88, 1.025, -2.53], "role": "Hinged shipping box lid (rotate X to close)"},
+            "prop_ship_box": {"pos": [0.88, 0.90, -2.45], "role": "12 x 10 x 6 in single-wall kraft shipping box body, under box_root"},
+            "prop_ship_lid": {"pos": [0.88, 0.90, -2.45], "role": "Group of the box's four top flaps (flap_end_a/b, flap_long_a/b; extras.closedDeg)"},
             "prop_house_door": {"pos": [3.35, 0.0, 0.80], "role": "Interior house door (click to sleep & advance day)"},
             "prop_car": {"pos": [-1.85, 0.0, 0.35], "role": "Subdivision-smooth late-90s metallic sedan with stamped open hood & detailed DOHC engine bay"},
         },
@@ -7625,6 +8023,7 @@ def export_glb():
         export_draco_position_quantization=12,
         export_draco_normal_quantization=9,
         export_draco_texcoord_quantization=10,
+        export_extras=True,
     )
     _swap_glb_images(OUT_GLB)
     sz = os.path.getsize(OUT_GLB)

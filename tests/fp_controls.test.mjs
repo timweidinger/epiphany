@@ -176,7 +176,7 @@ test("look: sensitivity, invert, pitch clamp and yaw wrap", () => {
 
 test("every Act 1 station has a standing spot within arm's reach", () => {
   const { nav } = world();
-  for (const name of ["workbench", "prop_dyno_rig", "prop_ship_box", "prop_phone", "prop_car", "prop_house_door", "garage_door"]) {
+  for (const name of ["workbench", "prop_dyno_rig", "box_root", "prop_phone", "prop_car", "prop_house_door", "garage_door"]) {
     const b = collision.footprints[name];
     let best = Infinity;
     for (let z = b[1] - 1; z <= b[3] + 1; z += 0.04) for (let x = b[0] - 1; x <= b[2] + 1; x += 0.04) {

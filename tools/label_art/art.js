@@ -1073,12 +1073,131 @@
 
   // name -> { w, h, quality (lossy WebP, 0 to 1) or lossless, draw }. Chromium's lossless WebP is
   // larger than its PNG for this art, so shipped pieces use high-quality lossy; masks stay lossless.
+
+  // Corrugated box print, black ink on white (the shader keeps only the ink): the box maker's certificate circle
+  // on a long wall, the maker's line, an up arrow pair and the box's size code. Laid out for a 12 x 6 in panel.
+  function drawBoxPrint(ctx, W, H) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
+    const ink = "#161310";
+    const cx = W * 0.79, cy = H * 0.52, R = H * 0.33;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(cx, cy, R * 0.80, 0, Math.PI * 2); ctx.stroke();
+    // Ring lettering between the two circles
+    function ring(str, startDeg, px) {
+      font(ctx, px, { family: COND, weight: 700 });
+      ctx.fillStyle = ink;
+      const step = 360 / 54;
+      for (let i = 0; i < str.length; i++) {
+        const a = (startDeg + i * step) * Math.PI / 180;
+        ctx.save();
+        ctx.translate(cx + Math.cos(a) * R * 0.90, cy + Math.sin(a) * R * 0.90);
+        ctx.rotate(a + Math.PI / 2);
+        ctx.textAlign = "center";
+        ctx.fillText(str[i], 0, px * 0.35);
+        ctx.restore();
+      }
+    }
+    ring("BOX CERTIFICATE  *  MIDLAND CORRUGATED CO.  *  ", 182, 19);
+    const lines = [["THIS SINGLE WALL BOX MEETS ALL", 15], ["CONSTRUCTION REQUIREMENTS", 15], ["OF APPLICABLE FREIGHT CLASSIFICATION", 12],
+      ["BURSTING TEST", 15], ["200 LBS PER SQ INCH", 20], ["MIN COMB WT FACINGS", 13], ["75 LBS PER M SQ FT", 15],
+      ["SIZE LIMIT 75 INCHES", 13], ["GROSS WT LT 65 LBS", 13]];
+    let y = cy - R * 0.60;
+    lines.forEach(function (l) {
+      text(ctx, l[0], cx, y, l[1], { family: COND, weight: 700, color: ink, align: "center" });
+      y += l[1] * 1.28;
+    });
+    // Maker's line and size code along the bottom left, and the up arrows top left
+    text(ctx, "MIDLAND CORRUGATED CO.  DAYTON OH", W * 0.05, H * 0.90, 24, { family: COND, weight: 700, color: ink, track: 2 });
+    text(ctx, "12 x 10 x 6   RSC   32 ECT", W * 0.05, H * 0.79, 30, { family: COND, weight: 700, color: ink, track: 2 });
+    for (let k = 0; k < 2; k++) {
+      const ax = W * 0.09 + k * 52, ay = H * 0.12;
+      ctx.fillStyle = ink;
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + 22, ay + 30); ctx.lineTo(ax + 8, ay + 30); ctx.lineTo(ax + 8, ay + 78);
+      ctx.lineTo(ax - 8, ay + 78); ctx.lineTo(ax - 8, ay + 30); ctx.lineTo(ax - 22, ay + 30); ctx.closePath(); ctx.fill();
+    }
+    ctx.fillRect(W * 0.09 - 28, H * 0.12 + 90, 108, 6);
+    text(ctx, "THIS SIDE UP", W * 0.09 + 132, H * 0.12 + 56, 26, { family: COND, weight: 700, color: ink, track: 2 });
+    // Worn print: speckle the ink away where the plate printed thin
+    const rr = rng(4411);
+    for (let d = 0; d < 2600; d++) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.25 + rr() * 0.5})`;
+      ctx.fillRect(rr() * W, rr() * H, 1 + rr() * 2, 1 + rr() * 2);
+    }
+  }
+
+  // 4 x 6 in direct thermal shipping label, addressed as game.html's packing station says: overnight air to Meridian
+  // Auto's powertrain lab, Arthur Vance. Sender block, ship-to block, routing code, a barcode and a tracking number.
+  function drawShipLabel(ctx, W, H) {
+    ctx.fillStyle = "#f7f6f1";
+    ctx.fillRect(0, 0, W, H);
+    const k = "#121212";
+    ctx.fillStyle = k;
+    ctx.fillRect(0, 0, W, 6);
+    text(ctx, "FROM:", 20, 40, 18, { weight: 700, color: k });
+    ["PROTOTYPE SAMPLE", "2214 W. ELM ST", "YPSILANTI MI 48197"].forEach(function (s, i) { text(ctx, s, 20, 64 + i * 22, 18, { color: k }); });
+    text(ctx, "1 LB 7 OZ", W - 20, 40, 20, { weight: 700, color: k, align: "right" });
+    text(ctx, "PRIORITY OVERNIGHT", W - 20, 66, 20, { weight: 700, color: k, align: "right" });
+    text(ctx, "AIR", W - 20, 92, 20, { weight: 700, color: k, align: "right" });
+    ctx.fillRect(0, 140, W, 4);
+    text(ctx, "SHIP TO:", 20, 180, 22, { weight: 700, color: k });
+    ["MERIDIAN AUTO POWERTRAIN LAB", "ATTN: ARTHUR VANCE", "4800 OAKMAN BLVD", "DETROIT MI 48207"].forEach(function (s, i) {
+      text(ctx, s, 34, 220 + i * 38, i === 0 ? 29 : 30, { weight: 700, color: k });
+    });
+    ctx.fillRect(0, 392, W, 4);
+    text(ctx, "MI 482 9-07", 20, 470, 64, { weight: 700, color: k });
+    ctx.fillRect(W - 150, 410, 130, 100);
+    text(ctx, "A1", W - 85, 492, 72, { weight: 700, color: "#f7f6f1", align: "center" });
+    ctx.fillStyle = k;
+    ctx.fillRect(0, 528, W, 4);
+    // Barcode: bars of 1 to 4 modules from a fixed pattern, with quiet zones
+    const rr = rng(48207);
+    let x = 40;
+    const mod = 3;
+    while (x < W - 40) {
+      const bw = (1 + Math.floor(rr() * 4)) * mod, gap = (1 + Math.floor(rr() * 3)) * mod;
+      if (x + bw > W - 40) break;
+      ctx.fillRect(x, 560, bw, 190);
+      x += bw + gap;
+    }
+    text(ctx, "TRACKING #: 7741 0392 5518 2046", W / 2, 790, 24, { weight: 700, color: k, align: "center" });
+    ctx.fillStyle = k;
+    ctx.fillRect(0, 820, W, 4);
+    text(ctx, "REF: TL-82 PROTOTYPE   PKG 1 OF 1", 20, 866, 20, { color: k });
+  }
+
+  // The bench dyno verification slip that goes in the box with the sample, with game.html's packing station results.
+  function drawShipCard(ctx, W, H) {
+    ctx.fillStyle = "#f2efe6";
+    ctx.fillRect(0, 0, W, H);
+    const k = "#1d1d1d";
+    text(ctx, "BENCH DYNO VERIFICATION", W / 2, 70, 40, { family: COND, weight: 700, color: k, align: "center", track: 3 });
+    ctx.fillStyle = "#8a1f1a";
+    ctx.fillRect(40, 92, W - 80, 4);
+    const rows = [["PART", "ThermoLock-82 Rev A (20-pc billet)"], ["SERIAL", "0001"], ["CYCLE", "22 C to 95 C thermal cycle"],
+      ["OPENED", "82.0 C"], ["STROKE", "8.0 mm at 95 C"], ["LEAK", "0.0 sccm"]];
+    rows.forEach(function (r, i) {
+      const y = 148 + i * 52;
+      text(ctx, r[0], 50, y, 22, { family: COND, weight: 700, color: "#555" });
+      text(ctx, r[1], 230, y, 26, { color: k });
+      ctx.fillStyle = "#c9c3b4";
+      ctx.fillRect(50, y + 14, W - 100, 2);
+    });
+    text(ctx, "Handle with care. Valve body is not a lifting point.", W / 2, H - 22, 18, { color: "#444", align: "center" });
+  }
+
   const ART = {
     dyno_dial: { w: 2048, h: 2048, quality: 0.95, draw: function (ctx, W) { drawDynoDial(ctx, W); } },
     caliper_lcd: { w: 2048, h: 1024, quality: 0.95, draw: drawCaliper },
     wall_charts: { w: 2048, h: 1024, quality: 0.88, draw: drawWallCharts },
     blueprint_paper: { w: 1536, h: 1536, quality: 0.88, draw: drawBlueprint },
     phone_keypad: { w: 768, h: 512, quality: 0.92, draw: drawPhoneKeypad },
+    box_print: { w: 1536, h: 768, lossless: true, draw: drawBoxPrint },
+    ship_label: { w: 600, h: 900, quality: 0.92, draw: drawShipLabel },
+    ship_card: { w: 700, h: 500, quality: 0.92, draw: drawShipCard },
     label_motor_oil: { w: 768, h: 768, quality: 0.90, draw: drawLabelMotorOil },
     label_brake_cleaner: { w: 768, h: 768, quality: 0.90, draw: drawLabelBrakeCleaner },
     label_wd_lube: { w: 768, h: 768, quality: 0.90, draw: drawLabelPenetrant },
