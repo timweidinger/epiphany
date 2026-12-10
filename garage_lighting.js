@@ -19,14 +19,20 @@
       environment: 0.32, overheadKey: 12.0, edisonLight: 1.6, lampBounceLight: 0.16, shelfAccentLight: 0.0,
       bayShelfFill: 0.0, engineBayBounce: 0.30, hoodUnderBounce: 0.45, dynoBenchKey: 0.0, hemiLight: 0.10
     },
+    // Dawn: the room is dim and lit mostly by cool sky through the window; a low sun lays one bright warm patch.
     morning: {
-      environment: 0.6, overheadKey: 4.0, edisonLight: 0.5, lampBounceLight: 0.12, shelfAccentLight: 0.0,
-      bayShelfFill: 0.0, engineBayBounce: 0.25, hoodUnderBounce: 0.35, dynoBenchKey: 0.0
+      environment: 0.45, overheadKey: 2.0, edisonLight: 0.5, lampBounceLight: 0.12, shelfAccentLight: 0.0,
+      bayShelfFill: 0.0, engineBayBounce: 0.25, hoodUnderBounce: 0.35, dynoBenchKey: 0.0, hemiLight: 0.22, windowLight: 14.0
     }
   };
 
-  // Morning sun is a warm beam in a neutral room, not an amber wash over everything.
-  const MORNING_COLORS = { windowLight: 0xffdcb4, dawnDoorLight: 0xffd2a8, hemiLight: 0xc9ccd0, hemiGround: 0x2a2621 };
+  // Morning sun is a warm beam in a cool, dim room, not an amber wash over everything.
+  const MORNING_COLORS = { windowLight: 0xffd9a8, dawnDoorLight: 0xffd2a8, hemiLight: 0xbccbe0, hemiGround: 0x2a2621 };
+
+  // The low sun enters through the shell's west window (center below) and lands on the back wall right of the
+  // bench, where the player sees it from the bench and the dyno.
+  const WINDOW_CENTER = [-3.5, 1.65, 0.45];
+  const SUN_PATCH = [0.9, 1.0, -3.0];
 
   function install(opts) {
     const L = opts.lights;
@@ -55,7 +61,38 @@
       shadow(L.benchSpot, 2048, { near: 0.08, far: 3.0, bias: -0.0003, normalBias: 0.01, radius: 3.2 });
     }
 
+    const win = L.windowLight;
+    const xyz = function (v) { return [v.x, v.y, v.z]; };
+    const nightAim = win ? { pos: xyz(win.position), target: xyz(win.target.position) } : null;
+    const sunDir = [SUN_PATCH[0] - WINDOW_CENTER[0], SUN_PATCH[1] - WINDOW_CENTER[1], SUN_PATCH[2] - WINDOW_CENTER[2]];
+    const sunLen = Math.hypot(sunDir[0], sunDir[1], sunDir[2]);
+    let beam = null, nightBeam = null;
+
+    function aimSun(isMorning) {
+      if (!win) return;
+      const pos = isMorning ? WINDOW_CENTER.map(function (c, i) { return c - sunDir[i] / sunLen * 3.0; }) : nightAim.pos;
+      const target = isMorning ? SUN_PATCH : nightAim.target;
+      win.position.set(pos[0], pos[1], pos[2]);
+      win.target.position.set(target[0], target[1], target[2]);
+      win.target.updateMatrixWorld();
+      if (!beam) return;
+      if (!isMorning) {
+        beam.position.copy(nightBeam.pos);
+        beam.quaternion.copy(nightBeam.quat);
+        beam.scale.copy(nightBeam.scale);
+      } else {
+        // The dust shaft runs from the window to the sun patch. Sun rays are parallel, so the cone is narrowed
+        // to a gentle flare.
+        beam.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
+        beam.quaternion.setFromUnitVectors(beam.up.clone().set(0, -1, 0), beam.up.clone().set(sunDir[0] / sunLen, sunDir[1] / sunLen, sunDir[2] / sunLen));
+        beam.scale.set(0.7, sunLen / 3.6, 0.7);
+      }
+      beam.updateMatrixWorld();
+    }
+
     function apply(isMorning) {
+      aimSun(isMorning);
+      if (exterior) exterior.setTime(isMorning);
       const bal = isMorning ? BALANCE.morning : BALANCE.night;
       key.intensity = bal.overheadKey;
       if (opts.scene) opts.scene.environmentIntensity = bal.environment;
@@ -72,8 +109,88 @@
       }
     }
 
-    apply(false);
-    return { apply: apply, key: key, lightMapScale: LIGHTMAP_SCALE };
+
+    let exterior = null;
+    let lastMorning = false;
+    const applyAndRemember = function (isMorning) { lastMorning = !!isMorning; apply(lastMorning); };
+    // Called once the shell GLB is in the scene: puts the outdoors behind its window glass.
+    function attachShell(shellRoot) {
+      if (exterior || !opts.THREE) return;
+      exterior = createWindowExterior(opts.THREE, shellRoot);
+      if (exterior) exterior.setTime(lastMorning);
+    }
+
+    applyAndRemember(false);
+    // The window's dust shaft is built after the lights; hand it over once it exists.
+    function setWindowBeam(mesh) {
+      beam = mesh;
+      nightBeam = { pos: mesh.position.clone(), quat: mesh.quaternion.clone(), scale: mesh.scale.clone() };
+      aimSun(lastMorning);
+    }
+
+    return { apply: applyAndRemember, attachShell: attachShell, setWindowBeam: setWindowBeam, key: key, lightMapScale: LIGHTMAP_SCALE };
+  }
+
+  // The view out of the shell's window, painted onto the shell's own window_backdrop (or, without one, onto a
+  // plane 0.8 m outside the glass). At dawn it is the brightest thing in
+  // view, as a window is in any interior photo: pale sky, warm toward the horizon, with a neighbor's roofline, a
+  // fence and a tree against it. At night it is a dark sky with a faint sodium glow and black silhouettes.
+  function createWindowExterior(THREE, shellRoot) {
+    let glass = null, backdrop = null;
+    shellRoot.traverse(function (o) {
+      if (!o.isMesh) return;
+      if (!glass && o.name === "window_glass") glass = o;
+      if (!backdrop && o.name === "window_backdrop") backdrop = o;
+    });
+    if (!glass || typeof document === "undefined") return null;
+    const box = new THREE.Box3().setFromObject(glass);
+    const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+    const axis = s.x <= s.y && s.x <= s.z ? "x" : s.z <= s.y ? "z" : "y";
+    const outward = new THREE.Vector3(); outward[axis] = c[axis] >= 0 ? 1 : -1;
+    const w = (axis === "x" ? s.z : s.x) * 3.0, h = s.y * 3.0;
+
+    function paint(day) {
+      const cv = document.createElement("canvas");
+      cv.width = 512; cv.height = 256;
+      const g = cv.getContext("2d");
+      const sky = g.createLinearGradient(0, 0, 0, 256);
+      if (day) { sky.addColorStop(0, "#c4d6ea"); sky.addColorStop(0.55, "#e9e6df"); sky.addColorStop(1, "#ffe7c8"); }
+      else { sky.addColorStop(0, "#070a12"); sky.addColorStop(0.7, "#121520"); sky.addColorStop(1, "#2a2016"); }
+      g.fillStyle = sky; g.fillRect(0, 0, 512, 256);
+      g.fillStyle = day ? "#7d838c" : "#06070a";
+      g.beginPath(); g.moveTo(0, 170); g.lineTo(120, 170); g.lineTo(200, 118); g.lineTo(280, 170); g.lineTo(330, 170); g.lineTo(330, 256); g.lineTo(0, 256); g.fill();
+      g.beginPath(); g.ellipse(410, 150, 70, 62, 0, 0, Math.PI * 2); g.ellipse(455, 175, 55, 48, 0, 0, Math.PI * 2); g.fill();
+      g.fillRect(404, 190, 10, 66);
+      g.fillStyle = day ? "#8a8a86" : "#090a0c";
+      for (let x = 0; x < 512; x += 14) g.fillRect(x, 205, 11, 51);
+      g.fillRect(0, 214, 512, 5);
+      if (!day) { const r = g.createRadialGradient(150, 200, 0, 150, 200, 90); r.addColorStop(0, "rgba(255,170,80,0.25)"); r.addColorStop(1, "rgba(255,170,80,0)"); g.fillStyle = r; g.fillRect(0, 100, 300, 156); }
+      const t = new THREE.CanvasTexture(cv);
+      if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+    const dayTex = paint(true), nightTex = paint(false);
+    const mat = new THREE.MeshBasicMaterial({ name: "garage_window_exterior", map: dayTex, fog: false });
+    let mesh = backdrop;
+    if (mesh) {
+      mesh.material = mat;
+    } else {
+      mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      mesh.position.copy(c).addScaledVector(outward, 0.8);
+      mesh.lookAt(c);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      glass.parent.attach(mesh);
+    }
+    return {
+      mesh: mesh,
+      setTime: function (isMorning) {
+        mat.map = isMorning ? dayTex : nightTex;
+        // Daylight outside is far brighter than the room, so the view overexposes slightly, as in a photo.
+        mat.color.setScalar(isMorning ? 1.5 : 1.0);
+        mat.needsUpdate = true;
+      }
+    };
   }
 
   // A reflection of this garage for glossy surfaces such as car paint: the room rendered once into a cube map
