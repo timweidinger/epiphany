@@ -118,8 +118,9 @@
     p_stuck_a: { kind: "p", text: "Come on.", blocked: "DROP" },
     p_stuck_b: { kind: "p", text: "Let go.", blocked: "DROP" },
     p_stuck_c: { kind: "p", text: "There it goes.", blocked: "DROP" },
-    p_rusted: { kind: "p", text: "Rusted through.", blocked: "DROP" },
-    p_chewed: { kind: "p", text: "Chewed up.", blocked: "DROP" },
+    // What he sees inside the valve: the inspection lines never wait on the gap (the lead's ruling).
+    p_rusted: { kind: "p", text: "Rusted through.", blocked: "DROP", noGap: true },
+    p_chewed: { kind: "p", text: "Chewed up.", blocked: "DROP", noGap: true },
     // The first hint of the discovery: it may follow another thought closely.
     p_huh: { kind: "p", text: "Huh.", blocked: "DROP", noGap: true },
     // More of Roger's inner voice (approved by the lead): looking at things, quiet stretches, and beat reactions.

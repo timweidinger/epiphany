@@ -119,6 +119,16 @@
         PLANT().enter(id, { timeOfDay: (opts && opts.timeOfDay) || "night" }).then(function (h) { if (h) ready(h, true); }).catch(function (e) { console.error("[prologue] " + id + " failed to mount: " + (e && e.stack || e)); });
       } else ready(window.EPIPHANY_PROLOGUE_STANDINS.mount(id, { THREE: THREE, scene: K.scene }), false);
     }
+    // An invisible E target covering a node's meshes in world space, padded by pad meters; null if it has no mesh.
+    function hitOn(props, name, pad) {
+      const o = node(name);
+      if (!o || !meshUnder(o)) return null;
+      o.updateWorldMatrix(true, true);
+      const bb = new THREE.Box3().setFromObject(o).expandByScalar(pad);
+      const size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+      const hb = box(size.x, size.y, size.z, 0x000000, c.x, c.y, c.z, props); hb.material.visible = false; hb.castShadow = false;
+      return hb;
+    }
     // An invisible E target at a node, offset, sized w x h x d.
     function hitAt(props, name, w, h, d, dy) {
       const hb = box(w, h, d, 0x000000, 0, dy || 0, 0, props); hb.material.visible = false;
@@ -132,16 +142,18 @@
       plant_lot: function (props) {
         local.lotSeat = node("plant_lot_player_seat");
         hits.plant_lot_entrance_door = hitAt(props, "plant_lot_entrance_door", 1.4, 2.2, 0.4);
-        hits.plant_lot_car_door = hitAt(props, "plant_lot_car_door", 0.3, 1.0, 1.2);
+        // The car's own driver door panel (padded), so the prompt shows wherever the player stands at the door.
+        hits.plant_lot_car_door = hitOn(props, "car_door_fl", 0.15) || hitAt(props, "plant_lot_car_door", 0.3, 1.0, 1.2);
       },
       plant_entrance: function (props) {
         // The display and the flyer are meshes in epi-plant's model (UVs 0..1); empty anchors in a stand-in.
         const disp = meshUnder(node("plant_entrance_time_clock_display"));
-        if (disp) { disp.material = new THREE.MeshBasicMaterial({ map: clockTex, toneMapped: false }); }
+        // glTF UVs want flipY false; the stand-in's plane keeps the canvas default.
+        if (disp) { clockTex.flipY = false; clockTex.needsUpdate = true; disp.material = new THREE.MeshBasicMaterial({ map: clockTex, toneMapped: false }); }
         else { const c = wp("plant_entrance_time_clock_display"); const f = mesh(new THREE.PlaneGeometry(0.13, 0.05), new THREE.MeshBasicMaterial({ map: clockTex }), props); f.position.set(c.x, c.y, c.z + 0.01); }
         drawClock();
         const fm = meshUnder(node("plant_entrance_flyer"));
-        if (fm) { fm.material = mat({ map: flyerTex, roughness: 0.9 }); local.flyer = fm; }
+        if (fm) { flyerTex.flipY = false; flyerTex.needsUpdate = true; fm.material = mat({ map: flyerTex, roughness: 0.9 }); local.flyer = fm; }
         else { const fl = wp("plant_entrance_flyer"); const paper = mesh(new THREE.PlaneGeometry(0.22, 0.28), mat({ map: flyerTex, roughness: 0.9 }), props); paper.position.set(fl.x, fl.y, fl.z + 0.01); local.flyer = paper; }
         // The locker door: epi-plant's pivot turns by userData.openDeg; a stand-in gets a door of ours.
         const lk = node("plant_entrance_locker");
@@ -154,8 +166,10 @@
           const l = new THREE.PointLight(0xf2f4ff, 10, 9, 2); l.position.set(lkp.x + 2, 2.8, lkp.z - 1.2); props.add(l); // stand-ins have no lights of their own
         }
         local.lockerHome = local.lockerPivot.rotation.y;
-        hits.plant_entrance_time_clock = hitAt(props, "plant_entrance_time_clock", 0.4, 0.5, 0.4);
-        hits.plant_entrance_locker = hitAt(props, "plant_entrance_locker", 0.7, 1.8, 0.7);
+        // E targets on the things themselves (their world bounds, padded so the face is within reach of where the
+        // player can stand); a stand-in's empty node gets a box raised off the floor.
+        hits.plant_entrance_time_clock = hitOn(props, "plant_entrance_time_clock", 0.12) || hitAt(props, "plant_entrance_time_clock", 0.4, 0.5, 0.4, 1.4);
+        hits.plant_entrance_locker = hitOn(props, "plant_entrance_locker", 0.25) || hitAt(props, "plant_entrance_locker", 0.7, 1.8, 0.7, 0.9);
       },
       plant_floor: function (props) {
         const M = space.mount, real = space.real;
@@ -385,8 +399,9 @@
 
     // ---------- What E does ----------
     const anchorItems = {};
-    function item(anchor, label, when, action) {
-      const def = K.addItem({ id: "pro_" + anchor, label: label, mesh: new THREE.Object3D(), station: "any", when: function () { return K.isPrologue() && !!hits[anchor] && space && when(); }, action: action });
+    // reach (meters) overrides the controller's use reach for a thing the player cannot get close to.
+    function item(anchor, label, when, action, reach) {
+      const def = K.addItem({ id: "pro_" + anchor, label: label, mesh: new THREE.Object3D(), station: "any", reach: reach, when: function () { return K.isPrologue() && !!hits[anchor] && space && when(); }, action: action });
       Object.defineProperty(def, "mesh", { get: function () { return hits[anchor] || dummy; } });
       anchorItems[anchor] = def;
     }
@@ -410,7 +425,7 @@
         }
         later(1.4, function () { tween(0.5, function (k) { pv.rotation.y = h + o * (1 - ease(k)); }); });
       });
-    });
+    }, 2.0); // the locker bank stops the player about 1.5 m from the door
     item("plant_floor_out_conveyor", "Bracket", function () { return phase === "press" && !local.carrying && local.moved < PRESS_N; }, function () {
       local.carrying = true;
       const b = local.conveyor[local.conveyor.length - 1], t = local.tubPos;
@@ -602,7 +617,7 @@
       items.forEach(function (it) {
         if (!it.when()) return;
         const m = it.mesh;
-        list.push({ id: it.id, prologue: true, label: it.label, mesh: m, action: it.action,
+        list.push({ id: it.id, prologue: true, label: it.label, mesh: m, action: it.action, reach: it.reach,
           hitDistance: function (rc) { const h = rc.intersectObject(m, true)[0]; return h ? h.distance : Infinity; } });
       });
     }
