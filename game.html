@@ -6751,18 +6751,32 @@ window.EPI_BOOT = (function () {
   // Close looks at the car (fp_controls.js CAR_SPOTS) for story beats. The player can look around from each one;
   // a movement key, C, E or Esc stands them back up. A spot the car's placement has pushed into a wall or another
   // object is refused (returns false) rather than shown from inside it.
+  // Eases into a close look at world points eye and look, unless the eye is inside a wall or an object (ignore
+  // names a footprint that does not count, such as the car the spot belongs to). Returns whether it went in.
+  function enterSpot(eye, look, opts, ignore) {
+    if (cameraMode !== "fp") return false;
+    if (!window.EPIPHANY_FP.spotIsClear(FP.nav, eye.x, eye.y, eye.z, ignore || null)) {
+      console.warn("Close-up spot at " + eye.toArray().map(function (v) { return v.toFixed(2); }).join(", ") + " is blocked; staying in the standing view.");
+      return false;
+    }
+    FP.enterFocus(eye, look, opts || {});
+    return true;
+  }
+
   function enterCarSpot(name) {
     const spot = window.EPIPHANY_FP.CAR_SPOTS[name], sedan = interactables.find(function (t) { return t.id === "sedan"; });
-    if (!spot || !sedan || cameraMode !== "fp") return false;
+    if (!spot || !sedan) return false;
     sedan.mesh.updateMatrixWorld();
     const eye = sedan.mesh.localToWorld(new THREE.Vector3().fromArray(spot.eye));
     const look = sedan.mesh.localToWorld(new THREE.Vector3().fromArray(spot.look));
-    if (!window.EPIPHANY_FP.spotIsClear(FP.nav, eye.x, eye.y, eye.z, "prop_car")) {
-      console.warn("Car spot " + name + " is blocked at its current placement; staying in the standing view.");
-      return false;
-    }
-    FP.enterFocus(eye, look, { lookAround: spot.lookAround });
-    return true;
+    return enterSpot(eye, look, { lookAround: spot.lookAround }, "prop_car");
+  }
+
+  function enterGarageSpot(name) {
+    const spot = window.EPIPHANY_FP.GARAGE_SPOTS[name], GW = window.EPIPHANY_GARAGE_WORLD;
+    if (!spot) return false;
+    const at = function (p) { return new THREE.Vector3().fromArray(spot.moveWith && GW ? GW.movePoint(spot.moveWith, p) : p); };
+    return enterSpot(at(spot.eye), at(spot.look), { lookAround: spot.lookAround });
   }
 
   let dragging = false;
@@ -9419,6 +9433,8 @@ window.EPI_BOOT = (function () {
     setCameraMode: setCameraMode,
     fp: FP,
     enterCarSpot: enterCarSpot,
+    enterGarageSpot: enterGarageSpot,
+    enterSpot: enterSpot,
     // Live camera and scene, for proof scripts that check what the view could clip into.
     getView: function () { return { camera: camera, scene: scene }; },
     // Places the player on the floor at (x, z); y is ignored (eye height comes from the controller).
