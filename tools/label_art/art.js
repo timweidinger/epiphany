@@ -284,33 +284,34 @@
       ctx.fill();
     }
 
-    // Outer psi scale, 0 to 300: figures every 50, graduations every 5.
-    const PSI_MAX = 300;
-    arcBand(250 / PSI_MAX, 1.0, 0.878, 0.905, RED);
+    // Outer psi scale, 0 to 30 (a coolant loop runs near 15 psi): figures every 5, graduations every 0.5.
+    // The needle's rotation is the negative of this scale angle: 2.3562 - 0.15708 * psi radians.
+    const PSI_MAX = 30;
+    arcBand(25 / PSI_MAX, 1.0, 0.878, 0.905, RED);
     arcBand(-0.0035, 1.0035, 0.850, 0.862, INK);
-    for (let p = 0; p <= PSI_MAX; p += 5) {
-      const f = p / PSI_MAX;
-      if (p % 50 === 0) tick(f, 0.715, 0.862, 0.021, INK);
-      else if (p % 10 === 0) tick(f, 0.770, 0.862, 0.0115, INK);
+    for (let k = 0; k <= PSI_MAX * 2; k++) {
+      const f = k / (PSI_MAX * 2);
+      if (k % 10 === 0) tick(f, 0.715, 0.862, 0.021, INK);
+      else if (k % 2 === 0) tick(f, 0.770, 0.862, 0.0115, INK);
       else tick(f, 0.805, 0.862, 0.0075, INK);
     }
-    for (let p = 0; p <= PSI_MAX; p += 50) {
+    for (let p = 0; p <= PSI_MAX; p += 5) {
       const a = ang(p / PSI_MAX);
-      text(ctx, String(p), Math.sin(a) * 0.585 * R, -Math.cos(a) * 0.585 * R, 0.168 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
+      text(ctx, String(p), Math.sin(a) * 0.600 * R, -Math.cos(a) * 0.600 * R, 0.168 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
     }
 
-    // Inner bar scale in red at its true conversion (1 bar = 14.5038 psi), 0 to 20 bar.
+    // Inner bar scale in red at its true conversion (1 bar = 14.5038 psi), 0 to 2 bar.
     const barFrac = function (b) { return b * 14.5038 / PSI_MAX; };
-    arcBand(-0.003, barFrac(20) + 0.003, 0.418, 0.426, RED);
-    for (let b = 0; b <= 20; b += 0.5) {
-      const f = barFrac(b);
-      if (b % 2 === 0) tick(f, 0.365, 0.426, 0.012, RED);
-      else if (b % 1 === 0) tick(f, 0.385, 0.426, 0.008, RED);
+    arcBand(-0.003, barFrac(2) + 0.003, 0.418, 0.426, RED);
+    for (let k = 0; k <= 40; k++) {
+      const f = barFrac(k / 20);
+      if (k % 10 === 0) tick(f, 0.365, 0.426, 0.012, RED);
+      else if (k % 2 === 0) tick(f, 0.385, 0.426, 0.008, RED);
       else tick(f, 0.400, 0.426, 0.0055, RED);
     }
-    for (let b = 0; b <= 20; b += 4) {
+    for (const b of [0, 0.5, 1, 1.5, 2]) {
       const a = ang(barFrac(b));
-      text(ctx, String(b), Math.sin(a) * 0.292 * R, -Math.cos(a) * 0.292 * R, 0.082 * R, { family: COND, weight: 700, color: RED, align: "center", baseline: "middle" });
+      text(ctx, String(b), Math.sin(a) * 0.292 * R, -Math.cos(a) * 0.292 * R, 0.074 * R, { family: COND, weight: 700, color: RED, align: "center", baseline: "middle" });
     }
 
     // Maker's mark: a vane emblem and wordmark above the hub.
@@ -333,26 +334,43 @@
     // Unit legends and fine print below the hub.
     text(ctx, "psi", 0, 0.268 * R, 0.118 * R, { weight: 700, color: INK, align: "center" });
     text(ctx, "bar", 0, 0.352 * R, 0.066 * R, { weight: 700, color: RED, align: "center" });
-    text(ctx, "82 °C DYNO LOOP", 0, 0.520 * R, 0.047 * R, { family: COND, weight: 700, color: INK, align: "center", track: 0.004 * R });
-    text(ctx, "CL 1.6   ·   316 SS TUBE & SOCKET", 0, 0.585 * R, 0.031 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.003 * R });
-    text(ctx, "S/N 82-104417", 0, 0.640 * R, 0.031 * R, { family: MONO, weight: 400, color: INK, align: "center" });
+    text(ctx, "82 °C DYNO LOOP", 0, 0.470 * R, 0.047 * R, { family: COND, weight: 700, color: INK, align: "center", track: 0.004 * R });
+    text(ctx, "CL 1.6   ·   316 SS TUBE & SOCKET", 0, 0.525 * R, 0.031 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.003 * R });
+    text(ctx, "S/N 82-104417", 0, 0.572 * R, 0.031 * R, { family: MONO, weight: 400, color: INK, align: "center" });
+    text(ctx, "MODEL 450-LM   1/4 NPT LM", 0, 0.615 * R, 0.024 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.003 * R });
+    text(ctx, "ASME B40.100 GRADE A", 0, 0.652 * R, 0.022 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.003 * R });
     // Accuracy-class symbol: a circled figure, as printed on industrial gauges.
     ctx.strokeStyle = INK;
     ctx.lineWidth = 0.0045 * R;
     ctx.beginPath();
-    ctx.arc(-0.300 * R, 0.630 * R, 0.030 * R, 0, Math.PI * 2);
+    ctx.arc(-0.300 * R, 0.560 * R, 0.030 * R, 0, Math.PI * 2);
     ctx.stroke();
-    text(ctx, "1.6", -0.300 * R, 0.631 * R, 0.030 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
+    text(ctx, "1.6", -0.300 * R, 0.561 * R, 0.030 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
     // Diaphragm-safe triangle mark on the other side.
     ctx.beginPath();
-    ctx.moveTo(0.300 * R, 0.600 * R);
-    ctx.lineTo(0.332 * R, 0.656 * R);
-    ctx.lineTo(0.268 * R, 0.656 * R);
+    ctx.moveTo(0.300 * R, 0.530 * R);
+    ctx.lineTo(0.332 * R, 0.586 * R);
+    ctx.lineTo(0.268 * R, 0.586 * R);
     ctx.closePath();
     ctx.stroke();
-    text(ctx, "S", 0.300 * R, 0.640 * R, 0.030 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
+    text(ctx, "S", 0.300 * R, 0.570 * R, 0.030 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
 
     arcText(ctx, "TORVANE INSTRUMENT CO.  ·  DETROIT, MICH.  ·  MADE IN U.S.A.", 0, 0, 0.770 * R, Math.PI, 0.027 * R, { family: COND, weight: 400, color: INK, inside: true, track: 0.0035 * R });
+
+    // Years on a shop bench: the paper face yellows toward the rim, and fine dust settles in the lower half.
+    const age = ctx.createRadialGradient(0, 0, 0.55 * R, 0, 0, 1.0 * R);
+    age.addColorStop(0, "rgba(150, 120, 60, 0)");
+    age.addColorStop(1, "rgba(150, 120, 60, 0.16)");
+    ctx.fillStyle = age;
+    ctx.fillRect(-R, -R, W, W);
+    const rr = rng(450);
+    for (let i = 0; i < 1400; i++) {
+      const t = rr() * Math.PI * 2, d = Math.sqrt(rr()) * 0.95 * R;
+      const x = Math.cos(t) * d, y = Math.sin(t) * d;
+      if (y < -0.1 * R && rr() < 0.7) continue;
+      ctx.fillStyle = `rgba(95, 85, 70, ${0.10 + rr() * 0.22})`;
+      ctx.fillRect(x, y, 0.002 * R + rr() * 0.004 * R, 0.002 * R + rr() * 0.004 * R);
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 

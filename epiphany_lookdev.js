@@ -1805,7 +1805,8 @@
         uFallbackDist: { value: 2.0 },
         uSeedDiopter: { value: 0.5 },
         uReset: { value: 1.0 },
-        uBlend: { value: 1.0 }
+        uBlend: { value: 1.0 },
+        uFocusUv: { value: new THREE.Vector2(0.5, 0.5) }
       },
       vertexShader: FULLSCREEN_VERTEX,
       fragmentShader: [
@@ -1818,18 +1819,19 @@
         "uniform float uSeedDiopter;",
         "uniform float uReset;",
         "uniform float uBlend;",
+        "uniform vec2 uFocusUv;",
         "varying vec2 vUv;",
         "float linZ(vec2 uv) {",
         "  float zNdc = texture2D(tDepth, uv).r * 2.0 - 1.0;",
         "  return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear));",
         "}",
         "void main() {",
-        "  vec2 c = vec2(0.5);",
+        "  vec2 c = uFocusUv;",
         "  vec2 o = uTexelSize * 3.0;",
         "  float z = min(min(linZ(c), linZ(c + vec2(o.x, 0.0))), min(linZ(c - vec2(o.x, 0.0)), min(linZ(c + vec2(0.0, o.y)), linZ(c - vec2(0.0, o.y)))));",
         "  if (z > uCameraFar * 0.98) z = uFallbackDist;",
         "  float target = 1.0 / clamp(z, 0.28, 65.0);",
-        "  float prev = uReset > 0.5 ? uSeedDiopter : texture2D(tPrev, c).r;",
+        "  float prev = uReset > 0.5 ? uSeedDiopter : texture2D(tPrev, vec2(0.5)).r;",
         "  gl_FragColor = vec4(mix(prev, target, uBlend), 0.0, 0.0, 1.0);",
         "}"
       ].join("\n")
@@ -2227,6 +2229,7 @@
     let autoFocusOn = false;
     let autoFocusReset = true;
     let focusTargets = null;
+    let autoFocusU = 0.5, autoFocusV = 0.5, autoFocusTau = 0.07;
     let focusPass = null;
     if (depthTexture) {
       const focusRtOpts = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat, type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false };
@@ -2622,9 +2625,10 @@
       u.uFallbackDist.value = targetFocusDist;
       u.uSeedDiopter.value = 1.0 / Math.max(0.28, currentFocusDist);
       u.uReset.value = autoFocusReset ? 1.0 : 0.0;
-      // Time constant 0.07 s: about 95% of a focus change lands within 0.2 s
+      u.uFocusUv.value.set(autoFocusU, autoFocusV);
+      // Default time constant 0.07 s: about 95% of a focus change lands within 0.2 s
       const stepDt = typeof dt === "number" && dt > 0 ? Math.min(dt, 0.1) : 0.016;
-      u.uBlend.value = 1.0 - Math.exp(-stepDt / 0.07);
+      u.uBlend.value = 1.0 - Math.exp(-stepDt / autoFocusTau);
       u.tPrev.value = focusTargets[0].texture;
       const prevTarget = renderer.getRenderTarget();
       focusPass.render(renderer, focusTargets[1], null);
@@ -2638,8 +2642,13 @@
 
     // Gameplay cameras turn this on: focus follows the surface under the crosshair, and setFocus then only sets
     // the aperture plus the distance used when the crosshair points at the sky
-    function setAutoFocus(enabled) {
+    // point: the screen spot to focus on, in UV (0..1, origin bottom left), default the center; tau: smoothing
+    // time constant in seconds, default 0.07
+    function setAutoFocus(enabled, point, tau) {
       autoFocusOn = !!enabled;
+      autoFocusU = point ? clamp(point.x, 0.0, 1.0) : 0.5;
+      autoFocusV = point ? clamp(point.y, 0.0, 1.0) : 0.5;
+      autoFocusTau = typeof tau === "number" && tau > 0 ? tau : 0.07;
     }
 
     function updateAutoFocus(dt, nextTargetDist) {
