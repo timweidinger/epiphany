@@ -22,7 +22,7 @@ const GAME_NODES = [
   "prop_car", "prop_house_door", "prop_lamp", "workbench", "assembly_mat",
 ];
 const VALVE_PARTS = Array.from({ length: 20 }, (_, i) => `part_${String(i + 1).padStart(2, "0")}`);
-const WORLD_GLBS = { shell: "garage_shell" };
+const WORLD_GLBS = { shell: "garage_shell", car: "garage_car" };
 
 test("every node the game looks up exists in garage.glb or in the world GLB that replaces it", () => {
   const garage = glb("garage.glb");
