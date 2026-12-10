@@ -46,52 +46,52 @@ POSES = {
                 "thumb": {"abd": 12, "opp": 6, "roll": 12, "mcp": 10, "ip": 12}},
     # Power grip on a 26 mm handle (torque wrench, nut driver, hacksaw grip, UV flashlight, jug handle). The handle
     # runs diagonally from the index base to the heel of the hand; the thumb wraps over it.
-    "handle": {"fingers": {"index": (40, 57, 51), "middle": (42, 122, 47), "ring": (54, 105, 51), "pinky": (77, 90, 74)},
+    "handle": {"fingers": {"index": (40, 53, 47), "middle": (70, 53, 40), "ring": (53, 105, 58), "pinky": (79, 90, 75)},
         "spread": {"index": 2, "ring": 3, "pinky": 6}, "cup": 10,
         "thumb": {"abd": 23, "opp": 59, "roll": 0, "mcp": 7, "ip": 22},
-        "socket": {"at": (0.03329, -0.012, 0.0), "axis": (0.0, 0.34, 0.94)}, "radius": 0.013},
+        "socket": {"at": (0.03449, -0.012, 0), "axis": (0, 0.34, 0.94)}, "radius": 0.013},
     # Power grip on a 22 mm handle (coolant jug handle, 10 mm ratchet).
-    "handle_small": {"fingers": {"index": (43, 58, 51), "middle": (48, 122, 51), "ring": (59, 105, 61), "pinky": (82, 91, 75)},
+    "handle_small": {"fingers": {"index": (42, 55, 51), "middle": (65, 62, 42), "ring": (56, 105, 62), "pinky": (86, 92, 68)},
         "spread": {"index": 2, "ring": 3, "pinky": 6}, "cup": 10,
-        "thumb": {"abd": 23, "opp": 49, "roll": 0, "mcp": 7, "ip": 30},
-        "socket": {"at": (0.03148, -0.012, 0.0), "axis": (0.0, 0.34, 0.94)}, "radius": 0.011},
+        "thumb": {"abd": 23, "opp": 47, "roll": 0, "mcp": 7, "ip": 30},
+        "socket": {"at": (0.03252, -0.012, 0), "axis": (0, 0.34, 0.94)}, "radius": 0.011},
     # Wrap on the 66 mm ThermoLock housing (also the 60 mm stock valve), thumb on the far side.
-    "cylinder": {"fingers": {"index": (13, 45, 30), "middle": (35, 41, 24), "ring": (26, 55, 17), "pinky": (46, 56, 33)},
+    "cylinder": {"fingers": {"index": (6, 52, 30), "middle": (37, 34, 32), "ring": (27, 56, 17), "pinky": (54, 66, 33)},
         "spread": {"index": 3, "ring": 3, "pinky": 7}, "cup": 8,
-        "thumb": {"abd": 54, "opp": 15, "roll": 0, "mcp": 10, "ip": 1},
-        "socket": {"at": (0.0528, 0.005, 0.0), "axis": (0.0, 0.15, 0.99)}, "radius": 0.033},
+        "thumb": {"abd": 50, "opp": -1, "roll": 0, "mcp": 10, "ip": -9},
+        "socket": {"at": (0.05472, 0.005, 0), "axis": (0, 0.15, 0.99)}, "radius": 0.033},
     # Wrap on a 48 mm body (UV dye bottle).
-    "bottle": {"fingers": {"index": (16, 51, 30), "middle": (36, 52, 24), "ring": (40, 40, 16), "pinky": (18, 94, 33)},
+    "bottle": {"fingers": {"index": (18, 45, 27), "middle": (39, 47, 24), "ring": (38, 43, 15), "pinky": (21, 87, 41)},
         "spread": {"index": 3, "ring": 3, "pinky": 7}, "cup": 8,
-        "thumb": {"abd": 43, "opp": 6, "roll": 0, "mcp": 10, "ip": 21},
-        "socket": {"at": (0.04357, 0.005, 0.0), "axis": (0.0, 0.15, 0.99)}, "radius": 0.024},
+        "thumb": {"abd": 43, "opp": 3, "roll": 0, "mcp": 18, "ip": -1},
+        "socket": {"at": (0.04556, 0.005, 0), "axis": (0, 0.15, 0.99)}, "radius": 0.024},
     # Thumb and index pads on the head of a small part (M6 bolt, pin, fitting), palm down; the part
     # points out of the palm, the way a screw is started.
-    "pinch": {"fingers": {"index": (88, 62, 20), "middle": (55, 70, 30), "ring": (65, 80, 38), "pinky": (72, 82, 38)},
+    "pinch": {"fingers": {"index": (89, 64, 21), "middle": (55, 70, 30), "ring": (65, 80, 38), "pinky": (72, 82, 38)},
         "spread": {"index": 2, "ring": 3, "pinky": 7}, "cup": 6,
         "thumb": {"abd": 45, "opp": 42, "roll": 0, "mcp": 10, "ip": 15},
-        "socket": {"at": (0.055, -0.0264, 0.00672), "axis": (1.0, 0.0, 0.0)}, "radius": 0.005},
+        "socket": {"at": (0.05578, -0.03139, 0.01257), "axis": (1, 0, 0)}, "radius": 0.005},
     # Tripod on a 7 mm pencil: thumb, index and the side of the middle finger.
-    "pen": {"fingers": {"index": (31, 43, 36), "middle": (55, 38, 28), "ring": (68, 80, 38), "pinky": (75, 82, 38)},
+    "pen": {"fingers": {"index": (24, 43, 39), "middle": (55, 54, 26), "ring": (68, 80, 38), "pinky": (75, 82, 38)},
         "spread": {"index": 0, "ring": 3, "pinky": 7}, "cup": 8,
         "thumb": {"abd": 15, "opp": 35, "roll": 0, "mcp": 20, "ip": -11},
-        "socket": {"at": (0.05292, 0.00672, 0.01553), "axis": (-0.3, -0.7, 0.65)}, "radius": 0.0035},
+        "socket": {"at": (0.04722, 0.01062, 0.01449), "axis": (-0.3, -0.7, 0.65)}, "radius": 0.0035},
     # Wide wrap on a 100 mm can (the coffee can), thumb and fingers spread on its sides.
-    "can": {"fingers": {"index": (5, 50, 17), "middle": (28, 36, 22), "ring": (19, 49, 22), "pinky": (22, 92, 34)},
+    "can": {"fingers": {"index": (5, 42, 31), "middle": (27, 38, 18), "ring": (26, 41, 11), "pinky": (22, 88, 38)},
         "spread": {"index": 3, "ring": 3, "pinky": 7}, "cup": 8,
-        "thumb": {"abd": 70, "opp": 15, "roll": 0, "mcp": 2, "ip": -8},
-        "socket": {"at": (0.07041, 0.005, 0.0), "axis": (0.0, 0.15, 0.99)}, "radius": 0.05},
+        "thumb": {"abd": 69, "opp": 15, "roll": 0, "mcp": 2, "ip": 1},
+        "socket": {"at": (0.07185, 0.005, 0), "axis": (0, 0.15, 0.99)}, "radius": 0.05},
     # Lower outer corner of an open book or a board: fingers behind it, thumb on the face. Socket +X runs
     # along the held edge, +Z through the board.
-    "book": {"fingers": {"index": (4, 24, 5), "middle": (12, 22, 4), "ring": (13, 23, 9), "pinky": (9, 24, 6)},
+    "book": {"fingers": {"index": (4, 22, 4), "middle": (12, 20, -2), "ring": (13, 22, 6), "pinky": (10, 23, 6)},
         "spread": {"index": 6, "ring": 4, "pinky": 9}, "cup": 0,
-        "thumb": {"abd": 43, "opp": 25, "roll": 0, "mcp": 19, "ip": 39},
-        "socket": {"at": (0.03508, -0.035, 0.0), "axis": (0.0, 0.0, 1.0)}},
+        "thumb": {"abd": 42, "opp": 25, "roll": 0, "mcp": 23, "ip": 28},
+        "socket": {"at": (0.03551, -0.035, 0), "axis": (0, 0, 1)}},
     # Open palm and finger pads on a surface.
-    "flat": {"fingers": {"index": (12, 6, 10), "middle": (12, 22, 8), "ring": (14, 26, 6), "pinky": (14, 14, 3)},
+    "flat": {"fingers": {"index": (12, 6, 16), "middle": (12, 22, 10), "ring": (14, 27, 20), "pinky": (14, 25, 5)},
         "spread": {"index": 8, "ring": 5, "pinky": 12}, "cup": 0,
-        "thumb": {"abd": -23, "opp": -5, "roll": 0, "mcp": -11, "ip": 2},
-        "socket": {"at": (0.02958, -0.03, 0.0), "axis": (0.0, 0.0, 1.0)}},
+        "thumb": {"abd": -23, "opp": -5, "roll": 0, "mcp": -11, "ip": -5},
+        "socket": {"at": (0.03302, -0.03, 0), "axis": (0, 0, 1)}},
 }
 # Two-handed holds during assembly: one hand holds the housing, the other fits the part.
 COMBOS = {"two_hand": {"l": "cylinder", "r": "pinch"}, "manual_open": {"l": "book", "r": "book"},

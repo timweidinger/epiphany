@@ -147,6 +147,8 @@ def cost(pose, dist, contacts, seed):
         c += 60 * max(0.0, d - 0.0012) * 1000 + 300 * max(0.0, -d - 0.0002) * 1000
     dall = float(dist(P[ALLHAND]).min())
     rep["all"] = dall
+    if dall < -0.0002:  # name the deepest region, for the report
+        rep["deepest"] = min((k for k in REG if k != "other"), key=lambda k: region_min(P, dist, k))
     c += 300 * max(0.0, -dall - 0.0002) * 1000
     # joint limits and the tendon coupling of the end joint to the middle joint
     for name in F.FINGERS:
@@ -160,6 +162,20 @@ def cost(pose, dist, contacts, seed):
         c += 0.02 * sum(abs(a - b) for a, b in zip(pose["fingers"][name], seed["fingers"][name]))
     c += 0.02 * sum(abs(pose["thumb"].get(k, 0) - seed["thumb"].get(k, 0)) for k in ("abd", "opp", "mcp", "ip"))
     return c, rep
+
+
+# Hard joint limits in degrees (MCP, PIP, DIP): the start pose is clamped into them and no move may leave them, so a
+# gap can never be closed by bending a joint past what a real finger does.
+LIMITS = ((-5, 90), (-2, 105), (-5, 75))
+
+
+def clamp_limits(pose):
+    for name in F.FINGERS:
+        pose["fingers"][name] = [min(max(a, lo), hi) for a, (lo, hi) in zip(pose["fingers"][name], LIMITS)]
+
+
+def within_limits(pose):
+    return all(lo <= a <= hi for name in F.FINGERS for a, (lo, hi) in zip(pose["fingers"][name], LIMITS))
 
 
 def descend(pose, params, dist, contacts, seed):
@@ -180,6 +196,8 @@ def descend(pose, params, dist, contacts, seed):
                             lst = list(cand["fingers"][path[1]]); lst[path[2]] += k; cand["fingers"][path[1]] = lst
                         else:
                             cand["thumb"][path[1]] = cand["thumb"].get(path[1], 0) + k
+                    if not within_limits(cand):
+                        continue
                     cc, rr = cost(cand, dist, contacts, seed)
                     if cc < best - 1e-6:
                         best, rep, pose, improved = cc, rr, cand, True
@@ -189,7 +207,8 @@ def descend(pose, params, dist, contacts, seed):
 
 
 SPEC = {
-    "handle": {"shape": "cyl", "r": 0.013, "len": 0.11, "contacts_f": (1, 2, 3), "thumb": ("finger1_3",), "palm": True},
+    "handle": {"shape": "cyl", "r": 0.013, "len": 0.11, "contacts_f": (1, 2, 3), "thumb": ("finger1_3",), "palm": True,
+               "grid": ("middle",)},
     "handle_small": {"shape": "cyl", "r": 0.011, "len": 0.11, "contacts_f": (1, 2, 3), "thumb": ("finger1_3",), "palm": True,
                      "seed": "handle"},
     "cylinder": {"shape": "cyl", "r": 0.033, "len": 0.074, "overhang": ("finger5_2", "finger5_3"), "contacts_f": (1, 2, 3), "thumb": ("finger1_2", "finger1_3"), "palm": True},
@@ -210,6 +229,37 @@ SPEC = {
 results = {}
 _check_fast_skinning()
 import time
+
+
+def contact_regions(sp):
+    if "contacts" in sp:
+        return list(sp["contacts"])
+    return ([f"finger{f}_{s}" for f in (2, 3, 4, 5) for s in sp["contacts_f"]] + list(sp["thumb"])
+            + (["palm"] if sp.get("palm") else []))
+
+
+# Check mode (env FIT_CHECK=1): measure the shipped poses of tools/blender/fp_hand_poses.py exactly as stored, with the
+# part placed from the pose's own socket, and change nothing. Prints CHECK_MM <grip> {region: mm from the part}.
+if os.environ.get("FIT_CHECK"):
+    for grip in GRIPS:
+        sp, pose = SPEC[grip], F.POSES[grip]
+        OVERHANG = sp.get("overhang", ())
+        at, axis = pose["socket"]["at"], pose["socket"]["axis"]
+        if sp["shape"] == "cyl":
+            shape = {"kind": "cyl", "c": hf(at), "a": hd(axis), "r": pose.get("radius", sp["r"]), "len": sp["len"]}
+        elif sp["shape"] == "slab":
+            shape = {"kind": "slab", "c": hf(at), "n": N, "e": AL, "t": sp["t"]}
+        else:
+            shape = {"kind": "plane", "c": hf(at), "n": -N}
+        h.apply(pose)
+        P = evaluate()
+        dist = make_shape(shape)
+        rep = {k: round(region_min(P, dist, k) * 1000, 1) for k in contact_regions(sp)}
+        allr = {k: region_min(P, dist, k) for k in REG if k != "other"}
+        worst = min(allr, key=allr.get)
+        rep["all"], rep["deepest"] = round(allr[worst] * 1000, 1), worst
+        print("CHECK_MM", grip, json.dumps(rep))
+    sys.exit(0)
 for grip in GRIPS:
     t_grip = time.time()
     sp = SPEC[grip]
@@ -217,6 +267,7 @@ for grip in GRIPS:
     seed = copy.deepcopy(sp["seed_inline"]) if "seed_inline" in sp else copy.deepcopy(F.POSES[sp.get("seed", grip)])
     seed.setdefault("thumb", {})
     pose = copy.deepcopy(seed)
+    clamp_limits(pose)
     if sp.get("axis"):
         seed.setdefault("socket", {})["axis"] = list(sp["axis"])
     sock = dict(seed.get("socket", {}))
@@ -248,10 +299,11 @@ for grip in GRIPS:
         shape = slab_at(off)
         sock = {"at": [round(off + sp["t"] / 2, 5), sp["edge_along"], 0.0], "axis": [0.0, 0.0, 1.0]}
     else:
-        # board under the palm: palm plane offset so the palm touches it
+        # board under the palm: plane offset so the palm touches it. The thumb's fleshy base (finger1_1) is part of
+        # the palm surface here, and on a flat board it touches first.
         n = -N
         P = evaluate()
-        dpal = (P[REG["palm"]] - MID) @ N
+        dpal = (P[np.concatenate([REG["palm"], REG["finger1_1"]])] - MID) @ N
         c = MID + N * (float(dpal.max()) + 0.0005)
         shape = {"kind": "plane", "c": c, "n": n}
         sock = {"at": [round(float(dpal.max()) + 0.0005, 5), -0.03, 0.0], "axis": [0.0, 0.0, 1.0]}
@@ -262,6 +314,19 @@ for grip in GRIPS:
         contacts = [f"finger{f}_{s}" for f in (2, 3, 4, 5) for s in sp["contacts_f"]] + list(sp["thumb"]) + (["palm"] if sp.get("palm") else [])
     params = [("fingers", n_, i) for n_ in F.FINGERS for i in range(3)] + [("thumb", k, 0) for k in ("abd", "opp", "mcp", "ip")]
     before = cost(pose, dist, contacts, seed)[1]
+    # Coarse grid over a finger's three joints first, for fingers where descent stalls between a bowed and a closed wrap.
+    for name in sp.get("grid", ()):
+        best_g = None
+        for m in range(0, 91, 10):
+            for pp in range(0, 106, 15):
+                for d in sorted({int(0.4 * pp), int(0.7 * pp)}):
+                    cand = copy.deepcopy(pose)
+                    cand["fingers"][name] = [m, pp, d]
+                    cc = cost(cand, dist, contacts, seed)[0]
+                    if best_g is None or cc < best_g[0]:
+                        best_g = (cc, [m, pp, d])
+        pose["fingers"][name] = best_g[1]
+        print("FIT_GRID", grip, name, best_g[1], round(best_g[0], 1))
     pose, best, rep = descend(pose, params, dist, contacts, seed)
     if sp.get("pads"):
         for _ in range(2):
@@ -278,7 +343,7 @@ for grip in GRIPS:
     if "radius" in seed or sp["shape"] == "cyl":
         pose["radius"] = sp.get("r")
     results[grip] = pose
-    fmt = lambda r: {k: round(v * 1000, 1) for k, v in r.items()}
+    fmt = lambda r: {k: (round(v * 1000, 1) if isinstance(v, float) else v) for k, v in r.items()}
     print("FIT", grip, "cost", round(best, 2), "seconds", round(time.time() - t_grip, 1))
     print("FIT_BEFORE_MM", grip, json.dumps(fmt(before)))
     print("FIT_AFTER_MM", grip, json.dumps(fmt(rep)))
