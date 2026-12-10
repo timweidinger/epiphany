@@ -9,7 +9,7 @@
 
   // 50/50 glycol and water: IOR about 1.38. Dyed green coolant is clear enough to see through a 5 cm
   // column, which reads vivid green and darkens toward its edges; a thin film reads nearly clear.
-  const COOLANT = Object.freeze({ ior: 1.38, attenuationColor: 0x2fc95a, attenuationDistance: 0.08, roughness: 0.03 });
+  const COOLANT = Object.freeze({ ior: 1.38, attenuationColor: 0x74cf3a, attenuationDistance: 0.14, roughness: 0.03 });
 
   // A transmissive liquid. thickness is the typical path through it in meters (a column's diameter, a
   // drop's height, a puddle's depth).

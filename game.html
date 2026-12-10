@@ -289,6 +289,7 @@ body.fpLookFree #interactPrompt {
   line-height: 1.4;
   color: #f4efe4;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
 }
 #subtitleBar .subSpeaker {
   display: block;
@@ -1733,6 +1734,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 <script src="story_beats.js"></script>
 <script src="world_state.js"></script>
 <script src="fp_controls.js"></script>
+<script src="fp_hands.js"></script>
 <script src="save_state.js"></script>
 <script src="globe_map_3d.js"></script>
 <script src="oem_ui.js"></script>
@@ -1742,6 +1744,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 <script src="depot_lot_3d.js"></script>
 <script src="pitch_room_3d.js"></script>
 <script src="audio_spatial.js"></script>
+<script src="assembly_verbs.js"></script>
 <script src="epiphany_hud.js"></script>
 <script src="garage_world.js"></script>
 
@@ -3175,7 +3178,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   const eurekaLight = new THREE.PointLight(0x1a8832, 0.0, 1.8, 2.0);
   eurekaLight.position.set(-0.76, 1.24, -2.22);
   scene.add(eurekaLight);
-  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
+  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ THREE: THREE, lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
   const dynoReflections = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.createDynoReflections({ THREE: THREE, renderer: renderer, scene: scene }) : null;
   // Re-render the dyno's reflections once the room is complete and after each lighting change (never per frame).
   function scheduleDynoReflections() {
@@ -3247,6 +3250,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   fxWindowBeam.position.set(-3.34, 1.72, 0.45);
   fxWindowBeam.rotation.set(-0.18, 0.0, 1.12);
   scene.add(fxWindowBeam);
+  if (garageLighting) garageLighting.setWindowBeam(fxWindowBeam);
 
   // 3. Morning Garage-Door Upper Glass Panes Horizontal Golden Sunbeams (towards ringing wall telephone!)
   const fxDoorBeamMat = createVolumetricBeamMat(0xffc060, 0.0);
@@ -3330,9 +3334,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
   // Second-order damped spring-mass Bourdon gauge needle dynamics (omega=14.5 rad/s, zeta=0.42 underdamped!)
   const dynoNeedlePhysics = {
-    angle: 2.08,   // ~20 PSI ambient idle on 0-350 PSI dial (+2.356 rad = 0 PSI, -2.356 rad = 350 PSI)
+    angle: 2.3562, // 0 psi at rest on the 0 to 30 psi dial (+2.3562 rad = 0 psi, -2.3562 rad = 30 psi)
     vel: 0.0,
-    target: 2.08,
+    target: 2.3562,
     omega: 14.5,
     zeta: 0.42,
     lastTempC: 22.0,
@@ -4062,6 +4066,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
   // Installed local target transforms inside the Vise Assembly Datum
   const ASSEMBLY_CENTER = new THREE.Vector3(0.0, 1.015, -2.06);
+  const _benchFocusP = new THREE.Vector3();
+  let benchFocusUv = null;
   const assemblyRoot = new THREE.Group();
   assemblyRoot.position.copy(ASSEMBLY_CENTER);
   partsLayer.add(assemblyRoot);
@@ -4161,6 +4167,304 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   });
   torqueWrench.visible = false;
   assemblyRoot.add(torqueWrench);
+
+  // ===================== Hands-on assembly: vise, tray labels, housing cutaway, verbs =====================
+  // Off unless localStorage.epiphany_dev_handson is "1", until every part and the torque wrench work by hand.
+  const HANDS_ON = (function () { try { return localStorage.getItem("epiphany_dev_handson") === "1"; } catch (_) { return false; } })();
+  // The housing stands on its foot (local y = -0.0522, x -0.034..0.052, z +/-0.028) in a small soft-jaw vise.
+  // The vise base lifts the whole assembly by its thickness.
+  const VISE_BASE = HANDS_ON ? 0.010 : 0;
+  const VISE_FOOT_HALF = 0.028;
+  const VISE_OPEN = 0.008; // m the moving jaw stands off the foot when fully open
+  const VISE_TURNS = 2;    // handle turns from open to clamped
+  const VISE_SCREW_Y = -0.046;
+  const VISE_X = 0.009;
+  const assemblyVise = new THREE.Group();
+  assemblyVise.name = "assembly_vise";
+  const viseIron = new THREE.MeshStandardMaterial({ color: 0x2f3a44, metalness: 0.55, roughness: 0.48 });
+  // Turned and lightly oiled steel: rough enough that the bench lamp does not blow it out to a white streak.
+  const viseSteel = new THREE.MeshStandardMaterial({ color: 0x8e979f, metalness: 0.85, roughness: 0.42 });
+  const viseJaws = [];
+  (function buildVise() {
+    const box = function (w, h, d, mat, x, y, z, parent) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      (parent || assemblyVise).add(m);
+      return m;
+    };
+    const baseTop = -0.0522;
+    box(0.13, VISE_BASE, 0.15, viseIron, -0.006, baseTop - VISE_BASE / 2, 0.012);
+    // Fixed jaw at -Z with a soft aluminum face; moving jaw at +Z on the screw.
+    box(0.074, 0.013, 0.016, viseIron, VISE_X, baseTop + 0.0065, -VISE_FOOT_HALF - 0.010);
+    box(0.072, 0.012, 0.002, MAT.alumDark, VISE_X, baseTop + 0.006, -VISE_FOOT_HALF - 0.001);
+    const moving = new THREE.Group();
+    box(0.074, 0.013, 0.016, viseIron, 0, 0, 0.009, moving);
+    box(0.072, 0.012, 0.002, MAT.alumDark, 0, -0.0005, 0.001, moving);
+    moving.position.set(VISE_X, baseTop + 0.0065, VISE_FOOT_HALF + VISE_OPEN);
+    assemblyVise.add(moving);
+    viseJaws.push(moving);
+    box(0.034, 0.016, 0.012, viseIron, VISE_X, baseTop + 0.008, 0.082);
+    const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.1, 16), viseSteel);
+    screw.rotation.x = Math.PI / 2;
+    screw.position.set(VISE_X, VISE_SCREW_Y, 0.085);
+    screw.castShadow = true;
+    assemblyVise.add(screw);
+    viseJaws.push(screw);
+    const handle = new THREE.Group();
+    handle.name = "assembly_vise_handle";
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.074, 12), viseSteel);
+    bar.rotation.z = Math.PI / 2;
+    bar.castShadow = true;
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.012, 16), viseSteel);
+    hub.rotation.x = Math.PI / 2;
+    handle.add(bar, hub);
+    [-1, 1].forEach(function (sx) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 14, 10), MAT.epdm);
+      ball.position.x = sx * 0.037;
+      ball.castShadow = true;
+      handle.add(ball);
+    });
+    handle.position.set(VISE_X, VISE_SCREW_Y, 0.135);
+    assemblyVise.add(handle);
+    viseJaws.push(handle);
+  })();
+  assemblyVise.visible = HANDS_ON;
+  assemblyRoot.add(assemblyVise);
+  const asmViseHandle = viseJaws[2];
+  let viseClamp = 0; // 0 open, 1 clamped on the housing foot
+
+  function setViseClamp(v) {
+    viseClamp = Math.max(0, Math.min(1, v));
+    const open = VISE_OPEN * (1 - viseClamp);
+    viseJaws[0].position.z = VISE_FOOT_HALF + open;
+    viseJaws[1].position.z = 0.085 + open;
+    asmViseHandle.position.z = 0.135 + open;
+    asmViseHandle.rotation.z = viseClamp * VISE_TURNS * Math.PI * 2;
+  }
+
+  // Numbered masking-tape labels on the mat beside each tray part: the kit tray tells the order, not the HUD.
+  const trayLabels = new THREE.Group();
+  trayLabels.name = "assembly_tray_labels";
+  const trayLabelTex = makeCanvasTex(640, 128, function (g, w, h) {
+    for (let i = 0; i < 20; i++) {
+      const cx = (i % 10) * 64, cy = Math.floor(i / 10) * 64;
+      g.fillStyle = "#b9aa82";
+      g.fillRect(cx + 2, cy + 6, 60, 52);
+      g.fillStyle = "rgba(120,96,50,0.22)";
+      g.fillRect(cx + 2, cy + 6, 60, 4);
+      g.fillStyle = "#1b1d22";
+      g.font = "bold 34px 'Comic Sans MS', 'Segoe Print', cursive";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(String(i + 1), cx + 32, cy + 34);
+    }
+  }, 0, 0, true);
+  trayLabelTex.wrapS = trayLabelTex.wrapT = THREE.ClampToEdgeWrapping;
+  const trayLabelMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, roughness: 0.9, metalness: 0 });
+  for (let i = 1; i <= 20; i++) {
+    const geo = new THREE.PlaneGeometry(0.017, 0.0145);
+    const uv = geo.attributes.uv;
+    const u0 = ((i - 1) % 10) / 10, v0 = 1 - (Math.floor((i - 1) / 10) + 1) / 2;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) * 0.1, v0 + uv.getY(k) * 0.5);
+    const lab = new THREE.Mesh(geo, trayLabelMat);
+    lab.rotation.set(-Math.PI / 2, 0, ((i * 37) % 11 - 5) * 0.02);
+    lab.receiveShadow = true;
+    lab.userData.partIdx = 0;
+    trayLabels.add(lab);
+  }
+  trayLabels.visible = HANDS_ON;
+  partsLayer.add(trayLabels);
+
+  // Quarter cutaway of the housing (front and top, toward the bench camera) while internal parts go in.
+  const housingClipPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 0), new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)];
+  const HOUSING_INTERNAL = { 2: 1, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1 };
+  let housingCut = 0;
+  let housingCutHoldS = 0;
+  let housingCutSide = false;
+  const housingCutMats = [];
+  if (HANDS_ON) renderer.localClippingEnabled = true;
+
+  function prepareHousingCutaway(housing) {
+    housingCutMats.length = 0;
+    housing.traverse(function (o) {
+      if (!o.isMesh || !o.material) return;
+      o.material = o.material.clone(); // the dyno and shipping replicas keep the uncut materials
+      o.material.clippingPlanes = housingClipPlanes;
+      o.material.clipIntersection = true;
+      housingCutMats.push(o.material);
+    });
+    housingCutSide = false;
+  }
+
+  function updateHousingCutaway(dt, focus) {
+    const internal = focus && HOUSING_INTERNAL[focus.fitId];
+    if (internal) housingCutHoldS = 1.6;
+    else housingCutHoldS = Math.max(0, housingCutHoldS - dt);
+    const goal = housingCutHoldS > 0 && cameraMode === "workbench" && !state.explodedView ? 1 : 0;
+    housingCut += (goal - housingCut) * (1 - Math.exp(-dt * 5));
+    if (Math.abs(goal - housingCut) < 0.002) housingCut = goal;
+    // Cut back from beyond the housing (no cut) to just below the bore axis.
+    const zc = 0.075 - housingCut * 0.075;
+    const yc = 0.075 - housingCut * 0.079;
+    const wp = assemblyRoot.position;
+    housingClipPlanes[0].constant = wp.z + zc;
+    housingClipPlanes[1].constant = wp.y + yc;
+    const side = housingCut > 0.01;
+    if (side !== housingCutSide) {
+      housingCutSide = side;
+      for (let i = 0; i < housingCutMats.length; i++) housingCutMats[i].side = side ? THREE.DoubleSide : THREE.FrontSide;
+    }
+  }
+
+  // Bench runtime for picking parts up and fitting them by hand (assembly_verbs.js).
+  const handsOnBoxes = [];
+  for (let i = 0; i <= 20; i++) handsOnBoxes.push(new THREE.Box3());
+  const partLocalBoxes = {};
+  const handsOnColliders = [];
+  const handsOnViewport = { w: 1, h: 1 };
+  const VERB_LIB = HANDS_ON ? window.EPIPHANY_VERBS || null : null;
+  let handsOn = null;
+  let handsOnFocusAmt = 0;
+  let handsOnYawBefore = null; // the player's own view angle before the camera turned to a hole; it goes back after
+  const handsOnFocusPoint = new THREE.Vector3();
+  let handsOnPointerId = null;
+  let handsOnLastX = 0;
+  let handsOnLastY = 0;
+
+  function handsOnPartIsTorqued(idx) { return !!SIM.BOM_PARTS[idx - 1].needsTorque; }
+
+  function handsOnBenchLive() {
+    return cameraMode === "workbench" && !state.explodedView && state.phase !== "title";
+  }
+
+  if (VERB_LIB) {
+    handsOn = VERB_LIB.createBench({
+      THREE: THREE,
+      camera: camera,
+      frame: assemblyRoot,
+      carryParent: partsLayer,
+      carryY: 1.01,
+      bounds: { minX: -0.44, maxX: 0.44, minZ: -2.72, maxZ: -2.22 },
+      viewport: function () { handsOnViewport.w = window.innerWidth; handsOnViewport.h = window.innerHeight; return handsOnViewport; },
+      colliders: function () {
+        handsOnColliders.length = 0;
+        handsOnBoxes[0].min.set(-0.07, -0.0622, -0.064);
+        handsOnBoxes[0].max.set(0.06, -0.038, 0.088);
+        handsOnColliders.push(handsOnBoxes[0]);
+        for (let k = 0; k < state.installedParts.length; k++) {
+          const idx = state.installedParts[k];
+          const lb = partLocalBoxes[idx];
+          if (!lb) continue;
+          const off = INSTALLED_OFFSETS[idx];
+          handsOnBoxes[idx].copy(lb).translate(_kinA.set(off[0], off[1], off[2]));
+          handsOnColliders.push(handsOnBoxes[idx]);
+        }
+        return handsOnColliders;
+      },
+      groundY: function (x, z, h) { return TRAY_SLOTS[h.id] ? TRAY_SLOTS[h.id].y : 0.92; },
+      onEvent: onHandsOnEvent
+    });
+    handsOn.registerKnob({
+      id: "vise",
+      object: asmViseHandle,
+      center: function () { return asmViseHandle.getWorldPosition(_kinB); },
+      axis: new THREE.Vector3(0, 0, 1),
+      radius: 0.037,
+      turns: VISE_TURNS,
+      enabled: function () { return handsOnBenchLive() && (state.installedParts.indexOf(1) !== -1 || viseClamp > 0); },
+      onChange: function (v, dv) {
+        const wasClamped = viseClamp >= 0.999;
+        setViseClamp(v);
+        if (!wasClamped && viseClamp >= 0.999 && state.installedParts.indexOf(1) !== -1 && SPATIAL_AUDIO) handFoley("clamp");
+        else if (Math.abs(dv) > 0 && SPATIAL_AUDIO && Math.floor((v - dv) * 12) !== Math.floor(v * 12)) handFoley("tick");
+      }
+    });
+  }
+
+  // Registers every part as something the hand can take, with the hole it goes in. Runs again when the GLB parts
+  // replace the hand-built ones.
+  function registerHandsOnParts() {
+    if (!handsOn) return;
+    for (let i = 1; i <= 20; i++) {
+      const m = partMeshes[i];
+      if (!m) continue;
+      const kin = getPartKinematics(i);
+      const verbDef = VERB_LIB.THERMOLOCK_VERBS[i];
+      m.updateMatrixWorld(true);
+      const q0 = m.quaternion.clone();
+      const p0 = m.position.clone();
+      m.quaternion.identity();
+      m.position.set(0, 0, 0);
+      m.updateMatrixWorld(true);
+      const lb = new THREE.Box3().setFromObject(m);
+      m.quaternion.copy(q0);
+      m.position.copy(p0);
+      m.updateMatrixWorld(true);
+      partLocalBoxes[i] = lb;
+      const size = lb.getSize(new THREE.Vector3());
+      const radius = Math.max(0.006, 0.5 * Math.max(size.x, size.y, size.z) * 0.75);
+      const axis = new THREE.Vector3().fromArray(kin.axis);
+      handsOn.registerHoldable({
+        id: i,
+        object: m,
+        centroid: (partCentroids[i] || lb.getCenter(new THREE.Vector3())).clone(),
+        radius: radius,
+        axisLocal: axis.clone(),
+        fitId: i,
+        canGrab: function (st) {
+          if (!handsOnBenchLive() || handsOnPartIsTorqued(i)) return false;
+          if (state.installedParts.indexOf(i) !== -1) return false; // taking parts back out comes with removal
+          return st === "rest" || st === "fitted";
+        }
+      });
+      const rot = INSTALLED_ROTS[i] || [0, 0, 0];
+      const off = INSTALLED_OFFSETS[i] || [0, 0, 0];
+      handsOn.registerFit({
+        id: i,
+        seatPos: new THREE.Vector3(off[0], off[1], off[2]),
+        seatQuat: new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2])),
+        axis: axis,
+        verb: verbDef.verb,
+        approach: kin.approach,
+        pitch: kin.threadPitch || 0,
+        turns: kin.threadTurns || 0,
+        endSpin: 0,
+        interference: verbDef.interference,
+        symmetric: !!verbDef.symmetric,
+        captureR: i === 1 ? 0.045 : 0.03,
+        enabled: function () {
+          return handsOnBenchLive() && SIM.canInstallPart(state, i) && !handsOnPartIsTorqued(i) && (i === 1 || viseClamp >= 0.999);
+        }
+      });
+      const lab = trayLabels.children[i - 1];
+      lab.position.set(TRAY_SLOTS[i].x + 0.004, 0.9055, TRAY_SLOTS[i].z + Math.max(0.026, Math.max(size.x, size.z) * 0.5 + 0.012));
+    }
+  }
+
+  function handFoley(kind) {
+    if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFoley(window.EPIPHANY_VERBS.HAND_FOLEY[kind], { kind: kind });
+  }
+
+  function onHandsOnEvent(type, d) {
+    const idx = d.id;
+    const sa = SPATIAL_AUDIO;
+    if (type === "grab") {
+      handFoley("pickup");
+    } else if (type === "setdown") {
+      handFoley("setdown");
+    } else if (type === "contact" || type === "align") {
+      handFoley("contact");
+    } else if (type === "tick" || type === "creak" || type === "bind" || type === "blocked") {
+      handFoley(type);
+      if (type === "bind") AudioMgr.playSfx("sfx_ratchet");
+    } else if (type === "seat") {
+      executePartInstall(idx, 0, true);
+    }
+  }
+  registerHandsOnParts();
+  setViseClamp(0);
 
   // Move phoneHalo into root scene so it works with Blender garage.glb too
   const activePhoneHalo = phoneHalo.clone();
@@ -4749,8 +5053,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         if (glbDynoFluid) {
           glbDynoFluid.traverse(function (c) { if (c.isMesh) c.renderOrder = 0; });
         }
-        const dynoObjTmp = root.getObjectByName("prop_dyno_rig");
-        if (dynoObjTmp) {
+        // The pressure gauge is its own node (prop_dyno_gauge); its lens needs the same glass render order
+        [root.getObjectByName("prop_dyno_rig"), root.getObjectByName("prop_dyno_gauge")].forEach(function (dynoObjTmp) {
+          if (!dynoObjTmp) return;
           dynoObjTmp.traverse(function (c) {
             if (c.isMesh && c.material) {
               const ms = Array.isArray(c.material) ? c.material : [c.material];
@@ -4769,7 +5074,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
               }
             }
           });
-        }
+        });
 
         // Re-align lighting, volumetric shafts, dust, phone halo, replicas, and camera presets to exact garage_manifest.json coords
         const gm = ASSET_MANIFEST.garageManifest;
@@ -4828,7 +5133,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         const carObj = root.getObjectByName("prop_car");
         const doorObj = root.getObjectByName("prop_house_door");
         if (wbObj) interactables.push({ id: "workbench", label: "Workbench", mesh: wbObj, also: stationProps("assembly_mat", "bench_tools", "bench_blueprints", "bench_calipers"), live: [partsLayer, assemblyRoot], action: function () { setCameraMode("workbench"); } });
-        if (dynoObj) interactables.push({ id: "dyno", label: "Dyno rig", mesh: dynoObj, also: stationProps("prop_dyno_dial"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
+        if (dynoObj) interactables.push({ id: "dyno", label: "Dyno rig", mesh: dynoObj, also: stationProps("prop_dyno_gauge"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
         if (shipObj) interactables.push({ id: "ship", label: "Shipping box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
         if (phoneObj) interactables.push({ id: "phone", label: "Wall phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
         // The engine-bay prompt counts only crosshair hits inside the open bay (car frame, nose toward -z): not the
@@ -4857,6 +5162,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       loader.load("assets/garage_shell.glb", function (gltf) {
         window.EPIPHANY_GARAGE_WORLD.attach("shell", gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
         glbGarageShellLoaded = true;
+        if (garageLighting) garageLighting.attachShell(gltf.scene);
         scheduleDynoReflections();
       });
     }
@@ -4865,7 +5171,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       loader.load("assets/thermolock82.glb", function (gltf) {
         const spec = ASSET_MANIFEST.thermolockSpec;
         if (spec && spec.assemblyCenterWorld) {
-          ASSEMBLY_CENTER.set(spec.assemblyCenterWorld[0], spec.assemblyCenterWorld[1], spec.assemblyCenterWorld[2]);
+          ASSEMBLY_CENTER.set(spec.assemblyCenterWorld[0], spec.assemblyCenterWorld[1] + VISE_BASE, spec.assemblyCenterWorld[2]);
           assemblyRoot.position.copy(ASSEMBLY_CENTER);
         }
         gltf.scene.traverse(function (child) {
@@ -4878,7 +5184,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
               INSTALLED_ROTS[idx] = pSpec.installedRot || [0, 0, 0];
               EXPLODED_OFFSETS[idx] = pSpec.explodedOffset || [0, 0, 0];
               TRAY_SLOTS[idx] = new THREE.Vector3(pSpec.trayPos[0], pSpec.trayPos[1], pSpec.trayPos[2]);
-              TRAY_ROTS[idx] = pSpec.trayRot || [0, 0, 0];
+              TRAY_ROTS[idx] = (pSpec.trayRot || [0, 0, 0]).slice();
+              if (VERB_LIB && VERB_LIB.TRAY_FLIPPED.indexOf(idx) !== -1) TRAY_ROTS[idx][1] += Math.PI;
             }
             const clone = child.clone();
             clone.traverse(function (o) {
@@ -4898,6 +5205,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
             clone.updateMatrixWorld(true);
             partCentroids[idx] = new THREE.Box3().setFromObject(clone).getCenter(new THREE.Vector3());
             partTemplates[idx] = clone.clone();
+            if (idx === 1 && HANDS_ON) prepareHousingCutaway(clone);
             const old = partMeshes[idx];
             if (old && old.parent) old.parent.remove(old);
             partsLayer.add(clone);
@@ -4905,6 +5213,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
           }
         });
         glbThermolockLoaded = true;
+        if (handsOn) handsOn.reset();
+        registerHandsOnParts();
         buildAssembledReplica(dynoReplicaHolder, 0.56);
         buildAssembledReplica(shipReplicaHolder, 0.92);
         syncPartVisuals();
@@ -5175,6 +5485,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
   // ===================== Exploded 3D CAD Brass Centerlines & Part Inspection =====================
   const CAD_GLB_EXPLODE_SCALE = 0.72;
+  const CAD_GLB_EXPLODE_LIFT = 0.04; // m the exploded valve rises as it opens, so its parts clear the props on the bench
   let explodedAnim = state.explodedView ? 1.0 : 0.0;
   let hoveredPartIdx = null;
   let inspectedPartIdx = null;
@@ -5330,6 +5641,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     const scale = getActiveExplodeScale();
     const clamped = Math.max(0, Math.min(1, factor));
     const eased = clamped <= 0 ? 0 : (clamped >= 1 ? 1 : clamped * clamped * (3 - 2 * clamped));
+    assemblyRoot.position.y = ASSEMBLY_CENTER.y + eased * CAD_GLB_EXPLODE_LIFT;
 
     let seg = 0;
     let maxX = 0.0;
@@ -5454,8 +5766,17 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     renderBenchUI();
   }
 
+  let handsOnInstalledCount = 0;
   function syncPartVisuals() {
     const installedSet = new Set(state.installedParts);
+    if (handsOn && state.installedParts.length < handsOnInstalledCount) {
+      // Reset or an older save: every part goes back to its tray spot.
+      handsOn.reset();
+      setViseClamp(0);
+    }
+    handsOnInstalledCount = state.installedParts.length;
+    if (!installedSet.has(1)) setViseClamp(0);
+    else if (state.installedParts.length > 1) setViseClamp(1);
     if (torqueStagedIdx && (!torqueActive || state.installedParts.length + 1 !== torqueStagedIdx)) {
       // The run was reset or restored under the wrench: the bolt goes back to the tray and the torque step starts over.
       delete partAnims[torqueStagedIdx];
@@ -5467,7 +5788,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       if (!m) continue;
       if (installedSet.has(i)) {
         if (m.parent !== assemblyRoot) assemblyRoot.add(m);
-      } else if (i !== torqueStagedIdx) {
+      } else if (i !== torqueStagedIdx && !(handsOn && handsOn.owns(i))) {
         if (m.parent !== partsLayer) partsLayer.add(m);
         m.position.copy(TRAY_SLOTS[i]);
         if (TRAY_ROTS[i]) m.rotation.set(TRAY_ROTS[i][0], TRAY_ROTS[i][1], TRAY_ROTS[i][2]);
@@ -5502,7 +5823,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     markGarageShadowsDirty();
     const w = WORLD.getGarageWorld(state, { cameraMode: cameraMode });
     garageWorld = w;
-    const boxHere = w.shipBox !== "gone";
+    const boxHere = w.shipBox !== "gone" && w.shipBox !== "none";
     const sealed = w.shipBox === "sealed";
     if (!sealed) shipPackAnim = false;
     assemblyRoot.visible = w.benchValve;
@@ -5707,18 +6028,59 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
 
+  function handsOnRayFromEvent(e) {
+    pointerNdc.x = (e.clientX / window.innerWidth) * 2 - 1;
+    pointerNdc.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(pointerNdc, camera);
+    return raycaster.ray;
+  }
+
   renderer.domElement.addEventListener("pointerdown", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
+    if (handsOn && cameraMode === "workbench") {
+      if (handsOnPointerId !== null) {
+        // A second finger or the right button while holding: turn the part end for end.
+        if (e.pointerId !== handsOnPointerId || e.button === 2) handsOn.flip();
+        return;
+      }
+      if (e.button === 0 && handsOn.pointerDown(handsOnRayFromEvent(e))) {
+        handsOnPointerId = e.pointerId;
+        handsOnLastX = e.clientX;
+        handsOnLastY = e.clientY;
+        try { renderer.domElement.setPointerCapture(e.pointerId); } catch (_) {}
+        renderer.domElement.style.cursor = "grabbing";
+        return;
+      }
+    }
     dragging = true;
     dragStartX = e.clientX;
     dragStartY = e.clientY;
     dragMoved = false;
   });
 
+  // The mouse cursor over the 3D view, in screen UV, for workbench focus; null for touch or off the canvas
+  let benchCursorUv = null;
+  renderer.domElement.addEventListener("pointerleave", function () { benchCursorUv = null; });
+
   window.addEventListener("pointermove", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
+    benchCursorUv = (e.pointerType === "mouse" && e.target === renderer.domElement)
+      ? { x: e.clientX / window.innerWidth, y: 1 - e.clientY / window.innerHeight }
+      : null;
+    if (handsOnPointerId !== null) {
+      if (e.pointerId !== handsOnPointerId) return;
+      handsOn.pointerMove(handsOnRayFromEvent(e), e.clientX - handsOnLastX, e.clientY - handsOnLastY);
+      handsOnLastX = e.clientX;
+      handsOnLastY = e.clientY;
+      return;
+    }
+    if (!dragging && handsOn && cameraMode === "workbench" && e.target === renderer.domElement && !state.explodedView) {
+      const overId = handsOn.hover(handsOnRayFromEvent(e));
+      renderer.domElement.style.cursor = overId ? "grab" : "";
+      return;
+    }
     if (!dragging) {
-      if (cameraMode === "workbench" && state.installedParts.length > 0 && e.target === renderer.domElement) {
+      if (cameraMode === "workbench" && (!handsOn || state.explodedView) && state.installedParts.length > 0 && e.target === renderer.domElement) {
         const nowMs = performance.now();
         if (nowMs - cadHoverRayTimer >= 36) {
           cadHoverRayTimer = nowMs;
@@ -5755,7 +6117,21 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
   });
 
+  function endHandsOnPointer(e) {
+    if (handsOnPointerId === null || e.pointerId !== handsOnPointerId) return false;
+    handsOnPointerId = null;
+    handsOn.pointerUp();
+    renderer.domElement.style.cursor = "";
+    return true;
+  }
+  window.addEventListener("pointercancel", endHandsOnPointer);
+  renderer.domElement.addEventListener("contextmenu", function (e) { if (handsOn && cameraMode === "workbench") e.preventDefault(); });
+  renderer.domElement.addEventListener("wheel", function (e) {
+    if (handsOn && cameraMode === "workbench" && handsOn.wheel(e.deltaY)) e.preventDefault();
+  }, { passive: false });
+
   window.addEventListener("pointerup", function (e) {
+    if (endHandsOnPointer(e)) return;
     if (!dragging || factoryFloorActive || depotLotActive || pitchRoomActive) return;
     dragging = false;
     if (dragMoved || state.phase === "title") return;
@@ -5784,9 +6160,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
       const targets = [];
       const next = SIM.getNextPart(state);
-      if (next && partMeshes[next.idx]) targets.push(partMeshes[next.idx]);
-      if (ghostMesh) targets.push(ghostMesh);
-      const hits = raycaster.intersectObjects(targets, true);
+      if (next && (!handsOn || next.needsTorque) && partMeshes[next.idx]) targets.push(partMeshes[next.idx]);
+      if (ghostMesh && !handsOn) targets.push(ghostMesh);
+      const hits = targets.length ? raycaster.intersectObjects(targets, true) : [];
       if (hits.length > 0 && next) {
         attemptInstallNextPart();
       }
@@ -5832,6 +6208,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         setCameraMode("workbench");
         if (!state.explodedView) toggleExplodedView();
       }
+    }
+    if (k === "r" && cameraMode === "workbench" && handsOn && handsOn.flip()) {
+      e.preventDefault();
     }
     if (k === " " && cameraMode === "workbench" && torqueActive) {
       e.preventDefault();
@@ -5912,7 +6291,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         btnFit.classList.add("hidden");
       } else {
         torqueBox.classList.add("hidden");
-        btnFit.classList.remove("hidden");
+        // Parts go in by hand in the scene; only the torque bolts still use the button.
+        btnFit.classList.toggle("hidden", !!handsOn && !next.needsTorque);
         btnFit.textContent = next.needsTorque
           ? ("Torque Bolt #" + (next.idx - 16) + " (12.0 Nm)")
           : ("Install Part #" + next.idx);
@@ -5986,7 +6366,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     partAnims[idx] = { t: 0, stage: stage, kin: getPartKinematics(idx), fromPos: m.position.clone(), fromQuat: m.quaternion.clone(), flex: 0 };
   }
 
-  function executePartInstall(idx, torqueReading) {
+  // byHand: the player already put the part on its seat with the hands-on verbs, so there is nothing to animate.
+  function executePartInstall(idx, torqueReading, byHand) {
     const part = SIM.BOM_PARTS[idx - 1];
     if (!part) return;
     const res = SIM.installPart(state, idx, torqueReading);
@@ -6003,7 +6384,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       }
     };
     // A bolt staged under the wrench finishes running down, then takes the final pull to torque.
-    if (torqueStagedIdx === idx && partAnims[idx]) partAnims[idx].thenTorque = true;
+    if (byHand) {
+      if (handsOn) handsOn.markSeated(idx);
+    } else if (torqueStagedIdx === idx && partAnims[idx]) partAnims[idx].thenTorque = true;
     else startPartInstallAnim(idx, "full");
     torqueStagedIdx = 0;
     // The seat or torque click sounds when the part actually lands.
@@ -6169,7 +6552,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         m.emissiveIntensity = 2.35;
       });
       if (lookdevPipeline) {
-        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 1.0 });
+        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 0.0 });
       } else {
         renderer.toneMappingExposure = 1.08;
       }
@@ -7552,6 +7935,12 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
+    // 2a. Hands-on assembly: the part in the hand, the vise handle and the housing cutaway.
+    if (handsOn) {
+      handsOn.update(dt);
+      updateHousingCutaway(dt, handsOn.getFocus());
+    }
+
     // 2. Part seating: carry to the hole's axis while lining up, slide in along that axis, then turn about it.
     torqueWrench.visible = false;
     const animKeys = Object.keys(partAnims);
@@ -7641,12 +8030,13 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
 
     // 3. Blueprint ghost pulse & next-part highlight hover
+    const nextPart = SIM.getNextPart(state);
+    const nextByButton = !handsOn || (nextPart && nextPart.needsTorque);
     if (ghostMesh) {
-      ghostMesh.visible = !torqueStagedIdx;
+      ghostMesh.visible = !torqueStagedIdx && !!nextByButton;
       MAT.ghost.opacity = 0.28 + Math.sin(elapsed * 4.5) * 0.14;
     }
-    const nextPart = SIM.getNextPart(state);
-    if (nextPart && partMeshes[nextPart.idx] && !partAnims[nextPart.idx]) {
+    if (nextByButton && nextPart && partMeshes[nextPart.idx] && !partAnims[nextPart.idx]) {
       partMeshes[nextPart.idx].position.y = TRAY_SLOTS[nextPart.idx].y + Math.sin(elapsed * 5.0) * 0.006;
     }
 
@@ -7714,9 +8104,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     // Once the prototype is packed the rig is empty and cold.
     const normT = state.packedPrototype ? 0 : Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 73));
     // The needle reads loop pressure, not temperature: about 15 psi while the pump runs, zero when it is off.
-    // Dial calibration from the GLB face: 20 psi at +2.08 rad, 285 psi at -1.52 rad.
+    // Dial calibration from the GLB face (0 to 30 psi over 270 degrees): 0 psi at +2.3562 rad, 15 psi at 0, 30 psi at -2.3562.
     const loopPsi = state.dyno.running ? state.dyno.pressureBar * 14.5 : 0;
-    const baseTargetZ = 2.08 - (loopPsi - 20) * (3.60 / 265);
+    const baseTargetZ = 2.3562 - loopPsi * 0.15708;
     const pumpPulse = state.dyno.running
       ? (Math.sin(elapsed * 29.0) * 0.032 + Math.sin(elapsed * 47.0) * 0.015)
       : (isEurekaActive ? Math.sin(elapsed * 6.5) * 0.010 : Math.sin(elapsed * 2.2) * 0.004);
@@ -7739,7 +8129,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       dynoNeedlePhysics.vel += acc * subDt;
       dynoNeedlePhysics.angle += dynoNeedlePhysics.vel * subDt;
       // The stop pin at 0 psi: the needle cannot swing below zero.
-      const zeroPsiAngle = 2.08 + 20 * (3.60 / 265);
+      const zeroPsiAngle = 2.3562;
       if (dynoNeedlePhysics.angle > zeroPsiAngle) { dynoNeedlePhysics.angle = zeroPsiAngle; dynoNeedlePhysics.vel = Math.min(0, dynoNeedlePhysics.vel); }
     }
     if (glbDynoNeedle) {
@@ -7842,19 +8232,54 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     } else if (cameraMode === "workbench") {
       const expEase = explodedAnim * explodedAnim * (3 - 2 * explodedAnim);
       const glbSpread = glbThermolockLoaded ? 1.0 : 0.0;
-      const dist = 0.72 + expEase * (glbSpread ? 0.34 : 0.18);
-      const lookShiftX = expEase * (glbSpread ? 0.22 : 0.0);
-      const lookShiftY = 0.02 + expEase * (glbSpread ? 0.05 : 0.12);
+      // Hands-on: the camera moves in on the hole the held part is lining up with, and turns to see into it.
+      const handsFocus = handsOn ? handsOn.getFocus() : null;
+      if (handsFocus && handsOnYawBefore === null) handsOnYawBefore = benchOrbitYaw;
+      if (dragging) handsOnYawBefore = null; // the player orbited: their new view is the one to keep
+      if (!handsFocus && handsOnYawBefore !== null) {
+        let back = handsOnYawBefore - benchOrbitYaw;
+        back = Math.atan2(Math.sin(back), Math.cos(back));
+        benchOrbitYaw += back * (1 - Math.exp(-dt * 1.6));
+        if (Math.abs(back) < 0.002) handsOnYawBefore = null;
+      }
+      handsOnFocusAmt += ((handsFocus ? 1 : 0) - handsOnFocusAmt) * (1 - Math.exp(-dt * (handsFocus ? 3.2 : 1.6)));
+      if (handsFocus) {
+        if (handsOnFocusAmt < 0.05) handsOnFocusPoint.copy(handsFocus.point);
+        else handsOnFocusPoint.lerp(handsFocus.point, 1 - Math.exp(-dt * 6));
+        const ax = handsFocus.axis;
+        if (Math.abs(ax.y) < 0.7) {
+          const side = Math.sin(benchOrbitYaw) * -ax.z + Math.cos(benchOrbitYaw) * ax.x >= 0 ? 1 : -1;
+          const vx = -ax.z * side * 0.82 + ax.x * 0.57;
+          const vz = ax.x * side * 0.82 + ax.z * 0.57;
+          let dy = Math.atan2(vx, vz) - benchOrbitYaw;
+          dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+          benchOrbitYaw += dy * (1 - Math.exp(-dt * 2.2)) * handsFocus.a;
+        }
+      }
+      const dist = (0.72 + expEase * (glbSpread ? 0.34 : 0.18)) * (1 - 0.42 * handsOnFocusAmt);
+      const lookShiftX = expEase * (glbSpread ? 0.22 : 0.0) + (handsOnFocusPoint.x - ASSEMBLY_CENTER.x) * handsOnFocusAmt;
+      const lookShiftY = 0.02 + expEase * (glbSpread ? 0.05 : 0.12) + (handsOnFocusPoint.y - ASSEMBLY_CENTER.y - 0.02) * handsOnFocusAmt;
+      const lookShiftZ = (handsOnFocusPoint.z - ASSEMBLY_CENTER.z) * handsOnFocusAmt;
       desiredCamPos.set(
         ASSEMBLY_CENTER.x + lookShiftX + Math.sin(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist,
         ASSEMBLY_CENTER.y + Math.sin(benchOrbitPitch) * dist + 0.08,
-        ASSEMBLY_CENTER.z + Math.cos(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist
+        ASSEMBLY_CENTER.z + lookShiftZ + Math.cos(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist
       );
-      desiredLook.set(ASSEMBLY_CENTER.x + lookShiftX, ASSEMBLY_CENTER.y + lookShiftY, ASSEMBLY_CENTER.z);
+      desiredLook.set(ASSEMBLY_CENTER.x + lookShiftX, ASSEMBLY_CENTER.y + lookShiftY, ASSEMBLY_CENTER.z + lookShiftZ);
       camera.position.lerp(desiredCamPos, Math.min(1, dt * 7));
       smoothLook.lerp(desiredLook, Math.min(1, dt * 7));
       camera.lookAt(smoothLook);
       if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.48, camera.position.distanceTo(desiredLook)), 1.16);
+      // Focus follows the part in flight to its seat, else the surface under the mouse cursor, else the view's
+      // center, which is the assembly or wherever the camera has moved in (a hole, the vise)
+      benchFocusUv = benchCursorUv;
+      const flying = Object.keys(partAnims);
+      if (flying.length && partMeshes[flying[flying.length - 1]]) {
+        partMeshes[flying[flying.length - 1]].getWorldPosition(_benchFocusP).project(camera);
+        if (Math.abs(_benchFocusP.x) < 0.95 && Math.abs(_benchFocusP.y) < 0.95 && _benchFocusP.z < 1) {
+          benchFocusUv = { x: _benchFocusP.x * 0.5 + 0.5, y: _benchFocusP.y * 0.5 + 0.5 };
+        }
+      }
     } else {
       const preset = CAM_PRESETS[cameraMode] || CAM_PRESETS.workbench;
       stationBasePos.lerp(preset.pos, Math.min(1, dt * 6.5));
@@ -7869,11 +8294,19 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         lookdevPipeline.setFocus(stationFocus, cameraMode === "dyno" ? 1.08 : 1.18);
       }
     }
-    if (lookdevPipeline) lookdevPipeline.setAutoFocus(!customCamOverride && state.phase !== "title" && cameraMode === "fp");
+    if (lookdevPipeline) {
+      const benchView = !customCamOverride && state.phase !== "title" && cameraMode === "workbench";
+      lookdevPipeline.setAutoFocus(
+        !customCamOverride && state.phase !== "title" && (cameraMode === "fp" || benchView),
+        benchView ? benchFocusUv : null,
+        benchView ? 0.18 : 0.07
+      );
+    }
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
     frameDtShared = dt;
     frameElapsedShared = elapsed;
+    if (fpHands) fpHands.update(frameSec);
     // Shadow maps refresh every third frame, or at once while a shadow caster is moving
     if (garageShadowScheduler) garageShadowScheduler.beforeRender(garageShadowsMoving);
     if (hybridPathTracer && hybridPathTracer.isEnabled()) {
@@ -7881,6 +8314,39 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     } else {
       garageRasterRender();
     }
+  }
+
+  // First-person hands, only with ?hands=1 (under review, not shown to players). Without the flag nothing loads.
+  let fpHands = null;
+  if (window.EPIPHANY_FP_HANDS && window.EPIPHANY_FP_HANDS.flagOn() && THREE.GLTFLoader) {
+    const loader = new THREE.GLTFLoader();
+    if (THREE.DRACOLoader) {
+      const draco = new THREE.DRACOLoader();
+      draco.setDecoderPath("vendor/draco/");
+      loader.setDRACOLoader(draco);
+    }
+    const eye = { pos: [0, 0, 0], yaw: 0 };
+    const look = new THREE.Vector3();
+    fetch("assets/fp_hand_poses.json").then(function (r) { return r.json(); }).then(function (poses) {
+      loader.load("assets/fp_hands.glb", function (gltf) {
+        fpHands = window.EPIPHANY_FP_HANDS.createHands({
+          THREE: THREE, scene: scene, hands: gltf.scene, poses: poses, camera: camera,
+          active: function () { return cameraMode === "fp" || cameraMode === "workbench"; },
+          eye: function () {
+            camera.getWorldDirection(look);
+            eye.pos[0] = camera.position.x; eye.pos[1] = camera.position.y; eye.pos[2] = camera.position.z;
+            eye.yaw = Math.atan2(-look.x, -look.z);
+            return eye;
+          },
+          held: function () {
+            const bench = typeof handsOn !== "undefined" ? handsOn : null;
+            const id = bench && bench.getHeld();
+            const h = id && bench.holdables.get(id);
+            return h ? { object: h.object, grip: h.grip, hand: h.hand || "pinch" } : null;
+          }
+        });
+      });
+    });
   }
 
   // Hoisted out of animate() so the frame loop allocates no closure
@@ -8051,6 +8517,37 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     toggleMute: function () { return AudioMgr.toggleMute(); },
     assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
     installNextPart: attemptInstallNextPart,
+    // Hands-on assembly: state, and screen pixels of world points so scripts can drive the real pointer.
+    handsOn: {
+      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt }) : null; },
+      screenOf: function (x, y, z) {
+        const v = new THREE.Vector3(x, y, z).project(camera);
+        return { x: (v.x + 1) * 0.5 * window.innerWidth, y: (1 - v.y) * 0.5 * window.innerHeight };
+      },
+      partCenter: function (idx) {
+        const m = partMeshes[idx];
+        if (!m) return null;
+        m.updateMatrixWorld(true);
+        const c = (partCentroids[idx] || new THREE.Vector3()).clone().applyMatrix4(m.matrixWorld);
+        return [c.x, c.y, c.z];
+      },
+      fitPoint: function (idx, along) {
+        const kin = getPartKinematics(idx);
+        const off = INSTALLED_OFFSETS[idx];
+        assemblyRoot.updateMatrixWorld(true);
+        const v = new THREE.Vector3(off[0] + kin.axis[0] * along, off[1] + kin.axis[1] * along, off[2] + kin.axis[2] * along);
+        assemblyRoot.localToWorld(v);
+        return [v.x, v.y, v.z];
+      },
+      viseHandle: function () { const v = asmViseHandle.getWorldPosition(new THREE.Vector3()); return [v.x, v.y, v.z]; },
+      setVise: function (v) { setViseClamp(v); },
+      pickAt: function (x, y) {
+        pointerNdc.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+        raycaster.setFromCamera(pointerNdc, camera);
+        const el = document.elementFromPoint(x, y);
+        return { hover: handsOn ? handsOn.hover(raycaster.ray) : null, element: el ? (el.id || el.tagName) : null };
+      }
+    },
     commitTorque: function (nm) { torqueCurrentNm = nm || 12.0; commitTorqueClick(); },
     getInstallTelemetry: function (idx) {
       const m = partMeshes[idx];
