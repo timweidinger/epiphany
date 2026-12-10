@@ -30,6 +30,16 @@ const TORQUE = {
   },
   miss: { n: [[0.016, 0.055, "bp", 1650, 0, 2.2, 0, 0, 0.001]], t: [["t", 1480, 690, 0.028, 0.065, 0, 0.001]] }
 };
+const HAND = {
+  pickup: { n: [[0.03, 0.02, "bp", 1900, 1400, 1.4, 1, 0, 0.003]], t: [["t", 1320, 1260, 0.05, 0.022, 0, 0.002]] },
+  setdown: { n: [[0.025, 0.04, "bp", 900, 600, 1.2, 1, 0, 0.002]], t: [["s", 240, 150, 0.05, 0.05, 0, 0.002], ["t", 1650, 1600, 0.045, 0.02, 0, 0.001]] },
+  contact: { n: [[0.012, 0.03, "bp", 2400, 0, 2.2, 0, 0, 0.001]], t: [["t", 1750, 1690, 0.03, 0.03, 0, 0.001]] },
+  tick: { n: [[0.009, 0.018, "hp", 3800, 0, 1.2, 0, 0, 0.001]] },
+  creak: { n: [[0.06, 0.03, "bp", 620, 540, 4.5, 1, 0, 0.01]], t: [["t", 310, 290, 0.07, 0.016, 0, 0.01]] },
+  bind: { n: [[0.09, 0.05, "bp", 1400, 900, 6.0, 0, 0, 0.004]], t: [["t", 880, 640, 0.09, 0.04, 0, 0.004]] },
+  blocked: { t: [["s", 420, 260, 0.06, 0.05, 0, 0.002], ["t", 1200, 1100, 0.035, 0.025, 0, 0.001]] },
+  clamp: { n: [[0.02, 0.05, "bp", 1200, 0, 1.6, 0, 0, 0.001]], t: [["s", 180, 90, 0.09, 0.07, 0, 0.002], ["t", 1450, 1380, 0.06, 0.03, 0, 0.001]] }
+};
 const BOARDROOM = {
   coffee_clink: { pan: 0.18, t: [["s", 3120, 3090, 0.088, 0.034, 0, 0.001], ["s", 4780, 4730, 0.062, 0.02, 0, 0.001]] },
   pen_click: { pan: -0.14, n: [[0.01, 0.038, "hp", 2600, 0, 1.2, 0, 0, 0.001]], t: [["t", 2950, 1750, 0.014, 0.036, 0, 0.001], ["t", 3680, 2150, 0.016, 0.032, 0.024, 0.001]] }
@@ -68,7 +78,7 @@ function createSpatialAudioEngine(options) {
   let ctx = null, wBuf = null, pBuf = null, muted = false, scene = "muted", disposed = false, hooked = false;
   let activeBed = null, dynoBed = null, lastDynoT = 22, dynoRelief = false, created = 0, disconn = 0;
   const fading = [], events = [], nodes = new Set(), shots = new Set(), timers = new Set(), ints = new Set();
-  const counts = { torqueClick: 0, partSeat: 0, caliperSlide: 0, dynoValve: 0, boardroomCue: 0, sceneChanges: 0 };
+  const counts = { handFoley: 0, torqueClick: 0, partSeat: 0, caliperSlide: 0, dynoValve: 0, boardroomCue: 0, sceneChanges: 0 };
   const dyno = { running: false, tempC: 22, strokeMm: 0, completed: false };
   const fac = { stage: 2, runningCncCount: 1, activeWashCount: 0, activeAssemblyCount: 1, conveyorCount: 4, cameraDistance: 16 };
 
@@ -204,6 +214,15 @@ function createSpatialAudioEngine(options) {
     if (!ac) return missRes({ material: mat });
     playProfile(ac, SEAT[mat] || SEAT.aluminum, c.pan);
     return { played: true, material: mat };
+  }
+
+  function playHandFoley(kind, cfg) {
+    const c = cfg || {}, prof = HAND[kind];
+    if (!prof) return { played: false, reason: "unknown_kind" };
+    const ac = startFoley("handFoley", { kind });
+    if (!ac) return missRes({ kind });
+    playProfile(ac, prof, c.pan);
+    return { played: true, kind };
   }
 
   function playCaliperSlide(cfg) {
@@ -418,7 +437,7 @@ function createSpatialAudioEngine(options) {
   }
 
   return {
-    setScene, setMuted, isMuted: () => muted, playTorqueClick, playPartSeat, playCaliperSlide,
+    setScene, setMuted, isMuted: () => muted, playTorqueClick, playPartSeat, playHandFoley, playCaliperSlide,
     playDynoValve, playBoardroomCue, updateDynoState, updateFactoryState, dispose, getStatus
   };
 }

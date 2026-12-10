@@ -1,0 +1,728 @@
+/* Epiphany: hands-on assembly verbs.
+ * Grab, carry, line up, press, insert, place, thread (with cross-threading and backing out) and turn a handle.
+ * The engagement core (stepEngaged) is pure and runs in Node tests; createBench drives it from pointer input in
+ * the browser. Every held thing has a grip point and grip orientation so first-person hands can attach later.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (root) root.EPIPHANY_VERBS = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const TAU = Math.PI * 2;
+  const clamp = function (v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; };
+  const smooth01 = function (t) { const c = clamp(t, 0, 1); return c * c * (3 - 2 * c); };
+  const follow = function (cur, want, dt, rate) { return cur + (want - cur) * (1 - Math.exp(-dt * rate)); };
+
+  const TUNING = {
+    seatSnap: 0.0015,      // m from the seat at which a part drops home (the only snap)
+    followRate: 12,        // 1/s, how quickly a free-sliding part follows the hand along the axis
+    crossTilt: 0.05,       // rad: a thread started this far off square cross-threads
+    tiltRest: 0.10,        // rad: how crooked a part sits on the mouth while the hand is still moving
+    tiltSettleS: 0.22,     // s, time constant for a part resting on the mouth to sit square once the hand is still
+    restlessSpeed: 0.08,   // m/s of hand motion that keeps a part from sitting square
+    crossBindTurns: 0.4,   // turns a cross-threaded part goes before it binds
+    crossTravel: 0.5,      // share of the normal travel per turn while cross-threaded
+    crossTilt2: 0.09,      // rad: how cocked a bound part looks
+    bindCooldownS: 0.35,
+    pressGain: 0.6,        // (m/s) of press travel per m the hand pushes past the part
+    pressMaxRate: 0.018,   // m/s, fastest a press fit moves
+    pressDeadband: 0.003,  // m the hand must push past the part before it moves at all
+    creakStep: 0.002,      // m between press creaks
+    tickAngle: TAU / 6,    // rad between thread ticks
+    exitMargin: 0.03       // m past the approach point at which the part leaves the hole's line
+  };
+
+  // How each ThermoLock-82 part goes in by hand. Geometry (axis, approach, pitch, turns) comes from
+  // SIM.ASSEMBLY_KINEMATICS; this adds the verb.
+  // interference: depth (m) over which a press fit has to be pushed home.
+  // symmetric: the part goes in either end first.
+  const THERMOLOCK_VERBS = {
+    1: { verb: "place" },
+    2: { verb: "press", interference: 0.012 },
+    3: { verb: "thread" },
+    4: { verb: "thread" },
+    5: { verb: "insert" },
+    6: { verb: "insert" },
+    7: { verb: "insert" },
+    8: { verb: "insert", symmetric: true },
+    9: { verb: "insert" },
+    10: { verb: "insert" },
+    11: { verb: "insert", symmetric: true },
+    12: { verb: "insert", symmetric: true },
+    13: { verb: "insert", symmetric: true },
+    14: { verb: "insert", symmetric: true },
+    15: { verb: "insert", symmetric: true },
+    16: { verb: "insert" },
+    17: { verb: "thread" },
+    18: { verb: "thread" },
+    19: { verb: "thread" },
+    20: { verb: "thread" }
+  };
+  // These lie the other way round on the mat, so the player has to turn them end for end before they fit.
+  const TRAY_FLIPPED = [3, 5];
+
+  // ===================== Engagement core (pure) =====================
+
+  // State of a part on its hole's axis. along: distance from the seat (m). spin: angle still to turn (rad, falls as a
+  // right-hand thread tightens; along === spin * pitch / 2pi while properly engaged). tilt: how far off square it sits.
+  function createEngageState(fit, fromSeat) {
+    const full = (fit.turns || 0) * TAU;
+    const end = Math.min(fit.endSpin || 0, full);
+    if (fromSeat) {
+      return { along: 0, spin: end, tilt: 0, cross: false, seated: true, touched: true, blocked: false, bindCool: 0, freeSpin: 0, creakAt: 0, tickAt: end };
+    }
+    return { along: fit.approach, spin: full, tilt: TUNING.tiltRest, cross: false, seated: false, touched: false, blocked: false, bindCool: 0, freeSpin: 0, creakAt: fit.interference || 0, tickAt: full };
+  }
+
+  function threadTravel(fit) { return (fit.turns || 0) * (fit.pitch || 0); }
+
+  // One step of a part on its axis. input: { alongTarget (m, where the hand puts it), turn (rad this step, positive
+  // tightens), handSpeed (m/s), flipped (wrong end first) }. Mutates st, returns a list of events
+  // ({ type }: contact, blocked, creak, tick, engage, bind, free, seat, unseat, exit).
+  function stepEngaged(fit, st, input, dt) {
+    const ev = [];
+    const T = TUNING;
+    const target = input.alongTarget;
+    const turn = input.turn || 0;
+    st.bindCool = Math.max(0, st.bindCool - dt);
+
+    const settleTilt = function (goal) { st.tilt = follow(st.tilt, goal, dt, 1 / T.tiltSettleS); };
+    const canExit = function () { return target > fit.approach + T.exitMargin && st.along >= fit.approach - 0.002; };
+
+    if (input.flipped && !fit.symmetric) {
+      // Wrong end first: it stops against the mouth of the hole.
+      st.along = follow(st.along, Math.max(target, fit.approach), dt, T.followRate);
+      if (target < fit.approach - 0.003 && !st.blocked) { st.blocked = true; ev.push({ type: "blocked" }); }
+      if (target > fit.approach + 0.006) st.blocked = false;
+      if (canExit()) ev.push({ type: "exit" });
+      return ev;
+    }
+
+    if (fit.verb === "thread") {
+      const full = (fit.turns || 0) * TAU;
+      const end = Math.min(fit.endSpin || 0, full);
+      const perRad = (fit.pitch || 0) / TAU;
+      const travel = threadTravel(fit);
+      let started = st.spin < full - 1e-9;
+      if (!started) {
+        settleTilt(input.handSpeed > T.restlessSpeed ? T.tiltRest : 0);
+        st.along = follow(st.along, Math.max(target, travel), dt, T.followRate);
+        const atStart = st.along <= travel + 0.0008;
+        if (atStart && !st.touched) { st.touched = true; ev.push({ type: "contact" }); }
+        if (!atStart) st.touched = false;
+        if (turn > 0 && atStart) {
+          st.along = travel;
+          st.cross = st.tilt > T.crossTilt;
+          started = true;
+          ev.push({ type: "engage", cross: st.cross });
+        } else {
+          if (turn !== 0) st.freeSpin -= turn; // turning a part that is not on its thread just turns it in the hand
+          if (canExit()) ev.push({ type: "exit" });
+          return ev;
+        }
+      }
+      let spin = Math.min(full, st.spin - turn);
+      if (st.cross) {
+        const bindSpin = full - Math.min(T.crossBindTurns * TAU, full * 0.5);
+        if (spin < bindSpin) {
+          spin = bindSpin;
+          if (turn > 0 && st.bindCool <= 0) { st.bindCool = T.bindCooldownS; ev.push({ type: "bind" }); }
+        }
+        settleTilt(T.crossTilt2);
+        st.along = travel - (full - spin) * perRad * T.crossTravel;
+      } else {
+        spin = Math.max(spin, end);
+        settleTilt(0);
+        st.along = spin * perRad;
+      }
+      while (spin < st.tickAt - T.tickAngle) { st.tickAt -= T.tickAngle; ev.push({ type: "tick" }); }
+      while (spin > st.tickAt + T.tickAngle) { st.tickAt += T.tickAngle; ev.push({ type: "tick" }); }
+      st.spin = spin;
+      if (spin >= full - 1e-9 && turn < 0) {
+        // Backed off the first thread: it sits loose and crooked on the mouth again.
+        st.spin = full;
+        st.tickAt = full;
+        st.along = travel;
+        st.cross = false;
+        st.tilt = T.tiltRest;
+        ev.push({ type: "free" });
+      }
+      if (!st.cross && st.spin <= end + 1e-9 && !st.seated) { st.seated = true; ev.push({ type: "seat" }); }
+      else if (st.seated && st.spin > end + 0.05) { st.seated = false; ev.push({ type: "unseat" }); }
+      return ev;
+    }
+
+    settleTilt(0);
+    if (fit.verb === "press") {
+      const zone = fit.interference || 0.01;
+      if (st.along > zone + 1e-9 || target >= st.along) {
+        // Free slide up to the start of the interference.
+        st.along = follow(st.along, Math.max(target, zone), dt, T.followRate);
+        if (st.along <= zone + 0.0008 && target < zone && !st.touched) { st.touched = true; ev.push({ type: "contact" }); }
+        if (st.along > zone + 0.002) st.touched = false;
+        if (st.along < zone) st.along = zone;
+      }
+      if (st.along <= zone + 1e-9) {
+        const push = st.along - target; // positive: the hand pushes in past the part
+        if (Math.abs(push) > T.pressDeadband) {
+          const rate = clamp((push - Math.sign(push) * T.pressDeadband) * T.pressGain, -T.pressMaxRate, T.pressMaxRate);
+          st.along = clamp(st.along - rate * dt, 0, zone);
+        }
+        while (st.along < st.creakAt - T.creakStep) { st.creakAt -= T.creakStep; ev.push({ type: "creak" }); }
+        while (st.along > st.creakAt + T.creakStep) st.creakAt += T.creakStep;
+      }
+    } else {
+      // insert and place: slides freely until it stops on its seat.
+      st.along = follow(st.along, Math.max(target, 0), dt, T.followRate);
+    }
+    if (!st.seated && st.along <= T.seatSnap) {
+      st.along = 0;
+      st.seated = true;
+      ev.push({ type: "seat" });
+    } else if (st.seated && st.along > T.seatSnap * 2) {
+      st.seated = false;
+      ev.push({ type: "unseat" });
+    }
+    if (canExit() && (fit.verb !== "press" || st.along > (fit.interference || 0.01))) ev.push({ type: "exit" });
+    return ev;
+  }
+
+  // ===================== Bench runtime (browser) =====================
+
+  // cfg: { THREE, camera, frame (Object3D the fits are defined in), carryParent (Object3D with an identity world
+  //   transform that holds parts in the hand), carryY (m, world height of the hand), viewport() -> { w, h },
+  //   colliders() -> [Box3 in frame coordinates], groundY(x, z, holdable) -> rest height for a part set down there,
+  //   bounds: { minX, maxX, minZ, maxZ } (world), onEvent(type, data) }
+  function createBench(cfg) {
+    const THREE = cfg.THREE;
+    const camera = cfg.camera;
+    const frame = cfg.frame;
+    const holdables = new Map();
+    const fits = new Map();
+    const knobs = new Map();
+    const raycaster = new THREE.Raycaster();
+    const ray = new THREE.Ray();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const UP = new THREE.Vector3(0, 1, 0);
+    const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
+    const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion();
+    const box = new THREE.Box3();
+    let held = null;
+    let knobDrag = null;
+    let pendingTurn = 0;
+    let rayValid = false;
+
+    function emit(type, data) { if (cfg.onEvent) cfg.onEvent(type, data || {}); }
+
+    // def: { id, object, centroid (Vector3, object frame), radius (m), axisLocal (Vector3), fitId, canGrab(), material }
+    // The grip is the centroid with the object's own orientation until hands define their own.
+    function registerHoldable(def) {
+      const old = holdables.get(def.id);
+      const h = Object.assign({
+        state: "rest", owned: false, st: null, vy: 0,
+        restPos: def.object.position.clone(), restQuat: def.object.quaternion.clone(),
+        grip: { pos: def.centroid.clone(), quat: new THREE.Quaternion() }
+      }, def);
+      if (old && old.object !== def.object && held && held.h === old) held = null;
+      holdables.set(def.id, h);
+      return h;
+    }
+
+    // def: { id, seatPos, seatQuat (frame), axis (unit, frame, pointing out of the hole), verb, approach, pitch, turns,
+    //        endSpin, interference, symmetric, captureR, enabled() }
+    function registerFit(def) {
+      const f = Object.assign({ captureR: 0.03 }, def);
+      fits.set(def.id, f);
+      return f;
+    }
+
+    // def: { id, object, center() -> Vector3 world, axis (unit, world), radius, turns (for value 0 to 1), value,
+    //        enabled(), onChange(value) }. Turning it the way that raises value turns it about +axis.
+    function registerKnob(def) {
+      const k = Object.assign({ value: 0 }, def);
+      knobs.set(def.id, k);
+      return k;
+    }
+
+    function setRest(id, pos, quat) {
+      const h = holdables.get(id);
+      if (!h) return;
+      h.restPos.copy(pos);
+      h.restQuat.copy(quat);
+    }
+
+    function fitAxisWorld(f, out) { return out.copy(f.axis).transformDirection(frame.matrixWorld); }
+    function fitPointWorld(f, along, out) {
+      out.copy(f.axis).multiplyScalar(along).add(f.seatPos);
+      return frame.localToWorld(out);
+    }
+
+    function grabbable(h) {
+      if (h.state === "held" || h.state === "falling") return false;
+      return !h.canGrab || h.canGrab(h.state);
+    }
+
+    function pick(r) {
+      raycaster.ray.copy(r);
+      raycaster.near = 0;
+      raycaster.far = 6;
+      let best = null;
+      let bestD = Infinity;
+      knobs.forEach(function (k) {
+        if (k.enabled && !k.enabled()) return;
+        const hits = raycaster.intersectObject(k.object, true);
+        if (hits.length && hits[0].distance < bestD) { bestD = hits[0].distance; best = { knob: k }; }
+      });
+      holdables.forEach(function (h) {
+        if (!h.object.visible || !grabbable(h)) return;
+        const hits = raycaster.intersectObject(h.object, true);
+        if (hits.length && hits[0].distance < bestD) { bestD = hits[0].distance; best = { h: h }; }
+      });
+      return best;
+    }
+
+    function hover(r) {
+      const p = pick(r);
+      return p ? (p.knob ? p.knob.id : p.h.id) : null;
+    }
+
+    function centroidWorld(h, out) {
+      return out.copy(h.centroid).applyQuaternion(h.object.quaternion).add(h.object.position);
+    }
+
+    function grab(h) {
+      frame.updateMatrixWorld(true);
+      cfg.carryParent.attach(h.object);
+      const fromState = h.state;
+      h.state = "held";
+      h.owned = true;
+      held = {
+        h: h,
+        fit: fits.get(h.fitId) || null,
+        phase: "carry",
+        a: 0,
+        pos: centroidWorld(h, new THREE.Vector3()),
+        vel: new THREE.Vector3(),
+        quat: h.object.quaternion.clone(),
+        target: new THREE.Vector3(),
+        lastTarget: new THREE.Vector3(),
+        flipped: false,
+        flip: null,
+        s: 0,
+        lateral: 1,
+        speed: 0
+      };
+      held.target.copy(held.pos);
+      held.lastTarget.copy(held.pos);
+      if ((fromState === "fitted" || fromState === "seated") && held.fit) {
+        held.phase = "engaged";
+        held.a = 1;
+        held.flipped = !!h.flippedInFit;
+        h.st = h.st || createEngageState(held.fit, true);
+        held.quat.copy(h.restQuat);
+      } else {
+        h.st = null;
+      }
+      emit("grab", { id: h.id, from: fromState });
+    }
+
+    function pointerDown(r) {
+      ray.copy(r);
+      rayValid = true;
+      const p = pick(r);
+      if (!p) return false;
+      if (p.knob) { knobDrag = p.knob; emit("knobGrab", { id: p.knob.id }); return true; }
+      grab(p.h);
+      return true;
+    }
+
+    // Turn (rad) that makes the surface under the cursor follow a screen drag of (dx, dy) pixels, for a body turning
+    // about axisW through center with the given radius. sign +1: positive turn is a positive rotation about axisW.
+    function dragToTurn(center, axisW, radius, dx, dy, sign) {
+      const vp = cfg.viewport();
+      v1.copy(camera.position).sub(center);
+      v1.addScaledVector(axisW, -v1.dot(axisW));
+      if (v1.lengthSq() < 1e-10) v1.copy(UP).cross(axisW);
+      v1.normalize().multiplyScalar(radius); // center to the visible surface point
+      v2.copy(center).add(v1);                // surface point
+      v3.copy(axisW).cross(v1).multiplyScalar(sign * 0.02); // its motion for a 0.02 rad turn
+      v3.add(v2);
+      v2.project(camera);
+      v3.project(camera);
+      const sx = (v3.x - v2.x) * 0.5 * vp.w / 0.02;
+      const sy = -(v3.y - v2.y) * 0.5 * vp.h / 0.02;
+      const len2 = sx * sx + sy * sy;
+      if (len2 < 1e-6) return 0;
+      return clamp((dx * sx + dy * sy) / len2, -0.8, 0.8);
+    }
+
+    function pointerMove(r, dx, dy) {
+      ray.copy(r);
+      rayValid = true;
+      if (knobDrag) {
+        pendingTurn += dragToTurn(knobDrag.center(), knobDrag.axis, knobDrag.radius, dx, dy, 1);
+        return;
+      }
+      if (held && held.phase === "engaged" && held.fit && held.fit.verb === "thread") {
+        const f = held.fit;
+        fitAxisWorld(f, v4);
+        const c = fitPointWorld(f, held.h.st.along, new THREE.Vector3());
+        pendingTurn += dragToTurn(c, v4, held.h.radius * 0.8, dx, dy, -1);
+      }
+    }
+
+    // Mouse wheel or a two-finger twist: positive deltaY loosens, like turning a knob away.
+    function wheel(deltaY) {
+      if (knobDrag || (held && held.phase === "engaged")) {
+        pendingTurn += clamp(-deltaY * 0.004, -0.6, 0.6);
+        return true;
+      }
+      return false;
+    }
+
+    function setDown(h) {
+      // Let go in the open: it drops onto whatever is under it.
+      const p = held.pos;
+      const b = cfg.bounds;
+      let x = clamp(p.x, b.minX, b.maxX);
+      let z = clamp(p.z, b.minZ, b.maxZ);
+      v1.set(x, p.y, z);
+      pushOut(v1, h.radius);
+      x = v1.x; z = v1.z;
+      h.restPos.set(x, p.y, z).sub(v2.copy(h.centroid).applyQuaternion(held.quat));
+      h.restQuat.copy(held.quat);
+      h.groundY = cfg.groundY(x, z, h);
+      h.object.position.copy(h.restPos);
+      h.object.quaternion.copy(held.quat);
+      h.state = "falling";
+      h.vy = held.vel.y;
+    }
+
+    function pointerUp() {
+      if (knobDrag) { emit("knobRelease", { id: knobDrag.id, value: knobDrag.value }); knobDrag = null; return; }
+      if (!held) return;
+      const h = held.h;
+      if (held.phase === "engaged") {
+        h.state = h.st && h.st.seated ? "seated" : "fitted";
+        h.flippedInFit = held.flipped;
+        h.restQuat.copy(h.object.quaternion);
+        h.owned = h.state !== "seated";
+        emit("release", { id: h.id, state: h.state });
+      } else {
+        setDown(h);
+        emit("release", { id: h.id, state: "falling" });
+      }
+      held = null;
+    }
+
+    function flip() {
+      if (!held || held.phase === "engaged" || held.flip) return false;
+      v1.copy(held.h.axisLocal).applyQuaternion(held.quat);
+      v2.copy(v1).cross(UP);
+      if (v2.lengthSq() < 1e-6) v2.set(1, 0, 0).applyQuaternion(camera.quaternion);
+      v2.normalize();
+      held.flip = { from: held.quat.clone(), axis: v2.clone(), t: 0 };
+      emit("flip", { id: held.h.id });
+      return true;
+    }
+
+    // Keeps a point (world) out of the assembly's boxes, inflated by radius.
+    function pushOut(p, radius) {
+      const boxes = cfg.colliders ? cfg.colliders() : [];
+      if (!boxes.length) return false;
+      frame.worldToLocal(p);
+      let moved = false;
+      for (let i = 0; i < boxes.length; i++) {
+        box.copy(boxes[i]).expandByScalar(radius);
+        if (!box.containsPoint(p)) continue;
+        const opts = [
+          [box.min.x - p.x, 0], [box.max.x - p.x, 0],
+          [box.min.z - p.z, 2], [box.max.z - p.z, 2],
+          [box.max.y - p.y, 1]
+        ];
+        let best = opts[0];
+        for (let k = 1; k < opts.length; k++) if (Math.abs(opts[k][0]) < Math.abs(best[0])) best = opts[k];
+        if (best[1] === 0) p.x += best[0]; else if (best[1] === 2) p.z += best[0]; else p.y += best[0];
+        moved = true;
+      }
+      frame.localToWorld(p);
+      return moved;
+    }
+
+    const _axisW = new THREE.Vector3();
+    const _origin = new THREE.Vector3();
+    const _freeQ = new THREE.Quaternion();
+    const _axisQ = new THREE.Quaternion();
+    const _seatQW = new THREE.Quaternion();
+    const _frameQ = new THREE.Quaternion();
+    const _cFree = new THREE.Vector3();
+    const _cAxis = new THREE.Vector3();
+    const _perp = new THREE.Vector3();
+    const _closest = new THREE.Vector3();
+    const _onAxis = new THREE.Vector3();
+
+    function updateFalling(dt) {
+      holdables.forEach(function (h) {
+        if (h.state !== "falling") return;
+        h.vy -= 9.8 * dt;
+        h.object.position.y += h.vy * dt;
+        const groundOrigin = h.groundY;
+        if (h.object.position.y <= groundOrigin) {
+          h.object.position.y = groundOrigin;
+          if (h.vy < -0.35) {
+            emit("setdown", { id: h.id, speed: -h.vy });
+            h.vy = -h.vy * 0.18;
+          } else {
+            if (h.vy < -0.05) emit("setdown", { id: h.id, speed: -h.vy });
+            h.vy = 0;
+            h.state = "rest";
+            h.restPos.copy(h.object.position);
+          }
+        }
+      });
+    }
+
+    function update(dt) {
+      frame.updateMatrixWorld(true);
+      updateFalling(dt);
+      if (knobDrag) {
+        const before = knobDrag.value;
+        knobDrag.value = clamp(knobDrag.value + pendingTurn / (TAU * (knobDrag.turns || 1)), 0, 1);
+        if (knobDrag.value !== before && knobDrag.onChange) knobDrag.onChange(knobDrag.value, knobDrag.value - before);
+      }
+      if (!held) { pendingTurn = 0; return; }
+      const h = held.h;
+      const f = held.fit;
+      const fitOn = f && (!f.enabled || f.enabled());
+
+      // 1. Where the hand is: on a level plane at hand height under the cursor, kept out of the assembly.
+      plane.constant = -cfg.carryY;
+      if (rayValid && ray.intersectPlane(plane, v1)) held.target.copy(v1);
+      const bnd = cfg.bounds;
+      held.target.x = clamp(held.target.x, bnd.minX, bnd.maxX);
+      held.target.z = clamp(held.target.z, bnd.minZ, bnd.maxZ);
+      // How fast the hand is moving (from the cursor, so it counts while the part is pinned to an axis too).
+      if (dt > 0) held.speed = follow(held.speed, held.target.distanceTo(held.lastTarget) / dt, dt, 10);
+      held.lastTarget.copy(held.target);
+
+      // 2. Where the cursor ray passes the part's hole axis.
+      let lateral = Infinity;
+      let s = 0;
+      if (fitOn) {
+        fitAxisWorld(f, _axisW);
+        fitPointWorld(f, 0, _origin);
+        // Closest points between the cursor ray and the axis line.
+        const w0 = v1.copy(ray.origin).sub(_origin);
+        const b = ray.direction.dot(_axisW);
+        const d = ray.direction.dot(w0);
+        const e = _axisW.dot(w0);
+        const den = 1 - b * b;
+        if (den > 1e-6) {
+          const tr = Math.max(0, (b * e - d) / den);
+          s = e + b * tr;
+          _closest.copy(ray.origin).addScaledVector(ray.direction, tr);
+          _onAxis.copy(_origin).addScaledVector(_axisW, s);
+          lateral = _closest.distanceTo(_onAxis);
+        }
+      }
+      held.s = s;
+      held.lateral = lateral;
+
+      const captured = fitOn && lateral < f.captureR * (held.phase === "engaged" ? 2.5 : 1) && s > -0.01 && s < f.approach + 0.08;
+      if (!captured || held.phase === "carry") pushOut(held.target, h.radius);
+
+      // 3. The hand carries the part with some weight: a critically damped spring.
+      const w = 16;
+      v2.copy(held.target).sub(held.pos).multiplyScalar(w * w).addScaledVector(held.vel, -2 * w);
+      held.vel.addScaledVector(v2, dt);
+      held.pos.addScaledVector(held.vel, dt);
+
+      if (held.flip) {
+        held.flip.t = Math.min(1, held.flip.t + dt / 0.32);
+        q1.setFromAxisAngle(held.flip.axis, Math.PI * smooth01(held.flip.t));
+        held.quat.copy(q1).multiply(held.flip.from);
+        if (held.flip.t >= 1) held.flip = null;
+      }
+
+      // 4. Phase: carry, lining up near the hole, then on the hole's axis.
+      if (held.phase !== "engaged") {
+        const aGoal = captured ? smooth01((f.captureR - lateral) / (f.captureR * 0.6)) : 0;
+        held.a = follow(held.a, aGoal, dt, 14);
+        if (held.a < 0.002) held.a = 0;
+        held.phase = held.a > 0 ? "aligning" : "carry";
+        if (held.phase === "aligning") {
+          v3.copy(h.axisLocal).applyQuaternion(held.quat);
+          held.flipped = v3.dot(_axisW) < -0.05;
+          if (held.a > 0.95 && s <= f.approach + 0.012 && !held.flip) {
+            held.phase = "engaged";
+            held.a = 1;
+            h.st = createEngageState(f, false);
+            emit("align", { id: h.id, flipped: held.flipped });
+          }
+        }
+      }
+      if (held.phase === "engaged") {
+        if (!fitOn && !(h.st && h.st.seated)) {
+          held.phase = "aligning";
+        } else {
+          const alongTarget = lateral < f.captureR * 2.5 ? s : h.st.along;
+          const evs = stepEngaged(f, h.st, { alongTarget: alongTarget, turn: pendingTurn, handSpeed: held.speed, flipped: held.flipped }, dt);
+          for (let i = 0; i < evs.length; i++) {
+            const e = evs[i];
+            if (e.type === "exit") {
+              held.phase = "aligning";
+              held.a = 0.9;
+              h.st = null;
+              emit("exit", { id: h.id });
+              break;
+            }
+            emit(e.type, { id: h.id, fitId: f.id, cross: e.cross, along: h.st.along });
+            if (!held) return; // a seat can end the hold (the game marks the part seated)
+          }
+        }
+      }
+      pendingTurn = 0;
+
+      // 5. Pose. Free: the part's center follows the hand, swaying a little with its motion.
+      _freeQ.copy(held.quat);
+      if (held.phase !== "engaged") {
+        v3.copy(held.vel).setY(0);
+        const sp = v3.length();
+        if (sp > 1e-4) {
+          _perp.copy(UP).cross(v3).normalize();
+          q1.setFromAxisAngle(_perp, clamp(sp * 0.35, 0, 0.18));
+          _freeQ.premultiply(q1);
+        }
+      }
+      _cFree.copy(held.pos);
+      if (held.a <= 0) {
+        h.object.quaternion.copy(_freeQ);
+        h.object.position.copy(_cFree).sub(v1.copy(h.centroid).applyQuaternion(_freeQ));
+        return;
+      }
+      // On the axis: origin on the hole's axis, turned by the thread, cocked by the tilt.
+      const st = h.st;
+      const along = held.phase === "engaged" ? st.along : Math.max(s, f.approach);
+      const full = (f.turns || 0) * TAU;
+      const spin = st ? st.spin + st.freeSpin : full;
+      frame.getWorldQuaternion(_frameQ);
+      _seatQW.copy(_frameQ).multiply(f.seatQuat);
+      if (held.flipped && !f.symmetric) {
+        _perp.copy(h.axisLocal).cross(UP);
+        if (_perp.lengthSq() < 1e-6) _perp.set(0, 0, 1);
+        q2.setFromAxisAngle(_perp.normalize(), Math.PI);
+        _seatQW.multiply(q2);
+      }
+      _axisQ.setFromAxisAngle(_axisW, spin).multiply(_seatQW);
+      const tilt = st ? st.tilt : TUNING.tiltRest;
+      _perp.copy(_axisW).cross(UP);
+      if (_perp.lengthSq() < 1e-6) _perp.set(1, 0, 0);
+      q3.setFromAxisAngle(_perp.normalize(), tilt);
+      _axisQ.premultiply(q3);
+      fitPointWorld(f, along, v4);
+      _cAxis.copy(h.centroid).applyQuaternion(_axisQ).add(v4);
+      const a = held.a;
+      h.object.quaternion.slerpQuaternions(_freeQ, _axisQ, a);
+      v3.lerpVectors(_cFree, _cAxis, a);
+      h.object.position.copy(v3).sub(v1.copy(h.centroid).applyQuaternion(h.object.quaternion));
+      if (held.phase === "engaged") {
+        // The hand stays with the part while it is on the axis, so letting go and grabbing again does not jump.
+        held.pos.copy(_cAxis);
+        held.vel.set(0, 0, 0);
+        held.quat.copy(_freeQ);
+      }
+    }
+
+    // What the camera should look at: the hole the held part is lining up with.
+    function getFocus() {
+      if (!held || !held.fit || held.phase === "carry") return null;
+      const f = held.fit;
+      fitAxisWorld(f, _axisW);
+      const along = held.phase === "engaged" && held.h.st ? held.h.st.along : f.approach;
+      return { point: fitPointWorld(f, along * 0.5, new THREE.Vector3()), axis: _axisW.clone(), fitId: f.id, phase: held.phase, a: held.a };
+    }
+
+    function getHeld() { return held ? held.h.id : null; }
+    function isBusy() { return !!(held || knobDrag); }
+
+    function owns(id) {
+      const h = holdables.get(id);
+      return !!(h && h.owned);
+    }
+
+    // Makes a part the game placed (tray or seat) the bench's again: forgets any hand state.
+    function forget(id) {
+      const h = holdables.get(id);
+      if (!h) return;
+      if (held && held.h === h) held = null;
+      h.state = "rest";
+      h.owned = false;
+      h.st = null;
+    }
+
+    function markSeated(id) {
+      const h = holdables.get(id);
+      if (!h) return;
+      if (held && held.h === h) held = null;
+      h.state = "seated";
+      h.owned = false;
+      h.st = null;
+    }
+
+    function reset() {
+      held = null;
+      knobDrag = null;
+      holdables.forEach(function (h) { h.state = "rest"; h.owned = false; h.st = null; });
+    }
+
+    function getState() {
+      const out = { held: null, knob: knobDrag ? { id: knobDrag.id, value: knobDrag.value } : null, parts: {} };
+      if (held) {
+        const st = held.h.st;
+        out.held = {
+          id: held.h.id, phase: held.phase, a: held.a, flipped: held.flipped, lateral: held.lateral, s: held.s,
+          along: st ? st.along : null, spin: st ? st.spin : null, tilt: st ? st.tilt : null, cross: st ? st.cross : null, seated: st ? st.seated : null
+        };
+      }
+      holdables.forEach(function (h) { out.parts[h.id] = h.state; });
+      return out;
+    }
+
+    return {
+      registerHoldable: registerHoldable,
+      registerFit: registerFit,
+      registerKnob: registerKnob,
+      setRest: setRest,
+      pointerDown: pointerDown,
+      pointerMove: pointerMove,
+      pointerUp: pointerUp,
+      wheel: wheel,
+      flip: flip,
+      hover: hover,
+      update: update,
+      getFocus: getFocus,
+      getHeld: getHeld,
+      isBusy: isBusy,
+      owns: owns,
+      forget: forget,
+      markSeated: markSeated,
+      reset: reset,
+      getState: getState,
+      holdables: holdables,
+      fits: fits,
+      knobs: knobs
+    };
+  }
+
+  return {
+    TUNING: TUNING,
+    THERMOLOCK_VERBS: THERMOLOCK_VERBS,
+    TRAY_FLIPPED: TRAY_FLIPPED,
+    createEngageState: createEngageState,
+    stepEngaged: stepEngaged,
+    threadTravel: threadTravel,
+    createBench: createBench
+  };
+});
