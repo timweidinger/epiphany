@@ -9352,6 +9352,20 @@ window.EPI_BOOT = (function () {
       sit: function () {
         const n = plantSpace && plantSpace.nodes;
         return !!(n && n.plant_lot_player_seat && FP.sitIn(n.plant_lot_player_seat, n.plant_lot_player_stand, { instant: true }));
+      },
+      // Proof shots: the eye at a plant-frame point (x, y, z) facing (yaw, pitch), anywhere (the road included), as if
+      // seated there; sitIn copies the pose, so the temporary node goes again at once.
+      perch: function (x, y, z, yaw, pitch) {
+        if (!plantSpace) return false;
+        const w = plantSpace.toWorld(x, z);
+        const seat = new THREE.Object3D();
+        seat.position.set(w.x, y, w.z);
+        seat.rotation.set(pitch || 0, yaw || 0, 0, "YXZ");
+        scene.add(seat);
+        const stand = plantSpace.nodes[plantSpace.spaceId + "_spawn"] || plantSpace.nodes.plant_lot_player_stand || seat;
+        const ok = FP.sitIn(seat, stand, { instant: true });
+        scene.remove(seat);
+        return !!ok;
       }
     },
     // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
