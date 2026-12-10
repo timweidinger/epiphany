@@ -4694,6 +4694,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
           act1rt = window.EPIPHANY_ACT1.create({
             THREE: THREE, scene: scene, camera: camera, renderer: renderer, root: root, interactables: interactables,
             audio: AudioMgr,
+            gameTime: GameTime,
             getFp: function () { const p = FP.getPose(); return { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, eyeY: p.eyeY }; },
             setFp: function (x, z, yaw, pitch) { FP.setPose({ x: x, z: z, yaw: yaw, pitch: pitch }); },
             isFp: function () { return cameraMode === "fp" && state.phase !== "title"; },

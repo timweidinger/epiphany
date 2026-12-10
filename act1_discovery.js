@@ -162,10 +162,10 @@
       L.gain.gain.setTargetAtTime(Math.max(0.0001, level), ac.currentTime, 0.08);
       if (level <= 0) {
         delete loops[name];
-        setTimeout(function () {
+        ctx.gameTime.after(0.5, function () {
           L.nodes.forEach(function (n) { try { if (n.stop) n.stop(); } catch (_) {} try { n.disconnect(); } catch (_) {} });
           try { L.gain.disconnect(); } catch (_) {}
-        }, 500);
+        });
       }
     }
     function distGain(pos, near, far) {
@@ -1495,13 +1495,13 @@
       },
       pick: function (o, d) {
         rcDebug.set(new THREE.Vector3(o[0], o[1], o[2]), new THREE.Vector3(d[0], d[1], d[2]).normalize());
-        const h = rcDebug.intersectObject(ctx.root, true)[0];
+        const h = rcDebug.intersectObject(scene, true)[0];
         if (!h) return null;
         return { p: [+h.point.x.toFixed(3), +h.point.y.toFixed(3), +h.point.z.toFixed(3)], o: h.object.name, m: h.object.material && h.object.material.name };
       },
       pickScreen: function (nx, ny) {
         rcDebug.setFromCamera(new THREE.Vector2(nx * 2 - 1, -(ny * 2 - 1)), camera);
-        const h = rcDebug.intersectObject(ctx.root, true)[0];
+        const h = rcDebug.intersectObject(scene, true)[0];
         if (!h) return null;
         return { p: [+h.point.x.toFixed(3), +h.point.y.toFixed(3), +h.point.z.toFixed(3)], o: h.object.name, m: h.object.material && h.object.material.name };
       }
