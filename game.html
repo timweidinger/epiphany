@@ -9376,6 +9376,7 @@ window.EPI_BOOT = (function () {
     const look = new THREE.Vector3();
     fetch("assets/fp_hand_poses.json").then(function (r) { return r.json(); }).then(function (poses) {
       loader.load("assets/fp_hands.glb", function (gltf) {
+        if (window.EPIPHANY_HUMAN_SHADERS) window.EPIPHANY_HUMAN_SHADERS.loadSkinCtMaps(THREE, gltf);
         fpHands = window.EPIPHANY_FP_HANDS.createHands({
           THREE: THREE, scene: scene, hands: gltf.scene, poses: poses, camera: camera,
           active: function () { return cameraMode === "fp" || cameraMode === "workbench"; },
