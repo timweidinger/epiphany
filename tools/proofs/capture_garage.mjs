@@ -353,6 +353,7 @@ async function main() {
       ["p20_bills", [1.95, 1.45, -2.05], [2.13, 0.90, -2.46]],
       ["p21_calendar_phone", [-0.45, 1.6, -2.25], [-0.50, 1.55, -3.12]],
       ["p22_family_photo", [2.45, 1.30, -1.75], [2.78, 0.98, -2.45]],
+      ["p23_door_wedge", [0.6, 1.3, 1.2], [-1.6, 0.7, -0.8]],
       ["p19_ceiling_paint", [0.3, 1.6, -0.4], [-0.85, 2.55, -1.95]],
     ];
     const ONLY = (process.env.ONLY || "").split(",").filter(Boolean);

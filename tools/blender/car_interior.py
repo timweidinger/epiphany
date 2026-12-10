@@ -1127,10 +1127,10 @@ def build_headliner(parent):
     # Sun visors folded up against the headliner, on their pivot rods and clips
     bm = gw.new_bm()
     zv = cf.WINDSHIELD_TOP[0] + 0.10
-    yv = roof_inner_y(zv) - 0.021
+    yv = roof_inner_y(zv) - 0.005  # the folded visor rests up against the headliner
     for sx in (-1, 1):
-        rbox(bm, (sx * 0.31, yv - 0.012, zv), (0.175, 0.013, 0.078), 0.012, mat=0, flat=(3, 1, 2), rot=rot_x(-13))
-        piping = [(sx * (0.31 + 0.172 * math.cos(a)), yv - 0.012 - 0.075 * math.sin(a) * math.sin(math.radians(13)), zv + 0.075 * math.sin(a))
+        rbox(bm, (sx * 0.31, yv - 0.012, zv), (0.175, 0.013, 0.078), 0.012, mat=0, flat=(3, 1, 2), rot=rot_x(-4))
+        piping = [(sx * (0.31 + 0.172 * math.cos(a)), yv - 0.012 - 0.075 * math.sin(a) * math.sin(math.radians(4)), zv + 0.075 * math.sin(a))
                   for a in np.linspace(0, 2 * math.pi, 49)]
         gw.bm_tube(bm, piping, 0.0028, mat=2, segs=6)
         gw.bm_cyl(bm, (sx * 0.50, yv + 0.012, zv - 0.07), (sx * 0.14, yv + 0.012, zv - 0.07), 0.0045, mat=1, segs=10)
@@ -1155,14 +1155,14 @@ def build_trims(parent):
     for sx in (-1, 1):
         # A-pillar trim along the inside of the pillar, from the dash end to the roof rail
         pts = []
-        for z in np.linspace(-0.86, -0.10, 12):
+        for z in np.linspace(-0.86, -0.10, 32):
             x, y = rail_inner(z, 0.030)
             pts.append((sx * x, y, z))
-        gw.bm_sweep(bm, pts, [(-0.075, -0.012), (-0.062, 0.008), (-0.02, 0.017), (0.050, 0.010), (0.064, -0.012)], (sx, 0.4, 0.0),
-                    mat=0, closed_profile=True)
+        gw.bm_sweep(bm, pts, [(-0.048, -0.010), (-0.038, 0.008), (-0.010, 0.014), (0.030, 0.009), (0.040, -0.010)], (sx, 0.4, 0.0),
+                    mat=1, closed_profile=True)
         # rubber weatherstrips along both trim edges: the door opening's and the windshield's
-        for prof in ([(-0.100, -0.020), (-0.092, 0.002), (-0.072, 0.004), (-0.066, -0.014)],
-                     [(0.058, -0.014), (0.064, 0.004), (0.088, 0.002), (0.096, -0.020)]):
+        for prof in ([(-0.064, -0.018), (-0.059, 0.002), (-0.048, 0.003), (-0.044, -0.012)],
+                     [(0.036, -0.012), (0.040, 0.003), (0.051, 0.002), (0.056, -0.018)]):
             gw.bm_sweep(bm, pts, prof, (sx, 0.4, 0.0), mat=2, closed_profile=True)
         # B-pillar upper and lower trims, inside the pillar band between the door glasses
         xb, yb = rail_inner(B_Z, 0.030)

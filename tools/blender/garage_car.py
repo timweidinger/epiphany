@@ -902,8 +902,8 @@ BAY_MARKS = {"car_bay_core_support": (0.0, 0.70, cf.BAY_Z[0]), "car_bay_cowl": (
 # Prologue marks (car-local glTF). The seated eye looks down its -z, pitched down a little toward the cluster; the
 # standing spot is beside the open driver's door, facing forward (fp_controls sitIn). Steam from a boiling radiator
 # leaves through the seam between the hood's front edge and the grille, spread across STEAM_HALF_W either side.
-SEAT_EYE = (cf.DRIVER_X, 1.19, 0.17)  # about 0.69 m above the hip point
-SEAT_EYE_PITCH_DEG = -8.0
+SEAT_EYE = (cf.DRIVER_X, 1.21, 0.22)  # about 0.71 m above and 0.14 m behind the hip point, the torso reclined
+SEAT_EYE_PITCH_DEG = -13.0
 STAND_SPOT = (-1.20, 0.0, 0.10)
 STEAM_EMITTER = (0.10, 0.745, cf.HOOD_FRONT[0] - 0.012)
 STEAM_HALF_W = 0.45
