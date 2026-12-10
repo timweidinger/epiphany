@@ -184,7 +184,7 @@ if (locked) {
   expect(!leaks.console && !leaks.act2 && !leaks.depot && !leaks.pitch && !leaks.factory, "lock", "a locked act opened: " + JSON.stringify(leaks));
   const pageText = await page.evaluate(() => document.getElementById("hud").innerText);
   expect(!/Act 2|Act 3|Factory|Depot|Pitch/i.test(pageText), "lock", "the HUD mentions a locked act: " + pageText.replace(/\s+/g, " ").slice(0, 300));
-  expect(await page.evaluate(() => getComputedStyle(document.getElementById("navAct1Summary")).display !== "none"), "lock", "the Act 1 summary must stay reachable");
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById("fpAct1Summary")).display !== "none"), "lock", "the Act 1 summary must stay reachable from the pause sheet");
   await api("sleepInstant");
   await page.waitForTimeout(400);
   p = await checkWorld("a night after the ending", { shipBox: "gone", valveAt: "gone", courierReceipt: true });
@@ -277,9 +277,9 @@ if (locked) {
   expect(await page.evaluate(() => !window.__EPIPHANY__.factory.isActive() && !window.__EPIPHANY__.depotLot.isActive()), "migrated version 1 save", "it must load into the garage");
   // Mouse look holds the pointer after a resume; a player presses Esc to free the cursor before using the bar.
   await page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); });
-  // The slim HUD keeps the bar's buttons in a menu sheet; open it first when the button is not on screen.
-  if (!(await page.isVisible("#navAct1Summary"))) await page.click("#hud .epiNavToggle");
-  await page.click("#navAct1Summary");
+  // In Act 1 the summary lives in the pause sheet (Esc on desktop, the menu button on touch).
+  await page.evaluate(() => window.EPIPHANY_FP_SETTINGS.open());
+  await page.click("#fpAct1Summary");
   expect(await page.evaluate(() => !document.getElementById("act1Ending").classList.contains("hidden")), "migrated version 1 save", "the ending must be available");
   await page.click("#btnEndingRestart");
   expect((await page.textContent("#btnEndingRestart")) === "Erase This Run? Click Again", "start over", "Start Over must ask for a second click");

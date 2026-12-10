@@ -1292,6 +1292,17 @@ body.actsLocked #objCard .epiObjBar { display: none; }
 @keyframes epiObjIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 body.actsLocked #partSpecCard { padding: 8px 10px; }
 body.actsLocked #btnPackShip { margin-top: 8px; }
+/* Act 1 title: the name, one sentence, Enter. */
+body.actsLocked #titleScreen .brandPill,
+body.actsLocked #titleScreen .titleMetaGrid { display: none !important; }
+/* Act 1 title shows the real garage (live 3D) behind the text; plain dark until the garage has loaded. */
+body.actsLocked #titleScreen { background: linear-gradient(90deg, rgba(8, 11, 16, 0.86) 0%, rgba(8, 11, 16, 0.35) 55%, rgba(8, 11, 16, 0.12) 100%); }
+body.actsLocked #titleScreen::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #080b10; pointer-events: none; transition: opacity 1.4s ease; }
+body.actsLocked.garageReady #titleScreen::before { opacity: 0; }
+/* Act 1 bench: subtitles sit just under the bench bar so the tray rows stay visible. */
+@media (min-width: 700px) {
+  body.actsLocked.workbenchActive .epiR-bottom { bottom: auto; top: calc(var(--epi-pad) + var(--epi-dock-real, 48px) + var(--epi-gap)); justify-content: flex-start; }
+}
 /* Act 1 bench: one line (part and action) that keeps the mat clear; spec detail is the part's tooltip. */
 body.actsLocked #benchPanel { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 8px; padding: 6px 6px 6px 12px; }
 body.actsLocked #benchPanel.hidden { display: none; }
@@ -1748,7 +1759,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   const ACTS_LOCKED = SIM.getActsUnlocked() < 2;
   document.body.classList.toggle("actsLocked", ACTS_LOCKED);
   if (ACTS_LOCKED) {
-    document.querySelector(".titleLead").textContent = "Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, and ship it to Detroit before you sleep.";
+    document.querySelector(".titleLead").textContent = "October. A garage, a car that leaks, and no job to go back to.";
     document.querySelectorAll(".titleMetaGrid .metaCard")[2].innerHTML = "<b>Overnight to Detroit</b><span>Foam-pack the prototype, tape the box, and wait for the morning call from Meridian Auto</span>";
     document.getElementById("navHelp").setAttribute("data-tip-keys", "W A S D=Move|Mouse=Look|E=Use what you face|X=Exploded view|F5=Save|Esc=Step back");
     document.querySelector("#titleScreen .brandPill").lastChild.textContent = " Act 1: The Garage";
@@ -6735,7 +6746,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     objCard.setAttribute("data-tip-body", [hudModel.objective.text].concat(hudModel.inTransit.map(function (t) { return t.label + ": " + t.text; })).join("|"));
     objCard.setAttribute("data-tip-keys", obj.where ? "Click=Go to the " + obj.where : "");
     objCard.dataset.action = hudModel.objective.action;
-    if (ACTS_LOCKED) setTaskWord(HUD.taskWord(hudModel, state.phase));
+    if (ACTS_LOCKED) setTaskWord(hudModel.objective.word || "");
 
     // Highlight active nav / pulsing phone alert
     document.getElementById("navWalk").classList.toggle("active", cameraMode === "fp");
@@ -6752,6 +6763,13 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   }
 
   HUD.initRoot(document.getElementById("hud"));
+
+  // Title backdrop: reveal the live garage once its models are in and a few frames have drawn.
+  const garageReadyPoll = setInterval(function () {
+    if (!glbGarageLoaded) return;
+    clearInterval(garageReadyPoll);
+    setTimeout(function () { document.body.classList.add("garageReady"); }, 400);
+  }, 250);
 
   // Act 1 task word: the old word fades out, the new one fades in (0.3 s each).
   let taskWordTimer = null;
@@ -7800,10 +7818,17 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         lookdevPipeline.setFocusImmediate(focusD, focusD < 1.35 ? 1.12 : 1.24);
       }
     } else if (state.phase === "title") {
-      // Gentle atmospheric orbit behind title screen
-      camera.position.set(Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);
-      camera.lookAt(0.0, 1.15, -2.05);
-      if (lookdevPipeline) lookdevPipeline.setFocus(2.85, 1.28);
+      if (ACTS_LOCKED) {
+        // Act 1 title: close on the bench under the lamp, with a drift of a few centimeters
+        camera.position.set(0.18 + Math.sin(elapsed * 0.12) * 0.03, 1.30 + Math.sin(elapsed * 0.09) * 0.012, -1.62);
+        camera.lookAt(0.42, 0.91, -2.20);
+        if (lookdevPipeline) lookdevPipeline.setFocus(0.75, 1.28);
+      } else {
+        // Gentle atmospheric orbit behind title screen
+        camera.position.set(Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);
+        camera.lookAt(0.0, 1.15, -2.05);
+        if (lookdevPipeline) lookdevPipeline.setFocus(2.85, 1.28);
+      }
     } else if (cameraMode === "fp") {
       const endingCard = document.getElementById("act1Ending");
       const modalOpen = saveDrawerOpen ||
