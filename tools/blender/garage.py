@@ -31,6 +31,11 @@ POLYHAVEN_DIR = (
     if os.path.isdir("/home/tim/projects/epiphany/assets/cc0_polyhaven")
     else os.path.join(REPO_ROOT, "assets", "cc0_polyhaven")
 )
+POLYHAVEN_TEX_DIR = (
+    "/home/tim/projects/epiphany/assets/cc0_polyhaven_tex"
+    if os.path.isdir("/home/tim/projects/epiphany/assets/cc0_polyhaven_tex")
+    else os.path.join(REPO_ROOT, "assets", "cc0_polyhaven_tex")
+)
 PROOF_DIR = "/home/tim/dirac/docs/epiphany/proofs/act1_garage_photoreal"
 
 _POLYHAVEN_RAW_CACHE = {}
@@ -222,6 +227,38 @@ def _load_plate_rgb(filename, rot90=0):
     if rot90 % 4 != 0:
         rgb = np.rot90(rgb, k=rot90 % 4).copy()
     return np.clip(rgb, 0.0, 1.0)
+
+
+def _load_polyhaven_tex_rgb(asset_name, filename, colorspace="sRGB", rot90=0):
+    """Load a cached CC0 Poly Haven 1K texture map with exact colorspace before reading float pixels."""
+    full_path = os.path.join(POLYHAVEN_TEX_DIR, asset_name, filename)
+    if not os.path.exists(full_path):
+        raise FileNotFoundError(f"Missing CC0 Poly Haven texture: {full_path}")
+    img = bpy.data.images.load(full_path, check_existing=False)
+    img.colorspace_settings.name = colorspace
+    w, h = img.size
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)
+    rgb = buf.reshape((h, w, 4))[:, :, :3].copy()
+    if rot90 % 4 != 0:
+        rgb = np.rot90(rgb, k=rot90 % 4).copy()
+    return np.clip(rgb, 0.0, 1.0)
+
+
+def _blend_normals(nrm_a, nrm_b, wa=1.0, wb=0.35):
+    """Blend two OpenGL tangent-space normal maps cleanly in tangent space and renormalize."""
+    ax = (nrm_a[:, :, 0] * 2.0 - 1.0) * wa
+    ay = (nrm_a[:, :, 1] * 2.0 - 1.0) * wa
+    az = np.maximum(0.05, nrm_a[:, :, 2] * 2.0 - 1.0)
+    bx = (nrm_b[:, :, 0] * 2.0 - 1.0) * wb
+    by = (nrm_b[:, :, 1] * 2.0 - 1.0) * wb
+    nx = ax + bx
+    ny = ay + by
+    nz = az
+    inv = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
+    out = np.stack([nx * inv * 0.5 + 0.5, ny * inv * 0.5 + 0.5, nz * inv * 0.5 + 0.5], axis=-1)
+    return np.clip(out, 0.0, 1.0)
 
 
 def _make_image(name, rgb, colorspace="sRGB"):
@@ -901,23 +938,24 @@ def build_materials():
     """Build photorealistic PBR materials from real 1024x1024 photographic plates + Sobel normal/roughness maps."""
     mats = {}
 
-    # 1. CRACKED & OIL-STAINED CONCRETE SLAB FLOOR (1024px real epoxy_concrete_floor.jpg + cracks & oil stains!)
-    floor_rgb = _load_plate_rgb("epoxy_concrete_floor.jpg", rot90=0)
+    # 1. REAL LASER-SCANNED SCUFFED INDUSTRIAL CONCRETE FLOOR (CC0 Poly Haven concrete_floor_worn_001 + hairline cracks & oil stains!)
+    floor_rgb = _load_polyhaven_tex_rgb("concrete_floor_worn_001", "concrete_floor_worn_001_diff_1k.jpg", "sRGB")
+    floor_nrm_ph = _load_polyhaven_tex_rgb("concrete_floor_worn_001", "concrete_floor_worn_001_nor_gl_1k.png", "Non-Color")
+    floor_arm_ph = _load_polyhaven_tex_rgb("concrete_floor_worn_001", "concrete_floor_worn_001_arm_1k.jpg", "Non-Color")
     S_fl = floor_rgb.shape[0]
     floor_lum = 0.299 * floor_rgb[:, :, 0] + 0.587 * floor_rgb[:, :, 1] + 0.114 * floor_rgb[:, :, 2]
     floor_macro = _box_blur(floor_lum, radius=18)
     floor_mid = _box_blur(floor_lum, radius=4)
-    floor_fine = floor_lum - _box_blur(floor_lum, radius=2)
     # Procedural branching concrete shrinkage hairline cracks (random-walk polylines across 1024px slab!)
     crack_mask = np.zeros((S_fl, S_fl), dtype=np.float32)
     rng_c = np.random.default_rng(701)
     for start_x, start_y, ang0, steps, width_px in (
-        (120.0, 90.0, 0.42, 440, 2.3),
-        (680.0, 140.0, 2.15, 400, 2.0),
-        (340.0, 520.0, 0.95, 340, 1.7),
-        (820.0, 660.0, 3.65, 320, 1.6),
-        (510.0, 240.0, 1.48, 280, 1.4),
-        (190.0, 780.0, 5.20, 260, 1.3),
+        (120.0, 90.0, 0.42, 440, 2.2),
+        (680.0, 140.0, 2.15, 400, 1.9),
+        (340.0, 520.0, 0.95, 340, 1.6),
+        (820.0, 660.0, 3.65, 320, 1.5),
+        (510.0, 240.0, 1.48, 280, 1.3),
+        (190.0, 780.0, 5.20, 260, 1.2),
     ):
         cx_c, cy_c, ang = start_x, start_y, ang0
         for st in range(steps):
@@ -935,7 +973,6 @@ def build_materials():
                         px_i = (ix + dx_c) % S_fl
                         if w_val > crack_mask[py_i, px_i]:
                             crack_mask[py_i, px_i] = w_val
-            # Occasional hairline fork off main crack
             if st in (110, 230):
                 fx_c, fy_c, fang = cx_c, cy_c, ang + float(rng_c.choice([-0.85, 0.85]))
                 for _ in range(95):
@@ -946,109 +983,95 @@ def build_materials():
                     crack_mask[iy2, ix2] = max(crack_mask[iy2, ix2], 0.78)
                     crack_mask[(iy2 + 1) % S_fl, ix2] = max(crack_mask[(iy2 + 1) % S_fl, ix2], 0.45)
     crack_halo = _box_blur(crack_mask, radius=3)
-    # Macro concrete dust patches, subtle warm concrete tint & weathered dark oil blotches
     fl_dust = _fbm(S_fl, [4, 12, 32], 702)
-    fl_stain = np.clip((0.40 - _fbm(S_fl, [4, 10, 24], 703)) * 3.8, 0.0, 1.0)
-    floor_oil = np.clip(np.clip((0.285 - floor_macro) * 5.8, 0.0, 1.0) + 0.65 * fl_stain, 0.0, 1.0)
-    floor_pits = np.clip((floor_mid - floor_lum) * 8.0, 0.0, 1.0)
-    # Authentic warm-gray aged garage slab with dusty pale mottling, dark oil blotches & recessed dark cracks
-    conc_base = floor_rgb * np.array([1.06, 1.02, 0.95], dtype=np.float32) * (0.84 + 0.34 * fl_dust[:, :, None])
-    conc_base = conc_base * (1.0 - 0.56 * fl_stain[:, :, None]) + np.array([0.04, 0.036, 0.030], dtype=np.float32) * (0.35 * fl_stain[:, :, None])
-    conc_base = conc_base * (1.0 - 0.72 * crack_mask[:, :, None] - 0.16 * crack_halo[:, :, None])
-    conc_base = np.clip(conc_base, 0.012, 0.88)
+    fl_stain = np.clip((0.39 - _fbm(S_fl, [4, 10, 24], 703)) * 3.5, 0.0, 1.0)
+    floor_oil = np.clip(np.clip((0.31 - floor_macro) * 4.5, 0.0, 1.0) + 0.62 * fl_stain, 0.0, 1.0)
+    floor_pits = np.clip((floor_mid - floor_lum) * 7.0, 0.0, 1.0)
+    # Warm-balanced scuffed industrial concrete slab preserving laser-scanned drag scuffs & aggregate chips
+    conc_base = floor_rgb * np.array([1.06, 1.03, 0.97], dtype=np.float32) * (0.86 + 0.28 * fl_dust[:, :, None])
+    conc_base = conc_base * (1.0 - 0.50 * fl_stain[:, :, None]) + np.array([0.04, 0.036, 0.030], dtype=np.float32) * (0.32 * fl_stain[:, :, None])
+    conc_base = conc_base * (1.0 - 0.68 * crack_mask[:, :, None] - 0.14 * crack_halo[:, :, None])
+    conc_base = np.clip(conc_base, 0.015, 0.86)
     conc_rough = np.clip(
-        0.74 + 0.16 * floor_pits + 0.18 * crack_mask - 0.56 * floor_oil + 0.10 * (fl_dust - 0.5),
-        0.12, 0.95
+        floor_arm_ph[:, :, 1] * 1.18 + 0.12 * floor_pits + 0.18 * crack_mask - 0.36 * floor_oil + 0.08 * (fl_dust - 0.5),
+        0.16, 0.94
     )
-    conc_ao = np.clip(0.96 - 0.30 * floor_pits - 0.72 * crack_mask - 0.22 * fl_stain, 0.22, 1.0)
-    conc_orm = np.stack([conc_ao, conc_rough, np.clip(0.08 * floor_oil, 0.0, 0.10)], axis=-1)
-    h_conc = 0.45 * (floor_lum - floor_macro) + 0.92 * floor_fine - 0.22 * floor_pits - 0.96 * crack_mask
+    conc_ao = np.clip(floor_arm_ph[:, :, 0] * (1.0 - 0.68 * crack_mask - 0.18 * fl_stain), 0.22, 1.0)
+    conc_orm = np.stack([conc_ao, conc_rough, np.clip(0.05 * floor_oil, 0.0, 0.06)], axis=-1)
+    crack_nrm = _sobel_normal(_box_blur(-0.95 * crack_mask, radius=1), 5.2)
+    conc_nrm = _blend_normals(floor_nrm_ph, crack_nrm, wa=1.15, wb=0.85)
     mats["concrete_slab"] = make_pbr_mat(
-        "Mat_Concrete_Slab", conc_base, conc_orm, _sobel_normal(_box_blur(h_conc, radius=1), 6.0), normal_strength=0.96
+        "Mat_Concrete_Slab", conc_base, conc_orm, conc_nrm, normal_strength=0.98
     )
 
-    # 2. WEATHERED PEELING OFF-WHITE PAINTED CMU CINDERBLOCK WALL (1024px real plate + paint patina & damp streaks!)
-    cmu_rgb = _load_plate_rgb("cinderblock_garage_wall.jpg", rot90=0)
+    # 2. REAL LASER-SCANNED WEATHERED GRAY MASONRY WALL (CC0 Poly Haven brick_wall_08 + real 3D physical wall displacement!)
+    cmu_rgb = _load_polyhaven_tex_rgb("brick_wall_08", "brick_wall_08_diff_1k.jpg", "sRGB")
+    cmu_nrm_ph = _load_polyhaven_tex_rgb("brick_wall_08", "brick_wall_08_nor_gl_1k.png", "Non-Color")
+    cmu_arm_ph = _load_polyhaven_tex_rgb("brick_wall_08", "brick_wall_08_arm_1k.jpg", "Non-Color")
+    cmu_disp_ph = _load_polyhaven_tex_rgb("brick_wall_08", "brick_wall_08_disp_1k.png", "Non-Color")[:, :, 0]
     S_cmu = cmu_rgb.shape[0]
     cmu_lum = 0.299 * cmu_rgb[:, :, 0] + 0.587 * cmu_rgb[:, :, 1] + 0.114 * cmu_rgb[:, :, 2]
-    cmu_macro = _box_blur(cmu_lum, radius=10)
-    cmu_fine = cmu_lum - _box_blur(cmu_lum, radius=2)
-    cmu_warmth = np.clip((cmu_rgb[:, :, 0] - cmu_rgb[:, :, 2] - 0.012) * 14.0, 0.0, 1.0)
-    cmu_trough = np.clip((cmu_macro - cmu_lum) * 7.5, 0.0, 1.0)
-    mortar_mask = np.clip(0.65 * cmu_trough + 0.55 * cmu_warmth, 0.0, 1.0)
-    # Aged off-white / warm concrete-putty garage paint with peeling patches & vertical moisture drip streaks!
-    cmu_peel_n = _fbm(S_cmu, [4, 12, 36, 96], 704)
-    peel_mask = np.clip((0.43 - cmu_peel_n) * 7.0, 0.0, 1.0)  # patches where old whitewash peeled back to dark gray block
-    # Vertical moisture / rust drip streaks (stretched vertically along Y)
+    # Mortar mask directly from laser-scanned displacement troughs (accurate physical recessed joints!)
+    mortar_mask = np.clip((0.70 - cmu_disp_ph) * 2.8, 0.0, 1.0)
+    # Subtle garage age patina: faint lime dust/wash + vertical moisture drip streaks (never erasing photographic brick texture!)
+    cmu_dust_n = _fbm(S_cmu, [4, 12, 32], 704)
     streak_raw = _fbm(256, [16, 48], 705)
     streak_v = np.repeat(streak_raw[::4, :], 16, axis=0)
     streak_v = np.repeat(streak_v, 4, axis=1)[:S_cmu, :S_cmu]
-    damp_mask = np.clip((0.48 - streak_v) * 3.4, 0.0, 1.0) * (0.45 + 0.55 * _fbm(S_cmu, [4, 8], 706))
-    # Subtle per-course / per-block tonal shift so masonry never reads as a uniform repeating tile
-    yy_c = np.linspace(0.0, 1.0, S_cmu, dtype=np.float32)[:, None]
-    xx_c = np.linspace(0.0, 1.0, S_cmu, dtype=np.float32)[None, :]
-    course_idx = np.floor(yy_c * 8.0).astype(np.int32)
-    block_idx = np.floor((xx_c * 4.0 + (course_idx % 2) * 0.5)).astype(np.int32)
-    blk_hash = ((course_idx * 37 + block_idx * 17) % 11) / 10.0
-    blk_tone = 0.88 + 0.20 * blk_hash
-    # Painted weathered off-white block surface preserving photographic pore micro-contrast
-    pore_mod = np.clip(0.76 + 0.72 * (cmu_lum - 0.16), 0.32, 1.18)[:, :, None]
-    paint_coat = np.array([0.52, 0.50, 0.45], dtype=np.float32)[None, None, :] * pore_mod * blk_tone[:, :, None]
-    raw_block = cmu_rgb * np.array([0.88, 0.86, 0.82], dtype=np.float32) * blk_tone[:, :, None]
-    # Blend painted off-white coat with peeling raw gray block patches and gritty darker mortar joints
-    cmu_mix = paint_coat * (1.0 - 0.72 * peel_mask[:, :, None]) + raw_block * (0.72 * peel_mask[:, :, None])
-    cmu_mix = cmu_mix * (1.0 - 0.48 * mortar_mask[:, :, None]) + np.array([0.16, 0.15, 0.13], dtype=np.float32) * (0.42 * mortar_mask[:, :, None])
-    # Warm ochre-brown vertical moisture/rust stains
-    cmu_mix = cmu_mix * (1.0 - 0.44 * damp_mask[:, :, None]) + np.array([0.24, 0.19, 0.12], dtype=np.float32) * (0.34 * damp_mask[:, :, None])
-    cmu_base = np.clip(cmu_mix, 0.025, 0.84)
-    cmu_rough = np.clip(0.82 + 0.14 * mortar_mask + 0.08 * peel_mask - 0.08 * damp_mask, 0.68, 0.98)
-    cmu_ao = np.clip(1.0 - 0.54 * mortar_mask - 0.24 * cmu_trough - 0.12 * damp_mask, 0.30, 1.0)
+    damp_mask = np.clip((0.46 - streak_v) * 3.0, 0.0, 1.0) * (0.40 + 0.60 * _fbm(S_cmu, [4, 8], 706))
+    # Keep authentic neutral weathered gray masonry from brick_wall_08 with gentle tonal lift so raking tungsten reads crisply
+    cmu_desat = cmu_lum[:, :, None] + (cmu_rgb - cmu_lum[:, :, None]) * 0.55
+    cmu_mix = cmu_desat * np.array([1.12, 1.10, 1.06], dtype=np.float32) * (0.90 + 0.20 * cmu_dust_n[:, :, None])
+    cmu_mix = cmu_mix * (1.0 - 0.26 * mortar_mask[:, :, None])
+    cmu_mix = cmu_mix * (1.0 - 0.28 * damp_mask[:, :, None]) + np.array([0.22, 0.18, 0.13], dtype=np.float32) * (0.20 * damp_mask[:, :, None])
+    cmu_base = np.clip(cmu_mix, 0.03, 0.82)
+    cmu_rough = np.clip(cmu_arm_ph[:, :, 1] * 1.02 + 0.06 * mortar_mask - 0.06 * damp_mask, 0.72, 0.98)
+    cmu_ao = np.clip(cmu_arm_ph[:, :, 0] * (1.0 - 0.22 * mortar_mask - 0.08 * damp_mask), 0.28, 1.0)
     cmu_orm = np.stack([cmu_ao, cmu_rough, np.zeros_like(cmu_lum)], axis=-1)
-    h_cmu = 0.48 * cmu_lum + 1.05 * cmu_fine - 0.46 * mortar_mask - 0.14 * peel_mask
+    cmu_sobel_detail = _sobel_normal(_box_blur(cmu_disp_ph, radius=1), 2.4)
+    cmu_nrm = _blend_normals(cmu_nrm_ph, cmu_sobel_detail, wa=1.0, wb=0.22)
     mats["cmu_wall"] = make_pbr_mat(
-        "Mat_CMU_Cinderblock", cmu_base, cmu_orm, _sobel_normal(_box_blur(h_cmu, radius=1), 6.2), normal_strength=1.24
+        "Mat_CMU_Cinderblock", cmu_base, cmu_orm, cmu_nrm, normal_strength=1.18
     )
 
-    # 3. WEATHERED HONEY-OAK BUTCHER-BLOCK WORKBENCH (1024px natural desaturated honey-brown #8a6844 + scratches & oil stains!)
-    oak_rgb = _load_plate_rgb("oak_workbench_wood.jpg", rot90=1)
+    # 3. REAL LASER-SCANNED OILED WORKSHOP TIMBER WORKBENCH (CC0 Poly Haven wood_table_worn + subtle shop oil stains & scratches!)
+    oak_rgb = _load_polyhaven_tex_rgb("wood_table_worn", "wood_table_worn_diff_1k.jpg", "sRGB")
+    oak_nrm_ph = _load_polyhaven_tex_rgb("wood_table_worn", "wood_table_worn_nor_gl_1k.png", "Non-Color")
+    oak_arm_ph = _load_polyhaven_tex_rgb("wood_table_worn", "wood_table_worn_arm_1k.jpg", "Non-Color")
     S_oak = oak_rgb.shape[0]
     oak_lum = 0.299 * oak_rgb[:, :, 0] + 0.587 * oak_rgb[:, :, 1] + 0.114 * oak_rgb[:, :, 2]
-    oak_macro = _box_blur(oak_lum, radius=14)
-    oak_fine = oak_lum - _box_blur(oak_lum, radius=2)
-    oak_oil_patch = np.clip((0.40 - _fbm(S_oak, [4, 10, 24], 731)) * 3.4, 0.0, 1.0)
-    oak_oil = np.clip(np.clip((0.36 - oak_macro) * 4.8, 0.0, 1.0) + 0.55 * oak_oil_patch, 0.0, 1.0)
-    oak_grooves = np.clip((oak_macro - oak_lum) * 6.5, 0.0, 1.0)
-    # Workshop chisel marks, vise scratches & tool gouges across the oak surface
+    oak_oil_patch = np.clip((0.39 - _fbm(S_oak, [4, 10, 24], 731)) * 3.1, 0.0, 1.0)
+    # Subtle workshop chisel marks & tool scratches across the oiled timber top
     oak_scratch = np.zeros((S_oak, S_oak), dtype=np.float32)
     rng_sc = np.random.default_rng(732)
-    for _ in range(52):
+    for _ in range(38):
         sx0 = float(rng_sc.uniform(0, S_oak))
         sy0 = float(rng_sc.uniform(0, S_oak))
-        ang_s = float(rng_sc.normal(0.0, 0.38))
-        slen = int(rng_sc.uniform(28, 125))
-        sw = float(rng_sc.uniform(0.6, 1.5))
+        ang_s = float(rng_sc.normal(0.0, 0.34))
+        slen = int(rng_sc.uniform(26, 115))
+        sw = float(rng_sc.uniform(0.6, 1.4))
         for st in range(slen):
             px_s = int((sx0 + math.cos(ang_s) * st) % S_oak)
             py_s = int((sy0 + math.sin(ang_s) * st) % S_oak)
-            oak_scratch[py_s, px_s] = max(oak_scratch[py_s, px_s], 0.72)
+            oak_scratch[py_s, px_s] = max(oak_scratch[py_s, px_s], 0.65)
             if sw > 1.05:
-                oak_scratch[(py_s + 1) % S_oak, px_s] = max(oak_scratch[(py_s + 1) % S_oak, px_s], 0.42)
-    # Desaturate heavy orange wood cast (saturation * 0.60) and balance toward natural weathered honey-oak brown (#8a6844)!
-    oak_desat = oak_lum[:, :, None] + (oak_rgb - oak_lum[:, :, None]) * 0.60
-    oak_tinted = oak_desat * np.array([0.88, 0.90, 0.96], dtype=np.float32)
-    # Deepen dark workshop oil stains & weathered tool gouges
-    oak_tinted = oak_tinted * (1.0 - 0.36 * oak_oil_patch[:, :, None]) + np.array([0.11, 0.085, 0.058], dtype=np.float32) * (0.24 * oak_oil_patch[:, :, None])
-    oak_tinted = oak_tinted * (1.0 - 0.42 * oak_scratch[:, :, None])
-    oak_base = np.clip(oak_tinted * 0.92, 0.025, 0.78)
+                oak_scratch[(py_s + 1) % S_oak, px_s] = max(oak_scratch[(py_s + 1) % S_oak, px_s], 0.36)
+    # Lift wood_table_worn exposure into warm natural desaturated honey-brown workshop oak while keeping real photographic grain!
+    oak_desat = oak_lum[:, :, None] + (oak_rgb - oak_lum[:, :, None]) * 0.78
+    oak_tinted = oak_desat * np.array([1.46, 1.62, 1.98], dtype=np.float32)
+    oak_tinted = oak_tinted * (1.0 - 0.30 * oak_oil_patch[:, :, None]) + np.array([0.10, 0.075, 0.048], dtype=np.float32) * (0.20 * oak_oil_patch[:, :, None])
+    oak_tinted = oak_tinted * (1.0 - 0.34 * oak_scratch[:, :, None])
+    oak_base = np.clip(oak_tinted, 0.03, 0.78)
     oak_rough = np.clip(
-        0.54 + 0.16 * oak_grooves + 0.14 * oak_scratch - 0.16 * oak_oil + 0.08 * np.clip(-oak_fine * 4.0, 0.0, 1.0),
-        0.40, 0.72
+        oak_arm_ph[:, :, 1] * 0.78 + 0.12 * oak_scratch - 0.14 * oak_oil_patch,
+        0.34, 0.72
     )
-    oak_ao = np.clip(1.0 - 0.44 * oak_grooves - 0.32 * oak_scratch, 0.40, 1.0)
+    oak_ao = np.clip(oak_arm_ph[:, :, 0] * (1.0 - 0.28 * oak_scratch), 0.42, 1.0)
     oak_orm = np.stack([oak_ao, oak_rough, np.zeros_like(oak_lum)], axis=-1)
-    h_oak = 0.48 * oak_lum + 1.12 * oak_fine - 0.34 * oak_grooves - 0.42 * oak_scratch
+    scratch_nrm = _sobel_normal(_box_blur(-0.48 * oak_scratch, radius=1), 3.6)
+    oak_nrm = _blend_normals(oak_nrm_ph, scratch_nrm, wa=1.18, wb=0.45)
     mats["oak_bench"] = make_pbr_mat(
-        "Mat_Oak_ButcherBlock", oak_base, oak_orm, _sobel_normal(_box_blur(h_oak, radius=1), 5.0), normal_strength=0.92, clearcoat=0.16, coat_roughness=0.32
+        "Mat_Oak_ButcherBlock", oak_base, oak_orm, oak_nrm, normal_strength=0.96, clearcoat=0.18, coat_roughness=0.30
     )
 
     # 4. TIMBER RAFTERS & SHEATHING (256px dark aged framing lumber)
@@ -2687,24 +2710,62 @@ def build_architecture(mats):
     uv_box_project(bm, scale=0.50)  # 1 tile = 2.0m x 2.0m crisp photographic epoxy concrete scale!
     objs.append(finish_obj("garage_floor", bm, [mats["concrete_slab"], mats["dark_iron"]], smooth_angle=35.0, custom_uv=True))
 
-    # Back & Left Full-Height CMU Cinderblock Walls + Right Lower Curb (subdivided for non-repeating world-space peeling/water-stain weathering!)
-    # 1 tile = 1.62m (8 courses x 20.3cm architectural CMU masonry scale -> uv_scale = 0.617!)
+    # Back & Left Full-Height Masonry Walls + Right Lower Curb with REAL 3D PHYSICAL DISPLACEMENT on Back Wall!
+    # 1 tile = 1.62m (real brick_wall_08 masonry scale -> uv_scale = 0.617!)
     bm = bmesh.new()
-    bm_box(bm, (0.0, 1.50, -3.22), (6.95, 3.04, 0.14), mat_idx=0)
-    # Full-height Left CMU Wall framing the West garage window cleanly (z=-0.36..+1.26, y=1.26..2.04)
+    # Structural light-tight backing behind the displaced interior back wall (front face at z=-3.168, clear of deepest mortar!)
+    bm_box(bm, (0.0, 1.50, -3.238), (6.95, 3.04, 0.14), mat_idx=0)
+    # Full-height Left Wall framing the West garage window cleanly (z=-0.36..+1.26, y=1.26..2.04)
     bm_box(bm, (-3.47, 0.63, 0.0), (0.14, 1.26, 6.50), mat_idx=0)
     bm_box(bm, (-3.47, 2.13, -1.78), (0.14, 1.80, 2.86), mat_idx=0)
     bm_box(bm, (-3.47, 2.13, +2.23), (0.14, 1.80, 1.94), mat_idx=0)
     bm_box(bm, (-3.47, 2.53, +0.45), (0.14, 0.98, 1.62), mat_idx=0)
-    # Right lower CMU curb + front garage door piers
+    # Right lower curb + front garage door piers
     bm_box(bm, (+3.47, 0.60, -1.55), (0.14, 1.20, 3.30), mat_idx=0)
     bm_box(bm, (+3.47, 0.60, +2.35), (0.14, 1.20, 1.75), mat_idx=0)
     bm_box(bm, (-3.00, 1.50, +3.22), (0.90, 3.04, 0.14), mat_idx=0)
     bm_box(bm, (+3.00, 1.50, +3.22), (0.90, 3.04, 0.14), mat_idx=0)
     bm_box(bm, (0.0, 2.66, +3.22), (5.20, 0.76, 0.14), mat_idx=0)
-    # Subdivide large wall faces cleanly so world-space non-repeating peeling paint, water stains & oil grime blend smoothly!
-    bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=7, use_grid_fill=True)
-    objs.append(finish_obj("garage_cmu_walls", bm, [mats["cmu_wall"]], uv_scale=0.617, smooth_angle=30.0))
+    bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=6, use_grid_fill=True)
+    cmu_shell_obj = finish_obj("_cmu_shell_walls", bm, [mats["cmu_wall"]], uv_scale=0.617, smooth_angle=30.0)
+
+    # Real 3D Physically Displaced Back Masonry Wall (subdivided grid + Blender Displace modifier driven by brick_wall_08_disp_1k!)
+    # Mortar joints recess 9-11mm inward behind z=-3.15 so raking tungsten lamp & overhead tubes cast real physical micro-shadows!
+    bm_bw = bmesh.new()
+    bw_uv = bm_bw.loops.layers.uv.verify()
+    nx_bw, ny_bw = 160, 96
+    xs_bw = np.linspace(-3.40, +3.40, nx_bw + 1, dtype=np.float32)
+    ys_bw = np.linspace(0.0, 3.00, ny_bw + 1, dtype=np.float32)
+    grid_v = [[bm_bw.verts.new(g2b(float(gx), float(gy), -3.150)) for gx in xs_bw] for gy in ys_bw]
+    for iy in range(ny_bw):
+        for ix in range(nx_bw):
+            f = bm_bw.faces.new((grid_v[iy][ix], grid_v[iy][ix + 1], grid_v[iy + 1][ix + 1], grid_v[iy + 1][ix]))
+            f.material_index = 0
+            f.smooth = True
+            for lp in f.loops:
+                vco = lp.vert.co
+                lp[bw_uv].uv = (vco.x * 0.617, vco.z * 0.617)
+    back_disp_obj = finish_obj("_cmu_back_displaced", bm_bw, [mats["cmu_wall"]], smooth_angle=55.0, custom_uv=True)
+    disp_img_path = os.path.join(POLYHAVEN_TEX_DIR, "brick_wall_08", "brick_wall_08_disp_1k.png")
+    disp_img = bpy.data.images.load(disp_img_path, check_existing=False)
+    disp_img.colorspace_settings.name = "Non-Color"
+    disp_tex = bpy.data.textures.new("_BrickWallDispTex", type="IMAGE")
+    disp_tex.image = disp_img
+    disp_tex.extension = "REPEAT"
+    dmod = back_disp_obj.modifiers.new("BrickWallDisplace", "DISPLACE")
+    dmod.texture = disp_tex
+    dmod.texture_coords = "UV"
+    dmod.uv_layer = "UVMap"
+    dmod.direction = "NORMAL"
+    dmod.mid_level = 0.80
+    dmod.strength = 0.013
+    bpy.ops.object.select_all(action="DESELECT")
+    back_disp_obj.select_set(True)
+    bpy.context.view_layer.objects.active = back_disp_obj
+    bpy.ops.object.modifier_apply(modifier=dmod.name)
+    bpy.data.textures.remove(disp_tex)
+    bpy.data.images.remove(disp_img)
+    objs.append(_join_objects_into("garage_cmu_walls", [cmu_shell_obj, back_disp_obj], loc_gltf=(0.0, 0.0, 0.0)))
 
     # Upper Aged Drywall on Right Wall around House Door
     bm = bmesh.new()
@@ -4979,13 +5040,9 @@ def build_garage_dressing(mats):
 
     # 3. Extra Authentic Garage Storytelling Props:
     # Jack Stands (pair), Oil Drain Pan under car, Floor Coiled Yellow Extension Cord, Oscillating Metal Floor Fan,
-    # Red Gas Jerrycan, Wall Fire Extinguisher!
+    # Wall Fire Extinguisher + Real CC0 Poly Haven old_tyre & metal_jerrycan beside shelves & car bay!
     # Mat indices: 0=tool_red, 1=dark_iron, 2=ext_cord, 3=oil_yellow, 4=used_oil, 5=brushed_stainless, 6=rubber_black
     bm = bmesh.new()
-
-    # 3A. Red 5-gallon gasoline jerrycan near front-left corner (-3.05, 0.0, +2.35)
-    bm_beveled_box(bm, (-3.05, 0.22, +2.35), (0.30, 0.44, 0.18), rot_euler_gltf=(0, 0.35, 0), bevel_w=0.018, segs=2, mat_idx=0)
-    bm_cyl(bm, (-3.02, 0.47, +2.39), 0.022, 0.018, 0.09, axis="Y", segs=12, rot_euler_gltf=(0.25, 0, 0), mat_idx=3)
 
     # 3B. Wall-mounted Red Fire Extinguisher beside the house door (+3.26, 1.25, +0.05)
     bm_cyl(bm, (3.26, 1.22, 0.05), 0.068, 0.068, 0.42, axis="Y", segs=18, mat_idx=0)
@@ -5042,6 +5099,35 @@ def build_garage_dressing(mats):
         [mats["tool_red"], mats["dark_iron"], mats["ext_cord"], mats["oil_yellow"], mats["used_oil"], mats["brushed_stainless"], mats["rubber_black"]],
         uv_scale=3.0, smooth_angle=35.0
     ))
+
+    # 3G. Real CC0 Poly Haven laser-scanned old_tyre & metal_jerrycan grounded in car-bay corner & beside shelves!
+    ph_corner_parts = []
+    if os.path.exists(os.path.join(POLYHAVEN_DIR, "old_tyre", "old_tyre.gltf")):
+        ph_corner_parts.append(
+            import_polyhaven_asset(
+                "old_tyre",
+                target_parent_or_name="_ph_old_tyre",
+                target_bbox_size_or_scale={"max_dim": 0.62},
+                location=(-3.02, 0.0, -2.76),
+                rotation_euler=(0.0, 0.0, math.radians(18.0)),
+                decimate_ratio=0.28,
+                max_tex_res=256,
+            )
+        )
+    if os.path.exists(os.path.join(POLYHAVEN_DIR, "metal_jerrycan", "metal_jerrycan.gltf")):
+        ph_corner_parts.append(
+            import_polyhaven_asset(
+                "metal_jerrycan",
+                target_parent_or_name="_ph_metal_jerrycan",
+                target_bbox_size_or_scale={"height": 0.46},
+                location=(-2.48, 0.0, -2.86),
+                rotation_euler=(0.0, 0.0, math.radians(-26.0)),
+                decimate_ratio=0.30,
+                max_tex_res=256,
+            )
+        )
+    if ph_corner_parts:
+        objs.append(_join_objects_into("garage_bay_props", ph_corner_parts, loc_gltf=(0.0, 0.0, 0.0)))
 
     # 4. Cycles Ray-Traced Contact AO Receiver Mesh (garage_contact_ao: 1024x1024 RGBA atlas covering:
     #    - Bottom-left  (u: 0.0..0.5, v: 0.0..0.5): Concrete Garage Floor
@@ -5392,10 +5478,13 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
                 bench_smudge = math.exp(-((gx + 0.15) ** 2 / 1.8 + (gy - 1.02) ** 2 / 0.22 + (gz + 3.15) ** 2 / 0.25)) * 0.30
                 chest_smudge = math.exp(-((gx + 3.40) ** 2 / 0.25 + (gy - 0.85) ** 2 / 0.35 + (gz + 1.45) ** 2 / 1.5)) * 0.28
                 floor_splash = max(0.0, (0.55 - gy) / 0.55) * 0.24
+                # Subtle recessed mortar crevice darkening on the physically 3D-displaced back masonry wall (gz < -3.151)
+                mortar_recess = max(0.0, min(1.0, (-3.1505 - gz) / 0.0085)) if gz < -3.140 else 0.0
+                recess_k = 1.0 - 0.16 * mortar_recess
                 # Warm yellowed moisture tint vs cool raw-concrete peel vs dark oil smudge
-                r_c = 0.94 - 0.22 * peel - 0.08 * water_stain - 0.32 * (bench_smudge + chest_smudge) - 0.18 * floor_splash + 0.08 * (macro_p - 0.5)
-                g_c = 0.93 - 0.23 * peel - 0.14 * water_stain - 0.34 * (bench_smudge + chest_smudge) - 0.20 * floor_splash + 0.06 * (macro_p - 0.5)
-                b_c = 0.90 - 0.20 * peel - 0.22 * water_stain - 0.36 * (bench_smudge + chest_smudge) - 0.22 * floor_splash + 0.04 * (mid_p - 0.5)
+                r_c = (0.94 - 0.22 * peel - 0.08 * water_stain - 0.32 * (bench_smudge + chest_smudge) - 0.18 * floor_splash + 0.08 * (macro_p - 0.5)) * recess_k
+                g_c = (0.93 - 0.23 * peel - 0.14 * water_stain - 0.34 * (bench_smudge + chest_smudge) - 0.20 * floor_splash + 0.06 * (macro_p - 0.5)) * recess_k
+                b_c = (0.90 - 0.20 * peel - 0.22 * water_stain - 0.36 * (bench_smudge + chest_smudge) - 0.22 * floor_splash + 0.04 * (mid_p - 0.5)) * recess_k
                 ca_w.data[li].color = (
                     max(0.38, min(1.0, r_c)),
                     max(0.36, min(1.0, g_c)),
@@ -5510,7 +5599,22 @@ def bake_cycles_gi_lightmap(all_objs, mats):
         u_norm = np.clip((uv_2d[:, 0] - u_min) / u_span, 0.0, 1.0)
         v_norm = np.clip((uv_2d[:, 1] - v_min) / v_span, 0.0, 1.0)
 
-        if nm == "workbench":
+        if nm == "garage_cmu_walls":
+            # Give the 3D displaced back masonry wall a clean continuous orthographic UV2 region in the upper 52%
+            # so Cycles 96-spp 6-bounce GI bakes razor-sharp mortar relief & shadow contact with zero Smart-UV fragmentation!
+            uv_2d[:, 0] = uu0 + u_norm * du
+            uv_2d[:, 1] = vv0 + v_norm * (dv * 0.45)
+            bw_v0 = vv0 + dv * 0.48
+            bw_dv = dv * 0.52
+            for poly in me.polygons:
+                if poly.normal.y < -0.25 and poly.center.y > 3.12:
+                    for li in poly.loop_indices:
+                        co = me.vertices[me.loops[li].vertex_index].co
+                        tu = max(0.0, min(1.0, (co.x + 3.40) / 6.80))
+                        tv = max(0.0, min(1.0, co.z / 3.00))
+                        uv_2d[li, 0] = uu0 + tu * du
+                        uv_2d[li, 1] = bw_v0 + tv * bw_dv
+        elif nm == "workbench":
             # Give the hero Oak Workbench Top surface (>12x texels!) the entire upper 64% of workbench's UV2 tile!
             # Legs, frame & underside pack cleanly into the lower 34% (with 2% internal gutter).
             uv_2d[:, 0] = uu0 + u_norm * du
@@ -5786,6 +5890,13 @@ def write_manifest(all_objs):
             "cyclesGiSamples": 96,
             "polyhavenPhotogrammetry": True,
             "polyhavenAssets": sorted(_POLYHAVEN_RAW_CACHE.keys()),
+            "polyhavenPbrSurfaces": [
+                "brick_wall_08",
+                "wood_table_worn",
+                "concrete_floor_worn_001",
+            ],
+            "displaced3dBackWall": True,
+            "displaced3dReliefMm": 10.0,
         },
         "totalTriangles": total_tris,
         "objectCount": len(all_objs),
