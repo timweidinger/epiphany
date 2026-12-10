@@ -157,8 +157,293 @@
     })
   });
 
+  const IBL_HDR_THRESHOLD = 0.78;
+  const IBL_HDR_EXPONENT = 2.4;
+  const IBL_DEFAULT_HDR_BOOST = 7.5;
+
+  const IBL_PRESETS = Object.freeze({
+    garage: Object.freeze({
+      preset: "garage",
+      url: "assets/ibl/ibl_garage_night.webp",
+      hdrBoost: 7.5
+    }),
+    depot_lot: Object.freeze({
+      preset: "depot_lot",
+      url: "assets/ibl/ibl_depot_sunrise.webp",
+      hdrBoost: 8.5
+    }),
+    boardroom: Object.freeze({
+      preset: "boardroom",
+      url: "assets/ibl/ibl_detroit_boardroom.webp",
+      hdrBoost: 6.5
+    }),
+    factory: Object.freeze({
+      preset: "factory",
+      url: "assets/ibl/ibl_factory_floor.webp",
+      hdrBoost: 9.0
+    })
+  });
+
   function clamp(v, lo, hi) {
     return v < lo ? lo : (v > hi ? hi : v);
+  }
+
+  function expandSrgbPixelToHdrLinear(r, g, b, hdrBoost) {
+    const sr = clamp(Number(r) || 0, 0.0, 1.0);
+    const sg = clamp(Number(g) || 0, 0.0, 1.0);
+    const sb = clamp(Number(b) || 0, 0.0, 1.0);
+    const boost = typeof hdrBoost === "number" && isFinite(hdrBoost)
+      ? Math.max(0.0, hdrBoost)
+      : IBL_DEFAULT_HDR_BOOST;
+    const lum = 0.2126 * sr + 0.7152 * sg + 0.0722 * sb;
+    let gain = 1.0;
+    if (lum > IBL_HDR_THRESHOLD) {
+      const t = (lum - IBL_HDR_THRESHOLD) / (1.0 - IBL_HDR_THRESHOLD);
+      gain = 1.0 + boost * Math.pow(t, IBL_HDR_EXPONENT);
+    }
+    return [
+      Math.pow(sr, 2.2) * gain,
+      Math.pow(sg, 2.2) * gain,
+      Math.pow(sb, 2.2) * gain
+    ];
+  }
+
+  function getIblPreset(name) {
+    if (typeof name === "string" && IBL_PRESETS[name]) {
+      return IBL_PRESETS[name];
+    }
+    return IBL_PRESETS.garage;
+  }
+
+  function buildProceduralFallbackPMREM(THREE, renderer) {
+    if (!THREE || !renderer || !THREE.PMREMGenerator || !THREE.Scene || !THREE.Color) return null;
+    const prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
+    const prevToneMapping = renderer.toneMapping;
+    const prevOutputEncoding = renderer.outputEncoding;
+    const prevAutoClear = renderer.autoClear;
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color("#14171c");
+    const pmremGen = new THREE.PMREMGenerator(renderer);
+    const rt = pmremGen.fromScene(envScene, 0.04);
+    pmremGen.dispose();
+    if (renderer.setRenderTarget) renderer.setRenderTarget(prevTarget);
+    renderer.toneMapping = prevToneMapping;
+    renderer.outputEncoding = prevOutputEncoding;
+    renderer.autoClear = prevAutoClear;
+    return rt;
+  }
+
+  function loadPhotographicIBL(opts) {
+    const o = opts || {};
+    const THREE = o.THREE || (typeof globalThis !== "undefined" ? globalThis.THREE : null);
+    const renderer = o.renderer || null;
+    const scene = o.scene || null;
+    const iblCfg = getIblPreset(o.preset);
+    const presetName = iblCfg.preset;
+    const assetUrl = typeof o.url === "string" && o.url.length > 0 ? o.url : iblCfg.url;
+    const boost = typeof o.hdrBoost === "number" && isFinite(o.hdrBoost)
+      ? Math.max(0.0, o.hdrBoost)
+      : iblCfg.hdrBoost;
+
+    let envRT = null;
+    let fallbackRT = null;
+    let disposed = false;
+    let loaded = false;
+    let activeImg = null;
+    const prevEnv = scene ? scene.environment : null;
+
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (activeImg) {
+        activeImg.onload = null;
+        activeImg.onerror = null;
+        activeImg = null;
+      }
+      if (fallbackRT) {
+        if (scene && scene.environment === fallbackRT.texture) {
+          scene.environment = prevEnv || null;
+        }
+        fallbackRT.dispose();
+        fallbackRT = null;
+      }
+      if (envRT) {
+        if (scene && scene.environment === envRT.texture) {
+          scene.environment = prevEnv || null;
+        }
+        if (scene && scene.userData && scene.userData.__photoIblTex === envRT.texture) {
+          delete scene.userData.__photoIblTex;
+          delete scene.userData.__photoIblPreset;
+        }
+        envRT.dispose();
+        envRT = null;
+      }
+      loaded = false;
+    }
+
+    const handle = {
+      preset: presetName,
+      url: assetUrl,
+      hdrBoost: boost,
+      get envRT() { return envRT; },
+      get texture() { return envRT ? envRT.texture : null; },
+      get loaded() { return loaded; },
+      isLoaded: function () { return loaded && !disposed && !!envRT; },
+      dispose: dispose
+    };
+
+    if (!THREE || !renderer || !scene || !THREE.DataTexture || !THREE.PMREMGenerator) {
+      return handle;
+    }
+
+    const ImageCtor = o.Image || (typeof Image !== "undefined" ? Image : null);
+    const doc = o.document || (typeof document !== "undefined" ? document : null);
+    if (!ImageCtor || !doc || typeof doc.createElement !== "function") {
+      return handle;
+    }
+
+    // Synchronous procedural fallback only when scene has no prior environment map
+    if (!scene.environment) {
+      fallbackRT = buildProceduralFallbackPMREM(THREE, renderer);
+      if (fallbackRT) {
+        scene.environment = fallbackRT.texture;
+      }
+    }
+
+    const img = new ImageCtor();
+    activeImg = img;
+    img.crossOrigin = "anonymous";
+    if ("decoding" in img) {
+      img.decoding = "async";
+    }
+    img.onload = function () {
+      activeImg = null;
+      if (disposed) return;
+      let hdrTex = null;
+      let pmremGen = null;
+      try {
+        const w = img.naturalWidth || img.width || 1024;
+        const h = img.naturalHeight || img.height || 512;
+        const canvas = doc.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) throw new Error("2D canvas context unavailable for photographic IBL");
+        ctx.drawImage(img, 0, 0, w, h);
+        const pixels = ctx.getImageData(0, 0, w, h).data;
+        canvas.width = 0;
+        canvas.height = 0;
+
+        const floatArray = new Float32Array(w * h * 4);
+        const inv255 = 1.0 / 255.0;
+        const invKnee = 1.0 / (1.0 - IBL_HDR_THRESHOLD);
+        for (let y = 0; y < h; y++) {
+          const srcRow = (h - 1 - y) * w * 4;
+          const dstRow = y * w * 4;
+          for (let x = 0; x < w; x++) {
+            const si = srcRow + x * 4;
+            const di = dstRow + x * 4;
+            const sr = pixels[si] * inv255;
+            const sg = pixels[si + 1] * inv255;
+            const sb = pixels[si + 2] * inv255;
+            const lum = 0.2126 * sr + 0.7152 * sg + 0.0722 * sb;
+            let gain = 1.0;
+            if (lum > IBL_HDR_THRESHOLD) {
+              const t = (lum - IBL_HDR_THRESHOLD) * invKnee;
+              gain = 1.0 + boost * Math.pow(t, IBL_HDR_EXPONENT);
+            }
+            floatArray[di] = Math.pow(sr, 2.2) * gain;
+            floatArray[di + 1] = Math.pow(sg, 2.2) * gain;
+            floatArray[di + 2] = Math.pow(sb, 2.2) * gain;
+            floatArray[di + 3] = 1.0;
+          }
+        }
+
+        hdrTex = new THREE.DataTexture(floatArray, w, h, THREE.RGBAFormat, THREE.FloatType);
+        hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+        const hasFloatLinear = !!(
+          renderer.extensions &&
+          typeof renderer.extensions.get === "function" &&
+          renderer.extensions.get("OES_texture_float_linear")
+        );
+        hdrTex.minFilter = hasFloatLinear ? THREE.LinearFilter : THREE.NearestFilter;
+        hdrTex.magFilter = hasFloatLinear ? THREE.LinearFilter : THREE.NearestFilter;
+        hdrTex.encoding = THREE.LinearEncoding;
+        hdrTex.generateMipmaps = false;
+        hdrTex.flipY = false;
+        hdrTex.needsUpdate = true;
+
+        const prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
+        const prevToneMapping = renderer.toneMapping;
+        const prevOutputEncoding = renderer.outputEncoding;
+        const prevAutoClear = renderer.autoClear;
+
+        pmremGen = new THREE.PMREMGenerator(renderer);
+        if (typeof pmremGen.compileEquirectangularShader === "function") {
+          pmremGen.compileEquirectangularShader();
+        }
+        const nextEnvRT = pmremGen.fromEquirectangular(hdrTex);
+
+        hdrTex.dispose();
+        hdrTex = null;
+        pmremGen.dispose();
+        pmremGen = null;
+
+        if (renderer.setRenderTarget) renderer.setRenderTarget(prevTarget);
+        renderer.toneMapping = prevToneMapping;
+        renderer.outputEncoding = prevOutputEncoding;
+        renderer.autoClear = prevAutoClear;
+
+        if (disposed) {
+          nextEnvRT.dispose();
+          return;
+        }
+
+        if (fallbackRT) {
+          fallbackRT.dispose();
+          fallbackRT = null;
+        }
+        envRT = nextEnvRT;
+        loaded = true;
+
+        if (!scene.userData) scene.userData = {};
+        scene.userData.__photoIblTex = envRT.texture;
+        scene.userData.__photoIblPreset = presetName;
+        scene.environment = envRT.texture;
+
+        if (typeof globalThis !== "undefined") {
+          if (!globalThis.__epiphanyLookdev) {
+            globalThis.__epiphanyLookdev = {
+              preset: presetName,
+              photoIblLoaded: true,
+              iblPreset: presetName
+            };
+          } else if (!globalThis.__epiphanyLookdev.preset || globalThis.__epiphanyLookdev.preset === presetName) {
+            globalThis.__epiphanyLookdev.photoIblLoaded = true;
+            globalThis.__epiphanyLookdev.iblPreset = presetName;
+          }
+        }
+
+        if (typeof o.onReady === "function") {
+          o.onReady(handle);
+        }
+      } catch (err) {
+        if (hdrTex && typeof hdrTex.dispose === "function") hdrTex.dispose();
+        if (pmremGen && typeof pmremGen.dispose === "function") pmremGen.dispose();
+        if (typeof o.onError === "function") {
+          o.onError(err);
+        }
+      }
+    };
+    img.onerror = function (err) {
+      activeImg = null;
+      if (!disposed && typeof o.onError === "function") {
+        o.onError(err);
+      }
+    };
+    img.src = assetUrl;
+
+    return handle;
   }
 
   function linearizeDepth(depthSample, cameraNear, cameraFar) {
@@ -702,6 +987,30 @@
     const hiddenForDepth = [];
     const traverseStack = [];
 
+    let photoIblHandle = null;
+    if (o.photoIbl !== false) {
+      const iblOpts = (o.photoIbl && typeof o.photoIbl === "object") ? o.photoIbl : {};
+      photoIblHandle = loadPhotographicIBL({
+        THREE: THREE,
+        renderer: renderer,
+        scene: scene,
+        preset: iblOpts.preset || o.iblPreset || presetCfg.name,
+        url: iblOpts.url,
+        hdrBoost: iblOpts.hdrBoost,
+        Image: iblOpts.Image || o.Image,
+        document: iblOpts.document || o.document,
+        onReady: function () {
+          if (disposed) return;
+          if (
+            typeof globalThis !== "undefined" &&
+            (!globalThis.__epiphanyLookdev || globalThis.__epiphanyLookdev.preset === presetCfg.name)
+          ) {
+            syncDiagnostics();
+          }
+        }
+      });
+    }
+
     function updateCameraUniforms() {
       const near = camera.near || 0.05;
       const far = camera.far || 50.0;
@@ -789,6 +1098,8 @@
         dofEnabled: !!dofPass.enabled,
         bloomEnabled: !!(bloomPass && bloomPass.enabled),
         depthReady: !!depthTarget,
+        photoIblLoaded: !!(photoIblHandle && photoIblHandle.isLoaded()),
+        iblPreset: photoIblHandle ? photoIblHandle.preset : presetCfg.name,
         focusDistance: Number(currentFocusDist.toFixed(3)),
         apertureRange: Number(currentAperture.toFixed(3)),
         exposure: Number(gradePass.uniforms.uExposure.value.toFixed(3)),
@@ -874,6 +1185,11 @@
 
     function render(dt, elapsed) {
       if (disposed) return;
+      if (photoIblHandle && photoIblHandle.isLoaded() && photoIblHandle.texture) {
+        if (scene.environment !== photoIblHandle.texture) {
+          scene.environment = photoIblHandle.texture;
+        }
+      }
       if (typeof dt === "number") {
         updateAutoFocus(dt);
       }
@@ -889,6 +1205,11 @@
     function dispose() {
       if (disposed) return;
       disposed = true;
+
+      if (photoIblHandle) {
+        photoIblHandle.dispose();
+        photoIblHandle = null;
+      }
 
       if (depthOverrideMaterial) {
         depthOverrideMaterial.dispose();
@@ -944,6 +1265,7 @@
       gradePass: gradePass,
       depthTarget: depthTarget,
       msaaSamples: msaaSamples,
+      photoIbl: photoIblHandle,
       render: render,
       setSize: setSize,
       setFocus: setFocus,
@@ -959,9 +1281,13 @@
 
   return {
     PRESETS: PRESETS,
+    IBL_PRESETS: IBL_PRESETS,
     linearizeDepth: linearizeDepth,
     computeCircleOfConfusion: computeCircleOfConfusion,
+    expandSrgbPixelToHdrLinear: expandSrgbPixelToHdrLinear,
     getPreset: getPreset,
+    getIblPreset: getIblPreset,
+    loadPhotographicIBL: loadPhotographicIBL,
     applyCleanShadowBias: applyCleanShadowBias,
     applyMaxAnisotropy: applyMaxAnisotropy,
     createCameraOpticsPipeline: createCameraOpticsPipeline

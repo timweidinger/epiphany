@@ -351,7 +351,7 @@
           normalMap.needsUpdate = true;
           roughnessMap.needsUpdate = true;
         };
-        plateImg.src = "assets/act2_plates/walnut_boardroom_table.jpg";
+        plateImg.src = "assets/act2_plates/walnut_boardroom_table.webp";
       }
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
@@ -400,7 +400,7 @@
           ctx.fillRect(0, 0, sz, sz);
           map.needsUpdate = true;
         };
-        sImg.src = "assets/act2_plates/cnc_brushed_steel.jpg";
+        sImg.src = "assets/act2_plates/cnc_brushed_steel.webp";
       }
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
@@ -550,7 +550,7 @@
           ctx.drawImage(skyImg, 0, 0, 1280, 720);
           tex.needsUpdate = true;
         };
-        skyImg.src = "assets/act2_plates/detroit_skyline_backdrop.jpg";
+        skyImg.src = "assets/act2_plates/detroit_skyline_backdrop.webp";
       }
       return tex;
     }
@@ -591,7 +591,7 @@
           ctx.fillRect(0, 0, sz, sz);
           map.needsUpdate = true;
         };
-        cImg.src = "assets/act2_plates/cinderblock_garage_wall.jpg";
+        cImg.src = "assets/act2_plates/cinderblock_garage_wall.webp";
       }
       return { map: map, normalMap: normalMap };
     }
@@ -1075,19 +1075,18 @@
       screenPlane.position.set(0, 0, 0.002);
       screenGroup.add(screenPlane);
 
-      // Physical tempered glass reflection overlay over the 4K Pitch Screen (kills flat glare-free 2D UI look!)
-      const tvGlareMat = trackMat(new THREE.MeshPhysicalMaterial({
+      // Matte anti-glare commercial OLED screen finish (kills circular specular hotspot over 'STABLE'!)
+      const tvGlareMat = trackMat(new THREE.MeshStandardMaterial({
         color: 0xd8e6f5,
-        roughness: 0.07,
-        metalness: 0.12,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.06,
+        roughness: 0.62,
+        metalness: 0.0,
         transparent: true,
-        opacity: 0.14,
-        envMapIntensity: 1.55
+        opacity: 0.05,
+        envMapIntensity: 0.25,
+        depthWrite: false
       }));
       const tvGlass = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.49, 1.25)), tvGlareMat);
-      tvGlass.position.set(0, 0, 0.006);
+      tvGlass.position.set(0, 0, 0.005);
       screenGroup.add(tvGlass);
 
       // Sleek floating walnut media credenza below the screen
@@ -1154,12 +1153,24 @@
         envMapIntensity: 1.2
       }));
 
-      const mugCeramicMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb9aa96, roughness: 0.42, metalness: 0.04 }));
-      const coffeeDarkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1a0e08, roughness: 0.14, metalness: 0.05 }));
+      const mugCeramicMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb9aa96, roughness: 0.36, metalness: 0.04, envMapIntensity: 0.45 }));
+      const coffeeDarkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x160b06, roughness: 0.10, metalness: 0.06, envMapIntensity: 0.85 }));
       const tabletGlassMat = trackMat(new THREE.MeshPhysicalMaterial({ color: 0x101620, roughness: 0.10, metalness: 0.25, clearcoat: 0.9, envMapIntensity: 1.1 }));
 
-      const mugHandleGeo = trackGeo(new THREE.TorusGeometry(0.022, 0.005, 8, 14, Math.PI));
-      const mugRimGeo = trackGeo(new THREE.TorusGeometry(0.036, 0.0032, 8, 20));
+      // Real hollow stoneware coffee mug with beveled lip & interior cavity (LatheGeometry!)
+      const mugLathePts = [
+        new THREE.Vector2(0.000, 0.000),
+        new THREE.Vector2(0.032, 0.000),
+        new THREE.Vector2(0.035, 0.008),
+        new THREE.Vector2(0.038, 0.082),
+        new THREE.Vector2(0.037, 0.090),
+        new THREE.Vector2(0.034, 0.092),
+        new THREE.Vector2(0.031, 0.089),
+        new THREE.Vector2(0.030, 0.014),
+        new THREE.Vector2(0.000, 0.012)
+      ];
+      const mugBodyGeo = trackGeo(new THREE.LatheGeometry(mugLathePts, 24));
+      const mugHandleGeo = trackGeo(new THREE.TorusGeometry(0.022, 0.0046, 10, 16, Math.PI));
       for (let i = 0; i < INVESTOR_SEATS.length; i++) {
         const st = INVESTOR_SEATS[i];
         addContactAo(st.x, 0.751, -0.58, 0.46, 0.36);
@@ -1181,31 +1192,28 @@
         const spine = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.014, 0.009, 0.235)), leatherMat);
         spine.position.set(0.0, 0.004, 0.0);
         fGrp.add(spine);
-        const pen = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0045, 0.0042, 0.145, 10)), chromeMat);
+        const pen = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0042, 0.0038, 0.142, 10)), chromeMat);
         pen.rotation.z = Math.PI / 2;
         pen.rotation.y = 0.28;
-        pen.position.set(0.04, 0.014, 0.065);
+        pen.position.set(0.04, 0.012, 0.065);
         fGrp.add(pen);
-        // Sculpted stoneware ceramic coffee mug with curved C-handle, beveled lip & glossy espresso inside
+        // Hollow beveled stoneware coffee mug with recessed glossy dark coffee surface inside
         const mx = (i === 0 ? -0.23 : 0.23);
         const mz = -0.04;
         addContactAo(st.x + mx, 0.751, -0.58 + mz, 0.14, 0.14);
-        const mug = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.037, 0.033, 0.090, 20)), mugCeramicMat);
-        mug.position.set(mx, 0.045, mz);
+        const mug = new THREE.Mesh(mugBodyGeo, mugCeramicMat);
+        mug.position.set(mx, -0.001, mz);
         mug.castShadow = true;
+        mug.receiveShadow = true;
         fGrp.add(mug);
-        const rim = new THREE.Mesh(mugRimGeo, mugCeramicMat);
-        rim.rotation.x = Math.PI * 0.5;
-        rim.position.set(mx, 0.089, mz);
-        fGrp.add(rim);
         const handle = new THREE.Mesh(mugHandleGeo, mugCeramicMat);
         handle.rotation.z = -Math.PI * 0.5;
         handle.rotation.y = i === 0 ? Math.PI : 0.0;
         handle.position.set(mx + (i === 0 ? -0.036 : 0.036), 0.048, mz);
         fGrp.add(handle);
-        const coffee = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.032, 16)), coffeeDarkMat);
+        const coffee = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.031, 20)), coffeeDarkMat);
         coffee.rotation.x = -Math.PI * 0.5;
-        coffee.position.set(mx, 0.083, mz);
+        coffee.position.set(mx, 0.078, mz);
         fGrp.add(coffee);
         scene.add(fGrp);
       }
@@ -1213,55 +1221,68 @@
       // Executive tablet resting near center-left of walnut table with Contact-AO
       addContactAo(-0.92, 0.751, -0.10, 0.34, 0.24);
       const tabBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.008, 0.17)), darkSteelMat);
-      tabBody.position.set(-0.92, 0.756, -0.10);
+      tabBody.position.set(-0.92, 0.754, -0.10);
       tabBody.rotation.y = 0.16;
       tabBody.castShadow = true;
       scene.add(tabBody);
       const tabScreen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.224, 0.002, 0.154)), tabletGlassMat);
-      tabScreen.position.set(-0.92, 0.761, -0.10);
+      tabScreen.position.set(-0.92, 0.759, -0.10);
       tabScreen.rotation.y = 0.16;
       scene.add(tabScreen);
 
-      // Silver Water Carafe + 3 Crystal Glasses on dark brushed slate tray
+      // Brushed-Stainless Vacuum Carafe + 3 Crystal Glasses seated FLUSH on dark brushed slate tray
       addContactAo(0.56, 0.751, 0.04, 0.54, 0.36);
       const trayGrp = new THREE.Group();
       trayGrp.position.set(0.56, 0.752, 0.04);
       scene.add(trayGrp);
       const tray = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.012, 0.26)), darkSteelMat);
       tray.castShadow = true;
+      tray.receiveShadow = true;
       trayGrp.add(tray);
 
-      // Sculpted Lathe-profiled brushed stainless vacuum carafe with ergonomic handle & spout (NOT raw cone/cylinder!)
+      const brushedStainlessMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0xd0d6de,
+        normalMap: metalPbr.normalMap,
+        normalScale: new THREE.Vector2(0.22, 0.22),
+        roughness: 0.22,
+        metalness: 0.92,
+        envMapIntensity: 1.15
+      }));
+      // Sculpted Lathe-profiled brushed stainless vacuum carafe seated flush on tray top (y=0.006!)
       const carafePts = [
         new THREE.Vector2(0.000, 0.006),
         new THREE.Vector2(0.052, 0.006),
-        new THREE.Vector2(0.058, 0.022),
-        new THREE.Vector2(0.055, 0.115),
-        new THREE.Vector2(0.046, 0.185),
-        new THREE.Vector2(0.034, 0.220),
-        new THREE.Vector2(0.039, 0.246),
+        new THREE.Vector2(0.059, 0.020),
+        new THREE.Vector2(0.056, 0.118),
+        new THREE.Vector2(0.045, 0.188),
+        new THREE.Vector2(0.034, 0.222),
+        new THREE.Vector2(0.038, 0.246),
         new THREE.Vector2(0.030, 0.252)
       ];
-      const carafeBody = new THREE.Mesh(trackGeo(new THREE.LatheGeometry(carafePts, 24)), chromeMat);
-      carafeBody.position.set(-0.09, 0.006, 0.0);
+      const carafeBody = new THREE.Mesh(trackGeo(new THREE.LatheGeometry(carafePts, 28)), brushedStainlessMat);
+      carafeBody.position.set(-0.09, 0.000, 0.0);
       carafeBody.castShadow = true;
       trayGrp.add(carafeBody);
-      const carafeLid = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.030, 0.034, 0.022, 18)), darkSteelMat);
-      carafeLid.position.set(-0.09, 0.264, 0.0);
+      const carafeSpout = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.015, 0.034, 12)), darkSteelMat);
+      carafeSpout.rotation.z = -Math.PI * 0.34;
+      carafeSpout.position.set(-0.048, 0.236, 0.0);
+      trayGrp.add(carafeSpout);
+      const carafeLid = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.029, 0.035, 0.024, 20)), darkSteelMat);
+      carafeLid.position.set(-0.09, 0.260, 0.0);
       trayGrp.add(carafeLid);
-      const carafeHandle = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.058, 0.007, 8, 16, Math.PI)), darkSteelMat);
+      const carafeHandle = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.058, 0.0068, 10, 18, Math.PI)), darkSteelMat);
       carafeHandle.rotation.z = Math.PI * 0.5;
-      carafeHandle.position.set(-0.145, 0.148, 0.0);
+      carafeHandle.position.set(-0.144, 0.144, 0.0);
       trayGrp.add(carafeHandle);
 
       const glassOffsets = [[0.06, -0.05], [0.14, 0.03], [0.05, 0.06]];
       for (let g = 0; g < glassOffsets.length; g++) {
-        const gl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.030, 0.025, 0.088, 14)), crystalMat);
+        const gl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.030, 0.025, 0.088, 16)), crystalMat);
         gl.position.set(glassOffsets[g][0], 0.050, glassOffsets[g][1]);
         trayGrp.add(gl);
       }
 
-      // 9. Presentation Plinth + REAL 3D Machined ThermoLock-82 Prototype on the Walnut Table!
+      // 9. Presentation Plinth + REAL 3D Machined ThermoLock-82 Prototype seated FLUSH onto plinth top!
       addContactAo(-0.26, 0.751, 0.14, 0.68, 0.56);
       const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.024, 0.36)), darkSteelMat);
       plinth.position.set(-0.26, 0.762, 0.14);
@@ -1271,13 +1292,15 @@
       const plinthTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.48, 0.008, 0.38)), brassMat);
       plinthTrim.position.set(-0.26, 0.752, 0.14);
       scene.add(plinthTrim);
+      // Crisp contact-AO shadow directly beneath ThermoLock-82 on top of the plinth (plinthTopY = 0.774)
+      addContactAo(-0.26, 0.7748, 0.14, 0.36, 0.26);
 
       prototypeAnchor = new THREE.Group();
-      prototypeAnchor.position.set(-0.26, 0.875, 0.14);
+      prototypeAnchor.position.set(-0.26, 0.773, 0.14);
       scene.add(prototypeAnchor);
       mountThermolockPrototype();
 
-      // Precision CNC-machined stainless steel hardware gear & bushing samples resting on the walnut table
+      // Precision Beveled CNC-Machined Involute Gears & Chamfered Bushing resting FLUSH on the walnut table!
       const gearMat = trackMat(new THREE.MeshStandardMaterial({
         color: 0xd0d6de,
         normalMap: metalPbr.normalMap,
@@ -1289,28 +1312,80 @@
       function addMachinedGear(gx, gz, outerR, height, teeth) {
         addContactAo(gx, 0.751, gz, outerR * 3.1, outerR * 3.1);
         const gGrp = new THREE.Group();
-        gGrp.position.set(gx, 0.750 + height * 0.5, gz);
-        const rim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(outerR, outerR, height, 24)), gearMat);
-        rim.castShadow = true;
-        gGrp.add(rim);
-        const bore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(outerR * 0.38, outerR * 0.38, height + 0.002, 16)), darkSteelMat);
-        gGrp.add(bore);
-        const toothGeo = trackGeo(new THREE.BoxGeometry(outerR * 0.18, height * 0.92, outerR * 0.24));
+        const bevelT = 0.0022;
+        const depth = Math.max(0.006, height - bevelT * 2);
+        const rootR = outerR * 0.86;
+        const tipR = outerR * 1.07;
+        const shape = new THREE.Shape();
         for (let t = 0; t < teeth; t++) {
-          const ang = (t / teeth) * Math.PI * 2;
-          const tooth = new THREE.Mesh(toothGeo, gearMat);
-          tooth.position.set(Math.sin(ang) * (outerR + outerR * 0.08), 0, Math.cos(ang) * (outerR + outerR * 0.08));
-          tooth.rotation.y = ang;
-          gGrp.add(tooth);
+          const step = (Math.PI * 2) / teeth;
+          const a0 = t * step;
+          const a1 = a0 + step * 0.18;
+          const a2 = a0 + step * 0.32;
+          const a3 = a0 + step * 0.56;
+          const a4 = a0 + step * 0.70;
+          const pts = [
+            [Math.cos(a0) * rootR, Math.sin(a0) * rootR],
+            [Math.cos(a1) * rootR, Math.sin(a1) * rootR],
+            [Math.cos(a2) * tipR, Math.sin(a2) * tipR],
+            [Math.cos(a3) * tipR, Math.sin(a3) * tipR],
+            [Math.cos(a4) * rootR, Math.sin(a4) * rootR]
+          ];
+          if (t === 0) shape.moveTo(pts[0][0], pts[0][1]);
+          for (let p = (t === 0 ? 1 : 0); p < pts.length; p++) shape.lineTo(pts[p][0], pts[p][1]);
         }
+        shape.closePath();
+        // Central bore hole + lightening holes
+        const boreHole = new THREE.Path();
+        boreHole.absarc(0, 0, outerR * 0.30, 0, Math.PI * 2, true);
+        shape.holes.push(boreHole);
+        for (let h = 0; h < 5; h++) {
+          const ha = (h / 5) * Math.PI * 2;
+          const lh = new THREE.Path();
+          lh.absarc(Math.cos(ha) * outerR * 0.56, Math.sin(ha) * outerR * 0.56, outerR * 0.11, 0, Math.PI * 2, true);
+          shape.holes.push(lh);
+        }
+        const gearGeo = trackGeo(new THREE.ExtrudeGeometry(shape, {
+          depth: depth,
+          bevelEnabled: true,
+          bevelThickness: bevelT,
+          bevelSize: 0.0018,
+          bevelSegments: 2,
+          curveSegments: 12
+        }));
+        gearGeo.rotateX(-Math.PI * 0.5);
+        const gearMesh = new THREE.Mesh(gearGeo, gearMat);
+        gearMesh.position.y = bevelT;
+        gearMesh.castShadow = true;
+        gearMesh.receiveShadow = true;
+        gGrp.add(gearMesh);
+        // Machined raised central boss hub
+        const hub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(outerR * 0.40, outerR * 0.42, height + 0.004, 20)), darkSteelMat);
+        hub.position.y = (height + 0.004) * 0.5;
+        gGrp.add(hub);
+        gGrp.position.set(gx, 0.750, gz);
         scene.add(gGrp);
       }
       addMachinedGear(0.14, 0.12, 0.056, 0.022, 14);
       addMachinedGear(0.24, 0.22, 0.038, 0.018, 12);
       addContactAo(-0.62, 0.751, 0.22, 0.16, 0.16);
-      const bushing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.034, 0.034, 0.058, 22)), gearMat);
-      bushing.position.set(-0.62, 0.779, 0.22);
+      const bushPts = [
+        new THREE.Vector2(0.020, 0.000),
+        new THREE.Vector2(0.034, 0.000),
+        new THREE.Vector2(0.036, 0.004),
+        new THREE.Vector2(0.036, 0.024),
+        new THREE.Vector2(0.032, 0.026),
+        new THREE.Vector2(0.032, 0.032),
+        new THREE.Vector2(0.036, 0.034),
+        new THREE.Vector2(0.036, 0.054),
+        new THREE.Vector2(0.032, 0.058),
+        new THREE.Vector2(0.020, 0.058),
+        new THREE.Vector2(0.020, 0.000)
+      ];
+      const bushing = new THREE.Mesh(trackGeo(new THREE.LatheGeometry(bushPts, 24)), gearMat);
+      bushing.position.set(-0.62, 0.750, 0.22);
       bushing.castShadow = true;
+      bushing.receiveShadow = true;
       scene.add(bushing);
 
       // 10. Sculpted Executive Pebble-Grain Leather & Chrome Conference Chairs behind the table
@@ -1370,8 +1445,16 @@
       const replica = buildThermolockReplica();
       if (replica) {
         replica.scale.setScalar(1.38);
-        replica.rotation.set(0.10, 0.55, 0.0);
+        replica.rotation.set(0.0, 0.55, 0.0);
+        replica.position.set(0, 0, 0);
         prototypeAnchor.add(replica);
+        prototypeAnchor.updateMatrixWorld(true);
+        // Compute exact world-space bounding box min.y and seat ThermoLock-82 solidly flush onto plinth top (y = 0.773m)!
+        const box = new THREE.Box3().setFromObject(replica);
+        if (isFinite(box.min.y)) {
+          const plinthTopY = 0.774;
+          replica.position.y += (plinthTopY - 0.001) - box.min.y;
+        }
         prototypeObj = replica;
       }
     }
@@ -1403,6 +1486,27 @@
         if (!src) continue;
 
         const clone = src.clone(true);
+        // Enforce silky smooth-alpha BLEND hair wisps (depthWrite=false, alphaTest=0) & crisp OPAQUE hair shells
+        clone.traverse(function (o) {
+          if (!o.isMesh || !o.material) return;
+          const ms = Array.isArray(o.material) ? o.material : [o.material];
+          for (let mi = 0; mi < ms.length; mi++) {
+            const m = ms[mi];
+            if (!m) continue;
+            const nm = (m.name || "").toLowerCase();
+            if (nm.indexOf("hair_card") !== -1 || nm.indexOf("eyelash") !== -1) {
+              m.transparent = true;
+              m.depthWrite = false;
+              m.alphaTest = 0;
+              m.needsUpdate = true;
+            } else if (nm.indexOf("hair_shell") !== -1) {
+              m.transparent = false;
+              m.depthWrite = true;
+              m.alphaTest = 0;
+              m.needsUpdate = true;
+            }
+          }
+        });
         clone.position.set(seat.x, 0.0, seat.z);
         clone.rotation.y = seat.rotY;
         clone.scale.setScalar(seat.scale);
@@ -2085,9 +2189,9 @@
       protoSpot.position.set(-0.26, 1.48, 0.42);
       scene.add(protoSpot);
 
-      // Cool slate-blue rim bounce from the giant 4K Wall Pitch Screen (contrasts warm golden key!)
-      const screenGlow = new THREE.PointLight(0x5fa6de, 7.5, 6.2, 2.0);
-      screenGlow.position.set(-2.35, 1.85, -1.35);
+      // Soft cool slate-blue rim bounce repositioned forward/low so ZERO circular point-light specular orb hits the wall screen!
+      const screenGlow = new THREE.PointLight(0x5fa6de, 4.4, 6.8, 2.0);
+      screenGlow.position.set(-1.65, 1.48, -0.45);
       scene.add(screenGlow);
 
       // Optionally start pitch with a specific investor if requested
