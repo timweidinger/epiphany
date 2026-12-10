@@ -24,18 +24,41 @@ _CURL_GAINS = (0.85, 1.0, 0.7)
 _THUMB_GAINS = (0.5, 1.0, 0.8)
 
 
+def bone_name(rig, name):
+    """
+    Resolve a MakeHuman bone name on either rig naming: the MakeHuman rig itself ("finger2-1.L",
+    "root", "head") or the exported skeleton ("finger2_1_l", "hips", "skull").
+    """
+    if name in rig.data.bones:
+        return name
+    alias = {"root": "hips", "head": "skull"}.get(name)
+    if alias is None:
+        alias = name.replace("-", "_")
+        if alias.endswith((".L", ".R")):
+            alias = alias[:-2] + "_" + alias[-1].lower()
+    return alias
+
+
+def _pb(rig, name):
+    return rig.pose.bones[bone_name(rig, name)]
+
+
+def _db(rig, name):
+    return rig.data.bones[bone_name(rig, name)]
+
+
 def _update():
     bpy.context.view_layer.update()
 
 
 def bone_dir(rig, name):
-    pb = rig.pose.bones[name]
+    pb = _pb(rig, name)
     return (pb.tail - pb.head).normalized()
 
 
 def rotate_world(rig, name, quat):
     """Rotate a pose bone (and its children) by a world-space quaternion about its own head."""
-    pb = rig.pose.bones[name]
+    pb = _pb(rig, name)
     mat = pb.matrix.copy()
     head = mat.translation.copy()
     rot = quat.to_matrix().to_4x4()
@@ -52,7 +75,7 @@ def aim(rig, name, direction):
 def aim_with_normal(rig, name, direction, local_normal, want_normal):
     """Aim a bone, then roll it about its axis so a bone-local normal faces a world direction."""
     aim(rig, name, direction)
-    pb = rig.pose.bones[name]
+    pb = _pb(rig, name)
     axis = bone_dir(rig, name)
     cur = (pb.matrix.to_3x3() @ Vector(local_normal)).normalized()
     cur_p = (cur - axis * cur.dot(axis))
@@ -68,15 +91,14 @@ def aim_with_normal(rig, name, direction, local_normal, want_normal):
 
 def rest_local(rig, name, world_vec):
     """Express a rest-pose world direction in the bone's local frame."""
-    return rig.data.bones[name].matrix_local.to_3x3().inverted() @ Vector(world_vec)
+    return _db(rig, name).matrix_local.to_3x3().inverted() @ Vector(world_vec)
 
 
 def palm_local_normal(rig, side):
     """Bone-local palm normal of the wrist bone, measured on the rest pose (palms face down)."""
-    b = rig.data.bones
-    wrist = b["wrist." + side].head_local
-    idx = b["finger2-1." + side].head_local
-    pinky = b["finger5-1." + side].head_local
+    wrist = _db(rig, "wrist." + side).head_local
+    idx = _db(rig, "finger2-1." + side).head_local
+    pinky = _db(rig, "finger5-1." + side).head_local
     n = (idx - wrist).cross(pinky - wrist).normalized()
     if n.z > 0.0:
         n = -n
@@ -89,15 +111,14 @@ def _finger_store(rig):
 
 def _finger_axes(rig, side):
     """Bone-local flex and spread axes of every finger bone, measured on the flat rest hand."""
-    b = rig.data.bones
     down = Vector((0.0, 0.0, -1.0))
-    idx_base = b["finger2-1." + side].head_local
+    idx_base = _db(rig, "finger2-1." + side).head_local
     axes = {}
     for fi in range(1, 6):
         for seg in (1, 2, 3):
             name = f"finger{fi}-{seg}.{side}"
-            d = (b[name].tail_local - b[name].head_local).normalized()
-            toward = (idx_base - b[name].head_local).normalized() if fi == 1 else down
+            d = (_db(rig, name).tail_local - _db(rig, name).head_local).normalized()
+            toward = (idx_base - _db(rig, name).head_local).normalized() if fi == 1 else down
             axis_w = d.cross(toward)
             if axis_w.length < 1e-5:
                 continue
@@ -111,6 +132,33 @@ def _finger_axes(rig, side):
     return axes
 
 
+def _clip_axes(rig, side):
+    """
+    Finger axes for keying clips, measured on the current rest pose (the applied bind pose) so
+    they hold however the exporter has re-oriented the bones. One hinge axis per finger.
+    """
+    def head(n):
+        return _db(rig, n).head_local
+
+    def local(n, v):
+        return list(_db(rig, n).matrix_local.to_3x3().inverted() @ v.normalized())
+
+    wrist = head("wrist." + side)
+    idx_base = head("finger2-1." + side)
+    palm = (idx_base - wrist).cross(head("finger5-1." + side) - wrist).normalized()
+    if side == LEFT:
+        palm = -palm
+    axes = {}
+    for fi in range(1, 6):
+        base = head(f"finger{fi}-1.{side}")
+        d = (head(f"finger{fi}-2.{side}") - base).normalized()
+        flex = d.cross(idx_base - base) if fi == 1 else d.cross(palm)
+        for seg in (1, 2, 3):
+            n = f"finger{fi}-{seg}.{side}"
+            axes[n] = {"flex": local(n, flex), "spread": local(n, palm), "oppose": local(n, d.cross(palm))}
+    return axes
+
+
 def set_hand(rig, side, flex, spread=0.0, bind=False, oppose=0.0):
     """
     Set absolute finger flexion. flex maps "finger<f>-<seg>.<side>" to radians from the flat
@@ -121,7 +169,7 @@ def set_hand(rig, side, flex, spread=0.0, bind=False, oppose=0.0):
     flex carries the thumb under the palm to face the fingers.
     """
     store = _finger_store(rig)
-    axes = _finger_axes(rig, side) if bind else None
+    axes = _finger_axes(rig, side) if bind else _clip_axes(rig, side)
     sgn = 1.0 if side == LEFT else -1.0
     for name, ang in flex.items():
         fi, seg = int(name[6]), int(name[8])
@@ -129,14 +177,14 @@ def set_hand(rig, side, flex, spread=0.0, bind=False, oppose=0.0):
         if bind:
             if name not in axes:
                 continue
-            store[name] = dict(axes[name], bind_flex=ang, bind_spread=sp)
+            store[name] = {"bind_flex": ang, "bind_spread": sp}
             d_flex, d_spread = ang, sp
         else:
             if name not in store:
                 continue
             d_flex, d_spread = ang - store[name]["bind_flex"], sp - store[name]["bind_spread"]
-        rec = store[name]
-        pb = rig.pose.bones[name]
+        rec = axes[name]
+        pb = _pb(rig, name)
         pb.rotation_mode = "QUATERNION"
         q = Quaternion(Vector(rec["spread"]), d_spread) @ Quaternion(Vector(rec["flex"]), d_flex)
         if fi == 1 and seg == 1 and oppose and not bind:
@@ -215,18 +263,17 @@ def _seated_arm_target(rig, side, sx, a, scale):
     rest "table" (default) uses a["wrist"]; "lap" lays the hand on the same-side thigh;
     "folded" crosses the forearm over the chest (the right arm lies on top).
     """
-    pbs = rig.pose.bones
     rest = a.get("rest", "table")
     m = 1.0 / scale
     if rest == "lap":
-        hip = pbs["upperleg01." + side].head
-        knee = pbs["lowerleg01." + side].head
+        hip = _pb(rig, "upperleg01." + side).head
+        knee = _pb(rig, "lowerleg01." + side).head
         wrist = hip + (knee - hip) * a.get("along", 0.50) + Vector((-sx * 0.015, 0.0, 0.092)) * m
         hand_dir = Vector((-sx * a.get("hand_in", 0.30), -1.0, -0.10))
         palm = Vector((sx * 0.15, 0.0, -1.0))
         pole = Vector((sx * 0.55, 0.60, -0.30))
     elif rest == "folded":
-        sh_l, sh_r = pbs["upperarm01.L"].head, pbs["upperarm01.R"].head
+        sh_l, sh_r = _pb(rig, "upperarm01.L").head, _pb(rig, "upperarm01.R").head
         mid = (sh_l + sh_r) * 0.5
         top = side == RIGHT
         # The hand reaches across to the opposite upper arm: on top it wraps the biceps from
@@ -254,7 +301,7 @@ def pose_seated(rig, spec, scale):
         leg = p.get("leg_" + side.lower(), {})
         aim(rig, "upperleg01." + side, Vector((sx * leg.get("out", 0.07), -1.0, -leg.get("drop", 0.06))))
         aim(rig, "lowerleg01." + side, Vector((sx * 0.02, -leg.get("shin_fwd", 0.10), -1.0)))
-        pb = rig.pose.bones["foot." + side]
+        pb = _pb(rig, "foot." + side)
         flat = (pb.tail - pb.head)
         flat.z = min(flat.z, -0.25 * flat.length)
         aim(rig, "foot." + side, flat)
@@ -272,11 +319,10 @@ def pose_seated(rig, spec, scale):
         a = p.get("arm_" + side.lower(), {})
         normal_l = palm_local_normal(rig, side)
         aim(rig, "clavicle." + side, Vector((sx, -0.10, 0.02 + a.get("shoulder_up", 0.0))))
-        pbs = rig.pose.bones
         wrist_target, hand_dir, palm, pole = _seated_arm_target(rig, side, sx, a, scale)
-        shoulder = pbs["upperarm01." + side].head.copy()
-        l1 = (pbs["lowerarm01." + side].head - shoulder).length
-        l2 = (pbs["wrist." + side].head - pbs["lowerarm01." + side].head).length
+        shoulder = _pb(rig, "upperarm01." + side).head.copy()
+        l1 = (_pb(rig, "lowerarm01." + side).head - shoulder).length
+        l2 = (_pb(rig, "wrist." + side).head - _pb(rig, "lowerarm01." + side).head).length
         elbow, wrist_pos = two_bone_elbow(shoulder, wrist_target, l1, l2, pole)
         _swing_joint(rig, "upperarm01." + side, "lowerarm01." + side, elbow)
         _swing_joint(rig, "lowerarm01." + side, "wrist." + side, wrist_pos)
@@ -363,9 +409,9 @@ def _begin(rig, spec, clip):
 def _key(rig, bones, seconds, location=()):
     frame = 1.0 + seconds * FPS
     for name in bones:
-        pb = rig.pose.bones.get(name)
-        if pb is None:
+        if bone_name(rig, name) not in rig.pose.bones:
             continue
+        pb = _pb(rig, name)
         pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = pb.matrix_basis.to_quaternion()
         pb.keyframe_insert("rotation_quaternion", frame=frame)
@@ -375,9 +421,8 @@ def _key(rig, bones, seconds, location=()):
 
 def _swing_joint(rig, bone, child, target):
     """Rotate a bone about its head so that the head of a descendant bone lands on target."""
-    pbs = rig.pose.bones
-    head = pbs[bone].head
-    cur = pbs[child].head - head
+    head = _pb(rig, bone).head
+    cur = _pb(rig, child).head - head
     want = Vector(target) - head
     if cur.length > 1e-6 and want.length > 1e-6:
         rotate_world(rig, bone, cur.rotation_difference(want))
@@ -385,17 +430,16 @@ def _swing_joint(rig, bone, child, target):
 
 def _plant_feet(rig, planted):
     """Re-solve both legs so the ankles and feet return to the stored armature-space matrices."""
-    pbs = rig.pose.bones
     for side in (LEFT, RIGHT):
         foot_m = planted[side]
-        hip = pbs["upperleg01." + side].head.copy()
-        knee0 = pbs["lowerleg01." + side].head.copy()
+        hip = _pb(rig, "upperleg01." + side).head.copy()
+        knee0 = _pb(rig, "lowerleg01." + side).head.copy()
         l1 = (knee0 - hip).length
-        l2 = (pbs["foot." + side].head - knee0).length
+        l2 = (_pb(rig, "foot." + side).head - knee0).length
         knee, ankle = two_bone_elbow(hip, foot_m.translation, l1, l2, Vector((0.0, -1.0, 0.15)))
         _swing_joint(rig, "upperleg01." + side, "lowerleg01." + side, knee)
         _swing_joint(rig, "lowerleg01." + side, "foot." + side, ankle)
-        pb = pbs["foot." + side]
+        pb = _pb(rig, "foot." + side)
         m = foot_m.copy()
         m.translation = pb.matrix.translation
         pb.matrix = m
@@ -404,7 +448,7 @@ def _plant_feet(rig, planted):
 
 def _shift_weight(rig, planted, lateral, roll, drop=0.0):
     """Move and roll the pelvis over one leg, counter-roll the spine, keep both feet planted."""
-    pb = rig.pose.bones["root"]
+    pb = _pb(rig, "root")
     pb.matrix = Matrix.Translation((lateral, 0.0, -drop)) @ pb.matrix
     _update()
     rotate_world(rig, "root", Quaternion(Vector((0, 1, 0)), roll))
@@ -428,7 +472,7 @@ def build_pose_actions(rig, spec, scale=1.0):
     seated = bool(spec.get("seated"))
     actions = []
     _clear_pose(rig)
-    planted = {s: rig.pose.bones["foot." + s].matrix.copy() for s in (LEFT, RIGHT)}
+    planted = {s: _pb(rig, "foot." + s).matrix.copy() for s in (LEFT, RIGHT)}
     leg_bones = [f"{b}.{s}" for s in (LEFT, RIGHT) for b in _LEG_CHAIN]
     weight_bones = ["root", "spine03", "neck01"] + leg_bones
     breath_bones = ["spine02", "neck01", "clavicle.L", "clavicle.R"]
