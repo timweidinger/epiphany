@@ -44,7 +44,7 @@
   // eye and look are local meters; lookAround is how far the player may look away from look, in radians.
   const CAR_SPOTS = {
     under_car: { eye: [1.2, 0.12, -0.2], look: [0, 0.1, -0.2], lookAround: 0.7 },   // lying beside the right sill
-    engine_bay: { eye: [0.75, 1.38, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 } // leaning over the right fender
+    engine_bay: { eye: [0.75, 1.30, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 } // leaning over the right fender
   };
 
   // Turns angle a by d toward or past a soft limit: moving outward slows smoothly as a nears lim and never reaches

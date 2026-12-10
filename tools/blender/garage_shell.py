@@ -758,16 +758,20 @@ def _duplex_box(bm, center, wall_n, mats_idx, switch=False):
         box(bd + 0.0085, 0, 0, 0.001, 0.005, 0.005, galv)
 
 
+# The breaker panel hangs in the back-left corner, clear of the walk around the sedan's nose (its door is ajar)
+BREAKER_X = -3.05
+
+
 def build_electrical(mats, root):
     bm = gw.new_bm()
     galv, ivory, dark, white = 0, 1, 2, 3
     idx = (galv, ivory, dark)
     # Back wall: conduit rises from the breaker panel into the joist space
     bz = Z_BACK + EMT_R + 0.002
-    gw.bm_cyl(bm, (-1.96, 1.50, bz), (-1.96, H_ROOM - 0.005, bz), EMT_R, mat=galv, segs=14, cap=False)
-    gw.bm_cyl(bm, (-1.96, 1.495, bz), (-1.96, 1.53, bz), EMT_R + 0.004, mat=galv, segs=8)  # connector nut
+    gw.bm_cyl(bm, (BREAKER_X, 1.50, bz), (BREAKER_X, H_ROOM - 0.005, bz), EMT_R, mat=galv, segs=14, cap=False)
+    gw.bm_cyl(bm, (BREAKER_X, 1.495, bz), (BREAKER_X, 1.53, bz), EMT_R + 0.004, mat=galv, segs=8)  # connector nut
     for y in (1.78, 2.30, 2.82):
-        _strap(bm, (-1.96, y, bz), (0, 0, 1), (0, 1, 0), galv)
+        _strap(bm, (BREAKER_X, y, bz), (0, 0, 1), (0, 1, 0), galv)
     # Left wall: drop to a duplex outlet between the shelving and the tool chest
     lx = X0 + EMT_R + 0.002
     gw.bm_cyl(bm, (lx, 1.33, -1.74), (lx, H_ROOM - 0.005, -1.74), EMT_R, mat=galv, segs=14, cap=False)
@@ -805,7 +809,7 @@ def build_electrical(mats, root):
     gw.obj_from_bm("garage_conduit", bm, [mats["galv"], mats["ivory"], mats["dark"], mats["cable_white"]], parent=root, smooth_angle=40.0)
 
     # Breaker panel: real scan, door ajar
-    gw.import_ph_model("power_box_01", "garage_breaker_panel", tex_size=1024, parent=root, loc=(-1.96, 1.245, Z_BACK + 0.047),
+    gw.import_ph_model("power_box_01", "garage_breaker_panel", tex_size=1024, parent=root, loc=(BREAKER_X, 1.245, Z_BACK + 0.047),
                        ground=False)
 
 
@@ -852,7 +856,7 @@ def write_contract():
         {"name": "col_wall_front_right", "center": [(GD_W / 2 + X1 + 0.2) / 2, 1.5, Z_FRONT + 0.11], "half": [(X1 + 0.2 - GD_W / 2) / 2, 1.5, 0.11]},
         {"name": "col_garage_door_closed", "center": [0, GD_H / 2, GD_Z], "half": [GD_PANEL_W / 2, GD_H / 2, 0.06], "dynamic": "garage_door"},
         {"name": "col_house_door_step", "center": [X1 - 0.16, HD_STEP / 2, HD_Z], "half": [0.16, HD_STEP / 2, 0.58]},
-        {"name": "col_breaker_panel", "center": [-1.96, 1.245, Z_BACK + 0.05], "half": [0.18, 0.26, 0.05]},
+        {"name": "col_breaker_panel", "center": [BREAKER_X, 1.245, Z_BACK + 0.05], "half": [0.18, 0.26, 0.05]},
     ]
     data = {
         "glb": "assets/garage_shell.glb",

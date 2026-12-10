@@ -5188,6 +5188,7 @@ window.EPI_BOOT = (function () {
   let garageLightMapTex = null;
   let garageLightMapLoaded = false;
   let glbGarageShellLoaded = false;
+  let glbGarageCarLoaded = false;
 
   // ===================== Garage loading gate =====================
   // The garage stays behind the loading screen until its models and lighting are loaded, every texture is
@@ -5636,20 +5637,29 @@ window.EPI_BOOT = (function () {
         // Re-align lighting, volumetric shafts, dust, phone halo, replicas, and camera presets to exact garage_manifest.json coords
         const gm = ASSET_MANIFEST.garageManifest;
         const ip = gm && gm.interactiveProps ? gm.interactiveProps : {};
-        benchSpot.position.set(-0.32, 1.38, -2.38);
-        benchSpot.target.position.set(0.00, 0.92, -2.47);
-        lampBounceLight.position.set(-0.14, 1.18, -2.26);
+        // The room layout (garage_world.js) moves the bench group, the phone and the shelving away from the sedan.
+        // Scene-level lights and cameras take the moved positions; the bench's dynamic props live in partsLayer,
+        // which shifts with the bench, so they keep garage.glb coordinates.
+        const GW = window.EPIPHANY_GARAGE_WORLD;
+        const moved = function (name, p) { return GW ? GW.movePoint(name, p) : p.slice(); };
+        const benchDx = GW ? GW.BENCH_DX : 0;
+        partsLayer.position.x = benchDx;
+        benchSpot.position.set(-0.32 + benchDx, 1.38, -2.38);
+        benchSpot.target.position.set(0.00 + benchDx, 0.92, -2.47);
+        lampBounceLight.position.set(-0.14 + benchDx, 1.18, -2.26);
+        fxLampCone.position.x = -0.37 + benchDx;
         edisonLight.position.set(0.0, 2.48, -1.35);
 
-        const phonePos = (ip.prop_phone && ip.prop_phone.pos) || [1.48, 1.56, -3.1];
+        const phonePos = moved("prop_phone", (ip.prop_phone && ip.prop_phone.pos) || [1.48, 1.56, -3.1]);
         activePhoneHalo.position.set(phonePos[0], phonePos[1], phonePos[2] + 0.14);
 
-        const dynoPos = (ip.prop_dyno_rig && ip.prop_dyno_rig.pos) || [-0.76, 0.9, -2.36];
-        const fluidPos = (ip.dyno_fluid && ip.dyno_fluid.pos) || [dynoPos[0] - 0.044, dynoPos[1] + 0.106, dynoPos[2] + 0.004];
+        const dynoPos0 = (ip.prop_dyno_rig && ip.prop_dyno_rig.pos) || [-0.76, 0.9, -2.36];
+        const dynoPos = moved("prop_dyno_rig", dynoPos0);
+        const fluidPos = moved("dyno_fluid", (ip.dyno_fluid && ip.dyno_fluid.pos) || [dynoPos0[0] - 0.044, dynoPos0[1] + 0.106, dynoPos0[2] + 0.004]);
         eurekaLight.position.set(dynoPos[0], dynoPos[1] + 0.34, dynoPos[2] + 0.14);
         dynoGlowLight.position.set(fluidPos[0], fluidPos[1] + 0.07, fluidPos[2] + 0.03);
         // The valve under test sits in line with the tee's right port (garage.py: x 0.135..0.287, tee y 0.068, z 0.010)
-        dynoReplicaHolder.position.set(dynoPos[0] + 0.205, dynoPos[1] + 0.063, dynoPos[2] - 0.002);
+        dynoReplicaHolder.position.set(dynoPos0[0] + 0.205, dynoPos0[1] + 0.063, dynoPos0[2] - 0.002);
         if (dynoBubblesMesh) {
           dynoBubblesMesh.position.set(fluidPos[0], fluidPos[1], fluidPos[2]);
           dynoBubblesMesh.visible = true;
@@ -5658,13 +5668,14 @@ window.EPI_BOOT = (function () {
           glbDynoNeedle.rotation.z = dynoNeedlePhysics.angle;
         }
 
-        const shipPos = (ip.prop_ship_box && ip.prop_ship_box.pos) || [0.88, 0.9, -2.42];
-        shipReplicaHolder.position.set(shipPos[0], shipPos[1] + 0.085, shipPos[2]);
+        const shipPos0 = (ip.prop_ship_box && ip.prop_ship_box.pos) || [0.88, 0.9, -2.42];
+        const shipPos = moved("prop_ship_box", shipPos0);
+        shipReplicaHolder.position.set(shipPos0[0], shipPos0[1] + 0.085, shipPos0[2]);
         shipReplicaHolder.rotation.set(0, 0, 0);
-        courierReceipt.position.set(shipPos[0], shipPos[1] + 0.004, shipPos[2]);
+        courierReceipt.position.set(shipPos0[0], shipPos0[1] + 0.004, shipPos0[2]);
 
-        CAM_PRESETS.workbench.pos.set(0.0, 1.44, -1.86);
-        CAM_PRESETS.workbench.look.set(0.0, 0.96, -2.48);
+        CAM_PRESETS.workbench.pos.set(benchDx, 1.44, -1.86);
+        CAM_PRESETS.workbench.look.set(benchDx, 0.96, -2.48);
         CAM_PRESETS.dyno.pos.set(dynoPos[0] - 0.02, 1.17, dynoPos[2] + 0.43);
         CAM_PRESETS.dyno.look.set(dynoPos[0] - 0.03, dynoPos[1] + 0.16, dynoPos[2] + 0.01);
         CAM_PRESETS.ship.pos.set(shipPos[0] - 0.04, 1.34, shipPos[2] + 0.58);
@@ -5739,20 +5750,26 @@ window.EPI_BOOT = (function () {
     }
 
     // Scan-based garage world models (garage_world.js): each GLB replaces the garage.glb nodes it supersedes.
-    if (window.EPIPHANY_GARAGE_WORLD && glbs.indexOf("assets/garage_shell.glb") !== -1) {
-      window.EPIPHANY_GARAGE_WORLD.expect("shell");
-      expectGarageAsset("shell");
-      loader.load("assets/garage_shell.glb", function (gltf) {
-        window.EPIPHANY_GARAGE_WORLD.attach("shell", gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
-        glbGarageShellLoaded = true;
-        if (garageLighting) garageLighting.attachShell(gltf.scene);
-        garageAssetDone("shell");
-        scheduleDynoReflections();
-      }, trackGarageModelBytes("assets/garage_shell.glb"), function (err) {
-        console.error("[garage] garage_shell.glb failed to load", err);
-        garageAssetDone("shell");
+    [["shell", "assets/garage_shell.glb"], ["car", "assets/garage_car.glb"]].forEach(function (entry) {
+      const part = entry[0], file = entry[1];
+      if (!window.EPIPHANY_GARAGE_WORLD || glbs.indexOf(file) === -1) return;
+      window.EPIPHANY_GARAGE_WORLD.expect(part);
+      expectGarageAsset(part);
+      loader.load(file, function (gltf) {
+        window.EPIPHANY_GARAGE_WORLD.attach(part, gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
+        if (part === "shell") {
+          glbGarageShellLoaded = true;
+          if (garageLighting) garageLighting.attachShell(gltf.scene);
+          scheduleDynoReflections();
+        } else {
+          glbGarageCarLoaded = true;
+        }
+        garageAssetDone(part);
+      }, trackGarageModelBytes(file), function (err) {
+        console.error("[garage] " + file + " failed to load", err);
+        garageAssetDone(part);
       });
-    }
+    });
 
     if (glbs.indexOf("assets/thermolock82.glb") !== -1) {
       loader.load("assets/thermolock82.glb", function (gltf) {
@@ -7912,18 +7929,19 @@ window.EPI_BOOT = (function () {
           // Warm banker's desk lamp over oak workbench, dyno rig, calipers & Wilton vise
           const deskLampArea = new TPT.ShapedAreaLight(0xffc27a, 34.0, 0.22, 0.22);
           deskLampArea.isCircular = true;
-          deskLampArea.position.set(-0.58, 1.54, -2.26);
-          deskLampArea.lookAt(-0.82, 0.94, -2.36);
+          const bx = partsLayer.position.x;  // the bench group's layout shift
+          deskLampArea.position.set(-0.58 + bx, 1.54, -2.26);
+          deskLampArea.lookAt(-0.82 + bx, 0.94, -2.36);
           lights.push(deskLampArea);
 
           const dynoBackBounce = new TPT.ShapedAreaLight(0xffdba6, 15.0, 0.28, 0.22);
-          dynoBackBounce.position.set(-0.78, 1.24, -2.72);
-          dynoBackBounce.lookAt(-0.80, 1.04, -2.34);
+          dynoBackBounce.position.set(-0.78 + bx, 1.24, -2.72);
+          dynoBackBounce.lookAt(-0.80 + bx, 1.04, -2.34);
           lights.push(dynoBackBounce);
 
           const benchShopArea = new TPT.ShapedAreaLight(0xffe8c6, 15.5, 1.50, 0.28);
-          benchShopArea.position.set(-0.45, 2.52, -1.35);
-          benchShopArea.lookAt(-0.65, 0.90, -2.25);
+          benchShopArea.position.set(-0.45 + bx, 2.52, -1.35);
+          benchShopArea.lookAt(-0.65 + bx, 0.90, -2.25);
           lights.push(benchShopArea);
 
           // Overhead fluorescent shop tubes illuminating car bay, open-hood engine bay & shelves
@@ -8912,13 +8930,13 @@ window.EPI_BOOT = (function () {
     } else if (state.phase === "title") {
       if (ACTS_LOCKED) {
         // Act 1 title: the open engine bay of the leaking car, the bench lamp behind it; nothing of the invention in frame
-        camera.position.set(-0.55 + Math.sin(elapsed * 0.12) * 0.03, 1.48 + Math.sin(elapsed * 0.09) * 0.012, -0.20);
-        camera.lookAt(-2.15, 0.92, -1.30);
+        camera.position.set(-0.42 + Math.sin(elapsed * 0.12) * 0.03, 1.48 + Math.sin(elapsed * 0.09) * 0.012, -0.18);
+        camera.lookAt(-1.80, 0.86, -1.48);  // the sedan's bay (garage_world.js layout)
         if (lookdevPipeline) lookdevPipeline.setFocus(1.75, 1.28);
       } else {
         // Gentle atmospheric orbit behind title screen
-        camera.position.set(Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);
-        camera.lookAt(0.0, 1.15, -2.05);
+        camera.position.set(partsLayer.position.x + Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);
+        camera.lookAt(partsLayer.position.x, 1.15, -2.05);
         if (lookdevPipeline) lookdevPipeline.setFocus(2.85, 1.28);
       }
     } else if (act1rt && cameraMode === "fp" && act1rt.cameraOverride(camera, dt)) {
@@ -8974,11 +8992,11 @@ window.EPI_BOOT = (function () {
       const lookShiftY = 0.02 + expEase * (glbSpread ? 0.05 : 0.12) + (handsOnFocusPoint.y - ASSEMBLY_CENTER.y - 0.02) * handsOnFocusAmt;
       const lookShiftZ = (handsOnFocusPoint.z - ASSEMBLY_CENTER.z) * handsOnFocusAmt;
       desiredCamPos.set(
-        ASSEMBLY_CENTER.x + lookShiftX + Math.sin(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist,
+        ASSEMBLY_CENTER.x + partsLayer.position.x + lookShiftX + Math.sin(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist,
         ASSEMBLY_CENTER.y + Math.sin(benchOrbitPitch) * dist + 0.08,
         ASSEMBLY_CENTER.z + lookShiftZ + Math.cos(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist
       );
-      desiredLook.set(ASSEMBLY_CENTER.x + lookShiftX, ASSEMBLY_CENTER.y + lookShiftY, ASSEMBLY_CENTER.z + lookShiftZ);
+      desiredLook.set(ASSEMBLY_CENTER.x + partsLayer.position.x + lookShiftX, ASSEMBLY_CENTER.y + lookShiftY, ASSEMBLY_CENTER.z + lookShiftZ);
       camera.position.lerp(desiredCamPos, Math.min(1, dt * 7));
       smoothLook.lerp(desiredLook, Math.min(1, dt * 7));
       camera.lookAt(smoothLook);
@@ -9342,7 +9360,7 @@ window.EPI_BOOT = (function () {
       const oemState = (factoryFloor && factoryFloor.getOemState) ? factoryFloor.getOemState() : (state.oemSupply || null);
       return SIM.getCampaignJourneyProgress(state, { oemState: oemState });
     },
-    getGlbStatus: function () { return { garage: glbGarageLoaded, garageShell: glbGarageShellLoaded, garageLightMap: garageLightMapLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
+    getGlbStatus: function () { return { garage: glbGarageLoaded, garageShell: glbGarageShellLoaded, garageCar: glbGarageCarLoaded, garageLightMap: garageLightMapLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
     // True once the garage loading screen has lifted and input is live; the "epiphany:garage-ready" window event fires then.
     isGarageReady: function () { return garageGate.ready; },
     perf: {
