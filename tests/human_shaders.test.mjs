@@ -149,7 +149,7 @@ test("Each human shader patches the physical shader once and leaves an incomplet
   const expectations = {
     skin: ["uniform sampler2D uHumanSkinLut", "#define RE_Direct RE_Direct_HumanSkin", "huThin", "huSp2"],
     hair: ["#define RE_Direct RE_Direct_HumanHair", "huKK(huT1", "huKK(huT2", "huRim", "if(diffuseColor.a<alphaTest*0.5)discard;", "normal*=faceDirection", "uHumanStrandAxis"],
-    eye: ["uniform vec3 uHumanIris", "uniform vec3 uHumanIris2", "uHumanIrisColor", "huPar", "huCatch", "HU_LID_SHADOW", "HU_PUPIL", "clearcoatNormal=huNg"]
+    eye: ["uniform vec3 uHumanIris", "uniform vec3 uHumanIris2", "uHumanIrisColor", "huPar", "huCatch", "huKey", "uHumanEyeBaked", "HU_LID_SHADOW", "HU_PUPIL", "clearcoatNormal=huNg"]
   };
   for (const kind of Object.keys(expectations)) {
     const shader = makeShaderSource();
@@ -211,6 +211,7 @@ test("PBR rig routes skin, hair and eyes to human shaders, shares one lookup tex
   assert.equal(hairShell.alphaToCoverage, true, "opaque hair gets a coverage-feathered edge");
   assert.equal(hairBlend.alphaToCoverage, false, "blended hair keeps its blend mode");
   assert.equal(eye.userData.__epiphanyHumanKind, "eye");
+  eye.onBeforeRender(null, { userData: { __epiphanyPbrRig: {} } });
   assert.deepEqual(HUMAN.getHumanUniforms(eye).uHumanIris.value, [0.5, 0.5, 0.18], "iris layout is overridable per material");
   assert.deepEqual(HUMAN.getHumanUniforms(eye).uHumanIris2.value, [0.5, 0.5, 0.18], "a single-eye texture uses the same iris twice");
   assert.equal(HUMAN.getHumanUniforms(eye).uHumanIrisColor.value[3], 1, "eye color comes from the material name");
@@ -220,6 +221,11 @@ test("PBR rig routes skin, hair and eyes to human shaders, shares one lookup tex
   assert.equal(fabric.userData.__epiphanyPbrShaderMode, "fabric_velvet", "non-human materials keep their PBR class shader");
 
   // onBeforeCompile wires the uniforms into the compiled shader.
+  // The lookup texture is built and bound on the first draw in a real scene, not at install.
+  assert.equal(HUMAN.getHumanUniforms(skin).uHumanSkinLut.value, null);
+  const realScene = { userData: { __epiphanyPbrRig: rig } };
+  skin.onBeforeRender(null, realScene);
+  skin2.onBeforeRender(null, realScene);
   const compiled = makeShaderSource();
   skin.onBeforeCompile(compiled, null);
   const lut = HUMAN.getHumanUniforms(skin).uHumanSkinLut;
@@ -236,6 +242,7 @@ test("PBR rig routes skin, hair and eyes to human shaders, shares one lookup tex
   const rig2 = PBR.createScenePbrRig({ THREE, texSize: 32, preset: "depot_lot" });
   const hook = skin.onBeforeCompile;
   rig2.enrichRoot({ children: [{ isMesh: true, name: "face", material: skin, children: [] }] });
+  skin.onBeforeRender(null, { userData: { __epiphanyPbrRig: rig2 } });
   assert.equal(skin.onBeforeCompile, hook);
   const lut2 = lut.value;
   assert.notEqual(lut2, HUMAN.getHumanUniforms(skin2).uHumanSkinLut.value);
@@ -316,6 +323,86 @@ test("Eye and hair textures are measured: iris positions for one or two eyes, an
     noise.set([v, v, v, 255], i * 4);
   }
   assert.equal(HUMAN.detectStrandAxis(noise, N, N), 2);
+});
+
+test("Eyes are baked into a standard texture and hair gets standard properties, so the path tracer shows them", () => {
+  // The path tracer ignores onBeforeCompile; it reads material.map, roughness, specularIntensity and castShadow.
+  const N = 64;
+  const src = new Uint8Array(N * N * 4);
+  for (let i = 0; i < N * N; i++) src.set([170, 60, 60, 255], i * 4); // a red eye texture, so any change is visible
+  const baked = HUMAN.bakeEyePixels(src, N, [[0.5, 0.5, 0.25]], [0.15, 0.068, 0.024, 1], 3);
+  const at = (u, v) => Array.from(baked.slice((Math.floor(v * N) * N + Math.floor(u * N)) * 4, (Math.floor(v * N) * N + Math.floor(u * N)) * 4 + 3));
+  const pupil = at(0.5, 0.5), iris = at(0.5 + 0.16, 0.5), sclera = at(0.05, 0.05);
+  assert.ok(pupil[0] < 25 && pupil[1] < 25 && pupil[2] < 25, `pupil must be near black, got ${pupil}`);
+  assert.ok(iris[0] > iris[1] && iris[1] > iris[2] && iris[0] > 40, `brown iris expected, got ${iris}`);
+  assert.ok(sclera[0] - sclera[1] < 110 - 30 && sclera[1] > 60, `sclera must move toward neutral white, got ${sclera}`);
+  assert.equal(baked[3], 255);
+  assert.deepEqual(Array.from(src.slice(0, 4)), [170, 60, 60, 255], "the source pixels are not modified");
+  const other = HUMAN.bakeEyePixels(src, N, [[0.5, 0.5, 0.25]], [0.15, 0.068, 0.024, 1], 40);
+  assert.notDeepEqual(Array.from(other), Array.from(baked), "the seed gives each eye material its own fiber pattern");
+
+  // In a browser the rig swaps the baked copy in as material.map and restores the original on dispose.
+  const counter = { created: 0, disposed: 0 };
+  const THREE = makeMockThree(counter);
+  const realDocument = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      getContext: () => ({
+        drawImage() {},
+        getImageData: (x, y, w, h) => { const d = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) d.set([200, 196, 188, 255], i * 4); return { data: d }; }
+      })
+    })
+  };
+  try {
+    const rig = HUMAN.createHumanShaderRig({ THREE });
+    const original = { isTexture: true, image: {}, flipY: false, wrapS: 1001, wrapT: 1001 };
+    const eye = makeMat("mat_eye_hazel", { map: original });
+    rig.apply(eye);
+    assert.equal(eye.map, original, "nothing is read back or baked when the shader is installed");
+    eye.onBeforeRender(null, { userData: {} });
+    assert.equal(eye.map, original, "a scene without a PBR rig (the load-time warm-up render) must not trigger the bake");
+    eye.onBeforeRender(null, { userData: { __epiphanyPbrRig: {} } });
+    assert.notEqual(eye.map, original, "the first draw in a real scene bakes the eye");
+    assert.equal(eye.map.image.width, 512);
+    assert.equal(HUMAN.getHumanUniforms(eye).uHumanEyeBaked.value, 1, "the shader must skip its own iris when the map already has one");
+    assert.equal(rig.getStatus().eyesBaked, 1);
+    rig.dispose();
+    assert.equal(eye.map, original);
+    assert.equal(HUMAN.getHumanUniforms(eye).uHumanEyeBaked.value, 0);
+    assert.equal(counter.disposed, counter.created);
+
+    const rig2 = HUMAN.createHumanShaderRig({ THREE });
+    const hair = makeMat("mat_hair_card_chestnut", { roughness: 0.42, specularIntensity: 1.0 });
+    const lash = makeMat("mat_hair_card_lash_01", { roughness: 0.42 });
+    rig2.apply(hair);
+    rig2.apply(lash);
+    assert.equal(hair.roughness, 0.62);
+    assert.equal(hair.specularIntensity, 0.35);
+    assert.equal(hair.castShadow, undefined, "head hair still casts shadows");
+    assert.equal(lash.castShadow, false, "brow and lash cards must not black out the eye sockets");
+    rig2.dispose();
+  } finally {
+    if (realDocument === undefined) delete globalThis.document; else globalThis.document = realDocument;
+  }
+});
+
+test("setDetail switches the costly skin term with a shared uniform and no recompile", () => {
+  const counter = { created: 0, disposed: 0 };
+  const rig = HUMAN.createHumanShaderRig({ THREE: makeMockThree(counter) });
+  const skin = makeMat("mat_face_packer");
+  rig.apply(skin);
+  const key = skin.customProgramCacheKey();
+  const u = HUMAN.getHumanUniforms(skin).uHumanDetail;
+  assert.equal(u.value, 1);
+  assert.equal(HUMAN.setDetail(0), 0);
+  assert.equal(u.value, 0);
+  assert.equal(skin.customProgramCacheKey(), key);
+  const shader = makeShaderSource();
+  skin.onBeforeCompile(shader, null);
+  assert.ok(shader.fragmentShader.includes("huPoreFade>0.0&&uHumanDetail>0.5"));
+  HUMAN.setDetail(1);
+  assert.equal(u.value, 1);
+  rig.dispose();
 });
 
 test("build.sh bundles the human shaders ahead of the PBR system within the size budgets", () => {
