@@ -552,13 +552,92 @@
       for (let i = 0; i < mat.length; i++) {
         const m = mat[i];
         if (!m) continue;
+        if (m.transmission > 0) continue;
         if (m.depthWrite === false || (m.transparent === true && m.opacity < 0.82)) {
           return true;
         }
       }
       return false;
     }
+    if (mat.transmission > 0) return false;
     return mat.depthWrite === false || (mat.transparent === true && mat.opacity < 0.82);
+  }
+
+  function upgradeStandardToPhysical(THREE, src, extra) {
+    if (!THREE || !src || !THREE.MeshPhysicalMaterial) return src;
+    const ex = extra || {};
+    if (src.isMeshPhysicalMaterial) {
+      if (typeof ex.transmission === "number") src.transmission = ex.transmission;
+      if (typeof ex.thickness === "number") src.thickness = ex.thickness;
+      if (typeof ex.ior === "number") src.ior = ex.ior;
+      if (ex.attenuationColor !== undefined) {
+        src.attenuationColor = ex.attenuationColor.isColor ? ex.attenuationColor.clone() : new THREE.Color(ex.attenuationColor);
+      }
+      if (typeof ex.attenuationDistance === "number") src.attenuationDistance = ex.attenuationDistance;
+      if (typeof ex.sheen === "number") src.sheen = ex.sheen;
+      if (typeof ex.sheenRoughness === "number") src.sheenRoughness = ex.sheenRoughness;
+      if (ex.sheenColor !== undefined) {
+        src.sheenColor = ex.sheenColor.isColor ? ex.sheenColor.clone() : new THREE.Color(ex.sheenColor);
+      }
+      if (typeof ex.clearcoat === "number") src.clearcoat = ex.clearcoat;
+      if (typeof ex.clearcoatRoughness === "number") src.clearcoatRoughness = ex.clearcoatRoughness;
+      if (typeof ex.specularIntensity === "number") src.specularIntensity = ex.specularIntensity;
+      if (typeof ex.reflectivity === "number") src.reflectivity = ex.reflectivity;
+      if (typeof ex.envMapIntensity === "number") src.envMapIntensity = ex.envMapIntensity;
+      if (typeof ex.roughness === "number") src.roughness = ex.roughness;
+      if (typeof ex.metalness === "number") src.metalness = ex.metalness;
+      if (typeof ex.transparent === "boolean") src.transparent = ex.transparent;
+      if (typeof ex.opacity === "number") src.opacity = ex.opacity;
+      if (typeof ex.depthWrite === "boolean") src.depthWrite = ex.depthWrite;
+      if (typeof ex.alphaToCoverage === "boolean") src.alphaToCoverage = ex.alphaToCoverage;
+      src.needsUpdate = true;
+      return src;
+    }
+    const params = {
+      name: src.name,
+      color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
+      map: src.map || null,
+      normalMap: src.normalMap || null,
+      normalScale: src.normalScale ? src.normalScale.clone() : new THREE.Vector2(1, 1),
+      roughnessMap: src.roughnessMap || null,
+      metalnessMap: src.metalnessMap || null,
+      aoMap: src.aoMap || null,
+      aoMapIntensity: src.aoMapIntensity !== undefined ? src.aoMapIntensity : 1.0,
+      emissive: src.emissive ? src.emissive.clone() : new THREE.Color(0x000000),
+      emissiveMap: src.emissiveMap || null,
+      emissiveIntensity: src.emissiveIntensity !== undefined ? src.emissiveIntensity : 1.0,
+      alphaMap: src.alphaMap || null,
+      alphaTest: src.alphaTest || 0,
+      roughness: typeof ex.roughness === "number" ? ex.roughness : src.roughness,
+      metalness: typeof ex.metalness === "number" ? ex.metalness : src.metalness,
+      envMapIntensity: typeof ex.envMapIntensity === "number" ? ex.envMapIntensity : (src.envMapIntensity !== undefined ? src.envMapIntensity : 1.0),
+      vertexColors: !!src.vertexColors,
+      transparent: typeof ex.transparent === "boolean" ? ex.transparent : !!src.transparent,
+      opacity: typeof ex.opacity === "number" ? ex.opacity : (src.opacity !== undefined ? src.opacity : 1.0),
+      depthWrite: typeof ex.depthWrite === "boolean" ? ex.depthWrite : src.depthWrite,
+      side: ex.side !== undefined ? ex.side : src.side
+    };
+    if (typeof ex.transmission === "number") params.transmission = ex.transmission;
+    if (typeof ex.thickness === "number") params.thickness = ex.thickness;
+    if (typeof ex.ior === "number") params.ior = ex.ior;
+    if (ex.attenuationColor !== undefined) {
+      params.attenuationColor = ex.attenuationColor.isColor ? ex.attenuationColor.clone() : new THREE.Color(ex.attenuationColor);
+    }
+    if (typeof ex.attenuationDistance === "number") params.attenuationDistance = ex.attenuationDistance;
+    if (typeof ex.sheen === "number") params.sheen = ex.sheen;
+    if (typeof ex.sheenRoughness === "number") params.sheenRoughness = ex.sheenRoughness;
+    if (ex.sheenColor !== undefined) {
+      params.sheenColor = ex.sheenColor.isColor ? ex.sheenColor.clone() : new THREE.Color(ex.sheenColor);
+    }
+    if (typeof ex.clearcoat === "number") params.clearcoat = ex.clearcoat;
+    if (typeof ex.clearcoatRoughness === "number") params.clearcoatRoughness = ex.clearcoatRoughness;
+    if (typeof ex.specularIntensity === "number") params.specularIntensity = ex.specularIntensity;
+    if (typeof ex.reflectivity === "number") params.reflectivity = ex.reflectivity;
+    const pm = new THREE.MeshPhysicalMaterial(params);
+    if (typeof ex.alphaToCoverage === "boolean") pm.alphaToCoverage = ex.alphaToCoverage;
+    pm.userData = Object.assign({}, src.userData || {});
+    if (typeof src.dispose === "function") src.dispose();
+    return pm;
   }
 
   const FULLSCREEN_VERTEX = [
@@ -868,8 +947,17 @@
 
     let msaaSamples = 0;
     let composerTarget;
-    if (isGL2 && THREE.WebGLMultisampleRenderTarget) {
+    const threeRev = Number(THREE.REVISION) || 0;
+    if (isGL2 && threeRev >= 138) {
+      composerTarget = new THREE.WebGLRenderTarget(rtW, rtH, msaaTargetOpts);
+      composerTarget.samples = 4;
+      msaaSamples = 4;
+    } else if (isGL2 && THREE.WebGLMultisampleRenderTarget) {
       composerTarget = new THREE.WebGLMultisampleRenderTarget(rtW, rtH, msaaTargetOpts);
+      composerTarget.samples = 4;
+      msaaSamples = 4;
+    } else if (isGL2) {
+      composerTarget = new THREE.WebGLRenderTarget(rtW, rtH, msaaTargetOpts);
       composerTarget.samples = 4;
       msaaSamples = 4;
     } else {
@@ -1290,6 +1378,7 @@
     loadPhotographicIBL: loadPhotographicIBL,
     applyCleanShadowBias: applyCleanShadowBias,
     applyMaxAnisotropy: applyMaxAnisotropy,
+    upgradeStandardToPhysical: upgradeStandardToPhysical,
     createCameraOpticsPipeline: createCameraOpticsPipeline
   };
 });
