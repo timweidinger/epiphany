@@ -68,7 +68,7 @@ function createSpatialAudioEngine(options) {
   const o = options || {}, customAC = o.AudioContext || null, allowEarly = !!(o.allowBeforeGesture || customAC);
   const setT = o.setTimeoutFn || setTimeout, clrT = o.clearTimeoutFn || clearTimeout;
   const setI = o.setIntervalFn || setInterval, clrI = o.clearIntervalFn || clearInterval;
-  let ctx = null, wBuf = null, pBuf = null, muted = false, scene = "muted", disposed = false, hooked = false;
+  let ctx = null, wBuf = null, pBuf = null, muted = false, paused = false, scene = "muted", disposed = false, hooked = false;
   let activeBed = null, dynoBed = null, lastDynoT = 22, dynoRelief = false, created = 0, disconn = 0;
   const fading = [], events = [], nodes = new Set(), shots = new Set(), timers = new Set(), ints = new Set();
   const counts = { torqueClick: 0, partSeat: 0, caliperSlide: 0, dynoValve: 0, boardroomCue: 0, sceneChanges: 0 };
@@ -106,7 +106,7 @@ function createSpatialAudioEngine(options) {
       if (!AC) return null;
       try { ctx = new AC(); } catch (_) { return null; }
     }
-    if (ctx?.state === "suspended" && ctx.resume && hasGesture()) { try { ctx.resume()?.catch?.(() => {}); } catch (_) {} }
+    if (ctx?.state === "suspended" && ctx.resume && hasGesture() && !paused) { try { ctx.resume()?.catch?.(() => {}); } catch (_) {} }
     return ctx;
   }
 
@@ -395,6 +395,14 @@ function createSpatialAudioEngine(options) {
     return getStatus();
   }
 
+  // Pauses all sound where it is (the game's pause): the context's clock stops, and resumes from the same sample.
+  function setPaused(flag) {
+    paused = !!flag;
+    if (!ctx) return paused;
+    try { (paused ? ctx.suspend() : ctx.resume())?.catch?.(() => {}); } catch (_) {}
+    return paused;
+  }
+
   function setMuted(flag) {
     const next = !!flag; if (next === muted) return muted;
     muted = next;
@@ -431,7 +439,7 @@ function createSpatialAudioEngine(options) {
   }
 
   return {
-    setScene, setMuted, isMuted: () => muted, playTorqueClick, playPartSeat, playCaliperSlide,
+    setScene, setMuted, setPaused, isMuted: () => muted, playTorqueClick, playPartSeat, playCaliperSlide,
     playFootstep, playDynoValve, playBoardroomCue, updateDynoState, updateFactoryState, dispose, getStatus
   };
 }

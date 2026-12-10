@@ -209,7 +209,7 @@
     }
 
     function step(dt) {
-      dt = clamp(dt, 0, 0.1);
+      dt = clamp(dt, 0, 0.25); // a long frame moves the player in real time, but a stalled tab cannot teleport them
       s.crouch += ((s.crouching ? 1 : 0) - s.crouch) * (1 - Math.exp(-dt / T.crouchTau));
 
       let f = input.f, r = input.r;
@@ -449,7 +449,7 @@
   const SETTINGS_KEY = "epiphany_fp_settings_v1";
 
   // cfg: { THREE, MeshBVH, scene, camera, canvas, collision, getTargets(), isActive(), onTarget(target or null),
-  //        onFootstep(speed, crouched, leftFoot), fallbackBox: [minX, minZ, maxX, maxZ] }
+  //        onFootstep(speed, crouched, leftFoot), onPause(paused), fallbackBox: [minX, minZ, maxX, maxZ] }
   // Call update(dt) every frame while the garage is in first-person mode, and setMode(false / true) when a
   // station view takes the camera away and gives it back.
   function createGarageControls(cfg) {
@@ -503,8 +503,11 @@
       const free = active && !focused && !engaged();
       hint.style.display = free ? "block" : "none";
       doc.body.classList.toggle("fpLookFree", free || (active && focused && !focusKeepsLook));
-      // The player released the mouse (Esc) in first person: the page shows its settings panel.
-      doc.body.classList.toggle("fpPaused", free);
+      // The player released the mouse (Esc) in first person: the page shows its settings panel and pauses.
+      if (free !== doc.body.classList.contains("fpPaused")) {
+        doc.body.classList.toggle("fpPaused", free);
+        if (cfg.onPause) cfg.onPause(free);
+      }
     }
 
     function requestLook() {
@@ -732,6 +735,15 @@
       // The usable target under the crosshair, or null.
       getTarget: function () { return shownTarget; },
       getSavePose: ctl.getSavePose,
+      // Turns the standing view to (yaw, pitch) and puts the camera there at once (loading-screen warm-up).
+      setLook: function (yaw, pitch) {
+        ctl.setLook(yaw, pitch);
+        const p = ctl.getPose();
+        camera.position.set(p.eyeX, p.eyeY, p.eyeZ);
+        camera.quaternion.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
+        camera.updateMatrixWorld();
+        blend = 1;
+      },
       setPose: function (pose) { blend = 1; return ctl.setPose(pose); },
       setMoveKey: function (dir, down) {
         if (down && focused && focusLookAround > 0) { exitFocus(); return; }
