@@ -38,3 +38,15 @@
 ### Act 4 & 5: IATF 16949 Tier-1 Automated Factory & Multi-Plant OEM Empire (55,000 -> 350,000 sq ft)
 - Thousands of GPU-instanced parts streaming simultaneously across parallel multi-generation assembly lines (`Gen 1 Passive Wax Valve` -> `Gen 2 Cast Housing` -> `Gen 3 Rotary Dual-Loop` -> `Gen 4 Hybrid Thermal Valve` -> `Gen 5 EV 8-Port Heat-Pump Manifold`).
 - Full executive & plant staffing (`PLC Automation Techs`, `Industrial Mechanics`, `Thermal R&D Engineers`, `Program Managers`, `Plant Manager`, `VP OEM Sales`, `CFO`, `Corporate Quality Director`), Net-60/90 working-capital financing, OEM multi-year contracts, marketing/trade-show launches, and recall/line-down risk management.
+
+## World state, game clock and saves
+
+The 3D world and the UI are a function of the sim state. No scene keeps its own "is it there" flags.
+
+- `sim.js` owns every state change and the clock. `world_state.js` (`window.EPIPHANY_WORLD`) is a pure read model: `getGarageWorld` (where each state-driven garage object is), `getHudModel` (clock, objective, progress, deadlines, in-transit items), `getRecap`, `getActionAvailability` (dry-runs the real sim rule, so a button cannot disagree with its click) and `checkInvariants`.
+- `game.html` applies the garage model in one place, `syncGarageWorld()`, which `syncPartVisuals()` calls on scene load, on every state change, after sleeping and after loading a save. Do not set the visibility of the valve, shipping box, lid, tape or courier receipt anywhere else.
+- Prototype stages: `parts_on_bench`, `assembling`, `assembled`, `on_dyno`, `tested`, `packed`, `in_transit`, `delivered` (`SIM.getPrototypeStage`). Packing seals the box on the bench; the courier collects it when the founder sleeps; it is delivered the next morning and the box is gone.
+- Clock: `day` plus `clockMin` (minutes since the midnight that began the day; a game day runs from waking at 6:30 AM until the founder sleeps). Only actions listed in `SIM.ACTION_COSTS` move the clock within a day, and only `SIM.advanceTime(state, days)` moves the calendar. It processes each day in a fixed order: courier pickups, deliveries, invoice payments, payroll and loan service, staff production, then purchase-order deadlines (warnings at 2, 1 and 0 days; a missed deadline cuts the unit price 10% and reputation by 8; the order is canceled 3 days later). Skipping n days equals n single days.
+- Real time away: the game clock is paused while the game is closed. Nothing happens offline. Loading a save shows a "where you left off" recap.
+- Saves: version 2. `SIM.loadState` migrates version 1 saves, validates every field and repairs contradictions (it reports each repair); `save_state.js` uses it for both the campaign format and the flat legacy format.
+- Tests: `tests/world_time_logic.test.mjs` (state machine, invariants, deadlines, multi-day equivalence, save round trip, migration, damaged saves). Browser check: `node tools/e2e/act1_world_run.mjs <url> [screenshotDir]` plays Act 1 and the Act 2 garage loop and compares real scene visibility with the state at each step.

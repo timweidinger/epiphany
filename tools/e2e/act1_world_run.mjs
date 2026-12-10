@@ -46,8 +46,8 @@ async function bootWithSave(raw) {
 await openPage();
 
 async function boot() {
-  await page.goto(BASE, { waitUntil: "load" });
-  await page.waitForFunction(() => !!window.__EPIPHANY__, null, { timeout: 60000 });
+  await page.goto(BASE, { waitUntil: "load", timeout: 180000 });
+  await page.waitForFunction(() => !!window.__EPIPHANY__, null, { timeout: 180000 });
 }
 async function waitGarage() {
   await page.waitForFunction(() => window.__EPIPHANY__.getWorldProbe().scene.glbGarageLoaded, null, { timeout: 90000 }).catch(() => {});
@@ -164,6 +164,48 @@ expect(p.hud.deadlines[0].daysLeft === 4, "day after", "countdown must drop to 4
 await api("setCameraMode", "workbench");
 await checkWorld("workbench after shipping", { benchValve: false });
 await api("setCameraMode", "fp");
+
+// ---- Act 2 garage loop: kits, a hired helper, one crew shift per day, shipping, counters ----
+const crewShown = async () => {
+  const g = await page.evaluate(() => window.__EPIPHANY__.findObjects("^act2_crew_props$"));
+  return g.length && g[0].shown ? g[0].children.length : 0;
+};
+expect((await crewShown()) === 0, "act 2", "no crew stations before anyone is hired");
+await page.evaluate(() => {
+  const E = window.__EPIPHANY__;
+  let s = window.EPIPHANY_SIM.orderKits(E.getState(), 12).state;
+  s = window.EPIPHANY_ACT2.negotiateWorker(window.EPIPHANY_ACT2.depotPool(s, 7).state, "carlos_m", 29).state;
+  E.setStateForTest(s);
+});
+p = await checkWorld("helper hired");
+let st = await state();
+expect(st.act2.crew.length === 1 && (await crewShown()) === 1, "helper hired", "one hired helper must mean one station in the garage");
+await api("openAct2", "floor");
+await page.click('[data-a2act="run_shift"]');
+await page.waitForTimeout(300);
+st = await state();
+const builtByCrew = st.finishedUnits;
+expect(builtByCrew > 0 && st.totalBuilt === builtByCrew, "crew shift", "the shift must build units into stock");
+expect(st.rawKits + st.totalBuilt + st.totalScrap === 12, "crew shift", "kits must convert to units or scrap");
+expect(await page.evaluate(() => document.querySelector('[data-a2act="run_shift"]').disabled), "crew shift", "a second shift on the same day must be disabled");
+await api("closeAct2");
+await api("openConsole", "ops");
+expect(await page.evaluate(() => /Shipped: 0 \/ 12 units/.test(document.getElementById("factoryModal").textContent)), "console", "console must show 0 / 12 before shipping");
+await page.click('[data-act="ship_all"]');
+await page.waitForTimeout(300);
+st = await state();
+expect(st.finishedUnits === 0 && st.activeContract.shipped === builtByCrew && st.totalShipped === builtByCrew, "ship units", "shipped units must leave stock and count on the order");
+expect(await page.evaluate((n) => new RegExp("Shipped: " + n + " \\/ 12 units").test(document.getElementById("factoryModal").textContent), builtByCrew), "ship units", "console counter must follow the order");
+expect(await page.evaluate(() => document.querySelector('[data-act="ship_all"]').disabled), "ship units", "ship button must be disabled with no stock");
+await api("closeConsole");
+p = await checkWorld("units shipped");
+expect(p.ui.objective.includes(builtByCrew + "/12"), "units shipped", "objective must show " + builtByCrew + "/12: " + p.ui.objective);
+expect(p.hud.inTransit.some((x) => x.kind === "units" && x.status === "in_transit" && x.qty === builtByCrew), "units shipped", "the batch must be listed in transit");
+await api("sleepInstant");
+await page.waitForTimeout(400);
+p = await checkWorld("units delivered");
+expect(p.hud.inTransit.some((x) => x.kind === "units" && x.status === "delivered"), "units delivered", "the batch must arrive the next morning");
+expect((await crewShown()) === 1, "units delivered", "the hired helper is still at the station the next day");
 
 // ---- Save, reload the page, resume ----
 await page.evaluate(() => window.__EPIPHANY__.save.saveNow());

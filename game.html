@@ -6127,12 +6127,18 @@ body.workbenchActive #milestoneToastHost {
     }
   }
 
+  let sleepRevealPending = false;
   function triggerSleep(instant) {
+    if (sleepRevealPending) return;
     const res = SIM.sleepAndWake(state);
     if (!res.ok) {
       showSubtitle("Not Ready Yet", res.reason);
       return;
     }
+    // The new day is committed and saved at once. Only the reveal (lighting, sound, scene sync) waits for
+    // the curtain, so closing the tab or clicking during the fade cannot lose or repeat the night.
+    state = res.state;
+    saveState(true);
     AudioMgr.playSfx("sfx_door_sleep");
     const curtain = document.getElementById("sleepCurtain");
     const wakeNotice = (res.events || []).filter(function (ev) {
@@ -6144,7 +6150,7 @@ body.workbenchActive #milestoneToastHost {
       : ("Collected $" + (res.collected || 0) + " AR | Crew Built " + (res.autoBuilt || 0) + " Units" + (wakeNotice ? " | " + wakeNotice : ""));
 
     function finalizeWake() {
-      state = res.state;
+      sleepRevealPending = false;
       applyTimeOfDayLighting(true);
       AudioMgr.playAmbience("a_garage_morning");
       if (state.phase === "morning_ringing") {
@@ -6166,6 +6172,7 @@ body.workbenchActive #milestoneToastHost {
       return;
     }
     curtain.classList.add("show");
+    sleepRevealPending = true;
     setTimeout(function () {
       finalizeWake();
       setTimeout(function () { curtain.classList.remove("show"); }, 500);
@@ -6290,7 +6297,7 @@ body.workbenchActive #milestoneToastHost {
         const pct = Math.min(100, Math.round((c.shipped / c.qty) * 100));
         contractHtml =
           '<div class="card highlight">' +
-            '<div class="rowBetween"><h3>Active Purchase Order: ' + c.title + '</h3><span class="tag amber">Due Day ' + c.dueDay + '</span></div>' +
+            '<div class="rowBetween"><h3>Active Purchase Order: ' + c.title + '</h3><span class="tag amber">' + (c.late ? "LATE | " : "Due Day " + c.dueDay + " | ") + WORLD.getDeadlines(state)[0].text + '</span></div>' +
             '<p>' + c.customer + ' | $' + c.unitPrice + '/unit | Net-' + c.netDays + ' payment terms</p>' +
             '<div class="progressBar"><div class="progressFill" style="width:' + pct + '%"></div></div>' +
             '<div class="rowBetween" style="font-family:var(--font-mono);font-size:12px;">' +
