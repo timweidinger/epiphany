@@ -238,6 +238,7 @@
     function buildMergedColoredGeo(partsSpec, isEnv) {
       const positions = [];
       const normals = [];
+      const uvs = [];
       const colors = [];
       const tmpColor = new THREE.Color();
 
@@ -260,8 +261,18 @@
         tmpColor.setHex(spec.color);
 
         for (let v = 0; v < posAttr.count; v++) {
-          positions.push(posAttr.getX(v), posAttr.getY(v), posAttr.getZ(v));
-          normals.push(normAttr.getX(v), normAttr.getY(v), normAttr.getZ(v));
+          const px = posAttr.getX(v);
+          const py = posAttr.getY(v);
+          const pz = posAttr.getZ(v);
+          const nx = normAttr.getX(v);
+          const ny = normAttr.getY(v);
+          const nz = normAttr.getZ(v);
+          positions.push(px, py, pz);
+          normals.push(nx, ny, nz);
+          const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
+          if (ay >= ax && ay >= az) uvs.push(px * 4.5, pz * 4.5);
+          else if (ax >= ay && ax >= az) uvs.push(pz * 4.5, py * 4.5);
+          else uvs.push(px * 4.5, py * 4.5);
           colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
         }
         if (nonIdx !== g) nonIdx.dispose();
@@ -271,6 +282,7 @@
       const merged = new THREE.BufferGeometry();
       merged.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
       merged.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+      merged.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
       merged.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
       return isEnv ? trackEnvGeo(merged) : trackGeo(merged);
     }
@@ -726,74 +738,99 @@
       return { map: colorTex, roughnessMap: roughTex, normalMap: normalTex };
     }
 
-    // Generate Smooth Wide Architectural Insulated Metal Wall Panels (ZERO grazing moire shimmer!)
+    // Generate Weathered Stained Warm-Gray Concrete Tilt-Up Wall Panels (matches ref_factory_docks_and_props_v2!)
     function buildWallPbrTextures() {
       const rng = mulberry32(31415);
-      const panelCount = 4; // Wide 1.2m architectural insulated panels -> never aliases at grazing angles
+      const panelCount = 4; // Wide 1.2m architectural concrete tilt-up panels -> zero moire!
+      const concreteGrain = buildNoiseStamp(31419, 85, 145, 0.16);
 
       const colorTex = makeCanvasTex(1024, 1024, function (g, w, h) {
         const panelW = w / panelCount;
-        // Smooth low-frequency insulated steel cladding in moody charcoal matching DSLR factory ref (#14181e)
+        // Weathered stained off-white / warm-gray concrete tilt-up tone (#6f6d67) matching DSLR dock reference!
         for (let i = 0; i < panelCount; i++) {
           const x = i * panelW;
-          const tint = (i % 2 === 0) ? 0 : 3;
+          const tint = (i % 2 === 0) ? 0 : 5;
           const grad = g.createLinearGradient(x, 0, x + panelW, 0);
-          grad.addColorStop(0.00, "rgb(" + (16 + tint) + "," + (19 + tint) + "," + (23 + tint) + ")");
-          grad.addColorStop(0.04, "rgb(" + (25 + tint) + "," + (28 + tint) + "," + (32 + tint) + ")");
-          grad.addColorStop(0.48, "rgb(" + (28 + tint) + "," + (31 + tint) + "," + (35 + tint) + ")");
-          grad.addColorStop(0.94, "rgb(" + (23 + tint) + "," + (26 + tint) + "," + (30 + tint) + ")");
-          grad.addColorStop(1.00, "rgb(" + (13 + tint) + "," + (16 + tint) + "," + (20 + tint) + ")");
+          grad.addColorStop(0.00, "rgb(" + (76 + tint) + "," + (74 + tint) + "," + (68 + tint) + ")");
+          grad.addColorStop(0.03, "rgb(" + (112 + tint) + "," + (109 + tint) + "," + (102 + tint) + ")");
+          grad.addColorStop(0.50, "rgb(" + (118 + tint) + "," + (115 + tint) + "," + (108 + tint) + ")");
+          grad.addColorStop(0.96, "rgb(" + (106 + tint) + "," + (103 + tint) + "," + (97 + tint) + ")");
+          grad.addColorStop(1.00, "rgb(" + (66 + tint) + "," + (64 + tint) + "," + (59 + tint) + ")");
           g.fillStyle = grad;
           g.fillRect(x, 0, panelW + 1, h);
 
-          // Subtle architectural flat center reveal flute (wide smooth bevel, zero picket-fence aliasing)
-          const midX = x + panelW * 0.5;
-          const flute = g.createLinearGradient(midX - 24, 0, midX + 24, 0);
-          flute.addColorStop(0.0, "rgba(0,0,0,0)");
-          flute.addColorStop(0.45, "rgba(6,8,10,0.34)");
-          flute.addColorStop(0.58, "rgba(255,255,255,0.04)");
-          flute.addColorStop(1.0, "rgba(0,0,0,0)");
-          g.fillStyle = flute;
-          g.fillRect(midX - 24, 0, 48, h);
+          // Crisp vertical concrete tilt-up expansion caulk joint
+          g.fillStyle = "rgba(32, 30, 28, 0.72)";
+          g.fillRect(x, 0, 5, h);
         }
 
-        // Subtle atmospheric top/bottom architectural shading gradient
+        // Tile real concrete mineral grain & organic non-periodic weathering blotches (zero checkerboard!)
+        for (let ty = 0; ty < h; ty += 128) {
+          for (let tx = 0; tx < w; tx += 128) {
+            g.drawImage(concreteGrain, tx, ty);
+          }
+        }
+        for (let b = 0; b < 34; b++) {
+          const bx = rng() * w;
+          const by = rng() * h;
+          const br = 36 + rng() * 115;
+          const bg = g.createRadialGradient(bx, by, 4, bx, by, br);
+          const dark = rng() > 0.38;
+          bg.addColorStop(0.0, dark ? "rgba(42, 40, 36, 0.16)" : "rgba(165, 160, 150, 0.11)");
+          bg.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+          g.fillStyle = bg;
+          g.fillRect(bx - br, by - br, br * 2, br * 2);
+        }
+
+        // Vertical rain/oil moisture streaks & rust-brown water stains running down from roof conduits (matches DSLR ref!)
+        for (let i = 0; i < 65; i++) {
+          const sx = rng() * w;
+          const sy = rng() * h * 0.45;
+          const sh = 140 + rng() * 520;
+          const sw = 4 + rng() * 24;
+          const sg = g.createLinearGradient(0, sy, 0, sy + sh);
+          const warm = rng() > 0.45;
+          sg.addColorStop(0.0, warm ? "rgba(62, 52, 42, 0.28)" : "rgba(36, 38, 40, 0.24)");
+          sg.addColorStop(0.55, warm ? "rgba(74, 64, 52, 0.14)" : "rgba(44, 46, 48, 0.12)");
+          sg.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+          g.fillStyle = sg;
+          g.fillRect(sx, sy, sw, sh);
+        }
+
+        // Overhead ceiling shadow + lower floor-splash grime gradient
         const grime = g.createLinearGradient(0, 0, 0, h);
-        grime.addColorStop(0.0, "rgba(6, 8, 10, 0.52)");
-        grime.addColorStop(0.30, "rgba(0, 0, 0, 0)");
-        grime.addColorStop(0.78, "rgba(0, 0, 0, 0)");
-        grime.addColorStop(1.0, "rgba(8, 10, 12, 0.45)");
+        grime.addColorStop(0.0, "rgba(24, 24, 22, 0.52)");
+        grime.addColorStop(0.24, "rgba(0, 0, 0, 0)");
+        grime.addColorStop(0.76, "rgba(0, 0, 0, 0)");
+        grime.addColorStop(1.0, "rgba(32, 30, 26, 0.46)");
         g.fillStyle = grime;
         g.fillRect(0, 0, w, h);
 
-        // Horizontal architectural expansion reveal seams
+        // Horizontal tilt-up concrete pour seams & form-tie pinholes
         for (let y = 256; y < h; y += 512) {
-          g.fillStyle = "rgba(6, 8, 10, 0.65)";
-          g.fillRect(0, y, w, 6);
-          g.fillStyle = "rgba(180, 185, 192, 0.08)";
-          g.fillRect(0, y + 6, w, 3);
+          g.fillStyle = "rgba(30, 28, 26, 0.62)";
+          g.fillRect(0, y, w, 5);
+          g.fillStyle = "rgba(185, 180, 170, 0.16)";
+          g.fillRect(0, y + 5, w, 3);
         }
-
-        // Very subtle weathered vertical tonal variation
-        for (let i = 0; i < 40; i++) {
-          g.fillStyle = rng() > 0.5 ? "rgba(255,255,255,0.018)" : "rgba(0,0,0,0.035)";
-          g.fillRect(rng() * w, 0, 24 + rng() * 68, h);
+        for (let i = 0; i < panelCount; i++) {
+          const cx = i * panelW + panelW * 0.5;
+          for (let py = 128; py < h; py += 256) {
+            g.fillStyle = "rgba(38, 36, 32, 0.48)";
+            g.beginPath();
+            g.arc(cx - 56, py, 4.5, 0, Math.PI * 2);
+            g.arc(cx + 56, py, 4.5, 0, Math.PI * 2);
+            g.fill();
+          }
         }
       }, 1, 1, false);
 
       const roughTex = makeCanvasTex(512, 512, function (g, w, h) {
-        g.fillStyle = "rgb(148,148,148)";
+        g.fillStyle = "rgb(218,218,218)";
         g.fillRect(0, 0, w, h);
-        const panelW = w / panelCount;
-        for (let i = 0; i < panelCount; i++) {
-          const x = i * panelW;
-          const grad = g.createLinearGradient(x, 0, x + panelW, 0);
-          grad.addColorStop(0.0, "rgb(185,185,185)");
-          grad.addColorStop(0.12, "rgb(138,138,138)");
-          grad.addColorStop(0.88, "rgb(146,146,146)");
-          grad.addColorStop(1.0, "rgb(188,188,188)");
-          g.fillStyle = grad;
-          g.fillRect(x, 0, panelW + 1, h);
+        for (let i = 0; i < 60; i++) {
+          g.fillStyle = rng() > 0.5 ? "rgba(175,175,175,0.28)" : "rgba(242,242,242,0.28)";
+          g.fillRect(rng() * w, rng() * h, 18 + rng() * 64, 24 + rng() * 88);
         }
       }, 1, 1, true);
 
@@ -801,19 +838,18 @@
       wHeightCanvas.width = 512;
       wHeightCanvas.height = 512;
       const wg = wHeightCanvas.getContext("2d");
+      wg.fillStyle = "rgb(148,148,148)";
+      wg.fillRect(0, 0, 512, 512);
       const panelW = 512 / panelCount;
       for (let i = 0; i < panelCount; i++) {
         const x = i * panelW;
-        const grad = wg.createLinearGradient(x, 0, x + panelW, 0);
-        grad.addColorStop(0.00, "rgb(72,72,72)");
-        grad.addColorStop(0.05, "rgb(182,182,182)");
-        grad.addColorStop(0.46, "rgb(180,180,180)");
-        grad.addColorStop(0.50, "rgb(132,132,132)");
-        grad.addColorStop(0.54, "rgb(180,180,180)");
-        grad.addColorStop(0.95, "rgb(182,182,182)");
-        grad.addColorStop(1.00, "rgb(72,72,72)");
-        wg.fillStyle = grad;
-        wg.fillRect(x, 0, panelW + 1, 512);
+        wg.fillStyle = "rgb(48,48,48)";
+        wg.fillRect(x, 0, 4, 512);
+      }
+      for (let ty = 0; ty < 512; ty += 128) {
+        for (let tx = 0; tx < 512; tx += 128) {
+          wg.drawImage(concreteGrain, tx, ty);
+        }
       }
       wg.fillStyle = "rgb(48,48,48)";
       wg.fillRect(0, 128, 512, 4);
@@ -1429,6 +1465,22 @@
       const signPpeTex = buildSafetySignTex("NOTICE", "PPE REQUIRED", "SAFETY GLASSES & STEEL-TOE BOOTS", "#1b67b5", "#ffffff");
       const signLineATex = buildSafetySignTex("PRODUCTION BAY", "THERMOLOCK-82 LINE A", "CNC MACHINING & 6-AXIS ROBOTICS", "#18202a", "#f7c774");
       const signRobotTex = buildSafetySignTex("CAUTION", "6-AXIS ROBOT ZONE", "KEEP CLEAR - AUTO START ACTIVE", "#eab01e", "#12151a");
+      const dockBadgeMats = [4, 5, 6].map(function (num) {
+        const tex = makeCanvasTex(192, 192, function (g, w, h) {
+          g.fillStyle = "#d8d5cd";
+          g.fillRect(0, 0, w, h);
+          g.strokeStyle = "#2b2f35";
+          g.lineWidth = 10;
+          g.strokeRect(8, 8, w - 16, h - 16);
+          g.fillStyle = "#181c22";
+          g.font = "bold 40px sans-serif";
+          g.textAlign = "center";
+          g.fillText("DOCK", w * 0.5, 74);
+          g.font = "bold 74px monospace";
+          g.fillText("0" + num, w * 0.5, 152);
+        }, 1, 1, false);
+        return trackMat(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.48, metalness: 0.20 }));
+      });
 
       // Smooth anti-aliased wide industrial hazard stripe texture (muted amber + charcoal, zero shimmer!)
       const hazardTex = makeCanvasTex(256, 256, function (g, w, h) {
@@ -1534,25 +1586,74 @@
         }
       }, 1, 1, false);
 
+      // Fresnel-feathered volumetric high-bay light beam ShaderMaterial (smoothly fades left/right/top/bottom -> ZERO hard triangle edges!)
+      function makeVolumetricConeMat(colorHex, maxOpacity) {
+        return trackMat(new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          uniforms: {
+            uColor: { value: new THREE.Color(colorHex) },
+            uOpacity: { value: maxOpacity }
+          },
+          vertexShader: [
+            "varying vec2 vUv;",
+            "varying vec3 vNormalV;",
+            "varying vec3 vViewPos;",
+            "void main() {",
+            "  vUv = uv;",
+            "  vec4 localPos = vec4(position, 1.0);",
+            "  vec3 localNormal = normal;",
+            "  #ifdef USE_INSTANCING",
+            "    localPos = instanceMatrix * localPos;",
+            "    localNormal = mat3(instanceMatrix) * localNormal;",
+            "  #endif",
+            "  vec4 mvPos = modelViewMatrix * localPos;",
+            "  vViewPos = -mvPos.xyz;",
+            "  vNormalV = normalize(normalMatrix * localNormal);",
+            "  gl_Position = projectionMatrix * mvPos;",
+            "}"
+          ].join("\n"),
+          fragmentShader: [
+            "uniform vec3 uColor;",
+            "uniform float uOpacity;",
+            "varying vec2 vUv;",
+            "varying vec3 vNormalV;",
+            "varying vec3 vViewPos;",
+            "void main() {",
+            "  // Soft Fresnel edge fade eliminates hard silhouette triangles at grazing angles",
+            "  float ndv = abs(dot(normalize(vNormalV), normalize(vViewPos)));",
+            "  float edgeFade = pow(clamp(ndv, 0.0, 1.0), 2.4);",
+            "  // Smooth vertical feathering at both fixture top (vUv.y -> 1.0) and floor bottom (vUv.y -> 0.0)",
+            "  float topFade = smoothstep(1.0, 0.78, vUv.y);",
+            "  float botFade = pow(smoothstep(0.0, 0.82, vUv.y), 1.65);",
+            "  float alpha = edgeFade * topFade * botFade * uOpacity;",
+            "  gl_FragColor = vec4(uColor, alpha);",
+            "}"
+          ].join("\n")
+        }));
+      }
+
       // Shared Unreal-5 Chiaroscuro Industrial PBR Materials (matches DSLR automotive-plant ref!)
       MAT = {
         floor: trackMat(new THREE.MeshStandardMaterial({
           map: floorPbr.map,
           roughnessMap: floorPbr.roughnessMap,
           normalMap: floorPbr.normalMap,
-          normalScale: new THREE.Vector2(0.82, 0.82),
-          roughness: 1.0,
-          metalness: 0.22,
-          envMapIntensity: 1.48
+          normalScale: new THREE.Vector2(0.86, 0.86),
+          roughness: 0.86,
+          metalness: 0.24,
+          envMapIntensity: 1.72
         })),
         wall: trackMat(new THREE.MeshStandardMaterial({
           map: wallPbr.map,
           roughnessMap: wallPbr.roughnessMap,
           normalMap: wallPbr.normalMap,
-          normalScale: new THREE.Vector2(0.45, 0.45),
-          roughness: 1.0,
-          metalness: 0.36,
-          envMapIntensity: 0.38
+          normalScale: new THREE.Vector2(0.68, 0.68),
+          roughness: 0.92,
+          metalness: 0.06,
+          envMapIntensity: 0.34
         })),
         dado: trackMat(new THREE.MeshStandardMaterial({
           map: dadoPbr.map,
@@ -1618,24 +1719,8 @@
           emissiveIntensity: 3.0,
           roughness: 0.18
         })),
-        volCone: trackMat(new THREE.MeshBasicMaterial({
-          map: robDet.volConeTex,
-          color: 0xfff4e2,
-          transparent: true,
-          opacity: 0.045,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide
-        })),
-        dockCone: trackMat(new THREE.MeshBasicMaterial({
-          map: robDet.volConeTex,
-          color: 0xfff0d4,
-          transparent: true,
-          opacity: 0.032,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide
-        })),
+        volCone: makeVolumetricConeMat(0xfff4e2, 0.036),
+        dockCone: makeVolumetricConeMat(0xfff0d6, 0.024),
         contactAoRect: trackMat(new THREE.MeshBasicMaterial({
           map: robDet.contactAoRectTex,
           transparent: true,
@@ -1677,6 +1762,7 @@
         signPpe: trackMat(new THREE.MeshStandardMaterial({ map: signPpeTex, roughness: 0.42, metalness: 0.22, envMapIntensity: 0.55 })),
         signLineA: trackMat(new THREE.MeshStandardMaterial({ map: signLineATex, roughness: 0.40, metalness: 0.28, envMapIntensity: 0.55 })),
         signRobot: trackMat(new THREE.MeshStandardMaterial({ map: signRobotTex, roughness: 0.42, metalness: 0.20, envMapIntensity: 0.55 })),
+        dockBadges: dockBadgeMats,
         yellowLine: trackMat(new THREE.MeshStandardMaterial({ color: 0xc28a20, roughness: 0.58, metalness: 0.06, envMapIntensity: 0.45 })),
         hazard: trackMat(new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.44, metalness: 0.14, envMapIntensity: 0.65 })),
         steelDark: trackMat(new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.36, metalness: 0.78, envMapIntensity: 0.82 })),
@@ -1794,20 +1880,20 @@
           blending: THREE.AdditiveBlending,
           depthWrite: false
         })),
-        // 4 Tuned PBR Materials for Instanced Machined 6061-T6 Manifolds (crisp machined metallic specular!)
-        partStage0: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.88, envMapIntensity: 1.25 })),
-        partStage1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.14, metalness: 0.96, envMapIntensity: 1.75 })),
-        partStage2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.88, envMapIntensity: 1.28 })),
-        partStage3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.20, metalness: 0.90, envMapIntensity: 1.35 })),
-        partStage3Gen1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.20, metalness: 0.90, envMapIntensity: 1.35 })),
-        partStage3Gen2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.94, envMapIntensity: 1.45 })),
-        partStage3Gen3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.82, envMapIntensity: 1.15 })),
+        // 4 Tuned PBR Materials for Gleaming CNC-Machined 6061-T6 Billet Aluminum Manifolds (micro-toolpath normal map!)
+        partStage0: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.30, metalness: 0.88, envMapIntensity: 1.45 })),
+        partStage1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.92, envMapIntensity: 1.65 })),
+        partStage2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.90, envMapIntensity: 1.58 })),
+        partStage3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.90, envMapIntensity: 1.58 })),
+        partStage3Gen1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.90, envMapIntensity: 1.58 })),
+        partStage3Gen2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.20, metalness: 0.92, envMapIntensity: 1.64 })),
+        partStage3Gen3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.90, envMapIntensity: 1.56 })),
         partStage3Gen3Led: trackMat(new THREE.MeshStandardMaterial({
-          color: 0x2698c4,
-          emissive: 0x105c7a,
-          emissiveIntensity: 0.65,
-          roughness: 0.20,
-          metalness: 0.40
+          color: 0x3b6e56,
+          emissive: 0x1a7848,
+          emissiveIntensity: 0.45,
+          roughness: 0.28,
+          metalness: 0.55
         })),
 
         // Autonomous Guided Vehicle (AGV) & Plant-Floor Supervisor Console PBR Materials
@@ -1953,85 +2039,74 @@
           { kind: "box", w: 0.16, h: 0.025, d: 0.07, x: 0.12, y: 0, z: 0.06, ry: 0.65, color: 0xf7c774 }
         ]),
 
-        // 4 Distinct CNC-Machined 6061-T6 Manifold Transformation Stages (matches DSLR ref_factory_conveyor_and_wash_leak!)
+        // 4 Distinct Gleaming Machined 6061-T6 Billet Aluminum Manifold Stages (ultra-lean tris -> 60 FPS at 3,000+ parts!)
         partStage0: buildMergedColoredGeo([
-          // Stage 0: Raw rectangular saw-cut 6061-T6 aluminum billet block with mill-finish edges
-          { kind: "box", w: 0.190, h: 0.078, d: 0.132, x: 0, y: 0.039, z: 0, color: 0x747c85 },
-          { kind: "box", w: 0.178, h: 0.012, d: 0.120, x: 0, y: 0.082, z: 0, color: 0x8e97a2 },
-          { kind: "box", w: 0.194, h: 0.008, d: 0.022, x: 0, y: 0.040, z: 0, color: 0x4b535c }
+          // Stage 0: Raw saw-cut 6061-T6 aluminum billet block (neutral mill-finish silver, zero pastel blue!)
+          { kind: "box", w: 0.196, h: 0.072, d: 0.136, x: 0, y: 0.036, z: 0, color: 0x9ea5ad },
+          { kind: "box", w: 0.184, h: 0.010, d: 0.124, x: 0, y: 0.077, z: 0, color: 0xb6bcc4 },
+          { kind: "box", w: 0.200, h: 0.008, d: 0.018, x: 0, y: 0.036, z: 0, color: 0x6a7078 }
         ]),
         partStage1: buildMergedColoredGeo([
-          // Stage 1: Bright CNC-machined 6061 aluminum manifold block with chamfered step-deck, counterbore rings & recessed bores!
-          { kind: "box", w: 0.215, h: 0.068, d: 0.148, x: 0, y: 0.034, z: 0, color: 0xcbd2da },
-          { kind: "box", w: 0.198, h: 0.016, d: 0.134, x: 0, y: 0.076, z: 0, color: 0xdce2e9 },
-          { kind: "box", w: 0.078, h: 0.018, d: 0.096, x: -0.044, y: 0.092, z: 0, color: 0xe6ebf0 },
-          { kind: "box", w: 0.078, h: 0.018, d: 0.096, x:  0.044, y: 0.092, z: 0, color: 0xe6ebf0 },
-          { kind: "box", w: 0.030, h: 0.012, d: 0.118, x: 0, y: 0.088, z: 0, color: 0x9aa3ad },
-          // Bright machined counterbore bezels + deep dark recessed circular hydraulic ports along both Z flanks!
-          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.151, seg: 12, rx: Math.PI / 2, x: -0.064, y: 0.036, z: 0, color: 0xe2e8ee },
-          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.151, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.036, z: 0, color: 0xe2e8ee },
-          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.151, seg: 12, rx: Math.PI / 2, x:  0.064, y: 0.036, z: 0, color: 0xe2e8ee },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.155, seg: 12, rx: Math.PI / 2, x: -0.064, y: 0.036, z: 0, color: 0x161a20 },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.155, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.036, z: 0, color: 0x161a20 },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.155, seg: 12, rx: Math.PI / 2, x:  0.064, y: 0.036, z: 0, color: 0x161a20 },
-          { kind: "cyl", rt: 0.016, rb: 0.016, h: 0.220, seg: 10, rz: Math.PI / 2, x: 0, y: 0.036, z: 0, color: 0x1b2028 }
+          // Stage 1: Bright CNC-milled 6061-T6 aluminum manifold with chamfered flange steps, weight pockets & recessed bores
+          { kind: "box", w: 0.222, h: 0.064, d: 0.148, x: 0, y: 0.032, z: 0, color: 0xbac1c9 },
+          { kind: "box", w: 0.206, h: 0.016, d: 0.134, x: 0, y: 0.072, z: 0, color: 0xc9d0d8 },
+          { kind: "box", w: 0.080, h: 0.016, d: 0.098, x: -0.048, y: 0.088, z: 0, color: 0xd1d7df },
+          { kind: "box", w: 0.080, h: 0.016, d: 0.098, x:  0.048, y: 0.088, z: 0, color: 0xd1d7df },
+          { kind: "box", w: 0.028, h: 0.010, d: 0.118, x: 0, y: 0.083, z: 0, color: 0x8a9199 },
+          // Deep recessed dark circular port cavities along both flanks (6-sided for 60 FPS across 3,000+ instances!)
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x: -0.068, y: 0.034, z: 0, color: 0x16181c },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x:  0.000, y: 0.034, z: 0, color: 0x16181c },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x:  0.068, y: 0.034, z: 0, color: 0x16181c }
         ]),
         partStage2: buildMergedColoredGeo([
-          // Stage 2: Washed & Type III Hard-Anodized gunmetal manifold housing + gleaming golden C26000 brass core + Viton seal
-          { kind: "box", w: 0.205, h: 0.074, d: 0.144, x: 0, y: 0.037, z: 0, color: 0x353f4b },
-          { kind: "box", w: 0.172, h: 0.022, d: 0.116, x: 0, y: 0.085, z: 0, color: 0x45505e },
-          { kind: "cyl", rt: 0.017, rb: 0.017, h: 0.150, seg: 10, rx: Math.PI / 2, x: -0.058, y: 0.038, z: 0, color: 0x161b22 },
-          { kind: "cyl", rt: 0.017, rb: 0.017, h: 0.150, seg: 10, rx: Math.PI / 2, x:  0.058, y: 0.038, z: 0, color: 0x161b22 },
-          { kind: "cyl", rt: 0.030, rb: 0.030, h: 0.044, seg: 12, x: 0, y: 0.114, z: 0, color: 0xf0ba46 },
-          { kind: "cyl", rt: 0.042, rb: 0.042, h: 0.012, seg: 12, x: 0, y: 0.098, z: 0, color: 0x12151a }
+          // Stage 2: Washed & deburred gleaming 6061 aluminum manifold with dark steel seal plate + 22mm brass hex fittings!
+          { kind: "box", w: 0.222, h: 0.064, d: 0.148, x: 0, y: 0.032, z: 0, color: 0xb6bdc5 },
+          { kind: "box", w: 0.204, h: 0.016, d: 0.132, x: 0, y: 0.072, z: 0, color: 0xc5ccd4 },
+          { kind: "box", w: 0.172, h: 0.010, d: 0.096, x: 0, y: 0.085, z: 0, color: 0x3c4148 },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x: -0.064, y: 0.034, z: 0, color: 0x16181c },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x:  0.000, y: 0.034, z: 0, color: 0x16181c },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x:  0.064, y: 0.034, z: 0, color: 0x16181c },
+          // Realistic 22mm industrial turned brass hex sensor plugs (NOT oversized hockey pucks!)
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.018, seg: 6, x: -0.044, y: 0.096, z: 0, color: 0xb88c34 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.018, seg: 6, x:  0.044, y: 0.096, z: 0, color: 0xb88c34 }
         ]),
-        // Visual R&D Product Evolution Stage 3 Geometries (Gen 1 -> Gen 2 -> Gen 3!)
-        // Gen 1: ThermoLock-82 ($118) - Brushed silver-anodized valve + brass wax collar + emerald QA dot
+        // Visual R&D Product Evolution Stage 3 Geometries (Realistic Machined Billet Aluminum Gen 1 -> Gen 2 -> Gen 3!)
         partStage3Gen1: buildMergedColoredGeo([
-          { kind: "box", w: 0.136, h: 0.016, d: 0.136, x: 0, y: 0.008, z: 0, color: 0x1e252e },
-          { kind: "cyl", rt: 0.056, rb: 0.060, h: 0.104, seg: 12, x: 0, y: 0.060, z: 0, color: 0xc9d5e2 },
-          { kind: "cyl", rt: 0.063, rb: 0.063, h: 0.022, seg: 12, x: 0, y: 0.098, z: 0, color: 0xf2bc48 },
-          { kind: "cyl", rt: 0.024, rb: 0.024, h: 0.180, seg: 10, rz: Math.PI / 2, x: 0, y: 0.062, z: 0, color: 0xebb238 },
-          { kind: "cyl", rt: 0.052, rb: 0.052, h: 0.024, seg: 12, x: 0, y: 0.124, z: 0, color: 0xedf4fc },
-          { kind: "box", w: 0.036, h: 0.016, d: 0.036, x: 0, y: 0.144, z: 0, color: 0x38e898 }
+          { kind: "box", w: 0.222, h: 0.064, d: 0.148, x: 0, y: 0.032, z: 0, color: 0xbac1c9 },
+          { kind: "box", w: 0.196, h: 0.018, d: 0.128, x: 0, y: 0.073, z: 0, color: 0xc8cfd7 },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x: -0.064, y: 0.034, z: 0, color: 0x16181c },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x:  0.064, y: 0.034, z: 0, color: 0x16181c },
+          { kind: "cyl", rt: 0.022, rb: 0.024, h: 0.022, seg: 6, x: 0, y: 0.092, z: 0, color: 0x3b4046 },
+          { kind: "cyl", rt: 0.014, rb: 0.014, h: 0.020, seg: 6, x: 0, y: 0.106, z: 0, color: 0xc29438 }
         ]),
-        // Gen 2: Dual-Stage Pro ($175) - Twin-port anodized gold-collar Dual-Stage assembly with dual brass fittings
         partStage3Gen2: buildMergedColoredGeo([
-          { kind: "box", w: 0.168, h: 0.018, d: 0.146, x: 0, y: 0.009, z: 0, color: 0x1b2129 },
-          // Twin anodized titanium-slate dual-stage chambers
-          { kind: "cyl", rt: 0.044, rb: 0.048, h: 0.112, seg: 12, x: -0.036, y: 0.068, z: 0, color: 0x3b4654 },
-          { kind: "cyl", rt: 0.044, rb: 0.048, h: 0.112, seg: 12, x: 0.036, y: 0.068, z: 0, color: 0x3b4654 },
-          // Linking anodized gold dual-stage thermal bridge collar
-          { kind: "box", w: 0.156, h: 0.032, d: 0.104, x: 0, y: 0.104, z: 0, color: 0xf7c344 },
-          // Dual parallel gleaming brass barbed fittings
-          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.214, seg: 10, rz: Math.PI / 2, x: 0, y: 0.056, z: -0.028, color: 0xf2b830 },
-          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.214, seg: 10, rz: Math.PI / 2, x: 0, y: 0.056, z: 0.028, color: 0xf2b830 },
-          // Twin polished stainless top caps + warm gold QA badge
-          { kind: "cyl", rt: 0.036, rb: 0.036, h: 0.024, seg: 10, x: -0.036, y: 0.132, z: 0, color: 0xecf3fb },
-          { kind: "cyl", rt: 0.036, rb: 0.036, h: 0.024, seg: 10, x: 0.036, y: 0.132, z: 0, color: 0xecf3fb },
-          { kind: "box", w: 0.040, h: 0.016, d: 0.034, x: 0, y: 0.148, z: 0, color: 0xffd55a }
+          { kind: "box", w: 0.226, h: 0.064, d: 0.150, x: 0, y: 0.032, z: 0, color: 0xb8bfc7 },
+          { kind: "box", w: 0.204, h: 0.018, d: 0.132, x: 0, y: 0.073, z: 0, color: 0xc7ced6 },
+          { kind: "box", w: 0.168, h: 0.014, d: 0.094, x: 0, y: 0.088, z: 0, color: 0x363b42 },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.156, seg: 6, rx: Math.PI / 2, x: -0.064, y: 0.034, z: 0, color: 0x16181c },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.156, seg: 6, rx: Math.PI / 2, x:  0.000, y: 0.034, z: 0, color: 0x16181c },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.156, seg: 6, rx: Math.PI / 2, x:  0.064, y: 0.034, z: 0, color: 0x16181c },
+          { kind: "cyl", rt: 0.014, rb: 0.014, h: 0.020, seg: 6, x: -0.046, y: 0.102, z: 0, color: 0xc49636 },
+          { kind: "cyl", rt: 0.014, rb: 0.014, h: 0.020, seg: 6, x:  0.046, y: 0.102, z: 0, color: 0xc49636 }
         ]),
-        // Gen 3: EV Smart Manifold ($285) - Sleek obsidian-anodized & copper-busbar Smart EV Thermal Manifold!
+        // Gen 3: EV Smart Manifold - Machined 6061 billet aluminum + dark titanium-anodized manifold rail + slim copper busbar!
         partStage3Gen3: buildMergedColoredGeo([
-          // Deep obsidian CNC-milled EV multi-port thermal manifold chassis
-          { kind: "box", w: 0.184, h: 0.072, d: 0.148, x: 0, y: 0.042, z: 0, color: 0x0b0e14 },
-          { kind: "box", w: 0.168, h: 0.042, d: 0.132, x: 0, y: 0.092, z: 0, color: 0x141922 },
-          // Stepped anodized dark-titanium cooling fins on sides
-          { kind: "box", w: 0.194, h: 0.012, d: 0.156, x: 0, y: 0.032, z: 0, color: 0x1e2530 },
-          { kind: "box", w: 0.194, h: 0.012, d: 0.156, x: 0, y: 0.060, z: 0, color: 0x1e2530 },
-          // Gleaming High-Voltage Burnished Copper Busbar spanning across the manifold ridge!
-          { kind: "box", w: 0.178, h: 0.024, d: 0.040, x: 0, y: 0.123, z: -0.034, color: 0xc94d14 },
-          { kind: "box", w: 0.050, h: 0.034, d: 0.058, x: -0.062, y: 0.125, z: -0.034, color: 0xe86420 },
-          { kind: "box", w: 0.050, h: 0.034, d: 0.058, x: 0.062, y: 0.125, z: -0.034, color: 0xe86420 },
-          // Brushed stainless twin EV quick-connect coolant spigots + rotary stepper dome
-          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.228, seg: 10, rz: Math.PI / 2, x: 0, y: 0.052, z: 0.036, color: 0xd4dfe8 },
-          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.228, seg: 10, rz: Math.PI / 2, x: 0, y: 0.052, z: -0.036, color: 0xd4dfe8 },
-          { kind: "cyl", rt: 0.036, rb: 0.040, h: 0.046, seg: 12, x: 0.028, y: 0.132, z: 0.028, color: 0x1a202a }
+          { kind: "box", w: 0.228, h: 0.062, d: 0.152, x: 0, y: 0.031, z: 0, color: 0xb7bec6 },
+          { kind: "box", w: 0.208, h: 0.018, d: 0.136, x: 0, y: 0.071, z: 0, color: 0xc8cfd7 },
+          // Restrained hard-anodized titanium sensor bridge & precision cooling ribs
+          { kind: "box", w: 0.184, h: 0.018, d: 0.098, x: 0, y: 0.088, z: 0, color: 0x3b4047 },
+          // Recessed dark hydraulic bores along both Z flanks (6-sided -> ultra-fast 60 FPS instancing!)
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.158, seg: 6, rx: Math.PI / 2, x: -0.068, y: 0.033, z: 0, color: 0x14171b },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.158, seg: 6, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0x14171b },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.158, seg: 6, rx: Math.PI / 2, x:  0.068, y: 0.033, z: 0, color: 0x14171b },
+          // Slim burnished copper HV thermal busbar + realistic compact 22mm hex sensor nuts
+          { kind: "box", w: 0.168, h: 0.012, d: 0.022, x: 0, y: 0.102, z: -0.030, color: 0xb65d28 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.018, seg: 6, x: -0.056, y: 0.104, z: 0.022, color: 0xc29238 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.018, seg: 6, x:  0.056, y: 0.104, z: 0.022, color: 0xc29238 }
         ]),
-        // Restrained micro status sensor cap for Gen 3 EV Smart Manifold (1 InstancedMesh draw call, realistic scale!)
+        // Realistic tiny 8mm diagnostic status diode on Gen 3 EV Smart Manifold (zero neon cube!)
         partStage3Gen3Led: buildMergedColoredGeo([
-          { kind: "box", w: 0.022, h: 0.008, d: 0.014, x: -0.024, y: 0.136, z: 0.032, color: 0x4ad6ee },
-          { kind: "cyl", rt: 0.009, rb: 0.009, h: 0.008, seg: 8, x: 0.028, y: 0.156, z: 0.028, color: 0x62e2f4 }
+          { kind: "box", w: 0.010, h: 0.006, d: 0.010, x: 0, y: 0.108, z: 0.018, color: 0x4ad692 }
         ]),
 
         // Sleek Low-Profile Yellow-and-Charcoal Industrial AMR/AGV Pallet-Tug Chassis (local +X forward)
@@ -2132,7 +2207,7 @@
         });
         loadPhotoPlate("assets/factory_floor_rough.webp", true, function (tex) {
           MAT.floor.roughnessMap = tex;
-          MAT.floor.roughness = 1.0;
+          MAT.floor.roughness = 0.78;
           MAT.floor.needsUpdate = true;
         });
         loadPhotoPlate("assets/factory_dado_albedo.webp", false, function (tex) {
@@ -2277,7 +2352,7 @@
         { mat: MAT.signRobot, x: W * 0.60, y: 2.35, z: -1.94, ry: 0, w: 1.9, h: 0.95 },
         { mat: MAT.signPpe,   x: W * 0.32, y: 2.35, z: H + 1.94, ry: Math.PI, w: 1.9, h: 0.95 },
         { mat: MAT.signRobot, x: W * 0.66, y: 2.35, z: H + 1.94, ry: Math.PI, w: 1.9, h: 0.95 },
-        { mat: MAT.signPpe,   x: W + 1.94, y: 4.65, z: H * 0.5, ry: -Math.PI * 0.5, w: 1.5, h: 0.76 }
+        { mat: MAT.signPpe,   x: W + 1.94, y: 5.26, z: H * 0.5, ry: -Math.PI * 0.5, w: 1.5, h: 0.76 }
       ];
       for (let i = 0; i < signMounts.length; i++) {
         const sm = signMounts[i];
@@ -2333,9 +2408,22 @@
         // Recessed Dark Diamond-Plate Dock Leveler + Laminated Black Rubber Dock Bumpers right in front of each East bay!
         placeEnvProp("prop_dock_leveler", W + 0.44, 0, dz, 0, envGroup);
 
-        // Warm sodium/amber dock floodlight fixture above each truck bay
-        const dockLamp = new THREE.Mesh(GEO.unitBox, MAT.dockAmberLamp);
-        dockLamp.scale.set(0.22, 0.14, 1.15);
+        // Hanging steel DOCK 04 / 05 / 06 bay number plaque + vertical EMT conduit pipe on East concrete tilt-up wall!
+        if (MAT.dockBadges && MAT.dockBadges[d % MAT.dockBadges.length]) {
+          const badge = new THREE.Mesh(GEO.unitPlane, MAT.dockBadges[d % MAT.dockBadges.length]);
+          badge.scale.set(0.68, 0.68, 1);
+          badge.position.set(W + 1.94, 5.26, dz);
+          badge.rotation.y = -Math.PI * 0.5;
+          envGroup.add(badge);
+        }
+        const dockConduit = new THREE.Mesh(GEO.pipeCyl, MAT.conduitGalv);
+        dockConduit.scale.set(0.72, 6.2, 0.72);
+        dockConduit.position.set(W + 1.92, 3.1, dz - 1.82);
+        envGroup.add(dockConduit);
+
+        // High-bay dock light fixture above each truck bay
+        const dockLamp = new THREE.Mesh(GEO.unitBox, MAT.ledFixture);
+        dockLamp.scale.set(0.24, 0.12, 1.15);
         dockLamp.position.set(W + 1.56, 4.18, dz);
         envGroup.add(dockLamp);
 
@@ -3394,17 +3482,6 @@
               baseYaw: Math.PI
             });
           }
-
-          const crown = new THREE.Mesh(GEO.unitBox, MAT.cncTrim);
-          crown.scale.set(0.98, 0.12, 0.98);
-          crown.position.set(0, 2.38, 0);
-          g.add(crown);
-
-          const visionRing = new THREE.Mesh(GEO.unitBox, MAT.visionCyan);
-          visionRing.scale.set(0.46, 0.055, 0.46);
-          visionRing.position.set(0, 2.26, 0);
-          g.add(visionRing);
-          anim.visionRing = visionRing;
         }
         lightMesh = findFirstMesh(clone.getObjectByName("robot_beacon"));
       }

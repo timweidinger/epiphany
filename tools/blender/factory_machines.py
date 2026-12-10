@@ -417,48 +417,50 @@ def _load_plate_rgb(filename, target_size=512):
 def build_materials():
     mats = {}
 
-    # 1. Real Macro Photographic Anisotropic Brushed 316 Stainless Steel (512x512, horizontal satin brushing!)
+    # 1. Fine Horizontal Satin-Brushed 316 Stainless Steel (512x512, zero vertical zebra striping!)
     s5 = 512
     steel_plate = _load_plate_rgb("cnc_brushed_steel.jpg", s5)
     rng_st = np.random.default_rng(101)
-    horiz_brush = rng_st.normal(0.0, 0.032, (s5, 1)).astype(np.float32)
+    # Fine subtle horizontal brush micro-streaks (along X / U axis -> varies gently across rows Y / V!)
+    horiz_brush = rng_st.normal(0.0, 0.018, (s5, 1)).astype(np.float32)
     fine_grain = _tile_noise(s5, 64, 102) * 0.45 + _tile_noise(s5, 128, 103) * 0.55
+    macro_mottle = _fbm(s5, [4, 10, 22], 109)
     if steel_plate is not None:
-        # Transpose photographic brushed steel so satin brush strokes run HORIZONTALLY like real industrial enclosures!
-        sp_t = np.transpose(steel_plate, (1, 0, 2))
-        lum_st = sp_t[:, :, 0] * 0.299 + sp_t[:, :, 1] * 0.587 + sp_t[:, :, 2] * 0.114
-        lum_st_n = np.clip((lum_st - float(np.mean(lum_st))) * 1.15 + 0.5 + horiz_brush + (fine_grain - 0.5) * 0.12, 0.0, 1.0)
+        # Keep original photographic horizontal orientation and blend softly so satin metal looks crisp & clean
+        lum_st = steel_plate[:, :, 0] * 0.299 + steel_plate[:, :, 1] * 0.587 + steel_plate[:, :, 2] * 0.114
+        lum_centered = (lum_st - float(np.mean(lum_st))) * 0.42
+        lum_st_n = np.clip(0.54 + lum_centered + horiz_brush + (fine_grain - 0.5) * 0.08 + (macro_mottle - 0.5) * 0.14, 0.0, 1.0)
         st_alb = np.stack([
-            np.clip(0.50 + (lum_st_n - 0.5) * 0.22, 0.30, 0.74),
-            np.clip(0.51 + (lum_st_n - 0.5) * 0.22, 0.31, 0.75),
-            np.clip(0.52 + (lum_st_n - 0.5) * 0.22, 0.32, 0.76),
+            np.clip(0.54 + (lum_st_n - 0.5) * 0.18, 0.36, 0.72),
+            np.clip(0.55 + (lum_st_n - 0.5) * 0.18, 0.37, 0.73),
+            np.clip(0.56 + (lum_st_n - 0.5) * 0.18, 0.38, 0.74),
         ], axis=-1)
         st_orm = np.stack([
             np.ones((s5, s5), dtype=np.float32),
-            np.clip(0.30 + (1.0 - lum_st_n) * 0.16, 0.22, 0.48),
-            np.full((s5, s5), 0.90, dtype=np.float32),
+            np.clip(0.30 + (1.0 - lum_st_n) * 0.14, 0.22, 0.44),
+            np.full((s5, s5), 0.88, dtype=np.float32),
         ], axis=-1)
-        st_nrm_img = _make_image("tex_stainless_norm", _height_to_normal(lum_st_n, 1.5), "Non-Color")
+        st_nrm_img = _make_image("tex_stainless_norm", _height_to_normal(lum_st_n, 1.05), "Non-Color")
     else:
-        brush_h = np.clip(0.5 + horiz_brush * 2.0 + (fine_grain - 0.5) * 0.24, 0.0, 1.0)
+        brush_h = np.clip(0.5 + horiz_brush * 1.8 + (fine_grain - 0.5) * 0.16, 0.0, 1.0)
         st_alb = np.stack([
-            np.clip(0.52 + (brush_h - 0.5) * 0.16, 0.34, 0.72),
-            np.clip(0.53 + (brush_h - 0.5) * 0.16, 0.35, 0.73),
-            np.clip(0.55 + (brush_h - 0.5) * 0.16, 0.37, 0.75),
+            np.clip(0.54 + (brush_h - 0.5) * 0.14, 0.38, 0.72),
+            np.clip(0.55 + (brush_h - 0.5) * 0.14, 0.39, 0.73),
+            np.clip(0.56 + (brush_h - 0.5) * 0.14, 0.40, 0.74),
         ], axis=-1)
         st_orm = np.stack([
             np.ones((s5, s5), dtype=np.float32),
-            np.clip(0.24 + (1.0 - brush_h) * 0.16, 0.18, 0.42),
-            np.full((s5, s5), 0.92, dtype=np.float32),
+            np.clip(0.30 + (1.0 - brush_h) * 0.12, 0.22, 0.42),
+            np.full((s5, s5), 0.88, dtype=np.float32),
         ], axis=-1)
-        st_nrm_img = _make_image("tex_stainless_norm", _height_to_normal(brush_h, 1.6), "Non-Color")
+        st_nrm_img = _make_image("tex_stainless_norm", _height_to_normal(brush_h, 1.1), "Non-Color")
 
     mats["stainless"] = make_pbr_mat(
         "mat_stainless_brushed",
         base_img=_make_image("tex_stainless_alb", st_alb, "sRGB"),
         orm_img=_make_image("tex_stainless_orm", st_orm, "Non-Color"),
         normal_img=st_nrm_img,
-        normal_strength=0.34,
+        normal_strength=0.22,
     )
     mats["chrome"] = make_pbr_mat(
         "mat_chrome_polished",
@@ -875,7 +877,7 @@ def build_materials():
         normal_strength=0.26,
     )
 
-    # 15. Dark Treaded Steel Diamond-Plate (Shipping Bay Recessed Dock Levelers)
+    # 15. Metallic Treaded Steel Diamond-Plate (Shipping Bay Recessed Dock Levelers - catches overhead LED specular!)
     s_dp = 256
     yy_d, xx_d = np.mgrid[0:s_dp, 0:s_dp].astype(np.float32)
     cell = 16.0
@@ -886,23 +888,24 @@ def build_materials():
     v_rot = np.where(parity == 0, (-cx_d + cy_d) * 0.707, (cx_d + cy_d) * 0.707)
     lug = np.clip(1.0 - (np.abs(u_rot) / 0.34 + np.abs(v_rot) / 0.11), 0.0, 1.0)
     dp_wear = _fbm(s_dp, [4, 12, 24], 711)
-    dp_h = np.clip(0.18 + lug * 0.72 + (dp_wear - 0.5) * 0.12, 0.0, 1.0)
+    dp_h = np.clip(0.14 + lug * 0.78 + (dp_wear - 0.5) * 0.12, 0.0, 1.0)
+    # Weathered steel-gray #3d4248 base with brighter burnished lug peaks (zero matte black slab!)
     dp_alb = np.stack([
-        np.clip(0.10 + lug * 0.14 + (dp_wear - 0.5) * 0.06, 0.05, 0.30),
-        np.clip(0.11 + lug * 0.14 + (dp_wear - 0.5) * 0.06, 0.06, 0.31),
-        np.clip(0.12 + lug * 0.15 + (dp_wear - 0.5) * 0.06, 0.06, 0.33),
+        np.clip(0.24 + lug * 0.24 + (dp_wear - 0.5) * 0.10, 0.14, 0.54),
+        np.clip(0.25 + lug * 0.24 + (dp_wear - 0.5) * 0.10, 0.15, 0.55),
+        np.clip(0.27 + lug * 0.25 + (dp_wear - 0.5) * 0.10, 0.16, 0.57),
     ], axis=-1)
     dp_orm = np.stack([
         np.ones((s_dp, s_dp), dtype=np.float32),
-        np.clip(0.62 - lug * 0.32 + (dp_wear - 0.5) * 0.12, 0.24, 0.78),
-        np.clip(0.68 + lug * 0.22, 0.55, 0.92),
+        np.clip(0.42 - lug * 0.20 + (dp_wear - 0.5) * 0.10, 0.18, 0.52),
+        np.clip(0.74 + lug * 0.18, 0.68, 0.94),
     ], axis=-1)
     mats["diamond_plate"] = make_pbr_mat(
         "mat_diamond_plate",
         base_img=_make_image("tex_diamond_alb", dp_alb, "sRGB"),
         orm_img=_make_image("tex_diamond_orm", dp_orm, "Non-Color"),
-        normal_img=_make_image("tex_diamond_norm", _height_to_normal(dp_h, 3.2), "Non-Color"),
-        normal_strength=0.68,
+        normal_img=_make_image("tex_diamond_norm", _height_to_normal(dp_h, 4.4), "Non-Color"),
+        normal_strength=0.92,
     )
 
     # 16. Scuffed Mechanic Crimson-Red Tool Cabinet Enamel
@@ -942,43 +945,43 @@ def build_materials():
         normal_strength=0.62,
     )
 
-    # 18. Weathered Ribbed Galvanized Sectional Roll-Up Dock Door (matches ref_factory_docks_and_props_v2!)
+    # 18. Weathered Ribbed Galvanized Sectional Roll-Up Dock Door (dirtier industrial weathering matching DSLR ref!)
     s_dd = 512
     dd_img = np.zeros((s_dd, s_dd, 3), dtype=np.float32)
     dd_h = np.full((s_dd, s_dd), 0.5, dtype=np.float32)
-    dd_grime = _fbm(s_dd, [6, 16, 32], 883)
+    dd_grime = _fbm(s_dd, [6, 16, 36], 883)
+    dd_streaks = _tile_noise(s_dd, 32, 889) * 0.6 + _tile_noise(s_dd, 64, 891) * 0.4
     yy_dd, xx_dd = np.mgrid[0:s_dd, 0:s_dd].astype(np.float32)
-    # 9 horizontal ribbed insulated sections with dark joint grooves + subtle vertical grime gradient near bottom
     sec_h = s_dd / 9.0
     sec_phase = np.mod(yy_dd, sec_h) / sec_h
-    rib_wave = np.sin(sec_phase * math.pi * 6.0) * 0.035
-    seam = (sec_phase < 0.05) | (sec_phase > 0.96)
-    bottom_dirt = np.clip((1.0 - yy_dd / (s_dd * 0.42)), 0.0, 1.0) ** 1.7 * 0.24
-    base_val = np.clip(0.56 + rib_wave + (dd_grime - 0.5) * 0.14 - bottom_dirt, 0.20, 0.72)
-    base_val = np.where(seam, base_val * 0.32, base_val)
-    dd_img[:, :, 0] = base_val * 0.98
-    dd_img[:, :, 1] = base_val * 0.98
-    dd_img[:, :, 2] = base_val * 0.96
-    dd_h = np.where(seam, 0.10, np.clip(0.55 + rib_wave * 4.5, 0.15, 0.90))
-    # 3 vertical sectional stile seams
+    rib_wave = np.sin(sec_phase * math.pi * 6.0) * 0.032
+    seam = (sec_phase < 0.055) | (sec_phase > 0.955)
+    # Gritty grime accumulation on lower 45% + vertical rain/oil streaks along panel stiles
+    bottom_dirt = np.clip((1.0 - yy_dd / (s_dd * 0.48)), 0.0, 1.0) ** 1.45 * 0.28
+    scuff_dirt = np.clip((dd_grime - 0.46) * 1.9, 0.0, 1.0) * 0.16 + (dd_streaks - 0.5) * 0.08
+    base_val = np.clip(0.55 + rib_wave - bottom_dirt - scuff_dirt, 0.18, 0.68)
+    base_val = np.where(seam, base_val * 0.28, base_val)
+    dd_img[:, :, 0] = base_val * 0.99
+    dd_img[:, :, 1] = base_val * 0.97
+    dd_img[:, :, 2] = base_val * 0.93
+    dd_h = np.where(seam, 0.08, np.clip(0.55 + rib_wave * 4.8, 0.15, 0.90))
     for vx in (int(s_dd * 0.33), int(s_dd * 0.67)):
-        dd_img[:, max(0, vx - 3):min(s_dd, vx + 3), :] *= 0.48
-        dd_h[:, max(0, vx - 3):min(s_dd, vx + 3)] = 0.25
-    # Two horizontal recessed frosted-daylight vision lites on mid-lower panel (exact ref_factory_docks_and_props_v2!)
+        dd_img[:, max(0, vx - 3):min(s_dd, vx + 3), :] *= 0.44
+        dd_h[:, max(0, vx - 3):min(s_dd, vx + 3)] = 0.22
     dd_em = np.zeros((s_dd, s_dd, 3), dtype=np.float32)
     for wx0, wx1 in ((128, 224), (288, 384)):
         _draw_rect(dd_img, wx0 - 6, 250, wx1 + 6, 294, (0.14, 0.15, 0.17))
-        _draw_rect(dd_img, wx0, 256, wx1, 288, (0.86, 0.90, 0.94))
-        _draw_rect(dd_em, wx0, 256, wx1, 288, (0.76, 0.82, 0.88))
+        _draw_rect(dd_img, wx0, 256, wx1, 288, (0.82, 0.86, 0.90))
+        _draw_rect(dd_em, wx0, 256, wx1, 288, (0.62, 0.68, 0.74))
     mats["dock_door_galv"] = make_pbr_mat(
         "mat_dock_door_galv",
         base_img=_make_image("tex_dock_door_alb", dd_img, "sRGB"),
-        normal_img=_make_image("tex_dock_door_norm", _height_to_normal(dd_h, 2.4), "Non-Color"),
+        normal_img=_make_image("tex_dock_door_norm", _height_to_normal(dd_h, 2.6), "Non-Color"),
         emissive_img=_make_image("tex_dock_door_em", dd_em, "sRGB"),
-        emissive_strength=1.15,
-        roughness=0.52,
-        metallic=0.46,
-        normal_strength=0.48,
+        emissive_strength=0.82,
+        roughness=0.56,
+        metallic=0.42,
+        normal_strength=0.52,
     )
     return mats
 
@@ -1624,12 +1627,17 @@ def build_mach_wash(mats):
         b.add_box(sx * 1.04, 1.06, 0.0, 0.08, 0.36, 0.44, "cast_iron", bevel=0.004)
         b.add_box(sx * 0.96, 1.06, 0.0, 0.024, 0.34, 0.42, "rubber", bevel=0.003)
 
-    # Flush hinged double stainless maintenance doors on front (+Z) with dark steel latches
+    # Flush hinged double stainless maintenance doors on front (+Z) and left (-X) with dark compression latches (matches DSLR ref!)
     b.add_box(-0.22, 1.06, 0.446, 0.38, 1.24, 0.018, "stainless", bevel=0.006)
     b.add_box( 0.22, 1.06, 0.446, 0.38, 1.24, 0.018, "stainless", bevel=0.006)
     for ly in (0.64, 1.48):
         b.add_box(-0.06, ly, 0.460, 0.024, 0.065, 0.018, "cast_iron", bevel=0.003)
         b.add_box( 0.06, ly, 0.460, 0.024, 0.065, 0.018, "cast_iron", bevel=0.003)
+    # Recessed black door-panel seam & compression latches on left side wall (-X) visible from conveyor approach!
+    b.add_box(-0.464, 1.28, -0.02, 0.012, 1.12, 0.012, "cast_iron", bevel=0.0)
+    for ly in (0.82, 1.56):
+        b.add_box(-0.468, ly, -0.08, 0.016, 0.062, 0.028, "cast_iron", bevel=0.003)
+        b.add_box(-0.468, ly,  0.34, 0.016, 0.062, 0.028, "cast_iron", bevel=0.003)
 
     # Extensive Copper Manifold Plumbing + Brass Ball Valves + Twin Bourdon Gauges on Front-Right (matches DSLR ref!)
     b.add_tube_path([(0.20, 0.18, 0.47), (0.20, 1.88, 0.47), (0.20, 1.94, 0.20), (0.20, 1.84, 0.05)], 0.018, "copper", segs=10)
@@ -2050,15 +2058,17 @@ def build_prop_estop_sensor(mats):
 # 11. Hyper-Detailed Shipping Bay & Shop-Floor Environment Props (match ref_factory_docks_and_props_v2!)
 # ---------------------------------------------------------------------------
 def build_prop_dock_leveler(mats):
-    """Recessed dark diamond-plate steel dock leveler pit + hinged lip + heavy rubber dock bumpers."""
+    """Recessed metallic diamond-plate steel dock leveler pit + steel curb frame + hinged lip + rubber dock bumpers."""
     root = make_empty("prop_dock_leveler")
     b = IndustrialMeshBuilder("prop_dock_leveler_body", mats)
 
-    # Outer beveled dark steel pit curb frame resting flush on concrete (clean recessed look matching DSLR ref!)
-    b.add_box(0.0, 0.008, 0.0, 2.42, 0.016, 2.56, "cast_iron", bevel=0.004, segments=1)
-    # Recessed dark diamond-plate hydraulic leveler deck + hinged dock lip plate
-    b.add_box(0.0, 0.019, 0.0, 2.26, 0.016, 2.38, "diamond_plate", bevel=0.003, segments=1, uv_scale=2.2)
-    b.add_box(1.08, 0.022, 0.0, 0.24, 0.014, 2.34, "diamond_plate", bevel=0.003, segments=1, uv_scale=2.2)
+    # Outer beveled galvanized/brushed-steel pit curb frame catching overhead high-bay specular highlights!
+    b.add_box(0.0, 0.008, 0.0, 2.44, 0.016, 2.58, "galv_steel", bevel=0.005, segments=1)
+    b.add_box(0.0, 0.014, 0.0, 2.34, 0.010, 2.46, "cast_iron", bevel=0.002, segments=1)
+    # Recessed treaded diamond-plate hydraulic leveler deck + hinged lip bar catching bright specular reflections!
+    b.add_box(0.0, 0.020, 0.0, 2.24, 0.014, 2.36, "diamond_plate", bevel=0.003, segments=1, uv_scale=2.4)
+    b.add_box(1.06, 0.024, 0.0, 0.24, 0.014, 2.32, "diamond_plate", bevel=0.003, segments=1, uv_scale=2.4)
+    b.add_box(0.93, 0.026, 0.0, 0.036, 0.014, 2.32, "stainless", bevel=0.002, segments=1)
     # Flanking heavy laminated black rubber dock bumpers with yellow top warning caps against East wall!
     for sz in (-1.56, 1.56):
         b.add_box(1.42, 0.56, sz, 0.22, 1.06, 0.26, "rubber", bevel=0.012, segments=2)
@@ -2245,20 +2255,29 @@ def build_prop_pallet_jack(mats):
 
 
 def build_prop_hvac_unit(mats):
-    """Overhead galvanized industrial ceiling HVAC / air-handler unit with louvered supply grille."""
+    """Overhead galvanized industrial ceiling HVAC / air-handler unit anchored solidly into roof trusses."""
     root = make_empty("prop_hvac_unit")
     b = IndustrialMeshBuilder("prop_hvac_unit_body", mats)
 
-    # Main galvanized sheet-metal air-handler cabinet & dark intake/supply louvers
-    b.add_box(0.0, 0.0, 0.0, 1.38, 0.68, 1.12, "galv_steel", bevel=0.014, segments=2)
-    b.add_box(0.0, -0.02, 0.57, 1.16, 0.44, 0.04, "cast_iron", bevel=0.004)
+    # Galvanized sheet-metal air-handler cabinet with bolted perimeter flange seams & corner brackets
+    b.add_box(0.0, 0.0, 0.0, 1.42, 0.68, 1.16, "galv_steel", bevel=0.012, segments=1, uv_scale=1.6)
+    for fy in (-0.34, 0.34):
+        b.add_box(0.0, fy, 0.0, 1.48, 0.036, 1.22, "cast_iron", bevel=0.004, segments=1)
+    # Front (+Z) & bottom louvered dark-steel intake/exhaust supply grilles
+    b.add_box(0.0, -0.02, 0.59, 1.18, 0.44, 0.04, "cast_iron", bevel=0.004, segments=1)
     for ly in (-0.16, -0.07, 0.02, 0.11):
-        b.add_box(0.0, ly, 0.59, 1.12, 0.022, 0.028, "galv_steel", bevel=0.002, rx=0.35)
-    # Vertical sheet-metal roof duct riser + 4 threaded hanging rods
-    b.add_box(0.0, 0.74, -0.08, 0.72, 0.84, 0.64, "galv_steel", bevel=0.010, segments=1)
-    for rx in (-0.64, 0.64):
-        for rz in (-0.50, 0.50):
-            b.add_cyl(rx, 0.78, rz, 0.012, 0.012, 0.92, "stainless", segs=8)
+        b.add_box(0.0, ly, 0.61, 1.14, 0.022, 0.028, "galv_steel", bevel=0.002, rx=0.35)
+    b.add_box(0.0, -0.355, 0.0, 1.06, 0.03, 0.82, "cast_iron", bevel=0.003, segments=1)
+    for lx in (-0.36, -0.18, 0.0, 0.18, 0.36):
+        b.add_box(lx, -0.37, 0.0, 0.028, 0.022, 0.78, "galv_steel", bevel=0.002)
+    # Tall galvanized vertical steel riser duct + 4 heavy threaded hanger rods anchored directly into ceiling trusses!
+    b.add_box(0.0, 0.96, -0.06, 0.76, 1.32, 0.68, "galv_steel", bevel=0.008, segments=1, uv_scale=1.5)
+    b.add_box(0.0, 0.38, -0.06, 0.84, 0.048, 0.76, "cast_iron", bevel=0.004, segments=1)
+    b.add_box(0.0, 1.02, -0.06, 0.82, 0.040, 0.74, "cast_iron", bevel=0.004, segments=1)
+    for rx in (-0.66, 0.66):
+        for rz in (-0.52, 0.52):
+            b.add_cyl(rx, 0.98, rz, 0.015, 0.015, 1.38, "stainless", segs=8)
+            b.add_box(rx, 0.35, rz, 0.065, 0.028, 0.065, "cast_iron", bevel=0.003)
 
     b.build_object(parent=root)
     return root
