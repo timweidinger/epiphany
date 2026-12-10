@@ -4325,6 +4325,8 @@ window.EPI_BOOT = (function () {
 
   // Keep dynamic parts & dust in root scene so they sit cleanly atop either procedural fallback OR Blender garage.glb!
   const partsLayer = new THREE.Group();
+  const benchSharpCenter = new THREE.Vector3();
+  let benchSharpCenterSet = false; // the assembly mat's center, found once the garage model is in
   scene.add(partsLayer);
 
   // Installed local target transforms inside the Vise Assembly Datum
@@ -10255,6 +10257,16 @@ window.EPI_BOOT = (function () {
       );
       // Stations and fixed close-ups get a real lens's close-focus blur; walking in first person does not.
       if (lookdevPipeline.setCloseFocusBlur) lookdevPipeline.setCloseFocusBlur(customCamOverride || cameraMode !== "fp");
+      // At the bench (on foot, at a station, in a close-up or zoomed with the wheel) the mat, the parts, the valve
+      // and the vise all stay sharp: everything within 1.5 m of the eye is in focus, and only the far wall softens.
+      if (lookdevPipeline.setSharpRange) {
+        if (!benchSharpCenterSet) {
+          const mat = scene.getObjectByName("assembly_mat");
+          if (mat) { new THREE.Box3().setFromObject(mat).getCenter(benchSharpCenter); benchSharpCenterSet = true; }
+        }
+        const nearBench = benchSharpCenterSet && Math.hypot(camera.position.x - benchSharpCenter.x, camera.position.z - benchSharpCenter.z) < 1.8;
+        lookdevPipeline.setSharpRange(nearBench && state.phase !== "title" ? 1.5 : 0);
+      }
     }
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
