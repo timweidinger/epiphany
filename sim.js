@@ -1919,6 +1919,77 @@
     ];
   }
 
+  // How each ThermoLock-82 part goes in (assets/thermolock82.glb layout: the main bore runs along +X).
+  // axis: unit vector, in assembly space, pointing out of the hole the part seats in. It is also the part's own
+  //   symmetry axis, so a threaded part turns about it and nothing else.
+  // approach: distance from the seat, along axis, at which the part is fully clear of the hole (meters).
+  // threadPitch (meters per turn) and threadTurns: right-hand thread run-down.
+  // torqueAngle: final angle the torque wrench turns the bolt through (radians).
+  // wrenchStartDeg: wrench handle direction at the start of the pull, measured about axis from +Y.
+  const ASSEMBLY_KINEMATICS = {
+    1:  { axis: [0, 1, 0], approach: 0.050 },
+    2:  { axis: [1, 0, 0], approach: 0.097 },
+    3:  { axis: [-1, 0, 0], approach: 0.030, threadPitch: 0.004, threadTurns: 1 },
+    4:  { axis: [0, 0, 1], approach: 0.030, threadPitch: 0.004, threadTurns: 1 },
+    5:  { axis: [1, 0, 0], approach: 0.097 },
+    6:  { axis: [1, 0, 0], approach: 0.064, elastomer: true },
+    7:  { axis: [1, 0, 0], approach: 0.057 },
+    8:  { axis: [1, 0, 0], approach: 0.058 },
+    9:  { axis: [1, 0, 0], approach: 0.051 },
+    10: { axis: [1, 0, 0], approach: 0.067 },
+    11: { axis: [1, 0, 0], approach: 0.031, elastomer: true },
+    12: { axis: [1, 0, 0], approach: 0.039 },
+    13: { axis: [1, 0, 0], approach: 0.028 },
+    14: { axis: [1, 0, 0], approach: 0.023 },
+    15: { axis: [1, 0, 0], approach: 0.020, elastomer: true },
+    16: { axis: [1, 0, 0], approach: 0.030 },
+    17: { axis: [1, 0, 0], approach: 0.044, threadPitch: 0.0022, threadTurns: 5, torqueAngle: Math.PI / 3, wrenchStartDeg: 40 },
+    18: { axis: [1, 0, 0], approach: 0.044, threadPitch: 0.0022, threadTurns: 5, torqueAngle: Math.PI / 3, wrenchStartDeg: 85 },
+    19: { axis: [1, 0, 0], approach: 0.044, threadPitch: 0.0022, threadTurns: 5, torqueAngle: Math.PI / 3, wrenchStartDeg: -5 },
+    20: { axis: [0, 1, 0], approach: 0.030, threadPitch: 0.0023, threadTurns: 5 }
+  };
+  const INSTALL_CARRY_S = 0.55;
+  const INSTALL_TORQUE_S = 0.4;
+  const INSTALL_THREAD_TURNS_PER_S = 2.5;
+
+  // Pose of a part t seconds into its install, as three numbers the renderer turns into a transform:
+  //   carry: 0..1 along the hand-carry from the tray to the approach point on the axis (orientation lines up here);
+  //   along: distance from the seat along axis (approach down to 0);
+  //   spin:  angle still to turn, about axis. It only ever falls, which is clockwise seen from the head
+  //          (right-hand thread), and while threads are engaged along === spin / 2pi * threadPitch.
+  // stage "full" runs tray to seat, "snug" stops with torqueAngle left for the wrench, "torque" is that last pull.
+  function computeInstallPose(kin, t, stage) {
+    const k = kin || {};
+    const smooth = function (u) { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
+    const pitch = k.threadPitch || 0;
+    const perRad = pitch / (2 * Math.PI);
+    const fullSpin = (k.threadTurns || 0) * 2 * Math.PI;
+    const torqueAngle = Math.min(k.torqueAngle || 0, fullSpin);
+    if (stage === "torque") {
+      const u = Math.max(0, Math.min(1, t / INSTALL_TORQUE_S));
+      const spin = torqueAngle * (1 - u) * (1 - u);
+      return { carry: 1, along: spin * perRad, spin: spin, done: u >= 1, duration: INSTALL_TORQUE_S };
+    }
+    const endSpin = stage === "snug" ? torqueAngle : 0;
+    const threadTravel = fullSpin * perRad;
+    const approach = Math.max(k.approach || 0, threadTravel);
+    const insertS = 0.2 + (approach - threadTravel) / 0.3;
+    const threadS = (fullSpin - endSpin) / (2 * Math.PI) / INSTALL_THREAD_TURNS_PER_S;
+    const duration = INSTALL_CARRY_S + insertS + threadS;
+    const time = Math.max(0, t);
+    const done = time >= duration - 1e-9;
+    if (time < INSTALL_CARRY_S) {
+      return { carry: smooth(time / INSTALL_CARRY_S), along: approach, spin: fullSpin, done: false, duration: duration };
+    }
+    if (!done && time < INSTALL_CARRY_S + insertS) {
+      const u = smooth((time - INSTALL_CARRY_S) / insertS);
+      return { carry: 1, along: approach + (threadTravel - approach) * u, spin: fullSpin, done: false, duration: duration };
+    }
+    const u = done || threadS <= 0 ? 1 : smooth((time - INSTALL_CARRY_S - insertS) / threadS);
+    const spin = fullSpin + (endSpin - fullSpin) * u;
+    return { carry: 1, along: spin * perRad, spin: spin, done: done, duration: duration };
+  }
+
   function computeAllExplodedPositions(factor, opts) {
     const cfg = opts || {};
     const installedMap = cfg.installedOffsets || null;
@@ -2295,6 +2366,8 @@
     installPart,
     getPartEngineeringSpec,
     getTotalBomCogs,
+    ASSEMBLY_KINEMATICS,
+    computeInstallPose,
     computeExplodedPosition,
     computeAllExplodedPositions,
     getCampaignJourneyProgress,
