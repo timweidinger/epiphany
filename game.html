@@ -5037,15 +5037,17 @@ window.EPI_BOOT = (function () {
     cueIdle = idle ? cueIdle + dt : 0;
     if (cueIdle > 20 && cueIdleShown !== target) {
       cueIdleShown = target;
-      showNotice(benchCueLine(target));
+      const line = benchCueLine(target);
+      AudioMgr.playHint(line.id, line.text, {});
     }
   }
 
+  // David's bench hints (recorded; the text matches the recording word for word).
   function benchCueLine(t) {
-    if (t === "vise") return "Clamp the housing. Turn the vise handle.";
-    if (t === "wrench") return "Bolt's snug. Put the torque wrench on it.";
-    if (t === "torque") return "Pull the wrench round till it clicks.";
-    return "Next part's the one glowing on the mat.";
+    if (t === "vise") return { id: "hint_clamp_vise", text: "Clamp the housing. Turn the vise handle." };
+    if (t === "wrench") return { id: "hint_torque_wrench", text: "Bolt's snug. Put the torque wrench on it." };
+    if (t === "torque") return { id: "hint_torque_click", text: "Pull the wrench round till it clicks." };
+    return { id: "hint_next_glowing", text: "Next part's the one glowing on the mat." };
   }
 
   // A part taken out of turn: a soft knock, a word by the cursor, and the right one pulses.
