@@ -9,7 +9,7 @@ Every spoken line in Epiphany is an ElevenLabs recording. This file lists each s
 - **Source format:** `pcm_44100` (lossless). Masters stay outside git.
 - **Shipped format:** mono 44.1 kHz MP3 at 96 kbps, -16 LUFS integrated (plus or minus 0.3), true peak under -1 dBTP, silence trimmed at both ends.
 - **Checks on every clip:** noise floor, decay at pauses (flag above 180 ms), high-band level, and a speech-to-text pass compared with the script.
-- **Phone lines:** every voice heard through the handset (Arthur Vance, the parts counter, Walt, the chain buyer, the receptionist) gets a telephone band-pass (240 Hz to 4.4 kHz) in mastering. No other voice is filtered.
+- **Phone lines:** every voice heard through the handset (Arthur Vance, the parts counter, Walt, the chain buyer, the receptionist) gets a classic landline treatment in mastering: a steep 300 Hz to 3.4 kHz band, a small lift at 1.8 kHz, and a faint line hiss about 67 dB under full scale (`PHONE_HISS` in the generator). No heavy distortion. No other voice is filtered.
 
 ## How a voice is chosen
 
@@ -59,7 +59,7 @@ The player says only short internal thoughts, two to six words each, never speec
 
 ## Narrator status
 
-The narrator is the storyteller looking back: about a dozen short past-tense lines, never instructions, never over a thought or a phone line. The eleven lines below are recorded with David and wired by the Act 1 story as each of its stages lands. As each stage replaces a beat, the older present-tense instruction line for that beat is retired (`v_intro_1` and `v_intro_2`, `v_sub_b`, `v_sub_c`, `v_sub_d`, `v_eureka`, `v_ship`, `v_morning_ring`, `v_after_call`); until then those nine stay in `public/audio/`.
+The narrator is the storyteller looking back: about a dozen short past-tense lines, never instructions, never over a thought or a phone line. The twelve lines below are recorded with David and wired by the Act 1 story as each of its stages lands. As each stage replaces a beat, the older present-tense instruction line for that beat is retired (`v_intro_1` and `v_intro_2`, `v_sub_b`, `v_sub_c`, `v_sub_d`, `v_eureka`, `v_ship`, `v_morning_ring`, `v_after_call`); until then those nine stay in `public/audio/`.
 
 | Line | Text | Takes passed | Ending against the line |
 | --- | --- | --- | --- |
@@ -70,10 +70,11 @@ The narrator is the storyteller looking back: about a dozen short past-tense lin
 | `n_proto1` | Your father used to say the first one always leaks. | 4 of 12 | -2.3 dB |
 | `n_proto2` | The second one taught you more than the first. | 4 of 12 | -2.6 dB |
 | `n_day2` | Nine hundred forty dollars was most of what they paid you to leave. | 5 of 6 | -0.2 dB |
-| `n_days` | Three days is a long time when you've got nowhere to be. | 5 of 6 | -0.9 dB |
+| `n_days` | Three days is a long time with nowhere to be. | 5 of 6 | -0.5 dB |
 | `n_eureka` | Eighty-two degrees, same as the old one. Only this one would last. | 6 of 6 | -0.8 dB |
 | `n_sent` | You sent it off with the numbers in the box. Then you waited. | 6 of 6 | +0.7 dB |
 | `n_close` | Twelve units. It wasn't much. It was the first order you ever had. | 6 of 6 | +0.5 dB |
+| `n_ring` | The phone rang at six-forty on Tuesday morning. | 4 of 6 | -0.2 dB |
 
 Each line got 6 to 12 takes (punctuation-steered, and the same with an unspoken mood cue as `next_text`). A take also loses the tie-break when its ending pitch rises more than 1 semitone, so a statement does not sound like a question.
 
@@ -93,6 +94,13 @@ Each line got 6 to 12 takes (punctuation-steered, and the same with an unspoken 
 | `v_ship` | Pride and resolve. | Meridian Auto; Tomorrow changes everything | Medium | Steady through the list; settle on "get some sleep"; firm and certain on the last sentence. |
 | `v_morning_ring` | Tension and anticipation. | spill their coffee; Answer it | Medium, with a held pause | Quiet start; pause after "at dawn"; wry on "coffee"; "Answer it" is a firm command. |
 | `v_after_call` | Satisfaction, with the weight of what comes next. | purchase order; a factory floor | Slow to medium | Even on the numbers; firm on "You have a purchase order."; build through the list; a beat before "to a factory floor" and land it. |
+
+## David's hints
+
+David also voices the 44 stall hints (`h_*`, written by epi-story in ACT1_STORY.md section 13): the objective said aloud when the player stalls. They are read calm, close and quieter than his story lines: voice `narrator_hint` in the manifest (same voice, stability 0.50, style 0.15, no mood cue), mastered to -19 LUFS, 3 dB under the story lines. Each hint plays once per save, through the narrator queue, and never over a story line, a thought or a phone line.
+
+- **Takes:** one take per hint, a second only when a gate failed (52 takes for 44 hints).
+- **Gates:** exact words (speech-to-text cannot tell "dye" from "die" or hear the elided d in "machined parts", so those two count as matches), noise under -60 dB, no stray sound after the last word, the last 0.6 s no more than 4 dB under the line's average (3 dB for story lines; a calm read falls a little more), and 3.2 s at most. All 44 run 0.9 to 2.6 s.
 
 ## Not cast yet
 

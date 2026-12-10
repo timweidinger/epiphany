@@ -825,9 +825,9 @@ body.fpLookFree #interactPrompt {
   transform: translate(-50%, -50%);
   width: 340px;
   padding: 14px 16px 16px;
-  border-radius: 12px;
-  background: var(--panel);
-  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--epi-slate, var(--panel));
+  border: 1px solid var(--epi-line, var(--line));
   backdrop-filter: blur(8px);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
   z-index: 15;
@@ -849,28 +849,38 @@ body.fpPaused #fpLookHint { display: none !important; }
   justify-content: space-between;
   gap: 12px;
   padding: 7px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--epi-line, var(--line));
   font-size: 13px;
-  color: var(--ink-soft);
+  color: var(--epi-ink-soft, var(--ink-soft));
   cursor: pointer;
 }
 #fpSettings .fpRow:first-of-type { border-top: 0; }
-#fpSettings input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--amber); cursor: pointer; }
-#fpSettings input[type="range"] { width: 110px; margin: 0; accent-color: var(--amber); cursor: pointer; }
-#fpSettings .fpVal { min-width: 34px; text-align: right; font: 700 12px/1 var(--font-mono); color: var(--amber-hi); font-variant-numeric: tabular-nums; }
+#fpSettings input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--epi-brass, var(--amber)); cursor: pointer; }
+#fpSettings input[type="range"] { width: 110px; margin: 0; accent-color: var(--epi-brass, var(--amber)); cursor: pointer; }
+#fpSettings .fpVal { min-width: 34px; text-align: right; font: 700 12px/1 var(--font-mono); color: var(--epi-brass-hi, var(--amber-hi)); font-variant-numeric: tabular-nums; }
 #fpSettings .fpSens { display: flex; align-items: center; gap: 8px; }
 #fpSettings .fpKeys { margin: 10px 0 12px; font: 500 11px/1.5 var(--font-mono); color: var(--ink-dim); }
+#fpSettings .fpKeysTouch { display: none; }
+/* While the panel is up the game is paused: its subtitle waits underneath instead of showing through. */
+body.fpPaused #subtitleBar, body.fpSettingsOpen #subtitleBar { visibility: hidden; }
 #fpSettings .fpResume {
   width: 100%;
   padding: 8px 12px;
-  border-radius: 9px;
-  border: 1px solid var(--line-amber);
+  border-radius: 8px;
+  border: 1px solid var(--epi-brass-line, var(--line-amber));
   background: rgba(45, 34, 18, 0.85);
-  color: var(--amber-hi);
+  color: var(--epi-brass-hi, var(--amber-hi));
   font: 600 12px/1 var(--font-mono);
   letter-spacing: 0.04em;
 }
-#fpSettings .fpResume:hover { border-color: var(--amber); color: var(--ink); }
+#fpSettings .fpResume:hover { border-color: var(--epi-brass, var(--amber)); color: var(--epi-ink, var(--ink)); }
+/* Touch players open this panel from the HUD menu: 44 px targets. */
+@media (pointer: coarse) {
+  #fpSettings .fpRow, #fpSettings .fpResume { min-height: 44px; }
+  #fpSettings .fpKeysDesk { display: none; }
+  #fpSettings .fpKeysTouch { display: block; }
+}
+#fpSettings { max-height: calc(100vh - 24px); overflow-y: auto; }
 
 /* Title Resume Saved Run Card */
 #resumeRunBanner {
@@ -1277,7 +1287,7 @@ body.actsLocked #eurekaBox,
 body.actsLocked #shipPanel > p,
 body.actsLocked #shipSlip,
 body.actsLocked #phoneRingingView > p,
-body.actsLocked:not(.epiStalled) #objCard { display: none !important; }
+body.actsLocked #objCard { display: none !important; }
 body.actsLocked #objCard { pointer-events: none; animation: epiObjIn 0.4s ease; }
 body.actsLocked #objCard .epiObjBar { display: none; }
 @keyframes epiObjIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
@@ -1301,14 +1311,46 @@ body.actsLocked #torqueBox { flex: 1 0 100%; }
 #hud:has(.epiNav.open) #crosshair { display: none; }
 body:has(#hud .epiNav.open) #fpLookHint,
 body:has(#hud .epiNav.open) #fpSettings { display: none !important; }
-/* Stalled objective stays readable through the idle fade. */
-body.actsLocked.epiStalled.epiIdle #hud .epiR-left.epiFade { opacity: 1; }
-/* Compact screens: the call plays as subtitles, so the panel keeps only the offer and its button above the fold. */
-@media (max-width: 699px), (max-height: 460px) {
-  body.actsLocked #phoneCallView > .specCard,
-  body.actsLocked #poOfferCard .kpiGrid { display: none !important; }
-  body.actsLocked #hud:has(#phonePanel:not(.hidden) #phoneCallView:not(.hidden)) #subtitleBar:not(.hidden) { display: block; }
-}
+/* Act 1 task word: one quiet word for the current task, crossfaded on change, brighter when the player stalls. */
+#taskWord { display: none; }
+body.actsLocked #taskWord { display: block; position: fixed; top: calc(var(--epi-pad) + 10px); left: 50%; transform: translateX(-50%); padding-left: 0.34em; pointer-events: none; white-space: nowrap; font: 300 15px/1 var(--font-ui, 'Inter', system-ui, sans-serif); letter-spacing: 0.34em; text-transform: uppercase; color: rgba(244, 238, 226, 0.7); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55); transition: opacity 0.3s ease, color 0.6s ease; }
+body.actsLocked #taskWord.out, body.actsLocked #taskWord:empty { opacity: 0; }
+body.actsLocked.epiStalled #taskWord { color: rgba(252, 247, 236, 0.98); }
+body.workbenchActive #taskWord, body.stationActive #taskWord, body.epiCinematic #taskWord, body.fpPaused #taskWord, body.fpSettingsOpen #taskWord, body:has(#hud .epiNav.open) #taskWord { opacity: 0 !important; }
+@media (min-width: 1800px) and (min-height: 1000px) { body.actsLocked #taskWord { font-size: 17px; } }
+/* Desktop has Esc for the pause sheet; only touch keeps the menu button, and it opens the same sheet. */
+@media (hover: hover) and (pointer: fine) { body.actsLocked #hud .epiNavToggle { display: none !important; } }
+/* While paused, the pause sheet is the only thing on screen. */
+body.fpPaused #hud, body.fpSettingsOpen #hud { visibility: hidden; }
+#fpSettings .fpMenu { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 0; }
+#fpSettings .fpMenuBtn { min-height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: rgba(22, 30, 40, 0.9); color: var(--ink); font: 600 12px/1 var(--font-mono); cursor: pointer; }
+#fpSettings .fpMenuBtn:hover { border-color: var(--line-amber); }
+#fpAct1Summary { grid-column: 1 / -1; }
+body:not(.act1Done) #fpAct1Summary { display: none; }
+#fpSettings { max-height: calc(100vh - 16px); overflow-y: auto; }
+@media (pointer: coarse) { #fpSettings .fpMenuBtn, #fpSettings .fpResume { min-height: 44px; } #fpSettings .fpKeys { display: none; } }
+/* Act 1 save sheet: Save Now up front; export, import and reset behind More; no milestones, day, cash or save-time chip. */
+body.actsLocked #scKpiGrid,
+body.actsLocked #scSaveStatus,
+body.actsLocked #saveCareerDrawer .scBody > div:has(#scMilestoneList),
+body.actsLocked .resumeStats,
+body.actsLocked #saveCareerDrawer:not(.scMore) #btnExportSave,
+body.actsLocked #saveCareerDrawer:not(.scMore) #btnToggleImport,
+body.actsLocked #saveCareerDrawer:not(.scMore) #btnResetRun,
+body:not(.actsLocked) #btnSaveMore { display: none !important; }
+body.actsLocked #saveCareerDrawer { bottom: auto; height: auto; max-height: calc(100vh - 28px); }
+/* Subtitles: phone voices carry the speaker's name; the narrator has no label; inner thoughts are italic. */
+#subtitleBar.noLabel .subSpeaker { display: none; }
+#subtitleBar.thought #subText { font-style: italic; }
+/* Act 1 dyno: temperature and stroke while the test runs; leak and opening temperature as the result. */
+body.actsLocked #dynoPanel:not([data-phase="running"]):not([data-phase="done"]) .kpiGrid,
+body.actsLocked #dynoPanel:not([data-phase="running"]) .progressBar,
+body.actsLocked #dynoPanel[data-phase="running"] .kpiTile:nth-child(n+3),
+body.actsLocked #dynoPanel[data-phase="done"] .kpiTile:nth-child(-n+2) { display: none !important; }
+/* The call plays as subtitles, so the panel keeps only the offer and its button. */
+body.actsLocked #phoneCallView > .specCard,
+body.actsLocked #poOfferCard .kpiGrid { display: none !important; }
+body.actsLocked #hud:has(#phonePanel:not(.hidden) #phoneCallView:not(.hidden)) #subtitleBar:not(.hidden) { display: block; }
 body.actsLocked #partSpecCard .partName { margin-bottom: 0; }
 body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-row2) - var(--epi-pad)); }
 @media (max-width: 699px) {
@@ -1338,7 +1380,6 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 <div id="titleScreen">
   <div class="titleTop">
     <div class="brandPill"><span class="brandDot"></span> Act 1 | Home Garage to Tier-1 OEM</div>
-    <div class="buildTag">EPIPHANY BUILD /*BUILD*/</div>
   </div>
   <div class="titleHero">
     <h1>EPIPHANY</h1>
@@ -1394,11 +1435,12 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       <span class="epiSep"></span>
       <button class="epiBtn navBtn savePill" id="navSave" type="button" data-ic="save" data-tip-title="Save and milestones" data-tip-keys="F5=Open or close">Save and milestones</button>
       <button class="epiBtn navBtn ptPill" id="navPathTrace" type="button" data-ic="ray" data-tip-title="Path tracing" data-tip-live data-tip-body="Progressive GPU path tracing for photo-real stills." data-tip-keys="Shift+P=Toggle">Path Trace</button>
-      <button class="epiBtn navBtn" id="navMute" type="button" data-ic="sound" data-tip-title="Sound" data-tip-live>SFX On</button>
+      <button class="epiBtn navBtn" id="navMute" type="button" data-ic="sound" data-tip-title="Sound" data-tip-live>Sound: On</button>
       <button class="epiBtn navBtn" id="navHelp" type="button" data-ic="keys" data-tip-title="Settings and controls" data-tip-keys="W A S D=Move|Drag=Look|E=Use what you face|X=Exploded view|Tab=Factory console|Shift+P=Path tracing|F5=Save and milestones|Esc=Step back">Settings</button>
     </div>
   </div>
 
+  <div id="taskWord" aria-live="polite"></div>
   <div class="epiR-left epiFade">
     <button class="epiObj objectiveCard" id="objCard" type="button" data-ic="target" data-epi-wake><span class="epiObjText" id="objText">Assemble the valve</span><span class="epiObjCount" id="objCount"></span><span class="epiObjBar"><i id="objBarFill"></i></span></button>
     <!-- Campaign arc: one dot per step, names and gates in the tooltips -->
@@ -1499,7 +1541,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       <p style="margin:7px 0 0;font-size:12px;color:#dff5ea;">Zero ECU wiring. Pure paraffin expansion physics. Ready to pack and ship overnight to Meridian Auto in Detroit.</p>
     </div>
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
-      <button id="btnRunDyno" class="btnPrimary" type="button" style="flex:1;">Run Thermal Cycle</button>
+      <button id="btnRunDyno" class="btnPrimary" type="button" style="flex:1;">Run Thermal Cycle [R]</button>
       <button id="btnGoPack" class="btnGhost btnEmerald hidden" type="button" style="flex:1;">Move to Shipping Box</button>
     </div>
   </div>
@@ -1560,15 +1602,21 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
 <!-- First-person settings (shown by fp_controls.js through body.fpPaused) -->
 <div id="fpSettings" role="dialog" aria-label="Controls settings">
-  <h2>Paused | Controls</h2>
-  <label class="fpRow" for="fpSensitivity">Mouse sensitivity
+  <h2>Paused</h2>
+  <label class="fpRow" for="fpSensitivity">Look sensitivity
     <span class="fpSens"><input id="fpSensitivity" type="range" min="0.2" max="4" step="0.05"><span class="fpVal" id="fpSensitivityVal">1.00</span></span>
   </label>
-  <label class="fpRow" for="fpInvertY">Invert mouse Y <input id="fpInvertY" type="checkbox"></label>
+  <label class="fpRow" for="fpInvertY">Invert up and down <input id="fpInvertY" type="checkbox"></label>
   <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
   <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
-  <div class="fpKeys">WASD Move | Mouse Look | E Use | C Crouch | Esc Pause | Click the garage to resume</div>
+  <div class="fpKeys fpKeysDesk"><div>WASD to move, mouse to look</div><div>E to use, C to crouch</div><div>Esc to pause, click the garage to resume</div></div>
+    <div class="fpKeys fpKeysTouch"><div>Drag to look, pad to walk</div><div>Tap to use</div></div>
   <button class="fpResume" id="fpResume" type="button">Resume</button>
+  <div class="fpMenu">
+    <button class="fpMenuBtn" id="fpSave" type="button">Save</button>
+    <button class="fpMenuBtn" id="fpSound" type="button">Sound: On</button>
+    <button class="fpMenuBtn" id="fpAct1Summary" type="button">Act 1 summary</button>
+  </div>
 </div>
 
 <!-- Sleep Transition Curtain -->
@@ -1624,6 +1672,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       <button id="btnExportSave" class="scBtn" type="button">Export JSON</button>
       <button id="btnToggleImport" class="scBtn" type="button">Import JSON</button>
       <button id="btnResetRun" class="scBtn danger" type="button">Reset Run</button>
+      <button id="btnSaveMore" class="scBtn" type="button">More</button>
     </div>
     <div id="scFeedback" class="scFeedback hidden"></div>
     <div id="scImportBox" class="scImportBox hidden">
@@ -1697,6 +1746,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   // Developer-only override of the act lock, read once before any save is loaded. Set the key by hand in
   // DevTools (or from a test's init script); no menu, key or URL parameter writes it.
   try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
+  console.info("Epiphany build /*BUILD*/");
   const ACTS_LOCKED = SIM.getActsUnlocked() < 2;
   document.body.classList.toggle("actsLocked", ACTS_LOCKED);
   if (ACTS_LOCKED) {
@@ -1760,7 +1810,17 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     const THOUGHT_WAIT_MS = 3000;
     const LINE_GAP_MS = 500;
     let pendingLine = null;
-    let lineTicker = null;
+    let voiceTicker = null;
+    // A hint is a low-priority narrator line; a phone line may wait for the narrator to finish.
+    let pendingHint = null;
+    let pendingPhone = null;
+    let currentLineIsNarrator = false;
+    let voiceStartedAt = 0;
+    let voiceBuf = null;
+    const PHONE_WAIT_MAX_S = 3;
+    const PHONE_GAP_S = 0.3;
+    const NARRATOR_FADE_S = 0.4;
+    const HINT_STALE_S = 8;
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -1988,6 +2048,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         const handle = startBuffer(buf, 0.90, false);
         voiceSource = handle;
         if (!handle) { onMissing(); return; }
+        voiceStartedAt = ctx.currentTime;
+        voiceBuf = buf;
         holdSubtitle(buf.duration * 1000 + 600);
         handle.src.onended = function () {
           handle.cleanup();
@@ -1996,7 +2058,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       });
     }
 
-    function startLine(key, speaker, text) {
+    function startLine(key, speaker, text, isNarrator) {
+      currentLineIsNarrator = !!isNarrator;
+      voiceBuf = null;
       voiceLog.push(key);
       if (voiceLog.length > 40) voiceLog.shift();
       showSubtitle(speaker, text);
@@ -2010,42 +2074,116 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       return voiceKind === "line" || (muted && GameTime.now() < lineBusyUntil);
     }
 
-    // Starts the waiting narrator line once no line has played for LINE_GAP_MS of game time.
-    function armLineTicker() {
-      if (lineTicker) return;
+    // Starts what is waiting once no line has played for a short gap of game time:
+    // a waiting phone line first, then the newest narrator line, then a hint.
+    function armVoiceTicker() {
+      if (voiceTicker) return;
       let quietSince = null;
-      lineTicker = GameTime.every(0.1, function () {
-        if (!pendingLine) { GameTime.cancel(lineTicker); lineTicker = null; return; }
+      voiceTicker = GameTime.every(0.1, function () {
+        const now = GameTime.now();
+        if (pendingHint && now > pendingHint.until) pendingHint = null;
+        if (!pendingLine && !pendingHint && !pendingPhone) { GameTime.cancel(voiceTicker); voiceTicker = null; return; }
         if (lineBusy()) { quietSince = null; return; }
-        if (quietSince === null) quietSince = GameTime.now();
-        if (GameTime.now() - quietSince < LINE_GAP_MS / 1000) return;
-        const next = pendingLine;
-        pendingLine = null;
-        GameTime.cancel(lineTicker);
-        lineTicker = null;
-        startLine(next.key, next.speaker, next.text);
+        if (quietSince === null) quietSince = now;
+        const quiet = now - quietSince;
+        if (pendingPhone) {
+          if (now < pendingPhone.notBefore || quiet < PHONE_GAP_S) return;
+          const ph = pendingPhone;
+          pendingPhone = null;
+          quietSince = null;
+          startLine(ph.key, ph.speaker, ph.text, false);
+          return;
+        }
+        if (quiet < LINE_GAP_MS / 1000) return;
+        if (pendingLine) {
+          const next = pendingLine;
+          pendingLine = null;
+          quietSince = null;
+          startLine(next.key, next.speaker, next.text, true);
+        } else if (pendingHint && voiceKind !== "thought") {
+          const h = pendingHint;
+          pendingHint = null;
+          quietSince = null;
+          if (h.onPlay) h.onPlay();
+          startLine(h.key, "Narrator", h.text, true);
+        }
       });
     }
 
+    // Seconds from now to the next pause between words (20 ms under a tenth of the clip's
+    // average level) within maxAhead seconds, or 0 when there is none.
+    function nextWordGap(buf, pos, maxAhead) {
+      const data = buf.getChannelData(0);
+      const sr = buf.sampleRate;
+      const win = Math.round(sr * 0.02);
+      if (buf.__rms === undefined) {
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 4) sum += data[i] * data[i];
+        buf.__rms = Math.sqrt(sum / Math.max(1, data.length / 4));
+      }
+      const limit = buf.__rms * 0.1;
+      const end = Math.min(data.length - win, Math.round((pos + maxAhead) * sr));
+      for (let i = Math.max(0, Math.round(pos * sr)); i < end; i += win) {
+        let sum = 0;
+        for (let j = i; j < i + win; j++) sum += data[j] * data[j];
+        if (Math.sqrt(sum / win) < limit) return i / sr - pos;
+      }
+      return 0;
+    }
+
+    // A phone line never hard-cuts the narrator: with 3 s or less left the call waits for
+    // the line to end; otherwise the narrator fades over 0.4 s at the next word gap.
+    function phoneOverNarrator(key, speaker, text) {
+      const ac = ctx;
+      const handle = voiceSource;
+      const left = voiceBuf.duration - (ac.currentTime - voiceStartedAt);
+      if (left <= PHONE_WAIT_MAX_S) {
+        pendingPhone = { key: key, speaker: speaker, text: text, notBefore: 0 };
+      } else {
+        const gap = nextWordGap(voiceBuf, ac.currentTime - voiceStartedAt, 1.2);
+        const t0 = ac.currentTime + gap;
+        handle.gain.gain.setValueAtTime(0.90, t0);
+        handle.gain.gain.linearRampToValueAtTime(0.0001, t0 + NARRATOR_FADE_S);
+        try { handle.src.stop(t0 + NARRATOR_FADE_S + 0.02); } catch (_) {}
+        pendingPhone = { key: key, speaker: speaker, text: text, notBefore: GameTime.now() + gap + NARRATOR_FADE_S };
+      }
+      armVoiceTicker();
+    }
+
     // Narrator lines never cut a line off: a new one waits for the current line to end,
-    // and only the newest waiting one is kept. A phone line starts at once, stops a
-    // narrator line and clears the waiting one; it is interrupted only by stopVoice (hang-up).
+    // and only the newest waiting one is kept. A phone line clears any waiting narrator
+    // line or hint; it is interrupted only by stopVoice (hang-up).
     function playVoice(key, speaker, text) {
       if (speaker === "Narrator") {
-        if (lineBusy() || pendingLine) {
+        if (lineBusy() || pendingLine || pendingPhone) {
           pendingLine = { key: key, speaker: speaker, text: text };
-          armLineTicker();
+          armVoiceTicker();
           return;
         }
-      } else {
-        pendingLine = null;
+        startLine(key, speaker, text, true);
+        return;
       }
-      startLine(key, speaker, text);
+      pendingLine = null;
+      pendingHint = null;
+      if (!muted && voiceKind === "line" && currentLineIsNarrator && voiceSource && voiceBuf) {
+        phoneOverNarrator(key, speaker, text);
+        return;
+      }
+      pendingPhone = null;
+      startLine(key, speaker, text, false);
+    }
+
+    // A stall hint in David's quieter read: waits behind every line and thought, keeps only
+    // the newest, drops itself after 8 s of waiting. opts.onPlay runs when it starts, so
+    // the caller can record it once per save.
+    function playHint(key, text, opts) {
+      pendingHint = { key: key, text: text, onPlay: opts && opts.onPlay, until: GameTime.now() + HINT_STALE_S };
+      armVoiceTicker();
     }
 
     // True while a narrator or phone line is loading or playing.
     function isVoicePlaying() {
-      return voiceKind === "line";
+      return voiceKind === "line" || !!pendingPhone;
     }
 
     function lineBlocksThought() {
@@ -2076,6 +2214,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
     function stopVoice() {
       cancelPendingThought();
+      pendingPhone = null;
       ++activeVoiceToken;
       stopNode(voiceSource);
       endVoice(voiceKind);
@@ -2109,7 +2248,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         stopVoice();
       }
       const navBtn = document.getElementById("navMute");
-      if (navBtn) navBtn.textContent = muted ? "SFX Off" : "SFX On";
+      if (navBtn) navBtn.textContent = muted ? "Sound: Off" : "Sound: On";
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.setMuted(muted);
       return muted;
     }
@@ -2125,11 +2264,13 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         sfxLog: sfxLog.slice(),
         voiceLog: voiceLog.slice(),
         voiceKind: voiceKind,
-        pendingLine: pendingLine ? pendingLine.key : null
+        pendingLine: pendingLine ? pendingLine.key : null,
+        pendingHint: pendingHint ? pendingHint.key : null,
+        pendingPhone: pendingPhone ? pendingPhone.key : null
       };
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, playThought, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
+    return { playSfx, playMusic, playAmbience, playVoice, playThought, playHint, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
   // ===================== State, Cross-Act Persistence & Career Milestones =====================
@@ -2475,6 +2616,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     const bar = document.getElementById("subtitleBar");
     document.getElementById("subSpeaker").textContent = speaker || "";
     document.getElementById("subText").textContent = text || "";
+    bar.classList.toggle("thought", !speaker);
+    bar.classList.toggle("noLabel", !speaker || speaker === "Narrator");
     bar.classList.remove("hidden");
     holdSubtitle(ms || Math.max(4000, String(text || "").length * 65));
   }
@@ -4582,7 +4725,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         specularIntensity: 1.0,
         attenuationColor: new THREE.Color(0xf8fbfc),
         attenuationDistance: 0.55,
-        envMapIntensity: 2.00,
+        // The room probe in garage_lighting.js supplies real radiance, so the reflection is not boosted
+        envMapIntensity: 1.0,
         transparent: false,
         opacity: 1.0
       });
@@ -4947,8 +5091,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
         CAM_PRESETS.workbench.pos.set(0.0, 1.44, -1.86);
         CAM_PRESETS.workbench.look.set(0.0, 0.96, -2.48);
-        CAM_PRESETS.dyno.pos.set(dynoPos[0] - 0.06, 1.19, dynoPos[2] + 0.56);
-        CAM_PRESETS.dyno.look.set(dynoPos[0] - 0.08, dynoPos[1] + 0.14, dynoPos[2] + 0.01);
+        CAM_PRESETS.dyno.pos.set(dynoPos[0] - 0.02, 1.17, dynoPos[2] + 0.43);
+        CAM_PRESETS.dyno.look.set(dynoPos[0] - 0.03, dynoPos[1] + 0.16, dynoPos[2] + 0.01);
         CAM_PRESETS.ship.pos.set(shipPos[0] - 0.04, 1.34, shipPos[2] + 0.58);
         CAM_PRESETS.ship.look.set(shipPos[0], shipPos[1] + 0.07, shipPos[2]);
         CAM_PRESETS.phone.pos.set(phonePos[0] - 0.06, phonePos[1], phonePos[2] + 0.68);
@@ -4972,15 +5116,21 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         const phoneObj = root.getObjectByName("prop_phone");
         const carObj = root.getObjectByName("prop_car");
         const doorObj = root.getObjectByName("prop_house_door");
-        if (wbObj) interactables.push({ id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: wbObj, also: stationProps("assembly_mat", "bench_tools", "bench_blueprints", "bench_calipers"), live: [partsLayer, assemblyRoot], action: function () { setCameraMode("workbench"); } });
-        if (dynoObj) interactables.push({ id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoObj, also: stationProps("prop_dyno_dial"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
-        if (shipObj) interactables.push({ id: "ship", label: "Meridian Auto Shipping Box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
-        if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
-        if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, action: function () {
+        if (wbObj) interactables.push({ id: "workbench", label: "Workbench", mesh: wbObj, also: stationProps("assembly_mat", "bench_tools", "bench_blueprints", "bench_calipers"), live: [partsLayer, assemblyRoot], action: function () { setCameraMode("workbench"); } });
+        if (dynoObj) interactables.push({ id: "dyno", label: "Dyno rig", mesh: dynoObj, also: stationProps("prop_dyno_dial"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
+        if (shipObj) interactables.push({ id: "ship", label: "Shipping box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
+        if (phoneObj) interactables.push({ id: "phone", label: "Wall phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
+        // The engine-bay prompt counts only crosshair hits inside the open bay (car frame, nose toward -z): not the
+        // roof, the doors, the raised hood or the bumper.
+        // The bay volume itself also counts, so looking into a gap between engine parts still finds the bay.
+        const bayPoint = new THREE.Vector3();
+        const engineBay = { object: carObj, box: new THREE.Box3(new THREE.Vector3(-0.78, 0.45, -2.08), new THREE.Vector3(0.78, 1.0, -1.12)) };
+        const inEngineBay = function (p) { return engineBay.box.containsPoint(carObj.worldToLocal(bayPoint.copy(p))); };
+        if (carObj) interactables.push({ id: "sedan", label: "Engine bay", mesh: carObj, acceptHit: inEngineBay, hitBox: engineBay, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
         }});
-        if (doorObj) interactables.push({ id: "house_door", label: "Go Inside & Sleep", mesh: doorObj, action: function () { triggerSleep(); } });
+        if (doorObj) interactables.push({ id: "house_door", label: "Go inside and sleep", mesh: doorObj, action: function () { triggerSleep(); } });
         // Before the static merge below, so the replaced garage.glb nodes are still findable by name
         if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
@@ -5640,7 +5790,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   let shipPackAnim = false; // true only while the lid closes right after the player packs the box
   // The lid in garage.glb is modeled open and cannot fold flat, so the sealed box uses a lid built here:
   // a slab hinged on the rear rim with the tape strip on top. The GLB lid shows only while the box is open.
-  let shipPackAnimStartMs = 0;
+  let shipPackAnimStartSec = 0; // GameTime seconds, so a pause holds the lid mid-motion
   const GLB_LID_OPEN = -1.45;
   const SEALED_LID_OPEN = -1.75;
   function isShownInScene(obj) {
@@ -5676,7 +5826,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     } else {
       // Mid-close: pose the lid where the close animation has it. Without this the sealed lid is drawn shut
       // for the first frame after packing, then jumps open and closes again.
-      const lidT = Math.min(1, (performance.now() - shipPackAnimStartMs) / 800);
+      const lidT = Math.min(1, (GameTime.now() - shipPackAnimStartSec) / 0.8);
       const lidK = lidT * lidT * (3 - 2 * lidT);
       shipLidPivot.rotation.x = -1.65 * (1 - lidK);
       sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
@@ -5706,15 +5856,15 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   // Register First-Person Interactive World Targets
   function registerInteractables() {
     interactables.push(
-      { id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: benchTop, action: function () { setCameraMode("workbench"); } },
-      { id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoGroup, action: function () { setCameraMode("dyno"); } },
-      { id: "ship", label: "Meridian Auto Shipping Box", mesh: shipGroup, action: function () { setCameraMode("ship"); } },
-      { id: "phone", label: "Wall Phone", mesh: phoneGroup, action: function () { setCameraMode("phone"); } },
-      { id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: sedanGroup, action: function () {
+      { id: "workbench", label: "Workbench", mesh: benchTop, action: function () { setCameraMode("workbench"); } },
+      { id: "dyno", label: "Dyno rig", mesh: dynoGroup, action: function () { setCameraMode("dyno"); } },
+      { id: "ship", label: "Shipping box", mesh: shipGroup, action: function () { setCameraMode("ship"); } },
+      { id: "phone", label: "Wall phone", mesh: phoneGroup, action: function () { setCameraMode("phone"); } },
+      { id: "sedan", label: "Engine bay", mesh: sedanGroup, action: function () {
         AudioMgr.playSfx("sfx_metal_pick");
         showSubtitle("Workbench Notes", "2008 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices straight into the 19 mm upper coolant bypass hose.");
       }},
-      { id: "house_door", label: "Go Inside & Sleep", mesh: houseDoorGroup, action: function () { triggerSleep(); } }
+      { id: "house_door", label: "Go inside and sleep", mesh: houseDoorGroup, action: function () { triggerSleep(); } }
     );
   }
   registerInteractables();
@@ -5806,9 +5956,17 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     phone:     { pos: new THREE.Vector3(1.22, 1.66, -1.86), look: new THREE.Vector3(1.28, 1.66, -2.54) }
   };
 
+  // Base camera position of a station view; the dyno's look-around turns the head around it (FP.applyStationLook).
+  const stationBasePos = new THREE.Vector3();
+
   function setCameraMode(mode) {
+    const prevMode = cameraMode;
     cameraMode = mode;
     FP.setMode(mode === "fp");
+    if (mode !== prevMode && mode !== "fp" && mode !== "workbench") stationBasePos.copy(camera.position);
+    // At the dyno the player can look around (about 40 degrees left and right, 25 up and down) during a run.
+    if (mode === "dyno" && prevMode !== "dyno") FP.beginStationLook(0.70, 0.44);
+    else if (mode !== "dyno") FP.endStationLook();
     // Mouse look takes the pointer, so it waits while the Act 1 ending card needs the cursor for its buttons.
     const endingUp = document.getElementById("act1Ending");
     if (mode === "fp" && !(endingUp && !endingUp.classList.contains("hidden"))) FP.requestLook();
@@ -5997,9 +6155,15 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (k === "escape") {
       if (!document.getElementById("factoryModal").classList.contains("hidden")) {
         toggleFactoryConsole(false);
-      } else if (cameraMode !== "fp") {
+      } else if (cameraMode !== "fp" && !FP.escFreesMouse()) {
+        // At the dyno, an Esc that only freed the mouse from look-around does not also leave the station.
         setCameraMode("fp");
       }
+      return;
+    }
+    if (k === "r" && cameraMode === "dyno" && !e.repeat) {
+      const runBtn = document.getElementById("btnRunDyno");
+      if (!runBtn.disabled) runBtn.click();
       return;
     }
     if (k === "p" && e.shiftKey) {
@@ -6268,9 +6432,10 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         ? "Running Coolant Sweep..."
         : state.installedParts.length < 20
           ? ("Assemble 20 Parts First (" + state.installedParts.length + "/20)")
-          : "Run Thermal Cycle";
+          : "Run Thermal Cycle [R]";
 
     document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed || rigEmpty);
+    document.getElementById("dynoPanel").dataset.phase = rigEmpty ? "empty" : d.completed ? "done" : d.running ? "running" : "idle";
     document.getElementById("btnGoPack").classList.toggle("hidden", !d.completed || state.packedPrototype);
     drawDynoGauge(rigEmpty ? 22.0 : d.tempC, 0, rigEmpty ? 0 : d.strokeMm);
   }
@@ -6316,7 +6481,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (!res.ok) return;
     state = res.state;
     shipPackAnim = true;
-    shipPackAnimStartMs = performance.now();
+    shipPackAnimStartSec = GameTime.now();
     AudioMgr.playSfx("sfx_box_pack");
     AudioMgr.playVoice("v_ship", "Narrator", "Pack the prototype in foam, seal the box, and ship it overnight to Meridian Auto in Detroit. Then get some sleep. Tomorrow changes everything.");
     saveState();
@@ -6938,6 +7103,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     objCard.setAttribute("data-tip-body", [hudModel.objective.text].concat(hudModel.inTransit.map(function (t) { return t.label + ": " + t.text; })).join("|"));
     objCard.setAttribute("data-tip-keys", obj.where ? "Click=Go to the " + obj.where : "");
     objCard.dataset.action = hudModel.objective.action;
+    if (ACTS_LOCKED) setTaskWord(HUD.taskWord(hudModel, state.phase));
 
     // Highlight active nav / pulsing phone alert
     document.getElementById("navWalk").classList.toggle("active", cameraMode === "fp");
@@ -6954,6 +7120,44 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   }
 
   HUD.initRoot(document.getElementById("hud"));
+
+  // Act 1 task word: the old word fades out, the new one fades in (0.3 s each).
+  let taskWordTimer = null;
+  function setTaskWord(word) {
+    const el = document.getElementById("taskWord");
+    if (el.dataset.word === word) return;
+    el.dataset.word = word;
+    clearTimeout(taskWordTimer);
+    if (!el.textContent) { el.textContent = word; return; }
+    el.classList.add("out");
+    taskWordTimer = setTimeout(function () { el.textContent = word; el.classList.remove("out"); }, 300);
+  }
+
+  // One pause sheet (epi-controls' #fpSettings): Esc opens it on desktop; on touch the menu button does.
+  if (ACTS_LOCKED) {
+    document.querySelector("#hud .epiNavToggle").addEventListener("click", function (e) {
+      e.stopImmediatePropagation();
+      if (window.EPIPHANY_FP_SETTINGS) window.EPIPHANY_FP_SETTINGS.open();
+    }, true);
+  }
+  const fpSoundBtn = document.getElementById("fpSound");
+  const syncFpSound = function () { fpSoundBtn.textContent = AudioMgr.isMuted() ? "Sound: Off" : "Sound: On"; };
+  new MutationObserver(syncFpSound).observe(document.getElementById("navMute"), { childList: true, characterData: true, subtree: true });
+  syncFpSound();
+  fpSoundBtn.addEventListener("click", function () { document.getElementById("navMute").click(); syncFpSound(); });
+  document.getElementById("fpSave").addEventListener("click", function () {
+    if (window.EPIPHANY_FP_SETTINGS) window.EPIPHANY_FP_SETTINGS.close();
+    openSaveDrawer(false);
+  });
+  document.getElementById("fpAct1Summary").addEventListener("click", function () {
+    if (window.EPIPHANY_FP_SETTINGS) window.EPIPHANY_FP_SETTINGS.close();
+    document.getElementById("navAct1Summary").click();
+  });
+  document.getElementById("btnSaveMore").addEventListener("click", function () {
+    const d = document.getElementById("saveCareerDrawer");
+    d.classList.toggle("scMore");
+    this.textContent = d.classList.contains("scMore") ? "Less" : "More";
+  });
 
   // Act 1 stalled-objective line: shown after STALL_MS without progress while walking, for SHOW_MS, then the wait restarts.
   const STALL_MS = 40000, STALL_SHOW_MS = 12000;
@@ -7167,7 +7371,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   });
   document.getElementById("navMute").addEventListener("click", function () {
     const m = AudioMgr.toggleMute();
-    document.getElementById("navMute").textContent = m ? "SFX Off" : "SFX On";
+    document.getElementById("navMute").textContent = m ? "Sound: Off" : "Sound: On";
   });
 
   // ===================== Modular Act 2 Home Supply Depot Parking Lot 3D Bridge =====================
@@ -7231,7 +7435,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
     document.getElementById("hud").classList.remove("hidden");
     const navMuteBtn = document.getElementById("navMute");
-    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "SFX Off" : "SFX On";
+    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "Sound: Off" : "Sound: On";
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
@@ -7317,7 +7521,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
     document.getElementById("hud").classList.remove("hidden");
     const navMuteBtn = document.getElementById("navMute");
-    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "SFX Off" : "SFX On";
+    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "Sound: Off" : "Sound: On";
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
@@ -7390,7 +7594,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     }
     document.getElementById("hud").classList.remove("hidden");
     const navMuteBtn = document.getElementById("navMute");
-    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "SFX Off" : "SFX On";
+    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "Sound: Off" : "Sound: On";
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     updateHud();
@@ -7424,7 +7628,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     updateHud();
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
     lastRecap = WORLD.getRecap(state);
-    HUD.toast({ id: "recap", icon: "clock", title: lastRecap.title, text: lastRecap.lines[0], detail: lastRecap.lines.slice(1), ttl: 12000 });
+    if (!ACTS_LOCKED) HUD.toast({ id: "recap", icon: "clock", title: lastRecap.title, text: lastRecap.lines[0], detail: lastRecap.lines.slice(1), ttl: 12000 });
 
     const titleEl = document.getElementById("titleScreen");
     titleEl.classList.add("fadeOut");
@@ -7506,7 +7710,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
-    HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"]].concat(ACTS_LOCKED ? [] : [["Tab", "Console"]]));
+    HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"]].concat(ACTS_LOCKED ? [] : [["Tab", "Console"]]));
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
 
     const titleEl = document.getElementById("titleScreen");
@@ -7851,8 +8055,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     // 6. Shipping box lid smooth close + Second-Order Damped Spring-Mass Bourdon Gauge Needle + Glycol Convection Bubbles!
     if (shipPackAnim) {
       garageShadowsMoving = true;
-      // Presentation only: the lid folds shut over 0.8 s of real time, whatever the frame rate.
-      const lidT = Math.min(1, (nowMs - shipPackAnimStartMs) / 800);
+      // Presentation only: the lid folds shut over 0.8 s of game time (the loop dt), so a pause freezes it.
+      const lidT = Math.min(1, (GameTime.now() - shipPackAnimStartSec) / 0.8);
       const lidK = lidT * lidT * (3 - 2 * lidT);
       shipLidPivot.rotation.x = -1.65 * (1 - lidK);
       sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
@@ -8028,14 +8232,19 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.48, camera.position.distanceTo(desiredLook)), 1.16);
     } else {
       const preset = CAM_PRESETS[cameraMode] || CAM_PRESETS.workbench;
-      camera.position.lerp(preset.pos, Math.min(1, dt * 6.5));
+      stationBasePos.lerp(preset.pos, Math.min(1, dt * 6.5));
+      camera.position.copy(stationBasePos);
       smoothLook.lerp(preset.look, Math.min(1, dt * 6.5));
       camera.lookAt(smoothLook);
+      // A panel that needs the cursor (the factory console, saves) frees it from the dyno look-around.
+      if (FP.isLocked() && (saveDrawerOpen || !document.getElementById("factoryModal").classList.contains("hidden"))) FP.releaseLook();
+      FP.applyStationLook(camera);
       if (lookdevPipeline) {
         const stationFocus = Math.max(0.45, camera.position.distanceTo(preset.look));
         lookdevPipeline.setFocus(stationFocus, cameraMode === "dyno" ? 1.08 : 1.18);
       }
     }
+    if (lookdevPipeline) lookdevPipeline.setAutoFocus(!customCamOverride && state.phase !== "title" && cameraMode === "fp");
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
     frameDtShared = dt;
@@ -8080,7 +8289,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     getState: function () { return state; },
     // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
     hud: {
-      setCinematic: function (on) { hudCinematic = !!on; showFpTarget(cameraMode === "fp" ? FP.getTarget() : null); },
+      setCinematic: function (on) { hudCinematic = !!on; document.body.classList.toggle("epiCinematic", hudCinematic); showFpTarget(cameraMode === "fp" ? FP.getTarget() : null); },
       progress: function () { hudProgress(); },
       nudgeObjective: function () { hudNudgeObjective(); },
       isStalled: function () { return document.body.classList.contains("epiStalled"); }
@@ -8114,7 +8323,10 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         },
         ui: {
           hudDay: document.getElementById("hudDay").textContent,
+          hudTime: document.getElementById("hudTime").textContent,
           objective: document.getElementById("objText").textContent,
+          // What the HUD should show for the current world model (its own pure line builder).
+          expectedObjective: HUD.objectiveLine(WORLD.getHudModel(state)).text,
           packButton: document.getElementById("btnPackShip").textContent,
           packDisabled: document.getElementById("btnPackShip").disabled
         }
@@ -8141,6 +8353,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     setCameraMode: setCameraMode,
     fp: FP,
     enterCarSpot: enterCarSpot,
+    // Live camera and scene, for proof scripts that check what the view could clip into.
+    getView: function () { return { camera: camera, scene: scene }; },
     // Places the player on the floor at (x, z); y is ignored (eye height comes from the controller).
     setFpView: function (x, y, z, yaw, pitch) {
       FP.setPose({ x: x, z: z, yaw: yaw, pitch: pitch });
