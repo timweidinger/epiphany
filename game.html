@@ -4809,10 +4809,10 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         const phoneObj = root.getObjectByName("prop_phone");
         const carObj = root.getObjectByName("prop_car");
         const doorObj = root.getObjectByName("prop_house_door");
-        if (wbObj) interactables.push({ id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: wbObj, also: stationProps("assembly_mat", "bench_tools", "bench_blueprints", "bench_calipers"), live: [partsLayer, assemblyRoot], action: function () { setCameraMode("workbench"); } });
-        if (dynoObj) interactables.push({ id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoObj, also: stationProps("prop_dyno_dial"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
-        if (shipObj) interactables.push({ id: "ship", label: "Meridian Auto Shipping Box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
-        if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
+        if (wbObj) interactables.push({ id: "workbench", label: "Workbench", mesh: wbObj, also: stationProps("assembly_mat", "bench_tools", "bench_blueprints", "bench_calipers"), live: [partsLayer, assemblyRoot], action: function () { setCameraMode("workbench"); } });
+        if (dynoObj) interactables.push({ id: "dyno", label: "Dyno rig", mesh: dynoObj, also: stationProps("prop_dyno_dial"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
+        if (shipObj) interactables.push({ id: "ship", label: "Shipping box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
+        if (phoneObj) interactables.push({ id: "phone", label: "Wall phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
         // The engine-bay prompt counts only crosshair hits inside the open bay (car frame, nose toward -z): not the
         // roof, the doors, the raised hood or the bumper.
         const bayPoint = new THREE.Vector3();
@@ -4820,11 +4820,11 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
           const l = carObj.worldToLocal(bayPoint.copy(p));
           return l.z > -2.08 && l.z < -1.12 && Math.abs(l.x) < 0.78 && l.y > 0.45 && l.y < 1.0;
         };
-        if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, acceptHit: inEngineBay, action: function () {
+        if (carObj) interactables.push({ id: "sedan", label: "Engine bay", mesh: carObj, acceptHit: inEngineBay, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
         }});
-        if (doorObj) interactables.push({ id: "house_door", label: "Go Inside & Sleep", mesh: doorObj, action: function () { triggerSleep(); } });
+        if (doorObj) interactables.push({ id: "house_door", label: "Go inside and sleep", mesh: doorObj, action: function () { triggerSleep(); } });
         // Before the static merge below, so the replaced garage.glb nodes are still findable by name
         if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
@@ -5537,15 +5537,15 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   // Register First-Person Interactive World Targets
   function registerInteractables() {
     interactables.push(
-      { id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: benchTop, action: function () { setCameraMode("workbench"); } },
-      { id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoGroup, action: function () { setCameraMode("dyno"); } },
-      { id: "ship", label: "Meridian Auto Shipping Box", mesh: shipGroup, action: function () { setCameraMode("ship"); } },
-      { id: "phone", label: "Wall Phone", mesh: phoneGroup, action: function () { setCameraMode("phone"); } },
-      { id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: sedanGroup, action: function () {
+      { id: "workbench", label: "Workbench", mesh: benchTop, action: function () { setCameraMode("workbench"); } },
+      { id: "dyno", label: "Dyno rig", mesh: dynoGroup, action: function () { setCameraMode("dyno"); } },
+      { id: "ship", label: "Shipping box", mesh: shipGroup, action: function () { setCameraMode("ship"); } },
+      { id: "phone", label: "Wall phone", mesh: phoneGroup, action: function () { setCameraMode("phone"); } },
+      { id: "sedan", label: "Engine bay", mesh: sedanGroup, action: function () {
         AudioMgr.playSfx("sfx_metal_pick");
         showSubtitle("Workbench Notes", "2008 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices straight into the 19 mm upper coolant bypass hose.");
       }},
-      { id: "house_door", label: "Go Inside & Sleep", mesh: houseDoorGroup, action: function () { triggerSleep(); } }
+      { id: "house_door", label: "Go inside and sleep", mesh: houseDoorGroup, action: function () { triggerSleep(); } }
     );
   }
   registerInteractables();
