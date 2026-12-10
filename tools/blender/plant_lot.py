@@ -1711,7 +1711,26 @@ def place_cars(root):
         c["arrive"] = k
         c["sets"] = ["night", "morning"] if k < NIGHT_CARS else ["morning"]
         pc.marker(c["name"], tuple(c["pos"]), c["yawDeg"], parent=root, extras={"class": c["class"], "paint": c["paint"], "arrive": k})
-    return player, cars
+    arrival = plan_arrival(player, cars, root)
+    return player, cars, arrival
+
+
+def plan_arrival(player, cars, root):
+    """At 5:41 the next car to arrive (the first one not parked yet) pulls in with its lights on: in from the road's
+    westbound lane, right through the fence gap, west along the C/D aisle, into its stall a few spaces from the player."""
+    near = [c for c in cars if c["arrive"] >= NIGHT_CARS and c["class"] != "alder"
+            and ROW_C[0] < c["pos"][2] < ROW_D[1] and abs(c["pos"][0] - player[0]) < 30.0]
+    c = min(near, key=lambda c: (c["arrive"], abs(c["pos"][0] - player[0])))
+    aisle_z = (ROW_C[1] + ROW_D[0]) / 2
+    gap_x = (DRIVE_X[0] + DRIVE_X[1]) / 2
+    sx, sz = c["pos"][0], c["pos"][2]
+    side = -1.0 if sz < aisle_z else 1.0          # row C is north of the aisle (-z), row D south
+    path = [(gap_x + 90.0, 51.9), (gap_x + 10.0, 51.9), (gap_x + 1.5, 50.0), (gap_x, FENCE_Z), (gap_x, aisle_z + 4.0),
+            (gap_x - 4.0, aisle_z), (sx + 5.5, aisle_z), (sx + 1.2, aisle_z + side * 1.8), (sx, aisle_z + side * 3.6), (sx, sz)]
+    for k, (px, pz) in enumerate(path):
+        pc.marker(f"plant_lot_arrive_path_{k}", (px, 0.0, pz), 0.0, parent=root)
+    return {"car": c["name"], "path": [[round(x, 3), round(z, 3)] for x, z in path], "delaySec": 8.0,
+            "note": "night only: drives in with headlights, parks, lights off; parked normally in the morning set"}
 
 
 # ---------------------------------------------------------------------------
@@ -1742,12 +1761,14 @@ REQUIRED_NODES = [
 ]
 
 
-def write_contract(player, cars, poles):
+def write_contract(player, cars, poles, arrival):
     car_boxes = []
     for c in cars:
         L, W, H = CAR_CLASSES.get(c["class"], (4.42, 1.69, 1.385))
+        # The arriving car ends in its stall, so its stall blocks at night too.
+        sets = ["night", "morning"] if c["name"] == arrival["car"] else c["sets"]
         car_boxes.append({"name": "col_" + c["name"], "center": [c["pos"][0], H / 2, c["pos"][2]], "half": [W / 2, H / 2, L / 2],
-                          "yawDeg": c["yawDeg"], "sets": c["sets"]})
+                          "yawDeg": c["yawDeg"], "sets": sets})
     data = {
         "glb": "assets/plant_lot.glb",
         "units": "meters_gltf_yup",
@@ -1757,6 +1778,7 @@ def write_contract(player, cars, poles):
                       "noseToward": "-z", "garageCarGlbPosition": [-1.8, 0.0, 0.1]},
         "parkedCars": cars,
         "nightCars": NIGHT_CARS,
+        "arrival": arrival,
         "carsGlb": "assets/plant_cars.glb",
         "carClasses": {k: {"length": v[0], "width": v[1], "height": v[2]} for k, v in CAR_CLASSES.items()},
         "doors": [{"node": "plant_lot_entrance_door", "hinge": [-0.457, 0.0, -0.06], "width": 0.914, "closedYawDeg": 0.0, "openYawDeg": -95.0,
@@ -1808,14 +1830,14 @@ def main():
     poles = build_poles(m, root)
     build_fence_and_beyond(m, root)
     build_building_mass(m, root)
-    player, cars = place_cars(root)
+    player, cars, arrival = place_cars(root)
     build_car_shadows(decal, player, cars, root)
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
     print(f"[lot] total triangles {tris}, parked cars {len(cars)}")
     if os.environ.get("EPIPHANY_NO_EXPORT") != "1":
-        write_contract(player, cars, poles)
+        write_contract(player, cars, poles, arrival)
         gw.export_glb(OUT_GLB)
 
 

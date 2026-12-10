@@ -33,6 +33,10 @@ try {
     if (only && !only.split(",").includes(name)) continue;
     const placed = await page.evaluate((v) => (v.seat ? window.__EPIPHANY__.plant.sit() : window.__EPIPHANY__.plant.view(v.pos[0], v.pos[2], v.yaw, v.pitch || 0)), v);
     if (!placed) console.log("could not stand at", name);
+    // A view with "arrival": f waits until the night arrival has driven that fraction of its path.
+    if (v.arrival !== undefined) {
+      await page.waitForFunction((f) => { const a = window.__EPIPHANY__.plant.space && window.__EPIPHANY__.plant.space.arrival; return !a || a.s / a.total >= f; }, v.arrival, { timeout: 300000, polling: 100 });
+    }
     // Let TAA, shadows and auto exposure settle.
     await page.evaluate(() => new Promise((r) => { let n = 0; const f = () => (++n >= 40 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }));
     await page.screenshot({ path: `${outDir}/${space}_${tod}_${name}.png`, timeout: 120000 });
