@@ -8994,9 +8994,10 @@ window.EPI_BOOT = (function () {
     }
   }
 
-  // First-person hands, only with ?hands=1 (under review, not shown to players). Without the flag nothing loads.
+  // First-person hands, off unless localStorage.epiphany_dev_hands is "1" (under review). Without it nothing loads.
   let fpHands = null;
-  if (window.EPIPHANY_FP_HANDS && window.EPIPHANY_FP_HANDS.flagOn() && THREE.GLTFLoader) {
+  const FP_HANDS_ON = (function () { try { return localStorage.getItem("epiphany_dev_hands") === "1"; } catch (_) { return false; } })();
+  if (FP_HANDS_ON && window.EPIPHANY_FP_HANDS && THREE.GLTFLoader) {
     const loader = new THREE.GLTFLoader();
     if (THREE.DRACOLoader) {
       const draco = new THREE.DRACOLoader();
