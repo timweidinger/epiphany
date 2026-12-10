@@ -463,7 +463,7 @@
     const focusPos = new THREE.Vector3(), focusQuat = new THREE.Quaternion(), focusMatrix = new THREE.Matrix4();
     const BLEND_SEC = 0.4;
     let blend = 1, blendSec = BLEND_SEC, focused = false, focusKeepsLook = false;
-    let focusLookAround = 0, focusRangeYaw = 0, focusRangePitch = 0, focusYaw = 0, focusPitch = 0;
+    let focusKeepE = false, focusLookAround = 0, focusRangeYaw = 0, focusRangePitch = 0, focusYaw = 0, focusPitch = 0;
     // Phones and tablets have no pointer to lock: they drag to look from the start.
     let touchMode = doc.defaultView.matchMedia("(hover: none) and (pointer: coarse)").matches;
     let active = false, locked = false, lockPending = false, rawLook = true, skipMove = false;
@@ -592,7 +592,7 @@
 
     const KEY_MOVES = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r" };
     doc.defaultView.addEventListener("keydown", function (e) {
-      if (focused && focusLookAround > 0 && active && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyC" || e.code === "KeyE")) {
+      if (focused && focusLookAround > 0 && active && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyC" || (e.code === "KeyE" && !focusKeepE))) {
         e.preventDefault();
         exitFocus();
         return;
@@ -632,6 +632,7 @@
     // opts.lookAround (radians, or { yaw, pitch }) lets the player look around from the pose, up to that far from
     // look; a movement key, C, E or Esc then stands the player back up (kneeling under the car, leaning over the
     // engine bay). opts.blendSec sets how long the camera takes to ease in, and back out on exit (default 0.4 s).
+    // opts.keepE leaves E to the caller (hold E to turn a screw) instead of standing the player up.
     function enterFocus(pos, look, opts) {
       focusPos.copy(pos);
       focusQuat.setFromRotationMatrix(focusMatrix.lookAt(pos, look, camera.up));
@@ -641,6 +642,7 @@
       focusRangePitch = typeof around === "number" ? around : around.pitch || 0;
       focusLookAround = Math.max(focusRangeYaw, focusRangePitch);
       blendSec = opts && opts.blendSec > 0 ? opts.blendSec : BLEND_SEC;
+      focusKeepE = !!(opts && opts.keepE);
       focusKeepsLook = !!(opts && opts.keepLook) || focusLookAround > 0;
       if (focusLookAround > 0) {
         const dx = look.x - pos.x, dy = look.y - pos.y, dz = look.z - pos.z;
