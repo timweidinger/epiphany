@@ -22,7 +22,7 @@
     vise: [-1.05, 0.9, -2.235], jawFace: -2.17, jawOpen: 0.08, jawShut: 0.019, jawTop: 1.05,
     viseView: { pos: [-0.62, 1.42, -1.74], look: [-1.0, 1.02, -2.16] },
     saw: [-0.62, 1.82, -3.085],
-    rag: [-0.5, 0.903, -2.24] // in front of the dyno rig, between the vise and the lamp
+    rag: [-0.83, 0.903, -2.22] // folded on the clear patch between the vise and the dyno rig, in the vise view
   };
 
   window.EPIPHANY_ACT1.addStage(function (K) {
@@ -624,7 +624,7 @@
         K.valve.getWorldPosition(tmpV);
         const depth = 0.034 - sawK * 0.068;
         saw.position.set(tmpV.x + sawOff, tmpV.y - 0.001, tmpV.z + depth);
-        saw.quaternion.identity(); saw.rotateX(-0.08);
+        saw.quaternion.identity(); saw.rotateX(Math.PI / 2 - 0.12); // teeth into the seam (-z), frame toward the player, tipped up a little
       } };
       K.setDrag({
         axis: "x", stroke: true, pixels: 2600, holdSec: 1e9, holdDir: function () { return 0; },
@@ -639,7 +639,7 @@
           for (let i = 0; i < kerf.length; i++) kerf[i].m.visible = kerf[i].z > 1 - sawK * 2.05;
           if (sawK >= 1) {
             K.clearDrag(); busyTool = null; sawing = false;
-            K.setRest("saw", V(Q.rag).add(new THREE.Vector3(0.22, 0.005, 0.05)), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0.4)));
+            K.setRest("saw", V(Q.saw), new THREE.Quaternion());
             K.putDown();
             K.doStep("sawn");
           }
@@ -688,7 +688,7 @@
     [cutTop, bore].forEach(function (m) { m.visible = false; });
 
     let apartK = 0;
-    const rag = mesh(new THREE.PlaneGeometry(0.3, 0.26, 12, 12), K.storyMat(MATS.createShopRagMaterial(THREE, { widthM: 0.3, heightM: 0.26 })));
+    const rag = mesh(new THREE.PlaneGeometry(0.2, 0.16, 12, 12), K.storyMat(MATS.createShopRagMaterial(THREE, { widthM: 0.2, heightM: 0.16 })));
     // Soft folds 1 to 2 cm high, so it reads as cloth and not paper.
     (function () {
       const a = rag.geometry.attributes.position; const r = K.rnd(43);
@@ -743,7 +743,7 @@
     }
     inspectable("spring", spring, "Spring", { pos: [0.0, -0.02, -0.2], rot: [0.5, 0, 0.3], read: true }, "spring_seen", "p_rusted", [0.07, 0.004, -0.05, Math.PI / 2, 0]);
     inspectable("top_half", topHalf, "Valve half", { pos: [0.0, -0.01, -0.2], rot: [-1.25, 0.3, 0], read: true }, "bore_seen", "p_chewed", [-0.06, 0.035, 0.02, Math.PI, 0.3]);
-    inspectable("core", core, "Brass core", { pos: [0.0, -0.01, -0.17], rot: [0.35, 0, 0.25], read: true }, "core_seen", "p_huh", [0.02, 0.012, 0.06, 0, Math.PI / 2]);
+    inspectable("core", core, "Brass core", { pos: [0.0, -0.01, -0.17], rot: [0.35, 0, 0.25], read: true }, "core_seen", "p_huh", [0.02, 0.012, 0.04, 0, Math.PI / 2]);
 
     // ---------- Debug for proof scripts ----------
     Object.assign(K.debug, {
