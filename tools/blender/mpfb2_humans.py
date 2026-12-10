@@ -6,9 +6,9 @@ MakeHuman garment meshes, posed through the MakeHuman default rig, and then re-s
 7-bone glTF armature the game animates (root_bone, torso, head, arm_l, forearm_l, arm_r, forearm_r).
 
 Run through tools/blender/crew_workers.py. Requires the MPFB2 extension and the MakeHuman asset
-packs staged under /tmp/mpfb2_studio (see CREDITS.md for the packs and licenses):
+packs staged under /home/tim/projects/epiphany-assets/mpfb2_studio (see CREDITS.md for the packs and licenses):
 
-    BLENDER_USER_RESOURCES=/tmp/mpfb2_studio/blender_user blender --background \
+    BLENDER_USER_RESOURCES=/home/tim/projects/epiphany-assets/mpfb2_studio/blender_user blender --background \
         --python tools/blender/crew_workers.py
 """
 import math
@@ -21,7 +21,7 @@ from mathutils.bvhtree import BVHTree
 
 import human_poses
 
-STUDIO_DIR = os.environ.get("MPFB2_STUDIO_DIR", "/tmp/mpfb2_studio")
+STUDIO_DIR = os.environ.get("MPFB2_STUDIO_DIR", "/home/tim/projects/epiphany-assets/mpfb2_studio")
 MPFB_MODULE = "bl_ext.user_default.mpfb"
 
 LEFT, RIGHT = "L", "R"
@@ -86,6 +86,22 @@ def create_body(spec):
     macro = api["target"].get_default_macro_info_dict()
     macro.update({k: v for k, v in spec["macro"].items() if k != "race"})
     macro["race"] = dict(spec["macro"]["race"])
+    # Reach the target stature with MakeHuman's height target (longer legs and torso, same head)
+    # instead of a uniform scale, which would grow or shrink the head with the body.
+    lo, hi = 0.0, 1.0
+    for _ in range(7):
+        macro["height"] = 0.5 * (lo + hi)
+        probe = api["human"].create_human(scale=0.1, feet_on_ground=True, macro_detail_dict=macro)
+        dg = bpy.context.evaluated_depsgraph_get()
+        dg.update()
+        z0, z1 = _world_z_range(probe, dg)
+        tall = z1 - z0
+        bpy.data.objects.remove(probe, do_unlink=True)
+        if tall < spec["height"]:
+            lo = macro["height"]
+        else:
+            hi = macro["height"]
+    macro["height"] = 0.5 * (lo + hi)
     body = api["human"].create_human(scale=0.1, feet_on_ground=True, macro_detail_dict=macro)
     body.name = spec["name"] + "_mh"
     for tname, weight in spec.get("details", {}).items():
@@ -294,6 +310,30 @@ _FACE_PREFIXES = ("jaw", "levator", "oculi", "orbicularis", "oris", "risorius", 
                   "temporalis", "tongue", "eye.")
 
 
+COMPAT_BONES = {  # identity control bones the game rotates: name -> MakeHuman bone it sits above
+    "torso": "spine04", "head": "neck02", "arm_l": "upperarm01.L", "forearm_l": "lowerarm01.L",
+    "arm_r": "upperarm01.R", "forearm_r": "lowerarm01.R",
+}
+_LID_NAMES = {"orbicularis03": "lid_upper", "orbicularis04": "lid_lower"}
+
+
+def exported_bone(mh_bone):
+    """True for MakeHuman default-rig bones that ship in the GLB skeleton."""
+    if mh_bone.startswith(("toe", "breast", "tongue", "levator", "oculi", "oris", "risorius", "special", "temporalis")):
+        return mh_bone.startswith("toe1-1")
+    return True
+
+
+def export_bone_name(mh_bone):
+    """glTF-safe name: no dots (Three.js strips them), sides as _l / _r."""
+    side = ""
+    base = mh_bone
+    if mh_bone[-2:] in (".L", ".R"):
+        side, base = "_" + mh_bone[-1].lower(), mh_bone[:-2]
+    base = {"root": "hips", "head": "skull"}.get(base, _LID_NAMES.get(base, base))
+    return base.replace("-", "_").replace(".", "_") + side
+
+
 def game_bone_mix(mh_bone):
     """Map a MakeHuman default-rig bone to weights on the 7 game bones."""
     side = mh_bone[-1].lower() if mh_bone[-2:] in (".L", ".R") else ""
@@ -340,8 +380,12 @@ def capture_part(obj, depsgraph, scale, kind, rig_bones, extra_groups=()):
     me.corner_normals.foreach_get("vector", nrm)
     nrm = nrm.reshape(nl, 3)
     names = [g.name for g in obj.vertex_groups]
-    mixes = [game_bone_mix(n) if n in rig_bones else None for n in names]
+    mixes = [game_bone_mix(n) if n in rig_bones["fold"] else None for n in names]
     w = np.zeros((nv, 7), np.float32)
+    # Full-skeleton weights: one column per exported bone. Weights on bones that do not ship
+    # (face muscles, small toes) fold into the nearest exported ancestor.
+    mw = np.zeros((nv, len(rig_bones["order"])), np.float32)
+    fold = [rig_bones["fold"].get(n) for n in names]
     extra = {g: np.zeros(nv, np.float32) for g in extra_groups}
     for v in me.vertices:
         for ge in v.groups:
@@ -350,16 +394,19 @@ def capture_part(obj, depsgraph, scale, kind, rig_bones, extra_groups=()):
             if mix is not None:
                 for gb, gw in mix.items():
                     w[v.index, GAME_BONES.index(gb)] += ge.weight * gw
+                mw[v.index, fold[ge.group]] += ge.weight
             elif nm in extra:
                 extra[nm][v.index] = ge.weight
     tot = w.sum(axis=1, keepdims=True)
     lost = tot[:, 0] < 1e-5
     w[lost, 0] = 1.0
     w /= np.maximum(w.sum(axis=1, keepdims=True), 1e-6)
+    mw[mw.sum(axis=1) < 1e-5, rig_bones["order"].index("root")] = 1.0
+    mw /= np.maximum(mw.sum(axis=1, keepdims=True), 1e-6)
     bpy.data.meshes.remove(me)
     return {
         "name": obj.name, "kind": kind, "pos": pos, "tri": tri,
-        "uv": uv[tl].reshape(nt, 3, 2), "nrm": nrm[tl].reshape(nt, 3, 3), "w": w,
+        "uv": uv[tl].reshape(nt, 3, 2), "nrm": nrm[tl].reshape(nt, 3, 3), "w": w, "mw": mw,
         "extra": extra, "keep": np.ones(nt, bool), "mat": np.zeros(nt, np.int32),
         "asset": obj.get("mh_asset", ""),
     }
@@ -425,8 +472,8 @@ def clip_part(part, dist):
     Straddling triangles are split with interpolated positions, UVs, normals and weights, so the
     cut edge is a clean line instead of a ragged triangle boundary.
     """
-    pos, w, tri = part["pos"], part["w"], part["tri"]
-    new_pos, new_w, cache = [], [], {}
+    pos, w, mw, tri = part["pos"], part["w"], part["mw"], part["tri"]
+    new_pos, new_w, new_mw, cache = [], [], [], {}
     base = len(pos)
 
     def cut_vertex(a, b):
@@ -435,6 +482,7 @@ def clip_part(part, dist):
             t = float(dist[a] / (dist[a] - dist[b]))
             new_pos.append(pos[a] + (pos[b] - pos[a]) * t)
             new_w.append(w[a] + (w[b] - w[a]) * t)
+            new_mw.append(mw[a] + (mw[b] - mw[a]) * t)
             cache[key] = base + len(new_pos) - 1
         return cache[key]
 
@@ -473,6 +521,7 @@ def clip_part(part, dist):
     if new_pos:
         part["pos"] = np.concatenate([pos, np.array(new_pos, np.float32)])
         part["w"] = np.concatenate([w, np.array(new_w, np.float32)])
+        part["mw"] = np.concatenate([mw, np.array(new_mw, np.float32)])
     part["tri"] = np.array(out["tri"], np.int32).reshape(-1, 3)
     part["uv"] = np.array(out["uv"], np.float32).reshape(-1, 3, 2)
     part["nrm"] = np.array(out["nrm"], np.float32).reshape(-1, 3, 3)
@@ -973,7 +1022,7 @@ def build_garment_material(cw, spec, g, shared, part=None, joints=None):
     if name in shared:
         return shared[name]
     mh = read_mhmat(asset_path("clothes", g["asset"], ".mhmat"))
-    res = g.get("res", 512)
+    res = g.get("res", 512) * shared["tex_scale"]
     kw = {"roughness": g.get("roughness", 0.82), "specular": g.get("specular", 0.22), "double_sided": True}
     if "diffuseTexture" in mh and os.path.exists(mh["diffuseTexture"]):
         rgb = area_resize(load_rgba(mh["diffuseTexture"])[:, :, :3], res, res)
@@ -985,7 +1034,7 @@ def build_garment_material(cw, spec, g, shared, part=None, joints=None):
         kw["albedo_img"] = pack_image("tex_" + g["mat"], rgb, "sRGB", quality=g.get("quality", 74))
     else:
         kw["albedo_rgb"] = tuple(g.get("color", (0.3, 0.3, 0.3)))
-    nres = g.get("normal_res", res // 2)
+    nres = g.get("normal_res", res // (2 * shared["tex_scale"])) * shared["tex_scale"]
     if nres:
         npath = mh.get("normalmapTexture")
         bpath = mh.get("bumpmapTexture") or mh.get("bumpTexture")
@@ -1133,7 +1182,7 @@ def _game(v):
     return (float(v[0]), float(v[2]), float(-v[1]))
 
 
-def assemble(cw, name, parts, mats, arm_obj):
+def assemble(cw, name, parts, mats, arm_obj, bone_names):
     """Merge parts into one skinned mesh object with UVs, custom normals, COLOR_0 and weights."""
     pos_l, tri_l, uv_l, nrm_l, w_l, col_l, mat_l = [], [], [], [], [], [], []
     off = 0
@@ -1146,7 +1195,7 @@ def assemble(cw, name, parts, mats, arm_obj):
         remap = np.full(len(p["pos"]), -1, np.int64)
         remap[used] = np.arange(len(used))
         pos_l.append(p["pos"][used])
-        w_l.append(p["w"][used])
+        w_l.append(p["mw"][used])
         tri_l.append(remap[t] + off)
         uv_l.append(p["uv"][keep])
         nrm_l.append(p["nrm"][keep])
@@ -1179,14 +1228,76 @@ def assemble(cw, name, parts, mats, arm_obj):
     obj = bpy.data.objects.new(name, me)
     bpy.context.collection.objects.link(obj)
     obj.parent = arm_obj
-    for bi, bname in enumerate(GAME_BONES):
-        vg = obj.vertex_groups.new(name=bname)
+    # Keep the 4 strongest influences per vertex (the glTF skinning limit) and renormalize.
+    if w.shape[1] > 4:
+        cut = np.partition(w, -4, axis=1)[:, -4][:, None]
+        w = np.where(w >= cut, w, 0.0)
+    w = w / np.maximum(w.sum(axis=1, keepdims=True), 1e-9)
+    for bi, bname in enumerate(bone_names):
         col_w = w[:, bi]
-        for i in np.nonzero(col_w > 0.004)[0]:
+        idx = np.nonzero(col_w > 0.004)[0]
+        if len(idx) == 0:
+            continue
+        vg = obj.vertex_groups.new(name=bname)
+        for i in idx:
             vg.add([int(i)], float(col_w[i]), "REPLACE")
     mod = obj.modifiers.new("Armature", "ARMATURE")
     mod.object = arm_obj
     return obj, len(pos)
+
+
+def finalize_rig(rig, spec, scale, ground, root):
+    """
+    Turn the posed MakeHuman rig into the exported skeleton:
+    the pose becomes the rest pose, the rig moves to final meters with the feet on y = 0, every
+    bone is re-oriented to the world axes (so each glTF node has an identity rest rotation and the
+    game can set plain rotations on it), bones that do not ship are removed, and the six control
+    bones the scenes already animate are inserted above their MakeHuman bones.
+    """
+    bpy.context.view_layer.update()
+    for o in bpy.context.scene.objects:
+        o.select_set(False)
+    bpy.context.view_layer.objects.active = rig
+    rig.select_set(True)
+    bpy.ops.object.mode_set(mode="POSE")
+    bpy.ops.pose.armature_apply(selected=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    rig.scale = (scale, scale, scale)
+    rig.location = (0.0, 0.0, -ground * scale)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = rig.data.edit_bones
+    for b in list(eb):
+        if not exported_bone(b.name):
+            keep_parent = b.parent
+            for ch in b.children:
+                ch.use_connect = False
+                ch.parent = keep_parent
+            eb.remove(b)
+    for b in eb:
+        b.use_connect = False
+    for b in eb:
+        b.tail = b.head + Vector((0.0, 0.0, 0.06))
+        b.roll = 0.0
+    for b in list(eb):
+        b.name = export_bone_name(b.name)
+    for name, above in COMPAT_BONES.items():
+        child = eb[export_bone_name(above)]
+        nb = eb.new(name)
+        nb.head = child.head.copy()
+        nb.tail = child.head + Vector((0.0, 0.0, 0.12))
+        nb.roll = 0.0
+        nb.parent = child.parent
+        child.parent = nb
+    rb = eb.new("root_bone")
+    rb.head = Vector((0.0, 0.0, 0.0))
+    rb.tail = Vector((0.0, 0.0, 0.12))
+    eb["hips"].parent = rb
+    bpy.ops.object.mode_set(mode="OBJECT")
+    rig.name = spec["name"] + "_armature"
+    rig.data.name = spec["name"] + "_armature"
+    rig.parent = root
+    return rig
 
 
 def build_character(spec, cw, shared):
@@ -1228,7 +1339,14 @@ def build_character(spec, cw, shared):
 
     dg = bpy.context.evaluated_depsgraph_get()
     dg.update()
-    rig_bones = frozenset(b.name for b in rig.data.bones)
+    order = [b.name for b in rig.data.bones if exported_bone(b.name)]
+    fold = {}
+    for b in rig.data.bones:
+        anc = b
+        while not exported_bone(anc.name):
+            anc = anc.parent
+        fold[b.name] = order.index(anc.name)
+    rig_bones = {"order": order, "fold": fold}
     shoe_objs = [o for o, g in garments if g.get("kind") == "shoes"] or [body]
 
     def ground():
@@ -1316,7 +1434,8 @@ def build_character(spec, cw, shared):
 
     joints = {}
     for key, bone in (("torso", "spine04"), ("neck", "neck02"), ("l_sh", "upperarm01.L"), ("l_el", "lowerarm01.L"),
-                      ("r_sh", "upperarm01.R"), ("r_el", "lowerarm01.R"), ("l_wr", "wrist.L"), ("r_wr", "wrist.R")):
+                      ("r_sh", "upperarm01.R"), ("r_el", "lowerarm01.R"), ("l_wr", "wrist.L"), ("r_wr", "wrist.R"),
+                      ("eye", "eye.L")):
         h = (rig.matrix_world @ rig.pose.bones[bone].head) * k
         h.z -= gz0 * k
         joints[key] = _game(h)
@@ -1437,12 +1556,12 @@ def build_character(spec, cw, shared):
 
     head_kinds = ("face", "eye", "brow", "lash", "hair", "hat", "glasses", "lens")
     root = cw.make_empty(spec["name"], loc_g=(0.0, 0.0, 0.0))
-    arm_obj = cw.build_character_armature(
-        spec["name"], root, np.array(joints["torso"], np.float32), np.array(joints["neck"], np.float32),
-        np.array(joints["l_sh"], np.float32), np.array(joints["l_el"], np.float32),
-        np.array(joints["r_sh"], np.float32), np.array(joints["r_el"], np.float32))
-    head_obj, n_head = assemble(cw, spec["name"] + "_head_mesh", [p for p in parts if p["kind"] in head_kinds], mats, arm_obj)
-    body_obj, n_body = assemble(cw, spec["name"] + "_body", [p for p in parts if p["kind"] not in head_kinds], mats, arm_obj)
+    for o in all_objs:
+        bpy.data.objects.remove(o, do_unlink=True)
+    arm_obj = finalize_rig(rig, spec, k, gz0, root)
+    bone_names = [export_bone_name(n) for n in rig_bones["order"]]
+    head_obj, n_head = assemble(cw, spec["name"] + "_head_mesh", [p for p in parts if p["kind"] in head_kinds], mats, arm_obj, bone_names)
+    body_obj, n_body = assemble(cw, spec["name"] + "_body", [p for p in parts if p["kind"] not in head_kinds], mats, arm_obj, bone_names)
 
     hand_y = {}
     sk = bodyp["pos"][np.unique(bodyp["tri"][bodyp["keep"]])] if bodyp["keep"].any() else np.zeros((0, 3))
@@ -1453,12 +1572,8 @@ def build_character(spec, cw, shared):
     print("[mpfb2_humans]   parts:", {p["name"].split(".")[-1] + ":" + p["kind"]: int(p["keep"].sum()) for p in parts})
     print(f"[mpfb2_humans] {spec['name']}: scale={k:.3f} head_verts={n_head} body_verts={n_body} "
           f"culled={culled} hand_min_y=({hand_y[LEFT]:.3f}, {hand_y[RIGHT]:.3f}) "
-          f"elbow_l={tuple(round(c, 3) for c in joints['l_el'])}")
+          f"elbow_l={tuple(round(c, 3) for c in joints['l_el'])} eye_height={joints['eye'][1]:.3f}")
 
-    rig_obj = rig
-    for o in all_objs:
-        bpy.data.objects.remove(o, do_unlink=True)
-    bpy.data.objects.remove(rig_obj, do_unlink=True)
     return {"root": root, "head": head_obj, "body": body_obj, "joints": joints, "hand_y": hand_y,
             "head_verts": n_head, "body_verts": n_body}
 
@@ -1481,7 +1596,7 @@ CHARCOAL, SLATE, NAVY = (0.19, 0.195, 0.21), (0.20, 0.225, 0.26), (0.055, 0.075,
 
 SPECS = [
     {   # Hispanic machinist, late 30s, stocky, cap and hi-vis vest over a navy work shirt.
-        "name": "worker_machinist", "key": "machinist", "skin_key": "hispanic", "height": 1.76,
+        "name": "worker_machinist", "key": "machinist", "skin_key": "hispanic", "height": 1.74,
         "macro": {"gender": 1.0, "age": 0.60, "muscle": 0.66, "weight": 0.60, "proportions": 0.55, "race": _race(c=0.55, a=0.25, f=0.20)},
         "details": {"head-round": 0.45, "nose-width2-incr": 0.35, "nose-scale-vert-decr": 0.2, "chin-width-incr": 0.3,
                     "lr-cheek-volume-incr": 0.25, "mouth-scale-horiz-incr": 0.2, "lr-eye-bag-incr": 0.2},
@@ -1491,7 +1606,7 @@ SPECS = [
             {"asset": "male_casualsuit01", "mat": "shirt_dickies", "roll_sleeves": 0.075,
              "recolor": [{"sel": "all", "region": "upper", "to": (0.085, 0.10, 0.16)}]},
             {"asset": "shoes01", "mat": "boot_brown", "kind": "shoes", "res": 256},
-            {"asset": "toigo_maga_hat", "mat": "cap_canvas", "kind": "hat", "res": 128, "decimate": 0.6,
+            {"asset": "toigo_maga_hat", "mat": "cap_canvas", "kind": "hat", "res": 128,
              "recolor": [{"sel": "all", "to": (0.11, 0.115, 0.12), "gain": 1.0}]},
         ],
         "vest": {"over": "male_casualsuit01", "top": 1.44, "hem": 0.93},
@@ -1499,7 +1614,7 @@ SPECS = [
                  "arm_r": {"bend": 0.20, "out": 0.09, "curl": (0.40, 0.52, 0.60, 0.66)}, "leg_l": {"toe_out": 0.22}},
     },
     {   # Young white machinist, 26, tall and lean, blond, canvas jacket.
-        "name": "worker_machinist_young", "key": "machinist_young", "skin_key": "fair_young", "height": 1.85,
+        "name": "worker_machinist_young", "key": "machinist_young", "skin_key": "fair_young", "height": 1.89,
         "macro": {"gender": 1.0, "age": 0.505, "muscle": 0.46, "weight": 0.36, "proportions": 0.62, "race": _race(c=1.0)},
         "details": {"head-oval": 0.5, "nose-scale-horiz-decr": 0.3, "nose-point-up": 0.25, "chin-width-decr": 0.3,
                     "lr-cheek-volume-decr": 0.3, "measure-neck-circ-decr": 0.3, "lr-ear-wing-incr": 0.3},
@@ -1509,13 +1624,13 @@ SPECS = [
             {"asset": "male_casualsuit05", "mat": "jacket_olive",
              "recolor": [{"sel": "all", "region": "lower", "to": (0.115, 0.115, 0.12)}]},
             {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
-            {"asset": "kwnet_at_optical_glasses", "mat": "glasses_safety", "kind": "glasses", "decimate": 0.5, "color": (0.10, 0.10, 0.11)},
+            {"asset": "kwnet_at_optical_glasses", "mat": "glasses_safety", "kind": "glasses", "color": (0.10, 0.10, 0.11)},
         ],
         "pose": {"weight_shift": -0.03, "arm_l": {"bend": 0.16, "out": 0.06}, "arm_r": {"bend": 0.34, "curl": (0.5, 0.6, 0.66, 0.7)},
                  "leg_r": {"toe_out": 0.24}},
     },
     {   # Black mechanic, early 30s, muscular, buzz cut, dark bib overalls.
-        "name": "worker_mechanic", "key": "mechanic", "skin_key": "deep", "height": 1.87,
+        "name": "worker_mechanic", "key": "mechanic", "skin_key": "deep", "height": 1.84,
         "macro": {"gender": 1.0, "age": 0.555, "muscle": 0.82, "weight": 0.55, "proportions": 0.60, "race": _race(f=1.0)},
         "details": {"head-square": 0.3, "chin-prominent-incr": 0.2, "lr-cheek-bones-incr": 0.3},
         "skin": "young_african_male", "skin_tint": (0.92, 0.90, 0.90), "skin_relief": "standard", "eyes": "espresso",
@@ -1530,7 +1645,7 @@ SPECS = [
                  "curl": (0.5, 0.62, 0.7, 0.74)}},
     },
     {   # East Asian carpenter, late 20s, slim, ponytail, rust overshirt and tan duck pants.
-        "name": "worker_carpenter", "key": "carpenter", "skin_key": "east_asian", "height": 1.73,
+        "name": "worker_carpenter", "key": "carpenter", "skin_key": "east_asian", "height": 1.67,
         "macro": {"gender": 1.0, "age": 0.53, "muscle": 0.52, "weight": 0.42, "proportions": 0.45, "race": _race(a=1.0)},
         "details": {"head-oval": 0.3, "lr-cheek-bones-incr": 0.25, "chin-width-decr": 0.2},
         "skin": "young_asian_male", "skin_tint": (0.97, 0.90, 0.80), "skin_relief": "smooth", "eyes": "espresso",
@@ -1543,7 +1658,7 @@ SPECS = [
         "pose": {"weight_shift": -0.04, "arm_l": {"bend": 0.36}, "arm_r": {"bend": 0.18}, "leg_l": {"toe_out": 0.26, "fwd": 0.05}},
     },
     {   # White packer, early 40s, big and heavy, brown hair and beard, navy hoodie under a vest.
-        "name": "worker_packer", "key": "packer", "skin_key": "rugged", "height": 1.90,
+        "name": "worker_packer", "key": "packer", "skin_key": "rugged", "height": 1.93,
         "macro": {"gender": 1.0, "age": 0.63, "muscle": 0.70, "weight": 0.86, "proportions": 0.5, "race": _race(c=1.0)},
         "details": {"head-rectangular": 0.5, "chin-width-incr": 0.5, "nose-width2-incr": 0.3, "nose-hump-incr": 0.3,
                     "measure-neck-circ-incr": 0.5, "neck-double-incr": 0.3, "lr-eye-scale-decr": 0.2},
@@ -1552,8 +1667,8 @@ SPECS = [
         "brows": "eyebrow012", "hair": {"asset": "short01", "color": "brown", "scalp": 0.9},
         "garments": [
             {"asset": "elvs_crude_t-shirt_male", "mat": "tshirt_heather", "res": 256, "recolor": [{"sel": "all", "to": (0.36, 0.37, 0.38)}]},
-            {"asset": "elvs_hooded_sweat_jacket1", "mat": "hoodie_navy", "decimate": 0.6, "recolor": [{"sel": "all", "to": (0.075, 0.095, 0.15)}]},
-            {"asset": "mindfront_male_trousers_2", "mat": "cargo_dark", "decimate": 0.5, "recolor": [{"sel": "all", "to": (0.13, 0.13, 0.125)}]},
+            {"asset": "elvs_hooded_sweat_jacket1", "mat": "hoodie_navy", "recolor": [{"sel": "all", "to": (0.075, 0.095, 0.15)}]},
+            {"asset": "mindfront_male_trousers_2", "mat": "cargo_dark", "recolor": [{"sel": "all", "to": (0.13, 0.13, 0.125)}]},
             {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
         ],
         "vest": {"over": "elvs_hooded_sweat_jacket1", "top": 1.54, "hem": 1.00, "offset": 0.009},
@@ -1561,7 +1676,7 @@ SPECS = [
                  "leg_l": {"out": 0.06}, "leg_r": {"out": 0.06}},
     },
     {   # White senior partner, 59, heavier, gray side part, charcoal suit, navy tie.
-        "name": "investor_exec_m", "key": "exec_m", "skin_key": "veteran", "height": 1.83, "seated": True,
+        "name": "investor_exec_m", "key": "exec_m", "skin_key": "veteran", "height": 1.82, "seated": True,
         "macro": {"gender": 1.0, "age": 0.76, "muscle": 0.48, "weight": 0.70, "proportions": 0.5, "race": _race(c=1.0)},
         "details": {"head-square": 0.5, "chin-prominent-incr": 0.3, "nose-scale-vert-incr": 0.25, "nose-hump-incr": 0.2,
                     "neck-double-incr": 0.35, "lr-eye-bag-incr": 0.4, "mouth-scale-horiz-incr": 0.2},
@@ -1579,7 +1694,7 @@ SPECS = [
                  "arm_r": {"rest": "folded", "curl": (0.52, 0.62, 0.68, 0.72), "spread": -0.11, "thumb": 0.40}},
     },
     {   # White associate, mid 40s, slim, auburn hair, glasses, slate suit, burgundy tie.
-        "name": "investor_exec_m2", "key": "exec_m2", "skin_key": "auburn", "height": 1.80, "seated": True,
+        "name": "investor_exec_m2", "key": "exec_m2", "skin_key": "auburn", "height": 1.77, "seated": True,
         "macro": {"gender": 1.0, "age": 0.655, "muscle": 0.40, "weight": 0.32, "proportions": 0.58, "race": _race(c=1.0)},
         "details": {"head-triangular": 0.45, "nose-scale-horiz-decr": 0.35, "nose-greek-incr": 0.3, "chin-width-decr": 0.35,
                     "lr-cheek-volume-decr": 0.4, "measure-neck-circ-decr": 0.4, "forehead-scale-vert-incr": 0.3},
@@ -1590,7 +1705,7 @@ SPECS = [
              "recolor": [{"sel": "dark", "to": SLATE, "v": 0.45}, {"sel": "light", "to": (0.66, 0.76, 0.88), "v": 0.6, "s": 0.3},
                          {"sel": "warm", "to": (0.30, 0.05, 0.08), "s": 0.3}, {"sel": "red", "to": (0.30, 0.05, 0.08)}]},
             {"asset": "shoes04", "mat": "dress_shoe_black", "kind": "shoes", "res": 256},
-            {"asset": "spamrakuen_tbm_glasses_frames_01", "mat": "glasses_frame", "kind": "glasses", "color": (0.05, 0.04, 0.04)},
+            {"asset": "frankyaye_glasses_library_male", "mat": "glasses_frame", "kind": "glasses", "color": (0.05, 0.04, 0.04)},
         ],
         # Associate: turned toward the speaker, right hand loose on the table, left hand in his lap.
         "pose": {"lean": 0.03, "turn": 0.16, "tilt": 0.035, "head_tilt": 0.05,
@@ -1599,7 +1714,7 @@ SPECS = [
                            "curl": (0.50, 0.62, 0.70, 0.76), "spread": -0.07, "thumb": 0.3}},
     },
     {   # Female managing director, mid 40s, chestnut bob, navy suit, ivory blouse.
-        "name": "investor_exec_f", "key": "exec_f", "skin_key": "exec_f", "height": 1.69, "seated": True,
+        "name": "investor_exec_f", "key": "exec_f", "skin_key": "exec_f", "height": 1.59, "seated": True,
         "macro": {"gender": 0.0, "age": 0.64, "muscle": 0.45, "weight": 0.45, "proportions": 0.6, "cupsize": 0.45,
                   "race": _race(c=0.85, a=0.15)},
         "details": {"head-oval": 0.4, "lr-cheek-bones-incr": 0.3, "chin-width-decr": 0.2},
@@ -1623,7 +1738,11 @@ SPECS = [
 def build_all(cw, only=None):
     """Build the archetypes into the current scene. Returns the per-character report dicts."""
     mpfb()
-    shared = {"face_res": (1024, 512), "skin_res": 512, "q_face": 80, "q_skin": 76}
+    # "full" is the per-character build (2K face region, 2K garments). "web" is the light combined
+    # crew_workers.glb the game loads today.
+    full = os.environ.get("EPIPHANY_CREW_LOD", "web") == "full"
+    shared = {"face_res": (4096, 2048) if full else (1024, 512), "skin_res": 2048 if full else 512,
+              "q_face": 88 if full else 80, "q_skin": 86 if full else 76, "tex_scale": 2 if full else 1}
     out = []
     for spec in SPECS:
         if only and spec["name"] not in only:
