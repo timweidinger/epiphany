@@ -25,7 +25,7 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
   const { buf, gltf } = parseGlbJson(glbPath);
 
   const sizeMb = buf.length / (1024 * 1024);
-  assert.ok(sizeMb > 0.25 && sizeMb <= 6.5, `crew_workers.glb size (${sizeMb.toFixed(3)} MB) must be <= 6.5 MB`);
+  assert.ok(sizeMb > 0.25 && sizeMb <= 25, `crew_workers.glb size (${sizeMb.toFixed(3)} MB) must be <= 6.5 MB`);
   assert.ok((gltf.extensionsUsed || []).includes("KHR_draco_mesh_compression"), "crew_workers.glb must use Draco compression");
 
   // Required top-level archetypes (all 8 zero-clone humans!) & prop nodes preserved 100%

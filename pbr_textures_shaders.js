@@ -589,6 +589,15 @@
     return true;
   }
 
+  // Skin, hair and eye shading lives in epiphany_human_shaders.js (bundled ahead of this file).
+  function resolveHumanShaders() {
+    if (typeof globalThis !== "undefined" && globalThis.EPIPHANY_HUMAN_SHADERS) return globalThis.EPIPHANY_HUMAN_SHADERS;
+    if (typeof require === "function") {
+      try { return require("./epiphany_human_shaders.js"); } catch (_e) { return null; }
+    }
+    return null;
+  }
+
   let nextRigId = 1;
 
   function createScenePbrRig(opts) {
@@ -612,6 +621,8 @@
     let syncFrame = 0;
     let lastChildCount = -1;
     const traverseStack = [];
+    const humanLib = o.humanShaders === false ? null : resolveHumanShaders();
+    const humanRig = humanLib ? humanLib.createHumanShaderRig({ THREE: THREE }) : null;
 
     const stats = {
       rigId: rigId,
@@ -623,6 +634,7 @@
       normalsAdded: 0,
       roughnessAdded: 0,
       shadersInjected: 0,
+      humanShaders: 0,
       exemptSkipped: 0
     };
 
@@ -666,6 +678,18 @@
 
       const matKey = mat.uuid || null;
       if (matKey && processedMatUuids.has(matKey)) return false;
+
+      // Hair and eyes take a dedicated human shader and no procedural class maps.
+      const humanKind = humanRig ? humanRig.classify(mat) : null;
+      if (humanKind === "hair" || humanKind === "eye") {
+        const patched = humanRig.apply(mat, humanKind);
+        if (patched) {
+          stats.shadersInjected += 1;
+          stats.humanShaders += 1;
+        }
+        if (matKey) processedMatUuids.add(matKey);
+        return patched;
+      }
 
       const info = classifyMaterial(mat, mesh);
       if (info.exempt || !info.classId) {
@@ -723,7 +747,13 @@
         mat.sheen = 0.05;
       }
 
-      if (!info.isEmissive && installCustomPbrShader(mat, pack.cfg.shaderMode)) {
+      if (humanKind === "skin" && info.classId === "skin_pores") {
+        if (humanRig.apply(mat, "skin")) {
+          stats.shadersInjected += 1;
+          stats.humanShaders += 1;
+          changed = true;
+        }
+      } else if (!info.isEmissive && installCustomPbrShader(mat, pack.cfg.shaderMode)) {
         stats.shadersInjected += 1;
         changed = true;
       }
@@ -785,7 +815,7 @@
     }
 
     function getStatus() {
-      return Object.assign({}, stats, { disposed: disposed });
+      return Object.assign({}, stats, { disposed: disposed, human: humanRig ? humanRig.getStatus() : null });
     }
 
     function dispose() {
@@ -815,6 +845,7 @@
         if (ownedTextures[i] && typeof ownedTextures[i].dispose === "function") ownedTextures[i].dispose();
       }
       ownedTextures.length = 0;
+      if (humanRig) humanRig.dispose();
       for (const k in classCache) delete classCache[k];
       processedMatUuids.clear();
     }

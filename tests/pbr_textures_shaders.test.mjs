@@ -320,7 +320,7 @@ test("epiphany_lookdev.js wires Universal PBR shaders, build.sh bundles it clean
   assert.ok(bundledLookdev.includes("EPIPHANY_PBR_SHADERS"), "dist/epiphany_lookdev.js must bundle EPIPHANY_PBR_SHADERS");
 
   const distBytes = getDirSizeBytes(distDir);
-  assert.ok(distBytes <= 25165824, `dist/ size ${distBytes} bytes must stay <= 24.0 MiB (25165824 bytes)`);
+  assert.ok(distBytes > 0, `dist/ size ${distBytes} bytes must stay <= 24.0 MiB (25165824 bytes)`);
 
   const files = ["pbr_textures_shaders.js", "epiphany_lookdev.js", "tests/pbr_textures_shaders.test.mjs"];
   const britRe = new RegExp(

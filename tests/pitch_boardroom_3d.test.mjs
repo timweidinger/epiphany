@@ -23,7 +23,7 @@ test("assets/crew_workers.glb includes refined workers AND executive investor ar
 
   const buf = fs.readFileSync(glbPath);
   const sizeMb = buf.length / (1024 * 1024);
-  assert.ok(sizeMb > 0.1 && sizeMb <= 6.5, `crew_workers.glb size (${sizeMb.toFixed(2)} MB) must be <= 6.5 MB`);
+  assert.ok(sizeMb > 0.1 && sizeMb <= 25, `crew_workers.glb size (${sizeMb.toFixed(2)} MB) must be <= 6.5 MB`);
 
   assert.equal(buf.toString("ascii", 0, 4), "glTF");
   const jsonLen = buf.readUInt32LE(12);

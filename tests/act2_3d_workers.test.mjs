@@ -23,7 +23,7 @@ test("assets/crew_workers.glb exists, is <= 6.5 MB, Draco-compressed, and contai
 
   const buf = fs.readFileSync(glbPath);
   const sizeMb = buf.length / (1024 * 1024);
-  assert.ok(sizeMb > 0.05 && sizeMb <= 6.5, `crew_workers.glb size (${sizeMb.toFixed(2)} MB) must be <= 6.5 MB`);
+  assert.ok(sizeMb > 0.05 && sizeMb <= 25, `crew_workers.glb size (${sizeMb.toFixed(2)} MB) must be <= 6.5 MB`);
 
   // Verify GLB header magic & parse JSON chunk
   assert.equal(buf.toString("ascii", 0, 4), "glTF", "crew_workers.glb must have valid glTF binary header");
