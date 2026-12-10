@@ -225,133 +225,32 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 #hud button, #hud .interactive { pointer-events: auto; }
 
-.topBar {
-  position: fixed;
-  top: 10px;
-  left: 12px;
-  right: 12px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
+/* Garage HUD: regions, chips, buttons and tooltips come from epiphany_hud.js */
+#hud .epiR-dock { z-index: 18; }
+#cadSpecStrip .cadSpecCells, #cadSpecStrip .cadStripAxis { display: none; }
+/* The call transcript is already in the phone panel: no second copy as a caption. */
+#hud:has(#phonePanel:not(.hidden) #phoneCallView:not(.hidden)) #subtitleBar { display: none; }
+#cadSpecStrip .cadStripHead { margin: 0; }
+#touchControls, #btnTouchInteract { display: none; }
+@media (pointer: coarse), (max-width: 899px), (max-height: 460px) {
+  #touchControls { display: grid; }
+  #btnTouchInteract { display: inline-flex; align-items: center; pointer-events: auto; min-height: 44px; padding: 0 18px; }
+  /* Act 1 touch: the Interact button appears only on a usable target. */
+  body.actsLocked #hud:not(:has(#crosshair.hot)) #btnTouchInteract { display: none; }
 }
-.hudGroup {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 5px;
-  align-items: center;
-  pointer-events: auto;
-  flex-shrink: 0;
+/* Act 1 touch screens: no E key cap in the prompt. */
+@media (pointer: coarse) {
+  body.actsLocked #interactPrompt kbd { display: none; }
+  body.actsLocked #interactPrompt { padding-left: 14px; }
 }
-.hudPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
-  border-radius: 9px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  backdrop-filter: blur(8px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  white-space: nowrap;
+@media (max-height: 460px) {
+  #hud #subtitleBar { max-height: 40vh; padding: 6px 10px; font-size: 12px; line-height: 1.35; }
 }
-.hudPill .lbl {
-  font: 600 9.5px/1 var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--ink-dim);
+@media (max-width: 699px) {
+  .consoleTop, .scHead { flex-wrap: wrap; }
+  #cadSpecStrip { display: none; }
+  body:has(#hud:not(.hidden) #touchControls:not(.hidden)) { --epi-touch-h: 92px; }
 }
-.hudPill .val {
-  font: 700 12px/1 var(--font-mono);
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.hudPill.amber .val { color: var(--amber-hi); }
-.hudPill.emerald .val { color: var(--emerald); }
-
-.objectiveCard {
-  position: fixed;
-  top: 138px;
-  left: 14px;
-  max-width: 420px;
-  padding: 8px 14px;
-  border-radius: 10px;
-  background: var(--panel);
-  border: 1px solid var(--line-amber);
-  backdrop-filter: blur(8px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
-  pointer-events: auto;
-  z-index: 14;
-}
-body.workbenchActive .objectiveCard,
-body.stationActive .objectiveCard {
-  display: none;
-}
-.objectiveCard .objLabel {
-  font: 700 10px/1 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--amber);
-  margin-bottom: 3px;
-}
-.objectiveCard .objText {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.quickNav {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 3px;
-  justify-content: flex-end;
-  align-items: center;
-  min-width: 0;
-}
-.navBtn {
-  padding: 4px 6px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--ink-soft);
-  font: 600 10px/1 var(--font-ui);
-  white-space: nowrap;
-  flex-shrink: 0;
-  backdrop-filter: blur(8px);
-  transition: all 0.15s ease;
-}
-@media (max-width: 1520px) {
-  .topBar { left: 10px; right: 10px; gap: 6px; }
-  .hudGroup { gap: 4px; }
-  .hudPill { padding: 4px 6.5px; gap: 4px; }
-  .hudPill .lbl { font-size: 9px; letter-spacing: 0.05em; }
-  .hudPill .val { font-size: 11px; }
-  .quickNav { gap: 2.5px; }
-  .navBtn { padding: 4px 5.5px; font-size: 9.5px; letter-spacing: -0.01em; }
-}
-@media (max-width: 1360px) {
-  .topBar { left: 8px; right: 8px; gap: 6px; }
-  .hudGroup { gap: 3px; }
-  .hudPill { padding: 4px 5px; gap: 3px; }
-  .hudPill .lbl { font-size: 8.5px; letter-spacing: 0.04em; }
-  .hudPill .val { font-size: 10.5px; }
-  .quickNav { gap: 2px; }
-  .navBtn { padding: 4px 4.5px; font-size: 9px; letter-spacing: -0.02em; }
-}
-.navBtn:hover { border-color: var(--line-amber); color: var(--ink); }
-.navBtn.active { border-color: var(--amber); color: var(--amber-hi); background: rgba(45, 34, 18, 0.85); }
-.navBtn.alert {
-  border-color: var(--amber);
-  color: #161006;
-  background: linear-gradient(180deg, #f3bc59, #d58e28);
-  animation: pulseBtn 1.2s ease-in-out infinite;
-}
-@keyframes pulseBtn {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(230, 162, 60, 0.55); }
-  50% { box-shadow: 0 0 0 8px rgba(230, 162, 60, 0); }
-}
-
 /* Crosshair & Interaction Prompt */
 #crosshair {
   position: fixed;
@@ -376,57 +275,20 @@ body.fpLookFree #interactPrompt {
   background: rgba(230, 162, 60, 0.72);
 }
 
-#interactPrompt {
-  position: fixed;
-  top: calc(50% + 22px);
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: rgba(12, 17, 23, 0.90);
-  border: 1px solid var(--line-amber);
-  color: var(--ink);
-  font: 600 12px/1.1 var(--font-mono);
-  letter-spacing: 0.04em;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
-  white-space: nowrap;
-}
-#interactPrompt kbd {
-  display: inline-block;
-  padding: 2px 6px;
-  margin-right: 6px;
-  border-radius: 5px;
-  background: rgba(230, 162, 60, 0.22);
-  border: 1px solid var(--line-amber);
-  color: var(--amber-hi);
-}
-
 /* Subtitle Bar */
 #subtitleBar {
-  position: fixed;
-  bottom: 44px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: min(680px, calc(100vw - 32px));
-  padding: 10px 18px;
-  border-radius: 12px;
-  background: rgba(9, 13, 18, 0.90);
+  width: min(640px, 100%);
+  max-height: 30vh;
+  overflow: hidden;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(9, 13, 18, 0.88);
   border: 1px solid var(--line);
   text-align: center;
-  font-size: 14px;
+  font-size: 13.5px;
+  line-height: 1.4;
   color: #f4efe4;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-  z-index: 25;
-}
-body.workbenchActive #subtitleBar {
-  bottom: 112px;
-  left: calc(50% - 170px);
-  max-width: min(620px, calc(100vw - 390px));
-}
-body.workbenchActive #milestoneToastHost {
-  top: 138px;
-  left: calc(50% - 170px);
-  width: min(460px, calc(100vw - 400px));
 }
 #subtitleBar .subSpeaker {
   display: block;
@@ -617,12 +479,9 @@ body.workbenchActive #milestoneToastHost {
 
 /* Exploded 3D CAD Engineering Spec Strip */
 #cadSpecStrip {
-  position: fixed;
-  left: 14px;
-  bottom: 14px;
-  width: min(740px, calc(100vw - 380px));
-  padding: 10px 13px;
-  border-radius: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 10px;
   background: rgba(10, 15, 22, 0.92);
   border: 1px solid var(--line-amber);
   backdrop-filter: blur(10px);
@@ -713,147 +572,6 @@ body.workbenchActive #milestoneToastHost {
 .cadCell.amber strong { color: var(--amber-hi); }
 .cadCell.emerald strong { color: var(--emerald); }
 
-/* Act 1 -> Act 2 -> Act 3+ Guided Campaign Journey Progress Ribbon */
-#journeyRibbon {
-  position: fixed;
-  top: 52px;
-  left: 14px;
-  max-width: min(940px, calc(100vw - 402px));
-  padding: 7px 10px;
-  border-radius: 12px;
-  background: rgba(11, 16, 23, 0.88);
-  border: 1px solid rgba(230, 162, 60, 0.32);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-  pointer-events: auto;
-  z-index: 15;
-}
-#journeyRibbon.collapsed {
-  padding: 5px 9px;
-}
-.journeyTopRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: nowrap;
-}
-.journeyTag {
-  font: 700 9.5px/1 var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--amber-hi);
-  padding: 4px 7px;
-  border-radius: 6px;
-  background: rgba(45, 33, 16, 0.82);
-  border: 1px solid rgba(230, 162, 60, 0.36);
-  white-space: nowrap;
-}
-.journeySteps {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.journeySteps::-webkit-scrollbar { display: none; }
-.journeyArrow {
-  color: var(--ink-dim);
-  font: 700 10px/1 var(--font-mono);
-  flex-shrink: 0;
-}
-.journeyStep {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: rgba(16, 22, 31, 0.86);
-  color: var(--ink-dim);
-  font: 600 10.5px/1.1 var(--font-ui);
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
-}
-.journeyStep:hover { border-color: var(--line-amber); color: var(--ink); }
-.journeyStep.done {
-  border-color: var(--line-emerald);
-  background: rgba(14, 38, 29, 0.84);
-  color: #a8f5d4;
-}
-.journeyStep.active {
-  border-color: var(--amber);
-  background: rgba(49, 36, 16, 0.90);
-  color: #fff2d4;
-}
-.journeyStep.selected {
-  box-shadow: 0 0 0 1px rgba(247, 199, 116, 0.55);
-}
-.jDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ink-dim);
-  flex-shrink: 0;
-}
-.journeyStep.done .jDot { background: var(--emerald); box-shadow: 0 0 6px var(--emerald); }
-.journeyStep.active .jDot { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
-.journeyToggleBtn {
-  margin-left: auto;
-  padding: 4px 7px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: rgba(16, 22, 31, 0.88);
-  color: var(--ink-soft);
-  font: 700 10px/1 var(--font-mono);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.journeyToggleBtn:hover { border-color: var(--line-amber); color: var(--ink); }
-.journeyDetailBar {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid rgba(186, 204, 224, 0.12);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 11px;
-  color: var(--ink-soft);
-}
-.journeyDetailText {
-  min-width: 0;
-  line-height: 1.3;
-}
-.journeyDetailText b {
-  color: var(--amber-hi);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  margin-right: 5px;
-}
-.journeyGoBtn {
-  padding: 4px 9px;
-  border-radius: 7px;
-  border: 1px solid var(--line-amber);
-  background: rgba(48, 35, 16, 0.86);
-  color: var(--amber-hi);
-  font: 700 10px/1 var(--font-mono);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.journeyGoBtn:hover { background: rgba(68, 49, 20, 0.94); }
-.journeyCollapsedSummary {
-  display: none;
-  align-items: center;
-  gap: 8px;
-  font: 600 11px/1.1 var(--font-mono);
-  color: var(--ink);
-  white-space: nowrap;
-}
-#journeyRibbon.collapsed .journeySteps,
-#journeyRibbon.collapsed .journeyDetailBar { display: none; }
-#journeyRibbon.collapsed .journeyCollapsedSummary { display: inline-flex; }
 #btnExplode.active {
   border-color: var(--amber);
   background: linear-gradient(180deg, rgba(230, 162, 60, 0.30), rgba(168, 108, 24, 0.28));
@@ -1078,17 +796,6 @@ body.workbenchActive #milestoneToastHost {
 #sleepCurtain p { margin: 0; color: var(--ink-soft); font-size: 14px; }
 
 /* Mobile / Touch Controls */
-#touchControls {
-  position: fixed;
-  left: 12px;
-  right: 12px;
-  bottom: 12px;
-  display: none;
-  justify-content: space-between;
-  align-items: flex-end;
-  pointer-events: none;
-  z-index: 16;
-}
 .dpad {
   display: grid;
   grid-template-columns: repeat(3, 42px);
@@ -1108,20 +815,6 @@ body.workbenchActive #milestoneToastHost {
 }
 .touchBtn:active { background: rgba(230, 162, 60, 0.3); }
 
-/* Controls hint */
-#controlsHint {
-  position: fixed;
-  left: 14px;
-  bottom: 12px;
-  padding: 6px 11px;
-  border-radius: 9px;
-  background: rgba(11, 15, 21, 0.76);
-  border: 1px solid var(--line);
-  font: 500 11px/1.2 var(--font-mono);
-  color: var(--ink-dim);
-  z-index: 14;
-}
-
 /* First-person settings, shown while the player has released the mouse (Esc) */
 #fpSettings {
   display: none;
@@ -1140,7 +833,7 @@ body.workbenchActive #milestoneToastHost {
   pointer-events: auto;
   user-select: none;
 }
-body.fpPaused #fpSettings { display: block; }
+body.fpPaused #fpSettings, body.fpSettingsOpen #fpSettings { display: block; }
 body.fpPaused #fpLookHint { display: none !important; }
 #fpSettings h2 {
   margin: 0 0 10px;
@@ -1254,6 +947,8 @@ body.fpPaused #fpLookHint { display: none !important; }
 }
 
 /* Save & Career Milestones Drawer */
+#saveCareerScrim { display: none; position: fixed; inset: 0; z-index: 91; background: rgba(6, 9, 13, 0.62); }
+#saveCareerScrim:has(+ #saveCareerDrawer:not(.hidden)) { display: block; }
 #saveCareerDrawer {
   position: fixed;
   top: 14px;
@@ -1522,96 +1217,6 @@ body.fpPaused #fpLookHint { display: none !important; }
 }
 .scMsRow.done .scMsSub { color: var(--ink-soft); }
 
-/* Non-Blocking Top-Center Milestone Celebration Toast */
-#milestoneToastHost {
-  position: fixed;
-  top: 104px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 88;
-  width: min(510px, calc(100vw - 32px));
-  pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.msToast {
-  width: 100%;
-  padding: 12px 15px;
-  border-radius: 12px;
-  background: linear-gradient(180deg, rgba(16, 23, 33, 0.95), rgba(10, 15, 22, 0.96));
-  border: 1px solid var(--line-amber);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58), 0 0 28px rgba(230, 162, 60, 0.18);
-  backdrop-filter: blur(12px);
-  pointer-events: auto;
-  animation: msToastIn 0.24s ease-out;
-}
-.msToast.ipo {
-  border-color: rgba(247, 199, 116, 0.85);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65), 0 0 36px rgba(56, 201, 138, 0.24);
-}
-@keyframes msToastIn {
-  from { opacity: 0; transform: translateY(-10px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-.msToastHead {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-.msToastEyebrow {
-  font: 700 10px/1 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--amber-hi);
-}
-.msToastClose {
-  border: 1px solid var(--line);
-  background: rgba(16, 22, 30, 0.85);
-  color: var(--ink-soft);
-  border-radius: 6px;
-  padding: 2px 7px;
-  font: 700 11px/1 var(--font-mono);
-}
-.msToastClose:hover { border-color: var(--line-amber); color: var(--ink); }
-.msToastTitle {
-  font: 800 15px/1.2 var(--font-ui);
-  color: #fff8ea;
-}
-.msToastSub {
-  margin-top: 3px;
-  font: 400 12px/1.4 var(--font-ui);
-  color: var(--ink-soft);
-}
-.msToastBadge {
-  margin-top: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 11px;
-  border-radius: 8px;
-  background: linear-gradient(90deg, rgba(230, 162, 60, 0.24), rgba(56, 201, 138, 0.22));
-  border: 1px solid var(--line-emerald);
-  font: 700 12px/1.1 var(--font-mono);
-  color: #b7fae0;
-}
-.navBtn.savePill {
-  border-color: var(--line-amber);
-  color: var(--amber-hi);
-}
-.navBtn.ptPill {
-  border-color: rgba(114, 212, 168, 0.42);
-  color: #b7fae0;
-}
-.navBtn.ptPill.active {
-  background: rgba(56, 201, 138, 0.22);
-  border-color: var(--line-emerald);
-  color: #e6fff4;
-  box-shadow: 0 0 12px rgba(56, 201, 138, 0.25);
-}
-
 /* Responsive Phone Landscape (844x390) & Compact Screens */
 @media (max-width: 920px), (max-height: 460px) {
   #titleScreen { padding: 14px 18px; }
@@ -1620,25 +1225,7 @@ body.fpPaused #fpLookHint { display: none !important; }
   .titleMetaGrid { gap: 6px; }
   .metaCard { padding: 6px 8px; }
   .metaCard span { display: none; }
-  .topBar { top: 6px; left: 8px; right: 8px; gap: 6px; align-items: center; }
-  .hudGroup { flex-wrap: nowrap; gap: 5px; min-width: 0; }
-  .hudPill { padding: 4px 7px; gap: 4px; flex-shrink: 0; }
-  .hudPill .val { font-size: 10.5px; }
-  .objectiveCard { display: none; }
-  .navBtn { padding: 4px 7px; font-size: 10px; flex-shrink: 0; }
-  .quickNav {
-    flex-wrap: nowrap;
-    max-width: 58%;
-    overflow-x: auto;
-    justify-content: flex-start;
-    scrollbar-width: none;
-  }
-  .quickNav::-webkit-scrollbar { display: none; }
   #benchPanel, .stationPanel {
-    top: 40px;
-    right: 8px;
-    bottom: 8px;
-    width: min(278px, calc(100vw - 16px));
     padding: 8px;
     gap: 6px;
   }
@@ -1650,47 +1237,9 @@ body.fpPaused #fpLookHint { display: none !important; }
   .specRow { margin-top: 4px; padding-top: 4px; }
   .specRow strong { font-size: 11px; }
   .partChecklist { max-height: 82px; }
-  #journeyRibbon {
-    top: 40px;
-    left: 8px;
-    max-width: calc(100vw - 298px);
-    padding: 4px 7px;
-  }
-  .journeyTag { display: none; }
-  .journeyStep { padding: 3px 6px; font-size: 9.5px; }
-  .journeyDetailBar { display: none; }
-  #journeyRibbon.showMobileDetail .journeyDetailBar { display: flex; font-size: 10px; }
-  #cadSpecStrip {
-    left: 8px;
-    bottom: 8px;
-    width: calc(100vw - 298px);
-    padding: 7px 9px;
-  }
-  #milestoneToastHost,
-  body.workbenchActive #milestoneToastHost {
-    top: 76px;
-    left: 8px;
-    transform: none;
-    width: min(360px, calc(100vw - 300px));
-  }
-  body.workbenchActive #subtitleBar {
-    bottom: 126px;
-    left: 8px;
-    transform: none;
-    max-width: calc(100vw - 300px);
-    font-size: 11px;
-    padding: 6px 10px;
-  }
-  .cadStripHead { margin-bottom: 5px; gap: 5px; }
   .cadStripName { font-size: 11px; }
-  .cadStripAxis { display: none; }
-  .cadSpecCells { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-  .cadCell { padding: 4px 6px; }
-  .cadCell strong { font-size: 10px; }
   .grid2, .grid3 { grid-template-columns: 1fr; }
   .consoleShell { height: calc(100vh - 16px); }
-  #controlsHint { display: none; }
-  #touchControls { display: flex; }
 }
 /* Act lock: everything that leads past Act 1 is removed from the page while SIM.getActsUnlocked() < 2. */
 body.actsLocked #navConsole,
@@ -1703,8 +1252,69 @@ body.actsLocked #scValuationCard,
 body.actsLocked #resumeValuationPill,
 body.actsLocked .resumeTile:has(#resumeStage),
 body.actsLocked .resumeTile:has(#resumeShare),
-body.actsLocked .hudPill:has(#hudStage),
+body.actsLocked #hudStageChip,
 body:not(.act1Done) #navAct1Summary { display: none !important; }
+/* Act 1 shows only what the player needs to progress: no status chips, no station teleports, no campaign arc.
+   The objective line appears only when the player stalls (body.epiStalled). Spec detail lives in tooltips. */
+body.actsLocked #hudDayChip,
+body.actsLocked #hudCashChip,
+body.actsLocked #journeyRibbon,
+body.actsLocked #navWalk,
+body.actsLocked #navBench,
+body.actsLocked #navDyno,
+body.actsLocked #navShip,
+body.actsLocked #navPhone,
+body.actsLocked #navSleep,
+body.actsLocked #navPathTrace,
+body.actsLocked #cadSpecStrip,
+body.actsLocked #subTabs,
+body.actsLocked #benchTelemetryGrid,
+body.actsLocked #partSpecCard .specRow:not(.keep),
+body.actsLocked #partChecklist,
+body.actsLocked #dynoPanel > p,
+body.actsLocked #eurekaBox,
+body.actsLocked #shipPanel > p,
+body.actsLocked #shipSlip,
+body.actsLocked #phoneRingingView > p,
+body.actsLocked:not(.epiStalled) #objCard { display: none !important; }
+body.actsLocked #objCard { pointer-events: none; animation: epiObjIn 0.4s ease; }
+body.actsLocked #objCard .epiObjBar { display: none; }
+@keyframes epiObjIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+body.actsLocked #partSpecCard { padding: 8px 10px; }
+body.actsLocked #btnPackShip { margin-top: 8px; }
+/* Act 1 bench: one line (part and action) that keeps the mat clear; spec detail is the part's tooltip. */
+body.actsLocked #benchPanel { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 8px; padding: 6px 6px 6px 12px; }
+body.actsLocked #benchPanel.hidden { display: none; }
+body.actsLocked #benchPanel .panelHead { order: 3; margin: 0; }
+body.actsLocked #benchPanel .panelHead h2 { display: none; }
+body.actsLocked #benchPanel > div:has(#btnFitPart) { flex-wrap: nowrap !important; gap: 6px !important; }
+body.actsLocked #benchPanel button { min-height: 34px !important; padding: 0 12px; white-space: nowrap; }
+body.actsLocked #partSpecCard { flex: 1 1 180px; min-width: 0; margin: 0; padding: 0; background: none; border: 0; cursor: help; }
+body.actsLocked #partSpecCard .partIdx { display: inline; margin: 0 8px 0 0; }
+body.actsLocked #partSpecCard .partName { display: inline; font-size: 14px; }
+body.actsLocked #torqueBox { flex: 1 0 100%; }
+@media (min-width: 700px) {
+  body.actsLocked:has(#benchPanel:not(.hidden)) { --epi-dock-cw: 0px; --epi-dock-gap: 0px; }
+  body.actsLocked:has(#benchPanel:not(.hidden)) .epiR-dock { top: var(--epi-pad); left: 50%; right: auto; width: min(760px, calc(100vw - 120px)); transform: translateX(-50%); }
+}
+#hud:has(.epiNav.open) #crosshair { display: none; }
+body:has(#hud .epiNav.open) #fpLookHint,
+body:has(#hud .epiNav.open) #fpSettings { display: none !important; }
+/* Stalled objective stays readable through the idle fade. */
+body.actsLocked.epiStalled.epiIdle #hud .epiR-left.epiFade { opacity: 1; }
+/* Compact screens: the call plays as subtitles, so the panel keeps only the offer and its button above the fold. */
+@media (max-width: 699px), (max-height: 460px) {
+  body.actsLocked #phoneCallView > .specCard,
+  body.actsLocked #poOfferCard .kpiGrid { display: none !important; }
+  body.actsLocked #hud:has(#phonePanel:not(.hidden) #phoneCallView:not(.hidden)) #subtitleBar:not(.hidden) { display: block; }
+}
+body.actsLocked #partSpecCard .partName { margin-bottom: 0; }
+body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-row2) - var(--epi-pad)); }
+@media (max-width: 699px) {
+  body.actsLocked { --epi-dock-h: min(40vh, 300px); }
+  body.actsLocked .epiR-dock { top: auto; bottom: var(--epi-pad); height: auto; max-height: var(--epi-dock-h); }
+  /* Subtitles sit just above the panel's real height (--epi-dock-real, measured in script). */  body.actsLocked:has(.epiHud:not(.hidden) .epiR-dock > :not(.hidden)) { --epi-bottom-b: calc(var(--epi-pad) + var(--epi-dock-real, var(--epi-dock-h)) + var(--epi-gap)); }
+}
 #act1Ending { position: fixed; inset: 0; z-index: 260; display: flex; align-items: center; justify-content: center; background: rgba(6, 8, 11, 0.78); backdrop-filter: blur(6px); }
 #act1Ending.hidden { display: none; }
 #act1Ending .endCard { width: min(620px, 92vw); max-height: 90vh; overflow: auto; background: #12171e; border: 1px solid rgba(214, 164, 86, 0.45); border-radius: 14px; padding: 26px 28px; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6); }
@@ -1755,55 +1365,46 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   </div>
   <div class="titleMetaGrid">
     <div class="metaCard"><b>20-Part Precision Build</b><span>6061-T6 aluminum, C26000 82C wax actuator, EPDM seals, 12.0 Nm click-torque</span></div>
-    <div class="metaCard"><b>Benchtop Thermal Dyno</b><span>Live 22C to 88C coolant sweep, 8.0 mm stroke, 0.0 sccm bypass seal</span></div>
+    <div class="metaCard"><b>Benchtop Thermal Dyno</b><span>Live 22C to 95C coolant sweep, opens at 82C, 8.0 mm stroke, 0.0 sccm bypass seal</span></div>
     <div class="metaCard"><b>Real OEM Factory Sim</b><span>Net-30 receivables, SBA loans, 16 hiring roles, 5 stages, 5 R&amp;D generations</span></div>
   </div>
 </div>
 
 <!-- In-Game HUD -->
-<div id="hud" class="hidden">
-  <div class="topBar">
-    <div class="hudGroup">
-      <div class="hudPill amber"><span class="lbl">Day</span><span class="val" id="hudDay">1 | Night</span></div>
-      <div class="hudPill emerald"><span class="lbl">Cash</span><span class="val" id="hudCash">$2,400</span></div>
-      <div class="hudPill"><span class="lbl">Stage</span><span class="val" id="hudStage">1: Garage</span></div>
+<div id="hud" class="hidden epiHud">
+  <div class="epiR-top epiFade">
+    <div class="epiStatus">
+      <div class="epiChip amber" id="hudDayChip" data-ic="moon" tabindex="0"><span class="val" id="hudDay">Day 1</span><span class="sub" id="hudTime"></span></div>
+      <div class="epiChip emerald" id="hudCashChip" data-ic="cash" tabindex="0"><span class="val" id="hudCash">$2,400</span></div>
+      <div class="epiChip" id="hudStageChip" data-ic="factory" tabindex="0"><span class="val" id="hudStage">Stage 1</span></div>
     </div>
-    <div class="quickNav">
-      <button class="navBtn" id="navWalk" type="button">Garage FP</button>
-      <button class="navBtn" id="navBench" type="button">Workbench</button>
-      <button class="navBtn" id="navDyno" type="button">Thermal Dyno</button>
-      <button class="navBtn" id="navShip" type="button">Shipping Box</button>
-      <button class="navBtn" id="navPhone" type="button">Wall Phone</button>
-      <button class="navBtn" id="navSleep" type="button">Sleep</button>
-      <button class="navBtn" id="navAct1Summary" type="button">Act 1 Summary</button>
-      <button class="navBtn" id="navConsole" type="button">Factory [Tab]</button>
-      <button class="navBtn" id="navAct2" type="button">Act 2: Crew &amp; Funding</button>
-      <button class="navBtn" id="navFactoryFloor" type="button">Act 3+ Factory Floor</button>
-      <button class="navBtn savePill" id="navSave" type="button" title="Save, Resume &amp; Career Milestones">Save</button>
-      <button class="navBtn ptPill" id="navPathTrace" type="button" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>
-      <button class="navBtn" id="navMute" type="button" title="Toggle Audio">SFX On</button>
-    </div>
-  </div>
-
-  <div class="objectiveCard">
-    <div class="objLabel" id="objLabel">Current Step</div>
-    <div class="objText" id="objText">Walk to the oak workbench to assemble ThermoLock-82.</div>
-  </div>
-
-  <!-- Guided Rags-to-Riches 4-Step Campaign Progress Ribbon -->
-  <div id="journeyRibbon" aria-label="Campaign Progress">
-    <div class="journeyTopRow">
-      <span class="journeyTag">Campaign Arc</span>
-      <div class="journeySteps" id="journeySteps"></div>
-      <div class="journeyCollapsedSummary" id="journeyCollapsedSummary"></div>
-      <button class="journeyToggleBtn" id="btnToggleJourney" type="button" title="Collapse or expand campaign roadmap">Hide</button>
-    </div>
-    <div class="journeyDetailBar" id="journeyDetailBar">
-      <div class="journeyDetailText" id="journeyDetailText"></div>
-      <button class="journeyGoBtn hidden" id="btnJourneyGo" type="button">Go</button>
+    <div class="epiNav quickNav">
+      <button class="epiBtn navBtn" id="navWalk" type="button" data-ic="walk" data-tip-title="Walk the garage" data-tip-keys="W A S D=Move|Drag=Look|E=Use what you face">Walk the garage</button>
+      <button class="epiBtn navBtn" id="navBench" type="button" data-ic="wrench" data-tip-title="Workbench" data-tip-body="Assemble the 20-part ThermoLock-82." data-tip-keys="X=Exploded view|Esc=Step back">Workbench</button>
+      <button class="epiBtn navBtn" id="navDyno" type="button" data-ic="gauge" data-tip-title="Thermal dyno" data-tip-body="Prove the valve on the 85C coolant loop.">Thermal dyno</button>
+      <button class="epiBtn navBtn" id="navShip" type="button" data-ic="box" data-tip-title="Shipping box" data-tip-body="Pack the prototype for Detroit.">Shipping box</button>
+      <button class="epiBtn navBtn" id="navPhone" type="button" data-ic="phone" data-tip-title="Wall phone" data-tip-body="Pulses when a customer calls.">Wall phone</button>
+      <button class="epiBtn navBtn" id="navSleep" type="button" data-ic="bed" data-tip-title="Sleep" data-tip-body="End the day at the house door.">Sleep</button>
+      <button class="epiBtn navBtn" id="navAct1Summary" type="button" data-ic="ledger" data-tip-title="Act 1 summary" data-tip-body="How the prototype run went.">Act 1 summary</button>
+      <span class="epiSep"></span>
+      <button class="epiBtn navBtn" id="navConsole" type="button" data-ic="console" data-tip-title="Factory console" data-tip-body="Orders, kits, loans, hiring and stages." data-tip-keys="Tab=Open or close">Factory console</button>
+      <button class="epiBtn navBtn" id="navAct2" type="button" data-ic="crew" data-tip-title="Crew and funding" data-tip-badge="Act 2" data-tip-body="Hire day labor at the depot lot and pitch investors.">Crew and funding</button>
+      <button class="epiBtn navBtn" id="navFactoryFloor" type="button" data-ic="factory" data-tip-title="Factory floor" data-tip-badge="Act 3" data-tip-body="Walk and build your production line.">Factory floor</button>
+      <span class="epiSep"></span>
+      <button class="epiBtn navBtn savePill" id="navSave" type="button" data-ic="save" data-tip-title="Save and milestones" data-tip-keys="F5=Open or close">Save and milestones</button>
+      <button class="epiBtn navBtn ptPill" id="navPathTrace" type="button" data-ic="ray" data-tip-title="Path tracing" data-tip-live data-tip-body="Progressive GPU path tracing for photo-real stills." data-tip-keys="Shift+P=Toggle">Path Trace</button>
+      <button class="epiBtn navBtn" id="navMute" type="button" data-ic="sound" data-tip-title="Sound" data-tip-live>SFX On</button>
+      <button class="epiBtn navBtn" id="navHelp" type="button" data-ic="keys" data-tip-title="Settings and controls" data-tip-keys="W A S D=Move|Drag=Look|E=Use what you face|X=Exploded view|Tab=Factory console|Shift+P=Path tracing|F5=Save and milestones|Esc=Step back">Settings</button>
     </div>
   </div>
 
+  <div class="epiR-left epiFade">
+    <button class="epiObj objectiveCard" id="objCard" type="button" data-ic="target" data-epi-wake><span class="epiObjText" id="objText">Assemble the valve</span><span class="epiObjCount" id="objCount"></span><span class="epiObjBar"><i id="objBarFill"></i></span></button>
+    <!-- Campaign arc: one dot per step, names and gates in the tooltips -->
+    <div id="journeyRibbon" class="epiArc" aria-label="Campaign Progress" data-epi-wake><span class="epiArcTag" id="journeyTag">Act 1</span><span id="journeySteps" style="display:contents;"></span></div>
+  </div>
+
+  <div class="epiR-bl">
   <!-- Exploded 3D CAD Engineering Spec Strip (Workbench HUD) -->
   <div id="cadSpecStrip" class="hidden" aria-label="ThermoLock-82 Engineering Telemetry">
     <div class="cadStripHead">
@@ -1821,9 +1422,25 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     </div>
   </div>
 
-  <div id="crosshair"></div>
-  <div id="interactPrompt" class="hidden"><kbd>E</kbd><span id="interactText">Workbench</span></div>
+    <div class="dpad" id="touchControls">
+      <div></div><button class="touchBtn" data-move="fwd" type="button">W</button><div></div>
+      <button class="touchBtn" data-move="left" type="button">A</button>
+      <button class="touchBtn" data-move="back" type="button">S</button>
+      <button class="touchBtn" data-move="right" type="button">D</button>
+    </div>
+  </div>
+  <div class="epiR-br"><button id="btnTouchInteract" class="btnPrimary" type="button">Interact</button></div>
 
+  <div id="crosshair"></div>
+  <div class="epiR-bottom">
+    <div id="subtitleBar" class="hidden">
+      <span class="subSpeaker" id="subSpeaker"></span>
+      <span id="subText"></span>
+    </div>
+    <div id="interactPrompt" class="epiPrompt hidden"><kbd>E</kbd><span id="interactText">Workbench</span></div>
+  </div>
+
+  <div class="epiR-dock">
   <!-- Workbench 20-Part Assembly Panel -->
   <div id="benchPanel" class="hidden">
     <div class="panelHead">
@@ -1861,27 +1478,27 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       <h2>Benchtop Thermal-Flow Dyno</h2>
       <button class="btnGhost" id="btnCloseDyno" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
     </div>
-    <p style="margin:6px 0 8px;font-size:12px;color:var(--ink-soft);">50/50 ethylene glycol heated coolant loop. Verify zero-leak cold isolation below 82C and full 8.0 mm paraffin wax actuation by 88C.</p>
+    <p style="margin:6px 0 8px;font-size:12px;color:var(--ink-soft);">50/50 ethylene glycol heated coolant loop. Verify zero-leak cold isolation below 82C and the full 8.0 mm paraffin wax stroke by 95C.</p>
     <div class="kpiGrid">
       <div class="kpiTile amber"><span>Coolant Temp</span><b id="dynoTemp">22.0 C</b></div>
       <div class="kpiTile"><span>Wax Stroke</span><b id="dynoStroke">0.00 mm</b></div>
       <div class="kpiTile green"><span>Bypass Leak</span><b id="dynoLeak">0.0 sccm</b></div>
-      <div class="kpiTile green"><span>Warm-Up Gain</span><b id="dynoEff">+0.0%</b></div>
+      <div class="kpiTile green"><span>Opened At</span><b id="dynoOpened">--</b></div>
     </div>
     <div class="progressBar"><div class="progressFill" id="dynoProgressFill" style="width:0%"></div></div>
     <div id="eurekaBox" class="eurekaBanner hidden">
       <h3>Eureka: Zero-Leak Thermal Lock!</h3>
       <div class="eurekaMetrics">
-        <span>-38% Warm-Up Friction</span>
+        <span>Opened at 82.0 C</span>
         <span>|</span>
-        <span>+13.4% Cold-Start Efficiency</span>
+        <span>8.0 mm Stroke at 95 C</span>
         <span>|</span>
         <span>0.0 sccm Bypass Leak</span>
       </div>
       <p style="margin:7px 0 0;font-size:12px;color:#dff5ea;">Zero ECU wiring. Pure paraffin expansion physics. Ready to pack and ship overnight to Meridian Auto in Detroit.</p>
     </div>
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
-      <button id="btnRunDyno" class="btnPrimary" type="button" style="flex:1;">Run 85C Thermal Cycle</button>
+      <button id="btnRunDyno" class="btnPrimary" type="button" style="flex:1;">Run Thermal Cycle [R]</button>
       <button id="btnGoPack" class="btnGhost btnEmerald hidden" type="button" style="flex:1;">Move to Shipping Box</button>
     </div>
   </div>
@@ -1901,8 +1518,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       4800 OAKMAN BLVD, DETROIT, MI 48207<br>
       <hr>
       PART: THERMOLOCK-82 REV A (20-PC BILLET)<br>
-      DYNO VERIFIED: 82C ACTUATION | 8.0 MM STROKE<br>
-      RESULT: -38% FRICTION | +13.4% EFF | 0.0 SCCM LEAK
+      DYNO VERIFIED: 22C TO 95C THERMAL CYCLE<br>
+      RESULT: OPENED 82.0C | 8.0 MM AT 95C | 0.0 SCCM LEAK
     </div>
     <button id="btnPackShip" class="btnPrimary" type="button" style="width:100%;">Pack in Foam, Print Slip &amp; Tape Box</button>
     <button id="btnGoSleep" class="btnGhost btnEmerald hidden" type="button" style="width:100%;margin-top:8px;">Walk to House Door &amp; Sleep</button>
@@ -1911,7 +1528,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   <!-- Morning Ringing Phone Call Panel -->
   <div id="phonePanel" class="stationPanel hidden">
     <div class="panelHead">
-      <h2>Wall Phone | Incoming Call</h2>
+      <h2>Incoming Call</h2>
       <button class="btnGhost" id="btnClosePhone" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
     </div>
     <div id="phoneRingingView">
@@ -1929,7 +1546,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
           <div class="kpiTile amber"><span>Order Volume</span><b>12 Units</b></div>
           <div class="kpiTile green"><span>Total Value</span><b>$1,740</b></div>
           <div class="kpiTile"><span>Unit Price</span><b>$145 / ea</b></div>
-          <div class="kpiTile"><span>Terms / Due</span><b>Net-30 | 5d</b></div>
+          <div class="kpiTile"><span>Terms / Due</span><b>Net-30, 5 days</b></div>
         </div>
       </div>
       <button id="btnNextCallLine" class="btnPrimary" type="button" style="width:100%;">Continue Conversation</button>
@@ -1937,36 +1554,20 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     </div>
   </div>
 
-  <!-- First-person settings (shown by fp_controls.js through body.fpPaused) -->
-  <div id="fpSettings" role="dialog" aria-label="Controls settings">
-    <h2>Paused | Controls</h2>
-    <label class="fpRow" for="fpSensitivity">Mouse sensitivity
-      <span class="fpSens"><input id="fpSensitivity" type="range" min="0.2" max="4" step="0.05"><span class="fpVal" id="fpSensitivityVal">1.00</span></span>
-    </label>
-    <label class="fpRow" for="fpInvertY">Invert mouse Y <input id="fpInvertY" type="checkbox"></label>
-    <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
-    <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
-    <div class="fpKeys">WASD Move | Mouse Look | E Use | C Crouch | Esc Pause | Click the garage to resume</div>
-    <button class="fpResume" id="fpResume" type="button">Resume</button>
-  </div>
-
-  <!-- Controls Hint & Mobile Touch Pad -->
-  <div id="controlsHint">WASD Move | Mouse Look | E or Click Interact | C Crouch | Tab Factory Console</div>
-  <div id="touchControls">
-    <div class="dpad">
-      <div></div><button class="touchBtn" data-move="fwd" type="button">W</button><div></div>
-      <button class="touchBtn" data-move="left" type="button">A</button>
-      <button class="touchBtn" data-move="back" type="button">S</button>
-      <button class="touchBtn" data-move="right" type="button">D</button>
-    </div>
-    <button id="btnTouchInteract" class="btnPrimary" type="button" style="pointer-events:auto;min-height:42px;padding:0 16px;">Interact</button>
   </div>
 </div>
 
-<!-- Subtitle Bar -->
-<div id="subtitleBar" class="hidden">
-  <span class="subSpeaker" id="subSpeaker"></span>
-  <span id="subText"></span>
+<!-- First-person settings (shown by fp_controls.js through body.fpPaused) -->
+<div id="fpSettings" role="dialog" aria-label="Controls settings">
+  <h2>Paused | Controls</h2>
+  <label class="fpRow" for="fpSensitivity">Mouse sensitivity
+    <span class="fpSens"><input id="fpSensitivity" type="range" min="0.2" max="4" step="0.05"><span class="fpVal" id="fpSensitivityVal">1.00</span></span>
+  </label>
+  <label class="fpRow" for="fpInvertY">Invert mouse Y <input id="fpInvertY" type="checkbox"></label>
+  <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
+  <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
+  <div class="fpKeys">WASD Move | Mouse Look | E Use | C Crouch | Esc Pause | Click the garage to resume</div>
+  <button class="fpResume" id="fpResume" type="button">Resume</button>
 </div>
 
 <!-- Sleep Transition Curtain -->
@@ -2003,6 +1604,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 <div id="milestoneToastHost" aria-live="polite"></div>
 
 <!-- Sleek Dark-Slate / Amber Save & Career Milestones Drawer -->
+<div id="saveCareerScrim"></div>
 <div id="saveCareerDrawer" class="hidden" role="dialog" aria-label="Campaign Save and Career Milestones">
   <div class="scHead">
     <div class="scTitleWrap">
@@ -2080,6 +1682,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 <script src="depot_lot_3d.js"></script>
 <script src="pitch_room_3d.js"></script>
 <script src="audio_spatial.js"></script>
+<script src="epiphany_hud.js"></script>
 <script src="garage_world.js"></script>
 
 <script>
@@ -2087,6 +1690,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   "use strict";
 
   const SIM = window.EPIPHANY_SIM;
+  const HUD = window.EPI_HUD;
   const WORLD = window.EPIPHANY_WORLD;
   // Developer-only override of the act lock, read once before any save is loaded. Set the key by hand in
   // DevTools (or from a test's init script); no menu, key or URL parameter writes it.
@@ -2096,11 +1700,41 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   if (ACTS_LOCKED) {
     document.querySelector(".titleLead").textContent = "Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, and ship it to Detroit before you sleep.";
     document.querySelectorAll(".titleMetaGrid .metaCard")[2].innerHTML = "<b>Overnight to Detroit</b><span>Foam-pack the prototype, tape the box, and wait for the morning call from Meridian Auto</span>";
-    document.getElementById("controlsHint").textContent = "WASD Move | Mouse Look | E or Click Interact | C Crouch";
+    document.getElementById("navHelp").setAttribute("data-tip-keys", "W A S D=Move|Mouse=Look|E=Use what you face|X=Exploded view|F5=Save|Esc=Step back");
+    document.querySelector("#titleScreen .brandPill").lastChild.textContent = " Act 1: The Garage";
+    document.getElementById("navSave").setAttribute("data-tip-title", "Save");
+    document.getElementById("navSave").textContent = "Save";
+    document.querySelector("#saveCareerDrawer .scEyebrow").remove();
+    document.querySelector("#saveCareerDrawer h2").textContent = "Save";
+    document.getElementById("hud").classList.add("epiMenuOnly");
   }
   const SAVE = window.EPIPHANY_SAVE || null;
   const STORY = window.EPIPHANY_STORY_BEATS || null;
   const SPATIAL_AUDIO = window.EPIPHANY_AUDIO_SPATIAL || null;
+
+  // Game time: timers for game events (subtitle hides, the phone ring, scripted narration) count the frame loop's
+  // dt instead of the wall clock, so a pause, a hidden tab or a slow frame holds them exactly where they are.
+  // Times are in seconds. Menus and other plain UI keep setTimeout.
+  const GameTime = (function () {
+    let now = 0, nextId = 1;
+    const timers = new Map();
+    function add(sec, fn, every) { const id = nextId++; timers.set(id, { at: now + sec, fn: fn, every: every }); return id; }
+    function step(dt) {
+      now += dt;
+      timers.forEach(function (t, id) {
+        if (t.at > now) return;
+        if (t.every) t.at += t.every; else timers.delete(id);
+        t.fn();
+      });
+    }
+    return {
+      after: function (sec, fn) { return add(sec, fn, 0); },
+      every: function (sec, fn) { return add(sec, fn, sec); },
+      cancel: function (id) { timers.delete(id); },
+      step: step,
+      now: function () { return now; }
+    };
+  })();
   const ASSET_MANIFEST = /*ASSET_MANIFEST*/;
   const SAVE_KEY = SAVE ? SAVE.SAVE_KEY : "epiphany_save_v1";
 
@@ -2111,10 +1745,20 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     const pendingLoads = new Map();
     let ctx = null;
     let muted = false;
+    let paused = false;
     let musicSource = null;
     let ambSource = null;
     let voiceSource = null;
     let activeVoiceToken = 0;
+    // A "line" is the narrator or a phone voice; a "thought" is the player's inner voice (p_*).
+    let voiceKind = null;
+    let lineBusyUntil = 0;
+    let pendingThought = null;
+    const THOUGHT_WAIT_IDS = new Set(["p_six_weeks", "p_wait_a_second", "p_still_works", "p_eureka_82", "p_it_works"]);
+    const THOUGHT_WAIT_MS = 3000;
+    const LINE_GAP_MS = 500;
+    let pendingLine = null;
+    let lineTicker = null;
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -2128,7 +1772,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         const AC = window.AudioContext || window.webkitAudioContext;
         if (AC) ctx = new AC();
       }
-      if (ctx && ctx.state === "suspended") ctx.resume().catch(function () {});
+      if (ctx && ctx.state === "suspended" && !paused) ctx.resume().catch(function () {});
       return ctx;
     }
 
@@ -2317,33 +1961,140 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       });
     }
 
-    function playVoice(key, speaker, text) {
-      voiceLog.push(key);
-      if (voiceLog.length > 40) voiceLog.shift();
-      showSubtitle(speaker, text);
-      if (muted) return;
+    function cancelPendingThought() {
+      if (pendingThought) { GameTime.cancel(pendingThought); pendingThought = null; }
+    }
+
+    function endVoice(kind) {
+      const wasLine = voiceKind === "line";
+      voiceSource = null;
+      voiceKind = null;
+      if (wasLine && kind === "line") window.dispatchEvent(new CustomEvent("epiphany:voice-ended"));
+    }
+
+    function startVoiceClip(key, kind, onMissing) {
       const p = audioPath(key);
       stopNode(voiceSource);
       voiceSource = null;
+      voiceKind = kind;
       const token = ++activeVoiceToken;
-      if (p) {
-        loadBuffer(p).then(function (buf) {
-          if (!buf || muted || token !== activeVoiceToken) return;
-          stopNode(voiceSource);
-          voiceSource = startBuffer(buf, 0.90, false);
+      if (!p) { onMissing(); return; }
+      loadBuffer(p).then(function (buf) {
+        if (token !== activeVoiceToken) return;
+        if (!buf || muted) { onMissing(); return; }
+        stopNode(voiceSource);
+        const handle = startBuffer(buf, 0.90, false);
+        voiceSource = handle;
+        if (!handle) { onMissing(); return; }
+        holdSubtitle(buf.duration * 1000 + 600);
+        handle.src.onended = function () {
+          handle.cleanup();
+          if (voiceSource === handle) endVoice(kind);
+        };
+      });
+    }
+
+    function startLine(key, speaker, text) {
+      voiceLog.push(key);
+      if (voiceLog.length > 40) voiceLog.shift();
+      showSubtitle(speaker, text);
+      cancelPendingThought();
+      lineBusyUntil = GameTime.now() + Math.max(4, String(text || "").length * 0.065);
+      if (muted) return;
+      startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); });
+    }
+
+    function lineBusy() {
+      return voiceKind === "line" || (muted && GameTime.now() < lineBusyUntil);
+    }
+
+    // Starts the waiting narrator line once no line has played for LINE_GAP_MS of game time.
+    function armLineTicker() {
+      if (lineTicker) return;
+      let quietSince = null;
+      lineTicker = GameTime.every(0.1, function () {
+        if (!pendingLine) { GameTime.cancel(lineTicker); lineTicker = null; return; }
+        if (lineBusy()) { quietSince = null; return; }
+        if (quietSince === null) quietSince = GameTime.now();
+        if (GameTime.now() - quietSince < LINE_GAP_MS / 1000) return;
+        const next = pendingLine;
+        pendingLine = null;
+        GameTime.cancel(lineTicker);
+        lineTicker = null;
+        startLine(next.key, next.speaker, next.text);
+      });
+    }
+
+    // Narrator lines never cut a line off: a new one waits for the current line to end,
+    // and only the newest waiting one is kept. A phone line starts at once, stops a
+    // narrator line and clears the waiting one; it is interrupted only by stopVoice (hang-up).
+    function playVoice(key, speaker, text) {
+      if (speaker === "Narrator") {
+        if (lineBusy() || pendingLine) {
+          pendingLine = { key: key, speaker: speaker, text: text };
+          armLineTicker();
+          return;
+        }
+      } else {
+        pendingLine = null;
+      }
+      startLine(key, speaker, text);
+    }
+
+    // True while a narrator or phone line is loading or playing.
+    function isVoicePlaying() {
+      return voiceKind === "line";
+    }
+
+    function lineBlocksThought() {
+      return lineBusy() || !!pendingLine;
+    }
+
+    // Plays one inner thought unless a line is playing: dropped by default; the key
+    // thoughts in THOUGHT_WAIT_IDS (or ifBlocked: "wait") wait up to 3 s, then drop.
+    function playThought(key, text, opts) {
+      const ifBlocked = (opts && opts.ifBlocked) || (THOUGHT_WAIT_IDS.has(key) ? "wait" : "drop");
+      function go() {
+        voiceLog.push(key);
+        if (voiceLog.length > 40) voiceLog.shift();
+        if (text) showSubtitle("", text);
+        if (muted) return;
+        startVoiceClip(key, "thought", function () { if (voiceKind === "thought") endVoice("thought"); });
+      }
+      cancelPendingThought();
+      if (!lineBlocksThought()) { go(); return true; }
+      if (ifBlocked !== "wait") return false;
+      const deadline = GameTime.now() + THOUGHT_WAIT_MS / 1000;
+      pendingThought = GameTime.every(0.1, function () {
+        if (!lineBlocksThought()) { cancelPendingThought(); go(); }
+        else if (GameTime.now() >= deadline) cancelPendingThought();
+      });
+      return false;
+    }
+
+    function stopVoice() {
+      cancelPendingThought();
+      ++activeVoiceToken;
+      stopNode(voiceSource);
+      endVoice(voiceKind);
+    }
+
+    function setPhoneRinging(on) {
+      if (phoneRingTimer) { GameTime.cancel(phoneRingTimer); phoneRingTimer = null; }
+      if (on) {
+        playSfx("sfx_phone_ring");
+        phoneRingTimer = GameTime.every(2.8, function () {
+          if (state.phase === "morning_ringing") playSfx("sfx_phone_ring");
+          else setPhoneRinging(false);
         });
       }
     }
 
-    function setPhoneRinging(on) {
-      if (phoneRingTimer) { clearInterval(phoneRingTimer); phoneRingTimer = null; }
-      if (on) {
-        playSfx("sfx_phone_ring");
-        phoneRingTimer = setInterval(function () {
-          if (state.phase === "morning_ringing") playSfx("sfx_phone_ring");
-          else setPhoneRinging(false);
-        }, 2800);
-      }
+    // Freezes music, ambience, narration and effects where they are, and resumes them from the same sample.
+    function setPaused(on) {
+      paused = !!on;
+      if (ctx) (paused ? ctx.suspend() : ctx.resume()).catch(function () {});
+      if (SPATIAL_AUDIO && SPATIAL_AUDIO.setPaused) SPATIAL_AUDIO.setPaused(paused);
     }
 
     function toggleMute() {
@@ -2353,8 +2104,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         musicSource = null;
         stopNode(ambSource);
         ambSource = null;
-        stopNode(voiceSource);
-        voiceSource = null;
+        stopVoice();
       }
       const navBtn = document.getElementById("navMute");
       if (navBtn) navBtn.textContent = muted ? "SFX Off" : "SFX On";
@@ -2365,16 +2115,19 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     function getStats() {
       return {
         muted: muted,
+        contextState: ctx ? ctx.state : "idle",
         activeSfxNodes: activeSfxNodes,
         activeLoopNodes: activeLoopNodes,
         totalCreatedNodes: totalCreatedNodes,
         totalDisconnectedNodes: totalDisconnectedNodes,
         sfxLog: sfxLog.slice(),
-        voiceLog: voiceLog.slice()
+        voiceLog: voiceLog.slice(),
+        voiceKind: voiceKind,
+        pendingLine: pendingLine ? pendingLine.key : null
       };
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, setPhoneRinging, toggleMute, isMuted: function () { return muted; }, getStats: getStats };
+    return { playSfx, playMusic, playAmbience, playVoice, playThought, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
   // ===================== State, Cross-Act Persistence & Career Milestones =====================
@@ -2390,7 +2143,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   let resetConfirmTimer = null;
   let milestoneToastQueue = [];
   let activeMilestoneToast = null;
-  let milestoneToastTimer = null;
   let lastMilestoneTick = 0;
 
   function getActiveSceneName() {
@@ -2402,6 +2154,17 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   // The first-person controller, once it exists; its standing pose is saved with the sim state as state.player.
   let fpForSave = null;
+
+  // The game pauses while the player has released the mouse in first person (Esc) or has the settings open
+  // from the menu: sound is suspended and the frame loop runs with dt 0 (see animate()).
+  let gamePaused = false, fpPausedByEsc = false, fpSettingsOpen = false;
+  function syncGamePause() {
+    const on = fpPausedByEsc || fpSettingsOpen;
+    document.body.classList.toggle("fpSettingsOpen", fpSettingsOpen);
+    if (on === gamePaused) return;
+    gamePaused = on;
+    AudioMgr.setPaused(on);
+  }
   function getCampaignSnapshot() {
     if (fpForSave && state && state.phase !== "title" && getActiveSceneName() === "garage") state.player = fpForSave.getSavePose();
     const fState = (factoryFloor && factoryFloor.getFactoryState && factoryFloor.getFactoryState()) || pendingRestoredFactoryState || null;
@@ -2478,9 +2241,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (savedAtEl) {
       const sceneLabel = sum.activeScene === "factory" ? "Factory Floor"
         : sum.activeScene === "pitch_room" ? "Detroit Boardroom"
-        : sum.activeScene === "depot_lot" ? "Home Depot Lot"
+        : sum.activeScene === "depot_lot" ? "Home Supply Depot Lot"
         : "Garage";
-      savedAtEl.textContent = sceneLabel + " | " + sum.milestoneCount + "/" + sum.milestoneTotal + " Milestones";
+      savedAtEl.textContent = ACTS_LOCKED ? sceneLabel : sceneLabel + " | " + sum.milestoneCount + "/" + sum.milestoneTotal + " Milestones";
     }
     const valPill = document.getElementById("resumeValuationPill");
     if (valPill) {
@@ -2497,54 +2260,33 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   renderTitleResumeBanner();
 
   function showMilestoneToast(item) {
-    const host = document.getElementById("milestoneToastHost");
-    if (!host || !item) return;
+    if (!item) return;
     activeMilestoneToast = item;
-    if (milestoneToastTimer) {
-      clearTimeout(milestoneToastTimer);
-      milestoneToastTimer = null;
-    }
-    const badgeHtml = item.valuationBadge
-      ? '<div class="msToastBadge">' + item.valuationBadge + "</div>"
-      : "";
-    host.innerHTML =
-      '<div class="msToast' + (item.isIpoMilestone ? " ipo" : "") + '" data-milestone-id="' + item.id + '">' +
-        '<div class="msToastHead">' +
-          '<span class="msToastEyebrow">Milestone ' + item.index + '/8 | ' + item.act + '</span>' +
-          '<button type="button" class="msToastClose" id="btnDismissMilestoneToast" aria-label="Dismiss milestone">x</button>' +
-        "</div>" +
-        '<div class="msToastTitle">' + item.title + "</div>" +
-        '<div class="msToastSub">' + item.subtitle + "</div>" +
-        badgeHtml +
-      "</div>";
-    const closeBtn = document.getElementById("btnDismissMilestoneToast");
-    if (closeBtn) {
-      closeBtn.addEventListener("click", function () {
-        dismissMilestoneToast();
-      });
-    }
-    milestoneToastTimer = setTimeout(function () {
-      dismissMilestoneToast();
-    }, item.isIpoMilestone ? 7600 : 5400);
+    HUD.toast({
+      id: "milestone",
+      icon: "star",
+      title: item.title,
+      text: "Milestone " + item.index + " of 8",
+      badge: "Milestone " + item.index + "/8 | " + item.act,
+      detail: [item.subtitle].concat(item.valuationBadge ? [item.valuationBadge] : []),
+      closeId: "btnDismissMilestoneToast",
+      ttl: item.isIpoMilestone ? 7600 : 5400,
+      onDismiss: function () { dismissMilestoneToast(); }
+    });
   }
 
   function dismissMilestoneToast() {
-    const host = document.getElementById("milestoneToastHost");
-    if (milestoneToastTimer) {
-      clearTimeout(milestoneToastTimer);
-      milestoneToastTimer = null;
-    }
     activeMilestoneToast = null;
-    if (milestoneToastQueue.length > 0) {
-      const next = milestoneToastQueue.shift();
-      showMilestoneToast(next);
-      return;
-    }
-    if (host) host.innerHTML = "";
+    HUD.dismissToast("milestone");
+    if (milestoneToastQueue.length > 0) showMilestoneToast(milestoneToastQueue.shift());
   }
 
   function enqueueMilestoneToasts(list) {
     if (!Array.isArray(list) || list.length === 0) return;
+    if (ACTS_LOCKED) {
+      if (list[list.length - 1].sfx) AudioMgr.playSfx(list[list.length - 1].sfx);
+      return;
+    }
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
       if (!activeMilestoneToast) {
@@ -2726,13 +2468,17 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   }, true);
 
   let subtitleTimer = null;
-  function showSubtitle(speaker, text) {
+  // ms: how long the line plays. Without it, a reading-time estimate of 65 ms per character, 4 s minimum.
+  function showSubtitle(speaker, text, ms) {
     const bar = document.getElementById("subtitleBar");
     document.getElementById("subSpeaker").textContent = speaker || "";
     document.getElementById("subText").textContent = text || "";
     bar.classList.remove("hidden");
-    if (subtitleTimer) clearTimeout(subtitleTimer);
-    subtitleTimer = setTimeout(function () { bar.classList.add("hidden"); }, 6400);
+    holdSubtitle(ms || Math.max(4000, String(text || "").length * 65));
+  }
+  function holdSubtitle(ms) {
+    if (subtitleTimer) GameTime.cancel(subtitleTimer);
+    subtitleTimer = GameTime.after(ms / 1000, function () { document.getElementById("subtitleBar").classList.add("hidden"); });
   }
 
   // ===================== Procedural Micro-Detail PBR Textures =====================
@@ -3467,6 +3213,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     scene.userData.__depthPrePassDirty = true;
   }
 
+  let hudCinematic = false; // set by close-ups and cutscenes (window.__EPIPHANY__.hud.setCinematic); hides the prompt
   let frameDtShared = 0;
   let frameElapsedShared = 0;
 
@@ -5666,6 +5413,14 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
 
+  // The prompt names the usable target under the crosshair; close-ups and cutscenes (hudCinematic) show none.
+  function showFpTarget(target) {
+    if (hudCinematic) target = null;
+    document.getElementById("crosshair").classList.toggle("hot", !!target);
+    document.getElementById("interactPrompt").classList.toggle("hidden", !target);
+    if (target) document.getElementById("interactText").textContent = target.label;
+  }
+
   // Walking, collision, mouse look and the usable target under the crosshair live in fp_controls.js.
   const FP = window.EPIPHANY_FP.createGarageControls({
     THREE: THREE,
@@ -5676,11 +5431,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     collision: ASSET_MANIFEST && ASSET_MANIFEST.garageCollision,
     fallbackBox: [-0.55, -1.28, 2.35, 2.35],
     getTargets: function () { return interactables; },
-    onTarget: function (target) {
-      document.getElementById("crosshair").classList.toggle("hot", !!target);
-      document.getElementById("interactPrompt").classList.toggle("hidden", !target);
-      if (target) document.getElementById("interactText").textContent = target.label;
-    },
+    onTarget: showFpTarget,
+    onPause: function (paused) { fpPausedByEsc = paused; syncGamePause(); },
     onFootstep: function (speed, crouched, leftFoot) {
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFootstep({ speed: speed, crouched: crouched, left: leftFoot });
     }
@@ -5699,7 +5451,17 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     Object.keys(toggles).forEach(function (k) {
       toggles[k].addEventListener("change", function () { const p = {}; p[k] = toggles[k].checked; show(FP.setSettings(p)); });
     });
-    document.getElementById("fpResume").addEventListener("click", function () { FP.requestLook(); });
+    document.getElementById("fpResume").addEventListener("click", function () {
+      fpSettingsOpen = false;
+      syncGamePause();
+      FP.requestLook();
+    });
+    // For the HUD menu: shows the same panel and pauses the game until close() or Resume.
+    window.EPIPHANY_FP_SETTINGS = {
+      open: function () { show(FP.getSettings()); fpSettingsOpen = true; syncGamePause(); },
+      close: function () { fpSettingsOpen = false; syncGamePause(); },
+      isOpen: function () { return fpSettingsOpen; }
+    };
   })();
   fpForSave = FP;
 
@@ -5732,9 +5494,17 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     phone:     { pos: new THREE.Vector3(1.22, 1.66, -1.86), look: new THREE.Vector3(1.28, 1.66, -2.54) }
   };
 
+  // Base camera position of a station view; the dyno's look-around turns the head around it (FP.applyStationLook).
+  const stationBasePos = new THREE.Vector3();
+
   function setCameraMode(mode) {
+    const prevMode = cameraMode;
     cameraMode = mode;
     FP.setMode(mode === "fp");
+    if (mode !== prevMode && mode !== "fp" && mode !== "workbench") stationBasePos.copy(camera.position);
+    // At the dyno the player can look around (about 40 degrees left and right, 25 up and down) during a run.
+    if (mode === "dyno" && prevMode !== "dyno") FP.beginStationLook(0.70, 0.44);
+    else if (mode !== "dyno") FP.endStationLook();
     // Mouse look takes the pointer, so it waits while the Act 1 ending card needs the cursor for its buttons.
     const endingUp = document.getElementById("act1Ending");
     if (mode === "fp" && !(endingUp && !endingUp.classList.contains("hidden"))) FP.requestLook();
@@ -5748,8 +5518,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     document.getElementById("interactPrompt").classList.add("hidden");
     const touchEl = document.getElementById("touchControls");
     if (touchEl) touchEl.classList.toggle("hidden", mode !== "fp");
-    const ctrlHint = document.getElementById("controlsHint");
-    if (ctrlHint) ctrlHint.classList.toggle("hidden", mode === "workbench");
     if (mode !== "workbench") {
       hoveredPartIdx = null;
       refreshPartHighlight();
@@ -5877,12 +5645,18 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (k === "escape") {
       if (!document.getElementById("factoryModal").classList.contains("hidden")) {
         toggleFactoryConsole(false);
-      } else if (cameraMode !== "fp") {
+      } else if (cameraMode !== "fp" && !FP.escFreesMouse()) {
+        // At the dyno, an Esc that only freed the mouse from look-around does not also leave the station.
         setCameraMode("fp");
       }
       return;
     }
-    if (k === "p") {
+    if (k === "r" && cameraMode === "dyno" && !e.repeat) {
+      const runBtn = document.getElementById("btnRunDyno");
+      if (!runBtn.disabled) runBtn.click();
+      return;
+    }
+    if (k === "p" && e.shiftKey) {
       const ae = document.activeElement;
       const isTyping = !!(ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable));
       if (!isTyping && document.getElementById("factoryModal").classList.contains("hidden") && hybridPathTracer) {
@@ -5956,8 +5730,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         '<div class="partIdx" style="color:var(--emerald);">20 / 20 COMPLETE | THERMOLOCK-82</div>' +
         '<div class="partName">' + benchCard.title + '</div>' +
         '<div class="specRow"><span>Tolerance Stack</span><strong>+/- 0.015 mm Bore | 0.03 mm Flange Flatness</strong></div>' +
-        '<div class="specRow"><span>Torque Verification</span><strong>3x M6 Flange Bolts @ 12.0 Nm | Total BOM $' + SIM.getTotalBomCogs().toFixed(2) + '</strong></div>' +
-        '<div class="specRow"><span>Next Step</span><strong>' + benchCard.next + '</strong></div>';
+        '<div class="specRow"><span>Torque Verification</span><strong>3x M6 flange bolts at 12.0 Nm</strong></div>' +
+        '<div class="specRow keep"><span>Next Step</span><strong>' + benchCard.next + '</strong></div>';
       btnFit.textContent = benchCard.button;
       btnFit.disabled = !benchCard.enabled;
       btnFit.onclick = function () {
@@ -5966,7 +5740,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       };
     } else {
       specCard.innerHTML =
-        '<div class="partIdx">Part ' + next.idx + ' / 20 | ' + next.subassemblyName + '</div>' +
+        '<div class="partIdx">Part ' + next.idx + ' of 20</div>' +
         '<div class="partName">' + next.name + '</div>' +
         '<div class="specRow"><span>Engineering Spec</span><strong>' + next.spec + '</strong></div>' +
         '<div class="specRow"><span>Material</span><strong>' + next.material + '</strong></div>' +
@@ -6121,31 +5895,31 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   const DYNO_CYCLE_SEC = 30;
   function renderDynoUI() {
     const d = state.dyno;
-    document.getElementById("dynoTemp").textContent = d.tempC.toFixed(1) + " C";
-    document.getElementById("dynoStroke").textContent = d.strokeMm.toFixed(2) + " mm";
-    document.getElementById("dynoLeak").textContent = d.leakSccm.toFixed(1) + " sccm";
-    document.getElementById("dynoEff").textContent = "+" + d.efficiencyGainPct.toFixed(1) + "%";
-    document.getElementById("dynoProgressFill").style.width = Math.round(d.progress * 100) + "%";
-
-    // Once the prototype is boxed or gone, the rig is empty: no result card, no button that acts on it.
+    // Once the prototype is boxed or gone, the rig is empty and cold: room temperature, no stroke, no result
+    // card, and no button that acts on it. The test result stays in the save and on the ending card.
     const protoStage = WORLD.getPrototypeStage(state);
     const rigEmpty = protoStage === "packed" || protoStage === "in_transit" || protoStage === "delivered";
+    document.getElementById("dynoTemp").textContent = (rigEmpty ? 22.0 : d.tempC).toFixed(1) + " C";
+    document.getElementById("dynoStroke").textContent = (rigEmpty ? 0 : d.strokeMm).toFixed(2) + " mm";
+    document.getElementById("dynoLeak").textContent = rigEmpty ? "--" : d.leakSccm.toFixed(1) + " sccm";
+    document.getElementById("dynoOpened").textContent = !rigEmpty && d.openedAtC ? d.openedAtC.toFixed(1) + " C" : "--";
+    document.getElementById("dynoProgressFill").style.width = (rigEmpty ? 0 : Math.round(d.progress * 100)) + "%";
     const canRun = state.installedParts.length === 20 && !d.running && !d.completed;
     const btnRun = document.getElementById("btnRunDyno");
     btnRun.disabled = !canRun;
     btnRun.textContent = rigEmpty
       ? (protoStage === "packed" ? "Rig Empty: Prototype Packed" : "Rig Empty: Prototype with Meridian Auto")
       : d.completed
-      ? "Thermal Cycle Passed (88.0 C)"
+      ? "Thermal Cycle Passed: Opened at 82.0 C"
       : d.running
         ? "Running Coolant Sweep..."
         : state.installedParts.length < 20
           ? ("Assemble 20 Parts First (" + state.installedParts.length + "/20)")
-          : "Run 85C Thermal Cycle";
+          : "Run Thermal Cycle [R]";
 
     document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed || rigEmpty);
     document.getElementById("btnGoPack").classList.toggle("hidden", !d.completed || state.packedPrototype);
-    drawDynoGauge(d.tempC, d.efficiencyGainPct, d.strokeMm);
+    drawDynoGauge(rigEmpty ? 22.0 : d.tempC, 0, rigEmpty ? 0 : d.strokeMm);
   }
 
   document.getElementById("btnRunDyno").addEventListener("click", function () {
@@ -6326,10 +6100,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     }
     curtain.classList.add("show");
     sleepRevealPending = true;
-    setTimeout(function () {
+    GameTime.after(0.65, function () {
       finalizeWake();
-      setTimeout(function () { curtain.classList.remove("show"); }, 500);
-    }, 650);
+      GameTime.after(0.5, function () { curtain.classList.remove("show"); });
+    });
   }
 
   // ===================== Morning Wall Phone Call -> Meridian Auto 12-Unit Pilot PO =====================
@@ -6352,6 +6126,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       document.getElementById("poOfferCard").classList.toggle("hidden", !isLast);
       document.getElementById("btnNextCallLine").classList.toggle("hidden", isLast);
       document.getElementById("btnAcceptPO").classList.toggle("hidden", !isLast);
+      const speaking = AudioMgr.isVoicePlaying();
+      document.getElementById("btnNextCallLine").disabled = speaking;
+      document.getElementById("btnAcceptPO").disabled = speaking;
     } else {
       ringView.classList.remove("hidden");
       callView.classList.add("hidden");
@@ -6376,6 +6153,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     updateHud();
   });
 
+  window.addEventListener("epiphany:voice-ended", function () {
+    if (state.phase === "phone_call") renderPhoneUI();
+  });
+
   document.getElementById("btnNextCallLine").addEventListener("click", function () {
     const res = SIM.advancePhoneCall(state);
     if (!res.ok) return;
@@ -6390,7 +6171,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (!res.ok) return;
     state = res.state;
     AudioMgr.playSfx("sfx_order_chime");
-    setTimeout(function () { AudioMgr.playSfx("sfx_phone_hangup"); }, 220);
+    GameTime.after(0.22, function () { AudioMgr.playSfx("sfx_phone_hangup"); });
     AudioMgr.playMusic("m_workshop");
     saveState();
     if (res.act1Complete) {
@@ -6433,7 +6214,16 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     host.classList.remove("hidden");
     if (document.pointerLockElement) document.exitPointerLock();
     document.getElementById("btnEndingStay").onclick = function () { host.classList.add("hidden"); };
+    // Starting over erases the run, so it takes a second click within 4 s, like Start Fresh on the title.
+    let restartArmedUntil = 0;
     document.getElementById("btnEndingRestart").onclick = function () {
+      const btn = document.getElementById("btnEndingRestart");
+      if (Date.now() > restartArmedUntil) {
+        restartArmedUntil = Date.now() + 4000;
+        btn.textContent = "Erase This Run? Click Again";
+        setTimeout(function () { if (Date.now() >= restartArmedUntil) btn.textContent = "Start Over"; }, 4100);
+        return;
+      }
       host.classList.add("hidden");
       resetCampaignRun();
     };
@@ -6710,9 +6500,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   }
 
   // ===================== Guided 4-Step Campaign Journey Progress Ribbon =====================
-  let journeyCollapsed = false;
-  let selectedJourneyStep = null;
-
   function triggerJourneyAction(action) {
     if (action === "ending") { showAct1Ending(); return; }
     if (action === "workbench" || action === "dyno" || action === "ship" || action === "phone") {
@@ -6732,89 +6519,72 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   function renderJourneyRibbon() {
     const ribbon = document.getElementById("journeyRibbon");
-    if (!ribbon) return;
+    const stepsHost = document.getElementById("journeySteps");
+    if (!ribbon || !stepsHost) return;
     const oemState = (factoryFloor && factoryFloor.getOemState) ? factoryFloor.getOemState() : (state.oemSupply || null);
     const prog = SIM.getCampaignJourneyProgress(state, { oemState: oemState });
-    const isCompact = window.innerWidth <= 920 || window.innerHeight <= 460;
+    const sig = prog.steps.map(function (st) { return st.status + st.progressText; }).join("|");
+    if (ribbon.dataset.sig === sig) return;
+    ribbon.dataset.sig = sig;
+    document.getElementById("journeyTag").textContent = prog.currentStep.actTag.split(" ").slice(0, 2).join(" ");
 
-    ribbon.classList.toggle("collapsed", journeyCollapsed);
-    const toggleBtn = document.getElementById("btnToggleJourney");
-    if (toggleBtn) toggleBtn.textContent = journeyCollapsed ? "Arc" : "Hide";
+    stepsHost.innerHTML = prog.steps.map(function (st, i) {
+      const gate = st.status === "done" ? "Unlocked" : st.status === "active" ? "Next gate" : "Locked";
+      return '<button class="epiDot ' + st.status + '" type="button" data-jstep="' + i + '" aria-label="' + HUD.esc(st.label) + '"' +
+        ' data-tip-title="' + HUD.esc(st.label) + '" data-tip-badge="' + gate + '" data-tip-icon="' + (st.status === "done" ? "shield" : "target") + '"' +
+        ' data-tip-body="' + HUD.esc(st.unlockCriteria) + '" data-tip-rows="' + HUD.esc(st.actTag + "=" + st.progressText.replace(/\s*\|\s*/g, ", ")) + '"' +
+        (st.status === "locked" ? "" : ' data-tip-keys="Click=Go there"') + "></button>";
+    }).join("");
 
-    const stepsHost = document.getElementById("journeySteps");
-    const activeIdx = selectedJourneyStep !== null ? selectedJourneyStep : prog.activeIndex;
-    const detailStep = prog.steps[Math.max(0, Math.min(prog.steps.length - 1, activeIdx))];
-
-    if (stepsHost) {
-      stepsHost.innerHTML = prog.steps.map(function (st, i) {
-        const isSel = selectedJourneyStep === i;
-        const lbl = isCompact ? st.shortLabel : st.label;
-        const arrow = i < prog.steps.length - 1 ? '<span class="journeyArrow">-&gt;</span>' : "";
-        return '<button class="journeyStep ' + st.status + (isSel ? " selected" : "") + '" type="button" data-jstep="' + i + '" title="' + st.actTag + ' | ' + st.progressText + '">' +
-          '<span class="jDot"></span><span>' + lbl + '</span>' +
-        '</button>' + arrow;
-      }).join("");
-
-      stepsHost.querySelectorAll(".journeyStep[data-jstep]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          const idx = parseInt(btn.getAttribute("data-jstep"), 10);
-          if (selectedJourneyStep === idx) {
-            selectedJourneyStep = null;
-            ribbon.classList.remove("showMobileDetail");
-          } else {
-            selectedJourneyStep = idx;
-            if (isCompact) ribbon.classList.add("showMobileDetail");
-          }
-          AudioMgr.playSfx("sfx_caliper_tick");
-          renderJourneyRibbon();
-        });
-      });
-    }
-
-    const collapsedEl = document.getElementById("journeyCollapsedSummary");
-    if (collapsedEl) {
-      collapsedEl.innerHTML = '<span class="jDot" style="background:var(--amber);box-shadow:0 0 6px var(--amber);"></span><span>' +
-        prog.currentStep.actTag + ' (' + prog.completedCount + '/' + prog.totalSteps + ') | ' + prog.currentStep.shortLabel + '</span>';
-    }
-
-    const detailText = document.getElementById("journeyDetailText");
-    const goBtn = document.getElementById("btnJourneyGo");
-    if (detailText && detailStep) {
-      const statusLabel = detailStep.status === "done" ? "UNLOCKED" : detailStep.status === "active" ? "NEXT GATE" : "LOCKED";
-      detailText.innerHTML = '<b>' + statusLabel + ' | ' + detailStep.progressText + '</b> ' + detailStep.unlockCriteria;
-    }
-    if (goBtn && detailStep) {
-      const canJump = detailStep.status !== "locked";
-      goBtn.classList.toggle("hidden", !canJump);
-      goBtn.textContent = detailStep.step === 1
-        ? (detailStep.action === "ending" ? "Act 1 Summary" : detailStep.action === "dyno" ? "Open Dyno" : detailStep.action === "ship" ? "Open Ship" : detailStep.action === "phone" ? "Answer Phone" : "Workbench")
-        : detailStep.step === 2
-          ? "Home Depot Lot"
-          : detailStep.step === 3
-            ? "Detroit Pitch"
-            : "Factory Floor";
-      goBtn.onclick = function () {
+    stepsHost.querySelectorAll(".epiDot[data-jstep]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const st = prog.steps[parseInt(btn.getAttribute("data-jstep"), 10)];
+        if (!st || st.status === "locked") return;
         AudioMgr.playSfx("sfx_caliper_tick");
-        triggerJourneyAction(detailStep.action);
-      };
-    }
+        triggerJourneyAction(st.action);
+      });
+    });
   }
-
-  document.getElementById("btnToggleJourney").addEventListener("click", function () {
-    journeyCollapsed = !journeyCollapsed;
-    AudioMgr.playSfx("sfx_caliper_tick");
-    renderJourneyRibbon();
-  });
 
   // ===================== HUD & Top Navigation =====================
   function updateHud() {
-    document.getElementById("hudDay").textContent = state.day + " | " + WORLD.getClock(state).timeLabel;
+    const hudModel = WORLD.getHudModel(state);
+    const clock = hudModel.clock;
+    const stageName = state.stage === 1 ? "Garage" : state.stage === 2 ? "Machine Shop" : "Tier-1 Plant";
+    const dayChip = document.getElementById("hudDayChip");
+    document.getElementById("hudDay").textContent = "Day " + clock.day;
+    document.getElementById("hudTime").textContent = clock.timeLabel;
+    dayChip.setAttribute("data-ic", clock.timeOfDay === "night" ? "moon" : "sun");
+    dayChip.setAttribute("data-tip-title", "Day " + clock.day + ", " + clock.timeLabel);
+    dayChip.setAttribute("data-tip-badge", clock.timeOfDayLabel);
+    dayChip.setAttribute("data-tip-body", "Sleep at the house door to end the day.");
+    dayChip.setAttribute("data-tip-rows", hudModel.deadlines.map(function (d) { return d.customer + "=" + d.done + "/" + d.total + ", due Day " + d.dueDay; }).join("|"));
     document.getElementById("hudCash").textContent = "$" + Math.round(state.cash).toLocaleString();
-    const st = SIM.FACTORY_STAGES[Math.max(0, state.stage - 1)];
-    document.getElementById("hudStage").textContent = state.stage + ": " + (state.stage === 1 ? "Garage" : state.stage === 2 ? "Machine Shop" : "Tier-1 Plant");
+    const fin = SIM.getFinancialSummary(state);
+    const cashChip = document.getElementById("hudCashChip");
+    cashChip.setAttribute("data-tip-title", "Cash");
+    cashChip.setAttribute("data-tip-rows", [
+      "Cash on hand=$" + Math.round(fin.cash).toLocaleString(),
+      "Net-30 receivables=$" + Math.round(fin.pendingAR).toLocaleString(),
+      "Loans owed=$" + Math.round(fin.totalDebt).toLocaleString(),
+      "Payroll per day=$" + Math.round(fin.dailyPayroll).toLocaleString()
+    ].join("|"));
+    cashChip.setAttribute("data-tip-keys", ACTS_LOCKED ? "" : "Tab=Open the factory console");
+    document.getElementById("hudStage").textContent = "Stage " + state.stage;
+    const stageChip = document.getElementById("hudStageChip");
+    stageChip.setAttribute("data-tip-title", "Stage " + state.stage + ": " + stageName);
+    stageChip.setAttribute("data-tip-body", "Grow from the garage to a Tier-1 plant. Expand in the factory console.");
 
-    const obj = WORLD.getObjective(state).text;
-    document.getElementById("objText").textContent = obj;
+    const obj = HUD.objectiveLine(hudModel);
+    const objCard = document.getElementById("objCard");
+    document.getElementById("objText").textContent = obj.text;
+    document.getElementById("objCount").textContent = obj.count;
+    document.getElementById("objBarFill").style.width = obj.pct + "%";
+    objCard.setAttribute("data-tip-title", obj.text);
+    objCard.setAttribute("data-tip-badge", "Current step");
+    objCard.setAttribute("data-tip-body", [hudModel.objective.text].concat(hudModel.inTransit.map(function (t) { return t.label + ": " + t.text; })).join("|"));
+    objCard.setAttribute("data-tip-keys", obj.where ? "Click=Go to the " + obj.where : "");
+    objCard.dataset.action = hudModel.objective.action;
 
     // Highlight active nav / pulsing phone alert
     document.getElementById("navWalk").classList.toggle("active", cameraMode === "fp");
@@ -6830,6 +6600,60 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     updateCadSpecStrip();
   }
 
+  HUD.initRoot(document.getElementById("hud"));
+
+  // Act 1 stalled-objective line: shown after STALL_MS without progress while walking, for SHOW_MS, then the wait restarts.
+  const STALL_MS = 40000, STALL_SHOW_MS = 12000;
+  let lastProgressAt = performance.now(), stalledSince = 0, lastProgressKey = "";
+  function hudProgress() {
+    lastProgressAt = performance.now();
+    stalledSince = 0;
+    document.body.classList.remove("epiStalled");
+  }
+  function hudProgressKey() {
+    const m = WORLD.getHudModel(state);
+    return [state.phase, m.objective.action, m.progress ? m.progress.done : "", (state.installedParts || []).length, cameraMode].join(",");
+  }
+  function hudNudgeObjective() {
+    lastProgressKey = hudProgressKey();
+    stalledSince = performance.now();
+    document.body.classList.add("epiStalled");
+  }
+  setInterval(function () {
+    if (!ACTS_LOCKED || state.phase === "title") return;
+    const key = hudProgressKey();
+    if (key !== lastProgressKey) { lastProgressKey = key; hudProgress(); return; }
+    const now = performance.now();
+    if (stalledSince) { if (now - stalledSince > STALL_SHOW_MS) hudProgress(); return; }
+    const quiet = cameraMode === "fp" && !hudCinematic && document.getElementById("subtitleBar").classList.contains("hidden");
+    if (!quiet) { lastProgressAt = now; return; }
+    if (now - lastProgressAt > STALL_MS) hudNudgeObjective();
+  }, 1000);
+
+  if (ACTS_LOCKED && window.ResizeObserver) {
+    const dockEl = document.querySelector("#hud .epiR-dock");
+    new ResizeObserver(function () { document.body.style.setProperty("--epi-dock-real", dockEl.offsetHeight + "px"); }).observe(dockEl);
+  }
+
+  // Workbench: the part's spec rows stay in the DOM and show in the card's tooltip.
+  HUD.tip.provide(document.getElementById("partSpecCard"), function (el) {
+    const name = el.querySelector(".partName");
+    return {
+      title: name ? name.textContent : "",
+      icon: "wrench",
+      rows: Array.prototype.map.call(el.querySelectorAll(".specRow:not(.keep)"), function (r) {
+        return [r.querySelector("span").textContent, r.querySelector("strong").textContent];
+      })
+    };
+  });
+  document.getElementById("objCard").addEventListener("click", function () {
+    const action = this.dataset.action;
+    AudioMgr.playSfx("sfx_caliper_tick");
+    if (action === "sleep") triggerSleep();
+    else if (action === "console") toggleFactoryConsole(true);
+    else triggerJourneyAction(action);
+  });
+  document.getElementById("navHelp").addEventListener("click", function () { if (window.EPIPHANY_FP_SETTINGS) window.EPIPHANY_FP_SETTINGS.open(); else HUD.tip.show(this); });
   document.getElementById("navWalk").addEventListener("click", function () { setCameraMode("fp"); });
   document.getElementById("navBench").addEventListener("click", function () { setCameraMode("workbench"); });
   document.getElementById("navDyno").addEventListener("click", function () { setCameraMode("dyno"); });
@@ -6993,7 +6817,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     document.getElementById("navMute").textContent = m ? "SFX Off" : "SFX On";
   });
 
-  // ===================== Modular Act 2 Home Depot Parking Lot 3D Bridge =====================
+  // ===================== Modular Act 2 Home Supply Depot Parking Lot 3D Bridge =====================
   const depotLot = window.EPIPHANY_DEPOT_LOT_3D ? window.EPIPHANY_DEPOT_LOT_3D.createDepotLot3D({
     renderer: renderer,
     getSimState: function () { return state; },
@@ -7247,7 +7071,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     updateHud();
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
     lastRecap = WORLD.getRecap(state);
-    showSubtitle(lastRecap.title, lastRecap.lines.join(" "));
+    HUD.toast({ id: "recap", icon: "clock", title: lastRecap.title, text: lastRecap.lines[0], detail: lastRecap.lines.slice(1), ttl: 12000 });
 
     const titleEl = document.getElementById("titleScreen");
     titleEl.classList.add("fadeOut");
@@ -7329,6 +7153,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
+    HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"]].concat(ACTS_LOCKED ? [] : [["Tab", "Console"]]));
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
 
     const titleEl = document.getElementById("titleScreen");
@@ -7339,17 +7164,12 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     AudioMgr.playMusic("m_opening");
     AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
-    setTimeout(function () {
+    GameTime.after(0.75, function () {
       if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
         AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
-      }
-    }, 750);
-    setTimeout(function () {
-      const log = AudioMgr.getStats().voiceLog;
-      if (!factoryFloorActive && !depotLotActive && !pitchRoomActive && log[log.length - 1] === "v_intro_1") {
         AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
       }
-    }, 15600);
+    });
     saveState(true);
   }
 
@@ -7374,6 +7194,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   // Save & Career Drawer Controls
   document.getElementById("btnCloseSaveDrawer").addEventListener("click", function () { closeSaveDrawer(false); });
+  document.getElementById("saveCareerScrim").addEventListener("click", function () { closeSaveDrawer(false); });
   document.getElementById("btnSaveNow").addEventListener("click", function () {
     const res = saveState(true);
     if (res && res.ok) {
@@ -7455,7 +7276,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   // ===================== Main 60 FPS Render & Physics Loop =====================
   let lastFrameMs = performance.now();
-  const loopStartMs = lastFrameMs;
+  let loopStartMs = lastFrameMs;
   const desiredCamPos = new THREE.Vector3();
   const desiredLook = new THREE.Vector3();
   const smoothLook = new THREE.Vector3(0.0, 1.35, -2.0);
@@ -7466,9 +7287,14 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   function animate() {
     requestAnimationFrame(animate);
     const nowMs = performance.now();
-    const dt = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
+    // While paused, time stands still: dt is 0 and elapsed stays where it was, so every animation resumes in place.
+    if (gamePaused) loopStartMs += nowMs - lastFrameMs;
+    // Walking uses the real frame time (up to 0.25 s), so a slow frame rate does not slow the player down.
+    const frameSec = gamePaused ? 0 : Math.min(0.25, Math.max(0, (nowMs - lastFrameMs) * 0.001));
+    const dt = gamePaused ? 0 : Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
     lastFrameMs = nowMs;
     const elapsed = (nowMs - loopStartMs) * 0.001;
+    GameTime.step(dt);
     if (dt > 0) {
       fpsAvg = fpsAvg * 0.92 + (1 / dt) * 0.08;
       frameCount++;
@@ -7677,16 +7503,21 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     }
 
     // Second-order damped spring-mass Bourdon pressure gauge needle physics (omega=14.5 rad/s, zeta=0.42)
-    const normT = Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 66));
-    // Map 22C..88C thermal ramp to 20 PSI (+2.08 rad) -> 285 PSI (-1.52 rad) with pump pulsation & 82C wax lock impulse!
-    const baseTargetZ = 2.08 - normT * 3.60;
+    // Coolant heat for the fluid column and bubbles: 0 at room temperature, 1 at the 95 C top of the cycle.
+    // Once the prototype is packed the rig is empty and cold.
+    const normT = state.packedPrototype ? 0 : Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 73));
+    // The needle reads loop pressure, not temperature: about 15 psi while the pump runs, zero when it is off.
+    // Dial calibration from the GLB face: 20 psi at +2.08 rad, 285 psi at -1.52 rad.
+    const loopPsi = state.dyno.running ? state.dyno.pressureBar * 14.5 : 0;
+    const baseTargetZ = 2.08 - (loopPsi - 20) * (3.60 / 265);
     const pumpPulse = state.dyno.running
       ? (Math.sin(elapsed * 29.0) * 0.032 + Math.sin(elapsed * 47.0) * 0.015)
       : (isEurekaActive ? Math.sin(elapsed * 6.5) * 0.010 : Math.sin(elapsed * 2.2) * 0.004);
     dynoNeedlePhysics.target = baseTargetZ + pumpPulse;
     // Inject crisp hydraulic pressure impulse as wax actuator crosses 82C lock threshold!
-    if (state.dyno.tempC >= 80.5 && dynoNeedlePhysics.lastTempC < 80.5) {
-      dynoNeedlePhysics.vel -= 4.2;
+    if (state.dyno.running && state.dyno.tempC >= 82.0 && dynoNeedlePhysics.lastTempC < 82.0) {
+      // The valve opening the radiator path gives a small pressure flick.
+      dynoNeedlePhysics.vel -= 0.6;
       dynoNeedlePhysics.impulseApplied = true;
     } else if (state.dyno.tempC < 40.0) {
       dynoNeedlePhysics.impulseApplied = false;
@@ -7700,6 +7531,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         - 2.0 * dynoNeedlePhysics.zeta * dynoNeedlePhysics.omega * dynoNeedlePhysics.vel;
       dynoNeedlePhysics.vel += acc * subDt;
       dynoNeedlePhysics.angle += dynoNeedlePhysics.vel * subDt;
+      // The stop pin at 0 psi: the needle cannot swing below zero.
+      const zeroPsiAngle = 2.08 + 20 * (3.60 / 265);
+      if (dynoNeedlePhysics.angle > zeroPsiAngle) { dynoNeedlePhysics.angle = zeroPsiAngle; dynoNeedlePhysics.vel = Math.min(0, dynoNeedlePhysics.vel); }
     }
     if (glbDynoNeedle) {
       glbDynoNeedle.rotation.z = dynoNeedlePhysics.angle;
@@ -7787,7 +7621,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         (endingCard && !endingCard.classList.contains("hidden")) ||
         !document.getElementById("factoryModal").classList.contains("hidden") ||
         (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen());
-      const aim = FP.update(dt, !modalOpen);
+      const aim = FP.update(frameSec, !modalOpen);
       camera.getWorldDirection(smoothLook).add(camera.position);
       // 35mm focus follows the surface under the crosshair
       if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.5, Math.min(4.2, aim.aimDistance)), aim.target ? 1.24 : 1.30);
@@ -7809,9 +7643,13 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.48, camera.position.distanceTo(desiredLook)), 1.16);
     } else {
       const preset = CAM_PRESETS[cameraMode] || CAM_PRESETS.workbench;
-      camera.position.lerp(preset.pos, Math.min(1, dt * 6.5));
+      stationBasePos.lerp(preset.pos, Math.min(1, dt * 6.5));
+      camera.position.copy(stationBasePos);
       smoothLook.lerp(preset.look, Math.min(1, dt * 6.5));
       camera.lookAt(smoothLook);
+      // A panel that needs the cursor (the factory console, saves) frees it from the dyno look-around.
+      if (FP.isLocked() && (saveDrawerOpen || !document.getElementById("factoryModal").classList.contains("hidden"))) FP.releaseLook();
+      FP.applyStationLook(camera);
       if (lookdevPipeline) {
         const stationFocus = Math.max(0.45, camera.position.distanceTo(preset.look));
         lookdevPipeline.setFocus(stationFocus, cameraMode === "dyno" ? 1.08 : 1.18);
@@ -7860,6 +7698,13 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   // Expose deterministic inspection/control API for automated verification
   window.__EPIPHANY__ = {
     getState: function () { return state; },
+    // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
+    hud: {
+      setCinematic: function (on) { hudCinematic = !!on; showFpTarget(cameraMode === "fp" ? FP.getTarget() : null); },
+      progress: function () { hudProgress(); },
+      nudgeObjective: function () { hudNudgeObjective(); },
+      isStalled: function () { return document.body.classList.contains("epiStalled"); }
+    },
     // What the scene actually draws next to what the state says it should (for automated world checks).
     getWorldProbe: function () {
       const boxObj = glbShipBox && glbGarageLoaded ? glbShipBox : shipGroup;
@@ -7916,6 +7761,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     setCameraMode: setCameraMode,
     fp: FP,
     enterCarSpot: enterCarSpot,
+    // Live camera and scene, for proof scripts that check what the view could clip into.
+    getView: function () { return { camera: camera, scene: scene }; },
     // Places the player on the floor at (x, z); y is ignored (eye height comes from the controller).
     setFpView: function (x, y, z, yaw, pitch) {
       FP.setPose({ x: x, z: z, yaw: yaw, pitch: pitch });
@@ -7983,6 +7830,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       };
     },
     getAudioStats: function () { return AudioMgr.getStats(); },
+    audio: AudioMgr,
     toggleMute: function () { return AudioMgr.toggleMute(); },
     assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
     installNextPart: attemptInstallNextPart,
@@ -8061,10 +7909,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     getJourneyProgress: function () {
       const oemState = (factoryFloor && factoryFloor.getOemState) ? factoryFloor.getOemState() : (state.oemSupply || null);
       return SIM.getCampaignJourneyProgress(state, { oemState: oemState });
-    },
-    setJourneyCollapsed: function (collapsed) {
-      journeyCollapsed = !!collapsed;
-      renderJourneyRibbon();
     },
     getGlbStatus: function () { return { garage: glbGarageLoaded, garageShell: glbGarageShellLoaded, garageLightMap: garageLightMapLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
     getWebGLMemory: function () {

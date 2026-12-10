@@ -119,14 +119,14 @@ test("the player slides along a wall without sticking or jitter", () => {
 });
 
 test("walking is frame-rate independent", () => {
-  const ends = [30, 60, 144].map(function (fps) {
+  const ends = [8, 30, 60, 144].map(function (fps) { // 8 fps: a slow machine still walks at full speed
     const { ctl } = world();
     ctl.setPose({ x: 1.2, z: 2.2, yaw: 0.1, pitch: 0 });
     const p = walk(ctl, 1, 0.4, 1.5, fps);
     return [p.x, p.z];
   });
   for (const e of ends) {
-    assert.ok(Math.hypot(e[0] - ends[1][0], e[1] - ends[1][1]) < 0.01, "end points differ by frame rate: " + JSON.stringify(ends));
+    assert.ok(Math.hypot(e[0] - ends[2][0], e[1] - ends[2][1]) < 0.01, "end points differ by frame rate: " + JSON.stringify(ends));
   }
 });
 
@@ -328,4 +328,19 @@ test("every car close-up spot is in open air at the car's current placement", as
     assert.ok(nearest >= 0.05, name + " eye is " + nearest.toFixed(3) + " m from the car body (needs 5 cm)");
     assert.ok(firstHit > 0.6, name + ": the car body blocks the view " + (firstHit * 100).toFixed(0) + "% of the way to its target");
   }
+});
+
+test("station look-around eases into its limits without a hard stop and comes straight back", () => {
+  const lim = 0.7;
+  let a = 0;
+  const path = [];
+  for (let i = 0; i < 40; i++) { a = FP.softTurn(a, 0.05, lim); path.push(a); } // 2 rad of mouse motion
+  assert.ok(path.every((v, i) => i === 0 || v > path[i - 1]), "keeps turning outward, slower and slower");
+  assert.ok(a < lim && a > lim * 0.98, "approaches the limit but never reaches it: " + a);
+  assert.ok(FP.softTurn(0, 0.05, lim) > 0.0499, "near the center the turn is one to one");
+  const back = FP.softTurn(a, -0.1, lim);
+  assert.ok(Math.abs(back - (a - 0.1)) < 1e-12, "turning back toward the center is one to one");
+  const across = FP.softTurn(0.1, -0.3, lim);
+  assert.ok(across < -0.19 && across > -0.2, "crossing the center continues on the other side: " + across);
+  assert.ok(Math.abs(FP.softTurn(a, 50, lim)) < lim, "a huge flick still stays inside the limit");
 });
