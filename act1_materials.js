@@ -62,5 +62,32 @@
     return mat;
   }
 
-  return { COOLANT: COOLANT, createCoolantMaterial: createCoolantMaterial, createThinGlassMaterial: createThinGlassMaterial };
+  // Gas bubbles inside a liquid. Seen from outside, total internal reflection makes a bubble's rim a bright
+  // silver ring while its middle passes the light behind it. Bubbles must stay opaque so three.js renders them
+  // into the transmission pass and the coolant around them tints and refracts them; the middle is darkened so
+  // the liquid's color dominates there.
+  function createBubbleMaterial(THREE) {
+    const mat = new THREE.MeshPhysicalMaterial({
+      name: "act1_bubble",
+      color: 0xe8efe9,
+      metalness: 1.0,
+      roughness: 0.06
+    });
+    mat.customProgramCacheKey = function () { return "act1_bubble_v1"; };
+    mat.onBeforeCompile = function (shader) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        "{float bNdv=saturate(dot(normalize(vNormal),normalize(vViewPosition)));" +
+        "outgoingLight*=mix(1.0,0.18,smoothstep(0.35,0.85,bNdv));}\n#include <opaque_fragment>"
+      );
+    };
+    return mat;
+  }
+
+  return {
+    COOLANT: COOLANT,
+    createCoolantMaterial: createCoolantMaterial,
+    createThinGlassMaterial: createThinGlassMaterial,
+    createBubbleMaterial: createBubbleMaterial
+  };
 });
