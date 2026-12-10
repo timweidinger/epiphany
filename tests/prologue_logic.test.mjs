@@ -68,7 +68,7 @@ test("Friday at the plant: each scene in order, in its space, with its word and 
   });
 });
 
-test("Every scene names a start anchor that its space has, and only the car scenes start seated", () => {
+test("Every scene names a start anchor that its space has, and the car and office chair scenes start seated", () => {
   const S = require("../prologue_standins.js");
   const THREE = { Group: class { constructor() { this.children = []; this.position = { set() {} }; } add() {} }, Object3D: class { constructor() { this.userData = {}; this.position = { set() {} }; } },
     Mesh: class { constructor() { this.userData = {}; this.position = { set() {} }; } }, HemisphereLight: class { constructor() { this.position = { set() {} }; } }, BoxGeometry: class { dispose() {} }, MeshStandardMaterial: class { dispose() {} } };
@@ -76,7 +76,7 @@ test("Every scene names a start anchor that its space has, and only the car scen
   for (const ph of sim.PROLOGUE_PHASES) {
     const space = ph.space === "car" ? "plant_lot" : ph.space;
     assert.ok(S.mount(space, { THREE, scene }).nodes[ph.startAt], ph.id + ": " + ph.startAt + " is in " + space);
-    assert.equal(!!ph.seated, ph.id === "lot" || ph.id === "drive", ph.id);
+    assert.equal(!!ph.seated, ["lot", "take_envelope", "return_badge", "drive"].includes(ph.id), ph.id);
   }
 });
 
