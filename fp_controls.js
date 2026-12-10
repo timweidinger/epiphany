@@ -47,6 +47,15 @@
     engine_bay: { eye: [0.75, 1.38, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 } // leaning over the right fender
   };
 
+  // Turns angle a by d toward or past a soft limit: moving outward slows smoothly as a nears lim and never reaches
+  // it (no hard stop); moving back toward the center is one to one.
+  function softTurn(a, d, lim) {
+    if (a * d < 0 && Math.abs(d) <= Math.abs(a)) return a + d;
+    if (a * d < 0) { d += a; a = 0; } // crosses the center: the rest moves outward on the other side
+    const u = Math.max(-0.999, Math.min(0.999, a / lim));
+    return lim * Math.max(-0.999, Math.min(0.999, Math.tanh(Math.atanh(u) + d / lim)));
+  }
+
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
   function smooth01(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 
@@ -300,6 +309,8 @@
   // nearest of hitDistance (a prebuilt proxy, used when the prop's meshes were merged into the static shell) and
   // the meshes under mesh and live. The usable target is the nearest one within reach that nothing else hides.
   // Small targets may set cone (radians): they also count when the crosshair passes that close to their center.
+  // A target may set acceptHit(worldPoint): only crosshair hits on its meshes that it accepts count (a region of a
+  // large object, such as the car's open engine bay).
   function createTargeting(THREE, cfg) {
     const ray = new THREE.Ray(), localRay = new THREE.Ray(), inverse = new THREE.Matrix4();
     const sphere = new THREE.Sphere(), point = new THREE.Vector3(), toCenter = new THREE.Vector3();
@@ -309,7 +320,7 @@
     // triangles were tested one by one because their mesh had no acceleration tree yet.
     const stats = { meshes: 0, treeCasts: 0, slowCasts: 0, slowTriangles: 0, treesPending: 0 };
     const SAME_SURFACE = 0.03; // m: a target hit this close to the nearest surface is that surface
-    let bestDistance = 0, wholeScene = false;
+    let bestDistance = 0, wholeScene = false, acceptHit = null;
 
     function blocksView(mesh) {
       // The static shell's depth proxies stand in for the merged meshes they cover.
@@ -332,7 +343,9 @@
         const side = mesh.userData.depthProxy ? mesh.material.side : THREE.DoubleSide;
         const hit = geo.boundsTree.raycastFirst(localRay, side);
         if (!hit) return;
-        const d = point.copy(hit.point).applyMatrix4(mesh.matrixWorld).distanceTo(ray.origin);
+        point.copy(hit.point).applyMatrix4(mesh.matrixWorld);
+        if (acceptHit && !acceptHit(point)) return;
+        const d = point.distanceTo(ray.origin);
         if (d < bestDistance) bestDistance = d;
         return;
       }
@@ -342,6 +355,7 @@
       raycaster.far = bestDistance;
       mesh.raycast(raycaster, hits);
       for (let i = 0; i < hits.length; i++) {
+        if (acceptHit && !acceptHit(hits[i].point)) continue;
         if (hits[i].distance < bestDistance) bestDistance = hits[i].distance;
       }
     }
@@ -362,9 +376,16 @@
     function targetDistance(t, limit) {
       if (!shown(t.mesh)) return Infinity;
       bestDistance = limit;
-      if (t.hitDistance) bestDistance = Math.min(bestDistance, t.hitDistance(raycaster));
+      if (t.hitDistance) {
+        const d = t.hitDistance(raycaster);
+        // The prebuilt proxy reports only its first hit: a region filter checks that point, and the target's own
+        // meshes (visited below) still find hits behind it.
+        if (d < bestDistance && (!t.acceptHit || t.acceptHit(ray.at(d, point)))) bestDistance = d;
+      }
+      acceptHit = t.acceptHit || null;
       visit(t.mesh);
       if (t.live) for (let i = 0; i < t.live.length; i++) if (shown(t.live[i])) visit(t.live[i]);
+      acceptHit = null;
       return bestDistance < limit ? bestDistance : Infinity;
     }
 
@@ -471,6 +492,17 @@
     let touchId = null, touchX = 0, touchY = 0, touchMoved = false;
     // Optional fn(dx, dy) that sees look motion first; returning true keeps it from turning the camera (drags).
     let lookConsumer = null;
+    // Look-around at a station view (the dyno): { yaw, pitch, limYaw, limPitch, lastApplyMs }, or null.
+    let station = null, lockReleasedMs = -1e9;
+    const UP = new THREE.Vector3(0, 1, 0), RIGHT = new THREE.Vector3(1, 0, 0);
+    const baseQuat = new THREE.Quaternion(), baseInv = new THREE.Quaternion(), turnQuat = new THREE.Quaternion(), qYaw = new THREE.Quaternion(), qPitch = new THREE.Quaternion();
+    const neck = new THREE.Vector3();
+    function stationLive() { return !!station && performance.now() - station.lastApplyMs < 250; }
+    function stationTurn(dx, dy) {
+      const k = ctl.tuning.radPerPixel * ctl.settings.sensitivity;
+      station.yaw = softTurn(station.yaw, -dx * k, station.limYaw);
+      station.pitch = softTurn(station.pitch, -dy * k * (ctl.settings.invertY ? -1 : 1), station.limPitch);
+    }
 
     try {
       const saved = JSON.parse(storage().getItem(SETTINGS_KEY) || "null");
@@ -501,7 +533,7 @@
 
     function refreshHint() {
       const free = active && !focused && !engaged();
-      hint.style.display = free ? "block" : "none";
+      hint.style.display = free || (!!station && !locked && !touchMode) ? "block" : "none";
       doc.body.classList.toggle("fpLookFree", free || (active && focused && !focusKeepsLook));
       // The player released the mouse (Esc) in first person: the page shows its settings panel and pauses.
       if (free !== doc.body.classList.contains("fpPaused")) {
@@ -547,13 +579,18 @@
       lockPending = false;
       // The first motion event after a lock can carry the distance the cursor traveled while it was free.
       skipMove = locked;
-      if (!locked) clearHeld();
+      if (!locked) { clearHeld(); lockReleasedMs = performance.now(); }
       if (!locked && focused && focusLookAround > 0) { focused = false; focusLookAround = 0; startBlend(); }
       refreshHint();
     });
     doc.addEventListener("pointerlockerror", function () { lockPending = false; refreshHint(); });
 
     doc.addEventListener("mousemove", function (e) {
+      if (locked && stationLive()) {
+        if (skipMove) { skipMove = false; return; }
+        if (!(lookConsumer && lookConsumer(e.movementX, e.movementY))) stationTurn(e.movementX, e.movementY);
+        return;
+      }
       if (!locked || !active || (focused && !focusKeepsLook) || performance.now() - lastUpdateMs >= 250) return;
       if (skipMove) { skipMove = false; return; }
       if (lookConsumer && lookConsumer(e.movementX, e.movementY)) return;
@@ -561,13 +598,14 @@
     });
 
     canvas.addEventListener("mousedown", function (e) {
+      if (e.button === 0 && stationLive() && !locked) { touchMode = false; requestLook(); return; }
       if (e.button !== 0 || !live()) return;
       touchMode = false;
       if (!locked) requestLook(); else useTarget();
     });
 
     doc.addEventListener("pointerdown", function (e) {
-      if (e.pointerType === "mouse" || !(live() || (focused && focusLookAround > 0 && active))) return;
+      if (e.pointerType === "mouse" || !(live() || stationLive() || (focused && focusLookAround > 0 && active))) return;
       touchMode = true;
       refreshHint();
       if (e.target !== canvas || touchId !== null) return;
@@ -579,6 +617,10 @@
       if (Math.abs(dx) + Math.abs(dy) > 6) touchMoved = true;
       if (!touchMoved) return;
       touchX = e.clientX; touchY = e.clientY;
+      if (stationLive()) {
+        if (!(lookConsumer && lookConsumer(dx, dy))) stationTurn(dx * ctl.tuning.touchLookScale, dy * ctl.tuning.touchLookScale);
+        return;
+      }
       if (!(live() || (focused && focusLookAround > 0 && active)) || (lookConsumer && lookConsumer(dx, dy))) return;
       ctl.look(dx * ctl.tuning.touchLookScale, dy * ctl.tuning.touchLookScale);
     });
@@ -759,6 +801,35 @@
         try { storage().setItem(SETTINGS_KEY, JSON.stringify(ctl.settings)); } catch (_) {}
         return Object.assign({}, ctl.settings);
       },
+      // Station look-around: begin when a station view takes the camera (limits in radians), end when it leaves.
+      // Each frame, after the station's camera code has set its base pose, applyStationLook(camera) turns the head
+      // by the player's offset around that base, with a few centimeters of neck motion. The offset stays where
+      // the player leaves it until endStationLook.
+      beginStationLook: function (limYaw, limPitch) {
+        station = { yaw: 0, pitch: 0, limYaw: limYaw, limPitch: limPitch, lastApplyMs: performance.now() };
+        refreshHint();
+      },
+      endStationLook: function () {
+        if (!station) return;
+        station = null;
+        refreshHint();
+      },
+      applyStationLook: function (cam) {
+        if (!station) return;
+        station.lastApplyMs = performance.now();
+        baseQuat.copy(cam.quaternion);
+        qYaw.setFromAxisAngle(UP, station.yaw);
+        qPitch.setFromAxisAngle(RIGHT, station.pitch);
+        cam.quaternion.copy(qYaw).multiply(baseQuat).multiply(qPitch);
+        // The head turns about the neck, about 10 cm below and 9 cm behind the eyes.
+        turnQuat.copy(cam.quaternion).multiply(baseInv.copy(baseQuat).invert());
+        neck.set(0, -0.1, 0.09).applyQuaternion(baseQuat);
+        cam.position.add(neck).sub(neck.applyQuaternion(turnQuat));
+        cam.updateMatrixWorld();
+      },
+      getStationLook: function () { return station ? { yaw: station.yaw, pitch: station.pitch } : null; },
+      // True when Esc has just freed the mouse (or the mouse is still locked): that Esc must not also leave the station.
+      escFreesMouse: function () { return locked || performance.now() - lockReleasedMs < 300; },
       // fn(dx, dy) receives look motion (pointer-lock counts, or touch pixels) before the camera does; it returns
       // true to consume it. Pass null to give the motion back to the camera.
       setLookConsumer: function (fn) { lookConsumer = typeof fn === "function" ? fn : null; },
@@ -772,6 +843,7 @@
     TUNING: TUNING,
     CAR_SPOTS: CAR_SPOTS,
     spotIsClear: spotIsClear,
+    softTurn: softTurn,
     createNav: createNav,
     createBoxNav: createBoxNav,
     createController: createController,

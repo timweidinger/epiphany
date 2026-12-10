@@ -350,7 +350,7 @@ def master_voice(raw_wav, out_mp3, clip, voice_cfg, targets):
             check=True,
         )
         return measure_loudness(out_mp3)
-    target_lufs = float(targets["voice_lufs"])
+    target_lufs = float(voice_cfg.get("lufs", targets["voice_lufs"]))
     trim = (
         "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05,"
         "areverse,"
@@ -736,7 +736,7 @@ def cmd_verify(args):
         elif kind == "voice" and "fixed_gain_db" in manifest["voices"][clip["voice"]]:
             if tp > -2.5:
                 flags.append(f"thought_peak(TP={tp:+.1f})")
-        elif kind == "voice" and not (-17.0 <= lufs <= -15.0):
+        elif kind == "voice" and abs(lufs - float(manifest["voices"][clip["voice"]].get("lufs", manifest["targets"]["voice_lufs"]))) > 1.0:
             flags.append(f"voice_lufs({lufs:+.1f})")
         elif kind == "sfx":
             x_sfx = read_f32_pcm(mp3_path, info["channels"])
