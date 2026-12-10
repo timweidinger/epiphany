@@ -1955,6 +1955,7 @@
         uGrain: { value: 0.03 },
         uTime: { value: 0.0 },
         uWarmth: { value: 0.0 },
+        uHighlightHue: { value: 0.0 },
         uShadowTint: { value: new THREE.Vector3(1.01, 0.985, 0.95) },
         uHighlightTint: { value: new THREE.Vector3(1.03, 0.995, 0.945) }
       },
@@ -1969,6 +1970,7 @@
         "uniform float uGrain;",
         "uniform float uTime;",
         "uniform float uWarmth;",
+        "uniform float uHighlightHue;",
         "uniform vec3 uShadowTint;",
         "uniform vec3 uHighlightTint;",
         "varying vec2 vUv;",
@@ -1996,7 +1998,12 @@
         "  float g = texture2D(tDiffuse, vUv).g;",
         "  float b = texture2D(tDiffuse, clamp(vUv - caOff, vec2(0.0), vec2(1.0))).b;",
         "  vec3 col = vec3(r, g, b) * uExposure;",
-        "  col = acesFilm(col);",
+        // Bright highlights keep their hue: the per-channel curve bleaches a sunlit green panel to beige, while a
+        // camera's highlight roll-off keeps it green. Above about 1.0 the result moves toward the same curve
+        // applied to the brightest channel with the color's ratios kept, by uHighlightHue.
+        "  float hMax = max(max(col.r, col.g), col.b);",
+        "  vec3 hueKept = col * (acesFilm(vec3(hMax)).g / max(hMax, 1e-4));",
+        "  col = mix(acesFilm(col), clamp(hueKept, 0.0, 1.0), smoothstep(1.0, 4.0, hMax) * uHighlightHue);",
         "  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));",
         "  vec3 shTint = mix(uShadowTint, vec3(1.03, 0.985, 0.925), uWarmth);",
         "  vec3 hiTint = mix(uHighlightTint, vec3(1.07, 1.00, 0.90), uWarmth);",
@@ -2690,6 +2697,7 @@
       if (!params) return;
       if (typeof params.exposure === "number") gradePass.uniforms.uExposure.value = params.exposure;
       if (typeof params.warmth === "number") gradePass.uniforms.uWarmth.value = params.warmth;
+      if (typeof params.highlightHue === "number") gradePass.uniforms.uHighlightHue.value = params.highlightHue;
       if (typeof params.vignette === "number") gradePass.uniforms.uVignette.value = params.vignette;
       if (typeof params.chroma === "number") gradePass.uniforms.uChroma.value = params.chroma;
       if (typeof params.grain === "number") gradePass.uniforms.uGrain.value = params.grain;
