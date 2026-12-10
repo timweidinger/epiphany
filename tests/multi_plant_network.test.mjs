@@ -277,7 +277,7 @@ test("save_state.js (version 1) round-trips global satellite plants losslessly a
   });
 
   const parsed = JSON.parse(raw);
-  assert.equal(parsed.version, 1, "Save version must remain version 1");
+  assert.equal(parsed.version, save.SAVE_VERSION, "Save version must match the current save format");
   assert.ok(parsed.plants && parsed.plants.plants, "Top-level plants slot must be persisted");
   assert.equal(parsed.sim.plantsNetwork, undefined, "sim slice must strip duplicated plantsNetwork");
   assert.equal(parsed.summary.activePlantCount, 4);

@@ -1314,6 +1314,13 @@
     if (s.rawKits < 1) {
       return { state: s, ok: false, reason: "No raw 20-part kits in garage inventory. Order kits before starting a crew shift." };
     }
+    // One 8-hour crew shift per game day (7:00 AM to 3:00 PM). The clock moves to the end of the shift.
+    if (s.act2.lastShiftDay === (s.day || 1)) {
+      return { state: s, ok: false, reason: "The crew already worked today's shift. Sleep to start the next day." };
+    }
+    s.act2.lastShiftDay = s.day || 1;
+    s.clockMin = Math.max(Number(s.clockMin) || SIM.DAY_START_MIN, SIM.CREW_SHIFT_END_MIN);
+    s.timeOfDay = SIM.timeOfDayFromClock(s.clockMin);
 
     const rng = makeRng(typeof opts.rngSeed === "number" ? opts.rngSeed : ((s.day || 1) * 997 + (s.act2.shiftCount + 1) * 53));
     const events = [];
