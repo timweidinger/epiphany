@@ -7416,7 +7416,12 @@ window.EPI_BOOT = (function () {
 
     document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed || rigEmpty);
     document.getElementById("dynoPanel").dataset.phase = rigEmpty ? "empty" : d.completed ? "done" : d.running ? "running" : "idle";
-    document.getElementById("btnGoPack").classList.toggle("hidden", !d.completed || state.packedPrototype);
+    document.getElementById("btnGoPack").classList.toggle("hidden", ACTS_LOCKED || !d.completed || state.packedPrototype);
+    // Act 1 shows no status buttons: Run appears only while the cycle can start; the box is a walk away.
+    if (ACTS_LOCKED) {
+      btnRun.classList.toggle("hidden", !canRun);
+      if (canRun) btnRun.textContent = "Run";
+    }
     drawDynoGauge(rigEmpty ? 22.0 : d.tempC, 0, rigEmpty ? 0 : d.strokeMm);
   }
 
@@ -7455,6 +7460,12 @@ window.EPI_BOOT = (function () {
       btnPack.textContent = "Pass Benchtop Thermal Dyno First";
     } else {
       btnPack.textContent = "Pack in Foam, Print Slip & Tape Box";
+    }
+    // Act 1 shows no status buttons: only the action the player can take now, in one word. Sleep is at the door.
+    if (ACTS_LOCKED) {
+      btnPack.classList.toggle("hidden", !can.ok);
+      if (can.ok) btnPack.textContent = "Pack";
+      btnSleep.classList.add("hidden");
     }
   }
 
