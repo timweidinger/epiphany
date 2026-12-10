@@ -1038,8 +1038,7 @@
         tempC: 22.0,
         strokeMm: 0.0,
         pressureBar: 1.5,
-        efficiencyGainPct: 0.0,
-        frictionReductionPct: 0.0,
+        openedAtC: null,
         leakSccm: 0.0,
         progress: 0
       },
@@ -1425,26 +1424,28 @@
     return { state: s, ok: true };
   }
 
+  const DYNO_START_C = 22.0;
+  const DYNO_OPEN_C = 82.0;
+  const DYNO_END_C = 95.0;
+  const DYNO_FULL_STROKE_MM = 8.0;
   function computeDynoTelemetry(progress) {
     const p = Math.max(0, Math.min(1, progress));
-    // Temp climbs 22C -> 65C -> 82C -> 88C
-    const tempC = 22.0 + p * 66.0;
-    // Wax capsule stays sealed below 80C, then smoothly strokes 0 -> 8.0 mm from 80C to 88C
+    // The service-manual test: heat the element in coolant from 22 C to 95 C. A standard 82 C element starts
+    // to open at 82.0 C and reaches its full 8.0 mm lift at 95 C. A bench measures opening temperature,
+    // stroke and leak; it cannot measure fuel or friction, so it reports neither.
+    const tempC = DYNO_START_C + p * (DYNO_END_C - DYNO_START_C);
     let strokeMm = 0.0;
-    if (tempC >= 80.0) {
-      const tNorm = Math.min(1, (tempC - 80.0) / 8.0);
-      strokeMm = 8.0 * (tNorm * tNorm * (3 - 2 * tNorm));
+    if (tempC > DYNO_OPEN_C) {
+      const tNorm = Math.min(1, (tempC - DYNO_OPEN_C) / (DYNO_END_C - DYNO_OPEN_C));
+      strokeMm = DYNO_FULL_STROKE_MM * (tNorm * tNorm * (3 - 2 * tNorm));
     }
-    const pressureBar = 1.50 + 0.32 * Math.sin(p * Math.PI * 0.85);
-    const effProgress = Math.max(0, Math.min(1, (tempC - 55.0) / 30.0));
-    const frictionReductionPct = Number((38.0 * effProgress).toFixed(1));
-    const efficiencyGainPct = Number((13.4 * effProgress).toFixed(1));
+    // A cooling loop runs near 1 bar (about 15 psi); hot coolant raises it a little.
+    const pressureBar = 1.0 + 0.1 * p;
     return {
       tempC: Number(tempC.toFixed(1)),
       strokeMm: Number(strokeMm.toFixed(2)),
       pressureBar: Number(pressureBar.toFixed(2)),
-      frictionReductionPct: frictionReductionPct,
-      efficiencyGainPct: efficiencyGainPct,
+      openedAtC: tempC > DYNO_OPEN_C ? DYNO_OPEN_C : null,
       leakSccm: 0.0
     };
   }
@@ -1464,7 +1465,7 @@
     s.dyno.running = true;
     s.dyno.progress = 0;
     s.phase = "dyno_running";
-    addLog(s, "85C coolant thermal cycle running on benchtop dyno rig.");
+    addLog(s, "Thermal cycle running on the bench dyno: 22 C to 95 C.");
     return { state: s, ok: true };
   }
 
@@ -1476,15 +1477,14 @@
     s.dyno.tempC = t.tempC;
     s.dyno.strokeMm = t.strokeMm;
     s.dyno.pressureBar = t.pressureBar;
-    s.dyno.frictionReductionPct = t.frictionReductionPct;
-    s.dyno.efficiencyGainPct = t.efficiencyGainPct;
+    s.dyno.openedAtC = t.openedAtC;
     s.dyno.leakSccm = t.leakSccm;
     if (s.dyno.progress >= 1) {
       s.dyno.running = false;
       s.dyno.completed = true;
       spendClock(s, ACTION_COSTS.dyno_cycle);
       s.phase = "eureka";
-      addLog(s, "EUREKA! -38% warm-up friction, +13.4% cold-start efficiency, 0.0 sccm bypass leak!");
+      addLog(s, "It works: opened at 82.0 C, full 8.0 mm stroke at 95 C, 0.0 sccm bypass leak.");
       return { state: s, completed: true };
     }
     return { state: s, completed: false };
@@ -1569,6 +1569,8 @@
         events.push({ type: "shipment_delivered", day: s.day, shipmentId: sh.id, kind: sh.kind, text: "Delivered: " + sh.label + "." });
         if (sh.kind === "prototype" && (s.phase === "sleep_ready" || s.phase === "packed")) {
           s.phase = "morning_ringing";
+          // He wakes at 6:30; Meridian's call comes at 6:40, as the narrator says.
+          s.clockMin = LAB_CALL_MIN;
           addLog(s, "Morning sunlight fills the garage. The wall phone is ringing!");
           events.push({ type: "morning_ringing", day: s.day, text: "The wall phone is ringing." });
         }
@@ -2304,7 +2306,7 @@
       : dynoDone
         ? (s.shippedPrototype ? "Prototype Shipped | Answer Phone" : s.packedPrototype ? "Box Taped | Sleep Until Pickup" : "82C Eureka! Pack & Ship Prototype")
         : installedCount >= 20
-          ? "20/20 Built | Run 85C Dyno Cycle"
+          ? "20/20 Built | Run the Thermal Cycle"
           : (installedCount + "/20 Parts Seated");
 
     const crewCount = a2 && Array.isArray(a2.crew) ? a2.crew.length : 0;
@@ -2339,23 +2341,23 @@
         unlockCriteria: step1Done
           ? "Complete: ThermoLock-82 validated at 82C and Meridian 12-unit pilot PO signed."
           : (installedCount < 20
-            ? "Assemble all 20 ThermoLock-82 parts on the oak workbench (" + installedCount + "/20), torque 3 flange bolts to 12.0 Nm, then pass the 85C coolant dyno."
+            ? "Assemble all 20 ThermoLock-82 parts on the oak workbench (" + installedCount + "/20), torque 3 flange bolts to 12.0 Nm, then pass the thermal cycle on the dyno."
             : !dynoDone
-              ? "Mount ThermoLock-82 on the benchtop coolant dyno and pass the 85C cycle (8.0 mm stroke, 0.0 sccm leak)."
+              ? "Mount ThermoLock-82 on the benchtop coolant dyno and pass the thermal cycle (opens at 82 C, 8.0 mm stroke, 0.0 sccm leak)."
               : "Ship the verified prototype to Detroit, sleep, and answer the wall phone for Meridian Auto's pilot PO."),
         action: installedCount < 20 ? "workbench" : (!dynoDone ? "dyno" : (!s.shippedPrototype ? "ship" : "phone"))
       },
       {
         id: "act2_crew",
         step: 2,
-        label: "2. Home Depot Crew",
+        label: "2. Depot Crew",
         shortLabel: "2. Depot Crew",
         actTag: "Act 2 Hustle",
         status: step2Done ? "done" : (step1Done ? "active" : "locked"),
         progressText: step2Prog,
         unlockCriteria: step2Done
-          ? "Complete: Day-labor garage crew hired from the 6:30 AM Home Depot parking lot."
-          : "Accept the Meridian Auto 12-unit Pilot PO, then visit the 6:30 AM Home Depot parking lot to negotiate and hire your first garage bench crew.",
+          ? "Complete: Day-labor garage crew hired from the 6:30 AM Home Supply Depot parking lot."
+          : "Accept the Meridian Auto 12-unit Pilot PO, then visit the 6:30 AM Home Supply Depot parking lot to negotiate and hire your first garage bench crew.",
         action: "act2_lot"
       },
       {
@@ -2522,7 +2524,7 @@
     // Nothing runs while the game is closed, and a thermal cycle cannot pause: an interrupted run starts over.
     if (m.phase === "dyno_running" && m.dyno.running && !m.dyno.completed) {
       m.phase = "dyno_ready";
-      Object.assign(m.dyno, { mounted: true, running: false, progress: 0, tempC: 22.0, strokeMm: 0.0, pressureBar: 1.5, efficiencyGainPct: 0.0, frictionReductionPct: 0.0, leakSccm: 0.0 });
+      Object.assign(m.dyno, { mounted: true, running: false, progress: 0, tempC: 22.0, strokeMm: 0.0, pressureBar: 1.0, openedAtC: null, leakSccm: 0.0 });
       repairs.push("The dyno run was cut off when the game closed. The valve is still on the rig; run the cycle again.");
     }
     // A phone call cannot be resumed mid-sentence: the call dropped, and Meridian rings back.

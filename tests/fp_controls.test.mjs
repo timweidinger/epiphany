@@ -119,14 +119,14 @@ test("the player slides along a wall without sticking or jitter", () => {
 });
 
 test("walking is frame-rate independent", () => {
-  const ends = [30, 60, 144].map(function (fps) {
+  const ends = [8, 30, 60, 144].map(function (fps) { // 8 fps: a slow machine still walks at full speed
     const { ctl } = world();
     ctl.setPose({ x: 1.2, z: 2.2, yaw: 0.1, pitch: 0 });
     const p = walk(ctl, 1, 0.4, 1.5, fps);
     return [p.x, p.z];
   });
   for (const e of ends) {
-    assert.ok(Math.hypot(e[0] - ends[1][0], e[1] - ends[1][1]) < 0.01, "end points differ by frame rate: " + JSON.stringify(ends));
+    assert.ok(Math.hypot(e[0] - ends[2][0], e[1] - ends[2][1]) < 0.01, "end points differ by frame rate: " + JSON.stringify(ends));
   }
 });
 

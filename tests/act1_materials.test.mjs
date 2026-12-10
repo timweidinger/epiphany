@@ -65,3 +65,52 @@ test("stage 2 solids are named for the story, return their textures for disposal
   assert.ok(rust.material.roughness >= 0.9);
   for (const r of [molded, cut, brass, rust]) assert.ok(r.textures.length > 0 && r.textures.every(Boolean));
 });
+
+test("tape handwriting is drawn as marker strokes for every character the story writes", () => {
+  const strokes = [];
+  const ctx = new Proxy({ measureText: () => ({ width: 10 }) }, {
+    get: (t, k) => (k in t ? t[k] : k === "stroke" ? () => strokes.push(1) : () => {}),
+    set: (t, k, v) => { t[k] = v; return true; }
+  });
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  class CanvasTexture { constructor(c) { this.image = c; } }
+  const T = { ...THREE, CanvasTexture, SRGBColorSpace: "srgb" };
+  for (const text of ["82 C  8.0 mm", "ThermoLock-82"]) {
+    strokes.length = 0;
+    const r = A.createTapeMaterial(T, { text });
+    assert.equal(r.material.name, "act1_tape");
+    const visible = [...text].filter((c) => c !== " ").length;
+    assert.ok(strokes.length >= visible, `${text}: every visible character drew at least one stroke`);
+  }
+  delete globalThis.document;
+});
+
+test("simmering water is clear water whose ripples scale with heat", () => {
+  const w = A.createSimmerWater(THREE);
+  assert.equal(w.material.name, "act1_water");
+  assert.equal(w.material.ior, 1.333);
+  const shader = { uniforms: {}, vertexShader: "#include <common>\n#include <begin_vertex>", fragmentShader: "#include <common>\n#include <normal_fragment_maps>" };
+  w.material.onBeforeCompile(shader);
+  w.update(3.5, 0.6);
+  assert.equal(shader.uniforms.uTime.value, 3.5);
+  assert.equal(shader.uniforms.uHeat.value, 0.6);
+  assert.match(shader.fragmentShader, /normal = normalize\(normal - uHeat \*/);
+});
+
+test("the bore is scored only on its stated side, and the rag is matte cotton", () => {
+  const made = [];
+  class DataTexture { constructor(px, n) { this.px = px; this.n = n; this.repeat = { set() {} }; made.push(this); } }
+  class Vector2 { constructor(x, y) { Object.assign(this, { x, y }); } }
+  const T = { ...THREE, DataTexture, Vector2, RGBAFormat: 0, UnsignedByteType: 0, RepeatWrapping: 0, ClampToEdgeWrapping: 1, LinearMipmapLinearFilter: 0, LinearFilter: 0, SRGBColorSpace: "srgb", BackSide: 1 };
+  const bore = A.createScoredBoreMaterial(T);
+  assert.equal(bore.material.name, "act1_nylon_bore");
+  assert.equal(bore.material.side, 1, "we look into the bore");
+  const map = bore.material.map, n = map.n, row = Math.floor(n / 2);
+  const lum = (x) => map.px[(row * n + x) * 4];
+  let inside = 0, outside = 0;
+  for (let x = 0; x < n; x++) { const u = x / n; if (u > 0.14 && u < 0.36) inside = Math.max(inside, lum(x)); else if (u < 0.1 || u > 0.4) outside = Math.max(outside, lum(x)); }
+  assert.ok(inside > outside + 40, "scores are brighter than the untouched nylon");
+  const rag = A.createShopRagMaterial(T);
+  assert.equal(rag.material.name, "act1_rag");
+  assert.ok(rag.material.roughness >= 0.9 && rag.material.metalness === 0);
+});

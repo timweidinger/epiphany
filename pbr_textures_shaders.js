@@ -1,7 +1,7 @@
 /*
  * Epiphany Universal PBR Textures & Custom Photorealistic Shader System
  * Eliminates flat untextured MeshStandardMaterial / MeshPhysicalMaterial surfaces across
- * Act 1 Garage, Act 2 Home Depot Lot, Act 2 Detroit Boardroom, and Act 3+ Factory Floor.
+ * Act 1 Garage, Act 2 Home Supply Depot Lot, Act 2 Detroit Boardroom, and Act 3+ Factory Floor.
  *
  * Generates 512x512 seamless tileable procedural PBR texture triplets (albedoMod + normalMap +
  * roughnessMap) per material class, shared per scene rig with strict zero-leak disposal, and
@@ -17,6 +17,52 @@
   "use strict";
 
   const TEX_SIZE = 512;
+  // This script's URL, captured while it loads, so workers can import the same generator.
+  const SCRIPT_SRC = typeof document !== "undefined" && document.currentScript && document.currentScript.src ? document.currentScript.src : null;
+
+  // Generates class textures off the main thread (about 1 s of CPU for all classes). Each worker loads this
+  // file and runs the same seeded generator, so the pixels are identical to the synchronous path.
+  function createFieldWorkerPool() {
+    if (!SCRIPT_SRC || typeof Worker === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined") return null;
+    const code = "importScripts(" + JSON.stringify(SCRIPT_SRC) + ");var P=self.EPIPHANY_PBR_SHADERS;onmessage=function(e){" +
+      "var id=e.data.id,size=e.data.size,c=P.MATERIAL_CLASSES[id],f=P.generateClassFields(id,size);" +
+      "var n=P.buildNormalPixels(f.height,size,c.normalStrength),r=P.buildRoughnessPixels(f.rough,size,c).pixels,a=P.buildAlbedoPixels(f.albedo,size,c);" +
+      "postMessage({n:n,r:r,a:a},[n.buffer,r.buffer,a.buffer]);};";
+    const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+    const hc = typeof navigator !== "undefined" && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 2;
+    const workers = [];
+    try {
+      for (let i = 0; i < Math.max(1, Math.min(3, hc - 1)); i++) {
+        const w = new Worker(url);
+        const queue = [];
+        w.onmessage = function (e) { const job = queue.shift(); if (job) job.done(e.data); };
+        w.onerror = function (e) { if (e && e.preventDefault) e.preventDefault(); while (queue.length) queue.shift().done(null); };
+        workers.push({ w: w, queue: queue });
+      }
+    } catch (_e) {
+      for (let i = 0; i < workers.length; i++) workers[i].w.terminate();
+      URL.revokeObjectURL(url);
+      return null;
+    }
+    let next = 0;
+    return {
+      run: function (id, size, done) {
+        const slot = workers[next++ % workers.length];
+        slot.queue.push({ done: done });
+        slot.w.postMessage({ id: id, size: size });
+      },
+      terminate: function () {
+        for (let i = 0; i < workers.length; i++) workers[i].w.terminate();
+        URL.revokeObjectURL(url);
+      }
+    };
+  }
+
+  function fillPixels(size, r, g, b) {
+    const out = new Uint8Array(size * size * 4);
+    for (let i = 0; i < out.length; i += 4) { out[i] = r; out[i + 1] = g; out[i + 2] = b; out[i + 3] = 255; }
+    return out;
+  }
 
   function mkClass(id, shaderMode, rep, normalScale, normalStrength, rMean, rMin, rMax, aMin, aMax, tint, seed) {
     return Object.freeze({
@@ -633,6 +679,8 @@
     const processedMatUuids = new Set();
     const attachedRecords = [];
     let disposed = false;
+    let fieldPool = null, fieldPoolFailed = false, pendingFields = 0;
+    const fieldWaiters = [];
     let syncFrame = 0;
     let lastChildCount = -1;
     const traverseStack = [];
@@ -658,10 +706,24 @@
       if (classCache[classId]) return classCache[classId];
 
       const cfg = MATERIAL_CLASSES[classId] || MATERIAL_CLASSES.ceramic_plastic;
-      const fields = generateClassFields(cfg.id, texSize);
-      const normalPixels = buildNormalPixels(fields.height, texSize, cfg.normalStrength);
-      const roughRes = buildRoughnessPixels(fields.rough, texSize, cfg);
-      const albedoPixels = buildAlbedoPixels(fields.albedo, texSize, cfg);
+      if (!fieldPool && !fieldPoolFailed && o.workers !== false) {
+        fieldPool = createFieldWorkerPool();
+        if (!fieldPool) fieldPoolFailed = true;
+      }
+      let normalPixels, roughRes, albedoPixels;
+      if (fieldPool) {
+        // Neutral placeholders until the worker returns: flat normal, the class's mean roughness (the generated
+        // map's measured mean matches it to 1e-5) and the middle of its albedo range.
+        const rv = Math.round(cfg.roughnessMean * 255), av = cfg.albedoMin + (cfg.albedoMax - cfg.albedoMin) / 2;
+        normalPixels = fillPixels(texSize, 128, 128, 255);
+        roughRes = { pixels: fillPixels(texSize, rv, rv, rv), actualMean: cfg.roughnessMean };
+        albedoPixels = fillPixels(texSize, Math.min(255, Math.round(av * cfg.albedoTint[0])), Math.min(255, Math.round(av * cfg.albedoTint[1])), Math.min(255, Math.round(av * cfg.albedoTint[2])));
+      } else {
+        const fields = generateClassFields(cfg.id, texSize);
+        normalPixels = buildNormalPixels(fields.height, texSize, cfg.normalStrength);
+        roughRes = buildRoughnessPixels(fields.rough, texSize, cfg);
+        albedoPixels = buildAlbedoPixels(fields.albedo, texSize, cfg);
+      }
 
       const normalMap = configureDataTexture(THREE, normalPixels, texSize, cfg.repeat, false, maxAniso);
       const roughnessMap = configureDataTexture(THREE, roughRes.pixels, texSize, cfg.repeat, false, maxAniso);
@@ -684,6 +746,25 @@
         roughnessMean: roughRes.actualMean
       };
       classCache[cfg.id] = pack;
+      if (fieldPool) {
+        pendingFields += 1;
+        fieldPool.run(cfg.id, texSize, function (res) {
+          if (disposed) return;
+          if (!res) {
+            const f = generateClassFields(cfg.id, texSize);
+            res = { n: buildNormalPixels(f.height, texSize, cfg.normalStrength), r: buildRoughnessPixels(f.rough, texSize, cfg).pixels, a: buildAlbedoPixels(f.albedo, texSize, cfg) };
+          }
+          normalMap.image.data = res.n; normalMap.needsUpdate = true;
+          roughnessMap.image.data = res.r; roughnessMap.needsUpdate = true;
+          albedoMap.image.data = res.a; albedoMap.needsUpdate = true;
+          pendingFields -= 1;
+          if (pendingFields === 0) {
+            fieldPool.terminate(); fieldPool = null;
+            const waiters = fieldWaiters.splice(0);
+            for (let i = 0; i < waiters.length; i++) waiters[i]();
+          }
+        });
+      }
       return pack;
     }
 
@@ -863,6 +944,10 @@
         if (ownedTextures[i] && typeof ownedTextures[i].dispose === "function") ownedTextures[i].dispose();
       }
       ownedTextures.length = 0;
+      if (fieldPool) { fieldPool.terminate(); fieldPool = null; }
+      pendingFields = 0;
+      const waiters = fieldWaiters.splice(0);
+      for (let i = 0; i < waiters.length; i++) waiters[i]();
       if (humanRig) humanRig.dispose();
       for (const k in classCache) delete classCache[k];
       processedMatUuids.clear();
@@ -875,6 +960,8 @@
       enrichRoot: enrichRoot,
       syncIncremental: syncIncremental,
       getStatus: getStatus,
+      // Resolves once every class texture requested so far holds its final pixels (immediately without workers).
+      whenTexturesReady: function () { return pendingFields === 0 ? Promise.resolve() : new Promise(function (r) { fieldWaiters.push(r); }); },
       dispose: dispose
     };
   }
