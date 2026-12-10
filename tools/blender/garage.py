@@ -1893,7 +1893,21 @@ def build_materials():
         np.full((256, 256), 0.04, dtype=np.float32),
     ], axis=-1)
     mats["akro_blue"] = make_pbr_mat("Mat_Akro_Blue", ab_base, ab_orm, _sobel_normal(ab_n, 1.4), normal_strength=0.22)
-    mats["phone_cream"] = make_simple_mat("Mat_Vintage_Cream", (0.52, 0.44, 0.31), roughness=0.36, metallic=0.0, clearcoat=0.30)
+    # Cream ABS that has yellowed for decades: mottled toward ochre, with handling grime and a soft satin sheen
+    pc_n = _fbm(256, [3, 9, 28], 1907)
+    pc_g = _fbm(256, [12, 36], 1908)
+    pc_base = np.clip(
+        np.array([0.71, 0.67, 0.57], dtype=np.float32)
+        * (1.0 - 0.08 * pc_n[:, :, None] * np.array([0.0, 0.4, 1.0], dtype=np.float32))
+        * (0.94 + 0.06 * pc_g[:, :, None]),
+        0.05, 0.85
+    )
+    pc_orm = np.stack([
+        np.clip(0.90 + 0.10 * pc_g, 0.80, 1.0),
+        np.clip(0.38 + 0.16 * pc_n + 0.08 * pc_g, 0.32, 0.62),
+        np.zeros((256, 256), dtype=np.float32),
+    ], axis=-1)
+    mats["phone_cream"] = make_pbr_mat("Mat_Vintage_Cream", pc_base, pc_orm, _sobel_normal(pc_g, 0.6), normal_strength=0.12)
     mats["rubber_black"] = make_simple_mat("Mat_Rubber_Black", (0.068, 0.072, 0.078), roughness=0.72, metallic=0.0)
     mats["tire_rubber"] = make_simple_mat("Mat_Tire_Rubber", (0.056, 0.060, 0.066), roughness=0.74, metallic=0.0)
     mats["foam_charcoal"] = make_simple_mat("Mat_Packing_Foam", (0.032, 0.035, 0.040), roughness=0.92, metallic=0.0)
@@ -4518,25 +4532,76 @@ def build_workbench_zone(mats):
     peg_frame_obj = finish_obj("pegboard_frame_hooks", bm, [mats["dark_iron"]], uv_scale=4.5, smooth_angle=35.0)
     objs.append(_join_objects_into("pegboard_tools", [peg_frame_obj] + peg_parts, loc_gltf=(0.0, 0.0, 0.0)))
 
-    # Interactive Classic Putty-Beige Wall Telephone (prop_phone + prop_phone_handset)
+    # Interactive wall telephone (prop_phone + prop_phone_handset). Local frame: x right, y up, z out of the wall.
+    # A rounded molded base with a raised faceplate (front at z 0.085), the keypad on the right, a hook switch
+    # and a cradle ledge on the left, where the handset rests with its grille faces against the faceplate.
     bm = bmesh.new()
-    bm_beveled_box(bm, (0.0, 0.0, 0.035), (0.175, 0.235, 0.070), bevel_w=0.010, segs=2, mat_idx=0)
-    bm_beveled_box(bm, (0.0, -0.01, 0.072), (0.155, 0.210, 0.026), bevel_w=0.006, segs=2, mat_idx=0)
+    bm_beveled_box(bm, (0.0, 0.0, 0.035), (0.175, 0.235, 0.070), bevel_w=0.018, segs=4, mat_idx=0)
+    bm_beveled_box(bm, (0.0, -0.005, 0.0765), (0.158, 0.212, 0.017), bevel_w=0.007, segs=3, mat_idx=0)
     bm_box(bm, (+0.032, -0.02, 0.088), (0.082, 0.115, 0.008), mat_idx=1)
     for r in range(4):
         for c in range(3):
-            bm_box(bm, (+0.009 + c * 0.023, +0.015 - r * 0.024, 0.094), (0.016, 0.016, 0.008), mat_idx=2)
-    bm_box(bm, (-0.048, +0.068, 0.095), (0.038, 0.016, 0.038), mat_idx=3)
-    bm_box(bm, (-0.048, -0.065, 0.095), (0.038, 0.016, 0.038), mat_idx=3)
-    cord_coil = []
-    for i in range(42):
-        u = i / 41.0
-        th = u * 13.0 * 2.0 * math.pi
-        cy = -0.10 - 0.18 * math.sin(u * math.pi)
-        cx = -0.035 + 0.035 * u + 0.011 * math.cos(th)
-        cz = 0.045 + 0.011 * math.sin(th)
-        cord_coil.append((cx, cy, cz))
-    bm_tube_gltf(bm, cord_coil, 0.0038, segs=6, mat_idx=2)
+            bm_beveled_box(bm, (+0.009 + c * 0.023, +0.015 - r * 0.024, 0.094), (0.016, 0.016, 0.008), bevel_w=0.0015, segs=2, mat_idx=2)
+    # Hook switch above the earpiece and the cradle ledge under the mouthpiece
+    bm_beveled_box(bm, (-0.048, 0.113, 0.094), (0.026, 0.008, 0.018), bevel_w=0.002, segs=2, mat_idx=0)
+    bm_beveled_box(bm, (-0.048, -0.1145, 0.0845), (0.042, 0.006, 0.029), bevel_w=0.002, segs=2, mat_idx=0)
+    # Two chrome faceplate screws with slots
+    for sy in (0.090, -0.097):
+        bm_cyl(bm, (0.060, sy, 0.0858), 0.0032, 0.0029, 0.0016, axis="Z", segs=16, mat_idx=3)
+        bm_box(bm, (0.060, sy, 0.0868), (0.0045, 0.0006, 0.0006), rot_euler_gltf=(0, 0, 0.6 if sy > 0 else -0.3), mat_idx=1)
+
+    # Coiled handset cord: a true helix wound along a sagging U from the handset's base to the jack under the phone,
+    # coils packed tight near the ends and pulled apart by their own weight at the bottom of the loop
+    cord_path = [(-0.048, -0.113, 0.100), (-0.050, -0.122, 0.099), (-0.062, -0.165, 0.096), (-0.068, -0.262, 0.088),
+                 (-0.046, -0.336, 0.070), (-0.022, -0.262, 0.052), (-0.020, -0.172, 0.040), (-0.026, -0.130, 0.035),
+                 (-0.028, -0.120, 0.035)]
+    def _cr(p0, p1, p2, p3, t):
+        t2, t3 = t * t, t * t * t
+        return tuple(0.5 * ((2 * p1[i]) + (-p0[i] + p2[i]) * t + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * t2 + (-p0[i] + 3 * p1[i] - 3 * p2[i] + p3[i]) * t3) for i in range(3))
+    ext = [cord_path[0]] + cord_path + [cord_path[-1]]
+    axis_pts = []
+    for k in range(1, len(ext) - 2):
+        for j in range(40):
+            axis_pts.append(Vector(_cr(ext[k - 1], ext[k], ext[k + 1], ext[k + 2], j / 40.0)))
+    axis_pts.append(Vector(cord_path[-1]))
+    cum = [0.0]
+    for k in range(1, len(axis_pts)):
+        cum.append(cum[-1] + (axis_pts[k] - axis_pts[k - 1]).length)
+    total = cum[-1]
+    coil_r, wire_r = 0.0062, 0.0021
+    # Parallel-transport frame along the axis
+    t0 = (axis_pts[1] - axis_pts[0]).normalized()
+    n0 = t0.cross(Vector((0.0, 0.0, 1.0)))
+    if n0.length < 1e-4:
+        n0 = t0.cross(Vector((1.0, 0.0, 0.0)))
+    n0.normalize()
+    helix = []
+    theta = 0.0
+    s_prev = 0.0
+    n_cur, t_cur = n0, t0
+    step = 0.0009
+    sk, k = 0.0, 0
+    while sk <= total:
+        while k < len(cum) - 2 and cum[k + 1] < sk:
+            k += 1
+        f = (sk - cum[k]) / max(cum[k + 1] - cum[k], 1e-9)
+        p = axis_pts[k].lerp(axis_pts[k + 1], f)
+        t_new = (axis_pts[k + 1] - axis_pts[k]).normalized()
+        rot = t_cur.rotation_difference(t_new)
+        n_cur = (rot @ n_cur).normalized()
+        t_cur = t_new
+        b_cur = t_cur.cross(n_cur)
+        u = sk / total
+        pitch = 0.0046 + 0.0034 * math.sin(math.pi * u) ** 2
+        theta += 2.0 * math.pi * (sk - s_prev) / pitch
+        s_prev = sk
+        # Ends run straight into their strain reliefs
+        r_here = coil_r * min(1.0, u / 0.015, (1.0 - u) / 0.015)
+        q = p + (n_cur * math.cos(theta) + b_cur * math.sin(theta)) * r_here
+        helix.append((q.x, q.y, q.z))
+        sk += step
+    bm_tube_gltf(bm, helix, wire_r, segs=6, mat_idx=0)
+    bm_cyl(bm, (-0.028, -0.1195, 0.035), 0.0045, 0.0040, 0.006, axis="Y", segs=12, mat_idx=0)
     phone_obj = finish_obj("prop_phone", bm, [mats["phone_cream"], mats["dark_iron"], mats["rubber_black"], mats["chrome"]], loc_gltf=(1.48, 1.56, -3.10), uv_scale=4.0, smooth_angle=35.0)
     objs.append(phone_obj)
 
@@ -4564,11 +4629,19 @@ def build_workbench_zone(mats):
     keypad_obj.location = (0, 0, 0)
     objs.append(keypad_obj)
 
+    # Molded handset: a bowed grip between two lathe-turned cups whose grille faces rest against the faceplate
     bm = bmesh.new()
-    bm_beveled_box(bm, (0.0, 0.0, 0.0), (0.036, 0.155, 0.026), bevel_w=0.007, segs=2, mat_idx=0)
-    bm_cyl(bm, (0.0, +0.088, -0.014), 0.034, 0.028, 0.042, axis="Z", segs=20, mat_idx=0)
-    bm_cyl(bm, (0.0, -0.088, -0.014), 0.034, 0.028, 0.042, axis="Z", segs=20, mat_idx=0)
-    objs.append(finish_obj("prop_phone_handset", bm, [mats["phone_cream"]], loc_gltf=(1.432, 1.56, -2.978), uv_scale=4.0, smooth_angle=40.0))
+    cup = [(0.0, 0.0120), (0.012, 0.0114), (0.021, 0.0084), (0.0265, 0.0020), (0.0278, -0.0070), (0.0272, -0.0128),
+           (0.0240, -0.0145), (0.0120, -0.0145), (0.0, -0.0145)]
+    for cyy in (0.080, -0.080):
+        bm_lathe_gltf(bm, (0.0, cyy, -0.002), cup, segs=40, mat_idx=0)
+        # Grille: a center hole and a ring of six, as dark disks just proud of the cup face
+        for gi in range(7):
+            ga = gi * math.pi / 3.0
+            gr = 0.0 if gi == 6 else 0.0085
+            bm_cyl(bm, (math.cos(ga) * gr, cyy + math.sin(ga) * gr, -0.0168), 0.0017, 0.0017, 0.0006, axis="Z", segs=10, mat_idx=1)
+    bm_tube_gltf(bm, [(0.0, 0.076, 0.003), (0.0, 0.045, 0.010), (0.0, 0.0, 0.0125), (0.0, -0.045, 0.010), (0.0, -0.076, 0.003)], 0.0118, segs=18, mat_idx=0)
+    objs.append(finish_obj("prop_phone_handset", bm, [mats["phone_cream"], mats["rubber_black"]], loc_gltf=(1.432, 1.558, -3.000), uv_scale=4.0, smooth_angle=40.0))
 
     return objs
 
@@ -6697,6 +6770,8 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
         ("metal_shelving", 0.36, 16, 0.34, 1.12),
         ("metal_shelving_bay", 0.36, 16, 0.34, 1.12),
         ("garage_extras", 0.18, 20, 0.38, 1.02),
+        ("prop_phone", 0.05, 24, 0.38, 1.02),
+        ("prop_phone_handset", 0.05, 24, 0.38, 1.02),
         ("jack_stands", 0.18, 20, 0.38, 1.02),
         ("drain_pan", 0.18, 20, 0.38, 1.02),
     ]
@@ -7410,7 +7485,7 @@ def write_manifest(all_objs):
         "interactiveProps": {
             "prop_lamp": {"pos": [-0.50, 0.90, -2.72], "role": "Articulated CC0 Poly Haven swing-arm workbench desk lamp"},
             "prop_phone": {"pos": [1.48, 1.56, -3.10], "role": "Vintage cream wall telephone for OEM pilot orders"},
-            "prop_phone_handset": {"pos": [1.432, 1.56, -2.978], "role": "Removable phone handset (jiggles/lifts on ring)"},
+            "prop_phone_handset": {"pos": [1.432, 1.558, -3.000], "role": "Removable phone handset (jiggles/lifts on ring)"},
             "prop_dyno_rig": {"pos": [-0.76, 0.90, -2.36], "role": "Benchtop 316 stainless & borosilicate thermal-flow dyno test rig"},
             "dyno_fluid": {"pos": [-0.804, 1.006, -2.356], "role": "Translucent emerald glycol fluid column with meniscus (scale Y for thermal expansion)"},
             "dyno_gauge_needle": {"pos": [-0.698, 1.068, -2.3265], "role": "Animated Bourdon pressure gauge needle pivot (second-order spring-mass Z sweep)"},

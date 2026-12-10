@@ -2029,6 +2029,7 @@ window.EPI_BOOT = (function () {
     let musicSource = null;
     let ambSource = null;
     let voiceSource = null;
+    let fadingSource = null;
     let activeVoiceToken = 0;
     // A "line" is the narrator or a phone voice; a "thought" is the player's inner voice (p_*).
     let voiceKind = null;
@@ -2277,6 +2278,8 @@ window.EPI_BOOT = (function () {
         if (token !== activeVoiceToken) return;
         if (!buf || muted) { onMissing(); return; }
         stopNode(voiceSource);
+        stopNode(fadingSource);
+        fadingSource = null;
         const handle = startBuffer(buf, 0.90, false);
         voiceSource = handle;
         if (!handle) { onMissing(); return; }
@@ -2458,19 +2461,27 @@ window.EPI_BOOT = (function () {
     }
 
     // Drops everything waiting (lines, hints, a call, a thought) when the story jumps:
-    // sleep, the end of the act, a scene change. With fade, the line playing now fades out too.
+    // sleep, the end of the act, a scene change. With fade, the line playing now fades out
+    // too, a clip still loading never starts, and the next line is free to play at once.
     function clearVoiceQueue(fade) {
       pendingLine = null;
       pendingHint = null;
       pendingPhone = null;
       cancelPendingThought();
-      if (fade && voiceSource && voiceSource.gain && ctx) {
-        const h = voiceSource;
+      if (!fade) return;
+      ++activeVoiceToken;
+      lineBusyUntil = 0;
+      const h = voiceSource;
+      if (h && h.gain && ctx) {
         const t0 = ctx.currentTime;
         h.gain.gain.setValueAtTime(h.gain.gain.value, t0);
         h.gain.gain.linearRampToValueAtTime(0.0001, t0 + NARRATOR_FADE_S);
         try { h.src.stop(t0 + NARRATOR_FADE_S + 0.02); } catch (_) {}
+        fadingSource = h;
       }
+      voiceSource = null;
+      voiceBuf = null;
+      if (voiceKind) endVoice(voiceKind);
     }
 
     function setStoryProbe(fn) { storyProbe = fn; }
@@ -2890,6 +2901,10 @@ window.EPI_BOOT = (function () {
     bar.classList.toggle("noLabel", !speaker || speaker === "Narrator");
     bar.classList.remove("hidden");
     holdSubtitle(ms || Math.max(4000, String(text || "").length * 65));
+  }
+  function hideSubtitle() {
+    if (subtitleTimer) { GameTime.cancel(subtitleTimer); subtitleTimer = null; }
+    document.getElementById("subtitleBar").classList.add("hidden");
   }
   function holdSubtitle(ms) {
     if (subtitleTimer) GameTime.cancel(subtitleTimer);
@@ -5673,7 +5688,7 @@ window.EPI_BOOT = (function () {
                 o.receiveShadow = true;
                 if (o.material && o.material.isMeshStandardMaterial) {
                   o.material = upgradeGlbMaterial(o.material.clone(), true);
-                  if (window.EPIPHANY_VALVE_FINISH) o.material = window.EPIPHANY_VALVE_FINISH.apply(THREE, o.material);
+                  if (window.EPIPHANY_VALVE_FINISH) o.material = window.EPIPHANY_VALVE_FINISH.apply(THREE, o.material, o.name);
                 }
               }
             });
@@ -7102,13 +7117,14 @@ window.EPI_BOOT = (function () {
 
   let sleepRevealPending = false;
   function triggerSleep(instant) {
-    AudioMgr.clearVoiceQueue(true);
     if (sleepRevealPending) return;
     const res = SIM.sleepAndWake(state);
     if (!res.ok) {
       showSubtitle("Not Ready Yet", res.reason);
       return;
     }
+    AudioMgr.clearVoiceQueue(true);
+    hideSubtitle();
     // The new day is committed and saved at once. Only the reveal (lighting, sound, scene sync) waits for
     // the curtain, so closing the tab or clicking during the fade cannot lose or repeat the night.
     state = res.state;

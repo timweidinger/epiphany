@@ -344,3 +344,57 @@ test("station look-around eases into its limits without a hard stop and comes st
   assert.ok(across < -0.19 && across > -0.2, "crossing the center continues on the other side: " + across);
   assert.ok(Math.abs(FP.softTurn(a, 50, lim)) < lim, "a huge flick still stays inside the limit");
 });
+
+// A small stub space: a 6 m by 4 m room split by a wall at z = 0 with a 1 m doorway at x -0.5 to 0.5.
+function stubSpace() {
+  const cell = 0.08, x0 = -3.24, z0 = -2.24, cols = 81, rows = 56;
+  const walls = [[-3, -2, 3, -2], [3, -2, 3, 2], [3, 2, -3, 2], [-3, 2, -3, -2], [-3, 0, -0.5, 0], [0.5, 0, 3, 0]];
+  const seg = (px, pz, w) => {
+    const ex = w[2] - w[0], ez = w[3] - w[1], t = Math.max(0, Math.min(1, ((px - w[0]) * ex + (pz - w[1]) * ez) / (ex * ex + ez * ez)));
+    return Math.hypot(px - w[0] - ex * t, pz - w[1] - ez * t);
+  };
+  const q = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const px = x0 + (c + 0.5) * cell, pz = z0 + (r + 0.5) * cell;
+    const outside = px < -3 || px > 3 || pz < -2 || pz > 2;
+    const d = outside ? 0 : Math.min(...walls.map(w => seg(px, pz, w)));
+    q[r * cols + c] = Math.min(255, Math.floor(d / 0.0025));
+  }
+  const field = Buffer.from(q).toString("base64");
+  return { cell, x0, z0, cols, rows, fieldStep: 0.0025, bodyField: field, headField: field, footprints: {}, room: { x: [-3, 3], z: [-2, 2] } };
+}
+const STUB_DOOR = { hinge: [-0.5, 0], width: 1.0, thickness: 0.045, closedYaw: 0, openYaw: Math.PI / 2 };
+
+test("another space's map drops in, with its own spawn", () => {
+  const spawn = { x: 0, z: -1.2, yaw: Math.PI, pitch: 0 };
+  const { ctl } = world();
+  ctl.setNav(FP.createNav(stubSpace(), spawn));
+  assert.equal(ctl.setPose({ x: 2.9, z: 1.9, yaw: 0, pitch: 0 }), false, "a pose inside the stub's wall is refused");
+  const p = ctl.getPose();
+  assert.ok(Math.abs(p.x - spawn.x) < 1e-9 && Math.abs(p.z - spawn.z) < 1e-9, "and falls back to the stub's spawn, not the garage's");
+  const end = walk(ctl, 1, 0, 2.5, 60); // spawn faces +z, through the doorway
+  assert.ok(end.z > 0.8, "walks through the open doorway into the other half: z " + end.z.toFixed(2));
+  ctl.setNav(FP.createNav(FP.roomCollision(-2, -1, 2, 1), { x: 0, z: 0, yaw: -Math.PI / 2, pitch: 0 }));
+  ctl.setPose(null);
+  const wall = walk(ctl, 1, 0, 3, 60); // yaw -pi/2 faces +x
+  assert.ok(wall.x > 1.7 && wall.x < 1.8, "a box room built in code stops the player one body radius from its wall: x " + wall.x.toFixed(3));
+});
+
+test("a closed door blocks its doorway, an open one lets the player through, and a swinging leaf pushes them clear", () => {
+  const nav = FP.createNav(stubSpace(), { x: 0, z: -1.2 });
+  const ctl = FP.createController(nav);
+  nav.setBlockers([FP.doorBlocker(Object.assign({ open: 0 }, STUB_DOOR))]);
+  ctl.setPose({ x: 0.1, z: -1.2, yaw: Math.PI, pitch: 0 });
+  const blocked = walk(ctl, 1, 0, 3, 60);
+  assert.ok(blocked.z < -0.2 && blocked.z > -0.3, "stops one body radius short of the closed door: z " + blocked.z.toFixed(3));
+  nav.setBlockers([FP.doorBlocker(Object.assign({ open: 1 }, STUB_DOOR))]);
+  const through = walk(ctl, 1, 0, 2, 60);
+  assert.ok(through.z > 0.8, "walks through once it is open: z " + through.z.toFixed(2));
+  // Standing in the swing while the door opens: the leaf pushes the player out instead of trapping them.
+  nav.setBlockers([FP.doorBlocker(Object.assign({ open: 0 }, STUB_DOOR))]);
+  ctl.setPose({ x: -0.35, z: 0.3, yaw: 0, pitch: 0 });
+  nav.setBlockers([FP.doorBlocker(Object.assign({ open: 1 }, STUB_DOOR))]);
+  walk(ctl, 0, 0, 0.1, 60);
+  const p = ctl.getPose();
+  assert.ok(nav.distance(p.x, p.z) >= R - 0.006, "pushed clear of the leaf: " + nav.distance(p.x, p.z).toFixed(3));
+});

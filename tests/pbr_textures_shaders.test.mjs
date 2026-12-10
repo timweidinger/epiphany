@@ -125,6 +125,11 @@ test("Material classifier routes all 10 surface classes accurately and exempts o
   assert.equal(PBR.classifyMaterial(mkMat({ name: "borosilicate_glass", transmission: 0.98 })).exempt, true);
   assert.equal(PBR.classifyMaterial(mkMat({ name: "dyno_fluid" })).exempt, true);
   assert.equal(PBR.classifyMaterial(mkMat({ name: "mat_eye_cornea", roughness: 0.01 })).exempt, true);
+  // Any glass or windshield keeps its own maps: a tiled class normal glints as speckle on a near-mirror.
+  assert.equal(PBR.classifyMaterial(mkMat({ name: "Mat_Car_Glass", roughness: 0.05 })).exempt, true);
+  assert.equal(PBR.classifyMaterial(mkMat({ name: "Mat_Shed_Window_Glass", roughness: 0.05 })).exempt, true);
+  assert.notEqual(PBR.classifyMaterial(mkMat({ name: "Mat_Reading_Glasses_Frame", roughness: 0.4 })).exempt, true);
+  assert.notEqual(PBR.classifyMaterial(mkMat({ name: "Mat_Fiberglass_Panel", roughness: 0.6 })).exempt, true);
   assert.equal(PBR.classifyMaterial(mkMat({ name: "mat_eyelash_cards", alphaTest: 0.5 })).exempt, true);
   assert.equal(PBR.classifyMaterial(mkMat({ name: "dust_beam", depthWrite: false, transparent: true, opacity: 0.2 })).exempt, true);
 
