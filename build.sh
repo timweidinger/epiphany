@@ -154,13 +154,25 @@ fi
 [ -f oem_ui.js ] && cp oem_ui.js dist/oem_ui.js
 if [ -f epiphany_aa.js ]; then
   AA_ESBUILD="$(command -v esbuild || true)"
-  if [ -z "$AA_ESBUILD" ] && [ -x "/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild" ]; then
-    AA_ESBUILD="/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild"
-  fi
+  [ -z "$AA_ESBUILD" ] && [ -x "/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild" ] && AA_ESBUILD="/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild"
+  [ -z "$AA_ESBUILD" ] && [ -x "$CACHE_DIR/pkg/node_modules/.bin/esbuild" ] && AA_ESBUILD="$CACHE_DIR/pkg/node_modules/.bin/esbuild"
   if [ -n "$AA_ESBUILD" ]; then
     "$AA_ESBUILD" epiphany_aa.js --minify --target=es2020 --outfile=dist/epiphany_aa.js
   else
-    cp epiphany_aa.js dist/epiphany_aa.js
+    python3 -c '
+import re, pathlib
+src = pathlib.Path("epiphany_aa.js").read_text(encoding="utf-8")
+lines = []
+for ln in src.splitlines():
+    s = ln.strip()
+    if not s or s.startswith("//"):
+        continue
+    lines.append(s)
+out = "
+".join(lines)
+out = re.sub(r"/\*[\s\S]*?\*/", "", out)
+pathlib.Path("dist/epiphany_aa.js").write_text(out, encoding="utf-8")
+'
   fi
 fi
 [ -f epiphany_lookdev.js ] && cp epiphany_lookdev.js dist/epiphany_lookdev.js
