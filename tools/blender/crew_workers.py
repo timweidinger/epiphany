@@ -24,6 +24,7 @@ Top-level glTF hierarchy (Y-up meters, facing +Z):
 import math
 import os
 import struct
+import sys
 import tempfile
 import zlib
 import numpy as np
@@ -31,6 +32,11 @@ import bpy
 import bmesh
 from mathutils import Vector, Matrix, Euler
 from mathutils.bvhtree import BVHTree
+
+_BLENDER_DIR = os.path.dirname(os.path.abspath(__file__))
+if _BLENDER_DIR not in sys.path:
+    sys.path.insert(0, _BLENDER_DIR)
+import human_appendages as ha_mod
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CC0_DIR = os.path.join(REPO_ROOT, "assets", "cc0_human")
@@ -2049,6 +2055,7 @@ def build_materials():
     mats["esd_mat"] = make_pbr_mat("mat_esd_mat", albedo_rgb=(0.12, 0.15, 0.19), roughness=0.86, specular=0.16)
     mats["bin_blue"] = make_pbr_mat("mat_bin_blue", albedo_rgb=(0.12, 0.26, 0.44), roughness=0.58, specular=0.26)
     mats["bin_label"] = make_pbr_mat("mat_bin_label", albedo_rgb=(0.66, 0.64, 0.58), roughness=0.82, specular=0.15)
+    ha_mod.build_appendage_materials(mats, make_pbr_mat, leather_norm=leather_norm, leather_orm=leather_orm)
     return mats
 
 
@@ -3288,49 +3295,7 @@ def build_conforming_garment_submesh(bm, verts_local, normals_local, faces_list,
         p_out = p + n * (local_off + fold)
 
         if straighten_legs and leg_joints is not None:
-            # Round 13: Slack-draped straight-cut work/wool trousers (NEVER painted-on leggings & ZERO crotch pinch!)
-            side = 1 if p[0] >= 0.0 else -1
-            hip, kn, an = leg_joints[side]
-            # Gentle smooth trouser fly bridge across upper inner thigh without pinching crotch vertices
-            if abs(p[0]) < 0.078 and (hip[1] - 0.14) < p[1] < (hip[1] + 0.04):
-                c_x = 1.0 - float(_smoothstep(0.022, 0.078, abs(p[0])))
-                c_y = math.sin(max(0.0, min(1.0, (p[1] - (hip[1] - 0.14)) / 0.18)) * math.pi)
-                c_w = c_x * c_y
-                p_out[1] -= 0.005 * c_w
-                if p[2] > hip[2] - 0.02:
-                    p_out[2] += 0.006 * c_w
-            d_th, t_th = _dist_to_segment(p_out[None, :], hip, kn)
-            d_sh, t_sh = _dist_to_segment(p_out[None, :], kn, an)
-            if d_th[0] <= d_sh[0]:
-                axis_pt = hip + float(t_th[0]) * (kn - hip)
-                min_rad = 0.098 - 0.010 * float(t_th[0])
-            else:
-                axis_pt = kn + float(t_sh[0]) * (an - kn)
-                # Straight-cut relaxed trouser drape holding generous 7.8-8.6cm radius all the way over the boot shaft!
-                min_rad = 0.086 - 0.008 * float(t_sh[0])
-            rad_v = p_out - axis_pt
-            if p[1] < hip[1] - 0.02:
-                cur_r = float(np.linalg.norm(rad_v)) + 1e-6
-                if cur_r < min_rad:
-                    blend = min(1.0, (hip[1] - 0.02 - p[1]) / 0.13)
-                    target_r = cur_r * (1.0 - blend) + min_rad * blend
-                    p_out = axis_pt + rad_v * (target_r / cur_r)
-                    rad_v = p_out - axis_pt
-                    cur_r = float(np.linalg.norm(rad_v)) + 1e-6
-                # Real 3D back-of-knee & front-knee horizontal slack drape folds
-                d_kn = abs(p[1] - float(kn[1]))
-                if d_kn < 0.090:
-                    kw = math.exp(-((d_kn / 0.046) ** 2))
-                    k_back = 0.55 + 0.45 * max(0.0, -float(n[2]))
-                    k_fold = 0.0050 * kw * k_back * math.sin((p[1] - float(kn[1])) * 72.0 + side * 0.7)
-                    p_out[0] += (rad_v[0] / cur_r) * k_fold
-                    p_out[2] += (rad_v[2] / cur_r) * k_fold
-                # Natural trouser fabric pooling & break folds stacked right above the boot vamp (y = 0.09..0.24)
-                if 0.085 < p[1] < 0.240:
-                    bw = math.sin(((p[1] - 0.085) / 0.155) * math.pi)
-                    b_pool = 0.0058 * bw * (0.65 * math.sin(p[1] * 58.0 + side * 0.9) + 0.35 * math.cos(p[0] * 34.0 + p[1] * 42.0))
-                    p_out[0] += (rad_v[0] / cur_r) * b_pool
-                    p_out[2] += (rad_v[2] / cur_r) * b_pool
+            p_out = ha_mod.shape_anatomical_trouser_vertex(p, n, p_out, leg_joints, seated=(offset_m <= 0.016))
 
         if tailor_torso and torso_y_bounds is not None:
             # True draped cloth tailoring: genuine +15..22mm outward torso/waist hang & optional hem flare,
@@ -3558,7 +3523,11 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
     cur_h = float(morphed[body_vids, 1].max() - morphed[body_vids, 1].min())
     verts_m = morphed * (cfg["target_height"] / max(cur_h, 1e-4))
 
-    v_posed, joints, arm_side_tag, fa_side_tag = pose_makehuman_verts(verts_m, base_groups, seated=seated, feminine=fem)
+    v_posed, joints, arm_side_tag, fa_side_tag, appendage_meta = ha_mod.pose_human_body_anatomical(
+        verts_m, base_groups, compute_joints, seated=seated, feminine=fem, char_name=cfg["name"]
+    )
+    nail_face_tuples = {tuple(body_faces[idx]) for idx in appendage_meta["nail_face_set"]}
+    foot_yaw_map = appendage_meta["foot_yaw_map"]
     if not fem:
         v_posed = sculpt_masculine_chest(v_posed, joints, body_faces, arm_side_tag)
     v_nrms = compute_vertex_normals(v_posed, body_faces)
@@ -3633,8 +3602,9 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
     rolled = bool(cfg.get("rolled_sleeves", False))
     has_vest = bool(cfg.get("has_hivis_vest", False))
     hand_mat_i = mi[cfg["glove_mat"]] if cfg.get("glove_mat") else skin_i
+    nail_mat_i = mi["fingernail_keratin"]
 
-    skin_bake_mats = {face_i, skin_i}
+    skin_bake_mats = {face_i, skin_i, nail_mat_i}
     skip_occ_mats = {hair_card_i, hair_strand_i, lash_i, eye_cornea_i}
     skip_bake_mats = {eye_i, eye_cornea_i, hair_card_i, hair_strand_i, lash_i}
     hair_shell_bake_mats = {hair_shell_i}
@@ -4145,16 +4115,16 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
 
     # ---- Build Lower Body (Physics-Draped Trousers + Belt + Boots/Shoes) into bm_legs (100% root_bone weighted) ----
     bm_legs = bmesh.new()
-    pant_faces = [f for f in legs_faces if float(v_posed[f, 1].mean()) >= 0.070]
+    pant_faces = [f for f in legs_faces if float(v_posed[f, 1].mean()) >= 0.060]
     build_conforming_garment_submesh(
         bm_legs, v_posed, v_nrms, pant_faces, pants_i,
-        offset_m=0.015 if seated else 0.019,
+        offset_m=0.015 if seated else 0.020,
         fold_amp=0.0044 if seated else 0.0056,
         straighten_legs=True,
         leg_joints=leg_joints_map,
         smooth_passes=4,
     )
-    hem_y = 0.066 if seated else 0.086
+    hem_y = 0.066 if seated else 0.082
     bmesh.ops.bisect_plane(
         bm_legs,
         geom=list(bm_legs.verts) + list(bm_legs.edges) + list(bm_legs.faces),
@@ -4202,18 +4172,8 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
     if crotch_vs:
         for _ in range(4):
             bmesh.ops.smooth_vert(bm_legs, verts=crotch_vs, factor=0.45, use_axis_x=True, use_axis_y=True, use_axis_z=True)
-    # Measure exact post-cloth-sim lower trouser hem radius per ankle so hem seal merges 100% seamlessly (ZERO separate gaiter cuff!)
-    hem_pts = np.array([(v.co.x, v.co.z, -v.co.y) for v in bm_legs.verts if hem_y <= float(v.co.z) <= hem_y + 0.085], dtype=np.float32)
-    def _meas_hem_rad(an_p, side_s):
-        if len(hem_pts) == 0:
-            return 0.062 if seated else 0.072
-        sub = hem_pts[(hem_pts[:, 0] * side_s) > 0.01]
-        if len(sub) < 6:
-            return 0.062 if seated else 0.072
-        rs = np.hypot(sub[:, 0] - float(an_p[0]), sub[:, 2] - float(an_p[2]))
-        return float(np.clip(np.percentile(rs, 65), 0.056, 0.078))
-    add_trouser_hem_seal(bm_legs, l_an, hem_y, pants_i, dress=seated, match_rad=_meas_hem_rad(l_an, +1.0))
-    add_trouser_hem_seal(bm_legs, r_an, hem_y, pants_i, dress=seated, match_rad=_meas_hem_rad(r_an, -1.0))
+    # Clean inward-turned lower trouser hem (ZERO chunky external gaiter cylinder!)
+    ha_mod.add_inward_trouser_hem_turn(bm_legs, hem_y, pants_i)
 
     if not seated:
         belt_r = [
@@ -4227,11 +4187,27 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             for se in (-1.0, 1.0):
                 bm_box_g(bm_legs, (se * 0.195, waist_y - 0.05, float(pelvis[2]) + 0.024), (0.052, 0.145, 0.105), rot_euler_g=(0, -se * 0.18, se * 0.06), mat_idx=tan_i, bevel=0.007)
                 bm_box_g(bm_legs, (se * 0.218, waist_y - 0.06, float(pelvis[2]) + 0.034), (0.030, 0.092, 0.078), rot_euler_g=(0, -se * 0.18, se * 0.06), mat_idx=tan_i, bevel=0.005)
-        build_realistic_shoe(bm_legs, l_an, +1.0, boot_i, sole_i, buckle_i, dress_shoe=False)
-        build_realistic_shoe(bm_legs, r_an, -1.0, boot_i, sole_i, buckle_i, dress_shoe=False)
+        ha_mod.build_sculpted_footwear(
+            bm_legs, l_an, +1.0, boot_i, sole_i, buckle_i,
+            mi["leather_tan"], mi["leather_apron"], mi["leather_apron"],
+            bm_add_loft, bm_box_g, bm_cyl_g, dress_shoe=False, foot_yaw=foot_yaw_map[+1],
+        )
+        ha_mod.build_sculpted_footwear(
+            bm_legs, r_an, -1.0, boot_i, sole_i, buckle_i,
+            mi["leather_tan"], mi["leather_apron"], mi["leather_apron"],
+            bm_add_loft, bm_box_g, bm_cyl_g, dress_shoe=False, foot_yaw=foot_yaw_map[-1],
+        )
     else:
-        build_realistic_shoe(bm_legs, l_an, +1.0, boot_i, sole_i, gold_i, dress_shoe=True)
-        build_realistic_shoe(bm_legs, r_an, -1.0, boot_i, sole_i, gold_i, dress_shoe=True)
+        ha_mod.build_sculpted_footwear(
+            bm_legs, l_an, +1.0, boot_i, sole_i, gold_i,
+            mi["leather_tan"], mi["leather_apron"], mi["leather_apron"],
+            bm_add_loft, bm_box_g, bm_cyl_g, dress_shoe=True, foot_yaw=foot_yaw_map[+1],
+        )
+        ha_mod.build_sculpted_footwear(
+            bm_legs, r_an, -1.0, boot_i, sole_i, gold_i,
+            mi["leather_tan"], mi["leather_apron"], mi["leather_apron"],
+            bm_add_loft, bm_box_g, bm_cyl_g, dress_shoe=True, foot_yaw=foot_yaw_map[-1],
+        )
 
     set_bm_verts_weight(bm_legs, bm_legs.verts, "root_bone", 1.0)
 
@@ -4270,13 +4246,13 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
         proj_el = float(np.dot(p - el_p, fa_u))
         proj_wr = float(np.dot(p - ha_p, fa_u))
         is_side_arm = (arm_side_tag[vi] == int(side_s)) or (w_arm_tot > 0.15)
-        is_hand_v = is_side_arm and (proj_wr > -0.022 if seated else proj_wr > -0.018)
+        is_hand_v = is_side_arm and (proj_wr > -0.042 if seated else proj_wr > -0.022)
         is_rolled_skin_v = rolled and is_side_arm and (proj_el > 0.016) and not is_hand_v
 
-        # Round 13: Generous draped cloth allowance across torso -> shoulder -> sleeve -> elbow -> cuff (NO skin-tight tubes!)
+        # Round 13/15: Generous draped cloth allowance across torso -> shoulder -> sleeve -> elbow -> cuff (NO skin-tight tubes!)
         torso_off = 0.0176 if seated else 0.0182
-        sleeve_up_off = 0.0156 if seated else 0.0150
-        sleeve_fa_off = 0.0132 if seated else 0.0126
+        sleeve_up_off = 0.0172 if seated else 0.0195
+        sleeve_fa_off = 0.0150 if seated else 0.0168
         w_fa_side = w_dict.get("forearm_l", 0.0) + w_dict.get("forearm_r", 0.0)
         arm_off = sleeve_up_off * (1.0 - w_fa_side) + sleeve_fa_off * w_fa_side
         local_off = torso_off * (1.0 - w_arm_tot) + arm_off * w_arm_tot
@@ -4290,13 +4266,12 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             local_off = local_off * (1.0 - neck_w) + 0.0022 * neck_w
             local_fold_amp *= (1.0 - neck_w)
 
-        # Smooth wrist-to-hand & rolled-sleeve skin taper + natural sleeve fabric bunching above wrist cuff!
+        # Smooth wrist-to-hand & rolled-sleeve skin taper (seated tapers cleanly inside shirt cuff -> ZERO skin poke-through!)
         if is_side_arm:
-            hand_t = float(_smoothstep(-0.032, 0.004, proj_wr))
+            hand_t = float(_smoothstep(-0.072, -0.036, proj_wr)) if seated else float(_smoothstep(-0.042, -0.008, proj_wr))
             glove_off = 0.0018 if cfg.get("glove_mat") else 0.0
-            # Soft cloth blousing just above the wrist cuff (-0.085 .. -0.032 along forearm)
-            if not rolled:
-                cuff_blouse = 0.0038 * math.exp(-(((proj_wr + 0.054) / 0.022) ** 2)) * (1.0 - hand_t)
+            if not rolled and not seated:
+                cuff_blouse = 0.0038 * math.exp(-(((proj_wr + 0.062) / 0.022) ** 2)) * (1.0 - hand_t)
                 local_off += cuff_blouse
             local_off = local_off * (1.0 - hand_t) + glove_off * hand_t
             local_fold_amp *= (1.0 - hand_t)
@@ -4428,9 +4403,12 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             proj_el_f = float(np.dot(c - el_f, fa_dir_f))
             proj_wr_f = float(np.dot(c - ha_f, fa_dir_f))
             dist_h_f = float(np.linalg.norm(c - ha_f))
-            is_hand_f = (proj_wr_f > -0.022 if seated else proj_wr_f > -0.018) or dist_h_f < 0.046
+            is_hand_f = (proj_wr_f > -0.042 if seated else proj_wr_f > -0.022) or dist_h_f < 0.046
             if is_hand_f:
-                f_mat = hand_mat_i
+                if (not cfg.get("glove_mat")) and (tuple(f) in nail_face_tuples):
+                    f_mat = nail_mat_i
+                else:
+                    f_mat = hand_mat_i
                 uv_mode = "hand"
             elif rolled and proj_el_f > 0.016:
                 f_mat = skin_i
@@ -4447,10 +4425,14 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                 p = v_posed[vi]
                 if uv_mode == "torso":
                     lp[uv_up].uv = torso_uv_fn(p, vi)
-                elif uv_mode == "hand":
-                    lp[uv_up].uv = (float(p[0]) * 5.0 + 0.5, float(p[1]) * 5.0 + 0.5)
-                elif uv_mode == "skin":
-                    lp[uv_up].uv = (float(p[0]) * 4.0 + 0.5, float(p[1]) * 4.0 + 0.5)
+                elif uv_mode in ("hand", "skin"):
+                    sh_f = l_sh if side_f > 0 else r_sh
+                    el_f = l_el if side_f > 0 else r_el
+                    ha_f = l_hand if side_f > 0 else r_hand
+                    fa_dir_f = l_fa_u if side_f > 0 else r_fa_u
+                    lp[uv_up].uv = ha_mod.compute_arm_hand_uv(
+                        p, sh_f, el_f, ha_f, fa_dir_f, float(side_f if side_f != 0 else 1), is_hand=(uv_mode == "hand")
+                    )
                 else:
                     # Normalized arm-space sleeve UV: u=azimuth around sleeve [0..1], v=0.0 at wrist -> 0.50 at elbow -> 1.0 at shoulder!
                     # Aligns directional elbow-bend compression creases & shoulder-cap seam puckering directly onto every sleeve!
@@ -4478,8 +4460,8 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
     # Gentle cloth relaxation ONLY on clothed interior vertices (keeps hands crisp and chest plane flat!)
     smooth_int = [v for v in clothed_smooth_verts if not v.is_boundary]
     if smooth_int:
-        for _ in range(4):
-            bmesh.ops.smooth_vert(bm_upper, verts=smooth_int, factor=0.38, use_axis_x=True, use_axis_y=True, use_axis_z=False)
+        for _ in range(2):
+            bmesh.ops.smooth_vert(bm_upper, verts=smooth_int, factor=0.32, use_axis_x=True, use_axis_y=True, use_axis_z=False)
 
     # Round 13: 1-level subdivision on clothed sleeves (full sleeves on seated execs; elbow/forearm bend zone on standing workers) + real Blender 5.2 CLOTH physics drape!
     sleeve_faces_sub = [f for f in bm_upper.faces if f.material_index == sleeve_i]
@@ -4552,9 +4534,9 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
         pin_weight_fn=_upper_cloth_pin,
         fabric="wool" if seated else "cotton",
         frames=10,
-        blend_factor=0.82,
-        max_disp=0.022,
-        collision_thickness=0.0042,
+        blend_factor=0.68 if seated else 0.58,
+        max_disp=0.018,
+        collision_thickness=0.0065,
         label=f"{cfg['name']}_sleeves",
     )
 
@@ -4589,6 +4571,9 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             disp += 0.0024 * env_s * math.sin(float(pg[2]) * 52.0 + float(pg[1]) * 36.0)
         if abs(disp) > 1e-5:
             sv.co += sv.normal * disp
+
+    # Subdivide bare rolled-sleeve forearms for organic brachioradialis/wrist/elbow anatomy
+    ha_mod.refine_bare_forearms_and_hands(bm_upper, skin_i, nail_mat_i, hand_mat_i, rolled, l_el, r_el, l_fa_u, r_fa_u)
 
     # Measure character's anatomical neck geometry at BOTH collarbone base & mid-neck (eliminates ALL neck collar gaps!)
     neck_ring_pts = v_posed[h_vids]
@@ -4626,88 +4611,12 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             clear_outer=True,
         )
 
-    # Rolled work-shirt folded cuff bands, structured trades jacket cuffs, OR tailored executive sleeve + dress-shirt cuffs!
-    for side_s, tag, sh_p, el_p, ha_p, fa_u in (
-        (+1.0, "l", l_sh, l_el, l_hand, l_fa_u),
-        (-1.0, "r", r_sh, r_el, r_hand, r_fa_u),
-    ):
-        fa_bn = "forearm_" + tag
-        ar_bn = "arm_" + tag
-        if rolled:
-            # Round 13: Clean folded 3D rolled-sleeve cuff band covering MakeHuman's diagonal face cutoff cleanly!
-            prev_vs = set(bm_upper.verts)
-            # Build orthonormal frame around forearm axis fa_u
-            up_ref = np.array([0.0, 1.0, 0.0], dtype=np.float32)
-            u_ax = np.cross(fa_u, up_ref)
-            if float(np.linalg.norm(u_ax)) < 1e-4:
-                u_ax = np.array([1.0, 0.0, 0.0], dtype=np.float32)
-            u_ax = u_ax / float(np.linalg.norm(u_ax))
-            v_ax = np.cross(fa_u, u_ax)
-            v_ax = v_ax / max(float(np.linalg.norm(v_ax)), 1e-6)
-            # Measure local forearm radius right at proj_el = 0.015
-            fa_pts = v_posed[(arm_side_tag == int(side_s))]
-            fa_pe = np.dot(fa_pts - el_p[None, :], fa_u)
-            ring_sub = fa_pts[(fa_pe > -0.010) & (fa_pe < 0.036)]
-            if len(ring_sub) >= 6:
-                rel_r = ring_sub - (el_p[None, :] + fa_pe[(fa_pe > -0.010) & (fa_pe < 0.036)][:, None] * fa_u[None, :])
-                r_fa_loc = float(np.percentile(np.linalg.norm(rel_r, axis=1), 85))
-            else:
-                r_fa_loc = 0.044
-            roll_rings = []
-            for s_off, rad_sc, wrinkle_a in (
-                (-0.008, 1.04, 0.0012),
-                ( 0.006, 1.18, 0.0022),
-                ( 0.022, 1.20, 0.0020),
-                ( 0.034, 1.16, 0.0014),
-                ( 0.036, 0.96, 0.0000),
-            ):
-                ctr_r = el_p + fa_u * s_off
-                ring = []
-                for k_i in range(20):
-                    th = 2.0 * math.pi * k_i / 20.0
-                    rr = (r_fa_loc + 0.003) * rad_sc + wrinkle_a * math.sin(th * 5.0 + s_off * 60.0)
-                    pt_r = ctr_r + (u_ax * math.cos(th) + v_ax * math.sin(th)) * rr
-                    ring.append((float(pt_r[0]), float(pt_r[1]), float(pt_r[2])))
-                roll_rings.append(ring)
-            bm_add_loft(bm_upper, roll_rings, mat_idx=sleeve_i, cap_start=False, cap_end=False, uv_u_scale=1.4, uv_v_scale=0.35)
-            dvert_r = bm_upper.verts.layers.deform.verify()
-            for rv in new_bm_verts_since(bm_upper, prev_vs):
-                pg_r = np.array([float(rv.co.x), float(rv.co.z), float(-rv.co.y)], dtype=np.float32)
-                pe_r = float(np.dot(pg_r - el_p, fa_u))
-                w_el = float(_smoothstep(-0.044, 0.046, pe_r))
-                dv = rv[dvert_r]
-                dv.clear()
-                if w_el >= 0.995:
-                    dv[BONE_IDX[fa_bn]] = 1.0
-                elif w_el <= 0.005:
-                    dv[BONE_IDX[ar_bn]] = 1.0
-                else:
-                    dv[BONE_IDX[fa_bn]] = w_el
-                    dv[BONE_IDX[ar_bn]] = 1.0 - w_el
-        elif seated and cfg.get("cuff_mat"):
-            prev_vs = set(bm_upper.verts)
-            c_rad = 0.028 if fem else 0.032
-            # 1. Seamless tailored wool jacket sleeve cuff overlapping cleanly into forearm sleeve (ZERO wrist skin or shirt bleed!)
-            bm_cyl_g(bm_upper, tuple(ha_p - fa_u * 0.062), tuple(ha_p - fa_u * 0.022), c_rad * 1.24, c_rad * 1.26, segs=24, mat_idx=sleeve_i)
-            out_dir = np.cross(fa_u, np.array([0.0, 1.0, 0.0], dtype=np.float32))
-            ol = float(np.linalg.norm(out_dir))
-            out_dir = (out_dir / ol) if ol > 1e-5 else np.array([side_s, 0.0, 0.0], dtype=np.float32)
-            if float(out_dir[0]) * side_s < 0.0:
-                out_dir = -out_dir
-            for b_off in (0.030, 0.042):
-                bp = ha_p - fa_u * b_off + out_dir * (c_rad * 1.26)
-                bm_cyl_g(bm_upper, tuple(bp - out_dir * 0.001), tuple(bp + out_dir * 0.0024), 0.0040, 0.0036, segs=10, mat_idx=horn_btn_i)
-            # 2. Crisp tailored 3D white/blue/ivory dress-shirt cuff peeking 1.1cm cleanly beyond jacket sleeve hem!
-            bm_cyl_g(bm_upper, tuple(ha_p - fa_u * 0.028), tuple(ha_p - fa_u * 0.011), c_rad * 1.05, c_rad * 1.02, segs=24, mat_idx=mi[cfg["cuff_mat"]])
-            set_bm_verts_weight(bm_upper, new_bm_verts_since(bm_upper, prev_vs), fa_bn, 1.0)
-        elif not seated:
-            # Crisp 3D ribbed or hemmed work-jacket/hoodie wrist cuffs on long-sleeved workers (100% forearm-skinned, zero skin poke!)
-            prev_vs = set(bm_upper.verts)
-            cuff_m = mi["hoodie_rib_charcoal"] if cfg["name"] == "worker_mechanic" else (
-                mi["hoodie_rib_navy"] if cfg["name"] == "worker_packer" else sleeve_i
-            )
-            bm_cyl_g(bm_upper, tuple(ha_p - fa_u * 0.052), tuple(ha_p - fa_u * 0.014), 0.039, 0.034, segs=20, mat_idx=cuff_m)
-            set_bm_verts_weight(bm_upper, new_bm_verts_since(bm_upper, prev_vs), fa_bn, 1.0)
+    # Anatomical elliptical rolled cuffs, tailored jacket/shirt cuffs, ribbed hoodie cuffs, glove beads & wristwatches!
+    ha_mod.build_anatomical_cuffs_and_watch(
+        bm_upper, cfg, mi, v_posed, arm_side_tag,
+        l_sh, l_el, l_hand, l_fa_u, r_sh, r_el, r_hand, r_fa_u,
+        bm_add_loft, bm_cyl_g, new_bm_verts_since, set_bm_verts_weight, BONE_IDX,
+    )
 
     # ---- Round 6/7 Sculpted 3D Outerwear Helpers (Physical Thickness, Shadow Crevices & Zero-Tear Weight Transfer!) ----
     def transfer_bm_upper_weights(bm_target, verts_slice, prefer_torso_inside_x=None, torso_shell_only=True):
@@ -5824,6 +5733,11 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
 
     # Bake BVH Hemisphere Ambient Occlusion + Warm Subsurface Scattering into COLOR_0 on unified body mesh!
     bake_hemisphere_ao_sss(bm_upper, skin_bake_mats, skip_occ_mats, skip_bake_mats, hair_shell_bake_mats, samples=24)
+    ha_mod.apply_anatomical_hand_vertex_shading(
+        bm_upper, {skin_i}, {nail_mat_i}, joints, l_fa_u, r_fa_u,
+        is_gloved=bool(cfg.get("glove_mat")),
+        warm_skin=(cfg["skin_mat"] in ("skin_deep", "skin_hispanic")),
+    )
     finalize_skinned_mesh_obj(cfg["name"] + "_body", bm_upper, mat_list, arm_obj)
 
     return root
