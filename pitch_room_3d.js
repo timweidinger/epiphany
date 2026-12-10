@@ -182,6 +182,14 @@
     let investorActors = []; // [{ root, torso, head, armL, armR, forearmL, forearmR, baseRotY, phase, role }]
     let prototypeAnchor = null;
     let prototypeObj = null;
+    let act2PropsGroup = null;
+    let proceduralTableFallbackGroup = null;
+    let act2PropsLoaded = false;
+    let act2PropsLoadToken = 0;
+    let act2DracoLoader = null;
+    let boardroomAoPlaneGeo = null;
+    let boardroomTableAoMat = null;
+    let boardroomFloorAoMat = null;
 
     let fpsAvg = 60;
     let camYawOffset = 0;
@@ -939,6 +947,9 @@
         polygonOffsetUnits: -2
       }));
       const aoPlaneGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
+      boardroomAoPlaneGeo = aoPlaneGeo;
+      boardroomTableAoMat = tableContactAoMat;
+      boardroomFloorAoMat = contactAoMat;
       function addContactAo(x, y, z, w, d) {
         const m = new THREE.Mesh(aoPlaneGeo, contactAoMat);
         m.rotation.x = -Math.PI * 0.5;
@@ -1232,24 +1243,34 @@
       addContactAo(0.0, 0.015, -0.18, 4.1, 1.85);
 
       // 8. Executive Tabletop Props: 3 Full-Aniline Leather Portfolio Folders, Silver Water Carafe & Glasses
-      const leatherMat = trackMat(new THREE.MeshStandardMaterial({
+      const leatherMat = trackMat(new THREE.MeshPhysicalMaterial({
         map: leatherPbr.map,
         normalMap: leatherPbr.normalMap,
         normalScale: new THREE.Vector2(0.55, 0.55),
         roughnessMap: leatherPbr.roughnessMap,
         roughness: 1.0,
         metalness: 0.06,
+        sheen: 0.45,
+        sheenRoughness: 0.72,
+        sheenColor: new THREE.Color(0x5a4232),
         envMapIntensity: 0.65
       }));
       const paperMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe8e4dc, roughness: 0.84, metalness: 0.0 }));
       const chromeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.14, metalness: 0.95, envMapIntensity: 1.3 }));
       const crystalMat = trackMat(new THREE.MeshPhysicalMaterial({
-        color: 0xdff0ff,
-        roughness: 0.06,
-        metalness: 0.05,
-        transparent: true,
-        opacity: 0.42,
-        envMapIntensity: 1.2
+        color: 0xf4fbff,
+        transmission: 0.92,
+        ior: 1.50,
+        thickness: 0.012,
+        attenuationColor: new THREE.Color(0xe6f4ff),
+        attenuationDistance: 0.25,
+        roughness: 0.04,
+        metalness: 0.0,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+        transparent: false,
+        opacity: 1.0,
+        envMapIntensity: 1.55
       }));
 
       const mugCeramicMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.30, metalness: 0.05, envMapIntensity: 0.62 }));
@@ -1279,10 +1300,12 @@
       ];
       const mugBodyGeo = trackGeo(new THREE.LatheGeometry(mugLathePts, 32));
       const mugHandleGeo = trackGeo(new THREE.TorusGeometry(0.022, 0.0046, 10, 18, Math.PI));
+      proceduralTableFallbackGroup = new THREE.Group();
+      proceduralTableFallbackGroup.name = "boardroom_procedural_table_fallback";
+      scene.add(proceduralTableFallbackGroup);
+
       for (let i = 0; i < INVESTOR_SEATS.length; i++) {
         const st = INVESTOR_SEATS[i];
-        // Crisp tight Contact-AO beneath leather notebook & pages (blocks walnut specular directly beneath cover!)
-        addTableContactAo(st.x, 0.7506, -0.58, 0.44, 0.34, st.rotY * 0.6);
         // Tight grounded Contact-AO directly under each seated executive's left & right wrists/hands/forearms on the walnut tabletop!
         const cRot = Math.cos(st.rotY);
         const sRot = Math.sin(st.rotY);
@@ -1299,30 +1322,42 @@
           const fz = st.z - (lx * 0.92) * sRot + (lz + 0.06) * cRot;
           addTableContactAo(fx, 0.7508, fz, 0.11, 0.13, st.rotY);
         }
-        const fGrp = new THREE.Group();
-        fGrp.position.set(st.x, 0.752, -0.58);
-        fGrp.rotation.y = st.rotY * 0.6;
-        // Open twin-page leather-bound executive notebook with center spine & crisp pages
+        // Fallback procedural notebook/pen hidden automatically as soon as Poly Haven act2_props.glb finishes decoding
+        const fbFolderAo = new THREE.Mesh(aoPlaneGeo, tableContactAoMat);
+        fbFolderAo.rotation.x = -Math.PI * 0.5;
+        fbFolderAo.rotation.z = st.rotY * 0.6;
+        fbFolderAo.position.set(st.x, 0.7506, -0.58);
+        fbFolderAo.scale.set(0.44, 0.34, 1);
+        proceduralTableFallbackGroup.add(fbFolderAo);
+
+        const fbNoteGrp = new THREE.Group();
+        fbNoteGrp.position.set(st.x, 0.752, -0.58);
+        fbNoteGrp.rotation.y = st.rotY * 0.6;
         const cover = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.34, 0.008, 0.24)), leatherMat);
         cover.castShadow = true;
-        fGrp.add(cover);
+        fbNoteGrp.add(cover);
         const pageL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.148, 0.006, 0.215)), paperMat);
         pageL.position.set(-0.080, 0.006, 0.0);
         pageL.rotation.z = -0.025;
-        fGrp.add(pageL);
+        fbNoteGrp.add(pageL);
         const pageR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.148, 0.006, 0.215)), paperMat);
         pageR.position.set(0.080, 0.006, 0.0);
         pageR.rotation.z = 0.025;
-        fGrp.add(pageR);
+        fbNoteGrp.add(pageR);
         const spine = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.014, 0.009, 0.235)), leatherMat);
         spine.position.set(0.0, 0.004, 0.0);
-        fGrp.add(spine);
+        fbNoteGrp.add(spine);
         const pen = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0042, 0.0038, 0.142, 12)), chromeMat);
         pen.rotation.z = Math.PI / 2;
         pen.rotation.y = 0.28;
         pen.position.set(0.04, 0.012, 0.065);
-        fGrp.add(pen);
+        fbNoteGrp.add(pen);
+        proceduralTableFallbackGroup.add(fbNoteGrp);
+
         // Hollow beveled stoneware coffee mug with recessed glossy dark coffee surface inside + tight base Contact-AO
+        const fGrp = new THREE.Group();
+        fGrp.position.set(st.x, 0.752, -0.58);
+        fGrp.rotation.y = st.rotY * 0.6;
         const mx = (i === 0 ? -0.23 : 0.23);
         const mz = -0.04;
         addTableContactAo(st.x + mx, 0.7508, -0.58 + mz, 0.125, 0.125, 0);
@@ -1344,17 +1379,22 @@
         scene.add(fGrp);
       }
 
-      // Executive tablet resting near center-left of walnut table with crisp tight Contact-AO
-      addTableContactAo(-0.92, 0.7507, -0.10, 0.30, 0.22, 0.16);
+      // Fallback executive tablet replaced automatically by laser-scanned Poly Haven Prop_Laptop on GLB load
+      const fbTabAo = new THREE.Mesh(aoPlaneGeo, tableContactAoMat);
+      fbTabAo.rotation.x = -Math.PI * 0.5;
+      fbTabAo.rotation.z = 0.16;
+      fbTabAo.position.set(-0.92, 0.7507, -0.10);
+      fbTabAo.scale.set(0.30, 0.22, 1);
+      proceduralTableFallbackGroup.add(fbTabAo);
       const tabBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.008, 0.17)), darkSteelMat);
       tabBody.position.set(-0.92, 0.754, -0.10);
       tabBody.rotation.y = 0.16;
       tabBody.castShadow = true;
-      scene.add(tabBody);
+      proceduralTableFallbackGroup.add(tabBody);
       const tabScreen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.224, 0.002, 0.154)), tabletGlassMat);
       tabScreen.position.set(-0.92, 0.759, -0.10);
       tabScreen.rotation.y = 0.16;
-      scene.add(tabScreen);
+      proceduralTableFallbackGroup.add(tabScreen);
 
       // Brushed-Stainless Vacuum Carafe + 3 Stoneware Espresso Cups seated FLUSH on dark brushed slate tray
       addTableContactAo(0.56, 0.7506, 0.04, 0.49, 0.32, 0);
@@ -1598,6 +1638,9 @@
         metalness: 0.03,
         clearcoat: 0.14,
         clearcoatRoughness: 0.52,
+        sheen: 0.45,
+        sheenRoughness: 0.72,
+        sheenColor: new THREE.Color(0x523b2c),
         envMapIntensity: 0.52
       }));
       const chairShellMat = trackMat(new THREE.MeshStandardMaterial({
@@ -1738,6 +1781,221 @@
       }
     }
 
+    // ===================== CC0 Poly Haven Laser-Scanned Boardroom Props (assets/act2_props.glb) =====================
+    const GLB_TEX_SLOTS = [
+      "map", "normalMap", "roughnessMap", "metalnessMap", "aoMap",
+      "emissiveMap", "alphaMap", "bumpMap", "specularIntensityMap",
+      "specularColorMap", "clearcoatMap", "clearcoatNormalMap",
+      "clearcoatRoughnessMap", "sheenColorMap", "sheenRoughnessMap"
+    ];
+
+    function disposeDetachedGlbTree(rootObj) {
+      if (!rootObj) return;
+      const gSet = new Set();
+      const mSet = new Set();
+      const tSet = new Set();
+      rootObj.traverse(function (o) {
+        if (!o.isMesh) return;
+        if (o.geometry) gSet.add(o.geometry);
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (let i = 0; i < mats.length; i++) {
+          const m = mats[i];
+          if (!m) continue;
+          mSet.add(m);
+          for (let s = 0; s < GLB_TEX_SLOTS.length; s++) {
+            const tx = m[GLB_TEX_SLOTS[s]];
+            if (tx && tx.isTexture) tSet.add(tx);
+          }
+        }
+      });
+      tSet.forEach(function (t) { if (t.dispose) t.dispose(); });
+      mSet.forEach(function (m) { if (m.dispose) m.dispose(); });
+      gSet.forEach(function (g) { if (g.dispose) g.dispose(); });
+    }
+
+    function loadAct2BoardroomProps() {
+      if (!THREE.GLTFLoader || !scene) return;
+      act2PropsLoaded = false;
+      const myToken = ++act2PropsLoadToken;
+
+      const loader = new THREE.GLTFLoader();
+      if (THREE.DRACOLoader) {
+        if (act2DracoLoader) {
+          act2DracoLoader.dispose();
+          act2DracoLoader = null;
+        }
+        const draco = new THREE.DRACOLoader();
+        draco.setDecoderPath("vendor/draco/");
+        loader.setDRACOLoader(draco);
+        act2DracoLoader = draco;
+      }
+
+      loader.load(
+        "assets/act2_props.glb",
+        function (gltf) {
+          if (act2DracoLoader) {
+            act2DracoLoader.dispose();
+            act2DracoLoader = null;
+          }
+          if (!mounted || !scene || myToken !== act2PropsLoadToken) {
+            disposeDetachedGlbTree(gltf && gltf.scene);
+            return;
+          }
+
+          const glbRoot = gltf.scene;
+          const ldApi = typeof window !== "undefined" ? window.EPIPHANY_LOOKDEV : null;
+          const gSeen = new Set();
+          const mSeen = new Set();
+          const tSeen = new Set();
+
+          // Upgrade executive armchair upholstery to Three.js r147 physical leather sheen & track every unique GPU resource
+          const upgradedChairMats = new Map();
+          glbRoot.traverse(function (o) {
+            if (!o.isMesh) return;
+            o.castShadow = true;
+            o.receiveShadow = true;
+            if (o.geometry && !gSeen.has(o.geometry)) {
+              gSeen.add(o.geometry);
+              trackGeo(o.geometry);
+            }
+            const handleMat = function (m) {
+              if (!m) return m;
+              const nm = (m.name || "").toLowerCase();
+              let finalMat = m;
+              if (nm.indexOf("modern_arm_chair_01_pillow") !== -1 && ldApi && ldApi.upgradeStandardToPhysical) {
+                if (!upgradedChairMats.has(m)) {
+                  const pm = ldApi.upgradeStandardToPhysical(THREE, m, {
+                    sheen: 0.48,
+                    sheenRoughness: 0.68,
+                    sheenColor: 0x5c4232,
+                    clearcoat: 0.14,
+                    clearcoatRoughness: 0.52
+                  });
+                  pm.envMapIntensity = 0.62;
+                  upgradedChairMats.set(m, pm);
+                  // Track original source material too so its program reference is cleanly disposed
+                  if (!mSeen.has(m)) {
+                    mSeen.add(m);
+                    trackMat(m);
+                  }
+                }
+                finalMat = upgradedChairMats.get(m);
+              } else {
+                if (typeof finalMat.envMapIntensity === "number") {
+                  finalMat.envMapIntensity = Math.min(finalMat.envMapIntensity, 0.85);
+                }
+              }
+              if (!mSeen.has(finalMat)) {
+                mSeen.add(finalMat);
+                trackMat(finalMat);
+              }
+              for (let s = 0; s < GLB_TEX_SLOTS.length; s++) {
+                const tx = finalMat[GLB_TEX_SLOTS[s]];
+                if (tx && tx.isTexture) {
+                  tx.anisotropy = maxAniso;
+                  if (!tSeen.has(tx)) {
+                    tSeen.add(tx);
+                    trackTex(tx);
+                  }
+                }
+              }
+              return finalMat;
+            };
+            if (Array.isArray(o.material)) {
+              o.material = o.material.map(handleMat);
+            } else {
+              o.material = handleMat(o.material);
+            }
+          });
+
+          if (act2PropsGroup && act2PropsGroup.parent) {
+            act2PropsGroup.parent.remove(act2PropsGroup);
+          }
+          act2PropsGroup = new THREE.Group();
+          act2PropsGroup.name = "boardroom_polyhaven_props";
+          scene.add(act2PropsGroup);
+
+          const tableTopY = BOARDROOM_DEFAULTS.tableY; // Exact walnut tabletop surface (0.750m)
+
+          function addPropAo(x, y, z, w, d, rotY, isTable) {
+            if (!boardroomAoPlaneGeo) return;
+            const mat = isTable ? boardroomTableAoMat : boardroomFloorAoMat;
+            if (!mat) return;
+            const m = new THREE.Mesh(boardroomAoPlaneGeo, mat);
+            m.rotation.x = -Math.PI * 0.5;
+            if (rotY) m.rotation.z = rotY;
+            m.position.set(x, y, z);
+            m.scale.set(w, d, 1);
+            act2PropsGroup.add(m);
+          }
+
+          function spawnProp(nodeName, x, y, z, rotY, scaleVal) {
+            const src = glbRoot.getObjectByName(nodeName);
+            if (!src) return null;
+            const inst = src.clone(true);
+            inst.position.set(x, y, z);
+            inst.rotation.set(0, rotY || 0, 0);
+            if (scaleVal && scaleVal !== 1.0) inst.scale.setScalar(scaleVal);
+            act2PropsGroup.add(inst);
+            return inst;
+          }
+
+          // Hide procedural fallback notebooks/pens/tablet once real scanned Poly Haven props mount
+          if (proceduralTableFallbackGroup) {
+            proceduralTableFallbackGroup.visible = false;
+          }
+
+          // 1. Real scanned yellow legal notepads + A4 stacks + executive fountain pens in front of all 3 investors
+          //    Positioned cleanly ahead of seated wrists/hands (z = -0.45) with ZERO clipping and tight Contact-AO!
+          const notepadPlacements = [
+            { x: -1.04, z: -0.44, rotY: 0.22, sc: 0.85, penDx: 0.145, penDz: 0.055, penRot: 0.58 },
+            { x: -0.25, z: -0.46, rotY: 0.05, sc: 0.85, penDx: 0.145, penDz: 0.048, penRot: 0.34 },
+            { x:  0.42, z: -0.46, rotY: -0.18, sc: 0.84, penDx: -0.145, penDz: 0.052, penRot: -0.46 }
+          ];
+          for (let i = 0; i < notepadPlacements.length; i++) {
+            const np = notepadPlacements[i];
+            spawnProp("Prop_OfficeNotepads", np.x, tableTopY, np.z, np.rotY, np.sc);
+            addPropAo(np.x, tableTopY + 0.0006, np.z, 0.38, 0.34, np.rotY, true);
+            spawnProp("Prop_ExecPen", np.x + np.penDx, tableTopY, np.z + np.penDz, np.penRot, 1.0);
+          }
+
+          // 2. Hero open angled laser-scanned laptop on the left/founder side of the walnut conference table
+          spawnProp("Prop_Laptop", -1.08, tableTopY, 0.16, 0.48, 1.0);
+          addPropAo(-1.08, tableTopY + 0.0006, 0.16, 0.46, 0.36, 0.48, true);
+
+          // 3. Real scanned brushed-metal pencil cup & stationery set on the right mid-table
+          spawnProp("Prop_Stationery", 1.06, tableTopY, -0.22, -0.35, 1.0);
+          addPropAo(1.06, tableTopY + 0.0006, -0.22, 0.26, 0.20, -0.35, true);
+
+          // 4. Real scanned wooden/steel pitch clipboard resting on founder's right-foreground side of table
+          spawnProp("Prop_Clipboard", 1.00, tableTopY, 0.24, -0.34, 0.96);
+          addPropAo(1.00, tableTopY + 0.0006, 0.24, 0.30, 0.40, -0.34, true);
+
+          // 5. Real scanned walnut-leg & dark-espresso leather executive armchairs flanking the table (rug top y = 0.016m)
+          const execChairPlacements = [
+            { x:  1.44, y: 0.016, z: -1.06, rotY: -0.38, sc: 1.00 },
+            { x: -2.06, y: 0.016, z: -0.18, rotY: Math.PI * 0.48, sc: 1.00 },
+            { x: -2.18, y: 0.016, z: -1.24, rotY: 0.52, sc: 0.98 }
+          ];
+          for (let c = 0; c < execChairPlacements.length; c++) {
+            const cp = execChairPlacements[c];
+            spawnProp("Prop_ExecChair", cp.x, cp.y, cp.z, cp.rotY, cp.sc);
+            addPropAo(cp.x, cp.y + 0.0006, cp.z, 1.05, 1.05, cp.rotY, false);
+          }
+
+          act2PropsLoaded = true;
+          if (renderer && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
+        },
+        undefined,
+        function () {
+          if (act2DracoLoader) {
+            act2DracoLoader.dispose();
+            act2DracoLoader = null;
+          }
+        }
+      );
+    }
+
     // ===================== Spawn 3 Seated 3D Investors from crew_workers.glb =====================
     function clearInvestors() {
       if (investorGroup && investorGroup.parent) {
@@ -1766,25 +2024,46 @@
         if (!src) continue;
 
         const clone = cloneSkinnedActor(src);
-        // Enforce silky smooth-alpha BLEND hair wisps (depthWrite=false, alphaTest=0) & crisp OPAQUE hair shells
+        // Enforce silky smooth-alpha WebGL2 MSAA alphaToCoverage hair wisps & physical worsted-wool / peach-fuzz skin sheen
+        const ldApi = typeof window !== "undefined" ? window.EPIPHANY_LOOKDEV : null;
         clone.traverse(function (o) {
           if (!o.isMesh || !o.material) return;
-          const ms = Array.isArray(o.material) ? o.material : [o.material];
-          for (let mi = 0; mi < ms.length; mi++) {
-            const m = ms[mi];
-            if (!m) continue;
+          const applyOptics = function (m) {
+            if (!m) return m;
             const nm = (m.name || "").toLowerCase();
             if (nm.indexOf("hair_card") !== -1 || nm.indexOf("eyelash") !== -1) {
               m.transparent = true;
               m.depthWrite = false;
               m.alphaTest = 0;
+              m.alphaToCoverage = true;
               m.needsUpdate = true;
-            } else if (nm.indexOf("hair_shell") !== -1) {
+              return m;
+            }
+            if (nm.indexOf("hair_shell") !== -1) {
               m.transparent = false;
               m.depthWrite = true;
               m.alphaTest = 0;
               m.needsUpdate = true;
+              return m;
             }
+            if (!(m.userData && m.userData.r147HumanOptics) && ldApi && ldApi.upgradeStandardToPhysical) {
+              if (nm.indexOf("skin") !== -1 || nm.indexOf("face") !== -1) {
+                const pm = ldApi.upgradeStandardToPhysical(THREE, m, { sheen: 0.28, sheenRoughness: 0.62, sheenColor: 0xffd2b8 });
+                pm.userData.r147HumanOptics = true;
+                return pm;
+              }
+              if (nm.indexOf("suit") !== -1 || nm.indexOf("blazer") !== -1 || nm.indexOf("torso") !== -1 || nm.indexOf("shirt") !== -1 || nm.indexOf("blouse") !== -1) {
+                const pm = ldApi.upgradeStandardToPhysical(THREE, m, { sheen: 0.45, sheenRoughness: 0.72, sheenColor: 0xe6e0d8 });
+                pm.userData.r147HumanOptics = true;
+                return pm;
+              }
+            }
+            return m;
+          };
+          if (Array.isArray(o.material)) {
+            o.material = o.material.map(applyOptics);
+          } else {
+            o.material = applyOptics(o.material);
           }
         });
         clone.position.set(seat.x, 0.0, seat.z);
@@ -2352,8 +2631,17 @@
         samples: 4
       };
       let target;
-      if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
+      const threeRev = Number(THREE.REVISION) || 0;
+      if (isWebGL2 && threeRev >= 138) {
+        target = new THREE.WebGLRenderTarget(rtW, rtH, rtParams);
+        target.samples = 4;
+        msaaSamplesActive = 4;
+      } else if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
         target = new THREE.WebGLMultisampleRenderTarget(rtW, rtH, rtParams);
+        target.samples = 4;
+        msaaSamplesActive = 4;
+      } else if (isWebGL2) {
+        target = new THREE.WebGLRenderTarget(rtW, rtH, rtParams);
         target.samples = 4;
         msaaSamplesActive = 4;
       } else {
@@ -2495,6 +2783,7 @@
 
       buildEnvironment();
       buildInvestors();
+      loadAct2BoardroomProps();
       if (root.EPIPHANY_LOOKDEV && root.EPIPHANY_LOOKDEV.applyMaxAnisotropy) {
         root.EPIPHANY_LOOKDEV.applyMaxAnisotropy(scene, renderer);
       }
@@ -2515,6 +2804,20 @@
       camOverride = null;
 
       clearInvestors();
+      act2PropsLoadToken++;
+      act2PropsLoaded = false;
+      if (act2DracoLoader) {
+        act2DracoLoader.dispose();
+        act2DracoLoader = null;
+      }
+      if (act2PropsGroup && act2PropsGroup.parent) {
+        act2PropsGroup.parent.remove(act2PropsGroup);
+      }
+      act2PropsGroup = null;
+      proceduralTableFallbackGroup = null;
+      boardroomAoPlaneGeo = null;
+      boardroomTableAoMat = null;
+      boardroomFloorAoMat = null;
       if (prototypeAnchor) {
         while (prototypeAnchor.children.length) prototypeAnchor.remove(prototypeAnchor.children[0]);
       }
@@ -2748,6 +3051,7 @@
           preset: ld ? ld.preset : "boardroom",
           investorsSeated: investorActors.length,
           hasPrototype: !!prototypeObj,
+          act2PropsLoaded: act2PropsLoaded,
           reactionKind: reactionKind
         };
       }

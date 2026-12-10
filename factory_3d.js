@@ -3111,13 +3111,17 @@
         placeEnvProp("prop_mesh_cage", W + 1.34, 0, bayGapZ - 0.72, -Math.PI * 0.5, envGroup, 1.16, 0.90, false);
         placeEnvProp("prop_pallet_stack", W - 0.05, 0, bayGapZ - 0.25, -Math.PI * 0.5 + 0.04, envGroup, 1.22, 0.94, false);
         placeEnvProp("prop_pallet_jack", W + 1.12, 0, bayGapZ + 1.12, Math.PI * 0.88, envGroup, 1.26, 0.60, false, 0.15, 0.0);
+        placeEnvProp("prop_hand_truck", W + 1.46, 0, dockPositions[2] + 2.85, -Math.PI * 0.5 + 0.12, envGroup, 0.68, 0.62, false);
+        placeEnvProp("prop_hand_truck", W + 1.46, 0, Math.max(0.85, dockPositions[0] - 4.55), -Math.PI * 0.5 - 0.10, envGroup, 0.68, 0.62, false);
       } else {
         // Starter / Mid-Stage Shop: AGVs use xEast=W+0.12 across z=[1.85..10.65] -> stage cleanly in North-East & South-East shipping bays!
         // North-East bay (>= 1.40m north of zNorth AGV aisle, >= 0.45m between every prop!)
         placeEnvProp("prop_tool_cabinet", W - 2.45, 0, -1.32, 0.0, envGroup, 1.84, 0.58, false, 0.46, 0.0);
         placeEnvProp("prop_pallet_stack", W - 0.15, 0, -0.92, 0.04, envGroup, 1.22, 0.94, false);
         placeEnvProp("prop_mesh_cage", W + 1.34, 0, -0.52, -Math.PI * 0.5, envGroup, 1.16, 0.90, false);
+        placeEnvProp("prop_hand_truck", W + 1.46, 0, 0.88, -Math.PI * 0.5 + 0.14, envGroup, 0.68, 0.62, false);
         // South-East bay (>= 0.85m south of zSouth AGV aisle, >= 0.48m gap between pallet stack, mesh cage & pallet jack!)
+        placeEnvProp("prop_hand_truck", W + 1.44, 0, H - 0.82, -Math.PI * 0.5 - 0.12, envGroup, 0.68, 0.62, false);
         placeEnvProp("prop_mesh_cage", W + 1.34, 0, H + 0.45, -Math.PI * 0.5, envGroup, 1.16, 0.90, false);
         placeEnvProp("prop_pallet_stack", W - 0.15, 0, H + 0.82, 0.03, envGroup, 1.22, 0.94, false);
         placeEnvProp("prop_pallet_jack", W - 2.25, 0, H + 0.86, 0.12, envGroup, 1.26, 0.60, false, 0.15, 0.0);
@@ -4049,28 +4053,67 @@
       if (!glb || (glb.userData && glb.userData.r4MaterialsCalibrated)) return;
       glb.userData = glb.userData || {};
       glb.userData.r4MaterialsCalibrated = true;
-      const seen = new Set();
-      glb.traverse(function (o) {
-        if (!o.isMesh || !o.material) return;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (let i = 0; i < mats.length; i++) {
-          const m = mats[i];
-          if (!m || seen.has(m)) continue;
-          seen.add(m);
-          const nm = (m.name || "").toLowerCase();
-          if (nm.indexOf("glass_dock_frosted") !== -1) {
-            // Bright cool-white overcast Michigan daylight emitting through frosted dock vision lites!
-            m.transparent = false;
-            m.opacity = 1.0;
-            m.depthWrite = true;
-            if (m.color) m.color.setHex(0xe6eff8);
-            if (m.emissive) m.emissive.setHex(0xcfe0f2);
-            m.emissiveIntensity = 1.75;
-            m.roughness = 0.28;
-            m.metalness = 0.04;
-            m.envMapIntensity = 0.85;
+      const ldApi = typeof window !== "undefined" ? window.EPIPHANY_LOOKDEV : null;
+      const upgradedMap = new Map();
+      const calibrateOne = function (m) {
+        if (!m) return m;
+        if (upgradedMap.has(m)) return upgradedMap.get(m);
+        let out = m;
+        const nm = (m.name || "").toLowerCase();
+        if (nm.indexOf("glass_dock_frosted") !== -1) {
+          // Bright cool-white overcast Michigan daylight emitting through frosted dock vision lites!
+          m.transparent = false;
+          m.opacity = 1.0;
+          m.depthWrite = true;
+          if (m.color) m.color.setHex(0xe6eff8);
+          if (m.emissive) m.emissive.setHex(0xcfe0f2);
+          m.emissiveIntensity = 1.75;
+          m.roughness = 0.28;
+          m.metalness = 0.04;
+          m.envMapIntensity = 0.85;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("glass_cnc_window") !== -1) {
+          // Tempered CNC safety window: Three.js r147 physical Fresnel IOR 1.52 + clearcoat specular (zero mega-line FPS hit)
+          if (ldApi && ldApi.upgradeStandardToPhysical) {
+            out = ldApi.upgradeStandardToPhysical(THREE, m, {
+              ior: 1.52,
+              roughness: 0.05,
+              metalness: 0.06,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.03,
+              reflectivity: 1.0,
+              specularIntensity: 1.0,
+              transparent: true,
+              opacity: 0.24,
+              depthWrite: false,
+              envMapIntensity: 1.55
+            });
+          } else {
+            m.transparent = true;
+            m.opacity = 0.24;
+            m.roughness = 0.05;
+            m.metalness = 0.06;
+            m.depthWrite = false;
+            m.envMapIntensity = 1.55;
             m.needsUpdate = true;
-          } else if (nm.indexOf("glass_polycarb") !== -1) {
+          }
+        } else if (nm.indexOf("glass_polycarb") !== -1) {
+          // Polycarbonate CNC/Swiss safety shield: r147 physical IOR 1.58 optical specular + clearcoat sheen
+          if (ldApi && ldApi.upgradeStandardToPhysical) {
+            out = ldApi.upgradeStandardToPhysical(THREE, m, {
+              ior: 1.58,
+              roughness: 0.07,
+              metalness: 0.06,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.04,
+              reflectivity: 1.0,
+              specularIntensity: 1.0,
+              transparent: true,
+              opacity: 0.28,
+              depthWrite: false,
+              envMapIntensity: 1.48
+            });
+          } else {
             m.transparent = true;
             m.opacity = 0.30;
             m.roughness = 0.08;
@@ -4078,51 +4121,90 @@
             m.depthWrite = false;
             m.envMapIntensity = 1.35;
             m.needsUpdate = true;
-          } else if (nm.indexOf("conv_roller") !== -1) {
-            // Gleaming bright satin galvanized/stainless steel conveyor rollers (#b2bac2, metalness 0.88, roughness 0.24)
-            if (m.color) m.color.setHex(0xf4f7fa);
-            m.roughness = 1.0;
-            m.metalness = 1.0;
-            m.envMapIntensity = 1.62;
-            m.needsUpdate = true;
-          } else if (nm.indexOf("frl_blue") !== -1) {
-            // Industrial muted SMC steel-blue FRL regulator housing (#2c5878, roughness 0.42)
-            m.roughness = 0.42;
-            m.metalness = 0.18;
-            m.envMapIntensity = 0.72;
-            m.needsUpdate = true;
-          } else if (nm.indexOf("wash_chamber_light") !== -1) {
-            m.emissiveIntensity = 0.42;
-            m.envMapIntensity = 0.28;
-            m.needsUpdate = true;
-          } else if (nm.indexOf("pvc_curtain") !== -1) {
-            // Semi-translucent smoky-clear industrial ribbed PVC wash strip curtains (alpha 0.42, double-sided vertical rib gloss!)
-            m.transparent = true;
-            m.opacity = 0.42;
-            m.roughness = 0.16;
-            m.metalness = 0.04;
-            m.side = THREE.DoubleSide;
-            m.depthWrite = false;
-            m.envMapIntensity = 1.25;
-            m.needsUpdate = true;
-          } else if (nm.indexOf("stainless_patina") !== -1) {
-            // Silky brushed satin 316 stainless cabinet panels (ZERO procedural stipple/moire!)
-            if (m.normalScale && m.normalScale.set) m.normalScale.set(0.14, 0.14);
-            m.envMapIntensity = 1.05;
-            m.needsUpdate = true;
-          } else if (nm.indexOf("dock_door_galv") !== -1) {
-            if (m.normalScale && m.normalScale.set) m.normalScale.set(0.16, 0.16);
-            m.envMapIntensity = 0.72;
-            m.needsUpdate = true;
-          } else if (nm.indexOf("rubber_wet") !== -1) {
-            m.roughness = 0.26;
-            m.envMapIntensity = 0.78;
-            m.needsUpdate = true;
-          } else if (nm === "mat_stainless_brushed" || nm === "mat_stainless") {
-            // Soft diffuse HDRI metallic bounce inside open recessed 316 stainless wash chamber
-            m.envMapIntensity = 0.92;
-            m.needsUpdate = true;
           }
+        } else if (nm.indexOf("conv_roller") !== -1) {
+          // Gleaming bright satin galvanized/stainless steel conveyor rollers (#b2bac2, metalness 0.88, roughness 0.24)
+          if (m.color) m.color.setHex(0xf4f7fa);
+          m.roughness = 1.0;
+          m.metalness = 1.0;
+          m.envMapIntensity = 1.62;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("frl_blue") !== -1) {
+          // Industrial muted SMC steel-blue FRL regulator housing (#2c5878, roughness 0.42)
+          m.roughness = 0.42;
+          m.metalness = 0.18;
+          m.envMapIntensity = 0.72;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("wash_chamber_light") !== -1) {
+          m.emissiveIntensity = 0.42;
+          m.envMapIntensity = 0.28;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("pvc_curtain") !== -1) {
+          // Clean solid-alpha translucent ribbed vinyl strips (alphaMode BLEND, r147 IOR 1.54 clearcoat gloss, zero alphaTest stair-stepping!)
+          if (ldApi && ldApi.upgradeStandardToPhysical) {
+            out = ldApi.upgradeStandardToPhysical(THREE, m, {
+              ior: 1.54,
+              roughness: 0.14,
+              metalness: 0.03,
+              clearcoat: 0.92,
+              clearcoatRoughness: 0.08,
+              reflectivity: 0.95,
+              specularIntensity: 1.0,
+              transparent: true,
+              opacity: 0.42,
+              alphaTest: 0.0,
+              alphaMap: null,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+              envMapIntensity: 1.42
+            });
+          }
+          out.transparent = true;
+          m.opacity = 0.42;
+          out.opacity = 0.42;
+          m.alphaTest = 0.0;
+          out.alphaTest = 0.0;
+          m.alphaMap = null;
+          out.alphaMap = null;
+          out.side = THREE.DoubleSide;
+          out.depthWrite = false;
+          out.needsUpdate = true;
+        } else if (nm.indexOf("stainless_patina") !== -1) {
+          // Authentic cool-neutral brushed 316 stainless steel (#bfc6cc, metalness 0.90, roughness 0.28, zero olive-brown tint!)
+          if (m.color) m.color.setHex(0xedf2f7);
+          m.metalness = 1.0;
+          m.roughness = 1.0;
+          if (m.normalScale && m.normalScale.set) m.normalScale.set(0.14, 0.14);
+          m.envMapIntensity = 1.42;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("mat_ph_") !== -1) {
+          // Real CC0 Poly Haven photogrammetry metallic shop props (tool chest, utility cart, hand truck, power box)
+          m.envMapIntensity = 1.08;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("dock_door_galv") !== -1) {
+          if (m.normalScale && m.normalScale.set) m.normalScale.set(0.16, 0.16);
+          m.envMapIntensity = 0.72;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("rubber_wet") !== -1) {
+          m.roughness = 0.26;
+          m.envMapIntensity = 0.78;
+          m.needsUpdate = true;
+        } else if (nm === "mat_stainless_brushed" || nm === "mat_stainless") {
+          // Soft diffuse HDRI metallic bounce inside open recessed 316 stainless wash chamber
+          m.envMapIntensity = 0.92;
+          m.needsUpdate = true;
+        }
+        out.userData = out.userData || {};
+        out.userData.sharedFactoryTemplate = true;
+        upgradedMap.set(m, out);
+        return out;
+      };
+      glb.traverse(function (o) {
+        if (!o.isMesh || !o.material) return;
+        if (Array.isArray(o.material)) {
+          o.material = o.material.map(calibrateOne);
+        } else {
+          o.material = calibrateOne(o.material);
         }
       });
     }
@@ -5587,6 +5669,41 @@
         addContactAoDecal(holder, 0.54, 0.54, true);
 
         const clone = src.clone(true);
+        // Ensure WebGL2 MSAA alphaToCoverage on hair wisps & physical workwear/skin sheen on plant-floor workers
+        const ldWorker = typeof window !== "undefined" ? window.EPIPHANY_LOOKDEV : null;
+        clone.traverse(function (o) {
+          if (!o.isMesh || !o.material) return;
+          const applyWorkerOptics = function (m) {
+            if (!m) return m;
+            const nm = (m.name || "").toLowerCase();
+            if (nm.indexOf("hair_card") !== -1 || nm.indexOf("eyelash") !== -1) {
+              m.transparent = true;
+              m.depthWrite = false;
+              m.alphaTest = 0;
+              m.alphaToCoverage = true;
+              m.needsUpdate = true;
+              return m;
+            }
+            if (!(m.userData && m.userData.r147HumanOptics) && ldWorker && ldWorker.upgradeStandardToPhysical) {
+              if (nm.indexOf("skin") !== -1 || nm.indexOf("face") !== -1) {
+                const pm = ldWorker.upgradeStandardToPhysical(THREE, m, { sheen: 0.28, sheenRoughness: 0.62, sheenColor: 0xffd2b8 });
+                pm.userData.r147HumanOptics = true;
+                return pm;
+              }
+              if (nm.indexOf("shirt") !== -1 || nm.indexOf("denim") !== -1 || nm.indexOf("jacket") !== -1 || nm.indexOf("hoodie") !== -1 || nm.indexOf("torso") !== -1 || nm.indexOf("vest") !== -1 || nm.indexOf("cargo") !== -1 || nm.indexOf("pants") !== -1) {
+                const pm = ldWorker.upgradeStandardToPhysical(THREE, m, { sheen: 0.45, sheenRoughness: 0.72, sheenColor: 0xe6e0d8 });
+                pm.userData.r147HumanOptics = true;
+                return pm;
+              }
+            }
+            return m;
+          };
+          if (Array.isArray(o.material)) {
+            o.material = o.material.map(applyWorkerOptics);
+          } else {
+            o.material = applyWorkerOptics(o.material);
+          }
+        });
         clone.scale.setScalar(0.96);
         holder.add(clone);
 
@@ -7215,8 +7332,17 @@
         samples: 4
       };
       let target;
-      if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
+      const threeRev = Number(THREE.REVISION) || 0;
+      if (isWebGL2 && threeRev >= 138) {
+        target = new THREE.WebGLRenderTarget(rtW, rtH, rtParams);
+        target.samples = 4;
+        msaaSamplesActive = 4;
+      } else if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
         target = new THREE.WebGLMultisampleRenderTarget(rtW, rtH, rtParams);
+        target.samples = 4;
+        msaaSamplesActive = 4;
+      } else if (isWebGL2) {
+        target = new THREE.WebGLRenderTarget(rtW, rtH, rtParams);
         target.samples = 4;
         msaaSamplesActive = 4;
       } else {

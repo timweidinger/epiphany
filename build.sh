@@ -4,30 +4,30 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 rm -rf dist
-mkdir -p dist/vendor/draco dist/concept dist/assets dist/audio .cache/three
+mkdir -p dist/vendor/draco dist/concept dist/assets dist/audio .cache/three-r147
 
-# Fetch and cache Three.js r128 + GLTFLoader + DRACOLoader locally so dist/ has zero external CDN dependencies at runtime
+# Fetch and cache Three.js r147.0 + GLTFLoader + DRACOLoader + postprocessing locally so dist/ has zero external CDN dependencies at runtime
 fetch_cached() {
   local name="$1"
   local url="$2"
   local dest="$3"
-  if [ ! -s ".cache/three/$name" ]; then
-    curl -fsSL "$url" -o ".cache/three/$name"
+  if [ ! -s ".cache/three-r147/$name" ]; then
+    curl -fsSL "$url" -o ".cache/three-r147/$name"
   fi
-  cp ".cache/three/$name" "$dest"
+  cp ".cache/three-r147/$name" "$dest"
 }
 
-fetch_cached "three.min.js" "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" "dist/vendor/three.min.js"
-fetch_cached "GLTFLoader.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js" "dist/vendor/GLTFLoader.js"
-fetch_cached "DRACOLoader.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js" "dist/vendor/DRACOLoader.js"
-fetch_cached "draco_wasm_wrapper.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/draco_wasm_wrapper.js" "dist/vendor/draco/draco_wasm_wrapper.js"
-fetch_cached "draco_decoder.wasm" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/draco_decoder.wasm" "dist/vendor/draco/draco_decoder.wasm"
-fetch_cached "CopyShader.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js" "dist/vendor/CopyShader.js"
-fetch_cached "LuminosityHighPassShader.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js" "dist/vendor/LuminosityHighPassShader.js"
-fetch_cached "EffectComposer.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js" "dist/vendor/EffectComposer.js"
-fetch_cached "RenderPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js" "dist/vendor/RenderPass.js"
-fetch_cached "ShaderPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js" "dist/vendor/ShaderPass.js"
-fetch_cached "UnrealBloomPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js" "dist/vendor/UnrealBloomPass.js"
+fetch_cached "three.min.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" "dist/vendor/three.min.js"
+fetch_cached "GLTFLoader.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js" "dist/vendor/GLTFLoader.js"
+fetch_cached "DRACOLoader.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/DRACOLoader.js" "dist/vendor/DRACOLoader.js"
+fetch_cached "draco_wasm_wrapper.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/libs/draco/gltf/draco_wasm_wrapper.js" "dist/vendor/draco/draco_wasm_wrapper.js"
+fetch_cached "draco_decoder.wasm" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/libs/draco/gltf/draco_decoder.wasm" "dist/vendor/draco/draco_decoder.wasm"
+fetch_cached "CopyShader.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/CopyShader.js" "dist/vendor/CopyShader.js"
+fetch_cached "LuminosityHighPassShader.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/LuminosityHighPassShader.js" "dist/vendor/LuminosityHighPassShader.js"
+fetch_cached "EffectComposer.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/EffectComposer.js" "dist/vendor/EffectComposer.js"
+fetch_cached "RenderPass.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/RenderPass.js" "dist/vendor/RenderPass.js"
+fetch_cached "ShaderPass.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/ShaderPass.js" "dist/vendor/ShaderPass.js"
+fetch_cached "UnrealBloomPass.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/UnrealBloomPass.js" "dist/vendor/UnrealBloomPass.js"
 
 # Copy concept art, Blender GLB assets, satellite Earth & factory photographic PBR WebP textures, runtime Act 2 PBR plates, ElevenLabs audio, and modular Factory Floor engines if present
 [ -d concept ] && cp -r concept/. dist/concept/

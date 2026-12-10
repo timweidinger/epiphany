@@ -220,6 +220,12 @@
     let steamSprites = [];
     let raycaster = null;
     let tmpVec3 = null;
+    let act2PropsGroup = null;
+    let act2PropsLoaded = false;
+    let act2PropsLoadToken = 0;
+    let act2DracoLoader = null;
+    let depotAoPlaneGeo = null;
+    let depotContactAoMat = null;
 
     // ===================== Procedural Dawn PBR Textures (Albedo + Normal + Roughness) =====================
     function buildNormalTexFromHeight(heightArr, w, h, strength, repX, repY) {
@@ -1039,6 +1045,8 @@
         depthWrite: false
       }));
       const aoPlaneGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
+      depotAoPlaneGeo = aoPlaneGeo;
+      depotContactAoMat = contactAoMat;
       function addContactAo(parentObj, x, y, z, w, d) {
         const m = new THREE.Mesh(aoPlaneGeo, contactAoMat);
         m.rotation.x = -Math.PI * 0.5;
@@ -1963,6 +1971,203 @@
       scene.add(env);
     }
 
+    // ===================== CC0 Poly Haven Laser-Scanned Depot Lot Props (assets/act2_props.glb) =====================
+    const GLB_TEX_SLOTS = [
+      "map", "normalMap", "roughnessMap", "metalnessMap", "aoMap",
+      "emissiveMap", "alphaMap", "bumpMap", "specularIntensityMap",
+      "specularColorMap", "clearcoatMap", "clearcoatNormalMap",
+      "clearcoatRoughnessMap", "sheenColorMap", "sheenRoughnessMap"
+    ];
+
+    function disposeDetachedGlbTree(rootObj) {
+      if (!rootObj) return;
+      const gSet = new Set();
+      const mSet = new Set();
+      const tSet = new Set();
+      rootObj.traverse(function (o) {
+        if (!o.isMesh) return;
+        if (o.geometry) gSet.add(o.geometry);
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (let i = 0; i < mats.length; i++) {
+          const m = mats[i];
+          if (!m) continue;
+          mSet.add(m);
+          for (let s = 0; s < GLB_TEX_SLOTS.length; s++) {
+            const tx = m[GLB_TEX_SLOTS[s]];
+            if (tx && tx.isTexture) tSet.add(tx);
+          }
+        }
+      });
+      tSet.forEach(function (t) { if (t.dispose) t.dispose(); });
+      mSet.forEach(function (m) { if (m.dispose) m.dispose(); });
+      gSet.forEach(function (g) { if (g.dispose) g.dispose(); });
+    }
+
+    function loadAct2DepotLotProps() {
+      if (!THREE.GLTFLoader || !scene) return;
+      act2PropsLoaded = false;
+      const myToken = ++act2PropsLoadToken;
+
+      const loader = new THREE.GLTFLoader();
+      if (THREE.DRACOLoader) {
+        if (act2DracoLoader) {
+          act2DracoLoader.dispose();
+          act2DracoLoader = null;
+        }
+        const draco = new THREE.DRACOLoader();
+        draco.setDecoderPath("vendor/draco/");
+        loader.setDRACOLoader(draco);
+        act2DracoLoader = draco;
+      }
+
+      loader.load(
+        "assets/act2_props.glb",
+        function (gltf) {
+          if (act2DracoLoader) {
+            act2DracoLoader.dispose();
+            act2DracoLoader = null;
+          }
+          if (!mounted || !scene || myToken !== act2PropsLoadToken) {
+            disposeDetachedGlbTree(gltf && gltf.scene);
+            return;
+          }
+
+          const glbRoot = gltf.scene;
+          const gSeen = new Set();
+          const mSeen = new Set();
+          const tSeen = new Set();
+
+          glbRoot.traverse(function (o) {
+            if (!o.isMesh) return;
+            o.castShadow = true;
+            o.receiveShadow = true;
+            if (o.geometry && !gSeen.has(o.geometry)) {
+              gSeen.add(o.geometry);
+              trackGeo(o.geometry);
+            }
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (let i = 0; i < mats.length; i++) {
+              const m = mats[i];
+              if (!m) continue;
+              if (typeof m.envMapIntensity === "number") {
+                m.envMapIntensity = Math.min(m.envMapIntensity, 0.72);
+              }
+              if (!mSeen.has(m)) {
+                mSeen.add(m);
+                trackMat(m);
+              }
+              for (let s = 0; s < GLB_TEX_SLOTS.length; s++) {
+                const tx = m[GLB_TEX_SLOTS[s]];
+                if (tx && tx.isTexture) {
+                  tx.anisotropy = maxAniso;
+                  if (!tSeen.has(tx)) {
+                    tSeen.add(tx);
+                    trackTex(tx);
+                  }
+                }
+              }
+            }
+          });
+
+          if (act2PropsGroup && act2PropsGroup.parent) {
+            act2PropsGroup.parent.remove(act2PropsGroup);
+          }
+          act2PropsGroup = new THREE.Group();
+          act2PropsGroup.name = "depot_lot_polyhaven_props";
+          scene.add(act2PropsGroup);
+
+          function addPropAo(x, y, z, w, d, rotY) {
+            if (!depotAoPlaneGeo || !depotContactAoMat) return;
+            const m = new THREE.Mesh(depotAoPlaneGeo, depotContactAoMat);
+            m.rotation.x = -Math.PI * 0.5;
+            if (rotY) m.rotation.z = rotY;
+            m.position.set(x, y, z);
+            m.scale.set(w, d, 1);
+            act2PropsGroup.add(m);
+          }
+
+          function spawnProp(nodeName, x, y, z, rotY, scaleVal) {
+            const src = glbRoot.getObjectByName(nodeName);
+            if (!src) return null;
+            const inst = src.clone(true);
+            inst.position.set(x, y, z);
+            inst.rotation.set(0, rotY || 0, 0);
+            if (scaleVal && scaleVal !== 1.0) inst.scale.setScalar(scaleVal);
+            act2PropsGroup.add(inst);
+            return inst;
+          }
+
+          // 1. Weathered Concrete Jersey Barriers lining the parking bays, storefront apron & fence perimeter (flush on asphalt y = 0)
+          const barrierPlacements = [
+            { x: -3.22, z: -5.02, rotY:  0.03 },
+            { x:  2.78, z: -5.02, rotY: -0.03 },
+            { x: -8.45, z: -4.25, rotY:  0.05 },
+            { x: -10.15, z: -4.18, rotY: -0.03 },
+            { x:  8.55, z: -4.18, rotY: -0.05 },
+            { x: 10.25, z: -4.24, rotY:  0.04 },
+            { x: -14.20, z: -1.40, rotY: Math.PI * 0.5 }
+          ];
+          for (let b = 0; b < barrierPlacements.length; b++) {
+            const bp = barrierPlacements[b];
+            spawnProp("Prop_ConcreteBarrier", bp.x, 0.0, bp.z, bp.rotY, 1.0);
+            addPropAo(bp.x, 0.005, bp.z, 1.95, 0.96, bp.rotY);
+          }
+
+          // 2. Hero Warehouse Hand Trucks: one cleanly spaced in right asphalt loadout staging bay & one on lumber apron (y = 0.15)
+          spawnProp("Prop_HandTruck", 3.36, 0.0, -1.04, -0.52, 1.0);
+          addPropAo(3.36, 0.005, -1.04, 0.92, 1.02, -0.52);
+          spawnProp("Prop_HandTruck", -4.85, 0.15, -6.12, 0.42, 1.0);
+          addPropAo(-4.85, 0.155, -6.12, 0.92, 1.02, 0.42);
+
+          // 3. Stacked Industrial Plastic Crates, Cardboard Shipping Boxes & Contractor Bin near pickup tailgate & loadout bay
+          //    Right staging cluster (generous clearance between hand truck toe-plate, crates, boxes, crew boots & navy pickup)
+          spawnProp("Prop_PlasticCrate", 2.22, 0.0, -0.36, 0.24, 1.0);
+          addPropAo(2.22, 0.005, -0.36, 0.56, 0.72, 0.24);
+          spawnProp("Prop_PlasticCrate", 2.23, 0.318, -0.35, 0.29, 1.0);
+
+          spawnProp("Prop_CardboardBox", 2.86, 0.0, 0.18, -0.28, 1.0);
+          addPropAo(2.86, 0.005, 0.18, 0.58, 0.74, -0.28);
+          spawnProp("Prop_CardboardBox", 2.85, 0.340, 0.17, -0.14, 0.86);
+
+          // Real scanned job-site clipboard resting flat on top of closed stacked cardboard box
+          spawnProp("Prop_Clipboard", 2.85, 0.633, 0.17, -0.48, 1.05);
+
+          // Industrial hinged-lid contractor bin staged near the navy tailgate pickup
+          spawnProp("Prop_IndustrialBin", 4.18, 0.0, -1.55, -0.48, 1.0);
+          addPropAo(4.18, 0.005, -1.55, 0.70, 0.86, -0.48);
+
+          // Left foreground-mid staging cluster cleanly inside hero arrival frame & clear of flatbed rear bumper & Worker 0
+          spawnProp("Prop_PlasticCrate", -1.56, 0.0, 0.32, 0.42, 1.0);
+          addPropAo(-1.56, 0.005, 0.32, 0.56, 0.72, 0.42);
+          spawnProp("Prop_CardboardBox", -2.14, 0.0, 0.48, -0.22, 1.0);
+          addPropAo(-2.14, 0.005, 0.48, 0.58, 0.74, -0.22);
+          spawnProp("Prop_Clipboard", -2.13, 0.341, 0.48, 0.58, 1.05);
+
+          // 4. Weathered 55-Gallon Steel Drums staged cleanly on the concrete storefront utility apron (y = 0.15)
+          const barrelPlacements = [
+            { x: -5.48, y: 0.15, z: -6.28, rotY: 1.20 },
+            { x: -6.12, y: 0.15, z: -6.54, rotY: 2.75 },
+            { x:  5.35, y: 0.15, z: -6.22, rotY: -0.95 }
+          ];
+          for (let d = 0; d < barrelPlacements.length; d++) {
+            const dp = barrelPlacements[d];
+            spawnProp("Prop_SteelBarrel", dp.x, dp.y, dp.z, dp.rotY, 1.0);
+            addPropAo(dp.x, dp.y + 0.005, dp.z, 0.82, 0.82, 0);
+          }
+
+          act2PropsLoaded = true;
+          if (renderer && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
+        },
+        undefined,
+        function () {
+          if (act2DracoLoader) {
+            act2DracoLoader.dispose();
+            act2DracoLoader = null;
+          }
+        }
+      );
+    }
+
     // ===================== Populate Real Blender Day-Laborers Along Curb =====================
     function clearCandidateActors() {
       if (candidateGroup && scene) {
@@ -2036,25 +2241,46 @@
         const glbSrc = crewGlb ? crewGlb.getObjectByName(arch.node) : null;
         if (glbSrc) {
           const clone = cloneSkinnedActor(glbSrc);
-          // Enforce silky smooth-alpha BLEND hair wisps (depthWrite=false, alphaTest=0) & crisp OPAQUE hair shells
+          // Enforce silky smooth-alpha WebGL2 MSAA alphaToCoverage hair wisps & physical cloth/skin sheen
+          const ldApi = typeof window !== "undefined" ? window.EPIPHANY_LOOKDEV : null;
           clone.traverse(function (o) {
             if (!o.isMesh || !o.material) return;
-            const ms = Array.isArray(o.material) ? o.material : [o.material];
-            for (let mi = 0; mi < ms.length; mi++) {
-              const m = ms[mi];
-              if (!m) continue;
+            const applyOptics = function (m) {
+              if (!m) return m;
               const nm = (m.name || "").toLowerCase();
               if (nm.indexOf("hair_card") !== -1 || nm.indexOf("eyelash") !== -1) {
                 m.transparent = true;
                 m.depthWrite = false;
                 m.alphaTest = 0;
+                m.alphaToCoverage = true;
                 m.needsUpdate = true;
-              } else if (nm.indexOf("hair_shell") !== -1) {
+                return m;
+              }
+              if (nm.indexOf("hair_shell") !== -1) {
                 m.transparent = false;
                 m.depthWrite = true;
                 m.alphaTest = 0;
                 m.needsUpdate = true;
+                return m;
               }
+              if (!(m.userData && m.userData.r147HumanOptics) && ldApi && ldApi.upgradeStandardToPhysical) {
+                if (nm.indexOf("skin") !== -1 || nm.indexOf("face") !== -1) {
+                  const pm = ldApi.upgradeStandardToPhysical(THREE, m, { sheen: 0.28, sheenRoughness: 0.62, sheenColor: 0xffd2b8 });
+                  pm.userData.r147HumanOptics = true;
+                  return pm;
+                }
+                if (nm.indexOf("shirt") !== -1 || nm.indexOf("denim") !== -1 || nm.indexOf("jacket") !== -1 || nm.indexOf("canvas") !== -1 || nm.indexOf("flannel") !== -1 || nm.indexOf("hoodie") !== -1 || nm.indexOf("torso") !== -1 || nm.indexOf("cargo") !== -1 || nm.indexOf("pants") !== -1) {
+                  const pm = ldApi.upgradeStandardToPhysical(THREE, m, { sheen: 0.45, sheenRoughness: 0.72, sheenColor: 0xe6e0d8 });
+                  pm.userData.r147HumanOptics = true;
+                  return pm;
+                }
+              }
+              return m;
+            };
+            if (Array.isArray(o.material)) {
+              o.material = o.material.map(applyOptics);
+            } else {
+              o.material = applyOptics(o.material);
             }
           });
           clone.scale.setScalar(arch.scale);
@@ -2755,8 +2981,17 @@
         samples: 4
       };
       let target;
-      if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
+      const threeRev = Number(THREE.REVISION) || 0;
+      if (isWebGL2 && threeRev >= 138) {
+        target = new THREE.WebGLRenderTarget(rtW, rtH, rtParams);
+        target.samples = 4;
+        msaaSamplesActive = 4;
+      } else if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
         target = new THREE.WebGLMultisampleRenderTarget(rtW, rtH, rtParams);
+        target.samples = 4;
+        msaaSamplesActive = 4;
+      } else if (isWebGL2) {
+        target = new THREE.WebGLRenderTarget(rtW, rtH, rtParams);
         target.samples = 4;
         msaaSamplesActive = 4;
       } else {
@@ -2883,6 +3118,7 @@
       injectHud();
       buildEnvironment();
       buildCandidates();
+      loadAct2DepotLotProps();
       if (root.EPIPHANY_LOOKDEV && root.EPIPHANY_LOOKDEV.applyMaxAnisotropy) {
         root.EPIPHANY_LOOKDEV.applyMaxAnisotropy(scene, renderer);
       }
@@ -2904,6 +3140,18 @@
       camFocusTarget = null;
 
       clearCandidateActors();
+      act2PropsLoadToken++;
+      act2PropsLoaded = false;
+      if (act2DracoLoader) {
+        act2DracoLoader.dispose();
+        act2DracoLoader = null;
+      }
+      if (act2PropsGroup && act2PropsGroup.parent) {
+        act2PropsGroup.parent.remove(act2PropsGroup);
+      }
+      act2PropsGroup = null;
+      depotAoPlaneGeo = null;
+      depotContactAoMat = null;
       steamSprites = [];
 
       if (hudRoot && hudRoot.parentNode) hudRoot.parentNode.removeChild(hudRoot);
@@ -3256,6 +3504,7 @@
           focusDistance: ld ? ld.focusDistance : 0,
           preset: ld ? ld.preset : "depot_lot",
           candidatesVisible: candidateActors.length,
+          act2PropsLoaded: act2PropsLoaded,
           activeCandidateId: activeCandidateId
         };
       }
