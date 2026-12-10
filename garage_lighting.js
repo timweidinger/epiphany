@@ -442,7 +442,34 @@
   // generic sky, whose bright patch showed as a white blob on the rear glass: the room seen from the middle of
   // the car at door-handle height, with the car hidden. The paint keeps the generic sky for now: with this probe
   // it went dark and muddy, and needs its own tuning.
-  const CAR_REFLECTIVE = /^gw_(car_glass|car_mirror_glass|car_chrome|car_bulb_glass|int_chrome|int_mirror)/i;
+  const CAR_REFLECTIVE = /^gw_(car_paint|car_glass|car_mirror_glass|car_chrome|car_bulb_glass|int_chrome|int_mirror)/i;
+
+  // The car is a 15-year-old daily driver parked outside most of its life: the clear coat on the upward-facing
+  // panels (hood, roof, trunk lid) is sun-faded and lightly oxidized, so it is rougher, thinner and slightly chalky
+  // in blotches, while the sides keep their gloss. Raster only; it keys on the panel's own normal, so the raised
+  // hood keeps its fade.
+  function weatherCarPaint(THREE, m) {
+    if (!m || m.userData.weathered) return;
+    m.userData.weathered = true;
+    m.onBeforeCompile = function (shader) {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vPaintUp;\nvarying vec3 vPaintPos;")
+        .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvPaintUp = objectNormal;\nvPaintPos = position;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vPaintUp;\nvarying vec3 vPaintPos;\n" + BRICK_NOISE.replace("varying vec3 vBrickWorld;", ""))
+        .replace("#include <lights_physical_fragment>", [
+          "#include <lights_physical_fragment>",
+          "float paintBlotch = brickFbm(vPaintPos.xz * 3.0 + vPaintPos.y * 1.7);",
+          "float paintSun = smoothstep(0.5, 0.85, normalize(vPaintUp).y) * smoothstep(0.25, 0.7, paintBlotch);",
+          "material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.42, paintSun);",
+          "material.clearcoat *= 1.0 - 0.45 * paintSun;",
+          "material.roughness = mix(material.roughness, min(1.0, material.roughness + 0.25), paintSun);",
+          "material.diffuseColor += vec3(0.045, 0.047, 0.045) * paintSun;"
+        ].join("\n"));
+    };
+    m.customProgramCacheKey = function () { return "gw_car_paint_weathered"; };
+    m.needsUpdate = true;
+  }
 
   function createCarReflections(opts) {
     const THREE = opts.THREE;
@@ -495,6 +522,7 @@
     createRoomProbe: createRoomProbe,
     createDynoReflections: createDynoReflections,
     createCarReflections: createCarReflections,
+    weatherCarPaint: weatherCarPaint,
     FIXTURES: FIXTURES,
     LUMEN_SCALE: LUMEN_SCALE,
     WHITE_BALANCE_K: WHITE_BALANCE_K,

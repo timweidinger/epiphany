@@ -5952,6 +5952,7 @@ window.EPI_BOOT = (function () {
               const pt = m.clone();
               pt.clearcoatNormalMap = null;
               m.userData.pathTracerMaterial = pt;
+              if (window.EPIPHANY_GARAGE_LIGHTING) window.EPIPHANY_GARAGE_LIGHTING.weatherCarPaint(THREE, m);
             }
           });
           scheduleCarReflections();
