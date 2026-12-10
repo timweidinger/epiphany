@@ -364,11 +364,11 @@ def make_oil_stain_mat():
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Roughness"].default_value = 0.14
-    bsdf.inputs["Metallic"].default_value = 0.04
+    bsdf.inputs["Roughness"].default_value = 0.07
+    bsdf.inputs["Metallic"].default_value = 0.05
     if "Coat Weight" in bsdf.inputs:
-        bsdf.inputs["Coat Weight"].default_value = 0.90
-        bsdf.inputs["Coat Roughness"].default_value = 0.08
+        bsdf.inputs["Coat Weight"].default_value = 1.0
+        bsdf.inputs["Coat Roughness"].default_value = 0.04
     t_oil = nt.nodes.new("ShaderNodeTexImage")
     t_oil.image = _make_image_rgba("Mat_Oil_Stain_rgba", rgba, "sRGB")
     nt.links.new(t_oil.outputs["Color"], bsdf.inputs["Base Color"])
@@ -680,10 +680,12 @@ def build_materials():
     crack_mask = np.zeros((S_fl, S_fl), dtype=np.float32)
     rng_c = np.random.default_rng(701)
     for start_x, start_y, ang0, steps, width_px in (
-        (120.0, 90.0, 0.42, 420, 2.2),
-        (680.0, 140.0, 2.15, 380, 1.9),
-        (340.0, 520.0, 0.95, 310, 1.6),
-        (820.0, 660.0, 3.65, 290, 1.5),
+        (120.0, 90.0, 0.42, 440, 2.3),
+        (680.0, 140.0, 2.15, 400, 2.0),
+        (340.0, 520.0, 0.95, 340, 1.7),
+        (820.0, 660.0, 3.65, 320, 1.6),
+        (510.0, 240.0, 1.48, 280, 1.4),
+        (190.0, 780.0, 5.20, 260, 1.3),
     ):
         cx_c, cy_c, ang = start_x, start_y, ang0
         for st in range(steps):
@@ -723,14 +725,14 @@ def build_materials():
     conc_base = conc_base * (1.0 - 0.72 * crack_mask[:, :, None] - 0.16 * crack_halo[:, :, None])
     conc_base = np.clip(conc_base, 0.012, 0.88)
     conc_rough = np.clip(
-        0.72 + 0.16 * floor_pits + 0.18 * crack_mask - 0.44 * floor_oil + 0.10 * (fl_dust - 0.5),
-        0.18, 0.95
+        0.74 + 0.16 * floor_pits + 0.18 * crack_mask - 0.56 * floor_oil + 0.10 * (fl_dust - 0.5),
+        0.12, 0.95
     )
-    conc_ao = np.clip(0.96 - 0.30 * floor_pits - 0.65 * crack_mask - 0.18 * fl_stain, 0.25, 1.0)
-    conc_orm = np.stack([conc_ao, conc_rough, np.clip(0.06 * floor_oil, 0.0, 0.08)], axis=-1)
-    h_conc = 0.45 * (floor_lum - floor_macro) + 0.85 * floor_fine - 0.20 * floor_pits - 0.85 * crack_mask
+    conc_ao = np.clip(0.96 - 0.30 * floor_pits - 0.72 * crack_mask - 0.22 * fl_stain, 0.22, 1.0)
+    conc_orm = np.stack([conc_ao, conc_rough, np.clip(0.08 * floor_oil, 0.0, 0.10)], axis=-1)
+    h_conc = 0.45 * (floor_lum - floor_macro) + 0.92 * floor_fine - 0.22 * floor_pits - 0.96 * crack_mask
     mats["concrete_slab"] = make_pbr_mat(
-        "Mat_Concrete_Slab", conc_base, conc_orm, _sobel_normal(_box_blur(h_conc, radius=1), 5.6), normal_strength=0.92
+        "Mat_Concrete_Slab", conc_base, conc_orm, _sobel_normal(_box_blur(h_conc, radius=1), 6.0), normal_strength=0.96
     )
 
     # 2. WEATHERED PEELING OFF-WHITE PAINTED CMU CINDERBLOCK WALL (1024px real plate + paint patina & damp streaks!)
@@ -866,15 +868,22 @@ def build_materials():
         "Mat_Galvanized_Steel", galv_base, galv_orm, st512_nrm_img, normal_strength=0.52
     )
 
-    # 7B. MACHINED CNC BRUSHED ALUMINUM (512px sharing st512_nrm_img!)
-    alum_base = np.clip(st512 * np.array([1.22, 1.25, 1.30], dtype=np.float32), 0.18, 0.96)
+    # 7B. SILKY MACHINED CNC BRUSHED ALUMINUM (512px smooth directional hairline finish, zero crunchy noise!)
+    ss_grain_raw = _fbm(512, [16, 48, 128], 721)
+    # Stretch fine grain horizontally along X for authentic silky lathe/mill directional brush hairlines
+    ss_streak = _box_blur(np.repeat(ss_grain_raw[:, ::8], 8, axis=1), radius=1)
+    ss_macro_s = _fbm(512, [4, 12], 722)
+    ss_silky_nrm_img = _make_image("Shared_SilkySteel_512_normal", _sobel_normal(0.55 * ss_streak + 0.45 * ss_macro_s, 0.68), "Non-Color")
+
+    alum_val = np.clip(0.68 + 0.10 * (ss_streak - 0.5) + 0.08 * (ss_macro_s - 0.5) + 0.06 * (stl512 - 0.5), 0.48, 0.88)
+    alum_base = np.stack([alum_val * 0.97, alum_val * 0.99, alum_val * 1.02], axis=-1)
     alum_orm = np.stack([
-        np.clip(0.90 + 0.10 * stl512, 0.78, 1.0),
-        np.clip(0.18 + 0.18 * (1.0 - stl512), 0.12, 0.42),
-        np.full_like(stl512, 0.94),
+        np.clip(0.90 + 0.10 * ss_macro_s, 0.82, 1.0),
+        np.clip(0.24 + 0.08 * (1.0 - ss_streak) + 0.04 * (1.0 - ss_macro_s), 0.18, 0.36),
+        np.full_like(stl512, 0.95),
     ], axis=-1)
     mats["brushed_alum"] = make_pbr_mat(
-        "Mat_Brushed_Aluminum", alum_base, alum_orm, st512_nrm_img, normal_strength=0.46
+        "Mat_Brushed_Aluminum", alum_base, alum_orm, ss_silky_nrm_img, normal_strength=0.22
     )
 
     # 7C. CAST IRON / GUNMETAL STEEL (512px real industrial_enamel_metal.jpg, shared normal image!)
@@ -895,31 +904,35 @@ def build_materials():
         "Mat_Cast_Iron", iron_base, iron_orm, en512_nrm_img, normal_strength=0.68
     )
 
-    # 7D. SAND-CAST OILED DARK GUNMETAL BENCH VISE (512px: pebbled cast-iron patina + oiled metallic edge sheen!)
-    vise_oil = _fbm(512, [6, 18, 56], 711)
-    vise_peb = _fbm(512, [48, 112], 714)
+    # 7D. SAND-CAST OILED DARK GUNMETAL BENCH VISE (256px fine pebbled sand-cast normal + subtle oiled metallic edge wear!)
+    vise_oil = _fbm(256, [4, 12, 32], 711)
+    vise_peb = _fbm(256, [32, 80, 128], 714)
+    en256_v = en512[::2, ::2, :]
+    enl256_v = enl512[::2, ::2]
     vise_base = np.clip(
-        en512 * np.array([0.82, 0.80, 0.78], dtype=np.float32) * (0.62 + 0.48 * vise_oil[:, :, None]) + 0.035 * vise_peb[:, :, None],
-        0.045, 0.28
+        en256_v * np.array([0.78, 0.75, 0.72], dtype=np.float32) * (0.74 + 0.30 * vise_oil[:, :, None]) + 0.024 * vise_peb[:, :, None],
+        0.048, 0.24
     )
     vise_orm = np.stack([
-        np.clip(0.72 + 0.28 * enl512, 0.44, 1.0),
-        np.clip(0.34 + 0.28 * (1.0 - enl512) - 0.14 * vise_oil, 0.20, 0.70),
-        np.clip(0.80 + 0.12 * vise_oil, 0.68, 0.94),
+        np.clip(0.78 + 0.22 * enl256_v, 0.56, 1.0),
+        np.clip(0.36 + 0.20 * (1.0 - vise_oil) + 0.08 * (1.0 - vise_peb), 0.26, 0.62),
+        np.clip(0.84 + 0.08 * vise_oil, 0.74, 0.94),
     ], axis=-1)
+    vise_nrm = _sobel_normal(_box_blur(0.35 * vise_oil + 0.65 * vise_peb, radius=1), 2.35)
     mats["cast_iron_vise"] = make_pbr_mat(
-        "Mat_Cast_Iron_Vise", vise_base, vise_orm, en512_nrm_img, normal_strength=1.10
+        "Mat_Cast_Iron_Vise", vise_base, vise_orm, vise_nrm, normal_strength=0.66
     )
 
-    # 7E. BRUSHED 316 STAINLESS STEEL (512px sharing st512_nrm_img!)
-    ss_base = np.clip(st512 * np.array([1.06, 1.08, 1.12], dtype=np.float32), 0.16, 0.92)
+    # 7E. SILKY SATIN BRUSHED 316 STAINLESS STEEL (512px smooth fine directional hairline grain, roughness ~0.28, zero crunchy aliasing!)
+    ss_val = np.clip(0.60 + 0.12 * (ss_streak - 0.5) + 0.09 * (ss_macro_s - 0.5) + 0.06 * (stl512 - 0.5), 0.42, 0.84)
+    ss_base = np.stack([ss_val * 0.96, ss_val * 0.98, ss_val * 1.01], axis=-1)
     ss_orm = np.stack([
-        np.clip(0.88 + 0.12 * stl512, 0.74, 1.0),
-        np.clip(0.20 + 0.16 * (1.0 - stl512), 0.14, 0.42),
-        np.full_like(stl512, 0.96),
+        np.clip(0.90 + 0.10 * ss_macro_s, 0.80, 1.0),
+        np.clip(0.28 + 0.07 * (1.0 - ss_streak) + 0.04 * (1.0 - ss_macro_s), 0.22, 0.36),
+        np.full_like(stl512, 0.95),
     ], axis=-1)
     mats["brushed_stainless"] = make_pbr_mat(
-        "Mat_Brushed_Stainless_316", ss_base, ss_orm, st512_nrm_img, normal_strength=0.52
+        "Mat_Brushed_Stainless_316", ss_base, ss_orm, ss_silky_nrm_img, normal_strength=0.18
     )
 
     # 7F. METALLIC BRUSHED-STEEL DIAGONAL 4-WIRE BRAIDED HOSE (512px: gleaming silver steel ribbons, ZERO checkerboard!)
@@ -1038,38 +1051,57 @@ def build_materials():
         "Mat_Cast_Alum_Engine", eng_base, eng_orm, en512_nrm_img, normal_strength=0.82
     )
 
-    # 7J2. LOUVERED FINNED ALUMINUM CROSS-FLOW RADIATOR CORE (256px horizontal cooling tubes + vertical micro-fins!)
+    # 7J2. DEEP DARK SATIN-METALLIC ALUMINUM CROSS-FLOW RADIATOR CORE (256px subtle micro-fin depth, zero stark grid!)
     S = 256
     yy_r = np.linspace(0.0, 1.0, S, dtype=np.float32)[:, None]
     xx_r = np.linspace(0.0, 1.0, S, dtype=np.float32)[None, :]
-    rad_tube = (np.abs(((yy_r * 22.0) % 1.0) - 0.5) < 0.16).astype(np.float32)
-    rad_fin = 0.5 + 0.5 * np.sin(xx_r * 2.0 * math.pi * 64.0)
+    rad_tube = (np.abs(((yy_r * 28.0) % 1.0) - 0.5) < 0.18).astype(np.float32)
+    rad_fin = 0.5 + 0.5 * np.sin(xx_r * 2.0 * math.pi * 52.0)
     rad_grime = _fbm(S, [6, 18, 48], 716)
-    h_rad = 0.70 * rad_tube + (1.0 - rad_tube) * (0.25 + 0.55 * rad_fin)
-    rad_v = np.clip((0.18 + 0.58 * h_rad) * (0.72 + 0.36 * rad_grime), 0.06, 0.82)
-    rad_base = np.stack([rad_v * 0.95, rad_v * 0.97, rad_v * 1.00], axis=-1)
+    h_rad = 0.62 * rad_tube + (1.0 - rad_tube) * (0.28 + 0.44 * rad_fin)
+    rad_v = np.clip((0.065 + 0.175 * h_rad) * (0.68 + 0.42 * rad_grime), 0.032, 0.27)
+    rad_base = np.stack([rad_v * 0.95, rad_v * 0.97, rad_v * 1.01], axis=-1)
     rad_orm = np.stack([
-        np.clip(0.30 + 0.70 * h_rad, 0.24, 1.0),
-        np.clip(0.26 + 0.40 * (1.0 - h_rad), 0.20, 0.78),
-        np.clip(0.88 - 0.22 * (1.0 - h_rad), 0.58, 0.94),
+        np.clip(0.26 + 0.56 * h_rad, 0.20, 0.86),
+        np.clip(0.38 + 0.30 * (1.0 - h_rad) + 0.08 * (1.0 - rad_grime), 0.32, 0.78),
+        np.clip(0.82 - 0.18 * (1.0 - h_rad), 0.54, 0.88),
     ], axis=-1)
     mats["radiator_fins"] = make_pbr_mat(
-        "Mat_Radiator_Alum_Fins", rad_base, rad_orm, _sobel_normal(h_rad, 5.4), normal_strength=1.12
+        "Mat_Radiator_Alum_Fins", rad_base, rad_orm, _sobel_normal(_box_blur(h_rad, radius=1), 2.8), normal_strength=0.68
     )
 
-    # 7J3. SEMI-TRANSLUCENT BLOW-MOLDED COOLANT OVERFLOW RESERVOIR (256px weathered milky-cream HDPE, zero UV seam!)
+    # 7J3. SEMI-TRANSLUCENT BLOW-MOLDED COOLANT OVERFLOW RESERVOIR (256px weathered milky-cream HDPE + subtle fill line!)
     S = 256
+    yy_ov = np.linspace(0.0, 1.0, S, dtype=np.float32)[:, None]
     ov_n = _fbm(S, [6, 18, 48], 717)
     ov_grime = np.clip((0.46 - ov_n) * 2.4, 0.0, 1.0)
-    ov_base = np.array([0.56, 0.54, 0.47], dtype=np.float32)[None, None, :] * (0.82 + 0.26 * ov_n[:, :, None])
-    ov_base = ov_base * (1.0 - 0.34 * ov_grime[:, :, None]) + np.array([0.16, 0.18, 0.12], dtype=np.float32) * (0.28 * ov_grime[:, :, None])
+    ov_fill = np.clip((0.46 - yy_ov) * 10.0, 0.0, 1.0)
+    ov_base = np.array([0.52, 0.50, 0.42], dtype=np.float32)[None, None, :] * (0.82 + 0.24 * ov_n[:, :, None])
+    ov_base = ov_base * (1.0 - 0.32 * ov_fill[:, :, None]) + np.array([0.08, 0.20, 0.10], dtype=np.float32) * (0.30 * ov_fill[:, :, None])
+    ov_base = ov_base * (1.0 - 0.34 * ov_grime[:, :, None]) + np.array([0.14, 0.15, 0.11], dtype=np.float32) * (0.26 * ov_grime[:, :, None])
     ov_orm = np.stack([
         np.clip(0.84 + 0.16 * ov_n, 0.64, 1.0),
-        np.clip(0.36 + 0.18 * (1.0 - ov_n), 0.24, 0.60),
+        np.clip(0.36 + 0.18 * (1.0 - ov_n), 0.24, 0.58),
         np.zeros((S, S), dtype=np.float32),
     ], axis=-1)
     mats["overflow_tank"] = make_pbr_mat(
-        "Mat_Overflow_Tank", np.clip(ov_base, 0.08, 0.72), ov_orm, _sobel_normal(ov_n, 1.1), normal_strength=0.22, clearcoat=0.45
+        "Mat_Overflow_Tank", np.clip(ov_base, 0.06, 0.68), ov_orm, _sobel_normal(ov_n, 1.1), normal_strength=0.22, clearcoat=0.40
+    )
+
+    # 7J4. MOLDED CHARCOAL FIBERGLASS UNDER-HOOD INSULATION BLANKET (256px matted acoustic fibers + oily soot gradient!)
+    S = 256
+    hi_n1 = _fbm(S, [8, 24, 64, 128], 725)
+    hi_n2 = _fbm(S, [4, 12, 32], 726)
+    hi_soot = np.clip((0.44 - hi_n2) * 2.8, 0.0, 1.0)
+    hi_v = np.clip((0.048 + 0.024 * (hi_n1 - 0.5)) * (1.0 - 0.46 * hi_soot), 0.016, 0.072)
+    hi_base = np.stack([hi_v * 1.00, hi_v * 0.98, hi_v * 0.95], axis=-1)
+    hi_orm = np.stack([
+        np.clip(0.76 + 0.24 * hi_n1 - 0.22 * hi_soot, 0.44, 1.0),
+        np.clip(0.88 + 0.09 * (1.0 - hi_n1) - 0.12 * hi_soot, 0.72, 0.98),
+        np.zeros((S, S), dtype=np.float32),
+    ], axis=-1)
+    mats["hood_insulation"] = make_pbr_mat(
+        "Mat_Hood_Insulation", hi_base, hi_orm, _sobel_normal(0.65 * hi_n1 + 0.35 * hi_n2, 2.4), normal_strength=0.52
     )
 
     # 7K. SLOTTED ANGLE-IRON SHELVING STEEL (512px from industrial_enamel_metal + punched dark bolt slots!)
@@ -1091,28 +1123,29 @@ def build_materials():
         "Mat_Slotted_Steel", sl_base, sl_orm, _sobel_normal(0.5 * enl512 - 0.75 * is_slot, 5.2), normal_strength=0.88
     )
 
-    # 7L. CLEAR MULTI-REFLECTOR AUTOMOTIVE HEADLIGHT GLASS LENS (256px dark-backed clear fluted glass over chrome bowls!)
+    # 7L. CRYSTAL-CLEAR FLUTED AUTOMOTIVE HEADLIGHT GLASS LENS (256px transparent clear tinted glass over 3D chrome bowls, ZERO glow!)
     S = 256
     yy = np.linspace(0.0, 1.0, S, dtype=np.float32)[:, None]
     xx = np.linspace(0.0, 1.0, S, dtype=np.float32)[None, :]
-    flute_hl = 0.5 + 0.20 * np.sin(xx * 2.0 * math.pi * 24.0) + 0.06 * np.sin(yy * 2.0 * math.pi * 8.0)
-    bowl1 = np.exp(-(((xx - 0.34) / 0.19) ** 2 + ((yy - 0.50) / 0.32) ** 2))
-    bowl2 = np.exp(-(((xx - 0.72) / 0.16) ** 2 + ((yy - 0.50) / 0.28) ** 2))
-    ring1 = np.exp(-((np.sqrt(((xx - 0.34) / 0.18) ** 2 + ((yy - 0.50) / 0.30) ** 2) - 0.82) / 0.12) ** 2)
-    ring2 = np.exp(-((np.sqrt(((xx - 0.72) / 0.15) ** 2 + ((yy - 0.50) / 0.26) ** 2) - 0.82) / 0.12) ** 2)
-    bulb1 = np.exp(-(((xx - 0.34) / 0.045) ** 2 + ((yy - 0.50) / 0.075) ** 2))
-    bulb2 = np.exp(-(((xx - 0.72) / 0.040) ** 2 + ((yy - 0.50) / 0.065) ** 2))
-    rim_dark = np.clip(np.minimum(np.minimum(xx, 1.0 - xx), np.minimum(yy, 1.0 - yy)) * 10.0, 0.08, 1.0)
-    refl = np.clip((0.05 + 0.24 * bowl1 + 0.20 * bowl2 + 0.16 * (ring1 + ring2) + 0.24 * (bulb1 + bulb2) + 0.05 * flute_hl) * rim_dark, 0.025, 0.58)
-    hl_base = np.stack([refl * 0.96, refl * 0.97, refl * 0.99], axis=-1)
+    flute_hl = 0.5 + 0.28 * np.sin(xx * 2.0 * math.pi * 26.0) + 0.08 * np.sin(yy * 2.0 * math.pi * 8.0)
+    rim_mask = np.clip(np.minimum(np.minimum(xx, 1.0 - xx), np.minimum(yy, 1.0 - yy)) * 14.0, 0.0, 1.0)
+    hl_v = np.clip(0.035 + 0.030 * flute_hl * rim_mask, 0.015, 0.08)
+    hl_base = np.stack([hl_v * 0.92, hl_v * 0.96, hl_v * 1.04], axis=-1)
     hl_orm = np.stack([
-        np.clip(0.55 + 0.45 * (bowl1 + bowl2), 0.45, 1.0),
-        np.clip(0.04 + 0.10 * (1.0 - refl), 0.03, 0.18),
-        np.clip(0.68 + 0.28 * (bowl1 + bowl2), 0.55, 0.94),
+        np.full((S, S), 0.96, dtype=np.float32),
+        np.clip(0.03 + 0.04 * (1.0 - rim_mask), 0.02, 0.10),
+        np.zeros((S, S), dtype=np.float32),
     ], axis=-1)
     mats["headlight_multi"] = make_pbr_mat(
-        "Mat_Headlight_Multi", hl_base, hl_orm, _sobel_normal(0.55 * flute_hl + 0.35 * (bowl1 + bowl2), 2.4), normal_strength=0.38, clearcoat=1.0, coat_roughness=0.02
+        "Mat_Headlight_Multi", hl_base, hl_orm, _sobel_normal(flute_hl, 1.4), normal_strength=0.24, clearcoat=1.0, coat_roughness=0.015
     )
+    hl_bsdf = mats["headlight_multi"].node_tree.nodes["Principled BSDF"]
+    hl_bsdf.inputs["Alpha"].default_value = 0.22
+    if hasattr(mats["headlight_multi"], "blend_method"):
+        mats["headlight_multi"].blend_method = "BLEND"
+    if "Transmission Weight" in hl_bsdf.inputs:
+        hl_bsdf.inputs["Transmission Weight"].default_value = 0.95
+        hl_bsdf.inputs["IOR"].default_value = 1.52
 
     # Grounded Cycles-baked Contact AO + Wet Oil Stain Puddle Decal Materials
     mats["contact_ao"] = make_contact_ao_mat()
@@ -1376,7 +1409,7 @@ def build_materials():
     mats["amber_lens"] = make_simple_mat("Mat_Amber_Lens", (0.68, 0.24, 0.018), roughness=0.12, metallic=0.12, clearcoat=0.95)
     mats["taillight_red"] = make_simple_mat("Mat_Taillight", (0.38, 0.016, 0.014), roughness=0.14, metallic=0.12, clearcoat=0.9)
     mats["oil_yellow"] = make_simple_mat("Mat_Oil_Yellow", (0.58, 0.36, 0.025), roughness=0.34, metallic=0.0)
-    mats["oil_blue"] = make_simple_mat("Mat_Oil_Blue", (0.035, 0.14, 0.42), roughness=0.32, metallic=0.0)
+    mats["oil_blue"] = make_simple_mat("Mat_Oil_Blue", (0.024, 0.088, 0.24), roughness=0.44, metallic=0.0)
     mats["oil_white"] = make_simple_mat("Mat_Shop_White", (0.58, 0.56, 0.52), roughness=0.46, metallic=0.0)
     mats["ext_cord"] = make_simple_mat("Mat_Yellow_Cord", (0.68, 0.44, 0.022), roughness=0.40, metallic=0.0)
     mats["needle_red"] = make_simple_mat("Mat_Gauge_Needle", (0.06, 0.06, 0.07), roughness=0.34, metallic=0.35)
@@ -1387,52 +1420,57 @@ def build_materials():
     mats["handle_amber"] = make_simple_mat("Mat_Handle_Amber", (0.64, 0.30, 0.04), roughness=0.20, metallic=0.0, clearcoat=0.85)
     mats["handle_blue"] = make_simple_mat("Mat_Handle_Blue", (0.06, 0.18, 0.44), roughness=0.24, metallic=0.0, clearcoat=0.75)
 
-    # Clear Borosilicate Sight Glass + Convex Pressure Gauge Lens (dark-clear tint so ONLY crisp specular reflections show!)
-    mats["acrylic_clear"] = make_simple_mat("Mat_Borosilicate_Glass", (0.04, 0.08, 0.05), roughness=0.025, metallic=0.0, alpha=0.14, clearcoat=1.0, coat_roughness=0.02)
+    # Clear Borosilicate Sight Glass + Convex Pressure Gauge Lens (crisp optical glass reflections!)
+    mats["acrylic_clear"] = make_simple_mat("Mat_Borosilicate_Glass", (0.04, 0.09, 0.06), roughness=0.02, metallic=0.0, alpha=0.14, clearcoat=1.0, coat_roughness=0.015)
     ac_bsdf = mats["acrylic_clear"].node_tree.nodes["Principled BSDF"]
     if "Transmission Weight" in ac_bsdf.inputs:
         ac_bsdf.inputs["Transmission Weight"].default_value = 0.96
         ac_bsdf.inputs["IOR"].default_value = 1.47
 
-    mats["gauge_glass"] = make_simple_mat("Mat_Gauge_Glass", (0.04, 0.05, 0.05), roughness=0.025, metallic=0.0, alpha=0.10, clearcoat=1.0, coat_roughness=0.02)
+    mats["gauge_glass"] = make_simple_mat("Mat_Gauge_Glass", (0.06, 0.08, 0.09), roughness=0.02, metallic=0.0, alpha=0.13, clearcoat=1.0, coat_roughness=0.015)
     gg_bsdf = mats["gauge_glass"].node_tree.nodes["Principled BSDF"]
     if "Transmission Weight" in gg_bsdf.inputs:
         gg_bsdf.inputs["Transmission Weight"].default_value = 0.96
-        gg_bsdf.inputs["IOR"].default_value = 1.50
+        gg_bsdf.inputs["IOR"].default_value = 1.52
 
-    # Rich Multi-Layered Translucent Jewel-Emerald Ethylene Glycol (deep ACES-calibrated emerald, ZERO pale mint wash!)
+    # Physical Beer-Lambert Refractive Emerald Ethylene Glycol (ZERO self-glow! Deep dark bottle edges -> rich saturated emerald core!)
     S = 256
     yy_f = np.linspace(0.0, 1.0, S, dtype=np.float32)[:, None]
     xx_f = np.linspace(0.0, 1.0, S, dtype=np.float32)[None, :]
     f_turb = _fbm(S, [4, 12, 32], 718)
-    # Deep forest-emerald bottom/flanks -> rich backlit translucent emerald core -> dark concave meniscus shadow
-    v_depth = np.clip(0.26 + 0.74 * (yy_f ** 0.78), 0.22, 1.0)
-    caustic_bands = 0.48 + 0.52 * np.sin(xx_f * 2.0 * math.pi * 2.0 + 0.55) ** 2 + 0.18 * np.sin(xx_f * 2.0 * math.pi * 5.0 + f_turb * 2.4)
-    meniscus_sh = 1.0 - 0.42 * np.exp(-((yy_f - 0.96) / 0.030) ** 2)
-    bub_n = np.clip((_fbm(S, [32, 64], 719) - 0.68) * 4.2, 0.0, 1.0) * (0.35 + 0.65 * yy_f)
-    em_mod = np.clip(v_depth * caustic_bands * meniscus_sh * (0.76 + 0.36 * f_turb), 0.14, 1.25)
+    # Beer-Lambert cylindrical transmission: front optical center transmits vivid saturated emerald; grazing flanks deepen to dark bottle green!
+    az_cos = np.abs(np.cos((xx_f - 0.5) * 2.0 * math.pi))
+    beer_radial = 0.16 + 0.84 * (az_cos ** 1.85)
+    # Subtle internal vertical glass caustic ribbons + overhead desk-lamp attenuation with depth
+    v_depth = np.clip(0.24 + 0.82 * (yy_f ** 0.74), 0.20, 1.08)
+    caustic_rib = 0.82 + 0.24 * (np.sin(xx_f * 2.0 * math.pi * 2.0 + 0.4) ** 2) + 0.10 * np.sin(xx_f * 2.0 * math.pi * 6.0 + f_turb * 2.6)
+    # Thin dark refraction band just below concave meniscus + delicate bright emerald capillary rim at top edge
+    men_dark = 1.0 - 0.50 * np.exp(-((yy_f - 0.945) / 0.024) ** 2)
+    men_rim = 0.22 * np.exp(-((yy_f - 0.992) / 0.009) ** 2)
+    bub_n = np.clip((_fbm(S, [32, 64, 128], 719) - 0.68) * 5.2, 0.0, 1.0) * (0.30 + 0.70 * yy_f)
+    em_mod = np.clip(beer_radial * v_depth * caustic_rib * men_dark * (0.82 + 0.30 * f_turb), 0.09, 1.32)
     fl_base = np.stack([
-        np.clip(0.012 * em_mod + 0.026 * bub_n, 0.002, 0.06),
-        np.clip(0.42 * em_mod + 0.16 * bub_n, 0.06, 0.68),
-        np.clip(0.010 * em_mod + 0.018 * bub_n, 0.002, 0.05),
+        np.clip(0.008 * em_mod + 0.028 * men_rim + 0.032 * bub_n, 0.001, 0.065),
+        np.clip(0.56 * em_mod + 0.22 * men_rim + 0.18 * bub_n, 0.042, 0.82),
+        np.clip(0.007 * em_mod + 0.022 * men_rim + 0.025 * bub_n, 0.001, 0.055),
     ], axis=-1)
     fl_orm = np.stack([
-        np.broadcast_to(np.clip(0.75 + 0.25 * v_depth, 0.62, 1.0), (S, S)),
-        np.clip(0.06 + 0.06 * (1.0 - f_turb), 0.04, 0.16),
+        np.broadcast_to(np.clip(0.66 + 0.34 * v_depth, 0.52, 1.0), (S, S)),
+        np.clip(0.10 + 0.06 * (1.0 - f_turb), 0.08, 0.18),
         np.zeros((S, S), dtype=np.float32),
     ], axis=-1)
     mats["dyno_fluid"] = make_pbr_mat(
-        "Mat_Dyno_Fluid", fl_base, fl_orm, _sobel_normal(0.5 * f_turb + 0.5 * bub_n, 0.8), normal_strength=0.14, clearcoat=1.0, coat_roughness=0.02
+        "Mat_Dyno_Fluid", fl_base, fl_orm, _sobel_normal(0.55 * f_turb + 0.45 * bub_n, 0.8), normal_strength=0.12, clearcoat=0.35, coat_roughness=0.04
     )
     df_bsdf = mats["dyno_fluid"].node_tree.nodes["Principled BSDF"]
-    df_bsdf.inputs["Alpha"].default_value = 0.84
+    df_bsdf.inputs["Alpha"].default_value = 0.86
     if hasattr(mats["dyno_fluid"], "blend_method"):
         mats["dyno_fluid"].blend_method = "BLEND"
     if "Transmission Weight" in df_bsdf.inputs:
-        df_bsdf.inputs["Transmission Weight"].default_value = 0.55
-        df_bsdf.inputs["IOR"].default_value = 1.38
+        df_bsdf.inputs["Transmission Weight"].default_value = 0.72
+        df_bsdf.inputs["IOR"].default_value = 1.43
 
-    mats["dyno_meniscus"] = make_simple_mat("Mat_Dyno_Meniscus", (0.025, 0.24, 0.030), roughness=0.025, metallic=0.04, alpha=0.92, clearcoat=1.0, coat_roughness=0.02)
+    mats["dyno_meniscus"] = make_simple_mat("Mat_Dyno_Meniscus", (0.032, 0.36, 0.028), roughness=0.05, metallic=0.02, alpha=0.88, clearcoat=0.85, coat_roughness=0.02)
 
     mats["bulb_glow"] = make_simple_mat(
         "Mat_Edison_Bulb", (1.0, 0.84, 0.52), roughness=0.12, metallic=0.0, emission=(1.0, 0.72, 0.32), emission_strength=16.0
@@ -2027,10 +2065,13 @@ def build_architecture(mats):
     oil_bm = bmesh.new()
     oil_uv = oil_bm.loops.layers.uv.verify()
     for ox, oz, sx, sz, yaw in (
-        (-1.62, -0.92, 0.92, 0.76, 18.0),
-        (-1.05, -0.35, 0.54, 0.48, -42.0),
-        (-2.22, -0.58, 0.62, 0.52, 65.0),
-        (-1.78, +0.28, 0.72, 0.58, -12.0),
+        (-1.62, -0.92, 0.96, 0.80, 18.0),
+        (-1.05, -0.35, 0.58, 0.50, -42.0),
+        (-2.22, -0.58, 0.68, 0.56, 65.0),
+        (-1.78, +0.28, 0.74, 0.60, -12.0),
+        (-2.34, -1.62, 0.72, 0.58, 32.0),
+        (-1.68, -1.48, 0.86, 0.66, -22.0),
+        (-2.58, -1.92, 0.64, 0.52, -18.0),
     ):
         hw, hd = sx * 0.5, sz * 0.5
         rad = math.radians(yaw)
@@ -2170,59 +2211,180 @@ def build_workbench_zone(mats):
     bpy.data.meshes.remove(me_tmp)
     objs.append(finish_obj("prop_lamp", bm, [mats["lamp_green"], mats["brass"], mats["chrome"], mats["lamp_inner_white"], mats["bulb_glow"]], loc_gltf=(-0.62, 0.90, -2.65), uv_scale=3.0, smooth_angle=44.0))
 
-    # Subdivision-Sculpted Cast-Iron Wilton-Style Bench Vise (smooth curved sand-cast body + chamfered jaws + T-handle!)
+    # Sculpted Curved Bullet-Cast Wilton Bench Vise (Catmull-Clark SUBSURF cast-iron curves + chamfered steel jaws + T-handle!)
     # Mat indices: 0=cast_iron_vise, 1=brushed_stainless, 2=dark_iron, 3=brushed_alum
     bm = bmesh.new()
-    # Heavy circular swivel base with flared chamfer + 3 bolted mounting ears/lugs + washers + hex lag bolts
-    bm_cyl(bm, (0.0, 0.011, 0.0), 0.090, 0.080, 0.022, axis="Y", segs=40, mat_idx=0)
-    bm_cyl(bm, (0.0, 0.028, 0.0), 0.074, 0.068, 0.014, axis="Y", segs=40, mat_idx=0)
+
+    def _vise_loft(tbm, rings_gltf, mat_idx=0, cap_start=True, cap_end=True):
+        """Loft a smooth closed quad mesh through 3D glTF rings for Catmull-Clark subdivision."""
+        v_rings = [[tbm.verts.new(g2b(*pt)) for pt in ring] for ring in rings_gltf]
+        n_ring = len(v_rings[0])
+        for ri in range(len(v_rings) - 1):
+            r0, r1 = v_rings[ri], v_rings[ri + 1]
+            for s in range(n_ring):
+                s2 = (s + 1) % n_ring
+                try:
+                    f = tbm.faces.new((r0[s], r0[s2], r1[s2], r1[s]))
+                    f.material_index = mat_idx
+                except ValueError:
+                    pass
+        if cap_start:
+            try:
+                tbm.faces.new(list(reversed(v_rings[0]))).material_index = mat_idx
+            except ValueError:
+                pass
+        if cap_end:
+            try:
+                tbm.faces.new(v_rings[-1]).material_index = mat_idx
+            except ValueError:
+                pass
+
+    def _oval_xy_ring(z_val, y_center, rx, ry_top, ry_bot, segs=16, squircle=0.18):
+        """Build a smooth rounded-oval / cast-shoulder ring in the XY plane at constant Z."""
+        pts = []
+        for s in range(segs):
+            th = 2.0 * math.pi * s / segs
+            ct, st = math.cos(th), math.sin(th)
+            # Subtle superellipse fullness for organic sand-cast shoulder silhouette
+            sx = math.copysign(abs(ct) ** (1.0 - squircle), ct)
+            sy = math.copysign(abs(st) ** (1.0 - squircle), st)
+            ry = ry_top if st >= 0.0 else ry_bot
+            pts.append((sx * rx, y_center + sy * ry, z_val))
+        return pts
+
+    def _oval_xz_ring(y_val, z_center, rx, rz_front, rz_back, segs=16, squircle=0.16):
+        """Build a smooth rounded-oval ring in the XZ plane at constant Y."""
+        pts = []
+        for s in range(segs):
+            th = 2.0 * math.pi * s / segs
+            ct, st = math.cos(th), math.sin(th)
+            sx = math.copysign(abs(ct) ** (1.0 - squircle), ct)
+            sz = math.copysign(abs(st) ** (1.0 - squircle), st)
+            rz = rz_front if st >= 0.0 else rz_back
+            pts.append((sx * rx, y_val, z_center + sz * rz))
+        return pts
+
+    # 1. Contoured 3-Ear Circular Swivel Base (Catmull-Clark SUBSURF cast fillets + washers & hex lag bolts!)
+    base_bm = bmesh.new()
+    base_rings = []
+    for y_b, r_b in ((0.000, 0.090), (0.004, 0.091), (0.014, 0.088), (0.020, 0.079), (0.024, 0.074), (0.034, 0.071), (0.039, 0.066)):
+        base_rings.append([(r_b * math.cos(2.0 * math.pi * s / 28), y_b, r_b * math.sin(2.0 * math.pi * s / 28)) for s in range(28)])
+    _vise_loft(base_bm, base_rings, mat_idx=0, cap_start=True, cap_end=True)
+    # 3 smooth cast-iron mounting ears flaring seamlessly out from swivel flange
     for ang_deg in (30, 150, 270):
         rad_b = math.radians(ang_deg)
-        lx = math.cos(rad_b) * 0.086
-        lz = math.sin(rad_b) * 0.086
-        bm_cyl(bm, (lx, 0.009, lz), 0.022, 0.019, 0.018, axis="Y", segs=20, mat_idx=0)
-        bm_cyl(bm, (lx, 0.020, lz), 0.013, 0.013, 0.004, axis="Y", segs=16, mat_idx=1)
-        bm_cyl(bm, (lx, 0.027, lz), 0.0095, 0.0095, 0.011, axis="Y", segs=6, mat_idx=1)
-    # Swivel-base lock screw & horizontal chrome T-bar pin on right side of turret
-    bm_cyl(bm, (+0.076, 0.028, +0.022), 0.0085, 0.0085, 0.026, axis="X", segs=14, mat_idx=0)
-    bm_cyl(bm, (+0.092, 0.028, +0.022), 0.0042, 0.0042, 0.064, axis="Z", segs=10, mat_idx=1)
+        ca, sa = math.cos(rad_b), math.sin(rad_b)
+        ear_rings = []
+        for d_r, hw_e, y0_e, y1_e in ((0.064, 0.025, 0.000, 0.020), (0.082, 0.024, 0.000, 0.019), (0.098, 0.020, 0.001, 0.018), (0.107, 0.011, 0.002, 0.016)):
+            ring_e = []
+            for s in range(12):
+                th = 2.0 * math.pi * s / 12.0
+                lat = math.cos(th) * hw_e
+                ey = 0.5 * (y0_e + y1_e) + 0.5 * (y1_e - y0_e) * math.sin(th)
+                ex = ca * d_r - sa * lat
+                ez = sa * d_r + ca * lat
+                ring_e.append((ex, ey, ez))
+            ear_rings.append(ring_e)
+        _vise_loft(base_bm, ear_rings, mat_idx=0, cap_start=True, cap_end=True)
+    _merge_subsurf_bmesh(bm, base_bm, levels=2)
+    # Machined steel washers, hex lag bolts, and swivel-turret lock T-bar pin
+    for ang_deg in (30, 150, 270):
+        rad_b = math.radians(ang_deg)
+        lx, lz = math.cos(rad_b) * 0.089, math.sin(rad_b) * 0.089
+        bm_cyl(bm, (lx, 0.0205, lz), 0.0135, 0.0135, 0.0038, axis="Y", segs=18, mat_idx=1)
+        bm_cyl(bm, (lx, 0.0275, lz), 0.0095, 0.0095, 0.0105, axis="Y", segs=6, mat_idx=1)
+    bm_cyl(bm, (+0.075, 0.026, +0.022), 0.0092, 0.0085, 0.028, axis="X", segs=18, mat_idx=0)
+    bm_cyl(bm, (+0.092, 0.026, +0.022), 0.0042, 0.0042, 0.066, axis="Z", segs=14, mat_idx=1)
 
-    # Crisp Heavy Sand-Cast & Machined Wilton Bench Vise (smooth 4-seg cast fillets + curved lofted C-throat, ZERO blobby pillows!)
-    # Lower cast body bridging swivel turret to anvil rear with crisp rounded sand-cast fillets
-    bm_beveled_box(bm, (0.0, 0.070, -0.020), (0.098, 0.074, 0.130), bevel_w=0.013, segs=4, mat_idx=0)
-    # Fixed rear jaw tower (crisp flat machined shoulder ledges + rounded cast fillets)
-    bm_beveled_box(bm, (0.0, 0.130, +0.002), (0.114, 0.068, 0.046), bevel_w=0.010, segs=4, mat_idx=0)
-    bm_beveled_box(bm, (0.0, 0.104, -0.038), (0.092, 0.042, 0.074), bevel_w=0.010, segs=4, mat_idx=0)
-    # Swept sculpted front dynamic jaw housing (curved cheek tapering smoothly into the cylindrical leadscrew hub!)
-    bm_beveled_box(bm, (0.0, 0.130, +0.068), (0.114, 0.068, 0.042), bevel_w=0.010, segs=4, mat_idx=0)
-    bm_beveled_box(bm, (0.0, 0.096, +0.088), (0.094, 0.066, 0.050), bevel_w=0.013, segs=4, mat_idx=0)
-    bm_cyl(bm, (0.0, 0.082, +0.114), 0.032, 0.026, 0.038, axis="Z", segs=28, mat_idx=0)
-    # Raised cast-iron side reinforcement flange ribs along both cheeks (authentic Wilton Bullet/Tradesman detail!)
+    # 2. Smooth Curved Bullet-Cast Main Body + Sweeping Fixed Jaw Neck + Rounded Shoulders + Curved Anvil Horn!
+    fixed_bm = bmesh.new()
+    # 2A. Cylindrical horizontal rear slide bullet barrel (r=0.042m) with smooth rounded cast rear dome cap!
+    barrel_rings = [
+        _oval_xy_ring(-0.165, 0.082, 0.014, 0.014, 0.014, segs=16, squircle=0.0),
+        _oval_xy_ring(-0.158, 0.082, 0.032, 0.032, 0.032, segs=16, squircle=0.0),
+        _oval_xy_ring(-0.145, 0.082, 0.0415, 0.0415, 0.0415, segs=16, squircle=0.0),
+        _oval_xy_ring(-0.115, 0.082, 0.0425, 0.0425, 0.0425, segs=16, squircle=0.0),
+        _oval_xy_ring(-0.072, 0.082, 0.0430, 0.0430, 0.0430, segs=16, squircle=0.0),
+        _oval_xy_ring(-0.032, 0.083, 0.0445, 0.0445, 0.0430, segs=16, squircle=0.04),
+        _oval_xy_ring(-0.002, 0.084, 0.0450, 0.0450, 0.0425, segs=16, squircle=0.06),
+        _oval_xy_ring(+0.020, 0.084, 0.0410, 0.0410, 0.0390, segs=16, squircle=0.06),
+    ]
+    _vise_loft(fixed_bm, barrel_rings, mat_idx=0, cap_start=True, cap_end=True)
+    # 2B. Organic cast-iron swivel turret pedestal bridging circular base smoothly into bullet barrel
+    ped_rings = [
+        _oval_xz_ring(0.032, -0.008, 0.060, 0.062, 0.064, segs=16, squircle=0.05),
+        _oval_xz_ring(0.046, -0.012, 0.050, 0.052, 0.058, segs=16, squircle=0.10),
+        _oval_xz_ring(0.062, -0.016, 0.044, 0.046, 0.056, segs=16, squircle=0.12),
+        _oval_xz_ring(0.078, -0.018, 0.042, 0.044, 0.056, segs=16, squircle=0.12),
+    ]
+    _vise_loft(fixed_bm, ped_rings, mat_idx=0, cap_start=True, cap_end=True)
+    # 2C. Sweeping curvilinear fixed rear jaw neck tapering smoothly into rounded organic jaw shoulders!
+    fjaw_rings = [
+        _oval_xz_ring(0.078, -0.012, 0.043, 0.032, 0.038, segs=16, squircle=0.14),
+        _oval_xz_ring(0.098, -0.006, 0.048, 0.029, 0.034, segs=16, squircle=0.20),
+        _oval_xz_ring(0.118, +0.001, 0.054, 0.026, 0.029, segs=16, squircle=0.26),
+        _oval_xz_ring(0.138, +0.006, 0.058, 0.022, 0.025, segs=16, squircle=0.30),
+        _oval_xz_ring(0.156, +0.008, 0.058, 0.019, 0.022, segs=16, squircle=0.32),
+        _oval_xz_ring(0.168, +0.007, 0.052, 0.016, 0.018, segs=16, squircle=0.28),
+    ]
+    _vise_loft(fixed_bm, fjaw_rings, mat_idx=0, cap_start=True, cap_end=True)
+    # 2D. Curved stepped cast-iron rear anvil horn rising seamlessly out of the bullet barrel!
+    anvil_rings = [
+        _oval_xy_ring(-0.022, 0.112, 0.042, 0.020, 0.020, segs=14, squircle=0.22),
+        _oval_xy_ring(-0.044, 0.115, 0.041, 0.018, 0.018, segs=14, squircle=0.25),
+        _oval_xy_ring(-0.072, 0.114, 0.037, 0.016, 0.016, segs=14, squircle=0.24),
+        _oval_xy_ring(-0.098, 0.111, 0.030, 0.014, 0.014, segs=14, squircle=0.20),
+        _oval_xy_ring(-0.118, 0.106, 0.018, 0.010, 0.010, segs=14, squircle=0.14),
+    ]
+    _vise_loft(fixed_bm, anvil_rings, mat_idx=0, cap_start=True, cap_end=True)
+    _merge_subsurf_bmesh(bm, fixed_bm, levels=2)
+
+    # Flat machined dark-steel anvil striking pad & subtle worn oiled edge highlight along anvil top
+    bm_beveled_box(bm, (0.0, 0.130, -0.064), (0.068, 0.009, 0.070), bevel_w=0.0028, segs=2, mat_idx=2)
+    bm_beveled_box(bm, (0.0, 0.1342, -0.064), (0.064, 0.0020, 0.066), bevel_w=0.0008, segs=1, mat_idx=3)
+
+    # 3. Sweeping Curved Front Dynamic Jaw + Crisp Cast Shoulder Fillets + Smooth Cylindrical Nose Boss (Catmull-Clark SUBSURF!)
+    front_bm = bmesh.new()
+    djaw_rings = [
+        _oval_xy_ring(+0.048, 0.142, 0.056, 0.026, 0.028, segs=16, squircle=0.46),
+        _oval_xy_ring(+0.056, 0.141, 0.058, 0.027, 0.032, segs=16, squircle=0.48),
+        _oval_xy_ring(+0.068, 0.135, 0.057, 0.029, 0.036, segs=16, squircle=0.42),
+        _oval_xy_ring(+0.084, 0.114, 0.049, 0.032, 0.038, segs=16, squircle=0.28),
+        _oval_xy_ring(+0.100, 0.094, 0.038, 0.031, 0.033, segs=16, squircle=0.12),
+        _oval_xy_ring(+0.114, 0.084, 0.031, 0.030, 0.030, segs=16, squircle=0.02),
+        _oval_xy_ring(+0.128, 0.082, 0.028, 0.028, 0.028, segs=16, squircle=0.0),
+        _oval_xy_ring(+0.142, 0.082, 0.025, 0.025, 0.025, segs=16, squircle=0.0),
+        _oval_xy_ring(+0.147, 0.082, 0.019, 0.019, 0.019, segs=16, squircle=0.0),
+    ]
+    _vise_loft(front_bm, djaw_rings, mat_idx=0, cap_start=True, cap_end=True)
+    _merge_subsurf_bmesh(bm, front_bm, levels=2)
+    # Sculpted cast-iron cheek stiffening ribs sweeping along both sides of the curved jaws
     for side_v in (-1.0, +1.0):
-        bm_beveled_box(bm, (side_v * 0.049, 0.082, -0.018), (0.009, 0.032, 0.102), bevel_w=0.003, segs=2, mat_idx=0)
-        bm_beveled_box(bm, (side_v * 0.047, 0.100, +0.082), (0.009, 0.034, 0.044), rot_euler_gltf=(0.24, 0, 0), bevel_w=0.003, segs=2, mat_idx=0)
+        bm_tube_gltf(bm, [(side_v * 0.052, 0.142, +0.064), (side_v * 0.046, 0.112, +0.086), (side_v * 0.033, 0.086, +0.112)], 0.0052, segs=10, mat_idx=0)
+        bm_tube_gltf(bm, [(side_v * 0.052, 0.144, +0.008), (side_v * 0.046, 0.112, -0.012), (side_v * 0.042, 0.084, -0.045)], 0.0052, segs=10, mat_idx=0)
 
-    # Crisp machined rear anvil horn & heavy dovetail rectangular slide beam protruding cleanly out the rear (-Z)
-    bm_beveled_box(bm, (0.0, 0.126, -0.058), (0.074, 0.012, 0.062), bevel_w=0.003, segs=2, mat_idx=2)
-    bm_beveled_box(bm, (0.0, 0.086, -0.104), (0.054, 0.044, 0.110), bevel_w=0.004, segs=2, mat_idx=2)
-    bm_beveled_box(bm, (0.0, 0.086, +0.028), (0.050, 0.040, 0.115), bevel_w=0.004, segs=2, mat_idx=2)
+    # Smooth enclosed horizontal cylindrical slide sleeve bridging dynamic jaw into bullet barrel throat
+    bm_cyl(bm, (0.0, 0.082, +0.036), 0.0285, 0.0285, 0.095, axis="Z", segs=32, mat_idx=2)
 
-    # Hardened Brushed-Steel Serrated Jaw Plates (chamfered worn metallic edges + cross-hatched teeth + socket bolts)
-    bm_beveled_box(bm, (0.0, 0.156, +0.028), (0.118, 0.026, 0.010), bevel_w=0.0022, segs=2, mat_idx=1)
-    bm_beveled_box(bm, (0.0, 0.156, +0.044), (0.118, 0.026, 0.010), bevel_w=0.0022, segs=2, mat_idx=1)
-    for jx in np.linspace(-0.052, +0.052, 13):
-        bm_box(bm, (float(jx), 0.156, +0.0335), (0.0030, 0.022, 0.0028), mat_idx=2)
-        bm_box(bm, (float(jx), 0.156, +0.0385), (0.0030, 0.022, 0.0028), mat_idx=2)
+    # 4. Chamfered Bright Cross-Hatched Steel Jaw Plates recessed cleanly into cast jaw pockets!
+    bm_beveled_box(bm, (0.0, 0.156, +0.027), (0.116, 0.026, 0.0105), bevel_w=0.0024, segs=2, mat_idx=1)
+    bm_beveled_box(bm, (0.0, 0.156, +0.045), (0.116, 0.026, 0.0105), bevel_w=0.0024, segs=2, mat_idx=1)
+    # Subtle oiled metallic edge wear strips along machined jaw plate tops
+    bm_beveled_box(bm, (0.0, 0.1688, +0.027), (0.112, 0.0022, 0.0075), bevel_w=0.0008, segs=1, mat_idx=3)
+    bm_beveled_box(bm, (0.0, 0.1688, +0.045), (0.112, 0.0022, 0.0075), bevel_w=0.0008, segs=1, mat_idx=3)
+    for jx in np.linspace(-0.050, +0.050, 15):
+        bm_box(bm, (float(jx), 0.156, +0.0328), (0.0026, 0.022, 0.0024), mat_idx=2)
+        bm_box(bm, (float(jx), 0.156, +0.0392), (0.0026, 0.022, 0.0024), mat_idx=2)
     for sx_j in (-0.034, +0.034):
-        bm_cyl(bm, (sx_j, 0.156, +0.021), 0.0045, 0.0045, 0.005, axis="Z", segs=8, mat_idx=2)
-        bm_cyl(bm, (sx_j, 0.156, +0.051), 0.0045, 0.0045, 0.005, axis="Z", segs=8, mat_idx=2)
+        bm_cyl(bm, (sx_j, 0.156, +0.0205), 0.0046, 0.0046, 0.005, axis="Z", segs=10, mat_idx=2)
+        bm_cyl(bm, (sx_j, 0.156, +0.0515), 0.0046, 0.0046, 0.005, axis="Z", segs=10, mat_idx=2)
 
-    # Machined Leadscrew Spindle Hub + Gravity-Draped Sliding T-Handle Bar with Rounded Spherical End-Balls!
-    bm_cyl(bm, (0.0, 0.082, +0.144), 0.018, 0.016, 0.036, axis="Z", segs=24, mat_idx=1)
-    bm_cyl(bm, (0.0, 0.082, +0.166), 0.015, 0.015, 0.022, axis="Z", segs=24, mat_idx=0)
-    bm_cyl(bm, (-0.008, +0.018, +0.168), 0.0062, 0.0062, 0.195, axis="Y", segs=16, rot_euler_gltf=(0.06, 0.0, -0.09), mat_idx=1)
-    for bx_t, by_t, bz_t in ((-0.016, +0.116, +0.162), (+0.001, -0.078, +0.174)):
-        ret_sp = bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=10, radius=0.0108, matrix=Matrix.Translation(g2b(bx_t, by_t, bz_t)))
+    # 5. Turned Leadscrew Spindle Hub + Gravity-Draped Sliding Steel T-Handle Bar with Rounded Spherical End-Balls!
+    bm_cyl(bm, (0.0, 0.082, +0.156), 0.0185, 0.0165, 0.028, axis="Z", segs=28, mat_idx=1)
+    bm_cyl(bm, (0.0, 0.082, +0.174), 0.0155, 0.0145, 0.022, axis="Z", segs=28, mat_idx=0)
+    bm_cyl(bm, (-0.008, +0.018, +0.176), 0.0062, 0.0062, 0.196, axis="Y", segs=20, rot_euler_gltf=(0.06, 0.0, -0.09), mat_idx=1)
+    for bx_t, by_t, bz_t in ((-0.016, +0.116, +0.170), (+0.001, -0.078, +0.182)):
+        ret_sp = bmesh.ops.create_uvsphere(bm, u_segments=18, v_segments=12, radius=0.0108, matrix=Matrix.Translation(g2b(bx_t, by_t, bz_t)))
         for f in bm.faces:
             if all(v in set(ret_sp["verts"]) for v in f.verts):
                 f.material_index = 1
@@ -2230,7 +2392,7 @@ def build_workbench_zone(mats):
     obj_vise = finish_obj(
         "bench_vise", bm,
         [mats["cast_iron_vise"], mats["brushed_stainless"], mats["dark_iron"], mats["brushed_alum"]],
-        loc_gltf=(-1.08, 0.90, -2.26), uv_scale=4.2, smooth_angle=44.0
+        loc_gltf=(-1.08, 0.90, -2.26), uv_scale=4.2, smooth_angle=48.0
     )
     obj_vise.rotation_euler = (0.0, 0.0, math.radians(-26.0))
     objs.append(obj_vise)
@@ -2256,62 +2418,62 @@ def build_workbench_zone(mats):
             bm_cyl(bm, (fx_s, 0.005, fz_s), 0.0115, 0.0105, 0.010, axis="Y", segs=16, mat_idx=5)
             # Stainless dome/hex corner bolts through base rail
             bm_cyl(bm, (fx_s, 0.030, fz_s), 0.0048, 0.0048, 0.005, axis="Y", segs=6, mat_idx=0)
-    # Base perimeter square tubes (front, back, left, right)
-    bm_beveled_box(bm, (0.0, 0.019, +0.062), (0.256, tube_w, tube_w), bevel_w=0.0022, segs=2, mat_idx=0)
-    bm_beveled_box(bm, (0.0, 0.019, -0.062), (0.256, tube_w, tube_w), bevel_w=0.0022, segs=2, mat_idx=0)
-    bm_beveled_box(bm, (-0.118, 0.019, 0.0), (tube_w, tube_w, 0.142), bevel_w=0.0022, segs=2, mat_idx=0)
-    bm_beveled_box(bm, (+0.118, 0.019, 0.0), (tube_w, tube_w, 0.142), bevel_w=0.0022, segs=2, mat_idx=0)
+    # Base perimeter square tubes with generous 3.5mm 3-segment silky chamfers!
+    bm_beveled_box(bm, (0.0, 0.019, +0.062), (0.256, tube_w, tube_w), bevel_w=0.0035, segs=3, mat_idx=0)
+    bm_beveled_box(bm, (0.0, 0.019, -0.062), (0.256, tube_w, tube_w), bevel_w=0.0035, segs=3, mat_idx=0)
+    bm_beveled_box(bm, (-0.118, 0.019, 0.0), (tube_w, tube_w, 0.142), bevel_w=0.0035, segs=3, mat_idx=0)
+    bm_beveled_box(bm, (+0.118, 0.019, 0.0), (tube_w, tube_w, 0.142), bevel_w=0.0035, segs=3, mat_idx=0)
 
-    # 2. Vertical Brushed 316 Stainless Square-Tube Uprights + Black Top End-Plugs + Crossbars + Gussets + TIG Weld Beads
+    # 2. Vertical Silky Brushed 316 Stainless Square-Tube Uprights + Black Top End-Plugs + Crossbars + Gussets + TIG Weld Beads
     post_z = -0.022
     for px_s in (-0.118, +0.118):
-        bm_beveled_box(bm, (px_s, 0.154, post_z), (tube_w, 0.256, tube_w), bevel_w=0.0022, segs=2, mat_idx=0)
+        bm_beveled_box(bm, (px_s, 0.154, post_z), (tube_w, 0.256, tube_w), bevel_w=0.0035, segs=3, mat_idx=0)
         # Black plastic square end-cap plugs on top of uprights
-        bm_beveled_box(bm, (px_s, 0.285, post_z), (tube_w + 0.001, 0.006, tube_w + 0.001), bevel_w=0.0015, segs=1, mat_idx=5)
+        bm_beveled_box(bm, (px_s, 0.285, post_z), (tube_w + 0.001, 0.006, tube_w + 0.001), bevel_w=0.0020, segs=2, mat_idx=5)
         # Welded base corner gusset plates + stacked-dime TIG weld heat-tint beads at post-to-base junction!
-        bm_beveled_box(bm, (px_s, 0.036, post_z + 0.014), (0.022, 0.022, 0.010), bevel_w=0.002, segs=1, mat_idx=0)
+        bm_beveled_box(bm, (px_s, 0.036, post_z + 0.014), (0.022, 0.022, 0.010), bevel_w=0.0025, segs=2, mat_idx=0)
         for wb_i in range(5):
             wx_b = px_s - 0.008 + wb_i * 0.004
-            bm_cyl(bm, (wx_b, 0.029, post_z + 0.010), 0.0032, 0.0028, 0.0045, axis="X", segs=8, mat_idx=9)
-            bm_cyl(bm, (wx_b, 0.029, post_z - 0.010), 0.0032, 0.0028, 0.0045, axis="X", segs=8, mat_idx=9)
+            bm_cyl(bm, (wx_b, 0.029, post_z + 0.010), 0.0032, 0.0028, 0.0045, axis="X", segs=10, mat_idx=9)
+            bm_cyl(bm, (wx_b, 0.029, post_z - 0.010), 0.0032, 0.0028, 0.0045, axis="X", segs=10, mat_idx=9)
         # Corner mounting angle brackets + socket-head bolts + TIG weld fillets at upper & lower crossbars
         for bar_y in (0.068, 0.262):
-            bm_beveled_box(bm, (px_s, bar_y, post_z + 0.010), (0.022, 0.024, 0.006), bevel_w=0.0012, segs=1, mat_idx=0)
+            bm_beveled_box(bm, (px_s, bar_y, post_z + 0.010), (0.022, 0.024, 0.006), bevel_w=0.0016, segs=2, mat_idx=0)
             bm_cyl(bm, (px_s, bar_y, post_z + 0.014), 0.0042, 0.0042, 0.006, axis="Z", segs=6, mat_idx=1)
             inward = -1.0 if px_s > 0 else 1.0
-            bm_cyl(bm, (px_s + inward * 0.010, bar_y, post_z + 0.009), 0.0026, 0.0026, 0.018, axis="Y", segs=8, mat_idx=9)
-    # Lower & Upper horizontal stainless cross-bars spanning between uprights
-    bm_beveled_box(bm, (0.0, 0.068, post_z), (0.218, tube_w, tube_w), bevel_w=0.0022, segs=2, mat_idx=0)
-    bm_beveled_box(bm, (0.0, 0.262, post_z), (0.218, tube_w, tube_w), bevel_w=0.0022, segs=2, mat_idx=0)
+            bm_cyl(bm, (px_s + inward * 0.010, bar_y, post_z + 0.009), 0.0026, 0.0026, 0.018, axis="Y", segs=10, mat_idx=9)
+    # Lower & Upper horizontal stainless cross-bars spanning between uprights (3.5mm 3-seg smooth chamfers!)
+    bm_beveled_box(bm, (0.0, 0.068, post_z), (0.218, tube_w, tube_w), bevel_w=0.0035, segs=3, mat_idx=0)
+    bm_beveled_box(bm, (0.0, 0.262, post_z), (0.218, tube_w, tube_w), bevel_w=0.0035, segs=3, mat_idx=0)
 
     # 3. Thick-Walled Clear Borosilicate Sight Cylinder + EPDM O-Ring Seals + Machined Endcaps + 4 Stainless Tie-Rods!
     cyl_x = -0.044
     cyl_z = +0.004
-    bm_cyl(bm, (cyl_x, 0.078, cyl_z), 0.036, 0.036, 0.056, axis="Y", segs=40, mat_idx=1)
-    bm_cyl(bm, (cyl_x, 0.106, cyl_z), 0.039, 0.038, 0.008, axis="Y", segs=40, mat_idx=1)
-    bm_beveled_box(bm, (cyl_x, 0.068, -0.008), (0.096, 0.024, 0.022), bevel_w=0.002, segs=1, mat_idx=0)
+    bm_cyl(bm, (cyl_x, 0.078, cyl_z), 0.036, 0.036, 0.056, axis="Y", segs=48, mat_idx=1)
+    bm_cyl(bm, (cyl_x, 0.106, cyl_z), 0.039, 0.038, 0.008, axis="Y", segs=48, mat_idx=1)
+    bm_beveled_box(bm, (cyl_x, 0.068, -0.008), (0.096, 0.024, 0.022), bevel_w=0.0032, segs=3, mat_idx=0)
     for bx_c in (cyl_x - 0.040, cyl_x + 0.040):
         bm_cyl(bm, (bx_c, 0.068, +0.005), 0.0042, 0.0042, 0.006, axis="Z", segs=6, mat_idx=0)
-    bm_cyl(bm, (cyl_x, 0.262, cyl_z), 0.039, 0.039, 0.020, axis="Y", segs=40, mat_idx=1)
-    bm_cyl(bm, (cyl_x, 0.274, cyl_z), 0.022, 0.020, 0.008, axis="Y", segs=28, mat_idx=1)
-    bm_beveled_box(bm, (cyl_x, 0.262, -0.008), (0.096, 0.020, 0.022), bevel_w=0.002, segs=1, mat_idx=0)
+    bm_cyl(bm, (cyl_x, 0.262, cyl_z), 0.039, 0.039, 0.020, axis="Y", segs=48, mat_idx=1)
+    bm_cyl(bm, (cyl_x, 0.274, cyl_z), 0.022, 0.020, 0.008, axis="Y", segs=32, mat_idx=1)
+    bm_beveled_box(bm, (cyl_x, 0.262, -0.008), (0.096, 0.020, 0.022), bevel_w=0.0032, segs=3, mat_idx=0)
     for bx_c in (cyl_x - 0.040, cyl_x + 0.040):
         bm_cyl(bm, (bx_c, 0.262, +0.005), 0.0042, 0.0042, 0.006, axis="Z", segs=6, mat_idx=0)
     # Black EPDM rubber compression O-ring gaskets seating borosilicate glass against machined aluminum caps
     for or_y in (0.1105, 0.2515):
-        or_pts = [(cyl_x + 0.0282 * math.cos(2 * math.pi * k / 36), or_y, cyl_z + 0.0282 * math.sin(2 * math.pi * k / 36)) for k in range(37)]
-        bm_tube_gltf(bm, or_pts, 0.0024, segs=8, mat_idx=5)
+        or_pts = [(cyl_x + 0.0282 * math.cos(2 * math.pi * k / 40), or_y, cyl_z + 0.0282 * math.sin(2 * math.pi * k / 40)) for k in range(41)]
+        bm_tube_gltf(bm, or_pts, 0.0024, segs=10, mat_idx=5)
     # Single-wall Crystal-Clear Borosilicate Glass Sight Tube + beveled glass wall rim rings (ZERO double-alpha milky haze!)
-    bm_cyl(bm, (cyl_x, 0.181, cyl_z), 0.0288, 0.0288, 0.146, axis="Y", segs=44, mat_idx=2, cap=False)
+    bm_cyl(bm, (cyl_x, 0.181, cyl_z), 0.0288, 0.0288, 0.146, axis="Y", segs=48, mat_idx=2, cap=False)
     for gr_y in (0.114, 0.248):
-        gr_pts = [(cyl_x + 0.0282 * math.cos(2 * math.pi * k / 36), gr_y, cyl_z + 0.0282 * math.sin(2 * math.pi * k / 36)) for k in range(37)]
-        bm_tube_gltf(bm, gr_pts, 0.0014, segs=8, mat_idx=1)
+        gr_pts = [(cyl_x + 0.0282 * math.cos(2 * math.pi * k / 40), gr_y, cyl_z + 0.0282 * math.sin(2 * math.pi * k / 40)) for k in range(41)]
+        bm_tube_gltf(bm, gr_pts, 0.0014, segs=10, mat_idx=1)
     # 4 vertical brushed stainless steel tie-rods with washers & hex nuts top + bottom!
     for ti in range(4):
         th = math.radians(45.0 + ti * 90.0)
         tx = cyl_x + 0.0335 * math.cos(th)
         tz = cyl_z + 0.0335 * math.sin(th)
-        bm_cyl(bm, (tx, 0.181, tz), 0.0030, 0.0030, 0.228, axis="Y", segs=12, mat_idx=0)
+        bm_cyl(bm, (tx, 0.181, tz), 0.0030, 0.0030, 0.228, axis="Y", segs=16, mat_idx=0)
         # Top washer + hex nut
         bm_cyl(bm, (tx, 0.274, tz), 0.0065, 0.0065, 0.0025, axis="Y", segs=12, mat_idx=1)
         bm_cyl(bm, (tx, 0.279, tz), 0.0055, 0.0055, 0.0065, axis="Y", segs=6, mat_idx=0)
@@ -2356,17 +2518,17 @@ def build_workbench_zone(mats):
     for kn in range(28):
         th_k = 2.0 * math.pi * kn / 28.0
         bm_box(bm, (gx + 0.0508 * math.cos(th_k), gy + 0.0508 * math.sin(th_k), gz + 0.0195), (0.0014, 0.0022, 0.0085), rot_euler_gltf=(0, 0, th_k), mat_idx=3)
-    # Pronounced convex curved glass lens dome (Mat_Gauge_Glass, mat_idx=10) catching crisp overhead specular highlight!
+    # Smooth 6-ring spherical convex glass lens dome (Mat_Gauge_Glass, mat_idx=10) catching bright curved skylight/lamp reflection!
     dome_rings = []
-    for ri, (rad_f, dz_f) in enumerate(((0.0452, 0.0222), (0.0375, 0.0258), (0.0245, 0.0288), (0.0105, 0.0304))):
+    for rad_f, dz_f in ((0.0452, 0.0222), (0.0405, 0.0252), (0.0335, 0.0278), (0.0245, 0.0298), (0.0145, 0.0310), (0.0055, 0.0316)):
         ring = []
-        for s in range(36):
-            th = 2.0 * math.pi * s / 36.0
+        for s in range(44):
+            th = 2.0 * math.pi * s / 44.0
             ring.append(bm.verts.new(g2b(gx + rad_f * math.cos(th), gy + rad_f * math.sin(th), gz + dz_f)))
         dome_rings.append(ring)
     for ri in range(len(dome_rings) - 1):
-        for s in range(36):
-            s2 = (s + 1) % 36
+        for s in range(44):
+            s2 = (s + 1) % 44
             f = bm.faces.new((dome_rings[ri][s], dome_rings[ri][s2], dome_rings[ri + 1][s2], dome_rings[ri + 1][s]))
             f.material_index = 10
     f_cap = bm.faces.new(dome_rings[-1])
@@ -2483,13 +2645,13 @@ def build_workbench_zone(mats):
     dial_obj.location = (0, 0, 0)
     objs.append(dial_obj)
 
-    # Separate Animated Multi-Layered Translucent Emerald Glycol Fluid Column (cylindrical caustic UVs + concave meniscus!)
+    # Separate Animated Beer-Lambert Refractive Emerald Glycol Column (true curved concave meniscus + smooth 24-seg Catmull-Rom dip-tube!)
     fluid_origin = (dyno_origin[0] + cyl_x, dyno_origin[1] + 0.106, dyno_origin[2] + cyl_z)
     fl_bm = bmesh.new()
     fl_uv = fl_bm.loops.layers.uv.verify()
-    fl_h = 0.124
-    # Main emerald ethylene glycol column with proper cylindrical 0..1 UVs for vertical backlit caustic depth texture!
-    fl_faces = bm_cyl(fl_bm, (0.0, fl_h * 0.5, 0.0), 0.0252, 0.0252, fl_h, axis="Y", segs=40, mat_idx=0)
+    fl_h = 0.1235
+    # Open-top Beer-Lambert emerald glycol cylinder (cap=False -> ZERO flat top disc! Replaced by true concave meniscus!)
+    fl_faces = bm_cyl(fl_bm, (0.0, fl_h * 0.5, 0.0), 0.0256, 0.0256, fl_h, axis="Y", segs=48, mat_idx=0, cap=False)
     for f in fl_faces:
         for lp in f.loops:
             v = lp.vert.co  # Blender X=gx, Y=-gz, Z=gy
@@ -2497,16 +2659,60 @@ def build_workbench_zone(mats):
             u = (ang / (2.0 * math.pi) + 0.5) % 1.0
             vv = np.clip(v.z / fl_h, 0.0, 1.0)
             lp[fl_uv].uv = (u, vv)
-    # Glossy concave wet top meniscus ring + recessed center liquid dimple
-    men_pts = [(0.0246 * math.cos(2 * math.pi * k / 36), fl_h + 0.0014, 0.0246 * math.sin(2 * math.pi * k / 36)) for k in range(37)]
-    bm_tube_gltf(fl_bm, men_pts, 0.0019, segs=10, mat_idx=1)
-    bm_cyl(fl_bm, (0.0, fl_h - 0.0004, 0.0), 0.0235, 0.0210, 0.0022, axis="Y", segs=32, mat_idx=1)
-    # Internal angled brushed-stainless return dip-tube softly visible through translucent green glycol!
-    bm_tube_gltf(fl_bm, [(0.006, 0.004, -0.003), (-0.009, 0.048, 0.004), (0.003, 0.094, -0.004)], 0.0034, segs=12, mat_idx=2)
+    # Bottom manifold closure disc only
+    bot_v = [fl_bm.verts.new(g2b(0.0256 * math.cos(2.0 * math.pi * s / 48), 0.0005, 0.0256 * math.sin(2.0 * math.pi * s / 48))) for s in range(48)]
+    f_bot = fl_bm.faces.new(list(reversed(bot_v)))
+    f_bot.material_index = 0
+    for lp in f_bot.loops:
+        lp[fl_uv].uv = (0.5, 0.05)
+
+    # True Physical Curved Concave Meniscus Bowl hugging the inner borosilicate wall (6 concentric rings x 48 segs!)
+    men_profile = [
+        (0.0258, fl_h + 0.0044),  # upper capillary wet edge climbing inner borosilicate glass wall!
+        (0.0254, fl_h + 0.0026),
+        (0.0236, fl_h + 0.0006),
+        (0.0195, fl_h - 0.0010),
+        (0.0135, fl_h - 0.0020),
+        (0.0065, fl_h - 0.0025),
+    ]
+    men_rings = []
+    for r_m, y_m in men_profile:
+        men_rings.append([fl_bm.verts.new(g2b(r_m * math.cos(2.0 * math.pi * s / 48), y_m, r_m * math.sin(2.0 * math.pi * s / 48))) for s in range(48)])
+    v_men_center = fl_bm.verts.new(g2b(0.0, fl_h - 0.0027, 0.0))
+    for ri in range(len(men_rings) - 1):
+        r0, r1 = men_rings[ri], men_rings[ri + 1]
+        for s in range(48):
+            s2 = (s + 1) % 48
+            f = fl_bm.faces.new((r0[s], r0[s2], r1[s2], r1[s]))
+            f.material_index = 1
+            for lp in f.loops:
+                lp[fl_uv].uv = (0.5, 0.98)
+    for s in range(48):
+        s2 = (s + 1) % 48
+        f = fl_bm.faces.new((men_rings[-1][s], men_rings[-1][s2], v_men_center))
+        f.material_index = 1
+        for lp in f.loops:
+            lp[fl_uv].uv = (0.5, 0.98)
+    # Bright wet capillary glass-wall meniscus specular rim ring
+    men_lip = [(0.0255 * math.cos(2.0 * math.pi * k / 48), fl_h + 0.0038, 0.0255 * math.sin(2.0 * math.pi * k / 48)) for k in range(49)]
+    bm_tube_gltf(fl_bm, men_lip, 0.0010, segs=12, mat_idx=1)
+
+    # Smooth 24-Segment Internal Stainless Return Dip-Tube (32 smooth Catmull-Rom curve steps, ZERO jagged aliasing!)
+    dip_ctrl = [
+        (+0.008, 0.002, -0.002),
+        (+0.003, 0.024, +0.002),
+        (-0.007, 0.052, +0.004),
+        (-0.005, 0.080, +0.001),
+        (+0.004, 0.104, -0.003),
+    ]
+    dip_smooth = _catmull_rom_chain(dip_ctrl, subdiv=8)
+    bm_tube_gltf(fl_bm, dip_smooth, 0.0038, segs=24, mat_idx=2)
+    bm_cyl(fl_bm, (+0.008, 0.006, -0.002), 0.0062, 0.0058, 0.010, axis="Y", segs=24, mat_idx=2)
+
     objs.append(finish_obj(
         "dyno_fluid", fl_bm,
         [mats["dyno_fluid"], mats["dyno_meniscus"], mats["brushed_stainless"]],
-        loc_gltf=fluid_origin, smooth_angle=44.0, custom_uv=True
+        loc_gltf=fluid_origin, smooth_angle=52.0, custom_uv=True
     ))
 
     # Separate Animated Bourdon Pressure Gauge Needle Pivot (seated cleanly between recessed dial and convex glass!)
@@ -2955,13 +3161,51 @@ def build_parked_car(mats):
     bm_beveled_box(bm, (0.0, 0.66, -1.948), (0.088, 0.088, 0.038), bevel_w=0.005, segs=1, mat_idx=6)
     bm_cyl(bm, (0.0, 0.675, -1.938), 0.013, 0.013, 0.024, axis="Z", segs=12, mat_idx=2)
 
-    # Flush Curved Wraparound Multi-Reflector Headlights with exact 0..1 strip UV mapping (dual chrome reflector bowls!)
+    # Real Clear Glass Parabolic Multi-Reflector Headlamps (3D recessed concave chrome bowls + H4 bulb caps behind clear fluted glass!)
     car_uv = bm.loops.layers.uv.verify()
     car_custom_uv_faces = set()
+
+    def _add_parabolic_reflector(cx, cy, cz_rim, r_outer, depth, segs=18, rim_t=0.0045):
+        """Build a watertight thick-walled concave parabolic chrome reflector bowl facing -Z (outward through clear glass)."""
+        # 5 radial rings from outer rim back to deep parabolic apex, then outer back casing returning to rim
+        in_rings = []
+        out_rings = []
+        for frac, z_off in ((1.00, 0.0), (0.82, depth * 0.34), (0.58, depth * 0.68), (0.32, depth * 0.90), (0.12, depth)):
+            ri = r_outer * frac
+            ro = ri + rim_t
+            in_rings.append([bm.verts.new(g2b(cx + ri * math.cos(2 * math.pi * s / segs), cy + ri * math.sin(2 * math.pi * s / segs), cz_rim + z_off)) for s in range(segs)])
+            out_rings.append([bm.verts.new(g2b(cx + ro * math.cos(2 * math.pi * s / segs), cy + ro * math.sin(2 * math.pi * s / segs), cz_rim + z_off + 0.004)) for s in range(segs)])
+        # Inner concave mirror dish (mat_idx=18 chrome!)
+        for k in range(len(in_rings) - 1):
+            r0, r1 = in_rings[k], in_rings[k + 1]
+            for s in range(segs):
+                s2 = (s + 1) % segs
+                bm.faces.new((r1[s], r1[s2], r0[s2], r0[s])).material_index = 18
+        bm.faces.new(in_rings[-1]).material_index = 18
+        # Outer back housing shell (mat_idx=6 dark iron)
+        for k in range(len(out_rings) - 1):
+            r0, r1 = out_rings[k], out_rings[k + 1]
+            for s in range(segs):
+                s2 = (s + 1) % segs
+                bm.faces.new((r0[s], r0[s2], r1[s2], r1[s])).material_index = 6
+        bm.faces.new(list(reversed(out_rings[-1]))).material_index = 6
+        # Chrome front lip connecting inner rim to outer casing
+        for s in range(segs):
+            s2 = (s + 1) % segs
+            bm.faces.new((in_rings[0][s], in_rings[0][s2], out_rings[0][s2], out_rings[0][s])).material_index = 18
+        # H4 halogen bulb capsule & chrome glare-shield cap suspended on 3 fine wire legs at focal point!
+        bm_cyl(bm, (cx, cy, cz_rim + depth * 0.56), 0.0065, 0.0065, 0.022, axis="Z", segs=12, mat_idx=18)
+        bm_cyl(bm, (cx, cy, cz_rim + depth * 0.28), 0.0125, 0.0095, 0.011, axis="Z", segs=16, mat_idx=18)
+        for leg_i in range(3):
+            la = leg_i * (2.0 * math.pi / 3.0) + 0.5
+            bm_tube_gltf(bm, [(cx + 0.010 * math.cos(la), cy + 0.010 * math.sin(la), cz_rim + depth * 0.30), (cx + r_outer * 0.52 * math.cos(la), cy + r_outer * 0.52 * math.sin(la), cz_rim + depth * 0.72)], 0.0014, segs=6, mat_idx=2)
+
     for side in (-1.0, +1.0):
-        for rx_hl, rz_hl, rr_hl in ((0.41, -1.970, 0.044), (0.57, -1.948, 0.038)):
-            bm_cyl(bm, (side * rx_hl, 0.645, rz_hl), rr_hl, rr_hl * 0.65, 0.022, axis="Z", segs=20, mat_idx=18)
-            bm_cyl(bm, (side * rx_hl, 0.645, rz_hl - 0.008), 0.012, 0.010, 0.014, axis="Z", segs=12, mat_idx=2)
+        # Twin sculpted concave multi-faceted chrome parabolic reflector bowls recessed cleanly behind the curved clear glass lens!
+        _add_parabolic_reflector(side * 0.405, 0.642, -1.970, 0.041, 0.030, segs=16)
+        _add_parabolic_reflector(side * 0.565, 0.646, -1.948, 0.046, 0.032, segs=18)
+        # Subtle chrome vertical divider vane & inner dark-gunmetal bezel surround inside headlamp housing
+        bm_beveled_box(bm, (side * 0.482, 0.644, -1.954), (0.008, 0.090, 0.028), bevel_w=0.002, segs=1, mat_idx=18)
         hl_back_pts = [
             (side * 0.30, -1.995, 0.585, 0.695),
             (side * 0.44, -1.988, 0.585, 0.698),
@@ -2971,11 +3215,11 @@ def build_parked_car(mats):
         lens_rings = []
         for lx, lz, y0, y1 in hl_back_pts:
             r_pts = [
-                bm.verts.new(g2b(lx, y0, lz + 0.042)),
+                bm.verts.new(g2b(lx, y0, lz + 0.056)),
                 bm.verts.new(g2b(lx, y0, lz)),
                 bm.verts.new(g2b(lx, (y0 + y1) * 0.5, lz - 0.012)),
                 bm.verts.new(g2b(lx, y1, lz + 0.004)),
-                bm.verts.new(g2b(lx, y1, lz + 0.045)),
+                bm.verts.new(g2b(lx, y1, lz + 0.058)),
             ]
             lens_rings.append(r_pts)
         n_hl = len(lens_rings) - 1
@@ -3006,7 +3250,7 @@ def build_parked_car(mats):
             bm.faces.new(lens_rings[-1] if side > 0 else list(reversed(lens_rings[-1]))).material_index = 6
         except ValueError:
             pass
-        # Smooth curved wraparound AMBER corner marker lens continuing the headlight arc into the front fender!
+        # Smooth curved wraparound AMBER fluted turn-signal corner lens continuing headlamp arc into front fender!
         amb_pts = [
             (side * 0.67, -1.932, 0.592, 0.702),
             (side * 0.75, -1.895, 0.596, 0.706),
@@ -3035,6 +3279,12 @@ def build_parked_car(mats):
             bm.faces.new(amb_rings[-1] if side > 0 else list(reversed(amb_rings[-1]))).material_index = 6
         except ValueError:
             pass
+        # Fine vertical fluting grooves molded along the outer amber corner turn-signal lens
+        for fi_a in range(5):
+            tf = (fi_a + 1) / 6.0
+            ax_f = side * (0.68 + 0.11 * tf)
+            az_f = -1.928 + 0.078 * tf
+            bm_box(bm, (ax_f + side * 0.006, 0.650, az_f - 0.003), (0.003, 0.096, 0.004), rot_euler_gltf=(0, side * -0.58, 0), mat_idx=9)
         bm_beveled_box(bm, (side * 0.49, 0.706, -1.945), (0.38, 0.016, 0.044), rot_euler_gltf=(0, side * -0.14, 0), bevel_w=0.004, segs=1, mat_idx=6)
 
     # Rear Taillights + Exhaust Tip
@@ -3080,7 +3330,7 @@ def build_parked_car(mats):
         bm_beveled_box(bm, (sx, 1.05, +0.22), (0.36, 0.28, 0.12), bevel_w=0.03, segs=2, mat_idx=11)
         bm_beveled_box(bm, (sx, 1.23, +0.24), (0.20, 0.14, 0.09), bevel_w=0.03, segs=2, mat_idx=11)
 
-    # 7. SUBDIVISION-SMOOTH PROPPED-OPEN HOOD + EMBOSSED SOUND-DEADENING LINER & STAMPED RIBS!
+    # 7. SUBDIVISION-SMOOTH PROPPED-OPEN HOOD + STAMPED SHEET-METAL STRUCTURAL X-CHANNELS, LIGHTENING CUTOUTS & FIBERGLASS BLANKET!
     hood_skin_bm = bmesh.new()
     def _hood_ring(hw, crown, dip, thick):
         pts_top = [
@@ -3094,38 +3344,158 @@ def build_parked_car(mats):
         ]
         pts_bot = [
             (+hw * 0.96, dip - thick),
-            (+hw * 0.48, dip + crown * 0.80 - thick),
-            (0.0, dip + crown * 0.90 - thick),
-            (-hw * 0.48, dip + crown * 0.80 - thick),
+            (+hw * 0.48, dip + crown * 0.84 - thick),
+            (0.0, dip + crown * 0.94 - thick),
+            (-hw * 0.48, dip + crown * 0.84 - thick),
             (-hw * 0.96, dip - thick),
         ]
         return pts_top + pts_bot
 
     hood_stations = [
-        (0.00, _hood_ring(0.67, 0.048, 0.000, 0.018)),
-        (-0.24, _hood_ring(0.665, 0.056, 0.002, 0.018)),
-        (-0.52, _hood_ring(0.655, 0.060, 0.000, 0.018)),
-        (-0.80, _hood_ring(0.635, 0.052, -0.006, 0.018)),
-        (-1.02, _hood_ring(0.605, 0.038, -0.018, 0.018)),
-        (-1.14, _hood_ring(0.565, 0.022, -0.034, 0.016)),
-        (-1.22, _hood_ring(0.510, 0.008, -0.054, 0.014)),
+        (0.00, _hood_ring(0.67, 0.048, 0.000, 0.012)),
+        (-0.24, _hood_ring(0.665, 0.056, 0.002, 0.012)),
+        (-0.52, _hood_ring(0.655, 0.060, 0.000, 0.012)),
+        (-0.80, _hood_ring(0.635, 0.052, -0.006, 0.012)),
+        (-1.02, _hood_ring(0.605, 0.038, -0.018, 0.012)),
+        (-1.14, _hood_ring(0.565, 0.022, -0.034, 0.011)),
+        (-1.22, _hood_ring(0.510, 0.008, -0.054, 0.010)),
     ]
     _add_lofted_shell(hood_skin_bm, hood_stations, mat_idx=0, cap_start=True, cap_end=True)
     hood_bm = bmesh.new()
     _merge_subsurf_bmesh(hood_bm, hood_skin_bm, levels=2)
 
-    # Contoured dark embossed fiberglass under-hood acoustic pad + stamped perimeter reinforcement frame + push-clips!
-    bm_beveled_box(hood_bm, (0.0, +0.004, -0.56), (0.98, 0.014, 0.86), bevel_w=0.018, segs=2, mat_idx=11)
-    for clx in (-0.36, 0.0, +0.36):
-        for clz in (-0.26, -0.56, -0.84):
-            bm_cyl(hood_bm, (clx, -0.004, clz), 0.012, 0.012, 0.006, axis="Y", segs=10, mat_idx=1)
-    bm_beveled_box(hood_bm, (0.0, -0.006, -0.09), (1.16, 0.010, 0.060), bevel_w=0.004, segs=1, mat_idx=6)
-    bm_beveled_box(hood_bm, (0.0, -0.024, -1.07), (0.96, 0.010, 0.060), bevel_w=0.004, segs=1, mat_idx=6)
-    for sx_h in (-0.54, +0.54):
-        bm_beveled_box(hood_bm, (sx_h, -0.012, -0.58), (0.056, 0.010, 0.94), rot_euler_gltf=(0, sx_h * -0.10, 0), bevel_w=0.004, segs=1, mat_idx=6)
-    # Central hood striker loop + subtle muted factory emissions decal sticker on hood underside
-    bm_tube_gltf(hood_bm, [(-0.022, -0.040, -1.12), (-0.018, -0.066, -1.12), (+0.018, -0.066, -1.12), (+0.022, -0.040, -1.12)], 0.004, segs=6, mat_idx=2)
-    bm_box(hood_bm, (-0.34, -0.012, -0.94), (0.10, 0.002, 0.058), mat_idx=15)
+    def _hood_under_y(hx, hz):
+        """Exact underside contour Y of the curved hood dome at local (hx, hz)."""
+        t = max(0.0, min(1.0, -hz / 1.22))
+        dip = -0.052 * (max(0.0, (t - 0.48) / 0.52) ** 1.85)
+        crown = 0.058 * (1.0 - 0.82 * (t ** 2.3))
+        hw = 0.668 * (1.0 - 0.22 * (t ** 2.1))
+        u = min(1.0, abs(hx) / max(hw, 0.12))
+        return dip + crown * (1.0 - u * u) - 0.012
+
+    def _add_stamped_hood_rib(x0, z0, x1, z1, width_base=0.058, width_crown=0.034, depth=0.024, segs=6, mat_idx=0):
+        """Sweep a genuine trapezoidal stamped automotive sheet-metal channel hugging the curved hood underside!"""
+        dx, dz = x1 - x0, z1 - z0
+        ln = math.hypot(dx, dz)
+        if ln < 1e-4:
+            return
+        nx, nz = -dz / ln, dx / ln
+        rings = []
+        for si in range(segs + 1):
+            f_t = si / float(segs)
+            px = x0 + dx * f_t
+            pz = z0 + dz * f_t
+            # Taper ends smoothly into hood pan
+            end_t = math.sin(math.pi * f_t) ** 0.35 if si in (0, segs) else 1.0
+            d_loc = depth * (0.35 + 0.65 * end_t)
+            y_l = _hood_under_y(px + nx * width_base * 0.5, pz + nz * width_base * 0.5) + 0.004
+            y_r = _hood_under_y(px - nx * width_base * 0.5, pz - nz * width_base * 0.5) + 0.004
+            y_c = _hood_under_y(px, pz) - d_loc
+            pts = [
+                (px + nx * width_base * 0.5, y_l, pz + nz * width_base * 0.5),
+                (px + nx * width_crown * 0.5, y_c, pz + nz * width_crown * 0.5),
+                (px - nx * width_crown * 0.5, y_c, pz - nz * width_crown * 0.5),
+                (px - nx * width_base * 0.5, y_r, pz - nz * width_base * 0.5),
+            ]
+            rings.append([hood_bm.verts.new(g2b(*p)) for p in pts])
+        for ri in range(len(rings) - 1):
+            r0, r1 = rings[ri], rings[ri + 1]
+            for k in range(4):
+                k2 = (k + 1) % 4
+                try:
+                    hood_bm.faces.new((r0[k], r0[k2], r1[k2], r1[k])).material_index = mat_idx
+                except ValueError:
+                    pass
+        try:
+            hood_bm.faces.new(list(reversed(rings[0]))).material_index = mat_idx
+            hood_bm.faces.new(rings[-1]).material_index = mat_idx
+        except ValueError:
+            pass
+
+    # 7A. Contoured Molded Dark Fiberglass Acoustic Insulation Blanket hugging inner dome (mat_idx=20 Mat_Hood_Insulation!)
+    ins_grid_t = []
+    ins_grid_b = []
+    nx_i, nz_i = 9, 9
+    for iz in range(nz_i):
+        tz = iz / float(nz_i - 1)
+        hz = -0.14 - tz * 0.86
+        hw_loc = (0.52 - 0.10 * (tz ** 1.8))
+        row_t, row_b = [], []
+        for ix in range(nx_i):
+            tx = (ix / float(nx_i - 1) - 0.5) * 2.0
+            hx = tx * hw_loc
+            y_base = _hood_under_y(hx, hz)
+            # Subtle molded emboss dimpling matching stamped pockets underneath
+            emboss = -0.005 * (0.5 + 0.5 * math.cos(tx * math.pi * 2.0) * math.cos(tz * math.pi * 2.0))
+            row_t.append(hood_bm.verts.new(g2b(hx, y_base + 0.002, hz)))
+            row_b.append(hood_bm.verts.new(g2b(hx, y_base - 0.008 + emboss, hz)))
+        ins_grid_t.append(row_t)
+        ins_grid_b.append(row_b)
+    for iz in range(nz_i - 1):
+        for ix in range(nx_i - 1):
+            hood_bm.faces.new((ins_grid_b[iz][ix], ins_grid_b[iz + 1][ix], ins_grid_b[iz + 1][ix + 1], ins_grid_b[iz][ix + 1])).material_index = 20
+            hood_bm.faces.new((ins_grid_t[iz][ix], ins_grid_t[iz][ix + 1], ins_grid_t[iz + 1][ix + 1], ins_grid_t[iz + 1][ix])).material_index = 20
+    for ix in range(nx_i - 1):
+        hood_bm.faces.new((ins_grid_b[0][ix], ins_grid_b[0][ix + 1], ins_grid_t[0][ix + 1], ins_grid_t[0][ix])).material_index = 20
+        hood_bm.faces.new((ins_grid_b[-1][ix + 1], ins_grid_b[-1][ix], ins_grid_t[-1][ix], ins_grid_t[-1][ix + 1])).material_index = 20
+    for iz in range(nz_i - 1):
+        hood_bm.faces.new((ins_grid_b[iz + 1][0], ins_grid_b[iz][0], ins_grid_t[iz][0], ins_grid_t[iz + 1][0])).material_index = 20
+        hood_bm.faces.new((ins_grid_b[iz][-1], ins_grid_b[iz + 1][-1], ins_grid_t[iz + 1][-1], ins_grid_t[iz][-1])).material_index = 20
+
+    # 7B. Proud 3D Stamped Automotive Structural Perimeter Frame + X-and-Trapezoid Cross-Bracing Channels!
+    # Rear cowl beam, curved front nose beam, and tapered left/right side rails (painted car-body sheet metal catching grazing sheen!)
+    _add_stamped_hood_rib(-0.58, -0.09, +0.58, -0.09, width_base=0.072, width_crown=0.044, depth=0.025, segs=8, mat_idx=0)
+    _add_stamped_hood_rib(-0.46, -1.07, +0.46, -1.07, width_base=0.076, width_crown=0.046, depth=0.026, segs=8, mat_idx=0)
+    _add_stamped_hood_rib(-0.58, -0.09, -0.47, -1.07, width_base=0.078, width_crown=0.048, depth=0.026, segs=8, mat_idx=0)
+    _add_stamped_hood_rib(+0.58, -0.09, +0.47, -1.07, width_base=0.078, width_crown=0.048, depth=0.026, segs=8, mat_idx=0)
+    # Bold stamped X-brace & Y-trapezoid inner structural ribs forming authentic recessed pockets!
+    _add_stamped_hood_rib(0.0, -1.05, -0.52, -0.48, width_base=0.056, width_crown=0.032, depth=0.024, segs=6, mat_idx=0)
+    _add_stamped_hood_rib(0.0, -1.05, +0.52, -0.48, width_base=0.056, width_crown=0.032, depth=0.024, segs=6, mat_idx=0)
+    _add_stamped_hood_rib(-0.52, -0.48, +0.00, -0.10, width_base=0.054, width_crown=0.030, depth=0.023, segs=6, mat_idx=0)
+    _add_stamped_hood_rib(+0.52, -0.48, +0.00, -0.10, width_base=0.054, width_crown=0.030, depth=0.023, segs=6, mat_idx=0)
+    _add_stamped_hood_rib(-0.50, -0.12, -0.18, -0.78, width_base=0.048, width_crown=0.026, depth=0.021, segs=5, mat_idx=0)
+    _add_stamped_hood_rib(+0.50, -0.12, +0.18, -0.78, width_base=0.048, width_crown=0.026, depth=0.021, segs=5, mat_idx=0)
+    # Central longitudinal spine + two arched transverse cross-ribs
+    _add_stamped_hood_rib(0.0, -0.10, 0.0, -1.06, width_base=0.054, width_crown=0.030, depth=0.025, segs=7, mat_idx=0)
+    _add_stamped_hood_rib(-0.54, -0.46, +0.54, -0.46, width_base=0.050, width_crown=0.028, depth=0.023, segs=8, mat_idx=0)
+    _add_stamped_hood_rib(-0.48, -0.80, +0.48, -0.80, width_base=0.048, width_crown=0.026, depth=0.022, segs=8, mat_idx=0)
+
+    # 7C. Stamped Oval Lightening Cutouts along outer left/right structural channels (recessed dark ovals + raised stamped bezels!)
+    for side_h in (-1.0, +1.0):
+        for oz_i, oz_h in enumerate((-0.24, -0.42, -0.60, -0.78, -0.94)):
+            ox_h = side_h * (0.565 - oz_i * 0.020)
+            oy_h = _hood_under_y(ox_h, oz_h) - 0.024
+            # Raised stamped oval bezel ring + recessed dark cutout cavity
+            oval_pts = [(ox_h + 0.014 * math.cos(2 * math.pi * k / 16), oy_h - 0.002, oz_h + 0.032 * math.sin(2 * math.pi * k / 16)) for k in range(17)]
+            bm_tube_gltf(hood_bm, oval_pts, 0.0032, segs=6, mat_idx=6)
+            bm_cyl(hood_bm, (ox_h, oy_h + 0.003, oz_h), 0.013, 0.013, 0.005, axis="Y", segs=12, mat_idx=1)
+
+    # 7D. 12 Molded Circular Push-Pin Retainer Clips securing the fiberglass insulation blanket!
+    for clx, clz in (
+        (-0.34, -0.24), (0.0, -0.26), (+0.34, -0.24),
+        (-0.42, -0.56), (-0.18, -0.58), (+0.18, -0.58), (+0.42, -0.56),
+        (-0.32, -0.88), (0.0, -0.90), (+0.32, -0.88),
+        (-0.22, -0.38), (+0.22, -0.38),
+    ):
+        cly = _hood_under_y(clx, clz) - 0.014
+        bm_cyl(hood_bm, (clx, cly, clz), 0.0135, 0.0115, 0.006, axis="Y", segs=12, mat_idx=1)
+        bm_cyl(hood_bm, (clx, cly - 0.0035, clz), 0.0055, 0.0055, 0.003, axis="Y", segs=10, mat_idx=6)
+
+    # 7E. Front Steel Hood Striker Latch Loop + Backing Plate, Rubber Bump-Stops, Rear Hinges & Factory Emissions Sticker!
+    y_latch = _hood_under_y(0.0, -1.11) - 0.020
+    bm_beveled_box(hood_bm, (0.0, y_latch, -1.10), (0.115, 0.010, 0.072), bevel_w=0.003, segs=1, mat_idx=6)
+    bm_tube_gltf(hood_bm, [(-0.022, y_latch - 0.002, -1.115), (-0.018, y_latch - 0.036, -1.115), (+0.018, y_latch - 0.036, -1.115), (+0.022, y_latch - 0.002, -1.115)], 0.0045, segs=10, mat_idx=2)
+    for bs_x in (-0.44, +0.44):
+        y_bs = _hood_under_y(bs_x, -1.07) - 0.026
+        bm_cyl(hood_bm, (bs_x, y_bs, -1.07), 0.014, 0.012, 0.020, axis="Y", segs=12, mat_idx=1)
+    for hg_x in (-0.56, +0.56):
+        y_hg = _hood_under_y(hg_x, -0.07) - 0.020
+        bm_beveled_box(hood_bm, (hg_x, y_hg, -0.07), (0.032, 0.016, 0.110), bevel_w=0.003, segs=1, mat_idx=6)
+        for hbz in (-0.04, -0.10):
+            bm_cyl(hood_bm, (hg_x, y_hg - 0.009, hbz), 0.006, 0.006, 0.006, axis="Y", segs=6, mat_idx=2)
+    # Subtle weathered factory emissions/vacuum routing decal sticker on front-right underside
+    y_dec = _hood_under_y(-0.34, -0.94) - 0.018
+    bm_box(hood_bm, (-0.34, y_dec, -0.94), (0.105, 0.002, 0.060), mat_idx=15)
 
     m_hood = Matrix.Translation(g2b(0.0, 0.895, -0.74)) @ Matrix.Rotation(math.radians(52.0), 4, "X")
     bmesh.ops.transform(hood_bm, matrix=m_hood, verts=hood_bm.verts)
@@ -3175,14 +3545,17 @@ def build_parked_car(mats):
         bm_tube_gltf(bm, [(rx_p, 0.82, -1.21), (rx_p, 0.87, -1.13), (rx_p, 0.82, -1.06)], 0.021, segs=10, mat_idx=12)
     bm_cyl(bm, (+0.04, 0.865, -1.16), 0.012, 0.012, 0.44, axis="X", segs=12, mat_idx=2)
 
-    # 3D FINNED ALUMINUM CROSS-FLOW RADIATOR + STAMPED MOLDED END-TANKS + STAY BRACKETS + KNURLED CAP + FAN SHROUD!
-    # Recessed louvered aluminum core (Mat_Radiator_Alum_Fins, mat_idx=16!)
+    # 3D FINNED ALUMINUM CROSS-FLOW RADIATOR + CRIMPED HEADER TABS + STAY BRACKETS + KNURLED CAP + FAN SHROUD!
+    # Recessed dark satin aluminum core (Mat_Radiator_Alum_Fins, mat_idx=16!)
     bm_box(bm, (+0.04, 0.615, -1.805), (0.82, 0.28, 0.044), mat_idx=16)
-    # 3D aluminum top & bottom header flanges + dark stamped ribbed plastic upper/lower end-tanks!
-    bm_beveled_box(bm, (+0.04, 0.762, -1.805), (0.86, 0.016, 0.064), bevel_w=0.003, segs=1, mat_idx=10)
-    bm_beveled_box(bm, (+0.04, 0.788, -1.805), (0.84, 0.036, 0.056), bevel_w=0.008, segs=2, mat_idx=1)
+    # Brushed-aluminum upper header rail + 3D crimped clincher tabs + molded dark end-tank!
+    bm_beveled_box(bm, (+0.04, 0.764, -1.805), (0.86, 0.020, 0.066), bevel_w=0.0035, segs=2, mat_idx=10)
+    for ct_x in np.linspace(-0.36, +0.44, 18):
+        bm_box(bm, (float(ct_x), 0.775, -1.836), (0.012, 0.010, 0.006), mat_idx=10)
+        bm_box(bm, (float(ct_x), 0.775, -1.774), (0.012, 0.010, 0.006), mat_idx=10)
+    bm_beveled_box(bm, (+0.04, 0.790, -1.805), (0.84, 0.032, 0.054), bevel_w=0.008, segs=2, mat_idx=1)
     for rt_x in np.linspace(-0.34, +0.42, 11):
-        bm_box(bm, (float(rt_x), 0.790, -1.805), (0.007, 0.038, 0.062), mat_idx=1)  # molded tank strengthening ribs
+        bm_box(bm, (float(rt_x), 0.791, -1.805), (0.007, 0.034, 0.060), mat_idx=1)
     bm_beveled_box(bm, (+0.04, 0.468, -1.805), (0.85, 0.032, 0.060), bevel_w=0.006, segs=2, mat_idx=1)
     # Stamped steel radiator upper stay brackets with rubber isolator bushings & M6 bolts!
     for br_x in (-0.28, +0.36):
@@ -3208,29 +3581,119 @@ def build_parked_car(mats):
     # Thin rubber overflow siphon hose connecting radiator cap neck to rounded coolant overflow tank!
     bm_tube_gltf(bm, [(+0.045, 0.818, -1.805), (+0.26, 0.812, -1.79), (+0.48, 0.795, -1.74), (+0.52, 0.785, -1.68)], 0.0055, segs=8, mat_idx=1)
 
-    # Slotted Cast-Aluminum Alternator (copper stator core visible inside slots!) + Multi-Grooved Pulleys + Ribbed Belt!
+    # Slotted Cast-Aluminum Alternator (copper stator core visible inside slots!) + Deep 3D Multi-Grooved V-Pulleys + Flat Ribbed Belt!
     alt_x, alt_y, alt_z = +0.34, 0.71, -1.56
-    bm_cyl(bm, (alt_x, alt_y, alt_z), 0.068, 0.068, 0.115, axis="X", segs=24, mat_idx=12)
-    bm_cyl(bm, (alt_x, alt_y, alt_z), 0.062, 0.062, 0.055, axis="X", segs=20, mat_idx=19)  # internal copper stator winding!
-    for af in range(10):
-        fa = 2.0 * math.pi * af / 10.0
-        bm_box(bm, (alt_x, alt_y + 0.065 * math.cos(fa), alt_z + 0.065 * math.sin(fa)), (0.098, 0.011, 0.009), rot_euler_gltf=(fa, 0, 0), mat_idx=6)
-    # Multi-grooved flanged steel pulleys + taut flat ribbed serpentine belt loop!
-    for py_p, pz_p, pr_p in ((alt_y, alt_z, 0.032), (0.60, -1.36, 0.056), (0.78, -1.34, 0.044)):
-        bm_cyl(bm, (+0.412, py_p, pz_p), pr_p, pr_p, 0.024, axis="X", segs=22, mat_idx=6)
-        bm_cyl(bm, (+0.423, py_p, pz_p), pr_p + 0.004, pr_p + 0.004, 0.003, axis="X", segs=22, mat_idx=2)
-        bm_cyl(bm, (+0.401, py_p, pz_p), pr_p + 0.004, pr_p + 0.004, 0.003, axis="X", segs=22, mat_idx=2)
-        bm_cyl(bm, (+0.425, py_p, pz_p), 0.009, 0.009, 0.008, axis="X", segs=6, mat_idx=2)
-    belt_pts = [
-        (+0.412, alt_y + 0.033, alt_z),
-        (+0.412, 0.825, -1.34),
-        (+0.412, 0.78, -1.295),
-        (+0.412, 0.60, -1.303),
-        (+0.412, 0.543, -1.36),
-        (+0.412, alt_y - 0.033, alt_z),
-        (+0.412, alt_y + 0.033, alt_z),
+    bm_cyl(bm, (alt_x, alt_y, alt_z), 0.068, 0.068, 0.115, axis="X", segs=28, mat_idx=12)
+    bm_cyl(bm, (alt_x, alt_y, alt_z), 0.062, 0.062, 0.055, axis="X", segs=24, mat_idx=19)  # internal copper stator winding!
+    for af in range(12):
+        fa = 2.0 * math.pi * af / 12.0
+        bm_box(bm, (alt_x, alt_y + 0.065 * math.cos(fa), alt_z + 0.065 * math.sin(fa)), (0.098, 0.010, 0.008), rot_euler_gltf=(fa, 0, 0), mat_idx=6)
+
+    def _add_multigroove_pulley(px, py, pz, r_out, width=0.026, n_grooves=5, spoked=False):
+        """Revolve an authentic 3D multi-grooved automotive V/serpentine pulley with recessed concave dish, hub & hex bolt!"""
+        # Profile points (local_x, radius) revolved around X axis: closed manifold solid!
+        hw = width * 0.5
+        r_flange = r_out + 0.0038
+        r_dish = r_out * 0.76
+        r_hub = min(0.016, r_out * 0.36)
+        prof = [
+            (-hw, 0.003),
+            (-hw, r_flange),
+            (-hw + 0.0025, r_flange),
+        ]
+        # Alternating deep machined V-belt grooves across the pulley rim
+        g_span = width - 0.005
+        for gi in range(n_grooves):
+            gx0 = -g_span * 0.5 + (gi / float(n_grooves)) * g_span
+            gxm = gx0 + (0.5 / float(n_grooves)) * g_span
+            gx1 = gx0 + (1.0 / float(n_grooves)) * g_span
+            prof.append((gx0, r_out))
+            prof.append((gxm, r_out - 0.0032))
+            prof.append((gx1, r_out))
+        # Front chamfered keeper flange -> deep recessed concave inner face -> center hub boss!
+        prof.extend([
+            (+hw - 0.0025, r_flange),
+            (+hw, r_flange),
+            (+hw, r_dish),
+            (+hw - 0.010, r_dish * 0.92),
+            (+hw - 0.010, r_hub),
+            (+hw - 0.002, r_hub),
+            (+hw - 0.002, 0.003),
+        ])
+        segs_p = 28
+        rings = []
+        for lx, rad in prof:
+            rings.append([bm.verts.new(g2b(px + lx, py + rad * math.cos(2 * math.pi * s / segs_p), pz + rad * math.sin(2 * math.pi * s / segs_p))) for s in range(segs_p)])
+        for k in range(len(rings) - 1):
+            r0, r1 = rings[k], rings[k + 1]
+            for s in range(segs_p):
+                s2 = (s + 1) % segs_p
+                try:
+                    bm.faces.new((r0[s], r0[s2], r1[s2], r1[s])).material_index = 6
+                except ValueError:
+                    pass
+        try:
+            bm.faces.new(list(reversed(rings[0]))).material_index = 6
+            bm.faces.new(rings[-1]).material_index = 6
+        except ValueError:
+            pass
+        # Optional radial stiffening spokes recessed inside large crank & power-steering pulleys
+        if spoked:
+            for sp_i in range(4):
+                sa = sp_i * (math.pi * 0.5) + 0.35
+                rm = (r_hub + r_dish) * 0.50
+                bm_beveled_box(bm, (px + hw - 0.006, py + rm * math.cos(sa), pz + rm * math.sin(sa)), (0.007, r_dish - r_hub, 0.009), rot_euler_gltf=(sa, 0, 0), bevel_w=0.0015, segs=1, mat_idx=6)
+        # Machined center washer & 6-sided stainless flange bolt head recessed inside dish!
+        bm_cyl(bm, (px + hw - 0.001, py, pz), r_hub * 0.78, r_hub * 0.78, 0.0035, axis="X", segs=16, mat_idx=10)
+        bm_cyl(bm, (px + hw + 0.004, py, pz), min(0.0095, r_hub * 0.56), min(0.0095, r_hub * 0.56), 0.0085, axis="X", segs=6, mat_idx=2)
+
+    # Alternator, Crankshaft Harmonic Balancer, Power-Steering, and Idler/Tensioner 3D Multi-Groove Pulleys!
+    _add_multigroove_pulley(+0.414, alt_y, alt_z, 0.032, width=0.025, n_grooves=5, spoked=False)
+    _add_multigroove_pulley(+0.414, 0.595, -1.36, 0.058, width=0.028, n_grooves=5, spoked=True)
+    _add_multigroove_pulley(+0.414, 0.785, -1.34, 0.045, width=0.026, n_grooves=5, spoked=True)
+    _add_multigroove_pulley(+0.414, 0.675, -1.46, 0.025, width=0.024, n_grooves=4, spoked=False)
+
+    # Flat Wide Ribbed EPDM Serpentine Belt (rectangular cross-section strap hugging pulleys cleanly!)
+    belt_ctrl = [
+        (alt_y + 0.033, alt_z),
+        (0.831, -1.34),
+        (0.785, -1.294),
+        (0.595, -1.300),
+        (0.536, -1.36),
+        (0.648, -1.46),
+        (alt_y - 0.033, alt_z),
+        (alt_y + 0.033, alt_z),
     ]
-    bm_tube_gltf(bm, belt_pts, 0.0085, segs=8, mat_idx=1)
+    belt_pts_3d = _catmull_rom_chain([(+0.414, by, bz) for by, bz in belt_ctrl], subdiv=4)
+    belt_rings = []
+    bw_h, bt_h = 0.0105, 0.0028
+    n_bp = len(belt_pts_3d)
+    for bi in range(n_bp):
+        p_cur = Vector(belt_pts_3d[bi])
+        p_prev = Vector(belt_pts_3d[(bi - 1) % n_bp])
+        p_next = Vector(belt_pts_3d[(bi + 1) % n_bp])
+        tang = (p_next - p_prev)
+        tang.x = 0.0
+        if tang.length < 1e-6:
+            tang = Vector((0.0, 1.0, 0.0))
+        tang.normalize()
+        # Outward radial normal in YZ plane
+        n_rad = Vector((0.0, tang.z, -tang.y))
+        ring_b = [
+            bm.verts.new(g2b(p_cur.x - bw_h, p_cur.y + n_rad.y * bt_h, p_cur.z + n_rad.z * bt_h)),
+            bm.verts.new(g2b(p_cur.x + bw_h, p_cur.y + n_rad.y * bt_h, p_cur.z + n_rad.z * bt_h)),
+            bm.verts.new(g2b(p_cur.x + bw_h, p_cur.y - n_rad.y * bt_h, p_cur.z - n_rad.z * bt_h)),
+            bm.verts.new(g2b(p_cur.x - bw_h, p_cur.y - n_rad.y * bt_h, p_cur.z - n_rad.z * bt_h)),
+        ]
+        belt_rings.append(ring_b)
+    for bi in range(n_bp - 1):
+        r0, r1 = belt_rings[bi], belt_rings[bi + 1]
+        for k in range(4):
+            k2 = (k + 1) % 4
+            try:
+                bm.faces.new((r0[k], r0[k2], r1[k2], r1[k])).material_index = 1
+            except ValueError:
+                pass
 
     # 12V Automotive Battery with Ribbed Top Cover, 6 Vent Caps, J-Bolt Hold-Down, Red Positive & Negative Cables!
     bat_x, bat_y, bat_z = -0.44, 0.66, -1.58
@@ -3250,6 +3713,8 @@ def build_parked_car(mats):
         bm_box(bm, (-0.312, 0.76, cl_z), (0.008, 0.036, 0.014), mat_idx=2)
     intake_pts = _catmull_rom_chain([(-0.34, 0.79, -1.22), (-0.26, 0.825, -1.14), (-0.16, 0.82, -1.06)], subdiv=5)
     bm_tube_gltf(bm, intake_pts, 0.035, segs=16, mat_idx=1)
+    bm_worm_clamp_gltf(bm, (-0.33, 0.794, -1.21), 0.036, axis="X", band_mat_idx=2, screw_mat_idx=10, slot_mat_idx=6)
+    bm_worm_clamp_gltf(bm, (-0.17, 0.820, -1.07), 0.036, axis="X", band_mat_idx=2, screw_mat_idx=10, slot_mat_idx=6)
     for ck in range(9):
         t_c = 0.14 + ck * 0.09
         ix_c = -0.34 * (1 - t_c) + (-0.16) * t_c
@@ -3257,7 +3722,14 @@ def build_parked_car(mats):
         iy_c = 0.79 + 0.036 * math.sin(t_c * math.pi)
         bm_cyl(bm, (ix_c, iy_c, iz_c), 0.041, 0.041, 0.007, axis="X", segs=16, rot_euler_gltf=(0, 0.65, 0), mat_idx=1)
 
-    # Shock Tower Domes (with 3 stud nuts!) + Brake Booster/Master Cylinder + Steel Brake Lines!
+    # Silver Embossed Foil Firewall Heatshield Panel + Stamped Retainer Washers!
+    bm_beveled_box(bm, (0.02, 0.68, -0.848), (0.68, 0.34, 0.012), bevel_w=0.005, segs=1, mat_idx=10)
+    for hs_x in np.linspace(-0.26, +0.30, 9):
+        bm_box(bm, (float(hs_x), 0.68, -0.855), (0.008, 0.31, 0.005), mat_idx=12)
+    for wr_x, wr_y in ((-0.28, 0.80), (+0.32, 0.80), (-0.28, 0.56), (+0.32, 0.56)):
+        bm_cyl(bm, (wr_x, wr_y, -0.857), 0.013, 0.013, 0.004, axis="Z", segs=12, mat_idx=2)
+
+    # Shock Tower Domes (with 3 stud nuts!) + Brake Booster/Master Cylinder + 4 Steel Brake Hardlines + ABS Block!
     for sx in (-0.56, +0.56):
         bm_cyl(bm, (sx, 0.79, -1.10), 0.095, 0.080, 0.11, axis="Y", segs=22, mat_idx=6)
         bm_cyl(bm, (sx, 0.855, -1.10), 0.022, 0.022, 0.018, axis="Y", segs=12, mat_idx=2)
@@ -3267,29 +3739,79 @@ def build_parked_car(mats):
     bm_cyl(bm, (+0.42, 0.77, -0.92), 0.105, 0.105, 0.075, axis="Z", segs=22, mat_idx=6)
     bm_cyl(bm, (+0.42, 0.77, -1.02), 0.028, 0.028, 0.11, axis="Z", segs=16, mat_idx=12)
     bm_beveled_box(bm, (+0.42, 0.84, -1.00), (0.068, 0.055, 0.088), bevel_w=0.010, segs=2, mat_idx=17)
-    # Dual steel brake hardlines routing cleanly down along firewall
-    bm_tube_gltf(bm, [(+0.44, 0.77, -1.03), (+0.49, 0.76, -1.02), (+0.52, 0.70, -0.88)], 0.0038, segs=6, mat_idx=2)
-    bm_tube_gltf(bm, [(+0.44, 0.75, -1.05), (+0.49, 0.74, -1.04), (+0.52, 0.68, -0.88)], 0.0038, segs=6, mat_idx=2)
+    bm_cyl(bm, (+0.42, 0.872, -1.00), 0.019, 0.019, 0.012, axis="Y", segs=14, mat_idx=1)
+    # Aluminum ABS hydraulic proportioning block + 4 curved steel brake hardlines with brass flare nuts!
+    bm_beveled_box(bm, (+0.51, 0.67, -0.90), (0.058, 0.062, 0.052), bevel_w=0.006, segs=2, mat_idx=12)
+    for li_b, (dy_b, dz_b) in enumerate(((0.00, 0.00), (-0.018, -0.022), (-0.032, -0.008), (-0.010, -0.038))):
+        bm_cyl(bm, (+0.448, 0.77 + dy_b, -1.025 + dz_b), 0.0055, 0.0055, 0.010, axis="X", segs=6, mat_idx=7)
+        hl_pts = _catmull_rom_chain([
+            (+0.452, 0.77 + dy_b, -1.025 + dz_b),
+            (+0.495 + li_b * 0.005, 0.765 + dy_b, -1.015 + dz_b * 0.5),
+            (+0.518 + li_b * 0.005, 0.72 + dy_b * 0.4, -0.945),
+            (+0.512 + li_b * 0.006, 0.695, -0.90),
+        ], subdiv=4)
+        bm_tube_gltf(bm, hl_pts, 0.0032, segs=8, mat_idx=2)
 
-    # SCULPTED ROUNDED SEMI-TRANSLUCENT COOLANT OVERFLOW RESERVOIR (Catmull-Clark SUBSURF level 2, ZERO sharp box!)
+    # SCULPTED ROUNDED SEMI-TRANSLUCENT COOLANT OVERFLOW RESERVOIR + STEEL STRAP + 18-RIBBED KNURLED CAP!
     ov_bm = bmesh.new()
-    bm_beveled_box(ov_bm, (+0.52, 0.685, -1.68), (0.115, 0.155, 0.125), bevel_w=0.024, segs=2, mat_idx=17)
-    bm_cyl(ov_bm, (+0.52, 0.768, -1.68), 0.026, 0.022, 0.028, axis="Y", segs=14, mat_idx=17)
+    bm_beveled_box(ov_bm, (+0.52, 0.685, -1.68), (0.115, 0.155, 0.125), bevel_w=0.026, segs=2, mat_idx=17)
+    bm_cyl(ov_bm, (+0.52, 0.768, -1.68), 0.027, 0.023, 0.028, axis="Y", segs=16, mat_idx=17)
     _merge_subsurf_bmesh(bm, ov_bm, levels=2)
-    bm_cyl(bm, (+0.52, 0.788, -1.68), 0.025, 0.025, 0.018, axis="Y", segs=18, mat_idx=13)
+    # Molded vertical bottle stiffening ribs + black steel mounting retention bracket strap
+    for rb_ang in (-0.4, +0.4, 2.74, 3.54):
+        bm_box(bm, (+0.52 + 0.056 * math.cos(rb_ang), 0.685, -1.68 + 0.060 * math.sin(rb_ang)), (0.006, 0.095, 0.006), mat_idx=17)
+    bm_beveled_box(bm, (+0.52, 0.695, -1.68), (0.124, 0.018, 0.132), bevel_w=0.004, segs=1, mat_idx=6)
+    # Ribbed knurled weathered-blue reservoir cap + 18 vertical grip flutes + top siphon elbow barb & spring clamp!
+    bm_cyl(bm, (+0.52, 0.788, -1.68), 0.0255, 0.0245, 0.018, axis="Y", segs=24, mat_idx=13)
+    bm_cyl(bm, (+0.52, 0.7975, -1.68), 0.022, 0.022, 0.003, axis="Y", segs=20, mat_idx=13)
+    for kn_c in range(18):
+        th_c = 2.0 * math.pi * kn_c / 18.0
+        bm_box(bm, (+0.52 + 0.0256 * math.cos(th_c), 0.788, -1.68 + 0.0256 * math.sin(th_c)), (0.0020, 0.016, 0.0028), rot_euler_gltf=(0, -th_c, 0), mat_idx=13)
+    bm_cyl(bm, (+0.52, 0.802, -1.68), 0.0065, 0.0055, 0.011, axis="Y", segs=12, mat_idx=1)
+    bm_cyl(bm, (+0.506, 0.804, -1.68), 0.0052, 0.0052, 0.018, axis="X", segs=10, mat_idx=1)
+    bm_cyl(bm, (+0.498, 0.804, -1.68), 0.0072, 0.0072, 0.005, axis="X", segs=12, mat_idx=2)
     bm_cyl(bm, (+0.28, 0.84, -1.46), 0.014, 0.014, 0.008, axis="Z", segs=12, mat_idx=14)
-    # Corrugated black split-loom wiring harnesses & aluminum A/C hardlines with service caps
-    bm_tube_gltf(bm, [(+0.58, 0.78, -0.94), (+0.60, 0.78, -1.36), (+0.58, 0.76, -1.76), (+0.38, 0.75, -1.84)], 0.009, segs=10, mat_idx=10)
-    bm_cyl(bm, (+0.60, 0.794, -1.42), 0.008, 0.008, 0.016, axis="Y", segs=10, mat_idx=13)  # A/C low-side blue service cap
-    bm_tube_gltf(bm, [(-0.58, 0.76, -0.96), (-0.58, 0.76, -1.42), (-0.54, 0.74, -1.80)], 0.012, segs=10, mat_idx=1)
-    bm_tube_gltf(bm, [(-0.22, 0.78, -0.86), (-0.18, 0.78, -1.04), (-0.12, 0.76, -1.18)], 0.011, segs=8, mat_idx=1)
 
-    # Box-project all non-headlight faces while preserving exact 0..1 multi-reflector headlight UVs!
+    # Corrugated Black Split-Loom Wiring Harnesses (3D annular corrugation ribs + connectors!) & Aluminum A/C Hardlines!
+    def _add_corrugated_loom(ctrl_pts, radius=0.011, n_ribs=26, mat_idx=1):
+        smooth_pts = _catmull_rom_chain(ctrl_pts, subdiv=5)
+        bm_tube_gltf(bm, smooth_pts, radius, segs=10, mat_idx=mat_idx)
+        # Add 3D annular corrugation ridges along the split-loom conduit
+        n_s = len(smooth_pts)
+        step = max(1, (n_s - 2) // max(1, n_ribs))
+        for si in range(1, n_s - 1, step):
+            p0 = Vector(smooth_pts[si - 1])
+            p1 = Vector(smooth_pts[si])
+            p2 = Vector(smooth_pts[si + 1])
+            dv = (p2 - p0).normalized()
+            yaw_l = math.atan2(dv.x, dv.z)
+            pitch_l = -math.asin(max(-0.99, min(0.99, dv.y)))
+            bm_cyl(bm, (p1.x, p1.y, p1.z), radius * 1.18, radius * 1.18, 0.0045, axis="Z", segs=10, rot_euler_gltf=(pitch_l, yaw_l, 0.0), mat_idx=mat_idx)
+
+    # A/C aluminum hardline with service port cap along right apron
+    ac_pts = _catmull_rom_chain([(+0.58, 0.78, -0.94), (+0.60, 0.78, -1.36), (+0.58, 0.76, -1.76), (+0.38, 0.75, -1.84)], subdiv=4)
+    bm_tube_gltf(bm, ac_pts, 0.0085, segs=12, mat_idx=10)
+    bm_cyl(bm, (+0.60, 0.794, -1.42), 0.008, 0.008, 0.016, axis="Y", segs=12, mat_idx=13)
+    # 1. Right fender apron corrugated split-loom wiring harness + weatherpack connector
+    _add_corrugated_loom([(+0.55, 0.75, -0.92), (+0.57, 0.76, -1.26), (+0.56, 0.74, -1.56), (+0.48, 0.74, -1.82)], radius=0.0105, n_ribs=22, mat_idx=1)
+    bm_beveled_box(bm, (+0.57, 0.765, -1.26), (0.026, 0.024, 0.040), bevel_w=0.004, segs=1, mat_idx=6)
+    # 2. Left fender apron corrugated split-loom wiring harness from battery & relay box to headlamps
+    _add_corrugated_loom([(-0.58, 0.76, -0.96), (-0.58, 0.76, -1.42), (-0.54, 0.74, -1.80)], radius=0.0115, n_ribs=20, mat_idx=1)
+    # 3. Main upper firewall & injector corrugated split-loom harness across rear of engine bay
+    _add_corrugated_loom([(-0.46, 0.80, -0.88), (-0.18, 0.81, -0.92), (+0.12, 0.81, -0.94), (+0.42, 0.79, -0.90)], radius=0.0110, n_ribs=24, mat_idx=1)
+    _add_corrugated_loom([(-0.22, 0.80, -0.92), (-0.16, 0.81, -1.08), (-0.08, 0.82, -1.20)], radius=0.0090, n_ribs=10, mat_idx=1)
+
+    # Box-project all non-headlight faces while preserving exact 0..1 clear fluted headlight UVs!
     for f in bm.faces:
         if f not in car_custom_uv_faces:
             n = f.normal
             ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
-            scale_c = 1.8 if f.material_index == 16 else 0.6
+            if f.material_index == 16:
+                scale_c = 1.6
+            elif f.material_index in (6, 20):
+                scale_c = 2.4
+            else:
+                scale_c = 0.65
             for lp in f.loops:
                 v = lp.vert.co
                 if ax >= ay and ax >= az:
@@ -3306,7 +3828,8 @@ def build_parked_car(mats):
          mats["headlight_glass"], mats["taillight_red"], mats["dark_iron"], mats["aged_brass"],
          mats["tool_red"], mats["amber_lens"], mats["brushed_alum"], mats["car_interior"],
          mats["cast_alum_engine"], mats["oil_blue"], mats["oil_yellow"], mats["oil_white"],
-         mats["radiator_fins"], mats["overflow_tank"], mats["chrome"], mats["copper"]],
+         mats["radiator_fins"], mats["overflow_tank"], mats["chrome"], mats["copper"],
+         mats["hood_insulation"]],
         loc_gltf=(-1.85, 0.0, 0.35),
         smooth_angle=48.0,
         custom_uv=True,
@@ -3525,15 +4048,23 @@ def build_garage_dressing(mats):
             bm_box(bm, (+0.340, dy - 0.004, cz_box), (0.010, dh - 0.014, box_d), mat_idx=0)
             bm_box(bm, (-0.349, dy, cz_box), (0.008, 0.028, box_d), mat_idx=4)
             bm_box(bm, (+0.349, dy, cz_box), (0.008, 0.028, box_d), mat_idx=4)
-            # Rich wrench, ratchet, screwdriver & chrome socket clutter visible inside the open drawer!
-            for wi, (wx_d, wz_d, wyaw) in enumerate(((-0.18, 0.02, 0.25), (-0.05, 0.04, -0.18), (+0.11, 0.01, 0.40), (+0.22, 0.03, -0.32), (+0.02, -0.02, 0.08))):
-                bm_beveled_box(bm, (wx_d, dy - dh * 0.32, fz - 0.075 + wz_d), (0.17, 0.008, 0.016), rot_euler_gltf=(0, wyaw, 0), bevel_w=0.002, segs=1, mat_idx=4)
-            for si in range(7):
-                bm_cyl(bm, (-0.28 + si * 0.030, dy - dh * 0.26, fz - 0.042 + (si % 2) * 0.014), 0.0095 + si * 0.0005, 0.0095 + si * 0.0005, 0.028, axis="Y", segs=14, mat_idx=4)
-            # Fluted amber & blue screwdriver handles tucked inside ajar drawer
-            bm_cyl(bm, (+0.18, dy - dh * 0.30, fz - 0.048), 0.013, 0.012, 0.095, axis="X", segs=12, rot_euler_gltf=(0, 0.22, 0), mat_idx=6)
-            bm_cyl(bm, (+0.06, dy - dh * 0.30, fz - 0.068), 0.004, 0.004, 0.14, axis="X", segs=8, rot_euler_gltf=(0, 0.22, 0), mat_idx=4)
-            bm_cyl(bm, (-0.10, dy - dh * 0.30, fz - 0.095), 0.012, 0.011, 0.088, axis="X", segs=12, rot_euler_gltf=(0, -0.30, 0), mat_idx=7)
+            # Messy open-drawer metric socket organizer tray, 3/8" ratchet, wrenches, pliers & screwdrivers!
+            bm_beveled_box(bm, (-0.16, dy - dh * 0.36, fz - 0.048), (0.30, 0.012, 0.056), bevel_w=0.002, segs=1, mat_idx=3)
+            for si in range(11):
+                sr_s = 0.0075 + si * 0.00055
+                sh_s = 0.024 + si * 0.0014
+                bm_cyl(bm, (-0.285 + si * 0.024, dy - dh * 0.34 + sh_s * 0.5, fz - 0.042 + (si % 2) * 0.014), sr_s, sr_s, sh_s, axis="Y", segs=14, mat_idx=4)
+            # 3/8" chrome ratchet wrench + staggered combination box wrenches resting across drawer
+            bm_cyl(bm, (+0.08, dy - dh * 0.30, fz - 0.036), 0.007, 0.006, 0.19, axis="X", segs=12, rot_euler_gltf=(0, 0.18, 0), mat_idx=4)
+            bm_cyl(bm, (-0.01, dy - dh * 0.30, fz - 0.052), 0.016, 0.016, 0.014, axis="Y", segs=14, mat_idx=4)
+            for wi, (wx_d, wz_d, wyaw) in enumerate(((-0.18, 0.02, 0.25), (-0.05, 0.04, -0.18), (+0.11, 0.01, 0.40), (+0.22, 0.03, -0.32), (+0.02, -0.02, 0.08), (+0.18, -0.03, -0.12))):
+                bm_beveled_box(bm, (wx_d, dy - dh * 0.31, fz - 0.082 + wz_d), (0.17, 0.008, 0.016), rot_euler_gltf=(0, wyaw, 0), bevel_w=0.002, segs=1, mat_idx=4)
+            # Needle-nose pliers with dipped blue handles + fluted amber & blue screwdrivers
+            bm_cyl(bm, (+0.23, dy - dh * 0.29, fz - 0.052), 0.0055, 0.0055, 0.085, axis="X", segs=10, rot_euler_gltf=(0, 0.38, 0), mat_idx=7)
+            bm_cyl(bm, (+0.23, dy - dh * 0.29, fz - 0.064), 0.0055, 0.0055, 0.085, axis="X", segs=10, rot_euler_gltf=(0, 0.16, 0), mat_idx=7)
+            bm_cyl(bm, (+0.18, dy - dh * 0.29, fz - 0.048), 0.013, 0.012, 0.095, axis="X", segs=12, rot_euler_gltf=(0, 0.22, 0), mat_idx=6)
+            bm_cyl(bm, (+0.06, dy - dh * 0.29, fz - 0.068), 0.004, 0.004, 0.14, axis="X", segs=8, rot_euler_gltf=(0, 0.22, 0), mat_idx=4)
+            bm_cyl(bm, (-0.10, dy - dh * 0.29, fz - 0.095), 0.012, 0.011, 0.088, axis="X", segs=12, rot_euler_gltf=(0, -0.30, 0), mat_idx=7)
 
     # Tubular Red Side Push-Handle Bar on right side of tool chest (+X side!)
     bm_tube_gltf(bm, [(+0.39, 0.85, -0.15), (+0.455, 0.85, -0.15), (+0.455, 0.85, +0.15), (+0.39, 0.85, +0.15)], 0.012, segs=12, mat_idx=0)

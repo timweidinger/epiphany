@@ -3233,20 +3233,21 @@ body.workbenchActive #milestoneToastHost {
       r: 0.005 + ((bi * 0.381966) % 1.0) * 0.0175,
       ang: (bi * 2.399963) % (Math.PI * 2),
       speed: 0.016 + ((bi * 0.273) % 1.0) * 0.024,
-      size: 0.00028 + ((bi * 0.431) % 1.0) * 0.00036,
+      size: 0.00032 + ((bi * 0.431) % 1.0) * 0.00038,
       swirl: (bi % 2 === 0 ? 1 : -1) * (1.2 + (bi % 5) * 0.4)
     });
   }
-  const dynoBubbleGeo = new THREE.SphereGeometry(1.0, 8, 8);
+  const dynoBubbleGeo = new THREE.SphereGeometry(1.0, 10, 10);
   const dynoBubbleMat = new THREE.MeshPhysicalMaterial({
-    color: 0x24822e,
-    roughness: 0.04,
+    color: 0x7eff96,
+    roughness: 0.02,
     metalness: 0.0,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.02,
+    clearcoatRoughness: 0.01,
     reflectivity: 1.0,
+    envMapIntensity: 1.85,
     transparent: true,
-    opacity: 0.22,
+    opacity: 0.54,
     depthWrite: false
   });
   let dynoBubblesMesh = new THREE.InstancedMesh(dynoBubbleGeo, dynoBubbleMat, DYNO_BUBBLE_COUNT);
@@ -4109,40 +4110,40 @@ body.workbenchActive #milestoneToastHost {
       const isGaugeLens = nm.indexOf("gauge_glass") !== -1;
       const pm = toPhysical(mat, {
         clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
-        roughness: 0.03,
+        clearcoatRoughness: 0.015,
+        roughness: 0.02,
         metalness: 0.0,
-        reflectivity: 0.92,
-        envMapIntensity: isGaugeLens ? 1.85 : 1.10
+        reflectivity: 1.0,
+        envMapIntensity: isGaugeLens ? 2.75 : 1.55
       });
-      // FrontSide + calibrated envMapIntensity preserves 100% crystal-clear transparency with sharp vertical glass specular streaks!
+      // FrontSide + calibrated Fresnel reflection preserves crystal-clear transparency with bright curved glass reflections!
       pm.side = THREE.FrontSide;
-      pm.color.setHex(isGaugeLens ? 0x020303 : 0x040b06);
+      pm.color.setHex(isGaugeLens ? 0x0b0f11 : 0x040d06);
       pm.transparent = true;
-      pm.opacity = isGaugeLens ? 0.09 : 0.11;
+      pm.opacity = isGaugeLens ? 0.13 : 0.12;
       pm.depthWrite = false;
       pm.vertexColors = false;
       return pm;
     }
     if (nm.indexOf("dyno_fluid") !== -1) {
       const pm = toPhysical(mat, {
-        clearcoat: 0.65,
-        clearcoatRoughness: 0.06,
-        roughness: 0.16,
+        clearcoat: 0.35,
+        clearcoatRoughness: 0.05,
+        roughness: 0.14,
         metalness: 0.0,
         reflectivity: 0.65,
-        envMapIntensity: 0.42
+        envMapIntensity: 0.34
       });
       pm.side = THREE.FrontSide;
       pm.roughnessMap = null;
-      // Rich jewel-emerald backlit ethylene glycol matching reference photography (deep olive-emerald flanks, vivid emerald core!)
+      // Deep rich Beer-Lambert refractive emerald ethylene glycol (ZERO self-glow! No milky clearcoat wash!)
       if (pm.map) {
         pm.color.setHex(0xffffff);
       } else {
-        pm.color.setHex(0x0a6c16);
+        pm.color.setHex(0x0a7614);
       }
-      pm.emissive.setHex(0x084a0e);
-      pm.emissiveIntensity = 0.48;
+      pm.emissive.setHex(0x000000);
+      pm.emissiveIntensity = 0.0;
       pm.transparent = true;
       pm.opacity = 0.86;
       pm.depthWrite = false;
@@ -4151,19 +4152,19 @@ body.workbenchActive #milestoneToastHost {
     }
     if (nm.indexOf("dyno_meniscus") !== -1) {
       const pm = toPhysical(mat, {
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        roughness: 0.06,
-        metalness: 0.04,
-        reflectivity: 0.95,
-        envMapIntensity: 0.90
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.02,
+        roughness: 0.05,
+        metalness: 0.02,
+        reflectivity: 0.90,
+        envMapIntensity: 0.72
       });
       pm.side = THREE.FrontSide;
-      pm.color.setHex(0x1da828);
-      pm.emissive.setHex(0x0b5212);
-      pm.emissiveIntensity = 0.32;
+      pm.color.setHex(0x1cb824);
+      pm.emissive.setHex(0x000000);
+      pm.emissiveIntensity = 0.0;
       pm.transparent = true;
-      pm.opacity = 0.92;
+      pm.opacity = 0.88;
       pm.depthWrite = false;
       pm.vertexColors = false;
       return pm;
