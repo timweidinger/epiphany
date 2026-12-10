@@ -321,6 +321,15 @@ body.stationActive .objectiveCard {
   backdrop-filter: blur(8px);
   transition: all 0.15s ease;
 }
+@media (max-width: 1520px) {
+  .topBar { left: 10px; right: 10px; gap: 6px; }
+  .hudGroup { gap: 4px; }
+  .hudPill { padding: 4px 6.5px; gap: 4px; }
+  .hudPill .lbl { font-size: 9px; letter-spacing: 0.05em; }
+  .hudPill .val { font-size: 11px; }
+  .quickNav { gap: 2.5px; }
+  .navBtn { padding: 4px 5.5px; font-size: 9.5px; letter-spacing: -0.01em; }
+}
 @media (max-width: 1360px) {
   .topBar { left: 8px; right: 8px; gap: 6px; }
   .hudGroup { gap: 3px; }
@@ -705,7 +714,7 @@ body.workbenchActive #milestoneToastHost {
   position: fixed;
   top: 52px;
   left: 14px;
-  max-width: min(940px, calc(100vw - 380px));
+  max-width: min(940px, calc(100vw - 402px));
   padding: 7px 10px;
   border-radius: 12px;
   background: rgba(11, 16, 23, 0.88);
@@ -6028,6 +6037,7 @@ body.workbenchActive #milestoneToastHost {
     if (tabName) activeConsoleTab = tabName;
     modal.classList.toggle("hidden", !shouldOpen);
     if (shouldOpen) {
+      closeSaveDrawer(true);
       if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
       const banner = document.getElementById("act2PilotBanner");
       if (banner) banner.classList.add("hidden");

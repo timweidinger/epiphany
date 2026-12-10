@@ -329,6 +329,9 @@
     if (tabName) activeTab = tabName;
     modal.classList.toggle("hidden", !shouldOpen);
     if (shouldOpen) {
+      if (root.__EPIPHANY__ && root.__EPIPHANY__.save && root.__EPIPHANY__.save.closeDrawer) {
+        root.__EPIPHANY__.save.closeDrawer();
+      }
       const factoryModal = document.getElementById("factoryModal");
       if (factoryModal) factoryModal.classList.add("hidden");
       const banner = document.getElementById("act2PilotBanner");
