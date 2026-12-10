@@ -55,6 +55,7 @@
     let scene = null;
     let camera = null;
     let pmremTarget = null;
+    let factoryLookdev = null;
     let factoryComposer = null;
     let factoryBloomPass = null;
     let factoryAcesPass = null;
@@ -195,7 +196,7 @@
     let heatmapBadgePool = [];
     let lastHeatmapHudSync = -1;
 
-    // GPU-Instanced Live Machining & Welding Spark Particle Pool (1 draw call, parabolic gravity & floor bounce!)
+    // GPU-Instanced Strictly Contained CNC Machining Spark Pool (1 draw call, enclosure-clamped parabolic physics!)
     const SPARK_CAPACITY = 360;
     let sparkMesh = null;
     const sparkPx = new Float32Array(SPARK_CAPACITY);
@@ -207,8 +208,15 @@
     const sparkLife = new Float32Array(SPARK_CAPACITY);
     const sparkMaxLife = new Float32Array(SPARK_CAPACITY);
     const sparkFloorY = new Float32Array(SPARK_CAPACITY);
+    const sparkMinX = new Float32Array(SPARK_CAPACITY);
+    const sparkMaxX = new Float32Array(SPARK_CAPACITY);
+    const sparkMinY = new Float32Array(SPARK_CAPACITY);
+    const sparkMaxY = new Float32Array(SPARK_CAPACITY);
+    const sparkMinZ = new Float32Array(SPARK_CAPACITY);
+    const sparkMaxZ = new Float32Array(SPARK_CAPACITY);
     let sparkCursor = 0;
-    let sparkEmitters = []; // { id, x, y, z, kind, floorY }
+    let sparkEmitters = []; // { id, x, y, z, kind, floorY, minX, maxX, minY, maxY, minZ, maxZ }
+    let cncWorkLights = []; // { id, light, baseIntensity }
     const sparkRand = mulberry32(4282);
 
     // Interactive machine 3D entries
@@ -1185,18 +1193,21 @@
           g.fillStyle = grad;
           g.fillRect(0, y, w, sh);
         }
-        // Recessed warm amber-lit dock vision windows across slat row 5
+        // Recessed dark steel framed frosted wired-glass dock vision lites across slat row 5 (never flat white!)
         const winY = 4 * sh + 7;
         const winH = sh - 14;
-        for (let k = 0; k < 4; k++) {
-          const wx = 34 + k * 116;
-          g.fillStyle = "#1c222a";
-          g.fillRect(wx - 4, winY - 4, 96, winH + 8);
+        for (let k = 0; k < 2; k++) {
+          const wx = 124 + k * 168;
+          g.fillStyle = "#181d24";
+          g.fillRect(wx - 6, winY - 5, 108, winH + 10);
           const wg = g.createLinearGradient(wx, winY, wx, winY + winH);
-          wg.addColorStop(0, "#ffd88a");
-          wg.addColorStop(1, "#e88a28");
+          wg.addColorStop(0, "#9aa6b0");
+          wg.addColorStop(0.55, "#7d8994");
+          wg.addColorStop(1, "#5c6670");
           g.fillStyle = wg;
-          g.fillRect(wx, winY, 88, winH);
+          g.fillRect(wx, winY, 96, winH);
+          g.fillStyle = "#222830";
+          g.fillRect(wx + 46, winY, 4, winH);
         }
         // Bottom rubber weather seal + grime
         g.fillStyle = "#181c22";
@@ -1532,33 +1543,141 @@
         }
       }, 1, 1, false);
 
-      // Meridian Auto Finished Shipping Carton Stencil Texture
-      const meridianCartonTex = makeCanvasTex(256, 256, function (g, w, h) {
-        g.fillStyle = "#b58b59";
+      // 4 Visually Distinct Corrugated Kraft Shipping Carton Fallback Textures (zero cloned Meridian Auto stamps!)
+      function makeVariedCartonTex(variantIdx) {
+        const palettes = ["#b58b59", "#9a7449", "#c29c6b", "#a78052"];
+        return makeCanvasTex(256, 256, function (g, w, h) {
+          g.fillStyle = palettes[variantIdx % 4];
+          g.fillRect(0, 0, w, h);
+          // Corrugated fiber grain & subtle corner scuffs
+          for (let y = 0; y < h; y += 4) {
+            g.fillStyle = (y % 8 === 0) ? "rgba(48, 32, 16, 0.08)" : "rgba(255, 240, 210, 0.04)";
+            g.fillRect(0, y, w, 2);
+          }
+          g.strokeStyle = "rgba(52, 34, 18, 0.45)";
+          g.lineWidth = 6;
+          g.strokeRect(4, 4, w - 8, h - 8);
+          if (variantIdx === 0) {
+            g.fillStyle = "rgba(210, 180, 132, 0.72)";
+            g.fillRect(0, 10, w, 22);
+            g.fillStyle = "#14181e";
+            g.fillRect(46, 0, 10, h);
+            g.fillRect(w - 56, 0, 10, h);
+            g.fillStyle = "#eaece8";
+            g.fillRect(118, 56, 92, 102);
+            g.fillStyle = "#151c24";
+            g.fillRect(118, 56, 92, 22);
+            g.fillStyle = "#f2f4f6";
+            g.font = "700 13px monospace";
+            g.fillText("TL-8204", 126, 72);
+            g.fillStyle = "#1a2028";
+            g.font = "700 11px monospace";
+            g.fillText("LOT 41A", 126, 96);
+            for (let bx = 126; bx < 202; bx += 6) g.fillRect(bx, 114, (bx % 12 === 0) ? 3 : 2, 32);
+          } else if (variantIdx === 1) {
+            g.fillStyle = "rgba(196, 164, 118, 0.72)";
+            g.fillRect(0, 8, w, 20);
+            g.fillRect(0, h - 28, w, 20);
+            g.fillRect(w * 0.5 - 12, 28, 24, h - 56);
+            g.fillStyle = "rgba(28, 22, 16, 0.78)";
+            g.font = "900 22px monospace";
+            g.fillText("6061-T6", 26, 86);
+            g.font = "700 15px monospace";
+            g.fillText("24 PCS / BAY 04", 26, 118);
+          } else if (variantIdx === 2) {
+            g.fillStyle = "#14181e";
+            g.fillRect(54, 0, 9, h);
+            g.fillRect(w - 63, 0, 9, h);
+            g.fillStyle = "#ecece8";
+            g.fillRect(72, 48, 86, 68);
+            g.fillStyle = "#161d26";
+            g.font = "700 13px monospace";
+            g.fillText("OEM-DET", 80, 66);
+            for (let bx = 80; bx < 150; bx += 6) g.fillRect(bx, 76, 3, 28);
+            g.fillStyle = "#dbb22a";
+            g.beginPath();
+            g.arc(182, 82, 14, 0, Math.PI * 2);
+            g.fill();
+          } else {
+            g.fillStyle = "rgba(208, 178, 130, 0.70)";
+            g.fillRect(w * 0.5 - 12, 6, 24, h - 12);
+            g.fillStyle = "#e8e6e0";
+            g.fillRect(24, 132, 92, 82);
+            g.fillStyle = "#161d26";
+            g.font = "700 11px monospace";
+            g.fillText("BAY-05", 32, 150);
+            g.fillText("18.4 KG", 32, 166);
+            for (let bx = 32; bx < 108; bx += 6) g.fillRect(bx, 174, (bx % 12 === 0) ? 4 : 2, 28);
+          }
+        }, 1, 1, false);
+      }
+      const meridianCartonTex = makeVariedCartonTex(0);
+      const cartonVariantTexs = [meridianCartonTex, makeVariedCartonTex(1), makeVariedCartonTex(2), makeVariedCartonTex(3)];
+
+      // Prismatic Polycarbonate LED High-Bay Diffuser Lens Texture (kills flat uniform white-box light bar tell!)
+      const ledLensTex = makeCanvasTex(256, 128, function (g, w, h) {
+        g.fillStyle = "#22272f";
         g.fillRect(0, 0, w, h);
-        g.strokeStyle = "rgba(62, 42, 22, 0.45)";
-        g.lineWidth = 6;
-        g.strokeRect(4, 4, w - 8, h - 8);
-        // Packing tape strip across top seam
-        g.fillStyle = "rgba(214, 184, 138, 0.72)";
-        g.fillRect(0, 10, w, 24);
-        // White shipping manifest label
-        g.fillStyle = "#eef2f6";
-        g.fillRect(22, 54, w - 44, 144);
-        g.fillStyle = "#121a24";
-        g.fillRect(22, 54, w - 44, 34);
-        g.fillStyle = "#f7c774";
-        g.font = "900 22px monospace";
-        g.fillText("MERIDIAN AUTO", 34, 78);
-        g.fillStyle = "#161d26";
-        g.font = "700 16px monospace";
-        g.fillText("DETROIT TIER-1 OEM", 34, 114);
-        g.fillText("THERMOLOCK LOT #82", 34, 138);
-        // Crisp barcode stripes
-        for (let bx = 34; bx < w - 38; bx += 7) {
-          g.fillRect(bx, 152, (bx % 14 === 0) ? 4 : 2, 34);
+        const rad = g.createRadialGradient(w * 0.5, h * 0.5, 8, w * 0.5, h * 0.5, w * 0.56);
+        rad.addColorStop(0.0, "#fffdf6");
+        rad.addColorStop(0.58, "#f3ebda");
+        rad.addColorStop(0.88, "#c2b8a6");
+        rad.addColorStop(1.0, "#50565f");
+        g.fillStyle = rad;
+        g.fillRect(8, 8, w - 16, h - 16);
+        // Fine prismatic diffuser micro-ribs & twin internal louver dividers
+        g.fillStyle = "rgba(60, 68, 78, 0.14)";
+        for (let y = 12; y < h - 12; y += 6) {
+          g.fillRect(8, y, w - 16, 2);
         }
+        g.fillStyle = "#2d343e";
+        g.fillRect(Math.floor(w * 0.33), 6, 5, h - 12);
+        g.fillRect(Math.floor(w * 0.67), 6, 5, h - 12);
       }, 1, 1, false);
+
+      // Anisotropic CNC Face-Mill Fly-Cutter Toolpath Normal + Roughness PBR Pair for 6061-T6 Manifolds!
+      const manifoldHCanvas = document.createElement("canvas");
+      manifoldHCanvas.width = 256;
+      manifoldHCanvas.height = 256;
+      const mg = manifoldHCanvas.getContext("2d");
+      mg.fillStyle = "rgb(128,128,128)";
+      mg.fillRect(0, 0, 256, 256);
+      // Concentric overlapping CNC face-mill toolpath swirl arcs + fine linear feed marks
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 4; col++) {
+          const cx = col * 64 + 32;
+          const cy = row * 64 + 32;
+          for (let r = 8; r <= 44; r += 5) {
+            mg.strokeStyle = (r % 10 === 0) ? "rgba(182,182,182,0.42)" : "rgba(76,76,76,0.36)";
+            mg.lineWidth = 1.6;
+            mg.beginPath();
+            mg.arc(cx, cy, r, 0, Math.PI * 2);
+            mg.stroke();
+          }
+        }
+      }
+      for (let y = 0; y < 256; y += 3) {
+        mg.fillStyle = (y % 6 === 0) ? "rgba(164,164,164,0.16)" : "rgba(92,92,92,0.14)";
+        mg.fillRect(0, y, 256, 1);
+      }
+      const manifoldNormalTex = makeNormalTexFromCanvas(manifoldHCanvas, 1.35, 2.0, 2.0);
+      const manifoldRoughTex = makeCanvasTex(256, 256, function (g, w, h) {
+        g.fillStyle = "rgb(48,48,48)";
+        g.fillRect(0, 0, w, h);
+        for (let row = 0; row < 4; row++) {
+          for (let col = 0; col < 4; col++) {
+            const cx = col * 64 + 32;
+            const cy = row * 64 + 32;
+            for (let r = 10; r <= 42; r += 6) {
+              g.strokeStyle = (r % 12 === 0) ? "rgba(72,72,72,0.45)" : "rgba(32,32,32,0.40)";
+              g.lineWidth = 2.0;
+              g.beginPath();
+              g.arc(cx, cy, r, 0, Math.PI * 2);
+              g.stroke();
+            }
+          }
+        }
+      }, 2.0, 2.0, true);
 
       // Supervisor Robotics QC SCADA Console Screen Texture
       const scadaHmiTex = makeCanvasTex(256, 192, function (g, w, h) {
@@ -1708,10 +1827,13 @@
           envMapIntensity: 0.72
         })),
         ledFixture: trackMat(new THREE.MeshStandardMaterial({
-          color: 0xfffdf8,
-          emissive: 0xfff6e8,
-          emissiveIntensity: 3.4,
-          roughness: 0.14
+          map: ledLensTex,
+          emissiveMap: ledLensTex,
+          color: 0xfffaf0,
+          emissive: 0xfff2dc,
+          emissiveIntensity: 2.35,
+          roughness: 0.24,
+          metalness: 0.08
         })),
         dockAmberLamp: trackMat(new THREE.MeshStandardMaterial({
           color: 0xffd596,
@@ -1873,21 +1995,114 @@
         lightRed: trackMat(new THREE.MeshStandardMaterial({ color: 0xe83024, emissive: 0xc81c12, emissiveIntensity: 1.75, roughness: 0.24 })),
         visionCyan: trackMat(new THREE.MeshStandardMaterial({ color: 0x5d6874, roughness: 0.34, metalness: 0.78 })),
         scrapBinRed: trackMat(new THREE.MeshStandardMaterial({ color: 0x6e1410, roughness: 0.40, metalness: 0.36, envMapIntensity: 0.65 })),
-        sparkMat: trackMat(new THREE.MeshBasicMaterial({
-          color: 0xffb844,
+        // Photorealistic Hot Tungsten Additive Spark Streak Shader (Gaussian optical blur + white-hot head -> amber tail!)
+        sparkMat: trackMat(new THREE.ShaderMaterial({
           transparent: true,
-          opacity: 0.98,
+          depthWrite: false,
           blending: THREE.AdditiveBlending,
-          depthWrite: false
+          side: THREE.DoubleSide,
+          vertexShader: [
+            "varying vec2 vUv;",
+            "varying vec3 vColor;",
+            "void main() {",
+            "  vUv = uv;",
+            "  #ifdef USE_INSTANCING_COLOR",
+            "    vColor = instanceColor;",
+            "  #else",
+            "    vColor = vec3(1.0, 0.72, 0.24);",
+            "  #endif",
+            "  vec4 localPos = vec4(position, 1.0);",
+            "  #ifdef USE_INSTANCING",
+            "    localPos = instanceMatrix * localPos;",
+            "  #endif",
+            "  gl_Position = projectionMatrix * modelViewMatrix * localPos;",
+            "}"
+          ].join("\n"),
+          fragmentShader: [
+            "varying vec2 vUv;",
+            "varying vec3 vColor;",
+            "void main() {",
+            "  // Soft Gaussian cross-section profile -> optical blur & zero razor-sharp flat polygon edges",
+            "  float crossDist = (vUv.x - 0.5) * 2.0;",
+            "  float widthMask = exp(-crossDist * crossDist * 5.2);",
+            "  // Tapered velocity streak: smooth ember tail (vUv.y -> 0) to intense incandescent head (vUv.y -> 0.88)",
+            "  float tailFade = pow(smoothstep(0.0, 0.82, vUv.y), 1.45);",
+            "  float headCap = smoothstep(1.0, 0.88, vUv.y);",
+            "  float coreHot = exp(-pow((vUv.y - 0.84) / 0.18, 2.0)) * exp(-crossDist * crossDist * 7.5);",
+            "  float alpha = clamp(widthMask * tailFade * headCap, 0.0, 1.0);",
+            "  if (alpha < 0.015) discard;",
+            "  // HDR white-gold tungsten core fading into warm amber tail so UnrealBloom creates real spark streaks!",
+            "  vec3 hotCore = vec3(3.25, 2.82, 2.02);",
+            "  vec3 emberTail = vColor * vec3(1.95, 1.08, 0.28);",
+            "  vec3 col = mix(emberTail, hotCore, clamp(coreHot * 1.25 + vUv.y * 0.48, 0.0, 1.0));",
+            "  gl_FragColor = vec4(col * alpha, alpha);",
+            "}"
+          ].join("\n")
         })),
-        // 4 Tuned PBR Materials for Gleaming CNC-Machined 6061-T6 Billet Aluminum Manifolds (micro-toolpath normal map!)
-        partStage0: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.30, metalness: 0.88, envMapIntensity: 1.45 })),
-        partStage1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.92, envMapIntensity: 1.65 })),
-        partStage2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.90, envMapIntensity: 1.58 })),
-        partStage3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.90, envMapIntensity: 1.58 })),
-        partStage3Gen1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.90, envMapIntensity: 1.58 })),
-        partStage3Gen2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.20, metalness: 0.92, envMapIntensity: 1.64 })),
-        partStage3Gen3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.90, envMapIntensity: 1.56 })),
+        // 4 Tuned PBR Materials for Gleaming CNC-Machined 6061-T6 Billet Aluminum Manifolds (anisotropic toolpath swirls!)
+        partStage0: trackMat(new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          normalMap: manifoldNormalTex,
+          normalScale: new THREE.Vector2(0.45, 0.45),
+          roughnessMap: manifoldRoughTex,
+          roughness: 0.92,
+          metalness: 0.88,
+          envMapIntensity: 1.50
+        })),
+        partStage1: trackMat(new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          normalMap: manifoldNormalTex,
+          normalScale: new THREE.Vector2(0.72, 0.72),
+          roughnessMap: manifoldRoughTex,
+          roughness: 0.88,
+          metalness: 0.93,
+          envMapIntensity: 1.76
+        })),
+        partStage2: trackMat(new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          normalMap: manifoldNormalTex,
+          normalScale: new THREE.Vector2(0.68, 0.68),
+          roughnessMap: manifoldRoughTex,
+          roughness: 0.86,
+          metalness: 0.93,
+          envMapIntensity: 1.74
+        })),
+        partStage3: trackMat(new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          normalMap: manifoldNormalTex,
+          normalScale: new THREE.Vector2(0.68, 0.68),
+          roughnessMap: manifoldRoughTex,
+          roughness: 0.86,
+          metalness: 0.93,
+          envMapIntensity: 1.74
+        })),
+        partStage3Gen1: trackMat(new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          normalMap: manifoldNormalTex,
+          normalScale: new THREE.Vector2(0.68, 0.68),
+          roughnessMap: manifoldRoughTex,
+          roughness: 0.86,
+          metalness: 0.93,
+          envMapIntensity: 1.74
+        })),
+        partStage3Gen2: trackMat(new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          normalMap: manifoldNormalTex,
+          normalScale: new THREE.Vector2(0.70, 0.70),
+          roughnessMap: manifoldRoughTex,
+          roughness: 0.84,
+          metalness: 0.94,
+          envMapIntensity: 1.80
+        })),
+        partStage3Gen3: trackMat(new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          normalMap: manifoldNormalTex,
+          normalScale: new THREE.Vector2(0.68, 0.68),
+          roughnessMap: manifoldRoughTex,
+          roughness: 0.86,
+          metalness: 0.93,
+          envMapIntensity: 1.75
+        })),
         partStage3Gen3Led: trackMat(new THREE.MeshStandardMaterial({
           color: 0x3b6e56,
           emissive: 0x1a7848,
@@ -1924,7 +2139,14 @@
           roughness: 0.14
         })),
         agvBeaconCore: trackMat(new THREE.MeshBasicMaterial({ color: 0xfff2ba })),
-        meridianBox: trackMat(new THREE.MeshStandardMaterial({ map: meridianCartonTex, roughness: 0.78, metalness: 0.04 })),
+        meridianBox: trackMat(new THREE.MeshStandardMaterial({ map: meridianCartonTex, roughness: 0.82, metalness: 0.03 })),
+        cartonVariants: cartonVariantTexs.map(function (tex, idx) {
+          return trackMat(new THREE.MeshStandardMaterial({
+            map: tex,
+            roughness: idx === 2 ? 0.36 : (0.80 + (idx % 2) * 0.06),
+            metalness: 0.03
+          }));
+        }),
         shrinkWrap: trackMat(new THREE.MeshPhysicalMaterial({
           color: 0xdff2ff,
           transparent: true,
@@ -1976,7 +2198,66 @@
         boltRingCyl: trackGeo(new THREE.CylinderGeometry(0.095, 0.095, 0.035, 14)),
         volCone: trackGeo(new THREE.CylinderGeometry(0.32, 2.35, 5.2, 16, 1, true)),
         dockCone: trackGeo(new THREE.CylinderGeometry(0.26, 2.1, 3.6, 14, 1, true)),
-        sparkGeo: trackGeo(new THREE.BoxGeometry(0.010, 0.010, 0.16)),
+        // Crossed tapered ribbon streak geometry (local Z from -0.5 tail to +0.5 head, UV.y = 0..1!)
+        sparkGeo: (function () {
+          const hw = 0.0085;
+          const hl = 0.055;
+          // 2 orthogonal ribbon quads along Z so streak reads cleanly from every viewing angle!
+          const pos = new Float32Array([
+            // Quad A (XZ plane, horizontal ribbon)
+            -hw * 0.45, 0, -hl,   hw * 0.45, 0, -hl,   hw, 0, hl,
+            -hw * 0.45, 0, -hl,   hw, 0, hl,          -hw, 0, hl,
+            // Quad B (YZ plane, vertical ribbon)
+            0, -hw * 0.45, -hl,   0,  hw * 0.45, -hl,  0,  hw, hl,
+            0, -hw * 0.45, -hl,   0,  hw, hl,          0, -hw, hl
+          ]);
+          const uvs = new Float32Array([
+            0, 0,  1, 0,  1, 1,
+            0, 0,  1, 1,  0, 1,
+            0, 0,  1, 0,  1, 1,
+            0, 0,  1, 1,  0, 1
+          ]);
+          const g = new THREE.BufferGeometry();
+          g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+          g.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+          g.computeVertexNormals();
+          return trackGeo(g);
+        })(),
+
+        // Beveled Die-Cast Aluminum High-Bay LED Fixture with Finned Heatsink, Driver Box, Hanger Struts & Recessed Frame!
+        highBayHousing: buildMergedColoredGeo([
+          // Main beveled extruded aluminum reflector chassis
+          { kind: "box", w: 0.62, h: 0.085, d: 1.92, x: 0, y: 0.04, z: 0, color: 0x262d36 },
+          { kind: "box", w: 0.56, h: 0.045, d: 1.86, x: 0, y: 0.095, z: 0, color: 0x353e4a },
+          // 6 Extruded aluminum top heatsink cooling fins running longitudinally along Z
+          { kind: "box", w: 0.022, h: 0.068, d: 1.72, x: -0.22, y: 0.145, z: 0, color: 0x454f5c },
+          { kind: "box", w: 0.022, h: 0.068, d: 1.72, x: -0.13, y: 0.145, z: 0, color: 0x454f5c },
+          { kind: "box", w: 0.022, h: 0.068, d: 1.72, x: -0.04, y: 0.145, z: 0, color: 0x454f5c },
+          { kind: "box", w: 0.022, h: 0.068, d: 1.72, x:  0.04, y: 0.145, z: 0, color: 0x454f5c },
+          { kind: "box", w: 0.022, h: 0.068, d: 1.72, x:  0.13, y: 0.145, z: 0, color: 0x454f5c },
+          { kind: "box", w: 0.022, h: 0.068, d: 1.72, x:  0.22, y: 0.145, z: 0, color: 0x454f5c },
+          // Central power driver / ballast junction box + steel truss hanger rods
+          { kind: "box", w: 0.24, h: 0.095, d: 0.52, x: 0, y: 0.185, z: 0, color: 0x1b2028 },
+          { kind: "box", w: 0.026, h: 0.36, d: 0.026, x: 0, y: 0.28, z: -0.68, color: 0x58626e },
+          { kind: "box", w: 0.026, h: 0.36, d: 0.026, x: 0, y: 0.28, z:  0.68, color: 0x58626e },
+          // Dark anodized recessed perimeter lens bezel frame + twin cross-mullion louver bars
+          { kind: "box", w: 0.045, h: 0.055, d: 1.94, x: -0.29, y: -0.022, z: 0, color: 0x181d24 },
+          { kind: "box", w: 0.045, h: 0.055, d: 1.94, x:  0.29, y: -0.022, z: 0, color: 0x181d24 },
+          { kind: "box", w: 0.62,  h: 0.055, d: 0.055, x: 0, y: -0.022, z: -0.94, color: 0x181d24 },
+          { kind: "box", w: 0.62,  h: 0.055, d: 0.055, x: 0, y: -0.022, z:  0.94, color: 0x181d24 },
+          { kind: "box", w: 0.54,  h: 0.026, d: 0.026, x: 0, y: -0.036, z: -0.32, color: 0x262d36 },
+          { kind: "box", w: 0.54,  h: 0.026, d: 0.026, x: 0, y: -0.036, z:  0.32, color: 0x262d36 }
+        ], false),
+
+        // Framed Industrial Wall-Pack Dock Bay Lamp Housing (replaces bare white box above dock doors!)
+        dockLampHousing: buildMergedColoredGeo([
+          { kind: "box", w: 0.28, h: 0.14, d: 1.24, x: 0, y: 0.02, z: 0, color: 0x222831 },
+          { kind: "box", w: 0.24, h: 0.04, d: 1.18, x: 0, y: 0.10, z: 0, color: 0x3b4450 },
+          { kind: "box", w: 0.30, h: 0.04, d: 0.045, x: 0, y: -0.045, z: -0.60, color: 0x181d24 },
+          { kind: "box", w: 0.30, h: 0.04, d: 0.045, x: 0, y: -0.045, z:  0.60, color: 0x181d24 },
+          { kind: "box", w: 0.04, h: 0.04, d: 1.24, x: -0.13, y: -0.045, z: 0, color: 0x181d24 },
+          { kind: "box", w: 0.04, h: 0.04, d: 1.24, x:  0.13, y: -0.045, z: 0, color: 0x181d24 }
+        ], false),
 
         // Sculpted Structural Steel I-Beam Column with Bolted Baseplate & Overhead Knee-Brace Gusset (dark DSLR architectural steel!)
         iBeamCol: buildMergedColoredGeo([
@@ -2039,70 +2320,95 @@
           { kind: "box", w: 0.16, h: 0.025, d: 0.07, x: 0.12, y: 0, z: 0.06, ry: 0.65, color: 0xf7c774 }
         ]),
 
-        // 4 Distinct Gleaming Machined 6061-T6 Billet Aluminum Manifold Stages (ultra-lean tris -> 60 FPS at 3,000+ parts!)
+        // 4 Distinct Gleaming Precision CNC-Machined 6061-T6 Billet Aluminum Manifold Stages (smooth 12-sided counterbored ports!)
         partStage0: buildMergedColoredGeo([
-          // Stage 0: Raw saw-cut 6061-T6 aluminum billet block (neutral mill-finish silver, zero pastel blue!)
-          { kind: "box", w: 0.196, h: 0.072, d: 0.136, x: 0, y: 0.036, z: 0, color: 0x9ea5ad },
-          { kind: "box", w: 0.184, h: 0.010, d: 0.124, x: 0, y: 0.077, z: 0, color: 0xb6bcc4 },
-          { kind: "box", w: 0.200, h: 0.008, d: 0.018, x: 0, y: 0.036, z: 0, color: 0x6a7078 }
+          // Stage 0: Raw saw-cut 6061-T6 aluminum billet block (neutral machined silver, zero blue tint!)
+          { kind: "box", w: 0.200, h: 0.068, d: 0.140, x: 0, y: 0.034, z: 0, color: 0xa8aaad },
+          { kind: "box", w: 0.192, h: 0.008, d: 0.132, x: 0, y: 0.072, z: 0, color: 0xbec0c3 },
+          { kind: "box", w: 0.180, h: 0.006, d: 0.120, x: 0, y: 0.078, z: 0, color: 0xcaccd0 },
+          { kind: "box", w: 0.202, h: 0.006, d: 0.012, x: 0, y: 0.036, z: 0, color: 0x727579 }
         ]),
         partStage1: buildMergedColoredGeo([
-          // Stage 1: Bright CNC-milled 6061-T6 aluminum manifold with chamfered flange steps, weight pockets & recessed bores
-          { kind: "box", w: 0.222, h: 0.064, d: 0.148, x: 0, y: 0.032, z: 0, color: 0xbac1c9 },
-          { kind: "box", w: 0.206, h: 0.016, d: 0.134, x: 0, y: 0.072, z: 0, color: 0xc9d0d8 },
-          { kind: "box", w: 0.080, h: 0.016, d: 0.098, x: -0.048, y: 0.088, z: 0, color: 0xd1d7df },
-          { kind: "box", w: 0.080, h: 0.016, d: 0.098, x:  0.048, y: 0.088, z: 0, color: 0xd1d7df },
-          { kind: "box", w: 0.028, h: 0.010, d: 0.118, x: 0, y: 0.083, z: 0, color: 0x8a9199 },
-          // Deep recessed dark circular port cavities along both flanks (6-sided for 60 FPS across 3,000+ instances!)
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x: -0.068, y: 0.034, z: 0, color: 0x16181c },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x:  0.000, y: 0.034, z: 0, color: 0x16181c },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x:  0.068, y: 0.034, z: 0, color: 0x16181c }
+          // Stage 1: Bright CNC-milled 6061-T6 aluminum manifold with chamfered deck steps, milled pockets & 12-sided counterbored ports!
+          { kind: "box", w: 0.228, h: 0.062, d: 0.152, x: 0, y: 0.031, z: 0, color: 0xc6c8cb },
+          // Crisp chamfered upper flange shoulder + milled perimeter rim catching warm overhead specular highlights
+          { kind: "box", w: 0.218, h: 0.010, d: 0.142, x: 0, y: 0.066, z: 0, color: 0xd4d6d9 },
+          { kind: "box", w: 0.204, h: 0.010, d: 0.128, x: 0, y: 0.075, z: 0, color: 0xdfe0e2 },
+          // Sculpted CNC milled weight-reduction boss islands + shadowed machined floor pockets + top circular counterbores
+          { kind: "box", w: 0.072, h: 0.016, d: 0.094, x: -0.056, y: 0.087, z: 0, color: 0xd8dadc },
+          { kind: "box", w: 0.072, h: 0.016, d: 0.094, x:  0.056, y: 0.087, z: 0, color: 0xd8dadc },
+          { kind: "box", w: 0.034, h: 0.008, d: 0.108, x:  0.000, y: 0.082, z: 0, color: 0x5c5f64 },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.006, seg: 12, x: -0.056, y: 0.096, z: 0, color: 0x181a1e },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.006, seg: 12, x:  0.056, y: 0.096, z: 0, color: 0x181a1e },
+          // Smooth 12-sided bright machined counterbore rings + deep shadowed recessed circular fluid ports along both flanks!
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x: -0.070, y: 0.033, z: 0, color: 0xe2e3e5 },
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0xe2e3e5 },
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x:  0.070, y: 0.033, z: 0, color: 0xe2e3e5 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x: -0.070, y: 0.033, z: 0, color: 0x0e1014 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0x0e1014 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x:  0.070, y: 0.033, z: 0, color: 0x0e1014 }
         ]),
         partStage2: buildMergedColoredGeo([
-          // Stage 2: Washed & deburred gleaming 6061 aluminum manifold with dark steel seal plate + 22mm brass hex fittings!
-          { kind: "box", w: 0.222, h: 0.064, d: 0.148, x: 0, y: 0.032, z: 0, color: 0xb6bdc5 },
-          { kind: "box", w: 0.204, h: 0.016, d: 0.132, x: 0, y: 0.072, z: 0, color: 0xc5ccd4 },
-          { kind: "box", w: 0.172, h: 0.010, d: 0.096, x: 0, y: 0.085, z: 0, color: 0x3c4148 },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x: -0.064, y: 0.034, z: 0, color: 0x16181c },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x:  0.000, y: 0.034, z: 0, color: 0x16181c },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x:  0.064, y: 0.034, z: 0, color: 0x16181c },
-          // Realistic 22mm industrial turned brass hex sensor plugs (NOT oversized hockey pucks!)
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.018, seg: 6, x: -0.044, y: 0.096, z: 0, color: 0xb88c34 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.018, seg: 6, x:  0.044, y: 0.096, z: 0, color: 0xb88c34 }
+          // Stage 2: Washed & deburred gleaming 6061 aluminum manifold with dark steel seal plate + 12-sided counterbored ports & brass fittings!
+          { kind: "box", w: 0.228, h: 0.062, d: 0.152, x: 0, y: 0.031, z: 0, color: 0xc5c7ca },
+          { kind: "box", w: 0.216, h: 0.010, d: 0.140, x: 0, y: 0.066, z: 0, color: 0xd4d6d8 },
+          { kind: "box", w: 0.200, h: 0.010, d: 0.124, x: 0, y: 0.075, z: 0, color: 0xdedfe1 },
+          { kind: "box", w: 0.172, h: 0.009, d: 0.094, x: 0, y: 0.084, z: 0, color: 0x3b3f44 },
+          // Smooth 12-sided counterbore collars + deep shadowed circular fluid bores
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x: -0.068, y: 0.033, z: 0, color: 0xe0e1e3 },
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0xe0e1e3 },
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x:  0.068, y: 0.033, z: 0, color: 0xe0e1e3 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x: -0.068, y: 0.033, z: 0, color: 0x0d0f13 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0x0d0f13 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x:  0.068, y: 0.033, z: 0, color: 0x0d0f13 },
+          // Compact machined brass & stainless pressure sensor fittings
+          { kind: "cyl", rt: 0.012, rb: 0.014, h: 0.018, seg: 12, x: -0.048, y: 0.095, z: 0, color: 0xc2963c },
+          { kind: "cyl", rt: 0.012, rb: 0.014, h: 0.018, seg: 12, x:  0.048, y: 0.095, z: 0, color: 0xc2963c }
         ]),
-        // Visual R&D Product Evolution Stage 3 Geometries (Realistic Machined Billet Aluminum Gen 1 -> Gen 2 -> Gen 3!)
+        // Visual R&D Product Evolution Stage 3 Geometries (Precision CNC 6061 Billet Aluminum Gen 1 -> Gen 2 -> Gen 3!)
         partStage3Gen1: buildMergedColoredGeo([
-          { kind: "box", w: 0.222, h: 0.064, d: 0.148, x: 0, y: 0.032, z: 0, color: 0xbac1c9 },
-          { kind: "box", w: 0.196, h: 0.018, d: 0.128, x: 0, y: 0.073, z: 0, color: 0xc8cfd7 },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x: -0.064, y: 0.034, z: 0, color: 0x16181c },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.154, seg: 6, rx: Math.PI / 2, x:  0.064, y: 0.034, z: 0, color: 0x16181c },
-          { kind: "cyl", rt: 0.022, rb: 0.024, h: 0.022, seg: 6, x: 0, y: 0.092, z: 0, color: 0x3b4046 },
-          { kind: "cyl", rt: 0.014, rb: 0.014, h: 0.020, seg: 6, x: 0, y: 0.106, z: 0, color: 0xc29438 }
+          { kind: "box", w: 0.228, h: 0.062, d: 0.152, x: 0, y: 0.031, z: 0, color: 0xc6c8cb },
+          { kind: "box", w: 0.214, h: 0.010, d: 0.138, x: 0, y: 0.066, z: 0, color: 0xd6d8da },
+          { kind: "box", w: 0.194, h: 0.010, d: 0.122, x: 0, y: 0.075, z: 0, color: 0xe0e1e3 },
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x: -0.066, y: 0.033, z: 0, color: 0xe2e3e5 },
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.156, seg: 12, rx: Math.PI / 2, x:  0.066, y: 0.033, z: 0, color: 0xe2e3e5 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x: -0.066, y: 0.033, z: 0, color: 0x0d0f13 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.160, seg: 12, rx: Math.PI / 2, x:  0.066, y: 0.033, z: 0, color: 0x0d0f13 },
+          { kind: "cyl", rt: 0.022, rb: 0.024, h: 0.020, seg: 12, x: 0, y: 0.090, z: 0, color: 0x3b3f44 },
+          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x: 0, y: 0.104, z: 0, color: 0xc6983c }
         ]),
         partStage3Gen2: buildMergedColoredGeo([
-          { kind: "box", w: 0.226, h: 0.064, d: 0.150, x: 0, y: 0.032, z: 0, color: 0xb8bfc7 },
-          { kind: "box", w: 0.204, h: 0.018, d: 0.132, x: 0, y: 0.073, z: 0, color: 0xc7ced6 },
-          { kind: "box", w: 0.168, h: 0.014, d: 0.094, x: 0, y: 0.088, z: 0, color: 0x363b42 },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.156, seg: 6, rx: Math.PI / 2, x: -0.064, y: 0.034, z: 0, color: 0x16181c },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.156, seg: 6, rx: Math.PI / 2, x:  0.000, y: 0.034, z: 0, color: 0x16181c },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.156, seg: 6, rx: Math.PI / 2, x:  0.064, y: 0.034, z: 0, color: 0x16181c },
-          { kind: "cyl", rt: 0.014, rb: 0.014, h: 0.020, seg: 6, x: -0.046, y: 0.102, z: 0, color: 0xc49636 },
-          { kind: "cyl", rt: 0.014, rb: 0.014, h: 0.020, seg: 6, x:  0.046, y: 0.102, z: 0, color: 0xc49636 }
+          { kind: "box", w: 0.230, h: 0.062, d: 0.154, x: 0, y: 0.031, z: 0, color: 0xc5c7ca },
+          { kind: "box", w: 0.216, h: 0.010, d: 0.140, x: 0, y: 0.066, z: 0, color: 0xd5d7d9 },
+          { kind: "box", w: 0.198, h: 0.010, d: 0.124, x: 0, y: 0.075, z: 0, color: 0xdfe0e2 },
+          { kind: "box", w: 0.168, h: 0.012, d: 0.092, x: 0, y: 0.086, z: 0, color: 0x383c41 },
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.158, seg: 12, rx: Math.PI / 2, x: -0.068, y: 0.033, z: 0, color: 0xe2e3e5 },
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.158, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0xe2e3e5 },
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.158, seg: 12, rx: Math.PI / 2, x:  0.068, y: 0.033, z: 0, color: 0xe2e3e5 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.162, seg: 12, rx: Math.PI / 2, x: -0.068, y: 0.033, z: 0, color: 0x0d0f13 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.162, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0x0d0f13 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.162, seg: 12, rx: Math.PI / 2, x:  0.068, y: 0.033, z: 0, color: 0x0d0f13 },
+          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x: -0.048, y: 0.099, z: 0, color: 0xc69838 },
+          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x:  0.048, y: 0.099, z: 0, color: 0xc69838 }
         ]),
-        // Gen 3: EV Smart Manifold - Machined 6061 billet aluminum + dark titanium-anodized manifold rail + slim copper busbar!
+        // Gen 3: EV Smart Manifold - Precision CNC 6061 billet + titanium sensor bridge + copper busbar + 12-sided counterbores!
         partStage3Gen3: buildMergedColoredGeo([
-          { kind: "box", w: 0.228, h: 0.062, d: 0.152, x: 0, y: 0.031, z: 0, color: 0xb7bec6 },
-          { kind: "box", w: 0.208, h: 0.018, d: 0.136, x: 0, y: 0.071, z: 0, color: 0xc8cfd7 },
-          // Restrained hard-anodized titanium sensor bridge & precision cooling ribs
-          { kind: "box", w: 0.184, h: 0.018, d: 0.098, x: 0, y: 0.088, z: 0, color: 0x3b4047 },
-          // Recessed dark hydraulic bores along both Z flanks (6-sided -> ultra-fast 60 FPS instancing!)
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.158, seg: 6, rx: Math.PI / 2, x: -0.068, y: 0.033, z: 0, color: 0x14171b },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.158, seg: 6, rx: Math.PI / 2, x:  0.000, y: 0.033, z: 0, color: 0x14171b },
-          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.158, seg: 6, rx: Math.PI / 2, x:  0.068, y: 0.033, z: 0, color: 0x14171b },
-          // Slim burnished copper HV thermal busbar + realistic compact 22mm hex sensor nuts
-          { kind: "box", w: 0.168, h: 0.012, d: 0.022, x: 0, y: 0.102, z: -0.030, color: 0xb65d28 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.018, seg: 6, x: -0.056, y: 0.104, z: 0.022, color: 0xc29238 },
-          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.018, seg: 6, x:  0.056, y: 0.104, z: 0.022, color: 0xc29238 }
+          { kind: "box", w: 0.232, h: 0.060, d: 0.154, x: 0, y: 0.030, z: 0, color: 0xc4c6c9 },
+          { kind: "box", w: 0.218, h: 0.010, d: 0.142, x: 0, y: 0.065, z: 0, color: 0xd4d6d8 },
+          { kind: "box", w: 0.200, h: 0.010, d: 0.126, x: 0, y: 0.074, z: 0, color: 0xdedfe1 },
+          // Hard-anodized titanium sensor bridge
+          { kind: "box", w: 0.184, h: 0.015, d: 0.096, x: 0, y: 0.086, z: 0, color: 0x3b3f44 },
+          // Smooth 12-sided counterbored circular hydraulic ports along both Z flanks
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.158, seg: 12, rx: Math.PI / 2, x: -0.070, y: 0.032, z: 0, color: 0xe0e1e3 },
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.158, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.032, z: 0, color: 0xe0e1e3 },
+          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.158, seg: 12, rx: Math.PI / 2, x:  0.070, y: 0.032, z: 0, color: 0xe0e1e3 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.162, seg: 12, rx: Math.PI / 2, x: -0.070, y: 0.032, z: 0, color: 0x0d0f13 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.162, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.032, z: 0, color: 0x0d0f13 },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.162, seg: 12, rx: Math.PI / 2, x:  0.070, y: 0.032, z: 0, color: 0x0d0f13 },
+          // Slim burnished copper HV thermal busbar + machined 12-sided brass/stainless sensor fittings
+          { kind: "box", w: 0.168, h: 0.011, d: 0.022, x: 0, y: 0.099, z: -0.030, color: 0xb8622a },
+          { kind: "cyl", rt: 0.012, rb: 0.013, h: 0.017, seg: 12, x: -0.056, y: 0.101, z: 0.022, color: 0xc4963c },
+          { kind: "cyl", rt: 0.012, rb: 0.013, h: 0.017, seg: 12, x:  0.056, y: 0.101, z: 0.022, color: 0xc4963c }
         ]),
         // Realistic tiny 8mm diagnostic status diode on Gen 3 EV Smart Manifold (zero neon cube!)
         partStage3Gen3Led: buildMergedColoredGeo([
@@ -2249,7 +2555,8 @@
 
       // 2. Safety-Yellow Pedestrian & AGV Plant Aisles (aligned with real open interior aisles!)
       const aisleW = W + 1.2;
-      const openAisles = FSIM.findOpenAisleRows(factoryState).filter(function (az) {
+      const allAisleRows = FSIM.findOpenAisleRows(factoryState);
+      const openAisles = allAisleRows.filter(function (az) {
         return az > 1.0 && az < H - 1.0;
       });
       const paintedAisles = [];
@@ -2421,14 +2728,17 @@
         dockConduit.position.set(W + 1.92, 3.1, dz - 1.82);
         envGroup.add(dockConduit);
 
-        // High-bay dock light fixture above each truck bay
+        // Framed industrial wall-pack dock bay light fixture above each truck bay (zero flat floating white box!)
+        const dockLampHousing = new THREE.Mesh(GEO.dockLampHousing, MAT.truss);
+        dockLampHousing.position.set(W + 1.56, 4.18, dz);
+        envGroup.add(dockLampHousing);
         const dockLamp = new THREE.Mesh(GEO.unitBox, MAT.ledFixture);
-        dockLamp.scale.set(0.24, 0.12, 1.15);
-        dockLamp.position.set(W + 1.56, 4.18, dz);
+        dockLamp.scale.set(0.22, 0.03, 1.12);
+        dockLamp.position.set(W + 1.56, 4.135, dz);
         envGroup.add(dockLamp);
 
-        // Scuffed Safety-Yellow Steel Pipe Bollards guarding dock lane dividers (deduped cleanly between adjacent docks!)
-        const candBollards = [dz - 1.85, dz + 1.85];
+        // Scuffed Safety-Yellow Steel Pipe Bollards guarding dock lane dividers (deduped & guaranteed clear of AGV lanes!)
+        const candBollards = [dz - 1.82, dz + 1.82];
         for (let bi = 0; bi < candBollards.length; bi++) {
           const bz = candBollards[bi];
           let tooClose = false;
@@ -2440,36 +2750,64 @@
           }
           if (tooClose) continue;
           placedBollardZs.push(bz);
-          const bol = placeEnvProp("prop_bollard", W - 0.85, 0, bz, 0, envGroup, 0.44, 0.44, true);
+          // Check AGV aisle proximity: if near any active AGV aisle, tuck bollard cleanly at dock bumper guard line (x = W + 1.38, >= 0.45m east of AGV lane!)
+          let nearAgvAisle = false;
+          for (let ai = 0; ai < allAisleRows.length; ai++) {
+            if (Math.abs(allAisleRows[ai] - bz) < 0.96) {
+              nearAgvAisle = true;
+              break;
+            }
+          }
+          const bxPos = nearAgvAisle ? (W + 1.38) : (W - 0.88);
+          const bol = placeEnvProp("prop_bollard", bxPos, 0, bz, 0, envGroup, 0.44, 0.44, true);
           if (!bol) {
             const fb = new THREE.Mesh(GEO.beaconCyl, MAT.hazard);
             fb.scale.set(1.75, 9.0, 1.75);
-            fb.position.set(W + 1.32, 0.54, bz);
+            fb.position.set(W + 1.38, 0.54, bz);
             fb.castShadow = true;
             envGroup.add(fb);
           }
         }
       }
 
-      // 6b. Hyper-Detailed Shop-Floor Staging Props & Shipping Bay Realism (ZERO collision with aisles, levelers, or machines!)
-      // East Shipping Bay staging cluster cleanly in the bay divider between dock levelers (matches ref_factory_docks_and_props_v2!)
-      const eastMidZ = dockPositions.length >= 2 ? (dockPositions[0] + dockPositions[1]) * 0.5 : H * 0.5;
-      placeEnvProp("prop_tool_cabinet", W + 1.15, 0, Math.max(0.8, dockPositions[0] - 2.45), -Math.PI * 0.5, envGroup, 1.25, 1.95, false);
-      placeEnvProp("prop_mesh_cage", W + 1.15, 0, eastMidZ - 0.42, -Math.PI * 0.5, envGroup, 1.35, 1.15, false);
-      placeEnvProp("prop_pallet_stack", W - 0.05, 0, eastMidZ + 0.15, -Math.PI * 0.5 + 0.04, envGroup, 1.42, 1.24, false);
-      placeEnvProp("prop_pallet_jack", W + 0.65, 0, Math.min(H - 0.8, dockPositions[dockPositions.length - 1] + 2.45), Math.PI * 0.82, envGroup, 1.45, 0.85, false);
+      // 6b. Hyper-Detailed Shop-Floor Staging Props & Shipping Bay Realism (AUDITED >= 0.40m clearance from AGVs, levelers & each other!)
+      const minAisleZ = allAisleRows.length > 0 ? Math.min.apply(null, allAisleRows) : 1.85;
+      if (H >= 18 && dockPositions.length >= 3) {
+        // Stage 4/5 Mega-Line: AGV Loop 1 stays <= z=9.16 and Loop 2 stays >= z=18.16 -> middle bay (z=13.8..16.2) is 100% AGV-free!
+        const bayGapZ = (dockPositions[1] + dockPositions[2]) * 0.5;
+        placeEnvProp("prop_tool_cabinet", W + 1.48, 0, Math.max(1.2, dockPositions[0] - 2.65), -Math.PI * 0.5, envGroup, 1.25, 1.95, false);
+        placeEnvProp("prop_mesh_cage", W + 1.34, 0, bayGapZ - 0.72, -Math.PI * 0.5, envGroup, 1.35, 1.15, false);
+        placeEnvProp("prop_pallet_stack", W - 0.05, 0, bayGapZ - 0.25, -Math.PI * 0.5 + 0.04, envGroup, 1.42, 1.24, false);
+        placeEnvProp("prop_pallet_jack", W + 1.12, 0, bayGapZ + 1.12, Math.PI * 0.88, envGroup, 1.45, 0.85, false);
+      } else {
+        // Starter / Mid-Stage Shop: AGVs use xEast=W+0.12 across z=[1.85..10.65] -> stage cleanly in North-East & South-East shipping bays!
+        // North-East bay (>= 1.40m north of zNorth AGV aisle, >= 0.45m between every prop!)
+        placeEnvProp("prop_tool_cabinet", W - 2.45, 0, -1.32, 0.0, envGroup, 1.95, 0.95, false);
+        placeEnvProp("prop_pallet_stack", W - 0.15, 0, -0.92, 0.04, envGroup, 1.38, 1.18, false);
+        placeEnvProp("prop_mesh_cage", W + 1.34, 0, -0.52, -Math.PI * 0.5, envGroup, 1.35, 1.15, false);
+        // South-East bay (>= 0.85m south of zSouth AGV aisle, >= 0.48m gap between pallet stack, mesh cage & pallet jack!)
+        placeEnvProp("prop_mesh_cage", W + 1.34, 0, H + 0.45, -Math.PI * 0.5, envGroup, 1.35, 1.15, false);
+        placeEnvProp("prop_pallet_stack", W - 0.15, 0, H + 0.82, 0.03, envGroup, 1.38, 1.18, false);
+        placeEnvProp("prop_pallet_jack", W - 2.25, 0, H + 0.86, 0.12, envGroup, 1.45, 0.85, false);
+      }
 
-      // Additional North/South outer bay staging & perimeter realism (safely outside machine grid z = -1.35 & z = H + 1.35!)
-      placeEnvProp("prop_pallet_stack", W * 0.22, 0, -1.35, 0.05, envGroup, 1.38, 1.18, false);
-      placeEnvProp("prop_mesh_cage", W * 0.34, 0, -1.38, 0.0, envGroup, 1.30, 1.10, false);
-      placeEnvProp("prop_tool_cabinet", W * 0.48, 0, -1.42, 0.0, envGroup, 1.95, 0.95, false);
-      placeEnvProp("prop_pallet_stack", W * 0.76, 0, H + 1.32, Math.PI - 0.06, envGroup, 1.38, 1.18, false);
-      placeEnvProp("prop_mesh_cage", W * 0.62, 0, H + 1.34, Math.PI, envGroup, 1.30, 1.10, false);
-      placeEnvProp("prop_pallet_jack", W * 0.85, 0, H + 1.28, -2.55, envGroup, 1.45, 0.85, false);
+      // Additional North/South outer bay staging & perimeter realism (dynamically respects North AGV aisle zTop!)
+      if (minAisleZ >= 0.45) {
+        placeEnvProp("prop_pallet_stack", W * 0.22, 0, -1.28, 0.05, envGroup, 1.38, 1.18, false);
+        placeEnvProp("prop_mesh_cage", W * 0.36, 0, -1.32, 0.0, envGroup, 1.30, 1.10, false);
+        placeEnvProp("prop_tool_cabinet", W * 0.52, 0, -1.38, 0.0, envGroup, 1.95, 0.95, false);
+      } else {
+        // Slim wall-hugging tool cabinet along North wall (>= 0.30m north of Mega-Line zTop = -0.68 AGV lane!)
+        placeEnvProp("prop_tool_cabinet", W * 0.46, 0, -1.62, 0.0, envGroup, 1.95, 0.75, false);
+      }
+      // South perimeter staging (always >= 1.15m south of AGV zSouth/zBot & >= 2.2m clear of South-East bay props!)
+      placeEnvProp("prop_pallet_stack", W * 0.24, 0, H + 1.24, Math.PI - 0.05, envGroup, 1.38, 1.18, false);
+      placeEnvProp("prop_mesh_cage", W * 0.42, 0, H + 1.26, Math.PI, envGroup, 1.30, 1.10, false);
+      placeEnvProp("prop_pallet_jack", W * 0.58, 0, H + 1.24, -2.85, envGroup, 1.45, 0.85, false);
 
-      // West raw-material receiving bay staging (clear of AGV xWest corridor!)
-      placeEnvProp("prop_pallet_stack", -1.32, 0, H * 0.24, Math.PI * 0.5, envGroup, 1.35, 1.18, false);
-      placeEnvProp("prop_mesh_cage", -1.34, 0, H * 0.76, Math.PI * 0.5, envGroup, 1.30, 1.10, false);
+      // West raw-material receiving bay staging (>= 0.50m west of AGV xWest corridor!)
+      placeEnvProp("prop_pallet_stack", -1.38, 0, H * 0.28, Math.PI * 0.5, envGroup, 1.35, 1.18, false);
+      placeEnvProp("prop_mesh_cage", -1.38, 0, H * 0.72, Math.PI * 0.5, envGroup, 1.30, 1.10, false);
 
       // Wall-mounted NEMA-12 Electrical Switchgear Cabinets with vertical EMT conduit drops along North & South walls
       for (let sx = 3.5; sx < W - 1.5; sx += 9.0) {
@@ -2477,10 +2815,11 @@
         placeEnvProp("prop_switchgear", sx + 4.0, 0, H + 1.82, Math.PI, envGroup);
       }
 
-      // Yellow Steel-Post Wire-Mesh Perimeter Safety Fencing along North & South robotic staging bays
-      for (let fx = 8.8; fx <= Math.min(W - 4.0, 26.0); fx += 8.0) {
-        placeEnvProp("prop_safety_fence", fx, 0, -1.18, 0, envGroup, 1.85, 0.35, false);
-        placeEnvProp("prop_safety_fence", fx + 2.0, 0, H + 1.18, Math.PI, envGroup, 1.85, 0.35, false);
+      // Yellow Steel-Post Wire-Mesh Perimeter Safety Fencing along North & South robotic staging bays (AGV-clear!)
+      const northFenceZ = minAisleZ >= 0.45 ? -1.18 : -1.70;
+      for (let fx = 8.8; fx <= Math.min(W - 5.0, 26.0); fx += 8.0) {
+        placeEnvProp("prop_safety_fence", fx, 0, northFenceZ, 0, envGroup, 1.85, 0.35, false);
+        placeEnvProp("prop_safety_fence", fx + 2.0, 0, H + 1.72, Math.PI, envGroup, 1.85, 0.35, false);
       }
 
       // Dramatic High-Bay Overhead Light Pools & Warm Sodium Loading-Dock PointLights (physical inverse-square falloff!)
@@ -2589,18 +2928,17 @@
           roofGroup.add(crossPipe);
         }
 
-        // Hanging High-Bay LED Industrial Light Fixtures
+        // Beveled Die-Cast Aluminum High-Bay LED Fixtures with Finned Heatsinks, Hangers & Recessed Prismatic Lens!
         const fixtureRows = H >= 18 ? 3 : 2;
         for (let r = 0; r < fixtureRows; r++) {
           const fz = ((r + 0.5) / fixtureRows) * H;
-          const housing = new THREE.Mesh(GEO.unitBox, MAT.steelDark);
-          housing.scale.set(0.58, 0.14, 1.85);
-          housing.position.set(x, wallH - 0.68, fz);
+          const housing = new THREE.Mesh(GEO.highBayHousing, MAT.truss);
+          housing.position.set(x, wallH - 0.74, fz);
           roofGroup.add(housing);
 
           const led = new THREE.Mesh(GEO.unitBox, MAT.ledFixture);
-          led.scale.set(0.44, 0.05, 1.68);
-          led.position.set(x, wallH - 0.76, fz);
+          led.scale.set(0.52, 0.024, 1.80);
+          led.position.set(x, wallH - 0.768, fz);
           roofGroup.add(led);
 
           ledFixtureCoords.push([x, wallH - 0.78, fz]);
@@ -3165,31 +3503,38 @@
       scene.add(sparkMesh);
     }
 
-    function spawnSparkBurst(x, y, z, count, speedScale, floorY) {
-      const fY = typeof floorY === "number" ? floorY : 0.02;
+    function spawnSparkBurst(em, count, speedScale) {
+      const fY = typeof em.floorY === "number" ? em.floorY : 0.88;
       for (let k = 0; k < count; k++) {
         const i = sparkCursor;
         sparkCursor = (sparkCursor + 1) % SPARK_CAPACITY;
         const ang = sparkRand() * Math.PI * 2;
-        const elev = (0.35 + sparkRand() * 1.45) * speedScale;
-        const horiz = (0.65 + sparkRand() * 1.85) * speedScale;
-        sparkPx[i] = x + (sparkRand() - 0.5) * 0.07;
-        sparkPy[i] = y + (sparkRand() - 0.5) * 0.05;
-        sparkPz[i] = z + (sparkRand() - 0.5) * 0.07;
+        // Compact realistic CNC cutting spray kept strictly inside the polycarbonate work enclosure
+        const elev = (0.14 + sparkRand() * 0.68) * speedScale;
+        const horiz = (0.24 + sparkRand() * 0.72) * speedScale;
+        sparkPx[i] = Math.max(em.minX + 0.02, Math.min(em.maxX - 0.02, em.x + (sparkRand() - 0.5) * 0.04));
+        sparkPy[i] = Math.max(em.minY + 0.02, Math.min(em.maxY - 0.02, em.y + (sparkRand() - 0.5) * 0.03));
+        sparkPz[i] = Math.max(em.minZ + 0.02, Math.min(em.maxZ - 0.02, em.z + (sparkRand() - 0.5) * 0.04));
         sparkVx[i] = Math.cos(ang) * horiz;
         sparkVy[i] = elev;
         sparkVz[i] = Math.sin(ang) * horiz;
-        const ml = 0.34 + sparkRand() * 0.36;
+        const ml = 0.14 + sparkRand() * 0.17;
         sparkMaxLife[i] = ml;
         sparkLife[i] = ml;
         sparkFloorY[i] = fY;
+        sparkMinX[i] = em.minX;
+        sparkMaxX[i] = em.maxX;
+        sparkMinY[i] = em.minY;
+        sparkMaxY[i] = em.maxY;
+        sparkMinZ[i] = em.minZ;
+        sparkMaxZ[i] = em.maxZ;
       }
     }
 
     function updateSparks(dt) {
       if (!sparkMesh) return;
 
-      // Emit parabolic sparks ONLY during actual CNC cutting plunge OR 6-axis robot contact dwell!
+      // Emit strictly enclosed tungsten sparks ONLY inside active CNC cutting chambers (zero stray robot sparks!)
       const eLen = sparkEmitters.length;
       if (eLen > 0) {
         const stride = eLen > 12 ? 2 : 1;
@@ -3198,16 +3543,24 @@
           const m = factoryState.machines[em.id];
           if (!m || m.status !== "running") continue;
           if (em.kind === "cnc") {
-            if (m.cncCutting !== false && sparkRand() < dt * 32) {
-              spawnSparkBurst(em.x, em.y, em.z, 3, 1.15, em.floorY);
-            }
-          } else if (em.kind === "robot") {
-            if (m.robotContactDwell || m.torqueFlash > 0.35) {
-              if (sparkRand() < dt * 36) {
-                spawnSparkBurst(em.x, em.y, em.z, 3, 1.20, 0.02);
-              }
+            if (m.cncCutting !== false && sparkRand() < dt * 42) {
+              spawnSparkBurst(em, 4, 0.96);
             }
           }
+        }
+      }
+
+      // Subtle transient warm incandescent spark bounce inside active CNC enclosure windows!
+      for (let w = 0; w < cncWorkLights.length; w++) {
+        const wl = cncWorkLights[w];
+        const m = factoryState.machines[wl.id];
+        if (m && m.status === "running" && m.cncCutting !== false) {
+          const pulse = 0.85 + sparkRand() * 0.65;
+          wl.light.intensity = wl.baseIntensity * (1.12 + pulse * 0.42);
+          wl.light.color.setRGB(1.0, 0.84 + pulse * 0.06, 0.60 + pulse * 0.08);
+        } else {
+          wl.light.intensity = wl.baseIntensity * 0.82;
+          wl.light.color.setRGB(1.0, 0.94, 0.84);
         }
       }
 
@@ -3230,21 +3583,52 @@
           continue;
         }
 
-        // True parabolic gravity & floor bounce physics (g = 9.81 m/s^2, e = 0.36, friction = 0.72)
+        // Parabolic gravity + strict 3D CNC work-chamber enclosure containment (NEVER escapes glass door!)
         sparkVy[i] -= 9.81 * dt;
-        sparkPx[i] += sparkVx[i] * dt;
-        sparkPy[i] += sparkVy[i] * dt;
-        sparkPz[i] += sparkVz[i] * dt;
+        let px = sparkPx[i] + sparkVx[i] * dt;
+        let py = sparkPy[i] + sparkVy[i] * dt;
+        let pz = sparkPz[i] + sparkVz[i] * dt;
 
-        const fY = sparkFloorY[i] || 0.02;
-        if (sparkPy[i] <= fY) {
-          sparkPy[i] = fY;
+        const minX = sparkMinX[i];
+        const maxX = sparkMaxX[i];
+        const minY = Math.max(sparkFloorY[i] || 0.88, sparkMinY[i]);
+        const maxY = sparkMaxY[i];
+        const minZ = sparkMinZ[i];
+        const maxZ = sparkMaxZ[i];
+
+        if (py <= minY) {
+          py = minY;
           sparkVy[i] = Math.abs(sparkVy[i]) * 0.36;
           sparkVx[i] *= 0.72;
           sparkVz[i] *= 0.72;
+        } else if (py >= maxY) {
+          py = maxY;
+          sparkVy[i] = -Math.abs(sparkVy[i]) * 0.30;
+        }
+        if (px < minX) {
+          px = minX;
+          sparkVx[i] = Math.abs(sparkVx[i]) * 0.35;
+          sparkLife[i] *= 0.65;
+        } else if (px > maxX) {
+          px = maxX;
+          sparkVx[i] = -Math.abs(sparkVx[i]) * 0.35;
+          sparkLife[i] *= 0.65;
+        }
+        if (pz < minZ) {
+          pz = minZ;
+          sparkVz[i] = Math.abs(sparkVz[i]) * 0.35;
+          sparkLife[i] *= 0.65;
+        } else if (pz > maxZ) {
+          pz = maxZ;
+          sparkVz[i] = -Math.abs(sparkVz[i]) * 0.35;
+          sparkLife[i] *= 0.65;
         }
 
-        // Orient spark streak along velocity vector (zero object allocations!)
+        sparkPx[i] = px;
+        sparkPy[i] = py;
+        sparkPz[i] = pz;
+
+        // Orient tapered tungsten streak along velocity vector & clamp length inside chamber margin!
         const vx = sparkVx[i];
         const vy = sparkVy[i];
         const vz = sparkVz[i];
@@ -3265,23 +3649,24 @@
         const yz = zx * xy - zy * xx;
 
         const t = nextLife / sparkMaxLife[i];
-        const streakLen = Math.max(0.35, Math.min(2.4, spd * 0.62)) * (0.40 + 0.60 * t);
-        const thick = 0.62 + 0.52 * t;
+        // Compact velocity-stretched hairline tungsten streak (<= 0.088m total length -> strictly behind polycarbonate glass!)
+        const streakLen = Math.max(0.45, Math.min(1.60, spd * 0.65)) * (0.45 + 0.55 * t);
+        const thick = 0.72 + 0.60 * t;
 
         mArr[o]      = xx * thick;     mArr[o + 1]  = xy * thick;     mArr[o + 2]  = xz * thick;     mArr[o + 3]  = 0;
         mArr[o + 4]  = yx * thick;     mArr[o + 5]  = yy * thick;     mArr[o + 6]  = yz * thick;     mArr[o + 7]  = 0;
         mArr[o + 8]  = zx * streakLen; mArr[o + 9]  = zy * streakLen; mArr[o + 10] = zz * streakLen; mArr[o + 11] = 0;
-        mArr[o + 12] = sparkPx[i];
-        mArr[o + 13] = sparkPy[i];
-        mArr[o + 14] = sparkPz[i];
+        mArr[o + 12] = px;
+        mArr[o + 13] = py;
+        mArr[o + 14] = pz;
         mArr[o + 15] = 1;
 
-        // Incandescent white-gold core -> molten orange -> deep ember fade
+        // Incandescent white-gold core -> molten amber-orange -> deep cooling ember fade
         if (cArr) {
           const co = i * 3;
           cArr[co]     = 1.0;
-          cArr[co + 1] = 0.26 + t * 0.66;
-          cArr[co + 2] = t > 0.68 ? (t - 0.68) * 1.25 : 0.02;
+          cArr[co + 1] = 0.32 + t * 0.62;
+          cArr[co + 2] = t > 0.55 ? (t - 0.55) * 1.45 : 0.04;
         }
       }
 
@@ -4209,6 +4594,7 @@
       machineVisuals.clear();
       machineHitTargets.length = 0;
       sparkEmitters = [];
+      cncWorkLights = [];
       blenderMachineCount = 0;
       usedBlenderMachines = !!getFactoryMachinesGlb();
 
@@ -4225,33 +4611,46 @@
           machineVisuals.set(m.id, vis);
           machineHitTargets.push(vis.hitBox);
 
-          // Register live machining & welding spark emitters + warm internal CNC workzone pools!
+          // Register strictly enclosed CNC interior machining spark emitters + warm transient workzone lights!
+          // NOTE: 6-axis pneumatic torque assembly robots do NOT emit stray floating arc-welding sparks!
           if (m.type === "cnc_mill" || m.type === "swiss_lathe") {
-            const dx = -FSIM.DZ[m.dir] * 0.14;
-            const dz = FSIM.DX[m.dir] * 0.14;
+            const cxM = m.x + 0.5;
+            const czM = m.z + 0.5;
+            const cR = DIR_COS[m.dir];
+            const sR = DIR_SIN[m.dir];
+            const isCnc = m.type === "cnc_mill";
+            // Exact interior work-chamber local bounds strictly BEHIND the polycarbonate safety glass door
+            const lx0 = isCnc ? -0.26 : -0.25;
+            const lx1 = isCnc ?  0.26 :  0.25;
+            const lz0 = isCnc ? -0.01 :  0.00;
+            const lz1 = isCnc ?  0.33 :  0.28; // Glass door sits at +0.445 (CNC) / +0.375 (Swiss) -> >= 9cm safety margin!
+            const wxA = cxM + lx0 * cR + lz0 * sR;
+            const wxB = cxM + lx1 * cR + lz1 * sR;
+            const wzA = czM - lx0 * sR + lz0 * cR;
+            const wzB = czM - lx1 * sR + lz1 * cR;
+            const tipLx = isCnc ? 0.0 : -0.04;
+            const tipLz = isCnc ? 0.18 : 0.16;
             sparkEmitters.push({
               id: m.id,
-              x: m.x + 0.5 + dx,
-              y: m.type === "cnc_mill" ? 1.14 : 1.18,
-              z: m.z + 0.5 + dz,
+              x: cxM + tipLx * cR + tipLz * sR,
+              y: isCnc ? 1.13 : 1.22,
+              z: czM - tipLx * sR + tipLz * cR,
               kind: "cnc",
-              floorY: 0.86
+              floorY: isCnc ? 0.88 : 0.90,
+              minX: Math.min(wxA, wxB),
+              maxX: Math.max(wxA, wxB),
+              minY: isCnc ? 0.88 : 0.90,
+              maxY: isCnc ? 1.70 : 1.48,
+              minZ: Math.min(wzA, wzB),
+              maxZ: Math.max(wzA, wzB)
             });
-            if (cncWorkLightsAdded < 3) {
-              const workPt = new THREE.PointLight(0xffeed2, 8.8, 4.4, 2.0);
-              workPt.position.set(m.x + 0.5 + dx * 2.1, 1.38, m.z + 0.5 + dz * 2.1);
+            if (cncWorkLightsAdded < 4) {
+              const workPt = new THREE.PointLight(0xffeed2, 7.6, 3.8, 2.0);
+              workPt.position.set(cxM + tipLx * cR + tipLz * sR, 1.38, czM - tipLx * sR + tipLz * cR);
               machineGroup.add(workPt);
+              cncWorkLights.push({ id: m.id, light: workPt, baseIntensity: 7.6 });
               cncWorkLightsAdded++;
             }
-          } else if (m.type === "assembly_cell" && m.tier >= 2) {
-            sparkEmitters.push({
-              id: m.id,
-              x: m.x + 0.5,
-              y: 1.00,
-              z: m.z + 0.5 + FSIM.DX[m.dir] * 0.14,
-              kind: "robot",
-              floorY: 0.02
-            });
           }
         }
       }
@@ -4559,14 +4958,18 @@
       pBase.castShadow = true;
       palletCargo.add(pBase);
 
+      let cIdx = 0;
       for (let cy = 0; cy < 2; cy++) {
         for (let cx = -1; cx <= 1; cx += 2) {
           for (let cz = -1; cz <= 1; cz += 2) {
-            const carton = new THREE.Mesh(GEO.unitBox, MAT.meridianBox);
+            const cMat = (MAT.cartonVariants && MAT.cartonVariants[cIdx % MAT.cartonVariants.length]) || MAT.meridianBox;
+            const carton = new THREE.Mesh(GEO.unitBox, cMat);
             carton.scale.set(0.36, 0.25, 0.28);
             carton.position.set(0.04 + cx * 0.19, 0.24 + cy * 0.26, cz * 0.15);
+            carton.rotation.y = ((cIdx % 3) - 1) * 0.03;
             carton.castShadow = true;
             palletCargo.add(carton);
+            cIdx++;
           }
         }
       }
@@ -5783,6 +6186,13 @@
       }
       const changed = nextMode !== viewMode;
       viewMode = nextMode;
+      if (factoryLookdev) {
+        if (viewMode === "blueprint") {
+          factoryLookdev.setFocusImmediate(Math.max(8.0, bpDist), 2.65);
+        } else {
+          factoryLookdev.setFocusImmediate(6.2, 1.38);
+        }
+      }
       if (blueprintGroup) blueprintGroup.visible = viewMode === "blueprint";
       if (roofGroup) roofGroup.visible = viewMode === "fp";
       if (convInstArrows) convInstArrows.visible = viewMode === "blueprint";
@@ -5875,6 +6285,7 @@
       updateAndonBoard(tel);
       updateHudTelemetry(tel);
       onSimStateDelta({ cashDelta: 0 });
+      if (factoryLookdev) factoryLookdev.setFocusImmediate(5.8, 1.35);
       playSfx("sfx_metal_fit");
     }
 
@@ -5895,6 +6306,7 @@
       updateAndonBoard(tel);
       updateHudTelemetry(tel);
       onSimStateDelta({ cashDelta: 0 });
+      if (factoryLookdev) factoryLookdev.setFocusImmediate(7.4, 1.40);
       playSfx("sfx_order_chime");
     }
 
@@ -6253,9 +6665,11 @@
         if (!mounted || !camera) return;
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();
-        const pr = Math.min(window.devicePixelRatio || 1, 2);
+        const pr = Math.min(window.devicePixelRatio || 1, 1.5);
         renderer.setPixelRatio(pr);
-        if (factoryComposer) {
+        if (factoryLookdev) {
+          factoryLookdev.setSize(window.innerWidth, window.innerHeight);
+        } else if (factoryComposer) {
           factoryComposer.setPixelRatio(pr);
           factoryComposer.setSize(window.innerWidth, window.innerHeight);
           if (factoryBloomPass) {
@@ -6265,53 +6679,35 @@
       });
     }
 
-    // ===================== Zero-Leak 4x MSAA HDR ACES Filmic + Selective Bloom + Vignette =====================
-    const FactoryAcesShader = {
-      uniforms: {
-        tDiffuse: { value: null },
-        uExposure: { value: 1.02 }
-      },
-      vertexShader: [
-        "varying vec2 vUv;",
-        "void main() {",
-        "  vUv = uv;",
-        "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
-        "}"
-      ].join("\n"),
-      fragmentShader: [
-        "uniform sampler2D tDiffuse;",
-        "uniform float uExposure;",
-        "varying vec2 vUv;",
-        "vec3 acesFilm(vec3 x) {",
-        "  const float a = 2.51;",
-        "  const float b = 0.03;",
-        "  const float c = 2.43;",
-        "  const float d = 0.59;",
-        "  const float e = 0.14;",
-        "  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);",
-        "}",
-        "void main() {",
-        "  vec3 col = texture2D(tDiffuse, vUv).rgb * uExposure;",
-        "  col = acesFilm(col);",
-        "  // Rich chiaroscuro film shadow depth & subtle optical camera vignette",
-        "  col = clamp(mix(col, col * col * (3.0 - 2.0 * col), 0.18), 0.0, 1.0);",
-        "  vec2 vc = (vUv - 0.5) * vec2(1.18, 1.0);",
-        "  float vig = 1.0 - smoothstep(0.42, 1.12, dot(vc, vc) * 1.45) * 0.22;",
-        "  col *= vig;",
-        "  col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));",
-        "  gl_FragColor = vec4(col, 1.0);",
-        "}"
-      ].join("\n")
-    };
-
+    // ===================== Unified 35mm DSLR Optics, SSAO, Bokeh DoF & Filmic Lookdev =====================
     function initFactoryPostProcessing() {
       disposeFactoryPostProcessing();
+      const LOOKDEV = root.EPIPHANY_LOOKDEV || null;
+      const pr = Math.min(window.devicePixelRatio || 1, 1.5);
+      renderer.setPixelRatio(pr);
+      if (LOOKDEV && LOOKDEV.createCameraOpticsPipeline) {
+        factoryLookdev = LOOKDEV.createCameraOpticsPipeline({
+          THREE: THREE,
+          renderer: renderer,
+          scene: scene,
+          camera: camera,
+          width: window.innerWidth,
+          height: window.innerHeight,
+          pixelRatio: pr,
+          preset: "factory"
+        });
+        if (factoryLookdev) {
+          factoryComposer = factoryLookdev.composer;
+          factoryBloomPass = factoryLookdev.bloomPass;
+          factoryAcesPass = factoryLookdev.gradePass;
+          msaaSamplesActive = factoryLookdev.msaaSamples || 0;
+          return;
+        }
+      }
       if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.UnrealBloomPass || !THREE.ShaderPass) return;
       const isWebGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
       const hasFloatRt = isWebGL2 && !!(renderer.extensions && renderer.extensions.get("EXT_color_buffer_float"));
       const rtType = hasFloatRt ? THREE.HalfFloatType : THREE.UnsignedByteType;
-      const pr = Math.min(window.devicePixelRatio || 1, 2);
-      renderer.setPixelRatio(pr);
       const rtW = Math.max(1, Math.floor(window.innerWidth * pr));
       const rtH = Math.max(1, Math.floor(window.innerHeight * pr));
       const rtParams = {
@@ -6322,7 +6718,6 @@
         encoding: THREE.LinearEncoding,
         samples: 4
       };
-      // Three.js r128 requires WebGLMultisampleRenderTarget for real WebGL2 hardware 4x MSAA!
       let target;
       if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
         target = new THREE.WebGLMultisampleRenderTarget(rtW, rtH, rtParams);
@@ -6335,30 +6730,25 @@
       factoryComposer = new THREE.EffectComposer(renderer, target);
       factoryComposer.setPixelRatio(pr);
       factoryComposer.setSize(window.innerWidth, window.innerHeight);
-
-      const renderPass = new THREE.RenderPass(scene, camera);
-      factoryComposer.addPass(renderPass);
-
+      factoryComposer.addPass(new THREE.RenderPass(scene, camera));
       factoryBloomPass = new THREE.UnrealBloomPass(
         new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
-        0.18, // subtle selective HDR bloom ONLY on high-bay LEDs, CNC worklights, sparks & intense specular glints
+        0.16,
         0.35,
-        1.35
+        1.38
       );
       factoryComposer.addPass(factoryBloomPass);
-
-      factoryAcesPass = new THREE.ShaderPass(FactoryAcesShader);
-      factoryAcesPass.renderToScreen = true;
-      factoryComposer.addPass(factoryAcesPass);
-
-      // Keep renderer linear so FactoryAcesPass performs the sole ACESFilmic + Linear->sRGB transform!
-      renderer.toneMapping = THREE.NoToneMapping;
-      renderer.outputEncoding = THREE.LinearEncoding;
     }
 
     function disposeFactoryPostProcessing() {
-      // Note: Three.js r128 FullScreenQuad shares one module-level triangle geometry with the host composer.
-      // Dispose ONLY renderTargets and shader materials here so we guarantee exact +0/+0 leaks AND preserve host composer!
+      if (factoryLookdev) {
+        factoryLookdev.dispose();
+        factoryLookdev = null;
+        factoryComposer = null;
+        factoryBloomPass = null;
+        factoryAcesPass = null;
+        return;
+      }
       if (factoryBloomPass) {
         if (factoryBloomPass.dispose) factoryBloomPass.dispose();
         if (factoryBloomPass.basic && factoryBloomPass.basic.dispose) factoryBloomPass.basic.dispose();
@@ -6421,16 +6811,27 @@
 
       const dirKey = new THREE.DirectionalLight(0xfff2de, 1.85);
       dirKey.position.set(16, 20, 14);
-      dirKey.castShadow = true;
-      dirKey.shadow.mapSize.set(2048, 2048);
-      dirKey.shadow.camera.near = 2;
-      dirKey.shadow.camera.far = 54;
-      dirKey.shadow.camera.left = -16;
-      dirKey.shadow.camera.right = 16;
-      dirKey.shadow.camera.top = 14;
-      dirKey.shadow.camera.bottom = -14;
-      dirKey.shadow.bias = -0.00035;
-      dirKey.shadow.normalBias = 0.025;
+      if (root.EPIPHANY_LOOKDEV && root.EPIPHANY_LOOKDEV.applyCleanShadowBias) {
+        root.EPIPHANY_LOOKDEV.applyCleanShadowBias(dirKey, 2048, {
+          near: 2,
+          far: 54,
+          left: -16,
+          right: 16,
+          top: 14,
+          bottom: -14
+        });
+      } else {
+        dirKey.castShadow = true;
+        dirKey.shadow.mapSize.set(2048, 2048);
+        dirKey.shadow.camera.near = 2;
+        dirKey.shadow.camera.far = 54;
+        dirKey.shadow.camera.left = -16;
+        dirKey.shadow.camera.right = 16;
+        dirKey.shadow.camera.top = 14;
+        dirKey.shadow.camera.bottom = -14;
+        dirKey.shadow.bias = -0.00035;
+        dirKey.shadow.normalBias = 0.024;
+      }
       dirKeyLight = dirKey;
       scene.add(dirKey);
       scene.add(dirKey.target);
@@ -6517,10 +6918,10 @@
       }
       bindInputEvents();
 
-      // Seed an initial crisp parabolic spark burst so machining looks immediately alive on frame 1
+      // Seed an initial enclosed CNC cutting spark burst so active machining is immediately alive inside the glass!
       for (let e = 0; e < Math.min(sparkEmitters.length, 6); e++) {
         const em = sparkEmitters[e];
-        spawnSparkBurst(em.x, em.y, em.z, 6, 1.18, em.floorY);
+        spawnSparkBurst(em, 5, 0.90);
       }
       updateSparks(0.016);
 
@@ -6608,6 +7009,7 @@
       dockConeInst = null;
       sparkMesh = null;
       sparkEmitters = [];
+      cncWorkLights = [];
       heatmapTileInst = null;
       heatmapRingInst = null;
       stampGhostInst = null;
@@ -6745,7 +7147,12 @@
       }
 
       updateHeatmapVisuals(elapsed);
-      if (factoryComposer) {
+      if (factoryLookdev) {
+        if (viewMode === "blueprint") {
+          factoryLookdev.setFocus(Math.max(8.0, bpDist), 2.65);
+        }
+        factoryLookdev.render(dt, elapsed);
+      } else if (factoryComposer) {
         factoryComposer.render();
       } else {
         renderer.render(scene, camera);
@@ -6760,6 +7167,7 @@
       onCrewGlbReady: onCrewGlbReady,
       onFactoryMachinesGlbReady: onFactoryMachinesGlbReady,
       getRenderPipelineStatus: function () {
+        const ld = factoryLookdev ? factoryLookdev.getStatus() : null;
         return {
           blenderMachinesLoaded: !!getFactoryMachinesGlb(),
           usedBlenderMachines: usedBlenderMachines,
@@ -6767,7 +7175,11 @@
           blenderAgvCount: blenderAgvCount,
           spinningRollerCount: convRollerCount,
           bloomActive: !!(factoryComposer && factoryBloomPass),
-          msaaSamples: msaaSamplesActive,
+          msaaSamples: ld ? ld.msaaSamples : msaaSamplesActive,
+          ssaoEnabled: ld ? ld.ssaoEnabled : false,
+          dofEnabled: ld ? ld.dofEnabled : false,
+          focusDistance: ld ? ld.focusDistance : 0,
+          preset: ld ? ld.preset : "factory",
           photoPlatesLoaded: photoPlatesLoaded,
           floorNormalMap: !!(MAT && MAT.floor && MAT.floor.normalMap),
           wallNormalMap: !!(MAT && MAT.wall && MAT.wall.normalMap)
@@ -6800,6 +7212,7 @@
       },
       setCameraPose: function (pos, look) {
         if (!mounted) return;
+        const focusDist = Math.hypot(look[0] - pos[0], look[1] - pos[1], look[2] - pos[2]);
         if (viewMode === "fp") {
           fpPos.set(pos[0], pos[1], pos[2]);
           const dx = look[0] - pos[0];
@@ -6810,6 +7223,9 @@
           camera.position.set(pos[0], pos[1], pos[2]);
           curLook.set(look[0], look[1], look[2]);
           camera.lookAt(curLook);
+          if (factoryLookdev) {
+            factoryLookdev.setFocusImmediate(Math.max(1.8, Math.min(16.0, focusDist)), 1.32);
+          }
         } else {
           bpTarget.set(look[0], look[1], look[2]);
           const dx = pos[0] - look[0];
@@ -6821,6 +7237,9 @@
           camera.position.set(pos[0], pos[1], pos[2]);
           curLook.copy(bpTarget);
           camera.lookAt(curLook);
+          if (factoryLookdev) {
+            factoryLookdev.setFocusImmediate(Math.max(8.0, bpDist), 2.65);
+          }
         }
       },
       selectMachineAt: function (x, z) {
