@@ -664,6 +664,53 @@
   }
  ],
  "nightCars": 14,
+ "arrival": {
+  "car": "plant_lot_parked_35",
+  "path": [
+   [
+    130.0,
+    51.9
+   ],
+   [
+    50.0,
+    51.9
+   ],
+   [
+    41.5,
+    50.0
+   ],
+   [
+    40.0,
+    46.0
+   ],
+   [
+    40.0,
+    33.85
+   ],
+   [
+    36.0,
+    29.85
+   ],
+   [
+    14.064,
+    29.85
+   ],
+   [
+    9.764,
+    28.05
+   ],
+   [
+    8.564,
+    26.25
+   ],
+   [
+    8.564,
+    23.45
+   ]
+  ],
+  "delaySec": 8.0,
+  "note": "night only: drives in with headlights, parks, lights off; parked normally in the morning set"
+ },
  "carsGlb": "assets/plant_cars.glb",
  "carClasses": {
   "compact": {
@@ -1395,6 +1442,7 @@
     ],
     "yawDeg": 0.99,
     "sets": [
+     "night",
      "morning"
     ]
    },
