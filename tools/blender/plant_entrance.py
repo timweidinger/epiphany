@@ -1352,13 +1352,32 @@ def build_services_and_wear(m, root):
 
     def jackets(bm):
         x = COR[1]
+        n = 18
         for (z, L) in ((-11.92, 0.72), (-12.73, 0.66)):
-            # A hung jacket: pulled to a point at the hook, shoulders sloping out, the body and sleeves hanging flat.
+            # A hung jacket lofted through cross-sections: pulled in to the hook at the collar, shoulders sloping out,
+            # a body that bellies away from the wall and flares a little at the hem; sleeves hang in from the shoulders.
             top = 1.68
-            gw.bm_box(bm, (x - 0.06, top - 0.1, z), (0.06, 0.16, 0.2), bevel=0.012, segs=1, uv_scale=1.0)          # collar and yoke
-            gw.bm_box(bm, (x - 0.055, top - 0.14 - L / 2, z), (0.07, L, 0.4), bevel=0.012, segs=1, uv_scale=1.0)   # body
+            prof = [(0.0, 0.05, 0.02), (0.05, 0.16, 0.04), (0.13, 0.42, 0.07), (0.22, 0.44, 0.085), (0.22 + L * 0.45, 0.43, 0.09),
+                    (0.14 + L, 0.47, 0.08), (0.16 + L, 0.48, 0.07)]
+            rings = []
+            for (d, w, dep) in prof:
+                ring = []
+                for k in range(n):
+                    a = 2 * math.pi * k / n
+                    zz = z + math.cos(a) * w / 2
+                    xx = x - 0.012 - dep * (1.0 + math.sin(a)) / 2 * (1.0 - 0.25 * math.cos(a) ** 2)
+                    ring.append(bm.verts.new(gw.g2b(xx, top - d, zz)))
+                rings.append(ring)
+            for r0, r1 in zip(rings[:-1], rings[1:]):
+                for k in range(n):
+                    bm.faces.new((r0[k], r0[(k + 1) % n], r1[(k + 1) % n], r1[k]))
+            bm.faces.new(list(reversed(rings[-1])))
             for sgn in (-1, 1):
-                gw.bm_box(bm, (x - 0.085, top - 0.2 - L * 0.42, z + sgn * 0.17), (0.05, L * 0.78, 0.1), bevel=0.012, segs=1, uv_scale=1.0)
+                sz = z + sgn * 0.2
+                gw.bm_tube(bm, [(x - 0.06, top - 0.15, sz), (x - 0.075, top - 0.3, z + sgn * 0.225), (x - 0.09, top - 0.15 - L * 0.55, z + sgn * 0.19),
+                                (x - 0.095, top - 0.12 - L * 0.78, z + sgn * 0.15)], 0.045, segs=10)
+                gw.bm_cyl(bm, (x - 0.095, top - 0.12 - L * 0.78, z + sgn * 0.15), (x - 0.097, top - 0.17 - L * 0.78, z + sgn * 0.145), 0.038,
+                          segs=10)
 
     jk = pc.bm_obj("plant_int_jackets", jackets, [m["paint"]], parent=root, smooth_angle=40)
     pc.tint(jk, np.array([pc.hexc("#6b4f2e"), pc.hexc("#2e3a4a")])[(np.arange(len(jk.data.vertices)) * 2 // max(len(jk.data.vertices), 1))])
