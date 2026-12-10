@@ -38,6 +38,18 @@
   // SIM.ASSEMBLY_KINEMATICS; this adds the verb.
   // interference: depth (m) over which a press fit has to be pushed home.
   // symmetric: the part goes in either end first.
+  // Hand foley profiles for SPATIAL_AUDIO.playFoley (n = noise bursts, t = tones), in audio_spatial.js's profile format.
+  const HAND_FOLEY = {
+    pickup: { n: [[0.03, 0.02, "bp", 1900, 1400, 1.4, 1, 0, 0.003]], t: [["t", 1320, 1260, 0.05, 0.022, 0, 0.002]] },
+    setdown: { n: [[0.025, 0.04, "bp", 900, 600, 1.2, 1, 0, 0.002]], t: [["s", 240, 150, 0.05, 0.05, 0, 0.002], ["t", 1650, 1600, 0.045, 0.02, 0, 0.001]] },
+    contact: { n: [[0.012, 0.03, "bp", 2400, 0, 2.2, 0, 0, 0.001]], t: [["t", 1750, 1690, 0.03, 0.03, 0, 0.001]] },
+    tick: { n: [[0.009, 0.018, "hp", 3800, 0, 1.2, 0, 0, 0.001]] },
+    creak: { n: [[0.06, 0.03, "bp", 620, 540, 4.5, 1, 0, 0.01]], t: [["t", 310, 290, 0.07, 0.016, 0, 0.01]] },
+    bind: { n: [[0.09, 0.05, "bp", 1400, 900, 6.0, 0, 0, 0.004]], t: [["t", 880, 640, 0.09, 0.04, 0, 0.004]] },
+    blocked: { t: [["s", 420, 260, 0.06, 0.05, 0, 0.002], ["t", 1200, 1100, 0.035, 0.025, 0, 0.001]] },
+    clamp: { n: [[0.02, 0.05, "bp", 1200, 0, 1.6, 0, 0, 0.001]], t: [["s", 180, 90, 0.09, 0.07, 0, 0.002], ["t", 1450, 1380, 0.06, 0.03, 0, 0.001]] }
+  };
+
   const THERMOLOCK_VERBS = {
     1: { verb: "place" },
     2: { verb: "press", interference: 0.012 },
@@ -785,6 +797,7 @@
   return {
     TUNING: TUNING,
     THERMOLOCK_VERBS: THERMOLOCK_VERBS,
+    HAND_FOLEY: HAND_FOLEY,
     TRAY_FLIPPED: TRAY_FLIPPED,
     createEngageState: createEngageState,
     stepEngaged: stepEngaged,

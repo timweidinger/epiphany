@@ -1,4 +1,4 @@
-/* Epiphany Act 2: Walkable First-Person 6:30 AM Home Depot Parking Lot 3D Scene */
+/* Epiphany Act 2: Walkable First-Person 6:30 AM Home Supply Depot Parking Lot 3D Scene */
 (function (root, factory) {
   const api = factory(root);
   if (typeof module === "object" && module.exports) {
@@ -1148,7 +1148,7 @@
       return rt;
     }
 
-    // ===================== Build 6:30 AM Home Depot Parking Lot World =====================
+    // ===================== Build 6:30 AM Home Supply Depot Parking Lot World =====================
     function buildEnvironment() {
       const env = new THREE.Group();
       env.name = "depot_lot_env";
@@ -2409,7 +2409,7 @@
               }
               holder.add(inst);
 
-              // Preserve iconic Home Depot contractor lumber stack on the overhead steel lumber rack + neatly nested bed bunk
+              // Preserve iconic Home Supply Depot contractor lumber stack on the overhead steel lumber rack + neatly nested bed bunk
               // while keeping the sculpted wrap-around 3D tail-lights, tailgate handle, chrome step bumper & hitch 100% visible!
               if (hasLumberLoad) {
                 const rackBoardGeo = trackGeo(new THREE.BoxGeometry(0.135, 0.064, 3.08));
@@ -3000,19 +3000,61 @@
       scene.add(candidateGroup);
     }
 
+    // Place the wage badges so they never overlap each other, the top bar or the notification stack.
+    let lastBadgeSig = "";
+    function layoutBadges(vw, vh) {
+      const toastHost = document.getElementById("milestoneToastHost");
+      const toastCount = toastHost ? toastHost.childElementCount : 0;
+      let sig = vw + "x" + vh + "t" + toastCount + ":";
+      for (let i = 0; i < candidateActors.length; i++) {
+        const w = activeCandidateId ? null : candidateActors[i]._badgeWant;
+        sig += w ? w.x + "," + w.y + ";" : "-;";
+      }
+      if (sig === lastBadgeSig) return;
+      lastBadgeSig = sig;
+      const live = [];
+      for (let i = 0; i < candidateActors.length; i++) {
+        const a = candidateActors[i];
+        if (!a.badgeEl) continue;
+        if (a._badgeWant && !activeCandidateId) {
+          a.badgeEl.style.display = "inline-flex";
+          live.push(a);
+        } else {
+          a.badgeEl.style.display = "none";
+        }
+      }
+      const toastBottom = toastCount ? toastHost.getBoundingClientRect().bottom : 0;
+      const placed = root.EPI_HUD.declutterLabels(live.map(function (a) {
+        return { x: a._badgeWant.x, y: a._badgeWant.y, w: a.badgeEl.offsetWidth, h: a.badgeEl.offsetHeight };
+      }), { left: 8, top: Math.max(60, toastBottom + 6), right: vw - 8, bottom: hudRoot.querySelector(".epiR-bottom").getBoundingClientRect().bottom - 44 });
+      for (let i = 0; i < live.length; i++) {
+        const el = live[i].badgeEl;
+        if (!placed[i].visible) { el.style.display = "none"; continue; }
+        el.style.left = placed[i].left + "px";
+        el.style.top = placed[i].top + "px";
+      }
+    }
+
     function updateBadgeElement(el, cand) {
       if (!el || !cand) return;
       el.classList.toggle("hired", cand.status === "hired");
       el.classList.toggle("walked", cand.status === "walked");
       el.classList.toggle("countered", cand.status === "countered");
-      const rateStr = cand.status === "hired"
-        ? "HIRED"
-        : cand.status === "walked"
-          ? "WALKED"
-          : "$" + (cand.counterRate || cand.askRate) + "/hr";
-      el.innerHTML =
-        '<span class="dlBadgeName">' + esc(cand.name) + '</span>' +
-        '<span class="dlBadgeRate">' + esc(rateStr) + '</span>';
+      const rate = "$" + (cand.counterRate || cand.askRate);
+      el.textContent = cand.status === "hired" ? "Hired" : cand.status === "walked" ? "Walked" : rate;
+      el.setAttribute("aria-label", cand.name + ", asks " + rate + " per hour");
+      el.setAttribute("data-tip-title", cand.name);
+      el.setAttribute("data-tip-badge", cand.status === "hired" ? "Hired" : cand.status === "walked" ? "Walked off" : cand.status === "countered" ? "Countered" : "");
+      el.setAttribute("data-tip-icon", "crew");
+      el.setAttribute("data-tip-body", cand.archetype || "");
+      el.setAttribute("data-tip-rows", [
+        "Asks=" + rate + "/hr",
+        "Speed=" + cand.unitsPerHour + " units/hr",
+        "Quality=" + cand.qualityPct + "%",
+        "Reliability=" + cand.reliabilityPct + "%"
+      ].join("|"));
+      el.setAttribute("data-tip-keys", "E=Make an offer");
+      lastBadgeSig = "";
     }
 
     // ===================== HUD & In-Lot Live Wage Negotiation Card =====================
@@ -3021,15 +3063,10 @@
       styleEl.id = "depotLotStyles";
       styleEl.textContent = [
         "#depotLotHud { position: fixed; inset: 0; z-index: 28; pointer-events: none; font-family: var(--font-ui, 'Inter', system-ui, sans-serif); color: #eef2f6; }",
-        "#dlTopBar {",
-        "  position: fixed; top: 10px; left: 12px; right: 12px; z-index: 32; pointer-events: auto;",
-        "  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;",
-        "}",
-        ".dlBarGroup { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }",
         ".dlPill {",
         "  display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px;",
         "  background: rgba(12, 17, 24, 0.88); border: 1px solid rgba(230, 162, 60, 0.42);",
-        "  font: 700 11px/1.1 var(--font-mono, monospace); color: #eef2f6; backdrop-filter: blur(8px);",
+        "  font: 700 11px/1.1 var(--font-mono, monospace); color: #eef2f6;",
         "}",
         ".dlPill .amber { color: #f7c774; } .dlPill .green { color: #38c98a; }",
         ".dlBtn {",
@@ -3040,41 +3077,24 @@
         ".dlBtn:hover { border-color: #e6a23c; background: rgba(34, 44, 56, 0.95); }",
         ".dlBtn.primary { background: linear-gradient(180deg, #e6a23c, #c47e1d); color: #11151b; border-color: #f7c774; font-weight: 700; }",
         ".dlBtn.emerald { background: linear-gradient(180deg, #32b87c, #218c5d); color: #0b1611; border-color: #63e2aa; font-weight: 700; }",
-        ".dlBtn.ptPill { border-color: rgba(94, 198, 255, 0.44); color: #cdeaff; }",
-        ".dlBtn.ptPill.active { background: linear-gradient(180deg, #2788b8, #1a5d82); border-color: #84dbff; color: #f4fbff; font-weight: 700; }",
         "#dlBadgeLayer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 29; }",
         ".dlBadge {",
-        "  position: absolute; transform: translate(-50%, -100%); pointer-events: auto; cursor: pointer;",
-        "  display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 999px;",
-        "  background: rgba(11, 16, 23, 0.84); border: 1px solid rgba(230, 162, 60, 0.55);",
-        "  color: #eef2f6; box-shadow: 0 6px 18px rgba(0,0,0,0.45); backdrop-filter: blur(6px);",
-        "  font: 600 11px/1.1 var(--font-ui, sans-serif); white-space: nowrap; transition: transform 0.12s ease, border-color 0.12s ease;",
+        "  position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; height: 22px; padding: 0 8px;",
+        "  border-radius: 999px; background: rgba(11, 16, 23, 0.84); border: 1px solid rgba(230, 162, 60, 0.55); color: #f7c774;",
+        "  box-shadow: 0 6px 18px rgba(0,0,0,0.45); font: 700 11px/1 var(--font-mono, monospace); white-space: nowrap;",
         "}",
         ".dlBadge:hover { border-color: #f7c774; background: rgba(24, 32, 44, 0.95); }",
-        ".dlBadgeName { font-weight: 700; color: #f3f6fa; }",
-        ".dlBadgeRate { font: 700 10px/1 var(--font-mono, monospace); color: #f7c774; }",
-        ".dlBadge.hired { border-color: rgba(56, 201, 138, 0.72); } .dlBadge.hired .dlBadgeRate { color: #38c98a; }",
-        ".dlBadge.walked { opacity: 0.45; border-color: rgba(224, 90, 79, 0.55); } .dlBadge.walked .dlBadgeRate { color: #f28b82; }",
+        ".dlBadge.hired { border-color: rgba(56, 201, 138, 0.72); color: #38c98a; }",
+        ".dlBadge.walked { opacity: 0.45; border-color: rgba(224, 90, 79, 0.55); color: #f28b82; }",
         "#dlCrosshair {",
         "  position: fixed; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px;",
         "  border-radius: 50%; border: 2px solid rgba(247, 199, 116, 0.72); pointer-events: none; z-index: 30;",
         "  transition: transform 0.12s ease, border-color 0.12s ease;",
         "}",
         "#dlCrosshair.hot { transform: scale(1.45); border-color: #38c98a; }",
-        "#dlPrompt {",
-        "  position: fixed; left: 50%; bottom: 54px; transform: translateX(-50%); z-index: 31;",
-        "  padding: 7px 14px; border-radius: 999px; background: rgba(11, 16, 23, 0.90);",
-        "  border: 1px solid rgba(230, 162, 60, 0.55); font: 600 12px/1.2 var(--font-ui, sans-serif); color: #f7e6c4;",
-        "}",
         "#dlPrompt.hidden, #dlNegCard.hidden, #dlCrosshair.hidden { display: none !important; }",
-        "#dlHintBar {",
-        "  position: fixed; left: 14px; bottom: 12px; z-index: 30; padding: 6px 11px; border-radius: 9px;",
-        "  background: rgba(11, 16, 23, 0.78); border: 1px solid rgba(186, 204, 224, 0.18);",
-        "  font: 600 11px/1.1 var(--font-mono, monospace); color: #b7c4d3;",
-        "}",
         "#dlNegCard {",
-        "  position: fixed; right: 18px; top: 64px; bottom: 20px; width: min(390px, calc(100vw - 28px));",
-        "  z-index: 35; pointer-events: auto; display: flex; flex-direction: column; gap: 10px;",
+        "  display: flex; flex-direction: column; gap: 10px;",
         "  padding: 15px 16px; border-radius: 14px; background: rgba(12, 18, 25, 0.94);",
         "  border: 1px solid rgba(230, 162, 60, 0.54); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.74);",
         "  backdrop-filter: blur(12px); overflow-y: auto; overflow-x: hidden;",
@@ -3095,36 +3115,39 @@
         ".dlTierBtn { flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(186, 204, 224, 0.22); background: #151f2b; color: #cad5e2; font: 600 11px/1 var(--font-mono, monospace); cursor: pointer; }",
         ".dlTierBtn.active, .dlTierBtn:hover { border-color: #e6a23c; color: #f7c774; background: rgba(54, 40, 18, 0.85); }",
         "@media (max-width: 900px), (max-height: 450px) {",
-        "  #dlTopBar { top: 6px; left: 8px; right: 8px; gap: 5px; }",
-        "  .dlPill { padding: 4px 8px; font-size: 10px; }",
-        "  .dlBtn { padding: 5px 9px; font-size: 11px; }",
-        "  #dlNegCard { top: 48px; bottom: 8px; right: 8px; width: min(350px, calc(100vw - 16px)); padding: 10px 12px; gap: 7px; }",
-        "  #dlHintBar { display: none; }",
+        "  #dlNegCard { padding: 10px 12px; gap: 7px; }",
         "}"
       ].join("\n");
       document.head.appendChild(styleEl);
 
       hudRoot = document.createElement("div");
       hudRoot.id = "depotLotHud";
+      const K = root.EPI_HUD;
       hudRoot.innerHTML =
-        '<div id="dlTopBar">' +
-          '<div class="dlBarGroup">' +
-            '<span class="dlPill"><span class="amber">6:30 AM</span><span>Home Supply Depot Lot</span></span>' +
-            '<span class="dlPill" id="dlCashCrewPill">Cash <span class="green">$0</span> | Crew <span class="amber">0/4</span></span>' +
+        '<div class="epiR-top epiFade" id="dlTopBar">' +
+          '<div class="epiStatus">' +
+            '<div class="epiChip amber" data-ic="clock" tabindex="0" data-tip-title="Home Supply Depot lot" data-tip-body="Day laborers wait here at 6:30 AM.|Walk up to one and make a wage offer."><span class="val">6:30</span></div>' +
+            '<div class="epiChip emerald" data-ic="cash" tabindex="0" data-tip-title="Cash on hand"><span class="val" id="dlCashVal">$0</span></div>' +
+            '<div class="epiChip amber" data-ic="crew" tabindex="0" data-tip-title="Garage crew" data-tip-body="Helpers hired, out of 4 garage stations."><span class="val" id="dlCrewVal">0/4</span></div>' +
           '</div>' +
-          '<div class="dlBarGroup">' +
-            '<button id="dlPathTraceBtn" class="dlBtn ptPill" type="button" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>' +
-            '<button id="dlBtnRefresh" class="dlBtn" type="button">Refresh Lot</button>' +
-            '<button id="dlBtnMute" class="dlBtn" type="button">' + (isMuted() ? "SFX Off" : "SFX On") + '</button>' +
-            '<button id="dlBtnExit" class="dlBtn primary" type="button">Back to Garage</button>' +
+          '<div class="epiNav">' +
+            '<button id="dlPathTraceBtn" class="epiBtn ptPill" type="button" data-ic="ray" data-tip-title="Path tracing" data-tip-live data-tip-body="Progressive GPU path tracing for photo-real stills." data-tip-keys="P=Toggle">[P] Path Trace</button>' +
+            '<button id="dlBtnRefresh" class="epiBtn" type="button" data-ic="refresh" data-tip-title="Refresh the lot" data-tip-body="Bring in the next group of day laborers.">Refresh the lot</button>' +
+            '<button id="dlBtnMute" class="epiBtn" type="button" data-ic="sound" data-tip-title="Sound" data-tip-live>' + (isMuted() ? "SFX Off" : "SFX On") + '</button>' +
+            '<button id="dlBtnHelp" class="epiBtn" type="button" data-ic="keys" data-tip-title="Controls" data-tip-keys="W A S D=Walk|Drag=Look|E=Talk to the worker you face|P=Path tracing|Esc=Close the offer card">Controls</button>' +
+            '<span class="epiSep"></span>' +
+            '<button id="dlBtnExit" class="epiBtn primary" type="button" data-ic="back" data-tip-title="Back to the garage" data-tip-body="Hired helpers ride back with you.">Back to the garage</button>' +
           '</div>' +
         '</div>' +
         '<div id="dlBadgeLayer"></div>' +
         '<div id="dlCrosshair"></div>' +
-        '<div id="dlPrompt" class="hidden"></div>' +
-        '<div id="dlHintBar">WASD Walk | Drag or Click to Look | E / Click Worker to Negotiate | P Path Trace | Esc Close</div>' +
-        '<div id="dlNegCard" class="hidden"></div>';
+        '<div class="epiR-bottom"><div id="dlPrompt" class="epiPrompt hidden"></div></div>' +
+        '<div class="epiR-bl"></div>' +
+        '<div class="epiR-dock"><div id="dlNegCard" class="hidden"></div></div>';
       document.body.appendChild(hudRoot);
+      K.initRoot(hudRoot);
+      K.hintOnce("depot", hudRoot.querySelector(".epiR-bl"), [["W A S D", "Walk"], ["Drag", "Look"], ["E", "Talk"]]);
+      hudRoot.querySelector("#dlBtnHelp").addEventListener("click", function () { K.tip.show(this); });
 
       const dlPtBtn = hudRoot.querySelector("#dlPathTraceBtn");
       if (dlPtBtn) {
@@ -3179,10 +3202,8 @@
     function updateTopPill() {
       if (!hudRoot) return;
       const s = ACT2.ensureAct2State(getSimState());
-      const pill = hudRoot.querySelector("#dlCashCrewPill");
-      if (pill) {
-        pill.innerHTML = 'Cash <span class="green">' + esc(fmtMoney(s.cash)) + '</span> | Crew <span class="amber">' + s.act2.crew.length + '/' + ACT2.MAX_GARAGE_STATIONS + '</span>';
-      }
+      hudRoot.querySelector("#dlCashVal").textContent = fmtMoney(s.cash);
+      hudRoot.querySelector("#dlCrewVal").textContent = s.act2.crew.length + "/" + ACT2.MAX_GARAGE_STATIONS;
     }
 
     function openCandidateCard(candidateId) {
@@ -3214,6 +3235,9 @@
       }
       playSfx("sfx_metal_pick");
       renderNegCard();
+      // The offer card takes over: clear the wage badges and the prompt now, not on the next frame.
+      if (cachedHudPrompt) cachedHudPrompt.classList.add("hidden");
+      layoutBadges(root.innerWidth, root.innerHeight);
     }
 
     function closeCandidateCard() {
@@ -3687,7 +3711,7 @@
       scene.add(hemi);
 
       // Low-angle 6:30 AM golden-hour sunrise sunlight casting long crisp raking shadows from every worker & truck tire!
-      const dirSun = new THREE.DirectionalLight(0xffb45c, 3.85);
+      const dirSun = new THREE.DirectionalLight(0xffd2a8, 3.0);
       dirSun.position.set(28, 5.2, 10);
       if (root.EPIPHANY_LOOKDEV && root.EPIPHANY_LOOKDEV.applyCleanShadowBias) {
         root.EPIPHANY_LOOKDEV.applyCleanShadowBias(dirSun, 2048, {
@@ -3726,7 +3750,7 @@
       awningFill.position.set(0.0, 3.85, -5.8);
       scene.add(awningFill);
 
-      // Hero eye-level arrival framing: weathered aggregate asphalt + yellow stripes + sculpted pickup + lifelike crew + Home Depot awning!
+      // Hero eye-level arrival framing: weathered aggregate asphalt + yellow stripes + sculpted pickup + lifelike crew + Home Supply Depot awning!
       fpPos = new THREE.Vector3(0.45, 1.66, 3.65);
       fpYaw = 0.10;
       fpPitch = -0.05;
@@ -4151,36 +4175,17 @@
 
         // Project floating badge above worker head (dirty-checked to eliminate redundant DOM layout/paint thrash!)
         if (a.badgeEl) {
-          if (activeCandidateId || a.walkProgress > 0.72) {
-            if (a._badgeVis !== false) {
-              a.badgeEl.style.display = "none";
-              a._badgeVis = false;
-            }
-          } else {
+          a._badgeWant = null;
+          if (!activeCandidateId && a.walkProgress <= 0.72) {
             tmpVec3.set(a.root.position.x, a.root.position.y + 1.98, a.root.position.z);
             tmpVec3.project(camera);
             if (tmpVec3.z < 1.0 && tmpVec3.x > -1.05 && tmpVec3.x < 1.05 && tmpVec3.y > -1.05 && tmpVec3.y < 1.05) {
-              const bx = Math.round(tmpVec3.x * halfW + halfW);
-              const by = Math.round(-tmpVec3.y * halfH + halfH);
-              if (a._badgeVis !== true) {
-                a.badgeEl.style.display = "inline-flex";
-                a._badgeVis = true;
-              }
-              if (a._badgeX !== bx) {
-                a.badgeEl.style.left = bx + "px";
-                a._badgeX = bx;
-              }
-              if (a._badgeY !== by) {
-                a.badgeEl.style.top = by + "px";
-                a._badgeY = by;
-              }
-            } else if (a._badgeVis !== false) {
-              a.badgeEl.style.display = "none";
-              a._badgeVis = false;
+              a._badgeWant = { x: Math.round(tmpVec3.x * halfW + halfW), y: Math.round(-tmpVec3.y * halfH + halfH) };
             }
           }
         }
       }
+      layoutBadges(halfW * 2, halfH * 2);
 
       // 4. Update crosshair & interaction prompt when walking freely (throttled when camera & crowd are stationary!)
       if (hudRoot && !activeCandidateId) {
@@ -4197,7 +4202,7 @@
               const c = s.act2.dailyPool.find(function (p) { return p.id === hitId; });
               if (cachedHudCross) cachedHudCross.classList.add("hot");
               if (cachedHudPrompt && c) {
-                cachedHudPrompt.textContent = "[E] or Click | Talk to " + c.name + " ($" + (c.counterRate || c.askRate) + "/hr)";
+                cachedHudPrompt.innerHTML = "<kbd>E</kbd>Talk to " + esc(c.name);
                 cachedHudPrompt.classList.remove("hidden");
               }
             } else {
