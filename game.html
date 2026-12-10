@@ -4693,8 +4693,9 @@ body.workbenchActive #milestoneToastHost {
           let out = m;
           const nm = (m.name || "").toLowerCase();
           const isSkin = nm.indexOf("skin") !== -1 || nm.indexOf("face") !== -1;
-          const isHairWisp = nm.indexOf("hair_card") !== -1 || nm.indexOf("eyelash") !== -1;
-          const isFabric = !isSkin && !isHairWisp && (
+          const isHairWisp = nm.indexOf("hair_card") !== -1 || nm.indexOf("hair_strand") !== -1;
+          const isEyelash = nm.indexOf("eyelash") !== -1;
+          const isFabric = !isSkin && !isHairWisp && !isEyelash && (
             nm.indexOf("suit") !== -1 || nm.indexOf("torso") !== -1 || nm.indexOf("blazer") !== -1 ||
             nm.indexOf("shirt") !== -1 || nm.indexOf("blouse") !== -1 || nm.indexOf("denim") !== -1 ||
             nm.indexOf("canvas") !== -1 || nm.indexOf("flannel") !== -1 || nm.indexOf("jacket") !== -1 ||
@@ -4702,7 +4703,23 @@ body.workbenchActive #milestoneToastHost {
             nm.indexOf("vest") !== -1 || nm.indexOf("leather_apron") !== -1
           );
           if (m.isMeshStandardMaterial) {
-            if (nm.indexOf("metal") !== -1 || nm.indexOf("steel") !== -1 || nm.indexOf("brass") !== -1) {
+            if (isHairWisp) {
+              m.alphaToCoverage = true;
+              m.transparent = false;
+              m.depthWrite = true;
+              m.alphaTest = 0.12;
+              m.side = THREE.DoubleSide;
+              m.roughness = Math.max(m.roughness, 0.46);
+              m.envMapIntensity = 0.28;
+            } else if (isEyelash) {
+              m.alphaToCoverage = false;
+              m.transparent = true;
+              m.depthWrite = false;
+              m.alphaTest = 0;
+              m.side = THREE.DoubleSide;
+              m.roughness = Math.max(m.roughness, 0.55);
+              m.envMapIntensity = 0.18;
+            } else if (nm.indexOf("metal") !== -1 || nm.indexOf("steel") !== -1 || nm.indexOf("brass") !== -1) {
               m.envMapIntensity = 0.85;
             } else if (nm.indexOf("glass") !== -1 || nm.indexOf("eye") !== -1) {
               m.envMapIntensity = 0.55;
@@ -4722,13 +4739,6 @@ body.workbenchActive #milestoneToastHost {
                 sheenRoughness: 0.72,
                 sheenColor: 0xe6e0d8
               });
-            } else if (isHairWisp) {
-              m.transparent = true;
-              m.depthWrite = false;
-              m.alphaTest = 0;
-              m.alphaToCoverage = true;
-              m.roughness = Math.max(m.roughness, 0.58);
-              m.envMapIntensity = 0.32;
             } else {
               m.roughness = Math.max(m.roughness, 0.78);
               m.envMapIntensity = 0.24;

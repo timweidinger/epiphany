@@ -2248,11 +2248,21 @@
             const applyOptics = function (m) {
               if (!m) return m;
               const nm = (m.name || "").toLowerCase();
-              if (nm.indexOf("hair_card") !== -1 || nm.indexOf("eyelash") !== -1) {
+              if (nm.indexOf("hair_card") !== -1 || nm.indexOf("hair_strand") !== -1) {
+                m.alphaToCoverage = true;
+                m.transparent = false;
+                m.depthWrite = true;
+                m.alphaTest = 0.12;
+                m.side = THREE.DoubleSide;
+                m.needsUpdate = true;
+                return m;
+              }
+              if (nm.indexOf("eyelash") !== -1) {
+                m.alphaToCoverage = false;
                 m.transparent = true;
                 m.depthWrite = false;
                 m.alphaTest = 0;
-                m.alphaToCoverage = true;
+                m.side = THREE.DoubleSide;
                 m.needsUpdate = true;
                 return m;
               }

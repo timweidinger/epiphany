@@ -1177,7 +1177,7 @@ def build_hair_card_materials(hair_sheet_plate):
 
     specs = {
         "saltpepper": (None, None, True),
-        "dark":       ((0.055, 0.048, 0.044), (0.045, 0.040, 0.037), False),
+        "dark":       ((0.115, 0.084, 0.064), (0.092, 0.068, 0.052), False),
         "brown":      ((0.265, 0.168, 0.098), (0.195, 0.122, 0.072), False),
         "chestnut":   ((0.315, 0.158, 0.092), (0.228, 0.112, 0.064), False),
         "blonde":     ((0.625, 0.505, 0.298), (0.485, 0.382, 0.215), False),
@@ -1188,22 +1188,23 @@ def build_hair_card_materials(hair_sheet_plate):
     for cname, (strand_srgb, shell_srgb, is_sp) in specs.items():
         s_img = shell_sp_img if is_sp else shell_base_img
         s_tint = None if is_sp else srgb_to_lin_tint(shell_srgb, gain=1.28)
+        is_dark = (cname == "dark")
         out[f"hair_shell_{cname}"] = make_pbr_mat(
             f"mat_hair_shell_{cname}",
             albedo_img=s_img,
             albedo_tint=s_tint,
             normal_img=strand_norm,
             orm_img=strand_orm,
-            roughness=0.48,
-            specular=0.44,
-            normal_strength=0.78,
+            roughness=0.68 if is_dark else 0.48,
+            specular=0.18 if is_dark else 0.42,
+            normal_strength=0.28 if is_dark else 0.72,
             alpha_clip=False,
             alpha_blend=False,
             double_sided=False,
         )
 
         r_img = strand_atlas_sp if is_sp else strand_atlas_base
-        r_tint = None if is_sp else srgb_to_lin_tint(strand_srgb, gain=1.35)
+        r_tint = None if is_sp else srgb_to_lin_tint(strand_srgb, gain=1.18 if is_dark else 1.35)
         # Primary multi-segment strand ribbons (identifiable 'hair_strand' name for Three.js r147 alphaToCoverage + sheen!)
         out[f"hair_strand_{cname}"] = make_pbr_mat(
             f"mat_hair_strand_{cname}",
@@ -1211,9 +1212,9 @@ def build_hair_card_materials(hair_sheet_plate):
             albedo_tint=r_tint,
             normal_img=strand_norm,
             orm_img=strand_orm,
-            roughness=0.42,
-            specular=0.52,
-            normal_strength=0.72,
+            roughness=0.68 if is_dark else 0.42,
+            specular=0.18 if is_dark else 0.48,
+            normal_strength=0.26 if is_dark else 0.66,
             alpha_clip=False,
             alpha_blend=True,
             double_sided=True,
@@ -1225,9 +1226,9 @@ def build_hair_card_materials(hair_sheet_plate):
             albedo_tint=r_tint,
             normal_img=strand_norm,
             orm_img=strand_orm,
-            roughness=0.44,
-            specular=0.48,
-            normal_strength=0.62,
+            roughness=0.70 if is_dark else 0.44,
+            specular=0.18 if is_dark else 0.44,
+            normal_strength=0.24 if is_dark else 0.56,
             alpha_clip=False,
             alpha_blend=True,
             double_sided=True,
@@ -2108,7 +2109,7 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
 
     # Natural scalp-hugging under-cap lofts (solid depth backing for DoF + zero bald forehead gap; ribbons own outer silhouette!)
     if style == "cap_machinist":
-        crown_loft, side_loft, part_x, base_len, base_w = 0.0032, 0.0040, 0.0, 0.042, 0.0115
+        crown_loft, side_loft, part_x, base_len, base_w = 0.0048, 0.0048, 0.0, 0.022, 0.0105
     elif style == "blonde_swept":
         crown_loft, side_loft, part_x, base_len, base_w = 0.0110, 0.0056, +0.028, 0.064, 0.0130
     elif style == "buzz_fade":
@@ -2118,7 +2119,7 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
     elif style == "rugged_short":
         crown_loft, side_loft, part_x, base_len, base_w = 0.0098, 0.0052, -0.022, 0.052, 0.0125
     elif style == "exec_sidepart":
-        crown_loft, side_loft, part_x, base_len, base_w = 0.0118, 0.0058, -0.036, 0.062, 0.0132
+        crown_loft, side_loft, part_x, base_len, base_w = 0.0114, 0.0052, -0.036, 0.048, 0.0126
     elif style == "auburn_part":
         crown_loft, side_loft, part_x, base_len, base_w = 0.0114, 0.0056, +0.030, 0.064, 0.0130
     elif style == "exec_bob":
@@ -2136,13 +2137,13 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         dz = float(p[2] - head_center[2])
         ang = math.atan2(dx, dz)
         d_edge = float(scalp_edge_dist(p))
-        edge_ramp = float(_smoothstep(0.003, 0.020 if style != "buzz_fade" else 0.016, d_edge))
+        edge_ramp = float(_smoothstep(0.001, 0.010, d_edge)) if style == "cap_machinist" else float(_smoothstep(0.003, 0.020 if style != "buzz_fade" else 0.016, d_edge))
         height_t = float(np.clip((p[1] - (head_top_y - 0.150)) / 0.150, 0.0, 1.0))
 
         loft = side_loft * (1.0 - height_t * 0.52) + crown_loft * (height_t ** 0.85)
         if style == "cap_machinist":
-            cap_fade = float(_smoothstep(head_top_y - 0.064, head_top_y - 0.078, p[1]))
-            loft = 0.0038 * cap_fade
+            cap_fade = float(_smoothstep(head_top_y - 0.062, head_top_y - 0.068, p[1]))
+            loft = 0.0048 * cap_fade
         elif style != "buzz_fade":
             part_d = abs(dx - part_x)
             if height_t > 0.45 and dz > -0.04:
@@ -2161,7 +2162,7 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         return (u, v)
 
     shell_faces_bm = add_indexed_submesh(bm, shell_verts, scalp_faces, hair_shell_idx, shell_uv_fn)
-    if shell_faces_bm and style != "buzz_fade":
+    if shell_faces_bm and style not in ("buzz_fade", "cap_machinist"):
         sh_bm_verts = list({v for f in shell_faces_bm for v in f.verts})
         sh_interior = [v for v in sh_bm_verts if not v.is_boundary]
         if sh_interior:
@@ -2238,15 +2239,19 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
     scalp_nrms = head_normals[scalp_vids]
     skull_c = np.array([head_center[0], head_top_y - 0.105, head_center[2] - 0.006], dtype=np.float32)
 
-    def push_outside_shell(pt, min_clearance):
+    def push_outside_shell(pt, min_clearance, max_clearance=None):
         rel = pt - skull_c
         rx = 0.085 + side_loft
         ry = 0.107 + crown_loft
         rz = 0.101 + side_loft
         norm_d = math.sqrt((rel[0] / rx) ** 2 + (rel[1] / ry) ** 2 + (rel[2] / rz) ** 2) + 1e-6
-        target = 1.0 + min_clearance / 0.092
-        if norm_d < target:
-            return skull_c + rel * (target / norm_d)
+        target_min = 1.0 + min_clearance / 0.092
+        if norm_d < target_min:
+            return skull_c + rel * (target_min / norm_d)
+        if max_clearance is not None:
+            target_max = 1.0 + max_clearance / 0.092
+            if norm_d > target_max:
+                return skull_c + rel * (target_max / norm_d)
         return pt
 
     def emit_ribbon(root_pt, nrm_in, mat_idx, width_scale, len_scale, lift_m, ci_idx,
@@ -2275,21 +2280,22 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         elif style == "buzz_fade":
             flow = np.array([math.copysign(0.10, dx), 0.25 if dz > 0.0 else -0.65, -0.35 if dz > 0.0 else -0.25], dtype=np.float32)
         elif style == "exec_sidepart":
-            if height_t > 0.50:
+            if height_t > 0.56 and abs(dx) < 0.050:
                 if dx >= part_x:
-                    flow = np.array([0.88, -0.22, -0.36], dtype=np.float32)
+                    flow = np.array([0.80, -0.26, -0.44], dtype=np.float32)
                 else:
-                    flow = np.array([-0.52, -0.82, -0.22], dtype=np.float32)
+                    flow = np.array([-0.46, -0.84, -0.28], dtype=np.float32)
             else:
-                flow = np.array([math.copysign(0.06, dx), -0.95, -0.24 if ang < 1.8 else -0.10], dtype=np.float32)
+                # Hug temples & sides cleanly downward/backward -> ZERO sticking-out right-temple spike!
+                flow = np.array([math.copysign(0.05, dx), -0.90, -0.42 if ang < 1.8 else -0.18], dtype=np.float32)
         elif style in ("auburn_part", "blonde_swept"):
-            if height_t > 0.48:
+            if height_t > 0.54 and abs(dx) < 0.050:
                 if dx <= part_x:
-                    flow = np.array([-0.86, -0.20, -0.38], dtype=np.float32)
+                    flow = np.array([-0.78, -0.24, -0.44], dtype=np.float32)
                 else:
-                    flow = np.array([0.50, -0.82, -0.22], dtype=np.float32)
+                    flow = np.array([0.46, -0.84, -0.26], dtype=np.float32)
             else:
-                flow = np.array([math.copysign(0.06, dx), -0.95, -0.22 if ang < 1.8 else -0.12], dtype=np.float32)
+                flow = np.array([math.copysign(0.05, dx), -0.90, -0.38 if ang < 1.8 else -0.16], dtype=np.float32)
         elif style == "rugged_short":
             if height_t > 0.52:
                 flow = np.array([0.42 if dx >= part_x else -0.34, -0.36, 0.30 if dz > -0.02 else -0.72], dtype=np.float32)
@@ -2304,13 +2310,13 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         if style == "exec_bob":
             seg_total_len = float(rng.uniform(0.125, 0.195)) * len_scale * (0.72 + 0.34 * height_t)
         elif style == "buzz_fade":
-            seg_total_len = 0.0055 * len_scale * (0.60 + 0.45 * height_t) * float(rng.uniform(0.85, 1.15))
+            seg_total_len = 0.0038 * len_scale * (0.60 + 0.45 * height_t) * float(rng.uniform(0.85, 1.15))
         else:
             seg_total_len = base_len * len_scale * (0.56 + 0.50 * height_t) * float(rng.uniform(0.82, 1.16))
 
         spine, widths, c_nrms = [], [], []
         # Root tucked cleanly flush/inside under-cap, hugging smoothly along scalp silhouette
-        cur = root + nrm * (-0.0008 + lift_m * 0.18)
+        cur = root + nrm * (lift_m if style == "cap_machinist" else (-0.0008 + lift_m * 0.18))
         cur_dir = flow.copy()
         wave_phase = float(rng.uniform(0.0, 2.0 * math.pi))
         for s_i in range(n_seg):
@@ -2336,19 +2342,30 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
             step_dir += rng.normal(0.0, 0.014, size=3).astype(np.float32)
             step_dir /= (float(np.linalg.norm(step_dir)) + 1e-6)
             nxt = cur + step_dir * step
-            # Keep crown/side ribbons smoothly buoyed just outside under-cap (NEVER puffing into floating halo!)
-            if nxt[1] > head_top_y - 0.185 and style != "buzz_fade":
-                nxt = push_outside_shell(nxt, lift_m * (0.55 + 0.55 * math.sin(t * math.pi * 0.85)))
+            # Keep crown/side ribbons smoothly buoyed just outside under-cap AND clamped cleanly inside outer contour!
+            # Skip ellipsoid push on buzz_fade & cap_machinist so nape ribbons hug the real concave nape instead of popping out like shingles!
+            if nxt[1] > head_top_y - 0.185 and style not in ("buzz_fade", "cap_machinist"):
+                if style == "exec_bob":
+                    max_c = lift_m + 0.0080
+                elif style == "exec_sidepart":
+                    max_c = lift_m + 0.0016
+                else:
+                    max_c = lift_m + 0.0036
+                nxt = push_outside_shell(nxt, lift_m * (0.55 + 0.55 * math.sin(t * math.pi * 0.85)), max_clearance=max_c)
             if style == "exec_bob":
-                # Keep bob side curtain sleekly hugging cheekbones/jawline (max |x| <= 0.104m!)
-                if abs(nxt[0]) > 0.104:
-                    nxt[0] = math.copysign(0.104, nxt[0])
+                # Keep bob side curtain sleekly hugging cheekbones/jawline (max |x| <= 0.102m!)
+                if abs(nxt[0]) > 0.102:
+                    nxt[0] = math.copysign(0.102, nxt[0])
+                # Strict face-window guard on female bob: ZERO front bangs clipping forehead or cheeks!
+                if nxt[2] > head_center[2] + 0.026 and nxt[1] < head_top_y - 0.044 and abs(nxt[0]) < 0.080:
+                    nxt[0] = math.copysign(0.084, nxt[0] if abs(nxt[0]) > 1e-4 else (1.0 if dx >= part_x else -1.0))
+                    nxt[2] -= 0.018
             if cap_y_limit is not None and nxt[1] > cap_y_limit:
                 nxt[1] = cap_y_limit
             # Strict face-window guard: ZERO hair ribbons blocking eyes, nose, cheeks, or glasses!
-            if nxt[2] > head_center[2] + 0.038 and nxt[1] < head_top_y - 0.052 and abs(nxt[0]) < 0.074:
-                nxt[0] = math.copysign(0.078, nxt[0] if abs(nxt[0]) > 1e-4 else (1.0 if dx >= part_x else -1.0))
-                nxt[2] -= 0.015
+            if nxt[2] > head_center[2] + 0.036 and nxt[1] < head_top_y - 0.050 and abs(nxt[0]) < 0.076:
+                nxt[0] = math.copysign(0.080, nxt[0] if abs(nxt[0]) > 1e-4 else (1.0 if dx >= part_x else -1.0))
+                nxt[2] -= 0.016
             cur = nxt
             cur_dir = step_dir
 
@@ -2361,45 +2378,53 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         )
         ribbon_verts.extend(vs)
 
-    # ---- CAP MACHINIST: 265 layered strands peeking below cap rim (ZERO poke-through above cap band!) ----
+    # ---- CAP MACHINIST: 180 neat dark-espresso strands hugging snugly over dark under-cap beneath cap rim (ZERO speckled/striped nape!) ----
     if style == "cap_machinist":
-        low_ids = [i for i, p in enumerate(scalp_pts) if p[1] < head_top_y - 0.070]
+        low_ids = [
+            i for i, p in enumerate(scalp_pts)
+            if p[1] < head_top_y - 0.072 and scalp_edge_dist(head_verts[scalp_vids[i]]) > 0.006
+        ]
         if low_ids:
-            # Layer 1: 140 volume ribbons under cap rim around temples, sideburns, ears & nape
-            for ci_idx, idx in enumerate(rng.choice(low_ids, size=140, replace=True)):
+            for ci_idx, idx in enumerate(rng.choice(low_ids, size=100, replace=True)):
                 emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_strand_idx,
-                            width_scale=0.95, len_scale=0.92, lift_m=0.0028, ci_idx=ci_idx,
-                            n_seg=3, arched=True, cap_y_limit=head_top_y - 0.068)
-            # Layer 2: 75 mid-detail breaking clumps
-            for ci_idx, idx in enumerate(rng.choice(low_ids, size=75, replace=True)):
-                emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_strand_idx,
-                            width_scale=0.72, len_scale=1.02, lift_m=0.0046, ci_idx=ci_idx + 2,
-                            n_seg=3, arched=False, cap_y_limit=head_top_y - 0.068)
-            # Layer 3: 50 fine wisps along sideburns & nape
+                            width_scale=0.84, len_scale=0.78, lift_m=0.0014, ci_idx=ci_idx,
+                            n_seg=3, arched=False, wave_amp=0.0003, cap_y_limit=head_top_y - 0.070)
             for ci_idx, idx in enumerate(rng.choice(low_ids, size=50, replace=True)):
+                emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_strand_idx,
+                            width_scale=0.64, len_scale=0.82, lift_m=0.0020, ci_idx=ci_idx + 2,
+                            n_seg=3, arched=False, wave_amp=0.0003, cap_y_limit=head_top_y - 0.070)
+            for ci_idx, idx in enumerate(rng.choice(low_ids, size=30, replace=True)):
                 emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_card_idx,
-                            width_scale=0.52, len_scale=1.05, lift_m=0.0062, ci_idx=ci_idx + 5,
-                            n_seg=3, arched=False, cap_y_limit=head_top_y - 0.068)
+                            width_scale=0.48, len_scale=0.84, lift_m=0.0025, ci_idx=ci_idx + 5,
+                            n_seg=3, arched=False, wave_amp=0.0003, cap_y_limit=head_top_y - 0.070)
         return ribbon_verts
 
-    # ---- BUZZ FADE: 265 ultra-short tight-hugging textured clumps (ZERO floating halo!) ----
+    # ---- BUZZ FADE: 265 ultra-short tight-hugging textured clumps (ZERO floating halo or stray brow speck!) ----
     if style == "buzz_fade":
-        top_ids = [i for i, p in enumerate(scalp_pts) if p[1] > head_top_y - 0.068]
-        fade_ids = [i for i, p in enumerate(scalp_pts) if head_top_y - 0.112 < p[1] <= head_top_y - 0.064]
+        top_ids = [
+            i for i, p in enumerate(scalp_pts)
+            if p[1] > head_top_y - 0.068 and scalp_edge_dist(head_verts[scalp_vids[i]]) > 0.010
+        ]
+        fade_ids = [
+            i for i, p in enumerate(scalp_pts)
+            if head_top_y - 0.112 < p[1] <= head_top_y - 0.064
+            and scalp_edge_dist(head_verts[scalp_vids[i]]) > 0.010
+            and float(p[2] - head_center[2]) < 0.042
+        ]
         if top_ids:
             for ci_idx, idx in enumerate(rng.choice(top_ids, size=165, replace=True)):
                 emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_strand_idx,
-                            width_scale=0.82, len_scale=0.88, lift_m=0.0012, ci_idx=ci_idx,
-                            n_seg=3, arched=False, wave_amp=0.0005, grav_scale=0.55)
+                            width_scale=0.78, len_scale=0.82, lift_m=0.0007, ci_idx=ci_idx,
+                            n_seg=3, arched=False, wave_amp=0.0003, grav_scale=0.55)
             for ci_idx, idx in enumerate(rng.choice(top_ids, size=55, replace=True)):
                 emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_card_idx,
-                            width_scale=0.55, len_scale=0.92, lift_m=0.0018, ci_idx=ci_idx + 3,
-                            n_seg=3, arched=False, wave_amp=0.0006, grav_scale=0.50)
+                            width_scale=0.52, len_scale=0.86, lift_m=0.0011, ci_idx=ci_idx + 3,
+                            n_seg=3, arched=False, wave_amp=0.0004, grav_scale=0.50)
         if fade_ids:
             for ci_idx, idx in enumerate(rng.choice(fade_ids, size=45, replace=True)):
                 emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_strand_idx,
-                            width_scale=0.65, len_scale=0.65, lift_m=0.0008, ci_idx=ci_idx + 1,
-                            n_seg=3, arched=False, wave_amp=0.0004, grav_scale=0.65)
+                            width_scale=0.60, len_scale=0.60, lift_m=0.0005, ci_idx=ci_idx + 1,
+                            n_seg=3, arched=False, wave_amp=0.0003, grav_scale=0.65)
         return ribbon_verts
 
     # ---- FULL-HAIRED STYLES: 3-Layer High-Density Stratified Coverage (280-370 Ribbons/Head!) ----
@@ -2488,9 +2513,9 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         if zone == "front_hl":
             sweep_dir = (1.0 if dx_f >= part_x else -1.0) * (-1.0 if style in ("blonde_swept", "auburn_part") else 1.0)
             if style == "exec_bob":
-                c_flow = np.array([sweep_dir * 0.72, -0.62, 0.08], dtype=np.float32)
+                c_flow = np.array([sweep_dir * 0.80, -0.34, -0.44], dtype=np.float32)
             else:
-                c_flow = np.array([sweep_dir * 0.86, -0.26, -0.14], dtype=np.float32)
+                c_flow = np.array([sweep_dir * 0.78, -0.28, -0.38], dtype=np.float32)
         emit_ribbon(pt_f, scalp_nrms[idx], hair_strand_idx,
                     width_scale=0.78, len_scale=0.96, lift_m=0.0044 if zone != "temple" else 0.0030,
                     ci_idx=ci_idx + 1, n_seg=l2_seg, arched=False, custom_flow=c_flow,
@@ -2501,12 +2526,13 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
     l3_sources = (front_hl_ids if front_hl_ids else []) + (hairline_ids if hairline_ids else []) + (crown_ids if crown_ids else [])
     if not l3_sources:
         l3_sources = all_ids
+    l3_lift = 0.0034 if style == "exec_sidepart" else 0.0046
     for ci_idx, idx in enumerate(rng.choice(l3_sources, size=n_l3, replace=True)):
         pt_w = scalp_pts[int(idx)]
         emit_ribbon(pt_w, scalp_nrms[int(idx)], hair_card_idx,
-                    width_scale=0.50, len_scale=0.90, lift_m=0.0058,
-                    ci_idx=ci_idx + 4, n_seg=3, arched=False, wave_amp=0.0010,
-                    grav_scale=0.92 if style == "exec_bob" else 0.75)
+                    width_scale=0.50, len_scale=0.86 if style == "exec_sidepart" else 0.90, lift_m=l3_lift,
+                    ci_idx=ci_idx + 4, n_seg=3, arched=False, wave_amp=0.0008,
+                    grav_scale=0.92 if style == "exec_bob" else 0.78)
 
     return ribbon_verts
 
@@ -3439,7 +3465,9 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             local_fold_amp *= (1.0 - hand_t)
             if rolled:
                 roll_t = float(_smoothstep(-0.004, 0.026, proj_el)) * (1.0 - hand_t)
-                local_off = local_off * (1.0 - roll_t) + 0.0 * roll_t
+                # Subtle continuous sculpted rolled-sleeve hem ridge right at elbow cuff (bends seamlessly at any angle!)
+                cuff_ridge = 0.0034 * math.exp(-(((proj_el + 0.006) / 0.014) ** 2)) * (1.0 - hand_t)
+                local_off = local_off * (1.0 - roll_t) + cuff_ridge
                 local_fold_amp *= (1.0 - roll_t)
             # Keep shoulder-head sleeve tucked 2.5mm cleaner under the +12mm proud hi-vis vest armhole!
             if has_vest and abs(p[0]) < 0.168 and p[1] > waist_y + 0.24:
@@ -3608,21 +3636,8 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
     ):
         fa_bn = "forearm_" + tag
         if rolled:
-            v_before = len(bm_upper.verts)
-            # Multi-fold sculpted rolled work-shirt cuff with crisp fabric lip
-            cuff_r = [
-                ellipse_ring(el_p[0] * 0.93 + sh_p[0] * 0.07, el_p[1] + 0.044, el_p[2] - 0.002, 0.056, 0.058, segs=16),
-                ellipse_ring(el_p[0] * 0.96 + sh_p[0] * 0.04, el_p[1] + 0.024, el_p[2] + 0.002, 0.059, 0.061, segs=16),
-                ellipse_ring(el_p[0], el_p[1] + 0.002, el_p[2] + 0.004, 0.054, 0.056, segs=16),
-            ]
-            bm_add_loft(bm_upper, cuff_r, mat_idx=sleeve_i, cap_start=True, cap_end=True)
-            bm_upper.verts.ensure_lookup_table()
-            dvert_up = bm_upper.verts.layers.deform.verify()
-            for v in bm_upper.verts[v_before:]:
-                dv = v[dvert_up]
-                dv.clear()
-                dv[BONE_IDX["arm_" + tag]] = 0.65
-                dv[BONE_IDX[fa_bn]] = 0.35
+            # Rolled-sleeve cuff hem is sculpted continuously onto bm_upper (zero rigid elbow ring bulge when forearm bends!)
+            pass
         elif seated and cfg.get("cuff_mat"):
             v_before = len(bm_upper.verts)
             c_rad = 0.028 if fem else 0.032
@@ -3965,45 +3980,8 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
         return created_vs
 
     def add_draped_blouse_collar(bm_target, shirt_pts, neck_y, neck_z, z_ctr_ref, mat_idx):
-        """Subtle flush-conformed 3D ivory silk blouse V-trim hugging the collarbone softly inside the female blazer."""
-        uv_l = bm_target.loops.layers.uv.verify()
-        front_sh = shirt_pts[shirt_pts[:, 2] > z_ctr_ref + 0.01]
-        if len(front_sh) < 6:
-            return []
-        created_vs = []
-        for se in (-1.0, 1.0):
-            pts = [
-                (se * 0.008, neck_y - 0.105, 0.0045),
-                (se * 0.024, neck_y - 0.070, 0.0055),
-                (se * 0.038, neck_y - 0.036, 0.0050),
-                (se * 0.044, neck_y - 0.014, 0.0040),
-            ]
-            rings = []
-            for (px, py, w) in pts:
-                d2 = (front_sh[:, 0] - px) ** 2 + (front_sh[:, 1] - py) ** 2
-                k_i = np.argpartition(d2, min(4, len(d2) - 1))[:4]
-                pz = float(np.percentile(front_sh[k_i, 2], 70))
-                p0 = (px, py, pz - 0.0014)
-                p1 = (px, py, pz + 0.0006)
-                p2 = (px + se * w, py - 0.002, pz + 0.0002)
-                p3 = (px + se * w, py - 0.002, pz - 0.0016)
-                r_vs = [bm_target.verts.new(g2b(*q)) for q in (p0, p1, p2, p3)]
-                rings.append(r_vs)
-                created_vs.extend(r_vs)
-            for i in range(len(rings) - 1):
-                r0, r1 = rings[i], rings[i + 1]
-                for k in range(4):
-                    kn = (k + 1) % 4
-                    q = (r0[k], r0[kn], r1[kn], r1[k])
-                    try:
-                        f = bm_target.faces.new(q if se > 0 else tuple(reversed(q)))
-                        f.material_index = mat_idx
-                        f.smooth = True
-                        for lp in f.loops:
-                            lp[uv_l].uv = (0.5, 0.5)
-                    except ValueError:
-                        pass
-        return created_vs
+        """Clean recessed silk blouse neckline tucked smoothly inside the female blazer lapels (ZERO bright protruding bars!)."""
+        return []
 
     def add_3d_hoodie_hood(bm_target, neck_y, neck_z, z_ctr_ref, mat_idx, string_mat_idx):
         """Sculpted 3D draped hoodie hood resting naturally behind the neck/shoulders + front drawstring cords."""
