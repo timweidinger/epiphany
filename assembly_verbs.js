@@ -218,11 +218,20 @@
   //   transform that holds parts in the hand), carryY (m, world height of the hand), viewport() -> { w, h },
   //   colliders() -> [Box3 in frame coordinates], groundY(x, z, holdable) -> rest height for a part set down there,
   //   bounds: { minX, maxX, minZ, maxZ } (world), onEvent(type, data) }
-  // Whether the faint outline marking a held part's seat shows: never before the first part (the housing) is in,
-  // never while the last installed part is still settling, and only while an installable part is held but not yet
-  // on its hole's axis.
-  function showTargetOutline(o) {
-    return o.installedCount >= 1 && !o.settling && o.heldId !== null && o.heldId !== undefined && !!o.canInstall && o.heldPhase !== "engaged";
+  // What the bench shows to guide the player. target: what comes next (a part number, "vise", "wrench" for the
+  // torque wrench to take to a snug bolt, "torque" for its handle), or null. Nothing shows while the last part
+  // settles or while something other than the target is in the hand. glow: the target itself glows on the mat (and
+  // in the hand). outline: the part's warm outline at its seat, from the second part on (the housing's place is the
+  // vise). arrow: the way in, at the seat. Outline and arrow go once the part is on its hole's axis.
+  function benchCue(o) {
+    const t = o.target;
+    const free = t !== null && t !== undefined && !!o.live && !o.settling && (o.heldId === null || o.heldId === undefined || o.heldId === t);
+    const offAxis = o.heldPhase !== "engaged";
+    return {
+      glow: free,
+      outline: free && typeof t === "number" && o.installedCount >= 1 && offAxis,
+      arrow: free && (typeof t === "number" || t === "wrench") && offAxis
+    };
   }
 
   // cfg.isSettling() (optional): true while the last installed part is still settling; picking up waits for it.
@@ -900,6 +909,6 @@
     stepEngaged: stepEngaged,
     threadTravel: threadTravel,
     createBench: createBench,
-    showTargetOutline: showTargetOutline
+    benchCue: benchCue
   };
 });
