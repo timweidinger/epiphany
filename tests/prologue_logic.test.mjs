@@ -16,7 +16,7 @@ function sound(s, label) {
 
 function withPrologue(fn) {
   sim.setPrologueEnabled(true);
-  try { fn(); } finally { sim.setPrologueEnabled(false); }
+  try { fn(); } finally { sim.setPrologueEnabled(null); } // back to the default: no localStorage key
 }
 
 const start = () => sim.startPrologue(sim.createInitialState()).state;
@@ -26,16 +26,19 @@ const advance = (s, id) => {
   return r.state;
 };
 
-test("The prologue is off by default, and a prologue save then starts the story in the garage", () => {
-  assert.equal(sim.isPrologueEnabled(), false);
-  assert.equal(sim.startPrologue(sim.createInitialState()).ok, false);
-  let raw = null;
-  withPrologue(() => { raw = sim.serializeState(advance(start(), "lot")); });
-  const loaded = sim.loadState(raw);
-  assert.equal(loaded.state.phase, "discovery");
-  assert.equal(world.getClock(loaded.state).label, "Saturday | 8:10 AM");
-  assert.deepEqual(loaded.repairs, ["The prologue is switched off: the story starts in the garage."]);
-  assert.deepEqual(world.checkInvariants(loaded.state), []);
+test("The prologue is on by default; switched off with \"0\", a new game and a prologue save both start in the garage", () => {
+  assert.equal(sim.setPrologueEnabled(null), true, "no localStorage key: on");
+  assert.equal(sim.startPrologue(sim.createInitialState()).ok, true);
+  const raw = sim.serializeState(advance(start(), "lot"));
+  assert.equal(sim.setPrologueEnabled("0"), false);
+  try {
+    assert.equal(sim.startPrologue(sim.createInitialState()).ok, false);
+    const loaded = sim.loadState(raw);
+    assert.equal(loaded.state.phase, "discovery");
+    assert.equal(world.getClock(loaded.state).label, "Saturday | 8:10 AM");
+    assert.deepEqual(loaded.repairs, ["The prologue is switched off: the story starts in the garage."]);
+    assert.deepEqual(world.checkInvariants(loaded.state), []);
+  } finally { sim.setPrologueEnabled(null); }
 });
 
 test("Friday at the plant: each scene in order, in its space, with its word and time, saved at every step", () => {
