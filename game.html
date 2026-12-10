@@ -5002,6 +5002,9 @@ window.EPI_BOOT = (function () {
   // Bytes of each garage GLB, from its progress events. Other garage files (garage_world.js) can add theirs.
   const garageModelBytes = {};
   const garageAssetsExpected = new Set();
+  // A garage file that failed to load must not hold the loading screen: the procedural fallback covers it.
+  const garageAssetsFailed = new Set();
+  let garageProbeWaitStartMs = 0;
   function expectGarageAsset(name) { garageAssetsExpected.add(name); }
   function garageAssetDone(name) { garageAssetsExpected.delete(name); }
   function trackGarageModelBytes(url) {
@@ -5027,11 +5030,15 @@ window.EPI_BOOT = (function () {
   function garagePendingAsset() {
     const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
     const lm = ASSET_MANIFEST && ASSET_MANIFEST.garageManifest && ASSET_MANIFEST.garageManifest.pbrPhotographic && ASSET_MANIFEST.garageManifest.pbrPhotographic.cyclesGiLightmapPath;
-    if (glbs.indexOf("assets/garage.glb") !== -1 && !glbGarageLoaded) return "Downloading garage models";
-    if (glbs.indexOf("assets/thermolock82.glb") !== -1 && !glbThermolockLoaded) return "Downloading garage models";
+    const waiting = function (url, loaded) { return glbs.indexOf(url) !== -1 && !loaded && !garageAssetsFailed.has(url); };
+    if (waiting("assets/garage.glb", glbGarageLoaded) || waiting("assets/thermolock82.glb", glbThermolockLoaded)) return "Downloading garage models";
     if (garageAssetsExpected.size) return "Downloading garage models";
-    if (lm && !garageLightMapLoaded) return "Loading the baked lightmap";
-    if (lookdevPipeline && !(window.__epiphanyLookdev && window.__epiphanyLookdev.photoIblLoaded)) return "Loading the garage light probe";
+    if (lm && !garageLightMapLoaded && !garageAssetsFailed.has(lm)) return "Loading the baked lightmap";
+    if (lookdevPipeline && !(window.__epiphanyLookdev && window.__epiphanyLookdev.photoIblLoaded)) {
+      // The optics pipeline reports no failure state for the probe, so give it 20 s once everything else is in.
+      if (!garageProbeWaitStartMs) garageProbeWaitStartMs = performance.now();
+      if (performance.now() - garageProbeWaitStartMs < 20000) return "Loading the garage light probe";
+    }
     return null;
   }
   function collectSceneTextures(root) {
@@ -5238,7 +5245,7 @@ window.EPI_BOOT = (function () {
           t.magFilter = THREE.LinearFilter;
           t.needsUpdate = true;
           garageLightMapLoaded = true;
-        });
+        }, undefined, function () { garageAssetsFailed.add(giLmPath); });
         garageLightMapTex.flipY = false;
         garageLightMapTex.colorSpace = THREE.SRGBColorSpace;
         garageLightMapTex.channel = 1;
@@ -5415,7 +5422,10 @@ window.EPI_BOOT = (function () {
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
         applyTimeOfDayLighting(state.timeOfDay !== "night");
         syncPartVisuals();
-      }, trackGarageModelBytes("assets/garage.glb"));
+      }, trackGarageModelBytes("assets/garage.glb"), function (err) {
+        console.error("[garage] garage.glb failed to load", err);
+        garageAssetsFailed.add("assets/garage.glb");
+      });
     }
 
     if (glbs.indexOf("assets/thermolock82.glb") !== -1) {
@@ -5468,7 +5478,10 @@ window.EPI_BOOT = (function () {
         if (pitchRoom && pitchRoom.onThermolockReady) {
           pitchRoom.onThermolockReady();
         }
-      }, trackGarageModelBytes("assets/thermolock82.glb"));
+      }, trackGarageModelBytes("assets/thermolock82.glb"), function (err) {
+        console.error("[garage] thermolock82.glb failed to load", err);
+        garageAssetsFailed.add("assets/thermolock82.glb");
+      });
     }
   })();
 
