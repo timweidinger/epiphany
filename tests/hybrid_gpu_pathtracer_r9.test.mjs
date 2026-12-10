@@ -1,0 +1,300 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const LOOKDEV = require(path.join(ROOT, "epiphany_lookdev.js"));
+
+function dirBytes(dir) {
+  let total = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) total += dirBytes(full);
+    else total += fs.statSync(full).size;
+  }
+  return total;
+}
+
+test("dist/vendor/three-bundle.js exposes Three.js r187, addons, and THREE_PT path tracing classes", () => {
+  const bundlePath = path.join(ROOT, "dist", "vendor", "three-bundle.js");
+  assert.ok(fs.existsSync(bundlePath), "dist/vendor/three-bundle.js must exist");
+  const ctx = { window: {}, self: {}, console, performance: { now: () => 0 }, document: { createElement: () => ({}) }, URL };
+  ctx.globalThis = ctx;
+  ctx.window = ctx;
+  ctx.self = ctx;
+  vm.runInNewContext(fs.readFileSync(bundlePath, "utf8"), ctx, { filename: "three-bundle.js" });
+
+  assert.equal(ctx.THREE.REVISION, "187");
+  for (const name of [
+    "GLTFLoader",
+    "DRACOLoader",
+    "EffectComposer",
+    "RenderPass",
+    "ShaderPass",
+    "UnrealBloomPass",
+    "CopyShader",
+    "LuminosityHighPassShader",
+    "FullScreenQuad"
+  ]) {
+    assert.ok(ctx.THREE[name], `THREE.${name} must be defined on mutable wrapper`);
+  }
+  for (const name of [
+    "WebGLPathTracer",
+    "DenoiseMaterial",
+    "ShapedAreaLight",
+    "PhysicalSpotLight",
+    "PhysicalCamera",
+    "EquirectHdrInfoUniform"
+  ]) {
+    assert.equal(typeof ctx.THREE_PT[name], "function", `THREE_PT.${name} must be a constructor`);
+  }
+});
+
+test("normalizeGeometryVertexColors converts Uint16 COLOR_0 attributes cleanly into Float32 [0, 1]", () => {
+  const raw = new Uint16Array([0, 32768, 65535, 65535, 16384, 0]);
+  const attrs = {
+    color: {
+      array: raw,
+      count: 2,
+      itemSize: 3,
+      normalized: true,
+      getX(i) { return raw[i * 3] / 65535; },
+      getY(i) { return raw[i * 3 + 1] / 65535; },
+      getZ(i) { return raw[i * 3 + 2] / 65535; }
+    }
+  };
+  const geo = {
+    attributes: attrs,
+    setAttribute(name, attr) { this.attributes[name] = attr; }
+  };
+  class FakeBufferAttr {
+    constructor(arr, itemSize, normalized) {
+      this.array = arr;
+      this.itemSize = itemSize;
+      this.count = arr.length / itemSize;
+      this.normalized = normalized;
+    }
+  }
+
+  const changed = LOOKDEV.normalizeGeometryVertexColors(geo, { BufferAttribute: FakeBufferAttr });
+  assert.equal(changed, true, "Uint16 COLOR_0 attribute must be normalized");
+  assert.ok(geo.attributes.color.array instanceof Float32Array, "Output array must be Float32Array");
+  assert.equal(geo.attributes.color.normalized, false, "Float32 color attribute must have normalized=false");
+  assert.ok(Math.abs(geo.attributes.color.array[0] - 0.0) < 1e-5);
+  assert.ok(Math.abs(geo.attributes.color.array[1] - 0.5) < 1e-3);
+  assert.ok(Math.abs(geo.attributes.color.array[2] - 1.0) < 1e-5);
+
+  const second = LOOKDEV.normalizeGeometryVertexColors(geo, { BufferAttribute: FakeBufferAttr });
+  assert.equal(second, false, "Float32 COLOR_0 attribute must be skipped idempotently");
+});
+
+test("createHybridPathTracer initializes lazily, runs DenoiseMaterial, switches on camera motion, and disposes cleanly", async () => {
+  const disposed = [];
+  let ptConstructs = 0;
+  let rasterCalls = 0;
+  let ptSampleCalls = 0;
+  let denoiseRenders = 0;
+
+  class FakeColor { constructor(v) { this.v = v; } }
+  class FakeVec2 { constructor(x = 0, y = 0) { this.x = x; this.y = y; } set(x, y) { this.x = x; this.y = y; } }
+  class FakeBox3 {
+    setFromObject() { this.min = { y: 1.0 }; return this; }
+    getCenter(v) { v.x = -0.8; v.y = 1.06; v.z = -2.35; }
+    getSize(v) { v.x = 0.06; v.y = 0.12; v.z = 0.06; }
+    union() { return this; }
+  }
+  class FakeVec3 { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } }
+  class FakeMat {
+    constructor(opts) { Object.assign(this, opts || {}); }
+    clone() { return new FakeMat(this); }
+    dispose() { disposed.push(this.name || "mat"); }
+  }
+  class FakeShapedLight {
+    constructor(c, i, w, h) {
+      this.color = c;
+      this.intensity = i;
+      this.width = w;
+      this.height = h;
+      this.position = { set() {} };
+    }
+    lookAt() {}
+    dispose() { disposed.push("ShapedAreaLight"); }
+  }
+  class FakeDenoiseMat {
+    constructor(p) {
+      this.uniforms = {
+        sigma: { value: p.sigma },
+        kSigma: { value: p.kSigma },
+        threshold: { value: p.threshold },
+        map: { value: null },
+        opacity: { value: 1 }
+      };
+      this.fragmentShader = "";
+    }
+    dispose() { disposed.push("DenoiseMaterial"); }
+  }
+  class FakeFSQ {
+    constructor(mat) { this.material = mat; }
+    render() { denoiseRenders++; }
+    dispose() { disposed.push("DenoiseQuad"); }
+  }
+  class FakeWebGLPathTracer {
+    constructor() {
+      ptConstructs++;
+      this.samples = 0;
+      this.isCompiling = false;
+      this.tiles = new FakeVec2(1, 1);
+      this.textureSize = new FakeVec2(512, 512);
+      this.target = { texture: { id: "pt_tex" } };
+      this._pathTracer = {
+        material: {
+          uniforms: {
+            bvh: { value: { dispose() { disposed.push("bvh"); } } },
+            textures: { value: { __ownerRenderTarget: { dispose() { disposed.push("RenderTarget2DArray"); } } } },
+            envMapInfo: { value: { dispose() { disposed.push("envMapInfo"); } } }
+          },
+          dispose() { disposed.push("PTMat"); }
+        },
+        _blendQuad: { material: { dispose() { disposed.push("BlendMat"); } } }
+      };
+      this._lowResPathTracer = {
+        material: { uniforms: {}, dispose() { disposed.push("LowResPTMat"); } },
+        dispose() { disposed.push("LowResPT"); }
+      };
+    }
+    async setScene() {}
+    updateCamera() {}
+    reset() { this.samples = 0; }
+    renderSample() {
+      ptSampleCalls++;
+      this.samples += 1;
+      if (this.renderToCanvasCallback) this.renderToCanvasCallback(this.target);
+    }
+    dispose() { disposed.push("WebGLPathTracer"); }
+  }
+
+  const fakeThree = {
+    ACESFilmicToneMapping: 4,
+    SRGBColorSpace: "srgb",
+    LinearSRGBColorSpace: "srgb-linear",
+    NoToneMapping: 0,
+    FrontSide: 0,
+    Color: FakeColor,
+    Box3: FakeBox3,
+    Vector3: FakeVec3,
+    MeshPhysicalMaterial: FakeMat,
+    BufferAttribute: class { constructor(a, s, n) { this.array = a; this.itemSize = s; this.normalized = n; } }
+  };
+  const fakePT = {
+    WebGLPathTracer: FakeWebGLPathTracer,
+    DenoiseMaterial: FakeDenoiseMat,
+    ShapedAreaLight: FakeShapedLight,
+    FullScreenQuad: FakeFSQ
+  };
+
+  const contactAoMesh = { isMesh: true, name: "garage_contact_ao", visible: true, material: { name: "Mat_Contact_AO" } };
+  const dynoFluidMesh = {
+    isMesh: true,
+    name: "dyno_fluid_1",
+    visible: true,
+    material: { name: "Mat_Dyno_Fluid" },
+    geometry: {
+      attributes: {
+        color: { array: new Uint16Array([65535, 32768, 0]), count: 1, itemSize: 3, normalized: true, getX: () => 1, getY: () => 0.5, getZ: () => 0 }
+      },
+      setAttribute(k, v) { this.attributes[k] = v; }
+    }
+  };
+  const rasterLight = { isLight: true, visible: true };
+  const origEnv = { id: "pmrem_raster" };
+  const fakeScene = {
+    environment: origEnv,
+    environmentIntensity: 1.0,
+    background: new FakeColor(0x04060c),
+    updateMatrixWorld() {},
+    add() {},
+    remove() {},
+    traverseVisible(fn) { fn(rasterLight); fn(contactAoMesh); fn(dynoFluidMesh); }
+  };
+  const camWorld = new Float32Array(16);
+  const camProj = new Float32Array(16);
+  camWorld[0] = 1;
+  camProj[0] = 1;
+  const fakeCam = {
+    matrixWorld: { elements: camWorld },
+    projectionMatrix: { elements: camProj },
+    updateMatrixWorld() {}
+  };
+  const fakeRenderer = {
+    toneMapping: 0,
+    toneMappingExposure: 1.0,
+    outputColorSpace: "srgb-linear",
+    autoClear: true,
+    getRenderTarget: () => null,
+    setRenderTarget() {}
+  };
+
+  const ctrl = LOOKDEV.createHybridPathTracer({
+    THREE: fakeThree,
+    THREE_PT: fakePT,
+    renderer: fakeRenderer,
+    scene: fakeScene,
+    camera: fakeCam,
+    idleDelayMs: 50,
+    fetch: async () => ({ ok: false })
+  });
+
+  assert.equal(ptConstructs, 0, "Path tracer must be lazy and allocate zero GPU objects at startup");
+  assert.equal(ctrl.isEnabled(), false);
+
+  await ctrl.enable();
+  assert.equal(ptConstructs, 1, "enable() must lazily build WebGLPathTracer once");
+  assert.equal(ctrl.isEnabled(), true);
+  assert.equal(ctrl.isReady(), true);
+  assert.equal(ctrl.getStatus().normalizedVertexColorMeshes, 1, "Uint16 COLOR_0 must be normalized before setScene()");
+  assert.equal(contactAoMesh.visible, true, "Raster contact AO visibility must be restored after setScene() snapshot");
+  assert.equal(rasterLight.visible, true, "Raster lights must be restored after setScene() snapshot");
+  assert.equal(dynoFluidMesh.material.name, "Mat_Dyno_Fluid", "Raster dyno fluid material must be restored verbatim");
+  assert.equal(fakeScene.environment, origEnv, "Raster PMREM environment must be restored verbatim");
+
+  // Idle frame accumulates path-traced sample and presents via DenoiseMaterial
+  ctrl.renderFrame(0.016, 1.0, () => { rasterCalls++; });
+  assert.equal(ptSampleCalls, 1, "Idle frame must accumulate PT sample");
+  assert.equal(denoiseRenders, 1, "Idle frame must present through DenoiseMaterial");
+
+  // Moving camera instantly drops to 60 FPS rasterizer
+  camWorld[12] = 0.5;
+  ctrl.renderFrame(0.016, 1.016, () => { rasterCalls++; });
+  assert.equal(rasterCalls, 1, "Moving camera must drop immediately to 60 FPS rasterizer");
+  assert.equal(ctrl.getStatus().isMoving, true);
+
+  // Deterministic renderSamples accumulates exact target spp
+  const res = await ctrl.renderSamples(8);
+  assert.equal(res.samples, 8, "renderSamples(8) must accumulate 8 samples");
+
+  // Disable disposes every tracked PT GPU resource
+  ctrl.disable();
+  assert.equal(ctrl.isEnabled(), false);
+  for (const tag of ["WebGLPathTracer", "LowResPT", "RenderTarget2DArray", "bvh", "envMapInfo", "DenoiseMaterial", "DenoiseQuad", "ShapedAreaLight"]) {
+    assert.ok(disposed.includes(tag), `disable() must dispose ${tag}`);
+  }
+});
+
+test("game.html wires [P] Path Trace HUD, P hotkey, __epiphanyPathTracer API, uv1/channel=1 lightmap, and dist/ <= 23.4 MiB", () => {
+  const html = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  assert.ok(html.includes('id="navPathTrace"'), "Act 1 HUD must include [P] Path Trace button");
+  assert.ok(html.includes("[P] Path Trace"), "HUD button label must be [P] Path Trace");
+  assert.ok(html.includes("window.__epiphanyPathTracer"), "game.html must expose window.__epiphanyPathTracer API");
+  assert.ok(html.includes("garageLightMapTex.channel = 1"), "garageLightMapTex must bind channel = 1 for r187 uv1");
+  assert.ok(html.includes('setAttribute("uv1"'), "game.html must use uv1 attribute on Three.js r187");
+  assert.equal(html.includes("physicallyCorrectLights"), false, "game.html must remove deprecated physicallyCorrectLights");
+  assert.equal(html.includes("border-left:"), false, "game.html must contain zero border-left: rules");
+  assert.equal(html.includes("\u2014"), false, "game.html must contain zero em dashes");
+
+  const distMiB = dirBytes(path.join(ROOT, "dist")) / (1024 * 1024);
+  assert.ok(distMiB <= 23.4, `dist/ must stay <= 23.4 MiB (got ${distMiB.toFixed(2)} MiB)`);
+});

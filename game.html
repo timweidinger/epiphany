@@ -1522,6 +1522,16 @@ body.workbenchActive #milestoneToastHost {
   border-color: var(--line-amber);
   color: var(--amber-hi);
 }
+.navBtn.ptPill {
+  border-color: rgba(114, 212, 168, 0.42);
+  color: #b7fae0;
+}
+.navBtn.ptPill.active {
+  background: rgba(56, 201, 138, 0.22);
+  border-color: var(--line-emerald);
+  color: #e6fff4;
+  box-shadow: 0 0 12px rgba(56, 201, 138, 0.25);
+}
 
 /* Responsive Phone Landscape (844x390) & Compact Screens */
 @media (max-width: 920px), (max-height: 460px) {
@@ -1665,6 +1675,7 @@ body.workbenchActive #milestoneToastHost {
       <button class="navBtn" id="navAct2" type="button">Act 2: Crew &amp; Funding</button>
       <button class="navBtn" id="navFactoryFloor" type="button">Act 3+ Factory Floor</button>
       <button class="navBtn savePill" id="navSave" type="button" title="Save, Resume &amp; Career Milestones [F5]">Save [F5]</button>
+      <button class="navBtn ptPill" id="navPathTrace" type="button" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>
       <button class="navBtn" id="navMute" type="button" title="Toggle Audio">SFX On</button>
     </div>
   </div>
@@ -1919,16 +1930,8 @@ body.workbenchActive #milestoneToastHost {
   </div>
 </div>
 
-<!-- Self-Contained Local Three.js + Loaders + Post-Processing -->
-<script src="vendor/three.min.js"></script>
-<script src="vendor/GLTFLoader.js"></script>
-<script src="vendor/DRACOLoader.js"></script>
-<script src="vendor/CopyShader.js"></script>
-<script src="vendor/LuminosityHighPassShader.js"></script>
-<script src="vendor/EffectComposer.js"></script>
-<script src="vendor/RenderPass.js"></script>
-<script src="vendor/ShaderPass.js"></script>
-<script src="vendor/UnrealBloomPass.js"></script>
+<!-- Self-Contained Local Three.js r187 + Loaders + Post-Processing + GPU Path Tracer -->
+<script src="vendor/three-bundle.js"></script>
 
 <!-- Inline Deterministic Simulation Engine -->
 <script>
@@ -2605,7 +2608,7 @@ body.workbenchActive #milestoneToastHost {
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     if (repeatX || repeatY) tex.repeat.set(repeatX || 1, repeatY || 1);
-    if (isColor) tex.encoding = THREE.sRGBEncoding;
+    if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     return tex;
   }
@@ -2834,10 +2837,9 @@ body.workbenchActive #milestoneToastHost {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
-  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.physicallyCorrectLights = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   wrap.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -2942,7 +2944,7 @@ body.workbenchActive #milestoneToastHost {
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
       type: rtType,
-      encoding: THREE.LinearEncoding,
+      colorSpace: THREE.NoColorSpace,
       samples: 4
     };
     const threeRev = Number(THREE.REVISION) || 0;
@@ -3530,7 +3532,7 @@ body.workbenchActive #milestoneToastHost {
   gaugeCanvas.height = 256;
   const gaugeCtx = gaugeCanvas.getContext("2d");
   const gaugeTex = new THREE.CanvasTexture(gaugeCanvas);
-  gaugeTex.encoding = THREE.sRGBEncoding;
+  gaugeTex.colorSpace = THREE.SRGBColorSpace;
 
   function drawDynoGauge(tempC, effPct, strokeMm) {
     const g = gaugeCtx;
@@ -4507,7 +4509,8 @@ body.workbenchActive #milestoneToastHost {
         const texLoader = new THREE.TextureLoader();
         garageLightMapTex = texLoader.load(giLmPath, function (t) {
           t.flipY = false;
-          t.encoding = THREE.sRGBEncoding;
+          t.colorSpace = THREE.SRGBColorSpace;
+          t.channel = 1;
           t.generateMipmaps = true;
           t.minFilter = THREE.LinearMipmapLinearFilter;
           t.magFilter = THREE.LinearFilter;
@@ -4515,7 +4518,8 @@ body.workbenchActive #milestoneToastHost {
           garageLightMapLoaded = true;
         });
         garageLightMapTex.flipY = false;
-        garageLightMapTex.encoding = THREE.sRGBEncoding;
+        garageLightMapTex.colorSpace = THREE.SRGBColorSpace;
+        garageLightMapTex.channel = 1;
         garageLightMapTex.generateMipmaps = true;
         garageLightMapTex.minFilter = THREE.LinearMipmapLinearFilter;
         garageLightMapTex.magFilter = THREE.LinearFilter;
@@ -4566,14 +4570,14 @@ body.workbenchActive #milestoneToastHost {
         };
         root.traverse(function (o) {
           if (o.isMesh) {
-            // Detect genuine Blender-packed UVMap_GI (TEXCOORD_1) BEFORE applying fallback uv->uv2 copy!
-            const hasCyclesLightMapUv2 = !!(o.geometry && o.geometry.attributes && o.geometry.attributes.uv2);
-            if (o.geometry && o.geometry.attributes && o.geometry.attributes.uv && !hasCyclesLightMapUv2) {
-              o.geometry.setAttribute("uv2", o.geometry.attributes.uv);
+            // Detect genuine Blender-packed UVMap_GI (TEXCOORD_1 -> uv1 in r152+) BEFORE applying fallback uv->uv1 copy!
+            const hasCyclesLightMapUv1 = !!(o.geometry && o.geometry.attributes && (o.geometry.attributes.uv1 || o.geometry.attributes.uv2));
+            if (o.geometry && o.geometry.attributes && o.geometry.attributes.uv && !hasCyclesLightMapUv1) {
+              o.geometry.setAttribute("uv1", o.geometry.attributes.uv);
             }
             const isLamp = o.name === "prop_lamp" || (o.parent && o.parent.name === "prop_lamp");
             const isContactAo = o.name === "garage_contact_ao" || (o.parent && o.parent.name === "garage_contact_ao") || o.name === "floor_oil_stains";
-            const useLm = hasCyclesLightMapUv2 && !isContactAo && !isLamp;
+            const useLm = hasCyclesLightMapUv1 && !isContactAo && !isLamp;
             o.castShadow = !isLamp && !isContactAo;
             o.receiveShadow = !isContactAo;
             if (isContactAo) o.renderOrder = o.name === "floor_oil_stains" ? 1 : 2;
@@ -4708,8 +4712,8 @@ body.workbenchActive #milestoneToastHost {
             const clone = child.clone();
             clone.traverse(function (o) {
               if (o.isMesh) {
-                if (o.geometry && o.geometry.attributes && o.geometry.attributes.uv && !o.geometry.attributes.uv2) {
-                  o.geometry.setAttribute("uv2", o.geometry.attributes.uv);
+                if (o.geometry && o.geometry.attributes && o.geometry.attributes.uv && !o.geometry.attributes.uv1) {
+                  o.geometry.setAttribute("uv1", o.geometry.attributes.uv);
                 }
                 o.castShadow = true;
                 o.receiveShadow = true;
@@ -5506,6 +5510,15 @@ body.workbenchActive #milestoneToastHost {
     if (k === "e" && cameraMode === "fp" && document.getElementById("factoryModal").classList.contains("hidden")) {
       const hit = raycastCenterTarget();
       if (hit) hit.action();
+    }
+    if (k === "p") {
+      const ae = document.activeElement;
+      const isTyping = !!(ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable));
+      if (!isTyping && document.getElementById("factoryModal").classList.contains("hidden") && hybridPathTracer) {
+        e.preventDefault();
+        hybridPathTracer.toggle();
+        return;
+      }
     }
     if (k === "x") {
       if (cameraMode === "workbench") {
@@ -6404,6 +6417,58 @@ body.workbenchActive #milestoneToastHost {
   document.getElementById("navConsole").addEventListener("click", function () { toggleFactoryConsole(); });
   document.getElementById("navFactoryFloor").addEventListener("click", function () { enterFactoryFloor(); });
   document.getElementById("navSave").addEventListener("click", function () { toggleSaveDrawer(); });
+  function updatePathTraceHud(ptStatus) {
+    const btn = document.getElementById("navPathTrace");
+    if (!btn) return;
+    if (!ptStatus || !ptStatus.enabled) {
+      btn.classList.remove("active");
+      btn.textContent = "[P] Path Trace";
+      return;
+    }
+    btn.classList.add("active");
+    if (!ptStatus.ready) {
+      btn.textContent = "[P] PT Building...";
+    } else if (ptStatus.isMoving) {
+      btn.textContent = "[P] PT 60fps";
+    } else {
+      btn.textContent = "[P] PT " + Math.floor(ptStatus.samples || 0) + " spp";
+    }
+  }
+
+  const hybridPathTracer = (LOOKDEV && LOOKDEV.createHybridPathTracer && window.THREE_PT)
+    ? LOOKDEV.createHybridPathTracer({
+        THREE: THREE,
+        THREE_PT: window.THREE_PT,
+        renderer: renderer,
+        scene: scene,
+        camera: camera,
+        hdrUrl: "assets/ibl/ibl_garage_night.hdr",
+        bounces: 6,
+        transmissiveBounces: 10,
+        filterGlossyFactor: 0.45,
+        maxSamples: 128,
+        enableDenoise: true,
+        onStatusChange: updatePathTraceHud
+      })
+    : null;
+
+  if (hybridPathTracer) {
+    window.__epiphanyPathTracer = {
+      enable: function () { return hybridPathTracer.enable(); },
+      disable: function () { return hybridPathTracer.disable(); },
+      toggle: function () { return hybridPathTracer.toggle(); },
+      getStatus: function () { return hybridPathTracer.getStatus(); },
+      renderSamples: function (n, opts) { return hybridPathTracer.renderSamples(n, opts); },
+      isEnabled: function () { return hybridPathTracer.isEnabled(); },
+      setDenoise: function (on) { return hybridPathTracer.setDenoise(on); },
+      setExposure: function (v) { return hybridPathTracer.setExposure(v); },
+      setMaxSamples: function (n) { return hybridPathTracer.setMaxSamples(n); }
+    };
+  }
+
+  document.getElementById("navPathTrace").addEventListener("click", function () {
+    if (hybridPathTracer) hybridPathTracer.toggle();
+  });
   document.getElementById("navMute").addEventListener("click", function () {
     const m = AudioMgr.toggleMute();
     document.getElementById("navMute").textContent = m ? "SFX Off" : "SFX On";
@@ -6429,6 +6494,7 @@ body.workbenchActive #milestoneToastHost {
 
   function enterDepotLot() {
     if (!depotLot || depotLotActive) return;
+    if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
     if (factoryFloorActive) exitFactoryFloor();
     if (pitchRoomActive) exitPitchRoom();
@@ -6455,12 +6521,12 @@ body.workbenchActive #milestoneToastHost {
     renderer.setRenderTarget(null);
     if (lookdevPipeline) {
       renderer.toneMapping = THREE.NoToneMapping;
-      renderer.outputEncoding = THREE.LinearEncoding;
+      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
       lookdevPipeline.setSize(window.innerWidth, window.innerHeight);
       lookdevPipeline.syncDiagnostics();
     } else if (composer) {
       renderer.toneMapping = THREE.NoToneMapping;
-      renderer.outputEncoding = THREE.LinearEncoding;
+      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
       composer.setSize(window.innerWidth, window.innerHeight);
     }
     document.getElementById("hud").classList.remove("hidden");
@@ -6510,6 +6576,7 @@ body.workbenchActive #milestoneToastHost {
 
   function enterPitchRoom(optionalInvestorId) {
     if (!pitchRoom || pitchRoomActive) return;
+    if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
     if (factoryFloorActive) exitFactoryFloor();
     if (depotLotActive) exitDepotLot();
@@ -6536,12 +6603,12 @@ body.workbenchActive #milestoneToastHost {
     renderer.setRenderTarget(null);
     if (lookdevPipeline) {
       renderer.toneMapping = THREE.NoToneMapping;
-      renderer.outputEncoding = THREE.LinearEncoding;
+      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
       lookdevPipeline.setSize(window.innerWidth, window.innerHeight);
       lookdevPipeline.syncDiagnostics();
     } else if (composer) {
       renderer.toneMapping = THREE.NoToneMapping;
-      renderer.outputEncoding = THREE.LinearEncoding;
+      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
       composer.setSize(window.innerWidth, window.innerHeight);
     }
     document.getElementById("hud").classList.remove("hidden");
@@ -6579,6 +6646,7 @@ body.workbenchActive #milestoneToastHost {
 
   function enterFactoryFloor() {
     if (!factoryFloor || factoryFloorActive) return;
+    if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
     if (depotLotActive) exitDepotLot();
     if (pitchRoomActive) exitPitchRoom();
@@ -6604,12 +6672,12 @@ body.workbenchActive #milestoneToastHost {
     renderer.setRenderTarget(null);
     if (lookdevPipeline) {
       renderer.toneMapping = THREE.NoToneMapping;
-      renderer.outputEncoding = THREE.LinearEncoding;
+      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
       lookdevPipeline.setSize(window.innerWidth, window.innerHeight);
       lookdevPipeline.syncDiagnostics();
     } else if (composer) {
       renderer.toneMapping = THREE.NoToneMapping;
-      renderer.outputEncoding = THREE.LinearEncoding;
+      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
       composer.setSize(window.innerWidth, window.innerHeight);
     }
     document.getElementById("hud").classList.remove("hidden");
@@ -6828,7 +6896,8 @@ body.workbenchActive #milestoneToastHost {
   });
 
   // ===================== Main 60 FPS Render & Physics Loop =====================
-  const clock = new THREE.Clock();
+  let lastFrameMs = performance.now();
+  const loopStartMs = lastFrameMs;
   const desiredCamPos = new THREE.Vector3();
   const desiredLook = new THREE.Vector3();
   const smoothLook = new THREE.Vector3(0.0, 1.35, -2.0);
@@ -6837,8 +6906,10 @@ body.workbenchActive #milestoneToastHost {
 
   function animate() {
     requestAnimationFrame(animate);
-    const dt = Math.min(0.05, clock.getDelta());
-    const elapsed = clock.elapsedTime;
+    const nowMs = performance.now();
+    const dt = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
+    lastFrameMs = nowMs;
+    const elapsed = (nowMs - loopStartMs) * 0.001;
     if (dt > 0) {
       fpsAvg = fpsAvg * 0.92 + (1 / dt) * 0.08;
       frameCount++;
@@ -7146,12 +7217,19 @@ body.workbenchActive #milestoneToastHost {
     }
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
-    if (lookdevPipeline) {
-      lookdevPipeline.render(dt, elapsed);
-    } else if (composer) {
-      composer.render();
+    const rasterRender = function () {
+      if (lookdevPipeline) {
+        lookdevPipeline.render(dt, elapsed);
+      } else if (composer) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+    };
+    if (hybridPathTracer && hybridPathTracer.isEnabled()) {
+      hybridPathTracer.renderFrame(dt, elapsed, rasterRender);
     } else {
-      renderer.render(scene, camera);
+      rasterRender();
     }
   }
 
@@ -7232,7 +7310,7 @@ body.workbenchActive #milestoneToastHost {
       return {
         toneMapping: renderer.toneMapping,
         toneMappingExposure: renderer.toneMappingExposure,
-        outputEncoding: renderer.outputEncoding,
+        outputColorSpace: renderer.outputColorSpace,
         composer: !!composer,
         bloom: !!bloomPass,
         grade: !!gradePass,

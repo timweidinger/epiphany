@@ -65,7 +65,7 @@
     let factoryState = null;
     let prevToneMapping = null;
     let prevToneMappingExposure = null;
-    let prevOutputEncoding = null;
+    let prevOutputColorSpace = null;
     let prevShadowAutoUpdate = null;
     let prevPixelRatio = null;
     let msaaSamplesActive = 0;
@@ -415,7 +415,7 @@
 
     // ===================== Procedural 2K Industrial PBR Texture Generators =====================
     function configureTextureFiltering(tex, repX, repY, isLinear) {
-      tex.encoding = isLinear ? THREE.LinearEncoding : THREE.sRGBEncoding;
+      tex.colorSpace = isLinear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
       if (repX || repY) {
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
@@ -2052,7 +2052,7 @@
       andonCanvas.height = 256;
       andonCtx = andonCanvas.getContext("2d");
       andonTex = trackTex(new THREE.CanvasTexture(andonCanvas));
-      andonTex.encoding = THREE.sRGBEncoding;
+      andonTex.colorSpace = THREE.SRGBColorSpace;
 
       // Weathered Dusty Industrial Conduit Patina Texture (replaces uniform flat plastic pipe sheen!)
       const conduitPatinaTex = makeCanvasTex(256, 128, function (g, w, h) {
@@ -7705,7 +7705,7 @@
         magFilter: THREE.LinearFilter,
         format: THREE.RGBAFormat,
         type: rtType,
-        encoding: THREE.LinearEncoding,
+        colorSpace: THREE.NoColorSpace,
         samples: 4
       };
       let target;
@@ -7784,14 +7784,14 @@
       // Save host EffectComposer renderer state and enable 4x MSAA + ACESFilmic + HDR bloom
       prevToneMapping = renderer.toneMapping;
       prevToneMappingExposure = renderer.toneMappingExposure;
-      prevOutputEncoding = renderer.outputEncoding;
+      prevOutputColorSpace = renderer.outputColorSpace;
       prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
       prevPixelRatio = renderer.getPixelRatio ? renderer.getPixelRatio() : 1;
       photoPlatesLoaded = false;
       renderer.setRenderTarget(null);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.08;
-      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.needsUpdate = true;
 
@@ -8045,7 +8045,7 @@
       if (prevPixelRatio !== null && renderer.setPixelRatio) renderer.setPixelRatio(prevPixelRatio);
       if (prevToneMapping !== null) renderer.toneMapping = prevToneMapping;
       if (prevToneMappingExposure !== null) renderer.toneMappingExposure = prevToneMappingExposure;
-      if (prevOutputEncoding !== null) renderer.outputEncoding = prevOutputEncoding;
+      if (prevOutputColorSpace !== null) renderer.outputColorSpace = prevOutputColorSpace;
       if (prevShadowAutoUpdate !== null) renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
       renderer.shadowMap.needsUpdate = true;
     }

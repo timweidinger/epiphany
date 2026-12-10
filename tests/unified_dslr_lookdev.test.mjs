@@ -546,20 +546,20 @@ test("Strict hygiene holds across all lookdev files and dist/ stays <= 24 MB", (
   assert.ok(distMb <= 24.0, `dist/ must stay <= 24.0 MB (got ${distMb.toFixed(2)} MB)`);
 });
 
-test("installPcssContactShadows patches Three.js r147 shadowmap_pars_fragment idempotently and earth_clouds.webp stays <= 200 KB", () => {
-  const distThreePath = path.join(ROOT, "dist", "vendor", "three.min.js");
-  assert.ok(fs.existsSync(distThreePath), "dist/vendor/three.min.js must exist after build");
-  const ctx = { window: {}, self: {}, console, performance: { now: () => 0 }, document: { createElement: () => ({}) } };
+test("installPcssContactShadows patches Three.js r187 shadowmap_pars_fragment idempotently and earth_clouds.webp stays <= 200 KB", () => {
+  const distThreePath = path.join(ROOT, "dist", "vendor", "three-bundle.js");
+  assert.ok(fs.existsSync(distThreePath), "dist/vendor/three-bundle.js must exist after build");
+  const ctx = { window: {}, self: {}, console, performance: { now: () => 0 }, document: { createElement: () => ({}) }, URL };
   ctx.globalThis = ctx;
   ctx.window = ctx;
   ctx.self = ctx;
-  vm.runInNewContext(fs.readFileSync(distThreePath, "utf8"), ctx, { filename: "three.min.js" });
+  vm.runInNewContext(fs.readFileSync(distThreePath, "utf8"), ctx, { filename: "three-bundle.js" });
 
   const origChunk = ctx.THREE.ShaderChunk.shadowmap_pars_fragment;
-  assert.equal(origChunk.includes("EPIPHANY_PCSS_R8"), false, "Fresh Three r147 chunk must not contain PCSS marker");
+  assert.equal(origChunk.includes("EPIPHANY_PCSS_R8"), false, "Fresh Three r187 chunk must not contain PCSS marker");
 
   const first = LOOKDEV.installPcssContactShadows(ctx.THREE);
-  assert.equal(first, true, "installPcssContactShadows must return true on real Three.js r147");
+  assert.equal(first, true, "installPcssContactShadows must return true on real Three.js r187");
   const patchedOnce = ctx.THREE.ShaderChunk.shadowmap_pars_fragment;
   assert.ok(patchedOnce.includes("EPIPHANY_PCSS_R8"), "Patched chunk must include PCSS marker");
   assert.ok(patchedOnce.includes("epiphanyPcssIgn"), "Patched chunk must define IGN helper");

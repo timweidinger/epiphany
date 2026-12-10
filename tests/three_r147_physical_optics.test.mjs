@@ -19,39 +19,31 @@ function dirBytes(dir) {
   return total;
 }
 
-test("build.sh bundles Three.js 0.147.0 from jsdelivr and dist/vendor/three.min.js reports REVISION 147", () => {
+test("build.sh bundles Three.js r187 + path tracer locally into dist/vendor/three-bundle.js and reports REVISION >= 147 (187)", () => {
   const buildSh = fs.readFileSync(path.join(ROOT, "build.sh"), "utf8");
-  assert.match(buildSh, /\.cache\/three-r147/, "build.sh must cache into .cache/three-r147");
+  assert.match(buildSh, /\.cache\/three-r187/, "build.sh must cache into .cache/three-r187");
   assert.doesNotMatch(buildSh, /three@0\.128\.0|r128/, "build.sh must not reference Three.js r128");
+  assert.match(buildSh, /three@0\.187\.0/, "build.sh must specify three@0.187.0");
+  assert.match(buildSh, /three-mesh-bvh@0\.9\.17/, "build.sh must specify three-mesh-bvh@0.9.17");
+  assert.match(buildSh, /three-gpu-pathtracer@0\.0\.28/, "build.sh must specify three-gpu-pathtracer@0.0.28");
 
-  const expectedFiles = [
-    "build/three.min.js",
-    "examples/js/loaders/GLTFLoader.js",
-    "examples/js/loaders/DRACOLoader.js",
-    "examples/js/libs/draco/gltf/draco_wasm_wrapper.js",
-    "examples/js/libs/draco/gltf/draco_decoder.wasm",
-    "examples/js/shaders/CopyShader.js",
-    "examples/js/shaders/LuminosityHighPassShader.js",
-    "examples/js/postprocessing/EffectComposer.js",
-    "examples/js/postprocessing/RenderPass.js",
-    "examples/js/postprocessing/ShaderPass.js",
-    "examples/js/postprocessing/UnrealBloomPass.js"
-  ];
-  for (const rel of expectedFiles) {
-    assert.ok(
-      buildSh.includes(`https://cdn.jsdelivr.net/npm/three@0.147.0/${rel}`),
-      `build.sh must fetch three@0.147.0/${rel}`
-    );
-  }
-
-  const distThreePath = path.join(ROOT, "dist", "vendor", "three.min.js");
-  assert.ok(fs.existsSync(distThreePath), "dist/vendor/three.min.js must exist after build");
-  const ctx = { window: {}, self: {}, console, performance: { now: () => 0 }, document: { createElement: () => ({}) } };
+  const distBundlePath = path.join(ROOT, "dist", "vendor", "three-bundle.js");
+  assert.ok(fs.existsSync(distBundlePath), "dist/vendor/three-bundle.js must exist after build");
+  const ctx = { window: {}, self: {}, console, performance: { now: () => 0 }, document: { createElement: () => ({}) }, URL };
   ctx.globalThis = ctx;
   ctx.window = ctx;
   ctx.self = ctx;
-  vm.runInNewContext(fs.readFileSync(distThreePath, "utf8"), ctx, { filename: "three.min.js" });
-  assert.equal(ctx.THREE.REVISION, "147", "Bundled Three.js REVISION must be 147");
+  vm.runInNewContext(fs.readFileSync(distBundlePath, "utf8"), ctx, { filename: "three-bundle.js" });
+  assert.ok(Number(ctx.THREE.REVISION) >= 147, "Bundled Three.js REVISION must be >= 147");
+  assert.equal(ctx.THREE.REVISION, "187", "Bundled Three.js REVISION must be 187");
+  assert.equal(typeof ctx.THREE.GLTFLoader, "function", "THREE.GLTFLoader must be exposed");
+  assert.equal(typeof ctx.THREE.DRACOLoader, "function", "THREE.DRACOLoader must be exposed");
+  assert.equal(typeof ctx.THREE.EffectComposer, "function", "THREE.EffectComposer must be exposed");
+  assert.equal(typeof ctx.THREE.UnrealBloomPass, "function", "THREE.UnrealBloomPass must be exposed");
+  assert.equal(typeof ctx.THREE_PT.WebGLPathTracer, "function", "THREE_PT.WebGLPathTracer must be exposed");
+  assert.equal(typeof ctx.THREE_PT.DenoiseMaterial, "function", "THREE_PT.DenoiseMaterial must be exposed");
+  assert.equal(typeof ctx.THREE_PT.ShapedAreaLight, "function", "THREE_PT.ShapedAreaLight must be exposed");
+  assert.equal(typeof ctx.THREE_PT.PhysicalCamera, "function", "THREE_PT.PhysicalCamera must be exposed");
 });
 
 test("epiphany_lookdev.js uses native WebGLRenderTarget samples: 4 on Three.js r147 without deprecation warnings", () => {

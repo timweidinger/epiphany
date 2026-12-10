@@ -476,8 +476,8 @@
     renderer.setClearColor(0x040812, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
-    if (THREE.sRGBEncoding) {
-      renderer.outputEncoding = THREE.sRGBEncoding;
+    if (THREE.SRGBColorSpace) {
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
     }
     renderer.domElement.className = "globe3dCanvas";
     renderer.domElement.setAttribute("aria-label", "Interactive 3D Satellite Earth Manufacturing Network Globe");
@@ -549,8 +549,8 @@
       tex.anisotropy = maxAniso;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
-      if (isColor && THREE.sRGBEncoding) {
-        tex.encoding = THREE.LinearEncoding; // Shader decodes sRGB->linear explicitly for deterministic ACES
+      if (isColor && THREE.NoColorSpace !== undefined) {
+        tex.colorSpace = THREE.NoColorSpace; // Shader decodes sRGB->linear explicitly for deterministic ACES
       }
       return tex;
     }

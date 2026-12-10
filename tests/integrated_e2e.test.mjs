@@ -175,13 +175,13 @@ test("Renderer, PMREM, Crew 3D disposal, and Modal Exclusivity seams are properl
   assert.ok(enterBlock.includes("EPIPHANY_ACT2_UI.close()"), "enterFactoryFloor must close Act 2 modal");
   assert.ok(enterBlock.includes("act2PilotBanner"), "enterFactoryFloor must hide Act 2 Pilot Banner");
 
-  // 3. factory_3d.js saves and restores renderer toneMapping, outputEncoding, and shadowMap.autoUpdate across mount/unmount
+  // 3. factory_3d.js saves and restores renderer toneMapping, outputColorSpace, and shadowMap.autoUpdate across mount/unmount
   assert.ok(factory3dJs.includes("prevToneMapping = renderer.toneMapping"), "factory_3d.js must save host toneMapping on mount");
-  assert.ok(factory3dJs.includes("prevOutputEncoding = renderer.outputEncoding"), "factory_3d.js must save host outputEncoding on mount");
+  assert.ok(factory3dJs.includes("prevOutputColorSpace = renderer.outputColorSpace"), "factory_3d.js must save host outputColorSpace on mount");
   assert.ok(factory3dJs.includes("renderer.toneMapping = THREE.ACESFilmicToneMapping"), "factory_3d.js must enable ACESFilmicToneMapping");
-  assert.ok(factory3dJs.includes("renderer.outputEncoding = THREE.sRGBEncoding"), "factory_3d.js must enable sRGBEncoding");
+  assert.ok(factory3dJs.includes("renderer.outputColorSpace = THREE.SRGBColorSpace"), "factory_3d.js must enable SRGBColorSpace");
   assert.ok(factory3dJs.includes("renderer.toneMapping = prevToneMapping"), "factory_3d.js must restore host toneMapping on unmount");
-  assert.ok(factory3dJs.includes("renderer.outputEncoding = prevOutputEncoding"), "factory_3d.js must restore host outputEncoding on unmount");
+  assert.ok(factory3dJs.includes("renderer.outputColorSpace = prevOutputColorSpace"), "factory_3d.js must restore host outputColorSpace on unmount");
 
   // 4. act2_ui.js disposes crew3DGroup geometries/materials on rebuild and places all 4 folding tables without overlap
   assert.ok(act2UiJs.includes("disposeGroup3D(crew3DGroup)"), "act2_ui.js must dispose previous crew3DGroup before rebuild");

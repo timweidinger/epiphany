@@ -145,7 +145,7 @@
     let prevPixelRatio = null;
     let prevToneMapping = null;
     let prevToneMappingExposure = null;
-    let prevOutputEncoding = null;
+    let prevOutputColorSpace = null;
     let prevShadowAutoUpdate = null;
     let prevShadowType = null;
     let maxAniso = 8;
@@ -297,7 +297,7 @@
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 128, 128);
       const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.encoding = THREE.sRGBEncoding;
+      tex.colorSpace = THREE.SRGBColorSpace;
       return tex;
     }
 
@@ -375,7 +375,7 @@
       }
 
       const map = trackTex(new THREE.CanvasTexture(cCol));
-      map.encoding = THREE.sRGBEncoding;
+      map.colorSpace = THREE.SRGBColorSpace;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
       map.repeat.set(9, 9);
       map.anisotropy = maxAniso;
@@ -480,7 +480,7 @@
         }
       }
       const map = trackTex(new THREE.CanvasTexture(c));
-      map.encoding = THREE.sRGBEncoding;
+      map.colorSpace = THREE.SRGBColorSpace;
       map.anisotropy = maxAniso;
       const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, 1, 1);
       return { map: map, roughnessMap: roughnessMap };
@@ -507,7 +507,7 @@
         ctx.stroke();
       }
       const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.encoding = THREE.sRGBEncoding;
+      tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(22, 2.2);
       tex.anisotropy = maxAniso;
@@ -562,7 +562,7 @@
       }
 
       const map = trackTex(new THREE.CanvasTexture(c));
-      map.encoding = THREE.sRGBEncoding;
+      map.colorSpace = THREE.SRGBColorSpace;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
       map.repeat.set(8, 2);
       map.anisotropy = maxAniso;
@@ -629,7 +629,7 @@
       }
 
       const map = trackTex(new THREE.CanvasTexture(c));
-      map.encoding = THREE.sRGBEncoding;
+      map.colorSpace = THREE.SRGBColorSpace;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
       map.repeat.set(repX, repY);
       map.anisotropy = maxAniso;
@@ -703,7 +703,7 @@
       ctx.fillText("LUMBER & CONTRACTOR EXIT  |  PRO LOADOUT", 512, 189);
 
       const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.encoding = THREE.sRGBEncoding;
+      tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 4;
       return tex;
     }
@@ -750,7 +750,7 @@
       ctx.fillRect(202, 0, 8, sz);
 
       const map = trackTex(new THREE.CanvasTexture(c));
-      map.encoding = THREE.sRGBEncoding;
+      map.colorSpace = THREE.SRGBColorSpace;
       map.anisotropy = maxAniso;
       map.minFilter = THREE.LinearMipmapLinearFilter;
       const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 2.0, 1, 1);
@@ -809,7 +809,7 @@
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 64, 256);
       const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.encoding = THREE.sRGBEncoding;
+      tex.colorSpace = THREE.SRGBColorSpace;
       return tex;
     }
 
@@ -861,7 +861,7 @@
       }
 
       const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.encoding = THREE.sRGBEncoding;
+      tex.colorSpace = THREE.SRGBColorSpace;
       return tex;
     }
 
@@ -883,7 +883,7 @@
       ctx.fillRect(0, 0, w, h);
 
       const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.encoding = THREE.sRGBEncoding;
+      tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
       tex.repeat.set(3, 1);
@@ -939,7 +939,7 @@
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 128, 128);
       const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.encoding = THREE.sRGBEncoding;
+      tex.colorSpace = THREE.SRGBColorSpace;
       return tex;
     }
 
@@ -2343,7 +2343,7 @@
             mg.lineWidth = 8;
             mg.strokeRect(4, 4, 248, 248);
             const masoniteTex = trackTex(new THREE.CanvasTexture(masoniteCanvas));
-            masoniteTex.encoding = THREE.sRGBEncoding;
+            masoniteTex.colorSpace = THREE.SRGBColorSpace;
             masoniteTex.anisotropy = maxAniso;
 
             const sheetCanvas = document.createElement("canvas");
@@ -2433,7 +2433,7 @@
             sg.bezierCurveTo(270, 566, 294, 602, 338, 586);
             sg.stroke();
             const sheetTex = trackTex(new THREE.CanvasTexture(sheetCanvas));
-            sheetTex.encoding = THREE.sRGBEncoding;
+            sheetTex.colorSpace = THREE.SRGBColorSpace;
             sheetTex.anisotropy = maxAniso;
 
             const cbMasoniteMat = trackMat(new THREE.MeshStandardMaterial({
@@ -3164,7 +3164,7 @@
         magFilter: THREE.LinearFilter,
         format: THREE.RGBAFormat,
         type: rtType,
-        encoding: THREE.LinearEncoding,
+        colorSpace: THREE.NoColorSpace,
         samples: 4
       };
       let target;
@@ -3204,7 +3204,7 @@
 
       // Keep renderer linear so DepotAcesPass performs the sole ACESFilmic + Linear->sRGB transform!
       renderer.toneMapping = THREE.NoToneMapping;
-      renderer.outputEncoding = THREE.LinearEncoding;
+      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     }
 
     // ===================== Mount & Guaranteed +0 Leak Teardown =====================
@@ -3212,11 +3212,11 @@
       if (mounted) return;
       mounted = true;
 
-      // Save host EffectComposer renderer state and enable 4x MSAA + ACESFilmic + sRGB + PCFSoftShadowMap
+      // Save host EffectComposer renderer state and enable 4x MSAA + ACESFilmic + sRGB + PCFShadowMap
       prevPixelRatio = renderer.getPixelRatio ? renderer.getPixelRatio() : 1;
       prevToneMapping = renderer.toneMapping;
       prevToneMappingExposure = renderer.toneMappingExposure;
-      prevOutputEncoding = renderer.outputEncoding;
+      prevOutputColorSpace = renderer.outputColorSpace;
       prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
       prevShadowType = renderer.shadowMap.type;
       maxAniso = (renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
@@ -3225,9 +3225,9 @@
       renderer.setRenderTarget(null);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.96;
-      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.shadowMap.autoUpdate = true;
       renderer.shadowMap.needsUpdate = true;
 
@@ -3375,7 +3375,7 @@
       if (prevPixelRatio !== null && renderer.setPixelRatio) renderer.setPixelRatio(prevPixelRatio);
       if (prevToneMapping !== null) renderer.toneMapping = prevToneMapping;
       if (prevToneMappingExposure !== null) renderer.toneMappingExposure = prevToneMappingExposure;
-      if (prevOutputEncoding !== null) renderer.outputEncoding = prevOutputEncoding;
+      if (prevOutputColorSpace !== null) renderer.outputColorSpace = prevOutputColorSpace;
       if (prevShadowAutoUpdate !== null) renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
       if (prevShadowType !== null) renderer.shadowMap.type = prevShadowType;
       renderer.shadowMap.needsUpdate = true;

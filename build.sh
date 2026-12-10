@@ -4,30 +4,129 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 rm -rf dist
-mkdir -p dist/vendor/draco dist/concept dist/assets dist/audio .cache/three-r147
+mkdir -p dist/vendor/draco dist/concept dist/assets dist/audio .cache/three-r187
 
-# Fetch and cache Three.js r147.0 + GLTFLoader + DRACOLoader + postprocessing locally so dist/ has zero external CDN dependencies at runtime
-fetch_cached() {
-  local name="$1"
-  local url="$2"
-  local dest="$3"
-  if [ ! -s ".cache/three-r147/$name" ]; then
-    curl -fsSL "$url" -o ".cache/three-r147/$name"
+# Build and cache Three.js r187.0 + loaders + postprocessing + three-mesh-bvh + three-gpu-pathtracer locally
+# so dist/ has zero external CDN dependencies at runtime and repeat builds are instant & offline.
+CACHE_DIR=".cache/three-r187"
+if [ ! -s "$CACHE_DIR/three-bundle.js" ] || [ ! -s "$CACHE_DIR/draco_wasm_wrapper.js" ] || [ ! -s "$CACHE_DIR/draco_decoder.wasm" ]; then
+  PKG_DIR="$CACHE_DIR/pkg"
+  mkdir -p "$PKG_DIR"
+  if [ ! -d "$PKG_DIR/node_modules/three" ] || [ ! -d "$PKG_DIR/node_modules/three-mesh-bvh" ] || [ ! -d "$PKG_DIR/node_modules/three-gpu-pathtracer" ]; then
+    if [ -d "/tmp/epiphany_pathtracer_dfr/node_modules/three" ] && [ -d "/tmp/epiphany_pathtracer_dfr/node_modules/three-mesh-bvh" ] && [ -d "/tmp/epiphany_pathtracer_dfr/node_modules/three-gpu-pathtracer" ]; then
+      mkdir -p "$PKG_DIR/node_modules"
+      cp -a /tmp/epiphany_pathtracer_dfr/node_modules/three "$PKG_DIR/node_modules/"
+      cp -a /tmp/epiphany_pathtracer_dfr/node_modules/three-mesh-bvh "$PKG_DIR/node_modules/"
+      cp -a /tmp/epiphany_pathtracer_dfr/node_modules/three-gpu-pathtracer "$PKG_DIR/node_modules/"
+    else
+      (
+        cd "$PKG_DIR"
+        [ -f package.json ] || printf '{"private":true}\n' > package.json
+        npm install --no-audit --no-fund three@0.187.0 three-mesh-bvh@0.9.17 three-gpu-pathtracer@0.0.28
+      )
+    fi
   fi
-  cp ".cache/three-r147/$name" "$dest"
-}
 
-fetch_cached "three.min.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" "dist/vendor/three.min.js"
-fetch_cached "GLTFLoader.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js" "dist/vendor/GLTFLoader.js"
-fetch_cached "DRACOLoader.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/DRACOLoader.js" "dist/vendor/DRACOLoader.js"
-fetch_cached "draco_wasm_wrapper.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/libs/draco/gltf/draco_wasm_wrapper.js" "dist/vendor/draco/draco_wasm_wrapper.js"
-fetch_cached "draco_decoder.wasm" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/libs/draco/gltf/draco_decoder.wasm" "dist/vendor/draco/draco_decoder.wasm"
-fetch_cached "CopyShader.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/CopyShader.js" "dist/vendor/CopyShader.js"
-fetch_cached "LuminosityHighPassShader.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/LuminosityHighPassShader.js" "dist/vendor/LuminosityHighPassShader.js"
-fetch_cached "EffectComposer.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/EffectComposer.js" "dist/vendor/EffectComposer.js"
-fetch_cached "RenderPass.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/RenderPass.js" "dist/vendor/RenderPass.js"
-fetch_cached "ShaderPass.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/ShaderPass.js" "dist/vendor/ShaderPass.js"
-fetch_cached "UnrealBloomPass.js" "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/UnrealBloomPass.js" "dist/vendor/UnrealBloomPass.js"
+  cat > "$PKG_DIR/entry.mjs" <<'EOF'
+import * as THREE_NS from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+import { CopyShader } from "three/examples/jsm/shaders/CopyShader.js";
+import { LuminosityHighPassShader } from "three/examples/jsm/shaders/LuminosityHighPassShader.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import * as THREE_BVH from "three-mesh-bvh";
+import {
+  WebGLPathTracer,
+  PhysicalCamera,
+  PhysicalSpotLight,
+  ShapedAreaLight,
+  DenoiseMaterial,
+  PathTracingRenderer,
+  PathTracingSceneGenerator,
+  DynamicPathTracingSceneGenerator,
+  PhysicalPathTracingMaterial,
+  BlurredEnvMapGenerator,
+  GradientEquirectTexture
+} from "three-gpu-pathtracer";
+import { EquirectHdrInfoUniform } from "three-gpu-pathtracer/src/uniforms/EquirectHdrInfoUniform.js";
+import { RenderTarget2DArray } from "three-gpu-pathtracer/src/uniforms/RenderTarget2DArray.js";
+
+// Link RenderTarget2DArray textures to their owning render target so teardown disposes GPU array targets cleanly (+0/+0).
+const _origSetTextures = RenderTarget2DArray.prototype.setTextures;
+RenderTarget2DArray.prototype.setTextures = function (...args) {
+  if (this.texture) this.texture.__ownerRenderTarget = this;
+  return _origSetTextures.apply(this, args);
+};
+
+const THREE = Object.assign({}, THREE_NS, {
+  GLTFLoader,
+  DRACOLoader,
+  EffectComposer,
+  RenderPass,
+  ShaderPass,
+  UnrealBloomPass,
+  FullScreenQuad,
+  CopyShader,
+  LuminosityHighPassShader,
+  mergeGeometries
+});
+
+const THREE_PT = {
+  WebGLPathTracer,
+  PhysicalCamera,
+  PhysicalSpotLight,
+  ShapedAreaLight,
+  DenoiseMaterial,
+  EquirectHdrInfoUniform,
+  PathTracingRenderer,
+  PathTracingSceneGenerator,
+  DynamicPathTracingSceneGenerator,
+  PhysicalPathTracingMaterial,
+  BlurredEnvMapGenerator,
+  GradientEquirectTexture,
+  MeshBVH: THREE_BVH.MeshBVH,
+  FullScreenQuad
+};
+
+const root = typeof window !== "undefined" ? window : globalThis;
+root.THREE = THREE;
+root.THREE_PT = THREE_PT;
+if (typeof globalThis !== "undefined") {
+  globalThis.THREE = THREE;
+  globalThis.THREE_PT = THREE_PT;
+}
+EOF
+
+  ESBUILD_BIN="$(command -v esbuild || true)"
+  if [ -z "$ESBUILD_BIN" ] && [ -x "/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild" ]; then
+    ESBUILD_BIN="/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild"
+  fi
+  if [ -z "$ESBUILD_BIN" ]; then
+    (cd "$PKG_DIR" && npm install --no-audit --no-fund esbuild)
+    ESBUILD_BIN="$PKG_DIR/node_modules/.bin/esbuild"
+  fi
+
+  "$ESBUILD_BIN" "$PKG_DIR/entry.mjs" \
+    --bundle \
+    --format=iife \
+    --minify \
+    --target=es2020 \
+    '--banner:js=var __epiphanyBundleUrl=(typeof document!=="undefined"&&document.currentScript&&document.currentScript.src)||(typeof location!=="undefined"&&location.href)||"http://localhost/vendor/three-bundle.js";' \
+    '--define:import.meta.url=__epiphanyBundleUrl' \
+    --outfile="$CACHE_DIR/three-bundle.js"
+
+  cp "$PKG_DIR/node_modules/three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js" "$CACHE_DIR/draco_wasm_wrapper.js"
+  cp "$PKG_DIR/node_modules/three/examples/jsm/libs/draco/gltf/draco_decoder.wasm" "$CACHE_DIR/draco_decoder.wasm"
+fi
+
+cp "$CACHE_DIR/three-bundle.js" "dist/vendor/three-bundle.js"
+cp "$CACHE_DIR/draco_wasm_wrapper.js" "dist/vendor/draco/draco_wasm_wrapper.js"
+cp "$CACHE_DIR/draco_decoder.wasm" "dist/vendor/draco/draco_decoder.wasm"
 
 # Copy concept art, Blender GLB assets, satellite Earth & factory photographic PBR WebP textures, runtime Act 2 PBR plates, ElevenLabs audio, and modular Factory Floor engines if present
 [ -d concept ] && cp -r concept/. dist/concept/
