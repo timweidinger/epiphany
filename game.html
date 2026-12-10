@@ -3135,10 +3135,15 @@ body.workbenchActive #milestoneToastHost {
   bayShelfFill.position.set(-2.10, 1.82, -1.68);
   scene.add(bayShelfFill);
 
-  // Restrained interior engine-bay specular fill (Cycles 6-bounce GI lightmap lifts deep recesses without artificial point-light bands!)
-  const engineBayBounce = new THREE.PointLight(0xffcc8f, 0.24, 1.8, 2.0);
-  engineBayBounce.position.set(-1.46, 1.06, -1.04);
+  // Soft overhead-reflected fluorescent shop indirect fill lifting valve cover, finned alternator, radiator top tank & front grille!
+  const engineBayBounce = new THREE.PointLight(0xf4efe6, 0.92, 2.8, 1.65);
+  engineBayBounce.position.set(-1.26, 1.24, -1.36);
   scene.add(engineBayBounce);
+
+  // Calibrated soft indirect fluorescent bounce aimed upward onto the open hood underside stamped X/H bracing & cutouts!
+  const hoodUnderBounce = new THREE.PointLight(0xf4efe6, 1.30, 3.2, 1.55);
+  hoodUnderBounce.position.set(-1.18, 1.06, -1.74);
+  scene.add(hoodUnderBounce);
 
   // Warm neutral-tungsten key illuminating the cast-iron bench vise, bright brushed 6061 aluminum dyno rig, brass Bourdon gauge & stainless calipers!
   const dynoBenchKey = new THREE.PointLight(0xffe8cc, 0.90, 3.0, 1.72);
@@ -4106,9 +4111,21 @@ body.workbenchActive #milestoneToastHost {
     }
 
     if (nm.indexOf("car_charcoal") !== -1 || nm.indexOf("car_paint") !== -1) {
-      const pm = toPhysical(mat, { clearcoat: 0.88, clearcoatRoughness: 0.09, roughness: 0.22, metalness: 0.44, envMapIntensity: 0.38 });
-      pm.color.setHex(0x151920);
+      const pm = toPhysical(mat, { clearcoat: 0.76, clearcoatRoughness: 0.14, roughness: 0.28, metalness: 0.40, envMapIntensity: 0.68 });
+      pm.color.setHex(0xffffff);
       return pm;
+    }
+    if (nm.indexOf("car_hood_underside") !== -1) {
+      mat.envMapIntensity = 0.62;
+      mat.aoMapIntensity = 0.80;
+      if (mat.normalScale) mat.normalScale.set(1.05, 1.05);
+      return finalize(mat);
+    }
+    if (nm.indexOf("tig_weld") !== -1) {
+      mat.envMapIntensity = 1.12;
+      mat.aoMapIntensity = 0.84;
+      if (mat.normalScale) mat.normalScale.set(0.92, 0.92);
+      return finalize(mat);
     }
     if (nm.indexOf("cast_iron_vise") !== -1 || nm.indexOf("bench_vice") !== -1) {
       mat.envMapIntensity = 0.96;
@@ -4117,10 +4134,10 @@ body.workbenchActive #milestoneToastHost {
       return finalize(mat);
     }
     if (nm.indexOf("braided_steel") !== -1) {
-      // Crisp tight 2x finer silver braided stainless AN-8 hose: clear diagonal diamond weave, zero noisy bumps!
-      mat.envMapIntensity = 1.28;
-      mat.aoMapIntensity = 0.86;
-      if (mat.normalScale) mat.normalScale.set(0.45, 0.45);
+      // High-contrast 64-wire silver braided stainless AN-8 hose: crisp visible cross-hatch diamond weave!
+      mat.envMapIntensity = 1.32;
+      mat.aoMapIntensity = 0.92;
+      if (mat.normalScale) mat.normalScale.set(0.95, 0.95);
       return finalize(mat);
     }
     if (nm.indexOf("brushed_stainless") !== -1) {
@@ -4159,10 +4176,10 @@ body.workbenchActive #milestoneToastHost {
       return finalize(mat);
     }
     if (nm.indexOf("cast_alum_engine") !== -1) {
-      // Crisp sand-cast automotive DOHC engine aluminum with realistic micro-pitting & oil-seepage contrast
-      mat.envMapIntensity = 0.78;
-      mat.aoMapIntensity = 0.88;
-      if (mat.normalScale) mat.normalScale.set(0.72, 0.72);
+      // Crisp bead-blasted sand-cast automotive DOHC engine aluminum with sharp cooling-fin & alternator speculars
+      mat.envMapIntensity = 0.88;
+      mat.aoMapIntensity = 0.84;
+      if (mat.normalScale) mat.normalScale.set(0.56, 0.56);
       return finalize(mat);
     }
     if (nm.indexOf("radiator_alum_fins") !== -1) {
@@ -4397,7 +4414,24 @@ body.workbenchActive #milestoneToastHost {
       mat.aoMapIntensity = 0.82;
       return finalize(mat);
     }
-    if (nm.indexOf("car_glass") !== -1 || nm.indexOf("headlight") !== -1 || nm.indexOf("amber_lens") !== -1 || nm.indexOf("taillight") !== -1) {
+    if (nm.indexOf("headlight") !== -1) {
+      const pm = toPhysical(mat, {
+        transmission: 0.86,
+        ior: 1.50,
+        thickness: 0.008,
+        roughness: 0.04,
+        metalness: 0.0,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+        envMapIntensity: 1.45,
+        transparent: false,
+        opacity: 1.0
+      });
+      pm.color.setHex(0xeef4fa);
+      if (pm.normalScale) pm.normalScale.set(0.85, 0.85);
+      return pm;
+    }
+    if (nm.indexOf("car_glass") !== -1 || nm.indexOf("amber_lens") !== -1 || nm.indexOf("taillight") !== -1) {
       return toPhysical(mat, { clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.15 });
     }
     if (nm.indexOf("enamel_green") !== -1 || nm.indexOf("toolchest_red") !== -1 || nm.indexOf("vise_enamel") !== -1 || nm.indexOf("used_oil") !== -1 || nm.indexOf("coffee_mug") !== -1) {
@@ -4470,9 +4504,9 @@ body.workbenchActive #milestoneToastHost {
       return finalize(mat);
     }
     if (nm.indexOf("oak_butcher") !== -1) {
-      const pm = toPhysical(mat, { clearcoat: 0.20, clearcoatRoughness: 0.28, envMapIntensity: 0.44 });
-      pm.aoMapIntensity = 0.72;
-      if (pm.normalScale) pm.normalScale.set(1.06, 1.06);
+      const pm = toPhysical(mat, { clearcoat: 0.15, clearcoatRoughness: 0.34, envMapIntensity: 0.48 });
+      pm.aoMapIntensity = 0.78;
+      if (pm.normalScale) pm.normalScale.set(1.26, 1.26);
       return pm;
     }
     if (nm.indexOf("wood_door") !== -1 || nm.indexOf("garagedoor") !== -1) {
@@ -6488,6 +6522,56 @@ body.workbenchActive #milestoneToastHost {
         filterGlossyFactor: 0.45,
         maxSamples: 128,
         enableDenoise: true,
+        buildLights: function (T, TPT) {
+          const lights = [];
+          if (!TPT || typeof TPT.ShapedAreaLight !== "function") return lights;
+
+          // Warm banker's desk lamp over oak workbench, dyno rig, calipers & Wilton vise
+          const deskLampArea = new TPT.ShapedAreaLight(0xffc27a, 34.0, 0.22, 0.22);
+          deskLampArea.isCircular = true;
+          deskLampArea.position.set(-0.58, 1.54, -2.26);
+          deskLampArea.lookAt(-0.82, 0.94, -2.36);
+          lights.push(deskLampArea);
+
+          const dynoBackBounce = new TPT.ShapedAreaLight(0xffdba6, 15.0, 0.28, 0.22);
+          dynoBackBounce.position.set(-0.78, 1.24, -2.72);
+          dynoBackBounce.lookAt(-0.80, 1.04, -2.34);
+          lights.push(dynoBackBounce);
+
+          const benchShopArea = new TPT.ShapedAreaLight(0xffe8c6, 15.5, 1.50, 0.28);
+          benchShopArea.position.set(-0.45, 2.52, -1.35);
+          benchShopArea.lookAt(-0.65, 0.90, -2.25);
+          lights.push(benchShopArea);
+
+          // Overhead fluorescent shop tubes illuminating car bay, open-hood engine bay & shelves
+          const carBayStrip = new TPT.ShapedAreaLight(0xfff1d8, 56.0, 1.55, 0.36);
+          carBayStrip.position.set(-0.82, 2.48, -1.78);
+          carBayStrip.lookAt(-1.95, 0.88, -0.82);
+          lights.push(carBayStrip);
+
+          const centerBayStrip = new TPT.ShapedAreaLight(0xffebd0, 38.0, 1.40, 0.34);
+          centerBayStrip.position.set(-0.14, 2.46, -0.58);
+          centerBayStrip.lookAt(-2.05, 0.92, -1.24);
+          lights.push(centerBayStrip);
+
+          // Calibrated soft overhead fluorescent indirect bounce fill lifting open hood underside bracing, valve cover, alternator & front grille!
+          const hoodUnderBounceArea = new TPT.ShapedAreaLight(0xf4efe6, 11.5, 1.25, 0.78);
+          hoodUnderBounceArea.position.set(-1.14, 1.04, -1.82);
+          hoodUnderBounceArea.lookAt(-1.54, 1.38, -0.73);
+          lights.push(hoodUnderBounceArea);
+
+          const engineFrontFill = new TPT.ShapedAreaLight(0xfff4e4, 21.0, 1.35, 0.36);
+          engineFrontFill.position.set(-0.98, 2.26, -2.02);
+          engineFrontFill.lookAt(-1.34, 0.72, -1.26);
+          lights.push(engineFrontFill);
+
+          const windowPortal = new TPT.ShapedAreaLight(0x8eaed8, 3.0, 1.25, 0.95);
+          windowPortal.position.set(-3.28, 1.72, -0.35);
+          windowPortal.lookAt(0.0, 1.15, -1.15);
+          lights.push(windowPortal);
+
+          return lights;
+        },
         onStatusChange: updatePathTraceHud
       })
     : null;
