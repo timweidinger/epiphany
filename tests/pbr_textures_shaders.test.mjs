@@ -127,6 +127,11 @@ test("Material classifier routes all 10 surface classes accurately and exempts o
   assert.equal(PBR.classifyMaterial(mkMat({ name: "mat_eye_cornea", roughness: 0.01 })).exempt, true);
   assert.equal(PBR.classifyMaterial(mkMat({ name: "mat_eyelash_cards", alphaTest: 0.5 })).exempt, true);
   assert.equal(PBR.classifyMaterial(mkMat({ name: "dust_beam", depthWrite: false, transparent: true, opacity: 0.2 })).exempt, true);
+
+  // Authored garage world materials opt out entirely
+  assert.equal(PBR.classifyMaterial(mkMat({ name: "gw_brass_worn", metalness: 1.0, roughness: 0.36 })).exempt, true);
+  assert.equal(PBR.classifyMaterial(mkMat({ name: "Mat_Scanned_Crate", userData: { photoPbr: true } })).exempt, true);
+  assert.equal(PBR.classifyMaterial(mkMat({ name: "Mat_Scanned_Crate", userData: { photoPbr: false } })).classId, "wood_grain");
 });
 
 test("Custom GLSL shader injection patches all 5 modes idempotently, chains existing onBeforeCompile, and skips Beer-Lambert dyno fluid", () => {
