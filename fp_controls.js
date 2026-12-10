@@ -44,7 +44,7 @@
   // eye and look are local meters; lookAround is how far the player may look away from look, in radians.
   const CAR_SPOTS = {
     under_car: { eye: [1.2, 0.12, -0.2], look: [0, 0.1, -0.2], lookAround: 0.7 },   // lying beside the right sill
-    engine_bay: { eye: [0.75, 1.38, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 } // leaning over the right fender
+    engine_bay: { eye: [0.75, 1.3, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 } // leaning over the right fender
   };
 
   // Turns angle a by d toward or past a soft limit: moving outward slows smoothly as a nears lim and never reaches
@@ -551,8 +551,14 @@
       }
     }
 
+    // Whether the game wants the pointer locked right now. A lock that the browser grants after the game stopped
+    // wanting it (a station view that needs the cursor took over while the request was in flight) is released.
+    let lockWanted = false;
+
     function requestLook() {
-      if (locked || lockPending || touchMode || !canvas.requestPointerLock) return;
+      if (touchMode || !canvas.requestPointerLock) return;
+      lockWanted = true;
+      if (locked || lockPending) return;
       lockPending = true;
       let p = null;
       // Raw input skips the operating system's pointer acceleration, so the same hand motion always turns the same angle.
@@ -560,7 +566,7 @@
       if (p && p.catch) {
         p.catch(function (err) {
           lockPending = false;
-          if (!rawLook || !err || err.name !== "NotSupportedError") return;
+          if (!rawLook || !err || err.name !== "NotSupportedError" || !lockWanted) return;
           rawLook = false;
           requestLook();
         });
@@ -568,6 +574,7 @@
     }
 
     function releaseLook() {
+      lockWanted = false;
       if (doc.pointerLockElement === canvas) doc.exitPointerLock();
     }
 
@@ -584,8 +591,14 @@
     }
 
     doc.addEventListener("pointerlockchange", function () {
-      locked = doc.pointerLockElement === canvas;
       lockPending = false;
+      if (doc.pointerLockElement === canvas && !lockWanted) {
+        // A late lock: the cursor belongs to whatever view took over, so give it straight back.
+        doc.exitPointerLock();
+        return;
+      }
+      locked = doc.pointerLockElement === canvas;
+      if (!locked) lockWanted = false;
       // The first motion event after a lock can carry the distance the cursor traveled while it was free.
       skipMove = locked;
       if (!locked) { clearHeld(); lockReleasedMs = performance.now(); }
