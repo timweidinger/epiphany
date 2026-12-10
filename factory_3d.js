@@ -30,12 +30,18 @@
     const onSimStateDelta = opts.onSimStateDelta || function () {};
     const onExitToGarage = opts.onExitToGarage || function () {};
     const playSfx = opts.playSfx || function () {};
+    const toggleMuteOpt = opts.toggleMute || null;
+    const isMutedOpt = opts.isMuted || function () { return false; };
 
     let mounted = false;
     let scene = null;
     let camera = null;
     let pmremTarget = null;
     let factoryState = null;
+    let prevToneMapping = null;
+    let prevToneMappingExposure = null;
+    let prevOutputEncoding = null;
+    let prevShadowAutoUpdate = null;
 
     // Strictly tracked WebGL resources for guaranteed +0 leak teardown & preset switches
     const ownedGeos = [];
@@ -1953,6 +1959,11 @@
       envGroup.add(roofGroup);
 
       scene.add(envGroup);
+      envGroup.updateMatrixWorld(true);
+      envGroup.traverse(function (obj) {
+        if (obj !== roofGroup && obj !== envGroup) obj.matrixAutoUpdate = false;
+      });
+      renderer.shadowMap.needsUpdate = true;
       buildBlueprintGridOverlay();
     }
 
@@ -3007,6 +3018,7 @@
 
       scene.add(machineGroup);
       builtLayoutVersion = factoryState.layoutVersion;
+      renderer.shadowMap.needsUpdate = true;
     }
 
     // ===================== Animate Robotics, Spindles, Belt Scroll, Sparks & Andon Board =====================
@@ -3229,6 +3241,7 @@
         '    <button type="button" class="fBtn" id="fToggleBlueprint">B: Blueprint Layout</button>',
         '    <button type="button" class="fBtn surge" id="fPresetMega">2,500+ Mega-Line</button>',
         '    <button type="button" class="fBtn" id="fPresetStarter">Starter Lines</button>',
+        '    <button type="button" class="fBtn" id="fBtnMute">' + (isMutedOpt() ? "SFX Off" : "SFX On") + '</button>',
         '  </div>',
         '</div>',
         '<div class="fCross" id="fCrosshair"></div>',
@@ -3252,6 +3265,13 @@
       document.getElementById("fPresetStarter").addEventListener("click", function () {
         loadStarterPreset();
       });
+      const muteBtn = document.getElementById("fBtnMute");
+      if (muteBtn && toggleMuteOpt) {
+        muteBtn.addEventListener("click", function () {
+          const m = toggleMuteOpt();
+          muteBtn.textContent = m ? "SFX Off" : "SFX On";
+        });
+      }
     }
 
     function renderBuildPalette() {
@@ -3419,8 +3439,10 @@
     }
 
     // ===================== Camera & Tool Actions =====================
-    function setViewMode(mode) {
-      viewMode = mode === "blueprint" ? "blueprint" : "fp";
+    function setViewMode(mode, silent) {
+      const nextMode = mode === "blueprint" ? "blueprint" : "fp";
+      const changed = nextMode !== viewMode;
+      viewMode = nextMode;
       if (blueprintGroup) blueprintGroup.visible = viewMode === "blueprint";
       if (roofGroup) roofGroup.visible = viewMode === "fp";
       if (convInstArrows) convInstArrows.visible = viewMode === "blueprint";
@@ -3445,6 +3467,9 @@
         bpDist = Math.max(15.5, factoryState.width * 0.88);
       } else if (ghostGroup) {
         ghostGroup.visible = false;
+      }
+      if (!silent && changed) {
+        playSfx("sfx_ui_click");
       }
     }
 
@@ -3752,6 +3777,18 @@
       if (mounted) return;
       mounted = true;
 
+      // Save host EffectComposer renderer state and enable ACESFilmic + sRGB for direct PBR factory rendering
+      prevToneMapping = renderer.toneMapping;
+      prevToneMappingExposure = renderer.toneMappingExposure;
+      prevOutputEncoding = renderer.outputEncoding;
+      prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
+      renderer.setRenderTarget(null);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
+
       scene = new THREE.Scene();
       scene.background = new THREE.Color("#0b1017");
       scene.fog = new THREE.FogExp2("#0b1017", 0.012);
@@ -3813,7 +3850,7 @@
       camera.position.copy(fpPos);
       curLook.set(fpPos.x - Math.sin(fpYaw), fpPos.y + Math.sin(fpPitch), fpPos.z - Math.cos(fpYaw));
       camera.lookAt(curLook);
-      setViewMode("fp");
+      setViewMode("fp", true);
 
       const tel = FSIM.getTelemetry(factoryState);
       updateAndonBoard(tel);
@@ -3890,6 +3927,14 @@
       scene = null;
       camera = null;
       builtLayoutVersion = -1;
+
+      // Restore host renderer state verbatim so Act 1 Garage EffectComposer + CinematicGradePass remain 100% intact
+      renderer.setRenderTarget(null);
+      if (prevToneMapping !== null) renderer.toneMapping = prevToneMapping;
+      if (prevToneMappingExposure !== null) renderer.toneMappingExposure = prevToneMappingExposure;
+      if (prevOutputEncoding !== null) renderer.outputEncoding = prevOutputEncoding;
+      if (prevShadowAutoUpdate !== null) renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
+      renderer.shadowMap.needsUpdate = true;
     }
 
     // ===================== Main Per-Frame Simulation & 60 FPS Render Tick =====================
@@ -4033,6 +4078,34 @@
         }
       },
       upgradeSelectedMachine: upgradeSelectedMachine,
+      placeMachineAt: function (type, tx, tz, dir) {
+        if (!mounted || !factoryState) return { ok: false, reason: "Not mounted" };
+        const simS = getSimState();
+        const res = FSIM.placeMachine(factoryState, type, tx, tz, typeof dir === "number" ? dir : buildDir, {
+          cash: simS ? simS.cash : 0,
+          stage: simS ? Math.max(2, simS.stage || 2) : factoryState.stage
+        });
+        if (res.ok) {
+          if (res.cashDelta) onSimStateDelta({ cashDelta: res.cashDelta });
+          playSfx("sfx_metal_fit");
+          rebuildFactoryScene();
+        } else {
+          playSfx("sfx_ratchet");
+        }
+        return res;
+      },
+      demolishMachineAt: function (tx, tz) {
+        if (!mounted || !factoryState) return { ok: false, reason: "Not mounted" };
+        const res = FSIM.demolishMachine(factoryState, tx, tz, { sandbox: sandboxFree });
+        if (res.ok) {
+          if (res.cashDelta) onSimStateDelta({ cashDelta: res.cashDelta });
+          if (selectedMachineId !== null && !factoryState.machines[selectedMachineId]) selectedMachineId = null;
+          playSfx("sfx_ratchet");
+          rebuildFactoryScene();
+          renderInspector();
+        }
+        return res;
+      },
       getDrawCalls: function () { return renderer.info.render.calls; },
       getWebGLMemory: function () {
         return {

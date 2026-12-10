@@ -17,10 +17,10 @@
   let last3DSignature = "";
 
   const STATION_COORDS = {
-    prep_deburr: { x: 1.52, z: -0.35, rotY: -Math.PI * 0.5 },
-    manual_assembly: { x: 1.52, z: 0.72, rotY: -Math.PI * 0.5 },
-    leak_dyno_qc: { x: 0.42, z: 1.72, rotY: Math.PI },
-    pack_ship: { x: 1.68, z: 1.98, rotY: Math.PI * 0.85 }
+    prep_deburr: { x: 1.85, z: -0.95, rotY: -Math.PI * 0.5 },
+    manual_assembly: { x: 1.85, z: 0.72, rotY: -Math.PI * 0.5 },
+    leak_dyno_qc: { x: 0.42, z: 0.58, rotY: Math.PI * 0.5 },
+    pack_ship: { x: 0.48, z: 2.05, rotY: Math.PI }
   };
 
   function esc(str) {
@@ -312,119 +312,195 @@
   }
 
   // ===================== 3D Garage Folding-Table & Worker Silhouettes =====================
+  function darkenHex(hexVal, factor) {
+    const c = new root.THREE.Color(hexVal);
+    c.multiplyScalar(factor);
+    return c;
+  }
+
+  function disposeGroup3D(group) {
+    if (!group) return;
+    const geos = new Set();
+    const mats = new Set();
+    group.traverse(function (obj) {
+      if (obj.geometry) geos.add(obj.geometry);
+      if (obj.material) {
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach(function (m) { if (m) mats.add(m); });
+        } else {
+          mats.add(obj.material);
+        }
+      }
+    });
+    geos.forEach(function (g) { g.dispose(); });
+    mats.forEach(function (m) { m.dispose(); });
+  }
+
   function buildFoldingTableStation3D(worker, stationId, unitCount) {
     const THREE = root.THREE;
     const g = new THREE.Group();
     g.name = "act2_station_" + stationId;
 
-    const topMat = new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.62, metalness: 0.08 });
-    const legMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.45, metalness: 0.78 });
-    const binBlue = new THREE.MeshStandardMaterial({ color: 0x265c8c, roughness: 0.55 });
-    const binAmber = new THREE.MeshStandardMaterial({ color: 0xc97b28, roughness: 0.55 });
-    const cardMat = new THREE.MeshStandardMaterial({ color: 0x9b744b, roughness: 0.88 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xc99c7c, roughness: 0.75 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: worker.shirtColor || 0x3a526e, roughness: 0.8 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x232b36, roughness: 0.88 });
-    const hatMat = new THREE.MeshStandardMaterial({ color: worker.hatColor || 0xe6a23c, roughness: 0.5 });
-    const metalMat = new THREE.MeshStandardMaterial({ color: 0xcad3dc, metalness: 0.88, roughness: 0.25 });
+    // Calibrated PBR materials tuned for HDR PMREM + UnrealBloomPass + CinematicGradePass (zero white blowout!)
+    const topMat = new THREE.MeshStandardMaterial({ color: 0x525a64, roughness: 0.74, metalness: 0.06, envMapIntensity: 0.28 });
+    const matPad = new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.88, metalness: 0.04, envMapIntensity: 0.18 });
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x2a313a, roughness: 0.42, metalness: 0.82, envMapIntensity: 0.58 });
+    const binBlue = new THREE.MeshStandardMaterial({ color: 0x1d4368, roughness: 0.62, metalness: 0.08, envMapIntensity: 0.24 });
+    const binAmber = new THREE.MeshStandardMaterial({ color: 0x8f551c, roughness: 0.62, metalness: 0.08, envMapIntensity: 0.24 });
+    const cardMat = new THREE.MeshStandardMaterial({ color: 0x6b4b2b, roughness: 0.90, metalness: 0.02, envMapIntensity: 0.20 });
+    const tapeMat = new THREE.MeshStandardMaterial({ color: 0x9b794a, roughness: 0.56, metalness: 0.04, envMapIntensity: 0.24 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0x946a4e, roughness: 0.82, metalness: 0.02, envMapIntensity: 0.18 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: darkenHex(worker.shirtColor || 0x3a526e, 0.58), roughness: 0.90, metalness: 0.02, envMapIntensity: 0.18 });
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x242a32, roughness: 0.88, metalness: 0.04, envMapIntensity: 0.18 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1a212b, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.16 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: 0x2c2018, roughness: 0.84, metalness: 0.06, envMapIntensity: 0.20 });
+    const gloveMat = new THREE.MeshStandardMaterial({ color: 0x2a333e, roughness: 0.80, metalness: 0.05, envMapIntensity: 0.20 });
+    const hatMat = new THREE.MeshStandardMaterial({ color: darkenHex(worker.hatColor || 0xe6a23c, 0.56), roughness: 0.64, metalness: 0.06, envMapIntensity: 0.22 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0xaab4bf, metalness: 0.88, roughness: 0.24, envMapIntensity: 0.85 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xb68432, metalness: 0.90, roughness: 0.26, envMapIntensity: 0.85 });
 
-    // Folding table top (1.12m x 0.04m x 0.54m)
-    const top = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.04, 0.54), topMat);
+    // Blow-molded HDPE folding table top (1.04m x 0.04m x 0.52m) + dark steel rim + ESD rubber work mat
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.04, 0.52), topMat);
     top.position.set(0, 0.74, 0);
     top.castShadow = true;
     top.receiveShadow = true;
     g.add(top);
 
-    // 4 folding steel legs
-    const legOffsets = [[-0.48, -0.22], [0.48, -0.22], [-0.48, 0.22], [0.48, 0.22]];
+    const frameRim = new THREE.Mesh(new THREE.BoxGeometry(1.00, 0.028, 0.48), legMat);
+    frameRim.position.set(0, 0.708, 0);
+    g.add(frameRim);
+
+    const workMat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.008, 0.34), matPad);
+    workMat.position.set(0, 0.764, 0.03);
+    workMat.receiveShadow = true;
+    g.add(workMat);
+
+    // 4 powder-coated folding steel legs + crossbar braces
+    const legGeo = new THREE.CylinderGeometry(0.013, 0.013, 0.72, 8);
+    const legOffsets = [[-0.46, -0.20], [0.46, -0.20], [-0.46, 0.20], [0.46, 0.20]];
     legOffsets.forEach(function (lo) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.74, 8), legMat);
-      leg.position.set(lo[0], 0.37, lo[1]);
-      leg.castShadow = true;
+      const leg = new THREE.Mesh(legGeo, legMat);
+      leg.position.set(lo[0], 0.36, lo[1]);
       g.add(leg);
     });
+    const braceGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.40, 6);
+    [-0.46, 0.46].forEach(function (bx) {
+      const brace = new THREE.Mesh(braceGeo, legMat);
+      brace.position.set(bx, 0.22, 0);
+      brace.rotation.x = Math.PI * 0.5;
+      g.add(brace);
+    });
 
-    // Station-specific tabletop props (parts bins, valve housings, leak gauge, shipping cartons)
-    const bin1 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.11, 0.16), binBlue);
-    bin1.position.set(-0.34, 0.815, -0.10);
-    bin1.castShadow = true;
+    // Station-specific tabletop props (Akro parts bins, CNC ThermoLock housings, brass wax cores)
+    const bin1 = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.10, 0.15), binBlue);
+    bin1.position.set(-0.34, 0.81, -0.11);
+    bin1.receiveShadow = true;
     g.add(bin1);
-    const bin2 = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.10, 0.15), binAmber);
-    bin2.position.set(0.32, 0.81, -0.11);
-    bin2.castShadow = true;
+    const bin2 = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.095, 0.14), binAmber);
+    bin2.position.set(0.34, 0.808, -0.11);
+    bin2.receiveShadow = true;
     g.add(bin2);
 
-    // Aluminum ThermoLock housings sitting on the work mat
+    // Machined 6061-T6 aluminum ThermoLock housings & brass wax actuators sitting on the ESD work mat
+    const valveGeo = new THREE.CylinderGeometry(0.030, 0.030, 0.062, 14);
+    const coreGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.038, 10);
     for (let v = 0; v < 3; v++) {
-      const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.065, 14), metalMat);
-      valve.position.set(-0.10 + v * 0.10, 0.79, 0.04);
-      valve.castShadow = true;
+      const valve = new THREE.Mesh(valveGeo, metalMat);
+      valve.position.set(-0.11 + v * 0.11, 0.798, 0.03);
       g.add(valve);
+      const core = new THREE.Mesh(coreGeo, brassMat);
+      core.position.set(-0.11 + v * 0.11, 0.832, 0.03);
+      g.add(core);
     }
 
-    // Stacked cardboard shipping boxes next to the folding table (scales with output!)
+    // Stacked kraft corrugated shipping boxes neatly placed beside the outer right end (zero table overlap!)
     const boxCount = stationId === "pack_ship" ? Math.min(5, 2 + Math.floor((unitCount || 0) / 4)) : 2;
+    const boxGeo = new THREE.BoxGeometry(0.26, 0.18, 0.22);
+    const tapeGeo = new THREE.BoxGeometry(0.264, 0.008, 0.042);
     for (let b = 0; b < boxCount; b++) {
-      const box = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.20, 0.24), cardMat);
       const col = b % 2;
       const tier = Math.floor(b / 2);
-      box.position.set(0.76 + col * 0.04, 0.10 + tier * 0.205, -0.12 + col * 0.26);
-      box.rotation.y = (b % 2 === 0 ? 0.08 : -0.11);
+      const bx = 0.68 + col * 0.02;
+      const by = 0.09 + tier * 0.182;
+      const bz = -0.11 + col * 0.23;
+      const rot = b % 2 === 0 ? 0.06 : -0.08;
+      const box = new THREE.Mesh(boxGeo, cardMat);
+      box.position.set(bx, by, bz);
+      box.rotation.y = rot;
       box.castShadow = true;
       box.receiveShadow = true;
       g.add(box);
+      const tape = new THREE.Mesh(tapeGeo, tapeMat);
+      tape.position.set(bx, by + 0.091, bz);
+      tape.rotation.y = rot;
+      g.add(tape);
     }
 
-    // Stylized Helper Silhouette standing behind the folding table
+    // Grounded Industrial Helper Silhouette standing behind the folding table
     const helper = new THREE.Group();
-    helper.position.set(0, 0, -0.46);
+    helper.position.set(0, 0, -0.44);
     g.add(helper);
 
-    // Legs
-    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.78, 0.14), pantsMat);
-    legL.position.set(-0.10, 0.39, 0);
-    legL.castShadow = true;
-    helper.add(legL);
-    const legR = legL.clone();
-    legR.position.x = 0.10;
-    helper.add(legR);
+    // Work boots + legs (cylindrical limbs for organic silhouette)
+    const legLimbGeo = new THREE.CylinderGeometry(0.068, 0.058, 0.74, 10);
+    const bootGeo = new THREE.BoxGeometry(0.11, 0.08, 0.20);
+    [-0.10, 0.10].forEach(function (lx) {
+      const leg = new THREE.Mesh(legLimbGeo, pantsMat);
+      leg.position.set(lx, 0.41, 0);
+      helper.add(leg);
+      const boot = new THREE.Mesh(bootGeo, bootMat);
+      boot.position.set(lx, 0.04, 0.04);
+      helper.add(boot);
+    });
 
-    // Torso
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 0.20), shirtMat);
-    torso.position.set(0, 1.04, 0);
+    // Tapered workwear torso + shop apron
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.165, 0.50, 12), shirtMat);
+    torso.scale.set(1.08, 1.0, 0.64);
+    torso.position.set(0, 1.03, 0);
     torso.castShadow = true;
     helper.add(torso);
 
-    // Head + Cap/Hard-hat
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.44, 0.02), apronMat);
+    apron.position.set(0, 0.94, 0.125);
+    helper.add(apron);
+
+    // Neck + Head + Work Cap
     const headPivot = new THREE.Group();
-    headPivot.position.set(0, 1.39, 0.02);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 14), skinMat);
-    head.castShadow = true;
+    headPivot.position.set(0, 1.38, 0.01);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.052, 0.08, 10), skinMat);
+    neck.position.set(0, -0.09, 0);
+    headPivot.add(neck);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 14), skinMat);
     headPivot.add(head);
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.122, 0.065, 14), hatMat);
-    cap.position.set(0, 0.06, 0);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.114, 0.06, 14), hatMat);
+    cap.position.set(0, 0.058, 0);
     headPivot.add(cap);
-    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.015, 0.09), hatMat);
-    brim.position.set(0, 0.035, 0.10);
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.014, 0.085), hatMat);
+    brim.position.set(0, 0.032, 0.095);
     headPivot.add(brim);
     helper.add(headPivot);
 
-    // Working Arms reaching forward over folding table
-    const armLPivot = new THREE.Group();
-    armLPivot.position.set(-0.22, 1.20, 0.04);
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.42, 0.09), shirtMat);
-    armL.position.set(0, -0.18, 0.14);
-    armL.rotation.x = -0.82;
-    armLPivot.add(armL);
-    helper.add(armLPivot);
-
-    const armRPivot = new THREE.Group();
-    armRPivot.position.set(0.22, 1.20, 0.04);
-    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.42, 0.09), shirtMat);
-    armR.position.set(0, -0.18, 0.14);
-    armR.rotation.x = -0.82;
-    armRPivot.add(armR);
-    helper.add(armRPivot);
+    // Articulated shoulders, sleeves & gloved hands reaching forward over the work mat
+    const shoulderGeo = new THREE.SphereGeometry(0.056, 10, 10);
+    const armGeo = new THREE.CylinderGeometry(0.046, 0.040, 0.38, 10);
+    const handGeo = new THREE.SphereGeometry(0.042, 10, 10);
+    function makeArm(sideX) {
+      const pivot = new THREE.Group();
+      pivot.position.set(sideX, 1.21, 0.03);
+      const shoulder = new THREE.Mesh(shoulderGeo, shirtMat);
+      pivot.add(shoulder);
+      const arm = new THREE.Mesh(armGeo, shirtMat);
+      arm.position.set(0, -0.15, 0.14);
+      arm.rotation.x = -0.78;
+      pivot.add(arm);
+      const hand = new THREE.Mesh(handGeo, gloveMat);
+      hand.position.set(0, -0.28, 0.27);
+      pivot.add(hand);
+      helper.add(pivot);
+      return pivot;
+    }
+    const armLPivot = makeArm(-0.22);
+    const armRPivot = makeArm(0.22);
 
     animatedWorkers.push({
       leftArm: armLPivot,
@@ -441,12 +517,14 @@
     const scene = bridge.getScene();
     if (!scene) return;
     const s = ACT2.ensureAct2State(state);
-    const sig = s.act2.crew.map(function (c) { return c.id + "@" + c.stationId; }).join("|") + "#" + (s.finishedUnits || 0);
+    const boxTier = Math.min(5, 2 + Math.floor((s.finishedUnits || s.act2.totalCrewUnits || 0) / 4));
+    const sig = s.act2.crew.map(function (c) { return c.id + "@" + c.stationId; }).join("|") + "#b" + boxTier;
     if (sig === last3DSignature && crew3DGroup) return;
     last3DSignature = sig;
 
     if (crew3DGroup) {
       scene.remove(crew3DGroup);
+      disposeGroup3D(crew3DGroup);
       crew3DGroup = null;
     }
     animatedWorkers = [];
@@ -819,7 +897,10 @@
         }).join("");
 
     const leaseBlock = m.act3FactoryLeaseSigned
-      ? '<div class="a2Pill green" style="padding:6px 10px;">ACT 3 INDUSTRIAL FACTORY LEASE SIGNED (STAGE 2+ ACTIVE)</div>'
+      ? '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
+          '<div class="a2Pill green" style="padding:6px 10px;">ACT 3 INDUSTRIAL FACTORY LEASE SIGNED (STAGE 2+ ACTIVE)</div>' +
+          '<button class="btnPrimary btnEmerald" data-a2act="enter_factory_floor" type="button" style="min-height:34px;font-size:12px;">Enter Act 3+ Factory Floor</button>' +
+        '</div>'
       : m.act3FactoryLeaseUnlocked
         ? '<button class="btnPrimary btnEmerald" data-a2act="sign_act3_lease" type="button" style="width:100%;min-height:36px;font-size:12px;">Sign Act 3 Industrial Factory Lease ($12,000 Deposit)</button>'
         : '<div style="font-size:11px;color:#9fb0c2;">Close any Act 2 funding round to unlock the Act 3 Industrial Factory Lease.</div>';
@@ -1044,7 +1125,7 @@
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
             (!state.act2.act3FactoryLeaseSigned
               ? '<button class="btnPrimary btnEmerald" data-a2act="sign_act3_lease" type="button" style="min-height:38px;">Sign Act 3 Industrial Factory Lease ($12,000)</button>'
-              : '<span class="a2Pill green">ACT 3 INDUSTRIAL FACTORY LEASE SIGNED</span>') +
+              : '<button class="btnPrimary btnEmerald" data-a2act="enter_factory_floor" type="button" style="min-height:38px;">Enter Act 3+ Factory Floor</button>') +
             '<button class="btnGhost" data-a2act="go_deck" type="button" style="min-height:38px;">View Updated Cap Table</button>' +
             '<button class="btnGhost" data-a2act="abandon_pitch" type="button" style="min-height:38px;">Pitch Another Investor</button>' +
           '</div>' +
@@ -1168,7 +1249,7 @@
             commitState(res.state, "sfx_ratchet");
           } else {
             noticeMsg = { text: res.worker.name + " walked off! '" + res.quote + "'", tone: "danger" };
-            commitState(res.state, "sfx_ratchet");
+            commitState(res.state, "sfx_phone_hangup");
           }
           return;
         }
@@ -1296,6 +1377,12 @@
             noticeMsg = { text: res.reason, tone: "danger" };
             render();
           }
+          return;
+        }
+        if (act === "enter_factory_floor") {
+          toggleModal(false);
+          if (bridge && bridge.enterFactoryFloor) bridge.enterFactoryFloor();
+          return;
         }
       });
     });

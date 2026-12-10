@@ -493,8 +493,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   left: 72%;
   width: 16%;
   background: rgba(56, 201, 138, 0.35);
-  border-left: 1px solid var(--emerald);
-  border-right: 1px solid var(--emerald);
+  box-shadow: inset 1px 0 0 var(--emerald), inset -1px 0 0 var(--emerald);
 }
 .torqueNeedle {
   position: absolute;
@@ -1073,6 +1072,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
     let voiceSource = null;
     let activeVoiceToken = 0;
     let phoneRingTimer = null;
+    let activeSfxNodes = 0;
+    let activeLoopNodes = 0;
+    let totalCreatedNodes = 0;
+    let totalDisconnectedNodes = 0;
+    const sfxLog = [];
+    const voiceLog = [];
 
     function ensureCtx() {
       if (!ctx) {
@@ -1119,14 +1124,32 @@ button { font: inherit; color: inherit; cursor: pointer; }
       g.gain.value = vol;
       src.connect(g);
       g.connect(ac.destination);
+      totalCreatedNodes += 2;
+      if (loop) activeLoopNodes += 2;
+      else activeSfxNodes += 2;
+
+      const handle = { src: src, gain: g, loop: !!loop, cleaned: false };
+      function cleanup() {
+        if (handle.cleaned) return;
+        handle.cleaned = true;
+        try { src.disconnect(); } catch (_) {}
+        try { g.disconnect(); } catch (_) {}
+        totalDisconnectedNodes += 2;
+        if (handle.loop) activeLoopNodes = Math.max(0, activeLoopNodes - 2);
+        else activeSfxNodes = Math.max(0, activeSfxNodes - 2);
+      }
+      handle.cleanup = cleanup;
+      src.onended = cleanup;
       src.start(0);
-      return { src: src, gain: g };
+      return handle;
     }
 
     function stopNode(handle) {
-      if (handle && handle.src) {
+      if (!handle) return;
+      if (handle.src) {
         try { handle.src.stop(); } catch (_) {}
       }
+      if (handle.cleanup) handle.cleanup();
     }
 
     function synthTone(freq, dur, type, gainVal, slideTo) {
@@ -1144,12 +1167,26 @@ button { font: inherit; color: inherit; cursor: pointer; }
       g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
       osc.connect(g);
       g.connect(ac.destination);
+      totalCreatedNodes += 2;
+      activeSfxNodes += 2;
+      let cleaned = false;
+      function cleanup() {
+        if (cleaned) return;
+        cleaned = true;
+        try { osc.disconnect(); } catch (_) {}
+        try { g.disconnect(); } catch (_) {}
+        totalDisconnectedNodes += 2;
+        activeSfxNodes = Math.max(0, activeSfxNodes - 2);
+      }
+      osc.onended = cleanup;
       osc.start(now);
       osc.stop(now + dur + 0.02);
     }
 
     function playSfx(key) {
       if (muted) return;
+      sfxLog.push(key);
+      if (sfxLog.length > 80) sfxLog.shift();
       const p = audioPath(key);
       if (p) {
         loadBuffer(p).then(function (buf) { if (buf && !muted) startBuffer(buf, 0.72, false); });
@@ -1213,6 +1250,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
     }
 
     function playVoice(key, speaker, text) {
+      voiceLog.push(key);
+      if (voiceLog.length > 40) voiceLog.shift();
       showSubtitle(speaker, text);
       if (muted) return;
       const p = audioPath(key);
@@ -1243,13 +1282,30 @@ button { font: inherit; color: inherit; cursor: pointer; }
       muted = !muted;
       if (muted) {
         stopNode(musicSource);
+        musicSource = null;
         stopNode(ambSource);
+        ambSource = null;
         stopNode(voiceSource);
+        voiceSource = null;
       }
+      const navBtn = document.getElementById("navMute");
+      if (navBtn) navBtn.textContent = muted ? "SFX Off" : "SFX On";
       return muted;
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, setPhoneRinging, toggleMute, isMuted: function () { return muted; } };
+    function getStats() {
+      return {
+        muted: muted,
+        activeSfxNodes: activeSfxNodes,
+        activeLoopNodes: activeLoopNodes,
+        totalCreatedNodes: totalCreatedNodes,
+        totalDisconnectedNodes: totalDisconnectedNodes,
+        sfxLog: sfxLog.slice(),
+        voiceLog: voiceLog.slice()
+      };
+    }
+
+    return { playSfx, playMusic, playAmbience, playVoice, setPhoneRinging, toggleMute, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
   // ===================== State & Persistence =====================
@@ -1535,11 +1591,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
   function buildEnvMap(isMorning) {
     const envScene = new THREE.Scene();
     envScene.background = new THREE.Color(isMorning ? "#1a2230" : "#04060b");
+    const tmpGeos = [];
+    const tmpMats = [];
 
     function addStrip(w, h, r, g, b, px, py, pz, rx, ry, rz) {
       const m = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false });
       m.color.setRGB(r, g, b);
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+      const geo = new THREE.PlaneGeometry(w, h);
+      tmpGeos.push(geo);
+      tmpMats.push(m);
+      const mesh = new THREE.Mesh(geo, m);
       mesh.position.set(px, py, pz);
       mesh.rotation.set(rx, ry, rz);
       envScene.add(mesh);
@@ -1568,11 +1629,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
       // 5. Deep dark oak bounce from below (keeps shadows rich!)
       addStrip(8.0, 8.0, 0.055, 0.032, 0.018, 0.0, -3.5, 0.0, -Math.PI / 2, 0, 0);
     }
-    return pmremGen.fromScene(envScene, 0.035).texture;
+    const envRt = pmremGen.fromScene(envScene, 0.035);
+    for (let i = 0; i < tmpGeos.length; i++) tmpGeos[i].dispose();
+    for (let i = 0; i < tmpMats.length; i++) tmpMats[i].dispose();
+    return envRt.texture;
   }
 
   const envNight = buildEnvMap(false);
   const envMorning = buildEnvMap(true);
+  pmremGen.dispose();
   scene.environment = envNight;
 
   // ===================== AAA Post-Processing Pipeline (UnrealBloom + Cinematic Filmic Grade) =====================
@@ -3190,6 +3255,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
   function executePartInstall(idx, torqueReading) {
     const part = SIM.BOM_PARTS[idx - 1];
+    if (!part) return;
     const fromWorld = partMeshes[idx] ? partMeshes[idx].position.clone() : TRAY_SLOTS[idx].clone();
     const res = SIM.installPart(state, idx, torqueReading);
     if (!res.ok) return;
@@ -3479,7 +3545,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
     saveState();
     setCameraMode("fp");
     updateHud();
-    toggleFactoryConsole(true, "ops");
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.onPilotPOAccepted();
   });
 
@@ -3494,6 +3559,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (tabName) activeConsoleTab = tabName;
     modal.classList.toggle("hidden", !shouldOpen);
     if (shouldOpen) {
+      if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
+      const banner = document.getElementById("act2PilotBanner");
+      if (banner) banner.classList.add("hidden");
       if (document.pointerLockElement) document.exitPointerLock();
       renderConsoleTab();
     }
@@ -3811,13 +3879,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
       saveState();
     },
     onExitToGarage: function () { exitFactoryFloor(); },
-    playSfx: function (id) { AudioMgr.playSfx(id); }
+    playSfx: function (id) { AudioMgr.playSfx(id); },
+    toggleMute: function () { return AudioMgr.toggleMute(); },
+    isMuted: function () { return AudioMgr.isMuted(); }
   }) : null;
 
   function enterFactoryFloor() {
     if (!factoryFloor || factoryFloorActive) return;
     if (state.phase === "title") beginSession(null);
     toggleFactoryConsole(false);
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
+    const banner = document.getElementById("act2PilotBanner");
+    if (banner) banner.classList.add("hidden");
     factoryFloorActive = true;
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
@@ -3829,7 +3902,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (!factoryFloor || !factoryFloorActive) return;
     factoryFloor.unmount();
     factoryFloorActive = false;
+    renderer.setRenderTarget(null);
+    if (composer) {
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.outputEncoding = THREE.LinearEncoding;
+      composer.setSize(window.innerWidth, window.innerHeight);
+    }
     document.getElementById("hud").classList.remove("hidden");
+    const navMuteBtn = document.getElementById("navMute");
+    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "SFX Off" : "SFX On";
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     updateHud();
@@ -4095,6 +4176,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
     },
     setMorning: function (on) { applyTimeOfDayLighting(!!on); },
     getPostStatus: function () { return { composer: !!composer, bloom: !!bloomPass, grade: !!gradePass }; },
+    getRendererState: function () {
+      return {
+        toneMapping: renderer.toneMapping,
+        toneMappingExposure: renderer.toneMappingExposure,
+        outputEncoding: renderer.outputEncoding,
+        composer: !!composer,
+        bloom: !!bloomPass,
+        grade: !!gradePass,
+        shadowEnabled: renderer.shadowMap.enabled
+      };
+    },
+    getAudioStats: function () { return AudioMgr.getStats(); },
+    toggleMute: function () { return AudioMgr.toggleMute(); },
     assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
     completeDyno: function () {
       const res = SIM.completeDynoNow(state);
@@ -4152,7 +4246,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
       },
       getScene: function () { return scene; },
       playSfx: function (k) { AudioMgr.playSfx(k); },
-      showNotice: function (speaker, text) { showSubtitle(speaker, text); }
+      showNotice: function (speaker, text) { showSubtitle(speaker, text); },
+      enterFactoryFloor: enterFactoryFloor
     });
   }
 
