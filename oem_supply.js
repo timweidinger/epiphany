@@ -1319,10 +1319,21 @@
 
   function deserializeOemState(raw) {
     try {
-      const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+      const parsed = typeof raw === "string"
+        ? JSON.parse(raw)
+        : (raw && typeof raw === "object" ? JSON.parse(JSON.stringify(raw)) : null);
       if (!parsed || typeof parsed !== "object") return createInitialOemState();
       const base = createInitialOemState({ autoActivateStarterPo: false });
-      return Object.assign(base, parsed);
+      const merged = Object.assign(base, parsed);
+      merged.oemRelations = Object.assign(base.oemRelations, parsed.oemRelations || {});
+      merged.oemShipped = Object.assign(base.oemShipped, parsed.oemShipped || {});
+      merged.unlockedCerts = Array.isArray(parsed.unlockedCerts) && parsed.unlockedCerts.length
+        ? parsed.unlockedCerts.slice()
+        : ["shop_cal"];
+      merged.completedContracts = Array.isArray(parsed.completedContracts) ? parsed.completedContracts.slice() : [];
+      merged.pnlHistory = Array.isArray(parsed.pnlHistory) && parsed.pnlHistory.length ? parsed.pnlHistory : base.pnlHistory;
+      merged.recentEvents = Array.isArray(parsed.recentEvents) ? parsed.recentEvents.slice(0, 16) : base.recentEvents;
+      return merged;
     } catch (_) {
       return createInitialOemState();
     }

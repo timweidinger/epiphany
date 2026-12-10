@@ -1526,11 +1526,22 @@
 
   function deserializeState(json) {
     try {
-      const parsed = JSON.parse(json);
+      const parsed = typeof json === "string" ? JSON.parse(json) : (json && typeof json === "object" ? JSON.parse(JSON.stringify(json)) : null);
       if (!parsed || parsed.version !== SAVE_VERSION || !Array.isArray(parsed.installedParts)) {
         return null;
       }
-      return parsed;
+      const base = createInitialState();
+      const merged = Object.assign(base, parsed);
+      merged.dyno = Object.assign(base.dyno, parsed.dyno || {});
+      merged.torqueResults = Object.assign({}, parsed.torqueResults || {});
+      merged.hiredStaff = Object.assign({}, parsed.hiredStaff || {});
+      merged.unlockedGens = Array.isArray(parsed.unlockedGens) && parsed.unlockedGens.length ? parsed.unlockedGens.slice() : [1];
+      merged.completedContracts = Array.isArray(parsed.completedContracts) ? parsed.completedContracts.slice() : [];
+      merged.receivables = Array.isArray(parsed.receivables) ? parsed.receivables : [];
+      merged.loans = Array.isArray(parsed.loans) ? parsed.loans : [];
+      merged.campaignsDone = Array.isArray(parsed.campaignsDone) ? parsed.campaignsDone.slice() : [];
+      merged.log = Array.isArray(parsed.log) ? parsed.log.slice(0, 40) : base.log;
+      return merged;
     } catch (_) {
       return null;
     }

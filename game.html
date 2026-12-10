@@ -788,6 +788,430 @@ button { font: inherit; color: inherit; cursor: pointer; }
   z-index: 14;
 }
 
+/* Title Resume Saved Run Card */
+#resumeRunBanner {
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(16, 23, 33, 0.92), rgba(11, 16, 23, 0.94));
+  border: 1px solid var(--line-amber);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+}
+.resumeHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.resumeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 10px/1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber-hi);
+}
+.resumeTime {
+  font: 500 11px/1 var(--font-mono);
+  color: var(--ink-dim);
+}
+.resumeStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.resumeTile {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(8, 12, 18, 0.72);
+  border: 1px solid var(--line);
+}
+.resumeTile span {
+  display: block;
+  font: 600 9px/1 var(--font-mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  margin-bottom: 4px;
+}
+.resumeTile b {
+  display: block;
+  font: 700 13px/1.1 var(--font-mono);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.resumeTile.amber b { color: var(--amber-hi); }
+.resumeTile.emerald b { color: var(--emerald); }
+.resumeValuationPill {
+  margin-bottom: 12px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: rgba(56, 201, 138, 0.11);
+  border: 1px solid var(--line-emerald);
+  font: 700 12px/1.2 var(--font-mono);
+  color: #9bf2cb;
+  letter-spacing: 0.03em;
+}
+.resumeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+/* Save & Career Milestones Drawer */
+#saveCareerDrawer {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  bottom: 14px;
+  width: min(440px, calc(100vw - 28px));
+  z-index: 92;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(14, 20, 29, 0.96), rgba(10, 14, 21, 0.97));
+  border: 1px solid var(--line-amber);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(14px);
+  overflow: hidden;
+}
+.scHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 16px;
+  background: rgba(20, 28, 40, 0.85);
+  border-bottom: 1px solid var(--line);
+}
+.scTitleWrap h2 {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.scEyebrow {
+  font: 700 10px/1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+.scHeadRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.scStatusChip {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(56, 201, 138, 0.13);
+  border: 1px solid var(--line-emerald);
+  font: 600 10px/1 var(--font-mono);
+  color: #8eecc3;
+  white-space: nowrap;
+}
+.scBody {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.scKpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+.scKpi {
+  padding: 8px 9px;
+  border-radius: 9px;
+  background: rgba(18, 25, 35, 0.82);
+  border: 1px solid var(--line);
+}
+.scKpi span {
+  display: block;
+  font: 600 9px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  margin-bottom: 4px;
+}
+.scKpi b {
+  display: block;
+  font: 700 13px/1.1 var(--font-mono);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.scKpi.amber b { color: var(--amber-hi); }
+.scKpi.emerald b { color: var(--emerald); }
+.scActionRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.scBtn {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: rgba(20, 28, 39, 0.88);
+  color: var(--ink);
+  font: 600 12px/1 var(--font-ui);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.scBtn:hover { border-color: var(--line-amber); background: rgba(29, 39, 54, 0.94); }
+.scBtn.primary {
+  border-color: rgba(247, 199, 116, 0.65);
+  background: linear-gradient(180deg, #e7a742 0%, #bd7e1e 100%);
+  color: #130e06;
+  font-weight: 700;
+}
+.scBtn.danger {
+  border-color: rgba(224, 90, 79, 0.48);
+  color: #ffb2aa;
+  background: rgba(74, 22, 22, 0.45);
+}
+.scBtn.danger:hover { border-color: rgba(224, 90, 79, 0.85); background: rgba(112, 28, 28, 0.65); }
+.scFeedback {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(18, 26, 36, 0.86);
+  border: 1px solid var(--line);
+  font: 500 11px/1.4 var(--font-mono);
+  color: var(--ink-soft);
+}
+.scFeedback.ok { border-color: var(--line-emerald); color: #9bf2cb; }
+.scFeedback.err { border-color: rgba(224, 90, 79, 0.58); color: #ffb2aa; }
+.scImportBox {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(11, 16, 24, 0.9);
+  border: 1px solid var(--line);
+}
+.scImportBox textarea {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #080c12;
+  color: var(--ink);
+  padding: 8px;
+  font: 500 11px/1.35 var(--font-mono);
+  user-select: text;
+}
+.scValuationCard {
+  padding: 12px 13px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(230, 162, 60, 0.14), rgba(56, 201, 138, 0.10));
+  border: 1px solid var(--line-amber);
+}
+.scValTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.scValTop span {
+  font: 700 10px/1 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--amber-hi);
+}
+.scValTop strong {
+  font: 700 11px/1 var(--font-mono);
+  color: var(--emerald);
+}
+.scValMain {
+  font: 800 16px/1.2 var(--font-mono);
+  color: #fff6e5;
+  margin-bottom: 6px;
+}
+.scValMeta {
+  font: 500 11px/1.3 var(--font-mono);
+  color: var(--ink-soft);
+  margin-bottom: 8px;
+}
+.scShareTrack {
+  height: 7px;
+  border-radius: 99px;
+  background: rgba(8, 12, 18, 0.85);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.scShareFill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #e6a23c, #38c98a);
+  transition: width 0.25s ease;
+}
+.scSectionTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font: 700 11px/1 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--amber-hi);
+  margin-bottom: 7px;
+}
+.scMilestoneList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.scMsRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(16, 22, 31, 0.78);
+  border: 1px solid var(--line);
+}
+.scMsRow.done {
+  background: rgba(24, 38, 34, 0.56);
+  border-color: var(--line-emerald);
+}
+.scMsRow.ipo.done {
+  background: linear-gradient(135deg, rgba(230, 162, 60, 0.20), rgba(56, 201, 138, 0.16));
+  border-color: var(--line-amber);
+}
+.scMsIcon {
+  flex: 0 0 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 11px/1 var(--font-mono);
+  background: rgba(12, 16, 22, 0.9);
+  border: 1px solid var(--line);
+  color: var(--ink-dim);
+}
+.scMsRow.done .scMsIcon {
+  background: rgba(56, 201, 138, 0.2);
+  border-color: var(--line-emerald);
+  color: var(--emerald);
+}
+.scMsText { flex: 1; min-width: 0; }
+.scMsTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.scMsTitle {
+  font: 700 12px/1.2 var(--font-ui);
+  color: var(--ink);
+}
+.scMsRow:not(.done) .scMsTitle { color: var(--ink-soft); }
+.scMsAct {
+  font: 700 9px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(230, 162, 60, 0.14);
+  color: var(--amber-hi);
+}
+.scMsSub {
+  margin-top: 2px;
+  font: 400 11px/1.35 var(--font-ui);
+  color: var(--ink-dim);
+}
+.scMsRow.done .scMsSub { color: var(--ink-soft); }
+
+/* Non-Blocking Top-Center Milestone Celebration Toast */
+#milestoneToastHost {
+  position: fixed;
+  top: 104px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 88;
+  width: min(510px, calc(100vw - 32px));
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.msToast {
+  width: 100%;
+  padding: 12px 15px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(16, 23, 33, 0.95), rgba(10, 15, 22, 0.96));
+  border: 1px solid var(--line-amber);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58), 0 0 28px rgba(230, 162, 60, 0.18);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+  animation: msToastIn 0.24s ease-out;
+}
+.msToast.ipo {
+  border-color: rgba(247, 199, 116, 0.85);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65), 0 0 36px rgba(56, 201, 138, 0.24);
+}
+@keyframes msToastIn {
+  from { opacity: 0; transform: translateY(-10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.msToastHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.msToastEyebrow {
+  font: 700 10px/1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber-hi);
+}
+.msToastClose {
+  border: 1px solid var(--line);
+  background: rgba(16, 22, 30, 0.85);
+  color: var(--ink-soft);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font: 700 11px/1 var(--font-mono);
+}
+.msToastClose:hover { border-color: var(--line-amber); color: var(--ink); }
+.msToastTitle {
+  font: 800 15px/1.2 var(--font-ui);
+  color: #fff8ea;
+}
+.msToastSub {
+  margin-top: 3px;
+  font: 400 12px/1.4 var(--font-ui);
+  color: var(--ink-soft);
+}
+.msToastBadge {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(230, 162, 60, 0.24), rgba(56, 201, 138, 0.22));
+  border: 1px solid var(--line-emerald);
+  font: 700 12px/1.1 var(--font-mono);
+  color: #b7fae0;
+}
+.navBtn.savePill {
+  border-color: var(--line-amber);
+  color: var(--amber-hi);
+}
+
 /* Responsive Phone Landscape (844x390) & Compact Screens */
 @media (max-width: 920px), (max-height: 460px) {
   #titleScreen { padding: 14px 18px; }
@@ -830,9 +1254,25 @@ button { font: inherit; color: inherit; cursor: pointer; }
   <div class="titleHero">
     <h1>EPIPHANY</h1>
     <p class="titleLead">Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, win Detroit, and scale into a global automotive factory.</p>
-    <div class="titleActions">
+    <div id="resumeRunBanner" class="hidden">
+      <div class="resumeHead">
+        <span class="resumeBadge"><span class="brandDot"></span> Saved Campaign Ready</span>
+        <span class="resumeTime" id="resumeSavedAt">Auto-Saved</span>
+      </div>
+      <div class="resumeStats">
+        <div class="resumeTile amber"><span>Day</span><b id="resumeDay">1</b></div>
+        <div class="resumeTile emerald"><span>Cash</span><b id="resumeCash">$2,400</b></div>
+        <div class="resumeTile"><span>Stage</span><b id="resumeStage">Stage 1</b></div>
+        <div class="resumeTile amber"><span>Mkt Share</span><b id="resumeShare">0.0%</b></div>
+      </div>
+      <div id="resumeValuationPill" class="resumeValuationPill hidden"></div>
+      <div class="resumeActions">
+        <button id="btnContinue" class="btnPrimary" type="button">Resume Saved Run</button>
+        <button id="btnStartFresh" class="btnGhost" type="button">Start Fresh</button>
+      </div>
+    </div>
+    <div class="titleActions" id="titleDefaultActions">
       <button id="btnStart" class="btnPrimary" type="button">Enter the Garage</button>
-      <button id="btnContinue" class="btnGhost hidden" type="button">Continue Saved Shift</button>
     </div>
   </div>
   <div class="titleMetaGrid">
@@ -864,6 +1304,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
       <button class="navBtn" id="navConsole" type="button">Factory [Tab]</button>
       <button class="navBtn" id="navAct2" type="button">Act 2: Crew &amp; Funding</button>
       <button class="navBtn" id="navFactoryFloor" type="button">Act 3+ Factory Floor</button>
+      <button class="navBtn savePill" id="navSave" type="button" title="Save, Resume &amp; Career Milestones [F5]">Save [F5]</button>
       <button class="navBtn" id="navMute" type="button" title="Toggle Audio">SFX On</button>
     </div>
   </div>
@@ -1028,6 +1469,55 @@ button { font: inherit; color: inherit; cursor: pointer; }
   </div>
 </div>
 
+<!-- Non-Blocking Top-Center Career Milestone Toast -->
+<div id="milestoneToastHost" aria-live="polite"></div>
+
+<!-- Sleek Dark-Slate / Amber Save & Career Milestones Drawer -->
+<div id="saveCareerDrawer" class="hidden" role="dialog" aria-label="Campaign Save and Career Milestones">
+  <div class="scHead">
+    <div class="scTitleWrap">
+      <div class="scEyebrow">Cross-Act Persistence &amp; Career</div>
+      <h2>Campaign Save &amp; Milestones</h2>
+    </div>
+    <div class="scHeadRight">
+      <span class="scStatusChip" id="scSaveStatus">Auto-Save On</span>
+      <button id="btnCloseSaveDrawer" class="btnGhost" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Close [Esc]</button>
+    </div>
+  </div>
+  <div class="scBody">
+    <div class="scKpiGrid" id="scKpiGrid"></div>
+    <div class="scActionRow">
+      <button id="btnSaveNow" class="scBtn primary" type="button">Save Now</button>
+      <button id="btnExportSave" class="scBtn" type="button">Export JSON</button>
+      <button id="btnToggleImport" class="scBtn" type="button">Import JSON</button>
+      <button id="btnResetRun" class="scBtn danger" type="button">Reset Run</button>
+    </div>
+    <div id="scFeedback" class="scFeedback hidden"></div>
+    <div id="scImportBox" class="scImportBox hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <span style="font:700 10px/1 var(--font-mono);text-transform:uppercase;color:var(--amber-hi);letter-spacing:0.08em;">Import Campaign JSON</span>
+        <label style="font:600 11px/1 var(--font-ui);color:var(--cyan);cursor:pointer;">
+          Load .json File
+          <input id="scImportFile" type="file" accept=".json,application/json" style="display:none;">
+        </label>
+      </div>
+      <textarea id="scImportTextarea" placeholder="Paste exported Epiphany campaign JSON here..."></textarea>
+      <div style="display:flex;gap:8px;">
+        <button id="btnApplyImport" class="scBtn primary" type="button" style="flex:1;">Restore Campaign</button>
+        <button id="btnCancelImport" class="scBtn" type="button">Cancel</button>
+      </div>
+    </div>
+    <div class="scValuationCard" id="scValuationCard"></div>
+    <div>
+      <div class="scSectionTitle">
+        <span>Rags-to-Riches Milestones</span>
+        <span id="scMilestoneCount">0 / 8</span>
+      </div>
+      <div class="scMilestoneList" id="scMilestoneList"></div>
+    </div>
+  </div>
+</div>
+
 <!-- Self-Contained Local Three.js + Loaders + Post-Processing -->
 <script src="vendor/three.min.js"></script>
 <script src="vendor/GLTFLoader.js"></script>
@@ -1052,6 +1542,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 <script src="org_hiring.js"></script>
 <script src="factory_sim.js"></script>
 <script src="oem_supply.js"></script>
+<script src="story_beats.js"></script>
+<script src="save_state.js"></script>
 <script src="oem_ui.js"></script>
 <script src="factory_3d.js"></script>
 <script src="depot_lot_3d.js"></script>
@@ -1062,8 +1554,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
   "use strict";
 
   const SIM = window.EPIPHANY_SIM;
+  const SAVE = window.EPIPHANY_SAVE || null;
+  const STORY = window.EPIPHANY_STORY_BEATS || null;
   const ASSET_MANIFEST = /*ASSET_MANIFEST*/;
-  const SAVE_KEY = "epiphany_save_v1";
+  const SAVE_KEY = SAVE ? SAVE.SAVE_KEY : "epiphany_save_v1";
 
   // ===================== Audio Engine (ElevenLabs MP3 via WebAudio Buffer Cache + Mechanical Foley Fallback) =====================
   const AudioMgr = (function () {
@@ -1218,6 +1712,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
         [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
           setTimeout(function () { synthTone(f, 0.45, "triangle", 0.08); }, i * 85);
         });
+      } else if (key === "sfx_milestone") {
+        [587.33, 880.0, 1174.66].forEach(function (f, i) {
+          setTimeout(function () { synthTone(f, 0.36, "triangle", 0.075); }, i * 75);
+        });
+      } else if (key === "sfx_ipo_fanfare") {
+        [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach(function (f, i) {
+          setTimeout(function () { synthTone(f, 0.48, "triangle", 0.085); }, i * 80);
+        });
       } else if (key === "sfx_phone_ring") {
         synthTone(1040, 0.18, "triangle", 0.07, 1020);
         setTimeout(function () { synthTone(1240, 0.18, "triangle", 0.07, 1220); }, 110);
@@ -1313,19 +1815,353 @@ button { font: inherit; color: inherit; cursor: pointer; }
     return { playSfx, playMusic, playAmbience, playVoice, setPhoneRinging, toggleMute, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
-  // ===================== State & Persistence =====================
+  // ===================== State, Cross-Act Persistence & Career Milestones =====================
   let state = SIM.createInitialState();
-  const savedRaw = (function () {
-    try { return localStorage.getItem(SAVE_KEY); } catch (_) { return null; }
-  })();
-  const savedParsed = savedRaw ? SIM.deserializeState(savedRaw) : null;
-  if (savedParsed && savedParsed.phase !== "title") {
-    document.getElementById("btnContinue").classList.remove("hidden");
+  let storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
+  let pendingRestoredFactoryState = null;
+  let depotLotActive = false;
+  let pitchRoomActive = false;
+  let factoryFloorActive = false;
+  let factoryFloor = null;
+  let saveDrawerOpen = false;
+  let resetConfirmArmed = false;
+  let resetConfirmTimer = null;
+  let milestoneToastQueue = [];
+  let activeMilestoneToast = null;
+  let milestoneToastTimer = null;
+  let lastMilestoneTick = 0;
+
+  function getActiveSceneName() {
+    if (factoryFloorActive) return "factory";
+    if (pitchRoomActive) return "pitch_room";
+    if (depotLotActive) return "depot_lot";
+    return "garage";
   }
 
-  function saveState() {
-    try { localStorage.setItem(SAVE_KEY, SIM.serializeState(state)); } catch (_) {}
+  function getCampaignSnapshot() {
+    const fState = (factoryFloor && factoryFloor.getFactoryState && factoryFloor.getFactoryState()) || pendingRestoredFactoryState || null;
+    return {
+      simState: state,
+      factoryState: fState,
+      oemState: state && state.oemSupply ? state.oemSupply : null,
+      orgState: state && state.orgHiring ? state.orgHiring : null,
+      storyState: storyState,
+      activeScene: getActiveSceneName()
+    };
   }
+
+  function updateSaveStatusBadge(res) {
+    const chip = document.getElementById("scSaveStatus");
+    if (!chip) return;
+    if (res && res.ok) {
+      const dt = new Date(res.savedAt || Date.now());
+      const hh = String(dt.getHours()).padStart(2, "0");
+      const mm = String(dt.getMinutes()).padStart(2, "0");
+      const ss = String(dt.getSeconds()).padStart(2, "0");
+      chip.textContent = "Saved " + hh + ":" + mm + ":" + ss;
+    }
+  }
+
+  const autoSaver = SAVE ? SAVE.createAutoSaver(getCampaignSnapshot, {
+    debounceMs: 280,
+    onSaved: updateSaveStatusBadge
+  }) : null;
+
+  let savedCampaign = (function () {
+    if (SAVE) {
+      const loaded = SAVE.loadFromStorage();
+      if (loaded.ok && loaded.data && loaded.data.simState.phase !== "title") {
+        return loaded.data;
+      }
+      return null;
+    }
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      const parsed = raw ? SIM.deserializeState(raw) : null;
+      return parsed && parsed.phase !== "title" ? { simState: parsed, activeScene: "garage" } : null;
+    } catch (_) {
+      return null;
+    }
+  })();
+
+  function renderTitleResumeBanner() {
+    const banner = document.getElementById("resumeRunBanner");
+    const defaultActs = document.getElementById("titleDefaultActions");
+    if (!banner || !defaultActs) return;
+    if (!savedCampaign || !savedCampaign.simState || savedCampaign.simState.phase === "title") {
+      banner.classList.add("hidden");
+      defaultActs.classList.remove("hidden");
+      return;
+    }
+    const sum = savedCampaign.summary || (SAVE ? SAVE.buildSummary({
+      simState: savedCampaign.simState,
+      factoryState: savedCampaign.factoryState || null,
+      oemState: savedCampaign.oemState || null,
+      orgState: savedCampaign.orgState || null,
+      storyState: savedCampaign.storyState || null,
+      activeScene: savedCampaign.activeScene || "garage"
+    }) : null);
+    if (!sum) return;
+
+    document.getElementById("resumeDay").textContent = "Day " + sum.day;
+    document.getElementById("resumeCash").textContent = "$" + Math.round(sum.cash).toLocaleString("en-US");
+    document.getElementById("resumeStage").textContent = "Stage " + sum.stage;
+    document.getElementById("resumeShare").textContent = Number(sum.marketSharePct || 0).toFixed(1) + "%";
+    const savedAtEl = document.getElementById("resumeSavedAt");
+    if (savedAtEl) {
+      const sceneLabel = sum.activeScene === "factory" ? "Factory Floor"
+        : sum.activeScene === "pitch_room" ? "Detroit Boardroom"
+        : sum.activeScene === "depot_lot" ? "Home Depot Lot"
+        : "Garage";
+      savedAtEl.textContent = sceneLabel + " | " + sum.milestoneCount + "/" + sum.milestoneTotal + " Milestones";
+    }
+    const valPill = document.getElementById("resumeValuationPill");
+    if (valPill) {
+      if (sum.isMarketLeader || sum.stage >= 2) {
+        valPill.textContent = sum.valuationBadge;
+        valPill.classList.remove("hidden");
+      } else {
+        valPill.classList.add("hidden");
+      }
+    }
+    banner.classList.remove("hidden");
+    defaultActs.classList.add("hidden");
+  }
+  renderTitleResumeBanner();
+
+  function showMilestoneToast(item) {
+    const host = document.getElementById("milestoneToastHost");
+    if (!host || !item) return;
+    activeMilestoneToast = item;
+    if (milestoneToastTimer) {
+      clearTimeout(milestoneToastTimer);
+      milestoneToastTimer = null;
+    }
+    const badgeHtml = item.valuationBadge
+      ? '<div class="msToastBadge">' + item.valuationBadge + "</div>"
+      : "";
+    host.innerHTML =
+      '<div class="msToast' + (item.isIpoMilestone ? " ipo" : "") + '" data-milestone-id="' + item.id + '">' +
+        '<div class="msToastHead">' +
+          '<span class="msToastEyebrow">Milestone ' + item.index + '/8 | ' + item.act + '</span>' +
+          '<button type="button" class="msToastClose" id="btnDismissMilestoneToast" aria-label="Dismiss milestone">x</button>' +
+        "</div>" +
+        '<div class="msToastTitle">' + item.title + "</div>" +
+        '<div class="msToastSub">' + item.subtitle + "</div>" +
+        badgeHtml +
+      "</div>";
+    const closeBtn = document.getElementById("btnDismissMilestoneToast");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", function () {
+        dismissMilestoneToast();
+      });
+    }
+    milestoneToastTimer = setTimeout(function () {
+      dismissMilestoneToast();
+    }, item.isIpoMilestone ? 7600 : 5400);
+  }
+
+  function dismissMilestoneToast() {
+    const host = document.getElementById("milestoneToastHost");
+    if (milestoneToastTimer) {
+      clearTimeout(milestoneToastTimer);
+      milestoneToastTimer = null;
+    }
+    activeMilestoneToast = null;
+    if (milestoneToastQueue.length > 0) {
+      const next = milestoneToastQueue.shift();
+      showMilestoneToast(next);
+      return;
+    }
+    if (host) host.innerHTML = "";
+  }
+
+  function enqueueMilestoneToasts(list) {
+    if (!Array.isArray(list) || list.length === 0) return;
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (!activeMilestoneToast) {
+        showMilestoneToast(item);
+      } else {
+        milestoneToastQueue.push(item);
+      }
+    }
+    const topItem = list[list.length - 1];
+    if (topItem && topItem.sfx) {
+      AudioMgr.playSfx(topItem.sfx);
+    }
+  }
+
+  function checkStoryMilestones(silent) {
+    if (!STORY || !state || state.phase === "title") return [];
+    const evalRes = STORY.evaluateMilestones(storyState, getCampaignSnapshot());
+    storyState = evalRes.state;
+    if (!silent && evalRes.newlyUnlocked.length > 0) {
+      enqueueMilestoneToasts(evalRes.newlyUnlocked);
+      if (autoSaver) autoSaver.schedule();
+    }
+    if (saveDrawerOpen) renderSaveCareerDrawer();
+    return evalRes.newlyUnlocked;
+  }
+
+  function saveState(immediate) {
+    checkStoryMilestones(false);
+    if (autoSaver) {
+      if (immediate) return autoSaver.flush();
+      autoSaver.schedule();
+      return { ok: true, scheduled: true };
+    }
+    try { localStorage.setItem(SAVE_KEY, SIM.serializeState(state)); } catch (_) {}
+    return { ok: true };
+  }
+
+  function setDrawerFeedback(msg, tone) {
+    const el = document.getElementById("scFeedback");
+    if (!el) return;
+    if (!msg) {
+      el.classList.add("hidden");
+      el.textContent = "";
+      return;
+    }
+    el.textContent = msg;
+    el.className = "scFeedback" + (tone ? " " + tone : "");
+  }
+
+  function renderSaveCareerDrawer() {
+    if (!saveDrawerOpen) return;
+    const snap = getCampaignSnapshot();
+    const sum = SAVE ? SAVE.buildSummary(snap) : {
+      day: state.day, cash: state.cash, stage: state.stage, marketSharePct: 0,
+      activeShifts: 1, execCount: 0, execTotal: 6, machineCount: 0, factoryUnits: 0,
+      milestoneCount: 0, milestoneTotal: 8, valuationUsd: 50000, founderEquityPct: 100,
+      valuationBadge: "$50K Valuation | Founder Stake 100%", isMarketLeader: false
+    };
+    const val = STORY ? STORY.computeIpoValuation(snap.simState, snap.factoryState, snap.oemState, snap.orgState) : null;
+
+    const kpiGrid = document.getElementById("scKpiGrid");
+    if (kpiGrid) {
+      kpiGrid.innerHTML =
+        '<div class="scKpi amber"><span>Day</span><b>Day ' + sum.day + "</b></div>" +
+        '<div class="scKpi emerald"><span>Cash</span><b>$' + Math.round(sum.cash).toLocaleString("en-US") + "</b></div>" +
+        '<div class="scKpi"><span>Stage</span><b>Stage ' + sum.stage + "</b></div>" +
+        '<div class="scKpi amber"><span>Mkt Share</span><b>' + sum.marketSharePct.toFixed(1) + "%</b></div>" +
+        '<div class="scKpi"><span>Shifts</span><b>' + sum.activeShifts + "-Shift</b></div>" +
+        '<div class="scKpi"><span>Exec Org</span><b>' + sum.execCount + "/" + sum.execTotal + "</b></div>" +
+        '<div class="scKpi"><span>Machines</span><b>' + sum.machineCount + "</b></div>" +
+        '<div class="scKpi emerald"><span>Units</span><b>' + Math.round(sum.factoryUnits + (state.totalShipped || 0)).toLocaleString("en-US") + "</b></div>";
+    }
+
+    const valCard = document.getElementById("scValuationCard");
+    if (valCard && val) {
+      const sharePctBar = Math.max(0, Math.min(100, (val.marketSharePct / 25.0) * 100));
+      valCard.innerHTML =
+        '<div class="scValTop">' +
+          "<span>" + (val.isMarketLeader ? "Founder IPO Valuation | Global Tier-1 Leader" : "Live Enterprise Valuation") + "</span>" +
+          "<strong>" + val.evMultiple.toFixed(1) + "x EV/EBITDA</strong>" +
+        "</div>" +
+        '<div class="scValMain">' + val.badgeText + "</div>" +
+        '<div class="scValMeta">Founder Stake Value: ' + val.shortFounderStake +
+          " | Run-Rate Rev: " + STORY.formatUsdShort(val.annualizedRevUsd) +
+          "/yr | Margin: " + val.ebitdaMarginPct.toFixed(1) + "%</div>" +
+        '<div class="scShareTrack"><div class="scShareFill" style="width:' + sharePctBar.toFixed(1) + '%"></div></div>' +
+        '<div style="display:flex;justify-content:space-between;margin-top:4px;font:600 10px/1 var(--font-mono);color:var(--ink-dim);">' +
+          "<span>Tier-1 Share: " + val.marketSharePct.toFixed(1) + "%</span>" +
+          "<span>IPO Target: 25.0%</span>" +
+        "</div>";
+    }
+
+    const countEl = document.getElementById("scMilestoneCount");
+    const listEl = document.getElementById("scMilestoneList");
+    if (STORY && listEl) {
+      const statuses = STORY.getMilestoneStatuses(storyState);
+      const doneCount = statuses.filter(function (x) { return x.unlocked; }).length;
+      if (countEl) countEl.textContent = doneCount + " / " + statuses.length;
+      listEl.innerHTML = statuses.map(function (m) {
+        const cls = "scMsRow" + (m.unlocked ? " done" : "") + (m.isIpoMilestone ? " ipo" : "");
+        const dayTag = m.unlocked ? ("Day " + m.day) : m.act;
+        const badgeLine = m.unlocked && m.valuationBadge
+          ? '<div style="margin-top:4px;font:700 10px/1.2 var(--font-mono);color:#9bf2cb;">' + m.valuationBadge + "</div>"
+          : "";
+        return '<div class="' + cls + '">' +
+          '<div class="scMsIcon">' + (m.unlocked ? "OK" : m.index) + "</div>" +
+          '<div class="scMsText">' +
+            '<div class="scMsTop"><span class="scMsTitle">' + m.title + '</span><span class="scMsAct">' + dayTag + "</span></div>" +
+            '<div class="scMsSub">' + m.subtitle + "</div>" +
+            badgeLine +
+          "</div>" +
+        "</div>";
+      }).join("");
+    }
+  }
+
+  function isSaveDrawerOpen() {
+    return saveDrawerOpen;
+  }
+
+  function openSaveDrawer(silent) {
+    if (state.phase === "title") return;
+    // Strict modal exclusivity: close Factory Console, Act 2 modal, and OEM War-Room modal
+    toggleFactoryConsole(false);
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
+    if (factoryFloor && factoryFloor.isOemModalOpen && factoryFloor.isOemModalOpen()) {
+      factoryFloor.closeOemModal();
+    }
+    if (document.pointerLockElement) {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
+    saveDrawerOpen = true;
+    resetConfirmArmed = false;
+    const resetBtn = document.getElementById("btnResetRun");
+    if (resetBtn) resetBtn.textContent = "Reset Run";
+    setDrawerFeedback("", "");
+    document.getElementById("saveCareerDrawer").classList.remove("hidden");
+    renderSaveCareerDrawer();
+    if (!silent) AudioMgr.playSfx("sfx_ui_click");
+  }
+
+  function closeSaveDrawer(silent) {
+    if (!saveDrawerOpen) return;
+    saveDrawerOpen = false;
+    resetConfirmArmed = false;
+    if (resetConfirmTimer) { clearTimeout(resetConfirmTimer); resetConfirmTimer = null; }
+    document.getElementById("saveCareerDrawer").classList.add("hidden");
+    document.getElementById("scImportBox").classList.add("hidden");
+    if (!silent) AudioMgr.playSfx("sfx_metal_pick");
+  }
+
+  function toggleSaveDrawer() {
+    if (saveDrawerOpen) closeSaveDrawer(false);
+    else openSaveDrawer(false);
+  }
+
+  window.addEventListener("beforeunload", function () {
+    if (autoSaver && state && state.phase !== "title") {
+      autoSaver.flush();
+    }
+  });
+
+  window.addEventListener("keydown", function (e) {
+    if (e.key === "F5" && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      if (state && state.phase !== "title") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        toggleSaveDrawer();
+      }
+      return;
+    }
+    if (saveDrawerOpen) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeSaveDrawer(false);
+        return;
+      }
+      const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : "";
+      if (tag === "textarea" || tag === "input") {
+        e.stopImmediatePropagation();
+      }
+    }
+  }, true);
 
   let subtitleTimer = null;
   function showSubtitle(speaker, text) {
@@ -3186,7 +4022,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
   // Keyboard bindings
   window.addEventListener("keydown", function (e) {
-    if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
+    if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive || saveDrawerOpen) return;
     const k = e.key.toLowerCase();
     keys[k] = true;
     if (k === "tab") {
@@ -3943,13 +4779,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
   document.getElementById("navSleep").addEventListener("click", function () { triggerSleep(); });
   document.getElementById("navConsole").addEventListener("click", function () { toggleFactoryConsole(); });
   document.getElementById("navFactoryFloor").addEventListener("click", function () { enterFactoryFloor(); });
+  document.getElementById("navSave").addEventListener("click", function () { toggleSaveDrawer(); });
   document.getElementById("navMute").addEventListener("click", function () {
     const m = AudioMgr.toggleMute();
     document.getElementById("navMute").textContent = m ? "SFX Off" : "SFX On";
   });
 
   // ===================== Modular Act 2 Home Depot Parking Lot 3D Bridge =====================
-  let depotLotActive = false;
   const depotLot = window.EPIPHANY_DEPOT_LOT_3D ? window.EPIPHANY_DEPOT_LOT_3D.createDepotLot3D({
     renderer: renderer,
     getSimState: function () { return state; },
@@ -3973,6 +4809,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (factoryFloorActive) exitFactoryFloor();
     if (pitchRoomActive) exitPitchRoom();
     toggleFactoryConsole(false);
+    closeSaveDrawer(true);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
     const banner = document.getElementById("act2PilotBanner");
     if (banner) banner.classList.add("hidden");
@@ -3983,6 +4820,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     depotLot.mount();
+    saveState();
     AudioMgr.playSfx("sfx_order_chime");
   }
 
@@ -4007,7 +4845,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
   }
 
   // ===================== Modular Act 2 Detroit 3D Investor Pitch Boardroom Bridge =====================
-  let pitchRoomActive = false;
   function createSharedThermolockReplica() {
     const grp = new THREE.Group();
     const coreParts = [1, 3, 4, 16, 17, 18, 19, 20];
@@ -4048,6 +4885,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (factoryFloorActive) exitFactoryFloor();
     if (depotLotActive) exitDepotLot();
     toggleFactoryConsole(false);
+    closeSaveDrawer(true);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
     const banner = document.getElementById("act2PilotBanner");
     if (banner) banner.classList.add("hidden");
@@ -4058,6 +4896,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     pitchRoom.mount(optionalInvestorId || null);
+    saveState();
     AudioMgr.playSfx("sfx_order_chime");
   }
 
@@ -4082,8 +4921,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   }
 
   // ===================== Modular Act 3+ Factory Floor Bridge =====================
-  let factoryFloorActive = false;
-  const factoryFloor = window.EPIPHANY_FACTORY_3D ? window.EPIPHANY_FACTORY_3D.createFactory3D({
+  factoryFloor = window.EPIPHANY_FACTORY_3D ? window.EPIPHANY_FACTORY_3D.createFactory3D({
     renderer: renderer,
     getSimState: function () { return state; },
     onSimStateDelta: function (delta) {
@@ -4096,6 +4934,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
       saveState();
     },
     onExitToGarage: function () { exitFactoryFloor(); },
+    onOpenSaveDrawer: function () { toggleSaveDrawer(); },
+    isSaveDrawerOpen: isSaveDrawerOpen,
     getCrewGlb: function () { return glbCrewLoaded ? glbCrewTemplate : null; },
     playSfx: function (id) { AudioMgr.playSfx(id); },
     toggleMute: function () { return AudioMgr.toggleMute(); },
@@ -4108,13 +4948,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (depotLotActive) exitDepotLot();
     if (pitchRoomActive) exitPitchRoom();
     toggleFactoryConsole(false);
+    closeSaveDrawer(true);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
     const banner = document.getElementById("act2PilotBanner");
     if (banner) banner.classList.add("hidden");
     factoryFloorActive = true;
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
-    factoryFloor.mount();
+    const targetFactory = pendingRestoredFactoryState || null;
+    pendingRestoredFactoryState = null;
+    factoryFloor.mount(targetFactory);
+    saveState();
     AudioMgr.playSfx("sfx_order_chime");
   }
 
@@ -4134,13 +4978,28 @@ button { font: inherit; color: inherit; cursor: pointer; }
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     updateHud();
+    saveState();
     AudioMgr.playSfx("sfx_metal_pick");
   }
 
-  // Start / Continue Buttons (NO narration on menu click; narration begins strictly inside Act 1 garage scene!)
-  function beginSession(loadedState) {
-    AudioMgr.playSfx("sfx_metal_pick");
-    state = loadedState ? loadedState : SIM.startAct1(SIM.createInitialState());
+  function restoreCampaignData(data, opts) {
+    const o = opts || {};
+    if (!data || !data.simState) return false;
+    closeSaveDrawer(true);
+    if (depotLotActive) exitDepotLot();
+    if (pitchRoomActive) exitPitchRoom();
+    if (factoryFloorActive && data.activeScene !== "factory") exitFactoryFloor();
+
+    state = data.simState;
+    if (data.oemState) state.oemSupply = data.oemState;
+    if (data.orgState) state.orgHiring = data.orgState;
+    storyState = data.storyState || (STORY ? STORY.createInitialStoryState() : storyState);
+    pendingRestoredFactoryState = data.factoryState || null;
+
+    if (factoryFloor && factoryFloor.setFactoryState) {
+      factoryFloor.setFactoryState(pendingRestoredFactoryState);
+    }
+
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
@@ -4153,20 +5012,179 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
     AudioMgr.playMusic("m_opening");
     AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
-    if (!loadedState) {
-      setTimeout(function () {
-        if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
-          AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
-        }
-      }, 750);
-    } else if (state.phase === "morning_ringing") {
+    if (state.phase === "morning_ringing") {
       AudioMgr.setPhoneRinging(true);
     }
-    saveState();
+
+    checkStoryMilestones(true);
+
+    if (data.activeScene === "factory") {
+      if (!factoryFloorActive) {
+        enterFactoryFloor();
+      } else if (factoryFloor && factoryFloor.setFactoryState) {
+        factoryFloor.setFactoryState(pendingRestoredFactoryState);
+      }
+      pendingRestoredFactoryState = null;
+    } else if (data.activeScene === "depot_lot") {
+      enterDepotLot();
+    } else if (data.activeScene === "pitch_room") {
+      enterPitchRoom();
+    }
+
+    if (!o.skipSave) saveState(true);
+    return true;
+  }
+
+  function resetCampaignRun() {
+    if (autoSaver) autoSaver.cancel();
+    if (SAVE) SAVE.clearStorage();
+    else { try { localStorage.removeItem(SAVE_KEY); } catch (_) {} }
+    savedCampaign = null;
+    closeSaveDrawer(true);
+    dismissMilestoneToast();
+    milestoneToastQueue = [];
+    if (depotLotActive) exitDepotLot();
+    if (pitchRoomActive) exitPitchRoom();
+    if (factoryFloorActive) exitFactoryFloor();
+    toggleFactoryConsole(false);
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
+    pendingRestoredFactoryState = null;
+    if (factoryFloor && factoryFloor.setFactoryState) factoryFloor.setFactoryState(null);
+    storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
+    state = SIM.startAct1(SIM.createInitialState());
+    setCameraMode("fp");
+    applyTimeOfDayLighting(false);
+    syncPartVisuals();
+    updateHud();
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
+    saveState(true);
+    AudioMgr.playSfx("sfx_metal_pick");
+  }
+
+  // Start / Resume Buttons (NO narration on menu click; narration begins strictly inside Act 1 garage scene!)
+  function beginSession(loadedCampaign) {
+    AudioMgr.playSfx("sfx_metal_pick");
+    if (loadedCampaign && loadedCampaign.simState) {
+      restoreCampaignData(loadedCampaign, { skipSave: false });
+      return;
+    }
+    if (loadedCampaign && Array.isArray(loadedCampaign.installedParts)) {
+      restoreCampaignData({ simState: loadedCampaign, activeScene: "garage" }, { skipSave: false });
+      return;
+    }
+
+    pendingRestoredFactoryState = null;
+    if (factoryFloor && factoryFloor.setFactoryState) factoryFloor.setFactoryState(null);
+    storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
+    state = SIM.startAct1(SIM.createInitialState());
+    applyTimeOfDayLighting(state.timeOfDay !== "night");
+    syncPartVisuals();
+    updateHud();
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
+
+    const titleEl = document.getElementById("titleScreen");
+    titleEl.classList.add("fadeOut");
+    setTimeout(function () { titleEl.classList.add("hidden"); }, 660);
+    document.getElementById("hud").classList.remove("hidden");
+
+    AudioMgr.playMusic("m_opening");
+    AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
+    setTimeout(function () {
+      if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
+        AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
+      }
+    }, 750);
+    saveState(true);
   }
 
   document.getElementById("btnStart").addEventListener("click", function () { beginSession(null); });
-  document.getElementById("btnContinue").addEventListener("click", function () { if (savedParsed) beginSession(savedParsed); });
+  document.getElementById("btnContinue").addEventListener("click", function () { if (savedCampaign) beginSession(savedCampaign); });
+  document.getElementById("btnStartFresh").addEventListener("click", function () {
+    if (SAVE) SAVE.clearStorage();
+    savedCampaign = null;
+    beginSession(null);
+  });
+
+  // Save & Career Drawer Controls
+  document.getElementById("btnCloseSaveDrawer").addEventListener("click", function () { closeSaveDrawer(false); });
+  document.getElementById("btnSaveNow").addEventListener("click", function () {
+    const res = saveState(true);
+    if (res && res.ok) {
+      setDrawerFeedback("Campaign saved across all active modules (" + (res.bytes ? Math.round(res.bytes / 1024 * 10) / 10 + " KB" : "ok") + ").", "ok");
+      AudioMgr.playSfx("sfx_order_chime");
+      renderSaveCareerDrawer();
+    } else {
+      setDrawerFeedback("Save failed: " + ((res && res.error) || "storage unavailable"), "err");
+    }
+  });
+  document.getElementById("btnExportSave").addEventListener("click", function () {
+    if (!SAVE) return;
+    const jsonStr = SAVE.serializeCampaign(getCampaignSnapshot());
+    try {
+      const blob = new Blob([jsonStr], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "epiphany_day" + (state.day || 1) + "_stage" + (state.stage || 1) + ".json";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      setDrawerFeedback("Exported campaign JSON (" + (Math.round(jsonStr.length / 1024 * 10) / 10) + " KB).", "ok");
+      AudioMgr.playSfx("sfx_metal_fit");
+    } catch (_) {
+      setDrawerFeedback("Export ready via clipboard or window.__EPIPHANY__.save.exportJson().", "ok");
+    }
+  });
+  document.getElementById("btnToggleImport").addEventListener("click", function () {
+    const box = document.getElementById("scImportBox");
+    box.classList.toggle("hidden");
+    AudioMgr.playSfx("sfx_ui_click");
+  });
+  document.getElementById("btnCancelImport").addEventListener("click", function () {
+    document.getElementById("scImportBox").classList.add("hidden");
+    AudioMgr.playSfx("sfx_metal_pick");
+  });
+  document.getElementById("scImportFile").addEventListener("change", function (e) {
+    const f = e.target && e.target.files && e.target.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = function () {
+      document.getElementById("scImportTextarea").value = String(reader.result || "");
+      setDrawerFeedback("Loaded file " + f.name + ". Click Restore Campaign to apply.", "ok");
+    };
+    reader.readAsText(f);
+  });
+  document.getElementById("btnApplyImport").addEventListener("click", function () {
+    if (!SAVE) return;
+    const raw = document.getElementById("scImportTextarea").value.trim();
+    const res = SAVE.deserializeCampaign(raw);
+    if (!res.ok || !res.data) {
+      setDrawerFeedback("Import rejected: " + (res.error || "invalid JSON"), "err");
+      AudioMgr.playSfx("sfx_ratchet");
+      return;
+    }
+    restoreCampaignData(res.data, { skipSave: false });
+    document.getElementById("scImportBox").classList.add("hidden");
+    setDrawerFeedback("Restored campaign: Day " + res.data.summary.day + ", Stage " + res.data.summary.stage + ".", "ok");
+    AudioMgr.playSfx("sfx_order_chime");
+  });
+  document.getElementById("btnResetRun").addEventListener("click", function () {
+    const btn = document.getElementById("btnResetRun");
+    if (!resetConfirmArmed) {
+      resetConfirmArmed = true;
+      btn.textContent = "Confirm Reset?";
+      setDrawerFeedback("Click Confirm Reset? again within 5s to wipe saved progress and restart Day 1.", "err");
+      AudioMgr.playSfx("sfx_ratchet");
+      if (resetConfirmTimer) clearTimeout(resetConfirmTimer);
+      resetConfirmTimer = setTimeout(function () {
+        resetConfirmArmed = false;
+        btn.textContent = "Reset Run";
+      }, 5000);
+      return;
+    }
+    resetCampaignRun();
+  });
 
   // ===================== Main 60 FPS Render & Physics Loop =====================
   const clock = new THREE.Clock();
@@ -4197,6 +5215,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
     if (factoryFloorActive && factoryFloor) {
       factoryFloor.tickAndRender(dt, elapsed);
+      if (elapsed - lastMilestoneTick >= 0.75) {
+        lastMilestoneTick = elapsed;
+        checkStoryMilestones(false);
+      }
       return;
     }
 
@@ -4307,7 +5329,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
       camera.position.set(Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);
       camera.lookAt(0.0, 1.15, -2.05);
     } else if (cameraMode === "fp") {
-      const modalOpen = !document.getElementById("factoryModal").classList.contains("hidden") ||
+      const modalOpen = saveDrawerOpen ||
+        !document.getElementById("factoryModal").classList.contains("hidden") ||
         (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen());
       if (!modalOpen) {
         let moveF = (keys["w"] || keys["arrowup"] ? 1 : 0) - (keys["s"] || keys["arrowdown"] ? 1 : 0);
@@ -4424,6 +5447,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
       const res = SIM.completeDynoNow(state);
       if (res.ok || res.completed) {
         state = res.state;
+        saveState();
         syncPartVisuals();
         renderDynoUI();
         updateHud();
@@ -4431,7 +5455,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     },
     packAndShip: function () {
       const res = SIM.packAndShipPrototype(state);
-      if (res.ok) { state = res.state; syncPartVisuals(); renderShipUI(); updateHud(); }
+      if (res.ok) { state = res.state; saveState(); syncPartVisuals(); renderShipUI(); updateHud(); }
     },
     sleepInstant: function () { triggerSleep(true); },
     openConsole: function (tab) { toggleFactoryConsole(true, tab || "ops"); },
@@ -4485,6 +5509,40 @@ button { font: inherit; color: inherit; cursor: pointer; }
       open: function () { if (factoryFloor) factoryFloor.openOemModal("org"); },
       getState: function () { return factoryFloor ? factoryFloor.getOrgState() : null; },
       getModifiers: function () { return factoryFloor ? factoryFloor.getOrgModifiers() : null; }
+    },
+    save: {
+      saveNow: function () { return saveState(true); },
+      exportJson: function () { return SAVE ? SAVE.serializeCampaign(getCampaignSnapshot()) : null; },
+      importJson: function (raw) {
+        if (!SAVE) return { ok: false, error: "Save module unavailable." };
+        const res = SAVE.deserializeCampaign(raw);
+        if (!res.ok || !res.data) return res;
+        restoreCampaignData(res.data, { skipSave: false });
+        return { ok: true, summary: res.data.summary };
+      },
+      resetRun: resetCampaignRun,
+      openDrawer: function () { openSaveDrawer(true); },
+      closeDrawer: function () { closeSaveDrawer(true); },
+      isDrawerOpen: isSaveDrawerOpen,
+      getSummary: function () { return SAVE ? SAVE.buildSummary(getCampaignSnapshot()) : null; },
+      getSavedPreview: function () { return SAVE ? SAVE.peekStorageSummary() : null; },
+      resumeSaved: function () {
+        if (!SAVE) return false;
+        const loaded = SAVE.loadFromStorage();
+        if (!loaded.ok || !loaded.data) return false;
+        return restoreCampaignData(loaded.data, { skipSave: false });
+      }
+    },
+    story: {
+      getState: function () { return storyState; },
+      getMilestones: function () { return STORY ? STORY.getMilestoneStatuses(storyState) : []; },
+      getValuation: function () {
+        const snap = getCampaignSnapshot();
+        return STORY ? STORY.computeIpoValuation(snap.simState, snap.factoryState, snap.oemState, snap.orgState) : null;
+      },
+      checkNow: function () { return checkStoryMilestones(false); },
+      getActiveToast: function () { return activeMilestoneToast; },
+      dismissToast: dismissMilestoneToast
     }
   };
 

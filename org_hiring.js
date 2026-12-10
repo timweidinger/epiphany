@@ -695,11 +695,17 @@
 
   function deserializeOrgState(raw) {
     try {
-      const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+      const parsed = typeof raw === "string"
+        ? JSON.parse(raw)
+        : (raw && typeof raw === "object" ? JSON.parse(JSON.stringify(raw)) : null);
       if (!parsed || typeof parsed !== "object") return createInitialOrgState();
       const base = createInitialOrgState();
       const merged = Object.assign(base, parsed);
       merged.hiredByRole = Object.assign(base.hiredByRole, parsed.hiredByRole || {});
+      merged.activeShifts = Math.max(1, Math.min(3, Math.round(Number(merged.activeShifts || 1))));
+      merged.unlockedShifts = Math.max(merged.activeShifts, Math.min(3, Math.round(Number(merged.unlockedShifts || merged.activeShifts))));
+      if (!ORG_ROLE_MAP[merged.selectedRoleId]) merged.selectedRoleId = ORG_ROLES[0].id;
+      merged.recentHires = Array.isArray(parsed.recentHires) ? parsed.recentHires.slice(0, 14) : base.recentHires;
       return merged;
     } catch (_) {
       return createInitialOrgState();

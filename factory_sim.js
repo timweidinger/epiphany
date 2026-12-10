@@ -1901,29 +1901,34 @@
     return JSON.stringify({
       version: 1,
       stage: fState.stage,
-      surgeDensity: fState.surgeDensity,
+      surgeDensity: !!fState.surgeDensity,
       productGen: fState.productGen || 1,
-      totalShipped: fState.totalShipped,
-      totalScrap: fState.totalScrap,
+      productGenManual: !!fState.productGenManual,
+      totalShipped: fState.totalShipped || 0,
+      totalScrap: fState.totalScrap || 0,
       machines: machinesList
     });
   }
 
-  function deserializeFactory(raw) {
+  function deserializeFactory(raw, simState) {
     try {
-      const parsed = JSON.parse(raw);
+      const parsed = typeof raw === "string" ? JSON.parse(raw) : (raw && typeof raw === "object" ? raw : null);
       if (!parsed || !Array.isArray(parsed.machines)) return null;
       const f = createEmptyFactory(parsed.stage || 2);
       f.surgeDensity = !!parsed.surgeDensity;
-      if (parsed.productGen) setProductGen(f, parsed.productGen, { manual: true });
-      f.totalShipped = parsed.totalShipped || 0;
-      f.totalScrap = parsed.totalScrap || 0;
+      if (parsed.productGen) {
+        const useManual = parsed.productGenManual !== undefined ? !!parsed.productGenManual : true;
+        setProductGen(f, parsed.productGen, { manual: useManual });
+      }
+      f.totalShipped = Number(parsed.totalShipped || 0);
+      f.totalScrap = Number(parsed.totalScrap || 0);
       for (let i = 0; i < parsed.machines.length; i++) {
         const m = parsed.machines[i];
+        if (!m || !m.type) continue;
         placeMachine(f, m.type, m.x, m.z, m.dir, { free: true, tier: m.tier });
       }
       rebuildAgvFleet(f);
-      computeWorkerAssignments(f);
+      computeWorkerAssignments(f, simState || null);
       return f;
     } catch (_) {
       return null;

@@ -44,6 +44,8 @@
     const getCrewGlb = opts.getCrewGlb || function () { return null; };
     const onSimStateDelta = opts.onSimStateDelta || function () {};
     const onExitToGarage = opts.onExitToGarage || function () {};
+    const onOpenSaveDrawer = opts.onOpenSaveDrawer || null;
+    const isSaveDrawerOpen = opts.isSaveDrawerOpen || function () { return false; };
     const playSfx = opts.playSfx || function () {};
     const toggleMuteOpt = opts.toggleMute || null;
     const isMutedOpt = opts.isMuted || function () { return false; };
@@ -2334,9 +2336,10 @@
       const res = FSIM.setProductGen(factoryState, gen, { manual: true });
       applyProductGenVisuals(res.spec.gen);
       syncInstancedParts();
-      const tel = FSIM.getTelemetry(factoryState);
+      const tel = FSIM.getTelemetry(factoryState, getSimState());
       updateAndonBoard(tel);
       updateHudTelemetry(tel);
+      onSimStateDelta({ cashDelta: 0 });
       if (!silent) playSfx("sfx_ui_click");
       return res.spec;
     }
@@ -3830,7 +3833,7 @@
         "#factoryHud button, #factoryHud .fInteractive { pointer-events: auto; }",
         "#fTopHudStack { position: fixed; top: 10px; left: 12px; right: 12px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }",
         ".fTopBar { display: flex; justify-content: space-between; align-items: center; gap: 5px; flex-wrap: nowrap; }",
-        ".fSubBar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; pointer-events: none; }",
+        ".fSubBar { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; pointer-events: none; }",
         ".fCluster { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; pointer-events: auto; }",
         ".fSwitch { display: inline-flex; padding: 2px; border-radius: 10px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(8px); }",
         ".fSwitch button { border: 0; background: transparent; color: var(--ink-soft); padding: 5px 8px; border-radius: 7px; font: 600 11px/1 var(--font-ui); white-space: nowrap; transition: background 0.15s ease, color 0.15s ease; }",
@@ -3936,23 +3939,28 @@
         '    </div>',
         '    <div class="fCluster">',
         '      <button type="button" class="fBtn oem" id="fBtnOemPnl">OEM &amp; P&amp;L [O]</button>',
-        '      <button type="button" class="fBtn" id="fToggleBlueprint">B: Blueprint</button>',
+        '      <button type="button" class="fBtn" id="fToggleBlueprint">Blueprint [B]</button>',
+        '      <button type="button" class="fBtn" id="fBtnSave" style="border-color:rgba(230,162,60,0.48);color:#f7c774;" title="Save, Resume &amp; Career Milestones [F5]">Save [F5]</button>',
+        '    </div>',
+        '  </div>',
+        '  <div class="fSubBar">',
+        '    <div class="fCluster">',
+        '      <div class="fGenBar" id="fProductGenBar">',
+        '        <span class="fGenLbl">R&D SKU</span>',
+        '        <button type="button" class="fGenBtn g1 active" id="fGenBtn1" data-gen="1">GEN 1</button>',
+        '        <button type="button" class="fGenBtn g2" id="fGenBtn2" data-gen="2">GEN 2</button>',
+        '        <button type="button" class="fGenBtn g3" id="fGenBtn3" data-gen="3">GEN 3</button>',
+        '        <span class="fGenTag g1" id="fGenReadout">GEN 1: ThermoLock-82 ($118)</span>',
+        '      </div>',
+        '      <div class="fKpi amber fInteractive"><span class="l">AGVs</span><span class="v" id="fKpiAgvs">2</span></div>',
+        '      <div class="fKpi emerald fInteractive"><span class="l">Staff</span><span class="v" id="fKpiStaff">6</span></div>',
+        '      <button type="button" class="fOrgBadge fInteractive" id="fBtnOrgHud"><span class="fOrgDot"></span>Team 0/6 | 6 Open | 1-SHIFT</button>',
+        '    </div>',
+        '    <div class="fCluster">',
         '      <button type="button" class="fBtn surge" id="fPresetMega">Mega-Line</button>',
         '      <button type="button" class="fBtn" id="fPresetStarter">Starter</button>',
         '      <button type="button" class="fBtn" id="fBtnMute">' + (isMutedOpt() ? "SFX Off" : "SFX On") + '</button>',
         '    </div>',
-        '  </div>',
-        '  <div class="fSubBar">',
-        '    <div class="fGenBar" id="fProductGenBar">',
-        '      <span class="fGenLbl">R&D SKU</span>',
-        '      <button type="button" class="fGenBtn g1 active" id="fGenBtn1" data-gen="1">GEN 1</button>',
-        '      <button type="button" class="fGenBtn g2" id="fGenBtn2" data-gen="2">GEN 2</button>',
-        '      <button type="button" class="fGenBtn g3" id="fGenBtn3" data-gen="3">GEN 3</button>',
-        '      <span class="fGenTag g1" id="fGenReadout">GEN 1: ThermoLock-82 ($118)</span>',
-        '    </div>',
-        '    <div class="fKpi amber fInteractive"><span class="l">AGVs</span><span class="v" id="fKpiAgvs">2</span></div>',
-        '    <div class="fKpi emerald fInteractive"><span class="l">Staff</span><span class="v" id="fKpiStaff">6</span></div>',
-        '    <button type="button" class="fOrgBadge fInteractive" id="fBtnOrgHud"><span class="fOrgDot"></span>Team 0/6 | 6 Open | 1-SHIFT</button>',
         '  </div>',
         '</div>',
         '<div class="fCross" id="fCrosshair"></div>',
@@ -3992,6 +4000,13 @@
           setProductGen(gNum, false);
         });
       });
+      const saveBtn = document.getElementById("fBtnSave");
+      if (saveBtn && onOpenSaveDrawer) {
+        saveBtn.addEventListener("click", function () {
+          closeOemModal(true);
+          onOpenSaveDrawer();
+        });
+      }
       const muteBtn = document.getElementById("fBtnMute");
       if (muteBtn && toggleMuteOpt) {
         muteBtn.addEventListener("click", function () {
@@ -4282,7 +4297,7 @@
       const btn = document.getElementById("fToggleBlueprint");
       if (btn) {
         btn.classList.toggle("active", viewMode === "blueprint");
-        btn.textContent = viewMode === "blueprint" ? "B: First-Person Floor" : "B: Blueprint Layout";
+        btn.textContent = viewMode === "blueprint" ? "First-Person [B]" : "Blueprint [B]";
       }
       const hint = document.getElementById("fHintBar");
       if (hint) {
@@ -4308,6 +4323,7 @@
       if (selectedMachineId !== null && selectedTool === "inspect") {
         const res = FSIM.rotateMachine(factoryState, selectedMachineId);
         if (res.ok) {
+          onSimStateDelta({ cashDelta: 0 });
           playSfx("sfx_ratchet");
           rebuildFactoryScene();
           renderInspector();
@@ -4328,7 +4344,7 @@
         simState: simS
       });
       if (res.ok) {
-        if (res.cashDelta) onSimStateDelta({ cashDelta: res.cashDelta });
+        onSimStateDelta({ cashDelta: res.cashDelta || 0 });
         playSfx("sfx_order_chime");
         rebuildFactoryScene();
         renderInspector();
@@ -4356,6 +4372,7 @@
       const tel = FSIM.getTelemetry(factoryState, getSimState());
       updateAndonBoard(tel);
       updateHudTelemetry(tel);
+      onSimStateDelta({ cashDelta: 0 });
       playSfx("sfx_metal_fit");
     }
 
@@ -4375,7 +4392,43 @@
       const tel = FSIM.getTelemetry(factoryState, getSimState());
       updateAndonBoard(tel);
       updateHudTelemetry(tel);
+      onSimStateDelta({ cashDelta: 0 });
       playSfx("sfx_order_chime");
+    }
+
+    function setFactoryState(nextFactoryState) {
+      factoryState = nextFactoryState || null;
+      selectedMachineId = null;
+      if (!mounted) return;
+      const simS = getSimState();
+      if (!factoryState) {
+        factoryState = FSIM.createStarterFactory(Math.max(2, (simS && simS.stage) || 2));
+      }
+      if (root.EPIPHANY_ORG_HIRING) root.EPIPHANY_ORG_HIRING.ensureOrgState(simS);
+      if (root.EPIPHANY_OEM_SUPPLY) root.EPIPHANY_OEM_SUPPLY.ensureOemState(simS);
+      FSIM.syncProductGenFromSim(factoryState, simS);
+      FSIM.computeWorkerAssignments(factoryState, simS);
+      if (factoryState.parts && factoryState.parts.activeCount === 0 && factoryState.machineIds && factoryState.machineIds.length > 0) {
+        const savedShipped = factoryState.totalShipped;
+        const savedScrap = factoryState.totalScrap;
+        const savedRev = factoryState.liveRevenueUsd;
+        for (let w = 0; w < 64; w++) {
+          FSIM.stepFactory(factoryState, 0.25, simS);
+        }
+        factoryState.totalShipped = savedShipped;
+        factoryState.totalScrap = savedScrap;
+        factoryState.liveRevenueUsd = savedRev;
+      }
+      bpTarget.set(factoryState.width * 0.5, 0, factoryState.height * 0.5);
+      bpDist = Math.max(17.5, factoryState.width * 0.85);
+      buildEnvironment();
+      rebuildFactoryScene();
+      applyProductGenVisuals(factoryState.productGen);
+      syncInstancedParts();
+      renderInspector();
+      const tel = FSIM.getTelemetry(factoryState, simS);
+      updateAndonBoard(tel);
+      updateHudTelemetry(tel);
     }
 
     // ===================== Pointer & Keyboard Controls =====================
@@ -4547,6 +4600,9 @@
 
       addEv(window, "keydown", function (e) {
         if (!mounted) return;
+        if (isSaveDrawerOpen()) return;
+        const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : "";
+        if (tag === "input" || tag === "textarea") return;
         const k = e.key.toLowerCase();
 
         if (k === "o") {
@@ -4678,6 +4734,12 @@
       initSharedAssets();
 
       const simS = getSimState();
+      if (root.EPIPHANY_ORG_HIRING) {
+        root.EPIPHANY_ORG_HIRING.ensureOrgState(simS);
+      }
+      if (root.EPIPHANY_OEM_SUPPLY) {
+        root.EPIPHANY_OEM_SUPPLY.ensureOemState(simS);
+      }
       if (existingFactoryState) {
         factoryState = existingFactoryState;
       } else if (!factoryState) {
@@ -4686,6 +4748,18 @@
         FSIM.expandFactoryGrid(factoryState, simS.stage);
       }
       FSIM.syncProductGenFromSim(factoryState, simS);
+      FSIM.computeWorkerAssignments(factoryState, simS);
+      if (factoryState.parts && factoryState.parts.activeCount === 0 && factoryState.machineIds && factoryState.machineIds.length > 0) {
+        const savedShipped = factoryState.totalShipped;
+        const savedScrap = factoryState.totalScrap;
+        const savedRev = factoryState.liveRevenueUsd;
+        for (let w = 0; w < 64; w++) {
+          FSIM.stepFactory(factoryState, 0.25, simS);
+        }
+        factoryState.totalShipped = savedShipped;
+        factoryState.totalScrap = savedScrap;
+        factoryState.liveRevenueUsd = savedRev;
+      }
 
       buildEnvironment();
       buildGhostPreview();
@@ -4695,12 +4769,6 @@
       applyProductGenVisuals(factoryState.productGen);
       syncInstancedParts();
       buildFactoryHud();
-      if (root.EPIPHANY_ORG_HIRING) {
-        root.EPIPHANY_ORG_HIRING.ensureOrgState(simS);
-      }
-      if (root.EPIPHANY_OEM_SUPPLY) {
-        root.EPIPHANY_OEM_SUPPLY.ensureOemState(simS);
-      }
       if (root.EPIPHANY_OEM_UI) {
         root.EPIPHANY_OEM_UI.init({
           getSimState: getSimState,
@@ -4942,6 +5010,7 @@
       setViewMode: setViewMode,
       getViewMode: function () { return viewMode; },
       getFactoryState: function () { return factoryState; },
+      setFactoryState: setFactoryState,
       getTelemetry: function () { return factoryState ? FSIM.getTelemetry(factoryState, getSimState()) : null; },
       getFps: function () { return Math.round(fpsAvg); },
       loadStarterPreset: loadStarterPreset,
@@ -5016,7 +5085,7 @@
           stage: simS ? Math.max(2, simS.stage || 2) : factoryState.stage
         });
         if (res.ok) {
-          if (res.cashDelta) onSimStateDelta({ cashDelta: res.cashDelta });
+          onSimStateDelta({ cashDelta: res.cashDelta || 0 });
           playSfx("sfx_metal_fit");
           rebuildFactoryScene();
         } else {
@@ -5028,7 +5097,7 @@
         if (!mounted || !factoryState) return { ok: false, reason: "Not mounted" };
         const res = FSIM.demolishMachine(factoryState, tx, tz, { sandbox: sandboxFree });
         if (res.ok) {
-          if (res.cashDelta) onSimStateDelta({ cashDelta: res.cashDelta });
+          onSimStateDelta({ cashDelta: res.cashDelta || 0 });
           if (selectedMachineId !== null && !factoryState.machines[selectedMachineId]) selectedMachineId = null;
           playSfx("sfx_ratchet");
           rebuildFactoryScene();
