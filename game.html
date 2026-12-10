@@ -8434,10 +8434,18 @@ window.EPI_BOOT = (function () {
   // With the prologue on, the Act 1 title shows its opening shot instead: the player's car in the plant's employee
   // lot at night under the sodium lights. plant_3d.js's mount() leaves the session, first-person controls and the
   // camera alone; dispose() puts the scene's sky, fog and far plane back. Begin (beginSession) takes it down.
-  let titleLot = null, titleLotWanted = false;
+  // epi-perf's space loader prepares it without a session (files, build, texture upload, shader compile; no loading
+  // screen, no warm-up): frames are skipped while it works, and the title fades in once it reports stage "title".
+  let titleLot = null, titleLotWanted = false, titleLotGate = null;
   function startTitleLot() {
     if (!ACTS_LOCKED || !SIM.isPrologueEnabled() || state.phase !== "title" || titleLotWanted) return;
     titleLotWanted = true;
+    titleLotGate = prologueSpaces ? prologueSpaces.enter("plant_lot", {
+      variant: "night", THREE: THREE, renderer: renderer,
+      getScene: function () { return scene; },
+      getCamera: function () { return camera; },
+      pending: function () { return titleLot ? null : "Building the scene"; }
+    }) : null;
     loadPlantModule().then(function (mod) {
       if (!titleLotWanted || !mod.SPACES.plant_lot) return null;
       return mod.mount("plant_lot", {
@@ -8451,11 +8459,12 @@ window.EPI_BOOT = (function () {
       titleLot = handle;
       // Plant spaces are lit against exposure 1.06 (epi-plant's calibration).
       if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: 1.06 });
-      setTimeout(function () { if (titleLot) document.body.classList.add("garageReady"); }, 400);
+      if (!titleLotGate) setTimeout(function () { if (titleLot) document.body.classList.add("garageReady"); }, 400);
     }).catch(function (err) { console.warn("Title backdrop: plant lot failed to load", err); });
   }
   function stopTitleLot() {
     titleLotWanted = false;
+    if (titleLotGate) { titleLotGate.leave(); titleLotGate = null; }
     if (!titleLot) return;
     titleLot.dispose();
     titleLot = null;
@@ -9400,6 +9409,10 @@ window.EPI_BOOT = (function () {
     // The prologue's own stand-in spaces and its drive draw without either gate.
     const prologueView = !plantActive && prologueRt && prologueRt.ownsView();
     const titleLotView = !!titleLot && state.phase === "title";
+    if (titleLotView && titleLotGate) {
+      if (!titleLotGate.tick(nowMs)) return;
+      if (!document.body.classList.contains("garageReady") && titleLotGate.getState().stage === "title") document.body.classList.add("garageReady");
+    }
     if (!prologueView && !titleLotView && (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs)))) return;
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
