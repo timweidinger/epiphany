@@ -181,6 +181,7 @@ fi
 [ -f epiphany_perf.js ] && cp epiphany_perf.js dist/epiphany_perf.js
 [ -f garage_lighting.js ] && cp garage_lighting.js dist/garage_lighting.js
 [ -f act1_materials.js ] && cp act1_materials.js dist/act1_materials.js
+[ -f valve_finish.js ] && cp valve_finish.js dist/valve_finish.js
 if [ -f pbr_textures_shaders.js ]; then
   PBR_ESBUILD="$(command -v esbuild || true)"
   [ -z "$PBR_ESBUILD" ] && [ -x "/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild" ] && PBR_ESBUILD="/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild"

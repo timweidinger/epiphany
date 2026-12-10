@@ -2052,6 +2052,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 <script src="vendor/three-bundle.js"></script>
 <script src="garage_lighting.js"></script>
 <script src="act1_materials.js"></script>
+<script src="valve_finish.js"></script>
 
 <!-- Inline Deterministic Simulation Engine -->
 <script>
@@ -5135,6 +5136,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
                 o.receiveShadow = true;
                 if (o.material && o.material.isMeshStandardMaterial) {
                   o.material = upgradeGlbMaterial(o.material.clone(), true);
+                  if (window.EPIPHANY_VALVE_FINISH) o.material = window.EPIPHANY_VALVE_FINISH.apply(THREE, o.material);
                 }
               }
             });
