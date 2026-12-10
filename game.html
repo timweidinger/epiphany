@@ -1946,6 +1946,7 @@ body.workbenchActive #milestoneToastHost {
 <script src="oem_supply.js"></script>
 <script src="story_beats.js"></script>
 <script src="save_state.js"></script>
+<script src="globe_map_3d.js"></script>
 <script src="oem_ui.js"></script>
 <script src="factory_3d.js"></script>
 <script src="depot_lot_3d.js"></script>
@@ -2828,7 +2829,7 @@ body.workbenchActive #milestoneToastHost {
   // ===================== Three.js WebGL2 Hyper-Realistic Garage Engine =====================
   const wrap = document.getElementById("canvasWrap");
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
@@ -2839,8 +2840,8 @@ body.workbenchActive #milestoneToastHost {
   wrap.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#060910");
-  scene.fog = new THREE.FogExp2("#070b12", 0.042);
+  scene.background = new THREE.Color("#04060c");
+  scene.fog = new THREE.FogExp2("#050810", 0.034);
 
   const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.03, 45);
   camera.position.set(0.38, 1.56, 0.88);
@@ -2851,7 +2852,7 @@ body.workbenchActive #milestoneToastHost {
 
   function buildEnvMap(isMorning) {
     const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(isMorning ? "#1a2230" : "#04060b");
+    envScene.background = new THREE.Color(isMorning ? "#1a2230" : "#020408");
     const tmpGeos = [];
     const tmpMats = [];
 
@@ -2876,21 +2877,22 @@ body.workbenchActive #milestoneToastHost {
       addStrip(8.0, 8.0, 0.16, 0.11, 0.07, 0.0, -3.5, 0.0, -Math.PI / 2, 0, 0);
       addStrip(0.9, 0.9, 1.1, 0.72, 0.30, -0.5, 2.8, -2.5, Math.PI / 2, 0, 0);
     } else {
-      // Deep midnight contrast: crisp HDR specular light bars surrounded by dark garage shadows!
-      // 1. Overhead twin-tube cool fluorescent bars (crisp specular streaks on dark clearcoat sedan & oil floor!)
-      addStrip(2.6, 0.22, 1.85, 2.15, 2.65, 0.0, 4.0, -1.2, Math.PI / 2, 0, 0);
-      addStrip(2.6, 0.22, 1.65, 1.95, 2.45, 0.0, 4.0, -0.7, Math.PI / 2, 0, 0);
-      // 2. Warm 2700K Edison workbench key lamp hot spot (makes CNC 6061-T6 aluminum & brass gleam against darks!)
-      addStrip(0.95, 0.95, 2.8, 1.55, 0.48, -0.5, 2.7, -2.4, Math.PI / 2, 0, 0);
-      addStrip(0.75, 0.75, 1.4, 0.78, 0.26, 0.7, 2.0, -2.1, Math.PI / 2.4, -0.3, 0);
-      // 3. Cool blue moonlight exterior window softbox on West wall
-      addStrip(2.8, 1.3, 0.55, 0.95, 1.85, -4.8, 1.8, 0.4, 0, Math.PI / 2, 0);
-      // 4. Subtle emerald dyno oscilloscope accent strip on left workbench
-      addStrip(0.55, 0.55, 0.08, 0.72, 0.36, -2.6, 1.2, -2.4, 0, Math.PI / 3, 0);
-      // 5. Deep dark oak bounce from below (keeps shadows rich!)
-      addStrip(8.0, 8.0, 0.055, 0.032, 0.018, 0.0, -3.5, 0.0, -Math.PI / 2, 0, 0);
+      // High-contrast chiaroscuro midnight HDR reflections: 90% deep dark garage + razor-sharp localized highlights!
+      // Keeps machined CNC 6061-T6 aluminum, chrome wrenches, brass fittings & sedan paint deeply contrasted (NEVER milky blue!)
+      // 1. Razor-thin overhead neutral-warm/cool tube specular streak (high contrast metallic ribbon!)
+      addStrip(1.65, 0.06, 1.85, 1.88, 1.95, 0.0, 4.3, -1.0, Math.PI / 2, 0, 0);
+      // 2. Tight 3100K warm tungsten banker's lamp key specular highlight (makes lathe-turned aluminum & brass gleam!)
+      addStrip(0.52, 0.52, 4.40, 2.75, 1.15, -0.34, 2.25, -2.25, Math.PI / 2, 0, 0);
+      addStrip(0.32, 0.32, 1.85, 1.12, 0.46, 0.75, 1.85, -1.95, Math.PI / 2.4, -0.3, 0);
+      // 3. Restrained deep midnight moonlight window rim sliver on West wall
+      addStrip(1.45, 0.60, 0.28, 0.48, 0.95, -4.8, 1.85, 0.4, 0, Math.PI / 2, 0);
+      // 4. Deep dark cinderblock/wood surround panels so metal surfaces reflect rich charcoal-to-silver contrast!
+      addStrip(6.0, 2.4, 0.032, 0.028, 0.025, 0.0, 1.4, -4.6, 0, 0, 0);
+      addStrip(8.0, 8.0, 0.032, 0.020, 0.011, 0.0, -3.5, 0.0, -Math.PI / 2, 0, 0);
+      // 5. Subtle emerald dyno oscilloscope accent glints on left workbench
+      addStrip(0.24, 0.24, 0.04, 0.36, 0.18, -2.6, 1.2, -2.4, 0, Math.PI / 3, 0);
     }
-    const envRt = pmremGen.fromScene(envScene, 0.035);
+    const envRt = pmremGen.fromScene(envScene, 0.032);
     for (let i = 0; i < tmpGeos.length; i++) tmpGeos[i].dispose();
     for (let i = 0; i < tmpMats.length; i++) tmpMats[i].dispose();
     return envRt.texture;
@@ -2905,11 +2907,11 @@ body.workbenchActive #milestoneToastHost {
   const CinematicGradeShader = {
     uniforms: {
       tDiffuse: { value: null },
-      uExposure: { value: 1.04 },
+      uExposure: { value: 1.08 },
       uTime: { value: 0.0 },
-      uVignette: { value: 0.30 },
-      uGrain: { value: 0.016 },
-      uChroma: { value: 0.00075 },
+      uVignette: { value: 0.34 },
+      uGrain: { value: 0.011 },
+      uChroma: { value: 0.00045 },
       uMorning: { value: 0.0 }
     },
     vertexShader: [
@@ -2973,21 +2975,29 @@ body.workbenchActive #milestoneToastHost {
   };
 
   let composer = null;
+  let composerTarget = null;
   let bloomPass = null;
   let gradePass = null;
+  const MAX_TEX_ANISOTROPY = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   if (THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass && THREE.ShaderPass) {
-    const rtType = renderer.capabilities.isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType;
-    const rtOpts = {
+    const isGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
+    const hasHalfFloatMsaa = isGL2 && !!(
+      renderer.extensions.get("EXT_color_buffer_float") ||
+      renderer.extensions.get("EXT_color_buffer_half_float")
+    );
+    const rtType = hasHalfFloatMsaa ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    const msaaTargetOpts = {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
       type: rtType,
-      encoding: THREE.LinearEncoding
+      encoding: THREE.LinearEncoding,
+      samples: 4
     };
-    const composerTarget = (renderer.capabilities.isWebGL2 && THREE.WebGLMultisampleRenderTarget)
-      ? new THREE.WebGLMultisampleRenderTarget(window.innerWidth, window.innerHeight, rtOpts)
-      : new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, rtOpts);
-    if (composerTarget.samples !== undefined) composerTarget.samples = 4;
+    composerTarget = (isGL2 && THREE.WebGLMultisampleRenderTarget)
+      ? new THREE.WebGLMultisampleRenderTarget(window.innerWidth, window.innerHeight, msaaTargetOpts)
+      : new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, msaaTargetOpts);
+    if (isGL2) composerTarget.samples = 4;
     composer = new THREE.EffectComposer(renderer, composerTarget);
     composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     composer.setSize(window.innerWidth, window.innerHeight);
@@ -2997,9 +3007,9 @@ body.workbenchActive #milestoneToastHost {
 
     bloomPass = new THREE.UnrealBloomPass(
       new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
-      0.32, // strength
-      0.45, // radius
-      0.88  // HDR threshold: only Edison filament, fluorescent tubes, emerald dyno & sharp brass glints bloom!
+      0.28, // strength
+      0.42, // radius
+      0.92  // HDR threshold: only Edison filament, fluorescent tubes, emerald dyno & sharp brass glints bloom!
     );
     composer.addPass(bloomPass);
 
@@ -3011,6 +3021,22 @@ body.workbenchActive #milestoneToastHost {
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.outputEncoding = THREE.LinearEncoding;
   }
+
+  function disposeComposer() {
+    if (!composer) return;
+    if (composer.renderTarget1) composer.renderTarget1.dispose();
+    if (composer.renderTarget2) composer.renderTarget2.dispose();
+    if (bloomPass && bloomPass.dispose) bloomPass.dispose();
+    if (gradePass && gradePass.material && gradePass.material.dispose) gradePass.material.dispose();
+    if (composer.copyPass && composer.copyPass.material && composer.copyPass.material.dispose) {
+      composer.copyPass.material.dispose();
+    }
+    composer = null;
+    composerTarget = null;
+    bloomPass = null;
+    gradePass = null;
+  }
+  window.addEventListener("beforeunload", disposeComposer);
 
   const TEX = buildProceduralTextures();
 
@@ -3039,40 +3065,41 @@ body.workbenchActive #milestoneToastHost {
     coolant: new THREE.MeshStandardMaterial({ color: 0x2be38a, emissive: 0x0e6e42, emissiveIntensity: 0.65, roughness: 0.18, metalness: 0.1 })
   };
 
-  // ===================== Dynamic Lighting Rig (GTA-6 Midnight Workshop <-> Golden Dawn Morning) =====================
-  const hemiLight = new THREE.HemisphereLight(0x1b335c, 0x080503, 0.14);
+  // ===================== Dramatic Chiaroscuro Garage Lighting Rig (3100K Banker's Lamp + Cool Moonlight Rim) =====================
+  const hemiLight = new THREE.HemisphereLight(0x162b52, 0x060402, 0.15);
   scene.add(hemiLight);
 
-  // Warm 2700K articulated Edison workbench lamp SpotLight (physically calibrated candelas for rich pool!)
-  const benchSpot = new THREE.SpotLight(0xff9c34, 4.2, 6.2, Math.PI * 0.36, 0.68, 1.65);
-  benchSpot.position.set(-0.36, 1.39, -2.51);
-  benchSpot.target.position.set(0.02, 0.90, -2.46);
+  // Warm 3100K tungsten cone SpotLight from the green-shade banker's worklamp casting crisp 2048x2048 shadows!
+  const benchSpot = new THREE.SpotLight(0xffb466, 5.6, 6.4, Math.PI * 0.32, 0.62, 1.60);
+  benchSpot.position.set(-0.32, 1.38, -2.38);
+  benchSpot.target.position.set(0.00, 0.92, -2.47);
   benchSpot.castShadow = true;
   benchSpot.shadow.mapSize.set(2048, 2048);
-  benchSpot.shadow.camera.near = 0.14;
+  benchSpot.shadow.camera.near = 0.12;
   benchSpot.shadow.camera.far = 6.2;
-  benchSpot.shadow.bias = -0.0003;
-  benchSpot.shadow.normalBias = 0.012;
+  benchSpot.shadow.bias = -0.00025;
+  benchSpot.shadow.normalBias = 0.008;
+  benchSpot.shadow.radius = 2.4;
   scene.add(benchSpot);
   scene.add(benchSpot.target);
 
-  // Warm local tungsten bounce under lamp shade onto pegboard tools & oak bench backsplash
-  const lampBounceLight = new THREE.PointLight(0xff942e, 0.52, 3.2, 1.85);
-  lampBounceLight.position.set(-0.22, 1.24, -2.44);
+  // Subtle warm tungsten under-shade bounce illuminating front CNC fins, pegboard wrenches & oak backsplash
+  const lampBounceLight = new THREE.PointLight(0xffa44a, 0.52, 2.8, 1.9);
+  lampBounceLight.position.set(-0.14, 1.18, -2.26);
   scene.add(lampBounceLight);
 
-  // Cool 5600K overhead twin-tube fluorescent fill (creates clearcoat hood streaks & concrete oil sheen!)
-  const edisonLight = new THREE.PointLight(0xc2dcff, 1.05, 7.6, 1.75);
+  // Restrained cool 5600K overhead twin-tube specular accent (keeps deep chiaroscuro shadows intact!)
+  const edisonLight = new THREE.PointLight(0xd4e2f4, 0.34, 7.2, 1.85);
   edisonLight.position.set(0.0, 2.48, -1.35);
   scene.add(edisonLight);
 
-  // Subtle warm shelf rim light grazing the branded motor oil jugs & wall telephone on right
-  const shelfAccentLight = new THREE.PointLight(0xffc278, 0.58, 4.0, 1.85);
+  // Subtle warm shelf accent grazing branded motor oil jugs & cream wall telephone on right
+  const shelfAccentLight = new THREE.PointLight(0xffbc70, 0.34, 3.8, 1.9);
   shelfAccentLight.position.set(1.72, 1.88, -1.85);
   scene.add(shelfAccentLight);
 
-  // Cool blue moonlight (shifts to golden morning sun!) streaming from West garage window across sedan
-  const windowLight = new THREE.DirectionalLight(0x457ee6, 0.72);
+  // Cool blue moonlight (shifts to golden morning sun!) streaming from West garage window across sedan & floor
+  const windowLight = new THREE.DirectionalLight(0x4c7fd8, 0.44);
   windowLight.position.set(-4.8, 2.25, 0.55);
   windowLight.target.position.set(-0.6, 0.55, -0.75);
   windowLight.castShadow = true;
@@ -3081,10 +3108,17 @@ body.workbenchActive #milestoneToastHost {
   windowLight.shadow.camera.right = 3.8;
   windowLight.shadow.camera.top = 3.2;
   windowLight.shadow.camera.bottom = -2.0;
-  windowLight.shadow.bias = -0.0014;
-  windowLight.shadow.normalBias = 0.022;
+  windowLight.shadow.bias = -0.0012;
+  windowLight.shadow.normalBias = 0.018;
   scene.add(windowLight);
   scene.add(windowLight.target);
+
+  // Cool moonlight rim slicing horizontally across the cinderblock wall & pegboard tools for warm-vs-cool depth!
+  const moonRimLight = new THREE.SpotLight(0x5282dc, 0.46, 8.5, Math.PI * 0.34, 0.85, 1.6);
+  moonRimLight.position.set(-3.10, 2.05, -0.45);
+  moonRimLight.target.position.set(0.35, 1.55, -3.12);
+  scene.add(moonRimLight);
+  scene.add(moonRimLight.target);
 
   // Golden morning dawn sunlight streaming horizontally from upper garage door glass panes toward wall telephone!
   const dawnDoorLight = new THREE.DirectionalLight(0xffb44c, 0.0);
@@ -3149,8 +3183,8 @@ body.workbenchActive #milestoneToastHost {
     return mat;
   }
 
-  // 1. Warm Tungsten Workbench Edison Lamp Volumetric Cone
-  const fxLampConeMat = createVolumetricBeamMat(0xffb452, 0.13);
+  // 1. Warm Tungsten Workbench Edison Lamp Volumetric Cone (delicate atmospheric shaft, zero haze wash!)
+  const fxLampConeMat = createVolumetricBeamMat(0xffb458, 0.055);
   const fxLampConeGeo = new THREE.ConeGeometry(0.56, 0.88, 32, 1, true);
   fxLampConeGeo.translate(0, -0.44, 0); // apex at origin so we anchor cleanly at lamp shade mouth!
   const fxLampCone = new THREE.Mesh(fxLampConeGeo, fxLampConeMat);
@@ -3180,15 +3214,15 @@ body.workbenchActive #milestoneToastHost {
   });
   scene.add(fxDoorBeams);
 
-  // 4. Glowing Emerald Coolant Column & Telemetry Ring inside Blender Dyno Rig (blooms organically on Eureka!)
+  // 4. Translucent Emerald Coolant Column & Float inside Blender Dyno Rig (realistic antifreeze, blooms on Eureka!)
   const glbDynoCoolantMat = new THREE.MeshStandardMaterial({
-    color: 0x16e880,
-    emissive: 0x14ff88,
-    emissiveIntensity: 0.75,
+    color: 0x0a6e38,
+    emissive: 0x064824,
+    emissiveIntensity: 0.22,
     roughness: 0.16,
     metalness: 0.05,
     transparent: true,
-    opacity: 0.84
+    opacity: 0.78
   });
   const glbDynoCoolant = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.21, 20), glbDynoCoolantMat);
   glbDynoCoolant.position.set(-0.82, 1.12, -2.35);
@@ -3196,7 +3230,7 @@ body.workbenchActive #milestoneToastHost {
   scene.add(glbDynoCoolant);
 
   const glbDynoFloat = new THREE.Mesh(new THREE.SphereGeometry(0.012, 14, 14), new THREE.MeshStandardMaterial({
-    color: 0xe6fff2, emissive: 0x22ff99, emissiveIntensity: 1.4, metalness: 0.8, roughness: 0.15
+    color: 0x9ef0c8, emissive: 0x14a862, emissiveIntensity: 0.45, metalness: 0.82, roughness: 0.18
   }));
   glbDynoFloat.position.set(-0.82, 1.05, -2.35);
   glbDynoFloat.visible = false;
@@ -3372,7 +3406,7 @@ body.workbenchActive #milestoneToastHost {
     g.fillStyle = rad;
     g.fillRect(0, 0, w, h);
   }, 1, 1, true);
-  const dustMat = new THREE.PointsMaterial({ map: dustSprite, color: 0xffdfa2, size: 0.019, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false });
+  const dustMat = new THREE.PointsMaterial({ map: dustSprite, color: 0xffdfa2, size: 0.013, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false });
   const dustPoints = new THREE.Points(dustGeo, dustMat);
   garageGroup.add(dustPoints);
 
@@ -3890,6 +3924,8 @@ body.workbenchActive #milestoneToastHost {
   let glbThermolockLoaded = false;
   let glbCrewLoaded = false;
   let glbCrewTemplate = null;
+  let glbFactoryMachinesLoaded = false;
+  let glbFactoryMachinesTemplate = null;
   let glbDynoNeedle = null;
   let glbShipLid = null;
   let glbPhoneHandset = null;
@@ -3938,10 +3974,47 @@ body.workbenchActive #milestoneToastHost {
   buildAssembledReplica(dynoReplicaHolder, 0.92);
   buildAssembledReplica(shipReplicaHolder, 1.0);
 
-  // Physical Material Upgrade & Per-Material IBL Calibration (eliminates flat gray wash, adds clearcoat!)
+  // Apply max hardware anisotropic filtering & trilinear mipmaps on EVERY GLB PBR texture
+  function enhanceMaterialTextures(mat) {
+    if (!mat) return;
+    const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+    const slots = ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap", "bumpMap"];
+    for (let i = 0; i < slots.length; i++) {
+      const tex = mat[slots[i]];
+      if (tex && tex.isTexture) {
+        tex.anisotropy = maxAniso;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.needsUpdate = true;
+      }
+    }
+  }
+
+  // Physical Material Upgrade & Per-Material IBL Calibration (eliminates flat gray wash, adds clearcoat & max anisotropy!)
   function upgradeGlbMaterial(mat, isHeroMetal) {
-    if (!mat || !mat.isMeshStandardMaterial) return mat;
+    if (!mat || !mat.isMeshStandardMaterial) {
+      enhanceMaterialTextures(mat);
+      return mat;
+    }
     const nm = (mat.name || "").toLowerCase();
+
+    function finalize(m) {
+      enhanceMaterialTextures(m);
+      return m;
+    }
+
+    if (nm.indexOf("contact_ao") !== -1) {
+      mat.transparent = true;
+      mat.depthWrite = false;
+      mat.polygonOffset = true;
+      mat.polygonOffsetFactor = -1;
+      mat.polygonOffsetUnits = -1;
+      mat.roughness = 1.0;
+      mat.metalness = 0.0;
+      mat.envMapIntensity = 0.0;
+      return finalize(mat);
+    }
 
     function toPhysical(src, extra) {
       const pm = new THREE.MeshPhysicalMaterial({
@@ -3966,43 +4039,58 @@ body.workbenchActive #milestoneToastHost {
         opacity: src.opacity,
         side: src.side
       });
-      return pm;
+      return finalize(pm);
     }
 
     if (nm.indexOf("car_charcoal") !== -1 || nm.indexOf("car_paint") !== -1) {
-      const pm = toPhysical(mat, { clearcoat: 1.0, clearcoatRoughness: 0.05, roughness: 0.20, metalness: 0.78, envMapIntensity: 1.15 });
-      pm.color.setHex(0x52627a);
+      const pm = toPhysical(mat, { clearcoat: 1.0, clearcoatRoughness: 0.035, roughness: 0.18, metalness: 0.84, envMapIntensity: 0.92 });
+      pm.color.setHex(0x10141a);
       return pm;
     }
+    if (nm.indexOf("epdm") !== -1 || nm.indexOf("elastomer") !== -1) {
+      mat.envMapIntensity = 0.20;
+      mat.roughness = Math.max(mat.roughness, 0.76);
+      return finalize(mat);
+    }
     if (nm.indexOf("galvanized") !== -1) {
-      mat.color.setHex(0x8c949e);
-      mat.envMapIntensity = 0.58;
-      return mat;
+      mat.envMapIntensity = 0.82;
+      mat.aoMapIntensity = 0.75;
+      return finalize(mat);
+    }
+    if (nm.indexOf("pegboard") !== -1) {
+      mat.envMapIntensity = 0.74;
+      mat.aoMapIntensity = 0.92;
+      return finalize(mat);
+    }
+    if (nm.indexOf("cast_iron") !== -1) {
+      mat.envMapIntensity = 0.64;
+      mat.aoMapIntensity = 0.82;
+      return finalize(mat);
     }
     if (nm.indexOf("car_glass") !== -1 || nm.indexOf("headlight") !== -1 || nm.indexOf("amber_lens") !== -1 || nm.indexOf("taillight") !== -1) {
       return toPhysical(mat, { clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.15 });
     }
     if (nm.indexOf("enamel_green") !== -1 || nm.indexOf("toolchest_red") !== -1 || nm.indexOf("vise_enamel") !== -1 || nm.indexOf("used_oil") !== -1 || nm.indexOf("coffee_mug") !== -1) {
-      return toPhysical(mat, { clearcoat: 0.85, clearcoatRoughness: 0.11, envMapIntensity: 0.65 });
+      return toPhysical(mat, { clearcoat: 0.82, clearcoatRoughness: 0.12, envMapIntensity: 0.56 });
     }
     if (nm.indexOf("edison_bulb") !== -1) {
-      mat.emissive.setHex(0xffb452);
-      mat.emissiveIntensity = 3.2;
+      mat.emissive.setHex(0xffbe64);
+      mat.emissiveIntensity = 3.4;
       mat.envMapIntensity = 0.2;
-      return mat;
+      return finalize(mat);
     }
     if (nm.indexOf("shop_tube") !== -1) {
       mat.emissive.setHex(0xd4e8ff);
-      mat.emissiveIntensity = 2.0;
+      mat.emissiveIntensity = 1.6;
       mat.envMapIntensity = 0.2;
-      return mat;
+      return finalize(mat);
     }
     if (nm.indexOf("moonlight_glass") !== -1) {
       mat.emissive.setHex(0x4b84e6);
-      mat.emissiveIntensity = 1.2;
+      mat.emissiveIntensity = 1.3;
       mat.envMapIntensity = 0.25;
       glbWindowGlassMats.push(mat);
-      return mat;
+      return finalize(mat);
     }
     if (nm.indexOf("acrylic_tube") !== -1) {
       mat.transparent = true;
@@ -4010,33 +4098,66 @@ body.workbenchActive #milestoneToastHost {
       mat.roughness = 0.06;
       mat.depthWrite = false;
       mat.envMapIntensity = 1.25;
-      return mat;
+      return finalize(mat);
     }
-    if (nm.indexOf("concrete") !== -1 || nm.indexOf("cmu") !== -1 || nm.indexOf("drywall") !== -1 || nm.indexOf("timber") !== -1) {
-      mat.envMapIntensity = nm.indexOf("concrete") !== -1 ? 0.42 : 0.26;
-      return mat;
+    if (nm.indexOf("concrete") !== -1) {
+      mat.envMapIntensity = 0.52;
+      mat.aoMapIntensity = 0.68;
+      if (mat.normalScale) mat.normalScale.set(0.95, 0.95);
+      return finalize(mat);
+    }
+    if (nm.indexOf("cmu") !== -1) {
+      mat.envMapIntensity = 0.24;
+      mat.aoMapIntensity = 0.85;
+      if (mat.normalScale) mat.normalScale.set(1.18, 1.18);
+      return finalize(mat);
+    }
+    if (nm.indexOf("drywall") !== -1 || nm.indexOf("timber") !== -1) {
+      mat.envMapIntensity = 0.22;
+      return finalize(mat);
     }
     if (nm.indexOf("assembly_mat") !== -1 || nm.indexOf("rubber") !== -1 || nm.indexOf("tire") !== -1 || nm.indexOf("foam") !== -1 || nm.indexOf("rag") !== -1 || nm.indexOf("cardboard") !== -1 || nm.indexOf("blueprint") !== -1 || nm.indexOf("wall_charts") !== -1) {
       mat.envMapIntensity = 0.18;
-      return mat;
+      return finalize(mat);
     }
-    if (nm.indexOf("oak_butcher") !== -1 || nm.indexOf("wood_door") !== -1 || nm.indexOf("garagedoor") !== -1) {
-      mat.envMapIntensity = 0.34;
-      return mat;
+    if (nm.indexOf("oak_butcher") !== -1) {
+      const pm = toPhysical(mat, { clearcoat: 0.20, clearcoatRoughness: 0.28, envMapIntensity: 0.44 });
+      pm.aoMapIntensity = 0.72;
+      if (pm.normalScale) pm.normalScale.set(1.06, 1.06);
+      return pm;
+    }
+    if (nm.indexOf("wood_door") !== -1 || nm.indexOf("garagedoor") !== -1) {
+      mat.envMapIntensity = 0.30;
+      return finalize(mat);
     }
     if (nm.indexOf("label_") !== -1 || nm.indexOf("vintage_cream") !== -1 || nm.indexOf("akro_") !== -1) {
-      mat.envMapIntensity = 0.36;
-      return mat;
+      mat.envMapIntensity = nm.indexOf("akro_") !== -1 ? 0.22 : 0.34;
+      return finalize(mat);
     }
     if (isHeroMetal || mat.metalness >= 0.72 || nm.indexOf("brass") !== -1 || nm.indexOf("chrome") !== -1 || nm.indexOf("alum") !== -1 || nm.indexOf("copper") !== -1 || nm.indexOf("steel") !== -1) {
-      mat.envMapIntensity = isHeroMetal ? 1.48 : 1.35;
-      if (isHeroMetal && mat.metalness >= 0.7) {
-        mat.roughness = Math.min(mat.roughness, 0.24);
+      const isWarmAlloy = nm.indexOf("brass") !== -1 || nm.indexOf("bronze") !== -1 || nm.indexOf("copper") !== -1;
+      if (isHeroMetal) {
+        // Rich high-contrast machined CNC aluminum & gleaming brass (deep metallic darks + sharp golden-white specular!)
+        mat.envMapIntensity = isWarmAlloy ? 1.24 : 1.15;
+        if (!isWarmAlloy && nm.indexOf("alum") !== -1) {
+          mat.color.setHex(0xb6bcc4);
+        }
+        if (mat.roughnessMap) {
+          mat.roughness = isWarmAlloy ? 0.82 : 0.74;
+        } else if (mat.metalness >= 0.7) {
+          mat.roughness = Math.max(0.20, Math.min(mat.roughness, 0.28));
+        }
+      } else {
+        mat.envMapIntensity = isWarmAlloy ? 1.10 : 0.78;
+        if (!mat.roughnessMap && nm.indexOf("chrome") !== -1) {
+          mat.color.setHex(0xb8bec6);
+          mat.roughness = Math.max(mat.roughness, 0.24);
+        }
       }
-      return mat;
+      return finalize(mat);
     }
-    mat.envMapIntensity = 0.45;
-    return mat;
+    mat.envMapIntensity = 0.42;
+    return finalize(mat);
   }
 
   // Graceful Blender GLB Loader (ONLY fetches files confirmed present in ASSET_MANIFEST.glbs -> ZERO 404s!)
@@ -4056,9 +4177,14 @@ body.workbenchActive #milestoneToastHost {
         const upgradedCache = new Map();
         root.traverse(function (o) {
           if (o.isMesh) {
+            if (o.geometry && o.geometry.attributes && o.geometry.attributes.uv && !o.geometry.attributes.uv2) {
+              o.geometry.setAttribute("uv2", o.geometry.attributes.uv);
+            }
             const isLamp = o.name === "prop_lamp" || (o.parent && o.parent.name === "prop_lamp");
-            o.castShadow = !isLamp;
-            o.receiveShadow = true;
+            const isContactAo = o.name === "garage_contact_ao" || (o.parent && o.parent.name === "garage_contact_ao");
+            o.castShadow = !isLamp && !isContactAo;
+            o.receiveShadow = !isContactAo;
+            if (isContactAo) o.renderOrder = 2;
             if (Array.isArray(o.material)) {
               o.material = o.material.map(function (m) {
                 if (!upgradedCache.has(m)) upgradedCache.set(m, upgradeGlbMaterial(m, false));
@@ -4085,9 +4211,9 @@ body.workbenchActive #milestoneToastHost {
         // Re-align lighting, volumetric shafts, dust, phone halo, replicas, and camera presets to exact garage_manifest.json coords
         const gm = ASSET_MANIFEST.garageManifest;
         const ip = gm && gm.interactiveProps ? gm.interactiveProps : {};
-        benchSpot.position.set(-0.36, 1.39, -2.51);
-        benchSpot.target.position.set(0.02, 0.90, -2.46);
-        lampBounceLight.position.set(-0.22, 1.24, -2.44);
+        benchSpot.position.set(-0.32, 1.38, -2.38);
+        benchSpot.target.position.set(0.00, 0.92, -2.47);
+        lampBounceLight.position.set(-0.14, 1.18, -2.26);
         edisonLight.position.set(0.0, 2.48, -1.35);
         eurekaLight.position.set(-0.76, 1.28, -2.20);
         dynoGlowLight.position.set(-0.74, 1.15, -2.24);
@@ -4158,6 +4284,9 @@ body.workbenchActive #milestoneToastHost {
             const clone = child.clone();
             clone.traverse(function (o) {
               if (o.isMesh) {
+                if (o.geometry && o.geometry.attributes && o.geometry.attributes.uv && !o.geometry.attributes.uv2) {
+                  o.geometry.setAttribute("uv2", o.geometry.attributes.uv);
+                }
                 o.castShadow = true;
                 o.receiveShadow = true;
                 if (o.material && o.material.isMeshStandardMaterial) {
@@ -4215,11 +4344,18 @@ body.workbenchActive #milestoneToastHost {
                   m.roughness = Math.max(m.roughness, 0.78);
                   m.envMapIntensity = 0.24;
                 }
-                if (renderer && renderer.initTexture) {
-                  if (m.map) renderer.initTexture(m.map);
-                  if (m.normalMap) renderer.initTexture(m.normalMap);
-                  if (m.roughnessMap) renderer.initTexture(m.roughnessMap);
-                }
+                const maxAniso = (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
+                  ? Math.min(16, renderer.capabilities.getMaxAnisotropy())
+                  : 8;
+                [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap].forEach(function (tx) {
+                  if (!tx) return;
+                  tx.anisotropy = maxAniso;
+                  tx.generateMipmaps = true;
+                  tx.minFilter = THREE.LinearMipmapLinearFilter;
+                  tx.magFilter = THREE.LinearFilter;
+                  tx.needsUpdate = true;
+                  if (renderer && renderer.initTexture) renderer.initTexture(tx);
+                });
               }
             }
           }
@@ -4253,6 +4389,116 @@ body.workbenchActive #milestoneToastHost {
         }
         if (factoryFloor && factoryFloor.onCrewGlbReady) {
           factoryFloor.onCrewGlbReady();
+        }
+      });
+    }
+
+    if (glbs.indexOf("assets/factory_machines.glb") !== -1) {
+      loader.load("assets/factory_machines.glb", function (gltf) {
+        const root = gltf.scene;
+        const calibrated = new Set();
+        root.traverse(function (o) {
+          if (o.isMesh) {
+            if (o.geometry) {
+              o.geometry.userData = o.geometry.userData || {};
+              o.geometry.userData.sharedFactoryTemplate = true;
+            }
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            let hasGlass = false;
+            let hasEmissive = false;
+            for (let mi = 0; mi < mats.length; mi++) {
+              const m = mats[mi];
+              if (!m) continue;
+              const nm = (m.name || "").toLowerCase();
+              if (nm.indexOf("glass") !== -1) hasGlass = true;
+              if (nm.indexOf("led_") !== -1 || nm.indexOf("gcode") !== -1 || nm.indexOf("hmi_") !== -1) hasEmissive = true;
+              if (calibrated.has(m)) continue;
+              calibrated.add(m);
+              m.userData = m.userData || {};
+              m.userData.sharedFactoryTemplate = true;
+              if (m.isMeshStandardMaterial) {
+                if (nm.indexOf("glass_lidar") !== -1) {
+                  m.transparent = true;
+                  m.opacity = 0.46;
+                  m.roughness = 0.05;
+                  m.metalness = 0.22;
+                  m.depthWrite = false;
+                  m.envMapIntensity = 1.35;
+                } else if (nm.indexOf("glass") !== -1) {
+                  m.transparent = true;
+                  m.opacity = 0.18;
+                  m.roughness = 0.05;
+                  m.metalness = 0.14;
+                  m.depthWrite = false;
+                  m.envMapIntensity = 1.15;
+                } else if (nm.indexOf("led_worklight") !== -1) {
+                  m.emissiveIntensity = 3.2;
+                  m.envMapIntensity = 0.25;
+                } else if (nm.indexOf("led_cyan") !== -1 || nm.indexOf("led_amber") !== -1) {
+                  m.emissiveIntensity = 2.6;
+                  m.envMapIntensity = 0.35;
+                } else if (nm.indexOf("led_green") !== -1 || nm.indexOf("led_red") !== -1) {
+                  m.emissiveIntensity = 2.2;
+                  m.envMapIntensity = 0.35;
+                } else if (nm.indexOf("gcode") !== -1 || nm.indexOf("hmi_") !== -1) {
+                  m.emissiveIntensity = 1.65;
+                  m.roughness = 0.14;
+                  m.envMapIntensity = 0.45;
+                } else if (nm.indexOf("stainless") !== -1 || nm.indexOf("chrome") !== -1 || nm.indexOf("brass") !== -1 || nm.indexOf("copper") !== -1) {
+                  m.envMapIntensity = 0.92;
+                } else if (nm.indexOf("cast_iron") !== -1) {
+                  m.envMapIntensity = 0.62;
+                } else if (nm.indexOf("sheet_ivory") !== -1 || nm.indexOf("sheet_charcoal") !== -1 || nm.indexOf("fanuc_orange") !== -1 || nm.indexOf("safety_yellow") !== -1) {
+                  m.envMapIntensity = 0.56;
+                  if (typeof m.clearcoat === "number") {
+                    m.clearcoat = 0.34;
+                    m.clearcoatRoughness = 0.28;
+                  }
+                } else if (nm.indexOf("scrap_red") !== -1) {
+                  m.envMapIntensity = 0.36;
+                } else if (nm.indexOf("rubber") !== -1 || nm.indexOf("wood") !== -1 || nm.indexOf("carton") !== -1) {
+                  m.envMapIntensity = 0.28;
+                } else {
+                  m.envMapIntensity = 0.58;
+                }
+                const maxAnisoF = (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
+                  ? Math.min(16, renderer.capabilities.getMaxAnisotropy())
+                  : 8;
+                [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap].forEach(function (tx) {
+                  if (!tx) return;
+                  tx.anisotropy = maxAnisoF;
+                  tx.generateMipmaps = true;
+                  tx.minFilter = THREE.LinearMipmapLinearFilter;
+                  tx.magFilter = THREE.LinearFilter;
+                  tx.needsUpdate = true;
+                  if (renderer && renderer.initTexture) renderer.initTexture(tx);
+                });
+              }
+            }
+            o.castShadow = !hasGlass && !hasEmissive;
+            o.receiveShadow = true;
+          }
+        });
+        glbFactoryMachinesTemplate = root;
+        // Pre-upload shared factory_machines.glb GPU buffers once on load so entering/exiting Factory Floor has +0/+0 delta
+        if (renderer && renderer.setRenderTarget) {
+          const prevRt = renderer.getRenderTarget();
+          const warmRt = new THREE.WebGLRenderTarget(1, 1);
+          const warmScene = new THREE.Scene();
+          const warmCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+          warmCam.position.set(0, 1.2, 5);
+          warmCam.lookAt(0, 1.0, 0);
+          const warmClone = root.clone(true);
+          warmClone.traverse(function (o) { if (o.isMesh) o.frustumCulled = false; });
+          warmScene.add(warmClone);
+          renderer.setRenderTarget(warmRt);
+          renderer.render(warmScene, warmCam);
+          renderer.setRenderTarget(prevRt);
+          warmRt.dispose();
+        }
+        glbFactoryMachinesLoaded = true;
+        if (factoryFloor && factoryFloor.onFactoryMachinesGlbReady) {
+          factoryFloor.onFactoryMachinesGlbReady();
         }
       });
     }
@@ -5090,12 +5336,14 @@ body.workbenchActive #milestoneToastHost {
       hemiLight.intensity = 0.30;
       windowLight.color.setHex(0xffb958);
       windowLight.intensity = 2.35;
+      moonRimLight.color.setHex(0xffc978);
+      moonRimLight.intensity = 0.55;
       dawnDoorLight.color.setHex(0xffaf45);
       dawnDoorLight.intensity = 1.85;
-      benchSpot.intensity = 1.4;
+      benchSpot.intensity = 1.6;
       lampBounceLight.intensity = 0.18;
-      edisonLight.intensity = 0.25;
-      shelfAccentLight.intensity = 0.28;
+      edisonLight.intensity = 0.18;
+      shelfAccentLight.intensity = 0.22;
       winGlowMat.color.setHex(0xffe0a0);
       windowBeamMat.color.setHex(0xffc060);
       windowBeamMat.opacity = 0.15;
@@ -5117,37 +5365,39 @@ body.workbenchActive #milestoneToastHost {
         renderer.toneMappingExposure = 1.08;
       }
     } else {
-      scene.background = new THREE.Color("#05080e");
-      scene.fog = new THREE.FogExp2("#060a11", 0.044);
+      scene.background = new THREE.Color("#04060c");
+      scene.fog = new THREE.FogExp2("#050810", 0.034);
       scene.environment = envNight;
-      hemiLight.color.setHex(0x1b335c);
-      hemiLight.groundColor.setHex(0x080503);
-      hemiLight.intensity = 0.14;
-      windowLight.color.setHex(0x457ee6);
-      windowLight.intensity = 0.72;
+      hemiLight.color.setHex(0x162b52);
+      hemiLight.groundColor.setHex(0x060402);
+      hemiLight.intensity = 0.15;
+      windowLight.color.setHex(0x4c7fd8);
+      windowLight.intensity = 0.44;
+      moonRimLight.color.setHex(0x5282dc);
+      moonRimLight.intensity = 0.46;
       dawnDoorLight.intensity = 0.0;
-      benchSpot.intensity = 4.2;
+      benchSpot.intensity = 5.6;
       lampBounceLight.intensity = 0.52;
-      edisonLight.intensity = 1.05;
-      shelfAccentLight.intensity = 0.58;
+      edisonLight.intensity = 0.34;
+      shelfAccentLight.intensity = 0.34;
       winGlowMat.color.setHex(0x5e96ea);
       windowBeamMat.color.setHex(0x4a86e2);
-      windowBeamMat.opacity = 0.08;
-      fxLampConeMat.uniforms.uOpacity.value = 0.14;
+      windowBeamMat.opacity = 0.06;
+      fxLampConeMat.uniforms.uOpacity.value = 0.055;
       fxWindowBeamMat.uniforms.uColor.value.setHex(0x4580e2);
-      fxWindowBeamMat.uniforms.uOpacity.value = 0.11;
+      fxWindowBeamMat.uniforms.uOpacity.value = 0.08;
       fxDoorBeamMat.uniforms.uOpacity.value = 0.0;
       dustMat.color.setHex(0xffd896);
-      dustMat.opacity = 0.54;
+      dustMat.opacity = 0.26;
       glbWindowGlassMats.forEach(function (m) {
         m.emissive.setHex(0x447ce0);
         m.emissiveIntensity = 1.25;
       });
       if (gradePass) {
-        gradePass.uniforms.uExposure.value = 1.04;
+        gradePass.uniforms.uExposure.value = 1.08;
         gradePass.uniforms.uMorning.value = 0.0;
       } else {
-        renderer.toneMappingExposure = 1.06;
+        renderer.toneMappingExposure = 1.08;
       }
     }
   }
@@ -5825,6 +6075,7 @@ body.workbenchActive #milestoneToastHost {
     onOpenSaveDrawer: function () { toggleSaveDrawer(); },
     isSaveDrawerOpen: isSaveDrawerOpen,
     getCrewGlb: function () { return glbCrewLoaded ? glbCrewTemplate : null; },
+    getFactoryMachinesGlb: function () { return glbFactoryMachinesLoaded ? glbFactoryMachinesTemplate : null; },
     playSfx: function (id) { AudioMgr.playSfx(id); },
     toggleMute: function () { return AudioMgr.toggleMute(); },
     isMuted: function () { return AudioMgr.isMuted(); }
@@ -6336,8 +6587,18 @@ body.workbenchActive #milestoneToastHost {
       benchOrbitPitch = pitch;
     },
     setMorning: function (on) { applyTimeOfDayLighting(!!on); },
-    getPostStatus: function () { return { composer: !!composer, bloom: !!bloomPass, grade: !!gradePass }; },
+    getPostStatus: function () {
+      const rt = composer ? composer.renderTarget1 : null;
+      return {
+        composer: !!composer,
+        bloom: !!bloomPass,
+        grade: !!gradePass,
+        msaaSamples: (rt && rt.isWebGLMultisampleRenderTarget) ? rt.samples : 0,
+        maxAnisotropy: MAX_TEX_ANISOTROPY
+      };
+    },
     getRendererState: function () {
+      const rt = composer ? composer.renderTarget1 : null;
       return {
         toneMapping: renderer.toneMapping,
         toneMappingExposure: renderer.toneMappingExposure,
@@ -6345,6 +6606,8 @@ body.workbenchActive #milestoneToastHost {
         composer: !!composer,
         bloom: !!bloomPass,
         grade: !!gradePass,
+        msaaSamples: (rt && rt.isWebGLMultisampleRenderTarget) ? rt.samples : 0,
+        maxAnisotropy: MAX_TEX_ANISOTROPY,
         shadowEnabled: renderer.shadowMap.enabled
       };
     },
@@ -6414,7 +6677,7 @@ body.workbenchActive #milestoneToastHost {
       journeyCollapsed = !!collapsed;
       renderJourneyRibbon();
     },
-    getGlbStatus: function () { return { garage: glbGarageLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded }; },
+    getGlbStatus: function () { return { garage: glbGarageLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
     getWebGLMemory: function () {
       return {
         geometries: renderer.info.memory.geometries,

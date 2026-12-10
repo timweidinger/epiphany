@@ -11,6 +11,25 @@
   let isOpenFlag = false;
   let activeTab = "contracts"; // contracts | supply | pnl | org | plants
   let notice = null; // { text, tone }
+  let globeInstance = null;
+  let globeStageEl = null;
+
+  function getGlobeApi() {
+    return root.EPIPHANY_GLOBE_MAP_3D || null;
+  }
+
+  function disposeGlobe() {
+    if (globeInstance) {
+      try {
+        globeInstance.dispose();
+      } catch (_err) {}
+      globeInstance = null;
+    }
+    if (globeStageEl && globeStageEl.parentNode) {
+      globeStageEl.parentNode.removeChild(globeStageEl);
+    }
+    globeStageEl = null;
+  }
 
   function getOemApi() {
     return root.EPIPHANY_OEM_SUPPLY || null;
@@ -266,6 +285,65 @@
       "  border: 1px solid rgba(230, 162, 60, 0.36); margin-bottom: 12px;",
       "}",
       ".plantMapSvg { width: 100%; height: auto; display: block; user-select: none; }",
+      ".globe3dViewport {",
+      "  position: relative; width: 100%; height: clamp(320px, 44vh, 410px); min-height: 280px;",
+      "  border-radius: 10px; overflow: hidden; background: #040812;",
+      "  border: 1px solid rgba(124, 174, 230, 0.22); user-select: none;",
+      "}",
+      ".globe3dStage { position: relative; width: 100%; height: 100%; }",
+      ".globe3dCanvasHost { position: absolute; inset: 0; width: 100%; height: 100%; }",
+      ".globe3dCanvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }",
+      ".globe3dCanvas.isDragging { cursor: grabbing; }",
+      ".globe3dLabelsLayer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }",
+      ".globe3dLabel {",
+      "  position: absolute; top: 0; left: 0; display: inline-flex; align-items: center; gap: 6px;",
+      "  padding: 4px 8px; border-radius: 7px; cursor: pointer; white-space: nowrap;",
+      "  background: rgba(8, 14, 24, 0.86); border: 1px solid rgba(160, 192, 224, 0.26);",
+      "  color: #eef2f6; backdrop-filter: blur(4px); will-change: transform, opacity;",
+      "  transition: border-color 0.14s ease, background 0.14s ease;",
+      "}",
+      ".globe3dLabel:hover { border-color: rgba(247, 199, 116, 0.82); background: rgba(18, 28, 42, 0.94); }",
+      ".globe3dLabel.isSelected { border-color: #f7c774; background: rgba(34, 26, 14, 0.92); box-shadow: 0 0 12px rgba(247, 199, 116, 0.28); }",
+      ".globe3dLabel.isOem { padding: 3px 7px; border-radius: 6px; background: rgba(10, 16, 26, 0.78); border-color: rgba(126, 170, 212, 0.24); }",
+      ".globe3dLabel.isOem.isPo { border-color: rgba(56, 216, 255, 0.65); background: rgba(10, 28, 38, 0.88); }",
+      ".globe3dLabelDot { width: 7px; height: 7px; border-radius: 999px; flex: 0 0 auto; box-shadow: 0 0 6px currentColor; }",
+      ".globe3dLabel.isOem .globe3dLabelDot { width: 6px; height: 6px; border-radius: 1px; transform: rotate(45deg); }",
+      ".globe3dLabelText { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }",
+      ".globe3dLabelTitle { font: 700 10.5px/1.1 var(--font-ui); color: #eef2f6; }",
+      ".globe3dLabel.isSelected .globe3dLabelTitle { color: #f7c774; }",
+      ".globe3dLabel.isOem .globe3dLabelTitle { font: 600 9.5px/1.1 var(--font-mono); color: #b8cde0; }",
+      ".globe3dLabel.isOem.isPo .globe3dLabelTitle { color: #eef6ff; }",
+      ".globe3dLabelSub { font: 700 9px/1.15 var(--font-mono); color: #6ef5b8; margin-top: 2px; }",
+      ".globe3dLabel.isPlanned .globe3dLabelSub { color: #96a9be; }",
+      ".globe3dHudBar {",
+      "  position: absolute; top: 8px; left: 10px; right: 10px; display: flex;",
+      "  justify-content: space-between; align-items: center; gap: 8px; pointer-events: none; z-index: 3;",
+      "}",
+      ".globe3dHudHint {",
+      "  padding: 4px 9px; border-radius: 999px; background: rgba(7, 13, 22, 0.78);",
+      "  border: 1px solid rgba(154, 186, 218, 0.22); color: #b9cde2;",
+      "  font: 600 10px/1 var(--font-mono); letter-spacing: 0.02em;",
+      "}",
+      ".globe3dHudBtns { display: inline-flex; align-items: center; gap: 4px; pointer-events: auto; }",
+      ".globe3dHudBtn {",
+      "  padding: 4px 8px; border-radius: 6px; border: 1px solid rgba(170, 200, 228, 0.28);",
+      "  background: rgba(9, 16, 27, 0.84); color: #dce7f3; font: 700 10px/1 var(--font-mono);",
+      "  cursor: pointer; transition: border-color 0.14s ease, color 0.14s ease;",
+      "}",
+      ".globe3dHudBtn:hover { border-color: #f7c774; color: #f7c774; }",
+      ".globe3dLegendBar {",
+      "  position: absolute; left: 10px; right: 10px; bottom: 8px; display: flex;",
+      "  align-items: center; flex-wrap: wrap; gap: 10px; padding: 5px 10px; border-radius: 7px;",
+      "  background: rgba(7, 13, 22, 0.82); border: 1px solid rgba(154, 186, 218, 0.18);",
+      "  font: 600 9.5px/1 var(--font-mono); color: #b7c8da; pointer-events: none; z-index: 3;",
+      "}",
+      ".globe3dLegItem { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }",
+      ".globe3dSwatch { display: inline-block; }",
+      ".globe3dSwatch.solid { width: 16px; height: 2px; background: #38c98a; box-shadow: 0 0 6px #38c98a; }",
+      ".globe3dSwatch.dashed { width: 16px; height: 0; border-top: 2px dashed #6b8098; }",
+      ".globe3dSwatch.pin { width: 7px; height: 7px; border-radius: 999px; background: #f7c774; }",
+      ".globe3dSwatch.oem { width: 7px; height: 7px; background: #57bce8; transform: rotate(45deg); }",
+      ".globe3dLegNet { margin-left: auto; color: #6ef5b8; font-weight: 700; white-space: nowrap; }",
       ".plantSvgPin { cursor: pointer; }",
       ".plantSvgPin:hover circle.plantPinRing { stroke-opacity: 1; filter: brightness(1.18); }",
       ".plantTierStrip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }",
@@ -302,9 +380,25 @@
       "  .oemMiniKpi .kv { margin-top: 2px; font-size: 14px; }",
       "  .oemMiniKpi .ks { margin-top: 2px; font-size: 10px; }",
       "  .oemGrid4 { gap: 6px; margin-bottom: 8px; }",
-      "  .plantMapWrap { padding: 8px 10px; margin-bottom: 8px; }",
+      "  .plantMapWrap { padding: 7px 9px; margin-bottom: 8px; }",
+      "  .globe3dViewport { height: 222px; min-height: 196px; }",
+      "  .globe3dHudBar { top: 6px; left: 6px; right: 6px; }",
+      "  .globe3dHudHint { font-size: 9px; padding: 3px 7px; }",
+      "  .globe3dHudBtn { font-size: 9px; padding: 3px 6px; }",
+      "  .globe3dLegendBar { left: 6px; right: 6px; bottom: 6px; padding: 4px 7px; gap: 6px; font-size: 8.5px; }",
+      "  .globe3dLabel { padding: 3px 6px; gap: 4px; }",
+      "  .globe3dLabelTitle { font-size: 9.5px; }",
+      "  .globe3dLabelSub { font-size: 8px; }",
       "  .oemShareRow, .oemGrid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }",
       "  .oemGrid2, .oemGrid3, .plantTierStrip { grid-template-columns: minmax(0, 1fr); }",
+      "}",
+      "@media (min-width: 680px) and (max-height: 460px) {",
+      "  .oemGrid4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-bottom: 6px; }",
+      "  .oemMiniKpi { padding: 5px 8px; }",
+      "  .oemMiniKpi .kl { font-size: 8.5px; }",
+      "  .oemMiniKpi .kv { font-size: 13px; margin-top: 2px; }",
+      "  .oemMiniKpi .ks { font-size: 9px; margin-top: 1px; }",
+      "  .globe3dViewport { height: 226px; min-height: 204px; }",
       "}"
     ].join("\n");
     document.head.appendChild(styleEl);
@@ -1613,13 +1707,15 @@
     html += '  </div>';
     html += '</div>';
 
-    // Interactive SVG Global Supply Network Map
+    // Interactive Photorealistic 3D Satellite Earth Globe (with graceful SVG fallback if WebGL unavailable)
     html += '<div class="plantMapWrap">';
     html += '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">';
-    html += '    <div class="oemSecLabel" style="margin:0;">Global Manufacturing &amp; OEM Supply Corridor Map (Click Any Plant Pin to Manage)</div>';
+    html += '    <div class="oemSecLabel" style="margin:0;">Global Satellite Manufacturing &amp; OEM Supply Network (Drag to Orbit | Click Any Plant Pin)</div>';
     html += '    <span class="oemPill emerald">Detroit 3D (' + netSummary.detroitUnitsPerHour.toLocaleString() + ') + Satellites (' + netSummary.satelliteUnitsPerHour.toLocaleString() + ') = ' + netSummary.globalUnitsPerHour.toLocaleString() + ' u/hr</span>';
     html += '  </div>';
+    html += '  <div class="globe3dViewport" id="globalPlantsGlobeHost">';
     html += buildGlobalPlantsMapSvg(PLANTS, plantsState, netSummary, oemState);
+    html += '  </div>';
     html += '</div>';
 
     // Quick Plant Selector Pill Strip
@@ -2016,12 +2112,17 @@
       const plantsState = PLANTS.ensurePlantsState(simState);
 
       body.querySelectorAll("[data-select-plant]").forEach(function (el) {
+        if (el.hasAttribute("data-globe-pin")) return;
         el.addEventListener("click", function () {
           const pid = el.getAttribute("data-select-plant");
-          if (pid && pid !== plantsState.selectedPlantId) {
+          if (pid) {
+            const changed = pid !== plantsState.selectedPlantId;
             plantsState.selectedPlantId = pid;
             playSfx("sfx_ui_click");
-            render();
+            if (changed) render();
+            if (globeInstance && !globeInstance.isDisposed()) {
+              globeInstance.focusPlant(pid, { immediate: false });
+            }
           }
         });
       });
@@ -2049,6 +2150,67 @@
     }
   }
 
+  function syncGlobeMount(PLANTS, oemState, factoryState, simState) {
+    if (!isOpenFlag || activeTab !== "plants" || !PLANTS || !simState) {
+      disposeGlobe();
+      return;
+    }
+    const hostEl = document.getElementById("globalPlantsGlobeHost");
+    if (!hostEl) {
+      disposeGlobe();
+      return;
+    }
+    const GLOBE = getGlobeApi();
+    if (!GLOBE || typeof GLOBE.mount !== "function" || !root.THREE) {
+      return;
+    }
+
+    const plantsState = PLANTS.ensurePlantsState(simState);
+    const orgState = simState && simState.orgHiring ? simState.orgHiring : null;
+    const netSummary = PLANTS.getGlobalNetworkSummary(plantsState, factoryState, oemState, simState, orgState);
+    const globePayload = {
+      plantsApi: PLANTS,
+      plantsState: plantsState,
+      netSummary: netSummary,
+      oemState: oemState,
+      selectedPlantId: plantsState.selectedPlantId || "stuttgart_annex"
+    };
+
+    if (globeInstance && !globeInstance.isDisposed() && globeStageEl) {
+      hostEl.innerHTML = "";
+      hostEl.appendChild(globeStageEl);
+      globeInstance.updateState(globePayload);
+      globeInstance.resize();
+      return;
+    }
+
+    disposeGlobe();
+    globeStageEl = document.createElement("div");
+    globeStageEl.className = "globe3dStage";
+    hostEl.innerHTML = "";
+    hostEl.appendChild(globeStageEl);
+
+    const mounted = GLOBE.mount(globeStageEl, globePayload, {
+      onSelectPlant: function (pid) {
+        if (!pid || !simState) return;
+        const pState = PLANTS.ensurePlantsState(simState);
+        if (pState.selectedPlantId !== pid) {
+          pState.selectedPlantId = pid;
+          playSfx("sfx_ui_click");
+          render();
+        }
+      }
+    });
+
+    if (mounted) {
+      globeInstance = mounted;
+    } else {
+      // Graceful fallback to static SVG if WebGL context could not be created
+      disposeGlobe();
+      hostEl.innerHTML = buildGlobalPlantsMapSvg(PLANTS, plantsState, netSummary, oemState);
+    }
+  }
+
   function render() {
     const OEM = getOemApi();
     if (!OEM || !cfg || !modalEl) return;
@@ -2064,6 +2226,13 @@
 
     const body = document.getElementById("oemModalBody");
     if (!body) return;
+
+    // Preserve live 3D globe canvas cleanly across Global Plants re-renders; dispose immediately on any other tab
+    if (isOpenFlag && activeTab === "plants" && globeStageEl && globeStageEl.parentNode) {
+      globeStageEl.parentNode.removeChild(globeStageEl);
+    } else if (activeTab !== "plants" || !isOpenFlag) {
+      disposeGlobe();
+    }
 
     let html = "";
     if (notice && notice.text) {
@@ -2083,6 +2252,7 @@
     }
 
     body.innerHTML = html;
+    syncGlobeMount(getPlantsApi(), oemState, factoryState, simState);
     bindBodyActions(OEM, oemState, factoryState, simState);
   }
 
@@ -2151,6 +2321,8 @@
         if (uphEl) uphEl.textContent = net.globalUnitsPerHour.toLocaleString() + " u/hr";
         const valEl = document.getElementById("plantsLiveVal");
         if (valEl && STORY) valEl.textContent = STORY.formatUsdShort(net.valuationWithNetworkUsd);
+        const globeNetEl = document.getElementById("globe3dNetReadout");
+        if (globeNetEl) globeNetEl.textContent = "NETWORK: " + net.globalUnitsPerHour.toLocaleString() + " u/hr";
       }
     }
   }
@@ -2177,6 +2349,7 @@
   function close(silent) {
     if (!isOpenFlag) return;
     isOpenFlag = false;
+    disposeGlobe();
     if (modalEl) modalEl.classList.add("hidden");
     if (!silent) playSfx("sfx_ui_click");
     if (cfg && cfg.onOpenChange) cfg.onOpenChange(false);
@@ -2184,6 +2357,7 @@
 
   function destroy() {
     isOpenFlag = false;
+    disposeGlobe();
     if (modalEl && modalEl.parentNode) modalEl.parentNode.removeChild(modalEl);
     modalEl = null;
     if (styleEl && styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
@@ -2198,6 +2372,12 @@
     destroy: destroy,
     render: render,
     refreshLive: refreshLive,
+    getGlobeInstance: function () { return globeInstance; },
+    focusPlantOnGlobe: function (plantId, opts) {
+      if (globeInstance && !globeInstance.isDisposed()) {
+        globeInstance.focusPlant(plantId, opts);
+      }
+    },
     isOpen: function () { return isOpenFlag; },
     getActiveTab: function () { return activeTab; },
     setTab: function (tab) {

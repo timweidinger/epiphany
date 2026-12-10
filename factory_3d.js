@@ -42,6 +42,7 @@
     const renderer = opts.renderer;
     const getSimState = opts.getSimState;
     const getCrewGlb = opts.getCrewGlb || function () { return null; };
+    const getFactoryMachinesGlb = opts.getFactoryMachinesGlb || function () { return null; };
     const onSimStateDelta = opts.onSimStateDelta || function () {};
     const onExitToGarage = opts.onExitToGarage || function () {};
     const onOpenSaveDrawer = opts.onOpenSaveDrawer || null;
@@ -54,11 +55,20 @@
     let scene = null;
     let camera = null;
     let pmremTarget = null;
+    let factoryComposer = null;
+    let factoryBloomPass = null;
+    let factoryAcesPass = null;
+    let usedBlenderMachines = false;
+    let blenderMachineCount = 0;
+    let blenderAgvCount = 0;
     let factoryState = null;
     let prevToneMapping = null;
     let prevToneMappingExposure = null;
     let prevOutputEncoding = null;
     let prevShadowAutoUpdate = null;
+    let prevPixelRatio = null;
+    let msaaSamplesActive = 0;
+    let photoPlatesLoaded = false;
 
     // Strictly tracked WebGL resources for guaranteed +0 leak teardown & preset switches
     const ownedGeos = [];
@@ -164,6 +174,7 @@
     let convInstBelt = null;
     let convInstMag = null;
     let convInstArrows = null;
+    let convInstAo = null;
     let volConeInst = null;
     let dockConeInst = null;
 
@@ -272,6 +283,21 @@
     }
 
     // ===================== Procedural 2K Industrial PBR Texture Generators =====================
+    function configureTextureFiltering(tex, repX, repY, isLinear) {
+      tex.encoding = isLinear ? THREE.LinearEncoding : THREE.sRGBEncoding;
+      if (repX || repY) {
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repX || 1, repY || 1);
+      }
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+      tex.needsUpdate = true;
+      return tex;
+    }
+
     function makeCanvasTex(w, h, drawFn, repX, repY, isLinear) {
       const c = document.createElement("canvas");
       c.width = w;
@@ -279,13 +305,41 @@
       const g = c.getContext("2d");
       drawFn(g, w, h);
       const tex = new THREE.CanvasTexture(c);
-      tex.encoding = isLinear ? THREE.LinearEncoding : THREE.sRGBEncoding;
-      if (repX || repY) {
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(repX || 1, repY || 1);
+      configureTextureFiltering(tex, repX, repY, isLinear);
+      return trackTex(tex);
+    }
+
+    // Convert a height-field canvas into a crisp Tangent-Space RGB Normal Map DataTexture (LinearEncoding, zero leak!)
+    function makeNormalTexFromCanvas(heightCanvas, strength, repX, repY) {
+      const w = heightCanvas.width;
+      const h = heightCanvas.height;
+      const src = heightCanvas.getContext("2d").getImageData(0, 0, w, h).data;
+      const out = new Uint8Array(w * h * 4);
+      const st = strength || 2.4;
+      for (let y = 0; y < h; y++) {
+        const ym = ((y - 1 + h) % h) * w;
+        const y0 = y * w;
+        const yp = ((y + 1) % h) * w;
+        for (let x = 0; x < w; x++) {
+          const xm = (x - 1 + w) % w;
+          const xp = (x + 1) % w;
+          const hL = src[(y0 + xm) * 4] / 255.0;
+          const hR = src[(y0 + xp) * 4] / 255.0;
+          const hU = src[(ym + x) * 4] / 255.0;
+          const hD = src[(yp + x) * 4] / 255.0;
+          const nx = (hL - hR) * st;
+          const ny = (hU - hD) * st;
+          const nz = 1.0;
+          const inv = 1.0 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+          const idx = (y0 + x) * 4;
+          out[idx] = Math.max(0, Math.min(255, Math.round((nx * inv * 0.5 + 0.5) * 255)));
+          out[idx + 1] = Math.max(0, Math.min(255, Math.round((ny * inv * 0.5 + 0.5) * 255)));
+          out[idx + 2] = Math.max(0, Math.min(255, Math.round((nz * inv * 0.5 + 0.5) * 255)));
+          out[idx + 3] = 255;
+        }
       }
-      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      const tex = new THREE.DataTexture(out, w, h, THREE.RGBAFormat);
+      configureTextureFiltering(tex, repX || 1, repY || 1, true);
       return trackTex(tex);
     }
 
@@ -309,18 +363,21 @@
       return c;
     }
 
-    // Dedicated Industrial High-Bay PMREM Environment Map (Crisp Overhead LED Strips + Warm Amber Dock Glow + Cool Deep Shadows)
+    // High-Contrast Chiaroscuro Industrial Skylight HDR PMREM Environment Map
+    // Near-black dark steel ceiling void + razor-sharp intense 8.5+ HDR skylight/LED strips for dramatic metallic reflections!
     function buildFactoryPMREM() {
       const pmrem = new THREE.PMREMGenerator(renderer);
       pmrem.compileEquirectangularShader();
       const envScene = new THREE.Scene();
-      envScene.background = new THREE.Color("#0e141c");
+      envScene.background = new THREE.Color("#040609");
 
       const tmpGeos = [];
       const tmpMats = [];
-      function addEnvPlane(w, h, colorHex, x, y, z, rx, ry) {
+      function addEnvPlane(w, h, colorHex, x, y, z, rx, ry, intensity) {
         const g = new THREE.PlaneGeometry(w, h);
-        const m = new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide });
+        const col = new THREE.Color(colorHex);
+        if (intensity && intensity !== 1.0) col.multiplyScalar(intensity);
+        const m = new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide });
         const mesh = new THREE.Mesh(g, m);
         mesh.position.set(x, y, z);
         if (rx) mesh.rotation.x = rx;
@@ -330,29 +387,31 @@
         tmpMats.push(m);
       }
 
-      // Bright overhead high-bay LED linear fixtures for crisp elongated metallic reflections
-      for (let z = -7; z <= 7; z += 3.5) {
-        addEnvPlane(18, 1.3, 0xf2f8ff, 0, 7.2, z, Math.PI / 2, 0);
+      // Deep dark architectural steel ceiling surround so reflections have true dark-to-bright metallic contrast
+      addEnvPlane(26, 26, 0x050608, 0, 7.8, 0, Math.PI / 2, 0, 1.0);
+
+      // Discrete overhead high-bay LED luminaire grid (matches DSLR factory ref: crisp distinct specular pools, ZERO giant vertical white stripes!)
+      const bayX = [-6.0, 0.0, 6.0];
+      const bayZ = [-5.5, 0.0, 5.5];
+      for (let ix = 0; ix < bayX.length; ix++) {
+        for (let iz = 0; iz < bayZ.length; iz++) {
+          addEnvPlane(1.8, 0.72, 0xfff8ec, bayX[ix], 7.1, bayZ[iz], Math.PI / 2, 0, 5.2);
+        }
       }
-      // Cross-aisle skylight reflection ribs
-      addEnvPlane(2.2, 16, 0xd8ecff, -5, 7.0, 0, Math.PI / 2, 0);
-      addEnvPlane(2.2, 16, 0xd8ecff, 5, 7.0, 0, Math.PI / 2, 0);
 
-      // Warm sodium/amber loading-bay dock glow on East (+X) side
-      addEnvPlane(14, 5.5, 0xffad48, 10.5, 2.6, 0, 0, -Math.PI / 2);
-      addEnvPlane(10, 2.2, 0xff8c2b, 10.2, 1.1, 4, 0, -Math.PI / 2);
+      // Subtle warm amber loading-dock reflection accent on East (+X) side
+      addEnvPlane(8, 1.4, 0xff9d36, 10.6, 2.5, 0, 0, -Math.PI / 2, 2.0);
 
-      // Cool cyan CNC work-light specular accent strips along North/South walls
-      addEnvPlane(16, 1.8, 0x38b6e6, 0, 1.6, -9.5, 0, 0);
-      addEnvPlane(16, 1.8, 0x2c6fa8, 0, 1.8, 9.5, 0, Math.PI);
+      // Dark neutral charcoal walls (NO pale blue wash!) with restrained internal worklight accents
+      addEnvPlane(22, 9, 0x07090c, 0, 2.2, -10.0, 0, 0, 0.45);
+      addEnvPlane(22, 9, 0x07090c, 0, 2.2, 10.0, 0, Math.PI, 0.45);
+      addEnvPlane(20, 9, 0x080a0d, -10.5, 2.2, 0, 0, Math.PI / 2, 0.45);
+      addEnvPlane(5, 0.40, 0xffd084, -2.5, 1.8, -9.2, 0, 0, 1.5);
 
-      // West industrial wall fill (muted slate steel)
-      addEnvPlane(18, 8, 0x263242, -10.5, 3.0, 0, 0, Math.PI / 2);
+      // Deep dark oil-epoxy floor bounce so underside reflections stay rich and grounded
+      addEnvPlane(26, 26, 0x090b0f, 0, -4.5, 0, -Math.PI / 2, 0, 0.42);
 
-      // Dark reflective epoxy concrete floor bounce
-      addEnvPlane(24, 24, 0x1b222c, 0, -4.5, 0, -Math.PI / 2, 0);
-
-      const rt = pmrem.fromScene(envScene, 0.025);
+      const rt = pmrem.fromScene(envScene, 0.020);
       for (let i = 0; i < tmpGeos.length; i++) tmpGeos[i].dispose();
       for (let i = 0; i < tmpMats.length; i++) tmpMats[i].dispose();
       pmrem.dispose();
@@ -603,125 +662,159 @@
         }
       }, 1, 1, true);
 
-      // 3. 1024x1024 Linear Bump Map (concrete pores, joints, cracks)
-      const bumpTex = makeCanvasTex(1024, 1024, function (g, w, h) {
-        g.fillStyle = "rgb(138, 138, 138)";
-        g.fillRect(0, 0, w, h);
-        const pat = g.createPattern(noiseB, "repeat");
-        g.fillStyle = pat;
-        g.fillRect(0, 0, w, h);
+      // 3. 1024x1024 True Tangent-Space Normal Map (trowel sweep arcs, aggregate pores, crisp expansion joints, cracks & AGV tire treads)
+      const hCanvas = document.createElement("canvas");
+      hCanvas.width = 1024;
+      hCanvas.height = 1024;
+      const hg = hCanvas.getContext("2d");
+      hg.fillStyle = "rgb(138, 138, 138)";
+      hg.fillRect(0, 0, 1024, 1024);
+      hg.fillStyle = hg.createPattern(noiseB, "repeat");
+      hg.fillRect(0, 0, 1024, 1024);
 
-        // Recessed cracks
-        g.strokeStyle = "rgb(40, 40, 40)";
-        g.lineWidth = 2;
-        for (let i = 0; i < cracks.length; i++) {
-          const pts = cracks[i];
-          g.beginPath();
-          g.moveTo(pts[0][0] * w, pts[0][1] * h);
-          for (let p = 1; p < pts.length; p++) g.lineTo(pts[p][0] * w, pts[p][1] * h);
-          g.stroke();
+      // Subtle concrete power-trowel swirl arcs
+      hg.strokeStyle = "rgba(164, 164, 164, 0.22)";
+      hg.lineWidth = 6;
+      for (let i = 0; i < 28; i++) {
+        hg.beginPath();
+        hg.arc(rng() * 1024, rng() * 1024, 42 + rng() * 110, rng() * Math.PI, rng() * Math.PI + 1.4);
+        hg.stroke();
+      }
+      // Worn forklift/AGV chevron tire tread indentations
+      hg.strokeStyle = "rgba(108, 108, 108, 0.28)";
+      hg.lineWidth = 3;
+      for (let i = 0; i < tireTracks.length; i++) {
+        const tr = tireTracks[i];
+        for (let pair = -1; pair <= 1; pair += 2) {
+          const baseY = tr.y * 1024 + pair * 19;
+          for (let x = 0; x < 1024; x += 18) {
+            const yy = baseY + Math.sin((x / 1024) * Math.PI * 2 + tr.phase) * tr.amp * 1024;
+            hg.beginPath();
+            hg.moveTo(x - 4, yy - 5);
+            hg.lineTo(x + 4, yy);
+            hg.lineTo(x - 4, yy + 5);
+            hg.stroke();
+          }
         }
+      }
+      // Recessed shrinkage cracks
+      hg.strokeStyle = "rgb(40, 40, 40)";
+      hg.lineWidth = 2.2;
+      for (let i = 0; i < cracks.length; i++) {
+        const pts = cracks[i];
+        hg.beginPath();
+        hg.moveTo(pts[0][0] * 1024, pts[0][1] * 1024);
+        for (let p = 1; p < pts.length; p++) hg.lineTo(pts[p][0] * 1024, pts[p][1] * 1024);
+        hg.stroke();
+      }
+      // Deep saw-cut expansion joints every 1.0 meter
+      const stepN = 1024 / 4;
+      for (let k = 0; k < 4; k++) {
+        const p = Math.floor(k * stepN);
+        hg.fillStyle = "rgb(14, 14, 14)";
+        hg.fillRect(p, 0, 4, 1024);
+        hg.fillRect(0, p, 1024, 4);
+      }
+      const normalTex = makeNormalTexFromCanvas(hCanvas, 2.8, 1, 1);
 
-        // Deep saw-cut expansion joints
-        const step = w / 4;
-        for (let k = 0; k < 4; k++) {
-          const p = Math.floor(k * step);
-          g.fillStyle = "rgb(18, 18, 18)";
-          g.fillRect(p, 0, 4, h);
-          g.fillRect(0, p, w, 4);
-        }
-      }, 1, 1, true);
-
-      return { map: colorTex, roughnessMap: roughTex, bumpMap: bumpTex };
+      return { map: colorTex, roughnessMap: roughTex, normalMap: normalTex };
     }
 
-    // Generate Corrugated Insulated Steel Wall Suite (Color + Roughness + Bump)
+    // Generate Smooth Wide Architectural Insulated Metal Wall Panels (ZERO grazing moire shimmer!)
     function buildWallPbrTextures() {
       const rng = mulberry32(31415);
-      const ribCount = 16;
+      const panelCount = 4; // Wide 1.2m architectural insulated panels -> never aliases at grazing angles
 
       const colorTex = makeCanvasTex(1024, 1024, function (g, w, h) {
-        const ribW = w / ribCount;
-        // Trapezoidal corrugated industrial steel panel shading
-        for (let i = 0; i < ribCount; i++) {
-          const x = i * ribW;
-          const grad = g.createLinearGradient(x, 0, x + ribW, 0);
-          grad.addColorStop(0.00, "#1c242e");
-          grad.addColorStop(0.14, "#313d4d");
-          grad.addColorStop(0.42, "#2b3644");
-          grad.addColorStop(0.56, "#182029");
-          grad.addColorStop(0.86, "#222c38");
-          grad.addColorStop(1.00, "#1c242e");
+        const panelW = w / panelCount;
+        // Smooth low-frequency insulated steel cladding in moody charcoal matching DSLR factory ref (#14181e)
+        for (let i = 0; i < panelCount; i++) {
+          const x = i * panelW;
+          const tint = (i % 2 === 0) ? 0 : 3;
+          const grad = g.createLinearGradient(x, 0, x + panelW, 0);
+          grad.addColorStop(0.00, "rgb(" + (16 + tint) + "," + (19 + tint) + "," + (23 + tint) + ")");
+          grad.addColorStop(0.04, "rgb(" + (25 + tint) + "," + (28 + tint) + "," + (32 + tint) + ")");
+          grad.addColorStop(0.48, "rgb(" + (28 + tint) + "," + (31 + tint) + "," + (35 + tint) + ")");
+          grad.addColorStop(0.94, "rgb(" + (23 + tint) + "," + (26 + tint) + "," + (30 + tint) + ")");
+          grad.addColorStop(1.00, "rgb(" + (13 + tint) + "," + (16 + tint) + "," + (20 + tint) + ")");
           g.fillStyle = grad;
-          g.fillRect(x, 0, ribW + 1, h);
+          g.fillRect(x, 0, panelW + 1, h);
+
+          // Subtle architectural flat center reveal flute (wide smooth bevel, zero picket-fence aliasing)
+          const midX = x + panelW * 0.5;
+          const flute = g.createLinearGradient(midX - 24, 0, midX + 24, 0);
+          flute.addColorStop(0.0, "rgba(0,0,0,0)");
+          flute.addColorStop(0.45, "rgba(6,8,10,0.34)");
+          flute.addColorStop(0.58, "rgba(255,255,255,0.04)");
+          flute.addColorStop(1.0, "rgba(0,0,0,0)");
+          g.fillStyle = flute;
+          g.fillRect(midX - 24, 0, 48, h);
         }
 
-        // Subtle vertical weathering streaks & lower grime gradient
+        // Subtle atmospheric top/bottom architectural shading gradient
         const grime = g.createLinearGradient(0, 0, 0, h);
-        grime.addColorStop(0.0, "rgba(8, 12, 18, 0.35)");
-        grime.addColorStop(0.25, "rgba(0, 0, 0, 0)");
-        grime.addColorStop(0.8, "rgba(0, 0, 0, 0)");
-        grime.addColorStop(1.0, "rgba(10, 13, 18, 0.44)");
+        grime.addColorStop(0.0, "rgba(6, 8, 10, 0.52)");
+        grime.addColorStop(0.30, "rgba(0, 0, 0, 0)");
+        grime.addColorStop(0.78, "rgba(0, 0, 0, 0)");
+        grime.addColorStop(1.0, "rgba(8, 10, 12, 0.45)");
         g.fillStyle = grime;
         g.fillRect(0, 0, w, h);
 
-        // Horizontal panel overlap seams + galvanized hex fastener rivets
+        // Horizontal architectural expansion reveal seams
         for (let y = 256; y < h; y += 512) {
-          g.fillStyle = "rgba(8, 11, 16, 0.72)";
-          g.fillRect(0, y, w, 5);
-          g.fillStyle = "rgba(160, 180, 205, 0.18)";
-          g.fillRect(0, y + 5, w, 2);
-          for (let i = 0; i < ribCount; i++) {
-            const rx = i * ribW + ribW * 0.28;
-            g.fillStyle = "#5c6d82";
-            g.beginPath();
-            g.arc(rx, y - 10, 3.2, 0, Math.PI * 2);
-            g.fill();
-          }
+          g.fillStyle = "rgba(6, 8, 10, 0.65)";
+          g.fillRect(0, y, w, 6);
+          g.fillStyle = "rgba(180, 185, 192, 0.08)";
+          g.fillRect(0, y + 6, w, 3);
         }
 
-        // Faint brushed steel scratches
-        g.fillStyle = "rgba(210, 228, 248, 0.04)";
-        for (let i = 0; i < 240; i++) {
-          g.fillRect(rng() * w, rng() * h, 1 + rng() * 3, 24 + rng() * 90);
+        // Very subtle weathered vertical tonal variation
+        for (let i = 0; i < 40; i++) {
+          g.fillStyle = rng() > 0.5 ? "rgba(255,255,255,0.018)" : "rgba(0,0,0,0.035)";
+          g.fillRect(rng() * w, 0, 24 + rng() * 68, h);
         }
       }, 1, 1, false);
 
       const roughTex = makeCanvasTex(512, 512, function (g, w, h) {
-        const ribW = w / ribCount;
-        for (let i = 0; i < ribCount; i++) {
-          const x = i * ribW;
-          const grad = g.createLinearGradient(x, 0, x + ribW, 0);
-          grad.addColorStop(0.0, "rgb(165,165,165)");
-          grad.addColorStop(0.25, "rgb(98,98,98)");
-          grad.addColorStop(0.55, "rgb(175,175,175)");
-          grad.addColorStop(0.85, "rgb(120,120,120)");
-          grad.addColorStop(1.0, "rgb(165,165,165)");
+        g.fillStyle = "rgb(148,148,148)";
+        g.fillRect(0, 0, w, h);
+        const panelW = w / panelCount;
+        for (let i = 0; i < panelCount; i++) {
+          const x = i * panelW;
+          const grad = g.createLinearGradient(x, 0, x + panelW, 0);
+          grad.addColorStop(0.0, "rgb(185,185,185)");
+          grad.addColorStop(0.12, "rgb(138,138,138)");
+          grad.addColorStop(0.88, "rgb(146,146,146)");
+          grad.addColorStop(1.0, "rgb(188,188,188)");
           g.fillStyle = grad;
-          g.fillRect(x, 0, ribW + 1, h);
+          g.fillRect(x, 0, panelW + 1, h);
         }
       }, 1, 1, true);
 
-      const bumpTex = makeCanvasTex(512, 512, function (g, w, h) {
-        const ribW = w / ribCount;
-        for (let i = 0; i < ribCount; i++) {
-          const x = i * ribW;
-          const grad = g.createLinearGradient(x, 0, x + ribW, 0);
-          grad.addColorStop(0.00, "rgb(50,50,50)");
-          grad.addColorStop(0.16, "rgb(230,230,230)");
-          grad.addColorStop(0.44, "rgb(225,225,225)");
-          grad.addColorStop(0.56, "rgb(45,45,45)");
-          grad.addColorStop(0.86, "rgb(60,60,60)");
-          grad.addColorStop(1.00, "rgb(50,50,50)");
-          g.fillStyle = grad;
-          g.fillRect(x, 0, ribW + 1, h);
-        }
-        g.fillStyle = "rgb(20,20,20)";
-        g.fillRect(0, 128, w, 4);
-        g.fillRect(0, 384, w, 4);
-      }, 1, 1, true);
+      const wHeightCanvas = document.createElement("canvas");
+      wHeightCanvas.width = 512;
+      wHeightCanvas.height = 512;
+      const wg = wHeightCanvas.getContext("2d");
+      const panelW = 512 / panelCount;
+      for (let i = 0; i < panelCount; i++) {
+        const x = i * panelW;
+        const grad = wg.createLinearGradient(x, 0, x + panelW, 0);
+        grad.addColorStop(0.00, "rgb(72,72,72)");
+        grad.addColorStop(0.05, "rgb(182,182,182)");
+        grad.addColorStop(0.46, "rgb(180,180,180)");
+        grad.addColorStop(0.50, "rgb(132,132,132)");
+        grad.addColorStop(0.54, "rgb(180,180,180)");
+        grad.addColorStop(0.95, "rgb(182,182,182)");
+        grad.addColorStop(1.00, "rgb(72,72,72)");
+        wg.fillStyle = grad;
+        wg.fillRect(x, 0, panelW + 1, 512);
+      }
+      wg.fillStyle = "rgb(48,48,48)";
+      wg.fillRect(0, 128, 512, 4);
+      wg.fillRect(0, 384, 512, 4);
+      const normalTex = makeNormalTexFromCanvas(wHeightCanvas, 1.4, 1, 1);
 
-      return { map: colorTex, roughnessMap: roughTex, bumpMap: bumpTex };
+      return { map: colorTex, roughnessMap: roughTex, normalMap: normalTex };
     }
 
     // Generate Poured Concrete Lower Dado Wall with Hazard Kickboard Stripe
@@ -1084,85 +1177,72 @@
       return { map: colorTex, bumpMap: bumpTex };
     }
 
-    // Generate Ribbed Black Rubber Conveyor Belt Suite (oriented along +X forward so offset.x scrolls forward!)
+    // Generate Low-Aliasing Vulcanized Black Rubber Conveyor Belt Suite (oriented along +X forward!)
     function buildConveyorBeltTextures() {
       const rng = mulberry32(5511);
 
       const colorTex = makeCanvasTex(512, 512, function (g, w, h) {
-        // Vulcanized matte charcoal-black rubber base
-        g.fillStyle = "#171b20";
+        // Deep matte charcoal vulcanized rubber base
+        g.fillStyle = "#111418";
         g.fillRect(0, 0, w, h);
 
-        // Subtle worn center wear lane where machined aluminum billets slide
+        // Subtle polished center wear lane where machined aluminum billets slide
         const wear = g.createLinearGradient(0, 0, 0, h);
-        wear.addColorStop(0.0, "rgba(18, 22, 28, 0.9)");
-        wear.addColorStop(0.22, "rgba(38, 44, 52, 0.35)");
-        wear.addColorStop(0.50, "rgba(50, 58, 68, 0.42)");
-        wear.addColorStop(0.78, "rgba(38, 44, 52, 0.35)");
-        wear.addColorStop(1.0, "rgba(18, 22, 28, 0.9)");
+        wear.addColorStop(0.0, "rgba(12, 14, 18, 0.92)");
+        wear.addColorStop(0.24, "rgba(28, 31, 36, 0.38)");
+        wear.addColorStop(0.50, "rgba(38, 42, 48, 0.44)");
+        wear.addColorStop(0.76, "rgba(28, 31, 36, 0.38)");
+        wear.addColorStop(1.0, "rgba(12, 14, 18, 0.92)");
         g.fillStyle = wear;
         g.fillRect(0, 0, w, h);
 
-        // Transverse molded rubber grip ribs spaced along X (so scrolling offset.x drives parts forward along +X!)
-        for (let x = 0; x < w; x += 32) {
-          g.fillStyle = "#262d36";
-          g.fillRect(x, 12, 14, h - 24);
-          g.fillStyle = "#36404d";
-          g.fillRect(x + 2, 12, 4, h - 24);
-          g.fillStyle = "#0e1116";
-          g.fillRect(x + 15, 12, 5, h - 24);
+        // Wide low-frequency molded grip cleats (every 64px with smooth bevel -> zero distant moire!)
+        for (let x = 0; x < w; x += 64) {
+          const cg = g.createLinearGradient(x, 0, x + 22, 0);
+          cg.addColorStop(0.0, "rgba(8, 10, 13, 0.65)");
+          cg.addColorStop(0.35, "rgba(42, 46, 52, 0.55)");
+          cg.addColorStop(0.75, "rgba(26, 30, 35, 0.45)");
+          cg.addColorStop(1.0, "rgba(8, 10, 13, 0.65)");
+          g.fillStyle = cg;
+          g.fillRect(x, 16, 22, h - 32);
         }
 
-        // Subtle forward directional chevron ticks painted onto rubber belt
-        g.strokeStyle = "rgba(232, 168, 56, 0.34)";
-        g.lineWidth = 4;
-        for (let x = 48; x < w; x += 128) {
-          g.beginPath();
-          g.moveTo(x - 14, h * 0.38);
-          g.lineTo(x + 8, h * 0.50);
-          g.lineTo(x - 14, h * 0.62);
-          g.stroke();
-        }
+        // Belt edge vulcanized side borders
+        g.fillStyle = "#1b1f25";
+        g.fillRect(0, 0, w, 16);
+        g.fillRect(0, h - 16, w, 16);
+        g.fillStyle = "rgba(196, 138, 38, 0.36)";
+        g.fillRect(0, 16, w, 4);
+        g.fillRect(0, h - 20, w, 4);
 
-        // Belt edge steel lacing trim
-        g.fillStyle = "#2b333e";
-        g.fillRect(0, 0, w, 14);
-        g.fillRect(0, h - 14, w, 14);
-        g.fillStyle = "rgba(230, 162, 60, 0.50)";
-        g.fillRect(0, 14, w, 4);
-        g.fillRect(0, h - 18, w, 4);
-
-        // Fine rubber grain
-        for (let i = 0; i < 600; i++) {
-          g.fillStyle = rng() > 0.5 ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.06)";
-          g.fillRect(rng() * w, rng() * h, 3, 2);
+        // Fine vulcanized rubber pebble grain
+        for (let i = 0; i < 450; i++) {
+          g.fillStyle = rng() > 0.5 ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.05)";
+          g.fillRect(rng() * w, rng() * h, 4, 3);
         }
       }, 1, 1, false);
 
       const roughTex = makeCanvasTex(256, 256, function (g, w, h) {
-        // Matte rubber edges (~0.82), slightly polished center wear track (~0.52)
         const grad = g.createLinearGradient(0, 0, 0, h);
-        grad.addColorStop(0.0, "rgb(212,212,212)");
-        grad.addColorStop(0.28, "rgb(142,142,142)");
-        grad.addColorStop(0.50, "rgb(122,122,122)");
-        grad.addColorStop(0.72, "rgb(142,142,142)");
-        grad.addColorStop(1.0, "rgb(212,212,212)");
+        grad.addColorStop(0.0, "rgb(218,218,218)");
+        grad.addColorStop(0.28, "rgb(156,156,156)");
+        grad.addColorStop(0.50, "rgb(138,138,138)");
+        grad.addColorStop(0.72, "rgb(156,156,156)");
+        grad.addColorStop(1.0, "rgb(218,218,218)");
         g.fillStyle = grad;
         g.fillRect(0, 0, w, h);
-        for (let x = 0; x < w; x += 16) {
-          g.fillStyle = "rgba(185,185,185,0.5)";
-          g.fillRect(x, 0, 6, h);
-        }
       }, 1, 1, true);
 
       const bumpTex = makeCanvasTex(256, 256, function (g, w, h) {
-        g.fillStyle = "rgb(75, 75, 75)";
+        g.fillStyle = "rgb(108, 108, 108)";
         g.fillRect(0, 0, w, h);
-        for (let x = 0; x < w; x += 16) {
-          g.fillStyle = "rgb(225, 225, 225)";
-          g.fillRect(x, 6, 7, h - 12);
-          g.fillStyle = "rgb(25, 25, 25)";
-          g.fillRect(x + 8, 6, 3, h - 12);
+        for (let x = 0; x < w; x += 32) {
+          const bg = g.createLinearGradient(x, 0, x + 12, 0);
+          bg.addColorStop(0.0, "rgb(72,72,72)");
+          bg.addColorStop(0.4, "rgb(188,188,188)");
+          bg.addColorStop(1.0, "rgb(72,72,72)");
+          g.fillStyle = bg;
+          g.fillRect(x, 8, 12, h - 16);
         }
       }, 1, 1, true);
 
@@ -1200,13 +1280,55 @@
         g.strokeRect(7, 7, w - 14, h - 14);
       }, 2, 2, false);
 
-      // Volumetric High-Bay LED Light Cone vertical soft falloff gradient
+      // Soft feathered Volumetric High-Bay LED Light Cone gradient (subtle atmospheric dust haze, zero hard edges)
       const volConeTex = makeCanvasTex(128, 256, function (g, w, h) {
         const grad = g.createLinearGradient(0, 0, 0, h);
-        grad.addColorStop(0.00, "rgba(230, 245, 255, 0.85)");
-        grad.addColorStop(0.18, "rgba(205, 232, 255, 0.42)");
-        grad.addColorStop(0.62, "rgba(170, 210, 248, 0.12)");
-        grad.addColorStop(1.00, "rgba(140, 190, 240, 0.00)");
+        grad.addColorStop(0.00, "rgba(255, 248, 236, 0.72)");
+        grad.addColorStop(0.14, "rgba(245, 240, 232, 0.34)");
+        grad.addColorStop(0.46, "rgba(225, 228, 235, 0.08)");
+        grad.addColorStop(1.00, "rgba(200, 210, 225, 0.00)");
+        g.fillStyle = grad;
+        g.fillRect(0, 0, w, h);
+      }, 1, 1, false);
+
+      // Real Baked Dark Radial Contact-AO Shadow Decals (seats every machine, conveyor, AGV & worker onto the floor!)
+      const contactAoRectTex = makeCanvasTex(256, 256, function (g, w, h) {
+        g.clearRect(0, 0, w, h);
+        // Layered dark Gaussian-like shadow footprint matching DSLR tight machine contact shadows
+        for (let k = 0; k < 5; k++) {
+          const pad = 16 + k * 14;
+          const alpha = k === 0 ? 0.14 : (k === 1 ? 0.22 : (k === 2 ? 0.30 : (k === 3 ? 0.36 : 0.44)));
+          g.fillStyle = "rgba(2, 3, 5, " + alpha.toFixed(2) + ")";
+          const r = Math.max(10, 44 - k * 6);
+          const x = pad, y = pad, rw = w - pad * 2, rh = h - pad * 2;
+          g.beginPath();
+          g.moveTo(x + r, y);
+          g.lineTo(x + rw - r, y);
+          g.quadraticCurveTo(x + rw, y, x + rw, y + r);
+          g.lineTo(x + rw, y + rh - r);
+          g.quadraticCurveTo(x + rw, y + rh, x + rw - r, y + rh);
+          g.lineTo(x + r, y + rh);
+          g.quadraticCurveTo(x, y + rh, x, y + rh - r);
+          g.lineTo(x, y + r);
+          g.quadraticCurveTo(x, y, x + r, y);
+          g.closePath();
+          g.fill();
+        }
+        const grad = g.createRadialGradient(w * 0.5, h * 0.5, w * 0.14, w * 0.5, h * 0.5, w * 0.50);
+        grad.addColorStop(0.0, "rgba(1, 2, 4, 0.55)");
+        grad.addColorStop(0.65, "rgba(2, 3, 5, 0.28)");
+        grad.addColorStop(1.0, "rgba(2, 3, 5, 0.0)");
+        g.fillStyle = grad;
+        g.fillRect(0, 0, w, h);
+      }, 1, 1, false);
+
+      const contactAoRoundTex = makeCanvasTex(128, 128, function (g, w, h) {
+        g.clearRect(0, 0, w, h);
+        const grad = g.createRadialGradient(w * 0.5, h * 0.5, 4, w * 0.5, h * 0.5, w * 0.48);
+        grad.addColorStop(0.0, "rgba(2, 3, 5, 0.86)");
+        grad.addColorStop(0.42, "rgba(2, 3, 5, 0.54)");
+        grad.addColorStop(0.75, "rgba(2, 3, 5, 0.18)");
+        grad.addColorStop(1.0, "rgba(2, 3, 5, 0.0)");
         g.fillStyle = grad;
         g.fillRect(0, 0, w, h);
       }, 1, 1, false);
@@ -1215,61 +1337,50 @@
       const oilDecalTex = makeCanvasTex(256, 256, function (g, w, h) {
         g.clearRect(0, 0, w, h);
         const grad = g.createRadialGradient(w * 0.5, h * 0.5, 10, w * 0.5, h * 0.5, w * 0.46);
-        grad.addColorStop(0.0, "rgba(7, 11, 16, 0.72)");
-        grad.addColorStop(0.5, "rgba(14, 30, 38, 0.48)");
-        grad.addColorStop(0.8, "rgba(42, 34, 22, 0.18)");
-        grad.addColorStop(1.0, "rgba(10, 14, 20, 0.0)");
+        grad.addColorStop(0.0, "rgba(5, 7, 10, 0.72)");
+        grad.addColorStop(0.5, "rgba(10, 16, 20, 0.42)");
+        grad.addColorStop(0.8, "rgba(28, 24, 18, 0.14)");
+        grad.addColorStop(1.0, "rgba(10, 12, 16, 0.0)");
         g.fillStyle = grad;
         g.beginPath();
         g.ellipse(w * 0.5, h * 0.5, w * 0.46, h * 0.38, 0.25, 0, Math.PI * 2);
         g.fill();
       }, 1, 1, false);
 
-      // Pedestrian center walkway floor stencil texture
+      // Scuffed weathered safety-yellow factory aisle border lines (matching real DSLR factory ref: clean glossy center floor!)
       const aisleTex = makeCanvasTex(512, 256, function (g, w, h) {
         g.clearRect(0, 0, w, h);
-        // Twin weathered safety-yellow walkway border rails
-        g.fillStyle = "rgba(232, 168, 36, 0.86)";
-        g.fillRect(0, 12, w, 16);
-        g.fillRect(0, h - 28, w, 16);
-        // Subtle chipped wear across painted lines
-        g.fillStyle = "rgba(28, 34, 42, 0.42)";
-        for (let x = 18; x < w; x += 43) {
-          g.fillRect(x, 12, 7, 16);
-          g.fillRect(x + 15, h - 28, 9, 16);
-        }
-        // Faint diagonal pedestrian caution hash ticks
-        g.fillStyle = "rgba(232, 168, 36, 0.16)";
-        for (let x = 0; x < w; x += 64) {
-          g.beginPath();
-          g.moveTo(x, 38);
-          g.lineTo(x + 22, 38);
-          g.lineTo(x - 14, h - 38);
-          g.lineTo(x - 36, h - 38);
-          g.closePath();
-          g.fill();
+        // Narrow weathered industrial safety-yellow border stripes
+        g.fillStyle = "rgba(202, 148, 34, 0.68)";
+        g.fillRect(0, 14, w, 11);
+        g.fillRect(0, h - 25, w, 11);
+        // Organic forklift tire wear breaks across painted stripes
+        g.fillStyle = "rgba(20, 22, 26, 0.55)";
+        for (let x = 14; x < w; x += 37) {
+          g.fillRect(x, 14, 9, 11);
+          g.fillRect((x + 19) % w, h - 25, 11, 11);
         }
       }, 1, 1, false);
 
       // Powder-coated FANUC industrial robot metallic orange texture (brushed casting seams + sleek R-2000iC stencil)
       const robotOrangeTex = makeCanvasTex(512, 512, function (g, w, h) {
-        g.fillStyle = "#e65e0d";
+        g.fillStyle = "#d44b0a";
         g.fillRect(0, 0, w, h);
         // Subtle metallic powdercoat depth gradient
         const grad = g.createLinearGradient(0, 0, w, h);
-        grad.addColorStop(0, "rgba(255, 188, 92, 0.22)");
+        grad.addColorStop(0, "rgba(255, 168, 72, 0.18)");
         grad.addColorStop(0.48, "rgba(0, 0, 0, 0)");
-        grad.addColorStop(1, "rgba(68, 18, 0, 0.30)");
+        grad.addColorStop(1, "rgba(48, 12, 0, 0.38)");
         g.fillStyle = grad;
         g.fillRect(0, 0, w, h);
 
         // Cast reinforcement rib grooves + bolted inspection plate
-        g.strokeStyle = "rgba(24, 10, 2, 0.42)";
+        g.strokeStyle = "rgba(20, 8, 2, 0.48)";
         g.lineWidth = 4;
         g.strokeRect(20, 20, w - 40, h - 40);
-        g.fillStyle = "rgba(16, 18, 22, 0.78)";
+        g.fillStyle = "rgba(14, 16, 20, 0.82)";
         g.fillRect(42, h * 0.42, w - 84, 58);
-        g.fillStyle = "#f7c774";
+        g.fillStyle = "#f2bf64";
         g.font = "900 32px monospace";
         g.textAlign = "center";
         g.fillText("R-2000iC", w * 0.5, h * 0.42 + 40);
@@ -1280,6 +1391,8 @@
         cableBump: cableBump,
         safetyMeshTex: safetyMeshTex,
         volConeTex: volConeTex,
+        contactAoRectTex: contactAoRectTex,
+        contactAoRoundTex: contactAoRoundTex,
         oilDecalTex: oilDecalTex,
         aisleTex: aisleTex,
         robotOrangeTex: robotOrangeTex
@@ -1310,21 +1423,21 @@
       const signLineATex = buildSafetySignTex("PRODUCTION BAY", "THERMOLOCK-82 LINE A", "CNC MACHINING & 6-AXIS ROBOTICS", "#18202a", "#f7c774");
       const signRobotTex = buildSafetySignTex("CAUTION", "6-AXIS ROBOT ZONE", "KEEP CLEAR - AUTO START ACTIVE", "#eab01e", "#12151a");
 
-      // Hazard stripe texture (safety yellow + charcoal black)
+      // Smooth anti-aliased wide industrial hazard stripe texture (muted amber + charcoal, zero shimmer!)
       const hazardTex = makeCanvasTex(256, 256, function (g, w, h) {
-        g.fillStyle = "#e6a825";
+        g.fillStyle = "#c88a1e";
         g.fillRect(0, 0, w, h);
-        g.fillStyle = "#171a1f";
-        for (let i = -h; i < w + h; i += 48) {
+        g.fillStyle = "#14181e";
+        for (let i = -h; i < w + h; i += 86) {
           g.beginPath();
           g.moveTo(i, 0);
-          g.lineTo(i + 24, 0);
-          g.lineTo(i - h + 24, h);
+          g.lineTo(i + 42, 0);
+          g.lineTo(i - h + 42, h);
           g.lineTo(i - h, h);
           g.closePath();
           g.fill();
         }
-      }, 3, 1, false);
+      }, 1.5, 1, false);
 
       // Overhead LED Andon Production Scoreboard CanvasTexture
       andonCanvas = document.createElement("canvas");
@@ -1414,109 +1527,131 @@
         }
       }, 1, 1, false);
 
-      // Shared GTA-6 Industrial PBR Materials
+      // Shared Unreal-5 Chiaroscuro Industrial PBR Materials (matches DSLR automotive-plant ref!)
       MAT = {
         floor: trackMat(new THREE.MeshStandardMaterial({
           map: floorPbr.map,
           roughnessMap: floorPbr.roughnessMap,
-          bumpMap: floorPbr.bumpMap,
-          bumpScale: 0.018,
+          normalMap: floorPbr.normalMap,
+          normalScale: new THREE.Vector2(0.82, 0.82),
           roughness: 1.0,
-          metalness: 0.16,
-          envMapIntensity: 1.45
+          metalness: 0.22,
+          envMapIntensity: 1.48
         })),
         wall: trackMat(new THREE.MeshStandardMaterial({
           map: wallPbr.map,
           roughnessMap: wallPbr.roughnessMap,
-          bumpMap: wallPbr.bumpMap,
-          bumpScale: 0.042,
+          normalMap: wallPbr.normalMap,
+          normalScale: new THREE.Vector2(0.45, 0.45),
           roughness: 1.0,
-          metalness: 0.44,
-          envMapIntensity: 1.15
+          metalness: 0.36,
+          envMapIntensity: 0.38
         })),
         dado: trackMat(new THREE.MeshStandardMaterial({
           map: dadoPbr.map,
           bumpMap: dadoPbr.bumpMap,
-          bumpScale: 0.025,
-          roughness: 0.76,
-          metalness: 0.12,
-          envMapIntensity: 0.85
+          bumpScale: 0.022,
+          roughness: 0.84,
+          metalness: 0.06,
+          envMapIntensity: 0.28
+        })),
+        roofDeck: trackMat(new THREE.MeshStandardMaterial({
+          color: 0x080a0d,
+          roughness: 0.96,
+          metalness: 0.05,
+          envMapIntensity: 0.05
         })),
         rollupDoor: trackMat(new THREE.MeshStandardMaterial({
           map: rollupPbr.map,
           bumpMap: rollupPbr.bumpMap,
-          bumpScale: 0.035,
-          roughness: 0.34,
-          metalness: 0.68,
-          envMapIntensity: 1.35
+          bumpScale: 0.030,
+          roughness: 0.44,
+          metalness: 0.54,
+          envMapIntensity: 0.52
         })),
         truss: trackMat(new THREE.MeshStandardMaterial({
           vertexColors: true,
-          roughness: 0.40,
-          metalness: 0.80,
-          envMapIntensity: 1.25
+          roughness: 0.72,
+          metalness: 0.42,
+          envMapIntensity: 0.30
         })),
         trussSolid: trackMat(new THREE.MeshStandardMaterial({
-          color: 0x202833,
-          roughness: 0.40,
-          metalness: 0.82,
-          envMapIntensity: 1.25
+          color: 0x101318,
+          roughness: 0.80,
+          metalness: 0.34,
+          envMapIntensity: 0.22
         })),
         conduitBlue: trackMat(new THREE.MeshStandardMaterial({
-          color: 0x1d72b8,
-          roughness: 0.32,
-          metalness: 0.65,
-          envMapIntensity: 1.25
+          color: 0x164a78,
+          roughness: 0.36,
+          metalness: 0.58,
+          envMapIntensity: 0.65
         })),
         conduitAmber: trackMat(new THREE.MeshStandardMaterial({
-          color: 0xd98a22,
-          roughness: 0.34,
-          metalness: 0.62,
-          envMapIntensity: 1.25
+          color: 0xa86818,
+          roughness: 0.38,
+          metalness: 0.54,
+          envMapIntensity: 0.65
         })),
         conduitGalv: trackMat(new THREE.MeshStandardMaterial({
-          color: 0x8e9baa,
-          roughness: 0.28,
-          metalness: 0.84,
-          envMapIntensity: 1.35
+          color: 0x525b64,
+          roughness: 0.36,
+          metalness: 0.78,
+          envMapIntensity: 0.72
         })),
         ledFixture: trackMat(new THREE.MeshStandardMaterial({
-          color: 0xf6fbff,
-          emissive: 0xe6f4ff,
-          emissiveIntensity: 2.0,
-          roughness: 0.18
+          color: 0xfffdf8,
+          emissive: 0xfff6e8,
+          emissiveIntensity: 3.4,
+          roughness: 0.14
         })),
         dockAmberLamp: trackMat(new THREE.MeshStandardMaterial({
           color: 0xffd596,
-          emissive: 0xff9e32,
-          emissiveIntensity: 2.1,
-          roughness: 0.22
+          emissive: 0xff9828,
+          emissiveIntensity: 3.0,
+          roughness: 0.18
         })),
         volCone: trackMat(new THREE.MeshBasicMaterial({
           map: robDet.volConeTex,
-          color: 0xd6ecff,
+          color: 0xfff4e2,
           transparent: true,
-          opacity: 0.13,
+          opacity: 0.045,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide
         })),
         dockCone: trackMat(new THREE.MeshBasicMaterial({
           map: robDet.volConeTex,
-          color: 0xffa642,
+          color: 0xff9c34,
           transparent: true,
-          opacity: 0.16,
+          opacity: 0.072,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide
         })),
+        contactAoRect: trackMat(new THREE.MeshBasicMaterial({
+          map: robDet.contactAoRectTex,
+          transparent: true,
+          opacity: 0.92,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -3
+        })),
+        contactAoRound: trackMat(new THREE.MeshBasicMaterial({
+          map: robDet.contactAoRoundTex,
+          transparent: true,
+          opacity: 0.88,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -3
+        })),
         oilDecal: trackMat(new THREE.MeshStandardMaterial({
           map: robDet.oilDecalTex,
           transparent: true,
-          opacity: 0.86,
-          roughness: 0.12,
-          metalness: 0.28,
-          envMapIntensity: 1.85,
+          opacity: 0.78,
+          roughness: 0.11,
+          metalness: 0.24,
+          envMapIntensity: 1.45,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -2
@@ -1524,22 +1659,23 @@
         aisleDecal: trackMat(new THREE.MeshStandardMaterial({
           map: robDet.aisleTex,
           transparent: true,
-          opacity: 0.92,
-          roughness: 0.56,
-          metalness: 0.08,
+          opacity: 0.86,
+          roughness: 0.62,
+          metalness: 0.06,
+          envMapIntensity: 0.55,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -1
         })),
-        signPpe: trackMat(new THREE.MeshStandardMaterial({ map: signPpeTex, roughness: 0.36, metalness: 0.28, envMapIntensity: 1.0 })),
-        signLineA: trackMat(new THREE.MeshStandardMaterial({ map: signLineATex, roughness: 0.34, metalness: 0.34, envMapIntensity: 1.1 })),
-        signRobot: trackMat(new THREE.MeshStandardMaterial({ map: signRobotTex, roughness: 0.36, metalness: 0.25, envMapIntensity: 1.0 })),
-        yellowLine: trackMat(new THREE.MeshStandardMaterial({ color: 0xe6a825, roughness: 0.44, metalness: 0.08 })),
-        hazard: trackMat(new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.40, metalness: 0.16, envMapIntensity: 1.05 })),
-        steelDark: trackMat(new THREE.MeshStandardMaterial({ color: 0x1e252f, roughness: 0.30, metalness: 0.82, envMapIntensity: 1.4 })),
-        castIron: trackMat(new THREE.MeshStandardMaterial({ color: 0x1a1f26, roughness: 0.36, metalness: 0.78, envMapIntensity: 1.35 })),
-        steelLight: trackMat(new THREE.MeshStandardMaterial({ color: 0xcbd5e0, roughness: 0.20, metalness: 0.90, envMapIntensity: 1.65 })),
-        chrome: trackMat(new THREE.MeshStandardMaterial({ color: 0xe8eff7, roughness: 0.12, metalness: 0.96, envMapIntensity: 1.9 })),
+        signPpe: trackMat(new THREE.MeshStandardMaterial({ map: signPpeTex, roughness: 0.42, metalness: 0.22, envMapIntensity: 0.55 })),
+        signLineA: trackMat(new THREE.MeshStandardMaterial({ map: signLineATex, roughness: 0.40, metalness: 0.28, envMapIntensity: 0.55 })),
+        signRobot: trackMat(new THREE.MeshStandardMaterial({ map: signRobotTex, roughness: 0.42, metalness: 0.20, envMapIntensity: 0.55 })),
+        yellowLine: trackMat(new THREE.MeshStandardMaterial({ color: 0xc28a20, roughness: 0.58, metalness: 0.06, envMapIntensity: 0.45 })),
+        hazard: trackMat(new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.44, metalness: 0.14, envMapIntensity: 0.65 })),
+        steelDark: trackMat(new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.36, metalness: 0.78, envMapIntensity: 0.82 })),
+        castIron: trackMat(new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.42, metalness: 0.76, envMapIntensity: 0.82 })),
+        steelLight: trackMat(new THREE.MeshStandardMaterial({ color: 0x9ca6b2, roughness: 0.24, metalness: 0.90, envMapIntensity: 1.15 })),
+        chrome: trackMat(new THREE.MeshStandardMaterial({ color: 0xd0d6de, roughness: 0.14, metalness: 0.96, envMapIntensity: 1.35 })),
         cncBody: trackMat(new THREE.MeshStandardMaterial({
           map: cncPanel.map,
           roughnessMap: cncPanel.roughnessMap,
@@ -1625,41 +1761,41 @@
         andonScreen: trackMat(new THREE.MeshBasicMaterial({ map: andonTex })),
         convChassis: trackMat(new THREE.MeshStandardMaterial({
           vertexColors: true,
-          roughness: 0.28,
-          metalness: 0.82,
-          envMapIntensity: 1.45
+          roughness: 0.40,
+          metalness: 0.74,
+          envMapIntensity: 0.58
         })),
         belt: trackMat(new THREE.MeshStandardMaterial({
           map: beltTex,
           roughnessMap: beltRoughTex,
           bumpMap: beltBumpTex,
-          bumpScale: 0.024,
+          bumpScale: 0.016,
           roughness: 1.0,
-          metalness: 0.18,
-          envMapIntensity: 1.15
+          metalness: 0.14,
+          envMapIntensity: 0.45
         })),
-        magRail: trackMat(new THREE.MeshStandardMaterial({ color: 0x4dbef0, emissive: 0x2aa0d8, emissiveIntensity: 1.25, roughness: 0.18 })),
+        magRail: trackMat(new THREE.MeshStandardMaterial({ color: 0x4dbef0, emissive: 0x2aa0d8, emissiveIntensity: 1.45, roughness: 0.18 })),
         flowArrow: trackMat(new THREE.MeshBasicMaterial({ color: 0xf7c774, transparent: true, opacity: 0.90 })),
-        lightGreen: trackMat(new THREE.MeshStandardMaterial({ color: 0x12d972, emissive: 0x0ec466, emissiveIntensity: 1.35, roughness: 0.22 })),
-        lightAmber: trackMat(new THREE.MeshStandardMaterial({ color: 0xf59c1a, emissive: 0xe68a00, emissiveIntensity: 1.35, roughness: 0.22 })),
-        lightRed: trackMat(new THREE.MeshStandardMaterial({ color: 0xf0382e, emissive: 0xd92118, emissiveIntensity: 1.45, roughness: 0.22 })),
-        visionCyan: trackMat(new THREE.MeshStandardMaterial({ color: 0x42d4ff, emissive: 0x1cb2e8, emissiveIntensity: 1.45, roughness: 0.15 })),
-        scrapBinRed: trackMat(new THREE.MeshStandardMaterial({ color: 0x9e2b24, roughness: 0.38, metalness: 0.48, envMapIntensity: 1.2 })),
+        lightGreen: trackMat(new THREE.MeshStandardMaterial({ color: 0x12d972, emissive: 0x0ec466, emissiveIntensity: 1.75, roughness: 0.20 })),
+        lightAmber: trackMat(new THREE.MeshStandardMaterial({ color: 0xf59c1a, emissive: 0xe68a00, emissiveIntensity: 1.75, roughness: 0.20 })),
+        lightRed: trackMat(new THREE.MeshStandardMaterial({ color: 0xf0382e, emissive: 0xd92118, emissiveIntensity: 1.85, roughness: 0.20 })),
+        visionCyan: trackMat(new THREE.MeshStandardMaterial({ color: 0x42d4ff, emissive: 0x1cb2e8, emissiveIntensity: 1.85, roughness: 0.15 })),
+        scrapBinRed: trackMat(new THREE.MeshStandardMaterial({ color: 0x6e1410, roughness: 0.40, metalness: 0.36, envMapIntensity: 0.65 })),
         sparkMat: trackMat(new THREE.MeshBasicMaterial({
-          color: 0xff9820,
+          color: 0xffa628,
           transparent: true,
-          opacity: 0.96,
+          opacity: 0.98,
           blending: THREE.AdditiveBlending,
           depthWrite: false
         })),
         // 4 Tuned PBR Materials for Instanced Transformation Stages + Gen 1/2/3 Product Evolution!
-        partStage0: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.90, envMapIntensity: 1.75 })),
-        partStage1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15, metalness: 0.94, envMapIntensity: 1.95 })),
-        partStage2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.19, metalness: 0.88, envMapIntensity: 1.80 })),
-        partStage3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.20, metalness: 0.88, envMapIntensity: 1.80 })),
-        partStage3Gen1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.20, metalness: 0.88, envMapIntensity: 1.80 })),
-        partStage3Gen2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.92, envMapIntensity: 1.98 })),
-        partStage3Gen3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.70, envMapIntensity: 1.05 })),
+        partStage0: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.88, envMapIntensity: 1.05 })),
+        partStage1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 0.92, envMapIntensity: 1.18 })),
+        partStage2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.88, envMapIntensity: 1.10 })),
+        partStage3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.88, envMapIntensity: 1.10 })),
+        partStage3Gen1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.88, envMapIntensity: 1.10 })),
+        partStage3Gen2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 0.92, envMapIntensity: 1.25 })),
+        partStage3Gen3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.72, envMapIntensity: 0.85 })),
         partStage3Gen3Led: trackMat(new THREE.MeshStandardMaterial({
           color: 0x00ecff,
           emissive: 0x00d8ff,
@@ -1749,33 +1885,33 @@
         dockCone: trackGeo(new THREE.CylinderGeometry(0.26, 2.1, 3.6, 14, 1, true)),
         sparkGeo: trackGeo(new THREE.BoxGeometry(0.010, 0.010, 0.16)),
 
-        // Sculpted Structural Steel I-Beam Column with Bolted Baseplate & Overhead Knee-Brace Gusset (1 draw call each!)
+        // Sculpted Structural Steel I-Beam Column with Bolted Baseplate & Overhead Knee-Brace Gusset (dark DSLR architectural steel!)
         iBeamCol: buildMergedColoredGeo([
           // Center web
-          { kind: "box", w: 0.06, h: 6.6, d: 0.30, x: 0, y: 3.3, z: 0, color: 0x26313e },
+          { kind: "box", w: 0.06, h: 6.6, d: 0.30, x: 0, y: 3.3, z: 0, color: 0x15191f },
           // Front & Back wide flanges
-          { kind: "box", w: 0.30, h: 6.6, d: 0.045, x: 0, y: 3.3, z: -0.15, color: 0x344252 },
-          { kind: "box", w: 0.30, h: 6.6, d: 0.045, x: 0, y: 3.3, z: 0.15, color: 0x344252 },
-          // Heavy bolted steel floor baseplate + 4 anchor bolts
-          { kind: "box", w: 0.52, h: 0.06, d: 0.52, x: 0, y: 0.03, z: 0, color: 0x455466 },
-          { kind: "box", w: 0.36, h: 0.22, d: 0.36, x: 0, y: 0.16, z: 0, color: 0xe6a825 },
+          { kind: "box", w: 0.30, h: 6.6, d: 0.045, x: 0, y: 3.3, z: -0.15, color: 0x1d232b },
+          { kind: "box", w: 0.30, h: 6.6, d: 0.045, x: 0, y: 3.3, z: 0.15, color: 0x1d232b },
+          // Heavy bolted steel floor baseplate + muted safety-yellow bumper guard
+          { kind: "box", w: 0.52, h: 0.06, d: 0.52, x: 0, y: 0.03, z: 0, color: 0x262c34 },
+          { kind: "box", w: 0.36, h: 0.22, d: 0.36, x: 0, y: 0.16, z: 0, color: 0xc28a1c },
           // Top steel bolted gusset plate
-          { kind: "box", w: 0.42, h: 0.52, d: 0.42, x: 0, y: 6.18, z: 0, color: 0x3a495a }
+          { kind: "box", w: 0.42, h: 0.52, d: 0.42, x: 0, y: 6.18, z: 0, color: 0x1b2028 }
         ]),
 
-        // Sculpted Bosch-Style Industrial Conveyor Chassis (Brushed Aluminum Side Guides + Dark Frame + 4 Steel Legs!)
+        // Sculpted Bosch-Style Industrial Conveyor Chassis (Dark Steel Frame + Satin Machined Aluminum Side Guides + 4 Legs!)
         convFrame: buildMergedColoredGeo([
           // Main dark steel conveyor bed frame
-          { kind: "box", w: 0.99, h: 0.12, d: 0.86, x: 0, y: 0.79, z: 0, color: 0x212933 },
-          // Brushed stainless/aluminum left & right side guide rails
-          { kind: "box", w: 0.99, h: 0.075, d: 0.055, x: 0, y: 0.885, z: -0.42, color: 0xbcc7d4 },
-          { kind: "box", w: 0.99, h: 0.075, d: 0.055, x: 0, y: 0.885, z: 0.42, color: 0xbcc7d4 },
+          { kind: "box", w: 0.99, h: 0.12, d: 0.86, x: 0, y: 0.79, z: 0, color: 0x14171c },
+          // Dark anodized brushed aluminum left & right side guide rails
+          { kind: "box", w: 0.99, h: 0.075, d: 0.055, x: 0, y: 0.885, z: -0.42, color: 0x525962 },
+          { kind: "box", w: 0.99, h: 0.075, d: 0.055, x: 0, y: 0.885, z: 0.42, color: 0x525962 },
           // 4 Floor-standing structural legs + horizontal crossbar
-          { kind: "box", w: 0.07, h: 0.74, d: 0.07, x: -0.38, y: 0.37, z: -0.36, color: 0x27303b },
-          { kind: "box", w: 0.07, h: 0.74, d: 0.07, x: -0.38, y: 0.37, z: 0.36, color: 0x27303b },
-          { kind: "box", w: 0.07, h: 0.74, d: 0.07, x: 0.38, y: 0.37, z: -0.36, color: 0x27303b },
-          { kind: "box", w: 0.07, h: 0.74, d: 0.07, x: 0.38, y: 0.37, z: 0.36, color: 0x27303b },
-          { kind: "box", w: 0.06, h: 0.05, d: 0.74, x: 0, y: 0.24, z: 0, color: 0x1c222b }
+          { kind: "box", w: 0.07, h: 0.74, d: 0.07, x: -0.38, y: 0.37, z: -0.36, color: 0x171b21 },
+          { kind: "box", w: 0.07, h: 0.74, d: 0.07, x: -0.38, y: 0.37, z: 0.36, color: 0x171b21 },
+          { kind: "box", w: 0.07, h: 0.74, d: 0.07, x: 0.38, y: 0.37, z: -0.36, color: 0x171b21 },
+          { kind: "box", w: 0.07, h: 0.74, d: 0.07, x: 0.38, y: 0.37, z: 0.36, color: 0x171b21 },
+          { kind: "box", w: 0.06, h: 0.05, d: 0.74, x: 0, y: 0.24, z: 0, color: 0x101318 }
         ]),
         convBelt: trackGeo(new THREE.BoxGeometry(0.99, 0.04, 0.76)),
         convMag: trackGeo(new THREE.BoxGeometry(0.94, 0.04, 0.04)),
@@ -1810,20 +1946,20 @@
           { kind: "box", w: 0.16, h: 0.025, d: 0.07, x: 0.12, y: 0, z: 0.06, ry: 0.65, color: 0xf7c774 }
         ]),
 
-        // 4 Distinct Gleaming ThermoLock-82 Transformation Stages (1 draw call each via InstancedMesh!)
+        // 4 Distinct Machined 6061-T6 ThermoLock-82 Transformation Stages (metallic realism, zero blown-out sugar cubes!)
         partStage0: buildMergedColoredGeo([
-          // Raw brushed 6061-T6 aluminum billet block with chamfered saw-cut top & milled datum strip
-          { kind: "box", w: 0.148, h: 0.082, d: 0.110, x: 0, y: 0.042, z: 0, color: 0xdbe3ed },
-          { kind: "box", w: 0.132, h: 0.014, d: 0.094, x: 0, y: 0.089, z: 0, color: 0xf2f7fc },
-          { kind: "box", w: 0.152, h: 0.010, d: 0.026, x: 0, y: 0.044, z: 0, color: 0xbac6d4 }
+          // Raw saw-cut 6061-T6 aluminum billet block with brushed chamfered top & dark milled datum groove
+          { kind: "box", w: 0.148, h: 0.082, d: 0.110, x: 0, y: 0.042, z: 0, color: 0x6a727b },
+          { kind: "box", w: 0.132, h: 0.014, d: 0.094, x: 0, y: 0.089, z: 0, color: 0x868f9a },
+          { kind: "box", w: 0.152, h: 0.010, d: 0.026, x: 0, y: 0.044, z: 0, color: 0x454c54 }
         ]),
         partStage1: buildMergedColoredGeo([
-          // CNC-machined faceted silver valve housing with cooling ribs + threaded side barb ports
-          { kind: "cyl", rt: 0.054, rb: 0.058, h: 0.106, seg: 12, x: 0, y: 0.053, z: 0, color: 0xd4dde8 },
-          { kind: "cyl", rt: 0.062, rb: 0.062, h: 0.012, seg: 12, x: 0, y: 0.032, z: 0, color: 0xeef5fc },
-          { kind: "cyl", rt: 0.062, rb: 0.062, h: 0.012, seg: 12, x: 0, y: 0.076, z: 0, color: 0xeef5fc },
-          { kind: "cyl", rt: 0.023, rb: 0.023, h: 0.162, seg: 10, rz: Math.PI / 2, x: 0, y: 0.055, z: 0, color: 0xc5d0dc },
-          { kind: "cyl", rt: 0.038, rb: 0.038, h: 0.032, seg: 12, x: 0, y: 0.114, z: 0, color: 0xf0f6fc }
+          // CNC-machined faceted aluminum valve housing with cooling ribs + threaded side barb ports
+          { kind: "cyl", rt: 0.054, rb: 0.058, h: 0.106, seg: 12, x: 0, y: 0.053, z: 0, color: 0x9aa4b0 },
+          { kind: "cyl", rt: 0.062, rb: 0.062, h: 0.012, seg: 12, x: 0, y: 0.032, z: 0, color: 0xbac4cf },
+          { kind: "cyl", rt: 0.062, rb: 0.062, h: 0.012, seg: 12, x: 0, y: 0.076, z: 0, color: 0xbac4cf },
+          { kind: "cyl", rt: 0.023, rb: 0.023, h: 0.162, seg: 10, rz: Math.PI / 2, x: 0, y: 0.055, z: 0, color: 0x86909c },
+          { kind: "cyl", rt: 0.038, rb: 0.038, h: 0.032, seg: 12, x: 0, y: 0.114, z: 0, color: 0xc2ccd6 }
         ]),
         partStage2: buildMergedColoredGeo([
           // Type III Hard-Anodized gunmetal housing + gleaming golden C26000 brass wax core + Viton O-ring
@@ -1950,6 +2086,50 @@
       const hmRingGeo = new THREE.RingGeometry(0.60, 0.80, 32);
       hmRingGeo.rotateX(-Math.PI / 2);
       GEO.heatmapRing = trackGeo(hmRingGeo);
+
+      // Load real photographic 1024x1024 PBR WebP plates (epoxy concrete floor & weathered cinderblock dado)
+      // Strictly tracked in ownedTexs with unmount safety guard so teardown guarantees exact +0/+0 WebGL leaks!
+      if (THREE.TextureLoader) {
+        const texLoader = new THREE.TextureLoader();
+        let loadedPlates = 0;
+        function loadPhotoPlate(url, isLinear, applyFn) {
+          texLoader.load(url, function (tex) {
+            if (!mounted || !MAT) {
+              tex.dispose();
+              return;
+            }
+            configureTextureFiltering(tex, 1, 1, isLinear);
+            trackTex(tex);
+            applyFn(tex);
+            loadedPlates++;
+            if (loadedPlates >= 5) photoPlatesLoaded = true;
+          }, undefined, function () {});
+        }
+        loadPhotoPlate("assets/factory_floor_albedo.webp", false, function (tex) {
+          MAT.floor.map = tex;
+          MAT.floor.needsUpdate = true;
+        });
+        loadPhotoPlate("assets/factory_floor_normal.webp", true, function (tex) {
+          MAT.floor.normalMap = tex;
+          MAT.floor.normalScale.set(0.84, 0.84);
+          MAT.floor.needsUpdate = true;
+        });
+        loadPhotoPlate("assets/factory_floor_rough.webp", true, function (tex) {
+          MAT.floor.roughnessMap = tex;
+          MAT.floor.roughness = 1.0;
+          MAT.floor.needsUpdate = true;
+        });
+        loadPhotoPlate("assets/factory_dado_albedo.webp", false, function (tex) {
+          MAT.dado.map = tex;
+          MAT.dado.needsUpdate = true;
+        });
+        loadPhotoPlate("assets/factory_dado_normal.webp", true, function (tex) {
+          MAT.dado.bumpMap = null;
+          MAT.dado.normalMap = tex;
+          MAT.dado.normalScale.set(0.68, 0.68);
+          MAT.dado.needsUpdate = true;
+        });
+      }
     }
 
     // ===================== Build Industrial Detroit Tier-1 Plant Architecture =====================
@@ -2027,14 +2207,14 @@
       ];
       for (let i = 0; i < wallSpecs.length; i++) {
         const ws = wallSpecs[i];
-        const upperGeo = makeTiledPlaneGeo(ws.len, upperH, 3.6, 3.6);
+        const upperGeo = makeTiledPlaneGeo(ws.len, upperH, 4.8, 4.8);
         const upperMesh = new THREE.Mesh(upperGeo, MAT.wall);
         upperMesh.position.set(ws.x, dadoH + upperH * 0.5, ws.z);
         upperMesh.rotation.y = ws.ry;
         upperMesh.receiveShadow = true;
         envGroup.add(upperMesh);
 
-        const dadoGeo = makeTiledPlaneGeo(ws.len, dadoH, 3.2, dadoH);
+        const dadoGeo = makeTiledPlaneGeo(ws.len, dadoH, 2.2, dadoH);
         const dadoMesh = new THREE.Mesh(dadoGeo, MAT.dado);
         dadoMesh.position.set(ws.x, dadoH * 0.5, ws.z);
         dadoMesh.rotation.y = ws.ry;
@@ -2141,18 +2321,87 @@
         }
       }
 
-      // Warm Amber Loading-Dock PointLights (no shadows -> ultra fast, dramatic Detroit automotive dock contrast!)
-      const dockLightA = new THREE.PointLight(0xff9c38, 2.2, 16, 1.6);
-      dockLightA.position.set(W + 0.3, 3.4, H * 0.34);
+      // Dramatic High-Bay Overhead Light Pools & Warm Sodium Loading-Dock PointLights (physical inverse-square falloff!)
+      // Carves crisp bright pools of light & genuinely dark shadow troughs down the shop floor (zero shadows -> 60 FPS!)
+      const poolCount = W >= 28 ? 4 : 3;
+      const centerZ = paintedAisles.length > 0 ? paintedAisles[0] : H * 0.5;
+      for (let p = 0; p < poolCount; p++) {
+        const px = ((p + 0.5) / poolCount) * W;
+        const poolLight = new THREE.PointLight(0xfff5e4, 21, 10.2, 2.0);
+        poolLight.position.set(px, 4.85, centerZ);
+        envGroup.add(poolLight);
+      }
+      if (factoryState.stage >= 5 && paintedAisles.length >= 2) {
+        for (let p = 0; p < 3; p++) {
+          const px = ((p + 0.5) / 3) * W;
+          const poolLightB = new THREE.PointLight(0xfff3e0, 19, 10.2, 2.0);
+          poolLightB.position.set(px, 4.85, paintedAisles[1]);
+          envGroup.add(poolLightB);
+        }
+      }
+
+      const dockLightA = new THREE.PointLight(0xff9426, 16, 12.5, 2.0);
+      dockLightA.position.set(W - 0.5, 3.8, H * 0.34);
       envGroup.add(dockLightA);
-      const dockLightB = new THREE.PointLight(0xff9830, 2.2, 16, 1.6);
-      dockLightB.position.set(W + 0.3, 3.4, H * 0.66);
+      const dockLightB = new THREE.PointLight(0xff9022, 16, 12.5, 2.0);
+      dockLightB.position.set(W - 0.5, 3.8, H * 0.66);
       envGroup.add(dockLightB);
 
-      // 7. Sculpted Steel I-Beam Perimeter Columns + Cutaway Roof Trusses + High-Bay LEDs + Volumetric Light Cones!
+      // Fit primary shadow-casting DirectionalLight tightly onto active factory floor for razor-crisp 2048x2048 shadows!
+      if (dirKeyLight) {
+        const cx = W * 0.5;
+        const cz = H * 0.5;
+        const halfX = Math.max(12, Math.min(22, W * 0.58));
+        const halfZ = Math.max(10, Math.min(18, H * 0.65));
+        dirKeyLight.position.set(cx + 11, 18.5, cz + 8.5);
+        dirKeyLight.target.position.set(cx, 0, cz);
+        dirKeyLight.target.updateMatrixWorld();
+        dirKeyLight.shadow.camera.left = -halfX;
+        dirKeyLight.shadow.camera.right = halfX;
+        dirKeyLight.shadow.camera.top = halfZ;
+        dirKeyLight.shadow.camera.bottom = -halfZ;
+        dirKeyLight.shadow.camera.near = 2;
+        dirKeyLight.shadow.camera.far = 54;
+        dirKeyLight.shadow.camera.updateProjectionMatrix();
+      }
+
+      // 7. Sculpted Dark Steel I-Beam Columns + Dark Moody Warren Roof Trusses + Roof Deck + High-Bay LEDs!
       roofGroup = new THREE.Group();
       const colStep = 6;
       const ledFixtureCoords = [];
+
+      // Dark matte steel corrugated ceiling deck so rafters silhouette dramatically (zero empty blue void!)
+      const roofDeckGeo = trackEnvGeo(new THREE.PlaneGeometry(W + 4.4, H + 4.4));
+      const roofDeck = new THREE.Mesh(roofDeckGeo, MAT.roofDeck);
+      roofDeck.rotation.x = Math.PI / 2;
+      roofDeck.position.set(W * 0.5, wallH + 0.04, H * 0.5);
+      roofGroup.add(roofDeck);
+
+      // Shared steel Warren roof truss geometry in moody charcoal steel (#12171f / #18202a matching DSLR ref!)
+      const trussSpan = H + 3.6;
+      const trussBays = Math.max(6, Math.round(trussSpan / 2.2));
+      const bayLen = trussSpan / trussBays;
+      const trussDepth = 0.62;
+      const diagLen = Math.hypot(bayLen * 0.5, trussDepth);
+      const diagAng = Math.atan2(trussDepth, bayLen * 0.5);
+      const warrenParts = [
+        { kind: "box", w: 0.18, h: 0.12, d: trussSpan, x: 0, y: trussDepth * 0.5, z: 0, color: 0x161b22 },
+        { kind: "box", w: 0.16, h: 0.11, d: trussSpan, x: 0, y: -trussDepth * 0.5, z: 0, color: 0x11151b }
+      ];
+      for (let bi = 0; bi < trussBays; bi++) {
+        const zStart = -trussSpan * 0.5 + bi * bayLen;
+        warrenParts.push({
+          kind: "box", w: 0.09, h: 0.08, d: diagLen,
+          x: 0, y: 0, z: zStart + bayLen * 0.25,
+          rx: diagAng, color: 0x1a2028
+        });
+        warrenParts.push({
+          kind: "box", w: 0.09, h: 0.08, d: diagLen,
+          x: 0, y: 0, z: zStart + bayLen * 0.75,
+          rx: -diagAng, color: 0x14181f
+        });
+      }
+      const warrenTrussGeo = buildMergedColoredGeo(warrenParts, true);
 
       for (let x = 0; x <= W; x += colStep) {
         // Sculpted I-Beam North & South columns with bolted baseplates & gussets
@@ -2164,10 +2413,9 @@
           envGroup.add(col);
         }
 
-        // Overhead roof truss beam spanning North-to-South
-        const beam = new THREE.Mesh(GEO.unitBox, MAT.trussSolid);
-        beam.scale.set(0.24, 0.36, H + 3.6);
-        beam.position.set(x, wallH - 0.35, H * 0.5);
+        // Overhead Steel Warren Roof Truss spanning North-to-South
+        const beam = new THREE.Mesh(warrenTrussGeo, MAT.truss);
+        beam.position.set(x, wallH - 0.34, H * 0.5);
         roofGroup.add(beam);
 
         // Cross-bay compressed air & electrical overhead drop conduit along every second truss
@@ -2894,8 +3142,174 @@
       const drip = new THREE.Mesh(GEO.unitPlane, MAT.oilDecal);
       drip.rotation.x = -Math.PI / 2;
       drip.scale.set(1.55, 1.45, 1);
-      drip.position.set(0.05, 0.008, 0.12);
+      drip.position.set(0.05, 0.009, 0.12);
       group.add(drip);
+    }
+
+    function addContactAoDecal(group, sx, sz, isRound) {
+      const ao = new THREE.Mesh(GEO.unitPlane, isRound ? MAT.contactAoRound : MAT.contactAoRect);
+      ao.rotation.x = -Math.PI / 2;
+      ao.scale.set(sx, sz, 1);
+      ao.position.set(0, 0.008, 0);
+      group.add(ao);
+    }
+
+    function findFirstMesh(obj) {
+      if (!obj) return null;
+      if (obj.isMesh) return obj;
+      let hit = null;
+      obj.traverse(function (c) {
+        if (!hit && c.isMesh) hit = c;
+      });
+      return hit;
+    }
+
+    function cloneBlenderEquipment(nodeName) {
+      const glb = getFactoryMachinesGlb();
+      if (!glb) return null;
+      const src = glb.getObjectByName(nodeName);
+      if (!src) return null;
+      const clone = src.clone(true);
+      clone.position.set(0, 0, 0);
+      clone.rotation.set(0, 0, 0);
+      clone.scale.set(1, 1, 1);
+      return clone;
+    }
+
+    function buildBlenderMachine3D(m, g, anim) {
+      let nodeName = null;
+      if (m.type === "cnc_mill") nodeName = "mach_cnc";
+      else if (m.type === "swiss_lathe") nodeName = "mach_swiss";
+      else if (m.type === "wash_anodize") nodeName = "mach_wash";
+      else if (m.type === "leak_tester") nodeName = "mach_leak";
+      else if (m.type === "billet_feeder") nodeName = "mach_feeder";
+      else if (m.type === "palletizer") nodeName = "mach_palletizer";
+      else if (m.type === "buffer_bin") nodeName = "mach_buffer";
+      else if (m.type === "assembly_cell" && (m.tier === 2 || m.tier === 3 || m.tier === 5)) nodeName = "mach_robot";
+      if (!nodeName) return null;
+
+      const clone = cloneBlenderEquipment(nodeName);
+      if (!clone) return null;
+      g.add(clone);
+      blenderMachineCount++;
+
+      let lightMesh = null;
+      if (m.type === "cnc_mill") {
+        addOilDripUnderMachine(g);
+        const spindle = clone.getObjectByName("cnc_spindle");
+        if (spindle) {
+          anim.spindle = spindle;
+          anim.spindleAxis = "y";
+        }
+        const carousel = clone.getObjectByName("cnc_carousel");
+        if (carousel) anim.carousel = carousel;
+        lightMesh = findFirstMesh(clone.getObjectByName("cnc_beacon"));
+        if (m.tier >= 2) {
+          const atcTrim = new THREE.Mesh(GEO.unitBox, m.tier >= 3 ? MAT.coolantGlow : MAT.brass);
+          atcTrim.scale.set(0.76, 0.032, 0.72);
+          atcTrim.position.set(0, 2.15, -0.04);
+          g.add(atcTrim);
+        }
+      } else if (m.type === "swiss_lathe") {
+        addOilDripUnderMachine(g);
+        const spindle = clone.getObjectByName("swiss_spindle");
+        if (spindle) {
+          anim.spindle = spindle;
+          anim.spindleAxis = "x";
+        }
+        lightMesh = findFirstMesh(clone.getObjectByName("swiss_beacon"));
+      } else if (m.type === "wash_anodize") {
+        lightMesh = findFirstMesh(clone.getObjectByName("wash_beacon"));
+      } else if (m.type === "leak_tester") {
+        const ram = clone.getObjectByName("leak_ram");
+        if (ram) {
+          anim.pressHead = ram;
+          anim.pressBaseY = ram.position.y;
+        }
+        lightMesh = findFirstMesh(clone.getObjectByName("leak_beacon"));
+      } else if (m.type === "billet_feeder") {
+        const pusher = clone.getObjectByName("feeder_pusher");
+        if (pusher) {
+          anim.pusher = pusher;
+          anim.pusherBaseX = pusher.position.x;
+        }
+        lightMesh = findFirstMesh(clone.getObjectByName("feeder_beacon"));
+      } else if (m.type === "palletizer") {
+        const head = clone.getObjectByName("pallet_head");
+        if (head) {
+          anim.palletHead = head;
+          anim.palletHeadBaseY = head.position.y;
+          anim.palletHeadBaseX = head.position.x;
+        }
+        lightMesh = findFirstMesh(clone.getObjectByName("pallet_beacon"));
+      } else if (m.type === "buffer_bin") {
+        const rotor = clone.getObjectByName("buffer_rotor");
+        if (rotor) anim.rotor = rotor;
+        lightMesh = findFirstMesh(clone.getObjectByName("buffer_beacon"));
+      } else if (m.type === "assembly_cell") {
+        const waist1 = clone.getObjectByName("robot_waist");
+        const shoulder1 = waist1 ? waist1.getObjectByName("robot_shoulder") : null;
+        const elbow1 = shoulder1 ? shoulder1.getObjectByName("robot_elbow") : null;
+        anim.robots = [];
+        if (waist1 && shoulder1 && elbow1) {
+          const flashMat1 = trackMachineMat(new THREE.MeshBasicMaterial({
+            color: 0x62ffba,
+            transparent: true,
+            opacity: 0.0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+          }));
+          const flash1 = new THREE.Mesh(GEO.beaconCyl, flashMat1);
+          flash1.scale.set(1.4, 0.65, 1.4);
+          flash1.position.set(0, -0.22, 0.48);
+          elbow1.add(flash1);
+          anim.robots.push({ waist: waist1, shoulder: shoulder1, elbow: elbow1, flash: flash1, mirror: false, baseYaw: 0 });
+        }
+
+        if (m.tier === 2) {
+          // Cobot Assist subtle cyan safety halo ring at pedestal collar
+          const cobotRing = new THREE.Mesh(GEO.boltRingCyl, MAT.visionCyan);
+          cobotRing.scale.set(1.85, 0.75, 1.85);
+          cobotRing.position.set(0, 0.89, -0.32);
+          g.add(cobotRing);
+        } else if (m.tier === 5 && waist1) {
+          // Tier 5 Dual-Robot Mega-Cell: mirror a second sculpted 6-axis arm on +Z side + overhead vision crown!
+          const waist2 = waist1.clone(true);
+          waist2.position.set(0, 1.07, 0.32);
+          waist2.rotation.set(0, Math.PI, 0);
+          g.add(waist2);
+          const shoulder2 = waist2.getObjectByName("robot_shoulder");
+          const elbow2 = shoulder2 ? shoulder2.getObjectByName("robot_elbow") : null;
+          if (shoulder2 && elbow2) {
+            const flashMat2 = trackMachineMat(new THREE.MeshBasicMaterial({
+              color: 0x62ffba,
+              transparent: true,
+              opacity: 0.0,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false
+            }));
+            const flash2 = new THREE.Mesh(GEO.beaconCyl, flashMat2);
+            flash2.scale.set(1.4, 0.65, 1.4);
+            flash2.position.set(0, -0.22, 0.48);
+            elbow2.add(flash2);
+            anim.robots.push({ waist: waist2, shoulder: shoulder2, elbow: elbow2, flash: flash2, mirror: true, baseYaw: Math.PI });
+          }
+
+          const crown = new THREE.Mesh(GEO.unitBox, MAT.cncTrim);
+          crown.scale.set(0.98, 0.12, 0.98);
+          crown.position.set(0, 2.38, 0);
+          g.add(crown);
+
+          const visionRing = new THREE.Mesh(GEO.unitBox, MAT.visionCyan);
+          visionRing.scale.set(0.46, 0.055, 0.46);
+          visionRing.position.set(0, 2.26, 0);
+          g.add(visionRing);
+          anim.visionRing = visionRing;
+        }
+        lightMesh = findFirstMesh(clone.getObjectByName("robot_beacon"));
+      }
+
+      return { lightMesh: lightMesh };
     }
 
     function buildMachine3D(m) {
@@ -2904,10 +3318,17 @@
       g.rotation.y = DIR_ROT_Y[m.dir];
       g.userData.machineId = m.id;
 
+      // Ground every machine onto the floor with a dark baked Contact-AO shadow decal at y = 0.008!
+      addContactAoDecal(g, 1.36, 1.32, false);
+
       const anim = {};
       let lightMesh = null;
 
-      if (m.type === "billet_feeder") {
+      // Prefer Blender photorealistic beveled PBR equipment (shared zero-leak GLB templates)
+      const blenderRes = buildBlenderMachine3D(m, g, anim);
+      if (blenderRes) {
+        lightMesh = blenderRes.lightMesh;
+      } else if (m.type === "billet_feeder") {
         // Heavy cast-iron base + textured panel + billet magazine + hydraulic pusher
         const base = new THREE.Mesh(GEO.unitBox, MAT.swissBody);
         base.scale.set(0.92, 0.84, 0.88);
@@ -3568,6 +3989,7 @@
       if (convInstBelt) { convInstBelt.dispose(); convInstBelt = null; }
       if (convInstMag) { convInstMag.dispose(); convInstMag = null; }
       if (convInstArrows) { convInstArrows.dispose(); convInstArrows = null; }
+      if (convInstAo) { convInstAo.dispose(); convInstAo = null; }
       if (machineGroup) {
         scene.remove(machineGroup);
       }
@@ -3577,8 +3999,11 @@
       machineVisuals.clear();
       machineHitTargets.length = 0;
       sparkEmitters = [];
+      blenderMachineCount = 0;
+      usedBlenderMachines = !!getFactoryMachinesGlb();
 
       const conveyors = [];
+      let cncWorkLightsAdded = 0;
       for (let i = 0; i < factoryState.machineIds.length; i++) {
         const m = factoryState.machines[factoryState.machineIds[i]];
         if (!m) continue;
@@ -3590,7 +4015,7 @@
           machineVisuals.set(m.id, vis);
           machineHitTargets.push(vis.hitBox);
 
-          // Register live machining & welding spark emitters
+          // Register live machining & welding spark emitters + warm internal CNC workzone pools!
           if (m.type === "cnc_mill" || m.type === "swiss_lathe") {
             const dx = -FSIM.DZ[m.dir] * 0.14;
             const dz = FSIM.DX[m.dir] * 0.14;
@@ -3601,6 +4026,13 @@
               z: m.z + 0.5 + dz,
               kind: "cnc"
             });
+            // Warm halogen/amber internal chamber worklight pool (max 3 -> zero perf cost, huge visual depth!)
+            if (cncWorkLightsAdded < 3) {
+              const workPt = new THREE.PointLight(0xffcf82, 8.5, 4.4, 2.0);
+              workPt.position.set(m.x + 0.5 + dx * 2.1, 1.38, m.z + 0.5 + dz * 2.1);
+              machineGroup.add(workPt);
+              cncWorkLightsAdded++;
+            }
           } else if (m.type === "assembly_cell" && m.tier >= 2) {
             sparkEmitters.push({
               id: m.id,
@@ -3613,12 +4045,16 @@
         }
       }
 
-      // Batched GPU InstancedMesh for ALL conveyors (renders 320+ conveyors in 4 draw calls!)
+      // Batched GPU InstancedMesh for ALL conveyors + Contact-AO shadow decals (5 draw calls total for 320+ conveyors!)
       const cCount = Math.max(1, conveyors.length);
       convInstFrame = new THREE.InstancedMesh(GEO.convFrame, MAT.convChassis, cCount);
+      convInstFrame.castShadow = true;
+      convInstFrame.receiveShadow = true;
       convInstBelt = new THREE.InstancedMesh(GEO.convBelt, MAT.belt, cCount);
+      convInstBelt.receiveShadow = true;
       convInstMag = new THREE.InstancedMesh(GEO.convMag, MAT.magRail, cCount * 2);
       convInstArrows = new THREE.InstancedMesh(GEO.flowArrow, MAT.flowArrow, cCount);
+      convInstAo = new THREE.InstancedMesh(GEO.unitPlane, MAT.contactAoRect, cCount);
 
       const dummy = new THREE.Object3D();
       let magIdx = 0;
@@ -3639,6 +4075,15 @@
         dummy.position.set(cx, 0.87, cz);
         dummy.updateMatrix();
         convInstBelt.setMatrixAt(i, dummy.matrix);
+
+        // Grounded Contact-AO shadow decal under conveyor legs (y = 0.008)
+        dummy.position.set(cx, 0.008, cz);
+        dummy.rotation.set(-Math.PI / 2, 0, ry);
+        dummy.scale.set(1.16, 1.04, 1);
+        dummy.updateMatrix();
+        convInstAo.setMatrixAt(i, dummy.matrix);
+        dummy.rotation.set(0, ry, 0);
+        dummy.scale.set(1, 1, 1);
 
         // CAD Blueprint flow arrow
         dummy.position.set(cx, 1.18, cz);
@@ -3664,17 +4109,20 @@
       convInstBelt.count = conveyors.length;
       convInstMag.count = magIdx;
       convInstArrows.count = conveyors.length;
+      convInstAo.count = conveyors.length;
       convInstArrows.visible = viewMode === "blueprint";
 
       convInstFrame.instanceMatrix.needsUpdate = true;
       convInstBelt.instanceMatrix.needsUpdate = true;
       convInstMag.instanceMatrix.needsUpdate = true;
       convInstArrows.instanceMatrix.needsUpdate = true;
+      convInstAo.instanceMatrix.needsUpdate = true;
 
       machineGroup.add(convInstFrame);
       machineGroup.add(convInstBelt);
       machineGroup.add(convInstMag);
       machineGroup.add(convInstArrows);
+      machineGroup.add(convInstAo);
 
       scene.add(machineGroup);
       builtLayoutVersion = factoryState.layoutVersion;
@@ -3687,7 +4135,55 @@
     function buildSingleAgvMesh() {
       const root = new THREE.Group();
 
-      // Sleek yellow-and-charcoal low-profile AMR/AGV pallet-tug chassis
+      // Grounded Contact-AO shadow decal directly under AGV chassis (y = 0.008 -> zero floating look!)
+      addContactAoDecal(root, 1.46, 1.06, false);
+
+      // Glowing Blue Front & Rear Floor-Projection Safety Laser Strips (shared on both Blender & fallback AGV!)
+      const laserFront = new THREE.Mesh(GEO.unitPlane, MAT.agvLaser);
+      laserFront.rotation.x = -Math.PI / 2;
+      laserFront.scale.set(0.76, 0.84, 1);
+      laserFront.position.set(0.94, 0.016, 0);
+      root.add(laserFront);
+
+      const laserRear = new THREE.Mesh(GEO.unitPlane, MAT.agvLaser);
+      laserRear.rotation.x = -Math.PI / 2;
+      laserRear.rotation.z = Math.PI;
+      laserRear.scale.set(0.46, 0.78, 1);
+      laserRear.position.set(-0.79, 0.016, 0);
+      root.add(laserRear);
+
+      // Prefer Blender photorealistic PBR AGV Pallet-Tug (agv_tug) with LiDAR domes & slatted Euro-pallet!
+      const agvClone = cloneBlenderEquipment("agv_tug");
+      if (agvClone) {
+        root.add(agvClone);
+        blenderAgvCount++;
+        const wheels = [];
+        const wNames = ["agv_wheel_fl", "agv_wheel_fr", "agv_wheel_rl", "agv_wheel_rr"];
+        for (let i = 0; i < wNames.length; i++) {
+          const wObj = agvClone.getObjectByName(wNames[i]);
+          if (wObj) wheels.push(wObj);
+        }
+        const lidars = [];
+        const lf = agvClone.getObjectByName("agv_lidar_f");
+        const lr = agvClone.getObjectByName("agv_lidar_r");
+        if (lf) lidars.push(lf);
+        if (lr) lidars.push(lr);
+        const beaconSpin = agvClone.getObjectByName("agv_beacon_spin") || new THREE.Group();
+        const billetCargo = agvClone.getObjectByName("agv_cargo_billet") || new THREE.Group();
+        const palletCargo = agvClone.getObjectByName("agv_cargo_pallet") || new THREE.Group();
+        return {
+          root: root,
+          wheels: wheels,
+          lidars: lidars,
+          beaconSpin: beaconSpin,
+          billetCargo: billetCargo,
+          palletCargo: palletCargo,
+          laserFront: laserFront,
+          laserRear: laserRear
+        };
+      }
+
+      // Sleek yellow-and-charcoal low-profile AMR/AGV pallet-tug chassis (fallback before GLB load)
       const chassis = new THREE.Mesh(GEO.agvBody, MAT.agvChassis);
       chassis.castShadow = true;
       chassis.receiveShadow = true;
@@ -3707,20 +4203,6 @@
         root.add(wMesh);
         wheels.push(wMesh);
       }
-
-      // Glowing Blue Front & Rear Floor-Projection Safety Laser Strips + Bumper LED Bars
-      const laserFront = new THREE.Mesh(GEO.unitPlane, MAT.agvLaser);
-      laserFront.rotation.x = -Math.PI / 2;
-      laserFront.scale.set(0.76, 0.84, 1);
-      laserFront.position.set(0.94, 0.016, 0);
-      root.add(laserFront);
-
-      const laserRear = new THREE.Mesh(GEO.unitPlane, MAT.agvLaser);
-      laserRear.rotation.x = -Math.PI / 2;
-      laserRear.rotation.z = Math.PI;
-      laserRear.scale.set(0.46, 0.78, 1);
-      laserRear.position.set(-0.79, 0.016, 0);
-      root.add(laserRear);
 
       const frontBar = new THREE.Mesh(GEO.unitBox, MAT.agvLaserBar);
       frontBar.scale.set(0.035, 0.045, 0.62);
@@ -3780,6 +4262,7 @@
       return {
         root: root,
         wheels: wheels,
+        lidars: [],
         beaconSpin: beaconSpin,
         billetCargo: billetCargo,
         palletCargo: palletCargo,
@@ -3796,6 +4279,7 @@
       agvGroup = new THREE.Group();
       agvGroup.name = "factory_agv_fleet";
       agvVisuals = [];
+      blenderAgvCount = 0;
 
       if (!factoryState.agvs || factoryState.agvs.length === 0 || factoryState.agvLayoutVersion !== factoryState.layoutVersion) {
         FSIM.rebuildAgvFleet(factoryState);
@@ -3831,6 +4315,11 @@
         vis.beaconSpin.rotation.y = a.beaconAngle;
         for (let w = 0; w < vis.wheels.length; w++) {
           vis.wheels[w].rotation.z = -a.wheelAngle;
+        }
+        if (vis.lidars && vis.lidars.length) {
+          for (let l = 0; l < vis.lidars.length; l++) {
+            vis.lidars[l].rotation.y = elapsed * (l === 0 ? 8.5 : -8.5);
+          }
         }
         const isBillet = a.cargo === "billet_crate";
         if (vis.billetCargo.visible !== isBillet) vis.billetCargo.visible = isBillet;
@@ -3880,6 +4369,9 @@
         holder.name = w.id;
         holder.position.set(w.x, 0, w.z);
         holder.rotation.y = w.rotY;
+
+        // Grounded Contact-AO shadow decal under worker boots (y = 0.008)
+        addContactAoDecal(holder, 0.72, 0.72, true);
 
         const clone = src.clone(true);
         clone.scale.setScalar(0.96);
@@ -3991,6 +4483,13 @@
     function onCrewGlbReady() {
       if (mounted && scene && factoryState) {
         rebuildWorkerVisuals();
+        renderer.shadowMap.needsUpdate = true;
+      }
+    }
+
+    function onFactoryMachinesGlbReady() {
+      if (mounted && scene && factoryState) {
+        rebuildFactoryScene();
       }
     }
 
@@ -4018,19 +4517,28 @@
         const ph = m.animPhase;
         const a = vis.anim;
 
-        // 2. CNC & Swiss Lathe high-speed spindle rotation
+        // 2. CNC & Swiss Lathe high-speed spindle rotation + ATC tool carousel indexing
         if (a.spindle && running) {
-          a.spindle.rotation.y += dt * 22.0;
+          if (a.spindleAxis === "x") {
+            a.spindle.rotation.x += dt * 24.0;
+          } else {
+            a.spindle.rotation.y += dt * 22.0;
+          }
+        }
+        if (a.carousel && running) {
+          a.carousel.rotation.y += dt * 0.65;
         }
 
         // 3. Billet Feeder pneumatic pusher stroke
         if (a.pusher) {
-          a.pusher.position.x = 0.08 + (running ? Math.max(0, Math.sin(ph * 2.2)) * 0.22 : 0);
+          const baseX = typeof a.pusherBaseX === "number" ? a.pusherBaseX : 0.08;
+          a.pusher.position.x = baseX + (running ? Math.max(0, Math.sin(ph * 2.2)) * 0.20 : 0);
         }
 
         // 4. Manual Bench & Leak Tester vertical pneumatic press/seal ram
         if (a.pressHead) {
-          a.pressHead.position.y = 1.44 - (running ? (Math.sin(ph * 3.0) * 0.5 + 0.5) * 0.28 : 0);
+          const baseY = typeof a.pressBaseY === "number" ? a.pressBaseY : 1.44;
+          a.pressHead.position.y = baseY - (running ? (Math.sin(ph * 3.0) * 0.5 + 0.5) * 0.24 : 0);
         }
 
         // 5. 6-Axis Articulated Robotic Arm Inverse-Kinematics Pick & Torque Arc
@@ -4040,9 +4548,16 @@
             const phaseOffset = r * Math.PI;
             const s = running ? Math.sin(ph * 1.9 + phaseOffset) : 0;
             const c = running ? Math.cos(ph * 1.9 + phaseOffset) : 0;
-            rb.waist.rotation.y = s * 0.52;
-            rb.shoulder.rotation.x = (rb.mirror ? -1 : 1) * (0.28 + c * 0.34);
-            rb.elbow.rotation.x = (rb.mirror ? 1 : -1) * (0.24 - c * 0.36);
+            const baseYaw = typeof rb.baseYaw === "number" ? rb.baseYaw : 0;
+            const useBlenderDir = typeof rb.baseYaw === "number";
+            rb.waist.rotation.y = baseYaw + s * 0.52;
+            if (useBlenderDir) {
+              rb.shoulder.rotation.x = 0.26 + c * 0.30;
+              rb.elbow.rotation.x = 0.22 - c * 0.34;
+            } else {
+              rb.shoulder.rotation.x = (rb.mirror ? -1 : 1) * (0.28 + c * 0.34);
+              rb.elbow.rotation.x = (rb.mirror ? 1 : -1) * (0.24 - c * 0.36);
+            }
             if (rb.flash) {
               rb.flash.material.opacity = m.torqueFlash > 0.05 ? m.torqueFlash * 0.92 : 0;
             }
@@ -4063,10 +4578,18 @@
           a.visionRing.material.emissiveIntensity = 1.6 + Math.sin(elapsed * 7.0) * 0.6;
         }
 
-        // 8. Palletizer arm sweep
-        if (a.palletArm && running) {
+        // 8. Palletizer gantry vacuum suction head & WIP rotary accumulator spin
+        if (a.palletHead && running) {
+          const py0 = typeof a.palletHeadBaseY === "number" ? a.palletHeadBaseY : 1.56;
+          const px0 = typeof a.palletHeadBaseX === "number" ? a.palletHeadBaseX : 0.04;
+          a.palletHead.position.y = py0 + Math.sin(ph * 2.2) * 0.18;
+          a.palletHead.position.x = px0 + Math.cos(ph * 1.1) * 0.14;
+        } else if (a.palletArm && running) {
           a.palletArm.position.y = 1.48 + Math.sin(ph * 2.0) * 0.22;
           a.palletArm.rotation.y = Math.cos(ph * 1.4) * 0.35;
+        }
+        if (a.rotor && running) {
+          a.rotor.rotation.y += dt * 0.72;
         }
       });
 
@@ -5342,7 +5865,138 @@
         if (!mounted || !camera) return;
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();
+        const pr = Math.min(window.devicePixelRatio || 1, 2);
+        renderer.setPixelRatio(pr);
+        if (factoryComposer) {
+          factoryComposer.setPixelRatio(pr);
+          factoryComposer.setSize(window.innerWidth, window.innerHeight);
+          if (factoryBloomPass) {
+            factoryBloomPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
+          }
+        }
       });
+    }
+
+    // ===================== Zero-Leak 4x MSAA HDR ACES Filmic + Selective Bloom + Vignette =====================
+    const FactoryAcesShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        uExposure: { value: 1.02 }
+      },
+      vertexShader: [
+        "varying vec2 vUv;",
+        "void main() {",
+        "  vUv = uv;",
+        "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
+        "}"
+      ].join("\n"),
+      fragmentShader: [
+        "uniform sampler2D tDiffuse;",
+        "uniform float uExposure;",
+        "varying vec2 vUv;",
+        "vec3 acesFilm(vec3 x) {",
+        "  const float a = 2.51;",
+        "  const float b = 0.03;",
+        "  const float c = 2.43;",
+        "  const float d = 0.59;",
+        "  const float e = 0.14;",
+        "  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);",
+        "}",
+        "void main() {",
+        "  vec3 col = texture2D(tDiffuse, vUv).rgb * uExposure;",
+        "  col = acesFilm(col);",
+        "  // Rich chiaroscuro film shadow depth & subtle optical camera vignette",
+        "  col = clamp(mix(col, col * col * (3.0 - 2.0 * col), 0.18), 0.0, 1.0);",
+        "  vec2 vc = (vUv - 0.5) * vec2(1.18, 1.0);",
+        "  float vig = 1.0 - smoothstep(0.42, 1.12, dot(vc, vc) * 1.45) * 0.22;",
+        "  col *= vig;",
+        "  col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));",
+        "  gl_FragColor = vec4(col, 1.0);",
+        "}"
+      ].join("\n")
+    };
+
+    function initFactoryPostProcessing() {
+      disposeFactoryPostProcessing();
+      if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.UnrealBloomPass || !THREE.ShaderPass) return;
+      const isWebGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
+      const hasFloatRt = isWebGL2 && !!(renderer.extensions && renderer.extensions.get("EXT_color_buffer_float"));
+      const rtType = hasFloatRt ? THREE.HalfFloatType : THREE.UnsignedByteType;
+      const pr = Math.min(window.devicePixelRatio || 1, 2);
+      renderer.setPixelRatio(pr);
+      const rtW = Math.max(1, Math.floor(window.innerWidth * pr));
+      const rtH = Math.max(1, Math.floor(window.innerHeight * pr));
+      const rtParams = {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat,
+        type: rtType,
+        encoding: THREE.LinearEncoding,
+        samples: 4
+      };
+      // Three.js r128 requires WebGLMultisampleRenderTarget for real WebGL2 hardware 4x MSAA!
+      let target;
+      if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
+        target = new THREE.WebGLMultisampleRenderTarget(rtW, rtH, rtParams);
+        target.samples = 4;
+        msaaSamplesActive = 4;
+      } else {
+        target = new THREE.WebGLRenderTarget(rtW, rtH, rtParams);
+        msaaSamplesActive = 0;
+      }
+      factoryComposer = new THREE.EffectComposer(renderer, target);
+      factoryComposer.setPixelRatio(pr);
+      factoryComposer.setSize(window.innerWidth, window.innerHeight);
+
+      const renderPass = new THREE.RenderPass(scene, camera);
+      factoryComposer.addPass(renderPass);
+
+      factoryBloomPass = new THREE.UnrealBloomPass(
+        new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
+        0.18, // subtle selective HDR bloom ONLY on high-bay LEDs, CNC worklights, sparks & intense specular glints
+        0.35,
+        1.35
+      );
+      factoryComposer.addPass(factoryBloomPass);
+
+      factoryAcesPass = new THREE.ShaderPass(FactoryAcesShader);
+      factoryAcesPass.renderToScreen = true;
+      factoryComposer.addPass(factoryAcesPass);
+
+      // Keep renderer linear so FactoryAcesPass performs the sole ACESFilmic + Linear->sRGB transform!
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.outputEncoding = THREE.LinearEncoding;
+    }
+
+    function disposeFactoryPostProcessing() {
+      // Note: Three.js r128 FullScreenQuad shares one module-level triangle geometry with the host composer.
+      // Dispose ONLY renderTargets and shader materials here so we guarantee exact +0/+0 leaks AND preserve host composer!
+      if (factoryBloomPass) {
+        if (factoryBloomPass.dispose) factoryBloomPass.dispose();
+        if (factoryBloomPass.basic && factoryBloomPass.basic.dispose) factoryBloomPass.basic.dispose();
+        if (factoryBloomPass.compositeMaterial && factoryBloomPass.compositeMaterial.dispose) factoryBloomPass.compositeMaterial.dispose();
+        if (factoryBloomPass.materialHighPassFilter && factoryBloomPass.materialHighPassFilter.dispose) factoryBloomPass.materialHighPassFilter.dispose();
+        if (factoryBloomPass.separableBlurMaterials) {
+          for (let i = 0; i < factoryBloomPass.separableBlurMaterials.length; i++) {
+            if (factoryBloomPass.separableBlurMaterials[i] && factoryBloomPass.separableBlurMaterials[i].dispose) {
+              factoryBloomPass.separableBlurMaterials[i].dispose();
+            }
+          }
+        }
+        factoryBloomPass = null;
+      }
+      if (factoryAcesPass) {
+        if (factoryAcesPass.material && factoryAcesPass.material.dispose) factoryAcesPass.material.dispose();
+        factoryAcesPass = null;
+      }
+      if (factoryComposer) {
+        if (factoryComposer.copyPass && factoryComposer.copyPass.material && factoryComposer.copyPass.material.dispose) {
+          factoryComposer.copyPass.material.dispose();
+        }
+        if (factoryComposer.renderTarget1) factoryComposer.renderTarget1.dispose();
+        if (factoryComposer.renderTarget2) factoryComposer.renderTarget2.dispose();
+        factoryComposer = null;
+      }
     }
 
     // ===================== Mount & Guaranteed +0 Leak Teardown =====================
@@ -5350,46 +6004,51 @@
       if (mounted) return;
       mounted = true;
 
-      // Save host EffectComposer renderer state and enable ACESFilmic + sRGB for direct PBR factory rendering
+      // Save host EffectComposer renderer state and enable 4x MSAA + ACESFilmic + HDR bloom
       prevToneMapping = renderer.toneMapping;
       prevToneMappingExposure = renderer.toneMappingExposure;
       prevOutputEncoding = renderer.outputEncoding;
       prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
+      prevPixelRatio = renderer.getPixelRatio ? renderer.getPixelRatio() : 1;
+      photoPlatesLoaded = false;
       renderer.setRenderTarget(null);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.15;
+      renderer.toneMappingExposure = 1.08;
       renderer.outputEncoding = THREE.sRGBEncoding;
       renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.needsUpdate = true;
 
       scene = new THREE.Scene();
-      scene.background = new THREE.Color("#0b1017");
-      scene.fog = new THREE.FogExp2("#0b1017", 0.012);
+      scene.background = new THREE.Color("#06080c");
+      scene.fog = new THREE.FogExp2("#06080c", 0.015);
 
       camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.08, 120);
       pmremTarget = buildFactoryPMREM();
       scene.environment = pmremTarget.texture;
+      initFactoryPostProcessing();
 
-      // Industrial high-bay lighting rig with crisp dynamic shadows & cool/warm contrast
-      const hemi = new THREE.HemisphereLight(0xd2e6ff, 0x1e242c, 0.92);
+      // Dramatic Chiaroscuro Industrial Lighting Rig (low ambient wash + crisp high-contrast shadow key!)
+      const hemi = new THREE.HemisphereLight(0x88a8cc, 0x0b0e14, 0.20);
       scene.add(hemi);
 
-      const dirKey = new THREE.DirectionalLight(0xfff1dc, 2.35);
-      dirKey.position.set(16, 26, 14);
+      const dirKey = new THREE.DirectionalLight(0xfff2de, 1.85);
+      dirKey.position.set(16, 20, 14);
       dirKey.castShadow = true;
       dirKey.shadow.mapSize.set(2048, 2048);
       dirKey.shadow.camera.near = 2;
-      dirKey.shadow.camera.far = 72;
-      dirKey.shadow.camera.left = -26;
-      dirKey.shadow.camera.right = 26;
-      dirKey.shadow.camera.top = 26;
-      dirKey.shadow.camera.bottom = -26;
-      dirKey.shadow.bias = -0.0007;
+      dirKey.shadow.camera.far = 54;
+      dirKey.shadow.camera.left = -16;
+      dirKey.shadow.camera.right = 16;
+      dirKey.shadow.camera.top = 14;
+      dirKey.shadow.camera.bottom = -14;
+      dirKey.shadow.bias = -0.00035;
+      dirKey.shadow.normalBias = 0.025;
       dirKeyLight = dirKey;
       scene.add(dirKey);
+      scene.add(dirKey.target);
 
-      const dirRim = new THREE.DirectionalLight(0x78baf5, 0.85);
-      dirRim.position.set(-14, 15, -10);
+      const dirRim = new THREE.DirectionalLight(0x527aa6, 0.26);
+      dirRim.position.set(-14, 12, -10);
       scene.add(dirRim);
 
       initSharedAssets();
@@ -5516,6 +6175,7 @@
       if (convInstBelt && convInstBelt.dispose) convInstBelt.dispose();
       if (convInstMag && convInstMag.dispose) convInstMag.dispose();
       if (convInstArrows && convInstArrows.dispose) convInstArrows.dispose();
+      if (convInstAo && convInstAo.dispose) convInstAo.dispose();
       if (volConeInst && volConeInst.dispose) volConeInst.dispose();
       if (dockConeInst && dockConeInst.dispose) dockConeInst.dispose();
       if (sparkMesh && sparkMesh.dispose) sparkMesh.dispose();
@@ -5526,6 +6186,7 @@
         pmremTarget.dispose();
         pmremTarget = null;
       }
+      disposeFactoryPostProcessing();
       if (agvGroup && scene) scene.remove(agvGroup);
       if (workerGroup && scene) scene.remove(workerGroup);
 
@@ -5548,6 +6209,9 @@
       convInstBelt = null;
       convInstMag = null;
       convInstArrows = null;
+      convInstAo = null;
+      msaaSamplesActive = 0;
+      photoPlatesLoaded = false;
       volConeInst = null;
       dockConeInst = null;
       sparkMesh = null;
@@ -5579,6 +6243,7 @@
 
       // Restore host renderer state verbatim so Act 1 Garage EffectComposer + CinematicGradePass remain 100% intact
       renderer.setRenderTarget(null);
+      if (prevPixelRatio !== null && renderer.setPixelRatio) renderer.setPixelRatio(prevPixelRatio);
       if (prevToneMapping !== null) renderer.toneMapping = prevToneMapping;
       if (prevToneMappingExposure !== null) renderer.toneMappingExposure = prevToneMappingExposure;
       if (prevOutputEncoding !== null) renderer.outputEncoding = prevOutputEncoding;
@@ -5617,7 +6282,7 @@
         });
       }
 
-      if (builtLayoutVersion !== factoryState.layoutVersion) {
+      if (builtLayoutVersion !== factoryState.layoutVersion || (!usedBlenderMachines && getFactoryMachinesGlb())) {
         rebuildFactoryScene();
       } else if (factoryState.workerAssignments && factoryState.workerAssignments.length !== workerVisuals.length && getCrewGlb()) {
         rebuildWorkerVisuals();
@@ -5685,7 +6350,11 @@
       }
 
       updateHeatmapVisuals(elapsed);
-      renderer.render(scene, camera);
+      if (factoryComposer) {
+        factoryComposer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
     }
 
     // ===================== Deterministic Verification & Inspection API =====================
@@ -5694,6 +6363,20 @@
       unmount: unmount,
       isMounted: function () { return mounted; },
       onCrewGlbReady: onCrewGlbReady,
+      onFactoryMachinesGlbReady: onFactoryMachinesGlbReady,
+      getRenderPipelineStatus: function () {
+        return {
+          blenderMachinesLoaded: !!getFactoryMachinesGlb(),
+          usedBlenderMachines: usedBlenderMachines,
+          blenderMachineCount: blenderMachineCount,
+          blenderAgvCount: blenderAgvCount,
+          bloomActive: !!(factoryComposer && factoryBloomPass),
+          msaaSamples: msaaSamplesActive,
+          photoPlatesLoaded: photoPlatesLoaded,
+          floorNormalMap: !!(MAT && MAT.floor && MAT.floor.normalMap),
+          wallNormalMap: !!(MAT && MAT.wall && MAT.wall.normalMap)
+        };
+      },
       tickAndRender: tickAndRender,
       setViewMode: setViewMode,
       getViewMode: function () { return viewMode; },
