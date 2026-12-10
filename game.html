@@ -5754,22 +5754,25 @@ window.EPI_BOOT = (function () {
     fallbackBytes: ASSET_BYTES,
     isAvailable: function (url) { return Object.prototype.hasOwnProperty.call(ASSET_BYTES, url); },
     spaces: {
-      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/plant_lot_collision.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" }, screen: { heading: "Opening the plant lot", models: "Lot models and lighting", noun: "the plant lot", ready: "Ready", codeOnly: true } },
+      // The lot at night has its own walk map; mounted in the morning (the drive home) it takes the morning walk map
+      // and the road east to the red light (plant_3d.js SPACES.plant_lot.road).
+      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], variants: { night: ["assets/plant_lot_collision.json"], morning: ["assets/plant_lot_collision_morning.json", "assets/plant_road.glb", "assets/plant_road.json"] }, texts: { downloading: "Downloading the plant lot", ready: "Lot ready" }, screen: { heading: "Opening the plant lot", models: "Lot models and lighting", noun: "the plant lot", ready: "Ready", codeOnly: true } },
       // plant_interior.glb is the entrance until epi-plant renames it; whichever ships is fetched.
       plant_entrance: { files: ["assets/plant_entrance.glb", "assets/plant_entrance.json", "assets/plant_entrance_collision.json", "assets/plant_interior.glb", "assets/plant_interior.json", "assets/plant_interior_collision.json", "assets/ibl/ibl_factory_floor.hdr"], texts: { downloading: "Downloading the plant", ready: "Plant ready" }, screen: { heading: "Opening the plant", models: "Plant models and lighting", noun: "the plant", ready: "Ready", codeOnly: true } },
       plant_floor: { files: ["assets/plant_floor.glb", "assets/plant_floor.json", "assets/plant_floor_collision.json"], texts: { downloading: "Downloading the press floor", ready: "Press floor ready" }, screen: { heading: "Opening the press floor", models: "Press floor models and lighting", noun: "the press floor", ready: "Ready", codeOnly: true } },
-      plant_road: { files: ["assets/plant_road.glb", "assets/plant_road.json"], texts: { downloading: "Downloading the drive home", ready: "Road ready" }, screen: { heading: "Heading home", models: "Road models and lighting", noun: "the drive home", ready: "Ready", codeOnly: true } },
       garage: { files: ["assets/garage_shell.glb", "assets/garage_car.glb", "assets/garage.glb", "assets/thermolock82.glb"], texts: { downloading: "Downloading garage models", ready: "Garage ready" } }
     },
     phases: {
-      lot: { space: "plant_lot", prefetch: ["plant_entrance"] },
+      lot: { space: "plant_lot", variant: "night", prefetch: ["plant_entrance"] },
       clock_in: { space: "plant_entrance", prefetch: ["plant_floor"] },
       press: { space: "plant_floor" },
       follow: { space: "plant_floor" },
       take_envelope: { space: "plant_floor" },
       return_badge: { space: "plant_floor" },
-      walk_out: { space: "plant_entrance", prefetch: ["plant_road"] },
-      drive: { space: "plant_road", prefetch: ["garage"] }
+      walk_out: { space: "plant_floor", prefetch: ["plant_entrance"] },
+      clear_locker: { space: "plant_entrance", prefetch: [{ space: "plant_lot", variant: "night" }] },
+      to_car: { space: "plant_lot", variant: "night", prefetch: [{ space: "plant_lot", variant: "morning" }] },
+      drive: { space: "plant_lot", variant: "morning", prefetch: ["garage"] }
     }
   }) : null;
   // Boot loads the space the player will enter: the prologue's current space for a new game or a save inside
@@ -8710,6 +8713,7 @@ window.EPI_BOOT = (function () {
     // shaders are compiled and a warm-up turn renders steadily.
     let built = false;
     plantGate = prologueSpaces ? prologueSpaces.enter(id, {
+      variant: id === "plant_lot" ? (opts && opts.timeOfDay === "morning" ? "morning" : "night") : undefined,
       THREE: THREE,
       renderer: renderer,
       getScene: function () { return scene; },
@@ -9053,7 +9057,7 @@ window.EPI_BOOT = (function () {
     if (factoryFloor && factoryFloor.setFactoryState) factoryFloor.setFactoryState(null);
     storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
     // With the developer prologue switch on, a new game opens at the plant on Friday instead of in the garage.
-    const prologueStart = act1Enabled && SIM.isPrologueEnabled() ? SIM.startPrologue(SIM.createInitialState()) : null;
+    const prologueStart = SIM.isPrologueEnabled() ? SIM.startPrologue(SIM.createInitialState()) : null;
     state = prologueStart && prologueStart.ok ? prologueStart.state : SIM.startAct1(SIM.createInitialState());
     FP.setPose(null);
     FP.requestLook();
@@ -9331,13 +9335,20 @@ window.EPI_BOOT = (function () {
 
     // The prologue's runtime (act1_prologue.js) runs before the garage and the discovery runtime exist: it mounts the
     // plant spaces itself, so it is created and ticked ahead of the gates below.
-    if (state.phase === "prologue" && act1Enabled && !prologueRt && window.EPIPHANY_PROLOGUE) {
+    if (state.phase === "prologue" && !prologueRt && window.EPIPHANY_PROLOGUE) {
       prologueRt = window.EPIPHANY_PROLOGUE.create({
         THREE: THREE, scene: scene, camera: camera, audio: AudioMgr, interactables: interactables,
         getState: function () { return state; },
         setState: function (next) { state = next; saveState(); updateHud(); },
         // The drive home is over: the garage loads next, and the discovery begins once its runtime exists.
-        onHandOff: function () { act1WantsBegin = true; if (act1rt) act1rt.begin(); }
+        onHandOff: function () {
+          if (act1Enabled) { act1WantsBegin = true; if (act1rt) act1rt.begin(); return; }
+          // Without the discovery switch, Saturday morning is the usual garage start: the parts on the mat.
+          const s = JSON.parse(JSON.stringify(state));
+          delete s.act1;
+          s.phase = "explore_garage";
+          state = s; saveState(); updateHud();
+        }
       });
     }
     if (prologueRt) { prologueRt.update(dt, elapsed); if (!prologueRt.isAlive()) prologueRt = null; }

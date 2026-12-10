@@ -871,6 +871,24 @@
           after(0.9, function () { if (!S().done[step]) { K.doStep(step); K.say(line); } });
         } });
     }
+    // Bridge to the assembly (until beats 11 to 30 exist): once the spring, the bore and the core have been looked at,
+    // the narrator covers the days, the parts are ordered and delivered, and the box is opened onto the bench.
+    let bridged = false;
+    K.onTick(function () {
+      const st = S();
+      if (bridged || !st.done.spring_seen || !st.done.bore_seen || !st.done.core_seen || st.done.box_opened) return;
+      bridged = true;
+      after(4, function () {
+        K.say("n_bridge");
+        after(7, function () {
+          if (!S().done.walt_order) K.doStep("walt_order");
+          const r = K.SIM.sleepAndWake(K.ctx.getState(), { until: "parts_delivered" });
+          if (r.ok) K.ctx.setState(r.state);
+          const o = K.doStep("box_opened");
+          if (!o || !o.ok) console.error("[act1] bridge to the assembly failed: " + (o && o.reason));
+        });
+      });
+    });
     inspectable("spring", spring, "Spring", { pos: [0.0, -0.02, -0.2], rot: [0.5, 0, 0.3], read: true }, "spring_seen", "p_rusted", [0.07, 0.004, -0.05, Math.PI / 2, 0]);
     inspectable("top_half", topHalf, "Valve half", { pos: [0.0, -0.01, -0.2], rot: [-0.8, 0.45, 0.2], read: true }, "bore_seen", "p_chewed", [-0.06, 0.035, 0.02, Math.PI, 0.3]);
     inspectable("core", core, "Brass core", { pos: [0.0, -0.01, -0.17], rot: [0.35, 0, 0.25], read: true }, "core_seen", "p_huh", [0.02, 0.012, 0.04, 0, Math.PI / 2]);
