@@ -46,12 +46,50 @@ REG = {k: np.array(v) for k, v in REG.items()}
 ALLHAND = np.concatenate([v for k, v in REG.items() if k != "other"])
 
 
-def evaluate():
+def evaluate_blender():
     dg = bpy.context.evaluated_depsgraph_get()
     me = body.evaluated_get(dg).data
     a = np.empty(len(me.vertices) * 3, np.float32)
     me.vertices.foreach_get("co", a)
     return a.reshape(-1, 3)
+
+
+# Fast path: linear blend skinning of the hand vertices only, in numpy, with Blender's armature modifier switched
+# off so each bone rotation in Hand.apply no longer re-skins the whole mesh. Checked against Blender's skinning below.
+BONES = [b.name for b in arm.data.bones]
+BIDX = {n: i for i, n in enumerate(BONES)}
+WT = np.zeros((len(ALLHAND), len(BONES)), np.float32)
+for row, vi in enumerate(ALLHAND):
+    for g in body.data.vertices[vi].groups:
+        bi = BIDX.get(gname[g.group])
+        if bi is not None:
+            WT[row, bi] = g.weight
+WT /= np.maximum(WT.sum(axis=1, keepdims=True), 1e-9)
+TO_ARM = np.array(arm.matrix_world.inverted() @ body.matrix_world, np.float64)
+TO_MESH = np.linalg.inv(TO_ARM)
+REST_H = np.c_[rest[ALLHAND].astype(np.float64), np.ones(len(ALLHAND))] @ TO_ARM.T
+INV_REST = [np.linalg.inv(np.array(b.matrix_local)) for b in arm.data.bones]
+P_OUT = rest.astype(np.float64).copy()
+
+
+def evaluate():
+    S = np.stack([np.array(arm.pose.bones[n].matrix) @ INV_REST[i] for i, n in enumerate(BONES)])[:, :3, :]
+    blend = (WT @ S.reshape(len(BONES), 12)).reshape(-1, 3, 4)
+    posed = np.einsum("vij,vj->vi", blend, REST_H)
+    P_OUT[ALLHAND] = np.c_[posed, np.ones(len(posed))] @ TO_MESH.T[:, :3]
+    return P_OUT
+
+
+def _check_fast_skinning():
+    h.apply(F.POSES["handle"])
+    ref = evaluate_blender()[ALLHAND]
+    err = float(np.abs(evaluate()[ALLHAND] - ref).max())
+    print("SKIN_CHECK max error mm", round(err * 1000, 4))
+    if err > 1e-4:
+        raise RuntimeError("fast skinning disagrees with Blender by %.3f mm" % (err * 1000))
+    for m in body.modifiers:
+        if m.type == "ARMATURE":
+            m.show_viewport = False
 
 
 def hf(v):  # hand-frame offset -> armature
@@ -170,7 +208,10 @@ SPEC = {
 }
 
 results = {}
+_check_fast_skinning()
+import time
 for grip in GRIPS:
+    t_grip = time.time()
     sp = SPEC[grip]
     OVERHANG = sp.get("overhang", ())
     seed = copy.deepcopy(sp["seed_inline"]) if "seed_inline" in sp else copy.deepcopy(F.POSES[sp.get("seed", grip)])
@@ -238,7 +279,7 @@ for grip in GRIPS:
         pose["radius"] = sp.get("r")
     results[grip] = pose
     fmt = lambda r: {k: round(v * 1000, 1) for k, v in r.items()}
-    print("FIT", grip, "cost", round(best, 2))
+    print("FIT", grip, "cost", round(best, 2), "seconds", round(time.time() - t_grip, 1))
     print("FIT_BEFORE_MM", grip, json.dumps(fmt(before)))
     print("FIT_AFTER_MM", grip, json.dumps(fmt(rep)))
     print("FIT_POSE", grip, json.dumps({k: pose[k] for k in ("fingers", "thumb", "socket")}))
