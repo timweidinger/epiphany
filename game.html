@@ -3523,18 +3523,8 @@ window.EPI_BOOT = (function () {
   scene.add(fxWindowBeam);
   if (garageLighting) garageLighting.setWindowBeam(fxWindowBeam);
 
-  // 3. Morning Garage-Door Upper Glass Panes Horizontal Golden Sunbeams (towards ringing wall telephone!)
-  const fxDoorBeamMat = createVolumetricBeamMat(0xffc060, 0.0);
-  const fxDoorBeams = new THREE.Group();
-  [-0.55, 0.72].forEach(function (bx, idx) {
-    const g = new THREE.CylinderGeometry(0.32, 0.96, 5.8, 24, 1, true);
-    g.translate(0, -2.9, 0);
-    const m = new THREE.Mesh(g, fxDoorBeamMat);
-    m.position.set(bx, 2.02, 3.05);
-    m.rotation.set(1.36, 0.0, idx === 0 ? -0.14 : -0.10);
-    fxDoorBeams.add(m);
-  });
-  scene.add(fxDoorBeams);
+  // 3. (Removed: two dawn "sunbeams" from the garage door. The dawn sun comes in the west window, so no shaft can
+  // come through the door; the two cones lay across the car and washed its side to a milky mint.)
 
   // 4. Translucent Emerald Coolant Column & Float inside Blender Dyno Rig (realistic antifreeze, blooms on Eureka!)
   const glbDynoCoolantMat = new THREE.MeshStandardMaterial({
@@ -4406,6 +4396,10 @@ window.EPI_BOOT = (function () {
   let glbDynoNeedle = null;
   let glbDynoFluid = null;
   let glbShipLid = null;
+  // garage.glb's shipping box (box_root) and what goes in it, by node name (epi-garage's contract).
+  const PACK_NODE_NAMES = ["box_root", "flap_end_a", "flap_end_b", "flap_long_a", "flap_long_b", "tape_strip", "foam_seat", "valve_seat",
+    "card_seat", "label_seat", "tape_start", "tape_end", "foam_insert", "card", "label", "tape_gun", "foam_insert_rest", "card_rest",
+    "label_rest", "tape_gun_rest"];
   let glbShipBox = null;
   let glbShelfShipBox = null; // the flattened shipping box on the shelf, before beat 37 takes it down
   let glbPhoneHandset = null;
@@ -4998,7 +4992,9 @@ window.EPI_BOOT = (function () {
     dt = dt || 0;
     const id = handsOn.getHeld();
     const target = handsOnBenchLive() && !state.explodedView ? benchKeyTarget() : null;
-    const cue = VERB_LIB.benchCue({
+    // At the ship station with hand-packing on, what goes in (or folds, or runs) next glows the same way.
+    const packObj = packBenchLive() ? packCueObject() : null;
+    const cue = packObj ? { glow: true, outline: false, arrow: false } : VERB_LIB.benchCue({
       target: target,
       live: handsOnBenchLive() && !state.explodedView,
       installedCount: state.installedParts.length,
@@ -5013,7 +5009,7 @@ window.EPI_BOOT = (function () {
     const glow = cueFade * Math.min(1, (cueHover ? 1 : 0.62 + 0.28 * pulse) + cueBoost * 0.8);
 
     // The glow on the target, wherever it is.
-    if (cue.glow) setCueShells(cueTargetObject(target));
+    if (cue.glow) setCueShells(packObj || cueTargetObject(target));
     else if (cueFade < 0.01) setCueShells(null);
     cueShellMat.uniforms.opacity.value = glow;
     cueShells.visible = glow > 0.004;
@@ -5040,7 +5036,7 @@ window.EPI_BOOT = (function () {
     cueArrowMat.opacity = cueSeatFade * (0.55 + 0.3 * pulse);
 
     // About 20 s with nothing in hand and nothing done: David names what comes next, once for each step.
-    const idle = cue.glow && id === null && !handsOn.isBusy();
+    const idle = !packObj && cue.glow && id === null && !handsOn.isBusy();
     cueIdle = idle ? cueIdle + dt : 0;
     if (cueIdle > 20 && cueIdleShown !== target) {
       cueIdleShown = target;
@@ -5764,7 +5760,7 @@ window.EPI_BOOT = (function () {
       plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], variants: {
         night: { files: ["assets/plant_lot_collision.json"] },
         // Leaving for home: fetched ahead while the player walks to the car, so usually no loading screen at all.
-        morning: { files: ["assets/plant_lot_collision_morning.json", "assets/plant_road.glb", "assets/plant_road.json"], texts: { downloading: "Downloading the drive home", ready: "Road ready" }, screen: { heading: "Heading home", models: "Road models and lighting", noun: "the drive home", ready: "Ready", codeOnly: true, quietWhenLoaded: true } }
+        morning: { files: ["assets/plant_lot_collision_morning.json", "assets/plant_road.glb", "assets/plant_road.json", "assets/ibl/ibl_plant_overcast.hdr"], texts: { downloading: "Downloading the drive home", ready: "Road ready" }, screen: { heading: "Heading home", models: "Road models and lighting", noun: "the drive home", ready: "Ready", codeOnly: true, quietWhenLoaded: true } }
       }, texts: { downloading: "Downloading the plant lot", ready: "Lot ready" }, screen: { heading: "Opening the plant lot", models: "Lot models and lighting", noun: "the plant lot", ready: "Ready", codeOnly: true } },
       // plant_interior.glb is the entrance until epi-plant renames it; whichever ships is fetched.
       plant_entrance: { files: ["assets/plant_entrance.glb", "assets/plant_entrance.json", "assets/plant_entrance_collision.json", "assets/plant_interior.glb", "assets/plant_interior.json", "assets/plant_interior_collision.json", "assets/ibl/ibl_factory_floor.hdr"], texts: { downloading: "Downloading the plant", ready: "Plant ready" }, screen: { heading: "Opening the plant", models: "Plant models and lighting", noun: "the plant", ready: "Ready", codeOnly: true } },
@@ -5937,6 +5933,10 @@ window.EPI_BOOT = (function () {
         if (LOOKDEV && LOOKDEV.applyMaxAnisotropy) {
           LOOKDEV.applyMaxAnisotropy(root, renderer);
         }
+        // epi-clarity's props bake in place of the old Cycles map, under review: localStorage.epiphany_dev_props_lightmap = "1".
+        if (garageLighting && (function () { try { return localStorage.getItem("epiphany_dev_props_lightmap") === "1"; } catch (_) { return false; } })()) {
+          garageLighting.preparePropsLightmap(root);
+        }
         scene.add(root);
         garageGroup.visible = false;
         glbGarageLoaded = true;
@@ -6021,8 +6021,17 @@ window.EPI_BOOT = (function () {
         CAM_PRESETS.workbench.look.set(benchDx, 0.96, -2.48);
         CAM_PRESETS.dyno.pos.set(dynoPos[0] - 0.02, 1.17, dynoPos[2] + 0.43);
         CAM_PRESETS.dyno.look.set(dynoPos[0] - 0.03, dynoPos[1] + 0.16, dynoPos[2] + 0.01);
-        CAM_PRESETS.ship.pos.set(shipPos[0] - 0.04, 1.34, shipPos[2] + 0.58);
-        CAM_PRESETS.ship.look.set(shipPos[0], shipPos[1] + 0.07, shipPos[2]);
+        // The station looks at the box where the layout put it (box_root moves with the bench).
+        const boxRootNode = root.getObjectByName("box_root");
+        const boxAt = boxRootNode ? moved("box_root", boxRootNode.getWorldPosition(new THREE.Vector3()).toArray()) : shipPos;
+        if (SIM.isHandPackEnabled()) {
+          // Packing by hand: look down into the open box, so what is set inside it shows over the front wall.
+          CAM_PRESETS.ship.pos.set(boxAt[0] - 0.03, 1.56, boxAt[2] + 0.36);
+          CAM_PRESETS.ship.look.set(boxAt[0], boxAt[1] + 0.03, boxAt[2] - 0.01);
+        } else {
+          CAM_PRESETS.ship.pos.set(boxAt[0] - 0.04, 1.34, boxAt[2] + 0.58);
+          CAM_PRESETS.ship.look.set(boxAt[0], boxAt[1] + 0.07, boxAt[2]);
+        }
         CAM_PRESETS.phone.pos.set(phonePos[0] - 0.06, phonePos[1], phonePos[2] + 0.68);
         CAM_PRESETS.phone.look.set(phonePos[0], phonePos[1], phonePos[2]);
 
@@ -6085,7 +6094,11 @@ window.EPI_BOOT = (function () {
         if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
         // The discovery hides the drain pan (it brings its own), so the pan stays out of the static merge.
         if (act1Enabled && root.getObjectByName("drain_pan")) root.getObjectByName("drain_pan").userData.dynamic = true;
+        // The shipping box's flaps, tape, seat and rest empties and the loose packing items move, so they stay live
+        // (the merge would also prune the empties, which carry no mesh).
+        PACK_NODE_NAMES.forEach(function (n) { const node = root.getObjectByName(n); if (node) node.userData.dynamic = true; });
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
+        if (SIM.isHandPackEnabled()) setupPackBench(root);
         // The aim ray's trees build on idle time behind the loading screen, which waits for them
         expectGarageAsset("occluders");
         Promise.resolve(FP.prepareOccluders(root)).then(function () { garageAssetDone("occluders"); }, function () { garageAssetDone("occluders"); });
@@ -6793,6 +6806,7 @@ window.EPI_BOOT = (function () {
     }
     updateExplodedVisuals(explodedAnim);
     syncGarageWorld();
+    packRestPoses();
     refreshPartHighlight();
     updateCadSpecStrip();
     markGarageShadowsDirty();
@@ -6833,12 +6847,15 @@ window.EPI_BOOT = (function () {
     shipGroup.visible = boxHere;
     if (glbShipBox) glbShipBox.visible = boxHere;
     const glbBox = glbShipBox && glbGarageLoaded;
-    if (glbShipLid) glbShipLid.visible = boxHere && !sealed;
+    // prop_ship_lid holds the four flaps: a box packed by hand stays closed by them once sealed.
+    const handBox = !!packBench && SIM.isHandPackEnabled();
+    if (glbShipLid) glbShipLid.visible = boxHere && (!sealed || handBox);
     courierReceipt.visible = w.courierReceipt;
     // The packed valve is inside the closed box: it is drawn only while the lid is still closing.
     shipReplicaHolder.visible = w.boxValve && shipPackAnim;
-    sealedLidPivot.visible = sealed && glbBox;
-    shipTape.visible = sealed && (glbBox || !shipPackAnim);
+    // A box packed by hand closes with its own flaps and tape (packRestPoses); the slab lid is the Pack button's.
+    sealedLidPivot.visible = sealed && glbBox && !handBox;
+    shipTape.visible = sealed && (glbBox || !shipPackAnim) && !handBox;
     if (!shipPackAnim) {
       shipLidPivot.rotation.x = sealed ? 0.0 : -1.65;
       sealedLidPivot.rotation.x = 0.0;
@@ -7094,6 +7111,7 @@ window.EPI_BOOT = (function () {
   function setCameraMode(mode) {
     const prevMode = cameraMode;
     cameraMode = mode;
+    if ((mode === "ship") !== (prevMode === "ship") && SIM.isHandPackEnabled()) setPackBenchActive(mode === "ship");
     FP.setMode(mode === "fp");
     if (mode !== prevMode && mode !== "fp" && mode !== "workbench") stationBasePos.copy(camera.position);
     // At the dyno the player can look around (about 40 degrees left and right, 25 up and down) during a run.
@@ -7244,6 +7262,42 @@ window.EPI_BOOT = (function () {
   }
   window.addEventListener("keyup", function (e) { benchKeyEvent(e, false); });
   window.addEventListener("blur", function () { benchKeys.down.clear(); });
+
+  // The packing bench at the ship station: the same hand as the workbench, on the box.
+  function packRayFromEvent(e) { return handsOnRayFromEvent(e); }
+  renderer.domElement.addEventListener("pointerdown", function (e) {
+    if (!packBenchLive()) return;
+    if (packPointerId !== null) { if (e.button === 2) packBench.flip(); return; }
+    if (e.button === 0 && packBench.pointerDown(packRayFromEvent(e))) {
+      packPointerId = e.pointerId;
+      packLastX = e.clientX;
+      packLastY = e.clientY;
+      try { renderer.domElement.setPointerCapture(e.pointerId); } catch (_) {}
+      renderer.domElement.style.cursor = "grabbing";
+      e.stopImmediatePropagation();
+    }
+  });
+  window.addEventListener("pointermove", function (e) {
+    if (!packBench) return;
+    if (packPointerId !== null) {
+      if (e.pointerId !== packPointerId) return;
+      packBench.pointerMove(packRayFromEvent(e), e.clientX - packLastX, e.clientY - packLastY);
+      packLastX = e.clientX;
+      packLastY = e.clientY;
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (packBenchLive() && e.target === renderer.domElement) renderer.domElement.style.cursor = packBench.hover(packRayFromEvent(e)) ? "grab" : "";
+  });
+  function endPackPointer(e) {
+    if (packPointerId === null || e.pointerId !== packPointerId) return false;
+    packPointerId = null;
+    packBench.pointerUp();
+    renderer.domElement.style.cursor = "";
+    return true;
+  }
+  window.addEventListener("pointerup", function (e) { if (endPackPointer(e)) e.stopImmediatePropagation(); });
+  window.addEventListener("pointercancel", endPackPointer);
 
   renderer.domElement.addEventListener("pointerdown", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
@@ -7537,7 +7591,7 @@ window.EPI_BOOT = (function () {
   });
   gameKeys.add("path tracer", function (e) {
     if (keyOf(e) !== "p" || !e.shiftKey || consoleOpen() || !hybridPathTracer) return false;
-    hybridPathTracer.toggle();
+    syncPathTracerExposure(hybridPathTracer).toggle();
     return true;
   });
   // Which handler took each recent press, for the key test.
@@ -7817,6 +7871,275 @@ window.EPI_BOOT = (function () {
     ["btnCloseDyno", "btnCloseShip", "btnCloseBench"].forEach(function (id) { document.getElementById(id).textContent = "Back"; });
   }
 
+
+  // ===================== Packing the prototype by hand (SIM.isHandPackEnabled(): localStorage epiphany_dev_handpack) =====================
+  // At the ship station the box is packed the way the valve was assembled: the foam, the valve, the card and the
+  // label are set into their seats, the four flaps are folded shut (end flaps first) and the tape gun is run along
+  // the seam. Each finished action is a story step (SIM.act1Advance). While the station is open this bench poses the
+  // box's nodes (window.EPIPHANY_PACK_BENCH_ACTIVE tells syncGarageWorld to leave the flaps and tape alone); between
+  // actions every node rests where the state puts it (packRestPoses).
+  let packBench = null;
+  const packN = {};
+  // out: the seat's way out of its pocket, in the seat's frame (the card stands on edge: it drops in along its +Z).
+  const PACK_ITEMS = [
+    { id: "foam_insert", seat: "foam_seat", step: "foam_in", out: [0, 1, 0], hand: "can" },
+    { id: "valve", seat: "valve_seat", step: "valve_boxed", out: [0, 1, 0], hand: "can" },
+    { id: "card", seat: "card_seat", step: "card_in", out: [0, 0, -1], hand: "pinch" },
+    { id: "label", seat: "label_seat", step: "label_on", out: [0, 1, 0], hand: "pinch" },
+    { id: "tape_gun", seat: "tape_start", step: null, out: [0, 1, 0], hand: "handle" }
+  ];
+  const PACK_FLAPS = ["flap_end_a", "flap_end_b", "flap_long_a", "flap_long_b"];
+  const PACK_BOX_TOP = 0.152; // m, the box's height (epi-garage: 0.305 x 0.254 x 0.152)
+  const packCarry = new THREE.Group();
+  packCarry.name = "pack_carry";
+  scene.add(packCarry);
+  const packBounds = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+  const packViewport = { w: 1, h: 1 };
+  const packFlapBase = {};
+  let packTapeOn = false;     // the gun sits at the start of the seam, ready to run
+  let packPointerId = null, packLastX = 0, packLastY = 0;
+  const _pk = new THREE.Vector3(), _pk2 = new THREE.Vector3(), _pq = new THREE.Quaternion(), _pm = new THREE.Matrix4();
+
+  function packDone(id) { return !!(state.act1 && state.act1.done && state.act1.done[id]); }
+  function packStepReady(id) {
+    if (!state.act1 || packDone(id)) return false;
+    const story = window.EPIPHANY_ACT1_STORY;
+    return !!story && story.canDo(state.act1, id).ok && WORLD.getPrototypeStage(state) === "tested";
+  }
+  // The thing the next packing step is done with (the flaps in order, end flaps first).
+  function packCueObject() {
+    const next = SIM.ACT1_PACK_STEPS.find(function (id) { return !packDone(id); });
+    if (!next || !packStepReady(next)) return null;
+    if (next === "flaps_closed") {
+      const n = PACK_FLAPS.find(function (f) { return packBench.knobs.get(f).value < 1; });
+      return n ? packN[n] : null;
+    }
+    if (next === "box_taped") return packN.tape_gun;
+    const it = PACK_ITEMS.find(function (x) { return x.step === next; });
+    return it ? packItemObject(it) : null;
+  }
+  function packBenchLive() { return !!packBench && cameraMode === "ship" && SIM.isHandPackEnabled() && WORLD.getPrototypeStage(state) === "tested"; }
+  function packItemObject(it) { return it.id === "valve" ? shipReplicaHolder : packN[it.id]; }
+  // The valve's spot on the bench beside the box while it waits to go in (David brings it over from the dyno).
+  function packValveRest(out) { return packN.box_root.localToWorld(out.set(-0.27, 0.06, -0.04)); }
+
+  // Puts a loose item on its seat in the box (its origin is its seat point) or back on its rest spot.
+  function packPlace(obj, seatName, restName) {
+    if (seatName) {
+      packN.box_root.attach(obj);
+      obj.position.copy(packN[seatName].position);
+      obj.quaternion.copy(packN[seatName].quaternion);
+    } else if (restName && packN[restName]) {
+      // Back under the garage root, where other code looks it up by name, at the rest empty's pose.
+      const root = packN.box_root.parent;
+      root.attach(obj);
+      packN[restName].updateWorldMatrix(true, false);
+      _pm.copy(root.matrixWorld).invert().multiply(packN[restName].matrixWorld).decompose(obj.position, obj.quaternion, _pk2);
+    }
+  }
+
+  function packSetFlap(name, v) {
+    const f = packN[name];
+    const ax = f.userData.hingeAxis === "x" ? _pk.set(1, 0, 0) : _pk.set(0, 0, 1);
+    f.quaternion.copy(packFlapBase[name]).multiply(_pq.setFromAxisAngle(ax, v * (f.userData.closedDeg || 0) * Math.PI / 180));
+  }
+
+  // The gun's path along the seam: up the near end, across the top, down the far end (box frame).
+  function packTapePoint(v, out) {
+    const a = packN.tape_start.position, b = packN.tape_end.position, top = PACK_BOX_TOP + 0.004;
+    const up = top - a.y, across = b.x - a.x, total = up * 2 + across;
+    const d = v * total;
+    if (d <= up) return out.set(a.x, a.y + d, a.z);
+    if (d <= up + across) return out.set(a.x + (d - up), top, a.z);
+    return out.set(b.x, top - (d - up - across), b.z);
+  }
+  function packSetTape(v) {
+    const strip = packN.tape_strip;
+    strip.visible = v > 0.001;
+    strip.scale.x = Math.max(0.001, v);
+    const gun = packN.tape_gun;
+    if (gun.parent !== packN.box_root) packN.box_root.attach(gun);
+    packTapePoint(v, gun.position);
+    gun.quaternion.copy(packN.tape_start.quaternion);
+  }
+
+  // Every node where the state says it rests; what a hand holds is left alone.
+  function packRestPoses() {
+    if (!packBench || !SIM.isHandPackEnabled()) return;
+    const w = WORLD.getGarageWorld(state, { cameraMode: cameraMode }).packing;
+    const doneFor = { foam_in: w.foam, valve_boxed: w.valve, card_in: w.card, label_on: w.labeled };
+    PACK_ITEMS.forEach(function (it) {
+      const obj = packItemObject(it);
+      if (!obj || packBench.owns(it.id)) return;
+      if (it.id === "tape_gun") {
+        if (!packTapeOn) packPlace(obj, null, "tape_gun_rest");
+        return;
+      }
+      if (it.id === "valve") {
+        const boxed = doneFor.valve_boxed;
+        obj.visible = boxed ? !w.flapsClosed : packBenchLive();
+        if (boxed) packPlace(obj, it.seat, null);
+        else { scene.attach(obj); packValveRest(obj.position); obj.quaternion.identity(); }
+        return;
+      }
+      if (doneFor[it.step]) packPlace(obj, it.seat, null);
+      else packPlace(obj, null, it.id + "_rest");
+    });
+    const flapKnobLive = window.EPIPHANY_PACK_BENCH_ACTIVE;
+    PACK_FLAPS.forEach(function (n) {
+      const k = packBench.knobs.get(n);
+      if (w.flapsClosed) k.value = 1;
+      else if (!flapKnobLive) k.value = 0;
+      packSetFlap(n, k.value);
+    });
+    if (!packTapeOn) {
+      packN.tape_strip.visible = !!w.taped;
+      packN.tape_strip.scale.x = 1;
+    }
+    PACK_ITEMS.forEach(function (it) {
+      const h = packBench.holdables.get(it.id);
+      if (h && !packBench.owns(it.id)) {
+        const seated = it.step ? !!doneFor[it.step] : packTapeOn;
+        if (seated) packBench.markSeated(it.id); else h.state = "rest";
+      }
+    });
+  }
+
+  function packAdvance(step) {
+    // The last step closes the job: the bench lets go of the box first, so the state's resting pose takes over.
+    if (step === SIM.ACT1_PACK_STEPS[SIM.ACT1_PACK_STEPS.length - 1]) window.EPIPHANY_PACK_BENCH_ACTIVE = false;
+    const res = SIM.act1Advance(state, step);
+    if (!res.ok) return false;
+    state = res.state;
+    saveState();
+    syncPartVisuals();
+    renderShipUI();
+    updateHud();
+    return true;
+  }
+
+  function onPackEvent(type, d) {
+    const it = PACK_ITEMS.find(function (x) { return x.id === d.id; });
+    if (type === "grab") handFoley("pickup");
+    else if (type === "setdown") handFoley("setdown");
+    else if (type === "contact" || type === "align") handFoley("contact");
+    else if (type === "seat" && it) {
+      handFoley("setdown");
+      if (it.id === "tape_gun") {
+        // On the start of the seam: from here the gun is run along it.
+        packBench.markSeated("tape_gun");
+        packTapeOn = true;
+        packBench.knobs.get("tape").value = 0;
+        packSetTape(0);
+        return;
+      }
+      packBench.markSeated(it.id);
+      packPlace(packItemObject(it), it.seat, null);
+      packAdvance(it.step);
+    }
+  }
+
+  function setupPackBench(root) {
+    PACK_NODE_NAMES.forEach(function (n) { packN[n] = root.getObjectByName(n) || null; });
+    if (!VERB_LIB || PACK_NODE_NAMES.some(function (n) { return !packN[n]; })) return;
+    const box = packN.box_root;
+    box.updateWorldMatrix(true, true);
+    const bw = box.getWorldPosition(new THREE.Vector3());
+    packBounds.minX = bw.x - 0.42; packBounds.maxX = bw.x + 0.42;
+    packBounds.minZ = bw.z - 0.45; packBounds.maxZ = bw.z + 0.42;
+    packBench = VERB_LIB.createBench({
+      THREE: THREE,
+      camera: camera,
+      frame: box,
+      carryParent: packCarry,
+      carryY: bw.y + PACK_BOX_TOP + 0.09,
+      bounds: packBounds,
+      viewport: function () { packViewport.w = window.innerWidth; packViewport.h = window.innerHeight; return packViewport; },
+      groundY: function (x, z, h) { return bw.y + (h.restLift || 0); },
+      onEvent: onPackEvent
+    });
+    PACK_ITEMS.forEach(function (it) {
+      const obj = packItemObject(it);
+      const seat = packN[it.seat];
+      const outLocal = new THREE.Vector3().fromArray(it.out);
+      // Its bounds in its own frame: the grip at their middle, and how far its origin sits above what it rests on.
+      obj.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(obj).applyMatrix4(new THREE.Matrix4().copy(obj.matrixWorld).invert());
+      const size = bb.getSize(new THREE.Vector3());
+      packBench.registerHoldable({
+        id: it.id, object: obj, centroid: bb.getCenter(new THREE.Vector3()), radius: Math.max(0.02, Math.min(0.08, size.length() * 0.3)),
+        axisLocal: outLocal.clone(), fitId: it.id, hand: it.hand, restLift: -bb.min.y,
+        canGrab: function (st) { return packBenchLive() && st === "rest" && (it.step ? packStepReady(it.step) : packStepReady("box_taped") && !packTapeOn); }
+      });
+      packBench.registerFit({
+        id: it.id, seatPos: seat.position.clone(), seatQuat: seat.quaternion.clone(),
+        axis: outLocal.clone().applyQuaternion(seat.quaternion).normalize(), verb: "insert", symmetric: true,
+        approach: Math.max(0.03, PACK_BOX_TOP + 0.03 - seat.position.y), captureR: 0.035,
+        enabled: function () { return packBenchLive() && (it.step ? packStepReady(it.step) : packStepReady("box_taped")); }
+      });
+    });
+    PACK_FLAPS.forEach(function (n) {
+      const f = packN[n];
+      packFlapBase[n] = f.quaternion.clone();
+      const local = f.userData.hingeAxis === "x" ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+      const sign = (f.userData.closedDeg || 0) < 0 ? -1 : 1;
+      const fb = new THREE.Box3().setFromObject(f);
+      const tip = f.worldToLocal(fb.getCenter(new THREE.Vector3()));
+      const isEnd = n.indexOf("flap_end") === 0;
+      packBench.registerKnob({
+        id: n, object: f, radius: 0.1, turns: Math.abs(f.userData.closedDeg || 90) / 360,
+        center: function () { return f.getWorldPosition(new THREE.Vector3()); },
+        // Its hinge in the world (a flap turns about its own hinge, so this stays put as it folds).
+        axis: local.clone().multiplyScalar(sign).applyQuaternion(f.parent.getWorldQuaternion(new THREE.Quaternion()).multiply(packFlapBase[n])).normalize(),
+        grip: function () { return f.localToWorld(tip.clone()); },
+        enabled: function () {
+          if (!packBenchLive() || !packStepReady("flaps_closed")) return false;
+          if (isEnd) return packBench.knobs.get(n).value < 1;
+          return packBench.knobs.get("flap_end_a").value >= 1 && packBench.knobs.get("flap_end_b").value >= 1 && packBench.knobs.get(n).value < 1;
+        },
+        onChange: function (v) {
+          packSetFlap(n, v);
+          if (v >= 1) {
+            handFoley("clamp");
+            if (PACK_FLAPS.every(function (m) { return packBench.knobs.get(m).value >= 1; })) packAdvance("flaps_closed");
+          }
+        }
+      });
+    });
+    packBench.registerKnob({
+      id: "tape", object: packN.tape_gun, radius: 0.15, turns: 1, axis: new THREE.Vector3(0, 1, 0),
+      center: function () { return packN.tape_gun.getWorldPosition(new THREE.Vector3()); },
+      slide: {
+        from: function (out) { return packN.box_root.localToWorld(out.copy(packN.tape_start.position)); },
+        to: function (out) { return packN.box_root.localToWorld(out.copy(packN.tape_end.position)); }
+      },
+      enabled: function () { return packBenchLive() && packTapeOn; },
+      onChange: function (v) {
+        packSetTape(v);
+        if (v >= 1) {
+          packTapeOn = false;
+          if (!packAdvance("box_taped")) return;
+          packBench.knobs.get("tape").value = 0;
+          packPlace(packN.tape_gun, null, "tape_gun_rest");
+          packBench.holdables.get("tape_gun").state = "rest";
+        }
+      }
+    });
+    packRestPoses();
+  }
+
+  // The station opens and closes the bench: while it is open the bench owns the flaps and the tape.
+  function setPackBenchActive(on) {
+    window.EPIPHANY_PACK_BENCH_ACTIVE = !!on;
+    if (!packBench) return;
+    if (!on) {
+      if (packPointerId !== null) { packPointerId = null; packBench.pointerUp(); }
+      packTapeOn = false;
+      packBench.reset();
+    }
+    packRestPoses();
+  }
+
   // ===================== Sleep -> Golden Dawn Morning Transition & Lighting Shift =====================
   const GARAGE_EXPOSURE = Object.freeze({ night: 3.0, morning: 2.8 });
   function applyTimeOfDayLighting(isMorning) {
@@ -7835,8 +8158,6 @@ window.EPI_BOOT = (function () {
       fxLampConeMat.uniforms.uOpacity.value = 0.035 * hazeScale;
       fxWindowBeamMat.uniforms.uColor.value.setHex(0xffdcb4);
       fxWindowBeamMat.uniforms.uOpacity.value = 0.05 * hazeScale;
-      fxDoorBeamMat.uniforms.uColor.value.setHex(0xffd2a8);
-      fxDoorBeamMat.uniforms.uOpacity.value = 0.05 * hazeScale;
       glbWindowGlassMats.forEach(function (m) {
         m.emissive.setHex(0xffc96b);
         m.emissiveIntensity = 2.35;
@@ -7859,7 +8180,6 @@ window.EPI_BOOT = (function () {
       fxLampConeMat.uniforms.uOpacity.value = 0.042;
       fxWindowBeamMat.uniforms.uColor.value.setHex(0x465c7a);
       fxWindowBeamMat.uniforms.uOpacity.value = 0.012;
-      fxDoorBeamMat.uniforms.uOpacity.value = 0.0;
       glbWindowGlassMats.forEach(function (m) {
         m.emissive.setHex(0x060b14);
         m.emissiveIntensity = 0.06;
@@ -8635,6 +8955,15 @@ window.EPI_BOOT = (function () {
     return hybridPathTracer;
   }
 
+  // The path tracer skips the grade and tone maps at its own exposure: give the garage's the grade's current
+  // exposure each time it starts, so switching renderers shows the same scene at the same brightness.
+  function syncPathTracerExposure(pt) {
+    if (pt !== hybridPathTracer || !lookdevPipeline || !lookdevPipeline.getStatus) return pt;
+    const e = lookdevPipeline.getStatus().exposure;
+    if (typeof e === "number" && e > 0) pt.setExposure(e);
+    return pt;
+  }
+
   function getActivePathTracerScene() {
     if (factoryFloorActive) return "factory";
     if (pitchRoomActive) return "boardroom";
@@ -8645,7 +8974,7 @@ window.EPI_BOOT = (function () {
   window.__epiphanyPathTracer = {
     getActiveScene: getActivePathTracerScene,
     enable: function () {
-      const pt = getActivePathTracer();
+      const pt = syncPathTracerExposure(getActivePathTracer());
       return pt ? pt.enable() : Promise.resolve(null);
     },
     disable: function () {
@@ -8653,7 +8982,7 @@ window.EPI_BOOT = (function () {
       return pt ? pt.disable() : null;
     },
     toggle: function () {
-      const pt = getActivePathTracer();
+      const pt = syncPathTracerExposure(getActivePathTracer());
       return pt ? pt.toggle() : Promise.resolve(null);
     },
     getStatus: function () {
@@ -8683,7 +9012,7 @@ window.EPI_BOOT = (function () {
   };
 
   document.getElementById("navPathTrace").addEventListener("click", function () {
-    if (hybridPathTracer) hybridPathTracer.toggle();
+    if (hybridPathTracer) syncPathTracerExposure(hybridPathTracer).toggle();
   });
   document.getElementById("navMute").addEventListener("click", function () {
     const m = AudioMgr.toggleMute();
@@ -9436,6 +9765,7 @@ window.EPI_BOOT = (function () {
       settleLeft = Math.max(0, settleLeft - dt);
       if (cameraMode === "workbench") benchKeysUpdate(dt);
       handsOn.update(dt);
+      if (packBench && cameraMode === "ship") packBench.update(dt);
       updateHandsGhost(dt);
       // While a hand holds a part or a tool, the HUD fades out of the way (epiphany_hud.js reads this class).
       const grabbing = handsOn.isBusy();
@@ -10181,6 +10511,30 @@ window.EPI_BOOT = (function () {
       if (next) executePartInstall(next.idx, next.torqueNm || 0);
     },
     // Hands-on assembly: state, and screen pixels of world points so scripts can drive the real pointer.
+    // The packing bench at the ship station (hand-packing on), for proof scripts.
+    packBench: {
+      live: function () { return packBenchLive(); },
+      state: function () { return packBench ? Object.assign(packBench.getState(), { tapeOn: packTapeOn, active: !!window.EPIPHANY_PACK_BENCH_ACTIVE, flaps: PACK_FLAPS.map(function (n) { return +packBench.knobs.get(n).value.toFixed(3); }), tape: +packBench.knobs.get("tape").value.toFixed(3) }) : null; },
+      fitPoint: function (id, along) {
+        const f = packBench.fits.get(id);
+        packN.box_root.updateMatrixWorld(true);
+        const v = packN.box_root.localToWorld(f.axis.clone().multiplyScalar(along).add(f.seatPos));
+        return [v.x, v.y, v.z];
+      },
+      itemCenter: function (id) {
+        const h = packBench.holdables.get(id);
+        h.object.updateMatrixWorld(true);
+        const c = h.centroid.clone().applyMatrix4(h.object.matrixWorld);
+        return [c.x, c.y, c.z];
+      },
+      knobPoint: function (id) {
+        const k = packBench.knobs.get(id);
+        const p = k.grip ? k.grip() : k.center();
+        return [p.x, p.y, p.z];
+      },
+      knobDragDir: function (id) { return packBench.knobDragDir(id); },
+      approach: function (id) { return packBench.fits.get(id).approach; }
+    },
     handsOn: {
       state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible, cue: { target: benchKeyTarget(), glow: cueShells.visible ? +cueShellMat.uniforms.opacity.value.toFixed(3) : 0, outline: handsGhost.visible ? +handsGhostMat.opacity.toFixed(3) : 0, arrow: cueArrow.visible ? +cueArrowMat.opacity.toFixed(3) : 0, label: cueLabelIdx }, keys: { on: benchKeys.on, out: benchKeys.out, x: benchKeys.x, y: benchKeys.y } }) : null; },
       screenOf: function (x, y, z) {

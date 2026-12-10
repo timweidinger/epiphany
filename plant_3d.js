@@ -81,7 +81,8 @@
       emissiveScale: 1.0
     }),
     morning: Object.freeze({
-      sky: { url: "assets/ibl/ibl_plant_dawn.hdr", hdrExposure: 0.9, backgroundIntensity: 1.0, environmentIntensity: 0.75 },
+      // Poly Haven farmland_overcast: flat fields under an even overcast, the light of 9:40 on an October morning.
+      sky: { url: "assets/ibl/ibl_plant_overcast.hdr", hdrExposure: 0.9, backgroundIntensity: 1.0, environmentIntensity: 0.75 },
       hemi: { sky: 0xc9d4e0, ground: 0x6a6660, intensity: 0.6 },
       // About 9:40 AM in mid-October near Detroit: the sun is low in the southeast behind thin overcast.
       sun: { color: 0xf2efe8, intensity: 4.5, dir: [0.62, 0.42, 0.66] },
@@ -786,7 +787,9 @@
           if (disposed) return handle;
           if (variants) track(variants.scene);
           placePlayerCar(car.scene, contract);
-          placeParked(car.scene, variants ? variants.scene : null, contract);
+          // The morning road's cars (at the tool shop, the station, waiting at the light) are parked the same way.
+          const roadCars = handle.road && handle.road.parkedCars ? handle.road.parkedCars : [];
+          placeParked(car.scene, variants ? variants.scene : null, roadCars.length ? { parkedCars: (contract.parkedCars || []).concat(roadCars) } : contract);
           placeArrival(variants ? variants.scene : null, contract);
           group.updateMatrixWorld(true);
           return handle;

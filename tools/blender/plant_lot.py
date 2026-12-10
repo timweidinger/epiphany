@@ -1771,6 +1771,23 @@ def write_contract(player, cars, poles, arrival):
         sets = ["night", "morning"] if c["name"] == arrival["car"] else c["sets"]
         car_boxes.append({"name": "col_" + c["name"], "center": [c["pos"][0], H / 2, c["pos"][2]], "half": [W / 2, H / 2, L / 2],
                           "yawDeg": c["yawDeg"], "sets": sets})
+    # Close slots narrower than a person between neighbors in a row: the walker can slide into a 0.7 m slot and
+    # wedge there (PR05). Each filler spans the gap over the length both cars share, for the sets both are in.
+    fillers = []
+    for i, a in enumerate(car_boxes):
+        for b in car_boxes[i + 1:]:
+            if abs(a["center"][2] - b["center"][2]) > 1.0:
+                continue
+            l, r = (a, b) if a["center"][0] < b["center"][0] else (b, a)
+            x0, x1 = l["center"][0] + l["half"][0], r["center"][0] - r["half"][0]
+            sets = [k for k in l["sets"] if k in r["sets"]]
+            if not (0.0 < x1 - x0 < 1.2) or not sets:
+                continue
+            z0 = max(l["center"][2] - l["half"][2], r["center"][2] - r["half"][2])
+            z1 = min(l["center"][2] + l["half"][2], r["center"][2] + r["half"][2])
+            fillers.append({"name": f"col_gap_{l['name'][4:]}_{r['name'][4:]}", "center": [round((x0 + x1) / 2, 3), 0.6, round((z0 + z1) / 2, 3)],
+                            "half": [round((x1 - x0) / 2 + 0.1, 3), 0.6, round((z1 - z0) / 2, 3)], "sets": sets})
+    car_boxes += fillers
     data = {
         "glb": "assets/plant_lot.glb",
         "units": "meters_gltf_yup",
