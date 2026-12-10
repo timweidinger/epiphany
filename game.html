@@ -5037,15 +5037,17 @@ window.EPI_BOOT = (function () {
     cueIdle = idle ? cueIdle + dt : 0;
     if (cueIdle > 20 && cueIdleShown !== target) {
       cueIdleShown = target;
-      showNotice(benchCueLine(target));
+      const line = benchCueLine(target);
+      AudioMgr.playHint(line.id, line.text, {});
     }
   }
 
+  // David's bench hints (recorded; the text matches the recording word for word).
   function benchCueLine(t) {
-    if (t === "vise") return "Clamp the housing. Turn the vise handle.";
-    if (t === "wrench") return "Bolt's snug. Put the torque wrench on it.";
-    if (t === "torque") return "Pull the wrench round till it clicks.";
-    return "Next part's the one glowing on the mat.";
+    if (t === "vise") return { id: "hint_clamp_vise", text: "Clamp the housing. Turn the vise handle." };
+    if (t === "wrench") return { id: "hint_torque_wrench", text: "Bolt's snug. Put the torque wrench on it." };
+    if (t === "torque") return { id: "hint_torque_click", text: "Pull the wrench round till it clicks." };
+    return { id: "hint_next_glowing", text: "Next part's the one glowing on the mat." };
   }
 
   // A part taken out of turn: a soft knock, a word by the cursor, and the right one pulses.
@@ -5903,15 +5905,6 @@ window.EPI_BOOT = (function () {
               });
             } else if (o.material) {
               o.material = getUpgradedMat(o.material, useLm);
-            }
-            if (isContactAo && o.name !== "floor_oil_stains" && o.material && !Array.isArray(o.material)) {
-              // Contact AO only darkens. Drawn as a lit white layer it skipped the shadow maps (it receives none)
-              // and painted unshadowed floor over the bench's shadow, a bright band under the bench.
-              o.material = o.material.clone();
-              o.material.onBeforeCompile = function (shader) {
-                shader.fragmentShader = shader.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\n  gl_FragColor.rgb = vec3(0.0);");
-              };
-              o.material.customProgramCacheKey = function () { return "epiphany-contact-ao-darken"; };
             }
           }
         });
