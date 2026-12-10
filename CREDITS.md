@@ -27,6 +27,10 @@ Each asset below is recolored, posed and reduced for the game. The link is the a
 - `mindfront_male_trousers_2` by Mindfront, CC BY, pack `pants02`. http://www.makehumancommunity.org/node/1497
 - `mindfront_shoes_oxford_female` by Mindfront, CC BY, pack `shoes02`. http://www.makehumancommunity.org/node/619
 
+## First-person hands and the player's shadow body
+
+`assets/fp_hands.glb` (`tools/blender/fp_hands.py`) and `assets/player_body.glb` (`tools/blender/player_body.py`) are built from the same CC0 MakeHuman system assets as the crew: the hm08 base body, morph targets, default rig and weights, the `middleage_caucasian_male` skin, and for the player body the `male_worksuit01` coverall and `shoes03` boots.
+
 ## Older procedural crew build (`EPIPHANY_PROCEDURAL_CREW=1`)
 
 These sources are used only by the fallback procedural character build in `tools/blender/crew_workers.py`. They are not in the shipped `assets/crew_workers.glb`.

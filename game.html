@@ -3564,6 +3564,9 @@ window.EPI_BOOT = (function () {
   const fxLampCone = new THREE.Mesh(fxLampConeGeo, fxLampConeMat);
   fxLampCone.position.set(-0.37, 1.40, -2.51);
   fxLampCone.rotation.set(0.08, 0.0, 0.44);
+  // Half length (0.44 m along the beam): the cone ends, faded out, just above the bench. At full length it ran
+  // through the mat, and where the mat cut it the glow drew a hard-edged bright oval across the parts.
+  fxLampCone.scale.setScalar(0.5);
   scene.add(fxLampCone);
 
   // 2. West Garage Window Volumetric Light Shaft (Cool Midnight Moonlight -> Golden Dawn Sunbeam!)
