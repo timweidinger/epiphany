@@ -183,7 +183,9 @@ function createSpatialAudioEngine(options) {
       head.connect(flt); head = flt; list.push(flt);
     }
     head.connect(g); regShot(src, list, ((delay || 0) + d + 0.06) * 1000);
-    src.start(t0); src.stop(t0 + d + 0.015);
+    // Each shot reads the looped noise from a random point, so repeated sounds are never the same sample.
+    // The attack comes from the gain envelope, not the buffer, so no shot depends on the buffer's start.
+    src.start(t0, Number.isFinite(buf.duration) ? Math.random() * buf.duration : 0); src.stop(t0 + d + 0.015);
   }
 
   function playProfile(ac, prof, pan) {
@@ -222,8 +224,10 @@ function createSpatialAudioEngine(options) {
     const c = cfg || {}, ac = ensureCtx();
     if (!ac) return missRes();
     const level = clamp((c.speed || 1.4) / 1.4, 0.35, 1.15) * (c.crouched ? 0.6 : 1);
-    FOOTSTEP.t.forEach((v) => tone(ac, W[v[0]], v[1], v[2], v[3], v[4] * level, v[5], v[6], c.left ? -0.12 : 0.12));
-    FOOTSTEP.n.forEach((v) => noise(ac, v[0], v[1] * level, W[v[2]] || v[2], v[3] * (0.85 + 0.15 * level), v[4], v[5], v[6], v[7], v[8], c.left ? -0.12 : 0.12));
+    // No two steps match: the whole step varies by up to 2 dB in level, 3 % in thud pitch and 4 % in filter.
+    const g = level * Math.pow(10, (Math.random() * 4 - 2) / 20), p = 1 + (Math.random() * 2 - 1) * 0.03, f = 1 + (Math.random() * 2 - 1) * 0.04;
+    FOOTSTEP.t.forEach((v) => tone(ac, W[v[0]], v[1] * p, v[2] * p, v[3], v[4] * g, v[5], v[6], c.left ? -0.12 : 0.12));
+    FOOTSTEP.n.forEach((v) => noise(ac, v[0], v[1] * g, W[v[2]] || v[2], v[3] * f * (0.85 + 0.15 * level), v[4] * f, v[5], v[6], v[7], v[8], c.left ? -0.12 : 0.12));
     return { played: true, level };
   }
 
