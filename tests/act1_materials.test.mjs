@@ -50,3 +50,18 @@ test("wet stain is glossy only where liquid still stands on top, and matte where
   assert.match(shader.fragmentShader, /act1Pool = smoothstep\(0\.6, 0\.9, diffuseColor\.a\)/);
   assert.ok(shader.fragmentShader.indexOf("material.clearcoat *= act1Pool") > shader.fragmentShader.indexOf("#include <lights_physical_fragment>"), "the clear coat is gated after three sets it");
 });
+
+test("stage 2 solids are named for the story, return their textures for disposal, and stay physically plausible", () => {
+  class DataTexture { constructor() { this.repeat = { set() {} }; } }
+  class Vector2 { constructor(x, y) { Object.assign(this, { x, y }); } }
+  const T = { ...THREE, DataTexture, Vector2, RGBAFormat: 0, UnsignedByteType: 0, RepeatWrapping: 0, LinearMipmapLinearFilter: 0, LinearFilter: 0, SRGBColorSpace: "srgb" };
+  const molded = A.createNylonMaterial(T), cut = A.createNylonMaterial(T, { cut: true });
+  assert.equal(molded.material.name, "act1_nylon");
+  assert.equal(cut.material.name, "act1_nylon_cut");
+  assert.ok(cut.material.roughness > molded.material.roughness, "a sawn face scatters more than the molded skin");
+  const brass = A.createCrustedBrassMaterial(T), rust = A.createRustMaterial(T);
+  assert.equal(brass.material.name, "act1_brass_crusted");
+  assert.ok(brass.material.metalnessMap, "crust is non-metal over metal brass");
+  assert.ok(rust.material.roughness >= 0.9);
+  for (const r of [molded, cut, brass, rust]) assert.ok(r.textures.length > 0 && r.textures.every(Boolean));
+});

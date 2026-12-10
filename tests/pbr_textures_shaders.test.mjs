@@ -130,6 +130,7 @@ test("Material classifier routes all 10 surface classes accurately and exempts o
 
   // Authored garage world materials opt out entirely
   assert.equal(PBR.classifyMaterial(mkMat({ name: "gw_brass_worn", metalness: 1.0, roughness: 0.36 })).exempt, true);
+  assert.equal(PBR.classifyMaterial(mkMat({ name: "act1_nylon", color: { r: 0.008, g: 0.008, b: 0.008 } })).exempt, true);
   assert.equal(PBR.classifyMaterial(mkMat({ name: "Mat_Scanned_Crate", userData: { photoPbr: true } })).exempt, true);
   assert.equal(PBR.classifyMaterial(mkMat({ name: "Mat_Scanned_Crate", userData: { photoPbr: false } })).classId, "wood_grain");
 });
