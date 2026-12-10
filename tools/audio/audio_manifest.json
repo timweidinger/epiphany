@@ -21,8 +21,8 @@
   },
   "voices": {
     "narrator": {
-      "name": "George - Warm, Captivating Storyteller",
-      "voice_id": "JBFqnCBsd6RMkjVDRZzb",
+      "name": "Jason - Warm American Storyteller (ElevenLabs Voice Library)",
+      "voice_id": "FmtiHEcHpocK7YiZwa46",
       "phone_eq": false,
       "settings": {
         "stability": 0.48,
@@ -241,7 +241,7 @@
       "kind": "voice",
       "voice": "narrator",
       "seed": 107,
-      "text": "Pack the prototype in foam, seal the box, and drop it for overnight courier to Meridian Auto in Detroit. Then get some sleep. Tomorrow changes everything."
+      "text": "Pack the prototype in foam, seal the box, and ship it overnight to Meridian Auto in Detroit. Then get some sleep. Tomorrow changes everything."
     },
     {
       "id": "v_morning_ring",

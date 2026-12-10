@@ -6014,7 +6014,7 @@ body.workbenchActive #milestoneToastHost {
     shipPackAnim = true;
     shipPackAnimStartMs = performance.now();
     AudioMgr.playSfx("sfx_box_pack");
-    AudioMgr.playVoice("v_ship", "Inventor", "Meridian Auto Powertrain Lab, Detroit. Twenty machined parts in charcoal foam. If that 82-degree wax curve holds in their cold box, everything changes tomorrow.");
+    AudioMgr.playVoice("v_ship", "Narrator", "Pack the prototype in foam, seal the box, and ship it overnight to Meridian Auto in Detroit. Then get some sleep. Tomorrow changes everything.");
     saveState();
     syncPartVisuals();
     renderShipUI();
@@ -7096,6 +7096,12 @@ body.workbenchActive #milestoneToastHost {
         AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
       }
     }, 750);
+    setTimeout(function () {
+      const log = AudioMgr.getStats().voiceLog;
+      if (!factoryFloorActive && !depotLotActive && !pitchRoomActive && log[log.length - 1] === "v_intro_1") {
+        AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
+      }
+    }, 13200);
     saveState(true);
   }
 
@@ -7350,7 +7356,7 @@ body.workbenchActive #milestoneToastHost {
           SPATIAL_AUDIO.playDynoValve({ phase: "eureka", tempC: state.dyno.tempC });
           SPATIAL_AUDIO.updateDynoState(state.dyno);
         }
-        AudioMgr.playVoice("v_eureka", "Inventor", "Eighty-two degrees. Full eight-millimeter wax stroke, zero-point-zero bypass leak, thirteen-point-four percent cold-start efficiency gain. It works!");
+        AudioMgr.playVoice("v_eureka", "Narrator", "Eighty-two degrees. The wax strokes clean, the bypass seals shut, and cold-start fuel loss drops thirteen percent on the first run. It works. It actually works.");
         saveState();
         updateHud();
       }
