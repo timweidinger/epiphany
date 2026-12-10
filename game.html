@@ -225,133 +225,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 #hud button, #hud .interactive { pointer-events: auto; }
 
-.topBar {
-  position: fixed;
-  top: 10px;
-  left: 12px;
-  right: 12px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
+/* Garage HUD: regions, chips, buttons and tooltips come from epiphany_hud.js */
+#hud .epiR-dock { z-index: 18; }
+#cadSpecStrip .cadSpecCells, #cadSpecStrip .cadStripAxis { display: none; }
+#cadSpecStrip .cadStripHead { margin: 0; }
+#touchControls, #btnTouchInteract { display: none; }
+@media (pointer: coarse), (max-width: 899px), (max-height: 460px) {
+  #touchControls { display: grid; }
+  #btnTouchInteract { display: inline-flex; align-items: center; pointer-events: auto; min-height: 44px; padding: 0 18px; }
 }
-.hudGroup {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 5px;
-  align-items: center;
-  pointer-events: auto;
-  flex-shrink: 0;
+@media (max-width: 699px) {
+  #cadSpecStrip { display: none; }
+  body:has(#hud:not(.hidden) #touchControls:not(.hidden)) { --epi-touch-h: 92px; }
 }
-.hudPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
-  border-radius: 9px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  backdrop-filter: blur(8px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  white-space: nowrap;
-}
-.hudPill .lbl {
-  font: 600 9.5px/1 var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--ink-dim);
-}
-.hudPill .val {
-  font: 700 12px/1 var(--font-mono);
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.hudPill.amber .val { color: var(--amber-hi); }
-.hudPill.emerald .val { color: var(--emerald); }
-
-.objectiveCard {
-  position: fixed;
-  top: 138px;
-  left: 14px;
-  max-width: 420px;
-  padding: 8px 14px;
-  border-radius: 10px;
-  background: var(--panel);
-  border: 1px solid var(--line-amber);
-  backdrop-filter: blur(8px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
-  pointer-events: auto;
-  z-index: 14;
-}
-body.workbenchActive .objectiveCard,
-body.stationActive .objectiveCard {
-  display: none;
-}
-.objectiveCard .objLabel {
-  font: 700 10px/1 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--amber);
-  margin-bottom: 3px;
-}
-.objectiveCard .objText {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.quickNav {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 3px;
-  justify-content: flex-end;
-  align-items: center;
-  min-width: 0;
-}
-.navBtn {
-  padding: 4px 6px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--ink-soft);
-  font: 600 10px/1 var(--font-ui);
-  white-space: nowrap;
-  flex-shrink: 0;
-  backdrop-filter: blur(8px);
-  transition: all 0.15s ease;
-}
-@media (max-width: 1520px) {
-  .topBar { left: 10px; right: 10px; gap: 6px; }
-  .hudGroup { gap: 4px; }
-  .hudPill { padding: 4px 6.5px; gap: 4px; }
-  .hudPill .lbl { font-size: 9px; letter-spacing: 0.05em; }
-  .hudPill .val { font-size: 11px; }
-  .quickNav { gap: 2.5px; }
-  .navBtn { padding: 4px 5.5px; font-size: 9.5px; letter-spacing: -0.01em; }
-}
-@media (max-width: 1360px) {
-  .topBar { left: 8px; right: 8px; gap: 6px; }
-  .hudGroup { gap: 3px; }
-  .hudPill { padding: 4px 5px; gap: 3px; }
-  .hudPill .lbl { font-size: 8.5px; letter-spacing: 0.04em; }
-  .hudPill .val { font-size: 10.5px; }
-  .quickNav { gap: 2px; }
-  .navBtn { padding: 4px 4.5px; font-size: 9px; letter-spacing: -0.02em; }
-}
-.navBtn:hover { border-color: var(--line-amber); color: var(--ink); }
-.navBtn.active { border-color: var(--amber); color: var(--amber-hi); background: rgba(45, 34, 18, 0.85); }
-.navBtn.alert {
-  border-color: var(--amber);
-  color: #161006;
-  background: linear-gradient(180deg, #f3bc59, #d58e28);
-  animation: pulseBtn 1.2s ease-in-out infinite;
-}
-@keyframes pulseBtn {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(230, 162, 60, 0.55); }
-  50% { box-shadow: 0 0 0 8px rgba(230, 162, 60, 0); }
-}
-
 /* Crosshair & Interaction Prompt */
 #crosshair {
   position: fixed;
@@ -372,57 +258,20 @@ body.stationActive .objectiveCard {
   background: rgba(230, 162, 60, 0.72);
 }
 
-#interactPrompt {
-  position: fixed;
-  top: calc(50% + 22px);
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: rgba(12, 17, 23, 0.90);
-  border: 1px solid var(--line-amber);
-  color: var(--ink);
-  font: 600 12px/1.1 var(--font-mono);
-  letter-spacing: 0.04em;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
-  white-space: nowrap;
-}
-#interactPrompt kbd {
-  display: inline-block;
-  padding: 2px 6px;
-  margin-right: 6px;
-  border-radius: 5px;
-  background: rgba(230, 162, 60, 0.22);
-  border: 1px solid var(--line-amber);
-  color: var(--amber-hi);
-}
-
 /* Subtitle Bar */
 #subtitleBar {
-  position: fixed;
-  bottom: 44px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: min(680px, calc(100vw - 32px));
-  padding: 10px 18px;
-  border-radius: 12px;
-  background: rgba(9, 13, 18, 0.90);
+  width: min(640px, 100%);
+  max-height: 30vh;
+  overflow: hidden;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(9, 13, 18, 0.88);
   border: 1px solid var(--line);
   text-align: center;
-  font-size: 14px;
+  font-size: 13.5px;
+  line-height: 1.4;
   color: #f4efe4;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-  z-index: 25;
-}
-body.workbenchActive #subtitleBar {
-  bottom: 112px;
-  left: calc(50% - 170px);
-  max-width: min(620px, calc(100vw - 390px));
-}
-body.workbenchActive #milestoneToastHost {
-  top: 138px;
-  left: calc(50% - 170px);
-  width: min(460px, calc(100vw - 400px));
 }
 #subtitleBar .subSpeaker {
   display: block;
@@ -613,12 +462,9 @@ body.workbenchActive #milestoneToastHost {
 
 /* Exploded 3D CAD Engineering Spec Strip */
 #cadSpecStrip {
-  position: fixed;
-  left: 14px;
-  bottom: 14px;
-  width: min(740px, calc(100vw - 380px));
-  padding: 10px 13px;
-  border-radius: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 10px;
   background: rgba(10, 15, 22, 0.92);
   border: 1px solid var(--line-amber);
   backdrop-filter: blur(10px);
@@ -709,147 +555,6 @@ body.workbenchActive #milestoneToastHost {
 .cadCell.amber strong { color: var(--amber-hi); }
 .cadCell.emerald strong { color: var(--emerald); }
 
-/* Act 1 -> Act 2 -> Act 3+ Guided Campaign Journey Progress Ribbon */
-#journeyRibbon {
-  position: fixed;
-  top: 52px;
-  left: 14px;
-  max-width: min(940px, calc(100vw - 402px));
-  padding: 7px 10px;
-  border-radius: 12px;
-  background: rgba(11, 16, 23, 0.88);
-  border: 1px solid rgba(230, 162, 60, 0.32);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-  pointer-events: auto;
-  z-index: 15;
-}
-#journeyRibbon.collapsed {
-  padding: 5px 9px;
-}
-.journeyTopRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: nowrap;
-}
-.journeyTag {
-  font: 700 9.5px/1 var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--amber-hi);
-  padding: 4px 7px;
-  border-radius: 6px;
-  background: rgba(45, 33, 16, 0.82);
-  border: 1px solid rgba(230, 162, 60, 0.36);
-  white-space: nowrap;
-}
-.journeySteps {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.journeySteps::-webkit-scrollbar { display: none; }
-.journeyArrow {
-  color: var(--ink-dim);
-  font: 700 10px/1 var(--font-mono);
-  flex-shrink: 0;
-}
-.journeyStep {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: rgba(16, 22, 31, 0.86);
-  color: var(--ink-dim);
-  font: 600 10.5px/1.1 var(--font-ui);
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
-}
-.journeyStep:hover { border-color: var(--line-amber); color: var(--ink); }
-.journeyStep.done {
-  border-color: var(--line-emerald);
-  background: rgba(14, 38, 29, 0.84);
-  color: #a8f5d4;
-}
-.journeyStep.active {
-  border-color: var(--amber);
-  background: rgba(49, 36, 16, 0.90);
-  color: #fff2d4;
-}
-.journeyStep.selected {
-  box-shadow: 0 0 0 1px rgba(247, 199, 116, 0.55);
-}
-.jDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ink-dim);
-  flex-shrink: 0;
-}
-.journeyStep.done .jDot { background: var(--emerald); box-shadow: 0 0 6px var(--emerald); }
-.journeyStep.active .jDot { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
-.journeyToggleBtn {
-  margin-left: auto;
-  padding: 4px 7px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: rgba(16, 22, 31, 0.88);
-  color: var(--ink-soft);
-  font: 700 10px/1 var(--font-mono);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.journeyToggleBtn:hover { border-color: var(--line-amber); color: var(--ink); }
-.journeyDetailBar {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid rgba(186, 204, 224, 0.12);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 11px;
-  color: var(--ink-soft);
-}
-.journeyDetailText {
-  min-width: 0;
-  line-height: 1.3;
-}
-.journeyDetailText b {
-  color: var(--amber-hi);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  margin-right: 5px;
-}
-.journeyGoBtn {
-  padding: 4px 9px;
-  border-radius: 7px;
-  border: 1px solid var(--line-amber);
-  background: rgba(48, 35, 16, 0.86);
-  color: var(--amber-hi);
-  font: 700 10px/1 var(--font-mono);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.journeyGoBtn:hover { background: rgba(68, 49, 20, 0.94); }
-.journeyCollapsedSummary {
-  display: none;
-  align-items: center;
-  gap: 8px;
-  font: 600 11px/1.1 var(--font-mono);
-  color: var(--ink);
-  white-space: nowrap;
-}
-#journeyRibbon.collapsed .journeySteps,
-#journeyRibbon.collapsed .journeyDetailBar { display: none; }
-#journeyRibbon.collapsed .journeyCollapsedSummary { display: inline-flex; }
 #btnExplode.active {
   border-color: var(--amber);
   background: linear-gradient(180deg, rgba(230, 162, 60, 0.30), rgba(168, 108, 24, 0.28));
@@ -1074,17 +779,6 @@ body.workbenchActive #milestoneToastHost {
 #sleepCurtain p { margin: 0; color: var(--ink-soft); font-size: 14px; }
 
 /* Mobile / Touch Controls */
-#touchControls {
-  position: fixed;
-  left: 12px;
-  right: 12px;
-  bottom: 12px;
-  display: none;
-  justify-content: space-between;
-  align-items: flex-end;
-  pointer-events: none;
-  z-index: 16;
-}
 .dpad {
   display: grid;
   grid-template-columns: repeat(3, 42px);
@@ -1103,20 +797,6 @@ body.workbenchActive #milestoneToastHost {
   justify-content: center;
 }
 .touchBtn:active { background: rgba(230, 162, 60, 0.3); }
-
-/* Controls hint */
-#controlsHint {
-  position: fixed;
-  left: 14px;
-  bottom: 12px;
-  padding: 6px 11px;
-  border-radius: 9px;
-  background: rgba(11, 15, 21, 0.76);
-  border: 1px solid var(--line);
-  font: 500 11px/1.2 var(--font-mono);
-  color: var(--ink-dim);
-  z-index: 14;
-}
 
 /* Title Resume Saved Run Card */
 #resumeRunBanner {
@@ -1194,6 +874,8 @@ body.workbenchActive #milestoneToastHost {
 }
 
 /* Save & Career Milestones Drawer */
+#saveCareerScrim { display: none; position: fixed; inset: 0; z-index: 91; background: rgba(6, 9, 13, 0.62); }
+#saveCareerScrim:has(+ #saveCareerDrawer:not(.hidden)) { display: block; }
 #saveCareerDrawer {
   position: fixed;
   top: 14px;
@@ -1462,96 +1144,6 @@ body.workbenchActive #milestoneToastHost {
 }
 .scMsRow.done .scMsSub { color: var(--ink-soft); }
 
-/* Non-Blocking Top-Center Milestone Celebration Toast */
-#milestoneToastHost {
-  position: fixed;
-  top: 104px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 88;
-  width: min(510px, calc(100vw - 32px));
-  pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.msToast {
-  width: 100%;
-  padding: 12px 15px;
-  border-radius: 12px;
-  background: linear-gradient(180deg, rgba(16, 23, 33, 0.95), rgba(10, 15, 22, 0.96));
-  border: 1px solid var(--line-amber);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58), 0 0 28px rgba(230, 162, 60, 0.18);
-  backdrop-filter: blur(12px);
-  pointer-events: auto;
-  animation: msToastIn 0.24s ease-out;
-}
-.msToast.ipo {
-  border-color: rgba(247, 199, 116, 0.85);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65), 0 0 36px rgba(56, 201, 138, 0.24);
-}
-@keyframes msToastIn {
-  from { opacity: 0; transform: translateY(-10px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-.msToastHead {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-.msToastEyebrow {
-  font: 700 10px/1 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--amber-hi);
-}
-.msToastClose {
-  border: 1px solid var(--line);
-  background: rgba(16, 22, 30, 0.85);
-  color: var(--ink-soft);
-  border-radius: 6px;
-  padding: 2px 7px;
-  font: 700 11px/1 var(--font-mono);
-}
-.msToastClose:hover { border-color: var(--line-amber); color: var(--ink); }
-.msToastTitle {
-  font: 800 15px/1.2 var(--font-ui);
-  color: #fff8ea;
-}
-.msToastSub {
-  margin-top: 3px;
-  font: 400 12px/1.4 var(--font-ui);
-  color: var(--ink-soft);
-}
-.msToastBadge {
-  margin-top: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 11px;
-  border-radius: 8px;
-  background: linear-gradient(90deg, rgba(230, 162, 60, 0.24), rgba(56, 201, 138, 0.22));
-  border: 1px solid var(--line-emerald);
-  font: 700 12px/1.1 var(--font-mono);
-  color: #b7fae0;
-}
-.navBtn.savePill {
-  border-color: var(--line-amber);
-  color: var(--amber-hi);
-}
-.navBtn.ptPill {
-  border-color: rgba(114, 212, 168, 0.42);
-  color: #b7fae0;
-}
-.navBtn.ptPill.active {
-  background: rgba(56, 201, 138, 0.22);
-  border-color: var(--line-emerald);
-  color: #e6fff4;
-  box-shadow: 0 0 12px rgba(56, 201, 138, 0.25);
-}
-
 /* Responsive Phone Landscape (844x390) & Compact Screens */
 @media (max-width: 920px), (max-height: 460px) {
   #titleScreen { padding: 14px 18px; }
@@ -1560,25 +1152,7 @@ body.workbenchActive #milestoneToastHost {
   .titleMetaGrid { gap: 6px; }
   .metaCard { padding: 6px 8px; }
   .metaCard span { display: none; }
-  .topBar { top: 6px; left: 8px; right: 8px; gap: 6px; align-items: center; }
-  .hudGroup { flex-wrap: nowrap; gap: 5px; min-width: 0; }
-  .hudPill { padding: 4px 7px; gap: 4px; flex-shrink: 0; }
-  .hudPill .val { font-size: 10.5px; }
-  .objectiveCard { display: none; }
-  .navBtn { padding: 4px 7px; font-size: 10px; flex-shrink: 0; }
-  .quickNav {
-    flex-wrap: nowrap;
-    max-width: 58%;
-    overflow-x: auto;
-    justify-content: flex-start;
-    scrollbar-width: none;
-  }
-  .quickNav::-webkit-scrollbar { display: none; }
   #benchPanel, .stationPanel {
-    top: 40px;
-    right: 8px;
-    bottom: 8px;
-    width: min(278px, calc(100vw - 16px));
     padding: 8px;
     gap: 6px;
   }
@@ -1590,47 +1164,9 @@ body.workbenchActive #milestoneToastHost {
   .specRow { margin-top: 4px; padding-top: 4px; }
   .specRow strong { font-size: 11px; }
   .partChecklist { max-height: 82px; }
-  #journeyRibbon {
-    top: 40px;
-    left: 8px;
-    max-width: calc(100vw - 298px);
-    padding: 4px 7px;
-  }
-  .journeyTag { display: none; }
-  .journeyStep { padding: 3px 6px; font-size: 9.5px; }
-  .journeyDetailBar { display: none; }
-  #journeyRibbon.showMobileDetail .journeyDetailBar { display: flex; font-size: 10px; }
-  #cadSpecStrip {
-    left: 8px;
-    bottom: 8px;
-    width: calc(100vw - 298px);
-    padding: 7px 9px;
-  }
-  #milestoneToastHost,
-  body.workbenchActive #milestoneToastHost {
-    top: 76px;
-    left: 8px;
-    transform: none;
-    width: min(360px, calc(100vw - 300px));
-  }
-  body.workbenchActive #subtitleBar {
-    bottom: 126px;
-    left: 8px;
-    transform: none;
-    max-width: calc(100vw - 300px);
-    font-size: 11px;
-    padding: 6px 10px;
-  }
-  .cadStripHead { margin-bottom: 5px; gap: 5px; }
   .cadStripName { font-size: 11px; }
-  .cadStripAxis { display: none; }
-  .cadSpecCells { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-  .cadCell { padding: 4px 6px; }
-  .cadCell strong { font-size: 10px; }
   .grid2, .grid3 { grid-template-columns: 1fr; }
   .consoleShell { height: calc(100vh - 16px); }
-  #controlsHint { display: none; }
-  #touchControls { display: flex; }
 }
 </style>
 </head>
@@ -1676,48 +1212,39 @@ body.workbenchActive #milestoneToastHost {
 </div>
 
 <!-- In-Game HUD -->
-<div id="hud" class="hidden">
-  <div class="topBar">
-    <div class="hudGroup">
-      <div class="hudPill amber"><span class="lbl">Day</span><span class="val" id="hudDay">1 | Night</span></div>
-      <div class="hudPill emerald"><span class="lbl">Cash</span><span class="val" id="hudCash">$2,400</span></div>
-      <div class="hudPill"><span class="lbl">Stage</span><span class="val" id="hudStage">1: Garage</span></div>
+<div id="hud" class="hidden epiHud">
+  <div class="epiR-top epiFade">
+    <div class="epiStatus">
+      <div class="epiChip amber" id="hudDayChip" data-ic="moon" tabindex="0"><span class="val" id="hudDay">Day 1</span></div>
+      <div class="epiChip emerald" id="hudCashChip" data-ic="cash" tabindex="0"><span class="val" id="hudCash">$2,400</span></div>
+      <div class="epiChip" id="hudStageChip" data-ic="factory" tabindex="0"><span class="val" id="hudStage">Stage 1</span></div>
     </div>
-    <div class="quickNav">
-      <button class="navBtn" id="navWalk" type="button">Garage FP</button>
-      <button class="navBtn" id="navBench" type="button">Workbench</button>
-      <button class="navBtn" id="navDyno" type="button">Thermal Dyno</button>
-      <button class="navBtn" id="navShip" type="button">Shipping Box</button>
-      <button class="navBtn" id="navPhone" type="button">Wall Phone</button>
-      <button class="navBtn" id="navSleep" type="button">Sleep</button>
-      <button class="navBtn" id="navConsole" type="button">Factory [Tab]</button>
-      <button class="navBtn" id="navAct2" type="button">Act 2: Crew &amp; Funding</button>
-      <button class="navBtn" id="navFactoryFloor" type="button">Act 3+ Factory Floor</button>
-      <button class="navBtn savePill" id="navSave" type="button" title="Save, Resume &amp; Career Milestones [F5]">Save [F5]</button>
-      <button class="navBtn ptPill" id="navPathTrace" type="button" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>
-      <button class="navBtn" id="navMute" type="button" title="Toggle Audio">SFX On</button>
-    </div>
-  </div>
-
-  <div class="objectiveCard">
-    <div class="objLabel" id="objLabel">Current Step</div>
-    <div class="objText" id="objText">Walk to the oak workbench to assemble ThermoLock-82.</div>
-  </div>
-
-  <!-- Guided Rags-to-Riches 4-Step Campaign Progress Ribbon -->
-  <div id="journeyRibbon" aria-label="Campaign Progress">
-    <div class="journeyTopRow">
-      <span class="journeyTag">Campaign Arc</span>
-      <div class="journeySteps" id="journeySteps"></div>
-      <div class="journeyCollapsedSummary" id="journeyCollapsedSummary"></div>
-      <button class="journeyToggleBtn" id="btnToggleJourney" type="button" title="Collapse or expand campaign roadmap">Hide</button>
-    </div>
-    <div class="journeyDetailBar" id="journeyDetailBar">
-      <div class="journeyDetailText" id="journeyDetailText"></div>
-      <button class="journeyGoBtn hidden" id="btnJourneyGo" type="button">Go</button>
+    <div class="epiNav quickNav">
+      <button class="epiBtn navBtn" id="navWalk" type="button" data-ic="walk" data-tip-title="Walk the garage" data-tip-keys="W A S D=Move|Drag=Look|E=Use what you face">Walk the garage</button>
+      <button class="epiBtn navBtn" id="navBench" type="button" data-ic="wrench" data-tip-title="Workbench" data-tip-body="Assemble the 20-part ThermoLock-82." data-tip-keys="X=Exploded view|Esc=Step back">Workbench</button>
+      <button class="epiBtn navBtn" id="navDyno" type="button" data-ic="gauge" data-tip-title="Thermal dyno" data-tip-body="Prove the valve on the 85C coolant loop.">Thermal dyno</button>
+      <button class="epiBtn navBtn" id="navShip" type="button" data-ic="box" data-tip-title="Shipping box" data-tip-body="Pack the prototype for Detroit.">Shipping box</button>
+      <button class="epiBtn navBtn" id="navPhone" type="button" data-ic="phone" data-tip-title="Wall phone" data-tip-body="Pulses when a customer calls.">Wall phone</button>
+      <button class="epiBtn navBtn" id="navSleep" type="button" data-ic="bed" data-tip-title="Sleep" data-tip-body="End the day at the house door.">Sleep</button>
+      <span class="epiSep"></span>
+      <button class="epiBtn navBtn" id="navConsole" type="button" data-ic="console" data-tip-title="Factory console" data-tip-body="Orders, kits, loans, hiring and stages." data-tip-keys="Tab=Open or close">Factory console</button>
+      <button class="epiBtn navBtn" id="navAct2" type="button" data-ic="crew" data-tip-title="Crew and funding" data-tip-badge="Act 2" data-tip-body="Hire day labor at the depot lot and pitch investors.">Crew and funding</button>
+      <button class="epiBtn navBtn" id="navFactoryFloor" type="button" data-ic="factory" data-tip-title="Factory floor" data-tip-badge="Act 3" data-tip-body="Walk and build your production line.">Factory floor</button>
+      <span class="epiSep"></span>
+      <button class="epiBtn navBtn savePill" id="navSave" type="button" data-ic="save" data-tip-title="Save and milestones" data-tip-keys="F5=Open or close">Save and milestones</button>
+      <button class="epiBtn navBtn ptPill" id="navPathTrace" type="button" data-ic="ray" data-tip-title="Path tracing" data-tip-live data-tip-body="Progressive GPU path tracing for photo-real stills." data-tip-keys="P=Toggle">[P] Path Trace</button>
+      <button class="epiBtn navBtn" id="navMute" type="button" data-ic="sound" data-tip-title="Sound" data-tip-live>SFX On</button>
+      <button class="epiBtn navBtn" id="navHelp" type="button" data-ic="keys" data-tip-title="Controls" data-tip-keys="W A S D=Move|Drag=Look|E=Use what you face|X=Exploded view|Tab=Factory console|P=Path tracing|F5=Save and milestones|Esc=Step back">Controls</button>
     </div>
   </div>
 
+  <div class="epiR-left epiFade">
+    <button class="epiObj objectiveCard" id="objCard" type="button" data-ic="target" data-epi-wake><span class="epiObjText" id="objText">Assemble the valve</span><span class="epiObjCount" id="objCount"></span><span class="epiObjBar"><i id="objBarFill"></i></span></button>
+    <!-- Campaign arc: one dot per step, names and gates in the tooltips -->
+    <div id="journeyRibbon" class="epiArc" aria-label="Campaign Progress" data-epi-wake><span class="epiArcTag" id="journeyTag">Act 1</span><span id="journeySteps" style="display:contents;"></span></div>
+  </div>
+
+  <div class="epiR-bl">
   <!-- Exploded 3D CAD Engineering Spec Strip (Workbench HUD) -->
   <div id="cadSpecStrip" class="hidden" aria-label="ThermoLock-82 Engineering Telemetry">
     <div class="cadStripHead">
@@ -1735,9 +1262,25 @@ body.workbenchActive #milestoneToastHost {
     </div>
   </div>
 
-  <div id="crosshair"></div>
-  <div id="interactPrompt" class="hidden"><kbd>E</kbd><span id="interactText">Workbench</span></div>
+    <div class="dpad" id="touchControls">
+      <div></div><button class="touchBtn" data-move="fwd" type="button">W</button><div></div>
+      <button class="touchBtn" data-move="left" type="button">A</button>
+      <button class="touchBtn" data-move="back" type="button">S</button>
+      <button class="touchBtn" data-move="right" type="button">D</button>
+    </div>
+  </div>
+  <div class="epiR-br"><button id="btnTouchInteract" class="btnPrimary" type="button">Interact</button></div>
 
+  <div id="crosshair"></div>
+  <div class="epiR-bottom">
+    <div id="subtitleBar" class="hidden">
+      <span class="subSpeaker" id="subSpeaker"></span>
+      <span id="subText"></span>
+    </div>
+    <div id="interactPrompt" class="epiPrompt hidden"><kbd>E</kbd><span id="interactText">Workbench</span></div>
+  </div>
+
+  <div class="epiR-dock">
   <!-- Workbench 20-Part Assembly Panel -->
   <div id="benchPanel" class="hidden">
     <div class="panelHead">
@@ -1851,23 +1394,7 @@ body.workbenchActive #milestoneToastHost {
     </div>
   </div>
 
-  <!-- Controls Hint & Mobile Touch Pad -->
-  <div id="controlsHint">WASD Move | Drag or Click Canvas to Look | E Interact | Tab Factory Console</div>
-  <div id="touchControls">
-    <div class="dpad">
-      <div></div><button class="touchBtn" data-move="fwd" type="button">W</button><div></div>
-      <button class="touchBtn" data-move="left" type="button">A</button>
-      <button class="touchBtn" data-move="back" type="button">S</button>
-      <button class="touchBtn" data-move="right" type="button">D</button>
-    </div>
-    <button id="btnTouchInteract" class="btnPrimary" type="button" style="pointer-events:auto;min-height:42px;padding:0 16px;">Interact</button>
   </div>
-</div>
-
-<!-- Subtitle Bar -->
-<div id="subtitleBar" class="hidden">
-  <span class="subSpeaker" id="subSpeaker"></span>
-  <span id="subText"></span>
 </div>
 
 <!-- Sleep Transition Curtain -->
@@ -1904,6 +1431,7 @@ body.workbenchActive #milestoneToastHost {
 <div id="milestoneToastHost" aria-live="polite"></div>
 
 <!-- Sleek Dark-Slate / Amber Save & Career Milestones Drawer -->
+<div id="saveCareerScrim"></div>
 <div id="saveCareerDrawer" class="hidden" role="dialog" aria-label="Campaign Save and Career Milestones">
   <div class="scHead">
     <div class="scTitleWrap">
@@ -1976,12 +1504,14 @@ body.workbenchActive #milestoneToastHost {
 <script src="depot_lot_3d.js"></script>
 <script src="pitch_room_3d.js"></script>
 <script src="audio_spatial.js"></script>
+<script src="epiphany_hud.js"></script>
 
 <script>
 (function () {
   "use strict";
 
   const SIM = window.EPIPHANY_SIM;
+  const HUD = window.EPI_HUD;
   const SAVE = window.EPIPHANY_SAVE || null;
   const STORY = window.EPIPHANY_STORY_BEATS || null;
   const SPATIAL_AUDIO = window.EPIPHANY_AUDIO_SPATIAL || null;
@@ -2274,7 +1804,6 @@ body.workbenchActive #milestoneToastHost {
   let resetConfirmTimer = null;
   let milestoneToastQueue = [];
   let activeMilestoneToast = null;
-  let milestoneToastTimer = null;
   let lastMilestoneTick = 0;
 
   function getActiveSceneName() {
@@ -2378,50 +1907,25 @@ body.workbenchActive #milestoneToastHost {
   renderTitleResumeBanner();
 
   function showMilestoneToast(item) {
-    const host = document.getElementById("milestoneToastHost");
-    if (!host || !item) return;
+    if (!item) return;
     activeMilestoneToast = item;
-    if (milestoneToastTimer) {
-      clearTimeout(milestoneToastTimer);
-      milestoneToastTimer = null;
-    }
-    const badgeHtml = item.valuationBadge
-      ? '<div class="msToastBadge">' + item.valuationBadge + "</div>"
-      : "";
-    host.innerHTML =
-      '<div class="msToast' + (item.isIpoMilestone ? " ipo" : "") + '" data-milestone-id="' + item.id + '">' +
-        '<div class="msToastHead">' +
-          '<span class="msToastEyebrow">Milestone ' + item.index + '/8 | ' + item.act + '</span>' +
-          '<button type="button" class="msToastClose" id="btnDismissMilestoneToast" aria-label="Dismiss milestone">x</button>' +
-        "</div>" +
-        '<div class="msToastTitle">' + item.title + "</div>" +
-        '<div class="msToastSub">' + item.subtitle + "</div>" +
-        badgeHtml +
-      "</div>";
-    const closeBtn = document.getElementById("btnDismissMilestoneToast");
-    if (closeBtn) {
-      closeBtn.addEventListener("click", function () {
-        dismissMilestoneToast();
-      });
-    }
-    milestoneToastTimer = setTimeout(function () {
-      dismissMilestoneToast();
-    }, item.isIpoMilestone ? 7600 : 5400);
+    HUD.toast({
+      id: "milestone",
+      icon: "star",
+      title: item.title,
+      text: "Milestone " + item.index + " of 8",
+      badge: "Milestone " + item.index + "/8 | " + item.act,
+      detail: [item.subtitle].concat(item.valuationBadge ? [item.valuationBadge] : []),
+      closeId: "btnDismissMilestoneToast",
+      ttl: item.isIpoMilestone ? 7600 : 5400,
+      onDismiss: function () { dismissMilestoneToast(); }
+    });
   }
 
   function dismissMilestoneToast() {
-    const host = document.getElementById("milestoneToastHost");
-    if (milestoneToastTimer) {
-      clearTimeout(milestoneToastTimer);
-      milestoneToastTimer = null;
-    }
     activeMilestoneToast = null;
-    if (milestoneToastQueue.length > 0) {
-      const next = milestoneToastQueue.shift();
-      showMilestoneToast(next);
-      return;
-    }
-    if (host) host.innerHTML = "";
+    HUD.dismissToast("milestone");
+    if (milestoneToastQueue.length > 0) showMilestoneToast(milestoneToastQueue.shift());
   }
 
   function enqueueMilestoneToasts(list) {
@@ -5416,8 +4920,6 @@ body.workbenchActive #milestoneToastHost {
     document.getElementById("interactPrompt").classList.add("hidden");
     const touchEl = document.getElementById("touchControls");
     if (touchEl) touchEl.classList.toggle("hidden", mode !== "fp");
-    const ctrlHint = document.getElementById("controlsHint");
-    if (ctrlHint) ctrlHint.classList.toggle("hidden", mode === "workbench");
     if (mode !== "workbench") {
       hoveredPartIdx = null;
       refreshPartHighlight();
@@ -6349,9 +5851,6 @@ body.workbenchActive #milestoneToastHost {
   }
 
   // ===================== Guided 4-Step Campaign Journey Progress Ribbon =====================
-  let journeyCollapsed = false;
-  let selectedJourneyStep = null;
-
   function triggerJourneyAction(action) {
     if (action === "workbench" || action === "dyno" || action === "ship" || action === "phone") {
       setCameraMode(action);
@@ -6370,104 +5869,69 @@ body.workbenchActive #milestoneToastHost {
 
   function renderJourneyRibbon() {
     const ribbon = document.getElementById("journeyRibbon");
-    if (!ribbon) return;
+    const stepsHost = document.getElementById("journeySteps");
+    if (!ribbon || !stepsHost) return;
     const oemState = (factoryFloor && factoryFloor.getOemState) ? factoryFloor.getOemState() : (state.oemSupply || null);
     const prog = SIM.getCampaignJourneyProgress(state, { oemState: oemState });
-    const isCompact = window.innerWidth <= 920 || window.innerHeight <= 460;
+    const sig = prog.steps.map(function (st) { return st.status + st.progressText; }).join("|");
+    if (ribbon.dataset.sig === sig) return;
+    ribbon.dataset.sig = sig;
+    document.getElementById("journeyTag").textContent = prog.currentStep.actTag.split(" ").slice(0, 2).join(" ");
 
-    ribbon.classList.toggle("collapsed", journeyCollapsed);
-    const toggleBtn = document.getElementById("btnToggleJourney");
-    if (toggleBtn) toggleBtn.textContent = journeyCollapsed ? "Arc" : "Hide";
+    stepsHost.innerHTML = prog.steps.map(function (st, i) {
+      const gate = st.status === "done" ? "Unlocked" : st.status === "active" ? "Next gate" : "Locked";
+      return '<button class="epiDot ' + st.status + '" type="button" data-jstep="' + i + '" aria-label="' + HUD.esc(st.label) + '"' +
+        ' data-tip-title="' + HUD.esc(st.label) + '" data-tip-badge="' + gate + '" data-tip-icon="' + (st.status === "done" ? "shield" : "target") + '"' +
+        ' data-tip-body="' + HUD.esc(st.unlockCriteria) + '" data-tip-rows="' + HUD.esc(st.actTag + "=" + st.progressText) + '"' +
+        (st.status === "locked" ? "" : ' data-tip-keys="Click=Go there"') + "></button>";
+    }).join("");
 
-    const stepsHost = document.getElementById("journeySteps");
-    const activeIdx = selectedJourneyStep !== null ? selectedJourneyStep : prog.activeIndex;
-    const detailStep = prog.steps[Math.max(0, Math.min(prog.steps.length - 1, activeIdx))];
-
-    if (stepsHost) {
-      stepsHost.innerHTML = prog.steps.map(function (st, i) {
-        const isSel = selectedJourneyStep === i;
-        const lbl = isCompact ? st.shortLabel : st.label;
-        const arrow = i < prog.steps.length - 1 ? '<span class="journeyArrow">-&gt;</span>' : "";
-        return '<button class="journeyStep ' + st.status + (isSel ? " selected" : "") + '" type="button" data-jstep="' + i + '" title="' + st.actTag + ' | ' + st.progressText + '">' +
-          '<span class="jDot"></span><span>' + lbl + '</span>' +
-        '</button>' + arrow;
-      }).join("");
-
-      stepsHost.querySelectorAll(".journeyStep[data-jstep]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          const idx = parseInt(btn.getAttribute("data-jstep"), 10);
-          if (selectedJourneyStep === idx) {
-            selectedJourneyStep = null;
-            ribbon.classList.remove("showMobileDetail");
-          } else {
-            selectedJourneyStep = idx;
-            if (isCompact) ribbon.classList.add("showMobileDetail");
-          }
-          AudioMgr.playSfx("sfx_caliper_tick");
-          renderJourneyRibbon();
-        });
-      });
-    }
-
-    const collapsedEl = document.getElementById("journeyCollapsedSummary");
-    if (collapsedEl) {
-      collapsedEl.innerHTML = '<span class="jDot" style="background:var(--amber);box-shadow:0 0 6px var(--amber);"></span><span>' +
-        prog.currentStep.actTag + ' (' + prog.completedCount + '/' + prog.totalSteps + ') | ' + prog.currentStep.shortLabel + '</span>';
-    }
-
-    const detailText = document.getElementById("journeyDetailText");
-    const goBtn = document.getElementById("btnJourneyGo");
-    if (detailText && detailStep) {
-      const statusLabel = detailStep.status === "done" ? "UNLOCKED" : detailStep.status === "active" ? "NEXT GATE" : "LOCKED";
-      detailText.innerHTML = '<b>' + statusLabel + ' | ' + detailStep.progressText + '</b> ' + detailStep.unlockCriteria;
-    }
-    if (goBtn && detailStep) {
-      const canJump = detailStep.status !== "locked";
-      goBtn.classList.toggle("hidden", !canJump);
-      goBtn.textContent = detailStep.step === 1
-        ? (detailStep.action === "dyno" ? "Open Dyno" : detailStep.action === "ship" ? "Open Ship" : detailStep.action === "phone" ? "Answer Phone" : "Workbench")
-        : detailStep.step === 2
-          ? "Home Depot Lot"
-          : detailStep.step === 3
-            ? "Detroit Pitch"
-            : "Factory Floor";
-      goBtn.onclick = function () {
+    stepsHost.querySelectorAll(".epiDot[data-jstep]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const st = prog.steps[parseInt(btn.getAttribute("data-jstep"), 10)];
+        if (!st || st.status === "locked") return;
         AudioMgr.playSfx("sfx_caliper_tick");
-        triggerJourneyAction(detailStep.action);
-      };
-    }
+        triggerJourneyAction(st.action);
+      });
+    });
   }
-
-  document.getElementById("btnToggleJourney").addEventListener("click", function () {
-    journeyCollapsed = !journeyCollapsed;
-    AudioMgr.playSfx("sfx_caliper_tick");
-    renderJourneyRibbon();
-  });
 
   // ===================== HUD & Top Navigation =====================
   function updateHud() {
-    document.getElementById("hudDay").textContent = state.day + " | " + (state.timeOfDay === "night" ? "Night" : "Morning");
+    const isNight = state.timeOfDay === "night";
+    const stageName = state.stage === 1 ? "Garage" : state.stage === 2 ? "Machine Shop" : "Tier-1 Plant";
+    const dayChip = document.getElementById("hudDayChip");
+    document.getElementById("hudDay").textContent = "Day " + state.day;
+    dayChip.setAttribute("data-ic", isNight ? "moon" : "sun");
+    dayChip.setAttribute("data-tip-title", "Day " + state.day + ", " + (isNight ? "night" : "morning"));
+    dayChip.setAttribute("data-tip-body", "Sleep at the house door to end the day.");
     document.getElementById("hudCash").textContent = "$" + Math.round(state.cash).toLocaleString();
-    const st = SIM.FACTORY_STAGES[Math.max(0, state.stage - 1)];
-    document.getElementById("hudStage").textContent = state.stage + ": " + (state.stage === 1 ? "Garage" : state.stage === 2 ? "Machine Shop" : "Tier-1 Plant");
+    const fin = SIM.getFinancialSummary(state);
+    const cashChip = document.getElementById("hudCashChip");
+    cashChip.setAttribute("data-tip-title", "Cash");
+    cashChip.setAttribute("data-tip-rows", [
+      "Cash on hand=$" + Math.round(fin.cash).toLocaleString(),
+      "Net-30 receivables=$" + Math.round(fin.pendingAR).toLocaleString(),
+      "Loans owed=$" + Math.round(fin.totalDebt).toLocaleString(),
+      "Payroll per day=$" + Math.round(fin.dailyPayroll).toLocaleString()
+    ].join("|"));
+    cashChip.setAttribute("data-tip-keys", "Tab=Open the factory console");
+    document.getElementById("hudStage").textContent = "Stage " + state.stage;
+    const stageChip = document.getElementById("hudStageChip");
+    stageChip.setAttribute("data-tip-title", "Stage " + state.stage + ": " + stageName);
+    stageChip.setAttribute("data-tip-body", "Grow from the garage to a Tier-1 plant. Expand in the factory console.");
 
-    let obj = "Explore your garage or step up to the oak workbench.";
-    if (state.phase === "explore_garage" || state.phase === "assemble") {
-      obj = "Hand-assemble ThermoLock-82 on the workbench (" + state.installedParts.length + "/20 parts).";
-    } else if (state.phase === "dyno_ready" || state.phase === "dyno_running") {
-      obj = "Mount ThermoLock-82 on the benchtop coolant dyno and run the 85C thermal cycle.";
-    } else if (state.phase === "eureka" || state.phase === "pack_ready") {
-      obj = "Eureka! Pack ThermoLock-82 into the shipping box for Meridian Auto (Detroit).";
-    } else if (state.phase === "sleep_ready" || state.phase === "packed") {
-      obj = "Prototype shipped! Walk to the East house door and sleep until morning.";
-    } else if (state.phase === "morning_ringing" || state.phase === "phone_call") {
-      obj = "The cream wall phone is ringing! Answer the call from Meridian Auto (Detroit).";
-    } else if (state.phase === "manufacturing") {
-      obj = state.activeContract
-        ? ("Build & ship " + state.activeContract.shipped + "/" + state.activeContract.qty + " units for " + state.activeContract.customer + " (Open Factory [Tab]).")
-        : "Sign your next OEM contract, hire staff, or expand to Stage 2 in Factory [Tab].";
-    }
-    document.getElementById("objText").textContent = obj;
+    const obj = HUD.objectiveFor(state);
+    const hasCount = typeof obj.total === "number";
+    const objCard = document.getElementById("objCard");
+    document.getElementById("objText").textContent = obj.text;
+    document.getElementById("objCount").textContent = hasCount ? obj.done + "/" + obj.total : "";
+    document.getElementById("objBarFill").style.width = hasCount ? Math.round(100 * obj.done / Math.max(1, obj.total)) + "%" : "0%";
+    objCard.setAttribute("data-tip-title", obj.text);
+    objCard.setAttribute("data-tip-badge", "Current step");
+    objCard.setAttribute("data-tip-body", obj.detail);
+    objCard.setAttribute("data-tip-keys", "Click=Go to " + obj.where.toLowerCase());
+    objCard.dataset.action = obj.action;
 
     // Highlight active nav / pulsing phone alert
     document.getElementById("navWalk").classList.toggle("active", cameraMode === "fp");
@@ -6482,6 +5946,15 @@ body.workbenchActive #milestoneToastHost {
     updateCadSpecStrip();
   }
 
+  HUD.initRoot(document.getElementById("hud"));
+  document.getElementById("objCard").addEventListener("click", function () {
+    const action = this.dataset.action;
+    AudioMgr.playSfx("sfx_caliper_tick");
+    if (action === "sleep") triggerSleep();
+    else if (action === "console") toggleFactoryConsole(true);
+    else triggerJourneyAction(action);
+  });
+  document.getElementById("navHelp").addEventListener("click", function () { HUD.tip.show(this); });
   document.getElementById("navWalk").addEventListener("click", function () { setCameraMode("fp"); });
   document.getElementById("navBench").addEventListener("click", function () { setCameraMode("workbench"); });
   document.getElementById("navDyno").addEventListener("click", function () { setCameraMode("dyno"); });
@@ -6968,6 +6441,7 @@ body.workbenchActive #milestoneToastHost {
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
+    HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Drag", "Look"], ["E", "Use"], ["Tab", "Console"]]);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
 
     const titleEl = document.getElementById("titleScreen");
@@ -6996,6 +6470,7 @@ body.workbenchActive #milestoneToastHost {
 
   // Save & Career Drawer Controls
   document.getElementById("btnCloseSaveDrawer").addEventListener("click", function () { closeSaveDrawer(false); });
+  document.getElementById("saveCareerScrim").addEventListener("click", function () { closeSaveDrawer(false); });
   document.getElementById("btnSaveNow").addEventListener("click", function () {
     const res = saveState(true);
     if (res && res.ok) {
@@ -7594,10 +7069,6 @@ body.workbenchActive #milestoneToastHost {
     getJourneyProgress: function () {
       const oemState = (factoryFloor && factoryFloor.getOemState) ? factoryFloor.getOemState() : (state.oemSupply || null);
       return SIM.getCampaignJourneyProgress(state, { oemState: oemState });
-    },
-    setJourneyCollapsed: function (collapsed) {
-      journeyCollapsed = !!collapsed;
-      renderJourneyRibbon();
     },
     getGlbStatus: function () { return { garage: glbGarageLoaded, garageLightMap: garageLightMapLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
     getWebGLMemory: function () {

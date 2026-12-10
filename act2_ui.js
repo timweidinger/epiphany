@@ -208,13 +208,6 @@
       ".a2PipRow { display: flex; gap: 5px; align-items: center; }",
       ".a2Pip { width: 12px; height: 8px; border-radius: 4px; background: #38c98a; border: 1px solid rgba(56, 201, 138, 0.6); }",
       ".a2Pip.spent { background: #1b222c; border-color: rgba(186, 204, 224, 0.18); }",
-      "#act2PilotBanner {",
-      "  position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 26;",
-      "  width: min(560px, calc(100vw - 24px)); padding: 11px 14px; border-radius: 12px;",
-      "  background: rgba(14, 20, 28, 0.96); border: 1px solid rgba(230, 162, 60, 0.62);",
-      "  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.62); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;",
-      "}",
-      "#act2PilotBanner.hidden { display: none !important; }",
       "@media (max-width: 920px), (max-height: 460px) {",
       "  #act2Modal { padding: 6px; }",
       "  .a2Shell { height: calc(100vh - 12px); border-radius: 12px; }",
@@ -277,15 +270,17 @@
       banner.id = "act2PilotBanner";
       banner.className = "hidden";
       banner.innerHTML =
-        '<div style="min-width:0;flex:1;">' +
-          '<div class="a2Eyebrow">Act 2 Unlocked | Meridian Auto Pilot PO Signed</div>' +
-          '<div style="font-size:12px;color:#eef2f6;margin-top:2px;">You have 5 days to build 12 valves. Hit the 6:30 AM Home Depot parking lot for manual helpers and pitch investors to fund a real factory!</div>' +
+        '<span class="epiToastIc">' + root.EPI_HUD.svg("crew") + '</span>' +
+        '<div class="epiToastMain" tabindex="0" data-tip-title="Act 2 unlocked" data-tip-badge="Pilot PO signed" data-tip-icon="crew"' +
+          ' data-tip-body="Meridian Auto wants 12 valves in 5 days.|Hire helpers at the 6:30 AM Home Supply Depot lot, then pitch investors to fund a real factory.">' +
+          '<div class="epiToastTitle">Act 2 unlocked</div>' +
+          '<div class="epiToastText">Build 12 valves in 5 days.</div>' +
         '</div>' +
-        '<div style="display:flex;gap:6px;align-items:center;">' +
-          '<button id="btnOpenAct2FromBanner" class="btnPrimary" type="button" style="min-height:34px;padding:0 12px;font-size:12px;">Open Act 2 Crew &amp; Funding</button>' +
-          '<button id="btnDismissAct2Banner" class="btnGhost" type="button" style="min-height:34px;padding:0 10px;font-size:12px;">Later</button>' +
+        '<div class="epiToastActs">' +
+          '<button id="btnOpenAct2FromBanner" class="epiToastBtn primary" type="button">Open Act 2</button>' +
+          '<button id="btnDismissAct2Banner" class="epiToastBtn" type="button">Later</button>' +
         '</div>';
-      document.body.appendChild(banner);
+      root.EPI_HUD.adoptToast(banner);
       banner.querySelector("#btnOpenAct2FromBanner").addEventListener("click", function () {
         banner.classList.add("hidden");
         toggleModal(true, "lot");

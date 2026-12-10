@@ -2540,19 +2540,12 @@
         styleEl.id = "pitchRoom3dStyles";
         styleEl.textContent =
           "#prHud{position:fixed;inset:0;z-index:26;pointer-events:none;font-family:var(--font-ui,'Inter',system-ui,sans-serif);color:#eef2f6;}" +
-          "#prTopBar{position:fixed;top:12px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;pointer-events:none;z-index:28;}" +
-          ".prBarGroup{display:flex;align-items:center;gap:8px;pointer-events:auto;flex-wrap:wrap;}" +
-          ".prPill{background:rgba(12,17,24,0.88);border:1px solid rgba(255,255,255,0.14);border-radius:999px;padding:6px 13px;font-size:12px;font-weight:600;color:#eef2f6;backdrop-filter:blur(10px);box-shadow:0 6px 18px rgba(0,0,0,0.42);}" +
-          ".prPill.amber{border-color:rgba(224,159,62,0.52);color:#f7c774;}" +
-          ".prPill.green{border-color:rgba(56,201,138,0.52);color:#7fe8b7;}" +
           ".prBtn{cursor:pointer;border:1px solid rgba(255,255,255,0.18);background:rgba(18,24,34,0.92);color:#eef2f6;border-radius:10px;padding:7px 14px;font-size:12px;font-weight:700;transition:background .15s,border-color .15s;}" +
           ".prBtn:hover{background:rgba(30,40,56,0.96);border-color:rgba(224,159,62,0.55);}" +
           ".prBtn.primary{background:linear-gradient(180deg,#e7a948,#c78323);color:#14120e;border-color:#f4c574;}" +
           ".prBtn.emerald{background:linear-gradient(180deg,#39c98a,#239b67);color:#091510;border-color:#78e6b4;}" +
-          ".prBtn.ptPill{border-color:rgba(114,212,168,0.44);color:#b7fae0;}" +
-          ".prBtn.ptPill.active{background:rgba(56,201,138,0.24);border-color:rgba(56,201,138,0.80);color:#e6fff4;box-shadow:0 0 12px rgba(56,201,138,0.28);}" +
           ".prBtn:disabled{opacity:0.45;cursor:not-allowed;}" +
-          "#prPanel{position:fixed;top:58px;right:14px;width:min(392px,30.5vw);max-height:calc(100vh - 76px);overflow-y:auto;pointer-events:auto;z-index:28;background:rgba(11,16,24,0.90);border:1px solid rgba(224,159,62,0.34);border-radius:16px;padding:14px;backdrop-filter:blur(12px);box-shadow:0 18px 42px rgba(0,0,0,0.58);display:flex;flex-direction:column;gap:10px;scrollbar-width:thin;scrollbar-color:#e09f3e #121822;}" +
+          "#prPanel{background:rgba(11,16,24,0.90);border:1px solid rgba(224,159,62,0.34);border-radius:16px;padding:14px;backdrop-filter:blur(12px);box-shadow:0 18px 42px rgba(0,0,0,0.58);display:flex;flex-direction:column;gap:10px;scrollbar-width:thin;scrollbar-color:#e09f3e #121822;}" +
           "#prPanel::-webkit-scrollbar{width:8px;}" +
           "#prPanel::-webkit-scrollbar-track{background:#121822;border-radius:8px;}" +
           "#prPanel::-webkit-scrollbar-thumb{background:#3a4658;border-radius:8px;border:1px solid rgba(224,159,62,0.45);}" +
@@ -2584,29 +2577,35 @@
           ".prRange{width:100%;accent-color:#e09f3e;cursor:pointer;}" +
           ".prPip{width:10px;height:10px;border-radius:50%;background:#38c98a;display:inline-block;}" +
           ".prPip.spent{background:rgba(255,255,255,0.18);}" +
-          "#prHintBar{position:fixed;left:14px;bottom:12px;pointer-events:none;z-index:27;background:rgba(11,16,24,0.82);border:1px solid rgba(255,255,255,0.12);border-radius:999px;padding:5px 12px;font-size:11px;color:#b8c7d6;backdrop-filter:blur(8px);}" +
-          "@media(max-width:920px){#prPanel{top:52px;right:8px;width:min(336px,46vw);max-height:calc(100vh - 64px);padding:10px;gap:7px;}#prHintBar{display:none;}}";
+          "@media(max-width:920px){#prPanel{padding:10px;gap:7px;}}";
         document.head.appendChild(styleEl);
       }
 
       if (hudRoot && hudRoot.parentNode) hudRoot.parentNode.removeChild(hudRoot);
       hudRoot = document.createElement("div");
       hudRoot.id = "prHud";
+      const K = root.EPI_HUD;
       hudRoot.innerHTML =
-        '<div id="prTopBar">' +
-          '<div class="prBarGroup">' +
-            '<span class="prPill amber">18th Floor Detroit Boardroom</span>' +
-            '<span class="prPill" id="prCashPill">Cash $0</span>' +
+        '<div class="epiR-top epiFade" id="prTopBar">' +
+          '<div class="epiStatus">' +
+            '<div class="epiChip amber" data-ic="building" tabindex="0" data-tip-title="Detroit investor boardroom" data-tip-body="18th floor. The wall deck shows your live numbers."><span class="val">18F</span></div>' +
+            '<div class="epiChip emerald" data-ic="cash" tabindex="0" data-tip-title="Cash on hand"><span class="val" id="prCashPill">$0</span></div>' +
+            '<div class="epiChip" data-ic="pie" tabindex="0" data-tip-title="Founder ownership" data-tip-body="Your share of the company after closed rounds."><span class="val" id="prFounderVal">100%</span></div>' +
           '</div>' +
-          '<div class="prBarGroup">' +
-            '<button class="prBtn ptPill" id="prPathTraceBtn" type="button" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>' +
-            '<button class="prBtn" id="prMuteBtn" type="button">' + (isMuted() ? "SFX Off" : "SFX On") + '</button>' +
-            '<button class="prBtn primary" id="prBackBtn" type="button">Back to Garage</button>' +
+          '<div class="epiNav">' +
+            '<button class="epiBtn ptPill" id="prPathTraceBtn" type="button" data-ic="ray" data-tip-title="Path tracing" data-tip-live data-tip-body="Progressive GPU path tracing for photo-real stills." data-tip-keys="P=Toggle">[P] Path Trace</button>' +
+            '<button class="epiBtn" id="prMuteBtn" type="button" data-ic="sound" data-tip-title="Sound" data-tip-live>' + (isMuted() ? "SFX Off" : "SFX On") + '</button>' +
+            '<button class="epiBtn" id="prHelpBtn" type="button" data-ic="keys" data-tip-title="Controls" data-tip-keys="Drag=Look around the boardroom|P=Path tracing|Esc=Leave">Controls</button>' +
+            '<span class="epiSep"></span>' +
+            '<button class="epiBtn primary" id="prBackBtn" type="button" data-ic="back" data-tip-title="Back to the garage" data-tip-keys="Esc=Leave">Back to the garage</button>' +
           '</div>' +
         '</div>' +
-        '<div id="prPanel"></div>' +
-        '<div id="prHintBar">Drag to Look Around Boardroom  |  Live Deck Updates in Real Time  |  Esc Exit</div>';
+        '<div class="epiR-bl"></div>' +
+        '<div class="epiR-dock"><div id="prPanel"></div></div>';
       document.body.appendChild(hudRoot);
+      K.initRoot(hudRoot);
+      K.hintOnce("pitch", hudRoot.querySelector(".epiR-bl"), [["Drag", "Look"], ["Esc", "Leave"]]);
+      hudRoot.querySelector("#prHelpBtn").addEventListener("click", function () { K.tip.show(this); });
 
       const prPtBtn = hudRoot.querySelector("#prPathTraceBtn");
       if (prPtBtn) {
@@ -2655,7 +2654,8 @@
 
       const cashPill = hudRoot.querySelector("#prCashPill");
       if (cashPill) {
-        cashPill.textContent = "Cash " + fmtMoney(state.cash) + " | Founder " + state.act2.capTable.founderPct.toFixed(1) + "%";
+        cashPill.textContent = fmtMoney(state.cash);
+        hudRoot.querySelector("#prFounderVal").textContent = state.act2.capTable.founderPct.toFixed(1) + "%";
       }
 
       updatePitchScreenCanvas(state);
