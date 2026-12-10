@@ -30,8 +30,9 @@
   const BENCH_DX = 1.0;
   const LAYOUT = [
     { nodes: ["workbench", "bench_tools", "bench_vise", "bench_calipers", "bench_blueprints", "assembly_mat", "prop_dyno_rig",
-      "prop_dyno_gauge", "dyno_fluid", "dyno_gauge_needle", "prop_lamp", "pegboard_panel", "pegboard_tools", "prop_ship_box",
-      "prop_ship_lid", "wall_chart_0", "wall_flag"],
+      "prop_dyno_gauge", "dyno_fluid", "dyno_gauge_needle", "prop_lamp", "pegboard_panel", "pegboard_tools", "box_root",
+      "foam_insert", "card", "label", "tape_gun", "foam_insert_rest", "card_rest", "label_rest", "tape_gun_rest", "wall_chart_0",
+      "wall_flag"],
       pivot: [0, 0], rotateYDeg: 0, offset: [BENCH_DX, 0] },
     // The phone moves to the wall between the left chart and the pegboard, with the schematic that hangs above it
     { nodes: ["prop_phone", "prop_phone_handset", "wall_chart_1"], pivot: [0, 0], rotateYDeg: 0, offset: [-1.485, 0] },
@@ -88,6 +89,9 @@
         state.removed.push(name);
       }
     });
+    // The shipping box's sealing tape is modeled as it lies on the closed box: hidden until the box is taped
+    const tape = root.getObjectByName("tape_strip");
+    if (tape) tape.visible = false;
     root.updateMatrixWorld(true);
     state.layoutApplied = true;
   }
