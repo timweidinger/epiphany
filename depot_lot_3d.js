@@ -100,7 +100,7 @@
     let found = null;
     rootObj.traverse(function (o) {
       if (found || !o.name) return;
-      if (o.name === prefix || o.name.indexOf(prefix + ".") === 0 || (o.name.indexOf(prefix) === 0 && /^\d+$/.test(o.name.slice(prefix.length)))) {
+      if (o.name === prefix || o.name.indexOf(prefix + ".") === 0 || (o.name.indexOf(prefix) === 0 && /^_?\d+$/.test(o.name.slice(prefix.length)))) {
         found = o;
       }
     });
@@ -3305,39 +3305,39 @@
 
           if (st === "coffee_hold") {
             // Casual hip weight shift, right elbow bent holding steaming dawn coffee cup, left hand relaxed near belt
-            tPitch = 0.015; tYaw = -0.08; tRoll = 0.036;
-            rX = -0.34; rY = 0.12; rZ = -0.04; frX = -0.78; frY = 0.14;
-            lX = 0.06; lZ = 0.08; flX = -0.22;
+            tPitch = 0.015; tYaw = -0.08; tRoll = 0.034;
+            rX = -0.32; rY = 0.10; rZ = -0.04; frX = -0.74; frY = 0.14;
+            lX = 0.04; lY = -0.05; lZ = 0.06; flX = -0.20; flY = -0.06;
             headBiasYaw = -0.18; headBiasPitch = 0.02;
           } else if (st === "converse_right") {
-            // Turned ~22 deg conversing with coworker, natural folded/relaxed forearms angled INWARD across torso!
-            tPitch = 0.022; tYaw = 0.14; tRoll = -0.032;
-            lX = -0.24; lY = -0.22; lZ = -0.04; flX = -0.68; flY = -0.34;
-            rX = -0.18; rY = 0.20; rZ = 0.04; frX = -0.58; frY = 0.30;
-            headBiasYaw = 0.24; headBiasPitch = -0.01;
+            // Natural relaxed standing stance conversing with coworker (soft elbow bend + gentle asymmetric arm angle)
+            tPitch = 0.016; tYaw = 0.12; tRoll = -0.028;
+            lX = -0.06; lY = -0.06; lZ = 0.05; flX = -0.22; flY = -0.10;
+            rX = -0.14; rY = 0.08; rZ = -0.04; frX = -0.34; frY = 0.12;
+            headBiasYaw = 0.22; headBiasPitch = -0.01;
           } else if (st === "clipboard_check") {
-            // Left forearm holding contractor clipboard while right hand hangs casually near belt
-            tPitch = 0.032; tYaw = -0.10; tRoll = 0.028;
-            lX = -0.32; lY = -0.14; lZ = 0.04; flX = -0.76; flY = -0.14;
-            rX = 0.06; rZ = -0.07; frX = -0.22;
-            headBiasYaw = 0.14; headBiasPitch = 0.10;
+            // Left forearm holding contractor clipboard while right hand hangs casually with soft natural bend
+            tPitch = 0.026; tYaw = -0.08; tRoll = 0.024;
+            lX = -0.30; lY = -0.12; lZ = 0.04; flX = -0.72; flY = -0.12;
+            rX = 0.04; rY = 0.05; rZ = -0.06; frX = -0.24; frY = 0.08;
+            headBiasYaw = 0.12; headBiasPitch = 0.08;
           } else if (st === "hands_on_belt") {
-            // Relaxed contrapposto lean with left hand resting near belt & right arm relaxed casually down
-            tPitch = -0.015; tYaw = 0.10; tRoll = -0.038;
-            lX = -0.08; lY = -0.16; lZ = 0.08; flX = -0.42; flY = -0.26;
-            rX = 0.04; rY = 0.0; rZ = -0.04; frX = -0.14; frY = 0.0;
-            headBiasYaw = -0.20; headBiasPitch = -0.02;
+            // Relaxed contrapposto lean with left hand resting near belt & right arm hanging softly with slight bend
+            tPitch = -0.012; tYaw = 0.09; tRoll = -0.032;
+            lX = -0.06; lY = -0.14; lZ = 0.07; flX = -0.38; flY = -0.22;
+            rX = 0.03; rY = 0.04; rZ = -0.04; frX = -0.18; frY = 0.06;
+            headBiasYaw = -0.18; headBiasPitch = -0.02;
           } else if (st === "converse_left") {
-            // Relaxed listener leaning slightly left with one arm resting across waist
-            tPitch = 0.018; tYaw = -0.12; tRoll = 0.030;
-            lX = -0.20; lY = -0.22; lZ = 0.02; flX = -0.56; flY = -0.24;
-            rX = 0.04; rZ = -0.05; frX = -0.16;
-            headBiasYaw = -0.22; headBiasPitch = 0.01;
+            // Relaxed listener leaning slightly left with gentle asymmetric arm hang
+            tPitch = 0.016; tYaw = -0.10; tRoll = 0.026;
+            lX = -0.16; lY = -0.14; lZ = 0.03; flX = -0.42; flY = -0.18;
+            rX = 0.04; rY = 0.04; rZ = -0.05; frX = -0.18; frY = 0.06;
+            headBiasYaw = -0.20; headBiasPitch = 0.01;
           } else {
-            // Relaxed contrapposto wait stance
-            tPitch = 0.010; tYaw = 0.06; tRoll = -0.026;
-            lX = -0.04; lZ = 0.04; flX = -0.14;
-            rX = -0.14; rZ = -0.04; frX = -0.34;
+            // Relaxed contrapposto wait stance with soft shoulder drop & natural bent elbows
+            tPitch = 0.010; tYaw = 0.06; tRoll = -0.024;
+            lX = -0.05; lY = -0.04; lZ = 0.04; flX = -0.18; flY = -0.06;
+            rX = -0.12; rY = 0.06; rZ = -0.04; frX = -0.30; frY = 0.08;
             headBiasYaw = 0.12;
           }
 

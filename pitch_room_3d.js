@@ -51,7 +51,7 @@
       if (
         o.name === prefix ||
         o.name.indexOf(prefix + ".") === 0 ||
-        (o.name.indexOf(prefix) === 0 && /^\d+$/.test(o.name.slice(prefix.length)))
+        (o.name.indexOf(prefix) === 0 && /^_?\d+$/.test(o.name.slice(prefix.length)))
       ) {
         found = o;
       }
@@ -2992,22 +2992,36 @@
           a.head.rotation.z = headRoll;
         }
 
-        // Subtle natural seated shoulder breathing & hands planted SOLIDLY ON the walnut tabletop!
-        // Counter-pitch arms subtly against torso lean so wrists & fingers NEVER hover or sink into the walnut surface!
+        // Subtle natural seated shoulder breathing & relaxed forearms/palms resting FLUSH ON the walnut tabletop (y = 0.750m)!
+        // Asymmetric executive poses (left beside notepad, center near mug/notepad, right attentive beside notepad) + lean-compensated wrists!
         const eager = isTermSheet || conviction >= ACT2.CONVICTION_TERM_SHEET_MIN;
         const g1 = Math.sin(elapsed * 1.05 + a.phase) * Math.sin(elapsed * 0.38 + a.phase * 1.6);
         const g2 = Math.cos(elapsed * 0.98 + a.phase * 0.8) * Math.sin(elapsed * 0.34 + a.phase);
         const leanComp = -a.currentLean * 0.42;
+        const poseL = i === 0 ? { ax: 0.008, ay: 0.04, az: 0.012, fx: -0.012, fy: -0.07 }
+          : i === 1 ? { ax: 0.014, ay: 0.06, az: 0.018, fx: -0.016, fy: 0.08 }
+          : { ax: 0.010, ay: -0.02, az: 0.010, fx: -0.012, fy: -0.08 };
+        const poseR = i === 0 ? { ax: 0.010, ay: -0.05, az: -0.012, fx: -0.014, fy: 0.08 }
+          : i === 1 ? { ax: 0.012, ay: -0.03, az: -0.014, fx: -0.015, fy: 0.05 }
+          : { ax: 0.014, ay: -0.04, az: -0.016, fx: -0.016, fy: 0.06 };
         if (a.armL) {
-          a.armL.rotation.x = leanComp + (eager ? -0.008 : isLow ? 0.008 : 0.0) + g1 * 0.009;
-          a.armL.rotation.z = 0.006 + breath * 0.006;
+          a.armL.rotation.x = leanComp + poseL.ax + (eager ? -0.006 : isLow ? 0.006 : 0.0) + g1 * 0.006;
+          a.armL.rotation.y = poseL.ay;
+          a.armL.rotation.z = poseL.az + breath * 0.005;
         }
         if (a.armR) {
-          a.armR.rotation.x = leanComp + (eager ? -0.010 : isLow ? 0.008 : 0.0) + g2 * 0.009;
-          a.armR.rotation.z = -0.006 - breath * 0.006;
+          a.armR.rotation.x = leanComp + poseR.ax + (eager ? -0.008 : isLow ? 0.006 : 0.0) + g2 * 0.006;
+          a.armR.rotation.y = poseR.ay;
+          a.armR.rotation.z = poseR.az - breath * 0.005;
         }
-        if (a.forearmL) a.forearmL.rotation.x = -leanComp * 0.45 + g1 * 0.008;
-        if (a.forearmR) a.forearmR.rotation.x = -leanComp * 0.45 + g2 * 0.008;
+        if (a.forearmL) {
+          a.forearmL.rotation.x = -leanComp * 0.45 + poseL.fx + g1 * 0.005;
+          a.forearmL.rotation.y = poseL.fy;
+        }
+        if (a.forearmR) {
+          a.forearmR.rotation.x = -leanComp * 0.45 + poseR.fx + g2 * 0.005;
+          a.forearmR.rotation.y = poseR.fy;
+        }
       }
 
       if (pitchLookdev) {
