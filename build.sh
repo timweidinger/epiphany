@@ -42,7 +42,7 @@ if [ -d assets/act2_plates ]; then
 fi
 if [ -d assets/ibl ]; then
   mkdir -p dist/assets/ibl
-  cp assets/ibl/ibl_*.webp dist/assets/ibl/
+  compgen -G "assets/ibl/ibl_*.hdr" >/dev/null && cp assets/ibl/ibl_*.hdr dist/assets/ibl/
 fi
 [ -d public ] && cp -r public/. dist/
 [ -f org_hiring.js ] && cp org_hiring.js dist/org_hiring.js

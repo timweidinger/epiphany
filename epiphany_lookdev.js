@@ -192,32 +192,286 @@
   const IBL_HDR_THRESHOLD = 0.78;
   const IBL_HDR_EXPONENT = 2.4;
   const IBL_DEFAULT_HDR_BOOST = 7.5;
+  const IBL_DEFAULT_MAX_RADIANCE = 64.0;
 
   const IBL_PRESETS = Object.freeze({
     garage: Object.freeze({
       preset: "garage",
-      url: "assets/ibl/ibl_garage_night.webp",
-      hdrBoost: 7.5
+      url: "assets/ibl/ibl_garage_night.hdr",
+      format: "hdr",
+      hdrBoost: 7.5,
+      hdrExposure: 0.88,
+      maxRadiance: 44.0,
+      evRange: 17.6
     }),
     depot_lot: Object.freeze({
       preset: "depot_lot",
-      url: "assets/ibl/ibl_depot_sunrise.webp",
-      hdrBoost: 8.5
+      url: "assets/ibl/ibl_depot_sunrise.hdr",
+      format: "hdr",
+      hdrBoost: 8.5,
+      hdrExposure: 0.82,
+      maxRadiance: 56.0,
+      evRange: 16.2
     }),
     boardroom: Object.freeze({
       preset: "boardroom",
-      url: "assets/ibl/ibl_detroit_boardroom.webp",
-      hdrBoost: 6.5
+      url: "assets/ibl/ibl_detroit_boardroom.hdr",
+      format: "hdr",
+      hdrBoost: 6.5,
+      hdrExposure: 0.68,
+      maxRadiance: 34.0,
+      evRange: 12.8
     }),
     factory: Object.freeze({
       preset: "factory",
-      url: "assets/ibl/ibl_factory_floor.webp",
-      hdrBoost: 9.0
+      url: "assets/ibl/ibl_factory_floor.hdr",
+      format: "hdr",
+      hdrBoost: 9.0,
+      hdrExposure: 0.28,
+      maxRadiance: 28.0,
+      evRange: 15.3
     })
   });
 
   function clamp(v, lo, hi) {
     return v < lo ? lo : (v > hi ? hi : v);
+  }
+
+  function parseRadianceHdr(buffer, opts) {
+    const o = opts || {};
+    let bytes;
+    if (buffer instanceof Uint8Array) {
+      bytes = buffer;
+    } else if (ArrayBuffer.isView(buffer)) {
+      bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+    } else if (buffer instanceof ArrayBuffer) {
+      bytes = new Uint8Array(buffer);
+    } else {
+      throw new Error("parseRadianceHdr expects an ArrayBuffer or TypedArray");
+    }
+
+    const len = bytes.length;
+    if (len < 16) {
+      throw new Error("Radiance HDR buffer is too small");
+    }
+
+    let pos = 0;
+    function readLine() {
+      if (pos >= len) return null;
+      const start = pos;
+      while (pos < len && bytes[pos] !== 0x0a) {
+        pos++;
+      }
+      let end = pos;
+      if (pos < len && bytes[pos] === 0x0a) {
+        pos++;
+      }
+      if (end > start && bytes[end - 1] === 0x0d) {
+        end--;
+      }
+      let s = "";
+      for (let i = start; i < end; i++) {
+        s += String.fromCharCode(bytes[i]);
+      }
+      return s;
+    }
+
+    const magic = readLine();
+    if (!magic || (magic.indexOf("#?RADIANCE") !== 0 && magic.indexOf("#?RGBE") !== 0)) {
+      throw new Error("Invalid Radiance HDR magic header: " + String(magic));
+    }
+
+    let headerExposure = 1.0;
+    let formatStr = "";
+    while (pos < len) {
+      const line = readLine();
+      if (line === null) {
+        throw new Error("Unexpected EOF inside Radiance HDR header");
+      }
+      const trimmed = line.trim();
+      if (trimmed.length === 0) {
+        break;
+      }
+      if (trimmed.indexOf("EXPOSURE=") === 0) {
+        const val = parseFloat(trimmed.slice(9).trim());
+        if (isFinite(val) && val > 0) {
+          headerExposure *= val;
+        }
+      } else if (trimmed.indexOf("FORMAT=") === 0) {
+        formatStr = trimmed.slice(7).trim();
+      }
+    }
+
+    if (formatStr && formatStr !== "32-bit_rle_rgbe") {
+      throw new Error("Unsupported Radiance HDR format: " + formatStr);
+    }
+
+    const resLine = readLine();
+    if (!resLine) {
+      throw new Error("Missing Radiance HDR resolution line");
+    }
+    const resMatch = /^\s*([+-])Y\s+(\d+)\s+([+-])X\s+(\d+)\s*$/.exec(resLine);
+    if (!resMatch) {
+      throw new Error("Unsupported Radiance HDR resolution line: " + resLine);
+    }
+    const flipYAxis = resMatch[1] === "-";
+    const flipXAxis = resMatch[3] === "-";
+    const height = parseInt(resMatch[2], 10);
+    const width = parseInt(resMatch[4], 10);
+    if (!(width > 0 && height > 0 && width <= 16384 && height <= 16384)) {
+      throw new Error("Invalid Radiance HDR dimensions: " + width + "x" + height);
+    }
+
+    const exposureScale = (typeof o.exposureScale === "number" && isFinite(o.exposureScale) && o.exposureScale > 0)
+      ? o.exposureScale
+      : 1.0;
+    const maxRadiance = (typeof o.maxRadiance === "number" && isFinite(o.maxRadiance) && o.maxRadiance > 0)
+      ? o.maxRadiance
+      : IBL_DEFAULT_MAX_RADIANCE;
+    const invHeaderExposure = exposureScale / headerExposure;
+
+    const floatData = new Float32Array(width * height * 4);
+    const scanline = new Uint8Array(width * 4);
+    let rawPeakLum = 0.0;
+    let clampedPeakLum = 0.0;
+    let minNonZeroLum = Infinity;
+    let sumLum = 0.0;
+
+    for (let y = 0; y < height; y++) {
+      if (pos + 4 > len) {
+        throw new Error("Truncated Radiance HDR scanline at row " + y);
+      }
+      const b0 = bytes[pos];
+      const b1 = bytes[pos + 1];
+      const b2 = bytes[pos + 2];
+      const b3 = bytes[pos + 3];
+
+      const isNewRle = (width >= 8 && width <= 32767 && b0 === 2 && b1 === 2 && (b2 & 0x80) === 0 && (((b2 << 8) | b3) === width));
+      if (isNewRle) {
+        pos += 4;
+        for (let ch = 0; ch < 4; ch++) {
+          let x = 0;
+          while (x < width) {
+            if (pos >= len) {
+              throw new Error("Truncated Radiance HDR RLE stream at row " + y);
+            }
+            const count = bytes[pos++];
+            if (count > 128) {
+              const runLen = count - 128;
+              if (pos >= len || x + runLen > width) {
+                throw new Error("Invalid Radiance HDR RLE run at row " + y);
+              }
+              const val = bytes[pos++];
+              for (let k = 0; k < runLen; k++) {
+                scanline[(x + k) * 4 + ch] = val;
+              }
+              x += runLen;
+            } else {
+              if (count === 0 || pos + count > len || x + count > width) {
+                throw new Error("Invalid Radiance HDR RLE literal at row " + y);
+              }
+              for (let k = 0; k < count; k++) {
+                scanline[(x + k) * 4 + ch] = bytes[pos++];
+              }
+              x += count;
+            }
+          }
+        }
+      } else {
+        // Uncompressed or legacy RLE scanline
+        let x = 0;
+        let rleShift = 0;
+        while (x < width) {
+          if (pos + 4 > len) {
+            throw new Error("Truncated uncompressed Radiance HDR scanline at row " + y);
+          }
+          const r = bytes[pos++];
+          const g = bytes[pos++];
+          const b = bytes[pos++];
+          const e = bytes[pos++];
+          if (r === 1 && g === 1 && b === 1 && x > 0) {
+            const repeat = e << rleShift;
+            rleShift += 8;
+            const prevIdx = (x - 1) * 4;
+            const pr = scanline[prevIdx];
+            const pg = scanline[prevIdx + 1];
+            const pb = scanline[prevIdx + 2];
+            const pe = scanline[prevIdx + 3];
+            for (let k = 0; k < repeat && x < width; k++, x++) {
+              const idx = x * 4;
+              scanline[idx] = pr;
+              scanline[idx + 1] = pg;
+              scanline[idx + 2] = pb;
+              scanline[idx + 3] = pe;
+            }
+          } else {
+            rleShift = 0;
+            const idx = x * 4;
+            scanline[idx] = r;
+            scanline[idx + 1] = g;
+            scanline[idx + 2] = b;
+            scanline[idx + 3] = e;
+            x++;
+          }
+        }
+      }
+
+      // WebGL DataTexture (flipY=false): row 0 is nadir (-Y), row height-1 is zenith (+Y)
+      const dstY = flipYAxis ? (height - 1 - y) : y;
+      const dstRowOffset = dstY * width * 4;
+
+      for (let x = 0; x < width; x++) {
+        const si = x * 4;
+        const dstX = flipXAxis ? (width - 1 - x) : x;
+        const di = dstRowOffset + dstX * 4;
+        const expByte = scanline[si + 3];
+        let fr = 0.0;
+        let fg = 0.0;
+        let fb = 0.0;
+        if (expByte > 0) {
+          const scale = Math.pow(2.0, expByte - 136) * invHeaderExposure;
+          fr = (scanline[si] + 0.5) * scale;
+          fg = (scanline[si + 1] + 0.5) * scale;
+          fb = (scanline[si + 2] + 0.5) * scale;
+          const rawLum = 0.2126 * fr + 0.7152 * fg + 0.0722 * fb;
+          if (rawLum > rawPeakLum) rawPeakLum = rawLum;
+          if (rawLum > 1e-4 && rawLum < minNonZeroLum) minNonZeroLum = rawLum;
+
+          // Chromaticity-preserving radiance clamp prevents firefly bloom spikes
+          const peakCh = fr > fg ? (fr > fb ? fr : fb) : (fg > fb ? fg : fb);
+          if (peakCh > maxRadiance) {
+            const k = maxRadiance / peakCh;
+            fr *= k;
+            fg *= k;
+            fb *= k;
+          }
+          const clampedLum = 0.2126 * fr + 0.7152 * fg + 0.0722 * fb;
+          if (clampedLum > clampedPeakLum) clampedPeakLum = clampedLum;
+          sumLum += clampedLum;
+        }
+        floatData[di] = fr;
+        floatData[di + 1] = fg;
+        floatData[di + 2] = fb;
+        floatData[di + 3] = 1.0;
+      }
+    }
+
+    const totalPx = width * height;
+    const meanLum = totalPx > 0 ? (sumLum / totalPx) : 0.0;
+    const evRange = (rawPeakLum > 0 && isFinite(minNonZeroLum) && minNonZeroLum > 0)
+      ? Math.log2(rawPeakLum / minNonZeroLum)
+      : 0.0;
+
+    return {
+      width: width,
+      height: height,
+      data: floatData,
+      exposure: headerExposure,
+      rawPeakLuminance: rawPeakLum,
+      peakLuminance: clampedPeakLum,
+      meanLuminance: meanLum,
+      evRange: evRange
+    };
   }
 
   function expandSrgbPixelToHdrLinear(r, g, b, hdrBoost) {
@@ -276,17 +530,32 @@
     const boost = typeof o.hdrBoost === "number" && isFinite(o.hdrBoost)
       ? Math.max(0.0, o.hdrBoost)
       : iblCfg.hdrBoost;
+    const hdrExposure = typeof o.hdrExposure === "number" && isFinite(o.hdrExposure) && o.hdrExposure > 0
+      ? o.hdrExposure
+      : (typeof iblCfg.hdrExposure === "number" ? iblCfg.hdrExposure : 1.0);
+    const maxRadiance = typeof o.maxRadiance === "number" && isFinite(o.maxRadiance) && o.maxRadiance > 0
+      ? o.maxRadiance
+      : (typeof iblCfg.maxRadiance === "number" ? iblCfg.maxRadiance : IBL_DEFAULT_MAX_RADIANCE);
+    const isHdrAsset = o.format === "hdr" || /\.hdr(\?.*)?$/i.test(assetUrl);
 
     let envRT = null;
     let fallbackRT = null;
     let disposed = false;
     let loaded = false;
+    let trueHdrIbl = false;
+    let iblEvRange = isHdrAsset && typeof iblCfg.evRange === "number" ? iblCfg.evRange : 0.0;
+    let peakLuminance = 0.0;
     let activeImg = null;
+    let abortCtrl = null;
     const prevEnv = scene ? scene.environment : null;
 
     function dispose() {
       if (disposed) return;
       disposed = true;
+      if (abortCtrl && typeof abortCtrl.abort === "function") {
+        try { abortCtrl.abort(); } catch (e) {}
+        abortCtrl = null;
+      }
       if (activeImg) {
         activeImg.onload = null;
         activeImg.onerror = null;
@@ -306,6 +575,8 @@
         if (scene && scene.userData && scene.userData.__photoIblTex === envRT.texture) {
           delete scene.userData.__photoIblTex;
           delete scene.userData.__photoIblPreset;
+          delete scene.userData.__trueHdrIbl;
+          delete scene.userData.__iblEvRange;
         }
         envRT.dispose();
         envRT = null;
@@ -317,9 +588,14 @@
       preset: presetName,
       url: assetUrl,
       hdrBoost: boost,
+      hdrExposure: hdrExposure,
+      maxRadiance: maxRadiance,
       get envRT() { return envRT; },
       get texture() { return envRT ? envRT.texture : null; },
       get loaded() { return loaded; },
+      get trueHdrIbl() { return trueHdrIbl; },
+      get iblEvRange() { return iblEvRange; },
+      get peakLuminance() { return peakLuminance; },
       isLoaded: function () { return loaded && !disposed && !!envRT; },
       dispose: dispose
     };
@@ -328,69 +604,11 @@
       return handle;
     }
 
-    const ImageCtor = o.Image || (typeof Image !== "undefined" ? Image : null);
-    const doc = o.document || (typeof document !== "undefined" ? document : null);
-    if (!ImageCtor || !doc || typeof doc.createElement !== "function") {
-      return handle;
-    }
-
-    // Synchronous procedural fallback only when scene has no prior environment map
-    if (!scene.environment) {
-      fallbackRT = buildProceduralFallbackPMREM(THREE, renderer);
-      if (fallbackRT) {
-        scene.environment = fallbackRT.texture;
-      }
-    }
-
-    const img = new ImageCtor();
-    activeImg = img;
-    img.crossOrigin = "anonymous";
-    if ("decoding" in img) {
-      img.decoding = "async";
-    }
-    img.onload = function () {
-      activeImg = null;
+    function commitFloatEquirectToPMREM(floatArray, w, h, isTrueHdr, evStops, peakLum) {
       if (disposed) return;
       let hdrTex = null;
       let pmremGen = null;
       try {
-        const w = img.naturalWidth || img.width || 1024;
-        const h = img.naturalHeight || img.height || 512;
-        const canvas = doc.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        if (!ctx) throw new Error("2D canvas context unavailable for photographic IBL");
-        ctx.drawImage(img, 0, 0, w, h);
-        const pixels = ctx.getImageData(0, 0, w, h).data;
-        canvas.width = 0;
-        canvas.height = 0;
-
-        const floatArray = new Float32Array(w * h * 4);
-        const inv255 = 1.0 / 255.0;
-        const invKnee = 1.0 / (1.0 - IBL_HDR_THRESHOLD);
-        for (let y = 0; y < h; y++) {
-          const srcRow = (h - 1 - y) * w * 4;
-          const dstRow = y * w * 4;
-          for (let x = 0; x < w; x++) {
-            const si = srcRow + x * 4;
-            const di = dstRow + x * 4;
-            const sr = pixels[si] * inv255;
-            const sg = pixels[si + 1] * inv255;
-            const sb = pixels[si + 2] * inv255;
-            const lum = 0.2126 * sr + 0.7152 * sg + 0.0722 * sb;
-            let gain = 1.0;
-            if (lum > IBL_HDR_THRESHOLD) {
-              const t = (lum - IBL_HDR_THRESHOLD) * invKnee;
-              gain = 1.0 + boost * Math.pow(t, IBL_HDR_EXPONENT);
-            }
-            floatArray[di] = Math.pow(sr, 2.2) * gain;
-            floatArray[di + 1] = Math.pow(sg, 2.2) * gain;
-            floatArray[di + 2] = Math.pow(sb, 2.2) * gain;
-            floatArray[di + 3] = 1.0;
-          }
-        }
-
         hdrTex = new THREE.DataTexture(floatArray, w, h, THREE.RGBAFormat, THREE.FloatType);
         hdrTex.mapping = THREE.EquirectangularReflectionMapping;
         const hasFloatLinear = !!(
@@ -437,10 +655,15 @@
         }
         envRT = nextEnvRT;
         loaded = true;
+        trueHdrIbl = !!isTrueHdr;
+        iblEvRange = Number((evStops || 0).toFixed(1));
+        peakLuminance = Number((peakLum || 0).toFixed(2));
 
         if (!scene.userData) scene.userData = {};
         scene.userData.__photoIblTex = envRT.texture;
         scene.userData.__photoIblPreset = presetName;
+        scene.userData.__trueHdrIbl = trueHdrIbl;
+        scene.userData.__iblEvRange = iblEvRange;
         scene.environment = envRT.texture;
 
         if (typeof globalThis !== "undefined") {
@@ -448,10 +671,14 @@
             globalThis.__epiphanyLookdev = {
               preset: presetName,
               photoIblLoaded: true,
+              trueHdrIbl: trueHdrIbl,
+              iblEvRange: iblEvRange,
               iblPreset: presetName
             };
           } else if (!globalThis.__epiphanyLookdev.preset || globalThis.__epiphanyLookdev.preset === presetName) {
             globalThis.__epiphanyLookdev.photoIblLoaded = true;
+            globalThis.__epiphanyLookdev.trueHdrIbl = trueHdrIbl;
+            globalThis.__epiphanyLookdev.iblEvRange = iblEvRange;
             globalThis.__epiphanyLookdev.iblPreset = presetName;
           }
         }
@@ -462,6 +689,138 @@
       } catch (err) {
         if (hdrTex && typeof hdrTex.dispose === "function") hdrTex.dispose();
         if (pmremGen && typeof pmremGen.dispose === "function") pmremGen.dispose();
+        if (typeof o.onError === "function") {
+          o.onError(err);
+        }
+      }
+    }
+
+    if (isHdrAsset) {
+      const fetchFn = o.fetch || (typeof fetch === "function" ? fetch : null);
+      if (!fetchFn) {
+        return handle;
+      }
+
+      // Synchronous procedural fallback only when scene has no prior environment map
+      if (!scene.environment) {
+        fallbackRT = buildProceduralFallbackPMREM(THREE, renderer);
+        if (fallbackRT) {
+          scene.environment = fallbackRT.texture;
+        }
+      }
+
+      const fetchOpts = {};
+      if (typeof AbortController === "function") {
+        abortCtrl = new AbortController();
+        fetchOpts.signal = abortCtrl.signal;
+      }
+
+      Promise.resolve()
+        .then(function () {
+          return fetchFn(assetUrl, fetchOpts);
+        })
+        .then(function (resp) {
+          if (disposed) return null;
+          if (!resp || (resp.ok === false)) {
+            throw new Error("Failed to fetch Radiance HDR IBL (" + assetUrl + "): HTTP " + (resp ? resp.status : "error"));
+          }
+          return resp.arrayBuffer();
+        })
+        .then(function (buf) {
+          abortCtrl = null;
+          if (disposed || !buf) return;
+          const parsed = parseRadianceHdr(buf, {
+            exposureScale: hdrExposure,
+            maxRadiance: maxRadiance
+          });
+          commitFloatEquirectToPMREM(
+            parsed.data,
+            parsed.width,
+            parsed.height,
+            true,
+            parsed.evRange,
+            parsed.peakLuminance
+          );
+        })
+        .catch(function (err) {
+          abortCtrl = null;
+          if (!disposed && typeof o.onError === "function") {
+            o.onError(err);
+          }
+        });
+
+      return handle;
+    }
+
+    const ImageCtor = o.Image || (typeof Image !== "undefined" ? Image : null);
+    const doc = o.document || (typeof document !== "undefined" ? document : null);
+    if (!ImageCtor || !doc || typeof doc.createElement !== "function") {
+      return handle;
+    }
+
+    // Synchronous procedural fallback only when scene has no prior environment map
+    if (!scene.environment) {
+      fallbackRT = buildProceduralFallbackPMREM(THREE, renderer);
+      if (fallbackRT) {
+        scene.environment = fallbackRT.texture;
+      }
+    }
+
+    const img = new ImageCtor();
+    activeImg = img;
+    img.crossOrigin = "anonymous";
+    if ("decoding" in img) {
+      img.decoding = "async";
+    }
+    img.onload = function () {
+      activeImg = null;
+      if (disposed) return;
+      try {
+        const w = img.naturalWidth || img.width || 1024;
+        const h = img.naturalHeight || img.height || 512;
+        const canvas = doc.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) throw new Error("2D canvas context unavailable for photographic IBL");
+        ctx.drawImage(img, 0, 0, w, h);
+        const pixels = ctx.getImageData(0, 0, w, h).data;
+        canvas.width = 0;
+        canvas.height = 0;
+
+        const floatArray = new Float32Array(w * h * 4);
+        const inv255 = 1.0 / 255.0;
+        const invKnee = 1.0 / (1.0 - IBL_HDR_THRESHOLD);
+        let maxLum = 0.0;
+        for (let y = 0; y < h; y++) {
+          const srcRow = (h - 1 - y) * w * 4;
+          const dstRow = y * w * 4;
+          for (let x = 0; x < w; x++) {
+            const si = srcRow + x * 4;
+            const di = dstRow + x * 4;
+            const sr = pixels[si] * inv255;
+            const sg = pixels[si + 1] * inv255;
+            const sb = pixels[si + 2] * inv255;
+            const lum = 0.2126 * sr + 0.7152 * sg + 0.0722 * sb;
+            let gain = 1.0;
+            if (lum > IBL_HDR_THRESHOLD) {
+              const t = (lum - IBL_HDR_THRESHOLD) * invKnee;
+              gain = 1.0 + boost * Math.pow(t, IBL_HDR_EXPONENT);
+            }
+            const lr = Math.pow(sr, 2.2) * gain;
+            const lg = Math.pow(sg, 2.2) * gain;
+            const lb = Math.pow(sb, 2.2) * gain;
+            const lLum = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+            if (lLum > maxLum) maxLum = lLum;
+            floatArray[di] = lr;
+            floatArray[di + 1] = lg;
+            floatArray[di + 2] = lb;
+            floatArray[di + 3] = 1.0;
+          }
+        }
+
+        commitFloatEquirectToPMREM(floatArray, w, h, false, 8.0, maxLum);
+      } catch (err) {
         if (typeof o.onError === "function") {
           o.onError(err);
         }
@@ -1698,7 +2057,11 @@
         scene: scene,
         preset: iblOpts.preset || o.iblPreset || presetCfg.name,
         url: iblOpts.url,
+        format: iblOpts.format,
         hdrBoost: iblOpts.hdrBoost,
+        hdrExposure: iblOpts.hdrExposure,
+        maxRadiance: iblOpts.maxRadiance,
+        fetch: iblOpts.fetch || o.fetch,
         Image: iblOpts.Image || o.Image,
         document: iblOpts.document || o.document,
         onReady: function () {
@@ -1878,6 +2241,8 @@
         bloomEnabled: !!(bloomPass && bloomPass.enabled),
         depthReady: !!depthTarget,
         photoIblLoaded: !!(photoIblHandle && photoIblHandle.isLoaded()),
+        trueHdrIbl: !!(photoIblHandle && photoIblHandle.trueHdrIbl),
+        iblEvRange: photoIblHandle ? photoIblHandle.iblEvRange : 0.0,
         iblPreset: photoIblHandle ? photoIblHandle.preset : presetCfg.name,
         focusDistance: Number(currentFocusDist.toFixed(3)),
         apertureRange: Number(currentAperture.toFixed(3)),
@@ -2106,6 +2471,7 @@
     IBL_PRESETS: IBL_PRESETS,
     linearizeDepth: linearizeDepth,
     computeCircleOfConfusion: computeCircleOfConfusion,
+    parseRadianceHdr: parseRadianceHdr,
     expandSrgbPixelToHdrLinear: expandSrgbPixelToHdrLinear,
     getPreset: getPreset,
     getIblPreset: getIblPreset,
