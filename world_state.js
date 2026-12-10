@@ -148,6 +148,9 @@
       const d = getDeadlines(state)[0];
       return { text: "Build and ship " + c.shipped + "/" + c.qty + " units for " + c.customer + ". " + d.text + " (Open Factory [Tab].)", action: "console" };
     }
+    if (p === "act1_complete") {
+      return { text: "Act 1 complete: Meridian Auto signed the 12-unit pilot order. The garage is yours to keep tinkering in.", action: "ending" };
+    }
     if (p === "morning_ringing" || p === "phone_call") {
       return { text: "The cream wall phone is ringing! Answer the call from Meridian Auto (Detroit).", action: "phone" };
     }
@@ -235,7 +238,29 @@
     if (stage === "tested") return { title: "82C Actuation Verified", next: "Pack the prototype for Meridian Auto (Detroit)", button: "Move to Shipping Box", action: "ship", enabled: true };
     if (stage === "packed") return { title: "Prototype Sealed in the Shipping Box", next: "Sleep: the courier collects the box overnight", button: "Packed for Overnight Courier", action: "ship", enabled: false };
     if (state.finishedUnits > 0) return { title: "Production Unit from Stock (" + state.finishedUnits + " on hand)", next: "The prototype is with Meridian Auto. This is a finished production unit.", button: "Open Factory Console", action: "console", enabled: true };
-    return { title: "Prototype Delivered to Meridian Auto", next: "No valve on the bench. Build production units in the Factory console [Tab].", button: "Open Factory Console", action: "console", enabled: state.phase === "manufacturing" };
+    if (state.phase !== "manufacturing") return { title: "Prototype Delivered to Meridian Auto", next: "The prototype is in Detroit. The bench is clear.", button: "Prototype Delivered", action: "ship", enabled: false };
+    return { title: "Prototype Delivered to Meridian Auto", next: "No valve on the bench. Build production units in the Factory console [Tab].", button: "Open Factory Console", action: "console", enabled: true };
+  }
+
+  // What the player did in Act 1, for the ending card. Null until the pilot order is signed.
+  function getAct1Summary(state) {
+    const o = state.pilotOrder;
+    if (!o) return null;
+    const d = state.dyno;
+    const torques = Object.keys(state.torqueResults || {}).map(function (k) { return state.torqueResults[k].toFixed(1) + " Nm"; });
+    return {
+      title: "Act 1 Complete",
+      subtitle: "The Garage Prototype",
+      closingLine: "One valve, twenty parts, one night at the bench, and a purchase order with your name on it. The garage is quiet again, but it will not stay that way.",
+      rows: [
+        { label: "Built", value: state.installedParts.length + " of " + getSim().BOM_PARTS.length + " parts seated by hand" + (torques.length ? ", flange bolts at " + torques.join(", ") : "") },
+        { label: "Dyno result", value: "Opened at 82 C, " + Number(d.strokeMm).toFixed(1) + " mm stroke, " + Number(d.leakSccm).toFixed(1) + " sccm leak" },
+        { label: "Shipped", value: "Sealed, collected overnight, delivered to Meridian Auto in Detroit" },
+        { label: "Order signed", value: "Day " + o.signedDay + ", " + getSim().formatClock(o.signedClockMin) + ": " + o.qty + " pilot units at $" + o.unitPrice + " each ($" + (o.qty * o.unitPrice).toLocaleString("en-US") + ")" },
+        { label: "Time taken", value: o.signedDay === 2 ? "One night and a morning" : (o.signedDay - 1) + " nights" }
+      ],
+      nextCard: "Act 2 is in production."
+    };
   }
 
   // Returns a list of broken invariants (empty when the state is sound).
@@ -283,6 +308,7 @@
     if (s.totalBuilt - s.totalShipped !== s.finishedUnits) bad.push("Built minus shipped must equal stock on hand.");
     if (s.workHoursLeft < 0) bad.push("Work hours left is negative.");
     const c = s.activeContract;
+    if (s.phase === "act1_complete" && (c || !s.pilotOrder)) bad.push("A finished Act 1 has a signed pilot order and no running order clock.");
     if (c) {
       if (rank < 6) bad.push("A contract is active before the pilot call.");
       if (!(c.shipped >= 0 && c.shipped < c.qty)) bad.push("Active contract shipped count is outside 0..qty-1.");
@@ -308,6 +334,7 @@
     getRecap: getRecap,
     getActionAvailability: getActionAvailability,
     getBenchCard: getBenchCard,
+    getAct1Summary: getAct1Summary,
     checkInvariants: checkInvariants
   };
 });

@@ -387,7 +387,18 @@
   // Snake-case-safe material classification patterns (American English)
   const RE_OPTICAL_EXEMPT = /cornea|eye_cornea|glasses_lens|borosilicate|acrylic_tube|dyno_fluid|dyno_meniscus|gauge_glass|moonlight_glass|glass_cnc_window|pvc_curtain|eyelash|hair_card|(?:^|[^a-z])(mirror|coffee)(?:[^a-z]|$)/i;
   const RE_EMISSIVE_DIFFUSER = /led_|_led(?:[^a-z]|$)|bulb|shop_tube|headlight|troffer|monitor_screen|(?:^|[^a-z])display(?:[^a-z]|$)|fixture|neon|beacon/i;
+  // Printed, drawn or lens surfaces: the procedural breakup shaders would only add noise over text and
+  // graphics, or streaks over glass, so these keep their own textures and get no class shader.
+  const RE_PLAIN_SURFACE = /label|decal|sticker|poster|blueprint|graph_paper|(?:^|[^a-z])(paper|chart|charts|dial|lcd|tape)(?:[^a-z]|$)|car_glass|(?:^|[^a-z])lens(?:[^a-z]|$)|taillight|headlight/i;
   const CLASS_RULES = [
+    // Specific shop items first: several were caught by broader words below (a bottle cap is not a hat,
+    // a drive belt is not leather, a parts bin is not cast metal).
+    ["rubber_epdm", /assembly_mat|esd_mat|serpentine|drive_belt|packing_foam|(?:^|[^a-z])foam(?:[^a-z]|$)/i, null],
+    ["ceramic_plastic", /akro|(?:coolant|oil|radiator|fuel|filler)_cap|bezel|bottle|cleaner|overflow_tank|used_oil|(?:^|[^a-z])(drill|wire)(?:[^a-z]|$)|(?:^|[^a-z])wire_/i, /braid|steel|spine/i],
+    ["painted_industrial", /tool_?chest|jerrycan|oil_tin|lubricant_spray|spray_paint|power_box|desk_lamp|lamp_arm/i, null],
+    ["brushed_metal", /braided_steel|spring_steel|bronze|thermocouple_braid/i, null],
+    ["cast_metal", /rusty|rusted/i, null],
+    ["fabric_weave", /(?:^|[^a-z])(rag|towel|shoptowel)(?:[^a-z]|$)|shop_rag/i, null],
     ["skin_pores", /(?:^|[^a-z])(skin|flesh)(?:[^a-z]|$)|mat_face_|face_machinist|face_mechanic|face_carpenter|face_packer|face_exec|face_skin|head_skin|neck_skin|hand_skin/i, /leather|rubber|nitrile|boot|shoe/i],
     ["leather_grain", /leather|saddle|holster|briefcase|portfolio|upholstery|chair_leather|(?:^|[^a-z])(belt|boot|shoe)(?:[^a-z]|$)/i, /rubber|sole/i],
     ["rubber_epdm", /rubber|epdm|esd_mat|gasket|o_ring|oring|bumper|tread|nitrile|neoprene|silicone|weatherstrip|wiper|trimdark|trim_dark|(?:^|[^a-z])(tire|tyre|sole|hose|cable|cord|seal|grip)(?:[^a-z]|$)/i, null],
@@ -446,8 +457,10 @@
       return { classId: "ceramic_plastic", exempt: false, isEmissive: true };
     }
 
+    const plain = RE_PLAIN_SURFACE.test(matTag);
     const byName = (matTag && matchClassRules(matTag)) || matchClassRules(fullTag);
-    if (byName) return { classId: byName, exempt: false, isEmissive: false };
+    if (byName) return { classId: byName, exempt: false, isEmissive: false, plain: plain };
+    if (plain) return { classId: "ceramic_plastic", exempt: false, isEmissive: false, plain: true };
 
     const metalness = typeof mat.metalness === "number" ? mat.metalness : 0.0;
     const roughness = typeof mat.roughness === "number" ? mat.roughness : 0.5;
@@ -756,7 +769,7 @@
           stats.humanShaders += 1;
           changed = true;
         }
-      } else if (!info.isEmissive && installCustomPbrShader(mat, pack.cfg.shaderMode)) {
+      } else if (!info.isEmissive && !info.plain && installCustomPbrShader(mat, pack.cfg.shaderMode)) {
         stats.shadersInjected += 1;
         changed = true;
       }

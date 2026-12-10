@@ -11,6 +11,7 @@ const ROOT = path.resolve(__dirname, "..");
 
 const spatialMod = require("../audio_spatial.js");
 const simMod = require("../sim.js");
+simMod.setActsUnlocked(5); // this file covers the later acts, which the live game keeps locked
 
 function createFakeClock() {
   let nowMs = 0;

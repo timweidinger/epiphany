@@ -3687,7 +3687,7 @@
       scene.add(hemi);
 
       // Low-angle 6:30 AM golden-hour sunrise sunlight casting long crisp raking shadows from every worker & truck tire!
-      const dirSun = new THREE.DirectionalLight(0xffb45c, 3.85);
+      const dirSun = new THREE.DirectionalLight(0xffd2a8, 3.0);
       dirSun.position.set(28, 5.2, 10);
       if (root.EPIPHANY_LOOKDEV && root.EPIPHANY_LOOKDEV.applyCleanShadowBias) {
         root.EPIPHANY_LOOKDEV.applyCleanShadowBias(dirSun, 2048, {

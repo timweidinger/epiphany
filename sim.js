@@ -30,7 +30,18 @@
     ship_batch: 30,
     crew_shift: 480
   };
-  const PHASE_RANK = { title: 0, explore_garage: 1, assemble: 1, dyno_ready: 2, dyno_running: 2, eureka: 3, pack_ready: 3, packed: 4, sleep_ready: 4, morning_ringing: 5, phone_call: 5, manufacturing: 6 };
+  // How many acts the live game lets the player reach. Act 2 and later stay in the repo behind this lock.
+  // Developers raise it for a session with setActsUnlocked (game.html reads the localStorage key
+  // "epiphany_dev_acts"); nothing in the normal UI, URL or keyboard can change it.
+  const ACTS_UNLOCKED_DEFAULT = 1;
+  let actsUnlocked = ACTS_UNLOCKED_DEFAULT;
+  function getActsUnlocked() { return actsUnlocked; }
+  function setActsUnlocked(n) {
+    const v = Math.floor(Number(n));
+    actsUnlocked = v >= 1 && v <= 5 ? v : ACTS_UNLOCKED_DEFAULT;
+    return actsUnlocked;
+  }
+  const PHASE_RANK = { act1_complete: 6, title: 0, explore_garage: 1, assemble: 1, dyno_ready: 2, dyno_running: 2, eureka: 3, pack_ready: 3, packed: 4, sleep_ready: 4, morning_ringing: 5, phone_call: 5, manufacturing: 6 };
   const LABOR_BURDEN = 1.45;
   const FOUNDER_DAILY_HOURS = 10;
 
@@ -1021,6 +1032,7 @@
       invoiceSeq: 0,
       failedContracts: [],
       phoneStep: 0,
+      pilotOrder: null, // the signed Meridian pilot order: { id, customer, title, qty, unitPrice, netDays, deadlineDays, signedDay, signedClockMin }
       // Manufacturing & Business Economy
       cash: 2400,
       rawKits: 0,
@@ -1410,7 +1422,7 @@
       res.event = res.state.phase === "morning_ringing" ? "morning_ringing" : "new_day";
       return res;
     }
-    if (state.phase === "manufacturing") {
+    if (state.phase === "manufacturing" || state.phase === "act1_complete") {
       return advanceManufacturingDay(state);
     }
     const reason = state.phase === "morning_ringing" || state.phase === "phone_call"
@@ -1446,22 +1458,44 @@
       return { state: s, ok: false, reason: "Answer Meridian Auto on the wall phone first." };
     }
     const po = OEM_CONTRACTS[0];
-    s.activeContract = {
+    s.pilotOrder = {
       id: po.id,
       customer: po.customer,
       title: po.title,
       qty: po.qty,
-      shipped: 0,
       unitPrice: po.unitPrice,
       netDays: po.netDays,
-      acceptedDay: s.day,
-      dueDay: s.day + po.deadlineDays,
-      reputationReward: po.reputationReward
+      deadlineDays: po.deadlineDays,
+      signedDay: s.day,
+      signedClockMin: s.clockMin
     };
+    s.timeOfDay = timeOfDayFromClock(s.clockMin);
+    if (actsUnlocked < 2) {
+      // Act 1 ends here. The order is signed, but its delivery clock only starts when Act 2 opens.
+      s.phase = "act1_complete";
+      addLog(s, "Signed the Meridian Auto Pilot PO: 12 units @ $145/unit ($1,740 total, Net-30). Act 1 complete.");
+      return { state: s, ok: true, contract: s.pilotOrder, act1Complete: true };
+    }
+    s.activeContract = pilotContractFromOrder(s.pilotOrder, s.day);
     s.phase = "manufacturing";
-    s.timeOfDay = "morning";
     addLog(s, "Accepted Meridian Auto Pilot PO: 12 units @ $145/unit ($1,740 total, Net-30, due Day " + s.activeContract.dueDay + ").");
     return { state: s, ok: true, contract: s.activeContract };
+  }
+
+  function pilotContractFromOrder(order, startDay) {
+    const po = OEM_CONTRACTS[0];
+    return {
+      id: order.id,
+      customer: order.customer,
+      title: order.title,
+      qty: order.qty,
+      shipped: 0,
+      unitPrice: order.unitPrice,
+      netDays: order.netDays,
+      acceptedDay: startDay,
+      dueDay: startDay + order.deadlineDays,
+      reputationReward: po.reputationReward
+    };
   }
 
   // ---- Factory & Manufacturing Economics ----
@@ -1885,6 +1919,77 @@
     ];
   }
 
+  // How each ThermoLock-82 part goes in (assets/thermolock82.glb layout: the main bore runs along +X).
+  // axis: unit vector, in assembly space, pointing out of the hole the part seats in. It is also the part's own
+  //   symmetry axis, so a threaded part turns about it and nothing else.
+  // approach: distance from the seat, along axis, at which the part is fully clear of the hole (meters).
+  // threadPitch (meters per turn) and threadTurns: right-hand thread run-down.
+  // torqueAngle: final angle the torque wrench turns the bolt through (radians).
+  // wrenchStartDeg: wrench handle direction at the start of the pull, measured about axis from +Y.
+  const ASSEMBLY_KINEMATICS = {
+    1:  { axis: [0, 1, 0], approach: 0.050 },
+    2:  { axis: [1, 0, 0], approach: 0.097 },
+    3:  { axis: [-1, 0, 0], approach: 0.030, threadPitch: 0.004, threadTurns: 1 },
+    4:  { axis: [0, 0, 1], approach: 0.030, threadPitch: 0.004, threadTurns: 1 },
+    5:  { axis: [1, 0, 0], approach: 0.097 },
+    6:  { axis: [1, 0, 0], approach: 0.064, elastomer: true },
+    7:  { axis: [1, 0, 0], approach: 0.057 },
+    8:  { axis: [1, 0, 0], approach: 0.058 },
+    9:  { axis: [1, 0, 0], approach: 0.051 },
+    10: { axis: [1, 0, 0], approach: 0.067 },
+    11: { axis: [1, 0, 0], approach: 0.031, elastomer: true },
+    12: { axis: [1, 0, 0], approach: 0.039 },
+    13: { axis: [1, 0, 0], approach: 0.028 },
+    14: { axis: [1, 0, 0], approach: 0.023 },
+    15: { axis: [1, 0, 0], approach: 0.020, elastomer: true },
+    16: { axis: [1, 0, 0], approach: 0.030 },
+    17: { axis: [1, 0, 0], approach: 0.044, threadPitch: 0.0022, threadTurns: 5, torqueAngle: Math.PI / 3, wrenchStartDeg: 40 },
+    18: { axis: [1, 0, 0], approach: 0.044, threadPitch: 0.0022, threadTurns: 5, torqueAngle: Math.PI / 3, wrenchStartDeg: 85 },
+    19: { axis: [1, 0, 0], approach: 0.044, threadPitch: 0.0022, threadTurns: 5, torqueAngle: Math.PI / 3, wrenchStartDeg: -5 },
+    20: { axis: [0, 1, 0], approach: 0.030, threadPitch: 0.0023, threadTurns: 5 }
+  };
+  const INSTALL_CARRY_S = 0.55;
+  const INSTALL_TORQUE_S = 0.4;
+  const INSTALL_THREAD_TURNS_PER_S = 2.5;
+
+  // Pose of a part t seconds into its install, as three numbers the renderer turns into a transform:
+  //   carry: 0..1 along the hand-carry from the tray to the approach point on the axis (orientation lines up here);
+  //   along: distance from the seat along axis (approach down to 0);
+  //   spin:  angle still to turn, about axis. It only ever falls, which is clockwise seen from the head
+  //          (right-hand thread), and while threads are engaged along === spin / 2pi * threadPitch.
+  // stage "full" runs tray to seat, "snug" stops with torqueAngle left for the wrench, "torque" is that last pull.
+  function computeInstallPose(kin, t, stage) {
+    const k = kin || {};
+    const smooth = function (u) { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
+    const pitch = k.threadPitch || 0;
+    const perRad = pitch / (2 * Math.PI);
+    const fullSpin = (k.threadTurns || 0) * 2 * Math.PI;
+    const torqueAngle = Math.min(k.torqueAngle || 0, fullSpin);
+    if (stage === "torque") {
+      const u = Math.max(0, Math.min(1, t / INSTALL_TORQUE_S));
+      const spin = torqueAngle * (1 - u) * (1 - u);
+      return { carry: 1, along: spin * perRad, spin: spin, done: u >= 1, duration: INSTALL_TORQUE_S };
+    }
+    const endSpin = stage === "snug" ? torqueAngle : 0;
+    const threadTravel = fullSpin * perRad;
+    const approach = Math.max(k.approach || 0, threadTravel);
+    const insertS = 0.2 + (approach - threadTravel) / 0.3;
+    const threadS = (fullSpin - endSpin) / (2 * Math.PI) / INSTALL_THREAD_TURNS_PER_S;
+    const duration = INSTALL_CARRY_S + insertS + threadS;
+    const time = Math.max(0, t);
+    const done = time >= duration - 1e-9;
+    if (time < INSTALL_CARRY_S) {
+      return { carry: smooth(time / INSTALL_CARRY_S), along: approach, spin: fullSpin, done: false, duration: duration };
+    }
+    if (!done && time < INSTALL_CARRY_S + insertS) {
+      const u = smooth((time - INSTALL_CARRY_S) / insertS);
+      return { carry: 1, along: approach + (threadTravel - approach) * u, spin: fullSpin, done: false, duration: duration };
+    }
+    const u = done || threadS <= 0 ? 1 : smooth((time - INSTALL_CARRY_S - insertS) / threadS);
+    const spin = fullSpin + (endSpin - fullSpin) * u;
+    return { carry: 1, along: spin * perRad, spin: spin, done: done, duration: duration };
+  }
+
   function computeAllExplodedPositions(factor, opts) {
     const cfg = opts || {};
     const installedMap = cfg.installedOffsets || null;
@@ -1911,7 +2016,7 @@
       : 0.0;
 
     const dynoDone = !!(s.dyno && s.dyno.completed) || !!s.packedPrototype || !!s.shippedPrototype || s.phase === "manufacturing" || stage >= 2;
-    const poSigned = s.phase === "manufacturing" || !!s.activeContract || (Array.isArray(s.completedContracts) && s.completedContracts.length > 0) || stage >= 2;
+    const poSigned = s.phase === "manufacturing" || s.phase === "act1_complete" || !!s.activeContract || (Array.isArray(s.completedContracts) && s.completedContracts.length > 0) || stage >= 2;
     const crewHired = !!(a2 && (
       (Array.isArray(a2.crew) && a2.crew.length > 0) ||
       Number(a2.shiftCount || 0) > 0 ||
@@ -2018,7 +2123,15 @@
       }
     ];
 
-    let activeIndex = 3;
+    // Locked acts are not mentioned at all: the arc ends with the step the player can reach.
+    if (actsUnlocked < 2) {
+      steps.length = 1;
+      if (step1Done) {
+        steps[0].progressText = "82C Verified | Pilot PO Signed | Act 1 Complete";
+        steps[0].action = "ending";
+      }
+    }
+    let activeIndex = steps.length - 1;
     for (let i = 0; i < steps.length; i++) {
       if (steps[i].status === "active") {
         activeIndex = i;
@@ -2131,7 +2244,7 @@
     // Version 1 set the shipped flag at packing time, before the courier came. Under the current rules the
     // prototype ships when the founder sleeps, so a version 1 save that has not slept yet is only packed.
     if (fromVersion === 1 && PHASE_RANK[m.phase] === 4) m.shippedPrototype = false;
-    const hasBusiness = m.stage >= 2 || !!m.activeContract || m.completedContracts.length > 0 || m.totalShipped > 0;
+    const hasBusiness = m.phase !== "act1_complete" && (m.stage >= 2 || !!m.activeContract || m.completedContracts.length > 0 || m.totalShipped > 0);
     let rank = PHASE_RANK[m.phase];
     if (m.phase !== "title") {
       if (hasBusiness && rank < 6) fix("phase", "manufacturing", "Phase advanced to match signed business.");
@@ -2153,6 +2266,27 @@
     fix("packedPrototype", rank >= 4, rank >= 4 ? "Prototype marked packed to match the phase." : "Prototype unpacked to match the phase.");
     fix("shippedPrototype", rank >= 5, rank >= 5 ? "Prototype marked shipped: it left the garage." : "Prototype marked not yet collected.");
     if (rank >= 5 && m.day < 2) fix("day", 2, "Day advanced past the first night.");
+
+    // Act lock. A save from Act 2 or later loads as a finished Act 1 in the garage; its later-act progress is
+    // kept untouched in the save (lockedProgress plus the act2, factory and OEM data) and comes back when the
+    // acts are unlocked. A finished Act 1 save opened with Act 2 unlocked starts the pilot order's clock then.
+    if (rank >= 6 && (!m.pilotOrder || typeof m.pilotOrder !== "object")) {
+      const po = OEM_CONTRACTS[0];
+      const signedDay = m.activeContract && isFinite(m.activeContract.acceptedDay) ? m.activeContract.acceptedDay : 2;
+      m.pilotOrder = { id: po.id, customer: po.customer, title: po.title, qty: po.qty, unitPrice: po.unitPrice, netDays: po.netDays, deadlineDays: po.deadlineDays, signedDay: signedDay, signedClockMin: DAY_START_MIN + ACTION_COSTS.phone_call };
+    }
+    if (actsUnlocked < 2 && m.phase === "manufacturing") {
+      m.lockedProgress = { phase: "manufacturing", activeContract: m.activeContract || null };
+      m.phase = "act1_complete";
+      m.activeContract = null;
+      if (fromVersion === SAVE_VERSION) repairs.push("Later acts are locked: loaded as a finished Act 1.");
+    } else if (actsUnlocked >= 2 && m.phase === "act1_complete") {
+      const kept = m.lockedProgress && typeof m.lockedProgress === "object" ? m.lockedProgress : null;
+      m.phase = "manufacturing";
+      m.activeContract = kept ? kept.activeContract : (m.completedContracts.indexOf(m.pilotOrder.id) === -1 ? pilotContractFromOrder(m.pilotOrder, m.day) : null);
+      delete m.lockedProgress;
+    }
+    if (m.phase === "act1_complete" && m.activeContract) fix("activeContract", null, "No order clock runs while Act 2 is locked.");
     if (rank < 6 && m.activeContract) fix("activeContract", null, "Removed a contract signed before the pilot call.");
 
     // Shipments: the prototype has exactly one record once packed, and none before.
@@ -2232,6 +2366,8 @@
     installPart,
     getPartEngineeringSpec,
     getTotalBomCogs,
+    ASSEMBLY_KINEMATICS,
+    computeInstallPose,
     computeExplodedPosition,
     computeAllExplodedPositions,
     getCampaignJourneyProgress,
@@ -2264,6 +2400,9 @@
     upgradeFactoryStage,
     advanceManufacturingDay,
     advanceTime,
+    ACTS_UNLOCKED_DEFAULT,
+    getActsUnlocked,
+    setActsUnlocked,
     getPrototypeStage,
     timeOfDayFromClock,
     formatClock,
