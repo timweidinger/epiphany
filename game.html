@@ -4660,8 +4660,113 @@ window.EPI_BOOT = (function () {
 
   function handsOnPartIsTorqued(idx) { return !!SIM.BOM_PARTS[idx - 1].needsTorque; }
 
+  // Flange bolts go in by hand to snug, then the click wrench is set on the head and pulled round to 12 Nm.
+  let handsOnSnugBolt = 0; // bolt run down snug by hand, waiting for the wrench
+  let wrenchOnBolt = 0;    // bolt the wrench socket sits on
+  let wrenchNm = 0;
+  const wrenchAxisW = new THREE.Vector3(1, 0, 0);
+  const wrenchAlignQ = new THREE.Quaternion();
+  const _wrQ = new THREE.Quaternion();
+  const _wrV = new THREE.Vector3();
+  // Lying on the bench on its side: handle along +X, the hex bit pointing back toward the wall.
+  const WRENCH_REST_Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)));
+  const WRENCH_REST_LIFT = 0.011; // socket radius: the origin sits this far above the bench
+
+  function benchTopY() { return ASSEMBLY_CENTER.y - VISE_BASE - 0.054; }
+
+  function placeWrenchAtRest() {
+    partsLayer.attach(torqueWrench);
+    torqueWrench.position.set(ASSEMBLY_CENTER.x - 0.19, benchTopY() + WRENCH_REST_LIFT, ASSEMBLY_CENTER.z + 0.19); // front row of the mat, between fitting 4 and the dome cap
+    torqueWrench.quaternion.copy(WRENCH_REST_Q);
+    torqueWrench.visible = true;
+  }
+
+  let wrenchValue = 0;
+  // A threaded bolt belongs to the assembly: its seat in the assembly's frame, opened out with the exploded view.
+  function boltSeatLocal(idx, out) {
+    const p = SIM.computeExplodedPosition(INSTALLED_OFFSETS[idx], EXPLODED_OFFSETS[idx] || SIM.BOM_PARTS[idx - 1].explodeVec, explodedAnim, getActiveExplodeScale());
+    return out.set(p[0], p[1], p[2]);
+  }
+
+  // A flange bolt run down snug: on its seat, one torque angle short of its final turn.
+  function poseSnugBolt(idx) {
+    const m = partMeshes[idx];
+    const kin = getPartKinematics(idx);
+    const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
+    assemblyRoot.attach(m);
+    boltSeatLocal(idx, m.position);
+    _wrV.fromArray(kin.axis);
+    m.quaternion.setFromAxisAngle(_wrV, kin.torqueAngle).multiply(_wrQ.setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2])));
+  }
+
+  // Wrench and bolt at a share v (0 snug, 1 at the click) of the final torque angle.
+  function poseWrenchOnBolt(idx, v) {
+    const kin = getPartKinematics(idx);
+    const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
+    wrenchValue = v;
+    _wrV.fromArray(kin.axis);
+    assemblyRoot.attach(torqueWrench);
+    boltSeatLocal(idx, torqueWrench.position).addScaledVector(_wrV, 0.011);
+    partMeshes[idx].position.copy(boltSeatLocal(idx, _kinB));
+    torqueWrench.quaternion.setFromAxisAngle(_wrV, kin.wrenchStartDeg * Math.PI / 180 - v * kin.torqueAngle).multiply(wrenchAlignQ);
+    partMeshes[idx].quaternion.setFromAxisAngle(_wrV, (1 - v) * kin.torqueAngle).multiply(_wrQ.setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2])));
+  }
+
+  function setWrenchFit(idx) {
+    const f = handsOn.fits.get("wrench");
+    const kin = getPartKinematics(idx);
+    const off = INSTALLED_OFFSETS[idx];
+    f.axis.fromArray(kin.axis);
+    wrenchAlignQ.setFromUnitVectors(_kinX, f.axis);
+    f.seatPos.set(off[0], off[1], off[2]).addScaledVector(f.axis, 0.011);
+    f.seatQuat.setFromAxisAngle(f.axis, kin.wrenchStartDeg * Math.PI / 180).multiply(wrenchAlignQ);
+    wrenchAxisW.copy(f.axis).negate(); // the knob raises its value turning about +axis: tightening is about -bolt axis
+    const k = handsOn.knobs.get("torque");
+    k.value = 0;
+    k.turns = kin.torqueAngle / (Math.PI * 2);
+  }
+
+  function onTorqueTurn(v) {
+    if (!wrenchOnBolt) return;
+    const idx = wrenchOnBolt;
+    poseWrenchOnBolt(idx, v);
+    const nm = 12.0 * v;
+    if (Math.floor(nm / 2) !== Math.floor(wrenchNm / 2)) handFoley("creak");
+    wrenchNm = nm;
+    if (v < 1) return;
+    // The click: the wrench breaks over at its set torque and the bolt is done.
+    wrenchOnBolt = 0;
+    handsOnSnugBolt = 0;
+    wrenchNm = 0;
+    handsOn.forget("wrench");
+    handsOn.setRest("wrench", torqueWrench.position, torqueWrench.quaternion);
+    executePartInstall(idx, 12.0, true);
+  }
+
+  function resetHandsOnTorque() {
+    handsOnSnugBolt = 0;
+    wrenchOnBolt = 0;
+    wrenchNm = 0;
+    if (handsOn) handsOn.forget("wrench");
+    placeWrenchAtRest();
+  }
+
   function handsOnBenchLive() {
     return cameraMode === "workbench" && !state.explodedView && state.phase !== "title";
+  }
+
+  // The bench works in world space: what the hand holds hangs from a group at the scene origin, and the mat's
+  // bounds follow partsLayer when the workbench is moved (EPIPHANY_GARAGE_WORLD.BENCH_DX).
+  const handsCarry = new THREE.Group();
+  handsCarry.name = "assembly_hands_carry";
+  scene.add(handsCarry);
+  const handsOnBounds = { minX: -0.44, maxX: 0.44, minZ: -2.72, maxZ: -2.22 };
+  function syncHandsOnBounds() {
+    partsLayer.updateMatrixWorld(true);
+    const dx = partsLayer.position.x;
+    handsOnBounds.minX = -0.44 + dx;
+    handsOnBounds.maxX = 0.44 + dx;
   }
 
   if (VERB_LIB) {
@@ -4669,9 +4774,9 @@ window.EPI_BOOT = (function () {
       THREE: THREE,
       camera: camera,
       frame: assemblyRoot,
-      carryParent: partsLayer,
+      carryParent: handsCarry,
       carryY: 1.01,
-      bounds: { minX: -0.44, maxX: 0.44, minZ: -2.72, maxZ: -2.22 },
+      bounds: handsOnBounds,
       viewport: function () { handsOnViewport.w = window.innerWidth; handsOnViewport.h = window.innerHeight; return handsOnViewport; },
       colliders: function () {
         handsOnColliders.length = 0;
@@ -4688,7 +4793,10 @@ window.EPI_BOOT = (function () {
         }
         return handsOnColliders;
       },
-      groundY: function (x, z, h) { return TRAY_SLOTS[h.id] ? TRAY_SLOTS[h.id].y : 0.92; },
+      groundY: function (x, z, h) {
+        if (h.id === "wrench") return benchTopY() + WRENCH_REST_LIFT;
+        return TRAY_SLOTS[h.id] ? TRAY_SLOTS[h.id].y : 0.92;
+      },
       onEvent: onHandsOnEvent
     });
     handsOn.registerKnob({
@@ -4705,6 +4813,28 @@ window.EPI_BOOT = (function () {
         if (!wasClamped && viseClamp >= 0.999 && state.installedParts.indexOf(1) !== -1 && SPATIAL_AUDIO) handFoley("clamp");
         else if (Math.abs(dv) > 0 && SPATIAL_AUDIO && Math.floor((v - dv) * 12) !== Math.floor(v * 12)) handFoley("tick");
       }
+    });
+    handsOn.registerKnob({
+      id: "torque",
+      object: torqueWrench,
+      center: function () { return torqueWrench.getWorldPosition(_kinB); },
+      axis: wrenchAxisW,
+      radius: 0.17,
+      grip: function () { return torqueWrench.localToWorld(_kinA.set(0.032, 0.17, 0)); },
+      turns: 1 / 6,
+      enabled: function () { return handsOnBenchLive() && wrenchOnBolt > 0; },
+      onChange: onTorqueTurn
+    });
+    handsOn.registerFit({
+      id: "wrench",
+      seatPos: new THREE.Vector3(),
+      seatQuat: new THREE.Quaternion(),
+      axis: new THREE.Vector3(1, 0, 0),
+      verb: "insert",
+      approach: 0.03,
+      symmetric: true,
+      captureR: 0.04,
+      enabled: function () { return handsOnBenchLive() && handsOnSnugBolt > 0 && !wrenchOnBolt; }
     });
   }
 
@@ -4731,15 +4861,19 @@ window.EPI_BOOT = (function () {
       const size = lb.getSize(new THREE.Vector3());
       const radius = Math.max(0.006, 0.5 * Math.max(size.x, size.y, size.z) * 0.75);
       const axis = new THREE.Vector3().fromArray(kin.axis);
+      const centroid = (partCentroids[i] || lb.getCenter(new THREE.Vector3())).clone();
       handsOn.registerHoldable({
         id: i,
         object: m,
-        centroid: (partCentroids[i] || lb.getCenter(new THREE.Vector3())).clone(),
+        centroid: centroid,
         radius: radius,
         axisLocal: axis.clone(),
         fitId: i,
+        hand: verbDef.hand,
+        // Grip frame for the hands: on the part's axis level with its middle, +X along the axis.
+        grip: { pos: axis.clone().multiplyScalar(centroid.dot(axis)), quat: new THREE.Quaternion().setFromUnitVectors(_kinX, axis) },
         canGrab: function (st) {
-          if (!handsOnBenchLive() || handsOnPartIsTorqued(i)) return false;
+          if (!handsOnBenchLive()) return false;
           if (state.installedParts.indexOf(i) !== -1) return false; // taking parts back out comes with removal
           return st === "rest" || st === "fitted";
         }
@@ -4760,12 +4894,24 @@ window.EPI_BOOT = (function () {
         symmetric: !!verbDef.symmetric,
         captureR: i === 1 ? 0.045 : 0.03,
         enabled: function () {
-          return handsOnBenchLive() && SIM.canInstallPart(state, i) && !handsOnPartIsTorqued(i) && (i === 1 || viseClamp >= 0.999);
+          return handsOnBenchLive() && SIM.canInstallPart(state, i) && i !== handsOnSnugBolt && (i === 1 || viseClamp >= 0.999);
         }
       });
       const lab = trayLabels.children[i - 1];
       lab.position.set(TRAY_SLOTS[i].x + 0.004, 0.9055, TRAY_SLOTS[i].z + Math.max(0.026, Math.max(size.x, size.z) * 0.5 + 0.012));
     }
+    if (!handsOn.holdables.has("wrench")) placeWrenchAtRest();
+    handsOn.registerHoldable({
+      id: "wrench",
+      object: torqueWrench,
+      centroid: new THREE.Vector3(0.032, 0.09, 0),
+      radius: 0.02,
+      axisLocal: new THREE.Vector3(1, 0, 0),
+      fitId: "wrench",
+      hand: "handle",
+      grip: { pos: new THREE.Vector3(0.032, 0.17, 0), quat: new THREE.Quaternion().setFromUnitVectors(_kinX, new THREE.Vector3(0, 1, 0)) },
+      canGrab: function () { return handsOnBenchLive() && !wrenchOnBolt; }
+    });
   }
 
   function handFoley(kind) {
@@ -4785,8 +4931,28 @@ window.EPI_BOOT = (function () {
       handFoley(type);
       if (type === "bind") AudioMgr.playSfx("sfx_ratchet");
     } else if (type === "seat") {
-      executePartInstall(idx, 0, true);
+      if (idx === "wrench") {
+        // The socket is on the bolt head: from here the handle is pulled round to the click.
+        handsOn.markSeated("wrench");
+        wrenchOnBolt = handsOnSnugBolt;
+        wrenchNm = 0;
+        wrenchValue = 0;
+        poseWrenchOnBolt(wrenchOnBolt, 0);
+        handFoley("contact");
+      } else if (handsOnPartIsTorqued(idx)) {
+        // Run down snug by hand: it waits on its seat for the torque wrench.
+        handsOn.markSeated(idx);
+        handsOnSnugBolt = idx;
+        poseSnugBolt(idx);
+        setWrenchFit(idx);
+        handFoley("setdown");
+      } else {
+        executePartInstall(idx, 0, true);
+      }
+    } else if (type === "release" && idx === "wrench" && d.state === "falling") {
+      torqueWrench.quaternion.copy(WRENCH_REST_Q); // put down, it lies on its side
     }
+    if (type === "regrip" && fpHands) fpHands.onEvent("regrip", d);
   }
   registerHandsOnParts();
   setViseClamp(0);
@@ -5404,6 +5570,40 @@ window.EPI_BOOT = (function () {
   function garageGateTick(nowMs) { return garageGate.tick(nowMs); }
   function whenGarageReady(fn) { garageGate.whenReady(fn); }
   function startGarageSession() { garageGate.startSession(); }
+
+  // Prologue loading, only behind the developer switch. The lot (plant_lot.glb once epi-plant ships it, the
+  // stand-in mount until then, plus the player's car, which the garage reuses from cache) downloads at boot;
+  // the plant interior downloads while the player crosses the lot, and the garage while they drive home.
+  // Whoever mounts a space calls prologueSpaces.enter(spaceId, hooks) for its loading screen.
+  const PROLOGUE_GLBS = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
+  const prologueSpaces = SIM.isPrologueEnabled() && PERF && PERF.createSpaceLoader ? PERF.createSpaceLoader({
+    cache: PERF.sharedAssetCache,
+    boot: BOOT,
+    fallbackBytes: ASSET_MANIFEST.glbBytes,
+    isAvailable: function (url) { return PROLOGUE_GLBS.indexOf(url) !== -1; },
+    spaces: {
+      plant_lot: { files: ["assets/plant_lot.glb", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" } },
+      plant_interior: { files: ["assets/plant_interior.glb"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
+      garage: { files: ["assets/garage_shell.glb", "assets/garage_car.glb", "assets/garage.glb", "assets/thermolock82.glb"], texts: { downloading: "Downloading garage models", ready: "Garage ready" } }
+    },
+    phases: {
+      lot: { space: "plant_lot", prefetch: ["plant_interior"] },
+      drive: { prefetch: ["garage"] }
+    }
+  }) : null;
+  if (prologueSpaces) prologueSpaces.prefetch("plant_lot");
+  // With the prologue on, a file the lot already fetched is parsed from that copy instead of downloaded again.
+  function loadPrologueShared(loader, file, onLoad, onProgress, onError) {
+    if (!prologueSpaces) return loader.load(file, onLoad, onProgress, onError);
+    PERF.sharedAssetCache.fetchArrayBuffer(file, onProgress).then(function (buf) {
+      loader.parse(buf.slice(0), file.slice(0, file.lastIndexOf("/") + 1), onLoad, onError);
+    }, onError);
+  }
+  function prologueLoadingTick() {
+    if (!prologueSpaces) return;
+    const v = WORLD && WORLD.getPrologueView ? WORLD.getPrologueView(state) : null;
+    if (v && v.active) prologueSpaces.onPhase(v.phase);
+  }
   function leaveGarageGate() { garageGate.leave(); }
   function garageInputBlocked() { return garageGate.inputBlocked(); }
 
@@ -5693,7 +5893,7 @@ window.EPI_BOOT = (function () {
       if (!window.EPIPHANY_GARAGE_WORLD || glbs.indexOf(file) === -1) return;
       window.EPIPHANY_GARAGE_WORLD.expect(part);
       expectGarageAsset(part);
-      loader.load(file, function (gltf) {
+      loadPrologueShared(loader, file, function (gltf) {
         window.EPIPHANY_GARAGE_WORLD.attach(part, gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
         if (part === "shell") {
           glbGarageShellLoaded = true;
@@ -5761,6 +5961,7 @@ window.EPI_BOOT = (function () {
         glbThermolockLoaded = true;
         if (handsOn) handsOn.reset();
         registerHandsOnParts();
+        if (handsOn) resetHandsOnTorque(); // the wrench's spot on the mat follows the real assembly center
         buildAssembledReplica(dynoReplicaHolder, 0.56);
         buildAssembledReplica(shipReplicaHolder, 0.92);
         syncPartVisuals();
@@ -6226,6 +6427,10 @@ window.EPI_BOOT = (function () {
         if (m.parent !== assemblyRoot) assemblyRoot.add(m);
         m.position.set(pos[0], pos[1], pos[2]);
         if (INSTALLED_ROTS[i]) m.rotation.set(INSTALLED_ROTS[i][0], INSTALLED_ROTS[i][1], INSTALLED_ROTS[i][2]);
+      } else if (handsOn && i === handsOnSnugBolt && m) {
+        // Snug but not yet torqued: it opens out with the rest, and the wrench on it goes along.
+        if (wrenchOnBolt === i) poseWrenchOnBolt(i, wrenchValue);
+        else m.position.set(pos[0], pos[1], pos[2]);
       }
 
       const lineOffset = seg * 6;
@@ -6337,6 +6542,7 @@ window.EPI_BOOT = (function () {
   function syncPartVisuals() {
     const installedSet = new Set(state.installedParts);
     if (handsOn && state.installedParts.length < handsOnInstalledCount) {
+      resetHandsOnTorque();
       // Reset or an older save: every part goes back to its tray spot.
       handsOn.reset();
       setViseClamp(0);
@@ -6355,7 +6561,7 @@ window.EPI_BOOT = (function () {
       if (!m) continue;
       if (installedSet.has(i)) {
         if (m.parent !== assemblyRoot) assemblyRoot.add(m);
-      } else if (i !== torqueStagedIdx && !(handsOn && handsOn.owns(i))) {
+      } else if (i !== torqueStagedIdx && !(handsOn && (handsOn.owns(i) || i === handsOnSnugBolt))) {
         if (m.parent !== partsLayer) partsLayer.add(m);
         m.position.copy(TRAY_SLOTS[i]);
         if (TRAY_ROTS[i]) m.rotation.set(TRAY_ROTS[i][0], TRAY_ROTS[i][1], TRAY_ROTS[i][2]);
@@ -6734,7 +6940,7 @@ window.EPI_BOOT = (function () {
 
       const targets = [];
       const next = SIM.getNextPart(state);
-      if (next && (!handsOn || next.needsTorque) && partMeshes[next.idx]) targets.push(partMeshes[next.idx]);
+      if (next && !handsOn && partMeshes[next.idx]) targets.push(partMeshes[next.idx]);
       if (ghostMesh && !handsOn) targets.push(ghostMesh);
       const hits = targets.length ? raycaster.intersectObjects(targets, true) : [];
       if (hits.length > 0 && next) {
@@ -6866,7 +7072,7 @@ window.EPI_BOOT = (function () {
       } else {
         torqueBox.classList.add("hidden");
         // Parts go in by hand in the scene; only the torque bolts still use the button.
-        btnFit.classList.toggle("hidden", !!handsOn && !next.needsTorque);
+        btnFit.classList.toggle("hidden", !!handsOn);
         btnFit.textContent = next.needsTorque
           ? ("Torque Bolt #" + (next.idx - 16) + " (12.0 Nm)")
           : ("Install Part #" + next.idx);
@@ -8544,6 +8750,7 @@ window.EPI_BOOT = (function () {
       fpsAvg = fpsAvg * 0.92 + (1 / dt) * 0.08;
       frameCount++;
     }
+    prologueLoadingTick();
 
     if (depotLotActive && depotLot) {
       depotLot.tickAndRender(dt, elapsed);
@@ -8594,12 +8801,13 @@ window.EPI_BOOT = (function () {
 
     // 2a. Hands-on assembly: the part in the hand, the vise handle and the housing cutaway.
     if (handsOn) {
+      syncHandsOnBounds();
       handsOn.update(dt);
       updateHousingCutaway(dt, handsOn.getFocus());
     }
 
     // 2. Part seating: carry to the hole's axis while lining up, slide in along that axis, then turn about it.
-    torqueWrench.visible = false;
+    if (!handsOn) torqueWrench.visible = false;
     const animKeys = Object.keys(partAnims);
     garageShadowsMoving = animKeys.length > 0;
     for (let k = 0; k < animKeys.length; k++) {
@@ -8688,7 +8896,7 @@ window.EPI_BOOT = (function () {
 
     // 3. Blueprint ghost pulse & next-part highlight hover
     const nextPart = SIM.getNextPart(state);
-    const nextByButton = !handsOn || (nextPart && nextPart.needsTorque);
+    const nextByButton = !handsOn;
     if (ghostMesh) {
       ghostMesh.visible = !torqueStagedIdx && !!nextByButton && garageWorld.nextPartGhost;
       MAT.ghost.opacity = 0.28 + Math.sin(elapsed * 4.5) * 0.14;
@@ -8931,7 +9139,7 @@ window.EPI_BOOT = (function () {
         }
       }
       const dist = (0.72 + expEase * (glbSpread ? 0.34 : 0.18)) * (1 - 0.42 * handsOnFocusAmt);
-      const lookShiftX = expEase * (glbSpread ? 0.22 : 0.0) + (handsOnFocusPoint.x - ASSEMBLY_CENTER.x) * handsOnFocusAmt;
+      const lookShiftX = expEase * (glbSpread ? 0.22 : 0.0) + (handsOnFocusPoint.x - ASSEMBLY_CENTER.x - partsLayer.position.x) * handsOnFocusAmt;
       const lookShiftY = 0.02 + expEase * (glbSpread ? 0.05 : 0.12) + (handsOnFocusPoint.y - ASSEMBLY_CENTER.y - 0.02) * handsOnFocusAmt;
       const lookShiftZ = (handsOnFocusPoint.z - ASSEMBLY_CENTER.z) * handsOnFocusAmt;
       desiredCamPos.set(
@@ -9213,13 +9421,20 @@ window.EPI_BOOT = (function () {
         const c = (partCentroids[idx] || new THREE.Vector3()).clone().applyMatrix4(m.matrixWorld);
         return [c.x, c.y, c.z];
       },
-      fitPoint: function (idx, along) {
-        const kin = getPartKinematics(idx);
-        const off = INSTALLED_OFFSETS[idx];
+      fitPoint: function (id, along) {
+        const f = handsOn.fits.get(id);
         assemblyRoot.updateMatrixWorld(true);
-        const v = new THREE.Vector3(off[0] + kin.axis[0] * along, off[1] + kin.axis[1] * along, off[2] + kin.axis[2] * along);
-        assemblyRoot.localToWorld(v);
+        const v = assemblyRoot.localToWorld(f.axis.clone().multiplyScalar(along).add(f.seatPos));
         return [v.x, v.y, v.z];
+      },
+      kin: function (idx) { return Object.assign({ verb: VERB_LIB.THERMOLOCK_VERBS[idx].verb }, getPartKinematics(idx)); },
+      wrench: function () {
+        const g = torqueWrench.localToWorld(new THREE.Vector3(0.032, 0.17, 0));
+        const c = torqueWrench.localToWorld(new THREE.Vector3(0.032, 0.09, 0));
+        // The way a hand drags to tighten, as the bench reads the drag.
+        const d = handsOn.knobDragDir("torque");
+        const pull = [d.x, d.y];
+        return { grip: [g.x, g.y, g.z], center: [c.x, c.y, c.z], pull: pull, snug: handsOnSnugBolt, on: wrenchOnBolt, nm: wrenchNm };
       },
       viseHandle: function () { const v = asmViseHandle.getWorldPosition(new THREE.Vector3()); return [v.x, v.y, v.z]; },
       setVise: function (v) { setViseClamp(v); },
@@ -9327,6 +9542,7 @@ window.EPI_BOOT = (function () {
       }
     },
     getGarageGate: function () { return garageGate.getState(); },
+    getPrologueLoading: function () { return prologueSpaces ? prologueSpaces.getStats() : null; },
     ensureCrewGlb: ensureCrewGlb,
     ensureFactoryMachinesGlb: ensureFactoryMachinesGlb,
     getWebGLMemory: function () {
