@@ -6110,13 +6110,14 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       edisonLight.intensity = 0.18;
       shelfAccentLight.intensity = 0.22;
       winGlowMat.color.setHex(0xffe0a0);
-      windowBeamMat.color.setHex(0xffc060);
-      windowBeamMat.opacity = 0.15;
+      // Sunlit dust is a faint, nearly neutral haze; strong amber shafts tinted everything seen through them.
+      windowBeamMat.color.setHex(0xffdcb4);
+      windowBeamMat.opacity = 0.04;
       fxLampConeMat.uniforms.uOpacity.value = 0.035;
-      fxWindowBeamMat.uniforms.uColor.value.setHex(0xffbc54);
-      fxWindowBeamMat.uniforms.uOpacity.value = 0.22;
-      fxDoorBeamMat.uniforms.uColor.value.setHex(0xffb84d);
-      fxDoorBeamMat.uniforms.uOpacity.value = 0.22;
+      fxWindowBeamMat.uniforms.uColor.value.setHex(0xffdcb4);
+      fxWindowBeamMat.uniforms.uOpacity.value = 0.05;
+      fxDoorBeamMat.uniforms.uColor.value.setHex(0xffd2a8);
+      fxDoorBeamMat.uniforms.uOpacity.value = 0.05;
       glbWindowGlassMats.forEach(function (m) {
         m.emissive.setHex(0xffc96b);
         m.emissiveIntensity = 2.35;
