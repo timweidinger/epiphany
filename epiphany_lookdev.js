@@ -3681,7 +3681,7 @@
       }
 
       // Soft low-angle 6:30 AM golden sunrise key raking warmly across sculpted pickups, crew & corrugated facade
-      const sunKey = new THREE_PT.ShapedAreaLight(0xffb258, 42.0, 9.5, 5.0);
+      const sunKey = new THREE_PT.ShapedAreaLight(0xffd2a8, 33.0, 9.5, 5.0);
       sunKey.position.set(22.0, 5.8, 10.5);
       sunKey.lookAt(0.0, 1.35, -2.6);
       lights.push(sunKey);
