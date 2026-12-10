@@ -1,0 +1,40 @@
+// Prologue plant proofs: node shots.mjs <baseUrl> <outDir> <space> <timeOfDay> [viewNames]
+// space: plant_lot | plant_entrance; timeOfDay: night | morning (the lot only).
+// Turns the prologue switch on, enters the space through the game (its scene, FP camera and post chain), places the
+// player at each view with FP and saves one PNG per view. Views marked "seat" sit in the car.
+import { createRequire } from "node:module";
+import fs from "node:fs";
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || "/home/tim/projects/nearest-neighbors-models/node_modules/playwright");
+const [base, outDir, space = "plant_lot", tod = "night", only = ""] = process.argv.slice(2);
+const VIEWS = JSON.parse(fs.readFileSync(new URL("./views.json", import.meta.url), "utf8"))[space];
+fs.mkdirSync(outDir, { recursive: true });
+const browser = await chromium.launch({ executablePath: "/run/current-system/sw/bin/chromium", headless: true,
+  args: ["--use-gl=angle", "--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--no-sandbox", "--disable-dev-shm-usage"] });
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 854 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.addInitScript(() => { try { localStorage.setItem("epiphany_dev_prologue", "1"); } catch (_) {} });
+  await page.goto(base + "/index.html", { timeout: 240000 });
+  // The garage gate waits at the title screen until a session starts; entering the plant starts one.
+  await page.waitForFunction(() => { const g = window.__EPIPHANY__ && window.__EPIPHANY__.getGarageGate && window.__EPIPHANY__.getGarageGate(); return g && (g.ready || g.stage === "title"); }, null, { timeout: 300000, polling: 1000 });
+  const mounted = await page.evaluate(([s, t]) => window.__EPIPHANY__.plant.enter(s, { timeOfDay: t }).then(
+    (h) => ({ ok: !!h, nodes: h ? Object.keys(h.nodes).length : 0, spawn: h && h.spawn, lighting: h && h.lighting }),
+    (e) => ({ ok: false, error: String(e) })), [space, tod]);
+  console.log("mounted", JSON.stringify(mounted));
+  if (!mounted.ok) throw new Error("mount failed");
+  for (const [name, v] of Object.entries(VIEWS)) {
+    if (only && !only.split(",").includes(name)) continue;
+    const placed = await page.evaluate((v) => (v.seat ? window.__EPIPHANY__.plant.sit() : window.__EPIPHANY__.plant.view(v.pos[0], v.pos[2], v.yaw, v.pitch || 0)), v);
+    if (!placed) console.log("could not stand at", name);
+    // Let TAA, shadows and auto exposure settle.
+    await page.evaluate(() => new Promise((r) => { let n = 0; const f = () => (++n >= 40 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }));
+    await page.screenshot({ path: `${outDir}/${space}_${tod}_${name}.png`, timeout: 120000 });
+    console.log("shot", name, JSON.stringify(await page.evaluate(() => ({ calls: window.__EPIPHANY__.perf.drawCalls(), mem: window.__EPIPHANY__.getWebGLMemory && window.__EPIPHANY__.getWebGLMemory() }))));
+  }
+  if (errors.length) console.log("page errors:", errors.slice(0, 10).join("\n"));
+} finally {
+  await browser.close();
+}
