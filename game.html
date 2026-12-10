@@ -1536,6 +1536,9 @@ window.EPI_BOOT = (function () {
   const statusEl = document.getElementById("epiLoadStatus");
   const stepEls = el.querySelectorAll("#epiLoadSteps li");
   const titleLine = document.getElementById("titleBootLine");
+  // What the screen is opening. The garage prepares behind the title, so its title line counts every step; a
+  // prologue space mounts only when entered, so its title line counts the code alone.
+  let place = { noun: "the garage", ready: "Garage ready", codeOnly: false };
 
   function total() {
     let f = 0;
@@ -1544,8 +1547,8 @@ window.EPI_BOOT = (function () {
   }
   function paint() {
     if (titleLine) {
-      const pre = (WEIGHTS.code * frac.code + WEIGHTS.models * frac.models + WEIGHTS.gpu * frac.gpu) / (1 - WEIGHTS.frames);
-      titleLine.textContent = pre >= 1 ? "Garage ready" : "Loading the garage " + Math.floor(pre * 100) + "%  |  " + status;
+      const pre = place.codeOnly ? frac.code : (WEIGHTS.code * frac.code + WEIGHTS.models * frac.models + WEIGHTS.gpu * frac.gpu) / (1 - WEIGHTS.frames);
+      titleLine.textContent = pre >= 1 ? place.ready : "Loading " + place.noun + " " + Math.floor(pre * 100) + "%  |  " + status;
     }
     if (!shown) return;
     const f = total();
@@ -1610,8 +1613,18 @@ window.EPI_BOOT = (function () {
   } catch (_) {}
   paint();
 
+  // A new space starts its own pass: the screen names it and every step after the code starts over.
+  function begin(t) {
+    place = { noun: t.noun || place.noun, ready: t.ready || place.ready, codeOnly: !!t.codeOnly };
+    ["models", "gpu", "frames"].forEach(function (k) { frac[k] = 0; label[k] = ""; });
+    if (t.heading) el.querySelector(".elsTitle").textContent = t.heading;
+    if (t.models) el.querySelector('#epiLoadSteps li[data-step="models"] span').textContent = t.models;
+    paint();
+  }
+
   return {
     set: set,
+    begin: begin,
     show: show,
     lift: lift,
     isShown: function () { return shown; },
@@ -1964,6 +1977,7 @@ window.EPI_BOOT = (function () {
   const SIM = window.EPIPHANY_SIM;
   try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
   try { SIM.setPrologueEnabled(localStorage.getItem("epiphany_dev_prologue")); } catch (_) {}
+  try { SIM.setHandPackEnabled(localStorage.getItem("epiphany_dev_handpack")); } catch (_) {}
   if (!SIM || SIM.getActsUnlocked() < 2) return;
   const tpl = document.getElementById("laterActScripts");
   if (window.EPI_BOOT) window.EPI_BOOT.addCodeFiles(Array.prototype.map.call(tpl.content.querySelectorAll("script"), function (el) { return el.getAttribute("src"); }));
@@ -4945,6 +4959,52 @@ window.EPI_BOOT = (function () {
     });
   }
 
+  // Where a held part goes: a faint outline of it on its seat (never a solid block), gone once it is on the axis.
+  const handsGhost = new THREE.Group();
+  handsGhost.name = "assembly_hands_target";
+  handsGhost.visible = false;
+  assemblyRoot.add(handsGhost);
+  const handsGhostMat = new THREE.LineBasicMaterial({ color: 0xdfe8ef, transparent: true, opacity: 0.22, depthWrite: false });
+  let handsGhostIdx = 0;
+
+  function rebuildHandsGhost(idx) {
+    for (let k = handsGhost.children.length - 1; k >= 0; k--) {
+      const c = handsGhost.children[k];
+      handsGhost.remove(c);
+      c.geometry.dispose();
+    }
+    handsGhostIdx = idx;
+    const tpl = idx ? partTemplates[idx] || partMeshes[idx] : null;
+    if (!tpl) return;
+    const q = tpl.quaternion.clone(), p = tpl.position.clone();
+    tpl.position.set(0, 0, 0);
+    tpl.quaternion.identity();
+    tpl.updateMatrixWorld(true);
+    const base = new THREE.Matrix4().copy(tpl.matrixWorld).invert();
+    tpl.traverse(function (o) {
+      if (!o.isMesh || !o.geometry) return;
+      const line = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 35), handsGhostMat);
+      line.applyMatrix4(new THREE.Matrix4().multiplyMatrices(base, o.matrixWorld));
+      line.renderOrder = 2;
+      handsGhost.add(line);
+    });
+    tpl.position.copy(p);
+    tpl.quaternion.copy(q);
+    tpl.updateMatrixWorld(true);
+    const off = INSTALLED_OFFSETS[idx] || [0, 0, 0];
+    const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
+    handsGhost.position.set(off[0], off[1], off[2]);
+    handsGhost.rotation.set(rot[0], rot[1], rot[2]);
+  }
+
+  function updateHandsGhost() {
+    const id = handsOn.getHeld();
+    const phase = handsOn.getHeldPhase();
+    const want = typeof id === "number" && SIM.canInstallPart(state, id) && handsOnBenchLive() ? id : 0;
+    if (want && want !== handsGhostIdx) rebuildHandsGhost(want);
+    handsGhost.visible = !!want && phase !== "engaged";
+  }
+
   function handFoley(kind) {
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFoley(window.EPIPHANY_VERBS.HAND_FOLEY[kind], { kind: kind });
   }
@@ -5457,7 +5517,7 @@ window.EPI_BOOT = (function () {
   // The garage stays behind the loading screen until its models and lighting are loaded, every texture is
   // uploaded, every shader is compiled (in parallel through compileAsync), and frames render steadily.
   // Nothing renders before that, so no first-use compile or upload can stall a frame the player sees.
-  const BOOT = window.EPI_BOOT || { set: function () {}, show: function () {}, lift: function () {}, isShown: function () { return false; }, attachMain: function () {} };
+  const BOOT = window.EPI_BOOT || { set: function () {}, begin: function () {}, show: function () {}, lift: function () {}, isShown: function () { return false; }, attachMain: function () {} };
   // Garage-specific parts of the loading screen; the stages, byte progress, watchdog and warm-up live in
   // PERF.createSceneGate (epiphany_perf.js), shared with the prologue spaces.
   const garagePrep = { texList: null, texIdx: 0, compileState: "idle", pbrState: "idle", reflState: "idle" };
@@ -5614,11 +5674,11 @@ window.EPI_BOOT = (function () {
     fallbackBytes: ASSET_BYTES,
     isAvailable: function (url) { return Object.prototype.hasOwnProperty.call(ASSET_BYTES, url); },
     spaces: {
-      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/plant_lot_collision.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" } },
+      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/plant_lot_collision.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" }, screen: { heading: "Opening the plant lot", models: "Lot models and lighting", noun: "the plant lot", ready: "Ready", codeOnly: true } },
       // plant_interior.glb is the entrance until epi-plant renames it; whichever ships is fetched.
-      plant_entrance: { files: ["assets/plant_entrance.glb", "assets/plant_entrance.json", "assets/plant_entrance_collision.json", "assets/plant_interior.glb", "assets/plant_interior.json", "assets/plant_interior_collision.json", "assets/ibl/ibl_factory_floor.hdr"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
-      plant_floor: { files: ["assets/plant_floor.glb", "assets/plant_floor.json", "assets/plant_floor_collision.json"], texts: { downloading: "Downloading the press floor", ready: "Press floor ready" } },
-      plant_road: { files: ["assets/plant_road.glb", "assets/plant_road.json"], texts: { downloading: "Downloading the drive home", ready: "Road ready" } },
+      plant_entrance: { files: ["assets/plant_entrance.glb", "assets/plant_entrance.json", "assets/plant_entrance_collision.json", "assets/plant_interior.glb", "assets/plant_interior.json", "assets/plant_interior_collision.json", "assets/ibl/ibl_factory_floor.hdr"], texts: { downloading: "Downloading the plant", ready: "Plant ready" }, screen: { heading: "Opening the plant", models: "Plant models and lighting", noun: "the plant", ready: "Ready", codeOnly: true } },
+      plant_floor: { files: ["assets/plant_floor.glb", "assets/plant_floor.json", "assets/plant_floor_collision.json"], texts: { downloading: "Downloading the press floor", ready: "Press floor ready" }, screen: { heading: "Opening the press floor", models: "Press floor models and lighting", noun: "the press floor", ready: "Ready", codeOnly: true } },
+      plant_road: { files: ["assets/plant_road.glb", "assets/plant_road.json"], texts: { downloading: "Downloading the drive home", ready: "Road ready" }, screen: { heading: "Heading home", models: "Road models and lighting", noun: "the drive home", ready: "Ready", codeOnly: true } },
       garage: { files: ["assets/garage_shell.glb", "assets/garage_car.glb", "assets/garage.glb", "assets/thermolock82.glb"], texts: { downloading: "Downloading garage models", ready: "Garage ready" } }
     },
     phases: {
@@ -5636,7 +5696,10 @@ window.EPI_BOOT = (function () {
   // the prologue, the garage (as without the switch) for a save past it.
   const savedProloguePhase = savedCampaign && savedCampaign.simState && savedCampaign.simState.phase === "prologue" && savedCampaign.simState.prologue ? savedCampaign.simState.prologue.phase : null;
   const PROLOGUE_BOOT = !!prologueSpaces && (!savedCampaign || !!savedProloguePhase);
-  if (PROLOGUE_BOOT) prologueSpaces.onPhase(savedProloguePhase || "lot");
+  if (PROLOGUE_BOOT) {
+    prologueSpaces.onPhase(savedProloguePhase || "lot");
+    BOOT.begin({ noun: "the plant", ready: "Ready", codeOnly: true });
+  }
   let garageGlbsStarted = false;
   // With the prologue on, a file the lot already fetched is parsed from that copy instead of downloaded again.
   function loadPrologueShared(loader, file, onLoad, onProgress, onError) {
@@ -5650,7 +5713,10 @@ window.EPI_BOOT = (function () {
     const v = WORLD && WORLD.getPrologueView ? WORLD.getPrologueView(state) : null;
     if (v && v.active) prologueSpaces.onPhase(v.phase);
     // Out of the title, the prologue and the plant, the garage is next: its loading screen shows while the models parse.
-    else if (!garageGlbsStarted && state.phase !== "title" && !plantActive) loadGarageGlbs();
+    else if (!garageGlbsStarted && state.phase !== "title" && !plantActive) {
+      BOOT.begin({ heading: "Opening the garage", models: "Garage models and lighting", noun: "the garage", ready: "Garage ready" });
+      loadGarageGlbs();
+    }
   }
   function leaveGarageGate() { garageGate.leave(); }
   function garageInputBlocked() { return garageGate.inputBlocked(); }
@@ -9069,7 +9135,8 @@ window.EPI_BOOT = (function () {
     }
 
     // A plant space renders through this path behind its own loading screen; otherwise the garage's gates it.
-    if (plantActive ? (plantGate && !plantGate.tick(nowMs)) : !garageGateTick(nowMs)) return;
+    // Before its models start loading (the prologue switch starts the player in the plant) the garage is not drawn.
+    if (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs))) return;
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
@@ -9077,6 +9144,7 @@ window.EPI_BOOT = (function () {
     if (handsOn) {
       syncHandsOnBounds();
       handsOn.update(dt);
+      updateHandsGhost();
       updateHousingCutaway(dt, handsOn.getFocus());
     }
 
