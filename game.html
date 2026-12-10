@@ -2829,7 +2829,7 @@ body.workbenchActive #milestoneToastHost {
   // ===================== Three.js WebGL2 Hyper-Realistic Garage Engine =====================
   const wrap = document.getElementById("canvasWrap");
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
@@ -4214,11 +4214,18 @@ body.workbenchActive #milestoneToastHost {
                   m.roughness = Math.max(m.roughness, 0.78);
                   m.envMapIntensity = 0.24;
                 }
-                if (renderer && renderer.initTexture) {
-                  if (m.map) renderer.initTexture(m.map);
-                  if (m.normalMap) renderer.initTexture(m.normalMap);
-                  if (m.roughnessMap) renderer.initTexture(m.roughnessMap);
-                }
+                const maxAniso = (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
+                  ? Math.min(16, renderer.capabilities.getMaxAnisotropy())
+                  : 8;
+                [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap].forEach(function (tx) {
+                  if (!tx) return;
+                  tx.anisotropy = maxAniso;
+                  tx.generateMipmaps = true;
+                  tx.minFilter = THREE.LinearMipmapLinearFilter;
+                  tx.magFilter = THREE.LinearFilter;
+                  tx.needsUpdate = true;
+                  if (renderer && renderer.initTexture) renderer.initTexture(tx);
+                });
               }
             }
           }
@@ -4282,47 +4289,60 @@ body.workbenchActive #milestoneToastHost {
               if (m.isMeshStandardMaterial) {
                 if (nm.indexOf("glass_lidar") !== -1) {
                   m.transparent = true;
-                  m.opacity = 0.44;
-                  m.roughness = 0.06;
-                  m.metalness = 0.20;
+                  m.opacity = 0.46;
+                  m.roughness = 0.05;
+                  m.metalness = 0.22;
                   m.depthWrite = false;
-                  m.envMapIntensity = 1.65;
+                  m.envMapIntensity = 1.35;
                 } else if (nm.indexOf("glass") !== -1) {
                   m.transparent = true;
-                  m.opacity = 0.22;
-                  m.roughness = 0.06;
+                  m.opacity = 0.18;
+                  m.roughness = 0.05;
                   m.metalness = 0.14;
                   m.depthWrite = false;
-                  m.envMapIntensity = 1.45;
+                  m.envMapIntensity = 1.15;
                 } else if (nm.indexOf("led_worklight") !== -1) {
-                  m.emissiveIntensity = 2.15;
-                  m.envMapIntensity = 0.35;
+                  m.emissiveIntensity = 3.2;
+                  m.envMapIntensity = 0.25;
                 } else if (nm.indexOf("led_cyan") !== -1 || nm.indexOf("led_amber") !== -1) {
-                  m.emissiveIntensity = 2.25;
-                  m.envMapIntensity = 0.45;
+                  m.emissiveIntensity = 2.6;
+                  m.envMapIntensity = 0.35;
                 } else if (nm.indexOf("led_green") !== -1 || nm.indexOf("led_red") !== -1) {
-                  m.emissiveIntensity = 1.95;
-                  m.envMapIntensity = 0.45;
+                  m.emissiveIntensity = 2.2;
+                  m.envMapIntensity = 0.35;
                 } else if (nm.indexOf("gcode") !== -1 || nm.indexOf("hmi_") !== -1) {
-                  m.emissiveIntensity = 1.45;
+                  m.emissiveIntensity = 1.65;
                   m.roughness = 0.14;
-                  m.envMapIntensity = 0.65;
+                  m.envMapIntensity = 0.45;
                 } else if (nm.indexOf("stainless") !== -1 || nm.indexOf("chrome") !== -1 || nm.indexOf("brass") !== -1 || nm.indexOf("copper") !== -1) {
-                  m.envMapIntensity = 1.55;
+                  m.envMapIntensity = 0.92;
                 } else if (nm.indexOf("cast_iron") !== -1) {
-                  m.envMapIntensity = 1.05;
+                  m.envMapIntensity = 0.62;
+                } else if (nm.indexOf("sheet_ivory") !== -1 || nm.indexOf("sheet_charcoal") !== -1 || nm.indexOf("fanuc_orange") !== -1 || nm.indexOf("safety_yellow") !== -1) {
+                  m.envMapIntensity = 0.56;
+                  if (typeof m.clearcoat === "number") {
+                    m.clearcoat = 0.34;
+                    m.clearcoatRoughness = 0.28;
+                  }
+                } else if (nm.indexOf("scrap_red") !== -1) {
+                  m.envMapIntensity = 0.36;
                 } else if (nm.indexOf("rubber") !== -1 || nm.indexOf("wood") !== -1 || nm.indexOf("carton") !== -1) {
-                  m.envMapIntensity = 0.48;
+                  m.envMapIntensity = 0.28;
                 } else {
-                  m.envMapIntensity = 1.22;
+                  m.envMapIntensity = 0.58;
                 }
-                if (renderer && renderer.initTexture) {
-                  if (m.map) renderer.initTexture(m.map);
-                  if (m.normalMap) renderer.initTexture(m.normalMap);
-                  if (m.roughnessMap) renderer.initTexture(m.roughnessMap);
-                  if (m.metalnessMap) renderer.initTexture(m.metalnessMap);
-                  if (m.emissiveMap) renderer.initTexture(m.emissiveMap);
-                }
+                const maxAnisoF = (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
+                  ? Math.min(16, renderer.capabilities.getMaxAnisotropy())
+                  : 8;
+                [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap].forEach(function (tx) {
+                  if (!tx) return;
+                  tx.anisotropy = maxAnisoF;
+                  tx.generateMipmaps = true;
+                  tx.minFilter = THREE.LinearMipmapLinearFilter;
+                  tx.magFilter = THREE.LinearFilter;
+                  tx.needsUpdate = true;
+                  if (renderer && renderer.initTexture) renderer.initTexture(tx);
+                });
               }
             }
             o.castShadow = !hasGlass && !hasEmissive;

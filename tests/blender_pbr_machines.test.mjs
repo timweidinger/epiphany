@@ -101,12 +101,20 @@ test("factory_3d.js, game.html, and build.sh integrate shared zero-leak Blender 
   assert.ok(factory3dJs.includes("onFactoryMachinesGlbReady"), "factory_3d.js must expose onFactoryMachinesGlbReady");
   assert.ok(factory3dJs.includes("getRenderPipelineStatus"), "factory_3d.js must expose getRenderPipelineStatus");
 
-  // Upgraded PBR normals, Warren roof trusses, ACES Filmic + UnrealBloomPass & zero-leak disposal
+  // Upgraded PBR normals, Warren roof trusses, 4x MSAA HDR EffectComposer, Contact-AO decals & photographic plates
   assert.ok(factory3dJs.includes("makeNormalTexFromCanvas"), "factory_3d.js must synthesize tangent-space PBR normal maps");
   assert.ok(factory3dJs.includes("normalMap: floorPbr.normalMap"), "MAT.floor must use tangent-space normalMap");
   assert.ok(factory3dJs.includes("normalMap: wallPbr.normalMap"), "MAT.wall must use tangent-space normalMap");
   assert.ok(factory3dJs.includes("warrenTrussGeo"), "buildEnvironment must build overhead steel Warren roof trusses");
   assert.ok(factory3dJs.includes("initFactoryPostProcessing"), "factory_3d.js must initialize ACES Filmic + UnrealBloomPass");
+  assert.ok(factory3dJs.includes("WebGLMultisampleRenderTarget"), "factory_3d.js must enable WebGL2 4x MSAA on EffectComposer");
+  assert.ok(factory3dJs.includes("contactAoRect"), "factory_3d.js must seat baked Contact-AO decals under machines, conveyors, and AGVs");
+  assert.ok(factory3dJs.includes("factory_floor_albedo.webp"), "factory_3d.js must load photographic epoxy floor WebP plate");
+  assert.ok(fs.existsSync(path.join(ROOT, "assets", "factory_floor_albedo.webp")), "assets/factory_floor_albedo.webp must exist");
+  assert.ok(fs.existsSync(path.join(ROOT, "assets", "factory_floor_normal.webp")), "assets/factory_floor_normal.webp must exist");
+  assert.ok(fs.existsSync(path.join(ROOT, "assets", "factory_floor_rough.webp")), "assets/factory_floor_rough.webp must exist");
+  assert.ok(fs.existsSync(path.join(ROOT, "assets", "factory_dado_albedo.webp")), "assets/factory_dado_albedo.webp must exist");
+  assert.ok(fs.existsSync(path.join(ROOT, "assets", "factory_dado_normal.webp")), "assets/factory_dado_normal.webp must exist");
   assert.ok(factory3dJs.includes("disposeFactoryPostProcessing"), "factory_3d.js must dispose bloom render targets on unmount");
   assert.ok(buildSh.includes("tools/blender/factory_machines.py"), "build.sh hygiene checks must include factory_machines.py");
 });

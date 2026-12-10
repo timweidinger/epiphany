@@ -381,229 +381,285 @@ def _build_meridian_carton_maps():
     return _make_image("tex_carton_albedo", base, "sRGB"), _make_image("tex_carton_norm", nrm, "Non-Color")
 
 
+def _load_plate_rgb(filename, target_size=512):
+    path = os.path.join(REPO_ROOT, "assets", "pbr_plates", filename)
+    if not os.path.exists(path):
+        return None
+    img = bpy.data.images.load(path, check_existing=False)
+    w, h = img.size[0], img.size[1]
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    bpy.data.images.remove(img)
+    arr = px.reshape((h, w, 4))[:, :, :3].copy()
+    if w == target_size * 2 and h == target_size * 2:
+        arr = arr.reshape((target_size, 2, target_size, 2, 3)).mean(axis=(1, 3))
+    elif w != target_size or h != target_size:
+        yi = np.linspace(0, h - 1, target_size).astype(np.int32)
+        xi = np.linspace(0, w - 1, target_size).astype(np.int32)
+        arr = arr[np.ix_(yi, xi)]
+    return np.clip(arr, 0.0, 1.0)
+
+
 def build_materials():
     mats = {}
 
-    # 1. Anisotropic Brushed 316 Stainless Steel (512x512)
+    # 1. Real Macro Photographic Anisotropic Brushed 316 Stainless Steel (512x512)
     s5 = 512
-    yy5, xx5 = np.mgrid[0:s5, 0:s5].astype(np.float32)
-    rng = np.random.default_rng(101)
-    row_streaks = rng.normal(0.0, 0.055, (s5, 1)).astype(np.float32)
-    fine_brush = _tile_noise(s5, 64, 102) * 0.4 + _tile_noise(s5, 128, 103) * 0.6
-    # Stretch horizontally for directional brushed grain
-    brush_h = np.clip(0.5 + row_streaks * 2.2 + (fine_brush - 0.5) * 0.28, 0.0, 1.0)
-    st_alb = np.stack([
-        np.clip(0.60 + (brush_h - 0.5) * 0.16, 0.42, 0.78),
-        np.clip(0.63 + (brush_h - 0.5) * 0.16, 0.44, 0.80),
-        np.clip(0.67 + (brush_h - 0.5) * 0.16, 0.48, 0.84),
-    ], axis=-1)
-    st_orm = np.stack([
-        np.ones((s5, s5), dtype=np.float32),
-        np.clip(0.24 + (1.0 - brush_h) * 0.14, 0.16, 0.42),
-        np.full((s5, s5), 0.92, dtype=np.float32),
-    ], axis=-1)
-    st_nrm_img = _make_image("tex_stainless_norm", _height_to_normal(brush_h, 1.8), "Non-Color")
+    steel_plate = _load_plate_rgb("cnc_brushed_steel.jpg", s5)
+    if steel_plate is not None:
+        lum_st = steel_plate[:, :, 0] * 0.299 + steel_plate[:, :, 1] * 0.587 + steel_plate[:, :, 2] * 0.114
+        lum_st_n = np.clip((lum_st - float(np.mean(lum_st))) * 1.65 + 0.5, 0.0, 1.0)
+        # Neutral rich machined 316 stainless steel (zero cold baby-blue cast!)
+        st_alb = np.stack([
+            np.clip(steel_plate[:, :, 0] * 0.98 + 0.04, 0.26, 0.78),
+            np.clip(steel_plate[:, :, 1] * 0.99 + 0.04, 0.27, 0.79),
+            np.clip(steel_plate[:, :, 2] * 1.00 + 0.04, 0.28, 0.81),
+        ], axis=-1)
+        st_orm = np.stack([
+            np.ones((s5, s5), dtype=np.float32),
+            np.clip(0.26 + (1.0 - lum_st_n) * 0.18, 0.20, 0.48),
+            np.full((s5, s5), 0.90, dtype=np.float32),
+        ], axis=-1)
+        st_nrm_img = _make_image("tex_stainless_norm", _height_to_normal(lum_st_n, 2.2), "Non-Color")
+    else:
+        rng = np.random.default_rng(101)
+        row_streaks = rng.normal(0.0, 0.055, (s5, 1)).astype(np.float32)
+        fine_brush = _tile_noise(s5, 64, 102) * 0.4 + _tile_noise(s5, 128, 103) * 0.6
+        brush_h = np.clip(0.5 + row_streaks * 2.2 + (fine_brush - 0.5) * 0.28, 0.0, 1.0)
+        st_alb = np.stack([
+            np.clip(0.52 + (brush_h - 0.5) * 0.16, 0.34, 0.72),
+            np.clip(0.53 + (brush_h - 0.5) * 0.16, 0.35, 0.73),
+            np.clip(0.55 + (brush_h - 0.5) * 0.16, 0.37, 0.75),
+        ], axis=-1)
+        st_orm = np.stack([
+            np.ones((s5, s5), dtype=np.float32),
+            np.clip(0.22 + (1.0 - brush_h) * 0.16, 0.16, 0.42),
+            np.full((s5, s5), 0.94, dtype=np.float32),
+        ], axis=-1)
+        st_nrm_img = _make_image("tex_stainless_norm", _height_to_normal(brush_h, 2.0), "Non-Color")
+
     mats["stainless"] = make_pbr_mat(
         "mat_stainless_brushed",
         base_img=_make_image("tex_stainless_alb", st_alb, "sRGB"),
         orm_img=_make_image("tex_stainless_orm", st_orm, "Non-Color"),
         normal_img=st_nrm_img,
-        normal_strength=0.42,
+        normal_strength=0.46,
     )
     mats["chrome"] = make_pbr_mat(
         "mat_chrome_polished",
-        base_rgb=(0.86, 0.89, 0.92),
+        base_rgb=(0.80, 0.82, 0.85),
         normal_img=st_nrm_img,
-        roughness=0.14,
-        metallic=0.96,
+        roughness=0.12,
+        metallic=0.97,
         normal_strength=0.18,
     )
     mats["brass"] = make_pbr_mat(
         "mat_brass_turned",
-        base_rgb=(0.84, 0.66, 0.28),
+        base_rgb=(0.82, 0.62, 0.22),
         normal_img=st_nrm_img,
-        roughness=0.20,
-        metallic=0.94,
-        normal_strength=0.26,
+        roughness=0.18,
+        metallic=0.95,
+        normal_strength=0.28,
     )
 
-    # 2. Shared Micro-Grain Powder-Coat Normal Map (512x512 for razor-sharp close-up PBR detail)
+    # 2. Real Macro Photographic Industrial Powder-Coat Enamel Plate (512x512)
     s2 = 512
-    pc_grain = _fbm(s2, [16, 32, 64, 128], 201)
+    enamel_plate = _load_plate_rgb("industrial_enamel_metal.jpg", s2)
     pc_wear = _fbm(s2, [4, 12, 28, 56], 202)
-    pc_norm_img = _make_image("tex_powdercoat_norm", _height_to_normal(pc_grain, 2.0), "Non-Color")
+    pc_smudge = np.clip((_fbm(s2, [6, 14, 30], 209) - 0.56) * 2.8, 0.0, 1.0)
+    if enamel_plate is not None:
+        en_lum = enamel_plate[:, :, 0] * 0.299 + enamel_plate[:, :, 1] * 0.587 + enamel_plate[:, :, 2] * 0.114
+        en_norm = np.clip((en_lum - float(np.mean(en_lum))) * 1.9 + 0.5, 0.0, 1.0)
+        pc_norm_img = _make_image("tex_powdercoat_norm", _height_to_normal(en_norm, 2.2), "Non-Color")
+    else:
+        en_norm = _fbm(s2, [16, 32, 64, 128], 201)
+        pc_norm_img = _make_image("tex_powdercoat_norm", _height_to_normal(en_norm, 1.8), "Non-Color")
 
-    # Haas Pearl-Silver / Cool Ivory Sheet Metal (calibrated so beveled edges catch crisp highlights without blowing out)
+    # Haas Automotive Warm Off-White / Satin Light Titanium Two-Tone Powder-Coat Enamel (matches DSLR Haas CNC ref!)
     iv_alb = np.stack([
-        np.clip(0.68 + (pc_wear - 0.5) * 0.09 - (pc_grain - 0.5) * 0.04, 0.52, 0.80),
-        np.clip(0.71 + (pc_wear - 0.5) * 0.09 - (pc_grain - 0.5) * 0.04, 0.54, 0.82),
-        np.clip(0.74 + (pc_wear - 0.5) * 0.08 - (pc_grain - 0.5) * 0.04, 0.57, 0.85),
+        np.clip(0.68 + (en_norm - 0.5) * 0.05 + (pc_wear - 0.5) * 0.06 - pc_smudge * 0.12, 0.40, 0.76),
+        np.clip(0.68 + (en_norm - 0.5) * 0.05 + (pc_wear - 0.5) * 0.06 - pc_smudge * 0.12, 0.40, 0.76),
+        np.clip(0.66 + (en_norm - 0.5) * 0.05 + (pc_wear - 0.5) * 0.06 - pc_smudge * 0.11, 0.38, 0.74),
     ], axis=-1)
     iv_orm = np.stack([
         np.ones((s2, s2), dtype=np.float32),
-        np.clip(0.32 + (pc_wear - 0.5) * 0.16, 0.22, 0.48),
-        np.full((s2, s2), 0.18, dtype=np.float32),
+        np.clip(0.38 + (1.0 - en_norm) * 0.14 + pc_smudge * 0.16, 0.28, 0.64),
+        np.full((s2, s2), 0.08, dtype=np.float32),
     ], axis=-1)
     mats["sheet_ivory"] = make_pbr_mat(
         "mat_sheet_ivory",
         base_img=_make_image("tex_ivory_alb", iv_alb, "sRGB"),
         orm_img=_make_image("tex_ivory_orm", iv_orm, "Non-Color"),
         normal_img=pc_norm_img,
-        normal_strength=0.32,
-        clearcoat=0.35,
-        coat_roughness=0.14,
+        normal_strength=0.26,
+        clearcoat=0.30,
+        coat_roughness=0.28,
     )
 
-    # Industrial Charcoal Powder-Coated Sheet Metal
-    ch_alb = np.stack([
-        np.clip(0.14 + (pc_wear - 0.5) * 0.06, 0.08, 0.24),
-        np.clip(0.17 + (pc_wear - 0.5) * 0.06, 0.10, 0.28),
-        np.clip(0.21 + (pc_wear - 0.5) * 0.07, 0.12, 0.32),
-    ], axis=-1)
+    # Automotive Deep Charcoal-Black Powder-Coated Sheet Metal (Haas lower skirt & door frames from DSLR ref!)
+    if enamel_plate is not None:
+        ch_alb = np.stack([
+            np.clip(enamel_plate[:, :, 0] * 0.40 - pc_smudge * 0.03, 0.04, 0.18),
+            np.clip(enamel_plate[:, :, 1] * 0.41 - pc_smudge * 0.03, 0.05, 0.19),
+            np.clip(enamel_plate[:, :, 2] * 0.43 - pc_smudge * 0.03, 0.05, 0.21),
+        ], axis=-1)
+    else:
+        ch_alb = np.stack([
+            np.clip(0.09 + (pc_wear - 0.5) * 0.04, 0.04, 0.16),
+            np.clip(0.10 + (pc_wear - 0.5) * 0.04, 0.05, 0.17),
+            np.clip(0.11 + (pc_wear - 0.5) * 0.04, 0.06, 0.18),
+        ], axis=-1)
     ch_orm = np.stack([
         np.ones((s2, s2), dtype=np.float32),
-        np.clip(0.38 + (pc_wear - 0.5) * 0.16, 0.26, 0.56),
-        np.full((s2, s2), 0.34, dtype=np.float32),
+        np.clip(0.42 + (1.0 - en_norm) * 0.16 - pc_smudge * 0.08, 0.28, 0.64),
+        np.full((s2, s2), 0.28, dtype=np.float32),
     ], axis=-1)
     mats["sheet_charcoal"] = make_pbr_mat(
         "mat_sheet_charcoal",
         base_img=_make_image("tex_charcoal_alb", ch_alb, "sRGB"),
         orm_img=_make_image("tex_charcoal_orm", ch_orm, "Non-Color"),
         normal_img=pc_norm_img,
-        normal_strength=0.40,
+        normal_strength=0.38,
+        clearcoat=0.28,
+        coat_roughness=0.30,
     )
 
-    # 3. Dark Anodized Sand-Cast Iron (256x256)
-    ci_h = _fbm(s2, [12, 28, 64], 305)
+    # 3. Deep Satin Gunmetal Sand-Cast Iron & Heavy Welded Steel Pedestals (#1c2026, roughness 0.42, metalness 0.78)
+    ci_h = _fbm(s2, [12, 28, 64], 305) * 0.55 + en_norm * 0.45
     ci_alb = np.stack([
-        np.clip(0.10 + (ci_h - 0.5) * 0.07, 0.05, 0.18),
-        np.clip(0.12 + (ci_h - 0.5) * 0.07, 0.06, 0.20),
-        np.clip(0.14 + (ci_h - 0.5) * 0.07, 0.07, 0.22),
+        np.clip(0.11 + (ci_h - 0.5) * 0.06, 0.06, 0.19),
+        np.clip(0.12 + (ci_h - 0.5) * 0.06, 0.07, 0.20),
+        np.clip(0.13 + (ci_h - 0.5) * 0.06, 0.08, 0.22),
     ], axis=-1)
     ci_orm = np.stack([
         np.ones((s2, s2), dtype=np.float32),
-        np.clip(0.58 + (ci_h - 0.5) * 0.22, 0.42, 0.78),
-        np.full((s2, s2), 0.68, dtype=np.float32),
+        np.clip(0.42 + (ci_h - 0.5) * 0.20 - pc_smudge * 0.12, 0.24, 0.62),
+        np.full((s2, s2), 0.78, dtype=np.float32),
     ], axis=-1)
     mats["cast_iron"] = make_pbr_mat(
         "mat_cast_iron",
         base_img=_make_image("tex_castiron_alb", ci_alb, "sRGB"),
         orm_img=_make_image("tex_castiron_orm", ci_orm, "Non-Color"),
-        normal_img=_make_image("tex_castiron_norm", _height_to_normal(ci_h, 3.0), "Non-Color"),
-        normal_strength=0.58,
+        normal_img=_make_image("tex_castiron_norm", _height_to_normal(ci_h, 2.8), "Non-Color"),
+        normal_strength=0.54,
     )
 
-    # 4. Safety-Yellow Industrial Enamel with Subtle Edge Wear
-    yw_edge = np.clip((pc_wear - 0.62) * 3.0, 0.0, 1.0)
+    # 4. Rich Caterpillar Safety-Yellow Industrial Enamel with Subtle Edge Wear
+    yw_edge = np.clip((pc_wear - 0.64) * 3.0, 0.0, 1.0)
     yw_alb = np.stack([
-        np.clip(0.92 - yw_edge * 0.34, 0.42, 0.98),
-        np.clip(0.68 - yw_edge * 0.28, 0.32, 0.78),
-        np.clip(0.08 + yw_edge * 0.12, 0.04, 0.36),
+        np.clip(0.82 - yw_edge * 0.34, 0.34, 0.88),
+        np.clip(0.56 - yw_edge * 0.26, 0.24, 0.64),
+        np.clip(0.05 + yw_edge * 0.10, 0.02, 0.28),
     ], axis=-1)
     yw_orm = np.stack([
         np.ones((s2, s2), dtype=np.float32),
-        np.clip(0.30 + yw_edge * 0.26, 0.22, 0.64),
-        np.clip(0.14 + yw_edge * 0.48, 0.12, 0.72),
+        np.clip(0.28 + yw_edge * 0.24, 0.20, 0.58),
+        np.clip(0.16 + yw_edge * 0.50, 0.14, 0.74),
     ], axis=-1)
     mats["safety_yellow"] = make_pbr_mat(
         "mat_safety_yellow",
         base_img=_make_image("tex_yellow_alb", yw_alb, "sRGB"),
         orm_img=_make_image("tex_yellow_orm", yw_orm, "Non-Color"),
         normal_img=pc_norm_img,
-        normal_strength=0.35,
-        clearcoat=0.30,
-        coat_roughness=0.14,
+        normal_strength=0.32,
+        clearcoat=0.48,
+        coat_roughness=0.20,
     )
 
-    # 5. FANUC / KUKA Safety-Orange Cast Aluminum Powder Coat
+    # 5. Deep Industrial FANUC / KUKA Safety-Orange Cast Aluminum Powder Coat
     fo_alb = np.stack([
-        np.clip(0.94 + (pc_wear - 0.5) * 0.08, 0.76, 1.0),
-        np.clip(0.38 + (pc_wear - 0.5) * 0.07, 0.26, 0.50),
-        np.clip(0.06 + (pc_wear - 0.5) * 0.04, 0.03, 0.14),
+        np.clip(0.84 + (pc_wear - 0.5) * 0.08 - pc_smudge * 0.10, 0.60, 0.92),
+        np.clip(0.28 + (pc_wear - 0.5) * 0.06 - pc_smudge * 0.06, 0.16, 0.38),
+        np.clip(0.03 + (pc_wear - 0.5) * 0.03, 0.01, 0.09),
     ], axis=-1)
     fo_orm = np.stack([
         np.ones((s2, s2), dtype=np.float32),
-        np.clip(0.28 + (pc_wear - 0.5) * 0.16, 0.18, 0.44),
-        np.full((s2, s2), 0.24, dtype=np.float32),
+        np.clip(0.26 + (pc_wear - 0.5) * 0.16, 0.18, 0.44),
+        np.full((s2, s2), 0.26, dtype=np.float32),
     ], axis=-1)
     mats["fanuc_orange"] = make_pbr_mat(
         "mat_fanuc_orange",
         base_img=_make_image("tex_fanuc_alb", fo_alb, "sRGB"),
         orm_img=_make_image("tex_fanuc_orm", fo_orm, "Non-Color"),
         normal_img=pc_norm_img,
-        normal_strength=0.36,
-        clearcoat=0.45,
-        coat_roughness=0.10,
+        normal_strength=0.34,
+        clearcoat=0.55,
+        coat_roughness=0.18,
     )
 
-    # 6. Industrial Rack Blue & Coolant Blue
+    # 6. Industrial Rack Blue, Coolant Blue & Deep Crimson Scrap Bin
     mats["rack_blue"] = make_pbr_mat(
         "mat_rack_blue",
-        base_rgb=(0.11, 0.34, 0.58),
+        base_rgb=(0.08, 0.24, 0.44),
         normal_img=pc_norm_img,
-        roughness=0.38,
-        metallic=0.28,
-        normal_strength=0.34,
+        roughness=0.36,
+        metallic=0.32,
+        normal_strength=0.32,
+        clearcoat=0.38,
+        coat_roughness=0.24,
     )
     mats["nozzle_blue"] = make_pbr_mat(
         "mat_nozzle_blue",
-        base_rgb=(0.09, 0.46, 0.84),
-        roughness=0.32,
-        metallic=0.06,
+        base_rgb=(0.07, 0.36, 0.72),
+        roughness=0.30,
+        metallic=0.08,
     )
     mats["scrap_red"] = make_pbr_mat(
         "mat_scrap_red",
-        base_rgb=(0.66, 0.14, 0.12),
+        base_rgb=(0.34, 0.045, 0.04),
         normal_img=pc_norm_img,
-        roughness=0.44,
-        metallic=0.20,
+        roughness=0.56,
+        metallic=0.10,
         normal_strength=0.34,
     )
 
-    # 7. Braided Copper / Stainless High-Pressure Piping (256x256)
+    # 7. Braided Copper / Stainless High-Pressure Piping (512x512)
     yy2, xx2 = np.mgrid[0:s2, 0:s2].astype(np.float32)
-    braid = (np.sin((xx2 + yy2) * (2.0 * math.pi * 16.0 / s2)) * 0.5 + 0.5) * 0.55 + \
-            (np.sin((xx2 - yy2) * (2.0 * math.pi * 16.0 / s2)) * 0.5 + 0.5) * 0.45
+    braid = (np.sin((xx2 + yy2) * (2.0 * math.pi * 12.0 / s2)) * 0.5 + 0.5) * 0.55 + \
+            (np.sin((xx2 - yy2) * (2.0 * math.pi * 12.0 / s2)) * 0.5 + 0.5) * 0.45
     cu_alb = np.stack([
-        np.clip(0.76 + (braid - 0.5) * 0.22, 0.52, 0.94),
-        np.clip(0.42 + (braid - 0.5) * 0.16, 0.26, 0.58),
-        np.clip(0.24 + (braid - 0.5) * 0.10, 0.14, 0.36),
+        np.clip(0.72 + (braid - 0.5) * 0.20, 0.48, 0.88),
+        np.clip(0.36 + (braid - 0.5) * 0.14, 0.22, 0.52),
+        np.clip(0.18 + (braid - 0.5) * 0.09, 0.10, 0.30),
     ], axis=-1)
     mats["copper"] = make_pbr_mat(
         "mat_copper_braid",
         base_img=_make_image("tex_copper_alb", cu_alb, "sRGB"),
-        normal_img=_make_image("tex_copper_norm", _height_to_normal(braid, 2.4), "Non-Color"),
-        roughness=0.24,
-        metallic=0.94,
-        normal_strength=0.52,
+        normal_img=_make_image("tex_copper_norm", _height_to_normal(braid, 2.2), "Non-Color"),
+        roughness=0.22,
+        metallic=0.95,
+        normal_strength=0.48,
     )
 
     # 8. Molded Vulcanized Rubber / Corrugated Cable Dress-Pack Conduit
-    rib_h = (np.sin(yy2 * (2.0 * math.pi * 22.0 / s2)) * 0.5 + 0.5) * 0.72 + _fbm(s2, [12, 32], 404) * 0.28
+    rib_h = (np.sin(yy2 * (2.0 * math.pi * 16.0 / s2)) * 0.5 + 0.5) * 0.70 + _fbm(s2, [12, 32], 404) * 0.30
     mats["rubber"] = make_pbr_mat(
         "mat_rubber_ribbed",
-        base_rgb=(0.08, 0.09, 0.10),
-        normal_img=_make_image("tex_rubber_norm", _height_to_normal(rib_h, 2.8), "Non-Color"),
+        base_rgb=(0.06, 0.07, 0.08),
+        normal_img=_make_image("tex_rubber_norm", _height_to_normal(rib_h, 2.4), "Non-Color"),
         roughness=0.84,
         metallic=0.04,
-        normal_strength=0.65,
+        normal_strength=0.58,
     )
 
-    # 9. Hazard Chevron Stripes (256x256)
-    stripe = (((xx2 + yy2) / 36.0).astype(np.int32) % 2) == 0
-    hz_alb = np.where(
-        stripe[:, :, None],
-        np.array([0.92, 0.68, 0.10], dtype=np.float32),
-        np.array([0.08, 0.09, 0.11], dtype=np.float32),
-    )
-    hz_alb = np.clip(hz_alb - (pc_wear[:, :, None] - 0.5) * 0.10, 0.04, 0.96)
+    # 9. Wide Anti-Aliased Hazard Chevron Stripes (smooth blended edges to eliminate grazing shimmer!)
+    phase = np.mod((xx2 + yy2) / 128.0, 1.0)
+    # Smooth band mask with soft 6% transition edges
+    edge_a = np.clip((phase - 0.03) / 0.05, 0.0, 1.0)
+    edge_b = np.clip((0.50 - phase) / 0.05, 0.0, 1.0)
+    stripe_t = np.minimum(edge_a, edge_b)
+    stripe_t = stripe_t * stripe_t * (3.0 - 2.0 * stripe_t)
+    amber_c = np.array([0.78, 0.52, 0.07], dtype=np.float32)
+    dark_c = np.array([0.07, 0.08, 0.10], dtype=np.float32)
+    hz_alb = dark_c[None, None, :] * (1.0 - stripe_t[:, :, None]) + amber_c[None, None, :] * stripe_t[:, :, None]
+    hz_alb = np.clip(hz_alb - (pc_wear[:, :, None] - 0.5) * 0.08, 0.04, 0.86)
     mats["hazard"] = make_pbr_mat(
         "mat_hazard_chevron",
         base_img=_make_image("tex_hazard_alb", hz_alb, "sRGB"),
         normal_img=pc_norm_img,
-        roughness=0.44,
-        metallic=0.10,
-        normal_strength=0.28,
+        roughness=0.42,
+        metallic=0.12,
+        normal_strength=0.24,
     )
 
     # 10. Realistic Kiln-Dried Wooden Euro-Pallet Pine Grain
@@ -611,15 +667,15 @@ def build_materials():
     w_fine = _fbm(s2, [8, 24, 48], 506)
     w_h = w_grain * 0.55 + w_fine * 0.45
     wd_alb = np.stack([
-        np.clip(0.56 + (w_h - 0.5) * 0.18, 0.34, 0.72),
-        np.clip(0.41 + (w_h - 0.5) * 0.14, 0.24, 0.56),
-        np.clip(0.24 + (w_h - 0.5) * 0.09, 0.12, 0.36),
+        np.clip(0.50 + (w_h - 0.5) * 0.18, 0.28, 0.66),
+        np.clip(0.36 + (w_h - 0.5) * 0.14, 0.20, 0.50),
+        np.clip(0.20 + (w_h - 0.5) * 0.09, 0.10, 0.32),
     ], axis=-1)
     mats["wood_pallet"] = make_pbr_mat(
         "mat_wood_pallet",
         base_img=_make_image("tex_wood_alb", wd_alb, "sRGB"),
         normal_img=_make_image("tex_wood_norm", _height_to_normal(w_h, 2.2), "Non-Color"),
-        roughness=0.80,
+        roughness=0.82,
         metallic=0.02,
         normal_strength=0.52,
     )
@@ -635,28 +691,28 @@ def build_materials():
         normal_strength=0.40,
     )
 
-    # 12. Tinted Safety Polycarbonate Glass & Emissive Worklights / LEDs / Displays
+    # 12. Tinted Safety Polycarbonate Glass & Warm Amber-Lit Internal CNC Worklights / LEDs / Displays
     mats["glass_tinted"] = make_pbr_mat(
         "mat_glass_tinted",
-        base_rgb=(0.14, 0.24, 0.30),
-        roughness=0.06,
+        base_rgb=(0.10, 0.14, 0.18),
+        roughness=0.05,
         metallic=0.14,
-        alpha=0.28,
+        alpha=0.20,
     )
     mats["glass_lidar"] = make_pbr_mat(
         "mat_glass_lidar",
-        base_rgb=(0.06, 0.14, 0.18),
+        base_rgb=(0.05, 0.12, 0.16),
         roughness=0.05,
         metallic=0.20,
-        alpha=0.45,
+        alpha=0.44,
     )
     mats["led_worklight"] = make_pbr_mat(
         "mat_led_worklight",
-        base_rgb=(0.86, 0.97, 1.0),
+        base_rgb=(1.0, 0.90, 0.72),
         roughness=0.14,
         metallic=0.0,
-        emissive_rgb=(0.68, 0.94, 1.0),
-        emissive_strength=2.4,
+        emissive_rgb=(1.0, 0.82, 0.48),
+        emissive_strength=3.6,
     )
     mats["led_cyan"] = make_pbr_mat(
         "mat_led_cyan",
