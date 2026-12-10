@@ -45,6 +45,7 @@
   const CAR_SPOTS = {
     under_car: { eye: [1.2, 0.12, -0.2], look: [0, 0.1, -0.2], lookAround: 0.7 },          // lying beside the right sill
     engine_bay: { eye: [0.75, 1.30, -1.35], look: [-0.43, 0.75, -1.58], lookAround: 0.6 }, // over the right fender, at the valve
+    engine_bay_left: { eye: [-0.93, 1.20, -1.48], look: [-0.43, 0.75, -1.58], lookAround: 0.6 }, // the left aisle, at the valve's hose side
     reservoir: { eye: [0.98, 1.1, -1.75], look: [0.53, 0.71, -1.78], lookAround: 0.5 },    // stooped at the right fender
     under_car_front: { eye: [-0.55, 0.3, -2.7], look: [-0.5, 0.1, -1.66], lookAround: 0.6 } // kneeling at the nose, at the leak
   };

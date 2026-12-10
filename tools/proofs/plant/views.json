@@ -158,6 +158,28 @@
      "red"
     ]
    ]
+  },
+  "15_title_backdrop_a": {
+   "pos": [
+    -16.5,
+    1.7,
+    30.5
+   ],
+   "yaw": 0.5474,
+   "pitch": -0.1049,
+   "focus": 8.5,
+   "perch": true
+  },
+  "16_title_backdrop_b": {
+   "pos": [
+    -25.5,
+    1.9,
+    31.0
+   ],
+   "yaw": -0.5281,
+   "pitch": -0.1212,
+   "focus": 9.0,
+   "perch": true
   }
  },
  "plant_entrance": {
