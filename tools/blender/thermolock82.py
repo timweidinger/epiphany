@@ -19,8 +19,10 @@ import bpy
 import bmesh
 from mathutils import Vector, Matrix, Euler
 
-OUT_GLB = "/home/tim/projects/epiphany/assets/thermolock82.glb"
-OUT_JSON = "/home/tim/projects/epiphany/assets/thermolock82.json"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+OUT_GLB = os.path.join(REPO_ROOT, "assets", "thermolock82.glb")
+OUT_JSON = os.path.join(REPO_ROOT, "assets", "thermolock82.json")
+PBR_PLATE_DIR = os.path.join(REPO_ROOT, "assets", "pbr_plates")
 PROOF_DIR = "/home/tim/dirac/docs/epiphany/proofs/blender"
 
 os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
@@ -149,51 +151,90 @@ def make_pbr_material(name, base_rgb, orm_rgb, normal_rgb, normal_strength=0.45,
     return mat
 
 
+def _load_plate_rgb(filename, size=512):
+    """Load photographic PBR plate from assets/pbr_plates/ and downsample cleanly to (size, size, 3)."""
+    full_path = os.path.join(PBR_PLATE_DIR, filename)
+    if not os.path.exists(full_path):
+        return None
+    img = bpy.data.images.load(full_path, check_existing=False)
+    w, h = img.size
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)
+    rgb = buf.reshape((h, w, 4))[:, :, :3].copy()
+    if h != size or w != size:
+        ys = np.linspace(0, h - 1, size).astype(np.int32)
+        xs = np.linspace(0, w - 1, size).astype(np.int32)
+        rgb = rgb[np.ix_(ys, xs)]
+    return np.clip(rgb, 0.0, 1.0)
+
+
 def build_materials(tex_size=512):
-    """Build 7 distinct high-craft mechanical PBR materials with procedural maps."""
+    """Build 7 distinct high-craft mechanical PBR materials anchored on real photographic CNC steel & enamel plates."""
     mats = {}
     y = np.linspace(0, 1, tex_size, dtype=np.float32)[:, None]
     x = np.linspace(0, 1, tex_size, dtype=np.float32)[None, :]
+    steel_plate = _load_plate_rgb("cnc_brushed_steel.jpg", size=tex_size)
+    enamel_plate = _load_plate_rgb("industrial_enamel_metal.jpg", size=tex_size)
 
-    # 1. CNC-Milled 6061-T6 Anodized Billet Aluminum (micro-lathe bands + machining sheen)
+    # 1. CNC-Milled 6061-T6 Billet Aluminum (photographic cnc_brushed_steel.jpg + micro-lathe turning bands!)
     rng = np.random.default_rng(101)
     stripes_1d = rng.normal(0.0, 1.0, (tex_size, 1)).astype(np.float32)
-    # Smooth slightly along Y for machined lathe grooves
     stripes_1d = 0.5 * stripes_1d + 0.25 * np.roll(stripes_1d, 1, axis=0) + 0.25 * np.roll(stripes_1d, -1, axis=0)
     fine_sin = np.sin(y * 2.0 * np.pi * 160.0) * 0.35 + np.sin(y * 2.0 * np.pi * 42.0) * 0.2
     macro = _fbm(tex_size, [4, 8, 16, 32], 102)
-    h_alu = 0.5 + 0.18 * stripes_1d + 0.12 * fine_sin + 0.22 * (macro - 0.5)
-    alu_base = np.stack([
-        0.74 + 0.08 * (macro - 0.5) + 0.03 * stripes_1d,
-        0.76 + 0.08 * (macro - 0.5) + 0.03 * stripes_1d,
-        0.79 + 0.08 * (macro - 0.5) + 0.03 * stripes_1d,
-    ], axis=-1)
-    alu_orm = np.stack([
-        np.clip(0.88 + 0.12 * macro, 0.7, 1.0),
-        np.clip(0.24 + 0.11 * (1.0 - macro) + 0.04 * np.abs(stripes_1d), 0.16, 0.42),
-        np.full((tex_size, tex_size), 0.93, dtype=np.float32),
-    ], axis=-1)
+    if steel_plate is not None:
+        st_lum = 0.299 * steel_plate[:, :, 0] + 0.587 * steel_plate[:, :, 1] + 0.114 * steel_plate[:, :, 2]
+        h_alu = 0.55 * st_lum + 0.16 * stripes_1d + 0.10 * fine_sin + 0.19 * macro
+        alu_base = np.clip(steel_plate * np.array([1.28, 1.30, 1.33], dtype=np.float32) + 0.03 * stripes_1d[:, :, None], 0.22, 0.94)
+        alu_orm = np.stack([
+            np.clip(0.84 + 0.16 * st_lum, 0.68, 1.0),
+            np.clip(0.18 + 0.18 * (1.0 - st_lum) + 0.03 * np.abs(stripes_1d), 0.13, 0.40),
+            np.full((tex_size, tex_size), 0.95, dtype=np.float32),
+        ], axis=-1)
+    else:
+        h_alu = 0.5 + 0.18 * stripes_1d + 0.12 * fine_sin + 0.22 * (macro - 0.5)
+        alu_base = np.stack([
+            0.74 + 0.08 * (macro - 0.5) + 0.03 * stripes_1d,
+            0.76 + 0.08 * (macro - 0.5) + 0.03 * stripes_1d,
+            0.79 + 0.08 * (macro - 0.5) + 0.03 * stripes_1d,
+        ], axis=-1)
+        alu_orm = np.stack([
+            np.clip(0.88 + 0.12 * macro, 0.7, 1.0),
+            np.clip(0.24 + 0.11 * (1.0 - macro) + 0.04 * np.abs(stripes_1d), 0.16, 0.42),
+            np.full((tex_size, tex_size), 0.93, dtype=np.float32),
+        ], axis=-1)
     mats["cnc_aluminum"] = make_pbr_material(
-        "Mat_CNC_6061_Aluminum", alu_base, alu_orm, _height_to_normal(h_alu, 1.4), normal_strength=0.20
+        "Mat_CNC_6061_Aluminum", alu_base, alu_orm, _height_to_normal(h_alu, 2.2), normal_strength=0.34
     )
 
-    # 2. Turned C36000 / C26000 Golden Brass (warm radial lathe lines, rich gold-amber)
+    # 2. Turned C36000 / C26000 Golden Brass (photographic brushed micro-grain + warm antique lathe gold!)
     rng = np.random.default_rng(202)
     b_lines = rng.normal(0.0, 1.0, (tex_size, 1)).astype(np.float32)
     b_macro = _fbm(tex_size, [4, 8, 24, 48], 203)
-    h_brass = 0.5 + 0.22 * b_lines + 0.14 * np.sin(y * 2.0 * np.pi * 190.0) + 0.18 * (b_macro - 0.5)
-    brass_base = np.stack([
-        0.84 + 0.09 * (b_macro - 0.5) + 0.02 * b_lines,
-        0.65 + 0.08 * (b_macro - 0.5) + 0.02 * b_lines,
-        0.25 + 0.05 * (b_macro - 0.5),
-    ], axis=-1)
-    brass_orm = np.stack([
-        np.clip(0.90 + 0.10 * b_macro, 0.75, 1.0),
-        np.clip(0.20 + 0.12 * (1.0 - b_macro) + 0.03 * np.abs(b_lines), 0.14, 0.36),
-        np.full((tex_size, tex_size), 0.96, dtype=np.float32),
-    ], axis=-1)
+    if steel_plate is not None:
+        st_lum = 0.299 * steel_plate[:, :, 0] + 0.587 * steel_plate[:, :, 1] + 0.114 * steel_plate[:, :, 2]
+        h_brass = 0.50 * st_lum + 0.18 * b_lines + 0.12 * np.sin(y * 2.0 * np.pi * 190.0) + 0.20 * b_macro
+        brass_base = np.clip(steel_plate * np.array([1.48, 1.12, 0.42], dtype=np.float32) * (0.84 + 0.26 * b_macro[:, :, None]), 0.14, 0.92)
+        brass_orm = np.stack([
+            np.clip(0.86 + 0.14 * st_lum, 0.70, 1.0),
+            np.clip(0.18 + 0.16 * (1.0 - st_lum) + 0.03 * np.abs(b_lines), 0.13, 0.38),
+            np.full((tex_size, tex_size), 0.96, dtype=np.float32),
+        ], axis=-1)
+    else:
+        h_brass = 0.5 + 0.22 * b_lines + 0.14 * np.sin(y * 2.0 * np.pi * 190.0) + 0.18 * (b_macro - 0.5)
+        brass_base = np.stack([
+            0.84 + 0.09 * (b_macro - 0.5) + 0.02 * b_lines,
+            0.65 + 0.08 * (b_macro - 0.5) + 0.02 * b_lines,
+            0.25 + 0.05 * (b_macro - 0.5),
+        ], axis=-1)
+        brass_orm = np.stack([
+            np.clip(0.90 + 0.10 * b_macro, 0.75, 1.0),
+            np.clip(0.20 + 0.12 * (1.0 - b_macro) + 0.03 * np.abs(b_lines), 0.14, 0.36),
+            np.full((tex_size, tex_size), 0.96, dtype=np.float32),
+        ], axis=-1)
     mats["brass_machined"] = make_pbr_material(
-        "Mat_C36000_Brass", brass_base, brass_orm, _height_to_normal(h_brass, 1.2), normal_strength=0.22
+        "Mat_C36000_Brass", brass_base, brass_orm, _height_to_normal(h_brass, 1.8), normal_strength=0.30
     )
 
     # 3. Sintered SAE 841 PTFE-Bronze (porous granular metallic bronze)
@@ -214,34 +255,49 @@ def build_materials(tex_size=512):
         "Mat_SAE841_Bronze", brz_base, brz_orm, _height_to_normal(h_brz, 3.0), normal_strength=0.45
     )
 
-    # 4. Precision-Turned 316L / 17-4PH Stainless Steel (bright crisp machined mirror steel)
+    # 4. Precision-Turned 316L / 17-4PH Stainless Steel (photographic brushed steel!)
     rng = np.random.default_rng(404)
     st_lines = rng.normal(0.0, 1.0, (tex_size, 1)).astype(np.float32)
     st_macro = _fbm(tex_size, [4, 12, 32], 405)
-    h_st = 0.5 + 0.14 * st_lines + 0.12 * (st_macro - 0.5)
-    st_base = np.stack([
-        0.82 + 0.06 * (st_macro - 0.5),
-        0.84 + 0.06 * (st_macro - 0.5),
-        0.87 + 0.06 * (st_macro - 0.5),
-    ], axis=-1)
-    st_orm = np.stack([
-        np.clip(0.92 + 0.08 * st_macro, 0.8, 1.0),
-        np.clip(0.16 + 0.09 * (1.0 - st_macro) + 0.02 * np.abs(st_lines), 0.11, 0.29),
-        np.full((tex_size, tex_size), 0.97, dtype=np.float32),
-    ], axis=-1)
+    if steel_plate is not None:
+        st_lum = 0.299 * steel_plate[:, :, 0] + 0.587 * steel_plate[:, :, 1] + 0.114 * steel_plate[:, :, 2]
+        h_st = 0.60 * st_lum + 0.18 * st_lines + 0.22 * st_macro
+        st_base = np.clip(steel_plate * np.array([1.22, 1.24, 1.28], dtype=np.float32), 0.24, 0.94)
+        st_orm = np.stack([
+            np.clip(0.88 + 0.12 * st_lum, 0.74, 1.0),
+            np.clip(0.14 + 0.14 * (1.0 - st_lum), 0.10, 0.32),
+            np.full((tex_size, tex_size), 0.97, dtype=np.float32),
+        ], axis=-1)
+    else:
+        h_st = 0.5 + 0.14 * st_lines + 0.12 * (st_macro - 0.5)
+        st_base = np.stack([
+            0.82 + 0.06 * (st_macro - 0.5),
+            0.84 + 0.06 * (st_macro - 0.5),
+            0.87 + 0.06 * (st_macro - 0.5),
+        ], axis=-1)
+        st_orm = np.stack([
+            np.clip(0.92 + 0.08 * st_macro, 0.8, 1.0),
+            np.clip(0.16 + 0.09 * (1.0 - st_macro) + 0.02 * np.abs(st_lines), 0.11, 0.29),
+            np.full((tex_size, tex_size), 0.97, dtype=np.float32),
+        ], axis=-1)
     mats["stainless_bright"] = make_pbr_material(
-        "Mat_316L_Stainless", st_base, st_orm, _height_to_normal(h_st, 1.2), normal_strength=0.25
+        "Mat_316L_Stainless", st_base, st_orm, _height_to_normal(h_st, 2.0), normal_strength=0.30
     )
 
     # 5. Shot-Peened / Spring-Tempered Dark Steel (springs, circlip, bolts)
     sp_peen = _fbm(tex_size, [24, 48, 96], 505)
     sp_macro = _fbm(tex_size, [4, 8, 16], 506)
-    h_sp = 0.7 * sp_peen + 0.3 * sp_macro
-    sp_base = np.stack([
-        0.48 + 0.08 * (sp_peen - 0.5),
-        0.51 + 0.08 * (sp_peen - 0.5),
-        0.56 + 0.09 * (sp_peen - 0.5),
-    ], axis=-1)
+    if enamel_plate is not None:
+        en_lum = 0.299 * enamel_plate[:, :, 0] + 0.587 * enamel_plate[:, :, 1] + 0.114 * enamel_plate[:, :, 2]
+        h_sp = 0.55 * en_lum + 0.45 * sp_peen
+        sp_base = np.clip(enamel_plate * np.array([1.28, 1.32, 1.40], dtype=np.float32), 0.18, 0.62)
+    else:
+        h_sp = 0.7 * sp_peen + 0.3 * sp_macro
+        sp_base = np.stack([
+            0.48 + 0.08 * (sp_peen - 0.5),
+            0.51 + 0.08 * (sp_peen - 0.5),
+            0.56 + 0.09 * (sp_peen - 0.5),
+        ], axis=-1)
     sp_orm = np.stack([
         np.clip(0.84 + 0.16 * sp_peen, 0.7, 1.0),
         np.clip(0.28 + 0.12 * (1.0 - sp_peen), 0.20, 0.42),
@@ -1349,11 +1405,12 @@ def render_proofs(objs):
 
 def main():
     reset_scene()
-    mats = build_materials(tex_size=1024)
+    mats = build_materials(tex_size=512)
     objs = build_all_parts(mats)
     write_manifest(objs)
     export_glb()
-    render_proofs(objs)
+    if os.environ.get("EPIPHANY_SKIP_CYCLES") != "1":
+        render_proofs(objs)
 
 
 if __name__ == "__main__":

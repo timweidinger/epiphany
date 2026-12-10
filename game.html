@@ -2879,18 +2879,17 @@ body.workbenchActive #milestoneToastHost {
     } else {
       // High-contrast chiaroscuro midnight HDR reflections: 90% deep dark garage + razor-sharp localized highlights!
       // Keeps machined CNC 6061-T6 aluminum, chrome wrenches, brass fittings & sedan paint deeply contrasted (NEVER milky blue!)
-      // 1. Razor-thin overhead neutral-warm/cool tube specular streak (high contrast metallic ribbon!)
-      addStrip(1.65, 0.06, 1.85, 1.88, 1.95, 0.0, 4.3, -1.0, Math.PI / 2, 0, 0);
-      // 2. Tight 3100K warm tungsten banker's lamp key specular highlight (makes lathe-turned aluminum & brass gleam!)
-      addStrip(0.52, 0.52, 4.40, 2.75, 1.15, -0.34, 2.25, -2.25, Math.PI / 2, 0, 0);
-      addStrip(0.32, 0.32, 1.85, 1.12, 0.46, 0.75, 1.85, -1.95, Math.PI / 2.4, -0.3, 0);
-      // 3. Restrained deep midnight moonlight window rim sliver on West wall
-      addStrip(1.45, 0.60, 0.28, 0.48, 0.95, -4.8, 1.85, 0.4, 0, Math.PI / 2, 0);
-      // 4. Deep dark cinderblock/wood surround panels so metal surfaces reflect rich charcoal-to-silver contrast!
-      addStrip(6.0, 2.4, 0.032, 0.028, 0.025, 0.0, 1.4, -4.6, 0, 0, 0);
-      addStrip(8.0, 8.0, 0.032, 0.020, 0.011, 0.0, -3.5, 0.0, -Math.PI / 2, 0, 0);
-      // 5. Subtle emerald dyno oscilloscope accent glints on left workbench
-      addStrip(0.24, 0.24, 0.04, 0.36, 0.18, -2.6, 1.2, -2.4, 0, Math.PI / 3, 0);
+      // 1. Razor-thin overhead warm-neutral fluorescent tube specular streak (high contrast metallic ribbon!)
+      addStrip(1.75, 0.08, 2.25, 2.02, 1.72, 0.0, 4.3, -1.0, Math.PI / 2, 0, 0);
+      // 2. Tight 3100K warm tungsten banker's lamp + garage bay key specular highlights (natural warm brushed stainless & brass!)
+      addStrip(0.64, 0.64, 4.80, 3.05, 1.38, -0.42, 2.25, -2.15, Math.PI / 2, 0, 0);
+      addStrip(0.55, 0.55, 2.40, 1.62, 0.85, -1.55, 2.55, -1.10, Math.PI / 2, 0, 0);
+      addStrip(0.36, 0.36, 1.95, 1.24, 0.55, 0.75, 1.85, -1.95, Math.PI / 2.4, -0.3, 0);
+      // 3. Restrained deep midnight moonlight window rim sliver on West wall (cool accent without blue-flooding metals!)
+      addStrip(1.35, 0.55, 0.18, 0.30, 0.58, -4.8, 1.85, 0.4, 0, Math.PI / 2, 0);
+      // 4. Warm-charcoal cinderblock/oak bounce surround panels so brushed steel & cast iron read neutral-warm!
+      addStrip(6.0, 2.4, 0.045, 0.036, 0.028, 0.0, 1.4, -4.6, 0, 0, 0);
+      addStrip(8.0, 8.0, 0.055, 0.036, 0.018, 0.0, -3.5, 0.0, -Math.PI / 2, 0, 0);
     }
     const envRt = pmremGen.fromScene(envScene, 0.032);
     for (let i = 0; i < tmpGeos.length; i++) tmpGeos[i].dispose();
@@ -3023,6 +3022,12 @@ body.workbenchActive #milestoneToastHost {
   }
 
   function disposeComposer() {
+    if (dynoBubblesMesh) {
+      if (dynoBubblesMesh.parent) dynoBubblesMesh.parent.remove(dynoBubblesMesh);
+      if (dynoBubblesMesh.geometry) dynoBubblesMesh.geometry.dispose();
+      if (dynoBubblesMesh.material) dynoBubblesMesh.material.dispose();
+      dynoBubblesMesh = null;
+    }
     if (!composer) return;
     if (composer.renderTarget1) composer.renderTarget1.dispose();
     if (composer.renderTarget2) composer.renderTarget2.dispose();
@@ -3099,7 +3104,7 @@ body.workbenchActive #milestoneToastHost {
   scene.add(shelfAccentLight);
 
   // Cool blue moonlight (shifts to golden morning sun!) streaming from West garage window across sedan & floor
-  const windowLight = new THREE.DirectionalLight(0x4c7fd8, 0.44);
+  const windowLight = new THREE.DirectionalLight(0x4c7fd8, 0.22);
   windowLight.position.set(-4.8, 2.25, 0.55);
   windowLight.target.position.set(-0.6, 0.55, -0.75);
   windowLight.castShadow = true;
@@ -3127,14 +3132,31 @@ body.workbenchActive #milestoneToastHost {
   scene.add(dawnDoorLight);
   scene.add(dawnDoorLight.target);
 
-  // Glowing emerald-green oscilloscope / thermal dyno telemetry bounce light (#18ff88!)
-  const dynoGlowLight = new THREE.PointLight(0x18ff88, 0.08, 2.4, 1.85);
-  dynoGlowLight.position.set(-0.74, 1.15, -2.24);
+  // Warm overhead garage-bay shop lamp illuminating open-hood engine bay, slotted shelves & red rolling tool chest!
+  const bayWarmLight = new THREE.SpotLight(0xffc684, 3.6, 8.0, Math.PI * 0.46, 0.68, 1.45);
+  bayWarmLight.position.set(-1.30, 2.66, -1.15);
+  bayWarmLight.target.position.set(-2.10, 0.78, -1.10);
+  scene.add(bayWarmLight);
+  scene.add(bayWarmLight.target);
+
+  // Warm tungsten fill over left-wall slotted shelves & scuffed red rolling tool chest
+  const bayShelfFill = new THREE.PointLight(0xffc27c, 0.92, 4.2, 1.75);
+  bayShelfFill.position.set(-2.25, 1.85, -1.65);
+  scene.add(bayShelfFill);
+
+  // Warm tungsten key grazing the cast-iron bench vise, brushed stainless dyno rig, brass Bourdon gauge & digital calipers!
+  const dynoBenchKey = new THREE.PointLight(0xffb868, 0.54, 2.4, 1.80);
+  dynoBenchKey.position.set(-0.96, 1.46, -1.92);
+  scene.add(dynoBenchKey);
+
+  // Subtle physical emerald transmission tint from glycol sight cylinder (0.0 at idle -> no fake neon glow!)
+  const dynoGlowLight = new THREE.PointLight(0x16a844, 0.0, 1.5, 2.0);
+  dynoGlowLight.position.set(-0.80, 1.10, -2.35);
   scene.add(dynoGlowLight);
 
-  // Eureka emerald-gold celebratory accent light (ramps up cleanly during Eureka moment without blowout!)
-  const eurekaLight = new THREE.PointLight(0x18ff88, 0.0, 3.6, 1.7);
-  eurekaLight.position.set(-0.76, 1.28, -2.20);
+  // Restrained warm-emerald accent light during Eureka thermal lock (never blows out dial or glass!)
+  const eurekaLight = new THREE.PointLight(0x20a852, 0.0, 2.2, 2.0);
+  eurekaLight.position.set(-0.76, 1.24, -2.22);
   scene.add(eurekaLight);
 
   // ===================== Custom GLSL Volumetric Light Shafts & Atmospheric FX (Root Scene!) =====================
@@ -3243,6 +3265,48 @@ body.workbenchActive #milestoneToastHost {
   glbDynoDialGlow.position.set(-0.73, 1.065, -2.314);
   glbDynoDialGlow.visible = false;
   scene.add(glbDynoDialGlow);
+
+  // 5. Physical Convection Micro-Bubbles inside the Borosilicate Dyno Sight Tube (InstancedMesh, zero-leak disposal!)
+  const DYNO_BUBBLE_COUNT = 36;
+  const dynoBubbleSeeds = [];
+  for (let bi = 0; bi < DYNO_BUBBLE_COUNT; bi++) {
+    dynoBubbleSeeds.push({
+      y: ((bi * 0.6180339) % 1.0) * 0.118,
+      r: 0.005 + ((bi * 0.381966) % 1.0) * 0.0175,
+      ang: (bi * 2.399963) % (Math.PI * 2),
+      speed: 0.016 + ((bi * 0.273) % 1.0) * 0.024,
+      size: 0.00055 + ((bi * 0.431) % 1.0) * 0.00085,
+      swirl: (bi % 2 === 0 ? 1 : -1) * (1.2 + (bi % 5) * 0.4)
+    });
+  }
+  const dynoBubbleGeo = new THREE.SphereGeometry(1.0, 8, 8);
+  const dynoBubbleMat = new THREE.MeshPhysicalMaterial({
+    color: 0x82e68e,
+    roughness: 0.08,
+    metalness: 0.0,
+    clearcoat: 0.9,
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false
+  });
+  let dynoBubblesMesh = new THREE.InstancedMesh(dynoBubbleGeo, dynoBubbleMat, DYNO_BUBBLE_COUNT);
+  dynoBubblesMesh.position.set(-0.804, 1.006, -2.356);
+  dynoBubblesMesh.visible = false;
+  dynoBubblesMesh.renderOrder = 3;
+  scene.add(dynoBubblesMesh);
+  const _bubbleDummy = new THREE.Object3D();
+
+  // Second-order damped spring-mass Bourdon gauge needle dynamics (omega=14.5 rad/s, zeta=0.42 underdamped!)
+  const dynoNeedlePhysics = {
+    angle: 2.08,   // ~20 PSI ambient idle on 0-350 PSI dial (+2.356 rad = 0 PSI, -2.356 rad = 350 PSI)
+    vel: 0.0,
+    target: 2.08,
+    omega: 14.5,
+    zeta: 0.42,
+    lastTempC: 22.0,
+    impulseApplied: false,
+    fluidScaleY: 1.0
+  };
 
   const glbWindowGlassMats = [];
 
@@ -3927,6 +3991,7 @@ body.workbenchActive #milestoneToastHost {
   let glbFactoryMachinesLoaded = false;
   let glbFactoryMachinesTemplate = null;
   let glbDynoNeedle = null;
+  let glbDynoFluid = null;
   let glbShipLid = null;
   let glbPhoneHandset = null;
 
@@ -4043,8 +4108,92 @@ body.workbenchActive #milestoneToastHost {
     }
 
     if (nm.indexOf("car_charcoal") !== -1 || nm.indexOf("car_paint") !== -1) {
-      const pm = toPhysical(mat, { clearcoat: 1.0, clearcoatRoughness: 0.035, roughness: 0.18, metalness: 0.84, envMapIntensity: 0.92 });
-      pm.color.setHex(0x10141a);
+      const pm = toPhysical(mat, { clearcoat: 0.88, clearcoatRoughness: 0.09, roughness: 0.22, metalness: 0.44, envMapIntensity: 0.38 });
+      pm.color.setHex(0x151920);
+      return pm;
+    }
+    if (nm.indexOf("cast_iron_vise") !== -1) {
+      mat.envMapIntensity = 0.88;
+      mat.aoMapIntensity = 0.82;
+      if (mat.normalScale) mat.normalScale.set(1.18, 1.18);
+      return finalize(mat);
+    }
+    if (nm.indexOf("braided_steel") !== -1) {
+      mat.envMapIntensity = 1.26;
+      mat.aoMapIntensity = 0.92;
+      if (mat.normalScale) mat.normalScale.set(1.35, 1.35);
+      return finalize(mat);
+    }
+    if (nm.indexOf("brushed_stainless") !== -1) {
+      mat.envMapIntensity = 1.08;
+      mat.aoMapIntensity = 0.82;
+      if (mat.normalScale) mat.normalScale.set(0.88, 0.88);
+      return finalize(mat);
+    }
+    if (nm.indexOf("aged_brass") !== -1) {
+      mat.envMapIntensity = 1.06;
+      mat.aoMapIntensity = 0.86;
+      if (mat.normalScale) mat.normalScale.set(0.78, 0.78);
+      return finalize(mat);
+    }
+    if (nm.indexOf("slotted_steel") !== -1) {
+      mat.envMapIntensity = 0.68;
+      mat.aoMapIntensity = 0.90;
+      if (mat.normalScale) mat.normalScale.set(1.10, 1.10);
+      return finalize(mat);
+    }
+    if (nm.indexOf("cast_alum_engine") !== -1) {
+      mat.envMapIntensity = 0.96;
+      mat.aoMapIntensity = 0.84;
+      if (mat.normalScale) mat.normalScale.set(1.08, 1.08);
+      return finalize(mat);
+    }
+    if (nm.indexOf("caliper_lcd") !== -1) {
+      return toPhysical(mat, { clearcoat: 0.38, clearcoatRoughness: 0.16, envMapIntensity: 0.68 });
+    }
+    if (nm.indexOf("dyno_gauge_dial") !== -1) {
+      mat.envMapIntensity = 0.16;
+      mat.roughness = 0.66;
+      return finalize(mat);
+    }
+    if (nm.indexOf("thermocouple") !== -1) {
+      mat.envMapIntensity = 0.24;
+      return finalize(mat);
+    }
+    if (nm.indexOf("borosilicate") !== -1 || nm.indexOf("acrylic_tube") !== -1) {
+      const pm = toPhysical(mat, { clearcoat: 1.0, clearcoatRoughness: 0.02, roughness: 0.03, metalness: 0.0, envMapIntensity: 1.65 });
+      pm.color.setHex(0x09110d);
+      pm.transparent = true;
+      pm.opacity = 0.11;
+      pm.depthWrite = false;
+      return pm;
+    }
+    if (nm.indexOf("dyno_fluid") !== -1) {
+      const pm = toPhysical(mat, { clearcoat: 0.78, clearcoatRoughness: 0.04, roughness: 0.10, metalness: 0.0, envMapIntensity: 0.55 });
+      pm.color.setHex(0x047812);
+      pm.emissive.setHex(0x022405);
+      pm.emissiveIntensity = 0.22;
+      pm.transparent = true;
+      pm.opacity = 0.88;
+      pm.depthWrite = false;
+      return pm;
+    }
+    if (nm.indexOf("dyno_meniscus") !== -1) {
+      const pm = toPhysical(mat, { clearcoat: 0.90, clearcoatRoughness: 0.03, roughness: 0.06, metalness: 0.04, envMapIntensity: 0.82 });
+      pm.color.setHex(0x28b836);
+      pm.emissive.setHex(0x0a3d10);
+      pm.emissiveIntensity = 0.18;
+      pm.transparent = true;
+      pm.opacity = 0.92;
+      pm.depthWrite = false;
+      return pm;
+    }
+    if (nm.indexOf("handle_amber") !== -1 || nm.indexOf("handle_blue") !== -1) {
+      return toPhysical(mat, { clearcoat: 0.85, clearcoatRoughness: 0.10, envMapIntensity: 0.62 });
+    }
+    if (nm.indexOf("car_glass") !== -1) {
+      const pm = toPhysical(mat, { clearcoat: 0.90, clearcoatRoughness: 0.06, roughness: 0.08, metalness: 0.08, envMapIntensity: 0.34 });
+      pm.color.setHex(0x05080c);
       return pm;
     }
     if (nm.indexOf("epdm") !== -1 || nm.indexOf("elastomer") !== -1) {
@@ -4199,14 +4348,32 @@ body.workbenchActive #milestoneToastHost {
         scene.add(root);
         garageGroup.visible = false;
         glbGarageLoaded = true;
-        glbDynoCoolant.visible = true;
-        glbDynoFloat.visible = true;
-        glbDynoDialGlow.visible = true;
+        // Hide fallback neon-green overlay cylinders; use real Blender borosilicate + emerald glycol fluid + bubbles!
+        glbDynoCoolant.visible = false;
+        glbDynoFloat.visible = false;
+        glbDynoDialGlow.visible = false;
 
-        // Hook animated Blender props
-        glbDynoNeedle = root.getObjectByName("prop_dyno_needle") || null;
+        // Hook animated Blender props (Bourdon gauge needle, emerald glycol fluid column, shipping lid, handset)
+        glbDynoNeedle = root.getObjectByName("dyno_gauge_needle") || root.getObjectByName("prop_dyno_needle") || null;
+        glbDynoFluid = root.getObjectByName("dyno_fluid") || null;
         glbShipLid = root.getObjectByName("prop_ship_lid") || null;
         glbPhoneHandset = root.getObjectByName("prop_phone_handset") || null;
+        if (glbDynoFluid) {
+          glbDynoFluid.traverse(function (c) { if (c.isMesh) c.renderOrder = 2; });
+        }
+        const dynoObjTmp = root.getObjectByName("prop_dyno_rig");
+        if (dynoObjTmp) {
+          dynoObjTmp.traverse(function (c) {
+            if (c.isMesh && c.material) {
+              const ms = Array.isArray(c.material) ? c.material : [c.material];
+              for (let mi = 0; mi < ms.length; mi++) {
+                if (ms[mi] && (ms[mi].name || "").toLowerCase().indexOf("borosilicate") !== -1) {
+                  c.renderOrder = 4;
+                }
+              }
+            }
+          });
+        }
 
         // Re-align lighting, volumetric shafts, dust, phone halo, replicas, and camera presets to exact garage_manifest.json coords
         const gm = ASSET_MANIFEST.garageManifest;
@@ -4215,17 +4382,22 @@ body.workbenchActive #milestoneToastHost {
         benchSpot.target.position.set(0.00, 0.92, -2.47);
         lampBounceLight.position.set(-0.14, 1.18, -2.26);
         edisonLight.position.set(0.0, 2.48, -1.35);
-        eurekaLight.position.set(-0.76, 1.28, -2.20);
-        dynoGlowLight.position.set(-0.74, 1.15, -2.24);
 
         const phonePos = (ip.prop_phone && ip.prop_phone.pos) || [1.48, 1.56, -3.1];
         activePhoneHalo.position.set(phonePos[0], phonePos[1], phonePos[2] + 0.14);
 
-        const dynoPos = (ip.prop_dyno_rig && ip.prop_dyno_rig.pos) || [-0.78, 0.9, -2.35];
-        dynoReplicaHolder.position.set(dynoPos[0] + 0.08, dynoPos[1] + 0.10, dynoPos[2] + 0.11);
-        glbDynoCoolant.position.set(dynoPos[0] - 0.04, dynoPos[1] + 0.22, dynoPos[2]);
-        glbDynoFloat.position.set(dynoPos[0] - 0.04, dynoPos[1] + 0.14, dynoPos[2]);
-        glbDynoDialGlow.position.set(dynoPos[0] + 0.05, dynoPos[1] + 0.165, dynoPos[2] + 0.036);
+        const dynoPos = (ip.prop_dyno_rig && ip.prop_dyno_rig.pos) || [-0.76, 0.9, -2.36];
+        const fluidPos = (ip.dyno_fluid && ip.dyno_fluid.pos) || [dynoPos[0] - 0.044, dynoPos[1] + 0.106, dynoPos[2] + 0.004];
+        eurekaLight.position.set(dynoPos[0], dynoPos[1] + 0.34, dynoPos[2] + 0.14);
+        dynoGlowLight.position.set(fluidPos[0], fluidPos[1] + 0.07, fluidPos[2] + 0.03);
+        dynoReplicaHolder.position.set(dynoPos[0] + 0.19, dynoPos[1] + 0.052, dynoPos[2] - 0.06);
+        if (dynoBubblesMesh) {
+          dynoBubblesMesh.position.set(fluidPos[0], fluidPos[1], fluidPos[2]);
+          dynoBubblesMesh.visible = true;
+        }
+        if (glbDynoNeedle) {
+          glbDynoNeedle.rotation.z = dynoNeedlePhysics.angle;
+        }
 
         const shipPos = (ip.prop_ship_box && ip.prop_ship_box.pos) || [0.88, 0.9, -2.42];
         shipReplicaHolder.position.set(shipPos[0], shipPos[1] + 0.085, shipPos[2]);
@@ -4233,8 +4405,8 @@ body.workbenchActive #milestoneToastHost {
 
         CAM_PRESETS.workbench.pos.set(0.0, 1.44, -1.86);
         CAM_PRESETS.workbench.look.set(0.0, 0.96, -2.48);
-        CAM_PRESETS.dyno.pos.set(dynoPos[0] + 0.18, 1.24, dynoPos[2] + 0.64);
-        CAM_PRESETS.dyno.look.set(dynoPos[0] + 0.10, dynoPos[1] + 0.17, dynoPos[2]);
+        CAM_PRESETS.dyno.pos.set(dynoPos[0] - 0.06, 1.19, dynoPos[2] + 0.56);
+        CAM_PRESETS.dyno.look.set(dynoPos[0] - 0.08, dynoPos[1] + 0.14, dynoPos[2] + 0.01);
         CAM_PRESETS.ship.pos.set(shipPos[0] - 0.04, 1.34, shipPos[2] + 0.58);
         CAM_PRESETS.ship.look.set(shipPos[0], shipPos[1] + 0.07, shipPos[2]);
         CAM_PRESETS.phone.pos.set(phonePos[0] - 0.06, phonePos[1], phonePos[2] + 0.68);
@@ -4303,7 +4475,7 @@ body.workbenchActive #milestoneToastHost {
           }
         });
         glbThermolockLoaded = true;
-        buildAssembledReplica(dynoReplicaHolder, 0.85);
+        buildAssembledReplica(dynoReplicaHolder, 0.56);
         buildAssembledReplica(shipReplicaHolder, 0.92);
         syncPartVisuals();
         if (pitchRoom && pitchRoom.onThermolockReady) {
@@ -4849,6 +5021,7 @@ body.workbenchActive #milestoneToastHost {
   const fpPos = new THREE.Vector3(0.42, 1.56, 0.92);
   let fpYaw = 0.14;
   let fpPitch = -0.13;
+  let customCamOverride = null; // { pos: Vector3, look: Vector3 } for deterministic macro inspection
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
   let headBobTime = 0;
@@ -5204,7 +5377,7 @@ body.workbenchActive #milestoneToastHost {
     if (!res.ok) return;
     state = res.state;
     AudioMgr.playSfx(part.sfx);
-    // Launch smooth 3D fly-to-seat animation
+    // Launch weighted physical spring-damped fly-to-seat animation with axial insertion & thread rotation!
     const localStart = assemblyRoot.worldToLocal(partsLayer.localToWorld(fromWorld.clone()));
     const off = INSTALLED_OFFSETS[idx];
     const exp = EXPLODED_OFFSETS[idx] || part.explodeVec;
@@ -5213,8 +5386,28 @@ body.workbenchActive #milestoneToastHost {
     if (partMeshes[idx]) {
       assemblyRoot.add(partMeshes[idx]);
       partMeshes[idx].position.copy(localStart);
-      if (INSTALLED_ROTS[idx]) partMeshes[idx].rotation.set(INSTALLED_ROTS[idx][0], INSTALLED_ROTS[idx][1], INSTALLED_ROTS[idx][2]);
-      partAnims[idx] = { t: 0, from: localStart, to: localEnd };
+      const tRot = INSTALLED_ROTS[idx] ? [INSTALLED_ROTS[idx][0], INSTALLED_ROTS[idx][1], INSTALLED_ROTS[idx][2]] : [0, 0, 0];
+      partMeshes[idx].rotation.set(tRot[0], tRot[1], tRot[2]);
+      const axisVec = new THREE.Vector3(exp[0] || 0, exp[1] || 0.04, exp[2] || 0);
+      if (axisVec.lengthSq() < 1e-6) axisVec.set(0, 1, 0);
+      axisVec.normalize();
+      const hoverPos = localEnd.clone().addScaledVector(axisVec, 0.042);
+      const isThreaded = (idx === 3 || idx === 4 || idx === 17 || idx === 18 || idx === 19 || idx === 20);
+      const isElastomer = (idx === 2 || idx === 10 || idx === 15);
+      const spinAxis = (idx === 3 || idx === 4) ? "x" : (idx === 20 ? "z" : "y");
+      partAnims[idx] = {
+        t: 0,
+        duration: isThreaded ? 0.62 : 0.44,
+        from: localStart,
+        hover: hoverPos,
+        to: localEnd,
+        axis: axisVec,
+        targetRot: tRot,
+        isThreaded: isThreaded,
+        isElastomer: isElastomer,
+        spinAxis: spinAxis,
+        turns: isThreaded ? (idx >= 17 && idx <= 19 ? 3.5 : 2.5) : 0.0
+      };
     }
     saveState();
     syncPartVisuals();
@@ -6370,19 +6563,56 @@ body.workbenchActive #milestoneToastHost {
     }
     dustGeo.attributes.position.needsUpdate = true;
 
-    // 2. Smooth 3D fly-to-seat part animations & smooth Exploded CAD axial separation
+    // 2. Weighted Spring-Damped 3D Mechanical Part Seating (ballistic approach + thread spin + damped click settle!)
     const animKeys = Object.keys(partAnims);
     for (let k = 0; k < animKeys.length; k++) {
       const idx = parseInt(animKeys[k], 10);
       const a = partAnims[idx];
-      a.t = Math.min(1, a.t + dt * 3.4);
-      const s = a.t * a.t * (3 - 2 * a.t);
+      const dur = a.duration || 0.44;
+      a.t = Math.min(1, a.t + dt / dur);
       const m = partMeshes[idx];
       if (m) {
-        m.position.lerpVectors(a.from, a.to, s);
-        m.position.y += Math.sin(s * Math.PI) * 0.065;
+        if (a.t < 0.46) {
+          // Phase 1: Weighted ballistic transfer to axial alignment hover point
+          const u = a.t / 0.46;
+          const ease = u * u * (3 - 2 * u);
+          m.position.lerpVectors(a.from, a.hover, ease);
+          m.position.y += Math.sin(ease * Math.PI) * 0.052;
+        } else {
+          // Phase 2: Axial seating with second-order underdamped spring-mass mechanical click settle!
+          const u = (a.t - 0.46) / 0.54;
+          const zeta = 0.46;
+          const wn = 13.5;
+          const wd = wn * Math.sqrt(1 - zeta * zeta);
+          const springEnv = Math.exp(-zeta * wn * u);
+          const springRemain = springEnv * (Math.cos(wd * u) + (zeta / Math.sqrt(1 - zeta * zeta)) * Math.sin(wd * u));
+          // Slight mechanical seat overshoot (clamped softly so parts click home cleanly!)
+          const axialOffset = Math.max(-0.0032, springRemain * 0.042);
+          m.position.copy(a.to).addScaledVector(a.axis, axialOffset);
+          if (a.isThreaded && a.turns > 0) {
+            // Threaded fitting / M6 bolt spins smoothly down its thread pitch into torque lock!
+            const rotEase = 1.0 - Math.pow(1.0 - u, 2.4);
+            const spinRad = (1.0 - rotEase) * a.turns * Math.PI * 2.0;
+            m.rotation.set(
+              a.targetRot[0] + (a.spinAxis === "x" ? spinRad : 0),
+              a.targetRot[1] + (a.spinAxis === "y" ? spinRad : 0),
+              a.targetRot[2] + (a.spinAxis === "z" ? spinRad : 0)
+            );
+          } else if (a.isElastomer) {
+            // Subtle EPDM O-ring radial compression settle when pressing into machined groove
+            const sq = 1.0 + springEnv * Math.sin(wd * u) * 0.035;
+            m.scale.set(sq, 1.0 / Math.sqrt(sq), sq);
+          }
+        }
       }
-      if (a.t >= 1) delete partAnims[idx];
+      if (a.t >= 1) {
+        if (m) {
+          m.position.copy(a.to);
+          m.rotation.set(a.targetRot[0], a.targetRot[1], a.targetRot[2]);
+          m.scale.set(1, 1, 1);
+        }
+        delete partAnims[idx];
+      }
     }
 
     const explodedTarget = state.explodedView ? 1.0 : 0.0;
@@ -6436,12 +6666,12 @@ body.workbenchActive #milestoneToastHost {
 
     const isEurekaActive = state.dyno.completed && !state.packedPrototype;
     const isDynoHot = state.dyno.running || isEurekaActive;
-    const targetEureka = isEurekaActive ? (0.85 + Math.sin(elapsed * 3.2) * 0.16) : (state.dyno.running ? 0.35 : 0.0);
+    const targetEureka = isEurekaActive ? (0.10 + Math.sin(elapsed * 3.2) * 0.02) : (state.dyno.running ? 0.05 : 0.0);
     eurekaLight.intensity += (targetEureka - eurekaLight.intensity) * Math.min(1, dt * 4);
-    const targetDynoGlow = isEurekaActive ? (0.68 + Math.sin(elapsed * 4.0) * 0.12) : (state.dyno.running ? 0.28 : 0.08);
+    const targetDynoGlow = isEurekaActive ? (0.06 + Math.sin(elapsed * 4.0) * 0.015) : (state.dyno.running ? 0.04 : 0.0);
     dynoGlowLight.intensity += (targetDynoGlow - dynoGlowLight.intensity) * Math.min(1, dt * 4);
-    glbDynoCoolantMat.emissiveIntensity += ((isEurekaActive ? 1.65 : (isDynoHot ? 0.95 : 0.32)) - glbDynoCoolantMat.emissiveIntensity) * Math.min(1, dt * 5);
-    glbDynoDialGlowMat.opacity += ((isEurekaActive ? (0.42 + 0.14 * Math.sin(elapsed * 4.5)) : 0.0) - glbDynoDialGlowMat.opacity) * Math.min(1, dt * 5);
+    glbDynoCoolantMat.emissiveIntensity += ((isEurekaActive ? 0.45 : (isDynoHot ? 0.25 : 0.08)) - glbDynoCoolantMat.emissiveIntensity) * Math.min(1, dt * 5);
+    glbDynoDialGlowMat.opacity = 0.0;
 
     // Update animated volumetric light shafts & film grain clock
     for (let vi = 0; vi < volumetricMats.length; vi++) {
@@ -6451,17 +6681,70 @@ body.workbenchActive #milestoneToastHost {
       gradePass.uniforms.uTime.value = elapsed;
     }
 
-    // 6. Shipping box lid smooth close animation & Blender Dyno Needle sweep
+    // 6. Shipping box lid smooth close + Second-Order Damped Spring-Mass Bourdon Gauge Needle + Glycol Convection Bubbles!
     const targetLidRot = state.packedPrototype ? 0.0 : -1.65;
     shipLidPivot.rotation.x += (targetLidRot - shipLidPivot.rotation.x) * Math.min(1, dt * 5);
     if (glbShipLid) {
       const targetGlbLid = state.packedPrototype ? 0.0 : -1.45;
       glbShipLid.rotation.x += (targetGlbLid - glbShipLid.rotation.x) * Math.min(1, dt * 5);
     }
+
+    // Second-order damped spring-mass Bourdon pressure gauge needle physics (omega=14.5 rad/s, zeta=0.42)
+    const normT = Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 66));
+    // Map 22C..88C thermal ramp to 20 PSI (+2.08 rad) -> 285 PSI (-1.52 rad) with pump pulsation & 82C wax lock impulse!
+    const baseTargetZ = 2.08 - normT * 3.60;
+    const pumpPulse = state.dyno.running
+      ? (Math.sin(elapsed * 29.0) * 0.032 + Math.sin(elapsed * 47.0) * 0.015)
+      : (isEurekaActive ? Math.sin(elapsed * 6.5) * 0.010 : Math.sin(elapsed * 2.2) * 0.004);
+    dynoNeedlePhysics.target = baseTargetZ + pumpPulse;
+    // Inject crisp hydraulic pressure impulse as wax actuator crosses 82C lock threshold!
+    if (state.dyno.tempC >= 80.5 && dynoNeedlePhysics.lastTempC < 80.5) {
+      dynoNeedlePhysics.vel -= 4.2;
+      dynoNeedlePhysics.impulseApplied = true;
+    } else if (state.dyno.tempC < 40.0) {
+      dynoNeedlePhysics.impulseApplied = false;
+    }
+    dynoNeedlePhysics.lastTempC = state.dyno.tempC;
+    const subSteps = 3;
+    const subDt = Math.min(0.05, dt) / subSteps;
+    for (let si = 0; si < subSteps; si++) {
+      const disp = dynoNeedlePhysics.target - dynoNeedlePhysics.angle;
+      const acc = dynoNeedlePhysics.omega * dynoNeedlePhysics.omega * disp
+        - 2.0 * dynoNeedlePhysics.zeta * dynoNeedlePhysics.omega * dynoNeedlePhysics.vel;
+      dynoNeedlePhysics.vel += acc * subDt;
+      dynoNeedlePhysics.angle += dynoNeedlePhysics.vel * subDt;
+    }
     if (glbDynoNeedle) {
-      const normT = Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 66));
-      const targetNeedleZ = 0.95 - normT * 0.95;
-      glbDynoNeedle.rotation.z += (targetNeedleZ - glbDynoNeedle.rotation.z) * Math.min(1, dt * 6);
+      glbDynoNeedle.rotation.z = dynoNeedlePhysics.angle;
+    }
+
+    // Thermal glycol volumetric expansion & meniscus ripple inside the borosilicate sight cylinder
+    const targetFluidScaleY = 1.0 + normT * 0.072 + (state.dyno.running ? Math.sin(elapsed * 11.0) * 0.005 : 0.0);
+    dynoNeedlePhysics.fluidScaleY += (targetFluidScaleY - dynoNeedlePhysics.fluidScaleY) * Math.min(1, dt * 4.5);
+    if (glbDynoFluid) {
+      glbDynoFluid.scale.set(1.0, dynoNeedlePhysics.fluidScaleY, 1.0);
+    }
+
+    // Rising thermal convection micro-bubbles inside the borosilicate dyno sight tube!
+    if (dynoBubblesMesh && dynoBubblesMesh.visible) {
+      const colH = 0.118 * dynoNeedlePhysics.fluidScaleY;
+      const flowMul = state.dyno.running ? (1.45 + normT * 2.2) : (isEurekaActive ? 1.15 : 0.42);
+      for (let bi = 0; bi < DYNO_BUBBLE_COUNT; bi++) {
+        const b = dynoBubbleSeeds[bi];
+        b.y += b.speed * flowMul * dt;
+        if (b.y > colH) {
+          b.y = (b.y - colH) % Math.max(0.02, colH);
+        }
+        const hFrac = b.y / Math.max(0.02, colH);
+        const theta = b.ang + elapsed * b.swirl * (0.45 + normT * 0.9);
+        const rad = b.r * (0.85 + 0.15 * Math.sin(elapsed * 2.4 + bi));
+        const sc = b.size * (0.82 + 0.42 * hFrac);
+        _bubbleDummy.position.set(Math.cos(theta) * rad, 0.005 + b.y, Math.sin(theta) * rad);
+        _bubbleDummy.scale.setScalar(sc);
+        _bubbleDummy.updateMatrix();
+        dynoBubblesMesh.setMatrixAt(bi, _bubbleDummy.matrix);
+      }
+      dynoBubblesMesh.instanceMatrix.needsUpdate = true;
     }
 
     // 7. Morning Wall Phone ringing physical vibration + golden ring pulse
@@ -6478,7 +6761,10 @@ body.workbenchActive #milestoneToastHost {
     }
 
     // 8. Camera Movement & Smooth Station Transitions
-    if (state.phase === "title") {
+    if (customCamOverride) {
+      camera.position.copy(customCamOverride.pos);
+      camera.lookAt(customCamOverride.look);
+    } else if (state.phase === "title") {
       // Gentle atmospheric orbit behind title screen
       camera.position.set(Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);
       camera.lookAt(0.0, 1.15, -2.05);
@@ -6585,6 +6871,29 @@ body.workbenchActive #milestoneToastHost {
     setBenchOrbit: function (yaw, pitch) {
       benchOrbitYaw = yaw;
       benchOrbitPitch = pitch;
+    },
+    setCustomCamera: function (px, py, pz, lx, ly, lz) {
+      customCamOverride = {
+        pos: new THREE.Vector3(px, py, pz),
+        look: new THREE.Vector3(lx, ly, lz)
+      };
+      camera.position.copy(customCamOverride.pos);
+      camera.lookAt(customCamOverride.look);
+    },
+    clearCustomCamera: function () { customCamOverride = null; },
+    getDynoPhysics: function () {
+      return {
+        needleAngle: Number(dynoNeedlePhysics.angle.toFixed(4)),
+        needleVel: Number(dynoNeedlePhysics.vel.toFixed(4)),
+        needleTarget: Number(dynoNeedlePhysics.target.toFixed(4)),
+        omega: dynoNeedlePhysics.omega,
+        zeta: dynoNeedlePhysics.zeta,
+        fluidScaleY: Number(dynoNeedlePhysics.fluidScaleY.toFixed(4)),
+        bubbleCount: dynoBubblesMesh ? DYNO_BUBBLE_COUNT : 0,
+        bubblesVisible: !!(dynoBubblesMesh && dynoBubblesMesh.visible),
+        hasGlbFluid: !!glbDynoFluid,
+        hasGlbNeedle: !!glbDynoNeedle
+      };
     },
     setMorning: function (on) { applyTimeOfDayLighting(!!on); },
     getPostStatus: function () {
