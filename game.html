@@ -7459,6 +7459,7 @@ window.EPI_BOOT = (function () {
   }
 
   // ===================== Sleep -> Golden Dawn Morning Transition & Lighting Shift =====================
+  const GARAGE_EXPOSURE = Object.freeze({ night: 3.0, morning: 2.2 });
   function applyTimeOfDayLighting(isMorning) {
     markGarageShadowsDirty();
     if (isMorning) {
@@ -7478,8 +7479,11 @@ window.EPI_BOOT = (function () {
         m.emissive.setHex(0xffc96b);
         m.emissiveIntensity = 2.35;
       });
+      // Exposure as a camera's auto exposure would set it in this light, matched to the real garage and
+      // workbench photos in proofs/act1_retest/blind_real (median and 90th-percentile luma) with the canonical
+      // fixtures and the room bake (tools/proofs/shell_lightmap_test.mjs EXPOSURES sweep, luma_stats.mjs).
       if (lookdevPipeline) {
-        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 0.0 });
+        lookdevPipeline.setGradeParams({ exposure: GARAGE_EXPOSURE.morning, warmth: 0.0, highlightHue: 0.8 });
       } else {
         renderer.toneMappingExposure = 1.08;
       }
@@ -7499,7 +7503,7 @@ window.EPI_BOOT = (function () {
         m.emissiveIntensity = 0.06;
       });
       if (lookdevPipeline) {
-        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 0.0 });
+        lookdevPipeline.setGradeParams({ exposure: GARAGE_EXPOSURE.night, warmth: 0.0, highlightHue: 0.8 });
       } else {
         renderer.toneMappingExposure = 1.06;
       }
@@ -8359,6 +8363,8 @@ window.EPI_BOOT = (function () {
     if (state.phase === "title") beginSession(null);
     leaveGarageGate();
     plantActive = true;
+    // Plant spaces are lit against exposure 1.06 (epi-plant's calibration), not the garage's camera exposure.
+    if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: 1.06 });
     const id = space || "plant_lot";
     // The space stays behind a loading screen until its files are in, it is built, textures are on the GPU,
     // shaders are compiled and a warm-up turn renders steadily.
@@ -8400,6 +8406,7 @@ window.EPI_BOOT = (function () {
     if (plantGate) plantGate.leave();
     plantGate = null;
     plantActive = false;
+    if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: state.timeOfDay === "night" ? GARAGE_EXPOSURE.night : GARAGE_EXPOSURE.morning });
     if (plantSpace) {
       plantSpace.dispose();
       plantSpace = null;

@@ -281,11 +281,11 @@ def big_relief(P, N, fr, m, veins):
         mx, my = float(Jt @ m["lat"]), float(Jt @ m["along"])
         wx = m["c"] + 0.35 * (mx - m["c"])
         d, t = _polyline_dist(x, y, np.array([(wx, 0.08 * hl), (mx, my - 0.01)]))
-        tendon = np.maximum(tendon, sc * gauss(d, 2.4 * MM) * smooth(0.0, 0.6, t) * smooth(1.0, 0.92, t))
+        tendon = np.maximum(tendon, sc * gauss(d, 3.4 * MM) * smooth(0.0, 0.6, t) * smooth(1.0, 0.92, t))
     Jt = next(s["h"] for s in m["segs"] if s["f"] == 1 and s["k"] == 2) - m["W"]
     d, t = _polyline_dist(x, y, np.array([(m["c"] + 0.42 * hw, -0.05 * hl), (float(Jt @ m["lat"]), float(Jt @ m["along"]))]))
     tendon = np.maximum(tendon, 0.9 * gauss(d, 2.0 * MM) * smooth(0.0, 0.4, t) * smooth(1.0, 0.85, t))
-    h += 1.3 * MM * tendon * on_hand
+    h += 0.55 * MM * tendon * on_hand  # soft tissue covers them; they only show when gripping
     knuck = np.zeros(len(P), np.float32)
     for j in m["joints"]:
         if j["kind"] not in ("mcp", "pip"):
@@ -301,7 +301,7 @@ def big_relief(P, N, fr, m, veins):
     return h * (fr["kind"] != 3) + knuck * (fr["kind"] == 3), vm
 
 
-FOLD_DEPTH = {"mcp": 0.5, "pip": 0.95, "dip": 0.55, "tmcp": 0.5, "tip_ip": 0.65}  # mm, deep dorsal folds in the mesh
+FOLD_DEPTH = {"mcp": 0.6, "pip": 1.15, "dip": 0.65, "tmcp": 0.55, "tip_ip": 0.75}  # mm, deep dorsal folds in the mesh
 CREASE_OFFS = lambda j: {"mcp": [0.30 * j["L"]], "pip": [-0.9 * MM, 0.8 * MM], "dip": [-0.4 * MM], "tmcp": [0.0, 1.4 * MM],
                          "tip_ip": [0.0]}[j["kind"]]
 
@@ -330,7 +330,7 @@ def _knuckle_field(p, j, ji, seed):
     ph = 0.5 * (ell / lam + warp)
     valley = (1.0 - np.abs(np.sin(np.pi * ph))) ** 2
     genv = smooth(1.05 * ext, 0.6 * ext, ell) * smooth(1.2 * MM, 3.0 * MM, ell) * side
-    genv = genv * (0.45 + 0.75 * vnoise(p, 2.6 * MM, seed + 170 + ji)) * smooth(0.12, 0.4, vnoise(p, 3.5 * MM, seed + 180 + ji))
+    genv = genv * (0.35 + 0.95 * vnoise(p, 2.2 * MM, seed + 170 + ji)) * smooth(0.15, 0.42, vnoise(p, 2.8 * MM, seed + 180 + ji))
     return {"rel": rel, "sj": sj, "cd": cd, "sl": sl, "u": u, "wlat": wlat, "ell": ell, "lam": lam, "warp": warp,
             "amp": 0.35 + 0.9 * vnoise(p, 1.3 * MM, seed + 60 + ji), "brk": smooth(0.22, 0.48, vnoise(p, 2.2 * MM, seed + 80 + ji)),
             "env": env, "valley": valley, "genv": genv, "dv": dv}
@@ -375,6 +375,14 @@ def _finger_folds(P, fr, m, seed):
     env = smooth(0.1, 0.5, fr["cosd"][fz]) * smooth(0.95, 0.7, np.abs(sl))
     env = env * near * smooth(0.15, 0.45, vnoise(p, 3.0 * MM, seed + 191)) * (0.5 + 0.7 * vnoise(p, 2.0 * MM, seed + 192))
     return fz, val, env
+
+
+def blunt_tips(fr, m):
+    """Worker fingertips: wider, flatter pads and a flatter nail bed (meters, outward)."""
+    L = np.array([sg["L"] for sg in m["segs"]], np.float32)[fr["sid"]]
+    tip = ((fr["kind"] == 3) & (fr["k"] == 3)).astype(np.float32) * smooth(0.25, 0.75, fr["s"] / L)
+    side = smooth(0.3, 0.9, np.abs(fr["sinl"]))
+    return tip * (0.75 * MM * side - 0.3 * MM * smooth(0.6, 0.95, fr["cosd"]))
 
 
 def fold_zone(c, m):
@@ -535,7 +543,8 @@ def fine_detail(P, N, fr, m, seed):
             fade = smooth(0.0, 0.08, t) * smooth(1.0, 0.9, t) * (0.5 + 0.65 * vnoise(P[pz], 4.0 * MM, seed + 8))
             c = gauss(d, wid) * fade
             pl = np.maximum(pl, c * dep / 0.24)
-            h[pz] -= 1.4 * dep * MM * (c - 0.45 * gauss(d, 2.4 * wid) * fade) * palm_zone[pz]
+            soft = gauss(d, 2.2 * wid) * fade
+            h[pz] -= 1.4 * dep * MM * (0.55 * c + 0.7 * soft - 0.5 * gauss(d, 4.5 * wid) * fade) * palm_zone[pz]
         # Secondary creases: short, shallow, curved lines, mostly following the main lines' directions,
         # plus a fan of short creases around the ball of the thumb.
         minors = []
@@ -582,7 +591,8 @@ def fine_detail(P, N, fr, m, seed):
         lat, alg = m["lat"], m["along"]
         # Rhomboid skin lines over the whole back of the hand and forearm, cells about 0.5 mm.
         for k, (dvec, lam, w) in enumerate(((lat * 0.9 + alg * 0.45, 0.48, 1.0), (lat * 0.9 - alg * 0.45, 0.52, 1.0),
-                                             (alg + lat * 0.15, 0.9, 0.5))):
+                                             (alg + lat * 0.15, 0.9, 0.5),
+                                             (lat * 0.8 + alg * 0.6, 1.15, 0.8), (lat * 0.8 - alg * 0.6, 1.25, 0.8))):
             dv = _norm(dvec)
             ph = (p @ dv) / (lam * MM) + 0.7 * vnoise(p, 2.2 * MM, seed + 200 + k)
             cross += w * lines(ph, 0.11) * smooth(0.35, 0.65, vnoise(p, 1.4 * MM, seed + 210 + k))
@@ -590,9 +600,9 @@ def fine_detail(P, N, fr, m, seed):
         segA = np.array([s["a"] for s in segs], np.float32)[fr["sid"][dz]]
         ph = np.einsum("ij,ij->i", p, segA) / (0.65 * MM) + 0.5 * vnoise(p, 1.5 * MM, seed + 230)
         cross = np.where(fz, 0.6 * cross + lines(ph, 0.12) * smooth(0.3, 0.6, vnoise(p, 1.2 * MM, seed + 231)), cross)
-        h[dz] -= 0.05 * MM * cross * dors[dz]
+        h[dz] -= 0.075 * MM * cross * dors[dz]
         pores = smooth(0.72, 0.9, vnoise(p, 0.30 * MM, seed + 300))
-        h[dz] -= 0.035 * MM * pores * dors[dz] * np.where(fz, 0.8, 1.0)
+        h[dz] -= 0.055 * MM * pores * dors[dz] * np.where(fz, 0.8, 1.0)
         # Dry skin: the crosshatch lifts into pale flecks in patches.
         dry[dz] = np.clip(cross, 0, 1) * smooth(0.5, 0.8, vnoise(p, 5.0 * MM, seed + 320)) * dors[dz]
         h[dz] += 0.015 * MM * dry[dz]
@@ -630,7 +640,7 @@ def fine_detail(P, N, fr, m, seed):
     h += 0.015 * MM * scar
     # Thick skin: a raised, flattened pad with fewer fine lines and a few dry cracks.
     cracks = lines(vnoise(P, 3.0 * MM, seed + 410) * 6.0, 0.08) * smooth(0.5, 0.8, vnoise(P, 2.0 * MM, seed + 411))
-    h = h * (1.0 - 0.6 * callus) + callus * (0.10 * MM - 0.05 * MM * cracks)
+    h = h * (1.0 - 0.6 * callus) + callus * (0.16 * MM - 0.06 * MM * cracks)
 
     # Nails: plate, lunula, free edge, cuticle and nail folds, longitudinal ridges, grime underneath.
     for f, nf in m["fingers"].items():
@@ -702,7 +712,7 @@ def paint_albedo(base, P, N, fr, fd, vein, cav, seed):
     # Veins are mostly shape (in the mesh); only a faint blue-green shows through.
     A *= 1.0 - vein[:, None] * np.array([0.045, 0.02, 0.025], np.float32)
     # Calluses: yellow, thick, a little dull.
-    A *= 1.0 + fd["callus"][:, None] * np.array([0.06, 0.03, -0.12], np.float32)
+    A *= 1.0 + fd["callus"][:, None] * np.array([0.09, 0.05, -0.16], np.float32)
     A = A * (1 - 0.30 * fd["dry"][:, None]) + 0.30 * fd["dry"][:, None] * DRY
     # Small healed nicks: pale, slightly shiny lines.
     A = A * (1 - 0.35 * fd["scar"][:, None]) + 0.35 * fd["scar"][:, None] * np.array([0.80, 0.66, 0.60], np.float32)
@@ -813,6 +823,7 @@ def paint(pos, tri, uv, nrm, keep, nails, base, bones, seed=7):
         fr = frame(pos[sel], vn[sel], m)
         disp[sel] = big_relief(pos[sel], vn[sel], fr, m, veins[side])[0]
         disp[sel] += fold_relief(pos[sel], fr, m, seed + (0 if side == "L" else 1000))
+        disp[sel] += blunt_tips(fr, m)
 
     tid, bary = rasterize_ids(R, uv, np.nonzero(keep)[0])
     act = tid >= 0
@@ -827,6 +838,7 @@ def paint(pos, tri, uv, nrm, keep, nails, base, bones, seed=7):
     ts_t = np.sqrt(a3 / np.maximum(a2, 1e-9))
 
     height = np.zeros(len(P), np.float32)
+    cavity = np.ones(len(P), np.float32)
     # One base tone: the MakeHuman islands differ in tone at their seams (the wrist line showed), and
     # they carry no detail at this size. All variation comes from the 3D fields below.
     albedo = np.repeat(np.median(base[act], axis=0)[None, :].astype(np.float32), len(T), axis=0)
@@ -840,9 +852,10 @@ def paint(pos, tri, uv, nrm, keep, nails, base, bones, seed=7):
         height[sel] = fd["h"]
         # Cavity: crease and wrinkle depth relative to the local mean, from the fine height only.
         cav = np.clip(-fd["h"] / (0.10 * MM), 0.0, 1.0) * (1 - fd["nail"])
+        cavity[sel] = 1.0 - cav
         albedo[sel] = paint_albedo(albedo[sel], p, nn, fr, fd, vein, cav, seed + (0 if side == "L" else 1000))
         r = 0.56 + 0.06 * fd["palmar"] + 0.04 * (fr["kind"] == 0) + 0.10 * fd["crease"] + 0.04 * fd["wrinkle"]
-        r += 0.10 * fd["callus"] + 0.10 * fd["fold"] + 0.05 * (vnoise(p, 5 * MM, seed + 700) - 0.5)
+        r += 0.16 * fd["callus"] + 0.10 * fd["fold"] + 0.05 * (vnoise(p, 5 * MM, seed + 700) - 0.5)
         r += 0.15 * fd["dry"] - 0.08 * fd["scar"]
         r = r * (1 - fd["nail"]) + fd["nail"] * (0.20 + 0.22 * fd["free_edge"])
         rough[sel] = r
@@ -862,7 +875,7 @@ def paint(pos, tri, uv, nrm, keep, nails, base, bones, seed=7):
     rimg = to_img(rough, 1)
     orm = np.stack([np.ones_like(rimg), np.clip(rimg, 0.0, 1.0), np.zeros_like(rimg)], axis=-1)
     return {"albedo": to_img(albedo, 3), "normal": nmap.astype(np.float32), "orm": orm.astype(np.float32),
-            "disp": disp, "height": H, "models": models, "texel_mm": float(np.median(ts_t[T])) / MM}
+            "disp": disp, "height": H, "cavity": to_img(cavity, 1), "models": models, "texel_mm": float(np.median(ts_t[T])) / MM}
 
 
 
