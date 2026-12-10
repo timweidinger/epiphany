@@ -161,7 +161,7 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 257511,
+  "totalTriangles": 261023,
   "objectCount": 35,
   "objects": {
     "garage_floor": {
@@ -305,7 +305,7 @@
         0.9,
         -2.36
       ],
-      "triangles": 36438,
+      "triangles": 39526,
       "materials": 13
     },
     "prop_dyno_dial": {
@@ -314,7 +314,7 @@
         0.0,
         -0.0
       ],
-      "triangles": 156,
+      "triangles": 284,
       "materials": 13
     },
     "dyno_fluid": {
@@ -330,9 +330,9 @@
       "positionGltf": [
         -0.698,
         1.068,
-        -2.3265
+        -2.3282
       ],
-      "triangles": 192,
+      "triangles": 488,
       "materials": 3
     },
     "prop_ship_box": {

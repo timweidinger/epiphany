@@ -11,6 +11,7 @@ const ROOT = path.resolve(__dirname, "..");
 
 const fsim = require("../factory_sim.js");
 const sim = require("../sim.js");
+sim.setActsUnlocked(5); // this file covers the later acts, which the live game keeps locked
 
 const factorySimJs = fs.readFileSync(path.join(ROOT, "factory_sim.js"), "utf8");
 const factory3dJs = fs.readFileSync(path.join(ROOT, "factory_3d.js"), "utf8");

@@ -2212,7 +2212,14 @@
     let targetAperture = dofCfg.apertureRange;
     let disposed = false;
     const hiddenForDepth = [];
+    const shownForDepth = [];
     const traverseStack = [];
+    // Cached depth pre-pass lists: rebuilt on demand instead of walking the whole scene every frame
+    const depthHideCandidates = [];
+    const depthProxyCandidates = [];
+    const DEPTH_LIST_REFRESH_FRAMES = 30;
+    let depthListAge = DEPTH_LIST_REFRESH_FRAMES;
+    let depthListChildCount = -1;
 
     let photoIblHandle = null;
     if (o.photoIbl !== false) {
@@ -2298,26 +2305,68 @@
       ssrPass.uniforms.uViewWorldUp.value.set(upX, upY, upZ);
     }
 
+    // Collects every object the depth pre-pass treats specially. Hidden subtrees are walked too, so an object
+    // that becomes visible between refreshes is already listed.
+    //  - Non depth occluders (decals, ghosts, thin glass) and meshes covered by a depth proxy are hidden for the pass.
+    //  - Depth proxies (userData.depthProxy) are position-only stand-ins that are shown only for the pass.
+    function rebuildDepthPrePassLists() {
+      depthHideCandidates.length = 0;
+      depthProxyCandidates.length = 0;
+      traverseStack.length = 0;
+      for (let i = 0; i < scene.children.length; i++) {
+        traverseStack.push(scene.children[i]);
+      }
+      while (traverseStack.length > 0) {
+        const obj = traverseStack.pop();
+        if (!obj) continue;
+        const ud = obj.userData;
+        if (ud && ud.depthProxy === true) {
+          depthProxyCandidates.push(obj);
+        } else if ((ud && ud.hasDepthProxy === true) || isNonDepthOccluder(obj)) {
+          depthHideCandidates.push(obj);
+        }
+        const kids = obj.children;
+        if (kids && kids.length > 0) {
+          for (let c = 0; c < kids.length; c++) {
+            traverseStack.push(kids[c]);
+          }
+        }
+      }
+      depthListAge = 0;
+      depthListChildCount = scene.children.length;
+      if (scene.userData) scene.userData.__depthPrePassDirty = false;
+    }
+
     function renderDepthPrePass() {
       if (!depthTarget || !depthOverrideMaterial) return;
       if (!ssaoPass.enabled && !ssrPass.enabled && !dofPass.enabled) return;
 
       hiddenForDepth.length = 0;
+      shownForDepth.length = 0;
       if (Array.isArray(scene.children)) {
-        traverseStack.length = 0;
-        for (let i = 0; i < scene.children.length; i++) {
-          traverseStack.push(scene.children[i]);
+        // Scenes set scene.userData.__depthPrePassDirty after they add, remove or re-skin objects. A periodic
+        // refresh covers every other change.
+        depthListAge++;
+        if (
+          depthListAge >= DEPTH_LIST_REFRESH_FRAMES ||
+          depthListChildCount !== scene.children.length ||
+          (scene.userData && scene.userData.__depthPrePassDirty === true)
+        ) {
+          rebuildDepthPrePassLists();
         }
-        while (traverseStack.length > 0) {
-          const obj = traverseStack.pop();
-          if (!obj || !obj.visible) continue;
-          if (isNonDepthOccluder(obj)) {
+        for (let i = 0; i < depthHideCandidates.length; i++) {
+          const obj = depthHideCandidates[i];
+          // Re-test each frame: a listed ghost part that turned solid must write depth again at once
+          if (obj.visible && ((obj.userData && obj.userData.hasDepthProxy === true) || isNonDepthOccluder(obj))) {
             obj.visible = false;
             hiddenForDepth.push(obj);
-          } else if (obj.children && obj.children.length > 0) {
-            for (let c = 0; c < obj.children.length; c++) {
-              traverseStack.push(obj.children[c]);
-            }
+          }
+        }
+        for (let i = 0; i < depthProxyCandidates.length; i++) {
+          const obj = depthProxyCandidates[i];
+          if (!obj.visible && obj.userData && obj.userData.depthProxy === true) {
+            obj.visible = true;
+            shownForDepth.push(obj);
           }
         }
       } else if (typeof scene.traverse === "function") {
@@ -2360,6 +2409,10 @@
         hiddenForDepth[i].visible = true;
       }
       hiddenForDepth.length = 0;
+      for (let i = 0; i < shownForDepth.length; i++) {
+        shownForDepth[i].visible = false;
+      }
+      shownForDepth.length = 0;
     }
 
     function renderBilateralSsaoPass() {
@@ -3099,6 +3152,15 @@
       }
       cloned.roughness = 0.68;
       cloned.metalness = 0.38;
+      return cloned;
+    }
+    // Hair cards: the path tracer has no alpha-to-coverage, so give it stochastic alpha instead of a hard 0.12 cutout
+    // (keeps wisps, brows, stubble and the feathered hairline that COLOR_0 alpha carries).
+    if (nm.indexOf("hair_card") !== -1 && typeof mat.clone === "function") {
+      const cloned = mat.clone();
+      cloned.transparent = true;
+      cloned.alphaTest = 0;
+      cloned.depthWrite = true;
       return cloned;
     }
     // Prevent three-gpu-pathtracer@0.0.28 grazing velvet sheen from whitening dark hoodies, navy blazers, and workwear

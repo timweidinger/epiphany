@@ -21,13 +21,14 @@
   },
   "voices": {
     "narrator": {
-      "name": "Jason - Warm American Storyteller (ElevenLabs Voice Library)",
-      "voice_id": "FmtiHEcHpocK7YiZwa46",
+      "name": "David - Deep, Southern, Cowboy (ElevenLabs Voice Library)",
+      "voice_id": "0hh7H4ZVAtaGpm1VZyEN",
       "phone_eq": false,
+      "status": "interim: the nine narrator lines are due to change with the Act 1 story",
       "settings": {
-        "stability": 0.48,
-        "similarity_boost": 0.8,
-        "style": 0.3,
+        "stability": 0.40,
+        "similarity_boost": 0.80,
+        "style": 0.30,
         "use_speaker_boost": true
       }
     },
@@ -254,63 +255,84 @@
       "id": "v_intro_1",
       "kind": "voice",
       "voice": "narrator",
-      "seed": 101,
+      "seed": 3,
+      "status": "interim, due to change with the Act 1 story",
+      "say": "Every great factory starts as a stubborn hunch, on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose. A cold engine block. And an idea that refused to let you sleep.",
       "text": "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep."
     },
     {
       "id": "v_intro_2",
       "kind": "voice",
       "voice": "narrator",
-      "seed": 102,
+      "seed": 1,
+      "status": "interim, due to change with the Act 1 story",
+      "say": "Twenty machined parts. Zero electronics. A passive, wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench, and build the first ThermoLock-82.",
       "text": "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82."
     },
     {
       "id": "v_sub_b",
       "kind": "voice",
       "voice": "narrator",
-      "seed": 103,
+      "seed": 1,
+      "status": "interim, due to change with the Act 1 story",
+      "say": "Housing seated, and ports sealed. Now, press the brass wax thermal cartridge. Copper-blended paraffin does the work no computer needs to touch.",
+      "next_text": " he said, steady and matter-of-fact.",
       "text": "Housing seated and ports sealed. Now press the brass wax thermal cartridge. Copper-blended paraffin does the work no computer needs to touch."
     },
     {
       "id": "v_sub_c",
       "kind": "voice",
       "voice": "narrator",
-      "seed": 104,
+      "seed": 1,
+      "status": "interim, due to change with the Act 1 story",
+      "say": "Core locked. Next, the 316L stainless spool, calibrated thirty-newton return spring, and the mechanical, fail-safe relief disc.",
+      "next_text": " he said, steady and matter-of-fact.",
       "text": "Core locked. Next, the 316L stainless spool, calibrated thirty-newton return spring, and the mechanical fail-safe relief disc."
     },
     {
       "id": "v_sub_d",
       "kind": "voice",
       "voice": "narrator",
-      "seed": 105,
+      "seed": 2,
+      "status": "interim, due to change with the Act 1 story",
+      "say": "Seal the dome cap, and torque all three stainless bolts to spec. Precision here is the difference between a prototype... and a leak.",
       "text": "Seal the dome cap and torque all three stainless bolts to spec. Precision here is the difference between a prototype and a leak."
     },
     {
       "id": "v_eureka",
       "kind": "voice",
       "voice": "narrator",
-      "seed": 106,
+      "seed": 2,
+      "status": "interim, due to change with the Act 1 story",
+      "say": "Eighty-two degrees. The wax strokes clean. The bypass seals shut. And cold-start fuel loss drops... thirteen percent, on the first run. It works. It actually works!",
+      "settings_recorded": { "style": 0.45, "speed": 1.07 },
       "text": "Eighty-two degrees. The wax strokes clean, the bypass seals shut, and cold-start fuel loss drops thirteen percent on the first run. It works. It actually works."
     },
     {
       "id": "v_ship",
       "kind": "voice",
       "voice": "narrator",
-      "seed": 107,
+      "seed": 2,
+      "status": "interim, due to change with the Act 1 story",
+      "say": "Pack the prototype in foam, seal the box, and ship it overnight to Meridian Auto, in Detroit. Then get some sleep. Tomorrow changes everything.",
       "text": "Pack the prototype in foam, seal the box, and ship it overnight to Meridian Auto in Detroit. Then get some sleep. Tomorrow changes everything."
     },
     {
       "id": "v_morning_ring",
       "kind": "voice",
       "voice": "narrator",
-      "seed": 108,
+      "seed": 1,
+      "status": "interim, due to change with the Act 1 story",
+      "say": "Six-forty in the morning. Nobody calls a garage phone at dawn... unless the dyno numbers made someone spill their coffee. Answer it!",
       "text": "Six-forty in the morning. Nobody calls a garage phone at dawn unless the dyno numbers made someone spill their coffee. Answer it."
     },
     {
       "id": "v_after_call",
       "kind": "voice",
       "voice": "narrator",
-      "seed": 109,
+      "seed": 1,
+      "status": "interim, due to change with the Act 1 story",
+      "say": "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench... to a factory floor.",
       "text": "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor."
     },
     {

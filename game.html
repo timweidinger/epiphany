@@ -366,6 +366,10 @@ body.stationActive .objectiveCard {
   box-shadow: 0 0 8px rgba(0, 0, 0, 0.8);
   transition: transform 0.14s ease, border-color 0.14s ease;
 }
+body.fpLookFree #crosshair,
+body.fpLookFree #interactPrompt {
+  display: none;
+}
 #crosshair.hot {
   transform: scale(1.45);
   border-color: var(--amber-hi);
@@ -1632,6 +1636,31 @@ body.workbenchActive #milestoneToastHost {
   #controlsHint { display: none; }
   #touchControls { display: flex; }
 }
+/* Act lock: everything that leads past Act 1 is removed from the page while SIM.getActsUnlocked() < 2. */
+body.actsLocked #navConsole,
+body.actsLocked #navAct2,
+body.actsLocked #navFactoryFloor,
+body.actsLocked #act2PilotBanner,
+body.actsLocked #act2Modal,
+body.actsLocked #factoryModal,
+body.actsLocked #scValuationCard,
+body.actsLocked #resumeValuationPill,
+body.actsLocked .resumeTile:has(#resumeStage),
+body.actsLocked .resumeTile:has(#resumeShare),
+body.actsLocked .hudPill:has(#hudStage),
+body:not(.act1Done) #navAct1Summary { display: none !important; }
+#act1Ending { position: fixed; inset: 0; z-index: 260; display: flex; align-items: center; justify-content: center; background: rgba(6, 8, 11, 0.78); backdrop-filter: blur(6px); }
+#act1Ending.hidden { display: none; }
+#act1Ending .endCard { width: min(620px, 92vw); max-height: 90vh; overflow: auto; background: #12171e; border: 1px solid rgba(214, 164, 86, 0.45); border-radius: 14px; padding: 26px 28px; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6); }
+#act1Ending .endEyebrow { font: 700 11px/1 var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber-hi); }
+#act1Ending h2 { margin: 8px 0 12px; font-size: 26px; color: #f3ede2; }
+#act1Ending .endLine { font-size: 14px; line-height: 1.55; color: #d9dfe6; margin: 0 0 16px; }
+#act1Ending .endRow { display: flex; gap: 14px; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); font-size: 13px; }
+#act1Ending .endRow span { flex: 0 0 104px; color: var(--ink-dim); font: 600 11px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; }
+#act1Ending .endRow strong { color: #eef2f6; font-weight: 600; }
+#act1Ending .endNext { margin: 16px 0 18px; padding: 10px 12px; border-radius: 8px; background: rgba(214, 164, 86, 0.1); color: var(--amber-hi); font: 600 12px/1.4 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; text-align: center; }
+#act1Ending .endBtns { display: flex; gap: 10px; flex-wrap: wrap; }
+#act1Ending .endBtns button { flex: 1; min-height: 42px; }
 </style>
 </head>
 <body>
@@ -1690,6 +1719,7 @@ body.workbenchActive #milestoneToastHost {
       <button class="navBtn" id="navShip" type="button">Shipping Box</button>
       <button class="navBtn" id="navPhone" type="button">Wall Phone</button>
       <button class="navBtn" id="navSleep" type="button">Sleep</button>
+      <button class="navBtn" id="navAct1Summary" type="button">Act 1 Summary</button>
       <button class="navBtn" id="navConsole" type="button">Factory [Tab]</button>
       <button class="navBtn" id="navAct2" type="button">Act 2: Crew &amp; Funding</button>
       <button class="navBtn" id="navFactoryFloor" type="button">Act 3+ Factory Floor</button>
@@ -1852,7 +1882,7 @@ body.workbenchActive #milestoneToastHost {
   </div>
 
   <!-- Controls Hint & Mobile Touch Pad -->
-  <div id="controlsHint">WASD Move | Drag or Click Canvas to Look | E Interact | Tab Factory Console</div>
+  <div id="controlsHint">WASD Move | Mouse Look | E or Click Interact | C Crouch | Tab Factory Console</div>
   <div id="touchControls">
     <div class="dpad">
       <div></div><button class="touchBtn" data-move="fwd" type="button">W</button><div></div>
@@ -1951,6 +1981,8 @@ body.workbenchActive #milestoneToastHost {
 
 <!-- Self-Contained Local Three.js r187 + Loaders + Post-Processing + GPU Path Tracer -->
 <script src="vendor/three-bundle.js"></script>
+<script src="garage_lighting.js"></script>
+<script src="act1_materials.js"></script>
 
 <!-- Inline Deterministic Simulation Engine -->
 <script>
@@ -1962,12 +1994,14 @@ body.workbenchActive #milestoneToastHost {
 <script>
 /*ACT2_UI*/
 </script>
+<script src="epiphany_perf.js"></script>
 <script src="org_hiring.js"></script>
 <script src="plants_network.js"></script>
 <script src="factory_sim.js"></script>
 <script src="oem_supply.js"></script>
 <script src="story_beats.js"></script>
 <script src="world_state.js"></script>
+<script src="fp_controls.js"></script>
 <script src="save_state.js"></script>
 <script src="globe_map_3d.js"></script>
 <script src="oem_ui.js"></script>
@@ -1984,6 +2018,16 @@ body.workbenchActive #milestoneToastHost {
 
   const SIM = window.EPIPHANY_SIM;
   const WORLD = window.EPIPHANY_WORLD;
+  // Developer-only override of the act lock, read once before any save is loaded. Set the key by hand in
+  // DevTools (or from a test's init script); no menu, key or URL parameter writes it.
+  try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
+  const ACTS_LOCKED = SIM.getActsUnlocked() < 2;
+  document.body.classList.toggle("actsLocked", ACTS_LOCKED);
+  if (ACTS_LOCKED) {
+    document.querySelector(".titleLead").textContent = "Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, and ship it to Detroit before you sleep.";
+    document.querySelectorAll(".titleMetaGrid .metaCard")[2].innerHTML = "<b>Overnight to Detroit</b><span>Foam-pack the prototype, tape the box, and wait for the morning call from Meridian Auto</span>";
+    document.getElementById("controlsHint").textContent = "WASD Move | Mouse Look | E or Click Interact | C Crouch";
+  }
   const SAVE = window.EPIPHANY_SAVE || null;
   const STORY = window.EPIPHANY_STORY_BEATS || null;
   const SPATIAL_AUDIO = window.EPIPHANY_AUDIO_SPATIAL || null;
@@ -2446,7 +2490,7 @@ body.workbenchActive #milestoneToastHost {
     if (!STORY || !state || state.phase === "title") return [];
     const evalRes = STORY.evaluateMilestones(storyState, getCampaignSnapshot());
     storyState = evalRes.state;
-    if (!silent && evalRes.newlyUnlocked.length > 0) {
+    if (!silent && evalRes.newlyUnlocked.length > 0 && !(ACTS_LOCKED && evalRes.newlyUnlocked.some(function (m) { return m.act !== "ACT 1"; }))) {
       enqueueMilestoneToasts(evalRes.newlyUnlocked);
       if (autoSaver) autoSaver.schedule();
     }
@@ -2490,7 +2534,10 @@ body.workbenchActive #milestoneToastHost {
 
     const kpiGrid = document.getElementById("scKpiGrid");
     if (kpiGrid) {
-      kpiGrid.innerHTML =
+      kpiGrid.innerHTML = ACTS_LOCKED ? (
+        '<div class="scKpi amber"><span>Day</span><b>Day ' + sum.day + "</b></div>" +
+        '<div class="scKpi emerald"><span>Cash</span><b>$' + Math.round(sum.cash).toLocaleString("en-US") + "</b></div>"
+      ) :
         '<div class="scKpi amber"><span>Day</span><b>Day ' + sum.day + "</b></div>" +
         '<div class="scKpi emerald"><span>Cash</span><b>$' + Math.round(sum.cash).toLocaleString("en-US") + "</b></div>" +
         '<div class="scKpi"><span>Stage</span><b>Stage ' + sum.stage + "</b></div>" +
@@ -2523,7 +2570,7 @@ body.workbenchActive #milestoneToastHost {
     const countEl = document.getElementById("scMilestoneCount");
     const listEl = document.getElementById("scMilestoneList");
     if (STORY && listEl) {
-      const statuses = STORY.getMilestoneStatuses(storyState);
+      const statuses = STORY.getMilestoneStatuses(storyState).filter(function (m) { return !ACTS_LOCKED || m.act === "ACT 1"; });
       const doneCount = statuses.filter(function (x) { return x.unlocked; }).length;
       if (countEl) countEl.textContent = doneCount + " / " + statuses.length;
       listEl.innerHTML = statuses.map(function (m) {
@@ -3162,6 +3209,7 @@ body.workbenchActive #milestoneToastHost {
   const eurekaLight = new THREE.PointLight(0x1a8832, 0.0, 1.8, 2.0);
   eurekaLight.position.set(-0.76, 1.24, -2.22);
   scene.add(eurekaLight);
+  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
 
   // ===================== Custom GLSL Volumetric Light Shafts & Atmospheric FX (Root Scene!) =====================
   const volumetricMats = [];
@@ -3323,6 +3371,126 @@ body.workbenchActive #milestoneToastHost {
 
   // ===================== Build Architectural Night/Morning Garage =====================
   const interactables = []; // { id, label, mesh, focusPos, focusLook, action }
+
+  // ===================== Garage Performance Engine Wiring (epiphany_perf.js) =====================
+  const PERF = window.EPIPHANY_PERF || null;
+  let garageShadowScheduler = null;
+  let garageShadowsMoving = false;
+  if (PERF) {
+    // One comparator for every scene on this renderer: opaque draws grouped by shader program, then textures
+    if (PERF.installStateSortedOpaque) PERF.installStateSortedOpaque(renderer);
+    garageShadowScheduler = PERF.createShadowMapScheduler(renderer, { interval: 3 });
+    PERF.registerActiveScene("garage", { renderer: renderer, governor: null, shadowScheduler: garageShadowScheduler });
+  }
+  // Called when the garage takes the renderer back from the depot lot, boardroom or factory floor
+  function resumeGaragePerf() {
+    if (PERF) {
+      PERF.registerActiveScene("garage", { renderer: renderer, governor: null, shadowScheduler: garageShadowScheduler });
+    }
+    markGarageShadowsDirty();
+  }
+  function markGarageShadowsDirty() {
+    if (garageShadowScheduler) garageShadowScheduler.markDirty();
+    scene.userData.__depthPrePassDirty = true;
+  }
+
+  let frameDtShared = 0;
+  let frameElapsedShared = 0;
+
+  // Builds an exact click target for a static prop: every triangle of the prop in world space, split by face side
+  // so hits match three.js mesh raycasts, each with a BVH. The prop's meshes can then merge into the static shell.
+  function buildRaycastTarget(obj) {
+    if (!obj || !PERF || !PERF.buildDepthProxyGeometry) return null;
+    obj.updateWorldMatrix(true, true);
+    const bySide = new Map();
+    obj.traverse(function (o) {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+      const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+      const side = mat && typeof mat.side === "number" ? mat.side : THREE.FrontSide;
+      let list = bySide.get(side);
+      if (!list) {
+        list = [];
+        bySide.set(side, list);
+      }
+      list.push({ geometry: o.geometry, elements: Array.prototype.slice.call(o.matrixWorld.elements) });
+    });
+    const MeshBVH = window.THREE_PT && window.THREE_PT.MeshBVH ? window.THREE_PT.MeshBVH : null;
+    const parts = [];
+    bySide.forEach(function (entries, side) {
+      const geo = PERF.buildDepthProxyGeometry(THREE, entries);
+      if (!geo) return;
+      const part = { side: side, bvh: null, mesh: null };
+      if (MeshBVH) {
+        part.bvh = new MeshBVH(geo);
+      } else {
+        part.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: side }));
+      }
+      parts.push(part);
+    });
+    if (parts.length === 0) return null;
+    const scratchHits = [];
+    return function hitDistance(rc) {
+      let best = Infinity;
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (part.bvh) {
+          const hit = part.bvh.raycastFirst(rc.ray, part.side);
+          if (hit && hit.distance < best) best = hit.distance;
+        } else {
+          scratchHits.length = 0;
+          part.mesh.raycast(rc, scratchHits);
+          for (let h = 0; h < scratchHits.length; h++) {
+            if (scratchHits[h].distance < best) best = scratchHits[h].distance;
+          }
+        }
+      }
+      return best;
+    };
+  }
+
+  // Merges the static garage shell per material, gives it depth and shadow proxies, and freezes its matrices.
+  // The dyno needle and fluid, shipping box and lid, phone handset and all 20 ThermoLock-82 parts stay live objects.
+  function optimizeGarageShell(root, dynamicNodes) {
+    if (!PERF || !PERF.mergeStaticSceneGroups) return;
+    for (let i = 0; i < dynamicNodes.length; i++) {
+      if (dynamicNodes[i]) dynamicNodes[i].userData.dynamic = true;
+    }
+    for (let i = 0; i < interactables.length; i++) {
+      // A station's click target covers its prop and the static props that sit on it (item.also)
+      const item = interactables[i];
+      const props = [item.mesh].concat(item.also || []);
+      const proxies = [];
+      for (let pi = 0; pi < props.length; pi++) {
+        const hitDistance = buildRaycastTarget(props[pi]);
+        if (hitDistance) {
+          proxies.push(hitDistance);
+          // The prop's node stays in the scene as the anchor that says whether the target is currently shown
+          props[pi].userData.keep = true;
+        }
+      }
+      if (proxies.length > 0) {
+        item.hitDistance = function (rc) {
+          let best = Infinity;
+          for (let pi = 0; pi < proxies.length; pi++) best = Math.min(best, proxies[pi](rc));
+          return best;
+        };
+      }
+    }
+    PERF.mergeStaticSceneGroups(root, {
+      THREE: THREE,
+      sceneName: "garage",
+      maxVerticesPerBatch: 400000,
+      shadowProxyMaterials: PERF.createShadowProxyMaterials(THREE),
+      pruneEmpty: true,
+      // Glass, decals and other blended surfaces keep their own objects and their back-to-front order
+      shouldExclude: function (node) {
+        if (!node.isMesh || !node.material || Array.isArray(node.material)) return false;
+        return node.material.transparent === true || node.material.transmission > 0 || node.material.depthWrite === false;
+      }
+    });
+    PERF.freezeStaticMatrices(root, { sceneName: "garage", enforceFrustum: false });
+    markGarageShadowsDirty();
+  }
   const garageGroup = new THREE.Group();
   scene.add(garageGroup);
 
@@ -3967,7 +4135,19 @@ body.workbenchActive #milestoneToastHost {
 
   const partMeshes = {};
   const partTemplates = {};
-  const partAnims = {}; // idx -> { t, fromPos, toPos }
+  const partAnims = {}; // idx -> { t, stage, kin, fromPos, fromQuat } (see SIM.computeInstallPose)
+  const partCentroids = {}; // idx -> bounding-box center in the part's own frame: the point a carried part pivots about
+  let torqueStagedIdx = 0; // flange bolt that is run down snug and waiting for the torque wrench
+  const _kinAxis = new THREE.Vector3();
+  const _kinSeat = new THREE.Vector3();
+  const _kinA = new THREE.Vector3();
+  const _kinB = new THREE.Vector3();
+  const _kinQ = new THREE.Quaternion();
+  const _kinQ2 = new THREE.Quaternion();
+  const _kinEuler = new THREE.Euler();
+  const _kinX = new THREE.Vector3(1, 0, 0);
+  const _kinZero = new THREE.Vector3();
+  const TORQUE_WRENCH_FLEX = 0.1; // radians the handle gives while the needle climbs, before the bolt turns
   let ghostMesh = null;
   let glbGarageLoaded = false;
   let glbThermolockLoaded = false;
@@ -3988,6 +4168,25 @@ body.workbenchActive #milestoneToastHost {
     partsLayer.add(m);
     partMeshes[i] = m;
   }
+
+  // Click torque wrench for the flange bolts. Built once: the hex bit runs along local +X (the bolt axis)
+  // and the handle along local +Y, so it can only swing in the plane square to the bolt.
+  const torqueWrench = new THREE.Group();
+  torqueWrench.name = "assembly_torque_wrench";
+  [
+    [0.0028, 0.030, 0.011, 0, MAT.steel, true],
+    [0.011, 0.012, 0.032, 0, MAT.steel, true],
+    [0.0045, 0.150, 0.032, 0.080, MAT.alumDark, false],
+    [0.0075, 0.060, 0.032, 0.170, MAT.epdm, false]
+  ].forEach(function (w) {
+    const piece = new THREE.Mesh(new THREE.CylinderGeometry(w[0], w[0], w[1], 20), w[4]);
+    if (w[5]) piece.rotation.z = Math.PI / 2;
+    piece.position.set(w[2], w[3], 0);
+    piece.castShadow = true;
+    torqueWrench.add(piece);
+  });
+  torqueWrench.visible = false;
+  assemblyRoot.add(torqueWrench);
 
   // Move phoneHalo into root scene so it works with Blender garage.glb too
   const activePhoneHalo = phoneHalo.clone();
@@ -4249,38 +4448,10 @@ body.workbenchActive #milestoneToastHost {
       mat.envMapIntensity = 0.24;
       return finalize(mat);
     }
-    if (nm.indexOf("borosilicate_inner") !== -1) {
-      // Inner borosilicate glass wall: Three.js r147 physical optical refraction (ior 1.52, double-wall rim over opaque emerald fluid)
-      const pm = toPhysical(mat, {
-        transmission: 0.96,
-        ior: 1.52,
-        thickness: 0.008,
-        roughness: 0.02,
-        metalness: 0.0,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
-        reflectivity: 1.0,
-        specularIntensity: 1.0,
-        attenuationColor: new THREE.Color(0xeaf9ef),
-        attenuationDistance: 0.45,
-        envMapIntensity: 1.65,
-        transparent: false,
-        opacity: 1.0
-      });
-      pm.side = THREE.FrontSide;
-      pm.map = null;
-      pm.roughnessMap = null;
-      pm.color.setHex(0xf6fff9);
-      pm.emissive.setHex(0x000000);
-      pm.emissiveIntensity = 0.0;
-      pm.depthWrite = false;
-      pm.vertexColors = false;
-      return pm;
-    }
     if (nm.indexOf("gauge_glass") !== -1) {
-      // Convex Bourdon gauge dome glass: physical optical transmission refracting dial & needle behind it
+      // Flat Bourdon gauge lens: full optical transmission, so no diffuse haze veils the dial & needle behind it
       const pm = toPhysical(mat, {
-        transmission: 0.95,
+        transmission: 1.0,
         ior: 1.50,
         thickness: 0.008,
         roughness: 0.014,
@@ -4305,131 +4476,15 @@ body.workbenchActive #milestoneToastHost {
       pm.vertexColors = false;
       return pm;
     }
-    if (nm.indexOf("borosilicate") !== -1 || nm.indexOf("acrylic_tube") !== -1) {
-      // Outer thick borosilicate sight cylinder: true r147 optical glass transmission refracting OPAQUE Beer-Lambert emerald fluid + bubbles inside!
-      const pm = toPhysical(mat, {
-        transmission: 0.96,
-        ior: 1.52,
-        thickness: 0.018,
-        roughness: 0.016,
-        metalness: 0.0,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.015,
-        reflectivity: 1.0,
-        specularIntensity: 1.0,
-        attenuationColor: new THREE.Color(0xeefcf2),
-        attenuationDistance: 0.42,
-        envMapIntensity: 2.40,
-        transparent: false,
-        opacity: 1.0
-      });
-      pm.side = THREE.FrontSide;
-      pm.map = null;
-      pm.roughnessMap = null;
-      pm.color.setHex(0xfafffc);
-      pm.emissive.setHex(0x000000);
-      pm.emissiveIntensity = 0.0;
-      pm.depthWrite = false;
-      pm.vertexColors = false;
-      return pm;
+    // Coolant and its sight glass come from act1_materials.js: a transmissive liquid inside a reflective glass shell.
+    if (window.EPIPHANY_ACT1_MATERIALS && (nm.indexOf("borosilicate") !== -1 || nm.indexOf("acrylic_tube") !== -1)) {
+      return window.EPIPHANY_ACT1_MATERIALS.createThinGlassMaterial(THREE, { name: mat.name });
     }
-    if (nm.indexOf("dyno_fluid") !== -1) {
-      // OPAQUE Physical Beer-Lambert Volumetric Emerald Glycol (transmission: 0.0, transparent: false -> rendered INTO r147 transmissionRenderTarget so outer borosilicate glass refracts it genuinely!)
-      // Physically index-matched liquid-glass sidewall (clearcoat: 0.0, roughness: 0.34 -> ZERO double vertical specular stripe! Outer borosilicate glass owns air-glass specular!)
-      const pm = toPhysical(mat, {
-        transmission: 0.0,
-        roughness: 0.34,
-        metalness: 0.0,
-        clearcoat: 0.0,
-        clearcoatRoughness: 0.16,
-        reflectivity: 0.14,
-        envMapIntensity: 0.32,
-        transparent: false,
-        opacity: 1.0
-      });
-      pm.side = THREE.FrontSide;
-      pm.color.setHex(pm.map ? 0xffffff : 0x0e8820);
-      pm.emissive.setHex(0x000000);
-      pm.emissiveIntensity = 0.0;
-      pm.depthWrite = true;
-      pm.vertexColors = false;
-      pm.customProgramCacheKey = function () { return "dyno_beer_lambert_r8_v2"; };
-      pm.onBeforeCompile = function (shader) {
-        shader.vertexShader = shader.vertexShader
-          .replace(
-            "#include <common>",
-            "#include <common>\nvarying vec3 vFluidLocalPos;\nvarying vec3 vFluidLocalNorm;\nvarying vec3 vFluidWorldView;"
-          )
-          .replace(
-            "#include <begin_vertex>",
-            "#include <begin_vertex>\nvFluidLocalPos = position;\nvFluidLocalNorm = normalize(normal);\nvec4 blWorldPos = modelMatrix * vec4(transformed, 1.0);\nvFluidWorldView = cameraPosition - blWorldPos.xyz;"
-          );
-        shader.fragmentShader = shader.fragmentShader
-          .replace(
-            "#include <common>",
-            "#include <common>\nvarying vec3 vFluidLocalPos;\nvarying vec3 vFluidLocalNorm;\nvarying vec3 vFluidWorldView;"
-          )
-          .replace(
-            "#include <emissivemap_fragment>",
-            [
-              "#include <emissivemap_fragment>",
-              "{",
-              "  float ndv = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);",
-              "  float hFrac = clamp(vFluidLocalPos.y / 0.119, 0.0, 1.0);",
-              "  float optPath = mix(3.10, 0.52, pow(ndv, 1.15));",
-              "  vec3 beerSigma = vec3(3.85, 0.68, 3.35);",
-              "  vec3 beerTrans = exp(-beerSigma * optPath);",
-              "  vec3 vLocDir = normalize(vFluidWorldView);",
-              "  vec3 refrDir = refract(-vLocDir, normalize(vFluidLocalNorm), 1.0 / 1.38);",
-              "  float denomXZ = max(dot(refrDir.xz, refrDir.xz), 0.001);",
-              "  float tHit = clamp(-dot(vFluidLocalPos.xz, refrDir.xz) / denomXZ, 0.0, 0.055);",
-              "  vec3 rayPt = vFluidLocalPos + refrDir * tHit;",
-              "  float dipH = clamp(rayPt.y / 0.119, 0.0, 1.0);",
-              "  vec2 dipCenter = vec2(-0.006, -0.005);",
-              "  float dipDist = length(rayPt.xz - dipCenter);",
-              "  float dipVis = smoothstep(0.95, 0.86, dipH) * smoothstep(0.02, 0.08, dipH);",
-              "  float dipShadow = exp(-pow(dipDist / 0.0054, 2.0)) * dipVis * (0.32 + 0.68 * ndv);",
-              "  float dipEdgeGlow = exp(-pow((dipDist - 0.0062) / 0.0024, 2.0)) * dipVis * pow(ndv, 1.35);",
-              "  float botCollarShade = smoothstep(0.0, 0.045, hFrac);",
-              "  float botCaustic = exp(-pow((hFrac - 0.075) / 0.14, 2.0)) * pow(ndv, 1.20) * botCollarShade;",
-              "  float topMenShade = 1.0 - 0.34 * smoothstep(0.935, 0.998, hFrac);",
-              "  float vBacklit = mix(0.56, 1.02, pow(hFrac, 0.55));",
-              "  vec3 deepForest = vec3(0.0015, 0.026, 0.003);",
-              "  vec3 jewelCore = vec3(0.007, 0.355, 0.020);",
-              "  vec3 liquidCol = mix(deepForest, jewelCore, pow(ndv, 1.35)) * (0.48 + 0.72 * beerTrans);",
-              "  liquidCol *= vBacklit * topMenShade * (0.55 + 0.45 * botCollarShade) * (1.0 - 0.56 * dipShadow);",
-              "  liquidCol += vec3(0.008, 0.165, 0.013) * botCaustic;",
-              "  liquidCol += vec3(0.005, 0.065, 0.008) * dipEdgeGlow;",
-              "  diffuseColor.rgb = mix(diffuseColor.rgb * beerTrans * 0.38, liquidCol, 0.90);",
-              "  float coreGlow = pow(ndv, 1.65) * (0.48 + 0.52 * hFrac) * topMenShade * (1.0 - 0.62 * dipShadow);",
-              "  totalEmissiveRadiance = vec3(0.002, 0.108, 0.006) * coreGlow + vec3(0.006, 0.105, 0.008) * botCaustic;",
-              "}"
-            ].join("\n")
-          );
-      };
-      return pm;
+    if (window.EPIPHANY_ACT1_MATERIALS && nm.indexOf("dyno_fluid") !== -1) {
+      return window.EPIPHANY_ACT1_MATERIALS.createCoolantMaterial(THREE, { name: mat.name, thickness: 0.05 });
     }
-    if (nm.indexOf("dyno_meniscus") !== -1) {
-      // OPAQUE glossy concave capillary emerald meniscus (crisp wet air-liquid specular rim through borosilicate glass!)
-      const pm = toPhysical(mat, {
-        transmission: 0.0,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.012,
-        roughness: 0.022,
-        metalness: 0.02,
-        reflectivity: 1.0,
-        specularIntensity: 1.0,
-        envMapIntensity: 2.35,
-        transparent: false,
-        opacity: 1.0
-      });
-      pm.side = THREE.FrontSide;
-      pm.color.setHex(pm.map ? 0xffffff : 0x0d7c1e);
-      pm.emissive.setHex(0x06380d);
-      pm.emissiveIntensity = 0.14;
-      pm.depthWrite = true;
-      pm.vertexColors = false;
-      return pm;
+    if (window.EPIPHANY_ACT1_MATERIALS && nm.indexOf("dyno_meniscus") !== -1) {
+      return window.EPIPHANY_ACT1_MATERIALS.createCoolantMaterial(THREE, { name: mat.name, thickness: 0.01 });
     }
     if (nm.indexOf("overflow_tank") !== -1) {
       const pm = toPhysical(mat, { clearcoat: 0.45, clearcoatRoughness: 0.24, roughness: 0.36, metalness: 0.0, envMapIntensity: 0.42 });
@@ -4665,7 +4720,7 @@ body.workbenchActive #milestoneToastHost {
               bmName.indexOf("slotted_steel") !== -1
             );
             lmMat.lightMap = garageLightMapTex;
-            lmMat.lightMapIntensity = isBenchOrShelf ? 1.05 : 1.28;
+            lmMat.lightMapIntensity = (isBenchOrShelf ? 1.05 : 1.28) * (garageLighting ? garageLighting.lightMapScale : 1.0);
             // Three.js shares vUv2 between aoMap and lightMap -> detach tiling aoMap so Cycles GI lightmap + COLOR_0 rule cleanly!
             lmMat.aoMap = null;
             lmMat.needsUpdate = true;
@@ -4780,21 +4835,33 @@ body.workbenchActive #milestoneToastHost {
 
         // Rebind raycast interactables directly onto Blender GLB props
         interactables.length = 0;
+        // A station is usable through anything that belongs to it, so the props sitting on it do not block the
+        // crosshair: "also" lists static props (merged into the shell below), "live" lists objects that move or hide.
+        const stationProps = function () {
+          const out = [];
+          for (let ai = 0; ai < arguments.length; ai++) {
+            const o = typeof arguments[ai] === "string" ? root.getObjectByName(arguments[ai]) : arguments[ai];
+            if (o) out.push(o);
+          }
+          return out;
+        };
         const wbObj = root.getObjectByName("workbench") || root.getObjectByName("assembly_mat");
         const dynoObj = root.getObjectByName("prop_dyno_rig");
         const shipObj = root.getObjectByName("prop_ship_box");
         const phoneObj = root.getObjectByName("prop_phone");
         const carObj = root.getObjectByName("prop_car");
         const doorObj = root.getObjectByName("prop_house_door");
-        if (wbObj) interactables.push({ id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: wbObj, action: function () { setCameraMode("workbench"); } });
-        if (dynoObj) interactables.push({ id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoObj, action: function () { setCameraMode("dyno"); } });
-        if (shipObj) interactables.push({ id: "ship", label: "Meridian Auto Shipping Box", mesh: shipObj, action: function () { setCameraMode("ship"); } });
-        if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, action: function () { setCameraMode("phone"); } });
+        if (wbObj) interactables.push({ id: "workbench", label: "Oak Workbench | Assemble ThermoLock-82", mesh: wbObj, also: stationProps("assembly_mat", "bench_tools", "bench_blueprints", "bench_calipers"), live: [partsLayer, assemblyRoot], action: function () { setCameraMode("workbench"); } });
+        if (dynoObj) interactables.push({ id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoObj, also: stationProps("prop_dyno_dial"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
+        if (shipObj) interactables.push({ id: "ship", label: "Meridian Auto Shipping Box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
+        if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
         if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
         }});
         if (doorObj) interactables.push({ id: "house_door", label: "Go Inside & Sleep", mesh: doorObj, action: function () { triggerSleep(); } });
+        optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
+        FP.prepareOccluders(root);
         applyTimeOfDayLighting(state.timeOfDay !== "night");
         syncPartVisuals();
       });
@@ -4833,6 +4900,9 @@ body.workbenchActive #milestoneToastHost {
               }
             });
             clone.userData.partIdx = idx;
+            clone.position.set(0, 0, 0);
+            clone.updateMatrixWorld(true);
+            partCentroids[idx] = new THREE.Box3().setFromObject(clone).getCenter(new THREE.Vector3());
             partTemplates[idx] = clone.clone();
             const old = partMeshes[idx];
             if (old && old.parent) old.parent.remove(old);
@@ -5392,12 +5462,18 @@ body.workbenchActive #milestoneToastHost {
 
   function syncPartVisuals() {
     const installedSet = new Set(state.installedParts);
+    if (torqueStagedIdx && (!torqueActive || state.installedParts.length + 1 !== torqueStagedIdx)) {
+      // The run was reset or restored under the wrench: the bolt goes back to the tray and the torque step starts over.
+      delete partAnims[torqueStagedIdx];
+      torqueStagedIdx = 0;
+      torqueActive = false;
+    }
     for (let i = 1; i <= 20; i++) {
       const m = partMeshes[i];
       if (!m) continue;
       if (installedSet.has(i)) {
         if (m.parent !== assemblyRoot) assemblyRoot.add(m);
-      } else {
+      } else if (i !== torqueStagedIdx) {
         if (m.parent !== partsLayer) partsLayer.add(m);
         m.position.copy(TRAY_SLOTS[i]);
         if (TRAY_ROTS[i]) m.rotation.set(TRAY_ROTS[i][0], TRAY_ROTS[i][1], TRAY_ROTS[i][2]);
@@ -5408,6 +5484,7 @@ body.workbenchActive #milestoneToastHost {
     rebuildGhostForNextPart();
     refreshPartHighlight();
     updateCadSpecStrip();
+    markGarageShadowsDirty();
   }
 
   // The single place that shows, hides and seals the garage's state-driven objects. WORLD.getGarageWorld
@@ -5428,6 +5505,7 @@ body.workbenchActive #milestoneToastHost {
     return false;
   }
   function syncGarageWorld() {
+    markGarageShadowsDirty();
     const w = WORLD.getGarageWorld(state, { cameraMode: cameraMode });
     garageWorld = w;
     const boxHere = w.shipBox !== "gone";
@@ -5490,15 +5568,30 @@ body.workbenchActive #milestoneToastHost {
 
   // ===================== First-Person Movement, Dual Look & Smooth Camera Rig =====================
   let cameraMode = "fp"; // fp | workbench | dyno | ship | phone
-  const fpPos = new THREE.Vector3(0.42, 1.56, 0.92);
-  let fpYaw = 0.14;
-  let fpPitch = -0.13;
   let customCamOverride = null; // { pos: Vector3, look: Vector3 } for deterministic macro inspection
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
-  let headBobTime = 0;
 
-  const keys = {};
+  // Walking, collision, mouse look and the usable target under the crosshair live in fp_controls.js.
+  const FP = window.EPIPHANY_FP.createGarageControls({
+    THREE: THREE,
+    MeshBVH: window.THREE_PT && window.THREE_PT.MeshBVH,
+    scene: scene,
+    camera: camera,
+    canvas: renderer.domElement,
+    collision: ASSET_MANIFEST && ASSET_MANIFEST.garageCollision,
+    fallbackBox: [-0.55, -1.28, 2.35, 2.35],
+    getTargets: function () { return interactables; },
+    onTarget: function (target) {
+      document.getElementById("crosshair").classList.toggle("hot", !!target);
+      document.getElementById("interactPrompt").classList.toggle("hidden", !target);
+      if (target) document.getElementById("interactText").textContent = target.label;
+    },
+    onFootstep: function (speed, crouched, leftFoot) {
+      if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFootstep({ speed: speed, crouched: crouched, left: leftFoot });
+    }
+  });
+
   let dragging = false;
   let dragStartX = 0;
   let dragStartY = 0;
@@ -5513,9 +5606,8 @@ body.workbenchActive #milestoneToastHost {
 
   function setCameraMode(mode) {
     cameraMode = mode;
-    if (document.pointerLockElement && mode !== "fp") {
-      document.exitPointerLock();
-    }
+    FP.setMode(mode === "fp");
+    if (mode === "fp") FP.requestLook();
     document.body.classList.toggle("workbenchActive", mode === "workbench");
     document.body.classList.toggle("stationActive", mode === "dyno" || mode === "ship" || mode === "phone");
     document.getElementById("benchPanel").classList.toggle("hidden", mode !== "workbench");
@@ -5567,11 +5659,6 @@ body.workbenchActive #milestoneToastHost {
 
   window.addEventListener("pointermove", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
-    if (document.pointerLockElement === renderer.domElement && cameraMode === "fp") {
-      fpYaw -= e.movementX * 0.0022;
-      fpPitch = Math.max(-1.1, Math.min(0.85, fpPitch - e.movementY * 0.0022));
-      return;
-    }
     if (!dragging) {
       if (cameraMode === "workbench" && state.installedParts.length > 0 && e.target === renderer.domElement) {
         const nowMs = performance.now();
@@ -5604,10 +5691,7 @@ body.workbenchActive #milestoneToastHost {
     if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
     dragStartX = e.clientX;
     dragStartY = e.clientY;
-    if (cameraMode === "fp") {
-      fpYaw -= dx * 0.0042;
-      fpPitch = Math.max(-1.1, Math.min(0.85, fpPitch - dy * 0.0042));
-    } else if (cameraMode === "workbench") {
+    if (cameraMode === "workbench") {
       benchOrbitYaw -= dx * 0.0065;
       benchOrbitPitch = Math.max(0.16, Math.min(1.18, benchOrbitPitch + dy * 0.005));
     }
@@ -5648,14 +5732,6 @@ body.workbenchActive #milestoneToastHost {
       if (hits.length > 0 && next) {
         attemptInstallNextPart();
       }
-    } else if (cameraMode === "fp") {
-      const hitTarget = raycastCenterTarget();
-      if (hitTarget) {
-        hitTarget.action();
-      } else if (e.pointerType === "mouse" && renderer.domElement.requestPointerLock) {
-        // Optional pointer lock on non-interactive click
-        try { renderer.domElement.requestPointerLock(); } catch (_) {}
-      }
     }
   });
 
@@ -5663,7 +5739,6 @@ body.workbenchActive #milestoneToastHost {
   window.addEventListener("keydown", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive || saveDrawerOpen) return;
     const k = e.key.toLowerCase();
-    keys[k] = true;
     if (k === "tab") {
       e.preventDefault();
       toggleFactoryConsole();
@@ -5676,10 +5751,6 @@ body.workbenchActive #milestoneToastHost {
         setCameraMode("fp");
       }
       return;
-    }
-    if (k === "e" && cameraMode === "fp" && document.getElementById("factoryModal").classList.contains("hidden")) {
-      const hit = raycastCenterTarget();
-      if (hit) hit.action();
     }
     if (k === "p") {
       const ae = document.activeElement;
@@ -5704,40 +5775,15 @@ body.workbenchActive #milestoneToastHost {
     }
   });
 
-  window.addEventListener("keyup", function (e) {
-    keys[e.key.toLowerCase()] = false;
-  });
-
   // Touch D-Pad
   document.querySelectorAll(".touchBtn[data-move]").forEach(function (btn) {
     const dir = btn.getAttribute("data-move");
-    const mapKey = dir === "fwd" ? "w" : dir === "back" ? "s" : dir === "left" ? "a" : "d";
-    btn.addEventListener("pointerdown", function () { keys[mapKey] = true; });
-    btn.addEventListener("pointerup", function () { keys[mapKey] = false; });
-    btn.addEventListener("pointerleave", function () { keys[mapKey] = false; });
+    const mapKey = dir === "fwd" ? "f" : dir === "back" ? "b" : dir === "left" ? "l" : "r";
+    btn.addEventListener("pointerdown", function () { FP.setMoveKey(mapKey, true); });
+    btn.addEventListener("pointerup", function () { FP.setMoveKey(mapKey, false); });
+    btn.addEventListener("pointerleave", function () { FP.setMoveKey(mapKey, false); });
   });
-  document.getElementById("btnTouchInteract").addEventListener("click", function () {
-    const hit = raycastCenterTarget();
-    if (hit) hit.action();
-    else setCameraMode("workbench");
-  });
-
-  function raycastCenterTarget() {
-    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-    let best = null;
-    let bestDist = 4.6;
-    for (let i = 0; i < interactables.length; i++) {
-      const item = interactables[i];
-      if (!isShownInScene(item.mesh)) continue;
-      const hits = raycaster.intersectObject(item.mesh, true);
-      if (hits.length > 0 && hits[0].distance < bestDist) {
-        bestDist = hits[0].distance;
-        best = item;
-        best.dist = bestDist;
-      }
-    }
-    return best;
-  }
+  document.getElementById("btnTouchInteract").addEventListener("click", function () { FP.useTarget(); });
 
   // ===================== Workbench 20-Part Assembly + Click-to-Torque =====================
   let torqueActive = false;
@@ -5839,6 +5885,8 @@ body.workbenchActive #milestoneToastHost {
     if (next.needsTorque && !torqueActive) {
       torqueActive = true;
       torquePhase = 0;
+      torqueStagedIdx = next.idx;
+      startPartInstallAnim(next.idx, "snug");
       AudioMgr.playSfx("sfx_ratchet");
       renderBenchUI();
       return;
@@ -5859,53 +5907,44 @@ body.workbenchActive #milestoneToastHost {
     }
   }
 
+  function getPartKinematics(idx) {
+    if (glbThermolockLoaded) return SIM.ASSEMBLY_KINEMATICS[idx];
+    // Hand-built fallback parts stack along their exploded-view direction and have no threads.
+    const exp = EXPLODED_OFFSETS[idx] || [0, 0, 0];
+    const len = Math.hypot(exp[0], exp[1], exp[2]);
+    return { axis: len > 1e-6 ? [exp[0] / len, exp[1] / len, exp[2] / len] : [0, 1, 0], approach: 0.042 };
+  }
+
+  function startPartInstallAnim(idx, stage) {
+    const m = partMeshes[idx];
+    if (!m) return;
+    assemblyRoot.attach(m);
+    partAnims[idx] = { t: 0, stage: stage, kin: getPartKinematics(idx), fromPos: m.position.clone(), fromQuat: m.quaternion.clone(), flex: 0 };
+  }
+
   function executePartInstall(idx, torqueReading) {
     const part = SIM.BOM_PARTS[idx - 1];
     if (!part) return;
-    const fromWorld = partMeshes[idx] ? partMeshes[idx].position.clone() : TRAY_SLOTS[idx].clone();
     const res = SIM.installPart(state, idx, torqueReading);
     if (!res.ok) return;
     state = res.state;
-    AudioMgr.playSfx(part.sfx);
-    if (SPATIAL_AUDIO) {
-      if (part.needsTorque) {
-        SPATIAL_AUDIO.playTorqueClick({ torqueNm: torqueReading || part.torqueNm || 12.0, targetNm: part.torqueNm || 12.0, inSpec: true });
-      } else {
-        SPATIAL_AUDIO.playPartSeat(part);
+    const playSeatSound = function () {
+      AudioMgr.playSfx(part.sfx);
+      if (SPATIAL_AUDIO) {
+        if (part.needsTorque) {
+          SPATIAL_AUDIO.playTorqueClick({ torqueNm: torqueReading || part.torqueNm || 12.0, targetNm: part.torqueNm || 12.0, inSpec: true });
+        } else {
+          SPATIAL_AUDIO.playPartSeat(part);
+        }
       }
-    }
-    // Launch weighted physical spring-damped fly-to-seat animation with axial insertion & thread rotation!
-    const localStart = assemblyRoot.worldToLocal(partsLayer.localToWorld(fromWorld.clone()));
-    const off = INSTALLED_OFFSETS[idx];
-    const exp = EXPLODED_OFFSETS[idx] || part.explodeVec;
-    const endCoords = SIM.computeExplodedPosition(off, exp, explodedAnim, getActiveExplodeScale());
-    const localEnd = new THREE.Vector3(endCoords[0], endCoords[1], endCoords[2]);
-    if (partMeshes[idx]) {
-      assemblyRoot.add(partMeshes[idx]);
-      partMeshes[idx].position.copy(localStart);
-      const tRot = INSTALLED_ROTS[idx] ? [INSTALLED_ROTS[idx][0], INSTALLED_ROTS[idx][1], INSTALLED_ROTS[idx][2]] : [0, 0, 0];
-      partMeshes[idx].rotation.set(tRot[0], tRot[1], tRot[2]);
-      const axisVec = new THREE.Vector3(exp[0] || 0, exp[1] || 0.04, exp[2] || 0);
-      if (axisVec.lengthSq() < 1e-6) axisVec.set(0, 1, 0);
-      axisVec.normalize();
-      const hoverPos = localEnd.clone().addScaledVector(axisVec, 0.042);
-      const isThreaded = (idx === 3 || idx === 4 || idx === 17 || idx === 18 || idx === 19 || idx === 20);
-      const isElastomer = (idx === 2 || idx === 10 || idx === 15);
-      const spinAxis = (idx === 3 || idx === 4) ? "x" : (idx === 20 ? "z" : "y");
-      partAnims[idx] = {
-        t: 0,
-        duration: isThreaded ? 0.62 : 0.44,
-        from: localStart,
-        hover: hoverPos,
-        to: localEnd,
-        axis: axisVec,
-        targetRot: tRot,
-        isThreaded: isThreaded,
-        isElastomer: isElastomer,
-        spinAxis: spinAxis,
-        turns: isThreaded ? (idx >= 17 && idx <= 19 ? 3.5 : 2.5) : 0.0
-      };
-    }
+    };
+    // A bolt staged under the wrench finishes running down, then takes the final pull to torque.
+    if (torqueStagedIdx === idx && partAnims[idx]) partAnims[idx].thenTorque = true;
+    else startPartInstallAnim(idx, "full");
+    torqueStagedIdx = 0;
+    // The seat or torque click sounds when the part actually lands.
+    if (partAnims[idx]) partAnims[idx].onSeat = playSeatSound;
+    else playSeatSound();
     saveState();
     syncPartVisuals();
     renderBenchUI();
@@ -6025,6 +6064,7 @@ body.workbenchActive #milestoneToastHost {
 
   // ===================== Sleep -> Golden Dawn Morning Transition & Lighting Shift =====================
   function applyTimeOfDayLighting(isMorning) {
+    markGarageShadowsDirty();
     if (isMorning) {
       scene.background = new THREE.Color("#1d242e");
       scene.fog = new THREE.FogExp2("#221e1a", 0.028);
@@ -6043,13 +6083,14 @@ body.workbenchActive #milestoneToastHost {
       edisonLight.intensity = 0.18;
       shelfAccentLight.intensity = 0.22;
       winGlowMat.color.setHex(0xffe0a0);
-      windowBeamMat.color.setHex(0xffc060);
-      windowBeamMat.opacity = 0.15;
+      // Sunlit dust is a faint, nearly neutral haze; strong amber shafts tinted everything seen through them.
+      windowBeamMat.color.setHex(0xffdcb4);
+      windowBeamMat.opacity = 0.04;
       fxLampConeMat.uniforms.uOpacity.value = 0.035;
-      fxWindowBeamMat.uniforms.uColor.value.setHex(0xffbc54);
-      fxWindowBeamMat.uniforms.uOpacity.value = 0.22;
-      fxDoorBeamMat.uniforms.uColor.value.setHex(0xffb84d);
-      fxDoorBeamMat.uniforms.uOpacity.value = 0.22;
+      fxWindowBeamMat.uniforms.uColor.value.setHex(0xffdcb4);
+      fxWindowBeamMat.uniforms.uOpacity.value = 0.05;
+      fxDoorBeamMat.uniforms.uColor.value.setHex(0xffd2a8);
+      fxDoorBeamMat.uniforms.uOpacity.value = 0.05;
       glbWindowGlassMats.forEach(function (m) {
         m.emissive.setHex(0xffc96b);
         m.emissiveIntensity = 2.35;
@@ -6092,6 +6133,7 @@ body.workbenchActive #milestoneToastHost {
         renderer.toneMappingExposure = 1.06;
       }
     }
+    if (garageLighting) garageLighting.apply(isMorning);
   }
 
   let sleepRevealPending = false;
@@ -6114,7 +6156,9 @@ body.workbenchActive #milestoneToastHost {
     document.getElementById("sleepTitle").textContent = "Day " + res.state.day + " | " + WORLD.getClock(res.state).timeLabel;
     document.getElementById("sleepDesc").textContent = res.event === "morning_ringing"
       ? "The courier collected the box overnight. Golden morning sunlight hits the garage floor. The cream wall phone starts ringing..."
-      : ("Collected $" + (res.collected || 0) + " AR | Crew Built " + (res.autoBuilt || 0) + " Units" + (wakeNotice ? " | " + wakeNotice : ""));
+      : state.phase === "act1_complete"
+        ? "A quiet night. The garage is just as you left it."
+        : ("Collected $" + (res.collected || 0) + " AR | Crew Built " + (res.autoBuilt || 0) + " Units" + (wakeNotice ? " | " + wakeNotice : ""));
 
     function finalizeWake() {
       sleepRevealPending = false;
@@ -6170,7 +6214,9 @@ body.workbenchActive #milestoneToastHost {
       ringView.classList.remove("hidden");
       callView.classList.add("hidden");
       btnAns.disabled = true;
-      ringView.querySelector("p").textContent = state.phase === "manufacturing"
+      ringView.querySelector("p").textContent = state.phase === "act1_complete"
+        ? "Line clear. Meridian Auto's 12-unit pilot order is signed."
+        : state.phase === "manufacturing"
         ? "Line clear. Meridian Auto Pilot PO is active in your Factory Console [Tab]."
         : "No incoming calls yet. Finish your prototype, dyno test, ship to Detroit, and sleep.";
     }
@@ -6204,12 +6250,51 @@ body.workbenchActive #milestoneToastHost {
     AudioMgr.playSfx("sfx_order_chime");
     setTimeout(function () { AudioMgr.playSfx("sfx_phone_hangup"); }, 220);
     AudioMgr.playMusic("m_workshop");
-    AudioMgr.playVoice("v_after_call", "Narrator", "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor.");
     saveState();
     setCameraMode("fp");
     updateHud();
+    if (res.act1Complete) {
+      const ending = WORLD.getAct1Summary(state);
+      AudioMgr.playVoice("v_act1_end", "Narrator", ending.closingLine);
+      showAct1Ending();
+      return;
+    }
+    AudioMgr.playVoice("v_after_call", "Narrator", "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor.");
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.onPilotPOAccepted();
   });
+
+  // ===================== Act 1 Ending =====================
+  // Built from WORLD.getAct1Summary. Reopened any time from the "Act 1 Summary" nav button.
+  function showAct1Ending() {
+    const sum = WORLD.getAct1Summary(state);
+    if (!sum || state.phase !== "act1_complete") return;
+    let host = document.getElementById("act1Ending");
+    if (!host) {
+      host = document.createElement("div");
+      host.id = "act1Ending";
+      document.body.appendChild(host);
+    }
+    host.innerHTML =
+      '<div class="endCard" role="dialog" aria-label="Act 1 complete">' +
+        '<div class="endEyebrow">' + sum.subtitle + '</div>' +
+        '<h2>' + sum.title + '</h2>' +
+        '<p class="endLine">' + sum.closingLine + '</p>' +
+        sum.rows.map(function (r) { return '<div class="endRow"><span>' + r.label + '</span><strong>' + r.value + '</strong></div>'; }).join("") +
+        '<div class="endNext">' + sum.nextCard + '</div>' +
+        '<div class="endBtns">' +
+          '<button class="btnPrimary" id="btnEndingStay" type="button">Stay in the Garage</button>' +
+          '<button class="btnGhost" id="btnEndingRestart" type="button">Start Over</button>' +
+        '</div>' +
+      '</div>';
+    host.classList.remove("hidden");
+    if (document.pointerLockElement) document.exitPointerLock();
+    document.getElementById("btnEndingStay").onclick = function () { host.classList.add("hidden"); };
+    document.getElementById("btnEndingRestart").onclick = function () {
+      host.classList.add("hidden");
+      resetCampaignRun();
+    };
+  }
+  document.getElementById("navAct1Summary").addEventListener("click", showAct1Ending);
 
   document.getElementById("btnClosePhone").addEventListener("click", function () { setCameraMode("fp"); });
 
@@ -6217,6 +6302,7 @@ body.workbenchActive #milestoneToastHost {
   let activeConsoleTab = "ops";
 
   function toggleFactoryConsole(forceState, tabName) {
+    if (ACTS_LOCKED) return;
     const modal = document.getElementById("factoryModal");
     const shouldOpen = typeof forceState === "boolean" ? forceState : modal.classList.contains("hidden");
     if (tabName) activeConsoleTab = tabName;
@@ -6484,6 +6570,7 @@ body.workbenchActive #milestoneToastHost {
   let selectedJourneyStep = null;
 
   function triggerJourneyAction(action) {
+    if (action === "ending") { showAct1Ending(); return; }
     if (action === "workbench" || action === "dyno" || action === "ship" || action === "phone") {
       setCameraMode(action);
     } else if (action === "act2_lot") {
@@ -6556,7 +6643,7 @@ body.workbenchActive #milestoneToastHost {
       const canJump = detailStep.status !== "locked";
       goBtn.classList.toggle("hidden", !canJump);
       goBtn.textContent = detailStep.step === 1
-        ? (detailStep.action === "dyno" ? "Open Dyno" : detailStep.action === "ship" ? "Open Ship" : detailStep.action === "phone" ? "Answer Phone" : "Workbench")
+        ? (detailStep.action === "ending" ? "Act 1 Summary" : detailStep.action === "dyno" ? "Open Dyno" : detailStep.action === "ship" ? "Open Ship" : detailStep.action === "phone" ? "Answer Phone" : "Workbench")
         : detailStep.step === 2
           ? "Home Depot Lot"
           : detailStep.step === 3
@@ -6594,6 +6681,7 @@ body.workbenchActive #milestoneToastHost {
     navPhone.classList.toggle("active", cameraMode === "phone");
     navPhone.classList.toggle("alert", state.phase === "morning_ringing");
     document.getElementById("navFactoryFloor").classList.toggle("alert", state.stage >= 2);
+    document.body.classList.toggle("act1Done", state.phase === "act1_complete");
     renderJourneyRibbon();
     updateCadSpecStrip();
   }
@@ -6780,6 +6868,7 @@ body.workbenchActive #milestoneToastHost {
   }) : null;
 
   function enterDepotLot() {
+    if (ACTS_LOCKED) return;
     if (!depotLot || depotLotActive) return;
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
@@ -6805,6 +6894,7 @@ body.workbenchActive #milestoneToastHost {
   function exitDepotLot() {
     if (!depotLot || !depotLotActive) return;
     depotLot.unmount();
+    resumeGaragePerf();
     depotLotActive = false;
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     renderer.setRenderTarget(null);
@@ -6864,6 +6954,7 @@ body.workbenchActive #milestoneToastHost {
   }) : null;
 
   function enterPitchRoom(optionalInvestorId) {
+    if (ACTS_LOCKED) return;
     if (!pitchRoom || pitchRoomActive) return;
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
@@ -6889,6 +6980,7 @@ body.workbenchActive #milestoneToastHost {
   function exitPitchRoom() {
     if (!pitchRoom || !pitchRoomActive) return;
     pitchRoom.unmount();
+    resumeGaragePerf();
     pitchRoomActive = false;
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     renderer.setRenderTarget(null);
@@ -6936,6 +7028,7 @@ body.workbenchActive #milestoneToastHost {
   }) : null;
 
   function enterFactoryFloor() {
+    if (ACTS_LOCKED) return;
     if (!factoryFloor || factoryFloorActive) return;
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
@@ -6961,6 +7054,7 @@ body.workbenchActive #milestoneToastHost {
     if (!factoryFloor || !factoryFloorActive) return;
     factoryFloor.unmount();
     factoryFloorActive = false;
+    resumeGaragePerf();
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     renderer.setRenderTarget(null);
     if (lookdevPipeline) {
@@ -7085,6 +7179,8 @@ body.workbenchActive #milestoneToastHost {
     if (factoryFloor && factoryFloor.setFactoryState) factoryFloor.setFactoryState(null);
     storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
     state = SIM.startAct1(SIM.createInitialState());
+    FP.setPose(null);
+    FP.requestLook();
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
@@ -7108,7 +7204,7 @@ body.workbenchActive #milestoneToastHost {
       if (!factoryFloorActive && !depotLotActive && !pitchRoomActive && log[log.length - 1] === "v_intro_1") {
         AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
       }
-    }, 13200);
+    }, 15600);
     saveState(true);
   }
 
@@ -7267,55 +7363,76 @@ body.workbenchActive #milestoneToastHost {
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
-    // 2. Weighted Spring-Damped 3D Mechanical Part Seating (ballistic approach + thread spin + damped click settle!)
+    // 2. Part seating: carry to the hole's axis while lining up, slide in along that axis, then turn about it.
+    torqueWrench.visible = false;
     const animKeys = Object.keys(partAnims);
+    garageShadowsMoving = animKeys.length > 0;
     for (let k = 0; k < animKeys.length; k++) {
       const idx = parseInt(animKeys[k], 10);
       const a = partAnims[idx];
-      const dur = a.duration || 0.44;
-      a.t = Math.min(1, a.t + dt / dur);
       const m = partMeshes[idx];
-      if (m) {
-        if (a.t < 0.46) {
-          // Phase 1: Weighted ballistic transfer to axial alignment hover point
-          const u = a.t / 0.46;
-          const ease = u * u * (3 - 2 * u);
-          m.position.lerpVectors(a.from, a.hover, ease);
-          m.position.y += Math.sin(ease * Math.PI) * 0.052;
-        } else {
-          // Phase 2: Axial seating with second-order underdamped spring-mass mechanical click settle!
-          const u = (a.t - 0.46) / 0.54;
-          const zeta = 0.46;
-          const wn = 13.5;
-          const wd = wn * Math.sqrt(1 - zeta * zeta);
-          const springEnv = Math.exp(-zeta * wn * u);
-          const springRemain = springEnv * (Math.cos(wd * u) + (zeta / Math.sqrt(1 - zeta * zeta)) * Math.sin(wd * u));
-          // Slight mechanical seat overshoot (clamped softly so parts click home cleanly!)
-          const axialOffset = Math.max(-0.0032, springRemain * 0.042);
-          m.position.copy(a.to).addScaledVector(a.axis, axialOffset);
-          if (a.isThreaded && a.turns > 0) {
-            // Threaded fitting / M6 bolt spins smoothly down its thread pitch into torque lock!
-            const rotEase = 1.0 - Math.pow(1.0 - u, 2.4);
-            const spinRad = (1.0 - rotEase) * a.turns * Math.PI * 2.0;
-            m.rotation.set(
-              a.targetRot[0] + (a.spinAxis === "x" ? spinRad : 0),
-              a.targetRot[1] + (a.spinAxis === "y" ? spinRad : 0),
-              a.targetRot[2] + (a.spinAxis === "z" ? spinRad : 0)
-            );
-          } else if (a.isElastomer) {
-            // Subtle EPDM O-ring radial compression settle when pressing into machined groove
-            const sq = 1.0 + springEnv * Math.sin(wd * u) * 0.035;
-            m.scale.set(sq, 1.0 / Math.sqrt(sq), sq);
+      if (!m || (idx !== torqueStagedIdx && state.installedParts.indexOf(idx) === -1)) {
+        delete partAnims[idx];
+        continue;
+      }
+      a.t += dt;
+      let pose = SIM.computeInstallPose(a.kin, a.t, a.stage);
+      if (a.stage === "snug" && pose.done && a.thenTorque) {
+        a.stage = "torque";
+        a.t = 0;
+        pose = SIM.computeInstallPose(a.kin, 0, "torque");
+      }
+      if (pose.done && a.onSeat && a.stage !== "snug") {
+        a.onSeat();
+        a.onSeat = null;
+      }
+      const seat = SIM.computeExplodedPosition(INSTALLED_OFFSETS[idx], EXPLODED_OFFSETS[idx] || SIM.BOM_PARTS[idx - 1].explodeVec, explodedAnim, getActiveExplodeScale());
+      const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
+      if (pose.done && a.stage !== "snug" && (a.stage !== "torque" || a.t >= pose.duration + 0.25)) {
+        m.position.set(seat[0], seat[1], seat[2]);
+        m.rotation.set(rot[0], rot[1], rot[2]);
+        m.scale.set(1, 1, 1);
+        delete partAnims[idx];
+        continue;
+      }
+      _kinAxis.fromArray(a.kin.axis);
+      _kinSeat.set(seat[0], seat[1], seat[2]).addScaledVector(_kinAxis, pose.along);
+      _kinQ.setFromAxisAngle(_kinAxis, pose.spin).multiply(_kinQ2.setFromEuler(_kinEuler.set(rot[0], rot[1], rot[2])));
+      if (pose.carry >= 1) {
+        m.quaternion.copy(_kinQ);
+        m.position.copy(_kinSeat);
+      } else {
+        // The part pivots about its own center, and is lined up with the hole before it reaches the axis.
+        const c = partCentroids[idx] || _kinZero;
+        m.quaternion.slerpQuaternions(a.fromQuat, _kinQ, Math.min(1, pose.carry / 0.8));
+        _kinA.copy(c).applyQuaternion(a.fromQuat).add(a.fromPos);
+        _kinB.copy(c).applyQuaternion(_kinQ).add(_kinSeat);
+        if (a.lift === undefined) {
+          // Lift the part over the valve when the straight line from the tray would pass through it.
+          a.lift = 0.045;
+          for (let s = 0.2; idx > 1 && s < 0.85; s += 0.15) {
+            m.position.lerpVectors(_kinA, _kinB, s);
+            if (Math.abs(m.position.z) < 0.085 && m.position.x > -0.12 && m.position.x < 0.11) a.lift = 0.14;
           }
         }
+        m.position.lerpVectors(_kinA, _kinB, pose.carry);
+        m.position.y += Math.sin(pose.carry * Math.PI) * a.lift;
+        m.position.sub(_kinA.copy(c).applyQuaternion(m.quaternion));
       }
-      if (a.t >= 1) {
-        if (m) {
-          m.position.copy(a.to);
-          m.rotation.set(a.targetRot[0], a.targetRot[1], a.targetRot[2]);
-          m.scale.set(1, 1, 1);
-        }
-        delete partAnims[idx];
+      if (a.kin.elastomer) {
+        // EPDM gives a little as it is pressed home: thinner along the bore, fatter across it.
+        const sq = 1.0 + 0.035 * Math.sin(Math.PI * Math.max(0, 1 - (pose.duration - a.t) / 0.25));
+        m.scale.setScalar(sq);
+        m.scale.setComponent(Math.abs(a.kin.axis[0]) > 0.5 ? 0 : (Math.abs(a.kin.axis[1]) > 0.5 ? 1 : 2), 1.0 / Math.sqrt(sq));
+      }
+      if (a.kin.wrenchStartDeg !== undefined && (a.stage === "torque" || (a.stage === "snug" && pose.done))) {
+        // Handle flexes as the needle climbs, then wrench and bolt turn together through the final torque angle.
+        if (a.stage === "snug") a.flex = (torqueCurrentNm / 15.0) * TORQUE_WRENCH_FLEX;
+        const turned = a.stage === "torque" ? a.kin.torqueAngle - pose.spin : 0;
+        torqueWrench.quaternion.setFromAxisAngle(_kinAxis, a.kin.wrenchStartDeg * Math.PI / 180 - a.flex - turned)
+          .multiply(_kinQ2.setFromUnitVectors(_kinX, _kinAxis));
+        torqueWrench.position.copy(_kinSeat).addScaledVector(_kinAxis, 0.011);
+        torqueWrench.visible = true;
       }
     }
 
@@ -7328,6 +7445,7 @@ body.workbenchActive #milestoneToastHost {
         explodedAnim = Math.max(explodedTarget, explodedAnim - step);
       }
       updateExplodedVisuals(explodedAnim);
+      garageShadowsMoving = true;
     }
     if ((hoveredPartIdx || inspectedPartIdx) && cadSelectRingMat.opacity > 0.01) {
       cadSelectRingMat.opacity = 0.72 + Math.sin(elapsed * 5.2) * 0.22;
@@ -7335,6 +7453,7 @@ body.workbenchActive #milestoneToastHost {
 
     // 3. Blueprint ghost pulse & next-part highlight hover
     if (ghostMesh) {
+      ghostMesh.visible = !torqueStagedIdx;
       MAT.ghost.opacity = 0.28 + Math.sin(elapsed * 4.5) * 0.14;
     }
     const nextPart = SIM.getNextPart(state);
@@ -7389,6 +7508,7 @@ body.workbenchActive #milestoneToastHost {
 
     // 6. Shipping box lid smooth close + Second-Order Damped Spring-Mass Bourdon Gauge Needle + Glycol Convection Bubbles!
     if (shipPackAnim) {
+      garageShadowsMoving = true;
       // Presentation only: the lid folds shut over 0.8 s of real time, whatever the frame rate.
       const lidT = Math.min(1, (nowMs - shipPackAnimStartMs) / 800);
       const lidK = lidT * lidT * (3 - 2 * lidT);
@@ -7460,6 +7580,7 @@ body.workbenchActive #milestoneToastHost {
 
     // 7. Morning Wall Phone ringing physical vibration + golden ring pulse
     if (state.phase === "morning_ringing") {
+      garageShadowsMoving = true;
       phoneHandset.rotation.z = Math.sin(elapsed * 42) * 0.06;
       if (glbPhoneHandset) glbPhoneHandset.rotation.z = Math.sin(elapsed * 42) * 0.05;
       activePhoneHalo.material.opacity = 0.38 + Math.abs(Math.sin(elapsed * 5.0)) * 0.55;
@@ -7488,48 +7609,10 @@ body.workbenchActive #milestoneToastHost {
       const modalOpen = saveDrawerOpen ||
         !document.getElementById("factoryModal").classList.contains("hidden") ||
         (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen());
-      if (!modalOpen) {
-        let moveF = (keys["w"] || keys["arrowup"] ? 1 : 0) - (keys["s"] || keys["arrowdown"] ? 1 : 0);
-        let moveR = (keys["d"] || keys["arrowright"] ? 1 : 0) - (keys["a"] || keys["arrowleft"] ? 1 : 0);
-        if (moveF !== 0 || moveR !== 0) {
-          const len = Math.hypot(moveF, moveR);
-          moveF /= len;
-          moveR /= len;
-          const speed = 2.4 * dt;
-          const fwdX = -Math.sin(fpYaw);
-          const fwdZ = -Math.cos(fpYaw);
-          const rightX = Math.cos(fpYaw);
-          const rightZ = -Math.sin(fpYaw);
-          fpPos.x = Math.max(-0.55, Math.min(2.35, fpPos.x + (fwdX * moveF + rightX * moveR) * speed));
-          fpPos.z = Math.max(-1.28, Math.min(2.35, fpPos.z + (fwdZ * moveF + rightZ * moveR) * speed));
-          headBobTime += dt * 9.5;
-        }
-      }
-      const bobY = Math.sin(headBobTime) * 0.018;
-      desiredCamPos.set(fpPos.x, 1.62 + bobY, fpPos.z);
-      camera.position.lerp(desiredCamPos, Math.min(1, dt * 10));
-      const lookDir = new THREE.Vector3(
-        -Math.sin(fpYaw) * Math.cos(fpPitch),
-        Math.sin(fpPitch),
-        -Math.cos(fpYaw) * Math.cos(fpPitch)
-      );
-      smoothLook.copy(camera.position).add(lookDir);
-      camera.lookAt(smoothLook);
-
-      // Update crosshair prompt & 35mm center-frame focus
-      const hit = raycastCenterTarget();
-      const cross = document.getElementById("crosshair");
-      const prompt = document.getElementById("interactPrompt");
-      if (hit) {
-        cross.classList.add("hot");
-        document.getElementById("interactText").textContent = hit.label;
-        prompt.classList.remove("hidden");
-        if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.65, Math.min(4.2, hit.dist || 1.85)), 1.24);
-      } else {
-        cross.classList.remove("hot");
-        prompt.classList.add("hidden");
-        if (lookdevPipeline) lookdevPipeline.setFocus(2.35, 1.30);
-      }
+      const aim = FP.update(dt, !modalOpen);
+      camera.getWorldDirection(smoothLook).add(camera.position);
+      // 35mm focus follows the surface under the crosshair
+      if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.5, Math.min(4.2, aim.aimDistance)), aim.target ? 1.24 : 1.30);
     } else if (cameraMode === "workbench") {
       const expEase = explodedAnim * explodedAnim * (3 - 2 * explodedAnim);
       const glbSpread = glbThermolockLoaded ? 1.0 : 0.0;
@@ -7558,19 +7641,25 @@ body.workbenchActive #milestoneToastHost {
     }
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
-    const rasterRender = function () {
-      if (lookdevPipeline) {
-        lookdevPipeline.render(dt, elapsed);
-      } else if (composer) {
-        composer.render();
-      } else {
-        renderer.render(scene, camera);
-      }
-    };
+    frameDtShared = dt;
+    frameElapsedShared = elapsed;
+    // Shadow maps refresh every third frame, or at once while a shadow caster is moving
+    if (garageShadowScheduler) garageShadowScheduler.beforeRender(garageShadowsMoving);
     if (hybridPathTracer && hybridPathTracer.isEnabled()) {
-      hybridPathTracer.renderFrame(dt, elapsed, rasterRender);
+      hybridPathTracer.renderFrame(dt, elapsed, garageRasterRender);
     } else {
-      rasterRender();
+      garageRasterRender();
+    }
+  }
+
+  // Hoisted out of animate() so the frame loop allocates no closure
+  function garageRasterRender() {
+    if (lookdevPipeline) {
+      lookdevPipeline.render(frameDtShared, frameElapsedShared);
+    } else if (composer) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
     }
   }
 
@@ -7646,11 +7735,10 @@ body.workbenchActive #milestoneToastHost {
     getFrameCount: function () { return frameCount; },
     startNew: function () { beginSession(null); },
     setCameraMode: setCameraMode,
+    fp: FP,
+    // Places the player on the floor at (x, z); y is ignored (eye height comes from the controller).
     setFpView: function (x, y, z, yaw, pitch) {
-      fpPos.set(x, y, z);
-      fpYaw = yaw;
-      fpPitch = pitch;
-      camera.position.set(x, y, z);
+      FP.setPose({ x: x, z: z, yaw: yaw, pitch: pitch });
     },
     setBenchOrbit: function (yaw, pitch) {
       benchOrbitYaw = yaw;
@@ -7717,6 +7805,24 @@ body.workbenchActive #milestoneToastHost {
     getAudioStats: function () { return AudioMgr.getStats(); },
     toggleMute: function () { return AudioMgr.toggleMute(); },
     assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
+    installNextPart: attemptInstallNextPart,
+    commitTorque: function (nm) { torqueCurrentNm = nm || 12.0; commitTorqueClick(); },
+    getInstallTelemetry: function (idx) {
+      const m = partMeshes[idx];
+      const a = partAnims[idx];
+      return {
+        pos: m ? m.position.toArray() : null,
+        quat: m ? m.quaternion.toArray() : null,
+        scale: m ? m.scale.toArray() : null,
+        inAssembly: !!m && m.parent === assemblyRoot,
+        stage: a ? a.stage : null,
+        t: a ? a.t : null,
+        staged: torqueStagedIdx === idx,
+        wrenchVisible: torqueWrench.visible,
+        wrenchQuat: torqueWrench.quaternion.toArray(),
+        wrenchPos: torqueWrench.position.toArray()
+      };
+    },
     completeDyno: function () {
       const res = SIM.completeDynoNow(state);
       if (res.ok || res.completed) {
