@@ -1758,7 +1758,17 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     const THOUGHT_WAIT_MS = 3000;
     const LINE_GAP_MS = 500;
     let pendingLine = null;
-    let lineTicker = null;
+    let voiceTicker = null;
+    // A hint is a low-priority narrator line; a phone line may wait for the narrator to finish.
+    let pendingHint = null;
+    let pendingPhone = null;
+    let currentLineIsNarrator = false;
+    let voiceStartedAt = 0;
+    let voiceBuf = null;
+    const PHONE_WAIT_MAX_S = 3;
+    const PHONE_GAP_S = 0.3;
+    const NARRATOR_FADE_S = 0.4;
+    const HINT_STALE_S = 8;
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -1986,6 +1996,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         const handle = startBuffer(buf, 0.90, false);
         voiceSource = handle;
         if (!handle) { onMissing(); return; }
+        voiceStartedAt = ctx.currentTime;
+        voiceBuf = buf;
         holdSubtitle(buf.duration * 1000 + 600);
         handle.src.onended = function () {
           handle.cleanup();
@@ -1994,7 +2006,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       });
     }
 
-    function startLine(key, speaker, text) {
+    function startLine(key, speaker, text, isNarrator) {
+      currentLineIsNarrator = !!isNarrator;
+      voiceBuf = null;
       voiceLog.push(key);
       if (voiceLog.length > 40) voiceLog.shift();
       showSubtitle(speaker, text);
@@ -2008,42 +2022,116 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       return voiceKind === "line" || (muted && GameTime.now() < lineBusyUntil);
     }
 
-    // Starts the waiting narrator line once no line has played for LINE_GAP_MS of game time.
-    function armLineTicker() {
-      if (lineTicker) return;
+    // Starts what is waiting once no line has played for a short gap of game time:
+    // a waiting phone line first, then the newest narrator line, then a hint.
+    function armVoiceTicker() {
+      if (voiceTicker) return;
       let quietSince = null;
-      lineTicker = GameTime.every(0.1, function () {
-        if (!pendingLine) { GameTime.cancel(lineTicker); lineTicker = null; return; }
+      voiceTicker = GameTime.every(0.1, function () {
+        const now = GameTime.now();
+        if (pendingHint && now > pendingHint.until) pendingHint = null;
+        if (!pendingLine && !pendingHint && !pendingPhone) { GameTime.cancel(voiceTicker); voiceTicker = null; return; }
         if (lineBusy()) { quietSince = null; return; }
-        if (quietSince === null) quietSince = GameTime.now();
-        if (GameTime.now() - quietSince < LINE_GAP_MS / 1000) return;
-        const next = pendingLine;
-        pendingLine = null;
-        GameTime.cancel(lineTicker);
-        lineTicker = null;
-        startLine(next.key, next.speaker, next.text);
+        if (quietSince === null) quietSince = now;
+        const quiet = now - quietSince;
+        if (pendingPhone) {
+          if (now < pendingPhone.notBefore || quiet < PHONE_GAP_S) return;
+          const ph = pendingPhone;
+          pendingPhone = null;
+          quietSince = null;
+          startLine(ph.key, ph.speaker, ph.text, false);
+          return;
+        }
+        if (quiet < LINE_GAP_MS / 1000) return;
+        if (pendingLine) {
+          const next = pendingLine;
+          pendingLine = null;
+          quietSince = null;
+          startLine(next.key, next.speaker, next.text, true);
+        } else if (pendingHint && voiceKind !== "thought") {
+          const h = pendingHint;
+          pendingHint = null;
+          quietSince = null;
+          if (h.onPlay) h.onPlay();
+          startLine(h.key, "Narrator", h.text, true);
+        }
       });
     }
 
+    // Seconds from now to the next pause between words (20 ms under a tenth of the clip's
+    // average level) within maxAhead seconds, or 0 when there is none.
+    function nextWordGap(buf, pos, maxAhead) {
+      const data = buf.getChannelData(0);
+      const sr = buf.sampleRate;
+      const win = Math.round(sr * 0.02);
+      if (buf.__rms === undefined) {
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 4) sum += data[i] * data[i];
+        buf.__rms = Math.sqrt(sum / Math.max(1, data.length / 4));
+      }
+      const limit = buf.__rms * 0.1;
+      const end = Math.min(data.length - win, Math.round((pos + maxAhead) * sr));
+      for (let i = Math.max(0, Math.round(pos * sr)); i < end; i += win) {
+        let sum = 0;
+        for (let j = i; j < i + win; j++) sum += data[j] * data[j];
+        if (Math.sqrt(sum / win) < limit) return i / sr - pos;
+      }
+      return 0;
+    }
+
+    // A phone line never hard-cuts the narrator: with 3 s or less left the call waits for
+    // the line to end; otherwise the narrator fades over 0.4 s at the next word gap.
+    function phoneOverNarrator(key, speaker, text) {
+      const ac = ctx;
+      const handle = voiceSource;
+      const left = voiceBuf.duration - (ac.currentTime - voiceStartedAt);
+      if (left <= PHONE_WAIT_MAX_S) {
+        pendingPhone = { key: key, speaker: speaker, text: text, notBefore: 0 };
+      } else {
+        const gap = nextWordGap(voiceBuf, ac.currentTime - voiceStartedAt, 1.2);
+        const t0 = ac.currentTime + gap;
+        handle.gain.gain.setValueAtTime(0.90, t0);
+        handle.gain.gain.linearRampToValueAtTime(0.0001, t0 + NARRATOR_FADE_S);
+        try { handle.src.stop(t0 + NARRATOR_FADE_S + 0.02); } catch (_) {}
+        pendingPhone = { key: key, speaker: speaker, text: text, notBefore: GameTime.now() + gap + NARRATOR_FADE_S };
+      }
+      armVoiceTicker();
+    }
+
     // Narrator lines never cut a line off: a new one waits for the current line to end,
-    // and only the newest waiting one is kept. A phone line starts at once, stops a
-    // narrator line and clears the waiting one; it is interrupted only by stopVoice (hang-up).
+    // and only the newest waiting one is kept. A phone line clears any waiting narrator
+    // line or hint; it is interrupted only by stopVoice (hang-up).
     function playVoice(key, speaker, text) {
       if (speaker === "Narrator") {
-        if (lineBusy() || pendingLine) {
+        if (lineBusy() || pendingLine || pendingPhone) {
           pendingLine = { key: key, speaker: speaker, text: text };
-          armLineTicker();
+          armVoiceTicker();
           return;
         }
-      } else {
-        pendingLine = null;
+        startLine(key, speaker, text, true);
+        return;
       }
-      startLine(key, speaker, text);
+      pendingLine = null;
+      pendingHint = null;
+      if (!muted && voiceKind === "line" && currentLineIsNarrator && voiceSource && voiceBuf) {
+        phoneOverNarrator(key, speaker, text);
+        return;
+      }
+      pendingPhone = null;
+      startLine(key, speaker, text, false);
+    }
+
+    // A stall hint in David's quieter read: waits behind every line and thought, keeps only
+    // the newest, drops itself after 8 s of waiting. opts.onPlay runs when it starts, so
+    // the caller can record it once per save.
+    function playHint(key, text, opts) {
+      pendingHint = { key: key, text: text, onPlay: opts && opts.onPlay, until: GameTime.now() + HINT_STALE_S };
+      armVoiceTicker();
     }
 
     // True while a narrator or phone line is loading or playing.
     function isVoicePlaying() {
-      return voiceKind === "line";
+      return voiceKind === "line" || !!pendingPhone;
     }
 
     function lineBlocksThought() {
@@ -2074,6 +2162,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
     function stopVoice() {
       cancelPendingThought();
+      pendingPhone = null;
       ++activeVoiceToken;
       stopNode(voiceSource);
       endVoice(voiceKind);
@@ -2123,11 +2212,13 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         sfxLog: sfxLog.slice(),
         voiceLog: voiceLog.slice(),
         voiceKind: voiceKind,
-        pendingLine: pendingLine ? pendingLine.key : null
+        pendingLine: pendingLine ? pendingLine.key : null,
+        pendingHint: pendingHint ? pendingHint.key : null,
+        pendingPhone: pendingPhone ? pendingPhone.key : null
       };
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, playThought, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
+    return { playSfx, playMusic, playAmbience, playVoice, playThought, playHint, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
   // ===================== State, Cross-Act Persistence & Career Milestones =====================
