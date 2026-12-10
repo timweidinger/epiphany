@@ -387,6 +387,19 @@ def finalize_mesh(name, bm, mat, location_gltf=(0, 0, 0), smooth_angle=35.0, uv_
     bpy.context.collection.objects.link(obj)
     obj.location = g2b(*location_gltf)
 
+    # Machined parts are deburred: every sharp corner carries a small rounded chamfer that catches a thin line of
+    # light. Razor-sharp CG edges show at hand distance, so bevel corners sharper than the split angle by 0.3 mm.
+    bev = obj.modifiers.new("Deburr", "BEVEL")
+    bev.width = 0.0003
+    bev.segments = 2
+    bev.limit_method = "ANGLE"
+    bev.angle_limit = math.radians(smooth_angle)
+    bev.use_clamp_overlap = True
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.modifier_apply(modifier=bev.name)
+    obj.select_set(False)
+
     # Edge-split sharp machined corners while keeping cylindrical turns silky smooth
     mod = obj.modifiers.new("EdgeSplit", "EDGE_SPLIT")
     mod.split_angle = math.radians(smooth_angle)

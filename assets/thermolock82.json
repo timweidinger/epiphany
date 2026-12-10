@@ -55,7 +55,7 @@
         0.2094,
         0.0
       ],
-      "triangles": 6356
+      "triangles": 18388
     },
     "part_02": {
       "id": "part_02",
@@ -96,7 +96,7 @@
         0.0,
         1.5708
       ],
-      "triangles": 1144
+      "triangles": 2904
     },
     "part_03": {
       "id": "part_03",
@@ -137,7 +137,7 @@
         0.3142,
         0.0
       ],
-      "triangles": 1700
+      "triangles": 4404
     },
     "part_04": {
       "id": "part_04",
@@ -178,7 +178,7 @@
         -0.2618,
         0.0
       ],
-      "triangles": 1700
+      "triangles": 4404
     },
     "part_05": {
       "id": "part_05",
@@ -219,7 +219,7 @@
         0.384,
         0.0
       ],
-      "triangles": 1824
+      "triangles": 3168
     },
     "part_06": {
       "id": "part_06",
@@ -260,7 +260,7 @@
         0.0,
         1.5708
       ],
-      "triangles": 1040
+      "triangles": 2480
     },
     "part_07": {
       "id": "part_07",
@@ -301,7 +301,7 @@
         0.1396,
         0.0
       ],
-      "triangles": 512
+      "triangles": 640
     },
     "part_08": {
       "id": "part_08",
@@ -342,7 +342,7 @@
         0.0,
         1.5708
       ],
-      "triangles": 412
+      "triangles": 1324
     },
     "part_09": {
       "id": "part_09",
@@ -383,7 +383,7 @@
         0.4363,
         0.0
       ],
-      "triangles": 448
+      "triangles": 1120
     },
     "part_10": {
       "id": "part_10",
@@ -424,7 +424,7 @@
         0.0,
         1.5708
       ],
-      "triangles": 1736
+      "triangles": 5016
     },
     "part_11": {
       "id": "part_11",
@@ -506,7 +506,7 @@
         0.2094,
         0.0
       ],
-      "triangles": 6184
+      "triangles": 6296
     },
     "part_13": {
       "id": "part_13",
@@ -547,7 +547,7 @@
         0.0,
         1.5708
       ],
-      "triangles": 1176
+      "triangles": 2808
     },
     "part_14": {
       "id": "part_14",
@@ -588,7 +588,7 @@
         0.0,
         1.5708
       ],
-      "triangles": 2880
+      "triangles": 5184
     },
     "part_15": {
       "id": "part_15",
@@ -670,7 +670,7 @@
         -0.3142,
         0.0
       ],
-      "triangles": 2064
+      "triangles": 5072
     },
     "part_17": {
       "id": "part_17",
@@ -711,7 +711,7 @@
         0.1745,
         0.0
       ],
-      "triangles": 2036
+      "triangles": 5764
     },
     "part_18": {
       "id": "part_18",
@@ -752,7 +752,7 @@
         0.1745,
         0.0
       ],
-      "triangles": 2036
+      "triangles": 5764
     },
     "part_19": {
       "id": "part_19",
@@ -793,7 +793,7 @@
         0.1745,
         0.0
       ],
-      "triangles": 2036
+      "triangles": 5764
     },
     "part_20": {
       "id": "part_20",
@@ -834,8 +834,8 @@
         0.0,
         0.0
       ],
-      "triangles": 1428
+      "triangles": 4004
     }
   },
-  "totalTriangles": 41256
+  "totalTriangles": 89048
 }
