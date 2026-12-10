@@ -27,6 +27,13 @@ const MAX_DIST = 255 * FIELD_STEP;
 // Flat decals that sit on the floor or walls and never block.
 const SKIP_NODES = new Set(["garage_floor", "floor_oil_stains", "garage_contact_ao"]);
 // Objects the game aims the player at or tests against: their footprints are stored by name.
+// garage.glb nodes the room layout moves (garage_world.js LAYOUT), by name: their column-major move matrix
+const GARAGE_WORLD = createRequire(import.meta.url)("../garage_world.js");
+const LAYOUT_MOVES = new Map();
+GARAGE_WORLD.LAYOUT.forEach(function (move) {
+  const m = GARAGE_WORLD.moveMatrix(move);
+  move.nodes.forEach(function (n) { LAYOUT_MOVES.set(n, m); });
+});
 const NAMED_FOOTPRINTS = ["workbench", "prop_car", "prop_house_door", "garage_door", "metal_shelving", "metal_shelving_bay", "red_tool_chest", "prop_phone", "prop_dyno_rig", "prop_ship_box"];
 
 export function parseGlb(buf) {
@@ -209,6 +216,7 @@ export async function buildCollision(repo) {
     const { json, bin } = parseGlb(buf);
     forEachPrimitive(json, function (name, m, prim) {
       if (src.skip.has(name)) return;
+      if (src.nameDepth === 0 && LAYOUT_MOVES.has(name)) m = mat4Mul(LAYOUT_MOVES.get(name), m);
       const { pos, idx } = decodePrimitive(draco, json, bin, prim);
       const w = new Float32Array(pos.length);
       for (let i = 0; i < pos.length; i += 3) {

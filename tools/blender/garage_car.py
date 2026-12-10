@@ -32,8 +32,11 @@ import gw_common as gw  # noqa: E402
 OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "garage_car.glb")
 OUT_JSON = os.path.join(gw.REPO_ROOT, "assets", "garage_car.json")
 
-# Where the car stands in the garage (root position, glTF). Nose toward the back wall, square to the room.
-CAR_POS = (-1.80, 0.0, 0.10)
+# Where the car stands in the garage (root position, glTF). Nose toward the back wall, square to the room: 0.90 m
+# of floor ahead of the nose, 0.70 m beside the driver's side, 0.84 m behind it, and 0.56 m to the bench's vise end
+# once garage_world.js moves the bench group.
+CAR_POS = (-1.85, 0.0, -0.04)
+CAR_POS = (-1.85, 0.0, -0.04)
 
 ARCH_PANELS = {"fender_l", "fender_r", "bumper_f", "bumper_r", "body", "door_rl", "door_rr", "strip_f", "strip_r",
                "molding_rl", "molding_rr"}
@@ -78,6 +81,8 @@ def build_materials():
     m["paint_inner"] = gw.pbr_material("gw_car_paint_inner", base=(0.022, 0.070, 0.050), roughness=0.5, metallic=0.4)
     m["paint_inner_vc"] = gw.pbr_material("gw_car_paint_inner_dirty", base=(1, 1, 1), roughness=0.55, metallic=0.35,
                                           vertex_color=True)
+    m["paint_inner_vc_2s"] = gw.pbr_material("gw_car_paint_inner_dirty_2s", base=(1, 1, 1), roughness=0.55, metallic=0.35,
+                                              vertex_color=True, double_sided=True)
     m["gap"] = gw.pbr_material("gw_car_gap", base=(0.018, 0.020, 0.022), roughness=0.75, double_sided=True)
     m["glass"] = gw.pbr_material("gw_car_glass", base=(0.82, 0.88, 0.86), roughness=0.015, transmission=1.0, ior=1.52)
     m["frit"] = gw.pbr_material("gw_car_glass_frit", base=(0.012, 0.012, 0.013), roughness=0.12)
@@ -105,7 +110,7 @@ def build_materials():
     m["liner"] = gw.pbr_material("gw_car_wheelhouse_liner", normal=_grain_normal(256, 30, 11, 0.0008),
                                  base=(0.035, 0.033, 0.031), roughness=0.8, double_sided=True)
     m["felt"] = gw.pbr_material("gw_car_hood_insulation", normal=_grain_normal(512, 140, 13, 0.0015),
-                                base=(0.035, 0.034, 0.033), roughness=0.95)
+                                base=(1, 1, 1), roughness=0.95, vertex_color=True)
     m["plate"] = gw.pbr_material("gw_car_plate", base=(0.86, 0.86, 0.84), roughness=0.4)
     m["plate_ink"] = gw.pbr_material("gw_car_plate_ink", base=(0.03, 0.06, 0.22), roughness=0.4)
     return m
@@ -154,6 +159,7 @@ def finish_glass(bm, push, shrink, frit):
 
 
 PAINT_BASE = np.array([0.020, 0.072, 0.050])  # linear; dark green metallic
+PRIMER = np.array([0.105, 0.105, 0.100])  # linear; gray primer
 
 
 def build_jamb(bm, mats, root):
@@ -532,6 +538,26 @@ def build_hood(objs, src, mats, root):
     nrm = {v: v.normal.copy() for v in inner.verts}
     for v in inner.verts:
         v.co -= nrm[v] * 0.034
+    # Lightening holes stamped through the ribs; their walls come from the edge extrusion below, a rim covers them
+    holes = [(s * 0.32, z, "z") for s in (-1, 1) for z in (-1.86, -1.70, -1.30, -1.14)]
+    holes += [(x, -1.46, "x") for x in (-0.18, 0.0, 0.18)]
+    hole_frames = []
+    for hx_, hz_, axis in holes:
+        near = min(src.verts, key=lambda v: (v.co.x - hx_) ** 2 + (v.co.y + hz_) ** 2)
+        n = near.normal.normalized()
+        t = (Vector((0, 1, 0)) if axis == "z" else Vector((1, 0, 0)))
+        t = (t - n * t.dot(n)).normalized()
+        hole_frames.append((near.co - n * 0.034, n, t, n.cross(t).normalized()))
+    cut = []
+    for f in inner.faces:
+        c = f.calc_center_median()
+        for p, n, t, b in hole_frames:
+            d = c - p
+            if (d.dot(t) / 0.047) ** 2 + (d.dot(b) / 0.024) ** 2 < 1.0:
+                cut.append(f)
+                break
+    bmesh.ops.delete(inner, geom=cut, context="FACES")
+    bmesh.ops.delete(inner, geom=[v for v in inner.verts if not v.link_faces], context="VERTS")
     res = bmesh.ops.extrude_edge_only(inner, edges=[e for e in inner.edges if e.is_boundary])
     # walls: lift the extruded ring back toward the skin
     for v in [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]:
@@ -546,7 +572,62 @@ def build_hood(objs, src, mats, root):
     over_engine = np.exp(-((ico[:, 0] - 0.0) / 0.45) ** 2 - ((ico[:, 2] + 1.45) / 0.35) ** 2)
     front = np.clip((-1.80 - ico[:, 2]) / 0.2, 0, 1)
     g = np.clip(0.45 * over_engine + 0.35 * front, 0, 0.7)[:, None]
-    gw.set_vertex_colors(io.data, PAINT_BASE * 0.8 * (1 - g) + np.array([0.03, 0.026, 0.02]) * g)
+    # The inner frame got a thin coat: gray primer shows through in patches away from the edges
+    thin = np.clip((car_paint.fbm3(ico, 0.08, 31) - 0.55) / 0.10, 0, 1) * 0.45
+    base = PAINT_BASE * 0.8 * (1 - thin[:, None]) + PRIMER * thin[:, None]
+    gw.set_vertex_colors(io.data, base * (1 - g) + np.array([0.03, 0.026, 0.02]) * g)
+
+    # Stamped rims around the lightening holes, with a short turned-up lip
+    rb_ = gw.new_bm()
+    k = 28
+    for p, n, t, b in hole_frames:
+        ring = []
+        for a_, b_, lift in ((0.040, 0.017, 0.010), (0.040, 0.017, -0.0008), (0.051, 0.028, -0.0008), (0.054, 0.031, 0.0)):
+            ring.append([rb_.verts.new(p + t * a_ * math.cos(2 * math.pi * i / k) + b * b_ * math.sin(2 * math.pi * i / k)
+                                       + n * lift) for i in range(k)])
+        for r0, r1 in zip(ring, ring[1:]):
+            for i in range(k):
+                rb_.faces.new((r0[i], r0[(i + 1) % k], r1[(i + 1) % k], r1[i]))
+    for v in rb_.verts:
+        v.co -= piv_b
+    ro = gw.obj_from_bm("car_hood_inner_rims", rb_, [mats["paint_inner_vc_2s"]], parent=pivot, smooth_angle=40.0)
+    rco = np.array([b2g(v.co + piv_b) for v in ro.data.vertices])
+    rg = np.clip(0.45 * np.exp(-(rco[:, 0] / 0.45) ** 2 - ((rco[:, 2] + 1.45) / 0.35) ** 2), 0, 0.7)[:, None]
+    gw.set_vertex_colors(ro.data, PAINT_BASE * 0.8 * (1 - rg) + np.array([0.03, 0.026, 0.02]) * rg)
+
+    # The underside of the outer skin, seen through the holes and between the frame and the pad: primer with green
+    # overspray reaching in from the edges
+    back = src.copy()
+    back.normal_update()
+    bn = {v: v.normal.copy() for v in back.verts}
+    for v in back.verts:
+        v.co -= bn[v] * 0.0025
+    bmesh.ops.reverse_faces(back, faces=list(back.faces))
+    for v in back.verts:
+        v.co -= piv_b
+    bo = gw.obj_from_bm("car_hood_skin_back", back, [mats["paint_inner_vc"]], parent=pivot, smooth_angle=60.0, recalc=False)
+    bco = np.array([b2g(v.co + piv_b) for v in bo.data.vertices])
+    edge = np.array([dist_b(V(c)) for c in bco])
+    over = np.clip(1.0 - (edge - 0.03) / 0.12, 0, 1)[:, None]
+    gw.set_vertex_colors(bo.data, PRIMER * (1 - over) + PAINT_BASE * 0.85 * over)
+
+    # Latch striker (a bent wire loop) and two rubber bump stops at the front of the frame
+    zf = -max(v.co.y for v in src.verts)
+    hw = gw.new_bm()
+    sp = min(src.verts, key=lambda v: v.co.x ** 2 + (v.co.y + zf + 0.05) ** 2)
+    sy = sp.co.z - 0.034
+    loop = [(-0.022, sy, zf + 0.05), (-0.022, sy - 0.035, zf + 0.05), (-0.012, sy - 0.048, zf + 0.05),
+            (0.012, sy - 0.048, zf + 0.05), (0.022, sy - 0.035, zf + 0.05), (0.022, sy, zf + 0.05)]
+    for a_, b_ in zip(loop, loop[1:]):
+        gw.bm_cyl(hw, a_, b_, 0.0035, segs=10)
+    gw.bm_box(hw, (0.0, sy - 0.002, zf + 0.05), (0.07, 0.004, 0.03))
+    for sx in (-0.55, 0.55):
+        q = min(src.verts, key=lambda v: (v.co.x - sx) ** 2 + (v.co.y + zf + 0.06) ** 2)
+        y0 = q.co.z - 0.034
+        gw.bm_cyl(hw, (sx, y0, zf + 0.06), (sx, y0 - 0.016, zf + 0.06), 0.011, mat=1, segs=16)
+    for v in hw.verts:
+        v.co -= piv_b
+    gw.obj_from_bm("car_hood_latch", hw, [mats["rod"], mats["rubber"]], parent=pivot, smooth_angle=40.0)
 
     keep = set()
     for f in pad.faces:
@@ -555,7 +636,16 @@ def build_hood(objs, src, mats, root):
             keep.add(f)
     bmesh.ops.delete(pad, geom=[f for f in pad.faces if f not in keep], context="FACES")
     bmesh.ops.delete(pad, geom=[v for v in pad.verts if not v.link_faces], context="VERTS")
+    # Age: a corner torn away near the rear passenger side, and the felt sagging between its clips
+    torn = [f for f in pad.faces if (lambda c: math.hypot(c.x - 0.44, c.y - 1.08) < 0.055 + 0.02 * math.sin(7 * math.atan2(c.y - 1.08, c.x - 0.44)))(f.calc_center_median())]
+    bmesh.ops.delete(pad, geom=torn, context="FACES")
+    bmesh.ops.delete(pad, geom=[v for v in pad.verts if not v.link_faces], context="VERTS")
     inset_sheet(pad, 0.014, 0.012)
+    clips_at = [(cx, cz) for cx in (-0.46, -0.16, 0.16, 0.46) for cz in (-1.78, -1.50, -1.18)]
+    pad.normal_update()
+    for v in pad.verts:
+        d = min(math.hypot(v.co.x - cx, v.co.y + cz) for cx, cz in clips_at)
+        v.co -= v.normal * (0.007 * (1 - math.exp(-(d / 0.09) ** 2)) * (0.7 + 0.6 * float(car_paint.fbm3(np.array(b2g(v.co)), 0.12, 43, 2))))
     bmesh.ops.solidify(pad, geom=list(pad.faces), thickness=0.010)
     # Push clips: the round black fasteners that hold the pad up
     cb = gw.new_bm()
@@ -573,7 +663,18 @@ def build_hood(objs, src, mats, root):
     gw.obj_from_bm("car_hood_clips", cb, [mats["trim"]], parent=pivot)
     for v in pad.verts:
         v.co -= piv_b
-    gw.obj_from_bm("car_hood_insulation", pad, [mats["felt"]], parent=pivot, smooth_angle=60.0)
+    po = gw.obj_from_bm("car_hood_insulation", pad, [mats["felt"]], parent=pivot, smooth_angle=60.0)
+    # Stains: heat and oil darken it over the exhaust side, dust grays its front edge, the torn edge is lighter fiber
+    pco = np.array([b2g(v.co + piv_b) for v in po.data.vertices])
+    heat = np.exp(-((pco[:, 0] - 0.10) / 0.30) ** 2 - ((pco[:, 2] + 1.50) / 0.22) ** 2)
+    dusty = np.clip((-1.80 - pco[:, 2]) / 0.12, 0, 1)
+    fiber = np.exp(-((np.hypot(pco[:, 0] - 0.44, pco[:, 2] + 1.08) - 0.06) / 0.015) ** 2)
+    mott = car_paint.fbm3(pco, 0.06, 41)
+    felt = np.array([0.040, 0.038, 0.036]) * (0.8 + 0.4 * mott[:, None])
+    col = felt * (1 - 0.55 * heat[:, None]) + np.array([0.012, 0.010, 0.008]) * 0.55 * heat[:, None]
+    col = col * (1 - 0.6 * dusty[:, None]) + np.array([0.085, 0.080, 0.072]) * 0.6 * dusty[:, None]
+    col = col * (1 - fiber[:, None]) + np.array([0.11, 0.105, 0.095]) * fiber[:, None]
+    gw.set_vertex_colors(po.data, col)
 
     # The prop rod's seat: a rubber grommet in a hole of the prop-rod rib
     near = min(src.verts, key=lambda v: (v.co.x - hx) ** 2 + (-v.co.y - hz) ** 2)
@@ -700,6 +801,7 @@ def main():
             "wheel": ((-1.9, 0.75, -2.1), (-0.8, 0.35, -1.31), 30),
             "lamp": ((-1.2, 0.95, -3.0), (-0.5, 0.64, -2.08), 40),
             "nose": ((0.35, 0.85, -3.05), (0.15, 0.45, -2.2), 34),
+            "hood_under": ((0.55, 1.0, -2.95), (0.0, 1.42, -1.55), 42),
             "cabin": ((-1.55, 1.45, -0.05), (-0.25, 0.85, -0.45), 22),
             "jamb": ((-1.85, 1.35, 0.75), (-0.70, 0.75, -0.30), 24),
             "interior": ((0.0, 1.30, 0.75), (0.0, 0.85, -0.6), 20),

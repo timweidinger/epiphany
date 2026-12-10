@@ -232,12 +232,12 @@ def paint_texels(P, N, cov, ts, rng):
     # Stone chips: the nose, the hood's leading edge, the mirror faces and the rockers ahead of the rear wheels
     front = np.clip((-N[..., 2] - 0.25) / 0.5, 0, 1) * np.clip((-1.55 - z) / 0.5, 0, 1)
     lip = np.clip((-1.70 - z) / 0.2, 0, 1) * (up > 0.3)
-    rocker = np.clip((0.40 - y) / 0.2, 0, 1) * (np.abs(N[..., 0]) > 0.5) * (z < cf.REAR_AXLE_Z - 0.4) * 0.35
+    rocker = np.clip((0.40 - y) / 0.2, 0, 1) * (np.abs(N[..., 0]) > 0.5) * (z < cf.REAR_AXLE_Z - 0.4) * 0.15
     chip_w = (front * np.clip((1.0 - y) / 0.6, 0.2, 1) + 0.5 * lip + rocker) * cov
     chips = np.zeros_like(x)
     primer = np.zeros_like(x)
-    for cy, cx in _pick(chip_w, 450, rng):
-        r_m = float(np.clip(rng.lognormal(math.log(0.0011), 0.55), 0.0004, 0.005))
+    for cy, cx in _pick(chip_w, 320, rng):
+        r_m = float(np.clip(rng.lognormal(math.log(0.0008), 0.5), 0.0003, 0.004))
         win, c = _stamp(chips, cy, cx, r_m / ts[cy, cx], rng, 0.35)
         if r_m > 0.0018:
             _stamp(primer, cy, cx, 0.55 * r_m / ts[cy, cx], rng, 0.4)
