@@ -722,7 +722,10 @@
         changed = true;
       }
 
-      if (!mat.normalMap && !mat.bumpMap) {
+      // Human skin gets its micro-relief from the human skin shader, not from a tiled class map.
+      const classDetail = humanKind !== "skin";
+
+      if (classDetail && !mat.normalMap && !mat.bumpMap) {
         mat.normalMap = pack.normalMap;
         record.addedNormal = pack.normalMap;
         let ns = pack.cfg.normalScale;
@@ -734,7 +737,7 @@
         changed = true;
       }
 
-      if (!mat.roughnessMap) {
+      if (classDetail && !mat.roughnessMap) {
         mat.roughnessMap = pack.roughnessMap;
         record.addedRoughness = pack.roughnessMap;
         const meanR = pack.roughnessMean > 0.1 ? pack.roughnessMean : pack.cfg.roughnessMean;
