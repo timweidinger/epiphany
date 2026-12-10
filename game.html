@@ -3523,18 +3523,8 @@ window.EPI_BOOT = (function () {
   scene.add(fxWindowBeam);
   if (garageLighting) garageLighting.setWindowBeam(fxWindowBeam);
 
-  // 3. Morning Garage-Door Upper Glass Panes Horizontal Golden Sunbeams (towards ringing wall telephone!)
-  const fxDoorBeamMat = createVolumetricBeamMat(0xffc060, 0.0);
-  const fxDoorBeams = new THREE.Group();
-  [-0.55, 0.72].forEach(function (bx, idx) {
-    const g = new THREE.CylinderGeometry(0.32, 0.96, 5.8, 24, 1, true);
-    g.translate(0, -2.9, 0);
-    const m = new THREE.Mesh(g, fxDoorBeamMat);
-    m.position.set(bx, 2.02, 3.05);
-    m.rotation.set(1.36, 0.0, idx === 0 ? -0.14 : -0.10);
-    fxDoorBeams.add(m);
-  });
-  scene.add(fxDoorBeams);
+  // 3. (Removed: two dawn "sunbeams" from the garage door. The dawn sun comes in the west window, so no shaft can
+  // come through the door; the two cones lay across the car and washed its side to a milky mint.)
 
   // 4. Translucent Emerald Coolant Column & Float inside Blender Dyno Rig (realistic antifreeze, blooms on Eureka!)
   const glbDynoCoolantMat = new THREE.MeshStandardMaterial({
@@ -8158,8 +8148,6 @@ window.EPI_BOOT = (function () {
       fxLampConeMat.uniforms.uOpacity.value = 0.035 * hazeScale;
       fxWindowBeamMat.uniforms.uColor.value.setHex(0xffdcb4);
       fxWindowBeamMat.uniforms.uOpacity.value = 0.05 * hazeScale;
-      fxDoorBeamMat.uniforms.uColor.value.setHex(0xffd2a8);
-      fxDoorBeamMat.uniforms.uOpacity.value = 0.05 * hazeScale;
       glbWindowGlassMats.forEach(function (m) {
         m.emissive.setHex(0xffc96b);
         m.emissiveIntensity = 2.35;
@@ -8182,7 +8170,6 @@ window.EPI_BOOT = (function () {
       fxLampConeMat.uniforms.uOpacity.value = 0.042;
       fxWindowBeamMat.uniforms.uColor.value.setHex(0x465c7a);
       fxWindowBeamMat.uniforms.uOpacity.value = 0.012;
-      fxDoorBeamMat.uniforms.uOpacity.value = 0.0;
       glbWindowGlassMats.forEach(function (m) {
         m.emissive.setHex(0x060b14);
         m.emissiveIntensity = 0.06;
