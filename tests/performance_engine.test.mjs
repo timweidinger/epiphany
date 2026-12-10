@@ -720,3 +720,161 @@ test("createQualityLadderGovernor steps down within a second of slow frames, ign
   assert.equal(gov.getStats().upHoldMs, 10000);
   assert.deepEqual(applied, [1, 2, 1, 2]);
 });
+
+// A stub space for createSceneGate: a recording loading screen and hooks the test drives by hand.
+function stubSpace(extra) {
+  const log = { shown: 0, lifted: 0, looks: [], gpu: [], resets: 0, opened: 0, status: "" };
+  const boot = { set: function (step, frac, label, status) { if (status) log.status = status; }, show: function () { log.shown++; }, lift: function () { log.lifted++; } };
+  const cfg = Object.assign({
+    name: "stub",
+    boot: boot,
+    texts: { downloading: "Downloading stub models", ready: "Stub ready" },
+    gpuPrep: function (fracBase) { log.gpu.push(fracBase); return true; },
+    resetGpu: function () { log.resets++; },
+    getLook: function () { return { yaw: 0.5, pitch: -0.1 }; },
+    setLook: function (yaw, pitch) { log.looks.push([Number(yaw.toFixed(4)), pitch]); },
+    onOpen: function () { log.opened++; }
+  }, extra || {});
+  return { gate: PERF.createSceneGate(cfg), log: log };
+}
+
+test("createSceneGate holds a space through download, GPU prep, the click, a warm-up turn and steady frames", () => {
+  const { gate, log } = stubSpace({ fallbackBytes: { "assets/lot.glb": 4 * 1048576 } });
+  gate.expect("lot");
+  const onProgress = gate.trackBytes("assets/lot.glb");
+  // No Content-Length: the bar uses the manifest size instead of freezing
+  onProgress({ loaded: 1048576, total: 0, lengthComputable: false });
+  assert.deepEqual(gate.bytesLabel(), { frac: 0.25, text: "1.0 of 4.0 MB" });
+  let t = 0;
+  assert.equal(gate.tick(t += 16), false, "nothing renders while files download");
+  assert.equal(log.status, "Downloading stub models (1.0 of 4.0 MB)");
+  gate.done("lot");
+  assert.equal(gate.tick(t += 16), true, "prepared behind the title");
+  assert.deepEqual(log.gpu, [0]);
+  assert.equal(gate.getState().stage, "title");
+  assert.equal(gate.inputBlocked(), false, "no session yet, nothing to block");
+
+  let readyRuns = 0;
+  gate.whenReady(function () { readyRuns++; });
+  gate.startSession();
+  assert.equal(log.shown, 1);
+  assert.equal(gate.inputBlocked(), true);
+  gate.tick(t += 16);
+  assert.equal(log.resets, 1, "the session prepares the GPU again");
+  assert.deepEqual(log.gpu, [0, 1]);
+  assert.equal(gate.getState().stage, "frames");
+  for (let i = 0; i < 9; i++) gate.tick(t += 16);
+  assert.equal(log.looks.length, 9, "eight views, then back to where the player was looking");
+  assert.deepEqual(log.looks[log.looks.length - 1], [0.5, -0.1]);
+  for (let i = 0; i < 5; i++) gate.tick(t += 16);
+  assert.equal(gate.isReady(), true);
+  assert.equal(gate.getState().timings.steady, true);
+  assert.equal(readyRuns, 1);
+  assert.equal(log.opened, 1);
+  assert.equal(log.lifted, 1);
+  assert.equal(gate.inputBlocked(), false);
+  gate.whenReady(function () { readyRuns++; });
+  assert.equal(readyRuns, 2, "a callback added after opening runs at once");
+});
+
+test("createSceneGate watchdog lifts after 20 s without progress, never while bytes arrive, and leave() drops the screen", () => {
+  const stuck = stubSpace();
+  stuck.gate.expect("lot");
+  const onProgress = stuck.gate.trackBytes("assets/lot.glb");
+  stuck.gate.startSession();
+  let t = 0;
+  // Bytes keep arriving for 40 s: a slow connection, not a stall
+  for (let i = 1; i <= 400; i++) { onProgress({ loaded: i * 2000, total: 0, lengthComputable: false }); stuck.gate.tick(t += 100); }
+  assert.equal(stuck.gate.isReady(), false);
+  // Then nothing for 20 s
+  for (let i = 0; i < 199; i++) stuck.gate.tick(t += 100);
+  assert.equal(stuck.gate.isReady(), false);
+  stuck.gate.tick(t += 200);
+  assert.equal(stuck.gate.isReady(), true);
+  assert.match(stuck.gate.getState().timings.watchdog, /^assets\|Downloading stub models\|lot\|/);
+  assert.equal(stuck.log.lifted, 1);
+
+  const left = stubSpace();
+  left.gate.startSession();
+  left.gate.tick(16);
+  left.gate.leave();
+  assert.equal(left.log.lifted, 1);
+  assert.equal(left.gate.inputBlocked(), false);
+  assert.equal(left.gate.isReady(), false, "it can still open later");
+});
+
+test("Path tracer texture array stays under the browser's 1 GiB allocation limit with readable layers", () => {
+  const LOOKDEV = require(path.join(ROOT, "epiphany_lookdev.js"));
+  const LIMIT = 1024 * 1048576;
+  for (const layers of [1, 50, 256, 357, 600, 1000, 4096]) {
+    const size = LOOKDEV.ptTextureLayerSize(layers);
+    assert.ok(size <= 1024 && size % 32 === 0, `layer size ${size} for ${layers} layers`);
+    assert.ok(size * size * 4 * layers <= LOOKDEV.PT_TEXTURE_ARRAY_BUDGET_BYTES, `${layers} layers at ${size} px exceed the budget`);
+    assert.ok(LOOKDEV.PT_TEXTURE_ARRAY_BUDGET_BYTES < LIMIT);
+  }
+  assert.equal(LOOKDEV.ptTextureLayerSize(100), 1024, "a small scene keeps full-size layers");
+  // Every image in the garage GLBs, plus room for the procedural PBR classes, lightmap and probes
+  let images = 0;
+  for (const f of ["garage.glb", "garage_shell.glb", "garage_car.glb", "thermolock82.glb"]) {
+    const p = path.join(ROOT, "assets", f);
+    if (!fs.existsSync(p)) continue;
+    const buf = fs.readFileSync(p);
+    images += (JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString()).images || []).length;
+  }
+  const layers = images + 40;
+  const size = LOOKDEV.ptTextureLayerSize(layers);
+  assert.ok(size >= 512, `the garage's ${layers} path tracer texture layers would shrink to ${size} px; dedupe or trim textures before adding more`);
+  const lookdevSrc = fs.readFileSync(path.join(ROOT, "epiphany_lookdev.js"), "utf8");
+  assert.match(lookdevSrc, /pt\.textureSize\.set\(layerSize, layerSize\);\s*\n\s*const t0[^\n]*\n\s*await withUpstreamPtWarnFilterAsync\(function \(\) \{\s*\n\s*return pt\.setScene/, "the layer size must be set right before setScene");
+});
+
+test("createSpaceLoader loads a prologue space behind its gate and fetches the next spaces ahead by phase", async () => {
+  const fetched = [];
+  const fakeFetch = function (url) {
+    fetched.push(url);
+    const data = new Uint8Array(url.length * 1000);
+    const half = data.byteLength / 2;
+    let step = 0;
+    const body = { getReader: function () { return { read: function () {
+      step++;
+      if (step === 1) return Promise.resolve({ done: false, value: data.subarray(0, half) });
+      if (step === 2) return Promise.resolve({ done: false, value: data.subarray(half) });
+      return Promise.resolve({ done: true });
+    } }; } };
+    return Promise.resolve({ ok: true, body: body, headers: { get: function () { return null; } } });
+  };
+  const cache = PERF.createAssetPreloadCache({ fetch: fakeFetch });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const loader = PERF.createSpaceLoader({
+    cache: cache,
+    isAvailable: (url) => url !== "assets/unshipped.glb",
+    spaces: {
+      lot: { files: ["assets/lot.glb", "assets/car.glb", "assets/unshipped.glb"] },
+      interior: { files: ["assets/interior.glb"] },
+      garage: { files: ["assets/car.glb", "assets/garage.glb"] }
+    },
+    phases: { lot: { space: "lot", prefetch: ["interior"] }, drive: { prefetch: ["garage"] } }
+  });
+  assert.deepEqual(loader.filesFor("lot"), ["assets/lot.glb", "assets/car.glb"], "a file this build does not ship is skipped");
+
+  // The gate waits for the space's files and the bar follows the streamed bytes
+  const { log } = stubSpace();
+  const boot = { set: function (step, frac, label, status) { if (status) log.status = status; }, show: function () {}, lift: function () {} };
+  const gate = loader.enter("lot", { boot: boot, gpuPrep: () => true, getLook: () => ({ yaw: 0, pitch: 0 }), setLook: () => {} });
+  assert.equal(gate.tick(16), false, "the lot does not render while its files download");
+  assert.equal(loader.onPhase("lot"), "lot");
+  assert.equal(loader.onPhase("lot"), null, "a phase acts once");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(gate.tick(32), true, "files in, the lot is prepared behind the title");
+  const lotMb = (("assets/lot.glb".length + "assets/car.glb".length) * 1000 / 1048576).toFixed(1);
+  assert.equal(gate.bytesLabel().text, lotMb + " of " + lotMb + " MB", "streamed bytes count without a Content-Length");
+  assert.ok(fetched.includes("assets/interior.glb"), "the interior downloads once the lot is in");
+  assert.ok(!fetched.includes("assets/garage.glb"), "the garage waits for the drive");
+  assert.equal(fetched.filter((u) => u === "assets/lot.glb").length, 1, "the gate and the prefetch share one download");
+
+  loader.onPhase("drive");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.ok(fetched.includes("assets/garage.glb"), "the garage downloads during the drive");
+  assert.equal(fetched.filter((u) => u === "assets/car.glb").length, 1, "the car from the lot is reused for the garage");
+  assert.deepEqual(loader.getStats().prefetched, ["lot", "interior", "garage"]);
+});

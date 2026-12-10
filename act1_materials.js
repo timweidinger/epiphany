@@ -253,8 +253,11 @@
     }, false);
   }
 
-  // Black glass-filled nylon (the stock valve). cut: the sawn face, lighter and rougher, with curved saw marks,
-  // because cutting exposes glass fibers that scatter light. Returns { material, textures } for disposal.
+  // Black glass-filled nylon (the stock valve). cut: a hacksawed face, for a RingGeometry with default planar UVs
+  // (u along the ring's local x, the saw stroke). Straight parallel striations along the stroke, irregular in
+  // spacing and depth; a matte raw surface lighter and grayer than the molded skin; exposed glass fibers as faint
+  // glints (tiny smooth specks in the roughness map); stress whitening near both edges.
+  // innerRatio is the inner radius over the outer (12.5 / 29.9 by default). Returns { material, textures }.
   function createNylonMaterial(THREE, opts) {
     const o = opts || {};
     const fine = noise2(31, 64), coarse = noise2(37, 8);
@@ -266,20 +269,41 @@
       });
       return { material: material, textures: [normalMap] };
     }
-    const marks = function (u, v) {
-      const arc = v + 0.18 * Math.pow(u - 0.5, 2) * 4 + 0.012 * coarse(u * 3, v);
-      return 0.5 + 0.5 * Math.sin(arc * Math.PI * 2 * 14 + coarse(u, v) * 6) * (0.35 + 0.65 * fine(u, v));
+    const N = 512;
+    const innerRatio = o.innerRatio || 12.5 / 29.9;
+    let seed = 41;
+    const rnd = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    // Grooves across v: a hacksaw (about 24 teeth per inch) leaves a striation every 0.6 to 1.3 mm of a 60 mm face.
+    const grooves = new Float32Array(N);
+    for (let c = rnd() * 0.01; c < 1; c += 0.010 + rnd() * 0.012) {
+      const depth = 0.3 + rnd() * 0.7, w = 0.0016 + rnd() * 0.0022;
+      for (let y = 0; y < N; y++) { const d = (y / N - c) / w; if (Math.abs(d) < 4) grooves[y] = Math.max(grooves[y], depth * Math.exp(-d * d)); }
+    }
+    const striation = function (u, v) {
+      const vv = v + 0.0015 * (coarse(u * 2, v) - 0.5);
+      const y = Math.min(N - 1, Math.max(0, Math.round(vv * N)));
+      return grooves[y] * (0.75 + 0.25 * fine(u * 4, v));
     };
-    const normalMap = heightNormalMap(THREE, 256, marks, 2.4);
-    const map = makeTexture(THREE, 256, function (u, v) {
-      const g = 0.20 + 0.06 * fine(u, v) + 0.04 * marks(u, v);
-      return [g, g, g * 0.98];
+    const edgeWhite = function (u, v) {
+      const r = Math.hypot(u - 0.5, v - 0.5) * 2;
+      const d = Math.min(Math.abs(r - innerRatio), Math.abs(1 - r));
+      return Math.exp(-d / 0.035) * (0.6 + 0.4 * fine(u * 2, v * 2));
+    };
+    const normalMap = heightNormalMap(THREE, N, function (u, v) { return -striation(u, v) + 0.15 * fine(u, v); }, 3.0);
+    const map = makeTexture(THREE, N, function (u, v) {
+      const g = 0.16 + 0.03 * fine(u, v) - 0.025 * striation(u, v) + 0.12 * edgeWhite(u, v);
+      return [g, g, g * 1.02];
     }, true);
+    const glint = noise2(43, 256);
+    const rough = makeTexture(THREE, N, function (u, v) {
+      const fiber = glint(u, v) > 0.93 ? 0.4 : 0;
+      return [1, 0.88 - fiber + 0.06 * striation(u, v), 0];
+    }, false);
     const material = new THREE.MeshPhysicalMaterial({
-      name: o.name || "act1_nylon_cut", color: 0xffffff, map: map, roughness: 0.82, metalness: 0.0,
-      normalMap: normalMap, normalScale: new THREE.Vector2(0.6, 0.6)
+      name: o.name || "act1_nylon_cut", color: 0xffffff, map: map, roughness: 1, roughnessMap: rough, metalness: 0.0,
+      normalMap: normalMap, normalScale: new THREE.Vector2(0.7, 0.7), specularIntensity: 0.8
     });
-    return { material: material, textures: [normalMap, map] };
+    return { material: material, textures: [normalMap, map, rough] };
   }
 
   // Brass crusted with dried coolant deposits: whitish-green mineral crust, matte and slightly raised, in
@@ -590,10 +614,10 @@
     let seed = 131;
     const rnd = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     const scores = [];
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 60; i++) {
       const c = u0 + (u1 - u0) * Math.pow(rnd(), 0.8);
       const edge = Math.min(c - u0, u1 - c) / ((u1 - u0) / 2);
-      scores.push({ u: c, w: 0.0006 + rnd() * 0.0016, v0: rnd() * 0.3, v1: 0.6 + rnd() * 0.4, k: (0.35 + rnd() * 0.65) * Math.min(1, edge * 2.5) });
+      scores.push({ u: c, w: 0.0010 + rnd() * 0.0024, v0: rnd() * 0.3, v1: 0.6 + rnd() * 0.4, k: (0.35 + rnd() * 0.65) * Math.min(1, edge * 2.5) });
     }
     const fine = noise2(137, 64);
     const scoreAt = function (u, v) {
@@ -613,7 +637,7 @@
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) field[y * N + x] = scoreAt(x / N, y / N);
     const at = function (u, v) { const x = ((Math.round(u * N) % N) + N) % N, y = Math.min(N - 1, Math.max(0, Math.round(v * N))); return field[y * N + x]; };
     const map = makeTexture(THREE, N, function (u, v) {
-      const g = 0.075 + 0.01 * fine(u, v) + 0.05 * haze(u) + 0.28 * at(u, v);
+      const g = 0.075 + 0.01 * fine(u, v) + 0.06 * haze(u) + 0.40 * at(u, v);
       return [g, g, g * 0.99];
     }, true);
     const rough = makeTexture(THREE, N, function (u, v) {
@@ -622,14 +646,14 @@
     }, false);
     const e = 1 / N;
     const normalMap = makeTexture(THREE, N, function (u, v) {
-      const dx = (at(u + e, v) - at(u - e, v)) * -4.0;
+      const dx = (at(u + e, v) - at(u - e, v)) * -7.0;
       const inv = 1 / Math.sqrt(dx * dx + 1);
       return [-dx * inv * 0.5 + 0.5, 0.5, inv * 0.5 + 0.5];
     }, false);
     for (const t of [map, rough, normalMap]) t.wrapT = THREE.ClampToEdgeWrapping;
     const material = new THREE.MeshPhysicalMaterial({
       name: o.name || "act1_nylon_bore", color: 0xffffff, map: map, roughness: 1, roughnessMap: rough, metalness: 0,
-      normalMap: normalMap, normalScale: new THREE.Vector2(0.8, 0.8), side: THREE.BackSide
+      normalMap: normalMap, normalScale: new THREE.Vector2(1.0, 1.0), side: THREE.BackSide
     });
     return { material: material, textures: [map, rough, normalMap] };
   }
@@ -673,7 +697,41 @@
     return { material: material, textures: [map, normalMap] };
   }
 
+  // Paper towel: albedo about 0.72 (bright but not white, so the quilting still shades under a close lamp),
+  // fully matte, with an embossed quilt of 7 mm diamonds and fine fiber relief. map: an optional sRGB canvas the
+  // caller paints stains into (its base near #f1efe9 is scaled down to the paper albedo). widthM and heightM
+  // give the size of the 0..1 UV range in meters (a 62 mm roll: 0.39 around, 0.28 tall).
+  function createPaperTowelMaterial(THREE, opts) {
+    const o = opts || {};
+    const wM = o.widthM || 0.26, hM = o.heightM || 0.28;
+    const fiber = noise2(171, 128), clump = noise2(173, 16);
+    const quilt = function (u, v) {
+      const x = u * 8, y = v * 8;
+      const a = x + y, b = x - y;
+      const fa = a - Math.floor(a), fb = b - Math.floor(b);
+      const pillow = Math.sin(fa * Math.PI) * Math.sin(fb * Math.PI);
+      return Math.pow(pillow, 0.6) + 0.35 * fiber(u, v) + 0.15 * clump(u, v);
+    };
+    const normalMap = heightNormalMap(THREE, 256, quilt, 1.6);
+    normalMap.repeat.set(wM / 0.056, hM / 0.056);
+    const textures = [normalMap];
+    let map = o.map || null;
+    if (!map) {
+      map = makeTexture(THREE, 256, function (u, v) {
+        const g = 0.86 + 0.06 * clump(u, v) + 0.04 * fiber(u, v);
+        return [g, g * 0.99, g * 0.95];
+      }, true);
+      textures.push(map);
+    }
+    const material = new THREE.MeshPhysicalMaterial({
+      name: o.name || "act1_paper_towel", color: new THREE.Color(0.82, 0.82, 0.82), map: map, roughness: 1, metalness: 0,
+      normalMap: normalMap, normalScale: new THREE.Vector2(0.9, 0.9), specularIntensity: 0.4, side: THREE.DoubleSide
+    });
+    return { material: material, textures: textures };
+  }
+
   return {
+    createPaperTowelMaterial: createPaperTowelMaterial,
     createScoredBoreMaterial: createScoredBoreMaterial,
     createShopRagMaterial: createShopRagMaterial,
     createSimmerWater: createSimmerWater,

@@ -1391,10 +1391,47 @@
     let cpuMisses = 0;
     let dracoReuses = 0;
 
-    function fetchArrayBuffer(url) {
+    // onProgress({ loaded, total, lengthComputable }) follows the download for loading screens; every caller
+    // waiting on the same url gets the events, and a cached url reports itself complete at once.
+    const progressListeners = new Map();
+    function emitProgress(url, loaded, total) {
+      const ls = progressListeners.get(url);
+      if (!ls) return;
+      const e = { loaded: loaded, total: total, lengthComputable: total > 0 };
+      for (let i = 0; i < ls.length; i++) { try { ls[i](e); } catch (_) {} }
+    }
+    function readWithProgress(url, resp) {
+      const total = Number(resp.headers && typeof resp.headers.get === "function" ? resp.headers.get("content-length") : 0) || 0;
+      if (!resp.body || typeof resp.body.getReader !== "function") return resp.arrayBuffer();
+      const reader = resp.body.getReader();
+      const chunks = [];
+      let loaded = 0;
+      const pump = function () {
+        return reader.read().then(function (r) {
+          if (r.done) {
+            const out = new Uint8Array(loaded);
+            let at = 0;
+            for (let i = 0; i < chunks.length; i++) { out.set(chunks[i], at); at += chunks[i].byteLength; }
+            return out.buffer;
+          }
+          chunks.push(r.value);
+          loaded += r.value.byteLength;
+          emitProgress(url, loaded, total);
+          return pump();
+        });
+      };
+      return pump();
+    }
+    function fetchArrayBuffer(url, onProgress) {
       if (bufferCache.has(url)) {
         hits++;
-        return Promise.resolve(bufferCache.get(url));
+        const cached = bufferCache.get(url);
+        if (onProgress) onProgress({ loaded: cached.byteLength, total: cached.byteLength, lengthComputable: true });
+        return Promise.resolve(cached);
+      }
+      if (onProgress) {
+        if (!progressListeners.has(url)) progressListeners.set(url, []);
+        progressListeners.get(url).push(onProgress);
       }
       if (inflightFetches.has(url)) {
         hits++;
@@ -1402,19 +1439,23 @@
       }
       misses++;
       if (!fetchFn) {
+        progressListeners.delete(url);
         return Promise.reject(new Error("Fetch API unavailable for " + url));
       }
       const p = fetchFn(url).then(function (resp) {
         if (!resp || !resp.ok) {
           throw new Error("HTTP " + (resp ? resp.status : 0) + " for " + url);
         }
-        return resp.arrayBuffer();
+        return readWithProgress(url, resp);
       }).then(function (buf) {
         bufferCache.set(url, buf);
         inflightFetches.delete(url);
+        emitProgress(url, buf.byteLength, buf.byteLength);
+        progressListeners.delete(url);
         return buf;
       }, function (err) {
         inflightFetches.delete(url);
+        progressListeners.delete(url);
         throw err;
       });
       inflightFetches.set(url, p);
@@ -1513,11 +1554,316 @@
     return {
       fetchArrayBuffer: fetchArrayBuffer,
       preloadUrl: preloadUrl,
+      isCached: function (url) { return bufferCache.has(url); },
       getSharedDracoLoader: getSharedDracoLoader,
       loadGlbCached: loadGlbCached,
       cacheCpuAsset: cacheCpuAsset,
       getStats: getStats,
       clear: clear
+    };
+  }
+
+  // Loading screen gate for one space (the garage, a prologue space). It holds the space until its files are in,
+  // its textures are uploaded and shaders compiled, a warm-up turn has drawn every direction once and frames are
+  // steady; the player cannot move or look until it opens. Stages: assets, gpu, title (prepared behind the title,
+  // waiting for the player), session (prepared again after the click), frames, then ready.
+  // cfg hooks, all optional except boot: boot { set(step, frac, label, status), show(), lift() }; pending() returns
+  // a status while something scene-specific is still loading; prepareAssets() returns true once post-load work is
+  // done; gpuPrep(fracBase) returns true once uploads and compiles are done; resetGpu() restarts them for the
+  // session; getLook() and setLook(yaw, pitch) turn the view for the warm-up (null from getLook skips it);
+  // progressKey() adds scene state to the watchdog; onOpen() runs when the gate opens. fallbackBytes maps a url
+  // to its size for servers that send no Content-Length.
+  function createSceneGate(cfg) {
+    const texts = Object.assign({ downloading: "Downloading models", ready: "Ready" }, cfg.texts || {});
+    const boot = cfg.boot;
+    const watchdogMs = cfg.watchdogMs || 20000;
+    const sweepViews = cfg.sweepViews || 8;
+    const steadyFrames = cfg.steadyFrames || 5;
+    const framesTimeoutMs = cfg.framesTimeoutMs || 6000;
+    const fallbackBytes = cfg.fallbackBytes || {};
+    const call = function (fn, a, b, fallback) { return typeof fn === "function" ? fn(a, b) : fallback; };
+    const expected = new Set();
+    const bytes = {};
+    const callbacks = [];
+    const recentMs = [];
+    const g = { stage: "assets", session: false, ready: false, sweepIdx: 0, sweepYaw: 0, sweepPitch: 0, swept: false, okFrames: 0, stageStartMs: 0, lastMs: 0, watchKey: "", watchMs: 0, timings: {} };
+
+    function trackBytes(url) {
+      bytes[url] = { loaded: 0, total: fallbackBytes[url] || 0 };
+      return function (e) {
+        if (!e) return;
+        bytes[url].loaded = e.loaded || 0;
+        if (e.lengthComputable && e.total) bytes[url].total = e.total;
+      };
+    }
+    function bytesLabel() {
+      let loaded = 0, total = 0, known = true;
+      for (const url in bytes) {
+        loaded += bytes[url].loaded;
+        total += bytes[url].total;
+        if (!bytes[url].total) known = false;
+      }
+      const mb = function (b) { return (b / 1048576).toFixed(1); };
+      if (!known || !total) return { frac: 0, text: mb(loaded) + " MB" };
+      return { frac: Math.min(1, loaded / total), text: mb(Math.min(loaded, total)) + " of " + mb(total) + " MB" };
+    }
+    function pending() {
+      if (expected.size) return texts.downloading;
+      return call(cfg.pending, undefined, undefined, null);
+    }
+    function open(nowMs, steady) {
+      g.timings.readyMs = Math.round(nowMs);
+      g.timings.steady = steady;
+      g.ready = true;
+      boot.set("frames", 1, "");
+      boot.lift();
+      const cbs = callbacks.splice(0);
+      for (let i = 0; i < cbs.length; i++) { try { cbs[i](); } catch (err) { if (typeof console !== "undefined") console.error(err); } }
+      call(cfg.onOpen);
+    }
+    // Watchdog: with the player waiting and nothing progressing for watchdogMs, open anyway and log what was
+    // pending. Bytes still arriving count as progress, so a slow connection never trips it.
+    function stalled(nowMs) {
+      if (!g.session) { g.watchKey = ""; return false; }
+      let loaded = 0;
+      for (const url in bytes) loaded += bytes[url].loaded;
+      const key = [g.stage, pending(), Array.from(expected).join(","), loaded, g.sweepIdx, g.okFrames, call(cfg.progressKey, undefined, undefined, "")].join("|");
+      if (key !== g.watchKey) { g.watchKey = key; g.watchMs = nowMs; return false; }
+      if (nowMs - g.watchMs < watchdogMs) return false;
+      g.timings.watchdog = key;
+      if (typeof console !== "undefined") console.warn("[" + (cfg.name || "scene") + "] loading screen lifted by the watchdog after " + Math.round(watchdogMs / 1000) + " s without progress; pending: " + key);
+      return true;
+    }
+    // Called at the top of the space's frame. Returns false when this frame must not render.
+    function tick(nowMs) {
+      if (g.ready) return true;
+      const frameMs = g.lastMs ? nowMs - g.lastMs : 0;
+      g.lastMs = nowMs;
+      if (stalled(nowMs)) { open(nowMs, false); return true; }
+      if (g.stage === "assets") {
+        const p = pending();
+        const bl = bytesLabel();
+        if (p) {
+          boot.set("models", bl.frac * 0.95, bl.text, p + (p === texts.downloading ? " (" + bl.text + ")" : ""));
+          return false;
+        }
+        if (!call(cfg.prepareAssets, undefined, undefined, true)) return false;
+        boot.set("models", 1, bl.text);
+        g.timings.assetsMs = Math.round(nowMs);
+        g.stage = "gpu";
+      }
+      if (g.stage === "gpu") {
+        if (!call(cfg.gpuPrep, 0, undefined, true)) return false;
+        boot.set("gpu", 1, "", texts.ready);
+        g.timings.gpuMs = Math.round(nowMs);
+        g.stage = "title";
+      }
+      if (g.stage === "title") {
+        // Behind the opaque title the space renders normally, which also builds the shadow and post passes.
+        if (!g.session) return true;
+        // The session can change the lighting, fog and environment, so uploads and programs are checked again.
+        call(cfg.resetGpu);
+        g.stage = "session";
+      }
+      if (g.stage === "session") {
+        if (!call(cfg.gpuPrep, 1, undefined, true)) return false;
+        g.stage = "frames";
+        g.stageStartMs = nowMs;
+        g.sweepIdx = 0;
+        const look = call(cfg.getLook, undefined, undefined, null);
+        g.swept = !look;
+        if (look) { g.sweepYaw = look.yaw; g.sweepPitch = look.pitch; }
+        g.okFrames = 0;
+        call(cfg.onFrames);
+        boot.set("frames", 0, "", "Rendering first frames");
+        return true;
+      }
+      // One full turn, so whatever builds lazily on first sight builds here, then steady frames.
+      if (!g.swept && g.sweepIdx < sweepViews && call(cfg.canSweep, undefined, undefined, true)) {
+        g.sweepIdx++;
+        call(cfg.setLook, g.sweepYaw + (g.sweepIdx % sweepViews) * 2 * Math.PI / sweepViews, g.sweepPitch);
+        boot.set("frames", g.sweepIdx / (2 * sweepViews), g.sweepIdx + " of " + sweepViews + " views");
+        return true;
+      }
+      if (!g.swept) {
+        if (g.sweepIdx > 0) call(cfg.setLook, g.sweepYaw, g.sweepPitch);
+        g.swept = true;
+        g.okFrames = 0;
+        recentMs.length = 0;
+        return true;
+      }
+      // Steady means no first-use stall: each frame within twice the median of this stage's frames (at least
+      // 50 ms), so a slow machine is judged against its own pace rather than a fixed frame rate.
+      if (frameMs > 0) recentMs.push(frameMs);
+      const sorted = recentMs.slice(-30).sort(function (a, b) { return a - b; });
+      const limit = Math.max(50, 2 * (sorted.length ? sorted[sorted.length >> 1] : 0));
+      g.okFrames = frameMs > 0 && frameMs < limit && frameMs < 250 ? g.okFrames + 1 : 0;
+      boot.set("frames", 0.5 + 0.5 * Math.min(1, g.okFrames / steadyFrames), g.okFrames + " of " + steadyFrames + " steady");
+      if (g.okFrames >= steadyFrames || nowMs - g.stageStartMs > framesTimeoutMs) open(nowMs, g.okFrames >= steadyFrames);
+      return true;
+    }
+
+    return {
+      expect: function (name) { expected.add(name); },
+      done: function (name) { expected.delete(name); },
+      trackBytes: trackBytes,
+      bytesLabel: bytesLabel,
+      tick: tick,
+      timings: g.timings,
+      isReady: function () { return g.ready; },
+      whenReady: function (fn) { if (g.ready) fn(); else callbacks.push(fn); },
+      // The player has asked for this space: show the loading screen until the gate opens.
+      startSession: function () {
+        g.session = true;
+        if (!g.ready) boot.show();
+      },
+      // Another space takes over before this one opened: drop the loading screen.
+      leave: function () {
+        if (g.ready) return;
+        g.session = false;
+        if (g.stage === "session" || g.stage === "frames") g.stage = "title";
+        boot.lift();
+      },
+      inputBlocked: function () { return g.session && !g.ready; },
+      getState: function () { return { stage: g.stage, session: g.session, ready: g.ready, timings: Object.assign({}, g.timings) }; }
+    };
+  }
+
+  // Texture uploads (up to budgetMs a frame) and a shader compile for one space, as the garage's loading screen
+  // does: gpuPrep(fracBase) for createSceneGate returns true once both are finished, reset() starts over.
+  // Programs depend on the output target, and the optics pipeline renders into an offscreen HalfFloat target,
+  // so the compile runs against one.
+  function createGpuPrep(opts) {
+    const THREE = opts.THREE;
+    const renderer = opts.renderer;
+    const boot = opts.boot;
+    const budgetMs = opts.budgetMs || 30;
+    const now = function () { return typeof performance !== "undefined" ? performance.now() : Date.now(); };
+    let texList = null, texIdx = 0, compileState = "idle", target = null;
+    function collect(root) {
+      const seen = new Set();
+      const out = [];
+      const add = function (v) { if (v && v.isTexture && !v.isRenderTargetTexture && !seen.has(v)) { seen.add(v); out.push(v); } };
+      root.traverse(function (o) {
+        if (!o.material) return;
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (let i = 0; i < ms.length; i++) {
+          const m = ms[i];
+          if (!m) continue;
+          for (const k in m) add(m[k]);
+          if (m.uniforms) for (const u in m.uniforms) add(m.uniforms[u] && m.uniforms[u].value);
+        }
+      });
+      if (root.environment) add(root.environment);
+      return out;
+    }
+    function startCompile(scene, camera) {
+      compileState = "running";
+      if (!target && THREE.WebGLRenderTarget) target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+      const prev = renderer.getRenderTarget();
+      let p = null;
+      try {
+        if (target) renderer.setRenderTarget(target);
+        p = renderer.compileAsync ? renderer.compileAsync(scene, camera) : null;
+      } catch (err) {
+        if (typeof console !== "undefined") console.warn("[space gate] compile failed", err);
+      } finally {
+        renderer.setRenderTarget(prev);
+      }
+      Promise.resolve(p).then(function () { compileState = "done"; }, function () { compileState = "done"; });
+    }
+    return {
+      gpuPrep: function (fracBase) {
+        const scene = opts.getScene();
+        const camera = opts.getCamera();
+        if (!scene || !camera) return true;
+        if (!texList) { texList = collect(scene); texIdx = 0; }
+        const t0 = now();
+        while (texIdx < texList.length && now() - t0 < budgetMs) {
+          try { renderer.initTexture(texList[texIdx]); } catch (_) {}
+          texIdx++;
+        }
+        if (texIdx < texList.length) {
+          if (boot) boot.set("gpu", fracBase + (1 - fracBase) * 0.5 * texIdx / texList.length, texIdx + " of " + texList.length + " textures", "Uploading textures to the GPU");
+          return false;
+        }
+        if (compileState === "idle") startCompile(scene, camera);
+        if (compileState !== "done") {
+          if (boot) boot.set("gpu", fracBase + (1 - fracBase) * 0.6, "compiling", "Compiling shaders");
+          return false;
+        }
+        return true;
+      },
+      reset: function () { texList = null; compileState = "idle"; },
+      progressKey: function () { return texIdx + "|" + compileState; },
+      dispose: function () { if (target) target.dispose(); target = null; }
+    };
+  }
+
+  // Which files each space needs and when to fetch them ahead, for spaces entered in sequence (the prologue).
+  // cfg: cache (createAssetPreloadCache), boot, spaces { id: { files: [url], texts } }, phases { phaseId: { space,
+  // prefetch: [spaceId] fetched after the phase's own space, onEnter() } }, isAvailable(url) (false skips a file
+  // this build does not ship), fallbackBytes. enter(spaceId, hooks) returns a createSceneGate that waits for the
+  // space's files; the caller mounts the space, passes gate hooks (pending, gpuPrep or THREE/renderer/getScene/
+  // getCamera for the default GPU prep, getLook, setLook, onOpen) and calls gate.tick(now) each frame.
+  function createSpaceLoader(cfg) {
+    const spaces = cfg.spaces || {};
+    const phases = cfg.phases || {};
+    const available = typeof cfg.isAvailable === "function" ? cfg.isAvailable : function () { return true; };
+    const started = [];
+    let lastPhase = null;
+    function filesFor(spaceId) {
+      const sp = spaces[spaceId];
+      return sp ? sp.files.filter(available) : [];
+    }
+    function prefetch(spaceId) {
+      const files = filesFor(spaceId);
+      if (files.length) started.push(spaceId);
+      return Promise.all(files.map(function (url) { return cfg.cache.preloadUrl(url); }));
+    }
+    function onPhase(phaseId) {
+      if (phaseId === lastPhase) return null;
+      lastPhase = phaseId;
+      const ph = phases[phaseId];
+      if (!ph) return null;
+      if (typeof ph.onEnter === "function") ph.onEnter();
+      const own = ph.space ? prefetch(ph.space) : Promise.resolve();
+      const next = ph.prefetch || [];
+      if (next.length) own.then(function () { next.forEach(prefetch); });
+      return ph.space || null;
+    }
+    function enter(spaceId, hooks) {
+      const h = hooks || {};
+      const sp = spaces[spaceId] || {};
+      let prep = null;
+      if (!h.gpuPrep && h.THREE && h.renderer && h.getScene && h.getCamera) {
+        prep = createGpuPrep({ THREE: h.THREE, renderer: h.renderer, boot: cfg.boot, getScene: h.getScene, getCamera: h.getCamera });
+      }
+      const gate = createSceneGate(Object.assign({
+        name: spaceId,
+        boot: cfg.boot,
+        texts: sp.texts,
+        fallbackBytes: cfg.fallbackBytes || {},
+        gpuPrep: prep ? prep.gpuPrep : undefined,
+        resetGpu: prep ? prep.reset : undefined,
+        progressKey: prep ? prep.progressKey : undefined
+      }, h));
+      filesFor(spaceId).forEach(function (url) {
+        gate.expect(url);
+        const track = gate.trackBytes(url);
+        cfg.cache.fetchArrayBuffer(url, track).then(function () { gate.done(url); }, function (err) {
+          if (typeof console !== "undefined") console.error("[" + spaceId + "] " + url + " failed to load", err);
+          gate.done(url);
+        });
+      });
+      return gate;
+    }
+    return {
+      filesFor: filesFor,
+      prefetch: prefetch,
+      onPhase: onPhase,
+      enter: enter,
+      getStats: function () { return { phase: lastPhase, prefetched: started.slice() }; }
     };
   }
 
@@ -1545,6 +1891,9 @@
     createAdaptivePerfGovernor: createAdaptivePerfGovernor,
     createQualityLadderGovernor: createQualityLadderGovernor,
     createAssetPreloadCache: createAssetPreloadCache,
+    createSceneGate: createSceneGate,
+    createGpuPrep: createGpuPrep,
+    createSpaceLoader: createSpaceLoader,
     sharedAssetCache: sharedAssetCache
   };
 });
