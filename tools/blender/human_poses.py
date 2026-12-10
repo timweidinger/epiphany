@@ -352,8 +352,8 @@ GRIPS = {
     "clipboard": {"index": (0.10, 0.12, 0.06), "middle": (0.12, 0.14, 0.08), "ring": (0.14, 0.18, 0.10),
                   "pinky": (0.18, 0.22, 0.12), "thumb": (-0.12, 0.10, 0.12), "spread": 0.02, "oppose": 0.38},
     # Wrapped around a mug or a 45 mm housing, thumb facing the fingers.
-    "cylinder": {"index": (0.55, 0.85, 0.45), "middle": (0.62, 0.92, 0.50), "ring": (0.68, 0.95, 0.50),
-                 "pinky": (0.76, 0.95, 0.50), "thumb": (0.50, 0.25, 0.35), "spread": -0.05, "oppose": 0.15},
+    "cylinder": {"index": (0.50, 0.80, 0.40), "middle": (0.55, 0.85, 0.45), "ring": (0.60, 0.88, 0.45),
+                 "pinky": (0.68, 0.90, 0.45), "thumb": (0.75, 0.20, 0.25), "spread": -0.05, "oppose": 0.30},
     # Closed on a 25 mm tool handle, thumb locked over the index finger.
     "handle": {"index": (1.00, 1.38, 0.78), "middle": (1.08, 1.44, 0.82), "ring": (1.12, 1.46, 0.82),
                "pinky": (1.16, 1.44, 0.82), "thumb": (0.55, 0.45, 0.60), "spread": -0.08, "oppose": 0.45},
@@ -367,6 +367,29 @@ GRIPS = {
     "flat": {"index": (0.03, 0.05, 0.02), "middle": (0.03, 0.05, 0.02), "ring": (0.04, 0.06, 0.03),
              "pinky": (0.06, 0.08, 0.04), "thumb": (0.10, 0.10, 0.06), "spread": 0.06, "oppose": 0.0},
 }
+
+
+# Where a held cylinder sits for the grips checked against a proxy prop: meters from the midpoint
+# of the index and pinky knuckles, out of the palm ("palm") and toward the fingertips ("along").
+# The cylinder axis runs along the knuckle line.
+GRIP_FRAMES = {
+    "handle": {"radius": 0.0125, "palm": 0.026, "along": -0.012},
+    "cylinder": {"radius": 0.041, "palm": 0.058, "along": 0.005},
+}
+
+
+def grip_frame(rig, side, grip):
+    """Center and axis of the held cylinder in armature space, on the rest (bind) pose."""
+    f = GRIP_FRAMES[grip]
+    wrist = _db(rig, "wrist." + side).head_local
+    k2 = _db(rig, "finger2-1." + side).head_local
+    k5 = _db(rig, "finger5-1." + side).head_local
+    palm = (k2 - wrist).cross(k5 - wrist).normalized()
+    if side == LEFT:
+        palm = -palm
+    mid = (k2 + k5) * 0.5
+    along = (mid - wrist).normalized()
+    return mid + palm * f["palm"] + along * f["along"], (k2 - k5).normalized()
 
 
 def _grip_flex(side, grip):
