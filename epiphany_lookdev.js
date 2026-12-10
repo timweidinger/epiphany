@@ -1860,7 +1860,8 @@
         uMaxBlur: { value: 0.90 },
         uMaxRadiusPx: { value: 5.2 },
         uNearScale: { value: 0.50 },
-        uCloseFocus: { value: 0.0 }
+        uCloseFocus: { value: 0.0 },
+        uSharpNear: { value: 0.0 }
       },
       vertexShader: FULLSCREEN_VERTEX,
       fragmentShader: [
@@ -1876,6 +1877,7 @@
         "uniform float uMaxBlur;",
         "uniform float uMaxRadiusPx;",
         "uniform float uNearScale;",
+        "uniform float uSharpNear;",
         "uniform float uCloseFocus;",
         "varying vec2 vUv;",
         "float gFocus;",
@@ -1892,6 +1894,9 @@
         "  raw *= mix(1.0, clamp(1.2 / max(gFocus, 0.05), 1.0, 3.0), uCloseFocus);",
         "  if (z < gFocus) raw *= gNearScale;",
         "  raw = max(0.0, raw - 0.045);",
+        // Close work (the bench mat): everything within uSharpNear meters stays sharp, as eyes refocusing would
+        // see it; blur only fades in over the next 0.8 m, so just the far wall goes soft.
+        "  raw *= smoothstep(uSharpNear, uSharpNear + 0.8, z) * step(0.001, uSharpNear) + (1.0 - step(0.001, uSharpNear));",
         "  return clamp(raw, 0.0, uMaxBlur);",
         "}",
         "float ign(vec2 p) {",
@@ -2351,6 +2356,8 @@
     let targetFocusDist = dofCfg.focusDistance;
     let currentAperture = dofCfg.apertureRange;
     let targetAperture = dofCfg.apertureRange;
+    let currentSharpNear = 0;
+    let targetSharpNear = 0;
     let disposed = false;
     const hiddenForDepth = [];
     const shownForDepth = [];
@@ -2608,6 +2615,7 @@
         dofEnabled: !!dofPass.enabled,
         autoFocus: !!(autoFocusOn && focusTargets && dofPass.enabled),
         closeFocusBlur: dofPass.uniforms.uCloseFocus.value > 0.5,
+        sharpNear: dofPass.uniforms.uSharpNear.value,
         bloomEnabled: !!(bloomPass && bloomPass.enabled),
         depthReady: !!depthTarget,
         photoIblLoaded: !!(photoIblHandle && photoIblHandle.isLoaded()),
@@ -2639,10 +2647,17 @@
       }
     }
 
+    // Meters from the eye that always stay in focus (0 turns it off); eased like the focus distance.
+    function setSharpRange(meters) {
+      targetSharpNear = typeof meters === "number" && isFinite(meters) ? clamp(meters, 0, 4) : 0;
+    }
+
     function setFocusImmediate(dist, aperture) {
       setFocus(dist, aperture);
       currentFocusDist = targetFocusDist;
       currentAperture = targetAperture;
+      currentSharpNear = targetSharpNear;
+      dofPass.uniforms.uSharpNear.value = currentSharpNear;
       dofPass.uniforms.uFocusDist.value = currentFocusDist;
       dofPass.uniforms.uApertureRange.value = currentAperture;
       syncDiagnostics();
@@ -2695,6 +2710,9 @@
       const alpha = 1.0 - Math.exp(-stepDt * 5.8);
       currentFocusDist += (targetFocusDist - currentFocusDist) * alpha;
       currentAperture += (targetAperture - currentAperture) * alpha;
+      currentSharpNear += (targetSharpNear - currentSharpNear) * alpha;
+      if (Math.abs(targetSharpNear - currentSharpNear) < 0.01) currentSharpNear = targetSharpNear;
+      dofPass.uniforms.uSharpNear.value = currentSharpNear;
     }
 
     function setGradeParams(params) {
@@ -2955,6 +2973,7 @@
       render: render,
       setSize: setSize,
       setFocus: setFocus,
+      setSharpRange: setSharpRange,
       setFocusImmediate: setFocusImmediate,
       setAutoFocus: setAutoFocus,
       // Close-focus blur scaling for stations and close-ups; off while walking

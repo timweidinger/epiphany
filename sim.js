@@ -72,12 +72,12 @@
   ];
   const PROLOGUE_PHASE_MAP = {};
   PROLOGUE_PHASES.forEach(function (ph, i) { PROLOGUE_PHASE_MAP[ph.id] = Object.assign({ index: i }, ph); });
-  // Developers turn it on for a session with setPrologueEnabled (game.html reads the localStorage key
-  // "epiphany_dev_prologue"); nothing in the normal UI can.
-  let prologueEnabled = false;
+  // A new game opens in the plant lot. Developers turn it off for a session with setPrologueEnabled (game.html
+  // reads the localStorage key "epiphany_dev_prologue"; "0" or "false" is off, anything else, or no key, is on).
+  let prologueEnabled = true;
   function isPrologueEnabled() { return prologueEnabled; }
   function setPrologueEnabled(flag) {
-    prologueEnabled = flag === true || flag === 1 || flag === "1" || flag === "true";
+    prologueEnabled = !(flag === false || flag === 0 || flag === "0" || flag === "false");
     return prologueEnabled;
   }
   // Packing the prototype by hand (foam, valve, card, flaps, tape, label as story steps) instead of the panel's

@@ -30,6 +30,8 @@ const browser = await chromium.launch({
 const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
 // Developer override of the act lock: EPIPHANY_DEV_ACTS=5 also runs the Act 2 garage loop.
 if (process.env.EPIPHANY_DEV_ACTS) await context.addInitScript((n) => localStorage.setItem("epiphany_dev_acts", n), process.env.EPIPHANY_DEV_ACTS);
+// This is the garage-start check: a new game opens in the plant lot unless the prologue switch is "0".
+await context.addInitScript((v) => localStorage.setItem("epiphany_dev_prologue", v), process.env.EPIPHANY_DEV_PROLOGUE || "0");
 let page = null;
 async function openPage() {
   if (page) await page.close();

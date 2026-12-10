@@ -1474,7 +1474,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   </div>
   <div class="titleHero">
     <h1>EPIPHANY</h1>
-    <p class="titleLead">Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, win Detroit, and scale into a global automotive factory.</p>
+    <p class="titleLead">Friday, 5:41 AM. Twenty minutes early, like every shift for eleven years.</p>
     <div id="resumeRunBanner" class="hidden">
       <div class="resumeHead">
         <span class="resumeBadge"><span class="brandDot"></span> Saved Campaign Ready</span>
@@ -1493,7 +1493,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       </div>
     </div>
     <div class="titleActions" id="titleDefaultActions">
-      <button id="btnStart" class="btnPrimary" type="button">Enter the Garage</button>
+      <button id="btnStart" class="btnPrimary" type="button">Clock In</button>
     </div>
     <div class="titleBootLine" id="titleBootLine">Loading the garage</div>
   </div>
@@ -1976,6 +1976,12 @@ window.EPI_BOOT = (function () {
   const SIM = window.EPIPHANY_SIM;
   try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
   try { SIM.setPrologueEnabled(localStorage.getItem("epiphany_dev_prologue")); } catch (_) {}
+  // With the opening switched off, a new game starts in the garage: the title says so.
+  if (SIM && !SIM.isPrologueEnabled()) {
+    const lead = document.querySelector("#titleScreen .titleLead"), start = document.getElementById("btnStart");
+    if (lead) lead.textContent = "Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, win Detroit, and scale into a global automotive factory.";
+    if (start) start.textContent = "Enter the Garage";
+  }
   try { SIM.setHandPackEnabled(localStorage.getItem("epiphany_dev_handpack")); } catch (_) {}
   if (!SIM || SIM.getActsUnlocked() < 2) return;
   const tpl = document.getElementById("laterActScripts");
@@ -2005,7 +2011,8 @@ window.EPI_BOOT = (function () {
   const ACTS_LOCKED = SIM.getActsUnlocked() < 2;
   document.body.classList.toggle("actsLocked", ACTS_LOCKED);
   if (ACTS_LOCKED) {
-    document.querySelector(".titleLead").textContent = "October. A garage, a car that leaks, and no job to go back to.";
+    // A new game opens in the plant lot before dawn (the prologue), or in the garage with the switch at "0".
+    document.querySelector(".titleLead").textContent = SIM.isPrologueEnabled() ? "Friday, 5:41 AM. Twenty minutes early, like every shift for eleven years." : "October. A garage, a car that leaks, and no job to go back to.";
     document.querySelectorAll(".titleMetaGrid .metaCard")[2].innerHTML = "<b>Overnight to Detroit</b><span>Foam-pack the prototype, tape the box, and wait for the morning call from Meridian Auto</span>";
     document.getElementById("navHelp").setAttribute("data-tip-keys", "W A S D=Move|Mouse=Look|E=Use what you face|X=Exploded view|F5=Save|Esc=Step back");
     document.querySelector("#titleScreen .brandPill").lastChild.textContent = " Act 1: The Garage";
@@ -4325,6 +4332,8 @@ window.EPI_BOOT = (function () {
 
   // Keep dynamic parts & dust in root scene so they sit cleanly atop either procedural fallback OR Blender garage.glb!
   const partsLayer = new THREE.Group();
+  const benchSharpCenter = new THREE.Vector3();
+  let benchSharpCenterSet = false; // the assembly mat's center, found once the garage model is in
   scene.add(partsLayer);
 
   // Installed local target transforms inside the Vise Assembly Datum
@@ -4600,7 +4609,7 @@ window.EPI_BOOT = (function () {
   // After a part goes in it settles (its seat animation, the seat sound) before the next one can be taken up.
   const SETTLE_S = 0.6;
   let settleLeft = 0;
-  function handsOnSettling() { return settleLeft > 0 || Object.keys(partAnims).length > 0; }
+  function handsOnSettling() { return settleLeft > 0 || Object.keys(partAnims).length > 0 || benchAuto !== null; }
   let handsOnYawBefore = null; // the player's own view angle before the camera turned to a hole; it goes back after
   const handsOnFocusPoint = new THREE.Vector3();
   let handsOnPointerId = null;
@@ -4706,6 +4715,95 @@ window.EPI_BOOT = (function () {
 
   function handsOnBenchLive() {
     return cameraMode === "workbench" && !state.explodedView && state.phase !== "title";
+  }
+
+  // One action per step (Tim: dragging and lining up was "way too hard"). A click on what glows, or E or Tab, does
+  // the whole step in the world: a part lifts off the mat, flies to its hole, lines up and seats itself (a bolt runs
+  // in snug); the vise handle turns shut; the wrench goes onto the bolt and is pulled round to its click. Dragging
+  // by hand still works. While a step plays, the bench counts as settling, so the next part glows only after it.
+  let benchAuto = null; // { kind: "vise" | "wrench" | "torque", t, ... }
+  const BENCH_AUTO_VISE_S = 0.9, BENCH_AUTO_WRENCH_S = 0.6, BENCH_AUTO_TORQUE_S = 1.3;
+  function benchAutoSmooth(u) { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); }
+  function benchAutoStep(target) {
+    if (!handsOn || target === null || handsOnSettling() || handsOn.isBusy() || !handsOnBenchLive()) return false;
+    if (target === "vise") {
+      benchAuto = { kind: "vise", t: 0, from: viseClamp };
+      handFoley("pickup");
+      return true;
+    }
+    if (target === "wrench") {
+      // From where it lies to its seat on the bolt head (in the assembly's frame), with a small lift between.
+      assemblyRoot.attach(torqueWrench);
+      const fromPos = torqueWrench.position.clone(), fromQuat = torqueWrench.quaternion.clone();
+      poseWrenchOnBolt(handsOnSnugBolt, 0);
+      benchAuto = { kind: "wrench", t: 0, fromPos: fromPos, fromQuat: fromQuat, toPos: torqueWrench.position.clone(), toQuat: torqueWrench.quaternion.clone() };
+      torqueWrench.position.copy(fromPos);
+      torqueWrench.quaternion.copy(fromQuat);
+      handFoley("pickup");
+      return true;
+    }
+    if (target === "torque") {
+      benchAuto = { kind: "torque", t: 0 };
+      return true;
+    }
+    if (typeof target !== "number" || !SIM.canInstallPart(state, target)) return false;
+    handFoley("pickup");
+    if (handsOnPartIsTorqued(target)) {
+      // A flange bolt runs in snug and waits on its seat for the wrench.
+      startPartInstallAnim(target, "snug");
+      const a = partAnims[target];
+      if (!a) return false;
+      a.pre = true;
+      a.onSeat = function () {
+        handsOn.markSeated(target);
+        handsOnSnugBolt = target;
+        poseSnugBolt(target);
+        setWrenchFit(target);
+        handFoley("setdown");
+      };
+      return true;
+    }
+    executePartInstall(target, 0);
+    if (VERB_LIB.THERMOLOCK_VERBS[target] && VERB_LIB.THERMOLOCK_VERBS[target].snap && partAnims[target]) {
+      const seat = partAnims[target].onSeat;
+      partAnims[target].onSeat = function () { handFoley("clamp"); if (seat) seat(); }; // the circlip clicks into its groove
+    }
+    return true;
+  }
+  function benchAutoUpdate(dt) {
+    if (!benchAuto) return;
+    const a = benchAuto;
+    a.t += dt;
+    if (a.kind === "vise") {
+      const k = handsOn.knobs.get("vise");
+      const v = a.from + (1 - a.from) * benchAutoSmooth(a.t / BENCH_AUTO_VISE_S);
+      const dv = v - k.value;
+      k.value = v;
+      k.onChange(v, dv);
+      if (a.t >= BENCH_AUTO_VISE_S) benchAuto = null;
+    } else if (a.kind === "wrench") {
+      const u = benchAutoSmooth(a.t / BENCH_AUTO_WRENCH_S);
+      torqueWrench.position.lerpVectors(a.fromPos, a.toPos, u);
+      torqueWrench.position.y += Math.sin(u * Math.PI) * 0.06;
+      torqueWrench.quaternion.slerpQuaternions(a.fromQuat, a.toQuat, Math.min(1, u / 0.8));
+      if (a.t >= BENCH_AUTO_WRENCH_S) {
+        // The socket is on the bolt head, as when it is set there by hand; the same click pulls it round.
+        handsOn.markSeated("wrench");
+        wrenchOnBolt = handsOnSnugBolt;
+        wrenchNm = 0;
+        wrenchValue = 0;
+        poseWrenchOnBolt(wrenchOnBolt, 0);
+        handFoley("contact");
+        benchAuto = { kind: "torque", t: 0 };
+      }
+    } else if (a.kind === "torque") {
+      if (!wrenchOnBolt) { benchAuto = null; return; }
+      const k = handsOn.knobs.get("torque");
+      const v = Math.max(k.value, benchAutoSmooth(a.t / BENCH_AUTO_TORQUE_S));
+      k.value = v;
+      if (v >= 1) benchAuto = null; // onTorqueTurn installs the bolt at the click
+      onTorqueTurn(v);
+    }
   }
 
   // The bench works in world space: what the hand holds hangs from a group at the scene origin, and the mat's
@@ -6804,7 +6902,7 @@ window.EPI_BOOT = (function () {
         // An installed part sits in its seat for the hands too, so the last one can be taken back out.
         const h = handsOn ? handsOn.holdables.get(i) : null;
         if (h && h.state !== "seated" && h.state !== "held") handsOn.markSeated(i);
-      } else if (!(handsOn && (handsOn.owns(i) || i === handsOnSnugBolt))) {
+      } else if (!(handsOn && (handsOn.owns(i) || i === handsOnSnugBolt)) && !partAnims[i]) {
         if (m.parent !== partsLayer) partsLayer.add(m);
         m.position.copy(TRAY_SLOTS[i]);
         if (TRAY_ROTS[i]) m.rotation.set(TRAY_ROTS[i][0], TRAY_ROTS[i][1], TRAY_ROTS[i][2]);
@@ -7198,6 +7296,8 @@ window.EPI_BOOT = (function () {
   }
   function benchKeyTab() {
     if (handsOn.getHeld() !== null) { handsOn.pointerUp(); benchKeys.on = false; return; }
+    // One press does the whole step, like a click on what glows.
+    if (benchAutoStep(benchKeyTarget())) return;
     const id = benchKeyTarget();
     if (id === null || !handsOn.take(id)) return;
     benchKeys.on = true;
@@ -7257,6 +7357,11 @@ window.EPI_BOOT = (function () {
     if (k === "tab") {
       e.preventDefault();
       if (down && !e.repeat) { if (e.shiftKey) benchKeyTakeBack(); else benchKeyTab(); }
+      return true;
+    }
+    if (k === "e" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // E, the game's use key, does the next step too.
+      if (down && !e.repeat) benchKeyTab();
       return true;
     }
     if (k !== " " && k !== "w" && k !== "a" && k !== "s" && k !== "d" && k.indexOf("arrow") !== 0) return false;
@@ -7358,6 +7463,39 @@ window.EPI_BOOT = (function () {
     return true;
   }
 
+  // A press on the bench's glowing target, waiting to become a click or a drag.
+  let benchPress = null;
+  const BENCH_DRAG_PX = 6;
+  // Whether a ray hits what the next step is done with: the part, the vise handle, or the wrench.
+  function benchPressHits(tgt, ray) {
+    if (tgt === null) return false;
+    const over = handsOn.hover(ray);
+    if (over !== null && (over === tgt || ((tgt === "wrench" || tgt === "torque") && (over === "wrench" || over === "torque")))) return true;
+    const obj = cueTargetObject(tgt);
+    if (!obj) return false;
+    raycaster.ray.copy(ray);
+    return raycaster.intersectObject(obj, true).length > 0;
+  }
+  function benchPressMove(e) {
+    if (benchPress === null || e.pointerId !== benchPress.id) return false;
+    if (Math.hypot(e.clientX - benchPress.x, e.clientY - benchPress.y) < BENCH_DRAG_PX) return true;
+    // Moved: the player is working it by hand, from where the press began.
+    const p = benchPress;
+    benchPress = null;
+    if (handsOn.pointerDown(p.ray)) {
+      handsOnPointerId = e.pointerId;
+      handsOnLastX = p.x;
+      handsOnLastY = p.y;
+      try { renderer.domElement.setPointerCapture(e.pointerId); } catch (_) {}
+      renderer.domElement.style.cursor = "grabbing";
+      handsOn.pointerMove(handsOnRayFromEvent(e), e.clientX - p.x, e.clientY - p.y);
+      handsOnLastX = e.clientX;
+      handsOnLastY = e.clientY;
+    }
+    return true;
+  }
+  window.addEventListener("pointercancel", function (e) { if (benchPress !== null && e.pointerId === benchPress.id) benchPress = null; });
+
   // The packing bench at the ship station: the same hand as the workbench, on the box.
   function packRayFromEvent(e) { return handsOnRayFromEvent(e); }
   renderer.domElement.addEventListener("pointerdown", function (e) {
@@ -7402,6 +7540,16 @@ window.EPI_BOOT = (function () {
         if (e.pointerId !== handsOnPointerId || e.button === 2) handsOn.flip();
         return;
       }
+      if (e.button === 0 && benchPress === null && handsOnBenchLive() && !handsOnSettling() && !handsOn.isBusy()) {
+        // A press on what glows: a click does the whole step, a drag works it by hand (benchPressMove).
+        const tgt = benchKeyTarget();
+        const ray = handsOnRayFromEvent(e);
+        if (benchPressHits(tgt, ray)) {
+          benchPress = { id: e.pointerId, x: e.clientX, y: e.clientY, ray: ray.clone(), target: tgt };
+          cueIdle = 0;
+          return;
+        }
+      }
       if (e.button === 0 && handsOn.pointerDown(handsOnRayFromEvent(e))) {
         handsOnPointerId = e.pointerId;
         handsOnLastX = e.clientX;
@@ -7432,6 +7580,7 @@ window.EPI_BOOT = (function () {
 
   window.addEventListener("pointermove", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
+    if (benchPressMove(e)) return;
     benchCursorUv = (e.pointerType === "mouse" && e.target === renderer.domElement)
       ? { x: e.clientX / window.innerWidth, y: 1 - e.clientY / window.innerHeight }
       : null;
@@ -7571,6 +7720,13 @@ window.EPI_BOOT = (function () {
   renderer.domElement.addEventListener("mousemove", function (e) { viewZoom.setCursor(e.clientX, e.clientY); });
 
   window.addEventListener("pointerup", function (e) {
+    if (benchPress !== null && e.pointerId === benchPress.id) {
+      // Let go without moving: a click, so the whole step plays out.
+      const p = benchPress;
+      benchPress = null;
+      benchAutoStep(p.target);
+      return;
+    }
     if (endHandsOnPointer(e)) return;
     if (!dragging || factoryFloorActive || depotLotActive || pitchRoomActive) return;
     dragging = false;
@@ -9863,6 +10019,7 @@ window.EPI_BOOT = (function () {
       syncHandsOnBounds();
       settleLeft = Math.max(0, settleLeft - dt);
       if (cameraMode === "workbench") benchKeysUpdate(dt);
+      benchAutoUpdate(dt);
       handsOn.update(dt);
       if (packBench && cameraMode === "ship") { packKeysUpdate(dt); packBench.update(dt); }
       updateHandsGhost(dt);
@@ -9900,7 +10057,7 @@ window.EPI_BOOT = (function () {
       const idx = parseInt(animKeys[k], 10);
       const a = partAnims[idx];
       const m = partMeshes[idx];
-      if (!m || state.installedParts.indexOf(idx) === -1) {
+      if (!m || (!a.pre && state.installedParts.indexOf(idx) === -1)) {
         delete partAnims[idx];
         continue;
       }
@@ -9909,6 +10066,11 @@ window.EPI_BOOT = (function () {
       if (pose.done && a.onSeat) {
         a.onSeat();
         a.onSeat = null;
+      }
+      // A bolt run in snug (one click) is posed by its onSeat, one torque angle short, for the wrench.
+      if (pose.done && a.pre) {
+        delete partAnims[idx];
+        continue;
       }
       const seat = SIM.computeExplodedPosition(INSTALLED_OFFSETS[idx], EXPLODED_OFFSETS[idx] || SIM.BOM_PARTS[idx - 1].explodeVec, explodedAnim, getActiveExplodeScale());
       const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
@@ -10255,6 +10417,16 @@ window.EPI_BOOT = (function () {
       );
       // Stations and fixed close-ups get a real lens's close-focus blur; walking in first person does not.
       if (lookdevPipeline.setCloseFocusBlur) lookdevPipeline.setCloseFocusBlur(customCamOverride || cameraMode !== "fp");
+      // At the bench (on foot, at a station, in a close-up or zoomed with the wheel) the mat, the parts, the valve
+      // and the vise all stay sharp: everything within 1.5 m of the eye is in focus, and only the far wall softens.
+      if (lookdevPipeline.setSharpRange) {
+        if (!benchSharpCenterSet) {
+          const mat = scene.getObjectByName("assembly_mat");
+          if (mat) { new THREE.Box3().setFromObject(mat).getCenter(benchSharpCenter); benchSharpCenterSet = true; }
+        }
+        const nearBench = benchSharpCenterSet && Math.hypot(camera.position.x - benchSharpCenter.x, camera.position.z - benchSharpCenter.z) < 1.8;
+        lookdevPipeline.setSharpRange(nearBench && state.phase !== "title" ? 1.5 : 0);
+      }
     }
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
@@ -10638,6 +10810,17 @@ window.EPI_BOOT = (function () {
     },
     handsOn: {
       state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible, cue: { target: benchKeyTarget(), glow: cueShells.visible ? +cueShellMat.uniforms.opacity.value.toFixed(3) : 0, outline: handsGhost.visible ? +handsGhostMat.opacity.toFixed(3) : 0, arrow: cueArrow.visible ? +cueArrowMat.opacity.toFixed(3) : 0, label: cueLabelIdx }, keys: { on: benchKeys.on, out: benchKeys.out, x: benchKeys.x, y: benchKeys.y } }) : null; },
+      // A point on what glows for the next step (for proof scripts that click it).
+      targetPoint: function () {
+        const t = benchKeyTarget();
+        if (t === null) return null;
+        let v;
+        if (typeof t === "number") { const m = partMeshes[t]; m.updateMatrixWorld(true); v = (partCentroids[t] || new THREE.Vector3()).clone().applyMatrix4(m.matrixWorld); }
+        else if (t === "vise") v = asmViseHandle.getWorldPosition(new THREE.Vector3());
+        else v = torqueWrench.localToWorld(new THREE.Vector3(0.032, 0.17, 0));
+        return [v.x, v.y, v.z];
+      },
+      auto: function () { return benchAuto ? benchAuto.kind : null; },
       screenOf: function (x, y, z) {
         const v = new THREE.Vector3(x, y, z).project(camera);
         return { x: (v.x + 1) * 0.5 * window.innerWidth, y: (1 - v.y) * 0.5 * window.innerHeight };
