@@ -792,7 +792,9 @@ def preview_render(path, cam_gltf, look_gltf, lights, lens=22.0, size=(1280, 854
     if scene.world is None:
         scene.world = bpy.data.worlds.new("_w")
     scene.world.use_nodes = True
-    scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.01, 0.012, 0.02, 1.0)
+    sky = float(os.environ.get("EPIPHANY_PREVIEW_SKY", "0"))  # > 0: an overcast daylight sky of that strength
+    scene.world.node_tree.nodes["Background"].inputs[0].default_value = (
+        (0.55 * sky, 0.62 * sky, 0.72 * sky, 1.0) if sky > 0 else (0.01, 0.012, 0.02, 1.0))
     bpy.ops.render.render(write_still=True)
     for o in made:
         bpy.data.objects.remove(o)
