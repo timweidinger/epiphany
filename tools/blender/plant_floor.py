@@ -263,8 +263,8 @@ def build_markings(m, root):
             pc.bm_strip_on_ground(bm, (BX0 + 1.0, z), (BX1 - 1.0, z), 0.1, 0.004)
         for x in (-1.6, 1.6):
             pc.bm_strip_on_ground(bm, (x, BZ0 - 0.4), (x, LINE_Z + 4.2), 0.1, 0.004)
-        pc.bm_strip_on_ground(bm, (OFFICE[0] - 1.2, BZ0 - 0.4), (OFFICE[0] - 1.2, OFFICE[3] - 1.2), 0.1, 0.004)
-        pc.bm_strip_on_ground(bm, (OFFICE[0] - 1.2, OFFICE[3] - 1.2), (BX1 - 0.4, OFFICE[3] - 1.2), 0.1, 0.004)
+        pc.bm_strip_on_ground(bm, (MEZZ[0] - 0.6, BZ0 - 0.4), (MEZZ[0] - 0.6, OFFICE[3] - 1.5), 0.1, 0.004)
+        pc.bm_strip_on_ground(bm, (MEZZ[0] - 0.6, OFFICE[3] - 1.5), (BX1 - 0.4, OFFICE[3] - 1.5), 0.1, 0.004)
 
     ln = pc.bm_obj("plant_floor_lines", lines, [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(ln, pe.C["yellow"], grime=lambda q: 0.8 + 0.2 * np.sin(q[:, 0] * 0.7 + q[:, 2] * 0.4))
@@ -511,12 +511,33 @@ def build_storage(m, root):
 
 
 # ---------------------------------------------------------------------------
-# Supervisor's office: block walls under a lid, a window to the floor, desk, three chairs, envelope and badge spot
+# Supervisor's office: a block office in the southeast corner under a storage mezzanine, a suspended ceiling,
+# carpet tile, a steel desk with a beige CRT, keyboard and phone, the envelope, three chairs, the window's blind
 # ---------------------------------------------------------------------------
+DESK_Y = 0.76
+MEZZ = (18.5, BX1, BZ0, OFFICE[3] - 0.05, 3.0)    # x0, x1, z0, z1 (north edge), deck top
+
+
+def carpet_image(size=512, seed=91):
+    """Commercial carpet tile, 0.5 m tiles laid quarter-turn: blue-gray loop pile with a faint stripe."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    pile = gw.fbm((size, size), 160, seed, 2, periodic=True)
+    q = ((xx >= 0.5).astype(int) + (yy >= 0.5).astype(int)) % 2
+    stripe = np.where(q == 0, np.sin(xx * math.pi * 64), np.sin(yy * math.pi * 64)) * 0.5 + 0.5
+    seam = ((np.abs(xx - 0.5) < 0.004) | (np.abs(yy - 0.5) < 0.004) | (xx < 0.004) | (yy < 0.004)).astype(np.float32)
+    wear = gw.fbm((size, size), 3, seed + 1, 3, periodic=True)
+    v = 0.3 + 0.07 * pile + 0.03 * stripe - 0.05 * seam + 0.04 * (wear - 0.5)
+    col = np.stack([v * 0.82, v * 0.88, v * 1.0], -1)
+    nrm = gw.height_to_normal(0.0006 * pile + 0.0003 * stripe - 0.0008 * seam, 1.0)
+    return col.astype(np.float32), nrm
+
+
 def build_office(m, root):
+    global DESK_Y
     x0, x1, z0, z1 = OFFICE
     door_z = OFFICE_DOOR_Z        # hinge on the west wall; the leaf swings in toward the north end
     win = (z0 - 0.6, z0 - 2.2)    # window in the west wall, sill 1.0, head 2.1
+    ceil = 2.6
 
     def walls(bm):
         t = 0.15
@@ -545,70 +566,272 @@ def build_office(m, root):
     pe.door_leaf(m, "plant_floor_office_door", (x0 - 0.075, 0.0, door_z), 0.914, 2.134, 0.0, 90.0, root, lite=(0.15, 0.35, 1.05, 1.85),
                  color=pe.C["door"], swing=90.0)
 
+    # Suspended ceiling (2 x 4 tiles in a white grid), the troffer set into it, carpet tile, vinyl base.
+    def ceiling(bm):
+        q = ((x0, ceil, z1), (x1, ceil, z1), (x1, ceil, z0), (x0, ceil, z0))
+        pc.bm_quad(bm, *q, uv_scale=1 / 1.2192)
+        pc.bm_quad(bm, *q[::-1], uv_scale=1 / 1.2192)
+
+    pc.bm_obj("plant_floor_office_ceiling", ceiling, [m["ceiling"]], parent=root, smooth_angle=None)
+
     def ceiling_light(bm):
-        box(bm, 23.5, 24.7, OFFICE_H - 0.02, OFFICE_H - 0.005, -18.1, -18.7)
+        box(bm, 23.5, 24.7, ceil - 0.012, ceil - 0.004, -18.1, -18.7)
 
     pc.bm_obj("plant_floor_office_troffer", ceiling_light, [m["troffer"]], parent=root, smooth_angle=None)
-    pc.marker("plant_floor_office_light", (24.1, OFFICE_H - 0.1, -18.4), 0.0, parent=root)
+    pc.marker("plant_floor_office_light", (24.1, ceil - 0.15, -18.4), 0.0, parent=root)
+    col, nrm = carpet_image()
+    carpet = gw.pbr_material("pf_carpet", color=gw.np_image("pf_carpet_color", col), normal=gw.np_image("pf_carpet_normal", nrm, "Non-Color"),
+                             roughness=0.95)
 
-    # Steel desk, its long side along z, the supervisor behind it on the east side.
+    def floor_(bm):
+        q = ((x0, 0.004, z1), (x1, 0.004, z1), (x1, 0.004, z0), (x0, 0.004, z0))
+        pc.bm_quad(bm, *q, uv_scale=1.0)
+        pc.bm_quad(bm, *q[::-1], uv_scale=1.0)
+
+    pc.bm_obj("plant_floor_office_carpet", floor_, [carpet], parent=root, smooth_angle=None)
+
+    def base(bm):
+        for (a, b, c, d) in ((x0, x1, z1, z1 + 0.005), (x0, x1, z0 - 0.005, z0), (x1 - 0.005, x1, z1, z0), (x0, x0 + 0.005, z1, door_z - 0.95),
+                             (x0, x0 + 0.005, door_z + 0.03, z0)):
+            box(bm, a, b, 0.0, 0.1, c, d)
+
+    bs = pc.bm_obj("plant_floor_office_base", base, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(bs, (0.05, 0.05, 0.05))
+
+    # Steel tanker desk (Poly Haven metal_office_desk), its long side along z; the supervisor behind it on the east.
     dx, dz = 24.4, -18.45
+    dk = gw.import_ph_model("metal_office_desk", "plant_floor_office_desk", res="1k", tex_size=1024, parent=root, loc=(dx, 0.0, dz), yaw_deg=90.0)
+    bpy.context.view_layer.update()
+    DESK_Y = max((dk.matrix_world @ v.co).z for v in dk.data.vertices)
 
-    def desk(bm):
-        box(bm, dx - 0.38, dx + 0.38, 0.73, 0.76, dz - 0.76, dz + 0.76, bevel=0.01)
-        box(bm, dx - 0.36, dx + 0.36, 0.0, 0.73, dz + 0.3, dz + 0.74)
-        box(bm, dx - 0.36, dx + 0.36, 0.0, 0.73, dz - 0.74, dz - 0.3)
-        box(bm, dx - 0.37, dx - 0.35, 0.15, 0.73, dz - 0.3, dz + 0.3)                  # modesty panel
-        # File cabinet in the corner and a CRT monitor and phone on the desk.
-        box(bm, 25.4, 25.9, 0.0, 1.32, z1 - 0.15 + 0.62, z1 - 0.15 + 0.02)
-
-    dk = pc.bm_obj("plant_floor_office_desk", desk, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(dk, C["desk"])
+    # Beige CRT monitor on the desk's south end, angled to the supervisor; keyboard and mouse in front of it.
+    cx, cz, y = dx + 0.05, dz + 0.68, DESK_Y
+    F = kit.Frame(cx, cz, 0.78)
 
     def crt(bm):
-        box(bm, dx + 0.0, dx + 0.36, 0.76, 1.1, dz - 0.62, dz - 0.26, bevel=0.02)
-        box(bm, dx + 0.36, dx + 0.375, 0.81, 1.05, dz - 0.59, dz - 0.29, bevel=0.01)          # bezel, facing the supervisor
-        box(bm, dx - 0.2, dx - 0.0, 0.76, 0.83, dz + 0.4, dz + 0.62, bevel=0.01)       # phone
+        F.cyl(bm, (0.0, y, 0.0), (0.0, y + 0.03, 0.0), 0.14, 0, segs=20)
+        F.box(bm, -0.05, 0.05, y + 0.03, y + 0.09, -0.09, 0.09, 0)
+        F.box(bm, -0.02, 0.06, y + 0.07, y + 0.43, -0.205, 0.205, 0, bevel=0.015, segs=2)          # bezel
+        F.box(bm, -0.36, -0.02, y + 0.1, y + 0.4, -0.175, 0.175, 0, bevel=0.03, segs=2)            # tube housing
+        F.box(bm, -0.42, -0.3, y + 0.15, y + 0.34, -0.11, 0.11, 0, bevel=0.02, segs=2)
+        for k in range(6):
+            F.box(bm, -0.3 + k * 0.04, -0.285 + k * 0.04, y + 0.401, y + 0.404, -0.12, 0.12, 1)       # vents
+        F.box(bm, 0.06, 0.065, y + 0.085, y + 0.105, 0.12, 0.17, 1)                                 # controls
+        F.cyl(bm, (0.06, y + 0.095, 0.185), (0.066, y + 0.095, 0.185), 0.007, 2, segs=8)          # power LED
+        # Keyboard with key rows, the mouse on its pad.
+        K = kit.Frame(cx + 0.3, cz - 0.3, 0.78)
+        K.box(bm, -0.085, 0.085, y, y + 0.03, -0.23, 0.23, 0, bevel=0.006)
+        for r in range(5):
+            K.box(bm, -0.07 + r * 0.03, -0.047 + r * 0.03, y + 0.03, y + 0.042 - r * 0.002, -0.21, 0.13, 1)
+        K.box(bm, -0.07, 0.05, y + 0.03, y + 0.04, 0.15, 0.21, 1)
+        Mo = kit.Frame(cx + 0.2, cz - 0.62, 0.78)
+        Mo.box(bm, -0.12, 0.12, y, y + 0.003, -0.1, 0.1, 3)
+        Mo.box(bm, -0.05, 0.05, y + 0.003, y + 0.035, -0.03, 0.03, 0, bevel=0.012, segs=2)
+        gw.bm_tube(bm, [Mo.p(-0.05, y + 0.01, 0.0), Mo.p(-0.14, y + 0.004, -0.02), K.p(-0.1, y + 0.004, -0.28), F.p(-0.3, y + 0.004, -0.2)],
+                   0.003, mat=3, segs=4)
 
-    cr = pc.bm_obj("plant_floor_office_crt", crt, [m["plastic"]], parent=root, smooth_angle=None)
-    pc.tint(cr, pc.hexc("#cfc6ae"))
-    for name, (cx, cz, yaw) in (("plant_floor_office_chair_supervisor", (dx + 0.75, dz, 90.0)),
-                                ("plant_floor_office_chair_player", (dx - 0.85, dz, -90.0)),
-                                ("plant_floor_office_chair_hr", (dx + 0.7, dz + 1.05, 35.0))):
-        def ch(bm, cx=cx, cz=cz, yaw=yaw):
-            pe.chair(bm, cx, cz, math.radians(yaw))
+    cr = pc.bm_obj("plant_floor_office_crt", crt, [m["plastic"], m["plastic"], m["led_green"], m["plastic"]], parent=root, smooth_angle=30)
+    kit.tint_mats(cr, [pc.hexc("#cfc6ae"), pc.hexc("#8a8473"), (1, 1, 1), (0.04, 0.04, 0.05)])
+
+    def screen(bm):
+        F.box(bm, 0.06, 0.07, y + 0.11, y + 0.39, -0.17, 0.17, 0, bevel=0.004)
+
+    pc.bm_obj("plant_floor_office_crt_screen", screen, [m["lcd"]], parent=root, smooth_angle=None)
+
+    # Desk phone: a sloped base with keypad, the handset on its cradle, the coiled cord.
+    P = kit.Frame(dx + 0.15, dz - 0.6, math.pi)
+
+    def phone(bm):
+        P.box(bm, -0.1, 0.1, y, y + 0.045, -0.11, 0.11, 0, bevel=0.01)
+        P.box(bm, -0.02, 0.1, y + 0.045, y + 0.07, -0.11, 0.11, 0, bevel=0.01)
+        for r in range(4):
+            for c in range(3):
+                P.box(bm, -0.075 + r * 0.022, -0.06 + r * 0.022, y + 0.045, y + 0.052, -0.02 + c * 0.024, -0.006 + c * 0.024, 1)
+        P.box(bm, 0.0, 0.07, y + 0.07, y + 0.1, -0.1, 0.06, 0, bevel=0.012, segs=2)
+        for zz in (-0.1, 0.06):
+            P.box(bm, -0.005, 0.075, y + 0.06, y + 0.11, zz - 0.02, zz + 0.02, 0, bevel=0.01)
+        pts = [P.p(0.03 + 0.012 * math.cos(t), y + 0.02 + 0.012 * math.sin(t), -0.13 - 0.004 * t) for t in np.linspace(0, 14 * math.pi, 90)]
+        gw.bm_tube(bm, [P.p(0.03, y + 0.07, -0.1)] + pts + [P.p(0.0, y + 0.03, -0.12)], 0.0025, mat=0, segs=4)
+
+    ph = pc.bm_obj("plant_floor_office_phone", phone, [m["plastic"], m["plastic"]], parent=root, smooth_angle=30)
+    kit.tint_mats(ph, [(0.03, 0.03, 0.035), (0.25, 0.25, 0.26)])
+
+    # Chairs: the supervisor's on the east, the player's on the west, HR's at the corner.
+    for name, (cx_, cz_, yaw) in (("plant_floor_office_chair_supervisor", (dx + 0.75, dz, 90.0)),
+                                  ("plant_floor_office_chair_player", (dx - 0.85, dz, -90.0)),
+                                  ("plant_floor_office_chair_hr", (dx + 0.7, dz + 1.05, 35.0))):
+        def ch(bm, cx_=cx_, cz_=cz_, yaw=yaw):
+            pe.chair(bm, cx_, cz_, math.radians(yaw))
 
         fr = pc.bm_obj(name + "_frame", ch, [m["steel"]], parent=root, smooth_angle=40)
         pc.tint(fr, (0.35, 0.35, 0.35))
         c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
 
-        def seat(bm, cx=cx, cz=cz, c=c, s_=s_):
-            gw.bm_box(bm, (cx, 0.455, cz), (0.46, 0.05, 0.46), bevel=0.012, segs=1, uv_scale=1.0)
-            gw.bm_box(bm, (cx + s_ * 0.22, 0.72, cz + c * 0.22), (0.44 * abs(c) + 0.05 * abs(s_), 0.3, 0.44 * abs(s_) + 0.05 * abs(c)),
+        def seat(bm, cx_=cx_, cz_=cz_, c=c, s_=s_):
+            gw.bm_box(bm, (cx_, 0.455, cz_), (0.46, 0.05, 0.46), bevel=0.012, segs=1, uv_scale=1.0)
+            gw.bm_box(bm, (cx_ + s_ * 0.22, 0.72, cz_ + c * 0.22), (0.44 * abs(c) + 0.05 * abs(s_), 0.3, 0.44 * abs(s_) + 0.05 * abs(c)),
                       bevel=0.012, segs=1, uv_scale=1.0)
 
         st = pc.bm_obj(name + "_seat", seat, [m["plastic"]], parent=root, smooth_angle=None)
         pc.tint(st, pc.hexc("#4b4f3e"))
-        mk = pc.marker(name, (cx, 0.0, cz), yaw, parent=root, extras={"seatY": 0.48})
+        mk = pc.marker(name, (cx_, 0.0, cz_), yaw, parent=root, extras={"seatY": 0.48})
         reparent(fr, mk)
         reparent(st, mk)
+        if name.endswith("_supervisor"):
+            # His canvas work coat hung over the back: folded over the top rail, front and back panels, a sleeve.
+            def coat(bm, cx_=cx_, cz_=cz_):
+                bx_ = cx_ + 0.245
+                gw.bm_cyl(bm, (bx_, 0.88, cz_ - 0.24), (bx_, 0.88, cz_ + 0.24), 0.035, segs=10)          # fold over the rail
+                gw.bm_box(bm, (bx_ - 0.035, 0.72, cz_), (0.025, 0.32, 0.46), rot=Euler((0, 0.08, 0)).to_matrix(), bevel=0.008, segs=1, uv_scale=1.0)
+                gw.bm_box(bm, (bx_ + 0.045, 0.6, cz_), (0.025, 0.56, 0.5), rot=Euler((0, -0.1, 0)).to_matrix(), bevel=0.01, segs=1, uv_scale=1.0)
+                for s2 in (-1, 1):
+                    gw.bm_tube(bm, [(bx_ + 0.02, 0.86, cz_ + s2 * 0.24), (bx_ + 0.06, 0.62, cz_ + s2 * 0.29), (bx_ + 0.07, 0.38, cz_ + s2 * 0.27),
+                                    (bx_ + 0.06, 0.3, cz_ + s2 * 0.25)], 0.048, segs=10)
+                gw.bm_box(bm, (bx_ + 0.0, 0.915, cz_), (0.11, 0.03, 0.2), bevel=0.01, segs=1, uv_scale=1.0)                # collar
+
+            ct = pc.bm_obj("plant_floor_office_coat", coat, [m["paint"]], parent=root, smooth_angle=40)
+            pc.tint(ct, pc.hexc("#7a5a32"), grime=lambda q: 0.8 + 0.2 * np.clip((q[:, 1] - 0.3) / 0.6, 0, 1))
+            reparent(ct, mk)
     pc.marker("plant_floor_linda", (dx + 0.7, 0.0, dz + 1.05), 35.0, parent=root, extras={"note": "HR (Linda), seated in the HR chair"})
 
-    # The #10 envelope with the Halvorsen return address, and the spot where the badge is put down.
+    # The #10 window envelope from Personnel, address up, turned toward the player's chair.
     def env(bm):
         box(bm, -0.1205, 0.1205, 0.0, 0.0015, -0.0525, 0.0525)
 
     ev = pc.bm_obj("plant_floor_envelope", env, [m["paper"]], parent=root, smooth_angle=None)
-    pc.tint(ev, pc.hexc("#f1ede2"))
-    ev.location = gw.g2b(dx - 0.2, 0.761, dz + 0.1)
+    pc.tint(ev, pc.hexc("#f3f0e6"))
+    ev.location = gw.g2b(dx - 0.22, DESK_Y + 0.001, dz + 0.1)
     bpy.context.view_layer.update()
-    # Turned so the address reads toward the player's chair (west of the desk).
     ev.rotation_euler = (0.0, 0.0, math.radians(-90.0))
-    for k, (txt, size, zt) in enumerate((("HALVORSEN STAMPING, INC.", 0.0055, -0.041), ("PERSONNEL", 0.0042, -0.034))):
-        t = pc.text_object(f"plant_floor_envelope_text_{k}", txt, size, m["plastic"], (-0.112, 0.0016, zt), (1, 0, 0), (0, 0, -1),
-                           depth=0.0, align="LEFT", parent=ev)
-        pc.tint(t, pc.hexc("#1f2a44"))
-    pc.marker("plant_floor_badge_drop", (dx - 0.2, 0.761, dz - 0.15), 90.0, parent=root)
+
+    def env_window(bm):
+        box(bm, -0.04, 0.075, 0.0016, 0.0018, -0.03, 0.005)
+
+    ew = pc.bm_obj("plant_floor_envelope_window", env_window, [m["paper"]], parent=ev, smooth_angle=None)
+    pc.tint(ew, pc.hexc("#d9dcd8"))
+    for k, (txt, size, xt, zt, col) in enumerate((("HALVORSEN STAMPING, INC.", 0.0072, -0.112, -0.041, "#1f2a44"),
+                                                   ("PERSONNEL DEPARTMENT", 0.005, -0.112, -0.032, "#1f2a44"),
+                                                   ("4100 INDUSTRIAL DR.", 0.0045, -0.112, -0.025, "#1f2a44"),
+                                                   ("PERSONAL AND CONFIDENTIAL", 0.0068, -0.112, 0.035, "#9a1c16"))):
+        t = pc.text_object(f"plant_floor_envelope_text_{k}", txt, size, m["plastic"], (xt, 0.0019, zt), (1, 0, 0), (0, 0, -1), depth=0.0,
+                           align="LEFT", parent=ev)
+        pc.tint(t, pc.hexc(col))
+    pc.marker("plant_floor_badge_drop", (dx - 0.2, DESK_Y + 0.001, dz - 0.15), 90.0, parent=root)
+
+    # File cabinet in the northeast corner, drawers to the west.
+    def cabinet(bm):
+        cxa, cza = 25.5, z1 + 0.6
+        box(bm, cxa - 0.36, cxa + 0.36, 0.0, 1.33, cza - 0.19, cza + 0.19, bevel=0.006)
+        for k in range(4):
+            yb = 0.06 + k * 0.315
+            box(bm, cxa - 0.362, cxa - 0.36, yb, yb + 0.3, cza - 0.18, cza + 0.18)
+            box(bm, cxa - 0.375, cxa - 0.362, yb + 0.21, yb + 0.23, cza - 0.06, cza + 0.06)
+            box(bm, cxa - 0.364, cxa - 0.362, yb + 0.24, yb + 0.27, cza - 0.04, cza + 0.04)
+
+    fc = pc.bm_obj("plant_floor_office_file_cabinet", cabinet, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(fc, pc.hexc("#8c9086"))
+
+    # Corkboard of postings behind the supervisor (east wall): a wood frame, notices pinned at angles.
+    def cork(bm):
+        box(bm, x1 - 0.02, x1, 1.2, 1.9, -18.4, -17.2)
+
+    ck = pc.bm_obj("plant_floor_office_corkboard", cork, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(ck, pe.C["cork"])
+
+    def cork_frame(bm):
+        for (a, b) in ((1.17, 1.2), (1.9, 1.93)):
+            box(bm, x1 - 0.03, x1, a, b, -18.43, -17.17)
+        for zz in (-17.17, -18.43):
+            box(bm, x1 - 0.03, x1, 1.17, 1.93, zz - 0.015, zz + 0.015)
+
+    cf_ = pc.bm_obj("plant_floor_office_corkboard_frame", cork_frame, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(cf_, pc.hexc("#8a6a44"))
+    rng = np.random.default_rng(1022)
+
+    def notices(bm):
+        for (zc, yc, w_, h) in ((-17.45, 1.62, 0.216, 0.279), (-17.75, 1.5, 0.216, 0.279), (-18.05, 1.65, 0.2, 0.15), (-18.2, 1.38, 0.15, 0.2),
+                                (-17.5, 1.33, 0.14, 0.1), (-17.95, 1.33, 0.18, 0.12)):
+            a = rng.uniform(-0.08, 0.08)
+            gw.bm_box(bm, (x1 - 0.024, yc, zc), (0.002, h, w_), rot=Euler((a, 0, 0)).to_matrix(), uv_scale=1.0)
+
+    nt_ = pc.bm_obj("plant_floor_office_notices", notices, [m["paper"]], parent=root, smooth_angle=None)
+    v = pc.world_verts(nt_)
+    pc.tint(nt_, np.array([pc.hexc("#f2efe6"), pc.hexc("#f4e9a6"), pc.hexc("#f2efe6"), pc.hexc("#f3c9d0"), pc.hexc("#f2efe6"), pc.hexc("#d8ecd0")])
+            [(np.arange(len(v)) // 8) % 6])
+    for k, (txt, zc, yc) in enumerate((("OVERTIME SIGN-UP", -17.45, 1.72), ("FIRST AID", -18.05, 1.69), ("LINE 3 SCHEDULE", -17.75, 1.6))):
+        t = pc.text_object(f"plant_floor_office_notice_{k}", txt, 0.016, m["plastic"], (x1 - 0.026, yc, zc), (0, 0, 1), (0, 1, 0), depth=0.0, parent=root)
+        pc.tint(t, (0.05, 0.05, 0.05))
+
+    # Venetian blind in the window, two thirds down, slats tilted half open.
+    def blind(bm):
+        xb_ = x0 + 0.04
+        box(bm, xb_ - 0.03, xb_ + 0.03, 2.08, 2.13, win[1] - 0.02, win[0] + 0.02)
+        y_ = 2.05
+        while y_ > 1.38:
+            gw.bm_box(bm, (xb_, y_, (win[0] + win[1]) / 2), (0.025, 0.0012, abs(win[0] - win[1]) + 0.02), rot=Euler((0, 0.6, 0)).to_matrix(),
+                      uv_scale=1.0)
+            y_ -= 0.024
+        box(bm, xb_ - 0.015, xb_ + 0.015, 1.35, 1.37, win[1] - 0.01, win[0] + 0.01)
+        for zz in (win[0] - 0.3, (win[0] + win[1]) / 2, win[1] + 0.3):
+            gw.bm_cyl(bm, (xb_, 2.08, zz), (xb_, 1.37, zz), 0.0012, segs=4)
+
+    bl = pc.bm_obj("plant_floor_office_blind", blind, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(bl, pc.hexc("#d9d4c4"))
+
+    # Storage mezzanine over the office and a bay west of it: deck on beams, steel columns, railing, a stair up the
+    # office's north face, boxes stored on top.
+    mx0, mx1, mz0, mz1, my = MEZZ
+
+    def mezz(bm):
+        box(bm, mx0, mx1, my - 0.05, my, mz1, mz0)
+        for zz in (mz1 + 0.05, -18.4, mz0 - 0.05):
+            box(bm, mx0, mx1, my - 0.3, my - 0.05, zz - 0.05, zz + 0.05)
+        box(bm, mx0, mx0 + 0.1, my - 0.3, my - 0.05, mz1, mz0)
+        box(bm, mx0 + 0.02, mx0 + 0.15, 0.0, my - 0.3, mz1 + 0.02, mz1 + 0.15)
+        box(bm, mx0 + 0.02, mx0 + 0.15, 0.0, my - 0.3, mz0 - 0.15, mz0 - 0.02)
+        box(bm, mx0 - 0.1, mx0 + 0.25, 0.0, 0.01, mz1 - 0.08, mz1 + 0.25)
+
+    mz = pc.bm_obj("plant_floor_mezzanine", mezz, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(mz, (0.33, 0.34, 0.35))
+
+    sx0, sx1, sw = 22.3, 25.0, 0.9     # stair along the office's north face, rising east
+
+    def rails(bm):
+        rz = mz1 - 0.02
+        for yy in (my + 0.53, my + 1.07):
+            gw.bm_cyl(bm, (mx0, yy, rz), (sx1 - 0.05, yy, rz), 0.021, segs=8)
+            gw.bm_cyl(bm, (mx0, yy, rz), (mx0, yy, mz0 + 0.05), 0.021, segs=8)
+        for x in np.arange(mx0, sx1, 1.6):
+            gw.bm_cyl(bm, (x, my, rz), (x, my + 1.07, rz), 0.021, segs=8)
+        for zz in np.arange(rz, mz0, -1.3):
+            gw.bm_cyl(bm, (mx0, my, zz), (mx0, my + 1.07, zz), 0.021, segs=8)
+        box(bm, mx0, sx1 - 0.05, my, my + 0.1, rz - 0.003, rz + 0.003)
+        # Stair stringers, treads and handrails.
+        rise = my / (sx1 - sx0)
+        for zz in (z1 - 0.06, z1 - sw):
+            gw.bm_cyl(bm, (sx0, 0.0, zz), (sx1, my, zz), 0.03, segs=6)
+        n = 13
+        for k in range(1, n):
+            xk = sx0 + (sx1 - sx0) * k / n
+            box(bm, xk - 0.12, xk + 0.12, my * k / n - 0.03, my * k / n, z1 - sw + 0.03, z1 - 0.09)
+        gw.bm_cyl(bm, (sx0, 0.9, z1 - sw - 0.03), (sx1, my + 0.9, z1 - sw - 0.03), 0.021, segs=8)
+        for xk in (sx0 + 0.1, (sx0 + sx1) / 2, sx1 - 0.1):
+            yk = (xk - sx0) * rise
+            gw.bm_cyl(bm, (xk, yk, z1 - sw - 0.03), (xk, yk + 0.9, z1 - sw - 0.03), 0.021, segs=8)
+
+    rl = pc.bm_obj("plant_floor_mezzanine_rails", rails, [m["guardy"]], parent=root, smooth_angle=40)
+    pc.tint(rl, (1, 1, 1))
+
+    def stored(bm):
+        for k in range(9):
+            bx_ = mx0 + 0.4 + k * 0.75
+            h = rng.uniform(0.3, 0.7)
+            box(bm, bx_, bx_ + rng.uniform(0.45, 0.65), my, my + h, mz0 - 0.15 - rng.uniform(0.5, 0.7), mz0 - 0.15)
+            if k % 2 == 0:
+                box(bm, bx_ + 0.05, bx_ + 0.45, my + h, my + h + 0.3, mz0 - 0.65, mz0 - 0.25)
+
+    sb = pc.bm_obj("plant_floor_mezzanine_boxes", stored, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(sb, pc.hexc("#9c7a52"), grime=lambda q: 0.85 + 0.15 * np.sin(q[:, 0] * 7.0))
 
 
 # ---------------------------------------------------------------------------
@@ -748,9 +971,9 @@ def build_details(m, root):
     def papers(bm):
         box(bm, 24.55, 24.95, 1.35, 1.9, oz1 + 0.003, oz1 + 0.006)                 # calendar
         for k in range(3):
-            gw.bm_box(bm, (dx + 0.12 + k * 0.004, 0.763 + k * 0.002, dz + 0.42 - k * 0.01), (0.216, 0.002, 0.279),
+            gw.bm_box(bm, (dx + 0.1 + k * 0.004, DESK_Y + 0.002 + k * 0.002, dz + 0.05 - k * 0.01), (0.216, 0.002, 0.279),
                       rot=Euler((0, 0, 0.05 * k - 0.04)).to_matrix(), uv_scale=1.0)
-        box(bm, x0 + 0.003, x0 + 0.006, 1.25, 1.55, oz0 - 1.0, oz0 - 1.23)           # clipboard sheet
+        box(bm, x0 + 0.003, x0 + 0.006, 1.25, 1.55, oz0 - 0.22, oz0 - 0.45)          # clipboard sheet
 
     pp = pc.bm_obj("plant_floor_office_papers", papers, [m["paper"]], parent=root, smooth_angle=None)
     pc.tint(pp, pc.hexc("#ece8dc"))
@@ -764,8 +987,8 @@ def build_details(m, root):
         for c in range(8):
             box(bm, 24.58 + c * 0.0486, 24.582 + c * 0.0486, 1.4, 1.7, oz1 + 0.007, oz1 + 0.0075)
         gw.bm_cyl(bm, (23.2, 2.2, oz1 + 0.0), (23.2, 2.2, oz1 + 0.04), 0.15, segs=28)  # clock body
-        box(bm, x0 + 0.006, x0 + 0.02, 1.53, 1.58, oz0 - 1.03, oz0 - 1.2)             # clipboard clip
-        gw.bm_lathe(bm, (dx - 0.12, 0.763, dz - 0.45), (0, 1, 0), [(0.0, 0.003), (0.04, 0.0), (0.042, 0.095), (0.037, 0.095), (0.035, 0.01), (0.0, 0.01)], segs=14)
+        box(bm, x0 + 0.006, x0 + 0.02, 1.53, 1.58, oz0 - 0.25, oz0 - 0.42)           # clipboard clip
+        gw.bm_lathe(bm, (dx + 0.25, DESK_Y, dz - 0.32), (0, 1, 0), [(0.0, 0.003), (0.04, 0.0), (0.042, 0.095), (0.037, 0.095), (0.035, 0.01), (0.0, 0.01)], segs=14)
 
     gd = pc.bm_obj("plant_floor_office_wall_things", grid, [m["plastic"]], parent=root, smooth_angle=40)
     pc.tint(gd, pc.hexc("#2b2b2b"))
@@ -1147,7 +1370,8 @@ def write_contract():
                           "plant_floor_highbay_lenses", "plant_floor_liner", "plant_floor_windows", "plant_floor_mullions", "plant_floor_station_mat",
                           "plant_floor_strip", "plant_floor_envelope", "plant_floor_office_lid", "plant_floor_oil_stains", "plant_floor_finished_parts",
                           "plant_floor_press_buttons", "plant_floor_press_estops", "plant_floor_office_papers", "plant_floor_office_wall_things", "plant_floor_office_clock_face",
-                          "plant_floor_office_clock_hands",
+                          "plant_floor_office_clock_hands", "plant_floor_office_ceiling", "plant_floor_office_carpet",
+                          "plant_floor_office_crt_screen", "plant_floor_office_notices", "plant_floor_office_corkboard", "plant_floor_office_blind",
                           "plant_floor_line_sign_board", "plant_floor_scrap_chutes", "plant_floor_crane", "plant_floor_bus_duct",
                           "plant_floor_rack_decks"]
                          # Door pivots (their leaves report the pivot's name): the runtime blocks doorways with the doors'

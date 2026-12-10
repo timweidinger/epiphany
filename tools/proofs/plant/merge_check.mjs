@@ -9,7 +9,14 @@ const browser = await chromium.launch({ executablePath: "/run/current-system/sw/
   args: ["--use-gl=angle", "--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--no-sandbox", "--disable-dev-shm-usage"] });
 try {
   const page = await browser.newPage({ viewport: { width: 960, height: 640 } });
-  await page.addInitScript(() => { try { localStorage.setItem("epiphany_dev_prologue", "1"); } catch (_) {} });
+  // The prologue switch on, with the story's runtime (act1_prologue.js) stubbed out: it would mount the lot and run
+  // the scene itself, and these proofs mount each space directly.
+  await page.addInitScript(() => {
+    try { localStorage.setItem("epiphany_dev_prologue", "1"); } catch (_) {}
+    let real;
+    const stub = { create: () => ({ update() {}, dispose() {}, view() {}, ownsView: () => false, isAlive: () => true }) };
+    Object.defineProperty(window, "EPIPHANY_PROLOGUE", { configurable: true, get: () => (real ? stub : undefined), set: (v) => { real = v; } });
+  });
   await page.goto(base + "/index.html", { timeout: 240000 });
   await page.waitForFunction(() => !!(window.__EPIPHANY__ && window.__EPIPHANY__.plant), null, { timeout: 300000, polling: 1000 });
   const frames = (n) => page.evaluate((n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
