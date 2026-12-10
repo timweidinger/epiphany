@@ -256,6 +256,13 @@
     step(0);
     return {
       tuning: T, settings: settings, look: look, setMove: setMove, step: step, getPose: getPose, setPose: setPose, getSavePose: getSavePose,
+      // Points the view at (yaw, pitch), or clamps the current view to within range radians of it.
+      setLook: function (yaw, pitch, range) {
+        const r = range === undefined ? 0 : range;
+        const dy = Math.atan2(Math.sin(s.yaw - yaw), Math.cos(s.yaw - yaw));
+        s.yaw = yaw + clamp(dy, -r, r);
+        s.pitch = clamp(clamp(s.pitch, pitch - r, pitch + r), -T.pitchLimit, T.pitchLimit);
+      },
       setCrouching: function (flag) { s.crouching = !!flag; },
       isCrouching: function () { return s.crouching; },
       stop: function () { input.f = 0; input.r = 0; }
@@ -433,7 +440,7 @@
     const goalPos = new THREE.Vector3(), goalQuat = new THREE.Quaternion(), goalEuler = new THREE.Euler(0, 0, 0, "YXZ");
     const focusPos = new THREE.Vector3(), focusQuat = new THREE.Quaternion(), focusMatrix = new THREE.Matrix4();
     const BLEND_SEC = 0.4;
-    let blend = 1, focused = false, focusKeepsLook = false;
+    let blend = 1, focused = false, focusKeepsLook = false, focusLookAround = 0, focusYaw = 0, focusPitch = 0;
     // Phones and tablets have no pointer to lock: they drag to look from the start.
     let touchMode = doc.defaultView.matchMedia("(hover: none) and (pointer: coarse)").matches;
     let active = false, locked = false, lockPending = false, rawLook = true, skipMove = false;
@@ -515,6 +522,7 @@
       // The first motion event after a lock can carry the distance the cursor traveled while it was free.
       skipMove = locked;
       if (!locked) clearHeld();
+      if (!locked && focused && focusLookAround > 0) { focused = false; focusLookAround = 0; startBlend(); }
       refreshHint();
     });
     doc.addEventListener("pointerlockerror", function () { lockPending = false; refreshHint(); });
@@ -533,7 +541,7 @@
     });
 
     doc.addEventListener("pointerdown", function (e) {
-      if (e.pointerType === "mouse" || !live()) return;
+      if (e.pointerType === "mouse" || !(live() || (focused && focusLookAround > 0 && active))) return;
       touchMode = true;
       refreshHint();
       if (e.target !== canvas || touchId !== null) return;
@@ -545,7 +553,7 @@
       if (Math.abs(dx) + Math.abs(dy) > 6) touchMoved = true;
       if (!touchMoved) return;
       touchX = e.clientX; touchY = e.clientY;
-      if (!live() || (lookConsumer && lookConsumer(dx, dy))) return;
+      if (!(live() || (focused && focusLookAround > 0 && active)) || (lookConsumer && lookConsumer(dx, dy))) return;
       ctl.look(dx * ctl.tuning.touchLookScale, dy * ctl.tuning.touchLookScale);
     });
     const endTouch = function (e) {
@@ -558,6 +566,11 @@
 
     const KEY_MOVES = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r" };
     doc.defaultView.addEventListener("keydown", function (e) {
+      if (focused && focusLookAround > 0 && active && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyC" || e.code === "KeyE")) {
+        e.preventDefault();
+        exitFocus();
+        return;
+      }
       if (!live() || !engaged() || e.ctrlKey || e.metaKey || e.altKey) return;
       const dir = KEY_MOVES[e.code];
       if (dir) { held[dir] = 1; syncMove(); e.preventDefault(); return; }
@@ -590,11 +603,20 @@
 
     // Eases the camera to a close-up pose and holds it. Walking stops; exitFocus() returns to the standing view.
     // opts.keepLook keeps mouse look and the hidden cursor (for hands-on work); the default frees the cursor.
+    // opts.lookAround (radians) lets the player look around from the pose, up to that far from look; a movement
+    // key or Esc then stands the player back up (kneeling to look under the car, leaning over the engine bay).
     function enterFocus(pos, look, opts) {
       focusPos.copy(pos);
       focusQuat.setFromRotationMatrix(focusMatrix.lookAt(pos, look, camera.up));
       focused = true;
-      focusKeepsLook = !!(opts && opts.keepLook);
+      focusLookAround = (opts && opts.lookAround) || 0;
+      focusKeepsLook = !!(opts && opts.keepLook) || focusLookAround > 0;
+      if (focusLookAround > 0) {
+        const dx = look.x - pos.x, dy = look.y - pos.y, dz = look.z - pos.z;
+        focusYaw = Math.atan2(-dx, -dz);
+        focusPitch = Math.atan2(dy, Math.hypot(dx, dz));
+        ctl.setLook(focusYaw, focusPitch);
+      }
       clearHeld();
       if (!focusKeepsLook) releaseLook();
       startBlend();
@@ -604,6 +626,7 @@
     function exitFocus() {
       if (!focused) return;
       focused = false;
+      focusLookAround = 0;
       startBlend();
       requestLook();
       refreshHint();
@@ -626,7 +649,10 @@
       const p = ctl.getPose();
       if (focused) {
         goalPos.copy(focusPos);
-        goalQuat.copy(focusQuat);
+        if (focusLookAround > 0) {
+          ctl.setLook(focusYaw, focusPitch, focusLookAround);
+          goalQuat.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
+        } else goalQuat.copy(focusQuat);
       } else {
         goalPos.set(p.eyeX, p.eyeY, p.eyeZ);
         goalQuat.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
@@ -678,7 +704,11 @@
       getTarget: function () { return shownTarget; },
       getSavePose: ctl.getSavePose,
       setPose: function (pose) { blend = 1; return ctl.setPose(pose); },
-      setMoveKey: function (dir, down) { held[dir] = down && live() ? 1 : 0; syncMove(); },
+      setMoveKey: function (dir, down) {
+        if (down && focused && focusLookAround > 0) { exitFocus(); return; }
+        held[dir] = down && live() ? 1 : 0;
+        syncMove();
+      },
       setCrouching: ctl.setCrouching,
       getSettings: function () { return Object.assign({}, ctl.settings); },
       setSettings: function (partial) {

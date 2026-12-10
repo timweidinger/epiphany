@@ -5681,6 +5681,22 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   })();
   fpForSave = FP;
 
+  // Close looks at the car for story beats, in the car's own frame (nose toward -z) so they follow the car when it
+  // moves. The player can look around from each one; a movement key, C, E or Esc stands them back up.
+  const CAR_SPOTS = {
+    under_car: { eye: [1.2, 0.12, -0.2], look: [0, 0.1, -0.2], lookAround: 0.7 },
+    engine_bay: { eye: [0.75, 1.38, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 }
+  };
+  function enterCarSpot(name) {
+    const spot = CAR_SPOTS[name], sedan = interactables.find(function (t) { return t.id === "sedan"; });
+    if (!spot || !sedan || cameraMode !== "fp") return false;
+    sedan.mesh.updateMatrixWorld();
+    const eye = sedan.mesh.localToWorld(new THREE.Vector3().fromArray(spot.eye));
+    const look = sedan.mesh.localToWorld(new THREE.Vector3().fromArray(spot.look));
+    FP.enterFocus(eye, look, { lookAround: spot.lookAround });
+    return true;
+  }
+
   let dragging = false;
   let dragStartX = 0;
   let dragStartY = 0;
@@ -7828,6 +7844,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     startNew: function () { beginSession(null); },
     setCameraMode: setCameraMode,
     fp: FP,
+    enterCarSpot: enterCarSpot,
     // Places the player on the floor at (x, z); y is ignored (eye height comes from the controller).
     setFpView: function (x, y, z, yaw, pitch) {
       FP.setPose({ x: x, z: z, yaw: yaw, pitch: pitch });
