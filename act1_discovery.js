@@ -1,7 +1,7 @@
 /* Epiphany Act 1, "The Discovery": first-person 3D interactions for the story steps in act1_story.js.
  * Stage 1: the pay stub, the leak, the dye, the engine run and the UV trace.
  * Everything here is an object in the garage that moves; nothing is a panel or an overlay.
- * Design: ACT1_STORY.md. Enabled with ?discovery=1 until every stage is built.
+ * Design: ACT1_STORY.md. Enabled with the developer switch localStorage "epiphany_dev_discovery" = "1" until every stage is built.
  */
 (function () {
   "use strict";
@@ -10,7 +10,8 @@
   const SIM = window.EPIPHANY_SIM;
 
   function enabled() {
-    try { return /[?&]discovery=1/.test(location.search); } catch (_) { return false; }
+    // A developer switch like the others in the game: localStorage "epiphany_dev_discovery" = "1".
+    try { return localStorage.getItem("epiphany_dev_discovery") === "1"; } catch (_) { return false; }
   }
 
   // World positions, measured by raycasting the garage model.
@@ -35,11 +36,64 @@
     doorStand: { pos: [0.5, 1.5, 1.75], look: [0.5, 1.0, 3.08] }
   };
 
+  // P was measured on the old room and the old car. garage_world.js moves the bench group, and epi-garage's car
+  // replaced the old one, so each group of positions is re-anchored to the node it belongs to, once.
+  const OLD = { valve: [-1.645, 0.822, -1.24], reservoirTop: [-0.89, 0.795, -1.125], cock: [-1.2, 0.205, -1.655], drip: [-1.45, 0.19, -1.72] };
+  let anchors = null;
+  function anchorToGarage(THREE, scene) {
+    if (anchors) return anchors;
+    const GW = window.EPIPHANY_GARAGE_WORLD;
+    const moved = function (name) { return GW && GW.movePoint ? GW.movePoint(name, [0, 0, 0]) : [0, 0, 0]; };
+    const box = function (name) { const o = scene.getObjectByName(name); if (!o) return null; o.updateWorldMatrix(true, true); const b = new THREE.Box3().setFromObject(o); return b.isEmpty() ? null : b; };
+    const at = function (name) { const o = scene.getObjectByName(name); if (!o) return null; const v = new THREE.Vector3(); o.getWorldPosition(v); return [v.x, v.y, v.z]; };
+    const sub = function (a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; };
+    const shift = function (list, d) { list.forEach(function (p) { p[0] += d[0]; p[1] += d[1]; p[2] += d[2]; }); };
+    const set = function (p, v) { p[0] = v[0]; p[1] = v[1]; p[2] = v[2]; };
+    const valve = at("stock_valve") || OLD.valve;
+    const res = box("coolant_reservoir");
+    const resTop = res ? [(res.min.x + res.max.x) / 2, res.max.y, (res.min.z + res.max.z) / 2] : OLD.reservoirTop;
+    const cock = at("radiator_drain_cock") || OLD.cock;
+    const pan = box("drain_pan");
+    const drip = pan ? [(pan.min.x + pan.max.x) / 2, OLD.drip[1], (pan.min.z + pan.max.z) / 2] : OLD.drip;
+    const car = box("prop_car");
+    const hose = box("stock_valve_hose_radiator");
+    const a = {
+      bench: moved("workbench"), shelf: moved("metal_shelving"), valve: valve, cock: sub(cock, OLD.cock),
+      car: car ? { min: [car.min.x, car.min.y, car.min.z], max: [car.max.x, car.max.y, car.max.z] } : null
+    };
+    // The bench: everything on and around it moves with the bench group.
+    shift([P.stub, P.fob, P.thermoRest, P.dyeRest, P.flashRest, P.jugRest, P.lockerBox], a.bench);
+    // The towel roll sits well clear of the bench lamp (epi-shaders: closer, it reads white and blooms), in the free
+    // back corner at the bench's right end.
+    set(P.towelRoll, [a.bench[0] + 0.9, 0.9, -2.78]);
+    // The engine bay: the valve, the reservoir, the hose the thermometer clips to, and the views onto them. The
+    // valve sits on the driver's side, so the player leans in from the left aisle.
+    set(P.valve, valve);
+    shift([P.reservoir], sub(resTop, OLD.reservoirTop)); P.reservoirTop = resTop[1];
+    set(P.hoseClip, hose ? [(hose.min.x + hose.max.x) / 2, hose.max.y - 0.01, (hose.min.z + hose.max.z) / 2] : [valve[0] - 0.06, valve[1] - 0.03, valve[2] - 0.15]);
+    P.lean.pos = [valve[0] - 0.5, valve[1] + 0.45, valve[2] + 0.1]; P.lean.look = [valve[0] + 0.02, valve[1] + 0.02, valve[2] - 0.04];
+    // Under the car: the drip falls where epi-garage put the drain pan; the cardboard goes under it.
+    const dd = sub(drip, OLD.drip);
+    shift([P.drip, P.cardboard], dd);
+    if (a.car) a.car = { min: [car.min.x, car.min.y, car.min.z], max: [car.max.x, car.max.y, car.max.z] };
+    // Crouched in front of the nose, looking under the bumper: from the side the front wheel hides the drip.
+    P.crouch.pos = [drip[0] + 0.15, 0.24, (a.car ? a.car.min[2] : drip[2] - 0.75) - 0.42]; P.crouch.look = [drip[0], 0.03, drip[2]];
+    if (a.car) set(P.tailpipe, [a.car.min[0] + 0.45, 0.24, a.car.max[2] + 0.05]);
+    anchors = a;
+    return a;
+  }
+  // epi-garage's own valve, reservoir and drain pan stay hidden while the discovery's working copies are in use.
+  const CAR_HIDDEN = ["stock_valve", "coolant_reservoir", "coolant_reservoir_cap", "coolant_reservoir_level", "drain_pan"];
+
   function create(ctx) {
     const THREE = ctx.THREE;
     const scene = ctx.scene;
     const camera = ctx.camera;
     const V = function (a) { return new THREE.Vector3(a[0], a[1], a[2]); };
+    const anchor = anchorToGarage(THREE, scene);
+    const hiddenNodes = [];
+    scene.traverse(function (o) { if (CAR_HIDDEN.indexOf(o.name) !== -1 && o.visible) hiddenNodes.push(o); });
+    hiddenNodes.forEach(function (o) { o.visible = false; });
     const group = new THREE.Group();
     group.name = "act1_discovery";
     scene.add(group);
@@ -178,14 +232,17 @@
     const waiting = [];
     const voiceLog = [];
     function lineSeconds(text) { return 0.7 + text.split(/\s+/).length * 0.42; }
-    function playLine(id) {
+    // Returns what the engine returns (playThought: false when the thought could not start now).
+    function playLine(id, opts) {
       const line = STORY.LINES[id];
-      voiceLog.push(id);
       if (line.kind === "p") sched.lastPlayerAt = now;
       else sched.otherBusyUntil = now + lineSeconds(line.text);
       // Thoughts go through the engine's thought API (it also enforces the overlap rule); lines through playVoice.
-      if (line.kind === "p" && ctx.audio && ctx.audio.playThought) ctx.audio.playThought(id, line.text);
-      else if (ctx.audio && ctx.audio.playVoice) ctx.audio.playVoice(id, line.kind === "n" ? "Narrator" : "", line.text);
+      let r = false;
+      if (line.kind === "p" && ctx.audio && ctx.audio.playThought) r = ctx.audio.playThought(id, line.text, opts);
+      else if (ctx.audio && ctx.audio.playVoice) r = ctx.audio.playVoice(id, line.speaker || (line.kind === "n" ? "Narrator" : ""), line.text, opts);
+      if (r !== false) voiceLog.push(id);
+      return r;
     }
     function say(id, opts) {
       if (!STORY.LINES[id]) return;
@@ -1064,7 +1121,9 @@
     let doorLatched = false;
 
     // ----- Engine: start, idle shake, exhaust haze, stop -----
-    const carNode = ctx.root.getObjectByName("prop_car");
+    // epi-garage's car (garage_car.glb) is attached to the scene, beside garage.glb's root: take the prop_car with geometry.
+    let carNode = null;
+    scene.traverse(function (o) { if (!carNode && o.name === "prop_car" && !new THREE.Box3().setFromObject(o).isEmpty()) carNode = o; });
     const carHome = carNode ? carNode.position.clone() : new THREE.Vector3();
     const carRot = carNode ? carNode.rotation.clone() : new THREE.Euler();
     let engine = 0; // 0 off, 1 idling; in between while cranking or dying
@@ -1416,7 +1475,7 @@
     addItem({ id: "jug", label: "Coolant", mesh: jug, when: function () { return S.done.dye_in && !S.done.coolant_in && !pour && !(held && held.id === "jug"); }, action: function () { take("jug", jug, POUR_CARRY); } });
     addItem({ id: "reservoir", label: "Coolant reservoir", mesh: resHit, when: function () { return !pour && held && ((held.id === "dye" && !S.done.dye_in) || (held.id === "jug" && !S.done.coolant_in)); }, action: function () { startPour(held.id); } });
 
-    addItem({ id: "door", label: "Garage door", mesh: doorHit, when: function () { return S.done.coolant_in && !S.flags.engineOn; }, action: function () { enterStation(STATION_DOOR); } });
+    addItem({ id: "door", label: "Garage door", mesh: doorHit, when: function () { return S.done.coolant_in && !S.flags.engineOn; }, action: function () { doorLatched = false; enterStation(STATION_DOOR); } }); // a fresh press always moves the door, even if the last hold outlasted the close-up
     addItem({ id: "fob", label: "Keys", mesh: fobBody, when: function () { return S.done.coolant_in && !(held && held.id === "fob"); }, action: function () { take("fob", keyGroup, FOB_HOLD); } });
     const carHit = new THREE.Mesh(own(new THREE.BoxGeometry(1.9, 1.3, 4.4)), own(new THREE.MeshBasicMaterial({ visible: false })));
     carHit.position.set(-1.75, 0.75, 0.35); group.add(carHit);
@@ -1467,6 +1526,8 @@
 
     function begin() {
       let st = ctx.getState();
+      // The prologue (act1_prologue.js) has its own runtime; the game calls begin() again at its hand-off.
+      if (st.phase === "prologue") return;
       if (!st.act1) { const r = SIM.startDiscovery(st); if (!r.ok) return; st = r.state; ctx.setState(st); }
       S = st.act1;
       clockShown = st.clockMin;
@@ -1476,13 +1537,15 @@
       active = true;
       now = 0; lastProgressAt = 0;
       if (ctx.applyTimeOfDay) ctx.applyTimeOfDay(true);
-      after(0.9, function () { say("n_open"); });
+      const fromPrologue = st.prologue && st.prologue.phase === "done";
+      after(0.9, function () { say(fromPrologue ? "n_open_pro" : "n_open"); });
     }
 
     function dispose() {
       active = false;
       hud("setCinematic", false);
       const prints = ctx.root.getObjectByName("bench_blueprints"); if (prints) prints.visible = true;
+      hiddenNodes.forEach(function (o) { o.visible = true; });
       syncInteractables();
       Object.keys(loops).forEach(function (n) { setLoop(n, 0); });
       listeners.forEach(function (l) { l[0].removeEventListener(l[1], l[2]); });
@@ -1522,7 +1585,15 @@
       aim: function (x, y, z) { const fp = ctx.getFp(); const dx = x - fp.x, dy = y - (fp.eyeY || 1.66), dz = z - fp.z; ctx.setFp(fp.x, fp.z, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))); },
       thermo: function () { return thermoTemp; },
       clock: function () { return STORY.formatClock(clockShown); },
-      P: P, scanBay: scanBay,
+      // Where the UV cone points and how close the dye trail and the stain are to it (angle in radians).
+      uvProbe: function () {
+        const r = function (v) { return [v.x, v.y, v.z].map(function (x) { return Math.round(x * 1000) / 1000; }); };
+        const off = function (p) { const d = p.clone().sub(uvUniforms.uPos.value); return { d: Math.round(d.length() * 100) / 100, a: Math.round(Math.acos(Math.min(1, d.normalize().dot(uvUniforms.uDir.value))) * 100) / 100 }; };
+        const sg = new THREE.Vector3(); stainGlow.getWorldPosition(sg);
+        return { pos: r(uvUniforms.uPos.value), dir: r(uvUniforms.uDir.value), half: Math.round(Math.acos(uvUniforms.uCos.value) * 100) / 100, trail: trail.length,
+          trail0: trail.length ? off(trail[0].position.clone()) : null, trailLast: trail.length ? off(trail[trail.length - 1].position.clone()) : null, stain: off(sg), stainPos: r(sg) };
+      },
+      P: P, scanBay: scanBay, root: function () { return ctx.root; }, scene: function () { return scene; },
       find: function (re) {
         const rx = new RegExp(re, "i"); const out = [];
         ctx.root.traverse(function (o) {
@@ -1582,7 +1653,7 @@
       progress: function () { lastProgressAt = now; },
       S: function () { return S; }, held: function () { return held; }, station: function () { return station; },
       holding: function () { return holding; }, now: function () { return now; },
-      valve: valve, valveParts: valveParts, coolantMat: coolantMat, crackGlow: crackGlow, runGlow: runGlow,
+      valve: valve, valveParts: valveParts, cardboard: cardboard, coolantMat: coolantMat, crackGlow: crackGlow, runGlow: runGlow,
       setReservoirLevel: function (k) { levelK = k; applyLevel(); }, reservoirLevel: function () { return levelK; },
       // Height of the garage model's surface under (x, z), so props sit on what is really there.
       surfaceY: function (x, z, from) {
@@ -1590,6 +1661,7 @@
         const h = rcDebug.intersectObject(ctx.root, true)[0];
         return h ? h.point.y : 0;
       },
+      SIM: SIM, hud: hud, line: playLine, anchor: anchor,
       debug: debug
     };
     (window.EPIPHANY_ACT1.stages || []).forEach(function (fn) { fn(kit); });

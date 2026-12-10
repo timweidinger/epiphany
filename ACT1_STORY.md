@@ -523,7 +523,7 @@ Build order follows the stages in the table. Each stage is playable alone and en
 
 ## 11a. Stage 1 as built (beats 1 to 6)
 
-Stage 1 is built behind a flag: add `?discovery=1` to the game URL. Without the flag the game is unchanged. The flag stays until all five stages are built, because a half-finished discovery followed by the old assembly would make no sense to a player.
+Stage 1 is built behind a flag: set the developer switch `localStorage.epiphany_dev_discovery = "1"`. Without the flag the game is unchanged. The flag stays until all five stages are built, because a half-finished discovery followed by the old assembly would make no sense to a player.
 
 What differs from the design above, and why:
 
@@ -625,7 +625,7 @@ The assembly hints (beat 31, the existing 20-part build) and the controls hints 
 
 ## 14. Prologue: the layoff (Tim's request, approved 2026-12-10)
 
-Friday, October 17 (day 0), early 2010s, Halvorsen Stamping. It plays before the discovery behind `?prologue=1` (runtime `act1_prologue.js`, `window.EPIPHANY_PROLOGUE.enabled()`), and needs `?discovery=1` too. Spaces by epi-plant, car by epi-garage, state by epi-logic, voices by epi-narrator. The final pay stub in the severance envelope is the stub on the garage bench Saturday.
+Friday, October 17 (day 0), early 2010s, Halvorsen Stamping. It plays before the discovery when the developer switch is on (`localStorage.epiphany_dev_prologue = "1"`, read by the sim's `setPrologueEnabled`), and needs the discovery switch (`localStorage.epiphany_dev_discovery = "1"`) too. The runtime is `act1_prologue.js`. Spaces by epi-plant, car by epi-garage, state by epi-logic, voices by epi-narrator. The final pay stub in the severance envelope is the stub on the garage bench Saturday.
 
 | Phase | Time | Word | What the player does |
 |---|---|---|---|
@@ -661,3 +661,16 @@ Friday, October 17 (day 0), early 2010s, Halvorsen Stamping. It plays before the
 | `p_pro_gauge` | Roger | The needle climbs | No. Not today. |
 | `p_pro_kidding` | Roger | Steam at the red light | You've got to be kidding me. |
 | `n_open_pro` | David | Garage, replaces `n_open` after the prologue | He made it home with the needle in the red. By Saturday morning, the car was dripping on the floor. |
+
+**Runtime (agreed with epi-logic and epi-controls).** `act1_prologue.js` mounts each space through `mount(spaceId, { THREE, scene })`, which returns `{ collision, spawn, nodes, dispose }`: epi-logic's `prologue_standins.js` today, epi-plant's `plant_3d.js` later. The player walks with `FP.setSpace` and sits with `FP.sitIn`. The drive is the runtime's own rig. Triggers, in order:
+
+1. `lot`: seated (`plant_lot_player_seat`), `n_pro_open`, then `p_pro_early`. Any movement key or E gets out; E on the staff door (`plant_lot_entrance_door`) advances.
+2. `clock_in`: a cut to `plant_entrance`. Looking at the flyer from within 2.5 m plays the pair. The locker is an optional E with no state change. E on the time clock shows the punch (IN and the time) and advances.
+3. `press`: a cut to `plant_floor` and the `a_plant_floor` bed. Each E on the out-conveyor moves the front bracket into the tub; `p_pro_rhythm` after the 4th; after the 6th, a fade (the time cut to 9:15) and the advance.
+4. `follow`: the line winds down, the andon goes amber, the bed changes to `a_plant_stopped`, then `p_pro_stopped`. Dale walks over: `v_pro_dale_office`, then `p_pro_minute`, and he walks back to the office. Walking into the office door zone advances.
+5. `take_envelope`: the player sits in the chair across from Linda; the office lines chain on `epiphany:voice-ended` and `epiphany:thought-ended`. E on the envelope after `v_pro_linda_envelope` advances.
+6. `return_badge`: `v_pro_linda_badge`; E on the desk (`plant_floor_badge_drop`) sets the badge down and advances.
+7. `walk_out`: `v_pro_dale_sorry`, and the player stands. Leaving the desk plays `p_pro_dont_look`. The floor's entrance door zone leads to `plant_entrance`; E on the locker bags the thermos and photo (`p_pro_money`); near the time clock, `p_pro_badge`; the lot door zone leads to `plant_lot`, `p_pro_okay`. E on the car door seats the player, fades and advances. The state's space stays `plant_entrance` for the whole phase, so after the lot door the player is in `plant_lot` while the state says `plant_entrance`.
+8. `drive`: about 24 s of game time. The gauge climbs from 8 s, `p_pro_gauge` at 12 s, the stop at the red light at 18 s with steam from the hood, `p_pro_kidding` at 20 s, the fade, and the hand-off to Saturday 8:10 AM: the voice queue clears, the player is back on the garage map, and `n_open_pro` replaces `n_open`.
+
+A save resumes at the start of its phase, in that phase's space. A line still queued when its phase advances is dropped, except the flyer pair. Scripted runs drive it through `window.__EPIPHANY__.prologue` (`view`, `interact(anchor)`, `enterZone(name, dx, dz)`, `lookAt(name)`, `standUp`).

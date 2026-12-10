@@ -30,7 +30,9 @@ Inputs (environment variables):
   SAMPLES      Cycles samples per bake, default 256
   LOCAL_UV=1   when garage_shell.glb has no second UV set yet, smart-project one across the lightmapped meshes
                (local testing only: the runtime reads the second UV set from garage_shell.glb itself)
-Outputs: assets/garage_shell_lightmap_<state>.webp and assets/garage_shell_lightmap.json.
+  TARGET=props bake garage.glb's static props (on garage.py's UVMap_GI) instead of the shell
+Outputs: assets/garage_shell_lightmap_<state>.webp and assets/garage_shell_lightmap.json
+         (TARGET=props: assets/garage_props_lightmap_<state>.webp and assets/garage_props_lightmap.json).
 
 Usage:
   node tools/blender/shell_lightmap_layout.mjs /tmp/layout.json
@@ -64,6 +66,12 @@ LIGHTMAPPED = [
 SEE_THROUGH = ("glass", "lens", "coolant")
 
 STAIN_DECAL = "garage_floor_stains"
+# TARGET=props bakes garage.glb's static props instead, on the second UV set garage.py packs for them (its old
+# Cycles GI atlas), in the same scene and from the same canonical lights, so props and room agree
+TARGET = os.environ.get("TARGET", "shell")
+PROPS = ["workbench", "prop_dyno_rig", "prop_dyno_gauge", "bench_vise", "bench_calipers", "assembly_mat", "bench_tools",
+         "red_tool_chest", "metal_shelving_bay", "metal_shelving", "pegboard_panel", "pegboard_tools", "prop_ship_box"]
+OUT_STEM = "garage_props_lightmap" if TARGET == "props" else "garage_shell_lightmap"
 GLTF_TO_BLENDER = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 
 
@@ -105,6 +113,11 @@ def build_scene(layout):
     for o in shell:
         if o.name.split(".")[0] == STAIN_DECAL:
             o.hide_render = True  # a decal 1 mm over the floor would shade the floor texels it shares
+    if TARGET == "props":
+        props = [o for o in bpy.data.objects if o.type == "MESH" and o.name in PROPS and len(o.data.uv_layers) >= 2]
+        # garage.py's AO passes leave some live props render-disabled in the source scene; they ship visible
+        for o in props: o.hide_render = False
+        return props
     targets = [o for o in shell if o.type == "MESH" and o.name.split(".")[0] in LIGHTMAPPED]
     return targets
 
@@ -481,7 +494,7 @@ def main():
     sc.cycles.caustics_refractive = False
     sc.cycles.sample_clamp_indirect = 1.0
     # The stain decal reads the floor's texels through its own copy of the floor's second UV set
-    manifest = {"uvSet": 1, "encoding": "sRGB of irradiance / intensity", "meshes": names + [STAIN_DECAL], "states": {}}
+    manifest = {"uvSet": 1, "encoding": "sRGB of irradiance / intensity", "meshes": names + ([] if TARGET == "props" else [STAIN_DECAL]), "states": {}}
     for st in STATES:
         if fixtures:
             entries, settings, K = fixture_state(fixtures, st)
@@ -494,27 +507,28 @@ def main():
             set_world(state["environmentIntensity"])
             lamps = add_lights(state)
             set_emission(state, True)
-        print(f"[shell_lm] {st}: full bake ({len(lamps)} lights, {SAMPLES} spp, {LM_RES}px)")
-        full = run_bake(targets, img, True, True)
-        # Punctual lights' direct light alone: no world, no emission, direct pass only
-        sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.0
-        set_emission(state, False)
+        # Lightmap = everything raster does not draw = indirect light from every source + direct light from the
+        # world, emission and the lightmap-only (upward) lights. Baked as two passes and added; subtracting a
+        # raster-direct bake from a full bake gives the same number but carries both bakes' noise into the small
+        # difference, which read as grain on directly lit surfaces like the bench top
+        print(f"[shell_lm] {st}: indirect bake ({len(lamps)} lights, {SAMPLES} spp, {LM_RES}px)")
+        indirect = run_bake(targets, img, False, True)
         for o in lamps:
-            if o.get("lightmap_only"):
+            if not o.get("lightmap_only"):
                 o.hide_render = True
-        print(f"[shell_lm] {st}: punctual direct bake")
-        punctual = run_bake(targets, img, True, False)
-        covered = (full.sum(-1) > 0.0).astype(np.float32)
-        irr = denoise(np.maximum(full - punctual, 0.0) * math.pi, covered)
+        print(f"[shell_lm] {st}: direct bake of non-raster sources")
+        direct_rest = run_bake(targets, img, True, False)
+        covered = ((indirect + direct_rest).sum(-1) > 0.0).astype(np.float32)
+        irr = denoise((indirect + direct_rest) * math.pi, covered)
         scale = float(max(np.percentile(irr, 99.7), 1e-4))
-        path = os.path.join(ASSETS, f"garage_shell_lightmap_{st}.webp")
+        path = os.path.join(ASSETS, f"{OUT_STEM}_{st}.webp")
         save_webp(irr, scale, path)
-        manifest["states"][st] = {"file": f"assets/garage_shell_lightmap_{st}.webp", "intensity": round(scale, 5),
+        manifest["states"][st] = {"file": f"assets/{OUT_STEM}_{st}.webp", "intensity": round(scale, 5),
                                   "meanIrradiance": round(float(irr.mean()), 5)}
         print(f"[shell_lm] {st}: wrote {path} ({os.path.getsize(path) / 1024:.0f} KB, scale {scale:.4f}, mean {irr.mean():.4f})")
         for o in lamps:
             bpy.data.objects.remove(o, do_unlink=True)
-    with open(os.path.join(ASSETS, "garage_shell_lightmap.json"), "w") as f:
+    with open(os.path.join(ASSETS, f"{OUT_STEM}.json"), "w") as f:
         json.dump(manifest, f, indent=1)
 
 
