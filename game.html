@@ -5804,8 +5804,12 @@ window.EPI_BOOT = (function () {
     if (v && v.active) prologueSpaces.onPhase(v.phase);
     // Out of the title, the prologue and the plant, the garage is next: its loading screen shows while the models parse.
     else if (!garageGlbsStarted && state.phase !== "title" && !plantActive) {
-      BOOT.begin({ heading: "Opening the garage", models: "Garage models and lighting", noun: "the garage", ready: "Garage ready" });
+      // The drive fetched the garage's files ahead, so usually only a plain dark cover shows while they parse and
+      // warm up. Without a session the gate held the last drive frame on screen (under the garage HUD) instead.
+      const fetched = prologueSpaces.filesFor("garage").every(function (url) { return PERF.sharedAssetCache.isCached(url); });
+      BOOT.begin({ heading: "Opening the garage", models: "Garage models and lighting", noun: "the garage", ready: "Garage ready", quiet: fetched });
       loadGarageGlbs();
+      startGarageSession();
     }
   }
   function leaveGarageGate() { garageGate.leave(); }
