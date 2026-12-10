@@ -35,11 +35,64 @@
     doorStand: { pos: [0.5, 1.5, 1.75], look: [0.5, 1.0, 3.08] }
   };
 
+  // P was measured on the old room and the old car. garage_world.js moves the bench group, and epi-garage's car
+  // replaced the old one, so each group of positions is re-anchored to the node it belongs to, once.
+  const OLD = { valve: [-1.645, 0.822, -1.24], reservoirTop: [-0.89, 0.795, -1.125], cock: [-1.2, 0.205, -1.655], drip: [-1.45, 0.19, -1.72] };
+  let anchors = null;
+  function anchorToGarage(THREE, scene) {
+    if (anchors) return anchors;
+    const GW = window.EPIPHANY_GARAGE_WORLD;
+    const moved = function (name) { return GW && GW.movePoint ? GW.movePoint(name, [0, 0, 0]) : [0, 0, 0]; };
+    const box = function (name) { const o = scene.getObjectByName(name); if (!o) return null; o.updateWorldMatrix(true, true); const b = new THREE.Box3().setFromObject(o); return b.isEmpty() ? null : b; };
+    const at = function (name) { const o = scene.getObjectByName(name); if (!o) return null; const v = new THREE.Vector3(); o.getWorldPosition(v); return [v.x, v.y, v.z]; };
+    const sub = function (a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; };
+    const shift = function (list, d) { list.forEach(function (p) { p[0] += d[0]; p[1] += d[1]; p[2] += d[2]; }); };
+    const set = function (p, v) { p[0] = v[0]; p[1] = v[1]; p[2] = v[2]; };
+    const valve = at("stock_valve") || OLD.valve;
+    const res = box("coolant_reservoir");
+    const resTop = res ? [(res.min.x + res.max.x) / 2, res.max.y, (res.min.z + res.max.z) / 2] : OLD.reservoirTop;
+    const cock = at("radiator_drain_cock") || OLD.cock;
+    const pan = box("drain_pan");
+    const drip = pan ? [(pan.min.x + pan.max.x) / 2, OLD.drip[1], (pan.min.z + pan.max.z) / 2] : OLD.drip;
+    const car = box("prop_car");
+    const hose = box("stock_valve_hose_radiator");
+    const a = {
+      bench: moved("workbench"), shelf: moved("metal_shelving"), valve: valve, cock: sub(cock, OLD.cock),
+      car: car ? { min: [car.min.x, car.min.y, car.min.z], max: [car.max.x, car.max.y, car.max.z] } : null
+    };
+    // The bench: everything on and around it moves with the bench group.
+    shift([P.stub, P.fob, P.thermoRest, P.dyeRest, P.flashRest, P.jugRest, P.lockerBox], a.bench);
+    // The towel roll sits well clear of the bench lamp (epi-shaders: closer, it reads white and blooms), in the free
+    // back corner at the bench's right end.
+    set(P.towelRoll, [a.bench[0] + 0.9, 0.9, -2.78]);
+    // The engine bay: the valve, the reservoir, the hose the thermometer clips to, and the views onto them. The
+    // valve sits on the driver's side, so the player leans in from the left aisle.
+    set(P.valve, valve);
+    shift([P.reservoir], sub(resTop, OLD.reservoirTop)); P.reservoirTop = resTop[1];
+    set(P.hoseClip, hose ? [(hose.min.x + hose.max.x) / 2, hose.max.y - 0.01, (hose.min.z + hose.max.z) / 2] : [valve[0] - 0.06, valve[1] - 0.03, valve[2] - 0.15]);
+    P.lean.pos = [valve[0] - 0.5, valve[1] + 0.45, valve[2] + 0.1]; P.lean.look = [valve[0] + 0.02, valve[1] + 0.02, valve[2] - 0.04];
+    // Under the car: the drip falls where epi-garage put the drain pan; the cardboard goes under it.
+    const dd = sub(drip, OLD.drip);
+    shift([P.drip, P.cardboard], dd);
+    if (a.car) a.car = { min: [car.min.x, car.min.y, car.min.z], max: [car.max.x, car.max.y, car.max.z] };
+    // Crouched in front of the nose, looking under the bumper: from the side the front wheel hides the drip.
+    P.crouch.pos = [drip[0] + 0.15, 0.24, (a.car ? a.car.min[2] : drip[2] - 0.75) - 0.42]; P.crouch.look = [drip[0], 0.03, drip[2]];
+    if (a.car) set(P.tailpipe, [a.car.min[0] + 0.45, 0.24, a.car.max[2] + 0.05]);
+    anchors = a;
+    return a;
+  }
+  // epi-garage's own valve, reservoir and drain pan stay hidden while the discovery's working copies are in use.
+  const CAR_HIDDEN = ["stock_valve", "coolant_reservoir", "coolant_reservoir_cap", "coolant_reservoir_level", "drain_pan"];
+
   function create(ctx) {
     const THREE = ctx.THREE;
     const scene = ctx.scene;
     const camera = ctx.camera;
     const V = function (a) { return new THREE.Vector3(a[0], a[1], a[2]); };
+    const anchor = anchorToGarage(THREE, scene);
+    const hiddenNodes = [];
+    scene.traverse(function (o) { if (CAR_HIDDEN.indexOf(o.name) !== -1 && o.visible) hiddenNodes.push(o); });
+    hiddenNodes.forEach(function (o) { o.visible = false; });
     const group = new THREE.Group();
     group.name = "act1_discovery";
     scene.add(group);
@@ -1504,6 +1557,7 @@
       active = false;
       hud("setCinematic", false);
       const prints = ctx.root.getObjectByName("bench_blueprints"); if (prints) prints.visible = true;
+      hiddenNodes.forEach(function (o) { o.visible = true; });
       syncInteractables();
       Object.keys(loops).forEach(function (n) { setLoop(n, 0); });
       listeners.forEach(function (l) { l[0].removeEventListener(l[1], l[2]); });
@@ -1543,7 +1597,7 @@
       aim: function (x, y, z) { const fp = ctx.getFp(); const dx = x - fp.x, dy = y - (fp.eyeY || 1.66), dz = z - fp.z; ctx.setFp(fp.x, fp.z, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))); },
       thermo: function () { return thermoTemp; },
       clock: function () { return STORY.formatClock(clockShown); },
-      P: P, scanBay: scanBay,
+      P: P, scanBay: scanBay, root: function () { return ctx.root; }, scene: function () { return scene; },
       find: function (re) {
         const rx = new RegExp(re, "i"); const out = [];
         ctx.root.traverse(function (o) {
@@ -1615,7 +1669,7 @@
       addPrologue: function (part) { prologueParts.push(part); },
       endPrologue: endPrologue,
       isPrologue: function () { return prologue; },
-      SIM: SIM, hud: hud, line: playLine,
+      SIM: SIM, hud: hud, line: playLine, anchor: anchor,
       debug: debug
     };
     (window.EPIPHANY_ACT1.stages || []).forEach(function (fn) { fn(kit); });

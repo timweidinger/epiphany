@@ -5404,6 +5404,14 @@ window.EPI_BOOT = (function () {
   function trackGarageModelBytes(url) { return garageGate.trackBytes(url); }
   function garageGateTick(nowMs) { return garageGate.tick(nowMs); }
   function whenGarageReady(fn) { garageGate.whenReady(fn); }
+  // Runs fn once garage_car.glb has loaded (or failed, or is not part of this build).
+  let garageCarFailed = false;
+  const garageCarWaiters = [];
+  function whenGarageCar(fn) {
+    const expected = !!window.EPIPHANY_GARAGE_WORLD && ((ASSET_MANIFEST && ASSET_MANIFEST.glbs) || []).indexOf("assets/garage_car.glb") !== -1;
+    if (!expected || glbGarageCarLoaded || garageCarFailed) fn(); else garageCarWaiters.push(fn);
+  }
+  function flushGarageCarWaiters() { garageCarWaiters.splice(0).forEach(function (fn) { fn(); }); }
   function startGarageSession() { garageGate.startSession(); }
   function leaveGarageGate() { garageGate.leave(); }
   function garageInputBlocked() { return garageGate.inputBlocked(); }
@@ -5657,13 +5665,16 @@ window.EPI_BOOT = (function () {
         if (doorObj) interactables.push({ id: "house_door", label: "Go inside and sleep", mesh: doorObj, action: function () { triggerSleep(); } });
         // Before the static merge below, so the replaced garage.glb nodes are still findable by name
         if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
+        // The discovery hides the drain pan (it brings its own), so the pan stays out of the static merge.
+        if (act1Enabled && root.getObjectByName("drain_pan")) root.getObjectByName("drain_pan").userData.dynamic = true;
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
         // The aim ray's trees build on idle time behind the loading screen, which waits for them
         expectGarageAsset("occluders");
         Promise.resolve(FP.prepareOccluders(root)).then(function () { garageAssetDone("occluders"); }, function () { garageAssetDone("occluders"); });
         applyTimeOfDayLighting(state.timeOfDay !== "night");
         syncPartVisuals();
-        if (act1Enabled) {
+        // The discovery anchors to epi-garage's car nodes, so it is built once the car model is in too.
+        if (act1Enabled) whenGarageCar(function () {
           act1rt = window.EPIPHANY_ACT1.create({
             THREE: THREE, scene: scene, camera: camera, renderer: renderer, root: root, interactables: interactables,
             audio: AudioMgr,
@@ -5681,7 +5692,7 @@ window.EPI_BOOT = (function () {
             if (["workbench", "dyno", "ship", "phone", "house_door"].indexOf(t.id) !== -1) t.enabled = function () { return !act1rt.isActive(); };
           });
           if (act1WantsBegin) act1rt.begin();
-        }
+        });
       }, trackGarageModelBytes("assets/garage.glb"), function (err) {
         console.error("[garage] garage.glb failed to load", err);
         garageAssetsFailed.add("assets/garage.glb");
@@ -5704,11 +5715,13 @@ window.EPI_BOOT = (function () {
         } else {
           glbGarageCarLoaded = true;
           glbGarageCarRoot = gltf.scene;
+          flushGarageCarWaiters();
           scheduleCarReflections();
         }
         garageAssetDone(part);
       }, trackGarageModelBytes(file), function (err) {
         console.error("[garage] " + file + " failed to load", err);
+        if (part === "car") { garageCarFailed = true; flushGarageCarWaiters(); }
         garageAssetDone(part);
       });
     });

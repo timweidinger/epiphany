@@ -25,11 +25,31 @@
     rag: [-0.83, 0.903, -2.22] // folded on the clear patch between the vise and the dyno rig, in the vise view
   };
 
+  // Q was measured on the old room and car; re-anchor it once to the bench group, the shelving and epi-garage's car.
+  let anchored = false;
+  function anchorQ(a) {
+    if (anchored || !a) return;
+    anchored = true;
+    const shift = function (list, d) { list.forEach(function (p) { p[0] += d[0]; p[1] += d[1]; p[2] += d[2]; }); };
+    shift([Q.manualBench, Q.stool, Q.sit.pos, Q.sit.look, Q.vise, Q.viseView.pos, Q.viseView.look, Q.saw, Q.rag], a.bench);
+    shift([Q.manualShelf], a.shelf);
+    // The drain: the pan goes under epi-garage's radiator drain cock, and the crouch view follows the cock.
+    shift([Q.cock, Q.panUnder, Q.panStart, Q.drain.pos, Q.drain.look], a.cock);
+    // The valve's removal view leans in from the left aisle; the tools and bolts lie on the left fender beside it.
+    const v = a.valve;
+    Q.bay.pos = [v[0] - 0.45, v[1] + 0.4, v[2] + 0.2]; Q.bay.look = [v[0] + 0.02, v[1] + 0.01, v[2] - 0.02];
+    Q.manifold = [v[0] + 0.35, v[1] + 0.12, v[2] + 0.2];
+    const fx = a.car ? a.car.min[0] + 0.17 : v[0] - 0.45;
+    Q.driver = [fx, 0, v[2] + 0.17]; Q.ratchet = [fx, 0, v[2] + 0.32];
+    Q.boltRest = [[fx - 0.01, 0, v[2] + 0.02], [fx + 0.01, 0, v[2] - 0.03]];
+  }
+
   window.EPIPHANY_ACT1.addStage(function (K) {
     const THREE = K.THREE;
     const V = K.V, mesh = K.mesh, mat = K.mat, tween = K.tween, after = K.after, ease = K.ease;
     const S = K.S;
     const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion();
+    anchorQ(K.anchor);
     [Q.driver, Q.ratchet].concat(Q.boltRest).forEach(function (p) { p[1] = K.surfaceY(p[0], p[2], 1.4); });
     const UP = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1);
 
@@ -853,6 +873,7 @@
 
     // ---------- Debug for proof scripts ----------
     Object.assign(K.debug, {
+      Q: Q,
       // Lookdev only: puts an opened-valve part straight into its held inspection pose, whatever the story state.
       inspect: function (id) {
         [seal, core, spool, spring, cutBottom, boreHole, cutTop, bore].concat(burrs).forEach(function (m) { m.visible = true; });
