@@ -23,3 +23,94 @@ test("coolant is a transmissive liquid the path tracer can render, and its glass
   glass.onBeforeCompile(shader);
   assert.match(shader.fragmentShader, /gl_FragColor\.a=/);
 });
+
+test("UV dye materials share one flashlight state and default to an irregular dried-stain patch", () => {
+  class Vector3 { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); } copy(v) { Object.assign(this, { x: v.x, y: v.y, z: v.z }); return this; } }
+  class DataTexture { constructor(data) { this.image = { data }; } dispose() { this.disposed = true; } }
+  class ShaderMaterial { constructor(p) { Object.assign(this, p); this.userData = {}; } }
+  const T = { Vector3, DataTexture, ShaderMaterial, RGBAFormat: 0, UnsignedByteType: 0, LinearMipmapLinearFilter: 0, LinearFilter: 0, AdditiveBlending: 2, DoubleSide: 2 };
+  const uv = A.createUvDye(T);
+  const a = uv.material(), b = uv.material({ gain: 1.6 });
+  uv.setLight({ on: 1, dark: 1, position: new Vector3(1, 2, 3), direction: new Vector3(0, -1, 0) });
+  assert.equal(a.uniforms.uOn.value, 1);
+  assert.equal(b.uniforms.uPos.value.y, 2, "every dye material sees the same flashlight");
+  assert.equal(b.uniforms.uGain.value, 1.6);
+  const alpha = a.uniforms.uMap.value.image.data.filter((_, i) => i % 4 === 3);
+  assert.ok(alpha.some((v) => v > 200) && alpha.some((v) => v === 0), "the patch has a bright rim and a clean outside");
+  uv.dispose();
+  assert.equal(a.uniforms.uMap.value.disposed, true);
+});
+
+test("wet stain is glossy only where liquid still stands on top, and matte where it soaked in", () => {
+  const m = A.createWetStainMaterial(THREE, { map: { name: "stain" } });
+  assert.equal(m.name, "act1_stain");
+  assert.ok(m.roughness > 0.7, "soaked cardboard stays matte");
+  const shader = { fragmentShader: "#include <roughnessmap_fragment>\n#include <lights_physical_fragment>" };
+  m.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /act1Pool = smoothstep\(0\.6, 0\.9, diffuseColor\.a\)/);
+  assert.ok(shader.fragmentShader.indexOf("material.clearcoat *= act1Pool") > shader.fragmentShader.indexOf("#include <lights_physical_fragment>"), "the clear coat is gated after three sets it");
+});
+
+test("stage 2 solids are named for the story, return their textures for disposal, and stay physically plausible", () => {
+  class DataTexture { constructor() { this.repeat = { set() {} }; } }
+  class Vector2 { constructor(x, y) { Object.assign(this, { x, y }); } }
+  const T = { ...THREE, DataTexture, Vector2, RGBAFormat: 0, UnsignedByteType: 0, RepeatWrapping: 0, LinearMipmapLinearFilter: 0, LinearFilter: 0, SRGBColorSpace: "srgb" };
+  const molded = A.createNylonMaterial(T), cut = A.createNylonMaterial(T, { cut: true });
+  assert.equal(molded.material.name, "act1_nylon");
+  assert.equal(cut.material.name, "act1_nylon_cut");
+  assert.ok(cut.material.roughness > molded.material.roughness, "a sawn face scatters more than the molded skin");
+  const brass = A.createCrustedBrassMaterial(T), rust = A.createRustMaterial(T);
+  assert.equal(brass.material.name, "act1_brass_crusted");
+  assert.ok(brass.material.metalnessMap, "crust is non-metal over metal brass");
+  assert.ok(rust.material.roughness >= 0.9);
+  for (const r of [molded, cut, brass, rust]) assert.ok(r.textures.length > 0 && r.textures.every(Boolean));
+});
+
+test("tape handwriting is drawn as marker strokes for every character the story writes", () => {
+  const strokes = [];
+  const ctx = new Proxy({ measureText: () => ({ width: 10 }) }, {
+    get: (t, k) => (k in t ? t[k] : k === "stroke" ? () => strokes.push(1) : () => {}),
+    set: (t, k, v) => { t[k] = v; return true; }
+  });
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  class CanvasTexture { constructor(c) { this.image = c; } }
+  const T = { ...THREE, CanvasTexture, SRGBColorSpace: "srgb" };
+  for (const text of ["82 C  8.0 mm", "ThermoLock-82"]) {
+    strokes.length = 0;
+    const r = A.createTapeMaterial(T, { text });
+    assert.equal(r.material.name, "act1_tape");
+    const visible = [...text].filter((c) => c !== " ").length;
+    assert.ok(strokes.length >= visible, `${text}: every visible character drew at least one stroke`);
+  }
+  delete globalThis.document;
+});
+
+test("simmering water is clear water whose ripples scale with heat", () => {
+  const w = A.createSimmerWater(THREE);
+  assert.equal(w.material.name, "act1_water");
+  assert.equal(w.material.ior, 1.333);
+  const shader = { uniforms: {}, vertexShader: "#include <common>\n#include <begin_vertex>", fragmentShader: "#include <common>\n#include <normal_fragment_maps>" };
+  w.material.onBeforeCompile(shader);
+  w.update(3.5, 0.6);
+  assert.equal(shader.uniforms.uTime.value, 3.5);
+  assert.equal(shader.uniforms.uHeat.value, 0.6);
+  assert.match(shader.fragmentShader, /normal = normalize\(normal - uHeat \*/);
+});
+
+test("the bore is scored only on its stated side, and the rag is matte cotton", () => {
+  const made = [];
+  class DataTexture { constructor(px, n) { this.px = px; this.n = n; this.repeat = { set() {} }; made.push(this); } }
+  class Vector2 { constructor(x, y) { Object.assign(this, { x, y }); } }
+  const T = { ...THREE, DataTexture, Vector2, RGBAFormat: 0, UnsignedByteType: 0, RepeatWrapping: 0, ClampToEdgeWrapping: 1, LinearMipmapLinearFilter: 0, LinearFilter: 0, SRGBColorSpace: "srgb", BackSide: 1 };
+  const bore = A.createScoredBoreMaterial(T);
+  assert.equal(bore.material.name, "act1_nylon_bore");
+  assert.equal(bore.material.side, 1, "we look into the bore");
+  const map = bore.material.map, n = map.n, row = Math.floor(n / 2);
+  const lum = (x) => map.px[(row * n + x) * 4];
+  let inside = 0, outside = 0;
+  for (let x = 0; x < n; x++) { const u = x / n; if (u > 0.14 && u < 0.36) inside = Math.max(inside, lum(x)); else if (u < 0.1 || u > 0.4) outside = Math.max(outside, lum(x)); }
+  assert.ok(inside > outside + 40, "scores are brighter than the untouched nylon");
+  const rag = A.createShopRagMaterial(T);
+  assert.equal(rag.material.name, "act1_rag");
+  assert.ok(rag.material.roughness >= 0.9 && rag.material.metalness === 0);
+});

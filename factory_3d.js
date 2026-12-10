@@ -5244,19 +5244,19 @@
       const focusHtml = stats.topBottleneck
         ? '<button type="button" class="fHmFocusBtn" id="fHmFocusTop">Inspect #' + stats.topBottleneck.id + '</button>'
         : "";
+      const chip = function (cls, label, n, tip) {
+        return '<span class="fHmChip ' + cls + '" tabindex="0" data-tip-title="' + label + '" data-tip-body="' + tip + '"><i class="fHmDot ' + cls + '"></i>' + n + '</span>';
+      };
       banner.innerHTML = [
         '<div class="fHmRow">',
-        '  <div class="fHmLegend">',
-        '    <span class="fHmChip starved"><i class="fHmDot starved"></i>Starved ' + stats.starvedCount + '</span>',
-        '    <span class="fHmChip optimal"><i class="fHmDot optimal"></i>Optimal ' + stats.optimalCount + '</span>',
-        '    <span class="fHmChip bottleneck"><i class="fHmDot bottleneck"></i>Bottleneck ' + stats.bottleneckCount + '</span>',
-        '    <span class="fHmChip worn"><i class="fHmDot worn"></i>Worn ' + stats.wornCount + '</span>',
-        '    <span class="fHmStat">Avg Util ' + Math.round(stats.avgUtilization) + '% | Health ' + Math.round(stats.avgHealth) + '%</span>',
-        '  </div>',
-        '  <div class="fHmDiag ' + diagCls + '">',
-        '    <span>' + diagText + '</span>',
-        '    ' + focusHtml,
-        '  </div>',
+        chip("starved", "Starved", stats.starvedCount, "Machines waiting for parts."),
+        chip("optimal", "Optimal", stats.optimalCount, "Machines running inside their target range."),
+        chip("bottleneck", "Bottleneck", stats.bottleneckCount, "Machines holding the line back."),
+        chip("worn", "Worn", stats.wornCount, "Machines that need maintenance."),
+        '</div>',
+        '<div class="fHmDiag ' + diagCls + '" tabindex="0" data-tip-title="Line diagnosis" data-tip-body="' + root.EPI_HUD.esc(diagText) + '" data-tip-rows="Average utilization=' + Math.round(stats.avgUtilization) + '%|Average health=' + Math.round(stats.avgHealth) + '%">',
+        '  <span class="fHmDiagText">' + diagText + '</span>',
+        '  ' + focusHtml,
         '</div>'
       ].join("");
 
@@ -8237,49 +8237,16 @@
       styleEl = document.createElement("style");
       styleEl.id = "epiphanyFactoryStyles";
       styleEl.textContent = [
-        "#factoryHud { position: fixed; inset: 0; z-index: 22; pointer-events: none; font-family: var(--font-ui); }",
+        "#factoryHud { z-index: 22; }",
         "#factoryHud button, #factoryHud .fInteractive { pointer-events: auto; }",
-        "#fTopHudStack { position: fixed; top: 10px; left: 12px; right: 12px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }",
-        ".fTopBar { display: flex; justify-content: space-between; align-items: center; gap: 5px; flex-wrap: nowrap; }",
-        ".fSubBar { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; pointer-events: none; }",
-        ".fCluster { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; pointer-events: auto; }",
-        ".fSwitch { display: inline-flex; padding: 2px; border-radius: 10px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(8px); }",
-        ".fSwitch button { border: 0; background: transparent; color: var(--ink-soft); padding: 5px 8px; border-radius: 7px; font: 600 11px/1 var(--font-ui); white-space: nowrap; transition: background 0.15s ease, color 0.15s ease; }",
-        ".fSwitch button.active { background: linear-gradient(180deg, #e9a944 0%, #bd7e1f 100%); color: #120d06; font-weight: 700; }",
-        ".fGenBar { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border-radius: 10px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(8px); pointer-events: auto; max-width: 100%; }",
-        ".fGenLbl { font: 700 9px/1 var(--font-mono); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.08em; padding: 0 3px; }",
-        ".fGenBtn { border: 1px solid rgba(186, 204, 224, 0.16); background: rgba(18, 25, 34, 0.85); color: var(--ink-soft); padding: 4px 8px; border-radius: 7px; font: 700 10px/1 var(--font-mono); white-space: nowrap; transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease; }",
-        ".fGenBtn:hover { border-color: rgba(230, 162, 60, 0.55); color: var(--ink); }",
-        ".fGenBtn.active.g1 { background: rgba(56, 201, 138, 0.22); border-color: rgba(56, 201, 138, 0.72); color: #6ef5b8; }",
-        ".fGenBtn.active.g2 { background: rgba(244, 190, 76, 0.24); border-color: rgba(244, 190, 76, 0.78); color: #ffe08a; }",
-        ".fGenBtn.active.g3 { background: rgba(56, 216, 255, 0.22); border-color: rgba(56, 216, 255, 0.78); color: #78f2ff; }",
-        ".fGenTag { font: 700 11px/1 var(--font-mono); color: #6ef5b8; padding: 0 4px; white-space: nowrap; }",
-        ".fGenTag.g2 { color: #ffe08a; }",
-        ".fGenTag.g3 { color: #78f2ff; }",
-        ".fKpi { display: inline-flex; align-items: center; gap: 4px; padding: 5px 7px; border-radius: 9px; background: rgba(12, 17, 24, 0.90); border: 1px solid rgba(186, 204, 224, 0.16); backdrop-filter: blur(8px); white-space: nowrap; }",
-        ".fKpi .l { font: 600 9px/1 var(--font-mono); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.05em; }",
-        ".fKpi .v { font: 700 11.5px/1 var(--font-mono); color: var(--ink); font-variant-numeric: tabular-nums; }",
-        ".fKpi.amber .v { color: var(--amber-hi); }",
-        ".fKpi.emerald .v { color: var(--emerald); }",
-        ".fKpi.cyan .v { color: var(--cyan); }",
         ".fBtn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px; border-radius: 9px; border: 1px solid rgba(186, 204, 224, 0.20); background: rgba(14, 20, 28, 0.90); color: var(--ink); font: 600 11px/1 var(--font-ui); white-space: nowrap; backdrop-filter: blur(8px); transition: border-color 0.14s ease, background 0.14s ease; }",
         ".fBtn:hover { border-color: rgba(230, 162, 60, 0.55); background: rgba(24, 33, 45, 0.95); }",
         ".fBtn.active { border-color: rgba(247, 199, 116, 0.72); background: rgba(230, 162, 60, 0.22); color: var(--amber-hi); }",
-        ".fBtn.surge { border-color: rgba(87, 188, 232, 0.55); background: rgba(24, 52, 74, 0.88); color: #bfeaff; }",
-        ".fBtn.surge:hover { background: rgba(34, 72, 102, 0.94); }",
-        ".fBtn.oem { border-color: rgba(230, 162, 60, 0.62); background: rgba(48, 34, 15, 0.90); color: #f7c774; font-weight: 700; }",
-        ".fBtn.oem:hover { border-color: rgba(247, 199, 116, 0.88); background: rgba(66, 46, 18, 0.95); }",
-        ".fBtn.oem.active { background: linear-gradient(180deg, #e9a944 0%, #bd7e1f 100%); color: #140f07; }",
-        ".fBtn.heatmap { border-color: rgba(56, 216, 255, 0.45); background: rgba(14, 30, 42, 0.90); color: #a8ecff; }",
-        ".fBtn.heatmap.active { border-color: rgba(56, 216, 255, 0.90); background: linear-gradient(180deg, rgba(28, 128, 168, 0.92), rgba(16, 82, 114, 0.94)); color: #e8fcff; box-shadow: 0 0 12px rgba(56, 216, 255, 0.35); }",
         ".fBtn.pmsweep { border-color: rgba(245, 166, 35, 0.72); background: rgba(54, 28, 14, 0.92); color: #ffd48a; font-weight: 700; }",
         ".fBtn.pmsweep:hover { border-color: rgba(255, 118, 92, 0.90); background: rgba(74, 34, 18, 0.96); }",
         ".fBtn.pmsweep.critical { border-color: rgba(255, 86, 76, 0.85); background: rgba(68, 18, 18, 0.94); color: #ffb3ae; }",
-        ".fBtn.ptPill { border-color: rgba(114, 212, 168, 0.42); color: #b7fae0; }",
-        ".fBtn.ptPill.active { background: rgba(56, 201, 138, 0.22); border-color: rgba(56, 201, 138, 0.78); color: #e6fff4; box-shadow: 0 0 12px rgba(56, 201, 138, 0.28); }",
-        ".fPmDot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff5a52; box-shadow: 0 0 8px rgba(255, 90, 82, 0.9); }",
-        "#fBottleneckBanner { pointer-events: auto; padding: 6px 10px; border-radius: 10px; background: rgba(10, 15, 22, 0.92); border: 1px solid rgba(87, 188, 232, 0.36); backdrop-filter: blur(10px); max-width: 100%; box-shadow: 0 8px 24px rgba(0,0,0,0.42); }",
-        ".fHmRow { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }",
+        "#fBottleneckBanner { pointer-events: auto; width: 100%; padding: 6px 8px; border-radius: 9px; background: rgba(10, 15, 22, 0.9); border: 1px solid rgba(87, 188, 232, 0.36); display: flex; flex-direction: column; gap: 6px; }",
+        ".fHmRow { display: flex; align-items: center; gap: 6px; min-width: 0; }",
         ".fHmLegend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }",
         ".fHmChip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 999px; font: 700 10px/1 var(--font-mono); background: rgba(18, 26, 36, 0.9); border: 1px solid rgba(186, 204, 224, 0.16); color: var(--ink-soft); }",
         ".fHmChip.starved { border-color: rgba(59, 158, 255, 0.45); color: #88c8ff; }",
@@ -8291,8 +8258,7 @@
         ".fHmDot.optimal { background: #24e08a; }",
         ".fHmDot.bottleneck { background: #f5a623; }",
         ".fHmDot.worn { background: #ff3d36; }",
-        ".fHmStat { font: 600 10px/1 var(--font-mono); color: var(--ink-dim); padding-left: 2px; }",
-        ".fHmDiag { display: inline-flex; align-items: center; gap: 8px; padding: 4px 9px; border-radius: 8px; font: 700 11px/1.2 var(--font-mono); }",
+        ".fHmDiag { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border-radius: 7px; font: 600 11px/1.2 var(--font-ui); }",
         ".fHmDiag.bottleneck { background: rgba(62, 40, 12, 0.82); border: 1px solid rgba(245, 166, 35, 0.58); color: #ffd484; }",
         ".fHmDiag.worn { background: rgba(66, 18, 18, 0.86); border: 1px solid rgba(255, 76, 68, 0.64); color: #ffaba6; }",
         ".fHmDiag.optimal { background: rgba(14, 42, 30, 0.82); border: 1px solid rgba(56, 201, 138, 0.48); color: #7ef5be; }",
@@ -8315,16 +8281,11 @@
         ".fHmBarFill.ok { background: #24e08a; }",
         ".fHmBarFill.warn { background: #f5a623; }",
         ".fHmBarFill.crit { background: #ff3d36; }",
-        ".fBpStampsBar { position: fixed; left: 50%; bottom: 82px; transform: translateX(-50%); max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 11px; background: rgba(10, 15, 22, 0.94); border: 1px solid rgba(87, 188, 232, 0.34); backdrop-filter: blur(10px); overflow-x: auto; pointer-events: auto; box-shadow: 0 10px 28px rgba(0,0,0,0.48); scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
-        ".fBpStampsBar::-webkit-scrollbar { width: 7px; height: 7px; }",
-        ".fBpStampsBar::-webkit-scrollbar-track { background: rgba(11, 16, 23, 0.92); border-radius: 99px; }",
-        ".fBpStampsBar::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(230, 162, 60, 0.70), rgba(168, 112, 34, 0.70)); border-radius: 99px; }",
-        ".fBpStampLbl { font: 700 9.5px/1 var(--font-mono); color: #78d8ff; letter-spacing: 0.08em; text-transform: uppercase; padding: 0 4px; white-space: nowrap; }",
+        ".fBpStampsBar { max-width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; padding: 5px; border-radius: 11px; background: rgba(10, 15, 22, 0.94); border: 1px solid rgba(87, 188, 232, 0.34); pointer-events: auto; }",
         ".fStampBtn { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 8px; border: 1px solid rgba(87, 188, 232, 0.28); background: rgba(16, 26, 38, 0.88); color: var(--ink); font: 600 11px/1.1 var(--font-ui); white-space: nowrap; cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease; }",
         ".fStampBtn:hover { border-color: rgba(230, 162, 60, 0.65); background: rgba(26, 38, 52, 0.94); }",
         ".fStampBtn.active { border-color: rgba(56, 201, 138, 0.88); background: rgba(20, 62, 48, 0.82); color: #a6ffd6; }",
         ".fStampBtn .sk { font: 700 9.5px/1 var(--font-mono); color: #f7c774; }",
-        ".fStampBtn .sc { font: 700 10px/1 var(--font-mono); color: #78d8ff; }",
         ".fStampTip { position: fixed; z-index: 26; pointer-events: none; padding: 7px 10px; border-radius: 9px; background: rgba(10, 15, 22, 0.94); border: 1px solid rgba(56, 201, 138, 0.72); box-shadow: 0 10px 24px rgba(0,0,0,0.55); min-width: 210px; }",
         ".fStampTip.blocked { border-color: rgba(224, 90, 79, 0.82); }",
         ".fStampTipTitle { font: 700 11.5px/1.2 var(--font-ui); color: var(--ink); margin-bottom: 3px; }",
@@ -8344,24 +8305,16 @@
         ".fBadge.optimal { background: rgba(56, 201, 138, 0.18); border: 1px solid rgba(56, 201, 138, 0.45); color: #5ef2b0; }",
         ".fBadge.bottleneck { background: rgba(245, 166, 35, 0.22); border: 1px solid rgba(245, 166, 35, 0.55); color: #ffd07a; }",
         ".fBadge.worn { background: rgba(255, 61, 54, 0.24); border: 1px solid rgba(255, 61, 54, 0.65); color: #ff9c96; }",
-        ".fOrgBadge { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 9px; border: 1px solid rgba(230, 162, 60, 0.56); background: rgba(34, 26, 14, 0.90); color: #f7c774; font: 700 10px/1 var(--font-mono); white-space: nowrap; backdrop-filter: blur(8px); cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease; }",
-        ".fOrgBadge:hover { border-color: rgba(247, 199, 116, 0.88); background: rgba(54, 40, 18, 0.94); }",
-        ".fOrgBadge.full { border-color: rgba(56, 201, 138, 0.55); background: rgba(14, 38, 29, 0.90); color: #7ef5be; }",
-        ".fOrgDot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #e6a23c; box-shadow: 0 0 7px rgba(230, 162, 60, 0.85); }",
-        ".fOemDot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff6b60; box-shadow: 0 0 8px rgba(255, 107, 96, 0.85); }",
-        ".fPaletteWrap { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: 12px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(10px); overflow-x: auto; pointer-events: auto; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
+        ".fPaletteWrap { max-width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 5px; border-radius: 12px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); pointer-events: auto; }",
         ".fPaletteWrap::-webkit-scrollbar, #fInspector::-webkit-scrollbar { width: 7px; height: 7px; }",
         ".fPaletteWrap::-webkit-scrollbar-track, #fInspector::-webkit-scrollbar-track { background: rgba(11, 16, 23, 0.92); border-radius: 99px; }",
         ".fPaletteWrap::-webkit-scrollbar-thumb, #fInspector::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(230, 162, 60, 0.70), rgba(168, 112, 34, 0.70)); border-radius: 99px; }",
-        ".fTileBtn { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 78px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(186, 204, 224, 0.14); background: rgba(18, 25, 34, 0.86); color: var(--ink); text-align: left; transition: border-color 0.12s ease, background 0.12s ease; }",
+        ".fTileBtn { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 8px; border: 1px solid rgba(186, 204, 224, 0.14); background: rgba(18, 25, 34, 0.86); color: var(--ink); cursor: pointer; transition: border-color 0.12s ease, background 0.12s ease; }",
         ".fTileBtn:hover { border-color: rgba(230, 162, 60, 0.48); background: rgba(26, 36, 48, 0.94); }",
         ".fTileBtn.active { border-color: rgba(247, 199, 116, 0.82); background: rgba(230, 162, 60, 0.20); }",
         ".fTileBtn.danger.active { border-color: rgba(224, 90, 79, 0.85); background: rgba(224, 90, 79, 0.22); }",
-        ".fTileBtn .tk { font: 700 9px/1 var(--font-mono); color: var(--amber); letter-spacing: 0.06em; }",
-        ".fTileBtn .tn { font: 600 11px/1.1 var(--font-ui); color: var(--ink); white-space: nowrap; }",
-        ".fTileBtn .tc { font: 600 10px/1 var(--font-mono); color: var(--ink-dim); }",
-        "#fInspector { position: fixed; top: 96px; right: 12px; width: min(352px, calc(100vw - 24px)); max-height: calc(100vh - 182px); overflow-y: auto; padding: 14px; border-radius: 12px; background: rgba(12, 17, 24, 0.94); border: 1px solid rgba(186, 204, 224, 0.22); backdrop-filter: blur(12px); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); pointer-events: auto; scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
-        "#fInspector.withHeatmap { top: 134px; max-height: calc(100vh - 216px); }",
+        ".fTileBtn .tk { position: absolute; left: 4px; top: 3px; font: 700 8.5px/1 var(--font-mono); color: var(--amber); }",
+        "#fInspector { padding: 14px; border-radius: 12px; background: rgba(12, 17, 24, 0.94); border: 1px solid rgba(186, 204, 224, 0.22); backdrop-filter: blur(12px); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
         ".fInspHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }",
         ".fInspHead h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }",
         ".fInspSub { font: 500 11px/1.3 var(--font-mono); color: var(--ink-dim); margin-top: 2px; }",
@@ -8382,34 +8335,15 @@
         ".fTierRow .tm { font: 500 10px/1.2 var(--font-mono); color: var(--ink-soft); margin-top: 2px; }",
         ".fTierRow .tr { font: 700 10px/1 var(--font-mono); color: var(--amber-hi); white-space: nowrap; }",
         ".fInspActions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }",
-        ".fHint { position: fixed; left: 12px; bottom: 80px; padding: 5px 10px; border-radius: 8px; background: rgba(11, 16, 23, 0.80); border: 1px solid rgba(186, 204, 224, 0.14); font: 500 11px/1.2 var(--font-mono); color: var(--ink-soft); }",
-        ".fHint.bpMode { bottom: 132px; }",
         ".fCross { position: fixed; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 1.5px solid rgba(247, 199, 116, 0.85); box-shadow: 0 0 8px rgba(0,0,0,0.7); pointer-events: none; }",
-        "@media (max-width: 1380px) {",
-        "  #fTopHudStack { top: 8px; left: 8px; right: 8px; gap: 5px; }",
-        "  .fTopBar { gap: 4px; }",
-        "  .fSubBar { gap: 4px; }",
-        "  .fCluster { gap: 3px; }",
-        "  .fSwitch button { padding: 4px 6px; font-size: 10px; }",
-        "  .fKpi { padding: 4px 5.5px; gap: 3px; } .fKpi .l { font-size: 8px; } .fKpi .v { font-size: 10.5px; }",
-        "  .fBtn { padding: 4px 6px; font-size: 10px; }",
-        "  .fGenBar { padding: 2px 5px; gap: 3px; } .fGenBtn { padding: 3px 6px; font-size: 9.5px; } .fGenTag { font-size: 9.5px; }",
-        "  .fOrgBadge { padding: 4px 6px; font-size: 9.5px; }",
-        "}",
-        "@media (max-width: 1120px), (max-height: 460px) {",
-        "  #fTopHudStack { top: 6px; left: 6px; right: 6px; gap: 4px; }",
-        "  .fTopBar { gap: 4px; flex-wrap: wrap; }",
-        "  .fSubBar { gap: 4px; }",
-        "  .fCluster { flex-wrap: wrap; }",
-        "  .fKpi { padding: 4px 6px; } .fKpi .v { font-size: 11px; }",
-        "  .fBtn { padding: 5px 7px; font-size: 11px; }",
-        "  .fGenBar { padding: 2px 5px; gap: 4px; } .fGenBtn { padding: 3px 6px; font-size: 10px; } .fGenTag { font-size: 10px; }",
-        "  .fPaletteWrap { bottom: 6px; padding: 4px 6px; } .fTileBtn { min-width: 68px; padding: 4px 6px; }",
-        "  .fBpStampsBar { bottom: 68px; padding: 4px 6px; gap: 4px; } .fStampBtn { padding: 4px 7px; font-size: 10px; }",
-        "  #fBottleneckBanner { padding: 4px 7px; } .fHmDiag { font-size: 10px; padding: 3px 6px; }",
-        "  .fHint { display: none; }",
-        "  #fInspector { top: 82px; right: 6px; width: min(300px, calc(100vw - 12px)); max-height: calc(100vh - 140px); padding: 10px; }",
-        "}"
+        ".fTileBtn[data-ic]::before { width: 20px; height: 20px; margin-top: 4px; }",
+        ".fTileBtn.danger { color: #ff9b94; }",
+        ".fHmChip[data-tip-title], .fHmDiag[data-tip-title] { pointer-events: auto; cursor: default; }",
+        ".fHmDiagText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+        ".epiBtn.critical { color: #ff8e85; border-color: rgba(255, 86, 76, 0.7); }",
+        "body:has(#fBottleneckBanner:not(.hidden)) { --epi-left-h: 114px; }",
+        "@media (max-width: 699px) { #factoryHud:has(#fInspector:not(.hidden)) .fCross { display: none; } }",
+        "@media (max-width: 899px), (max-height: 460px) { .fTileBtn { width: 44px; height: 44px; } }"
       ].join("\n");
       document.head.appendChild(styleEl);
     }
@@ -8418,62 +8352,69 @@
       injectFactoryStyles();
       hudRoot = document.createElement("div");
       hudRoot.id = "factoryHud";
+      const K = root.EPI_HUD;
+      hudRoot.className = "epiWideBottom";
       hudRoot.innerHTML = [
-        '<div id="fTopHudStack">',
-        '  <div class="fTopBar">',
-        '    <div class="fCluster">',
-        '      <div class="fSwitch">',
-        '        <button type="button" id="fGoGarage">Act 1 Garage</button>',
-        '        <button type="button" id="fStayFactory" class="active">Act 3+ Factory Floor</button>',
-        '      </div>',
-        '      <div class="fKpi amber"><span class="l">Stage</span><span class="v" id="fKpiStage">2: Shop</span></div>',
-        '      <div class="fKpi emerald"><span class="l">Cash</span><span class="v" id="fKpiCash">$2,400</span></div>',
-        '      <div class="fKpi emerald"><span class="l">Units/Hr</span><span class="v" id="fKpiUph">0</span></div>',
-        '      <div class="fKpi"><span class="l">OEE</span><span class="v" id="fKpiOee">0%</span></div>',
-        '      <div class="fKpi cyan"><span class="l">Live Parts</span><span class="v" id="fKpiParts">0</span></div>',
-        '    </div>',
-        '    <div class="fCluster">',
-        '      <button type="button" class="fBtn oem" id="fBtnOemPnl">OEM &amp; P&amp;L [O]</button>',
-        '      <button type="button" class="fBtn heatmap" id="fBtnHeatmap">Heatmap [H]</button>',
-        '      <button type="button" class="fBtn" id="fToggleBlueprint">Blueprint [B]</button>',
-        '      <button type="button" class="fBtn ptPill" id="fBtnPathTrace" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>',
-        '      <button type="button" class="fBtn" id="fBtnSave" style="border-color:rgba(230,162,60,0.48);color:#f7c774;" title="Save, Resume &amp; Career Milestones [F5]">Save [F5]</button>',
-        '    </div>',
+        '<div class="epiR-top epiFade" id="fTopHudStack">',
+        '  <div class="epiStatus">',
+        '    <div class="epiChip emerald" data-ic="cash" tabindex="0" data-tip-title="Cash on hand"><span class="v" id="fKpiCash">$2,400</span></div>',
+        '    <div class="epiChip emerald" data-ic="bolt" tabindex="0" data-tip-title="Units per hour" data-tip-body="Finished valves leaving the line each hour."><span class="v" id="fKpiUph">0</span></div>',
+        '    <div class="epiChip epiOpt" data-ic="pie" tabindex="0" data-tip-title="OEE" data-tip-body="Overall equipment effectiveness across the line."><span class="v" id="fKpiOee">0%</span></div>',
+        '    <div class="epiChip amber" id="fStatsChip" data-ic="factory" tabindex="0"><span class="v" id="fKpiStage">Stage 2</span>',
+        '      <span hidden id="fKpiParts">0</span><span hidden id="fKpiAgvs">2</span><span hidden id="fKpiStaff">6</span><span hidden id="fKpiMktShare">2.0%</span><span hidden id="fKpiFps">60</span></div>',
+        '    <button type="button" class="epiChip amber" id="fBtnOrgHud" data-ic="crew" data-tip-title="Team and hiring" data-tip-keys="Click=Open the org chart">0/6</button>',
         '  </div>',
-        '  <div class="fSubBar">',
-        '    <div class="fCluster">',
-        '      <div class="fGenBar" id="fProductGenBar">',
-        '        <span class="fGenLbl">R&D SKU</span>',
-        '        <button type="button" class="fGenBtn g1 active" id="fGenBtn1" data-gen="1">GEN 1</button>',
-        '        <button type="button" class="fGenBtn g2" id="fGenBtn2" data-gen="2">GEN 2</button>',
-        '        <button type="button" class="fGenBtn g3" id="fGenBtn3" data-gen="3">GEN 3</button>',
-        '        <span class="fGenTag g1" id="fGenReadout">GEN 1: ThermoLock-82 ($118)</span>',
-        '      </div>',
-        '      <div class="fKpi amber fInteractive"><span class="l">AGVs</span><span class="v" id="fKpiAgvs">2</span></div>',
-        '      <div class="fKpi emerald fInteractive"><span class="l">Staff</span><span class="v" id="fKpiStaff">6</span></div>',
-        '      <button type="button" class="fOrgBadge fInteractive" id="fBtnOrgHud"><span class="fOrgDot"></span>Team 0/6 | 6 Open | 1-SHIFT</button>',
-        '    </div>',
-        '    <div class="fCluster">',
-        '      <div class="fKpi amber"><span class="l">Mkt Share</span><span class="v" id="fKpiMktShare">2.0%</span></div>',
-        '      <div class="fKpi"><span class="l">FPS</span><span class="v" id="fKpiFps">60</span></div>',
-        '      <button type="button" class="fBtn pmsweep hidden" id="fBtnPmSweep">Plant PM Sweep</button>',
-        '      <button type="button" class="fBtn surge" id="fPresetMega">Mega-Line</button>',
-        '      <button type="button" class="fBtn" id="fPresetStarter">Starter</button>',
-        '      <button type="button" class="fBtn" id="fBtnMute">' + (isMutedOpt() ? "SFX Off" : "SFX On") + '</button>',
-        '    </div>',
+        '  <div class="epiNav">',
+        '    <button type="button" class="epiBtn primary" id="fBtnOemPnl" data-ic="ledger" data-tip-title="OEM contracts and P&amp;L" data-tip-body="Customers, supply, profit and loss, hiring and plants." data-tip-keys="O=Open or close">OEM and P&amp;L</button>',
+        '    <button type="button" class="epiBtn" id="fBtnHeatmap" data-ic="thermo" data-tip-title="Flow heatmap" data-tip-body="Color machines by starved, optimal, bottleneck and worn." data-tip-keys="H=Toggle">Heatmap [H]</button>',
+        '    <button type="button" class="epiBtn" id="fToggleBlueprint" data-ic="grid" data-tip-title="Blueprint view" data-tip-body="Top-down CAD view for placing machines." data-tip-keys="B=Toggle">Blueprint [B]</button>',
+        '    <button type="button" class="epiBtn hidden" id="fBtnPmSweep" data-ic="shield" data-tip-title="Plant PM sweep" data-tip-live data-tip-body="Service every machine that is due for maintenance.">Plant PM sweep</button>',
+        '    <span class="epiSep"></span>',
+        '    <button type="button" class="epiBtn" id="fPresetMega" data-ic="layers" data-tip-title="Load the mega-line" data-tip-body="Replace the floor with the Stage 5 preset line.">Load the mega-line</button>',
+        '    <button type="button" class="epiBtn" id="fPresetStarter" data-ic="layer" data-tip-title="Load the starter line" data-tip-body="Replace the floor with the Stage 2 starter line.">Load the starter line</button>',
+        '    <span class="epiSep"></span>',
+        '    <button type="button" class="epiBtn" id="fBtnSave" data-ic="save" data-tip-title="Save and milestones" data-tip-keys="F5=Open or close">Save and milestones</button>',
+        '    <button type="button" class="epiBtn ptPill" id="fBtnPathTrace" data-ic="ray" data-tip-title="Path tracing" data-tip-live data-tip-body="Progressive GPU path tracing for photo-real stills." data-tip-keys="P=Toggle">[P] Path Trace</button>',
+        '    <button type="button" class="epiBtn" id="fBtnMute" data-ic="sound" data-tip-title="Sound" data-tip-live>' + (isMutedOpt() ? "SFX Off" : "SFX On") + '</button>',
+        '    <button type="button" class="epiBtn" id="fBtnHelp" data-ic="keys" data-tip-title="Controls">Controls</button>',
+        '    <span class="epiSep"></span>',
+        '    <button type="button" class="epiBtn primary" id="fGoGarage" data-ic="back" data-tip-title="Back to the garage">Back to the garage</button>',
+        '  </div>',
+        '</div>',
+        '<div class="epiR-left epiFade">',
+        '  <div class="epiSeg" id="fProductGenBar">',
+        '    <button type="button" class="fGenBtn g1 active" id="fGenBtn1" data-gen="1">G1</button>',
+        '    <button type="button" class="fGenBtn g2" id="fGenBtn2" data-gen="2">G2</button>',
+        '    <button type="button" class="fGenBtn g3" id="fGenBtn3" data-gen="3">G3</button>',
+        '    <span hidden id="fGenReadout">GEN 1: ThermoLock-82 ($118)</span>',
         '  </div>',
         '  <div id="fBottleneckBanner" class="hidden"></div>',
         '</div>',
         '<div id="fHeatmapOverlay" class="hidden"></div>',
         '<div id="fStampCursorTip" class="fStampTip hidden"></div>',
         '<div class="fCross" id="fCrosshair"></div>',
-        '<div class="fHint" id="fHintBar">WASD Walk | Drag Look | Click Machine or E to Inspect/Upgrade | H Heatmap | B Blueprint | O OEM &amp; P&amp;L</div>',
-        '<div id="fInspector" class="hidden"></div>',
-        '<div class="fBpStampsBar hidden" id="fBpStampsBar"></div>',
-        '<div class="fPaletteWrap" id="fPalette"></div>'
+        '<div class="epiR-dock"><div id="fInspector" class="hidden"></div></div>',
+        '<div class="epiR-bottom">',
+        '  <div class="fBpStampsBar hidden" id="fBpStampsBar"></div>',
+        '  <div class="fPaletteWrap" id="fPalette"></div>',
+        '</div>'
       ].join("");
 
       document.body.appendChild(hudRoot);
+      K.initRoot(hudRoot);
+      K.hintOnce("factory", hudRoot.querySelector(".epiR-left"), [["W A S D", "Walk"], ["E", "Inspect"], ["B", "Blueprint"], ["O", "OEM"]]);
+      K.tip.provide(document.getElementById("fStatsChip"), function () {
+        const t = function (id) { const el = document.getElementById(id); return el ? el.textContent : ""; };
+        return {
+          title: t("fKpiStage") + ": " + (document.getElementById("fKpiStage").dataset.name || ""),
+          rows: [["Units per hour", t("fKpiUph")], ["OEE", t("fKpiOee")], ["Market share", t("fKpiMktShare")], ["Live parts", t("fKpiParts")], ["AGVs", t("fKpiAgvs")], ["Staff", t("fKpiStaff")], ["Frames per second", t("fKpiFps")]]
+        };
+      });
+      K.tip.provide(document.getElementById("fProductGenBar"), function () {
+        return { title: "Product generation", badge: document.getElementById("fGenReadout").textContent, body: ["Pick the valve generation the line builds."] };
+      });
+      document.getElementById("fBtnHelp").addEventListener("click", function () { K.tip.show(this); });
+      syncHelpKeys();
       renderBuildPalette();
       renderBlueprintStampsBar();
       updateProductGenHud();
@@ -8567,7 +8508,6 @@
       const tag = document.getElementById("fGenReadout");
       if (tag) {
         tag.textContent = spec.tag;
-        tag.className = "fGenTag g" + spec.gen;
       }
     }
 
@@ -8575,29 +8515,28 @@
       const pal = document.getElementById("fPalette");
       if (!pal) return;
       const items = [
-        { id: "inspect", key: "0", name: "Inspect", cost: "Select" }
+        { id: "inspect", key: "0", name: "Inspect", cost: "", desc: "Click a machine to inspect, upgrade or service it." }
       ];
       for (let i = 0; i < FSIM.MACHINE_ORDER.length; i++) {
         const type = FSIM.MACHINE_ORDER[i];
         const def = FSIM.MACHINE_CATALOG[type];
-        items.push({ id: type, key: def.hotkey, name: def.short, cost: "$" + def.cost.toLocaleString() });
+        items.push({ id: type, key: def.hotkey, name: def.short, cost: "$" + def.cost.toLocaleString(), desc: def.desc });
       }
-      items.push({ id: "demolish", key: "X", name: "Demolish", cost: "+75% Ref", danger: true });
+      items.push({ id: "demolish", key: "X", name: "Demolish", cost: "75% refund", desc: "Remove a machine and get 75% of its cost back.", danger: true });
 
+      const TOOL_ICONS = { inspect: "cursor", conveyor: "conveyor", billet_feeder: "hopper", cnc_mill: "mill", swiss_lathe: "lathe", wash_anodize: "drop", assembly_cell: "nut", leak_tester: "gauge", buffer_bin: "crates", palletizer: "pallet", demolish: "trash" };
       let html = "";
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
         const cls = "fTileBtn" + (selectedTool === it.id ? " active" : "") + (it.danger ? " danger" : "");
-        html += '<button type="button" class="' + cls + '" data-tool="' + it.id + '">' +
-          '<span class="tk">[' + it.key + ']</span>' +
-          '<span class="tn">' + it.name + '</span>' +
-          '<span class="tc">' + it.cost + '</span>' +
+        html += '<button type="button" class="' + cls + '" data-tool="' + it.id + '" data-ic="' + (TOOL_ICONS[it.id] || "nut") + '" aria-label="' + it.name + '"' +
+          ' data-tip-title="' + it.name + '" data-tip-badge="' + it.cost + '" data-tip-body="' + root.EPI_HUD.esc(it.desc) + '" data-tip-keys="' + it.key + '=Select">' +
+          '<span class="tk">' + it.key + '</span>' +
           "</button>";
       }
-      html += '<button type="button" class="fTileBtn" id="fBtnRotate">' +
-        '<span class="tk">[R] DIR</span>' +
-        '<span class="tn">Facing ' + FSIM.DIR_NAMES[buildDir] + '</span>' +
-        '<span class="tc">Rotate 90</span>' +
+      html += '<button type="button" class="fTileBtn" id="fBtnRotate" data-ic="rotate" aria-label="Rotate"' +
+        ' data-tip-title="Rotate" data-tip-badge="Facing ' + FSIM.DIR_NAMES[buildDir] + '" data-tip-body="Turn the next machine 90 degrees." data-tip-keys="R=Rotate">' +
+        '<span class="tk">R</span>' +
         "</button>";
       pal.innerHTML = html;
 
@@ -8627,19 +8566,18 @@
       bar.classList.toggle("hidden", viewMode !== "blueprint");
       const simS = getSimState();
       const activeStampId = getSelectedStampId();
-      let html = '<span class="fBpStampLbl">CAD Stamps</span>';
+      let html = "";
       for (let i = 0; i < FSIM.BLUEPRINT_STAMPS.length; i++) {
         const st = FSIM.BLUEPRINT_STAMPS[i];
         const ci = FSIM.getBlueprintStampCost(st.id, simS);
         const disc = ci.discountPct > 0 ? (" -" + ci.discountPct + "%") : "";
         const active = activeStampId === st.id ? " active" : "";
-        html += '<button type="button" class="fStampBtn' + active + '" data-stamp="' + st.id + '" title="' + st.desc + '">' +
-          '<span class="sk">[' + st.hotkey + ']</span>' +
-          '<span>' + st.name + ' (' + st.dims + ')</span>' +
-          '<span class="sc">$' + ci.effectiveCost.toLocaleString() + disc + '</span>' +
+        html += '<button type="button" class="fStampBtn' + active + '" data-stamp="' + st.id + '" data-tip-title="' + st.name + '" data-tip-badge="$' + ci.effectiveCost.toLocaleString() + disc + '"' +
+          ' data-tip-icon="layers" data-tip-body="' + root.EPI_HUD.esc(st.desc) + '" data-tip-rows="Footprint=' + st.dims + ' tiles" data-tip-keys="' + st.hotkey + '=Select the stamp">' +
+          '<span class="sk">' + st.hotkey + '</span>' +
+          '<span>' + st.short + '</span>' +
           '</button>';
       }
-      html += '<button type="button" class="fBtn heatmap' + (heatmapEnabled ? " active" : "") + '" id="fBpHeatmapBtn">Heatmap [H]</button>';
       bar.innerHTML = html;
 
       bar.querySelectorAll("[data-stamp]").forEach(function (btn) {
@@ -8653,12 +8591,6 @@
           renderBlueprintStampsBar();
         });
       });
-      const bpHmBtn = document.getElementById("fBpHeatmapBtn");
-      if (bpHmBtn) {
-        bpHmBtn.addEventListener("click", function () {
-          setHeatmapEnabled(!heatmapEnabled, false);
-        });
-      }
     }
 
     function setHeatmapEnabled(next, silent) {
@@ -8667,10 +8599,6 @@
       heatmapEnabled = val;
       const topBtn = document.getElementById("fBtnHeatmap");
       if (topBtn) topBtn.classList.toggle("active", heatmapEnabled);
-      const bpBtn = document.getElementById("fBpHeatmapBtn");
-      if (bpBtn) bpBtn.classList.toggle("active", heatmapEnabled);
-      const insp = document.getElementById("fInspector");
-      if (insp) insp.classList.toggle("withHeatmap", heatmapEnabled);
       const stats = factoryState ? FSIM.getFactoryHeatmapStats(factoryState) : null;
       updateHeatmapBanner(stats);
       updateHeatmapVisuals(factoryState ? factoryState.simTime : 0);
@@ -8727,7 +8655,8 @@
       const simS = getSimState();
       const oemS = OEM ? OEM.ensureOemState(simS) : null;
       const hasShock = !!(oemS && oemS.activeShock);
-      btn.innerHTML = hasShock ? 'OEM &amp; P&amp;L [O] <span class="fOemDot"></span>' : "OEM &amp; P&amp;L [O]";
+      btn.classList.toggle("alert", hasShock && !open);
+      btn.setAttribute("data-tip-badge", hasShock ? "Supply shock" : "");
     }
 
     function closeOemModal(silent) {
@@ -8776,7 +8705,6 @@
         closeOemModal(true);
       }
       box.classList.remove("hidden");
-      box.classList.toggle("withHeatmap", heatmapEnabled);
       const def = FSIM.MACHINE_CATALOG[m.type];
       const spec = FSIM.getMachineSpec(m.type, m.tier);
       const fs = m.type === "conveyor" ? m.status : (m.flowState || "optimal");
@@ -8914,7 +8842,10 @@
     function updateHudTelemetry(tel) {
       const s = getSimState();
       const stageEl = document.getElementById("fKpiStage");
-      if (stageEl) stageEl.textContent = tel.stage + ": " + (tel.stage === 5 ? "Megafactory" : tel.stage === 4 ? "Tier-1" : tel.stage === 3 ? "Pilot Plant" : "Machine Shop");
+      if (stageEl) {
+        stageEl.textContent = "Stage " + tel.stage;
+        stageEl.dataset.name = tel.stage === 5 ? "Megafactory" : tel.stage === 4 ? "Tier-1" : tel.stage === 3 ? "Pilot Plant" : "Machine Shop";
+      }
       const cashEl = document.getElementById("fKpiCash");
       if (cashEl && s) cashEl.textContent = "$" + Math.round(s.cash).toLocaleString();
       const uphEl = document.getElementById("fKpiUph");
@@ -8935,10 +8866,11 @@
         const orgS = ORG && s ? ORG.ensureOrgState(s) : null;
         const mods = ORG && orgS ? ORG.getOrgModifiers(orgS) : null;
         if (mods) {
-          orgBtn.classList.toggle("full", mods.vacantCount === 0);
-          orgBtn.innerHTML = mods.vacantCount > 0
-            ? ('<span class="fOrgDot"></span>Team ' + mods.filledCount + "/" + mods.totalRoles + " | " + mods.vacantCount + " Open | " + mods.shiftCode)
-            : ("Team " + mods.filledCount + "/" + mods.totalRoles + " | " + mods.shiftCode);
+          const teamTxt = mods.filledCount + "/" + mods.totalRoles;
+          if (orgBtn.textContent !== teamTxt) orgBtn.textContent = teamTxt;
+          orgBtn.classList.toggle("emerald", mods.vacantCount === 0);
+          orgBtn.classList.toggle("amber", mods.vacantCount > 0);
+          orgBtn.setAttribute("data-tip-rows", "Roles filled=" + teamTxt + "|Open roles=" + mods.vacantCount + "|Shift=" + mods.shiftCode);
         }
       }
       const OEM = root.EPIPHANY_OEM_SUPPLY;
@@ -8962,9 +8894,9 @@
         pmBtn.classList.toggle("hidden", !showPm);
         pmBtn.classList.toggle("critical", hmStats.wornCount > 0);
         if (showPm) {
-          pmBtn.innerHTML =
-            (hmStats.wornCount > 0 ? '<span class="fPmDot"></span>' : "") +
-            "Plant PM Sweep (" + hmStats.needsPmCount + " | $" + hmStats.pmSweepCost.toLocaleString() + ")";
+          const pmTxt = hmStats.needsPmCount + " due, $" + hmStats.pmSweepCost.toLocaleString();
+          if (pmBtn.textContent !== pmTxt) pmBtn.textContent = pmTxt;
+          pmBtn.classList.toggle("alert", hmStats.wornCount > 0);
         }
       }
       if (heatmapEnabled && hmStats) {
@@ -8974,6 +8906,15 @@
     }
 
     // ===================== Camera & Tool Actions =====================
+    function syncHelpKeys() {
+      const help = document.getElementById("fBtnHelp");
+      if (!help) return;
+      help.setAttribute("data-tip-badge", viewMode === "blueprint" ? "Blueprint" : "First person");
+      help.setAttribute("data-tip-keys", viewMode === "blueprint"
+        ? "W A S D=Pan|Scroll=Zoom|1 to 9=Pick a machine|F1 to F3=CAD stamps|R=Rotate|Click=Place|X=Demolish|H=Heatmap|B=Walk the floor"
+        : "W A S D=Walk|Drag=Look|E=Inspect or service a machine|H=Heatmap|B=Blueprint view|O=OEM and P&L|P=Path tracing");
+    }
+
     function setViewMode(mode, silent) {
       const nextMode = mode === "blueprint" ? "blueprint" : "fp";
       if (nextMode === "blueprint" && isOemModalOpen()) {
@@ -8998,13 +8939,7 @@
         btn.classList.toggle("active", viewMode === "blueprint");
         btn.textContent = viewMode === "blueprint" ? "First-Person [B]" : "Blueprint [B]";
       }
-      const hint = document.getElementById("fHintBar");
-      if (hint) {
-        hint.classList.toggle("bpMode", viewMode === "blueprint");
-        hint.textContent = viewMode === "blueprint"
-          ? "CAD Blueprint Mode: WASD Pan | Scroll Zoom | 1-9 Machine | F1-F3 CAD Stamps | H Heatmap | R Rotate | LMB Place | RMB/X Demolish | B Walk"
-          : "First-Person Factory Floor: WASD Walk | Drag Look | Click Machine or E to Inspect/Service | H Heatmap | B Blueprint | O OEM & P&L";
-      }
+      syncHelpKeys();
       if (viewMode === "blueprint" && document.pointerLockElement) {
         try { document.exitPointerLock(); } catch (_) {}
       }

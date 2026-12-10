@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Build assets/act2_props.glb from CC0 Poly Haven laser-scanned photogrammetry assets
-for Epiphany Act 2 (Detroit 18th-Floor Boardroom & Home Depot Dawn Parking Lot).
+for Epiphany Act 2 (Detroit 18th-Floor Boardroom & Home Supply Depot Dawn Parking Lot).
 
 Run with Blender 5.2 LTS:
   /run/current-system/sw/bin/blender --background --factory-startup --python tools/blender/act2_props.py
@@ -2392,14 +2392,14 @@ def main():
     if p_pen:
         report.append((p_pen.name, t_pen, p_pen.dimensions))
 
-    # Real scanned clipboard (0.23m x 0.34m; shared with Home Depot Lot)
+    # Real scanned clipboard (0.23m x 0.34m; shared with Home Supply Depot Lot)
     p, t = build_standard_prop(
         kept, "clipboard/clipboard.gltf", "Prop_Clipboard",
         target_scale=1.0, max_tris=2200
     )
     report.append((p.name, t, p.dimensions))
 
-    # Home Depot Lot props
+    # Home Supply Depot Lot props
     # Concrete jersey/parking barrier (1.55m x 0.64m x 0.83m)
     p, t = build_standard_prop(
         kept, "concrete_road_barrier/concrete_road_barrier.gltf", "Prop_ConcreteBarrier",

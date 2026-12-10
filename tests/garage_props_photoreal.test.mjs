@@ -41,12 +41,14 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "metal_shelving",
     "metal_shelving_bay",
     "red_tool_chest",
-    "garage_conduit",
-    "floor_oil_stains",
     "garage_contact_ao",
   ];
   for (const nm of requiredNodes) {
     assert.ok(nodeNames.has(nm), `garage.glb must contain hero prop node ${nm}`);
+  }
+  const shell = JSON.parse(fs.readFileSync(path.join(ROOT, "assets", "garage_shell.json"), "utf8"));
+  for (const nm of shell.supersedesInGarageGlb) {
+    assert.ok(!nodeNames.has(nm), `garage.glb must not export ${nm}; garage_shell.glb builds it`);
   }
 
   // Verify Cycles vertex-color crevice AO (COLOR_0) exported on hero meshes
@@ -71,7 +73,6 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "Mat_Cast_Alum_Engine",
     "Mat_Radiator_Alum_Fins",
     "Mat_Overflow_Tank",
-    "Mat_Oil_Stain_Decal",
     "Mat_TIG_Weld_Steel",
     "Mat_ToolChest_Red",
     "Mat_Car_Charcoal_Paint",
@@ -90,7 +91,6 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "Mat_PH_ratchet_wrench",
     "Mat_PH_pliers",
     "Mat_PH_screwdrivers_02",
-    "Mat_PH_power_box_01",
   ];
   for (const mName of requiredPbrMats) {
     assert.ok(matByName.has(mName), `garage.glb must include PBR material ${mName}`);
@@ -107,7 +107,6 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "Mat_PH_desk_lamp_arm_01",
     "Mat_PH_worn_metal_rack",
     "Mat_PH_lubricant_spray",
-    "Mat_PH_power_box_01",
   ]) {
     const m = matByName.get(nrmMat);
     assert.ok(m.normalTexture, `${nrmMat} must carry a tangent-space normalTexture`);
@@ -188,4 +187,38 @@ test("assets/thermolock82.glb uses photographic CNC steel PBR plate and preserve
   assert.ok(bytes / (1024 * 1024) <= 2.5, "thermolock82.glb must stay compact <= 2.5 MB");
   const spec = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
   assert.equal(Object.keys(spec.parts || {}).length, 20, "thermolock82.json must keep all 20 parts");
+});
+
+test("garage.glb hangs the American flag on the back wall above the pegboard, with its vector print and hardware", async () => {
+  const { parseGlb, nodeLocalMatrix } = await import("../tools/build_collision.mjs");
+  const { json } = parseGlb(fs.readFileSync(path.join(ROOT, "assets", "garage.glb")));
+  const names = new Set(json.nodes.map((n) => n.name));
+  for (const nm of ["wall_flag", "wall_flag_hardware", "wall_flag_contact_ao"]) assert.ok(names.has(nm), `garage.glb must contain ${nm}`);
+  const mat = json.materials.find((m) => m.name === "gw_Flag_US_Bunting");
+  assert.ok(mat && mat.normalTexture, "the flag needs its authored bunting material with a weave and seam normal map");
+  const tex = json.textures[mat.pbrMetallicRoughness.baseColorTexture.index];
+  const src = tex.extensions && tex.extensions.EXT_texture_webp ? tex.extensions.EXT_texture_webp.source : tex.source;
+  assert.equal(json.images[src].mimeType, "image/webp", "the flag print ships as the vector art WebP, not a re-encoded JPEG");
+
+  // The cloth's own mesh (a top-level node, so its local matrix is its world matrix)
+  const node = json.nodes.find((n) => n.name === "wall_flag");
+  const m = nodeLocalMatrix(node);
+  const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const prim of json.meshes[node.mesh].primitives) {
+    const a = json.accessors[prim.attributes.POSITION];
+    for (let i = 0; i < 8; i++) {
+      const p = [i & 1 ? a.max[0] : a.min[0], i & 2 ? a.max[1] : a.min[1], i & 4 ? a.max[2] : a.min[2]];
+      for (let r = 0; r < 3; r++) {
+        const w = m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
+        box[r] = Math.min(box[r], w);
+        box[3 + r] = Math.max(box[3 + r], w);
+      }
+    }
+  }
+  // Pegboard tools reach y 2.06; the shell's joist header starts at about 2.765; the brick face is at z -3.143
+  assert.ok(box[1] > 2.06 && box[4] < 2.76, `flag must hang between the pegboard and the joists (y ${box[1].toFixed(3)}..${box[4].toFixed(3)})`);
+  assert.ok(box[2] > -3.143 && box[5] < -3.10, `flag must rest against the brick (z ${box[2].toFixed(3)}..${box[5].toFixed(3)})`);
+  const fly = box[3] - box[0], hoist = box[4] - box[1];
+  // 0.985 x 0.50 m of cloth, plus the slack and sag of its drape
+  assert.ok(fly > 0.95 && fly < 1.05 && hoist > 0.48 && hoist < 0.56, `flag size must stay about 0.985 x 0.50 m (got ${fly.toFixed(3)} x ${hoist.toFixed(3)})`);
 });
