@@ -1511,7 +1511,7 @@ window.EPI_BOOT = (function () {
   "use strict";
   // The external scripts below, in order. tests/performance_engine.test.mjs keeps this list in step with the tags.
   // The later-act scripts in #laterActScripts join it through addCodeFiles when those acts are unlocked.
-  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js"];
+  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js", "prologue_standins.js"];
   const WEIGHTS = { code: 0.25, models: 0.55, gpu: 0.12, frames: 0.08 };
   const frac = { code: 0, models: 0, gpu: 0, frames: 0 };
   const label = { code: "", models: "", gpu: "", frames: "" };
@@ -1965,6 +1965,7 @@ window.EPI_BOOT = (function () {
 <script src="assembly_verbs.js"></script>
 <script src="epiphany_hud.js"></script>
 <script src="garage_world.js"></script>
+<script src="prologue_standins.js"></script>
 
 <script>
 (function () {
@@ -9159,6 +9160,8 @@ window.EPI_BOOT = (function () {
         }
       };
     },
+    // The garage scene and three.js, for proof scripts that mount stand-in spaces into the game's scene.
+    getScene: function () { return { scene: scene, THREE: THREE }; },
     // Lists scene objects whose name matches a pattern, with real visibility and world bounds.
     findObjects: function (pattern) {
       const re = new RegExp(pattern, "i");
