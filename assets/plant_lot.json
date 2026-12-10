@@ -17,6 +17,11 @@
   "plant_lot_car_spot",
   "plant_lot_player_stand",
   "plant_lot_player_seat",
+  "plant_lot_car_door",
+  "plant_lot_car_hood",
+  "plant_lot_exit_path",
+  "plant_lot_smoker_bench",
+  "plant_lot_coworker_smoker",
   "plant_lot_poles",
   "plant_lot_pole_light_0",
   "plant_lot_wall_light_0",
@@ -512,6 +517,20 @@
    "height": 1.78
   }
  },
+ "doors": [
+  {
+   "node": "plant_lot_entrance_door",
+   "hinge": [
+    -0.457,
+    0.0,
+    -0.06
+   ],
+   "width": 0.914,
+   "closedYawDeg": 0.0,
+   "openYawDeg": -95.0,
+   "currentYawDeg": 0.0
+  }
+ ],
  "employeeDoor": {
   "hingeNode": "plant_lot_entrance_door",
   "width": 0.914,
@@ -530,7 +549,7 @@
     46.5
    ]
   },
-  "cell": 0.12,
+  "cell": 0.16,
   "skipNodes": [
    "plant_lot_asphalt",
    "plant_lot_patches",

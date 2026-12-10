@@ -834,6 +834,8 @@ def build_smoke_area(m, root):
         tbl = gw.import_ph_model("wooden_picnic_table", "plant_lot_picnic_table", res="1k", tex_size=512, loc=(cx, WALK_Y, cz), yaw_deg=94.0,
                                  scale=0.58)
         tbl.parent = root
+        pc.marker("plant_lot_smoker_bench", (cx, WALK_Y, cz), 94.0, parent=root)
+        pc.marker("plant_lot_coworker_smoker", (x0 + 0.8, WALK_Y, cz + 1.0), 160.0, parent=root)
     except Exception as exc:
         print("[lot] picnic table unavailable:", exc)
     try:
@@ -1154,9 +1156,21 @@ def place_cars(root):
     pc.marker("plant_lot_car_spot", (player[0], 0.0, player[1]), 0.0, parent=root,
               extras={"note": "garage_car.glb root here, nose toward -z"})
     # Standing spot beside the open driver's door (the driver's side is -x when the nose faces -z).
-    pc.marker("plant_lot_player_stand", (player[0] - 1.45, 0.0, player[1] - 0.55), 0.0, parent=root)
-    pc.marker("plant_lot_player_seat", (player[0] - 0.37, 1.12, player[1] + 0.25), 0.0, parent=root,
-              extras={"note": "approximate driver eye point; epi-garage owns the exact value"})
+    # Facing the employee door (yaw about +y, 0 faces -z, positive turns toward -x).
+    sx, sz = player[0] - 1.45, player[1] - 0.55
+    pc.marker("plant_lot_player_stand", (sx, 0.0, sz), math.degrees(math.atan2(sx, sz)), parent=root)
+    # epi-garage's driver eye: car-local (-0.37, 1.13, 0.05), looking down the car's -z.
+    pc.marker("plant_lot_player_seat", (player[0] - 0.37, 1.13, player[1] + 0.05), 0.0, parent=root)
+    pc.marker("plant_lot_car_door", (player[0] - 1.0, 1.0, player[1] - 0.3), 0.0, parent=root, extras={"radius": 1.4})
+    pc.marker("plant_lot_car_hood", (player[0], 1.1, player[1] - 2.0), 0.0, parent=root)
+    # The drive out: back out into the C/D aisle, east along it, out the fence gap, east in the right lane.
+    aisle_z = (ROW_C[1] + row_z("D")[0]) / 2
+    gap_x = (DRIVE_X[0] + DRIVE_X[1]) / 2
+    path = [(player[0], player[1]), (player[0], aisle_z - 0.6), (player[0] + 6.0, aisle_z), (gap_x - 4.0, aisle_z),
+            (gap_x, aisle_z + 4.0), (gap_x, FENCE_Z), (gap_x, 52.0), (gap_x + 6.0, 55.6), (gap_x + 30.0, 55.6)]
+    for k, (px, pz) in enumerate(path):
+        pc.marker(f"plant_lot_exit_path_{k}", (px, 0.0, pz), 0.0, parent=root)
+    pc.marker("plant_lot_exit_path", (path[-1][0], 0.0, path[-1][1]), 0.0, parent=root, extras={"points": len(path)})
     fill = {"A": 0.88, "B": 0.62, "C": 0.42, "D": 0.16}
     for row in "ABCD":
         z0, z1 = row_z(row)
@@ -1209,7 +1223,8 @@ def join(objs, name, parent):
 REQUIRED_NODES = [
     "plant_lot", "plant_lot_asphalt", "plant_lot_sidewalk", "plant_lot_block_wall", "plant_lot_siding", "plant_lot_wall_lights",
     "plant_lot_main_sign_face", "plant_lot_main_sign_text", "plant_lot_entrance_door", "plant_lot_entrance_door_leaf",
-    "plant_lot_badge_reader", "plant_lot_car_spot", "plant_lot_player_stand", "plant_lot_player_seat", "plant_lot_poles",
+    "plant_lot_badge_reader", "plant_lot_car_spot", "plant_lot_player_stand", "plant_lot_player_seat", "plant_lot_car_door",
+    "plant_lot_car_hood", "plant_lot_exit_path", "plant_lot_smoker_bench", "plant_lot_coworker_smoker", "plant_lot_poles",
     "plant_lot_pole_light_0", "plant_lot_wall_light_0", "plant_lot_door_light_lamp",
 ]
 
@@ -1229,11 +1244,13 @@ def write_contract(player, cars, poles):
                       "noseToward": "-z", "garageCarGlbPosition": [-1.8, 0.0, 0.1]},
         "parkedCars": cars,
         "carClasses": {k: {"length": v[0], "width": v[1], "height": v[2]} for k, v in CAR_CLASSES.items()},
+        "doors": [{"node": "plant_lot_entrance_door", "hinge": [-0.457, 0.0, -0.06], "width": 0.914, "closedYawDeg": 0.0, "openYawDeg": -95.0,
+                   "currentYawDeg": 0.0}],
         "employeeDoor": {"hingeNode": "plant_lot_entrance_door", "width": DOOR_W, "height": DOOR_H, "openYawDeg": -95.0},
         "collision": {
             "out": "assets/plant_lot_collision.json",
             "bounds": {"x": [FENCE_X - 0.5, LOT_X1 + 2.0], "z": [-1.0, FENCE_Z + 0.5]},
-            "cell": 0.12,
+            "cell": 0.16,
             "skipNodes": ["plant_lot_asphalt", "plant_lot_patches", "plant_lot_crack_seal", "plant_lot_lines", "plant_lot_puddles",
                           "plant_lot_oil_stains", "plant_lot_grass", "plant_lot_road", "plant_lot_road_lines", "plant_lot_stencil",
                           "plant_lot_tree_crowns", "plant_lot_tree_trunks", "plant_lot_far_buildings", "plant_lot_utility_poles", "plant_lot_building_mass", "plant_lot_press_bay_lights",

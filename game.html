@@ -5583,11 +5583,11 @@ window.EPI_BOOT = (function () {
     isAvailable: function (url) { return PROLOGUE_GLBS.indexOf(url) !== -1; },
     spaces: {
       plant_lot: { files: ["assets/plant_lot.glb", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" } },
-      plant_interior: { files: ["assets/plant_interior.glb"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
+      plant_entrance: { files: ["assets/plant_entrance.glb"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
       garage: { files: ["assets/garage_shell.glb", "assets/garage_car.glb", "assets/garage.glb", "assets/thermolock82.glb"], texts: { downloading: "Downloading garage models", ready: "Garage ready" } }
     },
     phases: {
-      lot: { space: "plant_lot", prefetch: ["plant_interior"] },
+      lot: { space: "plant_lot", prefetch: ["plant_entrance"] },
       drive: { prefetch: ["garage"] }
     }
   }) : null;
@@ -8241,57 +8241,57 @@ window.EPI_BOOT = (function () {
 
   // ===================== Prologue plant =====================
   // plant_3d.js loads on the first enterPlant call, and only with the prologue switch on (SIM.isPrologueEnabled).
-  let plant = null;
+  // A plant space mounts into this scene and is drawn by this camera and post chain; FP walks its collision map.
+  let plantSpace = null;
   let plantActive = false;
+  let plantModulePromise = null;
 
   function loadPlantModule() {
-    if (plant) return Promise.resolve(plant);
-    return new Promise(function (resolve, reject) {
+    if (window.EPIPHANY_PLANT_3D) return Promise.resolve(window.EPIPHANY_PLANT_3D);
+    if (plantModulePromise) return plantModulePromise;
+    plantModulePromise = new Promise(function (resolve, reject) {
       const s = document.createElement("script");
       s.src = "plant_3d.js";
-      s.onload = function () {
-        plant = window.EPIPHANY_PLANT_3D.createPlant3D({ renderer: renderer });
-        resolve(plant);
-      };
-      s.onerror = function () { reject(new Error("plant_3d.js failed to load")); };
+      s.onload = function () { resolve(window.EPIPHANY_PLANT_3D); };
+      s.onerror = function () { plantModulePromise = null; reject(new Error("plant_3d.js failed to load")); };
       document.head.appendChild(s);
     });
+    return plantModulePromise;
   }
 
+  // space: "plant_lot" | "plant_entrance"; opts.timeOfDay: "night" (default) | "morning" for the lot.
   function enterPlant(space, opts) {
-    if (plantActive || !SIM.isPrologueEnabled()) return Promise.resolve(null);
-    return loadPlantModule().then(function () { return mountPlant(space, opts); });
-  }
-
-  function mountPlant(space, opts) {
-    if (plantActive) return Promise.resolve(null);
+    if (!SIM.isPrologueEnabled()) return Promise.resolve(null);
+    exitPlant();
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
     leaveGarageGate();
-    if (document.pointerLockElement) {
-      try { document.exitPointerLock(); } catch (_) {}
-    }
     plantActive = true;
-    document.getElementById("hud").classList.add("hidden");
-    document.getElementById("subtitleBar").classList.add("hidden");
-    return plant.mount(space || "lot", opts || {});
+    return loadPlantModule().then(function (mod) {
+      return mod.mount(space || "plant_lot", {
+        THREE: THREE, scene: scene, renderer: renderer, camera: camera, timeOfDay: opts && opts.timeOfDay,
+        loader: { load: function (url, onLoad, onProgress, onError) { loadPrologueShared(getGlbLoader(), url, onLoad, onProgress, onError); } },
+        markShadowsDirty: markGarageShadowsDirty
+      });
+    }).then(function (handle) {
+      if (!plantActive) { handle.dispose(); return null; }
+      plantSpace = handle;
+      FP.setSpace({ collision: handle.collision, spawn: handle.spawn });
+      return handle;
+    }, function (e) {
+      plantActive = false;
+      throw e;
+    });
   }
 
   function exitPlant() {
-    if (!plant || !plantActive) return;
-    plant.unmount();
-    resumeGaragePerf();
+    if (!plantActive) return;
     plantActive = false;
-    renderer.setRenderTarget(null);
-    if (lookdevPipeline) {
-      renderer.toneMapping = THREE.NoToneMapping;
-      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-      lookdevPipeline.setSize(window.innerWidth, window.innerHeight);
-      lookdevPipeline.syncDiagnostics();
+    if (plantSpace) {
+      plantSpace.dispose();
+      plantSpace = null;
+      FP.setSpace(null);
     }
-    document.getElementById("hud").classList.remove("hidden");
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
   }
 
   function exitDepotLot() {
@@ -8812,10 +8812,7 @@ window.EPI_BOOT = (function () {
       return;
     }
 
-    if (plantActive && plant) {
-      plant.tickAndRender(dt, elapsed);
-      return;
-    }
+    if (plantSpace) plantSpace.update(dt);
 
     if (pitchRoomActive && pitchRoom) {
       pitchRoom.tickAndRender(dt, elapsed);
@@ -9308,7 +9305,6 @@ window.EPI_BOOT = (function () {
   }
 
   window.addEventListener("resize", function () {
-    if (plant && plantActive) plant.resize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -9327,7 +9323,23 @@ window.EPI_BOOT = (function () {
   window.__EPIPHANY__ = {
     getState: function () { return state; },
     // Prologue plant; api is null until the first enter.
-    plant: { enter: enterPlant, exit: exitPlant, isActive: function () { return plantActive; }, get api() { return plant; } },
+    // Prologue plant spaces. view() and sit() place the player for proofs and fixed shots (plant-frame x, z).
+    plant: {
+      enter: enterPlant,
+      exit: exitPlant,
+      isActive: function () { return plantActive; },
+      get space() { return plantSpace; },
+      view: function (x, z, yaw, pitch) {
+        if (!plantSpace) return false;
+        if (FP.isFocused()) FP.exitFocus();
+        const w = plantSpace.toWorld(x, z);
+        return FP.setPose({ x: w.x, z: w.z, yaw: yaw, pitch: pitch || 0 });
+      },
+      sit: function () {
+        const n = plantSpace && plantSpace.nodes;
+        return !!(n && n.plant_lot_player_seat && FP.sitIn(n.plant_lot_player_seat, n.plant_lot_player_stand, { instant: true }));
+      }
+    },
     // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
     hud: {
       setCinematic: function (on) { hudCinematic = !!on; document.body.classList.toggle("epiCinematic", hudCinematic); showFpTarget(cameraMode === "fp" ? FP.getTarget() : null); },
