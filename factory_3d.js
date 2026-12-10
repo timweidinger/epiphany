@@ -3111,13 +3111,17 @@
         placeEnvProp("prop_mesh_cage", W + 1.34, 0, bayGapZ - 0.72, -Math.PI * 0.5, envGroup, 1.16, 0.90, false);
         placeEnvProp("prop_pallet_stack", W - 0.05, 0, bayGapZ - 0.25, -Math.PI * 0.5 + 0.04, envGroup, 1.22, 0.94, false);
         placeEnvProp("prop_pallet_jack", W + 1.12, 0, bayGapZ + 1.12, Math.PI * 0.88, envGroup, 1.26, 0.60, false, 0.15, 0.0);
+        placeEnvProp("prop_hand_truck", W + 1.46, 0, dockPositions[2] + 2.85, -Math.PI * 0.5 + 0.12, envGroup, 0.68, 0.62, false);
+        placeEnvProp("prop_hand_truck", W + 1.46, 0, Math.max(0.85, dockPositions[0] - 4.55), -Math.PI * 0.5 - 0.10, envGroup, 0.68, 0.62, false);
       } else {
         // Starter / Mid-Stage Shop: AGVs use xEast=W+0.12 across z=[1.85..10.65] -> stage cleanly in North-East & South-East shipping bays!
         // North-East bay (>= 1.40m north of zNorth AGV aisle, >= 0.45m between every prop!)
         placeEnvProp("prop_tool_cabinet", W - 2.45, 0, -1.32, 0.0, envGroup, 1.84, 0.58, false, 0.46, 0.0);
         placeEnvProp("prop_pallet_stack", W - 0.15, 0, -0.92, 0.04, envGroup, 1.22, 0.94, false);
         placeEnvProp("prop_mesh_cage", W + 1.34, 0, -0.52, -Math.PI * 0.5, envGroup, 1.16, 0.90, false);
+        placeEnvProp("prop_hand_truck", W + 1.46, 0, 0.88, -Math.PI * 0.5 + 0.14, envGroup, 0.68, 0.62, false);
         // South-East bay (>= 0.85m south of zSouth AGV aisle, >= 0.48m gap between pallet stack, mesh cage & pallet jack!)
+        placeEnvProp("prop_hand_truck", W + 1.44, 0, H - 0.82, -Math.PI * 0.5 - 0.12, envGroup, 0.68, 0.62, false);
         placeEnvProp("prop_mesh_cage", W + 1.34, 0, H + 0.45, -Math.PI * 0.5, envGroup, 1.16, 0.90, false);
         placeEnvProp("prop_pallet_stack", W - 0.15, 0, H + 0.82, 0.03, envGroup, 1.22, 0.94, false);
         placeEnvProp("prop_pallet_jack", W - 2.25, 0, H + 0.86, 0.12, envGroup, 1.26, 0.60, false, 0.15, 0.0);
@@ -4096,19 +4100,28 @@
             m.envMapIntensity = 0.28;
             m.needsUpdate = true;
           } else if (nm.indexOf("pvc_curtain") !== -1) {
-            // Semi-translucent smoky-clear industrial ribbed PVC wash strip curtains (alpha 0.42, double-sided vertical rib gloss!)
+            // Clean solid-alpha translucent ribbed vinyl strips (alphaMode BLEND, zero alphaTest cutoff or stair-stepping!)
             m.transparent = true;
             m.opacity = 0.42;
-            m.roughness = 0.16;
-            m.metalness = 0.04;
+            m.alphaTest = 0.0;
+            m.alphaMap = null;
+            m.roughness = 0.14;
+            m.metalness = 0.03;
             m.side = THREE.DoubleSide;
             m.depthWrite = false;
             m.envMapIntensity = 1.25;
             m.needsUpdate = true;
           } else if (nm.indexOf("stainless_patina") !== -1) {
-            // Silky brushed satin 316 stainless cabinet panels (ZERO procedural stipple/moire!)
+            // Authentic cool-neutral brushed 316 stainless steel (#bfc6cc, metalness 0.90, roughness 0.28, zero olive-brown tint!)
+            if (m.color) m.color.setHex(0xedf2f7);
+            m.metalness = 1.0;
+            m.roughness = 1.0;
             if (m.normalScale && m.normalScale.set) m.normalScale.set(0.14, 0.14);
-            m.envMapIntensity = 1.05;
+            m.envMapIntensity = 1.42;
+            m.needsUpdate = true;
+          } else if (nm.indexOf("mat_ph_") !== -1) {
+            // Real CC0 Poly Haven photogrammetry metallic shop props (tool chest, utility cart, hand truck, power box)
+            m.envMapIntensity = 1.08;
             m.needsUpdate = true;
           } else if (nm.indexOf("dock_door_galv") !== -1) {
             if (m.normalScale && m.normalScale.set) m.normalScale.set(0.16, 0.16);

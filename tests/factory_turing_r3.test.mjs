@@ -2,10 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+const require = createRequire(import.meta.url);
+const FSIM = require(path.join(ROOT, "factory_sim.js"));
 
 const factory3dJs = fs.readFileSync(path.join(ROOT, "factory_3d.js"), "utf8");
 const blenderPy = fs.readFileSync(path.join(ROOT, "tools/blender/factory_machines.py"), "utf8");
@@ -159,4 +162,99 @@ test("Strict hygiene and dist <= 24 MiB budget hold across Turing R3 factory upd
   assert.ok(fs.existsSync(distDir), "dist/ must be built");
   const distMiB = getDirSizeBytes(distDir) / (1024 * 1024);
   assert.ok(distMiB <= 24.0, `dist/ (${distMiB.toFixed(2)} MiB) must stay <= 24.0 MiB`);
+});
+
+test("Round 6 integrates real CC0 Poly Haven photogrammetry props, cool 316 stainless steel wash cabinet, and clean BLEND PVC strip curtains", () => {
+  const glbPath = path.join(ROOT, "assets", "factory_machines.glb");
+  const buf = fs.readFileSync(glbPath);
+  const sizeMb = buf.length / (1024 * 1024);
+  assert.ok(sizeMb <= 3.5, `factory_machines.glb (${sizeMb.toFixed(2)} MB) must stay <= 3.5 MB`);
+
+  const jsonLen = buf.readUInt32LE(12);
+  const gltf = JSON.parse(buf.toString("utf8", 20, 20 + jsonLen));
+  const nodeNames = new Set((gltf.nodes || []).map((n) => n.name));
+  for (const nm of [
+    "prop_tool_cabinet",
+    "prop_switchgear",
+    "prop_pallet_stack",
+    "agv_cargo_pallet",
+    "prop_pallet_jack",
+    "prop_hand_truck"
+  ]) {
+    assert.ok(nodeNames.has(nm), `factory_machines.glb missing Round 6 prop node: ${nm}`);
+  }
+
+  const matsByName = new Map((gltf.materials || []).map((m) => [m.name, m]));
+  for (const mName of [
+    "mat_ph_metal_tool_chest",
+    "mat_ph_tool_cart",
+    "mat_ph_power_box_01",
+    "mat_ph_hand_truck",
+    "mat_carton_a",
+    "mat_carton_b",
+    "mat_carton_c",
+    "mat_carton_d"
+  ]) {
+    const m = matsByName.get(mName);
+    assert.ok(m, `factory_machines.glb missing CC0 Poly Haven material: ${mName}`);
+    assert.ok(m.pbrMetallicRoughness && m.pbrMetallicRoughness.baseColorTexture, `${mName} must export baseColorTexture`);
+    assert.ok(m.pbrMetallicRoughness && m.pbrMetallicRoughness.metallicRoughnessTexture, `${mName} must export metallicRoughnessTexture`);
+    assert.ok(m.normalTexture, `${mName} must export normalTexture`);
+  }
+
+  // Clean solid-alpha BLEND PVC curtain (zero alphaCutoff/MASK stair-stepping)
+  const pvcMat = matsByName.get("mat_pvc_curtain");
+  assert.ok(pvcMat, "mat_pvc_curtain must exist");
+  assert.equal(pvcMat.alphaMode, "BLEND", "mat_pvc_curtain must export alphaMode BLEND");
+  assert.equal(pvcMat.alphaCutoff, undefined, "mat_pvc_curtain must NOT use alphaCutoff masking");
+  assert.ok(factory3dJs.includes("m.alphaTest = 0.0"), "factory_3d.js must keep m.alphaTest = 0.0 on PVC curtain");
+
+  // Cool-neutral 316 brushed stainless steel (#bfc6cc, metalness 0.90, roughness 0.28, zero olive-brown tint)
+  assert.ok(blenderPy.includes("#bfc6cc"), "factory_machines.py must target cool-neutral 316 stainless #bfc6cc");
+  assert.equal(blenderPy.includes("weld_tint"), false, "mat_stainless_patina must NOT add warm olive-brown weld_tint");
+  assert.ok(factory3dJs.includes('placeEnvProp("prop_hand_truck"'), "factory_3d.js must place real scanned prop_hand_truck beside dock walls");
+
+  // Verify prop_hand_truck maintains >= 0.25m clearance from AGV corridors on both Starter Shop and Stage 5 Mega-Line
+  function boxToSegClear(box, ax, az, bx, bz, agvHalfW) {
+    const steps = Math.max(8, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.15));
+    let minC = Infinity;
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const x = ax + (bx - ax) * t;
+      const z = az + (bz - az) * t;
+      const dx = Math.max(box.minX - x, 0, x - box.maxX);
+      const dz = Math.max(box.minZ - z, 0, z - box.maxZ);
+      minC = Math.min(minC, Math.hypot(dx, dz) - agvHalfW);
+    }
+    return minC;
+  }
+
+  for (const f of [FSIM.createStarterFactory(2), FSIM.createMegaLineFactory()]) {
+    FSIM.rebuildAgvFleet(f);
+    const W = f.width;
+    const H = f.height;
+    const dockCount = H >= 18 ? 3 : 2;
+    const dockPositions = [];
+    for (let d = 0; d < dockCount; d++) dockPositions.push(((d + 1) / (dockCount + 1)) * H);
+    const trucks = H >= 18 && dockPositions.length >= 3
+      ? [
+          { minX: W + 1.46 - 0.36, maxX: W + 1.46 + 0.36, minZ: dockPositions[2] + 2.85 - 0.32, maxZ: dockPositions[2] + 2.85 + 0.32 },
+          { minX: W + 1.46 - 0.36, maxX: W + 1.46 + 0.36, minZ: Math.max(0.85, dockPositions[0] - 4.55) - 0.32, maxZ: Math.max(0.85, dockPositions[0] - 4.55) + 0.32 }
+        ]
+      : [
+          { minX: W + 1.46 - 0.36, maxX: W + 1.46 + 0.36, minZ: 0.88 - 0.32, maxZ: 0.88 + 0.32 },
+          { minX: W + 1.44 - 0.36, maxX: W + 1.44 + 0.36, minZ: H - 0.82 - 0.32, maxZ: H - 0.82 + 0.32 }
+        ];
+    for (const ht of trucks) {
+      for (const agv of f.agvs) {
+        const wps = agv.waypoints || [];
+        for (let i = 0; i < wps.length; i++) {
+          const a = wps[i];
+          const b = wps[(i + 1) % wps.length];
+          const clr = boxToSegClear(ht, a.x, a.z, b.x, b.z, 0.44);
+          assert.ok(clr >= 0.25, `prop_hand_truck clearance (${clr.toFixed(3)}m) must be >= 0.25m from AGV corridor`);
+        }
+      }
+    }
+  }
 });
