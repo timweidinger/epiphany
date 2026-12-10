@@ -1,5 +1,6 @@
 /* Epiphany prologue, "Friday": the layoff at Halvorsen Stamping, played before the discovery (ACT1_STORY.md
- * section 14). Runs on the discovery runtime's kit, in the game's own scene and FP camera.
+ * section 14). Its own small runtime (window.EPIPHANY_PROLOGUE.create), because the garage and the discovery
+ * runtime load only after it; it draws in the game's own scene and FP camera.
  * The lot and the entrance are epi-plant's (plant_3d.js, through __EPIPHANY__.plant); the press floor and the office
  * are epi-logic's stand-ins (prologue_standins.js) until epi-plant builds them. Both mount as { collision, spawn,
  * nodes, dispose } with the same node names. The player walks
@@ -8,7 +9,6 @@
  */
 (function () {
   "use strict";
-  if (!window.EPIPHANY_ACT1) return;
 
   // epi-plant's real lot and entrance mount through game.html's __EPIPHANY__.plant (plant_3d.js), which also calls
   // FP.setSpace. The press floor and office are epi-logic's stand-ins until epi-plant builds them.
@@ -16,8 +16,53 @@
   const DRIVE = [120, 0, 0]; // the drive rig, far from the garage (0) and the plant spaces (200 to 400)
   const PRESS_N = 6;
 
-  window.EPIPHANY_ACT1.addStage(function (K) {
-    const THREE = K.THREE, ctx = K.ctx, SIM = K.SIM, mesh = K.mesh, mat = K.mat, after = K.after, tween = K.tween, ease = K.ease;
+  // Saturday in the garage: Friday's grocery bag (thermos and photo) on the floor by the bench, after a played prologue.
+  if (window.EPIPHANY_ACT1) window.EPIPHANY_ACT1.addStage(function (K) {
+    const THREE = K.THREE;
+    const bag = new THREE.Group(); K.group.add(bag);
+    const part = function (w, h, d, color, x, y, z, opts) { const m = K.mesh(new THREE.BoxGeometry(w, h, d), K.mat(Object.assign({ color: color, roughness: 0.95 }, opts || {})), bag); m.position.set(x, y, z); };
+    part(0.3, 0.32, 0.16, 0xc8b48a, 0, 0.16, 0);
+    part(0.07, 0.1, 0.07, 0x2f6b4c, 0.05, 0.36, 0.02, { metalness: 0.6, roughness: 0.35 });
+    const at = [K.anchor.bench[0] + 0.85, -2.05];
+    bag.position.set(at[0], K.surfaceY(at[0], at[1]), at[1]); bag.rotation.y = 0.4;
+    K.onTick(function () { const st = K.ctx.getState(); bag.visible = !!(st.prologue && st.prologue.phase === "done"); });
+  });
+
+  // ctx: { THREE, scene, camera, audio (AudioMgr), interactables, getState, setState, onHandOff }.
+  // The game creates it when the state enters the prologue and calls update(dt, elapsed) every frame.
+  function create(ctx) {
+    const THREE = ctx.THREE, SIM = window.EPIPHANY_SIM;
+    // ---------- A small kit: tweens on game time, owned meshes, E targets, lines ----------
+    const owned = [];
+    const own = function (x) { owned.push(x); return x; };
+    const mat = function (o) { return own(new THREE.MeshStandardMaterial(o)); };
+    const mesh = function (geo, m, parent) { const x = new THREE.Mesh(own(geo), m); x.castShadow = true; x.receiveShadow = true; if (parent) parent.add(x); return x; };
+    const ease = function (k) { return k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; };
+    let tweens = [];
+    const tween = function (dur, fn, done) { const t = { t: 0, dur: Math.max(0.0001, dur), fn: fn, done: done }; tweens.push(t); fn(0); return t; };
+    const after = function (sec, fn) { tween(sec, function () {}, fn); };
+    const canvasTex = function (w, h, draw) { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); const t = own(new THREE.CanvasTexture(c)); t.colorSpace = THREE.SRGBColorSpace; return t; };
+    const voiceLog = [];
+    const tickers = [];
+    const items = [];
+    let alive = true;
+    const K = {
+      THREE: THREE, ctx: ctx, SIM: SIM, mesh: mesh, mat: mat, after: after, tween: tween, ease: ease, canvasTex: canvasTex,
+      scene: ctx.scene, camera: ctx.camera, debug: {},
+      blip: function () { if (ctx.audio && ctx.audio.playSfx) ctx.audio.playSfx("sfx_order_chime"); },
+      burst: function () {},
+      // Plays a story line through the audio engine; returns what the engine returns (false: a thought could not start).
+      line: function (id, opts) {
+        const line = STORY.LINES[id]; let r = false;
+        if (line.kind === "p" && ctx.audio && ctx.audio.playThought) r = ctx.audio.playThought(id, line.text, opts);
+        else if (ctx.audio && ctx.audio.playVoice) r = ctx.audio.playVoice(id, line.speaker || (line.kind === "n" ? "Narrator" : ""), line.text, opts);
+        if (r !== false) voiceLog.push(id);
+        return r;
+      },
+      addItem: function (def) { items.push(def); return def; },
+      isPrologue: function () { return alive && ctx.getState().phase === "prologue"; },
+      onTick: function (fn) { tickers.push(fn); }
+    };
     const STORY = window.EPIPHANY_ACT1_STORY;
     const FP = function () { return window.__EPIPHANY__ && window.__EPIPHANY__.fp; };
     const box = function (w, h, d, color, x, y, z, parent, opts) {
@@ -281,9 +326,24 @@
         if (resume) { enterSpace("plant_floor"); placeDaleInOffice(); FP().sitIn(local.chairSeat, local.chairStand, { instant: true, exitKeys: false }); local.envelope.visible = false; }
         play("v_pro_linda_badge", function () { local.badgeReady = true; });
       } else if (id === "walk_out") {
-        local.bagged = false; local.saidDontLook = false; local.saidBadge = false; local.saidOkay = false;
-        if (resume) { enterSpace("plant_entrance"); local.leftOffice = true; return; }
-        chain(["v_pro_dale_sorry", 0.6], function () { FP().exitFocus(); local.leftOffice = false; local.standing = true; });
+        // Off the floor: the state's walk out is three scenes (walk_out, clear_locker, to_car), one per space.
+        local.saidDontLook = false;
+        if (resume) { enterSpace("plant_floor", function () { local.standing = true; const d = wp("plant_floor_office_door"); FP().setPose({ x: d.x - 0.6, z: d.z, yaw: Math.PI / 2, pitch: 0 }); }); return; }
+        chain(["v_pro_dale_sorry", 0.6], function () { FP().exitFocus(); local.standing = true; });
+      } else if (id === "clear_locker") {
+        local.bagged = false; local.saidBadge = false;
+        enterSpace("plant_entrance", function () {
+          const d = wp("plant_entrance_door_floor"), sp = space.mount.spawn, lk = wp("plant_entrance_locker");
+          const at = { x: d.x + (sp.x - d.x) * 0.25, z: d.z + (sp.z - d.z) * 0.25 }; // just inside the door from the floor
+          FP().setPose({ x: at.x, z: at.z, yaw: yawTo(at, lk), pitch: 0 });
+        });
+      } else if (id === "to_car") {
+        enterSpace("plant_lot", function () {
+          const d = wp("plant_lot_entrance_door"), car = wp("plant_lot_car_door");
+          const at = d.clone().addScaledVector(car.clone().sub(d).setY(0).normalize(), 1.6);
+          FP().setPose({ x: at.x, z: at.z, yaw: yawTo(at, car), pitch: 0 });
+          later(0.8, function () { play("p_pro_okay"); });
+        });
       } else if (id === "drive") {
         runDrive(resume);
       }
@@ -325,19 +385,19 @@
     }
     const dummy = new THREE.Object3D();
     item("plant_lot_entrance_door", "Door", function () { return phase === "lot" && !FP().isFocused(); }, function () { advance("lot"); });
-    item("plant_lot_car_door", "Car", function () { return phase === "walk_out" && local.bagged && !FP().isFocused(); }, function () {
+    item("plant_lot_car_door", "Car", function () { return phase === "to_car" && !FP().isFocused(); }, function () {
       sitLot(false);
-      later(1.2, function () { fadeOut(function () { advance("walk_out"); }); });
+      later(1.2, function () { fadeOut(function () { advance("to_car"); }); });
     });
     item("plant_entrance_time_clock", "Time clock", function () { return phase === "clock_in"; }, function () {
       clockText = "IN " + hhmm(ctx.getState().clockMin); drawClock(); K.blip(1800, 1800, 0.08, 0.05, "square");
       later(0.8, function () { advance("clock_in"); });
     });
-    item("plant_entrance_locker", "Locker", function () { return phase === "clock_in" || (phase === "walk_out" && !local.bagged); }, function () {
+    item("plant_entrance_locker", "Locker", function () { return phase === "clock_in" || (phase === "clear_locker" && !local.bagged); }, function () {
       const pv = local.lockerPivot;
       const h = local.lockerHome, o = local.lockerOpen;
       tween(0.5, function (k) { pv.rotation.y = h + o * ease(k); }, function () {
-        if (phase === "walk_out" && !local.bagged) {
+        if (phase === "clear_locker" && !local.bagged) {
           local.bagged = true; play("p_pro_money");
           ["plant_entrance_locker_thermos", "plant_entrance_locker_photo"].forEach(function (n) { const x = node(n); if (x) x.visible = false; });
         }
@@ -383,28 +443,13 @@
         play("p_pro_flyer", function () { later(0.6, function () { play("p_pro_nothing"); }); });
       }
       if (phase === "follow" && local.followReady && near("plant_floor_office_door")) { local.followReady = false; advance("follow"); }
-      if (phase === "walk_out") {
-        if (space.id === "plant_floor") {
-          if (local.standing && !local.saidDontLook && !near("plant_floor_office_desk", 2.6)) { local.saidDontLook = true; play("p_pro_dont_look"); }
-          if (near("plant_floor_door_entrance")) {
-            enterSpace("plant_entrance", function () {
-              const d = wp("plant_entrance_door_floor"), sp = space.mount.spawn, lk = wp("plant_entrance_locker");
-              const at = { x: d.x + (sp.x - d.x) * 0.25, z: d.z + (sp.z - d.z) * 0.25 }; // just inside the door from the floor
-              FP().setPose({ x: at.x, z: at.z, yaw: yawTo(at, lk), pitch: 0 });
-            });
-          }
-        } else if (space.id === "plant_entrance") {
-          if (!local.saidBadge && local.bagged && near("plant_entrance_time_clock", 2.0)) { local.saidBadge = true; play("p_pro_badge"); }
-          if (local.bagged && near("plant_entrance_door_lot")) {
-            local.saidOkay = true;
-            enterSpace("plant_lot", function () {
-              const d = wp("plant_lot_entrance_door"), car = wp("plant_lot_car_door");
-              const at = d.clone().addScaledVector(car.clone().sub(d).setY(0).normalize(), 1.6);
-              FP().setPose({ x: at.x, z: at.z, yaw: yawTo(at, car), pitch: 0 });
-              later(0.8, function () { play("p_pro_okay"); });
-            });
-          }
-        }
+      if (phase === "walk_out" && space && space.id === "plant_floor") {
+        if (local.standing && !local.saidDontLook && !near("plant_floor_office_desk", 2.6)) { local.saidDontLook = true; play("p_pro_dont_look"); }
+        if (local.standing && near("plant_floor_door_entrance")) { local.standing = false; advance("walk_out"); }
+      }
+      if (phase === "clear_locker" && space && space.id === "plant_entrance") {
+        if (!local.saidBadge && local.bagged && near("plant_entrance_time_clock", 2.0)) { local.saidBadge = true; play("p_pro_badge"); }
+        if (local.bagged && near("plant_entrance_door_lot")) { local.bagged = false; advance("clear_locker"); }
       }
     }
 
@@ -446,16 +491,7 @@
       });
     }
 
-    // Saturday in the garage: Friday's grocery bag (thermos and photo) on the floor by the bench, after a played prologue.
-    const garageBag = new THREE.Group(); K.group.add(garageBag);
-    box(0.3, 0.32, 0.16, 0xc8b48a, 0, 0.16, 0, garageBag, { roughness: 0.95 });
-    box(0.07, 0.1, 0.07, 0x2f6b4c, 0.05, 0.36, 0.02, garageBag, { metalness: 0.6, roughness: 0.35 });
-    const bagAt = [K.anchor.bench[0] + 0.85, -2.05];
-    garageBag.position.set(bagAt[0], K.surfaceY(bagAt[0], bagAt[1]), bagAt[1]); garageBag.rotation.y = 0.4;
-
     K.onTick(function (dt, elapsed) {
-      const st = ctx.getState();
-      garageBag.visible = !K.isPrologue() && !!(st.prologue && st.prologue.phase === "done");
       if (!K.isPrologue()) return;
       tickZones();
       if (space && space.id === "plant_floor" && local.andon) {
@@ -470,35 +506,59 @@
       if (drive && phase === "drive") tickDrive(dt);
     });
 
-    K.addPrologue({
-      start: function () {
-        gen++;
-        Object.keys(local).forEach(function (k) { delete local[k]; });
-        enterPhase(ctx.getState().prologue.phase, true);
-        later(0.2, fadeIn);
-      },
-      end: function () {
-        gen++; phase = null; drive = null; rig.visible = false;
-        leaveSpace();
-        later(0.5, fadeIn);
-      }
-    });
+    // The drive home is over and the sim has opened the discovery on Saturday morning: back to the garage.
     function finish() {
       if (ctx.audio && ctx.audio.clearVoiceQueue) ctx.audio.clearVoiceQueue(true);
       FP().exitFocus();
       FP().setSpace(null);
-      K.endPrologue();
+      dispose();
       if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_garage_morning");
+      if (ctx.onHandOff) ctx.onHandOff();
+      fadeIn();
     }
+    function dispose() {
+      if (!alive) return;
+      alive = false; gen++; phase = null; drive = null;
+      leaveSpace();
+      syncItems();
+      ctx.scene.remove(rig);
+      owned.forEach(function (x) { if (x && x.dispose) x.dispose(); });
+      if (fade.parentNode) fade.parentNode.removeChild(fade);
+      if (window.__EPIPHANY__ && window.__EPIPHANY__.prologue && window.__EPIPHANY__.prologue.view === view) delete window.__EPIPHANY__.prologue;
+    }
+    // E targets: the game's interactables list gets the items whose gates are open this frame.
+    function syncItems() {
+      const list = ctx.interactables;
+      for (let i = list.length - 1; i >= 0; i--) if (list[i].prologue) list.splice(i, 1);
+      if (!alive) return;
+      items.forEach(function (it) {
+        if (!it.when()) return;
+        const m = it.mesh;
+        list.push({ id: it.id, prologue: true, label: it.label, mesh: m, action: it.action,
+          hitDistance: function (rc) { const h = rc.intersectObject(m, true)[0]; return h ? h.distance : Infinity; } });
+      });
+    }
+    function update(dt, elapsed) {
+      if (!alive) return;
+      const list = tweens; tweens = [];
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i]; t.t += dt; const k = Math.min(1, t.t / t.dur); t.fn(k);
+        if (k >= 1) { if (t.done) t.done(); } else tweens.push(t);
+      }
+      for (let i = 0; i < tickers.length; i++) tickers[i](dt, elapsed);
+      syncItems();
+    }
+    // Start at the saved phase's beginning (a new game starts at "lot").
+    enterPhase(ctx.getState().prologue.phase, true);
+    later(0.2, fadeIn);
 
     // Test hooks for the scripted runs (epi-logic's end-to-end run and tools/proofs/act1_story/prologue_run.mjs).
     const view = function () {
       const pose = FP() ? FP().getPose() : null;
-      return { phase: phase, space: space ? space.id : (drive ? "car" : null), waitingFor: waitingFor(), seated: !!(FP() && FP().isFocused()), moved: local.moved,
+      return { phase: phase, space: space ? space.id : (drive ? "car" : null), waitingFor: waitingFor(), voiceLog: voiceLog.slice(), seated: !!(FP() && FP().isFocused()), moved: local.moved,
         ready: { follow: !!local.followReady, envelope: !!local.envelopeReady, badge: !!local.badgeReady, bagged: !!local.bagged },
         pose: pose ? { x: Math.round(pose.x * 100) / 100, z: Math.round(pose.z * 100) / 100 } : null, drive: drive ? Math.round(drive.t * 10) / 10 : null };
     };
-    K.debug.prologue = view;
     // The anchor or zone the current step waits on, so a scripted run can say where it got stuck.
     function waitingFor() {
       switch (phase) {
@@ -508,11 +568,9 @@
         case "follow": return local.followReady ? "plant_floor_office_door" : "Dale's line";
         case "take_envelope": return local.envelopeReady ? "plant_floor_envelope" : "the office lines";
         case "return_badge": return local.badgeReady ? "plant_floor_badge_drop" : "Linda's line";
-        case "walk_out":
-          if (!space) return "loading";
-          if (space.id === "plant_floor") return "plant_floor_door_entrance";
-          if (space.id === "plant_entrance") return local.bagged ? "plant_entrance_door_lot" : "plant_entrance_locker";
-          return "plant_lot_car_door";
+        case "walk_out": return local.standing ? "plant_floor_door_entrance" : "Dale's line";
+        case "clear_locker": return local.bagged ? "plant_entrance_door_lot" : "plant_entrance_locker";
+        case "to_car": return "plant_lot_car_door";
         case "drive": return "the drive";
         default: return null;
       }
@@ -542,5 +600,10 @@
       // Turns the player toward a node, as the player's own look would.
       lookAt: function (name) { const v = wp(name), p = FP().getPose(); FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(v.x - p.eyeX), -(v.z - p.eyeZ)), pitch: Math.atan2(v.y - p.eyeY, Math.hypot(v.x - p.eyeX, v.z - p.eyeZ)) }); return "ok"; }
     };
-  });
+    // True while the player is in a space the game's own gates do not know: a stand-in room or the drive.
+    const ownsView = function () { return alive && (!!drive || !!(space && !space.real)); };
+    return { update: update, dispose: dispose, view: view, ownsView: ownsView, isAlive: function () { return alive; } };
+  }
+
+  window.EPIPHANY_PROLOGUE = { create: create };
 })();

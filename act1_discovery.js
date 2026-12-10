@@ -1521,30 +1521,13 @@
       thermoTemp += (thermoTarget - thermoTemp) * Math.min(1, dt * (lapse ? 0.32 : 0.02));
       tNeedle.rotation.y = -dialAngle(thermoTemp);
       syncInteractables();
-      if (!prologue) tickHint();
+      tickHint();
     }
 
-    // The layoff prologue (act1_prologue.js) runs on this runtime before the discovery: same close-ups, items and voices.
-    let prologue = false;
-    const prologueParts = [];
-    function beginPrologue() {
-      S = STORY.createState(); // a blank discovery table, so the garage beats stay inert while the prologue plays
-      clockShown = ctx.getState().clockMin;
-      active = true; prologue = true; now = 0;
-      prologueParts.forEach(function (p) { p.start(); });
-    }
-    // Called when the drive home fades out: the sim has already opened the discovery on Saturday morning.
-    function endPrologue() {
-      prologueParts.forEach(function (p) { p.end(); });
-      prologue = false;
-      station = null; activeDrag = null; hud("setCinematic", false);
-      // begin() restarts the runtime clock at 0, so the voice schedule from the prologue must not carry over.
-      sched.otherBusyUntil = 0; sched.lastPlayerAt = null; waiting.length = 0;
-      begin();
-    }
     function begin() {
       let st = ctx.getState();
-      if (st.phase === "prologue") { beginPrologue(); return; }
+      // The prologue (act1_prologue.js) has its own runtime; the game calls begin() again at its hand-off.
+      if (st.phase === "prologue") return;
       if (!st.act1) { const r = SIM.startDiscovery(st); if (!r.ok) return; st = r.state; ctx.setState(st); }
       S = st.act1;
       clockShown = st.clockMin;
@@ -1678,17 +1661,13 @@
         const h = rcDebug.intersectObject(ctx.root, true)[0];
         return h ? h.point.y : 0;
       },
-      // The prologue registers { start(), end() } and calls endPrologue() when the drive home is over.
-      addPrologue: function (part) { prologueParts.push(part); },
-      endPrologue: endPrologue,
-      isPrologue: function () { return prologue; },
       SIM: SIM, hud: hud, line: playLine, anchor: anchor,
       debug: debug
     };
     (window.EPIPHANY_ACT1.stages || []).forEach(function (fn) { fn(kit); });
 
     function isActive() { return active; }
-    return { isActive: isActive, isPrologue: function () { return prologue; }, begin: begin, update: update, cameraOverride: cameraOverride, focusDistance: focusDistance, heldFocus: heldFocus, stationTarget: stationTarget, dispose: dispose, debug: debug };
+    return { isActive: isActive, begin: begin, update: update, cameraOverride: cameraOverride, focusDistance: focusDistance, heldFocus: heldFocus, stationTarget: stationTarget, dispose: dispose, debug: debug };
   }
 
   window.EPIPHANY_ACT1 = { enabled: enabled, create: create, rt: null, stages: [], addStage: function (fn) { this.stages.push(fn); } };

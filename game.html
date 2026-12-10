@@ -6741,6 +6741,7 @@ window.EPI_BOOT = (function () {
   const act1Enabled = !!(window.EPIPHANY_ACT1 && window.EPIPHANY_ACT1.enabled());
   let act1rt = null;
   let act1WantsBegin = false;
+  let prologueRt = null; // act1_prologue.js: runs before the garage and the discovery runtime have loaded
   let customCamOverride = null; // { pos: Vector3, look: Vector3 } for deterministic macro inspection
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
@@ -8992,9 +8993,24 @@ window.EPI_BOOT = (function () {
       return;
     }
 
+    // The prologue's runtime (act1_prologue.js) runs before the garage and the discovery runtime exist: it mounts the
+    // plant spaces itself, so it is created and ticked ahead of the gates below.
+    if (state.phase === "prologue" && act1Enabled && !prologueRt && window.EPIPHANY_PROLOGUE) {
+      prologueRt = window.EPIPHANY_PROLOGUE.create({
+        THREE: THREE, scene: scene, camera: camera, audio: AudioMgr, interactables: interactables,
+        getState: function () { return state; },
+        setState: function (next) { state = next; saveState(); updateHud(); },
+        // The drive home is over: the garage loads next, and the discovery begins once its runtime exists.
+        onHandOff: function () { act1WantsBegin = true; if (act1rt) act1rt.begin(); }
+      });
+    }
+    if (prologueRt) { prologueRt.update(dt, elapsed); if (!prologueRt.isAlive()) prologueRt = null; }
+
     // A plant space renders through this path behind its own loading screen; otherwise the garage's gates it.
     // Before its models start loading (the prologue switch starts the player in the plant) the garage is not drawn.
-    if (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs))) return;
+    // The prologue's own stand-in spaces and its drive draw without either gate.
+    const prologueView = !plantActive && prologueRt && prologueRt.ownsView();
+    if (!prologueView && (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs)))) return;
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 

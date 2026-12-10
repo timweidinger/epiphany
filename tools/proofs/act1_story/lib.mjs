@@ -11,7 +11,8 @@ export async function open(opts = {}) {
   await page.addInitScript(() => localStorage.setItem("epiphany_dev_discovery", "1"));
   if (opts.init) await page.addInitScript(opts.init);
   await page.goto("http://localhost:" + (process.env.EPI_PORT || 8931) + "/index.html", { waitUntil: "domcontentloaded", timeout: 240000 });
-  await page.waitForFunction(() => window.EPIPHANY_ACT1 && window.EPIPHANY_ACT1.rt && window.__EPIPHANY__, null, { timeout: 240000 });
+  // With the prologue on, the garage (and the discovery runtime) load only after it, so callers can wait on less.
+  await page.waitForFunction(opts.ready || (() => window.EPIPHANY_ACT1 && window.EPIPHANY_ACT1.rt && window.__EPIPHANY__), null, { timeout: 240000 });
   await page.waitForTimeout(2500);
   await page.evaluate(() => window.__EPIPHANY__.startNew());
   await page.waitForTimeout(1500);
