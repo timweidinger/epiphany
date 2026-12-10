@@ -161,8 +161,8 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 283939,
-  "objectCount": 51,
+  "totalTriangles": 290637,
+  "objectCount": 52,
   "objects": {
     "garage_floor": {
       "positionGltf": [
@@ -278,7 +278,7 @@
         0.0,
         -0.0
       ],
-      "triangles": 3952,
+      "triangles": 4148,
       "materials": 6
     },
     "assembly_mat": {
@@ -557,8 +557,17 @@
         0.0,
         -0.0
       ],
-      "triangles": 1928,
+      "triangles": 8374,
       "materials": 8
+    },
+    "fire_extinguisher_label": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 56,
+      "materials": 1
     },
     "jack_stands": {
       "positionGltf": [

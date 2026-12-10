@@ -1,7 +1,7 @@
 // Local runtime test of the garage room lightmaps (tools/blender/shell_lightmap.py) before garage_shell.glb ships
 // its own second UV set: rebuilds the bake's local planar UVs on the shell meshes in the page, applies the
 // lightmap, and shoots raster before, raster after and path traced, with mean luma, for each state and view.
-// Usage: node tools/proofs/shell_lightmap_test.mjs <distDir> <outDir> <localuv.json> [states] [views]
+// Usage: node tools/proofs/shell_lightmap_test.mjs <distDir> <outDir> <localuv.json | -> [states] [views]
 //   localuv.json comes from the bake run with LOCAL_UV=1 LOCAL_UV_JSON=<file>; the lightmaps and
 //   assets/garage_shell_lightmap.json must be in <distDir>/assets.
 // Views match epi-perf's grade-match shots (docs/epiphany/proofs/r22_grade/bench/grade_shot.mjs).
@@ -10,7 +10,8 @@ import { launch, frames, startGarage } from "./clarity_lib.mjs";
 
 const [dist, outDir, localUvPath, statesArg, viewsArg] = process.argv.slice(2);
 fs.mkdirSync(outDir, { recursive: true });
-const localUv = JSON.parse(fs.readFileSync(localUvPath, "utf8"));
+// "-": use the second UV set garage_shell.glb ships (TEXCOORD_1); otherwise rebuild the bake's local test UVs
+const localUv = localUvPath === "-" ? null : JSON.parse(fs.readFileSync(localUvPath, "utf8"));
 const manifest = JSON.parse(fs.readFileSync(`${dist}/assets/garage_shell_lightmap.json`, "utf8"));
 const VIEWS = { bench: [-0.05, 1.22, -1.98, -0.05, 0.92, -2.42], wide: [1.2, 1.6, 1.0, -0.4, 1.0, -2.4] };
 const states = (statesArg || "night,dawn").split(",");
@@ -38,22 +39,50 @@ try {
     await page.evaluate((m) => window.__EPIPHANY__.setMorning(m === "dawn"), st);
     await page.waitForTimeout(2500);
     await page.evaluate(() => window.__shellLm && window.__shellLm.off());
+    // Live mode: once garage_lighting.js applies the lightmap itself (applyShellLightmap), "after" is the game's
+    // own frame and "before" strips the map and gives the environment back for one shot
+    const live = await page.evaluate((names) => {
+      const set = new Set(names), mats = [];
+      window.__pipeOpts.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        let n = o, hit = false;
+        while (n && !hit) { hit = set.has(n.name); n = n.parent; }
+        if (hit) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (m && m.lightMap) mats.push(m); });
+      });
+      window.__shellLmLive = mats;
+      return mats.length;
+    }, manifest.meshes);
     for (const v of views) {
       await page.evaluate((cam) => { window.__EPIPHANY__.setCameraMode("workbench"); window.__EPIPHANY__.setCustomCamera(...cam); }, VIEWS[v]);
       await page.waitForTimeout(5000);
       await frames(page, 45);
       const base = `${outDir}/${st}_${v}`;
+      if (live) {
+        await page.evaluate(() => window.__shellLmLive.forEach((m) => {
+          m.userData.lmSaved = [m.lightMap, m.envMap, m.envMapIntensity];
+          m.lightMap = null; m.envMap = null; m.envMapIntensity = 1; m.needsUpdate = true;
+        }));
+        await frames(page, 30);
+      }
       await page.screenshot({ path: `${base}_raster_before.png`, timeout: 300000 });
-      await page.evaluate(async (n) => { const pt = window.__epiphanyPathTracer; pt.setDenoise(true); pt.setMaxSamples(n); await pt.enable(); await pt.renderSamples(n, { denoise: true }); }, SAMPLES);
+      if (live) {
+        await page.evaluate(() => window.__shellLmLive.forEach((m) => {
+          [m.lightMap, m.envMap, m.envMapIntensity] = m.userData.lmSaved; m.needsUpdate = true;
+        }));
+      }
+      // The path tracer skips the grade and tone maps at its own exposure, so give it the grade's current exposure
+      // (GARAGE_EXPOSURE in game.html) to compare like for like
+      await page.evaluate(async (n) => { const pt = window.__epiphanyPathTracer; pt.setDenoise(true); pt.setMaxSamples(n); pt.setExposure(window.__pipe.getStatus().exposure); await pt.enable(); await pt.renderSamples(n, { denoise: true }); }, SAMPLES);
       await frames(page, 2);
       await page.screenshot({ path: `${base}_pt.png`, timeout: 300000 });
       await page.evaluate(() => window.__epiphanyPathTracer.disable());
-      // Apply the lightmap (rebuilding local UVs on first use)
-      const applied = await page.evaluate(({ localUv, entry }) => {
+      // Apply the lightmap (rebuilding local UVs on first use), unless the game already does
+      const applied = live ? [] : await page.evaluate(({ localUv, entry }) => {
         const THREE = window.THREE, scene = window.__pipeOpts.scene;
         if (!window.__shellLm) {
           const byName = {};
-          localUv.planar.forEach((p) => { byName[p.mesh] = p; });
+          if (localUv) localUv.planar.forEach((p) => { byName[p.mesh] = p; });
+          else entry.meshes.forEach((m) => { byName[m] = "shipped"; });
           const meshes = [];
           scene.traverse((o) => {
             if (!o.isMesh) return;
@@ -61,11 +90,19 @@ try {
             while (n && !hit) { hit = byName[n.name] || null; n = n.parent; }
             if (hit) meshes.push([o, hit]);
           });
-          const rc = localUv.roomCenter;
+          const rc = localUv ? localUv.roomCenter : null;
           const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpC = new THREE.Vector3(), nrm = new THREE.Vector3(), ctr = new THREE.Vector3();
           const toB = (v) => [v.x, -v.z, v.y]; // glTF/three -> Blender axes
           const records = [];
           meshes.forEach(([o, p]) => {
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            // The lightmap carries the environment's diffuse light through the openings, so the environment map
+            // stops lighting these surfaces (they are rough: its specular share is small)
+            const lmMats = mats.map((m) => { const c = m.clone(); c.name = m.name; c.envMapIntensity = 0; return c; });
+            if (p === "shipped") {
+              records.push({ o, oldGeo: o.geometry, newGeo: o.geometry, oldMat: o.material, newMat: Array.isArray(o.material) ? lmMats : lmMats[0], lmMats });
+              return;
+            }
             o.updateMatrixWorld(true);
             const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
             const pos = geo.attributes.position;
@@ -87,8 +124,6 @@ try {
               });
             }
             geo.setAttribute("uv1", new THREE.BufferAttribute(uv, 2));
-            const mats = Array.isArray(o.material) ? o.material : [o.material];
-            const lmMats = mats.map((m) => { const c = m.clone(); c.name = m.name; return c; });
             records.push({ o, oldGeo: o.geometry, newGeo: geo, oldMat: o.material, newMat: Array.isArray(o.material) ? lmMats : lmMats[0], lmMats });
           });
           const loader = new THREE.TextureLoader();
@@ -99,6 +134,7 @@ try {
               if (!t) {
                 t = await loader.loadAsync(entry.file);
                 t.colorSpace = THREE.SRGBColorSpace;
+                t.flipY = false; // glTF UV convention, as GLTFLoader sets for every texture
                 t.channel = 1;
                 this.tex[entry.file] = t;
               }
@@ -114,11 +150,20 @@ try {
           };
         }
         return window.__shellLm.use(entry).then(() => window.__shellLm.records.map((r) => r.o.name));
-      }, { localUv, entry: Object.assign({}, manifest.states[st], { debugRed: !!process.env.DEBUG_RED }) });
+      }, { localUv, entry: Object.assign({ meshes: manifest.meshes }, manifest.states[st], { debugRed: !!process.env.DEBUG_RED }) });
       await frames(page, 45);
       await page.screenshot({ path: `${base}_raster_after.png`, timeout: 300000 });
-      await page.evaluate(() => window.__shellLm.off());
-      results[`${st}_${v}`] = { before: await luma(`${base}_raster_before.png`), after: await luma(`${base}_raster_after.png`), pt: await luma(`${base}_pt.png`), meshes: applied.length };
+      // EXPOSURES="1.06,2,3": the lightmapped frame again at each grade exposure, for calibrating against photos
+      const sweep = {};
+      for (const ex of (process.env.EXPOSURES || "").split(",").filter(Boolean).map(Number)) {
+        await page.evaluate((e) => window.__EPIPHANY__.perf.setGrade({ exposure: e }), ex);
+        await frames(page, 20);
+        await page.screenshot({ path: `${base}_raster_after_exp${ex}.png`, timeout: 300000 });
+        sweep[ex] = await luma(`${base}_raster_after_exp${ex}.png`);
+      }
+      if (Object.keys(sweep).length) await page.evaluate(() => window.__EPIPHANY__.perf.setGrade({ exposure: 1.06 }));
+      if (!live) await page.evaluate(() => window.__shellLm.off());
+      results[`${st}_${v}`] = { before: await luma(`${base}_raster_before.png`), after: await luma(`${base}_raster_after.png`), pt: await luma(`${base}_pt.png`), meshes: live || applied.length, live: !!live, exposureSweep: sweep };
       console.log(st, v, JSON.stringify(results[`${st}_${v}`]));
     }
   }

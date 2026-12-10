@@ -1,0 +1,34 @@
+{
+ "uvSet": 1,
+ "encoding": "sRGB of irradiance / intensity",
+ "meshes": [
+  "garage_breaker_panel",
+  "garage_ceiling_joists",
+  "garage_ceiling_sheathing",
+  "garage_door_panel_0",
+  "garage_door_panel_1",
+  "garage_door_panel_2",
+  "garage_door_panel_3",
+  "garage_door_tracks",
+  "garage_floor",
+  "garage_wall_back",
+  "garage_wall_front",
+  "garage_wall_left",
+  "garage_wall_right",
+  "garage_window",
+  "prop_house_door",
+  "garage_floor_stains"
+ ],
+ "states": {
+  "night": {
+   "file": "assets/garage_shell_lightmap_night.webp",
+   "intensity": 3.00364,
+   "meanIrradiance": 0.08309
+  },
+  "dawn": {
+   "file": "assets/garage_shell_lightmap_dawn.webp",
+   "intensity": 3.48543,
+   "meanIrradiance": 0.12815
+  }
+ }
+}

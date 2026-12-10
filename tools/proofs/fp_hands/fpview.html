@@ -36,9 +36,21 @@
   const draco = new THREE.DRACOLoader(); draco.setDecoderPath("/dist/vendor/draco/"); loader.setDRACOLoader(draco);
   loader.load(q.get("glb") || "/assets/fp_hands.glb", (g) => {
     scene.add(g.scene);
+    // ct=0 leaves the baked skin map off, for before and after frames from one build.
+    if (q.get("ct") !== "0") window.EPIPHANY_HUMAN_SHADERS.loadSkinCtMaps(THREE, g).then((n) => { window.__fp.ct = n; });
     g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
     if (q.get("cuff") === "0") { const c = g.scene.getObjectByName("fp_hands_cuff_mesh"); if (c) c.visible = false; }
-    window.__fp.ready = true;
+    // pose=<name>: epi-appendages-2's hand pose from assets/fp_hand_poses.json (parent-relative glTF quaternions
+    // over identity rest rotations). The wrist does not move, so the camera views still frame the hand.
+    if (!q.get("pose")) { window.__fp.ready = true; return; }
+    fetch("/assets/fp_hand_poses.json").then((r) => r.json()).then((j) => {
+      const p = j.poses[q.get("pose")];
+      for (const side of ["l", "r"]) for (const [n, quat] of Object.entries(p[side].bones)) {
+        const b = g.scene.getObjectByName(n);
+        if (b) b.quaternion.fromArray(quat);
+      }
+      window.__fp.ready = true;
+    }).catch((e) => { window.__fp.err = String(e); });
   }, undefined, (e) => { window.__fp.err = String(e); });
   // Hand axes of the left hand in glTF space (bind pose).
   const Wr = v([0.496, 1.117, 0.208]), A = v([0.431, -0.471, 0.769]).normalize(), D = v([0.750, 0.661, -0.016]).normalize(), L = v([-0.502, 0.584, 0.638]).normalize();

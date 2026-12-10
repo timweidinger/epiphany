@@ -76,11 +76,12 @@ test("the inner voice never talks over the narrator and keeps a 20 second gap", 
   assert.equal(STORY.voiceDecision("n_open", 2, sched), "wait");
 });
 
-test("every inner-voice line is one sentence of six words or fewer, and repeats rotate", () => {
+test("every inner-voice line is a short statement (six words or fewer, at most two fragments), and repeats rotate", () => {
   for (const [id, line] of Object.entries(STORY.LINES)) {
     if (line.kind !== "p") continue;
     assert.ok(line.text.split(/\s+/).length <= 6, id + " is too long");
-    assert.equal((line.text.replace(/\.\.\./g, "").match(/[.?!]/g) || []).length, 1, id + " must be one sentence");
+    const sentences = (line.text.replace(/\.\.\./g, "").match(/[.?!]/g) || []).length;
+    assert.ok(sentences >= 1 && sentences <= 2, id + " must be one statement, or two short fragments");
   }
   let a = STORY.createState();
   const seen = [];

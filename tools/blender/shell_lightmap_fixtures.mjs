@@ -12,5 +12,9 @@ if (!lighting.FIXTURES) {
   console.error("[fixtures] garage_lighting.js has no FIXTURES export yet");
   process.exit(1);
 }
-fs.writeFileSync(process.argv[2], JSON.stringify(lighting.FIXTURES, null, 1));
+// Colors as the game computes them (kelvinRgb, white-balanced like raster and the path tracer)
+const out = Object.assign({}, lighting.FIXTURES, {
+  list: lighting.FIXTURES.list.map((f) => (f.kelvin ? Object.assign({ color: lighting.kelvinRgb(f.kelvin) }, f) : f)),
+});
+fs.writeFileSync(process.argv[2], JSON.stringify(out, null, 1));
 console.log(`[fixtures] wrote ${process.argv[2]}`);

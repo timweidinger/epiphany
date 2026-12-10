@@ -30,14 +30,21 @@
     pressMaxRate: 0.018,   // m/s, fastest a press fit moves
     pressDeadband: 0.003,  // m the hand must push past the part before it moves at all
     creakStep: 0.002,      // m between press creaks
+    springBack: 0.005,     // m/s a spring-loaded press rides back out against the hand
+    springRate: 0.7,       // share of the press rate left while compressing a spring (a full push nets 7.6 mm/s)
     tickAngle: TAU / 6,    // rad between thread ticks
-    exitMargin: 0.03       // m past the approach point at which the part leaves the hole's line
+    exitMargin: 0.03,      // m past the approach point at which the part leaves the hole's line
+    keyPushPast: 0.04,     // m past the part a held Space key pushes it (the press rate's cap still limits it)
+    keyTurnRate: TAU,      // rad/s a held Space key runs a thread down (one turn a second)
+    keyLeverS: 1.8         // s a held Space key takes to work a lever through its travel (vise, torque wrench)
   };
 
   // How each ThermoLock-82 part goes in by hand. Geometry (axis, approach, pitch, turns) comes from
   // SIM.ASSEMBLY_KINEMATICS; this adds the verb.
   // interference: depth (m) over which a press fit has to be pushed home.
   // symmetric: the part goes in either end first.
+  // snap: a circlip; it clicks into its groove as it seats.
+  // spring: the press compresses springs under it, which push it back out until it seats.
   // Hand foley profiles for SPATIAL_AUDIO.playFoley (n = noise bursts, t = tones), in audio_spatial.js's profile format.
   const HAND_FOLEY = {
     pickup: { n: [[0.03, 0.02, "bp", 1900, 1400, 1.4, 1, 0, 0.003]], t: [["t", 1320, 1260, 0.05, 0.022, 0, 0.002]] },
@@ -57,24 +64,24 @@
     3: { verb: "thread", hand: "pinch" },
     4: { verb: "thread", hand: "pinch" },
     5: { verb: "insert", hand: "bottle" },
-    6: { verb: "insert", hand: "pinch" },
+    6: { verb: "press", interference: 0.004, hand: "pinch" },
     7: { verb: "insert", hand: "pen" },
-    8: { verb: "insert", symmetric: true, hand: "pinch" },
+    8: { verb: "press", interference: 0.003, snap: true, symmetric: true, hand: "pinch" },
     9: { verb: "insert", hand: "pinch" },
     10: { verb: "insert", hand: "pinch" },
-    11: { verb: "insert", symmetric: true, hand: "pinch" },
+    11: { verb: "press", interference: 0.003, symmetric: true, hand: "pinch" },
     12: { verb: "insert", symmetric: true, hand: "bottle" },
     13: { verb: "insert", symmetric: true, hand: "pinch" },
     14: { verb: "insert", symmetric: true, hand: "pinch" },
-    15: { verb: "insert", symmetric: true, hand: "pinch" },
-    16: { verb: "insert", hand: "can" },
+    15: { verb: "press", interference: 0.003, symmetric: true, hand: "pinch" },
+    16: { verb: "press", interference: 0.010, spring: true, hand: "can" },
     17: { verb: "thread", hand: "pinch" },
     18: { verb: "thread", hand: "pinch" },
     19: { verb: "thread", hand: "pinch" },
     20: { verb: "thread", hand: "pinch" }
   };
   // These lie the other way round on the mat, so the player has to turn them end for end before they fit.
-  const TRAY_FLIPPED = [3, 5];
+  const TRAY_FLIPPED = [3, 5, 7, 10];
 
   // ===================== Engagement core (pure) =====================
 
@@ -180,9 +187,12 @@
       if (st.along <= zone + 1e-9) {
         const push = st.along - target; // positive: the hand pushes in past the part
         if (Math.abs(push) > T.pressDeadband) {
-          const rate = clamp((push - Math.sign(push) * T.pressDeadband) * T.pressGain, -T.pressMaxRate, T.pressMaxRate);
+          let rate = clamp((push - Math.sign(push) * T.pressDeadband) * T.pressGain, -T.pressMaxRate, T.pressMaxRate);
+          if (fit.spring && rate > 0) rate *= T.springRate;
           st.along = clamp(st.along - rate * dt, 0, zone);
         }
+        // Springs under it push it back out unless the hand keeps pushing; once seated, it stays.
+        if (fit.spring && !st.seated) st.along = Math.min(zone, st.along + T.springBack * dt);
         while (st.along < st.creakAt - T.creakStep) { st.creakAt -= T.creakStep; ev.push({ type: "creak" }); }
         while (st.along > st.creakAt + T.creakStep) st.creakAt += T.creakStep;
       }
@@ -208,11 +218,20 @@
   //   transform that holds parts in the hand), carryY (m, world height of the hand), viewport() -> { w, h },
   //   colliders() -> [Box3 in frame coordinates], groundY(x, z, holdable) -> rest height for a part set down there,
   //   bounds: { minX, maxX, minZ, maxZ } (world), onEvent(type, data) }
-  // Whether the faint outline marking a held part's seat shows: never before the first part (the housing) is in,
-  // never while the last installed part is still settling, and only while an installable part is held but not yet
-  // on its hole's axis.
-  function showTargetOutline(o) {
-    return o.installedCount >= 1 && !o.settling && o.heldId !== null && o.heldId !== undefined && !!o.canInstall && o.heldPhase !== "engaged";
+  // What the bench shows to guide the player. target: what comes next (a part number, "vise", "wrench" for the
+  // torque wrench to take to a snug bolt, "torque" for its handle), or null. Nothing shows while the last part
+  // settles or while something other than the target is in the hand. glow: the target itself glows on the mat (and
+  // in the hand). outline: the part's warm outline at its seat, from the second part on (the housing's place is the
+  // vise). arrow: the way in, at the seat. Outline and arrow go once the part is on its hole's axis.
+  function benchCue(o) {
+    const t = o.target;
+    const free = t !== null && t !== undefined && !!o.live && !o.settling && (o.heldId === null || o.heldId === undefined || o.heldId === t);
+    const offAxis = o.heldPhase !== "engaged";
+    return {
+      glow: free,
+      outline: free && typeof t === "number" && o.installedCount >= 1 && offAxis,
+      arrow: free && (typeof t === "number" || t === "wrench") && offAxis
+    };
   }
 
   // cfg.isSettling() (optional): true while the last installed part is still settling; picking up waits for it.
@@ -467,6 +486,40 @@
       }
     }
 
+    // Keyboard: takes a part, the wrench or a lever by id, as a click on it would. Refused while it cannot be taken.
+    function take(id) {
+      const k = knobs.get(id);
+      if (k) {
+        if (k.enabled && !k.enabled()) return false;
+        knobDrag = k; restingKnob = null; restingInFit = null;
+        emit("knobGrab", { id: k.id });
+        return true;
+      }
+      const h = holdables.get(id);
+      if (!h || held || !h.object.visible || !grabbable(h)) return false;
+      grab(h);
+      return true;
+    }
+
+    // Keyboard: Space held for dt. Pulls a held lever round, or pushes a part on its hole's axis home (and runs a
+    // thread down). Returns whether it acted.
+    function keyPush(dt) {
+      if (knobDrag) { pendingTurn += (knobDrag.turns || 1) * TAU / TUNING.keyLeverS * dt; return true; }
+      // Lined up over its hole: Space moves it in onto the axis, as the hand moving toward the hole would.
+      if (held && held.phase === "aligning") { held.keyIn = true; return true; }
+      if (!held || held.phase !== "engaged" || !held.fit || !held.h.st) return false;
+      held.alongTarget = held.h.st.along - TUNING.keyPushPast;
+      // A thread starts turning only once the part sits square on it, so a held key never cross-threads it.
+      const st = held.h.st, f = held.fit;
+      if (f.verb === "thread" && (st.spin < (f.turns || 0) * TAU - 1e-9 || st.tilt < TUNING.crossTilt * 0.5)) pendingTurn += TUNING.keyTurnRate * dt;
+      return true;
+    }
+
+    // Keyboard: Space let go. The hand stops pushing and holds the part where it is (springs can push it back).
+    function keyEase() {
+      if (held && held.h.st) held.alongTarget = held.h.st.along;
+    }
+
     // Mouse wheel or a two-finger twist: positive deltaY loosens, like turning a knob away.
     function wheel(deltaY) {
       if (knobDrag || (held && held.phase === "engaged")) {
@@ -664,11 +717,11 @@
         if (held.phase === "aligning") {
           v3.copy(h.axisLocal).applyQuaternion(held.quat);
           held.flipped = v3.dot(_axisW) < -0.05;
-          if (held.a > 0.95 && s <= f.approach + 0.012 && !held.flip) {
+          if (held.a > 0.95 && (s <= f.approach + 0.012 || held.keyIn) && !held.flip) {
             held.phase = "engaged";
             held.a = 1;
             h.st = createEngageState(f, false);
-            held.alongTarget = Math.max(s, 0);
+            held.alongTarget = held.keyIn ? Math.min(Math.max(s, 0), f.approach) : Math.max(s, 0);
             emit("align", { id: h.id, flipped: held.flipped });
           }
         }
@@ -694,6 +747,7 @@
         }
       }
       pendingTurn = 0;
+      held.keyIn = false;
 
       // 5. Pose. Free: the part's center follows the hand, swaying a little with its motion.
       _freeQ.copy(held.quat);
@@ -824,6 +878,9 @@
       pointerMove: pointerMove,
       pointerUp: pointerUp,
       wheel: wheel,
+      take: take,
+      keyPush: keyPush,
+      keyEase: keyEase,
       flip: flip,
       hover: hover,
       update: update,
@@ -852,6 +909,6 @@
     stepEngaged: stepEngaged,
     threadTravel: threadTravel,
     createBench: createBench,
-    showTargetOutline: showTargetOutline
+    benchCue: benchCue
   };
 });

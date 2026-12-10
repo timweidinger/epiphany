@@ -54,7 +54,14 @@
     { id: "core_seen", beat: 10, stage: 2, word: "Look", needs: ["halves_apart"], min: 1, objective: "Look inside" },
 
     // Stage 5 (beat 37), fixed early so the world model can key the shipping box to it: the box waits on a shelf until fetched.
-    { id: "box_fetched", beat: 37, stage: 5, word: "Fetch", afterStage: "tested", needs: [], min: 1, objective: "Get the shipping box" }
+    { id: "box_fetched", beat: 37, stage: 5, word: "Fetch", afterStage: "tested", needs: [], min: 1, objective: "Get the shipping box" },
+    // Beat 37 packed by hand. `handPack` rows run only with the hand-pack switch on; with it off the Pack button does all six.
+    { id: "foam_in", beat: 37, stage: 5, word: "Pack", afterStage: "tested", handPack: true, needs: ["box_fetched"], min: 2, objective: "Pack it for Meridian" },
+    { id: "valve_boxed", beat: 37, stage: 5, word: "Pack", afterStage: "tested", handPack: true, needs: ["foam_in"], min: 2, objective: "Pack it for Meridian" },
+    { id: "card_in", beat: 37, stage: 5, word: "Pack", afterStage: "tested", handPack: true, needs: ["valve_boxed"], min: 2, objective: "Pack it for Meridian" },
+    { id: "flaps_closed", beat: 37, stage: 5, word: "Pack", afterStage: "tested", handPack: true, needs: ["card_in"], min: 2, objective: "Pack it for Meridian" },
+    { id: "box_taped", beat: 37, stage: 5, word: "Pack", afterStage: "tested", handPack: true, needs: ["flaps_closed"], min: 4, objective: "Pack it for Meridian" },
+    { id: "label_on", beat: 37, stage: 5, word: "Pack", afterStage: "tested", handPack: true, needs: ["box_taped"], min: 3, objective: "Pack it for Meridian" }
   ];
 
   const STEP_MAP = {};
@@ -65,6 +72,29 @@
   // pair: the line may follow the previous inner-voice line inside the 20 second gap.
   // noGap: the line ignores the 20 second gap altogether (the lead's ruling for "Coolant.").
   const LINES = {
+    // The prologue (ACT1_STORY.md section 14). Every thought is placed by hand, so none waits on the 20 s gap.
+    n_pro_open: { kind: "n", text: "Roger had worked the end of line four at Halvorsen Stamping for eleven years." },
+    p_pro_early: { kind: "p", noGap: true, text: "Twenty minutes early. Again." },
+    p_pro_flyer: { kind: "p", noGap: true, text: "That's new." },
+    p_pro_nothing: { kind: "p", noGap: true, text: "Probably nothing." },
+    p_pro_rhythm: { kind: "p", noGap: true, text: "Same bracket. Eleven years." },
+    p_pro_stopped: { kind: "p", noGap: true, text: "That's not a jam." },
+    v_pro_dale_office: { kind: "v", speaker: "Dale Pruitt", text: "Roger. Need you in the office a minute." },
+    p_pro_minute: { kind: "p", noGap: true, text: "A minute." },
+    v_pro_linda_seat: { kind: "v", speaker: "Linda Marsh", text: "Have a seat, Roger. This won't take long." },
+    v_pro_linda_cut: { kind: "v", speaker: "Linda Marsh", text: "Due to lost volume, Halvorsen is eliminating twelve positions on the press lines, effective today." },
+    v_pro_dale_work: { kind: "v", speaker: "Dale Pruitt", text: "It's not about your work." },
+    p_pro_eleven: { kind: "p", noGap: true, text: "Eleven years." },
+    v_pro_linda_envelope: { kind: "v", speaker: "Linda Marsh", text: "Your final check and severance details are in the envelope." },
+    v_pro_linda_badge: { kind: "v", speaker: "Linda Marsh", text: "I'll need your badge." },
+    v_pro_dale_sorry: { kind: "v", speaker: "Dale Pruitt", text: "I'm sorry, Roger." },
+    p_pro_dont_look: { kind: "p", noGap: true, text: "Don't look at anybody." },
+    p_pro_money: { kind: "p", noGap: true, text: "House payment's due on the first." },
+    p_pro_badge: { kind: "p", noGap: true, text: "Can't even clock out." },
+    p_pro_okay: { kind: "p", noGap: true, text: "Okay. Get to the car." },
+    p_pro_gauge: { kind: "p", noGap: true, text: "No. Not today." },
+    p_pro_kidding: { kind: "p", noGap: true, text: "You've got to be kidding me." },
+    n_open_pro: { kind: "n", text: "He made it home with the needle in the red. By Saturday morning, the car was dripping on the floor." },
     n_open: { kind: "n", text: "They let you go on a Friday. By Saturday the car was leaking too." },
     n_wait: { kind: "n", text: "You had an hour to sit there. Mostly you thought about money." },
     p_not_condensation: { kind: "p", text: "That's not condensation.", blocked: "DROP" },

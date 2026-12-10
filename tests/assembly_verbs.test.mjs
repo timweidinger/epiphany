@@ -123,7 +123,7 @@ function loadThree() {
   return ctx.THREE;
 }
 
-test("nothing can be picked up while the last part is still settling", () => {
+test("nothing can be picked up, by mouse or Tab, while the last part is still settling", () => {
   const THREE = loadThree();
   const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 10);
   camera.position.set(0, 0.3, 0.6);
@@ -144,18 +144,46 @@ test("nothing can be picked up while the last part is still settling", () => {
   bench.registerHoldable({ id: 2, object: part, centroid: new THREE.Vector3(), radius: 0.02, axisLocal: new THREE.Vector3(1, 0, 0), fitId: 2 });
   const ray = new THREE.Ray(camera.position.clone(), new THREE.Vector3().sub(camera.position).normalize());
   assert.equal(bench.pointerDown(ray), false, "refused while settling");
+  assert.equal(bench.take(2), false, "Tab is refused too");
   assert.equal(bench.getHeld(), null);
   settling = false;
   assert.equal(bench.pointerDown(ray), true, "taken once settled");
   assert.equal(bench.getHeld(), 2);
 });
 
-test("the seat outline waits for the housing, for the last part to settle, and for a held part", () => {
-  const base = { installedCount: 3, settling: false, heldId: 4, heldPhase: "carry", canInstall: true };
-  assert.equal(verbs.showTargetOutline(base), true);
-  assert.equal(verbs.showTargetOutline({ ...base, installedCount: 0, heldId: 1 }), false, "none before part 1 is in");
-  assert.equal(verbs.showTargetOutline({ ...base, settling: true }), false, "none while the last part settles");
-  assert.equal(verbs.showTargetOutline({ ...base, heldId: null }), false, "none at rest");
-  assert.equal(verbs.showTargetOutline({ ...base, heldPhase: "engaged" }), false, "gone once on the axis");
-  assert.equal(verbs.showTargetOutline({ ...base, canInstall: false }), false, "not for a part out of order");
+test("the cue shows the next part and its seat once the last part settles, and the seat marker goes on the axis", () => {
+  const base = { target: 4, live: true, installedCount: 3, settling: false, heldId: null, heldPhase: null };
+  assert.deepEqual(verbs.benchCue(base), { glow: true, outline: true, arrow: true }, "part and seat both show before it is picked up");
+  assert.deepEqual(verbs.benchCue({ ...base, heldId: 4, heldPhase: "carry" }), { glow: true, outline: true, arrow: true }, "and while it is carried");
+  assert.deepEqual(verbs.benchCue({ ...base, heldId: 4, heldPhase: "engaged" }), { glow: true, outline: false, arrow: false }, "the seat marker goes on the axis");
+  assert.deepEqual(verbs.benchCue({ ...base, settling: true }), { glow: false, outline: false, arrow: false }, "nothing while the last part settles");
+  assert.deepEqual(verbs.benchCue({ ...base, target: 1, installedCount: 0 }), { glow: true, outline: false, arrow: true }, "part 1: no housing outline, an arrow into the vise");
+  assert.deepEqual(verbs.benchCue({ ...base, target: "vise", installedCount: 1 }), { glow: true, outline: false, arrow: false });
+  assert.deepEqual(verbs.benchCue({ ...base, target: "wrench" }), { glow: true, outline: false, arrow: true });
+  assert.equal(verbs.benchCue({ ...base, heldId: "wrench" }).glow, false, "something else in the hand");
+});
+
+test("the dome cap compresses its springs: it rides back out unless the hand keeps pushing", () => {
+  const fit = fitFor(16);
+  assert.ok(fit.spring);
+  const st = verbs.createEngageState(fit, false);
+  run(fit, st, 120, { alongTarget: -0.03 });
+  const partWay = verbs.createEngageState(fit, false);
+  partWay.along = fit.interference;
+  run(fit, partWay, 60, { alongTarget: -0.03 });
+  const pushedTo = partWay.along;
+  assert.ok(pushedTo < fit.interference, "pushing moves it in");
+  run(fit, partWay, 60, { alongTarget: pushedTo }); // the hand stops pushing and just holds where it is
+  assert.ok(partWay.along > pushedTo + 0.002, "the springs push it back out");
+  const seen = run(fit, st, 240, { alongTarget: -0.03 });
+  assert.ok(seen.includes("seat"), "a steady push seats it");
+});
+
+test("parts 6 to 20 that go in one way round lie reversed, and the rubber parts and circlip press in", () => {
+  for (const i of [7, 10]) {
+    assert.ok(verbs.TRAY_FLIPPED.includes(i), `part ${i} lies reversed`);
+    assert.ok(!verbs.THERMOLOCK_VERBS[i].symmetric, `part ${i} goes in one way only`);
+  }
+  for (const i of [6, 8, 11, 15]) assert.equal(verbs.THERMOLOCK_VERBS[i].verb, "press", `part ${i}`);
+  assert.equal(verbs.THERMOLOCK_VERBS[8].snap, true);
 });

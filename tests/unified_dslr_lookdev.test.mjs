@@ -568,7 +568,7 @@ test("installPcssContactShadows patches Three.js r187 shadowmap_pars_fragment id
   assert.equal(first, true, "installPcssContactShadows must return true on real Three.js r187");
   const patchedOnce = ctx.THREE.ShaderChunk.shadowmap_pars_fragment;
   assert.ok(patchedOnce.includes("EPIPHANY_PCSS_R8"), "Patched chunk must include PCSS marker");
-  assert.ok(patchedOnce.includes("epiphanyPcssIgn"), "Patched chunk must define IGN helper");
+  assert.ok(patchedOnce.includes("rotAngle = epiphanyPcssNoise( gl_FragCoord.xy )") && !patchedOnce.includes("epiphanyPcssIgn"), "PCSS rotates its disk with white noise, not interleaved gradient noise (a still frame shows IGN as a weave)");
   assert.ok(patchedOnce.includes("avgBlockerDepth"), "Patched chunk must compute blocker search average depth");
   assert.ok(patchedOnce.includes("getPointShadow"), "Patched chunk must preserve getPointShadow intact");
   assert.ok(patchedOnce.includes("#elif defined( SHADOWMAP_TYPE_VSM )"), "Patched chunk must preserve VSM branch");

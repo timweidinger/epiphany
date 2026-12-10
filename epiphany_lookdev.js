@@ -932,8 +932,13 @@
     if (r187AnchorIdx !== -1 && r187EndIdx !== -1) {
       const r187Block = [
         PCSS_MARKER,
-        "\t\tfloat epiphanyPcssIgn( vec2 p ) {",
-        "\t\t\treturn fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) );",
+        // Per-pixel disk rotation from a white-noise hash. Interleaved gradient noise (the earlier choice) only
+        // looks random once TAA averages it over frames; held still it reads as a diagonal weave in wide penumbrae
+        // such as the car's curved panels. White noise reads as the fine grain the grade already adds.
+        "\t\tfloat epiphanyPcssNoise( vec2 p ) {",
+        "\t\t\tvec3 p3 = fract( vec3( p.xyx ) * 0.1031 );",
+        "\t\t\tp3 += dot( p3, p3.yzx + 33.33 );",
+        "\t\t\treturn fract( ( p3.x + p3.y ) * p3.z );",
         "\t\t}",
         "\t\tfloat getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {",
         "\t\t\tfloat shadow = 1.0;",
@@ -947,7 +952,7 @@
         "\t\t\tbool frustumTest = inFrustum && shadowCoord.z <= 1.0;",
         "\t\t\tif ( frustumTest ) {",
         "\t\t\t\tvec2 texelSize = vec2( 1.0 ) / shadowMapSize;",
-        "\t\t\t\tfloat rotAngle = epiphanyPcssIgn( gl_FragCoord.xy ) * 6.2831853;",
+        "\t\t\t\tfloat rotAngle = epiphanyPcssNoise( gl_FragCoord.xy ) * 6.2831853;",
         "\t\t\t\tfloat radiusScale = clamp( shadowRadius, 1.0, 3.5 );",
         "\t\t\t\tvec2 probeRadius = texelSize * min( 5.5, 2.0 + radiusScale * 1.25 );",
         "\t\t\t\tfloat probeSum = 0.0;",
@@ -996,8 +1001,10 @@
 
     const helperGlsl = [
       PCSS_MARKER,
-      "\tfloat epiphanyPcssIgn( vec2 p ) {",
-      "\t\treturn fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) );",
+      "\tfloat epiphanyPcssNoise( vec2 p ) {",
+      "\t\tvec3 p3 = fract( vec3( p.xyx ) * 0.1031 );",
+      "\t\tp3 += dot( p3, p3.yzx + 33.33 );",
+      "\t\treturn fract( ( p3.x + p3.y ) * p3.z );",
       "\t}",
       "\t"
     ].join("\n");
@@ -1006,7 +1013,7 @@
       "#elif defined( SHADOWMAP_TYPE_PCF_SOFT )",
       "\t\t\t" + PCSS_MARKER,
       "\t\t\tvec2 texelSize = vec2( 1.0 ) / shadowMapSize;",
-      "\t\t\tfloat rotAngle = epiphanyPcssIgn( gl_FragCoord.xy ) * 6.2831853;",
+      "\t\t\tfloat rotAngle = epiphanyPcssNoise( gl_FragCoord.xy ) * 6.2831853;",
       "\t\t\tfloat radiusScale = clamp( shadowRadius, 1.0, 3.5 );",
       "\t\t\tvec2 searchRadiusUv = texelSize * ( 4.2 + radiusScale * 2.1 );",
       "\t\t\tfloat blockerSum = 0.0;",
@@ -1948,6 +1955,7 @@
         uGrain: { value: 0.03 },
         uTime: { value: 0.0 },
         uWarmth: { value: 0.0 },
+        uHighlightHue: { value: 0.0 },
         uShadowTint: { value: new THREE.Vector3(1.01, 0.985, 0.95) },
         uHighlightTint: { value: new THREE.Vector3(1.03, 0.995, 0.945) }
       },
@@ -1962,6 +1970,7 @@
         "uniform float uGrain;",
         "uniform float uTime;",
         "uniform float uWarmth;",
+        "uniform float uHighlightHue;",
         "uniform vec3 uShadowTint;",
         "uniform vec3 uHighlightTint;",
         "varying vec2 vUv;",
@@ -1989,7 +1998,12 @@
         "  float g = texture2D(tDiffuse, vUv).g;",
         "  float b = texture2D(tDiffuse, clamp(vUv - caOff, vec2(0.0), vec2(1.0))).b;",
         "  vec3 col = vec3(r, g, b) * uExposure;",
-        "  col = acesFilm(col);",
+        // Bright highlights keep their hue: the per-channel curve bleaches a sunlit green panel to beige, while a
+        // camera's highlight roll-off keeps it green. Above about 1.0 the result moves toward the same curve
+        // applied to the brightest channel with the color's ratios kept, by uHighlightHue.
+        "  float hMax = max(max(col.r, col.g), col.b);",
+        "  vec3 hueKept = col * (acesFilm(vec3(hMax)).g / max(hMax, 1e-4));",
+        "  col = mix(acesFilm(col), clamp(hueKept, 0.0, 1.0), smoothstep(1.0, 4.0, hMax) * uHighlightHue);",
         "  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));",
         "  vec3 shTint = mix(uShadowTint, vec3(1.03, 0.985, 0.925), uWarmth);",
         "  vec3 hiTint = mix(uHighlightTint, vec3(1.07, 1.00, 0.90), uWarmth);",
@@ -2012,6 +2026,10 @@
         "  float lumaN = (0.7 * fine + 0.45 * clump) * uGrain * (1.6 - 1.25 * l2);",
         "  vec3 chromaN = (vec3(hash12(gp + 17.1), hash12(gp + 41.3), hash12(gp + 73.9)) - 0.5) * uGrain * 0.25 * (1.0 - l2);",
         "  col = clamp(col + vec3(lumaN) + chromaN, 0.0, 1.0);",
+        // Output dither: triangular noise of +-1 code value before the 8-bit write, independent of the grain, so
+        // dark smooth gradients (the car door) never step into visible bands even with the grain turned down
+        "  float dith = hash12(gl_FragCoord.xy + 71.7 + grainSeed) + hash12(gl_FragCoord.xy + 213.1 + grainSeed) - 1.0;",
+        "  col = clamp(col + vec3(dith / 255.0), 0.0, 1.0);",
         "  gl_FragColor = vec4(col, 1.0);",
         "}"
       ].join("\n")
@@ -2683,6 +2701,7 @@
       if (!params) return;
       if (typeof params.exposure === "number") gradePass.uniforms.uExposure.value = params.exposure;
       if (typeof params.warmth === "number") gradePass.uniforms.uWarmth.value = params.warmth;
+      if (typeof params.highlightHue === "number") gradePass.uniforms.uHighlightHue.value = params.highlightHue;
       if (typeof params.vignette === "number") gradePass.uniforms.uVignette.value = params.vignette;
       if (typeof params.chroma === "number") gradePass.uniforms.uChroma.value = params.chroma;
       if (typeof params.grain === "number") gradePass.uniforms.uGrain.value = params.grain;

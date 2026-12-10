@@ -29,9 +29,9 @@
   const FIXTURE_LIST = [
     // Three shop fixtures, as in a typical two-car garage, all on at night and at 8:10 AM: between the bench and the
     // car, over the car's bay and over the right bay. Each is its own node in garage_shell.glb, hung under a joist.
-    Object.assign({ id: "shop_bench", position: [0.0, 2.535, -1.35], shellNode: "garage_shop_light" }, SHOP_LIGHT),
+    Object.assign({ id: "shop_bench", position: [0.0, 2.535, -1.35], shellNode: "garage_shop_light", shadowMapSize: 1024 }, SHOP_LIGHT),
     Object.assign({ id: "shop_car", position: [-1.65, 2.535, -0.5116], shellNode: "garage_shop_light_car" }, SHOP_LIGHT),
-    Object.assign({ id: "shop_right_bay", position: [1.75, 2.535, 0.3012], shellNode: "garage_shop_light_right_bay" }, SHOP_LIGHT),
+    Object.assign({ id: "shop_right_bay", position: [1.75, 2.535, 0.3012], shellNode: "garage_shop_light_right_bay", shadowMapSize: 1024 }, SHOP_LIGHT),
     // The desk lamp: a 1,100 lm 2700 K bulb in a shade that passes about 75% of it through its 7 cm mouth. Position
     // and aim are the mouth's center and normal, measured from prop_lamp. A live light only, not baked.
     { id: "bench_lamp", kind: "bulb", lumens: 1100, kelvin: 2700, shadeEfficiency: 0.75, halfAngleDeg: 55, radius: 0.035,
@@ -104,11 +104,14 @@
         light.target.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
         shadow(light, 2048, { left: -3.8, right: 3.8, top: 3.2, bottom: -2.0, near: 0.5, far: 14.0, bias: -0.00035, normalBias: 0.024 });
       } else if (f.kind === "tube") {
-        // A downward Lambertian panel: on-axis intensity flux / pi, falling off smoothly toward the horizontal.
-        light = new THREE.SpotLight(0xffffff, rasterIntensity(f), 0, 88 * Math.PI / 180, 1.0, 2.0);
+        // A downward Lambertian panel: on-axis intensity flux / pi, falling off smoothly to zero at 75 degrees. A
+        // wider cone needs a shadow map so wide that its texels are centimeters across at the car, which shows as a
+        // fine crosshatch of self-shadowing on curved panels; the light past 75 degrees only grazes the upper walls.
+        light = new THREE.SpotLight(0xffffff, rasterIntensity(f), 0, 75 * Math.PI / 180, 1.0, 2.0);
         light.position.set(f.position[0], f.position[1] - 0.01, f.position[2]);
         light.target.position.set(f.position[0], 0, f.position[2]);
-        shadow(light, f.shellNode ? 2048 : 1024, { near: 0.25, far: 4.2, bias: -0.0004, normalBias: 0.02, radius: 7.0 });
+        shadow(light, f.shadowMapSize || 2048, { near: 0.25, far: 4.2, bias: -0.0004, normalBias: 0.03, radius: 7.0 });
+        // The car's fixture gets the 2048 map, since the car's curved panels show shadow texels most.
       } else {
         light = new THREE.SpotLight(0xffffff, rasterIntensity(f), 0, f.halfAngleDeg * Math.PI / 180, 0.85, 2.0);
         light.position.set(f.position[0], f.position[1], f.position[2]);
@@ -132,11 +135,12 @@
         beam.scale.copy(nightBeam.scale);
       } else {
         // The dust shaft runs from the window along the sun direction. Sun rays are parallel, so the cone is
-        // narrowed to a gentle flare.
+        // narrowed to a gentle flare, and it fades out about a meter in: the shaft mesh has no soft depth fade,
+        // so a longer one cuts a hard-edged oval into the car beside the window.
         const d = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0].aim;
         beam.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
         beam.quaternion.setFromUnitVectors(beam.up.clone().set(0, -1, 0), beam.up.clone().set(d[0], d[1], d[2]).normalize());
-        beam.scale.set(0.7, 5.6 / 3.6, 0.7);
+        beam.scale.set(0.45, 0.3, 0.45);
       }
       beam.updateMatrixWorld();
     }
@@ -150,27 +154,94 @@
       if (scene) scene.environmentIntensity = ENVIRONMENT[lastMorning ? "dawn" : "night"];
       aimBeam(lastMorning);
       if (exterior) exterior.setTime(lastMorning);
+      if (lightmapped) applyShellLightmap(lastMorning ? "dawn" : "night");
     }
 
-    // Called once the shell GLB is in the scene: puts the outdoors behind its window glass, adds the cloned shop
-    // fixtures and weathers the brick.
+    // epi-clarity's room-bounce bake for the shell: per state, a lightmap on uv channel 1 holding all indirect light
+    // (bounce from the tubes, the tubes' upward share, the environment through the openings). The tubes' downward
+    // direct light, the sun's direct light and the desk lamp stay live. The map replaces the environment's light on
+    // these surfaces, so their environment contribution is set to zero.
+    const LIGHTMAP_MANIFEST = "assets/garage_shell_lightmap.json";
+    let lightmapped = null;      // [{ mesh, material }] once the shell and the manifest are in
+    let lightmapManifest = null;
+    const lightmapTextures = {};
+    function lightmapTexture(state) {
+      if (!lightmapTextures[state]) {
+        lightmapTextures[state] = new Promise(function (resolve, reject) {
+          new THREE.TextureLoader().load(lightmapManifest.states[state].file, function (t) {
+            t.colorSpace = THREE.SRGBColorSpace;
+            t.channel = lightmapManifest.uvSet;
+            // glTF UVs have their origin at the top left, like every texture GLTFLoader loads; the default flip
+            // put each texel on the wrong surface.
+            t.flipY = false;
+            resolve(t);
+          }, undefined, reject);
+        });
+      }
+      return lightmapTextures[state];
+    }
+    function applyShellLightmap(state) {
+      if (!lightmapped || !lightmapManifest.states[state]) return Promise.resolve(false);
+      return lightmapTexture(state).then(function (tex) {
+        if ((lastMorning ? "dawn" : "night") !== state) return false;
+        lightmapped.forEach(function (m) {
+          m.lightMap = tex;
+          m.lightMapIntensity = lightmapManifest.states[state].intensity;
+          // An explicit envMap at intensity 0: with no envMap of its own a material takes scene.environment at the
+          // scene's environmentIntensity, whatever its envMapIntensity says.
+          m.envMap = scene.environment;
+          m.envMapIntensity = 0;
+          m.needsUpdate = true;
+        });
+        // Load the other state in the background so a time-of-day change swaps without a wait.
+        lightmapTexture(state === "dawn" ? "night" : "dawn");
+        return true;
+      });
+    }
+    function prepareShellLightmap(shellRoot) {
+      if (typeof fetch !== "function") return;
+      fetch(LIGHTMAP_MANIFEST).then(function (r) { return r.ok ? r.json() : null; }).then(function (manifest) {
+        if (!manifest) return;
+        lightmapManifest = manifest;
+        const listed = new Set();
+        manifest.meshes.forEach(function (name) {
+          const node = shellRoot.getObjectByName(name);
+          if (node) node.traverse(function (o) { if (o.isMesh) listed.add(o); });
+        });
+        // A material also used by a mesh outside the bake gets its own copy for the baked meshes.
+        const shared = new Set();
+        shellRoot.traverse(function (o) { if (o.isMesh && !listed.has(o) && o.material && !Array.isArray(o.material)) shared.add(o.material); });
+        const copies = new Map();
+        const mats = new Set();
+        listed.forEach(function (o) {
+          let m = o.material;
+          if (!m || Array.isArray(m)) return;
+          if (shared.has(m)) {
+            if (!copies.has(m)) {
+              const c = m.clone();
+              c.onBeforeCompile = m.onBeforeCompile;
+              c.customProgramCacheKey = m.customProgramCacheKey;
+              // clone() copies userData through JSON, which would flatten the path tracer's stand-in material.
+              c.userData.pathTracerMaterial = m.userData.pathTracerMaterial;
+              copies.set(m, c);
+            }
+            m = o.material = copies.get(m);
+          }
+          mats.add(m);
+        });
+        lightmapped = Array.from(mats);
+        applyShellLightmap(lastMorning ? "dawn" : "night");
+      }).catch(function () {});
+    }
+
+    // Called once the shell GLB is in the scene: puts the outdoors behind its window glass and weathers the brick.
     function attachShell(shellRoot) {
       if (exterior || !THREE) return;
       exterior = createWindowExterior(THREE, shellRoot);
       if (exterior) exterior.setTime(lastMorning);
-      const source = shellRoot.getObjectByName("garage_shop_light");
-      if (source && source.parent) {
-        FIXTURE_LIST.forEach(function (f) {
-          if (f.cloneOf !== source.name) return;
-          const copy = source.clone();
-          copy.name = "garage_shop_light_" + f.id;
-          copy.position.set(f.position[0], source.position.y, f.position[2]);
-          source.parent.add(copy);
-          copy.updateMatrixWorld(true);
-        });
-      }
       weatherBrick(shellRoot);
       sealShellForPathTracer(shellRoot);
+      prepareShellLightmap(shellRoot);
     }
 
     // The shell's walls and ceiling are single-sided, which the path tracer honors: seen from outside they let the
@@ -221,6 +292,14 @@
             upLight.color.setRGB(rgb[0], rgb[1], rgb[2]);
             out.push(upLight);
           }
+        } else if (TPT.PhysicalSpotLight) {
+          // A spot with the shade mouth's radius and the raster cone, not a disc: a disc emits into the whole
+          // hemisphere and lit the wall behind the lamp at grazing angles, where the real shade cuts the light off.
+          light = new TPT.PhysicalSpotLight(0xffffff, rasterIntensity(f), 0, f.halfAngleDeg * Math.PI / 180, 0.85, 2.0);
+          light.radius = f.radius;
+          light.position.set(f.position[0], f.position[1], f.position[2]);
+          light.target.position.set(f.position[0] + f.aim[0], f.position[1] + f.aim[1], f.position[2] + f.aim[2]);
+          light.target.updateMatrixWorld();
         } else {
           light = new TPT.ShapedAreaLight(0xffffff, areaLuminance(f), f.radius * 2, f.radius * 2);
           light.isCircular = true;
@@ -236,6 +315,7 @@
     apply(false);
     return {
       apply: apply, attachShell: attachShell, setWindowBeam: setWindowBeam, buildPathTracerLights: buildPathTracerLights,
+      applyShellLightmap: applyShellLightmap,
       lights: lights, isMorning: function () { return lastMorning; }, lightMapScale: LIGHTMAP_SCALE
     };
   }
@@ -465,6 +545,16 @@
   // it went dark and muddy, and needs its own tuning.
   const CAR_REFLECTIVE = /^gw_(car_paint|car_glass|car_mirror_glass|car_chrome|car_bulb_glass|int_chrome|int_mirror)/i;
 
+  // The paint's packed clear-coat, roughness and metalness texture also carries per-texel metallic flake noise. At
+  // play distances it aliases into a fine regular dot grid across the panels, so those three channels are sampled
+  // four mip levels blurrier: the broad wear variation stays, the flake grid goes.
+  const PAINT_MAP_BIAS = "4.0";
+  function blurredChunk(THREE, chunk, sample) {
+    const src = THREE.ShaderChunk[chunk];
+    if (src.indexOf(sample + " )") === -1) throw new Error("car paint: three.js " + chunk + " no longer samples " + sample);
+    return src.replace(sample + " )", sample + ", " + PAINT_MAP_BIAS + " )");
+  }
+
   // The car is a 15-year-old daily driver parked outside most of its life: the clear coat on the upward-facing
   // panels (hood, roof, trunk lid) is sun-faded and lightly oxidized, so it is rougher, thinner and slightly chalky
   // in blotches, while the sides keep their gloss. Raster only; it keys on the panel's own normal, so the raised
@@ -478,8 +568,10 @@
         .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvPaintUp = objectNormal;\nvPaintPos = position;");
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vPaintUp;\nvarying vec3 vPaintPos;\n" + BRICK_NOISE.replace("varying vec3 vBrickWorld;", ""))
+        .replace("#include <roughnessmap_fragment>", blurredChunk(THREE, "roughnessmap_fragment", "texture2D( roughnessMap, vRoughnessMapUv"))
+        .replace("#include <metalnessmap_fragment>", blurredChunk(THREE, "metalnessmap_fragment", "texture2D( metalnessMap, vMetalnessMapUv"))
         .replace("#include <lights_physical_fragment>", [
-          "#include <lights_physical_fragment>",
+          blurredChunk(THREE, "lights_physical_fragment", "texture2D( clearcoatMap, vClearcoatMapUv"),
           "float paintBlotch = brickFbm(vPaintPos.xz * 3.0 + vPaintPos.y * 1.7);",
           "float paintSun = smoothstep(0.5, 0.85, normalize(vPaintUp).y) * smoothstep(0.25, 0.7, paintBlotch);",
           "material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.42, paintSun);",

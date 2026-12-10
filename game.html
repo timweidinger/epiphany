@@ -367,6 +367,11 @@ body.fpLookFree #interactPrompt {
 }
 
 /* A notice that arrives while David is speaking: its own line above his subtitle, which it never replaces. */
+/* The word by the cursor when a part is taken out of turn at the bench */
+#benchNudge { position: fixed; z-index: 40; transform: translateX(-50%); pointer-events: none; opacity: 0;
+  font: 700 18px/1 system-ui, sans-serif; letter-spacing: 0.04em; color: #ffcf8f; text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
+#benchNudge.on { animation: benchNudge 1.1s ease-out; }
+@keyframes benchNudge { 0% { opacity: 0; margin-top: 4px; } 15% { opacity: 1; margin-top: 0; } 70% { opacity: 1; } 100% { opacity: 0; margin-top: -6px; } }
 #noticeLine {
   max-width: min(640px, 100%);
   text-align: center;
@@ -917,6 +922,8 @@ body.fpPaused #subtitleBar, body.fpSettingsOpen #subtitleBar, body.fpPaused #not
   letter-spacing: 0.04em;
 }
 #fpSettings .fpResume:hover { border-color: var(--epi-brass, var(--amber)); color: var(--epi-ink, var(--ink)); }
+/* Keyboard players move through the panel with Tab: the focused control shows a ring. */
+#fpSettings :focus-visible { outline: 2px solid var(--epi-brass, var(--amber)); outline-offset: 2px; }
 /* Touch players open this panel from the HUD menu: 44 px targets. */
 @media (pointer: coarse) {
   #fpSettings .fpRow, #fpSettings .fpResume { min-height: 44px; }
@@ -1358,9 +1365,10 @@ body.actsLocked #benchPanel button { min-height: 34px !important; padding: 0 12p
 body.actsLocked #partSpecCard { flex: 1 1 180px; min-width: 0; margin: 0; padding: 0; background: none; border: 0; cursor: help; }
 body.actsLocked #partSpecCard .partIdx { display: inline; margin: 0 8px 0 0; }
 body.actsLocked #partSpecCard .partName { display: inline; font-size: 14px; }
-/* No part name strip in Act 1: the parts are on the mat. With a keyboard the bar is a small key hint (X Exploded,
-   Esc Back) plus the finish button once all 20 parts are in; touch keeps Exploded and Back buttons. While a part
-   or a tool is held (body.benchGrab) the hint fades out and the subtitle dims. */
+/* No part name strip in Act 1: the parts are on the mat. With a keyboard the bar is a small key hint (Tab Take,
+   X Exploded, Esc Back) plus the finish button once all 20 parts are in; touch keeps Exploded and Back buttons.
+   While a part or a tool is held (body.benchGrab) the hint is Space Push, plus R Turn while the part is the wrong
+   end first (body.benchReversed), and the subtitle dims. */
 body.actsLocked #partSpecCard { display: none !important; }
 @media not all and (pointer: coarse) {
   body.actsLocked #benchPanel { background: none; border: none; box-shadow: none; backdrop-filter: none; padding: 0; justify-content: center; }
@@ -1368,7 +1376,8 @@ body.actsLocked #partSpecCard { display: none !important; }
   body.actsLocked #benchPanel .stationKeys { display: flex; order: 4; }
 }
 body.actsLocked #benchPanel .stationKeys, body.actsLocked #subtitleBar, body.actsLocked #noticeLine { transition: opacity 0.3s ease; }
-body.actsLocked.benchGrab #benchPanel .stationKeys { opacity: 0; }
+body:not(.benchGrab) #benchPanel .stationKeys .kHeld, body:not(.benchReversed) #benchPanel .stationKeys .kTurn,
+body.benchGrab #benchPanel .stationKeys .kFree { display: none; }
 body.actsLocked.benchGrab.workbenchActive #subtitleBar, body.actsLocked.benchGrab.workbenchActive #noticeLine { opacity: 0.35; }
 @media (min-width: 700px) {
   body.actsLocked:has(#benchPanel:not(.hidden)) { --epi-dock-cw: 0px; --epi-dock-gap: 0px; }
@@ -1512,7 +1521,7 @@ window.EPI_BOOT = (function () {
   "use strict";
   // The external scripts below, in order. tests/performance_engine.test.mjs keeps this list in step with the tags.
   // The later-act scripts in #laterActScripts join it through addCodeFiles when those acts are unlocked.
-  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "car_steam.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js", "prologue_standins.js"];
+  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "car_steam.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "act1_prologue.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js", "prologue_standins.js"];
   const WEIGHTS = { code: 0.25, models: 0.55, gpu: 0.12, frames: 0.08 };
   const frac = { code: 0, models: 0, gpu: 0, frames: 0 };
   const label = { code: "", models: "", gpu: "", frames: "" };
@@ -1699,6 +1708,7 @@ window.EPI_BOOT = (function () {
   <div id="crosshair"></div>
   <div class="epiR-bottom">
     <div id="noticeLine" class="hidden"></div>
+    <div id="benchNudge" aria-hidden="true"></div>
     <div id="subtitleBar" class="hidden">
       <span class="subSpeaker" id="subSpeaker"></span>
       <span id="subText"></span>
@@ -1724,7 +1734,7 @@ window.EPI_BOOT = (function () {
       <button id="btnBenchNext" class="btnPrimary hidden" type="button" style="flex:1;min-height:40px;"></button>
       <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded View [X]</button>
     </div>
-    <div class="stationKeys"><span><kbd class="epiKbd">X</kbd>Exploded</span><span><kbd class="epiKbd">Esc</kbd>Back</span></div>
+    <div class="stationKeys"><span class="kFree"><kbd class="epiKbd">Tab</kbd>Take</span><span class="kHeld"><kbd class="epiKbd">Space</kbd>Push</span><span class="kTurn"><kbd class="epiKbd">R</kbd>Turn</span><span class="kFree"><kbd class="epiKbd">X</kbd>Exploded</span><span class="kFree"><kbd class="epiKbd">Esc</kbd>Back</span></div>
     <div class="partChecklist" id="partChecklist"></div>
   </div>
 
@@ -1824,7 +1834,7 @@ window.EPI_BOOT = (function () {
   <label class="fpRow" for="fpInvertY">Invert up and down <input id="fpInvertY" type="checkbox"></label>
   <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
   <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
-  <div class="fpKeys fpKeysDesk"><div>WASD to move, mouse to look</div><div>E to use, C to crouch</div><div>Esc to pause, click the garage to resume</div></div>
+  <div class="fpKeys fpKeysDesk"><div>WASD to move, the mouse or arrows to look</div><div>E to use, C to crouch, + and - to zoom</div><div>Esc to go back or pause, Enter to resume</div></div>
     <div class="fpKeys fpKeysTouch"><div>Drag to look, pad to walk</div><div>Tap to use</div></div>
   <button class="fpResume" id="fpResume" type="button">Resume</button>
   <div class="fpMenu">
@@ -1971,6 +1981,7 @@ window.EPI_BOOT = (function () {
 <script src="act1_story.js"></script>
 <script src="act1_discovery.js"></script>
 <script src="act1_stage2.js"></script>
+<script src="act1_prologue.js"></script>
 <script src="assembly_verbs.js"></script>
 <script src="epiphany_hud.js"></script>
 <script src="garage_world.js"></script>
@@ -4512,6 +4523,8 @@ window.EPI_BOOT = (function () {
   }, 0, 0, true);
   trayLabelTex.wrapS = trayLabelTex.wrapT = THREE.ClampToEdgeWrapping;
   const trayLabelMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, roughness: 0.9, metalness: 0 });
+  // The card of the part that comes next lights up warm (the bench cue).
+  const trayLabelCueMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, roughness: 0.9, metalness: 0, emissive: 0xffb35a, emissiveMap: trayLabelTex, emissiveIntensity: 0.4 });
   for (let i = 1; i <= 20; i++) {
     const geo = new THREE.PlaneGeometry(0.017, 0.0145);
     const uv = geo.attributes.uv;
@@ -4579,7 +4592,7 @@ window.EPI_BOOT = (function () {
   const VERB_LIB = window.EPIPHANY_VERBS || null;
   let handsOn = null;
   let handsOnFocusAmt = 0;
-  let benchGrabShown = false;
+  let benchGrabShown = false, benchReversedShown = false;
   let handsOnPitchBefore = 0;
   let handsOnBoreAmt = 0;
   // After a part goes in it settles (its seat animation, the seat sound) before the next one can be taken up.
@@ -4813,6 +4826,8 @@ window.EPI_BOOT = (function () {
         canGrab: function (st) {
           if (!handsOnBenchLive()) return false;
           if (state.installedParts.indexOf(i) !== -1) return false; // taking parts back out comes with removal
+          const next = SIM.getNextPart(state);
+          if (!next || next.idx !== i) return false; // out of turn: refused, and the right part pulses (refuseBenchPick)
           return st === "rest" || st === "fitted";
         }
       });
@@ -4852,12 +4867,66 @@ window.EPI_BOOT = (function () {
     });
   }
 
-  // Where a held part goes: a faint outline of it on its seat (never a solid block), gone once it is on the axis.
+  // Tim: show what to pick up and where it goes. Once the last part has settled, what comes next glows warm on the
+  // mat with a slow pulse and its card brightens, and at the same time its seat shows a warm outline of the part with
+  // an arrow along the way in. Both stay while it is carried; the seat marker fades once it is on its hole's axis.
+  const CUE_COLOR = 0xffb35a;
   const handsGhost = new THREE.Group();
   handsGhost.name = "assembly_hands_target";
   handsGhost.visible = false;
   assemblyRoot.add(handsGhost);
-  const handsGhostMat = new THREE.LineBasicMaterial({ color: 0xdfe8ef, transparent: true, opacity: 0.22, depthWrite: false });
+  // Drawn through the housing: most seats are down inside the bore.
+  const handsGhostMat = new THREE.LineBasicMaterial({ color: CUE_COLOR, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, toneMapped: false });
+  // The rim: each mesh of the target drawn again from the back, pushed out along its normals, in warm light.
+  const cueShellMat = new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(CUE_COLOR) }, opacity: { value: 0 }, width: { value: 0.0024 } },
+    vertexShader: "uniform float width; void main() { vec3 p = position + normalize(normal) * width; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }",
+    fragmentShader: "uniform vec3 color; uniform float opacity; void main() { gl_FragColor = vec4(color * opacity, opacity); }",
+    side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false
+  });
+  const cueShells = new THREE.Group();
+  cueShells.name = "assembly_cue_glow";
+  scene.add(cueShells);
+  let cueShellSrc = null;
+  // The arrow: a short shaft and head outside the hole, pointing in along its axis.
+  const cueArrowMat = new THREE.MeshBasicMaterial({ color: CUE_COLOR, transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false });
+  const cueArrow = new THREE.Group();
+  cueArrow.name = "assembly_cue_arrow";
+  (function () {
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.024, 8), cueArrowMat);
+    shaft.position.y = 0.009 + 0.012;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.0052, 0.009, 14), cueArrowMat);
+    head.rotation.x = Math.PI; // tip down at the origin, the shaft above it: the arrow points along -Y
+    head.position.y = 0.0045;
+    cueArrow.add(shaft, head);
+  })();
+  cueArrow.visible = false;
+  cueArrow.traverse(function (o) { o.renderOrder = 4; });
+  assemblyRoot.add(cueArrow);
+  let cueFade = 0, cueSeatFade = 0, cueBoost = 0, cueHover = false, cueIdle = 0, cueIdleShown = null, cueLabelIdx = 0;
+  const _cueY = new THREE.Vector3(0, 1, 0);
+  const cueOuterEnd = {};
+  // How far a seated part reaches out of its hole along the hole's axis: the arrow's tip sits just past it.
+  function cueSeatReach(idx, axis) {
+    if (cueOuterEnd[idx] !== undefined) return cueOuterEnd[idx];
+    const tpl = partTemplates[idx] || partMeshes[idx];
+    const q = tpl.quaternion.clone(), p = tpl.position.clone();
+    tpl.position.set(0, 0, 0);
+    tpl.quaternion.identity();
+    tpl.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(tpl);
+    tpl.position.copy(p);
+    tpl.quaternion.copy(q);
+    tpl.updateMatrixWorld(true);
+    const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
+    const sq = new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2]));
+    let reach = 0;
+    for (let c = 0; c < 8; c++) {
+      const v = new THREE.Vector3(c & 1 ? b.max.x : b.min.x, c & 2 ? b.max.y : b.min.y, c & 4 ? b.max.z : b.min.z).applyQuaternion(sq);
+      reach = Math.max(reach, v.dot(axis));
+    }
+    return (cueOuterEnd[idx] = reach);
+  }
   let handsGhostIdx = 0;
 
   function rebuildHandsGhost(idx) {
@@ -4890,17 +4959,107 @@ window.EPI_BOOT = (function () {
     handsGhost.rotation.set(rot[0], rot[1], rot[2]);
   }
 
-  function updateHandsGhost() {
+  function cueTargetObject(t) {
+    if (typeof t === "number") return partMeshes[t];
+    if (t === "vise") return handsOn.knobs.get("vise").object;
+    return t ? torqueWrench : null;
+  }
+
+  function setCueShells(obj) {
+    if (obj === cueShellSrc) return;
+    cueShellSrc = obj;
+    for (let k = cueShells.children.length - 1; k >= 0; k--) cueShells.remove(cueShells.children[k]); // geometry is the part's own
+    if (!obj) return;
+    obj.traverse(function (o) {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes.normal) return;
+      const shell = new THREE.Mesh(o.geometry, cueShellMat);
+      shell.matrixAutoUpdate = false;
+      shell.userData.src = o;
+      shell.renderOrder = 3;
+      cueShells.add(shell);
+    });
+  }
+
+  function setCueLabel(idx) {
+    if (idx === cueLabelIdx) return;
+    if (cueLabelIdx) trayLabels.children[cueLabelIdx - 1].material = trayLabelMat;
+    cueLabelIdx = idx;
+    if (idx) trayLabels.children[idx - 1].material = trayLabelCueMat;
+  }
+
+  function updateHandsGhost(dt) {
+    dt = dt || 0;
     const id = handsOn.getHeld();
-    const show = VERB_LIB.showTargetOutline({
+    const target = handsOnBenchLive() && !state.explodedView ? benchKeyTarget() : null;
+    const cue = VERB_LIB.benchCue({
+      target: target,
+      live: handsOnBenchLive() && !state.explodedView,
       installedCount: state.installedParts.length,
       settling: handsOnSettling(),
-      heldId: typeof id === "number" ? id : null,
-      heldPhase: handsOn.getHeldPhase(),
-      canInstall: typeof id === "number" && SIM.canInstallPart(state, id) && handsOnBenchLive()
+      heldId: id,
+      heldPhase: handsOn.getHeldPhase()
     });
-    if (show && id !== handsGhostIdx) rebuildHandsGhost(id);
-    handsGhost.visible = show;
+    cueFade += ((cue.glow ? 1 : 0) - cueFade) * (1 - Math.exp(-dt * (cue.glow ? 4 : 10)));
+    cueSeatFade += ((cue.outline || cue.arrow ? 1 : 0) - cueSeatFade) * (1 - Math.exp(-dt * (cue.outline || cue.arrow ? 4 : 6)));
+    cueBoost = Math.max(0, cueBoost - dt / 0.9);
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 1000 * Math.PI * 2 / 1.8); // a slow breath
+    const glow = cueFade * Math.min(1, (cueHover ? 1 : 0.62 + 0.28 * pulse) + cueBoost * 0.8);
+
+    // The glow on the target, wherever it is.
+    if (cue.glow) setCueShells(cueTargetObject(target));
+    else if (cueFade < 0.01) setCueShells(null);
+    cueShellMat.uniforms.opacity.value = glow;
+    cueShells.visible = glow > 0.004;
+    for (let k = 0; k < cueShells.children.length; k++) {
+      const sh = cueShells.children[k];
+      sh.userData.src.updateWorldMatrix(true, false);
+      sh.matrix.copy(sh.userData.src.matrixWorld);
+    }
+    setCueLabel(typeof target === "number" && cue.glow ? target : 0);
+    trayLabelCueMat.emissiveIntensity = 0.25 + 0.55 * glow;
+
+    // The seat: an outline of the part where it goes, and the arrow along the way in.
+    if (cue.outline && target !== handsGhostIdx) rebuildHandsGhost(target);
+    handsGhost.visible = cue.outline || (handsGhost.visible && cueSeatFade > 0.01);
+    handsGhostMat.opacity = cueSeatFade * (0.42 + 0.25 * pulse);
+    if (cue.arrow) {
+      const f = handsOn.fits.get(target);
+      if (f) {
+        cueArrow.position.copy(f.seatPos).addScaledVector(f.axis, (typeof target === "number" ? cueSeatReach(target, f.axis) : 0.012) + 0.004);
+        cueArrow.quaternion.setFromUnitVectors(_cueY, f.axis);
+      }
+    }
+    cueArrow.visible = !!(cue.arrow || (cueArrow.visible && cueSeatFade > 0.01));
+    cueArrowMat.opacity = cueSeatFade * (0.55 + 0.3 * pulse);
+
+    // About 20 s with nothing in hand and nothing done: David names what comes next, once for each step.
+    const idle = cue.glow && id === null && !handsOn.isBusy();
+    cueIdle = idle ? cueIdle + dt : 0;
+    if (cueIdle > 20 && cueIdleShown !== target) {
+      cueIdleShown = target;
+      showNotice(benchCueLine(target));
+    }
+  }
+
+  function benchCueLine(t) {
+    if (t === "vise") return "Clamp the housing. Turn the vise handle.";
+    if (t === "wrench") return "Bolt's snug. Put the torque wrench on it.";
+    if (t === "torque") return "Pull the wrench round till it clicks.";
+    return "Next part's the one glowing on the mat.";
+  }
+
+  // A part taken out of turn: a soft knock, a word by the cursor, and the right one pulses.
+  function refuseBenchPick(x, y) {
+    handFoley("blocked");
+    cueBoost = 1;
+    cueIdle = 0;
+    const el = document.getElementById("benchNudge");
+    el.textContent = "Later";
+    el.style.left = x + "px";
+    el.style.top = (y - 26) + "px";
+    el.classList.remove("on");
+    void el.offsetWidth;
+    el.classList.add("on");
   }
 
   function handFoley(kind) {
@@ -4936,6 +5095,7 @@ window.EPI_BOOT = (function () {
         setWrenchFit(idx);
         handFoley("setdown");
       } else {
+        if (VERB_LIB.THERMOLOCK_VERBS[idx] && VERB_LIB.THERMOLOCK_VERBS[idx].snap) handFoley("clamp"); // the circlip clicks into its groove
         executePartInstall(idx, 0, true);
       }
     } else if (type === "release" && idx === "wrench" && d.state === "falling") {
@@ -5057,15 +5217,13 @@ window.EPI_BOOT = (function () {
     }
 
     if (nm.indexOf("contact_ao") !== -1) {
-      mat.transparent = true;
-      mat.depthWrite = false;
-      mat.polygonOffset = true;
-      mat.polygonOffsetFactor = -1;
-      mat.polygonOffsetUnits = -1;
-      mat.roughness = 1.0;
-      mat.metalness = 0.0;
-      mat.envMapIntensity = 0.0;
-      return finalize(mat);
+      // Contact shadow only takes light away, so it is unlit black at the baked alpha. Lit, it took the dawn sun's
+      // specular (it receives no shadows) and drew a white strip on the floor along the bench and wall base.
+      const ao = new THREE.MeshBasicMaterial({
+        name: mat.name, map: mat.map, color: 0xffffff, transparent: true, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
+      });
+      return finalize(ao);
     }
 
     if (nm.indexOf("oil_stain") !== -1) {
@@ -5559,6 +5717,14 @@ window.EPI_BOOT = (function () {
   function trackGarageModelBytes(url) { return garageGate.trackBytes(url); }
   function garageGateTick(nowMs) { return garageGate.tick(nowMs); }
   function whenGarageReady(fn) { garageGate.whenReady(fn); }
+  // Runs fn once garage_car.glb has loaded (or failed, or is not part of this build).
+  let garageCarFailed = false;
+  const garageCarWaiters = [];
+  function whenGarageCar(fn) {
+    const expected = !!window.EPIPHANY_GARAGE_WORLD && ((ASSET_MANIFEST && ASSET_MANIFEST.glbs) || []).indexOf("assets/garage_car.glb") !== -1;
+    if (!expected || glbGarageCarLoaded || garageCarFailed) fn(); else garageCarWaiters.push(fn);
+  }
+  function flushGarageCarWaiters() { garageCarWaiters.splice(0).forEach(function (fn) { fn(); }); }
   function startGarageSession() { garageGate.startSession(); }
 
   // Prologue loading, only behind the developer switch. Each space downloads while the player is in the one
@@ -5738,6 +5904,15 @@ window.EPI_BOOT = (function () {
             } else if (o.material) {
               o.material = getUpgradedMat(o.material, useLm);
             }
+            if (isContactAo && o.name !== "floor_oil_stains" && o.material && !Array.isArray(o.material)) {
+              // Contact AO only darkens. Drawn as a lit white layer it skipped the shadow maps (it receives none)
+              // and painted unshadowed floor over the bench's shadow, a bright band under the bench.
+              o.material = o.material.clone();
+              o.material.onBeforeCompile = function (shader) {
+                shader.fragmentShader = shader.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\n  gl_FragColor.rgb = vec3(0.0);");
+              };
+              o.material.customProgramCacheKey = function () { return "epiphany-contact-ao-darken"; };
+            }
           }
         });
         if (LOOKDEV && LOOKDEV.applyMaxAnisotropy) {
@@ -5889,13 +6064,16 @@ window.EPI_BOOT = (function () {
         if (doorObj) interactables.push({ id: "house_door", label: "Go inside and sleep", mesh: doorObj, action: function () { triggerSleep(); } });
         // Before the static merge below, so the replaced garage.glb nodes are still findable by name
         if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
+        // The discovery hides the drain pan (it brings its own), so the pan stays out of the static merge.
+        if (act1Enabled && root.getObjectByName("drain_pan")) root.getObjectByName("drain_pan").userData.dynamic = true;
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
         // The aim ray's trees build on idle time behind the loading screen, which waits for them
         expectGarageAsset("occluders");
         Promise.resolve(FP.prepareOccluders(root)).then(function () { garageAssetDone("occluders"); }, function () { garageAssetDone("occluders"); });
         applyTimeOfDayLighting(state.timeOfDay !== "night");
         syncPartVisuals();
-        if (act1Enabled) {
+        // The discovery anchors to epi-garage's car nodes, so it is built once the car model is in too.
+        if (act1Enabled) whenGarageCar(function () {
           act1rt = window.EPIPHANY_ACT1.create({
             THREE: THREE, scene: scene, camera: camera, renderer: renderer, root: root, interactables: interactables,
             audio: AudioMgr,
@@ -5913,7 +6091,7 @@ window.EPI_BOOT = (function () {
             if (["workbench", "dyno", "ship", "phone", "house_door"].indexOf(t.id) !== -1) t.enabled = function () { return !act1rt.isActive(); };
           });
           if (act1WantsBegin) act1rt.begin();
-        }
+        });
       }, trackGarageModelBytes("assets/garage.glb"), function (err) {
         console.error("[garage] garage.glb failed to load", err);
         garageAssetsFailed.add("assets/garage.glb");
@@ -5936,14 +6114,14 @@ window.EPI_BOOT = (function () {
         } else {
           glbGarageCarLoaded = true;
           glbGarageCarRoot = gltf.scene;
-          // The paint's clear-coat normal map holds swirls at about 0.3 mm per texel. Raster filters it through mipmaps;
-          // the path tracer samples it unfiltered, which shows as speckle (T12), so path tracing uses the paint without it.
+          flushGarageCarWaiters();
+          // The paint's clear-coat swirl normal map repeats every 0.3 m and reads as a carbon-fiber dot grid in raster
+          // and as speckle in the path tracer (T12). A 15-year-old car's swirls show only inside a sharp highlight, so
+          // both renderers use the paint without it; the coat's wear comes from weatherCarPaint.
           gltf.scene.traverse(function (o) {
             const m = o.isMesh && o.material;
-            if (m && m.name === "gw_car_paint" && m.clearcoatNormalMap && !m.userData.pathTracerMaterial) {
-              const pt = m.clone();
-              pt.clearcoatNormalMap = null;
-              m.userData.pathTracerMaterial = pt;
+            if (m && m.name === "gw_car_paint" && !m.userData.weathered) {
+              m.clearcoatNormalMap = null;
               if (window.EPIPHANY_GARAGE_LIGHTING) window.EPIPHANY_GARAGE_LIGHTING.weatherCarPaint(THREE, m);
             }
           });
@@ -5952,6 +6130,7 @@ window.EPI_BOOT = (function () {
         garageAssetDone(part);
       }, trackGarageModelBytes(file), function (err) {
         console.error("[garage] " + file + " failed to load", err);
+        if (part === "car") { garageCarFailed = true; flushGarageCarWaiters(); }
         garageAssetDone(part);
       });
     });
@@ -5974,7 +6153,11 @@ window.EPI_BOOT = (function () {
               EXPLODED_OFFSETS[idx] = pSpec.explodedOffset || [0, 0, 0];
               TRAY_SLOTS[idx] = new THREE.Vector3(pSpec.trayPos[0], pSpec.trayPos[1], pSpec.trayPos[2]);
               TRAY_ROTS[idx] = (pSpec.trayRot || [0, 0, 0]).slice();
-              if (VERB_LIB && VERB_LIB.TRAY_FLIPPED.indexOf(idx) !== -1) TRAY_ROTS[idx][1] += Math.PI;
+              if (VERB_LIB && VERB_LIB.TRAY_FLIPPED.indexOf(idx) !== -1) {
+                // Lying down it turns end for end about the vertical; standing on end it stands on its other end.
+                if (Math.abs(Math.abs(TRAY_ROTS[idx][2]) - Math.PI / 2) < 0.01) TRAY_ROTS[idx][2] += Math.PI;
+                else TRAY_ROTS[idx][1] += Math.PI;
+              }
             }
             const clone = child.clone();
             clone.traverse(function (o) {
@@ -6692,6 +6875,7 @@ window.EPI_BOOT = (function () {
   const act1Enabled = !!(window.EPIPHANY_ACT1 && window.EPIPHANY_ACT1.enabled());
   let act1rt = null;
   let act1WantsBegin = false;
+  let prologueRt = null; // act1_prologue.js: runs before the garage and the discovery runtime have loaded
   let customCamOverride = null; // { pos: Vector3, look: Vector3 } for deterministic macro inspection
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
@@ -6769,6 +6953,7 @@ window.EPI_BOOT = (function () {
 
   // Walking, collision, mouse look and the usable target under the crosshair live in fp_controls.js.
   const FP = window.EPIPHANY_FP.createGarageControls({
+    keyDispatch: true,
     THREE: THREE,
     MeshBVH: window.THREE_PT && window.THREE_PT.MeshBVH,
     scene: scene,
@@ -6778,7 +6963,12 @@ window.EPI_BOOT = (function () {
     fallbackBox: [-0.55, -1.28, 2.35, 2.35],
     getTargets: function () { return interactables; },
     onTarget: showFpTarget,
-    onPause: function (paused) { fpPausedByEsc = paused; syncGamePause(); },
+    onPause: function (paused) {
+      fpPausedByEsc = paused;
+      syncGamePause();
+      // Resume takes the focus, so Enter resumes and Tab moves through the panel without the mouse.
+      if (paused) document.getElementById("fpResume").focus({ preventScroll: true });
+    },
     onFootstep: function (speed, crouched, leftFoot) {
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFootstep({ speed: speed, crouched: crouched, left: leftFoot });
     }
@@ -6835,11 +7025,15 @@ window.EPI_BOOT = (function () {
   }
 
   function enterCarSpot(name) {
-    const spot = window.EPIPHANY_FP.CAR_SPOTS[name], sedan = interactables.find(function (t) { return t.id === "sedan"; });
-    if (!spot || !sedan) return false;
-    sedan.mesh.updateMatrixWorld();
-    const eye = sedan.mesh.localToWorld(new THREE.Vector3().fromArray(spot.eye));
-    const look = sedan.mesh.localToWorld(new THREE.Vector3().fromArray(spot.look));
+    // The loaded car's node: the detailed car once it has arrived, else garage.glb's. The "sedan" target is not
+    // registered while the act1 story runs, so the spots look the node up themselves.
+    const GW = window.EPIPHANY_GARAGE_WORLD, detailed = GW && GW.getPart("car");
+    const car = (detailed && detailed.getObjectByName("prop_car")) || scene.getObjectByName("prop_car");
+    const spot = window.EPIPHANY_FP.CAR_SPOTS[name];
+    if (!spot || !car) return false;
+    car.updateMatrixWorld();
+    const eye = car.localToWorld(new THREE.Vector3().fromArray(spot.eye));
+    const look = car.localToWorld(new THREE.Vector3().fromArray(spot.look));
     return enterSpot(eye, look, { lookAround: spot.lookAround }, "prop_car");
   }
 
@@ -6922,6 +7116,84 @@ window.EPI_BOOT = (function () {
     return raycaster.ray;
   }
 
+  // Keyboard path at the bench: Tab takes what comes next (the part, the vise handle, the wrench or its handle),
+  // WASD or the arrows slide it (a pointer the keys move), and holding Space pushes it home, runs its thread down or
+  // pulls the handle round. Tab again sets down a part the hand holds.
+  const BENCH_KEY_PX_S = 420;
+  const benchKeys = { down: new Set(), on: false, x: 0, y: 0 };
+  const _keyNdc = new THREE.Vector2();
+  function benchKeyRay() {
+    _keyNdc.set((benchKeys.x / window.innerWidth) * 2 - 1, -(benchKeys.y / window.innerHeight) * 2 + 1);
+    raycaster.setFromCamera(_keyNdc, camera);
+    return raycaster.ray;
+  }
+  function benchKeyTarget() {
+    if (state.installedParts.indexOf(1) !== -1 && viseClamp < 0.999) return "vise";
+    if (wrenchOnBolt) return "torque";
+    if (handsOnSnugBolt) return "wrench";
+    const next = SIM.getNextPart(state);
+    return next ? next.idx : null;
+  }
+  function benchKeyTab() {
+    if (handsOn.getHeld() !== null) { handsOn.pointerUp(); benchKeys.on = false; return; }
+    const id = benchKeyTarget();
+    if (id === null || !handsOn.take(id)) return;
+    benchKeys.on = true;
+    // The key pointer starts on the part, so carrying it begins from where it lies.
+    const h = handsOn.holdables.get(id);
+    const p = (h ? h.object : torqueWrench).getWorldPosition(new THREE.Vector3()).project(camera);
+    benchKeys.x = (p.x + 1) * 0.5 * window.innerWidth;
+    benchKeys.y = (1 - p.y) * 0.5 * window.innerHeight;
+    if (h) handsOn.pointerMove(benchKeyRay(), 0, 0);
+  }
+  function benchKeysUpdate(dt) {
+    const d = benchKeys.down;
+    if (!benchKeys.on) {
+      // Space with nothing taken works the next lever (the vise, or the wrench once it sits on a bolt).
+      const t = benchKeyTarget();
+      if (d.has(" ") && (t === "vise" || t === "torque") && handsOn.take(t)) benchKeys.on = true;
+      else return;
+    }
+    const kx = (d.has("d") || d.has("arrowright") ? 1 : 0) - (d.has("a") || d.has("arrowleft") ? 1 : 0);
+    const ky = (d.has("s") || d.has("arrowdown") ? 1 : 0) - (d.has("w") || d.has("arrowup") ? 1 : 0);
+    if (kx || ky) {
+      const dx = kx * BENCH_KEY_PX_S * dt, dy = ky * BENCH_KEY_PX_S * dt;
+      benchKeys.x = Math.max(0, Math.min(window.innerWidth, benchKeys.x + dx));
+      benchKeys.y = Math.max(0, Math.min(window.innerHeight, benchKeys.y + dy));
+      handsOn.pointerMove(benchKeyRay(), dx, dy);
+    }
+    if (d.has(" ")) handsOn.keyPush(dt);
+    const s = handsOn.getState();
+    // Home, or the handle at the end of its travel: the hand lets go.
+    if ((s.held && s.held.seated) || (s.knob && s.knob.value >= 1) || (!s.held && !s.knob)) {
+      if (s.held || s.knob) handsOn.pointerUp();
+      benchKeys.on = false;
+    }
+  }
+  function benchKeyEvent(e, down) {
+    if (!handsOn || cameraMode !== "workbench" || state.phase === "title") return false;
+    cueIdle = 0;
+    const k = e.key.toLowerCase();
+    if (k === "tab") {
+      e.preventDefault();
+      if (down && !e.repeat) benchKeyTab();
+      return true;
+    }
+    if (k !== " " && k !== "w" && k !== "a" && k !== "s" && k !== "d" && k.indexOf("arrow") !== 0) return false;
+    e.preventDefault(); // Space would also press a focused button, and the arrows would scroll
+    if (down) benchKeys.down.add(k);
+    else {
+      benchKeys.down.delete(k);
+      if (k === " ") {
+        handsOn.keyEase();
+        if (handsOn.getState().knob) { handsOn.pointerUp(); benchKeys.on = false; }
+      }
+    }
+    return true;
+  }
+  window.addEventListener("keyup", function (e) { benchKeyEvent(e, false); });
+  window.addEventListener("blur", function () { benchKeys.down.clear(); });
+
   renderer.domElement.addEventListener("pointerdown", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
     if (handsOn && cameraMode === "workbench") {
@@ -6937,6 +7209,15 @@ window.EPI_BOOT = (function () {
         try { renderer.domElement.setPointerCapture(e.pointerId); } catch (_) {}
         renderer.domElement.style.cursor = "grabbing";
         return;
+      }
+      cueIdle = 0;
+      if (e.button === 0 && !handsOnSettling() && handsOnBenchLive() && !state.explodedView) {
+        // A click on a part that comes later is refused, and the part that comes next pulses.
+        const loose = [];
+        for (let i = 1; i <= 20; i++) if (partMeshes[i] && state.installedParts.indexOf(i) === -1) loose.push(partMeshes[i]);
+        const hit = raycaster.intersectObjects(loose, true)[0];
+        const hitIdx = hit ? findPartIdxFromObject(hit.object) : null;
+        if (hitIdx && hitIdx !== benchKeyTarget()) { refuseBenchPick(e.clientX, e.clientY); return; }
       }
     }
     dragging = true;
@@ -6964,6 +7245,7 @@ window.EPI_BOOT = (function () {
     if (!dragging && handsOn && cameraMode === "workbench" && e.target === renderer.domElement && !state.explodedView) {
       const overId = handsOn.hover(handsOnRayFromEvent(e));
       renderer.domElement.style.cursor = overId ? "grab" : "";
+      cueHover = overId !== null && overId === benchKeyTarget();
       return;
     }
     if (!dragging) {
@@ -7013,9 +7295,80 @@ window.EPI_BOOT = (function () {
   }
   window.addEventListener("pointercancel", endHandsOnPointer);
   renderer.domElement.addEventListener("contextmenu", function (e) { if (handsOn && cameraMode === "workbench") e.preventDefault(); });
+  // Zoom at stations and close-ups: the mouse wheel (or + and -) dollies the eye toward the surface under the cursor,
+  // or the view's center when the pointer is locked, like leaning in. Each notch moves 15% of the remaining way,
+  // eased over about 0.15 s; the eye stops 0.12 m short of the surface and never moves back past the view's own
+  // spot. The offset is added after the view's camera is placed each frame and taken off before the next frame, so
+  // views that ease from the camera's last position do not drift. A new view starts unzoomed.
+  let act1CloseUp = false; // an act1 discovery close-up owned the camera on the last frame
+  const viewZoom = (function () {
+    const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), target = new THREE.Vector3(), applied = new THREE.Vector3();
+    let key = null, t = 0, goal = 0, maxT = 0, cursor = null;
+    function surfaceAt(useCursor) {
+      ndc.set(useCursor && cursor ? cursor.x : 0, useCursor && cursor ? cursor.y : 0);
+      ray.setFromCamera(ndc, camera);
+      const hits = ray.intersectObject(scene, true);
+      for (let i = 0; i < hits.length; i++) {
+        const o = hits[i].object, m = Array.isArray(o.material) ? o.material[0] : o.material;
+        let shown = true;
+        for (let q = o; q; q = q.parent) if (!q.visible) { shown = false; break; }
+        if (shown && m && m.visible !== false && m.depthWrite !== false && !(m.transparent && m.opacity < 0.2)) return hits[i];
+      }
+      return null;
+    }
+    return {
+      // The view the camera is in now, or null where there is nothing to zoom (walking, title, other scenes).
+      context: function () {
+        if (state.phase === "title" || customCamOverride || factoryFloorActive || depotLotActive || pitchRoomActive) return null;
+        if (cameraMode !== "fp") return cameraMode;
+        if (act1CloseUp) return "act1";
+        return FP.isFocused() && !FP.getSeat() ? "closeup" : null;
+      },
+      setCursor: function (clientX, clientY) {
+        const r = renderer.domElement.getBoundingClientRect();
+        cursor = { x: (clientX - r.left) / r.width * 2 - 1, y: -((clientY - r.top) / r.height) * 2 + 1 };
+      },
+      // dir +1 zooms in one notch, -1 out.
+      notch: function (dir) {
+        const k = this.context();
+        if (!k) return false;
+        if (k !== key) { key = k; t = goal = 0; }
+        if (dir > 0) {
+          if (goal === 0 || maxT === 0) {
+            const hit = surfaceAt(!FP.isLocked());
+            if (!hit) return true;
+            // The target is fixed for the zoom; its distance comes from the unzoomed eye.
+            target.copy(hit.point);
+            const d = camera.position.clone().sub(applied).distanceTo(target);
+            maxT = d > 0.12 ? (d - 0.12) / d : 0;
+          }
+          goal += (maxT - goal) * 0.15;
+        } else {
+          goal *= 0.85;
+          if (goal < 0.01) goal = 0;
+        }
+        return true;
+      },
+      unapply: function () { camera.position.sub(applied); applied.set(0, 0, 0); },
+      apply: function (dt) {
+        const k = this.context();
+        if (k !== key) { key = k; t = goal = maxT = 0; }
+        t += (goal - t) * (1 - Math.exp(-dt / 0.05));
+        if (!k || t < 1e-4) { if (goal === 0) maxT = 0; return; }
+        applied.copy(target).sub(camera.position).multiplyScalar(t);
+        camera.position.add(applied);
+        camera.updateMatrixWorld();
+      },
+      state: function () { return { key: key, t: t, goal: goal, maxT: maxT, target: target.toArray() }; }
+    };
+  })();
   renderer.domElement.addEventListener("wheel", function (e) {
-    if (handsOn && cameraMode === "workbench" && handsOn.wheel(e.deltaY)) e.preventDefault();
+    // A part threaded into its seat or a knob in hand turns with the wheel; otherwise the wheel zooms.
+    if (handsOn && cameraMode === "workbench" && handsOn.wheel(e.deltaY)) { e.preventDefault(); return; }
+    viewZoom.setCursor(e.clientX, e.clientY);
+    if (e.deltaY && viewZoom.notch(e.deltaY < 0 ? 1 : -1)) e.preventDefault();
   }, { passive: false });
+  renderer.domElement.addEventListener("mousemove", function (e) { viewZoom.setCursor(e.clientX, e.clientY); });
 
   window.addEventListener("pointerup", function (e) {
     if (endHandsOnPointer(e)) return;
@@ -7048,49 +7401,83 @@ window.EPI_BOOT = (function () {
   });
 
   // Keyboard bindings
-  window.addEventListener("keydown", function (e) {
-    if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive || saveDrawerOpen) return;
-    const k = e.key.toLowerCase();
-    if (k === "tab") {
-      e.preventDefault();
-      toggleFactoryConsole();
-      return;
-    }
-    if (k === "escape") {
-      if (!document.getElementById("factoryModal").classList.contains("hidden")) {
-        toggleFactoryConsole(false);
-      } else if (cameraMode !== "fp" && !FP.escFreesMouse()) {
-        // At the dyno, an Esc that only freed the mouse from look-around does not also leave the station.
-        setCameraMode("fp");
-      }
-      return;
-    }
-    if (k === "r" && cameraMode === "dyno" && !e.repeat) {
-      const runBtn = document.getElementById("btnRunDyno");
-      if (!runBtn.disabled) runBtn.click();
-      return;
-    }
-    if (k === "p" && e.shiftKey) {
-      const ae = document.activeElement;
-      const isTyping = !!(ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable));
-      if (!isTyping && document.getElementById("factoryModal").classList.contains("hidden") && hybridPathTracer) {
-        e.preventDefault();
-        hybridPathTracer.toggle();
-        return;
-      }
-    }
-    if (k === "x") {
-      if (cameraMode === "workbench") {
-        toggleExplodedView();
-      } else if (cameraMode === "fp" && document.getElementById("factoryModal").classList.contains("hidden")) {
-        setCameraMode("workbench");
-        if (!state.explodedView) toggleExplodedView();
-      }
-    }
-    if (k === "r" && cameraMode === "workbench" && handsOn && handsOn.flip()) {
-      e.preventDefault();
-    }
+  // Garage keys, one handler per press: the dispatcher asks each context in turn, innermost first, and the first
+  // that takes the key stops the event, so no other listener acts on the same press. Overlays with their own keys
+  // (the HUD menu sheet, the factory UI modal, act1 close-ups, other scenes) get the press untouched.
+  const gameKeys = window.EPIPHANY_FP.createKeyDispatcher();
+  const isTyping = function (el) { return !!(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)); };
+  const consoleOpen = function () { return !document.getElementById("factoryModal").classList.contains("hidden"); };
+  const keyOf = function (e) { return (e.key || "").toLowerCase(); };
+  gameKeys.add("overlay", function (e) {
+    if (isTyping(e.target) || isTyping(document.activeElement)) return "pass";
+    if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive || saveDrawerOpen) return "pass";
+    if (document.querySelector(".epiNav.open")) return "pass";
+    if (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen && window.EPIPHANY_ACT2_UI.isOpen()) return "pass";
+    if (act1CloseUp) return "pass";
+    // The pause panel is a menu: Tab moves through it and Enter or Space presses its buttons (its inputs already
+    // pass above). WASD still resumes walking from it.
+    const k = keyOf(e);
+    const panelUp = document.body.classList.contains("fpPaused") || document.body.classList.contains("fpSettingsOpen");
+    if (panelUp && (k === "tab" || ((k === "enter" || k === " ") && document.getElementById("fpSettings").contains(document.activeElement)))) return "pass";
+    return false;
   });
+  gameKeys.add("factory console", function (e) {
+    const k = keyOf(e);
+    if (!consoleOpen() || (k !== "escape" && k !== "tab")) return false;
+    toggleFactoryConsole(false);
+    return true;
+  });
+  // Hands-on assembly at the bench: Tab, Space, WASD and the arrows work the hand.
+  gameKeys.add("hands-on bench", function (e) { return benchKeyEvent(e, true); });
+  gameKeys.add("bench", function (e) {
+    if (cameraMode !== "workbench") return false;
+    const k = keyOf(e);
+    // Esc sets a part in hand down first; the next Esc leaves the bench.
+    if (k === "escape" && handsOn && handsOn.getHeld() !== null && handsOn.getHeld() !== undefined) {
+      handsOnPointerId = null;
+      handsOn.pointerUp();
+      renderer.domElement.style.cursor = "";
+      return true;
+    }
+    if (k === "x") { if (!e.repeat) toggleExplodedView(); return true; }
+    if (k === "r") return !!(handsOn && handsOn.flip());
+    return false;
+  });
+  gameKeys.add("dyno", function (e) {
+    if (cameraMode !== "dyno" || keyOf(e) !== "r") return false;
+    const runBtn = document.getElementById("btnRunDyno");
+    if (!e.repeat && !runBtn.disabled) runBtn.click();
+    return true;
+  });
+  gameKeys.add("leave station", function (e) {
+    // At the dyno, an Esc that only freed the mouse from look-around does not also leave the station.
+    if (keyOf(e) !== "escape" || cameraMode === "fp" || FP.escFreesMouse()) return false;
+    setCameraMode("fp");
+    return true;
+  });
+  gameKeys.add("first person", function (e) { return FP.handleKey(e); });
+  gameKeys.add("zoom", function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const dir = e.code === "Equal" || e.code === "NumpadAdd" ? 1 : e.code === "Minus" || e.code === "NumpadSubtract" ? -1 : 0;
+    return !!dir && viewZoom.notch(dir);
+  });
+  gameKeys.add("open factory console", function (e) {
+    if (keyOf(e) !== "tab") return false;
+    toggleFactoryConsole();
+    return true;
+  });
+  gameKeys.add("path tracer", function (e) {
+    if (keyOf(e) !== "p" || !e.shiftKey || consoleOpen() || !hybridPathTracer) return false;
+    hybridPathTracer.toggle();
+    return true;
+  });
+  // Which handler took each recent press, for the key test.
+  const keyLog = [];
+  window.addEventListener("keydown", function (e) {
+    const by = gameKeys.handle(e);
+    keyLog.push({ key: e.code, by: by });
+    if (keyLog.length > 50) keyLog.shift();
+  }, true);
 
   // Touch D-Pad
   document.querySelectorAll(".touchBtn[data-move]").forEach(function (btn) {
@@ -7336,6 +7723,9 @@ window.EPI_BOOT = (function () {
       if (can.ok) btnPack.textContent = "Pack";
       btnSleep.classList.add("hidden");
     }
+    // With hand-packing on, packing happens in the world: no Pack button at all.
+    if (SIM.isHandPackEnabled()) btnPack.classList.add("hidden");
+    else if (!ACTS_LOCKED) btnPack.classList.remove("hidden");
   }
 
   document.getElementById("btnPackShip").addEventListener("click", function () {
@@ -7359,27 +7749,34 @@ window.EPI_BOOT = (function () {
   }
 
   // ===================== Sleep -> Golden Dawn Morning Transition & Lighting Shift =====================
+  const GARAGE_EXPOSURE = Object.freeze({ night: 3.0, morning: 2.8 });
   function applyTimeOfDayLighting(isMorning) {
     markGarageShadowsDirty();
     if (isMorning) {
+      // The haze and light-shaft overlays were tuned at exposure 1.06. They add light on top of the scene, so the
+      // camera exposure would multiply them too and veil the room; scale them back by the same factor.
+      const hazeScale = 1.06 / GARAGE_EXPOSURE.morning;
       scene.background = new THREE.Color("#1d242e");
-      scene.fog = new THREE.FogExp2("#221e1a", 0.028);
+      scene.fog = new THREE.FogExp2(new THREE.Color("#221e1a").multiplyScalar(hazeScale), 0.028);
       scene.environment = envMorning;
       winGlowMat.color.setHex(0xffe0a0);
       // Sunlit dust is a faint, nearly neutral haze; strong amber shafts tinted everything seen through them.
       windowBeamMat.color.setHex(0xffdcb4);
-      windowBeamMat.opacity = 0.04;
-      fxLampConeMat.uniforms.uOpacity.value = 0.035;
+      windowBeamMat.opacity = 0.04 * hazeScale;
+      fxLampConeMat.uniforms.uOpacity.value = 0.035 * hazeScale;
       fxWindowBeamMat.uniforms.uColor.value.setHex(0xffdcb4);
-      fxWindowBeamMat.uniforms.uOpacity.value = 0.05;
+      fxWindowBeamMat.uniforms.uOpacity.value = 0.05 * hazeScale;
       fxDoorBeamMat.uniforms.uColor.value.setHex(0xffd2a8);
-      fxDoorBeamMat.uniforms.uOpacity.value = 0.05;
+      fxDoorBeamMat.uniforms.uOpacity.value = 0.05 * hazeScale;
       glbWindowGlassMats.forEach(function (m) {
         m.emissive.setHex(0xffc96b);
         m.emissiveIntensity = 2.35;
       });
+      // Exposure as a camera's auto exposure would set it in this light, matched to the real garage and
+      // workbench photos in proofs/act1_retest/blind_real (median and 90th-percentile luma) with the canonical
+      // fixtures and the room bake (tools/proofs/shell_lightmap_test.mjs EXPOSURES sweep, luma_stats.mjs).
       if (lookdevPipeline) {
-        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 0.0 });
+        lookdevPipeline.setGradeParams({ exposure: GARAGE_EXPOSURE.morning, warmth: 0.0, highlightHue: 0.8 });
       } else {
         renderer.toneMappingExposure = 1.08;
       }
@@ -7399,7 +7796,7 @@ window.EPI_BOOT = (function () {
         m.emissiveIntensity = 0.06;
       });
       if (lookdevPipeline) {
-        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 0.0 });
+        lookdevPipeline.setGradeParams({ exposure: GARAGE_EXPOSURE.night, warmth: 0.0, highlightHue: 0.8 });
       } else {
         renderer.toneMappingExposure = 1.06;
       }
@@ -8259,6 +8656,8 @@ window.EPI_BOOT = (function () {
     if (state.phase === "title") beginSession(null);
     leaveGarageGate();
     plantActive = true;
+    // Plant spaces are lit against exposure 1.06 (epi-plant's calibration), not the garage's camera exposure.
+    if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: 1.06 });
     const id = space || "plant_lot";
     // The space stays behind a loading screen until its files are in, it is built, textures are on the GPU,
     // shaders are compiled and a warm-up turn renders steadily.
@@ -8300,6 +8699,7 @@ window.EPI_BOOT = (function () {
     if (plantGate) plantGate.leave();
     plantGate = null;
     plantActive = false;
+    if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: state.timeOfDay === "night" ? GARAGE_EXPOSURE.night : GARAGE_EXPOSURE.morning });
     if (plantSpace) {
       plantSpace.dispose();
       plantSpace = null;
@@ -8605,7 +9005,9 @@ window.EPI_BOOT = (function () {
     pendingRestoredFactoryState = null;
     if (factoryFloor && factoryFloor.setFactoryState) factoryFloor.setFactoryState(null);
     storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
-    state = SIM.startAct1(SIM.createInitialState());
+    // With the developer prologue switch on, a new game opens at the plant on Friday instead of in the garage.
+    const prologueStart = act1Enabled && SIM.isPrologueEnabled() ? SIM.startPrologue(SIM.createInitialState()) : null;
+    state = prologueStart && prologueStart.ok ? prologueStart.state : SIM.startAct1(SIM.createInitialState());
     FP.setPose(null);
     FP.requestLook();
     applyTimeOfDayLighting(state.timeOfDay !== "night");
@@ -8632,8 +9034,10 @@ window.EPI_BOOT = (function () {
     setTimeout(function () { titleEl.classList.add("hidden"); }, 660);
     document.getElementById("hud").classList.remove("hidden");
 
-    AudioMgr.playMusic("m_opening");
-    AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
+    if (state.phase !== "prologue") {
+      AudioMgr.playMusic("m_opening");
+      AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
+    }
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     if (act1Enabled) {
       act1WantsBegin = true;
@@ -8878,9 +9282,24 @@ window.EPI_BOOT = (function () {
       return;
     }
 
+    // The prologue's runtime (act1_prologue.js) runs before the garage and the discovery runtime exist: it mounts the
+    // plant spaces itself, so it is created and ticked ahead of the gates below.
+    if (state.phase === "prologue" && act1Enabled && !prologueRt && window.EPIPHANY_PROLOGUE) {
+      prologueRt = window.EPIPHANY_PROLOGUE.create({
+        THREE: THREE, scene: scene, camera: camera, audio: AudioMgr, interactables: interactables,
+        getState: function () { return state; },
+        setState: function (next) { state = next; saveState(); updateHud(); },
+        // The drive home is over: the garage loads next, and the discovery begins once its runtime exists.
+        onHandOff: function () { act1WantsBegin = true; if (act1rt) act1rt.begin(); }
+      });
+    }
+    if (prologueRt) { prologueRt.update(dt, elapsed); if (!prologueRt.isAlive()) prologueRt = null; }
+
     // A plant space renders through this path behind its own loading screen; otherwise the garage's gates it.
     // Before its models start loading (the prologue switch starts the player in the plant) the garage is not drawn.
-    if (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs))) return;
+    // The prologue's own stand-in spaces and its drive draw without either gate.
+    const prologueView = !plantActive && prologueRt && prologueRt.ownsView();
+    if (!prologueView && (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs)))) return;
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
@@ -8888,13 +9307,25 @@ window.EPI_BOOT = (function () {
     if (handsOn) {
       syncHandsOnBounds();
       settleLeft = Math.max(0, settleLeft - dt);
+      if (cameraMode === "workbench") benchKeysUpdate(dt);
       handsOn.update(dt);
-      updateHandsGhost();
+      updateHandsGhost(dt);
       // While a hand holds a part or a tool, the HUD fades out of the way (epiphany_hud.js reads this class).
       const grabbing = handsOn.isBusy();
       if (grabbing !== benchGrabShown) {
         benchGrabShown = grabbing;
         document.body.classList.toggle("benchGrab", grabbing);
+      }
+      // The bench key hint offers R Turn only while the held part is the wrong end first.
+      let reversed = false;
+      if (grabbing && ACTS_LOCKED) {
+        const held = handsOn.getState().held;
+        const verb = held && typeof held.id === "number" && window.EPIPHANY_VERBS ? window.EPIPHANY_VERBS.THERMOLOCK_VERBS[held.id] : null;
+        reversed = !!(held && held.flipped && !(verb && verb.symmetric));
+      }
+      if (reversed !== benchReversedShown) {
+        benchReversedShown = reversed;
+        document.body.classList.toggle("benchReversed", reversed);
       }
       updateHousingCutaway(dt, handsOn.getFocus());
     }
@@ -9130,6 +9561,8 @@ window.EPI_BOOT = (function () {
     if (act1rt) act1rt.update(dt, elapsed);
 
     // 8. Camera Movement, Smooth Station Transitions & 35mm Optical Focus
+    viewZoom.unapply();
+    act1CloseUp = false;
     if (customCamOverride) {
       camera.position.copy(customCamOverride.pos);
       camera.lookAt(customCamOverride.look);
@@ -9150,6 +9583,7 @@ window.EPI_BOOT = (function () {
         if (lookdevPipeline) lookdevPipeline.setFocus(2.85, 1.28);
       }
     } else if (act1rt && cameraMode === "fp" && act1rt.cameraOverride(camera, dt)) {
+      act1CloseUp = true;
       // A discovery close-up: the story runtime owns the camera and picks its own target (E acts on it there).
       const act1Hit = act1rt.stationTarget();
       document.getElementById("crosshair").classList.toggle("hot", !!act1Hit);
@@ -9243,6 +9677,7 @@ window.EPI_BOOT = (function () {
         lookdevPipeline.setFocus(stationFocus, cameraMode === "dyno" ? 1.08 : 1.18);
       }
     }
+    viewZoom.apply(dt);
     if (lookdevPipeline) {
       const benchView = !customCamOverride && state.phase !== "title" && cameraMode === "workbench";
       lookdevPipeline.setAutoFocus(
@@ -9283,6 +9718,7 @@ window.EPI_BOOT = (function () {
     const look = new THREE.Vector3();
     fetch("assets/fp_hand_poses.json").then(function (r) { return r.json(); }).then(function (poses) {
       loader.load("assets/fp_hands.glb", function (gltf) {
+        if (window.EPIPHANY_HUMAN_SHADERS) window.EPIPHANY_HUMAN_SHADERS.loadSkinCtMaps(THREE, gltf);
         fpHands = window.EPIPHANY_FP_HANDS.createHands({
           THREE: THREE, scene: scene, hands: gltf.scene, poses: poses, camera: camera,
           active: function () { return cameraMode === "fp" || cameraMode === "workbench"; },
@@ -9348,6 +9784,20 @@ window.EPI_BOOT = (function () {
       sit: function () {
         const n = plantSpace && plantSpace.nodes;
         return !!(n && n.plant_lot_player_seat && FP.sitIn(n.plant_lot_player_seat, n.plant_lot_player_stand, { instant: true }));
+      },
+      // Proof shots: the eye at a plant-frame point (x, y, z) facing (yaw, pitch), anywhere (the road included), as if
+      // seated there; sitIn copies the pose, so the temporary node goes again at once.
+      perch: function (x, y, z, yaw, pitch) {
+        if (!plantSpace) return false;
+        const w = plantSpace.toWorld(x, z);
+        const seat = new THREE.Object3D();
+        seat.position.set(w.x, y, w.z);
+        seat.rotation.set(pitch || 0, yaw || 0, 0, "YXZ");
+        scene.add(seat);
+        const stand = plantSpace.nodes[plantSpace.spaceId + "_spawn"] || plantSpace.nodes.plant_lot_player_stand || seat;
+        const ok = FP.sitIn(seat, stand, { instant: true });
+        scene.remove(seat);
+        return !!ok;
       }
     },
     // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
@@ -9434,6 +9884,9 @@ window.EPI_BOOT = (function () {
     enterSpot: enterSpot,
     // Live camera and scene, for proof scripts that check what the view could clip into.
     getView: function () { return { camera: camera, scene: scene }; },
+    viewZoom: function () { return viewZoom.state(); },
+    getCameraMode: function () { return cameraMode; },
+    keyLog: function () { return keyLog.slice(); },
     // Places the player on the floor at (x, z); y is ignored (eye height comes from the controller).
     setFpView: function (x, y, z, yaw, pitch) {
       FP.setPose({ x: x, z: z, yaw: yaw, pitch: pitch });
@@ -9511,7 +9964,7 @@ window.EPI_BOOT = (function () {
     },
     // Hands-on assembly: state, and screen pixels of world points so scripts can drive the real pointer.
     handsOn: {
-      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible }) : null; },
+      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible, cue: { target: benchKeyTarget(), glow: cueShells.visible ? +cueShellMat.uniforms.opacity.value.toFixed(3) : 0, outline: handsGhost.visible ? +handsGhostMat.opacity.toFixed(3) : 0, arrow: cueArrow.visible ? +cueArrowMat.opacity.toFixed(3) : 0, label: cueLabelIdx }, keys: { on: benchKeys.on, x: benchKeys.x, y: benchKeys.y } }) : null; },
       screenOf: function (x, y, z) {
         const v = new THREE.Vector3(x, y, z).project(camera);
         return { x: (v.x + 1) * 0.5 * window.innerWidth, y: (1 - v.y) * 0.5 * window.innerHeight };
