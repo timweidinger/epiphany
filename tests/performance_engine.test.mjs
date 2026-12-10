@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { measureTickRatio, MAX_MEDIAN_RATIO } from "./load_tolerant_timing.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
@@ -575,7 +576,7 @@ test("createAssetPreloadCache deduplicates fetches, reuses shared DRACOLoader, a
   assert.equal(dracoDisposed, 1, "clear() must dispose shared DRACOLoader");
 });
 
-test("factory_sim.js Stage 5 Mega-Line (3,000+ live parts) runs 200 ticks fast with memoized specs and preserved throughput", () => {
+test("factory_sim.js Stage 5 Mega-Line (3,000+ live parts) runs 350 ticks fast with memoized specs and preserved throughput", () => {
   const s1 = FSIM.getMachineSpec("conveyor", 3);
   const s2 = FSIM.getMachineSpec("conveyor", 3);
   assert.equal(s1, s2, "getMachineSpec must return memoized frozen spec object with zero allocation");
@@ -585,21 +586,17 @@ test("factory_sim.js Stage 5 Mega-Line (3,000+ live parts) runs 200 ticks fast w
   const startTel = FSIM.getTelemetry(f);
   assert.ok(startTel.activeParts >= 3000, `Expected >= 3000 active parts on Stage 5 Mega-Line, got ${startTel.activeParts}`);
 
-  const t0 = performance.now();
+  // Timed against a calibration workload so machine load cancels out.
   let totalShippedDelta = 0;
-  for (let i = 0; i < 200; i++) {
-    const res = FSIM.stepFactory(f, 0.0167, null);
-    totalShippedDelta += res.shippedDelta;
-  }
-  const avgMs = (performance.now() - t0) / 200;
+  const t = measureTickRatio(() => { totalShippedDelta += FSIM.stepFactory(f, 0.0167, null).shippedDelta; });
   const endTel = FSIM.getTelemetry(f);
 
-  assert.ok(endTel.activeParts >= 2500, `Expected >= 2500 steady parts after 200 ticks, got ${endTel.activeParts}`);
+  assert.ok(endTel.activeParts >= 2500, `Expected >= 2500 steady parts after 350 ticks, got ${endTel.activeParts}`);
   assert.ok(totalShippedDelta > 0, "Stage 5 Mega-Line must continue shipping finished units");
-  assert.ok(avgMs < 2.5, `Expected Stage 5 tick average < 2.5 ms, got ${avgMs.toFixed(3)} ms`);
+  assert.ok(t.median < MAX_MEDIAN_RATIO, `Expected Stage 5 median tick < ${MAX_MEDIAN_RATIO}x calibration, got ${t.median.toFixed(2)}x`);
 });
 
-test("Performance engine wiring, dist/ bundling, <= 24.0 MiB size cap, and strict hygiene hold", () => {
+test("Performance engine wiring, dist/ bundling, and strict hygiene hold", () => {
   const files = [
     "epiphany_perf.js",
     "factory_3d.js",
@@ -658,4 +655,68 @@ test("Performance engine wiring, dist/ bundling, <= 24.0 MiB size cap, and stric
   if (fs.existsSync(distPerf) && fs.existsSync(distHtml)) {
     assert.ok(fs.readFileSync(distHtml, "utf8").includes("epiphany_perf.js"), "dist/index.html must load epiphany_perf.js");
   }
+});
+
+test("Garage loading screen: the boot script tracks every engine script, and Act 2+ assets stay out of the garage's first load", () => {
+  const gameSrc = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  const listed = JSON.parse(/const CODE_FILES = (\[[^\]]*\]);/.exec(gameSrc)[1]);
+  const tplStart = gameSrc.indexOf('<template id="laterActScripts">');
+  const tplEnd = gameSrc.indexOf("</template>", tplStart);
+  assert.ok(tplStart !== -1 && tplEnd > tplStart, "The later-act scripts must sit in #laterActScripts");
+  const tagsIn = (src) => [...src.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1].split("/").pop());
+  const tags = tagsIn(gameSrc.slice(0, tplStart) + gameSrc.slice(tplEnd));
+  assert.deepEqual(listed, tags, "EPI_BOOT CODE_FILES must list the engine <script src> tags outside #laterActScripts, in order, or its progress is wrong");
+  const later = tagsIn(gameSrc.slice(tplStart, tplEnd));
+  for (const f of ["factory_3d.js", "depot_lot_3d.js", "pitch_room_3d.js", "oem_ui.js", "globe_map_3d.js"]) {
+    assert.ok(later.includes(f), `${f} must load only when later acts are unlocked`);
+  }
+  assert.ok(gameSrc.indexOf("window.EPI_BOOT = ") < gameSrc.indexOf('<script src="vendor/three-bundle.js">'),
+    "The boot script must run before the engine scripts so an early click gets a response");
+
+  // crew_workers.glb and factory_machines.glb load only through their on-demand loaders
+  const loads = [...gameSrc.matchAll(/loader\.load\("assets\/(crew_workers|factory_machines)\.glb"/g)];
+  assert.equal(loads.length, 2, "Each Act 2+ GLB has exactly one load site");
+  const crewFn = gameSrc.indexOf("function ensureCrewGlb()");
+  const factoryFn = gameSrc.indexOf("function ensureFactoryMachinesGlb()");
+  assert.ok(crewFn !== -1 && factoryFn !== -1, "The on-demand loaders must exist");
+  assert.ok(loads[0].index > crewFn && loads[1].index > factoryFn, "The Act 2+ GLB loads must sit inside the on-demand loaders");
+  for (const fn of ["enterDepotLot()", "enterPitchRoom(optionalInvestorId)", "enterFactoryFloor()"]) {
+    const body = gameSrc.slice(gameSrc.indexOf("function " + fn), gameSrc.indexOf("function " + fn) + 600);
+    assert.ok(body.includes("ensureCrewGlb();"), `${fn} must request the crew GLB`);
+  }
+  const perfSrc = fs.readFileSync(path.join(ROOT, "epiphany_perf.js"), "utf8");
+  assert.equal(perfSrc.includes('preloadUrl("assets/act2_props.glb")'), false, "epiphany_perf.js must not warm Act 2 props at startup");
+});
+
+test("createQualityLadderGovernor steps down within a second of slow frames, ignores spikes, and recovers slowly", () => {
+  const applied = [];
+  const gov = PERF.createQualityLadderGovernor({ levels: [{ q: 0 }, { q: 1 }, { q: 2 }], apply: (lvl, i) => applied.push(i) });
+  let t = 0;
+  const run = (ms, frames) => { for (let i = 0; i < frames; i++) { t += ms; gov.record(ms, t); } };
+
+  // Steady 60 fps with an occasional 200 ms hitch: no change
+  for (let k = 0; k < 10; k++) { run(16.7, 30); run(200, 1); }
+  assert.equal(gov.getLevel(), 0, "isolated hitches must not lower quality");
+
+  // Sustained 25 fps: one step down within a second, then the next after more slow frames
+  const slowStart = t;
+  while (gov.getLevel() === 0 && t - slowStart < 3000) run(40, 1);
+  assert.equal(gov.getLevel(), 1);
+  assert.ok(t - slowStart <= 1000, `first step down took ${t - slowStart} ms`);
+  run(40, 60);
+  assert.equal(gov.getLevel(), 2, "keeps stepping down while still slow");
+  run(40, 200);
+  assert.equal(gov.getLevel(), 2, "stops at the last level");
+
+  // Fast again: no step up before the hold, one step up after it
+  run(16.7, 240);
+  assert.equal(gov.getLevel(), 2, "must not recover within 4 s");
+  run(16.7, 120);
+  assert.equal(gov.getLevel(), 1, "recovers one level after about 5 s at full rate");
+
+  // Slow right after recovering: the next recovery waits twice as long
+  run(40, 40);
+  assert.equal(gov.getLevel(), 2);
+  assert.equal(gov.getStats().upHoldMs, 10000);
+  assert.deepEqual(applied, [1, 2, 1, 2]);
 });

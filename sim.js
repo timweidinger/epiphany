@@ -48,6 +48,33 @@
   const DAY1_WEEKDAY = 6; // 0 Sunday .. 6 Saturday
   const DAY1_MONTH = 9; // October (0-based)
   const DAY1_DATE = 18;
+
+  // The workplace prologue (behind a switch, off by default): Friday, October 17, the stamping plant, the layoff
+  // and the drive home. It runs on day 0, the day before the discovery's Saturday, so every discovery day number
+  // stays the same. Each phase starts in one space (a resumed save starts there); the clock moves forward to a
+  // phase's start time if it is earlier (the shift runs on between beats) and the phase then costs its minutes.
+  // The drive home fades out on the steam and cuts straight to the discovery's Saturday 8:10 AM opening.
+  const PROLOGUE_DAY = 0;
+  const PROLOGUE_PHASES = [
+    { id: "lot", space: "plant_lot", at: 341, min: 5, word: "Enter", text: "Walk across the lot to the staff door." },
+    { id: "clock_in", space: "plant_entrance", at: 346, min: 1, word: "Clock", text: "Badge in at the time clock." },
+    { id: "press", space: "plant_floor", at: 360, min: 195, word: "Work", text: "Unload brackets off the out-conveyor into the tub." },
+    { id: "follow", space: "plant_floor", at: 558, min: 4, word: "Follow", text: "Follow the supervisor to the office." },
+    { id: "take_envelope", space: "plant_floor", at: 562, min: 8, word: "Take", text: "Take the envelope." },
+    { id: "return_badge", space: "plant_floor", at: 570, min: 1, word: "Return", text: "Hand back your badge." },
+    { id: "walk_out", space: "plant_entrance", at: 571, min: 9, word: "Leave", text: "Bag your locker things and walk out to the car." },
+    { id: "drive", space: "car", at: 585, min: 20, word: "Drive", text: "Drive home.", sets: { overheated: true } }
+  ];
+  const PROLOGUE_PHASE_MAP = {};
+  PROLOGUE_PHASES.forEach(function (ph, i) { PROLOGUE_PHASE_MAP[ph.id] = Object.assign({ index: i }, ph); });
+  // Developers turn it on for a session with setPrologueEnabled (game.html reads the localStorage key
+  // "epiphany_dev_prologue"); nothing in the normal UI can.
+  let prologueEnabled = false;
+  function isPrologueEnabled() { return prologueEnabled; }
+  function setPrologueEnabled(flag) {
+    prologueEnabled = flag === true || flag === 1 || flag === "1" || flag === "true";
+    return prologueEnabled;
+  }
   const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   // Carrier and supplier rules. Pickups and deliveries happen on business days only.
@@ -60,7 +87,10 @@
   const ACT1_STEP_ORDER_PARTS = "walt_order";
   const ACT1_STEP_BUSHING = "bushing_done";
   const ACT1_STEP_BOX_OPENED = "box_opened";
-  const PHASE_RANK = { discovery: 1, act1_complete: 6, title: 0, explore_garage: 1, assemble: 1, dyno_ready: 2, dyno_running: 2, eureka: 3, pack_ready: 3, packed: 4, sleep_ready: 4, awaiting_call: 5, morning_ringing: 5, phone_call: 5, manufacturing: 6 };
+  // Beat 37: the empty shipping box comes down off the shelf before packing. It gates packing only once the
+  // story table has the row, so a table without it keeps the older behavior.
+  const ACT1_STEP_BOX_FETCHED = "box_fetched";
+  const PHASE_RANK = { prologue: 0, discovery: 1, act1_complete: 6, title: 0, explore_garage: 1, assemble: 1, dyno_ready: 2, dyno_running: 2, eureka: 3, pack_ready: 3, packed: 4, sleep_ready: 4, awaiting_call: 5, morning_ringing: 5, phone_call: 5, manufacturing: 6 };
   const LABOR_BURDEN = 1.45;
   const FOUNDER_DAILY_HOURS = 10;
 
@@ -1028,6 +1058,7 @@
       workHoursLeft: FOUNDER_DAILY_HOURS,
       // Assembly progress for Act 1 hero prototype (and hands-on precision mode)
       installedParts: [], // array of part idx (1..20)
+      voicedHints: [], // ids of narrator hints already voiced, so each plays once per playthrough
       torqueResults: {}, // { 17: 12.0, 18: 12.0, 19: 12.0 }
       explodedView: false,
       // Dyno test telemetry
@@ -1111,7 +1142,7 @@
 
   // ---------- Calendar ----------
   function getWeekday(day) {
-    return (DAY1_WEEKDAY + Math.max(1, Math.floor(day)) - 1) % 7;
+    return (DAY1_WEEKDAY + Math.max(PROLOGUE_DAY, Math.floor(day)) - 1 + 7) % 7;
   }
   function getWeekdayName(day) {
     return WEEKDAY_NAMES[getWeekday(day)];
@@ -1127,7 +1158,7 @@
   }
   function getCalendarDate(day) {
     // A year whose October and November have the usual lengths; only month and date are used.
-    const dt = new Date(Date.UTC(2001, DAY1_MONTH, DAY1_DATE + Math.max(1, Math.floor(day)) - 1));
+    const dt = new Date(Date.UTC(2001, DAY1_MONTH, DAY1_DATE + Math.max(PROLOGUE_DAY, Math.floor(day)) - 1));
     const month = MONTH_NAMES[dt.getUTCMonth()];
     return { weekday: getWeekdayName(day), month: month, date: dt.getUTCDate(), label: month + " " + dt.getUTCDate() };
   }
@@ -1146,6 +1177,11 @@
   function getAct1Story() {
     const g = typeof globalThis !== "undefined" ? globalThis : {};
     return g.EPIPHANY_ACT1_STORY || null;
+  }
+  // Whether the discovery must fetch the shipping box from the shelf before packing.
+  function needsBoxFetch(s) {
+    const story = getAct1Story();
+    return !!(s.act1 && story && story.STEP_MAP && story.STEP_MAP[ACT1_STEP_BOX_FETCHED]);
   }
 
   function normalizeAct1(a) {
@@ -1242,6 +1278,12 @@
     if (s.phase !== "title" && !(s.phase === "explore_garage" && s.installedParts.length === 0 && !s.act1)) {
       return { state: s, ok: false, reason: "The discovery starts only on a new game." };
     }
+    beginDiscovery(s);
+    return { state: s, ok: true };
+  }
+
+  // Puts a fresh state (a new game, or a prologue that just ended) at the discovery's Saturday opening.
+  function beginDiscovery(s) {
     s.act1 = normalizeAct1(null);
     s.phase = "discovery";
     s.day = 1;
@@ -1250,7 +1292,48 @@
     if (!Array.isArray(s.scheduled)) s.scheduled = [];
     s.log = [];
     addLog(s, "Saturday morning. The car is dripping onto the garage floor.");
+  }
+
+  // ---------- Workplace prologue ----------
+  function getProloguePhase(state) {
+    const p = state && state.phase === "prologue" && state.prologue ? PROLOGUE_PHASE_MAP[state.prologue.phase] : null;
+    return p || null;
+  }
+
+  // A new game that opens at the plant on Friday morning instead of in the garage on Saturday.
+  function startPrologue(state) {
+    const s = cloneState(state);
+    if (!prologueEnabled) return { state: s, ok: false, reason: "The prologue is switched off." };
+    if (s.phase !== "title") return { state: s, ok: false, reason: "The prologue starts only on a new game." };
+    s.phase = "prologue";
+    s.prologue = { version: 1, phase: PROLOGUE_PHASES[0].id, flags: {} };
+    s.day = PROLOGUE_DAY;
+    s.clockMin = PROLOGUE_PHASES[0].at;
+    s.timeOfDay = timeOfDayFromClock(s.clockMin);
+    s.log = [];
+    addLog(s, "Friday morning. First shift at Halvorsen Stamping.");
     return { state: s, ok: true };
+  }
+
+  // Finishes the current prologue phase: spends its minutes, sets its flags, and moves to the next phase, whose
+  // start time the clock jumps forward to. Finishing the last phase (the drive home) cuts to the discovery.
+  function prologueAdvance(state, phaseId) {
+    const s = cloneState(state);
+    const ph = getProloguePhase(s);
+    if (!ph) return { state: s, ok: false, reason: "The prologue is not running." };
+    if (phaseId !== ph.id) return { state: s, ok: false, reason: "not_current:" + ph.id };
+    spendClock(s, ph.min);
+    if (ph.sets) Object.assign(s.prologue.flags, ph.sets);
+    const next = PROLOGUE_PHASES[ph.index + 1];
+    if (!next) {
+      s.prologue.phase = "done";
+      s.phase = "title";
+      beginDiscovery(s);
+      return { state: s, ok: true, handedOff: true };
+    }
+    s.prologue.phase = next.id;
+    if (s.clockMin < next.at) spendClock(s, next.at - s.clockMin);
+    return { state: s, ok: true, handedOff: false };
   }
 
   // One story step done by hand: checks the story's rules, spends its game time, applies its cash.
@@ -1297,6 +1380,15 @@
       addLog(s, "Opened the box from " + MACHINED_PARTS.supplier + ": twenty machined parts in foam.");
     }
     return { state: s, ok: true, step: st, events: events };
+  }
+
+  // Records that a narrator hint has been voiced. Returns the same state when it already was.
+  function markHintVoiced(state, hintId) {
+    const voiced = Array.isArray(state.voicedHints) ? state.voicedHints : [];
+    if (typeof hintId !== "string" || !hintId || voiced.indexOf(hintId) !== -1) return state;
+    const s = cloneState(state);
+    s.voicedHints = voiced.concat([hintId]);
+    return s;
   }
 
   function act1SetFlag(state, flag, value) {
@@ -1379,7 +1471,7 @@
 
   function installPart(state, idx, torqueReading) {
     const s = cloneState(state);
-    if (s.act1 && !(s.act1.done && s.act1.done[ACT1_STEP_BOX_OPENED])) {
+    if (s.phase === "prologue" || (s.act1 && !(s.act1.done && s.act1.done[ACT1_STEP_BOX_OPENED]))) {
       return { state: s, ok: false, reason: "The machined parts have not arrived yet." };
     }
     if (!canInstallPart(s, idx)) {
@@ -1523,6 +1615,9 @@
     if (s.installedParts.length < BOM_PARTS.length || !s.dyno.completed) {
       return { state: s, ok: false, reason: "Pass the thermal dyno test before shipping." };
     }
+    if (needsBoxFetch(s) && !(s.act1.done && s.act1.done[ACT1_STEP_BOX_FETCHED])) {
+      return { state: s, ok: false, reason: "Get the shipping box down from the shelf first." };
+    }
     s.packedPrototype = true;
     s.dyno.mounted = false;
     spendClock(s, ACTION_COSTS.pack_prototype);
@@ -1665,6 +1760,8 @@
   // exactly the same state as advancing one day n times.
   function advanceTime(state, days) {
     const s = cloneState(state);
+    // The prologue's Friday ends only through its own last phase, which hands off to the discovery.
+    if (s.phase === "prologue") return { state: s, ok: false, reason: "The prologue ends with the drive home.", days: 0, events: [] };
     const n = Math.max(0, Math.floor(Number(days) || 0));
     const totals = { collected: 0, payroll: 0, debtPaid: 0, autoBuilt: 0 };
     const events = [];
@@ -1683,6 +1780,7 @@
   }
 
   function sleepAndWake(state, opts) {
+    if (state.phase === "prologue") return { state: cloneState(state), ok: false, reason: "The prologue ends with the drive home." };
     if (state.act1 && state.phase !== "act1_complete" && state.phase !== "manufacturing") return sleepDiscovery(state, opts);
     if (state.phase === "sleep_ready" || state.phase === "packed") {
       const res = advanceTime(state, 1);
@@ -2466,7 +2564,7 @@
       if (!m[key] || typeof m[key] !== "object" || Array.isArray(m[key])) fix(key, JSON.parse(JSON.stringify(base[key])), "Reset invalid " + key + ".");
     }
 
-    num("day", 1, 1e6, true);
+    num("day", PROLOGUE_DAY, 1e6, true);
     num("cash", -1e12, 1e12, false);
     num("rawKits", 0, 1e9, true);
     num("finishedUnits", 0, 1e9, true);
@@ -2630,11 +2728,52 @@
       if (!okPose) { delete m.player; repairs.push("Dropped a damaged player position; the player starts at the door."); }
     }
 
+    const hints = Array.isArray(m.voicedHints) ? m.voicedHints.filter(function (h, i, a) { return typeof h === "string" && h && a.indexOf(h) === i; }) : [];
+    fix("voicedHints", hints, "Repaired the list of voiced hints.");
+
+    repairPrologue(m, repairs);
     repairDiscovery(m, parsed, repairs);
 
     return { state: m, repairs: repairs, fromVersion: fromVersion, error: null };
   }
 
+  // A prologue save resumes at the start of the current phase's space: the saved position belongs to whichever
+  // space the player was in, so it is dropped and the space's spawn is used. With the prologue switched off,
+  // a prologue save starts the story in the garage instead.
+  function repairPrologue(m, repairs) {
+    if (m.phase === "prologue") {
+      const valid = m.prologue && typeof m.prologue === "object" && !Array.isArray(m.prologue) && PROLOGUE_PHASE_MAP[m.prologue.phase];
+      if (!prologueEnabled) {
+        delete m.prologue;
+        delete m.player;
+        m.phase = "title";
+        beginDiscovery(m);
+        repairs.push("The prologue is switched off: the story starts in the garage.");
+        return;
+      }
+      if (!valid) {
+        m.prologue = { version: 1, phase: PROLOGUE_PHASES[0].id, flags: {} };
+        repairs.push("Reset damaged prologue progress.");
+      }
+      const flags = m.prologue.flags && typeof m.prologue.flags === "object" && !Array.isArray(m.prologue.flags) ? m.prologue.flags : {};
+      m.prologue = { version: 1, phase: m.prologue.phase, flags: flags };
+      const ph = PROLOGUE_PHASE_MAP[m.prologue.phase];
+      if (m.day !== PROLOGUE_DAY) { m.day = PROLOGUE_DAY; repairs.push("Set the prologue back to Friday."); }
+      if (m.clockMin < ph.at || m.clockMin > ph.at + ph.min) {
+        m.clockMin = ph.at;
+        m.timeOfDay = timeOfDayFromClock(m.clockMin);
+        repairs.push("Set the clock to the start of the current prologue scene.");
+      }
+      if (m.act1 !== undefined) { delete m.act1; delete m.scheduled; repairs.push("Removed discovery progress from a prologue save."); }
+      delete m.player;
+      return;
+    }
+    if (m.day < 1) { m.day = 1; repairs.push("Day set to 1: only the prologue runs on the Friday before."); }
+    if (m.prologue !== undefined) {
+      const ok = m.prologue && typeof m.prologue === "object" && !Array.isArray(m.prologue) && m.prologue.phase === "done";
+      if (!ok) { delete m.prologue; repairs.push("Dropped prologue progress from a save past the prologue."); }
+    }
+  }
   // Act 1 discovery saves: the story steps, the parts order, the courier waybill and the call must agree with
   // each other and with the clock. As elsewhere in loadState, the furthest evidence of progress wins.
   function repairDiscovery(m, parsed, repairs) {
@@ -2659,6 +2798,7 @@
     let rank = PHASE_RANK[m.phase];
     if (n > 0 || rank >= 2) markWithNeeds(ACT1_STEP_BOX_OPENED);
     if (a.done[ACT1_STEP_BOX_OPENED]) markWithNeeds(ACT1_STEP_ORDER_PARTS);
+    if (rank >= 4 && needsBoxFetch(m)) markWithNeeds(ACT1_STEP_BOX_FETCHED);
 
     // The parts order: exactly one record once ordered, delivered once the box is opened.
     const oldParts = (Array.isArray(parsed.shipments) ? parsed.shipments : []).find(function (x) { return x && x.kind === "machined_parts"; });
@@ -2794,6 +2934,14 @@
     startDiscovery,
     act1Advance,
     act1SetFlag,
+    markHintVoiced,
+    PROLOGUE_DAY,
+    PROLOGUE_PHASES,
+    isPrologueEnabled,
+    setPrologueEnabled,
+    getProloguePhase,
+    startPrologue,
+    prologueAdvance,
     getWakeTarget,
     getWeekday,
     getWeekdayName,
@@ -2807,6 +2955,8 @@
     ACT1_STEP_ORDER_PARTS,
     ACT1_STEP_BUSHING,
     ACT1_STEP_BOX_OPENED,
+    ACT1_STEP_BOX_FETCHED,
+    needsBoxFetch,
     ACTS_UNLOCKED_DEFAULT,
     getActsUnlocked,
     setActsUnlocked,

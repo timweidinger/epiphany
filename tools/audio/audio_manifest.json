@@ -44,6 +44,28 @@
         "use_speaker_boost": true
       }
     },
+    "dale": {
+      "name": "Mike - Multi Trade Expert (Dale Pruitt, line supervisor, Halvorsen Stamping)",
+      "voice_id": "kSSJYNGo5Kev6qgwVloV",
+      "phone_eq": false,
+      "settings": {
+        "stability": 0.50,
+        "similarity_boost": 0.80,
+        "style": 0.20,
+        "use_speaker_boost": true
+      }
+    },
+    "linda": {
+      "name": "Claire - E-Learning & Corporate Training (Linda Marsh, HR, Halvorsen Stamping)",
+      "voice_id": "umwdC76NumBsGtudno3p",
+      "phone_eq": false,
+      "settings": {
+        "stability": 0.65,
+        "similarity_boost": 0.80,
+        "style": 0.05,
+        "use_speaker_boost": true
+      }
+    },
     "meridian": {
       "name": "Adam - Dominant, Firm (Arthur Vance, Meridian Auto)",
       "voice_id": "pNInz6obpgDQGcFmaJgB",
@@ -316,9 +338,10 @@
       "voice": "narrator",
       "seed": 2,
       "status": "interim, due to change with the Act 1 story",
-      "say": "Eighty-two degrees. The wax strokes clean. The bypass seals shut. And cold-start fuel loss drops... thirteen percent, on the first run. It works. It actually works!",
+      "say": "Eighty-two degrees. The wax strokes clean. The bypass seals shut. It works. It actually works!",
+      "edit": "cut from the recorded take: the fuel-loss sentence was removed (4.95 s to 9.45 s), because the bench cannot measure it",
       "settings_recorded": { "style": 0.45, "speed": 1.07 },
-      "text": "Eighty-two degrees. The wax strokes clean, the bypass seals shut, and cold-start fuel loss drops thirteen percent on the first run. It works. It actually works."
+      "text": "Eighty-two degrees. The wax strokes clean, the bypass seals shut. It works. It actually works."
     },
     {
       "id": "v_ship",
@@ -757,6 +780,309 @@
       "voice": "narrator_hint",
       "seed": 1,
       "text": "Phone's ringing. Better get it."
+    },
+    {
+      "id": "n_pro_open",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 1,
+      "say": "Roger had worked the end of line four, at Halvorsen Stamping, for eleven years.",
+      "next_text": " he said, low and unhurried, remembering.",
+      "text": "Roger had worked the end of line four at Halvorsen Stamping for eleven years."
+    },
+    {
+      "id": "n_open_pro",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 2,
+      "say": "He made it home with the needle in the red. By Saturday morning... the car was dripping on the floor.",
+      "text": "He made it home with the needle in the red. By Saturday morning, the car was dripping on the floor."
+    },
+    {
+      "id": "v_pro_dale_office",
+      "kind": "voice",
+      "voice": "dale",
+      "seed": 1,
+      "next_text": " he said quietly, tired, not unkind.",
+      "text": "Roger. Need you in the office a minute."
+    },
+    {
+      "id": "v_pro_dale_work",
+      "kind": "voice",
+      "voice": "dale",
+      "seed": 2,
+      "text": "It's not about your work."
+    },
+    {
+      "id": "v_pro_dale_sorry",
+      "kind": "voice",
+      "voice": "dale",
+      "seed": 2,
+      "text": "I'm sorry, Roger."
+    },
+    {
+      "id": "v_pro_linda_seat",
+      "kind": "voice",
+      "voice": "linda",
+      "seed": 1,
+      "next_text": " she said evenly, reading from a script.",
+      "text": "Have a seat, Roger. This won't take long."
+    },
+    {
+      "id": "v_pro_linda_cut",
+      "kind": "voice",
+      "voice": "linda",
+      "seed": 1,
+      "text": "Due to lost volume, Halvorsen is eliminating twelve positions on the press lines, effective today."
+    },
+    {
+      "id": "v_pro_linda_envelope",
+      "kind": "voice",
+      "voice": "linda",
+      "seed": 2,
+      "text": "Your final check and severance details are in the envelope."
+    },
+    {
+      "id": "v_pro_linda_badge",
+      "kind": "voice",
+      "voice": "linda",
+      "seed": 1,
+      "text": "I'll need your badge."
+    },
+    {
+      "id": "p_pro_early",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "say": "[dry, out of habit] Twenty minutes early. Again.",
+      "text": "Twenty minutes early. Again."
+    },
+    {
+      "id": "p_pro_flyer",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "That's new."
+    },
+    {
+      "id": "p_pro_nothing",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Probably nothing."
+    },
+    {
+      "id": "p_pro_rhythm",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Same bracket. Eleven years."
+    },
+    {
+      "id": "p_pro_stopped",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "That's not a jam."
+    },
+    {
+      "id": "p_pro_minute",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "A minute."
+    },
+    {
+      "id": "p_pro_eleven",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Eleven years."
+    },
+    {
+      "id": "p_pro_dont_look",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Don't look at anybody."
+    },
+    {
+      "id": "p_pro_money",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "say": "[quiet fear, practical] House payment's due on the first.",
+      "text": "House payment's due on the first."
+    },
+    {
+      "id": "p_pro_badge",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Can't even clock out."
+    },
+    {
+      "id": "p_pro_okay",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Okay. Get to the car."
+    },
+    {
+      "id": "p_pro_gauge",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "No. Not today."
+    },
+    {
+      "id": "p_pro_kidding",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "You've got to be kidding me."
+    },
+    {
+      "id": "a_plant_floor",
+      "kind": "ambience",
+      "secs": 20.0,
+      "loop": true,
+      "influence": 0.5,
+      "prompt": "Inside a large American metal stamping plant during a shift: heavy mechanical presses thumping in a steady rhythm in the distance, a conveyor rattling, short bursts of compressed air, a forklift reversing beeper far away, a big echoing steel hall. Clean high-fidelity stereo field recording, no music, no voices."
+    },
+    {
+      "id": "a_plant_stopped",
+      "kind": "ambience",
+      "secs": 20.0,
+      "loop": true,
+      "influence": 0.5,
+      "prompt": "Empty industrial factory hall with all machines switched off: steady low ventilation hum, an occasional soft tick of cooling metal, quiet large-room air tone. Clean high-fidelity stereo field recording, no people, no voices, no laughter, no footsteps, no music."
+    },
+    {
+      "id": "hint_keys",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "W A S D to walk, the mouse to look, E to use."
+    },
+    {
+      "id": "hint_click_look",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Click to look around."
+    },
+    {
+      "id": "hint_task_assemble",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Put the valve together."
+    },
+    {
+      "id": "hint_task_wait",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Nothing to do now but wait."
+    },
+    {
+      "id": "hint_task_build",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "Build the batch."
+    },
+    {
+      "id": "hint_task_explore",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "Have a look around the garage."
+    },
+    {
+      "id": "hint_use_bench",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Press E to use the workbench."
+    },
+    {
+      "id": "hint_use_dyno",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Press E to use the dyno rig."
+    },
+    {
+      "id": "hint_use_box",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "Press E to use the shipping box."
+    },
+    {
+      "id": "hint_use_phone",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Press E to use the wall phone."
+    },
+    {
+      "id": "hint_use_engine",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Press E to look at the engine bay."
+    },
+    {
+      "id": "hint_use_door",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Press E to go inside and sleep."
+    },
+    {
+      "id": "hint_engine_notes",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "The valve goes in the upper coolant hose."
+    },
+    {
+      "id": "hint_torque",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Click when the needle reaches the green band."
+    },
+    {
+      "id": "hint_built",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "All twenty parts are in. Take it to the dyno."
+    },
+    {
+      "id": "hint_not_yet_phone",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 4,
+      "text": "Answer the wall phone before you go back inside."
+    },
+    {
+      "id": "hint_not_yet_dyno",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "The dyno's still running."
+    },
+    {
+      "id": "hint_not_yet_today",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Too early to turn in."
     },
     {
       "id": "v_call_meridian_1",
