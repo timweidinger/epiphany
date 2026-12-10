@@ -673,16 +673,16 @@
     });
     const towelWetCtx = towelWetTex.userData.canvas.getContext("2d");
     const roll = new THREE.Group(); group.add(roll);
-    const rollBody = mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.28, 32, 1, true), mat({ map: towelTex, roughness: 0.95, side: THREE.DoubleSide }), roll);
+    const rollBody = mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.28, 32, 1, true), storyMat(window.EPIPHANY_ACT1_MATERIALS.createPaperTowelMaterial(THREE, { map: towelTex, widthM: 0.39, heightM: 0.28 })), roll);
     rollBody.material.map.wrapS = THREE.RepeatWrapping; rollBody.position.y = 0.14;
-    const rollEnd = mesh(new THREE.RingGeometry(0.02, 0.062, 32), mat({ color: 0xe6e3da, roughness: 0.95, side: THREE.DoubleSide }), roll);
+    const rollEnd = mesh(new THREE.RingGeometry(0.02, 0.062, 32), storyMat(window.EPIPHANY_ACT1_MATERIALS.createPaperTowelMaterial(THREE, { widthM: 0.12, heightM: 0.12 })), roll);
     rollEnd.rotation.x = -Math.PI / 2; rollEnd.position.y = 0.28;
     const rollCore = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.281, 20, 1, true), mat({ color: 0x9a7a4e, roughness: 0.9, side: THREE.DoubleSide }), roll);
     rollCore.position.y = 0.14;
     roll.position.copy(V(P.towelRoll));
     // The loose tail of the roll; pulling it out makes the sheet that is torn off.
     const sheetGeo = new THREE.PlaneGeometry(0.26, 0.28, 10, 10);
-    const sheet = mesh(sheetGeo, mat({ map: towelWetTex, roughness: 0.95, side: THREE.DoubleSide }));
+    const sheet = mesh(sheetGeo, storyMat(window.EPIPHANY_ACT1_MATERIALS.createPaperTowelMaterial(THREE, { map: towelWetTex, widthM: 0.26, heightM: 0.28 })));
     sheet.castShadow = false;
     const sheetBase = sheetGeo.attributes.position.array.slice();
     function rumple(amount) {
