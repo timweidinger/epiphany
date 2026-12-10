@@ -1,0 +1,1753 @@
+"""
+Studio-sculpted Epiphany humans built from MPFB2 (MakeHuman Plugin for Blender, CC0 assets).
+
+Each archetype is a MakeHuman hm08 body shaped by macro and detail targets, dressed in real
+MakeHuman garment meshes, posed through the MakeHuman default rig, and then re-skinned onto the
+7-bone glTF armature the game animates (root_bone, torso, head, arm_l, forearm_l, arm_r, forearm_r).
+
+Run through tools/blender/crew_workers.py. Requires the MPFB2 extension and the MakeHuman asset
+packs staged under /home/tim/projects/epiphany-assets/mpfb2_studio (see CREDITS.md for the packs and licenses):
+
+    BLENDER_USER_RESOURCES=/home/tim/projects/epiphany-assets/mpfb2_studio/blender_user blender --background \
+        --python tools/blender/crew_workers.py
+"""
+import math
+import os
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
+from mathutils.bvhtree import BVHTree
+
+import human_poses
+
+STUDIO_DIR = os.environ.get("MPFB2_STUDIO_DIR", "/home/tim/projects/epiphany-assets/mpfb2_studio")
+MPFB_MODULE = "bl_ext.user_default.mpfb"
+
+LEFT, RIGHT = "L", "R"
+
+
+# ---------------------------------------------------------------------------
+# MPFB2 bootstrap
+# ---------------------------------------------------------------------------
+def mpfb():
+    """Import the MPFB2 services, enabling the extension if the scene reset dropped it."""
+    import importlib
+    try:
+        importlib.import_module(MPFB_MODULE)
+    except ImportError as exc:
+        raise RuntimeError(
+            "MPFB2 is not installed. Install the extension into "
+            f"BLENDER_USER_RESOURCES={STUDIO_DIR}/blender_user (see CREDITS.md)."
+        ) from exc
+    if MPFB_MODULE not in bpy.context.preferences.addons:
+        bpy.ops.preferences.addon_enable(module=MPFB_MODULE)
+    return {
+        "human": importlib.import_module(MPFB_MODULE + ".services.humanservice").HumanService,
+        "target": importlib.import_module(MPFB_MODULE + ".services.targetservice").TargetService,
+        "location": importlib.import_module(MPFB_MODULE + ".services.locationservice").LocationService,
+    }
+
+
+def asset_path(kind, name, ext=".mhclo"):
+    """Find an asset file such as clothes/<name>/<anything>.mhclo in the MPFB user data."""
+    root = os.path.join(mpfb()["location"].get_user_data(), kind, name)
+    if not os.path.isdir(root):
+        raise FileNotFoundError(f"MakeHuman asset not staged: {root}")
+    for fn in sorted(os.listdir(root)):
+        if fn.lower().endswith(ext):
+            return os.path.join(root, fn)
+    raise FileNotFoundError(f"No {ext} in {root}")
+
+
+def read_mhmat(path):
+    """Parse the few mhmat keys we use (texture paths resolve relative to the file)."""
+    out = {}
+    base = os.path.dirname(path)
+    with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+        for line in fh:
+            parts = line.strip().split(None, 1)
+            if len(parts) != 2:
+                continue
+            key, val = parts
+            if key.endswith("Texture"):
+                out[key] = os.path.normpath(os.path.join(base, val.strip()))
+            elif key in ("diffuseColor", "shininess"):
+                out[key] = val
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Body creation
+# ---------------------------------------------------------------------------
+def create_body(spec):
+    """Create the hm08 basemesh with macro and detail targets plus the MakeHuman default rig."""
+    api = mpfb()
+    macro = api["target"].get_default_macro_info_dict()
+    macro.update({k: v for k, v in spec["macro"].items() if k != "race"})
+    macro["race"] = dict(spec["macro"]["race"])
+    # Reach the target stature with MakeHuman's height target (longer legs and torso, same head)
+    # instead of a uniform scale, which would grow or shrink the head with the body.
+    lo, hi = 0.0, 1.0
+    for _ in range(7):
+        macro["height"] = 0.5 * (lo + hi)
+        probe = api["human"].create_human(scale=0.1, feet_on_ground=True, macro_detail_dict=macro)
+        dg = bpy.context.evaluated_depsgraph_get()
+        dg.update()
+        z0, z1 = _world_z_range(probe, dg)
+        tall = z1 - z0
+        bpy.data.objects.remove(probe, do_unlink=True)
+        if tall < spec["height"]:
+            lo = macro["height"]
+        else:
+            hi = macro["height"]
+    macro["height"] = 0.5 * (lo + hi)
+    body = api["human"].create_human(scale=0.1, feet_on_ground=True, macro_detail_dict=macro)
+    body.name = spec["name"] + "_mh"
+    for tname, weight in spec.get("details", {}).items():
+        names = [tname]
+        # "eye-bag-incr" style names without a side prefix apply to both sides.
+        if tname.startswith("lr-"):
+            names = ["l-" + tname[3:], "r-" + tname[3:]]
+        for nm in names:
+            path = api["target"].target_full_path(nm)
+            if not path:
+                raise FileNotFoundError(f"MakeHuman target not found: {nm}")
+            api["target"].load_target(body, path, weight=float(weight), name=nm)
+    rig = api["human"].add_builtin_rig(body, "default", import_weights=True)
+    return body, rig
+
+
+def add_asset(body, kind, name, asset_type):
+    api = mpfb()
+    obj = api["human"].add_mhclo_asset(
+        asset_path(kind, name), body, asset_type=asset_type, subdiv_levels=0,
+        material_type="MAKESKIN", set_up_rigging=True, interpolate_weights=True,
+        import_subrig=False, import_weights=True)
+    obj["mh_asset"] = name
+    obj["mh_kind"] = kind
+    return obj
+
+
+# ---------------------------------------------------------------------------
+# Posing through the MakeHuman default rig
+# ---------------------------------------------------------------------------
+def _update():
+    bpy.context.view_layer.update()
+
+
+def bone_dir(rig, name):
+    pb = rig.pose.bones[name]
+    return (pb.tail - pb.head).normalized()
+
+
+def rotate_world(rig, name, quat):
+    """Rotate a pose bone (and its children) by a world-space quaternion about its own head."""
+    pb = rig.pose.bones[name]
+    mat = pb.matrix.copy()
+    head = mat.translation.copy()
+    rot = quat.to_matrix().to_4x4()
+    pb.matrix = Matrix.Translation(head) @ rot @ Matrix.Translation(-head) @ mat
+    _update()
+
+
+def aim(rig, name, direction):
+    """Swing a pose bone along the shortest arc so that it points along a world direction."""
+    cur = bone_dir(rig, name)
+    rotate_world(rig, name, cur.rotation_difference(Vector(direction).normalized()))
+
+
+def aim_with_normal(rig, name, direction, local_normal, want_normal):
+    """Aim a bone, then roll it about its axis so a bone-local normal faces a world direction."""
+    aim(rig, name, direction)
+    pb = rig.pose.bones[name]
+    axis = bone_dir(rig, name)
+    cur = (pb.matrix.to_3x3() @ Vector(local_normal)).normalized()
+    cur_p = (cur - axis * cur.dot(axis))
+    want = Vector(want_normal)
+    want_p = (want - axis * want.dot(axis))
+    if cur_p.length < 1e-5 or want_p.length < 1e-5:
+        return
+    cur_p.normalize()
+    want_p.normalize()
+    ang = math.atan2(axis.dot(cur_p.cross(want_p)), cur_p.dot(want_p))
+    rotate_world(rig, name, Quaternion(axis, ang))
+
+
+def rest_local(rig, name, world_vec):
+    """Express a rest-pose world direction in the bone's local frame."""
+    return rig.data.bones[name].matrix_local.to_3x3().inverted() @ Vector(world_vec)
+
+
+def palm_local_normal(rig, side):
+    """Bone-local palm normal of the wrist bone, measured on the rest pose (palms face down)."""
+    b = rig.data.bones
+    wrist = b["wrist." + side].head_local
+    idx = b["finger2-1." + side].head_local
+    pinky = b["finger5-1." + side].head_local
+    n = (idx - wrist).cross(pinky - wrist).normalized()
+    if n.z > 0.0:
+        n = -n
+    return rest_local(rig, "wrist." + side, n)
+
+
+def curl_fingers(rig, side, curls, spread=0.0, thumb=0.25):
+    """
+    Curl fingers toward the palm with local rotations measured on the rest pose.
+    curls: four base curl angles (index, middle, ring, pinky) in radians.
+    """
+    b = rig.data.bones
+    down = Vector((0.0, 0.0, -1.0))
+    for fi, base in zip((2, 3, 4, 5), curls):
+        for seg, gain in ((1, 0.85), (2, 1.0), (3, 0.7)):
+            name = f"finger{fi}-{seg}.{side}"
+            d = (b[name].tail_local - b[name].head_local).normalized()
+            axis_w = d.cross(down)
+            if axis_w.length < 1e-5:
+                continue
+            axis_l = rest_local(rig, name, axis_w.normalized())
+            pb = rig.pose.bones[name]
+            pb.rotation_mode = "QUATERNION"
+            q = Quaternion(axis_l, base * gain)
+            if seg == 1 and spread:
+                up_l = rest_local(rig, name, down)
+                q = Quaternion(up_l, spread * (fi - 3.5) * (1.0 if side == LEFT else -1.0)) @ q
+            pb.rotation_quaternion = q
+    # Thumb: fold toward the index knuckle.
+    idx_base = b["finger2-1." + side].head_local
+    for seg, gain in ((1, 0.5), (2, 1.0), (3, 0.8)):
+        name = f"finger1-{seg}.{side}"
+        d = (b[name].tail_local - b[name].head_local).normalized()
+        to_idx = (idx_base - b[name].head_local).normalized()
+        axis_w = d.cross(to_idx)
+        if axis_w.length < 1e-5:
+            continue
+        pb = rig.pose.bones[name]
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = Quaternion(rest_local(rig, name, axis_w.normalized()), thumb * gain)
+    _update()
+
+
+def two_bone_elbow(shoulder, wrist, l1, l2, pole):
+    """Analytic two-bone IK: return the elbow position bending toward the pole direction."""
+    sw = wrist - shoulder
+    dist = min(sw.length, (l1 + l2) * 0.999)
+    sw_n = sw.normalized()
+    a = (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
+    h = math.sqrt(max(l1 * l1 - a * a, 0.0))
+    pole_p = Vector(pole) - sw_n * Vector(pole).dot(sw_n)
+    pole_p.normalize()
+    return shoulder + sw_n * a + pole_p * h, shoulder + sw_n * dist
+
+
+def pose_standing(rig, spec):
+    """Relaxed standing pose: arms hanging with a soft elbow bend, weight shifted to one leg."""
+    p = spec.get("pose", {})
+    lean = p.get("weight_shift", 0.03)  # radians of pelvis roll, positive drops the right hip
+    for side, sx in ((LEFT, 1.0), (RIGHT, -1.0)):
+        a = p.get("arm_" + side.lower(), {})
+        out = a.get("out", 0.075)
+        back = a.get("back", 0.05)
+        bend = a.get("bend", 0.24)
+        aim(rig, "clavicle." + side, Vector((sx, 0.03, -0.10)))
+        aim(rig, "upperarm01." + side, Vector((sx * out, back, -1.0)))
+        normal_l = palm_local_normal(rig, side)
+        aim(rig, "lowerarm01." + side, Vector((sx * (out - 0.03), back - bend, -1.0)))
+        # Palm faces the thigh, turned slightly back, as a relaxed hand does.
+        aim_with_normal(rig, "wrist." + side, Vector((sx * (out - 0.07), back - bend - 0.06, -1.0)),
+                        normal_l, Vector((-sx, 0.45, 0.0)))
+        curl_fingers(rig, side, a.get("curl", (0.34, 0.46, 0.55, 0.62)), thumb=a.get("thumb", 0.22))
+    # Contrapposto: roll the pelvis, counter-roll the spine, open the unloaded foot.
+    rotate_world(rig, "root", Quaternion(Vector((0, 1, 0)), lean))
+    for side, sx in ((LEFT, 1.0), (RIGHT, -1.0)):
+        leg = p.get("leg_" + side.lower(), {})
+        aim(rig, "upperleg01." + side, Vector((sx * leg.get("out", 0.035), -leg.get("fwd", 0.0), -1.0)))
+        aim(rig, "lowerleg01." + side, Vector((sx * leg.get("out", 0.035) * 0.6, leg.get("knee", 0.0), -1.0)))
+        rotate_world(rig, "foot." + side, Quaternion(Vector((0, 0, 1)), sx * leg.get("toe_out", 0.16)))
+    rotate_world(rig, "spine03", Quaternion(Vector((0, 1, 0)), -lean * 0.9))
+    rotate_world(rig, "spine01", Quaternion(Vector((1, 0, 0)), p.get("chest_pitch", 0.0)))
+    rotate_world(rig, "neck01", Quaternion(Vector((0, 1, 0)), -lean * 0.2))
+
+
+def pose_seated(rig, spec, scale):
+    """Seated boardroom pose: thighs forward, shins down, forearms resting on the table."""
+    p = spec.get("pose", {})
+    for side, sx in ((LEFT, 1.0), (RIGHT, -1.0)):
+        leg = p.get("leg_" + side.lower(), {})
+        aim(rig, "upperleg01." + side, Vector((sx * leg.get("out", 0.07), -1.0, -leg.get("drop", 0.06))))
+        aim(rig, "lowerleg01." + side, Vector((sx * 0.02, -leg.get("shin_fwd", 0.10), -1.0)))
+        pb = rig.pose.bones["foot." + side]
+        flat = (pb.tail - pb.head)
+        flat.z = min(flat.z, -0.25 * flat.length)
+        aim(rig, "foot." + side, flat)
+    rotate_world(rig, "spine03", Quaternion(Vector((1, 0, 0)), p.get("lean", 0.05)))
+    for side, sx in ((LEFT, 1.0), (RIGHT, -1.0)):
+        a = p.get("arm_" + side.lower(), {})
+        normal_l = palm_local_normal(rig, side)
+        aim(rig, "clavicle." + side, Vector((sx, -0.10, 0.02)))
+        pbs = rig.pose.bones
+        shoulder = pbs["upperarm01." + side].head.copy()
+        l1 = (pbs["lowerarm01." + side].head - shoulder).length
+        l2 = (pbs["wrist." + side].head - pbs["lowerarm01." + side].head).length
+        wrist_target = Vector(a["wrist"]) / scale
+        elbow, wrist_pos = two_bone_elbow(shoulder, wrist_target, l1, l2, Vector((sx * a.get("elbow_out", 0.30), 0.55, -0.75)))
+        aim(rig, "upperarm01." + side, elbow - shoulder)
+        aim(rig, "lowerarm01." + side, wrist_pos - pbs["lowerarm01." + side].head)
+        hand_dir = Vector((-sx * a.get("hand_in", 0.30), -1.0, -0.04))
+        # Pronate the forearm twist bone halfway so the wrist does not candy-wrap.
+        aim_with_normal(rig, "wrist." + side, hand_dir, normal_l, Vector((sx * a.get("roll", 0.10), 0.0, -1.0)))
+        curl_fingers(rig, side, a.get("curl", (0.16, 0.20, 0.24, 0.30)), spread=a.get("spread", 0.05),
+                     thumb=a.get("thumb", 0.12))
+
+
+
+
+# ---------------------------------------------------------------------------
+# Mesh capture: evaluated MakeHuman meshes -> numpy parts with 7-bone weights
+# ---------------------------------------------------------------------------
+GAME_BONES = ("root_bone", "torso", "head", "arm_l", "forearm_l", "arm_r", "forearm_r")
+_FACE_PREFIXES = ("jaw", "levator", "oculi", "orbicularis", "oris", "risorius", "special",
+                  "temporalis", "tongue", "eye.")
+
+
+COMPAT_BONES = {  # identity control bones the game rotates: name -> MakeHuman bone it sits above
+    "torso": "spine04", "head": "neck02", "arm_l": "upperarm01.L", "forearm_l": "lowerarm01.L",
+    "arm_r": "upperarm01.R", "forearm_r": "lowerarm01.R",
+}
+_LID_NAMES = {"orbicularis03": "lid_upper", "orbicularis04": "lid_lower"}
+
+
+def exported_bone(mh_bone):
+    """True for MakeHuman default-rig bones that ship in the GLB skeleton."""
+    if mh_bone.startswith(("toe", "breast", "tongue", "levator", "oculi", "oris", "risorius", "special", "temporalis")):
+        return mh_bone.startswith("toe1-1")
+    return True
+
+
+def export_bone_name(mh_bone):
+    """glTF-safe name: no dots (Three.js strips them), sides as _l / _r."""
+    side = ""
+    base = mh_bone
+    if mh_bone[-2:] in (".L", ".R"):
+        side, base = "_" + mh_bone[-1].lower(), mh_bone[:-2]
+    base = {"root": "hips", "head": "skull"}.get(base, _LID_NAMES.get(base, base))
+    return base.replace("-", "_").replace(".", "_") + side
+
+
+def game_bone_mix(mh_bone):
+    """Map a MakeHuman default-rig bone to weights on the 7 game bones."""
+    side = mh_bone[-1].lower() if mh_bone[-2:] in (".L", ".R") else ""
+    if mh_bone.startswith(("lowerarm", "wrist", "finger", "metacarpal")):
+        return {"forearm_" + side: 1.0}
+    if mh_bone.startswith("upperarm"):
+        return {"arm_" + side: 1.0}
+    if mh_bone.startswith("shoulder01"):
+        return {"torso": 0.55, "arm_" + side: 0.45}
+    if mh_bone == "head" or mh_bone.startswith(_FACE_PREFIXES):
+        return {"head": 1.0}
+    if mh_bone == "neck03":
+        return {"head": 0.85, "torso": 0.15}
+    if mh_bone == "neck02":
+        return {"head": 0.55, "torso": 0.45}
+    if mh_bone == "neck01":
+        return {"head": 0.25, "torso": 0.75}
+    if mh_bone.startswith(("spine01", "spine02", "spine03", "spine04", "clavicle", "breast")):
+        return {"torso": 1.0}
+    return {"root_bone": 1.0}
+
+
+def capture_part(obj, depsgraph, scale, kind, rig_bones, extra_groups=()):
+    """Evaluate modifiers (masks and armature) and return triangle soup arrays in meters."""
+    ev = obj.evaluated_get(depsgraph)
+    me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=depsgraph)
+    me.transform(obj.matrix_world)
+    me.calc_loop_triangles()
+    nv, nt, nl = len(me.vertices), len(me.loop_triangles), len(me.loops)
+    pos = np.empty(nv * 3, np.float32)
+    me.vertices.foreach_get("co", pos)
+    pos = pos.reshape(nv, 3) * scale
+    tri = np.empty(nt * 3, np.int32)
+    me.loop_triangles.foreach_get("vertices", tri)
+    tri = tri.reshape(nt, 3)
+    tl = np.empty(nt * 3, np.int32)
+    me.loop_triangles.foreach_get("loops", tl)
+    uv = np.zeros((nl, 2), np.float32)
+    if me.uv_layers:
+        buf = np.empty(nl * 2, np.float32)
+        me.uv_layers[0].data.foreach_get("uv", buf)
+        uv = buf.reshape(nl, 2)
+    nrm = np.empty(nl * 3, np.float32)
+    me.corner_normals.foreach_get("vector", nrm)
+    nrm = nrm.reshape(nl, 3)
+    names = [g.name for g in obj.vertex_groups]
+    mixes = [game_bone_mix(n) if n in rig_bones["fold"] else None for n in names]
+    w = np.zeros((nv, 7), np.float32)
+    # Full-skeleton weights: one column per exported bone. Weights on bones that do not ship
+    # (face muscles, small toes) fold into the nearest exported ancestor.
+    mw = np.zeros((nv, len(rig_bones["order"])), np.float32)
+    fold = [rig_bones["fold"].get(n) for n in names]
+    extra = {g: np.zeros(nv, np.float32) for g in extra_groups}
+    for v in me.vertices:
+        for ge in v.groups:
+            nm = names[ge.group]
+            mix = mixes[ge.group]
+            if mix is not None:
+                for gb, gw in mix.items():
+                    w[v.index, GAME_BONES.index(gb)] += ge.weight * gw
+                mw[v.index, fold[ge.group]] += ge.weight
+            elif nm in extra:
+                extra[nm][v.index] = ge.weight
+    tot = w.sum(axis=1, keepdims=True)
+    lost = tot[:, 0] < 1e-5
+    w[lost, 0] = 1.0
+    w /= np.maximum(w.sum(axis=1, keepdims=True), 1e-6)
+    mw[mw.sum(axis=1) < 1e-5, rig_bones["order"].index("root")] = 1.0
+    mw /= np.maximum(mw.sum(axis=1, keepdims=True), 1e-6)
+    bpy.data.meshes.remove(me)
+    return {
+        "name": obj.name, "kind": kind, "pos": pos, "tri": tri,
+        "uv": uv[tl].reshape(nt, 3, 2), "nrm": nrm[tl].reshape(nt, 3, 3), "w": w, "mw": mw,
+        "extra": extra, "keep": np.ones(nt, bool), "mat": np.zeros(nt, np.int32),
+        "asset": obj.get("mh_asset", ""),
+    }
+
+
+def tri_normals(part):
+    p = part["pos"][part["tri"]]
+    n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    ln = np.linalg.norm(n, axis=1, keepdims=True)
+    return n / np.maximum(ln, 1e-12), p.mean(axis=1)
+
+
+def build_bvh(parts):
+    verts, tris, off = [], [], 0
+    for p in parts:
+        sel = p["tri"][p["keep"]]
+        verts.append(p["pos"])
+        tris.append(sel + off)
+        off += len(p["pos"])
+    if not tris or sum(len(t) for t in tris) == 0:
+        return None
+    v = np.concatenate(verts)
+    t = np.concatenate(tris)
+    return BVHTree.FromPolygons([Vector(x) for x in v], [tuple(int(i) for i in x) for x in t])
+
+
+def cull_hidden(part, cover_bvh, max_dist=0.045, same_facing=False):
+    """
+    Mark triangles hidden when every probe ray leaving the surface hits an opaque cover layer.
+    same_facing limits hits to layers that face the same way, so opposing surfaces such as the
+    two inner thighs never hide each other.
+    """
+    if cover_bvh is None:
+        return 0
+    n, c = tri_normals(part)
+    hidden = np.zeros(len(n), bool)
+    for i in np.nonzero(part["keep"])[0]:
+        nv = Vector(n[i])
+        if nv.length < 0.5:
+            continue
+        t1 = nv.orthogonal().normalized()
+        t2 = nv.cross(t1)
+        origin = Vector(c[i]) + nv * 0.0012
+        blocked = True
+        for d in (nv, nv + t1 * 0.7, nv - t1 * 0.7, nv + t2 * 0.7, nv - t2 * 0.7):
+            d = d.normalized()
+            hit = cover_bvh.ray_cast(origin, d, max_dist)
+            if hit[0] is None or (same_facing and (hit[1].dot(d) <= 0.15 or hit[3] < 0.0015)):
+                blocked = False
+                break
+        hidden[i] = blocked
+    # Keep a one-triangle margin around everything visible so no cracks show at openings.
+    visible_verts = np.zeros(len(part["pos"]), bool)
+    visible_verts[part["tri"][part["keep"] & ~hidden].ravel()] = True
+    hidden &= ~visible_verts[part["tri"]].any(axis=1)
+    part["keep"] &= ~hidden
+    return int(hidden.sum())
+
+
+def clip_part(part, dist):
+    """
+    Cut a part along the zero level of a per-vertex signed distance, keeping the positive side.
+    Straddling triangles are split with interpolated positions, UVs, normals and weights, so the
+    cut edge is a clean line instead of a ragged triangle boundary.
+    """
+    pos, w, mw, tri = part["pos"], part["w"], part["mw"], part["tri"]
+    new_pos, new_w, new_mw, cache = [], [], [], {}
+    base = len(pos)
+
+    def cut_vertex(a, b):
+        key = (a, b) if a < b else (b, a)
+        if key not in cache:
+            t = float(dist[a] / (dist[a] - dist[b]))
+            new_pos.append(pos[a] + (pos[b] - pos[a]) * t)
+            new_w.append(w[a] + (w[b] - w[a]) * t)
+            new_mw.append(mw[a] + (mw[b] - mw[a]) * t)
+            cache[key] = base + len(new_pos) - 1
+        return cache[key]
+
+    out = {k: [] for k in ("tri", "uv", "nrm", "keep", "mat")}
+
+    def emit(i, corners):
+        # corners: list of (vertex index, uv, normal)
+        for j in range(1, len(corners) - 1):
+            trio = (corners[0], corners[j], corners[j + 1])
+            out["tri"].append([c[0] for c in trio])
+            out["uv"].append([c[1] for c in trio])
+            out["nrm"].append([c[2] for c in trio])
+            out["keep"].append(part["keep"][i])
+            out["mat"].append(part["mat"][i])
+
+    inside = dist > 0.0
+    for i in range(len(tri)):
+        t = tri[i]
+        ins = inside[t]
+        if ins.all():
+            emit(i, [(int(t[j]), part["uv"][i, j], part["nrm"][i, j]) for j in range(3)])
+            continue
+        if not ins.any():
+            continue
+        poly = []
+        for j in range(3):
+            a, b = int(t[j]), int(t[(j + 1) % 3])
+            if inside[a]:
+                poly.append((a, part["uv"][i, j], part["nrm"][i, j]))
+            if inside[a] != inside[b]:
+                f = float(dist[a] / (dist[a] - dist[b]))
+                poly.append((cut_vertex(a, b),
+                             part["uv"][i, j] + (part["uv"][i, (j + 1) % 3] - part["uv"][i, j]) * f,
+                             part["nrm"][i, j] + (part["nrm"][i, (j + 1) % 3] - part["nrm"][i, j]) * f))
+        emit(i, poly)
+    if new_pos:
+        part["pos"] = np.concatenate([pos, np.array(new_pos, np.float32)])
+        part["w"] = np.concatenate([w, np.array(new_w, np.float32)])
+        part["mw"] = np.concatenate([mw, np.array(new_mw, np.float32)])
+    part["tri"] = np.array(out["tri"], np.int32).reshape(-1, 3)
+    part["uv"] = np.array(out["uv"], np.float32).reshape(-1, 3, 2)
+    part["nrm"] = np.array(out["nrm"], np.float32).reshape(-1, 3, 3)
+    part["keep"] = np.array(out["keep"], bool)
+    part["mat"] = np.array(out["mat"], np.int32)
+    return len(dist), len(part["pos"])
+
+
+def roll_sleeves(part, joints, length):
+    """Cut both sleeves a given length past the elbow (rolled sleeves show the forearms)."""
+    pos, w = part["pos"], part["w"]
+    dist = np.ones(len(pos), np.float32)
+    for el, wr, bi in (("l_el", "l_wr", 4), ("r_el", "r_wr", 6)):
+        e = np.array((joints[el][0], -joints[el][2], joints[el][1]), np.float32)
+        h = np.array((joints[wr][0], -joints[wr][2], joints[wr][1]), np.float32)
+        axis = (h - e) / np.linalg.norm(h - e)
+        proj = (pos - e) @ axis
+        arm = (w[:, bi] + w[:, bi - 1]) > 0.5
+        dist[arm] = np.minimum(dist[arm], length - proj[arm])
+    clip_part(part, dist)
+
+
+def uv_islands(part):
+    """Label triangles by UV-connected island (union-find over welded UV corners)."""
+    tri, uv = part["tri"], part["uv"]
+    keys = {}
+    parent = []
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    corner = np.empty((len(tri), 3), np.int64)
+    for i in range(len(tri)):
+        for j in range(3):
+            k = (int(tri[i, j]), int(round(float(uv[i, j, 0]) * 8192)), int(round(float(uv[i, j, 1]) * 8192)))
+            idx = keys.get(k)
+            if idx is None:
+                idx = len(parent)
+                keys[k] = idx
+                parent.append(idx)
+            corner[i, j] = idx
+    for i in range(len(tri)):
+        a, b, c = find(corner[i, 0]), find(corner[i, 1]), find(corner[i, 2])
+        parent[b] = a
+        parent[find(c)] = a
+    return np.array([find(corner[i, 0]) for i in range(len(tri))])
+
+
+def visible_components(part, mask):
+    """Connected components (by shared vertices) of the masked triangles."""
+    tri = part["tri"]
+    parent = np.arange(len(part["pos"]))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    idxs = np.nonzero(mask)[0]
+    for i in idxs:
+        a = find(tri[i, 0])
+        parent[find(tri[i, 1])] = a
+        parent[find(tri[i, 2])] = a
+    labels = np.full(len(tri), -1, np.int64)
+    for i in idxs:
+        labels[i] = find(tri[i, 0])
+    return labels
+
+
+# ---------------------------------------------------------------------------
+# Texture helpers
+# ---------------------------------------------------------------------------
+def load_rgba(path, colorspace="sRGB"):
+    img = bpy.data.images.load(path, check_existing=False)
+    img.colorspace_settings.name = colorspace
+    w, h = img.size
+    buf = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)
+    return buf.reshape(h, w, 4)
+
+
+def area_resize(arr, out_h, out_w):
+    """Box-filter downsample (integer blocks) followed by bilinear to the exact size."""
+    h, w = arr.shape[:2]
+    fy, fx = max(1, h // out_h), max(1, w // out_w)
+    if fy > 1 or fx > 1:
+        hh, ww = (h // fy) * fy, (w // fx) * fx
+        arr = arr[:hh, :ww].reshape(hh // fy, fy, ww // fx, fx, -1).mean(axis=(1, 3))
+    h, w = arr.shape[:2]
+    if (h, w) == (out_h, out_w):
+        return arr
+    ys = np.clip((np.arange(out_h) + 0.5) * h / out_h - 0.5, 0, h - 1)
+    xs = np.clip((np.arange(out_w) + 0.5) * w / out_w - 0.5, 0, w - 1)
+    y0, x0 = np.floor(ys).astype(int), np.floor(xs).astype(int)
+    y1, x1 = np.minimum(y0 + 1, h - 1), np.minimum(x0 + 1, w - 1)
+    wy, wx = (ys - y0)[:, None, None], (xs - x0)[None, :, None]
+    return ((arr[y0][:, x0] * (1 - wx) + arr[y0][:, x1] * wx) * (1 - wy)
+            + (arr[y1][:, x0] * (1 - wx) + arr[y1][:, x1] * wx) * wy)
+
+
+def crop_uv(arr, rect):
+    """Crop an image array (row 0 is v=0) to a UV rectangle (u0, v0, u1, v1)."""
+    h, w = arr.shape[:2]
+    x0, x1 = int(max(0, math.floor(rect[0] * w))), int(min(w, math.ceil(rect[2] * w)))
+    y0, y1 = int(max(0, math.floor(rect[1] * h))), int(min(h, math.ceil(rect[3] * h)))
+    return arr[y0:y1, x0:x1]
+
+
+def pack_image(name, arr, colorspace="sRGB", quality=72, tmp_dir="/tmp/epiphany_crew_tex_cache"):
+    """Pack an array as a WebP image; the glTF exporter keeps WebP sources as they are."""
+    os.makedirs(tmp_dir, exist_ok=True)
+    h, w, ch = arr.shape
+    rgba = np.ones((h, w, 4), np.float32)
+    rgba[:, :, :ch] = np.clip(arr, 0.0, 1.0)
+    old = bpy.data.images.get(name)
+    if old is not None:
+        bpy.data.images.remove(old)
+    tmp = bpy.data.images.new(name + "_tmp", width=w, height=h, alpha=(ch == 4))
+    tmp.colorspace_settings.name = colorspace
+    tmp.alpha_mode = "STRAIGHT"
+    tmp.pixels.foreach_set(rgba.ravel())
+    path = os.path.join(tmp_dir, name + ".webp")
+    tmp.filepath_raw = path
+    tmp.file_format = "WEBP"
+    tmp.save(filepath=path, quality=int(quality))
+    bpy.data.images.remove(tmp)
+    img = bpy.data.images.load(path, check_existing=False)
+    img.name = name
+    img.colorspace_settings.name = colorspace
+    img.alpha_mode = "STRAIGHT"
+    img.pack()
+    return img
+
+
+def luminance(rgb):
+    return rgb[..., 0] * 0.2126 + rgb[..., 1] * 0.7152 + rgb[..., 2] * 0.0722
+
+
+def rgb_to_hsv(rgb):
+    mx, mn = rgb.max(axis=-1), rgb.min(axis=-1)
+    d = mx - mn
+    h = np.zeros_like(mx)
+    m = d > 1e-6
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    hr = ((g - b) / np.where(m, d, 1)) % 6
+    hg = (b - r) / np.where(m, d, 1) + 2
+    hb = (r - g) / np.where(m, d, 1) + 4
+    h = np.where(mx == r, hr, np.where(mx == g, hg, hb))
+    h = np.where(m, h / 6.0, 0.0)
+    s = np.where(mx > 1e-6, d / np.maximum(mx, 1e-6), 0.0)
+    return h, s, mx
+
+
+def recolor(rgb, rules, region_masks=None):
+    """
+    Recolor texture regions. Each rule: {"sel": name, "to": (r, g, b), "keep": 0..1}.
+    Selectors: all, dark, light, blue, red, green, warm, neutral.
+    The region's own luminance detail (weave, folds, stitching) is kept.
+    """
+    out = rgb.copy()
+    h, s, v = rgb_to_hsv(rgb)
+    lum = luminance(rgb)
+    for rule in rules:
+        sel = rule["sel"]
+        if sel == "all":
+            m = np.ones_like(lum, bool)
+        elif sel == "dark":
+            m = v < rule.get("v", 0.45)
+        elif sel == "light":
+            m = (v >= rule.get("v", 0.55)) & (s < rule.get("s", 0.35))
+        elif sel == "blue":
+            m = (h > 0.5) & (h < 0.75) & (s > rule.get("s", 0.18))
+        elif sel == "red":
+            m = ((h < 0.06) | (h > 0.92)) & (s > rule.get("s", 0.35))
+        elif sel == "green":
+            m = (h > 0.2) & (h < 0.45) & (s > rule.get("s", 0.18))
+        elif sel == "warm":
+            m = (h < 0.17) & (s > rule.get("s", 0.2))
+        elif sel == "neutral":
+            m = s < rule.get("s", 0.18)
+        elif sel == "saturated":
+            m = s > rule.get("s", 0.3)
+        else:
+            raise ValueError(sel)
+        if "region" in rule:
+            m &= region_masks[rule["region"]]
+        if "vmin" in rule:
+            m &= v >= rule["vmin"]
+        if "vmax" in rule:
+            m &= v <= rule["vmax"]
+        if not m.any():
+            continue
+        ref = float(np.median(lum[m])) + 1e-4
+        detail = 1.0 + (np.clip(lum / ref, 0.25, rule.get("gain", 1.6)) - 1.0) * rule.get("contrast", 1.0)
+        target = np.array(rule["to"], np.float32)[None, None, :] * detail[..., None]
+        keep = rule.get("keep", 0.0)
+        out[m] = (target * (1 - keep) + rgb * keep)[m]
+    return np.clip(out, 0.0, 1.0)
+
+
+def rasterize_tris(size_hw, uv_px, values):
+    """Rasterize per-corner scalar values over triangles given pixel-space UVs (N, 3, 2)."""
+    h, w = size_hw
+    out = np.zeros((h, w), np.float32)
+    for t in range(len(uv_px)):
+        p = uv_px[t]
+        x0, x1 = int(max(0, math.floor(p[:, 0].min()))), int(min(w - 1, math.ceil(p[:, 0].max())))
+        y0, y1 = int(max(0, math.floor(p[:, 1].min()))), int(min(h - 1, math.ceil(p[:, 1].max())))
+        if x1 < x0 or y1 < y0:
+            continue
+        xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        d = (p[1, 1] - p[2, 1]) * (p[0, 0] - p[2, 0]) + (p[2, 0] - p[1, 0]) * (p[0, 1] - p[2, 1])
+        if abs(d) < 1e-9:
+            continue
+        a = ((p[1, 1] - p[2, 1]) * (xs - p[2, 0]) + (p[2, 0] - p[1, 0]) * (ys - p[2, 1])) / d
+        b = ((p[2, 1] - p[0, 1]) * (xs - p[2, 0]) + (p[0, 0] - p[2, 0]) * (ys - p[2, 1])) / d
+        c = 1 - a - b
+        m = (a >= -0.02) & (b >= -0.02) & (c >= -0.02)
+        val = a * values[t, 0] + b * values[t, 1] + c * values[t, 2]
+        sub = out[y0:y1 + 1, x0:x1 + 1]
+        sub[m] = np.maximum(sub[m], val[m])
+    return out
+HAIR_TINTS = {
+    "dark": (0.085, 0.070, 0.062),
+    "brown": (0.26, 0.17, 0.11),
+    "chestnut": (0.30, 0.165, 0.10),
+    "blonde": (0.70, 0.56, 0.36),
+    "auburn": (0.33, 0.15, 0.08),
+    "saltpepper": (0.56, 0.56, 0.57),
+}
+EYE_TEXTURES = {
+    "brown": ("brown_eye.png", (0.86, 0.82, 0.74)),
+    "espresso": ("brown_eye.png", (0.62, 0.56, 0.52)),
+    "hazel": ("brownlight_eye.png", (1.0, 1.0, 0.92)),
+    "blue": ("blue_eye.png", (1.0, 1.0, 1.0)),
+    "green": ("green_eye.png", (1.0, 1.0, 1.0)),
+}
+SKIN_KINDS = ("face", "skin")
+ALPHA_KINDS = ("hair", "brow", "lash", "lens")
+
+
+def _fresh_material(cw, name, **kw):
+    old = bpy.data.materials.get(name)
+    if old is not None:
+        bpy.data.materials.remove(old)
+    return cw.make_pbr_mat(name, **kw)
+
+
+def skin_grade(rgb, spec):
+    """
+    MakeHuman skin diffuse maps are pale, flat albedo. Under the game's key lights, sheen and
+    bloom they blow out, so deepen and saturate them a little before applying the tone tint.
+    """
+    g = spec.get("skin_gamma", 1.22)
+    tint = np.array(spec.get("skin_tint", (1.0, 1.0, 1.0)), np.float32)
+    out = np.clip(rgb, 0.0, 1.0) ** g
+    lum = luminance(out)[..., None]
+    out = lum + (out - lum) * spec.get("skin_sat", 1.02)
+    return np.clip(out * tint[None, None, :], 0.0, 1.0)
+
+
+def _stubble_noise(h, w, seed):
+    rng = np.random.default_rng(seed)
+    return rng.random((h, w)).astype(np.float32)
+
+
+def build_face_textures(cw, spec, body, shared, head_mask):
+    """Crop the head UV island, paint the scalp underlay, and build the face material."""
+    tex = read_mhmat(asset_path("skins", spec["skin"], ".mhmat"))["diffuseTexture"]
+    src = load_rgba(tex)[:, :, :3]
+    rect = shared["head_rect"]
+    fh, fw = shared["face_res"]
+    face = skin_grade(area_resize(crop_uv(src, rect), fh, fw), spec)
+
+    # Scalp underlay: hair-colored stubble that fades at the hairline, under the hair cards.
+    uvs = body["uv"][head_mask]
+    px = np.empty_like(uvs)
+    px[..., 0] = (uvs[..., 0] - rect[0]) / (rect[2] - rect[0]) * fw
+    px[..., 1] = (uvs[..., 1] - rect[1]) / (rect[3] - rect[1]) * fh
+    scalp_w = body["extra"]["scalp"][body["tri"][head_mask]]
+    mask = rasterize_tris((fh, fw), px, scalp_w)
+    density = spec["hair"].get("scalp", 0.85)
+    recede = spec["hair"].get("recede", 2)
+    # Blur radii follow the texture size, so the hairline stays a soft gradient at any resolution.
+    px_unit = max(1, fw // 448)
+    for _ in range(recede):
+        mask = np.minimum(mask, cw._box_blur_2d(mask, 3 * px_unit))
+    mask = cw._box_blur_2d(cw._box_blur_2d(cw._box_blur_2d(mask, 5 * px_unit), 4 * px_unit), 3 * px_unit)
+    mask = np.clip((mask - 0.25) / 0.6, 0.0, 1.0) * density
+    hair_rgb = np.array(HAIR_TINTS[spec["hair"]["color"]], np.float32)
+    grain = 0.72 + 0.56 * _stubble_noise(fh, fw, 11)
+    under = hair_rgb[None, None, :] * grain[..., None] * 0.9
+    face = face * (1 - mask[..., None]) + (face * 0.35 + under * 0.65) * mask[..., None]
+    if spec.get("stubble", 0.0) > 0.0:
+        # Five o'clock shadow: below the nose, forward of the ears, above the jaw line, off the lips.
+        tri_h = body["tri"][head_mask]
+        hp = body["pos"][tri_h]
+        flat = hp.reshape(-1, 3)
+        tip = flat[np.argmin(flat[:, 1])]
+        chin_z = float(flat[flat[:, 1] < tip[1] + 0.045][:, 2].min())
+        unit = max(float(tip[2]) - chin_z, 0.03)
+        sm = lambda e0, e1, x: np.clip((x - e0) / (e1 - e0), 0.0, 1.0) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0.0, 1.0))
+        bw = (sm(0.12, 0.30, (tip[2] - hp[..., 2]) / unit) * (1.0 - sm(tip[1] + 0.080, tip[1] + 0.120, hp[..., 1]))
+              * sm(chin_z - 0.050, chin_z - 0.012, hp[..., 2]) * (1.0 - body["extra"]["lips"][tri_h]))
+        bm = cw._box_blur_2d(rasterize_tris((fh, fw), px, bw.astype(np.float32)), 3) * spec["stubble"]
+        speck = (0.55 + 0.9 * _stubble_noise(fh, fw, 23))[..., None]
+        face = face * (1 - bm[..., None]) + (face * 0.55 + hair_rgb[None, None, :] * speck * 0.45) * bm[..., None]
+    albedo = pack_image("tex_face_" + spec["key"], face, "sRGB", quality=shared["q_face"])
+
+    age = spec.get("skin_relief", "standard")
+    nkey = "face_nrm_" + age
+    if nkey not in shared:
+        lum = luminance(area_resize(crop_uv(src, rect), fh // 2, fw // 2))
+        hp = lum - cw._box_blur_2d(lum, 5)
+        strength = {"smooth": 2.2, "standard": 3.6, "weathered": 5.2}[age]
+        shared[nkey] = pack_image("tex_face_norm_" + age, cw._height_to_normal(hp, strength), "Non-Color", quality=60)
+        # The runtime clamps skin roughness to >= 0.76 on untextured skin; keep the face in step.
+        rough = np.clip(0.74 - hp * 1.6, 0.54, 0.90)
+        orm = np.stack([np.ones_like(rough), rough, np.zeros_like(rough)], axis=-1)
+        shared["face_orm_" + age] = pack_image("tex_face_orm_" + age, orm, "Non-Color", quality=50)
+    return _fresh_material(cw, "mat_face_" + spec["key"], albedo_img=albedo, normal_img=shared[nkey],
+                           orm_img=shared["face_orm_" + age], normal_strength=0.55, specular=0.42)
+
+
+def build_skin_atlas(cw, spec, body, skin_mask, shared):
+    """Pack only the visible hand, forearm and neck skin into one small atlas; remap the UVs."""
+    name = "mat_skin_" + spec["skin_key"]
+    if not skin_mask.any():
+        return _fresh_material(cw, name, albedo_rgb=(0.7, 0.5, 0.4))
+    tex = read_mhmat(asset_path("skins", spec["skin"], ".mhmat"))["diffuseTexture"]
+    src = load_rgba(tex)[:, :, :3]
+    labels = visible_components(body, skin_mask)
+    isl = body["_islands"]
+    # A component is one connected visible patch inside one UV island.
+    combo = {}
+    for i in np.nonzero(skin_mask)[0]:
+        combo.setdefault((int(labels[i]), int(isl[i])), []).append(i)
+    tiles = []
+    for idxs in combo.values():
+        idxs = np.array(idxs)
+        uv = body["uv"][idxs].reshape(-1, 2)
+        lo, hi = uv.min(axis=0) - 0.004, uv.max(axis=0) + 0.004
+        tiles.append({"idx": idxs, "lo": lo, "hi": hi})
+    size = shared["skin_res"]
+    tiles.sort(key=lambda t: -(t["hi"][1] - t["lo"][1]))
+
+    def layout(density):
+        x = y = row_h = 0
+        for t in tiles:
+            tw = max(4, int(math.ceil((t["hi"][0] - t["lo"][0]) * density)))
+            th = max(4, int(math.ceil((t["hi"][1] - t["lo"][1]) * density)))
+            if tw > size:
+                return False
+            if x + tw > size:
+                x, y, row_h = 0, y + row_h + 2, 0
+            t["rect"] = (x, y, tw, th)
+            x += tw + 2
+            row_h = max(row_h, th)
+        return y + row_h <= size
+
+    lo_d, hi_d = 50.0, 6000.0
+    for _ in range(24):
+        mid = 0.5 * (lo_d + hi_d)
+        if layout(mid):
+            lo_d = mid
+        else:
+            hi_d = mid
+    layout(lo_d)
+    atlas = np.zeros((size, size, 3), np.float32)
+    atlas[:] = skin_grade(src[8:9, 8:9], spec)[0, 0]
+    for t in tiles:
+        x, y, tw, th = t["rect"]
+        patch = area_resize(crop_uv(src, (t["lo"][0], t["lo"][1], t["hi"][0], t["hi"][1])), th, tw)
+        atlas[y:y + th, x:x + tw] = skin_grade(patch, spec)
+        uv = body["uv"][t["idx"]]
+        uv[..., 0] = (x + (uv[..., 0] - t["lo"][0]) / (t["hi"][0] - t["lo"][0]) * tw) / size
+        uv[..., 1] = (y + (uv[..., 1] - t["lo"][1]) / (t["hi"][1] - t["lo"][1]) * th) / size
+        body["uv"][t["idx"]] = uv
+    albedo = pack_image("tex_skin_" + spec["key"], atlas, "sRGB", quality=shared["q_skin"])
+    return _fresh_material(cw, name, albedo_img=albedo, roughness=0.56, specular=0.40)
+
+
+IRIS_UV_RADIUS = 0.22  # epiphany_human_shaders.js expects the iris at UV (0.5, 0.5) with this radius
+
+
+def build_eye_materials(cw, spec, shared, eyep):
+    """
+    One eyeball tile per eye color with the iris centered at UV (0.5, 0.5), which is the layout
+    the runtime eye shader assumes. Both eyes are remapped onto the same tile.
+    """
+    key = spec["eyes"]
+    fn, tint = EYE_TEXTURES[key]
+    root = os.path.join(mpfb()["location"].get_user_data(), "eyes", "materials")
+    if "eye_alpha" not in shared:
+        shared["eye_alpha"] = load_rgba(os.path.join(root, fn))[:, :, 3].copy()
+    # Iris center and radius per eye, measured in the texture: the saturated disc inside the
+    # UV footprint of each eyeball.
+    tri, uv, pos = eyep["tri"], eyep["uv"], eyep["pos"]
+    side = pos[tri].mean(axis=1)[:, 0] > 0.0
+    if "eye_iris" not in shared:
+        rgb = load_rgba(os.path.join(root, fn))[:, :, :3]
+        h, w = rgb.shape[:2]
+        _, sat, val = rgb_to_hsv(rgb)
+        yy, xx = np.mgrid[0:h, 0:w]
+        found = {}
+        for flag in (True, False):
+            fuv = uv[side == flag].reshape(-1, 2)
+            lo, hi = fuv.min(axis=0), fuv.max(axis=0)
+            box = (xx >= lo[0] * w) & (xx <= hi[0] * w) & (yy >= lo[1] * h) & (yy <= hi[1] * h)
+            disc = box & (((sat > 0.42) & (val > 0.12)) | (val < 0.10))
+            n = max(int(disc.sum()), 1)
+            found[flag] = (np.array((xx[disc].mean() / w, yy[disc].mean() / h), np.float32), math.sqrt(n / math.pi) / w)
+        shared["eye_iris"] = found
+    centers = {flag: shared["eye_iris"][flag][0] for flag in (True, False)}
+    half = shared["eye_iris"][True][1] / (2.0 * IRIS_UV_RADIUS)
+    for flag in (True, False):
+        idx = np.nonzero(side == flag)[0]
+        eyep["uv"][idx] = (uv[idx] - centers[flag]) / (2.0 * half) + 0.5
+    mname = "mat_eye_" + key
+    if mname not in shared:
+        rgb = load_rgba(os.path.join(root, fn))[:, :, :3]
+        c = centers[True]
+        tile = area_resize(crop_uv(rgb, (c[0] - half, c[1] - half, c[0] + half, c[1] + half)), 256, 256)
+        img = pack_image("tex_eye_" + key, tile * np.array(tint, np.float32)[None, None, :], "sRGB", quality=82)
+        # One wet, clear-coated eyeball. A separate transparent cornea shell would cast a shadow
+        # map shadow onto the iris at runtime, so the gloss lives on the ball itself.
+        shared[mname] = _fresh_material(cw, mname, albedo_img=img, roughness=0.10, specular=0.70,
+                                        clearcoat=1.0, clearcoat_roughness=0.03)
+    return shared[mname]
+
+
+def build_card_material(cw, name, tex_path, tint, res, shared, normal=True, gain=1.0, quality=80, alpha_edge=(0.22, 0.60)):
+    """Alpha-blended strand card material (hair, eyebrows, lashes) tinted to the hair color."""
+    if name in shared:
+        return shared[name]
+    rgba = area_resize(load_rgba(tex_path), res, res)
+    lum = luminance(rgba[:, :, :3])
+    a = rgba[:, :, 3]
+    ref = float((lum * a).sum() / max(a.sum(), 1e-3)) + 1e-3
+    # The runtime hair shader cuts cards with a per-strand alpha threshold of up to 0.72, which
+    # erases soft MakeHuman strand alpha. Firm up the strand cores so they survive the cut.
+    t = np.clip((a - alpha_edge[0]) / (alpha_edge[1] - alpha_edge[0]), 0.0, 1.0)
+    a = t * t * (3.0 - 2.0 * t)
+    detail = np.clip(lum / ref, 0.2, 2.4)
+    # Transparent texels are black in the source. Give them the mean strand color instead, so
+    # texture filtering and the path tracer never pull a dark fringe in at the card edges.
+    detail = 1.0 + (detail - 1.0) * np.clip(rgba[:, :, 3] * 3.0, 0.0, 1.0)
+    rgb = np.array(tint, np.float32)[None, None, :] * detail[..., None] * gain
+    out = np.concatenate([np.clip(rgb, 0, 1), np.clip(a, 0, 1)[..., None]], axis=-1)
+    img = pack_image("tex_" + name[4:], out, "sRGB", quality=quality)
+    nimg = None
+    if normal:
+        nimg = pack_image("tex_" + name[4:] + "_norm", cw._height_to_normal(area_resize(lum[..., None], res // 2, res // 2)[..., 0], 3.0),
+                          "Non-Color", quality=55)
+    mat = _fresh_material(cw, name, albedo_img=img, normal_img=nimg, roughness=0.42, specular=0.45,
+                          alpha_blend=True, double_sided=True, normal_strength=0.6)
+    shared[name] = mat
+    return mat
+
+
+def garment_region_masks(part, joints, res):
+    """
+    UV-space masks of a garment's upper and lower pieces. Each UV island is one sewn panel;
+    panels that mostly follow the legs and pelvis are "lower", all others are "upper".
+    """
+    isl = uv_islands(part)
+    root_w = part["w"][:, 0][part["tri"]].mean(axis=1)
+    lower_tri = np.zeros(len(isl), bool)
+    for i in np.unique(isl):
+        m = isl == i
+        lower_tri[m] = root_w[m].mean() > 0.5
+    px = part["uv"] * res
+    ones = np.ones((len(isl), 3), np.float32)
+    grow = lambda mk: cw_blur(mk, 2) > 0.02
+    return {"upper": grow(rasterize_tris((res, res), px[~lower_tri], ones[~lower_tri])),
+            "lower": grow(rasterize_tris((res, res), px[lower_tri], ones[lower_tri]))}
+
+
+def cw_blur(arr, radius):
+    out = arr.astype(np.float32)
+    k = 2 * radius + 1
+    for axis in (0, 1):
+        pad = [(0, 0), (0, 0)]
+        pad[axis] = (radius, radius)
+        cs = np.cumsum(np.pad(out, pad, mode="edge"), axis=axis)
+        zero = np.zeros_like(np.take(cs, [0], axis=axis))
+        cs = np.concatenate([zero, cs], axis=axis)
+        out = (np.take(cs, np.arange(k, cs.shape[axis]), axis=axis) - np.take(cs, np.arange(0, cs.shape[axis] - k), axis=axis)) / k
+    return out
+
+
+def build_garment_material(cw, spec, g, shared, part=None, joints=None):
+    """Material for one MakeHuman garment: its own diffuse (recolored) and normal or bump map."""
+    name = "mat_" + g["mat"]
+    if name in shared:
+        return shared[name]
+    mh = read_mhmat(asset_path("clothes", g["asset"], ".mhmat"))
+    res = g.get("res", 512) * shared["tex_scale"]
+    kw = {"roughness": g.get("roughness", 0.82), "specular": g.get("specular", 0.22), "double_sided": True}
+    if "diffuseTexture" in mh and os.path.exists(mh["diffuseTexture"]):
+        rgb = area_resize(load_rgba(mh["diffuseTexture"])[:, :, :3], res, res)
+        if g.get("recolor"):
+            masks = None
+            if any("region" in r for r in g["recolor"]):
+                masks = garment_region_masks(part, joints, res)
+            rgb = recolor(rgb, g["recolor"], masks)
+        kw["albedo_img"] = pack_image("tex_" + g["mat"], rgb, "sRGB", quality=g.get("quality", 74))
+    else:
+        kw["albedo_rgb"] = tuple(g.get("color", (0.3, 0.3, 0.3)))
+    nres = g.get("normal_res", res // (2 * shared["tex_scale"])) * shared["tex_scale"]
+    if nres:
+        npath = mh.get("normalmapTexture")
+        bpath = mh.get("bumpmapTexture") or mh.get("bumpTexture")
+        if npath and os.path.exists(npath):
+            kw["normal_img"] = pack_image("tex_" + g["mat"] + "_norm", area_resize(load_rgba(npath, "Non-Color")[:, :, :3], nres, nres),
+                                          "Non-Color", quality=62)
+        elif bpath and os.path.exists(bpath):
+            hgt = area_resize(load_rgba(bpath, "Non-Color")[:, :, :1], nres, nres)[..., 0]
+            kw["normal_img"] = pack_image("tex_" + g["mat"] + "_norm", cw._height_to_normal(hgt, 2.5), "Non-Color", quality=62)
+        kw["normal_strength"] = g.get("normal_strength", 0.8)
+    mat = _fresh_material(cw, name, **kw)
+    shared[name] = mat
+    return mat
+
+
+def make_hivis_vest(shirt, spec):
+    """
+    Build a hi-vis vest as its own garment layer over the shirt: the shirt's torso panels pushed
+    outward and cut cleanly at the armholes, V-neck and hem, with projected UVs for the bands.
+    """
+    v = spec["vest"]
+    vp = {k: (val.copy() if isinstance(val, np.ndarray) else val) for k, val in shirt.items()}
+    pos, tri, w = vp["pos"], vp["tri"], vp["w"]
+    vn = np.zeros_like(pos)
+    tn, _ = tri_normals(vp)
+    for j in range(3):
+        np.add.at(vn, tri[:, j], tn)
+    vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-9)
+    vp["pos"] = pos + vn * v.get("offset", 0.007)
+    vp["nrm"] = vn[tri]
+    top, hem = v["top"], v["hem"]
+    for fn in (
+        lambda p, ww: p[:, 2] - hem,
+        lambda p, ww: top - p[:, 2],
+        lambda p, ww: v.get("arm_cut", 0.30) - (ww[:, 3] + ww[:, 4] + ww[:, 5] + ww[:, 6]),
+        # V-neck at the front only.
+        lambda p, ww: np.where(p[:, 1] < 0.0, np.abs(p[:, 0]) - (p[:, 2] - (top - v.get("vneck", 0.17))) * 0.40, 1.0),
+    ):
+        clip_part(vp, fn(vp["pos"], vp["w"]).astype(np.float32))
+    p3 = vp["pos"][vp["tri"]]
+    uv = np.empty((len(vp["tri"]), 3, 2), np.float32)
+    uv[..., 0] = np.clip(p3[..., 0] / 0.6 + 0.5, 0.0, 1.0)
+    uv[..., 1] = np.clip((p3[..., 2] - hem) / (top - hem), 0.0, 1.0)
+    vp.update({"name": spec["name"] + "_vest", "kind": "cloth", "uv": uv, "extra": {}, "asset": "hivis_vest",
+               "mat": np.zeros(len(vp["tri"]), np.int32)})
+    return vp
+
+
+def hivis_vest_material(cw, shared):
+    if "mat_hivis_vest_3d" in shared:
+        return shared["mat_hivis_vest_3d"]
+    n = 256
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32) / n
+    rng = np.random.default_rng(5)
+    weave = 0.92 + 0.16 * rng.random((n, n)).astype(np.float32)
+    rgb = np.empty((n, n, 3), np.float32)
+    rgb[:] = np.array((0.78, 0.92, 0.10), np.float32)
+    rgb *= weave[..., None]
+    band = ((yy > 0.20) & (yy < 0.29)) | ((yy > 0.36) & (yy < 0.45)) | (np.abs(np.abs(xx - 0.5) - 0.17) < 0.035)
+    rgb[band] = np.array((0.72, 0.74, 0.75), np.float32) * weave[band][..., None]
+    edge = (np.abs(np.abs(xx - 0.5) - 0.17) > 0.035) & (np.abs(xx - 0.5) < 0.012)
+    rgb[edge] *= 0.55
+    grime = 1.0 - 0.18 * cw._box_blur_2d(rng.random((n, n)).astype(np.float32), 9)
+    img = pack_image("tex_hivis_vest", rgb * grime[..., None], "sRGB", quality=70)
+    rough = np.where(band, 0.34, 0.86).astype(np.float32)
+    orm = pack_image("tex_hivis_vest_orm", np.stack([np.ones_like(rough), rough, band.astype(np.float32) * 0.5], axis=-1), "Non-Color", quality=60)
+    mat = _fresh_material(cw, "mat_hivis_vest_3d", albedo_img=img, orm_img=orm, specular=0.3, double_sided=True)
+    shared["mat_hivis_vest_3d"] = mat
+    return mat
+
+
+# ---------------------------------------------------------------------------
+# Ambient occlusion vertex colors (COLOR_0)
+# ---------------------------------------------------------------------------
+_AO_DIRS = [(0.0, 0.0, 1.0)] + [
+    (math.cos(a) * s, math.sin(a) * s, c)
+    for s, c, n0 in ((0.55, 0.835, 5), (0.87, 0.49, 6))
+    for a in [2 * math.pi * (i + 0.5 * (n0 % 2)) / n0 for i in range(n0)]
+]
+
+
+def bake_ao(parts):
+    occluders = [p for p in parts if p["kind"] not in ALPHA_KINDS and p["kind"] != "eye"]
+    bvh = build_bvh(occluders)
+    for p in parts:
+        nv = len(p["pos"])
+        ao = np.ones(nv, np.float32)
+        if p["kind"] not in ALPHA_KINDS and p["kind"] != "eye" and bvh is not None:
+            vn = np.zeros((nv, 3), np.float32)
+            tn, _ = tri_normals(p)
+            kept = p["tri"][p["keep"]]
+            for j in range(3):
+                np.add.at(vn, kept[:, j], tn[p["keep"]])
+            used = np.zeros(nv, bool)
+            used[kept.ravel()] = True
+            for i in np.nonzero(used)[0]:
+                n = Vector(vn[i])
+                if n.length < 1e-9:
+                    continue
+                n.normalize()
+                t1 = n.orthogonal().normalized()
+                t2 = n.cross(t1)
+                o = Vector(p["pos"][i]) + n * 0.003
+                hits = 0.0
+                for dx, dy, dz in _AO_DIRS:
+                    d = t1 * dx + t2 * dy + n * dz
+                    h = bvh.ray_cast(o, d, 0.22)
+                    if h[0] is not None:
+                        hits += 1.0 - 0.6 * (h[3] / 0.22)
+                ao[i] = 1.0 - hits / len(_AO_DIRS)
+        if p["kind"] in SKIN_KINDS:
+            a = np.maximum(0.45, ao)
+            mid = a * (1 - a) * 4.0
+            col = np.stack([np.minimum(1, 0.78 + 0.22 * a + 0.036 * mid), np.minimum(1, 0.67 + 0.33 * a + 0.008 * mid),
+                            np.minimum(1, 0.61 + 0.39 * a)], axis=1)
+        elif p["kind"] in ALPHA_KINDS or p["kind"] == "eye":
+            col = np.ones((nv, 3), np.float32)
+        else:
+            c = 0.58 + 0.42 * ao
+            col = np.stack([c * 0.985, c * 0.995, np.minimum(1, c * 1.015)], axis=1)
+        p["col"] = col.astype(np.float32)
+
+
+# ---------------------------------------------------------------------------
+# Character build
+# ---------------------------------------------------------------------------
+def _reset_pose(rig):
+    for pb in rig.pose.bones:
+        pb.matrix_basis = Matrix.Identity(4)
+    _update()
+
+
+def _world_z_range(obj, depsgraph, group=None):
+    ev = obj.evaluated_get(depsgraph)
+    me = ev.to_mesh()
+    co = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", co)
+    ev.to_mesh_clear()
+    z = co.reshape(-1, 3)[:, 2]
+    return float(z.min()), float(z.max())
+
+
+def _game(v):
+    """Blender (x, y, z-up, facing -y) -> game (x, y-up, z-forward)."""
+    return (float(v[0]), float(v[2]), float(-v[1]))
+
+
+def assemble(cw, name, parts, mats, arm_obj, bone_names):
+    """Merge parts into one skinned mesh object with UVs, custom normals, COLOR_0 and weights."""
+    pos_l, tri_l, uv_l, nrm_l, w_l, col_l, mat_l = [], [], [], [], [], [], []
+    off = 0
+    for p in parts:
+        keep = p["keep"]
+        if not keep.any():
+            continue
+        t = p["tri"][keep]
+        used = np.unique(t)
+        remap = np.full(len(p["pos"]), -1, np.int64)
+        remap[used] = np.arange(len(used))
+        pos_l.append(p["pos"][used])
+        w_l.append(p["mw"][used])
+        tri_l.append(remap[t] + off)
+        uv_l.append(p["uv"][keep])
+        nrm_l.append(p["nrm"][keep])
+        col_l.append(p["col"][t])
+        mat_l.append(p["mat"][keep])
+        off += len(used)
+    pos, tri = np.concatenate(pos_l), np.concatenate(tri_l)
+    uv, nrm = np.concatenate(uv_l).reshape(-1, 2), np.concatenate(nrm_l).reshape(-1, 3)
+    w, col, mat = np.concatenate(w_l), np.concatenate(col_l).reshape(-1, 3), np.concatenate(mat_l)
+
+    me = bpy.data.meshes.new(name + "_mesh")
+    me.from_pydata(pos.tolist(), [], tri.tolist())
+    used_mats = sorted(set(int(m) for m in mat))
+    slot = {m: i for i, m in enumerate(used_mats)}
+    for m in used_mats:
+        me.materials.append(mats[m])
+    me.polygons.foreach_set("material_index", np.array([slot[int(m)] for m in mat], np.int32))
+    me.polygons.foreach_set("use_smooth", np.ones(len(tri), bool))
+    uvl = me.uv_layers.new(name="UVMap")
+    uvl.data.foreach_set("uv", uv.astype(np.float32).ravel())
+    ca = me.color_attributes.new("Color", "BYTE_COLOR", "CORNER")
+    rgba = np.ones((len(col), 4), np.float32)
+    rgba[:, :3] = col
+    ca.data.foreach_set("color", rgba.ravel())
+    me.color_attributes.active_color = ca
+    ln = np.linalg.norm(nrm, axis=1, keepdims=True)
+    me.normals_split_custom_set((nrm / np.maximum(ln, 1e-9)).tolist())
+    me.update()
+
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(obj)
+    obj.parent = arm_obj
+    # Keep the 4 strongest influences per vertex (the glTF skinning limit) and renormalize.
+    if w.shape[1] > 4:
+        cut = np.partition(w, -4, axis=1)[:, -4][:, None]
+        w = np.where(w >= cut, w, 0.0)
+    w = w / np.maximum(w.sum(axis=1, keepdims=True), 1e-9)
+    for bi, bname in enumerate(bone_names):
+        col_w = w[:, bi]
+        idx = np.nonzero(col_w > 0.004)[0]
+        if len(idx) == 0:
+            continue
+        vg = obj.vertex_groups.new(name=bname)
+        for i in idx:
+            vg.add([int(i)], float(col_w[i]), "REPLACE")
+    mod = obj.modifiers.new("Armature", "ARMATURE")
+    mod.object = arm_obj
+    return obj, len(pos)
+
+
+def finalize_rig(rig, spec, scale, ground, root):
+    """
+    Turn the posed MakeHuman rig into the exported skeleton:
+    the pose becomes the rest pose, the rig moves to final meters with the feet on y = 0, every
+    bone is re-oriented to the world axes (so each glTF node has an identity rest rotation and the
+    game can set plain rotations on it), bones that do not ship are removed, and the six control
+    bones the scenes already animate are inserted above their MakeHuman bones.
+    """
+    bpy.context.view_layer.update()
+    for o in bpy.context.scene.objects:
+        o.select_set(False)
+    bpy.context.view_layer.objects.active = rig
+    rig.select_set(True)
+    bpy.ops.object.mode_set(mode="POSE")
+    bpy.ops.pose.armature_apply(selected=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    rig.scale = (scale, scale, scale)
+    rig.location = (0.0, 0.0, -ground * scale)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = rig.data.edit_bones
+    for b in list(eb):
+        if not exported_bone(b.name):
+            keep_parent = b.parent
+            for ch in b.children:
+                ch.use_connect = False
+                ch.parent = keep_parent
+            eb.remove(b)
+    for b in eb:
+        b.use_connect = False
+    for b in eb:
+        b.tail = b.head + Vector((0.0, 0.0, 0.06))
+        b.roll = 0.0
+    for b in list(eb):
+        b.name = export_bone_name(b.name)
+    for name, above in COMPAT_BONES.items():
+        child = eb[export_bone_name(above)]
+        nb = eb.new(name)
+        nb.head = child.head.copy()
+        nb.tail = child.head + Vector((0.0, 0.0, 0.12))
+        nb.roll = 0.0
+        nb.parent = child.parent
+        child.parent = nb
+    rb = eb.new("root_bone")
+    rb.head = Vector((0.0, 0.0, 0.0))
+    rb.tail = Vector((0.0, 0.0, 0.12))
+    eb["hips"].parent = rb
+    bpy.ops.object.mode_set(mode="OBJECT")
+    rig.name = spec["name"] + "_armature"
+    rig.data.name = spec["name"] + "_armature"
+    rig.parent = root
+    return rig
+
+
+def build_character(spec, cw, shared):
+    api = mpfb()
+    seated = bool(spec.get("seated"))
+    body, rig = create_body(spec)
+    # Measure the natural height now, before garment delete-groups mask most of the body.
+    dg = bpy.context.evaluated_depsgraph_get()
+    dg.update()
+    z0, z1 = _world_z_range(body, dg)
+    k = spec["height"] / (z1 - z0)
+    eyes = add_asset(body, "eyes", "high-poly", "Eyes")
+    brows = add_asset(body, "eyebrows", spec["brows"], "Eyebrows")
+    lashes = add_asset(body, "eyelashes", spec.get("lashes", "eyelashes01"), "Eyelashes")
+    hair = None
+    if spec["hair"].get("asset"):
+        hair = add_asset(body, spec["hair"].get("dir", "hair"), spec["hair"]["asset"], "Hair")
+    garments = [(add_asset(body, "clothes", g["asset"], "Clothes"), g) for g in spec["garments"]]
+    for o, g in garments:
+        if g.get("subdiv"):
+            # Smooth the silhouette of garments seen in close-up (suit shoulders and lapels).
+            sub = o.modifiers.new("Subdivision", "SUBSURF")
+            sub.levels = sub.render_levels = int(g["subdiv"])
+        if g.get("decimate"):
+            # Some community garments are far denser than the game needs.
+            dec = o.modifiers.new("Decimate", "DECIMATE")
+            dec.ratio = float(g["decimate"])
+    for _, g in garments:
+        if g.get("roll_sleeves"):
+            # Rolled sleeves expose the forearms, so take them out of the garment's delete group.
+            dgroup = next((vg for vg in body.vertex_groups if vg.name.startswith("Delete.") and g["asset"] in vg.name), None)
+            fore = [body.vertex_groups[n].index for n in body.vertex_groups.keys()
+                    if n.startswith(("lowerarm", "wrist", "finger", "metacarpal"))]
+            if dgroup is not None:
+                idx = [v.index for v in body.data.vertices if sum(ge.weight for ge in v.groups if ge.group in fore) > 0.35]
+                dgroup.remove(idx)
+    api["target"].bake_targets(body)
+    all_objs = [body, eyes, brows, lashes] + ([hair] if hair else []) + [o for o, _ in garments]
+
+    dg = bpy.context.evaluated_depsgraph_get()
+    dg.update()
+    order = [b.name for b in rig.data.bones if exported_bone(b.name)]
+    fold = {}
+    for b in rig.data.bones:
+        anc = b
+        while not exported_bone(anc.name):
+            anc = anc.parent
+        fold[b.name] = order.index(anc.name)
+    rig_bones = {"order": order, "fold": fold}
+    shoe_objs = [o for o, g in garments if g.get("kind") == "shoes"] or [body]
+
+    def ground():
+        dg.update()
+        return min(_world_z_range(o, dg)[0] for o in shoe_objs)
+
+    if seated:
+        hip_z = spec.get("hip_height", 0.57) / k
+        wrist_fix = {LEFT: 0.0, RIGHT: 0.0}
+        # Hand vertices by skin weights, so crossed or clasped hands are still told apart.
+        hand_groups = {side: {vg.index for vg in body.vertex_groups
+                              if vg.name.startswith(("wrist", "finger", "metacarpal")) and vg.name.endswith("." + side)}
+                       for side in (LEFT, RIGHT)}
+        for _ in range(3):
+            _reset_pose(rig)
+            pb = rig.pose.bones["root"]
+            hip = 0.5 * (rig.pose.bones["upperleg01.L"].head.z + rig.pose.bones["upperleg01.R"].head.z)
+            pb.matrix = Matrix.Translation((0, 0, hip_z - hip)) @ pb.matrix
+            _update()
+            sp = dict(spec)
+            sp["pose"] = dict(spec.get("pose", {}))
+            for side in (LEFT, RIGHT):
+                a = dict(sp["pose"]["arm_" + side.lower()])
+                if a.get("rest", "table") == "table":
+                    gx, gy, gz = a["wrist_game"]
+                    a["wrist"] = (gx, -gz, gy + wrist_fix[side])
+                sp["pose"]["arm_" + side.lower()] = a
+            human_poses.pose_seated(rig, sp, k)
+            gz0 = ground()
+            # Rest the hands on the table: lowest hand vertex at the target height.
+            dg.update()
+            ev = body.evaluated_get(dg)
+            me = ev.to_mesh()
+            co = np.empty(len(me.vertices) * 3, np.float32)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            hand_idx = {side: np.array([v.index for v in me.vertices
+                                        if sum(ge.weight for ge in v.groups if ge.group in hand_groups[side]) > 0.5],
+                                       dtype=np.int64) for side in (LEFT, RIGHT)}
+            ev.to_mesh_clear()
+            for side in (LEFT, RIGHT):
+                a = spec["pose"]["arm_" + side.lower()]
+                if a.get("rest", "table") != "table" or not len(hand_idx[side]):
+                    continue
+                # A hand on the table rests on its surface; "rest_y" lifts a hand that lies on the other.
+                low = float(co[hand_idx[side], 2].min())
+                wrist_fix[side] += a.get("rest_y", spec.get("hand_rest_y", 0.757)) - (low - gz0) * k
+    else:
+        human_poses.pose_standing(rig, spec)
+    gz0 = ground()
+    dg.update()
+
+    parts = []
+    bodyp = capture_part(body, dg, k, "skin", rig_bones, extra_groups=("scalp", "lips"))
+    parts.append(bodyp)
+    eyep = capture_part(eyes, dg, k, "eye", rig_bones)
+    browp = capture_part(brows, dg, k, "brow", rig_bones)
+    lashp = capture_part(lashes, dg, k, "lash", rig_bones)
+    parts += [eyep, browp, lashp]
+    hairp = capture_part(hair, dg, k, "hair", rig_bones) if hair else None
+    if hairp:
+        # Float the cards a hair's breadth off the scalp. Roots buried in the skin leave a black
+        # contact line along the hairline in the path tracer.
+        center = hairp["pos"].mean(axis=0)
+        hairp["pos"] = center + (hairp["pos"] - center) * spec["hair"].get("lift", 1.02)
+        parts.append(hairp)
+    gparts = []
+    for o, g in garments:
+        gp = capture_part(o, dg, k, g.get("kind", "cloth"), rig_bones)
+        gp["g"] = g
+        gparts.append(gp)
+        parts.append(gp)
+    vestp = None
+    if spec.get("vest"):
+        base = next(gp for gp in gparts if gp["g"]["asset"] == spec["vest"]["over"])
+        v = dict(spec["vest"])
+        vspec = dict(spec)
+        vspec["vest"] = v
+        v["top"] = v["top"] + gz0 * k
+        v["hem"] = v["hem"] + gz0 * k
+        vestp = make_hivis_vest(base, vspec)
+        parts.append(vestp)
+    for p in parts:
+        p["pos"][:, 2] -= gz0 * k
+
+    joints = {}
+    for key, bone in (("torso", "spine04"), ("neck", "neck02"), ("l_sh", "upperarm01.L"), ("l_el", "lowerarm01.L"),
+                      ("r_sh", "upperarm01.R"), ("r_el", "lowerarm01.R"), ("l_wr", "wrist.L"), ("r_wr", "wrist.R"),
+                      ("eye", "eye.L")):
+        h = (rig.matrix_world @ rig.pose.bones[bone].head) * k
+        h.z -= gz0 * k
+        joints[key] = _game(h)
+
+    for gp in gparts:
+        if gp["g"].get("roll_sleeves"):
+            roll_sleeves(gp, joints, gp["g"]["roll_sleeves"])
+
+    # --- hidden geometry removal -------------------------------------------------------------
+    cover = [gp for gp in gparts if gp["g"].get("cover", gp["kind"] in ("cloth", "shoes"))]
+    if vestp:
+        cover.append(vestp)
+    bvh = build_bvh(cover)
+    culled = {"skin": cull_hidden(bodyp, bvh, same_facing=True)}
+    for gp in cover:
+        if gp is not vestp and gp["g"].get("cull", True):
+            culled[gp["asset"]] = cull_hidden(gp, bvh, max_dist=0.035, same_facing=True)
+
+    # --- skin split: head UV island vs the rest ----------------------------------------------
+    isl = uv_islands(bodyp)
+    bodyp["_islands"] = isl
+    headw = bodyp["w"][:, 2][bodyp["tri"]].mean(axis=1)
+    ids, counts = np.unique(isl[headw > 0.9], return_counts=True)
+    head_id = ids[np.argmax(counts)]
+    head_mask = isl == head_id
+    if "head_rect" not in shared:
+        huv = bodyp["uv"][head_mask].reshape(-1, 2)
+        shared["head_rect"] = (float(huv[:, 0].min()) - 0.004, float(huv[:, 1].min()) - 0.004,
+                               float(huv[:, 0].max()) + 0.004, float(huv[:, 1].max()) + 0.004)
+    # Mouth cavity and other head-internal islands are never visible with closed lips.
+    bodyp["keep"] &= ~((headw > 0.9) & ~head_mask)
+
+    mats = []
+
+    def mat_index(m):
+        if m not in mats:
+            mats.append(m)
+        return mats.index(m)
+
+    face_part = dict(bodyp)
+    face_part["kind"] = "face"
+    face_part["keep"] = bodyp["keep"] & head_mask
+    face_part["uv"] = bodyp["uv"].copy()
+    rect = shared["head_rect"]
+    face_part["uv"][..., 0] = (face_part["uv"][..., 0] - rect[0]) / (rect[2] - rect[0])
+    face_part["uv"][..., 1] = (face_part["uv"][..., 1] - rect[1]) / (rect[3] - rect[1])
+    face_part["mat"] = np.full(len(bodyp["tri"]), mat_index(build_face_textures(cw, spec, bodyp, shared, head_mask)), np.int32)
+    skin_mask = bodyp["keep"] & ~head_mask
+    bodyp["mat"][:] = mat_index(build_skin_atlas(cw, spec, bodyp, skin_mask, shared))
+    bodyp["keep"] = skin_mask
+
+    # The high-poly eye carries an outer shell mapped to the texture's transparent texels. Drop it.
+    if "eye_alpha" not in shared:
+        build_eye_materials(cw, spec, shared, {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in eyep.items()})
+    ea = shared["eye_alpha"]
+    c_uv = eyep["uv"].mean(axis=1)
+    ax = np.clip((c_uv[:, 0] * ea.shape[1]).astype(int), 0, ea.shape[1] - 1)
+    ay = np.clip((c_uv[:, 1] * ea.shape[0]).astype(int), 0, ea.shape[0] - 1)
+    ball = ea[ay, ax] >= 0.5
+    eyep["tri"], eyep["uv"], eyep["nrm"] = eyep["tri"][ball], eyep["uv"][ball], eyep["nrm"][ball]
+    eyep["keep"], eyep["mat"] = eyep["keep"][ball], eyep["mat"][ball]
+    eyep["mat"][:] = mat_index(build_eye_materials(cw, spec, shared, eyep))
+
+    hcolor = spec["hair"]["color"]
+    tint = HAIR_TINTS[hcolor]
+    brow_tex = read_mhmat(asset_path("eyebrows", spec["brows"], ".mhmat"))["diffuseTexture"]
+    brow_tint = tuple(min(1.0, c * spec.get("brow_gain", 0.8)) for c in tint)
+    browp["mat"][:] = mat_index(build_card_material(
+        cw, f"mat_hair_card_brow_{hcolor}_{spec['brows'][-3:]}", brow_tex, brow_tint, 256, shared, normal=False,
+        alpha_edge=(0.05, 0.55)))
+    lash_tex = read_mhmat(asset_path("eyelashes", spec.get("lashes", "eyelashes01"), ".mhmat"))["diffuseTexture"]
+    lashp["mat"][:] = mat_index(build_card_material(
+        cw, "mat_hair_card_lash_" + spec.get("lashes", "eyelashes01")[-2:], lash_tex, (0.05, 0.04, 0.04), 256, shared, normal=False,
+        alpha_edge=(0.10, 0.30)))
+    if hairp:
+        hdir = spec["hair"].get("dir", "hair")
+        htex = read_mhmat(asset_path(hdir, spec["hair"]["asset"], ".mhmat"))["diffuseTexture"]
+        hname = "mat_hair_card_" + hcolor
+        if hname in shared and shared.get(hname + "_style") != spec["hair"]["asset"]:
+            hname += "_" + spec["hair"]["asset"]
+        shared[hname + "_style"] = spec["hair"]["asset"]
+        hairp["mat"][:] = mat_index(build_card_material(
+            cw, hname, htex, tint, spec["hair"].get("res", 512), shared, gain=spec["hair"].get("gain", 1.0)))
+
+    for gp in gparts:
+        g = gp["g"]
+        if gp["kind"] == "glasses":
+            mh = read_mhmat(asset_path("clothes", g["asset"], ".mhmat"))
+            lens = np.zeros(len(gp["tri"]), bool)
+            if "diffuseTexture" in mh:
+                ga = load_rgba(mh["diffuseTexture"])[:, :, 3]
+                cu = gp["uv"].mean(axis=1)
+                lens = ga[np.clip((cu[:, 1] * ga.shape[0]).astype(int), 0, ga.shape[0] - 1),
+                          np.clip((cu[:, 0] * ga.shape[1]).astype(int), 0, ga.shape[1] - 1)] < 0.9
+            if "mat_glasses_lens" not in shared:
+                lm = _fresh_material(cw, "mat_glasses_lens", albedo_rgb=(0.86, 0.92, 0.96), roughness=0.04, specular=0.9)
+                next(n for n in lm.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Alpha"].default_value = 0.16
+                lm.blend_method = "BLEND"
+                shared["mat_glasses_lens"] = lm
+            fname = "mat_" + g["mat"]
+            if fname not in shared:
+                shared[fname] = _fresh_material(cw, fname, albedo_rgb=tuple(g.get("color", (0.05, 0.05, 0.06))),
+                                                roughness=0.3, metallic=g.get("metallic", 0.2), specular=0.6)
+            gp["mat"][:] = mat_index(shared[fname])
+            lensp = dict(gp)
+            lensp["kind"] = "lens"
+            lensp["keep"] = gp["keep"] & lens
+            lensp["mat"] = np.full(len(gp["tri"]), mat_index(shared["mat_glasses_lens"]), np.int32)
+            gp["keep"] = gp["keep"] & ~lens
+            parts.append(lensp)
+        else:
+            gp["mat"][:] = mat_index(build_garment_material(cw, spec, g, shared, gp, joints))
+    if vestp:
+        vestp["mat"][:] = mat_index(hivis_vest_material(cw, shared))
+
+    parts.append(face_part)
+    bake_ao(parts)
+
+    head_kinds = ("face", "eye", "brow", "lash", "hair", "hat", "glasses", "lens")
+    root = cw.make_empty(spec["name"], loc_g=(0.0, 0.0, 0.0))
+    for o in all_objs:
+        bpy.data.objects.remove(o, do_unlink=True)
+    arm_obj = finalize_rig(rig, spec, k, gz0, root)
+    bone_names = [export_bone_name(n) for n in rig_bones["order"]]
+    head_obj, n_head = assemble(cw, spec["name"] + "_head_mesh", [p for p in parts if p["kind"] in head_kinds], mats, arm_obj, bone_names)
+    body_obj, n_body = assemble(cw, spec["name"] + "_body", [p for p in parts if p["kind"] not in head_kinds], mats, arm_obj, bone_names)
+
+    hand_y = {}
+    sk = bodyp["pos"][np.unique(bodyp["tri"][bodyp["keep"]])] if bodyp["keep"].any() else np.zeros((0, 3))
+    for side, key in ((LEFT, "l_wr"), (RIGHT, "r_wr")):
+        wr = np.array((joints[key][0], -joints[key][2], joints[key][1]))
+        near = np.linalg.norm(sk - wr, axis=1) < 0.21
+        hand_y[side] = float(sk[near, 2].min()) if near.any() else float("nan")
+    print("[mpfb2_humans]   parts:", {p["name"].split(".")[-1] + ":" + p["kind"]: int(p["keep"].sum()) for p in parts})
+    print(f"[mpfb2_humans] {spec['name']}: scale={k:.3f} head_verts={n_head} body_verts={n_body} "
+          f"culled={culled} hand_min_y=({hand_y[LEFT]:.3f}, {hand_y[RIGHT]:.3f}) "
+          f"elbow_l={tuple(round(c, 3) for c in joints['l_el'])} eye_height={joints['eye'][1]:.3f}")
+
+    return {"root": root, "head": head_obj, "body": body_obj, "joints": joints, "hand_y": hand_y,
+            "head_verts": n_head, "body_verts": n_body}
+
+
+# ---------------------------------------------------------------------------
+# The eight archetypes
+# ---------------------------------------------------------------------------
+def _race(c=0.0, a=0.0, f=0.0):
+    return {"caucasian": c, "asian": a, "african": f}
+
+
+def _seat_arms(lat, fwd_l=0.30, fwd_r=0.31, **kw):
+    return {
+        "arm_l": {"wrist_game": (lat, 0.80, fwd_l), "hand_in": 0.34, "curl": (0.14, 0.20, 0.26, 0.32), **kw.get("l", {})},
+        "arm_r": {"wrist_game": (-lat, 0.80, fwd_r), "hand_in": 0.22, "curl": (0.22, 0.26, 0.30, 0.38), **kw.get("r", {})},
+    }
+
+
+CHARCOAL, SLATE, NAVY = (0.19, 0.195, 0.21), (0.20, 0.225, 0.26), (0.055, 0.075, 0.14)
+
+SPECS = [
+    {   # Hispanic machinist, late 30s, stocky, cap and hi-vis vest over a navy work shirt.
+        "name": "worker_machinist", "key": "machinist", "skin_key": "hispanic", "height": 1.74,
+        "macro": {"gender": 1.0, "age": 0.60, "muscle": 0.66, "weight": 0.60, "proportions": 0.55, "race": _race(c=0.55, a=0.25, f=0.20)},
+        "details": {"head-round": 0.45, "nose-width2-incr": 0.35, "nose-scale-vert-decr": 0.2, "chin-width-incr": 0.3,
+                    "lr-cheek-volume-incr": 0.25, "mouth-scale-horiz-incr": 0.2, "lr-eye-bag-incr": 0.2},
+        "skin": "middleage_caucasian_male", "skin_tint": (0.86, 0.73, 0.62), "skin_relief": "standard", "eyes": "brown", "stubble": 0.55,
+        "brows": "eyebrow006", "hair": {"color": "dark", "scalp": 0.9, "recede": 1},
+        "garments": [
+            {"asset": "male_casualsuit01", "mat": "shirt_dickies", "roll_sleeves": 0.075,
+             "recolor": [{"sel": "all", "region": "upper", "to": (0.085, 0.10, 0.16)}]},
+            {"asset": "shoes01", "mat": "boot_brown", "kind": "shoes", "res": 256},
+            {"asset": "toigo_maga_hat", "mat": "cap_canvas", "kind": "hat", "res": 128,
+             "recolor": [{"sel": "all", "to": (0.11, 0.115, 0.12), "gain": 1.0}]},
+        ],
+        "vest": {"over": "male_casualsuit01", "top": 1.44, "hem": 0.93},
+        "pose": {"weight_shift": 0.035, "arm_l": {"bend": 0.30, "curl": (0.30, 0.42, 0.52, 0.60)},
+                 "arm_r": {"bend": 0.20, "out": 0.09, "curl": (0.40, 0.52, 0.60, 0.66)}, "leg_l": {"toe_out": 0.22}},
+    },
+    {   # Young white machinist, 26, tall and lean, blond, canvas jacket.
+        "name": "worker_machinist_young", "key": "machinist_young", "skin_key": "fair_young", "height": 1.89,
+        "macro": {"gender": 1.0, "age": 0.505, "muscle": 0.46, "weight": 0.36, "proportions": 0.62, "race": _race(c=1.0)},
+        "details": {"head-oval": 0.5, "nose-scale-horiz-decr": 0.3, "nose-point-up": 0.25, "chin-width-decr": 0.3,
+                    "lr-cheek-volume-decr": 0.3, "measure-neck-circ-decr": 0.3, "lr-ear-wing-incr": 0.3},
+        "skin": "young_caucasian_male", "skin_tint": (1.0, 0.97, 0.95), "skin_relief": "smooth", "eyes": "blue",
+        "brows": "eyebrow003", "brow_gain": 0.55, "hair": {"asset": "short02", "color": "blonde", "scalp": 0.55},
+        "garments": [
+            {"asset": "male_casualsuit05", "mat": "jacket_olive",
+             "recolor": [{"sel": "all", "region": "lower", "to": (0.115, 0.115, 0.12)}]},
+            {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
+            {"asset": "kwnet_at_optical_glasses", "mat": "glasses_safety", "kind": "glasses", "color": (0.10, 0.10, 0.11)},
+        ],
+        "pose": {"weight_shift": -0.03, "arm_l": {"bend": 0.16, "out": 0.06}, "arm_r": {"bend": 0.34, "curl": (0.5, 0.6, 0.66, 0.7)},
+                 "leg_r": {"toe_out": 0.24}},
+    },
+    {   # Black mechanic, early 30s, muscular, buzz cut, dark bib overalls.
+        "name": "worker_mechanic", "key": "mechanic", "skin_key": "deep", "height": 1.84,
+        "macro": {"gender": 1.0, "age": 0.555, "muscle": 0.82, "weight": 0.55, "proportions": 0.60, "race": _race(f=1.0)},
+        "details": {"head-square": 0.3, "chin-prominent-incr": 0.2, "lr-cheek-bones-incr": 0.3},
+        "skin": "young_african_male", "skin_tint": (0.92, 0.90, 0.90), "skin_relief": "standard", "eyes": "espresso",
+        "brows": "eyebrow009", "hair": {"color": "dark", "scalp": 1.0, "recede": 0},
+        "garments": [
+            {"asset": "male_worksuit01", "mat": "pants_mechanic",
+             "recolor": [{"sel": "blue", "to": (0.075, 0.085, 0.11), "s": 0.2},
+                         {"sel": "light", "to": (0.42, 0.43, 0.44)}]},
+            {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
+        ],
+        "pose": {"weight_shift": 0.02, "arm_l": {"bend": 0.26, "out": 0.11}, "arm_r": {"bend": 0.26, "out": 0.11,
+                 "curl": (0.5, 0.62, 0.7, 0.74)}},
+    },
+    {   # East Asian carpenter, late 20s, slim, ponytail, rust overshirt and tan duck pants.
+        "name": "worker_carpenter", "key": "carpenter", "skin_key": "east_asian", "height": 1.67,
+        "macro": {"gender": 1.0, "age": 0.53, "muscle": 0.52, "weight": 0.42, "proportions": 0.45, "race": _race(a=1.0)},
+        "details": {"head-oval": 0.3, "lr-cheek-bones-incr": 0.25, "chin-width-decr": 0.2},
+        "skin": "young_asian_male", "skin_tint": (0.97, 0.90, 0.80), "skin_relief": "smooth", "eyes": "espresso",
+        "brows": "eyebrow010", "hair": {"asset": "ponytail01", "color": "dark", "scalp": 0.8},
+        "garments": [
+            {"asset": "elvs_male_shirt_untucked_bd1", "mat": "flannel_rust", "roll_sleeves": 0.06, "recolor": [{"sel": "all", "to": (0.36, 0.13, 0.08)}]},
+            {"asset": "mindfront_male_trousers_1", "mat": "canvas_duck", "recolor": [{"sel": "all", "to": (0.40, 0.31, 0.19)}]},
+            {"asset": "shoes01", "mat": "boot_brown", "kind": "shoes", "res": 256},
+        ],
+        "pose": {"weight_shift": -0.04, "arm_l": {"bend": 0.36}, "arm_r": {"bend": 0.18}, "leg_l": {"toe_out": 0.26, "fwd": 0.05}},
+    },
+    {   # White packer, early 40s, big and heavy, brown hair and beard, navy hoodie under a vest.
+        "name": "worker_packer", "key": "packer", "skin_key": "rugged", "height": 1.93,
+        "macro": {"gender": 1.0, "age": 0.63, "muscle": 0.70, "weight": 0.86, "proportions": 0.5, "race": _race(c=1.0)},
+        "details": {"head-rectangular": 0.5, "chin-width-incr": 0.5, "nose-width2-incr": 0.3, "nose-hump-incr": 0.3,
+                    "measure-neck-circ-incr": 0.5, "neck-double-incr": 0.3, "lr-eye-scale-decr": 0.2},
+        "skin": "jartur69_middleage_slavic_male_with_genitals_and_beard", "skin_tint": (0.97, 0.92, 0.90),
+        "skin_relief": "weathered", "eyes": "hazel",
+        "brows": "eyebrow012", "hair": {"asset": "short01", "color": "brown", "scalp": 0.9},
+        "garments": [
+            {"asset": "elvs_crude_t-shirt_male", "mat": "tshirt_heather", "res": 256, "recolor": [{"sel": "all", "to": (0.36, 0.37, 0.38)}]},
+            {"asset": "elvs_hooded_sweat_jacket1", "mat": "hoodie_navy", "recolor": [{"sel": "all", "to": (0.075, 0.095, 0.15)}]},
+            {"asset": "mindfront_male_trousers_2", "mat": "cargo_dark", "recolor": [{"sel": "all", "to": (0.13, 0.13, 0.125)}]},
+            {"asset": "shoes03", "mat": "boot_black", "kind": "shoes", "res": 256},
+        ],
+        "vest": {"over": "elvs_hooded_sweat_jacket1", "top": 1.54, "hem": 1.00, "offset": 0.009},
+        "pose": {"weight_shift": 0.025, "arm_l": {"bend": 0.22, "out": 0.14}, "arm_r": {"bend": 0.30, "out": 0.14},
+                 "leg_l": {"out": 0.06}, "leg_r": {"out": 0.06}},
+    },
+    {   # White senior partner, 59, heavier, gray side part, charcoal suit, navy tie.
+        "name": "investor_exec_m", "key": "exec_m", "skin_key": "veteran", "height": 1.82, "seated": True,
+        "macro": {"gender": 1.0, "age": 0.76, "muscle": 0.48, "weight": 0.70, "proportions": 0.5, "race": _race(c=1.0)},
+        "details": {"head-square": 0.5, "chin-prominent-incr": 0.3, "nose-scale-vert-incr": 0.25, "nose-hump-incr": 0.2,
+                    "neck-double-incr": 0.35, "lr-eye-bag-incr": 0.4, "mouth-scale-horiz-incr": 0.2},
+        "skin": "old_caucasian_male", "skin_tint": (0.96, 0.96, 1.0), "skin_relief": "weathered", "eyes": "hazel",
+        "brows": "eyebrow001", "brow_gain": 0.95, "hair": {"asset": "short04", "color": "saltpepper", "scalp": 0.95, "recede": 0, "gain": 1.0},
+        "garments": [
+            {"asset": "toigo_male_suit_3", "mat": "suit_charcoal", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
+             "recolor": [{"sel": "blue", "to": CHARCOAL, "vmax": 0.5}, {"sel": "light", "to": (0.90, 0.91, 0.92), "v": 0.5, "s": 0.4},
+                         {"sel": "red", "to": (0.07, 0.11, 0.26)}]},
+            {"asset": "shoes04", "mat": "dress_shoe_black", "kind": "shoes", "res": 256},
+        ],
+        # Lead partner: leaning back with arms folded.
+        "pose": {"lean": -0.10, "turn": 0.05, "head_tilt": -0.04,
+                 "arm_l": {"rest": "folded", "curl": (0.46, 0.56, 0.62, 0.68), "spread": -0.10, "thumb": 0.35},
+                 "arm_r": {"rest": "folded", "curl": (0.52, 0.62, 0.68, 0.72), "spread": -0.11, "thumb": 0.40}},
+    },
+    {   # White associate, mid 40s, slim, auburn hair, glasses, slate suit, burgundy tie.
+        "name": "investor_exec_m2", "key": "exec_m2", "skin_key": "auburn", "height": 1.77, "seated": True,
+        "macro": {"gender": 1.0, "age": 0.655, "muscle": 0.40, "weight": 0.32, "proportions": 0.58, "race": _race(c=1.0)},
+        "details": {"head-triangular": 0.45, "nose-scale-horiz-decr": 0.35, "nose-greek-incr": 0.3, "chin-width-decr": 0.35,
+                    "lr-cheek-volume-decr": 0.4, "measure-neck-circ-decr": 0.4, "forehead-scale-vert-incr": 0.3},
+        "skin": "toigo_light_skin_male_freckles", "skin_relief": "standard", "eyes": "green",
+        "brows": "eyebrow005", "brow_gain": 0.9, "hair": {"asset": "short02", "color": "auburn", "scalp": 0.8},
+        "garments": [
+            {"asset": "toigo_male_suit_tie_and_jacket", "mat": "suit_slate", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
+             "recolor": [{"sel": "dark", "to": SLATE, "v": 0.45}, {"sel": "light", "to": (0.66, 0.76, 0.88), "v": 0.6, "s": 0.3},
+                         {"sel": "warm", "to": (0.30, 0.05, 0.08), "s": 0.3}, {"sel": "red", "to": (0.30, 0.05, 0.08)}]},
+            {"asset": "shoes04", "mat": "dress_shoe_black", "kind": "shoes", "res": 256},
+            {"asset": "frankyaye_glasses_library_male", "mat": "glasses_frame", "kind": "glasses", "color": (0.05, 0.04, 0.04)},
+        ],
+        # Associate: turned toward the speaker, right hand loose on the table, left hand in his lap.
+        "pose": {"lean": 0.03, "turn": 0.16, "tilt": 0.035, "head_tilt": 0.05,
+                 "arm_l": {"rest": "lap", "curl": (0.40, 0.50, 0.58, 0.64), "spread": -0.06, "thumb": 0.25},
+                 "arm_r": {"wrist_game": (-0.13, 0.80, 0.30), "hand_in": 0.55, "roll": 0.45, "elbow_out": 0.55,
+                           "curl": (0.50, 0.62, 0.70, 0.76), "spread": -0.07, "thumb": 0.3}},
+    },
+    {   # Female managing director, mid 40s, chestnut bob, navy suit, ivory blouse.
+        "name": "investor_exec_f", "key": "exec_f", "skin_key": "exec_f", "height": 1.59, "seated": True,
+        "macro": {"gender": 0.0, "age": 0.64, "muscle": 0.45, "weight": 0.45, "proportions": 0.6, "cupsize": 0.45,
+                  "race": _race(c=0.85, a=0.15)},
+        "details": {"head-oval": 0.4, "lr-cheek-bones-incr": 0.3, "chin-width-decr": 0.2},
+        "skin": "middleage_caucasian_female", "skin_relief": "smooth", "eyes": "brown",
+        "brows": "eyebrow002", "brow_gain": 1.25, "hair": {"asset": "toigo_curled_under_bob", "color": "chestnut", "scalp": 0.8},
+        "garments": [
+            {"asset": "toigo_female_suit_2", "mat": "suit_navy", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
+             "recolor": [{"sel": "saturated", "to": NAVY}]},
+            {"asset": "mindfront_shoes_oxford_female", "mat": "dress_shoe_f", "kind": "shoes", "res": 256},
+        ],
+        # Managing director: leaning in on her forearms, right hand resting over the left.
+        "pose": {"lean": 0.10, "turn": -0.06, "head_tilt": -0.05,
+                 "arm_l": {"wrist_game": (0.060, 0.80, 0.27), "hand_in": 1.25, "elbow_out": 0.75,
+                           "curl": (0.34, 0.44, 0.52, 0.58), "spread": -0.09, "thumb": 0.24},
+                 "arm_r": {"wrist_game": (-0.075, 0.80, 0.30), "hand_in": 1.35, "elbow_out": 0.75, "rest_y": 0.781,
+                           "curl": (0.44, 0.56, 0.64, 0.70), "spread": -0.10, "thumb": 0.30}},
+    },
+]
+
+
+def build_all(cw, only=None):
+    """Build the archetypes into the current scene. Returns the per-character report dicts."""
+    mpfb()
+    # "full" is the per-character build (2K face region, 2K garments). "web" is the light combined
+    # crew_workers.glb the game loads today.
+    full = os.environ.get("EPIPHANY_CREW_LOD", "web") == "full"
+    shared = {"face_res": (4096, 2048) if full else (1024, 512), "skin_res": 2048 if full else 512,
+              "q_face": 88 if full else 80, "q_skin": 86 if full else 76, "tex_scale": 2 if full else 1}
+    out = []
+    for spec in SPECS:
+        if only and spec["name"] not in only:
+            continue
+        out.append(build_character(spec, cw, shared))
+    return out

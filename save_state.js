@@ -23,7 +23,10 @@
   "use strict";
 
   const SAVE_KEY = "epiphany_save_v1";
-  const SAVE_VERSION = 1;
+  // Version 2 added the game clock, shipment records and deadline state. Version 1 saves still load:
+  // sim.js loadState migrates and repairs them. The storage key keeps its name so old saves are found.
+  const SAVE_VERSION = 2;
+  const SUPPORTED_VERSIONS = [1, 2];
   const FORMAT_ID = "epiphany_campaign_v1";
   const VALID_SCENES = ["garage", "depot_lot", "pitch_room", "factory"];
 
@@ -35,6 +38,8 @@
   function getStory() { return nodeDeps.storyBeats || root.EPIPHANY_STORY_BEATS || null; }
 
   function sanitizeScene(sceneName) {
+    const SIM = getSim();
+    if (SIM && SIM.getActsUnlocked && SIM.getActsUnlocked() < 2) return "garage";
     return VALID_SCENES.indexOf(sceneName) !== -1 ? sceneName : "garage";
   }
 
@@ -218,8 +223,9 @@
     }
 
     // Support seamless upgrade of legacy flat sim.js saves (version 1 with installedParts at top level)
-    if (parsed.version === SAVE_VERSION && Array.isArray(parsed.installedParts) && !parsed.sim) {
-      const legacySim = SIM ? SIM.deserializeState(parsed) : safeClone(parsed);
+    if (SUPPORTED_VERSIONS.indexOf(parsed.version) !== -1 && Array.isArray(parsed.installedParts) && !parsed.sim) {
+      const legacyLoad = SIM ? SIM.loadState(parsed) : { state: safeClone(parsed), repairs: [] };
+      const legacySim = legacyLoad.state;
       if (!legacySim) {
         return { ok: false, error: "Invalid legacy sim save state.", data: null };
       }
@@ -255,6 +261,8 @@
       return {
         ok: true,
         upgradedLegacy: true,
+        fromVersion: parsed.version,
+        repairs: legacyLoad.repairs,
         data: {
           version: SAVE_VERSION,
           savedAt: new Date().toISOString(),
@@ -270,11 +278,13 @@
       };
     }
 
-    if (parsed.version !== SAVE_VERSION || !parsed.sim || typeof parsed.sim !== "object") {
+    if (SUPPORTED_VERSIONS.indexOf(parsed.version) === -1 || !parsed.sim || typeof parsed.sim !== "object") {
       return { ok: false, error: "Unsupported or incomplete campaign save format.", data: null };
     }
 
-    const simRestored = SIM ? SIM.deserializeState(parsed.sim) : safeClone(parsed.sim);
+    const simLoad = SIM ? SIM.loadState(parsed.sim) : { state: safeClone(parsed.sim), repairs: [] };
+    const simRestored = simLoad.state;
+    const repairs = simLoad.repairs.slice();
     if (!simRestored) {
       return { ok: false, error: "Campaign sim state failed validation.", data: null };
     }
@@ -298,7 +308,7 @@
     if (parsed.factory && FSIM) {
       factoryRestored = FSIM.deserializeFactory(parsed.factory, simRestored);
       if (!factoryRestored) {
-        return { ok: false, error: "Campaign factory layout failed validation.", data: null };
+        repairs.push("The saved factory layout was damaged, so the floor restarts from the starter layout.");
       }
     }
 
@@ -320,6 +330,8 @@
     return {
       ok: true,
       upgradedLegacy: false,
+      fromVersion: parsed.version,
+      repairs: repairs,
       data: {
         version: SAVE_VERSION,
         savedAt: typeof parsed.savedAt === "string" ? parsed.savedAt : new Date().toISOString(),

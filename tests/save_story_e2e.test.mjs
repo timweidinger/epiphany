@@ -10,6 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
 const sim = require("../sim.js");
+sim.setActsUnlocked(5); // this file covers the later acts, which the live game keeps locked
 const act2 = require("../act2_hustle.js");
 const fsim = require("../factory_sim.js");
 const oem = require("../oem_supply.js");
@@ -222,8 +223,7 @@ test("Corrupted JSON, invalid versions, and legacy flat sim saves degrade or upg
     "{not valid json",
     "[]",
     JSON.stringify({ version: 99, sim: {} }),
-    JSON.stringify({ version: 1, sim: { version: 1, installedParts: "bad" } }),
-    JSON.stringify({ version: 1, sim: sim.startAct1(sim.createInitialState()), factory: { machines: "not-an-array" } })
+    JSON.stringify({ version: 1, sim: { version: 1, installedParts: "bad" } })
   ];
   for (const raw of badInputs) {
     const res = save.deserializeCampaign(raw);
@@ -231,6 +231,12 @@ test("Corrupted JSON, invalid versions, and legacy flat sim saves degrade or upg
     assert.equal(res.data, null);
     assert.ok(typeof res.error === "string" && res.error.length > 0);
   }
+
+  // A damaged factory layout must not cost the player the rest of the campaign
+  const damagedFactory = save.deserializeCampaign(JSON.stringify({ version: 1, sim: sim.startAct1(sim.createInitialState()), factory: { machines: "not-an-array" } }));
+  assert.equal(damagedFactory.ok, true);
+  assert.equal(damagedFactory.data.factoryState, null);
+  assert.equal(damagedFactory.repairs.length, 1);
 
   // Corrupted localStorage string must return null preview cleanly
   const store = makeMemoryStorage();
