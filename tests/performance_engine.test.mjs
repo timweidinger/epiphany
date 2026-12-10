@@ -646,8 +646,8 @@ test("Performance engine wiring, dist/ bundling, <= 24.0 MiB size cap, and stric
     "game.html must load epiphany_perf.js before org_hiring.js");
   assert.ok(/createShadowMapScheduler\(renderer, \{ interval: 3 \}\)/.test(gameSrc), "The garage must throttle shadow maps to every third frame");
   assert.ok(gameSrc.includes("mergeStaticSceneGroups") && gameSrc.includes("freezeStaticMatrices"), "The garage shell must merge and freeze");
-  assert.ok(/optimizeGarageShell\(root, \[glbDynoNeedle, glbDynoFluid, glbShipLid, glbPhoneHandset\]\)/.test(gameSrc),
-    "The dyno needle, fluid, shipping lid and phone handset must stay dynamic");
+  assert.ok(gameSrc.includes("optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset])"),
+    "The dyno needle, fluid, shipping box, lid and phone handset must stay dynamic");
   assert.equal(/const lookDir = new THREE\.Vector3\(/.test(gameSrc), false, "The garage frame loop must reuse a hoisted look vector");
   assert.ok(lookdevSrc.includes("rebuildDepthPrePassLists") && lookdevSrc.includes("DEPTH_LIST_REFRESH_FRAMES"),
     "renderDepthPrePass must reuse cached occluder lists instead of walking the scene every frame");

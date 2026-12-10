@@ -16,7 +16,9 @@
       z: -1.02,
       rotY: 0.24,
       scale: 1.00,
-      phase: 0.4
+      phase: 0.4,
+      // Seat-local [lateral, forward, size] of each hand resting on the table, matching the baked pose
+      tableHands: [[-0.005, 0.345, 1.25]]
     },
     {
       role: "Lead Partner",
@@ -25,7 +27,8 @@
       z: -1.08,
       rotY: 0.05,
       scale: 1.00,
-      phase: 1.9
+      phase: 1.9,
+      tableHands: []
     },
     {
       role: "Financial Associate",
@@ -34,7 +37,8 @@
       z: -1.02,
       rotY: -0.18,
       scale: 1.00,
-      phase: 3.3
+      phase: 3.3,
+      tableHands: [[-0.170, 0.365, 1.0]]
     }
   ];
 
@@ -1667,18 +1671,17 @@
         // Tight grounded Contact-AO directly under each seated executive's left & right wrists/hands/forearms on the walnut tabletop!
         const cRot = Math.cos(st.rotY);
         const sRot = Math.sin(st.rotY);
-        const handLat = (st.node === "investor_exec_f") ? 0.155 : 0.185;
-        const handFwd = 0.37;
-        for (let hs = -1; hs <= 1; hs += 2) {
-          const lx = hs * handLat;
-          const lz = handFwd;
+        for (let hi = 0; hi < st.tableHands.length; hi++) {
+          const lx = st.tableHands[hi][0];
+          const lz = st.tableHands[hi][1];
+          const hSize = st.tableHands[hi][2];
           const wx = st.x + lx * cRot + lz * sRot;
           const wz = st.z - lx * sRot + lz * cRot;
-          addTableContactAo(wx, 0.7507, wz, 0.16, 0.24, st.rotY);
+          addTableContactAo(wx, 0.7507, wz, 0.16 * hSize, 0.24 * hSize, st.rotY);
           // Secondary tight fingertip/palm contact core directly beneath hand rest
           const fx = st.x + (lx * 0.92) * cRot + (lz + 0.06) * sRot;
           const fz = st.z - (lx * 0.92) * sRot + (lz + 0.06) * cRot;
-          addTableContactAo(fx, 0.7508, fz, 0.11, 0.13, st.rotY);
+          addTableContactAo(fx, 0.7508, fz, 0.11 * hSize, 0.13 * hSize, st.rotY);
         }
         // Fallback procedural notebook/pen hidden automatically as soon as Poly Haven act2_props.glb finishes decoding
         const fbFolderAo = new THREE.Mesh(aoPlaneGeo, tableContactAoMat);
@@ -3407,15 +3410,18 @@
       renderer.shadowMap.needsUpdate = true;
     }
 
+    // The seated poses are baked into crew_workers.glb (tools/blender/human_poses.py), so the arms
+    // need no pose offsets here. "table" marks an arm whose hand rests on the tabletop: only those
+    // arms counter-rotate against the torso lean, to keep the hand on the surface.
     const EXEC_POSE_L = [
-      { ax: 0.008, ay: 0.04, az: 0.012, fx: -0.012, fy: -0.07 },
-      { ax: 0.014, ay: 0.06, az: 0.018, fx: -0.016, fy: 0.08 },
-      { ax: 0.010, ay: -0.02, az: 0.010, fx: -0.012, fy: -0.08 }
+      { ax: 0, ay: 0, az: 0, fx: 0, fy: 0, table: true },
+      { ax: 0, ay: 0, az: 0, fx: 0, fy: 0, table: false },
+      { ax: 0, ay: 0, az: 0, fx: 0, fy: 0, table: false }
     ];
     const EXEC_POSE_R = [
-      { ax: 0.010, ay: -0.05, az: -0.012, fx: -0.014, fy: 0.08 },
-      { ax: 0.012, ay: -0.03, az: -0.014, fx: -0.015, fy: 0.05 },
-      { ax: 0.014, ay: -0.04, az: -0.016, fx: -0.016, fy: 0.06 }
+      { ax: 0, ay: 0, az: 0, fx: 0, fy: 0, table: true },
+      { ax: 0, ay: 0, az: 0, fx: 0, fy: 0, table: false },
+      { ax: 0, ay: 0, az: 0, fx: 0, fy: 0, table: true }
     ];
     let _renderPitchDt = 0;
     let _renderPitchElapsed = 0;
@@ -3570,21 +3576,21 @@
         const poseL = EXEC_POSE_L[poseIdx];
         const poseR = EXEC_POSE_R[poseIdx];
         if (a.armL) {
-          a.armL.rotation.x = leanComp + poseL.ax + (eager ? -0.006 : isLow ? 0.006 : 0.0) + g1 * 0.006;
+          a.armL.rotation.x = (poseL.table ? leanComp : 0) + poseL.ax + (eager ? -0.006 : isLow ? 0.006 : 0.0) + g1 * 0.006;
           a.armL.rotation.y = poseL.ay;
           a.armL.rotation.z = poseL.az + breath * 0.005;
         }
         if (a.armR) {
-          a.armR.rotation.x = leanComp + poseR.ax + (eager ? -0.008 : isLow ? 0.006 : 0.0) + g2 * 0.006;
+          a.armR.rotation.x = (poseR.table ? leanComp : 0) + poseR.ax + (eager ? -0.008 : isLow ? 0.006 : 0.0) + g2 * 0.006;
           a.armR.rotation.y = poseR.ay;
           a.armR.rotation.z = poseR.az - breath * 0.005;
         }
         if (a.forearmL) {
-          a.forearmL.rotation.x = -leanComp * 0.45 + poseL.fx + g1 * 0.005;
+          a.forearmL.rotation.x = (poseL.table ? -leanComp * 0.45 : 0) + poseL.fx + g1 * 0.005;
           a.forearmL.rotation.y = poseL.fy;
         }
         if (a.forearmR) {
-          a.forearmR.rotation.x = -leanComp * 0.45 + poseR.fx + g2 * 0.005;
+          a.forearmR.rotation.x = (poseR.table ? -leanComp * 0.45 : 0) + poseR.fx + g2 * 0.005;
           a.forearmR.rotation.y = poseR.fy;
         }
       }
