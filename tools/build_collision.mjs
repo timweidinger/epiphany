@@ -266,7 +266,9 @@ export async function buildCollision(repo) {
 // assets/plant_lot.json): "glb", and "collision" with "out", "bounds" {x, z}, "cell", "skipNodes" (flat or
 // never-blocking objects), "boxes" (extra solids such as parked cars: center, half, yawDeg) and "footprints"
 // (object names whose XZ extent is stored). Same format as garage_collision.json, so createNav reads it as is.
-export async function buildSpaceCollision(repo, specRel) {
+// A space whose solids change with the story (cars that arrive later) lists "sets" { name: outPath }; a box with
+// "sets": [names] is stamped only into those maps, and buildSpaceCollision(repo, specRel, setName) builds one.
+export async function buildSpaceCollision(repo, specRel, setName) {
   const spec = JSON.parse(fs.readFileSync(path.join(repo, specRel), "utf8"));
   const col = spec.collision;
   const cell = col.cell || CELL;
@@ -305,6 +307,7 @@ export async function buildSpaceCollision(repo, specRel) {
   // Boxes: their XZ rectangle, yawed about +y. Dynamic boxes (doors) are left to the runtime.
   (col.boxes || []).forEach(function (b) {
     if (b.dynamic) return;
+    if (setName && b.sets && b.sets.indexOf(setName) === -1) return;
     const a = (b.yawDeg || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
     const quad = [];
     [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (q) {
@@ -337,9 +340,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const specRel = process.argv[2];
   if (specRel) {
     const spec = JSON.parse(fs.readFileSync(path.join(REPO, specRel), "utf8"));
-    const data = await buildSpaceCollision(REPO, specRel);
-    fs.writeFileSync(path.join(REPO, spec.collision.out), JSON.stringify(data) + "\n");
-    console.log("wrote " + spec.collision.out + " (" + data.cols + " x " + data.rows + " cells of " + data.cell + " m)");
+    const outs = spec.collision.sets ? Object.entries(spec.collision.sets) : [[null, spec.collision.out]];
+    for (const [setName, out] of outs) {
+      const data = await buildSpaceCollision(REPO, specRel, setName);
+      fs.writeFileSync(path.join(REPO, out), JSON.stringify(data) + "\n");
+      console.log("wrote " + out + " (" + data.cols + " x " + data.rows + " cells of " + data.cell + " m)");
+    }
   } else {
     const out = path.join(REPO, "assets/garage_collision.json");
     const data = await buildCollision(REPO);

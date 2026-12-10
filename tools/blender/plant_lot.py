@@ -23,6 +23,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gw_common as gw  # noqa: E402
 import plant_common as pc  # noqa: E402
+from plant_cars import VARIANTS as PLANT_CAR_VARIANTS  # noqa: E402
 
 OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "plant_lot.glb")
 OUT_JSON = os.path.join(gw.REPO_ROOT, "assets", "plant_lot.json")
@@ -1144,8 +1145,14 @@ def build_building_mass(m, root):
 # ---------------------------------------------------------------------------
 # Cars: positions only (the runtime places garage_car.glb and the parked cars)
 # ---------------------------------------------------------------------------
-CAR_CLASSES = {"sedan": (4.5, 1.75, 1.40), "pickup": (5.4, 1.95, 1.85), "minivan": (5.0, 1.93, 1.72), "suv": (4.8, 1.85, 1.78)}
-PAINTS = ["#2c3e2d", "#5a1e22", "#9ea2a5", "#d9d7cf", "#151617", "#1f4d52", "#8a7d64", "#243450", "#6d6f70", "#7a2c1d"]
+# Background car variants (tools/blender/plant_cars.py): length, width, height.
+CAR_CLASSES = {k: (v["L"], v["W"], max(key[1] for key in v["keys"])) for k, v in PLANT_CAR_VARIANTS.items()}
+CAR_MIX = ["compact"] * 3 + ["midsize90"] * 2 + ["fullsize"] + ["pickup"] * 3 + ["minivan"] * 2 + ["suv_small"] * 2 + ["suv_boxy", "workvan"]
+NIGHT_CARS = 14                   # early arrivals parked at 5:41; the rest are there by 9:40
+ALDER_CARS = 2                    # repainted copies of the player's car, the lead's limit
+# Period paints, several faded (oxidized red and maroon, chalky navy and green).
+PAINTS = ["#2c3e2d", "#5a1e22", "#9ea2a5", "#d9d7cf", "#151617", "#1f4d52", "#8a7d64", "#243450", "#6d6f70", "#7a2c1d",
+          "#a7a9a6", "#c9c6bb", "#8e4a3c", "#4b5a66", "#6b5a3e", "#b3b4b0"]
 
 
 def place_cars(root):
@@ -1187,7 +1194,7 @@ def place_cars(root):
             p = fill[row] * (1.15 - min(abs(x) / 60.0, 0.7))
             if rng.random() > p:
                 continue
-            cls = rng.choice(["sedan", "sedan", "sedan", "pickup", "pickup", "minivan", "suv"])
+            cls = str(rng.choice(CAR_MIX))
             paint = PAINTS[int(rng.integers(0, len(PAINTS)))]
             L = CAR_CLASSES[cls][0]
             zc = (z0 + 0.35 + L / 2) if row in "AC" else (z1 - 0.35 - L / 2)
@@ -1196,8 +1203,26 @@ def place_cars(root):
             cx = x + rng.normal(0, 0.12)
             cyaw = yaw + rng.normal(0, 2.0)
             name = f"plant_lot_parked_{len(cars)}"
-            pc.marker(name, (cx, 0.0, zc), cyaw, parent=root, extras={"class": cls, "paint": paint})
-            cars.append({"name": name, "class": cls, "paint": paint, "pos": [round(cx, 3), 0.0, round(zc, 3)], "yawDeg": round(cyaw, 2)})
+            car = {"name": name, "class": cls, "paint": paint, "pos": [round(cx, 3), 0.0, round(zc, 3)], "yawDeg": round(cyaw, 2)}
+            if rng.random() < 0.15:
+                car["panelPaint"] = PAINTS[int(rng.integers(0, len(PAINTS)))]
+            cars.append(car)
+    # Arrival order: early birds take the stalls nearest the door. The two cars closest to the walk from the
+    # player's car to the door are repainted Alders and are there from the start.
+    sx, sz = player
+    def walk_dist(c):
+        x, z = c["pos"][0], c["pos"][2]
+        # Projection onto the segment from the player's car (sx, sz) to the door (0, 0).
+        t = max(0.0, min(1.0, ((x - sx) * -sx + (z - sz) * -sz) / (sx * sx + sz * sz)))
+        return math.hypot(x - (sx - t * sx), z - (sz - t * sz))
+    alders = sorted(cars, key=walk_dist)[:ALDER_CARS]
+    for c in alders:
+        c["class"] = "alder"
+    order = alders + sorted([c for c in cars if c not in alders], key=lambda c: math.hypot(c["pos"][0], c["pos"][2]) + rng.normal(0, 6.0))
+    for k, c in enumerate(order):
+        c["arrive"] = k
+        c["sets"] = ["night", "morning"] if k < NIGHT_CARS else ["morning"]
+        pc.marker(c["name"], tuple(c["pos"]), c["yawDeg"], parent=root, extras={"class": c["class"], "paint": c["paint"], "arrive": k})
     return player, cars
 
 
@@ -1232,9 +1257,9 @@ REQUIRED_NODES = [
 def write_contract(player, cars, poles):
     car_boxes = []
     for c in cars:
-        L, W, H = CAR_CLASSES[c["class"]]
+        L, W, H = CAR_CLASSES.get(c["class"], (4.42, 1.69, 1.385))
         car_boxes.append({"name": "col_" + c["name"], "center": [c["pos"][0], H / 2, c["pos"][2]], "half": [W / 2, H / 2, L / 2],
-                          "yawDeg": c["yawDeg"]})
+                          "yawDeg": c["yawDeg"], "sets": c["sets"]})
     data = {
         "glb": "assets/plant_lot.glb",
         "units": "meters_gltf_yup",
@@ -1243,12 +1268,15 @@ def write_contract(player, cars, poles):
         "playerCar": {"node": "plant_lot_car_spot", "pos": [round(player[0], 3), 0.0, round(player[1], 3)], "yawDeg": 0.0,
                       "noseToward": "-z", "garageCarGlbPosition": [-1.8, 0.0, 0.1]},
         "parkedCars": cars,
+        "nightCars": NIGHT_CARS,
+        "carsGlb": "assets/plant_cars.glb",
         "carClasses": {k: {"length": v[0], "width": v[1], "height": v[2]} for k, v in CAR_CLASSES.items()},
         "doors": [{"node": "plant_lot_entrance_door", "hinge": [-0.457, 0.0, -0.06], "width": 0.914, "closedYawDeg": 0.0, "openYawDeg": -95.0,
                    "currentYawDeg": 0.0}],
         "employeeDoor": {"hingeNode": "plant_lot_entrance_door", "width": DOOR_W, "height": DOOR_H, "openYawDeg": -95.0},
         "collision": {
             "out": "assets/plant_lot_collision.json",
+            "sets": {"night": "assets/plant_lot_collision.json", "morning": "assets/plant_lot_collision_morning.json"},
             "bounds": {"x": [FENCE_X - 0.5, LOT_X1 + 2.0], "z": [-1.0, FENCE_Z + 0.5]},
             "cell": 0.16,
             "skipNodes": ["plant_lot_asphalt", "plant_lot_patches", "plant_lot_crack_seal", "plant_lot_lines", "plant_lot_puddles",
