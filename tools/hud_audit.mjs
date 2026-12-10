@@ -72,7 +72,7 @@ export const STATES = {
   g13_act2_modal: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.openAct2("lot")); },
   g14_save_drawer: async (page) => { await page.evaluate(() => window.__EPIPHANY__.save.openDrawer()); },
   g16_stalled_objective: async (page) => { await page.evaluate(() => { const E = window.__EPIPHANY__; E.setCameraMode("fp"); document.getElementById("subtitleBar").classList.add("hidden"); E.hud.nudgeObjective(); }); },
-  g17_menu_open: async (page) => { await page.click("#hud .epiNavToggle"); },
+  g17_menu_open: async (page) => { await page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); }); await page.waitForTimeout(200); await page.click("#hud .epiNavToggle"); },
   g15_act1_ending: async (page) => { await toManufacturing(page); await page.evaluate(() => { const b = document.getElementById("navAct1Summary"); if (b) b.click(); }); },
   d01_depot_lot: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.depotLot.enter()); await page.waitForTimeout(2500); },
   d02_depot_negotiate: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.depotLot.enter()); await page.waitForTimeout(2500); await page.evaluate(() => { const api = window.__EPIPHANY__.depotLot.api(); const fn = api && api.openCandidateCard; if (fn) { const st = window.__EPIPHANY__.getState(); const pool = (st.act2 && st.act2.dailyPool) || []; if (pool[0]) fn.call(api, pool[0].id); } }); await page.waitForTimeout(400); },
