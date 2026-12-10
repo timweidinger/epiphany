@@ -79,6 +79,122 @@
       ],
       "chosen": "Adam - Dominant, Firm"
     },
+    "parts_counter": {
+      "name": "Dealer parts counter",
+      "brief": "Male, 30s to 40s, behind a dealership parts counter. Bored, flat, has said this a hundred times. Heard on the phone.",
+      "phone": true,
+      "line": "That valve? Three eighty-nine. Six weeks. National backorder.",
+      "candidates": [
+        {
+          "name": "Drew - Deadpan Narrator",
+          "voice_id": "lCfIptVKzlPoj4vLmTLz",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Cavendish",
+          "voice_id": "Cx1u6YPIa1SPiAbYj3gJ",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Dave - Witty, Deadpan and Dry",
+          "voice_id": "7Nn6g4wKiuh6PdenI9wx",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Matthew Schmitz - Casual, Chill and Deep",
+          "voice_id": "FYZl5JbWOAm6O1fPKAOu",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Drew - Deadpan Narrator"
+    },
+    "walt": {
+      "name": "Walt",
+      "brief": "Male, 70s, old job-shop machinist. Gruff, few words, fair. Heard on the phone.",
+      "phone": true,
+      "line": "Two sets. Nine forty. Thursday. Cash.",
+      "candidates": [
+        {
+          "name": "Joseph Ortman - Deep & Raspy",
+          "voice_id": "TTyZrDYo6LQowrH8mixJ",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Chuck Miller - Deep, Raspy, American",
+          "voice_id": "HIGUfNOdjuWQwwapnTRW",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Rusty Malone",
+          "voice_id": "507tTFX0IPtqFzGd1CAL",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Jimmy - Rural, Experienced and Calm",
+          "voice_id": "BaM0BNY0ovEPFiJpeus8",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Rusty Malone"
+    },
+    "chain_buyer": {
+      "name": "Parts chain buyer",
+      "brief": "Female, 40s, buyer at a national parts chain. Brisk, polite, final. Heard on the phone.",
+      "phone": true,
+      "line": "We don't buy from individuals.",
+      "candidates": [
+        {
+          "name": "Sarah - Mature, Reassuring, Confident",
+          "voice_id": "EXAVITQu4vr4xnSDxMaL",
+          "source": "stock"
+        },
+        {
+          "name": "Matilda - Knowledgable, Professional",
+          "voice_id": "XrExE9yKIg1WjnnlVkGX",
+          "source": "stock"
+        },
+        {
+          "name": "Katie - Bright, Assured and Clear",
+          "voice_id": "bvMZMnarbkfhNIELj5QP",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Courtney - Friendly & Conversational",
+          "voice_id": "xd8j2LFPw16XKmJ5qeBK",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Matilda - Knowledgable, Professional"
+    },
+    "tier1_reception": {
+      "name": "Tier-1 supplier receptionist",
+      "brief": "Female, 20s to 30s, front desk at a large supplier. Pleasant, automatic, already moving to the next call. Heard on the phone.",
+      "phone": true,
+      "line": "Send a spec sheet. We'll call you.",
+      "candidates": [
+        {
+          "name": "Bella - Professional, Bright, Warm",
+          "voice_id": "hpp4J3VqNfWAUOO0d1Us",
+          "source": "stock"
+        },
+        {
+          "name": "Hope - Conversational Agent",
+          "voice_id": "EzYPtQ0Q95D22ZYQsPLX",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Clara - Reassuring Care Coordinator",
+          "voice_id": "cuTixVvCOWFxeH3oGE9m",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Jessica - Playful, Bright, Warm",
+          "voice_id": "cgSgspJ2msm6clMCkdW9",
+          "source": "stock"
+        }
+      ],
+      "chosen": "Clara - Reassuring Care Coordinator"
+    },
     "uncle_ray": {
       "name": "Uncle Ray",
       "brief": "Male, late 60s, retired Macomb County HVAC contractor. Plain-spoken, warm, hates buzzwords.",
