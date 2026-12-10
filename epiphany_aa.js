@@ -5,6 +5,10 @@
  * 3. Halton(2,3) 8-sample jitter + depth-reprojected Karis YCoCg variance-clipped TAA (PT-gated).
  * 4. Post-tonemap 3-pass Analytic SMAA 1x + edge-guarded FidelityFX CAS sharpening.
  * 5. Trilinear mipmap + 16x anisotropy texture audit & directional shadow texel-snapping.
+ * 6. Crisp transmission: clear glass (lens, sight glass, windows) samples the scene behind it at full
+ *    resolution instead of three's bicubic mip blur, so dials and labels behind glass stay sharp.
+ * 7. Sharp readable maps: dials, labels, screens and charts sample their color map one mip level
+ *    sharper (the TAA jitter and 16x anisotropy absorb the extra detail), so print keeps its weight.
  */
 (function (root, factory) {
   const api = factory();
@@ -14,6 +18,14 @@
   "use strict";
 
   const SPECULAR_AA_MARKER = "/* EPIPHANY_SPECULAR_AA_R15 */";
+  const CRISP_TRANSMISSION_MARKER = "/* EPIPHANY_CRISP_TRANSMISSION_R17 */";
+  const SHARP_MAP_MARKER = "/* EPIPHANY_SHARP_MAP_R17 */";
+  const SHARP_MAP_DEFINE = "EPIPHANY_SHARP_MAP";
+  const SHARP_MAP_LOD_BIAS = "-1.0";
+  // Surfaces the player reads up close. Matched against the material, color-map and mesh names.
+  // Scene code can also opt a material or texture in with userData.readable = true.
+  const READABLE_NAME_RE = /dial|label|lcd|chart|blueprint|screen|placard|signage|hmi|keypad|badge|decal|sticker|nameplate|clipboard|binder_cover|pickup_plate|work_order|andon|scada|cap_16psi|oil_cap|serpentine|readable/i;
+  const NOT_READABLE_NAME_RE = /stain|grime|drip|contact_ao/i;
 
   const HALTON_8 = Object.freeze([
     Object.freeze([0.0, 1 / 3 - 0.5]),
@@ -119,6 +131,78 @@ material.clearcoatRoughness = sqrt( clamp( material.clearcoatRoughness * materia
     return true;
   }
 
+  // three r187 reads everything behind a transmissive surface through a bicubic B-spline lookup of a
+  // mipmapped copy of the frame. Its roughness floor (0.0525) puts even polished glass at LOD ~0.57 on
+  // a 1920 px target, which smears text behind a gauge lens. Below LOD 1 this samples LOD 0 bilinearly
+  // (one exact resample) and fades into the stock blur only as real roughness approaches.
+  function installCrispTransmission(THREE) {
+    const T = THREE || (typeof globalThis !== "undefined" ? globalThis.THREE : null);
+    if (!T || !T.ShaderChunk || typeof T.ShaderChunk.transmission_pars_fragment !== "string") return false;
+    const chunk = T.ShaderChunk.transmission_pars_fragment;
+    if (chunk.indexOf(CRISP_TRANSMISSION_MARKER) !== -1) return true;
+    const anchor = "return textureBicubic( transmissionSamplerMap, fragCoord.xy, lod );";
+    const idx = chunk.indexOf(anchor);
+    if (idx === -1) return false;
+    const block = `${CRISP_TRANSMISSION_MARKER}
+		if ( lod < 1.0 ) {
+			vec4 crispSample = textureLod( transmissionSamplerMap, fragCoord.xy, 0.0 );
+			float softMix = smoothstep( 0.72, 1.0, lod );
+			if ( softMix <= 0.0 ) return crispSample;
+			return mix( crispSample, textureBicubic( transmissionSamplerMap, fragCoord.xy, 1.0 ), softMix );
+		}
+		${anchor}`;
+    T.ShaderChunk.transmission_pars_fragment = chunk.slice(0, idx) + block + chunk.slice(idx + anchor.length);
+    return true;
+  }
+
+  // Trilinear filtering blends in the next-smaller mip, which averages thin ink strokes with the paper
+  // around them: a 3 px stroke loses its black core and reads as thin gray. Materials tagged with the
+  // EPIPHANY_SHARP_MAP define sample their color and emissive maps with a negative LOD bias instead.
+  function installSharpMapBias(THREE) {
+    const T = THREE || (typeof globalThis !== "undefined" ? globalThis.THREE : null);
+    if (!T || !T.ShaderChunk) return false;
+    const patches = [
+      ["map_fragment", "vec4 sampledDiffuseColor = texture2D( map, vMapUv );", "vec4 sampledDiffuseColor = texture2D( map, vMapUv, " + SHARP_MAP_DEFINE + " );"],
+      ["emissivemap_fragment", "vec4 emissiveColor = texture2D( emissiveMap, vEmissiveMapUv );", "vec4 emissiveColor = texture2D( emissiveMap, vEmissiveMapUv, " + SHARP_MAP_DEFINE + " );"]
+    ];
+    let installed = 0;
+    for (let i = 0; i < patches.length; i++) {
+      const chunk = T.ShaderChunk[patches[i][0]];
+      if (typeof chunk !== "string") continue;
+      if (chunk.indexOf(SHARP_MAP_MARKER) !== -1) { installed++; continue; }
+      const idx = chunk.indexOf(patches[i][1]);
+      if (idx === -1) continue;
+      const block = `${SHARP_MAP_MARKER}
+	#ifdef ${SHARP_MAP_DEFINE}
+		${patches[i][2]}
+	#else
+		${patches[i][1]}
+	#endif`;
+      T.ShaderChunk[patches[i][0]] = chunk.slice(0, idx) + block + chunk.slice(idx + patches[i][1].length);
+      installed++;
+    }
+    return installed > 0;
+  }
+
+  function isReadableSurface(node, mat) {
+    if (!mat || (!mat.map && !mat.emissiveMap)) return false;
+    const tex = mat.map || mat.emissiveMap;
+    if ((mat.userData && mat.userData.readable === true) || (tex.userData && tex.userData.readable === true)) return true;
+    const names = (mat.name || "") + "|" + (tex.name || "") + "|" + ((node && node.name) || "");
+    return READABLE_NAME_RE.test(names) && !NOT_READABLE_NAME_RE.test(names);
+  }
+
+  // Tags a readable material once. Returns true when the material was newly tagged.
+  function tagReadableMaterial(node, mat) {
+    if (!mat || !mat.userData || mat.userData.__epiphanySharpMapChecked) return false;
+    mat.userData.__epiphanySharpMapChecked = true;
+    if (!isReadableSurface(node, mat)) return false;
+    if (!mat.defines) mat.defines = {};
+    mat.defines[SHARP_MAP_DEFINE] = SHARP_MAP_LOD_BIAS;
+    mat.needsUpdate = true;
+    return true;
+  }
+
   function auditSceneTextures(rootObj, renderer, THREE) {
     const T = THREE || (typeof globalThis !== "undefined" ? globalThis.THREE : null);
     let maxAniso = 8;
@@ -130,6 +214,7 @@ material.clearcoatRoughness = sqrt( clamp( material.clearcoatRoughness * materia
 
     const seen = typeof Set !== "undefined" ? new Set() : null;
     let audited = 0;
+    let readableTagged = 0;
 
     function applyTex(tex) {
       if (!tex || typeof tex !== "object") return;
@@ -170,10 +255,10 @@ material.clearcoatRoughness = sqrt( clamp( material.clearcoatRoughness * materia
     if (typeof rootObj.traverse === "function") {
       rootObj.traverse(function (node) {
         if (!node || !node.material) return;
-        if (Array.isArray(node.material)) {
-          for (let i = 0; i < node.material.length; i++) applyMat(node.material[i]);
-        } else {
-          applyMat(node.material);
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        for (let i = 0; i < mats.length; i++) {
+          applyMat(mats[i]);
+          if (tagReadableMaterial(node, mats[i])) readableTagged++;
         }
       });
     } else if (rootObj.isMaterial || rootObj.map || rootObj.normalMap) {
@@ -182,7 +267,7 @@ material.clearcoatRoughness = sqrt( clamp( material.clearcoatRoughness * materia
       applyTex(rootObj);
     }
 
-    return { maxAnisotropy: maxAniso, auditedTextures: audited };
+    return { maxAnisotropy: maxAniso, auditedTextures: audited, readableTagged: readableTagged };
   }
 
   function snapDirectionalShadows(scene, THREE) {
@@ -568,6 +653,8 @@ void main() {
     const isGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
     const maxHardwareSamples = probeMaxMsaaSamples(renderer, isGL2);
     const specularAAInstalled = installSpecularAA(THREE);
+    const crispTransmissionInstalled = installCrispTransmission(THREE);
+    const sharpMapBiasInstalled = installSharpMapBias(THREE);
     const texAudit = auditSceneTextures(scene, renderer, THREE);
     let shadowSnapLights = snapDirectionalShadows(scene, THREE);
 
@@ -882,6 +969,8 @@ void main() {
         msaaSamples: msaaSamples,
         maxHardwareSamples: maxHardwareSamples,
         specularAAInstalled: specularAAInstalled,
+        crispTransmissionInstalled: crispTransmissionInstalled,
+        sharpMapBiasInstalled: sharpMapBiasInstalled,
         postAAMode: modeParts.join("+") || "none",
         taaEnabled: !!(canRunShaders && taaEnabled),
         smaaEnabled: !!(canRunShaders && smaaEnabled),
@@ -935,11 +1024,17 @@ void main() {
 
   return {
     SPECULAR_AA_MARKER: SPECULAR_AA_MARKER,
+    CRISP_TRANSMISSION_MARKER: CRISP_TRANSMISSION_MARKER,
+    SHARP_MAP_MARKER: SHARP_MAP_MARKER,
+    SHARP_MAP_DEFINE: SHARP_MAP_DEFINE,
     HALTON_8: HALTON_8,
     ALL_MATERIAL_TEX_KEYS: ALL_MATERIAL_TEX_KEYS,
     probeMaxMsaaSamples: probeMaxMsaaSamples,
     resolvePixelRatio: resolvePixelRatio,
     installSpecularAA: installSpecularAA,
+    installCrispTransmission: installCrispTransmission,
+    installSharpMapBias: installSharpMapBias,
+    isReadableSurface: isReadableSurface,
     auditSceneTextures: auditSceneTextures,
     snapDirectionalShadows: snapDirectionalShadows,
     createTaaResolveShader: createTaaResolveShader,

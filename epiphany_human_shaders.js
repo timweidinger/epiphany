@@ -146,7 +146,7 @@
    */
   const HUMAN_SHADER_PATCHES = Object.freeze({
     skin: Object.freeze({
-      globals: "uniform sampler2D uHumanSkinLut;\nvec3 huNg;float huCurv;float huThin;float huPore;float huPoreH;float huPoreFade;\n" +
+      globals: "uniform sampler2D uHumanSkinLut;uniform float uHumanDetail;\nvec3 huNg;float huCurv;float huThin;float huPore;float huPoreH;float huPoreFade;\n" +
         // Nearest and second-nearest cell distances: plateaus split by furrows, like skin micro-relief.
         "vec2 huCell(vec3 x){vec3 p=floor(x);vec3 f=fract(x);float d1=8.0;float d2=8.0;\n" +
         "for(int k=-1;k<=1;k++)for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec3 g=vec3(float(i),float(j),float(k));\n" +
@@ -160,7 +160,7 @@
         roughnessmap_fragment:
           // Micro-relief fades out once a pixel covers more than about a millimeter of skin.
           "{float huFw=length(fwidth(vHuObj));huPoreFade=1.0-smoothstep(0.0003,0.0011,huFw);float huM=huN3(vHuObj*85.0);huPoreH=0.5;\n" +
-          "if(huPoreFade>0.0){vec2 huC=huCell(vHuObj*1300.0);\n" +
+          "if(huPoreFade>0.0&&uHumanDetail>0.5){vec2 huC=huCell(vHuObj*1300.0);\n" +
           "huPoreH=smoothstep(0.0,0.24,huC.y-huC.x)*0.70-smoothstep(0.16,0.0,huC.x)*0.30+huN3(vHuObj*3100.0)*0.30;}\n" +
           "huPore=mix(1.0,0.40+0.85*huPoreH,huPoreFade);diffuseColor.rgb*=1.0-(0.62-huPoreH)*0.05*huPoreFade;" +
           "roughnessFactor=clamp(roughnessFactor+(huM-0.5)*0.10+(0.5-huPoreH)*0.14*huPoreFade,0.24,0.92);}",
@@ -271,7 +271,7 @@
       defines: "#define HU_SPEC_R 0.034\n#define HU_SPEC_TRT 0.055\n#define HU_RIM 0.14\n#define HU_DOME 0.30\n#define HU_ENV_SPEC 2.2\n#define HU_ENV_RIM 0.35\n"
     }),
     eye: Object.freeze({
-      globals: "uniform vec3 uHumanIris;uniform vec3 uHumanIris2;uniform vec4 uHumanIrisColor;\nvec3 huNg;vec3 huRadV=vec3(0.0);float huIris=0.0;float huRad=0.0;float huCatch=0.0;\n",
+      globals: "uniform vec3 uHumanIris;uniform vec3 uHumanIris2;uniform vec4 uHumanIrisColor;uniform float uHumanEyeBaked;\nvec3 huNg;vec3 huRadV=vec3(0.0);float huIris=0.0;float huRad=0.0;float huCatch=0.0;\n",
       replace: Object.freeze({
         map_fragment:
           "#ifdef USE_MAP\n{\n" +
@@ -295,7 +295,7 @@
           "vec2 huC2=huUv-huI.xy;float huR2=length(huC2)/huI.z;\n" +
           // The iris is drawn procedurally so it stays sharp at any distance; the texture only supplies the sclera
           // and, when the material name gives no eye color, the base hue.
-          "float huIm=1.0-smoothstep(0.93,1.04,huR2);\nif(huIm>0.0){\n" +
+          "float huIm=1.0-smoothstep(0.93,1.04,huR2);\nif(huIm>0.0&&uHumanEyeBaked<0.5){\n" +
           "vec2 huD=huC2/max(length(huC2),1e-5);\n" +
           "vec3 huCb=uHumanIrisColor.a>0.5?uHumanIrisColor.rgb:texture2D(map,huI.xy+huD*huI.z*0.62,2.0).rgb*1.2;\n" +
           // Radial stroma fibers at three widths.
@@ -312,7 +312,7 @@
           "huIr=mix(vec3(0.003),huIr,smoothstep(HU_PUPIL-0.012,HU_PUPIL+0.018,huR2+(huF2-0.5)*0.025));\n" +
           "sampledDiffuseColor.rgb=mix(sampledDiffuseColor.rgb,huIr,huIm);}\n" +
           // Pull the sclera toward a neutral, slightly warm white.
-          "sampledDiffuseColor.rgb=mix(sampledDiffuseColor.rgb,mix(sampledDiffuseColor.rgb,vec3(dot(sampledDiffuseColor.rgb,vec3(0.3333)))*vec3(1.03,0.985,0.94),HU_SCLERA_NEUTRAL),1.0-huIm);\n" +
+          "sampledDiffuseColor.rgb=mix(sampledDiffuseColor.rgb,mix(sampledDiffuseColor.rgb,vec3(dot(sampledDiffuseColor.rgb,vec3(0.3333)))*vec3(1.03,0.985,0.94),HU_SCLERA_NEUTRAL),(1.0-huIm)*(1.0-uHumanEyeBaked));\n" +
           // Sclera reddens and darkens toward the corners where the conjunctiva shows.
           "sampledDiffuseColor.rgb*=mix(vec3(1.0),vec3(0.92,0.76,0.72),smoothstep(1.35,2.60,huR2));\n" +
           "diffuseColor*=sampledDiffuseColor;\n" +
@@ -335,10 +335,15 @@
           // The iris and pupil sit behind the cornea, so the surface layer adds no haze of its own there.
           "reflectedLight.directDiffuse*=huLid;reflectedLight.indirectDiffuse*=huLid;reflectedLight.directSpecular*=huLid*(1.0-0.97*huIris);reflectedLight.indirectSpecular*=huLid*(1.0-0.97*huIris);\n" +
           // Keep the room reflection in the tear film below the level where it hazes over the iris.
-          "#ifdef USE_CLEARCOAT\nclearcoatSpecularIndirect*=huLid*HU_TEAR_REFLECTION;clearcoatSpecularDirect*=huLid;\n#endif\n" +
-          "reflectedLight.indirectSpecular+=vec3(1.0,0.98,0.95)*min(huAmb*HU_CATCHLIGHT,1.4)*huCatch*huLid;}"
+          // True catchlights: keep the tear film's reflection of sources much brighter than the ambient level
+          // (windows, lamps, sky) at full strength and hold the dim rest of the room to a faint sheen.
+          "float huKey=0.0;\n#ifdef USE_CLEARCOAT\n{float huRefl=dot(clearcoatSpecularIndirect,vec3(0.3333))/0.04;\n" +
+          "huKey=smoothstep(1.6*huAmb,5.0*huAmb,huRefl);\n" +
+          "clearcoatSpecularIndirect*=huLid*mix(HU_TEAR_REFLECTION,HU_TEAR_KEY,huKey);clearcoatSpecularDirect*=huLid;}\n#endif\n" +
+          // Painted soft box only as a fallback where the environment offers no bright source to reflect.
+          "reflectedLight.indirectSpecular+=vec3(1.0,0.98,0.95)*min(huAmb*HU_CATCHLIGHT,1.4)*huCatch*huLid*HU_CATCH_FALLBACK*(1.0-huKey);}"
       }),
-      defines: "#define HU_IRIS_DEPTH 0.10\n#define HU_CORNEA_BULGE 0.8\n#define HU_IRIS_ROUGHNESS 0.70\n#define HU_TEAR_ROUGHNESS 0.035\n#define HU_TEAR_REFLECTION 0.20\n#define HU_PUPIL 0.31\n#define HU_SCLERA_NEUTRAL 0.45\n#define HU_LID_SHADOW 0.62\n#define HU_CATCHLIGHT 3.0\n"
+      defines: "#define HU_IRIS_DEPTH 0.10\n#define HU_CORNEA_BULGE 0.8\n#define HU_IRIS_ROUGHNESS 0.70\n#define HU_TEAR_ROUGHNESS 0.035\n#define HU_TEAR_REFLECTION 0.10\n#define HU_TEAR_KEY 1.0\n#define HU_CATCH_FALLBACK 0.45\n#define HU_PUPIL 0.31\n#define HU_SCLERA_NEUTRAL 0.45\n#define HU_LID_SHADOW 0.62\n#define HU_CATCHLIGHT 3.0\n"
     })
   });
 
@@ -368,6 +373,18 @@
     }
     return true;
   }
+
+  // One shared switch for the costly close-up terms; see setDetail().
+  const detailUniform = { value: 1 };
+
+  // 0 skips the skin micro-relief loop, 1 restores it. A uniform, so there is no recompile.
+  function setDetail(level) {
+    detailUniform.value = level > 0 ? 1 : 0;
+    return detailUniform.value;
+  }
+
+  // Per-material state for work deferred to the first real draw (see installHumanShader).
+  const lazyStore = new WeakMap();
 
   // Installed materials and their uniform holders. A WeakMap, not material.userData, because
   // userData is copied to clones that do not carry onBeforeCompile.
@@ -517,6 +534,86 @@
     }
   }
 
+  const jsFract = function (v) { return v - Math.floor(v); };
+  const jsSmooth = function (a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  function jsHash3(x, y, z) {
+    x = jsFract(x * 0.1031); y = jsFract(y * 0.1031); z = jsFract(z * 0.1031);
+    const d = x * (y + 33.33) + y * (z + 33.33) + z * (x + 33.33);
+    return jsFract((x + d + y + d) * (z + d));
+  }
+  function jsNoise3(x, y, z) {
+    const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+    let fx = x - ix, fy = y - iy, fz = z - iz;
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+    const l = function (a, b, t) { return a + (b - a) * t; };
+    return l(
+      l(l(jsHash3(ix, iy, iz), jsHash3(ix + 1, iy, iz), fx), l(jsHash3(ix, iy + 1, iz), jsHash3(ix + 1, iy + 1, iz), fx), fy),
+      l(l(jsHash3(ix, iy, iz + 1), jsHash3(ix + 1, iy, iz + 1), fx), l(jsHash3(ix, iy + 1, iz + 1), jsHash3(ix + 1, iy + 1, iz + 1), fx), fy),
+      fz);
+  }
+  const srgbToLinear = function (c) { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  const linearToSrgb = function (c) { c = Math.min(1, Math.max(0, c)); return Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)); };
+
+  /*
+   * Paints the procedural iris (the same recipe as the eye shader) into a copy of an eye texture, so
+   * renderers that ignore onBeforeCompile, the GPU path tracer above all, show the same eyes.
+   * src: sRGB RGBA bytes, n x n. irises: [[u, v, radius], ...]. color: [r, g, b, useColor] linear.
+   * seed varies the fiber pattern per material.
+   */
+  function bakeEyePixels(src, n, irises, color, seed) {
+    const out = new Uint8Array(src.length);
+    out.set(src);
+    const sd = seed || 0;
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const u = (x + 0.5) / n, v = (y + 0.5) / n;
+        let I = irises[0];
+        if (irises[1] && Math.hypot(u - irises[1][0], v - irises[1][1]) < Math.hypot(u - I[0], v - I[1])) I = irises[1];
+        const cx = u - I[0], cy = v - I[1];
+        const len = Math.hypot(cx, cy), r = len / I[2];
+        const i = (y * n + x) * 4;
+        let R = srgbToLinear(src[i]), G = srgbToLinear(src[i + 1]), B = srgbToLinear(src[i + 2]);
+        const im = 1 - jsSmooth(0.93, 1.04, r);
+        // Sclera: pull toward a neutral, slightly warm white.
+        const g = (R + G + B) / 3, sn = 0.45 * (1 - im);
+        R += (g * 1.03 - R) * sn; G += (g * 0.985 - G) * sn; B += (g * 0.94 - B) * sn;
+        if (im > 0) {
+          const dx = cx / Math.max(len, 1e-5), dy = cy / Math.max(len, 1e-5);
+          let cb = color;
+          if (!(color[3] > 0.5)) {
+            const sx = Math.min(n - 1, Math.max(0, Math.floor((I[0] + dx * I[2] * 0.62) * n)));
+            const sy = Math.min(n - 1, Math.max(0, Math.floor((I[1] + dy * I[2] * 0.62) * n)));
+            const j = (sy * n + sx) * 4;
+            cb = [srgbToLinear(src[j]) * 1.2, srgbToLinear(src[j + 1]) * 1.2, srgbToLinear(src[j + 2]) * 1.2];
+          }
+          const f1 = jsNoise3(dx * 3.5 + sd, dy * 3.5, r * 1.2), f2 = jsNoise3(dx * 10 + sd, dy * 10, r * 2 + 4), f3 = jsNoise3(dx * 23 + sd, dy * 23, r * 3 + 9);
+          const fib = f1 * 0.40 + f2 * 0.35 + f3 * 0.25;
+          const col = 0.42 + 0.10 * (jsNoise3(dx * 1.6 + sd, dy * 1.6, 0.5) - 0.5) + 0.05 * (f2 - 0.5);
+          const inner = (1 - jsSmooth(col - 0.04, col + 0.05, r)) * 0.40;
+          let ir = [cb[0] + (cb[0] * 1.45 + 0.03 - cb[0]) * inner, cb[1] + (cb[1] * 1.18 + 0.016 - cb[1]) * inner, cb[2] + (cb[2] * 0.78 - cb[2]) * inner];
+          let k = (0.32 + 1.05 * fib) * (1 + 0.22 * Math.exp(-Math.pow((r - col) / 0.06, 2)) * (0.5 + f3));
+          k *= 1 - 0.45 * jsSmooth(0.60, 0.80, jsNoise3(dx * 5 + sd, dy * 5, r * 4 + 3)) * jsSmooth(col, col + 0.12, r);
+          k *= 1 - 0.70 * jsSmooth(0.70, 1.0, r);
+          const pup = jsSmooth(0.31 - 0.012, 0.31 + 0.018, r + (f2 - 0.5) * 0.025);
+          ir = [0.003 + (ir[0] * k - 0.003) * pup, 0.003 + (ir[1] * k - 0.003) * pup, 0.003 + (ir[2] * k - 0.003) * pup];
+          R += (ir[0] - R) * im; G += (ir[1] - G) * im; B += (ir[2] - B) * im;
+        }
+        out[i] = linearToSrgb(R); out[i + 1] = linearToSrgb(G); out[i + 2] = linearToSrgb(B);
+      }
+    }
+    return out;
+  }
+
+  const EYE_BAKE_SIZE = 512;
+  // Baked eye pixels per source texture, so later scene rigs only re-create the GPU texture.
+  const eyeBakeCache = new WeakMap();
+
+  function nameSeed(name) {
+    let h = 0;
+    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 9973;
+    return h * 0.37;
+  }
+
   // Groom cards share the hair atlas (see the header comment); userData.humanHair.groom overrides.
   function isGroomMaterial(mat) {
     const cfg = mat.userData && mat.userData.humanHair;
@@ -530,21 +627,54 @@
     if (!mat.userData) mat.userData = {};
 
     const uniforms = {};
-    if (kind === "skin") uniforms.uHumanSkinLut = { value: null };
+    if (kind === "skin") {
+      uniforms.uHumanSkinLut = { value: null };
+      uniforms.uHumanDetail = detailUniform;
+    }
     if (kind === "eye") {
-      const irises = resolveIrises(mat);
-      uniforms.uHumanIris = { value: irises[0] };
-      uniforms.uHumanIris2 = { value: irises[1] };
+      uniforms.uHumanIris = { value: DEFAULT_IRIS.slice() };
+      uniforms.uHumanIris2 = { value: DEFAULT_IRIS.slice() };
       uniforms.uHumanIrisColor = { value: resolveIrisColor(mat) };
+      uniforms.uHumanEyeBaked = { value: 0 };
     }
     const groom = kind === "hair" && !!(opts && opts.groom);
     if (kind === "hair") {
       // Groom cards always run along v; other hair textures are measured.
       const cfgAxis = mat.userData.humanHair && mat.userData.humanHair.strandAxis;
-      const px = groom || typeof cfgAxis === "number" ? null : readTexturePixels(mat.map, 128);
-      uniforms.uHumanStrandAxis = { value: typeof cfgAxis === "number" ? cfgAxis : (px ? detectStrandAxis(px, 128, 128) : 0) };
+      uniforms.uHumanStrandAxis = { value: typeof cfgAxis === "number" ? cfgAxis : 0 };
     }
     uniformStore.set(mat, uniforms);
+
+    /*
+     * Texture measurements and the eye bake read pixels back through a canvas, so they wait until the
+     * material is first drawn in a scene that has a PBR rig (scene.userData.__epiphanyPbrRig) or opts in
+     * with scene.userData.humanShaders. A scene without characters, the garage, never pays for them, and
+     * neither does the load-time warm-up render of the crew GLB.
+     */
+    const lazy = { measured: false, pendingRig: null };
+    lazyStore.set(mat, lazy);
+    const prevOnBeforeRender = Object.prototype.hasOwnProperty.call(mat, "onBeforeRender") ? mat.onBeforeRender : null;
+    mat.onBeforeRender = function (renderer, scene) {
+      if (prevOnBeforeRender) prevOnBeforeRender.apply(this, arguments);
+      if (lazy.measured && !lazy.pendingRig) return;
+      const sd = scene && scene.userData;
+      if (!sd || !(sd.__epiphanyPbrRig || sd.humanShaders)) return;
+      if (!lazy.measured) {
+        lazy.measured = true;
+        if (kind === "eye") {
+          const irises = resolveIrises(mat);
+          for (let i = 0; i < 3; i++) { uniforms.uHumanIris.value[i] = irises[0][i]; uniforms.uHumanIris2.value[i] = irises[1][i]; }
+        } else if (kind === "hair" && !groom && !(mat.userData.humanHair && typeof mat.userData.humanHair.strandAxis === "number")) {
+          const px = readTexturePixels(mat.map, 128);
+          if (px) uniforms.uHumanStrandAxis.value = detectStrandAxis(px, 128, 128);
+        }
+      }
+      if (lazy.pendingRig) {
+        const rig = lazy.pendingRig;
+        lazy.pendingRig = null;
+        rig.activate(mat, uniforms, kind);
+      }
+    };
     const variantDefines = groom ? "#define HU_GROOM\n" : "";
 
     const prevOnBeforeCompile = typeof mat.onBeforeCompile === "function" ? mat.onBeforeCompile : null;
@@ -565,8 +695,15 @@
       patchHumanShader(shader, kind, uniforms, variantDefines);
     };
 
-    // Opaque hair (shell caps, lash strips) gets a coverage-feathered silhouette under MSAA.
-    if (kind === "hair" && mat.transparent !== true && mat.alphaToCoverage !== true) mat.alphaToCoverage = true;
+    if (kind === "hair") {
+      // Opaque hair gets alpha-to-coverage edges under MSAA.
+      if (mat.transparent !== true && mat.alphaToCoverage !== true) mat.alphaToCoverage = true;
+      // Standard properties, for renderers that ignore this shader (the GPU path tracer): a smooth dielectric
+      // turns hair into white plastic at grazing angles, and brow and lash cards black out the eye sockets.
+      if (typeof mat.roughness === "number" && mat.roughness < 0.62) mat.roughness = 0.62;
+      if (typeof mat.specularIntensity === "number" && mat.specularIntensity > 0.35) mat.specularIntensity = 0.35;
+      if (/brow|lash/i.test(mat.name || "")) mat.castShadow = false;
+    }
     mat.needsUpdate = true;
     return true;
   }
@@ -583,7 +720,53 @@
     let lut = null;
     let disposed = false;
     const bound = [];
-    const stats = { skin: 0, hair: 0, eye: 0 };
+    const bakedEyes = [];
+    const pendingEyes = [];
+    // Called from the material's first draw in a real scene: build and bind what this rig owns.
+    const rigApi = {
+      activate: function (mat, u, kind) {
+        if (disposed) return;
+        if (kind === "skin" && u.uHumanSkinLut) {
+          if (!lut) lut = createSkinLutTexture(THREE, o.lutSize);
+          u.uHumanSkinLut.value = lut;
+          bound.push(u.uHumanSkinLut);
+        } else if (kind === "eye") bakeEye(mat, u);
+      }
+    };
+    const stats = { skin: 0, hair: 0, eye: 0, eyesBaked: 0 };
+
+    // Swaps the eye's map for a copy with the iris painted in; restored and disposed with the rig.
+    function bakeEye(mat, u) {
+      const src = mat.map;
+      if (!src || src.__epiphanyHumanBakedEye) return;
+      let px = eyeBakeCache.get(src);
+      if (!px) {
+        const raw = readTexturePixels(src, EYE_BAKE_SIZE);
+        if (!raw) return;
+        const irises = [u.uHumanIris.value, u.uHumanIris2.value].map(function (i) { return [i[0], src.flipY ? 1 - i[1] : i[1], i[2]]; });
+        px = bakeEyePixels(raw, EYE_BAKE_SIZE, irises, u.uHumanIrisColor.value, nameSeed(mat.name || ""));
+        eyeBakeCache.set(src, px);
+      }
+      const tex = new THREE.DataTexture(px, EYE_BAKE_SIZE, EYE_BAKE_SIZE, THREE.RGBAFormat);
+      tex.name = "human_r18_eye_baked";
+      tex.__epiphanyHumanBakedEye = true;
+      tex.flipY = false;
+      tex.wrapS = src.wrapS; tex.wrapT = src.wrapT;
+      tex.channel = src.channel || 0;
+      if (src.repeat && tex.repeat && typeof tex.repeat.copy === "function") { tex.repeat.copy(src.repeat); tex.offset.copy(src.offset); }
+      // readTexturePixels returns rows top-down; a flipY source is sampled bottom-up, so flip the UV instead.
+      if (src.flipY && tex.repeat && typeof tex.repeat.set === "function") { tex.repeat.y = -src.repeat.y; tex.offset.y = 1 - src.offset.y; }
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = 4;
+      if (typeof THREE.SRGBColorSpace !== "undefined") tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      mat.map = tex;
+      u.uHumanEyeBaked.value = 1;
+      bakedEyes.push({ mat: mat, src: src, tex: tex, flag: u.uHumanEyeBaked });
+      stats.eyesBaked += 1;
+    }
 
     function apply(mat, kind) {
       if (disposed || !mat) return false;
@@ -592,12 +775,9 @@
       const fresh = installHumanShader(mat, k, { groom: k === "hair" && isGroomMaterial(mat) });
       const u = getHumanUniforms(mat);
       if (!u) return false;
-      if (k === "skin") {
-        if (u.uHumanSkinLut) {
-          if (!lut) lut = createSkinLutTexture(THREE, o.lutSize);
-          u.uHumanSkinLut.value = lut;
-          bound.push(u.uHumanSkinLut);
-        }
+      if (k === "skin" || k === "eye") {
+        const lazy = lazyStore.get(mat);
+        if (lazy) { lazy.pendingRig = rigApi; pendingEyes.push(lazy); }
       }
       stats[k] += 1;
       return fresh;
@@ -610,6 +790,16 @@
         if (bound[i].value === lut) bound[i].value = null;
       }
       bound.length = 0;
+      for (let i = 0; i < pendingEyes.length; i++) {
+        if (pendingEyes[i].pendingRig === rigApi) pendingEyes[i].pendingRig = null;
+      }
+      pendingEyes.length = 0;
+      for (let i = 0; i < bakedEyes.length; i++) {
+        const b = bakedEyes[i];
+        if (b.mat.map === b.tex) { b.mat.map = b.src; b.flag.value = 0; }
+        b.tex.dispose();
+      }
+      bakedEyes.length = 0;
       if (lut) lut.dispose();
       lut = null;
     }
@@ -618,7 +808,7 @@
       classify: classifyHumanMaterial,
       apply: apply,
       getLutTexture: function () { return lut; },
-      getStatus: function () { return { skin: stats.skin, hair: stats.hair, eye: stats.eye, lutBuilt: !!lut, disposed: disposed }; },
+      getStatus: function () { return { skin: stats.skin, hair: stats.hair, eye: stats.eye, eyesBaked: stats.eyesBaked, lutBuilt: !!lut, disposed: disposed }; },
       dispose: dispose
     };
   }
@@ -632,6 +822,8 @@
     classifyHumanMaterial: classifyHumanMaterial,
     detectIrises: detectIrises,
     detectStrandAxis: detectStrandAxis,
+    bakeEyePixels: bakeEyePixels,
+    setDetail: setDetail,
     patchHumanShader: patchHumanShader,
     installHumanShader: installHumanShader,
     getHumanUniforms: getHumanUniforms,

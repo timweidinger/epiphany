@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const sim = require("../sim.js");
+sim.setActsUnlocked(5); // this file covers the later acts, which the live game keeps locked
 const act2 = require("../act2_hustle.js");
 
 function makePostPilotState() {
@@ -163,6 +164,7 @@ test("Live pitch metrics compute faithfully from sim.js state and scale with rea
   s = act2.negotiateWorker(s, "elena_s", 27).state;
   s = act2.runCrewShift(s, { noGhosting: true, rngSeed: 11 }).state;
   if (s.finishedUnits < 12) {
+    s = sim.advanceTime(s, 1).state;
     s = act2.runCrewShift(s, { noGhosting: true, rngSeed: 19 }).state;
   }
   const shipRes = sim.shipFinishedBatch(s, 12);
