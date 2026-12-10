@@ -6,9 +6,9 @@ MakeHuman garment meshes, posed through the MakeHuman default rig, and then re-s
 7-bone glTF armature the game animates (root_bone, torso, head, arm_l, forearm_l, arm_r, forearm_r).
 
 Run through tools/blender/crew_workers.py. Requires the MPFB2 extension and the MakeHuman asset
-packs staged under /tmp/mpfb2_studio (see CREDITS.md for the packs and licenses):
+packs staged under /home/tim/projects/epiphany-assets/mpfb2_studio (see CREDITS.md for the packs and licenses):
 
-    BLENDER_USER_RESOURCES=/tmp/mpfb2_studio/blender_user blender --background \
+    BLENDER_USER_RESOURCES=/home/tim/projects/epiphany-assets/mpfb2_studio/blender_user blender --background \
         --python tools/blender/crew_workers.py
 """
 import math
@@ -19,7 +19,7 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 
-STUDIO_DIR = os.environ.get("MPFB2_STUDIO_DIR", "/tmp/mpfb2_studio")
+STUDIO_DIR = os.environ.get("MPFB2_STUDIO_DIR", "/home/tim/projects/epiphany-assets/mpfb2_studio")
 MPFB_MODULE = "bl_ext.user_default.mpfb"
 
 LEFT, RIGHT = "L", "R"

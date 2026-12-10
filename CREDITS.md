@@ -2,7 +2,7 @@
 
 ## Human characters in `assets/crew_workers.glb`
 
-The 8 crew and investor characters are built by `tools/blender/mpfb2_humans.py` from MakeHuman community assets. Every asset was downloaded without a login from the official asset pack mirrors (`files.makehumancommunity.org/asset_packs/`). The license of each asset is the one recorded in its asset pack metadata.
+The 8 crew and investor characters are built by `tools/blender/mpfb2_humans.py` from MakeHuman community assets. `tools/blender/stage_mpfb2_studio.sh` downloads and stages the tool and the asset packs from scratch. Every asset was downloaded without a login from the official asset pack mirrors (`files.makehumancommunity.org/asset_packs/`). The license of each asset is the one recorded in its asset pack metadata.
 
 ### Tool
 
