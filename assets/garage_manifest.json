@@ -131,9 +131,14 @@
     "cyclesGiSamples": 64,
     "polyhavenPhotogrammetry": true,
     "polyhavenAssets": [
+      "Drill_01",
+      "adjustable_wrench",
+      "all_purpose_cleaner",
       "bench_vice_01",
+      "bleach_bottle",
       "cardboard_box_01",
       "combination_wrench",
+      "cross_pein_hammer",
       "desk_lamp_arm_01",
       "lubricant_spray",
       "metal_tool_chest",
@@ -147,7 +152,7 @@
       "worn_metal_rack"
     ]
   },
-  "totalTriangles": 186094,
+  "totalTriangles": 206846,
   "objectCount": 34,
   "objects": {
     "garage_floor": {
@@ -291,7 +296,7 @@
         0.9,
         -2.36
       ],
-      "triangles": 21334,
+      "triangles": 22974,
       "materials": 13
     },
     "prop_dyno_dial": {
@@ -352,10 +357,10 @@
       "positionGltf": [
         0.0,
         0.0,
-        -0.0
+        0.0
       ],
-      "triangles": 10164,
-      "materials": 10
+      "triangles": 14614,
+      "materials": 13
     },
     "bench_blueprints": {
       "positionGltf": [
@@ -408,7 +413,7 @@
         0.0,
         0.35
       ],
-      "triangles": 61732,
+      "triangles": 63384,
       "materials": 26
     },
     "metal_shelving": {
@@ -417,8 +422,8 @@
         0.0,
         -2.52
       ],
-      "triangles": 16747,
-      "materials": 10
+      "triangles": 18280,
+      "materials": 11
     },
     "metal_shelving_bay": {
       "positionGltf": [
@@ -426,8 +431,8 @@
         0.0,
         -1.16
       ],
-      "triangles": 19524,
-      "materials": 10
+      "triangles": 30046,
+      "materials": 15
     },
     "red_tool_chest": {
       "positionGltf": [
@@ -435,8 +440,8 @@
         0.0,
         -2.14
       ],
-      "triangles": 8864,
-      "materials": 4
+      "triangles": 9819,
+      "materials": 5
     },
     "garage_extras": {
       "positionGltf": [

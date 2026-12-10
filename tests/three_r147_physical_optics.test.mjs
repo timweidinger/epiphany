@@ -166,12 +166,12 @@ test("epiphany_lookdev.js uses native WebGLRenderTarget samples: 4 on Three.js r
   assert.equal(typeof LOOKDEV.upgradeStandardToPhysical, "function", "LOOKDEV must expose upgradeStandardToPhysical");
 });
 
-test("Act 1 Garage enables real r147 optical transmission, IOR, Beer-Lambert attenuation, and cotton sheen", () => {
+test("Act 1 Garage enables real r147 optical transmission on borosilicate glass over opaque Beer-Lambert emerald fluid, plus gauge glass and cotton sheen", () => {
   const html = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
-  assert.match(html, /borosilicate_inner[\s\S]{0,600}transmission:\s*0\.96[\s\S]{0,200}ior:\s*1\.5/, "Mat_Borosilicate_Inner must enable transmission 0.96 & ior 1.50");
+  assert.match(html, /borosilicate_inner[\s\S]{0,600}transmission:\s*0\.96[\s\S]{0,200}ior:\s*1\.5/, "Mat_Borosilicate_Inner must enable transmission 0.96 & ior 1.52");
   assert.match(html, /gauge_glass[\s\S]{0,600}transmission:\s*0\.95[\s\S]{0,200}ior:\s*1\.5[\s\S]{0,200}thickness:\s*0\.008/, "Mat_Gauge_Glass must enable transmission 0.95, ior 1.50, thickness 0.008");
-  assert.match(html, /borosilicate[\s\S]{0,700}transmission:\s*0\.96[\s\S]{0,200}ior:\s*1\.5[\s\S]{0,200}thickness:\s*0\.014/, "Mat_Borosilicate_Glass must enable transmission 0.96, ior 1.50, thickness 0.014");
-  assert.match(html, /dyno_fluid[\s\S]{0,700}transmission:\s*0\.88[\s\S]{0,200}ior:\s*1\.38[\s\S]{0,200}thickness:\s*0\.056[\s\S]{0,200}attenuationColor:\s*new THREE\.Color\(0x0a7a22\)[\s\S]{0,200}attenuationDistance:\s*0\.042/, "Mat_Dyno_Fluid must enable Beer-Lambert emerald transmission");
+  assert.match(html, /borosilicate[\s\S]{0,700}transmission:\s*0\.96[\s\S]{0,200}ior:\s*1\.52[\s\S]{0,200}thickness:\s*0\.018/, "Mat_Borosilicate_Glass must enable transmission 0.96, ior 1.52, thickness 0.018");
+  assert.match(html, /dyno_fluid[\s\S]{0,700}transmission:\s*0\.0[\s\S]{0,450}transparent:\s*false[\s\S]{0,450}depthWrite\s*=\s*true/, "Mat_Dyno_Fluid must be opaque (transmission 0.0, transparent false) so r147 renders it into transmissionRenderTarget for borosilicate glass refraction");
   assert.match(html, /red_shop_rag[\s\S]{0,400}sheen:\s*0\.55[\s\S]{0,160}sheenRoughness:\s*0\.82/, "Mat_Red_Shop_Rag must enable cotton fabric sheen");
 });
 
