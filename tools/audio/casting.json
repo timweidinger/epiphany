@@ -310,6 +310,79 @@
         }
       ],
       "chosen": "Reid - Corporate Training & E-Learning"
+    },
+    "dale": {
+      "name": "Dale Pruitt",
+      "brief": "Male, 50s, line supervisor at Halvorsen Stamping. Plain, tired, decent, gruff Midwestern; hates delivering a layoff. Heard in person on a stopped press floor and in a small office.",
+      "phone": false,
+      "line": "Roger. Need you in the office a minute. It's not about your work.",
+      "candidates": [
+        {
+          "name": "Jimmy - Rural, Experienced and Calm",
+          "voice_id": "BaM0BNY0ovEPFiJpeus8",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Brian Faulkner - Calm",
+          "voice_id": "evbdtmWHmrpiAYubOLzg",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Cobalt Stone - Mature, Grounded",
+          "voice_id": "1sDiiDl7HEMvI0T00P5z",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Mike - Multi Trade Expert",
+          "voice_id": "kSSJYNGo5Kev6qgwVloV",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Mike - Multi Trade Expert"
+    },
+    "linda": {
+      "name": "Linda Marsh",
+      "brief": "Female, 40s, HR representative at Halvorsen Stamping. Polite, practiced, flat; reads from a script. Heard in person in a small office.",
+      "phone": false,
+      "line": "Due to lost volume, Halvorsen is eliminating twelve positions on the press lines, effective today.",
+      "candidates": [
+        {
+          "name": "Kristen - Warm, Corporate and Steady",
+          "voice_id": "CvD6hF1BJzAFN428j1cO",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Claire - E-Learning & Corporate Training",
+          "voice_id": "umwdC76NumBsGtudno3p",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Eryn - Confident Corporate Training American",
+          "voice_id": "8tsLeAV5vPVuzCCvqbbU",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Katherine - Professional, Clear, Warm",
+          "voice_id": "CaJGGnGTRWSly2yoC75U",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Sarah - Mature, Reassuring, Confident",
+          "voice_id": "EXAVITQu4vr4xnSDxMaL",
+          "source": "stock"
+        },
+        {
+          "name": "Ava - Professional Female News & Explainer",
+          "voice_id": "BHf91PCMVcVwq6r1ku7L",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Katie - IVR & Customer Service",
+          "voice_id": "kfGEdprt9Oe4pbdP8VTo",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Claire - E-Learning & Corporate Training"
     }
   }
 }

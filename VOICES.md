@@ -25,6 +25,8 @@ Voices were chosen from measurements and descriptions, not by ear. Audition clip
 | --- | --- | --- | --- | --- | --- | --- |
 | Narrator | Older man telling the story decades later; deep, weathered, old-school Americana | David - Deep, Southern, Cowboy | Voice Library | `0hh7H4ZVAtaGpm1VZyEN` | -80 dB | Chosen by ear from 16 deep voices; gritty and weathered, median pitch 96 to 110 Hz, the cleanest recording of the set |
 | The player (inner voice) | Man of about 38, laid-off assembly worker and tinkerer; capable, dry, understated | Roger - Laid-Back, Casual, Resonant | stock | `CwhRBWXzGAHq8TQ4Fs17` | -72 dB | Chosen by ear from 11 voices; laid-back and close, clearly younger and lighter than the narrator |
+| Dale Pruitt | Line supervisor at Halvorsen Stamping, 50s; plain, tired, decent, hates delivering the layoff (prologue) | Mike - Multi Trade Expert | Voice Library | `kSSJYNGo5Kev6qgwVloV` | -76 dB | Cleanest of three blue-collar candidates; median pitch 126 Hz, clearly apart from Roger (99 Hz) and David (109 Hz), who share the scene and the game |
+| Linda Marsh | HR representative at Halvorsen Stamping, 40s; polite, practiced, flat, reading a script (prologue) | Claire - E-Learning & Corporate Training | Voice Library | `umwdC76NumBsGtudno3p` | -54 dB | Even, unhurried corporate read that fits a scripted layoff; seven candidates all measured between -40 and -55 dB, and Claire was among the cleanest |
 | Arthur Vance | Director of Powertrain Procurement, Meridian Auto, 50s | Adam - Dominant, Firm | stock | `pNInz6obpgDQGcFmaJgB` | -73 dB | Cleanest of four candidates; firm and exact, which suits a buyer who is hard on quality |
 | Dealer parts counter | Man behind a dealership parts counter, 30s to 40s; bored and flat | Drew - Deadpan Narrator | Voice Library | `lCfIptVKzlPoj4vLmTLz` | -76 dB | Cleanest of four deadpan voices, shortest pause decay |
 | Walt | Old job-shop machinist, 70s; gruff, few words | Rusty Malone | Voice Library | `507tTFX0IPtqFzGd1CAL` | -78 dB | Cleanest of four older gravel voices; higher and rougher than the narrator, so the two do not blur |
@@ -44,6 +46,7 @@ The sex and age of the three unnamed funders are casting assumptions, matched to
 | Narrator | 0.40 | 0.80 | 0.30 (0.45 on `v_eureka`) | true |
 | The player | 0.50 | 0.80 | not used by `eleven_v3` | not used |
 | Arthur Vance (phone call) | 0.52 | 0.80 | 0.25 | true |
+| Linda Marsh | 0.65 | 0.80 | 0.05 (flat, scripted) | true |
 | All other characters | 0.50 | 0.80 | 0.20 | true |
 
 ## The player's inner voice
@@ -102,6 +105,12 @@ David also voices the 44 stall hints (`h_*`, written by epi-story in ACT1_STORY.
 - **Takes:** one take per hint, a second only when a gate failed (52 takes for 44 hints).
 - **Gates:** exact words (speech-to-text cannot tell "dye" from "die" or hear the elided d in "machined parts", so those two count as matches), noise under -60 dB, no stray sound after the last word, the last 0.6 s no more than 4 dB under the line's average (3 dB for story lines; a calm read falls a little more), and 3.2 s at most. All 44 run 0.9 to 2.6 s.
 - **Popup hints:** 18 more (`hint_*`, epi-hud's inventory of hints that pop up by themselves, worded with epi-story): the controls hint, first-use prompts, task changes and notices, in the same read and loudness. Four task changes reuse stall hints (`h_test`, `h_pack`, `h_sleep`, `h_phone`). Two takes are kept past a gate: `hint_keys` runs 3.3 s because it spells out four keys, and `hint_not_yet_phone` has a noise floor of -55 dB (quiet once mastered 3 dB down).
+
+## Prologue (Halvorsen Stamping)
+
+epi-story's 21 prologue lines, word for word: David's `n_pro_open` and `n_open_pro` (the garage opening when the prologue ran), 13 player thoughts (`p_pro_*`), Dale's three lines and Linda's four (`v_pro_*`). Dale and Linda are in the room, so no phone treatment. Three takes per line (plain twice, once with an unspoken mood cue for the voices, or the delivery tag for the thoughts), gated like the rest. Two things to know: Linda's long line ends 5.5 dB under its average and her takes sit at a -54 dB noise floor. Both are in character for a flat scripted read and inaudible under the plant bed.
+
+Two plant beds (ElevenLabs sound generation, 20 s loops at -26 LUFS, checked by speech-to-text for stray voices): `a_plant_floor` (presses, conveyor, air, a distant forklift) and `a_plant_stopped` (the hall after the lines stop). The first take of the stopped bed had a laugh in it and was regenerated.
 
 ## Not cast yet
 

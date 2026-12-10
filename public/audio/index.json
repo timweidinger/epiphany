@@ -820,6 +820,244 @@
     "voice": "narrator_hint",
     "text": "Phone's ringing. Better get it."
   },
+  "n_pro_open": {
+    "file": "n_pro_open.mp3",
+    "kind": "voice",
+    "durationSec": 5.68,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.3,
+    "bytes": 69007,
+    "voice": "narrator",
+    "text": "Roger had worked the end of line four at Halvorsen Stamping for eleven years."
+  },
+  "n_open_pro": {
+    "file": "n_open_pro.mp3",
+    "kind": "voice",
+    "durationSec": 7.67,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
+    "bytes": 92830,
+    "voice": "narrator",
+    "text": "He made it home with the needle in the red. By Saturday morning, the car was dripping on the floor."
+  },
+  "v_pro_dale_office": {
+    "file": "v_pro_dale_office.mp3",
+    "kind": "voice",
+    "durationSec": 1.82,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.5,
+    "bytes": 22613,
+    "voice": "dale",
+    "text": "Roger. Need you in the office a minute."
+  },
+  "v_pro_dale_work": {
+    "file": "v_pro_dale_work.mp3",
+    "kind": "voice",
+    "durationSec": 1.27,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
+    "bytes": 16030,
+    "voice": "dale",
+    "text": "It's not about your work."
+  },
+  "v_pro_dale_sorry": {
+    "file": "v_pro_dale_sorry.mp3",
+    "kind": "voice",
+    "durationSec": 1.24,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
+    "bytes": 15717,
+    "voice": "dale",
+    "text": "I'm sorry, Roger."
+  },
+  "v_pro_linda_seat": {
+    "file": "v_pro_linda_seat.mp3",
+    "kind": "voice",
+    "durationSec": 2.83,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.3,
+    "bytes": 34839,
+    "voice": "linda",
+    "text": "Have a seat, Roger. This won't take long."
+  },
+  "v_pro_linda_cut": {
+    "file": "v_pro_linda_cut.mp3",
+    "kind": "voice",
+    "durationSec": 8.17,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.4,
+    "bytes": 98786,
+    "voice": "linda",
+    "text": "Due to lost volume, Halvorsen is eliminating twelve positions on the press lines, effective today."
+  },
+  "v_pro_linda_envelope": {
+    "file": "v_pro_linda_envelope.mp3",
+    "kind": "voice",
+    "durationSec": 3.45,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.4,
+    "bytes": 42362,
+    "voice": "linda",
+    "text": "Your final check and severance details are in the envelope."
+  },
+  "v_pro_linda_badge": {
+    "file": "v_pro_linda_badge.mp3",
+    "kind": "voice",
+    "durationSec": 1.24,
+    "lufs": -16.0,
+    "truePeakDbtp": -2.6,
+    "bytes": 15717,
+    "voice": "linda",
+    "text": "I'll need your badge."
+  },
+  "p_pro_early": {
+    "file": "p_pro_early.mp3",
+    "kind": "voice",
+    "durationSec": 2.67,
+    "lufs": -19.1,
+    "truePeakDbtp": -3.3,
+    "bytes": 32958,
+    "voice": "player",
+    "text": "Twenty minutes early. Again."
+  },
+  "p_pro_flyer": {
+    "file": "p_pro_flyer.mp3",
+    "kind": "voice",
+    "durationSec": 1.08,
+    "lufs": -18.8,
+    "truePeakDbtp": -3.4,
+    "bytes": 13836,
+    "voice": "player",
+    "text": "That's new."
+  },
+  "p_pro_nothing": {
+    "file": "p_pro_nothing.mp3",
+    "kind": "voice",
+    "durationSec": 1.41,
+    "lufs": -20.7,
+    "truePeakDbtp": -3.5,
+    "bytes": 17911,
+    "voice": "player",
+    "text": "Probably nothing."
+  },
+  "p_pro_rhythm": {
+    "file": "p_pro_rhythm.mp3",
+    "kind": "voice",
+    "durationSec": 2.39,
+    "lufs": -19.3,
+    "truePeakDbtp": -3.5,
+    "bytes": 29510,
+    "voice": "player",
+    "text": "Same bracket. Eleven years."
+  },
+  "p_pro_stopped": {
+    "file": "p_pro_stopped.mp3",
+    "kind": "voice",
+    "durationSec": 1.53,
+    "lufs": -18.2,
+    "truePeakDbtp": -3.4,
+    "bytes": 19165,
+    "voice": "player",
+    "text": "That's not a jam."
+  },
+  "p_pro_minute": {
+    "file": "p_pro_minute.mp3",
+    "kind": "voice",
+    "durationSec": 0.62,
+    "lufs": -19.3,
+    "truePeakDbtp": -3.4,
+    "bytes": 8194,
+    "voice": "player",
+    "text": "A minute."
+  },
+  "p_pro_eleven": {
+    "file": "p_pro_eleven.mp3",
+    "kind": "voice",
+    "durationSec": 1.34,
+    "lufs": -18.3,
+    "truePeakDbtp": -4.6,
+    "bytes": 16971,
+    "voice": "player",
+    "text": "Eleven years."
+  },
+  "p_pro_dont_look": {
+    "file": "p_pro_dont_look.mp3",
+    "kind": "voice",
+    "durationSec": 1.41,
+    "lufs": -21.5,
+    "truePeakDbtp": -6.0,
+    "bytes": 17598,
+    "voice": "player",
+    "text": "Don't look at anybody."
+  },
+  "p_pro_money": {
+    "file": "p_pro_money.mp3",
+    "kind": "voice",
+    "durationSec": 1.94,
+    "lufs": -19.5,
+    "truePeakDbtp": -5.9,
+    "bytes": 24181,
+    "voice": "player",
+    "text": "House payment's due on the first."
+  },
+  "p_pro_badge": {
+    "file": "p_pro_badge.mp3",
+    "kind": "voice",
+    "durationSec": 1.63,
+    "lufs": -22.3,
+    "truePeakDbtp": -6.4,
+    "bytes": 20419,
+    "voice": "player",
+    "text": "Can't even clock out."
+  },
+  "p_pro_okay": {
+    "file": "p_pro_okay.mp3",
+    "kind": "voice",
+    "durationSec": 1.63,
+    "lufs": -20.9,
+    "truePeakDbtp": -3.5,
+    "bytes": 20419,
+    "voice": "player",
+    "text": "Okay. Get to the car."
+  },
+  "p_pro_gauge": {
+    "file": "p_pro_gauge.mp3",
+    "kind": "voice",
+    "durationSec": 1.88,
+    "lufs": -19.9,
+    "truePeakDbtp": -3.3,
+    "bytes": 23240,
+    "voice": "player",
+    "text": "No. Not today."
+  },
+  "p_pro_kidding": {
+    "file": "p_pro_kidding.mp3",
+    "kind": "voice",
+    "durationSec": 1.84,
+    "lufs": -20.9,
+    "truePeakDbtp": -3.4,
+    "bytes": 22927,
+    "voice": "player",
+    "text": "You've got to be kidding me."
+  },
+  "a_plant_floor": {
+    "file": "a_plant_floor.mp3",
+    "kind": "ambience",
+    "durationSec": 20.0,
+    "lufs": -26.0,
+    "truePeakDbtp": -14.3,
+    "bytes": 321035,
+    "loop": true
+  },
+  "a_plant_stopped": {
+    "file": "a_plant_stopped.mp3",
+    "kind": "ambience",
+    "durationSec": 20.0,
+    "lufs": -26.0,
+    "truePeakDbtp": -15.4,
+    "bytes": 321035,
+    "loop": true
+  },
   "hint_keys": {
     "file": "hint_keys.mp3",
     "kind": "voice",
