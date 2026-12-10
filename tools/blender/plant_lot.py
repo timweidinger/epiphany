@@ -1000,7 +1000,8 @@ def build_fence_and_beyond(m, root):
 
 
 # October in Michigan: maples turning red and orange, ash and poplar yellow, oaks still green-brown.
-LEAF_COLORS = ["#5d6a35", "#6f6b2e", "#8a6a24", "#a3562a", "#8c3a24", "#b08a2e", "#4f5a32", "#7a4a2a"]
+LEAF_COLORS = ["#56603a", "#646238", "#7a6634", "#8a5a34", "#7a4430", "#8e7a3c", "#4c5636", "#6a4c34", "#5a5a40"]
+CONIFER = "#2e3a2c"
 
 
 def build_tree_lines(m, root):
@@ -1009,32 +1010,45 @@ def build_tree_lines(m, root):
     crowns_v, crowns_t, crowns_c = [], [], []
     trunks = []
     base = icosphere(2)
-    for (z0, depth, x0, x1) in ((88.0, 16.0, -175.0, 195.0), (-128.0, 20.0, -175.0, 195.0)):
-        x = x0
-        while x < x1:
-            if rng.random() < 0.05:
-                x += rng.uniform(6, 14)
-                continue
-            z = z0 + rng.uniform(0, depth) * (1 if z0 > 0 else -1)
-            r = rng.uniform(2.8, 5.2)
-            h_trunk = rng.uniform(2.5, 5.5)
-            cy = h_trunk + r * 0.8
-            col = np.array(pc.hexc(LEAF_COLORS[int(rng.integers(0, len(LEAF_COLORS)))])) * rng.uniform(0.75, 1.1)
-            n = rng.normal(0, 1, (len(base), 1)) * 0.0
-            v = base.copy()
-            # Lumpy crown: low-frequency bumps plus a flattened underside.
-            ph = rng.uniform(0, 6.28, 3)
-            bump = 1.0 + 0.16 * np.sin(v[:, 0] * 3.1 + ph[0]) * np.sin(v[:, 2] * 2.7 + ph[1]) + 0.1 * np.sin(v[:, 1] * 4.3 + ph[2])
-            v = v * bump[:, None]
-            v[:, 1] = np.where(v[:, 1] < -0.3, -0.3 + (v[:, 1] + 0.3) * 0.4, v[:, 1])
-            v = v * np.array([r, r * rng.uniform(0.85, 1.25), r]) + np.array([x, cy, z])
-            shade = np.clip(0.55 + 0.45 * (base[:, 1] * 0.5 + 0.5), 0, 1)
-            b0 = sum(len(a) for a in crowns_v)
-            crowns_v.append(v)
-            crowns_c.append(col[None, :] * shade[:, None])
-            crowns_t.append(ICO_TRIS[2] + b0)
-            trunks.append((x, z, h_trunk + r * 0.3, r * 0.06 + 0.12))
-            x += rng.uniform(2.5, 5.0)
+    cone = cone_mesh(10)
+    for (z0, depth, x0, x1) in ((86.0, 22.0, -175.0, 195.0), (-126.0, 24.0, -175.0, 195.0)):
+        sgn = 1 if z0 > 0 else -1
+        for row in range(3):
+            x = x0 + rng.uniform(0, 3)
+            while x < x1:
+                if row == 0 and rng.random() < 0.04:
+                    x += rng.uniform(5, 10)
+                    continue
+                z = z0 + sgn * (row * depth / 3.0 + rng.uniform(0, depth / 3.0))
+                conifer = rng.random() < 0.14
+                if conifer:
+                    r = rng.uniform(1.8, 2.8)
+                    h = rng.uniform(9.0, 15.0)
+                    v = cone[0] * np.array([r, h, r]) + np.array([x, 0.8, z])
+                    tris = cone[1]
+                    col = np.array(pc.hexc(CONIFER)) * rng.uniform(0.8, 1.1)
+                    shade = np.clip(0.5 + 0.5 * cone[0][:, 1], 0, 1)
+                else:
+                    r = rng.uniform(3.2, 5.6)
+                    h_trunk = rng.uniform(1.2, 3.0)
+                    cy = h_trunk + r * 0.85
+                    c = LEAF_COLORS[int(rng.integers(0, len(LEAF_COLORS)))]
+                    col = np.array(pc.hexc(c)) * rng.uniform(0.8, 1.05)
+                    v = base.copy()
+                    ph = rng.uniform(0, 6.28, 4)
+                    bump = (1.0 + 0.14 * np.sin(v[:, 0] * 3.1 + ph[0]) * np.sin(v[:, 2] * 2.7 + ph[1])
+                            + 0.09 * np.sin(v[:, 1] * 4.3 + ph[2]) + 0.06 * np.sin(v[:, 0] * 7.0 + v[:, 2] * 6.0 + ph[3]))
+                    v = v * bump[:, None]
+                    v[:, 1] = np.where(v[:, 1] < -0.35, -0.35 + (v[:, 1] + 0.35) * 0.35, v[:, 1])
+                    v = v * np.array([r * rng.uniform(1.0, 1.3), r * rng.uniform(0.8, 1.1), r]) + np.array([x, cy, z])
+                    tris = ICO_TRIS[2]
+                    shade = np.clip(0.45 + 0.55 * (base[:, 1] * 0.5 + 0.5), 0, 1)
+                    trunks.append((x, z, h_trunk + r * 0.3, r * 0.05 + 0.1))
+                b0 = sum(len(a) for a in crowns_v)
+                crowns_v.append(v)
+                crowns_c.append(col[None, :] * shade[:, None])
+                crowns_t.append(tris + b0)
+                x += rng.uniform(2.2, 4.2) * (1.0 + 0.4 * row)
     V = np.concatenate(crowns_v)
     T = np.concatenate(crowns_t)
     Cc = np.concatenate(crowns_c)
@@ -1052,6 +1066,25 @@ def build_tree_lines(m, root):
 
 
 ICO_TRIS = {}
+
+
+def cone_mesh(segs):
+    """Spruce-like cone: unit radius at y = 0, apex at y = 1, with a slight drape between whorls."""
+    v = [(0.0, 1.0, 0.0)]
+    rings = [(0.0, 1.0), (0.35, 0.72), (0.6, 0.45), (0.85, 0.2), (1.0, 0.0)]
+    for rr, y in rings[1:]:
+        for k in range(segs):
+            a = 2 * math.pi * k / segs
+            v.append((rr * math.cos(a), y, rr * math.sin(a)))
+    f = []
+    for k in range(segs):
+        f.append((0, 1 + (k + 1) % segs, 1 + k))
+    for ri in range(len(rings) - 2):
+        b0, b1 = 1 + ri * segs, 1 + (ri + 1) * segs
+        for k in range(segs):
+            k1 = (k + 1) % segs
+            f += [(b0 + k, b0 + k1, b1 + k1), (b0 + k, b1 + k1, b1 + k)]
+    return np.array(v, dtype=np.float32), np.array([(a, c, b) for a, b, c in f], dtype=np.int32)
 
 
 def icosphere(level):
