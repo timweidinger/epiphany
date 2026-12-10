@@ -84,3 +84,15 @@ test("tape handwriting is drawn as marker strokes for every character the story 
   }
   delete globalThis.document;
 });
+
+test("simmering water is clear water whose ripples scale with heat", () => {
+  const w = A.createSimmerWater(THREE);
+  assert.equal(w.material.name, "act1_water");
+  assert.equal(w.material.ior, 1.333);
+  const shader = { uniforms: {}, vertexShader: "#include <common>\n#include <begin_vertex>", fragmentShader: "#include <common>\n#include <normal_fragment_maps>" };
+  w.material.onBeforeCompile(shader);
+  w.update(3.5, 0.6);
+  assert.equal(shader.uniforms.uTime.value, 3.5);
+  assert.equal(shader.uniforms.uHeat.value, 0.6);
+  assert.match(shader.fragmentShader, /normal = normalize\(normal - uHeat \*/);
+});
