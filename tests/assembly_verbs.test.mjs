@@ -110,3 +110,77 @@ test("a part grabbed from its seat starts seated and a thread must be turned bac
   assert.ok(seen.includes("exit"));
   assert.ok(st.spin >= fit.turns * TAU - 1e-9);
 });
+
+// Real three.js from the built bundle, for the bench runtime (which needs rays, meshes and a camera).
+function loadThree() {
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  const path = require("node:path");
+  const ctx = { console, URL, TextDecoder, TextEncoder, setTimeout, clearTimeout, performance };
+  ctx.window = ctx.self = ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../dist/vendor/three-bundle.js"), "utf8"), ctx);
+  return ctx.THREE;
+}
+
+test("nothing can be picked up while the last part is still settling", () => {
+  const THREE = loadThree();
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 10);
+  camera.position.set(0, 0.3, 0.6);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+  const frame = new THREE.Group();
+  const carry = new THREE.Group();
+  const part = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.04), new THREE.MeshBasicMaterial());
+  carry.add(part);
+  let settling = true;
+  const bench = verbs.createBench({
+    THREE, camera, frame, carryParent: carry, carryY: 0.05,
+    bounds: { minX: -1, maxX: 1, minZ: -1, maxZ: 1 },
+    viewport: () => ({ w: 800, h: 800 }),
+    groundY: () => 0,
+    isSettling: () => settling
+  });
+  bench.registerHoldable({ id: 2, object: part, centroid: new THREE.Vector3(), radius: 0.02, axisLocal: new THREE.Vector3(1, 0, 0), fitId: 2 });
+  const ray = new THREE.Ray(camera.position.clone(), new THREE.Vector3().sub(camera.position).normalize());
+  assert.equal(bench.pointerDown(ray), false, "refused while settling");
+  assert.equal(bench.getHeld(), null);
+  settling = false;
+  assert.equal(bench.pointerDown(ray), true, "taken once settled");
+  assert.equal(bench.getHeld(), 2);
+});
+
+test("the seat outline waits for the housing, for the last part to settle, and for a held part", () => {
+  const base = { installedCount: 3, settling: false, heldId: 4, heldPhase: "carry", canInstall: true };
+  assert.equal(verbs.showTargetOutline(base), true);
+  assert.equal(verbs.showTargetOutline({ ...base, installedCount: 0, heldId: 1 }), false, "none before part 1 is in");
+  assert.equal(verbs.showTargetOutline({ ...base, settling: true }), false, "none while the last part settles");
+  assert.equal(verbs.showTargetOutline({ ...base, heldId: null }), false, "none at rest");
+  assert.equal(verbs.showTargetOutline({ ...base, heldPhase: "engaged" }), false, "gone once on the axis");
+  assert.equal(verbs.showTargetOutline({ ...base, canInstall: false }), false, "not for a part out of order");
+});
+
+test("the dome cap compresses its springs: it rides back out unless the hand keeps pushing", () => {
+  const fit = fitFor(16);
+  assert.ok(fit.spring);
+  const st = verbs.createEngageState(fit, false);
+  run(fit, st, 120, { alongTarget: -0.03 });
+  const partWay = verbs.createEngageState(fit, false);
+  partWay.along = fit.interference;
+  run(fit, partWay, 60, { alongTarget: -0.03 });
+  const pushedTo = partWay.along;
+  assert.ok(pushedTo < fit.interference, "pushing moves it in");
+  run(fit, partWay, 60, { alongTarget: pushedTo }); // the hand stops pushing and just holds where it is
+  assert.ok(partWay.along > pushedTo + 0.002, "the springs push it back out");
+  const seen = run(fit, st, 240, { alongTarget: -0.03 });
+  assert.ok(seen.includes("seat"), "a steady push seats it");
+});
+
+test("parts 6 to 20 that go in one way round lie reversed, and the rubber parts and circlip press in", () => {
+  for (const i of [7, 10]) {
+    assert.ok(verbs.TRAY_FLIPPED.includes(i), `part ${i} lies reversed`);
+    assert.ok(!verbs.THERMOLOCK_VERBS[i].symmetric, `part ${i} goes in one way only`);
+  }
+  for (const i of [6, 8, 11, 15]) assert.equal(verbs.THERMOLOCK_VERBS[i].verb, "press", `part ${i}`);
+  assert.equal(verbs.THERMOLOCK_VERBS[8].snap, true);
+});

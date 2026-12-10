@@ -134,9 +134,6 @@ def build_materials():
                                   emission=(1.0, 0.58, 0.22), emission_strength=6.0)
     m["wall_glow"] = glow_material("pl_wall_glow", gw.np_image("pl_wall_glow_color", fiberglass_image(512)),
                                    (1.0, 0.78, 0.5), 0.32)
-    leaf_h = gw.fbm((512, 512), 64, 77, 4, periodic=True)
-    m["foliage"] = gw.pbr_material("pl_foliage", base=(1.0, 1.0, 1.0), roughness=0.9, vertex_color=True,
-                                   normal=gw.np_image("pl_foliage_normal", gw.height_to_normal(leaf_h * 0.004, 1.0), "Non-Color"))
     m["warm_lens"] = gw.pbr_material("pl_lens_warm", base=(0.95, 0.9, 0.8), roughness=0.2,
                                      emission=(1.0, 0.8, 0.55), emission_strength=4.0)
     return m
@@ -275,13 +272,13 @@ def build_patches_and_cracks(m, root):
                 if not (LOT_X0 < x < LOT_X1 and SIDEWALK_Z + 0.3 < z < LOT_Z1):
                     break
                 pts.append((x, z))
-            w = rng.uniform(0.035, 0.07)
+            w = rng.uniform(0.018, 0.034)
             for (ax, az), (bx, bz) in zip(pts[:-1], pts[1:]):
-                y = float(ground_height(np.array([ax]), np.array([az]))[0]) + 0.004
+                y = float(ground_height(np.array([ax]), np.array([az]))[0]) + 0.0025
                 pc.bm_strip_on_ground(bm, (ax, az), (bx, bz), w, y)
 
     t = pc.bm_obj("plant_lot_crack_seal", cracks, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(t, C["tar"])
+    pc.tint(t, pc.hexc("#1d1c1a"), grime=lambda q: 0.8 + 0.2 * np.sin(q[:, 0] * 2.3 + q[:, 2] * 1.9))
 
 
 def build_stall_lines(m, root):
@@ -1072,118 +1069,540 @@ def build_fence_and_beyond(m, root):
 
 
 # October in Michigan: maples turning red and orange, ash and poplar yellow, oaks still green-brown.
-LEAF_COLORS = ["#56603a", "#646238", "#7a6634", "#8a5a34", "#7a4430", "#8e7a3c", "#4c5636", "#6a4c34", "#5a5a40"]
-CONIFER = "#2e3a2c"
+
+
+# ---------------------------------------------------------------------------
+# Grime: one decal atlas (sRGB with alpha) on thin quads over the walls, sidewalk and lot
+# ---------------------------------------------------------------------------
+GRIME_N = 1024
+# Tiles as (x, y, w, h) in atlas pixels, y down from the top.
+GRIME_TILES = {
+    "rust": [(k * 128, 0, 128, 512) for k in range(4)],
+    "water": [(512 + k * 128, 0, 128, 512) for k in range(2)],
+    "efflor": [(768 + k * 128, 0, 128, 512) for k in range(2)],
+    "fasteners": [(0, 512, 1024, 128)],
+    "tire": [(0, 640, 256, 256), (256, 640, 256, 256)],
+    "gum": [(512, 640, 256, 256)],
+    "stain": [(768, 640, 256, 256)],
+    "dent": [(0, 896, 256, 128)],
+    "weeds": [(256 + k * 256, 896, 256, 128) for k in range(2)],
+    "ao": [(768, 896, 256, 128)],
+}
+
+
+def _srgb(h):
+    h = h.lstrip("#")
+    return np.array([int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)], dtype=np.float32)
+
+
+def _streaky(rng, h, w, stretch=8):
+    """Noise stretched downward, for run-off."""
+    f = gw.fbm((max(4, h // stretch), w), max(4, w // 6), int(rng.integers(0, 10000)), 3)
+    return np.repeat(f, stretch, axis=0)[:h]
+
+
+def grime_atlas_image():
+    rng = np.random.default_rng(2024)
+    N = GRIME_N
+    img = np.zeros((N, N, 3), dtype=np.float32)
+    al = np.zeros((N, N), dtype=np.float32)
+
+    def put(tile, rgb, a):
+        x, y, w, h = tile
+        img[y:y + h, x:x + w] = rgb
+        al[y:y + h, x:x + w] = np.clip(a, 0, 1)
+
+    for t in GRIME_TILES["rust"]:
+        w, h = t[2], t[3]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        f = yy / h
+        ph = rng.uniform(0, 6.28)
+        cx = w / 2 + 5 * np.sin(yy * 0.02 + ph)
+        width = 2.5 + rng.uniform(14, 26) * f ** 0.7
+        noise = _streaky(rng, h, w)
+        a = np.exp(-((xx - cx) / width) ** 2) * (1 - f) ** rng.uniform(0.8, 1.6) * (0.55 + 0.45 * noise)
+        for j in range(int(rng.integers(1, 4))):
+            dx = rng.normal(0, 8)
+            L = rng.uniform(0.4, 0.95)
+            a = np.maximum(a, np.exp(-((xx - cx - dx) / 1.6) ** 2) * np.clip(1 - f / L, 0, 1) * 0.7)
+        mix = gw.fbm((h, w), 20, int(rng.integers(0, 9999)), 2)[..., None]
+        rgb = _srgb("#5e3319") * (1 - mix) + _srgb("#93582a") * mix
+        put(t, rgb, a)
+    for t in GRIME_TILES["water"]:
+        w, h = t[2], t[3]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        f = yy / h
+        edge = np.clip(np.minimum(xx, w - 1 - xx) / (w * 0.3), 0, 1)
+        a = edge * (1 - f) ** 0.9 * (0.3 + 0.7 * _streaky(rng, h, w, 16)) * 0.62
+        put(t, np.broadcast_to(_srgb("#26281f"), (h, w, 3)), a)
+    for t in GRIME_TILES["efflor"]:
+        w, h = t[2], t[3]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        f = yy / h
+        edge = np.clip(np.minimum(xx, w - 1 - xx) / (w * 0.25), 0, 1)
+        n = gw.fbm((h, w), 18, int(rng.integers(0, 9999)), 4)
+        tide = np.clip((f - 0.35 - 0.25 * n) * 6, 0, 1)
+        a = edge * tide * np.clip(n * 1.6 - 0.25, 0, 1) * 0.45
+        put(t, np.broadcast_to(_srgb("#e4dfd2"), (h, w, 3)), a)
+    # Fastener row: ten hex-head screws with washers, a rust bleed under some.
+    t = GRIME_TILES["fasteners"][0]
+    rgb = np.zeros((t[3], t[2], 3), dtype=np.float32)
+    a = np.zeros((t[3], t[2]), dtype=np.float32)
+    for k in range(10):
+        cx = 51.2 + k * 102.4
+        if rng.random() < 0.55:
+            yy, xx = np.mgrid[0:t[3], 0:t[2]].astype(np.float32)
+            bleed = np.exp(-((xx - cx) / rng.uniform(3, 7)) ** 2) * np.clip(1 - (yy - 24) / rng.uniform(40, 100), 0, 1) * (yy > 24) * 0.7
+            rgb = rgb * (1 - bleed[..., None]) + _srgb("#6e3d1f") * bleed[..., None]
+            a = np.maximum(a, bleed)
+        _stamp_disc(rgb, a, cx, 24, 7.5, _srgb("#7d7a72"))
+        _stamp_disc(rgb, a, cx, 24, 4.5, _srgb("#4b4842") * rng.uniform(0.8, 1.2))
+    put(t, rgb, a)
+    for t in GRIME_TILES["tire"]:
+        w, h = t[2], t[3]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        r0 = rng.uniform(260, 420)
+        d = np.hypot(xx - (w / 2 - r0 * 0.9), yy - h * 1.05)
+        a = np.zeros((h, w), dtype=np.float32)
+        for off in (0.0, 46.0):
+            a = np.maximum(a, np.exp(-((d - r0 - off) / 7.0) ** 2))
+        n = gw.fbm((h, w), 12, int(rng.integers(0, 9999)), 3)
+        a *= np.clip(n * 1.8 - 0.3, 0, 1) * np.clip(np.minimum(xx, w - 1 - xx) / 30, 0, 1) * np.clip(np.minimum(yy, h - 1 - yy) / 30, 0, 1) * 0.35
+        put(t, np.broadcast_to(_srgb("#111110"), (h, w, 3)), a)
+    # Gum and cigarette butts.
+    t = GRIME_TILES["gum"][0]
+    rgb = np.zeros((t[3], t[2], 3), dtype=np.float32)
+    a = np.zeros((t[3], t[2]), dtype=np.float32)
+    for j in range(30):
+        _stamp_disc(rgb, a, rng.uniform(10, 246), rng.uniform(10, 246), rng.uniform(2.5, 6.5), _srgb("#34322f") * rng.uniform(0.8, 1.4), alpha=0.9)
+    for j in range(9):
+        x, y, ang = rng.uniform(20, 236), rng.uniform(20, 236), rng.uniform(0, 6.28)
+        dx, dy = math.cos(ang), math.sin(ang)
+        _stamp_segment(rgb, a, x, y, x + dx * 9, y + dy * 9, 4.5, 4.5, _srgb("#b88d55"))
+        _stamp_segment(rgb, a, x + dx * 9, y + dy * 9, x + dx * 9 + dx * rng.uniform(4, 14), y + dy * 9 + dy * rng.uniform(4, 14), 4.2, 4.2, _srgb("#d8d3c8"))
+    put(t, rgb, a)
+    t = GRIME_TILES["stain"][0]
+    w, h = t[2], t[3]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    n = gw.fbm((h, w), 30, int(rng.integers(0, 9999)), 4)
+    r = np.hypot(xx - w / 2, yy - h / 2) / (w * 0.36)
+    a = np.clip((1 - r - 0.35 * (n - 0.5)) * 3, 0, 1) * (0.2 + 0.25 * n)
+    ring = np.exp(-((1 - r - 0.35 * (n - 0.5) - 0.04) / 0.03) ** 2) * 0.25
+    put(t, np.broadcast_to(_srgb("#3e372d"), (h, w, 3)), np.maximum(a, ring))
+    # A dent: shadow on the lower half of an ellipse, a highlight on its upper rim.
+    t = GRIME_TILES["dent"][0]
+    w, h = t[2], t[3]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    e = np.hypot((xx - w / 2) / (w * 0.42), (yy - h / 2) / (h * 0.36))
+    inside = np.clip(1 - e, 0, 1)
+    dark = inside ** 0.6 * np.clip((yy - h * 0.4) / (h * 0.4), 0, 1) * 0.45
+    light = np.exp(-((e - 0.9) / 0.1) ** 2) * np.clip((h * 0.45 - yy) / (h * 0.3), 0, 1) * 0.3
+    rgb = np.where(dark[..., None] >= light[..., None], 0.0, 1.0) * np.ones((h, w, 3), dtype=np.float32)
+    put(t, rgb, np.maximum(dark, light))
+    # Weed tufts, October: browning grass blades, a few still green.
+    for t in GRIME_TILES["weeds"]:
+        w, h = t[2], t[3]
+        rgb = np.zeros((h, w, 3), dtype=np.float32)
+        a = np.zeros((h, w), dtype=np.float32)
+        cols = [_srgb(c) for c in ("#6b6a33", "#8a7d45", "#9c8a55", "#56602c", "#7a6a3a")]
+        for j in range(int(rng.integers(26, 44))):
+            x0 = w / 2 + rng.normal(0, w * 0.15)
+            L = rng.uniform(0.35, 0.95) * h
+            ang = rng.normal(0, 0.45)
+            bend = rng.normal(0, 0.5)
+            x, y = x0, h - 1
+            steps = 6
+            for k in range(steps):
+                a_k = ang + bend * k / steps
+                nx, ny = x + math.sin(a_k) * L / steps, y - math.cos(a_k) * L / steps
+                _stamp_segment(rgb, a, x, y, nx, ny, 3.2 * (1 - k / steps) + 0.8, 3.2 * (1 - (k + 1) / steps) + 0.8, cols[j % len(cols)] * rng.uniform(0.75, 1.1))
+                x, y = nx, ny
+        put(t, rgb, a)
+    # Contact shadow under a car, its length along u: a soft rounded box, darker under the four tires.
+    t = GRIME_TILES["ao"][0]
+    w, h = t[2], t[3]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    u, v = (xx + 0.5) / w * 2 - 1, (yy + 0.5) / h * 2 - 1
+    d = (np.abs(u / 0.8) ** 4 + np.abs(v / 0.72) ** 4) ** 0.25
+    a = 0.62 * np.clip((1.25 - d) / 0.55, 0, 1) ** 1.5
+    for (wu, wv) in ((-0.58, -0.62), (-0.58, 0.62), (0.58, -0.62), (0.58, 0.62)):
+        a = np.maximum(a, 0.85 * np.exp(-(((u - wu) / 0.09) ** 2 + ((v - wv) / 0.2) ** 2)))
+    put(t, np.zeros((h, w, 3), dtype=np.float32), a)
+    rgba = np.concatenate([img, al[..., None]], -1)
+    return rgba[::-1].copy()
+
+
+def _tile_uv(tile):
+    x, y, w, h = tile
+    N = GRIME_N
+    return x / N, 1 - (y + h) / N, (x + w) / N, 1 - y / N
+
+
+def build_grime(m, root):
+    """Rust streaks and fastener rows on the siding, mildew under the eave, dents low on the panels, efflorescence on
+    the block, tire marks in the aisles, stains, gum and butts on the walk, weeds in the joints, a faded stencil."""
+    rng = np.random.default_rng(1017)
+    img = gw.np_image("pl_grime_color", grime_atlas_image())
+    decal = gw.pbr_material("pl_grime_decal", color=img, roughness=0.85, alpha=True)
+    weeds_mat = gw.pbr_material("pl_weeds_cutout", color=img, roughness=0.9, alpha=True, double_sided=True)
+    V, T, UV = [], [], []
+
+    def quad(corners, tile, flip_u=False):
+        u0, v0, u1, v1 = _tile_uv(tile)
+        if flip_u:
+            u0, u1 = u1, u0
+        b = len(V)
+        V.extend(corners)
+        UV.extend([(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
+        T.extend([(b, b + 1, b + 2), (b, b + 2, b + 3)])
+
+    def wall(x0, x1, y0, y1, z, tile, flip_u=False):
+        quad([(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)], tile, flip_u)
+
+    def ground(cx, cz, sx, sz, ang, y, tile):
+        c, s_ = math.cos(ang), math.sin(ang)
+        pts = []
+        for (u, v) in ((-1, 1), (1, 1), (1, -1), (-1, -1)):
+            px, pz = u * sx / 2, v * sz / 2
+            pts.append((cx + px * c - pz * s_, y, cz + px * s_ + pz * c))
+        quad(pts, tile)
+
+    pitch = 0.3048
+    n_ribs = int((FX1 - FX0) / pitch)
+    def on_door(x0, x1, y0):
+        return (OHD_X0 - 0.2 < x1 and x0 < OHD_X1 + 0.2 and y0 < OHD_H + 0.3)
+    # Fastener rows on the girts, a short way above each girt line, screws on the flats.
+    for gy in (3.4, 6.2, 8.6, 11.15):
+        k = 0
+        while k < n_ribs - 10:
+            x0 = FX0 + k * pitch - pitch / 2
+            if not on_door(x0, x0 + 10 * pitch, gy - 0.3):
+                wall(x0, x0 + 10 * pitch, gy - 0.3, gy + 0.08, 0.0035, GRIME_TILES["fasteners"][0])
+            k += 10
+    # Rust streaks from fasteners, longest under the girts nearest the eave.
+    for j in range(150):
+        gy = float(rng.choice([3.4, 6.2, 8.6, 11.15]))
+        x = FX0 + int(rng.integers(1, n_ribs - 1)) * pitch
+        L = rng.uniform(0.6, 2.6) * (1.3 if gy > 8 else 1.0)
+        wdt = rng.uniform(0.1, 0.18)
+        y1 = gy + 0.04
+        y0 = max(y1 - L, BLOCK_H + 0.05)
+        if on_door(x - wdt, x + wdt, y0) or (8.65 < y1 < 9.8):
+            continue
+        wall(x - wdt / 2, x + wdt / 2, y0, y1, 0.004, GRIME_TILES["rust"][j % 4])
+    # Mildew and soot washing down from the eave and the wall packs.
+    x = FX0 + rng.uniform(0, 2)
+    while x < FX1 - 1:
+        wdt = rng.uniform(0.6, 1.4)
+        L = rng.uniform(1.2, 3.6)
+        wall(x, x + wdt, EAVE - L, EAVE - 0.02, 0.0045, GRIME_TILES["water"][int(rng.integers(0, 2))], rng.random() < 0.5)
+        x += rng.uniform(1.5, 6.0)
+    # Dents low on the panels, mostly beside the overhead door where forks and mirrors hit.
+    for j in range(9):
+        x = rng.uniform(OHD_X0 - 6, OHD_X1 + 6) if j < 5 else rng.uniform(FX0 + 2, FX1 - 2)
+        if OHD_X0 - 0.3 < x < OHD_X1 + 0.3:
+            x = OHD_X1 + rng.uniform(0.5, 3)
+        wdt = rng.uniform(0.35, 0.7)
+        y = rng.uniform(BLOCK_H + 0.15, 3.3)
+        wall(x - wdt / 2, x + wdt / 2, y - wdt * 0.25, y + wdt * 0.25, 0.04, GRIME_TILES["dent"][0])
+    # Efflorescence and water stains on the block: under the downspouts, and a few elsewhere.
+    spots = [(dx + rng.normal(0, 0.3), rng.uniform(1.0, 1.8)) for dx in DOWNSPOUTS] + [(rng.uniform(FX0 + 1, FX1 - 1), rng.uniform(0.6, 1.3)) for _ in range(10)]
+    for (x, wdt) in spots:
+        if -1.2 < x < 1.2 or OHD_X0 - 0.5 < x < OHD_X1 + 0.5:
+            continue
+        H = rng.uniform(0.7, 1.9)
+        wall(x - wdt / 2, x + wdt / 2, 0.0, H, 0.004, GRIME_TILES["efflor"][int(rng.integers(0, 2))], rng.random() < 0.5)
+        if rng.random() < 0.6:
+            wall(x - wdt * 0.35, x + wdt * 0.35, BLOCK_H - rng.uniform(0.8, 1.6), BLOCK_H, 0.0045, GRIME_TILES["water"][int(rng.integers(0, 2))])
+    # Tire marks in the aisles and the drive lane.
+    for (za, zb) in ((ROW_A[1], ROW_B[0]), (ROW_C[1], ROW_D[0])):
+        for j in range(9):
+            cx, cz = rng.uniform(LOT_X0 + 4, LOT_X1 - 4), rng.uniform(za + 1, zb - 1)
+            y = float(ground_height(np.array([cx]), np.array([cz]))[0]) + 0.009
+            sz = rng.uniform(2.5, 4.0)
+            ground(cx, cz, sz, sz, rng.uniform(0, 6.28), y, GRIME_TILES["tire"][j % 2])
+    for j in range(5):
+        cx, cz = rng.uniform(DRIVE_X[0] + 1, DRIVE_X[1] - 1), rng.uniform(ROW_D[1], FENCE_Z - 1)
+        ground(cx, cz, 3.0, 3.0, rng.uniform(0, 6.28), 0.009, GRIME_TILES["tire"][j % 2])
+    # The walk: stains along its length, gum and butts thickest at the door and the smokers' pad.
+    for j in range(16):
+        cx, cz = rng.uniform(FX0 + 1, LOT_X1 - 1), rng.uniform(0.4, SIDEWALK_Z - 0.4)
+        sz = rng.uniform(0.7, 1.6)
+        ground(cx, cz, sz, sz * rng.uniform(0.7, 1.0), rng.uniform(0, 6.28), WALK_Y + 0.004, GRIME_TILES["stain"][0])
+    for (cx, cz, sz) in ((-0.9, 1.3, 1.0), (0.8, 0.9, 0.9), (1.9, 1.7, 0.8), (-2.2, 1.0, 0.8), (sum(SMOKE_PAD) / 2, SIDEWALK_Z + 1.0, 1.2),
+                         (SMOKE_PAD[0] + 0.8, 1.6, 0.9), (SMOKE_PAD[1] - 0.7, SIDEWALK_Z + 1.4, 0.9), (-6.0, 1.2, 0.8)):
+        ground(cx, cz, sz, sz, rng.uniform(0, 6.28), WALK_Y + 0.005, GRIME_TILES["gum"][0])
+    obj_v = np.array(V, dtype=np.float32)
+    me = gw.mesh_from_arrays("plant_lot_grime", np.stack([obj_v[:, 0], -obj_v[:, 2], obj_v[:, 1]], 1), np.array(T, dtype=np.int32),
+                             uvs=np.array(UV, dtype=np.float32), smooth=False)
+    me.materials.append(decal)
+    gw.link(bpy.data.objects.new("plant_lot_grime", me), root)
+
+    # Weeds: in the joint between the wall and the walk, along the curb, and around the fence posts and wheel stops.
+    V, T, UV = [], [], []
+    tufts = []
+    x = FX0 + 0.3
+    while x < LOT_X1 - 0.3:
+        if not (-1.0 < x < 1.0):
+            tufts.append((x, WALK_Y, 0.04))
+        x += rng.uniform(0.8, 4.5)
+    x = LOT_X0 + 0.5
+    while x < LOT_X1 - 0.5:
+        if not (-1.7 < x < 1.7):
+            tufts.append((x, 0.0, SIDEWALK_Z + 0.06))
+        x += rng.uniform(1.2, 6.0)
+    for j in range(30):
+        tufts.append((rng.uniform(FENCE_X + 2, LOT_X1), 0.0, FENCE_Z - rng.uniform(0.1, 0.5)))
+    for (x, y, z) in tufts:
+        wdt = rng.uniform(0.22, 0.5)
+        hgt = wdt * rng.uniform(0.4, 0.75)
+        tile = GRIME_TILES["weeds"][int(rng.integers(0, 2))]
+        a0 = rng.uniform(0, math.pi)
+        for a in (a0, a0 + math.pi / 2):
+            dx, dz = math.cos(a) * wdt / 2, math.sin(a) * wdt / 2
+            quad([(x - dx, y - 0.01, z - dz), (x + dx, y - 0.01, z + dz), (x + dx, y + hgt, z + dz), (x - dx, y + hgt, z - dz)], tile)
+    obj_v = np.array(V, dtype=np.float32)
+    me = gw.mesh_from_arrays("plant_lot_weeds", np.stack([obj_v[:, 0], -obj_v[:, 2], obj_v[:, 1]], 1), np.array(T, dtype=np.int32),
+                             uvs=np.array(UV, dtype=np.float32), smooth=False)
+    me.materials.append(weeds_mat)
+    gw.link(bpy.data.objects.new("plant_lot_weeds", me), root)
+
+    # A faded stencil on the block beside the overhead door.
+    txt = pc.text_object("plant_lot_wall_stencil", "KEEP CLEAR", 0.34, m["line"], (OHD_X1 + 1.6, 1.25, 0.004), (1, 0, 0), (0, 1, 0),
+                         align="CENTER", parent=root)
+    pc.tint(txt, C["yellow"], grime=lambda q: 0.55)
+    return decal
+
+
+def build_car_shadows(decal, player, cars, root):
+    """A soft contact shadow under every car, one mesh per car set (the runtime shows the one for the time of day);
+    the player's car is in both."""
+    u0, v0, u1, v1 = _tile_uv(GRIME_TILES["ao"][0])
+    for set_name in ("night", "morning"):
+        V, T, UV = [], [], []
+        spots = [(player[0], player[1], 0.0, 4.75, 1.8)]
+        for c in cars:
+            if set_name in c["sets"]:
+                L, W = (4.75, 1.8) if c["class"] == "alder" else CAR_CLASSES[c["class"]][:2]
+                spots.append((c["pos"][0], c["pos"][2], c["yawDeg"], L, W))
+        for (x, z, yaw, L, W) in spots:
+            a = math.radians(yaw)
+            ca, sa = math.cos(a), math.sin(a)
+            hl, hw = L / 2 + 0.3, W / 2 + 0.3
+            y = float(ground_height(np.array([x]), np.array([z]))[0]) + 0.01
+            b = len(V)
+            # Local (across, along): u runs along the car's length.
+            for (px, pz, uu, vv) in ((-hw, -hl, u0, v0), (-hw, hl, u1, v0), (hw, hl, u1, v1), (hw, -hl, u0, v1)):
+                V.append((x + px * ca + pz * sa, y, z - px * sa + pz * ca))
+                UV.append((uu, vv))
+            T += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
+        Va = np.array(V, dtype=np.float32)
+        name = f"plant_lot_car_shadows_{set_name}"
+        me = gw.mesh_from_arrays(name, np.stack([Va[:, 0], -Va[:, 2], Va[:, 1]], 1), np.array(T, dtype=np.int32),
+                                 uvs=np.array(UV, dtype=np.float32), smooth=False)
+        me.materials.append(decal)
+        gw.link(bpy.data.objects.new(name, me), root)
+
+
+TREE_TILE = 512
+TREE_KINDS = ["maple", "oak", "yellow", "mixed", "thinning", "bare", "spruce", "brush"]
+BARK = np.array(pc.hexc("#3b332b"), dtype=np.float32)
+LEAF_PALETTES = {
+    "maple": ["#9c2f1f", "#b4441f", "#c0661e", "#7d2a1c", "#a85a24"],
+    "oak": ["#7a5a2e", "#6b4f2a", "#8a6a34", "#5e5a30", "#73532b"],
+    "yellow": ["#c9a227", "#b58f24", "#d2b03a", "#9c8a2e", "#a9952f"],
+    "mixed": ["#6f7a33", "#8a7b2e", "#b0662a", "#5d6a30", "#9c8530"],
+    "thinning": ["#a87a2c", "#8e5e26", "#b9942f", "#7d6a2c"],
+    "brush": ["#6b5a2e", "#5c5a30", "#7a4e2a", "#4f5530", "#8a6a2c", "#3f4a2c"],
+}
+
+
+def _stamp_disc(img, a, cx, cy, r, col, alpha=1.0):
+    h, w = a.shape
+    x0, x1 = int(max(0, cx - r - 1)), int(min(w, cx + r + 2))
+    y0, y1 = int(max(0, cy - r - 1)), int(min(h, cy + r + 2))
+    if x0 >= x1 or y0 >= y1:
+        return
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    cov = np.clip(r + 0.5 - np.hypot(xx - cx, yy - cy), 0, 1) * alpha
+    img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - cov[:, :, None]) + col * cov[:, :, None]
+    a[y0:y1, x0:x1] = np.maximum(a[y0:y1, x0:x1], cov)
+
+
+def _stamp_segment(img, a, x0, y0, x1, y1, w0, w1, col):
+    h, w = a.shape
+    r = max(w0, w1) / 2 + 1
+    bx0, bx1 = int(max(0, min(x0, x1) - r)), int(min(w, max(x0, x1) + r + 1))
+    by0, by1 = int(max(0, min(y0, y1) - r)), int(min(h, max(y0, y1) + r + 1))
+    if bx0 >= bx1 or by0 >= by1:
+        return
+    yy, xx = np.mgrid[by0:by1, bx0:bx1].astype(np.float32)
+    dx, dy = x1 - x0, y1 - y0
+    L2 = max(dx * dx + dy * dy, 1e-6)
+    t = np.clip(((xx - x0) * dx + (yy - y0) * dy) / L2, 0, 1)
+    d = np.hypot(xx - (x0 + t * dx), yy - (y0 + t * dy))
+    half = (w0 + (w1 - w0) * t) / 2
+    cov = np.clip(half + 0.5 - d, 0, 1)
+    shade = 0.8 + 0.4 * np.clip((xx - (x0 + t * dx)) / np.maximum(half, 0.5), -1, 1)[..., None] * 0.5
+    img[by0:by1, bx0:bx1] = img[by0:by1, bx0:bx1] * (1 - cov[:, :, None]) + (col * shade) * cov[:, :, None]
+    a[by0:by1, bx0:bx1] = np.maximum(a[by0:by1, bx0:bx1], cov)
+
+
+def tree_tile(kind, rng, n=TREE_TILE):
+    """One tree on a transparent tile, trunk at the bottom center: recursive branches, then leaf clusters (none on
+    the bare tree, few on the thinning one); spruces are whorls of dark needles."""
+    img = np.zeros((n, n, 3), dtype=np.float32)
+    a = np.zeros((n, n), dtype=np.float32)
+    tips = []
+    if kind == "spruce":
+        _stamp_segment(img, a, n / 2, n - 1, n / 2, n * 0.04, 10, 2, BARK)
+        for k in range(46):
+            f = k / 45.0
+            y = n * (0.92 - 0.86 * f)
+            half = n * 0.30 * (1 - f) ** 0.9 + 4
+            for s in (-1, 1):
+                for j in range(14):
+                    u = rng.uniform(0.1, 1.0)
+                    x = n / 2 + s * half * u
+                    yy = y + half * 0.25 * u + rng.normal(0, 3)
+                    col = np.array(pc.hexc("#26331f"), dtype=np.float32) * rng.uniform(0.7, 1.25) * (0.75 + 0.35 * (1 - u))
+                    _stamp_disc(img, a, x, yy, rng.uniform(2.0, 4.5), col)
+        return img, a
+    if kind == "brush":
+        # Dense brush to the ground: stems, then leaves filling below an irregular top edge.
+        pal = [np.array(pc.hexc(c), dtype=np.float32) for c in LEAF_PALETTES["brush"]]
+        for j in range(26):
+            x = rng.uniform(0.08, 0.92) * n
+            _stamp_segment(img, a, x, n - 1, x + rng.normal(0, 14), n * rng.uniform(0.75, 0.9), 3, 1.5, BARK)
+        ph = rng.uniform(0, 6.28, 3)
+        for j in range(5200):
+            u = rng.uniform(0.02, 0.98)
+            top = n * (0.4 + 0.1 * math.sin(u * 7 + ph[0]) + 0.06 * math.sin(u * 17 + ph[1]) + 0.25 * (abs(u - 0.5) * 2) ** 2)
+            y = rng.uniform(top, n - 1)
+            col = pal[int(rng.integers(0, len(pal)))] * rng.uniform(0.6, 1.1) * (0.6 + 0.4 * (1 - (y - top) / max(n - top, 1)))
+            _stamp_disc(img, a, u * n, y, rng.uniform(2.0, 5.0), col)
+        return img, a
+    # Lay the branches out first, then scale the tree to fit its tile and draw it.
+    segs = []
+    def grow(x, y, ang, length, width, depth):
+        x1, y1 = x + math.sin(ang) * length, y - math.cos(ang) * length
+        segs.append((x, y, x1, y1, width, width * 0.68))
+        if depth == 0 or length < 5:
+            tips.append((x1, y1))
+            return
+        kids = 2 if rng.random() < 0.55 else 3
+        for i in range(kids):
+            da = rng.uniform(0.22, 0.5) * (1 if i % 2 == 0 else -1) + rng.normal(0, 0.1)
+            grow(x1, y1, ang * 0.75 + da, length * rng.uniform(0.68, 0.82), width * 0.68, depth - 1)
+        # Leaves along the inner branches as well as at the tips, so the crown is full, not a shell.
+        if depth <= 4:
+            tips.append((x1, y1))
+            tips.append(((x + x1) / 2, (y + y1) / 2))
+    trunk_h = n * 0.08
+    segs.append((n / 2, n - 1, n / 2 + rng.normal(0, 3), n - 1 - trunk_h, 16, 11))
+    grow(segs[0][2], segs[0][3], rng.normal(0, 0.06), n * 0.2, 11, 6)
+    leafy = kind != "bare"
+    margin = n * (0.07 if leafy else 0.01)
+    xs = [p for sg in segs for p in (sg[0], sg[2])]
+    ys = [p for sg in segs for p in (sg[1], sg[3])]
+    half = max(n / 2 - min(xs), max(xs) - n / 2) + margin
+    height = (n - 1) - min(ys) + margin
+    k = min(1.0, (n * 0.48) / half, (n * 0.97) / height)
+    sx = lambda x: n / 2 + (x - n / 2) * k
+    sy = lambda y: (n - 1) - ((n - 1) - y) * k
+    for (x0, y0, x1, y1, w0, w1) in segs:
+        _stamp_segment(img, a, sx(x0), sy(y0), sx(x1), sy(y1), max(1.2, w0 * k), max(1.0, w1 * k), BARK * rng.uniform(0.85, 1.15))
+    if not leafy:
+        return img, a
+    pal = [np.array(pc.hexc(c), dtype=np.float32) for c in LEAF_PALETTES[kind]]
+    cx = n / 2
+    per_tip = 7 if kind != "thinning" else 2
+    for (tx, ty) in tips:
+        tx, ty = sx(tx), sy(ty)
+        for j in range(per_tip):
+            x = tx + rng.normal(0, n * 0.035)
+            y = ty + rng.normal(0, n * 0.03)
+            col = pal[int(rng.integers(0, len(pal)))] * rng.uniform(0.75, 1.15)
+            # Darker toward the bottom and the inside of the crown, lighter on the upper right.
+            col = col * (0.7 + 0.3 * np.clip(1.2 - y / n, 0, 1)) * (0.85 + 0.25 * np.clip((x - cx) / (n * 0.4), -1, 1) * 0.5 + 0.1)
+            _stamp_disc(img, a, x, y, rng.uniform(2.5, 6.0) * max(k, 0.7), col)
+    return img, a
+
+
+def tree_atlas_image():
+    """Eight 512 px tree tiles side by side in two rows (4 x 2), RGBA."""
+    rng = np.random.default_rng(1017)
+    n = TREE_TILE
+    atlas = np.zeros((2 * n, 4 * n, 4), dtype=np.float32)
+    for k, kind in enumerate(TREE_KINDS):
+        img, a = tree_tile(kind, rng)
+        r, c = k // 4, k % 4
+        atlas[r * n:(r + 1) * n, c * n:(c + 1) * n, :3] = img
+        atlas[r * n:(r + 1) * n, c * n:(c + 1) * n, 3] = a
+    # Colors were built linear (pc.hexc): encode to sRGB for the sRGB image. np_image rows run bottom-up, so flip
+    # the rows to put tile row 0 at the top.
+    rgb = atlas[:, :, :3]
+    atlas[:, :, :3] = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.power(np.clip(rgb, 0, None), 1 / 2.4) - 0.055)
+    return atlas[::-1].copy()
 
 
 def build_tree_lines(m, root):
-    """Deciduous tree lines as 3D crowns (noisy ellipsoids) on trunks: across the road and behind the plant."""
+    """Tree lines across the road and behind the plant: each tree is two crossed alpha cards cut from a generated
+    atlas of October trees (maples, oaks, yellows, mixed, thinning, bare), spruces and saplings."""
     rng = np.random.default_rng(31)
-    crowns_v, crowns_t, crowns_c = [], [], []
-    trunks = []
-    base = icosphere(2)
-    cone = cone_mesh(10)
+    mat = gw.pbr_material("pl_trees_cutout", color=gw.np_image("pl_trees_color", tree_atlas_image()), roughness=0.9, alpha=True,
+                          vertex_color=True, double_sided=True)
+    weights = np.array([3, 3, 3, 3, 2, 1.2, 1.4, 1.0])
+    weights = weights / weights.sum()
+    verts, tris, uvs, cols = [], [], [], []
     for (z0, depth, x0, x1) in ((86.0, 22.0, -175.0, 195.0), (-126.0, 24.0, -175.0, 195.0)):
         sgn = 1 if z0 > 0 else -1
         for row in range(3):
             x = x0 + rng.uniform(0, 3)
             while x < x1:
-                if row == 0 and rng.random() < 0.04:
-                    x += rng.uniform(5, 10)
-                    continue
+                k = int(rng.choice(len(TREE_KINDS), p=weights))
+                kind = TREE_KINDS[k]
+                if kind == "brush":
+                    kind, k = "mixed", TREE_KINDS.index("mixed")
+                h = rng.uniform(9.0, 17.0) * (1.0 + 0.12 * row)
+                w = h * (0.55 if kind == "spruce" else rng.uniform(0.85, 1.05))
                 z = z0 + sgn * (row * depth / 3.0 + rng.uniform(0, depth / 3.0))
-                conifer = rng.random() < 0.14
-                if conifer:
-                    r = rng.uniform(1.8, 2.8)
-                    h = rng.uniform(9.0, 15.0)
-                    v = cone[0] * np.array([r, h, r]) + np.array([x, 0.8, z])
-                    tris = cone[1]
-                    col = np.array(pc.hexc(CONIFER)) * rng.uniform(0.8, 1.1)
-                    shade = np.clip(0.5 + 0.5 * cone[0][:, 1], 0, 1)
-                else:
-                    r = rng.uniform(3.2, 5.6)
-                    h_trunk = rng.uniform(1.2, 3.0)
-                    cy = h_trunk + r * 0.85
-                    c = LEAF_COLORS[int(rng.integers(0, len(LEAF_COLORS)))]
-                    col = np.array(pc.hexc(c)) * rng.uniform(0.8, 1.05)
-                    v = base.copy()
-                    ph = rng.uniform(0, 6.28, 4)
-                    bump = (1.0 + 0.14 * np.sin(v[:, 0] * 3.1 + ph[0]) * np.sin(v[:, 2] * 2.7 + ph[1])
-                            + 0.09 * np.sin(v[:, 1] * 4.3 + ph[2]) + 0.06 * np.sin(v[:, 0] * 7.0 + v[:, 2] * 6.0 + ph[3]))
-                    v = v * bump[:, None]
-                    v[:, 1] = np.where(v[:, 1] < -0.35, -0.35 + (v[:, 1] + 0.35) * 0.35, v[:, 1])
-                    v = v * np.array([r * rng.uniform(1.0, 1.3), r * rng.uniform(0.8, 1.1), r]) + np.array([x, cy, z])
-                    tris = ICO_TRIS[2]
-                    shade = np.clip(0.45 + 0.55 * (base[:, 1] * 0.5 + 0.5), 0, 1)
-                    trunks.append((x, z, h_trunk + r * 0.3, r * 0.05 + 0.1))
-                b0 = sum(len(a) for a in crowns_v)
-                crowns_v.append(v)
-                crowns_c.append(col[None, :] * shade[:, None])
-                crowns_t.append(tris + b0)
-                x += rng.uniform(2.2, 4.2) * (1.0 + 0.4 * row)
-    V = np.concatenate(crowns_v)
-    T = np.concatenate(crowns_t)
-    Cc = np.concatenate(crowns_c)
-    verts = np.stack([V[:, 0], -V[:, 2], V[:, 1]], 1)
-    me = gw.mesh_from_arrays("plant_lot_tree_crowns", verts, T, uvs=np.stack([V[:, 0] / 3.0, V[:, 1] / 3.0], 1), colors=Cc)
-    me.materials.append(m["foliage"])
-    gw.link(bpy.data.objects.new("plant_lot_tree_crowns", me), root)
+                tint = rng.uniform(0.78, 1.05) * (1.0 - 0.06 * row)
+                u0, v0 = (k % 4) / 4.0, 1.0 - (k // 4 + 1) / 2.0
+                yaw = rng.uniform(0, math.pi)
+                for a in (yaw, yaw + math.pi / 2):
+                    dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
+                    b = len(verts)
+                    for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0), (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
+                        verts.append((px, py, pz))
+                        uvs.append((u0 + uu * 0.25, v0 + vv * 0.5))
+                        cols.append((tint, tint, tint))
+                    tris += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
+                x += rng.uniform(3.0, 5.5) * (1.0 + 0.3 * row)
+        for (zoff, hmin, hmax, step, tmin, tmax) in ((rng.uniform(0, 2), 2.6, 4.8, 3.2, 0.7, 0.95), (depth + 3.0, 7.0, 11.0, 5.0, 0.45, 0.65)):
+          x = x0
+          while x < x1:
+            k = TREE_KINDS.index("brush")
+            h = rng.uniform(hmin, hmax)
+            w = h * rng.uniform(1.4, 2.0)
+            z = z0 + sgn * (zoff + rng.uniform(0.0, 2.0))
+            tint = rng.uniform(tmin, tmax)
+            u0, v0 = (k % 4) / 4.0, 1.0 - (k // 4 + 1) / 2.0
+            a = rng.uniform(0, math.pi)
+            dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
+            b = len(verts)
+            for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0), (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
+                verts.append((px, py, pz))
+                uvs.append((u0 + uu * 0.25, v0 + vv * 0.5))
+                cols.append((tint, tint, tint))
+            tris += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
+            x += rng.uniform(0.6, 1.0) * step
+    V = np.array(verts, dtype=np.float32)
+    me = gw.mesh_from_arrays("plant_lot_trees", np.stack([V[:, 0], -V[:, 2], V[:, 1]], 1), np.array(tris, dtype=np.int32),
+                             uvs=np.array(uvs, dtype=np.float32), colors=np.array(cols, dtype=np.float32), smooth=False)
+    me.materials.append(mat)
+    gw.link(bpy.data.objects.new("plant_lot_trees", me), root)
 
-    def trunk_bm(bm):
-        for (x, z, h, rad) in trunks:
-            gw.bm_cyl(bm, (x, -0.3, z), (x, h, z), rad, segs=6, radius2=rad * 0.6, cap=False)
-
-    tr = pc.bm_obj("plant_lot_tree_trunks", trunk_bm, [m["paint"]], parent=root, smooth_angle=60)
-    pc.tint(tr, pc.hexc("#3a3128"))
-
-
-ICO_TRIS = {}
-
-
-def cone_mesh(segs):
-    """Spruce-like cone: unit radius at y = 0, apex at y = 1, with a slight drape between whorls."""
-    v = [(0.0, 1.0, 0.0)]
-    rings = [(0.0, 1.0), (0.35, 0.72), (0.6, 0.45), (0.85, 0.2), (1.0, 0.0)]
-    for rr, y in rings[1:]:
-        for k in range(segs):
-            a = 2 * math.pi * k / segs
-            v.append((rr * math.cos(a), y, rr * math.sin(a)))
-    f = []
-    for k in range(segs):
-        f.append((0, 1 + (k + 1) % segs, 1 + k))
-    for ri in range(len(rings) - 2):
-        b0, b1 = 1 + ri * segs, 1 + (ri + 1) * segs
-        for k in range(segs):
-            k1 = (k + 1) % segs
-            f += [(b0 + k, b0 + k1, b1 + k1), (b0 + k, b1 + k1, b1 + k)]
-    return np.array(v, dtype=np.float32), np.array([(a, c, b) for a, b, c in f], dtype=np.int32)
-
-
-def icosphere(level):
-    """Unit icosphere vertices (V,3) in glTF axes; its triangles are stored in ICO_TRIS[level]."""
-    t = (1.0 + 5 ** 0.5) / 2.0
-    v = [(-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t), (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1)]
-    f = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
-         (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)]
-    v = [np.array(p, dtype=np.float64) / np.linalg.norm(p) for p in v]
-    for _ in range(level):
-        cache, nf = {}, []
-
-        def mid(a, b):
-            k = (min(a, b), max(a, b))
-            if k not in cache:
-                p = (v[a] + v[b]) / 2.0
-                v.append(p / np.linalg.norm(p))
-                cache[k] = len(v) - 1
-            return cache[k]
-
-        for a, b, c in f:
-            ab, bc, ca = mid(a, b), mid(b, c), mid(c, a)
-            nf += [(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)]
-        f = nf
-    # Wind triangles outward in Blender space (the y/z swap in mesh_from_arrays mirrors them).
-    ICO_TRIS[level] = np.array([(a, c, b) for a, b, c in f], dtype=np.int32)
-    return np.array(v, dtype=np.float32)
 
 
 def build_building_mass(m, root):
@@ -1292,7 +1711,26 @@ def place_cars(root):
         c["arrive"] = k
         c["sets"] = ["night", "morning"] if k < NIGHT_CARS else ["morning"]
         pc.marker(c["name"], tuple(c["pos"]), c["yawDeg"], parent=root, extras={"class": c["class"], "paint": c["paint"], "arrive": k})
-    return player, cars
+    arrival = plan_arrival(player, cars, root)
+    return player, cars, arrival
+
+
+def plan_arrival(player, cars, root):
+    """At 5:41 the next car to arrive (the first one not parked yet) pulls in with its lights on: in from the road's
+    westbound lane, right through the fence gap, west along the C/D aisle, into its stall a few spaces from the player."""
+    near = [c for c in cars if c["arrive"] >= NIGHT_CARS and c["class"] != "alder"
+            and ROW_C[0] < c["pos"][2] < ROW_D[1] and abs(c["pos"][0] - player[0]) < 30.0]
+    c = min(near, key=lambda c: (c["arrive"], abs(c["pos"][0] - player[0])))
+    aisle_z = (ROW_C[1] + ROW_D[0]) / 2
+    gap_x = (DRIVE_X[0] + DRIVE_X[1]) / 2
+    sx, sz = c["pos"][0], c["pos"][2]
+    side = -1.0 if sz < aisle_z else 1.0          # row C is north of the aisle (-z), row D south
+    path = [(gap_x + 90.0, 51.9), (gap_x + 10.0, 51.9), (gap_x + 1.5, 50.0), (gap_x, FENCE_Z), (gap_x, aisle_z + 4.0),
+            (gap_x - 4.0, aisle_z), (sx + 5.5, aisle_z), (sx + 1.2, aisle_z + side * 1.8), (sx, aisle_z + side * 3.6), (sx, sz)]
+    for k, (px, pz) in enumerate(path):
+        pc.marker(f"plant_lot_arrive_path_{k}", (px, 0.0, pz), 0.0, parent=root)
+    return {"car": c["name"], "path": [[round(x, 3), round(z, 3)] for x, z in path], "delaySec": 8.0,
+            "note": "night only: drives in with headlights, parks, lights off; parked normally in the morning set"}
 
 
 # ---------------------------------------------------------------------------
@@ -1323,12 +1761,14 @@ REQUIRED_NODES = [
 ]
 
 
-def write_contract(player, cars, poles):
+def write_contract(player, cars, poles, arrival):
     car_boxes = []
     for c in cars:
         L, W, H = CAR_CLASSES.get(c["class"], (4.42, 1.69, 1.385))
+        # The arriving car ends in its stall, so its stall blocks at night too.
+        sets = ["night", "morning"] if c["name"] == arrival["car"] else c["sets"]
         car_boxes.append({"name": "col_" + c["name"], "center": [c["pos"][0], H / 2, c["pos"][2]], "half": [W / 2, H / 2, L / 2],
-                          "yawDeg": c["yawDeg"], "sets": c["sets"]})
+                          "yawDeg": c["yawDeg"], "sets": sets})
     data = {
         "glb": "assets/plant_lot.glb",
         "units": "meters_gltf_yup",
@@ -1338,6 +1778,7 @@ def write_contract(player, cars, poles):
                       "noseToward": "-z", "garageCarGlbPosition": [-1.8, 0.0, 0.1]},
         "parkedCars": cars,
         "nightCars": NIGHT_CARS,
+        "arrival": arrival,
         "carsGlb": "assets/plant_cars.glb",
         "carClasses": {k: {"length": v[0], "width": v[1], "height": v[2]} for k, v in CAR_CLASSES.items()},
         "doors": [{"node": "plant_lot_entrance_door", "hinge": [-0.457, 0.0, -0.06], "width": 0.914, "closedYawDeg": 0.0, "openYawDeg": -95.0,
@@ -1350,9 +1791,10 @@ def write_contract(player, cars, poles):
             "cell": 0.16,
             "skipNodes": ["plant_lot_asphalt", "plant_lot_patches", "plant_lot_crack_seal", "plant_lot_lines", "plant_lot_puddles",
                           "plant_lot_oil_stains", "plant_lot_grass", "plant_lot_road", "plant_lot_road_lines", "plant_lot_stencil",
-                          "plant_lot_tree_crowns", "plant_lot_tree_trunks", "plant_lot_far_buildings", "plant_lot_utility_poles", "plant_lot_building_mass", "plant_lot_press_bay_lights",
+                          "plant_lot_trees", "plant_lot_far_buildings", "plant_lot_utility_poles", "plant_lot_building_mass", "plant_lot_press_bay_lights",
                           "plant_lot_sidewalk_joints", "plant_lot_curb_paint", "plant_lot_catch_basins", "plant_lot_wheel_stops",
-                          "plant_lot_entrance_door"],
+                          "plant_lot_entrance_door", "plant_lot_grime", "plant_lot_weeds", "plant_lot_wall_stencil",
+                          "plant_lot_car_shadows_night", "plant_lot_car_shadows_morning"],
             "boxes": car_boxes + [{"name": "col_entrance_door_closed", "center": [0.0, 1.07, -0.035], "half": [0.46, 1.07, 0.03],
                                    "dynamic": "plant_lot_entrance_door"}],
             "footprints": ["plant_lot_block_wall", "plant_lot_poles", "plant_lot_picnic_table"],
@@ -1381,19 +1823,21 @@ def main():
     build_employee_door(m, root)
     build_canopy_and_signs(m, root)
     build_main_sign(m, root)
+    decal = build_grime(m, root)
     build_wall_lights(m, root)
     build_gas_and_fdc(m, root)
     build_smoke_area(m, root)
     poles = build_poles(m, root)
     build_fence_and_beyond(m, root)
     build_building_mass(m, root)
-    player, cars = place_cars(root)
+    player, cars, arrival = place_cars(root)
+    build_car_shadows(decal, player, cars, root)
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
     print(f"[lot] total triangles {tris}, parked cars {len(cars)}")
     if os.environ.get("EPIPHANY_NO_EXPORT") != "1":
-        write_contract(player, cars, poles)
+        write_contract(player, cars, poles, arrival)
         gw.export_glb(OUT_GLB)
 
 

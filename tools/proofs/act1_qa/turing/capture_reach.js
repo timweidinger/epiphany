@@ -2,7 +2,8 @@
 // Run with tools/proofs/act1_qa/d.mjs after a fresh garage start with tools/proofs/act1_qa/fp_hook.js loaded. MODE=raster|pt, OUTDIR, SPP.
 const MODE = process.env.MODE || "raster";
 const OUT = process.env.OUTDIR;
-const SPP = +(process.env.SPP || 96);
+// 384 samples from round 4 on: at 96 the denoiser leaves stair-stepped rims on thin metal (T18, 03b57be).
+const SPP = +(process.env.SPP || 384);
 fs.mkdirSync(OUT, { recursive: true });
 const HIDE = `body > *:not(#canvasWrap), #canvasWrap > *:not(canvas), #crosshair, #interactPrompt, #fpLookHint, #subtitleBar { display: none !important; }`;
 await page.setViewportSize({ width: 1280, height: 854 }); await sleep(1500);

@@ -46,8 +46,8 @@
   ];
 
   // Top-level nodes only: a child moves with its parent, and listing it too would move it twice.
-  // garage.glb's baked floor shadows still show the old room until epi-clarity rebakes them from LAYOUT.
-  const LAYOUT_REMOVED = ["garage_contact_ao"];
+  // garage.glb nodes a layout change leaves stale (none now: garage_contact_ao is baked from LAYOUT, fbfd7e6).
+  const LAYOUT_REMOVED = [];
 
   // Column-major 4x4 matrix of a layout move
   function moveMatrix(move) {
@@ -206,6 +206,12 @@
       o.castShadow = !helper && !seeThrough && !/^garage_wall_(back|left|right|front)$/.test(o.name) && o.name !== "garage_floor";
       o.receiveShadow = !helper || o.name.indexOf("stains") !== -1;
       if (o.name.indexOf("stains") !== -1) o.renderOrder = 1;
+    });
+    // The car's ignition is off in the garage, so its backlit gauges are dark (garage_car.json clusterLight)
+    root.traverse(function (o) {
+      (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(function (m) {
+        if (/^gw_int_gauge_(print|needle)$/.test(m.name || "")) m.emissiveIntensity = 0;
+      });
     });
     // The car comes with its prop rod both raised and stowed; the garage's hood stands open
     const stowed = root.getObjectByName("hood_prop_rod_stowed");

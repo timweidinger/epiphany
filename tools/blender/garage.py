@@ -534,6 +534,16 @@ def _build_branded_label_materials(mats):
     ], axis=-1)
     mats["phone_keypad"] = make_pbr_mat("Mat_Phone_Keypad", img, orm, shared_lbl_nrm, normal_strength=0.15)
 
+    # Fire extinguisher wrap label and its gauge face (tools/label_art extinguisher_label, 512 x 768)
+    img = _load_label_art("extinguisher_label", embed_as="Mat_Extinguisher_Label_albedo")
+    n_wear = _fbm(S, [6, 16, 48], 215)
+    orm = np.stack([
+        np.clip(0.86 + 0.14 * n_wear, 0.70, 1.0),
+        np.clip(0.40 + 0.20 * (1.0 - n_wear), 0.30, 0.66),
+        np.full((S, S), 0.0, dtype=np.float32),
+    ], axis=-1)
+    mats["extinguisher_label"] = make_pbr_mat("Mat_Extinguisher_Label", img, orm, shared_lbl_nrm, normal_strength=0.15)
+
     # A. 5W-30 SYNTHETIC MOTOR OIL jug wrap (vector art from tools/label_art, 768px)
     n_wear = _fbm(S, [6, 16, 48], 201)
     img = _load_label_art("label_motor_oil", embed_as="Mat_Label_MotorOil_albedo")
@@ -3615,7 +3625,23 @@ def build_workbench_zone(mats):
     bm_beveled_box(bm, (-0.55, 0.37, -2.48), (0.48, 0.21, 0.24), bevel_w=0.008, segs=2, mat_idx=4)
     bm_cyl(bm, (-0.55, 0.49, -2.48), 0.008, 0.008, 0.18, axis="X", segs=10, mat_idx=5)
     bm_box(bm, (-0.55, 0.37, -2.356), (0.05, 0.038, 0.012), mat_idx=5)  # chrome clasp
-    bm_beveled_box(bm, (+0.48, 0.39, -2.52), (0.44, 0.25, 0.34), bevel_w=0.005, segs=1, mat_idx=3)
+    # Slatted wooden crate on the lower shelf: corner posts, side slats with gaps, a handhold gap at the ends
+    # and a slatted bottom, so it reads as a crate (a solid timber block read as nothing in particular)
+    cr_x, cr_y0, cr_z, cr_w, cr_h, cr_d = 0.48, 0.266, -2.52, 0.44, 0.25, 0.34
+    for sx_c in (-1, 1):
+        for sz_c in (-1, 1):
+            bm_box(bm, (cr_x + sx_c * (cr_w / 2 - 0.011), cr_y0 + cr_h / 2, cr_z + sz_c * (cr_d / 2 - 0.011)), (0.022, cr_h, 0.022), mat_idx=3)
+    for k_s, (y_lo, y_hi) in enumerate(((0.012, 0.072), (0.092, 0.152), (0.176, 0.236))):
+        yc, hs = cr_y0 + (y_lo + y_hi) / 2, y_hi - y_lo
+        for sz_c in (-1, 1):
+            bm_box(bm, (cr_x, yc, cr_z + sz_c * (cr_d / 2 - 0.006)), (cr_w - 0.004, hs, 0.012), mat_idx=3)
+        if k_s < 2:  # the ends leave the top gap open as a handhold
+            for sx_c in (-1, 1):
+                bm_box(bm, (cr_x + sx_c * (cr_w / 2 - 0.006), yc, cr_z), (0.012, hs, cr_d - 0.004), mat_idx=3)
+    for sx_c in (-1, 1):  # short top rail over the handhold
+        bm_box(bm, (cr_x + sx_c * (cr_w / 2 - 0.006), cr_y0 + cr_h - 0.008, cr_z), (0.012, 0.016, cr_d - 0.004), mat_idx=3)
+    for k_b in range(4):
+        bm_box(bm, (cr_x, cr_y0 + 0.006, cr_z - cr_d / 2 + 0.045 + k_b * (cr_d - 0.09) / 3), (cr_w - 0.03, 0.010, 0.060), mat_idx=3)
     # Box-project non-oak steel frame faces while preserving continuous wrapped bullnose UVs on the 5 oak planks!
     for f in bm.faces:
         if f not in oak_custom_uv:
@@ -6309,10 +6335,32 @@ def build_garage_dressing(mats):
     # Mat indices: 0=tool_red, 1=dark_iron, 2=ext_cord, 3=oil_yellow, 4=used_oil, 5=brushed_stainless, 6=rubber_black
     bm = bmesh.new()
 
-    # 3B. Wall-mounted Red Fire Extinguisher beside the house door (+3.26, 1.25, +0.05)
-    bm_cyl(bm, (3.26, 1.22, 0.05), 0.068, 0.068, 0.42, axis="Y", segs=18, mat_idx=0)
-    bm_cyl(bm, (3.26, 1.46, 0.05), 0.022, 0.022, 0.06, axis="Y", segs=12, mat_idx=1)
-    bm_box(bm, (3.26, 1.48, 0.10), (0.02, 0.015, 0.10), mat_idx=1)
+    # 3B. Wall-mounted 10 lb ABC fire extinguisher beside the house door, on a strap bracket: shouldered steel
+    #     cylinder, valve head with carry handle, squeeze lever, pull pin and gauge, hose down the side to a nozzle
+    #     held in a clip, and a wrap label (fire_extinguisher_label carries the printed label and gauge face).
+    ex_x, ex_z, ex_y0, ex_r = 3.325, -0.30, 1.00, 0.065  # clear of the shell conduit that runs down the wall at z 0.05
+    bm_cyl(bm, (ex_x, ex_y0 + 0.010, ex_z), ex_r - 0.008, ex_r, 0.020, axis="Y", segs=32, mat_idx=0)
+    bm_cyl(bm, (ex_x, ex_y0 + 0.195, ex_z), ex_r, ex_r, 0.350, axis="Y", segs=32, mat_idx=0)
+    bm_cyl(bm, (ex_x, ex_y0 + 0.395, ex_z), ex_r, 0.030, 0.050, axis="Y", segs=32, mat_idx=0)
+    bm_cyl(bm, (ex_x, ex_y0 + 0.432, ex_z), 0.021, 0.021, 0.026, axis="Y", segs=16, mat_idx=5)  # brass-steel collar
+    bm_beveled_box(bm, (ex_x, ex_y0 + 0.468, ex_z), (0.050, 0.046, 0.036), bevel_w=0.004, segs=1, mat_idx=1)  # valve body
+    bm_box(bm, (ex_x + 0.030, ex_y0 + 0.484, ex_z), (0.110, 0.009, 0.026), rot_euler_gltf=(0, 0, -0.06), mat_idx=1)  # carry handle
+    bm_box(bm, (ex_x + 0.026, ex_y0 + 0.512, ex_z), (0.108, 0.008, 0.024), rot_euler_gltf=(0, 0, 0.16), mat_idx=5)  # squeeze lever
+    pin_pts = [(ex_x - 0.004, ex_y0 + 0.497 + 0.014 * math.sin(2 * math.pi * i / 12), ex_z + 0.030 + 0.014 * math.cos(2 * math.pi * i / 12)) for i in range(13)]
+    bm_tube_gltf(bm, pin_pts, 0.0018, segs=5, mat_idx=5)  # pull-pin ring
+    bm_cyl(bm, (ex_x, ex_y0 + 0.497, ex_z + 0.018), 0.0022, 0.0022, 0.030, axis="Z", segs=6, mat_idx=5)
+    bm_cyl(bm, (ex_x - 0.030, ex_y0 + 0.470, ex_z), 0.016, 0.016, 0.010, axis="X", segs=20, mat_idx=5)  # gauge bezel
+    hose_pts = [(ex_x - 0.012, ex_y0 + 0.455, ex_z + 0.026), (ex_x - 0.020, ex_y0 + 0.44, ex_z + 0.062), (ex_x - 0.030, ex_y0 + 0.36, ex_z + 0.076),
+                (ex_x - 0.036, ex_y0 + 0.22, ex_z + 0.074), (ex_x - 0.040, ex_y0 + 0.14, ex_z + 0.070)]
+    bm_tube_gltf(bm, hose_pts, 0.0065, segs=10, mat_idx=6)
+    bm_cyl(bm, (ex_x - 0.041, ex_y0 + 0.115, ex_z + 0.069), 0.0055, 0.0085, 0.050, axis="Y", segs=12, mat_idx=6)  # horn nozzle
+    bm_box(bm, (ex_x - 0.050, ex_y0 + 0.150, ex_z + 0.062), (0.012, 0.016, 0.022), mat_idx=1)  # nozzle clip
+    band_pts = [(ex_x + (ex_r + 0.002) * math.cos(2 * math.pi * i / 32), ex_y0 + 0.30, ex_z + (ex_r + 0.002) * math.sin(2 * math.pi * i / 32)) for i in range(33)]
+    bm_tube_gltf(bm, band_pts, 0.004, segs=6, mat_idx=1)  # bracket strap
+    bm_box(bm, (3.398, ex_y0 + 0.30, ex_z), (0.010, 0.22, 0.050), mat_idx=1)  # bracket back plate on the wall
+    bm_box(bm, (ex_x + ex_r + 0.008, ex_y0 + 0.30, ex_z), (0.018, 0.030, 0.030), mat_idx=1)  # strap to plate
+    for y_sc in (ex_y0 + 0.21, ex_y0 + 0.39):
+        bm_cyl(bm, (3.392, y_sc, ex_z), 0.006, 0.006, 0.006, axis="X", segs=10, mat_idx=5)  # wall screws
 
     # 3C. Pair of Grounded 3-Ton Automotive Ratchet Jack Stands (stamped pyramid base, welded feet & corner seams,
     #     9-tooth notched cast-iron ratchet bar, horizontal locking pawl handle with counterweight tab & bare-steel chipped saddle jaws!)
@@ -6438,30 +6486,91 @@ def build_garage_dressing(mats):
         bm_tube_gltf(bm, pts, 0.0075, segs=5, mat_idx=2)
     bm_tube_gltf(bm, [(1.02, 0.012, -1.72), (0.98, 0.012, -2.02), (1.08, 0.012, -2.26)], 0.0075, segs=5, mat_idx=2)
 
-    # 3F. Oscillating Industrial Metal Floor Fan (+2.55, 0.0, -0.82, facing inward toward workbench)
-    fx, fz = 2.55, -0.82
-    bm_cyl(bm, (fx, 0.020, fz), 0.20, 0.16, 0.040, axis="Y", segs=18, mat_idx=1)
-    bm_cyl(bm, (fx, 0.36, fz), 0.018, 0.016, 0.66, axis="Y", segs=10, mat_idx=5)
-    bm_cyl(bm, (fx, 0.72, fz), 0.068, 0.056, 0.14, axis="X", segs=14, rot_euler_gltf=(0, 0.45, 0), mat_idx=1)
-    c_f, s_f = math.cos(0.45), math.sin(0.45)
-    fan_center = Vector((fx - 0.08 * c_f, 0.74, fz + 0.08 * s_f))
-    for r_ring, off_n in ((0.22, -0.03), (0.22, +0.04), (0.14, +0.05), (0.06, +0.055)):
-        ring_pts = []
-        for i in range(19):
-            th = 2.0 * math.pi * i / 18.0
-            lx = off_n
-            ly = r_ring * math.sin(th)
-            lz = r_ring * math.cos(th)
-            wx = fan_center.x + lx * c_f - lz * s_f
-            wz = fan_center.z + lx * s_f + lz * c_f
-            ring_pts.append((wx, fan_center.y + ly, wz))
-        bm_tube_gltf(bm, ring_pts, 0.0045, segs=5, mat_idx=5)
-    for b_i in range(4):
-        ang = b_i * math.pi * 0.5 + 0.3
-        bm_box(bm, (fan_center.x, fan_center.y + 0.09 * math.sin(ang), fan_center.z + 0.09 * math.cos(ang)), (0.012, 0.15, 0.065), rot_euler_gltf=(ang, 0.45, 0.25), mat_idx=1)
+    # 3F. Pedestal fan by the right-wall shelving, turned toward the room: weighted round base, pole, tilt yoke,
+    #     motor housing, three pitched blades on a hub, and a domed front and a back wire guard (concentric rings and
+    #     radial wires) joined by a rim clip, with a center badge.
+    fx, fz, fc_y = 2.55, -0.82, 0.98
+    fdir = Vector((-0.95, 0.0, -0.30)).normalized()
+    flat = Vector((-fdir.z, 0.0, fdir.x))
+    fan_yaw = math.atan2(-fdir.z, fdir.x)
+
+    def fan_p(u, v, w):
+        return (fx + fdir.x * u + flat.x * w, fc_y + v, fz + fdir.z * u + flat.z * w)
+
+    bm_cyl(bm, (fx, 0.016, fz), 0.175, 0.165, 0.032, axis="Y", segs=32, mat_idx=1)
+    bm_cyl(bm, (fx, 0.040, fz), 0.040, 0.030, 0.020, axis="Y", segs=16, mat_idx=1)
+    bm_cyl(bm, (fx, 0.42, fz), 0.016, 0.016, 0.76, axis="Y", segs=12, mat_idx=5)
+    bm_cyl(bm, (fx, 0.70, fz), 0.021, 0.021, 0.035, axis="Y", segs=12, mat_idx=1)  # height collar
+    bm_box(bm, fan_p(-0.12, -0.10, 0.0), (0.030, 0.07, 0.020), rot_euler_gltf=(0, fan_yaw, 0), mat_idx=1)  # tilt yoke
+    bm_cyl(bm, fan_p(-0.115, 0.0, 0.0), 0.072, 0.060, 0.120, axis="X", segs=24, rot_euler_gltf=(0, fan_yaw, 0), mat_idx=1)  # motor
+    bm_cyl(bm, fan_p(-0.185, 0.0, 0.0), 0.058, 0.040, 0.030, axis="X", segs=24, rot_euler_gltf=(0, fan_yaw, 0), mat_idx=1)  # rear cap
+    bm_cyl(bm, fan_p(-0.030, 0.0, 0.0), 0.030, 0.030, 0.040, axis="X", segs=16, rot_euler_gltf=(0, fan_yaw, 0), mat_idx=1)  # hub
+    R_G = 0.225
+    for front in (True, False):
+        base_u = 0.045 if front else -0.050
+        dome = 0.035 if front else 0.012
+
+        def g_u(r):
+            return base_u + (dome if front else -dome) * (1.0 - (r / R_G) ** 2)
+        for r_ring in (0.225, 0.185, 0.145, 0.105, 0.065):
+            pts = [fan_p(g_u(r_ring), r_ring * math.sin(2 * math.pi * i / 40), r_ring * math.cos(2 * math.pi * i / 40)) for i in range(41)]
+            bm_tube_gltf(bm, pts, 0.0019, segs=4, mat_idx=5)
+        for k_w in range(28):
+            th = 2 * math.pi * k_w / 28
+            pts = [fan_p(g_u(r), r * math.sin(th), r * math.cos(th)) for r in (0.045, 0.10, 0.16, 0.225)]
+            bm_tube_gltf(bm, pts, 0.0015, segs=4, mat_idx=5)
+    rim = [fan_p(0.0, 0.229 * math.sin(2 * math.pi * i / 48), 0.229 * math.cos(2 * math.pi * i / 48)) for i in range(49)]
+    bm_tube_gltf(bm, rim, 0.0045, segs=6, mat_idx=5)  # rim clip joining the two guards
+    bm_cyl(bm, fan_p(0.083, 0.0, 0.0), 0.042, 0.042, 0.006, axis="X", segs=24, rot_euler_gltf=(0, fan_yaw, 0), mat_idx=5)  # badge
+    # Blades: thin pitched surfaces, two-sided, wider at the tip
+    for k_b in range(3):
+        a0 = 2 * math.pi * k_b / 3 + 0.4
+        grid = []
+        for r in (0.035, 0.08, 0.13, 0.175, 0.200):
+            half = 0.22 + 0.42 * (r - 0.035) / 0.165
+            row = []
+            for t in (-1.0, -0.33, 0.33, 1.0):
+                th = a0 + t * half
+                row.append(fan_p(-0.010 + 0.022 * t, r * math.sin(th), r * math.cos(th)))
+            grid.append(row)
+        for side in (0.0, 0.0025):
+            vs = [[bm.verts.new(g2b(p[0] + fdir.x * side, p[1], p[2] + fdir.z * side)) for p in row] for row in grid]
+            for i in range(len(vs) - 1):
+                for j in range(len(vs[0]) - 1):
+                    quad = (vs[i][j], vs[i][j + 1], vs[i + 1][j + 1], vs[i + 1][j])
+                    f = bm.faces.new(quad if side == 0.0 else tuple(reversed(quad)))
+                    f.material_index = 5
 
     extras_mats = [mats["tool_red"], mats["dark_iron"], mats["ext_cord"], mats["oil_yellow"], mats["used_oil"], mats["brushed_stainless"], mats["rubber_black"], mats["tig_weld"]]
     objs.append(finish_obj("garage_extras", bm, extras_mats, uv_scale=3.0, smooth_angle=35.0))
+
+    # The extinguisher's printed wrap label (front 120 degrees of the cylinder) and its gauge face, mapped onto
+    # tools/label_art extinguisher_label: label in the top 640 px, gauge face in the bottom-left 128 px cell.
+    lb_bm = bmesh.new()
+    lb_uv = lb_bm.loops.layers.uv.verify()
+    lr, ly0, ly1, n_seg = ex_r + 0.0008, ex_y0 + 0.11, ex_y0 + 0.28, 16
+    cols = []
+    for i in range(n_seg + 1):
+        t = i / n_seg
+        th = math.pi + 1.05 - 2.10 * t
+        cols.append((t, lb_bm.verts.new(g2b(ex_x + lr * math.cos(th), ly0, ex_z + lr * math.sin(th))),
+                     lb_bm.verts.new(g2b(ex_x + lr * math.cos(th), ly1, ex_z + lr * math.sin(th)))))
+    v_lo, v_hi = 128.0 / 768.0, 1.0
+    for (t0, b0, t0v), (t1, b1, t1v) in zip(cols, cols[1:]):
+        f = lb_bm.faces.new((b0, b1, t1v, t0v))
+        for lp, uv in zip(f.loops, ((t0, v_lo), (t1, v_lo), (t1, v_hi), (t0, v_hi))):
+            lp[lb_uv].uv = uv
+    g_c = (ex_x - 0.0356, ex_y0 + 0.470, ex_z)
+    ring = []
+    for i in range(24):
+        th = 2 * math.pi * i / 24
+        ring.append((th, lb_bm.verts.new(g2b(g_c[0], g_c[1] + 0.0135 * math.sin(th), g_c[2] - 0.0135 * math.cos(th)))))
+    ctr = lb_bm.verts.new(g2b(*g_c))
+    for (th0, v0), (th1, v1) in zip(ring, ring[1:] + ring[:1]):
+        f = lb_bm.faces.new((ctr, v0, v1))
+        for lp, (du, dv) in zip(f.loops, ((0, 0), (math.cos(th0), math.sin(th0)), (math.cos(th1), math.sin(th1)))):
+            lp[lb_uv].uv = (0.125 + 0.109 * du, 64.0 / 768.0 + 0.0729 * dv)
+    objs.append(finish_obj("fire_extinguisher_label", lb_bm, [mats["extinguisher_label"]], smooth_angle=None, custom_uv=True))
     # Jack stands and the drain pan are separate nodes so garage_world.js can place them around the car
     objs.append(finish_obj("jack_stands", jacks_bm, extras_mats, uv_scale=3.0, smooth_angle=35.0))
     objs.append(finish_obj("drain_pan", pan_bm, extras_mats, uv_scale=3.0, smooth_angle=35.0))

@@ -340,6 +340,8 @@ async function main() {
       ["p10_driver_seat", [-2.02, 1.19, 0.13], [-2.02, 0.97, -0.80]],
       ["p11_cluster", [-2.02, 1.19, 0.13], [-2.02, 0.885, -0.675]],
       ["p12_breaker", [-2.55, 1.6, -2.1], [-3.05, 1.35, -3.15]],
+      ["p14_prop_rod", [-0.5, 1.35, -2.2], [-1.10, 0.85, -1.80]],
+      ["p15_ceiling_fixtures", [0.6, 1.6, 2.2], [-0.2, 2.55, -0.6]],
     ];
     const ONLY = (process.env.ONLY || "").split(",").filter(Boolean);
     const MODES = (process.env.MODES || "raster,pt").split(",");

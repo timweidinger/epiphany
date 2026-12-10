@@ -1,7 +1,7 @@
-// Usage: HANDSON=1 node tools/proofs/handson_assembly.mjs <distDir> <outDir> [port]
+// Usage: node tools/proofs/handson_assembly.mjs <distDir> <outDir> [port]
 // Builds the ThermoLock-82 by hand with real pointer events on a paused clock stepped 16 ms at a time: parts 1 to 5
 // with their scripted mistakes, parts 6 to 20 on the generic path, and the torque wrench on bolts 17 to 19.
-// Env: HANDSON=1 sets the dev flag; FROM=n installs parts 1..n-1 through the API first; CAP_EVERY=n saves every
+// Env: FROM=n installs parts 1..n-1 through the API first; UNTIL=n stops after part n (3, or 5 and up); CAP_EVERY=n saves every
 // nth frame; SNUG_EXPLODE=1 opens the exploded view with bolt 17 snug and again with the wrench on it.
 import { createRequire } from "node:module";
 import http from "node:http";
@@ -37,13 +37,7 @@ page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 page.on("pageerror", (e) => errors.push("PAGEERROR " + e.message));
 await page.goto(`http://localhost:${port}/index.html`, { timeout: 240000 });
 await page.waitForFunction(() => !!window.__EPIPHANY__, null, { timeout: 90000 });
-if (process.env.HANDSON === "1") {
-  // The hands-on flow is behind a dev flag read at page load: set it, then load again.
-  await page.evaluate(() => localStorage.setItem("epiphany_dev_handson", "1"));
-  await page.reload({ timeout: 240000 });
-  await page.waitForFunction(() => !!window.__EPIPHANY__, null, { timeout: 90000 });
-}
-await page.evaluate(() => { try { const h = localStorage.getItem("epiphany_dev_handson"); localStorage.clear(); if (h) localStorage.setItem("epiphany_dev_handson", h); } catch (e) {} window.__EPIPHANY__.startNew(); window.__EPIPHANY__.setCameraMode("workbench"); });
+await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} window.__EPIPHANY__.startNew(); window.__EPIPHANY__.setCameraMode("workbench"); });
 await page.waitForFunction(() => { const s = window.__EPIPHANY__.getGlbStatus(); return s.garage && s.thermolock; }, null, { timeout: 180000 });
 // startNew() asks for pointer lock in first person; it can land after the switch to the bench, so let go of it here.
 await page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); });
@@ -68,7 +62,7 @@ async function capture() {
   const f = path.join(outDir, "frames", String(frameNo).padStart(4, "0") + ".jpg");
   try { await page.screenshot({ path: f, type: "jpeg", quality: 72, timeout: 120000 }); } catch (e) { console.log("skip frame", frameNo); }
   const s = await st();
-  log.push({ frame: frameNo, label, mouse: { ...mouse }, held: s.held, vise: s.vise, cut: Number(s.cut.toFixed(3)), parts: Object.entries(s.parts).filter(([, v]) => v !== "rest").map(([k, v]) => k + ":" + v).join(" ") });
+  log.push({ frame: frameNo, label, mouse: { ...mouse }, held: s.held, vise: s.vise, settling: s.settling, outline: s.outline, cut: Number(s.cut.toFixed(3)), parts: Object.entries(s.parts).filter(([, v]) => v !== "rest").map(([k, v]) => k + ":" + v).join(" ") });
   fs.appendFileSync(path.join(outDir, "log.jsonl"), JSON.stringify(log[log.length - 1]) + "\n");
   frameNo++;
 }
@@ -162,6 +156,8 @@ async function turnUntil(idx, pred, maxMs, sign0, fixed) {
 }
 
 async function grabPart(idx) {
+  // The last part settles before the next can be taken up (the game refuses the pick until then).
+  await until((s) => !s.settling, 3000);
   const c = await partPt(idx);
   await glide(c, 350);
   await page.mouse.down();
@@ -173,6 +169,7 @@ const marks = [];
 const mark = (m) => { label = m; marks.push({ frame: frameNo, label: m }); console.log(frameNo, m); };
 
 await capture();
+const UNTIL = Number(process.env.UNTIL || 20);
 const FROM = Number(process.env.FROM || (process.env.FROM_P2 ? 2 : 1));
 if (FROM > 1) {
   await page.evaluate((n) => { for (let i = 1; i < n; i++) window.__EPIPHANY__.assemblePart(i, 12.0); window.__EPIPHANY__.handsOn.setVise(1); }, FROM);
@@ -238,6 +235,7 @@ await turnUntil(3, (s) => s.parts[3] === "seated" || (s.held && s.held.seated), 
 await page.mouse.up();
 await hold(300);
 
+if (UNTIL >= 4) {
 mark("p4 fitting: rushed start");
 await grabPart(4);
 await glide(async () => fitPt(4, kins[4] + 0.03), 700);
@@ -277,12 +275,20 @@ await until((s) => s.parts[5] === "seated", 2500);
 await page.mouse.up();
 await hold(1500);
 }
+}
 
 // Parts 6 to 20: pick up, carry to the hole, line up, then push home (insert) or push and turn (thread).
 async function genericPart(idx) {
   const k = await page.evaluate((i) => window.__EPIPHANY__.handsOn.kin(i), idx);
-  mark(`p${idx}: pick up, carry to its hole`);
+  const flipped = await page.evaluate((i) => window.EPIPHANY_VERBS.TRAY_FLIPPED.includes(i), idx);
+  const def = await page.evaluate((i) => window.EPIPHANY_VERBS.THERMOLOCK_VERBS[i], idx);
+  mark(`p${idx}: pick up${flipped ? " (lies reversed), turn it round" : ""}, carry to its hole`);
   await grabPart(idx);
+  if (flipped) {
+    await glide(async () => fitPt(idx, k.approach + 0.08), 500);
+    await page.keyboard.press("r");
+    await hold(450);
+  }
   await glide(async () => fitPt(idx, k.approach + 0.03), 800);
   mark(`p${idx}: line up and ${k.verb === "thread" ? "start the thread" : "push home"}`);
   await glide(async () => fitPt(idx, k.approach - 0.002), 400);
@@ -292,8 +298,19 @@ async function genericPart(idx) {
     await hold(300);
     await turnUntil(idx, (s) => s.parts[idx] === "seated" || (s.held && s.held.seated), 9000);
   } else {
+    if (def.spring) {
+      mark(`p${idx}: press against the springs, ease off: it rides back`);
+      await glide(async () => fitPt(idx, -0.03), 500);
+      await hold(1500);
+      const inAt = (await st()).held.along;
+      // Let up to where the cap is now: the hand stops pushing but stays put.
+      await glide(async () => fitPt(idx, inAt), 150);
+      await hold(1200);
+      console.log(`p${idx} spring: pushed to ${inAt.toFixed(4)}, rode back to ${(await st()).held.along.toFixed(4)}`);
+      mark(`p${idx}: keep pushing until it seats`);
+    } else if (k.verb === "press") mark(`p${idx}: press in${def.snap ? ", it snaps into its groove" : ""}`);
     await glide(async () => fitPt(idx, -0.09), 1000);
-    await until((s) => s.parts[idx] === "seated", 3000);
+    await until((s) => s.parts[idx] === "seated", 4000);
   }
   await page.mouse.up();
   await hold(300);
@@ -358,7 +375,7 @@ async function torqueBolt(idx) {
   await hold(500);
 }
 
-for (let idx = Math.max(6, FROM); idx <= 20; idx++) {
+for (let idx = Math.max(6, FROM); idx <= UNTIL; idx++) {
   await genericPart(idx);
   if ((await st()).parts[idx] !== "seated") break;
   if (idx >= 17 && idx <= 19) await torqueBolt(idx);

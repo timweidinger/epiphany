@@ -22,8 +22,10 @@ test("every fixture emits the same flux in raster and in the path tracer", () =>
   const K = GL.LUMEN_SCALE;
   for (const f of GL.FIXTURES.dawn) {
     if (f.kind === "tube") {
-      assert.ok(Math.abs(GL.rasterIntensity(f) * Math.PI - f.lumens * K) < 1e-9, f.id + " raster");
-      assert.ok(Math.abs(GL.areaLuminance(f) * Math.PI * f.size[0] * f.size[1] - f.lumens * K) < 1e-9, f.id + " path traced");
+      const down = (1 - f.upFraction) * f.lumens * K, area = Math.PI * f.size[0] * f.size[1];
+      assert.ok(Math.abs(GL.rasterIntensity(f) * Math.PI - down) < 1e-9, f.id + " raster");
+      assert.ok(Math.abs(GL.areaLuminance(f) * area - down) < 1e-9, f.id + " path traced, down");
+      assert.ok(Math.abs((GL.areaLuminance(f) + GL.areaLuminance(f, true)) * area - f.lumens * K) < 1e-9, f.id + " path traced, all");
     } else if (f.kind === "bulb") {
       const cone = 2 * Math.PI * (1 - Math.cos(f.halfAngleDeg * Math.PI / 180));
       const flux = f.shadeEfficiency * f.lumens * K;
@@ -40,10 +42,10 @@ test("the shop tubes set the white balance and the tungsten lamp renders warmer"
   assert.ok(lamp[2] < lamp[1] && lamp[1] < 1);
 });
 
-test("the bake's entry format: two shop fixtures in both states, the desk lamp live only", () => {
+test("the bake's entry format: three shop fixtures in both states, the desk lamp live only", () => {
   assert.equal(GL.FIXTURES.K, GL.LUMEN_SCALE);
   const tubes = GL.FIXTURES.list.filter((f) => f.kind === "tube");
-  assert.equal(tubes.length, 2);
+  assert.equal(tubes.length, 3);
   assert.ok(tubes.every((f) => f.baked && f.states.includes("dawn") && f.lumens === 5200), "shop lights are on at 8:10 AM");
   assert.equal(GL.FIXTURES.list.find((f) => f.kind === "bulb").baked, false);
 });
@@ -57,10 +59,11 @@ test("raster and the path tracer get exactly the fixture list, with the sun only
   assert.ok(lights.every((l) => l.castShadow), "every fixture casts shadows");
 
   assert.equal(rig.lights.sun.visible, false);
-  assert.equal(rig.buildPathTracerLights(THREE, TPT).length, GL.FIXTURES.night.length);
+  const upLights = (state) => GL.FIXTURES[state].filter((f) => f.upFraction).length;
+  assert.equal(rig.buildPathTracerLights(THREE, TPT).length, GL.FIXTURES.night.length + upLights("night"));
   rig.apply(true);
   assert.equal(rig.lights.sun.visible, true);
   const pt = rig.buildPathTracerLights(THREE, TPT);
-  assert.equal(pt.length, GL.FIXTURES.dawn.length);
+  assert.equal(pt.length, GL.FIXTURES.dawn.length + upLights("dawn"), "plus one upward panel per bare-tube fixture");
   assert.equal(pt.filter((l) => l.kind === "sun")[0].intensity, rig.lights.sun.intensity, "same sun in both renderers");
 });

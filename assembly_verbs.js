@@ -30,6 +30,8 @@
     pressMaxRate: 0.018,   // m/s, fastest a press fit moves
     pressDeadband: 0.003,  // m the hand must push past the part before it moves at all
     creakStep: 0.002,      // m between press creaks
+    springBack: 0.005,     // m/s a spring-loaded press rides back out against the hand
+    springRate: 0.7,       // share of the press rate left while compressing a spring (a full push nets 7.6 mm/s)
     tickAngle: TAU / 6,    // rad between thread ticks
     exitMargin: 0.03       // m past the approach point at which the part leaves the hole's line
   };
@@ -38,6 +40,8 @@
   // SIM.ASSEMBLY_KINEMATICS; this adds the verb.
   // interference: depth (m) over which a press fit has to be pushed home.
   // symmetric: the part goes in either end first.
+  // snap: a circlip; it clicks into its groove as it seats.
+  // spring: the press compresses springs under it, which push it back out until it seats.
   // Hand foley profiles for SPATIAL_AUDIO.playFoley (n = noise bursts, t = tones), in audio_spatial.js's profile format.
   const HAND_FOLEY = {
     pickup: { n: [[0.03, 0.02, "bp", 1900, 1400, 1.4, 1, 0, 0.003]], t: [["t", 1320, 1260, 0.05, 0.022, 0, 0.002]] },
@@ -57,24 +61,24 @@
     3: { verb: "thread", hand: "pinch" },
     4: { verb: "thread", hand: "pinch" },
     5: { verb: "insert", hand: "bottle" },
-    6: { verb: "insert", hand: "pinch" },
+    6: { verb: "press", interference: 0.004, hand: "pinch" },
     7: { verb: "insert", hand: "pen" },
-    8: { verb: "insert", symmetric: true, hand: "pinch" },
+    8: { verb: "press", interference: 0.003, snap: true, symmetric: true, hand: "pinch" },
     9: { verb: "insert", hand: "pinch" },
     10: { verb: "insert", hand: "pinch" },
-    11: { verb: "insert", symmetric: true, hand: "pinch" },
+    11: { verb: "press", interference: 0.003, symmetric: true, hand: "pinch" },
     12: { verb: "insert", symmetric: true, hand: "bottle" },
     13: { verb: "insert", symmetric: true, hand: "pinch" },
     14: { verb: "insert", symmetric: true, hand: "pinch" },
-    15: { verb: "insert", symmetric: true, hand: "pinch" },
-    16: { verb: "insert", hand: "can" },
+    15: { verb: "press", interference: 0.003, symmetric: true, hand: "pinch" },
+    16: { verb: "press", interference: 0.010, spring: true, hand: "can" },
     17: { verb: "thread", hand: "pinch" },
     18: { verb: "thread", hand: "pinch" },
     19: { verb: "thread", hand: "pinch" },
     20: { verb: "thread", hand: "pinch" }
   };
   // These lie the other way round on the mat, so the player has to turn them end for end before they fit.
-  const TRAY_FLIPPED = [3, 5];
+  const TRAY_FLIPPED = [3, 5, 7, 10];
 
   // ===================== Engagement core (pure) =====================
 
@@ -180,9 +184,12 @@
       if (st.along <= zone + 1e-9) {
         const push = st.along - target; // positive: the hand pushes in past the part
         if (Math.abs(push) > T.pressDeadband) {
-          const rate = clamp((push - Math.sign(push) * T.pressDeadband) * T.pressGain, -T.pressMaxRate, T.pressMaxRate);
+          let rate = clamp((push - Math.sign(push) * T.pressDeadband) * T.pressGain, -T.pressMaxRate, T.pressMaxRate);
+          if (fit.spring && rate > 0) rate *= T.springRate;
           st.along = clamp(st.along - rate * dt, 0, zone);
         }
+        // Springs under it push it back out unless the hand keeps pushing; once seated, it stays.
+        if (fit.spring && !st.seated) st.along = Math.min(zone, st.along + T.springBack * dt);
         while (st.along < st.creakAt - T.creakStep) { st.creakAt -= T.creakStep; ev.push({ type: "creak" }); }
         while (st.along > st.creakAt + T.creakStep) st.creakAt += T.creakStep;
       }
@@ -208,6 +215,14 @@
   //   transform that holds parts in the hand), carryY (m, world height of the hand), viewport() -> { w, h },
   //   colliders() -> [Box3 in frame coordinates], groundY(x, z, holdable) -> rest height for a part set down there,
   //   bounds: { minX, maxX, minZ, maxZ } (world), onEvent(type, data) }
+  // Whether the faint outline marking a held part's seat shows: never before the first part (the housing) is in,
+  // never while the last installed part is still settling, and only while an installable part is held but not yet
+  // on its hole's axis.
+  function showTargetOutline(o) {
+    return o.installedCount >= 1 && !o.settling && o.heldId !== null && o.heldId !== undefined && !!o.canInstall && o.heldPhase !== "engaged";
+  }
+
+  // cfg.isSettling() (optional): true while the last installed part is still settling; picking up waits for it.
   function createBench(cfg) {
     const THREE = cfg.THREE;
     const camera = cfg.camera;
@@ -277,6 +292,8 @@
 
     function grabbable(h) {
       if (h.state === "held" || h.state === "falling") return false;
+      // The last part is still settling into its seat: nothing new can be picked up yet.
+      if (cfg.isSettling && cfg.isSettling()) return false;
       return !h.canGrab || h.canGrab(h.state);
     }
 
@@ -841,6 +858,7 @@
     createEngageState: createEngageState,
     stepEngaged: stepEngaged,
     threadTravel: threadTravel,
-    createBench: createBench
+    createBench: createBench,
+    showTargetOutline: showTargetOutline
   };
 });
