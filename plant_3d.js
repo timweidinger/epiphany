@@ -39,7 +39,8 @@
       lighting: "fluorescent",
       car: false,
       spawnNode: "plant_entrance_spawn",
-      keepSeparate: ["plant_entrance_locker_thermos", "plant_entrance_locker_photo", "plant_entrance_flyer", "plant_entrance_time_clock_display"]
+      keepSeparate: ["plant_entrance_locker_thermos", "plant_entrance_locker_photo", "plant_entrance_flyer", "plant_entrance_time_clock_display",
+        "plant_entrance_time_clock", "plant_entrance_bulletin_board"]
     }),
     plant_floor: Object.freeze({
       glb: "assets/plant_floor.glb",

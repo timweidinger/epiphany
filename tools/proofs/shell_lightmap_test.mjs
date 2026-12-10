@@ -70,7 +70,9 @@ try {
           [m.lightMap, m.envMap, m.envMapIntensity] = m.userData.lmSaved; m.needsUpdate = true;
         }));
       }
-      await page.evaluate(async (n) => { const pt = window.__epiphanyPathTracer; pt.setDenoise(true); pt.setMaxSamples(n); await pt.enable(); await pt.renderSamples(n, { denoise: true }); }, SAMPLES);
+      // The path tracer skips the grade and tone maps at its own exposure, so give it the grade's current exposure
+      // (GARAGE_EXPOSURE in game.html) to compare like for like
+      await page.evaluate(async (n) => { const pt = window.__epiphanyPathTracer; pt.setDenoise(true); pt.setMaxSamples(n); pt.setExposure(window.__pipe.getStatus().exposure); await pt.enable(); await pt.renderSamples(n, { denoise: true }); }, SAMPLES);
       await frames(page, 2);
       await page.screenshot({ path: `${base}_pt.png`, timeout: 300000 });
       await page.evaluate(() => window.__epiphanyPathTracer.disable());
@@ -132,6 +134,7 @@ try {
               if (!t) {
                 t = await loader.loadAsync(entry.file);
                 t.colorSpace = THREE.SRGBColorSpace;
+                t.flipY = false; // glTF UV convention, as GLTFLoader sets for every texture
                 t.channel = 1;
                 this.tex[entry.file] = t;
               }
