@@ -4,7 +4,8 @@
  * The lot and the entrance are epi-plant's (plant_3d.js, through __EPIPHANY__.plant); the press floor and the office
  * are epi-logic's stand-ins (prologue_standins.js) until epi-plant builds them. Both mount as { collision, spawn,
  * nodes, dispose } with the same node names. The player walks
- * with FP.setSpace and sits with FP.sitIn. The drive home is this file's own rig. Off unless
+ * with FP.setSpace and sits with FP.sitIn. The drive home is in the real car, on epi-plant's road east of the morning
+ * lot, to the red light. Off unless
  * SIM.isPrologueEnabled() (localStorage epiphany_dev_prologue = "1").
  */
 (function () {
@@ -13,7 +14,8 @@
   // epi-plant's real lot and entrance mount through game.html's __EPIPHANY__.plant (plant_3d.js), which also calls
   // FP.setSpace. The press floor and office are epi-logic's stand-ins until epi-plant builds them.
   const REAL_SPACES = ["plant_lot", "plant_entrance"];
-  const DRIVE = [120, 0, 0]; // the drive rig, far from the garage (0) and the plant spaces (200 to 400)
+  // The drive home: cruise, then brake to the stop line at the red light (meters, seconds).
+  const CRUISE = 14, CRUISE_SEC = 14, BRAKE_SEC = 4;
   const PRESS_N = 6;
 
   // Saturday in the garage: Friday's grocery bag (thermos and photo) on the floor by the bench, after a played prologue.
@@ -70,57 +72,6 @@
       const m = mesh(new THREE.BoxGeometry(w, h, d), mt, parent);
       m.position.set(x, y, z); return m;
     };
-    const paint = { color: 0x6b2a22, roughness: 0.4, metalness: 0.5 };
-
-    // ---------- The driver's view: dash, hood, pillars, roof, wheel and the temperature gauge ----------
-    const gaugeTex = K.canvasTex(128, 128, function (g) {
-      g.fillStyle = "#0c0c0c"; g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = "#ddd"; g.lineWidth = 3; g.beginPath(); g.arc(64, 64, 48, Math.PI * 0.8, Math.PI * 2.2); g.stroke();
-      g.strokeStyle = "#e0301e"; g.lineWidth = 6; g.beginPath(); g.arc(64, 64, 48, Math.PI * 1.95, Math.PI * 2.2); g.stroke();
-      g.fillStyle = "#ddd"; g.font = "bold 18px sans-serif"; g.textAlign = "center"; g.fillText("C", 28, 100); g.fillText("H", 100, 100);
-    });
-    // The cab's origin is the driver's eye; it looks down -z.
-    function buildCab(parent) {
-      const c = new THREE.Group(); parent.add(c);
-      box(1.7, 0.3, 0.5, 0x1e1d1c, 0.35, -0.3, -0.85, c, { roughness: 0.7 });
-      box(1.8, 0.1, 1.6, paint.color, 0.35, -0.4, -1.95, c, paint); // the hood
-      box(0.06, 0.62, 0.06, 0x1e1d1c, -0.47, 0.12, -1.0, c); box(0.06, 0.62, 0.06, 0x1e1d1c, 1.17, 0.12, -1.0, c);
-      box(1.7, 0.08, 1.4, 0x2a2826, 0.35, 0.44, -0.25, c);
-      const wh = mesh(new THREE.TorusGeometry(0.18, 0.02, 8, 28), mat({ color: 0x151515, roughness: 0.6 }), c);
-      wh.position.set(0, -0.14, -0.63); wh.rotation.x = -1.15;
-      const gg = mesh(new THREE.CircleGeometry(0.045, 32), new THREE.MeshBasicMaterial({ map: gaugeTex }), c);
-      gg.position.set(0.13, -0.12, -0.61); gg.rotation.x = -0.55;
-      const nd = mesh(new THREE.BoxGeometry(0.003, 0.036, 0.002), new THREE.MeshBasicMaterial({ color: 0xff8a3a }), gg);
-      nd.geometry.translate(0, 0.016, 0.001); nd.rotation.z = 0.08 * 1.4 * Math.PI;
-      const dl = new THREE.PointLight(0xffa860, 0.4, 0.8, 2); dl.position.set(0.1, -0.07, -0.55); c.add(dl);
-      return { group: c, needle: nd };
-    }
-
-    // ---------- The drive rig: the cab on a road that scrolls past ----------
-    const rig = new THREE.Group(); rig.name = "prologue_drive"; rig.visible = false;
-    rig.position.set(DRIVE[0], DRIVE[1], DRIVE[2]); K.scene.add(rig);
-    box(10, 0.02, 400, 0x232426, 0, -0.01, -150, rig);
-    const dashes = [], posts = [], blocks = [];
-    for (let i = 0; i < 24; i++) dashes.push(box(0.14, 0.006, 3, 0xd8d2b8, 0, 0.004, -i * 9, rig));
-    for (let i = 0; i < 10; i++) {
-      const p = new THREE.Group(); rig.add(p); p.position.set(i % 2 ? 6 : -6, 0, -i * 22);
-      box(0.16, 6, 0.16, 0x4a4b4d, 0, 3, 0, p); box(1.2, 0.12, 0.3, 0x4a4b4d, i % 2 ? -0.6 : 0.6, 6, 0, p);
-      const l = new THREE.PointLight(0xffb066, 6, 14, 2); l.position.set(i % 2 ? -0.9 : 0.9, 5.8, 0); p.add(l);
-      posts.push(p);
-    }
-    for (let i = 0; i < 12; i++) blocks.push(box(6, 4 + (i * 37 % 5), 8, [0x4a4640, 0x3d4248, 0x55504a][i % 3], (i % 2 ? 1 : -1) * (11 + i % 3), 2.5, -i * 18, rig));
-    const signal = new THREE.Group(); rig.add(signal);
-    box(0.18, 5.4, 0.18, 0x3a3b3d, 4.6, 2.7, 0, signal); box(4.4, 0.16, 0.16, 0x3a3b3d, 2.4, 5.3, 0, signal);
-    box(0.36, 1.0, 0.3, 0x1c1d1f, 0.6, 4.7, 0, signal);
-    const red = mesh(new THREE.SphereGeometry(0.1, 16, 12), new THREE.MeshStandardMaterial({ color: 0xff2a1a, emissive: 0xff2a1a, emissiveIntensity: 3 }), signal);
-    red.position.set(0.6, 5.0, 0.16);
-    const redGlow = new THREE.PointLight(0xff3020, 3, 12, 2); redGlow.position.set(0.6, 5.0, 0.6); signal.add(redGlow);
-    rig.add(new THREE.HemisphereLight(0x3a4560, 0x141210, 0.7));
-    const driveSeat = new THREE.Object3D(); driveSeat.position.set(-0.35, 1.12, 0.25); rig.add(driveSeat);
-    const driveCab = buildCab(driveSeat);
-    const steamTex = K.canvasTex(64, 64, function (g) { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, "rgba(240,240,240,0.7)"); gr.addColorStop(1, "rgba(240,240,240,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
-    const steam = [];
-    for (let i = 0; i < 26; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: steamTex, transparent: true, depthWrite: false, opacity: 0 })); driveCab.group.add(s); steam.push({ s: s, t: -i * 0.18 }); }
 
     // ---------- Fade to black for the cuts ----------
     const fade = document.createElement("div");
@@ -146,7 +97,7 @@
     }
     // Mounts a space (asynchronously for epi-plant's real ones), builds its props, then calls then().
     let loading = 0;
-    function enterSpace(id, then) {
+    function enterSpace(id, then, opts) {
       leaveSpace();
       const ticket = ++loading, g = gen;
       const ready = function (m, real) {
@@ -158,7 +109,7 @@
         if (then && g === gen) then();
       };
       if (REAL_SPACES.indexOf(id) !== -1 && PLANT()) {
-        PLANT().enter(id, { timeOfDay: "night" }).then(function (h) { if (h) ready(h, true); }).catch(function (e) { console.error("[prologue] " + id + " failed to mount: " + (e && e.stack || e)); });
+        PLANT().enter(id, { timeOfDay: (opts && opts.timeOfDay) || "night" }).then(function (h) { if (h) ready(h, true); }).catch(function (e) { console.error("[prologue] " + id + " failed to mount: " + (e && e.stack || e)); });
       } else ready(window.EPIPHANY_PROLOGUE_STANDINS.mount(id, { THREE: THREE, scene: K.scene }), false);
     }
     // An invisible E target at a node, offset, sized w x h x d.
@@ -453,42 +404,68 @@
       }
     }
 
-    // ---------- The drive home, about 24 s ----------
-    let drive = null;
+    // ---------- The drive home, about 24 s, in the real car ----------
+    // The morning lot brings the road. The player's car leaves its stall for the eastbound lane, 224 m short of the
+    // stop line: 14 s at 14 m/s, then 4 s of braking to stop at the line as the signal turns red. The temperature
+    // needle climbs from 8 s and the steam pours from 17 s.
+    let drive = null, steam = null;
+    const GAUGES = { tach: 270, speed: 270, fuel: 120, temp: 120 }; // sweep degrees (garage_car.json)
     function runDrive(resume) {
-      leaveSpace();
-      rig.visible = true;
-      drive = { t: 0, x: 0, v: 14, gaugeK: 0.42 };
-      // sitIn needs open floor at the standing spot, so the rig gets a small walk map of its own.
-      const RC = window.EPIPHANY_FP.roomCollision;
-      FP().setSpace({ collision: RC(DRIVE[0] - 3, DRIVE[2] - 3, DRIVE[0] + 3, DRIVE[2] + 3), spawn: { x: DRIVE[0] + 1, z: DRIVE[2] + 1, yaw: 0, pitch: 0 } });
-      const standBy = new THREE.Object3D(); standBy.position.set(1, 0, 1); rig.add(standBy);
-      if (!FP().sitIn(driveSeat, standBy, { instant: true, exitKeys: false })) console.error("[prologue] could not seat the player for the drive");
-      if (!resume) later(0.3, fadeIn);
-      later(12, function () { play("p_pro_gauge"); });
-      later(20, function () { play("p_pro_kidding"); });
-      later(23.5, function () { fadeOut(function () { advance("drive"); }); });
+      drive = { t: 0, v: CRUISE, s: 0, temp: 0.5, ready: false };
+      enterSpace("plant_lot", function () {
+        const seat = node("car_seat_eye_fl"), stand = node("car_stand_fl");
+        let car = seat; while (car && car.parent && car.parent !== space.mount.root) car = car.parent;
+        const path = [];
+        for (let i = 0; node("plant_road_path_" + i); i++) path.push(wp("plant_road_path_" + i));
+        if (!seat || !stand || !car || path.length < 2) { console.error("[prologue] the drive needs the car seat and the road path"); later(1, function () { advance("drive"); }); return; }
+        const end = path[path.length - 1], dir = end.clone().sub(path[0]).setY(0).normalize();
+        const dist = CRUISE * CRUISE_SEC + CRUISE * BRAKE_SEC / 2;
+        drive.car = car; drive.from = end.clone().addScaledVector(dir, -dist); drive.dir = dir; drive.baseY = car.position.y;
+        // The car's nose is its -z: turn it down the road, parented in the plant's (unrotated) frame.
+        car.rotation.set(0, Math.atan2(-dir.x, -dir.z), 0);
+        placeCar(0);
+        drive.needles = {};
+        Object.keys(GAUGES).forEach(function (k) { drive.needles[k] = node("car_gauge_" + k + "_needle"); });
+        car.traverse(function (o) { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) { if (/gw_int_gauge_(print|needle)/.test(m.name || "") && m.emissive) m.emissiveIntensity = 1; }); });
+        // sitIn needs open floor at the standing spot: a strip along the road stands in for the lot's walk map.
+        const sp = wp("car_stand_fl"), RC = window.EPIPHANY_FP.roomCollision;
+        FP().setSpace({ collision: RC(Math.min(sp.x, end.x) - 4, sp.z - 4, Math.max(sp.x, end.x) + 4, sp.z + 4), spawn: { x: sp.x, z: sp.z, yaw: 0, pitch: 0 } });
+        if (!FP().sitIn(seat, stand, { instant: true, exitKeys: false, follow: true })) console.error("[prologue] could not seat the player for the drive");
+        const emitter = node("car_steam_emitter");
+        if (emitter && window.EPIPHANY_CAR_STEAM) {
+          steam = window.EPIPHANY_CAR_STEAM.createCarSteam(THREE, { emitter: emitter });
+          steam.setIntensity(0); K.scene.add(steam.object);
+        }
+        if (space.mount.setSignal) space.mount.setSignal("green");
+        drive.ready = true;
+        later(0.3, fadeIn);
+        later(12, function () { play("p_pro_gauge"); });
+        later(20, function () { play("p_pro_kidding"); });
+        later(23.5, function () { fadeOut(function () { advance("drive"); }); });
+      }, { timeOfDay: "morning" });
     }
+    function placeCar(s) {
+      const d = drive, p = d.from.clone().addScaledVector(d.dir, s);
+      d.car.parent.worldToLocal(p);
+      d.car.position.set(p.x, d.baseY + (d.v > 0 ? Math.sin(d.t * 17) * 0.004 * (d.v / CRUISE) : Math.sin(d.t * 31) * 0.0015), p.z);
+    }
+    function needle(k, t) { const n = drive.needles[k]; if (n) n.rotation.z = -THREE.MathUtils.degToRad(GAUGES[k]) * t; }
     function tickDrive(dt) {
-      const d = drive; d.t += dt;
-      d.v = d.t < 14 ? 14 : Math.max(0, 14 * (1 - (d.t - 14) / 4));
-      d.x += d.v * dt;
-      const wrap = function (arr, gap, n) { arr.forEach(function (o, i) { let z = (-i * gap + d.x) % (gap * n); if (z > 6) z -= gap * n; o.position.z = z; }); };
-      wrap(dashes, 9, dashes.length); wrap(posts, 22, posts.length); wrap(blocks, 18, blocks.length);
-      signal.position.z = -(236 - d.x);
-      signal.visible = signal.position.z < -3;
-      if (d.t > 8) d.gaugeK = Math.min(0.97, 0.42 + (d.t - 8) * 0.06);
-      driveCab.needle.rotation.z = (0.5 - d.gaugeK) * 1.4 * Math.PI; // the dial spans 252 degrees, C at lower left
-      driveCab.group.position.y = Math.sin(d.t * 17) * 0.0025 * (d.v / 14) + (d.v === 0 ? Math.sin(d.t * 31) * 0.0012 : 0);
-      steam.forEach(function (p) {
-        if (d.t < 18) { p.s.material.opacity = 0; return; }
-        p.t += dt;
-        if (p.t > 2.6) p.t = 0;
-        const k = Math.max(0, p.t) / 2.6;
-        p.s.position.set(0.35 + Math.sin(p.t * 7 + p.s.id) * 0.3, -0.32 + k * 1.1, -2.15 + k * 0.6);
-        p.s.scale.setScalar(0.25 + k * 0.9);
-        p.s.material.opacity = Math.min(0.55, (d.t - 18) * 0.3) * Math.sin(k * Math.PI);
-      });
+      const d = drive; if (!d.ready) return;
+      d.t += dt;
+      d.v = d.t < CRUISE_SEC ? CRUISE : Math.max(0, CRUISE * (1 - (d.t - CRUISE_SEC) / BRAKE_SEC));
+      d.s += d.v * dt;
+      placeCar(d.s);
+      if (space.mount.setSignal) {
+        const sig = d.t < 12 ? "green" : d.t < 14.5 ? "yellow" : "red";
+        if (sig !== d.signal) { d.signal = sig; space.mount.setSignal(sig); }
+      }
+      if (d.t > 8) d.temp = Math.min(0.97, 0.5 + (d.t - 8) * 0.05);
+      needle("temp", d.temp);
+      needle("speed", d.v * 2.237 / 120); // mph on a 120 mph dial
+      needle("tach", (d.v > 0 ? 0.12 + 0.18 * d.v / CRUISE : 0.1) + Math.sin(d.t * 23) * 0.004);
+      needle("fuel", 0.22);
+      if (steam) { steam.setIntensity(Math.max(0, Math.min(1, (d.t - 17) / 3))); steam.update(dt, ctx.camera); }
     }
 
     K.onTick(function (dt, elapsed) {
@@ -503,7 +480,7 @@
           if (lead.position.x < conv.x - 0.1) local.conveyor.forEach(function (b) { b.position.x += dt * 0.18 * speed; });
         }
       }
-      if (drive && phase === "drive") tickDrive(dt);
+      if (drive && phase === "drive" && space) tickDrive(dt);
     });
 
     // The drive home is over and the sim has opened the discovery on Saturday morning: back to the garage.
@@ -521,7 +498,7 @@
       alive = false; gen++; phase = null; drive = null;
       leaveSpace();
       syncItems();
-      ctx.scene.remove(rig);
+      if (steam) { steam.dispose(); steam = null; }
       owned.forEach(function (x) { if (x && x.dispose) x.dispose(); });
       if (fade.parentNode) fade.parentNode.removeChild(fade);
       if (window.__EPIPHANY__ && window.__EPIPHANY__.prologue && window.__EPIPHANY__.prologue.view === view) delete window.__EPIPHANY__.prologue;
@@ -557,7 +534,7 @@
     // Test hooks for the scripted runs (epi-logic's end-to-end run and tools/proofs/act1_story/prologue_run.mjs).
     const view = function () {
       const pose = FP() ? FP().getPose() : null;
-      return { phase: phase, space: space ? space.id : (drive ? "car" : null), waitingFor: waitingFor(), voiceLog: voiceLog.slice(), t: Math.round(runT * 10) / 10, tweens: tweens.length, carrying: !!local.carrying, seated: !!(FP() && FP().isFocused()), moved: local.moved,
+      return { phase: phase, space: phase === "drive" ? "car" : space ? space.id : null, waitingFor: waitingFor(), voiceLog: voiceLog.slice(), t: Math.round(runT * 10) / 10, tweens: tweens.length, carrying: !!local.carrying, seated: !!(FP() && FP().isFocused()), moved: local.moved,
         ready: { follow: !!local.followReady, envelope: !!local.envelopeReady, badge: !!local.badgeReady, bagged: !!local.bagged },
         pose: pose ? { x: Math.round(pose.x * 100) / 100, z: Math.round(pose.z * 100) / 100 } : null, drive: drive ? Math.round(drive.t * 10) / 10 : null };
     };
@@ -602,8 +579,8 @@
       // Turns the player toward a node, as the player's own look would.
       lookAt: function (name) { const v = wp(name), p = FP().getPose(); FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(v.x - p.eyeX), -(v.z - p.eyeZ)), pitch: Math.atan2(v.y - p.eyeY, Math.hypot(v.x - p.eyeX, v.z - p.eyeZ)) }); return "ok"; }
     };
-    // True while the player is in a space the game's own gates do not know: a stand-in room or the drive.
-    const ownsView = function () { return alive && (!!drive || !!(space && !space.real)); };
+    // True while the player is in a space the game's own gates do not know: a stand-in room.
+    const ownsView = function () { return alive && !!(space && !space.real); };
     return { update: update, dispose: dispose, view: view, ownsView: ownsView, isAlive: function () { return alive; } };
   }
 

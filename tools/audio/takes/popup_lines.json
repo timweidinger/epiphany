@@ -17,5 +17,9 @@
  "hint_built": "All twenty parts are in. Take it to the dyno.",
  "hint_not_yet_phone": "Answer the wall phone before you go back inside.",
  "hint_not_yet_dyno": "The dyno's still running.",
- "hint_not_yet_today": "Too early to turn in."
+ "hint_not_yet_today": "Too early to turn in.",
+ "hint_next_glowing": "Next part's the one glowing on the mat.",
+ "hint_clamp_vise": "Clamp the housing. Turn the vise handle.",
+ "hint_torque_wrench": "Bolt's snug. Put the torque wrench on it.",
+ "hint_torque_click": "Pull the wrench round till it clicks."
 }

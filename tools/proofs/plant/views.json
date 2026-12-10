@@ -141,6 +141,23 @@
    "pitch": 0,
    "focus": 60,
    "perch": true
+  },
+  "14_road_200m_before_signal": {
+   "pos": [
+    355,
+    1.15,
+    55.95
+   ],
+   "yaw": -1.5708,
+   "pitch": 0.02,
+   "focus": 200,
+   "perch": true,
+   "calls": [
+    [
+     "setSignal",
+     "red"
+    ]
+   ]
   }
  },
  "plant_entrance": {
@@ -335,6 +352,32 @@
    "yaw": -1.5708,
    "pitch": -0.35,
    "focus": 1.6
+  },
+  "06_press_operator_side": {
+   "pos": [
+    -5.2,
+    1.66,
+    -32.6
+   ],
+   "yaw": -0.35,
+   "pitch": -0.08,
+   "focus": 4,
+   "calls": [
+    [
+     "setDaylight",
+     0.6
+    ]
+   ]
+  },
+  "07_office_wall": {
+   "pos": [
+    22.85,
+    1.66,
+    -17.2
+   ],
+   "yaw": 0.25,
+   "pitch": 0.05,
+   "focus": 3
   }
  }
 }
