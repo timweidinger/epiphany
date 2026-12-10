@@ -13,8 +13,41 @@
 
   // 3D Garage Folding-Table & Crew Props State
   let crew3DGroup = null;
-  let animatedWorkers = []; // [{ leftArm, rightArm, head, phase }]
+  let animatedWorkers = []; // [{ leftArm, rightArm, leftForearm, rightForearm, head, isGlb, phase }]
   let last3DSignature = "";
+
+  const WORKER_ARCHETYPE_MAP = {
+    carlos_m: { node: "worker_machinist", scale: 1.00 },
+    marek_p:  { node: "worker_machinist", scale: 1.02 },
+    devon_r:  { node: "worker_mechanic",  scale: 1.00 },
+    jules_d:  { node: "worker_mechanic",  scale: 0.98 },
+    hector_v: { node: "worker_carpenter", scale: 1.00 },
+    elena_s:  { node: "worker_carpenter", scale: 0.95 },
+    big_ray:  { node: "worker_packer",    scale: 1.04 },
+    toby_k:   { node: "worker_packer",    scale: 0.94 }
+  };
+
+  function findPivotByPrefix(rootObj, prefix) {
+    let found = null;
+    rootObj.traverse(function (o) {
+      if (found || !o.name) return;
+      if (o.name === prefix || o.name.indexOf(prefix + ".") === 0 || (o.name.indexOf(prefix) === 0 && /^\d+$/.test(o.name.slice(prefix.length)))) {
+        found = o;
+      }
+    });
+    return found;
+  }
+
+  function getWorkerArchetypeInfo(worker) {
+    if (worker && worker.id && WORKER_ARCHETYPE_MAP[worker.id]) {
+      return WORKER_ARCHETYPE_MAP[worker.id];
+    }
+    const st = worker && worker.stationId;
+    if (st === "prep_deburr") return { node: "worker_carpenter", scale: 1.0 };
+    if (st === "leak_dyno_qc") return { node: "worker_mechanic", scale: 1.0 };
+    if (st === "pack_ship") return { node: "worker_packer", scale: 1.0 };
+    return { node: "worker_machinist", scale: 1.0 };
+  }
 
   const STATION_COORDS = {
     prep_deburr: { x: 1.85, z: -0.95, rotY: -Math.PI * 0.5 },
@@ -323,11 +356,15 @@
     const geos = new Set();
     const mats = new Set();
     group.traverse(function (obj) {
-      if (obj.geometry) geos.add(obj.geometry);
+      if (obj.geometry && !(obj.geometry.userData && obj.geometry.userData.sharedCrewTemplate)) {
+        geos.add(obj.geometry);
+      }
       if (obj.material) {
         if (Array.isArray(obj.material)) {
-          obj.material.forEach(function (m) { if (m) mats.add(m); });
-        } else {
+          obj.material.forEach(function (m) {
+            if (m && !(m.userData && m.userData.sharedCrewTemplate)) mats.add(m);
+          });
+        } else if (!(obj.material.userData && obj.material.userData.sharedCrewTemplate)) {
           mats.add(obj.material);
         }
       }
@@ -341,65 +378,56 @@
     const g = new THREE.Group();
     g.name = "act2_station_" + stationId;
 
-    // Calibrated PBR materials tuned for HDR PMREM + UnrealBloomPass + CinematicGradePass (zero white blowout!)
-    const topMat = new THREE.MeshStandardMaterial({ color: 0x525a64, roughness: 0.74, metalness: 0.06, envMapIntensity: 0.28 });
-    const matPad = new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.88, metalness: 0.04, envMapIntensity: 0.18 });
-    const legMat = new THREE.MeshStandardMaterial({ color: 0x2a313a, roughness: 0.42, metalness: 0.82, envMapIntensity: 0.58 });
-    const binBlue = new THREE.MeshStandardMaterial({ color: 0x1d4368, roughness: 0.62, metalness: 0.08, envMapIntensity: 0.24 });
-    const binAmber = new THREE.MeshStandardMaterial({ color: 0x8f551c, roughness: 0.62, metalness: 0.08, envMapIntensity: 0.24 });
+    const crewGlb = bridge && bridge.getCrewGlb ? bridge.getCrewGlb() : null;
+
+    // Calibrated PBR materials for tabletop valves, shipping cartons, and fallback table
     const cardMat = new THREE.MeshStandardMaterial({ color: 0x6b4b2b, roughness: 0.90, metalness: 0.02, envMapIntensity: 0.20 });
     const tapeMat = new THREE.MeshStandardMaterial({ color: 0x9b794a, roughness: 0.56, metalness: 0.04, envMapIntensity: 0.24 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0x946a4e, roughness: 0.82, metalness: 0.02, envMapIntensity: 0.18 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: darkenHex(worker.shirtColor || 0x3a526e, 0.58), roughness: 0.90, metalness: 0.02, envMapIntensity: 0.18 });
-    const apronMat = new THREE.MeshStandardMaterial({ color: 0x242a32, roughness: 0.88, metalness: 0.04, envMapIntensity: 0.18 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1a212b, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.16 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: 0x2c2018, roughness: 0.84, metalness: 0.06, envMapIntensity: 0.20 });
-    const gloveMat = new THREE.MeshStandardMaterial({ color: 0x2a333e, roughness: 0.80, metalness: 0.05, envMapIntensity: 0.20 });
-    const hatMat = new THREE.MeshStandardMaterial({ color: darkenHex(worker.hatColor || 0xe6a23c, 0.56), roughness: 0.64, metalness: 0.06, envMapIntensity: 0.22 });
     const metalMat = new THREE.MeshStandardMaterial({ color: 0xaab4bf, metalness: 0.88, roughness: 0.24, envMapIntensity: 0.85 });
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xb68432, metalness: 0.90, roughness: 0.26, envMapIntensity: 0.85 });
 
-    // Blow-molded HDPE folding table top (1.04m x 0.04m x 0.52m) + dark steel rim + ESD rubber work mat
-    const top = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.04, 0.52), topMat);
-    top.position.set(0, 0.74, 0);
-    top.castShadow = true;
-    top.receiveShadow = true;
-    g.add(top);
-
-    const frameRim = new THREE.Mesh(new THREE.BoxGeometry(1.00, 0.028, 0.48), legMat);
-    frameRim.position.set(0, 0.708, 0);
-    g.add(frameRim);
-
-    const workMat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.008, 0.34), matPad);
-    workMat.position.set(0, 0.764, 0.03);
-    workMat.receiveShadow = true;
-    g.add(workMat);
-
-    // 4 powder-coated folding steel legs + crossbar braces
-    const legGeo = new THREE.CylinderGeometry(0.013, 0.013, 0.72, 8);
-    const legOffsets = [[-0.46, -0.20], [0.46, -0.20], [-0.46, 0.20], [0.46, 0.20]];
-    legOffsets.forEach(function (lo) {
-      const leg = new THREE.Mesh(legGeo, legMat);
-      leg.position.set(lo[0], 0.36, lo[1]);
-      g.add(leg);
-    });
-    const braceGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.40, 6);
-    [-0.46, 0.46].forEach(function (bx) {
-      const brace = new THREE.Mesh(braceGeo, legMat);
-      brace.position.set(bx, 0.22, 0);
-      brace.rotation.x = Math.PI * 0.5;
-      g.add(brace);
-    });
-
-    // Station-specific tabletop props (Akro parts bins, CNC ThermoLock housings, brass wax cores)
-    const bin1 = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.10, 0.15), binBlue);
-    bin1.position.set(-0.34, 0.81, -0.11);
-    bin1.receiveShadow = true;
-    g.add(bin1);
-    const bin2 = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.095, 0.14), binAmber);
-    bin2.position.set(0.34, 0.808, -0.11);
-    bin2.receiveShadow = true;
-    g.add(bin2);
+    const glbTableSrc = crewGlb ? crewGlb.getObjectByName("prop_folding_table") : null;
+    if (glbTableSrc) {
+      const tblClone = glbTableSrc.clone(true);
+      tblClone.position.set(0, 0, 0);
+      g.add(tblClone);
+      const binSrc = crewGlb.getObjectByName("prop_tool_bin");
+      if (binSrc) {
+        const binL = binSrc.clone(true);
+        binL.position.set(-0.36, 0.764, -0.11);
+        binL.rotation.y = 0.16;
+        g.add(binL);
+        const binR = binSrc.clone(true);
+        binR.position.set(0.36, 0.764, -0.11);
+        binR.rotation.y = -0.18;
+        g.add(binR);
+      }
+      const drvSrc = crewGlb.getObjectByName("prop_torque_driver");
+      if (drvSrc) {
+        const drv = drvSrc.clone(true);
+        drv.position.set(0.24, 0.772, 0.09);
+        drv.rotation.set(0, -0.65, Math.PI * 0.5);
+        g.add(drv);
+      }
+    } else {
+      const topMat = new THREE.MeshStandardMaterial({ color: 0x525a64, roughness: 0.74, metalness: 0.06, envMapIntensity: 0.28 });
+      const matPad = new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.88, metalness: 0.04, envMapIntensity: 0.18 });
+      const legMat = new THREE.MeshStandardMaterial({ color: 0x2a313a, roughness: 0.42, metalness: 0.82, envMapIntensity: 0.58 });
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.04, 0.54), topMat);
+      top.position.set(0, 0.74, 0);
+      top.castShadow = true;
+      top.receiveShadow = true;
+      g.add(top);
+      const workMat = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.008, 0.34), matPad);
+      workMat.position.set(0, 0.764, 0.03);
+      g.add(workMat);
+      const legGeo = new THREE.CylinderGeometry(0.013, 0.013, 0.72, 8);
+      [[-0.46, -0.20], [0.46, -0.20], [-0.46, 0.20], [0.46, 0.20]].forEach(function (lo) {
+        const leg = new THREE.Mesh(legGeo, legMat);
+        leg.position.set(lo[0], 0.36, lo[1]);
+        g.add(leg);
+      });
+    }
 
     // Machined 6061-T6 aluminum ThermoLock housings & brass wax actuators sitting on the ESD work mat
     const valveGeo = new THREE.CylinderGeometry(0.030, 0.030, 0.062, 14);
@@ -407,6 +435,7 @@
     for (let v = 0; v < 3; v++) {
       const valve = new THREE.Mesh(valveGeo, metalMat);
       valve.position.set(-0.11 + v * 0.11, 0.798, 0.03);
+      valve.castShadow = true;
       g.add(valve);
       const core = new THREE.Mesh(coreGeo, brassMat);
       core.position.set(-0.11 + v * 0.11, 0.832, 0.03);
@@ -420,7 +449,7 @@
     for (let b = 0; b < boxCount; b++) {
       const col = b % 2;
       const tier = Math.floor(b / 2);
-      const bx = 0.68 + col * 0.02;
+      const bx = 0.69 + col * 0.02;
       const by = 0.09 + tier * 0.182;
       const bz = -0.11 + col * 0.23;
       const rot = b % 2 === 0 ? 0.06 : -0.08;
@@ -436,78 +465,48 @@
       g.add(tape);
     }
 
-    // Grounded Industrial Helper Silhouette standing behind the folding table
-    const helper = new THREE.Group();
-    helper.position.set(0, 0, -0.44);
-    g.add(helper);
+    // Blender-Sculpted Photorealistic Human Day-Laborer standing behind the folding table
+    const archInfo = getWorkerArchetypeInfo(worker);
+    const glbWorkerSrc = crewGlb ? crewGlb.getObjectByName(archInfo.node) : null;
+    if (glbWorkerSrc) {
+      const workerClone = glbWorkerSrc.clone(true);
+      workerClone.position.set(0, 0, -0.50);
+      workerClone.scale.setScalar(archInfo.scale);
+      g.add(workerClone);
 
-    // Work boots + legs (cylindrical limbs for organic silhouette)
-    const legLimbGeo = new THREE.CylinderGeometry(0.068, 0.058, 0.74, 10);
-    const bootGeo = new THREE.BoxGeometry(0.11, 0.08, 0.20);
-    [-0.10, 0.10].forEach(function (lx) {
-      const leg = new THREE.Mesh(legLimbGeo, pantsMat);
-      leg.position.set(lx, 0.41, 0);
-      helper.add(leg);
-      const boot = new THREE.Mesh(bootGeo, bootMat);
-      boot.position.set(lx, 0.04, 0.04);
-      helper.add(boot);
-    });
+      const armL = findPivotByPrefix(workerClone, "arm_l");
+      const armR = findPivotByPrefix(workerClone, "arm_r");
+      const forearmL = findPivotByPrefix(workerClone, "forearm_l");
+      const forearmR = findPivotByPrefix(workerClone, "forearm_r");
+      const headPivot = findPivotByPrefix(workerClone, "head");
 
-    // Tapered workwear torso + shop apron
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.165, 0.50, 12), shirtMat);
-    torso.scale.set(1.08, 1.0, 0.64);
-    torso.position.set(0, 1.03, 0);
-    torso.castShadow = true;
-    helper.add(torso);
+      // Pose sculpted human leaning naturally over the work mat driving fasteners on ThermoLock-82 valves
+      if (armL) {
+        armL.rotation.set(-0.42, 0.0, -0.10);
+      }
+      if (armR) {
+        armR.rotation.set(-0.48, 0.0, 0.10);
+      }
+      if (forearmL) {
+        forearmL.rotation.set(-0.16, 0.18, 0.0);
+      }
+      if (forearmR) {
+        forearmR.rotation.set(-0.22, -0.18, 0.0);
+      }
+      if (headPivot) {
+        headPivot.rotation.set(0.28, 0.0, 0.0);
+      }
 
-    const apron = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.44, 0.02), apronMat);
-    apron.position.set(0, 0.94, 0.125);
-    helper.add(apron);
-
-    // Neck + Head + Work Cap
-    const headPivot = new THREE.Group();
-    headPivot.position.set(0, 1.38, 0.01);
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.052, 0.08, 10), skinMat);
-    neck.position.set(0, -0.09, 0);
-    headPivot.add(neck);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 14), skinMat);
-    headPivot.add(head);
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.114, 0.06, 14), hatMat);
-    cap.position.set(0, 0.058, 0);
-    headPivot.add(cap);
-    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.014, 0.085), hatMat);
-    brim.position.set(0, 0.032, 0.095);
-    headPivot.add(brim);
-    helper.add(headPivot);
-
-    // Articulated shoulders, sleeves & gloved hands reaching forward over the work mat
-    const shoulderGeo = new THREE.SphereGeometry(0.056, 10, 10);
-    const armGeo = new THREE.CylinderGeometry(0.046, 0.040, 0.38, 10);
-    const handGeo = new THREE.SphereGeometry(0.042, 10, 10);
-    function makeArm(sideX) {
-      const pivot = new THREE.Group();
-      pivot.position.set(sideX, 1.21, 0.03);
-      const shoulder = new THREE.Mesh(shoulderGeo, shirtMat);
-      pivot.add(shoulder);
-      const arm = new THREE.Mesh(armGeo, shirtMat);
-      arm.position.set(0, -0.15, 0.14);
-      arm.rotation.x = -0.78;
-      pivot.add(arm);
-      const hand = new THREE.Mesh(handGeo, gloveMat);
-      hand.position.set(0, -0.28, 0.27);
-      pivot.add(hand);
-      helper.add(pivot);
-      return pivot;
+      animatedWorkers.push({
+        leftArm: armL,
+        rightArm: armR,
+        leftForearm: forearmL,
+        rightForearm: forearmR,
+        head: headPivot,
+        isGlb: true,
+        phase: (worker && worker.id ? worker.id.charCodeAt(0) : 1) * 0.77 + Math.random() * 2.5
+      });
     }
-    const armLPivot = makeArm(-0.22);
-    const armRPivot = makeArm(0.22);
-
-    animatedWorkers.push({
-      leftArm: armLPivot,
-      rightArm: armRPivot,
-      head: headPivot,
-      phase: Math.random() * Math.PI * 2
-    });
 
     return g;
   }
@@ -517,8 +516,9 @@
     const scene = bridge.getScene();
     if (!scene) return;
     const s = ACT2.ensureAct2State(state);
+    const glbReady = !!(bridge.getCrewGlb && bridge.getCrewGlb());
     const boxTier = Math.min(5, 2 + Math.floor((s.finishedUnits || s.act2.totalCrewUnits || 0) / 4));
-    const sig = s.act2.crew.map(function (c) { return c.id + "@" + c.stationId; }).join("|") + "#b" + boxTier;
+    const sig = s.act2.crew.map(function (c) { return c.id + "@" + c.stationId; }).join("|") + "#b" + boxTier + "#g" + (glbReady ? 1 : 0);
     if (sig === last3DSignature && crew3DGroup) return;
     last3DSignature = sig;
 
@@ -547,10 +547,23 @@
   function tick3D(elapsed) {
     for (let i = 0; i < animatedWorkers.length; i++) {
       const w = animatedWorkers[i];
-      const t = elapsed * 2.6 + w.phase;
-      w.leftArm.rotation.x = Math.sin(t) * 0.14;
-      w.rightArm.rotation.x = Math.cos(t * 1.15) * 0.16;
-      w.head.rotation.x = 0.24 + Math.sin(t * 0.5) * 0.05;
+      const t = elapsed * 2.35 + w.phase;
+      if (w.leftArm) {
+        w.leftArm.rotation.x = (w.isGlb ? -0.42 : 0) + Math.sin(t) * 0.09;
+      }
+      if (w.rightArm) {
+        w.rightArm.rotation.x = (w.isGlb ? -0.48 : 0) + Math.cos(t * 1.18) * 0.10;
+      }
+      if (w.leftForearm) {
+        w.leftForearm.rotation.x = -0.16 + Math.sin(t * 1.3 + 0.5) * 0.09;
+      }
+      if (w.rightForearm) {
+        w.rightForearm.rotation.x = -0.22 + Math.cos(t * 1.45) * 0.11;
+      }
+      if (w.head) {
+        w.head.rotation.x = 0.28 + Math.sin(t * 0.52) * 0.05;
+        w.head.rotation.y = Math.sin(t * 0.37) * 0.12;
+      }
     }
   }
 
@@ -576,6 +589,7 @@
         '</div>' +
         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
           '<span class="a2Pill amber">Folding Tables Filled: ' + crewCount + ' / ' + ACT2.MAX_GARAGE_STATIONS + '</span>' +
+          '<button class="btnPrimary" data-a2act="enter_depot_lot" id="btnDriveToDepotLot" type="button" style="min-height:34px;font-size:12px;padding:0 13px;">Drive to Home Depot Lot (3D)</button>' +
           '<button class="btnGhost" data-a2act="refresh_lot" type="button" style="min-height:34px;font-size:12px;">Refresh Lot</button>' +
         '</div>' +
       '</div>';
@@ -1379,6 +1393,11 @@
           }
           return;
         }
+        if (act === "enter_depot_lot") {
+          toggleModal(false);
+          if (bridge && bridge.enterDepotLot) bridge.enterDepotLot();
+          return;
+        }
         if (act === "enter_factory_floor") {
           toggleModal(false);
           if (bridge && bridge.enterFactoryFloor) bridge.enterFactoryFloor();
@@ -1429,6 +1448,13 @@
     return !!(m && !m.classList.contains("hidden"));
   }
 
+  function onCrewGlbReady() {
+    last3DSignature = "";
+    if (bridge && bridge.getState) {
+      syncGarageCrew3D(bridge.getState());
+    }
+  }
+
   root.EPIPHANY_ACT2_UI = {
     init: init,
     open: function (tab) { toggleModal(true, tab || "lot"); },
@@ -1437,7 +1463,9 @@
     isOpen: isOpen,
     render: render,
     syncGarageCrew3D: syncGarageCrew3D,
+    onCrewGlbReady: onCrewGlbReady,
     tick3D: tick3D,
-    onPilotPOAccepted: onPilotPOAccepted
+    onPilotPOAccepted: onPilotPOAccepted,
+    getWorkerArchetypeInfo: getWorkerArchetypeInfo
   };
 })(typeof window !== "undefined" ? window : globalThis);

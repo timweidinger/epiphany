@@ -1051,6 +1051,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 </script>
 <script src="factory_sim.js"></script>
 <script src="factory_3d.js"></script>
+<script src="depot_lot_3d.js"></script>
 
 <script>
 (function () {
@@ -2623,6 +2624,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   let ghostMesh = null;
   let glbGarageLoaded = false;
   let glbThermolockLoaded = false;
+  let glbCrewLoaded = false;
+  let glbCrewTemplate = null;
   let glbDynoNeedle = null;
   let glbShipLid = null;
   let glbPhoneHandset = null;
@@ -2912,6 +2915,58 @@ button { font: inherit; color: inherit; cursor: pointer; }
         syncPartVisuals();
       });
     }
+
+    if (glbs.indexOf("assets/crew_workers.glb") !== -1) {
+      loader.load("assets/crew_workers.glb", function (gltf) {
+        const root = gltf.scene;
+        const calibrated = new Set();
+        root.traverse(function (o) {
+          if (o.isMesh) {
+            o.castShadow = true;
+            o.receiveShadow = true;
+            if (o.geometry) {
+              o.geometry.userData = o.geometry.userData || {};
+              o.geometry.userData.sharedCrewTemplate = true;
+            }
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (let mi = 0; mi < mats.length; mi++) {
+              const m = mats[mi];
+              if (!m || calibrated.has(m)) continue;
+              calibrated.add(m);
+              m.userData = m.userData || {};
+              m.userData.sharedCrewTemplate = true;
+              if (m.isMeshStandardMaterial) {
+                const nm = (m.name || "").toLowerCase();
+                if (nm.indexOf("metal") !== -1 || nm.indexOf("steel") !== -1 || nm.indexOf("brass") !== -1) {
+                  m.envMapIntensity = 0.85;
+                } else if (nm.indexOf("glass") !== -1 || nm.indexOf("eye") !== -1) {
+                  m.envMapIntensity = 0.55;
+                } else if (nm.indexOf("skin") !== -1) {
+                  m.roughness = Math.max(m.roughness, 0.78);
+                  m.envMapIntensity = 0.22;
+                } else {
+                  m.roughness = Math.max(m.roughness, 0.78);
+                  m.envMapIntensity = 0.24;
+                }
+                if (renderer && renderer.initTexture) {
+                  if (m.map) renderer.initTexture(m.map);
+                  if (m.normalMap) renderer.initTexture(m.normalMap);
+                  if (m.roughnessMap) renderer.initTexture(m.roughnessMap);
+                }
+              }
+            }
+          }
+        });
+        glbCrewTemplate = root;
+        glbCrewLoaded = true;
+        if (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.onCrewGlbReady) {
+          window.EPIPHANY_ACT2_UI.onCrewGlbReady();
+        }
+        if (depotLot && depotLot.onCrewGlbReady) {
+          depotLot.onCrewGlbReady();
+        }
+      });
+    }
   })();
 
   function rebuildGhostForNextPart() {
@@ -3043,7 +3098,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   const pointerNdc = new THREE.Vector2();
 
   renderer.domElement.addEventListener("pointerdown", function (e) {
-    if (state.phase === "title" || factoryFloorActive) return;
+    if (state.phase === "title" || factoryFloorActive || depotLotActive) return;
     dragging = true;
     dragStartX = e.clientX;
     dragStartY = e.clientY;
@@ -3051,7 +3106,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   });
 
   window.addEventListener("pointermove", function (e) {
-    if (state.phase === "title" || factoryFloorActive) return;
+    if (state.phase === "title" || factoryFloorActive || depotLotActive) return;
     if (document.pointerLockElement === renderer.domElement && cameraMode === "fp") {
       fpYaw -= e.movementX * 0.0022;
       fpPitch = Math.max(-1.1, Math.min(0.85, fpPitch - e.movementY * 0.0022));
@@ -3073,7 +3128,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   });
 
   window.addEventListener("pointerup", function (e) {
-    if (!dragging || factoryFloorActive) return;
+    if (!dragging || factoryFloorActive || depotLotActive) return;
     dragging = false;
     if (dragMoved || state.phase === "title") return;
     // Direct click on 3D canvas!
@@ -3102,7 +3157,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
   // Keyboard bindings
   window.addEventListener("keydown", function (e) {
-    if (state.phase === "title" || factoryFloorActive) return;
+    if (state.phase === "title" || factoryFloorActive || depotLotActive) return;
     const k = e.key.toLowerCase();
     keys[k] = true;
     if (k === "tab") {
@@ -3864,6 +3919,63 @@ button { font: inherit; color: inherit; cursor: pointer; }
     document.getElementById("navMute").textContent = m ? "SFX Off" : "SFX On";
   });
 
+  // ===================== Modular Act 2 Home Depot Parking Lot 3D Bridge =====================
+  let depotLotActive = false;
+  const depotLot = window.EPIPHANY_DEPOT_LOT_3D ? window.EPIPHANY_DEPOT_LOT_3D.createDepotLot3D({
+    renderer: renderer,
+    getSimState: function () { return state; },
+    setSimState: function (next) {
+      state = next;
+      saveState();
+      syncPartVisuals();
+      updateHud();
+      if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
+    },
+    onExitToGarage: function () { exitDepotLot(); },
+    getCrewGlb: function () { return glbCrewTemplate; },
+    playSfx: function (id) { AudioMgr.playSfx(id); },
+    toggleMute: function () { return AudioMgr.toggleMute(); },
+    isMuted: function () { return AudioMgr.isMuted(); }
+  }) : null;
+
+  function enterDepotLot() {
+    if (!depotLot || depotLotActive) return;
+    if (state.phase === "title") beginSession(null);
+    if (factoryFloorActive) exitFactoryFloor();
+    toggleFactoryConsole(false);
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
+    const banner = document.getElementById("act2PilotBanner");
+    if (banner) banner.classList.add("hidden");
+    if (document.pointerLockElement) {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
+    depotLotActive = true;
+    document.getElementById("hud").classList.add("hidden");
+    document.getElementById("subtitleBar").classList.add("hidden");
+    depotLot.mount();
+    AudioMgr.playSfx("sfx_order_chime");
+  }
+
+  function exitDepotLot() {
+    if (!depotLot || !depotLotActive) return;
+    depotLot.unmount();
+    depotLotActive = false;
+    renderer.setRenderTarget(null);
+    if (composer) {
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.outputEncoding = THREE.LinearEncoding;
+      composer.setSize(window.innerWidth, window.innerHeight);
+    }
+    document.getElementById("hud").classList.remove("hidden");
+    const navMuteBtn = document.getElementById("navMute");
+    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "SFX Off" : "SFX On";
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
+    updateHud();
+    AudioMgr.playSfx("sfx_metal_pick");
+  }
+
   // ===================== Modular Act 3+ Factory Floor Bridge =====================
   let factoryFloorActive = false;
   const factoryFloor = window.EPIPHANY_FACTORY_3D ? window.EPIPHANY_FACTORY_3D.createFactory3D({
@@ -3887,6 +3999,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   function enterFactoryFloor() {
     if (!factoryFloor || factoryFloorActive) return;
     if (state.phase === "title") beginSession(null);
+    if (depotLotActive) exitDepotLot();
     toggleFactoryConsole(false);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
     const banner = document.getElementById("act2PilotBanner");
@@ -3963,6 +4076,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (dt > 0) {
       fpsAvg = fpsAvg * 0.92 + (1 / dt) * 0.08;
       frameCount++;
+    }
+
+    if (depotLotActive && depotLot) {
+      depotLot.tickAndRender(dt, elapsed);
+      return;
     }
 
     if (factoryFloorActive && factoryFloor) {
@@ -4219,12 +4337,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
       }
     },
     setExploded: function (on) { state.explodedView = !!on; syncPartVisuals(); renderBenchUI(); },
-    getGlbStatus: function () { return { garage: glbGarageLoaded, thermolock: glbThermolockLoaded }; },
+    getGlbStatus: function () { return { garage: glbGarageLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded }; },
     getWebGLMemory: function () {
       return {
         geometries: renderer.info.memory.geometries,
         textures: renderer.info.memory.textures
       };
+    },
+    depotLot: {
+      enter: enterDepotLot,
+      exit: exitDepotLot,
+      isActive: function () { return depotLotActive; },
+      api: function () { return depotLot; }
     },
     factory: {
       enter: enterFactoryFloor,
@@ -4245,8 +4369,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
         if (!document.getElementById("factoryModal").classList.contains("hidden")) renderConsoleTab();
       },
       getScene: function () { return scene; },
+      getCrewGlb: function () { return glbCrewTemplate; },
       playSfx: function (k) { AudioMgr.playSfx(k); },
       showNotice: function (speaker, text) { showSubtitle(speaker, text); },
+      enterDepotLot: enterDepotLot,
       enterFactoryFloor: enterFactoryFloor
     });
   }
