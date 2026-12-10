@@ -404,7 +404,7 @@
         later(1.4, function () { tween(0.5, function (k) { pv.rotation.y = h + o * (1 - ease(k)); }); });
       });
     });
-    item("plant_floor_out_conveyor", "Bracket", function () { return phase === "press" && !local.carrying; }, function () {
+    item("plant_floor_out_conveyor", "Bracket", function () { return phase === "press" && !local.carrying && local.moved < PRESS_N; }, function () {
       local.carrying = true;
       const b = local.conveyor[local.conveyor.length - 1], t = local.tubPos;
       const from = b.position.clone(), to = new THREE.Vector3(t.x - 0.2 + (local.moved % 3) * 0.18, 0.12 + Math.floor(local.moved / 3) * 0.05, t.z - 0.1 + (local.moved % 2) * 0.2);
@@ -538,8 +538,10 @@
           hitDistance: function (rc) { const h = rc.intersectObject(m, true)[0]; return h ? h.distance : Infinity; } });
       });
     }
+    let runT = 0;
     function update(dt, elapsed) {
       if (!alive) return;
+      runT += dt;
       const list = tweens; tweens = [];
       for (let i = 0; i < list.length; i++) {
         const t = list[i]; t.t += dt; const k = Math.min(1, t.t / t.dur); t.fn(k);
@@ -555,7 +557,7 @@
     // Test hooks for the scripted runs (epi-logic's end-to-end run and tools/proofs/act1_story/prologue_run.mjs).
     const view = function () {
       const pose = FP() ? FP().getPose() : null;
-      return { phase: phase, space: space ? space.id : (drive ? "car" : null), waitingFor: waitingFor(), voiceLog: voiceLog.slice(), seated: !!(FP() && FP().isFocused()), moved: local.moved,
+      return { phase: phase, space: space ? space.id : (drive ? "car" : null), waitingFor: waitingFor(), voiceLog: voiceLog.slice(), t: Math.round(runT * 10) / 10, tweens: tweens.length, carrying: !!local.carrying, seated: !!(FP() && FP().isFocused()), moved: local.moved,
         ready: { follow: !!local.followReady, envelope: !!local.envelopeReady, badge: !!local.badgeReady, bagged: !!local.bagged },
         pose: pose ? { x: Math.round(pose.x * 100) / 100, z: Math.round(pose.z * 100) / 100 } : null, drive: drive ? Math.round(drive.t * 10) / 10 : null };
     };

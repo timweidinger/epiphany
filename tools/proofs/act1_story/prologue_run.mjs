@@ -34,7 +34,7 @@ await zone("plant_entrance_locker"); await look("plant_entrance_locker"); await 
 await zone("plant_entrance_time_clock"); await look("plant_entrance_time_clock"); await act("plant_entrance_time_clock"); await g.wait(300); await shot("clocked_in");
 // 3. press: six brackets into the tub
 await until("floor", (v) => v.phase === "press" && v.space === "plant_floor"); await g.wait(1800); await look("plant_floor_tub"); await shot("press");
-for (let i = 0; i < 6; i++) { await act("plant_floor_out_conveyor"); await g.wait(1100); if (i === 3) await shot("press_tub"); }
+for (let i = 0; i < 6; i++) { await until("bracket " + i, (v) => !v.carrying && v.moved === i, 20000); await act("plant_floor_out_conveyor"); await g.wait(400); if (i === 3) await shot("press_tub"); }
 // 4. follow: the line stops, Dale comes over, the office door
 await until("follow", (v) => v.phase === "follow"); await g.wait(2500); await shot("line_stopped");
 await until("dale lines", (v) => v.ready.follow, 60000); await shot("dale_here");
