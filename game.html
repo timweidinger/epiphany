@@ -5943,6 +5943,10 @@ window.EPI_BOOT = (function () {
         if (LOOKDEV && LOOKDEV.applyMaxAnisotropy) {
           LOOKDEV.applyMaxAnisotropy(root, renderer);
         }
+        // epi-clarity's props bake in place of the old Cycles map, under review: localStorage.epiphany_dev_props_lightmap = "1".
+        if (garageLighting && (function () { try { return localStorage.getItem("epiphany_dev_props_lightmap") === "1"; } catch (_) { return false; } })()) {
+          garageLighting.preparePropsLightmap(root);
+        }
         scene.add(root);
         garageGroup.visible = false;
         glbGarageLoaded = true;
@@ -7587,7 +7591,7 @@ window.EPI_BOOT = (function () {
   });
   gameKeys.add("path tracer", function (e) {
     if (keyOf(e) !== "p" || !e.shiftKey || consoleOpen() || !hybridPathTracer) return false;
-    hybridPathTracer.toggle();
+    syncPathTracerExposure(hybridPathTracer).toggle();
     return true;
   });
   // Which handler took each recent press, for the key test.
@@ -8954,6 +8958,15 @@ window.EPI_BOOT = (function () {
     return hybridPathTracer;
   }
 
+  // The path tracer skips the grade and tone maps at its own exposure: give the garage's the grade's current
+  // exposure each time it starts, so switching renderers shows the same scene at the same brightness.
+  function syncPathTracerExposure(pt) {
+    if (pt !== hybridPathTracer || !lookdevPipeline || !lookdevPipeline.getStatus) return pt;
+    const e = lookdevPipeline.getStatus().exposure;
+    if (typeof e === "number" && e > 0) pt.setExposure(e);
+    return pt;
+  }
+
   function getActivePathTracerScene() {
     if (factoryFloorActive) return "factory";
     if (pitchRoomActive) return "boardroom";
@@ -8964,7 +8977,7 @@ window.EPI_BOOT = (function () {
   window.__epiphanyPathTracer = {
     getActiveScene: getActivePathTracerScene,
     enable: function () {
-      const pt = getActivePathTracer();
+      const pt = syncPathTracerExposure(getActivePathTracer());
       return pt ? pt.enable() : Promise.resolve(null);
     },
     disable: function () {
@@ -8972,7 +8985,7 @@ window.EPI_BOOT = (function () {
       return pt ? pt.disable() : null;
     },
     toggle: function () {
-      const pt = getActivePathTracer();
+      const pt = syncPathTracerExposure(getActivePathTracer());
       return pt ? pt.toggle() : Promise.resolve(null);
     },
     getStatus: function () {
@@ -9002,7 +9015,7 @@ window.EPI_BOOT = (function () {
   };
 
   document.getElementById("navPathTrace").addEventListener("click", function () {
-    if (hybridPathTracer) hybridPathTracer.toggle();
+    if (hybridPathTracer) syncPathTracerExposure(hybridPathTracer).toggle();
   });
   document.getElementById("navMute").addEventListener("click", function () {
     const m = AudioMgr.toggleMute();
