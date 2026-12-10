@@ -6932,23 +6932,33 @@ window.EPI_BOOT = (function () {
   // Key hints name keys a touch player does not have.
   const HINT_KEYS_OK = !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
   const hintQueue = [];
-  let hintTicker = null, hintHoldUntil = 0;
+  // keysHintPending: a new game's key hint is still to come, so task hints wait behind it (keys first). Once the
+  // player is on foot (keysHintOnFoot set) it goes back in the queue until it has played, since a story line that
+  // starts first can make AudioMgr drop it as stale.
+  let hintTicker = null, hintHoldUntil = 0, keysHintPending = false, keysHintOnFoot = null;
+  const TASK_HINT_IDS = Object.keys(TASK_HINTS).map(function (w) { return TASK_HINTS[w]; });
   function hintVoiced(id) { return (state.voicedHints || []).indexOf(id) !== -1; }
   // also: ids the hint covers, recorded with it so a later hint does not repeat it.
   function queueHint(id, still, also, first) {
     if (hintVoiced(id) || hintQueue.some(function (h) { return h.id === id; })) return;
-    const h = { id: id, still: still, also: also || [] };
+    const h = { id: id, still: still, also: also || [], task: TASK_HINT_IDS.indexOf(id) !== -1 };
     if (first) hintQueue.unshift(h); else hintQueue.push(h);
     if (hintTicker) return;
     hintTicker = GameTime.every(0.25, function () {
+      if (keysHintPending && keysHintOnFoot && !hintVoiced("hint_keys") && !hintQueue.some(function (q) { return q.id === "hint_keys"; })) {
+        hintQueue.unshift({ id: "hint_keys", still: keysHintOnFoot, also: [], task: false });
+      }
       if (!hintQueue.length) { GameTime.cancel(hintTicker); hintTicker = null; return; }
       if (hudCinematic || GameTime.now() < hintHoldUntil || AudioMgr.isVoicePlaying()) return;
-      const next = hintQueue.shift();
+      const at = hintQueue.findIndex(function (q) { return !(keysHintPending && q.task); });
+      if (at === -1) return;
+      const next = hintQueue.splice(at, 1)[0];
       if (hintVoiced(next.id) || (next.still && !next.still())) return;
       // Held until the hint has started (or dropped as stale) and, when muted, until its subtitle has been read.
       hintHoldUntil = GameTime.now() + 9;
       AudioMgr.playHint(next.id, HINT_TEXT[next.id], { onPlay: function () {
         hintHoldUntil = GameTime.now() + Math.max(4, HINT_TEXT[next.id].length * 0.065);
+        if (next.id === "hint_keys") keysHintPending = false;
         [next.id].concat(next.also).forEach(function (hid) { state = SIM.markHintVoiced(state, hid); });
         saveState();
       } });
@@ -9118,16 +9128,19 @@ window.EPI_BOOT = (function () {
     // In Act 1 David reads the keys and the subtitle shows them, so there is no key card.
     if (!ACTS_LOCKED) HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"], ["Tab", "Console"]]);
     else if (HINT_KEYS_OK) {
-      // Only once the player is on foot: not in a car seat, a close-up or a scripted shot.
-      const onFoot = function () { return cameraMode === "fp" && !FP.isFocused() && !hudCinematic; };
-      if (onFoot()) queueHint("hint_keys", onFoot, null, true);
-      else {
-        const keysWatch = GameTime.every(0.5, function () {
-          if (!onFoot()) return;
-          GameTime.cancel(keysWatch);
-          queueHint("hint_keys", onFoot, null, true);
-        });
-      }
+      // Only once the player is on foot: not behind a loading screen, in a car seat (the prologue seats the player once
+      // the lot has loaded), a close-up or a scripted shot, and steadily so for 1 s.
+      const onFoot = function () { return cameraMode === "fp" && !FP.isFocused() && !hudCinematic && !document.body.classList.contains("epi-loading"); };
+      let footSince = null;
+      keysHintPending = !hintVoiced("hint_keys");
+      const keysWatch = GameTime.every(0.25, function () {
+        if (!onFoot()) { footSince = null; return; }
+        if (footSince === null) footSince = GameTime.now();
+        if (GameTime.now() - footSince < 1) return;
+        GameTime.cancel(keysWatch);
+        keysHintOnFoot = onFoot;
+        queueHint("hint_keys", onFoot, null, true);
+      });
     }
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
 
