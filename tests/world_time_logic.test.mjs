@@ -93,7 +93,7 @@ test("An overnight shipment leaves at pickup and arrives the next morning, and t
   assert.deepEqual(res.events.map((e) => e.type), ["shipment_departed", "shipment_delivered", "morning_ringing"]);
   s = res.state;
   assert.equal(s.day, dayPacked + 1);
-  assert.equal(s.clockMin, sim.DAY_START_MIN);
+  assert.equal(s.clockMin, sim.DAY_START_MIN + 10, "the phone rings at 6:40");
   assert.equal(s.shipments[0].departDay, dayPacked);
   assert.equal(s.shipments[0].arriveDay, dayPacked + 1);
 
@@ -242,7 +242,7 @@ test("The clock moves only by actions with a stated cost", () => {
   assert.equal(sim.installPart(s, 5, 12.0).state.clockMin, s.clockMin, "a refused action costs no time");
 
   s = manufacturing();
-  assert.equal(s.clockMin, sim.DAY_START_MIN + sim.ACTION_COSTS.phone_call);
+  assert.equal(s.clockMin, sim.DAY_START_MIN + 10 + sim.ACTION_COSTS.phone_call);
   assert.equal(s.timeOfDay, "morning");
   s = sim.orderKits(s, 12).state;
   const before = s.clockMin;
