@@ -1962,6 +1962,9 @@ body.workbenchActive #milestoneToastHost {
 <script>
 /*ACT2_UI*/
 </script>
+<script src="crew_work.js"></script>
+<script src="crew_work_3d.js"></script>
+<script src="crew_work_host.js"></script>
 <script src="org_hiring.js"></script>
 <script src="plants_network.js"></script>
 <script src="factory_sim.js"></script>
@@ -7096,6 +7099,10 @@ body.workbenchActive #milestoneToastHost {
       frameCount++;
     }
 
+    if (window.EPIPHANY_CREW_WORK_HOST) {
+      window.EPIPHANY_CREW_WORK_HOST.frame(dt, !(depotLotActive || pitchRoomActive || factoryFloorActive), camera);
+    }
+
     if (depotLotActive && depotLot) {
       depotLot.tickAndRender(dt, elapsed);
       return;
@@ -7695,6 +7702,31 @@ body.workbenchActive #milestoneToastHost {
       enterDepotLot: enterDepotLot,
       enterPitchRoom: enterPitchRoom,
       enterFactoryFloor: enterFactoryFloor
+    });
+  }
+
+  if (window.EPIPHANY_CREW_WORK_HOST) {
+    window.EPIPHANY_CREW_WORK_HOST.install({
+      getState: function () { return state; },
+      getScene: function () { return scene; },
+      getPartTemplates: function () { return glbThermolockLoaded ? partTemplates : null; },
+      getPartSpec: function () {
+        const spec = ASSET_MANIFEST.thermolockSpec;
+        const restY = {};
+        for (let i = 1; i <= 20; i++) {
+          const p = spec && spec.parts ? spec.parts["part_" + String(i).padStart(2, "0")] : null;
+          restY[i] = p && p.trayLocalPos ? p.trayLocalPos[1] : 0.02;
+        }
+        return { installed: INSTALLED_OFFSETS, installedRot: INSTALLED_ROTS, exploded: EXPLODED_OFFSETS, trayRot: TRAY_ROTS, restY: restY };
+      },
+      getToolTemplate: function () { return glbCrewTemplate ? glbCrewTemplate.getObjectByName("prop_torque_driver") : null; },
+      buildFigure: function (worker) { return window.EPIPHANY_ACT2_UI ? window.EPIPHANY_ACT2_UI.buildWorkerFigure(worker) : null; },
+      disposeFigure: function (fig) { if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.disposeWorkerFigure(fig); },
+      onStateChanged: function () {
+        saveState();
+        updateHud();
+        if (!document.getElementById("factoryModal").classList.contains("hidden")) renderConsoleTab();
+      }
     });
   }
 

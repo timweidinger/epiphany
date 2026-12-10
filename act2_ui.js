@@ -389,12 +389,14 @@
     const metalMat = new THREE.MeshStandardMaterial({ color: 0xaab4bf, metalness: 0.88, roughness: 0.24, envMapIntensity: 0.85 });
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xb68432, metalness: 0.90, roughness: 0.26, envMapIntensity: 0.85 });
 
+    // With the live crew work loop, the worker, parts, tools and boxes are drawn by crew_work_3d.js.
+    const liveCrew = !!root.EPIPHANY_CREW_WORK_HOST;
     const glbTableSrc = crewGlb ? crewGlb.getObjectByName("prop_folding_table") : null;
     if (glbTableSrc) {
       const tblClone = glbTableSrc.clone(true);
       tblClone.position.set(0, 0, 0);
       g.add(tblClone);
-      const binSrc = crewGlb.getObjectByName("prop_tool_bin");
+      const binSrc = liveCrew ? null : crewGlb.getObjectByName("prop_tool_bin");
       if (binSrc) {
         const binL = binSrc.clone(true);
         binL.position.set(-0.36, 0.764, -0.11);
@@ -405,7 +407,7 @@
         binR.rotation.y = -0.18;
         g.add(binR);
       }
-      const drvSrc = crewGlb.getObjectByName("prop_torque_driver");
+      const drvSrc = liveCrew ? null : crewGlb.getObjectByName("prop_torque_driver");
       if (drvSrc) {
         const drv = drvSrc.clone(true);
         drv.position.set(0.24, 0.772, 0.09);
@@ -431,6 +433,8 @@
         g.add(leg);
       });
     }
+
+    if (liveCrew) return g;
 
     // Machined 6061-T6 aluminum ThermoLock housings & brass wax actuators sitting on the ESD work mat
     const valveGeo = new THREE.CylinderGeometry(0.030, 0.030, 0.062, 14);
@@ -512,6 +516,18 @@
     }
 
     return g;
+  }
+
+  // The hired person as a posable figure (same model mapping as the static stations).
+  function buildWorkerFigure(worker) {
+    const crewGlb = bridge && bridge.getCrewGlb ? bridge.getCrewGlb() : null;
+    const archInfo = getWorkerArchetypeInfo(worker);
+    const src = crewGlb ? crewGlb.getObjectByName(archInfo.node) : null;
+    if (!src) return null;
+    const fig = src.clone(true);
+    fig.position.set(0, 0, 0);
+    fig.scale.setScalar(archInfo.scale);
+    return fig;
   }
 
   function syncGarageCrew3D(state) {
@@ -1485,6 +1501,8 @@
     onCrewGlbReady: onCrewGlbReady,
     tick3D: tick3D,
     onPilotPOAccepted: onPilotPOAccepted,
+    buildWorkerFigure: buildWorkerFigure,
+    disposeWorkerFigure: disposeGroup3D,
     getWorkerArchetypeInfo: getWorkerArchetypeInfo
   };
 })(typeof window !== "undefined" ? window : globalThis);
