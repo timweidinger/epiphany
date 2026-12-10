@@ -3167,7 +3167,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   const eurekaLight = new THREE.PointLight(0x1a8832, 0.0, 1.8, 2.0);
   eurekaLight.position.set(-0.76, 1.24, -2.22);
   scene.add(eurekaLight);
-  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
+  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ THREE: THREE, lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
   const dynoReflections = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.createDynoReflections({ THREE: THREE, renderer: renderer, scene: scene }) : null;
   // Re-render the dyno's reflections once the room is complete and after each lighting change (never per frame).
   function scheduleDynoReflections() {
@@ -3239,6 +3239,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   fxWindowBeam.position.set(-3.34, 1.72, 0.45);
   fxWindowBeam.rotation.set(-0.18, 0.0, 1.12);
   scene.add(fxWindowBeam);
+  if (garageLighting) garageLighting.setWindowBeam(fxWindowBeam);
 
   // 3. Morning Garage-Door Upper Glass Panes Horizontal Golden Sunbeams (towards ringing wall telephone!)
   const fxDoorBeamMat = createVolumetricBeamMat(0xffc060, 0.0);
@@ -5150,6 +5151,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       loader.load("assets/garage_shell.glb", function (gltf) {
         window.EPIPHANY_GARAGE_WORLD.attach("shell", gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
         glbGarageShellLoaded = true;
+        if (garageLighting) garageLighting.attachShell(gltf.scene);
         scheduleDynoReflections();
       });
     }
@@ -6537,7 +6539,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         m.emissiveIntensity = 2.35;
       });
       if (lookdevPipeline) {
-        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 1.0 });
+        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 0.0 });
       } else {
         renderer.toneMappingExposure = 1.08;
       }
