@@ -5579,7 +5579,8 @@ window.EPI_BOOT = (function () {
         const fluidPos = (ip.dyno_fluid && ip.dyno_fluid.pos) || [dynoPos[0] - 0.044, dynoPos[1] + 0.106, dynoPos[2] + 0.004];
         eurekaLight.position.set(dynoPos[0], dynoPos[1] + 0.34, dynoPos[2] + 0.14);
         dynoGlowLight.position.set(fluidPos[0], fluidPos[1] + 0.07, fluidPos[2] + 0.03);
-        dynoReplicaHolder.position.set(dynoPos[0] + 0.19, dynoPos[1] + 0.052, dynoPos[2] - 0.06);
+        // The valve under test sits in line with the tee's right port (garage.py: x 0.135..0.287, tee y 0.068, z 0.010)
+        dynoReplicaHolder.position.set(dynoPos[0] + 0.205, dynoPos[1] + 0.063, dynoPos[2] - 0.002);
         if (dynoBubblesMesh) {
           dynoBubblesMesh.position.set(fluidPos[0], fluidPos[1], fluidPos[2]);
           dynoBubblesMesh.visible = true;
@@ -8843,12 +8844,14 @@ window.EPI_BOOT = (function () {
       smoothLook.lerp(desiredLook, Math.min(1, dt * 7));
       camera.lookAt(smoothLook);
       if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.48, camera.position.distanceTo(desiredLook)), 1.16);
-      // Focus follows the part in flight to its seat, else the surface under the mouse cursor, else the view's
-      // center, which is the assembly or wherever the camera has moved in (a hole, the vise)
+      // Focus follows the part in hand (hands-on drag) or in flight to its seat, else the surface under the mouse
+      // cursor, else the view's center, which is the assembly or wherever the camera has moved in (a hole, the vise)
       benchFocusUv = benchCursorUv;
       const flying = Object.keys(partAnims);
-      if (flying.length && partMeshes[flying[flying.length - 1]]) {
-        partMeshes[flying[flying.length - 1]].getWorldPosition(_benchFocusP).project(camera);
+      const heldId = handsOn ? handsOn.getHeld() : null;
+      const focusPartId = heldId !== null && heldId !== undefined ? heldId : flying[flying.length - 1];
+      if (focusPartId !== undefined && partMeshes[focusPartId]) {
+        partMeshes[focusPartId].getWorldPosition(_benchFocusP).project(camera);
         if (Math.abs(_benchFocusP.x) < 0.95 && Math.abs(_benchFocusP.y) < 0.95 && _benchFocusP.z < 1) {
           benchFocusUv = { x: _benchFocusP.x * 0.5 + 0.5, y: _benchFocusP.y * 0.5 + 0.5 };
         }
@@ -8870,7 +8873,8 @@ window.EPI_BOOT = (function () {
     if (lookdevPipeline) {
       const benchView = !customCamOverride && state.phase !== "title" && cameraMode === "workbench";
       lookdevPipeline.setAutoFocus(
-        !customCamOverride && state.phase !== "title" && (cameraMode === "fp" || benchView),
+        // At the dyno the player can turn the head about the station view, so focus samples the turned view's center
+        !customCamOverride && state.phase !== "title" && (cameraMode === "fp" || cameraMode === "dyno" || benchView),
         benchView ? benchFocusUv : null,
         benchView ? 0.18 : 0.07
       );

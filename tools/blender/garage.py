@@ -1330,6 +1330,22 @@ def build_materials():
     mats["aged_brass"] = make_pbr_mat(
         "Mat_Aged_Brass", brass_base, brass_orm, _sobel_normal(0.55 * stl512 + 0.45 * enl512, 3.4), normal_strength=0.45
     )
+    # The gauge bezel has hung on a shop bench for years: browner, duller brass with mottled brown tarnish and
+    # handling grime; the lathe recesses darken further through the baked crevice AO in its vertex colors.
+    gb_tarnish = np.clip(0.35 + 0.9 * (_fbm(512, [4, 12, 40], 733) - 0.5) + 0.25 * br_tarnish, 0.0, 1.0)
+    gauge_brass_base = np.clip(
+        np.array([0.64, 0.50, 0.29], dtype=np.float32) * (1.0 - 0.38 * gb_tarnish[:, :, None])
+        * np.array([1.0, 0.97, 0.92], dtype=np.float32) ** (gb_tarnish[:, :, None] * 3.0),
+        0.05, 0.80
+    )
+    gauge_brass_orm = np.stack([
+        np.clip(0.82 - 0.10 * gb_tarnish, 0.54, 1.0),
+        np.clip(0.36 + 0.26 * gb_tarnish + 0.06 * (1.0 - stl512), 0.30, 0.70),
+        np.clip(0.90 - 0.10 * gb_tarnish, 0.74, 0.96),
+    ], axis=-1)
+    mats["gauge_brass"] = make_pbr_mat(
+        "Mat_Aged_Brass_Gauge", gauge_brass_base, gauge_brass_orm, _sobel_normal(0.55 * stl512 + 0.45 * enl512, 3.4), normal_strength=0.45
+    )
 
     # 7H. RED/BLACK BRAIDED THERMOCOUPLE SENSOR WIRE (256px diagonal woven jacket!)
     S = 256
@@ -3829,19 +3845,27 @@ def build_workbench_zone(mats):
     gauge_faces = set(bm.faces) - faces_before_gauge
 
     # 6. Zero-Segmentation Sweeping Braided Stainless-Steel AN-8 Hoses (120 smooth rings x 28 radial segs!) + Crisp Worm-Gear Clamps!
-    # A. Hero sweeping right-arch braided stainless hose (top elbow -> wide graceful right arc -> brass tee right port!)
+    # A. Main braided hose: top elbow -> right arc down past the right upright -> the valve under test's far port.
+    #    The valve (dynoReplicaHolder in game.html) sits in line with the tee's right port at x 0.135..0.287,
+    #    joined to the tee by a short brass nipple, so the hose runs beside the valve, never in front of it.
+    valve_x0, valve_x1 = 0.135, 0.287
     hose_main = [
         (cyl_x + 0.026, 0.312, cyl_z),
         (+0.055, 0.316, +0.002),
-        (+0.148, 0.288, -0.004),
-        (+0.200, 0.212, -0.004),
-        (+0.194, 0.122, +0.004),
-        (+0.144, 0.072, +0.010),
-        (tee_x + 0.026, tee_y, tee_z),
+        (+0.150, 0.294, +0.000),
+        (+0.245, 0.242, +0.004),
+        (+0.318, 0.160, +0.008),
+        (+0.334, 0.098, +0.010),
+        (+0.318, 0.072, tee_z),
+        (valve_x1 + 0.004, tee_y, tee_z),
     ]
     custom_uv_faces.update(bm_braided_hose_gltf(bm, hose_main, 0.0112, segs=28, mat_idx=4, subdiv=28, u_reps=1.25, v_per_m=15.0, weave_amp=0.0, target_rings=108))
     bm_worm_clamp_gltf(bm, (cyl_x + 0.034, 0.312, cyl_z), 0.0112, axis="X", band_mat_idx=0, screw_mat_idx=1, slot_mat_idx=8, housing_angle_deg=24.0)
-    bm_worm_clamp_gltf(bm, (tee_x + 0.032, tee_y, tee_z), 0.0112, axis="X", band_mat_idx=0, screw_mat_idx=1, slot_mat_idx=8, housing_angle_deg=36.0)
+    bm_worm_clamp_gltf(bm, (valve_x1 + 0.012, tee_y, tee_z), 0.0112, axis="X", band_mat_idx=0, screw_mat_idx=1, slot_mat_idx=8, housing_angle_deg=36.0)
+    # Brass close nipple from the tee's right port to the valve's near port, with a hex union nut at the valve
+    nip_x0 = tee_x + 0.024
+    bm_cyl(bm, ((nip_x0 + valve_x0) * 0.5, tee_y, tee_z), 0.0085, 0.0085, valve_x0 - nip_x0, axis="X", segs=18, mat_idx=3)
+    bm_chamfered_hex_gltf(bm, (valve_x0 - 0.006, tee_y, tee_z), 0.0130, 0.012, axis="X", mat_idx=3, chamfer=0.0015)
 
     # B. Lower return braided stainless hose (bottom manifold elbow -> under frame -> rear of brass tee)
     hose_bot = [
@@ -3934,7 +3958,10 @@ def build_workbench_zone(mats):
     bmesh.ops.delete(bm, geom=list(gauge_faces), context="FACES")
     obj_dyno = finish_obj("prop_dyno_rig", bm, dyno_mats, loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
     objs.append(obj_dyno)
-    obj_gauge = finish_obj("prop_dyno_gauge", gauge_bm, dyno_mats, loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
+    for f in gauge_bm.faces:
+        if f.material_index == 3:
+            f.material_index = len(dyno_mats)
+    obj_gauge = finish_obj("prop_dyno_gauge", gauge_bm, dyno_mats + [mats["gauge_brass"]], loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
     objs.append(obj_gauge)
 
     # Recessed Printed Bourdon Gauge Dial Face (3.5mm behind the flat glass lens for true optical parallax!)
