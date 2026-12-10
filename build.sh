@@ -156,6 +156,7 @@ fi
 [ -f globe_map_3d.js ] && cp globe_map_3d.js dist/globe_map_3d.js
 [ -f oem_ui.js ] && cp oem_ui.js dist/oem_ui.js
 [ -f assembly_verbs.js ] && cp assembly_verbs.js dist/assembly_verbs.js
+[ -f plant_3d.js ] && cp plant_3d.js dist/plant_3d.js
 if [ -f epiphany_aa.js ]; then
   AA_ESBUILD="$(command -v esbuild || true)"
   [ -z "$AA_ESBUILD" ] && [ -x "/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild" ] && AA_ESBUILD="/home/tim/projects/timweidinger.com/node_modules/.bin/esbuild"
@@ -257,13 +258,13 @@ open("dist/index.html", "w", encoding="utf-8").write(out)
 '
 
 # Enforce zero em dashes and American English spelling
-if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js fp_controls.js tools/build_collision.mjs globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js assembly_verbs.js epiphany_hud.js garage_world.js tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js fp_controls.js tools/build_collision.mjs globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js assembly_verbs.js epiphany_hud.js garage_world.js plant_3d.js tools/blender/plant_lot.py tools/blender/plant_common.py tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "EM DASH FOUND" >&2
   exit 1
 fi
 
 BRIT='colour|centre|\bgrey\b|defence|behaviour|favour|armour|travelled|cancelled|organis(e|ing|ation)|realis(e|ing)|analys(e|ing)\b|licence|neighbour|honour'
-if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js fp_controls.js tools/build_collision.mjs globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js assembly_verbs.js epiphany_hud.js garage_world.js tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js fp_controls.js tools/build_collision.mjs globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js assembly_verbs.js epiphany_hud.js garage_world.js plant_3d.js tools/blender/plant_lot.py tools/blender/plant_common.py tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "BRITISH SPELLING FOUND" >&2
   exit 1
 fi

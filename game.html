@@ -1959,6 +1959,10 @@ window.EPI_BOOT = (function () {
 <script src="assembly_verbs.js"></script>
 <script src="epiphany_hud.js"></script>
 <script src="garage_world.js"></script>
+<script>
+  // Prologue plant (employee lot, entrance, press floor): only with ?prologue=1 until the story wires it in.
+  if (new URLSearchParams(location.search).get("prologue") === "1") document.write('<script src="plant_3d.js"><\/script>');
+</script>
 
 <script>
 (function () {
@@ -7983,6 +7987,41 @@ window.EPI_BOOT = (function () {
     AudioMgr.playSfx("sfx_order_chime");
   }
 
+  // ===================== Prologue plant (behind ?prologue=1) =====================
+  const plant = window.EPIPHANY_PLANT_3D ? window.EPIPHANY_PLANT_3D.createPlant3D({ renderer: renderer }) : null;
+  let plantActive = false;
+
+  function enterPlant(space, opts) {
+    if (!plant || plantActive) return Promise.resolve(null);
+    if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
+    if (state.phase === "title") beginSession(null);
+    leaveGarageGate();
+    if (document.pointerLockElement) {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
+    plantActive = true;
+    document.getElementById("hud").classList.add("hidden");
+    document.getElementById("subtitleBar").classList.add("hidden");
+    return plant.mount(space || "lot", opts || {});
+  }
+
+  function exitPlant() {
+    if (!plant || !plantActive) return;
+    plant.unmount();
+    resumeGaragePerf();
+    plantActive = false;
+    renderer.setRenderTarget(null);
+    if (lookdevPipeline) {
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+      lookdevPipeline.setSize(window.innerWidth, window.innerHeight);
+      lookdevPipeline.syncDiagnostics();
+    }
+    document.getElementById("hud").classList.remove("hidden");
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+  }
+
   function exitDepotLot() {
     if (!depotLot || !depotLotActive) return;
     depotLot.unmount();
@@ -8493,6 +8532,11 @@ window.EPI_BOOT = (function () {
       return;
     }
 
+    if (plantActive && plant) {
+      plant.tickAndRender(dt, elapsed);
+      return;
+    }
+
     if (pitchRoomActive && pitchRoom) {
       pitchRoom.tickAndRender(dt, elapsed);
       return;
@@ -8969,6 +9013,7 @@ window.EPI_BOOT = (function () {
   }
 
   window.addEventListener("resize", function () {
+    if (plant && plantActive) plant.resize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -8986,6 +9031,8 @@ window.EPI_BOOT = (function () {
   // Expose deterministic inspection/control API for automated verification
   window.__EPIPHANY__ = {
     getState: function () { return state; },
+    // Prologue plant, present only with ?prologue=1.
+    plant: plant ? { enter: enterPlant, exit: exitPlant, isActive: function () { return plantActive; }, api: plant } : null,
     // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
     hud: {
       setCinematic: function (on) { hudCinematic = !!on; document.body.classList.toggle("epiCinematic", hudCinematic); showFpTarget(cameraMode === "fp" ? FP.getTarget() : null); },
