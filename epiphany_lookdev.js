@@ -3134,7 +3134,7 @@
   }
   function applyPathTracerSampleClamp(pt) {
     const mat = pt && pt._pathTracer && pt._pathTracer.material;
-    if (!mat) return false;
+    if (!mat || typeof mat.fragmentShader !== "string") return false;
     const patched = patchPathTracerSampleClamp(mat.fragmentShader);
     if (!patched) return mat.fragmentShader.indexOf("EPI_SAMPLE_CLAMP") !== -1;
     mat.fragmentShader = patched;
