@@ -410,7 +410,7 @@ def _rot_axis(pts, pivot, axis, angle):
     return pivot[None, :] + d * c + uxd * s + u[None, :] * (udotd * (1.0 - c))
 
 
-def pose_makehuman_verts(verts_m, groups, seated=False):
+def pose_makehuman_verts(verts_m, groups, seated=False, feminine=False):
     """
     100% Clean Capsule-Weighted Anatomical Posing of MakeHuman A-pose:
       - Natural relaxed arm hang, soft elbow bend (14-18 deg), forearm pronation (palms inward / tabletop-down)
@@ -451,10 +451,11 @@ def pose_makehuman_verts(verts_m, groups, seated=False):
         fa_side_tag[in_fa & (d_fa <= d_up + 0.015) & (t_fa > 0.03)] = int(side_sign)
 
         # Bring upper arm naturally close to torso (38 deg standing, 34 deg seated)
-        ang_z = -side_sign * math.radians(38.0 if not seated else 34.0)
+        ang_z = -side_sign * math.radians(38.0 if not seated else (31.0 if feminine else 34.0))
         rot_v = _rot_z(v, sh, ang_z)
         if seated:
-            rot_v = _rot_x(rot_v, sh, math.radians(-22.0))
+            sh_pitch = -26.0 if feminine else -22.0
+            rot_v = _rot_x(rot_v, sh, math.radians(sh_pitch))
         else:
             rot_v = _rot_x(rot_v, sh, math.radians(4.0))
         v = v * (1.0 - w_arm[:, None]) + rot_v * w_arm[:, None]
@@ -462,8 +463,8 @@ def pose_makehuman_verts(verts_m, groups, seated=False):
         el_new = _rot_z(el[None, :], sh, ang_z)[0]
         ha_new = _rot_z(ha[None, :], sh, ang_z)[0]
         if seated:
-            el_new = _rot_x(el_new[None, :], sh, math.radians(-22.0))[0]
-            ha_new = _rot_x(ha_new[None, :], sh, math.radians(-22.0))[0]
+            el_new = _rot_x(el_new[None, :], sh, math.radians(sh_pitch))[0]
+            ha_new = _rot_x(ha_new[None, :], sh, math.radians(sh_pitch))[0]
         else:
             el_new = _rot_x(el_new[None, :], sh, math.radians(4.0))[0]
             ha_new = _rot_x(ha_new[None, :], sh, math.radians(4.0))[0]
@@ -566,12 +567,18 @@ def pose_makehuman_verts(verts_m, groups, seated=False):
 
     j_posed = compute_joints(v, groups)
     if seated:
+        # Seat height calibration for shorter seated executive so elbows clear y=0.750 tabletop cleanly!
+        if feminine:
+            hip_y = float(j_posed["joint-pelvis"][1])
+            w_upper = _smoothstep(hip_y - 0.14, hip_y + 0.04, v[:, 1])
+            v[:, 1] += 0.036 * w_upper
+            j_posed = compute_joints(v, groups)
         pel_z = float(j_posed["joint-pelvis"][2])
         v[:, 2] -= (pel_z - 0.01)
         j_posed = compute_joints(v, groups)
         # Calibrate seated forearm pitch gently so palms rest cleanly ON the y=0.750 walnut tabletop
-        # (target wrist center y = 0.790m -> bottom of palm/fingers at y = 0.764..0.778m, ZERO clipping on 1.69m female exec!)
-        target_wrist_y = 0.790
+        # (target wrist center y = 0.786m -> bottom of palm/fingers at y = 0.760..0.774m, ZERO clipping or elbow kink!)
+        target_wrist_y = 0.786 if feminine else 0.788
         for side_sign, el_k, ha_k in ((+1.0, "joint-l-elbow", "joint-l-hand"), (-1.0, "joint-r-elbow", "joint-r-hand")):
             el_p = j_posed[el_k].copy()
             ha_p = j_posed[ha_k].copy()
@@ -590,6 +597,119 @@ def pose_makehuman_verts(verts_m, groups, seated=False):
         j_posed = compute_joints(v, groups)
 
     return v, j_posed, arm_side_tag, fa_side_tag
+
+
+def sculpt_masculine_chest(v_posed, joints, body_faces, arm_side_tag):
+    """
+    Explicitly sculpt-flatten MakeHuman's neutral/androgynous twin breast mounds on ALL male bodies
+    so the front torso forms a broad, straight, masculine barrel/pectoral plane with ZERO female bust
+    contours under any lighting angle. Runs BEFORE vertex-normal computation and garment tailoring!
+    """
+    v = v_posed.copy()
+    pelvis = joints["joint-pelvis"]
+    neck_pos = joints["joint-neck"]
+    l_sh = joints["joint-l-shoulder"]
+    r_sh = joints["joint-r-shoulder"]
+
+    y_lo = float(pelvis[1] + 0.055)
+    y_hi = float(neck_pos[1] - 0.012)
+    y_span = max(y_hi - y_lo, 0.10)
+    z_ctr = float(pelvis[2])
+    x_half = max(0.165, 0.5 * (abs(float(l_sh[0])) + abs(float(r_sh[0]))) * 0.94)
+
+    body_vids = sorted({vi for f in body_faces for vi in f})
+    bv = v[body_vids]
+
+    # Measure smooth centerline sternum/ribcage front depth profile across vertical slices
+    n_bins = 12
+    vt_bins = np.linspace(0.0, 1.0, n_bins, dtype=np.float32)
+    z_prof = np.zeros(n_bins, dtype=np.float32)
+    for bi, vt_c in enumerate(vt_bins):
+        yc = y_lo + vt_c * y_span
+        mid = bv[(np.abs(bv[:, 1] - yc) < 0.026) & (np.abs(bv[:, 0]) < 0.032) & (bv[:, 2] > z_ctr + 0.02)]
+        if len(mid) > 0:
+            z_prof[bi] = float(np.percentile(mid[:, 2], 70)) - z_ctr
+        else:
+            z_prof[bi] = z_prof[bi - 1] if bi > 0 else 0.135
+
+    # Build a clean monotonic masculine sternum/ribcage depth curve (broad upper pec barrel, flat lower chest/abs, zero under-bust crease!)
+    mid_depth = float(np.percentile(z_prof[2:8], 65))
+    upper_depth = max(mid_depth, float(z_prof[5:9].max()))
+    clav_depth = float(z_prof[-1])
+    belly_depth = float(z_prof[1])
+    clean_prof = np.zeros(n_bins, dtype=np.float32)
+    for bi, vt_c in enumerate(vt_bins):
+        if vt_c < 0.55:
+            t = vt_c / 0.55
+            st = t * t * (3.0 - 2.0 * t)
+            clean_prof[bi] = belly_depth * (1.0 - st) + upper_depth * st
+        elif vt_c < 0.78:
+            # Flat broad masculine pectoral plane across mid/upper chest
+            t = (vt_c - 0.55) / 0.23
+            clean_prof[bi] = upper_depth * (1.0 - 0.04 * t)
+        else:
+            t = (vt_c - 0.78) / 0.22
+            st = t * t * (3.0 - 2.0 * t)
+            clean_prof[bi] = (upper_depth * 0.96) * (1.0 - st) + clav_depth * st
+
+    # Sculpt every front torso vertex smoothly onto the convex masculine barrel plane (clamping BOTH breast mounds IN and sternum hollows OUT!)
+    chest_mask_idx = []
+    for vi in body_vids:
+        if arm_side_tag[vi] != 0:
+            continue
+        p = v[vi]
+        rz = float(p[2] - z_ctr)
+        if rz <= 0.018:
+            continue
+        vt = (float(p[1]) - y_lo) / y_span
+        if vt < 0.08 or vt > 0.96:
+            continue
+        ax = abs(float(p[0]))
+        if ax > x_half * 1.06:
+            continue
+
+        # Smooth vertical & lateral blend masks
+        wy = float(_smoothstep(0.10, 0.28, vt)) * (1.0 - float(_smoothstep(0.84, 0.96, vt)))
+        wx = 1.0 - float(_smoothstep(x_half * 0.74, x_half * 1.04, ax))
+        w = wy * wx
+        if w <= 1e-4:
+            continue
+
+        center_d = float(np.interp(vt, vt_bins, clean_prof))
+        # Broad gently-convex masculine chest cross-section: strictly non-increasing with |x| -> ZERO twin breast lobes!
+        xn = min(1.0, ax / max(x_half, 1e-4))
+        barrel_z = z_ctr + center_d * (1.0 - 0.34 * (xn * xn))
+
+        if p[2] > barrel_z:
+            # Firmly flatten protruding female breast mounds inward to masculine pectoral plane
+            v[vi, 2] = p[2] * (1.0 - 0.97 * w) + barrel_z * (0.97 * w)
+        else:
+            # Gently bridge sternum cleavage / under-bust valley forward to masculine ribcage plane
+            v[vi, 2] = p[2] * (1.0 - 0.88 * w) + barrel_z * (0.88 * w)
+        chest_mask_idx.append(vi)
+
+    # 4-pass neighbor Laplacian Z-relaxation over sculpted male chest vertices so normals are glass-smooth
+    if chest_mask_idx:
+        cset = set(chest_mask_idx)
+        adj = {vi: set() for vi in chest_mask_idx}
+        for f in body_faces:
+            for a in f:
+                if a in cset:
+                    for b in f:
+                        if b != a:
+                            adj[a].add(b)
+        for _ in range(4):
+            z_new = {}
+            for vi in chest_mask_idx:
+                nbs = adj[vi]
+                if not nbs:
+                    continue
+                avg_z = sum(float(v[b, 2]) for b in nbs) / len(nbs)
+                z_new[vi] = float(v[vi, 2]) * 0.55 + avg_z * 0.45
+            for vi, zv in z_new.items():
+                v[vi, 2] = zv
+
+    return v
 
 
 # ---------------------------------------------------------------------------
@@ -642,53 +762,77 @@ def build_photo_face_maps(name, photo_path, lm, skin_pore_plate, seed, size=768,
     sampled = _bilinear_sample(src, u_src, v_src)
 
     # Blend macro photographic skin pore plate smoothly across sides of face, ears & neck!
-    # Sample outer cheek directly from the face photo so the side-cheek cross-fade is 100% invisible!
+    # Sample per-row outer face boundary color directly from the portrait so cheek/jaw/neck cross-fade is 100% invisible!
     outer_y = int((lm["v_nose"] * 0.45 + lm["v_eye"] * 0.55) * sh)
     outer_x = int((0.50 + lm["eye_dx"] * 1.42) * sw)
     outer_cheek = src[outer_y - 14:outer_y + 14, outer_x - 14:outer_x + 14].mean(axis=(0, 1))
-    side_tone = skin_sample * 0.55 + outer_cheek * 0.45
+    side_tone = skin_sample * 0.50 + outer_cheek * 0.50
 
     pore_resized = _resize_rgb(skin_pore_plate, size, size)
     pore_lum = 0.299 * pore_resized[:, :, 0] + 0.587 * pore_resized[:, :, 1] + 0.114 * pore_resized[:, :, 2]
     pore_detail = pore_lum / max(float(pore_lum.mean()), 1e-4)
     macro_n = _fbm(size, [4, 10], seed=seed + 23)
 
-    side_skin = np.zeros((size, size, 3), dtype=np.float32)
-    neck_mix = _smoothstep(0.28, 0.08, vv)
+    # Compute smooth per-row boundary skin color along the face edge (0.48 <= edge_ratio <= 0.72) to erase jaw/cheek seams!
+    edge_ratio = np.abs(raw_u_off) / np.maximum(safe_hw, 1e-4)
+    bg_dist = np.abs(sampled - bg_col[None, None, :]).max(axis=2)
+    not_bg = _smoothstep(0.055, 0.13, bg_dist)
+    samp_lum = 0.299 * sampled[:, :, 0] + 0.587 * sampled[:, :, 1] + 0.114 * sampled[:, :, 2]
+    skin_lum = float(0.299 * skin_sample[0] + 0.587 * skin_sample[1] + 0.114 * skin_sample[2])
+    valid_skin_band = (
+        (edge_ratio > 0.40) & (edge_ratio < 0.72) & (abs_ang < 0.92)
+        & (bg_dist > 0.10) & (samp_lum > skin_lum * 0.52) & (samp_lum < skin_lum * 1.45)
+    )
+    row_tone = np.zeros((size, 3), dtype=np.float32)
+    neck_mix_1d = _smoothstep(0.28, 0.08, v_lin)
+    for r_i in range(size):
+        fallback_c = side_tone * (1.0 - neck_mix_1d[r_i]) + neck_sample * neck_mix_1d[r_i]
+        m_row = valid_skin_band[r_i]
+        if int(m_row.sum()) >= 6 and 0.16 <= v_lin[r_i] <= 0.78:
+            row_mean = sampled[r_i, m_row].mean(axis=0)
+            row_tone[r_i] = row_mean * 0.65 + fallback_c * 0.35
+        else:
+            row_tone[r_i] = fallback_c
+    # Smooth row_tone vertically so there are zero horizontal bands on neck/jaw/temples
+    k_v = 29
+    pad_v = k_v // 2
     for c in range(3):
-        base_s = side_tone[c] * (1.0 - neck_mix) + neck_sample[c] * neck_mix
+        p_col = np.pad(row_tone[:, c], (pad_v, pad_v), mode="edge")
+        cs_v = np.cumsum(p_col)
+        row_tone[:, c] = (cs_v[k_v - 1:] - np.concatenate(([0.0], cs_v[:-k_v]))) / k_v
+
+    side_skin = np.zeros((size, size, 3), dtype=np.float32)
+    for c in range(3):
+        base_s = row_tone[:, c][:, None]
         side_skin[:, :, c] = base_s * (0.91 + 0.09 * pore_detail + 0.04 * (macro_n - 0.5))
 
-    # Hairline root tint across top & back of cranium so scalp roots blend naturally under 3D hair cards
-    back_drop = _smoothstep(0.16, 0.32, adu) * 0.38
-    temple_dip = np.exp(-(((adu - 0.185) / 0.045) ** 2)) * 0.14
-    hl_v = 0.815 - back_drop - temple_dip + 0.010 * (macro_n - 0.5)
-    hair_zone = _smoothstep(hl_v - 0.028, hl_v + 0.022, vv)
+    # Hairline root tint across top & back of cranium ONLY (strictly lifted ABOVE both ears at adu ~= 0.25 -> ZERO black ears!)
+    back_drop = _smoothstep(0.27, 0.42, adu) * 0.36
+    temple_dip = np.exp(-(((adu - 0.175) / 0.038) ** 2)) * 0.08
+    ear_clear = np.exp(-(((adu - 0.252) / 0.068) ** 2)) * 0.17
+    hl_v = 0.835 - back_drop - temple_dip + ear_clear + 0.016 * (macro_n - 0.5)
+    hair_zone = _smoothstep(hl_v - 0.042, hl_v + 0.036, vv)
     for c in range(3):
         side_skin[:, :, c] = side_skin[:, :, c] * (1.0 - hair_zone) + (hair_sample[c] * (0.86 + 0.18 * macro_n)) * hair_zone
 
-    bg_dist = np.abs(sampled - bg_col[None, None, :]).max(axis=2)
-    not_bg = _smoothstep(0.055, 0.13, bg_dist)
-    # CRITICAL ZERO-STREAK FIX: fade photo_w to 0.0 STRICTLY BEFORE raw_u_off ever hits safe_hw!
-    edge_ratio = np.abs(raw_u_off) / np.maximum(safe_hw, 1e-4)
-    u_edge_fade = 1.0 - _smoothstep(0.68, 0.96, edge_ratio)
-    front_cone = 1.0 - _smoothstep(0.76, 1.04, abs_ang)
+    # CRITICAL ZERO-SEAM FIX: wide soft feathering + Gaussian-like blur on photo_w erases ALL jaw/cheek/temple projection borders!
+    u_edge_fade = 1.0 - _smoothstep(0.50, 0.88, edge_ratio)
+    front_cone = 1.0 - _smoothstep(0.58, 0.96, abs_ang)
     # Reject dark hair hanging beside jawline/neck in studio portrait (e.g. female shoulder hair!)
-    samp_lum = 0.299 * sampled[:, :, 0] + 0.587 * sampled[:, :, 1] + 0.114 * sampled[:, :, 2]
-    skin_lum = float(0.299 * skin_sample[0] + 0.587 * skin_sample[1] + 0.114 * skin_sample[2])
-    side_lower_mask = _smoothstep(0.065, 0.115, adu) * (1.0 - _smoothstep(0.38, 0.52, vv))
-    hair_spill_reject = 1.0 - side_lower_mask * (1.0 - _smoothstep(skin_lum * 0.42, skin_lum * 0.68, samp_lum))
-    crown_fade = 1.0 - _smoothstep(0.79, 0.86, vv)
-    neck_bot_fade = _smoothstep(0.08, 0.18, vv)
+    side_lower_mask = _smoothstep(0.060, 0.115, adu) * (1.0 - _smoothstep(0.38, 0.54, vv))
+    hair_spill_reject = 1.0 - side_lower_mask * (1.0 - _smoothstep(skin_lum * 0.45, skin_lum * 0.72, samp_lum))
+    crown_fade = 1.0 - _smoothstep(0.76, 0.85, vv)
+    neck_bot_fade = _smoothstep(0.10, 0.24, vv)
     photo_w = np.clip(u_edge_fade * front_cone * not_bg * crown_fade * neck_bot_fade * hair_spill_reject, 0.0, 1.0)
+    photo_w = _box_blur_2d(_box_blur_2d(photo_w, radius=9), radius=9)
 
     albedo = side_skin * (1.0 - photo_w[:, :, None]) + sampled * photo_w[:, :, None]
 
-    # Warm reddish subsurface-scattering anatomical AO (under-chin, collar base, ear crease, rich living skin, zero muddy gray!)
-    submental_ao = np.exp(-((adu / 0.18) ** 2 + ((vv - 0.215) / 0.034) ** 2)) * 0.22
-    collar_ao = _smoothstep(0.13, 0.02, vv) * 0.24
-    ear_ao = np.exp(-(((adu - 0.25) / 0.038) ** 2 + ((vv - 0.57) / 0.075) ** 2)) * 0.14
-    ao_mask = np.clip(submental_ao + collar_ao + ear_ao, 0.0, 0.42)
+    # Warm reddish subsurface-scattering anatomical AO (under-chin, collar base, subtle ear crease, rich living skin!)
+    submental_ao = np.exp(-((adu / 0.17) ** 2 + ((vv - 0.215) / 0.036) ** 2)) * 0.18
+    collar_ao = _smoothstep(0.13, 0.02, vv) * 0.22
+    ear_ao = np.exp(-(((adu - 0.25) / 0.038) ** 2 + ((vv - 0.57) / 0.075) ** 2)) * 0.07
+    ao_mask = np.clip(submental_ao + collar_ao + ear_ao, 0.0, 0.38)
     albedo *= (1.0 - ao_mask[:, :, None] * np.array([0.58, 0.86, 1.08], dtype=np.float32)[None, None, :])
     albedo = np.clip(albedo, 0.0, 1.0)
 
@@ -864,9 +1008,9 @@ def build_hair_card_materials(hair_sheet_plate):
             base_c = tint_lo[c] * (1.0 - melanin_var) + tint_hi[c] * melanin_var
             rgb_s[:, :, c] = base_c * (0.76 + 0.38 * shell_height) * root_dark_s + aniso_s * (tint_hi[c] * 0.65 + 0.14)
         if add_silver:
-            silver_s = _smoothstep(0.48, 0.78, np.sin(su_w * 2.0 * math.pi * 46.0 + clump_flow * 4.0) * 0.5 + 0.5)
-            for c, sv_col in enumerate((0.68, 0.69, 0.72)):
-                rgb_s[:, :, c] = rgb_s[:, :, c] * (1.0 - silver_s * 0.58) + (sv_col * root_dark_s) * (silver_s * 0.58)
+            silver_s = _smoothstep(0.42, 0.82, np.sin(su_w * 2.0 * math.pi * 34.0 + clump_flow * 3.5) * 0.5 + 0.5)
+            for c, sv_col in enumerate((0.54, 0.55, 0.58)):
+                rgb_s[:, :, c] = rgb_s[:, :, c] * (1.0 - silver_s * 0.46) + (sv_col * root_dark_s) * (silver_s * 0.46)
         shell_alb = _np_to_image(f"tex_hair_shell_{cname}", rgb_s, "sRGB", has_alpha=False)
         out[f"hair_shell_{cname}"] = make_pbr_mat(
             f"mat_hair_shell_{cname}",
@@ -886,9 +1030,9 @@ def build_hair_card_materials(hair_sheet_plate):
             mid_c = tint_lo[c] * 0.45 + tint_hi[c] * 0.55
             rgba_w[:, :, c] = mid_c * (0.82 + 0.28 * soft_fibers) * root_dark_w + aniso_w * (tint_hi[c] * 0.6 + 0.14)
         if add_silver:
-            silver_w = _smoothstep(0.45, 0.75, np.sin(local_u * 2.0 * math.pi * 5.0 + clump_id * 1.9) * 0.5 + 0.5)
-            for c, sv_col in enumerate((0.70, 0.71, 0.74)):
-                rgba_w[:, :, c] = rgba_w[:, :, c] * (1.0 - silver_w * 0.56) + sv_col * (silver_w * 0.56)
+            silver_w = _smoothstep(0.40, 0.80, np.sin(local_u * 2.0 * math.pi * 5.0 + clump_id * 1.9) * 0.5 + 0.5)
+            for c, sv_col in enumerate((0.56, 0.57, 0.60)):
+                rgba_w[:, :, c] = rgba_w[:, :, c] * (1.0 - silver_w * 0.46) + sv_col * (silver_w * 0.46)
         rgba_w[:, :, 3] = wisp_alpha
         wisp_alb = _np_to_image(f"tex_hair_card_{cname}", rgba_w, "sRGB", has_alpha=True)
         out[f"hair_card_{cname}"] = make_pbr_mat(
@@ -1523,12 +1667,15 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         dx = p[0] - head_center[0]
         dz = p[2] - head_center[2]
         ang = abs(math.atan2(dx, dz))
-        if ang < 0.72:
-            return head_top_y - (0.060 if style == "buzz_fade" else 0.048)
-        elif ang < 1.35:
-            t = (ang - 0.72) / 0.63
-            front_y = head_top_y - (0.060 if style == "buzz_fade" else 0.048)
-            return front_y * (1.0 - t) + (head_top_y - 0.098) * t
+        # Natural arched hairline (subtle temple recession + organic wave, ZERO ruler-straight cap edge and ZERO receded bald gap!)
+        front_base = head_top_y - (0.058 if style == "buzz_fade" else (0.048 if style == "exec_bob" else 0.047))
+        arch_recess = 0.0045 * math.sin(min(1.0, ang / 0.72) * math.pi)
+        wave_micro = 0.0022 * math.sin(ang * 11.0 + seed * 0.31)
+        if ang < 0.78:
+            return front_base + arch_recess + wave_micro
+        elif ang < 1.38:
+            t = (ang - 0.78) / 0.60
+            return (front_base + wave_micro) * (1.0 - t) + (head_top_y - 0.096) * t
         elif ang < 1.85:
             return head_top_y - 0.096
         else:
@@ -1582,8 +1729,8 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         dz = float(p[2] - head_center[2])
         ang = math.atan2(dx, dz)
         d_edge = float(scalp_edge_dist(p))
-        # Smooth anatomical hairline ramp (zero hard forehead shelf, tapers cleanly into skin!)
-        edge_ramp = float(_smoothstep(0.000, 0.024 if style != "buzz_fade" else 0.014, d_edge))
+        # Smooth anatomical hairline ramp: tuck front forehead edge gently flush/inward -> ZERO hard cap step!
+        edge_ramp = float(_smoothstep(0.003, 0.030 if style != "buzz_fade" else 0.016, d_edge))
         height_t = float(np.clip((p[1] - (head_top_y - 0.150)) / 0.150, 0.0, 1.0))
 
         loft = side_loft * (1.0 - height_t * 0.65) + crown_loft * (height_t ** 0.85)
@@ -1606,11 +1753,13 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
                 + 0.0009 * math.cos(ang * 23.0 - p[1] * 34.0 + seed * 0.27)
             ) * edge_ramp
             loft += flute
-            # Gentle front hairline wave lift on executive / swept styles
-            if style in ("exec_sidepart", "auburn_part", "blonde_swept") and dz > 0.02 and height_t > 0.55:
-                loft += 0.0032 * float(_smoothstep(0.02, 0.08, dz)) * edge_ramp
+            # Gentle front hairline wave lift on executive / swept styles (strictly behind feathered rim!)
+            if style in ("exec_sidepart", "auburn_part", "blonde_swept") and dz > 0.02 and height_t > 0.58:
+                loft += 0.0026 * float(_smoothstep(0.02, 0.08, dz)) * (edge_ramp * edge_ramp)
 
-        out_disp = n * (loft * edge_ramp)
+        # Tuck front-most opaque hairline boundary gently flush under scalp surface so soft BLEND wisps own the hairline!
+        front_tuck = -0.0008 * (1.0 - edge_ramp) if (abs(ang) < 1.20 and style != "buzz_fade" and style != "cap_machinist") else 0.0
+        out_disp = n * (loft * edge_ramp + front_tuck)
         # Keep hair volume flowing naturally upward/outward on crown rather than pushing forehead forward
         if height_t > 0.72 and style != "buzz_fade" and style != "cap_machinist":
             out_disp[1] += 0.0022 * edge_ramp * height_t
@@ -1831,7 +1980,25 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
 
     # Select hairline, temple, part-line & upper-silhouette contour anchors for gentle silky Layer 2 feathers
     hairline_ids = [i for i, vi in enumerate(scalp_vids) if scalp_edge_dist(head_verts[vi]) < 0.032]
+    front_hl_ids = [
+        i for i, vi in enumerate(scalp_vids)
+        if scalp_edge_dist(head_verts[vi]) < 0.026
+        and abs(math.atan2(float(head_verts[vi][0] - head_center[0]), float(head_verts[vi][2] - head_center[2]))) < 1.15
+    ]
     crown_ids = [i for i, p in enumerate(scalp_pts) if p[1] > head_top_y - 0.072]
+
+    # Dedicated soft Gaussian-feathered forehead hairline wisp row (erases any abrupt straight cap-line!)
+    if front_hl_ids:
+        pick_fh = rng.choice(front_hl_ids, size=min(28, max(18, len(front_hl_ids))), replace=True)
+        for ci_idx, idx in enumerate(pick_fh):
+            pt_f = scalp_pts[int(idx)]
+            dx_f = float(pt_f[0] - head_center[0])
+            sweep_dir = (1.0 if dx_f >= part_x else -1.0) * (-1.0 if style in ("blonde_swept", "auburn_part") else 1.0)
+            if style == "exec_bob":
+                c_flow = np.array([sweep_dir * 0.72, -0.58, 0.12], dtype=np.float32)
+            else:
+                c_flow = np.array([sweep_dir * 0.88, -0.34, 0.08], dtype=np.float32)
+            emit_wisp_at(int(idx), width_scale=1.08, lift_bias=0.0015, ci_idx=ci_idx, custom_flow=c_flow)
 
     if hairline_ids:
         pick_hl = rng.choice(hairline_ids, size=min(26, max(16, len(hairline_ids))), replace=True)
@@ -1920,7 +2087,7 @@ def build_conforming_garment_submesh(bm, verts_local, normals_local, faces_list,
                                      offset_m, fold_amp=0.003, uv_fn=None, straighten_legs=False,
                                      tailor_torso=False, leg_joints=None, torso_y_bounds=None,
                                      neck_taper_y=None, shoulder_taper=False, elbow_wrinkle_y=None,
-                                     smooth_passes=0):
+                                     smooth_passes=0, masculine_chest=False):
     used = sorted({vi for f in faces_list for vi in f})
     if not used:
         return
@@ -1985,9 +2152,9 @@ def build_conforming_garment_submesh(bm, verts_local, normals_local, faces_list,
             y_lo, y_hi, z_ctr = torso_y_bounds
             vt = max(0.0, min(1.0, (p[1] - y_lo) / max(y_hi - y_lo, 1e-4)))
             # Smooth shoulder seam taper so torso cloth merges seamlessly into upper-arm sleeve with ZERO overhang cap!
-            if vt > 0.64 and abs(p[0]) > 0.132:
-                sh_t = float(_smoothstep(0.64, 0.84, vt)) * float(_smoothstep(0.132, 0.185, abs(p[0])))
-                p_out = p_out - n * ((local_off - 0.0102) * sh_t)
+            if vt > 0.56 and abs(p[0]) > 0.125:
+                sh_t = float(_smoothstep(0.56, 0.78, vt)) * float(_smoothstep(0.125, 0.175, abs(p[0])))
+                p_out = p_out - n * ((local_off - 0.0096) * sh_t)
             waist_bell = math.sin(vt * math.pi)
             rx = p_out[0]
             rz = p_out[2] - z_ctr
@@ -2005,12 +2172,28 @@ def build_conforming_garment_submesh(bm, verts_local, normals_local, faces_list,
                 p_out[0] += (rx / cur_hr) * wrinkle
                 p_out[2] += (rz / cur_hr) * wrinkle
             # Convex tailored front-chest bridge across sternum & lower pecs
-            if rz > 0.015 and 0.20 < vt < 0.86 and abs(rx) < 0.148:
-                arch_w = math.cos((rx / 0.158) * math.pi * 0.5)
-                chest_env_z = (0.130 + 0.022 * math.sin(((vt - 0.20) / 0.66) * math.pi)) * (0.72 + 0.28 * arch_w)
-                if rz < chest_env_z:
-                    blend_c = math.sin(((vt - 0.20) / 0.66) * math.pi) * (0.65 + 0.35 * arch_w)
-                    p_out[2] = z_ctr + rz * (1.0 - blend_c * 0.85) + chest_env_z * (blend_c * 0.85)
+            if rz > 0.015 and 0.14 < vt < 0.90 and abs(rx) < 0.165:
+                if masculine_chest:
+                    # Strict broad masculine tailored barrel/pectoral plane: clamps protruding breast mounds IN
+                    # AND bridges sternum hollows OUT so ZERO twin bust bumps can appear under ANY lighting!
+                    xn = min(1.0, abs(rx) / 0.168)
+                    arch_m = 1.0 - 0.34 * (xn * xn)
+                    # Smooth masculine chest profile peaking cleanly across upper-mid chest (vt ~ 0.62)
+                    depth_base = 0.132 + offset_m + 0.016 * math.sin(((vt - 0.14) / 0.76) * math.pi)
+                    chest_env_z = depth_base * arch_m
+                    wy_m = float(_smoothstep(0.14, 0.28, vt)) * (1.0 - float(_smoothstep(0.78, 0.90, vt)))
+                    wx_m = 1.0 - float(_smoothstep(0.125, 0.165, abs(rx)))
+                    w_m = wy_m * wx_m
+                    if rz > chest_env_z:
+                        p_out[2] = z_ctr + rz * (1.0 - 0.96 * w_m) + chest_env_z * (0.96 * w_m)
+                    else:
+                        p_out[2] = z_ctr + rz * (1.0 - 0.84 * w_m) + chest_env_z * (0.84 * w_m)
+                elif 0.20 < vt < 0.86 and abs(rx) < 0.148:
+                    arch_w = math.cos((rx / 0.158) * math.pi * 0.5)
+                    chest_env_z = (0.130 + 0.022 * math.sin(((vt - 0.20) / 0.66) * math.pi)) * (0.72 + 0.28 * arch_w)
+                    if rz < chest_env_z:
+                        blend_c = math.sin(((vt - 0.20) / 0.66) * math.pi) * (0.65 + 0.35 * arch_w)
+                        p_out[2] = z_ctr + rz * (1.0 - blend_c * 0.85) + chest_env_z * (blend_c * 0.85)
 
         vmap[vi] = bm.verts.new(g2b(*p_out))
     new_faces = []
@@ -2057,7 +2240,9 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
     cur_h = float(morphed[body_vids, 1].max() - morphed[body_vids, 1].min())
     verts_m = morphed * (cfg["target_height"] / max(cur_h, 1e-4))
 
-    v_posed, joints, arm_side_tag, fa_side_tag = pose_makehuman_verts(verts_m, base_groups, seated=seated)
+    v_posed, joints, arm_side_tag, fa_side_tag = pose_makehuman_verts(verts_m, base_groups, seated=seated, feminine=fem)
+    if not fem:
+        v_posed = sculpt_masculine_chest(v_posed, joints, body_faces, arm_side_tag)
     v_nrms = compute_vertex_normals(v_posed, body_faces)
 
     neck_pos = joints["joint-neck"]
@@ -2094,27 +2279,27 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             d_el_l = float(np.linalg.norm(c - l_el))
             if np.sum(fa_side_tag[f] == 1) >= 2:
                 arm_l_fa_faces.append(f)
-                # 2.8cm sleeve overlap across elbow -> ZERO horizontal slice cut across any elbow!
-                if d_el_l < 0.042:
+                # Generous sleeve overlap across elbow -> ZERO horizontal slice cut or gap across any seated/standing elbow!
+                if d_el_l < 0.054:
                     arm_l_up_faces.append(f)
             else:
                 arm_l_up_faces.append(f)
-                if d_el_l < 0.036:
+                if d_el_l < 0.048:
                     arm_l_fa_faces.append(f)
-                # Tight anatomical shoulder-seam overlap strictly inside sleeve socket (ZERO overhanging shoulder cap!)
-                if float(np.linalg.norm(c - l_sh)) < 0.044:
+                # Tight anatomical shoulder-seam overlap sealing shoulder socket cleanly (ZERO sky gap!)
+                if float(np.linalg.norm(c - l_sh)) < 0.058:
                     torso_faces.append(f)
         elif np.all(a_tags == -1) or (np.sum(a_tags == -1) >= 2):
             d_el_r = float(np.linalg.norm(c - r_el))
             if np.sum(fa_side_tag[f] == -1) >= 2:
                 arm_r_fa_faces.append(f)
-                if d_el_r < 0.042:
+                if d_el_r < 0.054:
                     arm_r_up_faces.append(f)
             else:
                 arm_r_up_faces.append(f)
-                if d_el_r < 0.036:
+                if d_el_r < 0.048:
                     arm_r_fa_faces.append(f)
-                if float(np.linalg.norm(c - r_sh)) < 0.044:
+                if float(np.linalg.norm(c - r_sh)) < 0.058:
                     torso_faces.append(f)
         elif cy >= waist_y:
             torso_faces.append(f)
@@ -2305,10 +2490,11 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                 elbow_wrinkle_y=float(el_rel[1]) + 0.02,
                 smooth_passes=4,
             )
-            # Compact watertight inner armpit seal tucked DEEPLY inside torso shoulder (ZERO bulge, ZERO vest clip!)
-            g_ret = bmesh.ops.create_uvsphere(bm_up, u_segments=10, v_segments=8, radius=1.0)
+            # Compact watertight inner armpit & shoulder socket seal tucked inside shoulder (ZERO sky sliver, ZERO vest clip!)
+            g_ret = bmesh.ops.create_uvsphere(bm_up, u_segments=12, v_segments=10, radius=1.0)
             g_verts = g_ret["verts"]
-            m_g = Matrix.Translation(g2b(-side_sign * 0.026, -0.026, -0.004)) @ Matrix.Diagonal((0.036, 0.036, 0.038, 1.0))
+            sh_rad = 0.046 if seated else 0.040
+            m_g = Matrix.Translation(g2b(-side_sign * 0.020, -0.022, -0.004)) @ Matrix.Diagonal((sh_rad, sh_rad, sh_rad * 1.05, 1.0))
             bmesh.ops.transform(bm_up, matrix=m_g, verts=g_verts)
             uv_u = bm_up.loops.layers.uv.verify()
             for gf in {f for v in g_verts for f in v.link_faces}:
@@ -2316,6 +2502,18 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                 gf.smooth = True
                 for lp in gf.loops:
                     lp[uv_u].uv = (lp.vert.co.x * 4.0 + 0.5, lp.vert.co.z * 4.0 + 0.5)
+            # Watertight inner elbow sleeve joint sphere for seated blazers/suits so ZERO polygon gap can open at bent elbows!
+            if seated and not rolled:
+                e_ret = bmesh.ops.create_uvsphere(bm_up, u_segments=12, v_segments=10, radius=1.0)
+                e_verts = e_ret["verts"]
+                el_rad = 0.039 if fem else 0.044
+                m_e = Matrix.Translation(g2b(float(el_rel[0]), float(el_rel[1]), float(el_rel[2]))) @ Matrix.Diagonal((el_rad, el_rad, el_rad, 1.0))
+                bmesh.ops.transform(bm_up, matrix=m_e, verts=e_verts)
+                for ef in {f for v in e_verts for f in v.link_faces}:
+                    ef.material_index = sleeve_i
+                    ef.smooth = True
+                    for lp in ef.loops:
+                        lp[uv_u].uv = (lp.vert.co.x * 4.0 + 0.5, lp.vert.co.z * 4.0 + 0.5)
             if rolled:
                 cuff_r = [
                     ellipse_ring(el_rel[0] * 0.85, el_rel[1] + 0.040, el_rel[2], 0.056, 0.058, segs=16),
@@ -2328,13 +2526,16 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             bm_fa = bmesh.new()
             fa_verts = v_posed - el[None, :]
             hand_pos = (l_hand if side_sign > 0 else r_hand) - el
+            fa_len_v = float(np.linalg.norm(hand_pos)) + 1e-6
+            fa_dir = hand_pos / fa_len_v
 
             sleeve_fa, skin_fa, hand_fa = [], [], []
             for f in fa_f:
                 c = fa_verts[f].mean(axis=0)
                 dist_hand = float(np.linalg.norm(c - hand_pos))
-                is_hand = (c[2] > hand_pos[2] - 0.018) if seated else (c[1] < hand_pos[1] + 0.020)
-                if is_hand or dist_hand < 0.052:
+                proj_h = float(np.dot(c - hand_pos, fa_dir))
+                is_hand = (proj_h > -0.022) if seated else (proj_h > -0.018)
+                if is_hand or dist_hand < 0.048:
                     hand_fa.append(f)
                 elif rolled:
                     skin_fa.append(f)
@@ -2343,23 +2544,20 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
 
             if sleeve_fa:
                 build_conforming_garment_submesh(bm_fa, fa_verts, v_nrms, sleeve_fa, sleeve_i, offset_m=0.0085 if not seated else 0.010, fold_amp=0.0025, smooth_passes=3)
-                # Snug tapered wrist cuff overlapping glove/skin transition cleanly (ZERO flared cuff ring!)
+                # Snug forearm-axis-aligned tapered wrist cuff overlapping glove/skin cleanly (ZERO flared bulky cuff ring!)
                 if not seated and not rolled:
-                    wc_r = [
-                        ellipse_ring(hand_pos[0], hand_pos[1] + 0.042, hand_pos[2], 0.037, 0.035, segs=14),
-                        ellipse_ring(hand_pos[0], hand_pos[1] + 0.008, hand_pos[2], 0.034, 0.032, segs=14),
-                    ]
-                    bm_add_loft(bm_fa, wc_r, mat_idx=sleeve_i, cap_start=True, cap_end=True)
+                    p_c0 = tuple(hand_pos - fa_dir * 0.044)
+                    p_c1 = tuple(hand_pos - fa_dir * 0.008)
+                    bm_cyl_g(bm_fa, p_c0, p_c1, 0.034, 0.031, segs=14, mat_idx=sleeve_i)
             if skin_fa:
                 add_indexed_submesh(bm_fa, fa_verts, skin_fa, skin_i, lambda p, vi: (p[0] * 4.0 + 0.5, p[1] * 4.0 + 0.5))
 
             if seated and cfg.get("cuff_mat"):
-                # Sleek tailored dress-shirt cuff peeking 12mm out of the suit sleeve (ZERO puffy torus cuff!)
-                cuff_r = [
-                    ellipse_ring(hand_pos[0], hand_pos[1] + 0.002, hand_pos[2] - 0.024, 0.031, 0.030, segs=14, rot_x=1.22),
-                    ellipse_ring(hand_pos[0], hand_pos[1] + 0.001, hand_pos[2] - 0.002, 0.029, 0.028, segs=14, rot_x=1.22),
-                ]
-                bm_add_loft(bm_fa, cuff_r, mat_idx=mi[cfg["cuff_mat"]], cap_start=True, cap_end=True)
+                # Exact forearm-axis-aligned tailored shirt/blouse cuff + inner wrist skin bridge (ZERO wrist/cuff polygon gap!)
+                c_rad = 0.026 if fem else 0.030
+                w_rad = 0.021 if fem else 0.025
+                bm_cyl_g(bm_fa, tuple(hand_pos - fa_dir * 0.032), tuple(hand_pos - fa_dir * 0.004), c_rad * 1.06, c_rad, segs=16, mat_idx=mi[cfg["cuff_mat"]])
+                bm_cyl_g(bm_fa, tuple(hand_pos - fa_dir * 0.022), tuple(hand_pos + fa_dir * 0.014), w_rad, w_rad * 0.96, segs=14, mat_idx=skin_i)
 
             hand_mat_i = mi[cfg["glove_mat"]] if cfg.get("glove_mat") else skin_i
             if hand_fa:
@@ -2385,7 +2583,7 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
         -1: (joints["joint-r-upper-leg"], joints["joint-r-knee"], r_an),
     }
 
-    def add_open_collar(bm_target, cx, cy, cz, rx_base, rz_base, height, mat_idx, front_gap_deg=26.0):
+    def add_open_collar(bm_target, cx, cy, cz, rx_base, rz_base, height, mat_idx, front_gap_deg=26.0, skirt_scale=1.24):
         """
         Build a realistic tailored open-front horseshoe collar hugging the neck skin cleanly
         from deep inside the jacket/shirt up above the neckline (ZERO dark collar gap, ZERO horizontal bar!).
@@ -2395,9 +2593,10 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
         th_start = math.radians(front_gap_deg)
         th_end = 2.0 * math.pi - th_start
         # 4 profile cross-section rows: deep shoulder skirt -> outer collar fold -> top crest -> snug inner neck tuck
+        outer_mid = min(skirt_scale, 1.07)
         prof = [
-            (-0.030, 1.24, 1.20),
-            (height * 0.45, 1.07, 1.06),
+            (-0.028, skirt_scale, skirt_scale * 0.97),
+            (height * 0.45, outer_mid, outer_mid * 0.99),
             (height, 1.00, 1.00),
             (-0.022, 0.88, 0.88),
         ]
@@ -2441,11 +2640,11 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             if is_back:
                 sub = torso_pts[m & (torso_pts[:, 2] < neck_z + 0.01)]
                 if len(sub):
-                    return float(sub[:, 2].min()) - 0.015
+                    return float(sub[:, 2].min()) - 0.002
                 return neck_z - 0.068
             sub = torso_pts[m & (torso_pts[:, 2] > neck_z - 0.01)]
             if len(sub):
-                return float(sub[:, 2].max()) + 0.016
+                return float(sub[:, 2].max()) + 0.002
             return neck_z + 0.095
 
         # Waypoints along left front button -> chest lapel -> collarbone -> wrapping cleanly UP around the shirt collar!
@@ -2581,6 +2780,7 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
         tailor_torso=True,
         torso_y_bounds=(ty_lo, ty_hi, 0.0),
         neck_taper_y=neck_rel_y,
+        masculine_chest=(not fem),
     )
 
     # Slice upper neck tube cleanly above trapezius so shoulders hug right into neck with ZERO hollow black cavity!
@@ -2641,6 +2841,7 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                     uv_fn=make_torso_uv_fn(ty_lo + 0.015, neck_rel_y - 0.01, 0.0),
                     tailor_torso=True,
                     torso_y_bounds=(ty_lo, ty_hi, 0.0),
+                    masculine_chest=(not fem),
                 )
                 # Clean bottom hem, collarbone top, AND generous tapered sleeveless armhole clearance
                 # (|x| <= 0.154 at chest, tapering smoothly to |x| <= 0.130 at shoulder strap -> ZERO animated sleeve tear!)
@@ -2725,15 +2926,16 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             sub = torso_g_pts[m]
             return float(sub[:, 2].max()) if len(sub) else float(tv_local[t_vids, 2].max())
 
-        # Surface-conforming continuous one-piece wrapped notched suit collar & lapels + tailored wool outer collar!
-        add_continuous_suit_lapel(bm_torso, tv_local[t_vids], neck_rel_y, neck_rel_z, sleeve_i, fem_flag=fem)
+        # Surface-conforming continuous one-piece wrapped notched suit collar & lapels + seamless folded wool collar!
+        add_continuous_suit_lapel(bm_torso, torso_g_pts, neck_rel_y, neck_rel_z, sleeve_i, fem_flag=fem)
         add_open_collar(
-            bm_torso, 0.0, neck_rel_y - 0.014, neck_rel_z + 0.001,
-            r_neck_x + 0.014,
-            r_neck_z + 0.014,
-            0.021,
+            bm_torso, 0.0, neck_rel_y - 0.015, neck_rel_z + 0.000,
+            r_neck_x + 0.015,
+            r_neck_z + 0.015,
+            0.025,
             sleeve_i,
-            front_gap_deg=36.0 if not fem else 42.0,
+            front_gap_deg=34.0 if not fem else 42.0,
+            skirt_scale=1.28,
         )
         # Real 3D recessed matte/satin dark horn suit buttons seated FLUSH onto exact jacket surface (ZERO floating dots!)
         for by_off in (0.268, 0.342):
@@ -2748,13 +2950,15 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
 
         if not fem:
             collar_mat_i = mi[cfg.get("shirt_collar_mat", "shirt_crisp_white")]
-            # Low-profile tailored dress-shirt collar tucked cleanly INSIDE the wool suit collar (ZERO painted white band!)
+            # Low-profile tailored dress-shirt collar tucked STRICTLY INSIDE the dark wool suit collar
+            # (skirt_scale=1.01 -> ZERO thin jagged white polygon ring peeking over the wool jacket shoulder seam!)
             add_open_collar(
-                bm_torso, 0.0, neck_rel_y - 0.010, neck_rel_z + 0.002,
-                r_neck_x + 0.005,
-                r_neck_z + 0.005,
-                0.013, collar_mat_i,
-                front_gap_deg=20.0 if cfg.get("has_tie", True) else 38.0
+                bm_torso, 0.0, neck_rel_y - 0.013, neck_rel_z + 0.003,
+                r_neck_x + 0.003,
+                r_neck_z + 0.003,
+                0.011, collar_mat_i,
+                front_gap_deg=18.0 if cfg.get("has_tie", True) else 36.0,
+                skirt_scale=1.01,
             )
             if cfg.get("has_tie", True):
                 # Sculpted 3D Windsor silk tie knot seated cleanly right between the crisp shirt collar points!
@@ -2768,6 +2972,23 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             pin_y = neck_rel_y - 0.145
             pin_z = exact_jacket_z(0.064, pin_y)
             bm_box_g(bm_torso, (0.064, pin_y, pin_z + 0.003), (0.009, 0.009, 0.0035), mat_idx=gold_i, bevel=0.002)
+
+    # Build-time anatomical invariant check for ALL male characters: ZERO twin breast bumps protruding past sternum!
+    if not fem:
+        chk_pts = np.array([(v.co.x, v.co.z, -v.co.y) for v in bm_torso.verts], dtype=np.float32)
+        t_span = max(ty_hi - ty_lo, 0.1)
+        worst_bump_mm = -999.0
+        for vt_s in (0.44, 0.52, 0.60, 0.68, 0.76):
+            ys = ty_lo + vt_s * t_span
+            band = chk_pts[(np.abs(chk_pts[:, 1] - ys) < 0.018) & (chk_pts[:, 2] > 0.02)]
+            mid = band[np.abs(band[:, 0]) < 0.032]
+            pec = band[(np.abs(band[:, 0]) > 0.055) & (np.abs(band[:, 0]) < 0.125)]
+            if len(mid) and len(pec):
+                bump_mm = (float(np.percentile(pec[:, 2], 92)) - float(np.percentile(mid[:, 2], 92))) * 1000.0
+                worst_bump_mm = max(worst_bump_mm, bump_mm)
+        print(f"[crew_workers] {cfg['name']} male chest check: max(pec - sternum) = {worst_bump_mm:+.1f} mm")
+        if worst_bump_mm > 3.5:
+            raise RuntimeError(f"{cfg['name']} failed male chest flatness check: pec-sternum = {worst_bump_mm:+.1f} mm")
 
     finalize_mesh_obj(cfg["name"] + "_torso", bm_torso, mat_list, parent=torso_pivot, subsurf=0)
     build_head_under(torso_pivot, torso_origin)
@@ -2941,7 +3162,7 @@ def main():
             "seated": False,
             "feminine": False,
             "target_height": 1.79,
-            "targets": {"caucasian-male-young": 0.45, "african-male-young": 0.25, "universal-male-young-maxmuscle-averageweight": 0.30},
+            "targets": {"caucasian-male-young": 0.65, "african-male-young": 0.35, "universal-male-young-maxmuscle-averageweight": 0.35},
             "torso_mat": "torso_machinist",
             "sleeve_mat": "shirt_dickies",
             "pants_mat": "denim_indigo",
@@ -2963,7 +3184,7 @@ def main():
             "seated": False,
             "feminine": False,
             "target_height": 1.83,
-            "targets": {"caucasian-male-young": 0.90, "universal-male-young-averagemuscle-averageweight": 0.35},
+            "targets": {"caucasian-male-young": 1.05, "universal-male-young-maxmuscle-averageweight": 0.15},
             "torso_mat": "torso_machinist_young",
             "sleeve_mat": "jacket_olive",
             "pants_mat": "cargo_dark",
@@ -2983,7 +3204,7 @@ def main():
             "seated": False,
             "feminine": False,
             "target_height": 1.86,
-            "targets": {"african-male-young": 0.95, "universal-male-young-maxmuscle-averageweight": 0.45},
+            "targets": {"african-male-young": 1.05, "universal-male-young-maxmuscle-averageweight": 0.45},
             "torso_mat": "torso_mechanic",
             "sleeve_mat": "hoodie_charcoal",
             "pants_mat": "pants_mechanic",
@@ -3003,7 +3224,7 @@ def main():
             "seated": False,
             "feminine": False,
             "target_height": 1.74,
-            "targets": {"caucasian-male-young": 0.35, "asian-female-young": 0.25, "universal-male-young-averagemuscle-averageweight": 0.35},
+            "targets": {"caucasian-male-young": 0.80, "african-male-young": 0.20, "universal-male-young-maxmuscle-averageweight": 0.15},
             "torso_mat": "torso_carpenter",
             "sleeve_mat": "flannel_rust",
             "pants_mat": "canvas_duck",
@@ -3025,7 +3246,7 @@ def main():
             "seated": False,
             "feminine": False,
             "target_height": 1.89,
-            "targets": {"caucasian-male-young": 0.65, "caucasian-male-old": 0.25, "universal-male-young-maxmuscle-averageweight": 0.65},
+            "targets": {"caucasian-male-young": 0.72, "caucasian-male-old": 0.30, "universal-male-young-maxmuscle-averageweight": 0.55},
             "torso_mat": "torso_packer",
             "sleeve_mat": "hoodie_navy",
             "pants_mat": "cargo_dark",
@@ -3046,7 +3267,7 @@ def main():
             "seated": True,
             "feminine": False,
             "target_height": 1.84,
-            "targets": {"caucasian-male-old": 0.85, "universal-male-old-averagemuscle-averageweight": 0.45},
+            "targets": {"caucasian-male-old": 1.02, "universal-male-young-maxmuscle-averageweight": 0.15},
             "torso_mat": "torso_exec_m",
             "sleeve_mat": "suit_charcoal",
             "pants_mat": "suit_charcoal",
@@ -3067,7 +3288,7 @@ def main():
             "seated": True,
             "feminine": False,
             "target_height": 1.81,
-            "targets": {"caucasian-male-young": 0.72, "caucasian-male-old": 0.18},
+            "targets": {"caucasian-male-young": 0.85, "caucasian-male-old": 0.20},
             "torso_mat": "torso_exec_m2",
             "sleeve_mat": "suit_slate",
             "pants_mat": "suit_slate",
