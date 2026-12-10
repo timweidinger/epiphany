@@ -3278,18 +3278,20 @@ body.workbenchActive #milestoneToastHost {
       r: 0.005 + ((bi * 0.381966) % 1.0) * 0.0175,
       ang: (bi * 2.399963) % (Math.PI * 2),
       speed: 0.016 + ((bi * 0.273) % 1.0) * 0.024,
-      size: 0.00055 + ((bi * 0.431) % 1.0) * 0.00085,
+      size: 0.00028 + ((bi * 0.431) % 1.0) * 0.00036,
       swirl: (bi % 2 === 0 ? 1 : -1) * (1.2 + (bi % 5) * 0.4)
     });
   }
   const dynoBubbleGeo = new THREE.SphereGeometry(1.0, 8, 8);
   const dynoBubbleMat = new THREE.MeshPhysicalMaterial({
-    color: 0x9cd8a2,
-    roughness: 0.08,
+    color: 0x24822e,
+    roughness: 0.04,
     metalness: 0.0,
-    clearcoat: 0.9,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.02,
+    reflectivity: 1.0,
     transparent: true,
-    opacity: 0.36,
+    opacity: 0.22,
     depthWrite: false
   });
   let dynoBubblesMesh = new THREE.InstancedMesh(dynoBubbleGeo, dynoBubbleMat, DYNO_BUBBLE_COUNT);
@@ -3449,33 +3451,7 @@ body.workbenchActive #milestoneToastHost {
   lampCone.rotation.z = -0.18;
   lampGroup.add(lampCone);
 
-  // Floating Backlit Dust Motes in Warm Lamp Cone & Window Sunbeam Corridors (soft bokeh sprites!)
-  const dustCount = 220;
-  const dustGeo = new THREE.BufferGeometry();
-  const dustPos = new Float32Array(dustCount * 3);
-  for (let i = 0; i < dustCount; i++) {
-    if (i < 130) {
-      dustPos[i * 3] = -0.85 + Math.random() * 1.75;
-      dustPos[i * 3 + 1] = 0.93 + Math.random() * 1.05;
-      dustPos[i * 3 + 2] = -2.92 + Math.random() * 1.05;
-    } else {
-      dustPos[i * 3] = -2.8 + Math.random() * 4.4;
-      dustPos[i * 3 + 1] = 0.55 + Math.random() * 1.85;
-      dustPos[i * 3 + 2] = -2.4 + Math.random() * 4.2;
-    }
-  }
-  dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
-  const dustSprite = makeCanvasTex(64, 64, function (g, w, h) {
-    const rad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
-    rad.addColorStop(0, "rgba(255, 236, 184, 0.96)");
-    rad.addColorStop(0.42, "rgba(255, 206, 128, 0.44)");
-    rad.addColorStop(1, "rgba(255, 184, 92, 0.0)");
-    g.fillStyle = rad;
-    g.fillRect(0, 0, w, h);
-  }, 1, 1, true);
-  const dustMat = new THREE.PointsMaterial({ map: dustSprite, color: 0xffdfa2, size: 0.013, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false });
-  const dustPoints = new THREE.Points(dustGeo, dustMat);
-  garageGroup.add(dustPoints);
+  // Floating glowing orange dust-mote sprites removed for photographic realism.
 
   // Workbench Hero Props: Digital Caliper, Click Torque Wrench, Blueprint Sheet, Parts Bins
   addBox(benchGroup, 0.22, 0.008, 0.025, MAT.steel, 0.42, 0.912, -1.80, true, true);
@@ -4006,8 +3982,7 @@ body.workbenchActive #milestoneToastHost {
     partMeshes[i] = m;
   }
 
-  // Move dust & phoneHalo into root scene so they work with Blender garage.glb too
-  scene.add(dustPoints);
+  // Move phoneHalo into root scene so it works with Blender garage.glb too
   const activePhoneHalo = phoneHalo.clone();
   activePhoneHalo.material = phoneHalo.material.clone();
   activePhoneHalo.position.set(1.28, 1.66, -2.48);
@@ -4084,6 +4059,16 @@ body.workbenchActive #milestoneToastHost {
       return finalize(mat);
     }
 
+    if (nm.indexOf("oil_stain") !== -1) {
+      const pm = toPhysical(mat, { clearcoat: 0.92, clearcoatRoughness: 0.08, roughness: 0.14, metalness: 0.05, envMapIntensity: 0.95 });
+      pm.transparent = true;
+      pm.depthWrite = false;
+      pm.polygonOffset = true;
+      pm.polygonOffsetFactor = -2;
+      pm.polygonOffsetUnits = -2;
+      return pm;
+    }
+
     function toPhysical(src, extra) {
       const pm = new THREE.MeshPhysicalMaterial({
         name: src.name,
@@ -4102,7 +4087,9 @@ body.workbenchActive #milestoneToastHost {
         metalness: extra.metalness !== undefined ? extra.metalness : src.metalness,
         clearcoat: extra.clearcoat || 0.0,
         clearcoatRoughness: extra.clearcoatRoughness !== undefined ? extra.clearcoatRoughness : 0.08,
+        reflectivity: extra.reflectivity !== undefined ? extra.reflectivity : 0.5,
         envMapIntensity: extra.envMapIntensity !== undefined ? extra.envMapIntensity : 1.0,
+        vertexColors: !!src.vertexColors,
         transparent: src.transparent,
         opacity: src.opacity,
         side: src.side
@@ -4163,32 +4150,71 @@ body.workbenchActive #milestoneToastHost {
       mat.envMapIntensity = 0.24;
       return finalize(mat);
     }
-    if (nm.indexOf("borosilicate") !== -1 || nm.indexOf("acrylic_tube") !== -1) {
-      const pm = toPhysical(mat, { clearcoat: 1.0, clearcoatRoughness: 0.02, roughness: 0.025, metalness: 0.0, envMapIntensity: 2.15 });
-      pm.color.setHex(0x080c09);
+    if (nm.indexOf("borosilicate") !== -1 || nm.indexOf("acrylic_tube") !== -1 || nm.indexOf("gauge_glass") !== -1) {
+      const isGaugeLens = nm.indexOf("gauge_glass") !== -1;
+      const pm = toPhysical(mat, {
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+        roughness: 0.03,
+        metalness: 0.0,
+        reflectivity: 0.92,
+        envMapIntensity: isGaugeLens ? 1.85 : 1.10
+      });
+      // FrontSide + calibrated envMapIntensity preserves 100% crystal-clear transparency with sharp vertical glass specular streaks!
+      pm.side = THREE.FrontSide;
+      pm.color.setHex(isGaugeLens ? 0x020303 : 0x040b06);
       pm.transparent = true;
-      pm.opacity = 0.12;
+      pm.opacity = isGaugeLens ? 0.09 : 0.11;
       pm.depthWrite = false;
+      pm.vertexColors = false;
       return pm;
     }
     if (nm.indexOf("dyno_fluid") !== -1) {
-      const pm = toPhysical(mat, { clearcoat: 0.95, clearcoatRoughness: 0.03, roughness: 0.08, metalness: 0.0, envMapIntensity: 0.72 });
-      pm.color.setHex(0x0a5616);
-      pm.emissive.setHex(0x031806);
-      pm.emissiveIntensity = 0.06;
+      const pm = toPhysical(mat, {
+        clearcoat: 0.65,
+        clearcoatRoughness: 0.06,
+        roughness: 0.16,
+        metalness: 0.0,
+        reflectivity: 0.65,
+        envMapIntensity: 0.42
+      });
+      pm.side = THREE.FrontSide;
+      pm.roughnessMap = null;
+      // Rich jewel-emerald backlit ethylene glycol matching reference photography (deep olive-emerald flanks, vivid emerald core!)
+      if (pm.map) {
+        pm.color.setHex(0xffffff);
+      } else {
+        pm.color.setHex(0x0a6c16);
+      }
+      pm.emissive.setHex(0x084a0e);
+      pm.emissiveIntensity = 0.48;
       pm.transparent = true;
-      pm.opacity = 0.90;
+      pm.opacity = 0.86;
       pm.depthWrite = false;
+      pm.vertexColors = false;
       return pm;
     }
     if (nm.indexOf("dyno_meniscus") !== -1) {
-      const pm = toPhysical(mat, { clearcoat: 1.0, clearcoatRoughness: 0.02, roughness: 0.04, metalness: 0.04, envMapIntensity: 0.95 });
-      pm.color.setHex(0x1f8228);
-      pm.emissive.setHex(0x051c07);
-      pm.emissiveIntensity = 0.06;
+      const pm = toPhysical(mat, {
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+        roughness: 0.06,
+        metalness: 0.04,
+        reflectivity: 0.95,
+        envMapIntensity: 0.90
+      });
+      pm.side = THREE.FrontSide;
+      pm.color.setHex(0x1da828);
+      pm.emissive.setHex(0x0b5212);
+      pm.emissiveIntensity = 0.32;
       pm.transparent = true;
-      pm.opacity = 0.94;
+      pm.opacity = 0.92;
       pm.depthWrite = false;
+      pm.vertexColors = false;
+      return pm;
+    }
+    if (nm.indexOf("overflow_tank") !== -1) {
+      const pm = toPhysical(mat, { clearcoat: 0.45, clearcoatRoughness: 0.24, roughness: 0.36, metalness: 0.0, envMapIntensity: 0.42 });
       return pm;
     }
     if (nm.indexOf("handle_amber") !== -1 || nm.indexOf("handle_blue") !== -1) {
@@ -4333,10 +4359,10 @@ body.workbenchActive #milestoneToastHost {
               o.geometry.setAttribute("uv2", o.geometry.attributes.uv);
             }
             const isLamp = o.name === "prop_lamp" || (o.parent && o.parent.name === "prop_lamp");
-            const isContactAo = o.name === "garage_contact_ao" || (o.parent && o.parent.name === "garage_contact_ao");
+            const isContactAo = o.name === "garage_contact_ao" || (o.parent && o.parent.name === "garage_contact_ao") || o.name === "floor_oil_stains";
             o.castShadow = !isLamp && !isContactAo;
             o.receiveShadow = !isContactAo;
-            if (isContactAo) o.renderOrder = 2;
+            if (isContactAo) o.renderOrder = o.name === "floor_oil_stains" ? 1 : 2;
             if (Array.isArray(o.material)) {
               o.material = o.material.map(function (m) {
                 if (!upgradedCache.has(m)) upgradedCache.set(m, upgradeGlbMaterial(m, false));
@@ -4370,7 +4396,8 @@ body.workbenchActive #milestoneToastHost {
             if (c.isMesh && c.material) {
               const ms = Array.isArray(c.material) ? c.material : [c.material];
               for (let mi = 0; mi < ms.length; mi++) {
-                if (ms[mi] && (ms[mi].name || "").toLowerCase().indexOf("borosilicate") !== -1) {
+                const mLow = (ms[mi] && ms[mi].name ? ms[mi].name : "").toLowerCase();
+                if (mLow.indexOf("borosilicate") !== -1 || mLow.indexOf("gauge_glass") !== -1) {
                   c.renderOrder = 4;
                 }
               }
@@ -5548,8 +5575,6 @@ body.workbenchActive #milestoneToastHost {
       fxWindowBeamMat.uniforms.uOpacity.value = 0.22;
       fxDoorBeamMat.uniforms.uColor.value.setHex(0xffb84d);
       fxDoorBeamMat.uniforms.uOpacity.value = 0.22;
-      dustMat.color.setHex(0xffe4a4);
-      dustMat.opacity = 0.68;
       glbWindowGlassMats.forEach(function (m) {
         m.emissive.setHex(0xffc96b);
         m.emissiveIntensity = 2.35;
@@ -5583,8 +5608,6 @@ body.workbenchActive #milestoneToastHost {
       fxWindowBeamMat.uniforms.uColor.value.setHex(0x5876a0);
       fxWindowBeamMat.uniforms.uOpacity.value = 0.04;
       fxDoorBeamMat.uniforms.uOpacity.value = 0.0;
-      dustMat.color.setHex(0xffd896);
-      dustMat.opacity = 0.24;
       glbWindowGlassMats.forEach(function (m) {
         m.emissive.setHex(0x4a668c);
         m.emissiveIntensity = 0.72;
@@ -6558,13 +6581,7 @@ body.workbenchActive #milestoneToastHost {
       return;
     }
 
-    // 1. Dust motes drifting gently in lamp light
-    const dPos = dustGeo.attributes.position.array;
-    for (let i = 0; i < dustCount; i++) {
-      dPos[i * 3 + 1] += Math.sin(elapsed * 0.7 + i) * 0.00045;
-      dPos[i * 3] += Math.cos(elapsed * 0.5 + i * 1.3) * 0.00028;
-    }
-    dustGeo.attributes.position.needsUpdate = true;
+    // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
     // 2. Weighted Spring-Damped 3D Mechanical Part Seating (ballistic approach + thread spin + damped click settle!)
     const animKeys = Object.keys(partAnims);
