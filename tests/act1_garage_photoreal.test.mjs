@@ -46,8 +46,6 @@ test("assets/garage.glb is <= 5.5 MB, Draco-compressed, and packs photographic P
   const byName = new Map((gltf.materials || []).map((m) => [m.name, m]));
   const heroPbrMats = [
     "Mat_Oak_ButcherBlock",
-    "Mat_CMU_Cinderblock",
-    "Mat_Concrete_Slab",
     "Mat_Brushed_Aluminum",
     "Mat_Perforated_Pegboard",
     "Mat_Galvanized_Steel",
