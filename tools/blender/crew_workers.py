@@ -42,6 +42,9 @@ POLYHAVEN_TEX_DIR = (
     else os.path.join(REPO_ROOT, "assets", "cc0_polyhaven_tex")
 )
 FACE_DIR = os.path.join(os.path.dirname(__file__), "textures")
+LPS_HEAD_DIR = "/tmp/epiphany_cc0_scout/models/LeePerrySmith"
+LPS_HEAD_GLB = os.path.join(LPS_HEAD_DIR, "LeePerrySmith.glb")
+LPS_NORMAL_JPG = os.path.join(LPS_HEAD_DIR, "Infinite-Level_02_Tangent_SmoothUV.jpg")
 OUT_GLB = os.path.join(REPO_ROOT, "assets", "crew_workers.glb")
 TMP_TEX_DIR = os.path.join(tempfile.gettempdir(), "epiphany_crew_tex_cache")
 PREVIEW_LINEUP_PNG = "/tmp/epiphany_crew_lineup.png"
@@ -911,6 +914,699 @@ def sculpt_masculine_chest(v_posed, joints, body_faces, arm_side_tag):
 
 
 # ---------------------------------------------------------------------------
+# CC-BY 3.0 Laser-Scanned Head Template (LeePerrySmith.glb), Anatomical Morphs
+# & Real Pore/Wrinkle Micro-Normal Pipeline
+# ---------------------------------------------------------------------------
+def _rasterize_lps_uv_xyz(verts_g, faces, face_uvs, size=576):
+    """Barycentric rasterization of template 3D (X, Y, Z) coordinates into LPS native UV space."""
+    xyz = np.zeros((size, size, 3), dtype=np.float32)
+    valid = np.zeros((size, size), dtype=np.float32)
+    for f, fuv in zip(faces, face_uvs):
+        if len(f) != 3:
+            continue
+        p0, p1, p2 = verts_g[f[0]], verts_g[f[1]], verts_g[f[2]]
+        (u0, v0), (u1, v1), (u2, v2) = fuv[0], fuv[1], fuv[2]
+        x0, y0 = u0 * (size - 1), v0 * (size - 1)
+        x1, y1 = u1 * (size - 1), v1 * (size - 1)
+        x2, y2 = u2 * (size - 1), v2 * (size - 1)
+        ix_min = max(0, int(math.floor(min(x0, x1, x2))))
+        ix_max = min(size - 1, int(math.ceil(max(x0, x1, x2))))
+        iy_min = max(0, int(math.floor(min(y0, y1, y2))))
+        iy_max = min(size - 1, int(math.ceil(max(y0, y1, y2))))
+        denom = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+        if abs(denom) < 1e-8:
+            continue
+        inv_d = 1.0 / denom
+        xs = np.arange(ix_min, ix_max + 1, dtype=np.float32)[None, :]
+        ys = np.arange(iy_min, iy_max + 1, dtype=np.float32)[:, None]
+        w0 = ((y1 - y2) * (xs - x2) + (x2 - x1) * (ys - y2)) * inv_d
+        w1 = ((y2 - y0) * (xs - x2) + (x0 - x2) * (ys - y2)) * inv_d
+        w2 = 1.0 - w0 - w1
+        inside = (w0 >= -0.015) & (w1 >= -0.015) & (w2 >= -0.015)
+        if np.any(inside):
+            sub_xyz = xyz[iy_min:iy_max + 1, ix_min:ix_max + 1]
+            sub_val = valid[iy_min:iy_max + 1, ix_min:ix_max + 1]
+            for c in range(3):
+                sub_xyz[:, :, c][inside] = (w0 * p0[c] + w1 * p1[c] + w2 * p2[c])[inside]
+            sub_val[inside] = 1.0
+    # Dilate 4px across UV seam gutters so linear texture sampling never hits black!
+    for _ in range(4):
+        miss = valid < 0.5
+        if not np.any(miss):
+            break
+        acc = np.zeros_like(xyz)
+        cnt = np.zeros_like(valid)
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            sv = np.roll(np.roll(valid, dy, axis=0), dx, axis=1)
+            sx = np.roll(np.roll(xyz, dy, axis=0), dx, axis=1)
+            acc += sx * sv[:, :, None]
+            cnt += sv
+        fill = miss & (cnt > 0.5)
+        xyz[fill] = acc[fill] / cnt[fill, None]
+        valid[fill] = 1.0
+    return xyz
+
+
+def load_laserscan_head_template():
+    """
+    Import real CC-BY 3.0 laser-scanned human head (LeePerrySmith.glb), flip UV V to OpenGL/Blender
+    orientation, remove hidden back-socket caps & shoulder bust, center/level eyes, mechanically open
+    the real 3D upper/lower eyelids over the hollow orbital sockets, and feature-protect decimate to
+    ~4,500 crisp tris preserving 100% of eyelid, nostril, philtrum, lip & ear cartilage detail!
+    """
+    if not os.path.exists(LPS_HEAD_GLB):
+        raise FileNotFoundError(f"Missing laser-scanned head GLB: {LPS_HEAD_GLB}")
+
+    pre_objs = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=LPS_HEAD_GLB)
+    new_objs = [o for o in bpy.data.objects if o not in pre_objs]
+    src_obj = next((o for o in new_objs if o.type == "MESH"), None)
+    if src_obj is None:
+        raise RuntimeError("LeePerrySmith.glb contained no mesh object")
+
+    me = src_obj.data
+    mw = src_obj.matrix_world
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    uv_l = bm.loops.layers.uv.active
+
+    # Flip UV V -> 1.0 - v so native UVs align 1:1 with Infinite-Level_02_Tangent_SmoothUV.jpg (OpenGL +Y up)!
+    for f in bm.faces:
+        for lp in f.loops:
+            lp[uv_l].uv.y = 1.0 - lp[uv_l].uv.y
+
+    # Remove hidden back-of-socket caps (corner UV circles) & shoulder bust below lower neck (gy < -1.72)
+    del_faces = []
+    for f in bm.faces:
+        us = [lp[uv_l].uv.x for lp in f.loops]
+        vs = [lp[uv_l].uv.y for lp in f.loops]
+        if min(vs) > 0.91 and (max(us) < 0.10 or min(us) > 0.90):
+            del_faces.append(f)
+            continue
+        pts_g = [((mw @ v.co).x + 0.088, (mw @ v.co).z, -(mw @ v.co).y) for v in f.verts]
+        if (sum(p[1] for p in pts_g) / len(pts_g)) < -1.72:
+            del_faces.append(f)
+    bmesh.ops.delete(bm, geom=del_faces, context="FACES")
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+
+    # Center X (+0.088) and remove raw scan's ~0.75 deg roll so both eyes & ears sit dead-level
+    roll = math.radians(+0.75)
+    cr, sr = math.cos(roll), math.sin(roll)
+    bm.verts.ensure_lookup_table()
+    v_uv = np.zeros((len(bm.verts), 2), dtype=np.float32)
+    v_g = np.zeros((len(bm.verts), 3), dtype=np.float32)
+    for i, v in enumerate(bm.verts):
+        p = mw @ v.co
+        gx = p.x + 0.088
+        gy = p.z
+        gz = -p.y
+        dx = gx
+        dy = gy - 1.68
+        v_g[i] = (dx * cr - dy * sr, 1.68 + dx * sr + dy * cr, gz)
+        if v.link_loops:
+            uvs = [(lp[uv_l].uv.x, lp[uv_l].uv.y) for lp in v.link_loops]
+            v_uv[i] = np.mean(uvs, axis=0)
+
+    # Symmetrical anatomical eyeball centers inside the real hollow laser-scanned sockets
+    eye_r_lps = 0.258
+    eye_centers = np.array([
+        [-0.632, 1.685, 1.662],  # Right eye (-X)
+        [+0.632, 1.685, 1.662],  # Left eye (+X)
+    ], dtype=np.float32)
+
+    # Mechanically open the real topologically separated upper & lower eyelids like a natural blink rig!
+    for side_idx, (side_s, u_in, u_out) in enumerate(((-1.0, 0.4526, 0.398), (+1.0, 0.5464, 0.602))):
+        ec = eye_centers[side_idx]
+        i_in = int(np.argmin((v_uv[:, 0] - u_in) ** 2 + (v_uv[:, 1] - 0.703) ** 2))
+        i_out = int(np.argmin((v_uv[:, 0] - u_out) ** 2 + (v_uv[:, 1] - 0.703) ** 2))
+        # Inset outer corner by 0.024 so outer canthus stays 100% sealed with ZERO dark corner wedge!
+        x_in = float(v_g[i_in, 0])
+        x_out = float(v_g[i_out, 0]) - side_s * 0.024
+        t_x = (v_g[:, 0] - x_in) / (x_out - x_in)
+        t_c = np.clip(t_x, 0.0, 1.0)
+        arch_up = np.sin(np.power(t_c, 0.86) * math.pi)
+        arch_up = np.where((t_x > -0.02) & (t_x < 1.00), np.power(np.clip(arch_up, 0.0, 1.0), 0.78), 0.0)
+        arch_lo = np.sin(t_c * math.pi)
+        arch_lo = np.where((t_x > 0.04) & (t_x < 0.96), np.power(np.clip(arch_lo, 0.0, 1.0), 0.90), 0.0)
+
+        u_lo = min(u_in, u_out) - 0.010
+        u_hi = max(u_in, u_out) + 0.010
+        in_u = (v_uv[:, 0] >= u_lo) & (v_uv[:, 0] <= u_hi)
+
+        # Upper lid opens smoothly ~36.5 deg around eyeball center; lower lid opens gently ~4.5 deg
+        is_up = in_u & (v_uv[:, 1] > 0.7042) & (v_uv[:, 1] < 0.742) & (v_g[:, 2] > 1.44)
+        w_up_v = 1.0 - _smoothstep(0.719, 0.740, v_uv[:, 1])
+        ang_up = np.radians(-36.5) * arch_up * w_up_v * is_up.astype(np.float32)
+
+        is_lo = in_u & (v_uv[:, 1] > 0.678) & (v_uv[:, 1] <= 0.7042) & (v_g[:, 2] > 1.44)
+        w_lo_v = _smoothstep(0.680, 0.695, v_uv[:, 1])
+        ang_lo = np.radians(+4.5) * arch_lo * w_lo_v * is_lo.astype(np.float32)
+
+        ang = ang_up + ang_lo
+        mask = np.abs(ang) > 1e-4
+        if np.any(mask):
+            d = v_g[mask] - ec[None, :]
+            c = np.cos(ang[mask])
+            s = np.sin(ang[mask])
+            v_g[mask, 1] = ec[1] + d[:, 1] * c - d[:, 2] * s
+            v_g[mask, 2] = ec[2] + d[:, 1] * s + d[:, 2] * c
+
+            # Subtle upper eyelid fold crease tuck
+            crease_m = is_up & (v_uv[:, 1] > 0.721) & (v_uv[:, 1] < 0.732) & (v_g[:, 2] > ec[2] + 0.14)
+            if np.any(crease_m):
+                c_bell = np.exp(-(((v_uv[crease_m, 1] - 0.726) / 0.0038) ** 2)) * arch_up[crease_m]
+                v_g[crease_m, 2] -= 0.028 * c_bell
+
+            # Tuck inner socket lining cleanly behind front eyeball surface so lower waterline is razor-smooth!
+            inner_wall = mask & (v_uv[:, 1] >= 0.6975) & (v_uv[:, 1] <= 0.7075)
+            if np.any(inner_wall):
+                v_g[inner_wall, 2] = np.minimum(v_g[inner_wall, 2], ec[2] + 0.135)
+
+            # Glide outer eyelid skin cleanly around eyeball sphere (zero sclera poke-through!)
+            outer_lid = mask & ((v_uv[:, 1] < 0.6975) | (v_uv[:, 1] > 0.7075)) & (v_g[:, 2] > ec[2] + 0.03)
+            rel = v_g[outer_lid] - ec[None, :]
+            dist = np.linalg.norm(rel, axis=1)
+            min_r = eye_r_lps + 0.011
+            too_close = dist < min_r
+            if np.any(too_close):
+                idx_fc = np.where(outer_lid)[0][too_close]
+                rel_c = v_g[idx_fc] - ec[None, :]
+                d_c = np.linalg.norm(rel_c, axis=1, keepdims=True) + 1e-6
+                v_g[idx_fc] = ec[None, :] + rel_c * (min_r / d_c)
+
+    for i, v in enumerate(bm.verts):
+        v.co = g2b(v_g[i, 0], v_g[i, 1], v_g[i, 2])
+
+    # Silky smooth upper & lower eyelid rims (3 gentle passes strictly on the lid bands)
+    lid_bm_verts = [
+        bm.verts[i] for i in range(len(bm.verts))
+        if (0.394 <= v_uv[i, 0] <= 0.456 or 0.544 <= v_uv[i, 0] <= 0.606)
+        and 0.688 <= v_uv[i, 1] <= 0.734 and not bm.verts[i].is_boundary
+    ]
+    if lid_bm_verts:
+        for _ in range(3):
+            bmesh.ops.smooth_vert(bm, verts=lid_bm_verts, factor=0.38, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+
+    # Re-enforce eyeball clearance & inner-wall tuck after smoothing
+    bm.verts.ensure_lookup_table()
+    for i, v in enumerate(bm.verts):
+        if not (0.394 <= v_uv[i, 0] <= 0.456 or 0.544 <= v_uv[i, 0] <= 0.606):
+            continue
+        if not (0.688 <= v_uv[i, 1] <= 0.734):
+            continue
+        pg = np.array([v.co.x, v.co.z, -v.co.y], dtype=np.float32)
+        ec = eye_centers[0] if pg[0] < 0 else eye_centers[1]
+        if 0.6975 <= v_uv[i, 1] <= 0.7075:
+            if pg[2] > ec[2] + 0.135:
+                pg[2] = ec[2] + 0.135
+                v.co = g2b(float(pg[0]), float(pg[1]), float(pg[2]))
+            continue
+        if pg[2] > ec[2] + 0.03:
+            rel = pg - ec
+            d = float(np.linalg.norm(rel))
+            min_r = eye_r_lps + 0.011
+            if d < min_r and d > 1e-5:
+                pg2 = ec + rel * (min_r / d)
+                v.co = g2b(float(pg2[0]), float(pg2[1]), float(pg2[2]))
+
+    dec_me = bpy.data.meshes.new("lps_dec_tmp")
+    bm.to_mesh(dec_me)
+    bm.free()
+    dec_obj = bpy.data.objects.new("lps_dec_tmp", dec_me)
+    bpy.context.collection.objects.link(dec_obj)
+
+    # Smooth Gaussian vertex-group protection so eyes/nostrils/lips/ears stay ultra-crisp!
+    vg_dec = dec_obj.vertex_groups.new(name="decimate_allow")
+    dec_uv = [[] for _ in range(len(dec_me.vertices))]
+    uv_data = dec_me.uv_layers.active.data
+    for poly in dec_me.polygons:
+        for li in poly.loop_indices:
+            vi = dec_me.loops[li].vertex_index
+            u = uv_data[li].uv
+            dec_uv[vi].append((u.x, u.y))
+    for vi, ulist in enumerate(dec_uv):
+        if not ulist:
+            vg_dec.add([vi], 1.0, "REPLACE")
+            continue
+        um = sum(p[0] for p in ulist) / len(ulist)
+        vm = sum(p[1] for p in ulist) / len(ulist)
+        au = abs(um - 0.5)
+        p_eye = math.exp(-(((au - 0.075) / 0.048) ** 2 + ((vm - 0.706) / 0.036) ** 2))
+        p_nose = math.exp(-((au / 0.068) ** 2 + ((vm - 0.618) / 0.055) ** 2))
+        p_lip = math.exp(-((au / 0.078) ** 2 + ((vm - 0.542) / 0.040) ** 2))
+        p_ear = math.exp(-(((au - 0.258) / 0.058) ** 2 + ((vm - 0.642) / 0.082) ** 2))
+        p_face = math.exp(-((au / 0.165) ** 2 + ((vm - 0.625) / 0.165) ** 2)) * 0.45
+        # Protect upper forehead & cranium scalp density so 3-layer hair under-cap & ribbons blanket smoothly!
+        p_scalp = 0.62 if vm > 0.78 else 0.0
+        protect = min(0.98, max(p_eye * 0.98, p_nose * 0.84, p_lip * 0.84, p_ear * 0.78, p_face, p_scalp))
+        vg_dec.add([vi], max(0.02, 1.0 - protect), "REPLACE")
+
+    mod = dec_obj.modifiers.new("Decimate", "DECIMATE")
+    mod.decimate_type = "COLLAPSE"
+    mod.ratio = 0.315
+    mod.use_collapse_triangulate = True
+    mod.delimit = {"UV"}
+    mod.vertex_group = "decimate_allow"
+    mod.vertex_group_factor = 1.0
+
+    deps = bpy.context.evaluated_depsgraph_get()
+    eval_me = bpy.data.meshes.new_from_object(dec_obj.evaluated_get(deps))
+    eval_me.calc_loop_triangles()
+
+    n_v = len(eval_me.vertices)
+    out_v = np.zeros((n_v, 3), dtype=np.float32)
+    for i, v in enumerate(eval_me.vertices):
+        out_v[i] = (v.co.x, v.co.z, -v.co.y)
+    uv_d = eval_me.uv_layers.active.data
+    out_f = []
+    out_fuv = []
+    v_uv_acc = [[] for _ in range(n_v)]
+    for p in eval_me.polygons:
+        vs_p = list(p.vertices)
+        uvs_p = [(uv_d[li].uv.x, uv_d[li].uv.y) for li in p.loop_indices]
+        out_f.append(vs_p)
+        out_fuv.append(uvs_p)
+        for vi, uv in zip(vs_p, uvs_p):
+            v_uv_acc[vi].append(uv)
+    out_v_uv = np.array([np.mean(u, axis=0) if u else (0.5, 0.5) for u in v_uv_acc], dtype=np.float32)
+
+    # Extract ordered open neck-bottom boundary loop (for seamless under-collar neck skirt!)
+    bm_chk = bmesh.new()
+    bm_chk.from_mesh(eval_me)
+    bm_chk.verts.ensure_lookup_table()
+    neck_b_edges = [
+        e for e in bm_chk.edges
+        if e.is_boundary and all(v.co.z < -1.15 for v in e.verts)
+    ]
+    n_adj = {}
+    for e in neck_b_edges:
+        a, b = e.verts[0].index, e.verts[1].index
+        n_adj.setdefault(a, []).append(b)
+        n_adj.setdefault(b, []).append(a)
+    neck_loop = []
+    if n_adj:
+        start = min(n_adj.keys())
+        cur, prev = start, -1
+        for _ in range(len(n_adj) + 2):
+            neck_loop.append(cur)
+            nxts = [nb for nb in n_adj.get(cur, []) if nb != prev]
+            if not nxts or nxts[0] == start:
+                break
+            prev, cur = cur, nxts[0]
+    bm_chk.free()
+
+    # Clean up all temporary imported objects & meshes
+    for o in new_objs:
+        if o.name in bpy.data.objects:
+            bpy.data.objects.remove(o, do_unlink=True)
+    bpy.data.objects.remove(dec_obj, do_unlink=True)
+    bpy.data.meshes.remove(dec_me)
+    bpy.data.meshes.remove(eval_me)
+
+    xyz_map = _rasterize_lps_uv_xyz(out_v, out_f, out_fuv, size=576)
+    print(f"[crew_workers] Laser-scanned head template ready: verts={n_v}, tris={len(out_f)}, neck_loop={len(neck_loop)}")
+    return {
+        "verts": out_v,
+        "faces": out_f,
+        "face_uvs": out_fuv,
+        "v_uv": out_v_uv,
+        "eye_centers": eye_centers,
+        "eye_r": eye_r_lps,
+        "neck_loop": neck_loop,
+        "xyz_map": xyz_map,
+    }
+
+
+def morph_laserscan_head(verts_g, profile):
+    """
+    Smooth C-infinity anatomical skeletal & soft-tissue morph engine for LeePerrySmith.glb.
+    Produces unmistakable, zero-clone facial bone structure across all 8 archetypes
+    (female delicate V-jaw/flat brow, young lean, older weathered, slim auburn, broad rugged,
+    Hispanic, Black, and East Asian zygomatic/nasal/mandibular proportions).
+    """
+    v = verts_g.copy()
+    x, y, z = v[:, 0], v[:, 1], v[:, 2]
+    ax = np.abs(x)
+
+    # 1. Global face width & vertical mid/lower face length
+    v[:, 0] *= profile.get("face_width", 1.0)
+    f_len = profile.get("face_length", 1.0)
+    if abs(f_len - 1.0) > 1e-4:
+        w_face_y = _smoothstep(-1.5, -0.3, y) * (1.0 - _smoothstep(2.2, 3.6, y))
+        v[:, 1] = 1.68 + (v[:, 1] - 1.68) * (1.0 + (f_len - 1.0) * w_face_y)
+
+    # 2. Submental / double-chin trim (removes Lee Perry-Smith's heavy throat pad on lean/young/female heads!)
+    sub_trim = profile.get("submental_trim", 0.0)
+    if abs(sub_trim) > 1e-4:
+        w_sub = np.exp(-((x / 0.88) ** 2 + ((y - (-0.68)) / 0.42) ** 2 + ((z - 1.55) / 0.72) ** 2))
+        v[:, 1] += sub_trim * 0.22 * w_sub
+        v[:, 2] -= sub_trim * 0.34 * w_sub
+
+    # 3. Mandibular / gonial jaw width
+    jaw_w = profile.get("jaw_width", 0.0)
+    if abs(jaw_w) > 1e-4:
+        w_jaw = np.exp(-(((ax - 1.02) / 0.46) ** 2 + ((y - 0.08) / 0.58) ** 2)) * _smoothstep(-0.6, 0.8, z)
+        v[:, 0] += np.sign(x) * jaw_w * 0.24 * w_jaw
+
+    # 4. Chin taper & forward projection
+    chin_w = profile.get("chin_width", 0.0)
+    chin_p = profile.get("chin_proj", 0.0)
+    w_chin = np.exp(-((x / 0.62) ** 2 + ((y - (-0.25)) / 0.42) ** 2)) * _smoothstep(1.1, 1.9, z)
+    if abs(chin_w) > 1e-4:
+        v[:, 0] *= (1.0 + chin_w * 0.22 * w_chin)
+    if abs(chin_p) > 1e-4:
+        v[:, 2] += chin_p * 0.18 * w_chin
+        v[:, 1] -= chin_p * 0.08 * w_chin
+
+    # 5. Zygomatic cheekbone width & prominence
+    cheek_w = profile.get("cheekbone_width", 0.0)
+    if abs(cheek_w) > 1e-4:
+        w_zyg = np.exp(-(((ax - 1.12) / 0.42) ** 2 + ((y - 1.24) / 0.42) ** 2 + ((z - 1.32) / 0.62) ** 2))
+        v[:, 0] += np.sign(x) * cheek_w * 0.18 * w_zyg
+        v[:, 2] += cheek_w * 0.09 * w_zyg
+
+    # 6. Buccal cheek fullness vs hollow lean cheekbones
+    cheek_f = profile.get("cheek_fullness", 0.0)
+    if abs(cheek_f) > 1e-4:
+        w_buc = np.exp(-(((ax - 0.86) / 0.36) ** 2 + ((y - 0.56) / 0.42) ** 2 + ((z - 1.55) / 0.55) ** 2))
+        v[:, 0] += np.sign(x) * cheek_f * 0.14 * w_buc
+        v[:, 2] += cheek_f * 0.10 * w_buc
+
+    # 7. Supraorbital brow ridge prominence & forehead slope
+    brow_p = profile.get("brow_ridge", 0.0)
+    if abs(brow_p) > 1e-4:
+        w_brow = np.exp(-((x / 1.05) ** 2 + ((y - 2.04) / 0.26) ** 2)) * _smoothstep(1.3, 1.95, z)
+        v[:, 2] += brow_p * 0.16 * w_brow
+
+    # 8. Nasal alar width, nasal bridge height & tip projection
+    nose_w = profile.get("nose_width", 0.0)
+    nose_p = profile.get("nose_proj", 0.0)
+    nose_b = profile.get("nose_bridge", 0.0)
+    w_n_alar = np.exp(-((x / 0.38) ** 2 + ((y - 1.04) / 0.26) ** 2)) * _smoothstep(1.75, 2.30, z)
+    w_n_tip = np.exp(-((x / 0.30) ** 2 + ((y - 1.12) / 0.24) ** 2)) * _smoothstep(1.90, 2.45, z)
+    w_n_br = np.exp(-((x / 0.26) ** 2 + ((y - 1.56) / 0.28) ** 2)) * _smoothstep(1.70, 2.15, z)
+    if abs(nose_w) > 1e-4:
+        v[:, 0] *= (1.0 + nose_w * 0.28 * w_n_alar)
+    if abs(nose_p) > 1e-4:
+        v[:, 2] += nose_p * 0.18 * w_n_tip
+        v[:, 1] += nose_p * 0.04 * w_n_tip
+    if abs(nose_b) > 1e-4:
+        v[:, 2] += nose_b * 0.14 * w_n_br
+
+    # 9. Lip fullness
+    lip_f = profile.get("lip_fullness", 0.0)
+    if abs(lip_f) > 1e-4:
+        w_lip = np.exp(-((x / 0.52) ** 2 + ((y - 0.53) / 0.20) ** 2)) * _smoothstep(1.85, 2.25, z)
+        v[:, 2] += lip_f * 0.11 * w_lip
+        v[:, 1] += np.sign(y - 0.53) * lip_f * 0.045 * w_lip
+
+    # 10. Subtle almond outer-canthus tilt (female exec & East Asian proportions)
+    eye_tilt = profile.get("eye_tilt", 0.0)
+    if abs(eye_tilt) > 1e-4:
+        w_et = np.exp(-(((ax - 0.88) / 0.24) ** 2 + ((y - 1.66) / 0.26) ** 2)) * _smoothstep(1.35, 1.80, z)
+        v[:, 1] += eye_tilt * 0.065 * w_et
+
+    # 11. Neck girth & subtle cranium aspect ratio
+    neck_g = profile.get("neck_girth", 0.0)
+    if abs(neck_g) > 1e-4:
+        w_nk = _smoothstep(-0.25, -1.05, y)
+        v[:, 0] *= (1.0 + neck_g * 0.22 * w_nk)
+        v[:, 2] = -0.15 + (v[:, 2] + 0.15) * (1.0 + neck_g * 0.18 * w_nk)
+
+    cran_z = profile.get("cranium_depth", 0.0)
+    if abs(cran_z) > 1e-4:
+        w_cr = _smoothstep(1.6, 2.7, y) * (1.0 - _smoothstep(0.6, 1.5, z))
+        v[:, 2] -= cran_z * 0.22 * w_cr
+
+    return v
+
+
+def build_lps_shared_skin_maps(lps_norm_path, xyz_map, skin_pore_plate, norm_size=768, orm_size=512):
+    """
+    Build calibrated real laser-scanned tangent-space skin micro-normal maps directly from
+    Infinite-Level_02_Tangent_SmoothUV.jpg (smooth / standard / weathered tiers) plus
+    physically grounded T-zone vs cheek/jaw subsurface-like roughness ORM maps!
+    """
+    raw_n = _load_rgb(lps_norm_path, colorspace="Non-Color")
+    base_n = _resize_rgb(raw_n, norm_size, norm_size)
+    nx0 = base_n[:, :, 0] * 2.0 - 1.0
+    ny0 = base_n[:, :, 1] * 2.0 - 1.0
+    nz0 = np.maximum(0.12, base_n[:, :, 2] * 2.0 - 1.0)
+
+    # Sample 3D (X, Y, Z) at normal & ORM resolutions for exact anatomical region modulation
+    idx_n = np.linspace(0, xyz_map.shape[0] - 1, norm_size).astype(np.int32)
+    Xn = xyz_map[np.ix_(idx_n, idx_n, [0])][:, :, 0]
+    Yn = xyz_map[np.ix_(idx_n, idx_n, [1])][:, :, 0]
+    Zn = xyz_map[np.ix_(idx_n, idx_n, [2])][:, :, 0]
+    aXn = np.abs(Xn)
+
+    # Fine macro dermal pore micro-detail blended gently (keeps real pores crisp even on softened tiers)
+    p_tile = _resize_rgb(skin_pore_plate, norm_size // 3, norm_size // 3)
+    p_lum = 0.299 * p_tile[:, :, 0] + 0.587 * p_tile[:, :, 1] + 0.114 * p_tile[:, :, 2]
+    p_lum = p_lum / max(float(p_lum.mean()), 1e-4) - 1.0
+    p_tiled = np.tile(p_lum, (4, 4))[:norm_size, :norm_size]
+    pore_nrm = _height_to_normal(p_tiled * 0.25, strength=1.45)
+
+    def make_norm_tier(tname, neck_w, fh_w, face_w, wrinkle_boost):
+        # Modulate LeePerrySmith raw scan creases by anatomical zone while keeping ears, nostrils, lids & pores crisp!
+        neck_m = _smoothstep(-0.20, -0.95, Yn)
+        fh_m = _smoothstep(1.90, 2.55, Yn) * _smoothstep(1.10, 1.85, Zn)
+        ear_m = _smoothstep(1.20, 1.48, aXn) * _smoothstep(0.60, 0.95, Yn) * (1.0 - _smoothstep(1.90, 2.25, Yn))
+        gain = np.full((norm_size, norm_size), face_w, dtype=np.float32)
+        gain = gain * (1.0 - neck_m) + neck_w * neck_m
+        gain = gain * (1.0 - fh_m) + fh_w * fh_m
+        if wrinkle_boost > 0.0:
+            # Emphasize real forehead, crow's-feet & nasolabial creases on weathered mature faces
+            cf_m = np.exp(-(((aXn - 1.06) / 0.30) ** 2 + ((Yn - 1.62) / 0.24) ** 2)) * _smoothstep(1.1, 1.65, Zn)
+            nl_m = np.exp(-(((aXn - 0.56) / 0.22) ** 2 + ((Yn - 0.78) / 0.34) ** 2)) * _smoothstep(1.5, 2.0, Zn)
+            gain += wrinkle_boost * np.clip(fh_m * 0.85 + cf_m + nl_m, 0.0, 1.0)
+        gain = np.maximum(gain, ear_m * 0.95)
+        nx = nx0 * gain
+        ny = ny0 * gain
+        nz = nz0
+        inv = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
+        tier_n = np.clip(np.stack([nx * inv * 0.5 + 0.5, ny * inv * 0.5 + 0.5, nz * inv * 0.5 + 0.5], axis=-1), 0.0, 1.0)
+        blended = _combine_normals(tier_n, pore_nrm, wa=1.0, wb=0.22)
+        return _np_to_image(f"tex_lps_skin_norm_{tname}", blended, "Non-Color", jpeg_quality=80)
+
+    norms = {
+        "smooth": make_norm_tier("smooth", neck_w=0.16, fh_w=0.40, face_w=0.76, wrinkle_boost=0.0),
+        "standard": make_norm_tier("standard", neck_w=0.52, fh_w=0.78, face_w=0.94, wrinkle_boost=0.08),
+        "weathered": make_norm_tier("weathered", neck_w=0.82, fh_w=1.08, face_w=1.05, wrinkle_boost=0.34),
+    }
+
+    # Physically grounded T-zone roughness ORM maps in exact LPS UV space!
+    idx_o = np.linspace(0, xyz_map.shape[0] - 1, orm_size).astype(np.int32)
+    Xo = xyz_map[np.ix_(idx_o, idx_o, [0])][:, :, 0]
+    Yo = xyz_map[np.ix_(idx_o, idx_o, [1])][:, :, 0]
+    Zo = xyz_map[np.ix_(idx_o, idx_o, [2])][:, :, 0]
+    aXo = np.abs(Xo)
+    front_o = _smoothstep(0.65, 1.45, Zo)
+
+    t_nose = np.exp(-((aXo / 0.34) ** 2 + ((Yo - 1.18) / 0.45) ** 2)) * front_o
+    t_fh = np.exp(-((aXo / 1.05) ** 2 + ((Yo - 2.48) / 0.42) ** 2)) * front_o
+    t_cheek = np.exp(-(((aXo - 0.88) / 0.42) ** 2 + ((Yo - 1.18) / 0.38) ** 2)) * front_o
+    t_chin = np.exp(-((aXo / 0.42) ** 2 + ((Yo - (-0.22)) / 0.30) ** 2)) * front_o
+    lip_o = np.exp(-((aXo / 0.48) ** 2 + ((Yo - 0.53) / 0.16) ** 2)) * front_o
+
+    ang_o = np.abs(np.arctan2(Xo, Zo))
+    ear_o = _smoothstep(1.22, 1.48, aXo) * _smoothstep(0.60, 0.95, Yo) * (1.0 - _smoothstep(1.90, 2.25, Yo))
+    hl_o = np.where(
+        ang_o < 0.90, 2.86 - 0.35 * _smoothstep(0.55, 0.90, ang_o),
+        np.where(ang_o < 1.85, 2.51 - 0.30 * _smoothstep(0.90, 1.85, ang_o),
+                 2.21 - 1.85 * _smoothstep(1.85, 2.75, ang_o))
+    )
+    scalp_o = _smoothstep(hl_o - 0.12, hl_o + 0.25, Yo) * (1.0 - ear_o)
+    pore_o = _resize_rgb(skin_pore_plate, orm_size, orm_size)
+    pore_ol = 0.299 * pore_o[:, :, 0] + 0.587 * pore_o[:, :, 1] + 0.114 * pore_o[:, :, 2]
+    pore_ol = pore_ol / max(float(pore_ol.mean()), 1e-4) - 1.0
+
+    def make_orm_tier(oname, base_r, t_drop):
+        r = np.full((orm_size, orm_size), base_r, dtype=np.float32)
+        r += np.clip(-pore_ol * 0.06, -0.04, 0.05)
+        r -= (t_nose * (t_drop * 1.00) + t_fh * (t_drop * 0.85) + t_cheek * (t_drop * 0.65) + t_chin * (t_drop * 0.50))
+        r = np.clip(r, 0.36, 0.60)
+        r = r * (1.0 - lip_o * 0.72) + 0.33 * (lip_o * 0.72)
+        r = r * (1.0 - scalp_o) + 0.84 * scalp_o
+        return _make_orm_image(f"tex_lps_skin_orm_{oname}", r)
+
+    orms = {
+        "soft": make_orm_tier("soft", base_r=0.52, t_drop=0.12),
+        "tactile": make_orm_tier("tactile", base_r=0.56, t_drop=0.16),
+    }
+    return norms, orms
+
+
+def build_lps_photo_face_albedo(name, photo_path, lm, xyz_map, skin_pore_plate, seed, size=576):
+    """
+    Exact UV-to-3D photographic face projection onto the laser-scanned LeePerrySmith UV layout.
+    Aligns portrait pupils, nostrils, lip parting line, brows & chin sub-millimeter onto the real 3D
+    sculpted laser-scan anatomy, cleans sclera/iris bleed off the opened 3D eyelids, and blends
+    seamlessly onto real laser-scanned ears (with ear_clear hairline protection) & root-shadowed scalp!
+    """
+    src = _load_rgb(photo_path)
+    sh, sw, _ = src.shape
+
+    cheek_y = int((lm["v_nose"] * 0.50 + lm["v_eye"] * 0.50) * sh)
+    cheek_x = int((0.50 + lm["eye_dx"] * 1.15) * sw)
+    skin_sample = src[cheek_y - 16:cheek_y + 16, cheek_x - 16:cheek_x + 16].mean(axis=(0, 1))
+    ulid_y = int(min(0.95, lm["v_eye"] + 0.036) * sh)
+    ulid_x = int((0.50 + lm["eye_dx"]) * sw)
+    ulid_col = src[ulid_y - 6:ulid_y + 6, ulid_x - 12:ulid_x + 12].mean(axis=(0, 1))
+    llid_y = int(max(0.05, lm["v_eye"] - 0.036) * sh)
+    llid_col = src[llid_y - 6:llid_y + 6, ulid_x - 12:ulid_x + 12].mean(axis=(0, 1))
+    neck_y = int(max(lm["v_neck_min"] + 0.02, lm["v_chin"] - 0.07) * sh)
+    neck_sample = src[neck_y - 12:neck_y + 12, sw // 2 - 20:sw // 2 + 20].mean(axis=(0, 1))
+    hair_y = int(min(0.98, lm["v_hair"] + (lm["v_top"] - lm["v_hair"]) * 0.45) * sh)
+    hair_sample = src[hair_y - 12:hair_y + 12, sw // 2 - 24:sw // 2 + 24].mean(axis=(0, 1))
+    bg_col = src[sh - 12, 12]
+
+    X = xyz_map[:, :, 0]
+    Y = xyz_map[:, :, 1]
+    Z = xyz_map[:, :, 2]
+
+    # Exact calibrated LPS 3D landmarks: neck_base=-1.65, chin=-0.26, mouth=0.525, nostrils=0.960, eye=1.685, hair=2.92
+    lps_y_pts = np.array([-1.65, -0.95, -0.26, 0.525, 0.960, 1.685, 2.92, 3.95], dtype=np.float32)
+    src_v_pts = np.array([
+        lm["v_neck_min"],
+        0.5 * (lm["v_neck_min"] + lm["v_chin"]),
+        lm["v_chin"],
+        lm["v_mouth"],
+        lm["v_nose"],
+        lm["v_eye"],
+        lm["v_hair"],
+        min(0.99, lm["v_top"] - 0.015),
+    ], dtype=np.float32)
+    v_src = np.interp(Y, lps_y_pts, src_v_pts).astype(np.float32)
+
+    jaw_taper = 1.0 - 0.22 * _smoothstep(0.20, -0.80, Y)
+    safe_hw = lm["face_hw"] * 0.88 * jaw_taper
+    raw_u_off = (X / 0.632) * lm["eye_dx"]
+    u_src = 0.50 + np.clip(raw_u_off, -safe_hw, safe_hw)
+    sampled = _bilinear_sample(src, u_src, v_src)
+
+    # Zero-bleed eyelid rim cleanup: replace portrait's painted eyeball/sclera right at the 3D eyelid margins
+    # with the portrait's own warm eyelid skin + subtle anatomical lashline shadow!
+    v_lin = np.linspace(0.0, 1.0, size, dtype=np.float32)
+    u_lin = np.linspace(0.0, 1.0, size, dtype=np.float32)
+    uu, vv = np.meshgrid(u_lin, v_lin)
+    adu = np.abs(uu - 0.50)
+    in_lid_band = np.exp(-(((adu - 0.074) / 0.034) ** 2 + ((vv - 0.703) / 0.0155) ** 2))
+    lid_skin_w = np.clip(in_lid_band * 1.50, 0.0, 1.0)
+    is_upper_uv = _smoothstep(0.702, 0.707, vv)
+    for c in range(3):
+        l_tone = llid_col[c] * (1.0 - is_upper_uv) + ulid_col[c] * is_upper_uv
+        sampled[:, :, c] = sampled[:, :, c] * (1.0 - lid_skin_w) + l_tone * lid_skin_w
+    rim_ao = np.exp(-(((adu - 0.074) / 0.028) ** 2 + ((vv - 0.704) / 0.0055) ** 2)) * 0.42
+    sampled *= (1.0 - rim_ao[:, :, None] * np.array([0.65, 0.86, 1.00], dtype=np.float32)[None, None, :])
+
+    # Seamless skin base across sides of head, real laser-scanned ears & neck
+    outer_y = int((lm["v_nose"] * 0.45 + lm["v_eye"] * 0.55) * sh)
+    outer_x = int((0.50 + lm["eye_dx"] * 1.42) * sw)
+    outer_cheek = src[outer_y - 14:outer_y + 14, outer_x - 14:outer_x + 14].mean(axis=(0, 1))
+    side_tone = skin_sample * 0.50 + outer_cheek * 0.50
+
+    pore_resized = _resize_rgb(skin_pore_plate, size, size)
+    pore_lum = 0.299 * pore_resized[:, :, 0] + 0.587 * pore_resized[:, :, 1] + 0.114 * pore_resized[:, :, 2]
+    pore_detail = pore_lum / max(float(pore_lum.mean()), 1e-4)
+    macro_n = _fbm(size, [4, 10], seed=seed + 23)
+
+    neck_mix = _smoothstep(-0.10, -1.25, Y)
+    base_skin = np.zeros((size, size, 3), dtype=np.float32)
+    for c in range(3):
+        tone = side_tone[c] * (1.0 - neck_mix) + neck_sample[c] * neck_mix
+        base_skin[:, :, c] = tone * (0.92 + 0.08 * pore_detail + 0.04 * (macro_n - 0.5))
+
+    # Subtle warm hemoglobin translucency & concha AO on real laser-scanned 3D ears
+    ear_clear = _smoothstep(1.22, 1.48, np.abs(X)) * _smoothstep(0.60, 0.95, Y) * (1.0 - _smoothstep(1.92, 2.28, Y))
+    base_skin[:, :, 0] += ear_clear * 0.038
+    base_skin[:, :, 1] += ear_clear * 0.005
+
+    edge_ratio = np.abs(raw_u_off) / np.maximum(safe_hw, 1e-4)
+    u_fade = 1.0 - _smoothstep(0.60, 0.95, edge_ratio)
+    z_fade = _smoothstep(0.55, 1.35, Z)
+    crown_fade = 1.0 - _smoothstep(2.62, 3.12, Y)
+    neck_fade = _smoothstep(-1.35, -0.50, Y)
+    bg_dist = np.abs(sampled - bg_col[None, None, :]).max(axis=2)
+    not_bg = _smoothstep(0.055, 0.13, bg_dist)
+    samp_lum = 0.299 * sampled[:, :, 0] + 0.587 * sampled[:, :, 1] + 0.114 * sampled[:, :, 2]
+    skin_lum = float(0.299 * skin_sample[0] + 0.587 * skin_sample[1] + 0.114 * skin_sample[2])
+    # Reject dark studio shoulder hair beside lower jawline (e.g. female portrait)
+    side_lower_m = _smoothstep(0.72, 1.15, np.abs(X)) * (1.0 - _smoothstep(0.10, 0.95, Y))
+    hair_spill_reject = 1.0 - side_lower_m * (1.0 - _smoothstep(skin_lum * 0.45, skin_lum * 0.72, samp_lum))
+    photo_w = np.clip(u_fade * z_fade * crown_fade * neck_fade * not_bg * hair_spill_reject, 0.0, 1.0)
+    photo_w = _box_blur_2d(_box_blur_2d(photo_w, radius=8), radius=8)
+
+    albedo = base_skin * (1.0 - photo_w[:, :, None]) + sampled * photo_w[:, :, None]
+
+    # Soft feathered follicle-broken scalp root transition across cranium & nape (strictly clearing ears!)
+    ang = np.abs(np.arctan2(X, Z))
+    follicle_wave = 0.055 * np.sin(uu * 2.0 * math.pi * 22.0 + seed * 0.37) + 0.08 * (macro_n - 0.5)
+    hl_y = np.where(
+        ang < 0.90, 2.66 - 0.36 * _smoothstep(0.50, 0.90, ang),
+        np.where(ang < 1.85, 2.30 - 0.28 * _smoothstep(0.90, 1.85, ang),
+                 2.02 - 1.75 * _smoothstep(1.85, 2.75, ang))
+    ) + follicle_wave
+    scalp_w = _smoothstep(hl_y - 0.20, hl_y + 0.24, Y) * (1.0 - ear_clear)
+    for c in range(3):
+        albedo[:, :, c] = albedo[:, :, c] * (1.0 - scalp_w) + (hair_sample[c] * (0.86 + 0.16 * macro_n)) * scalp_w
+
+    # Warm hemoglobin SSS crevice AO (nostril shadow, under-chin, collar fade, ear cavity, caruncle warmth)
+    nostril_ao = np.exp(-((np.abs(X) / 0.34) ** 2 + ((Y - 0.94) / 0.12) ** 2)) * _smoothstep(1.8, 2.3, Z) * 0.18
+    submental_ao = np.exp(-((np.abs(X) / 1.15) ** 2 + ((Y - (-0.62)) / 0.32) ** 2)) * _smoothstep(0.7, 1.5, Z) * 0.18
+    collar_ao = _smoothstep(-1.15, -1.68, Y) * 0.22
+    ear_ao = np.exp(-(((adu - 0.258) / 0.036) ** 2 + ((vv - 0.642) / 0.068) ** 2)) * 0.11
+    ao_m = np.clip(nostril_ao + submental_ao + collar_ao + ear_ao, 0.0, 0.42)
+    albedo *= (1.0 - ao_m[:, :, None] * np.array([0.46, 0.84, 1.08], dtype=np.float32)[None, None, :])
+    caruncle_w = np.exp(-(((adu - 0.047) / 0.0085) ** 2 + ((vv - 0.703) / 0.0075) ** 2)) * 0.11
+    albedo[:, :, 0] += caruncle_w
+    albedo[:, :, 1] += caruncle_w * 0.22
+    albedo[:, :, 2] += caruncle_w * 0.16
+    albedo = np.clip(albedo, 0.0, 1.0)
+
+    return (
+        _np_to_image(f"tex_face_{name}", albedo, "sRGB", jpeg_quality=78),
+        tuple(float(c) for c in skin_sample),
+        tuple(float(c) for c in hair_sample),
+    )
+
+
+def add_lps_upper_lashline_rim(bm, lps_verts_local, lps_v_uv, lashline_idx):
+    """
+    Build a subtle dark anatomical upper-eyelid lash-root shadow rim right along the opened
+    laser-scanned upper eyelid margins (ZERO floating MakeHuman eyelashes!).
+    """
+    created_vs = []
+    for side_s, u_lo, u_hi in ((-1.0, 0.402, 0.451), (+1.0, 0.549, 0.598)):
+        m = (
+            (lps_v_uv[:, 0] >= u_lo) & (lps_v_uv[:, 0] <= u_hi)
+            & (lps_v_uv[:, 1] >= 0.7085) & (lps_v_uv[:, 1] <= 0.7175)
+        )
+        idx = np.where(m)[0]
+        if len(idx) < 4:
+            continue
+        pts = lps_verts_local[idx]
+        order = np.argsort(pts[:, 0])
+        chunks = np.array_split(order, 7)
+        st_pts = []
+        for ch in chunks:
+            if len(ch) == 0:
+                continue
+            sub = pts[ch]
+            # Pick lowest-Y (lower lip of upper eyelid margin) front-most rim vertex
+            best = sub[np.argmin(sub[:, 1])]
+            st_pts.append((float(best[0]), float(best[1]) - 0.0003, float(best[2]) + 0.0007))
+        if len(st_pts) >= 3:
+            v_pre = len(bm.verts)
+            for i in range(len(st_pts) - 1):
+                r_mid = 0.00115 * (0.65 + 0.50 * math.sin((i + 0.5) / max(1, len(st_pts) - 1) * math.pi))
+                bm_cyl_g(bm, st_pts[i], st_pts[i + 1], r_mid, r_mid, segs=6, mat_idx=lashline_idx)
+            bm.verts.ensure_lookup_table()
+            created_vs.extend(bm.verts[v_pre:])
+    return created_vs
+
+
+# ---------------------------------------------------------------------------
 # Photogrammetry Face Projection + Photographic PBR Plates (Skin, Eyes, Hair, Garments)
 # ---------------------------------------------------------------------------
 def build_photo_face_maps(name, photo_path, lm, skin_pore_plate, seed, size=768, norm_size=512):
@@ -1609,7 +2305,7 @@ def build_torso_garment_atlas(name, denim_lum, mode, base_rgb, cloth_norm, cloth
     )
 
 
-def build_materials():
+def build_materials(lps_tpl=None):
     mats = {}
     sz = 256
     y_idx, x_idx = np.mgrid[0:sz, 0:sz].astype(np.float32)
@@ -1800,46 +2496,61 @@ def build_materials():
             img = _resize_rgb(np.clip(img, 0.0, 1.0), out_size, out_size)
         return _np_to_image(name, np.clip(img, 0.0, 1.0), "sRGB", jpeg_quality=jpeg_quality)
 
-    # ALL 8 COMPLETELY DISTINCT STUDIO PHOTOGRAMMETRY FACE ATLASES (ZERO CLONES!)
+    # ALL 8 COMPLETELY DISTINCT STUDIO PHOTOGRAMMETRY FACE ATLASES PROJECTED ONTO LASER-SCANNED HEAD UVs (ZERO CLONES!)
+    # Measured exact portrait landmarks: v_eye (pupils), v_nose (nostril base), v_mouth (lip parting line), eye_dx!
     photo_landmarks = {
         "face_machinist": (os.path.join(PLATES_DIR, "face_atlas_hispanic_trade.jpg"), dict(
-            v_neck_min=0.04, v_chin=0.140, v_mouth=0.315, v_nose=0.430, v_eye=0.565, v_hair=0.815, v_top=0.940,
-            eye_dx=0.118, face_hw=0.255
-        ), 501, "skin_hispanic"),
+            v_neck_min=0.04, v_chin=0.145, v_mouth=0.315, v_nose=0.418, v_eye=0.559, v_hair=0.815, v_top=0.940,
+            eye_dx=0.108, face_hw=0.255
+        ), 501, "skin_hispanic", "standard", "tactile", 0.66),
         "face_machinist_young": (os.path.join(PLATES_DIR, "face_atlas_white_young_clean.jpg"), dict(
-            v_neck_min=0.05, v_chin=0.195, v_mouth=0.340, v_nose=0.440, v_eye=0.575, v_hair=0.820, v_top=0.950,
-            eye_dx=0.112, face_hw=0.240
-        ), 507, "skin_fair_young"),
+            v_neck_min=0.05, v_chin=0.195, v_mouth=0.329, v_nose=0.421, v_eye=0.562, v_hair=0.820, v_top=0.950,
+            eye_dx=0.109, face_hw=0.240
+        ), 507, "skin_fair_young", "smooth", "soft", 0.56),
         "face_mechanic": (os.path.join(PLATES_DIR, "face_atlas_black_exec.jpg"), dict(
-            v_neck_min=0.05, v_chin=0.195, v_mouth=0.355, v_nose=0.455, v_eye=0.585, v_hair=0.825, v_top=0.935,
-            eye_dx=0.112, face_hw=0.248
-        ), 502, "skin_deep"),
+            v_neck_min=0.05, v_chin=0.200, v_mouth=0.350, v_nose=0.456, v_eye=0.593, v_hair=0.825, v_top=0.935,
+            eye_dx=0.110, face_hw=0.248
+        ), 502, "skin_deep", "standard", "tactile", 0.64),
         "face_carpenter": (os.path.join(PLATES_DIR, "face_atlas_east_asian_eng.jpg"), dict(
-            v_neck_min=0.04, v_chin=0.135, v_mouth=0.295, v_nose=0.405, v_eye=0.545, v_hair=0.805, v_top=0.945,
-            eye_dx=0.118, face_hw=0.262
-        ), 503, "skin_east_asian"),
+            v_neck_min=0.04, v_chin=0.140, v_mouth=0.288, v_nose=0.390, v_eye=0.553, v_hair=0.805, v_top=0.945,
+            eye_dx=0.106, face_hw=0.262
+        ), 503, "skin_east_asian", "smooth", "soft", 0.56),
         "face_packer": (os.path.join(PLATES_DIR, "front_face_uv_atlas_male.jpg"), dict(
-            v_neck_min=0.20, v_chin=0.275, v_mouth=0.410, v_nose=0.505, v_eye=0.615, v_hair=0.820, v_top=0.920,
-            eye_dx=0.095, face_hw=0.215
-        ), 504, "skin_rugged"),
+            v_neck_min=0.20, v_chin=0.285, v_mouth=0.418, v_nose=0.496, v_eye=0.612, v_hair=0.820, v_top=0.920,
+            eye_dx=0.088, face_hw=0.215
+        ), 504, "skin_rugged", "weathered", "tactile", 0.72),
         "face_exec_m": (os.path.join(PLATES_DIR, "face_atlas_white_older_weathered.jpg"), dict(
-            v_neck_min=0.04, v_chin=0.115, v_mouth=0.295, v_nose=0.415, v_eye=0.555, v_hair=0.810, v_top=0.950,
-            eye_dx=0.116, face_hw=0.265
-        ), 505, "skin_veteran"),
+            v_neck_min=0.04, v_chin=0.125, v_mouth=0.299, v_nose=0.402, v_eye=0.539, v_hair=0.810, v_top=0.950,
+            eye_dx=0.109, face_hw=0.265
+        ), 505, "skin_veteran", "weathered", "tactile", 0.76),
         "face_exec_m2": (os.path.join(PLATES_DIR, "face_atlas_white_auburn_slim.jpg"), dict(
-            v_neck_min=0.04, v_chin=0.175, v_mouth=0.330, v_nose=0.440, v_eye=0.565, v_hair=0.810, v_top=0.945,
-            eye_dx=0.108, face_hw=0.242
-        ), 508, "skin_auburn"),
+            v_neck_min=0.04, v_chin=0.175, v_mouth=0.323, v_nose=0.416, v_eye=0.567, v_hair=0.810, v_top=0.945,
+            eye_dx=0.101, face_hw=0.242
+        ), 508, "skin_auburn", "standard", "tactile", 0.66),
         "face_exec_f": (os.path.join(PLATES_DIR, "face_atlas_female_exec.jpg"), dict(
-            v_neck_min=0.05, v_chin=0.195, v_mouth=0.345, v_nose=0.445, v_eye=0.575, v_hair=0.815, v_top=0.945,
-            eye_dx=0.112, face_hw=0.240
-        ), 506, "skin_exec_f"),
+            v_neck_min=0.05, v_chin=0.195, v_mouth=0.335, v_nose=0.429, v_eye=0.565, v_hair=0.815, v_top=0.945,
+            eye_dx=0.104, face_hw=0.240
+        ), 506, "skin_exec_f", "smooth", "soft", 0.55),
     }
     sampled_skins = {}
-    for fkey, (fpath, lm, sd, skin_key) in photo_landmarks.items():
-        f_alb, f_norm, f_orm, sk_rgb, _hr_rgb = build_photo_face_maps(fkey, fpath, lm, skin_pore_plate, sd, size=576, norm_size=416)
-        mats[fkey] = make_pbr_mat(f"mat_{fkey}", albedo_img=f_alb, normal_img=f_norm, orm_img=f_orm, specular=0.42, normal_strength=0.88)
-        sampled_skins[skin_key] = sk_rgb
+    if lps_tpl is not None:
+        lps_norms, lps_orms = build_lps_shared_skin_maps(LPS_NORMAL_JPG, lps_tpl["xyz_map"], skin_pore_plate)
+        for fkey, (fpath, lm, sd, skin_key, norm_tier, orm_tier, n_str) in photo_landmarks.items():
+            f_alb, sk_rgb, _hr_rgb = build_lps_photo_face_albedo(fkey, fpath, lm, lps_tpl["xyz_map"], skin_pore_plate, sd, size=576)
+            mats[fkey] = make_pbr_mat(
+                f"mat_{fkey}",
+                albedo_img=f_alb,
+                normal_img=lps_norms[norm_tier],
+                orm_img=lps_orms[orm_tier],
+                specular=0.40,
+                normal_strength=n_str,
+            )
+            sampled_skins[skin_key] = sk_rgb
+    else:
+        for fkey, (fpath, lm, sd, skin_key, _nt, _ot, _ns) in photo_landmarks.items():
+            f_alb, f_norm, f_orm, sk_rgb, _hr_rgb = build_photo_face_maps(fkey, fpath, lm, skin_pore_plate, sd, size=576, norm_size=416)
+            mats[fkey] = make_pbr_mat(f"mat_{fkey}", albedo_img=f_alb, normal_img=f_norm, orm_img=f_orm, specular=0.42, normal_strength=0.88)
+            sampled_skins[skin_key] = sk_rgb
 
     def body_skin_mat(name, base_rgb, seed):
         ratio = pore_l / max(float(pore_l.mean()), 1e-4)
@@ -2565,19 +3276,19 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         dx = p[0] - head_center[0]
         dz = p[2] - head_center[2]
         ang = abs(math.atan2(dx, dz))
-        front_base = head_top_y - (0.058 if style == "buzz_fade" else (0.054 if style in ("exec_sidepart", "auburn_part", "exec_bob") else 0.052))
+        front_base = head_top_y - (0.066 if style == "buzz_fade" else (0.062 if style in ("exec_sidepart", "auburn_part", "exec_bob") else 0.059))
         arch_recess = 0.0038 * math.sin(min(1.0, ang / 0.72) * math.pi)
         wave_micro = 0.0020 * math.sin(ang * 11.0 + seed * 0.31) + 0.0010 * math.cos(ang * 19.0 - seed * 0.17)
         if ang < 0.78:
             return front_base + arch_recess + wave_micro
         elif ang < 1.38:
             t = (ang - 0.78) / 0.60
-            return (front_base + wave_micro) * (1.0 - t) + (head_top_y - 0.096) * t
+            return (front_base + wave_micro) * (1.0 - t) + (head_top_y - 0.102) * t
         elif ang < 1.85:
-            return head_top_y - 0.096
+            return head_top_y - 0.102
         else:
             t = min(1.0, (ang - 1.85) / 0.85)
-            return (head_top_y - 0.096) * (1.0 - t) + (head_top_y - 0.168) * t
+            return (head_top_y - 0.102) * (1.0 - t) + (head_top_y - 0.170) * t
 
     def is_scalp_pt(p):
         return p[1] >= scalp_min_y(p)
@@ -2586,13 +3297,14 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         return p[1] - scalp_min_y(p)
 
     if style == "cap_machinist":
-        # Let nape & sideburn hair reach smoothly UP UNDER the cap rim (ZERO bald skin band!),
+        # Let clean nape fade reach smoothly UP UNDER the rear cap rim (ZERO bald skin band & ZERO temple specks!),
         # while clamp_cap_machinist_pt pulls every vertex >= 3.5 mm radially INSIDE the cap crown & headband!
-        cap_rim_y = head_top_y - 0.067
+        cap_rim_y = head_top_y - 0.072
         scalp_faces = [
             f for f in head_faces
             if is_scalp_pt(head_verts[f].mean(axis=0))
             and float(head_verts[f, 1].mean()) < cap_rim_y + 0.006
+            and float(head_verts[f, 2].mean()) < float(head_center[2]) - 0.022
         ]
     else:
         scalp_faces = [f for f in head_faces if is_scalp_pt(head_verts[f].mean(axis=0))]
@@ -2600,8 +3312,8 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         return ribbon_verts
 
     # Exact baseball cap inner-clearance clamp for cap_machinist (pulls every hair vertex >= 3.6 mm INSIDE cap crown & headband perimeter!)
-    cap_cz_ref = float(head_center[2]) + 0.004
-    cap_rim_y_ref = head_top_y - 0.067
+    cap_cz_ref = float(head_center[2]) - 0.004
+    cap_rim_y_ref = head_top_y - 0.072
 
     def clamp_cap_machinist_pt(pt, margin_m=0.0038):
         if style != "cap_machinist":
@@ -2610,16 +3322,16 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         # Allow hair to tuck 6mm cleanly inside the underside of the cap rim (eliminating any skin gap!), never higher
         if out[1] > cap_rim_y_ref + 0.006:
             out[1] = cap_rim_y_ref + 0.006
-        # Strict radial inward tuck across the upper 18mm approaching & entering the cap headband perimeter
-        if out[1] > cap_rim_y_ref - 0.016:
-            t_band = float(_smoothstep(cap_rim_y_ref - 0.016, cap_rim_y_ref - 0.003, float(out[1])))
-            max_rx = 0.095 - margin_m
-            max_rz = 0.111 - margin_m
+        # Strict radial inward tuck across the upper 20mm approaching & entering the cap headband perimeter
+        if out[1] > cap_rim_y_ref - 0.018:
+            t_band = float(_smoothstep(cap_rim_y_ref - 0.018, cap_rim_y_ref - 0.011, float(out[1])))
+            max_rx = 0.0925 - margin_m
+            max_rz = 0.1145 - margin_m
             dx_c = float(out[0])
             dz_c = float(out[2] - cap_cz_ref)
             nr = math.sqrt((dx_c / max_rx) ** 2 + (dz_c / max_rz) ** 2) + 1e-6
             if nr > 1.0:
-                scale_in = 1.0 - (1.0 - 1.0 / nr) * (0.72 + 0.28 * t_band)
+                scale_in = 1.0 - (1.0 - 1.0 / nr) * (0.80 + 0.20 * t_band)
                 out[0] = dx_c * scale_in
                 out[2] = cap_cz_ref + dz_c * scale_in
         return out
@@ -2659,7 +3371,7 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         shell_faces = [
             f for f in scalp_faces
             if scalp_edge_dist(head_verts[f].mean(axis=0)) > (
-                0.0090 if abs(math.atan2(float(head_verts[f, 0].mean() - head_center[0]), float(head_verts[f, 2].mean() - head_center[2]))) < 1.55 else 0.0040
+                0.0040 if abs(math.atan2(float(head_verts[f, 0].mean() - head_center[0]), float(head_verts[f, 2].mean() - head_center[2]))) < 1.55 else 0.0025
             )
         ]
     if not shell_faces:
@@ -2673,7 +3385,7 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         dz = float(p[2] - head_center[2])
         ang = math.atan2(dx, dz)
         d_edge = float(scalp_edge_dist(p))
-        edge_ramp = float(_smoothstep(0.006, 0.018, d_edge)) if style == "cap_machinist" else float(_smoothstep(0.008, 0.028 if style != "buzz_fade" else 0.018, d_edge))
+        edge_ramp = float(_smoothstep(0.006, 0.018, d_edge)) if style == "cap_machinist" else float(_smoothstep(0.002, 0.015 if style != "buzz_fade" else 0.012, d_edge))
         height_t = float(np.clip((p[1] - (head_top_y - 0.150)) / 0.150, 0.0, 1.0))
 
         loft = side_loft * (1.0 - height_t * 0.52) + crown_loft * (height_t ** 0.85)
@@ -2684,10 +3396,10 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         elif style != "buzz_fade":
             part_d = abs(dx - part_x)
             if height_t > 0.45 and dz > -0.04:
-                part_groove = math.exp(-((part_d / 0.014) ** 2)) * 0.42 * height_t
+                part_groove = math.exp(-((part_d / 0.014) ** 2)) * 0.30 * height_t
                 loft = loft * (1.0 - part_groove)
-        # Smoothly tuck hairline rim flush INTO forehead/temple skin (eliminates hard black polygon staircase!)
-        front_tuck = -0.0022 * ((1.0 - edge_ramp) ** 1.25) if (abs(ang) < 1.85) else (-0.0010 * ((1.0 - edge_ramp) ** 1.4))
+        # Smoothly tuck hairline rim flush INTO forehead/temple skin (eliminates hard polygon step while preventing crown skin poke-through!)
+        front_tuck = -0.0005 * ((1.0 - edge_ramp) ** 1.35) if (abs(ang) < 1.85) else (-0.0004 * ((1.0 - edge_ramp) ** 1.4))
         shell_verts[vi] = clamp_cap_machinist_pt(p + n * (loft * edge_ramp + front_tuck))
 
     def shell_uv_fn(p, vi):
@@ -2774,12 +3486,17 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
     scalp_pts = shell_verts[scalp_vids]
     scalp_nrms = head_normals[scalp_vids]
     skull_c = np.array([head_center[0], head_top_y - 0.105, head_center[2] - 0.006], dtype=np.float32)
+    # Fit ellipsoid dynamically strictly from upper-cranium scalp vertices (ABOVE ears) so hair hugs narrow & broad skulls!
+    upper_scalp = scalp_pts[scalp_pts[:, 1] > head_top_y - 0.095]
+    ref_scalp = upper_scalp if len(upper_scalp) >= 12 else scalp_pts
+    skull_rx = float(np.clip(np.percentile(np.abs(ref_scalp[:, 0] - skull_c[0]), 95), 0.068, 0.090))
+    skull_rz = float(np.clip(np.percentile(np.abs(ref_scalp[:, 2] - skull_c[2]), 95), 0.086, 0.108))
 
     def push_outside_shell(pt, min_clearance, max_clearance=None):
         rel = pt - skull_c
-        rx = 0.085 + side_loft
+        rx = skull_rx + side_loft
         ry = 0.107 + crown_loft
-        rz = 0.101 + side_loft
+        rz = skull_rz + side_loft
         norm_d = math.sqrt((rel[0] / rx) ** 2 + (rel[1] / ry) ** 2 + (rel[2] / rz) ** 2) + 1e-6
         target_min = 1.0 + min_clearance / 0.092
         if norm_d < target_min:
@@ -2926,25 +3643,27 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
                 rv.co = g2b(float(clamped_g[0]), float(clamped_g[1]), float(clamped_g[2]))
         ribbon_verts.extend(vs)
 
-    # ---- CAP MACHINIST: 160 neat dark-espresso strands hugging snugly beneath cap rim with >=3.5mm cap clearance (ZERO cap-hair clipping!) ----
+    # ---- CAP MACHINIST: 160 neat dark-espresso nape/behind-ear fade strands tucking cleanly under cap rim (ZERO temple blotches & ZERO cap-hair clipping!) ----
     if style == "cap_machinist":
         low_ids = [
             i for i, p in enumerate(scalp_pts)
-            if p[1] < cap_rim_y_ref - 0.009 and scalp_edge_dist(head_verts[scalp_vids[i]]) > 0.006
+            if p[1] < cap_rim_y_ref + 0.002
+            and float(p[2]) < float(head_center[2]) - 0.028
+            and scalp_edge_dist(head_verts[scalp_vids[i]]) > 0.004
         ]
         if low_ids:
             for ci_idx, idx in enumerate(rng.choice(low_ids, size=90, replace=True)):
                 emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_strand_idx,
-                            width_scale=0.72, len_scale=0.74, lift_m=0.0008, ci_idx=ci_idx,
-                            n_seg=3, arched=False, wave_amp=0.0002, cap_y_limit=cap_rim_y_ref - 0.007)
+                            width_scale=0.76, len_scale=0.76, lift_m=0.0007, ci_idx=ci_idx,
+                            n_seg=3, arched=False, wave_amp=0.0002, cap_y_limit=cap_rim_y_ref + 0.002)
             for ci_idx, idx in enumerate(rng.choice(low_ids, size=48, replace=True)):
                 emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_strand_idx,
-                            width_scale=0.52, len_scale=0.78, lift_m=0.0012, ci_idx=ci_idx + 2,
-                            n_seg=3, arched=False, wave_amp=0.0002, cap_y_limit=cap_rim_y_ref - 0.007)
+                            width_scale=0.54, len_scale=0.80, lift_m=0.0010, ci_idx=ci_idx + 2,
+                            n_seg=3, arched=False, wave_amp=0.0002, cap_y_limit=cap_rim_y_ref + 0.002)
             for ci_idx, idx in enumerate(rng.choice(low_ids, size=44, replace=True)):
                 emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_card_idx,
-                            width_scale=0.38, len_scale=0.68, lift_m=0.0014, ci_idx=ci_idx + 5,
-                            n_seg=3, arched=False, wave_amp=0.0003, cap_y_limit=cap_rim_y_ref - 0.007)
+                            width_scale=0.40, len_scale=0.70, lift_m=0.0012, ci_idx=ci_idx + 5,
+                            n_seg=3, arched=False, wave_amp=0.0003, cap_y_limit=cap_rim_y_ref + 0.002)
         return ribbon_verts
 
     # ---- BUZZ FADE: 265 ultra-short tight-hugging textured clumps (ZERO floating halo or stray brow speck!) ----
@@ -3064,8 +3783,9 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
                 c_flow = np.array([sweep_dir * 0.80, -0.34, -0.44], dtype=np.float32)
             else:
                 c_flow = np.array([sweep_dir * 0.78, -0.28, -0.38], dtype=np.float32)
+        l2_lift = 0.0018 if (zone == "front_hl" and style in ("exec_sidepart", "auburn_part", "blonde_swept")) else (0.0030 if zone == "temple" else 0.0040)
         emit_ribbon(pt_f, scalp_nrms[idx], hair_strand_idx,
-                    width_scale=0.78, len_scale=0.96, lift_m=0.0044 if zone != "temple" else 0.0030,
+                    width_scale=0.78, len_scale=0.96, lift_m=l2_lift,
                     ci_idx=ci_idx + 1, n_seg=l2_seg, arched=False, custom_flow=c_flow,
                     wave_amp=0.0010 if style == "exec_bob" else 0.0008,
                     grav_scale=0.95 if style == "exec_bob" else 0.78)
@@ -3074,7 +3794,7 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
     l3_sources = (front_hl_ids if front_hl_ids else []) + (hairline_ids if hairline_ids else []) + (crown_ids if crown_ids else [])
     if not l3_sources:
         l3_sources = all_ids
-    l3_lift = 0.0034 if style == "exec_sidepart" else 0.0046
+    l3_lift = 0.0020 if style in ("exec_sidepart", "auburn_part") else 0.0042
     for ci_idx, idx in enumerate(rng.choice(l3_sources, size=n_l3, replace=True)):
         pt_w = scalp_pts[int(idx)]
         emit_ribbon(pt_w, scalp_nrms[int(idx)], hair_card_idx,
@@ -3111,12 +3831,12 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
 def build_eyebrow_tufts(bm, head_verts, head_normals, head_faces, eye_local_y, eye_local_z,
                         hair_card_idx, fem=False, seed=42):
     """
-    Build 3 smoothly overlapping continuous curved 3D eyebrow hair ribbons per brow
-    conformed cleanly (+0.6 mm) onto the smooth brow-ridge profile (ZERO segmented dashes!).
+    Build smoothly overlapping continuous curved 3D eyebrow hair ribbons per brow
+    conformed cleanly (+0.45 mm) directly onto the photographic brow line on the laser-scanned brow ridge!
     """
     created_vs = []
-    brow_y_base = eye_local_y + (0.021 if fem else 0.0185)
-    front_mask = (head_verts[:, 2] > eye_local_z - 0.028) & (np.abs(head_verts[:, 1] - brow_y_base) < 0.025) & (np.abs(head_verts[:, 0]) < 0.072)
+    brow_y_base = eye_local_y + (0.0165 if fem else 0.0148)
+    front_mask = (head_verts[:, 2] > eye_local_z - 0.032) & (np.abs(head_verts[:, 1] - brow_y_base) < 0.025) & (np.abs(head_verts[:, 0]) < 0.072)
     cand_pts = head_verts[front_mask]
     cand_nrms = head_normals[front_mask]
     if len(cand_pts) < 12:
@@ -3124,27 +3844,25 @@ def build_eyebrow_tufts(bm, head_verts, head_normals, head_faces, eye_local_y, e
 
     def smooth_brow_pt(px, py):
         d2 = (cand_pts[:, 0] - px) ** 2 + (cand_pts[:, 1] - py) ** 2
-        # Use max Z of nearest 5 brow-ridge vertices + 1.5mm normal lift so ribbon sits cleanly ON brow (zero skin poke-through!)
         k_idx = np.argpartition(d2, min(5, len(d2) - 1))[:5]
         z_surf = float(np.max(cand_pts[k_idx, 2]))
         n_avg = cand_nrms[k_idx].mean(axis=0)
         n_avg /= (float(np.linalg.norm(n_avg)) + 1e-6)
-        p_out = np.array([px, py, z_surf], dtype=np.float32) + n_avg * 0.0010
+        p_out = np.array([px, py, z_surf], dtype=np.float32) + n_avg * 0.00045
         return p_out, n_avg
 
     for se in (-1.0, 1.0):
-        # Single clean tapered continuous curved eyebrow arch hugging the brow ridge seamlessly
         spine, widths, nrms = [], [], []
         n_st = 6
         for k in range(n_st):
             t = k / float(n_st - 1)
-            px = se * (0.014 + t * 0.036)
-            arch = (0.0040 if fem else 0.0028) * math.sin((t ** 0.82) * math.pi)
-            py = brow_y_base - 0.0008 + arch
+            px = se * (0.013 + t * 0.035)
+            arch = (0.0036 if fem else 0.0022) * math.sin((t ** 0.82) * math.pi)
+            py = brow_y_base - 0.0006 + arch
             pt, nrm = smooth_brow_pt(px, py)
             spine.append(pt)
             nrms.append(nrm)
-            wb = (0.0024 if fem else 0.0031) * (0.68 + 0.38 * math.sin(t * math.pi)) * (1.0 - 0.52 * (t ** 1.4))
+            wb = (0.0016 if fem else 0.0022) * (0.68 + 0.38 * math.sin(t * math.pi)) * (1.0 - 0.52 * (t ** 1.4))
             widths.append(wb)
         vs = add_hair_card_strip(bm, spine, widths, nrms, hair_card_idx, 1 if se > 0 else 3, arch=0.0, n_clumps=8, arched=False)
         created_vs.extend(vs)
@@ -3544,7 +4262,7 @@ def simulate_cloth_on_bmesh(bm_cloth, collider_verts_g, collider_faces, pin_weig
 # ---------------------------------------------------------------------------
 # Full CC0 MakeHuman Character Assembler (Standing Workers & Seated Executives)
 # ---------------------------------------------------------------------------
-def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
+def build_character(cfg, mats, base_verts, base_groups, eyes_hp, lps_tpl=None):
     mat_names = list(mats.keys())
     mat_list = [mats[k] for k in mat_names]
     mi = {k: i for i, k in enumerate(mat_names)}
@@ -3771,97 +4489,239 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
         rtot = sum(wv for _, wv in raw)
         return {bn: wv / rtot for bn, wv in raw}
 
-    # ---------------- 1. CONTINUOUS NECK-BLENDED HEAD SKINNED MESH (*_head_mesh, >= 5000 verts) ----------------
+    # ---------------- 1. LASER-SCANNED ANATOMICAL NECK-BLENDED HEAD SKINNED MESH (*_head_mesh, >= 5000 verts) ----------------
     bm_h = bmesh.new()
     dvert_h = bm_h.verts.layers.deform.verify()
     h_vids = sorted({vi for f in head_faces for vi in f})
     hv_local = v_posed - neck_pos[None, :]
     h_pts_local = hv_local[h_vids]
-    h_top = float(h_pts_local[:, 1].max())
-    eye_local_y = float(l_eye_c[1] - neck_pos[1])
+    h_top_mh = float(h_pts_local[:, 1].max())
+    eye_local_y_mh = float(l_eye_c[1] - neck_pos[1])
+    eye_local_z_mh = float(l_eye_c[2] - neck_pos[2])
     mouth_local_y = float(teeth_y - neck_pos[1])
-    front_mid = h_pts_local[(np.abs(h_pts_local[:, 0]) < 0.014) & (h_pts_local[:, 1] > mouth_local_y + 0.008) & (h_pts_local[:, 1] < eye_local_y)]
-    nose_local_y = float(front_mid[np.argmax(front_mid[:, 2]), 1])
     neck_base_y = float(neck_cut_y - neck_pos[1])
     chin_cands = h_pts_local[(np.abs(h_pts_local[:, 0]) < 0.018) & (h_pts_local[:, 2] > 0.095) & (h_pts_local[:, 1] < mouth_local_y - 0.018) & (h_pts_local[:, 1] > neck_base_y + 0.035)]
-    chin_local_y = float(chin_cands[:, 1].min()) if len(chin_cands) else (mouth_local_y - 0.048)
-    hair_local_y = eye_local_y + (h_top - eye_local_y) * 0.54
+    chin_local_y_mh = float(chin_cands[:, 1].min()) if len(chin_cands) else (mouth_local_y - 0.048)
 
-    src_y_pts = np.array([neck_base_y, neck_base_y + 0.018, chin_local_y, mouth_local_y, nose_local_y, eye_local_y, hair_local_y, h_top], dtype=np.float32)
-    dst_v_pts = np.array([0.000, 0.080, 0.275, 0.430, 0.525, 0.645, 0.835, 1.000], dtype=np.float32)
-    hc_local = head_c - neck_pos
-
-    def head_uv_fn(p, vi):
-        dx = p[0] - hc_local[0]
-        dz = p[2] - hc_local[2]
-        ang = math.atan2(dx, dz)
-        u = 0.5 - ang / (2.0 * math.pi)
-        v = float(np.interp(p[1], src_y_pts, dst_v_pts))
-        return (max(0.002, min(0.998, u)), max(0.002, min(0.998, v)))
-
-    # Build head in local neck-origin coordinates first, then translate cleanly into root-world space for Armature skinning!
-    add_indexed_submesh(bm_h, hv_local, head_faces, face_i, head_uv_fn)
-
-    # Photorealistic Layered Eyes: Recessed Iris/Pupil Inner Eyeball + Curved Glossy Cornea Dome!
     rigid_head_verts = set()
-    for eye_c_w, eye_grp, (e_v, e_f, c_v, c_f) in (
-        (l_eye_c, "helper-l-eye", eyes_hp[0]),
-        (r_eye_c, "helper-r-eye", eyes_hp[1]),
-    ):
-        h_ids = list({vi for f in base_groups[eye_grp] for vi in f})
-        e_rad = float(np.linalg.norm(v_posed[h_ids] - eye_c_w[None, :], axis=1).mean()) * 0.94
-        e_ctr_local = (eye_c_w - neck_pos) + np.array([0.0, 0.0, -0.0022], dtype=np.float32)
-        placed_e = e_v * e_rad + e_ctr_local[None, :]
-        eye_uv = lambda p, vi, ctr=e_ctr_local, r=e_rad: (
-            max(0.01, min(0.99, 0.5 + ((p[0] - ctr[0]) / (r * 0.96)) * 0.50)),
-            max(0.01, min(0.99, 0.5 + ((p[1] - ctr[1]) / (r * 0.96)) * 0.50)),
+    if lps_tpl is not None:
+        lps_prof = cfg.get("lps_morph", {})
+        v_lps_m = morph_laserscan_head(lps_tpl["verts"], lps_prof)
+        ec_lps_m = morph_laserscan_head(lps_tpl["eye_centers"], lps_prof)
+        lps_v_uv = lps_tpl["v_uv"]
+        lps_faces = lps_tpl["faces"]
+        lps_fuvs = lps_tpl["face_uvs"]
+
+        # Scale morphed laser-scanned head to match each character's exact MakeHuman stature & gender proportion!
+        lps_chin_to_crown = 4.23
+        s_head = ((h_top_mh - chin_local_y_mh) / lps_chin_to_crown) * (0.955 if fem else 1.00)
+        ec_mid_lps = 0.5 * (ec_lps_m[0] + ec_lps_m[1])
+        # Anchor LPS eye midpoint directly to MakeHuman eye plane (keeps posture, collars & camera framing 100% intact!)
+        anchor_eye_local = np.array([0.0, eye_local_y_mh, eye_local_z_mh - 0.012], dtype=np.float32)
+        lps_verts_local = (v_lps_m - ec_mid_lps[None, :]) * s_head + anchor_eye_local[None, :]
+        ec_local = (ec_lps_m - ec_mid_lps[None, :]) * s_head + anchor_eye_local[None, :]
+
+        # Smoothly tuck lower collarbone flare (Y_lps < -0.92) strictly inside MakeHuman's shirt/hoodie/suit collar!
+        neck_axis_z = float(np.median(lps_verts_local[(v_lps_m[:, 1] > -1.0) & (v_lps_m[:, 1] < -0.4), 2]))
+        nk_rx_max = 0.043 if fem else 0.053
+        nk_rz_max = 0.043 if fem else 0.053
+        for vi in range(len(lps_verts_local)):
+            yl = float(v_lps_m[vi, 1])
+            if yl < -0.88:
+                t_nk = float(_smoothstep(-0.88, -1.52, yl))
+                dx = float(lps_verts_local[vi, 0])
+                dz = float(lps_verts_local[vi, 2] - neck_axis_z)
+                nr = math.sqrt((dx / nk_rx_max) ** 2 + (dz / nk_rz_max) ** 2) + 1e-6
+                if nr > 1.0:
+                    sc = 1.0 - (1.0 - 1.0 / nr) * t_nk
+                    lps_verts_local[vi, 0] = dx * sc
+                    lps_verts_local[vi, 2] = neck_axis_z + dz * sc
+                # Blend neck axis smoothly toward MakeHuman's (0, 0) center below collar line
+                lps_verts_local[vi, 2] = lps_verts_local[vi, 2] * (1.0 - 0.35 * t_nk) + (0.008) * (0.35 * t_nk)
+
+        # Post-morph eyeball clearance guard on opened front eyelids (guarantees zero poke-through even on narrow faces!)
+        fw_sc = float(lps_prof.get("face_width", 1.0))
+        er_local = float(lps_tpl["eye_r"]) * s_head * min(1.0, 0.94 + 0.06 * fw_sc)
+        for vi in range(len(lps_verts_local)):
+            u_v, v_v = float(lps_v_uv[vi, 0]), float(lps_v_uv[vi, 1])
+            if not (0.394 <= u_v <= 0.456 or 0.544 <= u_v <= 0.606):
+                continue
+            if not (0.688 <= v_v <= 0.734):
+                continue
+            ec_i = ec_local[0] if lps_verts_local[vi, 0] < 0 else ec_local[1]
+            if 0.6975 <= v_v <= 0.7075:
+                lps_verts_local[vi, 2] = min(float(lps_verts_local[vi, 2]), float(ec_i[2]) + er_local * 0.52)
+                continue
+            if lps_verts_local[vi, 2] > ec_i[2] + er_local * 0.12:
+                rel = lps_verts_local[vi] - ec_i
+                d = float(np.linalg.norm(rel))
+                min_r = er_local + 0.00075
+                if d < min_r and d > 1e-6:
+                    lps_verts_local[vi] = ec_i + rel * (min_r / d)
+
+        # Add laser-scanned head mesh with exact native UV coordinates
+        uv_l_h = bm_h.loops.layers.uv.verify()
+        lps_bm_vs = [bm_h.verts.new(g2b(float(p[0]), float(p[1]), float(p[2]))) for p in lps_verts_local]
+        for f, fuv in zip(lps_faces, lps_fuvs):
+            try:
+                bf = bm_h.faces.new([lps_bm_vs[vi] for vi in f])
+                bf.material_index = face_i
+                bf.smooth = True
+                for lp, uv in zip(bf.loops, fuv):
+                    lp[uv_l_h].uv = uv
+            except ValueError:
+                pass
+
+        # Extend 2 clean under-collar neck skirt rings down to y_local = -0.080 so ZERO neck gap appears on head turns!
+        nk_loop = lps_tpl.get("neck_loop", [])
+        if len(nk_loop) >= 8:
+            ring0 = [lps_bm_vs[vi] for vi in nk_loop]
+            ring0_uv = [tuple(float(x) for x in lps_v_uv[vi]) for vi in nk_loop]
+            r_prev = ring0
+            for y_tgt, rad_s, v_sk in ((-0.056, 0.96, 0.24), (-0.080, 0.94, 0.18)):
+                r_cur = []
+                for vi in nk_loop:
+                    p0 = lps_verts_local[vi]
+                    px = float(p0[0]) * rad_s
+                    pz = 0.008 + (float(p0[2]) - 0.008) * rad_s
+                    py = min(float(p0[1]) - 0.004, y_tgt)
+                    r_cur.append(bm_h.verts.new(g2b(px, py, pz)))
+                n_nl = len(nk_loop)
+                for k in range(n_nl):
+                    kn = (k + 1) % n_nl
+                    try:
+                        sf = bm_h.faces.new((r_prev[k], r_prev[kn], r_cur[kn], r_cur[k]))
+                        sf.material_index = face_i
+                        sf.smooth = True
+                        u0, u1 = ring0_uv[k][0], ring0_uv[kn][0]
+                        sf.loops[0][uv_l_h].uv = (u0, ring0_uv[k][1])
+                        sf.loops[1][uv_l_h].uv = (u1, ring0_uv[kn][1])
+                        sf.loops[2][uv_l_h].uv = (u1, v_sk)
+                        sf.loops[3][uv_l_h].uv = (u0, v_sk)
+                    except ValueError:
+                        pass
+                r_prev = r_cur
+
+        # Compute exact metrics & smooth normals on the registered laser-scanned head for hair, brows, cap & glasses!
+        lps_nrms = compute_vertex_normals(lps_verts_local, lps_faces)
+        h_pts_local = lps_verts_local
+        h_top = float(lps_verts_local[:, 1].max())
+        eye_local_y = float(0.5 * (ec_local[0, 1] + ec_local[1, 1]))
+        eye_local_z = float(0.5 * (ec_local[0, 2] + ec_local[1, 2]) + er_local * 0.65)
+        chin_m = (np.abs(lps_verts_local[:, 0]) < 0.015) & (lps_verts_local[:, 2] > eye_local_z - 0.045) & (lps_verts_local[:, 1] < eye_local_y - 0.075)
+        chin_local_y = float(lps_verts_local[chin_m, 1].min()) if np.any(chin_m) else chin_local_y_mh
+        cran_m = lps_verts_local[:, 1] > eye_local_y - 0.02
+        hc_local = np.array([
+            0.0,
+            eye_local_y - 0.015,
+            float(0.5 * (lps_verts_local[cran_m, 2].min() + lps_verts_local[cran_m, 2].max())),
+        ], dtype=np.float32)
+
+        # Photorealistic Layered Eyes: Recessed Macro Iris Inner Eyeball + Curved Glossy Cornea Dome inside LPS sockets!
+        for ec_i, (e_v, e_f, c_v, c_f) in ((ec_local[1], eyes_hp[0]), (ec_local[0], eyes_hp[1])):
+            placed_e = e_v * er_local + ec_i[None, :]
+            eye_uv = lambda p, vi, ctr=ec_i, r=er_local: (
+                max(0.01, min(0.99, 0.5 + ((p[0] - ctr[0]) / (r * 0.96)) * 0.50)),
+                max(0.01, min(0.99, 0.5 + ((p[1] - ctr[1]) / (r * 0.96)) * 0.50)),
+            )
+            e_faces_bm = add_indexed_submesh(bm_h, placed_e, e_f, eye_i, eye_uv)
+            for ef in e_faces_bm:
+                for ev in ef.verts:
+                    rigid_head_verts.add(ev)
+            if c_v is not None and c_f:
+                placed_c = c_v * (er_local * 1.015) + ec_i[None, :]
+                c_faces_bm = add_indexed_submesh(bm_h, placed_c, c_f, eye_cornea_i, eye_uv)
+                for cf in c_faces_bm:
+                    for cv in cf.verts:
+                        rigid_head_verts.add(cv)
+
+        # Delicate dark anatomical upper-eyelid lashline shadow rim along the REAL opened laser-scanned upper eyelids
+        for v_ll in add_lps_upper_lashline_rim(bm_h, lps_verts_local, lps_v_uv, lashline_i):
+            rigid_head_verts.add(v_ll)
+
+        # Three-Layer Photorealistic Hair Strand Ribbons fitted to exact morphed laser-scanned cranium & hairline!
+        hair_rib_vs = build_strand_hair_groom(
+            bm_h, lps_verts_local, lps_nrms, lps_faces, hc_local, h_top,
+            hair_card_i, hair_shell_i, cfg["hair_style"], cfg["hair_seed"],
+            hair_strand_idx=hair_strand_i,
         )
-        add_indexed_submesh(bm_h, placed_e, e_f, eye_i, eye_uv)
-        if c_v is not None and c_f:
-            # Separate protruding clear glossy cornea shell over recessed iris for crisp HDRI IBL catchlights!
-            placed_c = c_v * (e_rad * 1.015) + e_ctr_local[None, :]
-            c_faces = add_indexed_submesh(bm_h, placed_c, c_f, eye_cornea_i, eye_uv)
-            for cf in c_faces:
-                for cv in cf.verts:
-                    rigid_head_verts.add(cv)
+        for v_hr in hair_rib_vs:
+            rigid_head_verts.add(v_hr)
 
-    # Delicate built-in MakeHuman eyelashes + dark anatomical upper-eyelid lashline shadow rim
-    for lash_grp in ("helper-l-eyelashes-2", "helper-l-eyelashes-1", "helper-r-eyelashes-2", "helper-r-eyelashes-1"):
-        l_faces = base_groups.get(lash_grp, [])
-        if l_faces:
-            l_vids = sorted({vi for f in l_faces for vi in f})
-            lz_min, lz_max = float(hv_local[l_vids, 2].min()), float(hv_local[l_vids, 2].max()) + 1e-5
-            lx_min, lx_max = float(hv_local[l_vids, 0].min()), float(hv_local[l_vids, 0].max()) + 1e-5
-            add_indexed_submesh(bm_h, hv_local, l_faces, lash_i, lambda p, vi, xm=lx_min, xM=lx_max, zm=lz_min, zM=lz_max: ((p[0] - xm) / (xM - xm), (p[2] - zm) / (zM - zm)))
-    for v_ll in add_upper_lashline_rim(bm_h, hv_local, base_groups, lashline_i):
-        rigid_head_verts.add(v_ll)
+        # Note: Real photographic portrait eyebrows projected directly onto the 3D laser-scanned brow ridge
+        # with Infinite-Level_02_Tangent_SmoothUV.jpg brow micro-normals render with crisp natural hair relief
+        # without any double-eyebrow ribbon line!
+    else:
+        h_top = h_top_mh
+        eye_local_y = eye_local_y_mh
+        eye_local_z = eye_local_z_mh
+        chin_local_y = chin_local_y_mh
+        front_mid = h_pts_local[(np.abs(h_pts_local[:, 0]) < 0.014) & (h_pts_local[:, 1] > mouth_local_y + 0.008) & (h_pts_local[:, 1] < eye_local_y)]
+        nose_local_y = float(front_mid[np.argmax(front_mid[:, 2]), 1])
+        hair_local_y = eye_local_y + (h_top - eye_local_y) * 0.54
+        src_y_pts = np.array([neck_base_y, neck_base_y + 0.018, chin_local_y, mouth_local_y, nose_local_y, eye_local_y, hair_local_y, h_top], dtype=np.float32)
+        dst_v_pts = np.array([0.000, 0.080, 0.275, 0.430, 0.525, 0.645, 0.835, 1.000], dtype=np.float32)
+        hc_local = head_c - neck_pos
 
-    # Round 6 Three-Layer Photorealistic Hair Strand Ribbons (265-370 ribbons/head, skinned 100% to Head bone!)
-    hair_rib_vs = build_strand_hair_groom(
-        bm_h, hv_local, v_nrms, head_faces, hc_local, h_top,
-        hair_card_i, hair_shell_i, cfg["hair_style"], cfg["hair_seed"],
-        hair_strand_idx=hair_strand_i,
-    )
-    for v_hr in hair_rib_vs:
-        rigid_head_verts.add(v_hr)
+        def head_uv_fn(p, vi):
+            dx = p[0] - hc_local[0]
+            dz = p[2] - hc_local[2]
+            ang = math.atan2(dx, dz)
+            u = 0.5 - ang / (2.0 * math.pi)
+            v = float(np.interp(p[1], src_y_pts, dst_v_pts))
+            return (max(0.002, min(0.998, u)), max(0.002, min(0.998, v)))
 
-    # Conformed 3D Eyebrow Strand Tuft Cards hugging the real brow ridge surface
-    eye_local_z = float(l_eye_c[2] - neck_pos[2])
-    for v_br in build_eyebrow_tufts(bm_h, hv_local, v_nrms, head_faces, eye_local_y, eye_local_z,
-                                    hair_card_i, fem=fem, seed=cfg["hair_seed"] + 31):
-        rigid_head_verts.add(v_br)
+        add_indexed_submesh(bm_h, hv_local, head_faces, face_i, head_uv_fn)
+        for eye_c_w, eye_grp, (e_v, e_f, c_v, c_f) in (
+            (l_eye_c, "helper-l-eye", eyes_hp[0]),
+            (r_eye_c, "helper-r-eye", eyes_hp[1]),
+        ):
+            h_ids = list({vi for f in base_groups[eye_grp] for vi in f})
+            e_rad = float(np.linalg.norm(v_posed[h_ids] - eye_c_w[None, :], axis=1).mean()) * 0.94
+            e_ctr_local = (eye_c_w - neck_pos) + np.array([0.0, 0.0, -0.0022], dtype=np.float32)
+            placed_e = e_v * e_rad + e_ctr_local[None, :]
+            eye_uv = lambda p, vi, ctr=e_ctr_local, r=e_rad: (
+                max(0.01, min(0.99, 0.5 + ((p[0] - ctr[0]) / (r * 0.96)) * 0.50)),
+                max(0.01, min(0.99, 0.5 + ((p[1] - ctr[1]) / (r * 0.96)) * 0.50)),
+            )
+            add_indexed_submesh(bm_h, placed_e, e_f, eye_i, eye_uv)
+            if c_v is not None and c_f:
+                placed_c = c_v * (e_rad * 1.015) + e_ctr_local[None, :]
+                c_faces = add_indexed_submesh(bm_h, placed_c, c_f, eye_cornea_i, eye_uv)
+                for cf in c_faces:
+                    for cv in cf.verts:
+                        rigid_head_verts.add(cv)
+        for lash_grp in ("helper-l-eyelashes-2", "helper-l-eyelashes-1", "helper-r-eyelashes-2", "helper-r-eyelashes-1"):
+            l_faces = base_groups.get(lash_grp, [])
+            if l_faces:
+                l_vids = sorted({vi for f in l_faces for vi in f})
+                lz_min, lz_max = float(hv_local[l_vids, 2].min()), float(hv_local[l_vids, 2].max()) + 1e-5
+                lx_min, lx_max = float(hv_local[l_vids, 0].min()), float(hv_local[l_vids, 0].max()) + 1e-5
+                add_indexed_submesh(bm_h, hv_local, l_faces, lash_i, lambda p, vi, xm=lx_min, xM=lx_max, zm=lz_min, zM=lz_max: ((p[0] - xm) / (xM - xm), (p[2] - zm) / (zM - zm)))
+        for v_ll in add_upper_lashline_rim(bm_h, hv_local, base_groups, lashline_i):
+            rigid_head_verts.add(v_ll)
+        hair_rib_vs = build_strand_hair_groom(
+            bm_h, hv_local, v_nrms, head_faces, hc_local, h_top,
+            hair_card_i, hair_shell_i, cfg["hair_style"], cfg["hair_seed"],
+            hair_strand_idx=hair_strand_i,
+        )
+        for v_hr in hair_rib_vs:
+            rigid_head_verts.add(v_hr)
+        for v_br in build_eyebrow_tufts(bm_h, hv_local, v_nrms, head_faces, eye_local_y, eye_local_z,
+                                        hair_card_i, fem=fem, seed=cfg["hair_seed"] + 31):
+            rigid_head_verts.add(v_br)
 
     if cfg.get("has_cap"):
         cap_i = mi["cap_canvas"]
-        # Structured canvas baseball cap seated cleanly over hairline (ZERO bald band & ZERO hair clipping!)
-        cap_y = h_top - 0.066
-        cap_cz = float(hc_local[2]) + 0.004
+        # Structured canvas baseball cap seated cleanly over laser-scanned cranium (covers rear occiput 100%, ZERO skull poke-out!)
+        cap_y = h_top - 0.072
+        cap_cz = float(hc_local[2]) - 0.004
         cap_rings = [
-            ellipse_ring(0.0, cap_y - 0.005, cap_cz, 0.090, 0.106, segs=24),
-            ellipse_ring(0.0, cap_y - 0.006, cap_cz, 0.096, 0.112, segs=24),
-            ellipse_ring(0.0, cap_y + 0.028, cap_cz - 0.002, 0.095, 0.109, segs=24),
-            ellipse_ring(0.0, cap_y + 0.060, cap_cz - 0.004, 0.076, 0.088, segs=24),
-            ellipse_ring(0.0, cap_y + 0.080, cap_cz - 0.005, 0.037, 0.043, segs=24),
+            ellipse_ring(0.0, cap_y - 0.007, cap_cz, 0.091, 0.112, segs=24, rot_x=-0.08),
+            ellipse_ring(0.0, cap_y - 0.008, cap_cz, 0.096, 0.118, segs=24, rot_x=-0.08),
+            ellipse_ring(0.0, cap_y + 0.028, cap_cz - 0.002, 0.095, 0.115, segs=24, rot_x=-0.06),
+            ellipse_ring(0.0, cap_y + 0.062, cap_cz - 0.003, 0.077, 0.094, segs=24, rot_x=-0.03),
+            ellipse_ring(0.0, cap_y + 0.083, cap_cz - 0.004, 0.038, 0.046, segs=24),
         ]
         bm_add_loft(bm_h, cap_rings, mat_idx=cap_i, cap_start=False, cap_end=True)
         # Programmatic cap-hair clearance audit: assert ZERO hair vertices poke outside (rx - 3mm, rz - 3mm) near/above cap rim!
@@ -3876,7 +4736,7 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                 if gy_h >= cap_rim_chk - 0.006:
                     gx_h = float(vv_h.co.x)
                     gz_h = float(-vv_h.co.y)
-                    nr_h = math.sqrt((gx_h / 0.093) ** 2 + ((gz_h - cap_cz) / 0.109) ** 2)
+                    nr_h = math.sqrt((gx_h / 0.093) ** 2 + ((gz_h - cap_cz) / 0.115) ** 2)
                     if nr_h > 1.0:
                         cap_clip_count += 1
         if cap_clip_count > 0:
@@ -3890,7 +4750,7 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             for bi in range(n_v + 1):
                 th = math.radians(-58.0 + (bi / n_v) * 116.0)
                 bx = (0.096 + rad_ext * 0.62) * math.sin(th)
-                bz = cap_cz + (0.110 + rad_ext) * math.cos(th)
+                bz = cap_cz + (0.116 + rad_ext) * math.cos(th)
                 by = cap_y + drop_y - 0.008 * (1.0 - math.cos(th))
                 row_top.append(bm_h.verts.new(g2b(bx, by + thick, bz)))
                 row_bot.append(bm_h.verts.new(g2b(bx, by, bz)))
@@ -3913,7 +4773,7 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
         g_kind = cfg["glasses"]
         fr_i = mi["glasses_frame"]
         gy = eye_local_y - 0.001
-        gz = float((l_eye_c[2] - neck_pos[2]) + 0.025)
+        gz = float(eye_local_z + 0.017)
         bm_box_g(bm_h, (0.0, gy + 0.004, gz), (0.020, 0.0035, 0.0035), mat_idx=fr_i, bevel=0.001)
         for se in (-1.0, 1.0):
             ex = se * 0.032
@@ -3922,14 +4782,15 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                 bm_box_g(bm_h, (ex, gy - 0.014, gz), (0.042, 0.0026, 0.0032), mat_idx=fr_i, bevel=0.0008)
                 bm_box_g(bm_h, (ex - se * 0.021, gy, gz), (0.0028, 0.029, 0.0032), mat_idx=fr_i, bevel=0.0008)
             bm_box_g(bm_h, (ex + se * 0.022, gy, gz), (0.0030, 0.029, 0.0035), mat_idx=fr_i, bevel=0.0008)
-            bm_cyl_g(bm_h, (se * 0.056, gy + 0.006, gz - 0.002), (se * 0.076, gy + 0.004, float(hc_local[2]) + 0.002), 0.0018, 0.0016, segs=6, mat_idx=fr_i)
-            bm_cyl_g(bm_h, (se * 0.076, gy + 0.004, float(hc_local[2]) + 0.002), (se * 0.075, gy - 0.014, float(hc_local[2]) - 0.014), 0.0016, 0.0014, segs=6, mat_idx=fr_i)
+            bm_cyl_g(bm_h, (se * 0.056, gy + 0.006, gz - 0.002), (se * 0.076, gy + 0.004, float(hc_local[2]) + 0.014), 0.0018, 0.0016, segs=6, mat_idx=fr_i)
+            bm_cyl_g(bm_h, (se * 0.076, gy + 0.004, float(hc_local[2]) + 0.014), (se * 0.075, gy - 0.014, float(hc_local[2]) - 0.004), 0.0016, 0.0014, segs=6, mat_idx=fr_i)
 
     if fem:
         ear_pts = h_pts_local[(np.abs(h_pts_local[:, 0]) > 0.068) & (h_pts_local[:, 1] > chin_local_y + 0.03) & (h_pts_local[:, 1] < eye_local_y)]
         ear_x = float(np.abs(ear_pts[:, 0]).max()) if len(ear_pts) else 0.080
+        ear_z = float(ear_pts[:, 2].mean()) if len(ear_pts) else float(hc_local[2]) + 0.012
         for se in (-1.0, 1.0):
-            bm_box_g(bm_h, (se * ear_x, float(eye_local_y - 0.042), 0.002), (0.006, 0.006, 0.006), mat_idx=gold_i, bevel=0.0025)
+            bm_box_g(bm_h, (se * (ear_x - 0.002), float(eye_local_y - 0.038), ear_z), (0.0055, 0.0055, 0.0055), mat_idx=gold_i, bevel=0.0022)
 
     # Shift head geometry to character root space and assign smooth neck->head bone weights (ZERO neck tear on head turns!)
     neck_off_b = g2b(neck_pos[0], neck_pos[1], neck_pos[2])
@@ -5989,9 +6850,10 @@ def main():
     reset_scene()
     base_verts, base_groups = load_makehuman_base()
     eyes_hp = load_eyes_highpoly()
-    mats = build_materials()
+    lps_tpl = load_laserscan_head_template()
+    mats = build_materials(lps_tpl=lps_tpl)
 
-    # 8 COMPLETELY UNIQUE ZERO-CLONE ARCHETYPES (8 distinct face scans, morphs, heights, hair colors, outfits & accessories!)
+    # 8 COMPLETELY UNIQUE ZERO-CLONE ARCHETYPES (8 distinct laser-scanned head morphs, face projections, hair, outfits & props!)
     character_specs = [
         {
             "name": "worker_machinist",
@@ -5999,6 +6861,11 @@ def main():
             "feminine": False,
             "target_height": 1.79,
             "targets": {"caucasian-male-young": 0.65, "african-male-young": 0.35, "universal-male-young-maxmuscle-averageweight": 0.35},
+            "lps_morph": dict(
+                face_width=1.00, face_length=0.99, submental_trim=0.90, jaw_width=0.25, chin_width=0.15,
+                chin_proj=0.16, cheekbone_width=0.42, cheek_fullness=-0.05, brow_ridge=0.30,
+                nose_width=0.36, nose_proj=0.10, nose_bridge=0.10, lip_fullness=0.42, neck_girth=0.12, cranium_depth=0.05
+            ),
             "torso_mat": "torso_machinist",
             "sleeve_mat": "shirt_dickies",
             "pants_mat": "denim_indigo",
@@ -6022,6 +6889,11 @@ def main():
             "feminine": False,
             "target_height": 1.83,
             "targets": {"caucasian-male-young": 1.05, "universal-male-young-maxmuscle-averageweight": 0.15},
+            "lps_morph": dict(
+                face_width=0.92, face_length=0.98, submental_trim=1.18, jaw_width=-0.46, chin_width=-0.30,
+                chin_proj=0.06, cheekbone_width=0.26, cheek_fullness=-0.42, brow_ridge=-0.48,
+                nose_width=-0.32, nose_proj=0.05, nose_bridge=0.16, lip_fullness=0.10, neck_girth=-0.34, cranium_depth=-0.08
+            ),
             "torso_mat": "torso_machinist_young",
             "sleeve_mat": "jacket_olive",
             "pants_mat": "cargo_dark",
@@ -6043,6 +6915,11 @@ def main():
             "feminine": False,
             "target_height": 1.86,
             "targets": {"african-male-young": 1.05, "universal-male-young-maxmuscle-averageweight": 0.45},
+            "lps_morph": dict(
+                face_width=1.01, face_length=1.00, submental_trim=0.90, jaw_width=0.38, chin_width=0.22,
+                chin_proj=0.16, cheekbone_width=0.52, cheek_fullness=-0.10, brow_ridge=0.26,
+                nose_width=0.86, nose_proj=-0.16, nose_bridge=-0.46, lip_fullness=0.86, neck_girth=0.20, cranium_depth=0.14
+            ),
             "torso_mat": "torso_mechanic",
             "sleeve_mat": "hoodie_charcoal",
             "pants_mat": "pants_mechanic",
@@ -6064,6 +6941,12 @@ def main():
             "feminine": False,
             "target_height": 1.74,
             "targets": {"caucasian-male-young": 0.80, "african-male-young": 0.20, "universal-male-young-maxmuscle-averageweight": 0.15},
+            "lps_morph": dict(
+                face_width=0.98, face_length=0.96, submental_trim=1.08, jaw_width=-0.26, chin_width=-0.30,
+                chin_proj=-0.10, cheekbone_width=0.70, cheek_fullness=-0.22, brow_ridge=-0.52,
+                nose_width=0.22, nose_proj=-0.36, nose_bridge=-0.58, lip_fullness=0.26, eye_tilt=0.45,
+                neck_girth=-0.22, cranium_depth=-0.16
+            ),
             "torso_mat": "torso_carpenter",
             "sleeve_mat": "flannel_rust",
             "pants_mat": "canvas_duck",
@@ -6087,6 +6970,11 @@ def main():
             "feminine": False,
             "target_height": 1.89,
             "targets": {"caucasian-male-young": 0.72, "caucasian-male-old": 0.30, "universal-male-young-maxmuscle-averageweight": 0.55},
+            "lps_morph": dict(
+                face_width=1.06, face_length=1.00, submental_trim=0.48, jaw_width=0.62, chin_width=0.42,
+                chin_proj=0.24, cheekbone_width=0.24, cheek_fullness=0.26, brow_ridge=0.62,
+                nose_width=0.36, nose_proj=0.14, nose_bridge=0.20, lip_fullness=0.04, neck_girth=0.38, cranium_depth=0.10
+            ),
             "torso_mat": "torso_packer",
             "sleeve_mat": "hoodie_navy",
             "pants_mat": "cargo_dark",
@@ -6109,6 +6997,11 @@ def main():
             "feminine": False,
             "target_height": 1.84,
             "targets": {"caucasian-male-old": 1.02, "universal-male-young-maxmuscle-averageweight": 0.15},
+            "lps_morph": dict(
+                face_width=1.04, face_length=1.03, submental_trim=0.32, jaw_width=0.58, chin_width=0.36,
+                chin_proj=0.30, cheekbone_width=0.16, cheek_fullness=0.36, brow_ridge=0.56,
+                nose_width=0.16, nose_proj=0.26, nose_bridge=0.32, lip_fullness=-0.22, neck_girth=0.26, cranium_depth=0.06
+            ),
             "torso_mat": "torso_exec_m",
             "sleeve_mat": "suit_charcoal",
             "pants_mat": "suit_charcoal",
@@ -6132,6 +7025,11 @@ def main():
             "feminine": False,
             "target_height": 1.81,
             "targets": {"caucasian-male-young": 0.85, "caucasian-male-old": 0.20},
+            "lps_morph": dict(
+                face_width=0.92, face_length=1.05, submental_trim=1.08, jaw_width=-0.46, chin_width=-0.34,
+                chin_proj=0.30, cheekbone_width=0.36, cheek_fullness=-0.36, brow_ridge=0.18,
+                nose_width=-0.40, nose_proj=0.36, nose_bridge=0.44, lip_fullness=-0.08, neck_girth=-0.34, cranium_depth=-0.04
+            ),
             "torso_mat": "torso_exec_m2",
             "sleeve_mat": "suit_slate",
             "pants_mat": "suit_slate",
@@ -6156,6 +7054,12 @@ def main():
             "feminine": True,
             "target_height": 1.69,
             "targets": {"caucasian-female-young": 0.85, "asian-female-young": 0.15},
+            "lps_morph": dict(
+                face_width=0.91, face_length=0.94, submental_trim=0.98, jaw_width=-0.62, chin_width=-0.42,
+                chin_proj=-0.06, cheekbone_width=0.46, cheek_fullness=-0.16, brow_ridge=-0.82,
+                nose_width=-0.48, nose_proj=-0.28, nose_bridge=-0.28, lip_fullness=0.38, eye_tilt=0.45,
+                neck_girth=-0.56, cranium_depth=-0.10
+            ),
             "torso_mat": "torso_exec_f",
             "sleeve_mat": "suit_navy",
             "pants_mat": "suit_navy",
@@ -6171,7 +7075,7 @@ def main():
         },
     ]
 
-    chars = [build_character(spec, mats, base_verts, base_groups, eyes_hp) for spec in character_specs]
+    chars = [build_character(spec, mats, base_verts, base_groups, eyes_hp, lps_tpl=lps_tpl) for spec in character_specs]
     props = build_prop_pack(mats)
 
     if os.environ.get("EPIPHANY_RENDER_CREW_PREVIEW") == "1":
