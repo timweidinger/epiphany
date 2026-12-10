@@ -334,6 +334,41 @@
   }
 
   // Rust on steel (the valve spring): orange-brown to dark brown, very rough, pitted.
+  /*
+   * Hanging cloth on a flat mesh (a jacket on a hook): vertical drape folds as normal shading, deeper toward the hem,
+   * with the fold valleys occluded. opts.top and opts.hem are world heights
+   * in meters; opts.center is the mesh's own center (geometry units). Chains any onBeforeCompile already on the material. The fold axis comes from the unperturbed normal and the
+   * object's own position, not world x and z: a plant space sits 1.5 km from the origin, so any tilt from the normal map
+   * would scramble the folds, and the phase is wrapped with fract() before cos() and sin() for the same precision reason.
+   */
+  function applyHangingClothFolds(THREE, mat, opts) {
+    const o = opts || {};
+    const prev = typeof mat.onBeforeCompile === "function" ? mat.onBeforeCompile : null;
+    const prevKey = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey : null;
+    const top = (o.top !== undefined ? o.top : 1.7).toFixed(3), hem = (o.hem !== undefined ? o.hem : 0.8).toFixed(3);
+    const c = (o.center || [0, 0, 0]).map(function (v) { return v.toFixed(3); }).join(",");
+    mat.onBeforeCompile = function (sh, r) {
+      if (prev) prev.call(this, sh, r);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vClothW;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvClothW=mat3(modelMatrix)*(transformed-vec3(" + c + "));" +
+          "vClothW.y=(modelMatrix*vec4(transformed,1.0)).y;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vClothW;\n" +
+        "float clH(float n){return fract(sin(n*91.345)*47453.5453);}\n" +
+        "float clN(float x){float i=floor(x);float f=fract(x);return mix(clH(i),clH(i+1.0),f*f*(3.0-2.0*f));}")
+        .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n" +
+        "{vec3 nW=inverseTransformDirection(normal,viewMatrix);vec3 t=cross(vec3(0.0,1.0,0.0),inverseTransformDirection(nonPerturbedNormal,viewMatrix));float tl=length(t);\n" +
+        "if(tl>0.2){t/=tl;float u=dot(vClothW,t);float h=clamp((" + top + "-vClothW.y)/(" + top + "-" + hem + "),0.0,1.0);\n" +
+        // Folds about 8 cm apart that wander a little as they fall.
+        "float ph=fract(u/0.08)*6.2832+clN(u*9.0+vClothW.y*1.7)*2.6+clN(vClothW.y*4.0+u*3.0)*1.2;\n" +
+        "float amp=mix(0.45,1.0,h)*(0.6+0.4*clN(u*4.0+3.0));\n" +
+        "nW=normalize(nW-t*sin(ph)*amp);normal=normalize((viewMatrix*vec4(nW,0.0)).xyz);\n" +
+        "diffuseColor.rgb*=mix(1.0,0.3+0.7*(0.5+0.5*cos(ph)),min(amp,1.0));}}");
+    };
+    mat.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : "") + "|cloth_folds_" + top + "_" + hem + "_" + c; };
+    mat.needsUpdate = true;
+    return mat;
+  }
+
   function createRustMaterial(THREE, opts) {
     const o = opts || {};
     const a = noise2(53, 10), b = noise2(59, 48), c = noise2(61, 128);
@@ -746,6 +781,7 @@
     createNylonMaterial: createNylonMaterial,
     createCrustedBrassMaterial: createCrustedBrassMaterial,
     createRustMaterial: createRustMaterial,
+    applyHangingClothFolds: applyHangingClothFolds,
     COOLANT: COOLANT,
     createCoolantMaterial: createCoolantMaterial,
     createThinGlassMaterial: createThinGlassMaterial,
