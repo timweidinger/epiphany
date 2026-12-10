@@ -157,6 +157,23 @@ await step(40);
 g = await shot("cap_back_in");
 expect("the cap goes back in", g.n === 16);
 
+// The same with the keys alone: Shift+Tab takes the cap on its seat, holding Space works it out.
+await until((s) => !s.settling, 2000);
+await page.keyboard.down("Shift"); await tap("Tab"); await page.keyboard.up("Shift");
+expect("Shift+Tab takes the last part on its seat", (await st()).held && (await st()).held.id === 16);
+await holdSpace((s) => !s.held || s.held.phase !== "engaged", 6000);
+g = await shot("cap_out_by_keys");
+expect("holding Space works it out of the valve", g.n === 15 && (await st()).held && (await st()).held.id === 16);
+await tap("Tab"); // sets it down
+await step(40);
+await until((s) => !s.settling, 2000);
+await tap("Tab");
+await steer(() => fitPt(16, 0.04), 5000, linedUp);
+await holdSpace((s) => !s.held, 8000);
+await step(40);
+g = await shot("cap_back_in_by_keys");
+expect("and back in by keys", g.n === 16);
+
 // A finished valve: the plug unscrews and the valve goes back to assembling.
 await page.evaluate(() => { for (let i = 17; i <= 20; i++) window.__EPIPHANY__.assemblePart(i, 12.0); });
 await until((s) => !s.settling, 10000); // the install animations play out first
@@ -167,6 +184,8 @@ p = await scr(await partPt(19));
 await page.mouse.move(p.x, p.y); await page.mouse.down(); await step(3);
 expect("a torqued bolt will not come out", !(await st()).held || (await st()).held.id !== 19);
 await page.mouse.up(); await step(30);
+expect("the refused click pins no spec card", (await page.evaluate(() => window.__EPIPHANY__.handsOn.inspected())) === null);
+await shot("refused_click_does_nothing");
 p = await scr(await partPt(20)); // its body: its seat point is down inside the port
 await page.mouse.move(p.x, p.y); await step(2);
 await page.mouse.down(); await step(3);

@@ -7117,7 +7117,8 @@ window.EPI_BOOT = (function () {
   // WASD or the arrows slide it (a pointer the keys move), and holding Space pushes it home, runs its thread down or
   // pulls the handle round. Tab again sets down a part the hand holds.
   const BENCH_KEY_PX_S = 420;
-  const benchKeys = { down: new Set(), on: false, x: 0, y: 0 };
+  // out: the keys took the last part back out of its seat (Shift+Tab); Space works it out instead of in.
+  const benchKeys = { down: new Set(), on: false, out: false, x: 0, y: 0 };
   const _keyNdc = new THREE.Vector2();
   function benchKeyRay() {
     _keyNdc.set((benchKeys.x / window.innerWidth) * 2 - 1, -(benchKeys.y / window.innerHeight) * 2 + 1);
@@ -7143,6 +7144,17 @@ window.EPI_BOOT = (function () {
     benchKeys.y = (1 - p.y) * 0.5 * window.innerHeight;
     if (h) handsOn.pointerMove(benchKeyRay(), 0, 0);
   }
+  // Shift+Tab: take the last part in back out of its seat (holding Space then pulls it out or turns it back).
+  function benchKeyTakeBack() {
+    if (handsOn.getHeld() !== null) return;
+    const n = state.installedParts.length;
+    if (!n || !handsOn.take(state.installedParts[n - 1])) return;
+    benchKeys.on = true;
+    benchKeys.out = true;
+    const p = partMeshes[state.installedParts[n - 1]].getWorldPosition(new THREE.Vector3()).project(camera);
+    benchKeys.x = (p.x + 1) * 0.5 * window.innerWidth;
+    benchKeys.y = (1 - p.y) * 0.5 * window.innerHeight;
+  }
   function benchKeysUpdate(dt) {
     const d = benchKeys.down;
     if (!benchKeys.on) {
@@ -7159,8 +7171,15 @@ window.EPI_BOOT = (function () {
       benchKeys.y = Math.max(0, Math.min(window.innerHeight, benchKeys.y + dy));
       handsOn.pointerMove(benchKeyRay(), dx, dy);
     }
-    if (d.has(" ")) handsOn.keyPush(dt);
     const s = handsOn.getState();
+    if (benchKeys.out) {
+      // Coming out: Space works it off its seat and clear of the hole; then it is carried like any part.
+      if (d.has(" ")) handsOn.keyPull(dt);
+      if (!s.held) { benchKeys.on = benchKeys.out = false; return; }
+      if (s.held.phase !== "engaged") { benchKeys.out = false; handsOn.pointerMove(benchKeyRay(), 0, 0); }
+      return;
+    }
+    if (d.has(" ")) handsOn.keyPush(dt);
     // Home, or the handle at the end of its travel: the hand lets go.
     if ((s.held && s.held.seated) || (s.knob && s.knob.value >= 1) || (!s.held && !s.knob)) {
       if (s.held || s.knob) handsOn.pointerUp();
@@ -7173,7 +7192,7 @@ window.EPI_BOOT = (function () {
     const k = e.key.toLowerCase();
     if (k === "tab") {
       e.preventDefault();
-      if (down && !e.repeat) benchKeyTab();
+      if (down && !e.repeat) { if (e.shiftKey) benchKeyTakeBack(); else benchKeyTab(); }
       return true;
     }
     if (k !== " " && k !== "w" && k !== "a" && k !== "s" && k !== "d" && k.indexOf("arrow") !== 0) return false;
@@ -7308,7 +7327,8 @@ window.EPI_BOOT = (function () {
       raycaster.setFromCamera(pointerNdc, camera);
 
       // In Exploded View (or when all 20 parts are installed), clicking an installed component pins its engineering spec!
-      if (state.explodedView || state.installedParts.length >= 20) {
+      // (At the hands-on bench a click on the finished valve does nothing: its parts are taken out by hand.)
+      if (state.explodedView || (!handsOn && state.installedParts.length >= 20)) {
         const installedTargets = [];
         for (let ii = 0; ii < state.installedParts.length; ii++) {
           const pIdx = state.installedParts[ii];
@@ -9883,6 +9903,7 @@ window.EPI_BOOT = (function () {
         const w = h.object.getWorldPosition(new THREE.Vector3());
         return { state: h.state, canGrab: h.canGrab ? h.canGrab(h.state) : null, visible: h.object.visible, parent: h.object.parent && h.object.parent.name, pos: [w.x, w.y, w.z].map(function (v) { return +v.toFixed(3); }), remove: SIM.canRemovePart(state, id) };
       },
+      inspected: function () { return inspectedPartIdx; },
       pickAt: function (x, y) {
         pointerNdc.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
         raycaster.setFromCamera(pointerNdc, camera);
