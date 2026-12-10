@@ -44,13 +44,35 @@
       parent.add(m);
       return m;
     }
-    function textPage(w, h, draw) {
+    // A shop manual that has lived on a garage shelf: yellowed stock toned darker at the edges, a greasy thumbprint
+    // where the page gets turned (side "L" or "R" is the outer edge), and optionally a dog-eared top corner.
+    function textPage(w, h, draw, side, dogEar) {
       return K.canvasTex(w, h, function (g) {
-        g.fillStyle = "#f3efe3"; g.fillRect(0, 0, w, h);
-        const r = K.rnd(w + h);
-        for (let i = 0; i < 1400; i++) { g.fillStyle = "rgba(110,95,70," + (r() * 0.05) + ")"; g.fillRect(r() * w, r() * h, 2, 2); }
+        g.fillStyle = "#e8dcbc"; g.fillRect(0, 0, w, h);
+        const r = K.rnd(w + h + (side === "L" ? 7 : 0));
+        for (let i = 0; i < 1400; i++) { g.fillStyle = "rgba(110,95,70," + (r() * 0.06) + ")"; g.fillRect(r() * w, r() * h, 2, 2); }
+        const tone = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.72);
+        tone.addColorStop(0, "rgba(120,90,40,0)"); tone.addColorStop(1, "rgba(120,90,40,0.22)");
+        g.fillStyle = tone; g.fillRect(0, 0, w, h);
         g.fillStyle = "#1c1c1c"; g.textBaseline = "top";
         draw(g, w, h);
+        // Thumbprint near the outer bottom corner: faint whorl ridges in a gray-brown grease film.
+        const tx = side === "L" ? w * 0.12 : w * 0.86, ty = h * 0.86;
+        g.save(); g.translate(tx, ty); g.rotate((side === "L" ? -0.5 : 0.5) + r() * 0.3);
+        const film = g.createRadialGradient(0, 0, 4, 0, 0, 46); film.addColorStop(0, "rgba(70,60,45,0.20)"); film.addColorStop(1, "rgba(70,60,45,0)");
+        g.fillStyle = film; g.beginPath(); g.ellipse(0, 0, 34, 46, 0, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = "rgba(55,46,34,0.16)"; g.lineWidth = 1.6;
+        for (let k = 4; k < 40; k += 3.2) { g.beginPath(); g.ellipse(r() * 2, r() * 2, k * 0.74, k, 0, 0.2 + r() * 0.5, Math.PI * 2 - r() * 0.6); g.stroke(); }
+        g.restore();
+        if (dogEar) {
+          // The top outer corner folded over: the flap's back lies on the page, with a soft shadow along the crease.
+          const c = 96, x0 = side === "L" ? 0 : w, sx = side === "L" ? 1 : -1;
+          g.fillStyle = "#c4b48c"; g.beginPath(); g.moveTo(x0, 0); g.lineTo(x0 + sx * c, 0); g.lineTo(x0, c); g.closePath(); g.fill();
+          g.fillStyle = "#e2d5b2"; g.beginPath(); g.moveTo(x0 + sx * c, 0); g.lineTo(x0, c); g.lineTo(x0 + sx * c, c); g.closePath(); g.fill();
+          g.strokeStyle = "rgba(60,48,30,0.55)"; g.lineWidth = 3; g.beginPath(); g.moveTo(x0 + sx * c, 0); g.lineTo(x0, c); g.stroke();
+          const sh = g.createLinearGradient(x0 + sx * c * 0.5, c * 0.5, x0 + sx * c, c); sh.addColorStop(0, "rgba(0,0,0,0.32)"); sh.addColorStop(1, "rgba(0,0,0,0)");
+          g.fillStyle = sh; g.beginPath(); g.moveTo(x0 + sx * c, 0); g.lineTo(x0, c); g.lineTo(x0 + sx * c * 1.25, c * 1.25); g.closePath(); g.fill();
+        }
       });
     }
     function lines(g, x, y, size, rows, gap) {
@@ -96,7 +118,7 @@
       g.fillRect(50, 104, 668, 3);
       lines(g, 50, 140, 26, ["*REMOVAL", "1. Allow the engine to cool completely.", "2. Drain coolant below the level", "    of the valve.", "3. Loosen the three hose clamps and", "    slide them back.", "4. Disconnect the three hoses.", "5. Remove the two mounting bolts", "    (10 mm).", "6. Remove the valve.", "", "*INSTALLATION", "Installation is the reverse of removal.", "Refill and bleed the cooling system.", "Tighten bolts to 9 N·m."], 40);
       g.font = "400 22px Arial"; g.fillText("19-42", 50, 960);
-    });
+    }, "L");
     const rightA = textPage(768, 1020, function (g, w) {
       g.strokeStyle = "#222"; g.lineWidth = 3;
       // A line drawing of the valve with its three ports.
@@ -113,7 +135,7 @@
       g.font = "700 30px Arial"; g.fillText("NOTE", 80, 718);
       g.font = "700 28px Arial"; g.fillText("Valve is not serviceable.", 80, 760); g.fillText("Replace as assembly.", 80, 800);
       g.fillStyle = "#1c1c1c"; g.font = "400 22px Arial"; g.fillText("19-43", 670, 960);
-    });
+    }, "R");
     const leftB = textPage(768, 1020, function (g) {
       g.strokeStyle = "#222"; g.lineWidth = 3;
       // The factory test: element hung in a beaker on a burner, thermometer beside it.
@@ -126,13 +148,13 @@
       g.font = "400 22px Arial"; g.fillText("THERMOMETER", 480, 170); g.fillText("ELEMENT", 160, 440); g.fillText("Do not let the element", 120, 680); g.fillText("touch the container.", 120, 710);
       g.fillText("Fig. 19-15  Thermal element test", 200, 790);
       g.fillText("19-44", 50, 960);
-    });
+    }, "L");
     const rightB = textPage(768, 1020, function (g) {
       g.font = "700 30px Arial"; g.fillText("INSPECTION", 50, 60);
       g.fillRect(50, 104, 668, 3);
       lines(g, 50, 140, 26, ["*THERMAL ELEMENT", "1. Suspend the element in water.", "2. Heat the water gradually.", "3. Check the temperature at which the", "    pin starts to move, and the pin's", "    travel at full open.", "", "*SPECIFICATION", "Starts to open        80 to 84 °C", "Full open                95 °C", "Pin travel at", "    full open              8.0 mm min.", "", "If not as specified, replace the", "valve assembly."], 40);
       g.font = "400 22px Arial"; g.fillText("19-45", 670, 960);
-    });
+    }, "R", true);
 
     // An open page arches a few millimeters off its block, highest mid-page, so it reads as paper and not a card.
     function bowedPage() {
@@ -300,7 +322,18 @@
     })();
     const panFluidMat = K.own(window.EPIPHANY_ACT1_MATERIALS.createCoolantMaterial(THREE, { thickness: 0.02 }));
     const panFluid = mesh(new THREE.CircleGeometry(0.21, 32), panFluidMat, pan); panFluid.rotation.x = -Math.PI / 2; panFluid.scale.set(0.95, 0.7, 1); panFluid.position.y = 0.004; panFluid.visible = false;
-    pan.position.copy(V(Q.panStart)); pan.rotation.y = 0.2;
+    // Seated on whatever is under it (the cardboard): the pan's base sits on that surface, with a soft contact shadow.
+    const panContact = new THREE.Mesh(K.own(new THREE.CircleGeometry(0.27, 32)), K.own(new THREE.MeshBasicMaterial({
+      map: K.canvasTex(128, 128, function (g, w, h) { const gr = g.createRadialGradient(w / 2, h / 2, w * 0.3, w / 2, h / 2, w / 2); gr.addColorStop(0, "rgba(0,0,0,0.55)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }),
+      transparent: true, depthWrite: false, color: 0x000000, polygonOffset: true, polygonOffsetFactor: -2 })));
+    panContact.rotation.x = -Math.PI / 2; panContact.scale.set(1, 0.75, 1); panContact.position.y = 0.0006; panContact.castShadow = false; panContact.receiveShadow = false; pan.add(panContact);
+    const seatRay = new THREE.Raycaster();
+    function seatPan() {
+      seatRay.set(new THREE.Vector3(pan.position.x, 0.2, pan.position.z), new THREE.Vector3(0, -1, 0));
+      const hit = seatRay.intersectObject(K.cardboard, true)[0];
+      pan.position.y = (hit ? hit.point.y : K.surfaceY(pan.position.x, pan.position.z, 0.05)) + 0.0004;
+    }
+    pan.position.copy(V(Q.panStart)); pan.rotation.y = 0.2; seatPan();
     let panK = 0, panFill = 0;
     const cock = new THREE.Group(); K.group.add(cock);
     const cockMat = mat({ color: 0xd9d2b0, roughness: 0.5 });
@@ -319,7 +352,7 @@
         get: function () { return panK; },
         set: function (k) {
           panK = k;
-          pan.position.lerpVectors(V(Q.panStart), V(Q.panUnder), ease(k));
+          pan.position.lerpVectors(V(Q.panStart), V(Q.panUnder), ease(k)); seatPan();
           K.setLoop("panscrape", 0.12, { type: "bandpass", freq: 700, q: 0.7 });
           if (k >= 1) { K.setLoop("panscrape", 0); K.burst(0.08, 0.05, "lowpass", 400, 0.8); K.doStep("pan_under"); }
         },
@@ -342,6 +375,22 @@
           }
         });
       } });
+    // Where the stream lands, rings spread across the coolant and fade.
+    const ripples = [];
+    const rippleMat = mat({ color: 0xd8efe0, roughness: 0.1, transparent: true, opacity: 0, depthWrite: false });
+    function spawnRipple(x, y, z) {
+      const r = mesh(new THREE.RingGeometry(0.9, 1, 32), rippleMat.clone(), K.group); r.castShadow = false; r.receiveShadow = false;
+      r.rotation.x = -Math.PI / 2; r.position.set(x, y + 0.0008, z); r.scale.setScalar(0.004);
+      ripples.push({ m: r, t: 0 });
+    }
+    K.onTick(function (dt) {
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const q = ripples[i]; q.t += dt; const k = q.t / 1.1;
+        q.m.scale.setScalar(0.004 + 0.05 * k); q.m.material.opacity = 0.35 * (1 - k);
+        if (k >= 1) { K.group.remove(q.m); q.m.geometry.dispose(); q.m.material.dispose(); ripples.splice(i, 1); }
+      }
+    });
+    let rippleClock = 0;
     function startDrain() {
       draining = true;
       panFluid.visible = true;
@@ -354,6 +403,7 @@
         drainStream.visible = true;
         drainStream.position.set(tmpV.x, tmpV.y - len / 2, tmpV.z);
         drainStream.scale.set(edge, len, edge);
+        rippleClock += 1; if (edge > 0.3 && rippleClock % 9 === 0) spawnRipple(tmpV.x, surf, tmpV.z);
         panFill = k;
         panFluid.position.y = 0.004 + panFill * 0.05;
         const sc = 0.6 + 0.4 * panFill; panFluid.scale.set(0.95 * sc, 0.7 * sc, 1);
@@ -603,11 +653,34 @@
     // Hacksaw on the pegboard: built along +x (blade), teeth down, origin at the blade's middle.
     const saw = new THREE.Group(); K.group.add(saw);
     (function () {
-      const frameM = mat({ color: 0x9a1c1c, metalness: 0.5, roughness: 0.45 });
-      const top = mesh(new THREE.BoxGeometry(0.33, 0.008, 0.008), frameM, saw); top.position.y = 0.075;
-      [-0.165, 0.165].forEach(function (x) { const p = mesh(new THREE.BoxGeometry(0.008, 0.08, 0.008), frameM, saw); p.position.set(x, 0.037, 0); });
-      const blade = mesh(new THREE.BoxGeometry(0.3, 0.012, 0.0007), mat({ color: 0x5d6d7a, metalness: 0.9, roughness: 0.35 }), saw); blade.position.y = 0.002;
-      const grip = mesh(new THREE.BoxGeometry(0.03, 0.1, 0.022), mat({ color: 0x151515, roughness: 0.7 }), saw); grip.position.set(-0.19, -0.01, 0); grip.rotation.z = -0.3;
+      // A 12-inch hacksaw: bent tubular steel frame, pistol grip, wing nut, and a bimetal blade with 18 teeth per inch.
+      const frameM = mat({ color: 0x8e1b17, metalness: 0.35, roughness: 0.38 });
+      const steel = mat({ color: 0xc9ccd0, metalness: 1, roughness: 0.22 });
+      const bend = function (x, y) { return new THREE.Vector3(x, y, 0); };
+      const framePath = new THREE.CurvePath();
+      [[bend(-0.158, 0.004), bend(-0.158, 0.072)], [bend(-0.158, 0.072), bend(-0.146, 0.086)], [bend(-0.146, 0.086), bend(0.146, 0.086)],
+       [bend(0.146, 0.086), bend(0.158, 0.072)], [bend(0.158, 0.072), bend(0.158, 0.004)]].forEach(function (seg) { framePath.add(new THREE.LineCurve3(seg[0], seg[1])); });
+      mesh(new THREE.TubeGeometry(framePath, 64, 0.0055, 10, false), frameM, saw);
+      // Blade: thin blue body, a bright toothed edge below it, a pin through each end.
+      const blade = mesh(new THREE.BoxGeometry(0.3, 0.0105, 0.0006), mat({ color: 0x2f4f86, metalness: 0.6, roughness: 0.35 }), saw); blade.position.y = 0.0075;
+      const pitch = 0.0254 / 18, teeth = Math.floor(0.296 / pitch);
+      const ts = new THREE.Shape(); ts.moveTo(-0.148, 0.0025);
+      for (let i = 0; i < teeth; i++) { const x = -0.148 + i * pitch; ts.lineTo(x + pitch * 0.25, 0); ts.lineTo(x + pitch, 0.0018); }
+      ts.lineTo(0.148, 0.0025); ts.closePath();
+      const toothGeo = new THREE.ExtrudeGeometry(ts, { depth: 0.0008, bevelEnabled: false }); toothGeo.translate(0, 0, -0.0004);
+      mesh(toothGeo, steel, saw);
+      [-0.152, 0.152].forEach(function (x) { const pinM = mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.009, 10), steel, saw); pinM.rotation.x = Math.PI / 2; pinM.position.set(x, 0.0075, 0); });
+      // Wing nut on the front post tensions the blade.
+      const nut = new THREE.Group(); saw.add(nut); nut.position.set(0.168, 0.0075, 0);
+      const boss = mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.008, 12), steel, nut); boss.rotation.z = Math.PI / 2;
+      [-1, 1].forEach(function (sgn) { const w = mesh(new THREE.BoxGeometry(0.004, 0.011, 0.002), steel, nut); w.position.set(0.002, sgn * 0.007, 0); });
+      // Pistol grip behind the rear post, molded black plastic.
+      const gs = new THREE.Shape();
+      gs.moveTo(0, 0); gs.bezierCurveTo(-0.012, 0.004, -0.03, -0.01, -0.036, -0.05); gs.bezierCurveTo(-0.04, -0.08, -0.03, -0.1, -0.012, -0.102);
+      gs.bezierCurveTo(0.004, -0.1, 0.008, -0.085, 0.004, -0.06); gs.bezierCurveTo(0.002, -0.04, 0.012, -0.02, 0.016, 0.012); gs.lineTo(0, 0.02); gs.closePath();
+      const gripGeo = new THREE.ExtrudeGeometry(gs, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 3, curveSegments: 10 });
+      gripGeo.translate(0, 0, -0.011);
+      const grip = mesh(gripGeo, mat({ color: 0x141414, roughness: 0.6 }), saw); grip.position.set(-0.16, 0.06, 0); grip.rotation.z = 0.35;
     })();
     saw.position.copy(V(Q.saw)); saw.rotation.set(0, 0, 0);
     K.setRest("saw", saw.position, saw.quaternion);
@@ -654,9 +727,15 @@
         }
       });
     } });
+    // Sawn glass-filled nylon comes off as short curled black shavings, not dust.
+    function shaving() {
+      const d = mesh(new THREE.TorusGeometry(0.0012 + Math.random() * 0.0012, 0.00028, 4, 8, 2.5 + Math.random() * 2), dustMat);
+      d.castShadow = false; d.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      return d;
+    }
     function spawnDust() {
       for (let i = 0; i < 4; i++) {
-        const d = mesh(new THREE.BoxGeometry(0.0012, 0.0012, 0.0012), dustMat); d.castShadow = false;
+        const d = shaving(); K.group.add(d);
         K.valve.getWorldPosition(d.position); d.position.z += 0.03; d.position.x += (Math.random() - 0.5) * 0.02;
         dust.push({ m: d, v: new THREE.Vector3((Math.random() - 0.5) * 0.08, 0.02, 0.04 + Math.random() * 0.04), t: 0 });
       }
@@ -677,6 +756,12 @@
     const cutMat = K.storyMat(MATS.createNylonMaterial(THREE, { cut: true }));
     const cutBottom = mesh(new THREE.RingGeometry(0.0125, 0.0299, 36), cutMat, K.valve); cutBottom.rotation.x = -Math.PI / 2; cutBottom.position.y = 0.0004;
     const cutTop = mesh(new THREE.RingGeometry(0.0125, 0.0299, 36), cutMat, topHalf); cutTop.rotation.x = Math.PI / 2; cutTop.position.y = -0.0004;
+    // The saw smears a thin lip of stress-whitened plastic along both edges of each cut face.
+    const burrMat = mat({ color: 0x4d4a46, roughness: 0.85 });
+    const burrs = [];
+    [[K.valve, 0.0004], [topHalf, -0.0004]].forEach(function (b) {
+      [0.0299, 0.0127].forEach(function (r) { const t = mesh(new THREE.TorusGeometry(r, 0.0005, 4, 48), burrMat, b[0]); t.rotation.x = Math.PI / 2; t.position.y = b[1]; t.scale.z = 0.6; t.visible = false; burrs.push(t); });
+    });
     const bore = mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.03, 24, 1, true), K.storyMat(MATS.createScoredBoreMaterial(THREE)), topHalf); bore.position.y = 0.016;
     bore.material.side = THREE.BackSide; bore.receiveShadow = false; // the wall is seen from inside the tube; the body's shadow would black it out
     bore.rotation.y = Math.PI; // the scored band faces the cut opening
@@ -714,7 +799,7 @@
     })();
     rag.rotation.x = -Math.PI / 2; rag.position.copy(V(Q.rag)); rag.position.y += 0.002; rag.castShadow = false;
     K.addItem({ id: "valve_open", label: "Valve", mesh: viseHit, station: VISE, when: function () { const st = S(); return st.done.sawn && !st.done.halves_apart && !K.held(); }, action: function () {
-      [seal, core, spool, spring, cutBottom, boreHole, cutTop, bore].forEach(function (m) { m.visible = true; });
+      [seal, core, spool, spring, cutBottom, boreHole, cutTop, bore].concat(burrs).forEach(function (m) { m.visible = true; });
       kerf.forEach(function (n) { n.m.visible = false; });
       K.setDrag({
         axis: "y", sign: 1, pixels: 320, holdSec: 1.5,
@@ -734,6 +819,8 @@
             const p1 = V(Q.rag).add(new THREE.Vector3(-0.06, 0.035, 0.02)), q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 0, 0.3));
             tween(0.7, function (q) { const e = ease(q); topHalf.position.lerpVectors(p0, p1, e); topHalf.position.y += Math.sin(e * Math.PI) * 0.05; topHalf.quaternion.slerpQuaternions(q0, q1, e); }, function () {
               K.burst(0.05, 0.05, "lowpass", 500, 0.7);
+              // A few shavings came along on the half and dropped onto the rag.
+              for (let i = 0; i < 7; i++) { const d = shaving(); K.group.add(d); d.position.copy(p1).add(new THREE.Vector3((Math.random() - 0.5) * 0.07, -0.033, (Math.random() - 0.5) * 0.05)); }
               K.setRest("top_half", topHalf.position, topHalf.quaternion);
               K.doStep("halves_apart");
             });
@@ -768,11 +855,13 @@
     Object.assign(K.debug, {
       // Lookdev only: puts an opened-valve part straight into its held inspection pose, whatever the story state.
       inspect: function (id) {
-        [seal, core, spool, spring, cutBottom, boreHole, cutTop, bore].forEach(function (m) { m.visible = true; });
+        [seal, core, spool, spring, cutBottom, boreHole, cutTop, bore].concat(burrs).forEach(function (m) { m.visible = true; });
         const it = inspectables[id]; if (!it) return "no such part";
         K.group.attach(it.obj); K.take(id, it.obj, it.pose); return "ok";
       },
       inspectPose: function (id, rot) { inspectables[id].pose.rot = rot; return "ok"; },
+      readManual: function (page) { K.take("manual", book, READ_OPEN); setBookOpen(1); if (page) bendLeaf(1); leaf.visible = !!page; return "ok"; },
+      sawAtVise: function () { K.valve.getWorldPosition(tmpV); saw.position.set(tmpV.x, tmpV.y - 0.001, tmpV.z); saw.quaternion.identity(); saw.rotateX(Math.PI / 2 - 0.12); return "ok"; },
       boreTurn: function (y) { bore.rotation.y = y; return "ok"; },
       lookInLamp: function (i) { lookInLamp.intensity = i; return "ok"; },
       stage2: function () { return { manual: manualState, pan: panK, cock: cockK, clamp: clampK, hose: hoseK, bolt: boltK, jaw: jawK, saw: sawK, apart: apartK, heat: heat }; }

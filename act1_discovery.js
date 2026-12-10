@@ -1582,7 +1582,7 @@
       progress: function () { lastProgressAt = now; },
       S: function () { return S; }, held: function () { return held; }, station: function () { return station; },
       holding: function () { return holding; }, now: function () { return now; },
-      valve: valve, valveParts: valveParts, coolantMat: coolantMat, crackGlow: crackGlow, runGlow: runGlow,
+      valve: valve, valveParts: valveParts, cardboard: cardboard, coolantMat: coolantMat, crackGlow: crackGlow, runGlow: runGlow,
       setReservoirLevel: function (k) { levelK = k; applyLevel(); }, reservoirLevel: function () { return levelK; },
       // Height of the garage model's surface under (x, z), so props sit on what is really there.
       surfaceY: function (x, z, from) {
