@@ -1486,6 +1486,9 @@ def main():
     build_break_room(m, root)
     build_locker_room(m, root)
     build_services_and_wear(m, root)
+    # Interaction nodes need real positions: the story aims prompts and its clock face at them (PR01, PR06).
+    pc.center_origins(["plant_entrance_time_clock", "plant_entrance_time_clock_display", "plant_entrance_flyer",
+                       "plant_entrance_bulletin_board", "plant_entrance_locker_thermos", "plant_entrance_locker_photo"])
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)

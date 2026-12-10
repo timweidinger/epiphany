@@ -1516,6 +1516,284 @@
     ]
    },
    {
+    "name": "col_gap_plant_lot_parked_1_plant_lot_parked_2",
+    "center": [
+     -30.413,
+     0.6,
+     4.975
+    ],
+    "half": [
+     0.666,
+     0.6,
+     2.225
+    ],
+    "sets": [
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_2_plant_lot_parked_3",
+    "center": [
+     -27.485,
+     0.6,
+     4.975
+    ],
+    "half": [
+     0.452,
+     0.6,
+     2.225
+    ],
+    "sets": [
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_4_plant_lot_parked_5",
+    "center": [
+     -19.546,
+     0.6,
+     5.175
+    ],
+    "half": [
+     0.558,
+     0.6,
+     2.425
+    ],
+    "sets": [
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_5_plant_lot_parked_6",
+    "center": [
+     -16.88,
+     0.6,
+     4.975
+    ],
+    "half": [
+     0.528,
+     0.6,
+     2.225
+    ],
+    "sets": [
+     "night",
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_6_plant_lot_parked_7",
+    "center": [
+     -14.223,
+     0.6,
+     4.975
+    ],
+    "half": [
+     0.61,
+     0.6,
+     2.225
+    ],
+    "sets": [
+     "night",
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_7_plant_lot_parked_8",
+    "center": [
+     -11.405,
+     0.6,
+     4.975
+    ],
+    "half": [
+     0.688,
+     0.6,
+     2.225
+    ],
+    "sets": [
+     "night",
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_8_plant_lot_parked_9",
+    "center": [
+     -8.668,
+     0.6,
+     5.175
+    ],
+    "half": [
+     0.469,
+     0.6,
+     2.21
+    ],
+    "sets": [
+     "night",
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_10_plant_lot_parked_11",
+    "center": [
+     18.209,
+     0.6,
+     5.175
+    ],
+    "half": [
+     0.329,
+     0.6,
+     2.425
+    ],
+    "sets": [
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_16_plant_lot_parked_17",
+    "center": [
+     -14.332,
+     0.6,
+     17.575
+    ],
+    "half": [
+     0.633,
+     0.6,
+     2.21
+    ],
+    "sets": [
+     "night",
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_18_plant_lot_parked_19",
+    "center": [
+     -3.546,
+     0.6,
+     17.85
+    ],
+    "half": [
+     0.633,
+     0.6,
+     2.4
+    ],
+    "sets": [
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_20_plant_lot_parked_21",
+    "center": [
+     4.597,
+     0.6,
+     17.725
+    ],
+    "half": [
+     0.604,
+     0.6,
+     2.525
+    ],
+    "sets": [
+     "night",
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_21_plant_lot_parked_22",
+    "center": [
+     7.457,
+     0.6,
+     18.05
+    ],
+    "half": [
+     0.527,
+     0.6,
+     2.2
+    ],
+    "sets": [
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_22_plant_lot_parked_23",
+    "center": [
+     10.214,
+     0.6,
+     18.05
+    ],
+    "half": [
+     0.63,
+     0.6,
+     2.2
+    ],
+    "sets": [
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_24_plant_lot_parked_25",
+    "center": [
+     18.255,
+     0.6,
+     18.05
+    ],
+    "half": [
+     0.475,
+     0.6,
+     2.2
+    ],
+    "sets": [
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_27_plant_lot_parked_28",
+    "center": [
+     39.633,
+     0.6,
+     17.825
+    ],
+    "half": [
+     0.501,
+     0.6,
+     2.425
+    ],
+    "sets": [
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_32_plant_lot_parked_33",
+    "center": [
+     -8.648,
+     0.6,
+     23.45
+    ],
+    "half": [
+     0.626,
+     0.6,
+     2.4
+    ],
+    "sets": [
+     "morning"
+    ]
+   },
+   {
+    "name": "col_gap_plant_lot_parked_34_plant_lot_parked_35",
+    "center": [
+     7.258,
+     0.6,
+     23.275
+    ],
+    "half": [
+     0.476,
+     0.6,
+     2.225
+    ],
+    "sets": [
+     "morning"
+    ]
+   },
+   {
     "name": "col_entrance_door_closed",
     "center": [
      0.0,

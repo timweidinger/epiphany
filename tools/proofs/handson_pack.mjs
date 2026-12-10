@@ -69,11 +69,11 @@ async function glide(w, ms) {
   }
 }
 
-// The story at "tested": every beat before packing done, the valve built and passed on the dyno, the box fetched.
+// The story at "tested": every beat before packing done (but the parts order, which needs a shipment record), the valve built and passed on the dyno, the box fetched.
 await page.evaluate(() => {
   const SIM = window.EPIPHANY_SIM, E = window.__EPIPHANY__, story = window.EPIPHANY_ACT1_STORY;
   let s = SIM.startDiscovery(SIM.createInitialState()).state;
-  story.STEPS.forEach((st) => { if (SIM.ACT1_PACK_STEPS.indexOf(st.id) === -1 && st.id !== "box_fetched") { s.act1.done[st.id] = true; s.act1.order.push(st.id); } });
+  story.STEPS.forEach((st) => { if (SIM.ACT1_PACK_STEPS.indexOf(st.id) === -1 && st.id !== "box_fetched" && st.id !== SIM.ACT1_STEP_ORDER_PARTS) { s.act1.done[st.id] = true; s.act1.order.push(st.id); } });
   s.act1.done[SIM.ACT1_STEP_BOX_OPENED] = true;
   for (let i = 1; i <= 20; i++) s = SIM.installPart(s, i, 12.0).state;
   s = SIM.mountOnDyno(s).state;
@@ -143,6 +143,7 @@ await step(30);
 const fin = await page.evaluate(() => { const E = window.__EPIPHANY__; const s = E.getState(); return { phase: s.phase, packed: s.packedPrototype, active: !!window.EPIPHANY_PACK_BENCH_ACTIVE, stage: E.getWorldProbe().expected.prototypeStage, inv: E.getWorldProbe().invariants }; });
 console.log(JSON.stringify(fin));
 expect("label_on packs and books the courier", fin.phase === "sleep_ready" && fin.packed);
+expect("no world invariant fails", fin.inv.length === 0);
 await shot("packed");
 console.log("checks", check.filter((c) => c[1]).length + "/" + check.length, "errors", errors.length);
 errors.slice(0, 8).forEach((e) => console.log("ERR", e.slice(0, 300)));

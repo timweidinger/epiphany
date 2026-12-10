@@ -1408,6 +1408,7 @@ def main():
     build_office(m, root)
     build_details(m, root)
     build_bay(m, root)
+    pc.center_origins(["plant_floor_tub"])  # the story drops finished brackets into it
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)

@@ -28,5 +28,6 @@ These are the re-test and blind photo test scripts behind `docs/epiphany/ACT1_PU
 - `dyno_bleed_shots.js`: the gauge bleed-down after the dyno pass (L20).
 - `n08_sleep_repro.js`: packing then sleeping at once (N08).
 - `prologue_play.js`: the prologue end to end with real input (the PROLOGUE rows).
+- `bench_retest.mjs`: the hands-on bench re-test (A01, A02, A03, A12, A14, T24): no buttons, a wrong pick, the idle line, and a keyboard build with game time per part. Usage: `node tools/proofs/act1_qa/bench_retest.mjs dist <outDir> [port]`.
 - `p2_*.js`, `t_load.js`, `fps.js`, `prof_hitch.js`: loading, audio, reload and frame-time probes. Frame times are only meaningful on a quiet machine.
 - `sheet.py`: contact sheets (`python3 -I tools/proofs/act1_qa/sheet.py out.png <cols> <cell width> <images...>`).
