@@ -80,6 +80,28 @@
    "yaw": 0.5,
    "pitch": -0.12,
    "focus": 3.5
+  },
+  "09_arrival_in_aisle": {
+   "pos": [
+    -22.6,
+    1.66,
+    27.6
+   ],
+   "yaw": -1.45,
+   "pitch": -0.03,
+   "focus": 15,
+   "arrival": 0.72
+  },
+  "10_arrival_into_stall": {
+   "pos": [
+    -22.6,
+    1.66,
+    27.6
+   ],
+   "yaw": -1.35,
+   "pitch": -0.05,
+   "focus": 8,
+   "arrival": 0.93
   }
  },
  "plant_entrance": {
