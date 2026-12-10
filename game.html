@@ -1786,7 +1786,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 window.EPI_BOOT = (function () {
   "use strict";
   // The external scripts below, in order. tests/performance_engine.test.mjs keeps this list in step with the tags.
-  const CODE_FILES = ["three-bundle.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "save_state.js", "globe_map_3d.js", "oem_ui.js", "epiphany_aa.js", "epiphany_lookdev.js", "factory_3d.js", "depot_lot_3d.js", "pitch_room_3d.js", "audio_spatial.js"];
+  // The later-act scripts in #laterActScripts join it through addCodeFiles when those acts are unlocked.
+  const CODE_FILES = ["three-bundle.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js"];
   const WEIGHTS = { code: 0.25, models: 0.55, gpu: 0.12, frames: 0.08 };
   const frac = { code: 0, models: 0, gpu: 0, frames: 0 };
   const label = { code: "", models: "", gpu: "", frames: "" };
@@ -1879,6 +1880,9 @@ window.EPI_BOOT = (function () {
     show: show,
     lift: lift,
     isShown: function () { return shown; },
+    addCodeFiles: function (list) {
+      list.forEach(function (f) { if (CODE_FILES.indexOf(f) === -1) CODE_FILES.push(f); });
+    },
     attachMain: function (replay) {
       mainReady = true;
       set("code", 1, "", "Loading garage models");
@@ -2188,13 +2192,29 @@ window.EPI_BOOT = (function () {
 <script src="story_beats.js"></script>
 <script src="world_state.js"></script>
 <script src="save_state.js"></script>
-<script src="globe_map_3d.js"></script>
-<script src="oem_ui.js"></script>
 <script src="epiphany_aa.js"></script>
 <script src="epiphany_lookdev.js"></script>
+<!-- Act 2 and later scenes: written into the page below only when those acts are unlocked, so the garage never downloads them -->
+<template id="laterActScripts">
+<script src="globe_map_3d.js"></script>
+<script src="oem_ui.js"></script>
 <script src="factory_3d.js"></script>
 <script src="depot_lot_3d.js"></script>
 <script src="pitch_room_3d.js"></script>
+</template>
+<script>
+(function () {
+  // Developer-only override of the act lock, read once before any save is loaded. Set the key by hand in
+  // DevTools (or from a test's init script); no menu, key or URL parameter writes it. The main script's
+  // ACTS_LOCKED reads the same value, so these scripts load exactly when those acts can open.
+  const SIM = window.EPIPHANY_SIM;
+  try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
+  if (!SIM || SIM.getActsUnlocked() < 2) return;
+  const tpl = document.getElementById("laterActScripts");
+  if (window.EPI_BOOT) window.EPI_BOOT.addCodeFiles(Array.prototype.map.call(tpl.content.querySelectorAll("script"), function (el) { return el.getAttribute("src"); }));
+  document.write(tpl.innerHTML);
+})();
+</script>
 <script src="audio_spatial.js"></script>
 
 <script>
@@ -2203,9 +2223,7 @@ window.EPI_BOOT = (function () {
 
   const SIM = window.EPIPHANY_SIM;
   const WORLD = window.EPIPHANY_WORLD;
-  // Developer-only override of the act lock, read once before any save is loaded. Set the key by hand in
-  // DevTools (or from a test's init script); no menu, key or URL parameter writes it.
-  try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
+  // The act lock was set by the #laterActScripts loader above, before any save is loaded.
   const ACTS_LOCKED = SIM.getActsUnlocked() < 2;
   document.body.classList.toggle("actsLocked", ACTS_LOCKED);
   if (ACTS_LOCKED) {

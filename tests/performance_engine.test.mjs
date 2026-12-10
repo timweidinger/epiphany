@@ -663,8 +663,16 @@ test("Performance engine wiring, dist/ bundling, and strict hygiene hold", () =>
 test("Garage loading screen: the boot script tracks every engine script, and Act 2+ assets stay out of the garage's first load", () => {
   const gameSrc = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
   const listed = JSON.parse(/const CODE_FILES = (\[[^\]]*\]);/.exec(gameSrc)[1]);
-  const tags = [...gameSrc.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1].split("/").pop());
-  assert.deepEqual(listed, tags, "EPI_BOOT CODE_FILES must list the engine <script src> tags in order, or its progress is wrong");
+  const tplStart = gameSrc.indexOf('<template id="laterActScripts">');
+  const tplEnd = gameSrc.indexOf("</template>", tplStart);
+  assert.ok(tplStart !== -1 && tplEnd > tplStart, "The later-act scripts must sit in #laterActScripts");
+  const tagsIn = (src) => [...src.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1].split("/").pop());
+  const tags = tagsIn(gameSrc.slice(0, tplStart) + gameSrc.slice(tplEnd));
+  assert.deepEqual(listed, tags, "EPI_BOOT CODE_FILES must list the engine <script src> tags outside #laterActScripts, in order, or its progress is wrong");
+  const later = tagsIn(gameSrc.slice(tplStart, tplEnd));
+  for (const f of ["factory_3d.js", "depot_lot_3d.js", "pitch_room_3d.js", "oem_ui.js", "globe_map_3d.js"]) {
+    assert.ok(later.includes(f), `${f} must load only when later acts are unlocked`);
+  }
   assert.ok(gameSrc.indexOf("window.EPI_BOOT = ") < gameSrc.indexOf('<script src="vendor/three-bundle.js">'),
     "The boot script must run before the engine scripts so an early click gets a response");
 
