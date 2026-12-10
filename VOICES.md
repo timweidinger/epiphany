@@ -101,6 +101,7 @@ David also voices the 44 stall hints (`h_*`, written by epi-story in ACT1_STORY.
 
 - **Takes:** one take per hint, a second only when a gate failed (52 takes for 44 hints).
 - **Gates:** exact words (speech-to-text cannot tell "dye" from "die" or hear the elided d in "machined parts", so those two count as matches), noise under -60 dB, no stray sound after the last word, the last 0.6 s no more than 4 dB under the line's average (3 dB for story lines; a calm read falls a little more), and 3.2 s at most. All 44 run 0.9 to 2.6 s.
+- **Popup hints:** 18 more (`hint_*`, epi-hud's inventory of hints that pop up by themselves, worded with epi-story): the controls hint, first-use prompts, task changes and notices, in the same read and loudness. Four task changes reuse stall hints (`h_test`, `h_pack`, `h_sleep`, `h_phone`). Two takes are kept past a gate: `hint_keys` runs 3.3 s because it spells out four keys, and `hint_not_yet_phone` has a noise floor of -55 dB (quiet once mastered 3 dB down).
 
 ## Not cast yet
 

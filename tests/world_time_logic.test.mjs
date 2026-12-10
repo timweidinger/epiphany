@@ -391,3 +391,20 @@ test("The player's saved position survives a reload, and a damaged one is droppe
   assert.equal(bad.state.player, undefined);
   assert.equal(bad.repairs.length, 1);
 });
+
+test("Voiced hints are recorded once and survive save and load; a damaged list is cleaned", () => {
+  let s = sim.createInitialState();
+  s = sim.markHintVoiced(s, "h_door");
+  assert.equal(sim.markHintVoiced(s, "h_door"), s, "a hint already voiced changes nothing");
+  s = sim.markHintVoiced(s, "h_dye");
+  const loaded = sim.loadState(sim.serializeState(s));
+  assert.deepEqual(loaded.state.voicedHints, ["h_door", "h_dye"]);
+  assert.deepEqual(loaded.repairs, []);
+  const old = JSON.parse(sim.serializeState(s));
+  delete old.voicedHints;
+  assert.deepEqual(sim.loadState(JSON.stringify(old)).state.voicedHints, [], "an older save starts with none voiced");
+  old.voicedHints = ["h_door", 7, "h_door", ""];
+  const fixed = sim.loadState(JSON.stringify(old));
+  assert.deepEqual(fixed.state.voicedHints, ["h_door"]);
+  assert.equal(fixed.repairs.length, 1);
+});

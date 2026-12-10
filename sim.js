@@ -1028,6 +1028,7 @@
       workHoursLeft: FOUNDER_DAILY_HOURS,
       // Assembly progress for Act 1 hero prototype (and hands-on precision mode)
       installedParts: [], // array of part idx (1..20)
+      voicedHints: [], // ids of narrator hints already voiced, so each plays once per playthrough
       torqueResults: {}, // { 17: 12.0, 18: 12.0, 19: 12.0 }
       explodedView: false,
       // Dyno test telemetry
@@ -1297,6 +1298,15 @@
       addLog(s, "Opened the box from " + MACHINED_PARTS.supplier + ": twenty machined parts in foam.");
     }
     return { state: s, ok: true, step: st, events: events };
+  }
+
+  // Records that a narrator hint has been voiced. Returns the same state when it already was.
+  function markHintVoiced(state, hintId) {
+    const voiced = Array.isArray(state.voicedHints) ? state.voicedHints : [];
+    if (typeof hintId !== "string" || !hintId || voiced.indexOf(hintId) !== -1) return state;
+    const s = cloneState(state);
+    s.voicedHints = voiced.concat([hintId]);
+    return s;
   }
 
   function act1SetFlag(state, flag, value) {
@@ -2630,6 +2640,9 @@
       if (!okPose) { delete m.player; repairs.push("Dropped a damaged player position; the player starts at the door."); }
     }
 
+    const hints = Array.isArray(m.voicedHints) ? m.voicedHints.filter(function (h, i, a) { return typeof h === "string" && h && a.indexOf(h) === i; }) : [];
+    fix("voicedHints", hints, "Repaired the list of voiced hints.");
+
     repairDiscovery(m, parsed, repairs);
 
     return { state: m, repairs: repairs, fromVersion: fromVersion, error: null };
@@ -2794,6 +2807,7 @@
     startDiscovery,
     act1Advance,
     act1SetFlag,
+    markHintVoiced,
     getWakeTarget,
     getWeekday,
     getWeekdayName,
