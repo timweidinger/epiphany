@@ -5904,15 +5904,6 @@ window.EPI_BOOT = (function () {
             } else if (o.material) {
               o.material = getUpgradedMat(o.material, useLm);
             }
-            if (isContactAo && o.name !== "floor_oil_stains" && o.material && !Array.isArray(o.material)) {
-              // Contact AO only darkens. Drawn as a lit white layer it skipped the shadow maps (it receives none)
-              // and painted unshadowed floor over the bench's shadow, a bright band under the bench.
-              o.material = o.material.clone();
-              o.material.onBeforeCompile = function (shader) {
-                shader.fragmentShader = shader.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\n  gl_FragColor.rgb = vec3(0.0);");
-              };
-              o.material.customProgramCacheKey = function () { return "epiphany-contact-ao-darken"; };
-            }
           }
         });
         if (LOOKDEV && LOOKDEV.applyMaxAnisotropy) {
