@@ -62,8 +62,8 @@ BAY_HALF_W = 0.66             # inner fender aprons
 BAY_FLOOR_Y = 0.24            # lowest structure you can see (subframe, splash shield at 0.20)
 STRUT_TOWER_Z = FRONT_AXLE_Z + 0.04
 RADIATOR_SUPPORT_TOP_Y = 0.70
-PROP_ROD_BASE = (0.48, 0.705, -1.89)   # (x, y, z) pivot clip of the hood prop rod on the radiator support
-PROP_ROD_HOOD_HOLE = (0.46, -1.70)     # (x, z) of the seat hole in the hood's inner panel, hood closed
+PROP_ROD_BASE = (0.57, 0.699, -1.89)   # (x, y, z) pivot clip of the hood prop rod, outboard on the radiator support
+PROP_ROD_HOOD_HOLE = (0.55, -1.70)     # (x, z) of the seat hole in the hood's inner panel, hood closed
 
 # Cabin (driver at -x)
 FLOOR_Y = 0.27
