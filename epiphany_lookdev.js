@@ -14,6 +14,23 @@
 })(typeof globalThis !== "undefined" ? globalThis : window, function () {
   "use strict";
 
+  function resolvePbrShaders() {
+    if (typeof globalThis !== "undefined" && globalThis.EPIPHANY_PBR_SHADERS) {
+      return globalThis.EPIPHANY_PBR_SHADERS;
+    }
+    if (typeof window !== "undefined" && window.EPIPHANY_PBR_SHADERS) {
+      return window.EPIPHANY_PBR_SHADERS;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./pbr_textures_shaders.js");
+      } catch (_e) {
+        return null;
+      }
+    }
+    return null;
+  }
+
   const PRESETS = Object.freeze({
     garage: Object.freeze({
       name: "garage",
@@ -1079,6 +1096,11 @@
 
   function applyMaxAnisotropy(rootObj, renderer) {
     if (!rootObj) return 1;
+    if (renderer && renderer.__epiphanyActivePbrRig && typeof renderer.__epiphanyActivePbrRig.enrichRoot === "function") {
+      renderer.__epiphanyActivePbrRig.enrichRoot(rootObj);
+    } else if (rootObj.userData && rootObj.userData.__epiphanyPbrRig && typeof rootObj.userData.__epiphanyPbrRig.enrichRoot === "function") {
+      rootObj.userData.__epiphanyPbrRig.enrichRoot(rootObj);
+    }
     let maxAniso = 8;
     if (renderer && renderer.capabilities && typeof renderer.capabilities.getMaxAnisotropy === "function") {
       maxAniso = Math.min(16, Math.max(1, renderer.capabilities.getMaxAnisotropy()));
@@ -1906,6 +1928,22 @@
     if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.ShaderPass) return null;
 
     const pcssInstalled = installPcssContactShadows(THREE);
+    const pbrLib = resolvePbrShaders();
+    let pbrRig = null;
+    if (o.universalPbr !== false && pbrLib && typeof pbrLib.createScenePbrRig === "function") {
+      pbrRig = pbrLib.createScenePbrRig({
+        THREE: THREE,
+        renderer: renderer,
+        scene: scene,
+        preset: presetCfg.name
+      });
+      if (pbrRig) {
+        if (!scene.userData) scene.userData = {};
+        scene.userData.__epiphanyPbrRig = pbrRig;
+        renderer.__epiphanyActivePbrRig = pbrRig;
+        pbrRig.enrichRoot(scene);
+      }
+    }
 
     const isGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
     const hasHalfFloatMsaa = isGL2 && !!(
@@ -2344,7 +2382,8 @@
         exposure: Number(gradePass.uniforms.uExposure.value.toFixed(3)),
         vignette: Number(gradePass.uniforms.uVignette.value.toFixed(3)),
         chroma: Number(gradePass.uniforms.uChroma.value.toFixed(5)),
-        grain: Number(gradePass.uniforms.uGrain.value.toFixed(4))
+        grain: Number(gradePass.uniforms.uGrain.value.toFixed(4)),
+        universalPbr: pbrRig ? pbrRig.getStatus() : null
       };
     }
 
@@ -2439,6 +2478,9 @@
 
     function render(dt, elapsed) {
       if (disposed) return;
+      if (pbrRig) {
+        pbrRig.syncIncremental(scene);
+      }
       if (photoIblHandle && photoIblHandle.isLoaded() && photoIblHandle.texture) {
         if (scene.environment !== photoIblHandle.texture) {
           scene.environment = photoIblHandle.texture;
@@ -2471,6 +2513,17 @@
     function dispose() {
       if (disposed) return;
       disposed = true;
+
+      if (pbrRig) {
+        pbrRig.dispose();
+        if (scene && scene.userData && scene.userData.__epiphanyPbrRig === pbrRig) {
+          delete scene.userData.__epiphanyPbrRig;
+        }
+        if (renderer && renderer.__epiphanyActivePbrRig === pbrRig) {
+          delete renderer.__epiphanyActivePbrRig;
+        }
+        pbrRig = null;
+      }
 
       if (photoIblHandle) {
         photoIblHandle.dispose();
@@ -2559,6 +2612,7 @@
       depthTarget: depthTarget,
       msaaSamples: msaaSamples,
       photoIbl: photoIblHandle,
+      pbrRig: pbrRig,
       render: render,
       setSize: setSize,
       setFocus: setFocus,
@@ -3665,6 +3719,10 @@
           return m;
         };
 
+        if (scene && scene.userData && scene.userData.__epiphanyPbrRig && typeof scene.userData.__epiphanyPbrRig.enrichRoot === "function") {
+          scene.userData.__epiphanyPbrRig.enrichRoot(scene);
+        }
+
         scene.traverseVisible(function (obj) {
           if (obj.userData && obj.userData.ptIgnore) {
             savedVisibility.push([obj, obj.visible]);
@@ -4103,6 +4161,7 @@
     applyMaxAnisotropy: applyMaxAnisotropy,
     upgradeStandardToPhysical: upgradeStandardToPhysical,
     createCameraOpticsPipeline: createCameraOpticsPipeline,
-    createHybridPathTracer: createHybridPathTracer
+    createHybridPathTracer: createHybridPathTracer,
+    getPbrShaders: resolvePbrShaders
   };
 });
