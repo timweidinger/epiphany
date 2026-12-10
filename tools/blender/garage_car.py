@@ -799,6 +799,17 @@ def build_hood(objs, src, mats, root):
     pts += [tuple(hook[i] + (hole[i] - hook[i]) * 0.5 for i in range(3)), tuple(hole[i] - hood_n[i] * 0.006 for i in range(3))]
     gw.bm_tube(rb, pts, 0.0042, segs=10)
     gw.obj_from_bm("hood_prop_rod", rb, [mats["rod"]], parent=root, smooth_angle=60.0)
+    # The same rod stowed for a closed hood: swung down across the radiator support into a spring clip.
+    # garage_world.js hides it in the garage; a scene that closes the hood swaps the two.
+    length = sum(math.dist(pts[k], pts[k + 1]) for k in range(1, len(pts) - 1))
+    y = base[1] + 0.0045
+    sb = gw.new_bm()
+    gw.bm_tube(sb, [elbow, base, (base[0] - 0.02, y, base[2]), (base[0] - length, y, base[2])], 0.0042, segs=10)
+    gw.obj_from_bm("hood_prop_rod_stowed", sb, [mats["rod"]], parent=root, smooth_angle=60.0)
+    cx = base[0] - length + 0.06
+    cb = gw.new_bm()
+    gw.bm_box(cb, (cx, base[1] + 0.002, base[2]), (0.014, 0.010, 0.016))
+    gw.obj_from_bm("hood_prop_rod_clip", cb, [mats["rubber"]], parent=root)
     return pivot
 
 
@@ -830,13 +841,29 @@ def build_doors(objs, mats, root):
 # ---------------------------------------------------------------------------
 # Contract and main
 # ---------------------------------------------------------------------------
-CAR_NODES = ["garage_car", "prop_car", "car_hood", "hood_prop_rod", "car_door_fl", "car_door_handle_fl", "car_glass_windshield",
+CAR_NODES = ["garage_car", "prop_car", "car_hood", "hood_prop_rod", "hood_prop_rod_stowed", "hood_prop_rod_clip", "car_door_fl", "car_door_handle_fl", "car_glass_windshield",
              "car_wheel_fl", "car_wheel_fr", "car_wheel_rl", "car_wheel_rr", "car_bay_core_support", "car_bay_cowl",
              "car_bay_strut_tower_l", "car_bay_strut_tower_r"]
 
 # Engine bay landmarks as empties (car-local glTF), for prompt volumes and story beats that frame the bay
 BAY_MARKS = {"car_bay_core_support": (0.0, 0.70, cf.BAY_Z[0]), "car_bay_cowl": (0.0, 0.88, cf.BAY_Z[1] - 0.02),
              "car_bay_strut_tower_l": (-0.565, 0.74, cf.STRUT_TOWER_Z), "car_bay_strut_tower_r": (0.565, 0.74, cf.STRUT_TOWER_Z)}
+
+# Prologue marks (car-local glTF). The seated eye looks down its -z, pitched down a little toward the cluster; the
+# standing spot is beside the open driver's door, facing forward (fp_controls sitIn). Steam from a boiling radiator
+# leaves through the seam between the hood's front edge and the grille, spread across STEAM_HALF_W either side.
+SEAT_EYE = (cf.DRIVER_X, 1.19, 0.17)  # about 0.69 m above the hip point
+SEAT_EYE_PITCH_DEG = -8.0
+STAND_SPOT = (-1.20, 0.0, 0.10)
+STEAM_EMITTER = (0.10, 0.745, cf.HOOD_FRONT[0] - 0.012)
+STEAM_HALF_W = 0.45
+PROLOGUE_NODES = ["car_seat_eye_fl", "car_stand_fl", "car_steam_emitter"]
+
+
+def build_prologue_marks(root):
+    gw.empty("car_seat_eye_fl", SEAT_EYE, root).rotation_euler.x = math.radians(SEAT_EYE_PITCH_DEG)
+    gw.empty("car_stand_fl", STAND_SPOT, root)
+    gw.empty("car_steam_emitter", STEAM_EMITTER, root)
 
 
 def write_contract(nodes):
@@ -848,6 +875,13 @@ def write_contract(nodes):
         "requiredNodes": nodes,
         "hood": {"hingeY": cf.HOOD_HINGE[1], "hingeZ": cf.HOOD_HINGE[0], "openDeg": cf.HOOD_OPEN_DEG},
         "driverDoor": {"node": "car_door_fl", "axis": "y", "openDegMax": 62.0},
+        "insideHandles": car_interior.INNER_HANDLES,
+        "propRod": {"raised": "hood_prop_rod", "stowed": "hood_prop_rod_stowed",
+                    "note": "show one: raised with the hood propped open, stowed with it closed"},
+        "seat": {"eye": "car_seat_eye_fl", "stand": "car_stand_fl"},
+        "gauges": {k: dict(v, rotate="needle.rotation.z = -radians(sweepDeg) * t, t from 0 to 1 across the scale")
+                   for k, v in car_interior.GAUGES.items()},
+        "steam": {"node": "car_steam_emitter", "halfWidthX": STEAM_HALF_W, "direction": [0.0, 1.0, -0.25]},
         "collisionBoxes": [],
         "supersedesInGarageGlb": ["prop_car"],
     }
@@ -875,10 +909,11 @@ def main():
     build_doors(objs, mats, root)
     for name, p in BAY_MARKS.items():
         gw.empty(name, p, root)
+    build_prologue_marks(root)
     if os.environ.get("EPIPHANY_CAR_PARTS", "1") == "1":
         car_engine.build_engine_bay(root)
         car_interior.build_interior(root)
-    nodes = CAR_NODES + car_engine.ENGINE_NODES + car_interior.INTERIOR_NODES
+    nodes = CAR_NODES + PROLOGUE_NODES + car_engine.ENGINE_NODES + car_interior.INTERIOR_NODES
     dup = [o.name for o in bpy.data.objects if "." in o.name and not o.name.startswith("_")]
     assert not dup, f"renamed duplicate objects: {dup}"
     assert bpy.data.objects["car_hood"].type == "EMPTY" and bpy.data.objects["car_door_fl"].type == "EMPTY"
@@ -892,6 +927,17 @@ def main():
         gw.export_glb(OUT_GLB)
         root.location = (0, 0, 0)
     if prev:
+        if os.environ.get("EPIPHANY_HOOD_CLOSED") == "1":  # the prologue's state: hood down, prop rod stowed
+            bpy.data.objects["car_hood"].rotation_euler.x = 0.0
+            bpy.data.objects["hood_prop_rod"].hide_render = True
+        else:
+            bpy.data.objects["hood_prop_rod_stowed"].hide_render = True
+        for o in bpy.data.objects:  # Cycles glass would shade the cabin; the game's glass does not
+            if o.type == "MESH" and any(s.material and s.material.node_tree and
+                                        s.material.node_tree.nodes.get("Principled BSDF") and
+                                        s.material.node_tree.nodes["Principled BSDF"].inputs["Transmission Weight"].default_value > 0.5
+                                        for s in o.material_slots):
+                o.visible_shadow = False
         fbm = gw.new_bm()
         gw.bm_box(fbm, (0, -0.01, 0), (12, 0.02, 12))
         gw.obj_from_bm("_preview_floor", fbm, [gw.pbr_material("_floor", base=(0.35, 0.34, 0.32), roughness=0.8)])
@@ -909,6 +955,9 @@ def main():
             "cabin": ((-1.55, 1.45, -0.05), (-0.25, 0.85, -0.45), 22),
             "jamb": ((-1.85, 1.35, 0.75), (-0.70, 0.75, -0.30), 24),
             "interior": ((0.0, 1.30, 0.75), (0.0, 0.85, -0.6), 20),
+            "seat": (SEAT_EYE, (cf.DRIVER_X, 0.98, -0.80), 30),
+            "cluster": (SEAT_EYE, (cf.DRIVER_X, 0.885, -0.635), 60),
+            "door_inner": ((-1.75, 1.15, 0.45), (-1.10, 0.85, -0.55), 30),
         }
         only = os.environ.get("EPIPHANY_VIEWS")
         for name, (cam, look, lens) in views.items():

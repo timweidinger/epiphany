@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const GLB = path.join(ROOT, "assets", "fp_hands.glb");
+
+function readGlb(file) {
+  const buf = fs.readFileSync(file);
+  assert.equal(buf.toString("ascii", 0, 4), "glTF");
+  const jsonLen = buf.readUInt32LE(12);
+  const gltf = JSON.parse(buf.toString("utf8", 20, 20 + jsonLen));
+  const binStart = 20 + jsonLen + 8;
+  return { gltf, bin: buf.subarray(binStart) };
+}
+
+function imageBytes(gltf, bin, index) {
+  const img = gltf.images[index];
+  const view = gltf.bufferViews[img.bufferView];
+  return bin.subarray(view.byteOffset || 0, (view.byteOffset || 0) + view.byteLength);
+}
+
+function textureImage(gltf, info) {
+  const tex = gltf.textures[info.index];
+  const ext = tex.extensions && tex.extensions.EXT_texture_webp;
+  return ext ? ext.source : tex.source;
+}
+
+test("fp_hands.glb skin material carries albedo, normal and roughness maps, with a lossless normal map", () => {
+  const { gltf, bin } = readGlb(GLB);
+  const skin = gltf.materials.find((m) => m.name.startsWith("mat_skin_"));
+  assert.ok(skin, "a mat_skin_* material");
+  const pbr = skin.pbrMetallicRoughness || {};
+  assert.ok(pbr.baseColorTexture, "albedo map");
+  assert.ok(pbr.metallicRoughnessTexture, "roughness (ORM) map");
+  assert.ok(skin.normalTexture, "normal map");
+  // Lossy WebP kept only about 72 percent of the wrinkle detail, so the normal map must be VP8L.
+  const nb = imageBytes(gltf, bin, textureImage(gltf, skin.normalTexture));
+  assert.equal(nb.toString("ascii", 0, 4), "RIFF");
+  assert.equal(nb.toString("ascii", 12, 16), "VP8L", "normal map must be lossless WebP");
+});
+
+test("fp_hands.glb keeps the hand rig and the separate optional cuff", () => {
+  const { gltf } = readGlb(GLB);
+  const names = new Set(gltf.nodes.map((n) => n.name));
+  for (const n of ["wrist_l", "wrist_r", "fp_hands_mesh", "fp_hands_cuff_mesh"]) assert.ok(names.has(n), `node ${n}`);
+  assert.ok(gltf.materials.some((m) => m.name.startsWith("mat_hair_card_")), "forearm hair cards");
+});

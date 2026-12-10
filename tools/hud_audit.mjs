@@ -191,7 +191,12 @@ export async function runAudit(opts) {
       if (opts.acts) await page.addInitScript((n) => { try { localStorage.setItem("epiphany_dev_acts", String(n)); } catch (_) {} }, opts.acts);
       page.on("pageerror", (e) => { report.__errors.push(vp.name + ": " + e.message); log("[PAGEERROR] " + vp.name + " " + e.message); });
       await page.goto("http://127.0.0.1:" + port + "/index.html", { waitUntil: "load", timeout: 120000 });
-      await page.waitForFunction(() => { const a = window.__EPIPHANY__; if (!a || !a.getGlbStatus) return false; const g = a.getGlbStatus(); return g.garage && g.thermolock && g.crewWorkers && g.factoryMachines; }, null, { timeout: 180000 });
+      await page.waitForFunction(() => { const a = window.__EPIPHANY__; if (!a || !a.getGlbStatus) return false; const g = a.getGlbStatus(); return g.garage && g.thermolock; }, null, { timeout: 180000 });
+      // The loading screen lifts on a rendered frame, and headless Chromium renders only when asked: draw until it has.
+      for (const end = Date.now() + 180000; Date.now() < end;) {
+        if (await page.evaluate(() => !window.__EPIPHANY__.isGarageReady || window.__EPIPHANY__.isGarageReady())) break;
+        await page.screenshot({ clip: { x: 0, y: 0, width: 8, height: 8 } }).catch(() => {});
+      }
       for (const [sname, fn] of Object.entries(STATES)) {
         if (opts.stateFilter && !opts.stateFilter.test(sname)) continue;
         const key = sname + "@" + vp.name;

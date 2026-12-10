@@ -58,6 +58,7 @@ LIGHTMAPPED = [
 # Hidden during the bake so light passes through, as transmission does in the path tracer
 SEE_THROUGH = ("glass", "lens", "coolant")
 
+STAIN_DECAL = "garage_floor_stains"
 GLTF_TO_BLENDER = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 
 
@@ -96,6 +97,9 @@ def build_scene(layout):
     for o in bpy.data.objects:
         if o.type == "MESH" and any(k in " ".join(s.material.name.lower() for s in o.material_slots if s.material) for k in SEE_THROUGH):
             o.hide_render = True
+    for o in shell:
+        if o.name.split(".")[0] == STAIN_DECAL:
+            o.hide_render = True  # a decal 1 mm over the floor would shade the floor texels it shares
     targets = [o for o in shell if o.type == "MESH" and o.name.split(".")[0] in LIGHTMAPPED]
     return targets
 
@@ -386,7 +390,8 @@ def main():
     sc.cycles.caustics_reflective = False
     sc.cycles.caustics_refractive = False
     sc.cycles.sample_clamp_indirect = 1.0
-    manifest = {"uvSet": 1, "encoding": "sRGB of irradiance / intensity", "meshes": names, "states": {}}
+    # The stain decal reads the floor's texels through its own copy of the floor's second UV set
+    manifest = {"uvSet": 1, "encoding": "sRGB of irradiance / intensity", "meshes": names + [STAIN_DECAL], "states": {}}
     for st in STATES:
         state = lights[st]
         set_world(state["environmentIntensity"])

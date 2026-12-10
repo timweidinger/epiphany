@@ -37,7 +37,6 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "bench_vise",
     "bench_calipers",
     "pegboard_tools",
-    "prop_car",
     "metal_shelving",
     "metal_shelving_bay",
     "red_tool_chest",
@@ -46,9 +45,11 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
   for (const nm of requiredNodes) {
     assert.ok(nodeNames.has(nm), `garage.glb must contain hero prop node ${nm}`);
   }
-  const shell = JSON.parse(fs.readFileSync(path.join(ROOT, "assets", "garage_shell.json"), "utf8"));
-  for (const nm of shell.supersedesInGarageGlb) {
-    assert.ok(!nodeNames.has(nm), `garage.glb must not export ${nm}; garage_shell.glb builds it`);
+  for (const world of ["garage_shell", "garage_car"]) {
+    const spec = JSON.parse(fs.readFileSync(path.join(ROOT, "assets", `${world}.json`), "utf8"));
+    for (const nm of spec.supersedesInGarageGlb) {
+      assert.ok(!nodeNames.has(nm), `garage.glb must not export ${nm}; ${world}.glb builds it`);
+    }
   }
 
   // Verify Cycles vertex-color crevice AO (COLOR_0) exported on hero meshes
@@ -70,13 +71,8 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "Mat_Dyno_Fluid",
     "Mat_Thermocouple_Braid",
     "Mat_Caliper_LCD",
-    "Mat_Cast_Alum_Engine",
-    "Mat_Radiator_Alum_Fins",
-    "Mat_Overflow_Tank",
     "Mat_TIG_Weld_Steel",
     "Mat_ToolChest_Red",
-    "Mat_Car_Charcoal_Paint",
-    "Mat_Headlight_Multi",
     "Mat_PH_bench_vice_01",
     "Mat_PH_metal_tool_chest",
     "Mat_PH_desk_lamp_arm_01",
@@ -101,7 +97,6 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "Mat_Braided_Steel_Hose",
     "Mat_Brushed_Stainless_316",
     "Mat_Aged_Brass",
-    "Mat_Radiator_Alum_Fins",
     "Mat_PH_bench_vice_01",
     "Mat_PH_metal_tool_chest",
     "Mat_PH_desk_lamp_arm_01",

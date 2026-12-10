@@ -31,6 +31,8 @@ INTERIOR_NODES = [
     "car_steering_column", "steering_wheel", "car_ignition", "car_key", "car_pedals", "car_console", "car_shifter",
     "car_parking_brake", "car_seat_driver", "car_seat_passenger", "car_seat_rear", "car_seat_belts", "car_carpet",
     "car_floor_mats", "car_headliner", "car_sun_visors", "car_rearview_mirror", "car_pillar_trims", "car_parcel_shelf",
+    "car_gauge_tach_needle", "car_gauge_speed_needle", "car_gauge_fuel_needle", "car_gauge_temp_needle",
+    "car_door_handle_inner_fl", "car_door_handle_inner_fr", "car_door_handle_inner_rl", "car_door_handle_inner_rr",
 ]
 
 # The steering column rises toward the driver; the wheel's top leans toward the windshield (column at this angle
@@ -376,6 +378,8 @@ def materials():
     m["print"] = gw.pbr_material("gw_int_gauge_print", base=(0.82, 0.82, 0.80), roughness=0.5)
     m["print_red"] = gw.pbr_material("gw_int_gauge_print_red", base=(0.62, 0.05, 0.03), roughness=0.5)
     m["needle"] = gw.pbr_material("gw_int_gauge_needle", base=(0.80, 0.18, 0.04), roughness=0.4)
+    for key, col in (("green", (0.012, 0.035, 0.016)), ("red", (0.05, 0.010, 0.008)), ("amber", (0.05, 0.028, 0.006))):
+        m["telltale_" + key] = gw.pbr_material("gw_int_telltale_" + key, base=col, roughness=0.3)  # unlit, behind smoked film
     m["lens"] = gw.pbr_material("gw_int_cluster_lens", base=(1.0, 1.0, 1.0), roughness=0.03, transmission=1.0, ior=1.49)
     m["lcd"] = gw.pbr_material("gw_int_radio_display", base=(0.02, 0.025, 0.02), roughness=0.08)
     m["red"] = gw.pbr_material("gw_int_button_red", base=(0.55, 0.04, 0.03), roughness=0.4)
@@ -496,8 +500,32 @@ def _cluster_axes():
     return u, v, n
 
 
+INNER_HANDLES = {}  # door tag: inside release lever node, its axis and how far it pulls
+GAUGES = {}  # gauge key: needle node, sweep and resting reading, written to garage_car.json
+
+
+def _needle_node(key, c, radius, start_deg, sweep_deg, rest_t, mat, parent):
+    """A gauge's needle as its own node. Its parent empty car_gauge_<key> sits at the dial center with local +z out of
+    the dial face, so a reading t (0 to 1 across the scale) is needle.rotation.z = -radians(sweep) * t."""
+    u, v, n = _cluster_axes()
+    off = _local_offset(parent)
+    frame = gw.empty(f"car_gauge_{key}", tuple(c[k] - off[k] for k in range(3)), parent)
+    cols = [Vector(gw.g2b(*u)), -Vector(gw.g2b(*n)), Vector(gw.g2b(*v))]
+    frame.rotation_euler = Matrix([[cols[j][i] for j in range(3)] for i in range(3)]).to_euler()
+    a = math.radians(start_deg)
+    d, sd = Vector((math.cos(a), math.sin(a), 0.0)), Vector((-math.sin(a), math.cos(a), 0.0))
+    lift = Vector((0.0, 0.0, 0.004))
+    tip, tail = d * radius * 0.92 + lift, -d * radius * 0.16 + lift
+    bm = gw.new_bm()
+    flat_poly(bm, [tuple(tail - sd * radius * 0.02), tuple(sd * radius * 0.03 + lift), tuple(tip), tuple(-sd * radius * 0.03 + lift)],
+              0, toward=(0.0, 0.0, 1.0))
+    needle = gw.obj_from_bm(f"car_gauge_{key}_needle", bm, [mat], parent=frame)
+    needle.rotation_euler.y = math.radians(sweep_deg) * rest_t  # glTF local +z is Blender local -y
+    GAUGES[key] = {"needle": needle.name, "sweepDeg": sweep_deg, "restT": rest_t}
+
+
 def _gauge(bm, center, radius, labels, ticks_major, ticks_minor, start_deg, sweep_deg, needle_t, red_from=None,
-           mats=None, label_size=None, title=None, title_dy=-0.4):
+           mats=None, label_size=None, title=None, title_dy=-0.4, needle=None):
     u, v, n = _cluster_axes()
     c = Vector(center)
     face_mat, print_mat, red_mat, needle_mat, chrome_mat = mats
@@ -541,20 +569,15 @@ def _gauge(bm, center, radius, labels, ticks_major, ticks_minor, start_deg, swee
         text_mesh(bm, lab, ls, tuple(p), tuple(u), tuple(v), print_mat)
     if title:
         text_mesh(bm, title, ls * 0.62, tuple(c + v * (radius * title_dy)), tuple(u), tuple(v), print_mat)
-    # Needle (resting) and its hub
-    ang = start_deg - sweep_deg * needle_t
-    d = (at(radius, ang) - c).normalized()
-    s = n.cross(d)
-    lift = n * 0.004
-    tip = c + d * radius * 0.92 + lift
-    tail = c - d * radius * 0.16 + lift
-    flat_poly(bm, [tuple(tail - s * radius * 0.02), tuple(c + s * radius * 0.03 + lift), tuple(tip),
-                   tuple(c - s * radius * 0.03 + lift)], needle_mat, toward=tuple(c + n * 2))
+    # Needle (its own node, at its resting reading) and the hub cap over it
+    key, parent, mat = needle
+    _needle_node(key, tuple(c), radius, start_deg, sweep_deg, needle_t, mat, parent)
     gw.bm_cyl(bm, tuple(c), tuple(c + n * 0.007), radius * 0.075, mat=face_mat, segs=16)
 
 
 def build_cluster(parent):
     ms = materials()
+    nd = lambda key: (key, parent, ms["needle"])  # noqa: E731
     mats = [ms["gauge_face"], ms["print"], ms["print_red"], ms["needle"], ms["chrome"], ms["plastic_black"]]
     bm = gw.new_bm()
     u, v, n = _cluster_axes()
@@ -580,18 +603,35 @@ def build_cluster(parent):
     gm = [0, 1, 2, 3, 4]
     # Tachometer (left), speedometer (center right), fuel and temperature (far right)
     _gauge(bm, tuple(c - u * 0.105), 0.050, ["0", "1", "2", "3", "4", "5", "6", "7", "8"], 9, 2, 225, 270, 0.0,
-           red_from=6.5 / 8, mats=gm, title="x1000 r/min")
+           red_from=6.5 / 8, mats=gm, title="x1000 r/min", needle=nd("tach"))
     _gauge(bm, tuple(c + u * 0.018), 0.060, ["0", "", "20", "", "40", "", "60", "", "80", "", "100", "", "120"], 13, 2, 225, 270, 0.0,
-           mats=gm, title="MPH", label_size=0.0085)
-    _gauge(bm, tuple(c + u * 0.138 + v * 0.028), 0.026, ["E", "", "F"], 3, 2, 150, 120, 0.22, mats=gm, label_size=0.0062)
-    _gauge(bm, tuple(c + u * 0.138 - v * 0.034), 0.026, ["C", "", "H"], 3, 2, 150, 120, 0.0, mats=gm, label_size=0.0062)
+           mats=gm, title="MPH", label_size=0.0085, needle=nd("speed"))
+    _gauge(bm, tuple(c + u * 0.138 + v * 0.028), 0.026, ["E", "", "F"], 3, 2, 150, 120, 0.22, mats=gm, label_size=0.0062, needle=nd("fuel"))
+    _gauge(bm, tuple(c + u * 0.138 - v * 0.034), 0.026, ["C", "", "H"], 3, 2, 150, 120, 0.0, mats=gm, label_size=0.0062, needle=nd("temp"))
     # Odometer window under the speedometer: 168204 miles
     oc = c + u * 0.018 - v * 0.040 + n * 0.0005
     flat_poly(bm, [tuple(oc - u * 0.024 - v * 0.0055), tuple(oc + u * 0.024 - v * 0.0055), tuple(oc + u * 0.024 + v * 0.0055),
                    tuple(oc - u * 0.024 + v * 0.0055)], 5, toward=tuple(oc + n))
     text_mesh(bm, "168204", 0.0075, tuple(oc + n * 0.0003), tuple(u), tuple(v), 1)
+    # Unlit telltales: turn arrows between the dials, and a column of smoked windows (oil, charge, check engine,
+    # brake) right of the small gauges, each showing a dim tint of its color
+    lift = n * 0.0004
+    for k, (du, dv) in enumerate(((-0.043, 0.046), (0.085, 0.052))):
+        sgn = -1 if k == 0 else 1
+        a = c + u * du + v * dv + lift
+        flat_poly(bm, [tuple(a + u * sgn * 0.007), tuple(a - u * sgn * 0.003 + v * 0.0055), tuple(a - u * sgn * 0.003 - v * 0.0055)],
+                  6, toward=tuple(a + n))
+        flat_poly(bm, [tuple(a - u * sgn * 0.003 + v * 0.002), tuple(a - u * sgn * 0.009 + v * 0.002), tuple(a - u * sgn * 0.009 - v * 0.002),
+                       tuple(a - u * sgn * 0.003 - v * 0.002)], 6, toward=tuple(a + n))
+    for k, mat in enumerate((7, 7, 8, 7)):
+        a = c + u * 0.183 + v * (0.045 - 0.030 * k) + lift
+        flat_poly(bm, [tuple(a - u * 0.0085 - v * 0.0075), tuple(a + u * 0.0085 - v * 0.0075), tuple(a + u * 0.0085 + v * 0.0075),
+                       tuple(a - u * 0.0085 + v * 0.0075)], 5, toward=tuple(a + n))
+        flat_poly(bm, [tuple(a - u * 0.0045 - v * 0.0035 + lift), tuple(a + u * 0.0045 - v * 0.0035 + lift), tuple(a + u * 0.0045 + v * 0.0035 + lift),
+                       tuple(a - u * 0.0045 + v * 0.0035 + lift)], mat, toward=tuple(a + n))
     finish("car_instrument_cluster", bm, [ms["gauge_face"], ms["print"], ms["print_red"], ms["needle"], ms["chrome"],
-                                          ms["plastic_black"]], parent, smooth_angle=30.0)
+                                          ms["plastic_black"], ms["telltale_green"], ms["telltale_red"], ms["telltale_amber"]],
+           parent, smooth_angle=30.0)
     # Clear lens: a shallow cylinder over the gauges, 2 mm thick
     bm = gw.new_bm()
     secs = []
@@ -732,10 +772,10 @@ def build_steering(parent):
         p0 = (0.052 * math.cos(a), 0.052 * math.sin(a), -0.03)
         p1 = ((R - 0.01) * math.cos(a), (R - 0.01) * math.sin(a), dz)
         beam(bm, p0, p1, 0.018, 0.007, 0.006, mat=0, up_hint=(0, 0, 1))
-    rbox(bm, (0, 0.006, -0.028), (0.072, 0.058, 0.026), 0.022, mat=0, flat=(2, 2, 1),
+    rbox(bm, (0, -0.004, -0.028), (0.072, 0.058, 0.026), 0.022, mat=0, flat=(2, 2, 1),
          disp=lambda p, n: 0.006 * max(0.0, n[2]) * (1 - (p[0] / 0.072) ** 2) * (1 - (p[1] / 0.07) ** 2))
-    gw.bm_cyl(bm, (0, 0.010, 0.0), (0, 0.010, 0.002), 0.011, mat=1, segs=24)
-    text_mesh(bm, "M", 0.012, (0, 0.010, 0.0024), (1, 0, 0), (0, 1, 0), 2)
+    gw.bm_cyl(bm, (0, 0.000, 0.0), (0, 0.000, 0.002), 0.011, mat=1, segs=24)
+    text_mesh(bm, "M", 0.012, (0, 0.000, 0.0024), (1, 0, 0), (0, 1, 0), 2)
     gw.bm_cyl(bm, (0, 0, -0.07), (0, 0, -0.04), 0.03, mat=0, segs=20)
     xform(bm, frame_from(COLUMN_DIR, (0.0, 1.0, 0.0)), cf.STEERING_CENTER)
     finish("steering_wheel", bm, [ms["plastic_black"], ms["chrome"], ms["plastic"]], parent, origin=cf.STEERING_CENTER,
@@ -1103,8 +1143,8 @@ def build_trims(parent):
         xc, yc = rail_inner(0.80, 0.030)
         beam(bm, (sx * xc0, yc0 - 0.02, 1.24), (sx * xc, yc - 0.04, 0.80), 0.060, 0.016, 0.012, mat=0,
              up_hint=(-sx, 0, 0), flat=(2, 1, 5))
-        # Grab handle on the roof side rail above each door
-        for z in (-0.35, 0.65):
+        # Grab handle on the roof side rail above each door but the driver's
+        for z in ((0.65,) if sx < 0 else (-0.35, 0.65)):
             x, y = rail_inner(z, 0.045)
             y -= 0.02
             gw.bm_tube(bm, [(sx * x, y + 0.02, z - 0.09), (sx * (x - 0.02), y - 0.005, z - 0.07), (sx * (x - 0.025), y - 0.012, z),
@@ -1205,7 +1245,7 @@ def build_door_trim(parent, side, door):
     # Inside handle in a recessed chrome bezel near the front, the lock knob at the rear of the sill
     hz = z0 + 0.13
     rbox(bm, (sx * 0.737, 0.865, hz), (0.006, 0.022, 0.055), 0.005, mat=2)
-    rbox(bm, (sx * 0.731, 0.865, hz - 0.01), (0.004, 0.009, 0.040), 0.003, mat=3)
+    rbox(bm, (sx * 0.7415, 0.865, hz + 0.004), (0.003, 0.015, 0.038), 0.003, mat=2)  # finger pocket behind the lever
     gw.bm_cyl(bm, (sx * 0.745, y1 - 0.01, z1 - 0.08), (sx * 0.745, y1 + 0.022, z1 - 0.08), 0.0045, mat=2, segs=10)
     # Speaker grille (front doors) or ashtray (rear), and the carpeted lower kick strip with a map pocket
     if door == "front":
@@ -1218,7 +1258,15 @@ def build_door_trim(parent, side, door):
         rbox(bm, (sx * 0.738, 0.80, z0 + zl * 0.75), (0.008, 0.02, 0.045), 0.006, mat=2)
     beam(bm, (sx * 0.746, 0.31, z0 + 0.03), (sx * 0.746, 0.31, rear_edge(0.31) - 0.03), 0.06, 0.008, 0.006, mat=4, up_hint=(sx, 0, 0), flat=(1, 1, 4))
 
-    name = f"car_door_trim_{'fl' if (side, door) == ('left', 'front') else 'fr' if door == 'front' else 'rl' if side == 'left' else 'rr'}"
+    tag = 'fl' if (side, door) == ('left', 'front') else 'fr' if door == 'front' else 'rl' if side == 'left' else 'rr'
+    # Inside release lever, its own node pivoting about local y at its front end; it pulls toward the cabin
+    pivot = (sx * 0.731, 0.865, hz - 0.048)
+    lb = gw.new_bm()
+    rbox(lb, (sx * 0.731, 0.865, hz - 0.008), (0.0045, 0.0095, 0.040), 0.003, mat=0)
+    rbox(lb, (sx * 0.7265, 0.865, hz + 0.028), (0.0035, 0.0085, 0.006), 0.0025, mat=0)  # the lip the fingers hook
+    finish(f"car_door_handle_inner_{tag}", lb, [ms["chrome"]], parent, origin=pivot, smooth_angle=40.0)
+    INNER_HANDLES[tag] = {"node": f"car_door_handle_inner_{tag}", "axis": "y", "pullDeg": round(-sx * 28.0, 1)}
+    name = f"car_door_trim_{tag}"
     return finish(name, bm, mats, parent, smooth_angle=40.0,
                   colors=lambda g: np.clip(np.ones((len(g), 3)) * (0.97 + 0.06 * _hash_noise(g, 11.0, 2.0)[:, None]), 0, 1))
 

@@ -43,8 +43,17 @@
   // Close looks at the car for story beats, in the car node's own frame (nose toward -z), so they follow the car.
   // eye and look are local meters; lookAround is how far the player may look away from look, in radians.
   const CAR_SPOTS = {
-    under_car: { eye: [1.2, 0.12, -0.2], look: [0, 0.1, -0.2], lookAround: 0.7 },   // lying beside the right sill
-    engine_bay: { eye: [0.75, 1.30, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 } // leaning over the right fender
+    under_car: { eye: [1.2, 0.12, -0.2], look: [0, 0.1, -0.2], lookAround: 0.7 },          // lying beside the right sill
+    engine_bay: { eye: [0.75, 1.30, -1.35], look: [-0.43, 0.75, -1.58], lookAround: 0.6 }, // over the right fender, at the valve
+    reservoir: { eye: [0.98, 1.1, -1.75], look: [0.53, 0.71, -1.78], lookAround: 0.5 },    // stooped at the right fender
+    under_car_front: { eye: [-0.55, 0.3, -2.7], look: [-0.5, 0.1, -1.66], lookAround: 0.6 } // kneeling at the nose, at the leak
+  };
+
+  // Close looks at the rest of the garage in garage.glb's authored world meters; moveWith names the node whose
+  // layout move (garage_world.js) carries the spot along.
+  const GARAGE_SPOTS = {
+    vise: { moveWith: "bench_vise", eye: [-0.62, 1.42, -1.74], look: [-1.0, 1.02, -2.16], lookAround: 0.5 },
+    garage_door: { eye: [0.5, 1.5, 1.75], look: [0.5, 1.0, 3.08], lookAround: 0.6 }
   };
 
   // Turns angle a by d toward or past a soft limit: moving outward slows smoothly as a nears lim and never reaches
@@ -981,6 +990,7 @@
   return {
     TUNING: TUNING,
     CAR_SPOTS: CAR_SPOTS,
+    GARAGE_SPOTS: GARAGE_SPOTS,
     spotIsClear: spotIsClear,
     doorBlocker: doorBlocker,
     roomCollision: roomCollision,
