@@ -4704,6 +4704,10 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
             setState: function (next) { state = next; saveState(); }
           });
           window.EPIPHANY_ACT1.rt = act1rt;
+          // While the discovery plays, the later acts' stations offer nothing.
+          interactables.forEach(function (t) {
+            if (["workbench", "dyno", "ship", "phone", "house_door"].indexOf(t.id) !== -1) t.enabled = function () { return !act1rt.isActive(); };
+          });
           if (act1WantsBegin) act1rt.begin();
         }
       });
