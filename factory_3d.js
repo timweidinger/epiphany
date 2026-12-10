@@ -6576,7 +6576,7 @@
         ".fHmBarFill.ok { background: #24e08a; }",
         ".fHmBarFill.warn { background: #f5a623; }",
         ".fHmBarFill.crit { background: #ff3d36; }",
-        ".fBpStampsBar { position: fixed; left: 50%; bottom: 68px; transform: translateX(-50%); max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 11px; background: rgba(10, 15, 22, 0.94); border: 1px solid rgba(87, 188, 232, 0.34); backdrop-filter: blur(10px); overflow-x: auto; pointer-events: auto; box-shadow: 0 10px 28px rgba(0,0,0,0.48); scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
+        ".fBpStampsBar { position: fixed; left: 50%; bottom: 82px; transform: translateX(-50%); max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 11px; background: rgba(10, 15, 22, 0.94); border: 1px solid rgba(87, 188, 232, 0.34); backdrop-filter: blur(10px); overflow-x: auto; pointer-events: auto; box-shadow: 0 10px 28px rgba(0,0,0,0.48); scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
         ".fBpStampsBar::-webkit-scrollbar { width: 7px; height: 7px; }",
         ".fBpStampsBar::-webkit-scrollbar-track { background: rgba(11, 16, 23, 0.92); border-radius: 99px; }",
         ".fBpStampsBar::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(230, 162, 60, 0.70), rgba(168, 112, 34, 0.70)); border-radius: 99px; }",
@@ -6643,9 +6643,20 @@
         ".fTierRow .tm { font: 500 10px/1.2 var(--font-mono); color: var(--ink-soft); margin-top: 2px; }",
         ".fTierRow .tr { font: 700 10px/1 var(--font-mono); color: var(--amber-hi); white-space: nowrap; }",
         ".fInspActions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }",
-        ".fHint { position: fixed; left: 12px; bottom: 72px; padding: 5px 10px; border-radius: 8px; background: rgba(11, 16, 23, 0.80); border: 1px solid rgba(186, 204, 224, 0.14); font: 500 11px/1.2 var(--font-mono); color: var(--ink-soft); }",
-        ".fHint.bpMode { bottom: 112px; }",
+        ".fHint { position: fixed; left: 12px; bottom: 80px; padding: 5px 10px; border-radius: 8px; background: rgba(11, 16, 23, 0.80); border: 1px solid rgba(186, 204, 224, 0.14); font: 500 11px/1.2 var(--font-mono); color: var(--ink-soft); }",
+        ".fHint.bpMode { bottom: 132px; }",
         ".fCross { position: fixed; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 1.5px solid rgba(247, 199, 116, 0.85); box-shadow: 0 0 8px rgba(0,0,0,0.7); pointer-events: none; }",
+        "@media (max-width: 1380px) {",
+        "  #fTopHudStack { top: 8px; left: 8px; right: 8px; gap: 5px; }",
+        "  .fTopBar { gap: 4px; }",
+        "  .fSubBar { gap: 4px; }",
+        "  .fCluster { gap: 3px; }",
+        "  .fSwitch button { padding: 4px 6px; font-size: 10px; }",
+        "  .fKpi { padding: 4px 5.5px; gap: 3px; } .fKpi .l { font-size: 8px; } .fKpi .v { font-size: 10.5px; }",
+        "  .fBtn { padding: 4px 6px; font-size: 10px; }",
+        "  .fGenBar { padding: 2px 5px; gap: 3px; } .fGenBtn { padding: 3px 6px; font-size: 9.5px; } .fGenTag { font-size: 9.5px; }",
+        "  .fOrgBadge { padding: 4px 6px; font-size: 9.5px; }",
+        "}",
         "@media (max-width: 1120px), (max-height: 460px) {",
         "  #fTopHudStack { top: 6px; left: 6px; right: 6px; gap: 4px; }",
         "  .fTopBar { gap: 4px; flex-wrap: wrap; }",
@@ -6655,7 +6666,7 @@
         "  .fBtn { padding: 5px 7px; font-size: 11px; }",
         "  .fGenBar { padding: 2px 5px; gap: 4px; } .fGenBtn { padding: 3px 6px; font-size: 10px; } .fGenTag { font-size: 10px; }",
         "  .fPaletteWrap { bottom: 6px; padding: 4px 6px; } .fTileBtn { min-width: 68px; padding: 4px 6px; }",
-        "  .fBpStampsBar { bottom: 56px; padding: 4px 6px; gap: 4px; } .fStampBtn { padding: 4px 7px; font-size: 10px; }",
+        "  .fBpStampsBar { bottom: 68px; padding: 4px 6px; gap: 4px; } .fStampBtn { padding: 4px 7px; font-size: 10px; }",
         "  #fBottleneckBanner { padding: 4px 7px; } .fHmDiag { font-size: 10px; padding: 3px 6px; }",
         "  .fHint { display: none; }",
         "  #fInspector { top: 82px; right: 6px; width: min(300px, calc(100vw - 12px)); max-height: calc(100vh - 140px); padding: 10px; }",
@@ -6681,8 +6692,6 @@
         '      <div class="fKpi emerald"><span class="l">Units/Hr</span><span class="v" id="fKpiUph">0</span></div>',
         '      <div class="fKpi"><span class="l">OEE</span><span class="v" id="fKpiOee">0%</span></div>',
         '      <div class="fKpi cyan"><span class="l">Live Parts</span><span class="v" id="fKpiParts">0</span></div>',
-        '      <div class="fKpi amber"><span class="l">Mkt Share</span><span class="v" id="fKpiMktShare">2.0%</span></div>',
-        '      <div class="fKpi"><span class="l">FPS</span><span class="v" id="fKpiFps">60</span></div>',
         '    </div>',
         '    <div class="fCluster">',
         '      <button type="button" class="fBtn oem" id="fBtnOemPnl">OEM &amp; P&amp;L [O]</button>',
@@ -6706,6 +6715,8 @@
         '      <button type="button" class="fOrgBadge fInteractive" id="fBtnOrgHud"><span class="fOrgDot"></span>Team 0/6 | 6 Open | 1-SHIFT</button>',
         '    </div>',
         '    <div class="fCluster">',
+        '      <div class="fKpi amber"><span class="l">Mkt Share</span><span class="v" id="fKpiMktShare">2.0%</span></div>',
+        '      <div class="fKpi"><span class="l">FPS</span><span class="v" id="fKpiFps">60</span></div>',
         '      <button type="button" class="fBtn pmsweep hidden" id="fBtnPmSweep">Plant PM Sweep</button>',
         '      <button type="button" class="fBtn surge" id="fPresetMega">Mega-Line</button>',
         '      <button type="button" class="fBtn" id="fPresetStarter">Starter</button>',
@@ -7988,7 +7999,10 @@
             updateAndonBoard(telNow);
             updateHudTelemetry(telNow);
           },
-          onOpenChange: function () {
+          onOpenChange: function (isOpen) {
+            if (isOpen && root.__EPIPHANY__ && root.__EPIPHANY__.save && root.__EPIPHANY__.save.closeDrawer) {
+              root.__EPIPHANY__.save.closeDrawer();
+            }
             syncOemHudButton();
           }
         });
