@@ -8350,6 +8350,38 @@ window.EPI_BOOT = (function () {
     setTimeout(function () { document.body.classList.add("garageReady"); }, 400);
   }, 250);
 
+  // With the prologue on, the Act 1 title shows its opening shot instead: the player's car in the plant's employee
+  // lot at night under the sodium lights. plant_3d.js's mount() leaves the session, first-person controls and the
+  // camera alone; dispose() puts the scene's sky, fog and far plane back. Begin (beginSession) takes it down.
+  let titleLot = null, titleLotWanted = false;
+  function startTitleLot() {
+    if (!ACTS_LOCKED || !SIM.isPrologueEnabled() || state.phase !== "title" || titleLotWanted) return;
+    titleLotWanted = true;
+    loadPlantModule().then(function (mod) {
+      if (!titleLotWanted || !mod.SPACES.plant_lot) return null;
+      return mod.mount("plant_lot", {
+        THREE: THREE, scene: scene, renderer: renderer, camera: camera, timeOfDay: "night",
+        loader: { load: function (url, onLoad, onProgress, onError) { loadPrologueShared(getGlbLoader(), url, onLoad, onProgress, onError); } },
+        markShadowsDirty: markGarageShadowsDirty
+      });
+    }).then(function (handle) {
+      if (!handle) return;
+      if (!titleLotWanted) { handle.dispose(); return; }
+      titleLot = handle;
+      // Plant spaces are lit against exposure 1.06 (epi-plant's calibration).
+      if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: 1.06 });
+      setTimeout(function () { if (titleLot) document.body.classList.add("garageReady"); }, 400);
+    }).catch(function (err) { console.warn("Title backdrop: plant lot failed to load", err); });
+  }
+  function stopTitleLot() {
+    titleLotWanted = false;
+    if (!titleLot) return;
+    titleLot.dispose();
+    titleLot = null;
+    if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: state.timeOfDay === "night" ? GARAGE_EXPOSURE.night : GARAGE_EXPOSURE.morning });
+  }
+  setTimeout(startTitleLot, 0); // after the rest of this script has run (loadPlantModule uses later bindings)
+
   // Act 1 task word: the old word fades out, the new one fades in (0.3 s each).
   let taskWordTimer = null;
   function setTaskWord(word) {
@@ -8967,6 +8999,7 @@ window.EPI_BOOT = (function () {
 
   // Start / Resume Buttons (NO narration on menu click; narration begins strictly inside Act 1 garage scene!)
   function beginSession(loadedCampaign) {
+    stopTitleLot();
     AudioMgr.playSfx("sfx_metal_pick");
     if (ACTS_LOCKED || !loadedCampaign || !loadedCampaign.activeScene || loadedCampaign.activeScene === "garage") {
       startGarageSession();
@@ -9277,7 +9310,8 @@ window.EPI_BOOT = (function () {
     // Before its models start loading (the prologue switch starts the player in the plant) the garage is not drawn.
     // The prologue's own stand-in spaces and its drive draw without either gate.
     const prologueView = !plantActive && prologueRt && prologueRt.ownsView();
-    if (!prologueView && (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs)))) return;
+    const titleLotView = !!titleLot && state.phase === "title";
+    if (!prologueView && !titleLotView && (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs)))) return;
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
@@ -9549,7 +9583,12 @@ window.EPI_BOOT = (function () {
         lookdevPipeline.setFocusImmediate(focusD, focusD < 1.35 ? 1.12 : 1.24);
       }
     } else if (state.phase === "title") {
-      if (ACTS_LOCKED) {
+      if (titleLotView) {
+        // Prologue title: the player's dark green sedan in its stall, the lit facade and its sign behind (epi-plant's pose).
+        camera.position.set(974.5 + Math.sin(elapsed * 0.1) * 0.12, 1.9 + Math.sin(elapsed * 0.08) * 0.03, 31.0);
+        camera.lookAt(979.05, 0.8, 23.2);
+        if (lookdevPipeline) lookdevPipeline.setFocus(8.6, 1.28);
+      } else if (ACTS_LOCKED) {
         // Act 1 title: the open engine bay of the leaking car, the bench lamp behind it; nothing of the invention in frame
         camera.position.set(-0.42 + Math.sin(elapsed * 0.12) * 0.03, 1.48 + Math.sin(elapsed * 0.09) * 0.012, -0.18);
         camera.lookAt(-1.80, 0.86, -1.48);  // the sedan's bay (garage_world.js layout)
