@@ -33,6 +33,7 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "prop_dyno_rig",
     "dyno_fluid",
     "dyno_gauge_needle",
+    "prop_lamp",
     "bench_vise",
     "bench_calipers",
     "pegboard_tools",
@@ -40,6 +41,7 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "metal_shelving",
     "metal_shelving_bay",
     "red_tool_chest",
+    "garage_conduit",
     "floor_oil_stains",
     "garage_contact_ao",
   ];
@@ -55,7 +57,6 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
 
   const matByName = new Map((gltf.materials || []).map((m) => [m.name, m]));
   const requiredPbrMats = [
-    "Mat_Cast_Iron_Vise",
     "Mat_Brushed_Stainless_316",
     "Mat_Braided_Steel_Hose",
     "Mat_Aged_Brass",
@@ -72,19 +73,42 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
     "Mat_Overflow_Tank",
     "Mat_Oil_Stain_Decal",
     "Mat_TIG_Weld_Steel",
-    "Mat_Slotted_Steel",
     "Mat_ToolChest_Red",
     "Mat_Car_Charcoal_Paint",
     "Mat_Headlight_Multi",
-    "Mat_Label_ShopSpray_White",
-    "Mat_Label_OilJug_Gray",
+    "Mat_PH_bench_vice_01",
+    "Mat_PH_metal_tool_chest",
+    "Mat_PH_desk_lamp_arm_01",
+    "Mat_PH_worn_metal_rack",
+    "Mat_PH_lubricant_spray",
+    "Mat_PH_spray_paint_bottles",
+    "Mat_PH_spray_paint_bottles_dirty",
+    "Mat_PH_oil_tin",
+    "Mat_PH_plastic_bottle_gallon",
+    "Mat_PH_cardboard_box_01",
+    "Mat_PH_combination_wrench",
+    "Mat_PH_ratchet_wrench",
+    "Mat_PH_pliers",
+    "Mat_PH_screwdrivers_02",
+    "Mat_PH_power_box_01",
   ];
   for (const mName of requiredPbrMats) {
     assert.ok(matByName.has(mName), `garage.glb must include PBR material ${mName}`);
   }
 
-  // Braided steel hose, cast-iron vise, radiator fins & stainless must carry Sobel normal maps and packed ORM maps
-  for (const nrmMat of ["Mat_Braided_Steel_Hose", "Mat_Cast_Iron_Vise", "Mat_Brushed_Stainless_316", "Mat_Aged_Brass", "Mat_Slotted_Steel", "Mat_Radiator_Alum_Fins"]) {
+  // Hero procedural & CC0 Poly Haven photogrammetry materials must carry tangent-space normal maps and packed ORM/ARM maps
+  for (const nrmMat of [
+    "Mat_Braided_Steel_Hose",
+    "Mat_Brushed_Stainless_316",
+    "Mat_Aged_Brass",
+    "Mat_Radiator_Alum_Fins",
+    "Mat_PH_bench_vice_01",
+    "Mat_PH_metal_tool_chest",
+    "Mat_PH_desk_lamp_arm_01",
+    "Mat_PH_worn_metal_rack",
+    "Mat_PH_lubricant_spray",
+    "Mat_PH_power_box_01",
+  ]) {
     const m = matByName.get(nrmMat);
     assert.ok(m.normalTexture, `${nrmMat} must carry a tangent-space normalTexture`);
     assert.ok(m.pbrMetallicRoughness && m.pbrMetallicRoughness.metallicRoughnessTexture, `${nrmMat} must carry packed metallicRoughnessTexture`);
@@ -115,6 +139,11 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
   assert.ok(manifest.pbrPhotographic.cyclesGiLightmap === true, "Manifest must record Cycles 6-bounce GI lightmap baking");
   assert.ok(manifest.pbrPhotographic.cyclesGiBounces >= 6, "Cycles GI lightmap must use >= 6 bounces");
   assert.ok(manifest.pbrPhotographic.cyclesGiSamples >= 64, "Cycles GI lightmap must use >= 64 samples");
+  assert.ok(manifest.pbrPhotographic.polyhavenPhotogrammetry === true, "Manifest must record CC0 Poly Haven photogrammetry integration");
+  assert.ok(
+    Array.isArray(manifest.pbrPhotographic.polyhavenAssets) && manifest.pbrPhotographic.polyhavenAssets.length >= 13,
+    "Manifest must list all >= 13 integrated CC0 Poly Haven photogrammetry assets"
+  );
   assert.ok(manifest.interactiveProps.dyno_gauge_needle, "Manifest must export dyno_gauge_needle coordinates");
   assert.ok(manifest.interactiveProps.dyno_fluid, "Manifest must export dyno_fluid coordinates");
 });
