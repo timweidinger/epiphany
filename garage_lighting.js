@@ -13,8 +13,12 @@
   // The camera is white-balanced to the shop tubes, so they render neutral and other sources are tinted against them.
   const WHITE_BALANCE_K = 4000;
 
-  // A 4-foot two-tube T8 shop light: 2 x 2,600 lm, 4000 K, emitting area 1.17 x 0.13 m along x, facing down.
-  const SHOP_LIGHT = { kind: "tube", lumens: 5200, kelvin: 4000, size: [1.17, 0.13], axis: [1, 0, 0], aim: [0, -1, 0], states: ["night", "dawn"], baked: true };
+  // A 4-foot two-tube T8 shop light: 2 x 2,600 lm, 4000 K, emitting area 1.17 x 0.13 m along x, facing down. The
+  // tubes hang bare under a flat strip with no reflector hood, so light leaving them sideways and a little above
+  // horizontal gets past the strip's edges: about 15% of the output goes up, which lights the ceiling directly.
+  // The path tracer and the bake model that share as an upward area light above the strip; raster has no upward
+  // light, so the bake carries its direct term too.
+  const SHOP_LIGHT = { kind: "tube", lumens: 5200, kelvin: 4000, size: [1.17, 0.13], axis: [1, 0, 0], aim: [0, -1, 0], upFraction: 0.15, states: ["night", "dawn"], baked: true };
   // The west window (x -3.49, y 1.18 to 2.11, z -0.46 to 1.36). The low morning sun comes through it.
   const WINDOW_CENTER = [-3.49, 1.65, 0.45];
   const DAWN_BACKPLATE = "assets/backplates/garage_window_dawn.jpg";
@@ -23,10 +27,11 @@
   // or lux (sun), kelvin, position (world meters), size [length, width] and axis (tubes), aim (facing direction),
   // baked }. Positions are world space for the current room layout (the bench group moved +1.0 m in x).
   const FIXTURE_LIST = [
-    // Two shop fixtures, both on at night and at 8:10 AM. The shell's own, between the bench and the car, and a
-    // second over the car, cloned from it at runtime until the shell carries it.
+    // Three shop fixtures, as in a typical two-car garage, all on at night and at 8:10 AM: the shell's own, between
+    // the bench and the car, and one over each bay, cloned from it at runtime until the shell carries them.
     Object.assign({ id: "shop_bench", position: [0.0, 2.535, -1.35], shellNode: "garage_shop_light" }, SHOP_LIGHT),
     Object.assign({ id: "shop_car", position: [-1.65, 2.535, -0.6], cloneOf: "garage_shop_light" }, SHOP_LIGHT),
+    Object.assign({ id: "shop_right_bay", position: [1.75, 2.535, 0.5], cloneOf: "garage_shop_light" }, SHOP_LIGHT),
     // The desk lamp: a 1,100 lm 2700 K bulb in a shade that passes about 75% of it through its 7 cm mouth. Position
     // and aim are the mouth's center and normal, measured from prop_lamp. A live light only, not baked.
     { id: "bench_lamp", kind: "bulb", lumens: 1100, kelvin: 2700, shadeEfficiency: 0.75, halfAngleDeg: 55, radius: 0.035,
@@ -70,12 +75,14 @@
   // Scene-unit strengths per fixture: candela-like intensity for raster spots, luminance for path-traced area
   // lights, illuminance for the sun.
   function rasterIntensity(f) {
-    if (f.kind === "tube") return f.lumens * LUMEN_SCALE / Math.PI;
+    if (f.kind === "tube") return (1 - (f.upFraction || 0)) * f.lumens * LUMEN_SCALE / Math.PI;
     if (f.kind === "bulb") return f.shadeEfficiency * f.lumens * LUMEN_SCALE / (2 * Math.PI * (1 - Math.cos(f.halfAngleDeg * Math.PI / 180)));
     return f.lux * LUMEN_SCALE;
   }
-  function areaLuminance(f) {
-    if (f.kind === "tube") return f.lumens * LUMEN_SCALE / (Math.PI * f.size[0] * f.size[1]);
+  // upward selects a tube's upward share instead of its downward one.
+  function areaLuminance(f, upward) {
+    const up = f.upFraction || 0;
+    if (f.kind === "tube") return (upward ? up : 1 - up) * f.lumens * LUMEN_SCALE / (Math.PI * f.size[0] * f.size[1]);
     return f.shadeEfficiency * f.lumens * LUMEN_SCALE / (Math.PI * Math.PI * f.radius * f.radius);
   }
 
@@ -206,6 +213,14 @@
           light = new TPT.ShapedAreaLight(0xffffff, areaLuminance(f), f.size[0], f.size[1]);
           light.position.set(f.position[0], f.position[1] - 0.012, f.position[2]);
           light.lookAt(f.position[0], 0, f.position[2]);
+          if (f.upFraction) {
+            // Just above the strip's top, facing the ceiling; one-sided, so invisible from below.
+            const upLight = new TPT.ShapedAreaLight(0xffffff, areaLuminance(f, true), f.size[0], f.size[1]);
+            upLight.position.set(f.position[0], f.position[1] + 0.05, f.position[2]);
+            upLight.lookAt(f.position[0], 10, f.position[2]);
+            upLight.color.setRGB(rgb[0], rgb[1], rgb[2]);
+            out.push(upLight);
+          }
         } else {
           light = new TPT.ShapedAreaLight(0xffffff, areaLuminance(f), f.radius * 2, f.radius * 2);
           light.isCircular = true;
