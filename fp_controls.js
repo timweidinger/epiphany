@@ -44,7 +44,7 @@
   // eye and look are local meters; lookAround is how far the player may look away from look, in radians.
   const CAR_SPOTS = {
     under_car: { eye: [1.2, 0.12, -0.2], look: [0, 0.1, -0.2], lookAround: 0.7 },   // lying beside the right sill
-    engine_bay: { eye: [0.75, 1.38, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 } // leaning over the right fender
+    engine_bay: { eye: [0.75, 1.30, -1.35], look: [0, 0.7, -1.5], lookAround: 0.6 } // leaning over the right fender
   };
 
   // Turns angle a by d toward or past a soft limit: moving outward slows smoothly as a nears lim and never reaches
@@ -101,8 +101,25 @@
       const tx = fx - c, tz = fz - r, i = r * cols + c;
       return (field[i] * (1 - tx) + field[i + 1] * tx) * (1 - tz) + (field[i + cols] * (1 - tx) + field[i + cols + 1] * tx) * tz;
     };
-    const distance = function (x, z) { return sample(body, x, z); };
-    const headDistance = function (x, z) { return sample(head, x, z); };
+    // Moving obstacles on top of the baked map (door leaves): oriented boxes { x, z, hx, hz, yaw } at full height.
+    // Their signed distance (negative inside) joins the field, so sliding and push-out work the same way.
+    let blockers = [];
+    const blockerDistance = function (x, z) {
+      let best = Infinity;
+      for (let i = 0; i < blockers.length; i++) {
+        const b = blockers[i], px = x - b.x, pz = z - b.z;
+        const lx = Math.abs(px * b.c + pz * b.s) - b.hx, lz = Math.abs(-px * b.s + pz * b.c) - b.hz;
+        const outside = Math.hypot(Math.max(lx, 0), Math.max(lz, 0)), inside = Math.min(Math.max(lx, lz), 0);
+        best = Math.min(best, outside + inside);
+      }
+      return best;
+    };
+    const distance = function (x, z) { return Math.min(sample(body, x, z), blockerDistance(x, z)); };
+    const headDistance = function (x, z) { return Math.min(sample(head, x, z), blockerDistance(x, z)); };
+    // Replaces the moving obstacles. yaw turns the box's x half-extent from +x toward +z.
+    const setBlockers = function (list) {
+      blockers = (list || []).map(function (b) { return { x: b.x, z: b.z, hx: b.hx, hz: b.hz, c: Math.cos(b.yaw || 0), s: Math.sin(b.yaw || 0) }; });
+    };
 
     const SLOP = 0.005;
     let reachRadius = -1, reach = null;
@@ -139,7 +156,7 @@
       }
     };
 
-    return { data: data, cell: cell, distance: distance, headDistance: headDistance, canStand: canStand, move: move };
+    return { data: data, spawn: spawn, cell: cell, distance: distance, headDistance: headDistance, canStand: canStand, move: move, setBlockers: setBlockers };
   }
 
   // A plain rectangle of open floor, for when no collision data was built.
@@ -158,7 +175,17 @@
     return !!(own && x >= own[0] && x <= own[2] && z >= own[1] && z <= own[3]) || nav.distance(x, z) >= m;
   }
 
-  function createBoxNav(minX, minZ, maxX, maxZ) {
+  // The blocker for a swinging door leaf. door: { hinge: [x, z], width, thickness, closedYaw, openYaw, open (0 to 1) };
+  // the leaf runs from the hinge along (cos yaw, sin yaw), with yaw blended from closedYaw to openYaw by open.
+  function doorBlocker(door) {
+    const yaw = door.closedYaw + (door.openYaw - door.closedYaw) * clamp(door.open || 0, 0, 1);
+    const half = door.width / 2;
+    return { x: door.hinge[0] + Math.cos(yaw) * half, z: door.hinge[1] + Math.sin(yaw) * half, hx: half, hz: (door.thickness || 0.045) / 2, yaw: yaw };
+  }
+
+  // Collision data for an empty rectangular room with walls at its edges, in the baked map's shape, for stand-in
+  // spaces built in code. Door leaves come from setDoor.
+  function roomCollision(minX, minZ, maxX, maxZ) {
     const cell = 0.1, step = 0.01, pad = 2;
     const cols = Math.ceil((maxX - minX) / cell) + pad * 2, rows = Math.ceil((maxZ - minZ) / cell) + pad * 2;
     const x0 = minX - pad * cell, z0 = minZ - pad * cell;
@@ -168,17 +195,20 @@
       bin += String.fromCharCode(clamp(Math.round(Math.min(x - minX, maxX - x, z - minZ, maxZ - z) / step), 0, 255));
     }
     const field = btoa(bin);
-    return createNav({ cols: cols, rows: rows, cell: cell, x0: x0, z0: z0, fieldStep: step, bodyField: field, headField: field, footprints: {} },
-      { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 });
+    return { cols: cols, rows: rows, cell: cell, x0: x0, z0: z0, fieldStep: step, bodyField: field, headField: field, footprints: {} };
+  }
+
+  function createBoxNav(minX, minZ, maxX, maxZ) {
+    return createNav(roomCollision(minX, minZ, maxX, maxZ), { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 });
   }
 
   // ===================== Controller =====================
 
   // opts: { tuning, onFootstep(speed, crouched, leftFoot) }
-  function createController(nav, opts) {
+  function createController(navIn, opts) {
     const o = opts || {};
     const T = Object.assign({}, TUNING, o.tuning);
-    const bench = nav.data.footprints && nav.data.footprints.workbench;
+    let nav = navIn, bench = nav.data.footprints && nav.data.footprints.workbench;
     const settings = { sensitivity: 1, invertY: false, headBob: true, lookLean: true };
     const s = { x: T.spawn.x, z: T.spawn.z, vx: 0, vz: 0, yaw: T.spawn.yaw, pitch: T.spawn.pitch, crouching: false, crouch: 0, lean: 0, stride: 0.5, bobGain: 0 };
     const input = { f: 0, r: 0 };
@@ -268,7 +298,7 @@
     // Accepts a saved pose. A position that is missing, inside an obstacle or cut off from the floor falls back to spawn.
     function setPose(p) {
       const ok = p && Number.isFinite(p.x) && Number.isFinite(p.z) && nav.canStand(p.x, p.z, T.bodyRadius);
-      const src = ok ? p : T.spawn;
+      const src = ok ? p : nav.spawn || T.spawn;
       s.x = src.x; s.z = src.z; s.vx = 0; s.vz = 0;
       s.yaw = Number.isFinite(src.yaw) ? src.yaw : T.spawn.yaw;
       s.pitch = clamp(Number.isFinite(src.pitch) ? src.pitch : T.spawn.pitch, -T.pitchLimit, T.pitchLimit);
@@ -294,6 +324,8 @@
         s.yaw = yaw + clamp(dy, -ry, ry);
         s.pitch = clamp(clamp(s.pitch, pitch - rp, pitch + rp), -T.pitchLimit, T.pitchLimit);
       },
+      // Moves the player into another space's map (the garage, the plant lot); place them with setPose next.
+      setNav: function (next) { nav = next; bench = nav.data.footprints && nav.data.footprints.workbench; },
       setCrouching: function (flag) { s.crouching = !!flag; },
       isCrouching: function () { return s.crouching; },
       stop: function () { input.f = 0; input.r = 0; }
@@ -493,7 +525,7 @@
     const focusPos = new THREE.Vector3(), focusQuat = new THREE.Quaternion(), focusMatrix = new THREE.Matrix4();
     const BLEND_SEC = 0.4;
     let blend = 1, blendSec = BLEND_SEC, focused = false, focusKeepsLook = false;
-    let focusKeepE = false, focusLookAround = 0, focusRangeYaw = 0, focusRangePitch = 0, focusYaw = 0, focusPitch = 0;
+    let focusKeepE = false, focusExitKeys = true, focusStandAt = null, focusLookAround = 0, focusRangeYaw = 0, focusRangePitch = 0, focusYaw = 0, focusPitch = 0;
     // Phones and tablets have no pointer to lock: they drag to look from the start.
     let touchMode = doc.defaultView.matchMedia("(hover: none) and (pointer: coarse)").matches;
     let active = false, locked = false, lockPending = false, rawLook = true, skipMove = false;
@@ -551,8 +583,14 @@
       }
     }
 
+    // Whether the game wants the pointer locked right now. A lock that the browser grants after the game stopped
+    // wanting it (a station view that needs the cursor took over while the request was in flight) is released.
+    let lockWanted = false;
+
     function requestLook() {
-      if (locked || lockPending || touchMode || !canvas.requestPointerLock) return;
+      if (touchMode || !canvas.requestPointerLock) return;
+      lockWanted = true;
+      if (locked || lockPending) return;
       lockPending = true;
       let p = null;
       // Raw input skips the operating system's pointer acceleration, so the same hand motion always turns the same angle.
@@ -560,7 +598,7 @@
       if (p && p.catch) {
         p.catch(function (err) {
           lockPending = false;
-          if (!rawLook || !err || err.name !== "NotSupportedError") return;
+          if (!rawLook || !err || err.name !== "NotSupportedError" || !lockWanted) return;
           rawLook = false;
           requestLook();
         });
@@ -568,6 +606,7 @@
     }
 
     function releaseLook() {
+      lockWanted = false;
       if (doc.pointerLockElement === canvas) doc.exitPointerLock();
     }
 
@@ -584,12 +623,18 @@
     }
 
     doc.addEventListener("pointerlockchange", function () {
-      locked = doc.pointerLockElement === canvas;
       lockPending = false;
+      if (doc.pointerLockElement === canvas && !lockWanted) {
+        // A late lock: the cursor belongs to whatever view took over, so give it straight back.
+        doc.exitPointerLock();
+        return;
+      }
+      locked = doc.pointerLockElement === canvas;
+      if (!locked) lockWanted = false;
       // The first motion event after a lock can carry the distance the cursor traveled while it was free.
       skipMove = locked;
       if (!locked) { clearHeld(); lockReleasedMs = performance.now(); }
-      if (!locked && focused && focusLookAround > 0) { focused = false; focusLookAround = 0; startBlend(); }
+      if (!locked && focused && focusLookAround > 0 && focusExitKeys) leaveFocus(false);
       refreshHint();
     });
     doc.addEventListener("pointerlockerror", function () { lockPending = false; refreshHint(); });
@@ -643,7 +688,7 @@
 
     const KEY_MOVES = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r" };
     doc.defaultView.addEventListener("keydown", function (e) {
-      if (focused && focusLookAround > 0 && active && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyC" || (e.code === "KeyE" && !focusKeepE))) {
+      if (focused && focusLookAround > 0 && focusExitKeys && active && !e.repeat && (KEY_MOVES[e.code] || e.code === "KeyC" || (e.code === "KeyE" && !focusKeepE))) {
         e.preventDefault();
         exitFocus();
         return;
@@ -684,6 +729,9 @@
     // look; a movement key, C, E or Esc then stands the player back up (kneeling under the car, leaning over the
     // engine bay). opts.blendSec sets how long the camera takes to ease in, and back out on exit (default 0.4 s).
     // opts.keepE leaves E to the caller (hold E to turn a screw) instead of standing the player up.
+    // opts.standAt { x, z, yaw } puts the body there when the player leaves (stepping out of a car seat), and
+    // opts.exitKeys false keeps the player in the pose until the caller calls exitFocus (driving off at the end).
+    // opts.instant starts at the pose with no ease (a scene that opens seated).
     function enterFocus(pos, look, opts) {
       focusPos.copy(pos);
       focusQuat.setFromRotationMatrix(focusMatrix.lookAt(pos, look, camera.up));
@@ -694,6 +742,8 @@
       focusLookAround = Math.max(focusRangeYaw, focusRangePitch);
       blendSec = opts && opts.blendSec > 0 ? opts.blendSec : BLEND_SEC;
       focusKeepE = !!(opts && opts.keepE);
+      focusExitKeys = !(opts && opts.exitKeys === false);
+      focusStandAt = (opts && opts.standAt) || null;
       focusKeepsLook = !!(opts && opts.keepLook) || focusLookAround > 0;
       if (focusLookAround > 0) {
         const dx = look.x - pos.x, dy = look.y - pos.y, dz = look.z - pos.z;
@@ -704,16 +754,90 @@
       clearHeld();
       if (!focusKeepsLook) releaseLook();
       startBlend();
+      if (opts && opts.instant) blend = 1;
+      refreshHint();
+    }
+
+    function leaveFocus(relock) {
+      focused = false;
+      focusLookAround = 0;
+      if (focusStandAt) {
+        const yaw = Number.isFinite(focusStandAt.yaw) ? focusStandAt.yaw : ctl.getPose().yaw;
+        ctl.setPose({ x: focusStandAt.x, z: focusStandAt.z, yaw: yaw, pitch: ctl.getPose().pitch });
+        focusStandAt = null;
+      }
+      startBlend();
+      if (relock) requestLook();
       refreshHint();
     }
 
     function exitFocus() {
       if (!focused) return;
-      focused = false;
-      focusLookAround = 0;
-      startBlend();
-      requestLook();
-      refreshHint();
+      leaveFocus(true);
+    }
+
+    // Swaps in another space's collision map (the plant lot, its interior) and places the player at pose, or at
+    // the space's spawn. space: { collision, spawn: { x, z, yaw, pitch }, pose? }. Doors from the old space go.
+    // setSpace(null) goes back to the garage map and spawn this controller started with.
+    function setSpace(space) {
+      const next = space ? createNav(space.collision, space.spawn) : nav;
+      if (!space) space = {};
+      doors.clear();
+      next.setBlockers([]);
+      ctl.setNav(next);
+      api.nav = next;
+      blend = 1;
+      return ctl.setPose(space.pose || null);
+    }
+
+    // Car seat, from two named nodes: the seated eye (looking down its -z) and the standing spot beside the open
+    // door (facing down its -z). sitIn eases into the seat with a seated look-around (about 80 degrees each way,
+    // 35 up and down); a movement key, C, E or Esc steps out to the standing spot. opts: instant (open seated),
+    // exitKeys false (stay seated until exitFocus, for driving off), blendSec. Returns false if the standing spot
+    // and everything within 0.6 m of it is blocked.
+    const seatEye = new THREE.Vector3(), seatLook = new THREE.Vector3(), seatQuat = new THREE.Quaternion(), seatFwd = new THREE.Vector3();
+    function standingNear(x, z) {
+      const r = ctl.tuning.bodyRadius;
+      if (api.nav.canStand(x, z, r)) return { x: x, z: z };
+      for (let ring = 0.05; ring <= 0.6; ring += 0.05) {
+        for (let k = 0; k < 16; k++) {
+          const a = k * Math.PI / 8, px = x + Math.cos(a) * ring, pz = z + Math.sin(a) * ring;
+          if (api.nav.canStand(px, pz, r)) return { x: px, z: pz };
+        }
+      }
+      return null;
+    }
+    function sitIn(seatNode, standNode, opts) {
+      seatNode.updateWorldMatrix(true, false);
+      standNode.updateWorldMatrix(true, false);
+      seatNode.getWorldPosition(seatEye);
+      seatLook.copy(seatEye).add(seatFwd.set(0, 0, -1).applyQuaternion(seatNode.getWorldQuaternion(seatQuat)));
+      const standPos = standNode.getWorldPosition(new THREE.Vector3());
+      standNode.getWorldQuaternion(seatQuat);
+      seatFwd.set(0, 0, -1).applyQuaternion(seatQuat);
+      const spot = standingNear(standPos.x, standPos.z);
+      if (!spot) return false;
+      const o = opts || {};
+      enterFocus(seatEye, seatLook, {
+        lookAround: { yaw: 1.4, pitch: 0.6 }, blendSec: o.blendSec || 0.9, instant: !!o.instant, exitKeys: o.exitKeys,
+        standAt: { x: spot.x, z: spot.z, yaw: Math.atan2(-seatFwd.x, -seatFwd.z) }
+      });
+      return true;
+    }
+
+    // Swinging doors as moving obstacles: setDoor(id, { hinge, width, thickness, closedYaw, openYaw, open }) adds or
+    // updates one (see doorBlocker), setDoor(id, null) removes it, and setDoorOpen(id, 0 to 1) swings it.
+    const doors = new Map();
+    function syncDoors() { api.nav.setBlockers(Array.from(doors.values()).map(doorBlocker)); }
+    function setDoor(id, door) {
+      if (door) doors.set(id, Object.assign({ open: 0 }, door)); else doors.delete(id);
+      syncDoors();
+    }
+    function setDoorOpen(id, open) {
+      const d = doors.get(id);
+      if (!d) return;
+      d.open = clamp(open, 0, 1);
+      syncDoors();
     }
 
     // Runs one frame. isActive is false while a modal covers the garage. Returns the aim result
@@ -769,8 +893,12 @@
       return targeting.result;
     }
 
-    return {
+    const api = {
       nav: nav,
+      setSpace: setSpace,
+      sitIn: sitIn,
+      setDoor: setDoor,
+      setDoorOpen: setDoorOpen,
       update: update,
       setMode: setMode,
       requestLook: requestLook,
@@ -799,7 +927,7 @@
       },
       setPose: function (pose) { blend = 1; return ctl.setPose(pose); },
       setMoveKey: function (dir, down) {
-        if (down && focused && focusLookAround > 0) { exitFocus(); return; }
+        if (down && focused && focusLookAround > 0 && focusExitKeys) { exitFocus(); return; }
         held[dir] = down && live() ? 1 : 0;
         syncMove();
       },
@@ -846,12 +974,15 @@
       prepareOccluders: function (rootObj, opts) { return targeting.prepare(rootObj, cfg.MeshBVH, opts); },
       aimStats: targeting.stats
     };
+    return api;
   }
 
   return {
     TUNING: TUNING,
     CAR_SPOTS: CAR_SPOTS,
     spotIsClear: spotIsClear,
+    doorBlocker: doorBlocker,
+    roomCollision: roomCollision,
     softTurn: softTurn,
     createNav: createNav,
     createBoxNav: createBoxNav,

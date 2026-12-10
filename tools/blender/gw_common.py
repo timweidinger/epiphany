@@ -403,10 +403,12 @@ def keep_winding(bm, faces):
         f[layer] = 1
 
 
-def obj_from_bm(name, bm, mats, parent=None, loc_gltf=(0, 0, 0), smooth_angle=40.0):
-    """Finish a bmesh built in Blender coords relative to loc_gltf. Faces marked by keep_winding stay as built."""
+def obj_from_bm(name, bm, mats, parent=None, loc_gltf=(0, 0, 0), smooth_angle=40.0, recalc=True):
+    """Finish a bmesh built in Blender coords relative to loc_gltf. Faces marked by keep_winding stay as built,
+    and so does every face when recalc is False."""
     keep = bm.faces.layers.int.get("keep_winding")
-    bmesh.ops.recalc_face_normals(bm, faces=[f for f in bm.faces if keep is None or not f[keep]])
+    if recalc:
+        bmesh.ops.recalc_face_normals(bm, faces=[f for f in bm.faces if keep is None or not f[keep]])
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()

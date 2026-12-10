@@ -431,7 +431,7 @@
   }
 
   // Snake-case-safe material classification patterns (American English)
-  const RE_OPTICAL_EXEMPT = /cornea|eye_cornea|glasses_lens|borosilicate|acrylic_tube|dyno_fluid|dyno_meniscus|gauge_glass|moonlight_glass|glass_cnc_window|pvc_curtain|eyelash|hair_card|(?:^|[^a-z])(mirror|coffee)(?:[^a-z]|$)/i;
+  const RE_OPTICAL_EXEMPT = /cornea|eye_cornea|glasses_lens|borosilicate|acrylic_tube|dyno_fluid|dyno_meniscus|gauge_glass|car_glass|moonlight_glass|glass_cnc_window|pvc_curtain|eyelash|hair_card|windshield|windscreen|(?:^|[^a-z])(glass|mirror|coffee)(?:[^a-z]|$)/i;
   const RE_EMISSIVE_DIFFUSER = /led_|_led(?:[^a-z]|$)|bulb|shop_tube|headlight|troffer|monitor_screen|(?:^|[^a-z])display(?:[^a-z]|$)|fixture|neon|beacon/i;
   // Printed, drawn or lens surfaces: the procedural breakup shaders would only add noise over text and
   // graphics, or streaks over glass, so these keep their own textures and get no class shader.
@@ -818,8 +818,10 @@
         changed = true;
       }
 
-      // Human skin gets its micro-relief from the human skin shader, not from a tiled class map.
-      const classDetail = humanKind !== "skin";
+      // Human skin gets its micro-relief from the human skin shader, not from a tiled class map. Plain surfaces
+      // (print, lenses, car glass) and near-mirror surfaces get no class relief either: on a near-mirror the
+      // tiled normal map glints as white speckle.
+      const classDetail = humanKind !== "skin" && !info.plain && origRoughness > 0.08;
 
       if (classDetail && !mat.normalMap && !mat.bumpMap) {
         mat.normalMap = pack.normalMap;
