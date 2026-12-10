@@ -2045,6 +2045,7 @@ window.EPI_BOOT = (function () {
     let activeVoiceToken = 0;
     // A "line" is the narrator or a phone voice; a "thought" is the player's inner voice (p_*).
     let voiceKind = null;
+    let thoughtKey = null;
     let lineBusyUntil = 0;
     let pendingThought = null;
     const THOUGHT_WAIT_IDS = new Set(["p_six_weeks", "p_wait_a_second", "p_still_works", "p_eureka_82", "p_it_works"]);
@@ -2277,13 +2278,25 @@ window.EPI_BOOT = (function () {
       voiceSource = null;
       voiceKind = null;
       if (wasLine && kind === "line") window.dispatchEvent(new CustomEvent("epiphany:voice-ended"));
+      if (kind === "thought" && thoughtKey) {
+        const key = thoughtKey;
+        thoughtKey = null;
+        window.dispatchEvent(new CustomEvent("epiphany:thought-ended", { detail: { key: key } }));
+      }
+    }
+
+    // A thought cut off by the next clip still reports its end, so nothing waiting on it stalls.
+    function endThoughtIfPlaying() {
+      if (voiceKind === "thought") endVoice("thought");
     }
 
     function startVoiceClip(key, kind, onMissing) {
       const p = audioPath(key);
+      endThoughtIfPlaying();
       stopNode(voiceSource);
       voiceSource = null;
       voiceKind = kind;
+      if (kind === "thought") thoughtKey = key;
       const token = ++activeVoiceToken;
       if (!p) { onMissing(); return; }
       loadBuffer(p).then(function (buf) {
@@ -2313,22 +2326,25 @@ window.EPI_BOOT = (function () {
       showSubtitle(speaker, text);
       cancelPendingThought();
       lineBusyUntil = GameTime.now() + Math.max(4, String(text || "").length * 0.065);
-      if (muted) { startMutedLine(key, text); return; }
+      if (muted) { startMutedClip(key, text, "line"); return; }
       startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); });
     }
 
-    // While muted a line still takes its recorded length: the subtitle stays that long and
-    // epiphany:voice-ended fires at the end, so scenes chained on it keep going.
-    function startMutedLine(key, text) {
-      const seconds = clipSeconds[key] || Math.max(4, String(text || "").length * 0.065);
+    // While muted a line or thought still takes its recorded length: the subtitle stays that
+    // long and epiphany:voice-ended (or epiphany:thought-ended) fires at the end, so scenes
+    // chained on it keep going.
+    function startMutedClip(key, text, kind) {
+      const seconds = clipSeconds[key] || Math.max(kind === "line" ? 4 : 1.5, String(text || "").length * 0.065);
+      endThoughtIfPlaying();
       stopNode(voiceSource);
       voiceSource = null;
-      voiceKind = "line";
+      voiceKind = kind;
+      if (kind === "thought") thoughtKey = key;
       const token = ++activeVoiceToken;
-      lineBusyUntil = GameTime.now() + seconds;
+      if (kind === "line") lineBusyUntil = GameTime.now() + seconds;
       holdSubtitle(seconds * 1000 + 600);
       GameTime.after(seconds, function () {
-        if (token === activeVoiceToken && voiceKind === "line") endVoice("line");
+        if (token === activeVoiceToken && voiceKind === kind) endVoice(kind);
       });
     }
 
@@ -2473,7 +2489,7 @@ window.EPI_BOOT = (function () {
         voiceLog.push(key);
         if (voiceLog.length > 40) voiceLog.shift();
         if (text) showSubtitle("", text);
-        if (muted) return;
+        if (muted) { startMutedClip(key, text, "thought"); return; }
         startVoiceClip(key, "thought", function () { if (voiceKind === "thought") endVoice("thought"); });
       }
       cancelPendingThought();
