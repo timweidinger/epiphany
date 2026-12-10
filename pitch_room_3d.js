@@ -29,11 +29,11 @@
     },
     {
       role: "Financial Associate",
-      node: "investor_exec_m",
+      node: "investor_exec_m2",
       x: 0.54,
       z: -1.02,
       rotY: -0.18,
-      scale: 0.96,
+      scale: 0.99,
       phase: 3.3
     }
   ];
@@ -96,12 +96,17 @@
     let styleEl = null;
 
     // Saved host renderer state so Garage EffectComposer + CinematicGradePass return verbatim
+    let prevPixelRatio = null;
     let prevToneMapping = null;
     let prevToneMappingExposure = null;
     let prevOutputEncoding = null;
     let prevShadowAutoUpdate = null;
     let prevShadowType = null;
     let maxAniso = 8;
+    let pitchComposer = null;
+    let pitchBloomPass = null;
+    let pitchAcesPass = null;
+    let msaaSamplesActive = 0;
 
     // Owned WebGL resources for guaranteed exact +0/+0 leak disposal
     const ownedGeos = [];
@@ -345,7 +350,7 @@
           normalMap.needsUpdate = true;
           roughnessMap.needsUpdate = true;
         };
-        plateImg.src = "assets/pbr_plates/walnut_boardroom_table.jpg";
+        plateImg.src = "assets/act2_plates/walnut_boardroom_table.jpg";
       }
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
@@ -383,6 +388,19 @@
       map.minFilter = THREE.LinearMipmapLinearFilter;
       const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.0, 2, 6);
       const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, 2, 6);
+
+      // Upgrade curtain-wall mullions & architectural steel in-place from real brushed steel photographic plate!
+      if (typeof Image !== "undefined") {
+        const sImg = new Image();
+        sImg.onload = function () {
+          if (!mounted) return;
+          ctx.drawImage(sImg, 0, 0, sz, sz);
+          ctx.fillStyle = "rgba(18, 22, 30, 0.62)";
+          ctx.fillRect(0, 0, sz, sz);
+          map.needsUpdate = true;
+        };
+        sImg.src = "assets/act2_plates/cnc_brushed_steel.jpg";
+      }
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
 
@@ -1226,8 +1244,13 @@
         envMapIntensity: 1.2
       }));
 
+      const mugCeramicMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb9aa96, roughness: 0.42, metalness: 0.04 }));
+      const coffeeDarkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1a0e08, roughness: 0.14, metalness: 0.05 }));
+      const tabletGlassMat = trackMat(new THREE.MeshPhysicalMaterial({ color: 0x101620, roughness: 0.10, metalness: 0.25, clearcoat: 0.9, envMapIntensity: 1.1 }));
+
       for (let i = 0; i < INVESTOR_SEATS.length; i++) {
         const st = INVESTOR_SEATS[i];
+        addContactAo(st.x, 0.751, -0.58, 0.42, 0.34);
         const fGrp = new THREE.Group();
         fGrp.position.set(st.x, 0.752, -0.58);
         fGrp.rotation.y = st.rotY * 0.6;
@@ -1243,10 +1266,35 @@
         pen.rotation.y = 0.25;
         pen.position.set(0.02, 0.014, 0.075);
         fGrp.add(pen);
+        // Stoneware ceramic coffee mug beside each investor's portfolio with grounded contact AO
+        const mx = (i === 0 ? -0.22 : 0.21);
+        const mz = -0.04;
+        addContactAo(st.x + mx, 0.751, -0.58 + mz, 0.13, 0.13);
+        const mug = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.033, 0.088, 16)), mugCeramicMat);
+        mug.position.set(mx, 0.044, mz);
+        mug.castShadow = true;
+        fGrp.add(mug);
+        const coffee = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.031, 14)), coffeeDarkMat);
+        coffee.rotation.x = -Math.PI * 0.5;
+        coffee.position.set(mx, 0.082, mz);
+        fGrp.add(coffee);
         scene.add(fGrp);
       }
 
+      // Executive tablet resting near center-left of walnut table with Contact-AO
+      addContactAo(-0.92, 0.751, -0.10, 0.34, 0.24);
+      const tabBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.008, 0.17)), darkSteelMat);
+      tabBody.position.set(-0.92, 0.756, -0.10);
+      tabBody.rotation.y = 0.16;
+      tabBody.castShadow = true;
+      scene.add(tabBody);
+      const tabScreen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.224, 0.002, 0.154)), tabletGlassMat);
+      tabScreen.position.set(-0.92, 0.761, -0.10);
+      tabScreen.rotation.y = 0.16;
+      scene.add(tabScreen);
+
       // Silver Water Carafe + 3 Crystal Glasses on dark brushed slate tray
+      addContactAo(0.56, 0.751, 0.04, 0.54, 0.36);
       const trayGrp = new THREE.Group();
       trayGrp.position.set(0.56, 0.752, 0.04);
       scene.add(trayGrp);
@@ -1815,7 +1863,127 @@
         if (!mounted || !camera) return;
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();
+        if (pitchComposer) pitchComposer.setSize(window.innerWidth, window.innerHeight);
       });
+    }
+
+    // ===================== Zero-Leak 4x MSAA HDR ACES Filmic + Selective Boardroom Bloom =====================
+    const BoardroomAcesShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        uExposure: { value: 0.94 }
+      },
+      vertexShader: [
+        "varying vec2 vUv;",
+        "void main() {",
+        "  vUv = uv;",
+        "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
+        "}"
+      ].join("\n"),
+      fragmentShader: [
+        "uniform sampler2D tDiffuse;",
+        "uniform float uExposure;",
+        "varying vec2 vUv;",
+        "vec3 acesFilm(vec3 x) {",
+        "  const float a = 2.51;",
+        "  const float b = 0.03;",
+        "  const float c = 2.43;",
+        "  const float d = 0.59;",
+        "  const float e = 0.14;",
+        "  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);",
+        "}",
+        "void main() {",
+        "  vec3 col = texture2D(tDiffuse, vUv).rgb * uExposure;",
+        "  col = acesFilm(col);",
+        "  col = clamp(mix(col, col * col * (3.0 - 2.0 * col), 0.18), 0.0, 1.0);",
+        "  vec2 vc = (vUv - 0.5) * vec2(1.16, 1.0);",
+        "  float vig = 1.0 - smoothstep(0.44, 1.14, dot(vc, vc) * 1.42) * 0.20;",
+        "  col *= vig;",
+        "  col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));",
+        "  gl_FragColor = vec4(col, 1.0);",
+        "}"
+      ].join("\n")
+    };
+
+    function disposePitchPostProcessing() {
+      if (pitchBloomPass) {
+        if (pitchBloomPass.dispose) pitchBloomPass.dispose();
+        if (pitchBloomPass.basic && pitchBloomPass.basic.dispose) pitchBloomPass.basic.dispose();
+        if (pitchBloomPass.compositeMaterial && pitchBloomPass.compositeMaterial.dispose) pitchBloomPass.compositeMaterial.dispose();
+        if (pitchBloomPass.materialHighPassFilter && pitchBloomPass.materialHighPassFilter.dispose) pitchBloomPass.materialHighPassFilter.dispose();
+        if (pitchBloomPass.separableBlurMaterials) {
+          for (let i = 0; i < pitchBloomPass.separableBlurMaterials.length; i++) {
+            if (pitchBloomPass.separableBlurMaterials[i] && pitchBloomPass.separableBlurMaterials[i].dispose) {
+              pitchBloomPass.separableBlurMaterials[i].dispose();
+            }
+          }
+        }
+        pitchBloomPass = null;
+      }
+      if (pitchAcesPass) {
+        if (pitchAcesPass.material && pitchAcesPass.material.dispose) pitchAcesPass.material.dispose();
+        pitchAcesPass = null;
+      }
+      if (pitchComposer) {
+        if (pitchComposer.copyPass && pitchComposer.copyPass.material && pitchComposer.copyPass.material.dispose) {
+          pitchComposer.copyPass.material.dispose();
+        }
+        if (pitchComposer.renderTarget1) pitchComposer.renderTarget1.dispose();
+        if (pitchComposer.renderTarget2) pitchComposer.renderTarget2.dispose();
+        pitchComposer = null;
+      }
+      msaaSamplesActive = 0;
+    }
+
+    function initPitchPostProcessing() {
+      disposePitchPostProcessing();
+      if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.UnrealBloomPass || !THREE.ShaderPass) return;
+      const isWebGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
+      const hasFloatRt = isWebGL2 && !!(renderer.extensions && (
+        renderer.extensions.get("EXT_color_buffer_float") ||
+        renderer.extensions.get("EXT_color_buffer_half_float")
+      ));
+      const rtType = hasFloatRt ? THREE.HalfFloatType : THREE.UnsignedByteType;
+      const pr = Math.min(window.devicePixelRatio || 1, 2);
+      renderer.setPixelRatio(pr);
+      const rtW = Math.max(1, Math.floor(window.innerWidth * pr));
+      const rtH = Math.max(1, Math.floor(window.innerHeight * pr));
+      const rtParams = {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat,
+        type: rtType,
+        encoding: THREE.LinearEncoding,
+        samples: 4
+      };
+      let target;
+      if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
+        target = new THREE.WebGLMultisampleRenderTarget(rtW, rtH, rtParams);
+        target.samples = 4;
+        msaaSamplesActive = 4;
+      } else {
+        target = new THREE.WebGLRenderTarget(rtW, rtH, rtParams);
+        msaaSamplesActive = 0;
+      }
+      pitchComposer = new THREE.EffectComposer(renderer, target);
+      pitchComposer.setPixelRatio(pr);
+      pitchComposer.setSize(window.innerWidth, window.innerHeight);
+
+      pitchComposer.addPass(new THREE.RenderPass(scene, camera));
+      pitchBloomPass = new THREE.UnrealBloomPass(
+        new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
+        0.15,
+        0.36,
+        1.30
+      );
+      pitchComposer.addPass(pitchBloomPass);
+
+      pitchAcesPass = new THREE.ShaderPass(BoardroomAcesShader);
+      pitchAcesPass.renderToScreen = true;
+      pitchComposer.addPass(pitchAcesPass);
+
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.outputEncoding = THREE.LinearEncoding;
     }
 
     // ===================== Mount & Guaranteed +0/+0 Leak Unmount =====================
@@ -1824,6 +1992,7 @@
       mounted = true;
 
       // Save host renderer settings verbatim
+      prevPixelRatio = renderer.getPixelRatio ? renderer.getPixelRatio() : 1;
       prevToneMapping = renderer.toneMapping;
       prevToneMappingExposure = renderer.toneMappingExposure;
       prevOutputEncoding = renderer.outputEncoding;
@@ -1914,6 +2083,7 @@
       buildInvestors();
       injectHud();
       bindInputEvents();
+      initPitchPostProcessing();
 
       camera.position.copy(camCurrentPos);
       camera.lookAt(camCurrentLook);
@@ -1923,6 +2093,7 @@
       if (!mounted) return;
       mounted = false;
       clearEvents();
+      disposePitchPostProcessing();
       dragging = false;
 
       clearInvestors();
@@ -1963,6 +2134,7 @@
 
       // Restore host renderer verbatim so Garage EffectComposer & encoding stay untouched
       renderer.setRenderTarget(null);
+      if (prevPixelRatio !== null && renderer.setPixelRatio) renderer.setPixelRatio(prevPixelRatio);
       if (prevToneMapping !== null) renderer.toneMapping = prevToneMapping;
       if (prevToneMappingExposure !== null) renderer.toneMappingExposure = prevToneMappingExposure;
       if (prevOutputEncoding !== null) renderer.outputEncoding = prevOutputEncoding;
@@ -2100,7 +2272,8 @@
         if (a.forearmR) a.forearmR.rotation.x = (eager ? 0.04 : 0.14) + g2 * 0.05;
       }
 
-      renderer.render(scene, camera);
+      if (pitchComposer) pitchComposer.render();
+      else renderer.render(scene, camera);
     }
 
     function onCrewGlbReady() {
@@ -2124,6 +2297,7 @@
         return {
           mounted: mounted,
           fps: Math.round(fpsAvg),
+          msaaSamples: msaaSamplesActive,
           investorsSeated: investorActors.length,
           hasPrototype: !!prototypeObj,
           reactionKind: reactionKind

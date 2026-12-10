@@ -9,14 +9,14 @@
   "use strict";
 
   const ARCHETYPE_BY_ID = {
-    carlos_m: { node: "worker_machinist", scale: 1.00 },
-    marek_p:  { node: "worker_machinist", scale: 1.02 },
-    devon_r:  { node: "worker_mechanic",  scale: 1.00 },
-    jules_d:  { node: "worker_mechanic",  scale: 0.98 },
-    hector_v: { node: "worker_carpenter", scale: 1.00 },
-    elena_s:  { node: "worker_carpenter", scale: 0.95 },
-    big_ray:  { node: "worker_packer",    scale: 1.04 },
-    toby_k:   { node: "worker_packer",    scale: 0.94 }
+    carlos_m: { node: "worker_machinist",       scale: 1.00 },
+    marek_p:  { node: "worker_machinist_young", scale: 1.01 },
+    devon_r:  { node: "worker_mechanic",        scale: 1.01 },
+    jules_d:  { node: "worker_carpenter",       scale: 0.99 },
+    hector_v: { node: "worker_packer",          scale: 1.00 },
+    elena_s:  { node: "worker_carpenter",       scale: 0.95 },
+    big_ray:  { node: "worker_packer",          scale: 1.03 },
+    toby_k:   { node: "worker_machinist_young", scale: 0.96 }
   };
 
   // Curated sidewalk & tailgate hanging spots along the 6:30 AM Contractor Exit curb
@@ -77,12 +77,17 @@
     let styleEl = null;
 
     // Saved host renderer state so Garage EffectComposer + CinematicGradePass return untouched
+    let prevPixelRatio = null;
     let prevToneMapping = null;
     let prevToneMappingExposure = null;
     let prevOutputEncoding = null;
     let prevShadowAutoUpdate = null;
     let prevShadowType = null;
     let maxAniso = 8;
+    let depotComposer = null;
+    let depotBloomPass = null;
+    let depotAcesPass = null;
+    let msaaSamplesActive = 0;
 
     // Owned WebGL resources for guaranteed +0/+0 leak teardown
     const ownedGeos = [];
@@ -350,7 +355,7 @@
           map.needsUpdate = true;
           normalMap.needsUpdate = true;
         };
-        plateImg.src = "assets/pbr_plates/asphalt_wet_parking.jpg";
+        plateImg.src = "assets/act2_plates/asphalt_wet_parking.jpg";
       }
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
@@ -410,6 +415,25 @@
       map.minFilter = THREE.LinearMipmapLinearFilter;
       const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.5, 8, 2);
       const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, 8, 2);
+
+      // Upgrade concrete apron/curb in-place from photographic masonry plate (zero extra textures!)
+      if (typeof Image !== "undefined") {
+        const pImg = new Image();
+        pImg.onload = function () {
+          if (!mounted) return;
+          ctx.globalAlpha = 0.72;
+          ctx.drawImage(pImg, 0, 0, sz, sz);
+          ctx.globalAlpha = 1.0;
+          ctx.strokeStyle = "rgba(24,26,30,0.78)";
+          ctx.lineWidth = 3;
+          for (let gx = 0; gx <= sz; gx += 128) {
+            ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, sz); ctx.stroke();
+          }
+          ctx.beginPath(); ctx.moveTo(0, 256); ctx.lineTo(sz, 256); ctx.stroke();
+          map.needsUpdate = true;
+        };
+        pImg.src = "assets/act2_plates/cinderblock_garage_wall.jpg";
+      }
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
 
@@ -458,6 +482,42 @@
       map.minFilter = THREE.LinearMipmapLinearFilter;
       const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.7, repX, repY);
       const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, repX, repY);
+
+      // Upgrade vertical warehouse corrugated facade in-place from real photographic commercial siding plate!
+      if (!horizontal && typeof Image !== "undefined") {
+        const wImg = new Image();
+        wImg.onload = function () {
+          if (!mounted) return;
+          ctx.drawImage(wImg, 0, 0, sz, sz);
+          const px = ctx.getImageData(0, 0, sz, sz).data;
+          const hP = new Float32Array(sz * sz);
+          for (let i = 0; i < sz * sz; i++) {
+            const p4 = i * 4;
+            hP[i] = (px[p4] * 0.299 + px[p4 + 1] * 0.587 + px[p4 + 2] * 0.114) / 255.0;
+          }
+          const nCtx = normalMap.image.getContext("2d");
+          const nImg = nCtx.createImageData(sz, sz);
+          const nd = nImg.data;
+          for (let y = 0; y < sz; y++) {
+            const ym = (y - 1 + sz) % sz, yp = (y + 1) % sz;
+            for (let x = 0; x < sz; x++) {
+              const xm = (x - 1 + sz) % sz, xp = (x + 1) % sz;
+              const gx = (hP[y * sz + xp] - hP[y * sz + xm]) * 2.4;
+              const gy = (hP[yp * sz + x] - hP[ym * sz + x]) * 2.4;
+              const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
+              const idx = (y * sz + x) * 4;
+              nd[idx] = Math.max(0, Math.min(255, Math.round((-gx * inv * 0.5 + 0.5) * 255)));
+              nd[idx + 1] = Math.max(0, Math.min(255, Math.round((-gy * inv * 0.5 + 0.5) * 255)));
+              nd[idx + 2] = Math.max(0, Math.min(255, Math.round((inv * 0.5 + 0.5) * 255)));
+              nd[idx + 3] = 255;
+            }
+          }
+          nCtx.putImageData(nImg, 0, 0);
+          map.needsUpdate = true;
+          normalMap.needsUpdate = true;
+        };
+        wImg.src = "assets/act2_plates/corrugated_warehouse_wall.jpg";
+      }
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
 
@@ -537,8 +597,48 @@
 
       const map = trackTex(new THREE.CanvasTexture(c));
       map.encoding = THREE.sRGBEncoding;
-      map.anisotropy = 4;
+      map.anisotropy = maxAniso;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
       const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 2.0, 1, 1);
+
+      // Upgrade kiln-dried 2x4 pine lumber bundles in-place from real photographic lumber stack plate!
+      if (typeof Image !== "undefined") {
+        const lImg = new Image();
+        lImg.onload = function () {
+          if (!mounted) return;
+          ctx.drawImage(lImg, 0, 0, sz, sz);
+          ctx.fillStyle = "rgba(22,25,30,0.88)";
+          ctx.fillRect(46, 0, 7, sz);
+          ctx.fillRect(202, 0, 7, sz);
+          const px = ctx.getImageData(0, 0, sz, sz).data;
+          const hP = new Float32Array(sz * sz);
+          for (let i = 0; i < sz * sz; i++) {
+            const p4 = i * 4;
+            hP[i] = (px[p4] * 0.299 + px[p4 + 1] * 0.587 + px[p4 + 2] * 0.114) / 255.0;
+          }
+          const nCtx = normalMap.image.getContext("2d");
+          const nImg = nCtx.createImageData(sz, sz);
+          const nd = nImg.data;
+          for (let y = 0; y < sz; y++) {
+            const ym = (y - 1 + sz) % sz, yp = (y + 1) % sz;
+            for (let x = 0; x < sz; x++) {
+              const xm = (x - 1 + sz) % sz, xp = (x + 1) % sz;
+              const gx = (hP[y * sz + xp] - hP[y * sz + xm]) * 2.2;
+              const gy = (hP[yp * sz + x] - hP[ym * sz + x]) * 2.2;
+              const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
+              const idx = (y * sz + x) * 4;
+              nd[idx] = Math.max(0, Math.min(255, Math.round((-gx * inv * 0.5 + 0.5) * 255)));
+              nd[idx + 1] = Math.max(0, Math.min(255, Math.round((-gy * inv * 0.5 + 0.5) * 255)));
+              nd[idx + 2] = Math.max(0, Math.min(255, Math.round((inv * 0.5 + 0.5) * 255)));
+              nd[idx + 3] = 255;
+            }
+          }
+          nCtx.putImageData(nImg, 0, 0);
+          map.needsUpdate = true;
+          normalMap.needsUpdate = true;
+        };
+        lImg.src = "assets/act2_plates/raw_pine_lumber_stack.jpg";
+      }
       return { map: map, normalMap: normalMap };
     }
 
@@ -1728,12 +1828,133 @@
       });
     }
 
+    // ===================== Zero-Leak 4x MSAA HDR ACES Filmic + Selective Sunrise Bloom =====================
+    const DepotAcesShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        uExposure: { value: 0.96 }
+      },
+      vertexShader: [
+        "varying vec2 vUv;",
+        "void main() {",
+        "  vUv = uv;",
+        "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
+        "}"
+      ].join("\n"),
+      fragmentShader: [
+        "uniform sampler2D tDiffuse;",
+        "uniform float uExposure;",
+        "varying vec2 vUv;",
+        "vec3 acesFilm(vec3 x) {",
+        "  const float a = 2.51;",
+        "  const float b = 0.03;",
+        "  const float c = 2.43;",
+        "  const float d = 0.59;",
+        "  const float e = 0.14;",
+        "  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);",
+        "}",
+        "void main() {",
+        "  vec3 col = texture2D(tDiffuse, vUv).rgb * uExposure;",
+        "  col = acesFilm(col);",
+        "  col = clamp(mix(col, col * col * (3.0 - 2.0 * col), 0.16), 0.0, 1.0);",
+        "  vec2 vc = (vUv - 0.5) * vec2(1.16, 1.0);",
+        "  float vig = 1.0 - smoothstep(0.45, 1.15, dot(vc, vc) * 1.40) * 0.18;",
+        "  col *= vig;",
+        "  col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));",
+        "  gl_FragColor = vec4(col, 1.0);",
+        "}"
+      ].join("\n")
+    };
+
+    function disposeDepotPostProcessing() {
+      if (depotBloomPass) {
+        if (depotBloomPass.dispose) depotBloomPass.dispose();
+        if (depotBloomPass.basic && depotBloomPass.basic.dispose) depotBloomPass.basic.dispose();
+        if (depotBloomPass.compositeMaterial && depotBloomPass.compositeMaterial.dispose) depotBloomPass.compositeMaterial.dispose();
+        if (depotBloomPass.materialHighPassFilter && depotBloomPass.materialHighPassFilter.dispose) depotBloomPass.materialHighPassFilter.dispose();
+        if (depotBloomPass.separableBlurMaterials) {
+          for (let i = 0; i < depotBloomPass.separableBlurMaterials.length; i++) {
+            if (depotBloomPass.separableBlurMaterials[i] && depotBloomPass.separableBlurMaterials[i].dispose) {
+              depotBloomPass.separableBlurMaterials[i].dispose();
+            }
+          }
+        }
+        depotBloomPass = null;
+      }
+      if (depotAcesPass) {
+        if (depotAcesPass.material && depotAcesPass.material.dispose) depotAcesPass.material.dispose();
+        depotAcesPass = null;
+      }
+      if (depotComposer) {
+        if (depotComposer.copyPass && depotComposer.copyPass.material && depotComposer.copyPass.material.dispose) {
+          depotComposer.copyPass.material.dispose();
+        }
+        if (depotComposer.renderTarget1) depotComposer.renderTarget1.dispose();
+        if (depotComposer.renderTarget2) depotComposer.renderTarget2.dispose();
+        depotComposer = null;
+      }
+      msaaSamplesActive = 0;
+    }
+
+    function initDepotPostProcessing() {
+      disposeDepotPostProcessing();
+      if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.UnrealBloomPass || !THREE.ShaderPass) return;
+      const isWebGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
+      const hasFloatRt = isWebGL2 && !!(renderer.extensions && (
+        renderer.extensions.get("EXT_color_buffer_float") ||
+        renderer.extensions.get("EXT_color_buffer_half_float")
+      ));
+      const rtType = hasFloatRt ? THREE.HalfFloatType : THREE.UnsignedByteType;
+      const pr = Math.min(window.devicePixelRatio || 1, 2);
+      renderer.setPixelRatio(pr);
+      const rtW = Math.max(1, Math.floor(window.innerWidth * pr));
+      const rtH = Math.max(1, Math.floor(window.innerHeight * pr));
+      const rtParams = {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat,
+        type: rtType,
+        encoding: THREE.LinearEncoding,
+        samples: 4
+      };
+      let target;
+      if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
+        target = new THREE.WebGLMultisampleRenderTarget(rtW, rtH, rtParams);
+        target.samples = 4;
+        msaaSamplesActive = 4;
+      } else {
+        target = new THREE.WebGLRenderTarget(rtW, rtH, rtParams);
+        msaaSamplesActive = 0;
+      }
+      depotComposer = new THREE.EffectComposer(renderer, target);
+      depotComposer.setPixelRatio(pr);
+      depotComposer.setSize(window.innerWidth, window.innerHeight);
+
+      depotComposer.addPass(new THREE.RenderPass(scene, camera));
+      depotBloomPass = new THREE.UnrealBloomPass(
+        new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
+        0.16,
+        0.38,
+        1.25
+      );
+      depotComposer.addPass(depotBloomPass);
+
+      depotAcesPass = new THREE.ShaderPass(DepotAcesShader);
+      depotAcesPass.renderToScreen = true;
+      depotComposer.addPass(depotAcesPass);
+
+      // Keep renderer linear so DepotAcesPass performs the sole ACESFilmic + Linear->sRGB transform!
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.outputEncoding = THREE.LinearEncoding;
+    }
+
     // ===================== Mount & Guaranteed +0 Leak Teardown =====================
     function mount() {
       if (mounted) return;
       mounted = true;
 
-      // Save host EffectComposer renderer state and enable ACESFilmic + sRGB + PCFSoftShadowMap
+      // Save host EffectComposer renderer state and enable 4x MSAA + ACESFilmic + sRGB + PCFSoftShadowMap
+      prevPixelRatio = renderer.getPixelRatio ? renderer.getPixelRatio() : 1;
       prevToneMapping = renderer.toneMapping;
       prevToneMappingExposure = renderer.toneMappingExposure;
       prevOutputEncoding = renderer.outputEncoding;
@@ -1810,6 +2031,7 @@
       buildEnvironment();
       buildCandidates();
       bindInputEvents();
+      initDepotPostProcessing();
 
       camera.position.copy(fpPos);
       camera.lookAt(0.0, 1.48, -3.5);
@@ -1819,6 +2041,7 @@
       if (!mounted) return;
       mounted = false;
       clearEvents();
+      disposeDepotPostProcessing();
       Object.keys(keys).forEach(function (k) { keys[k] = false; });
       dragging = false;
       activeCandidateId = null;
@@ -1858,6 +2081,7 @@
 
       // Restore host renderer state verbatim so Act 1 Garage EffectComposer + CinematicGradePass remain intact
       renderer.setRenderTarget(null);
+      if (prevPixelRatio !== null && renderer.setPixelRatio) renderer.setPixelRatio(prevPixelRatio);
       if (prevToneMapping !== null) renderer.toneMapping = prevToneMapping;
       if (prevToneMappingExposure !== null) renderer.toneMappingExposure = prevToneMappingExposure;
       if (prevOutputEncoding !== null) renderer.outputEncoding = prevOutputEncoding;
@@ -2048,7 +2272,8 @@
         if (prompt) prompt.classList.add("hidden");
       }
 
-      renderer.render(scene, camera);
+      if (depotComposer) depotComposer.render();
+      else renderer.render(scene, camera);
     }
 
     function setFpView(x, y, z, yaw, pitch) {
@@ -2078,6 +2303,7 @@
         return {
           mounted: mounted,
           fps: Math.round(fpsAvg),
+          msaaSamples: msaaSamplesActive,
           candidatesVisible: candidateActors.length,
           activeCandidateId: activeCandidateId
         };

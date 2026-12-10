@@ -60,9 +60,9 @@ test("pitch_room_3d.js exports cleanly and integrates with game.html, act2_ui.js
   assert.equal(typeof pitchRoomMod.createPitchRoom3D, "function", "pitch_room_3d.js must export createPitchRoom3D");
   assert.ok(Array.isArray(pitchRoomMod.INVESTOR_SEATS) && pitchRoomMod.INVESTOR_SEATS.length === 3, "Must define 3 seated boardroom investors");
 
-  const validInvestors = new Set(["investor_exec_m", "investor_exec_f"]);
+  const validInvestors = new Set(["investor_exec_m", "investor_exec_m2", "investor_exec_f"]);
   for (const seat of pitchRoomMod.INVESTOR_SEATS) {
-    assert.ok(validInvestors.has(seat.node), `Investor seat '${seat.role}' must map to investor_exec_m or investor_exec_f`);
+    assert.ok(validInvestors.has(seat.node), `Investor seat '${seat.role}' must map to a valid executive archetype`);
   }
 
   // Boardroom atmosphere, live 4K pitch screen, prototype & wiring checks

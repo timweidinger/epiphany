@@ -28,14 +28,16 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
   assert.ok(sizeMb > 0.25 && sizeMb <= 6.5, `crew_workers.glb size (${sizeMb.toFixed(3)} MB) must be <= 6.5 MB`);
   assert.ok((gltf.extensionsUsed || []).includes("KHR_draco_mesh_compression"), "crew_workers.glb must use Draco compression");
 
-  // Required top-level archetypes & prop nodes preserved 100%
+  // Required top-level archetypes (all 8 zero-clone humans!) & prop nodes preserved 100%
   const nodeNames = new Set((gltf.nodes || []).map((n) => n.name));
   for (const required of [
     "worker_machinist",
+    "worker_machinist_young",
     "worker_mechanic",
     "worker_carpenter",
     "worker_packer",
     "investor_exec_m",
+    "investor_exec_m2",
     "investor_exec_f",
     "prop_folding_table",
     "prop_tool_bin",
@@ -44,16 +46,16 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
     assert.ok(nodeNames.has(required), `Missing required GLB node: ${required}`);
   }
 
-  // Articulated anatomical pivots preserved across ALL 6 humans (including torso breathing/weight-shift pivots!)
+  // Articulated anatomical pivots preserved across ALL 8 humans (including torso breathing/weight-shift pivots!)
   const allNodeNames = (gltf.nodes || []).map((n) => n.name || "");
   for (const pivot of ["torso", "head", "arm_l", "arm_r", "forearm_l", "forearm_r"]) {
     const count = allNodeNames.filter((nm) => nm === pivot || nm.startsWith(pivot + ".")).length;
-    assert.ok(count >= 6, `Expected >= 6 '${pivot}' pivots across all 6 humans, found ${count}`);
+    assert.ok(count >= 8, `Expected >= 8 '${pivot}' pivots across all 8 humans, found ${count}`);
   }
 
   // High-detail CC0 MakeHuman head + dual-layer eyeball + strand-by-strand hair vertex thresholds
   const headMeshes = (gltf.meshes || []).filter((m) => (m.name || "").includes("_head_mesh"));
-  assert.equal(headMeshes.length, 6, `Expected 6 sculpted head meshes, found ${headMeshes.length}`);
+  assert.equal(headMeshes.length, 8, `Expected 8 distinct sculpted head meshes, found ${headMeshes.length}`);
   for (const hm of headMeshes) {
     let verts = 0;
     for (const prim of hm.primitives || []) {
@@ -63,17 +65,19 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
     assert.ok(verts >= 5000, `Head mesh ${hm.name} vertex count (${verts}) must be >= 5000 for CC0 anatomical face + eyes + hair`);
   }
 
-  // Embedded photogrammetry face, macro iris eye, alpha-masked hair strand card, and tailored cloth PBR maps
-  assert.ok((gltf.images || []).length >= 30, `Expected >= 30 embedded PBR images, found ${(gltf.images || []).length}`);
+  // Embedded photogrammetry face (all 8 unique faces!), macro iris eye, alpha-masked hair strand card, and tailored cloth PBR maps
+  assert.ok((gltf.images || []).length >= 38, `Expected >= 38 embedded PBR images, found ${(gltf.images || []).length}`);
   const mats = gltf.materials || [];
   const matByName = new Map(mats.map((m) => [m.name, m]));
 
   for (const faceMatName of [
     "mat_face_machinist",
+    "mat_face_machinist_young",
     "mat_face_mechanic",
     "mat_face_carpenter",
     "mat_face_packer",
     "mat_face_exec_m",
+    "mat_face_exec_m2",
     "mat_face_exec_f"
   ]) {
     const fm = matByName.get(faceMatName);
@@ -83,13 +87,20 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
     assert.ok(fm.normalTexture, `${faceMatName} must embed face pore/crease normal texture`);
   }
 
-  for (const eyeMatName of ["mat_eye_brown", "mat_eye_espresso", "mat_eye_hazel", "mat_eye_blue"]) {
+  for (const eyeMatName of ["mat_eye_brown", "mat_eye_espresso", "mat_eye_hazel", "mat_eye_blue", "mat_eye_green"]) {
     const em = matByName.get(eyeMatName);
     assert.ok(em, `Missing macro corneal eye iris material: ${eyeMatName}`);
     assert.ok(em.pbrMetallicRoughness && em.pbrMetallicRoughness.baseColorTexture, `${eyeMatName} must embed iris/sclera texture`);
   }
 
-  for (const hairMatName of ["mat_hair_card_saltpepper", "mat_hair_card_dark", "mat_hair_card_brown", "mat_hair_card_chestnut"]) {
+  for (const hairMatName of [
+    "mat_hair_card_saltpepper",
+    "mat_hair_card_dark",
+    "mat_hair_card_brown",
+    "mat_hair_card_chestnut",
+    "mat_hair_card_blonde",
+    "mat_hair_card_auburn"
+  ]) {
     const hm = matByName.get(hairMatName);
     assert.ok(hm, `Missing strand-by-strand hair card material: ${hairMatName}`);
     assert.equal(hm.alphaMode, "MASK", `${hairMatName} must use alphaMode MASK for crisp strand-by-strand hair cards`);
@@ -102,10 +113,16 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
   assert.ok(withMR >= 20, `Expected >= 20 roughness-mapped PBR materials in crew_workers.glb, found ${withMR}`);
 });
 
-test("depot_lot_3d.js wires photographic asphalt plate, PBR normals/roughness, chiaroscuro shadows, lifelike animations & tracked WebGL disposal", () => {
+test("depot_lot_3d.js wires 4x MSAA HDR composer, photographic PBR plates, chiaroscuro shadows, lifelike animations & tracked WebGL disposal", () => {
   for (const token of [
+    "WebGLMultisampleRenderTarget",
+    "DepotAcesShader",
+    "disposeDepotPostProcessing",
     "makeAsphaltPBRMaps",
-    "assets/pbr_plates/asphalt_wet_parking.jpg",
+    "assets/act2_plates/asphalt_wet_parking.jpg",
+    "assets/act2_plates/corrugated_warehouse_wall.jpg",
+    "assets/act2_plates/raw_pine_lumber_stack.jpg",
+    "assets/act2_plates/cinderblock_garage_wall.jpg",
     "makeConcretePBRMaps",
     "makeCorrugatedFacadePBRMaps",
     "makeLumberPBRMaps",
@@ -129,14 +146,19 @@ test("depot_lot_3d.js wires photographic asphalt plate, PBR normals/roughness, c
     "ownedMats[i].dispose()",
     "ownedGeos[i].dispose()"
   ]) {
-    assert.ok(depotLotJs.includes(token), `depot_lot_3d.js missing PBR/animation/disposal token: ${token}`);
+    assert.ok(depotLotJs.includes(token), `depot_lot_3d.js missing PBR/4xMSAA/animation/disposal token: ${token}`);
   }
 });
 
-test("pitch_room_3d.js wires photographic walnut veneer, brushed aluminum, pebble leather, oak floor, lifelike boardroom animations & tracked WebGL disposal", () => {
+test("pitch_room_3d.js wires 4x MSAA HDR composer, photographic walnut veneer, brushed steel, 3 unique executives, lifelike animations & tracked WebGL disposal", () => {
   for (const token of [
+    "WebGLMultisampleRenderTarget",
+    "BoardroomAcesShader",
+    "disposePitchPostProcessing",
+    "investor_exec_m2",
     "makeWalnutPBRMaps",
-    "assets/pbr_plates/walnut_boardroom_table.jpg",
+    "assets/act2_plates/walnut_boardroom_table.jpg",
+    "assets/act2_plates/cnc_brushed_steel.jpg",
     "makeBrushedMetalPBRMaps",
     "makeLeatherPBRMaps",
     "makeOakFloorPBRMaps",
@@ -162,7 +184,7 @@ test("pitch_room_3d.js wires photographic walnut veneer, brushed aluminum, pebbl
     "ownedMats[i].dispose()",
     "ownedGeos[i].dispose()"
   ]) {
-    assert.ok(pitchRoomJs.includes(token), `pitch_room_3d.js missing PBR/animation/disposal token: ${token}`);
+    assert.ok(pitchRoomJs.includes(token), `pitch_room_3d.js missing PBR/4xMSAA/animation/disposal token: ${token}`);
   }
 });
 

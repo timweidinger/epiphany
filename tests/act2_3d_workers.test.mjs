@@ -62,8 +62,8 @@ test("depot_lot_3d.js exports cleanly, maps every Act 2 roster candidate, and in
   assert.equal(typeof depotLotMod.createDepotLot3D, "function", "depot_lot_3d.js must export createDepotLot3D");
   assert.ok(Array.isArray(depotLotMod.CURB_SLOTS) && depotLotMod.CURB_SLOTS.length >= 6);
 
-  // Every day-laborer in DAY_LABOR_ROSTER maps to one of the 4 Blender archetypes
-  const validNodes = new Set(["worker_machinist", "worker_mechanic", "worker_carpenter", "worker_packer"]);
+  // Every day-laborer in DAY_LABOR_ROSTER maps to one of the distinct Blender worker archetypes
+  const validNodes = new Set(["worker_machinist", "worker_machinist_young", "worker_mechanic", "worker_carpenter", "worker_packer"]);
   for (const worker of act2.DAY_LABOR_ROSTER) {
     const mapped = depotLotMod.ARCHETYPE_BY_ID[worker.id];
     assert.ok(mapped && validNodes.has(mapped.node), `Worker ${worker.id} must map to a valid Blender worker archetype`);

@@ -32,14 +32,12 @@ fetch_cached "UnrealBloomPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/ex
 # Copy concept art, Blender GLB assets, satellite Earth & factory photographic PBR WebP textures, runtime Act 2 PBR plates, ElevenLabs audio, and modular Factory Floor engines if present
 [ -d concept ] && cp -r concept/. dist/concept/
 [ -d assets ] && cp -r assets/. dist/assets/
-rm -rf dist/assets/pbr_plates dist/assets/cc0_human
+rm -rf dist/assets/pbr_plates dist/assets/cc0_human dist/assets/act2_plates
 compgen -G "assets/earth_*.webp" >/dev/null && cp assets/earth_*.webp dist/assets/
 compgen -G "assets/factory_*.webp" >/dev/null && cp assets/factory_*.webp dist/assets/
-if [ -d assets/pbr_plates ]; then
-  mkdir -p dist/assets/pbr_plates
-  for plate in asphalt_wet_parking.jpg walnut_boardroom_table.jpg oak_workbench_wood.jpg cinderblock_garage_wall.jpg industrial_enamel_metal.jpg cnc_brushed_steel.jpg; do
-    [ -f "assets/pbr_plates/$plate" ] && cp "assets/pbr_plates/$plate" "dist/assets/pbr_plates/$plate"
-  done
+if [ -d assets/act2_plates ]; then
+  mkdir -p dist/assets/act2_plates
+  cp assets/act2_plates/*.jpg dist/assets/act2_plates/
 fi
 [ -d public ] && cp -r public/. dist/
 [ -f org_hiring.js ] && cp org_hiring.js dist/org_hiring.js
