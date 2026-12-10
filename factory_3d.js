@@ -814,6 +814,279 @@
       return { map: colorTex, roughnessMap: roughTex, normalMap: normalTex };
     }
 
+    // Generate High-Resolution Shipping Bay Concrete Floor Grime, Curved Forklift/AGV Tire Skid Arcs,
+    // Pallet Drag Scuffs, Dock-Leveler Pit Oil Seepage & Concrete Expansion-Joint Dust Decals!
+    function buildDockFloorGrimeTextures() {
+      const rng = mulberry32(8421);
+
+      // Helper: draw curved dual-wheel forklift/AGV tire skid arc with chevron tread breaks
+      function drawTireArc(g, x0, y0, cx1, cy1, cx2, cy2, x1, y1, widthPx, alpha, wheelSpacingPx) {
+        const steps = 64;
+        for (let wheel = -0.5; wheel <= 0.5; wheel += 1.0) {
+          const off = wheel * wheelSpacingPx;
+          g.save();
+          g.lineCap = "round";
+          g.lineJoin = "round";
+          const pts = [];
+          for (let s = 0; s <= steps; s++) {
+            const t = s / steps;
+            const mt = 1 - t;
+            const px = mt * mt * mt * x0 + 3 * mt * mt * t * cx1 + 3 * mt * t * t * cx2 + t * t * t * x1;
+            const py = mt * mt * mt * y0 + 3 * mt * mt * t * cy1 + 3 * mt * t * t * cy2 + t * t * t * y1;
+            const tx = 3 * mt * mt * (cx1 - x0) + 6 * mt * t * (cx2 - cx1) + 3 * t * t * (x1 - cx2);
+            const ty = 3 * mt * mt * (cy1 - y0) + 6 * mt * t * (cy2 - cy1) + 3 * t * t * (y1 - cy2);
+            const len = Math.hypot(tx, ty) || 1;
+            const nx = -ty / len;
+            const ny = tx / len;
+            pts.push([px + nx * off, py + ny * off, tx / len, ty / len, nx, ny]);
+          }
+          // Soft outer rubber smear halo
+          g.strokeStyle = "rgba(10, 12, 14, " + (alpha * 0.42).toFixed(3) + ")";
+          g.lineWidth = widthPx * 1.45;
+          g.beginPath();
+          for (let s = 0; s < pts.length; s++) {
+            if (s === 0) g.moveTo(pts[s][0], pts[s][1]); else g.lineTo(pts[s][0], pts[s][1]);
+          }
+          g.stroke();
+          // Core dark vulcanized rubber skid streak
+          g.strokeStyle = "rgba(8, 9, 11, " + alpha.toFixed(3) + ")";
+          g.lineWidth = widthPx;
+          g.beginPath();
+          for (let s = 0; s < pts.length; s++) {
+            if (s === 0) g.moveTo(pts[s][0], pts[s][1]); else g.lineTo(pts[s][0], pts[s][1]);
+          }
+          g.stroke();
+          // Stamped lug/chevron tire tread texture across the turning arc
+          g.strokeStyle = "rgba(5, 6, 8, " + Math.min(0.85, alpha * 1.15).toFixed(3) + ")";
+          g.lineWidth = Math.max(2, widthPx * 0.16);
+          for (let s = 2; s < pts.length - 2; s += 2) {
+            const p = pts[s];
+            const hw = widthPx * 0.48;
+            g.beginPath();
+            g.moveTo(p[0] - p[4] * hw, p[1] - p[5] * hw);
+            g.lineTo(p[0] + p[2] * 5, p[1] + p[3] * 5);
+            g.lineTo(p[0] + p[4] * hw, p[1] + p[5] * hw);
+            g.stroke();
+          }
+          g.restore();
+        }
+      }
+
+      // 1. 1024x1024 Shipping Bay Apron Color+Alpha Decal (maps 6.4m X by 5.2m Z around each dock leveler!)
+      // Plane X (u=0..1) runs West->East (W-4.35 to W+2.05); dock leveler pit sits around u=[0.55..0.94], v=[0.24..0.76]
+      const bayMap = makeCanvasTex(1024, 1024, function (g, w, h) {
+        g.clearRect(0, 0, w, h);
+
+        // Weathered dusty concrete grime clouds & expansion-joint dust across the bay apron
+        for (let i = 0; i < 36; i++) {
+          const cx = (0.10 + rng() * 0.82) * w;
+          const cy = (0.10 + rng() * 0.80) * h;
+          const rad = (0.07 + rng() * 0.14) * w;
+          const isDust = rng() > 0.45;
+          const grad = g.createRadialGradient(cx, cy, rad * 0.08, cx, cy, rad);
+          grad.addColorStop(0.0, isDust ? "rgba(132, 126, 115, 0.24)" : "rgba(22, 23, 24, 0.28)");
+          grad.addColorStop(0.6, isDust ? "rgba(116, 110, 100, 0.10)" : "rgba(26, 27, 28, 0.12)");
+          grad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+          g.fillStyle = grad;
+          g.beginPath();
+          g.arc(cx, cy, rad, 0, Math.PI * 2);
+          g.fill();
+        }
+
+        // Weathered concrete expansion-joint dust lines parallel & perpendicular to dock apron
+        const jointsX = [0.24, 0.54, 0.84];
+        const jointsY = [0.22, 0.50, 0.78];
+        for (let i = 0; i < jointsX.length; i++) {
+          const jx = jointsX[i] * w;
+          const dustGrad = g.createLinearGradient(jx - 26, 0, jx + 26, 0);
+          dustGrad.addColorStop(0.0, "rgba(128, 122, 112, 0)");
+          dustGrad.addColorStop(0.45, "rgba(128, 122, 112, 0.24)");
+          dustGrad.addColorStop(0.50, "rgba(18, 19, 21, 0.46)");
+          dustGrad.addColorStop(0.55, "rgba(128, 122, 112, 0.22)");
+          dustGrad.addColorStop(1.0, "rgba(128, 122, 112, 0)");
+          g.fillStyle = dustGrad;
+          g.fillRect(jx - 26, h * 0.06, 52, h * 0.88);
+        }
+        for (let i = 0; i < jointsY.length; i++) {
+          const jy = jointsY[i] * h;
+          const dustGrad = g.createLinearGradient(0, jy - 22, 0, jy + 22);
+          dustGrad.addColorStop(0.0, "rgba(124, 118, 108, 0)");
+          dustGrad.addColorStop(0.45, "rgba(124, 118, 108, 0.20)");
+          dustGrad.addColorStop(0.50, "rgba(18, 19, 21, 0.40)");
+          dustGrad.addColorStop(0.55, "rgba(124, 118, 108, 0.18)");
+          dustGrad.addColorStop(1.0, "rgba(124, 118, 108, 0)");
+          g.fillStyle = dustGrad;
+          g.fillRect(w * 0.06, jy - 22, w * 0.88, 44);
+        }
+
+        // Curved dark rubber forklift & AGV tire skid arcs sweeping into the dock leveler ramp!
+        drawTireArc(g, 0.12 * w, 0.10 * h, 0.24 * w, 0.40 * h, 0.42 * w, 0.46 * h, 0.68 * w, 0.48 * h, 18, 0.46, 108);
+        drawTireArc(g, 0.16 * w, 0.90 * h, 0.28 * w, 0.62 * h, 0.44 * w, 0.56 * h, 0.68 * w, 0.53 * h, 17, 0.44, 104);
+        drawTireArc(g, 0.08 * w, 0.34 * h, 0.26 * w, 0.44 * h, 0.40 * w, 0.50 * h, 0.64 * w, 0.51 * h, 14, 0.34, 88);
+        drawTireArc(g, 0.34 * w, 0.86 * h, 0.42 * w, 0.70 * h, 0.48 * w, 0.54 * h, 0.66 * w, 0.45 * h, 15, 0.36, 94);
+        // Tight brake/pivot rubber scuff arcs right in front of the dock leveler threshold
+        drawTireArc(g, 0.36 * w, 0.20 * h, 0.44 * w, 0.36 * h, 0.48 * w, 0.62 * h, 0.36 * w, 0.80 * h, 13, 0.30, 74);
+
+        // Pallet drag scuffs & scraped epoxy scratch fans approaching the dock leveler
+        for (let i = 0; i < 42; i++) {
+          const sx = (0.20 + rng() * 0.36) * w;
+          const sy = (0.18 + rng() * 0.64) * h;
+          const len = (0.05 + rng() * 0.13) * w;
+          const ang = (rng() - 0.5) * 0.55;
+          const pale = rng() > 0.42;
+          g.strokeStyle = pale
+            ? ("rgba(154, 149, 140, " + (0.16 + rng() * 0.18).toFixed(3) + ")")
+            : ("rgba(28, 24, 20, " + (0.16 + rng() * 0.18).toFixed(3) + ")");
+          g.lineWidth = 1.8 + rng() * 4.2;
+          g.lineCap = "round";
+          g.beginPath();
+          g.moveTo(sx, sy);
+          g.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+          g.stroke();
+        }
+
+        // Oil & hydraulic grease seepage stains creeping outward from dock-leveler pit curb seams (u ~ 0.55, v ~ 0.24..0.76)
+        const oilSeams = [
+          [0.545, 0.34, 0.085, 0.048],
+          [0.540, 0.50, 0.105, 0.058],
+          [0.548, 0.67, 0.078, 0.046],
+          [0.640, 0.24, 0.075, 0.040],
+          [0.740, 0.76, 0.082, 0.044],
+          [0.485, 0.58, 0.062, 0.052],
+        ];
+        for (let i = 0; i < oilSeams.length; i++) {
+          const os = oilSeams[i];
+          const ox = os[0] * w;
+          const oy = os[1] * h;
+          const rx = os[2] * w;
+          const ry = os[3] * h;
+          g.save();
+          g.translate(ox, oy);
+          const grad = g.createRadialGradient(0, 0, rx * 0.10, 0, 0, Math.max(rx, ry));
+          grad.addColorStop(0.0, "rgba(10, 9, 8, 0.62)");
+          grad.addColorStop(0.45, "rgba(22, 18, 12, 0.38)");
+          grad.addColorStop(0.80, "rgba(38, 30, 20, 0.14)");
+          grad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+          g.fillStyle = grad;
+          g.beginPath();
+          g.ellipse(0, 0, rx, ry, (rng() - 0.5) * 0.35, 0, Math.PI * 2);
+          g.fill();
+          g.restore();
+        }
+
+        // Gritty floor dust & exhaust darkening along East dock wall base (u > 0.88)
+        const wallGrad = g.createLinearGradient(w * 0.82, 0, w, 0);
+        wallGrad.addColorStop(0.0, "rgba(24, 22, 19, 0)");
+        wallGrad.addColorStop(0.65, "rgba(24, 22, 19, 0.28)");
+        wallGrad.addColorStop(1.0, "rgba(16, 15, 13, 0.44)");
+        g.fillStyle = wallGrad;
+        g.fillRect(w * 0.82, 0, w * 0.18, h);
+
+        // Soft edge alpha feathering so decal edges NEVER show a rectangular seam on the concrete floor!
+        g.globalCompositeOperation = "destination-in";
+        const fx = g.createLinearGradient(0, 0, w, 0);
+        fx.addColorStop(0.00, "rgba(255,255,255,0)");
+        fx.addColorStop(0.10, "rgba(255,255,255,1)");
+        fx.addColorStop(0.94, "rgba(255,255,255,1)");
+        fx.addColorStop(1.00, "rgba(255,255,255,0)");
+        g.fillStyle = fx;
+        g.fillRect(0, 0, w, h);
+        const fy = g.createLinearGradient(0, 0, 0, h);
+        fy.addColorStop(0.00, "rgba(255,255,255,0)");
+        fy.addColorStop(0.10, "rgba(255,255,255,1)");
+        fy.addColorStop(0.90, "rgba(255,255,255,1)");
+        fy.addColorStop(1.00, "rgba(255,255,255,0)");
+        g.fillStyle = fy;
+        g.fillRect(0, 0, w, h);
+        g.globalCompositeOperation = "source-over";
+      }, 1, 1, false);
+      bayMap.wrapS = bayMap.wrapT = THREE.ClampToEdgeWrapping;
+
+      // 2. 512x512 Linear Roughness Map (matte rubber tires ~0.82, dusty concrete ~0.88, glossy oil seepage ~0.24!)
+      const bayRough = makeCanvasTex(512, 512, function (g, w, h) {
+        g.fillStyle = "rgb(214, 214, 214)";
+        g.fillRect(0, 0, w, h);
+        const oilSeams = [
+          [0.545, 0.34, 0.095, 0.056],
+          [0.540, 0.50, 0.115, 0.066],
+          [0.548, 0.67, 0.088, 0.052],
+          [0.640, 0.24, 0.082, 0.046],
+          [0.740, 0.76, 0.090, 0.050],
+          [0.485, 0.58, 0.068, 0.058],
+        ];
+        for (let i = 0; i < oilSeams.length; i++) {
+          const os = oilSeams[i];
+          const ox = os[0] * w;
+          const oy = os[1] * h;
+          const rad = Math.max(os[2] * w, os[3] * h);
+          const grad = g.createRadialGradient(ox, oy, rad * 0.1, ox, oy, rad);
+          grad.addColorStop(0.0, "rgb(58, 58, 58)");
+          grad.addColorStop(0.6, "rgb(112, 112, 112)");
+          grad.addColorStop(1.0, "rgb(214, 214, 214)");
+          g.fillStyle = grad;
+          g.beginPath();
+          g.arc(ox, oy, rad, 0, Math.PI * 2);
+          g.fill();
+        }
+      }, 1, 1, true);
+      bayRough.wrapS = bayRough.wrapT = THREE.ClampToEdgeWrapping;
+
+      // 3. 512x512 Tiled East Shipping Corridor Longitudinal Tire-Track & Dust Strip Decal
+      const laneMap = makeCanvasTex(512, 512, function (g, w, h) {
+        g.clearRect(0, 0, w, h);
+        // Subtle dusty tire corridor wear along the shipping lane (V runs along Z)
+        for (let i = 0; i < 18; i++) {
+          const cx = (0.16 + rng() * 0.68) * w;
+          const cy = rng() * h;
+          const rad = 42 + rng() * 78;
+          const grad = g.createRadialGradient(cx, cy, 6, cx, cy, rad);
+          grad.addColorStop(0.0, rng() > 0.5 ? "rgba(128, 122, 112, 0.16)" : "rgba(20, 22, 24, 0.20)");
+          grad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+          g.fillStyle = grad;
+          g.beginPath();
+          g.arc(cx, cy, rad, 0, Math.PI * 2);
+          g.fill();
+        }
+        // Dual parallel longitudinal AGV / forklift tire wear tracks along Z
+        const trackXs = [0.26, 0.44, 0.58, 0.76];
+        for (let i = 0; i < trackXs.length; i++) {
+          const tx = trackXs[i] * w;
+          g.strokeStyle = "rgba(10, 12, 14, " + (i % 2 === 0 ? "0.28" : "0.24") + ")";
+          g.lineWidth = 18;
+          g.beginPath();
+          for (let y = 0; y <= h; y += 32) {
+            const wx = tx + Math.sin((y / h) * Math.PI * 2 + i * 1.4) * 10;
+            if (y === 0) g.moveTo(wx, y); else g.lineTo(wx, y);
+          }
+          g.stroke();
+        }
+        // Horizontal concrete expansion-joint dust seam every 4.0m
+        const jGrad = g.createLinearGradient(0, h * 0.46, 0, h * 0.54);
+        jGrad.addColorStop(0.0, "rgba(128, 122, 112, 0)");
+        jGrad.addColorStop(0.45, "rgba(128, 122, 112, 0.20)");
+        jGrad.addColorStop(0.50, "rgba(18, 20, 22, 0.36)");
+        jGrad.addColorStop(0.55, "rgba(128, 122, 112, 0.18)");
+        jGrad.addColorStop(1.0, "rgba(128, 122, 112, 0)");
+        g.fillStyle = jGrad;
+        g.fillRect(w * 0.08, h * 0.46, w * 0.84, h * 0.08);
+
+        // Feather left & right X edges smoothly to zero alpha
+        g.globalCompositeOperation = "destination-in";
+        const fx = g.createLinearGradient(0, 0, w, 0);
+        fx.addColorStop(0.00, "rgba(255,255,255,0)");
+        fx.addColorStop(0.14, "rgba(255,255,255,1)");
+        fx.addColorStop(0.86, "rgba(255,255,255,1)");
+        fx.addColorStop(1.00, "rgba(255,255,255,0)");
+        g.fillStyle = fx;
+        g.fillRect(0, 0, w, h);
+        g.globalCompositeOperation = "source-over";
+      }, 1, 1, false);
+      laneMap.wrapS = THREE.ClampToEdgeWrapping;
+      laneMap.wrapT = THREE.RepeatWrapping;
+
+      return { bayMap: bayMap, bayRough: bayRough, laneMap: laneMap };
+    }
+
     // Generate Weathered Stained Warm-Gray Concrete Tilt-Up Wall Panels (matches ref_factory_docks_and_props_v2!)
     function buildWallPbrTextures() {
       const rng = mulberry32(31415);
@@ -1717,6 +1990,7 @@
 
     function initSharedAssets() {
       const floorPbr = buildFloorPbrTextures();
+      const dockGrimePbr = buildDockFloorGrimeTextures();
       const wallPbr = buildWallPbrTextures();
       const dadoPbr = buildDadoPbrTextures();
       const cncPanel = buildMachinePanelTextures("#cfd7e0", "#ef6a16", 401);
@@ -2154,6 +2428,31 @@
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -1
+        })),
+        dockFloorGrime: trackMat(new THREE.MeshStandardMaterial({
+          map: dockGrimePbr.bayMap,
+          roughnessMap: dockGrimePbr.bayRough,
+          roughness: 1.0,
+          metalness: 0.06,
+          envMapIntensity: 0.92,
+          transparent: true,
+          opacity: 0.92,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2
+        })),
+        shippingLaneWear: trackMat(new THREE.MeshStandardMaterial({
+          map: dockGrimePbr.laneMap,
+          roughness: 0.80,
+          metalness: 0.04,
+          envMapIntensity: 0.55,
+          transparent: true,
+          opacity: 0.82,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -1
         })),
         signPpe: trackMat(new THREE.MeshStandardMaterial({ map: signPpeTex, roughness: 0.42, metalness: 0.22, envMapIntensity: 0.55 })),
         signLineA: trackMat(new THREE.MeshStandardMaterial({ map: signLineATex, roughness: 0.40, metalness: 0.28, envMapIntensity: 0.55 })),
@@ -3044,8 +3343,16 @@
         dockDaylight.position.set(W - 1.4, 2.2, dz);
         envGroup.add(dockDaylight);
 
-        // Recessed Dark Diamond-Plate Dock Leveler + Laminated Black Rubber Dock Bumpers right in front of each East bay!
+        // Recessed Dark Diamond-Plate Dock Leveler + Folding Yellow Toe-Guards + Control Box + Rubber Bumpers!
         placeEnvProp("prop_dock_leveler", W + 0.44, 0, dz, 0, envGroup);
+
+        // Grimy Tire-Tracked Shipping Bay Concrete Apron Decal (curved forklift/AGV skid arcs, pallet scuffs, pit oil seepage & joint dust!)
+        const bayGrimeMesh = new THREE.Mesh(GEO.unitPlane, MAT.dockFloorGrime);
+        bayGrimeMesh.rotation.x = -Math.PI / 2;
+        bayGrimeMesh.scale.set(6.4, 5.2, 1);
+        bayGrimeMesh.position.set(W - 1.15, 0.0065, dz);
+        bayGrimeMesh.receiveShadow = true;
+        envGroup.add(bayGrimeMesh);
 
         // Hanging steel DOCK 04 / 05 / 06 bay number plaque + vertical EMT conduit pipe on East concrete tilt-up wall!
         if (MAT.dockBadges && MAT.dockBadges[d % MAT.dockBadges.length]) {
@@ -3101,6 +3408,14 @@
           }
         }
       }
+
+      // Continuous East Shipping Corridor Tire-Track & Concrete Joint Dust Decal connecting all dock bays
+      const shipLaneGeo = makeTiledPlaneGeo(3.6, H + 2.6, 3.6, 4.2);
+      const shipLaneMesh = new THREE.Mesh(shipLaneGeo, MAT.shippingLaneWear);
+      shipLaneMesh.rotation.x = -Math.PI / 2;
+      shipLaneMesh.position.set(W - 1.55, 0.0055, H * 0.5);
+      shipLaneMesh.receiveShadow = true;
+      envGroup.add(shipLaneMesh);
 
       // 6b. Hyper-Detailed Shop-Floor Staging Props & Shipping Bay Realism (AUDITED tight Contact-AO strictly under mesh footprints!)
       const minAisleZ = allAisleRows.length > 0 ? Math.min.apply(null, allAisleRows) : 1.85;
@@ -3277,6 +3592,28 @@
           ledFixtureCoords.push([x, wallH - 0.78, fz]);
         }
       }
+
+      // Dedicated East Shipping Bay Overhead Steel Warren Roof Truss & Longitudinal Bar-Joist Purlins framing the dock bays!
+      const eastTrussX = W + 0.18;
+      if (eastTrussX - Math.floor(W / colStep) * colStep > 1.8) {
+        const eastBeam = new THREE.Mesh(warrenTrussGeo, MAT.truss);
+        eastBeam.position.set(eastTrussX, wallH - 0.34, H * 0.5);
+        roofGroup.add(eastBeam);
+      }
+      // Longitudinal steel roof purlins & red/galv fire-sprinkler header spanning into East dock wall
+      const purlinCount = Math.max(3, Math.round(H / 3.8));
+      for (let pi = 0; pi < purlinCount; pi++) {
+        const pz = ((pi + 0.5) / purlinCount) * H;
+        const purlin = new THREE.Mesh(GEO.unitBox, MAT.trussSolid);
+        purlin.scale.set(W + 3.6, 0.14, 0.12);
+        purlin.position.set(W * 0.5, wallH - 0.68, pz);
+        roofGroup.add(purlin);
+      }
+      const eastSprinkler = new THREE.Mesh(GEO.pipeCyl, MAT.conduitGalv);
+      eastSprinkler.rotation.x = Math.PI / 2;
+      eastSprinkler.scale.set(0.75, H + 3.2, 0.75);
+      eastSprinkler.position.set(W + 1.05, wallH - 0.88, H * 0.5);
+      roofGroup.add(eastSprinkler);
 
       // Single InstancedMesh for ALL Volumetric High-Bay LED Light Cones (1 draw call!)
       if (ledFixtureCoords.length > 0) {

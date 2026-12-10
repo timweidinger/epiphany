@@ -1811,25 +1811,93 @@ def build_materials():
         normal_strength=0.62,
     )
 
-    # 18. Weathered Galvanized Painted Steel for Real 3D Stepped Dock Door Slats (smooth low-freq weathering, ZERO horizontal moire!)
+    # 18. Weathered Galvanized Painted Steel for Real 3D Stepped Dock Door Slats
+    # Mapped across full door span (u=0..1 width z=[-1.61..+1.61], v=0..1 height y=[0.06..3.66]):
+    # lower 3 panels carry road-splash grime + forklift/pallet scuffs; vertical roller-hinge columns carry grease streaks!
     s_dd = 512
     dd_img = np.zeros((s_dd, s_dd, 3), dtype=np.float32)
-    dd_grime = _fbm(s_dd, [3, 8, 18], 883)
-    dd_streaks = _fbm(s_dd, [4, 10], 889)
-    # Soft weathered painted galvanized sheet steel (zero high-frequency horizontal sine stripes that alias at distance!)
-    scuff_dirt = np.clip((dd_grime - 0.45) * 1.65, 0.0, 1.0) * 0.16 + (dd_streaks - 0.5) * 0.06
-    base_val = np.clip(0.59 - scuff_dirt, 0.30, 0.70)
-    dd_img[:, :, 0] = base_val * 0.99
-    dd_img[:, :, 1] = base_val * 0.98
-    dd_img[:, :, 2] = base_val * 0.94
-    dd_h = np.clip(0.50 + (dd_grime - 0.5) * 0.22 + (dd_streaks - 0.5) * 0.10, 0.26, 0.74)
+    dd_grime = _fbm(s_dd, [3, 8, 20, 42], 883)
+    dd_streaks = _fbm(s_dd, [4, 12, 28], 889)
+    dd_scratch_n = _fbm(s_dd, [10, 26, 64], 897)
+    yy_dd, xx_dd = np.mgrid[0:s_dd, 0:s_dd].astype(np.float32)
+    u_dd = xx_dd / float(s_dd)
+    v_dd = yy_dd / float(s_dd)  # v=0 bottom of panel 1 -> v=1 top of panel 8
+
+    # Base weathered painted galvanized sheet steel with subtle panel-to-panel oxidation variation
+    panel_band = np.floor(np.clip(v_dd * 8.0, 0.0, 7.99))
+    panel_tint = ((panel_band * 37.0) % 5.0 - 2.0) * 0.014
+    scuff_dirt = np.clip((dd_grime - 0.42) * 1.65, 0.0, 1.0) * 0.14 + (dd_streaks - 0.5) * 0.055
+
+    # Progressive lower-panel road-splash, soot & grime across bottom 3 panels (v in [0.0, 0.39])
+    low3_mask = np.clip((0.40 - v_dd) / 0.40, 0.0, 1.0) ** 1.35
+    bot_splash = np.clip((0.15 - v_dd) / 0.15, 0.0, 1.0) ** 1.5
+    lower_grime = low3_mask * (0.14 + 0.18 * dd_grime) + bot_splash * (0.14 + 0.12 * dd_streaks)
+
+    # Horizontal forklift tine scrapes & rubber bumper scuffs across bottom 3 panels (v in [0.04, 0.38])
+    fork_dark = np.zeros((s_dd, s_dd), dtype=np.float32)
+    fork_bare = np.zeros((s_dd, s_dd), dtype=np.float32)
+    for (sv, sh_h, su0, su1, is_bare) in (
+        (0.085, 0.018, 0.08, 0.44, False),
+        (0.115, 0.010, 0.52, 0.88, True),
+        (0.165, 0.022, 0.24, 0.72, False),
+        (0.215, 0.008, 0.14, 0.58, True),
+        (0.265, 0.019, 0.42, 0.86, False),
+        (0.325, 0.014, 0.10, 0.46, False),
+        (0.352, 0.009, 0.56, 0.90, True),
+    ):
+        band_v = np.exp(-(((v_dd - sv) / sh_h) ** 2))
+        band_u = np.clip((u_dd - su0) / 0.04, 0.0, 1.0) * np.clip((su1 - u_dd) / 0.04, 0.0, 1.0)
+        sc = band_v * band_u * np.clip((dd_scratch_n - 0.34) * 2.2, 0.0, 1.0)
+        if is_bare:
+            fork_bare = np.maximum(fork_bare, sc)
+        else:
+            fork_dark = np.maximum(fork_dark, sc)
+
+    # Vertical dark grease/oil drip streaks under the 5 vertical roller-hinge stile columns & horizontal seam drip lines
+    hinge_grease = np.zeros((s_dd, s_dd), dtype=np.float32)
+    for hu in (0.024, 0.214, 0.500, 0.786, 0.976):
+        col_w = np.exp(-(((u_dd - hu) / 0.015) ** 2))
+        col_wide = np.exp(-(((u_dd - hu) / 0.036) ** 2))
+        # Concentrated drips dripping downward just below each horizontal panel seam (pi/8)
+        seam_drip = np.zeros((s_dd, s_dd), dtype=np.float32)
+        for pi_s in range(1, 8):
+            sv_s = pi_s / 8.0
+            below = np.where(v_dd <= sv_s, np.exp(-((sv_s - v_dd) / 0.055)), 0.0)
+            seam_drip = np.maximum(seam_drip, below)
+        hinge_grease = np.maximum(
+            hinge_grease,
+            col_w * (0.28 + 0.58 * seam_drip) * (0.65 + 0.55 * dd_streaks)
+            + col_wide * (0.14 + 0.24 * low3_mask) * dd_grime,
+        )
+    # Subtle horizontal seam dust traps at every panel joint
+    seam_phase = np.abs((v_dd * 8.0) - np.round(v_dd * 8.0))
+    seam_dust = np.exp(-((seam_phase / 0.055) ** 2)) * (0.08 + 0.14 * low3_mask)
+
+    base_val = np.clip(0.67 + panel_tint - scuff_dirt * 0.78 - lower_grime * 1.15 - fork_dark * 0.28 - hinge_grease * 0.34 - seam_dust + fork_bare * 0.18, 0.14, 0.78)
+    # Warm earthy grime tint on bottom panels + cool dark oil on hinge streaks
+    warm_dirt = np.clip(lower_grime * 0.85 + seam_dust * 0.5, 0.0, 0.45)
+    dd_img[:, :, 0] = np.clip(base_val * (0.99 + warm_dirt * 0.08) + fork_bare * 0.04, 0.10, 0.82)
+    dd_img[:, :, 1] = np.clip(base_val * (0.97 + warm_dirt * 0.02) + fork_bare * 0.05, 0.10, 0.82)
+    dd_img[:, :, 2] = np.clip(base_val * (0.93 - warm_dirt * 0.10) + fork_bare * 0.07, 0.09, 0.84)
+
+    dd_h = np.clip(0.50 + (dd_grime - 0.5) * 0.22 + (dd_streaks - 0.5) * 0.12 - fork_dark * 0.18 - fork_bare * 0.28 - hinge_grease * 0.08, 0.16, 0.82)
+    # Compact 256x256 ORM map: greasy drips satin (0.34), dusty lower grime matte (0.82), bare-metal forklift scrapes metallic (0.76)
+    idx_dd2 = np.linspace(0, s_dd - 1, 256).astype(np.int32)
+    lg_2 = lower_grime[np.ix_(idx_dd2, idx_dd2)]
+    hg_2 = hinge_grease[np.ix_(idx_dd2, idx_dd2)]
+    fd_2 = fork_dark[np.ix_(idx_dd2, idx_dd2)]
+    fb_2 = fork_bare[np.ix_(idx_dd2, idx_dd2)]
+    dd_orm = np.stack([
+        np.clip(1.0 - lg_2 * 0.45 - hg_2 * 0.35, 0.62, 1.0),
+        np.clip(0.54 + lg_2 * 0.32 + fd_2 * 0.24 - hg_2 * 0.22 - fb_2 * 0.28, 0.24, 0.88),
+        np.clip(0.32 - lg_2 * 0.18 - fd_2 * 0.20 + fb_2 * 0.48, 0.08, 0.82),
+    ], axis=-1)
     mats["dock_door_galv"] = make_pbr_mat(
         "mat_dock_door_galv",
         base_img=_make_image("tex_dock_door_alb", dd_img, "sRGB"),
-        normal_img=_make_image("tex_dock_door_norm", _height_to_normal(dd_h, 0.82), "Non-Color"),
-        roughness=0.56,
-        metallic=0.32,
-        normal_strength=0.16,
+        orm_img=_make_image("tex_dock_door_orm", dd_orm, "Non-Color"),
+        normal_img=_make_image("tex_dock_door_norm", _height_to_normal(dd_h, 1.15), "Non-Color"),
+        normal_strength=0.28,
     )
     return mats
 
@@ -1893,6 +1961,11 @@ class IndustrialMeshBuilder:
                         v = (co.y - (cy - sy * 0.5)) / max(sy, 1e-5)
                         if n.z < 0:
                             u = 1.0 - u
+                    loop[uv_layer].uv = (u, v)
+                elif uv_mode == "dock_door":
+                    # Full-door planar UVs (u across door width z=[-1.61..+1.61], v across height y=[0.06..3.66])
+                    u = max(0.0, min(1.0, (-co.y + 1.61) / 3.22))
+                    v = max(0.0, min(1.0, (co.z - 0.06) / 3.60))
                     loop[uv_layer].uv = (u, v)
                 elif uv_mode == "cyl_len" and local_extents is not None:
                     # Cylindrical UV along local Z length (u in [0,1] from end to end, v around circumference)
@@ -3422,18 +3495,69 @@ def build_prop_estop_sensor(mats):
 # 11. Hyper-Detailed Shipping Bay & Shop-Floor Environment Props (match ref_factory_docks_and_props_v2!)
 # ---------------------------------------------------------------------------
 def build_prop_dock_leveler(mats):
-    """Recessed metallic diamond-plate steel dock leveler pit + steel curb frame + hinged lip + rubber dock bumpers."""
+    """Recessed concrete pit curb frame + hydraulic diamond-plate deck + beveled hinged front bridge lip + folding safety-yellow toe-guard skirts + wall push-button control box + rubber dock bumpers."""
     root = make_empty("prop_dock_leveler")
     b = IndustrialMeshBuilder("prop_dock_leveler_body", mats)
 
-    # Outer beveled galvanized/brushed-steel pit curb frame catching overhead high-bay specular highlights!
-    b.add_box(0.0, 0.008, 0.0, 2.44, 0.016, 2.58, "galv_steel", bevel=0.005, segments=1)
-    b.add_box(0.0, 0.014, 0.0, 2.34, 0.010, 2.46, "cast_iron", bevel=0.002, segments=1)
-    # Recessed treaded diamond-plate hydraulic leveler deck + hinged lip bar catching bright specular reflections!
-    b.add_box(0.0, 0.020, 0.0, 2.24, 0.014, 2.36, "diamond_plate", bevel=0.003, segments=1, uv_scale=2.4)
-    b.add_box(1.06, 0.024, 0.0, 0.24, 0.014, 2.32, "diamond_plate", bevel=0.003, segments=1, uv_scale=2.4)
-    b.add_box(0.93, 0.026, 0.0, 0.036, 0.014, 2.32, "stainless", bevel=0.002, segments=1)
-    # Flanking Laminated Black Recycled-Rubber Dock Bumpers clamped between Recessed Galvanized Steel Side Mounting Channels & Hex Anchor Bolts!
+    # 1. Recessed concrete pit perimeter steel curb angle frame + dark shadow recess trough around the hydraulic deck
+    # Outer embedded galvanized angle-iron pit curb frame (flush with concrete floor edge!)
+    b.add_box(0.02, 0.011, 0.0, 2.56, 0.022, 2.66, "galv_steel", bevel=0.005, segments=1)
+    # Dark recessed pit trough interior floor & curb shadows
+    b.add_box(0.02, 0.016, 0.0, 2.42, 0.014, 2.52, "cast_iron", bevel=0.002, segments=1)
+    # Rear floor-to-leveler bolted steel hinge transition threshold bar (x = -1.16)
+    b.add_box(-1.14, 0.024, 0.0, 0.14, 0.016, 2.44, "galv_steel", bevel=0.003, segments=1)
+    for hz_r in (-1.02, -0.51, 0.0, 0.51, 1.02):
+        b.add_cyl(-1.07, 0.030, hz_r, 0.014, 0.014, 0.24, "stainless", segs=8, rx=math.pi * 0.5)
+
+    # 2. Hydraulic treaded diamond-plate steel leveler platform (slightly raised in working stance so folding toe-guards & bridge lip read crisply!)
+    b.add_box(-0.04, 0.036, 0.0, 2.04, 0.022, 2.34, "diamond_plate", bevel=0.004, segments=1, uv_scale=2.4)
+    # Heavy welded under-deck side steel beams flanking the hydraulic platform
+    for sz_s in (-1.15, 1.15):
+        b.add_box(-0.04, 0.024, sz_s, 2.06, 0.028, 0.045, "cast_iron", bevel=0.002, segments=1)
+
+    # 3. Full-width multi-knuckle piano hinge + beveled hinged front steel bridge lip with scuffed safety-yellow leading edge!
+    # Continuous hinge pin shaft + 9 alternating stainless/galv heavy hinge barrel knuckles at x = +0.985
+    b.add_cyl(0.985, 0.042, 0.0, 0.012, 0.012, 2.34, "stainless", segs=10, rx=math.pi * 0.5)
+    for ki in range(9):
+        kz = -1.04 + ki * 0.26
+        b.add_cyl(0.985, 0.042, kz, 0.021, 0.021, 0.13, "galv_steel" if ki % 2 == 0 else "stainless", segs=10, rx=math.pi * 0.5, bevel=0.002)
+    # Hinged front bridge lip plate (diamond plate with beveled leading ramp edge & safety-yellow hazard lip band!)
+    b.add_box(1.135, 0.036, 0.0, 0.27, 0.018, 2.30, "diamond_plate", bevel=0.004, segments=1, rz=-0.045, uv_scale=2.4)
+    b.add_box(1.275, 0.027, 0.0, 0.055, 0.011, 2.30, "safety_yellow_scuffed", bevel=0.003, segments=1, rz=-0.16)
+    # Center manual pull-ring recess pocket on the deck
+    b.add_box(-0.74, 0.048, 0.0, 0.12, 0.006, 0.14, "cast_iron", bevel=0.002, segments=1)
+    b.add_cyl(-0.74, 0.051, 0.0, 0.012, 0.012, 0.09, "stainless", segs=8, rx=math.pi * 0.5)
+
+    # 4. Bright safety-yellow folding steel toe-guard side skirts along BOTH pit edges (unmistakable industrial detail!)
+    for sz_t in (-1.195, 1.195):
+        out_s = 1.0 if sz_t > 0 else -1.0
+        # Recessed lower pit wall guard skirt (safety-yellow scuffed steel) + top folding safety skirt panel
+        b.add_box(-0.02, 0.052, sz_t, 2.08, 0.072, 0.022, "safety_yellow_scuffed", bevel=0.003, segments=1, uv_scale=1.2)
+        b.add_box(0.32, 0.078, sz_t - out_s * 0.010, 1.38, 0.052, 0.018, "safety_yellow_scuffed", bevel=0.003, segments=1, uv_scale=1.2)
+        # Black steel top wear strip & vertical folding-leaf gusset rivets along the yellow toe-guard
+        b.add_box(-0.02, 0.092, sz_t, 2.08, 0.012, 0.026, "cast_iron", bevel=0.002, segments=1)
+        for rx_t in (-0.82, -0.28, 0.26, 0.80):
+            b.add_box(rx_t, 0.055, sz_t + out_s * 0.012, 0.032, 0.068, 0.010, "cast_iron", bevel=0.001, segments=1)
+
+    # 5. Wall-mounted NEMA-4X Hydraulic Dock Leveler Push-Button Control Box beside the right dock track (z = +1.96, y = 1.36)
+    ctrl_x, ctrl_y, ctrl_z = 1.445, 1.36, 1.96
+    b.add_box(ctrl_x + 0.045, ctrl_y, ctrl_z, 0.022, 0.34, 0.24, "galv_steel", bevel=0.003, segments=1)
+    b.add_box(ctrl_x - 0.035, ctrl_y, ctrl_z, 0.145, 0.29, 0.21, "switchgear_gray", bevel=0.008, segments=2)
+    # Recessed faceplate + safety-yellow instruction header strip
+    b.add_box(ctrl_x - 0.110, ctrl_y + 0.092, ctrl_z, 0.010, 0.052, 0.17, "safety_yellow_scuffed", bevel=0.002, segments=1)
+    # Green RAISE push-button, black LIP-EXTEND button, and red E-STOP mushroom button on yellow collar!
+    b.add_cyl(ctrl_x - 0.118, ctrl_y + 0.020, ctrl_z - 0.042, 0.020, 0.020, 0.018, "cast_iron", segs=12, rz=math.pi * 0.5)
+    b.add_cyl(ctrl_x - 0.128, ctrl_y + 0.020, ctrl_z - 0.042, 0.015, 0.015, 0.018, "led_green", segs=12, rz=math.pi * 0.5)
+    b.add_cyl(ctrl_x - 0.118, ctrl_y + 0.020, ctrl_z + 0.042, 0.020, 0.020, 0.018, "cast_iron", segs=12, rz=math.pi * 0.5)
+    b.add_cyl(ctrl_x - 0.128, ctrl_y + 0.020, ctrl_z + 0.042, 0.015, 0.015, 0.018, "galv_steel", segs=12, rz=math.pi * 0.5)
+    b.add_box(ctrl_x - 0.112, ctrl_y - 0.062, ctrl_z, 0.012, 0.068, 0.068, "safety_yellow_scuffed", bevel=0.003, segments=1)
+    b.add_cyl(ctrl_x - 0.132, ctrl_y - 0.062, ctrl_z, 0.024, 0.020, 0.024, "tool_red", segs=14, rz=math.pi * 0.5, bevel=0.004)
+    # Galvanized EMT power conduit rising from top of control box up along East wall to header height
+    b.add_cyl(ctrl_x + 0.005, ctrl_y + 1.38, ctrl_z, 0.014, 0.014, 2.50, "galv_steel", segs=10)
+    for cy_cl in (1.78, 2.55, 3.35):
+        b.add_box(ctrl_x + 0.016, cy_cl, ctrl_z, 0.036, 0.028, 0.052, "cast_iron", bevel=0.002, segments=1)
+
+    # 6. Flanking Laminated Black Recycled-Rubber Dock Bumpers clamped between Recessed Galvanized Steel Side Mounting Channels & Hex Anchor Bolts!
     for sz in (-1.56, 1.56):
         # Heavy recessed galvanized steel wall-mount backing plate & vertical C-channel clamp angles
         b.add_box(1.505, 0.56, sz, 0.042, 1.14, 0.32, "galv_steel", bevel=0.004, segments=1)
@@ -3463,14 +3587,14 @@ def build_prop_dock_leveler(mats):
 
 
 def build_prop_dock_door(mats):
-    """True 3D stepped horizontal ribbed galvanized sectional dock door with 3D stiles, hinges, lift handles, vision lites & rubber seal."""
+    """True 3D stepped horizontal ribbed galvanized sectional dock door with weathered lower-panel grime, 3D stiles, hinges, torsion spring assembly, cable drums, pull-chain hoist, vision lites & rubber seal."""
     root = make_empty("prop_dock_door")
     b = IndustrialMeshBuilder("prop_dock_door_body", mats)
 
     # Dark recessed backing plate inside door frame so real 3D horizontal slat joints cast deep shadow grooves!
     b.add_box(0.014, 1.84, 0.0, 0.028, 3.60, 3.24, "cast_iron", bevel=0.0, segments=1)
 
-    # 8 True 3D Stacked Horizontal Sectional Steel Panels + Gently Beveled Wide Stamped Emboss Beads (ZERO horizontal moire!)
+    # 8 True 3D Stacked Horizontal Sectional Steel Panels + Gently Beveled Wide Stamped Emboss Beads (full-door grime UVs!)
     panel_count = 8
     y_bot = 0.075
     y_top = 3.655
@@ -3478,23 +3602,23 @@ def build_prop_dock_door(mats):
     panel_h = pitch - 0.008  # Soft 8mm beveled sectional reveal between panels (zero harsh 1px aliasing seams!)
     for pi in range(panel_count):
         py = y_bot + (pi + 0.5) * pitch
-        # Main softly beveled steel sectional panel body
-        b.add_box(-0.012, py, 0.0, 0.044, panel_h, 3.22, "dock_door_galv", bevel=0.008, segments=2, uv_scale=0.55)
+        # Main softly beveled steel sectional panel body mapped across full-door weathered atlas (lower 3 panels grimy & scuffed!)
+        b.add_box(-0.012, py, 0.0, 0.044, panel_h, 3.22, "dock_door_galv", bevel=0.008, segments=2, uv_mode="dock_door")
         # 2 Gently beveled wide shallow stamped emboss beads per section (soft contrast so slats NEVER shimmer at distance!)
         for r_off in (-0.105, 0.105):
             ry_rib = py + r_off
             if pi == 3:
                 # Section #4 holds twin 3D frosted vision lites at z = -0.54 and z = +0.54 -> split horizontal beads cleanly around windows!
-                b.add_box(-0.036, ry_rib, -1.255, 0.009, 0.072, 0.69, "dock_door_galv", bevel=0.006, segments=2, uv_scale=0.55)
-                b.add_box(-0.036, ry_rib,  0.000, 0.009, 0.072, 0.36, "dock_door_galv", bevel=0.006, segments=2, uv_scale=0.55)
-                b.add_box(-0.036, ry_rib,  1.255, 0.009, 0.072, 0.69, "dock_door_galv", bevel=0.006, segments=2, uv_scale=0.55)
+                b.add_box(-0.036, ry_rib, -1.255, 0.009, 0.072, 0.69, "dock_door_galv", bevel=0.006, segments=2, uv_mode="dock_door")
+                b.add_box(-0.036, ry_rib,  0.000, 0.009, 0.072, 0.36, "dock_door_galv", bevel=0.006, segments=2, uv_mode="dock_door")
+                b.add_box(-0.036, ry_rib,  1.255, 0.009, 0.072, 0.69, "dock_door_galv", bevel=0.006, segments=2, uv_mode="dock_door")
             else:
-                b.add_box(-0.036, ry_rib, 0.0, 0.009, 0.072, 3.20, "dock_door_galv", bevel=0.006, segments=2, uv_scale=0.55)
+                b.add_box(-0.036, ry_rib, 0.0, 0.009, 0.072, 3.20, "dock_door_galv", bevel=0.006, segments=2, uv_mode="dock_door")
         # Galvanized horizontal U-channel wind-strut reinforcement bar along every second panel top edge
         if pi in (1, 3, 5, 7):
             b.add_box(-0.045, py + panel_h * 0.42, 0.0, 0.014, 0.026, 3.16, "galv_steel", bevel=0.004, segments=1)
 
-    # 5 Columns of Real 3D Vertical Steel Stiles & Sectional Roller Hinge Knuckles across the door face (matches ref_factory_docks_and_props_v2!)
+    # 5 Columns of Real 3D Vertical Steel Stiles & Sectional Roller Hinge Knuckles across the door face
     stile_zs = (-1.54, -0.92, 0.0, 0.92, 1.54)
     for sz in stile_zs:
         # Vertical galvanized steel stile strap
@@ -3529,13 +3653,52 @@ def build_prop_dock_door(mats):
         # Wall track mounting gusset brackets
         for ty_b in (0.65, 1.45, 2.25, 3.05):
             b.add_box(-0.04, ty_b, sz + (0.075 if sz > 0 else -0.075), 0.09, 0.08, 0.05, "cast_iron", bevel=0.002, segments=1)
-    # Upper galvanized torsion spring shaft, dual wound coil springs, cable drums & steel header lintel
-    b.add_cyl(-0.14, 3.82, 0.0, 0.028, 0.028, 3.50, "galv_steel", segs=10, rx=math.pi * 0.5)
-    for sp_z in (-0.65, 0.65):
-        b.add_cyl(-0.14, 3.82, sp_z, 0.052, 0.052, 0.78, "cast_iron", segs=12, rx=math.pi * 0.5, bevel=0.004)
-    for dr_z in (-1.58, 1.58):
-        b.add_cyl(-0.14, 3.82, dr_z, 0.072, 0.072, 0.075, "galv_steel", segs=14, rx=math.pi * 0.5, bevel=0.004)
+
+    # Heavy Steel Header Lintel + Full Visible Overhead Torsion Spring Assembly (in front of header at x = -0.22, y = 3.92!)
     b.add_box(-0.10, 3.74, 0.0, 0.18, 0.12, 3.48, "cast_iron", bevel=0.008)
+    # Galvanized overhead torsion spring shaft extending cleanly past right track into pull-chain hoist sprocket!
+    shaft_x, shaft_y = -0.22, 3.92
+    b.add_cyl(shaft_x, shaft_y, 0.05, 0.028, 0.028, 3.68, "galv_steel", segs=12, rx=math.pi * 0.5)
+    # Center wall-mounted steel anchor bearing bracket + twin end bearing plates
+    b.add_box(-0.12, shaft_y - 0.01, 0.0, 0.24, 0.18, 0.048, "galv_steel", bevel=0.003, segments=1)
+    b.add_cyl(shaft_x, shaft_y, 0.0, 0.052, 0.052, 0.068, "cast_iron", segs=12, rx=math.pi * 0.5)
+    for eb_z in (-1.70, 1.70):
+        b.add_box(-0.12, shaft_y - 0.01, eb_z, 0.24, 0.19, 0.032, "galv_steel", bevel=0.003, segments=1)
+    # Twin coiled heavy-duty torsion springs with winding cones & ribbed helical coil rings!
+    for sp_s in (-1.0, 1.0):
+        sp_center = sp_s * 0.56
+        # Inner dark oil-tempered spring core + cast-aluminum stationary & winding cones
+        b.add_cyl(shaft_x, shaft_y, sp_center, 0.050, 0.050, 0.82, "cast_iron", segs=12, rx=math.pi * 0.5)
+        b.add_cyl(shaft_x, shaft_y, sp_s * 0.12, 0.058, 0.058, 0.075, "galv_steel", segs=12, rx=math.pi * 0.5, bevel=0.003)
+        b.add_cyl(shaft_x, shaft_y, sp_s * 1.00, 0.062, 0.054, 0.085, "galv_steel", segs=12, rx=math.pi * 0.5, bevel=0.003)
+        # 10 Distinct coiled spring ring turns catching overhead specular light!
+        for ci_s in range(10):
+            cz_ring = sp_s * (0.19 + ci_s * 0.080)
+            b.add_cyl(shaft_x, shaft_y, cz_ring, 0.058, 0.058, 0.028, "chrome" if ci_s == 5 else "cast_iron", segs=10, rx=math.pi * 0.5)
+    # Grooved Cast-Aluminum Cable Drums at both ends + Vertical Galvanized Steel Lift Cables down to bottom brackets!
+    for dr_z in (-1.58, 1.58):
+        b.add_cyl(shaft_x, shaft_y, dr_z, 0.092, 0.092, 0.082, "galv_steel", segs=14, rx=math.pi * 0.5, bevel=0.004)
+        b.add_cyl(shaft_x, shaft_y, dr_z - 0.036, 0.104, 0.104, 0.012, "stainless", segs=14, rx=math.pi * 0.5)
+        b.add_cyl(shaft_x, shaft_y, dr_z + 0.036, 0.104, 0.104, 0.012, "stainless", segs=14, rx=math.pi * 0.5)
+        # Vertical galvanized steel lift cable dropping cleanly from drum to bottom corner lift bracket
+        b.add_cyl(-0.145, 2.02, dr_z, 0.0055, 0.0055, 3.76, "stainless", segs=6)
+        b.add_box(-0.075, 0.14, dr_z, 0.095, 0.085, 0.048, "galv_steel", bevel=0.003, segments=1)
+    # Vertical Galvanized Pull-Chain Hoist mounted on right end of torsion shaft (z = +1.82)!
+    hoist_z = 1.82
+    b.add_cyl(shaft_x, shaft_y, hoist_z, 0.105, 0.105, 0.044, "cast_iron", segs=14, rx=math.pi * 0.5, bevel=0.004)
+    b.add_cyl(shaft_x, shaft_y, hoist_z, 0.068, 0.068, 0.056, "galv_steel", segs=12, rx=math.pi * 0.5)
+    # Chain hoist sprocket guard hood + dual hanging galvanized pull-chain runs from y = 3.90 down to y = 1.15!
+    b.add_box(shaft_x, shaft_y + 0.055, hoist_z, 0.24, 0.075, 0.062, "galv_steel", bevel=0.004, segments=1)
+    for ch_off in (-0.052, 0.052):
+        b.add_cyl(shaft_x + ch_off, 2.52, hoist_z, 0.0085, 0.0085, 2.74, "stainless", segs=6)
+        # Periodic chain link bead accents so pull-chain reads as textured links, not a smooth wire!
+        for lk_i in range(12):
+            ly_lk = 1.24 + lk_i * 0.22
+            b.add_box(shaft_x + ch_off, ly_lk, hoist_z, 0.018, 0.026, 0.014, "galv_steel", bevel=0.0, segments=1)
+    # Bottom chain return loop + wall-mounted steel chain-keeper cleat at y = 1.22
+    b.add_cyl(shaft_x, 1.15, hoist_z, 0.054, 0.054, 0.014, "stainless", segs=10, rx=math.pi * 0.5)
+    b.add_box(-0.08, 1.24, hoist_z, 0.16, 0.055, 0.044, "cast_iron", bevel=0.003, segments=1)
+
     # Thick sculpted bottom black rubber weatherstrip astragal seal + aluminum retainer channel
     b.add_box(-0.028, 0.068, 0.0, 0.068, 0.024, 3.24, "galv_steel", bevel=0.002, segments=1)
     b.add_box(-0.026, 0.030, 0.0, 0.082, 0.060, 3.26, "rubber", bevel=0.006, segments=2)
@@ -3967,7 +4130,7 @@ def export_glb():
         export_materials="EXPORT",
         export_vertex_color="ACTIVE",
         export_image_format="JPEG",
-        export_image_quality=80,
+        export_image_quality=75,
         export_draco_mesh_compression_enable=True,
         export_draco_mesh_compression_level=6,
         export_draco_position_quantization=14,

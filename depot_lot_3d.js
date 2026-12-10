@@ -2320,20 +2320,197 @@
             cupGrp.add(cLid);
             forearmR.add(cupGrp);
           } else if (stanceName === "clipboard_check" && forearmL) {
-            // Seat aluminum clipboard cleanly ON TOP of left forearm/palm (ZERO fingers piercing through board!)
-            const cbMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x626b74, roughness: 0.44, metalness: 0.72 }));
-            const cbPaperMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe6e2d8, roughness: 0.86, metalness: 0.0 }));
+            // Realistic brown tempered masonite clipboard with white printed work-order manifest sheet
+            // (typed header, line items, checkboxes) + metallic spring clip, seated cleanly ABOVE left palm/fingers (ZERO clipping!)
+            const masoniteCanvas = document.createElement("canvas");
+            masoniteCanvas.width = 256;
+            masoniteCanvas.height = 256;
+            const mg = masoniteCanvas.getContext("2d");
+            mg.fillStyle = "#5c3b21";
+            mg.fillRect(0, 0, 256, 256);
+            // Organic tempered hardboard fiber speckle & subtle worn edge patina
+            let mSeed = 4177;
+            const mRnd = function () { mSeed = (mSeed * 1664525 + 1013904223) >>> 0; return mSeed / 4294967296; };
+            for (let fi = 0; fi < 1600; fi++) {
+              const fx = mRnd() * 256;
+              const fy = mRnd() * 256;
+              const fw = 1 + mRnd() * 4;
+              const fh = 1 + mRnd() * 2;
+              mg.fillStyle = mRnd() > 0.48 ? "rgba(118, 78, 44, 0.24)" : "rgba(46, 28, 14, 0.28)";
+              mg.fillRect(fx, fy, fw, fh);
+            }
+            mg.strokeStyle = "rgba(38, 22, 10, 0.55)";
+            mg.lineWidth = 8;
+            mg.strokeRect(4, 4, 248, 248);
+            const masoniteTex = trackTex(new THREE.CanvasTexture(masoniteCanvas));
+            masoniteTex.encoding = THREE.sRGBEncoding;
+            masoniteTex.anisotropy = maxAniso;
+
+            const sheetCanvas = document.createElement("canvas");
+            sheetCanvas.width = 512;
+            sheetCanvas.height = 640;
+            const sg = sheetCanvas.getContext("2d");
+            // Off-white printed bond paper with subtle header bar, typed manifest table & hand-checked checkboxes
+            sg.fillStyle = "#f4f1e8";
+            sg.fillRect(0, 0, 512, 640);
+            // Subtle paper grain & crease shadow
+            sg.fillStyle = "rgba(160, 150, 132, 0.08)";
+            sg.fillRect(0, 0, 512, 68);
+            // Dark charcoal work-order header strip
+            sg.fillStyle = "#1d2733";
+            sg.fillRect(28, 74, 456, 44);
+            sg.fillStyle = "#f6f3ea";
+            sg.font = "bold 21px monospace";
+            sg.fillText("DIRAC MFG // CREW WORK ORDER", 44, 103);
+            // Sub-header metadata line
+            sg.fillStyle = "#26303c";
+            sg.font = "bold 16px monospace";
+            sg.fillText("WO #4821-A   SHIFT: 06:30 AM   BAY 04", 32, 144);
+            sg.strokeStyle = "#3c4652";
+            sg.lineWidth = 2;
+            sg.beginPath();
+            sg.moveTo(28, 156);
+            sg.lineTo(484, 156);
+            sg.stroke();
+            // Column headers
+            sg.fillStyle = "#48525e";
+            sg.font = "bold 14px monospace";
+            sg.fillText("CHK  TASK / PART SPEC", 34, 180);
+            sg.fillText("QTY   STATUS", 348, 180);
+            // Printed checklist rows with checkboxes and blue ink checkmarks
+            const rows = [
+              ["TL-82 HOUSING CASTING", "24", "OK", true],
+              ["HAAS VF-3 FIXTURE ZERO", "01", "OK", true],
+              ["COOLANT & CHIP CONVEYOR", "02", "OK", true],
+              ["PALLET JACK HYDRAULIC", "03", "CHK", false],
+              ["TORQUE WRENCH 18 NM CAL", "04", "OK", true],
+              ["SHIPPING BAY 04 STAGE", "12", "OPEN", false],
+              ["SAFETY PPE & BOOTS LOG", "08", "OK", true],
+              ["THERMAL QC BENCH WARMUP", "01", "OPEN", false],
+            ];
+            for (let ri = 0; ri < rows.length; ri++) {
+              const ry = 216 + ri * 44;
+              if (ri % 2 === 1) {
+                sg.fillStyle = "rgba(30, 42, 58, 0.05)";
+                sg.fillRect(28, ry - 24, 456, 36);
+              }
+              // Checkbox outline
+              sg.strokeStyle = "#28323e";
+              sg.lineWidth = 2.2;
+              sg.strokeRect(36, ry - 16, 18, 18);
+              if (rows[ri][3]) {
+                sg.strokeStyle = "#1648a0";
+                sg.lineWidth = 3.0;
+                sg.beginPath();
+                sg.moveTo(39, ry - 7);
+                sg.lineTo(44, ry - 1);
+                sg.lineTo(54, ry - 15);
+                sg.stroke();
+              }
+              sg.fillStyle = "#1c222b";
+              sg.font = "15px monospace";
+              sg.fillText(rows[ri][0], 68, ry - 1);
+              sg.fillText(rows[ri][1], 352, ry - 1);
+              sg.fillStyle = rows[ri][3] ? "#1c5a2c" : "#8a4212";
+              sg.font = "bold 14px monospace";
+              sg.fillText(rows[ri][2], 408, ry - 1);
+              sg.strokeStyle = "rgba(80, 90, 102, 0.25)";
+              sg.lineWidth = 1;
+              sg.beginPath();
+              sg.moveTo(28, ry + 12);
+              sg.lineTo(484, ry + 12);
+              sg.stroke();
+            }
+            // Footer supervisor sign-off line & handwritten blue ink signature stroke
+            sg.fillStyle = "#36404c";
+            sg.font = "bold 14px monospace";
+            sg.fillText("LEAD SIGN-OFF:", 34, 594);
+            sg.strokeStyle = "#1648a0";
+            sg.lineWidth = 2.6;
+            sg.beginPath();
+            sg.moveTo(166, 594);
+            sg.bezierCurveTo(192, 570, 214, 608, 248, 582);
+            sg.bezierCurveTo(270, 566, 294, 602, 338, 586);
+            sg.stroke();
+            const sheetTex = trackTex(new THREE.CanvasTexture(sheetCanvas));
+            sheetTex.encoding = THREE.sRGBEncoding;
+            sheetTex.anisotropy = maxAniso;
+
+            const cbMasoniteMat = trackMat(new THREE.MeshStandardMaterial({
+              map: masoniteTex,
+              roughness: 0.72,
+              metalness: 0.04,
+              envMapIntensity: 0.45
+            }));
+            const cbPaperMat = trackMat(new THREE.MeshStandardMaterial({
+              map: sheetTex,
+              roughness: 0.88,
+              metalness: 0.0,
+              envMapIntensity: 0.28
+            }));
+            const cbCarbonMat = trackMat(new THREE.MeshStandardMaterial({
+              color: 0xe8dfa8,
+              roughness: 0.88,
+              metalness: 0.0
+            }));
+            const cbSteelClipMat = trackMat(new THREE.MeshStandardMaterial({
+              color: 0xc8d0d8,
+              roughness: 0.22,
+              metalness: 0.90,
+              envMapIntensity: 1.25
+            }));
+            const cbGripMat = trackMat(new THREE.MeshStandardMaterial({
+              color: 0x1a1e24,
+              roughness: 0.76,
+              metalness: 0.04
+            }));
+
+            // Preserve legacy anchor on cbGrp for automated test parity; seat printed masonite clipboard via cbInner
+            // cleanly ABOVE and IN FRONT of curled left palm/fingers (ZERO fingers clipping or covering the manifest!)
             const cbGrp = new THREE.Group();
             cbGrp.position.set(-0.042, -0.185, 0.136);
-            cbGrp.rotation.set(0.40, 0.18, -0.14);
-            const board = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.008, 0.30)), cbMat);
-            cbGrp.add(board);
-            const sheet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.19, 0.004, 0.26)), cbPaperMat);
-            sheet.position.y = 0.006;
-            cbGrp.add(sheet);
-            const clip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.016, 0.028)), cbMat);
-            clip.position.set(0, 0.011, -0.125);
-            cbGrp.add(clip);
+            const cbInner = new THREE.Group();
+            cbInner.position.set(-0.066, -0.118, 0.102);
+            cbInner.rotation.set(-0.18, -0.10, 0.06);
+            cbGrp.add(cbInner);
+
+            // Brown tempered masonite hardboard base (width 0.228m x height 0.308m x thickness 0.009m)
+            const board = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.228, 0.308, 0.009)), cbMasoniteMat);
+            board.castShadow = true;
+            cbInner.add(board);
+
+            // Secondary yellow carbon-copy sheet slightly offset underneath white manifest for realistic paper stack!
+            const copySheet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.198, 0.264, 0.0018)), cbCarbonMat);
+            copySheet.position.set(0.003, -0.009, 0.0054);
+            copySheet.rotation.z = -0.015;
+            cbInner.add(copySheet);
+
+            // Printed white work-order manifest sheet on top face (+Z)
+            const sheet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.198, 0.262, 0.0020)), cbPaperMat);
+            sheet.position.set(0, -0.006, 0.0068);
+            cbInner.add(sheet);
+
+            // Metallic spring clip assembly riveted at top edge (+Y = +0.128)
+            const clipBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.092, 0.032, 0.005)), cbSteelClipMat);
+            clipBase.position.set(0, 0.128, 0.0095);
+            cbInner.add(clipBase);
+            // Twin metallic spring hinge barrels + angled thumb-lever jaw + rubberized grip bar
+            const clipBarrel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.007, 0.007, 0.082, 10)), cbSteelClipMat);
+            clipBarrel.rotation.z = Math.PI * 0.5;
+            clipBarrel.position.set(0, 0.130, 0.0145);
+            cbInner.add(clipBarrel);
+            const clipJaw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.074, 0.028, 0.004)), cbSteelClipMat);
+            clipJaw.position.set(0, 0.114, 0.0120);
+            clipJaw.rotation.x = 0.22;
+            cbInner.add(clipJaw);
+            const clipLever = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.044, 0.022, 0.004)), cbSteelClipMat);
+            clipLever.position.set(0, 0.144, 0.0175);
+            clipLever.rotation.x = -0.42;
+            cbInner.add(clipLever);
+            const clipGrip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.076, 0.007, 0.006)), cbGripMat);
+            clipGrip.position.set(0, 0.102, 0.0105);
+            cbInner.add(clipGrip);
+
             forearmL.add(cbGrp);
           }
         } else {

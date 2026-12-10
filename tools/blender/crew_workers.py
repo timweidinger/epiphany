@@ -974,50 +974,115 @@ def build_photo_face_maps(name, photo_path, lm, skin_pore_plate, seed, size=768,
 
     albedo = side_skin * (1.0 - photo_w[:, :, None]) + sampled * photo_w[:, :, None]
 
-    # Warm reddish subsurface-scattering anatomical AO (eye sockets, nostrils, under-chin, collar base, ear crease!)
-    submental_ao = np.exp(-((adu / 0.17) ** 2 + ((vv - 0.215) / 0.038) ** 2)) * 0.21
+    # Warm reddish subsurface-scattering anatomical AO (eye sockets, eyelid crease, brow-bone, nostrils, nasolabial, under-chin, collar, ear crease!)
+    submental_ao = np.exp(-((adu / 0.17) ** 2 + ((vv - 0.215) / 0.038) ** 2)) * 0.22
     collar_ao = _smoothstep(0.14, 0.02, vv) * 0.24
-    ear_ao = np.exp(-(((adu - 0.25) / 0.038) ** 2 + ((vv - 0.57) / 0.075) ** 2)) * 0.09
-    eye_sock_ao = (
-        np.exp(-((((adu - 0.046) / 0.030) ** 2) + (((vv - 0.652) / 0.028) ** 2))) * 0.11
+    ear_ao = np.exp(-(((adu - 0.25) / 0.038) ** 2 + ((vv - 0.57) / 0.075) ** 2)) * 0.10
+    eye_sock_ao = np.exp(-((((adu - 0.046) / 0.032) ** 2) + (((vv - 0.652) / 0.028) ** 2))) * 0.13
+    # Crisp upper eyelid fold crease AO + soft lower lashline shadow pocket
+    eyelid_upper_ao = np.exp(-((((adu - 0.046) / 0.023) ** 2) + (((vv - 0.668) / 0.0075) ** 2))) * 0.18
+    eyelid_lower_ao = np.exp(-((((adu - 0.046) / 0.021) ** 2) + (((vv - 0.624) / 0.0070) ** 2))) * 0.09
+    # Soft brow-bone / orbital roof contact shading
+    brow_ao = np.exp(-((((adu - 0.048) / 0.034) ** 2) + (((vv - 0.686) / 0.014) ** 2))) * 0.10
+    # Deeper nostril alar crease & under-nose contact shading
+    nostril_ao = (
+        np.exp(-(((adu / 0.017) ** 2) + (((vv - 0.504) / 0.014) ** 2))) * 0.20
+        + np.exp(-((((adu - 0.020) / 0.0085) ** 2) + (((vv - 0.518) / 0.011) ** 2))) * 0.13
     )
-    nostril_ao = np.exp(-(((adu / 0.018) ** 2) + (((vv - 0.505) / 0.016) ** 2))) * 0.14
-    ao_mask = np.clip(submental_ao + collar_ao + ear_ao + eye_sock_ao + nostril_ao, 0.0, 0.44)
+    # Subtle nasolabial fold & oral-commissure contact shading
+    nl_u_target = 0.024 + np.clip((0.525 - vv) / 0.105, 0.0, 1.0) * 0.036
+    nasolabial_ao = (
+        np.exp(-(((adu - nl_u_target) / 0.009) ** 2))
+        * _smoothstep(0.415, 0.445, vv) * (1.0 - _smoothstep(0.510, 0.538, vv)) * 0.085
+    )
+    mouth_corner_ao = np.exp(-((((adu - 0.048) / 0.011) ** 2) + (((vv - 0.430) / 0.010) ** 2))) * 0.11
+    ao_mask = np.clip(
+        submental_ao + collar_ao + ear_ao + eye_sock_ao + eyelid_upper_ao + eyelid_lower_ao
+        + brow_ao + nostril_ao + nasolabial_ao + mouth_corner_ao,
+        0.0, 0.52,
+    )
     # Warm hemoglobin SSS shift in shadow crevices: red falls off much slower than green/blue!
     albedo *= (1.0 - ao_mask[:, :, None] * np.array([0.46, 0.84, 1.08], dtype=np.float32)[None, None, :])
-    # Subtle living dermal micro-warmth across cheeks, nose bridge & ears
+    # Inner tear-duct (caruncle) pink-red dermal warmth + subtle living cheek/nose/ear micro-blush
+    tear_duct_warm = np.exp(-((((adu - 0.024) / 0.0085) ** 2) + (((vv - 0.642) / 0.0075) ** 2))) * 0.115
     sss_blush = (
-        np.exp(-((((adu - 0.088) / 0.055) ** 2) + (((vv - 0.555) / 0.050) ** 2))) * 0.038
-        + np.exp(-(((adu / 0.025) ** 2) + (((vv - 0.535) / 0.040) ** 2))) * 0.028
+        np.exp(-((((adu - 0.088) / 0.055) ** 2) + (((vv - 0.555) / 0.050) ** 2))) * 0.040
+        + np.exp(-(((adu / 0.025) ** 2) + (((vv - 0.535) / 0.040) ** 2))) * 0.030
     )
-    albedo[:, :, 0] += sss_blush
-    albedo[:, :, 1] += sss_blush * 0.18
+    albedo[:, :, 0] += sss_blush + tear_duct_warm
+    albedo[:, :, 1] += sss_blush * 0.18 + tear_duct_warm * 0.24
+    albedo[:, :, 2] += tear_duct_warm * 0.18
     albedo = np.clip(albedo, 0.0, 1.0)
 
-    # Photo-derived micro-pore & wrinkle normal map + skin-zone ORM roughness
+    # High-Frequency Photographic Skin Pores + Forehead / Crow's-Feet / Nasolabial Micro-Wrinkle Normal Map
+    # + Realistic T-Zone (roughness 0.36) vs Matte Cheek/Jaw (roughness 0.58) ORM Map!
     lum = 0.299 * albedo[:, :, 0] + 0.587 * albedo[:, :, 1] + 0.114 * albedo[:, :, 2]
     idx_n = np.linspace(0, size - 1, norm_size).astype(np.int32)
     lum_n = lum[np.ix_(idx_n, idx_n)]
-    pore_n = pore_detail[np.ix_(idx_n, idx_n)]
     uu_n = uu[np.ix_(idx_n, idx_n)]
     vv_n = vv[np.ix_(idx_n, idx_n)]
     adu_n = np.abs(uu_n - 0.50)
 
-    smooth_l = _box_blur_2d(lum_n, radius=4)
-    hp_detail = np.clip((lum_n - smooth_l) * 2.1, -0.32, 0.32)
-    height_n = hp_detail * 0.68 + (pore_n - 1.0) * 0.30
-    norm_rgb = _height_to_normal(height_n, strength=1.85)
+    # Tile real macro skin pore plate 3x3 across head UV so individual dermal pores resolve crisply in closeups!
+    tile_sz = max(64, norm_size // 3)
+    pore_tile_rgb = _resize_rgb(skin_pore_plate, tile_sz, tile_sz)
+    pore_tile_l = 0.299 * pore_tile_rgb[:, :, 0] + 0.587 * pore_tile_rgb[:, :, 1] + 0.114 * pore_tile_rgb[:, :, 2]
+    pore_tile_l = pore_tile_l / max(float(pore_tile_l.mean()), 1e-4) - 1.0
+    pore_tiled = np.tile(pore_tile_l, (4, 4))[:norm_size, :norm_size]
+    # Add fine dermal micro-pore pitting (strongest on nose, inner cheeks & forehead; softer on temples)
+    pore_hf = (_fbm(norm_size, [42, 96, 168], seed=seed + 71) - 0.5) * 2.0
+    pore_pits = -np.clip((pore_hf - 0.28) * 1.9, 0.0, 1.0) * 0.45
+    pore_zone = (
+        0.55
+        + 0.45 * np.exp(-((adu_n / 0.115) ** 2 + ((vv_n - 0.56) / 0.16) ** 2))
+        + 0.35 * np.exp(-((adu_n / 0.032) ** 2 + ((vv_n - 0.54) / 0.055) ** 2))
+    )
+    dermal_pores = (pore_tiled * 0.65 + pore_hf * 0.28 + pore_pits * 0.55) * pore_zone
 
-    rough_n = np.full((norm_size, norm_size), 0.68, dtype=np.float32)
-    rough_n += (pore_n - 1.0) * 0.22
-    t_nose = np.exp(-((adu_n / 0.024) ** 2 + ((vv_n - 0.54) / 0.055) ** 2))
-    t_fh = np.exp(-((adu_n / 0.095) ** 2 + ((vv_n - 0.76) / 0.048) ** 2))
-    t_cheek = np.exp(-(((adu_n - 0.092) / 0.048) ** 2 + ((vv_n - 0.56) / 0.045) ** 2))
-    rough_n -= (t_nose * 0.18 + t_fh * 0.12 + t_cheek * 0.08)
-    lip_zone = np.exp(-((adu_n / 0.050) ** 2 + ((vv_n - 0.430) / 0.022) ** 2))
-    rough_n = rough_n * (1.0 - lip_zone * 0.72) + 0.36 * (lip_zone * 0.72)
+    # Anatomical facial micro-wrinkles (forehead horizontal expression lines, crow's-feet, nasolabial & eyelid creases, lip lines!)
+    fh_env = np.exp(-((adu_n / 0.095) ** 2 + ((vv_n - 0.758) / 0.044) ** 2))
+    fh_wave = np.sin((vv_n * 170.0 + 1.8 * np.sin(uu_n * 24.0 + seed * 0.3)))
+    fh_wrinkles = -np.clip(fh_wave, 0.0, 1.0) ** 2.0 * fh_env * 0.26
+
+    # Crow's-feet radiating subtly outward from outer eye corners (adu ~ 0.082..0.130, vv ~ 0.62..0.67)
+    cf_du = adu_n - 0.078
+    cf_dv = vv_n - 0.644
+    cf_r = np.sqrt(cf_du * cf_du + cf_dv * cf_dv) + 1e-5
+    cf_ang = np.arctan2(cf_dv, np.maximum(cf_du, 1e-4))
+    cf_env = _smoothstep(0.008, 0.022, cf_du) * np.exp(-((cf_r / 0.042) ** 2)) * np.exp(-((cf_ang / 0.72) ** 2))
+    cf_wrinkles = -np.clip(np.cos(cf_ang * 14.0), 0.0, 1.0) ** 2.2 * cf_env * 0.22
+
+    # Nasolabial fold crease + upper/lower eyelid creases + fine lip vermilion vertical micro-lines
+    nl_u_n = 0.024 + np.clip((0.525 - vv_n) / 0.105, 0.0, 1.0) * 0.036
+    nl_groove = -np.exp(-(((adu_n - nl_u_n) / 0.0065) ** 2)) * _smoothstep(0.415, 0.445, vv_n) * (1.0 - _smoothstep(0.510, 0.538, vv_n)) * 0.30
+    lid_groove = (
+        -np.exp(-((((adu_n - 0.046) / 0.022) ** 2) + (((vv_n - 0.668) / 0.0055) ** 2))) * 0.34
+        - np.exp(-((((adu_n - 0.046) / 0.020) ** 2) + (((vv_n - 0.624) / 0.0055) ** 2))) * 0.16
+    )
+    lip_zone = np.exp(-((adu_n / 0.048) ** 2 + ((vv_n - 0.430) / 0.020) ** 2))
+    lip_lines = -np.clip(np.sin(uu_n * 2.0 * math.pi * 195.0 + seed), 0.0, 1.0) ** 2.0 * lip_zone * 0.18
+
+    smooth_l = _box_blur_2d(lum_n, radius=4)
+    hp_detail = np.clip((lum_n - smooth_l) * 2.35, -0.34, 0.34)
     hz_n = hair_zone[np.ix_(idx_n, idx_n)]
-    rough_n = rough_n * (1.0 - hz_n) + 0.86 * hz_n
+    height_n = (
+        hp_detail * 0.52
+        + dermal_pores * 0.42 * (1.0 - hz_n * 0.75)
+        + (fh_wrinkles + cf_wrinkles + nl_groove + lid_groove + lip_lines) * (1.0 - hz_n)
+    )
+    norm_rgb = _height_to_normal(height_n, strength=2.65)
+
+    # Physically grounded skin roughness map: drier matte cheeks/jaw (0.58), oilier T-zone (0.36 nose, 0.38 forehead, 0.40 cheekbones)!
+    rough_n = np.full((norm_size, norm_size), 0.58, dtype=np.float32)
+    rough_n += np.clip(-dermal_pores * 0.08, -0.05, 0.06)
+    t_nose = np.exp(-((adu_n / 0.026) ** 2 + ((vv_n - 0.545) / 0.058) ** 2))
+    t_fh = np.exp(-((adu_n / 0.098) ** 2 + ((vv_n - 0.760) / 0.050) ** 2))
+    t_cheek = np.exp(-(((adu_n - 0.088) / 0.048) ** 2 + ((vv_n - 0.565) / 0.044) ** 2))
+    t_chin = np.exp(-((adu_n / 0.036) ** 2 + ((vv_n - 0.315) / 0.034) ** 2))
+    rough_n -= (t_nose * 0.22 + t_fh * 0.20 + t_cheek * 0.16 + t_chin * 0.12)
+    rough_n = np.clip(rough_n, 0.34, 0.64)
+    rough_n = rough_n * (1.0 - lip_zone * 0.76) + 0.32 * (lip_zone * 0.76)
+    rough_n = rough_n * (1.0 - hz_n) + 0.84 * hz_n
 
     return (
         _np_to_image(f"tex_face_{name}", albedo, "sRGB"),
@@ -1192,12 +1257,13 @@ def build_hair_card_materials(hair_sheet_plate):
     aniso_sheen = np.exp(-(((sv - 0.54) / 0.18) ** 2)) * (0.045 * strand_ridges)
     base_lum = np.clip((0.70 + 0.28 * strand_ridges + 0.09 * (melanin_var - 0.5)) * root_to_tip + aniso_sheen, 0.14, 0.94)
 
-    # Vertical-strand 512x512 normal map & natural matte-silky roughness ORM map (roughness 0.64-0.74, ZERO plastic glare!)
+    # Vertical-strand 256x256 normal map & natural matte-silky roughness ORM map (roughness 0.64-0.74, ZERO plastic glare!)
     strand_height = np.clip(strand_ridges * 0.72 + core_gauss * 0.28, 0.0, 1.0)
-    strand_norm = _np_to_image("tex_hair_strand_norm", _height_to_normal(strand_height, strength=1.9), "Non-Color")
+    idx_sn = np.linspace(0, ssz - 1, 256).astype(np.int32)
+    strand_norm = _np_to_image("tex_hair_strand_norm", _height_to_normal(strand_height[np.ix_(idx_sn, idx_sn)], strength=1.9), "Non-Color")
     sheen_band = np.exp(-(((sv - 0.54) / 0.18) ** 2)) * 0.035
     strand_rough = np.clip(0.72 - 0.05 * strand_ridges - sheen_band + 0.03 * _smoothstep(0.76, 1.0, sv), 0.64, 0.74)
-    strand_orm = _make_orm_image("tex_hair_strand_orm", strand_rough)
+    strand_orm = _make_orm_image("tex_hair_strand_orm", strand_rough[np.ix_(idx_sn, idx_sn)])
 
     # Shared neutral-warm 512x512 multi-strand RGBA PNG (used by 5 hair colors via glTF baseColorFactor!)
     rgba_base = np.zeros((ssz, ssz, 4), dtype=np.float32)
@@ -1330,7 +1396,7 @@ def build_torso_garment_atlas(name, denim_lum, mode, base_rgb, cloth_norm, cloth
       u = 0.50 is exact front centerline (+Z); u = 0.0/1.0 is center back (-Z).
       v = 0.0 is waist hem -> v = 1.0 is neck collar top!
     """
-    sz = 384
+    sz = 320
     v_lin = np.linspace(0.0, 1.0, sz, dtype=np.float32)
     u_lin = np.linspace(0.0, 1.0, sz, dtype=np.float32)
     uu, vv = np.meshgrid(u_lin, v_lin)
@@ -1431,11 +1497,25 @@ def build_torso_garment_atlas(name, denim_lum, mode, base_rgb, cloth_norm, cloth
                 btn = np.exp(-(((adu / 0.0055) ** 2) + (((vv - bv) / 0.010) ** 2))) * in_shirt
                 img *= (1.0 - btn[:, :, None] * 0.24)
 
-    # Baked anatomical under-armpit, waist-hem & under-collar Ambient Occlusion!
+    # Baked anatomical under-armpit, waist-hem, waistband bunching folds, chest pocket welt & lapel roll Cavity AO!
     armpit_ao = np.exp(-(((adu - 0.24) / 0.06) ** 2 + ((vv - 0.76) / 0.10) ** 2)) * 0.30
     hem_ao = _smoothstep(0.10, 0.0, vv) * 0.22
     collar_ao = _smoothstep(0.92, 1.0, vv) * 0.18
-    img *= (1.0 - np.clip(armpit_ao + hem_ao + collar_ao, 0.0, 0.48)[:, :, None])
+    if mode == "exec_suit":
+        # Subtle organic tailored drape & lapel-edge cavity AO (zero regular sine stripes!)
+        bx_t = (uu - 0.50) * 5.0
+        by_t = (vv - 0.34) * 3.2
+        br_t = np.sqrt(bx_t * bx_t + by_t * by_t) + 1e-4
+        fold_trough = np.exp(-(((br_t - 0.55) / 0.42) ** 2)) * np.clip(n1 - 0.42, 0.0, 1.0) * 0.12
+    else:
+        # Subtle organic waistband bunching fold shadow + chest pocket welt seam shadow (zero periodic zebra stripes!)
+        wb_env = _smoothstep(0.03, 0.10, vv) * (1.0 - _smoothstep(0.22, 0.34, vv))
+        wb_line1 = np.exp(-(((vv - (0.09 + 0.025 * np.sin(uu * 2.0 * math.pi * 2.0 + seed))) / 0.016) ** 2))
+        wb_line2 = np.exp(-(((vv - (0.17 + 0.022 * np.cos(uu * 2.0 * math.pi * 3.0 - seed))) / 0.018) ** 2))
+        fold_trough = (wb_line1 * 0.13 + wb_line2 * 0.10) * wb_env
+        pock_welt = np.exp(-(((vv - 0.66) / 0.008) ** 2)) * _smoothstep(0.055, 0.068, adu) * (1.0 - _smoothstep(0.145, 0.158, adu)) * 0.20
+        fold_trough = fold_trough + pock_welt
+    img *= (1.0 - np.clip(armpit_ao + hem_ao + collar_ao + fold_trough, 0.0, 0.52)[:, :, None])
 
     return make_pbr_mat(
         f"mat_torso_{name}",
@@ -1443,7 +1523,7 @@ def build_torso_garment_atlas(name, denim_lum, mode, base_rgb, cloth_norm, cloth
         normal_img=cloth_norm,
         orm_img=cloth_orm,
         specular=0.22,
-        normal_strength=0.40
+        normal_strength=0.66 if mode != "exec_suit" else 0.62
     )
 
 
@@ -1459,20 +1539,74 @@ def build_materials():
     wool_plate_raw = _load_rgb(os.path.join(PLATES_DIR, "suit_wool_fabric.jpg"))
     boot_plate_raw = _load_rgb(os.path.join(PLATES_DIR, "work_boot_leather.jpg"))
 
-    denim_plate = _resize_rgb(denim_plate_raw, 256, 256)
-    denim_lum = 0.299 * denim_plate[:, :, 0] + 0.587 * denim_plate[:, :, 1] + 0.114 * denim_plate[:, :, 2]
-    denim_hp = np.clip((denim_lum - _box_blur_2d(denim_lum, 6)) * 2.0, -0.32, 0.32)
-    fold_macro = _fbm(256, [2, 4, 8], seed=101)
-    cloth_norm = _np_to_image("tex_cloth_photo_norm", _height_to_normal(denim_hp * 0.50 + fold_macro * 0.50, 1.45), "Non-Color")
-    cloth_orm = _make_orm_image("tex_cloth_photo_orm", 0.78 + 0.16 * (1.0 - fold_macro))
+    # --- ORGANIC SCULPTED DIRECTIONAL CLOTH-FOLD NORMAL + SUBTLE CAVITY AO + ORM MAPS (ZERO ZEBRA STRIPES!) ---
+    csz = 256
+    cv_g, cu_g = np.meshgrid(np.linspace(0.0, 1.0, csz, dtype=np.float32), np.linspace(0.0, 1.0, csz, dtype=np.float32), indexing="ij")
+    c_adu = np.abs(cu_g - 0.50)
 
-    # Real photographic Italian worsted wool twill (suit_wool_fabric.jpg)
-    wool_plate = _resize_rgb(wool_plate_raw, 256, 256)
+    # Helper: create a single natural pinched cloth crease line (narrow shadowed trough + soft flanking fabric ridge, warped organically!)
+    def pinched_crease(v_center, width_v, amp, warp_field, u_mask=1.0):
+        d = (cv_g - (v_center + warp_field)) / width_v
+        # Deep narrow crease trough flanked by soft positive fabric rolls
+        return (-np.exp(-(d * d)) + 0.36 * np.exp(-((d - 1.35) ** 2)) + 0.36 * np.exp(-((d + 1.35) ** 2))) * amp * u_mask
+
+    # 1. Clean Heavy Twill Weave + Soft Organic Drape (for trousers & denim -> ZERO horizontal leg stripes!)
+    denim_plate = _resize_rgb(denim_plate_raw, csz, csz)
+    denim_lum = 0.299 * denim_plate[:, :, 0] + 0.587 * denim_plate[:, :, 1] + 0.114 * denim_plate[:, :, 2]
+    denim_hp = np.clip((denim_lum - _box_blur_2d(denim_lum, 6)) * 2.1, -0.30, 0.30)
+    fold_macro = _fbm(csz, [2, 5, 11], seed=101)
+    warp_w = (_fbm(csz, [2, 4], seed=117) - 0.5) * 0.055
+    canvas_twill = np.sin((cu_g * 54.0 + cv_g * 68.0) * math.pi) * 0.048
+    pants_h = denim_hp * 0.36 + (fold_macro - 0.5) * 0.34 + canvas_twill
+    pants_norm = _np_to_image("tex_pants_weave_norm", _height_to_normal(pants_h, 1.65), "Non-Color")
+
+    # 1b. Trades Workwear Shirt/Sleeve Fold Normal & ORM (3 distinct localized inner-elbow creases, 2 soft waistband folds, shoulder-cap pucker, heavy twill!)
+    inner_u = np.exp(-(((cu_g - 0.50) / 0.28) ** 2))
+    diag_tilt = (c_adu - 0.14) * 0.22
+    w_elbow_creases = (
+        pinched_crease(0.455 + diag_tilt, 0.022, 0.26, warp_w, inner_u)
+        + pinched_crease(0.510 - diag_tilt * 0.6, 0.025, 0.30, warp_w * 0.8, inner_u)
+        + pinched_crease(0.565 + diag_tilt * 0.5, 0.021, 0.22, -warp_w * 0.7, inner_u)
+    )
+    w_waist_creases = (
+        pinched_crease(0.11, 0.024, 0.24, warp_w * 1.1)
+        + pinched_crease(0.20, 0.028, 0.19, -warp_w * 0.9)
+    )
+    w_sh_env = _smoothstep(0.84, 0.92, cv_g) * (1.0 - _smoothstep(0.97, 1.00, cv_g))
+    w_sh_pucker = np.sin(cu_g * math.pi * 16.0 + warp_w * 20.0) * w_sh_env * 0.11
+    w_seam_groove = -np.exp(-(((c_adu - 0.018) / 0.005) ** 2)) * 0.15
+    cloth_h = denim_hp * 0.34 + (fold_macro - 0.5) * 0.32 + canvas_twill + w_elbow_creases + w_waist_creases + w_sh_pucker + w_seam_groove
+    cloth_cavity_ao = np.clip(1.0 - np.clip(-(w_elbow_creases + w_waist_creases) * 0.28, 0.0, 0.11), 0.89, 1.03)
+    cloth_norm = _np_to_image("tex_cloth_photo_norm", _height_to_normal(cloth_h, 1.85), "Non-Color")
+    cloth_orm = _make_orm_image("tex_cloth_photo_orm", np.clip(0.80 + 0.13 * (1.0 - fold_macro) + np.clip(-cloth_h * 0.10, -0.04, 0.07), 0.70, 0.95))
+
+    # 2. Executive Worsted-Wool Suit Jacket & Sleeve Fold Normal & ORM
+    #    (silky 45-deg worsted twill + 3 crisp tailored inner-elbow compression creases + lapel roll + gentle shoulder-cap seam!)
+    wool_plate = _resize_rgb(wool_plate_raw, csz, csz)
     wool_lum = 0.299 * wool_plate[:, :, 0] + 0.587 * wool_plate[:, :, 1] + 0.114 * wool_plate[:, :, 2]
-    wool_hp = np.clip((wool_lum - _box_blur_2d(wool_lum, 5)) * 2.2, -0.30, 0.30)
-    wool_fold = _fbm(256, [2, 5, 10], seed=105)
-    wool_norm = _np_to_image("tex_wool_norm", _height_to_normal(wool_fold * 0.62 + wool_hp * 0.38, 1.05), "Non-Color")
-    wool_orm = _make_orm_image("tex_wool_orm", 0.70 + 0.16 * (1.0 - wool_fold))
+    wool_hp = np.clip((wool_lum - _box_blur_2d(wool_lum, 5)) * 2.0, -0.26, 0.26)
+    wool_fold = _fbm(csz, [2, 5, 10], seed=105)
+    warp_s = (_fbm(csz, [2, 4], seed=129) - 0.5) * 0.048
+    wool_twill = np.sin((cu_g * 64.0 + cv_g * 64.0) * math.pi) * 0.042
+    # 3 crisp localized diagonal inner-elbow compression creases (fading cleanly out around outer bicep/tricep!)
+    s_el_diag = (c_adu - 0.12) * 0.26
+    s_el_creases = (
+        pinched_crease(0.445 + s_el_diag, 0.020, 0.28, warp_s, inner_u)
+        + pinched_crease(0.502 - s_el_diag * 0.45, 0.022, 0.32, warp_s * 0.7, inner_u)
+        + pinched_crease(0.558 + s_el_diag * 0.65, 0.019, 0.23, -warp_s * 0.8, inner_u)
+    )
+    # Subtle shoulder-cap sleeve-head seam puckering (v ~ 0.86..0.97)
+    s_sh_env = _smoothstep(0.85, 0.92, cv_g) * (1.0 - _smoothstep(0.97, 1.00, cv_g))
+    s_sh_pucker = np.sin(cu_g * math.pi * 18.0 + warp_s * 16.0) * s_sh_env * 0.11
+    # Crisp tailored lapel roll crease + gentle lower sleeve/hem drape
+    lapel_u = 0.034 + np.clip((cv_g - 0.32) / 0.54, 0.0, 1.0) * 0.068
+    s_lapel_roll = np.exp(-(((c_adu - lapel_u) / 0.011) ** 2)) * _smoothstep(0.30, 0.38, cv_g) * 0.22
+    s_hem_fold = pinched_crease(0.16, 0.030, 0.14, warp_s * 0.9, inner_u)
+    wool_h = wool_hp * 0.30 + (wool_fold - 0.5) * 0.30 + wool_twill + s_el_creases + s_sh_pucker + s_lapel_roll + s_hem_fold
+    # Very subtle cavity AO (only 0.91..1.02 -> crisp tailored Italian wool, NEVER blotchy or zebra-striped!)
+    wool_cavity_ao = np.clip(1.0 - np.clip(-(s_el_creases + s_hem_fold) * 0.22, 0.0, 0.09), 0.91, 1.02)
+    wool_norm = _np_to_image("tex_wool_norm", _height_to_normal(wool_h, 1.75), "Non-Color")
+    wool_orm = _make_orm_image("tex_wool_orm", np.clip(0.72 + 0.12 * (1.0 - wool_fold) + np.clip(-wool_h * 0.09, -0.04, 0.06), 0.62, 0.88))
 
     # Real photographic full-grain oiled work boot leather (work_boot_leather.jpg)
     boot_plate = _resize_rgb(boot_plate_raw, 256, 256)
@@ -1481,18 +1615,30 @@ def build_materials():
     leather_orm = _make_orm_image("tex_leather_orm", 0.48 + 0.26 * (1.0 - boot_lum))
     dress_leather_orm = _make_orm_image("tex_dress_leather_orm", 0.18 + 0.12 * (1.0 - boot_lum))
 
-    pore_256 = _resize_rgb(skin_pore_plate, sz, sz)
-    pore_l = 0.299 * pore_256[:, :, 0] + 0.587 * pore_256[:, :, 1] + 0.114 * pore_256[:, :, 2]
-    skin_norm = _np_to_image("tex_body_skin_norm", _height_to_normal(pore_l, 1.25), "Non-Color")
-    skin_orm = _make_orm_image("tex_body_skin_orm", 0.64 + 0.14 * (1.0 - pore_l))
+    # High-Frequency Body/Hand/Neck Skin Pore Normal (256x256, 2x2 tiled dermal pores!) & Realistic Skin Roughness Variation (0.42..0.58)
+    bsz = 256
+    b_tile = bsz // 2
+    p_tile = _resize_rgb(skin_pore_plate, b_tile, b_tile)
+    p_tile_l = 0.299 * p_tile[:, :, 0] + 0.587 * p_tile[:, :, 1] + 0.114 * p_tile[:, :, 2]
+    pore_l = np.tile(p_tile_l, (2, 2))
+    body_hf = (_fbm(bsz, [24, 56], seed=333) - 0.5) * 2.0
+    body_h = (pore_l / max(float(pore_l.mean()), 1e-4) - 1.0) * 0.72 + body_hf * 0.28
+    skin_norm = _np_to_image("tex_body_skin_norm", _height_to_normal(body_h, 2.25), "Non-Color")
+    body_rough_var = _fbm(bsz, [4, 10], seed=339)
+    skin_orm = _make_orm_image("tex_body_skin_orm", np.clip(0.46 + 0.14 * body_rough_var - body_h * 0.08, 0.38, 0.62))
 
-    def tinted_plate_tex(name, base_lum, tint_rgb, seed, contrast=0.38):
-        n1 = _fbm(256, [3, 7], seed=seed)
+    def tinted_plate_tex(name, base_lum, tint_rgb, seed, contrast=0.38, cavity_ao=None):
+        h_s, w_s = base_lum.shape
+        n1 = _fbm(h_s, [3, 7], seed=seed)
         ratio = (base_lum / max(float(base_lum.mean()), 1e-4) - 1.0) * contrast + 1.0
-        img = np.zeros((256, 256, 3), dtype=np.float32)
+        img = np.zeros((h_s, w_s, 3), dtype=np.float32)
         for c in range(3):
             img[:, :, c] = tint_rgb[c] * ratio * (0.86 + 0.24 * n1)
-        return _np_to_image(name, img, "sRGB")
+        if cavity_ao is not None:
+            img *= cavity_ao[:, :, None]
+        if h_s != 256:
+            img = _resize_rgb(np.clip(img, 0.0, 1.0), 256, 256)
+        return _np_to_image(name, np.clip(img, 0.0, 1.0), "sRGB")
 
     # ALL 8 COMPLETELY DISTINCT STUDIO PHOTOGRAMMETRY FACE ATLASES (ZERO CLONES!)
     photo_landmarks = {
@@ -1531,8 +1677,8 @@ def build_materials():
     }
     sampled_skins = {}
     for fkey, (fpath, lm, sd, skin_key) in photo_landmarks.items():
-        f_alb, f_norm, f_orm, sk_rgb, _hr_rgb = build_photo_face_maps(fkey, fpath, lm, skin_pore_plate, sd, size=576, norm_size=384)
-        mats[fkey] = make_pbr_mat(f"mat_{fkey}", albedo_img=f_alb, normal_img=f_norm, orm_img=f_orm, specular=0.38, normal_strength=0.58)
+        f_alb, f_norm, f_orm, sk_rgb, _hr_rgb = build_photo_face_maps(fkey, fpath, lm, skin_pore_plate, sd, size=576, norm_size=416)
+        mats[fkey] = make_pbr_mat(f"mat_{fkey}", albedo_img=f_alb, normal_img=f_norm, orm_img=f_orm, specular=0.42, normal_strength=0.88)
         sampled_skins[skin_key] = sk_rgb
 
     def body_skin_mat(name, base_rgb, seed):
@@ -1541,7 +1687,7 @@ def build_materials():
         img = np.zeros((sz, sz, 3), dtype=np.float32)
         for c in range(3):
             img[:, :, c] = base_rgb[c] * (0.88 + 0.14 * ratio + 0.06 * (sn - 0.5))
-        return make_pbr_mat(name, albedo_img=_np_to_image("tex_" + name, img, "sRGB"), normal_img=skin_norm, orm_img=skin_orm, specular=0.28, normal_strength=0.28)
+        return make_pbr_mat(name, albedo_img=_np_to_image("tex_" + name, img, "sRGB"), normal_img=skin_norm, orm_img=skin_orm, specular=0.36, normal_strength=0.68)
 
     for sk_key, sk_rgb in sampled_skins.items():
         mats[sk_key] = body_skin_mat("mat_" + sk_key, sk_rgb, 301 + len(mats))
@@ -1580,38 +1726,63 @@ def build_materials():
         inner_rgb=(0.88, 0.84, 0.78), tie_rgb=None
     )
 
-    # Separate 3D Draped Hi-Vis Safety Vest Material with Retroreflective 3M Silver Bands & Black Piping!
-    v_sz = 384
+    # Separate 3D Draped Hi-Vis Safety Vest Material with Organic Waistband Bunching Folds, Pocket Welt Stitching,
+    # Heavy Twill Weave, Reflective Tape Edge Seams & Subtle Cavity AO!
+    v_sz = 256
     vu, vv = np.meshgrid(np.linspace(0.0, 1.0, v_sz, dtype=np.float32), np.linspace(0.0, 1.0, v_sz, dtype=np.float32))
     v_adu = np.abs(vu - 0.50)
-    vn = _fbm(v_sz, [4, 10, 20], seed=291)
+    vn = _fbm(v_sz, [3, 8, 16], seed=291)
+    v_warp = (_fbm(v_sz, [2, 4], seed=297) - 0.5) * 0.045
+    v_twill = np.sin((vu * 56.0 + vv * 66.0) * math.pi) * 0.048
+    # 2 natural horizontal waistband bunching creases (organic, zero periodic stripes!)
+    v_wb_folds = (
+        (-np.exp(-(((vv - (0.10 + v_warp)) / 0.022) ** 2)) + 0.35 * np.exp(-(((vv - (0.13 + v_warp)) / 0.022) ** 2))) * 0.26
+        + (-np.exp(-(((vv - (0.19 - v_warp * 0.8)) / 0.024) ** 2)) + 0.35 * np.exp(-(((vv - (0.22 - v_warp * 0.8)) / 0.024) ** 2))) * 0.20
+    )
+    # Reflective 3M tape stitched edge seam grooves at both horizontal bands & vertical shoulder strips
+    v_tape_seams = (
+        np.exp(-(((vv - 0.186) / 0.005) ** 2)) + np.exp(-(((vv - 0.274) / 0.005) ** 2))
+        + np.exp(-(((vv - 0.426) / 0.005) ** 2)) + np.exp(-(((vv - 0.514) / 0.005) ** 2))
+        + np.exp(-(((v_adu - 0.085) / 0.005) ** 2)) * _smoothstep(0.48, 0.54, vv)
+        + np.exp(-(((v_adu - 0.145) / 0.005) ** 2)) * _smoothstep(0.48, 0.54, vv)
+    ) * 0.26
+    # Pocket welt stitching seams (chest ID pocket & lower dual utility pockets)
+    v_pock_seams = (
+        np.exp(-(((vv - 0.30) / 0.006) ** 2)) * _smoothstep(0.06, 0.07, v_adu) * (1.0 - _smoothstep(0.14, 0.15, v_adu))
+        + np.exp(-(((vv - 0.66) / 0.006) ** 2)) * _smoothstep(0.05, 0.06, v_adu) * (1.0 - _smoothstep(0.12, 0.13, v_adu))
+    ) * 0.28
+    v_zip_pucker = np.sin(vv * 48.0) * np.exp(-(((v_adu - 0.056) / 0.012) ** 2)) * 0.11
+    v_height = (vn - 0.5) * 0.34 + v_twill + v_wb_folds + v_zip_pucker - v_tape_seams - v_pock_seams
+    v_cavity_ao = np.clip(1.0 - np.clip(-v_height * 0.26, 0.0, 0.15), 0.85, 1.03)
+    vest_norm = _np_to_image("tex_hivis_vest_norm", _height_to_normal(v_height, 1.95), "Non-Color")
+
     v_img = np.zeros((v_sz, v_sz, 3), dtype=np.float32)
-    v_rough = np.full((v_sz, v_sz), 0.78, dtype=np.float32)
+    v_rough = np.clip(0.76 + 0.14 * (1.0 - vn) + np.clip(-v_height * 0.12, -0.05, 0.08), 0.66, 0.94)
     for c, vc in enumerate((0.64, 0.78, 0.10)):
-        v_img[:, :, c] = vc * (0.84 + 0.24 * vn)
+        v_img[:, :, c] = np.clip(vc * (0.86 + 0.20 * vn) * v_cavity_ao, 0.0, 1.0)
     # Clean hi-vis ANSI yellow-lime fabric (real 3D raised 3M silver reflective strips & 3D pockets sit cleanly outside!)
     piping = np.clip(_smoothstep(0.035, 0.008, vv) + _smoothstep(0.955, 0.992, vv), 0.0, 1.0)
     v_img *= (1.0 - piping[:, :, None] * 0.85)
     mats["hivis_vest_3d"] = make_pbr_mat(
         "mat_hivis_vest_3d",
         albedo_img=_np_to_image("tex_hivis_vest_3d", v_img, "sRGB"),
-        normal_img=cloth_norm,
+        normal_img=vest_norm,
         orm_img=_make_orm_image("tex_hivis_vest_orm", v_rough),
-        specular=0.40,
-        normal_strength=0.45,
+        specular=0.36,
+        normal_strength=0.72,
         double_sided=True,
     )
     mats["vest_piping"] = make_pbr_mat("mat_vest_piping", albedo_rgb=(0.06, 0.07, 0.08), roughness=0.82, specular=0.18)
 
-    # Matching Sleeve & Trouser Materials
-    mats["shirt_dickies"] = make_pbr_mat("mat_shirt_dickies", albedo_img=tinted_plate_tex("tex_shirt_navy_work", denim_lum, (0.13, 0.17, 0.24), 201, 0.42), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.22, normal_strength=0.45)
-    mats["jacket_olive"] = make_pbr_mat("mat_jacket_olive", albedo_img=tinted_plate_tex("tex_jacket_olive", denim_lum, (0.20, 0.24, 0.18), 215, 0.42), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.20, normal_strength=0.46)
-    mats["denim_indigo"] = make_pbr_mat("mat_denim_indigo", albedo_img=tinted_plate_tex("tex_denim_photo", denim_lum, (0.13, 0.20, 0.30), 202, 0.55), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.20, normal_strength=0.52)
-    mats["hoodie_charcoal"] = make_pbr_mat("mat_hoodie_charcoal", albedo_img=tinted_plate_tex("tex_hoodie_char", denim_lum, (0.25, 0.28, 0.32), 204, 0.36), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.18, normal_strength=0.44)
-    mats["pants_mechanic"] = make_pbr_mat("mat_pants_mechanic", albedo_img=tinted_plate_tex("tex_pants_mech", denim_lum, (0.09, 0.10, 0.12), 206, 0.38), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.20, normal_strength=0.46)
-    mats["hoodie_navy"] = make_pbr_mat("mat_hoodie_navy", albedo_img=tinted_plate_tex("tex_hoodie_navy", denim_lum, (0.12, 0.17, 0.26), 211, 0.34), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.16, normal_strength=0.42)
-    mats["cargo_dark"] = make_pbr_mat("mat_cargo_dark", albedo_img=tinted_plate_tex("tex_cargo_dark", denim_lum, (0.15, 0.16, 0.16), 212, 0.36), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.18, normal_strength=0.42)
-    mats["canvas_duck"] = make_pbr_mat("mat_canvas_duck", albedo_img=tinted_plate_tex("tex_canvas_duck", denim_lum, (0.42, 0.32, 0.20), 208, 0.38), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.18, normal_strength=0.45)
+    # Matching Sleeve & Trouser Materials (shirts/hoodies use organic elbow/waist folds; trousers use clean twill weave!)
+    mats["shirt_dickies"] = make_pbr_mat("mat_shirt_dickies", albedo_img=tinted_plate_tex("tex_shirt_navy_work", denim_lum, (0.13, 0.17, 0.24), 201, 0.40, cavity_ao=cloth_cavity_ao), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.22, normal_strength=0.68)
+    mats["jacket_olive"] = make_pbr_mat("mat_jacket_olive", albedo_img=tinted_plate_tex("tex_jacket_olive", denim_lum, (0.20, 0.24, 0.18), 215, 0.40, cavity_ao=cloth_cavity_ao), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.20, normal_strength=0.68)
+    mats["denim_indigo"] = make_pbr_mat("mat_denim_indigo", albedo_img=tinted_plate_tex("tex_denim_photo", denim_lum, (0.13, 0.20, 0.30), 202, 0.52), normal_img=pants_norm, orm_img=cloth_orm, specular=0.20, normal_strength=0.58)
+    mats["hoodie_charcoal"] = make_pbr_mat("mat_hoodie_charcoal", albedo_img=tinted_plate_tex("tex_hoodie_char", denim_lum, (0.25, 0.28, 0.32), 204, 0.34, cavity_ao=cloth_cavity_ao), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.18, normal_strength=0.66)
+    mats["pants_mechanic"] = make_pbr_mat("mat_pants_mechanic", albedo_img=tinted_plate_tex("tex_pants_mech", denim_lum, (0.09, 0.10, 0.12), 206, 0.36), normal_img=pants_norm, orm_img=cloth_orm, specular=0.20, normal_strength=0.56)
+    mats["hoodie_navy"] = make_pbr_mat("mat_hoodie_navy", albedo_img=tinted_plate_tex("tex_hoodie_navy", denim_lum, (0.12, 0.17, 0.26), 211, 0.32, cavity_ao=cloth_cavity_ao), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.16, normal_strength=0.66)
+    mats["cargo_dark"] = make_pbr_mat("mat_cargo_dark", albedo_img=tinted_plate_tex("tex_cargo_dark", denim_lum, (0.15, 0.16, 0.16), 212, 0.34), normal_img=pants_norm, orm_img=cloth_orm, specular=0.18, normal_strength=0.56)
+    mats["canvas_duck"] = make_pbr_mat("mat_canvas_duck", albedo_img=tinted_plate_tex("tex_canvas_duck", denim_lum, (0.42, 0.32, 0.20), 208, 0.36), normal_img=pants_norm, orm_img=cloth_orm, specular=0.18, normal_strength=0.58)
 
     # Flannel sleeve material
     plaid = np.zeros((sz, sz, 3), dtype=np.float32)
@@ -1620,16 +1791,17 @@ def build_materials():
     tx = np.exp(-((((x_idx % 64) - 32.0) / 2.2) ** 2))
     ty = np.exp(-((((y_idx % 64) - 32.0) / 2.2) ** 2))
     fl_n = _fbm(sz, [3, 8], seed=207)
+    fl_ao = _resize_rgb(np.stack([cloth_cavity_ao] * 3, axis=-1), sz, sz)[:, :, 0]
     for c, (rc, cc, wc) in enumerate(((0.44, 0.11, 0.55), (0.16, 0.10, 0.42), (0.09, 0.11, 0.28))):
         bc = rc * (1.0 - 0.55 * bx) * (1.0 - 0.55 * by) + cc * (0.45 * bx + 0.45 * by - 0.25 * bx * by)
         acc = np.maximum(tx, ty) * 0.40
-        plaid[:, :, c] = (bc * (1.0 - acc) + wc * acc) * (0.88 + 0.18 * fl_n)
-    mats["flannel_rust"] = make_pbr_mat("mat_flannel_rust", albedo_img=_np_to_image("tex_flannel_rust", plaid, "sRGB"), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.16, normal_strength=0.40)
+        plaid[:, :, c] = np.clip((bc * (1.0 - acc) + wc * acc) * (0.88 + 0.18 * fl_n) * fl_ao, 0.0, 1.0)
+    mats["flannel_rust"] = make_pbr_mat("mat_flannel_rust", albedo_img=_np_to_image("tex_flannel_rust", plaid, "sRGB"), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.16, normal_strength=0.64)
 
-    # Real photographic Italian wool suit sleeves & trousers (suit_wool_fabric.jpg!)
-    mats["suit_charcoal"] = make_pbr_mat("mat_suit_charcoal", albedo_img=tinted_plate_tex("tex_suit_charcoal", wool_lum, (0.14, 0.15, 0.17), 221, 0.36), normal_img=wool_norm, orm_img=wool_orm, specular=0.24, normal_strength=0.38)
-    mats["suit_slate"] = make_pbr_mat("mat_suit_slate", albedo_img=tinted_plate_tex("tex_suit_slate", wool_lum, (0.18, 0.20, 0.23), 224, 0.36), normal_img=wool_norm, orm_img=wool_orm, specular=0.24, normal_strength=0.38)
-    mats["suit_navy"] = make_pbr_mat("mat_suit_navy", albedo_img=tinted_plate_tex("tex_suit_navy", wool_lum, (0.09, 0.12, 0.21), 222, 0.36), normal_img=wool_norm, orm_img=wool_orm, specular=0.25, normal_strength=0.38)
+    # Real photographic Italian wool suit jackets, lapels, sleeves & trousers (tailored worsted twill + organic elbow/shoulder/lapel creases!)
+    mats["suit_charcoal"] = make_pbr_mat("mat_suit_charcoal", albedo_img=tinted_plate_tex("tex_suit_charcoal", wool_lum, (0.14, 0.15, 0.17), 221, 0.34, cavity_ao=wool_cavity_ao), normal_img=wool_norm, orm_img=wool_orm, specular=0.24, normal_strength=0.68)
+    mats["suit_slate"] = make_pbr_mat("mat_suit_slate", albedo_img=tinted_plate_tex("tex_suit_slate", wool_lum, (0.18, 0.20, 0.23), 224, 0.34, cavity_ao=wool_cavity_ao), normal_img=wool_norm, orm_img=wool_orm, specular=0.24, normal_strength=0.68)
+    mats["suit_navy"] = make_pbr_mat("mat_suit_navy", albedo_img=tinted_plate_tex("tex_suit_navy", wool_lum, (0.09, 0.12, 0.21), 222, 0.34, cavity_ao=wool_cavity_ao), normal_img=wool_norm, orm_img=wool_orm, specular=0.25, normal_strength=0.68)
     mats["shirt_crisp_white"] = make_pbr_mat("mat_shirt_crisp_white", albedo_rgb=(0.90, 0.91, 0.93), normal_img=wool_norm, orm_img=_make_orm_image("tex_shirt_white_orm", np.full((sz, sz), 0.70, dtype=np.float32)), specular=0.24, normal_strength=0.16)
     mats["shirt_light_blue"] = make_pbr_mat("mat_shirt_light_blue", albedo_rgb=(0.74, 0.82, 0.91), normal_img=wool_norm, orm_img=_make_orm_image("tex_shirt_blue_orm", np.full((sz, sz), 0.70, dtype=np.float32)), specular=0.24, normal_strength=0.16)
     mats["blouse_ivory"] = make_pbr_mat("mat_blouse_ivory", albedo_rgb=(0.88, 0.84, 0.78), normal_img=wool_norm, orm_img=_make_orm_image("tex_blouse_ivory_orm", np.full((sz, sz), 0.44, dtype=np.float32)), specular=0.38, normal_strength=0.14)
@@ -2254,14 +2426,43 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         return p[1] - scalp_min_y(p)
 
     if style == "cap_machinist":
+        # Let nape & sideburn hair reach smoothly UP UNDER the cap rim (ZERO bald skin band!),
+        # while clamp_cap_machinist_pt pulls every vertex >= 3.5 mm radially INSIDE the cap crown & headband!
+        cap_rim_y = head_top_y - 0.067
         scalp_faces = [
             f for f in head_faces
-            if is_scalp_pt(head_verts[f].mean(axis=0)) and float(head_verts[f, 1].mean()) < head_top_y - 0.064
+            if is_scalp_pt(head_verts[f].mean(axis=0))
+            and float(head_verts[f, 1].mean()) < cap_rim_y + 0.006
         ]
     else:
         scalp_faces = [f for f in head_faces if is_scalp_pt(head_verts[f].mean(axis=0))]
     if not scalp_faces:
         return ribbon_verts
+
+    # Exact baseball cap inner-clearance clamp for cap_machinist (pulls every hair vertex >= 3.6 mm INSIDE cap crown & headband perimeter!)
+    cap_cz_ref = float(head_center[2]) + 0.004
+    cap_rim_y_ref = head_top_y - 0.067
+
+    def clamp_cap_machinist_pt(pt, margin_m=0.0038):
+        if style != "cap_machinist":
+            return pt
+        out = pt.copy()
+        # Allow hair to tuck 6mm cleanly inside the underside of the cap rim (eliminating any skin gap!), never higher
+        if out[1] > cap_rim_y_ref + 0.006:
+            out[1] = cap_rim_y_ref + 0.006
+        # Strict radial inward tuck across the upper 18mm approaching & entering the cap headband perimeter
+        if out[1] > cap_rim_y_ref - 0.016:
+            t_band = float(_smoothstep(cap_rim_y_ref - 0.016, cap_rim_y_ref - 0.003, float(out[1])))
+            max_rx = 0.095 - margin_m
+            max_rz = 0.111 - margin_m
+            dx_c = float(out[0])
+            dz_c = float(out[2] - cap_cz_ref)
+            nr = math.sqrt((dx_c / max_rx) ** 2 + (dz_c / max_rz) ** 2) + 1e-6
+            if nr > 1.0:
+                scale_in = 1.0 - (1.0 - 1.0 / nr) * (0.72 + 0.28 * t_band)
+                out[0] = dx_c * scale_in
+                out[2] = cap_cz_ref + dz_c * scale_in
+        return out
 
     # Natural scalp-hugging under-cap lofts (solid depth backing for DoF + zero bald forehead gap; ribbons own outer silhouette!)
     if style == "cap_machinist":
@@ -2298,8 +2499,9 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
 
         loft = side_loft * (1.0 - height_t * 0.52) + crown_loft * (height_t ** 0.85)
         if style == "cap_machinist":
-            cap_fade = float(_smoothstep(head_top_y - 0.062, head_top_y - 0.068, p[1]))
-            loft = 0.0048 * cap_fade
+            # Pull under-cap hair shell snugly inward approaching cap rim (ZERO black hair poking through cap shell!)
+            cap_fade = float(_smoothstep(cap_rim_y_ref - 0.004, cap_rim_y_ref - 0.018, p[1]))
+            loft = 0.0022 * cap_fade - 0.0022 * (1.0 - cap_fade)
         elif style != "buzz_fade":
             part_d = abs(dx - part_x)
             if height_t > 0.45 and dz > -0.04:
@@ -2307,7 +2509,7 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
                 loft = loft * (1.0 - part_groove)
         # Smoothly tuck hairline rim flush into forehead skin (including buzz_fade -> zero forehead step!)
         front_tuck = -0.0009 * ((1.0 - edge_ramp) ** 1.4) if (abs(ang) < 1.35 and style != "cap_machinist") else 0.0
-        shell_verts[vi] = p + n * (loft * edge_ramp + front_tuck)
+        shell_verts[vi] = clamp_cap_machinist_pt(p + n * (loft * edge_ramp + front_tuck))
 
     def shell_uv_fn(p, vi):
         dx = float(p[0] - head_center[0])
@@ -2524,6 +2726,12 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
             cur = nxt
             cur_dir = step_dir
 
+        if cap_y_limit is not None:
+            for si_c in range(len(spine)):
+                if spine[si_c][1] > cap_y_limit:
+                    spine[si_c][1] = cap_y_limit
+                if style == "cap_machinist":
+                    spine[si_c] = clamp_cap_machinist_pt(spine[si_c], margin_m=0.0042)
         vs = add_hair_card_strip(
             bm, spine, widths, c_nrms, mat_idx,
             ci_idx + int(rng.integers(0, 8)),
@@ -2531,27 +2739,33 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
             n_clumps=8,
             arched=arched,
         )
+        if style == "cap_machinist":
+            # Enforce strict >= 3.2 mm cap clearance on EVERY generated ribbon corner vertex (not just spine centers!)
+            for rv in vs:
+                pt_g = np.array([float(rv.co.x), float(rv.co.z), float(-rv.co.y)], dtype=np.float32)
+                clamped_g = clamp_cap_machinist_pt(pt_g, margin_m=0.0038)
+                rv.co = g2b(float(clamped_g[0]), float(clamped_g[1]), float(clamped_g[2]))
         ribbon_verts.extend(vs)
 
-    # ---- CAP MACHINIST: 180 neat dark-espresso strands hugging snugly over dark under-cap beneath cap rim (ZERO speckled/striped nape!) ----
+    # ---- CAP MACHINIST: 160 neat dark-espresso strands hugging snugly beneath cap rim with >=3.5mm cap clearance (ZERO cap-hair clipping!) ----
     if style == "cap_machinist":
         low_ids = [
             i for i, p in enumerate(scalp_pts)
-            if p[1] < head_top_y - 0.072 and scalp_edge_dist(head_verts[scalp_vids[i]]) > 0.006
+            if p[1] < cap_rim_y_ref - 0.009 and scalp_edge_dist(head_verts[scalp_vids[i]]) > 0.006
         ]
         if low_ids:
-            for ci_idx, idx in enumerate(rng.choice(low_ids, size=100, replace=True)):
+            for ci_idx, idx in enumerate(rng.choice(low_ids, size=90, replace=True)):
                 emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_strand_idx,
-                            width_scale=0.84, len_scale=0.78, lift_m=0.0014, ci_idx=ci_idx,
-                            n_seg=3, arched=False, wave_amp=0.0003, cap_y_limit=head_top_y - 0.070)
-            for ci_idx, idx in enumerate(rng.choice(low_ids, size=50, replace=True)):
+                            width_scale=0.72, len_scale=0.74, lift_m=0.0008, ci_idx=ci_idx,
+                            n_seg=3, arched=False, wave_amp=0.0002, cap_y_limit=cap_rim_y_ref - 0.007)
+            for ci_idx, idx in enumerate(rng.choice(low_ids, size=45, replace=True)):
                 emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_strand_idx,
-                            width_scale=0.64, len_scale=0.82, lift_m=0.0020, ci_idx=ci_idx + 2,
-                            n_seg=3, arched=False, wave_amp=0.0003, cap_y_limit=head_top_y - 0.070)
-            for ci_idx, idx in enumerate(rng.choice(low_ids, size=30, replace=True)):
+                            width_scale=0.56, len_scale=0.78, lift_m=0.0012, ci_idx=ci_idx + 2,
+                            n_seg=3, arched=False, wave_amp=0.0002, cap_y_limit=cap_rim_y_ref - 0.007)
+            for ci_idx, idx in enumerate(rng.choice(low_ids, size=25, replace=True)):
                 emit_ribbon(scalp_pts[int(idx)], scalp_nrms[int(idx)], hair_card_idx,
-                            width_scale=0.48, len_scale=0.84, lift_m=0.0025, ci_idx=ci_idx + 5,
-                            n_seg=3, arched=False, wave_amp=0.0003, cap_y_limit=head_top_y - 0.070)
+                            width_scale=0.44, len_scale=0.80, lift_m=0.0015, ci_idx=ci_idx + 5,
+                            n_seg=3, arched=False, wave_amp=0.0002, cap_y_limit=cap_rim_y_ref - 0.007)
         return ribbon_verts
 
     # ---- BUZZ FADE: 265 ultra-short tight-hugging textured clumps (ZERO floating halo or stray brow speck!) ----
@@ -3286,15 +3500,35 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
 
     if cfg.get("has_cap"):
         cap_i = mi["cap_canvas"]
-        cap_y = h_top - 0.062
+        # Structured canvas baseball cap seated cleanly over hairline (ZERO bald band & ZERO hair clipping!)
+        cap_y = h_top - 0.066
         cap_cz = float(hc_local[2]) + 0.004
         cap_rings = [
-            ellipse_ring(0.0, cap_y - 0.005, cap_cz, 0.093, 0.109, segs=24),
-            ellipse_ring(0.0, cap_y + 0.028, cap_cz - 0.002, 0.092, 0.106, segs=24),
-            ellipse_ring(0.0, cap_y + 0.058, cap_cz - 0.004, 0.074, 0.085, segs=24),
-            ellipse_ring(0.0, cap_y + 0.076, cap_cz - 0.005, 0.036, 0.042, segs=24),
+            ellipse_ring(0.0, cap_y - 0.005, cap_cz, 0.090, 0.106, segs=24),
+            ellipse_ring(0.0, cap_y - 0.006, cap_cz, 0.096, 0.112, segs=24),
+            ellipse_ring(0.0, cap_y + 0.028, cap_cz - 0.002, 0.095, 0.109, segs=24),
+            ellipse_ring(0.0, cap_y + 0.060, cap_cz - 0.004, 0.076, 0.088, segs=24),
+            ellipse_ring(0.0, cap_y + 0.080, cap_cz - 0.005, 0.037, 0.043, segs=24),
         ]
         bm_add_loft(bm_h, cap_rings, mat_idx=cap_i, cap_start=False, cap_end=True)
+        # Programmatic cap-hair clearance audit: assert ZERO hair vertices poke outside (rx - 3mm, rz - 3mm) near/above cap rim!
+        cap_hair_mats = {hair_shell_i, hair_strand_i, hair_card_i}
+        cap_rim_chk = cap_y - 0.005
+        cap_clip_count = 0
+        for fv in bm_h.faces:
+            if fv.material_index not in cap_hair_mats:
+                continue
+            for vv_h in fv.verts:
+                gy_h = float(vv_h.co.z)
+                if gy_h >= cap_rim_chk - 0.006:
+                    gx_h = float(vv_h.co.x)
+                    gz_h = float(-vv_h.co.y)
+                    nr_h = math.sqrt((gx_h / 0.093) ** 2 + ((gz_h - cap_cz) / 0.109) ** 2)
+                    if nr_h > 1.0:
+                        cap_clip_count += 1
+        if cap_clip_count > 0:
+            raise RuntimeError(f"[CAP AUDIT FAIL] {cfg['name']}: {cap_clip_count} hair vertices clip within 3mm of cap rim/crown!")
+        print(f"[crew_workers] CAP CLEARANCE AUDIT PASS {cfg['name']}: cap_hair_clips=0 (strict >=3mm inward margin)")
         uv_l = bm_h.loops.layers.uv.verify()
         n_v = 12
         br_rows = []
@@ -3302,8 +3536,8 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             row_top, row_bot = [], []
             for bi in range(n_v + 1):
                 th = math.radians(-58.0 + (bi / n_v) * 116.0)
-                bx = (0.093 + rad_ext * 0.62) * math.sin(th)
-                bz = cap_cz + (0.107 + rad_ext) * math.cos(th)
+                bx = (0.096 + rad_ext * 0.62) * math.sin(th)
+                bz = cap_cz + (0.110 + rad_ext) * math.cos(th)
                 by = cap_y + drop_y - 0.008 * (1.0 - math.cos(th))
                 row_top.append(bm_h.verts.new(g2b(bx, by + thick, bz)))
                 row_bot.append(bm_h.verts.new(g2b(bx, by, bz)))
@@ -3800,11 +4034,26 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                 elif uv_mode == "skin":
                     lp[uv_up].uv = (float(p[0]) * 4.0 + 0.5, float(p[1]) * 4.0 + 0.5)
                 else:
+                    # Normalized arm-space sleeve UV: u=azimuth around sleeve [0..1], v=0.0 at wrist -> 0.50 at elbow -> 1.0 at shoulder!
+                    # Aligns directional elbow-bend compression creases & shoulder-cap seam puckering directly onto every sleeve!
                     sh_f = l_sh if side_f > 0 else r_sh
-                    lp[uv_up].uv = (
-                        (math.atan2(float(p[0] - sh_f[0]), float(p[2] - sh_f[2])) / (2.0 * math.pi) + 0.5) * 2.0,
-                        float(p[1]) * 2.2,
-                    )
+                    el_f = l_el if side_f > 0 else r_el
+                    ha_f = l_hand if side_f > 0 else r_hand
+                    up_dir_f = l_up_u if side_f > 0 else r_up_u
+                    fa_dir_f = l_fa_u if side_f > 0 else r_fa_u
+                    up_len = max(float(np.linalg.norm(el_f - sh_f)), 0.15)
+                    fa_len = max(float(np.linalg.norm(ha_f - el_f)), 0.15)
+                    proj_el_v = float(np.dot(p - el_f, fa_dir_f))
+                    if proj_el_v <= 0.0:
+                        proj_sh_v = float(np.dot(p - sh_f, up_dir_f))
+                        v_arm = 0.50 + 0.50 * max(0.0, min(1.0, 1.0 - proj_sh_v / up_len))
+                        axis_pt = sh_f + up_dir_f * max(0.0, min(up_len, proj_sh_v))
+                    else:
+                        v_arm = 0.50 * max(0.0, min(1.0, 1.0 - proj_el_v / fa_len))
+                        axis_pt = el_f + fa_dir_f * max(0.0, min(fa_len, proj_el_v))
+                    rad_v = p - axis_pt
+                    u_arm = (math.atan2(float(rad_v[0]) * side_f, float(rad_v[2])) / (2.0 * math.pi) + 0.5)
+                    lp[uv_up].uv = (u_arm, v_arm)
         except ValueError:
             pass
 
@@ -3834,6 +4083,29 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             if sl_int:
                 for _ in range(3):
                     bmesh.ops.smooth_vert(bm_upper, verts=sl_int, factor=0.38, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+                # Post-smooth 3D sculpted elbow-bend compression creases & shoulder-cap drape pleats on subdivided suit sleeves!
+                bm_upper.normal_update()
+                for sv in sl_int:
+                    pg = np.array([float(sv.co.x), float(sv.co.z), float(-sv.co.y)], dtype=np.float32)
+                    side_sv = 1.0 if pg[0] >= 0.0 else -1.0
+                    sh_sv = l_sh if side_sv > 0 else r_sh
+                    el_sv = l_el if side_sv > 0 else r_el
+                    fa_sv = l_fa_u if side_sv > 0 else r_fa_u
+                    pe_sv = float(np.dot(pg - el_sv, fa_sv))
+                    ng = np.array([float(sv.normal.x), float(sv.normal.z), float(-sv.normal.y)], dtype=np.float32)
+                    disp = 0.0
+                    # Diagonal elbow-crook compression pleats (breaks smooth cylinder silhouette on bent seated arms!)
+                    if abs(pe_sv) < 0.095:
+                        env_e = math.exp(-((pe_sv / 0.048) ** 2))
+                        inner_w = max(0.25, float(ng[2]) * 0.72 + 0.42)
+                        disp += 0.0028 * env_e * inner_w * math.sin(pe_sv * 98.0 + float(pg[0]) * side_sv * 24.0)
+                    # Subtle upper-arm shoulder-cap drape ripples
+                    d_sh_sv = float(np.linalg.norm(pg - sh_sv))
+                    if d_sh_sv < 0.13:
+                        env_s = math.exp(-(((d_sh_sv - 0.055) / 0.042) ** 2))
+                        disp += 0.0018 * env_s * math.sin(float(pg[2]) * 56.0 + float(pg[1]) * 38.0)
+                    if abs(disp) > 1e-5:
+                        sv.co += sv.normal * disp
 
     # Measure character's anatomical neck radius early so neckline trim ONLY cuts the neck cylinder (NEVER slices open trapezius/shoulders!)
     neck_ring_pts = v_posed[h_vids]
@@ -5070,7 +5342,7 @@ def export_glb():
         export_vertex_color="ACTIVE",
         export_materials="EXPORT",
         export_image_format="AUTO",
-        export_image_quality=64,
+        export_image_quality=51,
         export_draco_mesh_compression_enable=True,
         export_draco_mesh_compression_level=7,
         export_draco_position_quantization=12,
