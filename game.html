@@ -1320,7 +1320,8 @@ body.fpPaused #hud, body.fpSettingsOpen #hud { visibility: hidden; }
 #fpSettings .fpMenuBtn:hover { border-color: var(--line-amber); }
 #fpAct1Summary { grid-column: 1 / -1; }
 body:not(.act1Done) #fpAct1Summary { display: none; }
-@media (pointer: coarse) { #fpSettings .fpMenuBtn, #fpSettings .fpResume { min-height: 44px; } }
+#fpSettings { max-height: calc(100vh - 16px); overflow-y: auto; }
+@media (pointer: coarse) { #fpSettings .fpMenuBtn, #fpSettings .fpResume { min-height: 44px; } #fpSettings .fpKeys { display: none; } }
 /* Act 1 save sheet: Save Now up front; export, import and reset behind More; no milestones, day, cash or save-time chip. */
 body.actsLocked #scKpiGrid,
 body.actsLocked #scSaveStatus,
