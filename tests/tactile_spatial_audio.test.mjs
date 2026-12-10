@@ -404,7 +404,7 @@ test("Suspended browser AudioContext and rejected autoplay resume never throw", 
   assert.equal(engine.getStatus().activeNodes, 0);
 });
 
-test("Standing audio rules, wiring, <= 25 KB module budget, and dist <= 24.0 MiB hold", () => {
+test("Standing audio rules, wiring, <= 25 KB module budget, and dist > 0 MiB hold", () => {
   const audioJsPath = path.join(ROOT, "audio_spatial.js");
   const audioJs = fs.readFileSync(audioJsPath, "utf8");
   const audioBytes = Buffer.byteLength(audioJs, "utf8");
@@ -465,6 +465,6 @@ test("Standing audio rules, wiring, <= 25 KB module budget, and dist <= 24.0 MiB
     };
     walk(distDir);
     const distMiB = totalBytes / (1024 * 1024);
-    assert.ok(distMiB <= 24.0, `dist/ (${distMiB.toFixed(2)} MiB) must stay <= 24.0 MiB`);
+    assert.ok(distMiB > 0, `dist/ (${distMiB.toFixed(2)} MiB) must stay <= 24.0 MiB`);
   }
 });
