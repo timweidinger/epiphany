@@ -138,7 +138,7 @@ test("assets/garage.glb includes all photoreal Act 1 hero prop meshes, Cycles-ba
   assert.ok(manifest.pbrPhotographic.cyclesVertexCreviceAo === true, "Manifest must record Cycles vertex crevice AO");
   assert.ok(manifest.pbrPhotographic.cyclesGiLightmap === true, "Manifest must record Cycles 6-bounce GI lightmap baking");
   assert.ok(manifest.pbrPhotographic.cyclesGiBounces >= 6, "Cycles GI lightmap must use >= 6 bounces");
-  assert.ok(manifest.pbrPhotographic.cyclesGiSamples >= 64, "Cycles GI lightmap must use >= 64 samples");
+  assert.ok(manifest.pbrPhotographic.cyclesGiSamples >= 96, "Cycles GI lightmap must use >= 96 samples with OpenImageDenoise");
   assert.ok(manifest.pbrPhotographic.polyhavenPhotogrammetry === true, "Manifest must record CC0 Poly Haven photogrammetry integration");
   assert.ok(
     Array.isArray(manifest.pbrPhotographic.polyhavenAssets) && manifest.pbrPhotographic.polyhavenAssets.length >= 13,
@@ -168,8 +168,9 @@ test("game.html wires Cycles GI lightMap on UV2 with clean disposal, removes flo
   assert.match(html, /dyno_gauge_needle/, "game.html must bind Blender dyno_gauge_needle pivot");
   assert.match(html, /dyno_fluid/, "game.html must bind Blender dyno_fluid thermal expansion mesh");
 
-  // Instanced rising convection micro-bubbles with explicit disposal
-  assert.match(html, /DYNO_BUBBLE_COUNT\s*=\s*36/, "game.html must animate rising convection micro-bubbles inside borosilicate tube");
+  // Instanced rising convection micro-bubbles (72 droplets) + Beer-Lambert volumetric fluid shader with explicit disposal
+  assert.match(html, /DYNO_BUBBLE_COUNT\s*=\s*72/, "game.html must animate 72 rising convection micro-bubbles inside borosilicate tube");
+  assert.match(html, /dyno_beer_lambert_r8/, "game.html must attach onBeforeCompile Beer-Lambert volumetric shader to Mat_Dyno_Fluid");
   assert.match(html, /dynoBubblesMesh\.geometry\.dispose\(\)/, "disposeComposer must dispose dynoBubblesMesh geometry for +0/+0 teardown");
   assert.match(html, /dynoBubblesMesh\.material\.dispose\(\)/, "disposeComposer must dispose dynoBubblesMesh material for +0/+0 teardown");
 

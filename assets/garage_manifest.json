@@ -128,7 +128,7 @@
     "cyclesGiLightmap": true,
     "cyclesGiLightmapPath": "assets/garage_lightmap.webp",
     "cyclesGiBounces": 6,
-    "cyclesGiSamples": 64,
+    "cyclesGiSamples": 96,
     "polyhavenPhotogrammetry": true,
     "polyhavenAssets": [
       "Drill_01",
@@ -152,7 +152,7 @@
       "worn_metal_rack"
     ]
   },
-  "totalTriangles": 206846,
+  "totalTriangles": 211106,
   "objectCount": 34,
   "objects": {
     "garage_floor": {
@@ -314,7 +314,7 @@
         1.008,
         -2.356
       ],
-      "triangles": 2454,
+      "triangles": 2566,
       "materials": 3
     },
     "dyno_gauge_needle": {
@@ -413,7 +413,7 @@
         0.0,
         0.35
       ],
-      "triangles": 63384,
+      "triangles": 67516,
       "materials": 26
     },
     "metal_shelving": {
@@ -458,7 +458,7 @@
         0.0,
         -0.0
       ],
-      "triangles": 4,
+      "triangles": 20,
       "materials": 1
     }
   }
