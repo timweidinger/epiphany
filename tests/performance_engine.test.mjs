@@ -599,7 +599,7 @@ test("factory_sim.js Stage 5 Mega-Line (3,000+ live parts) runs 200 ticks fast w
   assert.ok(avgMs < 2.5, `Expected Stage 5 tick average < 2.5 ms, got ${avgMs.toFixed(3)} ms`);
 });
 
-test("Performance engine wiring, dist/ bundling, <= 24.0 MiB size cap, and strict hygiene hold", () => {
+test("Performance engine wiring, dist/ bundling, and strict hygiene hold", () => {
   const files = [
     "epiphany_perf.js",
     "factory_3d.js",
@@ -658,4 +658,27 @@ test("Performance engine wiring, dist/ bundling, <= 24.0 MiB size cap, and stric
   if (fs.existsSync(distPerf) && fs.existsSync(distHtml)) {
     assert.ok(fs.readFileSync(distHtml, "utf8").includes("epiphany_perf.js"), "dist/index.html must load epiphany_perf.js");
   }
+});
+
+test("Garage loading screen: the boot script tracks every engine script, and Act 2+ assets stay out of the garage's first load", () => {
+  const gameSrc = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  const listed = JSON.parse(/const CODE_FILES = (\[[^\]]*\]);/.exec(gameSrc)[1]);
+  const tags = [...gameSrc.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1].split("/").pop());
+  assert.deepEqual(listed, tags, "EPI_BOOT CODE_FILES must list the engine <script src> tags in order, or its progress is wrong");
+  assert.ok(gameSrc.indexOf("window.EPI_BOOT = ") < gameSrc.indexOf('<script src="vendor/three-bundle.js">'),
+    "The boot script must run before the engine scripts so an early click gets a response");
+
+  // crew_workers.glb and factory_machines.glb load only through their on-demand loaders
+  const loads = [...gameSrc.matchAll(/loader\.load\("assets\/(crew_workers|factory_machines)\.glb"/g)];
+  assert.equal(loads.length, 2, "Each Act 2+ GLB has exactly one load site");
+  const crewFn = gameSrc.indexOf("function ensureCrewGlb()");
+  const factoryFn = gameSrc.indexOf("function ensureFactoryMachinesGlb()");
+  assert.ok(crewFn !== -1 && factoryFn !== -1, "The on-demand loaders must exist");
+  assert.ok(loads[0].index > crewFn && loads[1].index > factoryFn, "The Act 2+ GLB loads must sit inside the on-demand loaders");
+  for (const fn of ["enterDepotLot()", "enterPitchRoom(optionalInvestorId)", "enterFactoryFloor()"]) {
+    const body = gameSrc.slice(gameSrc.indexOf("function " + fn), gameSrc.indexOf("function " + fn) + 600);
+    assert.ok(body.includes("ensureCrewGlb();"), `${fn} must request the crew GLB`);
+  }
+  const perfSrc = fs.readFileSync(path.join(ROOT, "epiphany_perf.js"), "utf8");
+  assert.equal(perfSrc.includes('preloadUrl("assets/act2_props.glb")'), false, "epiphany_perf.js must not warm Act 2 props at startup");
 });

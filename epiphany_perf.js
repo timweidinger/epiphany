@@ -1442,18 +1442,6 @@
   const sharedAssetCache = createAssetPreloadCache();
   telemetryRegistry.preloadCache = sharedAssetCache;
 
-  // Non-blocking background warm-up of shared Act 2 props GLB once browser is idle
-  if (typeof window !== "undefined" && typeof fetch === "function") {
-    const warmStart = function () {
-      sharedAssetCache.preloadUrl("assets/act2_props.glb");
-    };
-    if (typeof window.requestIdleCallback === "function") {
-      window.requestIdleCallback(warmStart, { timeout: 2500 });
-    } else if (typeof setTimeout === "function") {
-      setTimeout(warmStart, 1200);
-    }
-  }
-
   return {
     VERSION: PERF_VERSION,
     registerActiveScene: registerActiveScene,
