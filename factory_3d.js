@@ -172,9 +172,14 @@
     let partStage3LedPool = null; // 1 draw call glowing cyan sensor LEDs on Gen 3 EV Smart Manifolds!
     let convInstFrame = null;
     let convInstBelt = null;
-    let convInstMag = null;
     let convInstArrows = null;
     let convInstAo = null;
+    let convFrameBatches = [];   // Multi-material InstancedMesh batches from GLB mach_conveyor
+    let convRollerBatches = [];  // Multi-material InstancedMesh batches from GLB conv_roller (spinning live!)
+    let convEstopBatches = [];   // Multi-material InstancedMesh batches from GLB prop_estop_sensor
+    let convRollerMeta = null;   // Packed Float32Array [x, y, z, dir, speed, phase] per roller (zero GC!)
+    let convRollerCount = 0;
+    let envPropBatches = [];     // Tracked env prop InstancedMesh batches (disposed cleanly on rebuild/unmount)
     let volConeInst = null;
     let dockConeInst = null;
 
@@ -190,8 +195,8 @@
     let heatmapBadgePool = [];
     let lastHeatmapHudSync = -1;
 
-    // GPU-Instanced Live Machining & Welding Spark Particle Pool (1 draw call, zero GC!)
-    const SPARK_CAPACITY = 220;
+    // GPU-Instanced Live Machining & Welding Spark Particle Pool (1 draw call, parabolic gravity & floor bounce!)
+    const SPARK_CAPACITY = 360;
     let sparkMesh = null;
     const sparkPx = new Float32Array(SPARK_CAPACITY);
     const sparkPy = new Float32Array(SPARK_CAPACITY);
@@ -201,8 +206,9 @@
     const sparkVz = new Float32Array(SPARK_CAPACITY);
     const sparkLife = new Float32Array(SPARK_CAPACITY);
     const sparkMaxLife = new Float32Array(SPARK_CAPACITY);
+    const sparkFloorY = new Float32Array(SPARK_CAPACITY);
     let sparkCursor = 0;
-    let sparkEmitters = []; // { id, x, y, z, kind }
+    let sparkEmitters = []; // { id, x, y, z, kind, floorY }
     const sparkRand = mulberry32(4282);
 
     // Interactive machine 3D entries
@@ -1280,11 +1286,12 @@
         g.strokeRect(7, 7, w - 14, h - 14);
       }, 2, 2, false);
 
-      // Soft feathered Volumetric High-Bay LED Light Cone gradient (subtle atmospheric dust haze, zero hard edges)
+      // Soft feathered Volumetric High-Bay LED Light Cone gradient (fades smoothly to 0 at BOTH top and bottom -> zero hard edges!)
       const volConeTex = makeCanvasTex(128, 256, function (g, w, h) {
+        g.clearRect(0, 0, w, h);
         const grad = g.createLinearGradient(0, 0, 0, h);
-        grad.addColorStop(0.00, "rgba(255, 248, 236, 0.72)");
-        grad.addColorStop(0.14, "rgba(245, 240, 232, 0.34)");
+        grad.addColorStop(0.00, "rgba(255, 248, 236, 0.00)");
+        grad.addColorStop(0.12, "rgba(248, 242, 232, 0.40)");
         grad.addColorStop(0.46, "rgba(225, 228, 235, 0.08)");
         grad.addColorStop(1.00, "rgba(200, 210, 225, 0.00)");
         g.fillStyle = grad;
@@ -1622,9 +1629,9 @@
         })),
         dockCone: trackMat(new THREE.MeshBasicMaterial({
           map: robDet.volConeTex,
-          color: 0xff9c34,
+          color: 0xfff0d4,
           transparent: true,
-          opacity: 0.072,
+          opacity: 0.032,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide
@@ -1774,33 +1781,33 @@
           metalness: 0.14,
           envMapIntensity: 0.45
         })),
-        magRail: trackMat(new THREE.MeshStandardMaterial({ color: 0x4dbef0, emissive: 0x2aa0d8, emissiveIntensity: 1.45, roughness: 0.18 })),
         flowArrow: trackMat(new THREE.MeshBasicMaterial({ color: 0xf7c774, transparent: true, opacity: 0.90 })),
-        lightGreen: trackMat(new THREE.MeshStandardMaterial({ color: 0x12d972, emissive: 0x0ec466, emissiveIntensity: 1.75, roughness: 0.20 })),
-        lightAmber: trackMat(new THREE.MeshStandardMaterial({ color: 0xf59c1a, emissive: 0xe68a00, emissiveIntensity: 1.75, roughness: 0.20 })),
-        lightRed: trackMat(new THREE.MeshStandardMaterial({ color: 0xf0382e, emissive: 0xd92118, emissiveIntensity: 1.85, roughness: 0.20 })),
-        visionCyan: trackMat(new THREE.MeshStandardMaterial({ color: 0x42d4ff, emissive: 0x1cb2e8, emissiveIntensity: 1.85, roughness: 0.15 })),
+        lightGreen: trackMat(new THREE.MeshStandardMaterial({ color: 0x16b850, emissive: 0x109640, emissiveIntensity: 1.55, roughness: 0.24 })),
+        lightAmber: trackMat(new THREE.MeshStandardMaterial({ color: 0xf29418, emissive: 0xd97c08, emissiveIntensity: 1.65, roughness: 0.24 })),
+        lightRed: trackMat(new THREE.MeshStandardMaterial({ color: 0xe83024, emissive: 0xc81c12, emissiveIntensity: 1.75, roughness: 0.24 })),
+        visionCyan: trackMat(new THREE.MeshStandardMaterial({ color: 0x5d6874, roughness: 0.34, metalness: 0.78 })),
         scrapBinRed: trackMat(new THREE.MeshStandardMaterial({ color: 0x6e1410, roughness: 0.40, metalness: 0.36, envMapIntensity: 0.65 })),
         sparkMat: trackMat(new THREE.MeshBasicMaterial({
-          color: 0xffa628,
+          color: 0xffb844,
           transparent: true,
           opacity: 0.98,
           blending: THREE.AdditiveBlending,
           depthWrite: false
         })),
-        // 4 Tuned PBR Materials for Instanced Transformation Stages + Gen 1/2/3 Product Evolution!
-        partStage0: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.88, envMapIntensity: 1.05 })),
-        partStage1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 0.92, envMapIntensity: 1.18 })),
-        partStage2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.88, envMapIntensity: 1.10 })),
-        partStage3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.88, envMapIntensity: 1.10 })),
-        partStage3Gen1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.88, envMapIntensity: 1.10 })),
-        partStage3Gen2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 0.92, envMapIntensity: 1.25 })),
-        partStage3Gen3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.72, envMapIntensity: 0.85 })),
+        // 4 Tuned PBR Materials for Instanced Machined 6061-T6 Manifolds (crisp machined metallic specular!)
+        partStage0: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.88, envMapIntensity: 1.25 })),
+        partStage1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.14, metalness: 0.96, envMapIntensity: 1.75 })),
+        partStage2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.88, envMapIntensity: 1.28 })),
+        partStage3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.20, metalness: 0.90, envMapIntensity: 1.35 })),
+        partStage3Gen1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.20, metalness: 0.90, envMapIntensity: 1.35 })),
+        partStage3Gen2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.94, envMapIntensity: 1.45 })),
+        partStage3Gen3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.82, envMapIntensity: 1.15 })),
         partStage3Gen3Led: trackMat(new THREE.MeshStandardMaterial({
-          color: 0x00ecff,
-          emissive: 0x00d8ff,
-          emissiveIntensity: 2.6,
-          roughness: 0.14
+          color: 0x2698c4,
+          emissive: 0x105c7a,
+          emissiveIntensity: 0.65,
+          roughness: 0.20,
+          metalness: 0.40
         })),
 
         // Autonomous Guided Vehicle (AGV) & Plant-Floor Supervisor Console PBR Materials
@@ -1809,18 +1816,18 @@
         agvBilletCrate: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.26, metalness: 0.78, envMapIntensity: 1.65 })),
         agvLaser: trackMat(new THREE.MeshBasicMaterial({
           map: agvLaserTex,
-          color: 0x36e4ff,
+          color: 0xff5a22,
           transparent: true,
-          opacity: 0.88,
+          opacity: 0.22,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide
         })),
         agvLaserBar: trackMat(new THREE.MeshStandardMaterial({
-          color: 0x48ebff,
-          emissive: 0x18ccff,
-          emissiveIntensity: 2.4,
-          roughness: 0.14
+          color: 0xff9828,
+          emissive: 0xe67210,
+          emissiveIntensity: 1.4,
+          roughness: 0.18
         })),
         agvBeaconDome: trackMat(new THREE.MeshStandardMaterial({
           color: 0xffb830,
@@ -1899,22 +1906,22 @@
           { kind: "box", w: 0.42, h: 0.52, d: 0.42, x: 0, y: 6.18, z: 0, color: 0x1b2028 }
         ]),
 
-        // Sculpted Bosch-Style Industrial Conveyor Chassis (Dark Steel Frame + Satin Machined Aluminum Side Guides + 4 Legs!)
+        // Fallback Galvanized Steel C-Channel Roller Conveyor Chassis (used only before factory_machines.glb loads)
         convFrame: buildMergedColoredGeo([
-          // Main dark steel conveyor bed frame
-          { kind: "box", w: 0.99, h: 0.12, d: 0.86, x: 0, y: 0.79, z: 0, color: 0x14171c },
-          // Dark anodized brushed aluminum left & right side guide rails
-          { kind: "box", w: 0.99, h: 0.075, d: 0.055, x: 0, y: 0.885, z: -0.42, color: 0x525962 },
-          { kind: "box", w: 0.99, h: 0.075, d: 0.055, x: 0, y: 0.885, z: 0.42, color: 0x525962 },
-          // 4 Floor-standing structural legs + horizontal crossbar
-          { kind: "box", w: 0.07, h: 0.74, d: 0.07, x: -0.38, y: 0.37, z: -0.36, color: 0x171b21 },
-          { kind: "box", w: 0.07, h: 0.74, d: 0.07, x: -0.38, y: 0.37, z: 0.36, color: 0x171b21 },
-          { kind: "box", w: 0.07, h: 0.74, d: 0.07, x: 0.38, y: 0.37, z: -0.36, color: 0x171b21 },
-          { kind: "box", w: 0.07, h: 0.74, d: 0.07, x: 0.38, y: 0.37, z: 0.36, color: 0x171b21 },
-          { kind: "box", w: 0.06, h: 0.05, d: 0.74, x: 0, y: 0.24, z: 0, color: 0x101318 }
+          { kind: "box", w: 1.00, h: 0.105, d: 0.036, x: 0, y: 0.855, z: -0.425, color: 0x767f88 },
+          { kind: "box", w: 1.00, h: 0.105, d: 0.036, x: 0, y: 0.855, z:  0.425, color: 0x767f88 },
+          { kind: "box", w: 0.055, h: 0.76, d: 0.055, x: -0.38, y: 0.38, z: -0.40, color: 0x677079 },
+          { kind: "box", w: 0.055, h: 0.76, d: 0.055, x: -0.38, y: 0.38, z:  0.40, color: 0x677079 },
+          { kind: "box", w: 0.055, h: 0.76, d: 0.055, x:  0.38, y: 0.38, z: -0.40, color: 0x677079 },
+          { kind: "box", w: 0.055, h: 0.76, d: 0.055, x:  0.38, y: 0.38, z:  0.40, color: 0x677079 },
+          { kind: "box", w: 0.042, h: 0.044, d: 0.80, x: -0.38, y: 0.24, z: 0, color: 0x5c646d },
+          { kind: "box", w: 0.042, h: 0.044, d: 0.80, x:  0.38, y: 0.24, z: 0, color: 0x5c646d },
+          { kind: "cyl", rt: 0.032, rb: 0.032, h: 0.78, seg: 10, rx: Math.PI / 2, x: -0.36, y: 0.855, z: 0, color: 0xaab3bc },
+          { kind: "cyl", rt: 0.032, rb: 0.032, h: 0.78, seg: 10, rx: Math.PI / 2, x: -0.12, y: 0.855, z: 0, color: 0xaab3bc },
+          { kind: "cyl", rt: 0.032, rb: 0.032, h: 0.78, seg: 10, rx: Math.PI / 2, x:  0.12, y: 0.855, z: 0, color: 0xaab3bc },
+          { kind: "cyl", rt: 0.032, rb: 0.032, h: 0.78, seg: 10, rx: Math.PI / 2, x:  0.36, y: 0.855, z: 0, color: 0xaab3bc }
         ]),
-        convBelt: trackGeo(new THREE.BoxGeometry(0.99, 0.04, 0.76)),
-        convMag: trackGeo(new THREE.BoxGeometry(0.94, 0.04, 0.04)),
+        convBelt: trackGeo(new THREE.BoxGeometry(0.98, 0.02, 0.74)),
 
         // Machined Aluminum 3-Spindle Servo Nutrunner End-Effector Wrist (1 draw call per robot!)
         nutrunnerWrist: buildMergedColoredGeo([
@@ -1946,28 +1953,37 @@
           { kind: "box", w: 0.16, h: 0.025, d: 0.07, x: 0.12, y: 0, z: 0.06, ry: 0.65, color: 0xf7c774 }
         ]),
 
-        // 4 Distinct Machined 6061-T6 ThermoLock-82 Transformation Stages (metallic realism, zero blown-out sugar cubes!)
+        // 4 Distinct CNC-Machined 6061-T6 Manifold Transformation Stages (matches DSLR ref_factory_conveyor_and_wash_leak!)
         partStage0: buildMergedColoredGeo([
-          // Raw saw-cut 6061-T6 aluminum billet block with brushed chamfered top & dark milled datum groove
-          { kind: "box", w: 0.148, h: 0.082, d: 0.110, x: 0, y: 0.042, z: 0, color: 0x6a727b },
-          { kind: "box", w: 0.132, h: 0.014, d: 0.094, x: 0, y: 0.089, z: 0, color: 0x868f9a },
-          { kind: "box", w: 0.152, h: 0.010, d: 0.026, x: 0, y: 0.044, z: 0, color: 0x454c54 }
+          // Stage 0: Raw rectangular saw-cut 6061-T6 aluminum billet block with mill-finish edges
+          { kind: "box", w: 0.190, h: 0.078, d: 0.132, x: 0, y: 0.039, z: 0, color: 0x747c85 },
+          { kind: "box", w: 0.178, h: 0.012, d: 0.120, x: 0, y: 0.082, z: 0, color: 0x8e97a2 },
+          { kind: "box", w: 0.194, h: 0.008, d: 0.022, x: 0, y: 0.040, z: 0, color: 0x4b535c }
         ]),
         partStage1: buildMergedColoredGeo([
-          // CNC-machined faceted aluminum valve housing with cooling ribs + threaded side barb ports
-          { kind: "cyl", rt: 0.054, rb: 0.058, h: 0.106, seg: 12, x: 0, y: 0.053, z: 0, color: 0x9aa4b0 },
-          { kind: "cyl", rt: 0.062, rb: 0.062, h: 0.012, seg: 12, x: 0, y: 0.032, z: 0, color: 0xbac4cf },
-          { kind: "cyl", rt: 0.062, rb: 0.062, h: 0.012, seg: 12, x: 0, y: 0.076, z: 0, color: 0xbac4cf },
-          { kind: "cyl", rt: 0.023, rb: 0.023, h: 0.162, seg: 10, rz: Math.PI / 2, x: 0, y: 0.055, z: 0, color: 0x86909c },
-          { kind: "cyl", rt: 0.038, rb: 0.038, h: 0.032, seg: 12, x: 0, y: 0.114, z: 0, color: 0xc2ccd6 }
+          // Stage 1: Bright CNC-machined 6061 aluminum manifold block with chamfered step-deck, counterbore rings & recessed bores!
+          { kind: "box", w: 0.215, h: 0.068, d: 0.148, x: 0, y: 0.034, z: 0, color: 0xcbd2da },
+          { kind: "box", w: 0.198, h: 0.016, d: 0.134, x: 0, y: 0.076, z: 0, color: 0xdce2e9 },
+          { kind: "box", w: 0.078, h: 0.018, d: 0.096, x: -0.044, y: 0.092, z: 0, color: 0xe6ebf0 },
+          { kind: "box", w: 0.078, h: 0.018, d: 0.096, x:  0.044, y: 0.092, z: 0, color: 0xe6ebf0 },
+          { kind: "box", w: 0.030, h: 0.012, d: 0.118, x: 0, y: 0.088, z: 0, color: 0x9aa3ad },
+          // Bright machined counterbore bezels + deep dark recessed circular hydraulic ports along both Z flanks!
+          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.151, seg: 12, rx: Math.PI / 2, x: -0.064, y: 0.036, z: 0, color: 0xe2e8ee },
+          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.151, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.036, z: 0, color: 0xe2e8ee },
+          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.151, seg: 12, rx: Math.PI / 2, x:  0.064, y: 0.036, z: 0, color: 0xe2e8ee },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.155, seg: 12, rx: Math.PI / 2, x: -0.064, y: 0.036, z: 0, color: 0x161a20 },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.155, seg: 12, rx: Math.PI / 2, x:  0.000, y: 0.036, z: 0, color: 0x161a20 },
+          { kind: "cyl", rt: 0.015, rb: 0.015, h: 0.155, seg: 12, rx: Math.PI / 2, x:  0.064, y: 0.036, z: 0, color: 0x161a20 },
+          { kind: "cyl", rt: 0.016, rb: 0.016, h: 0.220, seg: 10, rz: Math.PI / 2, x: 0, y: 0.036, z: 0, color: 0x1b2028 }
         ]),
         partStage2: buildMergedColoredGeo([
-          // Type III Hard-Anodized gunmetal housing + gleaming golden C26000 brass wax core + Viton O-ring
-          { kind: "cyl", rt: 0.055, rb: 0.059, h: 0.106, seg: 12, x: 0, y: 0.053, z: 0, color: 0x353f4b },
-          { kind: "cyl", rt: 0.023, rb: 0.023, h: 0.164, seg: 10, rz: Math.PI / 2, x: 0, y: 0.055, z: 0, color: 0x4b5664 },
-          { kind: "cyl", rt: 0.034, rb: 0.034, h: 0.052, seg: 12, x: 0, y: 0.118, z: 0, color: 0xf4be4c },
-          { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.024, seg: 10, x: 0, y: 0.150, z: 0, color: 0xffe08a },
-          { kind: "cyl", rt: 0.047, rb: 0.047, h: 0.014, seg: 12, x: 0, y: 0.098, z: 0, color: 0x12151a }
+          // Stage 2: Washed & Type III Hard-Anodized gunmetal manifold housing + gleaming golden C26000 brass core + Viton seal
+          { kind: "box", w: 0.205, h: 0.074, d: 0.144, x: 0, y: 0.037, z: 0, color: 0x353f4b },
+          { kind: "box", w: 0.172, h: 0.022, d: 0.116, x: 0, y: 0.085, z: 0, color: 0x45505e },
+          { kind: "cyl", rt: 0.017, rb: 0.017, h: 0.150, seg: 10, rx: Math.PI / 2, x: -0.058, y: 0.038, z: 0, color: 0x161b22 },
+          { kind: "cyl", rt: 0.017, rb: 0.017, h: 0.150, seg: 10, rx: Math.PI / 2, x:  0.058, y: 0.038, z: 0, color: 0x161b22 },
+          { kind: "cyl", rt: 0.030, rb: 0.030, h: 0.044, seg: 12, x: 0, y: 0.114, z: 0, color: 0xf0ba46 },
+          { kind: "cyl", rt: 0.042, rb: 0.042, h: 0.012, seg: 12, x: 0, y: 0.098, z: 0, color: 0x12151a }
         ]),
         // Visual R&D Product Evolution Stage 3 Geometries (Gen 1 -> Gen 2 -> Gen 3!)
         // Gen 1: ThermoLock-82 ($118) - Brushed silver-anodized valve + brass wax collar + emerald QA dot
@@ -2012,10 +2028,10 @@
           { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.228, seg: 10, rz: Math.PI / 2, x: 0, y: 0.052, z: -0.036, color: 0xd4dfe8 },
           { kind: "cyl", rt: 0.036, rb: 0.040, h: 0.046, seg: 12, x: 0.028, y: 0.132, z: 0.028, color: 0x1a202a }
         ]),
-        // Companion glowing cyan smart-sensor LED cap for Gen 3 EV Smart Manifold (1 InstancedMesh draw call!)
+        // Restrained micro status sensor cap for Gen 3 EV Smart Manifold (1 InstancedMesh draw call, realistic scale!)
         partStage3Gen3Led: buildMergedColoredGeo([
-          { kind: "box", w: 0.062, h: 0.018, d: 0.036, x: -0.022, y: 0.146, z: 0.030, color: 0x3ef6ff },
-          { kind: "cyl", rt: 0.016, rb: 0.016, h: 0.014, seg: 10, x: 0.028, y: 0.160, z: 0.028, color: 0x7afaff }
+          { kind: "box", w: 0.022, h: 0.008, d: 0.014, x: -0.024, y: 0.136, z: 0.032, color: 0x4ad6ee },
+          { kind: "cyl", rt: 0.009, rb: 0.009, h: 0.008, seg: 8, x: 0.028, y: 0.156, z: 0.028, color: 0x62e2f4 }
         ]),
 
         // Sleek Low-Profile Yellow-and-Charcoal Industrial AMR/AGV Pallet-Tug Chassis (local +X forward)
@@ -2261,7 +2277,7 @@
         { mat: MAT.signRobot, x: W * 0.60, y: 2.35, z: -1.94, ry: 0, w: 1.9, h: 0.95 },
         { mat: MAT.signPpe,   x: W * 0.32, y: 2.35, z: H + 1.94, ry: Math.PI, w: 1.9, h: 0.95 },
         { mat: MAT.signRobot, x: W * 0.66, y: 2.35, z: H + 1.94, ry: Math.PI, w: 1.9, h: 0.95 },
-        { mat: MAT.signPpe,   x: W + 1.94, y: 2.45, z: H * 0.5, ry: -Math.PI * 0.5, w: 1.5, h: 0.76 }
+        { mat: MAT.signPpe,   x: W + 1.94, y: 4.65, z: H * 0.5, ry: -Math.PI * 0.5, w: 1.5, h: 0.76 }
       ];
       for (let i = 0; i < signMounts.length; i++) {
         const sm = signMounts[i];
@@ -2272,33 +2288,50 @@
         envGroup.add(plaque);
       }
 
-      // 6. East Wall Roll-Up Outbound Shipping Truck Dock Doors + Safety Bollards + Warm Sodium Dock Glow!
+      // Helper: clone a shared Blender prop from factory_machines.glb cleanly (zero leaks, zero collision!)
+      function placeEnvProp(nodeName, x, y, z, ry, parentGrp, aoW, aoD, isRoundAo) {
+        const clone = cloneBlenderEquipment(nodeName);
+        if (!clone) return null;
+        clone.position.set(x, y, z);
+        clone.rotation.set(0, ry || 0, 0);
+        (parentGrp || envGroup).add(clone);
+        if (aoW && aoD) {
+          const ao = new THREE.Mesh(GEO.unitPlane, isRoundAo ? MAT.contactAoRound : MAT.contactAoRect);
+          ao.rotation.x = -Math.PI / 2;
+          ao.rotation.z = ry || 0;
+          ao.scale.set(aoW, aoD, 1);
+          ao.position.set(x, 0.008, z);
+          (parentGrp || envGroup).add(ao);
+        }
+        return clone;
+      }
+
+      // 6. East Wall Galvanized Sectional Roll-Up Shipping Dock Doors + Recessed Diamond-Plate Levelers + Rubber Bumpers + Yellow Bollards!
       const dockCount = H >= 18 ? 3 : 2;
       const dockPositions = [];
+      const placedBollardZs = [];
       for (let d = 0; d < dockCount; d++) {
         const dz = ((d + 1) / (dockCount + 1)) * H;
         dockPositions.push(dz);
 
-        // Recessed steel door frame + ribbed insulated roll-up aluminum door
-        const doorMesh = new THREE.Mesh(GEO.unitPlane, MAT.rollupDoor);
-        doorMesh.scale.set(3.2, 3.65, 1);
-        doorMesh.position.set(W + 1.92, 1.825, dz);
-        doorMesh.rotation.y = -Math.PI * 0.5;
-        envGroup.add(doorMesh);
-
-        // Vertical steel guide rails flanking door
-        for (let s = -1; s <= 1; s += 2) {
-          const track = new THREE.Mesh(GEO.unitBox, MAT.steelDark);
-          track.scale.set(0.14, 3.8, 0.14);
-          track.position.set(W + 1.88, 1.9, dz + s * 1.66);
-          envGroup.add(track);
+        // Prefer DSLR-accurate Blender sectional ribbed galvanized dock door with tracks & frosted vision lites
+        const glbDoor = placeEnvProp("prop_dock_door", W + 1.94, 0, dz, 0, envGroup);
+        if (!glbDoor) {
+          const doorMesh = new THREE.Mesh(GEO.unitPlane, MAT.rollupDoor);
+          doorMesh.scale.set(3.2, 3.65, 1);
+          doorMesh.position.set(W + 1.92, 1.825, dz);
+          doorMesh.rotation.y = -Math.PI * 0.5;
+          envGroup.add(doorMesh);
+          for (let s = -1; s <= 1; s += 2) {
+            const track = new THREE.Mesh(GEO.unitBox, MAT.steelDark);
+            track.scale.set(0.14, 3.8, 0.14);
+            track.position.set(W + 1.88, 1.9, dz + s * 1.66);
+            envGroup.add(track);
+          }
         }
 
-        // Overhead yellow/black hazard dock header lintel
-        const frameTop = new THREE.Mesh(GEO.unitBox, MAT.hazard);
-        frameTop.scale.set(0.28, 0.28, 3.5);
-        frameTop.position.set(W + 1.80, 3.78, dz);
-        envGroup.add(frameTop);
+        // Recessed Dark Diamond-Plate Dock Leveler + Laminated Black Rubber Dock Bumpers right in front of each East bay!
+        placeEnvProp("prop_dock_leveler", W + 0.44, 0, dz, 0, envGroup);
 
         // Warm sodium/amber dock floodlight fixture above each truck bay
         const dockLamp = new THREE.Mesh(GEO.unitBox, MAT.dockAmberLamp);
@@ -2306,19 +2339,60 @@
         dockLamp.position.set(W + 1.56, 4.18, dz);
         envGroup.add(dockLamp);
 
-        // Cylindrical Yellow/Black Steel Safety Bollards flanking the truck dock
-        for (let s = -1; s <= 1; s += 2) {
-          const bol = new THREE.Mesh(GEO.beaconCyl, MAT.hazard);
-          bol.scale.set(1.75, 9.0, 1.75);
-          bol.position.set(W + 1.32, 0.54, dz + s * 1.82);
-          bol.castShadow = true;
-          envGroup.add(bol);
-
-          const bolCap = new THREE.Mesh(GEO.beaconCyl, MAT.steelDark);
-          bolCap.scale.set(1.85, 0.65, 1.85);
-          bolCap.position.set(W + 1.32, 1.10, dz + s * 1.82);
-          envGroup.add(bolCap);
+        // Scuffed Safety-Yellow Steel Pipe Bollards guarding dock lane dividers (deduped cleanly between adjacent docks!)
+        const candBollards = [dz - 1.85, dz + 1.85];
+        for (let bi = 0; bi < candBollards.length; bi++) {
+          const bz = candBollards[bi];
+          let tooClose = false;
+          for (let pj = 0; pj < placedBollardZs.length; pj++) {
+            if (Math.abs(placedBollardZs[pj] - bz) < 1.05) {
+              tooClose = true;
+              break;
+            }
+          }
+          if (tooClose) continue;
+          placedBollardZs.push(bz);
+          const bol = placeEnvProp("prop_bollard", W - 0.85, 0, bz, 0, envGroup, 0.44, 0.44, true);
+          if (!bol) {
+            const fb = new THREE.Mesh(GEO.beaconCyl, MAT.hazard);
+            fb.scale.set(1.75, 9.0, 1.75);
+            fb.position.set(W + 1.32, 0.54, bz);
+            fb.castShadow = true;
+            envGroup.add(fb);
+          }
         }
+      }
+
+      // 6b. Hyper-Detailed Shop-Floor Staging Props & Shipping Bay Realism (ZERO collision with aisles, levelers, or machines!)
+      // East Shipping Bay staging cluster cleanly in the bay divider between dock levelers (matches ref_factory_docks_and_props_v2!)
+      const eastMidZ = dockPositions.length >= 2 ? (dockPositions[0] + dockPositions[1]) * 0.5 : H * 0.5;
+      placeEnvProp("prop_tool_cabinet", W + 1.15, 0, Math.max(0.8, dockPositions[0] - 2.45), -Math.PI * 0.5, envGroup, 1.25, 1.95, false);
+      placeEnvProp("prop_mesh_cage", W + 1.15, 0, eastMidZ - 0.42, -Math.PI * 0.5, envGroup, 1.35, 1.15, false);
+      placeEnvProp("prop_pallet_stack", W - 0.05, 0, eastMidZ + 0.15, -Math.PI * 0.5 + 0.04, envGroup, 1.42, 1.24, false);
+      placeEnvProp("prop_pallet_jack", W + 0.65, 0, Math.min(H - 0.8, dockPositions[dockPositions.length - 1] + 2.45), Math.PI * 0.82, envGroup, 1.45, 0.85, false);
+
+      // Additional North/South outer bay staging & perimeter realism (safely outside machine grid z = -1.35 & z = H + 1.35!)
+      placeEnvProp("prop_pallet_stack", W * 0.22, 0, -1.35, 0.05, envGroup, 1.38, 1.18, false);
+      placeEnvProp("prop_mesh_cage", W * 0.34, 0, -1.38, 0.0, envGroup, 1.30, 1.10, false);
+      placeEnvProp("prop_tool_cabinet", W * 0.48, 0, -1.42, 0.0, envGroup, 1.95, 0.95, false);
+      placeEnvProp("prop_pallet_stack", W * 0.76, 0, H + 1.32, Math.PI - 0.06, envGroup, 1.38, 1.18, false);
+      placeEnvProp("prop_mesh_cage", W * 0.62, 0, H + 1.34, Math.PI, envGroup, 1.30, 1.10, false);
+      placeEnvProp("prop_pallet_jack", W * 0.85, 0, H + 1.28, -2.55, envGroup, 1.45, 0.85, false);
+
+      // West raw-material receiving bay staging (clear of AGV xWest corridor!)
+      placeEnvProp("prop_pallet_stack", -1.32, 0, H * 0.24, Math.PI * 0.5, envGroup, 1.35, 1.18, false);
+      placeEnvProp("prop_mesh_cage", -1.34, 0, H * 0.76, Math.PI * 0.5, envGroup, 1.30, 1.10, false);
+
+      // Wall-mounted NEMA-12 Electrical Switchgear Cabinets with vertical EMT conduit drops along North & South walls
+      for (let sx = 3.5; sx < W - 1.5; sx += 9.0) {
+        placeEnvProp("prop_switchgear", sx, 0, -1.82, 0, envGroup);
+        placeEnvProp("prop_switchgear", sx + 4.0, 0, H + 1.82, Math.PI, envGroup);
+      }
+
+      // Yellow Steel-Post Wire-Mesh Perimeter Safety Fencing along North & South robotic staging bays
+      for (let fx = 8.8; fx <= Math.min(W - 4.0, 26.0); fx += 8.0) {
+        placeEnvProp("prop_safety_fence", fx, 0, -1.18, 0, envGroup, 1.85, 0.35, false);
+        placeEnvProp("prop_safety_fence", fx + 2.0, 0, H + 1.18, Math.PI, envGroup, 1.85, 0.35, false);
       }
 
       // Dramatic High-Bay Overhead Light Pools & Warm Sodium Loading-Dock PointLights (physical inverse-square falloff!)
@@ -2340,11 +2414,11 @@
         }
       }
 
-      const dockLightA = new THREE.PointLight(0xff9426, 16, 12.5, 2.0);
-      dockLightA.position.set(W - 0.5, 3.8, H * 0.34);
+      const dockLightA = new THREE.PointLight(0xfff1dc, 16, 13.5, 2.0);
+      dockLightA.position.set(W - 0.5, 4.1, H * 0.34);
       envGroup.add(dockLightA);
-      const dockLightB = new THREE.PointLight(0xff9022, 16, 12.5, 2.0);
-      dockLightB.position.set(W - 0.5, 3.8, H * 0.66);
+      const dockLightB = new THREE.PointLight(0xffeed6, 16, 13.5, 2.0);
+      dockLightB.position.set(W - 0.5, 4.1, H * 0.66);
       envGroup.add(dockLightB);
 
       // Fit primary shadow-casting DirectionalLight tightly onto active factory floor for razor-crisp 2048x2048 shadows!
@@ -2478,12 +2552,16 @@
         roofGroup.add(dockConeInst);
       }
 
-      // Longitudinal Purlin Beams along roof
+      // Longitudinal Purlin Beams along roof + Suspended Overhead Industrial HVAC / Air-Handler Units!
       for (let z = 3; z < H; z += 6) {
         const purlin = new THREE.Mesh(GEO.unitBox, MAT.trussSolid);
         purlin.scale.set(W + 3.6, 0.16, 0.16);
         purlin.position.set(W * 0.5, wallH - 0.18, z);
         roofGroup.add(purlin);
+      }
+      for (let hx = 5.5; hx < W - 2.0; hx += 11.0) {
+        placeEnvProp("prop_hvac_unit", hx, wallH - 1.25, H * 0.28, 0, roofGroup);
+        placeEnvProp("prop_hvac_unit", hx + 3.0, wallH - 1.25, H * 0.72, Math.PI, roofGroup);
       }
 
       // Giant Suspended Overhead Digital Andon Production Display Board
@@ -2999,29 +3077,31 @@
       scene.add(sparkMesh);
     }
 
-    function spawnSparkBurst(x, y, z, count, speedScale) {
+    function spawnSparkBurst(x, y, z, count, speedScale, floorY) {
+      const fY = typeof floorY === "number" ? floorY : 0.02;
       for (let k = 0; k < count; k++) {
         const i = sparkCursor;
         sparkCursor = (sparkCursor + 1) % SPARK_CAPACITY;
         const ang = sparkRand() * Math.PI * 2;
-        const elev = (0.15 + sparkRand() * 0.85) * speedScale;
-        const horiz = (0.55 + sparkRand() * 1.45) * speedScale;
-        sparkPx[i] = x + (sparkRand() - 0.5) * 0.08;
-        sparkPy[i] = y + (sparkRand() - 0.5) * 0.06;
-        sparkPz[i] = z + (sparkRand() - 0.5) * 0.08;
+        const elev = (0.35 + sparkRand() * 1.45) * speedScale;
+        const horiz = (0.65 + sparkRand() * 1.85) * speedScale;
+        sparkPx[i] = x + (sparkRand() - 0.5) * 0.07;
+        sparkPy[i] = y + (sparkRand() - 0.5) * 0.05;
+        sparkPz[i] = z + (sparkRand() - 0.5) * 0.07;
         sparkVx[i] = Math.cos(ang) * horiz;
         sparkVy[i] = elev;
         sparkVz[i] = Math.sin(ang) * horiz;
-        const ml = 0.16 + sparkRand() * 0.24;
+        const ml = 0.34 + sparkRand() * 0.36;
         sparkMaxLife[i] = ml;
         sparkLife[i] = ml;
+        sparkFloorY[i] = fY;
       }
     }
 
     function updateSparks(dt) {
       if (!sparkMesh) return;
 
-      // Emit bursts from active running CNC mills, Swiss lathes, and automated robotics cells
+      // Emit parabolic sparks ONLY during actual CNC cutting plunge OR 6-axis robot contact dwell!
       const eLen = sparkEmitters.length;
       if (eLen > 0) {
         const stride = eLen > 12 ? 2 : 1;
@@ -3030,10 +3110,14 @@
           const m = factoryState.machines[em.id];
           if (!m || m.status !== "running") continue;
           if (em.kind === "cnc") {
-            if (sparkRand() < dt * 26) spawnSparkBurst(em.x, em.y, em.z, 2, 1.25);
+            if (m.cncCutting !== false && sparkRand() < dt * 32) {
+              spawnSparkBurst(em.x, em.y, em.z, 3, 1.15, em.floorY);
+            }
           } else if (em.kind === "robot") {
-            if (m.torqueFlash > 0.18 || sparkRand() < dt * 11) {
-              spawnSparkBurst(em.x, em.y, em.z, 2, 1.05);
+            if (m.robotContactDwell || m.torqueFlash > 0.35) {
+              if (sparkRand() < dt * 36) {
+                spawnSparkBurst(em.x, em.y, em.z, 3, 1.20, 0.02);
+              }
             }
           }
         }
@@ -3041,14 +3125,12 @@
 
       const mArr = sparkMesh.instanceMatrix.array;
       const cArr = sparkMesh.instanceColor ? sparkMesh.instanceColor.array : null;
-      const gravity = -8.6;
       let anyAlive = false;
 
       for (let i = 0; i < SPARK_CAPACITY; i++) {
         const o = i * 16;
         const life = sparkLife[i];
         if (life <= 0) {
-          // Collapse dead spark matrix cleanly
           mArr[o] = 0; mArr[o + 5] = 0; mArr[o + 10] = 0;
           continue;
         }
@@ -3060,17 +3142,18 @@
           continue;
         }
 
-        // Integrate ballistic spark arc
-        sparkVy[i] += gravity * dt;
+        // True parabolic gravity & floor bounce physics (g = 9.81 m/s^2, e = 0.36, friction = 0.72)
+        sparkVy[i] -= 9.81 * dt;
         sparkPx[i] += sparkVx[i] * dt;
         sparkPy[i] += sparkVy[i] * dt;
         sparkPz[i] += sparkVz[i] * dt;
 
-        if (sparkPy[i] < 0.88) {
-          sparkPy[i] = 0.88;
-          sparkVy[i] = Math.abs(sparkVy[i]) * 0.35;
-          sparkVx[i] *= 0.65;
-          sparkVz[i] *= 0.65;
+        const fY = sparkFloorY[i] || 0.02;
+        if (sparkPy[i] <= fY) {
+          sparkPy[i] = fY;
+          sparkVy[i] = Math.abs(sparkVy[i]) * 0.36;
+          sparkVx[i] *= 0.72;
+          sparkVz[i] *= 0.72;
         }
 
         // Orient spark streak along velocity vector (zero object allocations!)
@@ -3082,7 +3165,6 @@
         const zy = vy / spd;
         const zz = vz / spd;
 
-        // Pick orthogonal up-ish vector for basis
         let xx = -zz;
         let xy = 0;
         let xz = zx;
@@ -3095,8 +3177,8 @@
         const yz = zx * xy - zy * xx;
 
         const t = nextLife / sparkMaxLife[i];
-        const streakLen = Math.max(0.35, Math.min(2.2, spd * 0.65)) * (0.45 + 0.55 * t);
-        const thick = 0.65 + 0.55 * t;
+        const streakLen = Math.max(0.35, Math.min(2.4, spd * 0.62)) * (0.40 + 0.60 * t);
+        const thick = 0.62 + 0.52 * t;
 
         mArr[o]      = xx * thick;     mArr[o + 1]  = xy * thick;     mArr[o + 2]  = xz * thick;     mArr[o + 3]  = 0;
         mArr[o + 4]  = yx * thick;     mArr[o + 5]  = yy * thick;     mArr[o + 6]  = yz * thick;     mArr[o + 7]  = 0;
@@ -3106,12 +3188,12 @@
         mArr[o + 14] = sparkPz[i];
         mArr[o + 15] = 1;
 
-        // Rich golden-amber incandescent core -> molten orange -> deep ember fade
+        // Incandescent white-gold core -> molten orange -> deep ember fade
         if (cArr) {
           const co = i * 3;
           cArr[co]     = 1.0;
-          cArr[co + 1] = 0.28 + t * 0.62;
-          cArr[co + 2] = t > 0.72 ? (t - 0.72) * 1.1 : 0.02;
+          cArr[co + 1] = 0.26 + t * 0.66;
+          cArr[co + 2] = t > 0.68 ? (t - 0.68) * 1.25 : 0.02;
         }
       }
 
@@ -3196,20 +3278,21 @@
       let lightMesh = null;
       if (m.type === "cnc_mill") {
         addOilDripUnderMachine(g);
+        const spindleZ = clone.getObjectByName("cnc_spindle_z");
+        if (spindleZ) {
+          anim.spindleZ = spindleZ;
+          anim.spindleZBaseY = spindleZ.position.y;
+        }
         const spindle = clone.getObjectByName("cnc_spindle");
         if (spindle) {
           anim.spindle = spindle;
           anim.spindleAxis = "y";
         }
+        const trunnion = clone.getObjectByName("cnc_trunnion");
+        if (trunnion) anim.trunnion = trunnion;
         const carousel = clone.getObjectByName("cnc_carousel");
         if (carousel) anim.carousel = carousel;
         lightMesh = findFirstMesh(clone.getObjectByName("cnc_beacon"));
-        if (m.tier >= 2) {
-          const atcTrim = new THREE.Mesh(GEO.unitBox, m.tier >= 3 ? MAT.coolantGlow : MAT.brass);
-          atcTrim.scale.set(0.76, 0.032, 0.72);
-          atcTrim.position.set(0, 2.15, -0.04);
-          g.add(atcTrim);
-        }
       } else if (m.type === "swiss_lathe") {
         addOilDripUnderMachine(g);
         const spindle = clone.getObjectByName("swiss_spindle");
@@ -3250,49 +3333,66 @@
         const waist1 = clone.getObjectByName("robot_waist");
         const shoulder1 = waist1 ? waist1.getObjectByName("robot_shoulder") : null;
         const elbow1 = shoulder1 ? shoulder1.getObjectByName("robot_elbow") : null;
+        const jawL1 = elbow1 ? elbow1.getObjectByName("robot_jaw_l") : null;
+        const jawR1 = elbow1 ? elbow1.getObjectByName("robot_jaw_r") : null;
         anim.robots = [];
         if (waist1 && shoulder1 && elbow1) {
-          const flashMat1 = trackMachineMat(new THREE.MeshBasicMaterial({
-            color: 0x62ffba,
-            transparent: true,
-            opacity: 0.0,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false
-          }));
-          const flash1 = new THREE.Mesh(GEO.beaconCyl, flashMat1);
-          flash1.scale.set(1.4, 0.65, 1.4);
-          flash1.position.set(0, -0.22, 0.48);
-          elbow1.add(flash1);
-          anim.robots.push({ waist: waist1, shoulder: shoulder1, elbow: elbow1, flash: flash1, mirror: false, baseYaw: 0 });
+          anim.robots.push({
+            waist: waist1,
+            shoulder: shoulder1,
+            elbow: elbow1,
+            jawL: jawL1,
+            jawR: jawR1,
+            jawLBaseX: jawL1 ? jawL1.position.x : -0.050,
+            jawRBaseX: jawR1 ? jawR1.position.x : 0.050,
+            flash: null,
+            mirror: false,
+            baseYaw: 0
+          });
         }
 
         if (m.tier === 2) {
-          // Cobot Assist subtle cyan safety halo ring at pedestal collar
-          const cobotRing = new THREE.Mesh(GEO.boltRingCyl, MAT.visionCyan);
+          const cobotRing = new THREE.Mesh(GEO.boltRingCyl, MAT.steelLight);
           cobotRing.scale.set(1.85, 0.75, 1.85);
-          cobotRing.position.set(0, 0.89, -0.32);
+          cobotRing.position.set(0, 0.89, -0.30);
           g.add(cobotRing);
         } else if (m.tier === 5 && waist1) {
-          // Tier 5 Dual-Robot Mega-Cell: mirror a second sculpted 6-axis arm on +Z side + overhead vision crown!
+          // Grounded welded steel floor pedestal for the second Tier-5 mirrored 6-axis arm (zero floating turret!)
+          const ped2Col = new THREE.Mesh(GEO.unitBox, MAT.castIron);
+          ped2Col.scale.set(0.32, 0.96, 0.28);
+          ped2Col.position.set(0, 0.48, 0.58);
+          ped2Col.castShadow = true;
+          g.add(ped2Col);
+          const ped2Base = new THREE.Mesh(GEO.unitBox, MAT.castIron);
+          ped2Base.scale.set(0.46, 0.05, 0.40);
+          ped2Base.position.set(0, 0.025, 0.58);
+          g.add(ped2Base);
+          const ped2Flange = new THREE.Mesh(GEO.boltRingCyl, MAT.steelLight);
+          ped2Flange.scale.set(1.75, 1.1, 1.75);
+          ped2Flange.position.set(0, 0.98, 0.58);
+          g.add(ped2Flange);
+
           const waist2 = waist1.clone(true);
-          waist2.position.set(0, 1.07, 0.32);
+          waist2.position.set(0, 1.07, 0.58);
           waist2.rotation.set(0, Math.PI, 0);
           g.add(waist2);
           const shoulder2 = waist2.getObjectByName("robot_shoulder");
           const elbow2 = shoulder2 ? shoulder2.getObjectByName("robot_elbow") : null;
+          const jawL2 = elbow2 ? elbow2.getObjectByName("robot_jaw_l") : null;
+          const jawR2 = elbow2 ? elbow2.getObjectByName("robot_jaw_r") : null;
           if (shoulder2 && elbow2) {
-            const flashMat2 = trackMachineMat(new THREE.MeshBasicMaterial({
-              color: 0x62ffba,
-              transparent: true,
-              opacity: 0.0,
-              blending: THREE.AdditiveBlending,
-              depthWrite: false
-            }));
-            const flash2 = new THREE.Mesh(GEO.beaconCyl, flashMat2);
-            flash2.scale.set(1.4, 0.65, 1.4);
-            flash2.position.set(0, -0.22, 0.48);
-            elbow2.add(flash2);
-            anim.robots.push({ waist: waist2, shoulder: shoulder2, elbow: elbow2, flash: flash2, mirror: true, baseYaw: Math.PI });
+            anim.robots.push({
+              waist: waist2,
+              shoulder: shoulder2,
+              elbow: elbow2,
+              jawL: jawL2,
+              jawR: jawR2,
+              jawLBaseX: jawL2 ? jawL2.position.x : -0.050,
+              jawRBaseX: jawR2 ? jawR2.position.x : 0.050,
+              flash: null,
+              mirror: true,
+              baseYaw: Math.PI
+            });
           }
 
           const crown = new THREE.Mesh(GEO.unitBox, MAT.cncTrim);
@@ -3983,13 +4083,46 @@
       return { group: g, hitBox: hitBox, type: m.type, tier: m.tier, lightMesh: lightMesh, anim: anim };
     }
 
-    // Rebuild all machine meshes + batched InstancedMesh conveyors whenever layoutVersion changes
+    // Helper: create multi-material InstancedMesh batches from a shared factory_machines.glb template node (zero WebGL leaks!)
+    function createInstancedGlbBatches(nodeName, capacity, castShadow, receiveShadow) {
+      const glb = getFactoryMachinesGlb();
+      if (!glb || capacity <= 0) return [];
+      const src = glb.getObjectByName(nodeName);
+      if (!src) return [];
+      src.updateWorldMatrix(true, true);
+      const invRoot = new THREE.Matrix4().copy(src.matrixWorld).invert();
+      const batches = [];
+      src.traverse(function (child) {
+        if (!child.isMesh || !child.geometry || !child.material) return;
+        const relMat = new THREE.Matrix4().multiplyMatrices(invRoot, child.matrixWorld);
+        const im = new THREE.InstancedMesh(child.geometry, child.material, capacity);
+        im.castShadow = !!castShadow;
+        im.receiveShadow = !!receiveShadow;
+        im.frustumCulled = false;
+        im.userData.relMat = relMat;
+        batches.push(im);
+      });
+      return batches;
+    }
+
+    function disposeInstancedBatchList(list) {
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] && list[i].dispose) list[i].dispose();
+      }
+      list.length = 0;
+    }
+
+    // Rebuild all machine meshes + batched InstancedMesh galvanized roller conveyors whenever layoutVersion changes
     function rebuildFactoryScene() {
       if (convInstFrame) { convInstFrame.dispose(); convInstFrame = null; }
       if (convInstBelt) { convInstBelt.dispose(); convInstBelt = null; }
-      if (convInstMag) { convInstMag.dispose(); convInstMag = null; }
       if (convInstArrows) { convInstArrows.dispose(); convInstArrows = null; }
       if (convInstAo) { convInstAo.dispose(); convInstAo = null; }
+      disposeInstancedBatchList(convFrameBatches);
+      disposeInstancedBatchList(convRollerBatches);
+      disposeInstancedBatchList(convEstopBatches);
+      convRollerMeta = null;
+      convRollerCount = 0;
       if (machineGroup) {
         scene.remove(machineGroup);
       }
@@ -4022,13 +4155,13 @@
             sparkEmitters.push({
               id: m.id,
               x: m.x + 0.5 + dx,
-              y: m.type === "cnc_mill" ? 1.15 : 1.18,
+              y: m.type === "cnc_mill" ? 1.14 : 1.18,
               z: m.z + 0.5 + dz,
-              kind: "cnc"
+              kind: "cnc",
+              floorY: 0.86
             });
-            // Warm halogen/amber internal chamber worklight pool (max 3 -> zero perf cost, huge visual depth!)
             if (cncWorkLightsAdded < 3) {
-              const workPt = new THREE.PointLight(0xffcf82, 8.5, 4.4, 2.0);
+              const workPt = new THREE.PointLight(0xffeed2, 8.8, 4.4, 2.0);
               workPt.position.set(m.x + 0.5 + dx * 2.1, 1.38, m.z + 0.5 + dz * 2.1);
               machineGroup.add(workPt);
               cncWorkLightsAdded++;
@@ -4037,90 +4170,148 @@
             sparkEmitters.push({
               id: m.id,
               x: m.x + 0.5,
-              y: 1.04,
-              z: m.z + 0.5,
-              kind: "robot"
+              y: 1.00,
+              z: m.z + 0.5 + FSIM.DX[m.dir] * 0.14,
+              kind: "robot",
+              floorY: 0.02
             });
           }
         }
       }
 
-      // Batched GPU InstancedMesh for ALL conveyors + Contact-AO shadow decals (5 draw calls total for 320+ conveyors!)
+      // DSLR-Accurate Galvanized Steel Roller Conveyors (ZERO glowing cyan box rails!)
+      // Uses GPU InstancedMesh batches from factory_machines.glb (mach_conveyor + spinning conv_roller x6 + prop_estop_sensor)
       const cCount = Math.max(1, conveyors.length);
-      convInstFrame = new THREE.InstancedMesh(GEO.convFrame, MAT.convChassis, cCount);
-      convInstFrame.castShadow = true;
-      convInstFrame.receiveShadow = true;
-      convInstBelt = new THREE.InstancedMesh(GEO.convBelt, MAT.belt, cCount);
-      convInstBelt.receiveShadow = true;
-      convInstMag = new THREE.InstancedMesh(GEO.convMag, MAT.magRail, cCount * 2);
+      const ROLLERS_PER_TILE = 6;
+      const totalRollers = conveyors.length * ROLLERS_PER_TILE;
+      convFrameBatches = createInstancedGlbBatches("mach_conveyor", cCount, true, true);
+      convRollerBatches = createInstancedGlbBatches("conv_roller", Math.max(1, totalRollers), false, true);
+
+      // Select key conveyor tiles along the line for yellow E-stop mushroom boxes & photoelectric sensors
+      const estopConveyors = [];
+      for (let i = 0; i < conveyors.length; i++) {
+        const c = conveyors[i];
+        if ((c.x + c.z) % 3 === 0) estopConveyors.push(c);
+      }
+      convEstopBatches = estopConveyors.length > 0
+        ? createInstancedGlbBatches("prop_estop_sensor", estopConveyors.length, true, true)
+        : [];
+
       convInstArrows = new THREE.InstancedMesh(GEO.flowArrow, MAT.flowArrow, cCount);
       convInstAo = new THREE.InstancedMesh(GEO.unitPlane, MAT.contactAoRect, cCount);
 
       const dummy = new THREE.Object3D();
-      let magIdx = 0;
+      const tmpMat = new THREE.Matrix4();
+      const useGlbConv = convFrameBatches.length > 0 && convRollerBatches.length > 0;
+
+      if (!useGlbConv) {
+        convInstFrame = new THREE.InstancedMesh(GEO.convFrame, MAT.convChassis, cCount);
+        convInstFrame.castShadow = true;
+        convInstFrame.receiveShadow = true;
+      } else {
+        convRollerMeta = new Float32Array(totalRollers * 6);
+        convRollerCount = totalRollers;
+        for (let b = 0; b < convRollerBatches.length; b++) {
+          convRollerBatches[b].instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        }
+      }
+
+      let rIdx = 0;
       for (let i = 0; i < conveyors.length; i++) {
         const c = conveyors[i];
         const cx = c.x + 0.5;
         const cz = c.z + 0.5;
         const ry = DIR_ROT_Y[c.dir];
 
-        // Sculpted conveyor chassis (floor-standing legs + brushed steel side guides)
         dummy.position.set(cx, 0, cz);
         dummy.rotation.set(0, ry, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
-        convInstFrame.setMatrixAt(i, dummy.matrix);
 
-        // Moving ribbed rubber belt surface
-        dummy.position.set(cx, 0.87, cz);
-        dummy.updateMatrix();
-        convInstBelt.setMatrixAt(i, dummy.matrix);
+        if (useGlbConv) {
+          for (let b = 0; b < convFrameBatches.length; b++) {
+            tmpMat.multiplyMatrices(dummy.matrix, convFrameBatches[b].userData.relMat);
+            convFrameBatches[b].setMatrixAt(i, tmpMat);
+          }
+          // Register 6 brushed-steel cylindrical rollers per tile for live omega = v / r spinning!
+          const spec = FSIM.getMachineSpec("conveyor", c.tier);
+          const beltSpeed = spec ? spec.speed : 1.15;
+          const fx = FSIM.DX[c.dir];
+          const fz = FSIM.DZ[c.dir];
+          for (let r = 0; r < ROLLERS_PER_TILE; r++) {
+            const localX = -0.415 + r * (1.0 / ROLLERS_PER_TILE);
+            const wx = cx + fx * localX;
+            const wz = cz + fz * localX;
+            const o6 = rIdx * 6;
+            convRollerMeta[o6]     = wx;
+            convRollerMeta[o6 + 1] = 0.855;
+            convRollerMeta[o6 + 2] = wz;
+            convRollerMeta[o6 + 3] = c.dir;
+            convRollerMeta[o6 + 4] = beltSpeed;
+            convRollerMeta[o6 + 5] = (r * 0.42 + i * 0.17) % (Math.PI * 2);
+            rIdx++;
+          }
+        } else if (convInstFrame) {
+          convInstFrame.setMatrixAt(i, dummy.matrix);
+        }
 
-        // Grounded Contact-AO shadow decal under conveyor legs (y = 0.008)
+        // Grounded Contact-AO shadow decal under conveyor H-frame legs (y = 0.008)
         dummy.position.set(cx, 0.008, cz);
         dummy.rotation.set(-Math.PI / 2, 0, ry);
         dummy.scale.set(1.16, 1.04, 1);
         dummy.updateMatrix();
         convInstAo.setMatrixAt(i, dummy.matrix);
-        dummy.rotation.set(0, ry, 0);
-        dummy.scale.set(1, 1, 1);
 
         // CAD Blueprint flow arrow
         dummy.position.set(cx, 1.18, cz);
+        dummy.rotation.set(0, ry, 0);
         dummy.scale.set(1.15, 1, 1.15);
         dummy.updateMatrix();
         convInstArrows.setMatrixAt(i, dummy.matrix);
-        dummy.scale.set(1, 1, 1);
+      }
 
-        // Tier 2/3 Magnetic Accumulator glowing side induction strips
-        if (c.tier >= 2) {
-          const px = -FSIM.DZ[c.dir] * 0.43;
-          const pz = FSIM.DX[c.dir] * 0.43;
-          dummy.position.set(cx + px, 0.88, cz + pz);
+      if (convEstopBatches.length > 0) {
+        for (let i = 0; i < estopConveyors.length; i++) {
+          const c = estopConveyors[i];
+          dummy.position.set(c.x + 0.5, 0, c.z + 0.5);
+          dummy.rotation.set(0, DIR_ROT_Y[c.dir], 0);
+          dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
-          convInstMag.setMatrixAt(magIdx++, dummy.matrix);
-          dummy.position.set(cx - px, 0.88, cz - pz);
-          dummy.updateMatrix();
-          convInstMag.setMatrixAt(magIdx++, dummy.matrix);
+          for (let b = 0; b < convEstopBatches.length; b++) {
+            tmpMat.multiplyMatrices(dummy.matrix, convEstopBatches[b].userData.relMat);
+            convEstopBatches[b].setMatrixAt(i, tmpMat);
+          }
+        }
+        for (let b = 0; b < convEstopBatches.length; b++) {
+          convEstopBatches[b].count = estopConveyors.length;
+          convEstopBatches[b].instanceMatrix.needsUpdate = true;
+          machineGroup.add(convEstopBatches[b]);
         }
       }
 
-      convInstFrame.count = conveyors.length;
-      convInstBelt.count = conveyors.length;
-      convInstMag.count = magIdx;
+      if (useGlbConv) {
+        for (let b = 0; b < convFrameBatches.length; b++) {
+          convFrameBatches[b].count = conveyors.length;
+          convFrameBatches[b].instanceMatrix.needsUpdate = true;
+          machineGroup.add(convFrameBatches[b]);
+        }
+        for (let b = 0; b < convRollerBatches.length; b++) {
+          convRollerBatches[b].count = totalRollers;
+          machineGroup.add(convRollerBatches[b]);
+        }
+        updateSpinningConveyorRollers(0);
+      } else if (convInstFrame) {
+        convInstFrame.count = conveyors.length;
+        convInstFrame.instanceMatrix.needsUpdate = true;
+        machineGroup.add(convInstFrame);
+      }
+
       convInstArrows.count = conveyors.length;
       convInstAo.count = conveyors.length;
       convInstArrows.visible = viewMode === "blueprint";
-
-      convInstFrame.instanceMatrix.needsUpdate = true;
-      convInstBelt.instanceMatrix.needsUpdate = true;
-      convInstMag.instanceMatrix.needsUpdate = true;
       convInstArrows.instanceMatrix.needsUpdate = true;
       convInstAo.instanceMatrix.needsUpdate = true;
 
-      machineGroup.add(convInstFrame);
-      machineGroup.add(convInstBelt);
-      machineGroup.add(convInstMag);
       machineGroup.add(convInstArrows);
       machineGroup.add(convInstAo);
 
@@ -4131,6 +4322,47 @@
       renderer.shadowMap.needsUpdate = true;
     }
 
+    // Zero-allocation GPU InstancedMesh updater spinning EVERY brushed-steel roller at exact omega = v / r!
+    function updateSpinningConveyorRollers(dt) {
+      if (!convRollerMeta || convRollerCount <= 0 || convRollerBatches.length === 0) return;
+      const invR = 1.0 / (FSIM.CONVEYOR_ROLLER_RADIUS || 0.032);
+      const speedMult = factoryState && factoryState.surgeDensity ? 1.45 : 1.0;
+      const bCount = convRollerBatches.length;
+
+      for (let i = 0; i < convRollerCount; i++) {
+        const o6 = i * 6;
+        const wx = convRollerMeta[o6];
+        const wy = convRollerMeta[o6 + 1];
+        const wz = convRollerMeta[o6 + 2];
+        const dir = convRollerMeta[o6 + 3] | 0;
+        const spd = convRollerMeta[o6 + 4] * speedMult;
+        // Negative local-Z rotation rolls top surface smoothly forward along +X!
+        const theta = (convRollerMeta[o6 + 5] - spd * invR * dt) % (Math.PI * 2);
+        convRollerMeta[o6 + 5] = theta;
+
+        const c = DIR_COS[dir];
+        const s = DIR_SIN[dir];
+        const ct = Math.cos(theta);
+        const st = Math.sin(theta);
+
+        const m0 = c * ct;  const m1 = st; const m2 = -s * ct;
+        const m4 = -c * st; const m5 = ct; const m6 =  s * st;
+        const m8 = s;       const m9 = 0;  const m10 = c;
+        const o = i * 16;
+
+        for (let b = 0; b < bCount; b++) {
+          const arr = convRollerBatches[b].instanceMatrix.array;
+          arr[o]      = m0; arr[o + 1]  = m1; arr[o + 2]  = m2;  arr[o + 3]  = 0;
+          arr[o + 4]  = m4; arr[o + 5]  = m5; arr[o + 6]  = m6;  arr[o + 7]  = 0;
+          arr[o + 8]  = m8; arr[o + 9]  = m9; arr[o + 10] = m10; arr[o + 11] = 0;
+          arr[o + 12] = wx; arr[o + 13] = wy; arr[o + 14] = wz;  arr[o + 15] = 1;
+        }
+      }
+      for (let b = 0; b < bCount; b++) {
+        convRollerBatches[b].instanceMatrix.needsUpdate = true;
+      }
+    }
+
     // ===================== Animated 3D Autonomous Guided Vehicles (AGVs) =====================
     function buildSingleAgvMesh() {
       const root = new THREE.Group();
@@ -4138,24 +4370,28 @@
       // Grounded Contact-AO shadow decal directly under AGV chassis (y = 0.008 -> zero floating look!)
       addContactAoDecal(root, 1.46, 1.06, false);
 
-      // Glowing Blue Front & Rear Floor-Projection Safety Laser Strips (shared on both Blender & fallback AGV!)
+      // Restrained optical safety projection strip on floor (matches industrial AGV laser curtains, zero neon cyan wash!)
       const laserFront = new THREE.Mesh(GEO.unitPlane, MAT.agvLaser);
       laserFront.rotation.x = -Math.PI / 2;
-      laserFront.scale.set(0.76, 0.84, 1);
-      laserFront.position.set(0.94, 0.016, 0);
+      laserFront.scale.set(0.55, 0.72, 1);
+      laserFront.position.set(0.84, 0.015, 0);
       root.add(laserFront);
 
       const laserRear = new THREE.Mesh(GEO.unitPlane, MAT.agvLaser);
       laserRear.rotation.x = -Math.PI / 2;
       laserRear.rotation.z = Math.PI;
-      laserRear.scale.set(0.46, 0.78, 1);
-      laserRear.position.set(-0.79, 0.016, 0);
+      laserRear.scale.set(0.36, 0.68, 1);
+      laserRear.position.set(-0.74, 0.015, 0);
       root.add(laserRear);
 
-      // Prefer Blender photorealistic PBR AGV Pallet-Tug (agv_tug) with LiDAR domes & slatted Euro-pallet!
+      // Inertial suspension pitch pivot so chassis dips subtly on braking & lifts slightly on acceleration!
+      const tiltGroup = new THREE.Group();
+      root.add(tiltGroup);
+
+      // Prefer Blender photorealistic PBR AGV Pallet-Tug (agv_tug) with LiDAR domes, scissor lift deck & Euro-pallet!
       const agvClone = cloneBlenderEquipment("agv_tug");
       if (agvClone) {
-        root.add(agvClone);
+        tiltGroup.add(agvClone);
         blenderAgvCount++;
         const wheels = [];
         const wNames = ["agv_wheel_fl", "agv_wheel_fr", "agv_wheel_rl", "agv_wheel_rr"];
@@ -4169,10 +4405,14 @@
         if (lf) lidars.push(lf);
         if (lr) lidars.push(lr);
         const beaconSpin = agvClone.getObjectByName("agv_beacon_spin") || new THREE.Group();
+        const liftDeck = agvClone.getObjectByName("agv_lift_deck") || null;
         const billetCargo = agvClone.getObjectByName("agv_cargo_billet") || new THREE.Group();
         const palletCargo = agvClone.getObjectByName("agv_cargo_pallet") || new THREE.Group();
         return {
           root: root,
+          tiltGroup: tiltGroup,
+          liftDeck: liftDeck,
+          liftDeckBaseY: liftDeck ? liftDeck.position.y : 0.388,
           wheels: wheels,
           lidars: lidars,
           beaconSpin: beaconSpin,
@@ -4187,7 +4427,7 @@
       const chassis = new THREE.Mesh(GEO.agvBody, MAT.agvChassis);
       chassis.castShadow = true;
       chassis.receiveShadow = true;
-      root.add(chassis);
+      tiltGroup.add(chassis);
 
       // 4 Spinning Rubber Caster Wheels with brushed steel hubs
       const wheels = [];
@@ -4200,47 +4440,48 @@
       for (let i = 0; i < wheelCoords.length; i++) {
         const wMesh = new THREE.Mesh(GEO.agvWheel, MAT.agvWheel);
         wMesh.position.set(wheelCoords[i][0], wheelCoords[i][1], wheelCoords[i][2]);
-        root.add(wMesh);
+        tiltGroup.add(wMesh);
         wheels.push(wMesh);
       }
 
       const frontBar = new THREE.Mesh(GEO.unitBox, MAT.agvLaserBar);
       frontBar.scale.set(0.035, 0.045, 0.62);
       frontBar.position.set(0.585, 0.16, 0);
-      root.add(frontBar);
+      tiltGroup.add(frontBar);
 
       const rearBar = new THREE.Mesh(GEO.unitBox, MAT.agvLaserBar);
       rearBar.scale.set(0.035, 0.045, 0.56);
       rearBar.position.set(-0.585, 0.16, 0);
-      root.add(rearBar);
+      tiltGroup.add(rearBar);
 
       // Rotating Amber Safety Roof Beacon (dome + spinning bright reflector bar)
       const beaconDome = new THREE.Mesh(GEO.beaconCyl, MAT.agvBeaconDome);
       beaconDome.scale.set(1.18, 1.05, 1.18);
       beaconDome.position.set(-0.50, 0.88, 0);
-      root.add(beaconDome);
+      tiltGroup.add(beaconDome);
 
       const beaconSpin = new THREE.Group();
       beaconSpin.position.set(-0.50, 0.88, 0);
       const reflector = new THREE.Mesh(GEO.unitBox, MAT.agvBeaconCore);
       reflector.scale.set(0.09, 0.095, 0.024);
       beaconSpin.add(reflector);
-      root.add(beaconSpin);
+      tiltGroup.add(beaconSpin);
+
+      const liftDeck = new THREE.Group();
+      liftDeck.position.set(0, 0.36, 0);
+      tiltGroup.add(liftDeck);
 
       // Cargo A: Inbound Aluminum Billet Crate Payload
       const billetCargo = new THREE.Mesh(GEO.agvBilletCrate, MAT.agvBilletCrate);
-      billetCargo.position.set(0, 0.36, 0);
       billetCargo.castShadow = true;
-      root.add(billetCargo);
+      liftDeck.add(billetCargo);
 
       // Cargo B: Outbound Shrink-Wrapped Meridian Auto Finished Shipping Pallet
       const palletCargo = new THREE.Group();
-      palletCargo.position.set(0, 0.36, 0);
       const pBase = new THREE.Mesh(GEO.agvPalletBase, MAT.agvChassis);
       pBase.castShadow = true;
       palletCargo.add(pBase);
 
-      // 2x2x2 Meridian Auto stamped cartons
       for (let cy = 0; cy < 2; cy++) {
         for (let cx = -1; cx <= 1; cx += 2) {
           for (let cz = -1; cz <= 1; cz += 2) {
@@ -4252,15 +4493,17 @@
           }
         }
       }
-      // Glossy clear stretched shrink-wrap shell catching high-bay LED reflections
       const wrap = new THREE.Mesh(GEO.unitBox, MAT.shrinkWrap);
       wrap.scale.set(0.79, 0.56, 0.62);
       wrap.position.set(0.04, 0.38, 0);
       palletCargo.add(wrap);
-      root.add(palletCargo);
+      liftDeck.add(palletCargo);
 
       return {
         root: root,
+        tiltGroup: tiltGroup,
+        liftDeck: liftDeck,
+        liftDeckBaseY: 0.36,
         wheels: wheels,
         lidars: [],
         beaconSpin: beaconSpin,
@@ -4303,7 +4546,7 @@
       if (agvVisuals.length !== factoryState.agvs.length) {
         rebuildAgvVisuals();
       }
-      const pulse = 0.80 + Math.sin(elapsed * 5.2) * 0.14;
+      const pulse = 0.20 + Math.sin(elapsed * 5.2) * 0.05;
       if (MAT && MAT.agvLaser) MAT.agvLaser.opacity = pulse;
 
       for (let i = 0; i < agvVisuals.length; i++) {
@@ -4312,6 +4555,14 @@
         if (!a) continue;
         vis.root.position.set(a.x, 0, a.z);
         vis.root.rotation.y = a.yaw;
+        // Apply subtle inertial suspension pitch (nose dips under braking, lifts under acceleration!)
+        if (vis.tiltGroup) {
+          vis.tiltGroup.rotation.z = -(a.pitch || 0);
+        }
+        // Visibly raise/lower hydraulic scissor lift deck during billet/dock transfers!
+        if (vis.liftDeck) {
+          vis.liftDeck.position.y = vis.liftDeckBaseY + (a.liftHeight || 0);
+        }
         vis.beaconSpin.rotation.y = a.beaconAngle;
         for (let w = 0; w < vis.wheels.length; w++) {
           vis.wheels[w].rotation.z = -a.wheelAngle;
@@ -4424,6 +4675,8 @@
           animMode: w.animMode,
           phase: w.phase,
           root: holder,
+          baseX: w.x,
+          baseZ: w.z,
           head: head,
           armL: armL,
           armR: armR,
@@ -4436,45 +4689,68 @@
       scene.add(workerGroup);
     }
 
+    // Smooth human gaze saccade helper: holds steady fixation for ~2.2s, then snaps smoothly in ~0.22s!
+    function evalGazeSaccade(tSec, seed) {
+      const period = 2.6 + (seed % 0.9);
+      const u = ((tSec + seed * 1.7) % period) / period;
+      const idx = Math.floor((tSec + seed * 1.7) / period);
+      const targetA = (idx % 2 === 0) ? -0.22 : 0.24;
+      const targetB = ((idx + 1) % 2 === 0) ? -0.22 : 0.24;
+      if (u < 0.86) return targetA;
+      const s = (u - 0.86) / 0.14;
+      const ease = s * s * (3 - 2 * s);
+      return targetA + (targetB - targetA) * ease;
+    }
+
     function animateWorkers(elapsed) {
       for (let i = 0; i < workerVisuals.length; i++) {
         const w = workerVisuals[i];
         const m = factoryState && factoryState.machines ? factoryState.machines[w.machineId] : null;
         const speed = (m && m.status === "running") ? 1.0 : 0.35;
-        const t = elapsed * 2.1 * speed + w.phase;
+        const t = elapsed * 1.85 * speed + w.phase;
+
+        // Asynchronous human micro-motion: diaphragmatic breathing (0.24Hz) + subtle hip weight-shift (0.12Hz)!
+        const breath = Math.sin(elapsed * (1.45 + (i % 3) * 0.14) + w.phase * 2.1);
+        const weightShift = Math.sin(elapsed * (0.72 + (i % 4) * 0.09) + w.phase * 1.3);
+        const saccadeYaw = evalGazeSaccade(elapsed, w.phase + i * 0.63);
+        if (w.root) {
+          w.root.position.y = Math.max(0, breath * 0.004);
+          w.root.rotation.y = w.baseRotY + weightShift * 0.038;
+          w.root.rotation.z = weightShift * 0.014;
+        }
 
         if (w.animMode === "assembly") {
-          if (w.armL) w.armL.rotation.x = -0.46 + Math.sin(t * 1.4) * 0.14;
-          if (w.armR) w.armR.rotation.x = -0.50 + Math.cos(t * 1.6) * 0.16;
-          if (w.forearmL) w.forearmL.rotation.x = -0.22 + Math.sin(t * 1.8) * 0.18;
-          if (w.forearmR) w.forearmR.rotation.x = -0.26 + Math.cos(t * 2.0) * 0.20;
+          if (w.armL) w.armL.rotation.x = -0.46 + Math.sin(t * 1.3) * 0.12 + breath * 0.015;
+          if (w.armR) w.armR.rotation.x = -0.50 + Math.cos(t * 1.55) * 0.14 + breath * 0.015;
+          if (w.forearmL) w.forearmL.rotation.x = -0.22 + Math.sin(t * 1.75) * 0.16;
+          if (w.forearmR) w.forearmR.rotation.x = -0.26 + Math.cos(t * 1.95) * 0.18;
           if (w.head) {
-            w.head.rotation.x = 0.24 + Math.sin(t * 0.7) * 0.06;
-            w.head.rotation.y = Math.sin(t * 0.5) * 0.14;
+            w.head.rotation.x = 0.22 + breath * 0.025;
+            w.head.rotation.y = saccadeYaw * 0.65;
           }
         } else if (w.animMode === "caliper_inspect") {
-          if (w.armL) w.armL.rotation.x = -0.48 + Math.sin(t * 0.9) * 0.08;
-          if (w.armR) w.armR.rotation.x = -0.54 + Math.cos(t * 1.2) * 0.10;
-          if (w.forearmR) w.forearmR.rotation.y = -0.28 + Math.sin(t * 1.5) * 0.12;
+          if (w.armL) w.armL.rotation.x = -0.48 + Math.sin(t * 0.85) * 0.07 + breath * 0.015;
+          if (w.armR) w.armR.rotation.x = -0.54 + Math.cos(t * 1.15) * 0.09 + breath * 0.015;
+          if (w.forearmR) w.forearmR.rotation.y = -0.28 + Math.sin(t * 1.4) * 0.10;
           if (w.head) {
-            w.head.rotation.x = 0.22 + Math.sin(t * 0.8) * 0.08;
-            w.head.rotation.y = Math.sin(t * 0.65) * 0.18;
+            w.head.rotation.x = 0.24 + breath * 0.028;
+            w.head.rotation.y = saccadeYaw * 0.85;
           }
         } else if (w.animMode === "qc_supervisor") {
-          // Glance smoothly between SCADA console screen and active 6-Axis robot arm
-          if (w.armR) w.armR.rotation.x = -0.44 + Math.sin(t * 1.3) * 0.10;
-          if (w.forearmR) w.forearmR.rotation.x = -0.36 + Math.sin(t * 2.2) * 0.10;
+          if (w.armR) w.armR.rotation.x = -0.44 + Math.sin(t * 1.1) * 0.08 + breath * 0.015;
+          if (w.forearmR) w.forearmR.rotation.x = -0.36 + Math.sin(t * 2.1) * 0.09;
           if (w.head) {
-            w.head.rotation.x = 0.08 + Math.sin(t * 0.55) * 0.14;
-            w.head.rotation.y = Math.sin(t * 0.45) * 0.26;
+            w.head.rotation.x = 0.08 + (saccadeYaw > 0 ? 0.06 : -0.04) + breath * 0.02;
+            w.head.rotation.y = saccadeYaw * 1.15;
           }
         } else {
-          // CNC / Swiss G-code LCD monitoring & keypad input
-          if (w.armR) w.armR.rotation.x = -0.46 + Math.sin(t * 1.4) * 0.11;
-          if (w.forearmR) w.forearmR.rotation.x = -0.34 + Math.cos(t * 2.4) * 0.12;
+          // CNC / Swiss G-code pendant LCD vs machining window realistic gaze saccades + subtle keypad taps
+          if (w.armL) w.armL.rotation.x = -0.24 + breath * 0.018;
+          if (w.armR) w.armR.rotation.x = -0.46 + Math.sin(t * 1.2) * 0.08 + breath * 0.015;
+          if (w.forearmR) w.forearmR.rotation.x = -0.34 + Math.cos(t * 2.3) * 0.09;
           if (w.head) {
-            w.head.rotation.x = 0.10 + Math.sin(t * 0.6) * 0.07;
-            w.head.rotation.y = -0.10 + Math.sin(t * 0.55) * 0.22;
+            w.head.rotation.x = 0.11 + (saccadeYaw < 0 ? 0.05 : -0.02) + breath * 0.022;
+            w.head.rotation.y = -0.06 + saccadeYaw;
           }
         }
       }
@@ -4489,13 +4765,16 @@
 
     function onFactoryMachinesGlbReady() {
       if (mounted && scene && factoryState) {
+        buildEnvironment();
         rebuildFactoryScene();
       }
     }
 
-    // ===================== Animate Robotics, Spindles, Belt Scroll, Sparks & Andon Board =====================
+    // ===================== Animate Robotics, Spindles, Spinning Rollers, Sparks & Andon Board =====================
     function animateMachines(dt, elapsed) {
-      // Scroll ribbed rubber conveyor belt forward along +X (matching exact part travel direction!)
+      // Spin EVERY galvanized conveyor's brushed-steel rollers at exact omega = v / r!
+      updateSpinningConveyorRollers(dt);
+
       if (beltTex) {
         const scrollStep = dt * (factoryState.surgeDensity ? 2.8 : 1.25);
         beltTex.offset.x = (beltTex.offset.x - scrollStep) % 1;
@@ -4517,51 +4796,88 @@
         const ph = m.animPhase;
         const a = vis.anim;
 
-        // 2. CNC & Swiss Lathe high-speed spindle rotation + ATC tool carousel indexing
+        // 2. Synchronized CNC Z-Axis Plunge, 5-Axis Trunnion Tilt/Index & High-Speed Spindle Rotation
         if (a.spindle && running) {
           if (a.spindleAxis === "x") {
-            a.spindle.rotation.x += dt * 24.0;
+            a.spindle.rotation.x += dt * 26.0;
           } else {
-            a.spindle.rotation.y += dt * 22.0;
+            a.spindle.rotation.y += dt * 24.0;
+          }
+        }
+        if (a.spindleZ) {
+          const baseZ = typeof a.spindleZBaseY === "number" ? a.spindleZBaseY : 1.54;
+          if (running) {
+            const u = ((ph * 0.36) % 1 + 1) % 1;
+            let plunge = 0;
+            if (u < 0.20) {
+              const s = u / 0.20;
+              plunge = s * s * (3 - 2 * s);
+            } else if (u < 0.72) {
+              plunge = 1.0 - Math.sin((u - 0.20) * 18.0) * 0.04;
+            } else if (u < 0.90) {
+              const s = (u - 0.72) / 0.18;
+              plunge = 1.0 - s * s * (3 - 2 * s);
+            }
+            a.spindleZ.position.y = baseZ - plunge * 0.22;
+            m.cncCutting = u >= 0.22 && u <= 0.70;
+            if (a.trunnion) {
+              a.trunnion.rotation.x = Math.sin(ph * 0.18) * 0.24;
+              a.trunnion.rotation.y = Math.sin(ph * 0.09) * 0.32;
+            }
+          } else {
+            a.spindleZ.position.y = baseZ;
+            m.cncCutting = false;
           }
         }
         if (a.carousel && running) {
           a.carousel.rotation.y += dt * 0.65;
         }
 
-        // 3. Billet Feeder pneumatic pusher stroke
+        // 3. Hydraulic Billet Feeder Pusher Stroke Sync
         if (a.pusher) {
           const baseX = typeof a.pusherBaseX === "number" ? a.pusherBaseX : 0.08;
-          a.pusher.position.x = baseX + (running ? Math.max(0, Math.sin(ph * 2.2)) * 0.20 : 0);
+          const stroke = running ? FSIM.evalFeederPusherCycle(ph * 0.42) : 0;
+          a.pusher.position.x = baseX + stroke * 0.22;
         }
 
-        // 4. Manual Bench & Leak Tester vertical pneumatic press/seal ram
+        // 4. Pneumatic Leak-Tester Clamping Dwell Ram Sync
         if (a.pressHead) {
           const baseY = typeof a.pressBaseY === "number" ? a.pressBaseY : 1.44;
-          a.pressHead.position.y = baseY - (running ? (Math.sin(ph * 3.0) * 0.5 + 0.5) * 0.24 : 0);
+          const clampState = running ? FSIM.evalLeakClampCycle(ph * 0.45) : { stroke: 0, testing: false, passPulse: false };
+          a.pressHead.position.y = baseY - clampState.stroke * 0.25;
+          if (vis.lightMesh && running && clampState.passPulse && m.type === "leak_tester") {
+            vis.lightMesh.material = MAT.lightGreen;
+          }
         }
 
-        // 5. 6-Axis Articulated Robotic Arm Inverse-Kinematics Pick & Torque Arc
+        // 5. Trapezoidal-Velocity 6-Axis Industrial Robot Kinematics + Pneumatic Parallel-Jaw Gripper!
         if (a.robots) {
+          let anyContact = false;
           for (let r = 0; r < a.robots.length; r++) {
             const rb = a.robots[r];
-            const phaseOffset = r * Math.PI;
-            const s = running ? Math.sin(ph * 1.9 + phaseOffset) : 0;
-            const c = running ? Math.cos(ph * 1.9 + phaseOffset) : 0;
+            const cycleU = running ? (ph * 0.28 + r * 0.5) : 0;
+            const kin = running
+              ? FSIM.evalRobotKinematics(cycleU)
+              : { waist: 0, shoulder: 0.16, elbow: 0.24, jawOpen: 1.0, contactDwell: false };
             const baseYaw = typeof rb.baseYaw === "number" ? rb.baseYaw : 0;
             const useBlenderDir = typeof rb.baseYaw === "number";
-            rb.waist.rotation.y = baseYaw + s * 0.52;
+            rb.waist.rotation.y = baseYaw + kin.waist;
             if (useBlenderDir) {
-              rb.shoulder.rotation.x = 0.26 + c * 0.30;
-              rb.elbow.rotation.x = 0.22 - c * 0.34;
+              rb.shoulder.rotation.x = kin.shoulder;
+              rb.elbow.rotation.x = kin.elbow;
             } else {
-              rb.shoulder.rotation.x = (rb.mirror ? -1 : 1) * (0.28 + c * 0.34);
-              rb.elbow.rotation.x = (rb.mirror ? 1 : -1) * (0.24 - c * 0.36);
+              rb.shoulder.rotation.x = (rb.mirror ? -1 : 1) * kin.shoulder;
+              rb.elbow.rotation.x = (rb.mirror ? 1 : -1) * kin.elbow;
             }
+            const jawShift = (1.0 - kin.jawOpen) * 0.018;
+            if (rb.jawL) rb.jawL.position.x = rb.jawLBaseX + jawShift;
+            if (rb.jawR) rb.jawR.position.x = rb.jawRBaseX - jawShift;
+            if (kin.contactDwell) anyContact = true;
             if (rb.flash) {
-              rb.flash.material.opacity = m.torqueFlash > 0.05 ? m.torqueFlash * 0.92 : 0;
+              rb.flash.material.opacity = (kin.contactDwell || m.torqueFlash > 0.25) ? 0.72 : 0;
             }
           }
+          m.robotContactDwell = anyContact;
         }
 
         // 6. Tier 4 Dual-Gantry High-Speed Counter-Phase Linear Servo Heads
@@ -4573,12 +4889,7 @@
           a.gantryB.position.y = 2.08 - (running ? Math.cos(ph * 6.8) * 0.08 : 0);
         }
 
-        // 7. Tier 5 Machine-Vision Scanner Pulse
-        if (a.visionRing) {
-          a.visionRing.material.emissiveIntensity = 1.6 + Math.sin(elapsed * 7.0) * 0.6;
-        }
-
-        // 8. Palletizer gantry vacuum suction head & WIP rotary accumulator spin
+        // 7. Palletizer gantry vacuum suction head & WIP rotary accumulator spin
         if (a.palletHead && running) {
           const py0 = typeof a.palletHeadBaseY === "number" ? a.palletHeadBaseY : 1.56;
           const px0 = typeof a.palletHeadBaseX === "number" ? a.palletHeadBaseX : 0.04;
@@ -4593,7 +4904,7 @@
         }
       });
 
-      // 9. Update GPU-instanced machining & nutrunner sparks + AGV fleet + sculpted plant workers
+      // 8. Update parabolic floor-bouncing machining & robot sparks + AGV fleet + natural asynchronous workers
       updateSparks(dt);
       syncAgvVisuals(elapsed);
       animateWorkers(elapsed);
@@ -6129,10 +6440,10 @@
       }
       bindInputEvents();
 
-      // Seed an initial crisp spark burst so machining looks immediately alive on frame 1
+      // Seed an initial crisp parabolic spark burst so machining looks immediately alive on frame 1
       for (let e = 0; e < Math.min(sparkEmitters.length, 6); e++) {
         const em = sparkEmitters[e];
-        spawnSparkBurst(em.x, em.y, em.z, 5, 1.15);
+        spawnSparkBurst(em.x, em.y, em.z, 6, 1.18, em.floorY);
       }
       updateSparks(0.016);
 
@@ -6173,9 +6484,14 @@
       if (partStage3LedPool && partStage3LedPool.dispose) partStage3LedPool.dispose();
       if (convInstFrame && convInstFrame.dispose) convInstFrame.dispose();
       if (convInstBelt && convInstBelt.dispose) convInstBelt.dispose();
-      if (convInstMag && convInstMag.dispose) convInstMag.dispose();
       if (convInstArrows && convInstArrows.dispose) convInstArrows.dispose();
       if (convInstAo && convInstAo.dispose) convInstAo.dispose();
+      disposeInstancedBatchList(convFrameBatches);
+      disposeInstancedBatchList(convRollerBatches);
+      disposeInstancedBatchList(convEstopBatches);
+      disposeInstancedBatchList(envPropBatches);
+      convRollerMeta = null;
+      convRollerCount = 0;
       if (volConeInst && volConeInst.dispose) volConeInst.dispose();
       if (dockConeInst && dockConeInst.dispose) dockConeInst.dispose();
       if (sparkMesh && sparkMesh.dispose) sparkMesh.dispose();
@@ -6207,7 +6523,6 @@
       workerVisuals = [];
       convInstFrame = null;
       convInstBelt = null;
-      convInstMag = null;
       convInstArrows = null;
       convInstAo = null;
       msaaSamplesActive = 0;
@@ -6283,6 +6598,9 @@
       }
 
       if (builtLayoutVersion !== factoryState.layoutVersion || (!usedBlenderMachines && getFactoryMachinesGlb())) {
+        if (!usedBlenderMachines && getFactoryMachinesGlb()) {
+          buildEnvironment();
+        }
         rebuildFactoryScene();
       } else if (factoryState.workerAssignments && factoryState.workerAssignments.length !== workerVisuals.length && getCrewGlb()) {
         rebuildWorkerVisuals();
@@ -6370,6 +6688,7 @@
           usedBlenderMachines: usedBlenderMachines,
           blenderMachineCount: blenderMachineCount,
           blenderAgvCount: blenderAgvCount,
+          spinningRollerCount: convRollerCount,
           bloomActive: !!(factoryComposer && factoryBloomPass),
           msaaSamples: msaaSamplesActive,
           photoPlatesLoaded: photoPlatesLoaded,
