@@ -1,6 +1,10 @@
 {
   "character_id": "carlos_m",
   "name": "Carlos M.",
+  "status": "draft",
+  "sex": "male",
+  "age": "61 to 64",
+  "background": "Mexican American, born and raised on the east side of Detroit. Confirm against the worker_machinist model before casting.",
   "voice_brief": "Man in his early sixties, born and raised on the east side of Detroit. Thirty-one years as a die setter and helper in stamping and tool shops. Speaks slowly and exactly, in short complete sentences, and gives numbers without rounding them. Dry humor, never raises his voice, never sells himself. Standard Midwestern American speech. He does not haggle and he does not name the last shop he worked in.",
   "lines": [
     {

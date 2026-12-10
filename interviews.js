@@ -227,6 +227,7 @@
       if (lineIds[holder.line]) err("duplicate line id '" + holder.line + "'");
       lineIds[holder.line] = true;
       if (!holder.text || !String(holder.text).trim()) err(where + " has no text");
+      if (holder.text && holder.text.length > 300) err(where + " text is longer than 300 characters; split it into two lines");
     }
     checkLine(data.greeting, "greeting");
     if (data.farewell) checkLine(data.farewell, "farewell");
@@ -626,7 +627,16 @@
     push(data.greeting);
     data.questions.forEach(function (q) { q.answers.forEach(push); });
     push(data.farewell);
-    return { character_id: data.id, name: data.name, voice_brief: data.voice_brief, lines: lines };
+    return {
+      character_id: data.id,
+      name: data.name,
+      status: data.status || "draft",
+      sex: data.sex || "",
+      age: data.age || "",
+      background: data.background || "",
+      voice_brief: data.voice_brief,
+      lines: lines
+    };
   }
 
   return {

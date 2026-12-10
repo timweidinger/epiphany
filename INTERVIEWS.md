@@ -145,3 +145,30 @@ All interview state is plain JSON under `simState.interviews`, so the existing s
 - `interviews_data/*.json`: the authored scripts.
 - `tools/interviews/export_voice_scripts.mjs`: script export for recording.
 - `tests/interviews.test.mjs`: data validation, reveal logic, effects, save and reload.
+
+## Status: paused on 2026-12-10
+
+Act 2 is locked while the team works on Act 1. This branch holds the design, the system, one full character (`carlos_m`) and the tests. Nothing here is on `main`, and no voice has been recorded.
+
+Done and verified: the lot interview for `carlos_m` end to end (questions, follow-ups, notes, hidden variants, wage effect, lot clock and departures, save and reload), `tests/interviews.test.mjs`, and a scripted browser run with 0 console errors and identical WebGL counts across mount and unmount cycles.
+
+Not started: the other 7 day laborers, hired-crew check-ins, the investors, Arthur Vance, the 18 factory candidates, and voice clips.
+
+### Open coordination points
+
+- **Lot name.** The lot still reads "Home Depot" or "Home Supply Depot" in `act2_hustle.js`, `act2_ui.js`, `depot_lot_3d.js`, `game.html` and `story_beats.js`. epi-hud owns the invented name. No interview line names the store.
+- **Clock.** Interview time lives in `simState.interviews.lotMinutes`, advanced only in `advanceClock` in `interviews.js`. Replace that function's body with epi-logic's clock call when it exists.
+- **HUD tokens.** `interviews_ui.js` uses the old HUD's colors as literals. Swap them for epi-hud's tokens and tooltip helper, and confirm the reserved screen regions.
+- **Rig.** epi-mpfb2's skeleton adds bones named `jaw`, `eye_l`, `eye_r`, `lid_upper_l`, `lid_upper_r`, `lid_lower_l`, `lid_lower_r`, `skull`, `neck01` to `neck03`, and keeps `head`. Rest rotations are identity. The jaw opens with positive X rotation; upper lids close with positive X. Unmeasured starting limits: jaw 0 to 0.20 rad, eyes within 0.30 rad, lids 0 to 0.35 rad. `driveSpeech` already finds `jaw` and the lids by name; it does not move the eyes yet.
+- **Poses.** epi-appendages plans `poseHandle.setTalking(on, amp)` and clips named `<character>|talk_gesture`. Call it from `driveSpeech`'s caller. The head and root turn must run after the pose update. Seated investors: turn head and neck only.
+- **Voice.** epi-narrator records only files whose `status` is `final`. Clips are mono 44.1 kHz MP3 at 96 kbps, -16 LUFS, at `public/audio/interviews/<character_id>/<line_id>.mp3`. Keep every line under 300 characters (the validator enforces it) and never insert a runtime value into a voiced line. The full cast is about 75 minutes of speech and is above the lead's recording budget checkpoint.
+- **Investor identity.** `act2_hustle.js` has five funders with their own dialogue and voices; the boardroom has three seats. epi-narrator's working mapping is lead partner = `great_lakes_angels`, technical partner = `motor_city_vc`, financial associate = `sba_bank`. Decide one id per person before writing investor scripts. epi-funding plans about 10 more backers and offered to write the backer-asks-player questions in this format.
+- **Garage crew.** epi-crewwork will call `EPIPHANY_INTERVIEWS_UI.open({ characterId, onClose, onChange })` for hired workers and offers `EPIPHANY_CREW_WORK.getWorkerContext(personId)`. Check-in scripts for hired crew do not exist yet, and `open` returns false for a character without a script.
+
+### Real company and product names to replace
+
+The rule is invented names only. These were found and left unchanged:
+
+- `org_hiring.js`, `priorCompany` of the 18 candidates: Dana Drivetrain, BorgWarner, Toyota Motor Mfg, Makino Automotive, Sandvik Coromant Powertrain, Magna Powertrain, Bosch Mobility, ZF Group North America, Alcoa Rolled Products, Lear Corporation, General Motors Global Metals, FANUC America, KUKA Systems, Tesla Gigafactory Automation, Gentex Automotive, Valeo Thermal Systems, Aptiv Powertrain Commercial. Livonia Precision Tool & Die was not checked against a real company.
+- `tools/blender/factory_machines.py` and `factory_3d.js`: Haas (VF-3), Kurt (vise), FANUC, Loc-Line.
+- `act2_hustle.js`: UPS, Home Depot.
