@@ -492,9 +492,15 @@
     m.needsUpdate = true;
   }
 
+  // The windshield reflects the dash, which the outside probe cannot see: it gets its own probe just inside the
+  // glass, above the dash, with only the car's glass hidden.
+  const WINDSHIELD = /^car_glass_windshield(_\d+)?$/;
+  const CAR_GLAZING = /glass|grime/i;
+
   function createCarReflections(opts) {
     const THREE = opts.THREE;
     let probe = null;
+    let windshieldProbe = null;
     let carRoot = null;
     let ready = Promise.resolve();
 
@@ -506,11 +512,43 @@
       return probe;
     }
 
+    function windshieldMeshes() {
+      const out = [];
+      carRoot.traverse(function (o) {
+        if (o.isMesh && WINDSHIELD.test(o.name) && o.material && /^gw_car_glass$/.test(o.material.name || "")) out.push(o);
+      });
+      return out;
+    }
+
+    function probeForWindshield(glass) {
+      if (!windshieldProbe) {
+        const b = new THREE.Box3();
+        glass.forEach(function (o) { b.expandByObject(o); });
+        const c = b.getCenter(new THREE.Vector3());
+        const car = new THREE.Box3().setFromObject(carRoot).getCenter(new THREE.Vector3());
+        // 0.3 m back from the glass's lower edge toward the cabin, 0.18 m above it: over the dash, below the roof.
+        const back = new THREE.Vector3(car.x - c.x, 0, car.z - c.z).normalize().multiplyScalar(0.3);
+        windshieldProbe = createRoomProbe({ THREE: THREE, renderer: opts.renderer, scene: opts.scene, position: [c.x + back.x, b.min.y + 0.18, c.z + back.z], size: 256 });
+      }
+      return windshieldProbe;
+    }
+
     function capture() {
       if (!carRoot) return null;
       const tex = probeForCar().capture([carRoot]);
+      const glass = windshieldMeshes();
+      if (glass.length) {
+        const glazing = [];
+        carRoot.traverse(function (o) { if (o.isMesh && CAR_GLAZING.test((o.material && o.material.name || "") + " " + o.name)) glazing.push(o); });
+        const wsTex = probeForWindshield(glass).capture(glazing);
+        glass.forEach(function (o) {
+          if (!o.userData.ownGlass) { o.material = o.material.clone(); o.userData.ownGlass = true; }
+          o.material.envMap = wsTex;
+          o.material.needsUpdate = true;
+        });
+      }
       carRoot.traverse(function (o) {
-        if (!o.isMesh || !o.material) return;
+        if (!o.isMesh || !o.material || o.userData.ownGlass) return;
         (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
           if (m && CAR_REFLECTIVE.test(m.name || "") && m.envMap !== tex) { m.envMap = tex; m.needsUpdate = true; }
         });
@@ -532,7 +570,9 @@
 
     function dispose() {
       if (probe) probe.dispose();
+      if (windshieldProbe) windshieldProbe.dispose();
       probe = null;
+      windshieldProbe = null;
     }
 
     return { capture: capture, captureWhenReady: captureWhenReady, whenReady: function () { return ready; }, dispose: dispose };
