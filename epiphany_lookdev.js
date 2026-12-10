@@ -2026,6 +2026,10 @@
         "  float lumaN = (0.7 * fine + 0.45 * clump) * uGrain * (1.6 - 1.25 * l2);",
         "  vec3 chromaN = (vec3(hash12(gp + 17.1), hash12(gp + 41.3), hash12(gp + 73.9)) - 0.5) * uGrain * 0.25 * (1.0 - l2);",
         "  col = clamp(col + vec3(lumaN) + chromaN, 0.0, 1.0);",
+        // Output dither: triangular noise of +-1 code value before the 8-bit write, independent of the grain, so
+        // dark smooth gradients (the car door) never step into visible bands even with the grain turned down
+        "  float dith = hash12(gl_FragCoord.xy + 71.7 + grainSeed) + hash12(gl_FragCoord.xy + 213.1 + grainSeed) - 1.0;",
+        "  col = clamp(col + vec3(dith / 255.0), 0.0, 1.0);",
         "  gl_FragColor = vec4(col, 1.0);",
         "}"
       ].join("\n")

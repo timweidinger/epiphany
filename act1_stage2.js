@@ -34,7 +34,11 @@
     shift([Q.manualBench, Q.stool, Q.sit.pos, Q.sit.look, Q.vise, Q.viseView.pos, Q.viseView.look, Q.saw, Q.rag], a.bench);
     shift([Q.manualShelf], a.shelf);
     // The drain: the pan goes under epi-garage's radiator drain cock, and the crouch view follows the cock.
-    shift([Q.cock, Q.panUnder, Q.panStart, Q.drain.pos, Q.drain.look], a.cock);
+    shift([Q.cock, Q.panUnder, Q.panStart], a.cock);
+    // Lying on the floor 0.95 m in front of the cock, under the nose: the cock, the pan sliding under it, the cardboard.
+    Q.drain.pos = [Q.cock[0] + 0.05, 0.22, Q.cock[2] - 0.95]; Q.drain.look = [Q.cock[0], Q.cock[1] - 0.05, Q.cock[2]];
+    // Over the vise at arm's length, with the bench to its right where the halves, the spring and the rag go.
+    Q.viseView.pos = [Q.vise[0] + 0.32, Q.vise[1] + 0.42, Q.vise[2] + 0.3]; Q.viseView.look = [Q.vise[0] + 0.02, Q.vise[1] + 0.1, Q.vise[2]];
     // The valve's removal view leans in from the left aisle; the tools and bolts lie on the left fender beside it.
     const v = a.valve;
     Q.bay.pos = [v[0] - 0.45, v[1] + 0.4, v[2] + 0.2]; Q.bay.look = [v[0] + 0.02, v[1] + 0.01, v[2] - 0.02];
