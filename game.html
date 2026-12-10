@@ -923,7 +923,7 @@ body.fpPaused #subtitleBar, body.fpSettingsOpen #subtitleBar, body.fpPaused #not
 }
 #fpSettings .fpResume:hover { border-color: var(--epi-brass, var(--amber)); color: var(--epi-ink, var(--ink)); }
 /* Keyboard players move through the panel with Tab: the focused control shows a ring. */
-#fpSettings :focus-visible { outline: 2px solid var(--epi-brass, var(--amber)); outline-offset: 2px; }
+#fpSettings :focus-visible, .stationPanel button:focus-visible { outline: 2px solid var(--epi-brass, var(--amber)); outline-offset: 2px; }
 /* Touch players open this panel from the HUD menu: 44 px targets. */
 @media (pointer: coarse) {
   #fpSettings .fpRow, #fpSettings .fpResume { min-height: 44px; }
@@ -1834,7 +1834,8 @@ window.EPI_BOOT = (function () {
   <label class="fpRow" for="fpInvertY">Invert up and down <input id="fpInvertY" type="checkbox"></label>
   <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
   <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
-  <div class="fpKeys fpKeysDesk"><div>WASD to move, the mouse or arrows to look</div><div>E to use, C to crouch, + and - to zoom</div><div>Esc to go back or pause, Enter to resume</div></div>
+  <div class="fpKeys fpKeysDesk"><div>WASD to move, the mouse or arrows to look</div><div>E to use, C to crouch, + and - to zoom</div><div>Esc to go back or pause, Enter to resume</div><div>At a station: Tab to choose, Enter to press</div></div>
+  <div class="fpKeys fpKeysDesk"><div>At the bench: Tab to take, Tab to set down</div><div>WASD or arrows to slide, R to turn</div><div>Hold Space to push, X exploded, Esc back</div></div>
     <div class="fpKeys fpKeysTouch"><div>Drag to look, pad to walk</div><div>Tap to use</div></div>
   <button class="fpResume" id="fpResume" type="button">Resume</button>
   <div class="fpMenu">
@@ -7461,6 +7462,23 @@ window.EPI_BOOT = (function () {
   });
   // Hands-on assembly at the bench: Tab, Space, WASD and the arrows work the hand.
   gameKeys.add("hands-on bench", function (e) { return benchKeyEvent(e, true); });
+  // Station panels (dyno, shipping, phone): Tab and Shift+Tab step through the panel's buttons, actions first and
+  // Back last, and Enter or Space presses the focused one.
+  const STATION_PANELS = { dyno: "dynoPanel", ship: "shipPanel", phone: "phonePanel" };
+  gameKeys.add("station panel", function (e) {
+    const panel = STATION_PANELS[cameraMode] && document.getElementById(STATION_PANELS[cameraMode]);
+    if (!panel || panel.classList.contains("hidden")) return false;
+    const k = keyOf(e), ae = document.activeElement;
+    if ((k === "enter" || k === " ") && ae && ae.tagName === "BUTTON" && panel.contains(ae)) return "pass";
+    if (k !== "tab") return false;
+    const isBack = function (b) { return b.id.indexOf("btnClose") === 0 ? 1 : 0; };
+    const btns = Array.from(panel.querySelectorAll("button")).filter(function (b) { return !b.disabled && b.offsetParent !== null; })
+      .sort(function (a, b) { return isBack(a) - isBack(b); });
+    if (!btns.length) return true;
+    const i = btns.indexOf(ae), step = e.shiftKey ? -1 : 1;
+    btns[i < 0 ? (step > 0 ? 0 : btns.length - 1) : (i + step + btns.length) % btns.length].focus({ preventScroll: true });
+    return true;
+  });
   gameKeys.add("bench", function (e) {
     if (cameraMode !== "workbench") return false;
     const k = keyOf(e);
