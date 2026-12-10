@@ -55,6 +55,7 @@
     let scene = null;
     let camera = null;
     let pmremTarget = null;
+    let factoryLookdev = null;
     let factoryComposer = null;
     let factoryBloomPass = null;
     let factoryAcesPass = null;
@@ -6185,6 +6186,13 @@
       }
       const changed = nextMode !== viewMode;
       viewMode = nextMode;
+      if (factoryLookdev) {
+        if (viewMode === "blueprint") {
+          factoryLookdev.setFocusImmediate(Math.max(8.0, bpDist), 2.65);
+        } else {
+          factoryLookdev.setFocusImmediate(6.2, 1.38);
+        }
+      }
       if (blueprintGroup) blueprintGroup.visible = viewMode === "blueprint";
       if (roofGroup) roofGroup.visible = viewMode === "fp";
       if (convInstArrows) convInstArrows.visible = viewMode === "blueprint";
@@ -6277,6 +6285,7 @@
       updateAndonBoard(tel);
       updateHudTelemetry(tel);
       onSimStateDelta({ cashDelta: 0 });
+      if (factoryLookdev) factoryLookdev.setFocusImmediate(5.8, 1.35);
       playSfx("sfx_metal_fit");
     }
 
@@ -6297,6 +6306,7 @@
       updateAndonBoard(tel);
       updateHudTelemetry(tel);
       onSimStateDelta({ cashDelta: 0 });
+      if (factoryLookdev) factoryLookdev.setFocusImmediate(7.4, 1.40);
       playSfx("sfx_order_chime");
     }
 
@@ -6655,9 +6665,11 @@
         if (!mounted || !camera) return;
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();
-        const pr = Math.min(window.devicePixelRatio || 1, 2);
+        const pr = Math.min(window.devicePixelRatio || 1, 1.5);
         renderer.setPixelRatio(pr);
-        if (factoryComposer) {
+        if (factoryLookdev) {
+          factoryLookdev.setSize(window.innerWidth, window.innerHeight);
+        } else if (factoryComposer) {
           factoryComposer.setPixelRatio(pr);
           factoryComposer.setSize(window.innerWidth, window.innerHeight);
           if (factoryBloomPass) {
@@ -6667,53 +6679,35 @@
       });
     }
 
-    // ===================== Zero-Leak 4x MSAA HDR ACES Filmic + Selective Bloom + Vignette =====================
-    const FactoryAcesShader = {
-      uniforms: {
-        tDiffuse: { value: null },
-        uExposure: { value: 1.02 }
-      },
-      vertexShader: [
-        "varying vec2 vUv;",
-        "void main() {",
-        "  vUv = uv;",
-        "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
-        "}"
-      ].join("\n"),
-      fragmentShader: [
-        "uniform sampler2D tDiffuse;",
-        "uniform float uExposure;",
-        "varying vec2 vUv;",
-        "vec3 acesFilm(vec3 x) {",
-        "  const float a = 2.51;",
-        "  const float b = 0.03;",
-        "  const float c = 2.43;",
-        "  const float d = 0.59;",
-        "  const float e = 0.14;",
-        "  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);",
-        "}",
-        "void main() {",
-        "  vec3 col = texture2D(tDiffuse, vUv).rgb * uExposure;",
-        "  col = acesFilm(col);",
-        "  // Rich chiaroscuro film shadow depth & subtle optical camera vignette",
-        "  col = clamp(mix(col, col * col * (3.0 - 2.0 * col), 0.18), 0.0, 1.0);",
-        "  vec2 vc = (vUv - 0.5) * vec2(1.18, 1.0);",
-        "  float vig = 1.0 - smoothstep(0.42, 1.12, dot(vc, vc) * 1.45) * 0.22;",
-        "  col *= vig;",
-        "  col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));",
-        "  gl_FragColor = vec4(col, 1.0);",
-        "}"
-      ].join("\n")
-    };
-
+    // ===================== Unified 35mm DSLR Optics, SSAO, Bokeh DoF & Filmic Lookdev =====================
     function initFactoryPostProcessing() {
       disposeFactoryPostProcessing();
+      const LOOKDEV = root.EPIPHANY_LOOKDEV || null;
+      const pr = Math.min(window.devicePixelRatio || 1, 1.5);
+      renderer.setPixelRatio(pr);
+      if (LOOKDEV && LOOKDEV.createCameraOpticsPipeline) {
+        factoryLookdev = LOOKDEV.createCameraOpticsPipeline({
+          THREE: THREE,
+          renderer: renderer,
+          scene: scene,
+          camera: camera,
+          width: window.innerWidth,
+          height: window.innerHeight,
+          pixelRatio: pr,
+          preset: "factory"
+        });
+        if (factoryLookdev) {
+          factoryComposer = factoryLookdev.composer;
+          factoryBloomPass = factoryLookdev.bloomPass;
+          factoryAcesPass = factoryLookdev.gradePass;
+          msaaSamplesActive = factoryLookdev.msaaSamples || 0;
+          return;
+        }
+      }
       if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.UnrealBloomPass || !THREE.ShaderPass) return;
       const isWebGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
       const hasFloatRt = isWebGL2 && !!(renderer.extensions && renderer.extensions.get("EXT_color_buffer_float"));
       const rtType = hasFloatRt ? THREE.HalfFloatType : THREE.UnsignedByteType;
-      const pr = Math.min(window.devicePixelRatio || 1, 2);
-      renderer.setPixelRatio(pr);
       const rtW = Math.max(1, Math.floor(window.innerWidth * pr));
       const rtH = Math.max(1, Math.floor(window.innerHeight * pr));
       const rtParams = {
@@ -6724,7 +6718,6 @@
         encoding: THREE.LinearEncoding,
         samples: 4
       };
-      // Three.js r128 requires WebGLMultisampleRenderTarget for real WebGL2 hardware 4x MSAA!
       let target;
       if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
         target = new THREE.WebGLMultisampleRenderTarget(rtW, rtH, rtParams);
@@ -6737,30 +6730,25 @@
       factoryComposer = new THREE.EffectComposer(renderer, target);
       factoryComposer.setPixelRatio(pr);
       factoryComposer.setSize(window.innerWidth, window.innerHeight);
-
-      const renderPass = new THREE.RenderPass(scene, camera);
-      factoryComposer.addPass(renderPass);
-
+      factoryComposer.addPass(new THREE.RenderPass(scene, camera));
       factoryBloomPass = new THREE.UnrealBloomPass(
         new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
-        0.18, // subtle selective HDR bloom ONLY on high-bay LEDs, CNC worklights, sparks & intense specular glints
+        0.16,
         0.35,
-        1.35
+        1.38
       );
       factoryComposer.addPass(factoryBloomPass);
-
-      factoryAcesPass = new THREE.ShaderPass(FactoryAcesShader);
-      factoryAcesPass.renderToScreen = true;
-      factoryComposer.addPass(factoryAcesPass);
-
-      // Keep renderer linear so FactoryAcesPass performs the sole ACESFilmic + Linear->sRGB transform!
-      renderer.toneMapping = THREE.NoToneMapping;
-      renderer.outputEncoding = THREE.LinearEncoding;
     }
 
     function disposeFactoryPostProcessing() {
-      // Note: Three.js r128 FullScreenQuad shares one module-level triangle geometry with the host composer.
-      // Dispose ONLY renderTargets and shader materials here so we guarantee exact +0/+0 leaks AND preserve host composer!
+      if (factoryLookdev) {
+        factoryLookdev.dispose();
+        factoryLookdev = null;
+        factoryComposer = null;
+        factoryBloomPass = null;
+        factoryAcesPass = null;
+        return;
+      }
       if (factoryBloomPass) {
         if (factoryBloomPass.dispose) factoryBloomPass.dispose();
         if (factoryBloomPass.basic && factoryBloomPass.basic.dispose) factoryBloomPass.basic.dispose();
@@ -6823,16 +6811,27 @@
 
       const dirKey = new THREE.DirectionalLight(0xfff2de, 1.85);
       dirKey.position.set(16, 20, 14);
-      dirKey.castShadow = true;
-      dirKey.shadow.mapSize.set(2048, 2048);
-      dirKey.shadow.camera.near = 2;
-      dirKey.shadow.camera.far = 54;
-      dirKey.shadow.camera.left = -16;
-      dirKey.shadow.camera.right = 16;
-      dirKey.shadow.camera.top = 14;
-      dirKey.shadow.camera.bottom = -14;
-      dirKey.shadow.bias = -0.00035;
-      dirKey.shadow.normalBias = 0.025;
+      if (root.EPIPHANY_LOOKDEV && root.EPIPHANY_LOOKDEV.applyCleanShadowBias) {
+        root.EPIPHANY_LOOKDEV.applyCleanShadowBias(dirKey, 2048, {
+          near: 2,
+          far: 54,
+          left: -16,
+          right: 16,
+          top: 14,
+          bottom: -14
+        });
+      } else {
+        dirKey.castShadow = true;
+        dirKey.shadow.mapSize.set(2048, 2048);
+        dirKey.shadow.camera.near = 2;
+        dirKey.shadow.camera.far = 54;
+        dirKey.shadow.camera.left = -16;
+        dirKey.shadow.camera.right = 16;
+        dirKey.shadow.camera.top = 14;
+        dirKey.shadow.camera.bottom = -14;
+        dirKey.shadow.bias = -0.00035;
+        dirKey.shadow.normalBias = 0.024;
+      }
       dirKeyLight = dirKey;
       scene.add(dirKey);
       scene.add(dirKey.target);
@@ -7148,7 +7147,12 @@
       }
 
       updateHeatmapVisuals(elapsed);
-      if (factoryComposer) {
+      if (factoryLookdev) {
+        if (viewMode === "blueprint") {
+          factoryLookdev.setFocus(Math.max(8.0, bpDist), 2.65);
+        }
+        factoryLookdev.render(dt, elapsed);
+      } else if (factoryComposer) {
         factoryComposer.render();
       } else {
         renderer.render(scene, camera);
@@ -7163,6 +7167,7 @@
       onCrewGlbReady: onCrewGlbReady,
       onFactoryMachinesGlbReady: onFactoryMachinesGlbReady,
       getRenderPipelineStatus: function () {
+        const ld = factoryLookdev ? factoryLookdev.getStatus() : null;
         return {
           blenderMachinesLoaded: !!getFactoryMachinesGlb(),
           usedBlenderMachines: usedBlenderMachines,
@@ -7170,7 +7175,11 @@
           blenderAgvCount: blenderAgvCount,
           spinningRollerCount: convRollerCount,
           bloomActive: !!(factoryComposer && factoryBloomPass),
-          msaaSamples: msaaSamplesActive,
+          msaaSamples: ld ? ld.msaaSamples : msaaSamplesActive,
+          ssaoEnabled: ld ? ld.ssaoEnabled : false,
+          dofEnabled: ld ? ld.dofEnabled : false,
+          focusDistance: ld ? ld.focusDistance : 0,
+          preset: ld ? ld.preset : "factory",
           photoPlatesLoaded: photoPlatesLoaded,
           floorNormalMap: !!(MAT && MAT.floor && MAT.floor.normalMap),
           wallNormalMap: !!(MAT && MAT.wall && MAT.wall.normalMap)
@@ -7203,6 +7212,7 @@
       },
       setCameraPose: function (pos, look) {
         if (!mounted) return;
+        const focusDist = Math.hypot(look[0] - pos[0], look[1] - pos[1], look[2] - pos[2]);
         if (viewMode === "fp") {
           fpPos.set(pos[0], pos[1], pos[2]);
           const dx = look[0] - pos[0];
@@ -7213,6 +7223,9 @@
           camera.position.set(pos[0], pos[1], pos[2]);
           curLook.set(look[0], look[1], look[2]);
           camera.lookAt(curLook);
+          if (factoryLookdev) {
+            factoryLookdev.setFocusImmediate(Math.max(1.8, Math.min(16.0, focusDist)), 1.32);
+          }
         } else {
           bpTarget.set(look[0], look[1], look[2]);
           const dx = pos[0] - look[0];
@@ -7224,6 +7237,9 @@
           camera.position.set(pos[0], pos[1], pos[2]);
           curLook.copy(bpTarget);
           camera.lookAt(curLook);
+          if (factoryLookdev) {
+            factoryLookdev.setFocusImmediate(Math.max(8.0, bpDist), 2.65);
+          }
         }
       },
       selectMachineAt: function (x, z) {
