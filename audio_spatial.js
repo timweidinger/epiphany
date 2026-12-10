@@ -1,0 +1,430 @@
+/* Epiphany: Tactile Spatial Audio & Scene-Aware Ambient Soundscape Engine
+ * Pure procedural WebAudio synthesis (zero MP3 bloat, zero narration/speech).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (root) root.EPIPHANY_AUDIO_SPATIAL = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+const SCENE_NAMES = ["garage", "depot_lot", "boardroom", "factory", "muted"];
+const CROSSFADE_MS = 600, CROSSFADE_SEC = 0.6;
+const MATS = ["aluminum", "brass", "elastomer", "steel"];
+const PART_MATERIAL_MAP = {};
+"01111233332333203331".split("").forEach((c, i) => { PART_MATERIAL_MAP[i + 1] = MATS[+c]; });
+
+// Presets: t=[w(s=sine,t=tri),f0,f1,dur,gain,delay,atk], n=[dur,gain,ft(bp/hp),ff,ff1,q,pink,delay,atk]
+const W = { s: "sine", t: "triangle", bp: "bandpass", hp: "highpass" };
+const SEAT = {
+  elastomer: { t: [["s", 162, 68, 0.095, 0.095, 0, 0.005]], n: [[0.055, 0.036, "bp", 380, 210, 1.3, 1, 0, 0.006]] },
+  brass: { t: [["t", 980, 955, 0.105, 0.068, 0, 0.002], ["s", 1470, 1450, 0.095, 0.052, 0, 0.002], ["s", 2210, 2160, 0.055, 0.026, 0, 0.002], ["s", 210, 115, 0.048, 0.045, 0.012, 0.003]] },
+  steel: { n: [[0.015, 0.058, "hp", 2800, 0, 1.2, 0, 0, 0.001]], t: [["t", 2340, 2260, 0.068, 0.064, 0, 0.001], ["s", 3920, 3820, 0.048, 0.038, 0, 0.001], ["s", 260, 120, 0.04, 0.042, 0, 0.002]] },
+  aluminum: { n: [[0.016, 0.052, "bp", 2600, 0, 1.6, 0, 0, 0.001]], t: [["t", 1620, 1580, 0.088, 0.072, 0, 0.0015], ["s", 2890, 2810, 0.064, 0.044, 0, 0.0015], ["s", 175, 82, 0.065, 0.062, 0.016, 0.004]] }
+};
+const TORQUE = {
+  // Click 1 (spring break-over snap + 3.4 kHz pawl ring) + Click 2 (+28ms anvil double-click)
+  spec: {
+    n: [[0.018, 0.085, "hp", 2200, 0, 1.1, 0, 0, 0.001], [0.014, 0.065, "bp", 2900, 0, 1.8, 0, 0.028, 0.001]],
+    t: [["t", 2450, 940, 0.026, 0.095, 0, 0.001], ["s", 3400, 3340, 0.072, 0.08, 0, 0.001], ["s", 5100, 4980, 0.042, 0.032, 0, 0.001], ["t", 1880, 760, 0.022, 0.078, 0.028, 0.001], ["s", 3420, 3360, 0.044, 0.052, 0.028, 0.001]]
+  },
+  miss: { n: [[0.016, 0.055, "bp", 1650, 0, 2.2, 0, 0, 0.001]], t: [["t", 1480, 690, 0.028, 0.065, 0, 0.001]] }
+};
+const BOARDROOM = {
+  coffee_clink: { pan: 0.18, t: [["s", 3120, 3090, 0.088, 0.034, 0, 0.001], ["s", 4780, 4730, 0.062, 0.02, 0, 0.001]] },
+  pen_click: { pan: -0.14, n: [[0.01, 0.038, "hp", 2600, 0, 1.2, 0, 0, 0.001]], t: [["t", 2950, 1750, 0.014, 0.036, 0, 0.001], ["t", 3680, 2150, 0.016, 0.032, 0.024, 0.001]] }
+};
+
+const clamp = (v, lo, hi) => { const n = +v; return !Number.isFinite(n) ? lo : n < lo ? lo : n > hi ? hi : n; };
+const sFreq = (f, fb) => clamp(Number.isFinite(f) ? f : (fb || 440), 20, 20000);
+const sGain = (g, fb) => clamp(Number.isFinite(g) ? g : (fb || 1e-4), 1e-4, 1);
+const sTime = (t) => Math.max(0, Number.isFinite(t) ? t : 0);
+const normScene = (n) => (n === "pitch_room" ? "boardroom" : SCENE_NAMES.includes(n) ? n : "muted");
+
+function classifyPartMaterial(x) {
+  if (typeof x === "string") {
+    const s = x.toLowerCase();
+    if (SEAT[s]) return s;
+    if (/epdm|elastomer|o-ring|rubber|boot/.test(s)) return "elastomer";
+    if (/brass|bronze|c26000|c36000/.test(s)) return "brass";
+    if (/6061|aluminum|billet/.test(s)) return "aluminum";
+    if (/steel|stainless|17-4ph|a4-80/.test(s)) return "steel";
+    return "aluminum";
+  }
+  if (typeof x === "number" && PART_MATERIAL_MAP[x]) return PART_MATERIAL_MAP[x];
+  if (x && typeof x === "object") {
+    if (PART_MATERIAL_MAP[x.idx]) return PART_MATERIAL_MAP[x.idx];
+    if (x.sfx === "sfx_oring_seat") return "elastomer";
+    if (x.sfx === "sfx_brass_thread") return "brass";
+    return classifyPartMaterial(x.material || x.name || "");
+  }
+  return "aluminum";
+}
+
+function createSpatialAudioEngine(options) {
+  const o = options || {}, customAC = o.AudioContext || null, allowEarly = !!(o.allowBeforeGesture || customAC);
+  const setT = o.setTimeoutFn || setTimeout, clrT = o.clearTimeoutFn || clearTimeout;
+  const setI = o.setIntervalFn || setInterval, clrI = o.clearIntervalFn || clearInterval;
+  let ctx = null, wBuf = null, pBuf = null, muted = false, scene = "muted", disposed = false, hooked = false;
+  let activeBed = null, dynoBed = null, lastDynoT = 22, dynoRelief = false, created = 0, disconn = 0;
+  const fading = [], events = [], nodes = new Set(), shots = new Set(), timers = new Set(), ints = new Set();
+  const counts = { torqueClick: 0, partSeat: 0, caliperSlide: 0, dynoValve: 0, boardroomCue: 0, sceneChanges: 0 };
+  const dyno = { running: false, tempC: 22, strokeMm: 0, completed: false };
+  const fac = { stage: 2, runningCncCount: 1, activeWashCount: 0, activeAssemblyCount: 1, conveyorCount: 4, cameraDistance: 16 };
+
+  const logEvt = (k, d) => { events.push({ kind: k, detail: d || null }); if (events.length > 48) events.shift(); };
+  const hasGesture = () => allowEarly || typeof navigator === "undefined" || !navigator.userActivation || !!navigator.userActivation.hasBeenActive;
+  const addT = (fn, ms) => { const h = setT(() => { timers.delete(h); fn(); }, ms); timers.add(h); return h; };
+  const dropT = (h) => { if (h != null && timers.has(h)) { timers.delete(h); clrT(h); } };
+  const addI = (fn, ms) => { const h = setI(fn, ms); ints.add(h); return h; };
+  const dropI = (h) => { if (h != null && ints.has(h)) { ints.delete(h); clrI(h); } };
+  const track = (n) => { if (n && !nodes.has(n)) { nodes.add(n); created += 1; } return n; };
+  const release = (n) => { if (!n) return; try { n.disconnect?.(); } catch (_) {} if (nodes.has(n)) { nodes.delete(n); disconn += 1; } };
+  const stopSrc = (s) => { if (!s) return; try { s.onended = null; } catch (_) {} try { s.stop?.(); } catch (_) {} };
+
+  function hookGesture() {
+    if (hooked || allowEarly || typeof document === "undefined" || !document.addEventListener) return;
+    hooked = true;
+    const evts = ["pointerdown", "keydown", "click"];
+    const unlock = () => {
+      evts.forEach((e) => document.removeEventListener(e, unlock, true));
+      hooked = false;
+      if (!disposed && !muted && scene !== "muted" && !activeBed) startBed(scene);
+      if (!disposed && !muted && dyno.running && scene === "garage" && !dynoBed) ensureDynoBed();
+    };
+    evts.forEach((e) => document.addEventListener(e, unlock, true));
+  }
+
+  function ensureCtx() {
+    if (disposed || muted) return null;
+    if (!ctx) {
+      if (!hasGesture()) { hookGesture(); return null; }
+      const AC = customAC || (typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext)) || null;
+      if (!AC) return null;
+      try { ctx = new AC(); } catch (_) { return null; }
+    }
+    if (ctx?.state === "suspended" && ctx.resume && hasGesture()) { try { ctx.resume()?.catch?.(() => {}); } catch (_) {} }
+    return ctx;
+  }
+
+  function noiseBuf(ac, pink) {
+    if (!ac?.createBuffer) return null;
+    if (pink ? pBuf : wBuf) return pink ? pBuf : wBuf;
+    const sr = Math.max(8000, +ac.sampleRate || 44100), len = Math.min(sr * 2, 96000);
+    const buf = ac.createBuffer(1, len, sr), ch = buf?.getChannelData?.(0);
+    if (ch) {
+      let s = pink ? 918273645 : 135792468, b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        const w = (s / 4294967296) * 2 - 1;
+        if (pink) { b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913; ch[i] = clamp((b0 + b1 + b2 + w * 0.1848) * 0.16, -1, 1); }
+        else ch[i] = w;
+      }
+    }
+    if (pink) pBuf = buf; else wBuf = buf;
+    return buf;
+  }
+
+  function outChain(ac, pan) {
+    if (Number.isFinite(pan) && Math.abs(pan) > 0.001 && ac.createStereoPanner) {
+      const p = track(ac.createStereoPanner());
+      p.pan?.setValueAtTime?.(clamp(pan, -1, 1), sTime(ac.currentTime));
+      p.connect(ac.destination);
+      return { dest: p, list: [p] };
+    }
+    return { dest: ac.destination, list: [] };
+  }
+
+  function envGain(ac, gain, t0, atk, dur, dest) {
+    const g = track(ac.createGain());
+    g.gain.setValueAtTime(1e-4, t0);
+    g.gain.linearRampToValueAtTime(sGain(gain, 0.04), t0 + atk);
+    g.gain.exponentialRampToValueAtTime(1e-4, t0 + dur);
+    g.connect(dest);
+    return g;
+  }
+
+  function regShot(src, list, ms) {
+    const shot = { src, nodes: list, cleaned: false, timer: null, cleanup: null };
+    shot.cleanup = () => {
+      if (shot.cleaned) return;
+      shot.cleaned = true; dropT(shot.timer); shot.timer = null;
+      stopSrc(shot.src); shot.nodes.forEach(release); shots.delete(shot);
+    };
+    shots.add(shot);
+    shot.timer = addT(shot.cleanup, Math.max(40, Math.ceil(ms)));
+    src.onended = shot.cleanup;
+  }
+
+  function tone(ac, type, f0, f1, dur, gain, delay, atk, pan) {
+    const t0 = sTime(ac.currentTime) + sTime(delay || 0), d = clamp(dur || 0.06, 0.008, 2.5), a = clamp(atk || 0.002, 0.001, d * 0.5);
+    const a0 = sFreq(f0, 1000), a1 = f1 ? sFreq(f1, a0) : a0;
+    const osc = track(ac.createOscillator()), out = outChain(ac, pan), g = envGain(ac, gain || 0.05, t0, a, d, out.dest);
+    osc.type = type || "sine"; osc.frequency.setValueAtTime(a0, t0);
+    if (Math.abs(a1 - a0) > 0.5) osc.frequency.exponentialRampToValueAtTime(a1, t0 + d);
+    osc.connect(g); regShot(osc, [osc, g, ...out.list], ((delay || 0) + d + 0.06) * 1000);
+    osc.start(t0); osc.stop(t0 + d + 0.015);
+  }
+
+  function noise(ac, dur, gain, ft, ff, ff1, q, pink, delay, atk, pan) {
+    const buf = noiseBuf(ac, !!pink); if (!buf) return;
+    const t0 = sTime(ac.currentTime) + sTime(delay || 0), d = clamp(dur || 0.05, 0.008, 2.5), a = clamp(atk || 0.003, 0.001, d * 0.5);
+    const src = track(ac.createBufferSource()), out = outChain(ac, pan), g = envGain(ac, gain || 0.04, t0, a, d, out.dest);
+    src.buffer = buf; src.loop = true;
+    const list = [src, g, ...out.list]; let head = src;
+    if (ac.createBiquadFilter) {
+      const flt = track(ac.createBiquadFilter()), c0 = sFreq(ff || 2200, 2200);
+      flt.type = ft || "bandpass"; flt.frequency.setValueAtTime(c0, t0);
+      if (ff1) flt.frequency.exponentialRampToValueAtTime(sFreq(ff1, c0), t0 + d);
+      flt.Q?.setValueAtTime?.(clamp(q || 1.4, 0.2, 18), t0);
+      head.connect(flt); head = flt; list.push(flt);
+    }
+    head.connect(g); regShot(src, list, ((delay || 0) + d + 0.06) * 1000);
+    src.start(t0); src.stop(t0 + d + 0.015);
+  }
+
+  function playProfile(ac, prof, pan) {
+    const p = Number.isFinite(pan) ? pan : (prof.pan || 0);
+    (prof.n || []).forEach((v) => noise(ac, v[0], v[1], W[v[2]] || v[2], v[3], v[4], v[5], v[6], v[7], v[8], p));
+    (prof.t || []).forEach((v) => tone(ac, W[v[0]] || v[0], v[1], v[2], v[3], v[4], v[5], v[6], p));
+  }
+
+  const startFoley = (k, d) => { const ac = ensureCtx(); if (!ac) return null; counts[k] += 1; logEvt(k, d); return ac; };
+  const missRes = (ex) => Object.assign({ played: false, reason: muted ? "muted" : "no_context" }, ex);
+
+  function playTorqueClick(cfg) {
+    const c = cfg || {}, inSpec = c.inSpec !== false, ac = startFoley("torqueClick", { inSpec, torqueNm: c.torqueNm || 12 });
+    if (!ac) return missRes({ inSpec, peakFreqHz: 3400 });
+    playProfile(ac, inSpec ? TORQUE.spec : TORQUE.miss, c.pan);
+    return { played: true, inSpec, peakFreqHz: inSpec ? 3400 : 1480 };
+  }
+
+  function playPartSeat(partOrMat, cfg) {
+    const c = cfg || {}, mat = classifyPartMaterial(partOrMat), ac = startFoley("partSeat", { material: mat });
+    if (!ac) return missRes({ material: mat });
+    playProfile(ac, SEAT[mat] || SEAT.aluminum, c.pan);
+    return { played: true, material: mat };
+  }
+
+  function playCaliperSlide(cfg) {
+    const c = cfg || {}, dir = c.direction || "tick", pan = Number.isFinite(c.pan) ? c.pan : 0, ac = startFoley("caliperSlide", { direction: dir });
+    if (!ac) return missRes({ direction: dir });
+    const dur = dir === "tick" ? 0.026 : 0.085, op = dir === "open";
+    noise(ac, dur, dir === "tick" ? 0.026 : 0.032, "bandpass", op ? 2600 : dir === "close" ? 3900 : 3200, op ? 3900 : dir === "close" ? 2400 : 2700, 2.6, 0, 0, 0.004, pan);
+    tone(ac, "triangle", op ? 2480 : 2120, op ? 1740 : 1480, 0.022, 0.038, dir === "tick" ? 0 : dur * 0.65, 0.001, pan);
+    return { played: true, direction: dir };
+  }
+
+  function playDynoValve(cfg) {
+    const c = cfg || {}, phase = c.phase || "relief", pan = Number.isFinite(c.pan) ? c.pan : 0, ac = startFoley("dynoValve", { phase, tempC: c.tempC || dyno.tempC });
+    if (!ac) return missRes({ phase });
+    const st = phase === "start";
+    tone(ac, "triangle", 920, 540, 0.045, 0.052, 0, 0.002, pan);
+    noise(ac, st ? 0.24 : 0.36, st ? 0.034 : 0.046, "bandpass", st ? 1900 : 2650, st ? 1150 : 1420, 1.7, 0, 0.018, 0.022, pan);
+    tone(ac, "sine", 112, st ? 132 : 98, 0.28, 0.038, 0.01, 0.025, pan);
+    return { played: true, phase };
+  }
+
+  function playBoardroomCue(kind) {
+    const cue = kind === "coffee_clink" ? "coffee_clink" : "pen_click", ac = startFoley("boardroomCue", { kind: cue });
+    if (!ac) return missRes({ kind: cue });
+    playProfile(ac, BOARDROOM[cue]);
+    return { played: true, kind: cue };
+  }
+
+  // ===================== Bed Helpers & Continuous Dyno Circulation =====================
+  const mkGain = (ac, b, v, d) => { const g = track(ac.createGain()); g.gain.setValueAtTime(sGain(v, 0.01), sTime(ac.currentTime)); g.connect(d); b.nodes.push(g); return g; };
+  const mkFlt = (ac, b, type, f, q, d) => {
+    if (!ac.createBiquadFilter) return d;
+    const flt = track(ac.createBiquadFilter()), t = sTime(ac.currentTime);
+    flt.type = type; flt.frequency.setValueAtTime(sFreq(f, 400), t);
+    if (q) flt.Q?.setValueAtTime?.(clamp(q, 0.1, 20), t);
+    flt.connect(d); b.nodes.push(flt); return flt;
+  };
+  const mkOsc = (ac, b, type, f, v, d) => {
+    const t = sTime(ac.currentTime), osc = track(ac.createOscillator()), g = mkGain(ac, b, v, d);
+    osc.type = type; osc.frequency.setValueAtTime(sFreq(f, 100), t); osc.connect(g); osc.start(t);
+    b.sources.push(osc); b.nodes.push(osc); return { osc, gain: g };
+  };
+  const mkLfo = (ac, b, f, depth, param) => {
+    if (!param) return;
+    const t = sTime(ac.currentTime), lfo = track(ac.createOscillator()), dg = track(ac.createGain());
+    lfo.type = "sine"; lfo.frequency.setValueAtTime(clamp(f, 0.05, 40), t);
+    dg.gain.setValueAtTime(Number.isFinite(depth) ? depth : 1, t);
+    lfo.connect(dg); dg.connect(param); lfo.start(t); b.sources.push(lfo); b.nodes.push(lfo, dg);
+  };
+  const mkNoise = (ac, b, pink, ft, f, q, v, d) => {
+    const buf = noiseBuf(ac, pink); if (!buf) return null;
+    const t = sTime(ac.currentTime), src = track(ac.createBufferSource()), g = mkGain(ac, b, v, d), flt = mkFlt(ac, b, ft, f, q, g);
+    src.buffer = buf; src.loop = true; src.connect(flt); src.start(t); b.sources.push(src); b.nodes.push(src);
+    return { src, filter: flt, gain: g };
+  };
+
+  function stopDynoBed() { if (!dynoBed) return; const b = dynoBed; dynoBed = null; b.sources.forEach(stopSrc); b.nodes.forEach(release); }
+  function ensureDynoBed() {
+    if (dynoBed || muted || scene !== "garage" || !dyno.running) return;
+    const ac = ensureCtx(); if (!ac) return;
+    const t = sTime(ac.currentTime), master = track(ac.createGain());
+    master.gain.setValueAtTime(1e-4, t); master.gain.linearRampToValueAtTime(1, t + 0.35); master.connect(ac.destination);
+    const b = { master, nodes: [master], sources: [], pumpOsc: null, flowFlt: null };
+    b.pumpOsc = mkOsc(ac, b, "triangle", 108, 0.026, mkFlt(ac, b, "lowpass", 240, 0.8, master)).osc;
+    b.flowFlt = mkNoise(ac, b, true, "bandpass", 420, 1.1, 0.014, master)?.filter || null;
+    dynoBed = b;
+  }
+
+  function updateDynoState(info) {
+    if (!info) return;
+    const running = !!info.running, tempC = clamp(Number.isFinite(info.tempC) ? info.tempC : 22, 15, 130);
+    Object.assign(dyno, { running, tempC, strokeMm: clamp(info.strokeMm || 0, 0, 12), completed: !!info.completed });
+    if (tempC < 40) dynoRelief = false;
+    if (!running || muted || scene !== "garage") { stopDynoBed(); lastDynoT = tempC; return; }
+    if (!dynoBed) ensureDynoBed();
+    if (dynoBed && ctx) {
+      const t = sTime(ctx.currentTime), u = clamp((tempC - 22) / 66, 0, 1);
+      dynoBed.pumpOsc.frequency.setTargetAtTime(108 + u * 28, t, 0.12);
+      dynoBed.flowFlt?.frequency?.setTargetAtTime?.(420 + u * 340, t, 0.12);
+    }
+    if (!dynoRelief && tempC >= 82 && lastDynoT < 82) { dynoRelief = true; playDynoValve({ phase: "relief", tempC }); }
+    lastDynoT = tempC;
+  }
+
+  // ===================== Scene-Aware Ambient Beds (600ms Crossfade) =====================
+  function buildBed(ac, name) {
+    const t0 = sTime(ac.currentTime), master = track(ac.createGain());
+    master.gain.setValueAtTime(1e-4, t0); master.gain.linearRampToValueAtTime(1, t0 + CROSSFADE_SEC); master.connect(ac.destination);
+    const b = {
+      scene: name, master, nodes: [master], sources: [], intervals: [], fadeTimer: null, stopped: false, update: null,
+      stopImmediate() {
+        if (b.stopped) return;
+        b.stopped = true; dropT(b.fadeTimer); b.fadeTimer = null;
+        b.intervals.forEach(dropI); b.sources.forEach(stopSrc); b.nodes.forEach(release);
+        b.intervals.length = b.sources.length = b.nodes.length = 0;
+      }
+    };
+
+    if (name === "garage") {
+      // Ultra-subtle 60 Hz warm fluorescent ballast whisper (-38 dB)
+      const lp = mkFlt(ac, b, "lowpass", 280, 0.7, master);
+      mkOsc(ac, b, "sine", 60, 0.0125, lp); mkOsc(ac, b, "sine", 120, 0.0044, lp); mkOsc(ac, b, "triangle", 180, 0.0014, lp);
+    } else if (name === "depot_lot") {
+      // Michigan 6:00 AM diesel truck idle (62 Hz) + dawn breeze + distant sparrow chirp
+      const diesel = mkOsc(ac, b, "sawtooth", 62, 0.022, mkFlt(ac, b, "lowpass", 135, 0.9, master));
+      mkLfo(ac, b, 6.8, 4.2, diesel.osc.frequency);
+      const wind = mkNoise(ac, b, true, "bandpass", 430, 0.85, 0.017, master);
+      if (wind?.filter?.frequency) mkLfo(ac, b, 0.14, 125, wind.filter.frequency);
+      let idx = 0;
+      b.intervals.push(addI(() => {
+        if (b.stopped || muted || scene !== "depot_lot" || !ctx) return;
+        const pan = (++idx % 2 === 0) ? 0.42 : -0.38, f = 3650 + (idx % 3) * 190;
+        tone(ctx, "sine", f, f + 620, 0.055, 0.016, 0, 0.008, pan);
+        tone(ctx, "sine", f + 480, f - 140, 0.068, 0.014, 0.095, 0.008, pan);
+      }, 5400));
+    } else if (name === "boardroom") {
+      // 18th-floor conditioned HVAC air whisper + muffled Detroit city-far-below hum (-40 dB)
+      mkNoise(ac, b, true, "lowpass", 320, 0.7, 0.01, master);
+      const clp = mkFlt(ac, b, "lowpass", 170, 0.7, master);
+      mkOsc(ac, b, "sine", 86, 0.0085, clp); mkOsc(ac, b, "sine", 129, 0.0038, clp);
+    } else if (name === "factory") {
+      // Haas 12K RPM CNC spindle harmonic whine + galvanized roller rumble + pneumatic puffs
+      const spG = mkGain(ac, b, 0.016, master), rG = mkGain(ac, b, 0.015, master);
+      const spBp = mkFlt(ac, b, "bandpass", 820, 2.2, spG);
+      mkOsc(ac, b, "triangle", 200, 0.55, spBp);
+      const harm = mkOsc(ac, b, "sine", 800, 0.65, spBp);
+      mkLfo(ac, b, 0.36, 42, harm.osc.frequency);
+      mkNoise(ac, b, true, "bandpass", 165, 1.2, 0.85, rG);
+      mkOsc(ac, b, "sine", 54, 0.45, rG);
+      let pIdx = 0;
+      b.intervals.push(addI(() => {
+        if (b.stopped || muted || scene !== "factory" || !ctx) return;
+        const air = fac.activeAssemblyCount + fac.activeWashCount; if (air <= 0) return;
+        const dist = clamp(18 / Math.max(8, fac.cameraDistance), 0.35, 1);
+        noise(ctx, 0.16, clamp(0.022 * dist * Math.min(1.4, 0.75 + air * 0.15), 0.006, 0.036), "bandpass", 2750, 1350, 1.8, 0, 0, 0.012, (++pIdx % 2 === 0) ? 0.32 : -0.32);
+      }, 2900));
+      b.update = (tel) => {
+        if (b.stopped || !ctx) return;
+        const t = sTime(ctx.currentTime), st = clamp(0.75 + ((tel.stage || 2) - 2) * 0.14, 0.75, 1.25);
+        const dist = clamp(18 / Math.max(8, tel.cameraDistance || 16), 0.32, 1);
+        const cnc = clamp(tel.runningCncCount || 0, 0, 12), conv = clamp(tel.conveyorCount || 0, 0, 40);
+        spG.gain.setTargetAtTime(sGain(cnc > 0 ? clamp(0.009 + Math.min(cnc, 6) * 0.0024, 0.006, 0.026) * st * dist : 1e-4, 1e-4), t, 0.18);
+        harm.osc.frequency.setTargetAtTime(sFreq(780 + Math.min(cnc, 6) * 28 + ((tel.stage || 2) - 2) * 22, 800), t, 0.18);
+        rG.gain.setTargetAtTime(sGain(conv > 0 ? clamp(0.008 + Math.min(conv, 20) * 0.0007, 0.005, 0.024) * dist : 1e-4, 1e-4), t, 0.18);
+      };
+      b.update(fac);
+    }
+    return b;
+  }
+
+  function fadeOutBed(b, imm) {
+    if (!b || b.stopped) return;
+    if (imm || !ctx) { b.stopImmediate(); return; }
+    const now = sTime(ctx.currentTime);
+    try {
+      b.master.gain.cancelScheduledValues(now);
+      b.master.gain.setValueAtTime(Number.isFinite(b.master.gain.value) ? Math.max(1e-4, b.master.gain.value) : 1, now);
+      b.master.gain.linearRampToValueAtTime(1e-4, now + CROSSFADE_SEC);
+    } catch (_) {}
+    fading.push(b);
+    b.fadeTimer = addT(() => { b.stopImmediate(); const i = fading.indexOf(b); if (i !== -1) fading.splice(i, 1); }, CROSSFADE_MS + 45);
+  }
+
+  const stopAllBeds = () => { if (activeBed) { activeBed.stopImmediate(); activeBed = null; } while (fading.length) fading.pop().stopImmediate(); stopDynoBed(); };
+  const startBed = (name) => { if (!muted && !disposed && name !== "muted") { const ac = ensureCtx(); if (ac) activeBed = buildBed(ac, name); } };
+
+  function setScene(name, sOpts) {
+    const next = normScene(name), imm = !!sOpts?.immediate;
+    if (next === scene && ((next === "muted" && !activeBed) || (next !== "muted" && (activeBed || muted)))) return getStatus();
+    scene = next; counts.sceneChanges += 1; logEvt("scene", { scene: next });
+    if (next !== "garage") stopDynoBed();
+    if (activeBed) { const prev = activeBed; activeBed = null; fadeOutBed(prev, imm || muted); }
+    if (next === "muted" || muted) { if (imm || muted) stopAllBeds(); return getStatus(); }
+    startBed(next);
+    if (next === "garage" && dyno.running) ensureDynoBed();
+    return getStatus();
+  }
+
+  function setMuted(flag) {
+    const next = !!flag; if (next === muted) return muted;
+    muted = next;
+    if (muted) { stopAllBeds(); Array.from(shots).forEach((s) => s.cleanup()); }
+    else if (!disposed && scene !== "muted") { startBed(scene); if (scene === "garage" && dyno.running) ensureDynoBed(); }
+    return muted;
+  }
+
+  function updateFactoryState(info) {
+    if (!info || typeof info !== "object") return;
+    if (Number.isFinite(info.stage)) fac.stage = clamp(info.stage, 1, 5);
+    ["runningCncCount", "activeWashCount", "activeAssemblyCount", "conveyorCount"].forEach((k) => { if (Number.isFinite(info[k])) fac[k] = Math.max(0, info[k]); });
+    if (Number.isFinite(info.cameraDistance)) fac.cameraDistance = clamp(info.cameraDistance, 4, 90);
+    if (activeBed?.scene === "factory" && activeBed.update) activeBed.update(fac);
+  }
+
+  function dispose() {
+    disposed = true; stopAllBeds();
+    Array.from(shots).forEach((s) => s.cleanup());
+    Array.from(timers).forEach(dropT); Array.from(ints).forEach(dropI); Array.from(nodes).forEach(release);
+    scene = "muted"; wBuf = pBuf = null;
+  }
+
+  function getStatus() {
+    let bedCount = activeBed ? activeBed.nodes.length : 0; fading.forEach((b) => { bedCount += b.nodes.length; });
+    let shotCount = 0; shots.forEach((s) => { shotCount += s.nodes.length; });
+    return {
+      scene, muted, disposed, contextState: ctx ? (ctx.state || "running") : "idle",
+      activeNodes: nodes.size, activeBedNodes: bedCount, activeOneShotNodes: shotCount, activeDynoNodes: dynoBed ? dynoBed.nodes.length : 0,
+      totalCreatedNodes: created, totalDisconnectedNodes: disconn, crossfadeMs: CROSSFADE_MS,
+      dynoRunning: !!(dyno.running && dynoBed), factoryTelemetry: { ...fac },
+      eventCounts: { ...counts }, recentEvents: events.slice()
+    };
+  }
+
+  return {
+    setScene, setMuted, isMuted: () => muted, playTorqueClick, playPartSeat, playCaliperSlide,
+    playDynoValve, playBoardroomCue, updateDynoState, updateFactoryState, dispose, getStatus
+  };
+}
+
+return Object.assign(createSpatialAudioEngine(), {
+  SCENE_NAMES: SCENE_NAMES.slice(), CROSSFADE_MS, PART_MATERIAL_MAP: { ...PART_MATERIAL_MAP },
+  classifyPartMaterial, createSpatialAudioEngine
+});
+});

@@ -3595,11 +3595,17 @@
 
       camera.position.copy(fpPos);
       camera.lookAt(0.0, 1.48, -3.5);
+      if (root.EPIPHANY_AUDIO_SPATIAL && root.EPIPHANY_AUDIO_SPATIAL.setScene) {
+        root.EPIPHANY_AUDIO_SPATIAL.setScene("depot_lot");
+      }
     }
 
     function unmount() {
       if (!mounted) return;
       mounted = false;
+      if (root.EPIPHANY_AUDIO_SPATIAL && root.EPIPHANY_AUDIO_SPATIAL.getStatus && root.EPIPHANY_AUDIO_SPATIAL.getStatus().scene === "depot_lot") {
+        root.EPIPHANY_AUDIO_SPATIAL.setScene("garage");
+      }
       clearEvents();
       if (depotPathTracer) {
         depotPathTracer.disable();

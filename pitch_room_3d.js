@@ -2420,6 +2420,9 @@
               triggerReaction(res.session.conviction >= 42 ? "good" : "neutral");
               setSimState(res.state);
               playSfx("sfx_metal_pick");
+              if (root.EPIPHANY_AUDIO_SPATIAL && root.EPIPHANY_AUDIO_SPATIAL.playBoardroomCue) {
+                root.EPIPHANY_AUDIO_SPATIAL.playBoardroomCue("coffee_clink");
+              }
               renderHud();
             } else {
               hudNotice = { text: res.reason, tone: "danger" };
@@ -2440,12 +2443,21 @@
               if (res.session.status === "term_sheet") {
                 triggerReaction("term_sheet");
                 playSfx("sfx_eureka");
+                if (root.EPIPHANY_AUDIO_SPATIAL && root.EPIPHANY_AUDIO_SPATIAL.playBoardroomCue) {
+                  root.EPIPHANY_AUDIO_SPATIAL.playBoardroomCue("coffee_clink");
+                }
               } else if (e.delta > 0) {
                 triggerReaction("good");
                 playSfx("sfx_order_chime");
+                if (root.EPIPHANY_AUDIO_SPATIAL && root.EPIPHANY_AUDIO_SPATIAL.playBoardroomCue) {
+                  root.EPIPHANY_AUDIO_SPATIAL.playBoardroomCue("coffee_clink");
+                }
               } else {
                 triggerReaction("bluff");
                 playSfx("sfx_ratchet");
+                if (root.EPIPHANY_AUDIO_SPATIAL && root.EPIPHANY_AUDIO_SPATIAL.playBoardroomCue) {
+                  root.EPIPHANY_AUDIO_SPATIAL.playBoardroomCue("pen_click");
+                }
               }
               setSimState(res.state);
               renderHud();
@@ -2461,6 +2473,9 @@
               triggerReaction(res.outcome === "accepted" ? "good" : "bluff");
               setSimState(res.state);
               playSfx(res.outcome === "accepted" ? "sfx_metal_fit" : "sfx_ratchet");
+              if (root.EPIPHANY_AUDIO_SPATIAL && root.EPIPHANY_AUDIO_SPATIAL.playBoardroomCue) {
+                root.EPIPHANY_AUDIO_SPATIAL.playBoardroomCue("pen_click");
+              }
               renderHud();
             }
             return;
@@ -2858,11 +2873,17 @@
 
       camera.position.copy(camCurrentPos);
       camera.lookAt(camCurrentLook);
+      if (root.EPIPHANY_AUDIO_SPATIAL && root.EPIPHANY_AUDIO_SPATIAL.setScene) {
+        root.EPIPHANY_AUDIO_SPATIAL.setScene("boardroom");
+      }
     }
 
     function unmount() {
       if (!mounted) return;
       mounted = false;
+      if (root.EPIPHANY_AUDIO_SPATIAL && root.EPIPHANY_AUDIO_SPATIAL.getStatus && root.EPIPHANY_AUDIO_SPATIAL.getStatus().scene === "boardroom") {
+        root.EPIPHANY_AUDIO_SPATIAL.setScene("garage");
+      }
       clearEvents();
       if (pitchPathTracer) {
         pitchPathTracer.disable();

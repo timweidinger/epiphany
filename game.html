@@ -1974,6 +1974,7 @@ body.workbenchActive #milestoneToastHost {
 <script src="factory_3d.js"></script>
 <script src="depot_lot_3d.js"></script>
 <script src="pitch_room_3d.js"></script>
+<script src="audio_spatial.js"></script>
 
 <script>
 (function () {
@@ -1982,6 +1983,7 @@ body.workbenchActive #milestoneToastHost {
   const SIM = window.EPIPHANY_SIM;
   const SAVE = window.EPIPHANY_SAVE || null;
   const STORY = window.EPIPHANY_STORY_BEATS || null;
+  const SPATIAL_AUDIO = window.EPIPHANY_AUDIO_SPATIAL || null;
   const ASSET_MANIFEST = /*ASSET_MANIFEST*/;
   const SAVE_KEY = SAVE ? SAVE.SAVE_KEY : "epiphany_save_v1";
 
@@ -2239,6 +2241,7 @@ body.workbenchActive #milestoneToastHost {
       }
       const navBtn = document.getElementById("navMute");
       if (navBtn) navBtn.textContent = muted ? "SFX Off" : "SFX On";
+      if (SPATIAL_AUDIO) SPATIAL_AUDIO.setMuted(muted);
       return muted;
     }
 
@@ -5289,7 +5292,10 @@ body.workbenchActive #milestoneToastHost {
     } else {
       inspectedPartIdx = n;
     }
-    if (playSound) AudioMgr.playSfx("sfx_caliper_tick");
+    if (playSound) {
+      AudioMgr.playSfx("sfx_caliper_tick");
+      if (SPATIAL_AUDIO) SPATIAL_AUDIO.playCaliperSlide({ direction: "tick" });
+    }
     refreshPartHighlight();
     updateExplodedVisuals(explodedAnim);
     updateCadSpecStrip();
@@ -5696,6 +5702,7 @@ body.workbenchActive #milestoneToastHost {
       executePartInstall(next.idx, torqueCurrentNm);
     } else {
       AudioMgr.playSfx("sfx_ratchet");
+      if (SPATIAL_AUDIO) SPATIAL_AUDIO.playTorqueClick({ torqueNm: torqueCurrentNm, targetNm: 12.0, inSpec: false });
       showSubtitle("Torque Spec Check", "Target 12.0 Nm (green band: 10.8 to 13.2 Nm). Click when the needle enters green!");
     }
   }
@@ -5708,6 +5715,13 @@ body.workbenchActive #milestoneToastHost {
     if (!res.ok) return;
     state = res.state;
     AudioMgr.playSfx(part.sfx);
+    if (SPATIAL_AUDIO) {
+      if (part.needsTorque) {
+        SPATIAL_AUDIO.playTorqueClick({ torqueNm: torqueReading || part.torqueNm || 12.0, targetNm: part.torqueNm || 12.0, inSpec: true });
+      } else {
+        SPATIAL_AUDIO.playPartSeat(part);
+      }
+    }
     // Launch weighted physical spring-damped fly-to-seat animation with axial insertion & thread rotation!
     const localStart = assemblyRoot.worldToLocal(partsLayer.localToWorld(fromWorld.clone()));
     const off = INSTALLED_OFFSETS[idx];
@@ -5770,6 +5784,7 @@ body.workbenchActive #milestoneToastHost {
     }
     if (!instant) {
       AudioMgr.playSfx(nextVal ? "sfx_cad_explode" : "sfx_cad_collapse");
+      if (SPATIAL_AUDIO) SPATIAL_AUDIO.playCaliperSlide({ direction: nextVal ? "open" : "close" });
     }
     syncPartVisuals();
     renderBenchUI();
@@ -5809,6 +5824,10 @@ body.workbenchActive #milestoneToastHost {
     if (!res.ok) return;
     state = res.state;
     AudioMgr.playSfx("sfx_dyno_run");
+    if (SPATIAL_AUDIO) {
+      SPATIAL_AUDIO.playDynoValve({ phase: "start", tempC: state.dyno.tempC });
+      SPATIAL_AUDIO.updateDynoState(state.dyno);
+    }
     syncPartVisuals();
     renderDynoUI();
     updateHud();
@@ -6577,6 +6596,7 @@ body.workbenchActive #milestoneToastHost {
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     depotLot.mount();
+    if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("depot_lot");
     saveState();
     AudioMgr.playSfx("sfx_order_chime");
   }
@@ -6585,6 +6605,7 @@ body.workbenchActive #milestoneToastHost {
     if (!depotLot || !depotLotActive) return;
     depotLot.unmount();
     depotLotActive = false;
+    if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     renderer.setRenderTarget(null);
     if (lookdevPipeline) {
       renderer.toneMapping = THREE.NoToneMapping;
@@ -6659,6 +6680,7 @@ body.workbenchActive #milestoneToastHost {
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     pitchRoom.mount(optionalInvestorId || null);
+    if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("boardroom");
     saveState();
     AudioMgr.playSfx("sfx_order_chime");
   }
@@ -6667,6 +6689,7 @@ body.workbenchActive #milestoneToastHost {
     if (!pitchRoom || !pitchRoomActive) return;
     pitchRoom.unmount();
     pitchRoomActive = false;
+    if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     renderer.setRenderTarget(null);
     if (lookdevPipeline) {
       renderer.toneMapping = THREE.NoToneMapping;
@@ -6728,6 +6751,7 @@ body.workbenchActive #milestoneToastHost {
     const targetFactory = pendingRestoredFactoryState || null;
     pendingRestoredFactoryState = null;
     factoryFloor.mount(targetFactory);
+    if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("factory");
     saveState();
     AudioMgr.playSfx("sfx_order_chime");
   }
@@ -6736,6 +6760,7 @@ body.workbenchActive #milestoneToastHost {
     if (!factoryFloor || !factoryFloorActive) return;
     factoryFloor.unmount();
     factoryFloorActive = false;
+    if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     renderer.setRenderTarget(null);
     if (lookdevPipeline) {
       renderer.toneMapping = THREE.NoToneMapping;
@@ -6805,6 +6830,8 @@ body.workbenchActive #milestoneToastHost {
       enterDepotLot();
     } else if (data.activeScene === "pitch_room") {
       enterPitchRoom();
+    } else if (SPATIAL_AUDIO) {
+      SPATIAL_AUDIO.setScene("garage");
     }
 
     if (!o.skipSave) saveState(true);
@@ -6865,6 +6892,7 @@ body.workbenchActive #milestoneToastHost {
 
     AudioMgr.playMusic("m_opening");
     AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
+    if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     setTimeout(function () {
       if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
         AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
@@ -6970,6 +6998,7 @@ body.workbenchActive #milestoneToastHost {
   const smoothLook = new THREE.Vector3(0.0, 1.35, -2.0);
   let fpsAvg = 60;
   let frameCount = 0;
+  let lastFactoryAudioTick = 0;
 
   function animate() {
     requestAnimationFrame(animate);
@@ -6994,6 +7023,30 @@ body.workbenchActive #milestoneToastHost {
 
     if (factoryFloorActive && factoryFloor) {
       factoryFloor.tickAndRender(dt, elapsed);
+      if (SPATIAL_AUDIO && elapsed - lastFactoryAudioTick >= 0.35) {
+        lastFactoryAudioTick = elapsed;
+        const fs = factoryFloor.getFactoryState ? factoryFloor.getFactoryState() : null;
+        if (fs && fs.machines && Array.isArray(fs.machineIds)) {
+          let runningCncCount = 0, activeWashCount = 0, activeAssemblyCount = 0, conveyorCount = 0;
+          for (let fi = 0; fi < fs.machineIds.length; fi++) {
+            const fm = fs.machines[fs.machineIds[fi]];
+            if (!fm) continue;
+            const isRun = fm.status === "running";
+            if ((fm.type === "cnc_mill" || fm.type === "swiss_lathe") && isRun) runningCncCount++;
+            else if (fm.type === "wash_anodize" && isRun) activeWashCount++;
+            else if (fm.type === "assembly_cell" && isRun) activeAssemblyCount++;
+            else if (fm.type === "conveyor" && isRun) conveyorCount++;
+          }
+          SPATIAL_AUDIO.updateFactoryState({
+            stage: fs.stage || 2,
+            runningCncCount: runningCncCount,
+            activeWashCount: activeWashCount,
+            activeAssemblyCount: activeAssemblyCount,
+            conveyorCount: conveyorCount,
+            cameraDistance: 14 + Math.max(0, (fs.stage || 2) - 2) * 3.5
+          });
+        }
+      }
       if (elapsed - lastMilestoneTick >= 0.75) {
         lastMilestoneTick = elapsed;
         checkStoryMilestones(false);
@@ -7092,8 +7145,13 @@ body.workbenchActive #milestoneToastHost {
       const stepRes = SIM.stepDynoCycle(state, dt * 0.24);
       state = stepRes.state;
       renderDynoUI();
+      if (SPATIAL_AUDIO) SPATIAL_AUDIO.updateDynoState(state.dyno);
       if (stepRes.completed) {
         AudioMgr.playSfx("sfx_eureka");
+        if (SPATIAL_AUDIO) {
+          SPATIAL_AUDIO.playDynoValve({ phase: "eureka", tempC: state.dyno.tempC });
+          SPATIAL_AUDIO.updateDynoState(state.dyno);
+        }
         AudioMgr.playVoice("v_eureka", "Inventor", "Eighty-two degrees. Full eight-millimeter wax stroke, zero-point-zero bypass leak, thirteen-point-four percent cold-start efficiency gain. It works!");
         saveState();
         updateHud();
@@ -7554,6 +7612,10 @@ body.workbenchActive #milestoneToastHost {
       enterFactoryFloor: enterFactoryFloor
     });
   }
+
+  window.addEventListener("pagehide", function () {
+    if (SPATIAL_AUDIO) SPATIAL_AUDIO.dispose();
+  });
 
   syncPartVisuals();
   animate();
