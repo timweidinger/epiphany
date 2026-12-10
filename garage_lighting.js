@@ -76,5 +76,83 @@
     return { apply: apply, key: key, lightMapScale: LIGHTMAP_SCALE };
   }
 
-  return { install: install, BALANCE: BALANCE, SHOP_FIXTURE: SHOP_FIXTURE, LIGHTMAP_SCALE: LIGHTMAP_SCALE };
+  // A reflection of this garage for glossy surfaces such as car paint: the room rendered once into a cube map
+  // from `position`, with `hide` objects (the car itself) hidden, then prefiltered for roughness. Call
+  // capture() again after the lighting changes; dispose() frees every GPU resource.
+  function createRoomProbe(opts) {
+    const THREE = opts.THREE;
+    const renderer = opts.renderer;
+    const scene = opts.scene;
+    const cubeTarget = new THREE.WebGLCubeRenderTarget(opts.size || 256, { type: THREE.HalfFloatType });
+    const cubeCamera = new THREE.CubeCamera(0.05, 30, cubeTarget);
+    const pos = opts.position;
+    cubeCamera.position.set(pos[0], pos[1], pos[2]);
+    let pmrem = null;
+    let envTarget = null;
+
+    function capture(hide) {
+      const hidden = (hide || []).filter(function (o) { return o && o.visible; });
+      hidden.forEach(function (o) { o.visible = false; });
+      cubeCamera.update(renderer, scene);
+      hidden.forEach(function (o) { o.visible = true; });
+      if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
+      const next = pmrem.fromCubemap(cubeTarget.texture, envTarget || undefined);
+      envTarget = next;
+      return envTarget.texture;
+    }
+
+    function dispose() {
+      cubeTarget.dispose();
+      if (envTarget) envTarget.dispose();
+      if (pmrem) pmrem.dispose();
+      envTarget = null;
+      pmrem = null;
+    }
+
+    return { capture: capture, dispose: dispose, get texture() { return envTarget ? envTarget.texture : null; } };
+  }
+
+  // Reflections for the dyno's sight glass, coolant and bubbles: the room seen from the middle of the coolant
+  // column, so the glass and the meniscus reflect the shop tubes and the bench instead of a generic sky.
+  // Those materials are hidden while capturing so the probe does not see itself.
+  const DYNO_REFLECTIVE = /borosilicate|acrylic_tube|dyno_fluid|dyno_meniscus|act1_bubble/i;
+
+  function createDynoReflections(opts) {
+    const THREE = opts.THREE;
+    let probe = null;
+
+    function capture(fluidObject) {
+      if (!fluidObject) return null;
+      const mats = new Set();
+      opts.scene.traverse(function (o) {
+        if (!o.isMesh || !o.material) return;
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
+          if (m && DYNO_REFLECTIVE.test(m.name || "")) mats.add(m);
+        });
+      });
+      const c = new THREE.Box3().setFromObject(fluidObject).getCenter(new THREE.Vector3());
+      if (!probe) probe = createRoomProbe({ THREE: THREE, renderer: opts.renderer, scene: opts.scene, position: [c.x, c.y, c.z], size: 128 });
+      const tex = probe.capture(Array.from(mats));
+      mats.forEach(function (m) {
+        if (m.envMap !== tex) { m.envMap = tex; m.needsUpdate = true; }
+      });
+      return tex;
+    }
+
+    function dispose() {
+      if (probe) probe.dispose();
+      probe = null;
+    }
+
+    return { capture: capture, dispose: dispose };
+  }
+
+  return {
+    install: install,
+    createRoomProbe: createRoomProbe,
+    createDynoReflections: createDynoReflections,
+    BALANCE: BALANCE,
+    SHOP_FIXTURE: SHOP_FIXTURE,
+    LIGHTMAP_SCALE: LIGHTMAP_SCALE
+  };
 });

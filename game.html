@@ -3119,6 +3119,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       garageLightMapTex.dispose();
       garageLightMapTex = null;
     }
+    if (dynoReflections) dynoReflections.dispose();
     if (dynoBubblesMesh) {
       if (dynoBubblesMesh.parent) dynoBubblesMesh.parent.remove(dynoBubblesMesh);
       if (dynoBubblesMesh.geometry) dynoBubblesMesh.geometry.dispose();
@@ -3283,6 +3284,13 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   eurekaLight.position.set(-0.76, 1.24, -2.22);
   scene.add(eurekaLight);
   const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
+  const dynoReflections = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.createDynoReflections({ THREE: THREE, renderer: renderer, scene: scene }) : null;
+  // Re-render the dyno's reflections once the room is complete and after each lighting change (never per frame).
+  function scheduleDynoReflections() {
+    if (!dynoReflections || !glbGarageLoaded || !glbDynoFluid) return;
+    if (window.EPIPHANY_GARAGE_WORLD && !glbGarageShellLoaded) return;
+    requestAnimationFrame(function () { requestAnimationFrame(function () { dynoReflections.capture(glbDynoFluid); }); });
+  }
 
   // ===================== Custom GLSL Volumetric Light Shafts & Atmospheric FX (Root Scene!) =====================
   const volumetricMats = [];
@@ -4949,6 +4957,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       loader.load("assets/garage_shell.glb", function (gltf) {
         window.EPIPHANY_GARAGE_WORLD.attach("shell", gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
         glbGarageShellLoaded = true;
+        scheduleDynoReflections();
       });
     }
 
@@ -6253,6 +6262,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       }
     }
     if (garageLighting) garageLighting.apply(isMorning);
+    scheduleDynoReflections();
   }
 
   let sleepRevealPending = false;
@@ -7686,8 +7696,25 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       // Hotter coolant nucleates more bubbles, and they swell as they rise.
       const activeFrac = state.dyno.running ? (0.25 + 0.75 * normT) : (isEurekaActive ? 1.0 : 0.2);
       const heatGrow = 1.0 + 1.4 * normT;
+      // Hot coolant boils off dissolved gas at a few nucleation sites on the heated base: the last 18 bubbles
+      // become three strings that start tiny and grow as they rise.
+      const streamOn = isDynoHot && normT > 0.35;
+      const STREAM_FIRST = DYNO_BUBBLE_COUNT - 18;
       for (let bi = 0; bi < DYNO_BUBBLE_COUNT; bi++) {
         const b = dynoBubbleSeeds[bi];
+        if (streamOn && bi >= STREAM_FIRST) {
+          const site = (bi - STREAM_FIRST) % 3;
+          const slot = Math.floor((bi - STREAM_FIRST) / 3);
+          b.y = ((elapsed * 0.30 * (0.6 + normT) + site * 0.37 + slot / 6) % 1.0) * colH;
+          const sFrac = b.y / Math.max(0.02, colH);
+          const sAng = 0.7 + site * 2.2;
+          const sRad = 0.008 + site * 0.005;
+          _bubbleDummy.position.set(Math.cos(sAng) * sRad + 0.0004 * Math.sin(elapsed * 9.0 + bi), 0.004 + b.y, Math.sin(sAng) * sRad);
+          _bubbleDummy.scale.setScalar(0.0002 + 0.0005 * sFrac);
+          _bubbleDummy.updateMatrix();
+          dynoBubblesMesh.setMatrixAt(bi, _bubbleDummy.matrix);
+          continue;
+        }
         b.y += b.speed * flowMul * dt;
         if (b.y > colH) {
           b.y = (b.y - colH) % Math.max(0.02, colH);
