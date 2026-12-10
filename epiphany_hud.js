@@ -105,7 +105,7 @@
   // this only picks the short wording for model.objective.action. The full sentence goes to the tooltip.
   const OBJECTIVE_WORDS = {
     workbench: ["Assemble the valve", "workbench"],
-    dyno: ["Run the 85C dyno test", "thermal dyno"],
+    dyno: ["Test the valve on the dyno", "thermal dyno"],
     ship: ["Pack the prototype", "shipping box"],
     sleep: ["Sleep until morning", "house door"],
     phone: ["Answer the wall phone", "wall phone"],
@@ -160,6 +160,17 @@
   if (typeof document === "undefined") return;
 
   /* ---------- Styles ---------- */
+  // The nav as one menu button that opens a labeled sheet: used on compact screens and on roots marked .epiMenuOnly.
+  function navSheetRules(scope) {
+    return [
+      scope + ".epiNavToggle { display: inline-flex; }",
+      scope + ".epiNavSheet { display: none; }",
+      scope + ".epiNav.open .epiNavSheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; position: fixed; z-index: 62; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 12px; border-radius: 14px; background: var(--epi-slate-solid); border: 1px solid var(--epi-brass-line); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7); pointer-events: auto; }",
+      scope + ".epiNav.open .epiNavSheet .epiBtn { width: auto; height: 44px; justify-content: flex-start; padding: 0 12px; font-size: 13px; }",
+      scope + ".epiNav.open .epiNavSheet .epiSep { display: none; }",
+      scope + ".epiNav.open .epiScrim { display: block; position: fixed; inset: 0; z-index: 61; background: rgba(4, 7, 11, 0.72); pointer-events: auto; }"
+    ].join("\n");
+  }
   const iconRules = Object.keys(ICONS).map(function (k) { return '[data-ic="' + k + '"]{--epi-ic:' + maskUrl(k) + "}"; }).join("\n");
   const CSS = [
     ":root { --epi-pad: 12px; --epi-gap: 8px; --epi-top-h: 36px; --epi-left-w: 320px; --epi-left-h: 62px; --epi-dock-w: 348px; --epi-dock-h: 0px; --epi-dock-cw: 0px; --epi-dock-ch: 0px; --epi-dock-gap: 0px; --epi-touch-h: 0px; --epi-btn: 34px;",
@@ -275,14 +286,10 @@
     /* Medium widths: narrower side columns. */
     "@media (max-width: 999px) { :root { --epi-pad: 8px; --epi-left-w: 232px; --epi-dock-w: 300px; } }",
     /* Compact (phone or short window): the nav collapses into one menu button that opens a labeled sheet. */
+    navSheetRules(".epiHud.epiMenuOnly "),
     "@media (max-width: 899px), (max-height: 460px) {",
     "  :root { --epi-top-h: 40px; --epi-btn: 40px; }",
-    "  .epiNavToggle { display: inline-flex; }",
-    "  .epiNavSheet { display: none; }",
-    "  .epiNav.open .epiNavSheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; position: fixed; z-index: 62; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 12px; border-radius: 14px; background: var(--epi-slate-solid); border: 1px solid var(--epi-brass-line); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7); pointer-events: auto; }",
-    "  .epiNav.open .epiNavSheet .epiBtn { width: auto; height: 44px; justify-content: flex-start; padding: 0 12px; font-size: 13px; }",
-    "  .epiNav.open .epiNavSheet .epiSep { display: none; }",
-    "  .epiNav.open .epiScrim { display: block; position: fixed; inset: 0; z-index: 61; background: rgba(4, 7, 11, 0.72); pointer-events: auto; }",
+    navSheetRules(""),
     "  .epiChip { height: 32px; }",
     "  .epiToast { min-height: 44px; }",
     "}",

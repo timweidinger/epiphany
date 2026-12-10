@@ -55,7 +55,7 @@ const toManufacturing = async (page) => {
   });
 };
 // The live game ships with only Act 1 unlocked. These states are audited in that mode too ("locked" pass).
-export const LOCKED_STATES = /^(g0[1-7]|g11|g14|g15)_/;
+export const LOCKED_STATES = /^(g0[1-7]|g1[14567])_/;
 export const STATES = {
   g01_garage_start: async () => {},
   g02_workbench: async (page) => { await page.evaluate(() => window.__EPIPHANY__.setCameraMode("workbench")); },
@@ -71,6 +71,8 @@ export const STATES = {
   g12_console: async (page) => { await toManufacturing(page); await page.evaluate(() => { const b = document.getElementById("act2PilotBanner"); if (b) b.classList.add("hidden"); window.__EPIPHANY__.openConsole("ops"); }); },
   g13_act2_modal: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.openAct2("lot")); },
   g14_save_drawer: async (page) => { await page.evaluate(() => window.__EPIPHANY__.save.openDrawer()); },
+  g16_stalled_objective: async (page) => { await page.evaluate(() => { const E = window.__EPIPHANY__; E.setCameraMode("fp"); document.getElementById("subtitleBar").classList.add("hidden"); E.hud.nudgeObjective(); }); },
+  g17_menu_open: async (page) => { await page.click("#hud .epiNavToggle"); },
   g15_act1_ending: async (page) => { await toManufacturing(page); await page.evaluate(() => { const b = document.getElementById("navAct1Summary"); if (b) b.click(); }); },
   d01_depot_lot: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.depotLot.enter()); await page.waitForTimeout(2500); },
   d02_depot_negotiate: async (page) => { await toManufacturing(page); await page.evaluate(() => window.__EPIPHANY__.depotLot.enter()); await page.waitForTimeout(2500); await page.evaluate(() => { const api = window.__EPIPHANY__.depotLot.api(); const fn = api && api.openCandidateCard; if (fn) { const st = window.__EPIPHANY__.getState(); const pool = (st.act2 && st.act2.dailyPool) || []; if (pool[0]) fn.call(api, pool[0].id); } }); await page.waitForTimeout(400); },

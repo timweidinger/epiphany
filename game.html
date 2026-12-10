@@ -235,6 +235,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (pointer: coarse), (max-width: 899px), (max-height: 460px) {
   #touchControls { display: grid; }
   #btnTouchInteract { display: inline-flex; align-items: center; pointer-events: auto; min-height: 44px; padding: 0 18px; }
+  /* Act 1 touch: the Interact button appears only on a usable target. */
+  body.actsLocked #hud:not(:has(#crosshair.hot)) #btnTouchInteract { display: none; }
+}
+/* Act 1 touch screens: no E key cap in the prompt. */
+@media (pointer: coarse) {
+  body.actsLocked #interactPrompt kbd { display: none; }
+  body.actsLocked #interactPrompt { padding-left: 14px; }
 }
 @media (max-height: 460px) {
   #hud #subtitleBar { max-height: 40vh; padding: 6px 10px; font-size: 12px; line-height: 1.35; }
@@ -1187,6 +1194,50 @@ body.actsLocked .resumeTile:has(#resumeStage),
 body.actsLocked .resumeTile:has(#resumeShare),
 body.actsLocked #hudStageChip,
 body:not(.act1Done) #navAct1Summary { display: none !important; }
+/* Act 1 shows only what the player needs to progress: no status chips, no station teleports, no campaign arc.
+   The objective line appears only when the player stalls (body.epiStalled). Spec detail lives in tooltips. */
+body.actsLocked #hudDayChip,
+body.actsLocked #hudCashChip,
+body.actsLocked #journeyRibbon,
+body.actsLocked #navWalk,
+body.actsLocked #navBench,
+body.actsLocked #navDyno,
+body.actsLocked #navShip,
+body.actsLocked #navPhone,
+body.actsLocked #navSleep,
+body.actsLocked #navPathTrace,
+body.actsLocked #cadSpecStrip,
+body.actsLocked #subTabs,
+body.actsLocked #benchTelemetryGrid,
+body.actsLocked #partSpecCard .specRow:not(.keep),
+body.actsLocked #partChecklist,
+body.actsLocked #dynoPanel > p,
+body.actsLocked #eurekaBox,
+body.actsLocked #shipPanel > p,
+body.actsLocked #shipSlip,
+body.actsLocked #phoneRingingView > p,
+body.actsLocked:not(.epiStalled) #objCard { display: none !important; }
+body.actsLocked #objCard { pointer-events: none; animation: epiObjIn 0.4s ease; }
+body.actsLocked #objCard .epiObjBar { display: none; }
+@keyframes epiObjIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+body.actsLocked #partSpecCard { padding: 8px 10px; }
+body.actsLocked #btnPackShip { margin-top: 8px; }
+#hud:has(.epiNav.open) #crosshair { display: none; }
+/* Stalled objective stays readable through the idle fade. */
+body.actsLocked.epiStalled.epiIdle #hud .epiR-left.epiFade { opacity: 1; }
+/* Compact screens: the call plays as subtitles, so the panel keeps only the offer and its button above the fold. */
+@media (max-width: 699px), (max-height: 460px) {
+  body.actsLocked #phoneCallView > .specCard,
+  body.actsLocked #poOfferCard .kpiGrid { display: none !important; }
+  body.actsLocked #hud:has(#phonePanel:not(.hidden) #phoneCallView:not(.hidden)) #subtitleBar:not(.hidden) { display: block; }
+}
+body.actsLocked #partSpecCard .partName { margin-bottom: 0; }
+body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-row2) - var(--epi-pad)); }
+@media (max-width: 699px) {
+  body.actsLocked { --epi-dock-h: min(40vh, 300px); }
+  body.actsLocked .epiR-dock { top: auto; bottom: var(--epi-pad); height: auto; max-height: var(--epi-dock-h); }
+  /* Subtitles sit just above the panel's real height (--epi-dock-real, measured in script). */  body.actsLocked:has(.epiHud:not(.hidden) .epiR-dock > :not(.hidden)) { --epi-bottom-b: calc(var(--epi-pad) + var(--epi-dock-real, var(--epi-dock-h)) + var(--epi-gap)); }
+}
 #act1Ending { position: fixed; inset: 0; z-index: 260; display: flex; align-items: center; justify-content: center; background: rgba(6, 8, 11, 0.78); backdrop-filter: blur(6px); }
 #act1Ending.hidden { display: none; }
 #act1Ending .endCard { width: min(620px, 92vw); max-height: 90vh; overflow: auto; background: #12171e; border: 1px solid rgba(214, 164, 86, 0.45); border-radius: 14px; padding: 26px 28px; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6); }
@@ -1264,9 +1315,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       <button class="epiBtn navBtn" id="navFactoryFloor" type="button" data-ic="factory" data-tip-title="Factory floor" data-tip-badge="Act 3" data-tip-body="Walk and build your production line.">Factory floor</button>
       <span class="epiSep"></span>
       <button class="epiBtn navBtn savePill" id="navSave" type="button" data-ic="save" data-tip-title="Save and milestones" data-tip-keys="F5=Open or close">Save and milestones</button>
-      <button class="epiBtn navBtn ptPill" id="navPathTrace" type="button" data-ic="ray" data-tip-title="Path tracing" data-tip-live data-tip-body="Progressive GPU path tracing for photo-real stills." data-tip-keys="P=Toggle">[P] Path Trace</button>
+      <button class="epiBtn navBtn ptPill" id="navPathTrace" type="button" data-ic="ray" data-tip-title="Path tracing" data-tip-live data-tip-body="Progressive GPU path tracing for photo-real stills." data-tip-keys="Shift+P=Toggle">Path Trace</button>
       <button class="epiBtn navBtn" id="navMute" type="button" data-ic="sound" data-tip-title="Sound" data-tip-live>SFX On</button>
-      <button class="epiBtn navBtn" id="navHelp" type="button" data-ic="keys" data-tip-title="Controls" data-tip-keys="W A S D=Move|Drag=Look|E=Use what you face|X=Exploded view|Tab=Factory console|P=Path tracing|F5=Save and milestones|Esc=Step back">Controls</button>
+      <button class="epiBtn navBtn" id="navHelp" type="button" data-ic="keys" data-tip-title="Controls" data-tip-keys="W A S D=Move|Drag=Look|E=Use what you face|X=Exploded view|Tab=Factory console|Shift+P=Path tracing|F5=Save and milestones|Esc=Step back">Controls</button>
     </div>
   </div>
 
@@ -1400,7 +1451,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   <!-- Morning Ringing Phone Call Panel -->
   <div id="phonePanel" class="stationPanel hidden">
     <div class="panelHead">
-      <h2>Wall Phone | Incoming Call</h2>
+      <h2>Incoming Call</h2>
       <button class="btnGhost" id="btnClosePhone" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
     </div>
     <div id="phoneRingingView">
@@ -1418,7 +1469,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
           <div class="kpiTile amber"><span>Order Volume</span><b>12 Units</b></div>
           <div class="kpiTile green"><span>Total Value</span><b>$1,740</b></div>
           <div class="kpiTile"><span>Unit Price</span><b>$145 / ea</b></div>
-          <div class="kpiTile"><span>Terms / Due</span><b>Net-30 | 5d</b></div>
+          <div class="kpiTile"><span>Terms / Due</span><b>Net-30, 5 days</b></div>
         </div>
       </div>
       <button id="btnNextCallLine" class="btnPrimary" type="button" style="width:100%;">Continue Conversation</button>
@@ -1555,7 +1606,13 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   if (ACTS_LOCKED) {
     document.querySelector(".titleLead").textContent = "Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, and ship it to Detroit before you sleep.";
     document.querySelectorAll(".titleMetaGrid .metaCard")[2].innerHTML = "<b>Overnight to Detroit</b><span>Foam-pack the prototype, tape the box, and wait for the morning call from Meridian Auto</span>";
-    document.getElementById("navHelp").setAttribute("data-tip-keys", "W A S D=Move|Drag=Look|E=Use what you face|X=Exploded view|P=Path tracing|F5=Save and milestones|Esc=Step back");
+    document.getElementById("navHelp").setAttribute("data-tip-keys", "W A S D=Move|Drag=Look|E=Use what you face|X=Exploded view|F5=Save|Esc=Step back");
+    document.querySelector("#titleScreen .brandPill").lastChild.textContent = " Act 1: The Garage";
+    document.getElementById("navSave").setAttribute("data-tip-title", "Save");
+    document.getElementById("navSave").textContent = "Save";
+    document.querySelector("#saveCareerDrawer .scEyebrow").remove();
+    document.querySelector("#saveCareerDrawer h2").textContent = "Save";
+    document.getElementById("hud").classList.add("epiMenuOnly");
   }
   const SAVE = window.EPIPHANY_SAVE || null;
   const STORY = window.EPIPHANY_STORY_BEATS || null;
@@ -1790,6 +1847,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
           if (!buf || muted || token !== activeVoiceToken) return;
           stopNode(voiceSource);
           voiceSource = startBuffer(buf, 0.90, false);
+          holdSubtitle(buf.duration * 1000 + 600);
         });
       }
     }
@@ -1935,7 +1993,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         : sum.activeScene === "pitch_room" ? "Detroit Boardroom"
         : sum.activeScene === "depot_lot" ? "Home Supply Depot Lot"
         : "Garage";
-      savedAtEl.textContent = sceneLabel + " | " + sum.milestoneCount + "/" + sum.milestoneTotal + " Milestones";
+      savedAtEl.textContent = ACTS_LOCKED ? sceneLabel : sceneLabel + " | " + sum.milestoneCount + "/" + sum.milestoneTotal + " Milestones";
     }
     const valPill = document.getElementById("resumeValuationPill");
     if (valPill) {
@@ -1975,6 +2033,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   function enqueueMilestoneToasts(list) {
     if (!Array.isArray(list) || list.length === 0) return;
+    if (ACTS_LOCKED) {
+      if (list[list.length - 1].sfx) AudioMgr.playSfx(list[list.length - 1].sfx);
+      return;
+    }
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
       if (!activeMilestoneToast) {
@@ -2164,13 +2226,17 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   }, true);
 
   let subtitleTimer = null;
-  function showSubtitle(speaker, text) {
+  // ms: how long the line plays. Without it, a reading-time estimate of 65 ms per character, 4 s minimum.
+  function showSubtitle(speaker, text, ms) {
     const bar = document.getElementById("subtitleBar");
     document.getElementById("subSpeaker").textContent = speaker || "";
     document.getElementById("subText").textContent = text || "";
     bar.classList.remove("hidden");
+    holdSubtitle(ms || Math.max(4000, String(text || "").length * 65));
+  }
+  function holdSubtitle(ms) {
     if (subtitleTimer) clearTimeout(subtitleTimer);
-    subtitleTimer = setTimeout(function () { bar.classList.add("hidden"); }, 6400);
+    subtitleTimer = setTimeout(function () { document.getElementById("subtitleBar").classList.add("hidden"); }, ms);
   }
 
   // ===================== Procedural Micro-Detail PBR Textures =====================
@@ -2901,6 +2967,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   const lastRayCamKey = new Float64Array(7).fill(NaN);
   let lastRayHit = null;
   let lastHudHitId = "";
+  let hudCinematic = false; // set by close-ups and cutscenes (window.__EPIPHANY__.hud.setCinematic); hides the prompt
   const _fpLookDir = new THREE.Vector3();
   const _rayCenterNdc = new THREE.Vector2(0, 0);
   let frameDtShared = 0;
@@ -5387,7 +5454,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       const hit = raycastCenterTarget();
       if (hit) hit.action();
     }
-    if (k === "p") {
+    if (k === "p" && e.shiftKey) {
       const ae = document.activeElement;
       const isTyping = !!(ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable));
       if (!isTyping && document.getElementById("factoryModal").classList.contains("hidden") && hybridPathTracer) {
@@ -5503,7 +5570,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         '<div class="partName">' + benchCard.title + '</div>' +
         '<div class="specRow"><span>Tolerance Stack</span><strong>+/- 0.015 mm Bore | 0.03 mm Flange Flatness</strong></div>' +
         '<div class="specRow"><span>Torque Verification</span><strong>3x M6 Flange Bolts @ 12.0 Nm | Total BOM $' + SIM.getTotalBomCogs().toFixed(2) + '</strong></div>' +
-        '<div class="specRow"><span>Next Step</span><strong>' + benchCard.next + '</strong></div>';
+        '<div class="specRow keep"><span>Next Step</span><strong>' + benchCard.next + '</strong></div>';
       btnFit.textContent = benchCard.button;
       btnFit.disabled = !benchCard.enabled;
       btnFit.onclick = function () {
@@ -5512,7 +5579,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       };
     } else {
       specCard.innerHTML =
-        '<div class="partIdx">Part ' + next.idx + ' / 20 | ' + next.subassemblyName + '</div>' +
+        '<div class="partIdx">Part ' + next.idx + ' of 20</div>' +
         '<div class="partName">' + next.name + '</div>' +
         '<div class="specRow"><span>Engineering Spec</span><strong>' + next.spec + '</strong></div>' +
         '<div class="specRow"><span>Material</span><strong>' + next.material + '</strong></div>' +
@@ -6341,6 +6408,51 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   }
 
   HUD.initRoot(document.getElementById("hud"));
+
+  // Act 1 stalled-objective line: shown after STALL_MS without progress while walking, for SHOW_MS, then the wait restarts.
+  const STALL_MS = 40000, STALL_SHOW_MS = 12000;
+  let lastProgressAt = performance.now(), stalledSince = 0, lastProgressKey = "";
+  function hudProgress() {
+    lastProgressAt = performance.now();
+    stalledSince = 0;
+    document.body.classList.remove("epiStalled");
+  }
+  function hudProgressKey() {
+    const m = WORLD.getHudModel(state);
+    return [state.phase, m.objective.action, m.progress ? m.progress.done : "", (state.installedParts || []).length, cameraMode].join(",");
+  }
+  function hudNudgeObjective() {
+    lastProgressKey = hudProgressKey();
+    stalledSince = performance.now();
+    document.body.classList.add("epiStalled");
+  }
+  setInterval(function () {
+    if (!ACTS_LOCKED || state.phase === "title") return;
+    const key = hudProgressKey();
+    if (key !== lastProgressKey) { lastProgressKey = key; hudProgress(); return; }
+    const now = performance.now();
+    if (stalledSince) { if (now - stalledSince > STALL_SHOW_MS) hudProgress(); return; }
+    const quiet = cameraMode === "fp" && !hudCinematic && document.getElementById("subtitleBar").classList.contains("hidden");
+    if (!quiet) { lastProgressAt = now; return; }
+    if (now - lastProgressAt > STALL_MS) hudNudgeObjective();
+  }, 1000);
+
+  if (ACTS_LOCKED && window.ResizeObserver) {
+    const dockEl = document.querySelector("#hud .epiR-dock");
+    new ResizeObserver(function () { document.body.style.setProperty("--epi-dock-real", dockEl.offsetHeight + "px"); }).observe(dockEl);
+  }
+
+  // Workbench: the part's spec rows stay in the DOM and show in the card's tooltip.
+  HUD.tip.provide(document.getElementById("partSpecCard"), function (el) {
+    const name = el.querySelector(".partName");
+    return {
+      title: name ? name.textContent : "",
+      icon: "wrench",
+      rows: Array.prototype.map.call(el.querySelectorAll(".specRow:not(.keep)"), function (r) {
+        return [r.querySelector("span").textContent, r.querySelector("strong").textContent];
+      })
+    };
+  });
   document.getElementById("objCard").addEventListener("click", function () {
     const action = this.dataset.action;
     AudioMgr.playSfx("sfx_caliper_tick");
@@ -7301,7 +7413,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       camera.lookAt(smoothLook);
 
       // Update crosshair prompt & 35mm center-frame focus (DOM writes only when the target changes)
-      const hit = raycastCenterTarget();
+      const hit = hudCinematic ? null : raycastCenterTarget();
       const hudHitId = hit ? hit.id : "";
       if (hudHitId !== lastHudHitId) {
         lastHudHitId = hudHitId;
@@ -7389,6 +7501,13 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   // Expose deterministic inspection/control API for automated verification
   window.__EPIPHANY__ = {
     getState: function () { return state; },
+    // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
+    hud: {
+      setCinematic: function (on) { hudCinematic = !!on; lastHudHitId = null; if (on) document.getElementById("interactPrompt").classList.add("hidden"); },
+      progress: function () { hudProgress(); },
+      nudgeObjective: function () { hudNudgeObjective(); },
+      isStalled: function () { return document.body.classList.contains("epiStalled"); }
+    },
     // What the scene actually draws next to what the state says it should (for automated world checks).
     getWorldProbe: function () {
       const boxObj = glbShipBox && glbGarageLoaded ? glbShipBox : shipGroup;
