@@ -1232,24 +1232,34 @@
       addContactAo(0.0, 0.015, -0.18, 4.1, 1.85);
 
       // 8. Executive Tabletop Props: 3 Full-Aniline Leather Portfolio Folders, Silver Water Carafe & Glasses
-      const leatherMat = trackMat(new THREE.MeshStandardMaterial({
+      const leatherMat = trackMat(new THREE.MeshPhysicalMaterial({
         map: leatherPbr.map,
         normalMap: leatherPbr.normalMap,
         normalScale: new THREE.Vector2(0.55, 0.55),
         roughnessMap: leatherPbr.roughnessMap,
         roughness: 1.0,
         metalness: 0.06,
+        sheen: 0.45,
+        sheenRoughness: 0.72,
+        sheenColor: new THREE.Color(0x5a4232),
         envMapIntensity: 0.65
       }));
       const paperMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe8e4dc, roughness: 0.84, metalness: 0.0 }));
       const chromeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.14, metalness: 0.95, envMapIntensity: 1.3 }));
       const crystalMat = trackMat(new THREE.MeshPhysicalMaterial({
-        color: 0xdff0ff,
-        roughness: 0.06,
-        metalness: 0.05,
-        transparent: true,
-        opacity: 0.42,
-        envMapIntensity: 1.2
+        color: 0xf4fbff,
+        transmission: 0.92,
+        ior: 1.50,
+        thickness: 0.012,
+        attenuationColor: new THREE.Color(0xe6f4ff),
+        attenuationDistance: 0.25,
+        roughness: 0.04,
+        metalness: 0.0,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+        transparent: false,
+        opacity: 1.0,
+        envMapIntensity: 1.55
       }));
 
       const mugCeramicMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.30, metalness: 0.05, envMapIntensity: 0.62 }));
@@ -1598,6 +1608,9 @@
         metalness: 0.03,
         clearcoat: 0.14,
         clearcoatRoughness: 0.52,
+        sheen: 0.45,
+        sheenRoughness: 0.72,
+        sheenColor: new THREE.Color(0x523b2c),
         envMapIntensity: 0.52
       }));
       const chairShellMat = trackMat(new THREE.MeshStandardMaterial({
@@ -1766,25 +1779,46 @@
         if (!src) continue;
 
         const clone = cloneSkinnedActor(src);
-        // Enforce silky smooth-alpha BLEND hair wisps (depthWrite=false, alphaTest=0) & crisp OPAQUE hair shells
+        // Enforce silky smooth-alpha WebGL2 MSAA alphaToCoverage hair wisps & physical worsted-wool / peach-fuzz skin sheen
+        const ldApi = typeof window !== "undefined" ? window.EPIPHANY_LOOKDEV : null;
         clone.traverse(function (o) {
           if (!o.isMesh || !o.material) return;
-          const ms = Array.isArray(o.material) ? o.material : [o.material];
-          for (let mi = 0; mi < ms.length; mi++) {
-            const m = ms[mi];
-            if (!m) continue;
+          const applyOptics = function (m) {
+            if (!m) return m;
             const nm = (m.name || "").toLowerCase();
             if (nm.indexOf("hair_card") !== -1 || nm.indexOf("eyelash") !== -1) {
               m.transparent = true;
               m.depthWrite = false;
               m.alphaTest = 0;
+              m.alphaToCoverage = true;
               m.needsUpdate = true;
-            } else if (nm.indexOf("hair_shell") !== -1) {
+              return m;
+            }
+            if (nm.indexOf("hair_shell") !== -1) {
               m.transparent = false;
               m.depthWrite = true;
               m.alphaTest = 0;
               m.needsUpdate = true;
+              return m;
             }
+            if (!(m.userData && m.userData.r147HumanOptics) && ldApi && ldApi.upgradeStandardToPhysical) {
+              if (nm.indexOf("skin") !== -1 || nm.indexOf("face") !== -1) {
+                const pm = ldApi.upgradeStandardToPhysical(THREE, m, { sheen: 0.28, sheenRoughness: 0.62, sheenColor: 0xffd2b8 });
+                pm.userData.r147HumanOptics = true;
+                return pm;
+              }
+              if (nm.indexOf("suit") !== -1 || nm.indexOf("blazer") !== -1 || nm.indexOf("torso") !== -1 || nm.indexOf("shirt") !== -1 || nm.indexOf("blouse") !== -1) {
+                const pm = ldApi.upgradeStandardToPhysical(THREE, m, { sheen: 0.45, sheenRoughness: 0.72, sheenColor: 0xe6e0d8 });
+                pm.userData.r147HumanOptics = true;
+                return pm;
+              }
+            }
+            return m;
+          };
+          if (Array.isArray(o.material)) {
+            o.material = o.material.map(applyOptics);
+          } else {
+            o.material = applyOptics(o.material);
           }
         });
         clone.position.set(seat.x, 0.0, seat.z);
@@ -2352,8 +2386,17 @@
         samples: 4
       };
       let target;
-      if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
+      const threeRev = Number(THREE.REVISION) || 0;
+      if (isWebGL2 && threeRev >= 138) {
+        target = new THREE.WebGLRenderTarget(rtW, rtH, rtParams);
+        target.samples = 4;
+        msaaSamplesActive = 4;
+      } else if (isWebGL2 && THREE.WebGLMultisampleRenderTarget) {
         target = new THREE.WebGLMultisampleRenderTarget(rtW, rtH, rtParams);
+        target.samples = 4;
+        msaaSamplesActive = 4;
+      } else if (isWebGL2) {
+        target = new THREE.WebGLRenderTarget(rtW, rtH, rtParams);
         target.samples = 4;
         msaaSamplesActive = 4;
       } else {

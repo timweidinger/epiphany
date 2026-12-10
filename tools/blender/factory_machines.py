@@ -33,7 +33,8 @@ Top-level glTF hierarchy:
   - prop_pallet_jack  (Parked Safety-Yellow Manual Hydraulic Pallet Jack)
   - prop_hvac_unit    (Overhead Industrial Ceiling HVAC / Air-Handler Unit)
   - prop_safety_fence (Yellow Steel-Post Wire-Mesh Perimeter Safety Fencing Panel)
-  - prop_switchgear   (Wall-Mounted NEMA-12 Electrical Switchgear Cabinet + Conduit Drops)
+  - prop_switchgear   (Wall-Mounted Real CC0 Poly Haven Electrical Switchgear Cabinet + Conduit Drops)
+  - prop_hand_truck   (Real CC0 Poly Haven Warehouse Shipping Hand Truck)
 """
 
 import math
@@ -46,6 +47,12 @@ from mathutils import Vector, Matrix, Euler
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT_GLB = os.path.join(REPO_ROOT, "assets", "factory_machines.glb")
 os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
+
+POLYHAVEN_DIRS = [
+    os.path.join(REPO_ROOT, "assets", "cc0_polyhaven"),
+    "/home/tim/projects/epiphany/assets/cc0_polyhaven",
+]
+_POLYHAVEN_CARTON_TEMPLATES = {}
 
 
 # ---------------------------------------------------------------------------
@@ -559,6 +566,199 @@ def _build_cnc_keypad_image(name):
     return _make_image(name, img, "sRGB")
 
 
+def _resolve_polyhaven_gltf(asset_name):
+    for root_dir in POLYHAVEN_DIRS:
+        cand = os.path.join(root_dir, asset_name, f"{asset_name}.gltf")
+        if os.path.exists(cand):
+            return cand
+    raise FileNotFoundError(f"Poly Haven CC0 asset not found: {asset_name}")
+
+
+def _replace_with_downscaled_images(added_mats, added_imgs, max_size=512):
+    """Replaces file-backed Poly Haven 1k images with fresh box-filtered 512px in-memory images so glTF exports compact JPEG q84."""
+    remap = {}
+    for img in added_imgs:
+        w, h = int(img.size[0]), int(img.size[1])
+        if w <= 0 or h <= 0:
+            continue
+        cs = img.colorspace_settings.name
+        px = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(px)
+        arr = px.reshape((h, w, 4)).copy()
+        while arr.shape[0] >= max_size * 2 and arr.shape[1] >= max_size * 2:
+            nh, nw = arr.shape[0] // 2, arr.shape[1] // 2
+            arr = arr[:nh * 2, :nw * 2, :].reshape((nh, 2, nw, 2, 4)).mean(axis=(1, 3))
+        if arr.shape[0] > max_size or arr.shape[1] > max_size:
+            nh = min(max_size, arr.shape[0])
+            nw = min(max_size, arr.shape[1])
+            yi = np.linspace(0, arr.shape[0] - 1, nh).astype(np.int32)
+            xi = np.linspace(0, arr.shape[1] - 1, nw).astype(np.int32)
+            arr = arr[np.ix_(yi, xi)]
+        nh, nw = arr.shape[0], arr.shape[1]
+        arr[:, :, 3] = 1.0
+        clean_name = f"ph512_{img.name.replace('_1k', '')}"
+        new_img = bpy.data.images.new(clean_name, width=nw, height=nh, alpha=False, float_buffer=False)
+        new_img.colorspace_settings.name = cs
+        new_img.pixels.foreach_set(np.clip(arr, 0.0, 1.0).astype(np.float32).ravel())
+        new_img.pack()
+        remap[img] = new_img
+
+    for mat in added_mats:
+        if not mat.use_nodes or mat.node_tree is None:
+            continue
+        for node in mat.node_tree.nodes:
+            if node.type == "TEX_IMAGE" and node.image in remap:
+                node.image = remap[node.image]
+
+    for old_img in list(remap.keys()):
+        if old_img.users == 0:
+            bpy.data.images.remove(old_img)
+
+
+def _import_polyhaven_mesh(asset_name, mesh_name, mat_name, max_tex_size=512,
+                           decimate_ratio=None, normalize_mode="ground_center",
+                           close_door=False):
+    """Imports a real CC0 Poly Haven glTF model, downscales textures to 512px, joins & decimates cleanly, and normalizes pivot."""
+    path = _resolve_polyhaven_gltf(asset_name)
+    before_objs = set(bpy.data.objects)
+    before_mats = set(bpy.data.materials)
+    before_imgs = set(bpy.data.images)
+
+    bpy.ops.import_scene.gltf(filepath=path)
+
+    added_objs = [o for o in bpy.data.objects if o not in before_objs]
+    added_mats = [m for m in bpy.data.materials if m not in before_mats]
+    added_imgs = [im for im in bpy.data.images if im not in before_imgs]
+
+    _replace_with_downscaled_images(added_mats, added_imgs, max_size=max_tex_size)
+
+    if close_door:
+        for o in added_objs:
+            if "door" in o.name.lower():
+                o.rotation_mode = "XYZ"
+                o.rotation_euler = (0.0, 0.0, 0.0)
+        bpy.context.view_layer.update()
+
+    mesh_objs = [o for o in added_objs if o.type == "MESH"]
+    non_mesh_objs = [o for o in added_objs if o.type != "MESH"]
+    if not mesh_objs:
+        raise RuntimeError(f"Poly Haven asset {asset_name} imported no mesh objects")
+
+    # Bake each sub-mesh's world matrix into its geometry so joining is exact
+    for o in mesh_objs:
+        mw = o.matrix_world.copy()
+        o.parent = None
+        o.matrix_world = Matrix.Identity(4)
+        o.data.transform(mw)
+        o.data.update()
+
+    for o in non_mesh_objs:
+        bpy.data.objects.remove(o, do_unlink=True)
+
+    bpy.ops.object.select_all(action="DESELECT")
+    primary = mesh_objs[0]
+    for o in mesh_objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = primary
+    if len(mesh_objs) > 1:
+        bpy.ops.object.join()
+
+    if decimate_ratio is not None and 0.02 < decimate_ratio < 0.99:
+        mod = primary.modifiers.new(name="DecimatePH", type="DECIMATE")
+        mod.decimate_type = "COLLAPSE"
+        mod.ratio = decimate_ratio
+        mod.use_collapse_triangulate = True
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+
+    mesh = primary.data
+    mesh.name = mesh_name
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+
+    verts = [v.co for v in mesh.vertices]
+    min_x = min(v.x for v in verts)
+    max_x = max(v.x for v in verts)
+    min_y = min(v.y for v in verts)
+    max_y = max(v.y for v in verts)
+    min_z = min(v.z for v in verts)
+    max_z = max(v.z for v in verts)
+    dx = max(max_x - min_x, 1e-5)
+    dy = max(max_y - min_y, 1e-5)
+    dz = max(max_z - min_z, 1e-5)
+    cx = (min_x + max_x) * 0.5
+    cy = (min_y + max_y) * 0.5
+    cz = (min_z + max_z) * 0.5
+
+    if normalize_mode == "unit_center":
+        for v in mesh.vertices:
+            v.co.x = (v.co.x - cx) / dx
+            v.co.y = (v.co.y - cy) / dy
+            v.co.z = (v.co.z - cz) / dz
+    elif normalize_mode == "ground_center":
+        # Center X & Y (glTF X & Z), rest bottom strictly on Z=0 (glTF Y=0)
+        for v in mesh.vertices:
+            v.co.x -= cx
+            v.co.y -= cy
+            v.co.z -= min_z
+    elif normalize_mode == "center_all":
+        for v in mesh.vertices:
+            v.co.x -= cx
+            v.co.y -= cy
+            v.co.z -= cz
+    mesh.update()
+
+    # Rename primary material cleanly for runtime calibration & verification
+    primary_mat = None
+    if added_mats:
+        primary_mat = added_mats[0]
+        primary_mat.name = mat_name
+    elif len(mesh.materials) > 0 and mesh.materials[0] is not None:
+        primary_mat = mesh.materials[0]
+        primary_mat.name = mat_name
+
+    # Unlink temporary import object (caller links clean named instances)
+    bpy.data.objects.remove(primary, do_unlink=True)
+    # Return mesh datablock, raw glTF (gx, gy, gz) dims = (dx, dz, dy), and material
+    print(f"[factory_machines] Imported CC0 Poly Haven '{asset_name}' -> {len(mesh.polygons)} polys, raw glTF dims=({dx:.3f}, {dz:.3f}, {dy:.3f})m")
+    return mesh, (dx, dz, dy), primary_mat
+
+
+def _make_tinted_polyhaven_mat(base_mat, new_name, tint_rgb, clearcoat=0.0, coat_roughness=0.14):
+    """Clones a Poly Haven PBR material sharing the exact same packed textures while applying a subtle baseColorFactor tint."""
+    mat = base_mat.copy()
+    mat.name = new_name
+    nt = mat.node_tree
+    bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if bsdf is not None:
+        if bsdf.inputs["Base Color"].is_linked:
+            src_sock = bsdf.inputs["Base Color"].links[0].from_socket
+            nt.links.remove(bsdf.inputs["Base Color"].links[0])
+            mix = nt.nodes.new("ShaderNodeMix")
+            mix.data_type = "RGBA"
+            mix.blend_type = "MULTIPLY"
+            mix.inputs["Factor"].default_value = 1.0
+            mix.inputs["B"].default_value = (tint_rgb[0], tint_rgb[1], tint_rgb[2], 1.0)
+            nt.links.new(src_sock, mix.inputs["A"])
+            nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+        if clearcoat > 0.0 and "Coat Weight" in bsdf.inputs:
+            bsdf.inputs["Coat Weight"].default_value = clearcoat
+            bsdf.inputs["Coat Roughness"].default_value = coat_roughness
+    return mat
+
+
+def add_polyhaven_carton(parent, name, variant_key, gx, gy, gz, cw, ch, cd, ry=0.0):
+    """Instantiates a real CC0 Poly Haven scanned corrugated cardboard box (sharing 1 packed texture set)."""
+    mesh = _POLYHAVEN_CARTON_TEMPLATES[variant_key]
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.parent = parent
+    obj.location = g2b(gx, gy, gz)
+    obj.rotation_euler = (0.0, 0.0, ry)
+    # Unit Blender box (bx=X, by=-Z, bz=Y) -> scale (cw, cd, ch)
+    obj.scale = (cw, cd, ch)
+    return obj
+
+
 def _load_plate_rgb(filename, target_size=512):
     path = os.path.join(REPO_ROOT, "assets", "pbr_plates", filename)
     if not os.path.exists(path):
@@ -626,41 +826,36 @@ def build_materials():
         normal_img=st_nrm_img,
         normal_strength=0.22,
     )
-    # 1b. Silky Brushed 316 Stainless Cabinet Patina (broad organic water/oil smudges & weld heat-tint, ZERO fine stipple/moire!)
+    # 1b. Authentic Cool-Neutral Brushed 316 Stainless Steel Cabinet (#bfc6cc, metalness 0.90, roughness 0.28, ZERO olive-brown tint!)
     yy_sp, xx_sp = np.mgrid[0:s5, 0:s5].astype(np.float32)
-    water_spots = np.clip((_fbm(s5, [4, 10], 141) - 0.50) * 2.3, 0.0, 1.0)
-    oil_smudge = np.clip((_fbm(s5, [3, 8], 157) - 0.52) * 2.2, 0.0, 1.0)
     seam_ao_v = np.exp(-((yy_sp - 16.0) / 18.0) ** 2) + np.exp(-((yy_sp - (s5 - 16.0)) / 18.0) ** 2)
     seam_ao_h = np.exp(-((xx_sp - 16.0) / 18.0) ** 2) + np.exp(-((xx_sp - (s5 - 16.0)) / 18.0) ** 2)
-    seam_ao = np.clip((seam_ao_v + seam_ao_h) * 0.24, 0.0, 0.30)
-    # Subtle warm TIG weld straw-tint near cabinet panel edges + realistic dark lower plinth splash grime
-    weld_tint = np.clip(seam_ao * 0.85, 0.0, 0.18)
-    plinth_grime = np.clip((1.0 - yy_sp / (s5 * 0.24)), 0.0, 1.0) ** 1.45 * 0.24
-    # Smooth low-frequency satin steel grain (horizontal directional smooth eliminates all high-frequency stipple!)
+    seam_ao = np.clip((seam_ao_v + seam_ao_h) * 0.14, 0.0, 0.18)
+    # Smooth low-frequency horizontal brushed 316 stainless steel grain (zero high-frequency stipple or warm olive cast!)
     st_smooth = np.zeros_like(st_alb[:, :, 0])
     for dx_s in range(-5, 6):
         st_smooth += np.roll(st_alb[:, :, 0], dx_s, axis=1)
     st_smooth /= 11.0
+    st_dev = st_smooth - float(np.mean(st_smooth))
     panel_wave = _fbm(s5, [3, 7], 163)
-    sp_base_r = np.clip(st_smooth * 1.16 + 0.05 + (panel_wave - 0.5) * 0.05, 0.42, 0.82)
-    sp_base_g = np.clip(st_smooth * 1.15 + 0.04 + (panel_wave - 0.5) * 0.05, 0.42, 0.81)
-    sp_base_b = np.clip(st_smooth * 1.13 + 0.03 + (panel_wave - 0.5) * 0.04, 0.40, 0.79)
+    # Cool-neutral brushed 316 stainless steel target #bfc6cc (sRGB 0.749, 0.776, 0.800)
+    sp_mod = st_dev * 0.52 + (panel_wave - 0.5) * 0.045
     sp_alb = np.stack([
-        np.clip(sp_base_r * (1.0 - seam_ao - plinth_grime) - water_spots * 0.08 - oil_smudge * 0.09 + weld_tint * 0.12, 0.20, 0.82),
-        np.clip(sp_base_g * (1.0 - seam_ao - plinth_grime) - water_spots * 0.09 - oil_smudge * 0.09 + weld_tint * 0.06, 0.20, 0.81),
-        np.clip(sp_base_b * (1.0 - seam_ao - plinth_grime) - water_spots * 0.10 - oil_smudge * 0.08 - weld_tint * 0.04, 0.19, 0.80),
+        np.clip((0.749 + sp_mod) * (1.0 - seam_ao), 0.54, 0.86),
+        np.clip((0.776 + sp_mod) * (1.0 - seam_ao), 0.56, 0.88),
+        np.clip((0.800 + sp_mod) * (1.0 - seam_ao), 0.58, 0.90),
     ], axis=-1)
     sp_orm = np.stack([
-        np.clip(1.0 - seam_ao * 1.10 - plinth_grime * 0.85, 0.52, 1.0),
-        np.clip(0.28 + (1.0 - panel_wave) * 0.08 + water_spots * 0.22 + oil_smudge * 0.18 + plinth_grime * 0.34 + seam_ao * 0.12, 0.22, 0.68),
-        np.clip(0.90 - water_spots * 0.18 - oil_smudge * 0.16 - plinth_grime * 0.38, 0.42, 0.92),
+        np.clip(1.0 - seam_ao * 0.75, 0.82, 1.0),
+        np.clip(0.28 + (0.5 - panel_wave) * 0.06 + seam_ao * 0.08, 0.24, 0.34),
+        np.clip(0.90 - seam_ao * 0.06, 0.86, 0.92),
     ], axis=-1)
-    sp_h = np.clip(0.5 + (panel_wave - 0.5) * 0.32 + (st_smooth - 0.55) * 0.42 - seam_ao * 0.18, 0.0, 1.0)
+    sp_h = np.clip(0.5 + (panel_wave - 0.5) * 0.26 + st_dev * 0.75 - seam_ao * 0.12, 0.0, 1.0)
     mats["stainless_patina"] = make_pbr_mat(
         "mat_stainless_patina",
         base_img=_make_image("tex_stainless_patina_alb", sp_alb, "sRGB"),
         orm_img=_make_image("tex_stainless_patina_orm", sp_orm, "Non-Color"),
-        normal_img=_make_image("tex_stainless_patina_norm", _height_to_normal(sp_h, 0.72), "Non-Color"),
+        normal_img=_make_image("tex_stainless_patina_norm", _height_to_normal(sp_h, 0.65), "Non-Color"),
         normal_strength=0.14,
     )
     mats["chrome"] = make_pbr_mat(
@@ -893,29 +1088,30 @@ def build_materials():
         clearcoat=0.65,
         coat_roughness=0.18,
     )
-    # Semi-translucent smoky-clear industrial ribbed PVC strip curtain (alpha 0.42, vertical anti-scratch ribs, bottom wear mist!)
+    # Clean solid-alpha translucent industrial ribbed PVC strip curtain (alphaMode BLEND, smooth straight hem, subtle glossy vertical ribs!)
     s_pvc = 256
     yy_pv, xx_pv = np.mgrid[0:s_pvc, 0:s_pvc].astype(np.float32)
     u_pv = xx_pv / float(s_pvc)
-    v_pv = yy_pv / float(s_pvc)  # 0 = bottom tip, 1 = top header clamp
-    pvc_ribs = np.sin(u_pv * 2.0 * math.pi * 8.0) * 0.5 + 0.5
-    pvc_edge = np.clip((0.09 - np.minimum(u_pv, 1.0 - u_pv)) / 0.09, 0.0, 1.0)
-    pvc_mist = np.clip((0.35 - v_pv) / 0.35, 0.0, 1.0) ** 1.3 * 0.14 + _fbm(s_pvc, [4, 10], 813) * 0.08
+    v_pv = yy_pv / float(s_pvc)  # 0 = bottom hem, 1 = top header clamp
+    pvc_ribs = np.sin(u_pv * 2.0 * math.pi * 6.0) * 0.5 + 0.5
+    pvc_edge = np.clip((0.06 - np.minimum(u_pv, 1.0 - u_pv)) / 0.06, 0.0, 1.0)
+    # Ultra-smooth uniform light mist gradient near lower wash splash zone (ZERO noisy stipple or alpha dithering!)
+    pvc_mist = np.clip((0.28 - v_pv) / 0.28, 0.0, 1.0) ** 1.6 * 0.06
     pvc_alb = np.stack([
-        np.clip(0.74 + pvc_mist * 0.45 - pvc_edge * 0.14 + (pvc_ribs - 0.5) * 0.05, 0.48, 0.90),
-        np.clip(0.79 + pvc_mist * 0.42 - pvc_edge * 0.13 + (pvc_ribs - 0.5) * 0.05, 0.52, 0.92),
-        np.clip(0.82 + pvc_mist * 0.38 - pvc_edge * 0.12 + (pvc_ribs - 0.5) * 0.05, 0.54, 0.94),
+        np.clip(0.83 + pvc_mist - pvc_edge * 0.07 + (pvc_ribs - 0.5) * 0.035, 0.72, 0.92),
+        np.clip(0.88 + pvc_mist - pvc_edge * 0.06 + (pvc_ribs - 0.5) * 0.035, 0.76, 0.95),
+        np.clip(0.91 + pvc_mist - pvc_edge * 0.05 + (pvc_ribs - 0.5) * 0.035, 0.80, 0.97),
     ], axis=-1)
-    pvc_h = np.clip(0.50 + (pvc_ribs - 0.5) * 0.55 + pvc_edge * 0.25, 0.0, 1.0)
+    pvc_h = np.clip(0.50 + (pvc_ribs - 0.5) * 0.44 + pvc_edge * 0.14, 0.0, 1.0)
     mats["pvc_curtain"] = make_pbr_mat(
         "mat_pvc_curtain",
         base_img=_make_image("tex_pvc_curtain_alb", pvc_alb, "sRGB"),
-        normal_img=_make_image("tex_pvc_curtain_norm", _height_to_normal(pvc_h, 1.8), "Non-Color"),
-        roughness=0.16,
+        normal_img=_make_image("tex_pvc_curtain_norm", _height_to_normal(pvc_h, 1.4), "Non-Color"),
+        roughness=0.14,
         metallic=0.02,
-        normal_strength=0.34,
-        clearcoat=0.72,
-        coat_roughness=0.12,
+        normal_strength=0.26,
+        clearcoat=0.78,
+        coat_roughness=0.10,
         alpha=0.42,
     )
     # Clear polycarbonate pneumatic FRL filter/lubricator bowl
@@ -1030,22 +1226,36 @@ def build_materials():
         normal_strength=0.52,
     )
 
-    # 11. 4 Visually Distinct Corrugated Kraft Shipping Carton Variants (with tape sheen ORM & crushed creases!)
-    for ci, cname in enumerate(("carton_a", "carton_b", "carton_c", "carton_d")):
-        c_alb, c_orm, c_nrm = _build_carton_variant_maps(ci)
-        # Variant C simulates taut glossy polyethylene pallet stretch-wrap over kraft cardboard
-        is_wrapped = (ci == 2)
-        mats[cname] = make_pbr_mat(
-            f"mat_{cname}",
-            base_img=c_alb,
-            orm_img=c_orm,
-            normal_img=c_nrm,
-            roughness=1.0,
-            metallic=1.0,
-            normal_strength=0.46,
-            clearcoat=0.52 if is_wrapped else 0.0,
-            coat_roughness=0.14 if is_wrapped else 0.25,
-        )
+    # 11. Real CC0 Poly Haven Photogrammetry Corrugated Cardboard Box (4 subtle kraft dye-lot variants sharing 1 packed 512px texture set!)
+    ph_carton_base_mesh, _, ph_carton_base_mat = _import_polyhaven_mesh(
+        "cardboard_box_01",
+        mesh_name="mesh_ph_cardboard_box_a",
+        mat_name="mat_carton_a",
+        max_tex_size=512,
+        decimate_ratio=0.085,
+        normalize_mode="unit_center",
+    )
+    carton_tints = [
+        ("carton_a", (1.00, 1.00, 1.00), 0.0),
+        ("carton_b", (0.86, 0.82, 0.77), 0.0),
+        ("carton_c", (1.06, 1.02, 0.95), 0.45),
+        ("carton_d", (0.93, 0.90, 0.85), 0.0),
+    ]
+    _POLYHAVEN_CARTON_TEMPLATES.clear()
+    for ci, (cname, tint, coat) in enumerate(carton_tints):
+        if ci == 0:
+            mats[cname] = ph_carton_base_mat
+            _POLYHAVEN_CARTON_TEMPLATES[cname] = ph_carton_base_mesh
+        else:
+            cmat = _make_tinted_polyhaven_mat(ph_carton_base_mat, f"mat_{cname}", tint, clearcoat=coat, coat_roughness=0.15)
+            mats[cname] = cmat
+            cmesh = ph_carton_base_mesh.copy()
+            cmesh.name = f"mesh_ph_cardboard_box_{chr(ord('a') + ci)}"
+            if len(cmesh.materials) > 0:
+                cmesh.materials[0] = cmat
+            else:
+                cmesh.materials.append(cmat)
+            _POLYHAVEN_CARTON_TEMPLATES[cname] = cmesh
     mats["carton"] = mats["carton_a"]
 
     # 12. Tinted Safety Polycarbonate Glass, Coolant-Misted CNC Glaze, Screen Reflection Glass & LEDs
@@ -1716,61 +1926,34 @@ class IndustrialMeshBuilder:
 
     def add_pvc_strip(self, gx, y_top, gz, width_z, length_y, thickness_x=0.004,
                       bend_bottom_x=0.0, bend_zone=0.045, mat_key="pvc_curtain", segs_y=9):
-        """Sculpts a vertical, gravity-hanging ribbed PVC curtain strip with smooth catenary bend ONLY in the bottom 4cm."""
+        """Sculpts a clean single-sheet vertical gravity-hanging ribbed PVC curtain strip with smooth straight bottom hem."""
         tmp = bmesh.new()
         tmp_uv = tmp.loops.layers.uv.new("UVMap")
         hz = width_z * 0.5
-        hx = thickness_x * 0.5
-        # Build front (+X) and back (-X) vertical rows from top (row 0) down to bottom tip (row segs_y)
-        front_rows = []
-        back_rows = []
+        # Single smooth ribbon sheet (double-sided translucent vinyl, eliminating 4-layer transparent self-overdraw!)
+        rows = []
         for i in range(segs_y + 1):
-            frac = i / float(segs_y)  # 0 at top clamp, 1 at bottom tip
+            frac = i / float(segs_y)  # 0 at top clamp, 1 at bottom hem
             dist_from_top = frac * length_y
             dist_from_bot = (1.0 - frac) * length_y
-            # Strictly vertical under gravity until bottom bend_zone (~4cm), then gentle catenary curve!
+            # Strictly vertical under gravity until bottom bend_zone (~4cm), then subtle smooth catenary drape
             if dist_from_bot < bend_zone and abs(bend_bottom_x) > 1e-5:
                 t = (bend_zone - dist_from_bot) / max(bend_zone, 1e-5)
                 dx = bend_bottom_x * (t * t)
-                dy_lift = abs(bend_bottom_x) * 0.22 * (t * t)
             else:
                 dx = 0.0
-                dy_lift = 0.0
-            py = y_top - dist_from_top + dy_lift
+            py = y_top - dist_from_top
             px = gx + dx
-            f_l = tmp.verts.new(g2b(px + hx, py, gz - hz))
-            f_r = tmp.verts.new(g2b(px + hx, py, gz + hz))
-            b_l = tmp.verts.new(g2b(px - hx, py, gz - hz))
-            b_r = tmp.verts.new(g2b(px - hx, py, gz + hz))
-            front_rows.append((f_l, f_r, 1.0 - frac))
-            back_rows.append((b_l, b_r, 1.0 - frac))
+            v_l = tmp.verts.new(g2b(px, py, gz - hz))
+            v_r = tmp.verts.new(g2b(px, py, gz + hz))
+            rows.append((v_l, v_r, 1.0 - frac))
 
         for i in range(segs_y):
-            fl0, fr0, v0 = front_rows[i]
-            fl1, fr1, v1 = front_rows[i + 1]
-            bl0, br0, _ = back_rows[i]
-            bl1, br1, _ = back_rows[i + 1]
-            # Outer (+X) and inner (-X) glossy vertical faces
+            fl0, fr0, v0 = rows[i]
+            fl1, fr1, v1 = rows[i + 1]
             f1 = tmp.faces.new((fl0, fr0, fr1, fl1))
             for lp, uv in zip(f1.loops, ((0.0, v0), (1.0, v0), (1.0, v1), (0.0, v1))):
                 lp[tmp_uv].uv = uv
-            f2 = tmp.faces.new((br0, bl0, bl1, br1))
-            for lp, uv in zip(f2.loops, ((0.0, v0), (1.0, v0), (1.0, v1), (0.0, v1))):
-                lp[tmp_uv].uv = uv
-            # Thin left/right strip thickness edges
-            f3 = tmp.faces.new((bl0, fl0, fl1, bl1))
-            for lp, uv in zip(f3.loops, ((0.0, v0), (0.05, v0), (0.05, v1), (0.0, v1))):
-                lp[tmp_uv].uv = uv
-            f4 = tmp.faces.new((fr0, br0, br1, fr1))
-            for lp, uv in zip(f4.loops, ((0.95, v0), (1.0, v0), (1.0, v1), (0.95, v1))):
-                lp[tmp_uv].uv = uv
-
-        # Bottom tip cap
-        fl_e, fr_e, _ = front_rows[-1]
-        bl_e, br_e, _ = back_rows[-1]
-        fb = tmp.faces.new((fl_e, fr_e, br_e, bl_e))
-        for lp in fb.loops:
-            lp[tmp_uv].uv = (0.5, 0.0)
 
         bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
         slot = self._slot(mat_key)
@@ -2556,33 +2739,32 @@ def build_mach_wash(mats):
         b.add_box(cx_curt, 1.320, 0.0, 0.020, 0.026, 0.50, "stainless", bevel=0.002, segments=1)
         for rz_rv in (-0.21, -0.15, -0.09, -0.03, 0.03, 0.09, 0.15, 0.21):
             b.add_cyl(cx_curt + sign_x * 0.011, 1.320, rz_rv, 0.004, 0.004, 0.005, "cast_iron", segs=6, rz=math.pi * 0.5)
-        # (z_pos, strip_length_y, bottom_4cm_catenary_bend_x) - strictly vertical under gravity with subtle 4cm bottom exit drape!
+        # (z_pos, strip_length_y, bottom_4cm_catenary_bend_x) - clean straight horizontal bottom hem with zero jagged staircase!
         strip_specs = [
-            (-0.210, 0.415,  0.003),
-            (-0.150, 0.410,  0.006),
-            (-0.090, 0.355,  0.018),
-            (-0.030, 0.325,  0.032),  # Center strip grazes exiting manifold with smooth 4cm bottom catenary bend!
-            ( 0.030, 0.328,  0.028),
-            ( 0.090, 0.358,  0.016),
-            ( 0.150, 0.410,  0.005),
-            ( 0.210, 0.415,  0.002),
+            (-0.210, 0.402,  0.002),
+            (-0.150, 0.402,  0.004),
+            (-0.090, 0.402,  0.009),
+            (-0.030, 0.402,  0.015),
+            ( 0.030, 0.402,  0.015),
+            ( 0.090, 0.402,  0.009),
+            ( 0.150, 0.402,  0.004),
+            ( 0.210, 0.402,  0.002),
         ]
         for idx_st, (sz_st, sh_st, bend_mag) in enumerate(strip_specs):
-            # Alternate slight +/-3mm X stagger like real overlapping industrial PVC strip curtains
-            x_stag = cx_curt + (0.003 if (idx_st % 2 == 0) else -0.003)
-            # Gentle catenary bend strictly in the bottom 4cm (0.042m) along conveyor travel (+X)!
+            # Subtle +/-2mm X stagger for authentic overlapping clear vinyl curtain strips without jagged alpha noise
+            x_stag = cx_curt + (0.002 if (idx_st % 2 == 0) else -0.002)
             bend_x = bend_mag if sign_x > 0 else bend_mag * 0.65
             b.add_pvc_strip(
                 x_stag,
                 1.312,
                 sz_st,
-                width_z=0.072,
+                width_z=0.064,
                 length_y=sh_st,
-                thickness_x=0.004,
+                thickness_x=0.003,
                 bend_bottom_x=bend_x,
                 bend_zone=0.042,
                 mat_key="pvc_curtain",
-                segs_y=9,
+                segs_y=8,
             )
 
     # Real 3D Recessed Double Maintenance Doors on Front (+Z) with Dark Neoprene Gasket Channels, Barrel Hinges & Sculpted T-Latches!
@@ -2807,15 +2989,21 @@ def build_mach_palletizer(mats):
         sz = -0.32 + si * 0.16
         b.add_box(px, py + 0.095, pz + sz, 0.78, 0.024, 0.11, "wood_pallet", bevel=0.003)
 
-    # Stacked corrugated shipping cartons (4 distinct kraft variants with subtle organic 1-3 deg placement!)
+    # Stacked real CC0 Poly Haven scanned corrugated shipping cartons (4 dye-lot variants with organic yaw jitter!)
     carton_mats_pal = ("carton_a", "carton_b", "carton_c", "carton_d")
     box_idx = 0
     for cy in range(2):
         for cx in (-0.18, 0.18):
             for cz in (-0.17, 0.17):
                 cmat = carton_mats_pal[(box_idx + cy) % 4]
-                yaw_jit = ((box_idx * 17) % 7 - 3) * 0.015
-                b.add_box(px + cx, py + 0.23 + cy * 0.245, pz + cz, 0.33, 0.23, 0.31, cmat, bevel=0.006, segments=1, ry=yaw_jit, uv_mode="carton")
+                qturn = (box_idx % 4) * (math.pi * 0.5)
+                yaw_jit = qturn + ((box_idx * 17) % 7 - 3) * 0.015
+                cw, cd = (0.31, 0.33) if (box_idx % 2 == 1) else (0.33, 0.31)
+                add_polyhaven_carton(
+                    root, f"palletizer_carton_{box_idx}", cmat,
+                    px + cx, py + 0.224 + cy * 0.236, pz + cz,
+                    cw, 0.232, cd, ry=yaw_jit,
+                )
                 box_idx += 1
 
     # Heavy Chamfered Structural Gantry Frame (4 scuffed orange columns with z_cuts for silky Cycles AO + baseplates + hex bolts)
@@ -2968,8 +3156,9 @@ def build_agv_tug(mats):
         ld.add_box(0.02, -0.045, sz, 0.56, 0.026, 0.024, "cast_iron", bevel=0.003, rz=-0.16)
     lift_obj = ld.build_object(parent=root, loc_gltf=(0.0, 0.388, 0.0))
 
-    # Swappable Cargo A (parented to agv_lift_deck): Slatted Wooden Euro-Pallet + 4 Varied Strapped Kraft Cartons!
-    pal = IndustrialMeshBuilder("agv_cargo_pallet", mats)
+    # Swappable Cargo A (parented to agv_lift_deck): Slatted Wooden Euro-Pallet + Real CC0 Poly Haven Scanned Cardboard Cartons!
+    pal_root = make_empty("agv_cargo_pallet", parent=lift_obj, loc_gltf=(0.0, 0.021, 0.0))
+    pal = IndustrialMeshBuilder("agv_cargo_pallet_base", mats)
     for rz in (-0.25, 0.0, 0.25):
         pal.add_box(0.02, 0.014, rz, 0.84, 0.024, 0.09, "wood_pallet", bevel=0.003)
         for bx in (-0.34, 0.02, 0.38):
@@ -2977,24 +3166,25 @@ def build_agv_tug(mats):
     for si in range(5):
         sz = -0.26 + si * 0.13
         pal.add_box(0.02, 0.090, sz, 0.84, 0.022, 0.095, "wood_pallet", bevel=0.003)
-    agv_carton_specs = [
-        (-0.175, 0.220, -0.145, 0.355, 0.234, 0.272, "carton_a",  0.022),
-        ( 0.205, 0.220, -0.142, 0.348, 0.236, 0.276, "carton_b", -0.028),
-        (-0.172, 0.220,  0.146, 0.350, 0.232, 0.274, "carton_d", -0.018),
-        ( 0.208, 0.220,  0.144, 0.352, 0.235, 0.272, "carton_c",  0.032),
-        (-0.168, 0.462, -0.144, 0.346, 0.232, 0.270, "carton_c", -0.025),
-        ( 0.206, 0.462, -0.148, 0.354, 0.234, 0.274, "carton_d",  0.035),
-        (-0.174, 0.462,  0.142, 0.352, 0.236, 0.272, "carton_b",  0.020),
-        ( 0.204, 0.462,  0.146, 0.348, 0.230, 0.270, "carton_a", -0.030),
-    ]
-    for cx, cy, cz, cw, ch, cd, cmat, cry in agv_carton_specs:
-        pal.add_box(cx, cy, cz, cw, ch, cd, cmat, bevel=0.006, segments=1, ry=cry, uv_mode="carton")
-    # Twin full-load black polypropylene strapping bands binding the cartons to the wooden pallet (matches DSLR AGV ref!)
+    # Twin full-load black polypropylene strapping bands binding the scanned cartons to the wooden pallet
     for sx_s in (-0.18, 0.20):
         pal.add_box(sx_s, 0.582, 0.0, 0.014, 0.005, 0.58, "rubber", bevel=0.0)
         pal.add_box(sx_s, 0.340, -0.288, 0.014, 0.49, 0.005, "rubber", bevel=0.0)
         pal.add_box(sx_s, 0.340,  0.288, 0.014, 0.49, 0.005, "rubber", bevel=0.0)
-    pal.build_object(parent=lift_obj, loc_gltf=(0.0, 0.021, 0.0))
+    pal.build_object(parent=pal_root)
+
+    agv_carton_specs = [
+        (-0.175, 0.218, -0.145, 0.352, 0.232, 0.270, "carton_a",  0.022),
+        ( 0.205, 0.218, -0.142, 0.346, 0.234, 0.274, "carton_b",  math.pi - 0.028),
+        (-0.172, 0.218,  0.146, 0.348, 0.230, 0.272, "carton_d", -0.018),
+        ( 0.208, 0.218,  0.144, 0.350, 0.233, 0.270, "carton_c",  math.pi + 0.032),
+        (-0.168, 0.456, -0.144, 0.344, 0.230, 0.268, "carton_c",  math.pi - 0.025),
+        ( 0.206, 0.456, -0.148, 0.352, 0.232, 0.272, "carton_d",  0.035),
+        (-0.174, 0.456,  0.142, 0.350, 0.234, 0.270, "carton_b",  math.pi + 0.020),
+        ( 0.204, 0.456,  0.146, 0.346, 0.228, 0.268, "carton_a", -0.030),
+    ]
+    for ci, (cx, cy, cz, cw, ch, cd, cmat, cry) in enumerate(agv_carton_specs):
+        add_polyhaven_carton(pal_root, f"agv_ph_carton_{ci}", cmat, cx, cy, cz, cw, ch, cd, ry=cry)
 
     # Swappable Cargo B (parented to agv_lift_deck): Steel Transport Crate with 6061 Aluminum Billets
     bil = IndustrialMeshBuilder("agv_cargo_billet", mats)
@@ -3219,40 +3409,56 @@ def build_prop_bollard(mats):
 
 
 def build_prop_tool_cabinet(mats):
-    """Scuffed red steel rolling mechanic tool cabinet + companion steel utility cart (matches DSLR ref!)."""
+    """Real CC0 Poly Haven scanned red mechanic tool chest on rolling base + scanned rolling steel utility cart."""
     root = make_empty("prop_tool_cabinet")
+
+    # Compact rolling red lower mechanic cabinet base (x in [-0.40, +0.40], z in [-0.23, +0.23], y in [0.0, 0.72])
     b = IndustrialMeshBuilder("prop_tool_cabinet_body", mats)
-
-    # 4 heavy swivel caster wheels under red rolling tool cabinet
-    for cx in (-0.38, 0.38):
-        for cz in (-0.20, 0.20):
-            b.add_cyl(cx, 0.055, cz, 0.055, 0.055, 0.042, "rubber", segs=14, rx=math.pi * 0.5, bevel=0.006)
-            b.add_box(cx, 0.095, cz, 0.06, 0.045, 0.06, "galv_steel", bevel=0.004)
-    # Main crimson-red powder-coated lower rolling chest
-    b.add_box(0.0, 0.54, 0.0, 0.90, 0.84, 0.50, "tool_red", bevel=0.012, segments=2)
-    # Top flip-lid upper tool chest
-    b.add_box(0.0, 1.14, -0.02, 0.86, 0.36, 0.44, "tool_red", bevel=0.010, segments=2)
-    # 6 recessed brushed-aluminum drawer handles across front (+Z)
-    for dy in (0.22, 0.36, 0.50, 0.64, 0.78, 0.88):
-        b.add_box(0.0, dy, 0.256, 0.78, 0.022, 0.018, "chrome", bevel=0.003)
-    for dy in (1.04, 1.14, 1.24):
-        b.add_box(0.0, dy, 0.206, 0.74, 0.018, 0.015, "chrome", bevel=0.002)
-    # Side tubular chrome push handle
-    b.add_tube_path([(0.45, 0.84, -0.18), (0.53, 0.84, -0.18), (0.53, 0.84, 0.18), (0.45, 0.84, 0.18)], 0.014, "chrome", segs=8)
-
-    # Companion dark-steel 2-tier rolling shop utility cart parked beside tool cabinet
-    ux = 1.02
-    for cx in (-0.30, 0.30):
-        for cz in (-0.18, 0.18):
-            b.add_cyl(ux + cx, 0.045, cz, 0.045, 0.045, 0.036, "rubber", segs=12, rx=math.pi * 0.5)
-            b.add_box(ux + cx, 0.44, cz, 0.032, 0.72, 0.032, "cast_iron", bevel=0.003)
-    b.add_box(ux, 0.18, 0.0, 0.70, 0.055, 0.44, "sheet_charcoal", bevel=0.005)
-    b.add_box(ux, 0.78, 0.0, 0.70, 0.065, 0.44, "sheet_charcoal", bevel=0.006)
-    # Machined aluminum manifold & tools resting on top tray of utility cart
-    b.add_box(ux - 0.12, 0.855, 0.02, 0.20, 0.085, 0.14, "machined_alum", bevel=0.005)
-    b.add_box(ux + 0.15, 0.84, -0.05, 0.18, 0.05, 0.10, "tool_red", bevel=0.004)
-
+    for cx in (-0.33, 0.33):
+        for cz in (-0.17, 0.17):
+            b.add_cyl(cx, 0.050, cz, 0.050, 0.050, 0.038, "rubber", segs=12, rx=math.pi * 0.5, bevel=0.005)
+            b.add_box(cx, 0.088, cz, 0.056, 0.042, 0.056, "galv_steel", bevel=0.004)
+    b.add_box(0.0, 0.41, 0.0, 0.80, 0.62, 0.46, "tool_red", bevel=0.010, segments=2)
+    b.add_box(0.0, 0.725, 0.0, 0.82, 0.016, 0.48, "rubber", bevel=0.003, segments=1)
+    for dy in (0.19, 0.32, 0.45, 0.58, 0.66):
+        b.add_box(0.0, dy, 0.236, 0.70, 0.020, 0.015, "chrome", bevel=0.002)
+    b.add_tube_path([(-0.40, 0.64, -0.15), (-0.46, 0.64, -0.15), (-0.46, 0.64, 0.15), (-0.40, 0.64, 0.15)], 0.012, "chrome", segs=8)
     b.build_object(parent=root)
+
+    # Hero real CC0 Poly Haven laser-scanned red rolling-drawer metal tool chest seated cleanly atop the lower cabinet!
+    chest_mesh, chest_dims, _ = _import_polyhaven_mesh(
+        "metal_tool_chest",
+        mesh_name="mesh_ph_metal_tool_chest",
+        mat_name="mat_ph_metal_tool_chest",
+        max_tex_size=512,
+        decimate_ratio=0.26,
+        normalize_mode="ground_center",
+    )
+    chest_obj = bpy.data.objects.new("prop_tool_cabinet_ph_chest", chest_mesh)
+    bpy.context.collection.objects.link(chest_obj)
+    chest_obj.parent = root
+    chest_scale = 1.12  # ~0.77m wide x 0.73m tall (open lid) x 0.456m deep (strictly inside [-0.26, +0.26] Z!)
+    chest_obj.location = g2b(0.0, 0.732, 0.0)
+    chest_obj.scale = (chest_scale, chest_scale, chest_scale)
+
+    # Companion real CC0 Poly Haven laser-scanned rolling steel shop utility cart parked cleanly beside the red chest!
+    cart_mesh, cart_dims, _ = _import_polyhaven_mesh(
+        "tool_cart",
+        mesh_name="mesh_ph_tool_cart",
+        mat_name="mat_ph_tool_cart",
+        max_tex_size=512,
+        decimate_ratio=0.18,
+        normalize_mode="ground_center",
+    )
+    cart_obj = bpy.data.objects.new("prop_tool_cabinet_ph_cart", cart_mesh)
+    bpy.context.collection.objects.link(cart_obj)
+    cart_obj.parent = root
+    # Target footprint beside chest: x in [+0.48, +1.36] (w=0.88m), z in [-0.255, +0.255] (d=0.51m), y in [0.0, 0.82m]
+    sx_c = 0.88 / max(cart_dims[0], 1e-5)
+    sy_c = 0.82 / max(cart_dims[1], 1e-5)
+    sz_c = 0.51 / max(cart_dims[2], 1e-5)
+    cart_obj.location = g2b(0.92, 0.0, 0.0)
+    cart_obj.scale = (sx_c, sz_c, sy_c)  # Blender (X, Y=-glTF_Z, Z=glTF_Y)
     return root
 
 
@@ -3309,7 +3515,7 @@ def build_prop_mesh_cage(mats):
 
 
 def build_prop_pallet_stack(mats):
-    """Stacked slatted wooden Euro-pallets topped with 4 visually distinct, organically offset kraft shipping cartons."""
+    """Stacked slatted wooden Euro-pallets topped with real CC0 Poly Haven scanned corrugated cardboard shipping cartons."""
     root = make_empty("prop_pallet_stack")
     b = IndustrialMeshBuilder("prop_pallet_stack_body", mats)
 
@@ -3326,28 +3532,28 @@ def build_prop_pallet_stack(mats):
     pallet_yaws = (0.0, 0.018, -0.014, 0.010)
     for idx in range(4):
         add_euro_pallet(idx * 0.124, yaw_off=pallet_yaws[idx])
-    y_cart = 4 * 0.124 + 0.145
-    # Bottom layer: 6 distinct corrugated cartons mixing all 4 kraft textures, sizes & 1-4 deg organic offsets!
-    carton_specs = [
-        (-0.355, y_cart,       -0.215, 0.33, 0.285, 0.39, "carton_a",  0.032),
-        ( 0.005, y_cart,       -0.225, 0.32, 0.295, 0.40, "carton_b", -0.048),
-        ( 0.360, y_cart,       -0.210, 0.31, 0.280, 0.38, "carton_c",  0.024),
-        (-0.345, y_cart,        0.220, 0.32, 0.290, 0.40, "carton_d", -0.038),
-        ( 0.015, y_cart,        0.215, 0.33, 0.285, 0.39, "carton_c",  0.052),
-        ( 0.350, y_cart,        0.225, 0.31, 0.292, 0.38, "carton_b", -0.026),
-        # Upper hand-stacked cartons (slightly larger & rotated organically by ~4 deg, matching DSLR ref!)
-        (-0.165, y_cart + 0.285,  0.015, 0.44, 0.275, 0.39, "carton_d",  0.068),
-        ( 0.280, y_cart + 0.275, -0.040, 0.34, 0.255, 0.35, "carton_a", -0.054),
-    ]
-    for cx, cy, cz, cw, ch, cd, cmat, cry in carton_specs:
-        b.add_box(cx, cy, cz, cw, ch, cd, cmat, bevel=0.007, segments=1, ry=cry, uv_mode="carton")
+    y_cart = 4 * 0.124 + 0.142
     # Black polypropylene shipping strapping bands tying lower layer to top wooden pallet
     for sx_s in (-0.34, 0.34):
         b.add_box(sx_s, y_cart + 0.148, 0.0, 0.016, 0.005, 0.84, "rubber", bevel=0.0)
         b.add_box(sx_s, y_cart, -0.422, 0.016, 0.30, 0.005, "rubber", bevel=0.0)
         b.add_box(sx_s, y_cart,  0.422, 0.016, 0.30, 0.005, "rubber", bevel=0.0)
-
     b.build_object(parent=root)
+
+    # Bottom layer (6) + upper hand-stacked cartons (2) using real CC0 Poly Haven scanned cardboard_box_01!
+    carton_specs = [
+        (-0.355, y_cart,       -0.215, 0.33, 0.285, 0.39, "carton_a",  0.032),
+        ( 0.005, y_cart,       -0.225, 0.32, 0.295, 0.40, "carton_b",  math.pi - 0.048),
+        ( 0.360, y_cart,       -0.210, 0.31, 0.280, 0.38, "carton_c",  0.024),
+        (-0.345, y_cart,        0.220, 0.32, 0.290, 0.40, "carton_d",  math.pi - 0.038),
+        ( 0.015, y_cart,        0.215, 0.33, 0.285, 0.39, "carton_c",  0.052),
+        ( 0.350, y_cart,        0.225, 0.31, 0.292, 0.38, "carton_b",  math.pi - 0.026),
+        # Upper hand-stacked cartons (rotated organically for genuine lived-in warehouse stack!)
+        (-0.165, y_cart + 0.280,  0.015, 0.44, 0.275, 0.39, "carton_d",  math.pi * 0.5 + 0.068),
+        ( 0.280, y_cart + 0.270, -0.040, 0.34, 0.255, 0.35, "carton_a", -0.054),
+    ]
+    for ci, (cx, cy, cz, cw, ch, cd, cmat, cry) in enumerate(carton_specs):
+        add_polyhaven_carton(root, f"pallet_ph_carton_{ci}", cmat, cx, cy, cz, cw, ch, cd, ry=cry)
     return root
 
 
@@ -3426,24 +3632,53 @@ def build_prop_safety_fence(mats):
 
 
 def build_prop_switchgear(mats):
-    """Wall-mounted NEMA-12 industrial electrical switchgear cabinet with disconnect handle & conduit drops."""
+    """Wall-mounted real CC0 Poly Haven scanned electrical switchgear box (power_box_01) + galvanized EMT conduit drops."""
     root = make_empty("prop_switchgear")
-    b = IndustrialMeshBuilder("prop_switchgear_body", mats)
 
-    # Heavy ANSI-61 gray NEMA-12 wall enclosure + hinged door bezel
-    b.add_box(0.0, 1.48, 0.0, 0.76, 1.12, 0.28, "switchgear_gray", bevel=0.012, segments=2)
-    b.add_box(0.0, 1.48, 0.145, 0.70, 1.04, 0.018, "switchgear_gray", bevel=0.005)
-    # Red/yellow rotary safety disconnect switch handle + caution high-voltage decal
-    b.add_box(0.24, 1.62, 0.165, 0.08, 0.14, 0.035, "cast_iron", bevel=0.004)
-    b.add_box(0.24, 1.66, 0.195, 0.032, 0.12, 0.024, "led_red", bevel=0.003)
-    b.add_box(-0.08, 1.66, 0.158, 0.22, 0.22, 0.008, "decal_warning", bevel=0.0, uv_mode="panel_z")
-    # Green power-on pilot lamp + twin vertical galvanized EMT steel conduit drops running up to wall tray
-    b.add_cyl(-0.18, 1.36, 0.162, 0.016, 0.016, 0.020, "led_green", segs=10, rx=math.pi * 0.5)
-    for cx in (-0.22, -0.08, 0.18):
-        b.add_cyl(cx, 3.22, -0.02, 0.022, 0.022, 2.40, "galv_steel", segs=10)
-    b.add_cyl(0.0, 0.46, -0.02, 0.020, 0.020, 0.92, "galv_steel", segs=10)
-
+    # Vertical galvanized EMT steel conduit drops running cleanly from power box up to wall cable tray & down to floor
+    b = IndustrialMeshBuilder("prop_switchgear_conduit", mats)
+    for cx in (-0.20, -0.06, 0.16):
+        b.add_cyl(cx, 3.16, -0.02, 0.022, 0.022, 2.38, "galv_steel", segs=10)
+    b.add_cyl(0.0, 0.50, -0.02, 0.020, 0.020, 1.00, "galv_steel", segs=10)
     b.build_object(parent=root)
+
+    # Real CC0 Poly Haven laser-scanned industrial electrical switchgear cabinet (door closed flush facing +Z!)
+    pb_mesh, pb_dims, _ = _import_polyhaven_mesh(
+        "power_box_01",
+        mesh_name="mesh_ph_power_box_01",
+        mat_name="mat_ph_power_box_01",
+        max_tex_size=512,
+        decimate_ratio=0.22,
+        normalize_mode="center_all",
+        close_door=True,
+    )
+    pb_obj = bpy.data.objects.new("prop_switchgear_body", pb_mesh)
+    bpy.context.collection.objects.link(pb_obj)
+    pb_obj.parent = root
+    # Scale to match NEMA-12 wall enclosure footprint (~0.68m wide x 0.98m tall x 0.21m deep) mounted at y = 1.48m
+    pb_scale = 1.94
+    pb_obj.location = g2b(0.0, 1.48, 0.02)
+    pb_obj.scale = (pb_scale, pb_scale, pb_scale)
+    return root
+
+
+def build_prop_hand_truck(mats):
+    """Real CC0 Poly Haven laser-scanned warehouse shipping hand truck parked beside dock bay walls."""
+    root = make_empty("prop_hand_truck")
+    ht_mesh, ht_dims, _ = _import_polyhaven_mesh(
+        "hand_truck",
+        mesh_name="mesh_ph_hand_truck",
+        mat_name="mat_ph_hand_truck",
+        max_tex_size=512,
+        decimate_ratio=0.26,
+        normalize_mode="ground_center",
+    )
+    ht_obj = bpy.data.objects.new("prop_hand_truck_body", ht_mesh)
+    bpy.context.collection.objects.link(ht_obj)
+    ht_obj.parent = root
+    # Natural real-world warehouse hand truck scale (~0.59m wide x 1.40m tall x 0.69m deep, wheels resting at y=0.0)
+    ht_obj.location = g2b(0.0, 0.0, 0.0)
+    ht_obj.scale = (1.0, 1.0, 1.0)
     return root
 
 
@@ -3605,6 +3840,7 @@ def main():
     build_prop_hvac_unit(mats)
     build_prop_safety_fence(mats)
     build_prop_switchgear(mats)
+    build_prop_hand_truck(mats)
 
     # Bake genuine Cycles raytraced Ambient Occlusion onto hero props & industrial equipment!
     bake_cycles_ao_vertex_colors([
