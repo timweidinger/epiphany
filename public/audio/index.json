@@ -260,6 +260,116 @@
     "voice": "narrator",
     "text": "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor."
   },
+  "n_open": {
+    "file": "n_open.mp3",
+    "kind": "voice",
+    "durationSec": 5.27,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
+    "bytes": 63991,
+    "voice": "narrator",
+    "text": "They let you go on a Friday. By Saturday the car was leaking too."
+  },
+  "n_wait": {
+    "file": "n_wait.mp3",
+    "kind": "voice",
+    "durationSec": 5.01,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.5,
+    "bytes": 60857,
+    "voice": "narrator",
+    "text": "You had an hour to sit there. Mostly you thought about money."
+  },
+  "n_found": {
+    "file": "n_found.mp3",
+    "kind": "voice",
+    "durationSec": 4.69,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.4,
+    "bytes": 57095,
+    "voice": "narrator",
+    "text": "Most men would've bought the part. You went and found a thermometer."
+  },
+  "n_day1": {
+    "file": "n_day1.mp3",
+    "kind": "voice",
+    "durationSec": 4.04,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.4,
+    "bytes": 49258,
+    "voice": "narrator",
+    "text": "You went in that night with a number on a piece of tape."
+  },
+  "n_proto1": {
+    "file": "n_proto1.mp3",
+    "kind": "voice",
+    "durationSec": 4.05,
+    "lufs": -16.0,
+    "truePeakDbtp": -2.5,
+    "bytes": 49572,
+    "voice": "narrator",
+    "text": "Your father used to say the first one always leaks."
+  },
+  "n_proto2": {
+    "file": "n_proto2.mp3",
+    "kind": "voice",
+    "durationSec": 2.12,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
+    "bytes": 26375,
+    "voice": "narrator",
+    "text": "The second one taught you more than the first."
+  },
+  "n_day2": {
+    "file": "n_day2.mp3",
+    "kind": "voice",
+    "durationSec": 5.35,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.3,
+    "bytes": 64932,
+    "voice": "narrator",
+    "text": "Nine hundred forty dollars was most of what they paid you to leave."
+  },
+  "n_days": {
+    "file": "n_days.mp3",
+    "kind": "voice",
+    "durationSec": 3.44,
+    "lufs": -16.0,
+    "truePeakDbtp": -2.5,
+    "bytes": 42048,
+    "voice": "narrator",
+    "text": "Three days is a long time when you've got nowhere to be."
+  },
+  "n_eureka": {
+    "file": "n_eureka.mp3",
+    "kind": "voice",
+    "durationSec": 5.69,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.4,
+    "bytes": 69007,
+    "voice": "narrator",
+    "text": "Eighty-two degrees, same as the old one. Only this one would last."
+  },
+  "n_sent": {
+    "file": "n_sent.mp3",
+    "kind": "voice",
+    "durationSec": 3.84,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.5,
+    "bytes": 46750,
+    "voice": "narrator",
+    "text": "You sent it off with the numbers in the box. Then you waited."
+  },
+  "n_close": {
+    "file": "n_close.mp3",
+    "kind": "voice",
+    "durationSec": 4.82,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
+    "bytes": 58662,
+    "voice": "narrator",
+    "text": "Twelve units. It wasn't much. It was the first order you ever had."
+  },
   "v_call_meridian_1": {
     "file": "v_call_meridian_1.mp3",
     "kind": "voice",
