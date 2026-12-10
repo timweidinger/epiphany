@@ -65,10 +65,13 @@ def build_ground(m, root):
     pc.tint(s, (0.5, 0.47, 0.42))
 
     def grass(bm):
-        y = -0.03
+        prof = [(0.0, -0.03), (1.2, -0.3), (2.4, -0.55), (3.6, -0.32), (5.4, -0.06), (7.0, -0.03)]
         for (xa, xb) in ((X0, CROSS_X - CW - 1.4), (CROSS_X + CW + 1.4, X1 + 40.0)):
-            quad_xz(bm, xa, xb, -160.0, RZ0 - 1.4, y, uv=1 / 3.0)
-            quad_xz(bm, xa, xb, RZ1 + 1.4, 260.0, y, uv=1 / 3.0)
+            for (edge, sgn, far) in ((RZ1 + 1.4, 1, 260.0), (RZ0 - 1.4, -1, -160.0)):
+                pts = [(edge + sgn * d, y) for (d, y) in prof] + [(far, -0.03)]
+                for (z0, y0), (z1, y1) in zip(pts[:-1], pts[1:]):
+                    q = [(xa, y0, z0), (xb, y0, z0), (xb, y1, z1), (xa, y1, z1)]
+                    pc.bm_quad(bm, *(q if sgn > 0 else q[::-1]), uv_scale=1 / 3.0)
 
     g = pc.bm_obj("plant_road_grass", grass, [m["grass"]], parent=root, smooth_angle=None)
     pc.tint(g, (0.55, 0.55, 0.5), grime=lambda q: 0.75 + 0.25 * np.sin(q[:, 0] * 0.11) * np.sin(q[:, 2] * 0.17))
@@ -206,28 +209,64 @@ def build_roadside(m, root):
         pc.tint(t, pc.hexc("#111111"))
 
 
+HOUSES = ((420.0, 74.0, "#b7aa8c", "#4a4440", True), (452.0, 76.0, "#9aa4a6", "#3b3632", False))
+
+
 def build_buildings(m, root):
-    """A tool and die shop on the north side, two houses on the south side, and a gas station on the far corner."""
+    """A tool and die shop on the north side, two ranch houses on the south side, a gas station on the far corner."""
+    glass = gw.pbr_material("pr_window_glass", base=(0.04, 0.05, 0.06), roughness=0.08, metallic=0.2)
+
     def shells(bm):
         box(bm, 300.0, 336.0, 0.0, 6.2, 22.0, 40.0)                       # tool and die shop
         box(bm, 336.0, 352.0, 0.0, 4.2, 30.0, 40.0)                       # its office wing
-        for (x, z) in ((420.0, 74.0), (452.0, 76.0)):
+        for (x, z, *_r) in HOUSES:
             box(bm, x - 6.0, x + 6.0, 0.0, 2.9, z - 4.5, z + 4.5)         # houses
+            box(bm, x - 6.2, x + 6.2, 0.0, 0.45, z - 4.6, z + 4.6)        # foundation
         box(bm, 588.0, 606.0, 0.0, 4.0, 24.0, 36.0)                       # station store
 
-    s = pc.bm_obj("plant_road_buildings", shells, [m["paint"]], parent=root, smooth_angle=None)
-    tones = np.array([pc.hexc("#8c8678"), pc.hexc("#b7aa8c"), pc.hexc("#9aa4a6"), pc.hexc("#c9c3b4")])
-    v = pc.world_verts(s)
+    s_ = pc.bm_obj("plant_road_buildings", shells, [m["paint"]], parent=root, smooth_angle=None)
+    tones = np.array([pc.hexc("#8c8678"), pc.hexc(HOUSES[0][2]), pc.hexc(HOUSES[1][2]), pc.hexc("#c9c3b4"), pc.hexc("#7d7a74")])
+    v = pc.world_verts(s_)
     pick = np.where(v[:, 0] < 360, 0, np.where(v[:, 0] < 440, 1, np.where(v[:, 0] < 500, 2, 3)))
-    pc.tint(s, tones[pick])
+    pick = np.where((v[:, 0] > 400) & (v[:, 0] < 470) & (v[:, 1] < 0.46), 4, pick)
+    pc.tint(s_, tones[pick])
+
+    # Siding: the shop's ribbed steel panels and the houses' lap siding, as thin ribs on the walls facing the road.
+    def ribs(bm):
+        x = 300.15
+        while x < 336.0:
+            box(bm, x - 0.02, x + 0.02, 0.0, 6.2, 40.0, 40.035)
+            x += 0.305
+        for (x0, *_r) in HOUSES:
+            hx, hz = x0, _r[0]
+            y = 0.55
+            while y < 2.85:
+                box(bm, hx - 6.0, hx + 6.0, y, y + 0.015, hz - 4.52, hz - 4.5)
+                y += 0.2
+
+    rb = pc.bm_obj("plant_road_siding", ribs, [m["paint"]], parent=root, smooth_angle=None)
+    v = pc.world_verts(rb)
+    pc.tint(rb, np.where((v[:, 0] < 360)[:, None], np.array(pc.hexc("#7f7a6d"))[None, :], np.array(pc.hexc("#cfc6ae"))[None, :]))
 
     def roofs(bm):
-        for (x, z) in ((420.0, 74.0), (452.0, 76.0)):
-            # Gable roof, ridge along x.
+        for (x, z, *_r) in HOUSES:
+            # Gable roof with eave overhang, ridge along x, a brick chimney.
             for sgn in (-1, 1):
-                pc.bm_quad(bm, (x - 6.4, 2.9, z + sgn * 5.0), (x + 6.4, 2.9, z + sgn * 5.0), (x + 6.4, 4.7, z), (x - 6.4, 4.7, z))
+                pc.bm_quad(bm, (x - 6.5, 2.85, z + sgn * 5.1), (x + 6.5, 2.85, z + sgn * 5.1), (x + 6.5, 4.75, z), (x - 6.5, 4.75, z))
+                pc.bm_quad(bm, (x + 6.5, 2.85, z + sgn * 5.1), (x - 6.5, 2.85, z + sgn * 5.1), (x - 6.5, 4.75, z), (x + 6.5, 4.75, z))
             for xe in (x - 6.0, x + 6.0):
                 pc.bm_quad(bm, (xe, 2.9, z - 4.5), (xe, 2.9, z + 4.5), (xe, 4.6, z + 0.02), (xe, 4.6, z - 0.02))
+                pc.bm_quad(bm, (xe, 2.9, z + 4.5), (xe, 2.9, z - 4.5), (xe, 4.6, z - 0.02), (xe, 4.6, z + 0.02))
+            if _r[2]:
+                # The attached garage's low gable, ridge along z.
+                for sgn in (-1, 1):
+                    pc.bm_quad(bm, (x + 9.0 + sgn * 3.4, 2.55, z - 3.9), (x + 9.0 + sgn * 3.4, 2.55, z + 3.9), (x + 9.0, 3.6, z + 3.9),
+                               (x + 9.0, 3.6, z - 3.9))
+                    pc.bm_quad(bm, (x + 9.0 + sgn * 3.4, 2.55, z + 3.9), (x + 9.0 + sgn * 3.4, 2.55, z - 3.9), (x + 9.0, 3.6, z - 3.9),
+                               (x + 9.0, 3.6, z + 3.9))
+                for ze in (z - 3.5, z + 3.5):
+                    pc.bm_quad(bm, (x + 6.0, 2.6, ze), (x + 12.0, 2.6, ze), (x + 9.0, 3.55, ze), (x + 9.0, 3.55, ze))
+                    pc.bm_quad(bm, (x + 12.0, 2.6, ze), (x + 6.0, 2.6, ze), (x + 9.0, 3.55, ze), (x + 9.0, 3.55, ze))
         # Station canopy on four columns over two pump islands.
         box(bm, 566.0, 584.0, 4.8, 5.4, 32.0, 44.0)
         for (x, z) in ((568.5, 34.0), (581.5, 34.0), (568.5, 42.0), (581.5, 42.0)):
@@ -236,29 +275,131 @@ def build_buildings(m, root):
             box(bm, 569.0, 581.0, 0.0, 0.18, z - 0.6, z + 0.6)
             for x in (572.0, 578.0):
                 box(bm, x - 0.4, x + 0.4, 0.18, 1.75, z - 0.3, z + 0.3)
+                box(bm, x - 0.42, x + 0.42, 1.75, 1.95, z - 0.32, z + 0.32)
+        # The shop's roof edge and the station store's parapet.
+        box(bm, 299.8, 336.2, 6.2, 6.45, 21.8, 40.2)
+        box(bm, 587.8, 606.2, 4.0, 4.4, 23.8, 36.2)
 
     r = pc.bm_obj("plant_road_roofs", roofs, [m["paint"]], parent=root, smooth_angle=None)
     v = pc.world_verts(r)
-    pc.tint(r, np.where((v[:, 0] > 560)[:, None], np.array(pc.hexc("#d9d6cf"))[None, :], np.array(pc.hexc("#4a4440"))[None, :]))
+    roofc = np.where((v[:, 0] < 440)[:, None], np.array(pc.hexc(HOUSES[0][3]))[None, :], np.array(pc.hexc(HOUSES[1][3]))[None, :])
+    pc.tint(r, np.where((v[:, 0] > 560)[:, None], np.array(pc.hexc("#d9d6cf"))[None, :],
+                        np.where((v[:, 0] < 360)[:, None], np.array(pc.hexc("#5c5a55"))[None, :], roofc)))
+
+    # Trim: window and door frames, the shop's overhead doors, gutters, chimneys, the station's red fascia band.
+    def trim(bm):
+        for (x, z, _c, _r, garage) in HOUSES:
+            zf = z - 4.5
+            for wx in (x - 4.2, x - 1.6, x + 3.6):
+                box(bm, wx - 0.68, wx + 0.68, 1.0, 1.08, zf - 0.06, zf)
+                box(bm, wx - 0.66, wx + 0.66, 2.12, 2.2, zf - 0.04, zf)
+                for e in (-0.66, 0.0, 0.66):
+                    box(bm, wx + e - 0.04, wx + e + 0.04, 1.08, 2.12, zf - 0.04, zf)
+                box(bm, wx - 0.66, wx + 0.66, 1.58, 1.62, zf - 0.03, zf)
+                for sh in (-0.86, 0.86):
+                    box(bm, wx + sh - 0.17, wx + sh + 0.17, 1.0, 2.2, zf - 0.04, zf)
+            box(bm, x + 0.75, x + 1.85, 0.45, 2.55, zf - 0.05, zf)                          # front door
+            box(bm, x + 0.6, x + 2.0, 0.0, 0.45, zf - 1.2, zf)                              # stoop
+            box(bm, x - 6.5, x + 6.5, 2.72, 2.85, zf - 0.72, zf - 0.6)                      # gutter
+            box(bm, x + 5.9, x + 6.0, 0.0, 2.75, zf - 0.7, zf - 0.6)                        # downspout
+            box(bm, x - 3.4, x - 2.6, 3.4, 5.6, z + 1.2, z + 2.0)                           # chimney
+            if garage:
+                box(bm, x + 6.0, x + 12.0, 0.0, 2.6, z - 3.5, z + 3.5)
+                box(bm, x + 6.7, x + 11.3, 0.0, 2.2, z - 3.56, z - 3.5)
+        # Shop: two overhead doors with panel joints, a man door, wall packs, a dumpster.
+        for dx0 in (303.0, 310.0):
+            box(bm, dx0, dx0 + 4.3, 0.0, 4.4, 40.04, 40.12)
+            for k in range(1, 8):
+                box(bm, dx0, dx0 + 4.3, k * 0.55, k * 0.55 + 0.02, 40.12, 40.14)
+        box(bm, 318.0, 318.95, 0.0, 2.15, 40.04, 40.1)
+        for x in (305.2, 330.0):
+            box(bm, x - 0.18, x + 0.18, 4.9, 5.15, 40.04, 40.22)
+        box(bm, 337.0, 340.0, 0.0, 1.4, 41.0, 42.8)
+        # Station: the red band on the canopy fascia, the store's door frame and mullions.
+        for zz in (32.0, 44.0):
+            box(bm, 566.0, 584.0, 4.95, 5.25, zz - 0.03 if zz > 40 else zz - 0.02, zz + 0.03 if zz > 40 else zz + 0.02)
+        for zz in np.arange(25.0, 36.0, 2.2):
+            box(bm, 587.94, 588.0, 0.0, 3.0, zz - 0.05, zz + 0.05)
+
+    tr = pc.bm_obj("plant_road_trim", trim, [m["paint"]], parent=root, smooth_angle=None)
+    v = pc.world_verts(tr)
+    col = np.tile(np.array(pc.hexc("#ecebe4")), (len(v), 1))
+    col[(v[:, 0] > 300) & (v[:, 0] < 345)] = pc.hexc("#c9c7bd")
+    col[(v[:, 1] > 3.3) & (v[:, 0] > 400) & (v[:, 0] < 470)] = pc.hexc("#7a3b2a")
+    col[(v[:, 0] > 336.5) & (v[:, 0] < 340.5) & (v[:, 1] < 1.5)] = pc.hexc("#2f5a3a")
+    col[(v[:, 0] > 565) & (v[:, 0] < 585) & (v[:, 1] > 4.9)] = pc.hexc("#b3261e")
+    pc.tint(tr, col)
+
+    def panes(bm):
+        for (x, z, *_r) in HOUSES:
+            zf = z - 4.5 - 0.01
+            for wx in (x - 4.2, x - 1.6, x + 3.6):
+                pc.bm_quad(bm, (wx - 0.62, 1.08, zf), (wx + 0.62, 1.08, zf), (wx + 0.62, 2.12, zf), (wx - 0.62, 2.12, zf))
+        for (x0, x1, y0, y1) in ((337.0, 341.0, 1.0, 2.2), (343.0, 347.0, 1.0, 2.2)):
+            pc.bm_quad(bm, (x0, y0, 40.01), (x1, y0, 40.01), (x1, y1, 40.01), (x0, y1, 40.01))
+        pc.bm_quad(bm, (587.98, 0.1, 35.0), (587.98, 0.1, 25.0), (587.98, 3.0, 25.0), (587.98, 3.0, 35.0))
+
+    pn = pc.bm_obj("plant_road_window_glass", panes, [glass], parent=root, smooth_angle=None)
+    pn.data.materials[0].use_backface_culling = False
 
     def lots(bm):
         quad_xz(bm, 296.0, 356.0, 40.0, RZ0 - 1.4, -0.012)
         quad_xz(bm, CROSS_X + CW + 1.4, 612.0, 20.0, RZ0 - 1.4, -0.012)
+        # Gravel driveways over the ditch to each house.
+        for (x, z, *_r) in HOUSES:
+            dx_ = x + 9.0 if _r[2] else x + 3.0
+            quad_xz(bm, dx_ - 1.6, dx_ + 1.6, RZ1 + 1.4, z - 3.5, 0.0)
 
     lt = pc.bm_obj("plant_road_side_lots", lots, [m["asphalt"]], parent=root, smooth_angle=None)
     pc.tint(lt, (0.62, 0.62, 0.6))
+
+    # Mailboxes on posts at the road, culvert ends under the driveways.
+    def mail(bm):
+        for (x, z, *_r) in HOUSES:
+            dx_ = x + 9.0 if _r[2] else x + 3.0
+            mx = dx_ - 2.4
+            box(bm, mx - 0.05, mx + 0.05, -0.3, 1.0, RZ1 + 1.75, RZ1 + 1.85)
+            box(bm, mx - 0.25, mx + 0.25, 0.98, 1.0, RZ1 + 1.65, RZ1 + 1.95)
+            gw.bm_lathe(bm, (mx - 0.24, 1.1, RZ1 + 1.8), (1, 0, 0), [(0.0, 0.0), (0.1, 0.0), (0.1, 0.48), (0.0, 0.48)], segs=12)
+            box(bm, mx - 0.24, mx + 0.24, 1.0, 1.1, RZ1 + 1.7, RZ1 + 1.9)
+            box(bm, mx + 0.1, mx + 0.13, 1.1, 1.3, RZ1 + 1.71, RZ1 + 1.72)
+            for xe in (dx_ - 1.7, dx_ + 1.7):
+                gw.bm_lathe(bm, (xe, -0.28, RZ1 + 3.8), (1, 0, 0), [(0.2, -0.05), (0.23, -0.05), (0.23, 0.05), (0.2, 0.05), (0.2, -0.05)], segs=14)
+
+    ml = pc.bm_obj("plant_road_mailboxes", mail, [m["paint"]], parent=root, smooth_angle=30)
+    v = pc.world_verts(ml)
+    pc.tint(ml, np.where((v[:, 1] < 0.0)[:, None], np.array(pc.hexc("#7d7f7c"))[None, :],
+                         np.where((v[:, 1] > 0.99)[:, None], np.array(pc.hexc("#202224"))[None, :], np.array(pc.hexc("#6e5a44"))[None, :])))
 
     def signs(bm):
         box(bm, 318.0 - 3.0, 318.0 + 3.0, 4.6, 5.6, 40.01, 40.05)          # shop fascia sign
         gw.bm_cyl(bm, (610.0, 0.0, 46.0), (610.0, 7.0, 46.0), 0.15, segs=10)
         box(bm, 608.4, 611.6, 7.0, 9.2, 45.85, 46.15)                       # station pole sign
+        box(bm, 608.6, 611.4, 5.9, 6.9, 45.88, 46.12)                       # price panel
 
     sg = pc.bm_obj("plant_road_business_signs", signs, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(sg, pc.hexc("#e9e6dc"))
-    for (name, txt, size, org, u) in (("plant_road_shop_text", "MERRICK TOOL & DIE", 0.42, (318.0, 4.95, 40.06), (1, 0, 0)),
-                                      ("plant_road_station_text", "SUNWAY", 0.7, (610.0, 7.85, 46.16), (1, 0, 0))):
-        t = pc.text_object(name, txt, size, m["paint"], org, u, (0, 1, 0), depth=0.002, parent=root, max_width=5.6 if "shop" in name else 3.0)
-        pc.tint(t, pc.hexc("#1f3d7a") if "shop" in name else pc.hexc("#b3261e"))
+    v = pc.world_verts(sg)
+    pc.tint(sg, np.where(((v[:, 1] > 5.85) & (v[:, 1] < 6.95) & (v[:, 0] > 608.5))[:, None], np.array(pc.hexc("#151515"))[None, :],
+                         np.array(pc.hexc("#e9e6dc"))[None, :]))
+    for (name, txt, size, org, u, col) in (("plant_road_shop_text", "MERRICK TOOL & DIE", 0.42, (318.0, 4.95, 40.06), (1, 0, 0), "#1f3d7a"),
+                                           ("plant_road_station_text", "SUNWAY", 0.7, (610.0, 7.85, 46.16), (1, 0, 0), "#b3261e"),
+                                           ("plant_road_price_label", "REGULAR", 0.18, (610.0, 6.55, 46.13), (1, 0, 0), "#e9e6dc"),
+                                           ("plant_road_price_text", "3.39 9/10", 0.28, (610.0, 6.08, 46.13), (1, 0, 0), "#d92a1c"),
+                                           ("plant_road_canopy_text", "SUNWAY", 0.36, (575.0, 4.98, 44.04), (1, 0, 0), "#f1efe8")):
+        t = pc.text_object(name, txt, size, m["paint"], org, u, (0, 1, 0), depth=0.002, parent=root,
+                           max_width=5.6 if "shop" in name else 2.6)
+        pc.tint(t, pc.hexc(col))
+
+
+ROAD_CARS = [
+    # name, class, paint, (x, z), yawDeg (0 faces -z)
+    ("shop_1", "pickup", "#6d1f1a", (305.0, 45.5), 2.0), ("shop_2", "pickup", "#d8d6cf", (312.0, 45.8), -3.0),
+    ("shop_3", "midsize90", "#3a4a5c", (326.0, 45.2), 1.0), ("shop_4", "workvan", "#e8e6df", (343.5, 46.0), 88.0),
+    ("station_pump", "suv_small", "#56606b", (575.0, 38.0), 90.0), ("station_store", "compact", "#8b8f93", (592.0, 39.0), 178.0),
+    ("house_drive", "minivan", "#7c2c2f", (429.0, 68.0), 0.0),
+    # Waiting at the light across the crossroad, westbound.
+    ("oncoming", "suv_boxy", "#2f3d34", (CROSS_X + CW + 5.2, RC - 1.95), 90.0),
+]
 
 
 def build_trees(m, root):
@@ -269,11 +410,12 @@ def build_trees(m, root):
     weights = weights / weights.sum()
     holes = [(294.0, 358.0, 18.0, 42.0), (410.0, 462.0, 66.0, 84.0), (CROSS_X - 12.0, 616.0, 14.0, 48.0), (CROSS_X - 8.0, CROSS_X + 8.0, -160.0, 260.0)]
     V, T, UV, Cc = [], [], [], []
+    trunks = []
 
     def card(x, z, h, w, k, tint):
         u0, v0 = (k % 4) / 4.0, 1.0 - (k // 4 + 1) / 2.0
         yaw = RNG.uniform(0, math.pi)
-        for a in (yaw, yaw + math.pi / 2):
+        for a in (yaw, yaw + math.pi / 3, yaw + 2 * math.pi / 3):
             dx, dz = math.cos(a) * w / 2, math.sin(a) * w / 2
             b = len(V)
             for (px, py, pz, uu, vv) in ((x - dx, -0.2, z - dz, 0, 0), (x + dx, -0.2, z + dz, 1, 0), (x + dx, h, z + dz, 1, 1), (x - dx, h, z - dz, 0, 1)):
@@ -291,8 +433,10 @@ def build_trees(m, root):
                 k = int(RNG.choice(len(pl.TREE_KINDS), p=weights))
                 h = RNG.uniform(9.0, 17.0)
                 card(x, z, h, h * (0.55 if pl.TREE_KINDS[k] == "spruce" else RNG.uniform(0.85, 1.05)), k, RNG.uniform(0.78, 1.05))
+                trunks.append((x, z, h * RNG.uniform(0.28, 0.38), RNG.uniform(0.13, 0.24)))
             x += RNG.uniform(2.5, 5.0)
-    # Brush in front of the tree lines.
+    # Brush in front of the tree lines, kept clear of the shop's and the houses' frontage.
+    holes += [(294.0, 358.0, 38.0, 50.0), (408.0, 466.0, 56.0, 70.0)]
     kb = pl.TREE_KINDS.index("brush")
     for z0 in (RZ1 + 6.0, RZ0 - 6.0):
         x = 52.0
@@ -307,6 +451,13 @@ def build_trees(m, root):
                              uvs=np.array(UV, dtype=np.float32), colors=np.array(Cc, dtype=np.float32), smooth=False)
     me.materials.append(mat)
     gw.link(bpy.data.objects.new("plant_road_trees", me), root)
+
+    def bark(bm):
+        for (x, z, h, r) in trunks:
+            gw.bm_cyl(bm, (x, -0.3, z), (x, h, z), r, segs=7, radius2=r * 0.55)
+
+    tk = pc.bm_obj("plant_road_trunks", bark, [m["paint"]], parent=root, smooth_angle=50)
+    pc.tint(tk, pc.hexc("#3b3128"), grime=lambda q: 0.8 + 0.2 * np.sin(q[:, 0] * 1.7 + q[:, 2] * 2.3))
 
 
 def build_path(root):
@@ -347,6 +498,8 @@ def main():
             "requiredNodes": REQUIRED_NODES,
             "road": {"x": [X0, X1], "z": [RZ0, RZ1], "eastboundLaneZ": LANE_E, "crossRoadX": CROSS_X, "stopLineX": STOP_X},
             "path": [[round(float(x), 3), LANE_E] for x in xs],
+            "parkedCars": [{"name": "plant_road_car_" + n, "class": c, "paint": p, "pos": [x, 0.0, z], "yawDeg": y, "sets": ["morning"]}
+                           for (n, c, p, (x, z), y) in ROAD_CARS],
         }
         with open(OUT_JSON, "w") as f:
             json.dump(data, f, indent=1)

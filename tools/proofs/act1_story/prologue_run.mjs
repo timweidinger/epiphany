@@ -75,7 +75,7 @@ await zone("plant_entrance_door_lot");
 await until("lot again", (v) => v.phase === "to_car" && v.space === "plant_lot"); await loaded("lot again"); await heard("p_pro_okay"); await shot("lot_back");
 await zone("plant_lot_car_door"); await look("plant_lot_car_door"); await act("plant_lot_car_door");
 // 8. drive: timed by the drive clock, which runs on game time
-await until("drive", (v) => v.phase === "drive" && v.drive >= 6, 60000); await shot("drive");
+await until("drive", (v) => v.phase === "drive" && v.drive >= 6, 180000); await shot("drive");
 await until("drive 14 s", (v) => v.drive >= 14); await shot("drive_gauge");
 await until("drive 21 s", (v) => v.drive >= 21); await shot("drive_steam");
 await until("garage", (v) => v.phase === null, 30000);

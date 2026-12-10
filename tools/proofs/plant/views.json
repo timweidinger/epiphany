@@ -180,6 +180,45 @@
    "pitch": -0.1212,
    "focus": 9.0,
    "perch": true
+  },
+  "17_road_houses": {
+   "pos": [
+    434,
+    1.15,
+    55.6
+   ],
+   "yaw": 2.75,
+   "pitch": 0.02,
+   "focus": 20,
+   "perch": true
+  },
+  "18_road_tool_shop": {
+   "pos": [
+    332,
+    1.15,
+    55.6
+   ],
+   "yaw": 0.35,
+   "pitch": 0.04,
+   "focus": 20,
+   "perch": true
+  },
+  "19_road_station_and_light": {
+   "pos": [
+    540,
+    1.15,
+    55.6
+   ],
+   "yaw": -1.2,
+   "pitch": 0.04,
+   "focus": 30,
+   "perch": true,
+   "calls": [
+    [
+     "setSignal",
+     "red"
+    ]
+   ]
   }
  },
  "plant_entrance": {

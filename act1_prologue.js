@@ -11,9 +11,8 @@
 (function () {
   "use strict";
 
-  // epi-plant's real lot and entrance mount through game.html's __EPIPHANY__.plant (plant_3d.js), which also calls
-  // FP.setSpace. The press floor and office are epi-logic's stand-ins until epi-plant builds them.
-  const REAL_SPACES = ["plant_lot", "plant_entrance"];
+  // Every space mounts through game.html's __EPIPHANY__.plant, which also calls FP.setSpace: epi-plant's model where
+  // plant_3d.js has one, epi-logic's stand-in otherwise.
   // The drive home: cruise, then brake to the stop line at the red light (meters, seconds).
   const CRUISE = 14, CRUISE_SEC = 14, BRAKE_SEC = 4;
   const PRESS_N = 6;
@@ -83,14 +82,19 @@
     // ---------- Spaces ----------
     let space = null; // { id, mount, props }
     const local = {};
-    const FALLBACK = { plant_entrance_time_clock: "plant_entrance_time_clock_display" };
+    // Names the stand-ins use that epi-plant's real models spell differently (or do not have): the nearest equivalent.
+    const FALLBACK = {
+      plant_entrance_time_clock: "plant_entrance_time_clock_display",
+      plant_floor_out_conveyor: "plant_floor_conveyor_end",
+      plant_floor_office_desk: "plant_floor_envelope" // the envelope lies on the desk
+    };
     function node(name) { const n = space && space.mount.nodes; return n ? n[name] || (FALLBACK[name] && n[FALLBACK[name]]) || null : null; }
     function wp(name) { const o = node(name); const v = new THREE.Vector3(); if (o) o.getWorldPosition(v); return v; }
     function yawTo(from, to) { return Math.atan2(-(to.x - from.x), -(to.z - from.z)); }
     const PLANT = function () { return window.__EPIPHANY__ && window.__EPIPHANY__.plant; };
     function leaveSpace() {
       if (!space) return;
-      if (space.real) PLANT().exit(); else space.mount.dispose();
+      if (space.plant) PLANT().exit(); else space.mount.dispose();
       K.scene.remove(space.props);
       Object.keys(hits).forEach(function (k) { delete hits[k]; });
       space = null;
@@ -100,15 +104,17 @@
     function enterSpace(id, then, opts) {
       leaveSpace();
       const ticket = ++loading, g = gen;
-      const ready = function (m, real) {
-        if (ticket !== loading) { if (real) PLANT().exit(); else m.dispose(); return; }
+      // plant: mounted through __EPIPHANY__.plant (exit through it); real: epi-plant's model, not epi-logic's stand-in.
+      const ready = function (m, plant) {
+        if (ticket !== loading) { if (plant) PLANT().exit(); else m.dispose(); return; }
         const props = new THREE.Group(); props.name = "prologue_props_" + id; K.scene.add(props);
-        space = { id: id, mount: m, props: props, real: real };
-        if (!real) FP().setSpace({ collision: m.collision, spawn: m.spawn });
+        space = { id: id, mount: m, props: props, plant: plant, real: plant && !m.standIn };
+        if (!plant) FP().setSpace({ collision: m.collision, spawn: m.spawn });
         try { BUILD[id](props); } catch (e) { console.error("[prologue] building " + id + ": " + (e && e.stack || e)); }
         if (then && g === gen) then();
       };
-      if (REAL_SPACES.indexOf(id) !== -1 && PLANT()) {
+      // The game's space table mounts epi-plant's model where plant_3d.js has one, and the stand-in otherwise.
+      if (PLANT()) {
         PLANT().enter(id, { timeOfDay: (opts && opts.timeOfDay) || "night" }).then(function (h) { if (h) ready(h, true); }).catch(function (e) { console.error("[prologue] " + id + " failed to mount: " + (e && e.stack || e)); });
       } else ready(window.EPIPHANY_PROLOGUE_STANDINS.mount(id, { THREE: THREE, scene: K.scene }), false);
     }
@@ -151,31 +157,61 @@
         hits.plant_entrance_locker = hitAt(props, "plant_entrance_locker", 0.7, 1.8, 0.7);
       },
       plant_floor: function (props) {
+        const M = space.mount, real = space.real;
+        // The out-conveyor: brackets ride from the part spawn toward the conveyor's end (the stand-in has only its end).
         const conv = wp("plant_floor_out_conveyor"), tub = wp("plant_floor_tub");
+        const end = node("plant_floor_conveyor_end") ? wp("plant_floor_conveyor_end") : conv.clone().add(new THREE.Vector3(-0.1, 0.92 - conv.y, -0.05));
+        const from = node("plant_floor_part_spawn") ? wp("plant_floor_part_spawn") : end.clone().add(new THREE.Vector3(-1.6, 0, 0));
+        local.convEnd = end; local.convDir = end.clone().sub(from).setY(0).normalize();
         local.conveyor = [];
-        for (let i = 0; i < 5; i++) { const b = mesh(bracketGeo.clone(), bracketMat, props); b.position.set(conv.x - 1.6 + i * 0.4, 0.92, conv.z - 0.05); local.conveyor.push(b); }
-        local.tubPos = tub;
-        hits.plant_floor_out_conveyor = box(0.6, 0.3, 0.8, 0x000000, conv.x, 1.0, conv.z - 0.1, props); hits.plant_floor_out_conveyor.material.visible = false;
-        const an = wp("plant_floor_andon");
-        local.andon = [0x2ecc55, 0xe0a020, 0xd03028].map(function (c, i) {
-          const m = mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.16, 16), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i === 0 ? 2.2 : 0.05 }), props);
-          m.position.set(an.x, an.y + i * 0.17, an.z); return m;
-        });
-        local.linda = person(props, 0x5a2a3a, 1.68); local.linda.position.copy(wp("plant_floor_linda"));
+        for (let i = 0; i < 5; i++) { const b = mesh(bracketGeo.clone(), bracketMat, props); b.position.copy(end).addScaledVector(local.convDir, -(4 - i) * 0.4 - 0.1); b.position.y = end.y + 0.02; local.conveyor.push(b); }
+        // A tub more than 4 m from the line is a misplaced node: put the brackets beside the station instead.
+        local.tubPos = tub.distanceTo(end) < 4 ? tub : wp("plant_floor_station").add(new THREE.Vector3(local.convDir.z, 0, -local.convDir.x).multiplyScalar(0.8)).setY(0);
+        hits.plant_floor_out_conveyor = box(0.6, 0.3, 0.8, 0x000000, end.x, end.y + 0.08, end.z, props); hits.plant_floor_out_conveyor.material.visible = false;
+        // The andon and the presses: epi-plant's controls on the real floor, lit cylinders on the stand-in.
+        if (M.setAndon) local.andonCtl = M;
+        else {
+          const an = wp("plant_floor_andon");
+          local.andon = [0x2ecc55, 0xe0a020, 0xd03028].map(function (c, i) {
+            const m = mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.16, 16), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i === 0 ? 2.2 : 0.05 }), props);
+            m.position.set(an.x, an.y + i * 0.17, an.z); return m;
+          });
+        }
+        // Linda and Dale stand in as capsules until the floor has people at their marks.
+        local.linda = meshUnder(node("plant_floor_linda")) ? node("plant_floor_linda") : person(props, 0x5a2a3a, 1.68);
+        if (local.linda.parent === props) local.linda.position.copy(wp("plant_floor_linda"));
         local.dale = person(props, 0x243a5a, 1.82); local.dale.position.copy(wp("plant_floor_dale_start"));
-        // The chair across the desk from Linda, and the seat the player sits in (looking down -z at her).
+        // The player's chair across the desk from Linda: epi-plant's marker (foot level, userData.seatY), or one of ours.
         const desk = wp("plant_floor_office_desk"), linda = wp("plant_floor_linda");
-        const chairZ = desk.z + (desk.z - linda.z) * 0.95;
-        box(0.5, 0.06, 0.5, 0x2a2a2e, desk.x, 0.46, chairZ, props); box(0.5, 0.5, 0.06, 0x2a2a2e, desk.x, 0.72, chairZ + 0.25, props);
-        local.chairSeat = new THREE.Object3D(); local.chairSeat.position.set(desk.x, 1.18, chairZ); props.add(local.chairSeat);
-        local.chairStand = new THREE.Object3D(); local.chairStand.position.set(desk.x - 0.7, 0, chairZ + 0.3); props.add(local.chairStand);
-        const ev = wp("plant_floor_envelope");
-        local.envelope = box(0.24, 0.006, 0.11, 0xd9c79c, ev.x, ev.y, ev.z, props);
+        const mark = node("plant_floor_office_chair_player");
+        let chairAt;
+        if (mark) chairAt = wp("plant_floor_office_chair_player");
+        else {
+          chairAt = new THREE.Vector3(desk.x, 0, desk.z + (desk.z - linda.z) * 0.95);
+          box(0.5, 0.06, 0.5, 0x2a2a2e, chairAt.x, 0.46, chairAt.z, props); box(0.5, 0.5, 0.06, 0x2a2a2e, chairAt.x, 0.72, chairAt.z + 0.25, props);
+        }
+        const seatY = mark && isFinite(mark.userData.seatY) ? mark.userData.seatY : 0.46;
+        local.chairSeat = new THREE.Object3D(); props.add(local.chairSeat);
+        local.chairSeat.position.set(chairAt.x, chairAt.y + seatY + 0.72, chairAt.z);
+        // Looking at Linda: lookAt points an Object3D's +z at the target, so aim it at the point opposite her.
+        local.chairSeat.lookAt(new THREE.Vector3(2 * chairAt.x - linda.x, local.chairSeat.position.y, 2 * chairAt.z - linda.z));
+        const back = chairAt.clone().sub(linda).setY(0).normalize();
+        local.chairStand = new THREE.Object3D(); props.add(local.chairStand);
+        local.chairStand.position.set(chairAt.x + back.x * 0.6 + back.z * 0.4, 0, chairAt.z + back.z * 0.6 - back.x * 0.4);
+        // Standing up, he faces the office door (the way out).
+        const door = wp("plant_floor_office_door");
+        local.chairStand.lookAt(new THREE.Vector3(2 * local.chairStand.position.x - door.x, 0, 2 * local.chairStand.position.z - door.z));
+        // The envelope: epi-plant's separate mesh (moved into our props so it can be picked up), or one of ours.
+        const envNode = node("plant_floor_envelope");
+        if (real && meshUnder(envNode)) { props.attach(envNode); local.envelope = envNode; }
+        else { const ev = wp("plant_floor_envelope"); local.envelope = box(0.24, 0.006, 0.11, 0xd9c79c, ev.x, ev.y, ev.z, props); }
         const bd = wp("plant_floor_badge_drop");
         local.badgeDesk = box(0.054, 0.004, 0.086, 0xe8e8ea, bd.x, bd.y, bd.z, props); local.badgeDesk.visible = false;
         hits.plant_floor_envelope = hitAt(props, "plant_floor_envelope", 0.3, 0.1, 0.2);
         hits.plant_floor_badge_drop = hitAt(props, "plant_floor_badge_drop", 0.4, 0.1, 0.3);
-        [[-6, -3], [6, -3], [0, 4], [9, -5]].forEach(function (p) { const l = new THREE.PointLight(0xf0f2ff, 22, 16, 2); l.position.set(conv.x + p[0], 5.0, conv.z + p[1]); props.add(l); });
+        if (!real) [[-6, -3], [6, -3], [0, 4], [9, -5]].forEach(function (p) { const l = new THREE.PointLight(0xf0f2ff, 22, 16, 2); l.position.set(conv.x + p[0], 5.0, conv.z + p[1]); props.add(l); });
+        // 5:47 is before dawn; after the clock jump to 9:15 the clerestories show an overcast day.
+        if (M.setDaylight) M.setDaylight(phase === "press" ? 0 : 1);
       }
     };
     function person(parent, shirt, h) {
@@ -204,6 +240,10 @@
     let gen = 0; // bumped on every phase change and on end, so stale callbacks do nothing
     let phase = null;
     function later(sec, fn) { const g = gen; after(sec, function () { if (g === gen) fn(); }); }
+    function afterLoadingScreen(fn) {
+      const boot = window.EPI_BOOT;
+      if (!boot || !boot.isShown()) fn(); else later(0.2, function () { afterLoadingScreen(fn); });
+    }
     // Plays one line and calls done when it ends: "epiphany:voice-ended" for lines, "epiphany:thought-ended" for thoughts.
     function play(id, done) {
       const line = STORY.LINES[id], g = gen, thought = line.kind === "p";
@@ -250,37 +290,46 @@
     function enterPhase(id, resume) {
       phase = id;
       if (id === "lot") {
-        enterSpace("plant_lot", function () { sitLot(true); });
-        later(1.0, function () { chain(["n_pro_open", 0.5, "p_pro_early"]); });
+        // The opening line waits for the lot to mount and the loading screen to lift, then a 1 s beat.
+        enterSpace("plant_lot", function () {
+          sitLot(true);
+          afterLoadingScreen(function () { later(1.0, function () { chain(["n_pro_open", 0.5, "p_pro_early"]); }); });
+        });
       } else if (id === "clock_in") {
         clockText = hhmm(ctx.getState().clockMin);
         const go = function (done) { enterSpace("plant_entrance", done); };
         if (resume) go(); else cut(go);
       } else if (id === "press") {
         local.moved = 0; local.running = true;
-        const go = function (done) { enterSpace("plant_floor", done); if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_plant_floor"); };
+        const go = function (done) { enterSpace("plant_floor", function () { atStation(); if (done) done(); }); if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_plant_floor"); };
         if (resume) go(); else cut(go);
       } else if (id === "follow") {
-        if (resume) enterSpace("plant_floor");
-        local.running = false; local.winding = 0;
-        tween(3, function (k) { local.winding = k; });
-        if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_plant_stopped");
-        later(2, function () { play("p_pro_stopped"); });
-        later(3.5, daleComesOver);
+        // A resumed save mounts the floor first (asynchronously for the real one); the scene runs once it is there.
+        const stop = function () {
+          if (space && space.mount.setDaylight) space.mount.setDaylight(1);
+          local.running = false; local.winding = 0;
+          tween(3, function (k) { local.winding = k; });
+          if (ctx.audio && ctx.audio.playAmbience) ctx.audio.playAmbience("a_plant_stopped");
+          later(2, function () { play("p_pro_stopped"); });
+          later(3.5, daleComesOver);
+        };
+        if (resume) enterSpace("plant_floor", function () { atStation(); stop(); }); else stop();
       } else if (id === "take_envelope") {
-        if (resume) { enterSpace("plant_floor"); placeDaleInOffice(); }
-        FP().sitIn(local.chairSeat, local.chairStand, { instant: !!resume, exitKeys: false });
-        later(1.2, function () {
-          chain(["v_pro_linda_seat", 0.4, "v_pro_linda_cut", 0.4, "v_pro_dale_work", 0.4, "p_pro_eleven", 0.4, "v_pro_linda_envelope"], function () { local.envelopeReady = true; });
-        });
+        const sit = function () {
+          FP().sitIn(local.chairSeat, local.chairStand, { instant: !!resume, exitKeys: false });
+          later(1.2, function () {
+            chain(["v_pro_linda_seat", 0.4, "v_pro_linda_cut", 0.4, "v_pro_dale_work", 0.4, "p_pro_eleven", 0.4, "v_pro_linda_envelope"], function () { local.envelopeReady = true; });
+          });
+        };
+        if (resume) enterSpace("plant_floor", function () { placeDaleInOffice(); sit(); }); else sit();
       } else if (id === "return_badge") {
-        if (resume) { enterSpace("plant_floor"); placeDaleInOffice(); FP().sitIn(local.chairSeat, local.chairStand, { instant: true, exitKeys: false }); local.envelope.visible = false; }
-        play("v_pro_linda_badge", function () { local.badgeReady = true; });
+        const ask = function () { play("v_pro_linda_badge", function () { local.badgeReady = true; }); };
+        if (resume) enterSpace("plant_floor", function () { placeDaleInOffice(); FP().sitIn(local.chairSeat, local.chairStand, { instant: true, exitKeys: false }); local.envelope.visible = false; ask(); });
+        else ask();
       } else if (id === "walk_out") {
         // Off the floor: the state's walk out is three scenes (walk_out, clear_locker, to_car), one per space.
-        local.saidDontLook = false;
         if (resume) { enterSpace("plant_floor", function () { local.standing = true; const d = wp("plant_floor_office_door"); FP().setPose({ x: d.x - 0.6, z: d.z, yaw: Math.PI / 2, pitch: 0 }); }); return; }
-        chain(["v_pro_dale_sorry", 0.6], function () { FP().exitFocus(); local.standing = true; });
+        chain(["v_pro_dale_sorry", 0.6], function () { FP().exitFocus(); local.standing = true; later(1.2, function () { play("p_pro_dont_look"); }); });
       } else if (id === "clear_locker") {
         local.bagged = false; local.saidBadge = false;
         enterSpace("plant_entrance", function () {
@@ -310,13 +359,19 @@
         tween(sec, function (k) { p.position.lerpVectors(from, to, k); p.position.y = Math.abs(Math.sin(k * sec * 6)) * 0.03; }, leg);
       })();
     }
+    // The player's place on the line: at the station, facing the out-conveyor's end, eyes on the belt.
+    function atStation() {
+      const st = wp("plant_floor_station"), end = wp("plant_floor_out_conveyor");
+      FP().setPose({ x: st.x, z: st.z, yaw: yawTo(st, end), pitch: -0.3 });
+    }
     function daleComesOver() {
       const pose = FP().getPose(), me = new THREE.Vector3(pose.x, 0, pose.z);
       const start = local.dale.position.clone(), dir = start.clone().sub(me).setY(0).normalize();
       const stop = me.clone().addScaledVector(dir, 2.0);
+      // epi-plant's floor marks where the supervisor stops; on the stand-in he comes around the line's end.
       const conv = wp("plant_floor_out_conveyor");
-      const around = new THREE.Vector3(conv.x - 3, 0, me.z); // around the line's end, not through it
-      walkPerson(local.dale, [around, stop], 1.3, function () {
+      const path = node("plant_floor_supervisor_stop") ? [wp("plant_floor_supervisor_stop").setY(0)] : [new THREE.Vector3(conv.x - 3, 0, me.z), stop];
+      walkPerson(local.dale, path, 1.3, function () {
         chain(["v_pro_dale_office", 0.3, "p_pro_minute"], function () {
           local.followReady = true;
           const door = wp("plant_floor_office_door");
@@ -361,7 +416,7 @@
       const from = b.position.clone(), to = new THREE.Vector3(t.x - 0.2 + (local.moved % 3) * 0.18, 0.12 + Math.floor(local.moved / 3) * 0.05, t.z - 0.1 + (local.moved % 2) * 0.2);
       tween(0.7, function (k) { const e = ease(k); b.position.lerpVectors(from, to, e); b.position.y += Math.sin(k * Math.PI) * 0.35; b.rotation.z = e * 1.4; }, function () {
         local.conveyor.pop();
-        const nb = mesh(bracketGeo.clone(), bracketMat, space.props); nb.position.copy(local.conveyor[0].position).add(new THREE.Vector3(-0.4, 0, 0)); local.conveyor.unshift(nb);
+        const nb = mesh(bracketGeo.clone(), bracketMat, space.props); nb.position.copy(local.conveyor[0].position).addScaledVector(local.convDir, -0.4); local.conveyor.unshift(nb);
         local.moved++; local.carrying = false; K.burst(0.05, 0.12, "bandpass", 2400, 4);
         if (local.moved === 4) play("p_pro_rhythm");
         if (local.moved === PRESS_N) { local.running = false; fadeOut(function () { advance("press"); later(1.0, fadeIn); }); }
@@ -380,7 +435,7 @@
 
     // ---------- Zones and looks, checked every frame ----------
     const camDir = new THREE.Vector3();
-    function near(name, r) { const p = FP().getPose(), v = wp(name); return Math.hypot(p.x - v.x, p.z - v.z) < (r || (node(name).userData.radius || 1)); }
+    function near(name, r) { const o = node(name); if (!o) return false; const p = FP().getPose(), v = wp(name); return Math.hypot(p.x - v.x, p.z - v.z) < (r || o.userData.radius || 1); }
     function looksAt(obj, maxDist, maxAngle) {
       const p = new THREE.Vector3(); obj.getWorldPosition(p);
       const eye = K.camera.position; const d = p.clone().sub(eye); const dist = d.length();
@@ -395,7 +450,6 @@
       }
       if (phase === "follow" && local.followReady && near("plant_floor_office_door")) { local.followReady = false; advance("follow"); }
       if (phase === "walk_out" && space && space.id === "plant_floor") {
-        if (local.standing && !local.saidDontLook && !near("plant_floor_office_desk", 2.6)) { local.saidDontLook = true; play("p_pro_dont_look"); }
         if (local.standing && near("plant_floor_door_entrance")) { local.standing = false; advance("walk_out"); }
       }
       if (phase === "clear_locker" && space && space.id === "plant_entrance") {
@@ -475,13 +529,20 @@
     K.onTick(function (dt, elapsed) {
       if (!K.isPrologue()) return;
       tickZones();
-      if (space && space.id === "plant_floor" && local.andon) {
+      if (space && space.id === "plant_floor" && local.conveyor) {
         const speed = local.running ? 1 : Math.max(0, 1 - (local.winding || 0));
-        local.andon[0].material.emissiveIntensity = phase === "press" ? 2.2 : 0.05;
-        local.andon[1].material.emissiveIntensity = phase !== "press" && speed < 0.05 ? 1.6 + Math.sin(elapsed * 6) * 0.6 : 0.05;
+        const andon = phase === "press" ? "green" : speed < 0.05 ? "red" : "yellow";
+        if (local.andonCtl) {
+          if (andon !== local.andonState) { local.andonState = andon; local.andonCtl.setAndon(andon); }
+          const running = phase === "press" && speed > 0.05;
+          if (running !== local.lineState && local.andonCtl.setLineRunning) { local.lineState = running; local.andonCtl.setLineRunning(running); }
+        } else if (local.andon) {
+          local.andon[0].material.emissiveIntensity = andon === "green" ? 2.2 : 0.05;
+          local.andon[1].material.emissiveIntensity = andon === "red" ? 1.6 + Math.sin(elapsed * 6) * 0.6 : 0.05;
+        }
         if (phase === "press" && local.running && !local.carrying) {
-          const lead = local.conveyor[local.conveyor.length - 1], conv = wp("plant_floor_out_conveyor");
-          if (lead.position.x < conv.x - 0.1) local.conveyor.forEach(function (b) { b.position.x += dt * 0.18 * speed; });
+          const lead = local.conveyor[local.conveyor.length - 1];
+          if (lead.position.clone().sub(local.convEnd).dot(local.convDir) < -0.1) local.conveyor.forEach(function (b) { b.position.addScaledVector(local.convDir, dt * 0.18 * speed); });
         }
       }
       if (drive && phase === "drive" && space) tickDrive(dt);
@@ -610,7 +671,7 @@
       lookAt: function (name) { const v = wp(name), p = FP().getPose(); FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(v.x - p.eyeX), -(v.z - p.eyeZ)), pitch: Math.atan2(v.y - p.eyeY, Math.hypot(v.x - p.eyeX, v.z - p.eyeZ)) }); return "ok"; }
     };
     // True while the player is in a space the game's own gates do not know: a stand-in room.
-    const ownsView = function () { return alive && !!(space && !space.real); };
+    const ownsView = function () { return alive && !!(space && !space.plant); };
     return { update: update, dispose: dispose, view: view, ownsView: ownsView, isAlive: function () { return alive; } };
   }
 
