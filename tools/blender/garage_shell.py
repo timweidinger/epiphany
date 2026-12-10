@@ -123,6 +123,40 @@ def gray_concrete(col):
     return (lum + (col - lum) * 0.45) * np.array([0.90, 0.90, 0.89], dtype=np.float32)
 
 
+CEILING_WHITE = np.array([0.80, 0.775, 0.69], dtype=np.float32)  # flat ceiling white, yellowed (sRGB)
+
+
+def paint_over(name, asset, size, seed, normal_strength=0.55):
+    """Worn flat ceiling white rolled over a Poly Haven scan: the scan's relief shows through, its color only where
+    the coat is thin; a little dust settles in it."""
+    col = gw.load_np(gw.ph_tex(asset, "diff"), size, "sRGB")
+    lum = col.mean(axis=2, keepdims=True)
+    lum = (lum - lum.mean()) / (lum.std() + 1e-6)
+    thin = np.clip((gw.fbm((size, size), 6, seed, 4, periodic=True) - 0.62) * 4.0, 0.0, 1.0)[..., None]
+    dust = gw.fbm((size, size), 14, seed + 1, 3, periodic=True)[..., None]
+    paint = CEILING_WHITE * (1.0 + 0.035 * lum) * (0.93 + 0.08 * dust)
+    out = paint * (1.0 - 0.30 * thin) + col * 0.30 * thin
+    arm = gw.load_np(gw.ph_tex(asset, "arm"), max(512, size // 2), "Non-Color")
+    arm[..., 1] = 0.84 + 0.08 * arm[..., 1]
+    arm[..., 2] = 0.0
+    return gw.pbr_material(name, color=gw.np_image(name + "_color", out.astype(np.float32), "sRGB"),
+                           normal=gw.np_image(name + "_normal", gw.load_np(gw.ph_tex(asset, "nor_gl"), size, "Non-Color"), "Non-Color"),
+                           orm=gw.np_image(name + "_orm", arm, "Non-Color"), normal_strength=normal_strength)
+
+
+def water_stain_image(size=512, seed=17):
+    """A dried roof-leak stain: pale tan inside, a darker brown tide line at its ragged edge (RGBA)."""
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size * 2.0 - 1.0
+    ang = np.arctan2(y, x)
+    wob = gw.fbm((size, size), 5, seed, 4)
+    r = np.hypot(x * 1.0, y * 1.25) / (0.78 + 0.16 * np.sin(3 * ang + 1.3) * 0.5 + 0.22 * (wob - 0.5))
+    inner = np.clip((1.0 - r) * 6.0, 0.0, 1.0)
+    tide = np.exp(-((r - 0.97) / 0.035) ** 2) + 0.6 * np.exp(-((r - 0.80) / 0.03) ** 2)
+    a = np.clip(0.30 * inner * (0.6 + 0.6 * wob) + 0.75 * tide * (r < 1.06), 0.0, 0.85)
+    c = np.stack([0.55 - 0.15 * tide, 0.44 - 0.14 * tide, 0.28 - 0.10 * tide], axis=-1)
+    return np.concatenate([np.clip(c, 0, 1), a[..., None]], axis=-1).astype(np.float32)
+
+
 def aged_wood(col, value):
     """Old framing lumber: the orange of fresh veneer goes gray-brown."""
     lum = col.mean(axis=2, keepdims=True)
@@ -245,7 +279,12 @@ def build_materials():
     m["backing"] = gw.pbr_material("gw_wall_backing", base=(0.05, 0.045, 0.04), roughness=1.0)
     m["concrete"] = gw.ph_material("gw_concrete_floor", "garage_floor", 2048, vertex_color=True, color_fn=gray_concrete)
     m["concrete_plain"] = gw.variant(m["concrete"], "gw_concrete_step")
-    m["osb"] = gw.ph_material("gw_ceiling_osb", "oriented_strand_board", 1024, color_fn=lambda c: aged_wood(c, 0.80))
+    # The ceiling is painted: sheathing and joist bottoms in worn flat white, the joist sides left bare
+    m["ceiling_paint"] = paint_over("gw_ceiling_painted_osb", "oriented_strand_board", 1024, 41)
+    m["joist_paint"] = paint_over("gw_joist_painted_bottom", "plywood", 512, 43, normal_strength=0.45)
+    m["paint_flat"] = gw.pbr_material("gw_ceiling_paint_runs", base=(0.60, 0.56, 0.43), roughness=0.82)
+    m["water_stain"] = gw.pbr_material("gw_ceiling_water_stain", color=gw.np_image("gw_ceiling_water_stain_color", water_stain_image()),
+                                       roughness=0.9, alpha=True)
     m["lumber"] = gw.ph_material("gw_framing_lumber", "plywood", 1024, color_fn=lambda c: aged_wood(c, 0.92))
     m["door_steel"] = gw.worn_paint_material("gw_garage_door_steel", (0.74, 0.73, 0.69), seed=3, dirt=0.26, roughness=0.40)
     m["paint_trim"] = gw.worn_paint_material("gw_house_door_paint", (0.72, 0.70, 0.64), seed=9, dirt=0.16, roughness=0.36)
@@ -440,7 +479,20 @@ def build_ceiling(mats, root):
     gw.keep_winding(bm, [f])
     for lp in f.loops:
         lp[uv].uv = (lp.vert.co.x / 2.51, lp.vert.co.y / 2.51)
-    gw.obj_from_bm("garage_ceiling_sheathing", bm, [mats["osb"]], parent=root, smooth_angle=None)
+    gw.obj_from_bm("garage_ceiling_sheathing", bm, [mats["ceiling_paint"]], parent=root, smooth_angle=None)
+
+    # Dried roof-leak stains on the painted sheathing, a hair below it
+    bm = gw.new_bm()
+    uv = bm.loops.layers.uv.verify()
+    for cx, cz, sx, sz, yaw in ((-0.85, -1.95, 0.62, 0.48, 18.0), (2.35, 1.30, 0.34, 0.30, -40.0)):
+        ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        quad = [bm.verts.new(gw.g2b(cx + qx * sx / 2 * ca - qz * sz / 2 * sa, H_ROOM - 0.0015, cz + qx * sx / 2 * sa + qz * sz / 2 * ca))
+                for qx, qz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        f = bm.faces.new(quad)
+        gw.keep_winding(bm, [f])
+        for lp, uvq in zip(f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
+            lp[uv].uv = uvq
+    gw.obj_from_bm("garage_ceiling_water_stain", bm, [mats["water_stain"]], parent=root, smooth_angle=None)
 
     bm = gw.new_bm()
     uv = bm.loops.layers.uv.verify()
@@ -450,6 +502,8 @@ def build_ceiling(mats, root):
         faces = gw.bm_box(bm, center, size, bevel=0.003, segs=1)
         ou, ov = rng.random(2)
         for f in faces:
+            if f.normal.z < -0.7:  # the underside took the ceiling paint
+                f.material_index = 1
             for lp in f.loops:
                 co = lp.vert.co
                 along = co.x if long_axis == "x" else co.y
@@ -458,15 +512,36 @@ def build_ceiling(mats, root):
                 lp[uv].uv = (ou + along / 2.2, ov + across / 0.5)
 
     zs = joist_positions()
+    placed = []
     for z in zs:
-        lumber((0.0, JOIST_BOTTOM + JOIST_H / 2 + rng.uniform(-0.002, 0.002), z + rng.uniform(-0.003, 0.003)),
-               (X1 - X0 + 0.04, JOIST_H, JOIST_T), "x")
+        yc, zc = JOIST_BOTTOM + JOIST_H / 2 + rng.uniform(-0.002, 0.002), z + rng.uniform(-0.003, 0.003)
+        lumber((0.0, yc, zc), (X1 - X0 + 0.04, JOIST_H, JOIST_T), "x")
+        placed.append((yc, zc))
     for row, bx in enumerate((-1.15, 1.15)):
         for k in range(len(zs) - 1):
             stagger = 0.022 if (k + row) % 2 else -0.022
             lumber((bx + stagger, JOIST_BOTTOM + JOIST_H / 2 + 0.004, (zs[k] + zs[k + 1]) / 2),
                    (JOIST_T, JOIST_H - 0.01, JOIST_PITCH - JOIST_T - 0.002), "z")
-    gw.obj_from_bm("garage_ceiling_joists", bm, [mats["lumber"]], parent=root, smooth_angle=30.0)
+    gw.obj_from_bm("garage_ceiling_joists", bm, [mats["lumber"], mats["joist_paint"]], parent=root, smooth_angle=30.0)
+
+    # Paint on the bare joist sides: the cut-in band along the top where the roller met the sheathing, the lap
+    # around the bottom edge, and a few runs down from the cut-in
+    bm = gw.new_bm()
+    prng = np.random.default_rng(29)
+    span = X1 - X0 + 0.04
+    for yc, zc in placed:
+        top, bot = yc + JOIST_H / 2, yc - JOIST_H / 2
+        for side in (-1, 1):
+            zf = zc + side * (JOIST_T / 2 + 0.0005)
+            cut = prng.uniform(0.008, 0.018)
+            gw.bm_box(bm, (0.0, top - cut / 2, zf), (span, cut, 0.0008), segs=1)
+            lap = prng.uniform(0.003, 0.007)
+            gw.bm_box(bm, (0.0, bot + lap / 2, zf), (span, lap, 0.0008), segs=1)
+            for _ in range(prng.integers(0, 3)):
+                x, ln, w = prng.uniform(X0 + 0.3, X1 - 0.3), prng.uniform(0.02, 0.07), prng.uniform(0.003, 0.006)
+                gw.bm_box(bm, (x, top - cut - ln / 2 + 0.002, zf), (w, ln, 0.0008), segs=1)
+                gw.bm_box(bm, (x, top - cut - ln + 0.002, zf + side * 0.0005), (w * 1.5, w * 1.6, 0.0016), segs=1)
+    gw.obj_from_bm("garage_ceiling_paint_runs", bm, [mats["paint_flat"]], parent=root, smooth_angle=None)
 
 
 # ---------------------------------------------------------------------------
@@ -1003,7 +1078,7 @@ REQUIRED_NODES = [
 LIGHTMAP_FLAT = ["garage_floor", "garage_wall_back", "garage_wall_front", "garage_wall_left", "garage_wall_right",
                  "garage_ceiling_sheathing", "garage_door_panel_0", "garage_door_panel_1", "garage_door_panel_2",
                  "garage_door_panel_3"]
-LIGHTMAP_SMART = ["garage_ceiling_joists", "garage_door_tracks", "garage_breaker_panel", "garage_window", "prop_house_door"]
+LIGHTMAP_SMART = ["garage_ceiling_joists", "garage_ceiling_paint_runs", "garage_door_tracks", "garage_breaker_panel", "garage_window", "prop_house_door"]
 LIGHTMAP_UV = "lightmap"
 
 
@@ -1044,26 +1119,29 @@ def add_lightmap_uvs():
     bpy.ops.uv.average_islands_scale(scale_uv=False)
     bpy.ops.uv.pack_islands(udim_source="CLOSEST_UDIM", rotate=True, margin_method="FRACTION", margin=0.002, shape_method="AABB")
     bpy.ops.object.mode_set(mode="OBJECT")
-    # Floor stains: the floor's mapping, fitted as an affine map from world (x, z) to the floor's packed UV
-    fl = bpy.data.objects["garage_floor"]
-    fco = np.array([fl.matrix_world @ v.co for v in fl.data.vertices])
-    floops = np.empty(len(fl.data.loops), dtype=np.int64)
-    fl.data.loops.foreach_get("vertex_index", floops)
-    fuv = np.empty(len(fl.data.loops) * 2, dtype=np.float32)
-    fl.data.uv_layers[LIGHTMAP_UV].data.foreach_get("uv", fuv)
-    X = np.c_[fco[floops][:, [0, 1]], np.ones(len(floops))]  # Blender x, y is the ground plane
-    A, *_ = np.linalg.lstsq(X, fuv.reshape(-1, 2), rcond=None)
-    st = bpy.data.objects["garage_floor_stains"]
-    lay = st.data.uv_layers.new(name=LIGHTMAP_UV)
-    sco = np.array([st.matrix_world @ v.co for v in st.data.vertices])
-    sloops = np.empty(len(st.data.loops), dtype=np.int64)
-    st.data.loops.foreach_get("vertex_index", sloops)
-    suv = np.c_[sco[sloops][:, [0, 1]], np.ones(len(sloops))] @ A
-    lay.data.foreach_set("uv", suv.astype(np.float32).ravel())
-    for o in objs + [st]:
+    # Decals take their surface's mapping, fitted as an affine map from world (x, z) to that surface's packed UV
+    decals = []
+    for surface, decal in (("garage_floor", "garage_floor_stains"), ("garage_ceiling_sheathing", "garage_ceiling_water_stain")):
+        fl = bpy.data.objects[surface]
+        fco = np.array([fl.matrix_world @ v.co for v in fl.data.vertices])
+        floops = np.empty(len(fl.data.loops), dtype=np.int64)
+        fl.data.loops.foreach_get("vertex_index", floops)
+        fuv = np.empty(len(fl.data.loops) * 2, dtype=np.float32)
+        fl.data.uv_layers[LIGHTMAP_UV].data.foreach_get("uv", fuv)
+        X = np.c_[fco[floops][:, [0, 1]], np.ones(len(floops))]  # Blender x, y is the horizontal plane
+        A, *_ = np.linalg.lstsq(X, fuv.reshape(-1, 2), rcond=None)
+        st = bpy.data.objects[decal]
+        lay = st.data.uv_layers.new(name=LIGHTMAP_UV)
+        sco = np.array([st.matrix_world @ v.co for v in st.data.vertices])
+        sloops = np.empty(len(st.data.loops), dtype=np.int64)
+        st.data.loops.foreach_get("vertex_index", sloops)
+        suv = np.c_[sco[sloops][:, [0, 1]], np.ones(len(sloops))] @ A
+        lay.data.foreach_set("uv", suv.astype(np.float32).ravel())
+        decals.append(st)
+    for o in objs + decals:
         o.data.uv_layers.active_index = 0
         o.data.uv_layers[0].active_render = True
-    bad = [o.name for o in objs + [st] if o.data.uv_layers[1].name != LIGHTMAP_UV]
+    bad = [o.name for o in objs + decals if o.data.uv_layers[1].name != LIGHTMAP_UV]
     assert not bad, f"lightmap UV is not the second set on {bad}"
 
 
