@@ -29,9 +29,10 @@ fetch_cached "RenderPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/example
 fetch_cached "ShaderPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js" "dist/vendor/ShaderPass.js"
 fetch_cached "UnrealBloomPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js" "dist/vendor/UnrealBloomPass.js"
 
-# Copy concept art, Blender GLB assets, ElevenLabs audio, and modular Factory Floor engines if present
+# Copy concept art, Blender GLB assets, satellite Earth WebP textures, ElevenLabs audio, and modular Factory Floor engines if present
 [ -d concept ] && cp -r concept/. dist/concept/
 [ -d assets ] && cp -r assets/. dist/assets/
+compgen -G "assets/earth_*.webp" >/dev/null && cp assets/earth_*.webp dist/assets/
 [ -d public ] && cp -r public/. dist/
 [ -f org_hiring.js ] && cp org_hiring.js dist/org_hiring.js
 [ -f plants_network.js ] && cp plants_network.js dist/plants_network.js
@@ -39,6 +40,7 @@ fetch_cached "UnrealBloomPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/ex
 [ -f oem_supply.js ] && cp oem_supply.js dist/oem_supply.js
 [ -f story_beats.js ] && cp story_beats.js dist/story_beats.js
 [ -f save_state.js ] && cp save_state.js dist/save_state.js
+[ -f globe_map_3d.js ] && cp globe_map_3d.js dist/globe_map_3d.js
 [ -f oem_ui.js ] && cp oem_ui.js dist/oem_ui.js
 [ -f factory_3d.js ] && cp factory_3d.js dist/factory_3d.js
 [ -f depot_lot_3d.js ] && cp depot_lot_3d.js dist/depot_lot_3d.js
@@ -79,13 +81,13 @@ open("dist/index.html", "w", encoding="utf-8").write(out)
 '
 
 # Enforce zero em dashes and American English spelling
-if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js oem_ui.js factory_3d.js depot_lot_3d.js pitch_room_3d.js tools/blender/crew_workers.py tools/blender/factory_machines.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js globe_map_3d.js oem_ui.js factory_3d.js depot_lot_3d.js pitch_room_3d.js tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "EM DASH FOUND" >&2
   exit 1
 fi
 
 BRIT='colour|centre|\bgrey\b|defence|behaviour|favour|armour|travelled|cancelled|organis(e|ing|ation)|realis(e|ing)|analys(e|ing)\b|licence|neighbour|honour'
-if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js oem_ui.js factory_3d.js depot_lot_3d.js pitch_room_3d.js tools/blender/crew_workers.py tools/blender/factory_machines.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js globe_map_3d.js oem_ui.js factory_3d.js depot_lot_3d.js pitch_room_3d.js tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "BRITISH SPELLING FOUND" >&2
   exit 1
 fi
