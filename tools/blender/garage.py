@@ -7101,6 +7101,211 @@ def bake_cycles_gi_lightmap(all_objs, mats):
 # ---------------------------------------------------------------------------
 # Export GLB + Manifest + Cycles Sanity Proof Render
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# American flag on the back wall, above the pegboard
+# ---------------------------------------------------------------------------
+# Field to Executive Order 10834 proportions (hoist 0.50 m, fly 0.95 m) with a 35 mm canvas heading at the hoist.
+# Hung flat with the canton at the top left from three nails level along the top edge (through the top heading
+# grommet, the middle of the top hem and the top hem near the fly), so the top edge scallops between them.
+FLAG_HOIST = 0.50
+FLAG_FLY = 0.95
+FLAG_HEADING = 0.035
+FLAG_LEFT_X = -(FLAG_FLY + FLAG_HEADING) * 0.5
+FLAG_TOP_Y = 2.66
+# Front-most brick of garage_shell.glb's back wall (garage_wall_back bounds); nails stand 6 mm proud of it.
+FLAG_WALL_Z = -3.143
+FLAG_NAIL_Z = FLAG_WALL_Z + 0.006
+
+
+def _build_flag_material():
+    art = _load_label_art("us_flag", embed_as="gw_Flag_US_Bunting_albedo")
+    relief = _load_label_art("mask_flag_relief")
+    h, w = art.shape[0], art.shape[1]
+    stars, seams, hems = relief[:, :, 0], relief[:, :, 1], relief[:, :, 2]
+    heading_w = int(round(w * FLAG_HEADING / (FLAG_FLY + FLAG_HEADING)))
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    # Plain weave about 2 mm per thread pair on the field, coarser duck on the heading
+    pitch = np.where(xx < heading_w, 6.0, 4.0)
+    weave = np.sin(xx * 2.0 * math.pi / pitch) * np.sin(yy * 2.0 * math.pi / pitch)
+    # Satin-stitched stars stand proud with a soft shoulder; seams are folded double; hems and heading thicker
+    height = (0.20 * weave + 2.2 * _box_blur(stars, 2) + 1.3 * _box_blur(seams, 2) + 0.9 * _box_blur(hems, 3))
+    normal = _height_to_normal(height, 0.9)
+    # ORM at half resolution: thread shading in seams, polyester-cotton roughness, glossier rayon stars
+    s2 = lambda a: a[: h - h % 2, : w - w % 2].reshape(h // 2, 2, w // 2, 2).mean(axis=(1, 3))
+    orm = np.stack([
+        np.clip(1.0 - 0.10 * s2(seams) - 0.06 * s2(hems), 0.0, 1.0),
+        np.clip(0.80 - 0.22 * s2(stars) + 0.08 * s2(hems), 0.0, 1.0),
+        np.zeros((h // 2, w // 2), dtype=np.float32),
+    ], axis=-1)
+    _HQ_JPEG_IMAGES.add("gw_Flag_US_Bunting_normal")
+    mat = make_pbr_mat("gw_Flag_US_Bunting", art, orm, normal, normal_strength=0.55)
+    mat.use_backface_culling = False
+    return mat
+
+
+def _build_flag_contact_material(alpha):
+    """Soft contact shadow on the brick around the flag: black with the given alpha (bottom-up), blended."""
+    rgba = np.zeros(alpha.shape + (4,), dtype=np.float32)
+    rgba[:, :, 3] = alpha
+    mat = bpy.data.materials.new("gw_Flag_Contact_AO")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = (0.0, 0.0, 0.0, 1.0)
+    bsdf.inputs["Roughness"].default_value = 1.0
+    t_ao = nt.nodes.new("ShaderNodeTexImage")
+    t_ao.image = _make_image_rgba("gw_Flag_Contact_AO_alpha", rgba, "Non-Color")
+    nt.links.new(t_ao.outputs["Alpha"], bsdf.inputs["Alpha"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    if hasattr(mat, "blend_method"):
+        mat.blend_method = "BLEND"
+    return mat
+
+
+def _simulate_flag_drape(obj, pins_gltf, frames=90):
+    """Cloth-simulate the flag against a collision plane at the brick face, held at the pins."""
+    grp = obj.vertex_groups.new(name="pin")
+    pins_b = [g2b(*p) for p in pins_gltf]
+    idx = [v.index for v in obj.data.vertices if any((v.co - p).length < 0.011 for p in pins_b)]
+    grp.add(idx, 1.0, "REPLACE")
+
+    wall_bm = bmesh.new()
+    corners = [wall_bm.verts.new(g2b(x, y, FLAG_WALL_Z)) for x, y in ((-1.2, 1.6), (1.2, 1.6), (1.2, 3.0), (-1.2, 3.0))]
+    wall_bm.faces.new(corners)
+    wall_me = bpy.data.meshes.new("flag_sim_wall")
+    wall_bm.to_mesh(wall_me)
+    wall_bm.free()
+    wall = bpy.data.objects.new("flag_sim_wall", wall_me)
+    bpy.context.collection.objects.link(wall)
+    wall.modifiers.new("Collision", "COLLISION")
+    wall.collision.thickness_outer = 0.0015
+    wall.collision.cloth_friction = 12.0
+
+    scene = bpy.context.scene
+    prev_gravity = tuple(scene.gravity)
+    # Gravity only: the cloth hangs straight down from its nails, the brick behind it stopping any fold that swings back
+    scene.gravity = (0.0, 0.0, -9.81)
+    mod = obj.modifiers.new("Cloth", "CLOTH")
+    st = mod.settings
+    st.quality = 10
+    st.mass = 0.12
+    st.tension_stiffness = 40.0
+    st.compression_stiffness = 40.0
+    st.shear_stiffness = 12.0
+    st.bending_stiffness = 0.15
+    st.air_damping = 2.0
+    st.vertex_group_mass = "pin"
+    # 1.5% of slack between the nails: shallow scallops along the top edge and soft folds below them
+    st.shrink_min = -0.015
+    cs = mod.collision_settings
+    cs.use_collision = True
+    cs.distance_min = 0.0012
+    cs.use_self_collision = False
+    mod.point_cache.frame_start = 1
+    mod.point_cache.frame_end = frames
+    for f in range(1, frames + 1):
+        scene.frame_set(f)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    obj.select_set(False)
+    scene.frame_set(1)
+    scene.gravity = prev_gravity
+    bpy.data.objects.remove(wall, do_unlink=True)
+    bpy.data.meshes.remove(wall_me)
+
+
+def build_wall_flag(mats, frames=90):
+    nx, ny = 96, 50
+    width = FLAG_FLY + FLAG_HEADING
+    bottom_y = FLAG_TOP_Y - FLAG_HOIST
+    start_z = FLAG_NAIL_Z
+    bm = bmesh.new()
+    uv_l = bm.loops.layers.uv.verify()
+    grid = [[bm.verts.new(g2b(FLAG_LEFT_X + width * i / nx, bottom_y + FLAG_HOIST * j / ny, start_z)) for j in range(ny + 1)] for i in range(nx + 1)]
+    for i in range(nx):
+        for j in range(ny):
+            f = bm.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
+            for lp, (a, b) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))):
+                lp[uv_l].uv = (a / nx, b / ny)
+    flag = finish_obj("wall_flag", bm, [_build_flag_material()], smooth_angle=None, custom_uv=True)
+    # The front must face the room (Blender -Y): the depth pre-pass and shadow maps draw front faces only, and an
+    # open grid's recalculated normals can point into the wall, which lets SSAO print the brick through the cloth
+    if sum(p.normal.y for p in flag.data.polygons) > 0.0:
+        flag.data.flip_normals()
+
+    grommet_x = FLAG_LEFT_X + FLAG_HEADING * 0.5
+    # Three nails level along the top edge: through the top heading grommet, the middle of the top hem and the
+    # top hem 25 mm in from the fly, so the fly corner droops a little below the nail line. The bottom grommet
+    # has no nail and rides on the cloth.
+    nail_y = FLAG_TOP_Y - 0.014
+    pins = [
+        (grommet_x, nail_y, start_z),
+        (FLAG_LEFT_X + width * 0.5, nail_y, start_z),
+        (FLAG_LEFT_X + width - 0.025, nail_y, start_z),
+    ]
+    bottom_grommet = Vector(g2b(grommet_x, bottom_y + 0.014, start_z))
+    bottom_vi = min(range(len(flag.data.vertices)), key=lambda vi: (flag.data.vertices[vi].co - bottom_grommet).length)
+    _simulate_flag_drape(flag, pins, frames)
+    bg = flag.data.vertices[bottom_vi].co
+    bottom_grommet_gltf = (bg.x, bg.z, -bg.y)
+
+    # Fold shading from the draped shape: cloth lying in a valley against the brick is darker than a raised fold
+    me = flag.data
+    dist = np.array([v.co.y for v in me.vertices], dtype=np.float32).reshape(nx + 1, ny + 1)
+    lift = (g2b(0, 0, FLAG_WALL_Z).y - dist)
+    near = _box_blur(lift, 3)
+    ao = np.clip(1.0 - 9.0 * np.maximum(near - lift, 0.0) - 1.5 * np.maximum(0.004 - lift, 0.0), 0.72, 1.0)
+    col = me.color_attributes.new("Col", "BYTE_COLOR", "POINT")
+    flat = ao.reshape(-1)
+    for vi in range(len(me.vertices)):
+        a = float(flat[vi])
+        col.data[vi].color = (a, a, a, 1.0)
+    me.color_attributes.active_color = col
+
+    # Brass grommets on the heading and three nail heads
+    hw_bm = bmesh.new()
+    bm_lathe_gltf(hw_bm, (bottom_grommet_gltf[0], bottom_grommet_gltf[1], bottom_grommet_gltf[2] - 0.0004), [(0.0042, 0.0), (0.0092, 0.0), (0.0094, 0.0010), (0.0080, 0.0021), (0.0052, 0.0021), (0.0040, 0.0010)], segs=28, mat_idx=0)
+    grommet = [(0.0042, 0.0), (0.0092, 0.0), (0.0094, 0.0010), (0.0080, 0.0021), (0.0052, 0.0021), (0.0040, 0.0010)]
+    nail = [(0.0, 0.0032), (0.0018, 0.0030), (0.0029, 0.0022), (0.0031, 0.0010), (0.0012, 0.0010), (0.0012, -0.006), (0.0, -0.006)]
+    for k, (px, py, pz) in enumerate(pins):
+        if k == 0:
+            bm_lathe_gltf(hw_bm, (px, py, pz - 0.0004), grommet, segs=28, mat_idx=0)
+        bm_lathe_gltf(hw_bm, (px, py, pz + (0.0016 if k == 0 else 0.0008)), nail, segs=20, mat_idx=1)
+    hardware = finish_obj("wall_flag_hardware", hw_bm, [mats["aged_brass"], mats["dark_iron"]], smooth_angle=40.0, custom_uv=False)
+
+    # Contact shadow: a soft band on the brick around the outline, wider where the cloth stands off the wall
+    S_W, S_H, margin = 512, 288, 0.045
+    x0, x1 = FLAG_LEFT_X - margin, FLAG_LEFT_X + width + margin
+    y0, y1 = bottom_y - 0.06 - margin, FLAG_TOP_Y + margin
+    mask = np.zeros((S_H, S_W), dtype=np.float32)
+    lift_img = np.zeros((S_H, S_W), dtype=np.float32)
+    lift_flat = lift.reshape(-1)
+    for vi, v in enumerate(me.vertices):
+        gx, gy = v.co.x, v.co.z
+        px = int((gx - x0) / (x1 - x0) * (S_W - 1))
+        py = int((gy - y0) / (y1 - y0) * (S_H - 1))
+        if 0 <= px < S_W and 0 <= py < S_H:
+            mask[py, px] = 1.0
+            lift_img[py, px] = max(lift_img[py, px], float(lift_flat[vi]))
+    mask = np.clip(_box_blur(mask, 2) * 4.0, 0.0, 1.0)
+    alpha = np.clip(0.42 * _box_blur(mask, 4) + 30.0 * _box_blur(lift_img, 10), 0.0, 0.55) * (1.0 - mask)
+    dec_bm = bmesh.new()
+    uv_d = dec_bm.loops.layers.uv.verify()
+    dz = FLAG_WALL_Z + 0.0004
+    dv = [dec_bm.verts.new(g2b(x, y, dz)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    df = dec_bm.faces.new(dv)
+    for lp, uvc in zip(df.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
+        lp[uv_d].uv = uvc
+    contact = finish_obj("wall_flag_contact_ao", dec_bm, [_build_flag_contact_material(alpha)], smooth_angle=None, custom_uv=True)
+
+    for child in (hardware, contact):
+        child.parent = flag
+    return [flag, hardware, contact]
+
+
 def write_manifest(all_objs):
     total_tris = 0
     nodes_info = {}
@@ -7390,6 +7595,9 @@ def main():
     all_objs.extend(build_garage_dressing(mats))
     bake_cycles_ao_maps_and_vcols(all_objs, mats)
     bake_cycles_gi_lightmap(all_objs, mats)
+    # After the bakes: garage.py's own back wall stands 23 mm in front of garage_shell.glb's brick, where the
+    # flag hangs, so the flag carries its own fold shading and contact shadow instead
+    all_objs.extend(build_wall_flag(mats))
     write_manifest(all_objs)
     export_glb()
     if os.environ.get("EPIPHANY_SKIP_CYCLES") != "1":
