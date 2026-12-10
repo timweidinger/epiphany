@@ -31,7 +31,7 @@
   const LAYOUT = [
     { nodes: ["workbench", "bench_tools", "bench_vise", "bench_calipers", "bench_blueprints", "assembly_mat", "prop_dyno_rig",
       "prop_dyno_gauge", "dyno_fluid", "dyno_gauge_needle", "prop_lamp", "pegboard_panel", "pegboard_tools", "box_root",
-      "foam_insert", "card", "label", "tape_gun", "foam_insert_rest", "card_rest", "label_rest", "tape_gun_rest", "wall_chart_0",
+      "foam_insert", "card", "label", "tape_gun", "foam_insert_rest", "card_rest", "label_rest", "tape_gun_rest", "bench_bills", "wall_calendar", "wall_chart_0",
       "wall_flag"],
       pivot: [0, 0], rotateYDeg: 0, offset: [BENCH_DX, 0] },
     // The phone moves to the wall between the left chart and the pegboard, with the schematic that hangs above it

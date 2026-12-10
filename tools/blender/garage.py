@@ -305,6 +305,63 @@ def _make_image(name, rgb, colorspace="sRGB"):
     return img
 
 
+def _resize_nearest(a, h, w):
+    if a.shape == (h, w):
+        return a
+    ys = (np.arange(h) * a.shape[0] // h).clip(0, a.shape[0] - 1)
+    xs = (np.arange(w) * a.shape[1] // w).clip(0, a.shape[1] - 1)
+    return a[ys][:, xs]
+
+
+def _vise_grease_mask(objs, res=1024):
+    """UV mask of where a bench vise carries grease: the hub the T-bar turns in, where the spindle enters, and a band
+    on the movable jaw's beam at each mouth of the body, where it slides in and out. The scan's spindle sits inside the
+    beam out of sight, and the rest of its beam is painted, so the band fades out within a few centimeters."""
+    import bmesh
+    mask = np.zeros((res, res), dtype=np.float32)
+    mouths = (-0.104, 0.098)  # the body's front and rear faces along the beam (scan space, meters)
+    for o in objs:
+        if o.type != "MESH":
+            continue
+        base = o.name.split(".")[0]
+        if base not in ("bench_vice_dial", "bench_vice_clamp"):
+            continue
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bm.verts.ensure_lookup_table()
+        uv = bm.loops.layers.uv.active
+        mw = o.matrix_world
+        for f in bm.faces:
+            c = mw @ f.calc_center_median()
+            # The beam: inside the jaw's width (|x| <= 24.5 mm) and below the jaw (z < 127 mm)
+            if base == "bench_vice_clamp" and not (abs(c.x) < 0.0245 and c.z < 0.127):
+                continue
+            pts = [(l[uv].uv.x * res, l[uv].uv.y * res, (mw @ l.vert.co).y) for l in f.loops]
+            for i in range(1, len(pts) - 1):
+                (x0, y0, w0), (x1, y1, w1), (x2, y2, w2) = pts[0], pts[i], pts[i + 1]
+                # Sliver triangles that cross the atlas in UV space would paint other islands
+                if max(abs(x0 - x1), abs(x1 - x2), abs(x0 - x2), abs(y0 - y1), abs(y1 - y2), abs(y0 - y2)) > 0.2 * res:
+                    continue
+                xa, xb = int(max(0, min(x0, x1, x2))), int(min(res - 1, max(x0, x1, x2) + 1))
+                ya, yb = int(max(0, min(y0, y1, y2))), int(min(res - 1, max(y0, y1, y2) + 1))
+                if xb < xa or yb < ya:
+                    continue
+                gx, gy = np.meshgrid(np.arange(xa, xb + 1) + 0.5, np.arange(ya, yb + 1) + 0.5)
+                d = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+                if abs(d) < 1e-9:
+                    continue
+                a = ((y1 - y2) * (gx - x2) + (x2 - x1) * (gy - y2)) / d
+                b = ((y2 - y0) * (gx - x2) + (x0 - x2) * (gy - y2)) / d
+                inside = ((a >= -0.02) & (b >= -0.02) & (a + b <= 1.02)).astype(np.float32)
+                if base == "bench_vice_clamp":
+                    wy = a * w0 + b * w1 + (1.0 - a - b) * w2
+                    inside *= np.maximum.reduce([np.exp(-((wy - m) / 0.022) ** 2) for m in mouths])
+                mask[ya:yb + 1, xa:xb + 1] = np.maximum(mask[ya:yb + 1, xa:xb + 1], inside)
+        bm.free()
+    blotch = np.clip((_fbm(res, [6, 16, 40], 4471) - 0.30) * 2.4, 0.25, 1.0)
+    return np.clip(_box_blur(mask, radius=2), 0.0, 1.0) * blotch
+
+
 def _make_image_rgba(name, rgba, colorspace="sRGB"):
     h, w, _ = rgba.shape
     img = bpy.data.images.new(name, width=w, height=h, alpha=True, float_buffer=False)
@@ -2884,6 +2941,7 @@ def _load_polyhaven_raw(name, max_tex_res=512, exclude_substrings=("icosphere",)
     # (never copying raw 800KB+ disk JPEGs verbatim!) keeping assets/garage.glb <= 5.45 MB.
     img_remap = {}
     lamp_arm_mask_uv = None
+    vise_grease = _vise_grease_mask(new_objs) if name == "bench_vice_01" else None
     for im in new_imgs:
         w, h = im.size[0], im.size[1]
         if w <= 0 or h <= 0:
@@ -2909,12 +2967,18 @@ def _load_polyhaven_raw(name, max_tex_res=512, exclude_substrings=("icosphere",)
             # The scan's own surface: worn green paint over cream primer, rust in the recesses and bare iron where hands
             # and work rub it (blind round 3 named the old charcoal re-tint "uniform dark material"). Only a light
             # unsharp mask for close-up crispness; colors and the scan's dielectric paint versus bare metal stay.
+            g_m = _resize_nearest(vise_grease, h, w) if vise_grease is not None else None
             if is_color:
                 rgb_c = arr[:, :, :3]
                 blur_c = np.stack([_box_blur(rgb_c[:, :, c], radius=1) for c in range(3)], axis=-1)
                 arr[:, :, :3] = np.clip(rgb_c + 0.35 * (rgb_c - blur_c), 0.0, 1.0)
+                if g_m is not None:
+                    grease_rgb = np.array([0.105, 0.085, 0.058], dtype=np.float32)
+                    arr[:, :, :3] = arr[:, :, :3] * (1.0 - 0.72 * g_m[:, :, None]) + grease_rgb * 0.72 * g_m[:, :, None]
             elif "arm" in lname_im or "rough" in lname_im:
                 arr[:, :, 0] = np.clip(arr[:, :, 0], 0.22, 1.0)
+                if g_m is not None:
+                    arr[:, :, 1] = arr[:, :, 1] * (1.0 - 0.8 * g_m) + 0.30 * 0.8 * g_m
             elif "nor" in lname_im or "bump" in lname_im:
                 # Preserve crisp 1024px photogrammetry normal map + blend subtle high-frequency cast-iron sand-casting micro-grain!
                 if w == h:
@@ -6260,14 +6324,15 @@ def _child(obj, parent, rot=None):
     return obj
 
 
-def _sheet_slab(bm, uvl, sx, sz, t, mat=0):
+def _sheet_slab(bm, uvl, sx, sz, t, mat=0, rect=(0.0, 0.0, 1.0, 1.0)):
     """A thin sheet (card, label) lying on y = 0..t, centered on x and z, its top face mapped 0..1 with the art's top
     edge toward -z; the other faces sample the art's blank corner."""
     xs, zs = (-sx / 2, sx / 2), (-sz / 2, sz / 2)
     vb = {(i, j): bm.verts.new(g2b(xs[i], 0.0, zs[j])) for i in (0, 1) for j in (0, 1)}
     vt = {(i, j): bm.verts.new(g2b(xs[i], t, zs[j])) for i in (0, 1) for j in (0, 1)}
-    blank = (0.015, 0.015)
-    faces = [([vt[0, 1], vt[1, 1], vt[1, 0], vt[0, 0]], [(0, 0), (1, 0), (1, 1), (0, 1)]),
+    u0, v0, u1, v1 = rect
+    blank = (u0 + 0.015 * (u1 - u0), v0 + 0.015 * (v1 - v0))
+    faces = [([vt[0, 1], vt[1, 1], vt[1, 0], vt[0, 0]], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]),
              ([vb[0, 0], vb[1, 0], vb[1, 1], vb[0, 1]], None)]
     for a, b in (((0, 0), (1, 0)), ((1, 0), (1, 1)), ((1, 1), (0, 1)), ((0, 1), (0, 0))):
         faces.append(([vb[a], vb[b], vt[b], vt[a]], None))
@@ -6294,6 +6359,68 @@ def _prism_with_holes(bm, loops, y0, y1, mat=0):
             j = (i + 1) % len(lp)
             bm.faces.new((vb[k + i], vb[k + j], vt[k + j], vt[k + i])).material_index = mat
         k += len(lp)
+
+
+def _sheet_mat(name, art, rough):
+    """A printed paper material from tools/label_art art (embedded as its WebP)."""
+    img = _load_label_art(art, embed_as=name + "_albedo")
+    orm = np.stack([np.ones((64, 64)), np.full((64, 64), rough), np.zeros((64, 64))], axis=-1).astype(np.float32)
+    return make_pbr_mat(name, img, orm, _height_to_normal(_fbm(64, [4, 12], 307), 0.3), normal_strength=0.1)
+
+
+def _moved(bm, start, rot=None, offset=(0.0, 0.0, 0.0)):
+    """Rotate (Blender 3x3) and then shift (glTF) the verts added to bm since index start."""
+    bm.verts.ensure_lookup_table()
+    off = Vector(g2b(*offset))
+    for v in bm.verts[start:]:
+        v.co = (rot @ v.co if rot is not None else v.co) + off
+
+
+def build_story_props(mats):
+    """Look-at props for epi-story: unopened bills on the bench's right end and the October calendar near the phone.
+    Both are top-level nodes that move with the bench group in garage_world.js."""
+    out = []
+    # Three #10 window envelopes, the power bill on top with its PAST DUE stamp, squared up loosely
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.verify()
+    for k, (dx, dz, yaw) in enumerate(((0.004, -0.003, 2.0), (-0.006, 0.004, -4.0), (0.0, 0.0, 0.0))):
+        start = len(bm.verts)
+        _sheet_slab(bm, uvl, 0.241, 0.105, 0.0011, rect=(0.0, 1.0 - (k + 1) / 3.0, 1.0, 1.0 - k / 3.0))
+        _moved(bm, start, _gltf_rot("Y", yaw), (dx, 0.0012 * (2 - k), dz))
+    bills = finish_obj("bench_bills", bm, [_sheet_mat("Mat_Bench_Bills", "bench_bills", 0.7)],
+                       loc_gltf=(1.135, 0.9002, -2.445), custom_uv=True, smooth_angle=None)
+    bills.rotation_euler = (0.0, 0.0, math.radians(-92.0))  # the stamped end toward the bench front
+    out.append(bills)
+    # Parts-store wall calendar on a nail, October up, on the bare brick left of the torque chart (it moves with the
+    # bench group, like the chart); the phone's other side has no room before the pegboard
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.verify()
+    _sheet_slab(bm, uvl, 0.20, 0.32, 0.003)
+    _moved(bm, 0, _gltf_rot("X", 90.0), (0.0, -0.16 - 0.006, 0.0))
+    bm_cyl(bm, (0.0, -0.006, 0.0), 0.0016, 0.0016, 0.012, axis="Z", segs=8, mat_idx=1)
+    out.append(finish_obj("wall_calendar", bm, [_sheet_mat("Mat_Wall_Calendar", "wall_calendar", 0.75), mats["dark_iron"]],
+                          loc_gltf=(-1.83, 1.795, -3.1165), custom_uv=True, smooth_angle=None))
+    return out
+
+
+def _family_photo_bm():
+    """A 5 x 7 snapshot in a dark wood frame with an easel back, standing and leaning back 12 degrees; origin at the
+    bottom front center. Materials: 0 frame, 1 photo, 2 backing."""
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.verify()
+    W, H, b, d = 0.201, 0.154, 0.018, 0.014
+    for cx, cy, sx, sy in ((0, b / 2, W, b), (0, H - b / 2, W, b), (-W / 2 + b / 2, H / 2, b, H - 2 * b), (W / 2 - b / 2, H / 2, b, H - 2 * b)):
+        bm_box(bm, (cx, cy, 0.0), (sx, sy, d), mat_idx=0)
+    uv_box_project(bm, scale=6.0)
+    start = len(bm.verts)
+    _sheet_slab(bm, uvl, W - 2 * b + 0.004, H - 2 * b + 0.004, 0.001, mat=1)
+    _moved(bm, start, _gltf_rot("X", 90.0), (0.0, H / 2, -0.002))
+    bm_box(bm, (0.0, H / 2, -d / 2 + 0.0015), (W - 0.004, H - 0.004, 0.003), mat_idx=2)
+    bm_box(bm, (0.0, H * 0.42, -0.045), (0.03, H * 0.80, 0.003), rot_euler_gltf=(math.radians(-24), 0, 0), mat_idx=2)
+    rot = _gltf_rot("X", -12.0)
+    for v in bm.verts:
+        v.co = rot @ v.co
+    return bm
 
 
 def build_ship_box(mats):
@@ -6689,6 +6816,13 @@ def build_garage_dressing(mats):
     stack = _join_objects_into("shelf_flat_cartons", cartons)
     stack.parent = objs[-1]
     stack.matrix_parent_inverse.identity()
+    # The family snapshot, standing at the front of shelf 2 (epi-story's look-at), its own node
+    photo = finish_obj("shelf_family_photo", _family_photo_bm(),
+                       [mats["timber"], _sheet_mat("Mat_Family_Photo", "family_photo", 0.32), mats["kraft"]],
+                       loc_gltf=(0.03, 0.9205, 0.15), custom_uv=True, smooth_angle=30.0)
+    photo.rotation_euler = (0.0, 0.0, math.radians(-6.0))
+    photo.parent = objs[-1]
+    photo.matrix_parent_inverse.identity()
 
     # 1B. Car-Bay Left-Wall Real Scanned Weathered Steel Shelving Unit (beside Open-Hood Sedan & Red Tool Chest!)
     objs.append(_build_slotted_shelving_unit("metal_shelving_bay", (-3.14, 0.0, -1.16), 90.0, mats, bay_variant=True))
@@ -8322,6 +8456,7 @@ def main():
     all_objs.extend(build_workbench_zone(mats))
     all_objs.append(build_parked_car(mats))
     all_objs.extend(build_garage_dressing(mats))
+    all_objs.extend(build_story_props(mats))
     bake_cycles_ao_maps_and_vcols(all_objs, mats)
     bake_cycles_gi_lightmap(all_objs, mats)
     # After the bakes: garage.py's own back wall stands 23 mm in front of garage_shell.glb's brick, where the
