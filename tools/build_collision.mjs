@@ -27,6 +27,13 @@ const MAX_DIST = 255 * FIELD_STEP;
 // Flat decals that sit on the floor or walls and never block.
 const SKIP_NODES = new Set(["garage_floor", "floor_oil_stains", "garage_contact_ao"]);
 // Objects the game aims the player at or tests against: their footprints are stored by name.
+// garage.glb nodes the room layout moves (garage_world.js LAYOUT), by name: their column-major move matrix
+const GARAGE_WORLD = createRequire(import.meta.url)("../garage_world.js");
+const LAYOUT_MOVES = new Map();
+GARAGE_WORLD.LAYOUT.forEach(function (move) {
+  const m = GARAGE_WORLD.moveMatrix(move);
+  move.nodes.forEach(function (n) { LAYOUT_MOVES.set(n, m); });
+});
 const NAMED_FOOTPRINTS = ["workbench", "prop_car", "prop_house_door", "garage_door", "metal_shelving", "metal_shelving_bay", "red_tool_chest", "prop_phone", "prop_dyno_rig", "prop_ship_box"];
 
 export function parseGlb(buf) {
@@ -64,13 +71,15 @@ export function nodeLocalMatrix(n) {
 
 // Calls visit(objectName, worldMatrix, primitive) for every mesh primitive in the default scene. objectName is the
 // name of the primitive's ancestor at nameDepth (0: the top-level node; 1: its child, for GLBs wrapped in one root).
+// With nameDepth 0 (garage.glb), the nodes the room layout moves come back at their moved place.
 export function forEachPrimitive(json, visit, nameDepth) {
   const IDENT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const walk = function (idx, parent, depth, objName) {
     const n = json.nodes[idx];
     const world = mat4Mul(parent, nodeLocalMatrix(n));
     const name = depth <= (nameDepth || 0) ? n.name || "" : objName;
-    if (n.mesh !== undefined) json.meshes[n.mesh].primitives.forEach(function (p) { visit(name, world, p); });
+    const placed = !nameDepth && LAYOUT_MOVES.has(name) ? mat4Mul(LAYOUT_MOVES.get(name), world) : world;
+    if (n.mesh !== undefined) json.meshes[n.mesh].primitives.forEach(function (p) { visit(name, placed, p); });
     (n.children || []).forEach(function (c) { walk(c, world, depth + 1, name); });
   };
   json.scenes[json.scene || 0].nodes.forEach(function (i) { walk(i, IDENT, 0, ""); });
