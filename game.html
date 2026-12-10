@@ -7832,26 +7832,27 @@ window.EPI_BOOT = (function () {
           benchShopArea.lookAt(-0.65 + bx, 0.90, -2.25);
           lights.push(benchShopArea);
 
-          // Overhead fluorescent shop tubes illuminating car bay, open-hood engine bay & shelves
+          // Overhead fluorescent shop tubes illuminating car bay, open-hood engine bay & shelves. Aimed at the sedan
+          // at x -1.65: cowl (z -1.0), engine bay center (z -1.5) and engine front (z -1.6); hood hinged at the cowl.
           const carBayStrip = new TPT.ShapedAreaLight(0xfff1d8, 56.0, 1.55, 0.36);
           carBayStrip.position.set(-0.82, 2.48, -1.78);
-          carBayStrip.lookAt(-1.95, 0.88, -0.82);
+          carBayStrip.lookAt(-1.65, 0.85, -1.00);
           lights.push(carBayStrip);
 
           const centerBayStrip = new TPT.ShapedAreaLight(0xffebd0, 38.0, 1.40, 0.34);
           centerBayStrip.position.set(-0.14, 2.46, -0.58);
-          centerBayStrip.lookAt(-2.05, 0.92, -1.24);
+          centerBayStrip.lookAt(-1.65, 0.80, -1.50);
           lights.push(centerBayStrip);
 
           // Calibrated soft overhead fluorescent indirect bounce fill lifting open hood underside bracing, valve cover, alternator & front grille!
           const hoodUnderBounceArea = new TPT.ShapedAreaLight(0xf4efe6, 11.5, 1.25, 0.78);
-          hoodUnderBounceArea.position.set(-1.14, 1.04, -1.82);
-          hoodUnderBounceArea.lookAt(-1.54, 1.38, -0.73);
+          hoodUnderBounceArea.position.set(-0.84, 1.04, -1.82);
+          hoodUnderBounceArea.lookAt(-1.65, 1.30, -1.35);
           lights.push(hoodUnderBounceArea);
 
           const engineFrontFill = new TPT.ShapedAreaLight(0xfff4e4, 21.0, 1.35, 0.36);
           engineFrontFill.position.set(-0.98, 2.26, -2.02);
-          engineFrontFill.lookAt(-1.34, 0.72, -1.26);
+          engineFrontFill.lookAt(-1.50, 0.72, -1.60);
           lights.push(engineFrontFill);
 
           const windowPortal = new TPT.ShapedAreaLight(0x8eaed8, 3.0, 1.25, 0.95);
