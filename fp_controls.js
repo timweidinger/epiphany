@@ -380,9 +380,10 @@
     }
 
     // Builds ray acceleration trees for the big static meshes under rootObj, one mesh per idle period.
-    // Until a mesh has its tree, the ray tests its triangles one by one.
-    function prepare(rootObj, MeshBVH) {
-      if (!MeshBVH) return;
+    // Until a mesh has its tree, the ray tests its triangles one by one. Returns a promise that resolves when
+    // all of them are built, for a loading screen that wants to wait; opts.sync builds them all at once.
+    function prepare(rootObj, MeshBVH, opts) {
+      if (!MeshBVH) return Promise.resolve();
       const queue = [];
       rootObj.traverse(function (obj) {
         const geo = obj.isMesh && !obj.isInstancedMesh && !obj.isSkinnedMesh && !obj.userData.hasDepthProxy ? obj.geometry : null;
@@ -392,14 +393,23 @@
       // Largest first: those are the meshes that cost the most to test triangle by triangle.
       queue.sort(function (a, b) { return b.attributes.position.count - a.attributes.position.count; });
       stats.treesPending += queue.length;
-      const next = function () {
-        const geo = queue.shift();
-        if (!geo) return;
+      const build = function (geo) {
         stats.treesPending--;
         if (!geo.boundsTree) geo.boundsTree = new MeshBVH(geo, { indirect: true });
-        idle(next);
       };
-      idle(next);
+      if (opts && opts.sync) {
+        while (queue.length) build(queue.shift());
+        return Promise.resolve();
+      }
+      return new Promise(function (resolve) {
+        const next = function () {
+          const geo = queue.shift();
+          if (!geo) { resolve(); return; }
+          build(geo);
+          idle(next);
+        };
+        idle(next);
+      });
     }
 
     return { update: update, prepare: prepare, result: result, ray: ray, stats: stats };
@@ -679,7 +689,8 @@
       // fn(dx, dy) receives look motion (pointer-lock counts, or touch pixels) before the camera does; it returns
       // true to consume it. Pass null to give the motion back to the camera.
       setLookConsumer: function (fn) { lookConsumer = typeof fn === "function" ? fn : null; },
-      prepareOccluders: function (rootObj) { targeting.prepare(rootObj, cfg.MeshBVH); },
+      // Returns a promise that resolves when the aim ray's trees for rootObj are built; { sync: true } builds them now.
+      prepareOccluders: function (rootObj, opts) { return targeting.prepare(rootObj, cfg.MeshBVH, opts); },
       aimStats: targeting.stats
     };
   }
