@@ -5936,14 +5936,13 @@ window.EPI_BOOT = (function () {
         } else {
           glbGarageCarLoaded = true;
           glbGarageCarRoot = gltf.scene;
-          // The paint's clear-coat normal map holds swirls at about 0.3 mm per texel. Raster filters it through mipmaps;
-          // the path tracer samples it unfiltered, which shows as speckle (T12), so path tracing uses the paint without it.
+          // The paint's clear-coat swirl normal map repeats every 0.3 m and reads as a carbon-fiber dot grid in raster
+          // and as speckle in the path tracer (T12). A 15-year-old car's swirls show only inside a sharp highlight, so
+          // both renderers use the paint without it; the coat's wear comes from weatherCarPaint.
           gltf.scene.traverse(function (o) {
             const m = o.isMesh && o.material;
-            if (m && m.name === "gw_car_paint" && m.clearcoatNormalMap && !m.userData.pathTracerMaterial) {
-              const pt = m.clone();
-              pt.clearcoatNormalMap = null;
-              m.userData.pathTracerMaterial = pt;
+            if (m && m.name === "gw_car_paint" && !m.userData.weathered) {
+              m.clearcoatNormalMap = null;
               if (window.EPIPHANY_GARAGE_LIGHTING) window.EPIPHANY_GARAGE_LIGHTING.weatherCarPaint(THREE, m);
             }
           });
