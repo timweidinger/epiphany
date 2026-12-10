@@ -330,6 +330,15 @@ test("every car close-up spot is in open air at the car's current placement", as
   }
 });
 
+test("every garage close-up spot is in open air after the room layout moves", () => {
+  const { nav } = world();
+  const GW = require("../garage_world.js");
+  for (const [name, spot] of Object.entries(FP.GARAGE_SPOTS)) {
+    const eye = spot.moveWith ? GW.movePoint(spot.moveWith, spot.eye) : spot.eye;
+    assert.ok(FP.spotIsClear(nav, eye[0], eye[1], eye[2], null), name + " eye " + eye.map(v => v.toFixed(2)) + " is inside a wall or an object");
+  }
+});
+
 test("station look-around eases into its limits without a hard stop and comes straight back", () => {
   const lim = 0.7;
   let a = 0;

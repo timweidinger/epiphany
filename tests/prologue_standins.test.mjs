@@ -61,6 +61,15 @@ test("The stand-ins carry every anchor the prologue's triggers use", () => {
   }
 });
 
+test("The time clock's display is a panel the runtime can paint, and the supervisor stops 2 m from the station", () => {
+  const scene = new Obj();
+  const ent = S.mount("plant_entrance", { THREE, scene }).nodes;
+  assert.ok(ent.plant_entrance_time_clock_display instanceof THREE.Mesh, "a mesh, not an empty anchor");
+  const fl = S.mount("plant_floor", { THREE, scene }).nodes;
+  const a = fl.plant_floor_station.position, b = fl.plant_floor_supervisor_stop.position;
+  assert.ok(Math.abs(Math.hypot(a.x - b.x, a.z - b.z) - 2) < 0.05);
+});
+
 test("The office is closed except for its door: the desk is reached only through the doorway", () => {
   const nav = FP.createNav(S.buildCollision("plant_floor"), S.worldSpawn("plant_floor"));
   const o = S.SPACES.plant_floor.origin;
