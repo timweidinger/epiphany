@@ -427,3 +427,40 @@ test("build.sh bundles the human shaders ahead of the PBR system within the size
     assert.ok(!src.includes("\u2014"), `${rel} must contain zero em dashes`);
   }
 });
+
+test("Against the bundled Three.js r187, every human shader anchor exists, so no patch silently drops out", async () => {
+  const vm = await import("node:vm");
+  const ctx = { console, performance: { now: () => 0 }, document: { createElement: () => ({}) }, URL };
+  ctx.globalThis = ctx; ctx.window = ctx; ctx.self = ctx;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "dist", "vendor", "three-bundle.js"), "utf8"), ctx);
+  const THREE = ctx.THREE;
+  assert.equal(THREE.REVISION, "187", "the skin shader patches named r187 chunks; re-check them before upgrading");
+  const expand = (src) => src.replace(/#include <(\w+)>/g, (_m, c) => expand(THREE.ShaderChunk[c]));
+  for (const kind of Object.keys(HUMAN.HUMAN_SHADER_PATCHES)) {
+    const spec = HUMAN.HUMAN_SHADER_PATCHES[kind];
+    const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+    for (const chunk of Object.keys(spec.after).concat(Object.keys(spec.replace || {}))) {
+      assert.ok(shader.fragmentShader.includes("#include <" + chunk + ">"), `${kind}: r187 physical shader must include ${chunk}`);
+    }
+    assert.equal(HUMAN.patchHumanShader(shader, kind, null, kind === "skin" ? "#define HU_SKIN_CT\n" : ""), true, kind);
+    const full = expand(shader.fragmentShader);
+    for (const id of ["nonPerturbedNormal", "geometryNormal", "diffuseContribution", "multiScatteringCompensation", "iblIrradiance", "getIBLIrradiance(", "vMapUv"]) {
+      assert.ok(full.includes(id), `${kind}: expanded r187 shader must define ${id}`);
+    }
+  }
+});
+
+test("A baked skin map compiles its own variant: curvature, thickness and cavity come from the map", () => {
+  const mat = makeMat("mat_skin_fp_mechanic");
+  HUMAN.installHumanShader(mat, "skin");
+  const plainKey = mat.customProgramCacheKey();
+  const tex = { isTexture: true };
+  assert.equal(HUMAN.setSkinCtMap(mat, tex), true);
+  assert.notEqual(mat.customProgramCacheKey(), plainKey, "the map variant needs its own program");
+  assert.equal(HUMAN.getHumanUniforms(mat).uHumanSkinCT.value, tex);
+  const shader = makeShaderSource();
+  mat.onBeforeCompile(shader);
+  assert.ok(shader.fragmentShader.includes("#define HU_SKIN_CT"));
+  assert.ok(shader.fragmentShader.includes("huCav=huCT.b"));
+  assert.equal(shader.uniforms.uHumanSkinCT.value, tex);
+});

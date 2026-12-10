@@ -1512,7 +1512,7 @@ window.EPI_BOOT = (function () {
   "use strict";
   // The external scripts below, in order. tests/performance_engine.test.mjs keeps this list in step with the tags.
   // The later-act scripts in #laterActScripts join it through addCodeFiles when those acts are unlocked.
-  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "car_steam.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js", "prologue_standins.js"];
+  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "car_steam.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "act1_prologue.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js", "prologue_standins.js"];
   const WEIGHTS = { code: 0.25, models: 0.55, gpu: 0.12, frames: 0.08 };
   const frac = { code: 0, models: 0, gpu: 0, frames: 0 };
   const label = { code: "", models: "", gpu: "", frames: "" };
@@ -1971,6 +1971,7 @@ window.EPI_BOOT = (function () {
 <script src="act1_story.js"></script>
 <script src="act1_discovery.js"></script>
 <script src="act1_stage2.js"></script>
+<script src="act1_prologue.js"></script>
 <script src="assembly_verbs.js"></script>
 <script src="epiphany_hud.js"></script>
 <script src="garage_world.js"></script>
@@ -5560,6 +5561,14 @@ window.EPI_BOOT = (function () {
   function trackGarageModelBytes(url) { return garageGate.trackBytes(url); }
   function garageGateTick(nowMs) { return garageGate.tick(nowMs); }
   function whenGarageReady(fn) { garageGate.whenReady(fn); }
+  // Runs fn once garage_car.glb has loaded (or failed, or is not part of this build).
+  let garageCarFailed = false;
+  const garageCarWaiters = [];
+  function whenGarageCar(fn) {
+    const expected = !!window.EPIPHANY_GARAGE_WORLD && ((ASSET_MANIFEST && ASSET_MANIFEST.glbs) || []).indexOf("assets/garage_car.glb") !== -1;
+    if (!expected || glbGarageCarLoaded || garageCarFailed) fn(); else garageCarWaiters.push(fn);
+  }
+  function flushGarageCarWaiters() { garageCarWaiters.splice(0).forEach(function (fn) { fn(); }); }
   function startGarageSession() { garageGate.startSession(); }
 
   // Prologue loading, only behind the developer switch. Each space downloads while the player is in the one
@@ -5890,13 +5899,16 @@ window.EPI_BOOT = (function () {
         if (doorObj) interactables.push({ id: "house_door", label: "Go inside and sleep", mesh: doorObj, action: function () { triggerSleep(); } });
         // Before the static merge below, so the replaced garage.glb nodes are still findable by name
         if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
+        // The discovery hides the drain pan (it brings its own), so the pan stays out of the static merge.
+        if (act1Enabled && root.getObjectByName("drain_pan")) root.getObjectByName("drain_pan").userData.dynamic = true;
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
         // The aim ray's trees build on idle time behind the loading screen, which waits for them
         expectGarageAsset("occluders");
         Promise.resolve(FP.prepareOccluders(root)).then(function () { garageAssetDone("occluders"); }, function () { garageAssetDone("occluders"); });
         applyTimeOfDayLighting(state.timeOfDay !== "night");
         syncPartVisuals();
-        if (act1Enabled) {
+        // The discovery anchors to epi-garage's car nodes, so it is built once the car model is in too.
+        if (act1Enabled) whenGarageCar(function () {
           act1rt = window.EPIPHANY_ACT1.create({
             THREE: THREE, scene: scene, camera: camera, renderer: renderer, root: root, interactables: interactables,
             audio: AudioMgr,
@@ -5914,7 +5926,7 @@ window.EPI_BOOT = (function () {
             if (["workbench", "dyno", "ship", "phone", "house_door"].indexOf(t.id) !== -1) t.enabled = function () { return !act1rt.isActive(); };
           });
           if (act1WantsBegin) act1rt.begin();
-        }
+        });
       }, trackGarageModelBytes("assets/garage.glb"), function (err) {
         console.error("[garage] garage.glb failed to load", err);
         garageAssetsFailed.add("assets/garage.glb");
@@ -5937,6 +5949,7 @@ window.EPI_BOOT = (function () {
         } else {
           glbGarageCarLoaded = true;
           glbGarageCarRoot = gltf.scene;
+          flushGarageCarWaiters();
           // The paint's clear-coat swirl normal map repeats every 0.3 m and reads as a carbon-fiber dot grid in raster
           // and as speckle in the path tracer (T12). A 15-year-old car's swirls show only inside a sharp highlight, so
           // both renderers use the paint without it; the coat's wear comes from weatherCarPaint.
@@ -5952,6 +5965,7 @@ window.EPI_BOOT = (function () {
         garageAssetDone(part);
       }, trackGarageModelBytes(file), function (err) {
         console.error("[garage] " + file + " failed to load", err);
+        if (part === "car") { garageCarFailed = true; flushGarageCarWaiters(); }
         garageAssetDone(part);
       });
     });
@@ -6696,6 +6710,7 @@ window.EPI_BOOT = (function () {
   const act1Enabled = !!(window.EPIPHANY_ACT1 && window.EPIPHANY_ACT1.enabled());
   let act1rt = null;
   let act1WantsBegin = false;
+  let prologueRt = null; // act1_prologue.js: runs before the garage and the discovery runtime have loaded
   let customCamOverride = null; // { pos: Vector3, look: Vector3 } for deterministic macro inspection
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
@@ -8697,7 +8712,9 @@ window.EPI_BOOT = (function () {
     pendingRestoredFactoryState = null;
     if (factoryFloor && factoryFloor.setFactoryState) factoryFloor.setFactoryState(null);
     storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
-    state = SIM.startAct1(SIM.createInitialState());
+    // With the developer prologue switch on, a new game opens at the plant on Friday instead of in the garage.
+    const prologueStart = act1Enabled && SIM.isPrologueEnabled() ? SIM.startPrologue(SIM.createInitialState()) : null;
+    state = prologueStart && prologueStart.ok ? prologueStart.state : SIM.startAct1(SIM.createInitialState());
     FP.setPose(null);
     FP.requestLook();
     applyTimeOfDayLighting(state.timeOfDay !== "night");
@@ -8724,8 +8741,10 @@ window.EPI_BOOT = (function () {
     setTimeout(function () { titleEl.classList.add("hidden"); }, 660);
     document.getElementById("hud").classList.remove("hidden");
 
-    AudioMgr.playMusic("m_opening");
-    AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
+    if (state.phase !== "prologue") {
+      AudioMgr.playMusic("m_opening");
+      AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
+    }
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
     if (act1Enabled) {
       act1WantsBegin = true;
@@ -8970,9 +8989,24 @@ window.EPI_BOOT = (function () {
       return;
     }
 
+    // The prologue's runtime (act1_prologue.js) runs before the garage and the discovery runtime exist: it mounts the
+    // plant spaces itself, so it is created and ticked ahead of the gates below.
+    if (state.phase === "prologue" && act1Enabled && !prologueRt && window.EPIPHANY_PROLOGUE) {
+      prologueRt = window.EPIPHANY_PROLOGUE.create({
+        THREE: THREE, scene: scene, camera: camera, audio: AudioMgr, interactables: interactables,
+        getState: function () { return state; },
+        setState: function (next) { state = next; saveState(); updateHud(); },
+        // The drive home is over: the garage loads next, and the discovery begins once its runtime exists.
+        onHandOff: function () { act1WantsBegin = true; if (act1rt) act1rt.begin(); }
+      });
+    }
+    if (prologueRt) { prologueRt.update(dt, elapsed); if (!prologueRt.isAlive()) prologueRt = null; }
+
     // A plant space renders through this path behind its own loading screen; otherwise the garage's gates it.
     // Before its models start loading (the prologue switch starts the player in the plant) the garage is not drawn.
-    if (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs))) return;
+    // The prologue's own stand-in spaces and its drive draw without either gate.
+    const prologueView = !plantActive && prologueRt && prologueRt.ownsView();
+    if (!prologueView && (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs)))) return;
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
