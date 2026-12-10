@@ -362,12 +362,13 @@ def build_mirror(mats, parent, side):
     door = bpy.data.objects["car_door_skin_f" + side]
     xs = surface_hit([door], (sx * 2.0, 0.945, -0.76), (-sx, 0, 0))[0]
     bm = gw.new_bm()
-    car_interior.rbox(bm, (xs + sx * 0.140, 1.050, -0.735), (0.090, 0.056, 0.040), 0.037, mat=0, flat=(4, 3, 2))
+    # The housing's back is flat enough to frame the glass: a large edge radius would let the glass's ends show past it
+    car_interior.rbox(bm, (xs + sx * 0.140, 1.050, -0.735), (0.090, 0.056, 0.040), 0.018, mat=0, flat=(4, 3, 2))
     car_interior.rbox(bm, (xs + sx * 0.040, 1.022, -0.748), (0.032, 0.020, 0.018), 0.012, mat=0, flat=(2, 1, 1))
     sail = [(xs + sx * 0.004, 0.982, -0.835), (xs + sx * 0.004, 0.982, -0.690), (xs - sx * 0.010, 1.085, -0.805)]
     car_interior.flat_poly(bm, sail, 0, toward=(sx, 0.2, 0.0))
     gl = gw.new_bm()
-    car_interior.rbox(gl, (xs + sx * 0.140, 1.050, -0.6965), (0.078, 0.046, 0.0012), 0.010, mat=0)
+    car_interior.rbox(gl, (xs + sx * 0.140, 1.050, -0.6947), (0.066, 0.034, 0.0006), 0.008, mat=0)
     o1 = gw.obj_from_bm("car_mirror_" + side, bm, [mats["trim"]], parent=parent)
     o2 = gw.obj_from_bm("car_mirror_glass_" + side, gl, [mats["mirror"]], parent=parent)
     return [o1, o2]

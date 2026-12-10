@@ -336,6 +336,7 @@ async function main() {
       ["p6_ceiling", [1.4, 1.6, 1.4], [-0.4, 3.0, -1.4]],
       ["p7_wall_close", [-2.2, 1.5, -2.5], [-2.9, 1.3, -3.15]],
       ["p8_door_hardware", [-1.4, 1.6, 2.0], [-2.5, 2.0, 3.1]],
+      ["p9_driver_mirror", [-3.0, 1.45, -1.35], [-2.55, 1.05, -0.78]],
     ];
     const ONLY = (process.env.ONLY || "").split(",").filter(Boolean);
     const MODES = (process.env.MODES || "raster,pt").split(",");
