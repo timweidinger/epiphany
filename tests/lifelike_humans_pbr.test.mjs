@@ -53,7 +53,7 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
     assert.ok(count >= 8, `Expected >= 8 '${pivot}' pivots across all 8 humans, found ${count}`);
   }
 
-  // High-detail CC0 MakeHuman head + dual-layer eyeball + strand-by-strand hair vertex thresholds
+  // Head meshes hold the face and eyes; each character has a separate hair card mesh from tools/blender/human_hair.py
   const headMeshes = (gltf.meshes || []).filter((m) => (m.name || "").includes("_head_mesh"));
   assert.equal(headMeshes.length, 8, `Expected 8 distinct sculpted head meshes, found ${headMeshes.length}`);
   for (const hm of headMeshes) {
@@ -62,8 +62,22 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
       const acc = gltf.accessors[prim.attributes.POSITION];
       if (acc) verts += acc.count;
     }
-    assert.ok(verts >= 5000, `Head mesh ${hm.name} vertex count (${verts}) must be >= 5000 for CC0 anatomical face + eyes + hair`);
+    assert.ok(verts >= 3000, `Head mesh ${hm.name} vertex count (${verts}) must be >= 3000 for the anatomical face and eyes`);
   }
+  const hairMeshes = (gltf.meshes || []).filter((m) => /_hair_mesh$/.test(m.name || ""));
+  assert.equal(hairMeshes.length, 8, `Expected 8 hair card meshes, found ${hairMeshes.length}`);
+  let hairVerts = 0;
+  for (const hm of hairMeshes) {
+    assert.equal(hm.primitives.length, 1, `${hm.name} must be a single primitive (one draw call per character)`);
+    const attrs = hm.primitives[0].attributes;
+    assert.ok(attrs.COLOR_0 !== undefined, `${hm.name} must carry COLOR_0 (hair color variation, occlusion and hairline feathering)`);
+    assert.equal(gltf.accessors[attrs.COLOR_0].type, "VEC4", `${hm.name} COLOR_0 must keep its alpha channel`);
+    assert.ok(attrs.JOINTS_0 !== undefined, `${hm.name} must be skinned to the head bone`);
+    const count = gltf.accessors[attrs.POSITION].count;
+    assert.ok(count >= 1500, `${hm.name} has only ${count} vertices: too few for layered cards, brows and lashes`);
+    hairVerts += count;
+  }
+  assert.ok(hairVerts <= 48000, `All hair meshes together use ${hairVerts} vertices (budget 48000)`);
 
   // Embedded photogrammetry face (all 8 unique faces!), macro iris eye, alpha-masked hair strand card, and tailored cloth PBR maps
   assert.ok((gltf.images || []).length >= 38, `Expected >= 38 embedded PBR images, found ${(gltf.images || []).length}`);
@@ -93,18 +107,21 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
     assert.ok(em.pbrMetallicRoughness && em.pbrMetallicRoughness.baseColorTexture, `${eyeMatName} must embed iris/sclera texture`);
   }
 
-  for (const cname of ["saltpepper", "dark", "brown", "chestnut", "blonde", "auburn"]) {
-    const shellMat = matByName.get(`mat_hair_shell_${cname}`);
-    assert.ok(shellMat, `Missing Layer 1 opaque sculpted hair shell material: mat_hair_shell_${cname}`);
-    assert.equal(shellMat.alphaMode || "OPAQUE", "OPAQUE", `mat_hair_shell_${cname} must be OPAQUE (zero stippled holes)`);
-    assert.ok(shellMat.normalTexture, `mat_hair_shell_${cname} must embed directional strand normal texture`);
-    assert.ok(shellMat.pbrMetallicRoughness && shellMat.pbrMetallicRoughness.metallicRoughnessTexture, `mat_hair_shell_${cname} must embed anisotropic hair roughness ORM texture`);
-
-    const wispMat = matByName.get(`mat_hair_card_${cname}`);
-    assert.ok(wispMat, `Missing Layer 2 silky outer wisp material: mat_hair_card_${cname}`);
-    assert.equal(wispMat.alphaMode, "BLEND", `mat_hair_card_${cname} must use alphaMode BLEND (zero binary alpha-test MASK stippling)`);
-    assert.ok(wispMat.normalTexture, `mat_hair_card_${cname} must embed strand normal texture`);
+  // One hair card material per character, all sharing the three baked strand atlas textures
+  const hairAtlasSources = new Set();
+  for (const who of ["worker_machinist", "worker_machinist_young", "worker_mechanic", "worker_carpenter", "worker_packer", "investor_exec_m", "investor_exec_m2", "investor_exec_f"]) {
+    const hm = matByName.get(`mat_hair_card_${who}`);
+    assert.ok(hm, `Missing hair card material: mat_hair_card_${who}`);
+    assert.equal(hm.alphaMode, "BLEND", `mat_hair_card_${who} must use alphaMode BLEND (soft strand alpha, no binary MASK stippling)`);
+    assert.equal(hm.doubleSided, true, `mat_hair_card_${who} must be double sided`);
+    assert.ok(hm.normalTexture, `mat_hair_card_${who} must embed the strand normal texture`);
+    assert.ok(hm.pbrMetallicRoughness && hm.pbrMetallicRoughness.metallicRoughnessTexture, `mat_hair_card_${who} must embed the strand ID and roughness texture`);
+    const colorTex = hm.pbrMetallicRoughness && hm.pbrMetallicRoughness.baseColorTexture;
+    assert.ok(colorTex, `mat_hair_card_${who} must embed the strand color and alpha atlas`);
+    hairAtlasSources.add(gltf.textures[colorTex.index].source);
   }
+  assert.equal(hairAtlasSources.size, 1, "All 8 hair materials must share one strand color atlas image");
+  assert.equal(gltf.images[[...hairAtlasSources][0]].name, "tex_hair_atlas_color");
   const maskHairMats = mats.filter((m) => m.alphaMode === "MASK");
   assert.equal(maskHairMats.length, 0, `crew_workers.glb must have ZERO binary alphaMode MASK materials, found: ${maskHairMats.map((m) => m.name).join(", ")}`);
   assert.ok(matByName.get("mat_horn_button"), "Missing matte/satin dark horn suit button material: mat_horn_button");

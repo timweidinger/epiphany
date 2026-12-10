@@ -195,10 +195,10 @@
       // Smooth dome normal around the head axis so separate hair cards shade as one volume.
       vertBody: "vHuDome=normalMatrix*normalize(vec3(position.x,0.055,position.z-0.04));",
       replace: Object.freeze({
-        // Soft coverage with per-strand tip lengths instead of a hard alpha cutout.
+        // The baked strand alpha goes to alpha-to-coverage unsharpened: a threshold erodes fine strands (brows, stubble,
+        // wisps) or fattens them into blobs once mipmaps average the coverage.
         alphatest_fragment:
-          "#ifdef USE_ALPHATEST\n{float huTh=mix(0.72,alphaTest,huFine);diffuseColor.a=smoothstep(huTh,huTh+0.26,diffuseColor.a);" +
-          "if(diffuseColor.a<=0.004)discard;}\n#endif",
+          "#ifdef USE_ALPHATEST\nif(diffuseColor.a<alphaTest)discard;\n#endif",
         map_fragment:
           "#ifdef USE_MAP\n{vec4 sampledDiffuseColor=texture2D(map,vMapUv);\n" +
           // Pull each card toward the texture average so root-to-tip gradients stop reading as shingles.
@@ -235,16 +235,16 @@
           "vec3 huBt=cross(huQ1,huNg)*huSt0.y+cross(huNg,huQ0)*huSt1.y;if(dot(huBt,huBt)>1e-18)huT=normalize(huBt);}\n#endif\n" +
           "normal=normalize(mix(normal,normalize(vHuDome),HU_DOME));\n" +
           "huT=normalize(huT-normal*dot(normal,huT)+huT*0.02);\n" +
-          "float huNdv=abs(dot(huNg,normalize(vViewPosition)));\n" +
           // Top layers are lit, under layers and the gaps between clumps are occluded.
           "vec3 huNw=inverseTransformDirection(normal,viewMatrix);\n" +
           "huAo=mix(0.50,1.0,smoothstep(-0.55,0.55,huNw.y))*mix(0.58,1.0,smoothstep(0.18,0.55,huStrand));\n" +
-          "diffuseColor.a*=smoothstep(0.05,HU_FEATHER,huNdv+(huFine-0.5)*0.42);}",
+          // No edge-on alpha fade: layered cards hug the scalp, so the crown is always seen at a grazing angle and would go bald.
+          "}",
         lights_fragment_end:
           "{reflectedLight.directDiffuse*=huAo;reflectedLight.indirectDiffuse*=huAo;reflectedLight.directSpecular*=huAo;" +
           "reflectedLight.indirectSpecular*=huAo*0.30;}"
       }),
-      defines: "#define HU_SPEC_R 0.022\n#define HU_SPEC_TRT 0.036\n#define HU_RIM 0.14\n#define HU_FEATHER 0.30\n#define HU_DOME 0.70\n#define HU_FLATTEN 0.50\n"
+      defines: "#define HU_SPEC_R 0.022\n#define HU_SPEC_TRT 0.036\n#define HU_RIM 0.14\n#define HU_DOME 0.30\n#define HU_FLATTEN 0.15\n"
     }),
     eye: Object.freeze({
       globals: "uniform vec3 uHumanIris;\nvec3 huNg;vec3 huRadV=vec3(0.0);float huIris=0.0;float huRad=0.0;float huCatch=0.0;\n",

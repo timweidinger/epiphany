@@ -3101,6 +3101,15 @@
       cloned.metalness = 0.38;
       return cloned;
     }
+    // Hair cards: the path tracer has no alpha-to-coverage, so give it stochastic alpha instead of a hard 0.12 cutout
+    // (keeps wisps, brows, stubble and the feathered hairline that COLOR_0 alpha carries).
+    if (nm.indexOf("hair_card") !== -1 && typeof mat.clone === "function") {
+      const cloned = mat.clone();
+      cloned.transparent = true;
+      cloned.alphaTest = 0;
+      cloned.depthWrite = true;
+      return cloned;
+    }
     // Prevent three-gpu-pathtracer@0.0.28 grazing velvet sheen from whitening dark hoodies, navy blazers, and workwear
     if (typeof mat.sheen === "number" && mat.sheen > 0.05 && typeof mat.clone === "function") {
       const cloned = mat.clone();

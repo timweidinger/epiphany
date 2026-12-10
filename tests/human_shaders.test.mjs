@@ -143,7 +143,7 @@ test("Human materials classify by name: every crew skin, hair and eye material, 
 test("Each human shader patches the physical shader once and leaves an incomplete shader untouched", () => {
   const expectations = {
     skin: ["uniform sampler2D uHumanSkinLut", "#define RE_Direct RE_Direct_HumanSkin", "huThin", "huSp2"],
-    hair: ["#define RE_Direct RE_Direct_HumanHair", "huKK(huT1", "huKK(huT2", "huRim", "diffuseColor.a*=smoothstep"],
+    hair: ["#define RE_Direct RE_Direct_HumanHair", "huKK(huT1", "huKK(huT2", "huRim", "if(diffuseColor.a<alphaTest)discard;"],
     eye: ["uniform vec3 uHumanIris", "huPar", "huCatch", "HU_LID_SHADOW", "clearcoatNormal=huNg"]
   };
   for (const kind of Object.keys(expectations)) {
