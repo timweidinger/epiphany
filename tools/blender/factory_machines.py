@@ -1701,14 +1701,89 @@ def build_materials():
         normal_strength=0.44,
     )
 
-    # 14. Bright CNC-Milled 6061-T6 Machined Aluminum (Robot Jaws, Machined Manifolds)
+    # 14. Bright CNC-Milled 6061-T6 Machined Aluminum with Authentic Overlapping Circular CNC Face-Mill Stepover Marks
+    s_ma = 256
+    yy_ma, xx_ma = np.mgrid[0:s_ma, 0:s_ma].astype(np.float32)
+    u_ma = xx_ma / float(s_ma)
+    v_ma = yy_ma / float(s_ma)
+    # 3 overlapping linear shell-mill stepover lanes along U (period=1.0) with sweeping cycloidal cutter arcs!
+    lane_centers = (0.1667, 0.5000, 0.8333)
+    cutter_r = 0.255
+    mill_h = np.full((s_ma, s_ma), 0.50, dtype=np.float32)
+    mill_aniso = np.zeros((s_ma, s_ma), dtype=np.float32)
+    for li, vc in enumerate(lane_centers):
+        dv = ((v_ma - vc + 0.5) % 1.0) - 0.5
+        in_lane = np.abs(dv) < cutter_r
+        chord = np.sqrt(np.maximum(0.0, cutter_r * cutter_r - dv * dv))
+        # Sweeping circular cutter exit/entry phase along feed direction U (periodic integer harmonic = 24 steps/tile)
+        phase_fwd = (u_ma - chord) * (2.0 * math.pi * 24.0) + li * 1.15
+        phase_back = (u_ma + chord) * (2.0 * math.pi * 24.0) + li * 2.05
+        arc_ridge = np.sin(phase_fwd) * 0.62 + np.sin(phase_fwd * 2.0) * 0.14 + np.sin(phase_back) * 0.24
+        # Soft lane overlap shoulder fade so adjacent CNC passes intersect cleanly like a real 63mm face mill
+        edge_fade = np.clip((cutter_r - np.abs(dv)) / 0.032, 0.0, 1.0)
+        # Later lane cleanly overwrites earlier pass in the overlap region (just like physical stepover milling!)
+        w_lane = edge_fade * edge_fade * (3.0 - 2.0 * edge_fade)
+        lane_val = 0.50 + arc_ridge * 0.14 + (0.015 if (li % 2 == 0) else -0.015)
+        mill_h = np.where(in_lane, mill_h * (1.0 - w_lane) + lane_val * w_lane, mill_h)
+        # Tangent orientation angle modulates anisotropic specular roughness across each swept arc
+        arc_ang = np.arctan2(dv, np.maximum(chord, 1e-4))
+        aniso_val = np.cos(arc_ang * 2.0) * 0.5 + 0.5
+        mill_aniso = np.where(in_lane, mill_aniso * (1.0 - w_lane) + aniso_val * w_lane, mill_aniso)
+    ma_orm = np.stack([
+        np.ones((s_ma, s_ma), dtype=np.float32),
+        np.clip(0.16 + (1.0 - mill_aniso) * 0.060 + (mill_h - 0.5) * 0.045, 0.13, 0.26),
+        np.full((s_ma, s_ma), 0.94, dtype=np.float32),
+    ], axis=-1)
     mats["machined_alum"] = make_pbr_mat(
         "mat_machined_alum",
-        base_rgb=(0.76, 0.78, 0.81),
+        base_rgb=(0.79, 0.81, 0.84),
+        orm_img=_make_image("tex_machined_alum_orm", ma_orm, "Non-Color"),
+        normal_img=_make_image("tex_machined_alum_norm", _height_to_normal(mill_h, 1.25), "Non-Color"),
+        normal_strength=0.22,
+    )
+    # 14a. Bead-Blasted Anodized Aluminum (robot parallel-jaw gripper finger pads & actuator housings)
+    mats["anodized_alum"] = make_pbr_mat(
+        "mat_anodized_alum",
+        base_rgb=(0.54, 0.58, 0.63),
         normal_img=st_nrm_img,
-        roughness=0.20,
-        metallic=0.95,
-        normal_strength=0.26,
+        roughness=0.28,
+        metallic=0.88,
+        normal_strength=0.16,
+    )
+    # 14a2. Festo Pneumatic Blue Tubing, Loc-Line Segmented Coolant Nozzles (Blue/Orange) & Corrugated Polyamide Dress-Pack
+    mats["festo_blue"] = make_pbr_mat(
+        "mat_festo_blue",
+        base_rgb=(0.03, 0.28, 0.72),
+        roughness=0.28,
+        metallic=0.04,
+        clearcoat=0.40,
+        coat_roughness=0.22,
+    )
+    mats["locline_blue"] = make_pbr_mat(
+        "mat_locline_blue",
+        base_rgb=(0.025, 0.20, 0.64),
+        roughness=0.44,
+        metallic=0.04,
+        clearcoat=0.08,
+        coat_roughness=0.38,
+    )
+    mats["locline_orange"] = make_pbr_mat(
+        "mat_locline_orange",
+        base_rgb=(0.90, 0.28, 0.025),
+        roughness=0.42,
+        metallic=0.04,
+        clearcoat=0.08,
+        coat_roughness=0.36,
+    )
+    mats["polyamide_corrugated"] = make_pbr_mat(
+        "mat_polyamide_corrugated",
+        base_rgb=(0.045, 0.048, 0.054),
+        normal_img=mats["rubber"].node_tree.nodes["Image Texture"].image,
+        roughness=0.52,
+        metallic=0.06,
+        normal_strength=0.52,
+        clearcoat=0.18,
+        coat_roughness=0.40,
     )
 
     # 14b. Dedicated UV-Mapped Bright Satin Galvanized/Stainless Conveyor Roller Steel (#b2bac2, subtle axial brush streaks & faint bearing-end darkening)
@@ -2264,6 +2339,249 @@ class IndustrialMeshBuilder:
         self._merge_tmp(tmp, self._slot(mat_key), Matrix.Identity(4), Vector((0, 0, 0)), "box", uv_scale, None, smooth=True)
         tmp.free()
 
+    def add_corrugated_conduit(self, points_gltf, radius=0.018, rib_amp=0.0040, rib_pitch=0.022,
+                               mat_key="polyamide_corrugated", segs=7, uv_scale=4.0):
+        """Sweeps a realistic ribbed accordion corrugated polyamide robotic dress-pack conduit along 3D glTF points."""
+        if len(points_gltf) < 2:
+            return
+        ctrl = [g2b(*p) for p in points_gltf]
+        # Catmull-Rom smooth oversampling along control polyline for organic U-loops
+        dense = []
+        n_ctrl = len(ctrl)
+        sub_per_seg = 6
+        for i in range(n_ctrl - 1):
+            p0 = ctrl[max(0, i - 1)]
+            p1 = ctrl[i]
+            p2 = ctrl[i + 1]
+            p3 = ctrl[min(n_ctrl - 1, i + 2)]
+            for s in range(sub_per_seg):
+                t = s / float(sub_per_seg)
+                t2 = t * t
+                t3 = t2 * t
+                pt = 0.5 * (
+                    (2.0 * p1)
+                    + (-p0 + p2) * t
+                    + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+                    + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+                )
+                dense.append(pt)
+        dense.append(ctrl[-1])
+
+        # Arc-length resample at exact half-rib spacing so accordion ridges stay physically uniform
+        cum = [0.0]
+        for i in range(1, len(dense)):
+            cum.append(cum[-1] + (dense[i] - dense[i - 1]).length)
+        total_len = cum[-1]
+        if total_len < 1e-4:
+            return
+        step = max(0.005, rib_pitch * 0.5)
+        num_steps = max(4, int(round(total_len / step)))
+        # Keep even count so ends sit cleanly at collars
+        if num_steps % 2 != 0:
+            num_steps += 1
+        samples = []
+        di = 0
+        for k in range(num_steps + 1):
+            target = (k / float(num_steps)) * total_len
+            while di < len(cum) - 2 and cum[di + 1] < target:
+                di += 1
+            seg_len = max(cum[di + 1] - cum[di], 1e-6)
+            frac = max(0.0, min(1.0, (target - cum[di]) / seg_len))
+            samples.append(dense[di].lerp(dense[di + 1], frac))
+
+        tmp = bmesh.new()
+        rings = []
+        prev_up = Vector((0, 0, 1))
+        for i, p in enumerate(samples):
+            if i == 0:
+                tang = (samples[1] - samples[0]).normalized()
+            elif i == len(samples) - 1:
+                tang = (samples[-1] - samples[-2]).normalized()
+            else:
+                tang = (samples[i + 1] - samples[i - 1]).normalized()
+            if abs(tang.dot(prev_up)) > 0.94:
+                prev_up = Vector((1, 0, 0))
+            side = tang.cross(prev_up).normalized()
+            up = side.cross(tang).normalized()
+            prev_up = up
+            # Alternating corrugated accordion crest/trough radii
+            if i == 0 or i == len(samples) - 1:
+                r_loc = radius * 0.96
+            elif i % 2 == 1:
+                r_loc = radius + rib_amp
+            else:
+                r_loc = max(0.004, radius - rib_amp * 0.65)
+            ring = []
+            for k in range(segs):
+                a = 2.0 * math.pi * k / segs
+                v = p + (side * math.cos(a) + up * math.sin(a)) * r_loc
+                ring.append(tmp.verts.new(v))
+            rings.append(ring)
+
+        for i in range(len(rings) - 1):
+            r0, r1 = rings[i], rings[i + 1]
+            for k in range(segs):
+                kn = (k + 1) % segs
+                tmp.faces.new((r0[k], r0[kn], r1[kn], r1[k]))
+        tmp.faces.new(list(reversed(rings[0])))
+        tmp.faces.new(rings[-1])
+        bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
+        self._merge_tmp(tmp, self._slot(mat_key), Matrix.Identity(4), Vector((0, 0, 0)), "box", uv_scale, None, smooth=True)
+        tmp.free()
+
+    def add_servo_endcap(self, gx, gy, gz, radius, depth=0.028, axis="x", side=1.0, bolt_count=8,
+                         mat_cap="cast_iron", mat_ring="stainless", mat_bolt="chrome"):
+        """Machined circular robot servo-motor end-cap with beveled housing seam groove and 8 hex socket-head flange bolts."""
+        if axis == "x":
+            rx, ry, rz = 0.0, 0.0, math.pi * 0.5
+        elif axis == "z":
+            rx, ry, rz = math.pi * 0.5, 0.0, 0.0
+        else:
+            rx, ry, rz = 0.0, 0.0, 0.0
+
+        def _off(dist):
+            if axis == "x":
+                return (gx + side * dist, gy, gz)
+            if axis == "z":
+                return (gx, gy, gz + side * dist)
+            return (gx, gy + side * dist, gz)
+
+        # Outer beveled servo housing flange rim + dark recessed housing seam groove + raised machined cap plate
+        ox, oy, oz = _off(depth * 0.12)
+        self.add_cyl(ox, oy, oz, radius * 1.03, radius * 1.00, depth * 0.56, mat_cap, segs=12, bevel=min(0.004, radius * 0.06), rx=rx, ry=ry, rz=rz)
+        sx, sy, sz = _off(depth * 0.44)
+        self.add_cyl(sx, sy, sz, radius * 0.90, radius * 0.90, depth * 0.14, "sheet_charcoal", segs=12, bevel=0.0, rx=rx, ry=ry, rz=rz)
+        cx, cy, cz = _off(depth * 0.62)
+        self.add_cyl(cx, cy, cz, radius * 0.84, radius * 0.80, depth * 0.46, mat_ring, segs=12, bevel=min(0.0035, radius * 0.05), rx=rx, ry=ry, rz=rz)
+        px, py, pz = _off(depth * 0.90)
+        self.add_cyl(px, py, pz, radius * 0.28, radius * 0.25, depth * 0.24, mat_cap, segs=10, bevel=0.0, rx=rx, ry=ry, rz=rz)
+
+        # 8 Hex socket-head flange bolts evenly spaced on the bolt circle
+        bolt_r = radius * 0.68
+        head_r = max(0.0038, min(0.0075, radius * 0.088))
+        head_h = max(0.005, depth * 0.28)
+        for bi in range(bolt_count):
+            ang = 2.0 * math.pi * bi / float(bolt_count) + math.pi / float(bolt_count)
+            ca, sa = math.cos(ang) * bolt_r, math.sin(ang) * bolt_r
+            bx_o, by_o, bz_o = _off(depth * 0.92)
+            if axis == "x":
+                bx, by, bz = bx_o, gy + ca, gz + sa
+            elif axis == "z":
+                bx, by, bz = gx + ca, gy + sa, bz_o
+            else:
+                bx, by, bz = gx + ca, by_o, gz + sa
+            self.add_cyl(bx, by, bz, head_r, head_r, head_h, mat_bolt, segs=6, bevel=0.0, rx=rx, ry=ry, rz=rz)
+
+    def add_gusset_bracket(self, gx, gy, gz, leg_a, leg_b, thickness, plane="xy",
+                           sign_a=1.0, sign_b=1.0, mat_key="safety_yellow", bevel=0.002):
+        """Builds a welded 45-degree triangular corner gusset bracket plate in glTF coordinates."""
+        tmp = bmesh.new()
+        ht = thickness * 0.5
+        if plane == "xy":
+            pts2 = [(0.0, 0.0), (sign_a * leg_a, 0.0), (0.0, sign_b * leg_b)]
+            front = [tmp.verts.new(g2b(gx + x, gy + y, gz + ht)) for x, y in pts2]
+            back = [tmp.verts.new(g2b(gx + x, gy + y, gz - ht)) for x, y in pts2]
+        elif plane == "yz":
+            pts2 = [(0.0, 0.0), (sign_a * leg_a, 0.0), (0.0, sign_b * leg_b)]
+            front = [tmp.verts.new(g2b(gx + ht, gy + y, gz + z)) for y, z in pts2]
+            back = [tmp.verts.new(g2b(gx - ht, gy + y, gz + z)) for y, z in pts2]
+        else:
+            pts2 = [(0.0, 0.0), (sign_a * leg_a, 0.0), (0.0, sign_b * leg_b)]
+            front = [tmp.verts.new(g2b(gx + x, gy + ht, gz + z)) for x, z in pts2]
+            back = [tmp.verts.new(g2b(gx + x, gy - ht, gz + z)) for x, z in pts2]
+        tmp.faces.new(front)
+        tmp.faces.new(list(reversed(back)))
+        for k in range(3):
+            kn = (k + 1) % 3
+            tmp.faces.new((front[k], front[kn], back[kn], back[k]))
+        bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
+        if bevel > 0.0:
+            b_amt = min(bevel, thickness * 0.30, leg_a * 0.14, leg_b * 0.14)
+            if b_amt > 1e-4:
+                bmesh.ops.bevel(tmp, geom=list(tmp.edges), offset=b_amt, segments=1, affect="EDGES", clamp_overlap=True)
+        self._merge_tmp(tmp, self._slot(mat_key), Matrix.Identity(4), Vector((0, 0, 0)), "box", 1.5, None, smooth=False)
+        tmp.free()
+
+    def add_locline_nozzle(self, points_gltf, base_r=0.011, tip_r=0.0072):
+        """Sculpts an articulated CNC Loc-Line segmented ball-and-socket blue coolant hose with brass NPT collar and orange jet tip."""
+        if len(points_gltf) < 2:
+            return
+        pts = [Vector(p) for p in points_gltf]
+        # Brass NPT swivel collar at manifold root
+        d0 = (pts[1] - pts[0]).normalized()
+        rot0 = Vector((0, 0, 1)).rotation_difference(Vector((d0.x, -d0.z, d0.y))).to_matrix().to_4x4()
+
+        def _add_seg_cone(p_a, p_b, r1, r2, mat_k, segs=10):
+            va = g2b(p_a.x, p_a.y, p_a.z)
+            vb = g2b(p_b.x, p_b.y, p_b.z)
+            vec = vb - va
+            ln = vec.length
+            if ln < 1e-4:
+                return
+            mid = (va + vb) * 0.5
+            q = Vector((0, 0, 1)).rotation_difference(vec.normalized())
+            tmp = bmesh.new()
+            bmesh.ops.create_cone(tmp, cap_ends=True, cap_tris=False, segments=segs, radius1=r1, radius2=r2, depth=ln)
+            self._merge_tmp(tmp, self._slot(mat_k), q.to_matrix().to_4x4(), mid, "box", 3.0, None, smooth=True)
+            tmp.free()
+
+        # Brass hex mounting fitting
+        p_brass_end = pts[0] + d0 * 0.018
+        _add_seg_cone(pts[0], p_brass_end, base_r * 1.12, base_r * 1.12, "brass", segs=6)
+
+        # Sample 6 articulated blue Loc-Line ball-and-socket segments + final orange flared nozzle tip
+        seg_pts = [p_brass_end]
+        for i in range(1, len(pts)):
+            seg_pts.append(pts[i])
+        # Interpolate evenly to 7 waypoints (6 blue links + 1 orange jet tip)
+        cum = [0.0]
+        for i in range(1, len(seg_pts)):
+            cum.append(cum[-1] + (seg_pts[i] - seg_pts[i - 1]).length)
+        tot = max(cum[-1], 1e-4)
+        n_links = 7
+        wp = []
+        di = 0
+        for k in range(n_links + 1):
+            t_len = (k / float(n_links)) * tot
+            while di < len(cum) - 2 and cum[di + 1] < t_len:
+                di += 1
+            frac = max(0.0, min(1.0, (t_len - cum[di]) / max(cum[di + 1] - cum[di], 1e-6)))
+            wp.append(seg_pts[di].lerp(seg_pts[di + 1], frac))
+
+        for k in range(n_links):
+            pa, pb = wp[k], wp[k + 1]
+            r_start = base_r * (1.0 - (k / float(n_links)) * 0.25)
+            r_end = base_r * (1.0 - ((k + 1) / float(n_links)) * 0.25)
+            if k < n_links - 1:
+                # Blue Loc-Line ball-and-socket segment: flared socket bell -> narrow neck -> ball collar
+                p_mid = pa.lerp(pb, 0.62)
+                _add_seg_cone(pa, p_mid, r_start * 1.16, r_start * 0.78, "locline_blue", segs=10)
+                _add_seg_cone(p_mid, pb, r_start * 0.78, r_end * 1.12, "locline_blue", segs=10)
+            else:
+                # Bright orange Loc-Line tapered coolant jet tip aimed squarely at cutting zone!
+                p_tip = pa.lerp(pb, 0.45)
+                _add_seg_cone(pa, p_tip, r_start * 1.14, tip_r * 1.05, "locline_orange", segs=10)
+                _add_seg_cone(p_tip, pb, tip_r * 1.05, tip_r * 0.56, "locline_orange", segs=10)
+
+    def add_safety_interlock_switch(self, gx, gy, gz, facing_z=1.0):
+        """Yellow industrial door-interlock safety switch with stainless key tongue slot, M12 gland & red/green status LEDs."""
+        s = 1.0 if facing_z >= 0 else -1.0
+        # Mounting bracket plate + chamfered safety-yellow NEMA interlock body
+        self.add_box(gx, gy, gz, 0.056, 0.135, 0.048, "safety_yellow", bevel=0.005, segments=2)
+        # Black actuator head cap on top + stainless door tongue key slot
+        self.add_box(gx, gy + 0.082, gz, 0.054, 0.038, 0.048, "sheet_charcoal", bevel=0.004, segments=1)
+        self.add_box(gx - 0.028, gy + 0.082, gz, 0.022, 0.012, 0.026, "stainless", bevel=0.002, segments=1)
+        # Front diagnostic face bezel with green (locked/safe) and red (interlock trip) status LED lenses!
+        self.add_box(gx, gy + 0.006, gz + s * 0.026, 0.040, 0.068, 0.006, "cast_iron", bevel=0.002, segments=1)
+        self.add_cyl(gx - 0.009, gy + 0.022, gz + s * 0.030, 0.0065, 0.0065, 0.006, "led_green", segs=10, rx=math.pi * 0.5)
+        self.add_cyl(gx + 0.009, gy + 0.022, gz + s * 0.030, 0.0065, 0.0065, 0.006, "led_red_off", segs=10, rx=math.pi * 0.5)
+        # 4 Tiny stainless cover screws + bottom chrome M12 cable gland + armored conduit drop
+        for dx_s in (-0.018, 0.018):
+            for dy_s in (-0.048, 0.046):
+                self.add_cyl(gx + dx_s, gy + dy_s, gz + s * 0.026, 0.0032, 0.0032, 0.004, "chrome", segs=6, rx=math.pi * 0.5)
+        self.add_cyl(gx, gy - 0.082, gz, 0.010, 0.010, 0.026, "chrome", segs=8)
+        self.add_cyl(gx, gy - 0.140, gz, 0.007, 0.007, 0.095, "rubber", segs=8)
+
     def _merge_tmp(self, tmp, slot, rot_m, loc_v, uv_mode, uv_scale, local_extents, smooth):
         # Compute local UVs before moving if panel/carton
         tmp.faces.ensure_lookup_table()
@@ -2396,13 +2714,22 @@ def build_mach_cnc(mats):
     b.add_box( 0.07, 0.52, 0.480, 0.020, 0.08, 0.016, "chrome", bevel=0.003)
     # Dark oil/coolant drip plinth pan rim around floor base
     b.add_box(0.0, 0.095, 0.0, 0.99, 0.034, 0.97, "rubber", bevel=0.004, segments=1)
-    # Corner hex flange bolt arrays on front lower panels & upper front shrouds
+    # Corner hex flange bolt arrays & stainless button-head screws on front lower panels & beveled upper front shrouds
     for bx_p in (-0.39, -0.05, 0.05, 0.39):
-        for by_p in (0.21, 0.67):
-            b.add_cyl(bx_p, by_p, 0.478, 0.007, 0.007, 0.008, "stainless", segs=6, rx=math.pi * 0.5)
-    for bx_s in (-0.43, -0.35, 0.35, 0.43):
-        for by_s in (0.86, 1.36, 1.84):
-            b.add_cyl(bx_s, by_s, 0.462, 0.007, 0.007, 0.008, "cast_iron", segs=6, rx=math.pi * 0.5)
+        for by_p in (0.21, 0.44, 0.67):
+            b.add_cyl(bx_p, by_p, 0.478, 0.0075, 0.0055, 0.008, "chrome", segs=8, rx=math.pi * 0.5)
+    # Beveled front enclosure panel reveal seams + gleaming stainless button-head screw rows on upper shrouds
+    for sx_s in (-0.345, 0.345):
+        b.add_box(sx_s, 1.36, 0.461, 0.009, 1.16, 0.008, "cast_iron", bevel=0.002, segments=1)
+    for hy_s in (0.81, 1.88):
+        b.add_box(0.0, hy_s, 0.462, 0.92, 0.010, 0.009, "cast_iron", bevel=0.002, segments=1)
+    for bx_s in (-0.435, -0.358, 0.358, 0.435):
+        for by_s in (0.86, 1.11, 1.36, 1.61, 1.84):
+            b.add_cyl(bx_s, by_s, 0.464, 0.0075, 0.0052, 0.007, "chrome", segs=8, rx=math.pi * 0.5)
+    # Stainless button-head screws framing the sliding polycarbonate door top/bottom/side mullions
+    for dx_d in (-0.28, -0.10, 0.10, 0.28):
+        b.add_cyl(dx_d, 1.83, 0.477, 0.0065, 0.0045, 0.006, "chrome", segs=8, rx=math.pi * 0.5)
+        b.add_cyl(dx_d, 0.85, 0.476, 0.0065, 0.0045, 0.006, "chrome", segs=8, rx=math.pi * 0.5)
     # Flexible braided stainless pneumatic & coolant hoses + brass crimp ferrules routing along right/rear flank
     b.add_tube_path([(0.47, 0.34, -0.18), (0.53, 0.52, -0.26), (0.52, 0.92, -0.32), (0.47, 1.24, -0.24)], 0.012, "braided_hose", segs=8)
     b.add_tube_path([(0.47, 0.28, -0.24), (0.54, 0.44, -0.34), (0.53, 0.82, -0.38), (0.47, 1.12, -0.30)], 0.010, "rubber", segs=8)
@@ -2416,15 +2743,20 @@ def build_mach_cnc(mats):
         for lv in range(5):
             b.add_box(sx + (0.074 if sx > 0 else -0.074), 1.16 + lv * 0.085, -0.24, 0.014, 0.032, 0.26, "sheet_charcoal", bevel=0.003)
 
-    # Side frosted observation window on left flank + sheet-metal seam channels & hex fasteners (matching Haas DSLR ref!)
+    # Side frosted observation window on left flank + beveled sheet-metal seam channels & stainless button-head screws!
     b.add_box(-0.474, 1.38, 0.16, 0.014, 0.66, 0.36, "cast_iron", bevel=0.004, segments=1)
     b.add_box(-0.478, 1.38, 0.16, 0.010, 0.60, 0.30, "glass_cnc_window", bevel=0.002, segments=1)
-    # Recessed sheet-metal vertical panel seam channels & tiny stainless hex flange bolts on side shrouds
+    for wy_w in (1.07, 1.38, 1.69):
+        for wz_w in (0.00, 0.32):
+            b.add_cyl(-0.482, wy_w, wz_w, 0.006, 0.0042, 0.006, "chrome", segs=8, rz=math.pi * 0.5)
+    # Recessed beveled sheet-metal vertical & horizontal panel seam channels + stainless button-head screws on side shrouds
     for sx in (-0.472, 0.472):
-        b.add_box(sx, 1.38, -0.06, 0.008, 1.18, 0.010, "cast_iron", bevel=0.0)
+        sgn_s = 1.0 if sx > 0 else -1.0
+        b.add_box(sx, 1.38, -0.06, 0.009, 1.18, 0.012, "cast_iron", bevel=0.002, segments=1)
+        b.add_box(sx, 0.81,  0.00, 0.009, 0.012, 0.90, "cast_iron", bevel=0.002, segments=1)
         for by in (0.94, 1.24, 1.54, 1.82):
-            b.add_cyl(sx + (0.006 if sx > 0 else -0.006), by, -0.02, 0.007, 0.007, 0.008, "stainless", segs=6, rz=math.pi * 0.5)
-            b.add_cyl(sx + (0.006 if sx > 0 else -0.006), by, -0.42, 0.007, 0.007, 0.008, "stainless", segs=6, rz=math.pi * 0.5)
+            b.add_cyl(sx + sgn_s * 0.006, by, -0.02, 0.007, 0.0048, 0.007, "chrome", segs=8, rz=math.pi * 0.5)
+            b.add_cyl(sx + sgn_s * 0.006, by, -0.42, 0.007, 0.0048, 0.007, "chrome", segs=8, rz=math.pi * 0.5)
 
     # Illuminated brushed-stainless interior machining chamber + discrete 3D coiled aluminum swarf curls in chip trough!
     b.add_box(0.0, 1.34, -0.06, 0.68, 1.06, 0.04, "stainless_patina", bevel=0.006)
@@ -2476,11 +2808,11 @@ def build_mach_cnc(mats):
         b.add_box(sx, 0.96, 0.18, 0.075, 0.20, 0.16, "cast_iron", bevel=0.008)
         b.add_cyl(sx, 1.02, 0.18, 0.048, 0.048, 0.082, "stainless", segs=14, rz=math.pi * 0.5, bevel=0.004)
 
-    # Twin dark stainless/graphite flexible coolant delivery tubes + turned brass jet tips aimed at spindle (ZERO glowing cyan!)
-    b.add_tube_path([(-0.18, 1.56, 0.05), (-0.16, 1.36, 0.13), (-0.09, 1.19, 0.17)], 0.009, "cast_iron", segs=8)
-    b.add_tube_path([( 0.18, 1.56, 0.05), ( 0.16, 1.36, 0.13), ( 0.09, 1.19, 0.17)], 0.009, "cast_iron", segs=8)
-    b.add_cyl(-0.085, 1.18, 0.175, 0.008, 0.005, 0.024, "brass", segs=8, rz=0.55)
-    b.add_cyl( 0.085, 1.18, 0.175, 0.008, 0.005, 0.024, "brass", segs=8, rz=-0.55)
+    # Chamber braided steel coolant supply lines feeding up to the Z-head Loc-Line manifold (ZERO glowing cyan!)
+    b.add_tube_path([(-0.24, 1.72, -0.02), (-0.21, 1.56, 0.04), (-0.14, 1.50, 0.10)], 0.008, "braided_hose", segs=8)
+    b.add_tube_path([( 0.24, 1.72, -0.02), ( 0.21, 1.56, 0.04), ( 0.14, 1.50, 0.10)], 0.008, "braided_hose", segs=8)
+    b.add_cyl(-0.24, 1.72, -0.02, 0.012, 0.012, 0.020, "brass", segs=6, rx=math.pi * 0.5)
+    b.add_cyl( 0.24, 1.72, -0.02, 0.012, 0.012, 0.020, "brass", segs=6, rx=math.pi * 0.5)
 
     # Upper dark charcoal spindle head column tower & roof canopy (matches Haas DSLR silhouette!)
     b.add_box(0.0, 2.02, 0.0, 0.98, 0.24, 0.96, "sheet_charcoal", bevel=0.022, segments=2)
@@ -2555,35 +2887,92 @@ def build_mach_cnc(mats):
     add_stack_light_tower(b, root, mats, "cnc_beacon", 0.38, 2.14, -0.34)
     b.build_object(parent=root)
 
-    # Animated Child 1: Internal 5-Axis Tilting Trunnion Rotary Table + Machined 6061 Aluminum Manifold Workpiece!
+    # Animated Child 1: Internal 5-Axis Tilting Trunnion + Kurt-Style Machined Steel CNC Workholding Vise Clamping 6061 Billet!
     tr = IndustrialMeshBuilder("cnc_trunnion", mats)
-    tr.add_box(0.0, 0.0, 0.0, 0.38, 0.045, 0.22, "cast_iron", bevel=0.008)
-    tr.add_cyl(0.0, 0.036, 0.0, 0.105, 0.112, 0.032, "stainless", segs=20, bevel=0.004)
-    # Detailed CNC-machined 6061 aluminum manifold housing clamped on the trunnion rotary platter
-    tr.add_box(0.0, 0.095, 0.0, 0.19, 0.088, 0.132, "machined_alum", bevel=0.009, segments=2)
-    tr.add_box(0.0, 0.146, 0.0, 0.14, 0.024, 0.092, "machined_alum", bevel=0.006, segments=2)
-    for bx in (-0.058, 0.0, 0.058):
-        tr.add_cyl(bx, 0.095, 0.067, 0.022, 0.022, 0.008, "chrome", segs=16, rx=math.pi * 0.5, bevel=0.002)
-        tr.add_cyl(bx, 0.095, 0.070, 0.015, 0.015, 0.010, "cast_iron", segs=16, rx=math.pi * 0.5)
-    for sx in (-0.118, 0.118):
-        tr.add_box(sx, 0.075, 0.0, 0.032, 0.055, 0.045, "sheet_charcoal", bevel=0.004)
+    tr.add_box(0.0, 0.0, 0.0, 0.38, 0.042, 0.23, "cast_iron", bevel=0.006, segments=2)
+    tr.add_cyl(0.0, 0.030, 0.0, 0.118, 0.122, 0.024, "stainless", segs=20, bevel=0.003)
+    # Kurt D688-style precision-ground machined steel CNC workholding vise body + bright ground slide ways!
+    tr.add_box(0.0, 0.058, 0.004, 0.242, 0.038, 0.172, "cast_iron", bevel=0.005, segments=2)
+    for wx_v in (-0.104, 0.104):
+        tr.add_box(wx_v, 0.079, 0.004, 0.026, 0.008, 0.168, "stainless", bevel=0.002, segments=1)
+    # Twin side T-slot hold-down toe clamps + hex nuts bolting Kurt vise cleanly to trunnion platter
+    for sx_c in (-0.136, 0.136):
+        tr.add_box(sx_c, 0.056, 0.004, 0.036, 0.016, 0.052, "sheet_charcoal", bevel=0.003, segments=1)
+        tr.add_cyl(sx_c, 0.072, 0.004, 0.010, 0.010, 0.018, "chrome", segs=6)
+    # Fixed rear jaw tower (z = -0.068) & movable front jaw carrier (z = +0.068) with hardened serrated steel jaw plates!
+    tr.add_box(0.0, 0.108, -0.074, 0.228, 0.062, 0.030, "cast_iron", bevel=0.004, segments=2)
+    tr.add_box(0.0, 0.106,  0.074, 0.214, 0.058, 0.028, "cast_iron", bevel=0.004, segments=2)
+    # Hardened steel jaw plates with crisp horizontal serration step ribs & twin socket-head jaw bolts each
+    for jz_s, sgn_j in ((-0.055, 1.0), (0.055, -1.0)):
+        tr.add_box(0.0, 0.114, jz_s, 0.218, 0.054, 0.012, "stainless", bevel=0.002, segments=1)
+        # Serrated jaw grip ridges facing inward toward billet
+        for ry_s in (0.096, 0.106, 0.116, 0.126, 0.135):
+            tr.add_box(0.0, ry_s, jz_s + sgn_j * 0.006, 0.212, 0.004, 0.004, "chrome", bevel=0.0)
+        # Twin recessed stainless socket-head jaw cap screws on outer jaw faces
+        for bx_j in (-0.068, 0.068):
+            tr.add_cyl(bx_j, 0.114, jz_s - sgn_j * 0.022, 0.009, 0.009, 0.010, "chrome", segs=6, rx=math.pi * 0.5)
+    # Protruding Kurt vise machined brass hex leadscrew + thrust bearing collar on front (+Z) face!
+    tr.add_cyl(0.0, 0.060, 0.096, 0.024, 0.024, 0.014, "stainless", segs=16, rx=math.pi * 0.5, bevel=0.002)
+    tr.add_cyl(0.0, 0.060, 0.116, 0.012, 0.012, 0.036, "brass", segs=12, rx=math.pi * 0.5, bevel=0.002)
+    tr.add_cyl(0.0, 0.060, 0.138, 0.018, 0.018, 0.024, "brass", segs=6, rx=math.pi * 0.5, bevel=0.003)
+    # Gleaming CNC-machined 6061 aluminum manifold billet clamped cleanly in Kurt vise (top at local y = 0.158 -> world 1.158m!)
+    tr.add_box(0.0, 0.114, 0.0, 0.186, 0.066, 0.098, "machined_alum", bevel=0.005, segments=2, uv_scale=3.8)
+    tr.add_box(0.0, 0.151, 0.0, 0.156, 0.014, 0.082, "machined_alum", bevel=0.004, segments=2, uv_scale=3.8)
+    # Counterbored M6 bolt bosses & threaded brass sensor port on clamped aluminum manifold top
+    for mx_b in (-0.064, 0.064):
+        for mz_b in (-0.028, 0.028):
+            tr.add_cyl(mx_b, 0.157, mz_b, 0.0085, 0.0085, 0.004, "chrome", segs=10)
+            tr.add_cyl(mx_b, 0.158, mz_b, 0.0052, 0.0052, 0.004, "cast_iron", segs=8)
+    tr.add_cyl(0.0, 0.159, 0.028, 0.010, 0.010, 0.008, "brass", segs=6, bevel=0.001)
+    for bx in (-0.056, 0.0, 0.056):
+        tr.add_cyl(bx, 0.114, 0.050, 0.017, 0.017, 0.006, "chrome", segs=14, rx=math.pi * 0.5, bevel=0.001)
+        tr.add_cyl(bx, 0.114, 0.052, 0.011, 0.011, 0.007, "cast_iron", segs=12, rx=math.pi * 0.5)
     tr.build_object(parent=root, loc_gltf=(0.0, 1.00, 0.18))
 
-    # Animated Child 2: Z-Axis Plunging Spindle Head Carriage (cnc_spindle_z) -> Rotating BT40 Spindle (cnc_spindle)
+    # Animated Child 2: Z-Axis Plunging Spindle Head Carriage (cnc_spindle_z) + 4 Articulated Blue/Orange Loc-Line Nozzles -> Rotating CAT-40 Spindle!
     # Rests at y=1.56 so retracted endmill tip sits at y=1.215m (5.7cm cleanly above workpiece at 1.158m)
     spz = IndustrialMeshBuilder("cnc_spindle_z", mats)
-    spz.add_box(0.0, 0.16, -0.06, 0.20, 0.26, 0.16, "sheet_charcoal", bevel=0.012, segments=2)
-    spz.add_cyl(0.0, 0.06, 0.0, 0.105, 0.115, 0.20, "cast_iron", segs=18, bevel=0.008)
+    spz.add_box(0.0, 0.16, -0.06, 0.21, 0.26, 0.17, "sheet_charcoal", bevel=0.012, segments=2)
+    spz.add_cyl(0.0, 0.06, 0.0, 0.106, 0.116, 0.20, "cast_iron", segs=18, bevel=0.008)
+    # Bolted lower spindle nose housing flange + stainless coolant manifold ring feeding 4 articulated Loc-Line nozzles!
+    spz.add_cyl(0.0, -0.044, 0.0, 0.108, 0.108, 0.024, "stainless", segs=18, bevel=0.004)
+    for bi in range(8):
+        ang = 2.0 * math.pi * bi / 8.0
+        spz.add_cyl(math.cos(ang) * 0.094, -0.058, math.sin(ang) * 0.094, 0.0055, 0.0055, 0.008, "chrome", segs=6)
+    # 4 Articulated Blue/Orange Loc-Line Segmented Coolant Nozzles aimed cleanly at the cutting zone (0, -0.34, 0)!
+    locline_routes = [
+        [(-0.088, -0.054,  0.056), (-0.118, -0.155,  0.072), (-0.092, -0.255,  0.048), (-0.036, -0.318,  0.018)],
+        [( 0.088, -0.054,  0.056), ( 0.118, -0.155,  0.072), ( 0.092, -0.255,  0.048), ( 0.036, -0.318,  0.018)],
+        [(-0.088, -0.054, -0.052), (-0.115, -0.155, -0.068), (-0.088, -0.252, -0.044), (-0.035, -0.316, -0.016)],
+        [( 0.088, -0.054, -0.052), ( 0.115, -0.155, -0.068), ( 0.088, -0.252, -0.044), ( 0.035, -0.316, -0.016)],
+    ]
+    for lr in locline_routes:
+        spz.add_locline_nozzle(lr, base_r=0.0105, tip_r=0.0070)
     spz_obj = spz.build_object(parent=root, loc_gltf=(0.0, 1.56, 0.18))
 
+    # Rotating CAT-40 Spindle Taper Collar + Toolholder Retention V-Flange + ER-32 Collet Chuck + 4-Flute Carbide Endmill
     sp = IndustrialMeshBuilder("cnc_spindle", mats)
-    sp.add_cyl(0.0, 0.04, 0.0, 0.076, 0.092, 0.10, "stainless", segs=18, bevel=0.006)
-    sp.add_cyl(0.0, -0.05, 0.0, 0.044, 0.060, 0.10, "chrome", segs=16, bevel=0.004)
-    sp.add_cyl(0.0, -0.13, 0.0, 0.022, 0.034, 0.075, "brass", segs=14, bevel=0.003)
-    sp.add_cyl(0.0, -0.21, 0.0, 0.010, 0.010, 0.11, "chrome", segs=10, bevel=0.002)
-    for a_idx in range(4):
-        ang = a_idx * math.pi * 0.5
-        sp.add_box(math.cos(ang) * 0.050, -0.04, math.sin(ang) * 0.050, 0.016, 0.055, 0.016, "fanuc_orange", bevel=0.002)
+    # Brushed-stainless spindle nose housing + twin CAT-40 drive dogs + 6 nose cap bolts
+    sp.add_cyl(0.0, 0.045, 0.0, 0.076, 0.086, 0.078, "stainless", segs=18, bevel=0.005)
+    for sx_k in (-0.056, 0.056):
+        sp.add_box(sx_k, 0.002, 0.0, 0.022, 0.022, 0.016, "cast_iron", bevel=0.002, segments=1)
+    for bi in range(6):
+        ang = 2.0 * math.pi * bi / 6.0
+        sp.add_cyl(math.cos(ang) * 0.064, 0.004, math.sin(ang) * 0.064, 0.0048, 0.0048, 0.008, "chrome", segs=6)
+    # CAT-40 Taper Collar + Dual-Disc Toolholder Retention Flange with Recessed ATC Gripper V-Groove!
+    sp.add_cyl(0.0, -0.010, 0.0, 0.048, 0.058, 0.030, "chrome", segs=18, bevel=0.003)
+    sp.add_cyl(0.0, -0.032, 0.0, 0.062, 0.062, 0.014, "stainless", segs=18, bevel=0.003)   # Upper retention flange disc
+    sp.add_cyl(0.0, -0.046, 0.0, 0.046, 0.046, 0.016, "cast_iron", segs=16, bevel=0.002)   # Recessed V-groove ATC gripper neck
+    sp.add_cyl(0.0, -0.060, 0.0, 0.062, 0.058, 0.014, "stainless", segs=18, bevel=0.003)   # Lower retention flange disc
+    # Tapered ER-32 toolholder nose + blackened slotted ER-32 collet clamping nut
+    sp.add_cyl(0.0, -0.095, 0.0, 0.032, 0.044, 0.058, "chrome", segs=16, bevel=0.003)
+    sp.add_cyl(0.0, -0.138, 0.0, 0.028, 0.031, 0.036, "cast_iron", segs=12, bevel=0.003)
+    for a_idx in range(6):
+        ang = a_idx * math.pi / 3.0
+        sp.add_box(math.cos(ang) * 0.029, -0.138, math.sin(ang) * 0.029, 0.005, 0.026, 0.006, "stainless", bevel=0.0)
+    # 4-Flute Solid Carbide Endmill (chrome shank + TiAlN gold-brass flute cutting section; bottom tip at y = -0.265 -> world 1.215m!)
+    sp.add_cyl(0.0, -0.180, 0.0, 0.011, 0.011, 0.055, "chrome", segs=10, bevel=0.001)
+    sp.add_cyl(0.0, -0.236, 0.0, 0.010, 0.010, 0.058, "brass", segs=10, bevel=0.001)
     sp.build_object(parent=spz_obj, loc_gltf=(0.0, -0.08, 0.0))
 
     # Animated Child 3: 20-Tool Side ATC Rotary Carousel visible inside left chamber
@@ -2745,76 +3134,244 @@ def build_mach_robot(mats):
             b.add_cyl(lx, 0.016, lz, 0.042, 0.042, 0.028, "cast_iron", segs=10)
         b.add_box(lx, 0.28, 0.15, 0.036, 0.038, 0.48, "galv_steel", bevel=0.003)
 
-    # Yellow Structural Safety Perimeter Fence Posts + Wire-Mesh Back Panel (matches DSLR background!)
+    # Yellow Structural Safety Perimeter Cage: Chamfered Square Steel Posts, Bolted Floor Anchor Baseplates (4 Hex Lag Bolts Each), Corner Gussets & Door-Interlock Switch!
     for sx in (-0.46, 0.46):
-        b.add_box(sx, 0.92, -0.46, 0.058, 1.78, 0.058, "safety_yellow", bevel=0.008)
-        b.add_box(sx, 0.025, -0.46, 0.14, 0.036, 0.14, "cast_iron", bevel=0.004)
+        sgn_x = 1.0 if sx > 0 else -1.0
+        # Chamfered square yellow steel post + matte black plastic post cap
+        b.add_box(sx, 0.92, -0.46, 0.060, 1.78, 0.060, "safety_yellow", bevel=0.010, segments=2)
+        b.add_box(sx, 1.820, -0.46, 0.064, 0.016, 0.064, "sheet_charcoal", bevel=0.003, segments=1)
+        # Bolted cast-iron floor anchor baseplate + 4 chrome hex lag bolts & washers each!
+        b.add_box(sx, 0.018, -0.46, 0.165, 0.032, 0.165, "cast_iron", bevel=0.004, segments=1)
+        for bx_l in (-0.056, 0.056):
+            for bz_l in (-0.056, 0.056):
+                b.add_cyl(sx + bx_l, 0.036, -0.46 + bz_l, 0.013, 0.013, 0.005, "galv_steel", segs=10)
+                b.add_cyl(sx + bx_l, 0.045, -0.46 + bz_l, 0.009, 0.009, 0.014, "chrome", segs=6)
+        # Welded steel corner gusset brackets at post-to-rail corners & floor base
+        b.add_gusset_bracket(sx - sgn_x * 0.030, 1.74, -0.46, 0.105, 0.105, 0.018, plane="xy", sign_a=-sgn_x, sign_b=-1.0, mat_key="safety_yellow")
+        b.add_gusset_bracket(sx - sgn_x * 0.030, 0.96, -0.46, 0.085, 0.085, 0.016, plane="xy", sign_a=-sgn_x, sign_b=1.0, mat_key="safety_yellow")
+        b.add_gusset_bracket(sx - sgn_x * 0.030, 0.16, -0.46, 0.095, 0.095, 0.018, plane="xy", sign_a=-sgn_x, sign_b=1.0, mat_key="safety_yellow")
+        b.add_gusset_bracket(sx, 0.034, -0.430, 0.075, 0.075, 0.014, plane="yz", sign_a=1.0, sign_b=1.0, mat_key="cast_iron")
+        # Short chamfered side-wing return cage posts/rails framing robot pedestal without blocking conveyor
+        b.add_box(sx, 0.92, -0.18, 0.050, 1.74, 0.050, "safety_yellow", bevel=0.009, segments=2)
+        b.add_box(sx, 0.018, -0.18, 0.145, 0.030, 0.145, "cast_iron", bevel=0.004, segments=1)
+        for bx_l in (-0.048, 0.048):
+            for bz_l in (-0.048, 0.048):
+                b.add_cyl(sx + bx_l, 0.036, -0.18 + bz_l, 0.011, 0.011, 0.005, "galv_steel", segs=8)
+                b.add_cyl(sx + bx_l, 0.044, -0.18 + bz_l, 0.008, 0.008, 0.012, "chrome", segs=6)
+        for ry_w in (0.14, 0.94, 1.74):
+            b.add_box(sx, ry_w, -0.32, 0.038, 0.042, 0.28, "safety_yellow", bevel=0.006, segments=2)
+        b.add_gusset_bracket(sx, 1.72, -0.430, 0.085, 0.085, 0.016, plane="yz", sign_a=-1.0, sign_b=1.0, mat_key="safety_yellow")
+        b.add_gusset_bracket(sx, 0.16, -0.430, 0.085, 0.085, 0.016, plane="yz", sign_a=1.0, sign_b=1.0, mat_key="safety_yellow")
     for ry in (0.14, 0.94, 1.76):
-        b.add_box(0.0, ry, -0.46, 0.94, 0.046, 0.042, "safety_yellow", bevel=0.006)
+        b.add_box(0.0, ry, -0.46, 0.94, 0.046, 0.044, "safety_yellow", bevel=0.007, segments=2)
+    # Yellow door-interlock safety switch with red/green status LEDs mounted on right front return post!
+    b.add_safety_interlock_switch(0.46, 1.24, -0.145, facing_z=1.0)
     # Welded dark steel wire-mesh grid bars in rear safety fence
     for wx in (-0.32, -0.16, 0.0, 0.16, 0.32):
         b.add_box(wx, 0.95, -0.46, 0.010, 1.58, 0.010, "cast_iron", bevel=0.0)
     for wy in (0.34, 0.54, 0.74, 1.14, 1.34, 1.54):
         b.add_box(0.0, wy, -0.46, 0.86, 0.010, 0.010, "cast_iron", bevel=0.0)
-    # Floor cable conduit entering pedestal base
-    b.add_tube_path([(-0.44, 0.03, -0.32), (-0.28, 0.04, -0.30), (-0.16, 0.18, -0.30)], 0.026, "rubber", segs=8)
+    # Corrugated floor dress-pack feeder conduit + twin Festo air lines entering pedestal base
+    b.add_corrugated_conduit([(-0.44, 0.032, -0.32), (-0.30, 0.045, -0.30), (-0.17, 0.18, -0.30)], radius=0.020, rib_amp=0.004, rib_pitch=0.020)
+    b.add_tube_path([(-0.44, 0.026, -0.28), (-0.28, 0.036, -0.27), (-0.16, 0.16, -0.27)], 0.0065, "festo_blue", segs=8)
 
     add_stack_light_tower(b, root, mats, "robot_beacon", 0.42, 1.80, -0.46)
     b.build_object(parent=root)
 
-    # Articulated Hierarchy: robot_waist -> robot_shoulder -> robot_elbow -> robot_jaw_l & robot_jaw_r
+    # Articulated Hierarchy: robot_waist (J1) -> robot_shoulder (J2) -> robot_elbow (J3/J4/J5) -> robot_jaw_l & robot_jaw_r
     waist = IndustrialMeshBuilder("robot_waist", mats)
-    waist.add_cyl(0.0, 0.06, 0.0, 0.138, 0.128, 0.12, "fanuc_orange", segs=18, bevel=0.010)
+    waist.add_cyl(0.0, 0.06, 0.0, 0.140, 0.130, 0.12, "fanuc_orange", segs=18, bevel=0.010)
+    # Beveled J1 servo turret housing seam ring + 8 flange bolts
+    waist.add_cyl(0.0, 0.012, 0.0, 0.144, 0.144, 0.016, "sheet_charcoal", segs=18, bevel=0.003)
+    for bi in range(8):
+        ang = 2.0 * math.pi * bi / 8.0
+        waist.add_cyl(math.cos(ang) * 0.132, 0.024, math.sin(ang) * 0.132, 0.0055, 0.0055, 0.009, "chrome", segs=6)
     waist.add_tapered_prism(0.0, 0.17, 0.02, 0.23, 0.23, 0.18, 0.19, 0.18, "fanuc_orange", bevel=0.022, segments=3)
-    # Large rear black servo motor & counterbalance cylinder (matches KUKA DSLR ref!)
-    waist.add_cyl(-0.13, 0.18, -0.05, 0.062, 0.058, 0.22, "cast_iron", segs=16, rx=math.pi * 0.5, bevel=0.008)
-    waist.add_cyl(0.12, 0.17, -0.04, 0.050, 0.050, 0.16, "sheet_charcoal", segs=14, rx=math.pi * 0.5, bevel=0.006)
+    # Rear J1 servo motor & counterbalance cylinder with circular machined end-caps + 8 hex socket-head flange bolts each!
+    waist.add_cyl(-0.13, 0.18, -0.05, 0.062, 0.058, 0.20, "cast_iron", segs=16, rx=math.pi * 0.5, bevel=0.007)
+    waist.add_servo_endcap(-0.13, 0.18, -0.155, 0.058, depth=0.024, axis="z", side=-1.0, bolt_count=8, mat_cap="cast_iron", mat_ring="anodized_alum")
+    waist.add_cyl(0.12, 0.17, -0.04, 0.052, 0.050, 0.15, "sheet_charcoal", segs=14, rx=math.pi * 0.5, bevel=0.006)
+    waist.add_servo_endcap(0.12, 0.17, -0.118, 0.048, depth=0.022, axis="z", side=-1.0, bolt_count=8, mat_cap="sheet_charcoal", mat_ring="stainless")
+    # Base turret dress-pack strain-relief junction bracket + brass pneumatic bulkhead fittings
+    waist.add_box(-0.118, 0.10, -0.125, 0.052, 0.056, 0.048, "anodized_alum", bevel=0.004, segments=1)
+    waist.add_cyl(-0.135, 0.10, -0.135, 0.024, 0.024, 0.026, "cast_iron", segs=12, bevel=0.003)
+    for dx_f in (-0.012, 0.012):
+        waist.add_cyl(-0.108 + dx_f, 0.135, -0.125, 0.008, 0.008, 0.018, "brass", segs=6)
     waist_obj = waist.build_object(parent=root, loc_gltf=(0.0, 1.07, pz))
 
-    # Shoulder Pivot (rotates around X!)
+    # J2 Shoulder Pivot (rotates around X!) + Corrugated Polyamide Dress-Pack U-Loop & Twin Blue/Black Festo Pneumatic Lines!
     shoulder = IndustrialMeshBuilder("robot_shoulder", mats)
-    shoulder.add_cyl(0.0, 0.0, 0.0, 0.102, 0.102, 0.28, "cast_iron", segs=18, rz=math.pi * 0.5, bevel=0.008)
-    shoulder.add_cyl(0.155, 0.0, 0.0, 0.072, 0.072, 0.042, "stainless", segs=16, rz=math.pi * 0.5, bevel=0.005)
-    shoulder.add_cyl(-0.155, 0.0, 0.0, 0.064, 0.064, 0.065, "sheet_charcoal", segs=14, rz=math.pi * 0.5, bevel=0.005)
-    # Sculpted curved cast-orange lower arm casting + structural black cable clamps
-    shoulder.add_tapered_prism(0.0, 0.27, 0.02, 0.150, 0.170, 0.118, 0.135, 0.54, "fanuc_orange", bevel=0.020, segments=3)
-    for sx in (-0.076, 0.076):
-        shoulder.add_box(sx, 0.27, 0.02, 0.018, 0.42, 0.046, "cast_iron", bevel=0.004)
-    # Thick Black Corrugated Dress-Pack Cable Loop + Clamp Collars (matches ref_machine_6axis_robot_agv!)
-    shoulder.add_tube_path([(-0.08, -0.04, -0.10), (-0.13, 0.14, -0.14), (-0.12, 0.36, -0.11), (-0.08, 0.53, -0.04)], 0.032, "drag_chain_black", segs=10)
-    shoulder.add_tube_path([( 0.09, -0.02, -0.08), ( 0.12, 0.18, -0.11), ( 0.10, 0.40, -0.08), ( 0.06, 0.54, -0.03)], 0.020, "rubber", segs=8)
-    for cy in (0.14, 0.36):
-        shoulder.add_box(-0.105, cy, -0.09, 0.055, 0.036, 0.068, "cast_iron", bevel=0.004)
+    shoulder.add_cyl(0.0, 0.0, 0.0, 0.104, 0.104, 0.27, "cast_iron", segs=18, rz=math.pi * 0.5, bevel=0.008)
+    # Machined J2 circular servo-motor end-caps with 8 hex socket-head flange bolts & beveled seams on BOTH sides!
+    shoulder.add_servo_endcap( 0.138, 0.0, 0.0, 0.094, depth=0.032, axis="x", side= 1.0, bolt_count=8, mat_cap="cast_iron", mat_ring="stainless")
+    shoulder.add_servo_endcap(-0.138, 0.0, 0.0, 0.088, depth=0.036, axis="x", side=-1.0, bolt_count=8, mat_cap="sheet_charcoal", mat_ring="anodized_alum")
+    # Sculpted curved cast-orange lower arm casting + machined side stiffening ribs + beveled seam plate
+    shoulder.add_tapered_prism(0.0, 0.27, 0.02, 0.152, 0.170, 0.118, 0.135, 0.54, "fanuc_orange", bevel=0.020, segments=3)
+    for sx in (-0.078, 0.078):
+        shoulder.add_box(sx, 0.27, 0.02, 0.018, 0.42, 0.048, "cast_iron", bevel=0.004, segments=2)
+    # Corrugated Black Polyamide Dress-Pack Conduit (r=18mm, ribbed accordion segments) sweeping in an organic strain-relieved U-loop!
+    shoulder.add_corrugated_conduit(
+        [
+            (-0.118, -0.09, -0.115),
+            (-0.168, -0.10, -0.165),
+            (-0.188,  0.04, -0.175),
+            (-0.168,  0.22, -0.145),
+            (-0.135,  0.40, -0.095),
+            (-0.092,  0.54, -0.030),
+        ],
+        radius=0.018,
+        rib_amp=0.0042,
+        rib_pitch=0.022,
+        mat_key="polyamide_corrugated",
+        segs=7,
+    )
+    # Twin Blue & Black Festo Pneumatic Air Lines routed cleanly alongside lower arm dress-pack U-loop!
+    shoulder.add_tube_path(
+        [
+            (-0.095, -0.08, -0.115),
+            (-0.142, -0.08, -0.158),
+            (-0.162,  0.06, -0.166),
+            (-0.145,  0.24, -0.134),
+            (-0.112,  0.41, -0.084),
+            (-0.072,  0.55, -0.024),
+        ],
+        0.0062, "festo_blue", segs=8,
+    )
+    shoulder.add_tube_path(
+        [
+            (-0.082, -0.08, -0.110),
+            (-0.128, -0.07, -0.148),
+            (-0.148,  0.07, -0.154),
+            (-0.132,  0.25, -0.122),
+            (-0.100,  0.42, -0.074),
+            (-0.062,  0.55, -0.018),
+        ],
+        0.0056, "rubber", segs=8,
+    )
+    # Secondary right-side Festo blue pneumatic supply loop with strain-relief saddle clamps
+    shoulder.add_tube_path(
+        [(0.092, -0.04, -0.09), (0.128, 0.16, -0.115), (0.112, 0.38, -0.085), (0.068, 0.54, -0.025)],
+        0.0062, "festo_blue", segs=8,
+    )
+    # 3 Snug Bolted Dress-Pack Stand-Off Clamp Collars physically gripping the corrugated conduit & Festo hoses against the cast lower arm!
+    for cy_c, hx_c, hz_c, ax_c, az_c in (
+        (0.10, -0.182, -0.168, -0.078, -0.032),
+        (0.26, -0.162, -0.136, -0.074, -0.028),
+        (0.42, -0.128, -0.088, -0.066, -0.022),
+    ):
+        # Anodized stand-off strut arm bridging cleanly from lower-arm side rib to the dress-pack bundle
+        mx_s, mz_s = (hx_c + ax_c) * 0.5, (hz_c + az_c) * 0.5
+        dx_s, dz_s = hx_c - ax_c, hz_c - az_c
+        s_len = math.hypot(dx_s, dz_s)
+        s_yaw = math.atan2(-dz_s, dx_s)
+        shoulder.add_box(mx_s, cy_c, mz_s, s_len, 0.022, 0.018, "anodized_alum", bevel=0.003, segments=1, ry=s_yaw)
+        # Circular cast-iron wrap-around dress-pack collar seated directly around the corrugated hose + chrome pinch bolt!
+        shoulder.add_cyl(hx_c, cy_c, hz_c, 0.025, 0.025, 0.028, "cast_iron", segs=12, bevel=0.003)
+        shoulder.add_cyl(hx_c - 0.018, cy_c, hz_c - 0.014, 0.0048, 0.0048, 0.012, "chrome", segs=6, rz=math.pi * 0.5)
     shoulder_obj = shoulder.build_object(parent=waist_obj, loc_gltf=(0.0, 0.21, 0.0))
 
-    # Elbow Pivot (rotates around X!)
+    # J3 Elbow Pivot (rotates around X!) + Spring-Loaded Cable-Retractor Bracket + J4/J5 Bolted End-Caps + Forearm Dress-Pack!
     elbow = IndustrialMeshBuilder("robot_elbow", mats)
-    elbow.add_cyl(0.0, 0.0, 0.0, 0.088, 0.088, 0.24, "cast_iron", segs=18, rz=math.pi * 0.5, bevel=0.007)
-    elbow.add_cyl(0.130, 0.0, 0.0, 0.058, 0.058, 0.036, "stainless", segs=14, rz=math.pi * 0.5, bevel=0.004)
-    # Triple stacked rear black servo motor pack on elbow (exact KUKA DSLR detail!)
-    for mz in (-0.14, -0.19):
-        elbow.add_cyl(0.0, 0.04, mz, 0.058, 0.052, 0.12, "cast_iron", segs=14, rx=math.pi * 0.5, bevel=0.006)
+    elbow.add_cyl(0.0, 0.0, 0.0, 0.088, 0.088, 0.23, "cast_iron", segs=18, rz=math.pi * 0.5, bevel=0.007)
+    # Machined J3 circular servo-motor end-caps with 8 hex socket-head flange bolts on BOTH sides!
+    elbow.add_servo_endcap( 0.118, 0.0, 0.0, 0.082, depth=0.028, axis="x", side= 1.0, bolt_count=8, mat_cap="cast_iron", mat_ring="stainless")
+    elbow.add_servo_endcap(-0.118, 0.0, 0.0, 0.078, depth=0.028, axis="x", side=-1.0, bolt_count=8, mat_cap="sheet_charcoal", mat_ring="anodized_alum")
+    # Rear stacked servo motor pack on elbow with circular bolted end-cap!
+    elbow.add_cyl(0.0, 0.035, -0.145, 0.058, 0.054, 0.14, "cast_iron", segs=16, rx=math.pi * 0.5, bevel=0.006)
+    elbow.add_servo_endcap(0.0, 0.035, -0.218, 0.052, depth=0.022, axis="z", side=-1.0, bolt_count=8, mat_cap="cast_iron", mat_ring="anodized_alum")
+
     # Sculpted tapered cast-orange forearm extending forward (+Z toward pass-through conveyor!)
     elbow.add_tapered_prism(0.0, 0.0, 0.23, 0.122, 0.122, 0.082, 0.082, 0.44, "fanuc_orange", bevel=0.016, segments=3, rx=math.pi * 0.5)
-    # Upper black dress-pack guide box + arching corrugated dress-pack cable loop down to wrist!
-    elbow.add_box(0.0, 0.12, 0.04, 0.085, 0.068, 0.20, "sheet_charcoal", bevel=0.008)
-    elbow.add_tube_path([(-0.04, 0.12, -0.02), (-0.06, 0.16, 0.18), (-0.04, 0.10, 0.36), (0.0, 0.02, 0.46)], 0.028, "drag_chain_black", segs=10)
-    elbow.add_tube_path([( 0.05, 0.07, 0.02), ( 0.06, 0.11, 0.22), ( 0.04, 0.04, 0.44)], 0.010, "copper", segs=8)
-    # 6-Axis Wrist Flange + Machined Brushed-Aluminum Parallel-Jaw Gripper Actuator Block
-    elbow.add_cyl(0.0, 0.0, 0.46, 0.054, 0.048, 0.072, "cast_iron", segs=16, rx=math.pi * 0.5, bevel=0.005)
-    elbow.add_box(0.0, -0.062, 0.48, 0.155, 0.088, 0.098, "machined_alum", bevel=0.008, segments=2)
-    elbow.add_box(0.0, -0.022, 0.48, 0.110, 0.026, 0.084, "cast_iron", bevel=0.004)
+    # J4 Forearm Rotary Drive Seam Collar + 8 Perimeter Flange Bolts (z = 0.24)
+    elbow.add_cyl(0.0, 0.0, 0.24, 0.068, 0.068, 0.022, "sheet_charcoal", segs=18, rx=math.pi * 0.5, bevel=0.003)
+    elbow.add_cyl(0.0, 0.0, 0.256, 0.062, 0.062, 0.014, "stainless", segs=18, rx=math.pi * 0.5, bevel=0.002)
+    for bi in range(8):
+        ang = 2.0 * math.pi * bi / 8.0
+        elbow.add_cyl(math.cos(ang) * 0.056, math.sin(ang) * 0.056, 0.264, 0.0042, 0.0042, 0.007, "chrome", segs=6, rx=math.pi * 0.5)
+
+    # Spring-Loaded Cable-Retractor Bracket Mounted Atop Elbow (anodized saddle + coiled stainless retractor spring barrel + swivel clamp!)
+    elbow.add_box(0.0, 0.115, 0.02, 0.096, 0.058, 0.19, "sheet_charcoal", bevel=0.007, segments=2)
+    elbow.add_box(-0.048, 0.158, 0.05, 0.038, 0.044, 0.095, "anodized_alum", bevel=0.004, segments=1)
+    # Helical spring-retractor tube + coiled spring collar rings + sliding nylon dress-pack swivel bracket
+    elbow.add_cyl(-0.052, 0.168, 0.04, 0.020, 0.020, 0.145, "stainless", segs=14, rx=math.pi * 0.5, bevel=0.003)
+    for sp_z in (-0.018, 0.004, 0.026, 0.048, 0.070, 0.092):
+        elbow.add_cyl(-0.052, 0.168, sp_z, 0.024, 0.024, 0.009, "chrome", segs=12, rx=math.pi * 0.5)
+    elbow.add_cyl(-0.058, 0.168, 0.125, 0.027, 0.027, 0.030, "cast_iron", segs=14, rx=math.pi * 0.5, bevel=0.004)
+    # Forearm P-clip support bracket + Festo pneumatic solenoid manifold block on right flank of elbow
+    elbow.add_box(0.058, 0.105, 0.05, 0.044, 0.042, 0.092, "anodized_alum", bevel=0.004, segments=1)
+    elbow.add_box(0.052, 0.088, 0.25, 0.028, 0.034, 0.028, "cast_iron", bevel=0.003, segments=1)
+
+    # Corrugated Black Polyamide Forearm Dress-Pack Conduit (r=18mm) sweeping cleanly from elbow retractor to gripper!
+    elbow.add_corrugated_conduit(
+        [
+            (-0.078, 0.04, -0.04),
+            (-0.086, 0.155, -0.02),
+            (-0.068, 0.195,  0.12),
+            (-0.060, 0.168,  0.28),
+            (-0.044, 0.088,  0.41),
+            (-0.024, -0.005, 0.468),
+        ],
+        radius=0.018,
+        rib_amp=0.0040,
+        rib_pitch=0.022,
+        mat_key="polyamide_corrugated",
+        segs=7,
+    )
+    # Twin Blue & Black Festo Pneumatic Air Lines sweeping cleanly from elbow valve block into dual brass gripper fittings!
+    elbow.add_tube_path(
+        [
+            (0.062, 0.105, 0.08),
+            (0.076, 0.140, 0.22),
+            (0.068, 0.102, 0.36),
+            (0.048, 0.015, 0.455),
+            (0.042, -0.018, 0.474),
+        ],
+        0.0058, "festo_blue", segs=8,
+    )
+    elbow.add_tube_path(
+        [
+            (0.048, 0.105, 0.08),
+            (0.062, 0.132, 0.22),
+            (0.054, 0.094, 0.36),
+            (0.034, 0.012, 0.455),
+            (0.024, -0.018, 0.474),
+        ],
+        0.0052, "rubber", segs=8,
+    )
+    # J5 Wrist Pitch Clevis with Twin Machined Circular Servo-Motor End-Caps (8 Hex Socket-Head Bolts Each!)
+    elbow.add_cyl(0.0, 0.0, 0.445, 0.054, 0.050, 0.078, "cast_iron", segs=16, rx=math.pi * 0.5, bevel=0.005)
+    elbow.add_servo_endcap( 0.056, 0.0, 0.445, 0.040, depth=0.018, axis="x", side= 1.0, bolt_count=8, mat_cap="cast_iron", mat_ring="stainless")
+    elbow.add_servo_endcap(-0.056, 0.0, 0.445, 0.040, depth=0.018, axis="x", side=-1.0, bolt_count=8, mat_cap="cast_iron", mat_ring="stainless")
+
+    # 6-Axis Pneumatic Parallel-Jaw Gripper Actuator Block + Dual Brass Push-to-Connect Festo Air Fittings!
+    elbow.add_box(0.0, -0.062, 0.48, 0.162, 0.084, 0.098, "anodized_alum", bevel=0.007, segments=2)
+    elbow.add_box(0.0, -0.022, 0.48, 0.118, 0.024, 0.086, "cast_iron", bevel=0.004, segments=1)
+    elbow.add_box(0.0, -0.098, 0.48, 0.156, 0.016, 0.044, "stainless", bevel=0.002, segments=1)
+    # Brass Festo push-to-connect pneumatic fittings + corrugated gland collar atop gripper actuator
+    for fx_g in (0.024, 0.042):
+        elbow.add_cyl(fx_g, -0.014, 0.474, 0.0085, 0.0085, 0.018, "brass", segs=6)
+        elbow.add_cyl(fx_g, -0.002, 0.474, 0.0070, 0.0070, 0.008, "festo_blue", segs=8)
+    elbow.add_cyl(-0.024, -0.010, 0.468, 0.020, 0.020, 0.020, "brass", segs=8)
+    # 4 Stainless M4 socket-head screws on front face of gripper actuator block
+    for gx_b in (-0.062, 0.062):
+        for gy_b in (-0.042, -0.082):
+            elbow.add_cyl(gx_b, gy_b, 0.531, 0.0048, 0.0048, 0.006, "chrome", segs=6, rx=math.pi * 0.5)
     # Center brass servo torque driver spindle between the jaws
     elbow.add_cyl(0.0, -0.125, 0.48, 0.013, 0.013, 0.075, "brass", segs=10, bevel=0.002)
     elbow_obj = elbow.build_object(parent=shoulder_obj, loc_gltf=(0.0, 0.54, 0.0))
 
-    # Animated Pneumatic Parallel-Jaw Gripper Fingers (robot_jaw_l, robot_jaw_r) - slide along local X!
+    # Animated Pneumatic Parallel-Jaw Gripper Fingers (robot_jaw_l, robot_jaw_r) - Machined Anodized Aluminum Finger Pads!
     for jname, jsign in (("robot_jaw_l", -1.0), ("robot_jaw_r", 1.0)):
         jb = IndustrialMeshBuilder(jname, mats)
-        # Machined brushed-aluminum L-jaw body with cutout step & rubber friction pad (matches DSLR ref!)
-        jb.add_box(0.0, -0.045, 0.0, 0.026, 0.105, 0.044, "machined_alum", bevel=0.004, segments=2)
-        jb.add_box(-jsign * 0.012, -0.095, 0.0, 0.036, 0.032, 0.044, "machined_alum", bevel=0.004)
-        jb.add_box(-jsign * 0.026, -0.095, 0.0, 0.012, 0.030, 0.040, "rubber", bevel=0.002)
+        # Anodized aluminum L-jaw carrier with chamfered cutout step
+        jb.add_box(0.0, -0.045, 0.0, 0.026, 0.105, 0.046, "anodized_alum", bevel=0.004, segments=2)
+        jb.add_box(-jsign * 0.011, -0.095, 0.0, 0.036, 0.034, 0.046, "anodized_alum", bevel=0.004, segments=2)
+        # Replaceable machined anodized aluminum serrated gripper finger pad + 2 recessed stainless socket-head bolts!
+        jb.add_box(-jsign * 0.026, -0.095, 0.0, 0.011, 0.032, 0.042, "machined_alum", bevel=0.002, segments=1)
+        for py_s in (-0.104, -0.095, -0.086):
+            jb.add_box(-jsign * 0.0315, py_s, 0.0, 0.003, 0.003, 0.038, "chrome", bevel=0.0)
+        for pz_b in (-0.012, 0.012):
+            jb.add_cyl(jsign * 0.015, -0.095, pz_b, 0.0045, 0.0045, 0.006, "chrome", segs=6, rz=math.pi * 0.5)
         jb.build_object(parent=elbow_obj, loc_gltf=(jsign * 0.050, -0.106, 0.48))
 
     return root
@@ -2841,15 +3398,27 @@ def build_mach_wash(mats):
     b.add_box(0.0, 1.855, 0.0, 0.96, 0.036, 0.92, "stainless", bevel=0.008, segments=2)
     b.add_box(0.0, 0.105, 0.0, 0.96, 0.052, 0.92, "cast_iron", bevel=0.006, segments=1)
     b.add_box(0.0, 0.138, 0.0, 0.94, 0.022, 0.90, "rubber", bevel=0.003, segments=1)
-    # Corner vertical stainless weld-seam trim strips + perimeter corner hex bolt arrays!
+    # Corner vertical stainless weld-seam trim strips + perimeter corner hex bolt arrays & subtle welded gusset fillets!
     for sx in (-0.455, 0.455):
+        sgn_x = 1.0 if sx > 0 else -1.0
         for sz in (-0.435, 0.435):
+            sgn_z = 1.0 if sz > 0 else -1.0
             b.add_box(sx, 0.96, sz, 0.022, 1.72, 0.022, "stainless", bevel=0.004, segments=1)
             for by_b in (0.24, 0.62, 1.00, 1.38, 1.74):
-                b.add_cyl(sx, by_b, sz + (0.012 if sz > 0 else -0.012), 0.007, 0.007, 0.008, "cast_iron", segs=6, rx=math.pi * 0.5)
-    # Top crown perimeter hex bolts
+                b.add_cyl(sx, by_b, sz + sgn_z * 0.012, 0.0068, 0.0068, 0.008, "chrome", segs=6, rx=math.pi * 0.5)
+            # Subtle welded stainless triangular gusset fillets at top crown, lower plinth & leveling-foot frame junctions
+            b.add_gusset_bracket(sx, 1.836, sz + sgn_z * 0.006, 0.064, 0.064, 0.010, plane="xy", sign_a=-sgn_x, sign_b=-1.0, mat_key="stainless")
+            b.add_gusset_bracket(sx, 0.148, sz + sgn_z * 0.006, 0.056, 0.056, 0.010, plane="xy", sign_a=-sgn_x, sign_b=1.0, mat_key="stainless")
+            b.add_gusset_bracket(sx + sgn_x * 0.006, 1.836, sz, 0.060, 0.060, 0.010, plane="yz", sign_a=-1.0, sign_b=-sgn_z, mat_key="stainless")
+            b.add_gusset_bracket(sx + sgn_x * 0.006, 0.148, sz, 0.052, 0.052, 0.010, plane="yz", sign_a=1.0, sign_b=-sgn_z, mat_key="stainless")
+    # Welded stainless triangular brace fillets under inlet/outlet conveyor tunnel shroud hoods
+    for sign_x in (-1.0, 1.0):
+        for sz_g in (-0.255, 0.255):
+            b.add_gusset_bracket(sign_x * 0.466, 0.816, sz_g, 0.072, 0.072, 0.012, plane="xy", sign_a=sign_x, sign_b=-1.0, mat_key="stainless")
+            b.add_gusset_bracket(sign_x * 0.466, 1.356, sz_g, 0.068, 0.068, 0.012, plane="xy", sign_a=sign_x, sign_b=1.0, mat_key="stainless")
+    # Top crown perimeter stainless hex flange bolts
     for bx_t in (-0.38, -0.14, 0.14, 0.38):
-        b.add_cyl(bx_t, 1.855, 0.464, 0.007, 0.007, 0.008, "cast_iron", segs=6, rx=math.pi * 0.5)
+        b.add_cyl(bx_t, 1.855, 0.464, 0.007, 0.007, 0.008, "chrome", segs=6, rx=math.pi * 0.5)
 
     # Genuine Open 3D Recessed Brushed-316 Stainless Wash Chamber Interior (>0.55m deep pass-through!)
     # Bright brushed stainless interior side lining, ceiling reflector & sump drain deck so HDRI bounce illuminates chamber depth
@@ -3421,17 +3990,21 @@ def build_mach_conveyor(mats):
 
     # Heavy galvanized C-channel side rails (z = -0.425 and z = +0.425, zero neon cyan!)
     for sz in (-0.425, 0.425):
+        sgn_z = 1.0 if sz > 0 else -1.0
         # Vertical web + top & bottom C-channel flanges
         b.add_box(0.0, 0.855, sz, 1.00, 0.102, 0.024, "galv_steel", bevel=0.003, segments=1)
-        b.add_box(0.0, 0.908, sz + (0.012 if sz > 0 else -0.012), 1.00, 0.016, 0.054, "galv_steel", bevel=0.002, segments=1)
-        b.add_box(0.0, 0.802, sz + (0.012 if sz > 0 else -0.012), 1.00, 0.016, 0.054, "galv_steel", bevel=0.002, segments=1)
-        # Side mounting gusset bracket plates at leg junctions
+        b.add_box(0.0, 0.908, sz + sgn_z * 0.012, 1.00, 0.016, 0.054, "galv_steel", bevel=0.002, segments=1)
+        b.add_box(0.0, 0.802, sz + sgn_z * 0.012, 1.00, 0.016, 0.054, "galv_steel", bevel=0.002, segments=1)
+        # Side mounting gusset bracket plates at leg junctions + stainless M8 hex flange bolts!
         for gx in (-0.38, 0.38):
-            b.add_box(gx, 0.775, sz + (0.018 if sz > 0 else -0.018), 0.14, 0.095, 0.014, "galv_steel", bevel=0.002, segments=1)
-        # Dark hex bolt heads along top flange (6 bolts per side matching DSLR ref!)
+            b.add_box(gx, 0.775, sz + sgn_z * 0.018, 0.14, 0.095, 0.014, "galv_steel", bevel=0.002, segments=1)
+            for dx_g in (-0.044, 0.044):
+                b.add_cyl(gx + dx_g, 0.775, sz + sgn_z * 0.029, 0.0090, 0.0068, 0.009, "chrome", segs=6, rx=math.pi * 0.5, bevel=0.0)
+        # Crisp stainless M8 hex flange bolts (single tapered flange-to-hex mesh for 60 FPS 320-tile Mega-Line!)
         for bi in range(6):
             bx = -0.415 + bi * (1.0 / 6.0)
-            b.add_cyl(bx, 0.920, sz + (0.016 if sz > 0 else -0.016), 0.009, 0.009, 0.010, "cast_iron", segs=6, bevel=0.0)
+            b.add_cyl(bx, 0.921, sz + sgn_z * 0.016, 0.0102, 0.0074, 0.010, "chrome", segs=6, bevel=0.0)
+            b.add_cyl(bx, 0.855, sz + sgn_z * 0.017, 0.0092, 0.0068, 0.009, "chrome", segs=6, rx=math.pi * 0.5, bevel=0.0)
 
     # Cross-frame tie channels under rollers
     for cx in (-0.38, 0.38):
@@ -3442,9 +4015,9 @@ def build_mach_conveyor(mats):
         for lz in (-0.405, 0.405):
             b.add_box(lx, 0.435, lz, 0.050, 0.71, 0.050, "galv_steel", bevel=0.004, segments=1)
             # Threaded steel leveling spindle + bolted circular floor foot pad
-            b.add_cyl(lx, 0.055, lz, 0.012, 0.012, 0.08, "chrome", segs=8, bevel=0.0)
-            b.add_cyl(lx, 0.012, lz, 0.048, 0.046, 0.024, "galv_steel", segs=12, bevel=0.002)
-        # Horizontal H-frame lower crossbar + diagonal corner gussets
+            b.add_cyl(lx, 0.055, lz, 0.012, 0.012, 0.08, "chrome", segs=6, bevel=0.0)
+            b.add_cyl(lx, 0.012, lz, 0.048, 0.046, 0.024, "galv_steel", segs=10, bevel=0.002)
+        # Horizontal H-frame lower crossbar + welded steel corner gussets
         b.add_box(lx, 0.24, 0.0, 0.036, 0.042, 0.80, "galv_steel", bevel=0.003, segments=1)
 
     b.build_object(parent=root)
@@ -3467,25 +4040,49 @@ def build_conv_roller(mats):
 
 
 def build_prop_estop_sensor(mats):
-    """Bolted yellow E-stop mushroom box with armored flex conduit + stainless photoelectric part sensor."""
+    """Bolted yellow E-stop mushroom box with armored flex conduit + L-bracket photoelectric through-beam part sensors with M12 threaded cable connectors."""
     root = make_empty("prop_estop_sensor")
     b = IndustrialMeshBuilder("prop_estop_sensor_body", mats)
 
-    # Bolted galvanized side mounting bracket + yellow E-stop switch box + red mushroom button (matches DSLR ref!)
+    # Bolted galvanized side mounting bracket + yellow E-stop switch box + 4 stainless cover screws + red mushroom button!
     b.add_box(0.0, 0.81, 0.47, 0.13, 0.095, 0.10, "safety_yellow", bevel=0.007, segments=2)
     b.add_box(0.0, 0.76, 0.47, 0.132, 0.022, 0.102, "cast_iron", bevel=0.003)
+    for dx_e in (-0.048, 0.048):
+        for dz_e in (-0.034, 0.034):
+            b.add_cyl(dx_e, 0.860, 0.47 + dz_e, 0.0042, 0.0042, 0.005, "chrome", segs=6)
     b.add_cyl(0.0, 0.875, 0.47, 0.020, 0.022, 0.025, "cast_iron", segs=12)
     b.add_cyl(0.0, 0.896, 0.47, 0.030, 0.032, 0.024, "led_red", segs=14, bevel=0.004)
-    # Curved black armored flex conduit looping underneath conveyor rail
-    b.add_tube_path([(0.0, 0.75, 0.47), (0.04, 0.67, 0.49), (0.14, 0.64, 0.44), (0.22, 0.72, 0.38)], 0.014, "drag_chain_black", segs=8)
+    # Brass M20 conduit gland + curved black armored flex conduit looping underneath conveyor rail
+    b.add_cyl(0.0, 0.742, 0.47, 0.017, 0.017, 0.018, "brass", segs=6)
+    b.add_tube_path([(0.0, 0.735, 0.47), (0.04, 0.66, 0.49), (0.14, 0.64, 0.44), (0.22, 0.72, 0.38)], 0.014, "drag_chain_black", segs=8)
 
-    # Stainless upright photoelectric part sensor bracket + cylindrical sensor barrel + tiny green LED!
-    b.add_box(0.24, 0.94, 0.445, 0.028, 0.18, 0.018, "stainless", bevel=0.002)
-    b.add_cyl(0.24, 0.97, 0.415, 0.014, 0.014, 0.072, "stainless", segs=12, rx=math.pi * 0.5, bevel=0.002)
-    b.add_cyl(0.24, 0.97, 0.455, 0.011, 0.011, 0.014, "led_green", segs=10, rx=math.pi * 0.5)
-    # Matching retro-reflector bracket on opposite side rail
-    b.add_box(0.24, 0.94, -0.445, 0.028, 0.17, 0.018, "stainless", bevel=0.002)
-    b.add_box(0.24, 0.97, -0.425, 0.032, 0.044, 0.012, "chrome", bevel=0.002)
+    # Twin Opposed L-Bracket Photoelectric Through-Beam Part Sensors with M12 Threaded Cable Connectors (+Z Emitter & -Z Receiver)!
+    for sgn_z, led_mat in ((1.0, "led_green"), (-1.0, "led_amber")):
+        # 90-degree bent stainless L-bracket (horizontal rail foot + vertical slotted sensor arm) + M6 stainless flange bolts
+        b.add_box(0.24, 0.865, sgn_z * 0.456, 0.044, 0.056, 0.010, "stainless", bevel=0.0, segments=1)
+        b.add_box(0.24, 0.908, sgn_z * 0.440, 0.034, 0.010, 0.044, "stainless", bevel=0.0, segments=1)
+        b.add_box(0.24, 0.955, sgn_z * 0.458, 0.034, 0.095, 0.008, "stainless", bevel=0.0, segments=1)
+        for dx_m in (-0.012, 0.012):
+            b.add_cyl(0.24 + dx_m, 0.865, sgn_z * 0.464, 0.0052, 0.0052, 0.007, "chrome", segs=6, rx=math.pi * 0.5, bevel=0.0)
+        # Cylindrical M18 photoelectric through-beam sensor body + stainless hex locknuts + recessed optical lens facing inward!
+        b.add_cyl(0.24, 0.976, sgn_z * 0.432, 0.013, 0.013, 0.064, "sheet_charcoal", segs=10, rx=math.pi * 0.5, bevel=0.0)
+        b.add_cyl(0.24, 0.976, sgn_z * 0.448, 0.017, 0.017, 0.008, "chrome", segs=6, rx=math.pi * 0.5, bevel=0.0)
+        b.add_cyl(0.24, 0.976, sgn_z * 0.466, 0.017, 0.017, 0.008, "chrome", segs=6, rx=math.pi * 0.5, bevel=0.0)
+        b.add_cyl(0.24, 0.976, sgn_z * 0.398, 0.0095, 0.0095, 0.006, "glass_lidar", segs=8, rx=math.pi * 0.5, bevel=0.0)
+        # Status LED indicator ring on sensor tail
+        b.add_cyl(0.24, 0.976, sgn_z * 0.474, 0.0115, 0.0115, 0.010, led_mat, segs=8, rx=math.pi * 0.5, bevel=0.0)
+        # M12 Threaded Stainless Cable Connector (knurled chrome coupling nut + black strain-relief boot + looping sensor lead cable!)
+        b.add_cyl(0.24, 0.976, sgn_z * 0.490, 0.0095, 0.0095, 0.022, "chrome", segs=6, rx=math.pi * 0.5, bevel=0.0)
+        b.add_cyl(0.24, 0.976, sgn_z * 0.510, 0.0075, 0.0055, 0.020, "rubber", segs=6, rx=math.pi * 0.5, bevel=0.0)
+        b.add_tube_path(
+            [
+                (0.24, 0.976, sgn_z * 0.518),
+                (0.24, 0.935, sgn_z * 0.530),
+                (0.24, 0.845, sgn_z * 0.495),
+                (0.24, 0.775, sgn_z * 0.432),
+            ],
+            0.0045, "rubber", segs=5,
+        )
 
     b.build_object(parent=root)
     return root
@@ -3927,18 +4524,30 @@ def build_prop_hvac_unit(mats):
 
 
 def build_prop_safety_fence(mats):
-    """Modular yellow steel-post industrial wire-mesh perimeter safety fence panel (1.8m wide x 1.85m high)."""
+    """Modular chamfered yellow steel-post industrial wire-mesh perimeter safety fence panel with lag-bolted anchor plates, corner gussets & door-interlock switch."""
     root = make_empty("prop_safety_fence")
     b = IndustrialMeshBuilder("prop_safety_fence_body", mats)
 
     for sx in (-0.88, 0.88):
-        b.add_box(sx, 0.92, 0.0, 0.062, 1.84, 0.062, "safety_yellow_scuffed", bevel=0.007, segments=1)
-        b.add_box(sx, 0.016, 0.0, 0.18, 0.032, 0.18, "cast_iron", bevel=0.004, segments=1)
-        for bx_a in (-0.062, 0.062):
-            for bz_a in (-0.062, 0.062):
-                b.add_cyl(sx + bx_a, 0.038, bz_a, 0.009, 0.009, 0.014, "chrome", segs=6)
+        sgn_x = 1.0 if sx > 0 else -1.0
+        # Chamfered square yellow steel post + black end cap
+        b.add_box(sx, 0.92, 0.0, 0.064, 1.84, 0.064, "safety_yellow_scuffed", bevel=0.010, segments=2)
+        b.add_box(sx, 1.848, 0.0, 0.068, 0.016, 0.068, "sheet_charcoal", bevel=0.003, segments=1)
+        # Bolted floor anchor baseplate + 4 hex lag bolts with washers each!
+        b.add_box(sx, 0.016, 0.0, 0.185, 0.032, 0.185, "cast_iron", bevel=0.004, segments=1)
+        for bx_a in (-0.064, 0.064):
+            for bz_a in (-0.064, 0.064):
+                b.add_cyl(sx + bx_a, 0.034, bz_a, 0.014, 0.014, 0.005, "galv_steel", segs=10)
+                b.add_cyl(sx + bx_a, 0.044, bz_a, 0.0095, 0.0095, 0.015, "chrome", segs=6)
+        # Crisp welded steel corner gusset brackets at post-to-rail junctions & baseplate!
+        b.add_gusset_bracket(sx - sgn_x * 0.032, 1.76, 0.0, 0.115, 0.115, 0.018, plane="xy", sign_a=-sgn_x, sign_b=-1.0, mat_key="safety_yellow_scuffed")
+        b.add_gusset_bracket(sx - sgn_x * 0.032, 0.98, 0.0, 0.090, 0.090, 0.016, plane="xy", sign_a=-sgn_x, sign_b=1.0, mat_key="safety_yellow_scuffed")
+        b.add_gusset_bracket(sx - sgn_x * 0.032, 0.16, 0.0, 0.105, 0.105, 0.018, plane="xy", sign_a=-sgn_x, sign_b=1.0, mat_key="safety_yellow_scuffed")
+        b.add_gusset_bracket(sx, 0.032, 0.032, 0.072, 0.072, 0.014, plane="yz", sign_a=1.0, sign_b=1.0, mat_key="cast_iron")
     for fy in (0.14, 0.96, 1.78):
-        b.add_box(0.0, fy, 0.0, 1.74, 0.042, 0.038, "safety_yellow_scuffed", bevel=0.005, segments=1)
+        b.add_box(0.0, fy, 0.0, 1.74, 0.044, 0.040, "safety_yellow_scuffed", bevel=0.007, segments=2)
+    # Yellow door-interlock safety switch with red/green status LEDs on right post
+    b.add_safety_interlock_switch(0.84, 1.24, 0.042, facing_z=1.0)
     # Welded dark steel wire-mesh grid bars
     for wx in (-0.66, -0.44, -0.22, 0.0, 0.22, 0.44, 0.66):
         b.add_box(wx, 0.96, 0.0, 0.010, 1.62, 0.010, "cast_iron", bevel=0.0)

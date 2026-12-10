@@ -358,6 +358,50 @@
           }
           continue;
         }
+        if (spec.kind === "chamfer_box") {
+          // Precision CNC-machined block with crisp 45-degree chamfered top edges catching gleaming overhead specular highlights!
+          const hw = spec.w * 0.5;
+          const hh = spec.h * 0.5;
+          const hd = spec.d * 0.5;
+          const ch = Math.min(spec.chamfer || 0.0024, hw * 0.35, hh * 0.45, hd * 0.35);
+          const cw = hw - ch;
+          const cd = hd - ch;
+          const cy = hh - ch;
+          const tx = spec.x || 0, ty = spec.y || 0, tz = spec.z || 0;
+          const colBase = new THREE.Color(spec.color);
+          const colTop = new THREE.Color(spec.topColor || spec.color);
+          const colChamfer = new THREE.Color(spec.chamferColor || 0xe8edf4);
+          const pushQuad = function (a, b, c, d, nx, ny, nz, col, flatUv) {
+            const verts = [a, b, c, a, c, d];
+            const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
+            for (let k = 0; k < 6; k++) {
+              const px = verts[k][0] + tx, py = verts[k][1] + ty, pz = verts[k][2] + tz;
+              positions.push(px, py, pz);
+              normals.push(nx, ny, nz);
+              if (flatUv) uvs.push(0.02, 0.02);
+              else if (ay >= ax && ay >= az) uvs.push(px * 4.5, pz * 4.5);
+              else if (ax >= ay && ax >= az) uvs.push(pz * 4.5, py * 4.5);
+              else uvs.push(px * 4.5, py * 4.5);
+              colors.push(col.r, col.g, col.b);
+            }
+          };
+          const s45 = 0.70710678;
+          // Top flat milled deck (faces +Y, carries overlapping circular CNC face-mill arc marks!)
+          pushQuad([-cw, hh, -cd], [-cw, hh, cd], [cw, hh, cd], [cw, hh, -cd], 0, 1, 0, colTop, false);
+          // 4 Razor-smooth 45-degree chamfered 1.2mm top perimeter bevel strips (zero ridge stair-stepping!)
+          pushQuad([-hw, cy,  hd], [ hw, cy,  hd], [ cw, hh,  cd], [-cw, hh,  cd],  0,   s45,  s45, colChamfer, true);
+          pushQuad([ hw, cy, -hd], [-hw, cy, -hd], [-cw, hh, -cd], [ cw, hh, -cd],  0,   s45, -s45, colChamfer, true);
+          pushQuad([ hw, cy,  hd], [ hw, cy, -hd], [ cw, hh, -cd], [ cw, hh,  cd],  s45, s45,  0,   colChamfer, true);
+          pushQuad([-hw, cy, -hd], [-hw, cy,  hd], [-cw, hh,  cd], [-cw, hh, -cd], -s45, s45,  0,   colChamfer, true);
+          // 4 Vertical side walls
+          pushQuad([-hw, -hh,  hd], [ hw, -hh,  hd], [ hw, cy,  hd], [-hw, cy,  hd],  0, 0,  1, colBase, false);
+          pushQuad([ hw, -hh, -hd], [-hw, -hh, -hd], [-hw, cy, -hd], [ hw, cy, -hd],  0, 0, -1, colBase, false);
+          pushQuad([ hw, -hh,  hd], [ hw, -hh, -hd], [ hw, cy, -hd], [ hw, cy,  hd],  1, 0,  0, colBase, false);
+          pushQuad([-hw, -hh, -hd], [-hw, -hh,  hd], [-hw, cy,  hd], [-hw, cy, -hd], -1, 0,  0, colBase, false);
+          // Bottom face
+          pushQuad([-hw, -hh, -hd], [ hw, -hh, -hd], [ hw, -hh,  hd], [-hw, -hh,  hd], 0, -1, 0, colBase, false);
+          continue;
+        }
         let g;
         if (spec.kind === "cyl") {
           g = new THREE.CylinderGeometry(spec.rt, spec.rb, spec.h, spec.seg || 10);
@@ -2165,50 +2209,75 @@
         g.fillRect(Math.floor(w * 0.67), 6, 5, h - 12);
       }, 1, 1, false);
 
-      // Anisotropic CNC Face-Mill Fly-Cutter Toolpath Normal + Roughness PBR Pair for 6061-T6 Manifolds!
-      const manifoldHCanvas = document.createElement("canvas");
-      manifoldHCanvas.width = 256;
-      manifoldHCanvas.height = 256;
-      const mg = manifoldHCanvas.getContext("2d");
-      mg.fillStyle = "rgb(128,128,128)";
-      mg.fillRect(0, 0, 256, 256);
-      // Concentric overlapping CNC face-mill toolpath swirl arcs + fine linear feed marks
-      for (let row = 0; row < 4; row++) {
-        for (let col = 0; col < 4; col++) {
-          const cx = col * 64 + 32;
-          const cy = row * 64 + 32;
-          for (let r = 8; r <= 44; r += 5) {
-            mg.strokeStyle = (r % 10 === 0) ? "rgba(182,182,182,0.42)" : "rgba(76,76,76,0.36)";
-            mg.lineWidth = 1.6;
-            mg.beginPath();
-            mg.arc(cx, cy, r, 0, Math.PI * 2);
-            mg.stroke();
-          }
-        }
-      }
-      for (let y = 0; y < 256; y += 3) {
-        mg.fillStyle = (y % 6 === 0) ? "rgba(164,164,164,0.16)" : "rgba(92,92,92,0.14)";
-        mg.fillRect(0, y, 256, 1);
-      }
-      const manifoldNormalTex = makeNormalTexFromCanvas(manifoldHCanvas, 1.15, 2.0, 2.0);
-      // Calibrated high-value roughness modulation map (0.82..1.00) so material roughness=0.16 yields gleaming 0.13..0.16 CNC aluminum!
-      const manifoldRoughTex = makeCanvasTex(256, 256, function (g, w, h) {
-        g.fillStyle = "rgb(232,232,232)";
-        g.fillRect(0, 0, w, h);
-        for (let row = 0; row < 4; row++) {
-          for (let col = 0; col < 4; col++) {
-            const cx = col * 64 + 32;
-            const cy = row * 64 + 32;
-            for (let r = 10; r <= 42; r += 6) {
-              g.strokeStyle = (r % 12 === 0) ? "rgba(255,255,255,0.45)" : "rgba(196,196,196,0.45)";
-              g.lineWidth = 2.0;
-              g.beginPath();
-              g.arc(cx, cy, r, 0, Math.PI * 2);
-              g.stroke();
+      // Crisp 512x512 Analytic Overlapping Circular CNC Face-Mill Arc Stepover Normal + Anisotropic Roughness PBR Pair for 6061-T6 Manifolds!
+      // Zero random surface grain noise: pure overlapping 63mm indexable shell-mill cycloidal pass bands with crisp directional sheen.
+      const mfSize = 512;
+      const mfHeight = new Float32Array(mfSize * mfSize);
+      const mfRough = new Uint8Array(mfSize * mfSize * 4);
+      const mfNormal = new Uint8Array(mfSize * mfSize * 4);
+      const laneCenters = [0.16667, 0.50000, 0.83333];
+      const cutterR = 0.265;
+      const feedFreq = 22.0; // Sweeping 50mm shell-mill arcs per pass (silky crisp CNC face-mill sheen, zero coarse noise!)
+      for (let py = 0; py < mfSize; py++) {
+        const v = py / mfSize;
+        for (let px = 0; px < mfSize; px++) {
+          const u = px / mfSize;
+          let hVal = 0.5;
+          let aniso = 0.5;
+          for (let li = 0; li < laneCenters.length; li++) {
+            let dv = v - laneCenters[li];
+            if (dv > 0.5) dv -= 1.0;
+            if (dv < -0.5) dv += 1.0;
+            const adv = Math.abs(dv);
+            if (adv < cutterR) {
+              const chord = Math.sqrt(Math.max(0.0, cutterR * cutterR - dv * dv));
+              // Primary sweeping exit arc + softer trailing re-cut arc of multi-insert CNC face mill
+              const phFwd = (u - chord) * (Math.PI * 2.0 * feedFreq) + li * 1.18;
+              const phBack = (u + chord) * (Math.PI * 2.0 * feedFreq) + li * 2.09;
+              const arcRidge = Math.sin(phFwd) * 0.66 + Math.sin(phFwd * 2.0) * 0.12 + Math.sin(phBack) * 0.22;
+              const edgeT = Math.max(0.0, Math.min(1.0, (cutterR - adv) / 0.030));
+              const wLane = edgeT * edgeT * (3.0 - 2.0 * edgeT);
+              // Crisp stepover shoulder crease where adjacent CNC face-mill passes overlap
+              const shoulder = (li % 2 === 0 ? 0.018 : -0.018) + (edgeT < 0.85 ? -0.022 * (1.0 - edgeT) : 0.0);
+              const laneH = 0.5 + arcRidge * 0.14 + shoulder;
+              hVal = hVal * (1.0 - wLane) + laneH * wLane;
+              const arcAng = Math.atan2(dv, Math.max(chord, 0.001));
+              const laneAniso = Math.cos(arcAng * 2.0 + (li % 2 === 0 ? 0.0 : 0.35)) * 0.5 + 0.5;
+              aniso = aniso * (1.0 - wLane) + laneAniso * wLane;
             }
           }
+          const idx = py * mfSize + px;
+          mfHeight[idx] = hVal;
+          // Anisotropic roughness modulation (0.76..1.00) -> paired with roughness=0.16 yields gleaming 0.12..0.16 directional CNC sheen!
+          const rByte = Math.max(188, Math.min(255, Math.round((0.76 + (1.0 - aniso) * 0.18 + (hVal - 0.5) * 0.14) * 255)));
+          const o4 = idx * 4;
+          mfRough[o4] = rByte;
+          mfRough[o4 + 1] = rByte;
+          mfRough[o4 + 2] = rByte;
+          mfRough[o4 + 3] = 255;
         }
-      }, 2.0, 2.0, true);
+      }
+      const mfNormStr = 1.45;
+      for (let py = 0; py < mfSize; py++) {
+        const ym = ((py - 1 + mfSize) % mfSize) * mfSize;
+        const y0 = py * mfSize;
+        const yp = ((py + 1) % mfSize) * mfSize;
+        for (let px = 0; px < mfSize; px++) {
+          const xm = (px - 1 + mfSize) % mfSize;
+          const xp = (px + 1) % mfSize;
+          const nx = (mfHeight[y0 + xm] - mfHeight[y0 + xp]) * mfNormStr;
+          const ny = (mfHeight[ym + px] - mfHeight[yp + px]) * mfNormStr;
+          const nz = 1.0;
+          const inv = 1.0 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+          const o4 = (y0 + px) * 4;
+          mfNormal[o4] = Math.max(0, Math.min(255, Math.round((nx * inv * 0.5 + 0.5) * 255)));
+          mfNormal[o4 + 1] = Math.max(0, Math.min(255, Math.round((ny * inv * 0.5 + 0.5) * 255)));
+          mfNormal[o4 + 2] = Math.max(0, Math.min(255, Math.round((nz * inv * 0.5 + 0.5) * 255)));
+          mfNormal[o4 + 3] = 255;
+        }
+      }
+      const manifoldNormalTex = trackTex(configureTextureFiltering(new THREE.DataTexture(mfNormal, mfSize, mfSize, THREE.RGBAFormat), 1.0, 1.0, true));
+      const manifoldRoughTex = trackTex(configureTextureFiltering(new THREE.DataTexture(mfRough, mfSize, mfSize, THREE.RGBAFormat), 1.0, 1.0, true));
 
       // Supervisor Robotics QC SCADA Console Screen Texture
       const scadaHmiTex = makeCanvasTex(256, 192, function (g, w, h) {
@@ -2635,76 +2704,76 @@
             "}"
           ].join("\n")
         })),
-        // 4 Tuned PBR Materials for Pure Neutral-Silver CNC-Machined 6061-T6 Billet Aluminum Manifolds (#d8dde4, metalness 0.94, roughness 0.17)
+        // 4 Tuned PBR Materials for Pure Neutral-Silver CNC-Machined 6061-T6 Billet Aluminum Manifolds (#d8dde4, crisp CNC face-mill marks!)
         partStage0: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
           name: "factory_part_stage0",
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.22, 0.22),
+          normalScale: new THREE.Vector2(0.18, 0.18),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.34,
-          metalness: 0.84,
-          envMapIntensity: 1.22
+          roughness: 0.32,
+          metalness: 0.85,
+          envMapIntensity: 1.25
         }))),
         partStage1: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
           name: "factory_part_stage1",
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.28, 0.28),
+          normalScale: new THREE.Vector2(0.26, 0.26),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.17,
+          roughness: 0.16,
           metalness: 0.94,
-          envMapIntensity: 1.55
+          envMapIntensity: 1.48
         }))),
         partStage2: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
           name: "factory_part_stage2",
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.28, 0.28),
+          normalScale: new THREE.Vector2(0.26, 0.26),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.17,
+          roughness: 0.16,
           metalness: 0.94,
-          envMapIntensity: 1.55
+          envMapIntensity: 1.48
         }))),
         partStage3: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
           name: "factory_part_stage3",
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.28, 0.28),
+          normalScale: new THREE.Vector2(0.26, 0.26),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.17,
+          roughness: 0.16,
           metalness: 0.94,
-          envMapIntensity: 1.55
+          envMapIntensity: 1.48
         }))),
         partStage3Gen1: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
           name: "factory_part_stage3_gen1",
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.28, 0.28),
+          normalScale: new THREE.Vector2(0.26, 0.26),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.17,
+          roughness: 0.16,
           metalness: 0.94,
-          envMapIntensity: 1.55
+          envMapIntensity: 1.48
         }))),
         partStage3Gen2: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
           name: "factory_part_stage3_gen2",
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.28, 0.28),
+          normalScale: new THREE.Vector2(0.26, 0.26),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.17,
+          roughness: 0.16,
           metalness: 0.94,
-          envMapIntensity: 1.58
+          envMapIntensity: 1.50
         }))),
         partStage3Gen3: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
           name: "factory_part_stage3_gen3",
           vertexColors: true,
           normalMap: manifoldNormalTex,
-          normalScale: new THREE.Vector2(0.28, 0.28),
+          normalScale: new THREE.Vector2(0.26, 0.26),
           roughnessMap: manifoldRoughTex,
-          roughness: 0.17,
+          roughness: 0.16,
           metalness: 0.94,
-          envMapIntensity: 1.55
+          envMapIntensity: 1.48
         }))),
         partStage3Gen3Led: trackMat(new THREE.MeshStandardMaterial({
           color: 0x3b6e56,
@@ -2920,23 +2989,20 @@
           { kind: "box", w: 0.16, h: 0.025, d: 0.07, x: 0.12, y: 0, z: 0.06, ry: 0.65, color: 0xf7c774 }
         ]),
 
-        // Helper for True 3D Recessed Counterbored 6061-T6 Billet Aluminum CNC Manifolds (lean instanced tris for 60 FPS Mega-Line!)
+        // Helper for True 3D Recessed Counterbored 6061-T6 Billet Aluminum CNC Manifolds (chamfered 1.2mm top edges, M6 bolt bosses & threaded brass sensor port!)
         partStage0: buildMergedColoredGeo([
-          // Stage 0: Raw saw-cut 6061-T6 aluminum billet block (pure neutral-cool machined silver!)
-          { kind: "box", w: 0.200, h: 0.068, d: 0.140, x: 0, y: 0.034, z: 0, color: 0xcfd5dd },
-          { kind: "box", w: 0.192, h: 0.008, d: 0.132, x: 0, y: 0.072, z: 0, color: 0xdce1e8 },
-          { kind: "box", w: 0.180, h: 0.006, d: 0.120, x: 0, y: 0.078, z: 0, color: 0xe6ebf2 },
-          { kind: "box", w: 0.202, h: 0.006, d: 0.012, x: 0, y: 0.036, z: 0, color: 0x868c94 }
+          // Stage 0: Raw saw-cut 6061-T6 aluminum billet block with clean 1.5mm chamfered top edge
+          { kind: "chamfer_box", w: 0.200, h: 0.074, d: 0.140, chamfer: 0.0022, x: 0, y: 0.037, z: 0, color: 0xcfd5dd, topColor: 0xe2e7ee, chamferColor: 0xf4f7fb },
+          { kind: "box", w: 0.202, h: 0.005, d: 0.010, x: 0, y: 0.036, z: 0, color: 0x868c94 }
         ]),
         partStage1: buildMergedColoredGeo([
-          // Stage 1: True 3D recessed counterbored 6061-T6 billet aluminum manifold (pure neutral silver #d8dde4, zero coplanar Z-fighting!)
-          // Recessed central billet core inset inside end walls (x in [-0.106, +0.106]) & leaving 23mm cavity behind perforated Z flanks
+          // Stage 1: True 3D recessed counterbored 6061-T6 billet aluminum manifold (pure neutral silver #d8dde4, chamfered 1.2mm top edges, M6 bolt bosses & brass sensor port!)
           { kind: "box", w: 0.212, h: 0.056, d: 0.104, x: 0, y: 0.031, z: 0, color: 0xd8dde4 },
-          // Watertight machined left/right end walls & top/bottom deck flanges sealing the hollow side bays (pure neutral silver #d8dde4!)
           { kind: "box", w: 0.008, h: 0.062, d: 0.150, x: -0.110, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.008, h: 0.062, d: 0.150, x:  0.110, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.220, h: 0.006, d: 0.148, x: 0, y: 0.003, z: 0, color: 0xccd2da },
-          { kind: "box", w: 0.220, h: 0.006, d: 0.148, x: 0, y: 0.062, z: 0, color: 0xe2e7ee },
+          // Chamfered 1.2mm machined upper deck catching crisp overhead specular edge glints
+          { kind: "chamfer_box", w: 0.222, h: 0.015, d: 0.150, chamfer: 0.0028, x: 0, y: 0.0685, z: 0, color: 0xd8dde4, topColor: 0xe6ebf2, chamferColor: 0xeaf0f6 },
           // 3 True 3D recessed 12-sided counterbore fluid pockets along +Z flank (x = -0.076, 0, +0.076)
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x: -0.076, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.000, y: 0.031, z:  0.076, color: 0xd8dde4 },
@@ -2945,40 +3011,54 @@
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x: -0.076, y: 0.031, z: -0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.000, y: 0.031, z: -0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.076, y: 0.031, z: -0.076, color: 0xd8dde4 },
-          // Stepped CNC-milled flange ribs + chamfered upper deck + 2 true 3D top counterbored bolt-boss holes!
-          { kind: "box", w: 0.214, h: 0.009, d: 0.138, x: 0, y: 0.069, z: 0, color: 0xe2e7ee },
-          { kind: "box", w: 0.200, h: 0.009, d: 0.122, x: 0, y: 0.077, z: 0, color: 0xe8edf4 },
-          { kind: "box", w: 0.020, h: 0.014, d: 0.118, x: -0.096, y: 0.086, z: 0, color: 0xe2e7ee },
-          { kind: "box", w: 0.020, h: 0.014, d: 0.118, x:  0.096, y: 0.086, z: 0, color: 0xe2e7ee },
-          { kind: "box", w: 0.024, h: 0.014, d: 0.114, x:  0.000, y: 0.086, z: 0, color: 0xe0e5ec },
-          { kind: "counterbore", bw: 0.068, bh: 0.096, rOut: 0.018, rIn: 0.012, chamferDepth: 0.003, boreDepth: 0.014, seg: 12, rx: -Math.PI / 2, x: -0.052, y: 0.094, z: 0, color: 0xe6ebf2 },
-          { kind: "counterbore", bw: 0.068, bh: 0.096, rOut: 0.018, rIn: 0.012, chamferDepth: 0.003, boreDepth: 0.014, seg: 12, rx: -Math.PI / 2, x:  0.052, y: 0.094, z: 0, color: 0xe6ebf2 },
-          // Machined 12-sided end-port boss fitting (pure neutral silver #d8dde4 along X)
-          { kind: "cyl", rt: 0.014, rb: 0.014, h: 0.012, seg: 12, rx: Math.PI / 2, ry: Math.PI / 2, x: 0.116, y: 0.032, z: 0, color: 0xd8dde4 }
+          // Chamfered CNC-milled center plateau + 2 true 3D top counterbored fluid bosses + 4 recessed M6 corner bolt bosses!
+          { kind: "chamfer_box", w: 0.162, h: 0.015, d: 0.104, chamfer: 0.0024, x: 0, y: 0.0835, z: 0, color: 0xdce1e8, topColor: 0xe8edf4, chamferColor: 0xecf1f7 },
+          { kind: "counterbore", bw: 0.062, bh: 0.084, rOut: 0.017, rIn: 0.011, chamferDepth: 0.003, boreDepth: 0.013, seg: 12, rx: -Math.PI / 2, x: -0.044, y: 0.0915, z: 0, color: 0xe6ebf2 },
+          { kind: "counterbore", bw: 0.062, bh: 0.084, rOut: 0.017, rIn: 0.011, chamferDepth: 0.003, boreDepth: 0.013, seg: 12, rx: -Math.PI / 2, x:  0.044, y: 0.0915, z: 0, color: 0xe6ebf2 },
+          // 4 Recessed counterbored M6 corner bolt bosses on top deck flange
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x: -0.092, y: 0.0772, z: -0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x: -0.092, y: 0.0774, z: -0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x:  0.092, y: 0.0772, z: -0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x:  0.092, y: 0.0774, z: -0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x: -0.092, y: 0.0772, z:  0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x: -0.092, y: 0.0774, z:  0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x:  0.092, y: 0.0772, z:  0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x:  0.092, y: 0.0774, z:  0.052, color: 0x181c22 },
+          // Threaded brass sensor port detail (hex brass fitting + threaded collar + dark sensor core on +X end face & top bridge)
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.010, seg: 6, rx: Math.PI / 2, ry: Math.PI / 2, x: 0.118, y: 0.032, z: 0, color: 0xd4a438 },
+          { kind: "cyl", rt: 0.009, rb: 0.009, h: 0.008, seg: 10, rx: Math.PI / 2, ry: Math.PI / 2, x: 0.125, y: 0.032, z: 0, color: 0xb08024 },
+          { kind: "cyl", rt: 0.009, rb: 0.009, h: 0.009, seg: 6, x: 0, y: 0.095, z: 0.032, color: 0xd4a438 },
+          { kind: "cyl", rt: 0.005, rb: 0.005, h: 0.005, seg: 8, x: 0, y: 0.100, z: 0.032, color: 0x22262e }
         ]),
         partStage2: buildMergedColoredGeo([
-          // Stage 2: Washed & deburred gleaming 6061 billet manifold (pure neutral silver #d8dde4 exterior walls, zero coplanar Z-fighting!)
+          // Stage 2: Washed & deburred gleaming 6061 billet manifold (pure neutral silver #d8dde4, chamfered 1.2mm edges, recessed M6 bolt bosses & brass sensor port!)
           { kind: "box", w: 0.212, h: 0.056, d: 0.104, x: 0, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.008, h: 0.062, d: 0.150, x: -0.110, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.008, h: 0.062, d: 0.150, x:  0.110, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.220, h: 0.006, d: 0.148, x: 0, y: 0.003, z: 0, color: 0xccd2da },
-          { kind: "box", w: 0.220, h: 0.006, d: 0.148, x: 0, y: 0.062, z: 0, color: 0xe2e7ee },
+          { kind: "chamfer_box", w: 0.222, h: 0.015, d: 0.150, chamfer: 0.0028, x: 0, y: 0.0685, z: 0, color: 0xd8dde4, topColor: 0xe6ebf2, chamferColor: 0xeaf0f6 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x: -0.076, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.000, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.076, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x: -0.076, y: 0.031, z: -0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.000, y: 0.031, z: -0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.076, y: 0.031, z: -0.076, color: 0xd8dde4 },
-          { kind: "box", w: 0.214, h: 0.009, d: 0.138, x: 0, y: 0.069, z: 0, color: 0xe2e7ee },
-          { kind: "box", w: 0.198, h: 0.009, d: 0.122, x: 0, y: 0.077, z: 0, color: 0xe8edf4 },
-          { kind: "box", w: 0.168, h: 0.009, d: 0.092, x: 0, y: 0.085, z: 0, color: 0x454a52 },
-          { kind: "cyl", rt: 0.012, rb: 0.014, h: 0.018, seg: 12, x: -0.048, y: 0.096, z: 0, color: 0xc2c8d0 },
-          { kind: "cyl", rt: 0.012, rb: 0.014, h: 0.018, seg: 12, x:  0.048, y: 0.096, z: 0, color: 0xc2c8d0 },
-          // Top recessed corner bolt bosses
-          { kind: "cyl", rt: 0.009, rb: 0.009, h: 0.008, seg: 8, x: -0.086, y: 0.083, z: -0.046, color: 0x262a30 },
-          { kind: "cyl", rt: 0.009, rb: 0.009, h: 0.008, seg: 8, x:  0.086, y: 0.083, z: -0.046, color: 0x262a30 },
-          { kind: "cyl", rt: 0.009, rb: 0.009, h: 0.008, seg: 8, x: -0.086, y: 0.083, z:  0.046, color: 0x262a30 },
-          { kind: "cyl", rt: 0.009, rb: 0.009, h: 0.008, seg: 8, x:  0.086, y: 0.083, z:  0.046, color: 0x262a30 }
+          { kind: "chamfer_box", w: 0.168, h: 0.014, d: 0.094, chamfer: 0.0022, x: 0, y: 0.083, z: 0, color: 0x454a52, topColor: 0x525862, chamferColor: 0x9aa2ae },
+          { kind: "cyl", rt: 0.012, rb: 0.014, h: 0.018, seg: 12, x: -0.048, y: 0.098, z: 0, color: 0xc8ced6 },
+          { kind: "cyl", rt: 0.012, rb: 0.014, h: 0.018, seg: 12, x:  0.048, y: 0.098, z: 0, color: 0xc8ced6 },
+          // 4 Recessed counterbored M6 corner bolt bosses on top deck flange
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x: -0.092, y: 0.0772, z: -0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x: -0.092, y: 0.0774, z: -0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x:  0.092, y: 0.0772, z: -0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x:  0.092, y: 0.0774, z: -0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x: -0.092, y: 0.0772, z:  0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x: -0.092, y: 0.0774, z:  0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x:  0.092, y: 0.0772, z:  0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x:  0.092, y: 0.0774, z:  0.052, color: 0x181c22 },
+          // Threaded brass pressure-sensor port gland on top manifold deck & +X end port
+          { kind: "cyl", rt: 0.010, rb: 0.010, h: 0.011, seg: 6, x: 0, y: 0.095, z: 0.024, color: 0xd4a438 },
+          { kind: "cyl", rt: 0.006, rb: 0.006, h: 0.006, seg: 8, x: 0, y: 0.102, z: 0.024, color: 0x22262e },
+          { kind: "cyl", rt: 0.013, rb: 0.013, h: 0.010, seg: 6, rx: Math.PI / 2, ry: Math.PI / 2, x: 0.118, y: 0.032, z: 0, color: 0xd4a438 }
         ]),
         // Visual R&D Product Evolution Stage 3 Geometries (True 3D Counterbored Billet Aluminum Gen 1 -> Gen 2 -> Gen 3!)
         partStage3Gen1: buildMergedColoredGeo([
@@ -2986,58 +3066,79 @@
           { kind: "box", w: 0.008, h: 0.062, d: 0.150, x: -0.110, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.008, h: 0.062, d: 0.150, x:  0.110, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.220, h: 0.006, d: 0.148, x: 0, y: 0.003, z: 0, color: 0xccd2da },
-          { kind: "box", w: 0.220, h: 0.006, d: 0.148, x: 0, y: 0.062, z: 0, color: 0xe2e7ee },
+          { kind: "chamfer_box", w: 0.222, h: 0.015, d: 0.150, chamfer: 0.0028, x: 0, y: 0.0685, z: 0, color: 0xd8dde4, topColor: 0xe6ebf2, chamferColor: 0xeaf0f6 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x: -0.076, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.017, rIn: 0.012, chamferDepth: 0.003, boreDepth: 0.018, seg: 12, x:  0.000, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.076, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x: -0.076, y: 0.031, z: -0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.017, rIn: 0.012, chamferDepth: 0.003, boreDepth: 0.018, seg: 12, ry: Math.PI, x:  0.000, y: 0.031, z: -0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.076, y: 0.031, z: -0.076, color: 0xd8dde4 },
-          { kind: "box", w: 0.214, h: 0.010, d: 0.138, x: 0, y: 0.069, z: 0, color: 0xe2e7ee },
-          { kind: "box", w: 0.194, h: 0.010, d: 0.122, x: 0, y: 0.078, z: 0, color: 0xe8edf4 },
-          { kind: "box", w: 0.022, h: 0.012, d: 0.114, x: -0.066, y: 0.088, z: 0, color: 0xe0e5ec },
-          { kind: "box", w: 0.022, h: 0.012, d: 0.114, x:  0.066, y: 0.088, z: 0, color: 0xe0e5ec },
-          { kind: "cyl", rt: 0.022, rb: 0.024, h: 0.020, seg: 12, x: 0, y: 0.092, z: 0, color: 0x454a52 },
-          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x: 0, y: 0.106, z: 0, color: 0xc2c8d0 }
+          { kind: "chamfer_box", w: 0.160, h: 0.014, d: 0.104, chamfer: 0.0022, x: 0, y: 0.083, z: 0, color: 0xdce1e8, topColor: 0xe8edf4, chamferColor: 0xecf1f7 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x: -0.092, y: 0.0772, z: -0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x: -0.092, y: 0.0774, z: -0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x:  0.092, y: 0.0772, z: -0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x:  0.092, y: 0.0774, z: -0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x: -0.092, y: 0.0772, z:  0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x: -0.092, y: 0.0774, z:  0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x:  0.092, y: 0.0772, z:  0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x:  0.092, y: 0.0774, z:  0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.022, rb: 0.024, h: 0.020, seg: 12, x: 0, y: 0.096, z: 0, color: 0x454a52 },
+          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.016, seg: 12, x: 0, y: 0.110, z: 0, color: 0xc2c8d0 },
+          // Threaded brass thermal sensor port on manifold deck
+          { kind: "cyl", rt: 0.010, rb: 0.010, h: 0.011, seg: 6, x: 0.054, y: 0.095, z: 0.026, color: 0xd4a438 },
+          { kind: "cyl", rt: 0.006, rb: 0.006, h: 0.005, seg: 8, x: 0.054, y: 0.102, z: 0.026, color: 0x22262e }
         ]),
         partStage3Gen2: buildMergedColoredGeo([
           { kind: "box", w: 0.212, h: 0.056, d: 0.104, x: 0, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.008, h: 0.062, d: 0.150, x: -0.110, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.008, h: 0.062, d: 0.150, x:  0.110, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.220, h: 0.006, d: 0.148, x: 0, y: 0.003, z: 0, color: 0xccd2da },
-          { kind: "box", w: 0.220, h: 0.006, d: 0.148, x: 0, y: 0.062, z: 0, color: 0xe2e7ee },
+          { kind: "chamfer_box", w: 0.222, h: 0.015, d: 0.150, chamfer: 0.0028, x: 0, y: 0.0685, z: 0, color: 0xd8dde4, topColor: 0xe6ebf2, chamferColor: 0xeaf0f6 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x: -0.076, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.000, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.076, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x: -0.076, y: 0.031, z: -0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.000, y: 0.031, z: -0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.076, y: 0.031, z: -0.076, color: 0xd8dde4 },
-          { kind: "box", w: 0.214, h: 0.010, d: 0.138, x: 0, y: 0.069, z: 0, color: 0xe2e7ee },
-          { kind: "box", w: 0.198, h: 0.010, d: 0.124, x: 0, y: 0.078, z: 0, color: 0xe8edf4 },
-          { kind: "box", w: 0.168, h: 0.012, d: 0.092, x: 0, y: 0.088, z: 0, color: 0x42474e },
-          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x: -0.048, y: 0.101, z: 0, color: 0xc2c8d0 },
-          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x:  0.048, y: 0.101, z: 0, color: 0xc2c8d0 }
+          { kind: "chamfer_box", w: 0.168, h: 0.014, d: 0.092, chamfer: 0.0022, x: 0, y: 0.083, z: 0, color: 0x42474e, topColor: 0x505660, chamferColor: 0x9aa2ae },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x: -0.092, y: 0.0772, z: -0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x: -0.092, y: 0.0774, z: -0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x:  0.092, y: 0.0772, z: -0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x:  0.092, y: 0.0774, z: -0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x: -0.092, y: 0.0772, z:  0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x: -0.092, y: 0.0774, z:  0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x:  0.092, y: 0.0772, z:  0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x:  0.092, y: 0.0774, z:  0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x: -0.048, y: 0.098, z: 0, color: 0xc2c8d0 },
+          { kind: "cyl", rt: 0.013, rb: 0.014, h: 0.018, seg: 12, x:  0.048, y: 0.098, z: 0, color: 0xc2c8d0 },
+          { kind: "cyl", rt: 0.010, rb: 0.010, h: 0.011, seg: 6, x: 0, y: 0.095, z: 0.026, color: 0xd4a438 }
         ]),
-        // Gen 3: EV Smart Manifold - True 3D Counterbored 6061 Billet + Titanium Sensor Bridge + Copper HV Busbar!
+        // Gen 3: EV Smart Manifold - True 3D Counterbored 6061 Billet + Chamfered Top + Titanium Sensor Bridge + Copper HV Busbar + Brass Sensor Port!
         partStage3Gen3: buildMergedColoredGeo([
           { kind: "box", w: 0.212, h: 0.056, d: 0.104, x: 0, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.008, h: 0.062, d: 0.150, x: -0.110, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.008, h: 0.062, d: 0.150, x:  0.110, y: 0.031, z: 0, color: 0xd8dde4 },
           { kind: "box", w: 0.220, h: 0.006, d: 0.148, x: 0, y: 0.003, z: 0, color: 0xccd2da },
-          { kind: "box", w: 0.220, h: 0.006, d: 0.148, x: 0, y: 0.062, z: 0, color: 0xe2e7ee },
+          { kind: "chamfer_box", w: 0.222, h: 0.015, d: 0.150, chamfer: 0.0028, x: 0, y: 0.0685, z: 0, color: 0xd8dde4, topColor: 0xe6ebf2, chamferColor: 0xeaf0f6 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x: -0.076, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.000, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, x:  0.076, y: 0.031, z:  0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x: -0.076, y: 0.031, z: -0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.000, y: 0.031, z: -0.076, color: 0xd8dde4 },
           { kind: "counterbore", bw: 0.076, bh: 0.062, rOut: 0.021, rIn: 0.015, chamferDepth: 0.004, boreDepth: 0.020, seg: 12, ry: Math.PI, x:  0.076, y: 0.031, z: -0.076, color: 0xd8dde4 },
-          { kind: "box", w: 0.214, h: 0.010, d: 0.140, x: 0, y: 0.069, z: 0, color: 0xe2e7ee },
-          { kind: "box", w: 0.198, h: 0.010, d: 0.124, x: 0, y: 0.078, z: 0, color: 0xe8edf4 },
-          // Hard-anodized titanium sensor bridge + CNC milled flank ribs
-          { kind: "box", w: 0.184, h: 0.014, d: 0.094, x: 0, y: 0.088, z: 0, color: 0x42474e },
-          { kind: "box", w: 0.168, h: 0.011, d: 0.022, x: 0, y: 0.100, z: -0.028, color: 0xb8622a },
-          { kind: "cyl", rt: 0.012, rb: 0.013, h: 0.017, seg: 12, x: -0.056, y: 0.102, z: 0.022, color: 0xc2c8d0 },
-          { kind: "cyl", rt: 0.012, rb: 0.013, h: 0.017, seg: 12, x:  0.056, y: 0.102, z: 0.022, color: 0xc2c8d0 }
+          { kind: "chamfer_box", w: 0.180, h: 0.015, d: 0.094, chamfer: 0.0022, x: 0, y: 0.0835, z: 0, color: 0x42474e, topColor: 0x505660, chamferColor: 0x9aa2ae },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x: -0.092, y: 0.0772, z: -0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x: -0.092, y: 0.0774, z: -0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x:  0.092, y: 0.0772, z: -0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x:  0.092, y: 0.0774, z: -0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x: -0.092, y: 0.0772, z:  0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x: -0.092, y: 0.0774, z:  0.052, color: 0x181c22 },
+          { kind: "cyl", rt: 0.0085, rb: 0.0095, h: 0.003, seg: 6, x:  0.092, y: 0.0772, z:  0.052, color: 0xeaf0f6 },
+          { kind: "cyl", rt: 0.0048, rb: 0.0048, h: 0.0034, seg: 6, x:  0.092, y: 0.0774, z:  0.052, color: 0x181c22 },
+          { kind: "box", w: 0.168, h: 0.011, d: 0.022, x: 0, y: 0.097, z: -0.028, color: 0xb8622a },
+          { kind: "cyl", rt: 0.012, rb: 0.013, h: 0.017, seg: 12, x: -0.056, y: 0.099, z: 0.022, color: 0xc2c8d0 },
+          { kind: "cyl", rt: 0.012, rb: 0.013, h: 0.017, seg: 12, x:  0.056, y: 0.099, z: 0.022, color: 0xc2c8d0 },
+          { kind: "cyl", rt: 0.010, rb: 0.010, h: 0.011, seg: 6, x: 0, y: 0.095, z: 0.028, color: 0xd4a438 }
         ]),
         // Realistic tiny 8mm diagnostic status diode on Gen 3 EV Smart Manifold (zero neon cube!)
         partStage3Gen3Led: buildMergedColoredGeo([
@@ -4583,6 +4684,39 @@
           // Soft diffuse HDRI metallic bounce inside open recessed 316 stainless wash chamber
           m.envMapIntensity = 0.92;
           m.needsUpdate = true;
+        } else if (nm.indexOf("machined_alum") !== -1) {
+          // CNC face-milled 6061-T6 billet aluminum (crisp circular stepover toolpath normal + anisotropic roughness ORM!)
+          if (m.color) m.color.setHex(0xeaf0f6);
+          m.roughness = 1.0;
+          m.metalness = 1.0;
+          if (m.normalScale && m.normalScale.set) m.normalScale.set(0.36, 0.36);
+          m.envMapIntensity = 1.54;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("anodized_alum") !== -1) {
+          // Bead-blasted satin anodized aluminum for robot gripper finger pads & actuator blocks
+          m.roughness = 0.28;
+          m.metalness = 0.88;
+          m.envMapIntensity = 1.24;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("festo_blue") !== -1) {
+          // Festo cobalt-blue pneumatic PU tubing on 6-axis robot dress-pack
+          m.roughness = 0.26;
+          m.metalness = 0.04;
+          m.envMapIntensity = 0.94;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("locline_blue") !== -1 || nm.indexOf("locline_orange") !== -1) {
+          // Articulated CNC Loc-Line segmented satin acetal coolant nozzles (rich color, zero specular bloom blowout!)
+          m.roughness = 0.44;
+          m.metalness = 0.04;
+          m.envMapIntensity = 0.52;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("polyamide_corrugated") !== -1) {
+          // Corrugated black polyamide robotic dress-pack conduit
+          m.roughness = 0.50;
+          m.metalness = 0.06;
+          if (m.normalScale && m.normalScale.set) m.normalScale.set(0.55, 0.55);
+          m.envMapIntensity = 0.72;
+          m.needsUpdate = true;
         }
         out.userData = out.userData || {};
         out.userData.sharedFactoryTemplate = true;
@@ -5534,11 +5668,11 @@
               maxZ: Math.max(wzA, wzB)
             });
             if (cncWorkLightsAdded < maxCncWorkLights) {
-              // Tight 1.08m range warm-neutral white LED interior machining flood light strictly confined inside CNC enclosure!
-              const workPt = new THREE.PointLight(0xfff6e8, 2.35, 1.08, 2.0);
-              workPt.position.set(cxM + tipLx * cR + tipLz * sR, 1.38, czM - tipLx * sR + tipLz * cR);
+              // Soft overhead CNC ceiling flood light strictly inside chamber (even spindle & Kurt vise fill, zero white glare halo!)
+              const workPt = new THREE.PointLight(0xfff6e8, 1.05, 1.12, 1.25);
+              workPt.position.set(cxM + tipLx * cR + (tipLz + 0.10) * sR, 1.66, czM - tipLx * sR + (tipLz + 0.10) * cR);
               machineGroup.add(workPt);
-              cncWorkLights.push({ id: m.id, light: workPt, baseIntensity: 2.35 });
+              cncWorkLights.push({ id: m.id, light: workPt, baseIntensity: 1.05 });
               cncWorkLightsAdded++;
             }
           } else if (m.type === "wash_anodize" && washChamberLightsAdded < maxWashChamberLights) {
