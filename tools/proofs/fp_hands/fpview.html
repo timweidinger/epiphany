@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000;overflow:hidden}</style></head>
+<body>
+<script src="/dist/vendor/three-bundle.js"></script>
+<script src="/epiphany_human_shaders.js"></script>
+<script src="/pbr_textures_shaders.js"></script>
+<script src="/epiphany_aa.js"></script>
+<script src="/epiphany_lookdev.js"></script>
+<script>
+(function () {
+  const q = new URLSearchParams(location.search);
+  const W = +(q.get("w") || 1920), H = +(q.get("h") || 1080);
+  const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x2a2724);
+  const camera = new THREE.PerspectiveCamera(56, W / H, 0.01, 60);
+  scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x3a3128, 0.5));
+  const key = new THREE.DirectionalLight(0xfff1e0, 2.4);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.camera.near = 0.1; key.shadow.camera.far = 6;
+  key.shadow.camera.left = key.shadow.camera.bottom = -0.6; key.shadow.camera.right = key.shadow.camera.top = 0.6;
+  key.shadow.bias = -0.0002; key.shadow.normalBias = 0.002;
+  scene.add(key); scene.add(key.target);
+  const LD = window.EPIPHANY_LOOKDEV;
+  const look = LD.createCameraOpticsPipeline({ THREE, renderer, scene, camera, width: W, height: H, pixelRatio: 1,
+    preset: "garage", overrides: { dof: { enabled: false } }, photoIbl: { url: "/dist/assets/ibl/ibl_garage_night.hdr" } });
+  const v = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+  window.__fp = { ready: false, err: null };
+  const loader = new THREE.GLTFLoader();
+  const draco = new THREE.DRACOLoader(); draco.setDecoderPath("/dist/vendor/draco/"); loader.setDRACOLoader(draco);
+  loader.load(q.get("glb") || "/assets/fp_hands.glb", (g) => {
+    scene.add(g.scene);
+    g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+    if (q.get("cuff") === "0") { const c = g.scene.getObjectByName("fp_hands_cuff_mesh"); if (c) c.visible = false; }
+    window.__fp.ready = true;
+  }, undefined, (e) => { window.__fp.err = String(e); });
+  // Hand axes of the left hand in glTF space (bind pose).
+  const Wr = v([0.496, 1.117, 0.208]), A = v([0.431, -0.471, 0.769]).normalize(), D = v([0.750, 0.661, -0.016]).normalize(), L = v([-0.502, 0.584, 0.638]).normalize();
+  const views = {
+    fp_back: { t: [0.07, 0, 0], off: [-0.17, 0.34, -0.04], light: [-0.3, 1.0, 0.5] },
+    fp_near: { t: [0.085, 0, 0.005], off: [-0.10, 0.23, -0.03], light: [-0.3, 1.0, 0.5] },
+    fp_threeq: { t: [0.07, 0, 0], off: [-0.10, 0.20, -0.22], light: [-0.3, 1.0, 0.5] },
+    fp_palm: { t: [0.06, 0, 0], off: [-0.26, -0.28, 0.05], light: [-0.3, -1.0, 0.4] },
+    fp_forearm: { t: [-0.06, 0, 0], off: [0.0, 0.34, 0.14], light: [-0.3, 1.0, 0.5] }
+  };
+  window.__fpView = function (name) {
+    const s = views[name];
+    const at = (o) => Wr.clone().addScaledVector(A, o[0]).addScaledVector(D, o[1]).addScaledVector(L, o[2]);
+    const tgt = at(s.t);
+    camera.position.copy(tgt).addScaledVector(A, s.off[0]).addScaledVector(D, s.off[1]).addScaledVector(L, s.off[2]);
+    camera.up.copy(D.clone().addScaledVector(A, 0.6)).normalize();
+    camera.lookAt(tgt);
+    const ld = new THREE.Vector3().addScaledVector(A, s.light[0]).addScaledVector(D, s.light[1]).addScaledVector(L, s.light[2]).normalize();
+    key.position.copy(tgt).addScaledVector(ld, 2.0); key.target.position.copy(tgt);
+    if (look && look.setFocusImmediate) look.setFocusImmediate(camera.position.distanceTo(tgt));
+    return camera.position.distanceTo(tgt);
+  };
+  let t0 = performance.now();
+  window.__fpRender = function (n) { for (let i = 0; i < (n || 1); i++) { const t = (performance.now() - t0) / 1000; if (look) look.render(1 / 60, t); else renderer.render(scene, camera); } };
+  window.__fpStatus = function () { return { ibl: !!(look && look.photoIbl && look.photoIbl.isLoaded()), pbr: look && look.pbrRig ? look.pbrRig.getStatus() : null }; };
+})();
+</script></body></html>

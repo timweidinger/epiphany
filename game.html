@@ -5437,6 +5437,7 @@ window.EPI_BOOT = (function () {
     const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
     const lm = ASSET_MANIFEST && ASSET_MANIFEST.garageManifest && ASSET_MANIFEST.garageManifest.pbrPhotographic && ASSET_MANIFEST.garageManifest.pbrPhotographic.cyclesGiLightmapPath;
     const waiting = function (url, loaded) { return glbs.indexOf(url) !== -1 && !loaded && !garageAssetsFailed.has(url); };
+    if (!garageGlbsStarted) return "Downloading garage models";
     if (waiting("assets/garage.glb", glbGarageLoaded) || waiting("assets/thermolock82.glb", glbThermolockLoaded)) return "Downloading garage models";
     if (lm && !garageLightMapLoaded && !garageAssetsFailed.has(lm)) return "Loading the baked lightmap";
     if (lookdevPipeline && !(window.__epiphanyLookdev && window.__epiphanyLookdev.photoIblLoaded)) {
@@ -5571,27 +5572,41 @@ window.EPI_BOOT = (function () {
   function whenGarageReady(fn) { garageGate.whenReady(fn); }
   function startGarageSession() { garageGate.startSession(); }
 
-  // Prologue loading, only behind the developer switch. The lot (plant_lot.glb once epi-plant ships it, the
-  // stand-in mount until then, plus the player's car, which the garage reuses from cache) downloads at boot;
-  // the plant interior downloads while the player crosses the lot, and the garage while they drive home.
-  // Whoever mounts a space calls prologueSpaces.enter(spaceId, hooks) for its loading screen.
-  const PROLOGUE_GLBS = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
+  // Prologue loading, only behind the developer switch. Each space downloads while the player is in the one
+  // before it: the entrance during the lot, the floor during clock-in, the road while walking out, the garage
+  // during the drive. Files this build does not ship yet are skipped. The player's car is in the lot's first
+  // load and the garage reuses that copy. mountPlant holds each space behind its own loading screen.
+  const ASSET_BYTES = (ASSET_MANIFEST && ASSET_MANIFEST.assetBytes) || {};
   const prologueSpaces = SIM.isPrologueEnabled() && PERF && PERF.createSpaceLoader ? PERF.createSpaceLoader({
     cache: PERF.sharedAssetCache,
     boot: BOOT,
-    fallbackBytes: ASSET_MANIFEST.glbBytes,
-    isAvailable: function (url) { return PROLOGUE_GLBS.indexOf(url) !== -1; },
+    fallbackBytes: ASSET_BYTES,
+    isAvailable: function (url) { return Object.prototype.hasOwnProperty.call(ASSET_BYTES, url); },
     spaces: {
-      plant_lot: { files: ["assets/plant_lot.glb", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" } },
-      plant_entrance: { files: ["assets/plant_entrance.glb"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
+      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/plant_lot_collision.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" } },
+      // plant_interior.glb is the entrance until epi-plant renames it; whichever ships is fetched.
+      plant_entrance: { files: ["assets/plant_entrance.glb", "assets/plant_entrance.json", "assets/plant_entrance_collision.json", "assets/plant_interior.glb", "assets/plant_interior.json", "assets/plant_interior_collision.json", "assets/ibl/ibl_factory_floor.hdr"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
+      plant_floor: { files: ["assets/plant_floor.glb", "assets/plant_floor.json", "assets/plant_floor_collision.json"], texts: { downloading: "Downloading the press floor", ready: "Press floor ready" } },
+      plant_road: { files: ["assets/plant_road.glb", "assets/plant_road.json"], texts: { downloading: "Downloading the drive home", ready: "Road ready" } },
       garage: { files: ["assets/garage_shell.glb", "assets/garage_car.glb", "assets/garage.glb", "assets/thermolock82.glb"], texts: { downloading: "Downloading garage models", ready: "Garage ready" } }
     },
     phases: {
       lot: { space: "plant_lot", prefetch: ["plant_entrance"] },
-      drive: { prefetch: ["garage"] }
+      clock_in: { space: "plant_entrance", prefetch: ["plant_floor"] },
+      press: { space: "plant_floor" },
+      follow: { space: "plant_floor" },
+      take_envelope: { space: "plant_floor" },
+      return_badge: { space: "plant_floor" },
+      walk_out: { space: "plant_entrance", prefetch: ["plant_road"] },
+      drive: { space: "plant_road", prefetch: ["garage"] }
     }
   }) : null;
-  if (prologueSpaces) prologueSpaces.prefetch("plant_lot");
+  // Boot loads the space the player will enter: the prologue's current space for a new game or a save inside
+  // the prologue, the garage (as without the switch) for a save past it.
+  const savedProloguePhase = savedCampaign && savedCampaign.simState && savedCampaign.simState.phase === "prologue" && savedCampaign.simState.prologue ? savedCampaign.simState.prologue.phase : null;
+  const PROLOGUE_BOOT = !!prologueSpaces && (!savedCampaign || !!savedProloguePhase);
+  if (PROLOGUE_BOOT) prologueSpaces.onPhase(savedProloguePhase || "lot");
+  let garageGlbsStarted = false;
   // With the prologue on, a file the lot already fetched is parsed from that copy instead of downloaded again.
   function loadPrologueShared(loader, file, onLoad, onProgress, onError) {
     if (!prologueSpaces) return loader.load(file, onLoad, onProgress, onError);
@@ -5603,6 +5618,8 @@ window.EPI_BOOT = (function () {
     if (!prologueSpaces) return;
     const v = WORLD && WORLD.getPrologueView ? WORLD.getPrologueView(state) : null;
     if (v && v.active) prologueSpaces.onPhase(v.phase);
+    // Out of the title, the prologue and the plant, the garage is next: its loading screen shows while the models parse.
+    else if (!garageGlbsStarted && state.phase !== "title" && !plantActive) loadGarageGlbs();
   }
   function leaveGarageGate() { garageGate.leave(); }
   function garageInputBlocked() { return garageGate.inputBlocked(); }
@@ -5631,7 +5648,10 @@ window.EPI_BOOT = (function () {
   }
 
   // Graceful Blender GLB Loader (ONLY fetches files confirmed present in ASSET_MANIFEST.glbs -> ZERO 404s!)
-  (function loadBlenderGlbs() {
+  // Runs at boot, except when the prologue switch starts the player in the plant (prologueLoadingTick runs it).
+  function loadGarageGlbs() {
+    if (garageGlbsStarted) return;
+    garageGlbsStarted = true;
     const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
     if (!glbs.length || !THREE.GLTFLoader) return;
     const loader = getGlbLoader();
@@ -5659,7 +5679,7 @@ window.EPI_BOOT = (function () {
         garageLightMapTex.minFilter = THREE.LinearMipmapLinearFilter;
         garageLightMapTex.magFilter = THREE.LinearFilter;
       }
-      loader.load("assets/garage.glb", function (gltf) {
+      loadPrologueShared(loader, "assets/garage.glb", function (gltf) {
         const root = gltf.scene;
         const upgradedCache = new Map();
         const lightmappedCache = new Map();
@@ -5851,7 +5871,7 @@ window.EPI_BOOT = (function () {
         const bayPoint = new THREE.Vector3();
         const sedan = { id: "sedan", label: "Engine bay", mesh: carObj, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
-          showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
+          hintNotice("hint_engine_notes");
         }};
         const bayBox = new THREE.Box3(new THREE.Vector3(-0.78, 0.45, -2.08), new THREE.Vector3(0.78, 1.0, -1.12));
         let bayBoxCar = null;
@@ -5925,6 +5945,16 @@ window.EPI_BOOT = (function () {
         } else {
           glbGarageCarLoaded = true;
           glbGarageCarRoot = gltf.scene;
+          // The paint's clear-coat normal map holds swirls at about 0.3 mm per texel. Raster filters it through mipmaps;
+          // the path tracer samples it unfiltered, which shows as speckle (T12), so path tracing uses the paint without it.
+          gltf.scene.traverse(function (o) {
+            const m = o.isMesh && o.material;
+            if (m && m.name === "gw_car_paint" && m.clearcoatNormalMap && !m.userData.pathTracerMaterial) {
+              const pt = m.clone();
+              pt.clearcoatNormalMap = null;
+              m.userData.pathTracerMaterial = pt;
+            }
+          });
           scheduleCarReflections();
         }
         garageAssetDone(part);
@@ -5935,7 +5965,7 @@ window.EPI_BOOT = (function () {
     });
 
     if (glbs.indexOf("assets/thermolock82.glb") !== -1) {
-      loader.load("assets/thermolock82.glb", function (gltf) {
+      loadPrologueShared(loader, "assets/thermolock82.glb", function (gltf) {
         const spec = ASSET_MANIFEST.thermolockSpec;
         if (spec && spec.assemblyCenterWorld) {
           ASSEMBLY_CENTER.set(spec.assemblyCenterWorld[0], spec.assemblyCenterWorld[1] + VISE_BASE, spec.assemblyCenterWorld[2]);
@@ -5995,7 +6025,8 @@ window.EPI_BOOT = (function () {
         garageAssetsFailed.add("assets/thermolock82.glb");
       });
     }
-  })();
+  }
+  if (!PROLOGUE_BOOT) loadGarageGlbs();
 
   // Crew characters, for the depot lot, the boardroom, the factory and hired crew in the garage. Returns a cached promise.
   function ensureCrewGlb() {
@@ -6655,9 +6686,13 @@ window.EPI_BOOT = (function () {
       const bb = new THREE.Box3().setFromObject(boxObj);
       const sx = bb.max.x - bb.min.x;
       const sz = bb.max.z - bb.min.z;
+      // bb is in world space, but the lid and tape live in partsLayer, which the bench layout shifts
+      // (partsLayer.position.x = benchDx). Convert, or the shift applies twice and the lid floats beside the box.
+      partsLayer.updateWorldMatrix(true, false);
+      const toLayer = function (x, y, z) { return partsLayer.worldToLocal(new THREE.Vector3(x, y, z)); };
       if (glbBox) {
         // Lid slab and tape ride on the hinge pivot at the rear rim, so the tape closes with the lid.
-        sealedLidPivot.position.set((bb.min.x + bb.max.x) / 2, bb.max.y, bb.min.z);
+        sealedLidPivot.position.copy(toLayer((bb.min.x + bb.max.x) / 2, bb.max.y, bb.min.z));
         sealedLidSlab.scale.set(sx + 0.008, 0.012, sz + 0.008);
         sealedLidSlab.position.set(0, 0.006, sz / 2);
         if (shipTape.parent !== sealedLidPivot) sealedLidPivot.add(shipTape);
@@ -6665,7 +6700,7 @@ window.EPI_BOOT = (function () {
         shipTape.scale.set(sx + 0.01, 1, 1);
       } else {
         if (shipTape.parent !== partsLayer) partsLayer.add(shipTape);
-        shipTape.position.set((bb.min.x + bb.max.x) / 2, bb.max.y + 0.001, (bb.min.z + bb.max.z) / 2);
+        shipTape.position.copy(toLayer((bb.min.x + bb.max.x) / 2, bb.max.y + 0.001, (bb.min.z + bb.max.z) / 2));
         shipTape.scale.set(sx * 1.004, 1, 1);
       }
     }
@@ -6680,7 +6715,7 @@ window.EPI_BOOT = (function () {
       { id: "phone", label: "Wall phone", mesh: phoneGroup, action: function () { setCameraMode("phone"); } },
       { id: "sedan", label: "Engine bay", mesh: sedanGroup, action: function () {
         AudioMgr.playSfx("sfx_metal_pick");
-        showSubtitle("Workbench Notes", "2008 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices straight into the 19 mm upper coolant bypass hose.");
+        hintNotice("hint_engine_notes");
       }},
       { id: "house_door", label: "Go inside and sleep", mesh: houseDoorGroup, action: function () { triggerSleep(); } }
     );
@@ -6696,9 +6731,73 @@ window.EPI_BOOT = (function () {
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
 
+  // Voiced hints: David reads each short hint once per save (state.voicedHints). A wanted hint waits in
+  // hintQueue until no line is playing, then goes to AudioMgr's hint slot; `still` drops one whose moment passed.
+  const HINT_TEXT = {
+    hint_keys: "W A S D to walk, the mouse to look, E to use.",
+    hint_click_look: "Click to look around.",
+    hint_task_assemble: "Put the valve together.",
+    h_test: "Put it on the dyno.",
+    h_pack: "Pack it up for Meridian.",
+    h_sleep: "Get some sleep.",
+    hint_task_wait: "Nothing to do now but wait.",
+    h_phone: "Phone's ringing. Better get it.",
+    hint_task_build: "Build the batch.",
+    hint_task_explore: "Have a look around the garage.",
+    hint_use_bench: "Press E to use the workbench.",
+    hint_use_dyno: "Press E to use the dyno rig.",
+    hint_use_box: "Press E to use the shipping box.",
+    hint_use_phone: "Press E to use the wall phone.",
+    hint_use_engine: "Press E to look at the engine bay.",
+    hint_use_door: "Press E to go inside and sleep.",
+    hint_engine_notes: "The valve goes in the upper coolant hose.",
+    hint_torque: "Click when the needle reaches the green band.",
+    hint_built: "All twenty parts are in. Take it to the dyno.",
+    hint_not_yet_phone: "Answer the wall phone before you go back inside.",
+    hint_not_yet_dyno: "The dyno's still running.",
+    hint_not_yet_today: "Too early to turn in."
+  };
+  const TASK_HINTS = { Assemble: "hint_task_assemble", Test: "h_test", Pack: "h_pack", Sleep: "h_sleep", Wait: "hint_task_wait", Answer: "h_phone", Build: "hint_task_build", Explore: "hint_task_explore" };
+  const USE_HINTS = { workbench: "hint_use_bench", dyno: "hint_use_dyno", ship: "hint_use_box", phone: "hint_use_phone", sedan: "hint_use_engine", house_door: "hint_use_door" };
+  // Key hints name keys a touch player does not have.
+  const HINT_KEYS_OK = !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  const hintQueue = [];
+  let hintTicker = null, hintHoldUntil = 0;
+  function hintVoiced(id) { return (state.voicedHints || []).indexOf(id) !== -1; }
+  // also: ids the hint covers, recorded with it so a later hint does not repeat it.
+  function queueHint(id, still, also, first) {
+    if (hintVoiced(id) || hintQueue.some(function (h) { return h.id === id; })) return;
+    const h = { id: id, still: still, also: also || [] };
+    if (first) hintQueue.unshift(h); else hintQueue.push(h);
+    if (hintTicker) return;
+    hintTicker = GameTime.every(0.25, function () {
+      if (!hintQueue.length) { GameTime.cancel(hintTicker); hintTicker = null; return; }
+      if (hudCinematic || GameTime.now() < hintHoldUntil || AudioMgr.isVoicePlaying()) return;
+      const next = hintQueue.shift();
+      if (hintVoiced(next.id) || (next.still && !next.still())) return;
+      // Held until the hint has started (or dropped as stale) and, when muted, until its subtitle has been read.
+      hintHoldUntil = GameTime.now() + 9;
+      AudioMgr.playHint(next.id, HINT_TEXT[next.id], { onPlay: function () {
+        hintHoldUntil = GameTime.now() + Math.max(4, HINT_TEXT[next.id].length * 0.065);
+        [next.id].concat(next.also).forEach(function (hid) { state = SIM.markHintVoiced(state, hid); });
+        saveState();
+      } });
+    });
+  }
+  // A notice answers what the player just did, so it shows at once: David reads it the first time per save
+  // when he is free now, and otherwise its text shows silently and he reads it a later time.
+  function hintNotice(id, also) {
+    if (hintVoiced(id) || AudioMgr.isVoicePlaying() || GameTime.now() < hintHoldUntil) showSubtitle("", HINT_TEXT[id]);
+    else queueHint(id, null, also, true);
+  }
+
   // The prompt names the usable target under the crosshair; close-ups and cutscenes (hudCinematic) show none.
   function showFpTarget(target) {
     if (hudCinematic) target = null;
+    if (target && ACTS_LOCKED && HINT_KEYS_OK && USE_HINTS[target.id]) {
+      const tid = target.id;
+      queueHint(USE_HINTS[tid], function () { const t = FP.getTarget(); return !!t && t.id === tid && cameraMode === "fp"; });
+    }
     document.getElementById("crosshair").classList.toggle("hot", !!target);
     document.getElementById("interactPrompt").classList.toggle("hidden", !target);
     if (target) document.getElementById("interactText").textContent = target.label;
@@ -6720,6 +6819,14 @@ window.EPI_BOOT = (function () {
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFootstep({ speed: speed, crouched: crouched, left: leftFoot });
     }
   });
+
+  // fp_controls shows "Click to look around" when the mouse is free outside the pause sheet; David reads it once.
+  (function voiceLookHint() {
+    const el = document.getElementById("fpLookHint");
+    if (!el || !HINT_KEYS_OK) return;
+    const shown = function () { return el.style.display === "block" && !document.body.classList.contains("fpPaused"); };
+    new MutationObserver(function () { if (shown()) queueHint("hint_click_look", shown); }).observe(el, { attributes: true, attributeFilter: ["style"] });
+  })();
 
   (function bindFpSettings() {
     const sens = document.getElementById("fpSensitivity"), sensVal = document.getElementById("fpSensitivityVal");
@@ -7163,7 +7270,7 @@ window.EPI_BOOT = (function () {
     } else {
       AudioMgr.playSfx("sfx_ratchet");
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.playTorqueClick({ torqueNm: torqueCurrentNm, targetNm: 12.0, inSpec: false });
-      showSubtitle("Torque Spec Check", "Target 12.0 Nm (green band: 10.8 to 13.2 Nm). Click when the needle enters green!");
+      hintNotice("hint_torque");
     }
   }
 
@@ -7219,7 +7326,7 @@ window.EPI_BOOT = (function () {
     } else if (idx === 14) {
       AudioMgr.playVoice("v_sub_d", "Narrator", "Seal the dome cap and torque all three stainless bolts to spec. Precision here is the difference between a prototype and a leak.");
     } else if (res.completed) {
-      showSubtitle("ThermoLock-82 Complete", "All 20 precision components seated and cross-torqued to 12.0 Nm. Mount it on the benchtop coolant dyno rig!");
+      hintNotice("hint_built", ["h_test"]);
     }
   }
 
@@ -7417,7 +7524,9 @@ window.EPI_BOOT = (function () {
     if (sleepRevealPending) return;
     const res = SIM.sleepAndWake(state);
     if (!res.ok) {
-      showSubtitle("Not Ready Yet", res.reason);
+      if (!ACTS_LOCKED) { showSubtitle("Not Ready Yet", res.reason); return; }
+      hintNotice(state.phase === "morning_ringing" || state.phase === "phone_call" ? "hint_not_yet_phone"
+        : state.dyno && state.dyno.running ? "hint_not_yet_dyno" : "hint_not_yet_today");
       return;
     }
     AudioMgr.clearVoiceQueue(true);
@@ -7982,6 +8091,7 @@ window.EPI_BOOT = (function () {
     const el = document.getElementById("taskWord");
     if (el.dataset.word === word) return;
     el.dataset.word = word;
+    if (TASK_HINTS[word]) queueHint(TASK_HINTS[word], function () { return el.dataset.word === word; });
     clearTimeout(taskWordTimer);
     if (!el.textContent) { el.textContent = word; return; }
     el.classList.add("out");
@@ -8282,6 +8392,7 @@ window.EPI_BOOT = (function () {
   // A plant space mounts into this scene and is drawn by this camera and post chain; FP walks its collision map.
   let plantSpace = null;
   let plantActive = false;
+  let plantGate = null;
   let plantModulePromise = null;
 
   function loadPlantModule() {
@@ -8308,6 +8419,20 @@ window.EPI_BOOT = (function () {
     leaveGarageGate();
     plantActive = true;
     const id = space || "plant_lot";
+    // The space stays behind a loading screen until its files are in, it is built, textures are on the GPU,
+    // shaders are compiled and a warm-up turn renders steadily.
+    let built = false;
+    plantGate = prologueSpaces ? prologueSpaces.enter(id, {
+      THREE: THREE,
+      renderer: renderer,
+      getScene: function () { return scene; },
+      getCamera: function () { return camera; },
+      pending: function () { return built ? null : "Building the scene"; },
+      getLook: function () { const pose = FP.getPose(); return { yaw: pose.yaw, pitch: pose.pitch }; },
+      setLook: function (yaw, pitch) { FP.setLook(yaw, pitch); },
+      canSweep: function () { return cameraMode === "fp"; }
+    }) : null;
+    if (plantGate) plantGate.startSession();
     return loadPlantModule().then(function (mod) {
       const mountOpts = {
         THREE: THREE, scene: scene, renderer: renderer, camera: camera, timeOfDay: opts && opts.timeOfDay,
@@ -8320,15 +8445,19 @@ window.EPI_BOOT = (function () {
       if (!plantActive) { handle.dispose(); return null; }
       plantSpace = handle;
       FP.setSpace({ collision: handle.collision, spawn: handle.spawn });
+      built = true;
       return handle;
     }, function (e) {
       plantActive = false;
+      built = true;
       throw e;
     });
   }
 
   function exitPlant() {
     if (!plantActive) return;
+    if (plantGate) plantGate.leave();
+    plantGate = null;
     plantActive = false;
     if (plantSpace) {
       plantSpace.dispose();
@@ -8641,7 +8770,9 @@ window.EPI_BOOT = (function () {
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
-    HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"]].concat(ACTS_LOCKED ? [] : [["Tab", "Console"]]));
+    // In Act 1 David reads the keys and the subtitle shows them, so there is no key card.
+    if (!ACTS_LOCKED) HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"], ["Tab", "Console"]]);
+    else if (HINT_KEYS_OK) queueHint("hint_keys", null, null, true);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
 
     const titleEl = document.getElementById("titleScreen");
@@ -8895,7 +9026,8 @@ window.EPI_BOOT = (function () {
       return;
     }
 
-    if (!garageGateTick(nowMs)) return;
+    // A plant space renders through this path behind its own loading screen; otherwise the garage's gates it.
+    if (plantActive ? (plantGate && !plantGate.tick(nowMs)) : !garageGateTick(nowMs)) return;
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
@@ -9415,6 +9547,17 @@ window.EPI_BOOT = (function () {
             : Math.abs(shipLidPivot.rotation.x) < 0.02,
           shipLid: glbShipBox && glbGarageLoaded ? (isShownInScene(glbShipLid) || isShownInScene(sealedLidPivot)) : isShownInScene(shipLidPivot),
           shipTape: isShownInScene(shipTape),
+          // Whether the closed lid and the tape that are drawn actually sit on the box: their centers over its
+          // footprint and their bottoms within 3 cm of its rim. null when neither is drawn.
+          lidOnBox: (function () {
+            const drawn = [sealedLidPivot, shipTape].filter(isShownInScene);
+            if (!drawn.length || !isShownInScene(boxObj)) return null;
+            const box = new THREE.Box3().setFromObject(boxObj);
+            return drawn.every(function (o) {
+              const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3());
+              return c.x > box.min.x && c.x < box.max.x && c.z > box.min.z && c.z < box.max.z && Math.abs(b.min.y - box.max.y) < 0.03;
+            });
+          })(),
           courierReceipt: isShownInScene(courierReceipt),
           parts: partPlaces
         },
@@ -9662,7 +9805,7 @@ window.EPI_BOOT = (function () {
       }
     },
     getGarageGate: function () { return garageGate.getState(); },
-    getPrologueLoading: function () { return prologueSpaces ? prologueSpaces.getStats() : null; },
+    getPrologueLoading: function () { return prologueSpaces ? Object.assign(prologueSpaces.getStats(), { bootSpace: PROLOGUE_BOOT ? "prologue" : "garage", garageStarted: garageGlbsStarted, plantGate: plantGate ? plantGate.getState() : null }) : null; },
     ensureCrewGlb: ensureCrewGlb,
     ensureFactoryMachinesGlb: ensureFactoryMachinesGlb,
     getWebGLMemory: function () {
