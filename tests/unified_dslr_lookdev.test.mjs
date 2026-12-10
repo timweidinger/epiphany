@@ -69,8 +69,12 @@ test("All 4 scene presets (garage, factory, depot_lot, boardroom) define unified
     assert.ok(p.dof.focusDistance > 0.5 && p.dof.apertureRange >= 1.0, `${name} DoF focal range must be valid`);
 
     assert.equal(p.bloom.enabled, true, `${name} must enable selective HDR bloom`);
-    assert.ok(p.bloom.threshold >= 1.35, `${name} bloom threshold must be >= 1.35 (zero glowing plastic)`);
-    assert.ok(p.bloom.strength >= 0.10 && p.bloom.strength <= 0.20, `${name} bloom strength must be restrained`);
+    assert.ok(p.bloom.threshold >= 2.35, `${name} bloom threshold must be >= 2.35 (zero r187 white cuff/manifold bloom halos)`);
+    assert.ok(p.bloom.strength >= 0.05 && p.bloom.strength <= 0.12, `${name} bloom strength must stay restrained (${p.bloom.strength})`);
+    if (name === "boardroom") {
+      assert.ok(p.bloom.threshold >= 2.55, "boardroom bloom threshold must be >= 2.55 (zero white shirt cuff halos)");
+      assert.ok(p.bloom.strength <= 0.08, "boardroom bloom strength must be <= 0.08");
+    }
 
     assert.ok(p.grade.vignette >= 0.14 && p.grade.vignette <= 0.22, `${name} radial lens vignette must stay subtle`);
     assert.ok(p.grade.chroma >= 0.0004 && p.grade.chroma <= 0.0007, `${name} edge chromatic dispersion must stay realistic`);

@@ -2962,9 +2962,9 @@ body.workbenchActive #milestoneToastHost {
     composer.addPass(new THREE.RenderPass(scene, camera));
     bloomPass = new THREE.UnrealBloomPass(
       new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
-      0.16,
-      0.38,
-      1.42
+      0.10,
+      0.34,
+      2.45
     );
     composer.addPass(bloomPass);
   }
@@ -6442,6 +6442,7 @@ body.workbenchActive #milestoneToastHost {
         renderer: renderer,
         scene: scene,
         camera: camera,
+        preset: "garage",
         hdrUrl: "assets/ibl/ibl_garage_night.hdr",
         bounces: 6,
         transmissiveBounces: 10,
@@ -6452,19 +6453,62 @@ body.workbenchActive #milestoneToastHost {
       })
     : null;
 
-  if (hybridPathTracer) {
-    window.__epiphanyPathTracer = {
-      enable: function () { return hybridPathTracer.enable(); },
-      disable: function () { return hybridPathTracer.disable(); },
-      toggle: function () { return hybridPathTracer.toggle(); },
-      getStatus: function () { return hybridPathTracer.getStatus(); },
-      renderSamples: function (n, opts) { return hybridPathTracer.renderSamples(n, opts); },
-      isEnabled: function () { return hybridPathTracer.isEnabled(); },
-      setDenoise: function (on) { return hybridPathTracer.setDenoise(on); },
-      setExposure: function (v) { return hybridPathTracer.setExposure(v); },
-      setMaxSamples: function (n) { return hybridPathTracer.setMaxSamples(n); }
-    };
+  function getActivePathTracer() {
+    if (factoryFloorActive && factoryFloor && factoryFloor.getPathTracer) {
+      return factoryFloor.getPathTracer();
+    }
+    if (pitchRoomActive && pitchRoom && pitchRoom.getPathTracer) {
+      return pitchRoom.getPathTracer();
+    }
+    return hybridPathTracer;
   }
+
+  function getActivePathTracerScene() {
+    if (factoryFloorActive) return "factory";
+    if (pitchRoomActive) return "boardroom";
+    if (depotLotActive) return "depot_lot";
+    return "garage";
+  }
+
+  window.__epiphanyPathTracer = {
+    getActiveScene: getActivePathTracerScene,
+    enable: function () {
+      const pt = getActivePathTracer();
+      return pt ? pt.enable() : Promise.resolve(null);
+    },
+    disable: function () {
+      const pt = getActivePathTracer();
+      return pt ? pt.disable() : null;
+    },
+    toggle: function () {
+      const pt = getActivePathTracer();
+      return pt ? pt.toggle() : Promise.resolve(null);
+    },
+    getStatus: function () {
+      const pt = getActivePathTracer();
+      return pt ? pt.getStatus() : null;
+    },
+    renderSamples: function (n, opts) {
+      const pt = getActivePathTracer();
+      return pt ? pt.renderSamples(n, opts) : Promise.resolve(null);
+    },
+    isEnabled: function () {
+      const pt = getActivePathTracer();
+      return !!(pt && pt.isEnabled());
+    },
+    setDenoise: function (on) {
+      const pt = getActivePathTracer();
+      if (pt) pt.setDenoise(on);
+    },
+    setExposure: function (v) {
+      const pt = getActivePathTracer();
+      if (pt) pt.setExposure(v);
+    },
+    setMaxSamples: function (n) {
+      const pt = getActivePathTracer();
+      if (pt) pt.setMaxSamples(n);
+    }
+  };
 
   document.getElementById("navPathTrace").addEventListener("click", function () {
     if (hybridPathTracer) hybridPathTracer.toggle();

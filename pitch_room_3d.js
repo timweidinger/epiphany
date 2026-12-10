@@ -104,6 +104,7 @@
     let prevShadowType = null;
     let maxAniso = 8;
     let pitchLookdev = null;
+    let pitchPathTracer = null;
     let pitchComposer = null;
     let pitchBloomPass = null;
     let pitchAcesPass = null;
@@ -1064,7 +1065,7 @@
       }
 
       // 3. Two Suspended Linear Brass & Frosted-Diffuser Pendant Fixtures over Walnut Table
-      const pendGlowMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffebc6 }));
+      const pendGlowMat = trackMat(new THREE.MeshBasicMaterial({ name: "boardroom_pendant_diffuser", color: 0xffebc6 }));
       for (let p = 0; p < 2; p++) {
         const pz = p === 0 ? -0.45 : 0.18;
         const bar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.85, 0.045, 0.065)), darkSteelMat);
@@ -1152,6 +1153,7 @@
       }
 
       const skylineMat = trackMat(new THREE.MeshBasicMaterial({
+        name: "boardroom_skyline_arc",
         map: skyTex,
         side: THREE.BackSide,
         fog: false
@@ -1180,7 +1182,7 @@
       screenTrim.position.set(0, 0, -0.075);
       screenGroup.add(screenTrim);
 
-      const screenMat = trackMat(new THREE.MeshBasicMaterial({ map: pitchScreenTex }));
+      const screenMat = trackMat(new THREE.MeshBasicMaterial({ name: "boardroom_pitch_screen", map: pitchScreenTex }));
       const screenPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.48, 1.24)), screenMat);
       screenPlane.position.set(0, 0, 0.002);
       screenGroup.add(screenPlane);
@@ -2126,6 +2128,8 @@
           ".prBtn:hover{background:rgba(30,40,56,0.96);border-color:rgba(224,159,62,0.55);}" +
           ".prBtn.primary{background:linear-gradient(180deg,#e7a948,#c78323);color:#14120e;border-color:#f4c574;}" +
           ".prBtn.emerald{background:linear-gradient(180deg,#39c98a,#239b67);color:#091510;border-color:#78e6b4;}" +
+          ".prBtn.ptPill{border-color:rgba(114,212,168,0.44);color:#b7fae0;}" +
+          ".prBtn.ptPill.active{background:rgba(56,201,138,0.24);border-color:rgba(56,201,138,0.80);color:#e6fff4;box-shadow:0 0 12px rgba(56,201,138,0.28);}" +
           ".prBtn:disabled{opacity:0.45;cursor:not-allowed;}" +
           "#prPanel{position:fixed;top:58px;right:14px;width:min(392px,30.5vw);max-height:calc(100vh - 76px);overflow-y:auto;pointer-events:auto;z-index:28;background:rgba(11,16,24,0.90);border:1px solid rgba(224,159,62,0.34);border-radius:16px;padding:14px;backdrop-filter:blur(12px);box-shadow:0 18px 42px rgba(0,0,0,0.58);display:flex;flex-direction:column;gap:10px;scrollbar-width:thin;scrollbar-color:#e09f3e #121822;}" +
           "#prPanel::-webkit-scrollbar{width:8px;}" +
@@ -2174,6 +2178,7 @@
             '<span class="prPill" id="prCashPill">Cash $0</span>' +
           '</div>' +
           '<div class="prBarGroup">' +
+            '<button class="prBtn ptPill" id="prPathTraceBtn" type="button" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>' +
             '<button class="prBtn" id="prMuteBtn" type="button">' + (isMuted() ? "SFX Off" : "SFX On") + '</button>' +
             '<button class="prBtn primary" id="prBackBtn" type="button">Back to Garage</button>' +
           '</div>' +
@@ -2182,6 +2187,12 @@
         '<div id="prHintBar">Drag to Look Around Boardroom  |  Live Deck Updates in Real Time  |  Esc Exit</div>';
       document.body.appendChild(hudRoot);
 
+      const prPtBtn = hudRoot.querySelector("#prPathTraceBtn");
+      if (prPtBtn) {
+        prPtBtn.addEventListener("click", function () {
+          if (pitchPathTracer) pitchPathTracer.toggle();
+        });
+      }
       hudRoot.querySelector("#prBackBtn").addEventListener("click", function () {
         if (onExitToGarage) onExitToGarage();
       });
@@ -2192,6 +2203,24 @@
       });
 
       renderHud();
+    }
+
+    function updatePitchPathTraceHud(ptStatus) {
+      const btn = hudRoot && hudRoot.querySelector("#prPathTraceBtn");
+      if (!btn) return;
+      if (!ptStatus || !ptStatus.enabled) {
+        btn.classList.remove("active");
+        btn.textContent = "[P] Path Trace";
+        return;
+      }
+      btn.classList.add("active");
+      if (!ptStatus.ready) {
+        btn.textContent = "[P] PT Building...";
+      } else if (ptStatus.isMoving) {
+        btn.textContent = "[P] PT 60fps";
+      } else {
+        btn.textContent = "[P] PT " + Math.floor(ptStatus.samples || 0) + " spp";
+      }
     }
 
     function renderHud() {
@@ -2504,9 +2533,16 @@
       listen(window, "mouseup", function () { dragging = false; });
       listen(window, "keydown", function (e) {
         if (!mounted) return;
+        const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : "";
+        if (tag === "input" || tag === "textarea") return;
         if (e.key === "Escape") {
           e.preventDefault();
           if (onExitToGarage) onExitToGarage();
+          return;
+        }
+        if (e.key.toLowerCase() === "p" && pitchPathTracer) {
+          e.preventDefault();
+          pitchPathTracer.toggle();
         }
       });
       listen(window, "resize", function () {
@@ -2665,9 +2701,9 @@
       pitchComposer.addPass(new THREE.RenderPass(scene, camera));
       pitchBloomPass = new THREE.UnrealBloomPass(
         new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
-        0.15,
-        0.36,
-        1.30
+        0.06,
+        0.32,
+        2.60
       );
       pitchComposer.addPass(pitchBloomPass);
 
@@ -2801,6 +2837,25 @@
       bindInputEvents();
       initPitchPostProcessing();
 
+      const LOOKDEV = root.EPIPHANY_LOOKDEV || null;
+      pitchPathTracer = (LOOKDEV && LOOKDEV.createHybridPathTracer && root.THREE_PT)
+        ? LOOKDEV.createHybridPathTracer({
+            THREE: THREE,
+            THREE_PT: root.THREE_PT,
+            renderer: renderer,
+            scene: scene,
+            camera: camera,
+            preset: "boardroom",
+            hdrUrl: "assets/ibl/ibl_detroit_boardroom.hdr",
+            bounces: 5,
+            transmissiveBounces: 8,
+            filterGlossyFactor: 0.45,
+            maxSamples: 128,
+            enableDenoise: true,
+            onStatusChange: updatePitchPathTraceHud
+          })
+        : null;
+
       camera.position.copy(camCurrentPos);
       camera.lookAt(camCurrentLook);
     }
@@ -2809,6 +2864,10 @@
       if (!mounted) return;
       mounted = false;
       clearEvents();
+      if (pitchPathTracer) {
+        pitchPathTracer.disable();
+        pitchPathTracer = null;
+      }
       disposePitchPostProcessing();
       dragging = false;
       camOverride = null;
@@ -2899,16 +2958,22 @@
         camTargetPos.set(BOARDROOM_DEFAULTS.camPos[0], BOARDROOM_DEFAULTS.camPos[1], BOARDROOM_DEFAULTS.camPos[2]);
         camTargetLook.set(BOARDROOM_DEFAULTS.lookAt[0], BOARDROOM_DEFAULTS.lookAt[1], BOARDROOM_DEFAULTS.lookAt[2]);
       }
-      camCurrentPos.lerp(camTargetPos, Math.min(1, dt * 3.0));
-      camCurrentLook.lerp(camTargetLook, Math.min(1, dt * 3.0));
+      const ptActive = !!(pitchPathTracer && pitchPathTracer.isEnabled());
+      if (ptActive && !dragging && camCurrentPos.distanceToSquared(camTargetPos) < 0.04) {
+        camCurrentPos.copy(camTargetPos);
+        camCurrentLook.copy(camTargetLook);
+      } else {
+        camCurrentPos.lerp(camTargetPos, Math.min(1, dt * 3.0));
+        camCurrentLook.lerp(camTargetLook, Math.min(1, dt * 3.0));
+      }
 
       if (camOverride) {
         camera.position.set(camOverride.pos[0], camOverride.pos[1], camOverride.pos[2]);
         camera.lookAt(camOverride.look[0], camOverride.look[1], camOverride.look[2]);
       } else {
         camera.position.set(
-          camCurrentPos.x + Math.sin(elapsed * 0.35) * 0.015,
-          camCurrentPos.y + Math.cos(elapsed * 0.45) * 0.008,
+          camCurrentPos.x + (ptActive ? 0 : Math.sin(elapsed * 0.35) * 0.015),
+          camCurrentPos.y + (ptActive ? 0 : Math.cos(elapsed * 0.45) * 0.008),
           camCurrentPos.z
         );
         const lookX = camCurrentLook.x + camYawOffset * 2.2;
@@ -3024,22 +3089,29 @@
         }
       }
 
-      if (pitchLookdev) {
-        // Focus crisply on seated executives & walnut prototype (or exact camOverride distance for close-up inspection!)
-        let targetFocus = isTermSheet ? 2.75 : 3.12;
-        if (camOverride) {
-          targetFocus = Math.max(0.8, Math.min(6.0, Math.hypot(
-            camOverride.pos[0] - camOverride.look[0],
-            camOverride.pos[1] - camOverride.look[1],
-            camOverride.pos[2] - camOverride.look[2]
-          )));
+      const rasterRender = function () {
+        if (pitchLookdev) {
+          // Focus crisply on seated executives & walnut prototype (or exact camOverride distance for close-up inspection!)
+          let targetFocus = isTermSheet ? 2.75 : 3.12;
+          if (camOverride) {
+            targetFocus = Math.max(0.8, Math.min(6.0, Math.hypot(
+              camOverride.pos[0] - camOverride.look[0],
+              camOverride.pos[1] - camOverride.look[1],
+              camOverride.pos[2] - camOverride.look[2]
+            )));
+          }
+          pitchLookdev.setFocus(targetFocus, 1.38);
+          pitchLookdev.render(dt, elapsed);
+        } else if (pitchComposer) {
+          pitchComposer.render();
+        } else {
+          renderer.render(scene, camera);
         }
-        pitchLookdev.setFocus(targetFocus, 1.38);
-        pitchLookdev.render(dt, elapsed);
-      } else if (pitchComposer) {
-        pitchComposer.render();
+      };
+      if (pitchPathTracer && pitchPathTracer.isEnabled()) {
+        pitchPathTracer.renderFrame(dt, elapsed, rasterRender);
       } else {
-        renderer.render(scene, camera);
+        rasterRender();
       }
     }
 
@@ -3055,6 +3127,7 @@
       mount: mount,
       unmount: unmount,
       isMounted: function () { return mounted; },
+      getPathTracer: function () { return pitchPathTracer; },
       tickAndRender: tickAndRender,
       renderHud: renderHud,
       triggerReaction: triggerReaction,

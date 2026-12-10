@@ -42,9 +42,9 @@
       }),
       bloom: Object.freeze({
         enabled: true,
-        strength: 0.14,
-        radius: 0.36,
-        threshold: 1.42
+        strength: 0.10,
+        radius: 0.34,
+        threshold: 2.45
       }),
       grade: Object.freeze({
         exposure: 1.06,
@@ -85,9 +85,9 @@
       }),
       bloom: Object.freeze({
         enabled: true,
-        strength: 0.16,
-        radius: 0.35,
-        threshold: 1.38
+        strength: 0.10,
+        radius: 0.34,
+        threshold: 2.45
       }),
       grade: Object.freeze({
         exposure: 1.08,
@@ -128,9 +128,9 @@
       }),
       bloom: Object.freeze({
         enabled: true,
-        strength: 0.15,
-        radius: 0.35,
-        threshold: 1.40
+        strength: 0.09,
+        radius: 0.34,
+        threshold: 2.45
       }),
       grade: Object.freeze({
         exposure: 1.05,
@@ -171,9 +171,9 @@
       }),
       bloom: Object.freeze({
         enabled: true,
-        strength: 0.14,
-        radius: 0.35,
-        threshold: 1.42
+        strength: 0.06,
+        radius: 0.32,
+        threshold: 2.60
       }),
       grade: Object.freeze({
         exposure: 1.06,
@@ -2828,7 +2828,166 @@
       cloned.emissiveIntensity = 6.0;
       return cloned;
     }
+    if (nm.indexOf("pvc_curtain") !== -1) {
+      return new THREE.MeshPhysicalMaterial({
+        name: mat.name,
+        color: new THREE.Color(0xdce6ee),
+        transmission: 0.68,
+        ior: 1.54,
+        roughness: 0.18,
+        metalness: 0.0,
+        thickness: 0.008,
+        attenuationColor: new THREE.Color(0xc8d8e4),
+        attenuationDistance: 0.35,
+        transparent: false,
+        opacity: 1.0,
+        depthWrite: true,
+        side: THREE.DoubleSide
+      });
+    }
+    if (nm.indexOf("glass_cnc_window") !== -1) {
+      return new THREE.MeshPhysicalMaterial({
+        name: mat.name,
+        color: new THREE.Color(0xeef6fa),
+        transmission: 0.92,
+        ior: 1.52,
+        roughness: 0.08,
+        metalness: 0.0,
+        thickness: 0.008,
+        attenuationColor: new THREE.Color(0xd8ebf2),
+        attenuationDistance: 0.8,
+        transparent: false,
+        opacity: 1.0,
+        depthWrite: true,
+        side: THREE.DoubleSide
+      });
+    }
+    if (nm.indexOf("glass_polycarb") !== -1) {
+      return new THREE.MeshPhysicalMaterial({
+        name: mat.name,
+        color: new THREE.Color(0xeef4f8),
+        transmission: 0.88,
+        ior: 1.58,
+        roughness: 0.10,
+        metalness: 0.0,
+        thickness: 0.006,
+        transparent: false,
+        opacity: 1.0,
+        depthWrite: true,
+        side: THREE.DoubleSide
+      });
+    }
+    if (nm.indexOf("glass_dock_frosted") !== -1 && typeof mat.clone === "function") {
+      const cloned = mat.clone();
+      cloned.emissive = new THREE.Color(0xd6e6f8);
+      cloned.emissiveIntensity = 2.2;
+      cloned.roughness = 0.35;
+      return cloned;
+    }
+    if (nm.indexOf("wash_chamber_light") !== -1 && typeof mat.clone === "function") {
+      const cloned = mat.clone();
+      cloned.emissive = new THREE.Color(0xd8eeff);
+      cloned.emissiveIntensity = 3.6;
+      return cloned;
+    }
+    if (nm.indexOf("led_worklight") !== -1 && typeof mat.clone === "function") {
+      const cloned = mat.clone();
+      cloned.emissive = new THREE.Color(0xfff2dc);
+      cloned.emissiveIntensity = 4.5;
+      return cloned;
+    }
+    if (nm.indexOf("factory_led_fixture") !== -1 && typeof mat.clone === "function") {
+      const cloned = mat.clone();
+      cloned.emissive = new THREE.Color(0xfff4e0);
+      cloned.emissiveIntensity = 5.2;
+      return cloned;
+    }
+    if (nm.indexOf("factory_part_stage") !== -1 && typeof mat.clone === "function") {
+      const cloned = mat.clone();
+      cloned.vertexColors = false;
+      cloned.color = new THREE.Color(nm.indexOf("stage0") !== -1 ? 0xcfd5dd : 0xdce2e9);
+      cloned.roughnessMap = null;
+      cloned.roughness = nm.indexOf("stage0") !== -1 ? 0.34 : 0.24;
+      cloned.metalness = nm.indexOf("stage0") !== -1 ? 0.80 : 0.86;
+      return cloned;
+    }
+    if (nm.indexOf("boardroom_pendant_diffuser") !== -1 && THREE.MeshStandardMaterial) {
+      return new THREE.MeshStandardMaterial({
+        name: mat.name,
+        color: new THREE.Color(0xffebc6),
+        emissive: new THREE.Color(0xffe2b0),
+        emissiveIntensity: 4.5,
+        roughness: 0.25,
+        metalness: 0.0
+      });
+    }
+    if (nm.indexOf("boardroom_pitch_screen") !== -1 && THREE.MeshStandardMaterial) {
+      return new THREE.MeshStandardMaterial({
+        name: mat.name,
+        color: new THREE.Color(0x06080c),
+        map: mat.map || null,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: mat.map || null,
+        emissiveIntensity: 1.25,
+        roughness: 0.45,
+        metalness: 0.0
+      });
+    }
+    if (nm.indexOf("boardroom_skyline_arc") !== -1 && THREE.MeshStandardMaterial) {
+      return new THREE.MeshStandardMaterial({
+        name: mat.name,
+        color: new THREE.Color(0x000000),
+        map: mat.map || null,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: mat.map || null,
+        emissiveIntensity: 1.45,
+        roughness: 1.0,
+        metalness: 0.0,
+        side: THREE.BackSide
+      });
+    }
     return null;
+  }
+
+  function expandInstancedMeshForPathTracing(THREE, instMesh, material) {
+    if (!THREE || !instMesh || !instMesh.geometry || !THREE.Mesh || !THREE.Matrix4) return null;
+    const count = Math.max(0, instMesh.count || 0);
+    if (count === 0) return null;
+    const srcGeo = instMesh.geometry;
+    if (!srcGeo.attributes || !srcGeo.attributes.position) return null;
+
+    const instMat = new THREE.Matrix4();
+    const worldMat = new THREE.Matrix4();
+    const parentWorld = instMesh.matrixWorld || new THREE.Matrix4();
+    const geos = [];
+
+    for (let i = 0; i < count; i++) {
+      instMesh.getMatrixAt(i, instMat);
+      const det = instMat.determinant();
+      if (!isFinite(det) || Math.abs(det) < 1e-12) continue;
+      worldMat.multiplyMatrices(parentWorld, instMat);
+      const g = srcGeo.clone();
+      g.applyMatrix4(worldMat);
+      geos.push(g);
+    }
+
+    if (geos.length === 0) return null;
+
+    let mergedGeo = null;
+    if (geos.length === 1) {
+      mergedGeo = geos[0];
+    } else if (typeof THREE.mergeGeometries === "function") {
+      mergedGeo = THREE.mergeGeometries(geos, false);
+      for (let i = 0; i < geos.length; i++) geos[i].dispose();
+    } else {
+      mergedGeo = geos[0];
+      for (let i = 1; i < geos.length; i++) geos[i].dispose();
+    }
+
+    if (!mergedGeo) return null;
+    const mesh = new THREE.Mesh(mergedGeo, material || instMesh.material);
+    mesh.name = (instMesh.name || "instanced") + "_pt_baked";
+    return mesh;
   }
 
   function buildRefractiveDynoBubbles(THREE, fluidBox) {
@@ -2966,6 +3125,36 @@
     }
   }
 
+  const PT_SCENE_DEFAULTS = Object.freeze({
+    garage: Object.freeze({
+      hdrUrl: IBL_PRESETS.garage.url,
+      hdrExposure: 1.0,
+      maxRadiance: 24.0,
+      environmentIntensity: 0.26,
+      backgroundColor: 0x05070c,
+      exposure: 1.08,
+      includeInstancedMeshes: false
+    }),
+    factory: Object.freeze({
+      hdrUrl: IBL_PRESETS.factory.url,
+      hdrExposure: 0.55,
+      maxRadiance: 28.0,
+      environmentIntensity: 0.45,
+      backgroundColor: 0x06080c,
+      exposure: 1.04,
+      includeInstancedMeshes: true
+    }),
+    boardroom: Object.freeze({
+      hdrUrl: IBL_PRESETS.boardroom.url,
+      hdrExposure: 0.85,
+      maxRadiance: 28.0,
+      environmentIntensity: 0.52,
+      backgroundColor: 0x162230,
+      exposure: 1.02,
+      includeInstancedMeshes: true
+    })
+  });
+
   function createHybridPathTracer(opts) {
     const o = opts || {};
     const THREE = o.THREE || (typeof globalThis !== "undefined" ? globalThis.THREE : null);
@@ -2973,18 +3162,27 @@
     const renderer = o.renderer || null;
     const scene = o.scene || null;
     const camera = o.camera || null;
-    const hdrUrl = typeof o.hdrUrl === "string" && o.hdrUrl.length > 0 ? o.hdrUrl : IBL_PRESETS.garage.url;
+    const presetName = (typeof o.preset === "string" && PT_SCENE_DEFAULTS[o.preset]) ? o.preset : "garage";
+    const ptDefaults = PT_SCENE_DEFAULTS[presetName];
+    const hdrUrl = typeof o.hdrUrl === "string" && o.hdrUrl.length > 0 ? o.hdrUrl : ptDefaults.hdrUrl;
+    const hdrExposure = typeof o.hdrExposure === "number" && isFinite(o.hdrExposure) && o.hdrExposure > 0 ? o.hdrExposure : ptDefaults.hdrExposure;
+    const hdrMaxRadiance = typeof o.maxRadiance === "number" && isFinite(o.maxRadiance) && o.maxRadiance > 0 ? o.maxRadiance : ptDefaults.maxRadiance;
+    const envIntensity = typeof o.environmentIntensity === "number" && isFinite(o.environmentIntensity) ? o.environmentIntensity : ptDefaults.environmentIntensity;
+    const bgHex = typeof o.backgroundColor === "number" ? o.backgroundColor : ptDefaults.backgroundColor;
+    const includeInstancedMeshes = typeof o.includeInstancedMeshes === "boolean" ? o.includeInstancedMeshes : ptDefaults.includeInstancedMeshes;
+    const customBuildLights = typeof o.buildLights === "function" ? o.buildLights : null;
     const onStatusChange = typeof o.onStatusChange === "function" ? o.onStatusChange : null;
 
     let enabled = false;
     let ready = false;
+    let renderingSamples = false;
     let enablingPromise = null;
     let pathTracer = null;
     let denoiseMat = null;
     let denoiseQuad = null;
     let denoiseEnabled = o.enableDenoise !== false;
     let maxSamples = typeof o.maxSamples === "number" && o.maxSamples > 0 ? Math.round(o.maxSamples) : 128;
-    let ptExposure = typeof o.exposure === "number" && o.exposure > 0 ? o.exposure : 1.08;
+    let ptExposure = typeof o.exposure === "number" && o.exposure > 0 ? o.exposure : ptDefaults.exposure;
     let idleDelayMs = typeof o.idleDelayMs === "number" && o.idleDelayMs >= 0 ? o.idleDelayMs : 110;
     let bounces = typeof o.bounces === "number" ? o.bounces : 6;
     let transmissiveBounces = typeof o.transmissiveBounces === "number" ? o.transmissiveBounces : 10;
@@ -2997,6 +3195,7 @@
     let hasCamSnapshot = false;
     let bvhBuildMs = 0;
     let normalizedVertexColorMeshes = 0;
+    let expandedInstancedMeshes = 0;
     let hdrEvRange = 0;
     let lastNotifiedSample = -1;
 
@@ -3119,21 +3318,112 @@
       return lights;
     }
 
+    function buildPhysicalFactoryLights() {
+      const lights = [];
+      if (!THREE_PT || typeof THREE_PT.ShapedAreaLight !== "function") return lights;
+
+      let bayW = 18.0;
+      let bayH = 12.0;
+      let ceilY = 5.45;
+      if (scene && scene.userData && scene.userData.__factoryPtBounds) {
+        const b = scene.userData.__factoryPtBounds;
+        if (typeof b.width === "number" && b.width > 4) bayW = b.width;
+        if (typeof b.height === "number" && b.height > 4) bayH = b.height;
+        if (typeof b.wallH === "number" && b.wallH > 3) ceilY = b.wallH - 0.84;
+      }
+
+      // Physical overhead high-bay LED ShapedAreaLight panels evenly illuminating CNC, Wash Tunnel & Shipping Bays
+      const cols = bayW >= 26 ? 4 : 3;
+      const rows = bayH >= 18 ? 3 : 2;
+      const panelW = Math.min(3.8, (bayW / cols) * 0.62);
+      const panelD = Math.min(3.2, (bayH / rows) * 0.56);
+      const panelIntensity = bayW >= 26 ? 13.5 : 12.5;
+      for (let c = 0; c < cols; c++) {
+        const px = ((c + 0.5) / cols) * bayW;
+        for (let r = 0; r < rows; r++) {
+          const pz = ((r + 0.5) / rows) * bayH;
+          const bayLight = new THREE_PT.ShapedAreaLight(0xfff1dc, panelIntensity, panelW, panelD);
+          bayLight.position.set(px, ceilY, pz);
+          bayLight.lookAt(px, 0.0, pz);
+          lights.push(bayLight);
+        }
+      }
+
+      // Cool overcast Michigan daylight shipping dock bay portals along the East wall (+X facing -X into dock corridor)
+      const dockZs = (scene && scene.userData && Array.isArray(scene.userData.__factoryDockZs) && scene.userData.__factoryDockZs.length > 0)
+        ? scene.userData.__factoryDockZs
+        : [bayH * 0.32, bayH * 0.68];
+      for (let d = 0; d < dockZs.length; d++) {
+        const dz = dockZs[d];
+        const dockPortal = new THREE_PT.ShapedAreaLight(0xcfe2f8, 18.0, 2.8, 2.2);
+        dockPortal.position.set(bayW + 1.48, 2.55, dz);
+        dockPortal.lookAt(bayW - 3.0, 1.0, dz);
+        lights.push(dockPortal);
+      }
+
+      return lights;
+    }
+
+    function buildPhysicalBoardroomLights() {
+      const lights = [];
+      if (!THREE_PT || typeof THREE_PT.ShapedAreaLight !== "function") return lights;
+
+      // Primary cool overcast Detroit 18th-floor curtain-wall window daylight panels (raking cleanly from -Z)
+      const winLeft = new THREE_PT.ShapedAreaLight(0xd6e6ff, 11.5, 3.6, 2.6);
+      winLeft.position.set(-1.95, 1.88, -3.42);
+      winLeft.lookAt(-0.4, 0.95, 0.25);
+      lights.push(winLeft);
+
+      const winRight = new THREE_PT.ShapedAreaLight(0xd6e6ff, 13.5, 3.6, 2.6);
+      winRight.position.set(1.95, 1.88, -3.42);
+      winRight.lookAt(0.2, 0.95, 0.25);
+      lights.push(winRight);
+
+      // Warm linear brass ceiling pendants directly above the book-matched walnut conference table
+      const pendBack = new THREE_PT.ShapedAreaLight(0xffe0b2, 13.0, 2.65, 0.22);
+      pendBack.position.set(0.0, 2.64, -0.45);
+      pendBack.lookAt(0.0, 0.75, -0.45);
+      lights.push(pendBack);
+
+      const pendFront = new THREE_PT.ShapedAreaLight(0xffe0b2, 14.5, 2.65, 0.22);
+      pendFront.position.set(0.0, 2.64, 0.18);
+      pendFront.lookAt(0.0, 0.75, 0.18);
+      lights.push(pendFront);
+
+      // Soft warm interior front-fill so seated executives' faces & walnut prototype have sculpted 3/4 depth
+      const frontFill = new THREE_PT.ShapedAreaLight(0xffead0, 5.5, 2.4, 1.6);
+      frontFill.position.set(1.85, 2.15, 2.65);
+      frontFill.lookAt(-0.15, 1.05, -0.45);
+      lights.push(frontFill);
+
+      return lights;
+    }
+
+    function buildPhysicalSceneLights() {
+      if (customBuildLights) {
+        const custom = customBuildLights(THREE, THREE_PT, scene);
+        if (Array.isArray(custom)) return custom;
+      }
+      if (presetName === "factory") return buildPhysicalFactoryLights();
+      if (presetName === "boardroom") return buildPhysicalBoardroomLights();
+      return buildPhysicalGarageLights();
+    }
+
     async function buildPathTracerFromScene() {
       if (!THREE || !THREE_PT || !THREE_PT.WebGLPathTracer || !renderer || !scene || !camera) {
         throw new Error("HybridPathTracer requires THREE, THREE_PT.WebGLPathTracer, renderer, scene, and camera");
       }
 
-      // 1. Load true 17.6 EV Radiance .hdr IBL for physical multi-bounce path tracing
+      // 1. Load true Radiance .hdr IBL for physical multi-bounce path tracing
       let hdrResult = null;
       try {
         hdrResult = await loadHdrEquirectTexture({
           THREE: THREE,
           renderer: renderer,
-          preset: "garage",
+          preset: presetName,
           url: hdrUrl,
-          hdrExposure: 1.0,
-          maxRadiance: 24.0,
+          hdrExposure: hdrExposure,
+          maxRadiance: hdrMaxRadiance,
           fetch: o.fetch
         });
       } catch (_hdrErr) {
@@ -3217,11 +3507,13 @@
       const savedVisibility = [];
       const savedMaterials = [];
       const tempMaterials = [];
+      const tempMeshes = [];
       const tempLights = [];
       let tempBubbles = null;
       const matCache = new Map();
       let fluidBox = null;
       normalizedVertexColorMeshes = 0;
+      expandedInstancedMeshes = 0;
 
       const prevEnv = scene.environment;
       const prevEnvIntensity = scene.environmentIntensity;
@@ -3229,13 +3521,32 @@
 
       try {
         scene.updateMatrixWorld(true);
+        const instancedToExpand = [];
+        const upgradeOne = function (m) {
+          if (!m) return m;
+          if (matCache.has(m)) return matCache.get(m);
+          const upgraded = configureMaterialForPathTracing(THREE, m);
+          if (upgraded) {
+            tempMaterials.push(upgraded);
+            matCache.set(m, upgraded);
+            return upgraded;
+          }
+          matCache.set(m, m);
+          return m;
+        };
+
         scene.traverseVisible(function (obj) {
+          if (obj.userData && obj.userData.ptIgnore) {
+            savedVisibility.push([obj, obj.visible]);
+            obj.visible = false;
+            return;
+          }
           if (obj.isLight) {
             savedVisibility.push([obj, obj.visible]);
             obj.visible = false;
             return;
           }
-          if (obj.isPoints || obj.isSprite) {
+          if (obj.isPoints || obj.isSprite || obj.isLine) {
             savedVisibility.push([obj, obj.visible]);
             obj.visible = false;
             return;
@@ -3247,13 +3558,32 @@
           const matArr = Array.isArray(obj.material) ? obj.material : [obj.material];
           const matNames = matArr.map(function (m) { return m && m.name ? m.name.toLowerCase() : ""; });
 
+          const hasCustomShaderOrAdditive = matArr.some(function (m) {
+            if (!m) return false;
+            return !!(
+              m.isShaderMaterial ||
+              (THREE.AdditiveBlending !== undefined && m.blending === THREE.AdditiveBlending)
+            );
+          });
+          const isPreservedDielectric = matNames.some(function (mn) {
+            return (
+              mn.indexOf("borosilicate") !== -1 ||
+              mn.indexOf("glass") !== -1 ||
+              mn.indexOf("pvc_curtain") !== -1 ||
+              mn.indexOf("acrylic_tube") !== -1 ||
+              mn.indexOf("dyno_fluid") !== -1 ||
+              mn.indexOf("dyno_meniscus") !== -1
+            );
+          });
+
           const isRasterHelper = (
+            hasCustomShaderOrAdditive ||
             objName.indexOf("contact_ao") !== -1 ||
             parentName.indexOf("contact_ao") !== -1 ||
             matNames.some(function (mn) { return mn.indexOf("contact_ao") !== -1; }) ||
             objName === "floor_oil_stains" ||
-            obj.isInstancedMesh ||
-            (matArr.length === 1 && matArr[0] && matArr[0].transparent && matArr[0].depthWrite === false && !matNames[0].includes("borosilicate") && !matNames[0].includes("glass"))
+            (obj.isInstancedMesh && !includeInstancedMeshes) ||
+            (matArr.length === 1 && matArr[0] && matArr[0].transparent && matArr[0].depthWrite === false && !isPreservedDielectric)
           );
 
           if (isRasterHelper) {
@@ -3264,7 +3594,19 @@
 
           if (!obj.visible) return;
 
-          if (objName.indexOf("dyno_fluid") !== -1 || matNames.some(function (mn) { return mn.indexOf("dyno_fluid") !== -1; })) {
+          if (obj.isInstancedMesh) {
+            savedVisibility.push([obj, obj.visible]);
+            obj.visible = false;
+            if ((obj.count || 0) > 0 && obj.geometry) {
+              if (normalizeGeometryVertexColors(obj.geometry, THREE)) {
+                normalizedVertexColorMeshes++;
+              }
+              instancedToExpand.push(obj);
+            }
+            return;
+          }
+
+          if (presetName === "garage" && (objName.indexOf("dyno_fluid") !== -1 || matNames.some(function (mn) { return mn.indexOf("dyno_fluid") !== -1; }))) {
             const b = new THREE.Box3().setFromObject(obj);
             fluidBox = fluidBox ? fluidBox.union(b) : b;
           }
@@ -3272,19 +3614,6 @@
           if (obj.geometry && normalizeGeometryVertexColors(obj.geometry, THREE)) {
             normalizedVertexColorMeshes++;
           }
-
-          const upgradeOne = function (m) {
-            if (!m) return m;
-            if (matCache.has(m)) return matCache.get(m);
-            const upgraded = configureMaterialForPathTracing(THREE, m);
-            if (upgraded) {
-              tempMaterials.push(upgraded);
-              matCache.set(m, upgraded);
-              return upgraded;
-            }
-            matCache.set(m, m);
-            return m;
-          };
 
           if (Array.isArray(obj.material)) {
             let changed = false;
@@ -3306,12 +3635,24 @@
           }
         });
 
+        // Expand visible non-helper InstancedMeshes into world-space static meshes for BVH bake
+        for (let i = 0; i < instancedToExpand.length; i++) {
+          const im = instancedToExpand[i];
+          const mat = Array.isArray(im.material) ? im.material.map(upgradeOne) : upgradeOne(im.material);
+          const baked = expandInstancedMeshForPathTracing(THREE, im, mat);
+          if (baked) {
+            scene.add(baked);
+            tempMeshes.push(baked);
+            expandedInstancedMeshes++;
+          }
+        }
+
         if (fluidBox) {
           tempBubbles = buildRefractiveDynoBubbles(THREE, fluidBox);
           if (tempBubbles) scene.add(tempBubbles);
         }
 
-        const ptLights = buildPhysicalGarageLights();
+        const ptLights = buildPhysicalSceneLights();
         for (let i = 0; i < ptLights.length; i++) {
           scene.add(ptLights[i]);
           tempLights.push(ptLights[i]);
@@ -3319,10 +3660,10 @@
 
         if (hdrResult && hdrResult.texture) {
           scene.environment = hdrResult.texture;
-          scene.environmentIntensity = 0.26;
+          scene.environmentIntensity = envIntensity;
           hdrEvRange = hdrResult.evRange;
         }
-        scene.background = new THREE.Color(0x05070c);
+        scene.background = new THREE.Color(bgHex);
 
         const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
         await withUpstreamPtWarnFilterAsync(function () {
@@ -3338,6 +3679,12 @@
         for (let i = 0; i < tempLights.length; i++) {
           scene.remove(tempLights[i]);
           if (typeof tempLights[i].dispose === "function") tempLights[i].dispose();
+        }
+        for (let i = 0; i < tempMeshes.length; i++) {
+          scene.remove(tempMeshes[i]);
+          if (tempMeshes[i].geometry && typeof tempMeshes[i].geometry.dispose === "function") {
+            tempMeshes[i].geometry.dispose();
+          }
         }
         if (tempBubbles) {
           scene.remove(tempBubbles);
@@ -3420,6 +3767,7 @@
     }
 
     function renderFrame(dt, elapsed, rasterRenderFn) {
+      if (renderingSamples) return;
       if (!enabled || !ready || !pathTracer) {
         if (typeof rasterRenderFn === "function") rasterRenderFn();
         return;
@@ -3496,6 +3844,7 @@
       if (typeof ro.exposure === "number" && ro.exposure > 0) ptExposure = ro.exposure;
       if (target > maxSamples) maxSamples = target;
 
+      renderingSamples = true;
       snapshotCameraMatrices();
       isMoving = false;
       idleTimerMs = idleDelayMs;
@@ -3540,6 +3889,8 @@
           gl.finish();
         }
       } finally {
+        renderingSamples = false;
+        snapshotCameraMatrices();
         if (origWarn) console.warn = origWarn;
         renderer.toneMapping = prevTone;
         renderer.toneMappingExposure = prevExp;
@@ -3556,6 +3907,7 @@
 
     function getStatus() {
       return {
+        preset: presetName,
         enabled: enabled,
         ready: ready,
         compiling: !!(pathTracer && pathTracer.isCompiling),
@@ -3565,6 +3917,7 @@
         isMoving: isMoving,
         bvhBuildMs: bvhBuildMs,
         normalizedVertexColorMeshes: normalizedVertexColorMeshes,
+        expandedInstancedMeshes: expandedInstancedMeshes,
         hdrEvRange: hdrEvRange,
         bounces: bounces,
         transmissiveBounces: transmissiveBounces,
@@ -3602,6 +3955,8 @@
     loadPhotographicIBL: loadPhotographicIBL,
     loadHdrEquirectTexture: loadHdrEquirectTexture,
     normalizeGeometryVertexColors: normalizeGeometryVertexColors,
+    expandInstancedMeshForPathTracing: expandInstancedMeshForPathTracing,
+    configureMaterialForPathTracing: configureMaterialForPathTracing,
     applyCleanShadowBias: applyCleanShadowBias,
     installPcssContactShadows: installPcssContactShadows,
     createSsrShader: createSsrShader,
