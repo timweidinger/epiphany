@@ -133,6 +133,21 @@ def bm_obj(name, build, mats, parent=None, smooth_angle=35.0):
     return gw.obj_from_bm(name, bm, mats, parent=parent, smooth_angle=smooth_angle)
 
 
+def center_origins(names):
+    """Move each named object's origin to its bounding-box center, keeping the mesh and its children where they are.
+    bm_obj bakes vertices in world coordinates, so without this an interaction node reports the space origin."""
+    for name in names:
+        obj = bpy.data.objects[name]
+        assert obj.data.users == 1, f"{name} shares mesh data"
+        c = sum((Vector(p) for p in obj.bound_box), Vector()) / 8.0
+        kids = [(k, k.matrix_world.copy()) for k in obj.children]
+        obj.data.transform(Matrix.Translation(-c))
+        obj.matrix_world = obj.matrix_world @ Matrix.Translation(c)
+        bpy.context.view_layer.update()
+        for k, mw in kids:
+            k.matrix_world = mw
+
+
 def bm_quad(bm, a, b, c, d, mat=0, uv_scale=1.0, keep=True):
     """One quad from four glTF points (counterclockwise seen from its front). UVs are planar, in meters."""
     vs = [bm.verts.new(gw.g2b(*p)) for p in (a, b, c, d)]
