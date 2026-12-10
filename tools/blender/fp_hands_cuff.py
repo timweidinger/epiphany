@@ -1,8 +1,8 @@
 """
 Rolled work-shirt cuff for the first-person hands (pure numpy, no bpy).
 
-Per arm: a loose sleeve tube from the elbow down into a band rolled up just past the forearm cut, so
-the band hides the cut edge. The surface follows the measured skin cross-section with a clearance,
+Per arm: a loose sleeve tube from the forearm cut near the elbow down into a band rolled up on the
+forearm. The surface follows the measured skin cross-section with a clearance, station by station,
 so it never intersects the arm. The texture is a chambray twill in world-scaled UVs.
 """
 import numpy as np
@@ -63,7 +63,10 @@ def cuff_side(pos, used, bones, side, dorsal, rng, cut_frac=0.42):
     for s in tube_s:
         t = (s - 0.06 * L) / max(s_low.mean() + H - 0.06 * L, 1e-3)
         prof_s.append(np.full_like(th, s) if np.ndim(s) == 0 else s)
-        prof_r.append(base + (9.0 - 5.0 * t) * MM)
+        # The arm widens toward the elbow, so the tube follows the skin measured at its own station.
+        sm = float(np.mean(s))
+        r_loc = _skin_radius(pos, used, E, a, d, l, sm - 0.015, sm + 0.015)
+        prof_r.append(np.maximum(base, r_loc + clear) + (9.0 - 5.0 * t) * MM)
     band = np.linspace(1.0, 0.0, 22)
     for u in band:
         s = s_low + H * u

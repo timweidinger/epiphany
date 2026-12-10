@@ -301,6 +301,181 @@ def big_relief(P, N, fr, m, veins):
     return h * (fr["kind"] != 3) + knuck * (fr["kind"] == 3), vm
 
 
+FOLD_DEPTH = {"mcp": 0.6, "pip": 1.0, "dip": 0.6, "tmcp": 0.6, "tip_ip": 0.8}  # mm, deep dorsal folds in the mesh
+CREASE_OFFS = lambda j: {"mcp": [0.30 * j["L"]], "pip": [-0.9 * MM, 0.8 * MM], "dip": [-0.4 * MM], "tmcp": [0.0, 1.4 * MM],
+                         "tip_ip": [0.0]}[j["kind"]]
+
+
+# Knuckle fold patches from a CC0 photograph (fp_hands_fold_patch.py), set by the builder:
+# {"h": (n, 400, 400) relief in -1.5..1.5, "c0", "r0": joint center per patch, "ppm": pixels per mm}.
+FOLD_PHOTOS = None
+
+
+def _photo(kf, j, ji, seed):
+    """Fold relief of the finger middle and end joints, sampled from a photo patch; None elsewhere."""
+    ph = FOLD_PHOTOS
+    if ph is None or j["kind"] not in ("pip", "dip", "tip_ip"):
+        return None
+    # Each joint takes one of the patches, mirrored across the finger for half of them, so neighbors differ.
+    k = (ji + seed // 1000) % len(ph["h"])
+    img, ppm = ph["h"][k], ph["ppm"] * {"pip": 1.0, "dip": 1.35, "tip_ip": 0.95}[j["kind"]]
+    flip = -1.0 if (ji // len(ph["h"])) % 2 else 1.0
+    col = ph["c0"][k] - kf["u"] / MM * ppm
+    row = ph["r0"][k] + flip * kf["wlat"] / MM * ppm
+    H, W = img.shape
+    ok = (col > 8) & (col < W - 9) & (row > 8) & (row < H - 9)
+    v = img[np.clip(row, 0, H - 1).astype(int), np.clip(col, 0, W - 1).astype(int)]
+    fade = smooth(8, 40, col) * smooth(W - 9, W - 40, col) * smooth(8, 40, row) * smooth(H - 9, H - 40, row)
+    return np.where(ok, v * fade, 0.0) * smooth(0.0, 0.45, kf["cd"])
+
+
+def _knuckle_field(p, j, ji, seed):
+    """Coordinates of points around a joint: along the bone (u), around it (wlat), ring radius (ell) and masks."""
+    rel = p - j["J"]
+    sj = rel @ j["a"]
+    r = _rows_norm(rel - sj[:, None] * j["a"])
+    cd, sl = r @ j["d"], r @ j["n"]
+    kind = j["kind"]
+    ext = {"mcp": 9.5, "pip": 7.5, "dip": 4.8, "tmcp": 6.5, "tip_ip": 6.0}[kind] * MM
+    lam = {"mcp": 1.45, "pip": 1.0, "dip": 0.85, "tmcp": 1.25, "tip_ip": 0.95}[kind] * MM
+    center = {"mcp": 1.0, "pip": 0.5, "dip": 0.3, "tmcp": 0.5, "tip_ip": 0.4}[kind] * MM
+    rad = np.linalg.norm(rel - sj[:, None] * j["a"], axis=1)
+    u = sj - center
+    wlat = np.arcsin(np.clip(sl, -1.0, 1.0)) * rad
+    ell = np.sqrt(u * u + (0.5 * wlat) ** 2)
+    warp = 0.8 * vnoise(p, 2.4 * MM, seed + ji) + 0.35 * vnoise(p, 0.9 * MM, seed + 40 + ji)
+    side = smooth(0.0, 0.45, cd) * smooth(0.98, 0.75, np.abs(sl))
+    env = smooth(ext, 0.55 * ext, ell) * smooth(0.8 * MM, 3.2 * MM, ell) * side
+    # Deep folds: every second fine ring, sharp valleys between rounded bunches of skin.
+    ph = 0.5 * (ell / lam + warp)
+    valley = (1.0 - np.abs(np.sin(np.pi * ph))) ** 2
+    genv = smooth(1.05 * ext, 0.6 * ext, ell) * smooth(1.2 * MM, 3.0 * MM, ell) * side
+    genv = genv * (0.45 + 0.75 * vnoise(p, 2.6 * MM, seed + 170 + ji)) * smooth(0.12, 0.4, vnoise(p, 3.5 * MM, seed + 180 + ji))
+    return {"rel": rel, "sj": sj, "cd": cd, "sl": sl, "u": u, "wlat": wlat, "ell": ell, "lam": lam, "warp": warp,
+            "amp": 0.35 + 0.9 * vnoise(p, 1.3 * MM, seed + 60 + ji), "brk": smooth(0.22, 0.48, vnoise(p, 2.2 * MM, seed + 80 + ji)),
+            "env": env, "valley": valley, "genv": genv}
+
+
+def fold_relief(P, fr, m, seed):
+    """Deep knuckle folds, knuckle pads and the main finger flexion creases, for the mesh (meters, outward)."""
+    h = np.zeros(len(P), np.float32)
+    for ji, j in enumerate(m["joints"]):
+        on = np.isin(fr["sid"], j["segs"])
+        if not on.any():
+            continue
+        idx = np.nonzero(on)[0]
+        p = P[idx]
+        kf = _knuckle_field(p, j, ji, seed)
+        pv = _photo(kf, j, ji, seed)
+        if pv is None:
+            hh = -FOLD_DEPTH[j["kind"]] * MM * kf["genv"] * (kf["valley"] - 0.3)
+        else:
+            hh = 0.6 * FOLD_DEPTH[j["kind"]] * MM * pv
+        if j["kind"] != "mcp":
+            hh += 0.3 * MM * gauss(kf["ell"], 2.4 * MM) * smooth(0.0, 0.45, kf["cd"])
+        pal = smooth(0.0, 0.35, -kf["cd"]) * smooth(0.92, 0.55, np.abs(kf["sl"]))
+        for oi, o in enumerate(CREASE_OFFS(j)):
+            wig = 0.7 * MM * (vnoise(p, 3.5 * MM, seed + 120 + ji * 3 + oi) - 0.5)
+            d = kf["sj"] - o - 0.9 * MM * kf["sl"] ** 2 - wig
+            hh -= 0.4 * MM * pal * (gauss(d, 0.55 * MM) - 0.35 * gauss(d, 1.6 * MM))
+        h[idx] += hh
+    # Bunched transverse folds along the backs of the first two finger segments, as in the references.
+    fz, val, env = _finger_folds(P, fr, seed)
+    h[fz] -= 0.32 * MM * env * (val - 0.3)
+    return h
+
+
+def _finger_folds(P, fr, seed):
+    """Mask, valley profile and envelope of the transverse folds on the first two finger segments."""
+    fz = (fr["kind"] == 3) & (fr["k"] <= 2)
+    p, sl = P[fz], fr["sinl"][fz]
+    ph = fr["s"][fz] / (1.9 * MM) + 1.1 * vnoise(p, 3.2 * MM, seed + 190) + 0.6 * sl * sl
+    val = (1.0 - np.abs(np.sin(np.pi * ph))) ** 2
+    env = smooth(0.1, 0.5, fr["cosd"][fz]) * smooth(0.95, 0.7, np.abs(sl))
+    env = env * smooth(0.15, 0.45, vnoise(p, 3.0 * MM, seed + 191)) * (0.5 + 0.7 * vnoise(p, 2.0 * MM, seed + 192))
+    return fz, val, env
+
+
+def fold_zone(c, m):
+    """True for points near a joint or on the first two finger segments, where the mesh carries folds."""
+    near = np.zeros(len(c), bool)
+    for s in m["segs"]:
+        if s["kind"] == "finger" and s["k"] <= 2:
+            t = np.clip((c - s["h"]) @ s["a"], 0.0, s["L"])
+            near |= np.linalg.norm(c - s["h"] - t[:, None] * s["a"], axis=1) < 12.0 * MM
+    for j in m["joints"]:
+        R = {"mcp": 12.0, "pip": 10.0, "dip": 7.0, "tmcp": 9.0, "tip_ip": 8.0}[j["kind"]] * MM
+        near |= np.linalg.norm(c - j["J"], axis=1) < R
+    return near
+
+
+def refine(part, mark, alpha=0.75):
+    """
+    Split marked triangles into four (red-green refinement: neighbors are split in two, so there are no
+    cracks). New vertices sit on a Phong-curved surface; weights, UVs and normals are interpolated.
+    """
+    pos, tri = part["pos"], part["tri"]
+    V, T = len(pos), len(tri)
+    vn = vertex_normals(pos, tri, part["keep"], part["nrm"])
+    e = np.stack([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]], 1)
+    es = np.sort(e, axis=2).astype(np.int64)
+    uniq, inv = np.unique(es[..., 0] * V + es[..., 1], return_inverse=True)
+    eid = inv.reshape(T, 3)
+    split = np.zeros(len(uniq), bool)
+    split[eid[mark].ravel()] = True
+    while True:
+        full = split[eid].sum(axis=1) >= 2
+        before = split.sum()
+        split[eid[full].ravel()] = True
+        if split.sum() == before:
+            break
+    se = np.nonzero(split)[0]
+    a, b = uniq[se] // V, uniq[se] % V
+    mid = 0.5 * (pos[a] + pos[b])
+    qa = mid - np.einsum("ij,ij->i", mid - pos[a], vn[a])[:, None] * vn[a]
+    qb = mid - np.einsum("ij,ij->i", mid - pos[b], vn[b])[:, None] * vn[b]
+    newv = np.full(len(uniq), -1, np.int64)
+    newv[se] = V + np.arange(len(se))
+    part["pos"] = np.concatenate([pos, ((1 - alpha) * mid + alpha * 0.5 * (qa + qb)).astype(np.float32)])
+    for k in ("w", "mw"):
+        part[k] = np.concatenate([part[k], (0.5 * (part[k][a] + part[k][b])).astype(part[k].dtype)])
+    for g, vals in part.get("extra", {}).items():
+        part["extra"][g] = np.concatenate([vals, (0.5 * (vals[a] + vals[b])).astype(vals.dtype)])
+    cnt = split[eid].sum(axis=1)
+    uv, nrm = part["uv"], part["nrm"]
+    out_t, out_uv, out_n, out_src = [tri[cnt == 0]], [uv[cnt == 0]], [nrm[cnt == 0]], [np.nonzero(cnt == 0)[0]]
+    # Corners 0..2 are the triangle's vertices, 3..5 the midpoints of edges (0,1), (1,2), (2,0).
+    ids = np.nonzero(cnt == 3)[0]
+    if len(ids):
+        V6 = np.concatenate([tri[ids], newv[eid[ids]]], axis=1)
+        U6 = np.concatenate([uv[ids], 0.5 * (uv[ids] + uv[ids][:, [1, 2, 0]])], axis=1)
+        N6 = np.concatenate([nrm[ids], _rows_norm((nrm[ids] + nrm[ids][:, [1, 2, 0]]).reshape(-1, 3)).reshape(-1, 3, 3)], axis=1)
+        for c in ((0, 3, 5), (3, 1, 4), (5, 4, 2), (3, 4, 5)):
+            out_t.append(V6[:, c]); out_uv.append(U6[:, c]); out_n.append(N6[:, c]); out_src.append(ids)
+    for k in range(3):
+        ids = np.nonzero((cnt == 1) & split[eid[:, k]])[0]
+        if not len(ids):
+            continue
+        i0, i1, i2 = k, (k + 1) % 3, (k + 2) % 3
+        mv = newv[eid[ids, k]]
+        muv = 0.5 * (uv[ids, i0] + uv[ids, i1])
+        mn = _rows_norm(nrm[ids, i0] + nrm[ids, i1])
+        out_t.append(np.stack([tri[ids, i0], mv, tri[ids, i2]], 1))
+        out_uv.append(np.stack([uv[ids, i0], muv, uv[ids, i2]], 1))
+        out_n.append(np.stack([nrm[ids, i0], mn, nrm[ids, i2]], 1))
+        out_t.append(np.stack([mv, tri[ids, i1], tri[ids, i2]], 1))
+        out_uv.append(np.stack([muv, uv[ids, i1], uv[ids, i2]], 1))
+        out_n.append(np.stack([mn, nrm[ids, i1], nrm[ids, i2]], 1))
+        out_src += [ids, ids]
+    src = np.concatenate(out_src)
+    part["tri"] = np.concatenate(out_t).astype(np.int32)
+    part["uv"] = np.concatenate(out_uv).astype(np.float32)
+    part["nrm"] = np.concatenate(out_n).astype(np.float32)
+    part["keep"] = part["keep"][src]
+    part["mat"] = part["mat"][src]
+    return src
+
+
 def fine_detail(P, N, fr, m, seed):
     """Fine height (meters) and paint masks for the normal, albedo and roughness maps."""
     n = len(P)
@@ -327,33 +502,26 @@ def fine_detail(P, N, fr, m, seed):
             continue
         idx = np.nonzero(on)[0]
         p = P[idx]
-        rel = p - j["J"]
-        sj = rel @ j["a"]
-        r = _rows_norm(rel - sj[:, None] * j["a"])
-        cd, sl = r @ j["d"], r @ j["n"]
+        kf = _knuckle_field(p, j, ji, seed)
+        rel, sj, cd, sl, u, wlat, ell, lam = kf["rel"], kf["sj"], kf["cd"], kf["sl"], kf["u"], kf["wlat"], kf["ell"], kf["lam"]
         kind = j["kind"]
         # Dorsal knuckle wrinkles: nested, irregular oval rings around a smoother knuckle pad, crossed by
-        # broken diagonals, as in the references. Each line varies in depth and breaks or forks.
-        ext = {"mcp": 9.5, "pip": 7.5, "dip": 4.8, "tmcp": 6.5, "tip_ip": 6.0}[kind] * MM
-        lam = {"mcp": 1.45, "pip": 1.0, "dip": 0.85, "tmcp": 1.25, "tip_ip": 0.95}[kind] * MM
-        depth = {"mcp": 0.11, "pip": 0.24, "dip": 0.15, "tmcp": 0.13, "tip_ip": 0.20}[kind] * MM
-        center = {"mcp": 1.0, "pip": 0.5, "dip": 0.3, "tmcp": 0.5, "tip_ip": 0.4}[kind] * MM
-        rad = np.linalg.norm(rel - sj[:, None] * j["a"], axis=1)
-        u = sj - center
-        wlat = np.arcsin(np.clip(sl, -1.0, 1.0)) * rad
-        ell = np.sqrt(u * u + (0.5 * wlat) ** 2)
-        warp = 0.8 * vnoise(p, 2.4 * MM, seed + ji) + 0.35 * vnoise(p, 0.9 * MM, seed + 40 + ji)
-        rings = lines(ell / lam + warp, 0.15)
-        amp = 0.35 + 0.9 * vnoise(p, 1.3 * MM, seed + 60 + ji)
-        brk = smooth(0.22, 0.48, vnoise(p, 2.2 * MM, seed + 80 + ji))
-        env = smooth(ext, 0.55 * ext, ell) * smooth(0.8 * MM, 3.2 * MM, ell) * smooth(0.0, 0.45, cd) * smooth(0.98, 0.75, np.abs(sl))
+        # broken diagonals, as in the references. Each line varies in depth and breaks or forks. Every
+        # second ring is also a deep fold in the mesh (fold_relief); these are the fine lines.
+        depth = {"mcp": 0.09, "pip": 0.16, "dip": 0.12, "tmcp": 0.11, "tip_ip": 0.14}[kind] * MM
+        rings = lines(ell / lam + kf["warp"], 0.15)
+        amp, brk, env = kf["amp"], kf["brk"], kf["env"]
         diag = np.zeros(len(idx), np.float32)
         for k2, ang in enumerate((0.6, -0.6)):
             ph = (u * np.cos(ang) + wlat * np.sin(ang)) / (1.7 * lam) + 0.6 * vnoise(p, 2.0 * MM, seed + 90 + ji * 2 + k2)
             diag += lines(ph, 0.11) * smooth(0.45, 0.7, vnoise(p, 1.6 * MM, seed + 95 + ji * 2 + k2))
         wl = rings * brk * amp * env
+        pv = _photo(kf, j, ji, seed)
+        if pv is not None:
+            wl, diag, kf["valley"] = np.clip(-pv, 0, 1), 0.0 * diag, np.clip(-pv, 0, 1)
+            kf["genv"] = np.ones_like(pv)
         h[idx] -= depth * (wl + 0.35 * diag * env)
-        wrinkle[idx] = np.maximum(wrinkle[idx], np.clip(wl + 0.35 * diag * env, 0.0, 1.0))
+        wrinkle[idx] = np.maximum(wrinkle[idx], np.clip(wl + 0.35 * diag * env + kf["valley"] * kf["genv"], 0.0, 1.0))
         red_w = {"mcp": 7.0, "pip": 5.0, "dip": 3.5, "tmcp": 4.0, "tip_ip": 4.0}[kind] * MM
         knuckle_red[idx] = np.maximum(knuckle_red[idx], gauss(np.linalg.norm(rel - (2.0 * MM) * j["d"], axis=1), red_w) * smooth(0.0, 0.5, cd))
         # Palmar flexion creases.
@@ -451,6 +619,8 @@ def fine_detail(P, N, fr, m, seed):
         dry[dz] = np.clip(cross, 0, 1) * smooth(0.5, 0.8, vnoise(p, 5.0 * MM, seed + 320)) * dors[dz]
         h[dz] += 0.015 * MM * dry[dz]
     h += 0.03 * MM * (fbm(P, 3.0 * MM, seed + 310, 2) - 0.5)
+    fz, val, env = _finger_folds(P, fr, seed)
+    wrinkle[fz] = np.maximum(wrinkle[fz], np.clip(val * env, 0.0, 1.0))
 
     # Calluses: palm pads at the knuckles, the inner thumb and the index finger's thumb side.
     for j in m["joints"]:
@@ -551,8 +721,9 @@ def paint_albedo(base, P, N, fr, fd, vein, cav, seed):
     smudge = smooth(0.62, 0.85, fbm(P, 7 * MM, seed + 660, 2)) * (tipm * 0.08)
     g = np.clip((0.06 * fd["crease"] + 0.08 * fd["wrinkle"] + 0.12 * fd["fold"]) * gn + 0.5 * fd["under"] + smudge, 0.0, 0.85)
     A = A * (1 - g[:, None]) + g[:, None] * GRIME
+    A = A * np.array([0.97, 1.0, 1.03], np.float32)
     lum = (A @ np.array([0.2126, 0.7152, 0.0722], np.float32))[:, None]
-    A = lum + (A - lum) * 0.88
+    A = lum + (A - lum) * 0.74  # the game grade (ACES) pushes skin toward orange
     return np.clip(A, 0.0, 1.0)
 
 
@@ -617,10 +788,13 @@ def vertex_normals(pos, tri, keep, corner_nrm):
     t = tri[keep]
     fn = np.cross(pos[t[:, 1]] - pos[t[:, 0]], pos[t[:, 2]] - pos[t[:, 0]])
     fn *= np.sign(np.einsum("ij,ij->i", fn, corner_nrm[keep].sum(axis=1)))[:, None]
-    vn = np.zeros_like(pos)
+    # Copies split at UV seams share one normal, so displacement cannot tear the seam open.
+    _, wid = np.unique(np.round(pos / 1e-5).astype(np.int64), axis=0, return_inverse=True)
+    wid = wid.ravel()
+    vn = np.zeros((wid.max() + 1, 3), pos.dtype)
     for j in range(3):
-        np.add.at(vn, t[:, j], fn)
-    return _rows_norm(vn)
+        np.add.at(vn, wid[t[:, j]], fn)
+    return _rows_norm(vn)[wid]
 
 
 def paint(pos, tri, uv, nrm, keep, nails, base, bones, seed=7):
@@ -635,7 +809,9 @@ def paint(pos, tri, uv, nrm, keep, nails, base, bones, seed=7):
     disp = np.zeros(len(pos), np.float32)
     for side, m in models.items():
         sel = (pos[:, 0] > 0) == (side == "L")
-        disp[sel] = big_relief(pos[sel], vn[sel], frame(pos[sel], vn[sel], m), m, veins[side])[0]
+        fr = frame(pos[sel], vn[sel], m)
+        disp[sel] = big_relief(pos[sel], vn[sel], fr, m, veins[side])[0]
+        disp[sel] += fold_relief(pos[sel], fr, m, seed + (0 if side == "L" else 1000))
 
     tid, bary = rasterize_ids(R, uv, np.nonzero(keep)[0])
     act = tid >= 0
@@ -707,15 +883,16 @@ def strand_texture(w=256, h=1024, seed=3):
     img[..., :3] = 0.5
     ys = np.arange(h, dtype=np.float32)[:, None]
     xs = np.arange(w, dtype=np.float32)[None, :]
-    for i in range(5):
-        x0 = (0.12 + 0.76 * (i + rng.uniform(0.2, 0.8)) / 5) * w
+    for i in range(7):
+        x0 = (0.10 + 0.80 * (i + rng.uniform(0.2, 0.8)) / 7) * w
         length = rng.uniform(0.55, 1.0) * h
         bend = rng.uniform(-0.32, 0.32) * w
         t = ys / length
         cx = x0 + bend * t * t + 6.0 * np.sin(t * rng.uniform(3, 7) + rng.uniform(0, 6))
-        width = (5.0 * (1.0 - 0.6 * np.clip(t, 0, 1))) * rng.uniform(0.8, 1.2)
+        width = (3.6 * (1.0 - 0.6 * np.clip(t, 0, 1))) * rng.uniform(0.7, 1.2)
         a = np.clip(1.0 - np.abs(xs - cx) / np.maximum(width, 0.5), 0.0, 1.0) * (t <= 1.0) * smooth(1.0, 0.85, t)
-        lum = rng.uniform(0.8, 1.2) * (1.0 + 0.35 * np.clip(t, 0, 1))
+        # Strands differ in shade, and tips go lighter, as fine body hair does against the light.
+        lum = rng.uniform(0.6, 1.45) * (1.0 + 0.7 * np.clip(t, 0, 1))
         new = a > img[..., 3]
         img[..., 3] = np.maximum(img[..., 3], a)
         img[..., :3] = np.where(new[..., None], 0.5 * lum[:, :, None], img[..., :3])
@@ -723,7 +900,7 @@ def strand_texture(w=256, h=1024, seed=3):
 
 
 def hair_cards(pos, tri, keep, nrm, models, seed=11):
-    """Cards lying almost flat on the forearm, back of the hand and first finger segments."""
+    """Cards lying almost flat on the forearm and, sparser, on the wrist end of the back of the hand."""
     rng = np.random.default_rng(seed)
     t = np.nonzero(keep)[0]
     v = pos[tri[t]]
@@ -738,9 +915,9 @@ def hair_cards(pos, tri, keep, nrm, models, seed=11):
         sg = 1.0 if side == "L" else -1.0
         fore = (fr["kind"] == 0) * 1.1e5 * smooth(-0.6, 0.1, fr["hd"])
         back = (fr["kind"] == 1) | (fr["kind"] == 2)
-        hand = back * 1.2e4 * smooth(0.65, 0.2, fr["y"] / m["hl"]) * smooth(0.1, 0.5, fr["hd"])
-        prox = ((fr["kind"] == 3) & (fr["k"] == 1) & (fr["f"] > 1)) * 0.5e4 * smooth(0.3, 0.6, fr["cosd"])
-        dens[sel] = fore + hand + prox
+        # The back of the hand keeps a few strands near the wrist; finger hair read as scratches.
+        hand = back * 0.5e4 * smooth(0.5, 0.12, fr["y"] / m["hl"]) * smooth(0.1, 0.5, fr["hd"])
+        dens[sel] = fore + hand
         # Forearm hair streams toward the elbow and the little-finger side; on the hand, toward the fingers.
         f_dir = np.where((fr["kind"] == 0)[:, None], -m["along"] - 0.45 * sg * m["lat"], m["along"] - 0.3 * sg * m["lat"])
         flow[sel] = f_dir
@@ -756,7 +933,7 @@ def hair_cards(pos, tri, keep, nrm, models, seed=11):
     d = flow[idx] - n * np.einsum("ij,ij->i", flow[idx], n)[:, None]
     d = _rows_norm(d)
     b = _rows_norm(np.cross(n, d))
-    ang = rng.normal(0.0, 0.45, k)[:, None]
+    ang = rng.normal(0.0, 0.22, k)[:, None]  # hair lies in one flow, as on a real forearm
     d, b = _rows_norm(d * np.cos(ang) + b * np.sin(ang)), _rows_norm(b * np.cos(ang) - d * np.sin(ang))
     on_fore = dens[idx] > 6.0e4
     length = np.where(on_fore, rng.uniform(9, 15, k), rng.uniform(5, 8, k)) * MM
@@ -777,7 +954,7 @@ def hair_cards(pos, tri, keep, nrm, models, seed=11):
             out[c0:c0 + 1024] = qq + vn[near] * (clear[c0:c0 + 1024] - h)[:, None]
         return out
 
-    curve = rng.normal(0.0, 0.35, k)
+    curve = rng.normal(0.0, 0.2, k)
     n_rows = 5
     rows = []
     c = p.copy()

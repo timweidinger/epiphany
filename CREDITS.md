@@ -27,6 +27,12 @@ Each asset below is recolored, posed and reduced for the game. The link is the a
 - `mindfront_male_trousers_2` by Mindfront, CC BY, pack `pants02`. http://www.makehumancommunity.org/node/1497
 - `mindfront_shoes_oxford_female` by Mindfront, CC BY, pack `shoes02`. http://www.makehumancommunity.org/node/619
 
+## First-person hands in `assets/fp_hands.glb`
+
+Built by `tools/blender/fp_hands.py` from the same CC0 MakeHuman base body as the crew.
+
+- The knuckle fold relief (`tools/blender/fp_hands_knuckle_folds.png`, made by `tools/blender/fp_hands_fold_patch.py`) is derived from "Hand-351277.jpg" by Witizia (modification: Mielon), CC0, Wikimedia Commons. https://commons.wikimedia.org/wiki/File:Hand-351277.jpg
+
 ## Older procedural crew build (`EPIPHANY_PROCEDURAL_CREW=1`)
 
 These sources are used only by the fallback procedural character build in `tools/blender/crew_workers.py`. They are not in the shipped `assets/crew_workers.glb`.

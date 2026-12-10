@@ -1,7 +1,7 @@
 """
 First-person hands and forearms for the Act 1 garage (not wired into the game yet).
 
-A MakeHuman hm08 body (man of about 38, plant-floor build) cut at mid-forearm, skinned to the same
+A MakeHuman hm08 body (man of about 38, plant-floor build) cut just short of the elbow, skinned to the same
 forearm, wrist and finger bones as the crew rig, with a 2K skin atlas of just the visible skin.
 
     BLENDER_USER_RESOURCES=/home/tim/projects/epiphany-assets/mpfb2_studio/blender_user \
@@ -33,6 +33,8 @@ OUT_GLB = os.path.join(cw.REPO_ROOT, "assets", "fp_hands.glb")
 SHIP_RES = int(os.environ.get("FP_HANDS_RES", "2048"))
 PAINT_RES = 2 * SHIP_RES
 KEEP_BONES = ("lowerarm", "wrist", "metacarpal", "finger")
+CUT_FRAC = 0.06  # forearm cut, as a fraction of the forearm from the elbow (about 0.25 m from the wrist)
+FOLD_LEVELS = int(os.environ.get("FP_HANDS_FOLD_LEVELS", "1"))
 SPEC = {
     "name": "fp_hands", "key": "fp_hands", "skin_key": "fp_mechanic", "height": 1.80,
     "macro": {"gender": 1.0, "age": 0.60, "muscle": 0.72, "weight": 0.56, "proportions": 0.55,
@@ -47,10 +49,21 @@ def skin_material(maps):
     half = lambda a: H.area_resize(a, SHIP_RES, SHIP_RES)
     albedo = H.pack_image("tex_skin_fp_hands", half(maps["albedo"]), "sRGB", quality=92)
     # The normal map stays at the paint resolution: at 2K a texel is 0.35 mm, too coarse for creases.
-    normal = H.pack_image("tex_skin_fp_hands_norm", maps["normal"], "Non-Color", quality=88)
+    # Lossless: lossy WebP kept only about 72% of the wrinkle detail.
+    normal = H.pack_image("tex_skin_fp_hands_norm", maps["normal"], "Non-Color", quality=100)
     orm = H.pack_image("tex_skin_fp_hands_orm", half(maps["orm"]), "Non-Color", quality=85)
     return H._fresh_material(cw, "mat_skin_" + SPEC["skin_key"], albedo_img=albedo, normal_img=normal,
                              orm_img=orm, normal_strength=1.0, specular=0.45)
+
+
+def fold_photos():
+    """The knuckle fold patches (see fp_hands_fold_patch.py) as relief arrays."""
+    img = bpy.data.images.load(os.path.join(HERE, "fp_hands_knuckle_folds.png"))
+    img.colorspace_settings.name = "Non-Color"
+    w, h = img.size
+    a = np.array(img.pixels[:], np.float32).reshape(h, w, 4)[::-1, :, 0]
+    bpy.data.images.remove(img)
+    return {"h": (np.stack(np.split(a, w // h, axis=1)) - 0.5) * 3.0, "c0": (205.0, 200.0), "r0": (170.0, 235.0), "ppm": 17.0}
 
 
 def card_part(name, kind, g, mat):
@@ -70,7 +83,7 @@ def hair_material():
     img.file_format = "PNG"
     img.save()
     bpy.data.images.remove(img)
-    return H.build_card_material(cw, "mat_hair_card_fp_forearm", path, (0.42, 0.31, 0.21), 512, {}, quality=85)
+    return H.build_card_material(cw, "mat_hair_card_fp_forearm", path, (0.50, 0.38, 0.27), 512, {}, quality=85)
 
 
 def build_cuffs(part, bones, models):
@@ -136,7 +149,8 @@ def build():
             bones[pb.name] = (np.array(rig.matrix_world @ pb.head, np.float32),
                               np.array(rig.matrix_world @ pb.tail, np.float32))
 
-    # Keep each arm from mid-forearm to the fingertips.
+    # Keep each arm from just short of the elbow to the fingertips, so the cut stays below a low
+    # first-person frame; the rolled sleeve's upper tube starts at the same place.
     dist = -np.ones(len(part["pos"]), np.float32)
     for side, bi in ((H.LEFT, 4), (H.RIGHT, 6)):
         elbow = np.array(rig.matrix_world @ rig.pose.bones["lowerarm01." + side].head, np.float32)
@@ -145,22 +159,32 @@ def build():
         length = float(np.linalg.norm(axis))
         proj = (part["pos"] - elbow) @ (axis / length)
         arm = part["w"][:, bi] > 0.5
-        dist[arm] = proj[arm] - 0.42 * length
+        dist[arm] = proj[arm] - CUT_FRAC * length
     H.clip_part(part, dist)
+
+    # clip_part appends the cut vertices (all at the forearm cut) without extending the extra groups.
+    nails = np.zeros(len(part["pos"]), np.float32)
+    nails[:len(part["extra"]["fingernails"])] = part["extra"]["fingernails"]
+    part["extra"]["fingernails"] = nails
+    # Around the joints the mesh carries the deep knuckle folds, so it is refined there first.
+    for level in range(FOLD_LEVELS):
+        models = {s: skin.hand_model(bones, s, part["pos"], part["extra"]["fingernails"]) for s in ("L", "R")}
+        c = part["pos"][part["tri"]].mean(axis=1)
+        mark = part["keep"] & (skin.fold_zone(c, models["L"]) | skin.fold_zone(c, models["R"]))
+        skin.refine(part, mark)
+    nails = part["extra"]["fingernails"]
 
     # The MakeHuman skin map gives a hand only a few hundred pixels, so the atlas supplies layout and
     # base tone only. All detail is painted at twice the shipped resolution from the 3D surface.
     part["_islands"] = H.uv_islands(part)
     base = H.build_skin_atlas(cw, SPEC, part, part["keep"].copy(), {"skin_res": PAINT_RES, "max_density": 10.0 * PAINT_RES}, layout_only=True)
-    # clip_part appends the cut vertices (all at the forearm cut) without extending the extra groups.
-    nails = np.zeros(len(part["pos"]), np.float32)
-    nails[:len(part["extra"]["fingernails"])] = part["extra"]["fingernails"]
     if os.environ.get("FP_HANDS_DUMP"):
         np.savez_compressed(os.environ["FP_HANDS_DUMP"], pos=part["pos"], tri=part["tri"], uv=part["uv"],
                             nrm=part["nrm"], keep=part["keep"], nails=nails, base=base,
                             bone_names=np.array(list(bones)), bone_ht=np.array(list(bones.values())))
     if os.environ.get("FP_HANDS_DUMP_ONLY"):
         sys.exit(0)
+    skin.FOLD_PHOTOS = fold_photos()
     maps = skin.paint(part["pos"], part["tri"], part["uv"], part["nrm"], part["keep"], nails, base, bones)
     skin.displace(part, maps["disp"])
     part["mat"][:] = 0
