@@ -878,3 +878,39 @@ test("createSpaceLoader loads a prologue space behind its gate and fetches the n
   assert.equal(fetched.filter((u) => u === "assets/car.glb").length, 1, "the car from the lot is reused for the garage");
   assert.deepEqual(loader.getStats().prefetched, ["lot", "interior", "garage"]);
 });
+
+test("Space gates free their GPU compile target: entering lot and entrance repeatedly leaves no textures behind", async () => {
+  const live = new Set();
+  class RT { constructor() { live.add(this); } dispose() { live.delete(this); } }
+  const THREE = { WebGLRenderTarget: RT, HalfFloatType: 1 };
+  let current = null;
+  const uploads = [];
+  const renderer = {
+    getRenderTarget: () => current,
+    setRenderTarget: (t) => { current = t; },
+    initTexture: (t) => uploads.push(t.name),
+    compileAsync: () => Promise.resolve()
+  };
+  const tex = (name) => ({ isTexture: true, name });
+  const mesh = (name, visible) => ({ name, visible, material: { map: tex(name + "_map") } });
+  const garage = mesh("garage", false);
+  const space = { lot: mesh("lot", true), entrance: mesh("entrance", true) };
+  let shown = "lot";
+  const scene = {
+    traverse(fn) { fn(garage); fn(space.lot); fn(space.entrance); },
+    traverseVisible(fn) { fn(space[shown]); }
+  };
+  const loader = PERF.createSpaceLoader({ cache: PERF.createAssetPreloadCache({ fetch: () => Promise.reject(new Error("unused")) }), spaces: { lot: { files: [] }, entrance: { files: [] } } });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  for (let cycle = 0; cycle < 3; cycle++) {
+    for (const id of ["lot", "entrance"]) {
+      shown = id;
+      const gate = loader.enter(id, { THREE, renderer, getScene: () => scene, getCamera: () => ({}), boot: { set() {}, show() {}, lift() {} } });
+      gate.startSession();
+      for (let i = 0; i < 6; i++) { gate.tick(16 * i); await settle(); }
+      gate.leave();
+    }
+  }
+  assert.equal(live.size, 0, "every compile target is disposed");
+  assert.ok(!uploads.includes("garage_map"), "the hidden garage's textures are not uploaded for a plant space");
+});

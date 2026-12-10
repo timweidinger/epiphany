@@ -40,10 +40,10 @@ test("the shop tubes set the white balance and the tungsten lamp renders warmer"
   assert.ok(lamp[2] < lamp[1] && lamp[1] < 1);
 });
 
-test("the bake's entry format: two shop fixtures in both states, the desk lamp live only", () => {
+test("the bake's entry format: three shop fixtures in both states, the desk lamp live only", () => {
   assert.equal(GL.FIXTURES.K, GL.LUMEN_SCALE);
   const tubes = GL.FIXTURES.list.filter((f) => f.kind === "tube");
-  assert.equal(tubes.length, 2);
+  assert.equal(tubes.length, 3);
   assert.ok(tubes.every((f) => f.baked && f.states.includes("dawn") && f.lumens === 5200), "shop lights are on at 8:10 AM");
   assert.equal(GL.FIXTURES.list.find((f) => f.kind === "bulb").baked, false);
 });

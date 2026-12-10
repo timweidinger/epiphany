@@ -169,6 +169,13 @@
    "rotate": "needle.rotation.z = -radians(sweepDeg) * t, t from 0 to 1 across the scale"
   }
  },
+ "clusterLight": {
+  "materials": [
+   "gw_int_gauge_print",
+   "gw_int_gauge_needle"
+  ],
+  "note": "backlit gauge print and needles: material.emissiveIntensity 1 lit, 0 off (garage_world.js turns them off)"
+ },
  "steam": {
   "node": "car_steam_emitter",
   "halfWidthX": 0.45,

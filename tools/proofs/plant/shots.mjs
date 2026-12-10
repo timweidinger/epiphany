@@ -18,8 +18,10 @@ try {
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   await page.addInitScript(() => { try { localStorage.setItem("epiphany_dev_prologue", "1"); } catch (_) {} });
   await page.goto(base + "/index.html", { timeout: 240000 });
-  // The garage gate waits at the title screen until a session starts; entering the plant starts one.
-  await page.waitForFunction(() => { const g = window.__EPIPHANY__ && window.__EPIPHANY__.getGarageGate && window.__EPIPHANY__.getGarageGate(); return g && (g.ready || g.stage === "title"); }, null, { timeout: 300000, polling: 1000 });
+  // With the prologue switch on the game boots toward the prologue, not the garage title: wait for the game API
+  // and let the page settle; entering a space starts the session.
+  await page.waitForFunction(() => !!(window.__EPIPHANY__ && window.__EPIPHANY__.plant && window.__EPIPHANY__.getGarageGate), null, { timeout: 300000, polling: 1000 });
+  await page.evaluate(() => new Promise((r) => { let k = 0; const f = () => (++k >= 60 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }));
   const frames = (n) => page.evaluate((n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
   const mem = () => page.evaluate(() => window.__EPIPHANY__.getWebGLMemory());
   const mounted = await page.evaluate(([s, t]) => window.__EPIPHANY__.plant.enter(s, { timeOfDay: t }).then(
@@ -45,7 +47,15 @@ try {
   await page.evaluate(() => window.__EPIPHANY__.plant.exit());
   await frames(30);
   const memB = await mem();
-  console.log("teardown", JSON.stringify({ afterFirstExit: memA, afterSecondExit: memB }));
+  // Leaving a space lets the game start loading the garage, so a third cycle shows whether anything is left over.
+  await frames(120);
+  const memB2 = await mem();
+  await page.evaluate(([s, t]) => window.__EPIPHANY__.plant.enter(s, { timeOfDay: t }), [space, tod]);
+  await frames(30);
+  await page.evaluate(() => window.__EPIPHANY__.plant.exit());
+  await frames(30);
+  const memC = await mem();
+  console.log("teardown", JSON.stringify({ afterFirstExit: memA, afterSecondExit: memB, settled: memB2, afterThirdExit: memC }));
   if (errors.length) console.log("page errors:", errors.slice(0, 10).join("\n"));
 } finally {
   await browser.close();

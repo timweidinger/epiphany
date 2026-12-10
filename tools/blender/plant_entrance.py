@@ -529,7 +529,7 @@ def build_time_clock(m, root):
     def body(bm):
         gw.bm_box(bm, (x + 0.065, yc, zc), (0.09, 0.30, 0.22), bevel=0.012, segs=2, uv_scale=1.0)
         gw.bm_box(bm, (x + 0.112, yc + 0.075, zc), (0.006, 0.075, 0.16), bevel=0.003, segs=1, uv_scale=1.0)    # display bezel
-        gw.bm_box(bm, (x + 0.112, yc - 0.085, zc), (0.006, 0.09, 0.15), bevel=0.003, segs=1, uv_scale=1.0)    # keypad plate
+        gw.bm_box(bm, (x + 0.112, yc - 0.085, zc - 0.035), (0.006, 0.09, 0.095), bevel=0.003, segs=1, uv_scale=1.0)    # keypad plate
         for (dy, dz) in ((0.32, -0.07), (0.32, 0.07), (-0.32, -0.07), (-0.32, 0.07)):
             gw.bm_cyl(bm, (x + 0.02, 1.42 + dy * 1.12, zc + dz * 4.0), (x + 0.026, 1.42 + dy * 1.12, zc + dz * 4.0), 0.009, segs=10)
 
@@ -547,7 +547,7 @@ def build_time_clock(m, root):
     def keys(bm):
         for r in range(4):
             for c in range(3):
-                gw.bm_box(bm, (x + 0.117, yc - 0.05 - r * 0.021, zc - 0.03 + c * 0.03), (0.006, 0.016, 0.024), bevel=0.002, segs=1, uv_scale=1.0)
+                gw.bm_box(bm, (x + 0.117, yc - 0.05 - r * 0.021, zc - 0.065 + c * 0.028), (0.006, 0.016, 0.022), bevel=0.002, segs=1, uv_scale=1.0)
 
     k = pc.bm_obj("plant_entrance_time_clock_keys", keys, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(k, pc.hexc("#8d9194"), grime=lambda q: 0.75 + 0.25 * np.abs(np.sin(q[:, 2] * 140.0)))
@@ -572,8 +572,9 @@ def build_time_clock(m, root):
                C["black"], root, sizes=[0.018])
 
     def conduit(bm):
-        gw.bm_cyl(bm, (x + 0.03, yc + 0.15, zc - 0.08), (x + 0.03, CEIL, zc - 0.08), 0.011, segs=10)
-        gw.bm_box(bm, (x + 0.03, yc + 0.17, zc - 0.08), (0.04, 0.03, 0.04), uv_scale=1.0)
+        gw.bm_box(bm, (x + 0.03, yc + 0.1, zc - 0.12), (0.04, 0.04, 0.03), uv_scale=1.0)
+        gw.bm_cyl(bm, (x + 0.03, yc + 0.1, zc - 0.13), (x + 0.03, yc + 0.1, zc - 0.25), 0.011, segs=10)
+        gw.bm_cyl(bm, (x + 0.03, yc + 0.1, zc - 0.25), (x + 0.03, CEIL, zc - 0.25), 0.011, segs=10)
 
     cd = pc.bm_obj("plant_entrance_time_clock_conduit", conduit, [m["steel"]], parent=root, smooth_angle=40)
     pc.tint(cd, C["alum"])

@@ -1396,11 +1396,24 @@ body.actsLocked #saveCareerDrawer { bottom: auto; height: auto; max-height: calc
 /* Subtitles: phone voices carry the speaker's name; the narrator has no label; inner thoughts are italic. */
 #subtitleBar.noLabel .subSpeaker { display: none; }
 #subtitleBar.thought #subText { font-style: italic; }
-/* Act 1 dyno: temperature and stroke while the test runs; leak and opening temperature as the result. */
-body.actsLocked #dynoPanel:not([data-phase="running"]):not([data-phase="done"]) .kpiGrid,
-body.actsLocked #dynoPanel:not([data-phase="running"]) .progressBar,
-body.actsLocked #dynoPanel[data-phase="running"] .kpiTile:nth-child(n+3),
-body.actsLocked #dynoPanel[data-phase="done"] .kpiTile:nth-child(-n+2) { display: none !important; }
+/* Act 1 stations: no title and no status rows (the rig's gauge shows the test). With a keyboard, actions that have
+   a key become a small key hint; touch keeps the buttons. Pack stays a button until packing is done by hand. */
+body.actsLocked #dynoPanel .panelHead h2, body.actsLocked #shipPanel .panelHead h2,
+body.actsLocked #dynoPanel .kpiGrid, body.actsLocked #dynoPanel .progressBar { display: none !important; }
+body.actsLocked #dynoPanel, body.actsLocked #shipPanel {
+  width: auto; min-width: 0; padding: 0; background: none; border: none; box-shadow: none; backdrop-filter: none;
+  top: var(--epi-pad, 14px); right: var(--epi-pad, 14px); display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+}
+body.actsLocked #dynoPanel.hidden, body.actsLocked #shipPanel.hidden { display: none !important; }
+body.actsLocked #dynoPanel .panelHead, body.actsLocked #shipPanel .panelHead { margin: 0; }
+body.actsLocked #shipPanel #btnPackShip { width: auto !important; min-width: 120px; padding: 0 22px; }
+.stationKeys { display: none; gap: 14px; font-size: 12px; color: rgba(244, 239, 228, 0.86); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95); pointer-events: none; }
+.stationKeys span { display: inline-flex; align-items: center; gap: 6px; }
+#dynoPanel:not([data-can-run="1"]) .stationKeys .runKey { display: none; }
+@media not all and (pointer: coarse) {
+  body.actsLocked .stationKeys { display: flex; }
+  body.actsLocked #btnRunDyno, body.actsLocked #btnCloseDyno, body.actsLocked #btnCloseShip { display: none !important; }
+}
 /* The call plays as subtitles, so the panel keeps only the offer and its button. */
 body.actsLocked #phoneCallView > .specCard,
 body.actsLocked #poOfferCard .kpiGrid { display: none !important; }
@@ -1487,7 +1500,7 @@ window.EPI_BOOT = (function () {
   "use strict";
   // The external scripts below, in order. tests/performance_engine.test.mjs keeps this list in step with the tags.
   // The later-act scripts in #laterActScripts join it through addCodeFiles when those acts are unlocked.
-  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js", "prologue_standins.js"];
+  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "car_steam.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js", "prologue_standins.js"];
   const WEIGHTS = { code: 0.25, models: 0.55, gpu: 0.12, frames: 0.08 };
   const frac = { code: 0, models: 0, gpu: 0, frames: 0 };
   const label = { code: "", models: "", gpu: "", frames: "" };
@@ -1708,6 +1721,7 @@ window.EPI_BOOT = (function () {
       <h2>Benchtop Thermal-Flow Dyno</h2>
       <button class="btnGhost" id="btnCloseDyno" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
     </div>
+    <div class="stationKeys"><span class="runKey"><kbd class="epiKbd">R</kbd>Run</span><span><kbd class="epiKbd">Esc</kbd>Back</span></div>
     <p style="margin:6px 0 8px;font-size:12px;color:var(--ink-soft);">50/50 ethylene glycol heated coolant loop. Verify zero-leak cold isolation below 82C and the full 8.0 mm paraffin wax stroke by 95C.</p>
     <div class="kpiGrid">
       <div class="kpiTile amber"><span>Coolant Temp</span><b id="dynoTemp">22.0 C</b></div>
@@ -1739,6 +1753,7 @@ window.EPI_BOOT = (function () {
       <h2>Prototype Packing Station</h2>
       <button class="btnGhost" id="btnCloseShip" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
     </div>
+    <div class="stationKeys"><span><kbd class="epiKbd">Esc</kbd>Back</span></div>
     <p style="margin:6px 0;font-size:12px;color:var(--ink-soft);">Seat ThermoLock-82 into die-cut charcoal foam, print the bench dyno verification slip, fold, and tape for overnight air courier.</p>
     <div class="slipCard" id="shipSlip">
       <strong>PRIORITY OVERNIGHT AIR | PROTOTYPE SAMPLE</strong>
@@ -1891,6 +1906,7 @@ window.EPI_BOOT = (function () {
 <script src="vendor/three-bundle.js"></script>
 <script src="garage_lighting.js"></script>
 <script src="act1_materials.js"></script>
+<script src="car_steam.js"></script>
 <script src="valve_finish.js"></script>
 
 <!-- Inline Deterministic Simulation Engine -->
@@ -7252,6 +7268,7 @@ window.EPI_BOOT = (function () {
 
     document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed || rigEmpty);
     document.getElementById("dynoPanel").dataset.phase = rigEmpty ? "empty" : d.completed ? "done" : d.running ? "running" : "idle";
+    document.getElementById("dynoPanel").dataset.canRun = canRun ? "1" : "";
     document.getElementById("btnGoPack").classList.toggle("hidden", ACTS_LOCKED || !d.completed || state.packedPrototype);
     // Act 1 shows no status buttons: Run appears only while the cycle can start; the box is a walk away.
     if (ACTS_LOCKED) {
@@ -7320,6 +7337,10 @@ window.EPI_BOOT = (function () {
   });
   document.getElementById("btnGoSleep").addEventListener("click", triggerSleep);
   document.getElementById("btnCloseShip").addEventListener("click", function () { setCameraMode("fp"); });
+  // Touch has no Esc key: its station Back buttons say only "Back" in Act 1.
+  if (ACTS_LOCKED && window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
+    ["btnCloseDyno", "btnCloseShip"].forEach(function (id) { document.getElementById(id).textContent = "Back"; });
+  }
 
   // ===================== Sleep -> Golden Dawn Morning Transition & Lighting Shift =====================
   function applyTimeOfDayLighting(isMorning) {

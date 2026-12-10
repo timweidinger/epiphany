@@ -207,6 +207,12 @@
       o.receiveShadow = !helper || o.name.indexOf("stains") !== -1;
       if (o.name.indexOf("stains") !== -1) o.renderOrder = 1;
     });
+    // The car's ignition is off in the garage, so its backlit gauges are dark (garage_car.json clusterLight)
+    root.traverse(function (o) {
+      (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(function (m) {
+        if (/^gw_int_gauge_(print|needle)$/.test(m.name || "")) m.emissiveIntensity = 0;
+      });
+    });
     // The car comes with its prop rod both raised and stowed; the garage's hood stands open
     const stowed = root.getObjectByName("hood_prop_rod_stowed");
     if (stowed) stowed.visible = false;
