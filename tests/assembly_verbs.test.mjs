@@ -159,3 +159,28 @@ test("the seat outline waits for the housing, for the last part to settle, and f
   assert.equal(verbs.showTargetOutline({ ...base, heldPhase: "engaged" }), false, "gone once on the axis");
   assert.equal(verbs.showTargetOutline({ ...base, canInstall: false }), false, "not for a part out of order");
 });
+
+test("the dome cap compresses its springs: it rides back out unless the hand keeps pushing", () => {
+  const fit = fitFor(16);
+  assert.ok(fit.spring);
+  const st = verbs.createEngageState(fit, false);
+  run(fit, st, 120, { alongTarget: -0.03 });
+  const partWay = verbs.createEngageState(fit, false);
+  partWay.along = fit.interference;
+  run(fit, partWay, 60, { alongTarget: -0.03 });
+  const pushedTo = partWay.along;
+  assert.ok(pushedTo < fit.interference, "pushing moves it in");
+  run(fit, partWay, 60, { alongTarget: pushedTo }); // the hand stops pushing and just holds where it is
+  assert.ok(partWay.along > pushedTo + 0.002, "the springs push it back out");
+  const seen = run(fit, st, 240, { alongTarget: -0.03 });
+  assert.ok(seen.includes("seat"), "a steady push seats it");
+});
+
+test("parts 6 to 20 that go in one way round lie reversed, and the rubber parts and circlip press in", () => {
+  for (const i of [7, 10]) {
+    assert.ok(verbs.TRAY_FLIPPED.includes(i), `part ${i} lies reversed`);
+    assert.ok(!verbs.THERMOLOCK_VERBS[i].symmetric, `part ${i} goes in one way only`);
+  }
+  for (const i of [6, 8, 11, 15]) assert.equal(verbs.THERMOLOCK_VERBS[i].verb, "press", `part ${i}`);
+  assert.equal(verbs.THERMOLOCK_VERBS[8].snap, true);
+});

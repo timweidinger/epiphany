@@ -4936,6 +4936,7 @@ window.EPI_BOOT = (function () {
         setWrenchFit(idx);
         handFoley("setdown");
       } else {
+        if (VERB_LIB.THERMOLOCK_VERBS[idx] && VERB_LIB.THERMOLOCK_VERBS[idx].snap) handFoley("clamp"); // the circlip clicks into its groove
         executePartInstall(idx, 0, true);
       }
     } else if (type === "release" && idx === "wrench" && d.state === "falling") {
@@ -5974,7 +5975,11 @@ window.EPI_BOOT = (function () {
               EXPLODED_OFFSETS[idx] = pSpec.explodedOffset || [0, 0, 0];
               TRAY_SLOTS[idx] = new THREE.Vector3(pSpec.trayPos[0], pSpec.trayPos[1], pSpec.trayPos[2]);
               TRAY_ROTS[idx] = (pSpec.trayRot || [0, 0, 0]).slice();
-              if (VERB_LIB && VERB_LIB.TRAY_FLIPPED.indexOf(idx) !== -1) TRAY_ROTS[idx][1] += Math.PI;
+              if (VERB_LIB && VERB_LIB.TRAY_FLIPPED.indexOf(idx) !== -1) {
+                // Lying down it turns end for end about the vertical; standing on end it stands on its other end.
+                if (Math.abs(Math.abs(TRAY_ROTS[idx][2]) - Math.PI / 2) < 0.01) TRAY_ROTS[idx][2] += Math.PI;
+                else TRAY_ROTS[idx][1] += Math.PI;
+              }
             }
             const clone = child.clone();
             clone.traverse(function (o) {

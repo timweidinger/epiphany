@@ -280,8 +280,15 @@ await hold(1500);
 // Parts 6 to 20: pick up, carry to the hole, line up, then push home (insert) or push and turn (thread).
 async function genericPart(idx) {
   const k = await page.evaluate((i) => window.__EPIPHANY__.handsOn.kin(i), idx);
-  mark(`p${idx}: pick up, carry to its hole`);
+  const flipped = await page.evaluate((i) => window.EPIPHANY_VERBS.TRAY_FLIPPED.includes(i), idx);
+  const def = await page.evaluate((i) => window.EPIPHANY_VERBS.THERMOLOCK_VERBS[i], idx);
+  mark(`p${idx}: pick up${flipped ? " (lies reversed), turn it round" : ""}, carry to its hole`);
   await grabPart(idx);
+  if (flipped) {
+    await glide(async () => fitPt(idx, k.approach + 0.08), 500);
+    await page.keyboard.press("r");
+    await hold(450);
+  }
   await glide(async () => fitPt(idx, k.approach + 0.03), 800);
   mark(`p${idx}: line up and ${k.verb === "thread" ? "start the thread" : "push home"}`);
   await glide(async () => fitPt(idx, k.approach - 0.002), 400);
@@ -291,8 +298,19 @@ async function genericPart(idx) {
     await hold(300);
     await turnUntil(idx, (s) => s.parts[idx] === "seated" || (s.held && s.held.seated), 9000);
   } else {
+    if (def.spring) {
+      mark(`p${idx}: press against the springs, ease off: it rides back`);
+      await glide(async () => fitPt(idx, -0.03), 500);
+      await hold(1500);
+      const inAt = (await st()).held.along;
+      // Let up to where the cap is now: the hand stops pushing but stays put.
+      await glide(async () => fitPt(idx, inAt), 150);
+      await hold(1200);
+      console.log(`p${idx} spring: pushed to ${inAt.toFixed(4)}, rode back to ${(await st()).held.along.toFixed(4)}`);
+      mark(`p${idx}: keep pushing until it seats`);
+    } else if (k.verb === "press") mark(`p${idx}: press in${def.snap ? ", it snaps into its groove" : ""}`);
     await glide(async () => fitPt(idx, -0.09), 1000);
-    await until((s) => s.parts[idx] === "seated", 3000);
+    await until((s) => s.parts[idx] === "seated", 4000);
   }
   await page.mouse.up();
   await hold(300);
