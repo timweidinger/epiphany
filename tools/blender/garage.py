@@ -327,35 +327,26 @@ def make_contact_ao_mat():
 
 
 def make_oil_stain_mat():
-    """Build organic wet dark motor-oil drip puddle decal material for under the sedan engine bay."""
-    S = 512
+    """Build one subtle organic weathered motor-oil soak stain decal for strictly under the sedan engine sump."""
+    S = 256
     coords = np.linspace(-1.0, 1.0, S, dtype=np.float32)
     yy, xx = np.meshgrid(coords, coords, indexing="ij")
-    n1 = _fbm(S, [4, 10, 24, 56], 881)
-    n2 = _fbm(S, [6, 16, 40], 882)
-    # Multi-lobe irregular motor-oil puddle + smaller satellite drips
-    def _lobe(cx, cy, rx, ry, warp_s=0.22):
-        dx = (xx - cx) / rx + (n1 - 0.5) * warp_s
-        dy = (yy - cy) / ry + (n2 - 0.5) * warp_s
-        r = np.sqrt(dx * dx + dy * dy)
-        return np.clip(1.0 - r, 0.0, 1.0)
-
-    puddle = np.maximum.reduce([
-        _lobe(-0.08, -0.05, 0.52, 0.44, 0.34),
-        _lobe(+0.22, +0.18, 0.34, 0.28, 0.30),
-        _lobe(-0.36, +0.30, 0.20, 0.16, 0.28),
-        _lobe(+0.42, -0.28, 0.16, 0.14, 0.25),
-        _lobe(-0.18, -0.46, 0.14, 0.12, 0.24),
-    ])
-    # Soft outer dusty soak halo + glossy dark oil center
-    halo = np.clip((puddle / 0.65) ** 0.85, 0.0, 1.0) * 0.52
-    core = np.clip((puddle - 0.28) / 0.42, 0.0, 1.0) * 0.88
-    alpha = np.clip(np.maximum(halo, core) * (0.82 + 0.25 * n1), 0.0, 0.86)
+    n1 = _fbm(S, [3, 8, 20, 44], 881)
+    n2 = _fbm(S, [4, 12, 28], 882)
+    # Single continuous organically warped dark oil soak (ZERO isolated satellite polka-dot lobes!)
+    dx = xx / 0.62 + (n1 - 0.5) * 0.34
+    dy = yy / 0.52 + (n2 - 0.5) * 0.34
+    r = np.sqrt(dx * dx + dy * dy)
+    puddle = np.clip(1.0 - r, 0.0, 1.0)
+    puddle = _box_blur(puddle, radius=4)
+    # Soft feathering outward with subtle sheen center (max alpha 0.42 so it blends naturally into concrete!)
+    halo = np.clip((np.clip(puddle, 0.0, 1.0) ** 1.35) * 0.44, 0.0, 0.44)
+    core = (np.clip((puddle - 0.32) / 0.48, 0.0, 1.0) ** 1.2) * 0.42
+    alpha = np.clip(np.maximum(halo, core) * (0.78 + 0.24 * n1), 0.0, 0.42)
     rgba = np.zeros((S, S, 4), dtype=np.float32)
-    # Deep dark motor oil brown-black with subtle rainbow-sheen hint
-    rgba[:, :, 0] = 0.018 + 0.014 * (1.0 - core)
-    rgba[:, :, 1] = 0.015 + 0.011 * (1.0 - core)
-    rgba[:, :, 2] = 0.012 + 0.008 * (1.0 - core)
+    rgba[:, :, 0] = 0.022 + 0.012 * (1.0 - core)
+    rgba[:, :, 1] = 0.019 + 0.010 * (1.0 - core)
+    rgba[:, :, 2] = 0.015 + 0.008 * (1.0 - core)
     rgba[:, :, 3] = alpha
 
     mat = bpy.data.materials.new("Mat_Oil_Stain_Decal")
@@ -364,11 +355,11 @@ def make_oil_stain_mat():
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Roughness"].default_value = 0.07
-    bsdf.inputs["Metallic"].default_value = 0.05
+    bsdf.inputs["Roughness"].default_value = 0.14
+    bsdf.inputs["Metallic"].default_value = 0.04
     if "Coat Weight" in bsdf.inputs:
-        bsdf.inputs["Coat Weight"].default_value = 1.0
-        bsdf.inputs["Coat Roughness"].default_value = 0.04
+        bsdf.inputs["Coat Weight"].default_value = 0.65
+        bsdf.inputs["Coat Roughness"].default_value = 0.08
     t_oil = nt.nodes.new("ShaderNodeTexImage")
     t_oil.image = _make_image_rgba("Mat_Oil_Stain_rgba", rgba, "sRGB")
     nt.links.new(t_oil.outputs["Color"], bsdf.inputs["Base Color"])
@@ -875,15 +866,15 @@ def build_materials():
     ss_macro_s = _fbm(512, [4, 12], 722)
     ss_silky_nrm_img = _make_image("Shared_SilkySteel_512_normal", _sobel_normal(0.55 * ss_streak + 0.45 * ss_macro_s, 0.68), "Non-Color")
 
-    alum_val = np.clip(0.68 + 0.10 * (ss_streak - 0.5) + 0.08 * (ss_macro_s - 0.5) + 0.06 * (stl512 - 0.5), 0.48, 0.88)
+    alum_val = np.clip(0.66 + 0.07 * (ss_streak - 0.5) + 0.06 * (ss_macro_s - 0.5) + 0.04 * (stl512 - 0.5), 0.54, 0.77)
     alum_base = np.stack([alum_val * 0.97, alum_val * 0.99, alum_val * 1.02], axis=-1)
     alum_orm = np.stack([
         np.clip(0.90 + 0.10 * ss_macro_s, 0.82, 1.0),
-        np.clip(0.24 + 0.08 * (1.0 - ss_streak) + 0.04 * (1.0 - ss_macro_s), 0.18, 0.36),
-        np.full_like(stl512, 0.95),
+        np.clip(0.26 + 0.07 * (1.0 - ss_streak) + 0.04 * (1.0 - ss_macro_s), 0.24, 0.36),
+        np.full_like(stl512, 0.92),
     ], axis=-1)
     mats["brushed_alum"] = make_pbr_mat(
-        "Mat_Brushed_Aluminum", alum_base, alum_orm, ss_silky_nrm_img, normal_strength=0.22
+        "Mat_Brushed_Aluminum", alum_base, alum_orm, ss_silky_nrm_img, normal_strength=0.20
     )
 
     # 7C. CAST IRON / GUNMETAL STEEL (512px real industrial_enamel_metal.jpg, shared normal image!)
@@ -923,48 +914,51 @@ def build_materials():
         "Mat_Cast_Iron_Vise", vise_base, vise_orm, vise_nrm, normal_strength=0.66
     )
 
-    # 7E. SILKY SATIN BRUSHED 316 STAINLESS STEEL (512px smooth fine directional hairline grain, roughness ~0.28, zero crunchy aliasing!)
-    ss_val = np.clip(0.60 + 0.12 * (ss_streak - 0.5) + 0.09 * (ss_macro_s - 0.5) + 0.06 * (stl512 - 0.5), 0.42, 0.84)
+    # 7E. SILKY SATIN BRUSHED 316 STAINLESS STEEL (512px smooth fine directional hairline grain, roughness ~0.28, zero flat-white clipping!)
+    ss_val = np.clip(0.62 + 0.08 * (ss_streak - 0.5) + 0.06 * (ss_macro_s - 0.5) + 0.04 * (stl512 - 0.5), 0.50, 0.74)
     ss_base = np.stack([ss_val * 0.96, ss_val * 0.98, ss_val * 1.01], axis=-1)
     ss_orm = np.stack([
         np.clip(0.90 + 0.10 * ss_macro_s, 0.80, 1.0),
-        np.clip(0.28 + 0.07 * (1.0 - ss_streak) + 0.04 * (1.0 - ss_macro_s), 0.22, 0.36),
-        np.full_like(stl512, 0.95),
+        np.clip(0.28 + 0.07 * (1.0 - ss_streak) + 0.04 * (1.0 - ss_macro_s), 0.24, 0.36),
+        np.full_like(stl512, 0.92),
     ], axis=-1)
     mats["brushed_stainless"] = make_pbr_mat(
         "Mat_Brushed_Stainless_316", ss_base, ss_orm, ss_silky_nrm_img, normal_strength=0.18
     )
 
-    # 7F. METALLIC BRUSHED-STEEL DIAGONAL 4-WIRE BRAIDED HOSE (512px: gleaming silver steel ribbons, ZERO checkerboard!)
+    # 7F. SMOOTH ANTI-ALIASED BRAIDED STAINLESS STEEL HOSE (512px silky silver strands #aeb4bc..#787e86 in sRGB, ZERO moire checkerboard!)
     S = 512
     yy = np.linspace(0.0, 1.0, S, dtype=np.float32)[:, None]
     xx = np.linspace(0.0, 1.0, S, dtype=np.float32)[None, :]
-    # 8 smooth wide woven flat-ribbon repeats per tile so wires never alias into a dark checkerboard!
-    u_d = (xx + yy) * 8.0
-    v_d = (xx - yy) * 8.0
-    # Smooth overlapping ribbon arches (raised profile across each 4-wire flat stainless ribbon)
-    bu = np.clip(np.abs(np.sin(u_d * math.pi)) ** 1.4, 0.0, 1.0)
-    bv = np.clip(np.abs(np.sin(v_d * math.pi)) ** 1.4, 0.0, 1.0)
-    # 4 distinct shiny parallel stainless wire strands inside each diagonal ribbon
-    fil_u = 0.80 + 0.20 * np.abs(np.sin(u_d * math.pi * 4.0))
-    fil_v = 0.80 + 0.20 * np.abs(np.sin(v_d * math.pi * 4.0))
-    # Smooth sinusoidal over/under weave modulation (eliminates harsh binary black/white steps!)
-    over_u = 0.5 + 0.5 * np.cos((u_d - 0.5) * math.pi) * np.cos((v_d - 0.5) * math.pi)
-    h_u = bu * fil_u * (0.72 + 0.28 * over_u)
-    h_v = bv * fil_v * (1.00 - 0.28 * over_u)
-    h_braid = np.maximum(h_u, h_v)
-    crevice = np.clip((0.30 - h_braid) * 2.4, 0.0, 1.0)
-    # Bright brushed-stainless metallic base (never black!) with subtle wire specular tonal shimmer
-    br_grain = _fbm(S, [16, 48], 715)
-    br_val = np.clip(0.46 + 0.44 * h_braid - 0.14 * crevice + 0.05 * (br_grain - 0.5), 0.24, 0.94)
-    braid_base = np.stack([br_val * 0.96, br_val * 0.98, br_val * 1.01], axis=-1)
+    # 6 smooth anti-aliased woven ribbon cycles per tile so close-up braided sheen never aliases!
+    u_d = (xx + yy) * 6.0
+    v_d = (xx - yy) * 6.0
+    bu = np.clip(0.5 + 0.5 * np.sin(u_d * math.pi * 2.0 - math.pi * 0.5), 0.0, 1.0) ** 0.72
+    bv = np.clip(0.5 + 0.5 * np.sin(v_d * math.pi * 2.0 - math.pi * 0.5), 0.0, 1.0) ** 0.72
+    # Soft multi-strand parallel stainless sheen inside each woven ribbon (gentle low-contrast anti-aliased filaments!)
+    fil_u = 0.92 + 0.08 * (0.5 + 0.5 * np.sin(u_d * math.pi * 6.0))
+    fil_v = 0.92 + 0.08 * (0.5 + 0.5 * np.sin(v_d * math.pi * 6.0))
+    over_u = 0.5 + 0.5 * np.cos((u_d - 0.25) * math.pi * 2.0) * np.cos((v_d - 0.25) * math.pi * 2.0)
+    h_u = bu * fil_u * (0.78 + 0.22 * over_u)
+    h_v = bv * fil_v * (1.00 - 0.22 * over_u)
+    h_braid_raw = np.maximum(h_u, h_v)
+    h_braid = _box_blur(_box_blur(h_braid_raw, radius=2), radius=2)
+    crevice = np.clip((0.38 - h_braid) * 1.5, 0.0, 1.0)
+    # Exact sRGB metallic silver strand palette: #787e86 (0.471, 0.494, 0.525) in grooves -> #aeb4bc (0.682, 0.706, 0.737) on crowns!
+    br_grain = _fbm(S, [12, 32], 715)
+    t_str = np.clip(h_braid - 0.14 * crevice + 0.06 * (br_grain - 0.5), 0.0, 1.0)
+    braid_base = np.stack([
+        0.471 + (0.682 - 0.471) * t_str,
+        0.494 + (0.706 - 0.494) * t_str,
+        0.525 + (0.737 - 0.525) * t_str,
+    ], axis=-1)
     braid_orm = np.stack([
-        np.clip(0.56 + 0.44 * h_braid, 0.42, 1.0),
-        np.clip(0.18 + 0.26 * crevice + 0.08 * (1.0 - h_braid), 0.15, 0.52),
-        np.clip(0.95 - 0.12 * crevice, 0.82, 0.97),
+        np.clip(0.84 + 0.16 * h_braid, 0.80, 1.0),
+        np.clip(0.26 + 0.10 * (1.0 - h_braid) + 0.03 * crevice, 0.24, 0.38),
+        np.clip(0.92 - 0.04 * crevice, 0.88, 0.94),
     ], axis=-1)
     mats["braided_hose"] = make_pbr_mat(
-        "Mat_Braided_Steel_Hose", braid_base, braid_orm, _sobel_normal(_box_blur(h_braid, radius=1), 5.2), normal_strength=1.08
+        "Mat_Braided_Steel_Hose", braid_base, braid_orm, _sobel_normal(h_braid, 1.50), normal_strength=0.28
     )
 
     # 7G. AGED SOLID BRASS (512px: warm antique brushed/tarnished brass patina!)
@@ -1399,8 +1393,8 @@ def build_materials():
     ], axis=-1)
     mats["akro_blue"] = make_pbr_mat("Mat_Akro_Blue", ab_base, ab_orm, _sobel_normal(ab_n, 1.4), normal_strength=0.22)
     mats["phone_cream"] = make_simple_mat("Mat_Vintage_Cream", (0.52, 0.44, 0.31), roughness=0.36, metallic=0.0, clearcoat=0.30)
-    mats["rubber_black"] = make_simple_mat("Mat_Rubber_Black", (0.020, 0.022, 0.025), roughness=0.78, metallic=0.0)
-    mats["tire_rubber"] = make_simple_mat("Mat_Tire_Rubber", (0.016, 0.017, 0.020), roughness=0.82, metallic=0.0)
+    mats["rubber_black"] = make_simple_mat("Mat_Rubber_Black", (0.034, 0.036, 0.040), roughness=0.72, metallic=0.0)
+    mats["tire_rubber"] = make_simple_mat("Mat_Tire_Rubber", (0.038, 0.040, 0.044), roughness=0.72, metallic=0.0)
     mats["foam_charcoal"] = make_simple_mat("Mat_Packing_Foam", (0.032, 0.035, 0.040), roughness=0.92, metallic=0.0)
     mats["wood_door"] = make_simple_mat("Mat_House_Wood_Door", (0.18, 0.10, 0.052), roughness=0.52, metallic=0.0)
     mats["door_white"] = make_simple_mat("Mat_GarageDoor_Panel", (0.34, 0.32, 0.28), roughness=0.66, metallic=0.0)
@@ -1433,34 +1427,33 @@ def build_materials():
         gg_bsdf.inputs["Transmission Weight"].default_value = 0.96
         gg_bsdf.inputs["IOR"].default_value = 1.52
 
-    # Physical Beer-Lambert Refractive Emerald Ethylene Glycol (ZERO self-glow! Deep dark bottle edges -> rich saturated emerald core!)
+    # Physical Beer-Lambert Refractive Dark-Emerald Ethylene Glycol (ZERO self-glow! Deep dark bottle edges -> rich emerald core!)
     S = 256
     yy_f = np.linspace(0.0, 1.0, S, dtype=np.float32)[:, None]
     xx_f = np.linspace(0.0, 1.0, S, dtype=np.float32)[None, :]
     f_turb = _fbm(S, [4, 12, 32], 718)
-    # Beer-Lambert cylindrical transmission: front optical center transmits vivid saturated emerald; grazing flanks deepen to dark bottle green!
+    # Beer-Lambert cylindrical transmission: front optical center transmits rich dark emerald; grazing flanks deepen to bottle green!
     az_cos = np.abs(np.cos((xx_f - 0.5) * 2.0 * math.pi))
-    beer_radial = 0.16 + 0.84 * (az_cos ** 1.85)
-    # Subtle internal vertical glass caustic ribbons + overhead desk-lamp attenuation with depth
-    v_depth = np.clip(0.24 + 0.82 * (yy_f ** 0.74), 0.20, 1.08)
-    caustic_rib = 0.82 + 0.24 * (np.sin(xx_f * 2.0 * math.pi * 2.0 + 0.4) ** 2) + 0.10 * np.sin(xx_f * 2.0 * math.pi * 6.0 + f_turb * 2.6)
-    # Thin dark refraction band just below concave meniscus + delicate bright emerald capillary rim at top edge
-    men_dark = 1.0 - 0.50 * np.exp(-((yy_f - 0.945) / 0.024) ** 2)
-    men_rim = 0.22 * np.exp(-((yy_f - 0.992) / 0.009) ** 2)
-    bub_n = np.clip((_fbm(S, [32, 64, 128], 719) - 0.68) * 5.2, 0.0, 1.0) * (0.30 + 0.70 * yy_f)
-    em_mod = np.clip(beer_radial * v_depth * caustic_rib * men_dark * (0.82 + 0.30 * f_turb), 0.09, 1.32)
+    beer_radial = 0.18 + 0.82 * (az_cos ** 1.75)
+    # Subtle internal vertical glass caustic ribbons + realistic gentle top-to-bottom depth attenuation (never radioactive lime!)
+    v_depth = np.clip(0.28 + 0.62 * (yy_f ** 0.72), 0.24, 0.90)
+    caustic_rib = 0.84 + 0.18 * (np.sin(xx_f * 2.0 * math.pi * 2.0 + 0.4) ** 2) + 0.08 * np.sin(xx_f * 2.0 * math.pi * 6.0 + f_turb * 2.4)
+    # Realistic dark optical refraction band at top meniscus edge (ZERO glowing neon-lime top band!)
+    men_dark = 1.0 - 0.68 * np.exp(-((yy_f - 0.975) / 0.038) ** 2)
+    bub_n = np.clip((_fbm(S, [32, 64, 128], 719) - 0.70) * 4.5, 0.0, 1.0) * (0.25 + 0.65 * yy_f)
+    em_mod = np.clip(beer_radial * v_depth * caustic_rib * men_dark * (0.84 + 0.24 * f_turb), 0.07, 0.98)
     fl_base = np.stack([
-        np.clip(0.008 * em_mod + 0.028 * men_rim + 0.032 * bub_n, 0.001, 0.065),
-        np.clip(0.56 * em_mod + 0.22 * men_rim + 0.18 * bub_n, 0.042, 0.82),
-        np.clip(0.007 * em_mod + 0.022 * men_rim + 0.025 * bub_n, 0.001, 0.055),
+        np.clip(0.012 * em_mod + 0.014 * bub_n, 0.002, 0.034),
+        np.clip(0.38 * em_mod + 0.08 * bub_n, 0.028, 0.44),
+        np.clip(0.018 * em_mod + 0.014 * bub_n, 0.003, 0.042),
     ], axis=-1)
     fl_orm = np.stack([
-        np.broadcast_to(np.clip(0.66 + 0.34 * v_depth, 0.52, 1.0), (S, S)),
-        np.clip(0.10 + 0.06 * (1.0 - f_turb), 0.08, 0.18),
+        np.broadcast_to(np.clip(0.68 + 0.32 * v_depth, 0.54, 1.0), (S, S)),
+        np.clip(0.09 + 0.06 * (1.0 - f_turb), 0.07, 0.16),
         np.zeros((S, S), dtype=np.float32),
     ], axis=-1)
     mats["dyno_fluid"] = make_pbr_mat(
-        "Mat_Dyno_Fluid", fl_base, fl_orm, _sobel_normal(0.55 * f_turb + 0.45 * bub_n, 0.8), normal_strength=0.12, clearcoat=0.35, coat_roughness=0.04
+        "Mat_Dyno_Fluid", fl_base, fl_orm, _sobel_normal(0.55 * f_turb + 0.45 * bub_n, 0.75), normal_strength=0.10, clearcoat=0.35, coat_roughness=0.04
     )
     df_bsdf = mats["dyno_fluid"].node_tree.nodes["Principled BSDF"]
     df_bsdf.inputs["Alpha"].default_value = 0.86
@@ -1470,7 +1463,59 @@ def build_materials():
         df_bsdf.inputs["Transmission Weight"].default_value = 0.72
         df_bsdf.inputs["IOR"].default_value = 1.43
 
-    mats["dyno_meniscus"] = make_simple_mat("Mat_Dyno_Meniscus", (0.032, 0.36, 0.028), roughness=0.05, metallic=0.02, alpha=0.88, clearcoat=0.85, coat_roughness=0.02)
+    # Dark physical glossy emerald meniscus (dark bottle-green refraction map -> ZERO glowing lime top! Clearcoat catches real overhead specular!)
+    S_mn = 64
+    yy_mn, xx_mn = np.meshgrid(np.linspace(-1.0, 1.0, S_mn, dtype=np.float32), np.linspace(-1.0, 1.0, S_mn, dtype=np.float32), indexing="ij")
+    rr_mn = np.clip(np.sqrt(xx_mn * xx_mn + yy_mn * yy_mn), 0.0, 1.0)
+    # Deep dark bottle-emerald total-internal-reflection gradient (darker at wall rim, slightly deeper emerald in concave center)
+    mn_t = 1.0 - 0.48 * (rr_mn ** 1.6)
+    mn_base = np.stack([
+        np.full((S_mn, S_mn), 0.045, dtype=np.float32) * mn_t,
+        np.full((S_mn, S_mn), 0.24, dtype=np.float32) * mn_t,
+        np.full((S_mn, S_mn), 0.075, dtype=np.float32) * mn_t,
+    ], axis=-1)
+    mn_orm = np.stack([
+        np.full((S_mn, S_mn), 0.90, dtype=np.float32),
+        np.full((S_mn, S_mn), 0.06, dtype=np.float32),
+        np.zeros((S_mn, S_mn), dtype=np.float32),
+    ], axis=-1)
+    mats["dyno_meniscus"] = make_pbr_mat(
+        "Mat_Dyno_Meniscus", mn_base, mn_orm, _sobel_normal(rr_mn * 0.08, 0.25), normal_strength=0.05, clearcoat=1.0, coat_roughness=0.02
+    )
+    mn_bsdf = mats["dyno_meniscus"].node_tree.nodes["Principled BSDF"]
+    mn_bsdf.inputs["Alpha"].default_value = 0.86
+    if hasattr(mats["dyno_meniscus"], "blend_method"):
+        mats["dyno_meniscus"].blend_method = "BLEND"
+
+    # Molded Dark Black Engine Oil Filler Cap Crown with Crisp "710 / 5W-30" Relief Texture (128px)
+    S_oc = 128
+    oc_n = _fbm(S_oc, [8, 24], 741)
+    oc_base = np.stack([
+        np.clip(0.030 + 0.010 * (oc_n - 0.5), 0.018, 0.048),
+        np.clip(0.031 + 0.010 * (oc_n - 0.5), 0.019, 0.050),
+        np.clip(0.034 + 0.010 * (oc_n - 0.5), 0.020, 0.054),
+    ], axis=-1)
+    oc_h = np.full((S_oc, S_oc), 0.35, dtype=np.float32) + 0.08 * oc_n
+    yy_oc, xx_oc = np.meshgrid(np.linspace(-1.0, 1.0, S_oc, dtype=np.float32), np.linspace(-1.0, 1.0, S_oc, dtype=np.float32), indexing="ij")
+    rr_oc = np.sqrt(xx_oc * xx_oc + yy_oc * yy_oc)
+    rim_oc = ((rr_oc > 0.76) & (rr_oc < 0.88)).astype(np.float32)
+    oc_base += rim_oc[:, :, None] * np.array([0.045, 0.046, 0.048], dtype=np.float32)
+    oc_h += 0.25 * rim_oc
+    oc_txt = np.zeros((S_oc, S_oc, 3), dtype=np.float32)
+    _draw_text(oc_txt, 0, 34, "710", 2, (1.0, 1.0, 1.0), center_w=S_oc)
+    _draw_text(oc_txt, 0, 58, "5W-30", 2, (1.0, 1.0, 1.0), center_w=S_oc)
+    _draw_text(oc_txt, 0, 82, "OIL", 2, (1.0, 1.0, 1.0), center_w=S_oc)
+    txt_m = oc_txt[:, :, 0]
+    oc_base = np.clip(oc_base + txt_m[:, :, None] * np.array([0.24, 0.24, 0.23], dtype=np.float32), 0.018, 0.38)
+    oc_h = np.clip(oc_h + 0.45 * txt_m, 0.0, 1.0)
+    oc_orm = np.stack([
+        np.clip(0.86 + 0.14 * oc_h, 0.72, 1.0),
+        np.clip(0.54 - 0.14 * txt_m + 0.08 * (1.0 - oc_n), 0.36, 0.70),
+        np.zeros((S_oc, S_oc), dtype=np.float32),
+    ], axis=-1)
+    mats["oil_cap_5w30"] = make_pbr_mat(
+        "Mat_Oil_Cap_5W30", oc_base, oc_orm, _sobel_normal(oc_h, 2.6), normal_strength=0.65
+    )
 
     mats["bulb_glow"] = make_simple_mat(
         "Mat_Edison_Bulb", (1.0, 0.84, 0.52), roughness=0.12, metallic=0.0, emission=(1.0, 0.72, 0.32), emission_strength=16.0
@@ -1478,8 +1523,28 @@ def build_materials():
     mats["tube_glow"] = make_simple_mat(
         "Mat_Shop_Tube", (0.94, 0.97, 1.0), roughness=0.18, metallic=0.0, emission=(0.86, 0.93, 1.0), emission_strength=7.5
     )
-    mats["moon_glass"] = make_simple_mat(
-        "Mat_Moonlight_Glass", (0.36, 0.56, 0.84), roughness=0.22, metallic=0.0, emission=(0.28, 0.48, 0.82), emission_strength=3.2
+    # Dusty Dark Night Garage Window Glass (ZERO flat blue-white glow! Reflects warm interior garage light with dusty corner grime!)
+    S_mg = 256
+    yy_mg = np.linspace(0.0, 1.0, S_mg, dtype=np.float32)[:, None]
+    xx_mg = np.linspace(0.0, 1.0, S_mg, dtype=np.float32)[None, :]
+    mg_dust = _fbm(S_mg, [6, 16, 48], 751)
+    mg_streak = _box_blur(np.repeat(_fbm(S_mg, [12, 36], 752)[::4, :], 4, axis=0), radius=1)
+    edge_d = np.minimum(np.minimum(xx_mg, 1.0 - xx_mg), np.minimum(yy_mg, 1.0 - yy_mg))
+    corner_grime = np.clip((0.18 - edge_d) / 0.18, 0.0, 1.0) ** 1.45
+    bottom_grime = np.clip((0.22 - yy_mg) / 0.22, 0.0, 1.0) ** 1.6 * 0.65
+    dust_mask = np.clip(0.10 * mg_dust + 0.14 * mg_streak + 0.58 * corner_grime * (0.65 + 0.5 * mg_dust) + 0.42 * bottom_grime * mg_dust, 0.0, 0.88)
+    mg_base = np.stack([
+        np.clip(0.011 + 0.048 * dust_mask, 0.008, 0.075),
+        np.clip(0.015 + 0.046 * dust_mask, 0.010, 0.078),
+        np.clip(0.022 + 0.042 * dust_mask, 0.014, 0.082),
+    ], axis=-1)
+    mg_orm = np.stack([
+        np.clip(1.0 - 0.32 * corner_grime, 0.62, 1.0),
+        np.clip(0.07 + 0.42 * dust_mask, 0.06, 0.56),
+        np.full((S_mg, S_mg), 0.06, dtype=np.float32),
+    ], axis=-1)
+    mats["moon_glass"] = make_pbr_mat(
+        "Mat_Moonlight_Glass", mg_base, mg_orm, _sobel_normal(0.45 * mg_dust + 0.55 * mg_streak, 0.65), normal_strength=0.14, clearcoat=0.95, coat_roughness=0.04
     )
     mats["lamp_inner_white"] = make_simple_mat("Mat_Lamp_Reflector", (0.86, 0.80, 0.68), roughness=0.28, metallic=0.12)
 
@@ -1571,6 +1636,31 @@ def bm_cyl(bm, center_gltf, r1, r2, height, axis="Y", segs=24, rot_euler_gltf=(0
             f.material_index = mat_idx
             faces.append(f)
     return faces
+
+
+def bm_chamfered_hex_gltf(bm, center_gltf, radius, height, axis="Y", mat_idx=0, chamfer=0.0014):
+    """Create a realistic machined AN-coupling / hex nut with smooth chamfered hex edges catching rich HDRI highlights!"""
+    loc_b = g2b(*center_gltf)
+    if axis == "Y":
+        m_ax = Matrix.Identity(4)
+    elif axis == "X":
+        m_ax = Matrix.Rotation(math.pi / 2, 4, "Y")
+    else:
+        m_ax = Matrix.Rotation(math.pi / 2, 4, "X")
+    m = Matrix.Translation(loc_b) @ m_ax
+    prev_faces = set(bm.faces)
+    ret = bmesh.ops.create_cone(
+        bm, cap_ends=True, cap_tris=False, segments=6, radius1=radius, radius2=radius, depth=height, matrix=m
+    )
+    vset = set(ret["verts"])
+    edges = [e for e in bm.edges if e.verts[0] in vset and e.verts[1] in vset]
+    ch = min(chamfer, radius * 0.22, height * 0.24)
+    if ch > 0.0:
+        bmesh.ops.bevel(bm, geom=edges, offset=ch, segments=2, affect="EDGES", clamp_overlap=True)
+    new_faces = [f for f in bm.faces if f not in prev_faces]
+    for f in new_faces:
+        f.material_index = mat_idx
+    return new_faces
 
 
 def bm_labeled_can(bm, center_gltf, radius, height, mat_idx, cap_mat_idx, segs=20, yaw_deg=0.0):
@@ -1940,16 +2030,57 @@ def build_architecture(mats):
     bm_box(bm, (+3.39, 1.21, +2.25), (0.04, 0.04, 1.90), mat_idx=1)
     objs.append(finish_obj("garage_drywall", bm, [mats["drywall"], mats["timber"]], uv_scale=0.5, smooth_angle=30.0))
 
-    # Left Garage Window (x = -3.35, y = 1.65, z = 0.45) - recessed wood frame + moonlight glass
+    # Left Garage Window (x = -3.38..-3.54, y = 1.26..2.04, z = -0.36..+1.26)
+    # Deeply recessed 4-pane wooden/steel sash with dusty dark night glass reflecting warm interior garage light!
     bm = bmesh.new()
-    bm_box(bm, (-3.38, 1.26, 0.45), (0.18, 0.055, 1.68), mat_idx=0)
-    bm_box(bm, (-3.40, 2.04, 0.45), (0.14, 0.055, 1.68), mat_idx=0)
-    bm_box(bm, (-3.40, 1.65, -0.36), (0.14, 0.80, 0.06), mat_idx=0)
-    bm_box(bm, (-3.40, 1.65, +1.26), (0.14, 0.80, 0.06), mat_idx=0)
-    bm_box(bm, (-3.41, 1.65, 0.45), (0.06, 0.76, 0.05), mat_idx=0)
-    bm_box(bm, (-3.41, 1.65, 0.45), (0.04, 0.035, 1.60), mat_idx=0)
-    bm_box(bm, (-3.44, 1.65, 0.45), (0.02, 0.74, 1.58), mat_idx=1)
-    objs.append(finish_obj("garage_window", bm, [mats["timber"], mats["moon_glass"]], uv_scale=1.5, smooth_angle=30.0))
+    win_uv = bm.loops.layers.uv.verify()
+    win_custom_faces = set()
+    # Deep masonry reveal timber jambs, head casing, interior sill ledge & apron molding (mat_idx=0 timber)
+    bm_beveled_box(bm, (-3.41, 1.255, 0.45), (0.20, 0.058, 1.72), bevel_w=0.005, segs=1, mat_idx=0)  # deep interior/exterior wooden sill
+    bm_beveled_box(bm, (-3.33, 1.215, 0.45), (0.036, 0.052, 1.74), bevel_w=0.004, segs=1, mat_idx=0)  # interior sill apron trim
+    bm_beveled_box(bm, (-3.43, 2.045, 0.45), (0.18, 0.056, 1.70), bevel_w=0.005, segs=1, mat_idx=0)  # recessed head casing
+    bm_beveled_box(bm, (-3.43, 1.65, -0.365), (0.18, 0.80, 0.062), bevel_w=0.005, segs=1, mat_idx=0)  # north jamb
+    bm_beveled_box(bm, (-3.43, 1.65, +1.265), (0.18, 0.80, 0.062), bevel_w=0.005, segs=1, mat_idx=0)  # south jamb
+    # Recessed dark-steel industrial sash perimeter frame (mat_idx=2 dark_iron)
+    bm_beveled_box(bm, (-3.465, 1.298, 0.45), (0.048, 0.036, 1.58), bevel_w=0.003, segs=1, mat_idx=2)
+    bm_beveled_box(bm, (-3.465, 2.002, 0.45), (0.048, 0.036, 1.58), bevel_w=0.003, segs=1, mat_idx=2)
+    bm_beveled_box(bm, (-3.465, 1.65, -0.322), (0.048, 0.72, 0.036), bevel_w=0.003, segs=1, mat_idx=2)
+    bm_beveled_box(bm, (-3.465, 1.65, +1.222), (0.048, 0.72, 0.036), bevel_w=0.003, segs=1, mat_idx=2)
+    # 3 crisp recessed vertical steel mullions + glazing stops dividing the sash into 4 distinct industrial panes!
+    for mz in (+0.055, +0.450, +0.845):
+        bm_beveled_box(bm, (-3.462, 1.65, mz), (0.044, 0.72, 0.032), bevel_w=0.003, segs=1, mat_idx=2)
+        bm_box(bm, (-3.480, 1.65, mz), (0.018, 0.71, 0.042), mat_idx=2)
+    # Horizontal mid transom steel glazing bar & central cast-iron sash lock latch
+    bm_beveled_box(bm, (-3.458, 1.66, 0.45), (0.032, 0.026, 1.56), bevel_w=0.002, segs=1, mat_idx=2)
+    bm_beveled_box(bm, (-3.438, 1.66, 0.45), (0.022, 0.042, 0.024), bevel_w=0.003, segs=1, mat_idx=2)
+    bm_cyl(bm, (-3.425, 1.65, 0.45), 0.006, 0.006, 0.028, axis="X", segs=8, mat_idx=2)
+    # 4 individual recessed dusty dark night glass panes (each UV'd 0..1 so corner grime frames every pane!)
+    pane_z_ranges = [(-0.304, +0.039), (+0.071, +0.434), (+0.466, +0.829), (+0.861, +1.204)]
+    for pz0, pz1 in pane_z_ranges:
+        pzc = 0.5 * (pz0 + pz1)
+        pzw = pz1 - pz0
+        p_faces = bm_box(bm, (-3.488, 1.65, pzc), (0.010, 0.68, pzw), mat_idx=1)
+        for f in p_faces:
+            win_custom_faces.add(f)
+            for lp in f.loops:
+                v = lp.vert.co  # Blender X=gx, Y=-gz, Z=gy
+                u = np.clip((-v.y - pz0) / max(pzw, 1e-4), 0.0, 1.0)
+                w = np.clip((v.z - 1.31) / 0.68, 0.0, 1.0)
+                lp[win_uv].uv = (u, w)
+    # Box-project timber & steel sash faces while preserving exact per-pane dusty glass UVs
+    for f in bm.faces:
+        if f not in win_custom_faces:
+            n = f.normal
+            ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+            for lp in f.loops:
+                v = lp.vert.co
+                if ax >= ay and ax >= az:
+                    lp[win_uv].uv = (v.y * 1.5, v.z * 1.5)
+                elif ay >= ax and ay >= az:
+                    lp[win_uv].uv = (v.x * 1.5, v.z * 1.5)
+                else:
+                    lp[win_uv].uv = (v.x * 1.5, v.y * 1.5)
+    objs.append(finish_obj("garage_window", bm, [mats["timber"], mats["moon_glass"], mats["dark_iron"]], smooth_angle=30.0, custom_uv=True))
 
     # Exposed Timber Ceiling Rafters, Joists & Roof Sheathing
     bm = bmesh.new()
@@ -2061,17 +2192,12 @@ def build_architecture(mats):
     _add_wall_poster(1.48, 2.24, -3.12, 0.56, 0.42, 0.5, 1.0, frame_mat=1)
     objs.append(finish_obj("wall_charts", ch_bm, [mats["wall_charts"], mats["dark_iron"], mats["masking_tape"]], smooth_angle=30.0, custom_uv=True))
 
-    # Glossy Dark Motor-Oil Drip Puddles directly under the Sedan Engine Bay & Front Wheel Arch (matches DSLR floor!)
+    # Subtle weathered motor-oil soak puddles strictly underneath the sedan engine sump & oil pan (ZERO stray dots near front fender!)
     oil_bm = bmesh.new()
     oil_uv = oil_bm.loops.layers.uv.verify()
     for ox, oz, sx, sz, yaw in (
-        (-1.62, -0.92, 0.96, 0.80, 18.0),
-        (-1.05, -0.35, 0.58, 0.50, -42.0),
-        (-2.22, -0.58, 0.68, 0.56, 65.0),
-        (-1.78, +0.28, 0.74, 0.60, -12.0),
-        (-2.34, -1.62, 0.72, 0.58, 32.0),
-        (-1.68, -1.48, 0.86, 0.66, -22.0),
-        (-2.58, -1.92, 0.64, 0.52, -18.0),
+        (-1.56, -0.78, 0.76, 0.64, 18.0),
+        (-1.72, -0.28, 0.62, 0.52, -24.0),
     ):
         hw, hd = sx * 0.5, sz * 0.5
         rad = math.radians(yaw)
@@ -2453,12 +2579,12 @@ def build_workbench_zone(mats):
     bm_cyl(bm, (cyl_x, 0.106, cyl_z), 0.039, 0.038, 0.008, axis="Y", segs=48, mat_idx=1)
     bm_beveled_box(bm, (cyl_x, 0.068, -0.008), (0.096, 0.024, 0.022), bevel_w=0.0032, segs=3, mat_idx=0)
     for bx_c in (cyl_x - 0.040, cyl_x + 0.040):
-        bm_cyl(bm, (bx_c, 0.068, +0.005), 0.0042, 0.0042, 0.006, axis="Z", segs=6, mat_idx=0)
+        bm_chamfered_hex_gltf(bm, (bx_c, 0.068, +0.005), 0.0044, 0.006, axis="Z", mat_idx=0, chamfer=0.0007)
     bm_cyl(bm, (cyl_x, 0.262, cyl_z), 0.039, 0.039, 0.020, axis="Y", segs=48, mat_idx=1)
     bm_cyl(bm, (cyl_x, 0.274, cyl_z), 0.022, 0.020, 0.008, axis="Y", segs=32, mat_idx=1)
     bm_beveled_box(bm, (cyl_x, 0.262, -0.008), (0.096, 0.020, 0.022), bevel_w=0.0032, segs=3, mat_idx=0)
     for bx_c in (cyl_x - 0.040, cyl_x + 0.040):
-        bm_cyl(bm, (bx_c, 0.262, +0.005), 0.0042, 0.0042, 0.006, axis="Z", segs=6, mat_idx=0)
+        bm_chamfered_hex_gltf(bm, (bx_c, 0.262, +0.005), 0.0044, 0.006, axis="Z", mat_idx=0, chamfer=0.0007)
     # Black EPDM rubber compression O-ring gaskets seating borosilicate glass against machined aluminum caps
     for or_y in (0.1105, 0.2515):
         or_pts = [(cyl_x + 0.0282 * math.cos(2 * math.pi * k / 40), or_y, cyl_z + 0.0282 * math.sin(2 * math.pi * k / 40)) for k in range(41)]
@@ -2468,40 +2594,40 @@ def build_workbench_zone(mats):
     for gr_y in (0.114, 0.248):
         gr_pts = [(cyl_x + 0.0282 * math.cos(2 * math.pi * k / 40), gr_y, cyl_z + 0.0282 * math.sin(2 * math.pi * k / 40)) for k in range(41)]
         bm_tube_gltf(bm, gr_pts, 0.0014, segs=10, mat_idx=1)
-    # 4 vertical brushed stainless steel tie-rods with washers & hex nuts top + bottom!
+    # 4 vertical brushed stainless steel tie-rods with washers & chamfered hex nuts top + bottom!
     for ti in range(4):
         th = math.radians(45.0 + ti * 90.0)
         tx = cyl_x + 0.0335 * math.cos(th)
         tz = cyl_z + 0.0335 * math.sin(th)
         bm_cyl(bm, (tx, 0.181, tz), 0.0030, 0.0030, 0.228, axis="Y", segs=16, mat_idx=0)
-        # Top washer + hex nut
+        # Top washer + chamfered hex nut
         bm_cyl(bm, (tx, 0.274, tz), 0.0065, 0.0065, 0.0025, axis="Y", segs=12, mat_idx=1)
-        bm_cyl(bm, (tx, 0.279, tz), 0.0055, 0.0055, 0.0065, axis="Y", segs=6, mat_idx=0)
-        # Bottom washer + hex nut
+        bm_chamfered_hex_gltf(bm, (tx, 0.279, tz), 0.0056, 0.0065, axis="Y", mat_idx=0, chamfer=0.0009)
+        # Bottom washer + chamfered hex nut
         bm_cyl(bm, (tx, 0.048, tz), 0.0065, 0.0065, 0.0025, axis="Y", segs=12, mat_idx=1)
-        bm_cyl(bm, (tx, 0.043, tz), 0.0055, 0.0055, 0.0065, axis="Y", segs=6, mat_idx=0)
+        bm_chamfered_hex_gltf(bm, (tx, 0.043, tz), 0.0056, 0.0065, axis="Y", mat_idx=0, chamfer=0.0009)
 
-    # 4. Top Stainless Hex Fitting + 90-deg Elbow + Bottom Brass Elbow + Side Brass Tee-Fitting!
-    # Top hex coupling & 90-deg elbow pointing RIGHT (+X)
-    bm_cyl(bm, (cyl_x, 0.289, cyl_z), 0.0115, 0.0115, 0.018, axis="Y", segs=6, mat_idx=0)
-    bm_cyl(bm, (cyl_x, 0.305, cyl_z), 0.0095, 0.0095, 0.018, axis="Y", segs=16, mat_idx=0)
-    bm_cyl(bm, (cyl_x + 0.016, 0.312, cyl_z), 0.0095, 0.0095, 0.026, axis="X", segs=16, mat_idx=0)
-    # Right manifold hex nipple into Aged Solid Brass Tee-Fitting at (+0.062, 0.068, +0.010)
+    # 4. Top Stainless Chamfered Hex AN-Coupling + 90-deg Elbow + Bottom Brass Elbow + Side Brass Tee-Fitting!
+    # Top chamfered hex AN-coupling & 90-deg elbow pointing RIGHT (+X)
+    bm_chamfered_hex_gltf(bm, (cyl_x, 0.289, cyl_z), 0.0118, 0.018, axis="Y", mat_idx=0, chamfer=0.0016)
+    bm_cyl(bm, (cyl_x, 0.305, cyl_z), 0.0095, 0.0095, 0.018, axis="Y", segs=18, mat_idx=0)
+    bm_cyl(bm, (cyl_x + 0.016, 0.312, cyl_z), 0.0095, 0.0095, 0.026, axis="X", segs=18, mat_idx=0)
+    # Right manifold chamfered hex AN-nipples into Aged Solid Brass Tee-Fitting at (+0.062, 0.068, +0.010)
     tee_x, tee_y, tee_z = +0.062, 0.068, +0.010
-    bm_cyl(bm, (+0.006, tee_y, tee_z), 0.0115, 0.0115, 0.032, axis="X", segs=6, mat_idx=0)
-    bm_cyl(bm, (+0.028, tee_y, tee_z), 0.0125, 0.0125, 0.018, axis="X", segs=6, mat_idx=1)
-    # Brass Tee body (horizontal barrel + vertical gauge branch + hex wrench flats)
+    bm_chamfered_hex_gltf(bm, (+0.006, tee_y, tee_z), 0.0118, 0.032, axis="X", mat_idx=0, chamfer=0.0016)
+    bm_chamfered_hex_gltf(bm, (+0.028, tee_y, tee_z), 0.0128, 0.018, axis="X", mat_idx=1, chamfer=0.0018)
+    # Brass Tee body (horizontal barrel + vertical gauge branch + chamfered hex wrench flats)
     bm_cyl(bm, (tee_x, tee_y, tee_z), 0.0135, 0.0135, 0.044, axis="X", segs=18, mat_idx=3)
     bm_cyl(bm, (tee_x, tee_y + 0.018, tee_z), 0.0125, 0.0125, 0.032, axis="Y", segs=18, mat_idx=3)
-    bm_cyl(bm, (tee_x - 0.018, tee_y, tee_z), 0.0155, 0.0155, 0.012, axis="X", segs=6, mat_idx=3)
-    bm_cyl(bm, (tee_x + 0.018, tee_y, tee_z), 0.0155, 0.0155, 0.012, axis="X", segs=6, mat_idx=3)
-    bm_cyl(bm, (tee_x, tee_y + 0.036, tee_z), 0.0130, 0.0130, 0.014, axis="Y", segs=6, mat_idx=3)
+    bm_chamfered_hex_gltf(bm, (tee_x - 0.018, tee_y, tee_z), 0.0155, 0.012, axis="X", mat_idx=3, chamfer=0.0016)
+    bm_chamfered_hex_gltf(bm, (tee_x + 0.018, tee_y, tee_z), 0.0155, 0.012, axis="X", mat_idx=3, chamfer=0.0016)
+    bm_chamfered_hex_gltf(bm, (tee_x, tee_y + 0.036, tee_z), 0.0130, 0.014, axis="Y", mat_idx=3, chamfer=0.0015)
     bm_cyl(bm, (tee_x, tee_y + 0.052, tee_z), 0.0090, 0.0090, 0.022, axis="Y", segs=16, mat_idx=3)
-    # Bottom brass elbow underneath lower manifold
-    bm_cyl(bm, (cyl_x, 0.040, cyl_z), 0.011, 0.011, 0.022, axis="Y", segs=6, mat_idx=3)
-    bm_cyl(bm, (cyl_x + 0.012, 0.030, cyl_z - 0.004), 0.010, 0.010, 0.024, axis="X", segs=14, mat_idx=3)
-    # Left manifold barb fitting for left braided loop
-    bm_cyl(bm, (cyl_x - 0.042, 0.068, cyl_z), 0.0115, 0.0115, 0.022, axis="X", segs=6, mat_idx=0)
+    # Bottom brass chamfered elbow underneath lower manifold
+    bm_chamfered_hex_gltf(bm, (cyl_x, 0.040, cyl_z), 0.0112, 0.022, axis="Y", mat_idx=3, chamfer=0.0015)
+    bm_cyl(bm, (cyl_x + 0.012, 0.030, cyl_z - 0.004), 0.010, 0.010, 0.024, axis="X", segs=16, mat_idx=3)
+    # Left manifold chamfered hex AN-fitting for left braided loop
+    bm_chamfered_hex_gltf(bm, (cyl_x - 0.042, 0.068, cyl_z), 0.0118, 0.022, axis="X", mat_idx=0, chamfer=0.0016)
 
     # 5. Aged Solid Brass Bourdon Pressure Gauge Body + Knurled Brass Bezel + 7mm Parallax Convex Glass Lens Cover!
     gx, gy, gz = +0.062, 0.168, +0.015
@@ -2545,7 +2671,7 @@ def build_workbench_zone(mats):
         (+0.144, 0.072, +0.010),
         (tee_x + 0.026, tee_y, tee_z),
     ]
-    custom_uv_faces.update(bm_braided_hose_gltf(bm, hose_main, 0.0105, segs=18, mat_idx=4, subdiv=7, u_reps=2.0, v_per_m=22.0))
+    custom_uv_faces.update(bm_braided_hose_gltf(bm, hose_main, 0.0105, segs=20, mat_idx=4, subdiv=7, u_reps=1.5, v_per_m=14.0))
     bm_worm_clamp_gltf(bm, (cyl_x + 0.034, 0.312, cyl_z), 0.0105, axis="X", band_mat_idx=0, screw_mat_idx=1)
     bm_worm_clamp_gltf(bm, (tee_x + 0.032, tee_y, tee_z), 0.0105, axis="X", band_mat_idx=0, screw_mat_idx=1)
 
@@ -2556,7 +2682,7 @@ def build_workbench_zone(mats):
         (+0.044, 0.042, -0.024),
         (tee_x, tee_y - 0.006, tee_z - 0.014),
     ]
-    custom_uv_faces.update(bm_braided_hose_gltf(bm, hose_bot, 0.0092, segs=16, mat_idx=4, subdiv=5, u_reps=2.0, v_per_m=22.0))
+    custom_uv_faces.update(bm_braided_hose_gltf(bm, hose_bot, 0.0092, segs=18, mat_idx=4, subdiv=5, u_reps=1.5, v_per_m=14.0))
     bm_worm_clamp_gltf(bm, (cyl_x + 0.025, 0.030, cyl_z - 0.004), 0.0092, axis="X", band_mat_idx=0, screw_mat_idx=1)
 
     # C. Left loop braided stainless hose (left manifold port -> outward graceful loop around left upright -> back!)
@@ -2568,7 +2694,7 @@ def build_workbench_zone(mats):
         (-0.082, 0.118, -0.048),
         (cyl_x, 0.088, -0.028),
     ]
-    custom_uv_faces.update(bm_braided_hose_gltf(bm, hose_left, 0.0095, segs=16, mat_idx=4, subdiv=6, u_reps=2.0, v_per_m=22.0))
+    custom_uv_faces.update(bm_braided_hose_gltf(bm, hose_left, 0.0095, segs=18, mat_idx=4, subdiv=6, u_reps=1.5, v_per_m=14.0))
     bm_worm_clamp_gltf(bm, (cyl_x - 0.054, 0.068, cyl_z), 0.0095, axis="X", band_mat_idx=0, screw_mat_idx=1)
 
     # 7. Clipped Red/Black Braided Thermocouple Leads + Black Phenolic Screw Terminal Blocks + Cable Ties!
@@ -2666,19 +2792,19 @@ def build_workbench_zone(mats):
     for lp in f_bot.loops:
         lp[fl_uv].uv = (0.5, 0.05)
 
-    # True Physical Curved Concave Meniscus Bowl hugging the inner borosilicate wall (6 concentric rings x 48 segs!)
+    # True Physical Curved Concave Meniscus Bowl hugging the inner borosilicate wall (6 concentric rings x 48 segs, radial 0..1 UVs!)
     men_profile = [
-        (0.0258, fl_h + 0.0044),  # upper capillary wet edge climbing inner borosilicate glass wall!
-        (0.0254, fl_h + 0.0026),
-        (0.0236, fl_h + 0.0006),
-        (0.0195, fl_h - 0.0010),
-        (0.0135, fl_h - 0.0020),
-        (0.0065, fl_h - 0.0025),
+        (0.0256, fl_h + 0.0032),  # smooth capillary curve meeting inner borosilicate glass wall (no glowing neon hoop!)
+        (0.0250, fl_h + 0.0018),
+        (0.0230, fl_h + 0.0002),
+        (0.0190, fl_h - 0.0010),
+        (0.0130, fl_h - 0.0018),
+        (0.0062, fl_h - 0.0022),
     ]
     men_rings = []
     for r_m, y_m in men_profile:
         men_rings.append([fl_bm.verts.new(g2b(r_m * math.cos(2.0 * math.pi * s / 48), y_m, r_m * math.sin(2.0 * math.pi * s / 48))) for s in range(48)])
-    v_men_center = fl_bm.verts.new(g2b(0.0, fl_h - 0.0027, 0.0))
+    v_men_center = fl_bm.verts.new(g2b(0.0, fl_h - 0.0024, 0.0))
     for ri in range(len(men_rings) - 1):
         r0, r1 = men_rings[ri], men_rings[ri + 1]
         for s in range(48):
@@ -2686,16 +2812,15 @@ def build_workbench_zone(mats):
             f = fl_bm.faces.new((r0[s], r0[s2], r1[s2], r1[s]))
             f.material_index = 1
             for lp in f.loops:
-                lp[fl_uv].uv = (0.5, 0.98)
+                v = lp.vert.co
+                lp[fl_uv].uv = (np.clip(v.x / 0.052 + 0.5, 0.0, 1.0), np.clip(-v.y / 0.052 + 0.5, 0.0, 1.0))
     for s in range(48):
         s2 = (s + 1) % 48
         f = fl_bm.faces.new((men_rings[-1][s], men_rings[-1][s2], v_men_center))
         f.material_index = 1
         for lp in f.loops:
-            lp[fl_uv].uv = (0.5, 0.98)
-    # Bright wet capillary glass-wall meniscus specular rim ring
-    men_lip = [(0.0255 * math.cos(2.0 * math.pi * k / 48), fl_h + 0.0038, 0.0255 * math.sin(2.0 * math.pi * k / 48)) for k in range(49)]
-    bm_tube_gltf(fl_bm, men_lip, 0.0010, segs=12, mat_idx=1)
+            v = lp.vert.co
+            lp[fl_uv].uv = (np.clip(v.x / 0.052 + 0.5, 0.0, 1.0), np.clip(-v.y / 0.052 + 0.5, 0.0, 1.0))
 
     # Smooth 24-Segment Internal Stainless Return Dip-Tube (32 smooth Catmull-Rom curve steps, ZERO jagged aliasing!)
     dip_ctrl = [
@@ -2916,49 +3041,94 @@ def build_workbench_zone(mats):
     bm_beveled_box(bm, (0.0, 1.195, -3.10), (1.67, 0.024, 0.032), bevel_w=0.003, segs=1, mat_idx=1)
     bm_beveled_box(bm, (-0.825, 1.62, -3.10), (0.024, 0.87, 0.032), bevel_w=0.003, segs=1, mat_idx=1)
     bm_beveled_box(bm, (+0.825, 1.62, -3.10), (0.024, 0.87, 0.032), bevel_w=0.003, segs=1, mat_idx=1)
-    # 11 graduated combination wrenches (beveled I-beam shanks + 12-point box rings + angled chamfered open-end jaws!)
+    # 11 graduated 3D forged combination wrenches (9-12mm thick I-beam shanks + offset 12-point box rings + beveled jaws + 24mm 3D steel J-hooks!)
+    peg_front_z = -3.101
     for i in range(11):
         wx = -0.68 + i * 0.136
         sz_f = 1.14 - 0.046 * i  # smoothly graded metric set from 22mm down to 8mm!
-        wlen = 0.25 * sz_f
+        wlen = 0.255 * sz_f
         wy_top = 1.94
-        bm_cyl(bm, (wx, wy_top, -3.084), 0.0036, 0.0036, 0.038, axis="Z", segs=8, mat_idx=1)
-        # Beveled forged I-beam wrench handle
-        bm_beveled_box(bm, (wx, wy_top - wlen * 0.5, -3.072), (0.0125 * sz_f, wlen * 0.86, 0.0062), bevel_w=0.0018, segs=2, mat_idx=0)
-        # 12-point forged box-end ring at top hanging on peg
-        r_box = 0.0155 * sz_f
-        ring_pts = [(wx + r_box * math.cos(2 * math.pi * k / 16), wy_top + r_box * math.sin(2 * math.pi * k / 16), -3.072) for k in range(17)]
-        bm_tube_gltf(bm, ring_pts, 0.0046 * sz_f, segs=8, mat_idx=0)
-        # Offset 15-deg chamfered open-end U-jaw at bottom
+        wz = peg_front_z + 0.025  # hangs 25mm proud of perforated pegboard face!
+        # Genuine 3D steel pegboard J-hook projecting 24mm off pegboard with upturned front tip + backing tab!
+        bm_beveled_box(bm, (wx, wy_top + 0.010, peg_front_z + 0.003), (0.014, 0.028, 0.005), bevel_w=0.001, segs=1, mat_idx=1)
+        j_hook_pts = [
+            (wx, wy_top + 0.002, peg_front_z + 0.001),
+            (wx, wy_top + 0.002, peg_front_z + 0.024),
+            (wx, wy_top + 0.006, peg_front_z + 0.032),
+            (wx, wy_top + 0.017, peg_front_z + 0.035),
+        ]
+        bm_tube_gltf(bm, j_hook_pts, 0.0028, segs=8, mat_idx=1)
+        # Thick 3D forged I-beam wrench shank (proud raised outer rails 10mm thick + recessed web 7mm thick!)
+        shank_t = 0.0085 + 0.0022 * sz_f
+        bm_beveled_box(bm, (wx, wy_top - wlen * 0.50, wz), (0.0138 * sz_f, wlen * 0.84, shank_t * 0.78), bevel_w=0.0020, segs=2, mat_idx=0)
+        for s_rail in (-1.0, +1.0):
+            bm_beveled_box(bm, (wx + s_rail * 0.0058 * sz_f, wy_top - wlen * 0.50, wz), (0.0034 * sz_f, wlen * 0.82, shank_t), bevel_w=0.0010, segs=1, mat_idx=0)
+        # Thick 3D 15-deg offset 12-point forged box-end ring cradling the 3D steel J-hook!
+        r_box = 0.0160 * sz_f
+        ring_pts = [(wx + r_box * math.cos(2 * math.pi * k / 16), wy_top + r_box * math.sin(2 * math.pi * k / 16), wz + 0.002) for k in range(17)]
+        bm_tube_gltf(bm, ring_pts, 0.0058 * sz_f, segs=10, mat_idx=0)
+        # Thick 3D chamfered open-end U-jaw at bottom (10-12mm thick with sculpted throat & flats!)
         jy = wy_top - wlen
-        bm_beveled_box(bm, (wx, jy + 0.007 * sz_f, -3.072), (0.030 * sz_f, 0.015 * sz_f, 0.0075), rot_euler_gltf=(0, 0, 0.18), bevel_w=0.0020, segs=2, mat_idx=0)
-        bm_beveled_box(bm, (wx - 0.012 * sz_f, jy - 0.010 * sz_f, -3.072), (0.0095 * sz_f, 0.024 * sz_f, 0.0072), rot_euler_gltf=(0, 0, -0.14), bevel_w=0.0018, segs=2, mat_idx=0)
-        bm_beveled_box(bm, (wx + 0.014 * sz_f, jy - 0.008 * sz_f, -3.072), (0.0095 * sz_f, 0.022 * sz_f, 0.0072), rot_euler_gltf=(0, 0, +0.22), bevel_w=0.0018, segs=2, mat_idx=0)
-    # 3 Mechanic's Pliers (slip-joint, needle-nose, diagonal cutters) with dipped ergonomic handles
+        jaw_t = 0.0095 + 0.0024 * sz_f
+        bm_beveled_box(bm, (wx, jy + 0.008 * sz_f, wz), (0.032 * sz_f, 0.016 * sz_f, jaw_t), rot_euler_gltf=(0, 0, 0.18), bevel_w=0.0024, segs=2, mat_idx=0)
+        bm_beveled_box(bm, (wx - 0.0125 * sz_f, jy - 0.010 * sz_f, wz), (0.0105 * sz_f, 0.025 * sz_f, jaw_t), rot_euler_gltf=(0, 0, -0.14), bevel_w=0.0022, segs=2, mat_idx=0)
+        bm_beveled_box(bm, (wx + 0.0145 * sz_f, jy - 0.008 * sz_f, wz), (0.0105 * sz_f, 0.023 * sz_f, jaw_t), rot_euler_gltf=(0, 0, +0.22), bevel_w=0.0022, segs=2, mat_idx=0)
+    # 3 Thick 3D Mechanic's Pliers (slip-joint, needle-nose, diagonal cutters) on twin 26mm 3D steel pegboard J-hooks!
     for idx_p, px in enumerate((-0.56, -0.38, -0.20)):
-        bm_cyl(bm, (px, 1.50, -3.075), 0.0105, 0.0105, 0.012, axis="Z", segs=14, mat_idx=1)
-        bm_beveled_box(bm, (px - 0.008, 1.545, -3.075), (0.010, 0.072, 0.009), rot_euler_gltf=(0, 0, -0.10), bevel_w=0.002, segs=1, mat_idx=0)
-        bm_beveled_box(bm, (px + 0.008, 1.545, -3.075), (0.010, 0.072, 0.009), rot_euler_gltf=(0, 0, +0.10), bevel_w=0.002, segs=1, mat_idx=0)
+        pz = peg_front_z + 0.028  # 28mm proud of pegboard face!
+        # Twin 3D steel pegboard J-hooks projecting 26mm off pegboard under plier shoulders
+        for hx_off in (-0.018, +0.018):
+            bm_beveled_box(bm, (px + hx_off, 1.495, peg_front_z + 0.003), (0.010, 0.022, 0.005), bevel_w=0.001, segs=1, mat_idx=1)
+            pl_hook = [
+                (px + hx_off, 1.490, peg_front_z + 0.001),
+                (px + hx_off, 1.490, peg_front_z + 0.027),
+                (px + hx_off, 1.496, peg_front_z + 0.036),
+                (px + hx_off, 1.508, peg_front_z + 0.039),
+            ]
+            bm_tube_gltf(bm, pl_hook, 0.0028, segs=8, mat_idx=1)
+        # Thick 14mm forged box-joint pivot hub & proud center steel rivet
+        bm_cyl(bm, (px, 1.505, pz), 0.0125, 0.0125, 0.014, axis="Z", segs=16, mat_idx=1)
+        bm_cyl(bm, (px, 1.505, pz + 0.008), 0.0052, 0.0052, 0.004, axis="Z", segs=12, mat_idx=0)
+        # Distinct 11mm-thick 3D forged jaws per plier type (wide slip-joint / long needle-nose / angled diagonal cutter)
+        jaw_len = 0.088 if idx_p == 1 else (0.062 if idx_p == 2 else 0.074)
+        jaw_w = 0.0085 if idx_p == 1 else (0.0135 if idx_p == 2 else 0.0115)
+        jaw_y = 1.505 + jaw_len * 0.56
+        bm_beveled_box(bm, (px - 0.008, jaw_y, pz), (jaw_w, jaw_len, 0.0115), rot_euler_gltf=(0, 0, -0.09), bevel_w=0.0024, segs=2, mat_idx=0)
+        bm_beveled_box(bm, (px + 0.008, jaw_y, pz), (jaw_w, jaw_len, 0.0115), rot_euler_gltf=(0, 0, +0.09), bevel_w=0.0024, segs=2, mat_idx=0)
+        # Thick 16-18mm contoured ergonomic dipped handles + molded thumb-guard collars!
         hmat = 2 if idx_p == 0 else (5 if idx_p == 1 else 3)
-        bm_beveled_box(bm, (px - 0.016, 1.41, -3.075), (0.012, 0.132, 0.012), rot_euler_gltf=(0, 0, +0.14), bevel_w=0.003, segs=2, mat_idx=hmat)
-        bm_beveled_box(bm, (px + 0.016, 1.41, -3.075), (0.012, 0.132, 0.012), rot_euler_gltf=(0, 0, -0.14), bevel_w=0.003, segs=2, mat_idx=hmat)
-    # Steel Screwdriver Rack Bar + 7 Fluted Translucent/Rubberized-Grip Screwdrivers!
-    bm_beveled_box(bm, (0.36, 1.49, -3.075), (0.66, 0.016, 0.036), bevel_w=0.002, segs=1, mat_idx=1)
+        for hs in (-1.0, +1.0):
+            bm_beveled_box(bm, (px + hs * 0.012, 1.472, pz), (0.017, 0.012, 0.0175), rot_euler_gltf=(0, 0, -hs * 0.14), bevel_w=0.003, segs=2, mat_idx=hmat)
+            grip_pts = [
+                (px + hs * 0.012, 1.470, pz),
+                (px + hs * 0.022, 1.425, pz + 0.002),
+                (px + hs * 0.024, 1.375, pz + 0.001),
+                (px + hs * 0.018, 1.335, pz - 0.002),
+            ]
+            bm_tube_gltf(bm, grip_pts, 0.0085, segs=12, mat_idx=hmat)
+    # Heavy-Duty Steel Screwdriver Rack Bar on 28mm 3D Stand-Off Brackets + 7 Chunky 3D Fluted Screwdrivers!
+    rack_z = peg_front_z + 0.032
+    bm_beveled_box(bm, (0.36, 1.495, rack_z), (0.68, 0.018, 0.040), bevel_w=0.0025, segs=1, mat_idx=1)
+    for br_x in (+0.04, +0.36, +0.68):
+        bm_beveled_box(bm, (br_x, 1.505, peg_front_z + 0.016), (0.014, 0.036, 0.032), bevel_w=0.002, segs=1, mat_idx=1)
     sd_mats = [2, 4, 3, 5, 2, 4, 3]
     for k in range(7):
         sx = 0.08 + k * 0.092
+        sz_sd = rack_z + 0.002  # 34mm proud of pegboard face!
         h_col = sd_mats[k]
-        # Contoured bolster + bulbous fluted handle (6 longitudinal rubber/acetate grip flutes!)
-        bm_cyl(bm, (sx, 1.515, -3.072), 0.008, 0.0125, 0.024, axis="Y", segs=14, mat_idx=3)
-        bm_cyl(bm, (sx, 1.568, -3.072), 0.0135, 0.0148, 0.086, axis="Y", segs=14, mat_idx=h_col)
-        bm_cyl(bm, (sx, 1.616, -3.072), 0.0145, 0.009, 0.014, axis="Y", segs=14, mat_idx=h_col)
+        # Steel rack collar ring cradling screwdriver bolster
+        bm_cyl(bm, (sx, 1.495, sz_sd), 0.0115, 0.0115, 0.014, axis="Y", segs=12, mat_idx=1)
+        # Contoured waisted bolster + chunky 28-30mm diameter fluted 3D handle (6 deep longitudinal grip flutes!)
+        bm_cyl(bm, (sx, 1.518, sz_sd), 0.0095, 0.0145, 0.028, axis="Y", segs=16, mat_idx=3)
+        bm_cyl(bm, (sx, 1.572, sz_sd), 0.0150, 0.0165, 0.088, axis="Y", segs=16, mat_idx=h_col)
+        bm_cyl(bm, (sx, 1.622, sz_sd), 0.0160, 0.010, 0.016, axis="Y", segs=16, mat_idx=h_col)
         for fl in range(6):
             fa = fl * (math.pi / 3.0)
-            bm_cyl(bm, (sx + 0.0128 * math.cos(fa), 1.568, -3.072 + 0.0128 * math.sin(fa)), 0.0024, 0.0024, 0.074, axis="Y", segs=6, mat_idx=3 if h_col != 3 else 2)
-        # Hardened steel shaft + flattened/Phillips precision tip
-        sh_len = 0.14 + 0.018 * k
-        bm_cyl(bm, (sx, 1.495 - sh_len * 0.5, -3.072), 0.0032, 0.0032, sh_len, axis="Y", segs=10, mat_idx=0)
-        bm_box(bm, (sx, 1.495 - sh_len - 0.006, -3.072), (0.0065, 0.014, 0.0018), mat_idx=1)
+            bm_cyl(bm, (sx + 0.0146 * math.cos(fa), 1.572, sz_sd + 0.0146 * math.sin(fa)), 0.0028, 0.0028, 0.076, axis="Y", segs=6, mat_idx=3 if h_col != 3 else 2)
+        # Hardened chrome-vanadium steel shaft + sculpted flat/Phillips precision tip
+        sh_len = 0.145 + 0.018 * k
+        bm_cyl(bm, (sx, 1.495 - sh_len * 0.5, sz_sd), 0.0040, 0.0040, sh_len, axis="Y", segs=10, mat_idx=0)
+        bm_beveled_box(bm, (sx, 1.495 - sh_len - 0.007, sz_sd), (0.0080, 0.016, 0.0032), bevel_w=0.0008, segs=1, mat_idx=1)
     objs.append(finish_obj(
         "pegboard_tools", bm,
         [mats["brushed_stainless"], mats["dark_iron"], mats["tool_red"], mats["rubber_black"], mats["handle_amber"], mats["handle_blue"]],
@@ -3527,9 +3697,24 @@ def build_parked_car(mats):
         for bx_v in (-0.16, -0.02, +0.12, +0.26):
             bm_cyl(bm, (bx_v, 0.846, b_side), 0.011, 0.011, 0.004, axis="Y", segs=12, mat_idx=12)
             bm_cyl(bm, (bx_v, 0.852, b_side), 0.0068, 0.0068, 0.009, axis="Y", segs=6, mat_idx=2)
-    # Ribbed oil filler cap + 4 rubber spark-plug boots + individually routed ignition wires in plastic loom separators!
-    bm_cyl(bm, (+0.26, 0.868, -1.40), 0.027, 0.024, 0.022, axis="Y", segs=20, mat_idx=1)
-    bm_box(bm, (+0.26, 0.880, -1.40), (0.044, 0.008, 0.010), rot_euler_gltf=(0, 0.4, 0), mat_idx=1)
+    # 3D Fluted Ribbed Black Oil Filler Cap with "710 / 5W-30" Embossed Crown Relief (NOT a flat yellow circle!)
+    oc_x, oc_y, oc_z = +0.26, 0.868, -1.40
+    bm_cyl(bm, (oc_x, oc_y - 0.008, oc_z), 0.029, 0.029, 0.008, axis="Y", segs=24, mat_idx=6)  # flanged filler neck collar
+    bm_cyl(bm, (oc_x, oc_y + 0.004, oc_z), 0.030, 0.0285, 0.020, axis="Y", segs=24, mat_idx=1)  # molded ribbed cap body
+    for oc_i in range(18):
+        th_oc = 2.0 * math.pi * oc_i / 18.0
+        bm_box(bm, (oc_x + 0.0298 * math.cos(th_oc), oc_y + 0.004, oc_z + 0.0298 * math.sin(th_oc)), (0.0028, 0.018, 0.0036), rot_euler_gltf=(0, -th_oc, 0), mat_idx=1)
+    # Raised ergonomic twist-grip wing bar flanking the embossed 710 / 5W-30 crown disc
+    bm_beveled_box(bm, (oc_x, oc_y + 0.0155, oc_z), (0.056, 0.009, 0.009), rot_euler_gltf=(0, 0.35, 0), bevel_w=0.0022, segs=1, mat_idx=1)
+    oc_crown_faces = bm_cyl(bm, (oc_x, oc_y + 0.0145, oc_z), 0.0265, 0.0265, 0.0024, axis="Y", segs=24, mat_idx=21)
+    for f in oc_crown_faces:
+        car_custom_uv_faces.add(f)
+        for lp in f.loops:
+            v = lp.vert.co  # Blender X=gx, Y=-gz, Z=gy
+            u = np.clip((v.x - oc_x) / 0.053 + 0.5, 0.0, 1.0)
+            w = np.clip((-v.y - oc_z) / 0.053 + 0.5, 0.0, 1.0)
+            lp[car_uv].uv = (u, w)
+    # 4 rubber spark-plug boots + individually routed ignition wires in plastic loom separators!
     bm_cyl(bm, (-0.25, 0.81, -1.34), 0.044, 0.038, 0.074, axis="X", segs=18, mat_idx=6)
     for loom_x in (-0.04, -0.15):
         bm_beveled_box(bm, (loom_x, 0.875, -1.315), (0.012, 0.014, 0.038), bevel_w=0.002, segs=1, mat_idx=6)
@@ -3770,7 +3955,10 @@ def build_parked_car(mats):
     bm_cyl(bm, (+0.52, 0.802, -1.68), 0.0065, 0.0055, 0.011, axis="Y", segs=12, mat_idx=1)
     bm_cyl(bm, (+0.506, 0.804, -1.68), 0.0052, 0.0052, 0.018, axis="X", segs=10, mat_idx=1)
     bm_cyl(bm, (+0.498, 0.804, -1.68), 0.0072, 0.0072, 0.005, axis="X", segs=12, mat_idx=2)
-    bm_cyl(bm, (+0.28, 0.84, -1.46), 0.014, 0.014, 0.008, axis="Z", segs=12, mat_idx=14)
+    # Subtle dark-steel oil dipstick guide tube & small recessed pull ring tucked low beside block (ZERO flat yellow circle on valve cover!)
+    bm_tube_gltf(bm, [(+0.25, 0.56, -1.50), (+0.27, 0.72, -1.495), (+0.28, 0.785, -1.485)], 0.0042, segs=8, mat_idx=6)
+    ds_ring = [(+0.28 + 0.010 * math.cos(2 * math.pi * k / 12), 0.800 + 0.010 * math.sin(2 * math.pi * k / 12), -1.485) for k in range(13)]
+    bm_tube_gltf(bm, ds_ring, 0.0022, segs=6, mat_idx=6)
 
     # Corrugated Black Split-Loom Wiring Harnesses (3D annular corrugation ribs + connectors!) & Aluminum A/C Hardlines!
     def _add_corrugated_loom(ctrl_pts, radius=0.011, n_ribs=26, mat_idx=1):
@@ -3829,7 +4017,7 @@ def build_parked_car(mats):
          mats["tool_red"], mats["amber_lens"], mats["brushed_alum"], mats["car_interior"],
          mats["cast_alum_engine"], mats["oil_blue"], mats["oil_yellow"], mats["oil_white"],
          mats["radiator_fins"], mats["overflow_tank"], mats["chrome"], mats["copper"],
-         mats["hood_insulation"]],
+         mats["hood_insulation"], mats["oil_cap_5w30"]],
         loc_gltf=(-1.85, 0.0, 0.35),
         smooth_angle=48.0,
         custom_uv=True,
@@ -4099,14 +4287,15 @@ def build_garage_dressing(mats):
     bm_cyl(bm, (3.26, 1.46, 0.05), 0.022, 0.022, 0.06, axis="Y", segs=12, mat_idx=1)
     bm_box(bm, (3.26, 1.48, 0.10), (0.02, 0.015, 0.10), mat_idx=1)
 
-    # 3C. Pair of Heavy-Duty Red Steel Jack Stands near front fender (-0.86, 0.0, -1.25) & (-0.58, 0.0, -1.44)
-    for jx, jz, jyaw in ((-0.86, -1.25, 0.3), (-0.58, -1.44, -0.5)):
+    # 3C. Pair of Grounded Heavy-Duty Red Steel Jack Stands neatly stowed beside tool chest (-2.74, 0.0, -2.14) & (-2.50, 0.0, -2.32)
+    for jx, jz, jyaw in ((-2.74, -2.14, 0.35), (-2.50, -2.32, -0.45)):
+        c_y, s_y = math.cos(jyaw), math.sin(jyaw)
         for lx, lz in ((-0.09, -0.09), (0.09, -0.09), (-0.09, 0.09), (0.09, 0.09)):
-            c_y, s_y = math.cos(jyaw), math.sin(jyaw)
             rx_l = lx * c_y - lz * s_y
             rz_l = lx * s_y + lz * c_y
-            bm_tube_gltf(bm, [(jx + rx_l, 0.01, jz + rz_l), (jx + rx_l * 0.32, 0.28, jz + rz_l * 0.32)], 0.012, segs=6, mat_idx=0)
-        bm_cyl(bm, (jx, 0.15, jz), 0.088, 0.042, 0.28, axis="Y", segs=4, rot_euler_gltf=(0, jyaw + 0.78, 0), mat_idx=0)
+            bm_box(bm, (jx + rx_l, 0.004, jz + rz_l), (0.032, 0.008, 0.032), rot_euler_gltf=(0, jyaw, 0), mat_idx=1)
+            bm_tube_gltf(bm, [(jx + rx_l, 0.004, jz + rz_l), (jx + rx_l * 0.32, 0.28, jz + rz_l * 0.32)], 0.012, segs=6, mat_idx=0)
+        bm_cyl(bm, (jx, 0.142, jz), 0.090, 0.042, 0.280, axis="Y", segs=4, rot_euler_gltf=(0, jyaw + 0.78, 0), mat_idx=0)
         bm_box(bm, (jx, 0.31, jz), (0.036, 0.14, 0.036), rot_euler_gltf=(0, jyaw, 0), mat_idx=1)
         bm_box(bm, (jx, 0.38, jz), (0.095, 0.022, 0.048), rot_euler_gltf=(0, jyaw, 0), mat_idx=1)
 
@@ -4261,17 +4450,85 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
     print("[garage] Baking Cycles ray-traced Oak Workbench Top Contact AO (512x512, 56 spp)...")
     bench_ao = _bake_planar_ao("bench", 0.0, 0.9006, -2.55, 2.39, 0.84, 512, 512, 0.28, 56, ["workbench", "garage_floor"])
 
-    # Gentle 1px denoising blur + photographic shadow alpha curves (deep grounded contact occlusion, crisp clean open bench!)
-    fl_s = _box_blur(floor_ao, radius=1)
+    # Gentle denoising blur + despeckling so ZERO stray isolated AO specks appear on open garage floor!
+    fl_s = _box_blur(_box_blur(floor_ao, radius=2), radius=1)
     bn_s = _box_blur(bench_ao, radius=1)
-    # Suppress tiny open-floor background haze (>0.92 -> 0 alpha) while making tight contact shadows deeply grounded
-    fl_alpha = np.clip(((1.0 - np.clip((fl_s - 0.02) / 0.90, 0.0, 1.0)) ** 1.18) * 0.92, 0.0, 0.92)
+    # Suppress tiny open-floor background haze (>0.90 -> 0 alpha) and clean isolated floor specks while grounding tires & legs
+    fl_alpha = np.clip(((1.0 - np.clip((fl_s - 0.02) / 0.88, 0.0, 1.0)) ** 1.24) * 0.90, 0.0, 0.90)
+    fl_nbr = _box_blur(fl_alpha, radius=5)
+    fl_alpha = np.where((fl_alpha < 0.22) & (fl_nbr < 0.045), 0.0, fl_alpha)
     bn_alpha = np.clip(((1.0 - np.clip((bn_s - 0.02) / 0.88, 0.0, 1.0)) ** 1.12) * 0.94, 0.0, 0.94)
     # Feather outer 6px edge of workbench AO decal so zero hard seam appears at oak slab bevel
     fe_y = np.minimum(np.linspace(0, 1, 512, dtype=np.float32), np.linspace(1, 0, 512, dtype=np.float32))
     fe_x = np.minimum(np.linspace(0, 1, 512, dtype=np.float32), np.linspace(1, 0, 512, dtype=np.float32))
     bn_edge = np.clip(fe_y[:, None] * 36.0, 0.0, 1.0) * np.clip(fe_x[None, :] * 36.0, 0.0, 1.0)
     bn_alpha = bn_alpha * bn_edge
+
+    # 2B. Bake Cycles Ray-Traced Wall Shadow of 3D Pegboard Tools directly onto Mat_Perforated_Pegboard!
+    print("[garage] Baking Cycles ray-traced 3D Pegboard Tool Wall Shadows (512x512, 32 spp)...")
+    peg_obj = obj_by_name.get("pegboard_panel")
+    if peg_obj is not None:
+        peg_obj.hide_render = True
+        bm_pg = bmesh.new()
+        uv_pg = bm_pg.loops.layers.uv.verify()
+        pg_corners = [(-0.825, 1.195), (+0.825, 1.195), (+0.825, 2.045), (-0.825, 2.045)]
+        pg_uvs = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+        pg_verts = [bm_pg.verts.new(g2b(px_c, py_c, -3.1004)) for px_c, py_c in pg_corners]
+        f_pg = bm_pg.faces.new(pg_verts)
+        for lp, uv in zip(f_pg.loops, pg_uvs):
+            lp[uv_pg].uv = uv
+        me_pg = bpy.data.meshes.new("_bake_pegshadow")
+        bm_pg.to_mesh(me_pg)
+        bm_pg.free()
+        obj_pg = bpy.data.objects.new("_bake_pegshadow", me_pg)
+        bpy.context.collection.objects.link(obj_pg)
+        img_pg = bpy.data.images.new("_img_bake_pegshadow", width=512, height=512, alpha=False, float_buffer=False)
+        mat_pg = bpy.data.materials.new("_mat_bake_pegshadow")
+        mat_pg.use_nodes = True
+        tn_pg = mat_pg.node_tree.nodes.new("ShaderNodeTexImage")
+        tn_pg.image = img_pg
+        mat_pg.node_tree.nodes.active = tn_pg
+        obj_pg.data.materials.append(mat_pg)
+        scene.world.light_settings.distance = 0.14
+        scene.cycles.samples = 32
+        scene.render.bake.target = "IMAGE_TEXTURES"
+        scene.render.bake.margin = 0
+        bpy.ops.object.select_all(action="DESELECT")
+        obj_pg.select_set(True)
+        bpy.context.view_layer.objects.active = obj_pg
+        bpy.ops.object.bake(type="AO")
+        buf_pg = np.empty(512 * 512 * 4, dtype=np.float32)
+        img_pg.pixels.foreach_get(buf_pg)
+        peg_ao_raw = buf_pg.reshape((512, 512, 4))[:, :, 0].copy()
+        bpy.data.objects.remove(obj_pg, do_unlink=True)
+        bpy.data.meshes.remove(me_pg)
+        bpy.data.materials.remove(mat_pg)
+        bpy.data.images.remove(img_pg)
+        peg_obj.hide_render = False
+        # Combine direct contact AO with a soft downward-right overhead-lamp cast drop shadow behind every 3D tool!
+        peg_ao_s = _box_blur(peg_ao_raw, radius=2)
+        peg_drop = np.ones_like(peg_ao_s)
+        peg_drop[:-9, 4:] = peg_ao_s[9:, :-4]
+        peg_drop = _box_blur(peg_drop, radius=3)
+        peg_shadow = np.clip(np.minimum(peg_ao_s, 0.35 + 0.65 * peg_drop), 0.18, 1.0)
+        # Bake directly into Mat_Perforated_Pegboard albedo & ORM R-occlusion channel (ZERO extra textures!)
+        img_peg_alb = bpy.data.images.get("Mat_Perforated_Pegboard_albedo")
+        img_peg_orm = bpy.data.images.get("Mat_Perforated_Pegboard_orm")
+        if img_peg_alb is not None and img_peg_alb.size[0] == 512 and img_peg_alb.size[1] == 512:
+            b_a = np.empty(512 * 512 * 4, dtype=np.float32)
+            img_peg_alb.pixels.foreach_get(b_a)
+            arr_a = b_a.reshape((512, 512, 4))
+            sh_mul = (0.42 + 0.58 * peg_shadow)[:, :, None]
+            arr_a[:, :, :3] = np.clip(arr_a[:, :, :3] * sh_mul, 0.0, 1.0)
+            img_peg_alb.pixels.foreach_set(arr_a.ravel())
+            img_peg_alb.pack()
+        if img_peg_orm is not None and img_peg_orm.size[0] == 512 and img_peg_orm.size[1] == 512:
+            b_o = np.empty(512 * 512 * 4, dtype=np.float32)
+            img_peg_orm.pixels.foreach_get(b_o)
+            arr_o = b_o.reshape((512, 512, 4))
+            arr_o[:, :, 0] = np.clip(arr_o[:, :, 0] * (0.28 + 0.72 * peg_shadow), 0.06, 1.0)
+            img_peg_orm.pixels.foreach_set(arr_o.ravel())
+            img_peg_orm.pack()
 
     # Pack bottom=floor (rows 0..512), top=workbench (rows 512..1024) into Mat_Contact_AO's single 512x1024 RGBA texture!
     atlas_rgba = np.zeros((1024, 512, 4), dtype=np.float32)
@@ -4289,11 +4546,12 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
         bpy.data.images.remove(old_img)
 
     # 3. Real Blender 5.2 Cycles Vertex-Color Crevice AO (COLOR_0) on Hero 3D Meshes!
-    # Unoccluded faces stay 1.0; deep engine-bay, vise, dyno-weld & drawer crevices get authentic ray-traced darkening!
+    # Unoccluded faces stay 1.0; deep engine-bay, vise, dyno-weld, pegboard-tool & drawer crevices get authentic ray-traced darkening!
     vcol_specs = [
-        ("prop_car", 0.38, 24, 0.22, 1.15),
+        ("prop_car", 0.36, 24, 0.42, 1.00),
         ("prop_dyno_rig", 0.22, 24, 0.36, 1.12),
         ("bench_vise", 0.20, 24, 0.26, 1.18),
+        ("pegboard_tools", 0.16, 20, 0.32, 1.12),
         ("red_tool_chest", 0.32, 20, 0.26, 1.15),
         ("bench_tools", 0.16, 20, 0.32, 1.15),
         ("metal_shelving", 0.36, 16, 0.34, 1.12),
