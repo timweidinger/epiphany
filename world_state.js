@@ -241,13 +241,13 @@
   }
 
   // The prologue for the scene that loads: which space the player is in (plant_lot, plant_entrance, plant_floor,
-  // car, or garage outside the prologue),
+  // car, or garage outside the prologue), the anchor a resumed save starts at and whether that start is seated,
   // the current phase and its place in the list. Outside the prologue the space is always the garage.
   function getPrologueView(state) {
     const SIM = getSim();
     const ph = SIM.getProloguePhase(state);
-    if (!ph) return { active: false, space: "garage", phase: null, index: -1, total: SIM.PROLOGUE_PHASES.length, flags: state.prologue ? state.prologue.flags || {} : {} };
-    return { active: true, space: ph.space, phase: ph.id, index: ph.index, total: SIM.PROLOGUE_PHASES.length, flags: state.prologue.flags };
+    if (!ph) return { active: false, space: "garage", phase: null, index: -1, total: SIM.PROLOGUE_PHASES.length, startAt: null, seated: false, flags: state.prologue ? state.prologue.flags || {} : {} };
+    return { active: true, space: ph.space, phase: ph.id, index: ph.index, total: SIM.PROLOGUE_PHASES.length, startAt: ph.startAt, seated: !!ph.seated, flags: state.prologue.flags };
   }
 
   function getProgress(state) {
