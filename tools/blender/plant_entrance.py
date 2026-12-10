@@ -115,7 +115,15 @@ def prism_image(size=256):
     g = np.abs(np.sin(xx * math.pi * 48)) * np.abs(np.sin(yy * math.pi * 48))
     tubes = 0.75 + 0.25 * np.clip(np.cos((xx - 0.5) * math.pi * 6), 0, 1)
     lum = (0.78 + 0.22 * g) * tubes
-    return np.stack([lum * 0.97, lum, lum * 0.98], -1).astype(np.float32)
+    normal = np.stack([lum * 0.97, lum, lum * 0.98], -1)
+    band = np.exp(-((xx - 5 / 6) / 0.07) ** 2)
+    dead = normal * (1 - 0.55 * band)[..., None]
+    band = np.exp(-((xx - 1 / 6) / 0.07) ** 2)
+    warm = normal * np.stack([1 + 0.0 * band, 1 - 0.1 * band, 1 - 0.3 * band], -1)
+    return np.concatenate([normal, dead, warm], 0).astype(np.float32)
+
+
+TROFFER_ROW = {3: 2, 5: 1}     # spot index -> lens atlas row: a warm tube in one corridor fixture, a dead one in another
 
 
 def build_materials():
@@ -480,7 +488,8 @@ def build_lights(m, root):
 
     def lenses(bm):
         uv = bm.loops.layers.uv.verify()
-        for (x, z, ax) in spots:
+        for k, (x, z, ax) in enumerate(spots):
+            row = TROFFER_ROW.get(k, 0)
             w, d = (1.18, 0.57) if ax == "x" else (0.57, 1.18)
             f = pc.bm_quad(bm, (x - w / 2, CEIL - 0.012, z + d / 2), (x + w / 2, CEIL - 0.012, z + d / 2), (x + w / 2, CEIL - 0.012, z - d / 2),
                            (x - w / 2, CEIL - 0.012, z - d / 2))
@@ -489,7 +498,8 @@ def build_lights(m, root):
                 p = lp.vert.co
                 u = (p.x - (x - w / 2)) / w
                 v = (-p.y - (z - d / 2)) / d
-                lp[uv].uv = (u, v) if ax == "x" else (v, u)
+                uu, vv = (u, v) if ax == "x" else (v, u)
+                lp[uv].uv = (uu, (row + 0.01 + vv * 0.98) / 3.0)
 
     pc.bm_obj("plant_int_troffer_lenses", lenses, [m["troffer"]], parent=root, smooth_angle=None)
     for k, (x, z, ax) in enumerate(spots):
@@ -926,15 +936,113 @@ def build_break_room(m, root):
     def counter(bm):
         gw.bm_box(bm, (-3.4, 0.45, z1 + 0.32), (2.4, 0.9, 0.6), uv_scale=1.0)
         gw.bm_box(bm, (-3.4, 0.915, z1 + 0.32), (2.44, 0.03, 0.64), uv_scale=1.0)
-        gw.bm_box(bm, (-3.9, 1.06, z1 + 0.28), (0.5, 0.29, 0.38), bevel=0.01, segs=1, uv_scale=1.0)      # microwave
-        gw.bm_box(bm, (-2.85, 1.1, z1 + 0.27), (0.22, 0.36, 0.26), bevel=0.01, segs=1, uv_scale=1.0)     # coffee maker
+        # The sink cabinet's doors and the drawer line.
+        for dx in (-0.6, 0.0, 0.6):
+            gw.bm_box(bm, (-3.4 + dx, 0.42, z1 + 0.625), (0.58, 0.7, 0.012), bevel=0.004, segs=1, uv_scale=1.0)
         gw.bm_box(bm, (-1.6, 0.85, z1 + 0.37), (0.75, 1.7, 0.7), bevel=0.02, segs=1, uv_scale=1.0)        # refrigerator
 
     ct = pc.bm_obj("plant_brk_counter", counter, [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(ct, pc.hexc("#d8d2c2"))
+    gw.import_ph_model("vintage_microwave", "plant_brk_microwave", res="1k", tex_size=512, parent=root, loc=(-4.15, 0.93, z1 + 0.33), yaw_deg=0.0)
+    box = gw.import_ph_model("cardboard_box_01", "plant_brk_box_on_fridge", res="1k", tex_size=512, parent=root, loc=(-1.55, 1.7, z1 + 0.4), yaw_deg=8.0)
+
+    def coffee(bm):
+        cx, cz = -3.35, z1 + 0.3
+        gw.bm_box(bm, (cx, 0.95, cz), (0.22, 0.04, 0.26), bevel=0.008, segs=1, uv_scale=1.0)            # warmer base
+        gw.bm_box(bm, (cx, 1.13, cz - 0.09), (0.22, 0.36, 0.08), bevel=0.01, segs=1, uv_scale=1.0)      # reservoir tower
+        gw.bm_box(bm, (cx, 1.27, cz - 0.01), (0.22, 0.08, 0.22), bevel=0.01, segs=1, uv_scale=1.0)      # brew head
+        # Fridge: freezer and fresh-food doors, long handles.
+        fz = z1 + 0.72
+        gw.bm_box(bm, (-1.6, 1.24, fz + 0.004), (0.74, 0.012, 0.008), uv_scale=1.0)
+        for (y0, y1) in ((1.3, 1.62), (0.55, 1.18)):
+            gw.bm_cyl(bm, (-1.3, y0, fz + 0.04), (-1.3, y1, fz + 0.04), 0.012, segs=8)
+            gw.bm_box(bm, (-1.3, y0, fz + 0.02), (0.02, 0.02, 0.04), uv_scale=1.0)
+            gw.bm_box(bm, (-1.3, y1, fz + 0.02), (0.02, 0.02, 0.04), uv_scale=1.0)
+
+    cf = pc.bm_obj("plant_brk_appliances", coffee, [m["plastic"]], parent=root, smooth_angle=30)
+    pc.tint(cf, (0.05, 0.05, 0.05))
+
+    def sink(bm):
+        cz = z1 + 0.3
+        # Stainless sink in the counter, a gooseneck faucet and its handles.
+        sx = -2.55
+        gw.bm_box(bm, (sx, 0.928, cz + 0.03), (0.5, 0.006, 0.4), uv_scale=1.0)
+        gw.bm_cyl(bm, (sx, 0.93, cz - 0.16), (sx, 1.2, cz - 0.16), 0.012, segs=10)
+        gw.bm_cyl(bm, (sx, 1.2, cz - 0.16), (sx, 1.2, cz + 0.02), 0.012, segs=10)
+        gw.bm_cyl(bm, (sx, 1.2, cz + 0.02), (sx, 1.14, cz + 0.02), 0.01, segs=10)
+        for dx in (-0.09, 0.09):
+            gw.bm_cyl(bm, (sx + dx, 0.93, cz - 0.16), (sx + dx, 0.99, cz - 0.16), 0.016, segs=10)
+
+    sk = pc.bm_obj("plant_brk_sink", sink, [m["steel"]], parent=root, smooth_angle=30)
+    pc.tint(sk, (0.8, 0.8, 0.8))
+
+    def warmer_plastic(bm):
+        cx, cz = -3.35, z1 + 0.3
+        gw.bm_box(bm, (cx, 1.13, cz - 0.135), (0.225, 0.37, 0.012), uv_scale=1.0)
+        gw.bm_box(bm, (cx, 0.952, cz + 0.135), (0.2, 0.035, 0.012), uv_scale=1.0)
+
+    wp = pc.bm_obj("plant_brk_coffee_body", warmer_plastic, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(wp, pc.hexc("#1e1e1e"))
+
+    def mugs(bm):
+        for (mx, mz, yaw) in ((-3.0, z1 + 0.42, 0.4), (-2.95, z1 + 0.2, 2.0), (-3.7, z1 + 0.45, -0.6), (-2.2, z1 + 0.5, 1.2)):
+            gw.bm_lathe(bm, (mx, 0.93, mz), (0, 1, 0), [(0.0, 0.003), (0.04, 0.0), (0.042, 0.095), (0.037, 0.095), (0.035, 0.01), (0.0, 0.01)], segs=14)
+            gw.bm_box(bm, (mx + math.cos(yaw) * 0.05, 0.98, mz + math.sin(yaw) * 0.05), (0.012 + 0.006 * abs(math.cos(yaw)), 0.05, 0.012 + 0.006 * abs(math.sin(yaw))), uv_scale=1.0)
+
+    mg = pc.bm_obj("plant_brk_mugs", mugs, [m["plastic"]], parent=root, smooth_angle=40)
+    pc.tint(mg, np.array([pc.hexc(c) for c in ("#e9e4d6", "#2a4c7a", "#a8322a", "#e9e4d6")])[
+        np.minimum(np.arange(len(mg.data.vertices)) * 4 // max(len(mg.data.vertices), 1), 3)])
+
+    def magnets(bm):
+        fz = z1 + 0.72
+        for k, (mx, my) in enumerate(((-1.85, 1.5), (-1.7, 1.42), (-1.48, 1.55), (-1.8, 1.0), (-1.6, 0.95), (-1.45, 1.08))):
+            gw.bm_box(bm, (mx, my, fz + 0.008), (0.04 + 0.02 * (k % 2), 0.03, 0.012), bevel=0.004, segs=1, uv_scale=1.0)
+
+    mgn = pc.bm_obj("plant_brk_fridge_magnets", magnets, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(mgn, np.array([pc.hexc(c) for c in ("#c8402a", "#e0b31a", "#2f6db0", "#3a8a3a")])[(np.arange(len(mgn.data.vertices)) // 8) % 4])
+
+    def fan(bm):
+        x, z = x0 + 0.5, -7.6
+        gw.bm_cyl(bm, (x, 0.0, z), (x, 0.03, z), 0.2, segs=20)
+        gw.bm_cyl(bm, (x, 0.03, z), (x, 1.12, z), 0.014, segs=8)
+        gw.bm_cyl(bm, (x - 0.05, 1.18, z), (x + 0.07, 1.18, z), 0.06, segs=14)
+        for dx in (0.1, 0.2):
+            gw.bm_cyl(bm, (x + dx, 1.18, z), (x + dx + 0.01, 1.18, z), 0.22, segs=28, cap=False)
+        for k in range(12):
+            a = k * math.pi / 6
+            gw.bm_cyl(bm, (x + 0.2, 1.18, z), (x + 0.2, 1.18 + 0.22 * math.sin(a), z + 0.22 * math.cos(a)), 0.003, segs=4)
+        for k in range(3):
+            a = k * 2 * math.pi / 3 + 0.3
+            gw.bm_box(bm, (x + 0.15, 1.18 + 0.1 * math.sin(a), z + 0.1 * math.cos(a)), (0.01, 0.07 + 0.05 * abs(math.cos(a)), 0.07 + 0.05 * abs(math.sin(a))), uv_scale=1.0)
+
+    fn = pc.bm_obj("plant_brk_fan", fan, [m["plastic"]], parent=root, smooth_angle=40)
+    pc.tint(fn, pc.hexc("#cfc8b4"))
+
+    # Spare chairs stacked six high in the corner.
+    def stack_frames(bm):
+        chair(bm, x0 + 0.45, z1 + 0.45, 0.0)
+        for k in range(1, 6):
+            for dx in (-0.2, 0.2):
+                c, s_ = 1.0, 0.0
+                px, pz = x0 + 0.45 + c * dx + s_ * 0.2, z1 + 0.45 - s_ * dx + c * 0.2
+                gw.bm_cyl(bm, (px, 0.86 + (k - 1) * 0.055, pz), (px, 0.86 + k * 0.055, pz), 0.011, segs=6)
+
+    sf = pc.bm_obj("plant_brk_chair_stack_frames", stack_frames, [m["steel"]], parent=root, smooth_angle=40)
+    pc.tint(sf, (0.75, 0.75, 0.75))
+
+    def stack_seats(bm):
+        c, s_ = 1.0, 0.0
+        for k in range(6):
+            cx, cz = x0 + 0.45, z1 + 0.45
+            gw.bm_box(bm, (cx, 0.455 + k * 0.055, cz), (0.44, 0.03, 0.42), bevel=0.01, segs=1, uv_scale=1.0)
+            bx, bz = cx + s_ * 0.22, cz + c * 0.22
+            gw.bm_box(bm, (bx, 0.72 + k * 0.055, bz), (0.42 * c + 0.025 * s_, 0.26, 0.42 * s_ + 0.025 * c), bevel=0.01, segs=1, uv_scale=1.0)
+
+    ss = pc.bm_obj("plant_brk_chair_stack", stack_seats, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(ss, pc.hexc("#3f5d78"))
 
     def pot(bm):
-        gw.bm_lathe(bm, (-2.85, 0.93, z1 + 0.38), (0, 1, 0), [(0.0, 0.0), (0.065, 0.0), (0.075, 0.08), (0.055, 0.15), (0.0, 0.15)], segs=16)
+        gw.bm_lathe(bm, (-3.35, 0.97, z1 + 0.36), (0, 1, 0), [(0.0, 0.0), (0.065, 0.0), (0.075, 0.08), (0.055, 0.15), (0.0, 0.15)], segs=16)
 
     pt = pc.bm_obj("plant_brk_coffee_pot", pot, [m["glass"]], parent=root, smooth_angle=50)
     # Wall clock and a notice in the break room.
@@ -1034,6 +1142,288 @@ REQUIRED_NODES = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# Services and wear: conduit, sprinklers, horn-strobes, a phone, corner guards, bump rail, coat hooks; decals for
+# heel marks, scuffs, taped postings and a ceiling water stain
+# ---------------------------------------------------------------------------
+WEAR_N = (1024, 512)
+WEAR_TILES = {"heel": (0, 0, 256, 256), "scuff": (256, 0, 256, 256), "post": [(512, 0, 256, 256), (768, 0, 256, 256), (0, 256, 256, 256)],
+              "ceiling_stain": (256, 256, 256, 256)}
+
+
+def _srgb(h):
+    h = h.lstrip("#")
+    return np.array([int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)], dtype=np.float32)
+
+
+def wear_atlas_image():
+    rng = np.random.default_rng(46)
+    W, H = WEAR_N
+    img = np.zeros((H, W, 3), dtype=np.float32)
+    al = np.zeros((H, W), dtype=np.float32)
+
+    def tile_grid(t):
+        x, y, w, h = t
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        return xx, yy
+
+    # Heel marks: short black commas and arcs.
+    t = WEAR_TILES["heel"]
+    xx, yy = tile_grid(t)
+    a = np.zeros_like(xx)
+    for j in range(34):
+        cx, cy, r = rng.uniform(20, 236), rng.uniform(20, 236), rng.uniform(6, 22)
+        a0 = rng.uniform(0, 6.28)
+        d = np.hypot(xx - cx, yy - cy)
+        ang = np.arctan2(yy - cy, xx - cx)
+        span = ((ang - a0) % 6.283) < rng.uniform(0.6, 1.8)
+        a = np.maximum(a, np.exp(-((d - r) / rng.uniform(0.8, 1.8)) ** 2) * span * rng.uniform(0.35, 0.8))
+    img[t[1]:t[1] + t[3], t[0]:t[0] + t[2]] = _srgb("#151413")
+    al[t[1]:t[1] + t[3], t[0]:t[0] + t[2]] = a
+    # Wall scuffs: horizontal smears.
+    t = WEAR_TILES["scuff"]
+    xx, yy = tile_grid(t)
+    n = np.repeat(gw.fbm((t[3], t[2] // 8), 6, 9, 3), 8, axis=1)[:, :t[2]]
+    edge = np.clip(np.minimum(xx, t[2] - 1 - xx) / 60, 0, 1) * np.clip(np.minimum(yy, t[3] - 1 - yy) / 50, 0, 1)
+    img[t[1]:t[1] + t[3], t[0]:t[0] + t[2]] = _srgb("#2a2826")
+    al[t[1]:t[1] + t[3], t[0]:t[0] + t[2]] = edge * np.clip(n * 1.6 - 0.45, 0, 1) * 0.5
+    # Taped postings: a letter sheet with a header, text lines and two strips of tape.
+    for k, t in enumerate(WEAR_TILES["post"]):
+        x0, y0 = t[0] + 36, t[1] + 9
+        pw, ph = 184, 238
+        sub = img[y0:y0 + ph, x0:x0 + pw]
+        sub[:] = _srgb("#ece8dc") * (0.94 + 0.06 * gw.fbm((ph, pw), 30, 70 + k, 2))[..., None]
+        al[y0:y0 + ph, x0:x0 + pw] = 1.0
+        head = _srgb(["#1b1b1b", "#a8261e", "#1f3d7a"][k])
+        sub[18:40, 16:pw - 16] = head
+        y = 54
+        while y < ph - 20:
+            L = int(rng.uniform(0.45, 1.0) * (pw - 32))
+            sub[y:y + 5, 16:16 + L] = _srgb("#6d6a64")
+            y += int(rng.choice([11, 11, 11, 22]))
+        for (tx, ang) in ((x0 + 6, 0.5), (x0 + pw - 6, -0.5)):
+            yy2, xx2 = np.mgrid[t[1]:t[1] + 40, tx - 22:tx + 22].astype(np.float32)
+            u = (xx2 - tx) * math.cos(ang) + (yy2 - (y0 + 4)) * math.sin(ang)
+            v = -(xx2 - tx) * math.sin(ang) + (yy2 - (y0 + 4)) * math.cos(ang)
+            tape = ((np.abs(u) < 18) & (np.abs(v) < 6)).astype(np.float32) * 0.55
+            reg = (slice(t[1], t[1] + 40), slice(tx - 22, tx + 22))
+            img[reg] = img[reg] * (1 - tape[..., None]) + _srgb("#e6dcae") * tape[..., None]
+            al[reg] = np.maximum(al[reg], tape)
+    # A water stain on a ceiling tile: a brown tide ring.
+    t = WEAR_TILES["ceiling_stain"]
+    xx, yy = tile_grid(t)
+    n = gw.fbm((t[3], t[2]), 26, 5, 4)
+    r = np.hypot(xx - t[2] / 2, yy - t[3] / 2) / (t[2] * 0.42) + 0.3 * (n - 0.5)
+    a = np.clip((1 - r) * 3, 0, 1) * 0.18 + np.exp(-((r - 0.97) / 0.04) ** 2) * 0.45
+    img[t[1]:t[1] + t[3], t[0]:t[0] + t[2]] = _srgb("#7a5a33")
+    al[t[1]:t[1] + t[3], t[0]:t[0] + t[2]] = a
+    return np.concatenate([img, al[..., None]], -1)[::-1].copy()
+
+
+def build_services_and_wear(m, root):
+    rng = np.random.default_rng(77)
+    # EMT conduit high on the east corridor wall, with boxes and two drops.
+    def conduit(bm):
+        x = COR[1] - 0.025
+        y = CEIL - 0.09
+        gw.bm_cyl(bm, (x, y, HALL[3] - 0.1), (x, y, FLOOR_DOORS_Z + 0.05), 0.011, segs=8)
+        z = -5.0
+        while z > FLOOR_DOORS_Z + 0.5:
+            gw.bm_box(bm, (x - 0.01, y, z), (0.05, 0.1, 0.1), uv_scale=1.0)
+            z -= 3.0
+        for (dz, y1) in ((-7.5, 2.25), (-13.0, 1.25)):
+            gw.bm_cyl(bm, (x, y, dz), (x, y1 + 0.08, dz), 0.011, segs=8)
+        # Straps.
+        z = -4.6
+        while z > FLOOR_DOORS_Z + 0.3:
+            gw.bm_box(bm, (x - 0.005, y, z), (0.03, 0.03, 0.02), uv_scale=1.0)
+            z -= 1.2
+
+    cd = pc.bm_obj("plant_int_conduit", conduit, [m["steel"]], parent=root, smooth_angle=40)
+    pc.tint(cd, (0.62, 0.62, 0.6))
+
+    # Pendent sprinkler heads in the lay-in ceiling, and the riser with its control valve by the floor doors.
+    def heads(bm):
+        pts = [(0.0, -2.3), (0.0, -6.6), (0.0, -9.1), (0.0, -11.5), (0.0, -14.0), (-6.2, -7.4), (-2.6, -7.4), (4.8, -6.7)]
+        for (x, z) in pts:
+            gw.bm_cyl(bm, (x, CEIL - 0.002, z), (x, CEIL - 0.012, z), 0.035, segs=14)
+            gw.bm_cyl(bm, (x, CEIL - 0.012, z), (x, CEIL - 0.05, z), 0.007, segs=6)
+            gw.bm_cyl(bm, (x, CEIL - 0.05, z), (x, CEIL - 0.054, z), 0.02, segs=12)
+
+    hd = pc.bm_obj("plant_int_sprinkler_heads", heads, [m["steel"]], parent=root, smooth_angle=None)
+    pc.tint(hd, (0.85, 0.83, 0.78))
+
+    def riser(bm):
+        x, z = COR[0] + 0.09, FLOOR_DOORS_Z + 0.12
+        gw.bm_cyl(bm, (x, 0.0, z), (x, CEIL, z), 0.055, segs=16)
+        for y in (0.35, 1.9):
+            gw.bm_cyl(bm, (x, y - 0.03, z), (x, y + 0.03, z), 0.075, segs=16)
+        gw.bm_cyl(bm, (x, 1.2, z), (x + 0.16, 1.2, z), 0.04, segs=12)
+        gw.bm_cyl(bm, (x + 0.16, 1.2, z), (x + 0.19, 1.2, z), 0.12, segs=20, cap=False)
+
+    rs = pc.bm_obj("plant_int_sprinkler_riser", riser, [m["paint"]], parent=root, smooth_angle=40)
+    pc.tint(rs, pc.hexc("#a32a20"))
+    sg = pc.text_object("plant_int_sprinkler_sign", "SPRINKLER CONTROL VALVE", 0.035, m["plastic"], (COR[0] + 0.006, 1.75, FLOOR_DOORS_Z + 0.5),
+                        (0, 0, -1), (0, 1, 0), depth=0.001, parent=root, max_width=0.4)
+    pc.tint(sg, C["red"])
+
+    # Horn-strobes: red boxes with a clear lens, FIRE on the face.
+    def hs(bm):
+        for (x, z, nx) in ((COR[1], -7.5, -1), (COR[0], -13.8, 1), (HALL[1], -0.8, -1)):
+            gw.bm_box(bm, (x + nx * 0.035, 2.25, z), (0.07, 0.14, 0.13), bevel=0.008, segs=1, uv_scale=1.0)
+
+    h = pc.bm_obj("plant_int_horn_strobes", hs, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(h, C["red"])
+
+    def hs_lens(bm):
+        for (x, z, nx) in ((COR[1], -7.5, -1), (COR[0], -13.8, 1), (HALL[1], -0.8, -1)):
+            gw.bm_box(bm, (x + nx * 0.075, 2.29, z), (0.014, 0.035, 0.07), uv_scale=1.0)
+
+    hl = pc.bm_obj("plant_int_horn_strobe_lenses", hs_lens, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(hl, (0.92, 0.92, 0.9))
+    for k, (x, z, nx) in enumerate(((COR[1], -7.5, -1), (COR[0], -13.8, 1), (HALL[1], -0.8, -1))):
+        t = pc.text_object(f"plant_int_horn_strobe_text_{k}", "FIRE", 0.028, m["plastic"], (x + nx * 0.071, 2.21, z), (0, 0, -nx), (0, 1, 0),
+                           depth=0.001, parent=root)
+        pc.tint(t, C["white"])
+
+    # Wall phone on the west corridor wall, beige, handset on its hook.
+    def phone(bm):
+        x, z, y = COR[0], -10.9, 1.45
+        gw.bm_box(bm, (x + 0.045, y, z), (0.09, 0.24, 0.19), bevel=0.012, segs=2, uv_scale=1.0)
+        gw.bm_box(bm, (x + 0.105, y + 0.01, z - 0.06), (0.04, 0.21, 0.05), bevel=0.012, segs=2, uv_scale=1.0)
+        for dy in (-0.09, 0.11):
+            gw.bm_box(bm, (x + 0.11, y + 0.01 + dy, z - 0.06), (0.05, 0.05, 0.065), bevel=0.012, segs=2, uv_scale=1.0)
+        # Coiled cord, as a sagging loop of small rings.
+        for k in range(22):
+            f = k / 21
+            cy = y - 0.12 - 0.35 * math.sin(f * math.pi)
+            cz = z - 0.06 + 0.05 * f
+            gw.bm_cyl(bm, (x + 0.1, cy, cz), (x + 0.1, cy - 0.015, cz), 0.012, segs=8, cap=False)
+
+    ph = pc.bm_obj("plant_int_wall_phone", phone, [m["plastic"]], parent=root, smooth_angle=40)
+    pc.tint(ph, pc.hexc("#cdbf9c"))
+    keys = []
+    for r in range(4):
+        for c in range(3):
+            keys.append((COR[0] + 0.091, 1.5 - r * 0.03, -10.9 + 0.035 - c * 0.03))
+
+    def keypad(bm):
+        for (x, y, z) in keys:
+            gw.bm_box(bm, (x, y, z), (0.006, 0.02, 0.022), uv_scale=1.0)
+
+    kp = pc.bm_obj("plant_int_wall_phone_keys", keypad, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(kp, pc.hexc("#e8e2d0"))
+
+    # Stainless corner guards on the two outside corners where the hall meets the corridor, and a vinyl bump rail.
+    def guards(bm):
+        for sx in (-1, 1):
+            x = sx * COR[1]
+            gw.bm_box(bm, (x + sx * 0.0, 0.75, HALL[3] - 0.02), (0.065, 1.2, 0.004), uv_scale=1.0)
+            gw.bm_box(bm, (x - sx * 0.002, 0.75, HALL[3] - 0.05), (0.004, 1.2, 0.065), uv_scale=1.0)
+
+    gd = pc.bm_obj("plant_int_corner_guards", guards, [m["steel"]], parent=root, smooth_angle=None)
+    pc.tint(gd, (0.9, 0.9, 0.9))
+
+    def rail(bm):
+        hw = OPEN_W / 2 + 0.06
+        for (x, nx, holes) in ((COR[0], 1, [BREAK_DOOR_Z] + [z for _, z in WEST_DOORS]), (COR[1], -1, [LOCKER_DOOR_Z] + [z for _, z in EAST_DOORS])):
+            cuts = sorted([(z - hw, z + hw) for z in holes])
+            za = HALL[3] - 0.25
+            for (h0, h1) in sorted(cuts, key=lambda c: -c[1]):
+                if za > h1:
+                    gw.bm_box(bm, (x + nx * 0.015, 0.9, (za + h1) / 2), (0.03, 0.14, za - h1), bevel=0.006, segs=1, uv_scale=1.0)
+                za = min(za, h0)
+            if za > FLOOR_DOORS_Z + 0.3:
+                gw.bm_box(bm, (x + nx * 0.015, 0.9, (za + FLOOR_DOORS_Z + 0.3) / 2), (0.03, 0.14, za - FLOOR_DOORS_Z - 0.3), bevel=0.006, segs=1, uv_scale=1.0)
+
+    rl = pc.bm_obj("plant_int_bump_rail", rail, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(rl, pc.hexc("#5c5f58"))
+
+    # Coat hooks on a board, east corridor wall, two work jackets and a hard hat hung on them.
+    def hooks(bm):
+        x = COR[1]
+        gw.bm_box(bm, (x - 0.01, 1.68, -12.3), (0.02, 0.1, 1.6), uv_scale=1.0)
+        for k in range(6):
+            z = -11.65 - k * 0.27
+            gw.bm_cyl(bm, (x - 0.02, 1.66, z), (x - 0.09, 1.7, z), 0.008, segs=6)
+
+    hk = pc.bm_obj("plant_int_coat_hooks", hooks, [m["paint"]], parent=root, smooth_angle=40)
+    pc.tint(hk, pc.hexc("#6a5a44"))
+
+    def jackets(bm):
+        x = COR[1]
+        for (z, L) in ((-11.92, 0.72), (-12.73, 0.66)):
+            # A hung jacket: pulled to a point at the hook, shoulders sloping out, the body and sleeves hanging flat.
+            top = 1.68
+            gw.bm_box(bm, (x - 0.06, top - 0.1, z), (0.06, 0.16, 0.2), bevel=0.012, segs=1, uv_scale=1.0)          # collar and yoke
+            gw.bm_box(bm, (x - 0.055, top - 0.14 - L / 2, z), (0.07, L, 0.4), bevel=0.012, segs=1, uv_scale=1.0)   # body
+            for sgn in (-1, 1):
+                gw.bm_box(bm, (x - 0.085, top - 0.2 - L * 0.42, z + sgn * 0.17), (0.05, L * 0.78, 0.1), bevel=0.012, segs=1, uv_scale=1.0)
+
+    jk = pc.bm_obj("plant_int_jackets", jackets, [m["paint"]], parent=root, smooth_angle=40)
+    pc.tint(jk, np.array([pc.hexc("#6b4f2e"), pc.hexc("#2e3a4a")])[(np.arange(len(jk.data.vertices)) * 2 // max(len(jk.data.vertices), 1))])
+
+    def hardhat(bm):
+        x, z = COR[1] - 0.12, -13.0
+        gw.bm_lathe(bm, (x, 1.6, z), (0, 1, 0), [(0.0, 0.0), (0.15, 0.0), (0.15, 0.01), (0.11, 0.02), (0.11, 0.09), (0.07, 0.14), (0.0, 0.15)], segs=18)
+
+    hh = pc.bm_obj("plant_int_hard_hat", hardhat, [m["plastic"]], parent=root, smooth_angle=50)
+    pc.tint(hh, C["yellow"])
+
+    # Decals.
+    img = gw.np_image("pi_wear_color", wear_atlas_image())
+    decal = gw.pbr_material("pi_scuff_decal", color=img, roughness=0.8, alpha=True)
+    V, T, UV = [], [], []
+    W, Hh = WEAR_N
+
+    def quad(corners, t):
+        x, y, w, h = t
+        u0, u1 = x / W, (x + w) / W
+        v0, v1 = 1 - (y + h) / Hh, 1 - y / Hh
+        b = len(V)
+        V.extend(corners)
+        UV.extend([(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
+        T.extend([(b, b + 1, b + 2), (b, b + 2, b + 3)])
+
+    def on_wall(x, nx, zc, yc, w, h, t, off=0.004):
+        xf = x + nx * off
+        za, zb = (zc + w / 2, zc - w / 2) if nx > 0 else (zc - w / 2, zc + w / 2)
+        quad([(xf, yc - h / 2, za), (xf, yc - h / 2, zb), (xf, yc + h / 2, zb), (xf, yc + h / 2, za)], t)
+
+    def on_floor(xc, zc, sz, ang, t):
+        c, s_ = math.cos(ang), math.sin(ang)
+        pts = []
+        for (u, v) in ((-1, 1), (1, 1), (1, -1), (-1, -1)):
+            px, pz = u * sz / 2, v * sz / 2
+            pts.append((xc + px * c - pz * s_, 0.003, zc + px * s_ + pz * c))
+        quad(pts, t)
+
+    # Postings taped up along the corridor and on the fridge.
+    for (x, nx, zc, yc, k) in ((COR[0], 1, -10.25, 1.5, 0), (COR[1], -1, -6.6, 1.45, 1), (COR[1], -1, -8.7, 1.52, 2), (COR[0], 1, -14.0, 1.5, 1)):
+        on_wall(x, nx, zc, yc, 0.3, 0.3, WEAR_TILES["post"][k])
+    fz = BREAK[3] + 0.72 + 0.012
+    quad([(-1.86, 1.28, fz), (-1.6, 1.28, fz), (-1.6, 1.54, fz), (-1.86, 1.54, fz)], WEAR_TILES["post"][0])
+    # Scuffs low on the corridor walls and beside the door frames, heel marks down the middle of the floor.
+    for j in range(22):
+        x, nx = (COR[0], 1) if j % 2 else (COR[1], -1)
+        zc = rng.uniform(FLOOR_DOORS_Z + 0.5, HALL[3] - 0.3)
+        on_wall(x, nx, zc, rng.uniform(0.18, 0.45), rng.uniform(0.4, 0.9), rng.uniform(0.15, 0.3), WEAR_TILES["scuff"], 0.005)
+    for zd in [BREAK_DOOR_Z, LOCKER_DOOR_Z] + [z for _, z in WEST_DOORS + EAST_DOORS]:
+        x, nx = (COR[0], 1) if zd in [BREAK_DOOR_Z] + [z for _, z in WEST_DOORS] else (COR[1], -1)
+        on_wall(x, nx, zd + OPEN_W / 2 + 0.2, 0.6, 0.25, 0.9, WEAR_TILES["scuff"], 0.005)
+    for j in range(14):
+        on_floor(rng.uniform(-0.6, 0.6), rng.uniform(FLOOR_DOORS_Z + 0.6, -0.6), rng.uniform(0.5, 0.9), rng.uniform(0, 6.28), WEAR_TILES["heel"])
+    # The stain on one corridor ceiling tile (a 2 x 4 tile between troffers).
+    cx, cz = 0.0, -11.5
+    quad([(cx - 0.45, CEIL - 0.003, cz - 0.45), (cx + 0.45, CEIL - 0.003, cz - 0.45), (cx + 0.45, CEIL - 0.003, cz + 0.45), (cx - 0.45, CEIL - 0.003, cz + 0.45)],
+         WEAR_TILES["ceiling_stain"])
+    Va = np.array(V, dtype=np.float32)
+    me = gw.mesh_from_arrays("plant_int_wear", np.stack([Va[:, 0], -Va[:, 2], Va[:, 1]], 1), np.array(T, dtype=np.int32),
+                             uvs=np.array(UV, dtype=np.float32), smooth=False)
+    me.materials.append(decal)
+    gw.link(bpy.data.objects.new("plant_int_wear", me), root)
+
+
 def write_contract(spots):
     data = {
         "glb": "assets/plant_entrance.glb",
@@ -1047,12 +1437,13 @@ def write_contract(spots):
             "out": "assets/plant_entrance_collision.json",
             "bounds": {"x": [-8.6, 8.6], "z": [-16.6, 0.6]},
             "cell": 0.08,
-            "skipNodes": ["plant_int_floor", "plant_int_ceiling", "plant_int_troffer_lenses", "plant_int_troffer_frames", "plant_entrance_floor_mat",
+            "skipNodes": ["plant_int_floor", "plant_int_ceiling", "plant_int_troffer_lenses", "plant_int_troffer_frames", "plant_entrance_floor_mat", "plant_int_wear",
                           "plant_entrance_threshold_tape", "plant_entrance_threshold_tape_b", "plant_int_cove_base"],
             "boxes": [
                 {"name": "col_floor_doors_closed", "center": [0.0, 1.1, FLOOR_DOORS_Z - 0.1], "half": [0.92, 1.1, 0.03], "dynamic": "plant_entrance_door_floor_l"},
             ],
-            "footprints": ["plant_int_walls", "plant_entrance_time_clock", "plant_brk_tables", "plant_lkr_bench"],
+            "footprints": ["plant_int_walls", "plant_entrance_time_clock", "plant_brk_tables", "plant_lkr_bench", "plant_brk_chair_stack",
+                           "plant_brk_fan", "plant_int_sprinkler_riser"],
         },
         "lights": {"troffers": [[x, CEIL - 0.05, z] for x, z, _ in spots]},
         "doors": DOORS,
@@ -1075,6 +1466,7 @@ def main():
     build_corridor(m, root)
     build_break_room(m, root)
     build_locker_room(m, root)
+    build_services_and_wear(m, root)
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)

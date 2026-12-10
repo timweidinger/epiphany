@@ -3705,7 +3705,7 @@
     let denoiseMat = null;
     let denoiseQuad = null;
     let denoiseEnabled = o.enableDenoise !== false;
-    let maxSamples = typeof o.maxSamples === "number" && o.maxSamples > 0 ? Math.round(o.maxSamples) : 128;
+    let maxSamples = typeof o.maxSamples === "number" && o.maxSamples > 0 ? Math.round(o.maxSamples) : 384;
     let ptExposure = typeof o.exposure === "number" && o.exposure > 0 ? o.exposure : ptDefaults.exposure;
     let idleDelayMs = typeof o.idleDelayMs === "number" && o.idleDelayMs >= 0 ? o.idleDelayMs : 110;
     let bounces = typeof o.bounces === "number" ? o.bounces : 6;
@@ -3756,6 +3756,7 @@
       return changed;
     }
 
+    let denoiseOverride = null;
     function syncDenoiseUniforms(samples) {
       if (!denoiseMat || !denoiseMat.uniforms) return;
       const s = Math.max(1, samples || 1);
@@ -3767,10 +3768,20 @@
         denoiseMat.uniforms.sigma.value = 2.6;
         denoiseMat.uniforms.kSigma.value = 1.5;
         denoiseMat.uniforms.threshold.value = 0.13;
-      } else {
+      } else if (s < 256) {
         denoiseMat.uniforms.sigma.value = 2.1;
         denoiseMat.uniforms.kSigma.value = 1.5;
         denoiseMat.uniforms.threshold.value = 0.105;
+      } else {
+        // Chrome and other glossy reflections only settle past about 256 samples (blind round 3, T18: at 96 the
+        // denoiser turned their leftover noise into blocky, stair-stepped wrench rims), so the frame keeps refining
+        // to 384 and the denoiser steps back to keep the detail.
+        denoiseMat.uniforms.sigma.value = 1.6;
+        denoiseMat.uniforms.kSigma.value = 1.5;
+        denoiseMat.uniforms.threshold.value = 0.09;
+      }
+      if (denoiseOverride) {
+        for (const k in denoiseOverride) if (denoiseMat.uniforms[k]) denoiseMat.uniforms[k].value = denoiseOverride[k];
       }
     }
 
@@ -4532,6 +4543,8 @@
       isEnabled: function () { return enabled; },
       isReady: function () { return ready; },
       setDenoise: function (on) { denoiseEnabled = !!on; notifyStatus(); },
+      // Proof hook: fixed denoiser uniforms ({ sigma, kSigma, threshold }) instead of the per-sample-count schedule; null restores it
+      setDenoiseOverride: function (params) { denoiseOverride = params || null; },
       // Proof hook: turn the per-sample clamp off (false) or back on, for before/after captures
       setSampleClamp: function (on) {
         const mat = pathTracer && pathTracer._pathTracer && pathTracer._pathTracer.material;
