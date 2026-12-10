@@ -7105,8 +7105,8 @@ def bake_cycles_gi_lightmap(all_objs, mats):
 # American flag on the back wall, above the pegboard
 # ---------------------------------------------------------------------------
 # Field to Executive Order 10834 proportions (hoist 0.50 m, fly 0.95 m) with a 35 mm canvas heading at the hoist.
-# Hung flat with the canton at the top left: brass grommets on nails at both heading corners and a nail through
-# the top fly hem, so the top edge sags between them and the fly drapes in soft folds against the brick.
+# Hung flat with the canton at the top left from three nails level along the top edge (through the top heading
+# grommet, the middle of the top hem and the top hem near the fly), so the top edge scallops between them.
 FLAG_HOIST = 0.50
 FLAG_FLY = 0.95
 FLAG_HEADING = 0.035
@@ -7185,8 +7185,8 @@ def _simulate_flag_drape(obj, pins_gltf, frames=90):
 
     scene = bpy.context.scene
     prev_gravity = tuple(scene.gravity)
-    # Gravity leans 6 degrees into the wall, so the cloth settles against the brick
-    scene.gravity = (0.0, 1.0, -9.76)
+    # Gravity only: the cloth hangs straight down from its nails, the brick behind it stopping any fold that swings back
+    scene.gravity = (0.0, 0.0, -9.81)
     mod = obj.modifiers.new("Cloth", "CLOTH")
     st = mod.settings
     st.quality = 10
@@ -7197,8 +7197,8 @@ def _simulate_flag_drape(obj, pins_gltf, frames=90):
     st.bending_stiffness = 0.15
     st.air_damping = 2.0
     st.vertex_group_mass = "pin"
-    # 3% of slack between the nails: the top edge scallops and the fly falls in soft folds, as a hand-hung flag does
-    st.shrink_min = -0.03
+    # 1.5% of slack between the nails: shallow scallops along the top edge and soft folds below them
+    st.shrink_min = -0.015
     cs = mod.collision_settings
     cs.use_collision = True
     cs.distance_min = 0.0012
@@ -7237,12 +7237,20 @@ def build_wall_flag(mats, frames=90):
         flag.data.flip_normals()
 
     grommet_x = FLAG_LEFT_X + FLAG_HEADING * 0.5
+    # Three nails level along the top edge: through the top heading grommet, the middle of the top hem and the
+    # top hem 25 mm in from the fly, so the fly corner droops a little below the nail line. The bottom grommet
+    # has no nail and rides on the cloth.
+    nail_y = FLAG_TOP_Y - 0.014
     pins = [
-        (grommet_x, FLAG_TOP_Y - 0.014, start_z),
-        (grommet_x, bottom_y + 0.014, start_z),
-        (FLAG_LEFT_X + width - 0.012, FLAG_TOP_Y - 0.010, start_z),
+        (grommet_x, nail_y, start_z),
+        (FLAG_LEFT_X + width * 0.5, nail_y, start_z),
+        (FLAG_LEFT_X + width - 0.025, nail_y, start_z),
     ]
+    bottom_grommet = Vector(g2b(grommet_x, bottom_y + 0.014, start_z))
+    bottom_vi = min(range(len(flag.data.vertices)), key=lambda vi: (flag.data.vertices[vi].co - bottom_grommet).length)
     _simulate_flag_drape(flag, pins, frames)
+    bg = flag.data.vertices[bottom_vi].co
+    bottom_grommet_gltf = (bg.x, bg.z, -bg.y)
 
     # Fold shading from the draped shape: cloth lying in a valley against the brick is darker than a raised fold
     me = flag.data
@@ -7259,12 +7267,13 @@ def build_wall_flag(mats, frames=90):
 
     # Brass grommets on the heading and three nail heads
     hw_bm = bmesh.new()
+    bm_lathe_gltf(hw_bm, (bottom_grommet_gltf[0], bottom_grommet_gltf[1], bottom_grommet_gltf[2] - 0.0004), [(0.0042, 0.0), (0.0092, 0.0), (0.0094, 0.0010), (0.0080, 0.0021), (0.0052, 0.0021), (0.0040, 0.0010)], segs=28, mat_idx=0)
     grommet = [(0.0042, 0.0), (0.0092, 0.0), (0.0094, 0.0010), (0.0080, 0.0021), (0.0052, 0.0021), (0.0040, 0.0010)]
     nail = [(0.0, 0.0032), (0.0018, 0.0030), (0.0029, 0.0022), (0.0031, 0.0010), (0.0012, 0.0010), (0.0012, -0.006), (0.0, -0.006)]
     for k, (px, py, pz) in enumerate(pins):
-        if k < 2:
+        if k == 0:
             bm_lathe_gltf(hw_bm, (px, py, pz - 0.0004), grommet, segs=28, mat_idx=0)
-        bm_lathe_gltf(hw_bm, (px, py + (0.0 if k < 2 else 0.0), pz + (0.0016 if k < 2 else 0.0008)), nail, segs=20, mat_idx=1)
+        bm_lathe_gltf(hw_bm, (px, py, pz + (0.0016 if k == 0 else 0.0008)), nail, segs=20, mat_idx=1)
     hardware = finish_obj("wall_flag_hardware", hw_bm, [mats["aged_brass"], mats["dark_iron"]], smooth_angle=40.0, custom_uv=False)
 
     # Contact shadow: a soft band on the brick around the outline, wider where the cloth stands off the wall
