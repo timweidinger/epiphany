@@ -493,6 +493,9 @@
           if (variants) track(variants.scene);
           placePlayerCar(car.scene, contract);
           placeParked(car.scene, variants ? variants.scene : null, contract);
+          // Contact shadows are baked per car set; show the one for this time of day.
+          const shadowsOff = spaceRoot.getObjectByName(lightKey === "morning" ? "plant_lot_car_shadows_night" : "plant_lot_car_shadows_morning");
+          if (shadowsOff) shadowsOff.visible = false;
           group.updateMatrixWorld(true);
           return handle;
         });

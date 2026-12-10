@@ -767,7 +767,9 @@
    "plant_lot_entrance_door",
    "plant_lot_grime",
    "plant_lot_weeds",
-   "plant_lot_wall_stencil"
+   "plant_lot_wall_stencil",
+   "plant_lot_car_shadows_night",
+   "plant_lot_car_shadows_morning"
   ],
   "boxes": [
    {

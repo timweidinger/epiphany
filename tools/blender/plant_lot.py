@@ -1085,7 +1085,8 @@ GRIME_TILES = {
     "gum": [(512, 640, 256, 256)],
     "stain": [(768, 640, 256, 256)],
     "dent": [(0, 896, 256, 128)],
-    "weeds": [(256 + k * 256, 896, 256, 128) for k in range(3)],
+    "weeds": [(256 + k * 256, 896, 256, 128) for k in range(2)],
+    "ao": [(768, 896, 256, 128)],
 }
 
 
@@ -1217,6 +1218,16 @@ def grime_atlas_image():
                 _stamp_segment(rgb, a, x, y, nx, ny, 3.2 * (1 - k / steps) + 0.8, 3.2 * (1 - (k + 1) / steps) + 0.8, cols[j % len(cols)] * rng.uniform(0.75, 1.1))
                 x, y = nx, ny
         put(t, rgb, a)
+    # Contact shadow under a car, its length along u: a soft rounded box, darker under the four tires.
+    t = GRIME_TILES["ao"][0]
+    w, h = t[2], t[3]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    u, v = (xx + 0.5) / w * 2 - 1, (yy + 0.5) / h * 2 - 1
+    d = (np.abs(u / 0.8) ** 4 + np.abs(v / 0.72) ** 4) ** 0.25
+    a = 0.62 * np.clip((1.25 - d) / 0.55, 0, 1) ** 1.5
+    for (wu, wv) in ((-0.58, -0.62), (-0.58, 0.62), (0.58, -0.62), (0.58, 0.62)):
+        a = np.maximum(a, 0.85 * np.exp(-(((u - wu) / 0.09) ** 2 + ((v - wv) / 0.2) ** 2)))
+    put(t, np.zeros((h, w, 3), dtype=np.float32), a)
     rgba = np.concatenate([img, al[..., None]], -1)
     return rgba[::-1].copy()
 
@@ -1345,7 +1356,7 @@ def build_grime(m, root):
     for (x, y, z) in tufts:
         wdt = rng.uniform(0.22, 0.5)
         hgt = wdt * rng.uniform(0.4, 0.75)
-        tile = GRIME_TILES["weeds"][int(rng.integers(0, 3))]
+        tile = GRIME_TILES["weeds"][int(rng.integers(0, 2))]
         a0 = rng.uniform(0, math.pi)
         for a in (a0, a0 + math.pi / 2):
             dx, dz = math.cos(a) * wdt / 2, math.sin(a) * wdt / 2
@@ -1360,6 +1371,37 @@ def build_grime(m, root):
     txt = pc.text_object("plant_lot_wall_stencil", "KEEP CLEAR", 0.34, m["line"], (OHD_X1 + 1.6, 1.25, 0.004), (1, 0, 0), (0, 1, 0),
                          align="CENTER", parent=root)
     pc.tint(txt, C["yellow"], grime=lambda q: 0.55)
+    return decal
+
+
+def build_car_shadows(decal, player, cars, root):
+    """A soft contact shadow under every car, one mesh per car set (the runtime shows the one for the time of day);
+    the player's car is in both."""
+    u0, v0, u1, v1 = _tile_uv(GRIME_TILES["ao"][0])
+    for set_name in ("night", "morning"):
+        V, T, UV = [], [], []
+        spots = [(player[0], player[1], 0.0, 4.75, 1.8)]
+        for c in cars:
+            if set_name in c["sets"]:
+                L, W = (4.75, 1.8) if c["class"] == "alder" else CAR_CLASSES[c["class"]][:2]
+                spots.append((c["pos"][0], c["pos"][2], c["yawDeg"], L, W))
+        for (x, z, yaw, L, W) in spots:
+            a = math.radians(yaw)
+            ca, sa = math.cos(a), math.sin(a)
+            hl, hw = L / 2 + 0.3, W / 2 + 0.3
+            y = float(ground_height(np.array([x]), np.array([z]))[0]) + 0.01
+            b = len(V)
+            # Local (across, along): u runs along the car's length.
+            for (px, pz, uu, vv) in ((-hw, -hl, u0, v0), (-hw, hl, u1, v0), (hw, hl, u1, v1), (hw, -hl, u0, v1)):
+                V.append((x + px * ca + pz * sa, y, z - px * sa + pz * ca))
+                UV.append((uu, vv))
+            T += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
+        Va = np.array(V, dtype=np.float32)
+        name = f"plant_lot_car_shadows_{set_name}"
+        me = gw.mesh_from_arrays(name, np.stack([Va[:, 0], -Va[:, 2], Va[:, 1]], 1), np.array(T, dtype=np.int32),
+                                 uvs=np.array(UV, dtype=np.float32), smooth=False)
+        me.materials.append(decal)
+        gw.link(bpy.data.objects.new(name, me), root)
 
 
 TREE_TILE = 512
@@ -1729,7 +1771,8 @@ def write_contract(player, cars, poles):
                           "plant_lot_oil_stains", "plant_lot_grass", "plant_lot_road", "plant_lot_road_lines", "plant_lot_stencil",
                           "plant_lot_trees", "plant_lot_far_buildings", "plant_lot_utility_poles", "plant_lot_building_mass", "plant_lot_press_bay_lights",
                           "plant_lot_sidewalk_joints", "plant_lot_curb_paint", "plant_lot_catch_basins", "plant_lot_wheel_stops",
-                          "plant_lot_entrance_door", "plant_lot_grime", "plant_lot_weeds", "plant_lot_wall_stencil"],
+                          "plant_lot_entrance_door", "plant_lot_grime", "plant_lot_weeds", "plant_lot_wall_stencil",
+                          "plant_lot_car_shadows_night", "plant_lot_car_shadows_morning"],
             "boxes": car_boxes + [{"name": "col_entrance_door_closed", "center": [0.0, 1.07, -0.035], "half": [0.46, 1.07, 0.03],
                                    "dynamic": "plant_lot_entrance_door"}],
             "footprints": ["plant_lot_block_wall", "plant_lot_poles", "plant_lot_picnic_table"],
@@ -1758,7 +1801,7 @@ def main():
     build_employee_door(m, root)
     build_canopy_and_signs(m, root)
     build_main_sign(m, root)
-    build_grime(m, root)
+    decal = build_grime(m, root)
     build_wall_lights(m, root)
     build_gas_and_fdc(m, root)
     build_smoke_area(m, root)
@@ -1766,6 +1809,7 @@ def main():
     build_fence_and_beyond(m, root)
     build_building_mass(m, root)
     player, cars = place_cars(root)
+    build_car_shadows(decal, player, cars, root)
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
