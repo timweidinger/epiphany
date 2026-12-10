@@ -209,7 +209,7 @@
     }
 
     function step(dt) {
-      dt = clamp(dt, 0, 0.1);
+      dt = clamp(dt, 0, 0.25); // a long frame moves the player in real time, but a stalled tab cannot teleport them
       s.crouch += ((s.crouching ? 1 : 0) - s.crouch) * (1 - Math.exp(-dt / T.crouchTau));
 
       let f = input.f, r = input.r;
@@ -735,6 +735,15 @@
       // The usable target under the crosshair, or null.
       getTarget: function () { return shownTarget; },
       getSavePose: ctl.getSavePose,
+      // Turns the standing view to (yaw, pitch) and puts the camera there at once (loading-screen warm-up).
+      setLook: function (yaw, pitch) {
+        ctl.setLook(yaw, pitch);
+        const p = ctl.getPose();
+        camera.position.set(p.eyeX, p.eyeY, p.eyeZ);
+        camera.quaternion.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
+        camera.updateMatrixWorld();
+        blend = 1;
+      },
       setPose: function (pose) { blend = 1; return ctl.setPose(pose); },
       setMoveKey: function (dir, down) {
         if (down && focused && focusLookAround > 0) { exitFocus(); return; }
