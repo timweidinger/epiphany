@@ -3835,6 +3835,10 @@
         ".fBtn.active { border-color: rgba(247, 199, 116, 0.72); background: rgba(230, 162, 60, 0.22); color: var(--amber-hi); }",
         ".fBtn.surge { border-color: rgba(87, 188, 232, 0.55); background: rgba(24, 52, 74, 0.88); color: #bfeaff; }",
         ".fBtn.surge:hover { background: rgba(34, 72, 102, 0.94); }",
+        ".fBtn.oem { border-color: rgba(230, 162, 60, 0.62); background: rgba(48, 34, 15, 0.90); color: #f7c774; font-weight: 700; }",
+        ".fBtn.oem:hover { border-color: rgba(247, 199, 116, 0.88); background: rgba(66, 46, 18, 0.95); }",
+        ".fBtn.oem.active { background: linear-gradient(180deg, #e9a944 0%, #bd7e1f 100%); color: #140f07; }",
+        ".fOemDot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff6b60; box-shadow: 0 0 8px rgba(255, 107, 96, 0.85); }",
         ".fPaletteWrap { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: 12px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(10px); overflow-x: auto; pointer-events: auto; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
         ".fPaletteWrap::-webkit-scrollbar, #fInspector::-webkit-scrollbar { width: 7px; height: 7px; }",
         ".fPaletteWrap::-webkit-scrollbar-track, #fInspector::-webkit-scrollbar-track { background: rgba(11, 16, 23, 0.92); border-radius: 99px; }",
@@ -3902,9 +3906,11 @@
         '      <div class="fKpi emerald"><span class="l">Units/Hr</span><span class="v" id="fKpiUph">0</span></div>',
         '      <div class="fKpi"><span class="l">OEE</span><span class="v" id="fKpiOee">0%</span></div>',
         '      <div class="fKpi cyan"><span class="l">Live Parts</span><span class="v" id="fKpiParts">0</span></div>',
+        '      <div class="fKpi amber"><span class="l">Mkt Share</span><span class="v" id="fKpiMktShare">2.0%</span></div>',
         '      <div class="fKpi"><span class="l">FPS</span><span class="v" id="fKpiFps">60</span></div>',
         '    </div>',
         '    <div class="fCluster">',
+        '      <button type="button" class="fBtn oem" id="fBtnOemPnl">OEM &amp; P&amp;L [O]</button>',
         '      <button type="button" class="fBtn" id="fToggleBlueprint">B: Blueprint Layout</button>',
         '      <button type="button" class="fBtn surge" id="fPresetMega">3,000+ Mega-Line</button>',
         '      <button type="button" class="fBtn" id="fPresetStarter">Starter Lines</button>',
@@ -3924,7 +3930,7 @@
         '  </div>',
         '</div>',
         '<div class="fCross" id="fCrosshair"></div>',
-        '<div class="fHint" id="fHintBar">WASD Walk | Drag Look | Click Machine or E to Inspect/Upgrade | B Overhead CAD Blueprint</div>',
+        '<div class="fHint" id="fHintBar">WASD Walk | Drag Look | Click Machine or E to Inspect/Upgrade | B Blueprint | O OEM &amp; P&amp;L</div>',
         '<div id="fInspector" class="hidden"></div>',
         '<div class="fPaletteWrap" id="fPalette"></div>'
       ].join("");
@@ -3935,6 +3941,9 @@
 
       document.getElementById("fGoGarage").addEventListener("click", function () {
         onExitToGarage();
+      });
+      document.getElementById("fBtnOemPnl").addEventListener("click", function () {
+        toggleOemModal();
       });
       document.getElementById("fToggleBlueprint").addEventListener("click", function () {
         setViewMode(viewMode === "fp" ? "blueprint" : "fp");
@@ -4022,6 +4031,56 @@
       }
     }
 
+    function isOemModalOpen() {
+      return !!(root.EPIPHANY_OEM_UI && root.EPIPHANY_OEM_UI.isOpen());
+    }
+
+    function syncOemHudButton() {
+      const btn = document.getElementById("fBtnOemPnl");
+      if (!btn) return;
+      const open = isOemModalOpen();
+      btn.classList.toggle("active", open);
+      const OEM = root.EPIPHANY_OEM_SUPPLY;
+      const simS = getSimState();
+      const oemS = OEM ? OEM.ensureOemState(simS) : null;
+      const hasShock = !!(oemS && oemS.activeShock);
+      btn.innerHTML = hasShock ? 'OEM &amp; P&amp;L [O] <span class="fOemDot"></span>' : "OEM &amp; P&amp;L [O]";
+    }
+
+    function closeOemModal(silent) {
+      if (root.EPIPHANY_OEM_UI && root.EPIPHANY_OEM_UI.isOpen()) {
+        root.EPIPHANY_OEM_UI.close(!!silent);
+      }
+      syncOemHudButton();
+    }
+
+    function openOemModal(tab, silent) {
+      if (!mounted || !root.EPIPHANY_OEM_UI || !root.EPIPHANY_OEM_SUPPLY) return;
+      // Strict Modal Exclusivity: close Machine Inspector and exit Blueprint mode before opening OEM War-Room
+      if (selectedMachineId !== null) {
+        selectedMachineId = null;
+        renderInspector();
+      }
+      if (viewMode === "blueprint") {
+        setViewMode("fp", true);
+      }
+      if (document.pointerLockElement) {
+        try { document.exitPointerLock(); } catch (_) {}
+      }
+      Object.keys(keys).forEach(function (k) { keys[k] = false; });
+      dragging = false;
+      root.EPIPHANY_OEM_UI.open(tab, !!silent);
+      syncOemHudButton();
+    }
+
+    function toggleOemModal(tab) {
+      if (isOemModalOpen()) {
+        closeOemModal(false);
+      } else {
+        openOemModal(tab, false);
+      }
+    }
+
     function renderInspector() {
       const box = document.getElementById("fInspector");
       if (!box) return;
@@ -4029,6 +4088,9 @@
       if (!m) {
         box.classList.add("hidden");
         return;
+      }
+      if (isOemModalOpen()) {
+        closeOemModal(true);
       }
       box.classList.remove("hidden");
       const def = FSIM.MACHINE_CATALOG[m.type];
@@ -4139,6 +4201,16 @@
       if (agvEl) agvEl.textContent = String(tel.activeAgvs || 0);
       const staffEl = document.getElementById("fKpiStaff");
       if (staffEl) staffEl.textContent = String(tel.plantStaffCount || 0);
+      const OEM = root.EPIPHANY_OEM_SUPPLY;
+      if (OEM && s) {
+        const oemS = OEM.ensureOemState(s);
+        const shareEl = document.getElementById("fKpiMktShare");
+        if (shareEl) shareEl.textContent = Number(oemS.tier1MarketSharePct || 0).toFixed(1) + "%";
+        syncOemHudButton();
+        if (isOemModalOpen() && root.EPIPHANY_OEM_UI) {
+          root.EPIPHANY_OEM_UI.refreshLive();
+        }
+      }
       if (tel.productGen && tel.productGen !== activeProductGen) {
         applyProductGenVisuals(tel.productGen);
       }
@@ -4148,6 +4220,9 @@
     // ===================== Camera & Tool Actions =====================
     function setViewMode(mode, silent) {
       const nextMode = mode === "blueprint" ? "blueprint" : "fp";
+      if (nextMode === "blueprint" && isOemModalOpen()) {
+        closeOemModal(true);
+      }
       const changed = nextMode !== viewMode;
       viewMode = nextMode;
       if (blueprintGroup) blueprintGroup.visible = viewMode === "blueprint";
@@ -4163,8 +4238,8 @@
       const hint = document.getElementById("fHintBar");
       if (hint) {
         hint.textContent = viewMode === "blueprint"
-          ? "CAD Blueprint Mode: WASD Pan | Scroll Zoom | 1-9 Select Machine | R Rotate | LMB Place/Inspect | RMB or X Demolish | B First-Person"
-          : "First-Person Factory Floor: WASD Walk | Drag Look | Click Machine or E to Inspect/Upgrade | B Overhead CAD Blueprint";
+          ? "CAD Blueprint Mode: WASD Pan | Scroll Zoom | 1-9 Select Machine | R Rotate | LMB Place/Inspect | RMB or X Demolish | B First-Person | O OEM & P&L"
+          : "First-Person Factory Floor: WASD Walk | Drag Look | Click Machine or E to Inspect/Upgrade | B Blueprint | O OEM & P&L";
       }
       if (viewMode === "blueprint" && document.pointerLockElement) {
         try { document.exitPointerLock(); } catch (_) {}
@@ -4303,7 +4378,7 @@
       addEv(dom, "contextmenu", function (e) { e.preventDefault(); });
 
       addEv(dom, "pointerdown", function (e) {
-        if (!mounted) return;
+        if (!mounted || isOemModalOpen()) return;
         dragging = true;
         dragButton = e.button;
         dragStartX = e.clientX;
@@ -4423,13 +4498,30 @@
       addEv(window, "keydown", function (e) {
         if (!mounted) return;
         const k = e.key.toLowerCase();
-        keys[k] = true;
 
-        if (k === "b") {
+        if (k === "o") {
           e.preventDefault();
-          setViewMode(viewMode === "fp" ? "blueprint" : "fp");
+          toggleOemModal();
           return;
         }
+        if (k === "escape" && isOemModalOpen()) {
+          e.preventDefault();
+          closeOemModal(false);
+          return;
+        }
+        if (k === "b") {
+          e.preventDefault();
+          if (isOemModalOpen()) {
+            closeOemModal(true);
+            setViewMode("blueprint");
+          } else {
+            setViewMode(viewMode === "fp" ? "blueprint" : "fp");
+          }
+          return;
+        }
+        if (isOemModalOpen()) return;
+
+        keys[k] = true;
         if (k === "r") {
           rotateBuildOrSelected();
           return;
@@ -4553,6 +4645,24 @@
       applyProductGenVisuals(factoryState.productGen);
       syncInstancedParts();
       buildFactoryHud();
+      if (root.EPIPHANY_OEM_SUPPLY) {
+        root.EPIPHANY_OEM_SUPPLY.ensureOemState(simS);
+      }
+      if (root.EPIPHANY_OEM_UI) {
+        root.EPIPHANY_OEM_UI.init({
+          getSimState: getSimState,
+          getFactoryState: function () { return factoryState; },
+          playSfx: playSfx,
+          onMutated: function () {
+            onSimStateDelta({ cashDelta: 0 });
+            const telNow = FSIM.getTelemetry(factoryState);
+            updateHudTelemetry(telNow);
+          },
+          onOpenChange: function () {
+            syncOemHudButton();
+          }
+        });
+      }
       bindInputEvents();
 
       // Seed an initial crisp spark burst so machining looks immediately alive on frame 1
@@ -4585,6 +4695,7 @@
       hudRoot = null;
       if (styleEl && styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
       styleEl = null;
+      if (root.EPIPHANY_OEM_UI) root.EPIPHANY_OEM_UI.destroy();
 
       // Guarantee +0 leaked WebGL geometries, textures, and materials!
       if (dirKeyLight && dirKeyLight.shadow && dirKeyLight.shadow.map) {
@@ -4672,7 +4783,20 @@
         applyProductGenVisuals(factoryState.productGen);
       }
       const stepRes = FSIM.stepFactory(factoryState, dt, simS);
-      if (stepRes.shippedDelta > 0) {
+      const OEM = root.EPIPHANY_OEM_SUPPLY;
+      if (OEM && simS) {
+        const oemS = OEM.ensureOemState(simS);
+        const oemStep = OEM.recordFactoryTick(oemS, factoryState, simS, stepRes, dt);
+        if (stepRes.shippedDelta > 0 || oemStep.cashDelta !== 0) {
+          onSimStateDelta({
+            finishedDelta: stepRes.shippedDelta,
+            cashDelta: oemStep.cashDelta
+          });
+        }
+        if (oemStep.completedContract) {
+          playSfx("sfx_order_chime");
+        }
+      } else if (stepRes.shippedDelta > 0) {
         onSimStateDelta({
           finishedDelta: stepRes.shippedDelta,
           cashDelta: stepRes.revenueDelta
@@ -4852,6 +4976,18 @@
         return res;
       },
       getDrawCalls: function () { return renderer.info.render.calls; },
+      openOemModal: function (tab) { openOemModal(tab, true); },
+      closeOemModal: function () { closeOemModal(true); },
+      isOemModalOpen: isOemModalOpen,
+      getOemState: function () {
+        const OEM = root.EPIPHANY_OEM_SUPPLY;
+        return OEM ? OEM.ensureOemState(getSimState()) : null;
+      },
+      getOemSummary: function () {
+        const OEM = root.EPIPHANY_OEM_SUPPLY;
+        const s = getSimState();
+        return OEM ? OEM.getPnlSummary(OEM.ensureOemState(s), factoryState, s) : null;
+      },
       getWebGLMemory: function () {
         return {
           geometries: renderer.info.memory.geometries,

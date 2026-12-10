@@ -1050,6 +1050,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /*ACT2_UI*/
 </script>
 <script src="factory_sim.js"></script>
+<script src="oem_supply.js"></script>
+<script src="oem_ui.js"></script>
 <script src="factory_3d.js"></script>
 <script src="depot_lot_3d.js"></script>
 <script src="pitch_room_3d.js"></script>
@@ -4470,6 +4472,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
       exit: exitFactoryFloor,
       isActive: function () { return factoryFloorActive; },
       api: function () { return factoryFloor; }
+    },
+    oem: {
+      open: function (tab) { if (factoryFloor) factoryFloor.openOemModal(tab); },
+      close: function () { if (factoryFloor) factoryFloor.closeOemModal(); },
+      isOpen: function () { return factoryFloor ? factoryFloor.isOemModalOpen() : false; },
+      getState: function () { return factoryFloor ? factoryFloor.getOemState() : null; },
+      getSummary: function () { return factoryFloor ? factoryFloor.getOemSummary() : null; }
     }
   };
 
