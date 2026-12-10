@@ -515,6 +515,15 @@
       return true;
     }
 
+    // Keyboard: Space held for dt while taking a part back out. Pulls it out along its hole's axis, and turns a
+    // thread back. Returns whether it acted.
+    function keyPull(dt) {
+      if (!held || held.phase !== "engaged" || !held.fit || !held.h.st) return false;
+      held.alongTarget = held.h.st.along + TUNING.keyPushPast;
+      if (held.fit.verb === "thread") pendingTurn -= TUNING.keyTurnRate * dt;
+      return true;
+    }
+
     // Keyboard: Space let go. The hand stops pushing and holds the part where it is (springs can push it back).
     function keyEase() {
       if (held && held.h.st) held.alongTarget = held.h.st.along;
@@ -880,6 +889,7 @@
       wheel: wheel,
       take: take,
       keyPush: keyPush,
+      keyPull: keyPull,
       keyEase: keyEase,
       flip: flip,
       hover: hover,

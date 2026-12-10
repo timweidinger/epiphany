@@ -4825,7 +4825,8 @@ window.EPI_BOOT = (function () {
         grip: { pos: axis.clone().multiplyScalar(centroid.dot(axis)), quat: new THREE.Quaternion().setFromUnitVectors(_kinX, axis) },
         canGrab: function (st) {
           if (!handsOnBenchLive()) return false;
-          if (state.installedParts.indexOf(i) !== -1) return false; // taking parts back out comes with removal
+          // The last part in can be taken back out of its seat (not a torqued bolt; the housing only from an open vise).
+          if (state.installedParts.indexOf(i) !== -1) return st === "seated" && SIM.canRemovePart(state, i) && (i !== 1 || viseClamp <= 0.001);
           const next = SIM.getNextPart(state);
           if (!next || next.idx !== i) return false; // out of turn: refused, and the right part pulses (refuseBenchPick)
           return st === "rest" || st === "fitted";
@@ -5037,15 +5038,17 @@ window.EPI_BOOT = (function () {
     cueIdle = idle ? cueIdle + dt : 0;
     if (cueIdle > 20 && cueIdleShown !== target) {
       cueIdleShown = target;
-      showNotice(benchCueLine(target));
+      const line = benchCueLine(target);
+      AudioMgr.playHint(line.id, line.text, {});
     }
   }
 
+  // David's bench hints (recorded; the text matches the recording word for word).
   function benchCueLine(t) {
-    if (t === "vise") return "Clamp the housing. Turn the vise handle.";
-    if (t === "wrench") return "Bolt's snug. Put the torque wrench on it.";
-    if (t === "torque") return "Pull the wrench round till it clicks.";
-    return "Next part's the one glowing on the mat.";
+    if (t === "vise") return { id: "hint_clamp_vise", text: "Clamp the housing. Turn the vise handle." };
+    if (t === "wrench") return { id: "hint_torque_wrench", text: "Bolt's snug. Put the torque wrench on it." };
+    if (t === "torque") return { id: "hint_torque_click", text: "Pull the wrench round till it clicks." };
+    return { id: "hint_next_glowing", text: "Next part's the one glowing on the mat." };
   }
 
   // A part taken out of turn: a soft knock, a word by the cursor, and the right one pulses.
@@ -5097,6 +5100,18 @@ window.EPI_BOOT = (function () {
       } else {
         if (VERB_LIB.THERMOLOCK_VERBS[idx] && VERB_LIB.THERMOLOCK_VERBS[idx].snap) handFoley("clamp"); // the circlip clicks into its groove
         executePartInstall(idx, 0, true);
+      }
+    } else if (type === "unseat" && typeof idx === "number" && state.installedParts[state.installedParts.length - 1] === idx) {
+      // Worked back off its seat: the part is out of the valve again, in the hand.
+      const res = SIM.removePart(state, idx);
+      if (res.ok) {
+        state = res.state;
+        handsOnInstalledCount = state.installedParts.length; // a removal, not a reset: the hand keeps the part
+        handFoley("contact");
+        saveState();
+        syncPartVisuals();
+        renderBenchUI();
+        updateHud();
       }
     } else if (type === "release" && idx === "wrench" && d.state === "falling") {
       torqueWrench.quaternion.copy(WRENCH_REST_Q); // put down, it lies on its side
@@ -5904,15 +5919,6 @@ window.EPI_BOOT = (function () {
             } else if (o.material) {
               o.material = getUpgradedMat(o.material, useLm);
             }
-            if (isContactAo && o.name !== "floor_oil_stains" && o.material && !Array.isArray(o.material)) {
-              // Contact AO only darkens. Drawn as a lit white layer it skipped the shadow maps (it receives none)
-              // and painted unshadowed floor over the bench's shadow, a bright band under the bench.
-              o.material = o.material.clone();
-              o.material.onBeforeCompile = function (shader) {
-                shader.fragmentShader = shader.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\n  gl_FragColor.rgb = vec3(0.0);");
-              };
-              o.material.customProgramCacheKey = function () { return "epiphany-contact-ao-darken"; };
-            }
           }
         });
         if (LOOKDEV && LOOKDEV.applyMaxAnisotropy) {
@@ -6631,7 +6637,7 @@ window.EPI_BOOT = (function () {
       const exp = EXPLODED_OFFSETS[i] || SIM.BOM_PARTS[i - 1].explodeVec;
       const pos = SIM.computeExplodedPosition(off, exp, clamped, scale);
 
-      if (installedSet.has(i) && m && !partAnims[i]) {
+      if (installedSet.has(i) && m && !partAnims[i] && !(handsOn && handsOn.owns(i))) { // a hand working it out poses it
         if (m.parent !== assemblyRoot) assemblyRoot.add(m);
         m.position.set(pos[0], pos[1], pos[2]);
         if (INSTALLED_ROTS[i]) m.rotation.set(INSTALLED_ROTS[i][0], INSTALLED_ROTS[i][1], INSTALLED_ROTS[i][2]);
@@ -6762,7 +6768,10 @@ window.EPI_BOOT = (function () {
       const m = partMeshes[i];
       if (!m) continue;
       if (installedSet.has(i)) {
-        if (m.parent !== assemblyRoot) assemblyRoot.add(m);
+        if (m.parent !== assemblyRoot && !(handsOn && handsOn.owns(i))) assemblyRoot.add(m);
+        // An installed part sits in its seat for the hands too, so the last one can be taken back out.
+        const h = handsOn ? handsOn.holdables.get(i) : null;
+        if (h && h.state !== "seated" && h.state !== "held") handsOn.markSeated(i);
       } else if (!(handsOn && (handsOn.owns(i) || i === handsOnSnugBolt))) {
         if (m.parent !== partsLayer) partsLayer.add(m);
         m.position.copy(TRAY_SLOTS[i]);
@@ -7120,7 +7129,8 @@ window.EPI_BOOT = (function () {
   // WASD or the arrows slide it (a pointer the keys move), and holding Space pushes it home, runs its thread down or
   // pulls the handle round. Tab again sets down a part the hand holds.
   const BENCH_KEY_PX_S = 420;
-  const benchKeys = { down: new Set(), on: false, x: 0, y: 0 };
+  // out: the keys took the last part back out of its seat (Shift+Tab); Space works it out instead of in.
+  const benchKeys = { down: new Set(), on: false, out: false, x: 0, y: 0 };
   const _keyNdc = new THREE.Vector2();
   function benchKeyRay() {
     _keyNdc.set((benchKeys.x / window.innerWidth) * 2 - 1, -(benchKeys.y / window.innerHeight) * 2 + 1);
@@ -7146,6 +7156,17 @@ window.EPI_BOOT = (function () {
     benchKeys.y = (1 - p.y) * 0.5 * window.innerHeight;
     if (h) handsOn.pointerMove(benchKeyRay(), 0, 0);
   }
+  // Shift+Tab: take the last part in back out of its seat (holding Space then pulls it out or turns it back).
+  function benchKeyTakeBack() {
+    if (handsOn.getHeld() !== null) return;
+    const n = state.installedParts.length;
+    if (!n || !handsOn.take(state.installedParts[n - 1])) return;
+    benchKeys.on = true;
+    benchKeys.out = true;
+    const p = partMeshes[state.installedParts[n - 1]].getWorldPosition(new THREE.Vector3()).project(camera);
+    benchKeys.x = (p.x + 1) * 0.5 * window.innerWidth;
+    benchKeys.y = (1 - p.y) * 0.5 * window.innerHeight;
+  }
   function benchKeysUpdate(dt) {
     const d = benchKeys.down;
     if (!benchKeys.on) {
@@ -7162,8 +7183,15 @@ window.EPI_BOOT = (function () {
       benchKeys.y = Math.max(0, Math.min(window.innerHeight, benchKeys.y + dy));
       handsOn.pointerMove(benchKeyRay(), dx, dy);
     }
-    if (d.has(" ")) handsOn.keyPush(dt);
     const s = handsOn.getState();
+    if (benchKeys.out) {
+      // Coming out: Space works it off its seat and clear of the hole; then it is carried like any part.
+      if (d.has(" ")) handsOn.keyPull(dt);
+      if (!s.held) { benchKeys.on = benchKeys.out = false; return; }
+      if (s.held.phase !== "engaged") { benchKeys.out = false; handsOn.pointerMove(benchKeyRay(), 0, 0); }
+      return;
+    }
+    if (d.has(" ")) handsOn.keyPush(dt);
     // Home, or the handle at the end of its travel: the hand lets go.
     if ((s.held && s.held.seated) || (s.knob && s.knob.value >= 1) || (!s.held && !s.knob)) {
       if (s.held || s.knob) handsOn.pointerUp();
@@ -7176,7 +7204,7 @@ window.EPI_BOOT = (function () {
     const k = e.key.toLowerCase();
     if (k === "tab") {
       e.preventDefault();
-      if (down && !e.repeat) benchKeyTab();
+      if (down && !e.repeat) { if (e.shiftKey) benchKeyTakeBack(); else benchKeyTab(); }
       return true;
     }
     if (k !== " " && k !== "w" && k !== "a" && k !== "s" && k !== "d" && k.indexOf("arrow") !== 0) return false;
@@ -7382,7 +7410,8 @@ window.EPI_BOOT = (function () {
       raycaster.setFromCamera(pointerNdc, camera);
 
       // In Exploded View (or when all 20 parts are installed), clicking an installed component pins its engineering spec!
-      if (state.explodedView || state.installedParts.length >= 20) {
+      // (At the hands-on bench a click on the finished valve does nothing: its parts are taken out by hand.)
+      if (state.explodedView || (!handsOn && state.installedParts.length >= 20)) {
         const installedTargets = [];
         for (let ii = 0; ii < state.installedParts.length; ii++) {
           const pIdx = state.installedParts[ii];
@@ -9964,7 +9993,7 @@ window.EPI_BOOT = (function () {
     },
     // Hands-on assembly: state, and screen pixels of world points so scripts can drive the real pointer.
     handsOn: {
-      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible, cue: { target: benchKeyTarget(), glow: cueShells.visible ? +cueShellMat.uniforms.opacity.value.toFixed(3) : 0, outline: handsGhost.visible ? +handsGhostMat.opacity.toFixed(3) : 0, arrow: cueArrow.visible ? +cueArrowMat.opacity.toFixed(3) : 0, label: cueLabelIdx }, keys: { on: benchKeys.on, x: benchKeys.x, y: benchKeys.y } }) : null; },
+      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible, cue: { target: benchKeyTarget(), glow: cueShells.visible ? +cueShellMat.uniforms.opacity.value.toFixed(3) : 0, outline: handsGhost.visible ? +handsGhostMat.opacity.toFixed(3) : 0, arrow: cueArrow.visible ? +cueArrowMat.opacity.toFixed(3) : 0, label: cueLabelIdx }, keys: { on: benchKeys.on, out: benchKeys.out, x: benchKeys.x, y: benchKeys.y } }) : null; },
       screenOf: function (x, y, z) {
         const v = new THREE.Vector3(x, y, z).project(camera);
         return { x: (v.x + 1) * 0.5 * window.innerWidth, y: (1 - v.y) * 0.5 * window.innerHeight };
@@ -9993,6 +10022,14 @@ window.EPI_BOOT = (function () {
       },
       viseHandle: function () { const v = asmViseHandle.getWorldPosition(new THREE.Vector3()); return [v.x, v.y, v.z]; },
       setVise: function (v) { setViseClamp(v); },
+      // A holdable's pick state, for proof scripts: whether it can be taken, and where it is.
+      debugHoldable: function (id) {
+        const h = handsOn.holdables.get(id);
+        if (!h) return null;
+        const w = h.object.getWorldPosition(new THREE.Vector3());
+        return { state: h.state, canGrab: h.canGrab ? h.canGrab(h.state) : null, visible: h.object.visible, parent: h.object.parent && h.object.parent.name, pos: [w.x, w.y, w.z].map(function (v) { return +v.toFixed(3); }), remove: SIM.canRemovePart(state, id) };
+      },
+      inspected: function () { return inspectedPartIdx; },
       pickAt: function (x, y) {
         pointerNdc.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
         raycaster.setFromCamera(pointerNdc, camera);
