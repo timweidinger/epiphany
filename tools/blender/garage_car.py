@@ -186,6 +186,54 @@ def finish_glass(bm, push, shrink, frit):
     bmesh.ops.solidify(bm, geom=list(bm.faces), thickness=0.0045)
 
 
+def _windshield_st(x, y):
+    """(across, up the glass) coordinates on the windshield from glTF x and height: the glass rises about 2.17 m
+    along its slope per meter of height."""
+    return x, (y - cf.COWL[1]) * 2.17
+
+
+WIPERS = ((-0.33, 0.50, 98.0), (0.12, 0.46, 88.0))  # pivot x, blade reach, sweep in degrees
+
+
+def _windshield_grime_image(size=512):
+    """RGBA film on the outside of the windshield: road dust thickest at the base and the edges, the two cleaner
+    fans the blades sweep with a streak along each fan's rim, and dried water spots."""
+    u = (np.arange(size) + 0.5) / size
+    x, sv = np.meshgrid(u * 1.6 - 0.8, u * 1.0)
+    a = 0.045 + 0.05 * car_paint.fbm3(np.stack([x * 3, sv * 3, np.zeros_like(x)], -1).reshape(-1, 3), 0.5, 7, 3).reshape(x.shape)
+    a += 0.10 * np.clip(1 - sv / 0.10, 0, 1) + 0.07 * np.clip((np.abs(x) - 0.60) / 0.12, 0, 1)
+    for px, reach, sweep in WIPERS:
+        dx, ds = x - px, sv + 0.01
+        r, ang = np.hypot(dx, ds), np.degrees(np.arctan2(ds, dx))
+        inside = (r > 0.07) & (r < 0.07 + reach) & (ang > 1.0) & (ang < sweep)
+        a = np.where(inside, a * 0.25, a)
+        rim = np.exp(-((r - 0.07 - reach) / 0.006) ** 2) * ((ang > 1.0) & (ang < sweep))
+        a += 0.10 * rim
+    rng = np.random.default_rng(17)
+    for _ in range(320):
+        cx, cy, rr = rng.uniform(0, size, 2).tolist() + [rng.uniform(1.0, 3.2)]
+        yy, xx = np.ogrid[:size, :size]
+        a += 0.10 * np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (rr * rr))
+    img = np.empty((size, size, 4), dtype=np.float32)
+    img[:, :, :3] = gw.srgb_to_lin(np.array([0.60, 0.56, 0.48]))
+    img[:, :, 3] = np.clip(a, 0, 0.5)
+    return img
+
+
+def build_windshield_grime(bm, push, shrink, root):
+    inset_sheet(bm, push - 0.0012, shrink)
+    uv = bm.loops.layers.uv.verify()
+    for f in bm.faces:
+        f.material_index = 0
+        for lp in f.loops:
+            g = b2g(lp.vert.co)
+            x, sv = _windshield_st(g[0], g[1])
+            lp[uv].uv = ((x + 0.8) / 1.6, sv)
+    mat = gw.pbr_material("gw_car_windshield_grime", color=gw.np_image("gw_car_windshield_grime", _windshield_grime_image()),
+                          alpha=True, roughness=0.85)
+    gw.obj_from_bm("car_glass_windshield_grime", bm, [mat], parent=root, smooth_angle=60.0, recalc=False)
+
+
 PAINT_BASE = np.array([0.020, 0.072, 0.050])  # linear; dark green metallic
 PRIMER = np.array([0.105, 0.105, 0.100])  # linear; gray primer
 
@@ -224,6 +272,8 @@ def build_skin(mats, root):
             car_body.cut_arches(bm)
         if name in GLASS:
             push, shrink, frit = GLASS[name]
+            if name == "glass_windshield":
+                build_windshield_grime(bm.copy(), push, shrink, root)
             finish_glass(bm, push, shrink, frit)
             objs[name] = gw.obj_from_bm("car_" + name, bm, [mats["glass"], mats["frit"]], parent=root, smooth_angle=60.0, recalc=False)
             continue
@@ -881,6 +931,8 @@ def write_contract(nodes):
         "seat": {"eye": "car_seat_eye_fl", "stand": "car_stand_fl"},
         "gauges": {k: dict(v, rotate="needle.rotation.z = -radians(sweepDeg) * t, t from 0 to 1 across the scale")
                    for k, v in car_interior.GAUGES.items()},
+        "clusterLight": {"materials": car_interior.CLUSTER_LIGHT,
+                         "note": "backlit gauge print and needles: material.emissiveIntensity 1 lit, 0 off (garage_world.js turns them off)"},
         "steam": {"node": "car_steam_emitter", "halfWidthX": STEAM_HALF_W, "direction": [0.0, 1.0, -0.25]},
         "collisionBoxes": [],
         "supersedesInGarageGlb": ["prop_car"],
@@ -943,6 +995,8 @@ def main():
         gw.obj_from_bm("_preview_floor", fbm, [gw.pbr_material("_floor", base=(0.35, 0.34, 0.32), roughness=0.8)])
         lights = [((0.0, 2.6, 0.0), 1800, (1.0, 0.96, 0.9), 0.6), ((-3.0, 1.8, -3.0), 900, (0.9, 0.95, 1.0), 1.0),
                   ((3.0, 1.2, 2.5), 500, (1.0, 0.9, 0.8), 1.0)]
+        if os.environ.get("EPIPHANY_PREVIEW_NIGHT") == "1":  # before dawn in a lot: one distant sodium lamp
+            lights = [((-4.0, 6.0, -14.0), 9000, (1.0, 0.72, 0.42), 0.5)]
         views = {
             "front34": ((-3.2, 1.55, -4.3), (0.0, 0.65, -0.3), 32),
             "side": ((-5.6, 1.0, 0.0), (0.0, 0.70, 0.0), 30),
@@ -957,6 +1011,10 @@ def main():
             "interior": ((0.0, 1.30, 0.75), (0.0, 0.85, -0.6), 20),
             "seat": (SEAT_EYE, (cf.DRIVER_X, 0.98, -0.80), 30),
             "cluster": (SEAT_EYE, (cf.DRIVER_X, 0.885, -0.635), 60),
+            "seat_wide": (SEAT_EYE, (cf.DRIVER_X + 0.15, 1.10, -0.80), 16),
+            "seat_night": (SEAT_EYE, (cf.DRIVER_X, 0.98, -0.80), 30),
+            "dash_top": ((0.30, 1.30, -0.15), (0.0, 0.93, -0.80), 26),
+            "a_pillar": ((-0.20, 1.20, 0.05), (-0.62, 1.10, -0.60), 30),
             "door_inner": ((-1.75, 1.15, 0.45), (-1.10, 0.85, -0.55), 30),
         }
         only = os.environ.get("EPIPHANY_VIEWS")
