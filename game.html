@@ -1140,7 +1140,7 @@ body.workbenchActive #milestoneToastHost {
   pointer-events: auto;
   user-select: none;
 }
-body.fpPaused #fpSettings { display: block; }
+body.fpPaused #fpSettings, body.fpSettingsOpen #fpSettings { display: block; }
 body.fpPaused #fpLookHint { display: none !important; }
 #fpSettings h2 {
   margin: 0 0 10px;
@@ -2101,6 +2101,30 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   const SAVE = window.EPIPHANY_SAVE || null;
   const STORY = window.EPIPHANY_STORY_BEATS || null;
   const SPATIAL_AUDIO = window.EPIPHANY_AUDIO_SPATIAL || null;
+
+  // Game time: timers for game events (subtitle hides, the phone ring, scripted narration) count the frame loop's
+  // dt instead of the wall clock, so a pause, a hidden tab or a slow frame holds them exactly where they are.
+  // Times are in seconds. Menus and other plain UI keep setTimeout.
+  const GameTime = (function () {
+    let now = 0, nextId = 1;
+    const timers = new Map();
+    function add(sec, fn, every) { const id = nextId++; timers.set(id, { at: now + sec, fn: fn, every: every }); return id; }
+    function step(dt) {
+      now += dt;
+      timers.forEach(function (t, id) {
+        if (t.at > now) return;
+        if (t.every) t.at += t.every; else timers.delete(id);
+        t.fn();
+      });
+    }
+    return {
+      after: function (sec, fn) { return add(sec, fn, 0); },
+      every: function (sec, fn) { return add(sec, fn, sec); },
+      cancel: function (id) { timers.delete(id); },
+      step: step,
+      now: function () { return now; }
+    };
+  })();
   const ASSET_MANIFEST = /*ASSET_MANIFEST*/;
   const SAVE_KEY = SAVE ? SAVE.SAVE_KEY : "epiphany_save_v1";
 
@@ -2111,10 +2135,17 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     const pendingLoads = new Map();
     let ctx = null;
     let muted = false;
+    let paused = false;
     let musicSource = null;
     let ambSource = null;
     let voiceSource = null;
     let activeVoiceToken = 0;
+    // A "line" is the narrator or a phone voice; a "thought" is the player's inner voice (p_*).
+    let voiceKind = null;
+    let lineBusyUntil = 0;
+    let pendingThought = null;
+    const THOUGHT_WAIT_IDS = new Set(["p_six_weeks", "p_wait_a_second", "p_still_works", "p_eureka_82", "p_it_works"]);
+    const THOUGHT_WAIT_MS = 3000;
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -2128,7 +2159,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         const AC = window.AudioContext || window.webkitAudioContext;
         if (AC) ctx = new AC();
       }
-      if (ctx && ctx.state === "suspended") ctx.resume().catch(function () {});
+      if (ctx && ctx.state === "suspended" && !paused) ctx.resume().catch(function () {});
       return ctx;
     }
 
@@ -2317,33 +2348,102 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       });
     }
 
+    function cancelPendingThought() {
+      if (pendingThought) { GameTime.cancel(pendingThought); pendingThought = null; }
+    }
+
+    function endVoice(kind) {
+      const wasLine = voiceKind === "line";
+      voiceSource = null;
+      voiceKind = null;
+      if (wasLine && kind === "line") window.dispatchEvent(new CustomEvent("epiphany:voice-ended"));
+    }
+
+    function startVoiceClip(key, kind, onMissing) {
+      const p = audioPath(key);
+      stopNode(voiceSource);
+      voiceSource = null;
+      voiceKind = kind;
+      const token = ++activeVoiceToken;
+      if (!p) { onMissing(); return; }
+      loadBuffer(p).then(function (buf) {
+        if (token !== activeVoiceToken) return;
+        if (!buf || muted) { onMissing(); return; }
+        stopNode(voiceSource);
+        const handle = startBuffer(buf, 0.90, false);
+        voiceSource = handle;
+        if (!handle) { onMissing(); return; }
+        handle.src.onended = function () {
+          handle.cleanup();
+          if (voiceSource === handle) endVoice(kind);
+        };
+      });
+    }
+
     function playVoice(key, speaker, text) {
       voiceLog.push(key);
       if (voiceLog.length > 40) voiceLog.shift();
       showSubtitle(speaker, text);
+      cancelPendingThought();
+      lineBusyUntil = GameTime.now() + Math.max(4, String(text || "").length * 0.065);
       if (muted) return;
-      const p = audioPath(key);
+      startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); });
+    }
+
+    // True while a narrator or phone line is loading or playing.
+    function isVoicePlaying() {
+      return voiceKind === "line";
+    }
+
+    function lineBlocksThought() {
+      return voiceKind === "line" || (muted && GameTime.now() < lineBusyUntil);
+    }
+
+    // Plays one inner thought unless a line is playing: dropped by default; the key
+    // thoughts in THOUGHT_WAIT_IDS (or ifBlocked: "wait") wait up to 3 s, then drop.
+    function playThought(key, text, opts) {
+      const ifBlocked = (opts && opts.ifBlocked) || (THOUGHT_WAIT_IDS.has(key) ? "wait" : "drop");
+      function go() {
+        voiceLog.push(key);
+        if (voiceLog.length > 40) voiceLog.shift();
+        if (text) showSubtitle("", text);
+        if (muted) return;
+        startVoiceClip(key, "thought", function () { if (voiceKind === "thought") endVoice("thought"); });
+      }
+      cancelPendingThought();
+      if (!lineBlocksThought()) { go(); return true; }
+      if (ifBlocked !== "wait") return false;
+      const deadline = GameTime.now() + THOUGHT_WAIT_MS / 1000;
+      pendingThought = GameTime.every(0.1, function () {
+        if (!lineBlocksThought()) { cancelPendingThought(); go(); }
+        else if (GameTime.now() >= deadline) cancelPendingThought();
+      });
+      return false;
+    }
+
+    function stopVoice() {
+      cancelPendingThought();
+      ++activeVoiceToken;
       stopNode(voiceSource);
-      voiceSource = null;
-      const token = ++activeVoiceToken;
-      if (p) {
-        loadBuffer(p).then(function (buf) {
-          if (!buf || muted || token !== activeVoiceToken) return;
-          stopNode(voiceSource);
-          voiceSource = startBuffer(buf, 0.90, false);
+      endVoice(voiceKind);
+    }
+
+    function setPhoneRinging(on) {
+      if (phoneRingTimer) { GameTime.cancel(phoneRingTimer); phoneRingTimer = null; }
+      if (on) {
+        playSfx("sfx_phone_ring");
+        phoneRingTimer = GameTime.every(2.8, function () {
+          if (state.phase === "morning_ringing") playSfx("sfx_phone_ring");
+          else setPhoneRinging(false);
         });
       }
     }
 
-    function setPhoneRinging(on) {
-      if (phoneRingTimer) { clearInterval(phoneRingTimer); phoneRingTimer = null; }
-      if (on) {
-        playSfx("sfx_phone_ring");
-        phoneRingTimer = setInterval(function () {
-          if (state.phase === "morning_ringing") playSfx("sfx_phone_ring");
-          else setPhoneRinging(false);
-        }, 2800);
-      }
+    // Freezes music, ambience, narration and effects where they are, and resumes them from the same sample.
+    function setPaused(on) {
+      paused = !!on;
+      if (ctx) (paused ? ctx.suspend() : ctx.resume()).catch(function () {});
+      if (SPATIAL_AUDIO && SPATIAL_AUDIO.setPaused) SPATIAL_AUDIO.setPaused(paused);
     }
 
     function toggleMute() {
@@ -2353,8 +2453,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         musicSource = null;
         stopNode(ambSource);
         ambSource = null;
-        stopNode(voiceSource);
-        voiceSource = null;
+        stopVoice();
       }
       const navBtn = document.getElementById("navMute");
       if (navBtn) navBtn.textContent = muted ? "SFX Off" : "SFX On";
@@ -2365,16 +2464,18 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     function getStats() {
       return {
         muted: muted,
+        contextState: ctx ? ctx.state : "idle",
         activeSfxNodes: activeSfxNodes,
         activeLoopNodes: activeLoopNodes,
         totalCreatedNodes: totalCreatedNodes,
         totalDisconnectedNodes: totalDisconnectedNodes,
         sfxLog: sfxLog.slice(),
-        voiceLog: voiceLog.slice()
+        voiceLog: voiceLog.slice(),
+        voiceKind: voiceKind
       };
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, setPhoneRinging, toggleMute, isMuted: function () { return muted; }, getStats: getStats };
+    return { playSfx, playMusic, playAmbience, playVoice, playThought, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
   // ===================== State, Cross-Act Persistence & Career Milestones =====================
@@ -2402,6 +2503,17 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   // The first-person controller, once it exists; its standing pose is saved with the sim state as state.player.
   let fpForSave = null;
+
+  // The game pauses while the player has released the mouse in first person (Esc) or has the settings open
+  // from the menu: sound is suspended and the frame loop runs with dt 0 (see animate()).
+  let gamePaused = false, fpPausedByEsc = false, fpSettingsOpen = false;
+  function syncGamePause() {
+    const on = fpPausedByEsc || fpSettingsOpen;
+    document.body.classList.toggle("fpSettingsOpen", fpSettingsOpen);
+    if (on === gamePaused) return;
+    gamePaused = on;
+    AudioMgr.setPaused(on);
+  }
   function getCampaignSnapshot() {
     if (fpForSave && state && state.phase !== "title" && getActiveSceneName() === "garage") state.player = fpForSave.getSavePose();
     const fState = (factoryFloor && factoryFloor.getFactoryState && factoryFloor.getFactoryState()) || pendingRestoredFactoryState || null;
@@ -2501,7 +2613,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (!host || !item) return;
     activeMilestoneToast = item;
     if (milestoneToastTimer) {
-      clearTimeout(milestoneToastTimer);
+      GameTime.cancel(milestoneToastTimer);
       milestoneToastTimer = null;
     }
     const badgeHtml = item.valuationBadge
@@ -2523,15 +2635,15 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         dismissMilestoneToast();
       });
     }
-    milestoneToastTimer = setTimeout(function () {
+    milestoneToastTimer = GameTime.after(item.isIpoMilestone ? 7.6 : 5.4, function () {
       dismissMilestoneToast();
-    }, item.isIpoMilestone ? 7600 : 5400);
+    });
   }
 
   function dismissMilestoneToast() {
     const host = document.getElementById("milestoneToastHost");
     if (milestoneToastTimer) {
-      clearTimeout(milestoneToastTimer);
+      GameTime.cancel(milestoneToastTimer);
       milestoneToastTimer = null;
     }
     activeMilestoneToast = null;
@@ -2731,8 +2843,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     document.getElementById("subSpeaker").textContent = speaker || "";
     document.getElementById("subText").textContent = text || "";
     bar.classList.remove("hidden");
-    if (subtitleTimer) clearTimeout(subtitleTimer);
-    subtitleTimer = setTimeout(function () { bar.classList.add("hidden"); }, 6400);
+    if (subtitleTimer) GameTime.cancel(subtitleTimer);
+    subtitleTimer = GameTime.after(6.4, function () { bar.classList.add("hidden"); });
   }
 
   // ===================== Procedural Micro-Detail PBR Textures =====================
@@ -5680,6 +5792,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       document.getElementById("interactPrompt").classList.toggle("hidden", !target);
       if (target) document.getElementById("interactText").textContent = target.label;
     },
+    onPause: function (paused) { fpPausedByEsc = paused; syncGamePause(); },
     onFootstep: function (speed, crouched, leftFoot) {
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFootstep({ speed: speed, crouched: crouched, left: leftFoot });
     }
@@ -5698,7 +5811,17 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     Object.keys(toggles).forEach(function (k) {
       toggles[k].addEventListener("change", function () { const p = {}; p[k] = toggles[k].checked; show(FP.setSettings(p)); });
     });
-    document.getElementById("fpResume").addEventListener("click", function () { FP.requestLook(); });
+    document.getElementById("fpResume").addEventListener("click", function () {
+      fpSettingsOpen = false;
+      syncGamePause();
+      FP.requestLook();
+    });
+    // For the HUD menu: shows the same panel and pauses the game until close() or Resume.
+    window.EPIPHANY_FP_SETTINGS = {
+      open: function () { show(FP.getSettings()); fpSettingsOpen = true; syncGamePause(); },
+      close: function () { fpSettingsOpen = false; syncGamePause(); },
+      isOpen: function () { return fpSettingsOpen; }
+    };
   })();
   fpForSave = FP;
 
@@ -6325,10 +6448,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     }
     curtain.classList.add("show");
     sleepRevealPending = true;
-    setTimeout(function () {
+    GameTime.after(0.65, function () {
       finalizeWake();
-      setTimeout(function () { curtain.classList.remove("show"); }, 500);
-    }, 650);
+      GameTime.after(0.5, function () { curtain.classList.remove("show"); });
+    });
   }
 
   // ===================== Morning Wall Phone Call -> Meridian Auto 12-Unit Pilot PO =====================
@@ -6351,6 +6474,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       document.getElementById("poOfferCard").classList.toggle("hidden", !isLast);
       document.getElementById("btnNextCallLine").classList.toggle("hidden", isLast);
       document.getElementById("btnAcceptPO").classList.toggle("hidden", !isLast);
+      const speaking = AudioMgr.isVoicePlaying();
+      document.getElementById("btnNextCallLine").disabled = speaking;
+      document.getElementById("btnAcceptPO").disabled = speaking;
     } else {
       ringView.classList.remove("hidden");
       callView.classList.add("hidden");
@@ -6375,6 +6501,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     updateHud();
   });
 
+  window.addEventListener("epiphany:voice-ended", function () {
+    if (state.phase === "phone_call") renderPhoneUI();
+  });
+
   document.getElementById("btnNextCallLine").addEventListener("click", function () {
     const res = SIM.advancePhoneCall(state);
     if (!res.ok) return;
@@ -6389,7 +6519,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (!res.ok) return;
     state = res.state;
     AudioMgr.playSfx("sfx_order_chime");
-    setTimeout(function () { AudioMgr.playSfx("sfx_phone_hangup"); }, 220);
+    GameTime.after(0.22, function () { AudioMgr.playSfx("sfx_phone_hangup"); });
     AudioMgr.playMusic("m_workshop");
     saveState();
     if (res.act1Complete) {
@@ -7347,17 +7477,17 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     AudioMgr.playMusic("m_opening");
     AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
-    setTimeout(function () {
+    GameTime.after(0.75, function () {
       if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
         AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
       }
-    }, 750);
-    setTimeout(function () {
+    });
+    GameTime.after(15.6, function () {
       const log = AudioMgr.getStats().voiceLog;
       if (!factoryFloorActive && !depotLotActive && !pitchRoomActive && log[log.length - 1] === "v_intro_1") {
         AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
       }
-    }, 15600);
+    });
     saveState(true);
   }
 
@@ -7463,7 +7593,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   // ===================== Main 60 FPS Render & Physics Loop =====================
   let lastFrameMs = performance.now();
-  const loopStartMs = lastFrameMs;
+  let loopStartMs = lastFrameMs;
   const desiredCamPos = new THREE.Vector3();
   const desiredLook = new THREE.Vector3();
   const smoothLook = new THREE.Vector3(0.0, 1.35, -2.0);
@@ -7474,9 +7604,14 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   function animate() {
     requestAnimationFrame(animate);
     const nowMs = performance.now();
-    const dt = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
+    // While paused, time stands still: dt is 0 and elapsed stays where it was, so every animation resumes in place.
+    if (gamePaused) loopStartMs += nowMs - lastFrameMs;
+    // Walking uses the real frame time (up to 0.25 s), so a slow frame rate does not slow the player down.
+    const frameSec = gamePaused ? 0 : Math.min(0.25, Math.max(0, (nowMs - lastFrameMs) * 0.001));
+    const dt = gamePaused ? 0 : Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
     lastFrameMs = nowMs;
     const elapsed = (nowMs - loopStartMs) * 0.001;
+    GameTime.step(dt);
     if (dt > 0) {
       fpsAvg = fpsAvg * 0.92 + (1 / dt) * 0.08;
       frameCount++;
@@ -7803,7 +7938,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         (endingCard && !endingCard.classList.contains("hidden")) ||
         !document.getElementById("factoryModal").classList.contains("hidden") ||
         (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen());
-      const aim = FP.update(dt, !modalOpen);
+      const aim = FP.update(frameSec, !modalOpen);
       camera.getWorldDirection(smoothLook).add(camera.position);
       // 35mm focus follows the surface under the crosshair
       if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.5, Math.min(4.2, aim.aimDistance)), aim.target ? 1.24 : 1.30);
@@ -7998,6 +8133,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       };
     },
     getAudioStats: function () { return AudioMgr.getStats(); },
+    audio: AudioMgr,
     toggleMute: function () { return AudioMgr.toggleMute(); },
     assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
     installNextPart: attemptInstallNextPart,

@@ -328,8 +328,26 @@ def master_sfx(raw_wav, out_mp3, clip, targets):
 
 
 def master_voice(raw_wav, out_mp3, clip, voice_cfg, targets):
-    target_lufs = float(targets["voice_lufs"])
     kbps = int(targets["voice_kbps"])
+    if "fixed_gain_db" in voice_cfg:
+        # One gain for the whole voice, so a muttered line stays quieter than a full sentence
+        thr = float(clip.get("trim_threshold_db", voice_cfg.get("trim_threshold_db", -45.0)))
+        chain = (
+            f"silenceremove=start_periods=1:start_threshold={thr}dB:start_silence=0.05,areverse,"
+            f"silenceremove=start_periods=1:start_threshold={thr}dB:start_silence=0.08,areverse,"
+            f"highpass=f=80,volume={float(voice_cfg['fixed_gain_db']):.2f}dB,"
+            f"alimiter=limit=0.70:attack=2:release=50:level=false,apad=pad_dur=0.06"
+        )
+        subprocess.run(
+            [
+                "ffmpeg", "-loglevel", "error", "-y", "-i", raw_wav,
+                "-af", chain, "-ac", "1", "-ar", str(SR),
+                "-c:a", "libmp3lame", "-b:a", f"{kbps}k", out_mp3,
+            ],
+            check=True,
+        )
+        return measure_loudness(out_mp3)
+    target_lufs = float(targets["voice_lufs"])
     trim = (
         "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05,"
         "areverse,"
@@ -420,15 +438,18 @@ def generate_raw_clip(clip, manifest, raw_dir, force, key):
             f.write(data)
     elif kind == "voice":
         vcfg = manifest["voices"][clip["voice"]]
+        body = {
+            "text": vcfg.get("direction", "") + clip.get("say", clip["text"]),
+            "model_id": vcfg.get("model", models["tts"]),
+            "voice_settings": vcfg["settings"],
+            "seed": int(clip.get("seed", 42)),
+            "apply_text_normalization": "auto",
+        }
+        if clip.get("next_text"):
+            body["next_text"] = clip["next_text"]
         data = api_post(
             f"/text-to-speech/{vcfg['voice_id']}?output_format=pcm_44100",
-            {
-                "text": clip["text"],
-                "model_id": models["tts"],
-                "voice_settings": vcfg["settings"],
-                "seed": int(clip.get("seed", 42)),
-                "apply_text_normalization": "auto",
-            },
+            body,
             accept="audio/pcm",
             key=key,
             timeout=300,
@@ -698,13 +719,16 @@ def cmd_verify(args):
             flags.append(f"too_short({info['duration']}s)")
         if tp > -0.5:
             flags.append(f"clipping_risk(TP={tp:+.1f})")
-        if lufs < -45.0:
+        if lufs < -45.0 and info["duration"] >= 1.0:
             flags.append(f"silent(I={lufs:+.1f})")
 
         if kind == "music" and not (-16.0 <= lufs <= -14.0):
             flags.append(f"music_lufs({lufs:+.1f})")
         elif kind == "ambience" and not (-27.0 <= lufs <= -25.0):
             flags.append(f"amb_lufs({lufs:+.1f})")
+        elif kind == "voice" and "fixed_gain_db" in manifest["voices"][clip["voice"]]:
+            if tp > -2.5:
+                flags.append(f"thought_peak(TP={tp:+.1f})")
         elif kind == "voice" and not (-17.0 <= lufs <= -15.0):
             flags.append(f"voice_lufs({lufs:+.1f})")
         elif kind == "sfx":
@@ -717,13 +741,13 @@ def cmd_verify(args):
         if kind == "voice":
             raw_wav = os.path.join(raw_dir, f"{cid}.wav")
             vq_src = raw_wav if os.path.exists(raw_wav) else mp3_path
-            vq = measure_vq(vq_src)
+            vq = measure_vq(vq_src) if info["duration"] >= 2.5 else {"hf": None, "decay_ms": None, "noise_db": None}
             extra += f"  vq(hf={vq['hf']},decay={vq['decay_ms']}ms,noise={vq['noise_db']}dB)"
             if vq["decay_ms"] is not None and vq["decay_ms"] > 180:
                 flags.append(f"room_decay({vq['decay_ms']}ms)")
             if args.stt:
                 heard = stt_transcribe(mp3_path, key)
-                w = word_error_rate(clip["text"], heard)
+                w = word_error_rate(clip["text"], heard) if clip["text"] else 0.0
                 extra += f"  wer={w:.0%}"
                 if w > 0.15:
                     flags.append(f"stt_mismatch({w:.0%}: {heard!r})")
