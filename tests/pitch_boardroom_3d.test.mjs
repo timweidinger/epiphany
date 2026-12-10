@@ -71,7 +71,7 @@ test("pitch_room_3d.js exports cleanly and integrates with game.html, act2_ui.js
   assert.ok(pitchRoomJs.includes("2048") && pitchRoomJs.includes("1024"), "pitch_room_3d.js must render a 2048x1024 pitch screen CanvasTexture");
   assert.ok(pitchRoomJs.includes("roughness: 0.18") && pitchRoomJs.includes("clearcoat: 0.92"), "Walnut conference table must use glossy clearcoat");
   assert.ok(pitchRoomJs.includes("Sign Term Sheet &amp; Wire Funds"), "pitch_room_3d.js must expose Sign Term Sheet & Wire Funds button");
-  assert.ok(pitchRoomJs.includes("Back to Garage"), "pitch_room_3d.js must expose Back to Garage top-bar exit");
+  assert.ok(pitchRoomJs.includes('id="prBackBtn"') && pitchRoomJs.includes("Back to the garage"), "pitch_room_3d.js must expose the Back to the garage top-bar exit");
   assert.ok(pitchRoomJs.includes("prevToneMapping = renderer.toneMapping"), "pitch_room_3d.js must save and restore renderer toneMapping verbatim");
 
   assert.ok(act2UiJs.includes("Enter 3D Boardroom Pitch"), "act2_ui.js Tab 4 must expose Enter 3D Boardroom Pitch");

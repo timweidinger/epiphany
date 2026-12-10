@@ -273,6 +273,9 @@ if (locked) {
   await page.click("#navAct1Summary");
   expect(await page.evaluate(() => !document.getElementById("act1Ending").classList.contains("hidden")), "migrated version 1 save", "the ending must be available");
   await page.click("#btnEndingRestart");
+  expect((await page.textContent("#btnEndingRestart")) === "Erase This Run? Click Again", "start over", "Start Over must ask for a second click");
+  expect((await state()).phase === "act1_complete", "start over", "one click must not erase the run");
+  await page.click("#btnEndingRestart");
   await page.waitForTimeout(400);
   const fresh = await state();
   expect(fresh.phase === "explore_garage" && fresh.installedParts.length === 0 && fresh.day === 1, "start over", "Start Over must begin a new Act 1");

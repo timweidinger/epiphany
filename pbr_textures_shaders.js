@@ -1,7 +1,7 @@
 /*
  * Epiphany Universal PBR Textures & Custom Photorealistic Shader System
  * Eliminates flat untextured MeshStandardMaterial / MeshPhysicalMaterial surfaces across
- * Act 1 Garage, Act 2 Home Depot Lot, Act 2 Detroit Boardroom, and Act 3+ Factory Floor.
+ * Act 1 Garage, Act 2 Home Supply Depot Lot, Act 2 Detroit Boardroom, and Act 3+ Factory Floor.
  *
  * Generates 512x512 seamless tileable procedural PBR texture triplets (albedoMod + normalMap +
  * roughnessMap) per material class, shared per scene rig with strict zero-leak disposal, and

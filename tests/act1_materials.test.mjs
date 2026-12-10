@@ -96,3 +96,21 @@ test("simmering water is clear water whose ripples scale with heat", () => {
   assert.equal(shader.uniforms.uHeat.value, 0.6);
   assert.match(shader.fragmentShader, /normal = normalize\(normal - uHeat \*/);
 });
+
+test("the bore is scored only on its stated side, and the rag is matte cotton", () => {
+  const made = [];
+  class DataTexture { constructor(px, n) { this.px = px; this.n = n; this.repeat = { set() {} }; made.push(this); } }
+  class Vector2 { constructor(x, y) { Object.assign(this, { x, y }); } }
+  const T = { ...THREE, DataTexture, Vector2, RGBAFormat: 0, UnsignedByteType: 0, RepeatWrapping: 0, ClampToEdgeWrapping: 1, LinearMipmapLinearFilter: 0, LinearFilter: 0, SRGBColorSpace: "srgb", BackSide: 1 };
+  const bore = A.createScoredBoreMaterial(T);
+  assert.equal(bore.material.name, "act1_nylon_bore");
+  assert.equal(bore.material.side, 1, "we look into the bore");
+  const map = bore.material.map, n = map.n, row = Math.floor(n / 2);
+  const lum = (x) => map.px[(row * n + x) * 4];
+  let inside = 0, outside = 0;
+  for (let x = 0; x < n; x++) { const u = x / n; if (u > 0.14 && u < 0.36) inside = Math.max(inside, lum(x)); else if (u < 0.1 || u > 0.4) outside = Math.max(outside, lum(x)); }
+  assert.ok(inside > outside + 40, "scores are brighter than the untouched nylon");
+  const rag = A.createShopRagMaterial(T);
+  assert.equal(rag.material.name, "act1_rag");
+  assert.ok(rag.material.roughness >= 0.9 && rag.material.metalness === 0);
+});

@@ -1,4 +1,4 @@
-/* Epiphany Act 2: Garage Hustle, Home Depot Day-Labor Crew & Startup Fundraising Engine */
+/* Epiphany Act 2: Garage Hustle, Home Supply Depot Day-Labor Crew & Startup Fundraising Engine */
 (function (root, factory) {
   const simRef = (typeof module === "object" && module.exports)
     ? require("./sim.js")
@@ -275,7 +275,7 @@
               label: "Promise five automakers are verbally ready to sign next week",
               kind: "bluff",
               delta: -14,
-              reply: "Verbal promises do not pay Home Depot helpers on Friday afternoon."
+              reply: "Verbal promises do not pay Home Supply Depot helpers on Friday afternoon."
             }
           ]
         },
@@ -593,7 +593,7 @@
         {
           id: "gla_q4",
           topic: "Manual Crew to Light Machine Shop",
-          prompt: "Hiring Home Depot helpers on folding tables got you through the pilot. How do you transition into a real 2,500 sq ft leased bay without quality collapsing?",
+          prompt: "Hiring Home Supply Depot helpers on folding tables got you through the pilot. How do you transition into a real 2,500 sq ft leased bay without quality collapsing?",
           options: [
             {
               label: "Show live FPY (>= 95%) & convert top proven helpers to W-2 bench leads",
@@ -998,7 +998,7 @@
     });
   }
 
-  // ===================== PART 1A: Home Depot Day-Labor Recruiting & Garage Crew =====================
+  // ===================== PART 1A: Home Supply Depot Day-Labor Recruiting & Garage Crew =====================
 
   function depotPool(state, seedOverride) {
     const s = ensureAct2State(state);
@@ -1014,7 +1014,7 @@
       state: s,
       ok: true,
       lotTime: "6:30 AM",
-      location: "Home Depot Parking Lot (8 Mile & Woodward)",
+      location: "Home Supply Depot Parking Lot (8 Mile & Woodward)",
       candidates: s.act2.dailyPool
     };
   }
@@ -1042,7 +1042,7 @@
     const pool = s.act2.dailyPool;
     const idx = pool.findIndex(function (c) { return c.id === workerId; });
     if (idx === -1) {
-      return { state: s, ok: false, outcome: "not_found", reason: "Worker not found in today's Home Depot lot." };
+      return { state: s, ok: false, outcome: "not_found", reason: "Worker not found in today's Home Supply Depot lot." };
     }
     const cand = pool[idx];
     if (cand.status === "hired") {
@@ -1071,7 +1071,7 @@
       cand.lastQuote = cand.negotiationStyle === "proud"
         ? ("$" + offer + "/hr? I ran Tier-2 presses for 15 years. Do not waste my morning.")
         : ("$" + offer + "/hr will not even cover gas and lunch. I am catching another truck.");
-      addSimLog(s, cand.name + " walked off at the Home Depot lot after a $" + offer + "/hr lowball offer (ask $" + cand.askRate + "/hr).");
+      addSimLog(s, cand.name + " walked off at the Home Supply Depot lot after a $" + offer + "/hr lowball offer (ask $" + cand.askRate + "/hr).");
       return {
         state: s,
         ok: true,
@@ -1152,7 +1152,7 @@
         : ("$" + offer + "/hr cash at end of shift works for me. Let us roll.");
 
     const stObj = GARAGE_STATIONS.find(function (st) { return st.id === stationId; });
-    addSimLog(s, "Hired " + hiredWorker.name + " at Home Depot ($" + offer + "/hr, " + tier + ") -> " + (stObj ? stObj.shortName : stationId) + ".");
+    addSimLog(s, "Hired " + hiredWorker.name + " at Home Supply Depot ($" + offer + "/hr, " + tier + ") -> " + (stObj ? stObj.shortName : stationId) + ".");
 
     return {
       state: s,
@@ -1309,7 +1309,7 @@
     const opts = options || {};
     const s = ensureAct2State(state);
     if (s.act2.crew.length === 0) {
-      return { state: s, ok: false, reason: "Hire at least one helper from the Home Depot Parking Lot first." };
+      return { state: s, ok: false, reason: "Hire at least one helper from the Home Supply Depot Parking Lot first." };
     }
     if (s.rawKits < 1) {
       return { state: s, ok: false, reason: "No raw 20-part kits in garage inventory. Order kits before starting a crew shift." };
@@ -1493,7 +1493,7 @@
     const bulkBomUsd = SIM.getKitUnitCost(s, 25);
     const bomUnitCostUsd = s.rawKits >= 15 || s.totalBuilt >= 10 ? bulkBomUsd : Math.round((smallLotBomUsd + bulkBomUsd) * 0.5);
 
-    // Direct manual labor per unit from live Home Depot crew (or solo garage benchmark $16/u)
+    // Direct manual labor per unit from live Home Supply Depot crew (or solo garage benchmark $16/u)
     const directLaborUnitUsd = crewProj.headcount > 0 && crewProj.laborCostPerUnit > 0
       ? Math.min(34, Math.round(crewProj.laborCostPerUnit))
       : 16;
