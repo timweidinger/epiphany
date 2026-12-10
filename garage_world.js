@@ -30,7 +30,7 @@
   const BENCH_DX = 0.8;
   const LAYOUT = [
     { nodes: ["workbench", "bench_tools", "bench_vise", "bench_calipers", "bench_blueprints", "assembly_mat", "prop_dyno_rig",
-      "prop_dyno_dial", "dyno_fluid", "dyno_gauge_needle", "prop_lamp", "pegboard_panel", "pegboard_tools", "prop_ship_box",
+      "prop_dyno_gauge", "prop_dyno_dial", "dyno_fluid", "dyno_gauge_needle", "prop_lamp", "pegboard_panel", "pegboard_tools", "prop_ship_box",
       "prop_ship_lid", "wall_charts", "wall_flag", "wall_flag_hardware", "wall_flag_contact_ao"],
       pivot: [0, 0], rotateYDeg: 0, offset: [BENCH_DX, 0] },
     // The phone moves to the wall between the left chart and the pegboard
@@ -40,6 +40,9 @@
     { nodes: ["red_tool_chest"], pivot: [-2.98, -2.14], rotateYDeg: 180, offset: [5.98, 4.12] },
     { nodes: ["metal_shelving_bay"], pivot: [-3.11, -1.16], rotateYDeg: 180, offset: [6.22, -0.38] },
     { nodes: ["garage_bay_props"], pivot: [-2.805, -2.805], rotateYDeg: -90, offset: [5.98, 2.355] },
+    // Out of the nose aisle to the floor by the garage door; the drain pan goes under the leak
+    { nodes: ["jack_stands"], pivot: [0, 0], rotateYDeg: 0, offset: [4.65, 4.95] },
+    { nodes: ["drain_pan"], pivot: [0, 0], rotateYDeg: 0, offset: [-0.63, -0.92] },
   ];
 
   // Column-major 4x4 matrix of a layout move
