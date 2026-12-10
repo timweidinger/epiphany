@@ -60,16 +60,28 @@ POSES = {
         "spread": {"index": 3, "ring": 3, "pinky": 7}, "cup": 8,
         "thumb": {"abd": 43, "opp": 6, "roll": 0, "mcp": 10, "ip": 21},
         "socket": {"at": (0.04357, 0.005, 0.0), "axis": (0.0, 0.15, 0.99)}, "radius": 0.024},
-    # Thumb and index pads on a small part (M6 bolt, pin, O-ring edge, fitting).
-    "pinch": {"fingers": {"index": (81, 62, 20), "middle": (55, 70, 30), "ring": (65, 80, 38), "pinky": (72, 82, 38)},
+    # Thumb and index pads on the head of a small part (M6 bolt, pin, fitting), palm down; the part
+    # points out of the palm, the way a screw is started.
+    "pinch": {"fingers": {"index": (88, 62, 20), "middle": (55, 70, 30), "ring": (65, 80, 38), "pinky": (72, 82, 38)},
         "spread": {"index": 2, "ring": 3, "pinky": 7}, "cup": 6,
-        "thumb": {"abd": 38, "opp": 47, "roll": 0, "mcp": 10, "ip": 15},
-        "socket": {"at": (0.05292, -0.01406, 0.00899), "axis": (0.0, 1.0, 0.0)}, "radius": 0.005},
+        "thumb": {"abd": 45, "opp": 42, "roll": 0, "mcp": 10, "ip": 15},
+        "socket": {"at": (0.055, -0.0264, 0.00672), "axis": (1.0, 0.0, 0.0)}, "radius": 0.005},
     # Tripod on a 7 mm pencil: thumb, index and the side of the middle finger.
     "pen": {"fingers": {"index": (31, 43, 36), "middle": (55, 38, 28), "ring": (68, 80, 38), "pinky": (75, 82, 38)},
         "spread": {"index": 0, "ring": 3, "pinky": 7}, "cup": 8,
         "thumb": {"abd": 15, "opp": 35, "roll": 0, "mcp": 20, "ip": -11},
         "socket": {"at": (0.05292, 0.00672, 0.01553), "axis": (-0.3, -0.7, 0.65)}, "radius": 0.0035},
+    # Wide wrap on a 100 mm can (the coffee can), thumb and fingers spread on its sides.
+    "can": {"fingers": {"index": (5, 50, 17), "middle": (28, 36, 22), "ring": (19, 49, 22), "pinky": (22, 92, 34)},
+        "spread": {"index": 3, "ring": 3, "pinky": 7}, "cup": 8,
+        "thumb": {"abd": 70, "opp": 15, "roll": 0, "mcp": 2, "ip": -8},
+        "socket": {"at": (0.07041, 0.005, 0.0), "axis": (0.0, 0.15, 0.99)}, "radius": 0.05},
+    # Lower outer corner of an open book or a board: fingers behind it, thumb on the face. Socket +X runs
+    # along the held edge, +Z through the board.
+    "book": {"fingers": {"index": (4, 24, 5), "middle": (12, 22, 4), "ring": (13, 23, 9), "pinky": (9, 24, 6)},
+        "spread": {"index": 6, "ring": 4, "pinky": 9}, "cup": 0,
+        "thumb": {"abd": 43, "opp": 25, "roll": 0, "mcp": 19, "ip": 39},
+        "socket": {"at": (0.03508, -0.035, 0.0), "axis": (0.0, 0.0, 1.0)}},
     # Open palm and finger pads on a surface.
     "flat": {"fingers": {"index": (12, 6, 10), "middle": (12, 22, 8), "ring": (14, 26, 6), "pinky": (14, 14, 3)},
         "spread": {"index": 8, "ring": 5, "pinky": 12}, "cup": 0,
@@ -77,17 +89,32 @@ POSES = {
         "socket": {"at": (0.02958, -0.03, 0.0), "axis": (0.0, 0.0, 1.0)}},
 }
 # Two-handed holds during assembly: one hand holds the housing, the other fits the part.
-COMBOS = {"two_hand": {"l": "cylinder", "r": "pinch"}}
+COMBOS = {"two_hand": {"l": "cylinder", "r": "pinch"}, "manual_open": {"l": "book", "r": "book"},
+          "can_tip": {"l": "can", "r": "can"}, "box_carry": {"l": "flat", "r": "flat"}, "idle": {"l": "relaxed", "r": "relaxed"}}
 
 # First-person arm model. Positions are meters in the player's yaw frame: eye at the origin, +x right, +y up,
 # -z forward, not pitched with the look. The right arm is given; mirror x for the left. The elbow comes from
 # two-bone IK (pole down and out); the forearm aims from the elbow at the wrist, its roll is chosen to leave
-# the smallest wrist bend, and the rest is bent at the wrist bone within these limits (degrees).
+# the smallest wrist bend, and the rest is bent at the wrist bone within these limits (degrees). bend is the
+# angle between the forearm and the wrist-to-knuckle line; precision grips (pinch, pen) use bend_precision.
 ARM = {"shoulder_r": (0.19, -0.24, 0.06), "upper": 0.30, "forearm": 0.27, "pole_r": (0.45, -1.0, 0.15),
-       "wrist_limits": {"flex": 40, "deviation": 15, "twist": 5}, "near_min": 0.05}
+       "wrist_limits": {"bend": 35, "bend_precision": 25, "extension": 20, "flexion": 45, "twist": 5},
+       "forearm_rise_max": 0.55, "near_min": 0.05}
 # Default hold per grip, as used for the review renders: where the held part's socket sits, its axis (the part
 # may tilt up to tilt_max degrees to spare the wrist) and the look pitch the shot assumes.
-HOLDS = {"handle": {"pos": [0.05, -0.51, -0.33], "axis": [-0.85, 0.0, -0.5], "look_pitch": -40, "tilt_max": 15}, "cylinder": {"pos": [0.05, -0.256, -0.26], "axis": [0.0, 1.0, 0.0], "look_pitch": -35, "tilt_max": 30}, "bottle": {"pos": [0.05, -0.223, -0.287], "axis": [0.12, 1.0, 0.08], "look_pitch": -30, "tilt_max": 30}, "pinch": {"pos": [0.03, -0.16, -0.293], "axis": [-0.4, 0.15, -1.0], "look_pitch": -20, "tilt_max": 20}, "pen": {"pos": [0.075, -0.491, -0.376], "axis": [0.3, 0.8, 0.52], "look_pitch": -45, "tilt_max": 0}, "flat": {"pos": [0.08, -0.55, -0.42], "axis": [0.0, -1.0, 0.0], "look_pitch": -45, "tilt_max": 0}, "two_hand": {"l": {"pos": [-0.06, -0.267, -0.262], "axis": [0.0, 1.0, 0.0], "tilt_max": 30}, "r": {"pos": [0.06, -0.223, -0.287], "axis": [-1.0, -0.1, -0.35], "tilt_max": 20}, "look_pitch": -30}}
+HOLDS = {
+    "handle": {"pos": [0.05, -0.51, -0.33], "axis": [-0.85, 0.0, -0.5], "look_pitch": -40, "tilt_max": 15},
+    "cylinder": {"pos": [0.05, -0.256, -0.26], "axis": [0.0, 1.0, 0.0], "look_pitch": -35, "tilt_max": 30},
+    "bottle": {"pos": [0.05, -0.223, -0.287], "axis": [0.12, 1.0, 0.08], "look_pitch": -30, "tilt_max": 30},
+    "pinch": {"pos": [0.04, -0.42, -0.33], "axis": [-0.2, -0.7, -0.6], "look_pitch": -40, "tilt_max": 35},
+    "pen": {"pos": [0.075, -0.491, -0.376], "axis": [0.3, 0.8, 0.52], "look_pitch": -45, "tilt_max": 0},
+    "flat": {"pos": [0.08, -0.55, -0.42], "axis": [0.0, -1.0, 0.0], "look_pitch": -45, "tilt_max": 0},
+    "two_hand": {"l": {"pos": [-0.06, -0.47, -0.34], "axis": [0, 1, 0], "tilt_max": 20}, "r": {"pos": [-0.02, -0.4, -0.35], "axis": [0, -1, 0], "tilt_max": 35}, "look_pitch": -45},
+    "manual_open": {"l": {"pos": [-0.14, -0.305, -0.299], "axis": [1, 0, 0], "tilt_max": 0}, "r": {"pos": [0.14, -0.305, -0.299], "axis": [1, 0, 0], "tilt_max": 0}, "look_pitch": -25},
+    "can_tip": {"l": {"pos": [-0.0, -0.259, -0.289], "axis": [0, 0.8, -0.6], "tilt_max": 0}, "r": {"pos": [0.0, -0.259, -0.289], "axis": [0, 0.8, -0.6], "tilt_max": 0}, "look_pitch": -30},
+    "box_carry": {"l": {"pos": [-0.15, -0.413, -0.316], "axis": [0, 1, 0], "tilt_max": 10}, "r": {"pos": [0.15, -0.413, -0.316], "axis": [0, 1, 0], "tilt_max": 10}, "look_pitch": -30},
+    "idle": {"l": {"pos": [-0.17, -0.525, -0.32], "axis": [-1, 0, 0.15], "tilt_max": 20}, "r": {"pos": [0.17, -0.525, -0.32], "axis": [-1, 0, 0.15], "tilt_max": 20}, "look_pitch": -40},
+}
 
 # Blender (Z up) to glTF (Y up).
 C = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
