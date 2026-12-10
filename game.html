@@ -103,6 +103,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   transition: opacity 0.45s ease;
 }
 #epiLoadScreen.lifting { opacity: 0; pointer-events: none; }
+#epiLoadScreen.quiet { background: #000; }
+#epiLoadScreen.quiet .elsCard { visibility: hidden; }
 .elsCard { width: min(440px, calc(100vw - 48px)); }
 .elsKicker { font: 600 11px/1 var(--font-mono); letter-spacing: 0.32em; color: var(--ink-dim); }
 .elsTitle { margin: 10px 0 18px; font-size: 26px; font-weight: 700; letter-spacing: 0.01em; color: var(--ink); }
@@ -1615,6 +1617,8 @@ window.EPI_BOOT = (function () {
   // A new space starts its own pass: the screen names it and every step after the code starts over.
   function begin(t) {
     place = { noun: t.noun || place.noun, ready: t.ready || place.ready, codeOnly: !!t.codeOnly };
+    // quiet: everything is downloaded; the cover stays plain dark (the scene fading in) while the space builds.
+    el.classList.toggle("quiet", !!t.quiet);
     ["models", "gpu", "frames"].forEach(function (k) { frac[k] = 0; label[k] = ""; });
     if (t.heading) el.querySelector(".elsTitle").textContent = t.heading;
     if (t.models) el.querySelector('#epiLoadSteps li[data-step="models"] span').textContent = t.models;
@@ -5756,7 +5760,11 @@ window.EPI_BOOT = (function () {
     spaces: {
       // The lot at night has its own walk map; mounted in the morning (the drive home) it takes the morning walk map
       // and the road east to the red light (plant_3d.js SPACES.plant_lot.road).
-      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], variants: { night: ["assets/plant_lot_collision.json"], morning: ["assets/plant_lot_collision_morning.json", "assets/plant_road.glb", "assets/plant_road.json"] }, texts: { downloading: "Downloading the plant lot", ready: "Lot ready" }, screen: { heading: "Opening the plant lot", models: "Lot models and lighting", noun: "the plant lot", ready: "Ready", codeOnly: true } },
+      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], variants: {
+        night: { files: ["assets/plant_lot_collision.json"] },
+        // Leaving for home: fetched ahead while the player walks to the car, so usually no loading screen at all.
+        morning: { files: ["assets/plant_lot_collision_morning.json", "assets/plant_road.glb", "assets/plant_road.json"], texts: { downloading: "Downloading the drive home", ready: "Road ready" }, screen: { heading: "Heading home", models: "Road models and lighting", noun: "the drive home", ready: "Ready", codeOnly: true, quietWhenLoaded: true } }
+      }, texts: { downloading: "Downloading the plant lot", ready: "Lot ready" }, screen: { heading: "Opening the plant lot", models: "Lot models and lighting", noun: "the plant lot", ready: "Ready", codeOnly: true } },
       // plant_interior.glb is the entrance until epi-plant renames it; whichever ships is fetched.
       plant_entrance: { files: ["assets/plant_entrance.glb", "assets/plant_entrance.json", "assets/plant_entrance_collision.json", "assets/plant_interior.glb", "assets/plant_interior.json", "assets/plant_interior_collision.json", "assets/ibl/ibl_factory_floor.hdr"], texts: { downloading: "Downloading the plant", ready: "Plant ready" }, screen: { heading: "Opening the plant", models: "Plant models and lighting", noun: "the plant", ready: "Ready", codeOnly: true } },
       plant_floor: { files: ["assets/plant_floor.glb", "assets/plant_floor.json", "assets/plant_floor_collision.json"], texts: { downloading: "Downloading the press floor", ready: "Press floor ready" }, screen: { heading: "Opening the press floor", models: "Press floor models and lighting", noun: "the press floor", ready: "Ready", codeOnly: true } },
