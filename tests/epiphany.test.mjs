@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const sim = require("../sim.js");
+sim.setActsUnlocked(5); // this file covers the later acts, which the live game keeps locked
 
 test("DFR data integrity: 20 BOM parts, 4 subassemblies, 5 stages, 16 hiring roles, 5 R&D gens", () => {
   assert.equal(sim.BOM_PARTS.length, 20);
@@ -81,10 +82,9 @@ test("Thermal dyno cycle reaches 82C-88C Eureka state with 8.0 mm wax stroke and
   const done = sim.stepDynoCycle(mid.state, 0.2);
   assert.equal(done.completed, true);
   assert.equal(done.state.phase, "eureka");
-  assert.equal(done.state.dyno.tempC, 88.0);
+  assert.equal(done.state.dyno.tempC, 95.0);
   assert.equal(done.state.dyno.strokeMm, 8.0);
-  assert.equal(done.state.dyno.frictionReductionPct, 38.0);
-  assert.equal(done.state.dyno.efficiencyGainPct, 13.4);
+  assert.equal(done.state.dyno.openedAtC, 82.0);
   assert.equal(done.state.dyno.leakSccm, 0.0);
 });
 

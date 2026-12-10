@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const sim = require("../sim.js");
+sim.setActsUnlocked(5); // this file covers the later acts, which the live game keeps locked
 const act2 = require("../act2_hustle.js");
 
 function makePostPilotState() {
@@ -17,7 +18,7 @@ function makePostPilotState() {
   return s;
 }
 
-test("Home Depot parking lot generates 8 grounded day-laborers and refreshes cleanly", () => {
+test("Home Supply Depot parking lot generates 8 grounded day-laborers and refreshes cleanly", () => {
   const s0 = makePostPilotState();
   const lot = act2.depotPool(s0, 2026);
   assert.equal(lot.ok, true);

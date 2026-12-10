@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { measureTickRatio, MAX_MEDIAN_RATIO } from "./load_tolerant_timing.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
@@ -44,6 +45,7 @@ function createMockThree() {
   class BufferGeometry {
     constructor() {
       this.id = nextId++;
+      this.uuid = "geo-" + this.id;
       this.attributes = {};
       this.index = null;
       this.morphAttributes = {};
@@ -106,6 +108,7 @@ function createMockThree() {
       this.visible = true;
       this.matrixAutoUpdate = true;
       this.frustumCulled = true;
+      this.matrix = new Matrix4(1);
       this.matrixWorld = new Matrix4(1);
       this.userData = {};
       this.layers = { mask: 1 };
@@ -139,6 +142,24 @@ function createMockThree() {
     }
   }
 
+  class InstancedMesh extends Mesh {
+    constructor(geo, mat, count) {
+      super(geo, mat);
+      this.isInstancedMesh = true;
+      this.count = count;
+      this.instanceMatrix = { array: new Float32Array(count * 16), needsUpdate: false, setUsage() {} };
+      this.disposed = false;
+    }
+    dispose() { this.disposed = true; }
+  }
+
+  class MeshBasicMaterial {
+    constructor(params = {}) {
+      Object.assign(this, { uuid: "mat-" + (nextId++), type: "MeshBasicMaterial", name: "", visible: true, transparent: false, opacity: 1, depthWrite: true, side: 0 }, params);
+    }
+    dispose() {}
+  }
+
   class Color {
     constructor(hex) { this._hex = hex; }
     getHex() { return this._hex; }
@@ -166,7 +187,10 @@ function createMockThree() {
   }
 
   return {
-    THREE: { Matrix4, BufferAttribute, BufferGeometry, Object3D, Mesh },
+    THREE: {
+      Matrix4, BufferAttribute, BufferGeometry, Object3D, Mesh, InstancedMesh, MeshBasicMaterial,
+      FrontSide: 0, BackSide: 1, DoubleSide: 2, NeverDepth: 0, DynamicDrawUsage: 35048
+    },
     makeTriGeo,
     makeMat,
     geoTracker
@@ -237,6 +261,151 @@ test("mergeStaticSceneGroups batches identical-material static meshes, respects 
   // Dispose merged geometries -> zero live merged buffers
   trackedMerged.forEach((g) => g.dispose());
   assert.equal(geoTracker.disposed, createdDuringMerge);
+});
+
+test("mergeRigidBodies merges each animated pivot on its own so the pivot keeps moving as one body", () => {
+  const { THREE, makeTriGeo, makeMat } = createMockThree();
+  const steel = makeMat("MeshStandardMaterial", 0x778899, 0.4, { name: "steel" });
+  const template = new THREE.Object3D();
+  for (let i = 0; i < 3; i++) template.add(new THREE.Mesh(makeTriGeo(i), steel));
+  const spindle = new THREE.Object3D();
+  spindle.userData.dynamic = true;
+  for (let i = 0; i < 4; i++) spindle.add(new THREE.Mesh(makeTriGeo(i), steel));
+  template.add(spindle);
+  const beacon = new THREE.Object3D();
+  beacon.userData.noMerge = true;
+  for (let i = 0; i < 2; i++) beacon.add(new THREE.Mesh(makeTriGeo(i), steel));
+  template.add(beacon);
+
+  const res = PERF.mergeRigidBodies(template, { THREE });
+
+  assert.equal(res.rigidBodies, 2, "The root and the spindle are separate rigid bodies");
+  assert.equal(res.mergedMeshesCount, 7);
+  assert.equal(res.createdMergedDrawCalls, 2);
+  assert.equal(spindle.parent, template, "The animated pivot must stay in the graph");
+  assert.equal(spindle.children.length, 1, "The spindle body merges into one mesh under its own pivot");
+  assert.equal(spindle.children[0].userData.__mergedStatic, true);
+  assert.equal(beacon.children.length, 2, "noMerge subtrees keep every mesh");
+  assert.equal(template.children.filter((c) => c.isMesh).length, 1, "The static body merges into one mesh under the root");
+});
+
+test("instanceRepeatedMeshes batches shared geometry, keeps animated instances live through sync(), and disposes cleanly", () => {
+  const { THREE, makeTriGeo, makeMat } = createMockThree();
+  const steel = makeMat("MeshStandardMaterial", 0x778899, 0.4, { name: "steel" });
+  const glass = makeMat("MeshStandardMaterial", 0xffffff, 0.1, { name: "glass", transparent: true, opacity: 0.2, depthWrite: false });
+  const bodyGeo = makeTriGeo(0);
+  const armGeo = makeTriGeo(1);
+  const root = new THREE.Object3D();
+  const arms = [];
+  for (let i = 0; i < 3; i++) {
+    const machine = new THREE.Object3D();
+    const body = new THREE.Mesh(bodyGeo, steel);
+    body.matrixWorld.elements[12] = i * 4;
+    machine.add(body);
+    const pivot = new THREE.Object3D();
+    pivot.userData.dynamic = true;
+    const arm = new THREE.Mesh(armGeo, steel);
+    arm.matrixWorld.elements[12] = i * 4;
+    pivot.add(arm);
+    machine.add(pivot);
+    machine.add(new THREE.Mesh(makeTriGeo(2), glass));
+    const hitBox = new THREE.Mesh(makeTriGeo(3), steel);
+    hitBox.visible = false;
+    machine.add(hitBox);
+    root.add(machine);
+    arms.push(pivot);
+  }
+
+  const handle = PERF.instanceRepeatedMeshes(root, { THREE, sceneName: "unit_test_instancing" });
+
+  assert.equal(handle.stats.instancedBatches, 2, "One static body batch and one animated arm batch");
+  assert.equal(handle.stats.dynamicBatches, 1);
+  assert.equal(handle.stats.drawCallsSaved, 4);
+  const armBatch = handle.batches.find((b) => b.geometry === armGeo);
+  const bodyBatch = handle.batches.find((b) => b.geometry === bodyGeo);
+  assert.equal(armBatch.count, 3);
+  assert.equal(armBatch.frustumCulled, false, "Moving batches must not rely on a stale bounding sphere");
+  assert.equal(bodyBatch.instanceMatrix.array[16 + 12], 4, "Static instance 1 keeps its world offset");
+  assert.equal(root.children[0].children.filter((c) => c.material === glass).length, 1, "Blended glass keeps its own sorted mesh");
+  assert.equal(root.children[0].children.filter((c) => c.visible === false).length, 1, "Hidden click hitboxes are left alone");
+
+  // Animate one pivot and hide another: sync() must move the first instance and collapse the second
+  arms[0].matrixWorld.elements[13] = 1.5;
+  arms[1].visible = false;
+  armBatch.instanceMatrix.needsUpdate = false;
+  handle.sync();
+  assert.equal(armBatch.instanceMatrix.array[13], 1.5);
+  assert.equal(armBatch.instanceMatrix.array[16], 0, "A hidden instance collapses to zero scale");
+  assert.equal(armBatch.instanceMatrix.needsUpdate, true);
+
+  armBatch.instanceMatrix.needsUpdate = false;
+  handle.sync();
+  assert.equal(armBatch.instanceMatrix.needsUpdate, false, "An unchanged frame must skip the GPU upload");
+
+  handle.dispose();
+  assert.ok(armBatch.disposed && bodyBatch.disposed);
+  assert.equal(armBatch.parent, null);
+});
+
+test("Depth and shadow proxies cover exactly the opaque static meshes they replace", () => {
+  const { THREE, makeTriGeo, makeMat } = createMockThree();
+  const brick = makeMat("MeshStandardMaterial", 0x884422, 0.9, { name: "brick" });
+  const oak = makeMat("MeshStandardMaterial", 0x996633, 0.6, { name: "oak", side: 2 });
+  const decal = makeMat("MeshStandardMaterial", 0x000000, 1.0, { name: "contact_ao", transparent: true, opacity: 0.6, depthWrite: false });
+  const build = () => {
+    const root = new THREE.Object3D();
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(makeTriGeo(i), brick);
+      m.castShadow = true;
+      root.add(m);
+    }
+    const bench = new THREE.Mesh(makeTriGeo(5), oak);
+    bench.castShadow = true;
+    root.add(bench);
+    root.add(new THREE.Mesh(makeTriGeo(6), decal));
+    return root;
+  };
+
+  // Depth only: one hidden proxy
+  const depthRoot = build();
+  const depthMat = new THREE.MeshBasicMaterial({ name: "depth_proxy" });
+  const depthStats = PERF.mergeStaticSceneGroups(depthRoot, { THREE, depthProxyMaterial: depthMat });
+  const depthProxies = depthRoot.children.filter((c) => c.userData.depthProxy);
+  assert.equal(depthStats.depthProxyMeshes, 4);
+  assert.equal(depthProxies.length, 1);
+  assert.equal(depthProxies[0].visible, false, "A depth-only proxy is shown by the depth pre-pass alone");
+  assert.equal(depthProxies[0].geometry.index.count, 12, "Four triangles: three bricks and the bench");
+  assert.deepEqual(Object.keys(depthProxies[0].geometry.attributes), ["position"]);
+  assert.equal(depthRoot.children.filter((c) => c.userData.hasDepthProxy).length, 2, "Merged bricks and the bench are covered");
+  assert.equal(depthRoot.children.find((c) => c.material === decal).userData.hasDepthProxy, undefined, "Decals never write depth");
+
+  // Shadow casting: one visible proxy per face side takes over the casters
+  const shadowRoot = build();
+  PERF.mergeStaticSceneGroups(shadowRoot, { THREE, shadowProxyMaterials: PERF.createShadowProxyMaterials(THREE) });
+  const shadowProxies = shadowRoot.children.filter((c) => c.userData.depthProxy);
+  assert.equal(shadowProxies.length, 2, "Front-side and double-side casters need separate proxies");
+  assert.ok(shadowProxies.every((p) => p.visible && p.castShadow && p.material.colorWrite === false && p.material.depthWrite === false));
+  assert.equal(shadowRoot.children.filter((c) => !c.userData.depthProxy && c.castShadow).length, 0, "Covered meshes hand their shadows to the proxy");
+});
+
+test("createStateSortedOpaque groups draws by shader program and textures while honoring renderOrder", () => {
+  const sort = PERF.createStateSortedOpaque();
+  const mat = (id, type, mapId) => ({ id, type, version: 0, map: mapId ? { id: mapId } : null, side: 0 });
+  const item = (id, material, renderOrder = 0, z = 0) => ({ id, material, groupOrder: 0, renderOrder, z });
+  const std1 = mat(1, "MeshStandardMaterial", 7);
+  const phys = mat(2, "MeshPhysicalMaterial", 7);
+  const std2 = mat(3, "MeshStandardMaterial", 7);
+  const std3 = mat(4, "MeshStandardMaterial", 9);
+  const late = item(9, std1, 5);
+  const list = [item(1, std1), item(2, phys), item(3, std2), item(4, std3), late, item(6, std2, 0, -1)];
+  list.sort(sort);
+  assert.equal(list[5], late, "renderOrder 5 must stay last whatever its program");
+  const types = list.slice(0, 5).map((it) => it.material.type);
+  const switches = types.filter((t, i) => i > 0 && t !== types[i - 1]).length;
+  assert.equal(switches, 1, "Draws of one program must run together: one program switch instead of three");
+  const std = list.slice(0, 5).filter((it) => it.material.type === "MeshStandardMaterial").map((it) => it.material.id + ":" + it.id);
+  assert.ok(std.join(",") === "1:1,3:6,3:3,4:4" || std.join(",") === "4:4,1:1,3:6,3:3",
+    "Within a program, materials that bind the same texture are neighbors and equal materials sort front to back");
 });
 
 test("deduplicateSceneMaterials collapses structurally identical materials and keeps distinct materials intact", () => {
@@ -407,7 +576,7 @@ test("createAssetPreloadCache deduplicates fetches, reuses shared DRACOLoader, a
   assert.equal(dracoDisposed, 1, "clear() must dispose shared DRACOLoader");
 });
 
-test("factory_sim.js Stage 5 Mega-Line (3,000+ live parts) runs 200 ticks fast with memoized specs and preserved throughput", () => {
+test("factory_sim.js Stage 5 Mega-Line (3,000+ live parts) runs 350 ticks fast with memoized specs and preserved throughput", () => {
   const s1 = FSIM.getMachineSpec("conveyor", 3);
   const s2 = FSIM.getMachineSpec("conveyor", 3);
   assert.equal(s1, s2, "getMachineSpec must return memoized frozen spec object with zero allocation");
@@ -417,23 +586,20 @@ test("factory_sim.js Stage 5 Mega-Line (3,000+ live parts) runs 200 ticks fast w
   const startTel = FSIM.getTelemetry(f);
   assert.ok(startTel.activeParts >= 3000, `Expected >= 3000 active parts on Stage 5 Mega-Line, got ${startTel.activeParts}`);
 
-  const t0 = performance.now();
+  // Timed against a calibration workload so machine load cancels out.
   let totalShippedDelta = 0;
-  for (let i = 0; i < 200; i++) {
-    const res = FSIM.stepFactory(f, 0.0167, null);
-    totalShippedDelta += res.shippedDelta;
-  }
-  const avgMs = (performance.now() - t0) / 200;
+  const t = measureTickRatio(() => { totalShippedDelta += FSIM.stepFactory(f, 0.0167, null).shippedDelta; });
   const endTel = FSIM.getTelemetry(f);
 
-  assert.ok(endTel.activeParts >= 2500, `Expected >= 2500 steady parts after 200 ticks, got ${endTel.activeParts}`);
+  assert.ok(endTel.activeParts >= 2500, `Expected >= 2500 steady parts after 350 ticks, got ${endTel.activeParts}`);
   assert.ok(totalShippedDelta > 0, "Stage 5 Mega-Line must continue shipping finished units");
-  assert.ok(avgMs < 2.5, `Expected Stage 5 tick average < 2.5 ms, got ${avgMs.toFixed(3)} ms`);
+  assert.ok(t.median < MAX_MEDIAN_RATIO, `Expected Stage 5 median tick < ${MAX_MEDIAN_RATIO}x calibration, got ${t.median.toFixed(2)}x`);
 });
 
-test("Performance engine wiring, dist/ bundling, <= 24.0 MiB size cap, and strict hygiene hold", () => {
+test("Performance engine wiring, dist/ bundling, and strict hygiene hold", () => {
   const files = [
     "epiphany_perf.js",
+    "factory_3d.js",
     "depot_lot_3d.js",
     "pitch_room_3d.js",
     "factory_sim.js",
@@ -464,10 +630,251 @@ test("Performance engine wiring, dist/ bundling, <= 24.0 MiB size cap, and stric
   assert.ok(pitchSrc.includes("createShadowMapScheduler"), "pitch_room_3d.js must wire shadow-map scheduling");
   assert.ok(pitchSrc.includes("freezeStaticMatrices"), "pitch_room_3d.js must freeze static matrices");
 
+  // Pass 2: Stage 5 factory floor, Act 1 garage and the cached depth pre-pass
+  const factorySrc = fs.readFileSync(path.join(ROOT, "factory_3d.js"), "utf8");
+  const gameSrc = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  const lookdevSrc = fs.readFileSync(path.join(ROOT, "epiphany_lookdev.js"), "utf8");
+  for (const api of ["mergeRigidBodies", "instanceRepeatedMeshes", "mergeStaticSceneGroups", "freezeStaticMatrices", "createShadowMapScheduler", "createAdaptivePerfGovernor"]) {
+    assert.ok(factorySrc.includes(api), `factory_3d.js must wire ${api}`);
+  }
+  assert.equal(/const rasterRender = function/.test(factorySrc), false, "factory tickAndRender must not allocate a render closure per frame");
+  assert.ok(gameSrc.indexOf('<script src="epiphany_perf.js"></script>') !== -1 &&
+    gameSrc.indexOf('<script src="epiphany_perf.js"></script>') < gameSrc.indexOf('<script src="org_hiring.js"></script>'),
+    "game.html must load epiphany_perf.js before org_hiring.js");
+  assert.ok(/createShadowMapScheduler\(renderer, \{ interval: 3 \}\)/.test(gameSrc), "The garage must throttle shadow maps to every third frame");
+  assert.ok(gameSrc.includes("mergeStaticSceneGroups") && gameSrc.includes("freezeStaticMatrices"), "The garage shell must merge and freeze");
+  assert.ok(gameSrc.includes("optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset])"),
+    "The dyno needle, fluid, shipping box, lid and phone handset must stay dynamic");
+  assert.equal(/const lookDir = new THREE\.Vector3\(/.test(gameSrc), false, "The garage frame loop must reuse a hoisted look vector");
+  assert.ok(lookdevSrc.includes("rebuildDepthPrePassLists") && lookdevSrc.includes("DEPTH_LIST_REFRESH_FRAMES"),
+    "renderDepthPrePass must reuse cached occluder lists instead of walking the scene every frame");
+
   // Verify dist/ bundle if built
   const distPerf = path.join(ROOT, "dist/epiphany_perf.js");
   const distHtml = path.join(ROOT, "dist/index.html");
   if (fs.existsSync(distPerf) && fs.existsSync(distHtml)) {
     assert.ok(fs.readFileSync(distHtml, "utf8").includes("epiphany_perf.js"), "dist/index.html must load epiphany_perf.js");
   }
+});
+
+test("Garage loading screen: the boot script tracks every engine script, and Act 2+ assets stay out of the garage's first load", () => {
+  const gameSrc = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  const listed = JSON.parse(/const CODE_FILES = (\[[^\]]*\]);/.exec(gameSrc)[1]);
+  const tplStart = gameSrc.indexOf('<template id="laterActScripts">');
+  const tplEnd = gameSrc.indexOf("</template>", tplStart);
+  assert.ok(tplStart !== -1 && tplEnd > tplStart, "The later-act scripts must sit in #laterActScripts");
+  const tagsIn = (src) => [...src.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1].split("/").pop());
+  const tags = tagsIn(gameSrc.slice(0, tplStart) + gameSrc.slice(tplEnd));
+  assert.deepEqual(listed, tags, "EPI_BOOT CODE_FILES must list the engine <script src> tags outside #laterActScripts, in order, or its progress is wrong");
+  const later = tagsIn(gameSrc.slice(tplStart, tplEnd));
+  for (const f of ["factory_3d.js", "depot_lot_3d.js", "pitch_room_3d.js", "oem_ui.js", "globe_map_3d.js"]) {
+    assert.ok(later.includes(f), `${f} must load only when later acts are unlocked`);
+  }
+  assert.ok(gameSrc.indexOf("window.EPI_BOOT = ") < gameSrc.indexOf('<script src="vendor/three-bundle.js">'),
+    "The boot script must run before the engine scripts so an early click gets a response");
+
+  // crew_workers.glb and factory_machines.glb load only through their on-demand loaders
+  const loads = [...gameSrc.matchAll(/loader\.load\("assets\/(crew_workers|factory_machines)\.glb"/g)];
+  assert.equal(loads.length, 2, "Each Act 2+ GLB has exactly one load site");
+  const crewFn = gameSrc.indexOf("function ensureCrewGlb()");
+  const factoryFn = gameSrc.indexOf("function ensureFactoryMachinesGlb()");
+  assert.ok(crewFn !== -1 && factoryFn !== -1, "The on-demand loaders must exist");
+  assert.ok(loads[0].index > crewFn && loads[1].index > factoryFn, "The Act 2+ GLB loads must sit inside the on-demand loaders");
+  for (const fn of ["enterDepotLot()", "enterPitchRoom(optionalInvestorId)", "enterFactoryFloor()"]) {
+    const body = gameSrc.slice(gameSrc.indexOf("function " + fn), gameSrc.indexOf("function " + fn) + 600);
+    assert.ok(body.includes("ensureCrewGlb();"), `${fn} must request the crew GLB`);
+  }
+  const perfSrc = fs.readFileSync(path.join(ROOT, "epiphany_perf.js"), "utf8");
+  assert.equal(perfSrc.includes('preloadUrl("assets/act2_props.glb")'), false, "epiphany_perf.js must not warm Act 2 props at startup");
+});
+
+test("createQualityLadderGovernor steps down within a second of slow frames, ignores spikes, and recovers slowly", () => {
+  const applied = [];
+  const gov = PERF.createQualityLadderGovernor({ levels: [{ q: 0 }, { q: 1 }, { q: 2 }], apply: (lvl, i) => applied.push(i) });
+  let t = 0;
+  const run = (ms, frames) => { for (let i = 0; i < frames; i++) { t += ms; gov.record(ms, t); } };
+
+  // Steady 60 fps with an occasional 200 ms hitch: no change
+  for (let k = 0; k < 10; k++) { run(16.7, 30); run(200, 1); }
+  assert.equal(gov.getLevel(), 0, "isolated hitches must not lower quality");
+
+  // Sustained 25 fps: one step down within a second, then the next after more slow frames
+  const slowStart = t;
+  while (gov.getLevel() === 0 && t - slowStart < 3000) run(40, 1);
+  assert.equal(gov.getLevel(), 1);
+  assert.ok(t - slowStart <= 1000, `first step down took ${t - slowStart} ms`);
+  run(40, 60);
+  assert.equal(gov.getLevel(), 2, "keeps stepping down while still slow");
+  run(40, 200);
+  assert.equal(gov.getLevel(), 2, "stops at the last level");
+
+  // Fast again: no step up before the hold, one step up after it
+  run(16.7, 240);
+  assert.equal(gov.getLevel(), 2, "must not recover within 4 s");
+  run(16.7, 120);
+  assert.equal(gov.getLevel(), 1, "recovers one level after about 5 s at full rate");
+
+  // Slow right after recovering: the next recovery waits twice as long
+  run(40, 40);
+  assert.equal(gov.getLevel(), 2);
+  assert.equal(gov.getStats().upHoldMs, 10000);
+  assert.deepEqual(applied, [1, 2, 1, 2]);
+});
+
+// A stub space for createSceneGate: a recording loading screen and hooks the test drives by hand.
+function stubSpace(extra) {
+  const log = { shown: 0, lifted: 0, looks: [], gpu: [], resets: 0, opened: 0, status: "" };
+  const boot = { set: function (step, frac, label, status) { if (status) log.status = status; }, show: function () { log.shown++; }, lift: function () { log.lifted++; } };
+  const cfg = Object.assign({
+    name: "stub",
+    boot: boot,
+    texts: { downloading: "Downloading stub models", ready: "Stub ready" },
+    gpuPrep: function (fracBase) { log.gpu.push(fracBase); return true; },
+    resetGpu: function () { log.resets++; },
+    getLook: function () { return { yaw: 0.5, pitch: -0.1 }; },
+    setLook: function (yaw, pitch) { log.looks.push([Number(yaw.toFixed(4)), pitch]); },
+    onOpen: function () { log.opened++; }
+  }, extra || {});
+  return { gate: PERF.createSceneGate(cfg), log: log };
+}
+
+test("createSceneGate holds a space through download, GPU prep, the click, a warm-up turn and steady frames", () => {
+  const { gate, log } = stubSpace({ fallbackBytes: { "assets/lot.glb": 4 * 1048576 } });
+  gate.expect("lot");
+  const onProgress = gate.trackBytes("assets/lot.glb");
+  // No Content-Length: the bar uses the manifest size instead of freezing
+  onProgress({ loaded: 1048576, total: 0, lengthComputable: false });
+  assert.deepEqual(gate.bytesLabel(), { frac: 0.25, text: "1.0 of 4.0 MB" });
+  let t = 0;
+  assert.equal(gate.tick(t += 16), false, "nothing renders while files download");
+  assert.equal(log.status, "Downloading stub models (1.0 of 4.0 MB)");
+  gate.done("lot");
+  assert.equal(gate.tick(t += 16), true, "prepared behind the title");
+  assert.deepEqual(log.gpu, [0]);
+  assert.equal(gate.getState().stage, "title");
+  assert.equal(gate.inputBlocked(), false, "no session yet, nothing to block");
+
+  let readyRuns = 0;
+  gate.whenReady(function () { readyRuns++; });
+  gate.startSession();
+  assert.equal(log.shown, 1);
+  assert.equal(gate.inputBlocked(), true);
+  gate.tick(t += 16);
+  assert.equal(log.resets, 1, "the session prepares the GPU again");
+  assert.deepEqual(log.gpu, [0, 1]);
+  assert.equal(gate.getState().stage, "frames");
+  for (let i = 0; i < 9; i++) gate.tick(t += 16);
+  assert.equal(log.looks.length, 9, "eight views, then back to where the player was looking");
+  assert.deepEqual(log.looks[log.looks.length - 1], [0.5, -0.1]);
+  for (let i = 0; i < 5; i++) gate.tick(t += 16);
+  assert.equal(gate.isReady(), true);
+  assert.equal(gate.getState().timings.steady, true);
+  assert.equal(readyRuns, 1);
+  assert.equal(log.opened, 1);
+  assert.equal(log.lifted, 1);
+  assert.equal(gate.inputBlocked(), false);
+  gate.whenReady(function () { readyRuns++; });
+  assert.equal(readyRuns, 2, "a callback added after opening runs at once");
+});
+
+test("createSceneGate watchdog lifts after 20 s without progress, never while bytes arrive, and leave() drops the screen", () => {
+  const stuck = stubSpace();
+  stuck.gate.expect("lot");
+  const onProgress = stuck.gate.trackBytes("assets/lot.glb");
+  stuck.gate.startSession();
+  let t = 0;
+  // Bytes keep arriving for 40 s: a slow connection, not a stall
+  for (let i = 1; i <= 400; i++) { onProgress({ loaded: i * 2000, total: 0, lengthComputable: false }); stuck.gate.tick(t += 100); }
+  assert.equal(stuck.gate.isReady(), false);
+  // Then nothing for 20 s
+  for (let i = 0; i < 199; i++) stuck.gate.tick(t += 100);
+  assert.equal(stuck.gate.isReady(), false);
+  stuck.gate.tick(t += 200);
+  assert.equal(stuck.gate.isReady(), true);
+  assert.match(stuck.gate.getState().timings.watchdog, /^assets\|Downloading stub models\|lot\|/);
+  assert.equal(stuck.log.lifted, 1);
+
+  const left = stubSpace();
+  left.gate.startSession();
+  left.gate.tick(16);
+  left.gate.leave();
+  assert.equal(left.log.lifted, 1);
+  assert.equal(left.gate.inputBlocked(), false);
+  assert.equal(left.gate.isReady(), false, "it can still open later");
+});
+
+test("Path tracer texture array stays under the browser's 1 GiB allocation limit with readable layers", () => {
+  const LOOKDEV = require(path.join(ROOT, "epiphany_lookdev.js"));
+  const LIMIT = 1024 * 1048576;
+  for (const layers of [1, 50, 256, 357, 600, 1000, 4096]) {
+    const size = LOOKDEV.ptTextureLayerSize(layers);
+    assert.ok(size <= 1024 && size % 32 === 0, `layer size ${size} for ${layers} layers`);
+    assert.ok(size * size * 4 * layers <= LOOKDEV.PT_TEXTURE_ARRAY_BUDGET_BYTES, `${layers} layers at ${size} px exceed the budget`);
+    assert.ok(LOOKDEV.PT_TEXTURE_ARRAY_BUDGET_BYTES < LIMIT);
+  }
+  assert.equal(LOOKDEV.ptTextureLayerSize(100), 1024, "a small scene keeps full-size layers");
+  // Every image in the garage GLBs, plus room for the procedural PBR classes, lightmap and probes
+  let images = 0;
+  for (const f of ["garage.glb", "garage_shell.glb", "garage_car.glb", "thermolock82.glb"]) {
+    const p = path.join(ROOT, "assets", f);
+    if (!fs.existsSync(p)) continue;
+    const buf = fs.readFileSync(p);
+    images += (JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString()).images || []).length;
+  }
+  const layers = images + 40;
+  const size = LOOKDEV.ptTextureLayerSize(layers);
+  assert.ok(size >= 512, `the garage's ${layers} path tracer texture layers would shrink to ${size} px; dedupe or trim textures before adding more`);
+  const lookdevSrc = fs.readFileSync(path.join(ROOT, "epiphany_lookdev.js"), "utf8");
+  assert.match(lookdevSrc, /pt\.textureSize\.set\(layerSize, layerSize\);\s*\n\s*const t0[^\n]*\n\s*await withUpstreamPtWarnFilterAsync\(function \(\) \{\s*\n\s*return pt\.setScene/, "the layer size must be set right before setScene");
+});
+
+test("createSpaceLoader loads a prologue space behind its gate and fetches the next spaces ahead by phase", async () => {
+  const fetched = [];
+  const fakeFetch = function (url) {
+    fetched.push(url);
+    const data = new Uint8Array(url.length * 1000);
+    const half = data.byteLength / 2;
+    let step = 0;
+    const body = { getReader: function () { return { read: function () {
+      step++;
+      if (step === 1) return Promise.resolve({ done: false, value: data.subarray(0, half) });
+      if (step === 2) return Promise.resolve({ done: false, value: data.subarray(half) });
+      return Promise.resolve({ done: true });
+    } }; } };
+    return Promise.resolve({ ok: true, body: body, headers: { get: function () { return null; } } });
+  };
+  const cache = PERF.createAssetPreloadCache({ fetch: fakeFetch });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const loader = PERF.createSpaceLoader({
+    cache: cache,
+    isAvailable: (url) => url !== "assets/unshipped.glb",
+    spaces: {
+      lot: { files: ["assets/lot.glb", "assets/car.glb", "assets/unshipped.glb"] },
+      interior: { files: ["assets/interior.glb"] },
+      garage: { files: ["assets/car.glb", "assets/garage.glb"] }
+    },
+    phases: { lot: { space: "lot", prefetch: ["interior"] }, drive: { prefetch: ["garage"] } }
+  });
+  assert.deepEqual(loader.filesFor("lot"), ["assets/lot.glb", "assets/car.glb"], "a file this build does not ship is skipped");
+
+  // The gate waits for the space's files and the bar follows the streamed bytes
+  const { log } = stubSpace();
+  const boot = { set: function (step, frac, label, status) { if (status) log.status = status; }, show: function () {}, lift: function () {} };
+  const gate = loader.enter("lot", { boot: boot, gpuPrep: () => true, getLook: () => ({ yaw: 0, pitch: 0 }), setLook: () => {} });
+  assert.equal(gate.tick(16), false, "the lot does not render while its files download");
+  assert.equal(loader.onPhase("lot"), "lot");
+  assert.equal(loader.onPhase("lot"), null, "a phase acts once");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(gate.tick(32), true, "files in, the lot is prepared behind the title");
+  const lotMb = (("assets/lot.glb".length + "assets/car.glb".length) * 1000 / 1048576).toFixed(1);
+  assert.equal(gate.bytesLabel().text, lotMb + " of " + lotMb + " MB", "streamed bytes count without a Content-Length");
+  assert.ok(fetched.includes("assets/interior.glb"), "the interior downloads once the lot is in");
+  assert.ok(!fetched.includes("assets/garage.glb"), "the garage waits for the drive");
+  assert.equal(fetched.filter((u) => u === "assets/lot.glb").length, 1, "the gate and the prefetch share one download");
+
+  loader.onPhase("drive");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.ok(fetched.includes("assets/garage.glb"), "the garage downloads during the drive");
+  assert.equal(fetched.filter((u) => u === "assets/car.glb").length, 1, "the car from the lot is reused for the garage");
+  assert.deepEqual(loader.getStats().prefetched, ["lot", "interior", "garage"]);
 });

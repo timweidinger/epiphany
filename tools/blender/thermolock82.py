@@ -387,6 +387,19 @@ def finalize_mesh(name, bm, mat, location_gltf=(0, 0, 0), smooth_angle=35.0, uv_
     bpy.context.collection.objects.link(obj)
     obj.location = g2b(*location_gltf)
 
+    # Machined parts are deburred: every sharp corner carries a small rounded chamfer that catches a thin line of
+    # light. Razor-sharp CG edges show at hand distance, so bevel corners sharper than the split angle by 0.3 mm.
+    bev = obj.modifiers.new("Deburr", "BEVEL")
+    bev.width = 0.0003
+    bev.segments = 2
+    bev.limit_method = "ANGLE"
+    bev.angle_limit = math.radians(smooth_angle)
+    bev.use_clamp_overlap = True
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.modifier_apply(modifier=bev.name)
+    obj.select_set(False)
+
     # Edge-split sharp machined corners while keeping cylindrical turns silky smooth
     mod = obj.modifiers.new("EdgeSplit", "EDGE_SPLIT")
     mod.split_angle = math.radians(smooth_angle)
@@ -1138,45 +1151,45 @@ MAT_CENTER = (0.0, 0.904, -2.48)
 PARTS_SPEC = [
     # (id, idx, name, subassembly, material, tool, unitCostUsd, torqueNm, installedPos, explodedOffset, trayLocalXZ, trayRotDeg, restHalfH)
     ("part_01", 1, "Main 3-Way Valve Housing", "A: Housing & Ports", "CNC-milled 6061-T6 aluminum, Type III hard anodized", "Soft-jaw bench vise", 22.5, 0,
-     [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [-0.24, -0.04], [0, 12, 0], 0.052),
+     [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [-0.314, 0.0], [0, 12, 0], 0.052),
     ("part_02", 2, "PTFE-Bronze Guide Bushing", "A: Housing & Ports", "Sintered SAE 841 PTFE-impregnated bronze", "Manual arbor press + bushing driver", 2.4, 0,
-     [-0.022, 0.0, 0.0], [0.095, 0.0, 0.0], [-0.34, 0.14], [0, 0, 90], 0.015),
+     [-0.022, 0.0, 0.0], [0.095, 0.0, 0.0], [-0.39, 0.17], [0, 0, 90], 0.015),
     ("part_03", 3, "Primary Coolant Inlet Barb Fitting", "A: Housing & Ports", "CNC-turned C36000 free-machining brass", "24 mm open-end wrench + PTFE sealant", 3.2, 18,
-     [-0.092, 0.0, 0.0], [-0.095, 0.0, 0.0], [-0.22, 0.14], [0, 18, 0], 0.021),
+     [-0.092, 0.0, 0.0], [-0.095, 0.0, 0.0], [-0.31, 0.17], [0, 18, 0], 0.021),
     ("part_04", 4, "Bypass Recirculation Barb Fitting", "A: Housing & Ports", "CNC-turned C36000 free-machining brass", "24 mm open-end wrench + PTFE sealant", 3.2, 18,
-     [-0.020, 0.0, 0.068], [0.0, 0.0, 0.092], [-0.11, 0.14], [0, -15, 0], 0.021),
+     [-0.020, 0.0, 0.068], [0.0, 0.0, 0.092], [-0.235, 0.17], [0, -15, 0], 0.021),
     ("part_05", 5, "Thermal Wax Element Cup", "B: Wax Thermal Cartridge", "Deep-drawn C26000 brass cup with 82C paraffin wax", "85C verification mug + gloved placement", 9.8, 0,
-     [-0.012, 0.0, 0.0], [0.160, 0.0, 0.0], [-0.06, -0.14], [0, 22, 0], 0.021),
+     [-0.012, 0.0, 0.0], [0.160, 0.0, 0.0], [-0.3905, -0.17], [0, 22, 0], 0.021),
     ("part_06", 6, "Actuator Diaphragm Boot", "B: Wax Thermal Cartridge", "Peroxide-cured EPDM elastomer (70 Shore A)", "Glycol assembly lube + nylon stylus", 1.6, 0,
-     [0.008, 0.0, 0.0], [0.210, 0.0, 0.0], [0.04, -0.14], [0, 0, 90], 0.012),
+     [0.008, 0.0, 0.0], [0.210, 0.0, 0.0], [-0.3265, -0.17], [0, 0, 90], 0.012),
     ("part_07", 7, "Hardened Actuator Thrust Pin", "B: Wax Thermal Cartridge", "Centerless-ground 17-4PH H900 stainless steel", "Digital vernier caliper + hand insert", 2.1, 0,
-     [0.032, 0.0, 0.0], [0.245, 0.0, 0.0], [0.13, -0.14], [0, 8, 0], 0.006),
+     [0.032, 0.0, 0.0], [0.245, 0.0, 0.0], [-0.2585, -0.17], [0, 8, 0], 0.006),
     ("part_08", 8, "Actuator Retention Circlip", "B: Wax Thermal Cartridge", "Spring-tempered 301 stainless steel", "Internal snap-ring pliers", 0.45, 0,
-     [0.004, 0.0, 0.0], [0.225, 0.062, 0.0], [0.22, -0.14], [0, 0, 90], 0.002),
+     [0.004, 0.0, 0.0], [0.225, 0.062, 0.0], [-0.187, -0.17], [0, 0, 90], 0.002),
     ("part_09", 9, "Air-Bleed Jiggle-Pin Check Valve", "B: Wax Thermal Cartridge", "Stamped 304 stainless steel", "Needle-nose tweezers + staking punch", 0.75, 0,
-     [0.018, 0.024, 0.0], [0.335, 0.068, 0.0], [0.30, -0.14], [0, 25, 0], 0.006),
+     [0.018, 0.024, 0.0], [0.335, 0.068, 0.0], [-0.136, -0.17], [0, 25, 0], 0.006),
     ("part_10", 10, "Primary Dual-Action Valve Spool", "C: Spool & Fail-Safe", "Precision-turned 316L stainless steel", "0.05 mm feeler gauge + hand slide", 8.6, 0,
-     [0.014, 0.0, 0.0], [0.340, 0.0, 0.0], [-0.04, 0.01], [0, 0, 90], 0.021),
+     [0.014, 0.0, 0.0], [0.340, 0.0, 0.0], [-0.074, -0.17], [0, 0, 90], 0.021),
     ("part_11", 11, "Radiator Port Face Seal Ring", "C: Spool & Fail-Safe", "Molded peroxide-cured EPDM (70 Shore A)", "Non-marring nylon O-ring pick", 1.35, 0,
-     [0.034, 0.0, 0.0], [0.390, 0.0, 0.0], [0.06, 0.01], [0, 0, 90], 0.005),
+     [0.034, 0.0, 0.0], [0.390, 0.0, 0.0], [0.012, -0.17], [0, 0, 90], 0.005),
     ("part_12", 12, "Primary Calibrated Return Spring", "C: Spool & Fail-Safe", "Shot-peened 302 stainless steel helical spring", "Bench spring compressor fork", 2.25, 0,
-     [0.048, 0.0, 0.0], [0.455, 0.0, 0.0], [0.16, 0.01], [0, 12, 0], 0.024),
+     [0.048, 0.0, 0.0], [0.455, 0.0, 0.0], [0.0935, -0.17], [0, 12, 0], 0.024),
     ("part_13", 13, "Fail-Safe Over-Pressure Relief Disc", "C: Spool & Fail-Safe", "Stamped 304 stainless steel", "Alignment mandrel + hand placement", 1.9, 0,
-     [0.036, 0.0, 0.0], [0.515, 0.0, 0.0], [0.26, 0.01], [0, 0, 90], 0.004),
+     [0.036, 0.0, 0.0], [0.515, 0.0, 0.0], [0.174, -0.17], [0, 0, 90], 0.004),
     ("part_14", 14, "Fail-Safe Relief Wave Spring", "C: Spool & Fail-Safe", "17-7PH stainless steel conical wave spring", "Centering pin snap-fit", 1.4, 0,
-     [0.044, 0.0, 0.0], [0.560, 0.0, 0.0], [0.35, 0.01], [0, 0, 90], 0.007),
+     [0.044, 0.0, 0.0], [0.560, 0.0, 0.0], [0.2515, -0.17], [0, 0, 90], 0.007),
     ("part_15", 15, "Housing Main Cover O-Ring", "D: Cover & Fastening", "Peroxide-cured EPDM AS568-136 static O-ring", "Nylon O-ring pick + glycol lube", 1.1, 0,
-     [0.052, 0.0, 0.0], [0.605, 0.0, 0.0], [0.02, 0.14], [0, 0, 90], 0.004),
+     [0.052, 0.0, 0.0], [0.605, 0.0, 0.0], [0.36, -0.17], [0, 0, 90], 0.004),
     ("part_16", 16, "Radiator Outlet Dome End Cap", "D: Cover & Fastening", "CNC-milled 6061-T6 aluminum, 19 mm beaded neck", "Alignment dowel + hand seat", 12.4, 0,
-     [0.055, 0.0, 0.0], [0.665, 0.0, 0.0], [0.16, 0.14], [0, -18, 0], 0.054),
+     [0.055, 0.0, 0.0], [0.665, 0.0, 0.0], [0.136, 0.166], [0, -18, 0], 0.050),
     ("part_17", 17, "Cover Flange Bolt #1 (0-Deg Boss)", "D: Cover & Fastening", "A4-80 stainless steel M6x25 SHCS + captive washer", "1/4-inch click torque wrench (5 mm hex)", 0.65, 10,
-     [0.068, 0.054, 0.0], [0.765, 0.024, 0.0], [0.29, 0.12], [0, 10, 0], 0.010),
+     [0.068, 0.054, 0.0], [0.765, 0.024, 0.0], [0.27, 0.12], [0, 10, 0], 0.010),
     ("part_18", 18, "Cover Flange Bolt #2 (120-Deg Boss)", "D: Cover & Fastening", "A4-80 stainless steel M6x25 SHCS + captive washer", "1/4-inch click torque wrench (5 mm hex)", 0.65, 10,
-     [0.068, -0.027, 0.04677], [0.765, -0.012, 0.022], [0.33, 0.15], [0, 10, 0], 0.010),
+     [0.068, -0.027, 0.04677], [0.765, -0.012, 0.022], [0.27, 0.16], [0, 10, 0], 0.010),
     ("part_19", 19, "Cover Flange Bolt #3 (240-Deg Boss)", "D: Cover & Fastening", "A4-80 stainless steel M6x25 SHCS + captive washer", "1/4-inch click torque wrench (5 mm hex)", 0.65, 10,
-     [0.068, -0.027, -0.04677], [0.765, -0.012, -0.022], [0.37, 0.12], [0, 10, 0], 0.010),
+     [0.068, -0.027, -0.04677], [0.765, -0.012, -0.022], [0.27, 0.2], [0, 10, 0], 0.010),
     ("part_20", 20, "Diagnostic Temp-Sensor Port Plug", "D: Cover & Fastening", "C36000 brass M12x1.5 hex plug + EPDM Dowty seal", "17 mm crowfoot torque wrench", 1.85, 18,
-     [0.008, 0.056, 0.0], [0.0, 0.115, 0.0], [-0.34, -0.14], [0, 0, 0], 0.016),
+     [0.008, 0.056, 0.0], [0.0, 0.115, 0.0], [0.36, 0.166], [0, 0, 0], 0.016),
 ]
 
 

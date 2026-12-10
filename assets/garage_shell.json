@@ -1,0 +1,197 @@
+{
+ "glb": "assets/garage_shell.glb",
+ "units": "meters_gltf_yup",
+ "room": {
+  "x": [
+   -3.4,
+   3.4
+  ],
+  "y": [
+   0.0,
+   3.0
+  ],
+  "z": [
+   -3.15,
+   3.15
+  ],
+  "joistBottomY": 2.765
+ },
+ "requiredNodes": [
+  "garage_shell",
+  "garage_wall_back",
+  "garage_wall_left",
+  "garage_wall_right",
+  "garage_wall_front",
+  "garage_floor",
+  "garage_driveway",
+  "garage_floor_stains",
+  "garage_ceiling_sheathing",
+  "garage_ceiling_joists",
+  "garage_door",
+  "garage_door_panel_0",
+  "garage_door_panel_1",
+  "garage_door_panel_2",
+  "garage_door_panel_3",
+  "garage_door_handle",
+  "garage_door_tracks",
+  "prop_house_door",
+  "garage_window",
+  "window_glass",
+  "window_backdrop",
+  "garage_conduit",
+  "garage_breaker_panel",
+  "garage_shop_light"
+ ],
+ "garageDoor": {
+  "width": 4.88,
+  "height": 2.134,
+  "sections": 4,
+  "sectionHeight": 0.529,
+  "planeZ": 3.087,
+  "trackRadius": 0.3,
+  "horizontalTrackY": 2.254
+ },
+ "window": {
+  "z": [
+   -0.36,
+   1.26
+  ],
+  "y": [
+   1.26,
+   2.04
+  ],
+  "x": -3.4
+ },
+ "collisionBoxes": [
+  {
+   "name": "col_wall_back",
+   "center": [
+    0,
+    1.5,
+    -3.26
+   ],
+   "half": [
+    3.6,
+    1.5,
+    0.11
+   ]
+  },
+  {
+   "name": "col_wall_left",
+   "center": [
+    -3.51,
+    1.5,
+    0
+   ],
+   "half": [
+    0.11,
+    1.5,
+    3.4
+   ]
+  },
+  {
+   "name": "col_wall_right",
+   "center": [
+    3.51,
+    1.5,
+    0
+   ],
+   "half": [
+    0.11,
+    1.5,
+    3.4
+   ]
+  },
+  {
+   "name": "col_wall_front_left",
+   "center": [
+    -3.02,
+    1.5,
+    3.26
+   ],
+   "half": [
+    0.5800000000000001,
+    1.5,
+    0.11
+   ]
+  },
+  {
+   "name": "col_wall_front_right",
+   "center": [
+    3.02,
+    1.5,
+    3.26
+   ],
+   "half": [
+    0.5800000000000001,
+    1.5,
+    0.11
+   ]
+  },
+  {
+   "name": "col_garage_door_closed",
+   "center": [
+    0,
+    1.067,
+    3.0869999999999997
+   ],
+   "half": [
+    2.465,
+    1.067,
+    0.06
+   ],
+   "dynamic": "garage_door"
+  },
+  {
+   "name": "col_house_door_step",
+   "center": [
+    3.2399999999999998,
+    0.085,
+    0.8
+   ],
+   "half": [
+    0.16,
+    0.085,
+    0.58
+   ]
+  },
+  {
+   "name": "col_breaker_panel",
+   "center": [
+    -3.05,
+    1.42,
+    -3.093
+   ],
+   "half": [
+    0.305,
+    0.405,
+    0.057
+   ]
+  },
+  {
+   "name": "col_breaker_lb",
+   "center": [
+    -3.1199999999999997,
+    0.55,
+    -3.1149999999999998
+   ],
+   "half": [
+    0.03,
+    0.08,
+    0.035
+   ]
+  }
+ ],
+ "supersedesInGarageGlb": [
+  "garage_floor",
+  "garage_cmu_walls",
+  "garage_drywall",
+  "garage_window",
+  "garage_rafters",
+  "garage_shop_light",
+  "garage_conduit",
+  "garage_door",
+  "prop_house_door",
+  "floor_oil_stains"
+ ]
+}

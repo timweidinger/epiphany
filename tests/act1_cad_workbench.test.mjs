@@ -10,6 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
 const sim = require("../sim.js");
+sim.setActsUnlocked(5); // this file covers the later acts, which the live game keeps locked
 const act2 = require("../act2_hustle.js");
 const thermolockJson = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets/thermolock82.json"), "utf8")
@@ -176,7 +177,7 @@ test("Campaign progress journey ribbon derives exact Act 1 -> Act 2 -> Act 3+ ->
   assert.equal(j.steps[1].status, "active");
   assert.equal(j.steps[2].status, "locked");
 
-  // 3. Hire Act 2 Home Depot day-labor crew -> Step 2 done, Step 3 active
+  // 3. Hire Act 2 Home Supply Depot day-labor crew -> Step 2 done, Step 3 active
   s = act2.depotPool(s, 42).state;
   const worker = s.act2.dailyPool.find((c) => c.id === "carlos_m");
   s = act2.negotiateWorker(s, worker.id, worker.askRate + 4).state;

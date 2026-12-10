@@ -16,6 +16,8 @@ Exports (relative to repo root):
 import json
 import math
 import os
+import struct
+import tempfile
 import numpy as np
 import bpy
 import bmesh
@@ -49,6 +51,37 @@ os.makedirs(PROOF_DIR, exist_ok=True)
 # ---------------------------------------------------------------------------
 def g2b(gx, gy, gz):
     return Vector((gx, -gz, gy))
+
+
+_LAYOUT_MOVES = None
+
+
+def layout_moves():
+    """garage_world.js LAYOUT as {node name: column-major glTF 4x4}, read through tools/blender/shell_lightmap_layout.mjs
+    so the contact AO is baked where the game places the props (needs node on PATH)."""
+    global _LAYOUT_MOVES
+    if _LAYOUT_MOVES is None:
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if node is None:
+            raise RuntimeError("node must be on PATH: the contact AO bake reads the room LAYOUT from garage_world.js")
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "layout.json")
+            subprocess.run([node, os.path.join(REPO_ROOT, "tools", "blender", "shell_lightmap_layout.mjs"), out], check=True)
+            with open(out) as f:
+                data = json.load(f)
+        _LAYOUT_MOVES = {n: mv["matrix"] for mv in data["moves"] for n in mv["nodes"]}
+    return _LAYOUT_MOVES
+
+
+def layout_place(node, cx, cz, yaw_deg=0.0):
+    """A ground-plane point and yaw that belong to garage.glb node 'node', moved by its LAYOUT entry."""
+    m = layout_moves().get(node)
+    if m is None:
+        return cx, cz, yaw_deg
+    return (m[0] * cx + m[8] * cz + m[12], m[2] * cx + m[10] * cz + m[14],
+            yaw_deg + math.degrees(math.atan2(m[8], m[0])))
 
 
 def reset_scene():
@@ -281,6 +314,37 @@ def _make_image_rgba(name, rgba, colorspace="sRGB"):
     return img
 
 
+# ---------------------------------------------------------------------------
+# Vector Label Art (tools/label_art): Crisp Dials, Charts, Drawings & Product Labels
+# ---------------------------------------------------------------------------
+LABEL_ART_DIR = os.path.join(REPO_ROOT, "tools", "label_art", "out")
+# glTF image name -> art file. export_glb() embeds these files byte for byte, because Blender's
+# exporter would re-encode them at the scene-wide JPEG quality and smear the print.
+_LABEL_ART_EMBEDS = {}
+# glTF image names that export_glb() re-encodes from Blender at high JPEG quality (stamped lettering).
+_HQ_JPEG_IMAGES = set()
+
+
+def _load_label_art(name, embed_as=None):
+    """Load tools/label_art/out/<name>.webp as a bottom-up float32 sRGB array (Blender image row order)."""
+    path = os.path.join(LABEL_ART_DIR, name + ".webp")
+    img = bpy.data.images.load(path)
+    w, h = img.size[0], img.size[1]
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)
+    if embed_as:
+        _LABEL_ART_EMBEDS[embed_as] = path
+    return buf.reshape((h, w, 4))[:, :, :3].copy()
+
+
+def _load_label_mask(name, w, h):
+    """Load a white-on-black lettering mask and box-filter it down to w x h (bottom-up, 0..1)."""
+    art = _load_label_art(name)[:, :, 0]
+    fy, fx = art.shape[0] // h, art.shape[1] // w
+    return art[:h * fy, :w * fx].reshape(h, fy, w, fx).mean(axis=(1, 3))
+
+
 def _get_gltf_occlusion_group():
     """Return or create Blender's standard glTF Material Output node group so ORM Red exports as occlusionTexture."""
     grp_name = "glTF Material Output"
@@ -460,20 +524,19 @@ def _build_branded_label_materials(mats):
     # Shared subtle paper-wear normal map for branded shelf containers (192px keeps GLB texture footprint tiny!)
     S = 192
     shared_lbl_nrm = _make_image("Shared_LabelWear_192_normal", _height_to_normal(_fbm(S, [6, 16, 48], 201), 0.9), "Non-Color")
-    # A. 5W-30 SYNTHETIC MOTOR OIL jug wrap (weathered dark amber-charcoal HDPE jug with scuffed gold/black label)
+    # Wall phone key caps and number card (tools/label_art phone_keypad, 768 x 512)
+    img = _load_label_art("phone_keypad", embed_as="Mat_Phone_Keypad_albedo")
+    n_wear = _fbm(S, [6, 16, 48], 214)
+    orm = np.stack([
+        np.clip(0.86 + 0.14 * n_wear, 0.70, 1.0),
+        np.clip(0.46 + 0.18 * (1.0 - n_wear), 0.36, 0.70),
+        np.full((S, S), 0.0, dtype=np.float32),
+    ], axis=-1)
+    mats["phone_keypad"] = make_pbr_mat("Mat_Phone_Keypad", img, orm, shared_lbl_nrm, normal_strength=0.15)
+
+    # A. 5W-30 SYNTHETIC MOTOR OIL jug wrap (vector art from tools/label_art, 768px)
     n_wear = _fbm(S, [6, 16, 48], 201)
-    img = np.zeros((S, S, 3), dtype=np.float32)
-    img[:, :, :] = (0.09, 0.08, 0.06)
-    _draw_rect(img, 14, 26, 178, 166, (0.08, 0.085, 0.095))
-    _draw_rect(img, 14, 26, 178, 46, (0.52, 0.36, 0.08))
-    _draw_rect(img, 14, 46, 178, 52, (0.42, 0.08, 0.06))
-    _draw_rect(img, 14, 154, 178, 166, (0.46, 0.32, 0.07))
-    _draw_text(img, 14, 31, "APEX SYNTH", 2, (0.07, 0.07, 0.08), center_w=164)
-    _draw_rect(img, 26, 60, 166, 100, (0.12, 0.10, 0.07))
-    _draw_text(img, 26, 68, "5W-30", 4, (0.76, 0.58, 0.18), center_w=140)
-    _draw_text(img, 14, 110, "SYNTH OIL", 2, (0.68, 0.66, 0.60), center_w=164)
-    _draw_text(img, 14, 130, "API SP 1 QT", 2, (0.56, 0.56, 0.54), center_w=164)
-    img = _weather_label_img(img, n_wear, grime_strength=0.38, desat=0.25)
+    img = _load_label_art("label_motor_oil", embed_as="Mat_Label_MotorOil_albedo")
     orm = np.stack([
         np.clip(0.84 + 0.16 * n_wear, 0.62, 1.0),
         np.clip(0.38 + 0.24 * (1.0 - n_wear), 0.24, 0.72),
@@ -483,19 +546,9 @@ def _build_branded_label_materials(mats):
         "Mat_Label_MotorOil", img, orm, shared_lbl_nrm, normal_strength=0.22, clearcoat=0.25
     )
 
-    # B. BRAKE CLEANER aerosol can wrap (scuffed faded red/off-white shop spray can)
+    # B. BRAKE CLEANER aerosol can wrap (vector art from tools/label_art, 768px)
     n_wear = _fbm(S, [6, 16, 48], 202)
-    img = np.zeros((S, S, 3), dtype=np.float32)
-    img[:, :, :] = (0.62, 0.60, 0.55)
-    _draw_rect(img, 0, 0, 192, 54, (0.46, 0.07, 0.06))
-    _draw_rect(img, 0, 54, 192, 62, (0.09, 0.095, 0.10))
-    _draw_rect(img, 0, 146, 192, 192, (0.10, 0.105, 0.115))
-    _draw_rect(img, 0, 140, 192, 146, (0.64, 0.46, 0.10))
-    _draw_text(img, 0, 14, "SHOP PRO", 2, (0.78, 0.75, 0.68), center_w=192)
-    _draw_text(img, 0, 74, "BRAKE", 3, (0.44, 0.07, 0.06), center_w=192)
-    _draw_text(img, 0, 104, "CLEANER", 3, (0.10, 0.11, 0.12), center_w=192)
-    _draw_text(img, 0, 160, "FLAMMABLE", 2, (0.74, 0.58, 0.18), center_w=192)
-    img = _weather_label_img(img, n_wear, grime_strength=0.42, desat=0.28)
+    img = _load_label_art("label_brake_cleaner", embed_as="Mat_Label_BrakeCleaner_albedo")
     orm = np.stack([
         np.clip(0.84 + 0.16 * n_wear, 0.62, 1.0),
         np.clip(0.32 + 0.24 * (1.0 - n_wear), 0.20, 0.68),
@@ -526,16 +579,9 @@ def _build_branded_label_materials(mats):
         "Mat_Label_Coolant", img, orm, shared_lbl_nrm, normal_strength=0.20, clearcoat=0.25
     )
 
-    # D. PENETRATING OIL navy-and-ochre weathered aerosol wrap
+    # D. PENETRATING OIL navy-and-yellow aerosol wrap (vector art from tools/label_art, 768px)
     n_wear = _fbm(S, [6, 16, 48], 204)
-    img = np.zeros((S, S, 3), dtype=np.float32)
-    img[:, :, :] = (0.06, 0.11, 0.22)
-    _draw_rect(img, 0, 56, 192, 116, (0.66, 0.50, 0.12))
-    _draw_rect(img, 0, 116, 192, 122, (0.44, 0.08, 0.06))
-    _draw_text(img, 0, 18, "LUBE OIL", 2, (0.76, 0.78, 0.78), center_w=192)
-    _draw_text(img, 0, 72, "WD-82", 4, (0.07, 0.11, 0.20), center_w=192)
-    _draw_text(img, 0, 138, "PENETRANT", 2, (0.68, 0.70, 0.72), center_w=192)
-    img = _weather_label_img(img, n_wear, grime_strength=0.42, desat=0.28)
+    img = _load_label_art("label_wd_lube", embed_as="Mat_Label_PenetratingOil_albedo")
     orm = np.stack([
         np.clip(0.84 + 0.16 * n_wear, 0.62, 1.0),
         np.clip(0.30 + 0.22 * (1.0 - n_wear), 0.18, 0.64),
@@ -608,57 +654,15 @@ def _build_branded_label_materials(mats):
         "Mat_Label_PartsBin", img, orm, _height_to_normal(n_cb, 1.4), normal_strength=0.35
     )
 
-    # F. Aged Shop Wall Charts Atlas (1024x512: weathered yellowed paper, oily thumbprints, faded print ink!)
+    # F. Aged Shop Wall Charts Atlas (2048x1024 vector print; 1024x512 paper-wear roughness & normal)
     W, H = 1024, 512
     n_p = _fbm(512, [6, 18, 48, 128], 206)
     n_p_w = np.repeat(n_p, 2, axis=1)
     yy_w = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
     xx_w = np.linspace(0.0, 1.0, W, dtype=np.float32)[None, :]
-    img = np.zeros((H, W, 3), dtype=np.float32)
-    # Left panel (x: 0..512): Aged yellowed workshop Metric Torque Chart (soft weathered ink + oily grease smudges!)
-    _draw_rect(img, 0, 0, 512, 512, (0.62, 0.56, 0.44))
-    _draw_rect(img, 16, 16, 496, 496, (0.58, 0.52, 0.41))
-    _draw_rect(img, 26, 26, 486, 94, (0.16, 0.17, 0.18))
-    _draw_text(img, 26, 38, "METRIC TORQUE", 5, (0.78, 0.64, 0.34), center_w=460)
-    _draw_text(img, 26, 72, "FASTENER CONVERSION", 2, (0.68, 0.68, 0.64), center_w=460)
-    rows_txt = [
-        "M5  0.8   6.0 NM",
-        "M6  1.0  12.0 NM",
-        "M8  1.25 25.0 NM",
-        "M10 1.5  49.0 NM",
-        "M12 1.75 85.0 NM",
-        "M14 2.0 135.0 NM",
-    ]
-    for ri, line in enumerate(rows_txt):
-        ry = 122 + ri * 54
-        if ri % 2 == 0:
-            _draw_rect(img, 30, ry - 8, 482, ry + 34, (0.52, 0.47, 0.37))
-        col_t = (0.44, 0.14, 0.11) if ri == 1 else (0.17, 0.16, 0.15)
-        _draw_text(img, 46, ry + 4, line, 4, col_t)
-    _draw_text(img, 26, 456, "THERMOLOCK SPEC M6 = 12 NM", 2, (0.20, 0.19, 0.17), center_w=460)
-
-    # Right panel (x: 512..1024): Aged Blueprint Cooling Schematic
-    _draw_rect(img, 512, 0, 1024, 512, (0.11, 0.15, 0.20))
-    _draw_rect(img, 528, 16, 1008, 496, (0.10, 0.16, 0.24))
-    _draw_rect(img, 528, 16, 1008, 76, (0.14, 0.22, 0.32))
-    _draw_text(img, 528, 32, "THERMOLOCK-82 FLOW", 4, (0.74, 0.78, 0.80), center_w=480)
-    _draw_rect(img, 560, 118, 976, 122, (0.46, 0.60, 0.72))
-    _draw_rect(img, 560, 330, 976, 334, (0.46, 0.60, 0.72))
-    _draw_rect(img, 560, 118, 564, 334, (0.46, 0.60, 0.72))
-    _draw_rect(img, 972, 118, 976, 334, (0.46, 0.60, 0.72))
-    _draw_rect(img, 690, 165, 845, 285, (0.18, 0.30, 0.42))
-    _draw_rect(img, 735, 190, 800, 260, (0.68, 0.52, 0.22))
-    _draw_rect(img, 610, 215, 690, 238, (0.48, 0.64, 0.76))
-    _draw_rect(img, 845, 215, 925, 238, (0.28, 0.66, 0.46))
-    _draw_text(img, 540, 366, "BYPASS LOCK: 82C WAX", 3, (0.72, 0.78, 0.80), center_w=456)
-    _draw_text(img, 540, 410, "STROKE: 8.0MM  0 SCCM", 3, (0.36, 0.72, 0.52), center_w=456)
-    _draw_text(img, 540, 452, "REV A  DETROIT LAB", 3, (0.72, 0.60, 0.32), center_w=456)
-
-    # Soften digital ink slightly (realistic absorbed printer ink on matte shop paper!)
-    soft_ch = np.empty_like(img)
-    for c in range(3):
-        soft_ch[:, :, c] = _box_blur(img[:, :, c], radius=1)
-    img = 0.58 * img + 0.42 * soft_ch
+    # Torque chart (left half) and flow schematic (right half): vector art from tools/label_art at 2048x1024.
+    # The roughness, AO and normal maps below keep the paper wear at the original 1024x512.
+    img = _load_label_art("wall_charts", embed_as="Mat_Wall_Charts_albedo")
     # Yellowed paper edge vignette, creases & oily mechanic thumbprints on left torque chart!
     u_left = np.where(xx_w < 0.5, xx_w * 2.0, (xx_w - 0.5) * 2.0)
     edge_dist = np.minimum(np.minimum(u_left, 1.0 - u_left), np.minimum(yy_w, 1.0 - yy_w))
@@ -670,9 +674,6 @@ def _build_branded_label_materials(mats):
     smudge = np.clip((thumb1 * 0.55 + thumb2 * 0.42 + thumb3 * 0.34) * (0.65 + 0.55 * n_p_w), 0.0, 0.65)
     # Subtle horizontal fold crease across mid-chart
     crease = np.exp(-((yy_w - 0.51) / 0.008) ** 2) * 0.16 * (xx_w < 0.5).astype(np.float32)
-    img = img * (0.76 + 0.32 * n_p_w[:, :, None]) * paper_vig[:, :, None]
-    img = img * (1.0 - smudge[:, :, None] * 0.68) + np.array([0.08, 0.065, 0.045], dtype=np.float32) * (smudge[:, :, None] * 0.48)
-    img = np.clip(img * (1.0 - crease[:, :, None]), 0.02, 0.86)
     orm = np.stack([
         np.clip(0.86 + 0.14 * paper_vig - 0.18 * smudge, 0.58, 1.0),
         np.clip(0.84 + 0.10 * (1.0 - n_p_w) - 0.24 * smudge, 0.48, 0.96),
@@ -1355,10 +1356,12 @@ def build_materials():
 
     # 7G. AGED SOLID BRASS (512px: warm antique brushed/tarnished brass patina!)
     br_tarnish = _fbm(512, [6, 18, 48], 712)
-    brass_m = 0.65 * st512 + 0.35 * en512
+    # A metal's albedo is its reflectance color: near-uniform brass, slightly darker where tarnished.
+    # Brushing and wear live in roughness and the normal map, not in albedo streaks.
     brass_base = np.clip(
-        brass_m * np.array([1.22, 0.90, 0.36], dtype=np.float32) * (0.68 + 0.40 * br_tarnish[:, :, None]),
-        0.08, 0.84
+        np.array([0.78, 0.62, 0.32], dtype=np.float32)
+        * (0.88 + 0.12 * br_tarnish[:, :, None]) * (0.94 + 0.06 * stl512[:, :, None]),
+        0.05, 0.84
     )
     brass_orm = np.stack([
         np.clip(0.76 + 0.24 * br_tarnish, 0.54, 1.0),
@@ -1367,6 +1370,22 @@ def build_materials():
     ], axis=-1)
     mats["aged_brass"] = make_pbr_mat(
         "Mat_Aged_Brass", brass_base, brass_orm, _sobel_normal(0.55 * stl512 + 0.45 * enl512, 3.4), normal_strength=0.45
+    )
+    # The gauge bezel has hung on a shop bench for years: browner, duller brass with mottled brown tarnish and
+    # handling grime; the lathe recesses darken further through the baked crevice AO in its vertex colors.
+    gb_tarnish = np.clip(0.35 + 0.9 * (_fbm(512, [4, 12, 40], 733) - 0.5) + 0.25 * br_tarnish, 0.0, 1.0)
+    gauge_brass_base = np.clip(
+        np.array([0.64, 0.50, 0.29], dtype=np.float32) * (1.0 - 0.38 * gb_tarnish[:, :, None])
+        * np.array([1.0, 0.97, 0.92], dtype=np.float32) ** (gb_tarnish[:, :, None] * 3.0),
+        0.05, 0.80
+    )
+    gauge_brass_orm = np.stack([
+        np.clip(0.82 - 0.10 * gb_tarnish, 0.54, 1.0),
+        np.clip(0.36 + 0.26 * gb_tarnish + 0.06 * (1.0 - stl512), 0.30, 0.70),
+        np.clip(0.90 - 0.10 * gb_tarnish, 0.74, 0.96),
+    ], axis=-1)
+    mats["gauge_brass"] = make_pbr_mat(
+        "Mat_Aged_Brass_Gauge", gauge_brass_base, gauge_brass_orm, _sobel_normal(0.55 * stl512 + 0.45 * enl512, 3.4), normal_strength=0.45
     )
 
     # 7H. RED/BLACK BRAIDED THERMOCOUPLE SENSOR WIRE (256px diagonal woven jacket!)
@@ -1411,45 +1430,18 @@ def build_materials():
     )
     mats["caliper_bezel"] = make_simple_mat("Mat_Caliper_Bezel", (0.024, 0.026, 0.030), roughness=0.62, metallic=0.08)
 
+    # Caliper atlas: vector art from tools/label_art at 2048x1024. Top half (v 0.5..1): LCD faceplate
+    # with seven-segment readout and button legends. Bottom half (v 0..0.5): beam with true-to-size
+    # millimeter and inch graduations.
     S = 512
-    cal_img = np.zeros((S, S, 3), dtype=np.float32)
-    # Top half (v: 0.5..1.0 -> top-down y: 0..256): Deep matte charcoal LCD bezel around authentic olive-gray reflective LCD window ("82.00 MM")
-    _draw_rect(cal_img, 0, 0, 512, 256, (0.06, 0.065, 0.072))
-    _draw_rect(cal_img, 16, 16, 496, 206, (0.025, 0.028, 0.032))
-    _draw_rect(cal_img, 34, 34, 478, 182, (0.30, 0.35, 0.28))
-    # Deep recessed top/left bezel cast shadow inside the LCD glass pocket + crisp high-contrast dark LCD digits
-    _draw_rect(cal_img, 34, 34, 478, 52, (0.18, 0.21, 0.17))
-    _draw_rect(cal_img, 34, 34, 52, 182, (0.20, 0.23, 0.19))
-    _draw_text(cal_img, 50, 70, "82.00", 11, (0.20, 0.23, 0.19), center_w=340)
-    _draw_text(cal_img, 46, 66, "82.00", 11, (0.02, 0.03, 0.025), center_w=340)
-    _draw_text(cal_img, 394, 126, "MM", 4, (0.03, 0.04, 0.035))
-    _draw_text(cal_img, 54, 214, "IN/MM", 3, (0.64, 0.66, 0.68))
-    _draw_text(cal_img, 210, 214, "OFF/ON", 3, (0.64, 0.66, 0.68))
-    _draw_text(cal_img, 386, 214, "ZERO", 3, (0.82, 0.64, 0.18))
-    # Bottom half (v: 0.0..0.5 -> rows 0..256): Matching satin machined stainless beam (#8e969e) with bold high-contrast black millimeter engravings!
-    cal_ss_v = np.clip(0.56 + 0.045 * (ss_streak[0:256, :] - 0.5) + 0.035 * (ss_macro_s[0:256, :] - 0.5), 0.46, 0.64)
-    cal_steel = np.stack([cal_ss_v * 0.96, cal_ss_v * 1.01, cal_ss_v * 1.06], axis=-1)
-    cal_img[0:256, :, :] = np.clip(cal_steel, 0.0, 0.72)
-    # Dark engraved hairline guide strips along top & bottom beam rails
-    _draw_rect(cal_img, 0, 258, 512, 266, (0.14, 0.15, 0.16))
-    _draw_rect(cal_img, 0, 504, 512, 512, (0.14, 0.15, 0.16))
-    for mm in range(0, 150):
-        px = int(14 + (mm / 150.0) * 484)
-        is_cm = (mm % 10 == 0)
-        is_half = (mm % 5 == 0)
-        tick_h = 72 if is_cm else (50 if is_half else 32)
-        tw = 4 if is_cm else (3 if is_half else 2)
-        _draw_rect(cal_img, px, 264, px + tw, 264 + tick_h, (0.02, 0.022, 0.026))
-        _draw_rect(cal_img, px, 506 - tick_h, px + tw, 506, (0.02, 0.022, 0.026))
-        if is_cm and mm <= 140 and (mm % 10 == 0):
-            _draw_text(cal_img, px - (11 if mm >= 100 else 7), 354, str(mm), 3, (0.025, 0.028, 0.032))
+    cal_img = _load_label_art("caliper_lcd", embed_as="Mat_Caliper_LCD_albedo")
     cal_orm = np.stack([
         np.full((S, S), 0.94, dtype=np.float32),
         np.vstack([np.full((256, S), 0.28, dtype=np.float32), np.full((256, S), 0.24, dtype=np.float32)]),
         np.vstack([np.full((256, S), 0.90, dtype=np.float32), np.full((256, S), 0.05, dtype=np.float32)]),
     ], axis=-1)
     mats["caliper_lcd"] = make_pbr_mat(
-        "Mat_Caliper_LCD", np.clip(cal_img, 0.015, 0.78), cal_orm, ss_silky_nrm_img, normal_strength=0.16, clearcoat=0.16, coat_roughness=0.16
+        "Mat_Caliper_LCD", cal_img, cal_orm, ss_silky_nrm_img, normal_strength=0.16, clearcoat=0.16, coat_roughness=0.16
     )
 
     # 7J. CRISP FINE-GRAIN BEAD-BLASTED SAND-CAST ENGINE ALUMINUM (512px tight millimeter-scale sand-cast micro-grain, ZERO wavy blotches!)
@@ -1584,8 +1576,8 @@ def build_materials():
         "Mat_EPDM_Rubber_Hose", ep_base, ep_orm, _sobel_normal(ep_h, 2.6), normal_strength=0.58
     )
 
-    # 7J7. WEATHERED STAMPED STAINLESS 16-PSI RADIATOR PRESSURE CAP CROWN (128px brushed steel + stamped ring + worn warning graphic!)
-    S = 128
+    # 7J7. WEATHERED STAMPED STAINLESS 16-PSI RADIATOR PRESSURE CAP CROWN (256px brushed steel + stamped ring + vector warning lettering!)
+    S = 256
     yy_rc, xx_rc = np.meshgrid(np.linspace(-1.0, 1.0, S, dtype=np.float32), np.linspace(-1.0, 1.0, S, dtype=np.float32), indexing="ij")
     rr_rc = np.sqrt(xx_rc * xx_rc + yy_rc * yy_rc)
     rc_n = _fbm(S, [8, 24, 56], 742)
@@ -1597,10 +1589,9 @@ def build_materials():
     # Subtle weathered red caution band & dark stamped "16 PSI / 1.1 BAR" text
     red_ring = ((rr_rc > 0.56) & (rr_rc < 0.66)).astype(np.float32) * (0.55 + 0.45 * rc_n)
     rc_base = rc_base * (1.0 - 0.62 * red_ring[:, :, None]) + np.array([0.38, 0.06, 0.04], dtype=np.float32) * (0.62 * red_ring[:, :, None])
-    rc_txt = np.zeros((S, S, 3), dtype=np.float32)
-    _draw_text(rc_txt, 0, 44, "16 PSI", 2, (1.0, 1.0, 1.0), center_w=S)
-    _draw_text(rc_txt, 0, 68, "1.1 BAR", 2, (1.0, 1.0, 1.0), center_w=S)
-    rc_tm = rc_txt[:, :, 0] * 0.75
+    # The crown UV runs v toward +Z (seen from above, image-up points at the viewer), so flip the rows.
+    rc_tm = _load_label_mask("mask_rad_cap", S, S)[::-1] * 0.75
+    _HQ_JPEG_IMAGES.update(("Mat_Radiator_Cap_16PSI_albedo", "Mat_Radiator_Cap_16PSI_normal"))
     rc_base = rc_base * (1.0 - 0.68 * rc_tm[:, :, None]) + np.array([0.07, 0.07, 0.07], dtype=np.float32) * (0.68 * rc_tm[:, :, None])
     rc_h = np.clip(0.55 + 0.12 * rc_n - 0.42 * rc_groove - 0.24 * rc_tm, 0.0, 1.0)
     rc_orm = np.stack([
@@ -1635,8 +1626,8 @@ def build_materials():
         "Mat_Coolant_Cap_Blue", cb_base, cb_orm, _sobel_normal(0.55 * cb_knurl + 0.25 * cb_ring + 0.20 * cb_n, 2.2), normal_strength=0.46, clearcoat=0.30, coat_roughness=0.26
     )
 
-    # 7J9. MATTE RIBBED EPDM SERPENTINE BELT WITH FADED WHITE PRINTED PART-NUMBER WEAR (256x64px!)
-    Sw, Sh = 256, 64
+    # 7J9. MATTE RIBBED EPDM SERPENTINE BELT WITH FADED WHITE PRINTED PART-NUMBER WEAR (512x128px!)
+    Sw, Sh = 512, 128
     yy_sb = np.linspace(0.0, 1.0, Sh, dtype=np.float32)[:, None]
     xx_sb = np.linspace(0.0, 1.0, Sw, dtype=np.float32)[None, :]
     sb_n = _fbm(Sw, [8, 24, 64], 750)[:Sh, :]
@@ -1645,10 +1636,9 @@ def build_materials():
     sb_v = np.clip(0.018 + 0.008 * (sb_weave - 0.5) + 0.009 * (sb_n - 0.5) + 0.008 * sb_ribs, 0.010, 0.048)
     sb_base = np.stack([sb_v * 1.00, sb_v * 0.99, sb_v * 0.96], axis=-1)
     # Faded worn off-white printed part-number stencil along outer back of belt
-    sb_txt = np.zeros((Sh, Sw, 3), dtype=np.float32)
-    _draw_text(sb_txt, 18, 22, "6PK1145  EPDM  5060450", 1, (1.0, 1.0, 1.0))
     sb_wear = np.clip(0.28 + 0.55 * sb_n, 0.0, 0.72)
-    sb_tm = sb_txt[:, :, 0] * sb_wear
+    sb_tm = _load_label_mask("mask_belt", Sw, Sh) * sb_wear
+    _HQ_JPEG_IMAGES.add("Mat_Serpentine_Belt_albedo")
     sb_base = np.clip(sb_base + sb_tm[:, :, None] * np.array([0.28, 0.27, 0.24], dtype=np.float32), 0.010, 0.36)
     sb_orm = np.stack([
         np.clip(0.76 + 0.24 * sb_ribs, 0.54, 1.0),
@@ -1768,44 +1758,10 @@ def build_materials():
         "Mat_Corrugated_Cardboard", cb_base, cb_orm, _height_to_normal(0.6 * flute + 0.4 * cb_n, 1.8), normal_strength=0.45
     )
 
-    # 10. STAINED ENGINEERING SKETCH PAD WITH THERMOLOCK-82 CROSS-SECTION DIAGRAM (512px!)
+    # 10. STAINED ENGINEERING DRAWING: THERMOLOCK-82 CROSS-SECTION (1536px vector print, 512px paper normal)
     S = 512
-    y = np.linspace(0, 1, S, dtype=np.float32)[:, None]
-    x = np.linspace(0, 1, S, dtype=np.float32)[None, :]
     p_tex = _fbm(S, [6, 16, 48], 101)
-    paper = 0.74 + 0.10 * (p_tex - 0.5)
-    bp_base = np.stack([paper * 0.93, paper * 0.87, paper * 0.74], axis=-1)
-    g_pad = ((np.abs(((x * 28.0) % 1.0) - 0.5) > 0.46) | (np.abs(((y * 20.0) % 1.0) - 0.5) > 0.46)).astype(np.float32)
-    bp_base[:, :, 0] -= 0.04 * g_pad
-    bp_base[:, :, 1] -= 0.03 * g_pad
-    ink_col = (0.16, 0.15, 0.13)
-    _draw_rect(bp_base, 20, 20, 492, 24, ink_col)
-    _draw_rect(bp_base, 20, 488, 492, 492, ink_col)
-    _draw_rect(bp_base, 20, 20, 24, 492, ink_col)
-    _draw_rect(bp_base, 488, 20, 492, 492, ink_col)
-    _draw_text(bp_base, 32, 36, "THERMOLOCK-82 CROSS-SECTION", 2, (0.15, 0.14, 0.12))
-    _draw_rect(bp_base, 70, 130, 280, 134, ink_col)
-    _draw_rect(bp_base, 70, 310, 280, 314, ink_col)
-    _draw_rect(bp_base, 70, 130, 74, 314, ink_col)
-    _draw_rect(bp_base, 276, 130, 280, 314, ink_col)
-    for fx in range(105, 250, 24):
-        _draw_rect(bp_base, fx, 116, fx + 4, 130, ink_col)
-        _draw_rect(bp_base, fx, 314, fx + 4, 328, ink_col)
-    _draw_rect(bp_base, 135, 178, 215, 265, (0.52, 0.18, 0.13))
-    _draw_rect(bp_base, 141, 184, 209, 259, (0.72, 0.66, 0.55))
-    _draw_text(bp_base, 145, 214, "WAX 82C", 1, (0.48, 0.14, 0.12))
-    r_c = np.sqrt((x - 0.77) ** 2 + (y - 0.55) ** 2)
-    ring_ink = ((np.abs(r_c - 0.13) < 0.005) | (np.abs(r_c - 0.085) < 0.004) | (np.abs(r_c - 0.04) < 0.003))
-    bp_base[ring_ink] = ink_col
-    _draw_text(bp_base, 32, 365, "STROKE: 8.0 MM @ 88C", 2, (0.16, 0.15, 0.14))
-    _draw_text(bp_base, 32, 395, "TORQUE: 3X M6 @ 12 NM", 2, (0.16, 0.15, 0.14))
-    _draw_text(bp_base, 32, 425, "LEAK SPEC: 0.0 SCCM", 2, (0.14, 0.32, 0.20))
-    c_r = np.sqrt((x - 0.80) ** 2 + (y - 0.18) ** 2)
-    coffee = np.exp(-((c_r - 0.105) / 0.011) ** 2) * (0.55 + 0.45 * p_tex)
-    bp_base[:, :, 0] *= (1.0 - 0.34 * coffee)
-    bp_base[:, :, 1] *= (1.0 - 0.48 * coffee)
-    bp_base[:, :, 2] *= (1.0 - 0.64 * coffee)
-    bp_base = np.clip(bp_base, 0.02, 0.90)
+    bp_base = _load_label_art("blueprint_paper", embed_as="Mat_Blueprint_Paper_albedo")
     bp_orm = np.stack([
         np.full((S, S), 0.95, dtype=np.float32),
         np.full((S, S), 0.88, dtype=np.float32),
@@ -1815,68 +1771,22 @@ def build_materials():
         "Mat_Blueprint_Paper", bp_base, bp_orm, _height_to_normal(p_tex, 0.9), normal_strength=0.28
     )
 
-    # 11. CLEAN OFF-WHITE CREAM ENAMEL BOURDON PRESSURE GAUGE DIAL FACE (512px: #ece6d8 crisp black/red ticks!)
+    # 11. BOURDON PRESSURE GAUGE DIAL FACE (2048px vector print from tools/label_art: dual psi/bar scale,
+    #     maker's mark, serial number and accuracy class; 512px matte-enamel roughness & normal)
     S = 512
     yy = np.linspace(-1.0, 1.0, S, dtype=np.float32)[:, None]
     xx = np.linspace(-1.0, 1.0, S, dtype=np.float32)[None, :]
     rr = np.sqrt(xx * xx + yy * yy)
-    ang_cw = np.arctan2(xx, yy)
     g_n = _fbm(S, [6, 18, 48, 128], 111)
-    g_speck = np.clip((0.32 - _fbm(S, [32, 96], 112)) * 3.0, 0.0, 1.0)
-    # Subtle bezel recess shadow only near outer brass lip + clean warm cream enamel (#ece6d8)
     rim_vig = np.clip(1.0 - np.maximum(0.0, rr - 0.80) * 1.25, 0.72, 1.0)
-    top_sh = np.clip(0.94 + 0.06 * (yy + 0.4), 0.90, 1.0)
-    dial_img = np.stack([
-        (0.925 + 0.025 * (g_n - 0.5) - 0.02 * g_speck) * rim_vig * top_sh,
-        (0.902 + 0.022 * (g_n - 0.5) - 0.02 * g_speck) * rim_vig * top_sh,
-        (0.847 + 0.020 * (g_n - 0.5) - 0.02 * g_speck) * rim_vig * top_sh,
-    ], axis=-1)
-    in_arc = np.abs(ang_cw) <= math.radians(136.0)
-    outer_arc = in_arc & (np.abs(rr - 0.86) < 0.014)
-    inner_arc = in_arc & (np.abs(rr - 0.58) < 0.011)
-    dial_img[outer_arc] = (0.05, 0.05, 0.055)
-    dial_img[inner_arc] = (0.62, 0.11, 0.10)
-    for step_psi in range(0, 355, 10):
-        a_t = math.radians(-135.0 + (step_psi / 350.0) * 270.0)
-        is_maj = (step_psi % 50 == 0)
-        r0 = 0.71 if is_maj else 0.77
-        r1 = 0.86
-        d_ang = np.abs(ang_cw - a_t)
-        w_ang = 0.022 if is_maj else 0.011
-        mask_t = (rr >= r0) & (rr <= r1) & (d_ang < w_ang)
-        dial_img[mask_t] = (0.05, 0.05, 0.055)
-    for step_bar in range(0, 25, 2):
-        a_t = math.radians(-135.0 + (step_bar / 24.0) * 270.0)
-        is_maj = (step_bar % 4 == 0)
-        r0 = 0.48 if is_maj else 0.52
-        r1 = 0.58
-        mask_t = (rr >= r0) & (rr <= r1) & (np.abs(ang_cw - a_t) < (0.018 if is_maj else 0.009))
-        dial_img[mask_t] = (0.62, 0.11, 0.10)
-    for step_psi in (0, 50, 100, 150, 200, 250, 300, 350):
-        a_t = math.radians(-135.0 + (step_psi / 350.0) * 270.0)
-        cx_p = S * 0.5 + math.sin(a_t) * (S * 0.305)
-        cy_p = S * 0.5 - math.cos(a_t) * (S * 0.305)
-        txt = str(step_psi)
-        _draw_text(dial_img, cx_p - len(txt) * 9.0, cy_p - 11, txt, 3, (0.05, 0.05, 0.055))
-    _draw_text(dial_img, 180, 174, "PSI", 4, (0.06, 0.06, 0.065), center_w=152)
-    _draw_text(dial_img, 180, 314, "BAR", 3, (0.62, 0.11, 0.10), center_w=152)
-    _draw_text(dial_img, 150, 358, "82C DYNO", 3, (0.08, 0.08, 0.085), center_w=212)
-    for sx_s in (-0.18, +0.18):
-        d_sc = np.sqrt((xx - sx_s) ** 2 + (yy + 0.16) ** 2)
-        dial_img[d_sc < 0.032] = (0.36, 0.33, 0.28)
-        dial_img[(d_sc < 0.028) & (np.abs(yy + 0.16) < 0.005)] = (0.07, 0.06, 0.05)
-    # Minimal anti-aliasing blend keeping enamel typography razor-sharp and bright warm cream!
-    soft_d = np.empty_like(dial_img)
-    for c in range(3):
-        soft_d[:, :, c] = _box_blur(dial_img[:, :, c], radius=1)
-    dial_img = (0.88 * dial_img + 0.12 * soft_d) * (0.97 + 0.05 * g_n[:, :, None])
+    dial_img = _load_label_art("dyno_dial", embed_as="Mat_Dyno_Gauge_Dial_albedo")
     dg_orm = np.stack([
         np.clip(0.90 + 0.10 * rim_vig, 0.72, 1.0),
-        np.clip(0.42 + 0.12 * (1.0 - g_n), 0.34, 0.60),
+        np.clip(0.52 + 0.10 * (1.0 - g_n), 0.46, 0.66),
         np.zeros((S, S), dtype=np.float32),
     ], axis=-1)
     mats["dyno_dial"] = make_pbr_mat(
-        "Mat_Dyno_Gauge_Dial", np.clip(dial_img, 0.02, 0.96), dg_orm, _height_to_normal(g_n, 0.30), normal_strength=0.10
+        "Mat_Dyno_Gauge_Dial", dial_img, dg_orm, _height_to_normal(g_n, 0.30), normal_strength=0.10
     )
 
     # 12. VINTAGE GREEN ENAMEL LAMP PAINT (256px)
@@ -2014,7 +1924,21 @@ def build_materials():
         np.full((256, 256), 0.04, dtype=np.float32),
     ], axis=-1)
     mats["akro_blue"] = make_pbr_mat("Mat_Akro_Blue", ab_base, ab_orm, _sobel_normal(ab_n, 1.4), normal_strength=0.22)
-    mats["phone_cream"] = make_simple_mat("Mat_Vintage_Cream", (0.52, 0.44, 0.31), roughness=0.36, metallic=0.0, clearcoat=0.30)
+    # Cream ABS that has yellowed for decades: mottled toward ochre, with handling grime and a soft satin sheen
+    pc_n = _fbm(256, [3, 9, 28], 1907)
+    pc_g = _fbm(256, [12, 36], 1908)
+    pc_base = np.clip(
+        np.array([0.71, 0.67, 0.57], dtype=np.float32)
+        * (1.0 - 0.08 * pc_n[:, :, None] * np.array([0.0, 0.4, 1.0], dtype=np.float32))
+        * (0.94 + 0.06 * pc_g[:, :, None]),
+        0.05, 0.85
+    )
+    pc_orm = np.stack([
+        np.clip(0.90 + 0.10 * pc_g, 0.80, 1.0),
+        np.clip(0.38 + 0.16 * pc_n + 0.08 * pc_g, 0.32, 0.62),
+        np.zeros((256, 256), dtype=np.float32),
+    ], axis=-1)
+    mats["phone_cream"] = make_pbr_mat("Mat_Vintage_Cream", pc_base, pc_orm, _sobel_normal(pc_g, 0.6), normal_strength=0.12)
     mats["rubber_black"] = make_simple_mat("Mat_Rubber_Black", (0.068, 0.072, 0.078), roughness=0.72, metallic=0.0)
     mats["tire_rubber"] = make_simple_mat("Mat_Tire_Rubber", (0.056, 0.060, 0.066), roughness=0.74, metallic=0.0)
     mats["foam_charcoal"] = make_simple_mat("Mat_Packing_Foam", (0.032, 0.035, 0.040), roughness=0.92, metallic=0.0)
@@ -2110,8 +2034,8 @@ def build_materials():
     # Satin brushed-316 stainless steel for submerged dyno return dip-tube (subtle industrial sheen under emerald glycol, zero neon glare!)
     mats["submerged_stainless_316"] = make_simple_mat("Mat_Submerged_Stainless_316", (0.52, 0.55, 0.58), roughness=0.40, metallic=0.86)
 
-    # Molded Dark Black Engine Oil Filler Cap Crown with Crisp "710 / 5W-30" Relief Texture (128px)
-    S_oc = 128
+    # Molded Dark Black Engine Oil Filler Cap Crown with Raised "ENGINE OIL / SAE 5W-30" Lettering & Oil-Can Pictogram (256px)
+    S_oc = 256
     oc_n = _fbm(S_oc, [8, 24], 741)
     oc_base = np.stack([
         np.clip(0.030 + 0.010 * (oc_n - 0.5), 0.018, 0.048),
@@ -2124,11 +2048,8 @@ def build_materials():
     rim_oc = ((rr_oc > 0.76) & (rr_oc < 0.88)).astype(np.float32)
     oc_base += rim_oc[:, :, None] * np.array([0.045, 0.046, 0.048], dtype=np.float32)
     oc_h += 0.25 * rim_oc
-    oc_txt = np.zeros((S_oc, S_oc, 3), dtype=np.float32)
-    _draw_text(oc_txt, 0, 34, "710", 2, (1.0, 1.0, 1.0), center_w=S_oc)
-    _draw_text(oc_txt, 0, 58, "5W-30", 2, (1.0, 1.0, 1.0), center_w=S_oc)
-    _draw_text(oc_txt, 0, 82, "OIL", 2, (1.0, 1.0, 1.0), center_w=S_oc)
-    txt_m = oc_txt[:, :, 0]
+    txt_m = _load_label_mask("mask_oil_cap", S_oc, S_oc)[::-1]
+    _HQ_JPEG_IMAGES.update(("Mat_Oil_Cap_5W30_albedo", "Mat_Oil_Cap_5W30_normal"))
     oc_base = np.clip(oc_base + txt_m[:, :, None] * np.array([0.24, 0.24, 0.23], dtype=np.float32), 0.018, 0.38)
     oc_h = np.clip(oc_h + 0.45 * txt_m, 0.0, 1.0)
     oc_orm = np.stack([
@@ -2784,6 +2705,26 @@ def _add_sculpted_folded_rag(dst_bm, cx, base_y, cz, rx, rz, seed, midx=3, yaw_d
 
     # Levels=1 subsurf preserves crisp cloth fold ridges and stitched hem edges without turning into a smooth balloon!
     _merge_subsurf_bmesh(dst_bm, rag_bm, levels=1)
+
+
+def bm_lathe_gltf(bm, center_gltf, profile_rz, segs=72, mat_idx=0):
+    """Revolve a closed (radius, z) profile around the glTF Z axis through center_gltf (quads, watertight)."""
+    cx, cy, cz = center_gltf
+    rings = []
+    for r, z in profile_rz:
+        rings.append([
+            bm.verts.new(g2b(cx + r * math.cos(2.0 * math.pi * s / segs), cy + r * math.sin(2.0 * math.pi * s / segs), cz + z))
+            for s in range(segs)
+        ])
+    faces = []
+    for i in range(len(rings)):
+        ring_a, ring_b = rings[i], rings[(i + 1) % len(rings)]
+        for s in range(segs):
+            s2 = (s + 1) % segs
+            f = bm.faces.new((ring_a[s], ring_a[s2], ring_b[s2], ring_b[s]))
+            f.material_index = mat_idx
+            faces.append(f)
+    return faces
 
 
 def bm_tube_gltf(bm, pts_gltf, radius, segs=12, mat_idx=0):
@@ -3521,9 +3462,14 @@ def build_architecture(mats):
                 fe.material_index = 2
                 for lp in fe.loops:
                     lp[uv_l].uv = (0.5, 0.05)
+    # Each chart is its own top-level node, left to right, so garage_world.js LAYOUT can move them separately
+    chart_mats = [mats["wall_charts"], mats["dark_iron"], mats["masking_tape"]]
+    objs.append(finish_obj("wall_chart_0", ch_bm, chart_mats, smooth_angle=30.0, custom_uv=True))
+    ch_bm = bmesh.new()
+    uv_l = ch_bm.loops.layers.uv.verify()
     # Above/left of phone on back CMU wall: Framed ThermoLock-82 Flow Schematic (+1.48, 2.24, -3.12)
     _add_wall_poster(1.48, 2.24, -3.12, 0.56, 0.42, 0.5, 1.0, frame_mat=1)
-    objs.append(finish_obj("wall_charts", ch_bm, [mats["wall_charts"], mats["dark_iron"], mats["masking_tape"]], smooth_angle=30.0, custom_uv=True))
+    objs.append(finish_obj("wall_chart_1", ch_bm, chart_mats, smooth_angle=30.0, custom_uv=True))
 
     # Subtle weathered motor-oil soak puddles strictly underneath the sedan engine sump & oil pan (ZERO stray dots near front fender!)
     oil_bm = bmesh.new()
@@ -3907,51 +3853,79 @@ def build_workbench_zone(mats):
     # Left manifold chamfered hex AN-fitting for left braided loop
     bm_chamfered_hex_gltf(bm, (cyl_x - 0.042, 0.068, cyl_z), 0.0118, 0.022, axis="X", mat_idx=0, chamfer=0.0016)
 
-    # 5. Aged Solid Brass Bourdon Pressure Gauge Body + Knurled Brass Bezel + 7mm Parallax Convex Glass Lens Cover!
+    # 5. Aged Solid Brass Bourdon Pressure Gauge: Back Housing + Lathe-Turned Bayonet Bezel With Coin-Edge Grip
+    #    + Dark Dial Well + Flat 1.2mm Glass Lens Seated Behind the Bezel Lip (dial sits 3.5mm behind the glass).
     gx, gy, gz = +0.062, 0.168, +0.015
-    # Solid brass back housing terminates cleanly at gz + 0.0140 so recessed dial at gz + 0.0155 is 100% unobstructed!
-    bm_cyl(bm, (gx, gy, gz - 0.004), 0.0495, 0.0495, 0.036, axis="Z", segs=44, mat_idx=3)
-    bm_cyl(bm, (gx, gy, gz - 0.022), 0.046, 0.0495, 0.006, axis="Z", segs=44, mat_idx=3)
-    # Hollow outer brass bezel barrel wall extending forward from gz + 0.0140 to gz + 0.0225 (true 7mm recess!)
-    bm_cyl(bm, (gx, gy, gz + 0.0182), 0.0495, 0.0495, 0.0086, axis="Z", segs=44, mat_idx=3, cap=False)
-    bezel_pts = [(gx + 0.0478 * math.cos(2 * math.pi * k / 44), gy + 0.0478 * math.sin(2 * math.pi * k / 44), gz + 0.0222) for k in range(45)]
-    bm_tube_gltf(bm, bezel_pts, 0.0044, segs=10, mat_idx=3)
-    # Inner dark recess wall ring framing the recessed dial inside the brass barrel
-    bm_cyl(bm, (gx, gy, gz + 0.0185), 0.0448, 0.0448, 0.0072, axis="Z", segs=40, mat_idx=8, cap=False)
-    # Subtle micro-knurling ridges around outer brass bezel perimeter
-    for kn in range(28):
-        th_k = 2.0 * math.pi * kn / 28.0
-        bm_box(bm, (gx + 0.0508 * math.cos(th_k), gy + 0.0508 * math.sin(th_k), gz + 0.0195), (0.0014, 0.0022, 0.0085), rot_euler_gltf=(0, 0, th_k), mat_idx=3)
-    # Smooth 6-ring spherical convex glass lens dome (Mat_Gauge_Glass, mat_idx=10) catching bright curved skylight/lamp reflection!
-    dome_rings = []
-    for rad_f, dz_f in ((0.0452, 0.0222), (0.0405, 0.0252), (0.0335, 0.0278), (0.0245, 0.0298), (0.0145, 0.0310), (0.0055, 0.0316)):
-        ring = []
-        for s in range(44):
-            th = 2.0 * math.pi * s / 44.0
-            ring.append(bm.verts.new(g2b(gx + rad_f * math.cos(th), gy + rad_f * math.sin(th), gz + dz_f)))
-        dome_rings.append(ring)
-    for ri in range(len(dome_rings) - 1):
-        for s in range(44):
-            s2 = (s + 1) % 44
-            f = bm.faces.new((dome_rings[ri][s], dome_rings[ri][s2], dome_rings[ri + 1][s2], dome_rings[ri + 1][s]))
-            f.material_index = 10
-    f_cap = bm.faces.new(dome_rings[-1])
-    f_cap.material_index = 10
+    faces_before_gauge = set(bm.faces)
+    # Solid brass back housing terminates at gz + 0.0140; the dial face sits at gz + 0.0165.
+    bm_cyl(bm, (gx, gy, gz - 0.004), 0.0495, 0.0495, 0.036, axis="Z", segs=72, mat_idx=3)
+    bm_cyl(bm, (gx, gy, gz - 0.022), 0.046, 0.0495, 0.006, axis="Z", segs=72, mat_idx=3)
+    # Bezel ring cross-section (radius, z): flange step, grip wall, rolled front crown, chamfered inner lip,
+    # lens seat and dial well. Closed profile, so every bevel catches its own highlight.
+    bezel_profile = [
+        (0.0495, 0.0128), (0.0512, 0.0128), (0.0518, 0.0136), (0.0518, 0.0208),
+        (0.0514, 0.0222), (0.0504, 0.0233), (0.0490, 0.0240), (0.0474, 0.0242),
+        (0.0460, 0.0239), (0.0448, 0.0231), (0.0440, 0.0222), (0.0440, 0.0214),
+        (0.0452, 0.0214), (0.0452, 0.0128),
+    ]
+    bm_lathe_gltf(bm, (gx, gy, gz), bezel_profile, segs=96, mat_idx=3)
+    # Dark dial well wall behind the lens
+    bm_cyl(bm, (gx, gy, gz + 0.0182), 0.0447, 0.0447, 0.0034, axis="Z", segs=72, mat_idx=8, cap=False)
+    # Coin-edge grip: 72 fine ridges around the bezel wall
+    for kn in range(72):
+        th_k = 2.0 * math.pi * kn / 72.0
+        bm_box(bm, (gx + 0.0520 * math.cos(th_k), gy + 0.0520 * math.sin(th_k), gz + 0.0172), (0.0008, 0.0011, 0.0054), rot_euler_gltf=(0, 0, th_k), mat_idx=3)
+    # Watertight glass lens (Mat_Gauge_Glass, mat_idx=10) seated under the bezel lip: flat back, front crowned
+    # by 1.1mm so it catches one clean lamp reflection instead of mirroring the whole room evenly.
+    lens_segs, lens_r, lens_zb, lens_zf, lens_sag = 72, 0.0450, gz + 0.0201, gz + 0.0213, 0.0011
+    lens_rings = []
+    for r_l in (lens_r, 0.0400, 0.0330, 0.0250, 0.0160, 0.0080):
+        z_l = lens_zf + lens_sag * (1.0 - (r_l / lens_r) ** 2)
+        lens_rings.append([
+            bm.verts.new(g2b(gx + r_l * math.cos(2.0 * math.pi * s / lens_segs), gy + r_l * math.sin(2.0 * math.pi * s / lens_segs), z_l))
+            for s in range(lens_segs)
+        ])
+    lens_back = [
+        bm.verts.new(g2b(gx + lens_r * math.cos(2.0 * math.pi * s / lens_segs), gy + lens_r * math.sin(2.0 * math.pi * s / lens_segs), lens_zb))
+        for s in range(lens_segs)
+    ]
+    lens_apex = bm.verts.new(g2b(gx, gy, lens_zf + lens_sag))
+    lens_faces = [bm.faces.new(list(reversed(lens_back)))]
+    for s in range(lens_segs):
+        s2 = (s + 1) % lens_segs
+        lens_faces.append(bm.faces.new((lens_back[s], lens_back[s2], lens_rings[0][s2], lens_rings[0][s])))
+        for ri in range(len(lens_rings) - 1):
+            lens_faces.append(bm.faces.new((lens_rings[ri][s], lens_rings[ri][s2], lens_rings[ri + 1][s2], lens_rings[ri + 1][s])))
+        lens_faces.append(bm.faces.new((lens_rings[-1][s], lens_rings[-1][s2], lens_apex)))
+    for f_l in lens_faces:
+        f_l.material_index = 10
+    # Brass zero stop pin just below the 0 mark (scale runs -135 deg to +135 deg from 12 o'clock)
+    stop_a = math.radians(-141.5)
+    bm_cyl(bm, (gx + math.sin(stop_a) * 0.0352, gy + math.cos(stop_a) * 0.0352, gz + 0.0180), 0.00075, 0.00075, 0.0030, axis="Z", segs=12, mat_idx=3)
+    gauge_faces = set(bm.faces) - faces_before_gauge
 
     # 6. Zero-Segmentation Sweeping Braided Stainless-Steel AN-8 Hoses (120 smooth rings x 28 radial segs!) + Crisp Worm-Gear Clamps!
-    # A. Hero sweeping right-arch braided stainless hose (top elbow -> wide graceful right arc -> brass tee right port!)
+    # A. Main braided hose: top elbow -> right arc down past the right upright -> the valve under test's far port.
+    #    The valve (dynoReplicaHolder in game.html) sits in line with the tee's right port at x 0.135..0.287,
+    #    joined to the tee by a short brass nipple, so the hose runs beside the valve, never in front of it.
+    valve_x0, valve_x1 = 0.135, 0.287
     hose_main = [
         (cyl_x + 0.026, 0.312, cyl_z),
         (+0.055, 0.316, +0.002),
-        (+0.148, 0.288, -0.004),
-        (+0.200, 0.212, -0.004),
-        (+0.194, 0.122, +0.004),
-        (+0.144, 0.072, +0.010),
-        (tee_x + 0.026, tee_y, tee_z),
+        (+0.150, 0.294, +0.000),
+        (+0.245, 0.242, +0.004),
+        (+0.318, 0.160, +0.008),
+        (+0.334, 0.098, +0.010),
+        (+0.318, 0.072, tee_z),
+        (valve_x1 + 0.004, tee_y, tee_z),
     ]
     custom_uv_faces.update(bm_braided_hose_gltf(bm, hose_main, 0.0112, segs=28, mat_idx=4, subdiv=28, u_reps=1.25, v_per_m=15.0, weave_amp=0.0, target_rings=108))
     bm_worm_clamp_gltf(bm, (cyl_x + 0.034, 0.312, cyl_z), 0.0112, axis="X", band_mat_idx=0, screw_mat_idx=1, slot_mat_idx=8, housing_angle_deg=24.0)
-    bm_worm_clamp_gltf(bm, (tee_x + 0.032, tee_y, tee_z), 0.0112, axis="X", band_mat_idx=0, screw_mat_idx=1, slot_mat_idx=8, housing_angle_deg=36.0)
+    bm_worm_clamp_gltf(bm, (valve_x1 + 0.012, tee_y, tee_z), 0.0112, axis="X", band_mat_idx=0, screw_mat_idx=1, slot_mat_idx=8, housing_angle_deg=36.0)
+    # Brass close nipple from the tee's right port to the valve's near port, with a hex union nut at the valve
+    nip_x0 = tee_x + 0.024
+    bm_cyl(bm, ((nip_x0 + valve_x0) * 0.5, tee_y, tee_z), 0.0085, 0.0085, valve_x0 - nip_x0, axis="X", segs=18, mat_idx=3)
+    bm_chamfered_hex_gltf(bm, (valve_x0 - 0.006, tee_y, tee_z), 0.0130, 0.012, axis="X", mat_idx=3, chamfer=0.0015)
 
     # B. Lower return braided stainless hose (bottom manifold elbow -> under frame -> rear of brass tee)
     hose_bot = [
@@ -4034,12 +4008,25 @@ def build_workbench_zone(mats):
         mats["dark_iron"], mats["tig_weld"], mats["gauge_glass"], mats["borosilicate_inner"],
         mats["dyno_alum_caustic"]
     ]
+    # The pressure gauge (housing, bezel, grip ridges, dial well, lens, stop pin) is its own top-level node,
+    # prop_dyno_gauge, so the rig's frame and plumbing can be replaced without it
+    bm.faces.index_update()
+    gauge_idx = {f.index for f in gauge_faces}
+    gauge_bm = bm.copy()
+    gauge_bm.faces.index_update()
+    bmesh.ops.delete(gauge_bm, geom=[f for f in gauge_bm.faces if f.index not in gauge_idx], context="FACES")
+    bmesh.ops.delete(bm, geom=list(gauge_faces), context="FACES")
     obj_dyno = finish_obj("prop_dyno_rig", bm, dyno_mats, loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
     objs.append(obj_dyno)
+    for f in gauge_bm.faces:
+        if f.material_index == 3:
+            f.material_index = len(dyno_mats)
+    obj_gauge = finish_obj("prop_dyno_gauge", gauge_bm, dyno_mats + [mats["gauge_brass"]], loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
+    objs.append(obj_gauge)
 
-    # Recessed Printed Bourdon Gauge Dial Face (recessed 6mm behind convex glass lens for true optical parallax!)
+    # Recessed Printed Bourdon Gauge Dial Face (3.5mm behind the flat glass lens for true optical parallax!)
     dial_bm = bmesh.new()
-    bm_cyl(dial_bm, (gx, gy, gz + 0.0155), 0.0442, 0.0442, 0.0020, axis="Z", segs=40, mat_idx=6)
+    bm_cyl(dial_bm, (gx, gy, gz + 0.0155), 0.0442, 0.0442, 0.0020, axis="Z", segs=72, mat_idx=6)
     uv_d = dial_bm.loops.layers.uv.verify()
     for f in dial_bm.faces:
         for lp in f.loops:
@@ -4048,7 +4035,7 @@ def build_workbench_zone(mats):
             w = (v.z - gy) / 0.0884 + 0.5
             lp[uv_d].uv = (u, w)
     dial_obj = finish_obj("prop_dyno_dial", dial_bm, dyno_mats, loc_gltf=dyno_origin, smooth_angle=None, custom_uv=True)
-    dial_obj.parent = obj_dyno
+    dial_obj.parent = obj_gauge
     dial_obj.location = (0, 0, 0)
     objs.append(dial_obj)
 
@@ -4130,17 +4117,27 @@ def build_workbench_zone(mats):
         loc_gltf=fluid_origin, smooth_angle=52.0, custom_uv=True
     ))
 
-    # Separate Animated Bourdon Pressure Gauge Needle Pivot (seated cleanly between recessed dial and convex glass!)
-    needle_origin = (dyno_origin[0] + gx, dyno_origin[1] + gy, dyno_origin[2] + gz + 0.0185)
+    # Separate Animated Bourdon Pressure Gauge Needle Pivot (between the dial face and the glass lens)
+    needle_origin = (dyno_origin[0] + gx, dyno_origin[1] + gy, dyno_origin[2] + gz + 0.0168)
     nd_bm = bmesh.new()
-    # Center machined pivot boss + brass pin
-    bm_cyl(nd_bm, (0.0, 0.0, 0.0015), 0.0052, 0.0044, 0.0035, axis="Z", segs=18, mat_idx=0)
-    bm_cyl(nd_bm, (0.0, 0.0, 0.0034), 0.0020, 0.0020, 0.0012, axis="Z", segs=12, mat_idx=2)
-    # Tapered dark-steel pointer blade (pointing +Y at rotation.z = 0) + counterweight spade tail (-Y)
-    bm_box(nd_bm, (0.0, +0.015, 0.0016), (0.0024, 0.032, 0.0010), mat_idx=1)
-    bm_box(nd_bm, (0.0, +0.032, 0.0016), (0.0012, 0.009, 0.0010), mat_idx=1)
-    bm_cyl(nd_bm, (0.0, -0.0095, 0.0016), 0.0036, 0.0036, 0.0012, axis="Z", segs=12, mat_idx=1)
-    bm_box(nd_bm, (0.0, -0.005, 0.0016), (0.0028, 0.009, 0.0010), mat_idx=1)
+    # Chamfered black hub cap + brass pivot pin
+    bm_beveled_cyl(nd_bm, (0.0, 0.0, 0.0013), 0.0046, 0.0046, 0.0022, axis="Z", segs=32, bevel_w=0.0005, bevel_segs=2, mat_idx=0)
+    bm_cyl(nd_bm, (0.0, 0.0, 0.0025), 0.0013, 0.0013, 0.0006, axis="Z", segs=16, mat_idx=2)
+    # One-piece stamped pointer (pointing +Y at rotation.z = 0): blade tapering from 2.6mm to a 0.9mm tip
+    # that reaches the minor graduations, plus a short flared counterweight tail.
+    nd_outline = [
+        (-0.0011, -0.0040), (-0.0019, -0.0100), (-0.0016, -0.0122), (-0.0008, -0.0130), (0.0008, -0.0130),
+        (0.0016, -0.0122), (0.0019, -0.0100), (0.0011, -0.0040), (0.0013, 0.0040), (0.00045, 0.0366),
+        (0.0, 0.0386), (-0.00045, 0.0366), (-0.0013, 0.0040),
+    ]
+    nd_bot = [nd_bm.verts.new(g2b(px, py, 0.0007)) for px, py in nd_outline]
+    nd_top = [nd_bm.verts.new(g2b(px, py, 0.0013)) for px, py in nd_outline]
+    nd_faces = [nd_bm.faces.new(nd_top), nd_bm.faces.new(list(reversed(nd_bot)))]
+    for k_n in range(len(nd_outline)):
+        k_m = (k_n + 1) % len(nd_outline)
+        nd_faces.append(nd_bm.faces.new((nd_bot[k_n], nd_bot[k_m], nd_top[k_m], nd_top[k_n])))
+    for f_n in nd_faces:
+        f_n.material_index = 1
     objs.append(finish_obj(
         "dyno_gauge_needle", nd_bm,
         [mats["dark_iron"], mats["needle_red"], mats["aged_brass"]],
@@ -4384,7 +4381,7 @@ def build_workbench_zone(mats):
             "ratchet_wrench",
             target_parent_or_name="_ph_wb_ratchet_wrench",
             target_bbox_size_or_scale=0.66,
-            location=(-0.485, 0.900, -2.445),
+            location=(-0.345, 0.900, -2.445),  # clear of the in-line valve and the dyno hose loop
             rotation_euler=(math.radians(90.0), 0.0, math.radians(-10.0)),
             decimate_ratio=0.18,
             max_tex_res=384,
@@ -4566,32 +4563,116 @@ def build_workbench_zone(mats):
     peg_frame_obj = finish_obj("pegboard_frame_hooks", bm, [mats["dark_iron"]], uv_scale=4.5, smooth_angle=35.0)
     objs.append(_join_objects_into("pegboard_tools", [peg_frame_obj] + peg_parts, loc_gltf=(0.0, 0.0, 0.0)))
 
-    # Interactive Classic Putty-Beige Wall Telephone (prop_phone + prop_phone_handset)
+    # Interactive wall telephone (prop_phone + prop_phone_handset). Local frame: x right, y up, z out of the wall.
+    # A rounded molded base with a raised faceplate (front at z 0.085), the keypad on the right, a hook switch
+    # and a cradle ledge on the left, where the handset rests with its grille faces against the faceplate.
     bm = bmesh.new()
-    bm_beveled_box(bm, (0.0, 0.0, 0.035), (0.175, 0.235, 0.070), bevel_w=0.010, segs=2, mat_idx=0)
-    bm_beveled_box(bm, (0.0, -0.01, 0.072), (0.155, 0.210, 0.026), bevel_w=0.006, segs=2, mat_idx=0)
+    bm_beveled_box(bm, (0.0, 0.0, 0.035), (0.175, 0.235, 0.070), bevel_w=0.018, segs=4, mat_idx=0)
+    bm_beveled_box(bm, (0.0, -0.005, 0.0765), (0.158, 0.212, 0.017), bevel_w=0.007, segs=3, mat_idx=0)
     bm_box(bm, (+0.032, -0.02, 0.088), (0.082, 0.115, 0.008), mat_idx=1)
     for r in range(4):
         for c in range(3):
-            bm_box(bm, (+0.009 + c * 0.023, +0.015 - r * 0.024, 0.094), (0.016, 0.016, 0.008), mat_idx=2)
-    bm_box(bm, (-0.048, +0.068, 0.095), (0.038, 0.016, 0.038), mat_idx=3)
-    bm_box(bm, (-0.048, -0.065, 0.095), (0.038, 0.016, 0.038), mat_idx=3)
-    cord_coil = []
-    for i in range(42):
-        u = i / 41.0
-        th = u * 13.0 * 2.0 * math.pi
-        cy = -0.10 - 0.18 * math.sin(u * math.pi)
-        cx = -0.035 + 0.035 * u + 0.011 * math.cos(th)
-        cz = 0.045 + 0.011 * math.sin(th)
-        cord_coil.append((cx, cy, cz))
-    bm_tube_gltf(bm, cord_coil, 0.0038, segs=6, mat_idx=2)
-    objs.append(finish_obj("prop_phone", bm, [mats["phone_cream"], mats["dark_iron"], mats["rubber_black"], mats["chrome"]], loc_gltf=(1.48, 1.56, -3.10), uv_scale=4.0, smooth_angle=35.0))
+            bm_beveled_box(bm, (+0.009 + c * 0.023, +0.015 - r * 0.024, 0.094), (0.016, 0.016, 0.008), bevel_w=0.0015, segs=2, mat_idx=2)
+    # Hook switch above the earpiece and the cradle ledge under the mouthpiece
+    bm_beveled_box(bm, (-0.048, 0.113, 0.094), (0.026, 0.008, 0.018), bevel_w=0.002, segs=2, mat_idx=0)
+    bm_beveled_box(bm, (-0.048, -0.1145, 0.0845), (0.042, 0.006, 0.029), bevel_w=0.002, segs=2, mat_idx=0)
+    # Two chrome faceplate screws with slots
+    for sy in (0.090, -0.097):
+        bm_cyl(bm, (0.060, sy, 0.0858), 0.0032, 0.0029, 0.0016, axis="Z", segs=16, mat_idx=3)
+        bm_box(bm, (0.060, sy, 0.0868), (0.0045, 0.0006, 0.0006), rot_euler_gltf=(0, 0, 0.6 if sy > 0 else -0.3), mat_idx=1)
 
+    # Coiled handset cord: a true helix wound along a sagging U from the handset's base to the jack under the phone,
+    # coils packed tight near the ends and pulled apart by their own weight at the bottom of the loop
+    cord_path = [(-0.048, -0.113, 0.100), (-0.050, -0.122, 0.099), (-0.062, -0.165, 0.096), (-0.068, -0.262, 0.088),
+                 (-0.046, -0.336, 0.070), (-0.022, -0.262, 0.052), (-0.020, -0.172, 0.040), (-0.026, -0.130, 0.035),
+                 (-0.028, -0.120, 0.035)]
+    def _cr(p0, p1, p2, p3, t):
+        t2, t3 = t * t, t * t * t
+        return tuple(0.5 * ((2 * p1[i]) + (-p0[i] + p2[i]) * t + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * t2 + (-p0[i] + 3 * p1[i] - 3 * p2[i] + p3[i]) * t3) for i in range(3))
+    ext = [cord_path[0]] + cord_path + [cord_path[-1]]
+    axis_pts = []
+    for k in range(1, len(ext) - 2):
+        for j in range(40):
+            axis_pts.append(Vector(_cr(ext[k - 1], ext[k], ext[k + 1], ext[k + 2], j / 40.0)))
+    axis_pts.append(Vector(cord_path[-1]))
+    cum = [0.0]
+    for k in range(1, len(axis_pts)):
+        cum.append(cum[-1] + (axis_pts[k] - axis_pts[k - 1]).length)
+    total = cum[-1]
+    coil_r, wire_r = 0.0062, 0.0021
+    # Parallel-transport frame along the axis
+    t0 = (axis_pts[1] - axis_pts[0]).normalized()
+    n0 = t0.cross(Vector((0.0, 0.0, 1.0)))
+    if n0.length < 1e-4:
+        n0 = t0.cross(Vector((1.0, 0.0, 0.0)))
+    n0.normalize()
+    helix = []
+    theta = 0.0
+    s_prev = 0.0
+    n_cur, t_cur = n0, t0
+    step = 0.0009
+    sk, k = 0.0, 0
+    while sk <= total:
+        while k < len(cum) - 2 and cum[k + 1] < sk:
+            k += 1
+        f = (sk - cum[k]) / max(cum[k + 1] - cum[k], 1e-9)
+        p = axis_pts[k].lerp(axis_pts[k + 1], f)
+        t_new = (axis_pts[k + 1] - axis_pts[k]).normalized()
+        rot = t_cur.rotation_difference(t_new)
+        n_cur = (rot @ n_cur).normalized()
+        t_cur = t_new
+        b_cur = t_cur.cross(n_cur)
+        u = sk / total
+        pitch = 0.0046 + 0.0034 * math.sin(math.pi * u) ** 2
+        theta += 2.0 * math.pi * (sk - s_prev) / pitch
+        s_prev = sk
+        # Ends run straight into their strain reliefs
+        r_here = coil_r * min(1.0, u / 0.015, (1.0 - u) / 0.015)
+        q = p + (n_cur * math.cos(theta) + b_cur * math.sin(theta)) * r_here
+        helix.append((q.x, q.y, q.z))
+        sk += step
+    bm_tube_gltf(bm, helix, wire_r, segs=6, mat_idx=0)
+    bm_cyl(bm, (-0.028, -0.1195, 0.035), 0.0045, 0.0040, 0.006, axis="Y", segs=12, mat_idx=0)
+    phone_obj = finish_obj("prop_phone", bm, [mats["phone_cream"], mats["dark_iron"], mats["rubber_black"], mats["chrome"]], loc_gltf=(1.48, 1.56, -3.10), uv_scale=4.0, smooth_angle=35.0)
+    objs.append(phone_obj)
+
+    # Printed key caps on the twelve keys and the typed number card above the keypad, as thin decals
+    kp_bm = bmesh.new()
+    kp_uv = kp_bm.loops.layers.uv.verify()
+
+    def kp_quad(cx, cy, cz, hw, hh, u0, v0, u1, v1):
+        vs = [kp_bm.verts.new(g2b(cx + dx, cy + dy, cz)) for dx, dy in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
+        f = kp_bm.faces.new(vs)
+        for lp, uv in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+            lp[kp_uv].uv = uv
+    for r in range(4):
+        for c in range(3):
+            kp_quad(+0.009 + c * 0.023, +0.015 - r * 0.024, 0.0982, 0.0078, 0.0078,
+                    c * 128 / 768 + 0.004, 1 - (r + 1) * 0.25 + 0.006, (c + 1) * 128 / 768 - 0.004, 1 - r * 0.25 - 0.006)
+    kp_quad(+0.032, +0.066, 0.0853, 0.030, 0.020, 0.5, 0.5, 1.0, 1.0)
+    keypad_obj = finish_obj("prop_phone_keypad", kp_bm, [mats["phone_keypad"]], loc_gltf=(1.48, 1.56, -3.10), smooth_angle=None, custom_uv=True)
+    # Out from the wall is glTF +z, Blender -y: flip any quad the normal recalculation turned toward the wall
+    for poly in keypad_obj.data.polygons:
+        if poly.normal.y > 0:
+            poly.flip()
+    keypad_obj.data.update()
+    keypad_obj.parent = phone_obj
+    keypad_obj.location = (0, 0, 0)
+    objs.append(keypad_obj)
+
+    # Molded handset: a bowed grip between two lathe-turned cups whose grille faces rest against the faceplate
     bm = bmesh.new()
-    bm_beveled_box(bm, (0.0, 0.0, 0.0), (0.036, 0.155, 0.026), bevel_w=0.007, segs=2, mat_idx=0)
-    bm_cyl(bm, (0.0, +0.088, -0.014), 0.034, 0.028, 0.042, axis="Z", segs=20, mat_idx=0)
-    bm_cyl(bm, (0.0, -0.088, -0.014), 0.034, 0.028, 0.042, axis="Z", segs=20, mat_idx=0)
-    objs.append(finish_obj("prop_phone_handset", bm, [mats["phone_cream"]], loc_gltf=(1.432, 1.56, -2.978), uv_scale=4.0, smooth_angle=40.0))
+    cup = [(0.0, 0.0120), (0.012, 0.0114), (0.021, 0.0084), (0.0265, 0.0020), (0.0278, -0.0070), (0.0272, -0.0128),
+           (0.0240, -0.0145), (0.0120, -0.0145), (0.0, -0.0145)]
+    for cyy in (0.080, -0.080):
+        bm_lathe_gltf(bm, (0.0, cyy, -0.002), cup, segs=40, mat_idx=0)
+        # Grille: a center hole and a ring of six, as dark disks just proud of the cup face
+        for gi in range(7):
+            ga = gi * math.pi / 3.0
+            gr = 0.0 if gi == 6 else 0.0085
+            bm_cyl(bm, (math.cos(ga) * gr, cyy + math.sin(ga) * gr, -0.0168), 0.0017, 0.0017, 0.0006, axis="Z", segs=10, mat_idx=1)
+    bm_tube_gltf(bm, [(0.0, 0.076, 0.003), (0.0, 0.045, 0.010), (0.0, 0.0, 0.0125), (0.0, -0.045, 0.010), (0.0, -0.076, 0.003)], 0.0118, segs=18, mat_idx=0)
+    objs.append(finish_obj("prop_phone_handset", bm, [mats["phone_cream"], mats["rubber_black"]], loc_gltf=(1.432, 1.558, -3.000), uv_scale=4.0, smooth_angle=40.0))
 
     return objs
 
@@ -6255,6 +6336,7 @@ def build_garage_dressing(mats):
 
     # 3C. Pair of Grounded 3-Ton Automotive Ratchet Jack Stands (stamped pyramid base, welded feet & corner seams,
     #     9-tooth notched cast-iron ratchet bar, horizontal locking pawl handle with counterweight tab & bare-steel chipped saddle jaws!)
+    jacks_bm = bmesh.new()
     for jx, jz, jyaw in ((-2.52, -2.18, 0.28), (-2.28, -2.42, -0.34)):
         js_bm = bmesh.new()
         # 4 stamped steel anti-sink pyramid foot pads + TIG weld bead fillets at foot-to-leg joints
@@ -6361,12 +6443,13 @@ def build_garage_dressing(mats):
         me_js = bpy.data.meshes.new("_tmp_jack_stand")
         js_bm.to_mesh(me_js)
         js_bm.free()
-        bm.from_mesh(me_js)
+        jacks_bm.from_mesh(me_js)
         bpy.data.meshes.remove(me_js)
 
     # 3D. Oil Drain Pan tucked under the Sedan's Engine Bay (-1.52, 0.0, -0.78) with Glossy Used Oil Sheen!
-    bm_cyl(bm, (-1.52, 0.055, -0.78), 0.21, 0.24, 0.11, axis="Y", segs=24, mat_idx=6)
-    bm_cyl(bm, (-1.52, 0.092, -0.78), 0.205, 0.205, 0.012, axis="Y", segs=24, mat_idx=4)
+    pan_bm = bmesh.new()
+    bm_cyl(pan_bm, (-1.52, 0.055, -0.78), 0.21, 0.24, 0.11, axis="Y", segs=24, mat_idx=6)
+    bm_cyl(pan_bm, (-1.52, 0.092, -0.78), 0.205, 0.205, 0.012, axis="Y", segs=24, mat_idx=4)
 
     # 3E. Heavy-Duty Yellow Extension Cord Coiled on Concrete Floor (+1.18, 0.012, -1.62)
     for k in range(5):
@@ -6397,11 +6480,11 @@ def build_garage_dressing(mats):
         ang = b_i * math.pi * 0.5 + 0.3
         bm_box(bm, (fan_center.x, fan_center.y + 0.09 * math.sin(ang), fan_center.z + 0.09 * math.cos(ang)), (0.012, 0.15, 0.065), rot_euler_gltf=(ang, 0.45, 0.25), mat_idx=1)
 
-    objs.append(finish_obj(
-        "garage_extras", bm,
-        [mats["tool_red"], mats["dark_iron"], mats["ext_cord"], mats["oil_yellow"], mats["used_oil"], mats["brushed_stainless"], mats["rubber_black"], mats["tig_weld"]],
-        uv_scale=3.0, smooth_angle=35.0
-    ))
+    extras_mats = [mats["tool_red"], mats["dark_iron"], mats["ext_cord"], mats["oil_yellow"], mats["used_oil"], mats["brushed_stainless"], mats["rubber_black"], mats["tig_weld"]]
+    objs.append(finish_obj("garage_extras", bm, extras_mats, uv_scale=3.0, smooth_angle=35.0))
+    # Jack stands and the drain pan are separate nodes so garage_world.js can place them around the car
+    objs.append(finish_obj("jack_stands", jacks_bm, extras_mats, uv_scale=3.0, smooth_angle=35.0))
+    objs.append(finish_obj("drain_pan", pan_bm, extras_mats, uv_scale=3.0, smooth_angle=35.0))
 
     # 3G. Real CC0 Poly Haven laser-scanned old_tyre & metal_jerrycan grounded in car-bay corner & beside shelves!
     ph_corner_parts = []
@@ -6460,16 +6543,20 @@ def build_garage_dressing(mats):
     # Bottom-left (512x512): Full Garage Concrete Floor Cycles AO (6.80m x 6.40m at y=0.0014)
     _add_baked_ao_plane(0.0, 0.0014, 0.0, 6.80, 6.40, 0.00, 0.50, 0.00, 0.50)
     # Top half (1024x512 -> 2.3mm x 1.6mm/px!): Oak Workbench Top Cycles Contact AO (y=0.9003 sits cleanly below caliper bottom!)
-    _add_baked_ao_plane(0.0, 0.9003, -2.55, 2.39, 0.84, 0.00, 1.00, 0.50, 1.00)
+    # Receivers sit where garage_world.js LAYOUT puts their props (garage_contact_ao itself is not moved at run time)
+    bx, bz, byaw = layout_place("workbench", 0.0, -2.55)
+    _add_baked_ao_plane(bx, 0.9003, bz, 2.39, 0.84, 0.00, 1.00, 0.50, 1.00, yaw_deg=byaw)
     # Bottom-right (512x512 -> 8 x 256x128 tiles!): All 4 Metal Shelving Decks of metal_shelving_bay & metal_shelving!
     shelf_deck_ys = (0.4312, 0.9212, 1.4112, 1.9012)
     for si, sy in enumerate(shelf_deck_ys):
         v_lo = si * 0.125
         v_hi = (si + 1) * 0.125
         # Column 0 (u: 0.50..0.75): metal_shelving_bay at (-3.14, 0.0, -1.16), yaw=90.0 deg
-        _add_baked_ao_plane(-3.14, sy, -1.16, 0.96, 0.43, 0.50, 0.75, v_lo, v_hi, yaw_deg=90.0)
+        px, pz, pyaw = layout_place("metal_shelving_bay", -3.14, -1.16, 90.0)
+        _add_baked_ao_plane(px, sy, pz, 0.96, 0.43, 0.50, 0.75, v_lo, v_hi, yaw_deg=pyaw)
         # Column 1 (u: 0.75..1.00): metal_shelving at (2.48, 0.0, -2.52), yaw=-24.0 deg
-        _add_baked_ao_plane(2.48, sy, -2.52, 0.96, 0.43, 0.75, 1.00, v_lo, v_hi, yaw_deg=-24.0)
+        px, pz, pyaw = layout_place("metal_shelving", 2.48, -2.52, -24.0)
+        _add_baked_ao_plane(px, sy, pz, 0.96, 0.43, 0.75, 1.00, v_lo, v_hi, yaw_deg=pyaw)
 
     objs.append(finish_obj("garage_contact_ao", ao_bm, [mats["contact_ao"]], smooth_angle=None, custom_uv=True))
 
@@ -6562,6 +6649,25 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
         return ao_lum
 
     # 1. Bake Garage Concrete Floor Cycles AO (512x256, 48 samples, 0.90m ray radius -> compact & crisp!)
+    # The contact AO receivers are baked in the room LAYOUT: occluders move there for these bakes and move back
+    # afterward (the export keeps garage.glb's own placement; garage_world.js moves them at run time). The sedan
+    # is garage_car.glb's now, so it casts no contact AO here.
+    g2b_m = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
+    layout_saved = []
+    for nm, m in layout_moves().items():
+        o = obj_by_name.get(nm)
+        if o is None:
+            continue
+        layout_saved.append((o, o.location.copy(), o.rotation_euler.copy(), o.scale.copy()))
+        mm = Matrix([[m[c * 4 + r] for c in range(4)] for r in range(4)])
+        o.matrix_world = g2b_m @ mm @ g2b_m.inverted() @ o.matrix_world
+    car_hidden = []
+    if "prop_car" in obj_by_name:
+        for o in [obj_by_name["prop_car"]] + list(obj_by_name["prop_car"].children_recursive):
+            car_hidden.append((o, o.hide_render))
+            o.hide_render = True
+    bpy.context.view_layer.update()
+
     print("[garage] Baking Cycles ray-traced Garage Floor Contact AO (512x256, 48 spp)...")
     floor_ao = _bake_planar_ao("floor", 0.0, 0.0014, 0.0, 6.80, 6.40, 512, 256, 0.90, 48, ["garage_floor"])
 
@@ -6569,8 +6675,9 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
     #    Pass A: razor-sharp 0.024m contact crevice AO (96 spp, ZERO washout blur -> locks calipers, M6 bolts/washers, wrenches, 4 dyno feet & Wilton vise base!)
     #    Pass B: soft 0.24m ambient penumbra AO (48 spp -> realistic overhang darkening under vise, dyno rails & shipping box!)
     print("[garage] Baking Dual-Radius Cycles Oak Workbench Contact AO (1024x256, 96+48 spp)...")
-    bench_tight = _bake_planar_ao("bench_tight", 0.0, 0.9002, -2.55, 2.39, 0.84, 1024, 256, 0.024, 96, ["workbench", "garage_floor"])
-    bench_med = _bake_planar_ao("bench_med", 0.0, 0.9002, -2.55, 2.39, 0.84, 1024, 256, 0.24, 48, ["workbench", "garage_floor"])
+    bx, bz, byaw = layout_place("workbench", 0.0, -2.55)
+    bench_tight = _bake_planar_ao("bench_tight", bx, 0.9002, bz, 2.39, 0.84, 1024, 256, 0.024, 96, ["workbench", "garage_floor"], yaw_deg=byaw)
+    bench_med = _bake_planar_ao("bench_med", bx, 0.9002, bz, 2.39, 0.84, 1024, 256, 0.24, 48, ["workbench", "garage_floor"], yaw_deg=byaw)
 
     # Gentle denoising blur + despeckling on concrete floor while keeping workbench 0mm contact crease razor sharp!
     fl_s = _box_blur(_box_blur(floor_ao, radius=2), radius=1)
@@ -6602,8 +6709,8 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
     fe_sx = np.minimum(np.linspace(0, 1, 256, dtype=np.float32), np.linspace(1, 0, 256, dtype=np.float32))
     sh_edge = np.clip(fe_sy[:, None] * 14.0, 0.0, 1.0) * np.clip(fe_sx[None, :] * 24.0, 0.0, 1.0)
     shelf_units = [
-        ("bay", -3.14, -1.16, 90.0, 0),
-        ("back", 2.48, -2.52, -24.0, 256),
+        ("bay",) + layout_place("metal_shelving_bay", -3.14, -1.16, 90.0) + (0,),
+        ("back",) + layout_place("metal_shelving", 2.48, -2.52, -24.0) + (256,),
     ]
     for u_tag, ux, uz, uyaw, col_off in shelf_units:
         for si, sy in enumerate(shelf_deck_ys):
@@ -6615,6 +6722,12 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
             a_comb = np.clip(np.maximum(a_tight, a_med), 0.0, 0.95) * sh_edge
             r0 = si * 64
             shelf_quad[r0:r0 + 64, col_off:col_off + 256] = a_comb
+
+    for o, loc, rot, scl in layout_saved:
+        o.location, o.rotation_euler, o.scale = loc, rot, scl
+    for o, hr in car_hidden:
+        o.hide_render = hr
+    bpy.context.view_layer.update()
 
     # 2B. Bake Cycles Ray-Traced Wall Shadow of 3D Pegboard Tools directly onto Mat_Perforated_Pegboard!
     print("[garage] Baking Cycles ray-traced 3D Pegboard Tool Wall Shadows (512x512, 32 spp)...")
@@ -6710,6 +6823,7 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
     vcol_specs = [
         ("prop_car", 0.36, 24, 0.42, 1.00),
         ("prop_dyno_rig", 0.14, 32, 0.26, 1.32),
+        ("prop_dyno_gauge", 0.14, 32, 0.26, 1.32),
         ("bench_vise", 0.20, 24, 0.26, 1.18),
         ("pegboard_tools", 0.16, 20, 0.32, 1.12),
         ("red_tool_chest", 0.32, 20, 0.26, 1.15),
@@ -6717,6 +6831,10 @@ def bake_cycles_ao_maps_and_vcols(all_objs, mats):
         ("metal_shelving", 0.36, 16, 0.34, 1.12),
         ("metal_shelving_bay", 0.36, 16, 0.34, 1.12),
         ("garage_extras", 0.18, 20, 0.38, 1.02),
+        ("prop_phone", 0.05, 24, 0.38, 1.02),
+        ("prop_phone_handset", 0.05, 24, 0.38, 1.02),
+        ("jack_stands", 0.18, 20, 0.38, 1.02),
+        ("drain_pan", 0.18, 20, 0.38, 1.02),
     ]
     exempt_mat_substrings = ("borosilicate", "gauge_glass", "dyno_gauge_dial", "headlight", "amber_lens", "taillight", "car_glass", "edison", "shop_tube", "moonlight")
     # Localized oil/threadlock crevice grime hotspots in prop_dyno_rig local glTF coords (upright base welds, bracket bolts, manifold bolt collars)
@@ -6890,15 +7008,17 @@ def bake_cycles_gi_lightmap(all_objs, mats):
     # Weighted non-overlapping sub-rectangles (u0, v0, u1, v1) inside [0, 1]^2 giving HERO texel density
     # to the oak workbench top, metal shelving decks, dyno rig, vise, calipers, shop rag, engine bay & CMU walls!
     atlas_layout = [
-        # Row 0 (v: 0.00..0.34): Hero Car + Engine Bay + Open Hood (left) & CMU Walls (right)
+        # The shell's world GLB (garage_shell.json "supersedesInGarageGlb") replaces the walls, floor, rafters,
+        # doors and conduit, so they get no tiles here; the freed space goes to the bench, dyno and vise.
+        # Row 0 (v: 0.00..0.34): Car (left) & HERO Oak Workbench (right)
         ("prop_car",           0.000, 0.000, 0.440, 0.340),
-        ("garage_cmu_walls",   0.440, 0.000, 1.000, 0.340),
-        # Row 1 (v: 0.34..0.68): Concrete Floor (left) + HERO Oak Workbench (mid, generous 380x348px!) + Dyno Rig & Vise (right)
-        ("garage_floor",       0.000, 0.340, 0.320, 0.680),
-        ("workbench",          0.320, 0.340, 0.700, 0.680),
-        ("prop_dyno_rig",      0.700, 0.340, 0.870, 0.680),
-        ("bench_vise",         0.870, 0.340, 1.000, 0.540),
-        ("bench_calipers",     0.870, 0.540, 1.000, 0.680),
+        ("workbench",          0.440, 0.000, 1.000, 0.340),
+        # Row 1 (v: 0.34..0.68): Dyno Rig, its Pressure Gauge, Vise, Calipers, Assembly Mat
+        ("prop_dyno_rig",      0.000, 0.340, 0.260, 0.680),
+        ("prop_dyno_gauge",    0.260, 0.340, 0.420, 0.680),
+        ("bench_vise",         0.420, 0.340, 0.640, 0.680),
+        ("bench_calipers",     0.640, 0.340, 0.800, 0.680),
+        ("assembly_mat",       0.800, 0.340, 1.000, 0.680),
         # Row 2 (v: 0.68..0.90): Bench Tools (red rag!), Tool Chest, HERO Metal Shelving Bay & Back, Pegboard
         ("bench_tools",        0.000, 0.680, 0.180, 0.900),
         ("red_tool_chest",     0.180, 0.680, 0.360, 0.900),
@@ -6906,14 +7026,8 @@ def bake_cycles_gi_lightmap(all_objs, mats):
         ("metal_shelving",     0.660, 0.680, 0.860, 0.900),
         ("pegboard_panel",     0.860, 0.680, 0.930, 0.900),
         ("pegboard_tools",     0.930, 0.680, 1.000, 0.900),
-        # Row 3 (v: 0.90..1.00): Secondary architecture & static props (crisp thin paper wall_charts & bench_blueprints excluded)
-        ("assembly_mat",       0.000, 0.900, 0.160, 1.000),
-        ("garage_drywall",     0.160, 0.900, 0.340, 1.000),
-        ("garage_rafters",     0.340, 0.900, 0.540, 1.000),
-        ("garage_door",        0.540, 0.900, 0.700, 1.000),
-        ("garage_conduit",     0.700, 0.900, 0.800, 1.000),
-        ("prop_house_door",    0.800, 0.900, 0.910, 1.000),
-        ("prop_ship_box",      0.910, 0.900, 1.000, 1.000),
+        # Row 3 (v: 0.90..1.00): Shipping box (crisp thin paper wall_charts & bench_blueprints excluded)
+        ("prop_ship_box",      0.000, 0.900, 0.250, 1.000),
     ]
 
     print(f"[garage] Packing non-overlapping UVMap_GI (TEXCOORD_1) across {len(atlas_layout)} hero garage meshes...")
@@ -7205,6 +7319,211 @@ def bake_cycles_gi_lightmap(all_objs, mats):
 # ---------------------------------------------------------------------------
 # Export GLB + Manifest + Cycles Sanity Proof Render
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# American flag on the back wall, above the pegboard
+# ---------------------------------------------------------------------------
+# Field to Executive Order 10834 proportions (hoist 0.50 m, fly 0.95 m) with a 35 mm canvas heading at the hoist.
+# Hung flat with the canton at the top left from three nails level along the top edge (through the top heading
+# grommet, the middle of the top hem and the top hem near the fly), so the top edge scallops between them.
+FLAG_HOIST = 0.50
+FLAG_FLY = 0.95
+FLAG_HEADING = 0.035
+FLAG_LEFT_X = -(FLAG_FLY + FLAG_HEADING) * 0.5
+FLAG_TOP_Y = 2.66
+# Front-most brick of garage_shell.glb's back wall (garage_wall_back bounds); nails stand 6 mm proud of it.
+FLAG_WALL_Z = -3.143
+FLAG_NAIL_Z = FLAG_WALL_Z + 0.006
+
+
+def _build_flag_material():
+    art = _load_label_art("us_flag", embed_as="gw_Flag_US_Bunting_albedo")
+    relief = _load_label_art("mask_flag_relief")
+    h, w = art.shape[0], art.shape[1]
+    stars, seams, hems = relief[:, :, 0], relief[:, :, 1], relief[:, :, 2]
+    heading_w = int(round(w * FLAG_HEADING / (FLAG_FLY + FLAG_HEADING)))
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    # Plain weave about 2 mm per thread pair on the field, coarser duck on the heading
+    pitch = np.where(xx < heading_w, 6.0, 4.0)
+    weave = np.sin(xx * 2.0 * math.pi / pitch) * np.sin(yy * 2.0 * math.pi / pitch)
+    # Satin-stitched stars stand proud with a soft shoulder; seams are folded double; hems and heading thicker
+    height = (0.20 * weave + 2.2 * _box_blur(stars, 2) + 1.3 * _box_blur(seams, 2) + 0.9 * _box_blur(hems, 3))
+    normal = _height_to_normal(height, 0.9)
+    # ORM at half resolution: thread shading in seams, polyester-cotton roughness, glossier rayon stars
+    s2 = lambda a: a[: h - h % 2, : w - w % 2].reshape(h // 2, 2, w // 2, 2).mean(axis=(1, 3))
+    orm = np.stack([
+        np.clip(1.0 - 0.10 * s2(seams) - 0.06 * s2(hems), 0.0, 1.0),
+        np.clip(0.80 - 0.22 * s2(stars) + 0.08 * s2(hems), 0.0, 1.0),
+        np.zeros((h // 2, w // 2), dtype=np.float32),
+    ], axis=-1)
+    _HQ_JPEG_IMAGES.add("gw_Flag_US_Bunting_normal")
+    mat = make_pbr_mat("gw_Flag_US_Bunting", art, orm, normal, normal_strength=0.55)
+    mat.use_backface_culling = False
+    return mat
+
+
+def _build_flag_contact_material(alpha):
+    """Soft contact shadow on the brick around the flag: black with the given alpha (bottom-up), blended."""
+    rgba = np.zeros(alpha.shape + (4,), dtype=np.float32)
+    rgba[:, :, 3] = alpha
+    mat = bpy.data.materials.new("gw_Flag_Contact_AO")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = (0.0, 0.0, 0.0, 1.0)
+    bsdf.inputs["Roughness"].default_value = 1.0
+    t_ao = nt.nodes.new("ShaderNodeTexImage")
+    t_ao.image = _make_image_rgba("gw_Flag_Contact_AO_alpha", rgba, "Non-Color")
+    nt.links.new(t_ao.outputs["Alpha"], bsdf.inputs["Alpha"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    if hasattr(mat, "blend_method"):
+        mat.blend_method = "BLEND"
+    return mat
+
+
+def _simulate_flag_drape(obj, pins_gltf, frames=90):
+    """Cloth-simulate the flag against a collision plane at the brick face, held at the pins."""
+    grp = obj.vertex_groups.new(name="pin")
+    pins_b = [g2b(*p) for p in pins_gltf]
+    idx = [v.index for v in obj.data.vertices if any((v.co - p).length < 0.011 for p in pins_b)]
+    grp.add(idx, 1.0, "REPLACE")
+
+    wall_bm = bmesh.new()
+    corners = [wall_bm.verts.new(g2b(x, y, FLAG_WALL_Z)) for x, y in ((-1.2, 1.6), (1.2, 1.6), (1.2, 3.0), (-1.2, 3.0))]
+    wall_bm.faces.new(corners)
+    wall_me = bpy.data.meshes.new("flag_sim_wall")
+    wall_bm.to_mesh(wall_me)
+    wall_bm.free()
+    wall = bpy.data.objects.new("flag_sim_wall", wall_me)
+    bpy.context.collection.objects.link(wall)
+    wall.modifiers.new("Collision", "COLLISION")
+    wall.collision.thickness_outer = 0.0015
+    wall.collision.cloth_friction = 12.0
+
+    scene = bpy.context.scene
+    prev_gravity = tuple(scene.gravity)
+    # Gravity only: the cloth hangs straight down from its nails, the brick behind it stopping any fold that swings back
+    scene.gravity = (0.0, 0.0, -9.81)
+    mod = obj.modifiers.new("Cloth", "CLOTH")
+    st = mod.settings
+    st.quality = 10
+    st.mass = 0.12
+    st.tension_stiffness = 40.0
+    st.compression_stiffness = 40.0
+    st.shear_stiffness = 12.0
+    st.bending_stiffness = 0.15
+    st.air_damping = 2.0
+    st.vertex_group_mass = "pin"
+    # 1.5% of slack between the nails: shallow scallops along the top edge and soft folds below them
+    st.shrink_min = -0.015
+    cs = mod.collision_settings
+    cs.use_collision = True
+    cs.distance_min = 0.0012
+    cs.use_self_collision = False
+    mod.point_cache.frame_start = 1
+    mod.point_cache.frame_end = frames
+    for f in range(1, frames + 1):
+        scene.frame_set(f)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    obj.select_set(False)
+    scene.frame_set(1)
+    scene.gravity = prev_gravity
+    bpy.data.objects.remove(wall, do_unlink=True)
+    bpy.data.meshes.remove(wall_me)
+
+
+def build_wall_flag(mats, frames=90):
+    nx, ny = 96, 50
+    width = FLAG_FLY + FLAG_HEADING
+    bottom_y = FLAG_TOP_Y - FLAG_HOIST
+    start_z = FLAG_NAIL_Z
+    bm = bmesh.new()
+    uv_l = bm.loops.layers.uv.verify()
+    grid = [[bm.verts.new(g2b(FLAG_LEFT_X + width * i / nx, bottom_y + FLAG_HOIST * j / ny, start_z)) for j in range(ny + 1)] for i in range(nx + 1)]
+    for i in range(nx):
+        for j in range(ny):
+            f = bm.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
+            for lp, (a, b) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))):
+                lp[uv_l].uv = (a / nx, b / ny)
+    flag = finish_obj("wall_flag", bm, [_build_flag_material()], smooth_angle=None, custom_uv=True)
+    # The front must face the room (Blender -Y): the depth pre-pass and shadow maps draw front faces only, and an
+    # open grid's recalculated normals can point into the wall, which lets SSAO print the brick through the cloth
+    if sum(p.normal.y for p in flag.data.polygons) > 0.0:
+        flag.data.flip_normals()
+
+    grommet_x = FLAG_LEFT_X + FLAG_HEADING * 0.5
+    # Three nails level along the top edge: through the top heading grommet, the middle of the top hem and the
+    # top hem 25 mm in from the fly, so the fly corner droops a little below the nail line. The bottom grommet
+    # has no nail and rides on the cloth.
+    nail_y = FLAG_TOP_Y - 0.014
+    pins = [
+        (grommet_x, nail_y, start_z),
+        (FLAG_LEFT_X + width * 0.5, nail_y, start_z),
+        (FLAG_LEFT_X + width - 0.025, nail_y, start_z),
+    ]
+    bottom_grommet = Vector(g2b(grommet_x, bottom_y + 0.014, start_z))
+    bottom_vi = min(range(len(flag.data.vertices)), key=lambda vi: (flag.data.vertices[vi].co - bottom_grommet).length)
+    _simulate_flag_drape(flag, pins, frames)
+    bg = flag.data.vertices[bottom_vi].co
+    bottom_grommet_gltf = (bg.x, bg.z, -bg.y)
+
+    # Fold shading from the draped shape: cloth lying in a valley against the brick is darker than a raised fold
+    me = flag.data
+    dist = np.array([v.co.y for v in me.vertices], dtype=np.float32).reshape(nx + 1, ny + 1)
+    lift = (g2b(0, 0, FLAG_WALL_Z).y - dist)
+    near = _box_blur(lift, 3)
+    ao = np.clip(1.0 - 9.0 * np.maximum(near - lift, 0.0) - 1.5 * np.maximum(0.004 - lift, 0.0), 0.72, 1.0)
+    col = me.color_attributes.new("Col", "BYTE_COLOR", "POINT")
+    flat = ao.reshape(-1)
+    for vi in range(len(me.vertices)):
+        a = float(flat[vi])
+        col.data[vi].color = (a, a, a, 1.0)
+    me.color_attributes.active_color = col
+
+    # Brass grommets on the heading and three nail heads
+    hw_bm = bmesh.new()
+    bm_lathe_gltf(hw_bm, (bottom_grommet_gltf[0], bottom_grommet_gltf[1], bottom_grommet_gltf[2] - 0.0004), [(0.0042, 0.0), (0.0092, 0.0), (0.0094, 0.0010), (0.0080, 0.0021), (0.0052, 0.0021), (0.0040, 0.0010)], segs=28, mat_idx=0)
+    grommet = [(0.0042, 0.0), (0.0092, 0.0), (0.0094, 0.0010), (0.0080, 0.0021), (0.0052, 0.0021), (0.0040, 0.0010)]
+    nail = [(0.0, 0.0032), (0.0018, 0.0030), (0.0029, 0.0022), (0.0031, 0.0010), (0.0012, 0.0010), (0.0012, -0.006), (0.0, -0.006)]
+    for k, (px, py, pz) in enumerate(pins):
+        if k == 0:
+            bm_lathe_gltf(hw_bm, (px, py, pz - 0.0004), grommet, segs=28, mat_idx=0)
+        bm_lathe_gltf(hw_bm, (px, py, pz + (0.0016 if k == 0 else 0.0008)), nail, segs=20, mat_idx=1)
+    hardware = finish_obj("wall_flag_hardware", hw_bm, [mats["aged_brass"], mats["dark_iron"]], smooth_angle=40.0, custom_uv=False)
+
+    # Contact shadow: a soft band on the brick around the outline, wider where the cloth stands off the wall
+    S_W, S_H, margin = 512, 288, 0.045
+    x0, x1 = FLAG_LEFT_X - margin, FLAG_LEFT_X + width + margin
+    y0, y1 = bottom_y - 0.06 - margin, FLAG_TOP_Y + margin
+    mask = np.zeros((S_H, S_W), dtype=np.float32)
+    lift_img = np.zeros((S_H, S_W), dtype=np.float32)
+    lift_flat = lift.reshape(-1)
+    for vi, v in enumerate(me.vertices):
+        gx, gy = v.co.x, v.co.z
+        px = int((gx - x0) / (x1 - x0) * (S_W - 1))
+        py = int((gy - y0) / (y1 - y0) * (S_H - 1))
+        if 0 <= px < S_W and 0 <= py < S_H:
+            mask[py, px] = 1.0
+            lift_img[py, px] = max(lift_img[py, px], float(lift_flat[vi]))
+    mask = np.clip(_box_blur(mask, 2) * 4.0, 0.0, 1.0)
+    alpha = np.clip(0.42 * _box_blur(mask, 4) + 30.0 * _box_blur(lift_img, 10), 0.0, 0.55) * (1.0 - mask)
+    dec_bm = bmesh.new()
+    uv_d = dec_bm.loops.layers.uv.verify()
+    dz = FLAG_WALL_Z + 0.0004
+    dv = [dec_bm.verts.new(g2b(x, y, dz)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    df = dec_bm.faces.new(dv)
+    for lp, uvc in zip(df.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
+        lp[uv_d].uv = uvc
+    contact = finish_obj("wall_flag_contact_ao", dec_bm, [_build_flag_contact_material(alpha)], smooth_angle=None, custom_uv=True)
+
+    for child in (hardware, contact):
+        child.parent = flag
+    return [flag, hardware, contact]
+
+
 def write_manifest(all_objs):
     total_tris = 0
     nodes_info = {}
@@ -7227,7 +7546,7 @@ def write_manifest(all_objs):
         "interactiveProps": {
             "prop_lamp": {"pos": [-0.50, 0.90, -2.72], "role": "Articulated CC0 Poly Haven swing-arm workbench desk lamp"},
             "prop_phone": {"pos": [1.48, 1.56, -3.10], "role": "Vintage cream wall telephone for OEM pilot orders"},
-            "prop_phone_handset": {"pos": [1.432, 1.56, -2.978], "role": "Removable phone handset (jiggles/lifts on ring)"},
+            "prop_phone_handset": {"pos": [1.432, 1.558, -3.000], "role": "Removable phone handset (jiggles/lifts on ring)"},
             "prop_dyno_rig": {"pos": [-0.76, 0.90, -2.36], "role": "Benchtop 316 stainless & borosilicate thermal-flow dyno test rig"},
             "dyno_fluid": {"pos": [-0.804, 1.006, -2.356], "role": "Translucent emerald glycol fluid column with meniscus (scale Y for thermal expansion)"},
             "dyno_gauge_needle": {"pos": [-0.698, 1.068, -2.3265], "role": "Animated Bourdon pressure gauge needle pivot (second-order spring-mass Z sweep)"},
@@ -7277,7 +7596,35 @@ def write_manifest(all_objs):
     print(f"[garage] Wrote manifest {OUT_JSON} ({len(all_objs)} objects, {total_tris} tris)")
 
 
+def _remove_world_glb_superseded():
+    """Drop the nodes a world GLB (assets/*.json with "supersedesInGarageGlb") now builds, so players do not
+    download them twice. They stay in the scene until here because the AO and lightmap bakes need their bounce
+    and shadow on the objects garage.glb keeps."""
+    names = set()
+    assets_dir = os.path.join(REPO_ROOT, "assets")
+    for fn in sorted(os.listdir(assets_dir)):
+        if not fn.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(assets_dir, fn)) as f:
+                spec = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(spec, dict) and isinstance(spec.get("supersedesInGarageGlb"), list):
+            names.update(spec["supersedesInGarageGlb"])
+    removed = []
+    for name in sorted(names):
+        obj = bpy.data.objects.get(name)
+        if obj is None:
+            continue
+        for o in list(obj.children_recursive) + [obj]:
+            bpy.data.objects.remove(o, do_unlink=True)
+        removed.append(name)
+    print(f"[garage] Not exported (built by world GLBs): {', '.join(removed) or 'none'}")
+
+
 def export_glb():
+    _remove_world_glb_superseded()
     # Release fake-user template meshes so only live scene meshes & shared materials export
     for entry in _POLYHAVEN_RAW_CACHE.values():
         for me_tmpl in entry["submeshes"].values():
@@ -7299,8 +7646,87 @@ def export_glb():
         export_draco_normal_quantization=9,
         export_draco_texcoord_quantization=10,
     )
+    _swap_glb_images(OUT_GLB)
     sz = os.path.getsize(OUT_GLB)
     print(f"[garage] Exported {OUT_GLB} ({sz / (1024 * 1024):.2f} MB)")
+
+
+def _swap_glb_images(glb_path, hq_quality=88):
+    """Replace the exporter's low-quality JPEGs of readable surfaces inside the GLB.
+
+    Label art (_LABEL_ART_EMBEDS) goes in as its original WebP bytes (EXT_texture_webp). Images in
+    _HQ_JPEG_IMAGES are re-encoded from Blender at hq_quality. Everything else is untouched.
+    """
+    # Only images an exported mesh still uses: nodes a world GLB supersedes (the sedan's engine labels) are gone
+    exported = {n.image.name for o in bpy.data.objects if o.type == "MESH" for m in o.data.materials
+                if m and m.use_nodes for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image}
+    swaps = {}
+    for img_name, art_path in _LABEL_ART_EMBEDS.items():
+        if img_name not in exported:
+            continue
+        with open(art_path, "rb") as f:
+            swaps[img_name] = (f.read(), "image/webp")
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        for img_name in sorted(_HQ_JPEG_IMAGES & exported):
+            img = bpy.data.images.get(img_name)
+            if img is None:
+                raise KeyError(f"HQ image {img_name} is not in the scene")
+            tmp_path = os.path.join(tmp_dir, img_name + ".jpg")
+            img.file_format = "JPEG"
+            img.save(filepath=tmp_path, quality=hq_quality, save_copy=True)
+            with open(tmp_path, "rb") as f:
+                swaps[img_name] = (f.read(), "image/jpeg")
+
+    with open(glb_path, "rb") as f:
+        data = f.read()
+    json_len = struct.unpack_from("<I", data, 12)[0]
+    gltf = json.loads(data[20:20 + json_len])
+    bin_start = 20 + json_len + 8
+    blob = data[bin_start:bin_start + struct.unpack_from("<I", data, 20 + json_len)[0]]
+
+    payload_by_view = {}
+    webp_images = set()
+    found = set()
+    for idx, im in enumerate(gltf.get("images", [])):
+        if im.get("name") in swaps:
+            payload, mime = swaps[im["name"]]
+            payload_by_view[im["bufferView"]] = payload
+            im["mimeType"] = mime
+            found.add(im["name"])
+            if mime == "image/webp":
+                webp_images.add(idx)
+    missing = set(swaps) - found
+    if missing:
+        raise KeyError(f"GLB has no image named {sorted(missing)}")
+
+    out = bytearray()
+    for vi, bv in enumerate(gltf["bufferViews"]):
+        start = bv.get("byteOffset", 0)
+        chunk = payload_by_view.get(vi, blob[start:start + bv["byteLength"]])
+        out.extend(b"\x00" * (-len(out) % 4))
+        bv["byteOffset"] = len(out)
+        bv["byteLength"] = len(chunk)
+        out.extend(chunk)
+    out.extend(b"\x00" * (-len(out) % 4))
+    gltf["buffers"][0]["byteLength"] = len(out)
+
+    if webp_images:
+        for tex in gltf.get("textures", []):
+            if tex.get("source") in webp_images:
+                tex.setdefault("extensions", {})["EXT_texture_webp"] = {"source": tex.pop("source")}
+        for key in ("extensionsUsed", "extensionsRequired"):
+            if "EXT_texture_webp" not in gltf.setdefault(key, []):
+                gltf[key].append("EXT_texture_webp")
+
+    json_bytes = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
+    json_bytes += b" " * (-len(json_bytes) % 4)
+    with open(glb_path, "wb") as f:
+        f.write(struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(json_bytes) + 8 + len(out)))
+        f.write(struct.pack("<I4s", len(json_bytes), b"JSON"))
+        f.write(json_bytes)
+        f.write(struct.pack("<I4s", len(out), b"BIN\x00"))
+        f.write(out)
+    print(f"[garage] Embedded {len(webp_images)} label-art WebP and {len(swaps) - len(webp_images)} HQ JPEG images")
 
 
 def add_light(name, ltype, loc_gltf, energy, color, radius=0.1, target_gltf=None, spot_deg=70.0, size_x=0.5, size_y=0.5):
@@ -7392,6 +7818,9 @@ def main():
     all_objs.extend(build_garage_dressing(mats))
     bake_cycles_ao_maps_and_vcols(all_objs, mats)
     bake_cycles_gi_lightmap(all_objs, mats)
+    # After the bakes: garage.py's own back wall stands 23 mm in front of garage_shell.glb's brick, where the
+    # flag hangs, so the flag carries its own fold shading and contact shadow instead
+    all_objs.extend(build_wall_flag(mats))
     write_manifest(all_objs)
     export_glb()
     if os.environ.get("EPIPHANY_SKIP_CYCLES") != "1":

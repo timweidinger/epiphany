@@ -230,8 +230,54 @@
 
     // Interactive machine 3D entries
     const machineVisuals = new Map();
+    const machineVisualList = []; // Same entries as machineVisuals, iterated without a per-frame closure
     const machineHitTargets = [];
     let builtLayoutVersion = -1;
+
+    // Performance engine state (epiphany_perf.js): merged templates, GPU instance batches, shadow scheduler, governor
+    const optimizedTemplates = new Map(); // nodeName -> rigid-body-merged clone of a factory_machines.glb node
+    let envBatched = false;
+    let machineInstancing = null;
+    let agvInstancing = null;
+    let workerInstancing = null;
+    let beaconGroups = [];   // Andon beacons: one InstancedMesh per status color and beacon geometry
+    let beaconBatchMeshes = [];
+    let factoryShadowScheduler = null;
+    let factoryPerfGovernor = null;
+    let depthProxyMat = null;              // Shared material of every depth pre-pass stand-in mesh
+    const workerDepthProxyGeos = new Map(); // archetype + geometry ids -> merged skinned depth-only geometry
+    let frameDt = 0;
+    let frameElapsed = 0;
+    let heatmapHiddenApplied = false;
+    const partCountsScratch = [0, 0, 0, 0];
+    const partArraysScratch = [null, null, null, null];
+    const IDLE_ROBOT_KIN = { waist: 0, shoulder: 0.16, elbow: 0.24, jawOpen: 1.0, contactDwell: false };
+    const IDLE_LEAK_CLAMP = { stroke: 0, testing: false, passPulse: false };
+    // Animated pivots inside factory_machines.glb. Each one is a rigid body that must keep moving after batching.
+    const DYNAMIC_PIVOT_NAMES = {
+      cnc_spindle_z: 1, cnc_spindle: 1, cnc_trunnion: 1, cnc_carousel: 1,
+      swiss_spindle: 1, leak_ram: 1, feeder_pusher: 1, pallet_head: 1, buffer_rotor: 1,
+      robot_waist: 1, robot_shoulder: 1, robot_elbow: 1, robot_jaw_l: 1, robot_jaw_r: 1,
+      agv_wheel_fl: 1, agv_wheel_fr: 1, agv_wheel_rl: 1, agv_wheel_rr: 1,
+      agv_lidar_f: 1, agv_lidar_r: 1, agv_beacon_spin: 1, agv_lift_deck: 1,
+      agv_cargo_billet: 1, agv_cargo_pallet: 1
+    };
+
+    function getPerfApi() {
+      return root.EPIPHANY_PERF || null;
+    }
+
+    function getDepthProxyMat() {
+      if (!depthProxyMat) {
+        depthProxyMat = trackMat(new THREE.MeshBasicMaterial({ name: "perf_depth_proxy" }));
+      }
+      return depthProxyMat;
+    }
+
+    function markShadowsDirty() {
+      if (factoryShadowScheduler) factoryShadowScheduler.markDirty();
+      renderer.shadowMap.needsUpdate = true;
+    }
 
     // DOM HUD root & style tag
     let hudRoot = null;
@@ -4135,6 +4181,7 @@
         scene.remove(envGroup);
       }
       clearEnvResources();
+      envBatched = false;
 
       envGroup = new THREE.Group();
       const W = factoryState.width;
@@ -4985,7 +5032,7 @@
       envGroup.traverse(function (obj) {
         if (obj !== roofGroup && obj !== envGroup) obj.matrixAutoUpdate = false;
       });
-      renderer.shadowMap.needsUpdate = true;
+      markShadowsDirty();
       buildBlueprintGridOverlay();
     }
 
@@ -5197,19 +5244,19 @@
       const focusHtml = stats.topBottleneck
         ? '<button type="button" class="fHmFocusBtn" id="fHmFocusTop">Inspect #' + stats.topBottleneck.id + '</button>'
         : "";
+      const chip = function (cls, label, n, tip) {
+        return '<span class="fHmChip ' + cls + '" tabindex="0" data-tip-title="' + label + '" data-tip-body="' + tip + '"><i class="fHmDot ' + cls + '"></i>' + n + '</span>';
+      };
       banner.innerHTML = [
         '<div class="fHmRow">',
-        '  <div class="fHmLegend">',
-        '    <span class="fHmChip starved"><i class="fHmDot starved"></i>Starved ' + stats.starvedCount + '</span>',
-        '    <span class="fHmChip optimal"><i class="fHmDot optimal"></i>Optimal ' + stats.optimalCount + '</span>',
-        '    <span class="fHmChip bottleneck"><i class="fHmDot bottleneck"></i>Bottleneck ' + stats.bottleneckCount + '</span>',
-        '    <span class="fHmChip worn"><i class="fHmDot worn"></i>Worn ' + stats.wornCount + '</span>',
-        '    <span class="fHmStat">Avg Util ' + Math.round(stats.avgUtilization) + '% | Health ' + Math.round(stats.avgHealth) + '%</span>',
-        '  </div>',
-        '  <div class="fHmDiag ' + diagCls + '">',
-        '    <span>' + diagText + '</span>',
-        '    ' + focusHtml,
-        '  </div>',
+        chip("starved", "Starved", stats.starvedCount, "Machines waiting for parts."),
+        chip("optimal", "Optimal", stats.optimalCount, "Machines running inside their target range."),
+        chip("bottleneck", "Bottleneck", stats.bottleneckCount, "Machines holding the line back."),
+        chip("worn", "Worn", stats.wornCount, "Machines that need maintenance."),
+        '</div>',
+        '<div class="fHmDiag ' + diagCls + '" tabindex="0" data-tip-title="Line diagnosis" data-tip-body="' + root.EPI_HUD.esc(diagText) + '" data-tip-rows="Average utilization=' + Math.round(stats.avgUtilization) + '%|Average health=' + Math.round(stats.avgHealth) + '%">',
+        '  <span class="fHmDiagText">' + diagText + '</span>',
+        '  ' + focusHtml,
         '</div>'
       ].join("");
 
@@ -5225,6 +5272,9 @@
     }
 
     function updateHeatmapVisuals(elapsed) {
+      const heatmapOff = !heatmapEnabled || !factoryState;
+      if (heatmapOff && heatmapHiddenApplied) return;
+      heatmapHiddenApplied = heatmapOff;
       const overlay = document.getElementById("fHeatmapOverlay");
       if (!heatmapEnabled || !factoryState) {
         if (heatmapTileInst) { heatmapTileInst.visible = false; heatmapTileInst.count = 0; }
@@ -5397,13 +5447,12 @@
     // Zero-allocation tight loop writing exact world matrices directly into InstancedMesh Float32Arrays
     function syncInstancedParts() {
       const pool = factoryState.parts;
-      const counts = [0, 0, 0, 0];
-      const arrays = [
-        partPools[0].instanceMatrix.array,
-        partPools[1].instanceMatrix.array,
-        partPools[2].instanceMatrix.array,
-        partPools[3].instanceMatrix.array
-      ];
+      const counts = partCountsScratch;
+      const arrays = partArraysScratch;
+      for (let s = 0; s < 4; s++) {
+        counts[s] = 0;
+        arrays[s] = partPools[s].instanceMatrix.array;
+      }
       const ledArr = (partStage3LedPool && activeProductGen === 3) ? partStage3LedPool.instanceMatrix.array : null;
 
       for (let i = 0; i < pool.highWater; i++) {
@@ -5432,13 +5481,21 @@
         }
       }
 
+      // Upload only the live slice of each 5,000-slot pool instead of the whole buffer
       for (let s = 0; s < 4; s++) {
-        partPools[s].count = counts[s];
-        partPools[s].instanceMatrix.needsUpdate = true;
+        const im = partPools[s];
+        im.count = counts[s];
+        im.instanceMatrix.clearUpdateRanges();
+        if (counts[s] > 0) {
+          im.instanceMatrix.addUpdateRange(0, counts[s] * 16);
+          im.instanceMatrix.needsUpdate = true;
+        }
       }
       if (partStage3LedPool) {
         partStage3LedPool.count = activeProductGen === 3 ? counts[3] : 0;
-        if (activeProductGen === 3) {
+        if (activeProductGen === 3 && counts[3] > 0) {
+          partStage3LedPool.instanceMatrix.clearUpdateRanges();
+          partStage3LedPool.instanceMatrix.addUpdateRange(0, counts[3] * 16);
           partStage3LedPool.instanceMatrix.needsUpdate = true;
         }
       }
@@ -5901,13 +5958,42 @@
       });
     }
 
-    function cloneBlenderEquipment(nodeName) {
+    // Returns a per-mount copy of a factory_machines.glb node whose rigid bodies are merged per material.
+    // Every clone of it shares those merged geometries, so identical machines batch into GPU instances.
+    function getOptimizedTemplate(nodeName) {
       const glb = getFactoryMachinesGlb();
       if (!glb) return null;
+      if (optimizedTemplates.has(nodeName)) return optimizedTemplates.get(nodeName);
       calibrateFactoryGlbMaterials(glb);
       const src = glb.getObjectByName(nodeName);
-      if (!src) return null;
-      const clone = src.clone(true);
+      let tpl = null;
+      if (src) {
+        tpl = src.clone(true);
+        tpl.position.set(0, 0, 0);
+        tpl.rotation.set(0, 0, 0);
+        tpl.scale.set(1, 1, 1);
+        const PERF = getPerfApi();
+        if (PERF && PERF.mergeRigidBodies) {
+          tpl.traverse(function (o) {
+            if (o === tpl) return;
+            if (DYNAMIC_PIVOT_NAMES[o.name] === 1) {
+              o.userData.dynamic = true;
+            } else if (/_beacon$/.test(o.name || "")) {
+              // Andon beacons swap material by machine status: keep their meshes separate
+              o.userData.noMerge = true;
+            }
+          });
+          PERF.mergeRigidBodies(tpl, { THREE: THREE, trackGeo: trackGeo, depthProxyMaterial: getDepthProxyMat() });
+        }
+      }
+      optimizedTemplates.set(nodeName, tpl);
+      return tpl;
+    }
+
+    function cloneBlenderEquipment(nodeName) {
+      const tpl = getOptimizedTemplate(nodeName);
+      if (!tpl) return null;
+      const clone = tpl.clone(true);
       clone.position.set(0, 0, 0);
       clone.rotation.set(0, 0, 0);
       clone.scale.set(1, 1, 1);
@@ -6726,27 +6812,54 @@
       hitBox.userData.machineId = m.id;
       g.add(hitBox);
 
-      return { group: g, hitBox: hitBox, type: m.type, tier: m.tier, lightMesh: lightMesh, anim: anim };
+      // Flag every animated node so batching keeps it as a live transform source
+      for (const animKey in anim) {
+        const node = anim[animKey];
+        if (node && node.isObject3D) {
+          node.userData.dynamic = true;
+        } else if (Array.isArray(node)) {
+          for (let ri = 0; ri < node.length; ri++) {
+            const rb = node[ri];
+            if (rb.waist) rb.waist.userData.dynamic = true;
+            if (rb.shoulder) rb.shoulder.userData.dynamic = true;
+            if (rb.elbow) rb.elbow.userData.dynamic = true;
+            if (rb.jawL) rb.jawL.userData.dynamic = true;
+            if (rb.jawR) rb.jawR.userData.dynamic = true;
+            if (rb.flash) rb.flash.userData.noBatch = true;
+          }
+        }
+      }
+      if (lightMesh) lightMesh.userData.noBatch = true;
+
+      return { id: m.id, group: g, hitBox: hitBox, type: m.type, tier: m.tier, lightMesh: lightMesh, beacon: null, anim: anim };
     }
 
     // Helper: create multi-material InstancedMesh batches from a shared factory_machines.glb template node (zero WebGL leaks!)
-    function createInstancedGlbBatches(nodeName, capacity, castShadow, receiveShadow) {
-      const glb = getFactoryMachinesGlb();
-      if (!glb || capacity <= 0) return [];
-      calibrateFactoryGlbMaterials(glb);
-      const src = glb.getObjectByName(nodeName);
+    function createInstancedGlbBatches(nodeName, capacity, castShadow, receiveShadow, useDepthProxy) {
+      if (capacity <= 0) return [];
+      const src = getOptimizedTemplate(nodeName);
       if (!src) return [];
       src.updateWorldMatrix(true, true);
       const invRoot = new THREE.Matrix4().copy(src.matrixWorld).invert();
       const batches = [];
       src.traverse(function (child) {
         if (!child.isMesh || !child.geometry || !child.material) return;
+        const isProxy = !!(child.userData && child.userData.depthProxy);
+        if (isProxy && !useDepthProxy) return;
         const relMat = new THREE.Matrix4().multiplyMatrices(invRoot, child.matrixWorld);
         const im = new THREE.InstancedMesh(child.geometry, child.material, capacity);
-        im.castShadow = !!castShadow;
-        im.receiveShadow = !!receiveShadow;
+        im.castShadow = !!castShadow && !isProxy;
+        im.receiveShadow = !!receiveShadow && !isProxy;
         im.frustumCulled = false;
         im.userData.relMat = relMat;
+        if (isProxy) {
+          // Depth pre-pass stand-in for the whole template: hidden everywhere else
+          im.visible = false;
+          im.userData.depthProxy = true;
+          im.userData.ptIgnore = true;
+        } else if (useDepthProxy && child.userData && child.userData.hasDepthProxy) {
+          im.userData.hasDepthProxy = true;
+        }
         batches.push(im);
       });
       return batches;
@@ -6774,6 +6887,7 @@
       disposeInstancedBatchList(convEstopBatches);
       convRollerMeta = null;
       convRollerCount = 0;
+      disposeMachineBatches();
       if (machineGroup) {
         scene.remove(machineGroup);
       }
@@ -6781,6 +6895,7 @@
 
       machineGroup = new THREE.Group();
       machineVisuals.clear();
+      machineVisualList.length = 0;
       machineHitTargets.length = 0;
       sparkEmitters = [];
       cncWorkLights = [];
@@ -6801,6 +6916,7 @@
           const vis = buildMachine3D(m);
           machineGroup.add(vis.group);
           machineVisuals.set(m.id, vis);
+          machineVisualList.push(vis);
           machineHitTargets.push(vis.hitBox);
 
           // Register strictly enclosed CNC interior machining spark emitters + warm transient workzone lights!
@@ -6859,9 +6975,9 @@
       const cCount = Math.max(1, conveyors.length);
       const ROLLERS_PER_TILE = 6;
       const totalRollers = conveyors.length * ROLLERS_PER_TILE;
-      convFrameBatches = createInstancedGlbBatches("mach_conveyor", cCount, true, true);
+      convFrameBatches = createInstancedGlbBatches("mach_conveyor", cCount, true, true, true);
       const rollerVarCap = Math.max(1, Math.ceil(totalRollers * 0.55) + 4);
-      const baseRollerBatches = createInstancedGlbBatches("conv_roller", rollerVarCap, false, true);
+      const baseRollerBatches = createInstancedGlbBatches("conv_roller", rollerVarCap, false, true, false);
       convRollerBatches = [];
       convRollerBatchesByVariant = [[], [], []];
       const rollerWearProfiles = [
@@ -6927,7 +7043,7 @@
         if ((c.x + c.z) % 3 === 0) estopConveyors.push(c);
       }
       convEstopBatches = estopConveyors.length > 0
-        ? createInstancedGlbBatches("prop_estop_sensor", estopConveyors.length, true, true)
+        ? createInstancedGlbBatches("prop_estop_sensor", estopConveyors.length, true, true, true)
         : [];
 
       convInstArrows = new THREE.InstancedMesh(GEO.flowArrow, MAT.flowArrow, cCount);
@@ -7071,7 +7187,303 @@
       builtLayoutVersion = factoryState.layoutVersion;
       rebuildAgvVisuals();
       rebuildWorkerVisuals();
-      renderer.shadowMap.needsUpdate = true;
+      optimizeFactoryBatches();
+      markShadowsDirty();
+    }
+
+    // ===================== Draw-Call Batching (epiphany_perf.js) =====================
+    function isFactoryInstanceableMaterial(mat) {
+      if (!mat || mat.visible === false) return false;
+      if (mat.isShaderMaterial || mat.isRawShaderMaterial) return false;
+      if (typeof mat.transmission === "number" && mat.transmission > 0) return false;
+      if (mat.transparent === true) {
+        // Coplanar floor decals never overlap their own kind, so draw order inside one batch cannot change the image
+        if (isCoplanarFloorDecal(mat)) return true;
+        // Thin machine glass: swapping the blend order of two overlapping panes shifts a pixel by at most
+        // opacity squared times their shading difference, which stays below one 8-bit step at these opacities
+        return mat.depthWrite === false && mat.opacity <= 0.5 && !mat.isMeshBasicMaterial;
+      }
+      return true;
+    }
+
+    function isCoplanarFloorDecal(mat) {
+      return !!MAT && (mat === MAT.contactAoRect || mat === MAT.contactAoRound || mat === MAT.oilDecal);
+    }
+
+    // Building decals and grime layers overlap each other, so they keep per-object back-to-front sorting
+    function isEnvMergeBlocked(node) {
+      if (!node.isMesh || !node.material || Array.isArray(node.material)) return false;
+      return node.material.transparent === true && !isCoplanarFloorDecal(node.material);
+    }
+
+    function isEnvInstanceableMaterial(mat) {
+      if (!mat || mat.visible === false) return false;
+      if (mat.isShaderMaterial || mat.isRawShaderMaterial) return false;
+      if (typeof mat.transmission === "number" && mat.transmission > 0) return false;
+      return mat.transparent !== true || isCoplanarFloorDecal(mat);
+    }
+
+    function disposeMachineBatches() {
+      if (machineInstancing) {
+        machineInstancing.dispose();
+        machineInstancing = null;
+      }
+      disposeInstancedBatchList(beaconBatchMeshes);
+      beaconGroups = [];
+    }
+
+    // Andon stack-light beacons change color with machine status. One InstancedMesh per status color and beacon
+    // geometry replaces one draw call per machine; a status change only rewrites that geometry's small buffers.
+    function buildBeaconBatches() {
+      const statusMats = [MAT.lightGreen, MAT.lightAmber, MAT.lightRed];
+      const byGeo = new Map();
+      machineGroup.updateMatrixWorld(true);
+      for (let i = 0; i < machineVisualList.length; i++) {
+        const vis = machineVisualList[i];
+        const lm = vis.lightMesh;
+        if (!lm || !lm.isMesh || !lm.geometry || (lm.children && lm.children.length > 0)) continue;
+        if (lm.matrixWorld.determinant() <= 1e-10) continue;
+        let grp = byGeo.get(lm.geometry.uuid);
+        if (!grp) {
+          grp = { geometry: lm.geometry, castShadow: !!lm.castShadow, receiveShadow: !!lm.receiveShadow, members: [] };
+          byGeo.set(lm.geometry.uuid, grp);
+        }
+        grp.members.push(vis);
+      }
+      byGeo.forEach(function (grp) {
+        const n = grp.members.length;
+        grp.matrices = new Float32Array(n * 16);
+        grp.status = new Uint8Array(n).fill(255);
+        grp.dirty = true;
+        grp.meshes = [];
+        for (let k = 0; k < 3; k++) {
+          const im = new THREE.InstancedMesh(grp.geometry, statusMats[k], n);
+          im.name = "andon_beacon_batch";
+          im.castShadow = grp.castShadow;
+          im.receiveShadow = grp.receiveShadow;
+          im.frustumCulled = false;
+          im.matrixAutoUpdate = false;
+          im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          im.count = 0;
+          machineGroup.add(im);
+          grp.meshes.push(im);
+          beaconBatchMeshes.push(im);
+        }
+        for (let i = 0; i < n; i++) {
+          const vis = grp.members[i];
+          grp.matrices.set(vis.lightMesh.matrixWorld.elements, i * 16);
+          vis.beacon = { group: grp, index: i };
+          // The source mesh stays as the fallback handle but never renders again
+          vis.lightMesh.visible = false;
+        }
+        beaconGroups.push(grp);
+      });
+    }
+
+    function flushBeaconBatches() {
+      for (let g = 0; g < beaconGroups.length; g++) {
+        const grp = beaconGroups[g];
+        if (!grp.dirty) continue;
+        grp.dirty = false;
+        let c0 = 0, c1 = 0, c2 = 0;
+        const src = grp.matrices;
+        const n = grp.status.length;
+        for (let i = 0; i < n; i++) {
+          const st = grp.status[i];
+          const im = grp.meshes[st];
+          if (!im) continue;
+          const slot = st === 0 ? c0++ : (st === 1 ? c1++ : c2++);
+          const dst = im.instanceMatrix.array;
+          const so = i * 16;
+          const d = slot * 16;
+          for (let k = 0; k < 16; k++) dst[d + k] = src[so + k];
+        }
+        grp.meshes[0].count = c0;
+        grp.meshes[1].count = c1;
+        grp.meshes[2].count = c2;
+        for (let k = 0; k < 3; k++) grp.meshes[k].instanceMatrix.needsUpdate = true;
+      }
+    }
+
+    // Idempotent: batches whatever the last rebuild left unbatched. Material classification by the shared PBR rig
+    // reads mesh names, so it runs first while every original mesh is still in place.
+    function optimizeFactoryBatches() {
+      const PERF = getPerfApi();
+      if (!PERF || !PERF.instanceRepeatedMeshes || !scene) return;
+      const rig = scene.userData ? scene.userData.__epiphanyPbrRig : null;
+      if (rig && typeof rig.enrichRoot === "function") rig.enrichRoot(scene);
+
+      if (!envBatched && envGroup && roofGroup) {
+        envBatched = true;
+        const roofWasVisible = roofGroup.visible;
+        roofGroup.visible = true;
+        // Cloned props bring their template's depth proxy along. The building gets one proxy of its own, so
+        // drop those and let the merge below decide again which meshes its proxy covers.
+        const staleProxies = [];
+        envGroup.traverse(function (o) {
+          if (!o.userData) return;
+          if (o.userData.depthProxy) staleProxies.push(o);
+          else if (o.userData.hasDepthProxy) o.userData.hasDepthProxy = false;
+        });
+        for (let i = 0; i < staleProxies.length; i++) {
+          if (staleProxies[i].parent) staleProxies[i].parent.remove(staleProxies[i]);
+        }
+        // The roof hides in blueprint view, so it batches on its own and keeps its own depth proxy
+        PERF.mergeStaticSceneGroups(roofGroup, {
+          THREE: THREE, trackGeo: trackEnvGeo, shouldExclude: isEnvMergeBlocked, depthProxyMaterial: getDepthProxyMat(),
+          maxVerticesPerBatch: 400000, pruneEmpty: true, sceneName: "factory"
+        });
+        PERF.mergeStaticSceneGroups(envGroup, {
+          THREE: THREE, trackGeo: trackEnvGeo, exclude: [roofGroup], shouldExclude: isEnvMergeBlocked,
+          depthProxyMaterial: getDepthProxyMat(),
+          maxVerticesPerBatch: 400000, pruneEmpty: true, sceneName: "factory", accumulate: true
+        });
+        const roofInst = PERF.instanceRepeatedMeshes(roofGroup, {
+          THREE: THREE, minCount: 1, allowMaterial: isEnvInstanceableMaterial
+        });
+        const envInst = PERF.instanceRepeatedMeshes(envGroup, {
+          THREE: THREE, minCount: 1, allowMaterial: isEnvInstanceableMaterial,
+          shouldExclude: function (node) { return node === roofGroup; }
+        });
+        for (let i = 0; i < roofInst.batches.length; i++) trackEnvInst(roofInst.batches[i]);
+        for (let i = 0; i < envInst.batches.length; i++) trackEnvInst(envInst.batches[i]);
+        roofGroup.visible = roofWasVisible;
+        PERF.freezeStaticMatrices(envGroup, { exclude: [roofGroup], enforceFrustum: false, sceneName: "factory" });
+        PERF.freezeStaticMatrices(roofGroup, { enforceFrustum: false, sceneName: "factory", accumulate: true });
+      }
+
+      if (!machineInstancing && machineGroup) {
+        buildBeaconBatches();
+        machineInstancing = PERF.instanceRepeatedMeshes(machineGroup, {
+          THREE: THREE, minCount: 1, allowMaterial: isFactoryInstanceableMaterial, pruneEmpty: true, sceneName: "factory"
+        });
+        PERF.freezeStaticMatrices(machineGroup, { enforceFrustum: false, sceneName: "factory", accumulate: true });
+      }
+
+      if (!workerInstancing && workerGroup && workerVisuals.length > 0) {
+        // Skinned bodies stay as they are: this batches the rigid props around them (floor decals, calipers, consoles)
+        workerInstancing = PERF.instanceRepeatedMeshes(workerGroup, {
+          THREE: THREE, minCount: 1, allowMaterial: isFactoryInstanceableMaterial, sceneName: "factory", accumulate: true
+        });
+      }
+
+      if (!agvInstancing && agvGroup && agvVisuals.length > 0) {
+        agvInstancing = PERF.instanceRepeatedMeshes(agvGroup, {
+          THREE: THREE, minCount: 1, allowMaterial: isFactoryInstanceableMaterial, pruneEmpty: true,
+          sceneName: "factory", accumulate: true
+        });
+      }
+      scene.userData.__depthPrePassDirty = true;
+    }
+
+    // Every skinned mesh of a cloned worker arrives with a private Skeleton over the same bones. Sharing one
+    // skeleton per worker cuts bone-matrix updates and bone-texture uploads from one per mesh to one per worker.
+    // A single skinned depth proxy then stands in for all of the worker's opaque meshes in the depth pre-pass.
+    function optimizeWorkerSkinning(archetype, clone) {
+      let lead = null;
+      const compatible = [];
+      clone.traverse(function (o) {
+        if (!o.isSkinnedMesh || !o.skeleton || !o.geometry) return;
+        if (!lead) {
+          lead = o;
+          compatible.push(o);
+          return;
+        }
+        const a = lead.skeleton;
+        const b = o.skeleton;
+        if (a === b) { compatible.push(o); return; }
+        if (a.bones.length !== b.bones.length) return;
+        for (let i = 0; i < a.bones.length; i++) {
+          if (a.bones[i] !== b.bones[i]) return;
+          const ea = a.boneInverses[i].elements;
+          const eb = b.boneInverses[i].elements;
+          for (let k = 0; k < 16; k++) {
+            if (Math.abs(ea[k] - eb[k]) > 1e-6) return;
+          }
+        }
+        const ba = lead.bindMatrix.elements;
+        const bb = o.bindMatrix.elements;
+        for (let k = 0; k < 16; k++) {
+          if (Math.abs(ba[k] - bb[k]) > 1e-6) return;
+        }
+        if (lead.bindMode !== o.bindMode) return;
+        o.skeleton = a;
+        compatible.push(o);
+      });
+      const PERF = getPerfApi();
+      if (!lead || !PERF || !PERF.isDepthOccluderMaterial || !THREE.SkinnedMesh) return;
+
+      const covered = [];
+      let key = archetype;
+      for (let i = 0; i < compatible.length; i++) {
+        const o = compatible[i];
+        const attrs = o.geometry.attributes;
+        if (!attrs.position || !attrs.skinIndex || !attrs.skinWeight) continue;
+        if (Array.isArray(o.material) || !PERF.isDepthOccluderMaterial(o.material)) continue;
+        if (o.children && o.children.length > 0) continue;
+        covered.push(o);
+        key += "|" + o.geometry.uuid;
+      }
+      if (covered.length < 2) return;
+
+      let geo = workerDepthProxyGeos.get(key);
+      if (!geo) {
+        let totalVerts = 0;
+        let totalIdx = 0;
+        for (let i = 0; i < covered.length; i++) {
+          const g = covered[i].geometry;
+          totalVerts += g.attributes.position.count;
+          totalIdx += g.index ? g.index.count : g.attributes.position.count;
+        }
+        const pos = new Float32Array(totalVerts * 3);
+        const skinIdx = new Uint16Array(totalVerts * 4);
+        const skinWgt = new Float32Array(totalVerts * 4);
+        const idx = totalVerts > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
+        let vOff = 0;
+        let iOff = 0;
+        for (let i = 0; i < covered.length; i++) {
+          const g = covered[i].geometry;
+          const pa = g.attributes.position;
+          const si = g.attributes.skinIndex;
+          const sw = g.attributes.skinWeight;
+          const pc = pa.count;
+          for (let v = 0; v < pc; v++) {
+            const o3 = (vOff + v) * 3;
+            const o4 = (vOff + v) * 4;
+            pos[o3] = pa.getX(v); pos[o3 + 1] = pa.getY(v); pos[o3 + 2] = pa.getZ(v);
+            skinIdx[o4] = si.getX(v); skinIdx[o4 + 1] = si.getY(v); skinIdx[o4 + 2] = si.getZ(v); skinIdx[o4 + 3] = si.getW(v);
+            skinWgt[o4] = sw.getX(v); skinWgt[o4 + 1] = sw.getY(v); skinWgt[o4 + 2] = sw.getZ(v); skinWgt[o4 + 3] = sw.getW(v);
+          }
+          if (g.index) {
+            const ia = g.index.array;
+            const ic = g.index.count;
+            for (let k = 0; k < ic; k++) idx[iOff + k] = ia[k] + vOff;
+            iOff += ic;
+          } else {
+            for (let k = 0; k < pc; k++) idx[iOff + k] = vOff + k;
+            iOff += pc;
+          }
+          vOff += pc;
+        }
+        geo = trackGeo(new THREE.BufferGeometry());
+        geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute("skinIndex", new THREE.BufferAttribute(skinIdx, 4));
+        geo.setAttribute("skinWeight", new THREE.BufferAttribute(skinWgt, 4));
+        geo.setIndex(new THREE.BufferAttribute(idx, 1));
+        workerDepthProxyGeos.set(key, geo);
+      }
+
+      const proxy = new THREE.SkinnedMesh(geo, getDepthProxyMat());
+      proxy.name = "worker_depth_proxy";
+      proxy.bindMode = lead.bindMode;
+      proxy.bind(lead.skeleton, lead.bindMatrix.clone());
+      proxy.visible = false;
+      proxy.castShadow = false;
+      proxy.receiveShadow = false;
+      proxy.userData.depthProxy = true;
+      proxy.userData.ptIgnore = true;
+      lead.parent.add(proxy);
+      for (let i = 0; i < covered.length; i++) covered[i].userData.hasDepthProxy = true;
     }
 
     // Zero-allocation GPU InstancedMesh updater spinning EVERY brushed-steel roller at exact omega = v / r!
@@ -7124,6 +7536,8 @@
     // ===================== Animated 3D Autonomous Guided Vehicles (AGVs) =====================
     function buildSingleAgvMesh() {
       const root = new THREE.Group();
+      // The whole vehicle drives every frame: batching treats everything below it as live transforms
+      root.userData.dynamic = true;
 
       // Grounded tight Contact-AO shadow decal strictly under AGV chassis (zero glowing holographic floor chevron overlays!)
       addContactAoDecal(root, 1.24, 0.86, false);
@@ -7260,6 +7674,10 @@
 
     function rebuildAgvVisuals() {
       if (!scene || !factoryState) return;
+      if (agvInstancing) {
+        agvInstancing.dispose();
+        agvInstancing = null;
+      }
       if (agvGroup) {
         scene.remove(agvGroup);
       }
@@ -7289,6 +7707,7 @@
       if (!factoryState || !factoryState.agvs) return;
       if (agvVisuals.length !== factoryState.agvs.length) {
         rebuildAgvVisuals();
+        optimizeFactoryBatches();
       }
 
       for (let i = 0; i < agvVisuals.length; i++) {
@@ -7323,6 +7742,10 @@
     // ===================== Blender-Sculpted Plant-Floor Workers (crew_workers.glb) =====================
     function rebuildWorkerVisuals() {
       if (!scene || !factoryState) return;
+      if (workerInstancing) {
+        workerInstancing.dispose();
+        workerInstancing = null;
+      }
       if (workerGroup) {
         // Shared GLB resources are tagged sharedCrewTemplate; never dispose them here -> guaranteed +0 GPU leaks!
         scene.remove(workerGroup);
@@ -7360,6 +7783,8 @@
 
         const holder = new THREE.Group();
         holder.name = w.id;
+        // Workers breathe and shift weight every frame: batching treats their rigid props as live transforms
+        holder.userData.dynamic = true;
         holder.position.set(w.x, 0, w.z);
         holder.rotation.y = w.rotY;
 
@@ -7414,6 +7839,7 @@
         });
         clone.scale.setScalar(0.96);
         holder.add(clone);
+        optimizeWorkerSkinning(w.archetype, clone);
 
         const head = findPivotByPrefix(clone, "head");
         const armL = findPivotByPrefix(clone, "arm_l");
@@ -7474,6 +7900,7 @@
       }
 
       scene.add(workerGroup);
+      scene.userData.__depthPrePassDirty = true;
     }
 
     // Smooth human gaze saccade helper: holds steady fixation for ~2.2s, then snaps smoothly in ~0.22s!
@@ -7546,7 +7973,8 @@
     function onCrewGlbReady() {
       if (mounted && scene && factoryState) {
         rebuildWorkerVisuals();
-        renderer.shadowMap.needsUpdate = true;
+        optimizeFactoryBatches();
+        markShadowsDirty();
       }
     }
 
@@ -7569,12 +7997,20 @@
         if (beltBumpTex) beltBumpTex.offset.x = beltTex.offset.x;
       }
 
-      machineVisuals.forEach(function (vis, id) {
-        const m = factoryState.machines[id];
-        if (!m) return;
+      for (let vi = 0; vi < machineVisualList.length; vi++) {
+        const vis = machineVisualList[vi];
+        const m = factoryState.machines[vis.id];
+        if (!m) continue;
 
         // 1. Live Andon Stack-Light beacon color
-        if (vis.lightMesh) {
+        if (vis.beacon) {
+          const beaconStatus = m.status === "blocked" ? 2 : m.status === "starved" ? 1 : 0;
+          const bGrp = vis.beacon.group;
+          if (bGrp.status[vis.beacon.index] !== beaconStatus) {
+            bGrp.status[vis.beacon.index] = beaconStatus;
+            bGrp.dirty = true;
+          }
+        } else if (vis.lightMesh) {
           const targetMat = m.status === "blocked" ? MAT.lightRed : m.status === "starved" ? MAT.lightAmber : MAT.lightGreen;
           if (vis.lightMesh.material !== targetMat) vis.lightMesh.material = targetMat;
         }
@@ -7639,9 +8075,9 @@
         // 4. Pneumatic Leak-Tester Clamping Dwell Ram Sync
         if (a.pressHead) {
           const baseY = typeof a.pressBaseY === "number" ? a.pressBaseY : 1.44;
-          const clampState = running ? FSIM.evalLeakClampCycle(ph * 0.45) : { stroke: 0, testing: false, passPulse: false };
+          const clampState = running ? FSIM.evalLeakClampCycle(ph * 0.45) : IDLE_LEAK_CLAMP;
           a.pressHead.position.y = baseY - clampState.stroke * 0.25;
-          if (vis.lightMesh && running && clampState.passPulse && m.type === "leak_tester") {
+          if (!vis.beacon && vis.lightMesh && running && clampState.passPulse && m.type === "leak_tester") {
             vis.lightMesh.material = MAT.lightGreen;
           }
         }
@@ -7652,9 +8088,7 @@
           for (let r = 0; r < a.robots.length; r++) {
             const rb = a.robots[r];
             const cycleU = running ? (ph * 0.28 + r * 0.5) : 0;
-            const kin = running
-              ? FSIM.evalRobotKinematics(cycleU)
-              : { waist: 0, shoulder: 0.16, elbow: 0.24, jawOpen: 1.0, contactDwell: false };
+            const kin = running ? FSIM.evalRobotKinematics(cycleU) : IDLE_ROBOT_KIN;
             const baseYaw = typeof rb.baseYaw === "number" ? rb.baseYaw : 0;
             const useBlenderDir = typeof rb.baseYaw === "number";
             rb.waist.rotation.y = baseYaw + kin.waist;
@@ -7698,12 +8132,14 @@
         if (a.rotor && running) {
           a.rotor.rotation.y += dt * 0.72;
         }
-      });
+      }
+      flushBeaconBatches();
 
       // 8. Update parabolic floor-bouncing machining & robot sparks + AGV fleet + natural asynchronous workers
       updateSparks(dt);
       syncAgvVisuals(elapsed);
       animateWorkers(elapsed);
+
     }
 
     function updateAndonBoard(tel) {
@@ -7801,49 +8237,16 @@
       styleEl = document.createElement("style");
       styleEl.id = "epiphanyFactoryStyles";
       styleEl.textContent = [
-        "#factoryHud { position: fixed; inset: 0; z-index: 22; pointer-events: none; font-family: var(--font-ui); }",
+        "#factoryHud { z-index: 22; }",
         "#factoryHud button, #factoryHud .fInteractive { pointer-events: auto; }",
-        "#fTopHudStack { position: fixed; top: 10px; left: 12px; right: 12px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }",
-        ".fTopBar { display: flex; justify-content: space-between; align-items: center; gap: 5px; flex-wrap: nowrap; }",
-        ".fSubBar { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; pointer-events: none; }",
-        ".fCluster { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; pointer-events: auto; }",
-        ".fSwitch { display: inline-flex; padding: 2px; border-radius: 10px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(8px); }",
-        ".fSwitch button { border: 0; background: transparent; color: var(--ink-soft); padding: 5px 8px; border-radius: 7px; font: 600 11px/1 var(--font-ui); white-space: nowrap; transition: background 0.15s ease, color 0.15s ease; }",
-        ".fSwitch button.active { background: linear-gradient(180deg, #e9a944 0%, #bd7e1f 100%); color: #120d06; font-weight: 700; }",
-        ".fGenBar { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border-radius: 10px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(8px); pointer-events: auto; max-width: 100%; }",
-        ".fGenLbl { font: 700 9px/1 var(--font-mono); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.08em; padding: 0 3px; }",
-        ".fGenBtn { border: 1px solid rgba(186, 204, 224, 0.16); background: rgba(18, 25, 34, 0.85); color: var(--ink-soft); padding: 4px 8px; border-radius: 7px; font: 700 10px/1 var(--font-mono); white-space: nowrap; transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease; }",
-        ".fGenBtn:hover { border-color: rgba(230, 162, 60, 0.55); color: var(--ink); }",
-        ".fGenBtn.active.g1 { background: rgba(56, 201, 138, 0.22); border-color: rgba(56, 201, 138, 0.72); color: #6ef5b8; }",
-        ".fGenBtn.active.g2 { background: rgba(244, 190, 76, 0.24); border-color: rgba(244, 190, 76, 0.78); color: #ffe08a; }",
-        ".fGenBtn.active.g3 { background: rgba(56, 216, 255, 0.22); border-color: rgba(56, 216, 255, 0.78); color: #78f2ff; }",
-        ".fGenTag { font: 700 11px/1 var(--font-mono); color: #6ef5b8; padding: 0 4px; white-space: nowrap; }",
-        ".fGenTag.g2 { color: #ffe08a; }",
-        ".fGenTag.g3 { color: #78f2ff; }",
-        ".fKpi { display: inline-flex; align-items: center; gap: 4px; padding: 5px 7px; border-radius: 9px; background: rgba(12, 17, 24, 0.90); border: 1px solid rgba(186, 204, 224, 0.16); backdrop-filter: blur(8px); white-space: nowrap; }",
-        ".fKpi .l { font: 600 9px/1 var(--font-mono); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.05em; }",
-        ".fKpi .v { font: 700 11.5px/1 var(--font-mono); color: var(--ink); font-variant-numeric: tabular-nums; }",
-        ".fKpi.amber .v { color: var(--amber-hi); }",
-        ".fKpi.emerald .v { color: var(--emerald); }",
-        ".fKpi.cyan .v { color: var(--cyan); }",
         ".fBtn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px; border-radius: 9px; border: 1px solid rgba(186, 204, 224, 0.20); background: rgba(14, 20, 28, 0.90); color: var(--ink); font: 600 11px/1 var(--font-ui); white-space: nowrap; backdrop-filter: blur(8px); transition: border-color 0.14s ease, background 0.14s ease; }",
         ".fBtn:hover { border-color: rgba(230, 162, 60, 0.55); background: rgba(24, 33, 45, 0.95); }",
         ".fBtn.active { border-color: rgba(247, 199, 116, 0.72); background: rgba(230, 162, 60, 0.22); color: var(--amber-hi); }",
-        ".fBtn.surge { border-color: rgba(87, 188, 232, 0.55); background: rgba(24, 52, 74, 0.88); color: #bfeaff; }",
-        ".fBtn.surge:hover { background: rgba(34, 72, 102, 0.94); }",
-        ".fBtn.oem { border-color: rgba(230, 162, 60, 0.62); background: rgba(48, 34, 15, 0.90); color: #f7c774; font-weight: 700; }",
-        ".fBtn.oem:hover { border-color: rgba(247, 199, 116, 0.88); background: rgba(66, 46, 18, 0.95); }",
-        ".fBtn.oem.active { background: linear-gradient(180deg, #e9a944 0%, #bd7e1f 100%); color: #140f07; }",
-        ".fBtn.heatmap { border-color: rgba(56, 216, 255, 0.45); background: rgba(14, 30, 42, 0.90); color: #a8ecff; }",
-        ".fBtn.heatmap.active { border-color: rgba(56, 216, 255, 0.90); background: linear-gradient(180deg, rgba(28, 128, 168, 0.92), rgba(16, 82, 114, 0.94)); color: #e8fcff; box-shadow: 0 0 12px rgba(56, 216, 255, 0.35); }",
         ".fBtn.pmsweep { border-color: rgba(245, 166, 35, 0.72); background: rgba(54, 28, 14, 0.92); color: #ffd48a; font-weight: 700; }",
         ".fBtn.pmsweep:hover { border-color: rgba(255, 118, 92, 0.90); background: rgba(74, 34, 18, 0.96); }",
         ".fBtn.pmsweep.critical { border-color: rgba(255, 86, 76, 0.85); background: rgba(68, 18, 18, 0.94); color: #ffb3ae; }",
-        ".fBtn.ptPill { border-color: rgba(114, 212, 168, 0.42); color: #b7fae0; }",
-        ".fBtn.ptPill.active { background: rgba(56, 201, 138, 0.22); border-color: rgba(56, 201, 138, 0.78); color: #e6fff4; box-shadow: 0 0 12px rgba(56, 201, 138, 0.28); }",
-        ".fPmDot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff5a52; box-shadow: 0 0 8px rgba(255, 90, 82, 0.9); }",
-        "#fBottleneckBanner { pointer-events: auto; padding: 6px 10px; border-radius: 10px; background: rgba(10, 15, 22, 0.92); border: 1px solid rgba(87, 188, 232, 0.36); backdrop-filter: blur(10px); max-width: 100%; box-shadow: 0 8px 24px rgba(0,0,0,0.42); }",
-        ".fHmRow { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }",
+        "#fBottleneckBanner { pointer-events: auto; width: 100%; padding: 6px 8px; border-radius: 9px; background: rgba(10, 15, 22, 0.9); border: 1px solid rgba(87, 188, 232, 0.36); display: flex; flex-direction: column; gap: 6px; }",
+        ".fHmRow { display: flex; align-items: center; gap: 6px; min-width: 0; }",
         ".fHmLegend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }",
         ".fHmChip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 999px; font: 700 10px/1 var(--font-mono); background: rgba(18, 26, 36, 0.9); border: 1px solid rgba(186, 204, 224, 0.16); color: var(--ink-soft); }",
         ".fHmChip.starved { border-color: rgba(59, 158, 255, 0.45); color: #88c8ff; }",
@@ -7855,8 +8258,7 @@
         ".fHmDot.optimal { background: #24e08a; }",
         ".fHmDot.bottleneck { background: #f5a623; }",
         ".fHmDot.worn { background: #ff3d36; }",
-        ".fHmStat { font: 600 10px/1 var(--font-mono); color: var(--ink-dim); padding-left: 2px; }",
-        ".fHmDiag { display: inline-flex; align-items: center; gap: 8px; padding: 4px 9px; border-radius: 8px; font: 700 11px/1.2 var(--font-mono); }",
+        ".fHmDiag { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border-radius: 7px; font: 600 11px/1.2 var(--font-ui); }",
         ".fHmDiag.bottleneck { background: rgba(62, 40, 12, 0.82); border: 1px solid rgba(245, 166, 35, 0.58); color: #ffd484; }",
         ".fHmDiag.worn { background: rgba(66, 18, 18, 0.86); border: 1px solid rgba(255, 76, 68, 0.64); color: #ffaba6; }",
         ".fHmDiag.optimal { background: rgba(14, 42, 30, 0.82); border: 1px solid rgba(56, 201, 138, 0.48); color: #7ef5be; }",
@@ -7879,16 +8281,11 @@
         ".fHmBarFill.ok { background: #24e08a; }",
         ".fHmBarFill.warn { background: #f5a623; }",
         ".fHmBarFill.crit { background: #ff3d36; }",
-        ".fBpStampsBar { position: fixed; left: 50%; bottom: 82px; transform: translateX(-50%); max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 11px; background: rgba(10, 15, 22, 0.94); border: 1px solid rgba(87, 188, 232, 0.34); backdrop-filter: blur(10px); overflow-x: auto; pointer-events: auto; box-shadow: 0 10px 28px rgba(0,0,0,0.48); scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
-        ".fBpStampsBar::-webkit-scrollbar { width: 7px; height: 7px; }",
-        ".fBpStampsBar::-webkit-scrollbar-track { background: rgba(11, 16, 23, 0.92); border-radius: 99px; }",
-        ".fBpStampsBar::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(230, 162, 60, 0.70), rgba(168, 112, 34, 0.70)); border-radius: 99px; }",
-        ".fBpStampLbl { font: 700 9.5px/1 var(--font-mono); color: #78d8ff; letter-spacing: 0.08em; text-transform: uppercase; padding: 0 4px; white-space: nowrap; }",
+        ".fBpStampsBar { max-width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; padding: 5px; border-radius: 11px; background: rgba(10, 15, 22, 0.94); border: 1px solid rgba(87, 188, 232, 0.34); pointer-events: auto; }",
         ".fStampBtn { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 8px; border: 1px solid rgba(87, 188, 232, 0.28); background: rgba(16, 26, 38, 0.88); color: var(--ink); font: 600 11px/1.1 var(--font-ui); white-space: nowrap; cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease; }",
         ".fStampBtn:hover { border-color: rgba(230, 162, 60, 0.65); background: rgba(26, 38, 52, 0.94); }",
         ".fStampBtn.active { border-color: rgba(56, 201, 138, 0.88); background: rgba(20, 62, 48, 0.82); color: #a6ffd6; }",
         ".fStampBtn .sk { font: 700 9.5px/1 var(--font-mono); color: #f7c774; }",
-        ".fStampBtn .sc { font: 700 10px/1 var(--font-mono); color: #78d8ff; }",
         ".fStampTip { position: fixed; z-index: 26; pointer-events: none; padding: 7px 10px; border-radius: 9px; background: rgba(10, 15, 22, 0.94); border: 1px solid rgba(56, 201, 138, 0.72); box-shadow: 0 10px 24px rgba(0,0,0,0.55); min-width: 210px; }",
         ".fStampTip.blocked { border-color: rgba(224, 90, 79, 0.82); }",
         ".fStampTipTitle { font: 700 11.5px/1.2 var(--font-ui); color: var(--ink); margin-bottom: 3px; }",
@@ -7908,24 +8305,16 @@
         ".fBadge.optimal { background: rgba(56, 201, 138, 0.18); border: 1px solid rgba(56, 201, 138, 0.45); color: #5ef2b0; }",
         ".fBadge.bottleneck { background: rgba(245, 166, 35, 0.22); border: 1px solid rgba(245, 166, 35, 0.55); color: #ffd07a; }",
         ".fBadge.worn { background: rgba(255, 61, 54, 0.24); border: 1px solid rgba(255, 61, 54, 0.65); color: #ff9c96; }",
-        ".fOrgBadge { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 9px; border: 1px solid rgba(230, 162, 60, 0.56); background: rgba(34, 26, 14, 0.90); color: #f7c774; font: 700 10px/1 var(--font-mono); white-space: nowrap; backdrop-filter: blur(8px); cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease; }",
-        ".fOrgBadge:hover { border-color: rgba(247, 199, 116, 0.88); background: rgba(54, 40, 18, 0.94); }",
-        ".fOrgBadge.full { border-color: rgba(56, 201, 138, 0.55); background: rgba(14, 38, 29, 0.90); color: #7ef5be; }",
-        ".fOrgDot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #e6a23c; box-shadow: 0 0 7px rgba(230, 162, 60, 0.85); }",
-        ".fOemDot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff6b60; box-shadow: 0 0 8px rgba(255, 107, 96, 0.85); }",
-        ".fPaletteWrap { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: 12px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(10px); overflow-x: auto; pointer-events: auto; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
+        ".fPaletteWrap { max-width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 5px; border-radius: 12px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); pointer-events: auto; }",
         ".fPaletteWrap::-webkit-scrollbar, #fInspector::-webkit-scrollbar { width: 7px; height: 7px; }",
         ".fPaletteWrap::-webkit-scrollbar-track, #fInspector::-webkit-scrollbar-track { background: rgba(11, 16, 23, 0.92); border-radius: 99px; }",
         ".fPaletteWrap::-webkit-scrollbar-thumb, #fInspector::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(230, 162, 60, 0.70), rgba(168, 112, 34, 0.70)); border-radius: 99px; }",
-        ".fTileBtn { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 78px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(186, 204, 224, 0.14); background: rgba(18, 25, 34, 0.86); color: var(--ink); text-align: left; transition: border-color 0.12s ease, background 0.12s ease; }",
+        ".fTileBtn { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 8px; border: 1px solid rgba(186, 204, 224, 0.14); background: rgba(18, 25, 34, 0.86); color: var(--ink); cursor: pointer; transition: border-color 0.12s ease, background 0.12s ease; }",
         ".fTileBtn:hover { border-color: rgba(230, 162, 60, 0.48); background: rgba(26, 36, 48, 0.94); }",
         ".fTileBtn.active { border-color: rgba(247, 199, 116, 0.82); background: rgba(230, 162, 60, 0.20); }",
         ".fTileBtn.danger.active { border-color: rgba(224, 90, 79, 0.85); background: rgba(224, 90, 79, 0.22); }",
-        ".fTileBtn .tk { font: 700 9px/1 var(--font-mono); color: var(--amber); letter-spacing: 0.06em; }",
-        ".fTileBtn .tn { font: 600 11px/1.1 var(--font-ui); color: var(--ink); white-space: nowrap; }",
-        ".fTileBtn .tc { font: 600 10px/1 var(--font-mono); color: var(--ink-dim); }",
-        "#fInspector { position: fixed; top: 96px; right: 12px; width: min(352px, calc(100vw - 24px)); max-height: calc(100vh - 182px); overflow-y: auto; padding: 14px; border-radius: 12px; background: rgba(12, 17, 24, 0.94); border: 1px solid rgba(186, 204, 224, 0.22); backdrop-filter: blur(12px); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); pointer-events: auto; scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
-        "#fInspector.withHeatmap { top: 134px; max-height: calc(100vh - 216px); }",
+        ".fTileBtn .tk { position: absolute; left: 4px; top: 3px; font: 700 8.5px/1 var(--font-mono); color: var(--amber); }",
+        "#fInspector { padding: 14px; border-radius: 12px; background: rgba(12, 17, 24, 0.94); border: 1px solid rgba(186, 204, 224, 0.22); backdrop-filter: blur(12px); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
         ".fInspHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }",
         ".fInspHead h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }",
         ".fInspSub { font: 500 11px/1.3 var(--font-mono); color: var(--ink-dim); margin-top: 2px; }",
@@ -7946,34 +8335,15 @@
         ".fTierRow .tm { font: 500 10px/1.2 var(--font-mono); color: var(--ink-soft); margin-top: 2px; }",
         ".fTierRow .tr { font: 700 10px/1 var(--font-mono); color: var(--amber-hi); white-space: nowrap; }",
         ".fInspActions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }",
-        ".fHint { position: fixed; left: 12px; bottom: 80px; padding: 5px 10px; border-radius: 8px; background: rgba(11, 16, 23, 0.80); border: 1px solid rgba(186, 204, 224, 0.14); font: 500 11px/1.2 var(--font-mono); color: var(--ink-soft); }",
-        ".fHint.bpMode { bottom: 132px; }",
         ".fCross { position: fixed; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 1.5px solid rgba(247, 199, 116, 0.85); box-shadow: 0 0 8px rgba(0,0,0,0.7); pointer-events: none; }",
-        "@media (max-width: 1380px) {",
-        "  #fTopHudStack { top: 8px; left: 8px; right: 8px; gap: 5px; }",
-        "  .fTopBar { gap: 4px; }",
-        "  .fSubBar { gap: 4px; }",
-        "  .fCluster { gap: 3px; }",
-        "  .fSwitch button { padding: 4px 6px; font-size: 10px; }",
-        "  .fKpi { padding: 4px 5.5px; gap: 3px; } .fKpi .l { font-size: 8px; } .fKpi .v { font-size: 10.5px; }",
-        "  .fBtn { padding: 4px 6px; font-size: 10px; }",
-        "  .fGenBar { padding: 2px 5px; gap: 3px; } .fGenBtn { padding: 3px 6px; font-size: 9.5px; } .fGenTag { font-size: 9.5px; }",
-        "  .fOrgBadge { padding: 4px 6px; font-size: 9.5px; }",
-        "}",
-        "@media (max-width: 1120px), (max-height: 460px) {",
-        "  #fTopHudStack { top: 6px; left: 6px; right: 6px; gap: 4px; }",
-        "  .fTopBar { gap: 4px; flex-wrap: wrap; }",
-        "  .fSubBar { gap: 4px; }",
-        "  .fCluster { flex-wrap: wrap; }",
-        "  .fKpi { padding: 4px 6px; } .fKpi .v { font-size: 11px; }",
-        "  .fBtn { padding: 5px 7px; font-size: 11px; }",
-        "  .fGenBar { padding: 2px 5px; gap: 4px; } .fGenBtn { padding: 3px 6px; font-size: 10px; } .fGenTag { font-size: 10px; }",
-        "  .fPaletteWrap { bottom: 6px; padding: 4px 6px; } .fTileBtn { min-width: 68px; padding: 4px 6px; }",
-        "  .fBpStampsBar { bottom: 68px; padding: 4px 6px; gap: 4px; } .fStampBtn { padding: 4px 7px; font-size: 10px; }",
-        "  #fBottleneckBanner { padding: 4px 7px; } .fHmDiag { font-size: 10px; padding: 3px 6px; }",
-        "  .fHint { display: none; }",
-        "  #fInspector { top: 82px; right: 6px; width: min(300px, calc(100vw - 12px)); max-height: calc(100vh - 140px); padding: 10px; }",
-        "}"
+        ".fTileBtn[data-ic]::before { width: 20px; height: 20px; margin-top: 4px; }",
+        ".fTileBtn.danger { color: #ff9b94; }",
+        ".fHmChip[data-tip-title], .fHmDiag[data-tip-title] { pointer-events: auto; cursor: default; }",
+        ".fHmDiagText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+        ".epiBtn.critical { color: #ff8e85; border-color: rgba(255, 86, 76, 0.7); }",
+        "body:has(#fBottleneckBanner:not(.hidden)) { --epi-left-h: 114px; }",
+        "@media (max-width: 699px) { #factoryHud:has(#fInspector:not(.hidden)) .fCross { display: none; } }",
+        "@media (max-width: 899px), (max-height: 460px) { .fTileBtn { width: 44px; height: 44px; } }"
       ].join("\n");
       document.head.appendChild(styleEl);
     }
@@ -7982,62 +8352,69 @@
       injectFactoryStyles();
       hudRoot = document.createElement("div");
       hudRoot.id = "factoryHud";
+      const K = root.EPI_HUD;
+      hudRoot.className = "epiWideBottom";
       hudRoot.innerHTML = [
-        '<div id="fTopHudStack">',
-        '  <div class="fTopBar">',
-        '    <div class="fCluster">',
-        '      <div class="fSwitch">',
-        '        <button type="button" id="fGoGarage">Act 1 Garage</button>',
-        '        <button type="button" id="fStayFactory" class="active">Act 3+ Factory Floor</button>',
-        '      </div>',
-        '      <div class="fKpi amber"><span class="l">Stage</span><span class="v" id="fKpiStage">2: Shop</span></div>',
-        '      <div class="fKpi emerald"><span class="l">Cash</span><span class="v" id="fKpiCash">$2,400</span></div>',
-        '      <div class="fKpi emerald"><span class="l">Units/Hr</span><span class="v" id="fKpiUph">0</span></div>',
-        '      <div class="fKpi"><span class="l">OEE</span><span class="v" id="fKpiOee">0%</span></div>',
-        '      <div class="fKpi cyan"><span class="l">Live Parts</span><span class="v" id="fKpiParts">0</span></div>',
-        '    </div>',
-        '    <div class="fCluster">',
-        '      <button type="button" class="fBtn oem" id="fBtnOemPnl">OEM &amp; P&amp;L [O]</button>',
-        '      <button type="button" class="fBtn heatmap" id="fBtnHeatmap">Heatmap [H]</button>',
-        '      <button type="button" class="fBtn" id="fToggleBlueprint">Blueprint [B]</button>',
-        '      <button type="button" class="fBtn ptPill" id="fBtnPathTrace" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>',
-        '      <button type="button" class="fBtn" id="fBtnSave" style="border-color:rgba(230,162,60,0.48);color:#f7c774;" title="Save, Resume &amp; Career Milestones [F5]">Save [F5]</button>',
-        '    </div>',
+        '<div class="epiR-top epiFade" id="fTopHudStack">',
+        '  <div class="epiStatus">',
+        '    <div class="epiChip emerald" data-ic="cash" tabindex="0" data-tip-title="Cash on hand"><span class="v" id="fKpiCash">$2,400</span></div>',
+        '    <div class="epiChip emerald" data-ic="bolt" tabindex="0" data-tip-title="Units per hour" data-tip-body="Finished valves leaving the line each hour."><span class="v" id="fKpiUph">0</span></div>',
+        '    <div class="epiChip epiOpt" data-ic="pie" tabindex="0" data-tip-title="OEE" data-tip-body="Overall equipment effectiveness across the line."><span class="v" id="fKpiOee">0%</span></div>',
+        '    <div class="epiChip amber" id="fStatsChip" data-ic="factory" tabindex="0"><span class="v" id="fKpiStage">Stage 2</span>',
+        '      <span hidden id="fKpiParts">0</span><span hidden id="fKpiAgvs">2</span><span hidden id="fKpiStaff">6</span><span hidden id="fKpiMktShare">2.0%</span><span hidden id="fKpiFps">60</span></div>',
+        '    <button type="button" class="epiChip amber" id="fBtnOrgHud" data-ic="crew" data-tip-title="Team and hiring" data-tip-keys="Click=Open the org chart">0/6</button>',
         '  </div>',
-        '  <div class="fSubBar">',
-        '    <div class="fCluster">',
-        '      <div class="fGenBar" id="fProductGenBar">',
-        '        <span class="fGenLbl">R&D SKU</span>',
-        '        <button type="button" class="fGenBtn g1 active" id="fGenBtn1" data-gen="1">GEN 1</button>',
-        '        <button type="button" class="fGenBtn g2" id="fGenBtn2" data-gen="2">GEN 2</button>',
-        '        <button type="button" class="fGenBtn g3" id="fGenBtn3" data-gen="3">GEN 3</button>',
-        '        <span class="fGenTag g1" id="fGenReadout">GEN 1: ThermoLock-82 ($118)</span>',
-        '      </div>',
-        '      <div class="fKpi amber fInteractive"><span class="l">AGVs</span><span class="v" id="fKpiAgvs">2</span></div>',
-        '      <div class="fKpi emerald fInteractive"><span class="l">Staff</span><span class="v" id="fKpiStaff">6</span></div>',
-        '      <button type="button" class="fOrgBadge fInteractive" id="fBtnOrgHud"><span class="fOrgDot"></span>Team 0/6 | 6 Open | 1-SHIFT</button>',
-        '    </div>',
-        '    <div class="fCluster">',
-        '      <div class="fKpi amber"><span class="l">Mkt Share</span><span class="v" id="fKpiMktShare">2.0%</span></div>',
-        '      <div class="fKpi"><span class="l">FPS</span><span class="v" id="fKpiFps">60</span></div>',
-        '      <button type="button" class="fBtn pmsweep hidden" id="fBtnPmSweep">Plant PM Sweep</button>',
-        '      <button type="button" class="fBtn surge" id="fPresetMega">Mega-Line</button>',
-        '      <button type="button" class="fBtn" id="fPresetStarter">Starter</button>',
-        '      <button type="button" class="fBtn" id="fBtnMute">' + (isMutedOpt() ? "SFX Off" : "SFX On") + '</button>',
-        '    </div>',
+        '  <div class="epiNav">',
+        '    <button type="button" class="epiBtn primary" id="fBtnOemPnl" data-ic="ledger" data-tip-title="OEM contracts and P&amp;L" data-tip-body="Customers, supply, profit and loss, hiring and plants." data-tip-keys="O=Open or close">OEM and P&amp;L</button>',
+        '    <button type="button" class="epiBtn" id="fBtnHeatmap" data-ic="thermo" data-tip-title="Flow heatmap" data-tip-body="Color machines by starved, optimal, bottleneck and worn." data-tip-keys="H=Toggle">Heatmap [H]</button>',
+        '    <button type="button" class="epiBtn" id="fToggleBlueprint" data-ic="grid" data-tip-title="Blueprint view" data-tip-body="Top-down CAD view for placing machines." data-tip-keys="B=Toggle">Blueprint [B]</button>',
+        '    <button type="button" class="epiBtn hidden" id="fBtnPmSweep" data-ic="shield" data-tip-title="Plant PM sweep" data-tip-live data-tip-body="Service every machine that is due for maintenance.">Plant PM sweep</button>',
+        '    <span class="epiSep"></span>',
+        '    <button type="button" class="epiBtn" id="fPresetMega" data-ic="layers" data-tip-title="Load the mega-line" data-tip-body="Replace the floor with the Stage 5 preset line.">Load the mega-line</button>',
+        '    <button type="button" class="epiBtn" id="fPresetStarter" data-ic="layer" data-tip-title="Load the starter line" data-tip-body="Replace the floor with the Stage 2 starter line.">Load the starter line</button>',
+        '    <span class="epiSep"></span>',
+        '    <button type="button" class="epiBtn" id="fBtnSave" data-ic="save" data-tip-title="Save and milestones" data-tip-keys="F5=Open or close">Save and milestones</button>',
+        '    <button type="button" class="epiBtn ptPill" id="fBtnPathTrace" data-ic="ray" data-tip-title="Path tracing" data-tip-live data-tip-body="Progressive GPU path tracing for photo-real stills." data-tip-keys="P=Toggle">[P] Path Trace</button>',
+        '    <button type="button" class="epiBtn" id="fBtnMute" data-ic="sound" data-tip-title="Sound" data-tip-live>' + (isMutedOpt() ? "SFX Off" : "SFX On") + '</button>',
+        '    <button type="button" class="epiBtn" id="fBtnHelp" data-ic="keys" data-tip-title="Controls">Controls</button>',
+        '    <span class="epiSep"></span>',
+        '    <button type="button" class="epiBtn primary" id="fGoGarage" data-ic="back" data-tip-title="Back to the garage">Back to the garage</button>',
+        '  </div>',
+        '</div>',
+        '<div class="epiR-left epiFade">',
+        '  <div class="epiSeg" id="fProductGenBar">',
+        '    <button type="button" class="fGenBtn g1 active" id="fGenBtn1" data-gen="1">G1</button>',
+        '    <button type="button" class="fGenBtn g2" id="fGenBtn2" data-gen="2">G2</button>',
+        '    <button type="button" class="fGenBtn g3" id="fGenBtn3" data-gen="3">G3</button>',
+        '    <span hidden id="fGenReadout">GEN 1: ThermoLock-82 ($118)</span>',
         '  </div>',
         '  <div id="fBottleneckBanner" class="hidden"></div>',
         '</div>',
         '<div id="fHeatmapOverlay" class="hidden"></div>',
         '<div id="fStampCursorTip" class="fStampTip hidden"></div>',
         '<div class="fCross" id="fCrosshair"></div>',
-        '<div class="fHint" id="fHintBar">WASD Walk | Drag Look | Click Machine or E to Inspect/Upgrade | H Heatmap | B Blueprint | O OEM &amp; P&amp;L</div>',
-        '<div id="fInspector" class="hidden"></div>',
-        '<div class="fBpStampsBar hidden" id="fBpStampsBar"></div>',
-        '<div class="fPaletteWrap" id="fPalette"></div>'
+        '<div class="epiR-dock"><div id="fInspector" class="hidden"></div></div>',
+        '<div class="epiR-bottom">',
+        '  <div class="fBpStampsBar hidden" id="fBpStampsBar"></div>',
+        '  <div class="fPaletteWrap" id="fPalette"></div>',
+        '</div>'
       ].join("");
 
       document.body.appendChild(hudRoot);
+      K.initRoot(hudRoot);
+      K.hintOnce("factory", hudRoot.querySelector(".epiR-left"), [["W A S D", "Walk"], ["E", "Inspect"], ["B", "Blueprint"], ["O", "OEM"]]);
+      K.tip.provide(document.getElementById("fStatsChip"), function () {
+        const t = function (id) { const el = document.getElementById(id); return el ? el.textContent : ""; };
+        return {
+          title: t("fKpiStage") + ": " + (document.getElementById("fKpiStage").dataset.name || ""),
+          rows: [["Units per hour", t("fKpiUph")], ["OEE", t("fKpiOee")], ["Market share", t("fKpiMktShare")], ["Live parts", t("fKpiParts")], ["AGVs", t("fKpiAgvs")], ["Staff", t("fKpiStaff")], ["Frames per second", t("fKpiFps")]]
+        };
+      });
+      K.tip.provide(document.getElementById("fProductGenBar"), function () {
+        return { title: "Product generation", badge: document.getElementById("fGenReadout").textContent, body: ["Pick the valve generation the line builds."] };
+      });
+      document.getElementById("fBtnHelp").addEventListener("click", function () { K.tip.show(this); });
+      syncHelpKeys();
       renderBuildPalette();
       renderBlueprintStampsBar();
       updateProductGenHud();
@@ -8131,7 +8508,6 @@
       const tag = document.getElementById("fGenReadout");
       if (tag) {
         tag.textContent = spec.tag;
-        tag.className = "fGenTag g" + spec.gen;
       }
     }
 
@@ -8139,29 +8515,28 @@
       const pal = document.getElementById("fPalette");
       if (!pal) return;
       const items = [
-        { id: "inspect", key: "0", name: "Inspect", cost: "Select" }
+        { id: "inspect", key: "0", name: "Inspect", cost: "", desc: "Click a machine to inspect, upgrade or service it." }
       ];
       for (let i = 0; i < FSIM.MACHINE_ORDER.length; i++) {
         const type = FSIM.MACHINE_ORDER[i];
         const def = FSIM.MACHINE_CATALOG[type];
-        items.push({ id: type, key: def.hotkey, name: def.short, cost: "$" + def.cost.toLocaleString() });
+        items.push({ id: type, key: def.hotkey, name: def.short, cost: "$" + def.cost.toLocaleString(), desc: def.desc });
       }
-      items.push({ id: "demolish", key: "X", name: "Demolish", cost: "+75% Ref", danger: true });
+      items.push({ id: "demolish", key: "X", name: "Demolish", cost: "75% refund", desc: "Remove a machine and get 75% of its cost back.", danger: true });
 
+      const TOOL_ICONS = { inspect: "cursor", conveyor: "conveyor", billet_feeder: "hopper", cnc_mill: "mill", swiss_lathe: "lathe", wash_anodize: "drop", assembly_cell: "nut", leak_tester: "gauge", buffer_bin: "crates", palletizer: "pallet", demolish: "trash" };
       let html = "";
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
         const cls = "fTileBtn" + (selectedTool === it.id ? " active" : "") + (it.danger ? " danger" : "");
-        html += '<button type="button" class="' + cls + '" data-tool="' + it.id + '">' +
-          '<span class="tk">[' + it.key + ']</span>' +
-          '<span class="tn">' + it.name + '</span>' +
-          '<span class="tc">' + it.cost + '</span>' +
+        html += '<button type="button" class="' + cls + '" data-tool="' + it.id + '" data-ic="' + (TOOL_ICONS[it.id] || "nut") + '" aria-label="' + it.name + '"' +
+          ' data-tip-title="' + it.name + '" data-tip-badge="' + it.cost + '" data-tip-body="' + root.EPI_HUD.esc(it.desc) + '" data-tip-keys="' + it.key + '=Select">' +
+          '<span class="tk">' + it.key + '</span>' +
           "</button>";
       }
-      html += '<button type="button" class="fTileBtn" id="fBtnRotate">' +
-        '<span class="tk">[R] DIR</span>' +
-        '<span class="tn">Facing ' + FSIM.DIR_NAMES[buildDir] + '</span>' +
-        '<span class="tc">Rotate 90</span>' +
+      html += '<button type="button" class="fTileBtn" id="fBtnRotate" data-ic="rotate" aria-label="Rotate"' +
+        ' data-tip-title="Rotate" data-tip-badge="Facing ' + FSIM.DIR_NAMES[buildDir] + '" data-tip-body="Turn the next machine 90 degrees." data-tip-keys="R=Rotate">' +
+        '<span class="tk">R</span>' +
         "</button>";
       pal.innerHTML = html;
 
@@ -8191,19 +8566,18 @@
       bar.classList.toggle("hidden", viewMode !== "blueprint");
       const simS = getSimState();
       const activeStampId = getSelectedStampId();
-      let html = '<span class="fBpStampLbl">CAD Stamps</span>';
+      let html = "";
       for (let i = 0; i < FSIM.BLUEPRINT_STAMPS.length; i++) {
         const st = FSIM.BLUEPRINT_STAMPS[i];
         const ci = FSIM.getBlueprintStampCost(st.id, simS);
         const disc = ci.discountPct > 0 ? (" -" + ci.discountPct + "%") : "";
         const active = activeStampId === st.id ? " active" : "";
-        html += '<button type="button" class="fStampBtn' + active + '" data-stamp="' + st.id + '" title="' + st.desc + '">' +
-          '<span class="sk">[' + st.hotkey + ']</span>' +
-          '<span>' + st.name + ' (' + st.dims + ')</span>' +
-          '<span class="sc">$' + ci.effectiveCost.toLocaleString() + disc + '</span>' +
+        html += '<button type="button" class="fStampBtn' + active + '" data-stamp="' + st.id + '" data-tip-title="' + st.name + '" data-tip-badge="$' + ci.effectiveCost.toLocaleString() + disc + '"' +
+          ' data-tip-icon="layers" data-tip-body="' + root.EPI_HUD.esc(st.desc) + '" data-tip-rows="Footprint=' + st.dims + ' tiles" data-tip-keys="' + st.hotkey + '=Select the stamp">' +
+          '<span class="sk">' + st.hotkey + '</span>' +
+          '<span>' + st.short + '</span>' +
           '</button>';
       }
-      html += '<button type="button" class="fBtn heatmap' + (heatmapEnabled ? " active" : "") + '" id="fBpHeatmapBtn">Heatmap [H]</button>';
       bar.innerHTML = html;
 
       bar.querySelectorAll("[data-stamp]").forEach(function (btn) {
@@ -8217,12 +8591,6 @@
           renderBlueprintStampsBar();
         });
       });
-      const bpHmBtn = document.getElementById("fBpHeatmapBtn");
-      if (bpHmBtn) {
-        bpHmBtn.addEventListener("click", function () {
-          setHeatmapEnabled(!heatmapEnabled, false);
-        });
-      }
     }
 
     function setHeatmapEnabled(next, silent) {
@@ -8231,10 +8599,6 @@
       heatmapEnabled = val;
       const topBtn = document.getElementById("fBtnHeatmap");
       if (topBtn) topBtn.classList.toggle("active", heatmapEnabled);
-      const bpBtn = document.getElementById("fBpHeatmapBtn");
-      if (bpBtn) bpBtn.classList.toggle("active", heatmapEnabled);
-      const insp = document.getElementById("fInspector");
-      if (insp) insp.classList.toggle("withHeatmap", heatmapEnabled);
       const stats = factoryState ? FSIM.getFactoryHeatmapStats(factoryState) : null;
       updateHeatmapBanner(stats);
       updateHeatmapVisuals(factoryState ? factoryState.simTime : 0);
@@ -8291,7 +8655,8 @@
       const simS = getSimState();
       const oemS = OEM ? OEM.ensureOemState(simS) : null;
       const hasShock = !!(oemS && oemS.activeShock);
-      btn.innerHTML = hasShock ? 'OEM &amp; P&amp;L [O] <span class="fOemDot"></span>' : "OEM &amp; P&amp;L [O]";
+      btn.classList.toggle("alert", hasShock && !open);
+      btn.setAttribute("data-tip-badge", hasShock ? "Supply shock" : "");
     }
 
     function closeOemModal(silent) {
@@ -8340,7 +8705,6 @@
         closeOemModal(true);
       }
       box.classList.remove("hidden");
-      box.classList.toggle("withHeatmap", heatmapEnabled);
       const def = FSIM.MACHINE_CATALOG[m.type];
       const spec = FSIM.getMachineSpec(m.type, m.tier);
       const fs = m.type === "conveyor" ? m.status : (m.flowState || "optimal");
@@ -8478,7 +8842,10 @@
     function updateHudTelemetry(tel) {
       const s = getSimState();
       const stageEl = document.getElementById("fKpiStage");
-      if (stageEl) stageEl.textContent = tel.stage + ": " + (tel.stage === 5 ? "Megafactory" : tel.stage === 4 ? "Tier-1" : tel.stage === 3 ? "Pilot Plant" : "Machine Shop");
+      if (stageEl) {
+        stageEl.textContent = "Stage " + tel.stage;
+        stageEl.dataset.name = tel.stage === 5 ? "Megafactory" : tel.stage === 4 ? "Tier-1" : tel.stage === 3 ? "Pilot Plant" : "Machine Shop";
+      }
       const cashEl = document.getElementById("fKpiCash");
       if (cashEl && s) cashEl.textContent = "$" + Math.round(s.cash).toLocaleString();
       const uphEl = document.getElementById("fKpiUph");
@@ -8499,10 +8866,11 @@
         const orgS = ORG && s ? ORG.ensureOrgState(s) : null;
         const mods = ORG && orgS ? ORG.getOrgModifiers(orgS) : null;
         if (mods) {
-          orgBtn.classList.toggle("full", mods.vacantCount === 0);
-          orgBtn.innerHTML = mods.vacantCount > 0
-            ? ('<span class="fOrgDot"></span>Team ' + mods.filledCount + "/" + mods.totalRoles + " | " + mods.vacantCount + " Open | " + mods.shiftCode)
-            : ("Team " + mods.filledCount + "/" + mods.totalRoles + " | " + mods.shiftCode);
+          const teamTxt = mods.filledCount + "/" + mods.totalRoles;
+          if (orgBtn.textContent !== teamTxt) orgBtn.textContent = teamTxt;
+          orgBtn.classList.toggle("emerald", mods.vacantCount === 0);
+          orgBtn.classList.toggle("amber", mods.vacantCount > 0);
+          orgBtn.setAttribute("data-tip-rows", "Roles filled=" + teamTxt + "|Open roles=" + mods.vacantCount + "|Shift=" + mods.shiftCode);
         }
       }
       const OEM = root.EPIPHANY_OEM_SUPPLY;
@@ -8526,9 +8894,9 @@
         pmBtn.classList.toggle("hidden", !showPm);
         pmBtn.classList.toggle("critical", hmStats.wornCount > 0);
         if (showPm) {
-          pmBtn.innerHTML =
-            (hmStats.wornCount > 0 ? '<span class="fPmDot"></span>' : "") +
-            "Plant PM Sweep (" + hmStats.needsPmCount + " | $" + hmStats.pmSweepCost.toLocaleString() + ")";
+          const pmTxt = hmStats.needsPmCount + " due, $" + hmStats.pmSweepCost.toLocaleString();
+          if (pmBtn.textContent !== pmTxt) pmBtn.textContent = pmTxt;
+          pmBtn.classList.toggle("alert", hmStats.wornCount > 0);
         }
       }
       if (heatmapEnabled && hmStats) {
@@ -8538,6 +8906,15 @@
     }
 
     // ===================== Camera & Tool Actions =====================
+    function syncHelpKeys() {
+      const help = document.getElementById("fBtnHelp");
+      if (!help) return;
+      help.setAttribute("data-tip-badge", viewMode === "blueprint" ? "Blueprint" : "First person");
+      help.setAttribute("data-tip-keys", viewMode === "blueprint"
+        ? "W A S D=Pan|Scroll=Zoom|1 to 9=Pick a machine|F1 to F3=CAD stamps|R=Rotate|Click=Place|X=Demolish|H=Heatmap|B=Walk the floor"
+        : "W A S D=Walk|Drag=Look|E=Inspect or service a machine|H=Heatmap|B=Blueprint view|O=OEM and P&L|P=Path tracing");
+    }
+
     function setViewMode(mode, silent) {
       const nextMode = mode === "blueprint" ? "blueprint" : "fp";
       if (nextMode === "blueprint" && isOemModalOpen()) {
@@ -8562,13 +8939,7 @@
         btn.classList.toggle("active", viewMode === "blueprint");
         btn.textContent = viewMode === "blueprint" ? "First-Person [B]" : "Blueprint [B]";
       }
-      const hint = document.getElementById("fHintBar");
-      if (hint) {
-        hint.classList.toggle("bpMode", viewMode === "blueprint");
-        hint.textContent = viewMode === "blueprint"
-          ? "CAD Blueprint Mode: WASD Pan | Scroll Zoom | 1-9 Machine | F1-F3 CAD Stamps | H Heatmap | R Rotate | LMB Place | RMB/X Demolish | B Walk"
-          : "First-Person Factory Floor: WASD Walk | Drag Look | Click Machine or E to Inspect/Service | H Heatmap | B Blueprint | O OEM & P&L";
-      }
+      syncHelpKeys();
       if (viewMode === "blueprint" && document.pointerLockElement) {
         try { document.exitPointerLock(); } catch (_) {}
       }
@@ -9168,6 +9539,7 @@
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.needsUpdate = true;
+      heatmapHiddenApplied = false;
 
       scene = new THREE.Scene();
       scene.background = new THREE.Color("#06080c");
@@ -9177,6 +9549,30 @@
       pmremTarget = buildFactoryPMREM();
       scene.environment = pmremTarget.texture;
       initFactoryPostProcessing();
+
+      const PERF = getPerfApi();
+      if (PERF) {
+        // The plant key light is fixed and its shadow map bakes the static layout: redraw it only after a rebuild
+        factoryShadowScheduler = PERF.createShadowMapScheduler(renderer, { staticOnly: true });
+        factoryPerfGovernor = PERF.createAdaptivePerfGovernor({
+          maxDpr: 1.5,
+          minDpr: 1.0,
+          onScaleChange: function (nextDpr) {
+            if (!mounted) return;
+            renderer.setPixelRatio(nextDpr);
+            if (factoryLookdev && factoryLookdev.setSize) {
+              factoryLookdev.setSize(window.innerWidth, window.innerHeight);
+            } else if (factoryComposer && factoryComposer.setPixelRatio) {
+              factoryComposer.setPixelRatio(nextDpr);
+            }
+          }
+        });
+        PERF.registerActiveScene("factory", {
+          renderer: renderer,
+          governor: factoryPerfGovernor,
+          shadowScheduler: factoryShadowScheduler
+        });
+      }
 
       // Balanced Industrial Plant Lighting Rig (crisp high-contrast shadow key + zero-cost HemisphereLight ceiling bounce!)
       const hemi = new THREE.HemisphereLight(0xaec4dc, 0x161c24, 0.36);
@@ -9296,6 +9692,7 @@
             if (meta && (meta.shiftChanged || meta.orgChanged)) {
               FSIM.computeWorkerAssignments(factoryState, curSim);
               rebuildWorkerVisuals();
+              optimizeFactoryBatches();
               renderBlueprintStampsBar();
             }
             const telNow = FSIM.getTelemetry(factoryState, curSim);
@@ -9371,6 +9768,24 @@
       convRollerBatchesByVariant = [[], [], []];
       disposeInstancedBatchList(convEstopBatches);
       disposeInstancedBatchList(envPropBatches);
+      disposeMachineBatches();
+      if (agvInstancing) {
+        agvInstancing.dispose();
+        agvInstancing = null;
+      }
+      if (workerInstancing) {
+        workerInstancing.dispose();
+        workerInstancing = null;
+      }
+      optimizedTemplates.clear();
+      workerDepthProxyGeos.clear();
+      depthProxyMat = null;
+      envBatched = false;
+      if (factoryShadowScheduler) {
+        factoryShadowScheduler.dispose();
+        factoryShadowScheduler = null;
+      }
+      factoryPerfGovernor = null;
       convRollerMeta = null;
       convRollerCount = 0;
       if (volConeInst && volConeInst.dispose) volConeInst.dispose();
@@ -9420,6 +9835,7 @@
       lastStampPreview = null;
       heatmapEnabled = false;
       machineVisuals.clear();
+      machineVisualList.length = 0;
       machineHitTargets.length = 0;
       envGroup = null;
       roofGroup = null;
@@ -9452,6 +9868,7 @@
     // ===================== Main Per-Frame Simulation & 60 FPS Render Tick =====================
     function tickAndRender(dt, elapsed) {
       if (!mounted || !scene || !camera) return;
+      const frameT0 = performance.now();
       if (dt > 0) fpsAvg = fpsAvg * 0.90 + (1 / dt) * 0.10;
 
       const simS = getSimState();
@@ -9487,6 +9904,7 @@
         rebuildFactoryScene();
       } else if (factoryState.workerAssignments && factoryState.workerAssignments.length !== workerVisuals.length && getCrewGlb()) {
         rebuildWorkerVisuals();
+        optimizeFactoryBatches();
       }
 
       syncInstancedParts();
@@ -9569,22 +9987,41 @@
       }
 
       updateHeatmapVisuals(elapsed);
-      const rasterRender = function () {
-        if (factoryLookdev) {
-          if (viewMode === "blueprint") {
-            factoryLookdev.setFocus(Math.max(8.0, bpDist), 2.65);
-          }
-          factoryLookdev.render(dt, elapsed);
-        } else if (factoryComposer) {
-          factoryComposer.render();
-        } else {
-          renderer.render(scene, camera);
-        }
-      };
+      frameDt = dt;
+      frameElapsed = elapsed;
+      if (factoryShadowScheduler) factoryShadowScheduler.beforeRender(false);
       if (factoryPathTracer && factoryPathTracer.isEnabled()) {
         factoryPathTracer.renderFrame(dt, elapsed, rasterRender);
       } else {
         rasterRender();
+      }
+      if (factoryPerfGovernor) {
+        factoryPerfGovernor.recordFrame(performance.now() - frameT0, dt * 1000);
+      }
+    }
+
+    // Hoisted out of tickAndRender so the frame loop allocates no closure
+    function rasterRender() {
+      // Resolve every world matrix once per frame, then copy the animated pivots into the GPU instance buffers.
+      // The depth pre-pass and the beauty pass reuse these matrices instead of each walking the scene graph again.
+      scene.updateMatrixWorld();
+      if (machineInstancing) machineInstancing.sync();
+      if (agvInstancing) agvInstancing.sync();
+      if (workerInstancing) workerInstancing.sync();
+      if (factoryLookdev) {
+        if (viewMode === "blueprint") {
+          factoryLookdev.setFocus(Math.max(8.0, bpDist), 2.65);
+        }
+        scene.matrixWorldAutoUpdate = false;
+        try {
+          factoryLookdev.render(frameDt, frameElapsed);
+        } finally {
+          scene.matrixWorldAutoUpdate = true;
+        }
+      } else if (factoryComposer) {
+        factoryComposer.render();
+      } else {
+        renderer.render(scene, camera);
       }
     }
 

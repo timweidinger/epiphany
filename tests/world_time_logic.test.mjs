@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const sim = require("../sim.js");
+sim.setActsUnlocked(5); // this file covers the later acts, which the live game keeps locked
 const act2 = require("../act2_hustle.js");
 const save = require("../save_state.js");
 const world = require("../world_state.js");
@@ -92,7 +93,7 @@ test("An overnight shipment leaves at pickup and arrives the next morning, and t
   assert.deepEqual(res.events.map((e) => e.type), ["shipment_departed", "shipment_delivered", "morning_ringing"]);
   s = res.state;
   assert.equal(s.day, dayPacked + 1);
-  assert.equal(s.clockMin, sim.DAY_START_MIN);
+  assert.equal(s.clockMin, sim.DAY_START_MIN + 10, "the phone rings at 6:40");
   assert.equal(s.shipments[0].departDay, dayPacked);
   assert.equal(s.shipments[0].arriveDay, dayPacked + 1);
 
@@ -241,7 +242,7 @@ test("The clock moves only by actions with a stated cost", () => {
   assert.equal(sim.installPart(s, 5, 12.0).state.clockMin, s.clockMin, "a refused action costs no time");
 
   s = manufacturing();
-  assert.equal(s.clockMin, sim.DAY_START_MIN + sim.ACTION_COSTS.phone_call);
+  assert.equal(s.clockMin, sim.DAY_START_MIN + 10 + sim.ACTION_COSTS.phone_call);
   assert.equal(s.timeOfDay, "morning");
   s = sim.orderKits(s, 12).state;
   const before = s.clockMin;
@@ -355,4 +356,55 @@ test("Damaged saves are repaired or rejected, and never crash", () => {
     assert.ok(res.error.length > 0);
     assert.equal(save.deserializeCampaign(junk).ok, false);
   }
+});
+
+test("A save taken mid-dyno-run or mid-call resumes at a sound point, not past it", () => {
+  let s = sim.startDynoCycle(sim.mountOnDyno(assembled()).state).state;
+  s = sim.stepDynoCycle(s, 0.7).state;
+  assert.equal(s.phase, "dyno_running");
+  const d = sim.loadState(sim.serializeState(s));
+  assert.equal(d.state.phase, "dyno_ready", "the run does not finish itself while the game is closed");
+  assert.equal(d.state.dyno.completed, false);
+  assert.equal(d.state.dyno.mounted, true, "the valve is still on the rig");
+  assert.equal(d.state.dyno.progress, 0);
+  assert.equal(d.state.clockMin, s.clockMin);
+  assert.equal(d.repairs.length, 1);
+  sound(d.state, "interrupted dyno");
+  assert.equal(sim.startDynoCycle(d.state).ok, true, "the cycle can be run again");
+
+  let c = sim.packAndShipPrototype(tested()).state;
+  c = sim.sleepAndWake(c).state;
+  c = sim.answerPhone(c).state;
+  c = sim.advancePhoneCall(c).state;
+  const r = sim.loadState(sim.serializeState(c));
+  assert.equal(r.state.phase, "morning_ringing", "a dropped call rings again");
+  assert.equal(r.state.phoneStep, 0);
+  sound(r.state, "dropped call");
+});
+
+test("The player's saved position survives a reload, and a damaged one is dropped", () => {
+  const s = Object.assign(assembled(), { player: { x: 0.4, z: -1.6, yaw: 1.2, pitch: -0.1, crouch: false } });
+  const ok = sim.loadState(sim.serializeState(s));
+  assert.deepEqual(ok.state.player, s.player);
+  assert.deepEqual(ok.repairs, []);
+  const bad = sim.loadState(sim.serializeState(Object.assign(assembled(), { player: { x: "near the car" } })));
+  assert.equal(bad.state.player, undefined);
+  assert.equal(bad.repairs.length, 1);
+});
+
+test("Voiced hints are recorded once and survive save and load; a damaged list is cleaned", () => {
+  let s = sim.createInitialState();
+  s = sim.markHintVoiced(s, "h_door");
+  assert.equal(sim.markHintVoiced(s, "h_door"), s, "a hint already voiced changes nothing");
+  s = sim.markHintVoiced(s, "h_dye");
+  const loaded = sim.loadState(sim.serializeState(s));
+  assert.deepEqual(loaded.state.voicedHints, ["h_door", "h_dye"]);
+  assert.deepEqual(loaded.repairs, []);
+  const old = JSON.parse(sim.serializeState(s));
+  delete old.voicedHints;
+  assert.deepEqual(sim.loadState(JSON.stringify(old)).state.voicedHints, [], "an older save starts with none voiced");
+  old.voicedHints = ["h_door", 7, "h_door", ""];
+  const fixed = sim.loadState(JSON.stringify(old));
+  assert.deepEqual(fixed.state.voicedHints, ["h_door"]);
+  assert.equal(fixed.repairs.length, 1);
 });

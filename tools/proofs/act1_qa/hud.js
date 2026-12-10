@@ -1,0 +1,4 @@
+// helper: dump visible text UI on screen
+window.__qaHud = () => { const out=[]; const vis=el=>{const cs=getComputedStyle(el); if(cs.display==="none"||cs.visibility==="hidden"||+cs.opacity<0.05) return false; const r=el.getBoundingClientRect(); return r.width>2&&r.height>2&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth;};
+ const walk=(el,d)=>{ if(!vis(el)) return; if(el.tagName==="CANVAS"||el.tagName==="SCRIPT"||el.tagName==="STYLE") return; const own=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent.trim()).filter(Boolean).join(" "); if(own){const r=el.getBoundingClientRect(); out.push((el.id?"#"+el.id:el.tagName.toLowerCase()+(el.className&&typeof el.className==="string"?"."+el.className.split(" ")[0]:""))+" ["+Math.round(r.left)+","+Math.round(r.top)+" "+Math.round(r.width)+"x"+Math.round(r.height)+"] "+own.slice(0,160));} for(const c of el.children) walk(c,d+1); };
+ walk(document.body,0); return out; };

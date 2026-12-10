@@ -1,0 +1,1051 @@
+#!/usr/bin/env python3
+"""
+Epiphany Act 1 garage shell builder (Blender 5.2): walls, floor, ceiling, doors, window, wiring.
+
+Run:   blender --background --python tools/blender/garage_shell.py
+Writes assets/garage_shell.glb and assets/garage_shell.json (node list and collision boxes).
+
+All dimensions are glTF Y-up meters; see gw_common.py. The brick is real relief geometry cut from the
+scan's own displacement map, so the geometry and the texture always agree.
+"""
+
+import math
+import os
+import sys
+
+import bmesh
+import bpy
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gw_common as gw  # noqa: E402
+
+OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "garage_shell.glb")
+OUT_JSON = os.path.join(gw.REPO_ROOT, "assets", "garage_shell.json")
+
+# Room interior faces
+X0, X1 = -3.40, 3.40
+Z_BACK, Z_FRONT = -3.15, 3.15
+H_ROOM = 3.00
+
+BRICK_ASSET = "red_brick"
+BRICK_TILE_M = 1.40  # the scan covers 1.4 m
+BRICK_RELIEF_M = 0.010  # mortar recess below the brick faces
+
+
+# ---------------------------------------------------------------------------
+# Brick relief tile
+# ---------------------------------------------------------------------------
+def brick_height_grid(n):
+    """Periodic (n+1) x (n+1) height grid in meters: 0 at the typical brick face, negative in the mortar."""
+    d = gw.load_np(gw.ph_tex(BRICK_ASSET, "disp"), 1024, "Non-Color")[:, :, 0]
+    face, mortar = np.percentile(d, 75), np.percentile(d, 8)
+    t = np.linspace(0.0, 1.0, n, endpoint=False)
+    uu, vv = np.meshgrid(t, t)
+    h, w = d.shape
+    x, y = uu * w, vv * h
+    x0, y0 = np.floor(x).astype(int) % w, np.floor(y).astype(int) % h
+    x1, y1 = (x0 + 1) % w, (y0 + 1) % h
+    fx, fy = x - np.floor(x), y - np.floor(y)
+    g = (d[y0, x0] * (1 - fx) + d[y0, x1] * fx) * (1 - fy) + (d[y1, x0] * (1 - fx) + d[y1, x1] * fx) * fy
+    g = np.pad(g, ((0, 1), (0, 1)), mode="wrap")
+    return np.clip((g - face) * (BRICK_RELIEF_M / (face - mortar)), -0.018, 0.005).astype(np.float32)
+
+
+def brick_tile(n=384, target_tris=9000):
+    """
+    One tile of brick relief as (verts (V,3): u, v, depth in meters; tris (F,3)).
+    The border vertices are kept so neighboring tiles weld without cracks.
+    """
+    hgt = brick_height_grid(n)
+    step = BRICK_TILE_M / n
+    jj, ii = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
+    verts = np.stack([ii * step, jj * step, hgt], axis=-1).reshape(-1, 3)
+    a = (jj[:-1, :-1] * (n + 1) + ii[:-1, :-1]).ravel()
+    b, c, d = a + 1, a + n + 2, a + n + 1
+    tris = np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)])
+    me = gw.mesh_from_arrays("_brick_tile_src", verts, tris)
+    obj = gw.link(bpy.data.objects.new("_brick_tile_src", me))
+    border = ((ii == 0) | (ii == n) | (jj == 0) | (jj == n)).ravel()
+    vg = obj.vertex_groups.new(name="interior")
+    vg.add(np.flatnonzero(~border).tolist(), 1.0, "REPLACE")
+    vg.add(np.flatnonzero(border).tolist(), 0.0, "REPLACE")
+    mod = obj.modifiers.new("dec", "DECIMATE")
+    mod.ratio = target_tris / len(tris)
+    mod.vertex_group = "interior"
+    mod.vertex_group_factor = 1000.0
+    mod.use_collapse_triangulate = True
+    dg = bpy.context.evaluated_depsgraph_get()
+    out = bpy.data.meshes.new_from_object(obj.evaluated_get(dg))
+    v, t = gw.mesh_arrays(out)
+    bpy.data.objects.remove(obj)
+    bpy.data.meshes.remove(me)
+    bpy.data.meshes.remove(out)
+    return v, t
+
+
+def brick_band_height(n=384, near=1.10):
+    """Height of the bed joint nearest to 'near' meters, so the paint line follows a mortar course."""
+    rows = brick_height_grid(n)[:-1, :-1].mean(axis=1)
+    j = int(round(near / BRICK_TILE_M * n))
+    win = rows[j - 14: j + 15]
+    return (j - 14 + int(np.argmin(win))) * BRICK_TILE_M / n
+
+
+def painted_brick_images(size):
+    """Paint over the same brick scan: (color, orm) arrays. Paint is chipped off the arrises and in patches."""
+    col = gw.load_np(gw.ph_tex(BRICK_ASSET, "diff"), size, "sRGB")
+    arm = gw.load_np(gw.ph_tex(BRICK_ASSET, "arm"), size, "Non-Color")
+    hgt = gw.load_np(gw.ph_tex(BRICK_ASSET, "disp"), size, "Non-Color")[:, :, 0]
+    gy, gx = np.gradient(hgt)
+    edge = np.hypot(gx, gy)
+    edge = np.clip(edge / np.percentile(edge, 97), 0.0, 1.0)
+    n_lo = gw.fbm((size, size), 9, 11, 4, periodic=True)
+    n_hi = gw.fbm((size, size), 70, 23, 3, periodic=True)
+    chip = np.clip((edge * 0.9 + n_hi * 1.0 + n_lo * 0.75 - 1.47) * 9.0, 0.0, 1.0)[:, :, None]
+    ao = arm[:, :, 0:1]
+    paint = np.array([0.60, 0.585, 0.52], dtype=np.float32) * (0.80 + 0.20 * n_lo[:, :, None]) * (0.50 + 0.50 * ao)
+    out_col = paint * (1 - chip) + col * 0.85 * chip
+    out_arm = arm.copy()
+    out_arm[:, :, 1] = (0.46 + 0.10 * n_hi) * (1 - chip[:, :, 0]) + arm[:, :, 1] * chip[:, :, 0]
+    return out_col, out_arm
+
+
+def aged_brick(col):
+    """Take the showroom saturation out of the scan: dusty, slightly darker brick."""
+    lum = col.mean(axis=2, keepdims=True)
+    return (lum + (col - lum) * 0.50) * 0.92
+
+
+def gray_concrete(col):
+    """The scan is warm tan; a garage slab is grayer."""
+    lum = col.mean(axis=2, keepdims=True)
+    return (lum + (col - lum) * 0.45) * np.array([0.90, 0.90, 0.89], dtype=np.float32)
+
+
+def aged_wood(col, value):
+    """Old framing lumber: the orange of fresh veneer goes gray-brown."""
+    lum = col.mean(axis=2, keepdims=True)
+    return (lum + (col - lum) * 0.55) * value * np.array([1.0, 0.95, 0.88], dtype=np.float32)
+
+
+def wall_grime(u, v, d, u_len, v_len, seed, streaks):
+    """Unique per-wall dirt as a multiplier (V,3): floor splash, soot, damp patches, drip streaks."""
+    shape = (max(8, int(v_len * 24)), max(8, int(u_len * 24)))
+    lo = gw.bilinear(gw.fbm(shape, u_len / 0.9, seed, 4), u / u_len, v / v_len)
+    mid = gw.bilinear(gw.fbm(shape, u_len / 0.22, seed + 5, 3), u / u_len, v / v_len)
+    dirt = 0.34 * np.clip(1.25 - 1.5 * lo, 0.0, 1.0)
+    dirt += 0.60 * np.exp(-v / (0.07 + 0.30 * mid))
+    dirt += 0.22 * np.clip((v - (v_len - 0.55)) / 0.55, 0.0, 1.0) * (0.5 + mid)
+    dirt += 0.22 * np.clip(-d / BRICK_RELIEF_M, 0.0, 1.0)
+    for su, sv, width, length, strength in streaks:
+        fall = np.clip(1.0 - (sv - v) / length, 0.0, 1.0) * (v < sv)
+        dirt += strength * np.exp(-((u - su) / width) ** 2) * fall * (0.4 + 0.9 * mid)
+    dirt = np.clip(dirt, 0.0, 0.85)[:, None]
+    return (1.0 - dirt) * (1.0 - dirt * np.array([0.0, 0.06, 0.14], dtype=np.float32))
+
+
+def rect_minus_holes(u_len, v_len, holes):
+    """Rectangles (u0, u1, v0, v1) covering the wall around at most one hole."""
+    if not holes:
+        return [(0.0, u_len, 0.0, v_len)]
+    hu0, hu1, hv0, hv1 = holes[0]
+    out = [(0.0, hu0, 0.0, v_len), (hu1, u_len, 0.0, v_len), (hu0, hu1, hv1, v_len)]
+    if hv0 > 0.0:
+        out.append((hu0, hu1, 0.0, hv0))
+    return [r for r in out if r[1] - r[0] > 1e-4 and r[3] - r[2] > 1e-4]
+
+
+def brick_wall(name, origin, u_dir, normal, u_len, v_len, holes, tile, mats, u_off, seed, band_v, streaks=(), parent=None):
+    """
+    A wall of real brick relief. Wall-local u runs along u_dir from origin (glTF), v is up, depth is along
+    normal (into the room). holes: [(u0, u1, v0, v1)]. Faces below band_v get the painted material.
+    """
+    tv, tt = tile
+    T = BRICK_TILE_M
+    vs, ts, base = [], [], 0
+    for j in range(int(math.ceil(v_len / T))):
+        for i in range(int(math.floor(u_off / T)), int(math.ceil((u_off + u_len) / T))):
+            vs.append(tv + np.array([i * T - u_off, j * T, 0.0], dtype=np.float32))
+            ts.append(tt + base)
+            base += len(tv)
+    V, F = np.concatenate(vs), np.concatenate(ts)
+    _, first, inv = np.unique(np.round(V / 2e-4).astype(np.int64), axis=0, return_index=True, return_inverse=True)
+    V, F = V[first], inv.ravel()[F]
+    F = F[(F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])]
+    me = gw.mesh_from_arrays(name + "_src", V, F)
+    bm = gw.new_bm()
+    bm.from_mesh(me)
+    bpy.data.meshes.remove(me)
+
+    def cut(co, no, clear):
+        geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-6, plane_co=co, plane_no=no, clear_outer=clear)
+
+    cut((0, 0, 0), (-1, 0, 0), True)
+    cut((u_len, 0, 0), (1, 0, 0), True)
+    cut((0, 0, 0), (0, -1, 0), True)
+    cut((0, v_len, 0), (0, 1, 0), True)
+    cut((0, band_v, 0), (0, 1, 0), False)
+    for hu0, hu1, hv0, hv1 in holes:
+        cut((hu0, 0, 0), (1, 0, 0), False)
+        cut((hu1, 0, 0), (1, 0, 0), False)
+        if hv0 > 0.0:
+            cut((0, hv0, 0), (0, 1, 0), False)
+        cut((0, hv1, 0), (0, 1, 0), False)
+        dead = [f for f in bm.faces
+                if hu0 < (c := f.calc_center_median()).x < hu1 and hv0 < c.y < hv1]
+        bmesh.ops.delete(bm, geom=dead, context="FACES")
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    tmp = bpy.data.meshes.new(name + "_tmp")
+    bm.to_mesh(tmp)
+    bm.free()
+    V, F = gw.mesh_arrays(tmp)
+    bpy.data.meshes.remove(tmp)
+
+    u, v, d = V[:, 0], V[:, 1], V[:, 2]
+    mat_idx = (V[F][:, :, 1].mean(axis=1) < band_v).astype(np.int32)
+    uvs = np.stack([(u + u_off) / T, v / T], axis=1)
+    colors = wall_grime(u, v, d, u_len, v_len, seed, streaks)
+    o, ud, nd = np.array(origin, dtype=np.float32), np.array(u_dir, dtype=np.float32), np.array(normal, dtype=np.float32)
+    world = o[None, :] + u[:, None] * ud[None, :] + v[:, None] * np.array([0, 1, 0], dtype=np.float32) + d[:, None] * nd[None, :]
+    blender = np.stack([world[:, 0], -world[:, 2], world[:, 1]], axis=1)
+    out = gw.mesh_from_arrays(name, blender, F, uvs=uvs, colors=colors, mat_idx=mat_idx)
+    out.materials.append(mats["brick"])
+    out.materials.append(mats["brick_painted"])
+    obj = gw.link(bpy.data.objects.new(name, out), parent)
+
+    # Plain backing behind the relief so no light leaks through the mortar joints
+    bb = gw.new_bm()
+    for r0, r1, s0, s1 in rect_minus_holes(u_len, v_len, holes):
+        uc, vc = (r0 + r1) / 2, (s0 + s1) / 2
+        c = o + uc * ud + np.array([0, vc, 0]) - 0.125 * nd
+        size = (abs(ud[0]) * (r1 - r0) + abs(nd[0]) * 0.19, s1 - s0, abs(ud[2]) * (r1 - r0) + abs(nd[2]) * 0.19)
+        gw.bm_box(bb, tuple(float(x) for x in c), size, mat=0)
+    gw.obj_from_bm(name + "_backing", bb, [mats["backing"]], parent=parent, smooth_angle=None)
+    return obj
+
+
+# ---------------------------------------------------------------------------
+# Materials
+# ---------------------------------------------------------------------------
+def build_materials():
+    m = {}
+    m["brick"] = gw.ph_material("gw_brick_wall", BRICK_ASSET, 2048, vertex_color=True, color_fn=aged_brick)
+    pcol, parm = painted_brick_images(2048)
+    nrm_img = next(n.image for n in m["brick"].node_tree.nodes if n.type == "TEX_IMAGE" and n.image.name.endswith("_normal"))
+    m["brick_painted"] = gw.pbr_material(
+        "gw_brick_painted_band",
+        color=gw.np_image("gw_brick_painted_band_color", pcol, "sRGB"),
+        normal=nrm_img,
+        orm=gw.np_image("gw_brick_painted_band_orm", parm[::2, ::2], "Non-Color"),
+        vertex_color=True,
+        normal_strength=0.75,
+    )
+    m["backing"] = gw.pbr_material("gw_wall_backing", base=(0.05, 0.045, 0.04), roughness=1.0)
+    m["concrete"] = gw.ph_material("gw_concrete_floor", "garage_floor", 2048, vertex_color=True, color_fn=gray_concrete)
+    m["concrete_plain"] = gw.variant(m["concrete"], "gw_concrete_step")
+    m["osb"] = gw.ph_material("gw_ceiling_osb", "oriented_strand_board", 1024, color_fn=lambda c: aged_wood(c, 0.80))
+    m["lumber"] = gw.ph_material("gw_framing_lumber", "plywood", 1024, color_fn=lambda c: aged_wood(c, 0.92))
+    m["door_steel"] = gw.worn_paint_material("gw_garage_door_steel", (0.74, 0.73, 0.69), seed=3, dirt=0.26, roughness=0.40)
+    m["paint_trim"] = gw.worn_paint_material("gw_house_door_paint", (0.72, 0.70, 0.64), seed=9, dirt=0.16, roughness=0.36)
+    m["galv"] = gw.galvanized_material("gw_galvanized_steel", seed=5)
+    m["galv_rusty"] = gw.galvanized_material("gw_galvanized_steel_rusty", seed=8, base=0.50, rust=0.42)
+    m["spring"] = gw.pbr_material("gw_spring_steel_oiled", base=(0.045, 0.045, 0.05), roughness=0.38, metallic=1.0)
+    m["rubber"] = gw.pbr_material("gw_rubber_black", base=(0.02, 0.02, 0.02), roughness=0.85)
+    m["nylon"] = gw.pbr_material("gw_nylon_roller", base=(0.75, 0.74, 0.70), roughness=0.5)
+    m["brass"] = gw.pbr_material("gw_brass_worn", base=(0.72, 0.53, 0.24), roughness=0.36, metallic=1.0)
+    m["aluminum"] = gw.pbr_material("gw_aluminum_mill", base=(0.72, 0.73, 0.74), roughness=0.42, metallic=1.0)
+    m["ivory"] = gw.pbr_material("gw_plastic_ivory", base=(0.74, 0.70, 0.58), roughness=0.38)
+    m["dark"] = gw.pbr_material("gw_slot_dark", base=(0.012, 0.012, 0.012), roughness=0.9)
+    m["glass"] = gw.pbr_material("gw_window_glass", base=(0.03, 0.04, 0.05), roughness=0.06, transmission=1.0, ior=1.52,
+                                 double_sided=True)
+    m["night"] = gw.pbr_material("gw_night_backdrop", base=(0.004, 0.006, 0.012), roughness=1.0,
+                                 emission=(0.004, 0.006, 0.012), emission_strength=1.0)
+    m["oil"] = None  # filled by build_floor
+    m["cable_white"] = gw.pbr_material("gw_cable_jacket_white", base=(0.70, 0.68, 0.60), roughness=0.55)
+    m["cable_yellow"] = gw.pbr_material("gw_cable_jacket_yellow", base=(0.78, 0.60, 0.12), roughness=0.55)
+    m["panel_steel"] = gw.worn_paint_material("gw_panel_steel_gray", (0.58, 0.60, 0.59), seed=21, dirt=0.22, roughness=0.45)
+    m["label_white"] = gw.pbr_material("gw_label_silver_white", base=(0.78, 0.78, 0.76), roughness=0.35)
+    m["label_ink"] = gw.pbr_material("gw_label_ink_black", base=(0.02, 0.02, 0.02), roughness=0.4)
+    m["label_yellow"] = gw.pbr_material("gw_label_warning_yellow", base=(0.85, 0.66, 0.05), roughness=0.4)
+    m["card_paper"] = gw.pbr_material("gw_index_card", base=(0.80, 0.77, 0.66), roughness=0.85)
+    m["ink_blue"] = gw.pbr_material("gw_card_rule_blue", base=(0.30, 0.45, 0.66), roughness=0.85)
+    m["tape"] = gw.pbr_material("gw_tape_yellowed", base=(0.72, 0.64, 0.44), roughness=0.3)
+    m["dust"] = gw.pbr_material("gw_dust_layer", base=(0.42, 0.40, 0.36), roughness=1.0)
+    m["tube"] = gw.pbr_material("gw_shop_tube_emissive", base=(1.0, 1.0, 1.0), roughness=0.3,
+                                emission=(1.0, 0.96, 0.88), emission_strength=6.0)
+    return m
+
+
+def build_walls(mats, root):
+    tile = brick_tile()
+    band = brick_band_height()
+    print(f"[shell] brick tile {len(tile[1])} tris, paint line at {band:.3f} m")
+    e = 0.02
+    walls = [
+        # name, origin, u_dir, normal, u_len, holes, u_off, seed, streaks (u, v_top, width, length, strength)
+        ("garage_wall_back", (X0 - e, 0, Z_BACK), (1, 0, 0), (0, 0, 1), X1 - X0 + 2 * e, [], 0.31, 101,
+         [(1.46, 3.0, 0.05, 1.9, 0.20), (5.2, 3.0, 0.09, 1.4, 0.16)]),
+        ("garage_wall_left", (X0, 0, Z_FRONT + e), (0, 0, -1), (1, 0, 0), Z_FRONT - Z_BACK + 2 * e,
+         [(Z_FRONT + e - WIN_Z1, Z_FRONT + e - WIN_Z0, WIN_Y0, WIN_Y1)], 0.77, 202,
+         [(Z_FRONT + e - WIN_Z1 + 0.06, WIN_Y0, 0.06, 0.9, 0.34), (Z_FRONT + e - WIN_Z0 - 0.06, WIN_Y0, 0.07, 1.1, 0.38),
+          (Z_FRONT + e - 0.45, WIN_Y0, 0.30, 0.5, 0.18)]),
+        ("garage_wall_right", (X1, 0, Z_BACK - e), (0, 0, 1), (-1, 0, 0), Z_FRONT - Z_BACK + 2 * e,
+         [(HD_Z - HD_HALF - Z_BACK + e, HD_Z + HD_HALF - Z_BACK + e, 0.0, HD_TOP)], 1.05, 303, [(1.3, 3.0, 0.07, 1.6, 0.18)]),
+        ("garage_wall_front", (X1 + e, 0, Z_FRONT), (-1, 0, 0), (0, 0, -1), X1 - X0 + 2 * e,
+         [(X1 + e - GD_W / 2, X1 + e + GD_W / 2, 0.0, GD_H)], 0.52, 404, []),
+    ]
+    for name, origin, ud, nd, u_len, holes, u_off, seed, streaks in walls:
+        o = brick_wall(name, origin, ud, nd, u_len, H_ROOM, holes, tile, mats, u_off, seed, band, streaks, parent=root)
+        print(f"[shell] {name}: {len(o.data.polygons)} tris")
+
+
+# ---------------------------------------------------------------------------
+# Floor
+# ---------------------------------------------------------------------------
+JOINT_X, JOINT_Z = 0.0, -0.35
+FLOOR_TILE_M = 1.886
+
+
+def _grid_lines(lo, hi, step, joints):
+    xs = set(np.round(np.arange(lo, hi + 1e-6, step), 5).tolist())
+    xs.add(hi)
+    for j in joints:
+        xs = {x for x in xs if abs(x - j) > 0.02}
+        xs.update((j - 0.016, j - 0.006, j, j + 0.006, j + 0.016))
+    return np.array(sorted(xs), dtype=np.float32)
+
+
+def _joint_depth(d):
+    """Saw-cut control joint profile: 12 mm wide, 11 mm deep, eased edges."""
+    return np.where(d < 0.003, -0.011, np.where(d < 0.0065, -0.004, 0.0))
+
+
+def oil_stain_image(size=1024):
+    """Four different oil stains in a 2 x 2 atlas (RGBA): soaked dark blotches with a darker ring and drips."""
+    half = size // 2
+    out = np.zeros((size, size, 4), dtype=np.float32)
+    yy, xx = np.meshgrid(np.linspace(-1, 1, half), np.linspace(-1, 1, half), indexing="ij")
+    for k in range(4):
+        rng = np.random.default_rng(900 + k)
+        warp = gw.fbm((half, half), 5, 40 + k, 4) - 0.5
+        fine = gw.fbm((half, half), 30, 60 + k, 3) - 0.5
+        field = np.zeros((half, half), dtype=np.float32)
+        for _ in range(5 + 2 * k):
+            cx, cy = rng.uniform(-0.45, 0.45, 2)
+            r = rng.uniform(0.10, 0.42)
+            field = np.maximum(field, 1.0 - np.hypot(xx - cx, yy - cy) / r)
+        for _ in range(26):
+            cx, cy = rng.uniform(-0.85, 0.85, 2)
+            r = rng.uniform(0.012, 0.045)
+            field = np.maximum(field, (1.0 - np.hypot(xx - cx, yy - cy) / r) * 0.8)
+        field = field + warp * 0.55 + fine * 0.12
+        body = np.clip(field * 6.0, 0.0, 1.0)
+        ring = np.clip(1.0 - np.abs(field - 0.06) * 14.0, 0.0, 1.0) * body
+        alpha = np.clip(body * (0.50 + 0.20 * (warp + 0.5)) + ring * 0.25, 0.0, 0.86)
+        alpha *= np.clip((1.0 - np.maximum(np.abs(xx), np.abs(yy))) * 12.0, 0.0, 1.0)
+        tile = np.zeros((half, half, 4), dtype=np.float32)
+        tile[:, :, 0], tile[:, :, 1], tile[:, :, 2] = 0.070 + 0.03 * ring, 0.058 + 0.025 * ring, 0.045 + 0.02 * ring
+        tile[:, :, 3] = alpha
+        out[(k // 2) * half:(k // 2 + 1) * half, (k % 2) * half:(k % 2 + 1) * half] = tile
+    return out
+
+
+def build_floor(mats, root):
+    xs = _grid_lines(X0 - 0.03, X1 + 0.03, 0.085, [JOINT_X])
+    zs = _grid_lines(Z_BACK - 0.03, Z_FRONT + 0.24, 0.085, [JOINT_Z, Z_FRONT + 0.02])
+    gx, gz = np.meshgrid(xs, zs)
+    dj = np.minimum(np.minimum(np.abs(gx - JOINT_X), np.abs(gz - JOINT_Z)), np.abs(gz - (Z_FRONT + 0.02)))
+    y = _joint_depth(dj)
+    y = y - np.clip(gz - (Z_FRONT + 0.02), 0.0, 1.0) * 0.05  # apron falls away from the door
+    shape = (128, 136)
+    u, v = (gx - xs[0]) / (xs[-1] - xs[0]), (gz - zs[0]) / (zs[-1] - zs[0])
+    lo = gw.bilinear(gw.fbm(shape, 6, 71, 4), u, v)
+    mid = gw.bilinear(gw.fbm(shape, 26, 73, 3), u, v)
+    dirt = 0.26 * (1.0 - lo)
+    for tx, strength, z_from in ((-2.60, 0.30, -1.9), (-1.10, 0.30, -1.9), (0.95, 0.13, -0.6), (2.45, 0.13, -0.6)):
+        band = np.exp(-((gx - tx) / 0.105) ** 2) * np.clip((gz - z_from) / 0.5, 0.0, 1.0)
+        dirt += strength * band * (0.45 + 1.0 * mid)
+    wall_d = np.minimum(np.minimum(gx - X0, X1 - gx), gz - Z_BACK)
+    dirt += 0.30 * np.exp(-np.clip(wall_d, 0.0, None) / 0.05)
+    dirt -= 0.10 * np.exp(-np.clip(wall_d - 0.10, 0.0, None) / 0.35)  # dust settles lighter along the walls
+    dirt += 0.50 * (y < -0.002)
+    dirt += 0.22 * np.exp(-((gx + 1.85) / 0.75) ** 2 - ((gz + 1.25) / 0.9) ** 2) * (0.5 + mid)  # under the engine
+    dirt = np.clip(dirt, 0.0, 0.8).ravel()[:, None]
+    colors = (1.0 - dirt) * (1.0 - dirt * np.array([0.0, 0.04, 0.10], dtype=np.float32))
+    nz, nx = gx.shape
+    verts = np.stack([gx.ravel(), -gz.ravel(), y.ravel()], axis=1)
+    a = (np.arange(nz - 1)[:, None] * nx + np.arange(nx - 1)[None, :]).ravel()
+    tris = np.concatenate([np.stack([a, a + nx, a + nx + 1], 1), np.stack([a, a + nx + 1, a + 1], 1)])
+    uvs = np.stack([gx.ravel() / FLOOR_TILE_M, -gz.ravel() / FLOOR_TILE_M], axis=1)
+    me = gw.mesh_from_arrays("garage_floor", verts, tris, uvs=uvs, colors=colors)
+    me.materials.append(mats["concrete"])
+    gw.link(bpy.data.objects.new("garage_floor", me), root)
+
+    # Driveway strip outside the door: the same pour, wetter and darker, falling 2 percent away
+    dxs = np.arange(-3.2, 3.2001, 0.2, dtype=np.float32)
+    dzs = np.arange(Z_FRONT + 0.26, Z_FRONT + 3.4, 0.2, dtype=np.float32)
+    dgx, dgz = np.meshgrid(dxs, dzs)
+    dy = -0.05 - (dgz - dzs[0]) * 0.02
+    dn = gw.bilinear(gw.fbm((64, 64), 7, 91, 4), (dgx + 3.2) / 6.4, (dgz - dzs[0]) / 3.2).ravel()[:, None]
+    nz, nx = dgx.shape
+    a = (np.arange(nz - 1)[:, None] * nx + np.arange(nx - 1)[None, :]).ravel()
+    tris = np.concatenate([np.stack([a, a + nx, a + nx + 1], 1), np.stack([a, a + nx + 1, a + 1], 1)])
+    me = gw.mesh_from_arrays("garage_driveway", np.stack([dgx.ravel(), -dgz.ravel(), dy.ravel()], axis=1), tris,
+                             uvs=np.stack([dgx.ravel() / FLOOR_TILE_M + 0.37, -dgz.ravel() / FLOOR_TILE_M + 0.21], axis=1),
+                             colors=np.repeat(0.50 + 0.22 * dn, 3, axis=1))
+    me.materials.append(mats["concrete"])
+    gw.link(bpy.data.objects.new("garage_driveway", me), root)
+
+    # Oil stains: thin decals 1.5 mm above the slab
+    mats["oil"] = gw.pbr_material("gw_floor_oil_stain", color=gw.np_image("gw_floor_oil_stain_color", oil_stain_image()),
+                                  roughness=0.22, alpha=True)
+    bm = gw.new_bm()
+    uv = bm.loops.layers.uv.verify()
+    stains = [(-1.80, -1.30, 1.05, 0.90, 0, 20), (-1.55, -0.55, 0.50, 0.55, 1, 110), (-2.30, 1.55, 0.45, 0.40, 2, 250),
+              (1.10, 0.85, 0.70, 0.60, 3, 65), (2.20, 2.30, 0.40, 0.42, 1, 190), (0.35, -1.75, 0.30, 0.28, 2, 300)]
+    for cx, cz, sx, sz, tile, yaw in stains:
+        ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        quad = []
+        for qx, qz in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            px, pz = qx * sx / 2, qz * sz / 2
+            quad.append(bm.verts.new(gw.g2b(cx + px * ca - pz * sa, 0.0015, cz + px * sa + pz * ca)))
+        f = bm.faces.new(quad[::-1])
+        gw.keep_winding(bm, [f])
+        tu, tv = (tile % 2) * 0.5, (tile // 2) * 0.5
+        for lp, (qu, qv) in zip(f.loops, ((0, 1), (1, 1), (1, 0), (0, 0))):
+            lp[uv].uv = (tu + qu * 0.5, tv + qv * 0.5)
+    gw.obj_from_bm("garage_floor_stains", bm, [mats["oil"]], parent=root, smooth_angle=None)
+
+
+# ---------------------------------------------------------------------------
+# Ceiling: joists, blocking, sheathing
+# ---------------------------------------------------------------------------
+JOIST_H, JOIST_T, JOIST_PITCH = 0.235, 0.038, 0.4064
+JOIST_BOTTOM = H_ROOM - JOIST_H
+
+
+def joist_positions():
+    return [round(Z_BACK + 0.20 + k * JOIST_PITCH, 4) for k in range(16)]
+
+
+def build_ceiling(mats, root):
+    rng = np.random.default_rng(12)
+    bm = gw.new_bm()
+    uv = bm.loops.layers.uv.verify()
+    quad = [bm.verts.new(gw.g2b(x, H_ROOM, z)) for x, z in ((X0 - 0.2, Z_BACK - 0.2), (X1 + 0.2, Z_BACK - 0.2),
+                                                           (X1 + 0.2, Z_FRONT + 0.2), (X0 - 0.2, Z_FRONT + 0.2))]
+    f = bm.faces.new(quad)
+    gw.keep_winding(bm, [f])
+    for lp in f.loops:
+        lp[uv].uv = (lp.vert.co.x / 2.51, lp.vert.co.y / 2.51)
+    gw.obj_from_bm("garage_ceiling_sheathing", bm, [mats["osb"]], parent=root, smooth_angle=None)
+
+    bm = gw.new_bm()
+    uv = bm.loops.layers.uv.verify()
+
+    def lumber(center, size, long_axis):
+        """A board with the grain along its long axis; each board samples a different stretch of the scan."""
+        faces = gw.bm_box(bm, center, size, bevel=0.003, segs=1)
+        ou, ov = rng.random(2)
+        for f in faces:
+            for lp in f.loops:
+                co = lp.vert.co
+                along = co.x if long_axis == "x" else co.y
+                n = f.normal
+                across = co.z if abs(n.z) < 0.7 else (co.y if long_axis == "x" else co.x)
+                lp[uv].uv = (ou + along / 2.2, ov + across / 0.5)
+
+    zs = joist_positions()
+    for z in zs:
+        lumber((0.0, JOIST_BOTTOM + JOIST_H / 2 + rng.uniform(-0.002, 0.002), z + rng.uniform(-0.003, 0.003)),
+               (X1 - X0 + 0.04, JOIST_H, JOIST_T), "x")
+    for row, bx in enumerate((-1.15, 1.15)):
+        for k in range(len(zs) - 1):
+            stagger = 0.022 if (k + row) % 2 else -0.022
+            lumber((bx + stagger, JOIST_BOTTOM + JOIST_H / 2 + 0.004, (zs[k] + zs[k + 1]) / 2),
+                   (JOIST_T, JOIST_H - 0.01, JOIST_PITCH - JOIST_T - 0.002), "z")
+    gw.obj_from_bm("garage_ceiling_joists", bm, [mats["lumber"]], parent=root, smooth_angle=30.0)
+
+
+# ---------------------------------------------------------------------------
+# Sectional garage door (4.88 m x 2.134 m, four sections), seen from inside
+# ---------------------------------------------------------------------------
+GD_W, GD_H = 4.88, 2.134
+GD_PANEL_W = GD_W + 0.05
+GD_SEAL = 0.018
+GD_SEC_H = (GD_H - GD_SEAL) / 4
+GD_Z = Z_FRONT - 0.063  # door mid-plane: its outer skin seals against the 38 mm wood jambs
+GD_T = 0.050
+TRACK_X = GD_PANEL_W / 2 + 0.046
+TRACK_Z = -0.052  # relative to the door mid-plane, toward the room
+HORIZ_Y = GD_H + 0.12
+TRACK_R = 0.30
+
+
+def _door_section(mats, idx, parent):
+    w, hs, t = GD_PANEL_W, GD_SEC_H, GD_T
+    bm = gw.new_bm()
+    end_stile, mid_stile, rail = 0.075, 0.055, 0.038
+    pw = (w - 2 * end_stile - 3 * mid_stile) / 4
+    spans_u = [(end_stile + k * (pw + mid_stile), end_stile + k * (pw + mid_stile) + pw) for k in range(4)]
+    spans_v = [(rail + 0.03, hs - rail - 0.03)]
+    us, vs = gw.panel_lines(0.0, w, spans_u, 0.012), gw.panel_lines(0.0, hs, spans_v, 0.012)
+    # inside skin (faces the room, -z) and outside skin (raised panels)
+    gw.bm_sheet(bm, (w / 2, 0, t / 2 - 0.003), (-1, 0, 0), (0, 1, 0), us, vs, gw.panel_height(spans_u, spans_v, 0.012, -0.007), mat=0)
+    gw.bm_sheet(bm, (-w / 2, 0, t / 2 - 0.001), (1, 0, 0), (0, 1, 0), us, vs, gw.panel_height(spans_u, spans_v, 0.012, 0.007), mat=0)
+    zc, depth = -0.002, t - 0.004
+    for y in (rail / 2, hs - rail / 2):
+        gw.bm_box(bm, (0, y, zc), (w, rail, depth), mat=0, bevel=0.004, segs=2)
+    stile_x = [-w / 2 + end_stile / 2, w / 2 - end_stile / 2] + [-w / 2 + end_stile + k * (pw + mid_stile) - mid_stile / 2 for k in (1, 2, 3)]
+    for k, x in enumerate(stile_x):
+        gw.bm_box(bm, (x, hs / 2, zc), (end_stile if k < 2 else mid_stile, hs - 2 * rail + 0.002, depth), mat=0, bevel=0.004, segs=2)
+    zi = -t / 2  # inside face of the stiles
+    for x in stile_x:
+        if idx < 3:  # lower leaf and barrel of the hinge to the section above
+            gw.bm_box(bm, (x, hs - 0.030, zi - 0.0016), (0.058, 0.052, 0.0032), mat=1, bevel=0.0008, segs=1)
+            gw.bm_cyl(bm, (x - 0.031, hs, zi - 0.0085), (x + 0.031, hs, zi - 0.0085), 0.0068, mat=1, segs=12)
+            for bx in (-0.016, 0.016):
+                gw.bm_cyl(bm, (x + bx, hs - 0.034, zi - 0.0032), (x + bx, hs - 0.034, zi - 0.0075), 0.0052, mat=1, segs=6)
+        if idx > 0:  # upper leaf of the hinge to the section below
+            gw.bm_box(bm, (x, 0.030, zi - 0.0016), (0.058, 0.052, 0.0032), mat=1, bevel=0.0008, segs=1)
+            for bx in (-0.016, 0.016):
+                gw.bm_cyl(bm, (x + bx, 0.034, zi - 0.0032), (x + bx, 0.034, zi - 0.0075), 0.0052, mat=1, segs=6)
+    # rollers ride in the tracks at each section top (and at the bottom bracket of the lowest section)
+    for sx in (-1, 1):
+        for ry in ([hs - 0.012] if idx else [hs - 0.012, 0.060]):
+            x0, x1 = sx * (w / 2 - 0.05), sx * (TRACK_X - 0.012)
+            gw.bm_box(bm, (sx * (w / 2 - 0.030), ry - 0.02, zi - 0.004), (0.06, 0.07, 0.008), mat=1, bevel=0.001, segs=1)
+            gw.bm_cyl(bm, (x0, ry, TRACK_Z), (x1, ry, TRACK_Z), 0.0055, mat=1, segs=10)
+            gw.bm_cyl(bm, (sx * (TRACK_X - 0.022), ry, TRACK_Z), (sx * (TRACK_X - 0.008), ry, TRACK_Z), 0.0225, mat=3, segs=20)
+    mlist = [mats["door_steel"], mats["galv"], mats["rubber"], mats["nylon"]]
+    if idx == 0:
+        gw.bm_box(bm, (0, -GD_SEAL / 2 + 0.002, 0.0), (w, GD_SEAL + 0.004, t * 0.8), mat=2, bevel=0.006, segs=2)
+        for sx in (-1, 1):  # bottom brackets where the lift cables anchor
+            gw.bm_box(bm, (sx * (w / 2 - 0.035), 0.075, zi - 0.003), (0.07, 0.15, 0.006), mat=1, bevel=0.001, segs=1)
+    if idx == 1:  # slide lock on the left end stile
+        x = -w / 2 + 0.06
+        gw.bm_box(bm, (x, hs / 2, zi - 0.004), (0.11, 0.05, 0.008), mat=1, bevel=0.001, segs=1)
+        gw.bm_cyl(bm, (x - 0.09, hs / 2, zi - 0.011), (x + 0.03, hs / 2, zi - 0.011), 0.0055, mat=1, segs=10)
+        gw.bm_cyl(bm, (x + 0.01, hs / 2, zi - 0.011), (x + 0.01, hs / 2, zi - 0.040), 0.0045, mat=1, segs=8)
+    y0 = GD_SEAL + idx * hs
+    obj = gw.obj_from_bm(f"garage_door_panel_{idx}", bm, mlist, parent=parent, loc_gltf=(0, y0, 0), smooth_angle=35.0)
+    obj["sectionHeight"] = hs
+    return obj
+
+
+def _coil(bm, x0, x1, y, z, radius, wire, mat):
+    """Torsion spring: a ridged cylinder, one ridge per coil of wire."""
+    coils = int(abs(x1 - x0) / (wire * 2))
+    profile = []
+    for k in range(coils * 2 + 1):
+        profile.append((radius + (wire * 0.38 if k % 2 else 0.0), abs(x1 - x0) * k / (coils * 2)))
+    gw.bm_lathe(bm, (min(x0, x1), y, z), (1, 0, 0), profile, mat=mat, segs=14)
+
+
+def build_garage_door(mats, root):
+    door = gw.empty("garage_door", (0.0, 0.0, GD_Z), root)
+    door["travel"] = "panels roll up the vertical tracks, around a 0.30 m radius, onto the horizontal tracks"
+    door["trackTopY"], door["trackRadius"], door["sectionHeight"] = HORIZ_Y, TRACK_R, GD_SEC_H
+    for i in range(4):
+        _door_section(mats, i, door)
+
+    # Lift handle on the bottom section (center stile), pivot at its mounting face
+    bm = gw.new_bm()
+    for dy in (-0.055, 0.055):
+        gw.bm_box(bm, (0, dy, -0.002), (0.030, 0.030, 0.004), mat=0, bevel=0.001, segs=1)
+        gw.bm_cyl(bm, (0, dy, -0.004), (0, dy, -0.040), 0.006, mat=0, segs=10)
+    gw.bm_cyl(bm, (0, -0.062, -0.040), (0, 0.062, -0.040), 0.0075, mat=0, segs=12)
+    gw.obj_from_bm("garage_door_handle", bm, [mats["galv"]], parent=door, loc_gltf=(0.0, GD_SEAL + 0.27, -GD_T / 2), smooth_angle=40.0)
+
+    bm = gw.new_bm()
+    lum, galv, spring = 0, 1, 2
+    # Wood jambs and header that the tracks and the spring mount to (38 x 140 boards flat on the brick)
+    jz = GD_T / 2 + 0.019
+    for sx in (-1, 1):
+        gw.bm_box(bm, (sx * (GD_W / 2 + 0.07), (GD_H + 0.33) / 2, jz), (0.14, GD_H + 0.33, 0.038), mat=lum, bevel=0.003, segs=1, uv_scale=0.6)
+    gw.bm_box(bm, (0, GD_H + 0.0925, jz), (GD_W, 0.185, 0.038), mat=lum, bevel=0.003, segs=1, uv_scale=0.6)
+    gw.bm_box(bm, (0, GD_H + 0.33, jz), (0.30, 0.29, 0.038), mat=lum, bevel=0.003, segs=1, uv_scale=0.6)
+    # Tracks: vertical run, 0.30 m radius, horizontal run hung from the joists
+    prof = [(0.017, 0.030), (0.027, 0.030), (0.027, 0.0), (-0.027, 0.0), (-0.027, 0.030), (-0.017, 0.030)]
+    for sx in (-1, 1):
+        x = sx * TRACK_X
+        path = [(x, 0.01, TRACK_Z), (x, HORIZ_Y - TRACK_R, TRACK_Z)]
+        path += gw.arc_pts((x, HORIZ_Y - TRACK_R, TRACK_Z - TRACK_R), TRACK_R, 0.0, math.pi / 2, (0, 0, 1), (0, 1, 0), n=14)[1:]
+        path += [(x, HORIZ_Y, TRACK_Z - TRACK_R - 2.45)]
+        gw.bm_sweep(bm, path, prof if sx < 0 else [(-a, b) for a, b in prof], (-sx, 0, 0), mat=galv, uv_scale=4.0)
+        for by in (0.35, 1.05, 1.70):  # jamb brackets
+            gw.bm_box(bm, (x + sx * 0.004, by, (TRACK_Z + jz - 0.019) / 2 + 0.01), (0.003, 0.05, abs(TRACK_Z) + GD_T / 2 + 0.02), mat=galv)
+            gw.bm_box(bm, (x - sx * 0.028, by, GD_T / 2 - 0.0015), (0.07, 0.05, 0.003), mat=galv)
+        # flag bracket and the horizontal angle that carries the curve
+        gw.bm_box(bm, (x + sx * 0.005, HORIZ_Y - 0.10, -0.10), (0.003, 0.30, 0.30), mat=galv)
+        gw.bm_box(bm, (x + sx * 0.022, HORIZ_Y + 0.030, TRACK_Z - 1.45), (0.038, 0.003, 2.55), mat=galv)
+        gw.bm_box(bm, (x + sx * 0.040, HORIZ_Y + 0.011, TRACK_Z - 1.45), (0.003, 0.038, 2.55), mat=galv)
+        # rear hanger: punched angle up to the joist, with a sway brace
+        hz = TRACK_Z - TRACK_R - 2.38
+        gw.bm_box(bm, (x + sx * 0.040, (HORIZ_Y + JOIST_BOTTOM) / 2 + 0.03, hz), (0.003, JOIST_BOTTOM - HORIZ_Y + 0.07, 0.032), mat=galv)
+        gw.bm_box(bm, (x + sx * 0.024, JOIST_BOTTOM - 0.0015, hz), (0.032, 0.003, 0.032), mat=galv)
+        brace_len = math.hypot(0.42, JOIST_BOTTOM - HORIZ_Y)
+        ang = math.atan2(JOIST_BOTTOM - HORIZ_Y, 0.42)
+        from mathutils import Matrix
+        gw.bm_box(bm, (x - sx * 0.19, (HORIZ_Y + JOIST_BOTTOM) / 2 + 0.02, hz - 0.02), (brace_len, 0.03, 0.003), mat=galv,
+                  rot=Matrix.Rotation(-sx * ang if sx < 0 else ang - math.pi, 3, "Y"))
+        # end bearing plate, cable drum and lift cable
+        gw.bm_box(bm, (x + sx * 0.006, GD_H + 0.30, -0.035), (0.003, 0.16, 0.11), mat=galv)
+        drum_x = sx * (GD_PANEL_W / 2 + 0.012)
+        gw.bm_lathe(bm, (drum_x - 0.022, GD_H + 0.30, -0.040), (1, 0, 0),
+                    [(0.0, 0.0), (0.052, 0.0), (0.052, 0.004), (0.047, 0.006), (0.047, 0.010), (0.050, 0.012), (0.047, 0.014),
+                     (0.047, 0.018), (0.050, 0.020), (0.047, 0.022), (0.047, 0.026), (0.050, 0.028), (0.047, 0.030),
+                     (0.047, 0.036), (0.056, 0.040), (0.056, 0.044), (0.0, 0.044)], mat=galv, segs=28)
+        gw.bm_cyl(bm, (drum_x, GD_H + 0.30, 0.008), (drum_x, GD_SEAL + 0.04, -GD_T / 2 - 0.006), 0.0016, mat=spring, segs=6, cap=False)
+    # Torsion shaft, two springs, winding cones and the center bearing plate
+    sy, sz = GD_H + 0.30, -0.040
+    gw.bm_cyl(bm, (-TRACK_X, sy, sz), (TRACK_X, sy, sz), 0.0127, mat=galv, segs=14)
+    gw.bm_box(bm, (0, sy, sz + 0.03), (0.004, 0.15, 0.10), mat=galv)
+    gw.bm_cyl(bm, (-0.012, sy, sz), (0.012, sy, sz), 0.028, mat=galv, segs=18)
+    for sx in (-1, 1):
+        _coil(bm, sx * 0.03, sx * 0.80, sy, sz, 0.0235, 0.0058, spring)
+        cone0 = min(sx * 0.80, sx * 0.86)
+        gw.bm_lathe(bm, (cone0, sy, sz), (1, 0, 0), [(0.0, 0.0), (0.030, 0.0), (0.034, 0.012), (0.034, 0.048), (0.030, 0.060), (0.0, 0.060)],
+                    mat=galv, segs=18)
+        for k in range(4):  # winding bar sockets
+            a = k * math.pi / 2 + 0.4
+            cx = sx * 0.83
+            gw.bm_cyl(bm, (cx, sy + 0.030 * math.cos(a), sz + 0.030 * math.sin(a)), (cx, sy + 0.040 * math.cos(a), sz + 0.040 * math.sin(a)),
+                      0.007, mat=spring, segs=8)
+    gw.obj_from_bm("garage_door_tracks", bm, [mats["lumber"], mats["galv"], mats["spring"]], parent=door, smooth_angle=35.0)
+    return door
+
+
+# ---------------------------------------------------------------------------
+# House door (node prop_house_door keeps its origin: the game uses it as the "sleep" target)
+# ---------------------------------------------------------------------------
+HD_Z, HD_HALF, HD_TOP = 0.80, 0.45, 2.24
+HD_STEP = 0.17
+SLAB_W, SLAB_H, SLAB_T = 0.813, 2.032, 0.044
+
+
+def _six_panel_height(panels_u, panels_v, recess=0.010, slope=0.016, field=0.050):
+    base = gw.panel_height(panels_u, panels_v, slope, -recess)
+    inner_u = [(a + field, b - field) for a, b in panels_u]
+    inner_v = [(a + field, b - field) for a, b in panels_v if b - a > 3 * field]
+    raised = gw.panel_height(inner_u, inner_v, 0.020, recess - 0.002)
+    return lambda u, v: base(u, v) + raised(u, v)
+
+
+def build_house_door(mats, root):
+    ox = 3.35  # node origin x; the brick face is at local x = +0.05
+    face = X1 - ox
+    bm = gw.new_bm()
+    paint, brass, conc, alum, dark = 0, 1, 2, 3, 4
+    # Concrete step up into the house
+    gw.bm_box(bm, (face - 0.16, HD_STEP / 2, 0), (0.32, HD_STEP, 1.16), mat=conc, bevel=0.012, segs=3, uv_scale=1 / FLOOR_TILE_M)
+    # Jamb liner through the wall, stops, casing on the brick
+    liner_x = face + 0.11
+    for sz in (-1, 1):
+        gw.bm_box(bm, (liner_x, (HD_STEP + HD_TOP) / 2, sz * (HD_HALF - 0.010)), (0.24, HD_TOP - HD_STEP, 0.020), mat=paint, bevel=0.002, segs=1)
+        gw.bm_box(bm, (face + 0.034, (HD_STEP + HD_TOP) / 2, sz * (HD_HALF - 0.026)), (0.012, HD_TOP - HD_STEP - 0.02, 0.012), mat=paint, bevel=0.002, segs=1)
+        gw.bm_box(bm, (face - 0.009, (HD_STEP + HD_TOP) / 2, sz * (HD_HALF + 0.030)), (0.018, HD_TOP - HD_STEP, 0.07), mat=paint, bevel=0.004, segs=2)
+    gw.bm_box(bm, (liner_x, HD_TOP - 0.010, 0), (0.24, 0.020, 2 * HD_HALF), mat=paint, bevel=0.002, segs=1)
+    gw.bm_box(bm, (face + 0.034, HD_TOP - 0.026, 0), (0.012, 0.012, 2 * HD_HALF - 0.04), mat=paint, bevel=0.002, segs=1)
+    gw.bm_box(bm, (face - 0.009, HD_TOP + 0.035, 0), (0.018, 0.07, 2 * HD_HALF + 0.13), mat=paint, bevel=0.004, segs=2)
+    # Aluminum threshold
+    gw.bm_box(bm, (face + 0.09, HD_STEP + 0.007, 0), (0.20, 0.014, 2 * HD_HALF - 0.04), mat=alum, bevel=0.004, segs=2)
+    # Door slab: six stamped panels on the garage side
+    y0 = HD_STEP + 0.018
+    sx0 = face + 0.040
+    gw.bm_box(bm, (sx0 + 0.014 + SLAB_T / 2, y0 + SLAB_H / 2, 0), (SLAB_T - 0.014, SLAB_H, SLAB_W), mat=paint)
+    for sz in (-1, 1):  # slab edges out to the stamped face
+        gw.bm_box(bm, (sx0 + 0.007, y0 + SLAB_H / 2, sz * (SLAB_W / 2 - 0.0005)), (0.014, SLAB_H, 0.001), mat=paint)
+    gw.bm_box(bm, (sx0 + 0.007, y0 + 0.0005, 0), (0.014, 0.001, SLAB_W), mat=paint)
+    stile, mull = 0.115, 0.10
+    pw = (SLAB_W - 2 * stile - mull) / 2
+    pu = [(stile, stile + pw), (stile + pw + mull, SLAB_W - stile)]
+    pv = [(0.237, 0.717), (0.877, 1.577), (1.677, 1.917)]
+    us, vs = set(gw.panel_lines(0, SLAB_W, pu, 0.016)), set(gw.panel_lines(0, SLAB_H, pv, 0.016))
+    for a, b in pu:
+        us.update((a + 0.050, a + 0.070, b - 0.070, b - 0.050))
+    for a, b in pv:
+        vs.update((a + 0.050, a + 0.070, b - 0.070, b - 0.050))
+    gw.bm_sheet(bm, (sx0, y0, -SLAB_W / 2), (0, 0, 1), (0, 1, 0), sorted(us), sorted(vs), _six_panel_height(pu, pv), mat=paint)
+    # Knob and deadbolt on the latch side
+    kz, ky = SLAB_W / 2 - 0.070, y0 + 0.915
+    gw.bm_lathe(bm, (sx0, ky, kz), (-1, 0, 0),
+                [(0.0, 0.0), (0.033, 0.0), (0.033, 0.004), (0.028, 0.008), (0.012, 0.010), (0.011, 0.030), (0.016, 0.036),
+                 (0.024, 0.041), (0.0275, 0.050), (0.0275, 0.058), (0.024, 0.066), (0.016, 0.071), (0.0, 0.072)], mat=brass, segs=28)
+    gw.bm_lathe(bm, (sx0, ky + 0.14, kz), (-1, 0, 0),
+                [(0.0, 0.0), (0.030, 0.0), (0.030, 0.005), (0.027, 0.011), (0.014, 0.013), (0.013, 0.017), (0.0, 0.017)], mat=brass, segs=28)
+    gw.bm_box(bm, (sx0 - 0.0172, ky + 0.14, kz), (0.0008, 0.011, 0.0022), mat=dark)
+    return gw.obj_from_bm("prop_house_door", bm, [mats["paint_trim"], mats["brass"], mats["concrete_plain"], mats["aluminum"], mats["dark"]],
+                          parent=root, loc_gltf=(ox, 0.0, HD_Z), smooth_angle=35.0)
+
+
+# ---------------------------------------------------------------------------
+# Window in the left wall
+# ---------------------------------------------------------------------------
+WIN_Z0, WIN_Z1, WIN_Y0, WIN_Y1 = -0.36, 1.26, 1.26, 2.04
+
+
+def build_window(mats, root):
+    zc, w, h = (WIN_Z0 + WIN_Z1) / 2, WIN_Z1 - WIN_Z0, WIN_Y1 - WIN_Y0
+    bm = gw.new_bm()
+    paint = 0
+    lx = -0.11  # liner center, relative to the wall face (x = X0), going outward
+    gw.bm_box(bm, (lx, h - 0.010, 0), (0.24, 0.020, w), mat=paint, bevel=0.002, segs=1)
+    gw.bm_box(bm, (lx, 0.010, 0), (0.24, 0.020, w), mat=paint, bevel=0.002, segs=1)
+    for sz in (-1, 1):
+        gw.bm_box(bm, (lx, h / 2, sz * (w / 2 - 0.010)), (0.24, h, 0.020), mat=paint, bevel=0.002, segs=1)
+    # stool (inside sill board) with ears, apron below, casing at the sides and head
+    gw.bm_box(bm, (0.018, 0.012, 0), (0.060, 0.024, w + 0.20), mat=paint, bevel=0.006, segs=2)
+    gw.bm_box(bm, (0.008, -0.040, 0), (0.016, 0.075, w + 0.10), mat=paint, bevel=0.004, segs=2)
+    for sz in (-1, 1):
+        gw.bm_box(bm, (0.009, h / 2 + 0.012, sz * (w / 2 + 0.030)), (0.018, h - 0.024, 0.07), mat=paint, bevel=0.004, segs=2)
+    gw.bm_box(bm, (0.009, h + 0.035, 0), (0.018, 0.07, w + 0.13), mat=paint, bevel=0.004, segs=2)
+    # two sashes with a meeting stile; each sash has one horizontal muntin
+    sx, st, sw = -0.105, 0.034, 0.045
+    for z0, z1 in ((-w / 2 + 0.020, 0.012), (-0.012, w / 2 - 0.020)):
+        zc2, ww = (z0 + z1) / 2, z1 - z0
+        gw.bm_box(bm, (sx, 0.020 + sw / 2, zc2), (st, sw, ww), mat=paint, bevel=0.003, segs=1)
+        gw.bm_box(bm, (sx, h - 0.020 - sw / 2, zc2), (st, sw, ww), mat=paint, bevel=0.003, segs=1)
+        for z in (z0 + sw / 2, z1 - sw / 2):
+            gw.bm_box(bm, (sx, h / 2, z), (st, h - 0.04 - 2 * sw + 0.002, sw), mat=paint, bevel=0.003, segs=1)
+        gw.bm_box(bm, (sx, h / 2, zc2), (st * 0.7, 0.020, ww - 2 * sw + 0.002), mat=paint, bevel=0.002, segs=1)
+    gw.bm_cyl(bm, (sx + 0.020, h / 2 - 0.02, 0.0), (sx + 0.034, h / 2 - 0.02, 0.0), 0.011, mat=1, segs=14)  # sash lock
+    win = gw.obj_from_bm("garage_window", bm, [mats["paint_trim"], mats["brass"]], parent=root, loc_gltf=(X0, WIN_Y0, zc), smooth_angle=35.0)
+    bm = gw.new_bm()
+    gw.bm_box(bm, (sx, h / 2, 0), (0.003, h - 0.04 - sw, w - 0.04 - sw), mat=0)
+    gw.obj_from_bm("window_glass", bm, [mats["glass"]], parent=win, smooth_angle=None)
+    bm = gw.new_bm()
+    gw.bm_box(bm, (-0.45, h / 2, 0), (0.01, h + 1.2, w + 1.6), mat=0)
+    gw.obj_from_bm("window_backdrop", bm, [mats["night"]], parent=win, smooth_angle=None)
+    return win
+
+
+# ---------------------------------------------------------------------------
+# Electrical: conduit, boxes, the breaker panel, lights and their cables
+# ---------------------------------------------------------------------------
+EMT_R = 0.0089
+
+
+def _strap(bm, at, wall_n, along, mat):
+    """One-hole conduit strap. wall_n points from the wall into the room; 'along' is the conduit direction."""
+    side = (wall_n[1] * along[2] - wall_n[2] * along[1], wall_n[2] * along[0] - wall_n[0] * along[2], wall_n[0] * along[1] - wall_n[1] * along[0])
+    p0 = tuple(at[k] - along[k] * 0.009 for k in range(3))
+    p1 = tuple(at[k] + along[k] * 0.009 for k in range(3))
+    gw.bm_cyl(bm, p0, p1, EMT_R + 0.0016, mat=mat, segs=12, cap=False)
+    tab = tuple(at[k] + side[k] * 0.020 - wall_n[k] * (EMT_R - 0.001) for k in range(3))
+    size = tuple(abs(along[k]) * 0.018 + abs(side[k]) * 0.024 + abs(wall_n[k]) * 0.002 for k in range(3))
+    gw.bm_box(bm, tab, size, mat=mat)
+    head0 = tuple(tab[k] + wall_n[k] * 0.001 for k in range(3))
+    gw.bm_cyl(bm, head0, tuple(head0[k] + wall_n[k] * 0.003 for k in range(3)), 0.0045, mat=mat, segs=8)
+
+
+def _duplex_box(bm, center, wall_n, mats_idx, switch=False):
+    """Surface steel box with a raised cover: duplex receptacle, or a toggle switch. center is on the wall face."""
+    galv, ivory, dark = mats_idx
+    n = wall_n
+    horiz = (abs(n[2]), 0.0, abs(n[0]))  # in-wall horizontal axis
+    bw, bh, bd = (0.057, 0.102, 0.048) if switch else (0.102, 0.102, 0.040)
+
+    def box(off_n, off_h, off_y, sn, sh, sy, mat, bevel=0.0):
+        c = tuple(center[k] + n[k] * off_n + horiz[k] * off_h + (off_y if k == 1 else 0.0) for k in range(3))
+        size = tuple(abs(n[k]) * sn + horiz[k] * sh + (sy if k == 1 else 0.0) for k in range(3))
+        gw.bm_box(bm, c, size, mat=mat, bevel=bevel, segs=2)
+
+    box(bd / 2, 0, 0, bd, bw, bh, galv, 0.004)
+    box(bd + 0.002, 0, 0, 0.004, bw + 0.004, bh + 0.004, galv, 0.0015)
+    if switch:
+        box(bd + 0.006, 0, 0, 0.004, 0.024, 0.040, ivory, 0.001)
+        box(bd + 0.012, 0, 0.004, 0.012, 0.010, 0.020, ivory, 0.002)
+    else:
+        box(bd + 0.0055, 0, 0, 0.005, 0.034, 0.072, ivory, 0.002)
+        for dy in (-0.019, 0.019):
+            for dh in (-0.0065, 0.0065):
+                box(bd + 0.0082, dh, dy + 0.003, 0.0005, 0.0018, 0.0080, dark)
+            box(bd + 0.0082, 0, dy - 0.0075, 0.0005, 0.0050, 0.0050, dark)
+        box(bd + 0.0085, 0, 0, 0.001, 0.005, 0.005, galv)
+
+
+# The breaker panel (a residential load center) sits in the back-left corner, clear of the walk around the
+# sedan's nose, on a plywood backer screwed to the block
+BREAKER_X = -3.05
+PANEL_Y = 1.45                    # center of the enclosure; its top breaker stays under 1.8 m
+BACKER = (0.61, 0.81, 0.019)      # plywood backer board (w, h, thickness)
+ENCL = (0.36, 0.50, 0.09)         # surface-mount steel enclosure (w, h, depth)
+
+
+def build_electrical(mats, root):
+    bm = gw.new_bm()
+    galv, ivory, dark, white = 0, 1, 2, 3
+    idx = (galv, ivory, dark)
+    bz = Z_BACK + EMT_R + 0.002
+    # Left wall: drop to a duplex outlet between the shelving and the tool chest
+    lx = X0 + EMT_R + 0.002
+    gw.bm_cyl(bm, (lx, 1.33, -1.74), (lx, H_ROOM - 0.005, -1.74), EMT_R, mat=galv, segs=14, cap=False)
+    for y in (1.62, 2.22, 2.80):
+        _strap(bm, (lx, y, -1.74), (1, 0, 0), (0, 1, 0), galv)
+    _duplex_box(bm, (X0, 1.28, -1.74), (1, 0, 0), idx)
+    # Right wall: light switch beside the house door
+    rx = X1 - EMT_R - 0.002
+    sw_z = HD_Z - HD_HALF - 0.30
+    gw.bm_cyl(bm, (rx, 1.30, sw_z), (rx, H_ROOM - 0.005, sw_z), EMT_R, mat=galv, segs=14, cap=False)
+    for y in (1.70, 2.30, 2.84):
+        _strap(bm, (rx, y, sw_z), (-1, 0, 0), (0, 1, 0), galv)
+    _duplex_box(bm, (X1, 1.25, sw_z), (-1, 0, 0), idx, switch=True)
+    # Back wall, right of the bench: a second outlet fed from above
+    gw.bm_cyl(bm, (2.86, 1.33, bz), (2.86, H_ROOM - 0.005, bz), EMT_R, mat=galv, segs=14, cap=False)
+    for y in (1.66, 2.28, 2.84):
+        _strap(bm, (2.86, y, bz), (0, 0, 1), (0, 1, 0), galv)
+    _duplex_box(bm, (2.86, 1.28, Z_BACK), (0, 0, 1), idx)
+    # Cable stapled across the joist bottoms from the switch to the shop light, with slack between staples
+    zs = joist_positions()
+    run = [z for z in zs if -1.45 < z < sw_z + 0.05]
+    pts_all = [(X1 - 0.03, JOIST_BOTTOM - 0.004, run[-1])]
+    pts_all.append((0.55, JOIST_BOTTOM - 0.004, run[-1]))
+    cable = []
+    anchors = [(X1 - 0.012, JOIST_BOTTOM - 0.004, sw_z), (X1 - 0.20, JOIST_BOTTOM - 0.004, run[-1])]
+    anchors += [(0.55 + 0.02 * k, JOIST_BOTTOM - 0.004, z) for k, z in enumerate(reversed(run))]
+    rng = np.random.default_rng(5)
+    for a, b in zip(anchors[:-1], anchors[1:]):
+        span = math.dist(a, b)
+        seg = gw.sag_curve(a, b, min(0.11, span * (0.035 + 0.05 * rng.random())), n=max(6, int(span / 0.06)))
+        cable += seg if not cable else seg[1:]
+        gw.bm_box(bm, (b[0], b[1] + 0.003, b[2]), (0.014, 0.003, 0.006), mat=galv)  # staple
+    cable += gw.sag_curve(anchors[-1], (0.42, SHOP_LIGHT_Y + 0.045, SHOP_LIGHT_Z), 0.05, n=10)[1:]
+    gw.bm_tube(bm, cable, 0.0048, mat=white, segs=8)
+    gw.obj_from_bm("garage_conduit", bm, [mats["galv"], mats["ivory"], mats["dark"], mats["cable_white"]], parent=root, smooth_angle=40.0)
+
+    build_breaker_panel(mats, root)
+
+
+def build_breaker_panel(mats, root):
+    """A 100 A residential load center, door shut: enclosure and cover on a plywood backer, an EMT branch run and
+    NM cables out of the top, the service conduit down to an LB into the wall, a freezer outlet below, the maker's
+    label and a warning sticker on the door, and a hand-written circuit directory taped to the backer."""
+    from car_interior import text_mesh
+    from mathutils import Matrix
+
+    bx, py = BREAKER_X, PANEL_Y
+    zb = Z_BACK + BACKER[2]                       # backer face
+    zf = zb + ENCL[2]                             # enclosure front
+    top, bot = py + ENCL[1] / 2, py - ENCL[1] / 2
+    steel, galv, lumber, dark, label, ink, yellow, paper, blue, tape, dust, cable_w, cable_y, ivory = range(14)
+    bm = gw.new_bm()
+    # Backer board and its masonry screws
+    gw.bm_box(bm, (bx, py - 0.03, Z_BACK + BACKER[2] / 2), BACKER, mat=lumber, bevel=0.002)
+    for sx in (-0.27, 0.27):
+        for sy in (-0.36, 0.0, 0.36):
+            p = (bx + sx, py - 0.03 + sy, zb)
+            gw.bm_cyl(bm, p, (p[0], p[1], zb + 0.004), 0.0062, mat=galv, segs=6)
+    # Enclosure, the surface cover with its four screws, the door with a piano hinge and a flush latch
+    gw.bm_box(bm, (bx, py, zb + ENCL[2] / 2), ENCL, mat=steel, bevel=0.004, segs=2)
+    gw.bm_box(bm, (bx, py, zf + 0.002), (ENCL[0] + 0.016, ENCL[1] + 0.016, 0.004), mat=steel, bevel=0.002, segs=2)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            p = (bx + sx * (ENCL[0] / 2 - 0.012), py + sy * (ENCL[1] / 2 - 0.012), zf + 0.004)
+            gw.bm_cyl(bm, p, (p[0], p[1], p[2] + 0.003), 0.0055, mat=galv, segs=12)
+            gw.bm_box(bm, (p[0], p[1], p[2] + 0.0031), (0.008, 0.0012, 0.0004), mat=dark)
+    dw, dh, dy = ENCL[0] - 0.05, ENCL[1] - 0.09, py + 0.01
+    gw.bm_box(bm, (bx, dy, zf + 0.0042), (dw + 0.004, dh + 0.004, 0.0004), mat=dark)  # the gap around the door
+    gw.bm_box(bm, (bx, dy, zf + 0.0055), (dw, dh, 0.003), mat=steel, bevel=0.001, segs=1)
+    hx = bx - dw / 2 - 0.001
+    gw.bm_cyl(bm, (hx, dy - dh / 2 + 0.01, zf + 0.0055), (hx, dy + dh / 2 - 0.01, zf + 0.0055), 0.0028, mat=steel, segs=10)
+    lx = bx + dw / 2 - 0.018
+    gw.bm_box(bm, (lx, dy, zf + 0.0071), (0.014, 0.046, 0.0004), mat=dark)
+    gw.bm_box(bm, (lx, dy, zf + 0.0074), (0.008, 0.032, 0.0012), mat=steel, bevel=0.0004, segs=1)
+    # Stamped knockout rings on the top and bottom faces
+    for y, sgn in ((top, 1), (bot, -1)):
+        for kx in (-0.13, -0.04, 0.05, 0.13):
+            for r in (0.014, 0.0105):
+                gw.bm_cyl(bm, (bx + kx, y, zb + 0.06), (bx + kx, y + sgn * 0.0006, zb + 0.06), r, mat=steel, segs=20, cap=r < 0.012)
+    # Dust settled on the top face
+    gw.bm_box(bm, (bx, top + 0.0006, zb + ENCL[2] / 2 + 0.003), (ENCL[0] - 0.012, 0.0008, ENCL[2] - 0.016), mat=dust)
+    # Maker's label and a warning sticker on the door
+    lc = (bx + 0.02, dy + dh / 2 - 0.05, zf + 0.0072)
+    gw.bm_box(bm, lc, (0.13, 0.058, 0.0003), mat=label)
+    u, v = (1, 0, 0), (0, 1, 0)
+    text_mesh(bm, "VOLTREX", 0.017, (lc[0], lc[1] + 0.012, lc[2] + 0.0002), u, v, ink)
+    text_mesh(bm, "LOAD CENTER   100 A   120/240 V", 0.0058, (lc[0], lc[1] - 0.006, lc[2] + 0.0002), u, v, ink)
+    text_mesh(bm, "1 PHASE 3 WIRE   TYPE 1   INDOOR", 0.0046, (lc[0], lc[1] - 0.017, lc[2] + 0.0002), u, v, ink)
+    wc = (bx + 0.02, dy - dh / 2 + 0.06, zf + 0.0072)
+    gw.bm_box(bm, wc, (0.10, 0.04, 0.0003), mat=yellow)
+    gw.bm_box(bm, (wc[0], wc[1] + 0.012, wc[2] + 0.0002), (0.10, 0.012, 0.0002), mat=ink)
+    text_mesh(bm, "WARNING", 0.0075, (wc[0], wc[1] + 0.012, wc[2] + 0.0005), u, v, yellow)
+    text_mesh(bm, "HAZARD OF ELECTRIC SHOCK", 0.0042, (wc[0], wc[1] - 0.002, wc[2] + 0.0002), u, v, ink)
+    text_mesh(bm, "TURN OFF POWER BEFORE SERVICING", 0.0034, (wc[0], wc[1] - 0.011, wc[2] + 0.0002), u, v, ink)
+
+    # EMT branch run out of the top to the joist space, held off the wall by spacer straps
+    ez = zb + 0.032
+    ex = bx - 0.10
+    gw.bm_cyl(bm, (ex, top, ez), (ex, H_ROOM - 0.005, ez), EMT_R, mat=galv, segs=14, cap=False)
+    gw.bm_cyl(bm, (ex, top, ez), (ex, top + 0.032, ez), EMT_R + 0.0045, mat=galv, segs=6)  # set-screw connector
+    gw.bm_cyl(bm, (ex, top - 0.001, ez), (ex, top + 0.004, ez), EMT_R + 0.008, mat=galv, segs=10)  # locknut
+    for y in (2.05, 2.55):
+        _strap(bm, (ex, y, ez), (0, 0, 1), (0, 1, 0), galv)
+        gw.bm_box(bm, (ex + 0.02, y, (Z_BACK + ez - EMT_R) / 2), (0.022, 0.018, ez - EMT_R - Z_BACK), mat=galv)
+    # NM cables out of the top through clamp connectors, then flat up the backer and the block, stapled
+    rng = np.random.default_rng(11)
+    backer_top, backer_bot = py - 0.03 + BACKER[1] / 2, py - 0.03 - BACKER[1] / 2
+    for k, (cx, col) in enumerate(((bx + 0.00, cable_y), (bx + 0.05, cable_w), (bx + 0.10, cable_w))):
+        gw.bm_cyl(bm, (cx, top, zb + 0.045), (cx, top + 0.016, zb + 0.045), 0.010, mat=galv, segs=8)
+        wx = bx - 0.035 + 0.016 * k
+        pts = [(cx, top + 0.016, zb + 0.045), (cx, top + 0.05, zb + 0.040), (cx + (wx - cx) * 0.6, top + 0.10, zb + 0.012),
+               (wx, top + 0.16, zb + 0.0055), (wx, backer_top, zb + 0.0055),
+               (wx, backer_top + 0.02, Z_BACK + 0.0055), (wx + rng.normal(0, 0.002), H_ROOM - 0.005, Z_BACK + 0.0055)]
+        gw.bm_tube(bm, pts, 0.0052, mat=col, segs=8)
+        for y in (top + 0.20, backer_top + 0.25, backer_top + 0.70):
+            gw.bm_box(bm, (wx, y, (zb if y < backer_top else Z_BACK) + 0.0112), (0.014, 0.003, 0.0012), mat=galv)
+    # Service conduit (1-1/4 in) out of the bottom to an LB body that takes it through the block
+    sx = bx - 0.07
+    gw.bm_cyl(bm, (sx, bot, ez), (sx, 0.62, ez), 0.0185, mat=galv, segs=16, cap=False)
+    gw.bm_cyl(bm, (sx, bot - 0.035, ez), (sx, bot, ez), 0.0235, mat=galv, segs=8)
+    gw.bm_box(bm, (sx, 0.55, ez - 0.004), (0.052, 0.15, 0.046), mat=steel, bevel=0.008, segs=2)
+    gw.bm_box(bm, (sx, 0.55, ez + 0.0205), (0.040, 0.12, 0.003), mat=steel, bevel=0.001, segs=1)
+    for yy in (0.50, 0.60):
+        gw.bm_cyl(bm, (sx, yy, ez + 0.022), (sx, yy, ez + 0.0245), 0.004, mat=galv, segs=8)
+    _strap(bm, (sx, 1.0, ez), (0, 0, 1), (0, 1, 0), galv)
+    # NM cable out of the bottom, down to a freezer outlet
+    ox = bx + 0.10
+    pts = [(ox, bot, zb + 0.045), (ox, bot - 0.05, zb + 0.040), (ox, bot - 0.10, zb + 0.0055), (ox, backer_bot, zb + 0.0055),
+           (ox, backer_bot - 0.02, Z_BACK + 0.0055), (ox, 0.52, Z_BACK + 0.0055)]
+    gw.bm_tube(bm, pts, 0.0052, mat=cable_w, segs=8)
+    gw.bm_cyl(bm, (ox, bot - 0.016, zb + 0.045), (ox, bot, zb + 0.045), 0.010, mat=galv, segs=8)
+    for y in (backer_bot + 0.10, 0.80):
+        gw.bm_box(bm, (ox, y, (zb if y > backer_bot else Z_BACK) + 0.0112), (0.014, 0.003, 0.0012), mat=galv)
+    _duplex_box(bm, (ox, 0.45, Z_BACK), (0, 0, 1), (galv, ivory, dark))
+    # Circuit directory: an index card in ballpoint, taped to the backer right of the panel
+    cc = (bx + 0.247, py + 0.09, zb + 0.0004)
+    cw, ch = 0.094, 0.142
+    gw.bm_box(bm, cc, (cw, ch, 0.0004), mat=paper)
+    for i in range(11):
+        y = cc[1] + ch / 2 - 0.016 - i * 0.0118
+        gw.bm_box(bm, (cc[0], y, cc[2] + 0.0003), (cw - 0.008, 0.0005, 0.0002), mat=blue if i else ink)
+    gw.bm_box(bm, (cc[0] - cw / 2 + 0.013, cc[1] - 0.006, cc[2] + 0.0003), (0.0005, ch - 0.03, 0.0002), mat=ink)
+    entries = ["KITCHEN", "FRIDGE", "GARAGE", "BATH GFI", "FURNACE", "DRYER", "BEDRMS", "LIVING RM", "WASHER", "FREEZER"]
+    text_mesh(bm, "CIRCUITS", 0.0068, (cc[0], cc[1] + ch / 2 - 0.009, cc[2] + 0.0005), u, v, ink)
+    for i, e in enumerate(entries):
+        y = cc[1] + ch / 2 - 0.0215 - i * 0.0118
+        a = math.radians(rng.normal(0, 1.8))
+        uu, vv = (math.cos(a), math.sin(a), 0.0), (-math.sin(a), math.cos(a), 0.0)
+        text_mesh(bm, str(i + 1), 0.0062, (cc[0] - cw / 2 + 0.007, y, cc[2] + 0.0005), uu, vv, ink)
+        text_mesh(bm, e, 0.0056 * rng.uniform(0.92, 1.08), (cc[0] - cw / 2 + 0.017 + rng.uniform(0, 0.003), y, cc[2] + 0.0005), uu, vv, ink,
+                  align="LEFT")
+    for sgn in (-1, 1):  # yellowed tape over the top corners
+        a = math.radians(sgn * -35)
+        t = (cc[0] + sgn * (cw / 2 - 0.004), cc[1] + ch / 2 - 0.004, cc[2] + 0.0006)
+        gw.bm_box(bm, t, (0.042, 0.017, 0.0002), mat=tape, rot=Matrix.Rotation(-a, 3, "Y"))  # about glTF z
+    gw.obj_from_bm("garage_breaker_panel", bm, [mats["panel_steel"], mats["galv"], mats["lumber"], mats["dark"], mats["label_white"],
+                                                 mats["label_ink"], mats["label_yellow"], mats["card_paper"], mats["ink_blue"],
+                                                 mats["tape"], mats["dust"], mats["cable_white"], mats["cable_yellow"], mats["ivory"]],
+                   parent=root, smooth_angle=35.0)
+
+
+SHOP_LIGHT_Y, SHOP_LIGHT_Z = 2.56, -1.35
+
+
+def build_lights(mats, root):
+    """Twin fluorescent strip on chains over the bench aisle (the game's key light sits here)."""
+    from mathutils import Matrix
+
+    grp = gw.empty("garage_shop_light", (0.0, SHOP_LIGHT_Y, SHOP_LIGHT_Z), root)
+    for k, (part, dz) in enumerate((("mounted_fluorescent_lights_d", -0.045), ("mounted_fluorescent_lights_f", 0.045))):
+        o = gw.import_ph_model("mounted_fluorescent_lights", f"garage_shop_light_strip_{k}", tex_size=1024, parent=grp,
+                               loc=(0.0, SHOP_LIGHT_Y, SHOP_LIGHT_Z + dz), ground=False, only=[part], scale=1.32)
+        for slot in o.material_slots:
+            if "glass" in slot.material.name:
+                slot.material = mats["tube"]
+    bm = gw.new_bm()
+    for sx in (-0.50, 0.50):  # chains up to the joists, drawn as thin rods with links hinted by the normal
+        gw.bm_cyl(bm, (sx, 0.025, 0.0), (sx, JOIST_BOTTOM - SHOP_LIGHT_Y, 0.0), 0.0022, mat=0, segs=6)
+        gw.bm_box(bm, (sx, 0.02, 0.0), (0.012, 0.004, 0.12), mat=0)
+    gw.obj_from_bm("garage_shop_light_chains", bm, [mats["galv"]], parent=grp, smooth_angle=40.0)
+    return grp
+
+
+# ---------------------------------------------------------------------------
+# Collision boxes and the node contract
+# ---------------------------------------------------------------------------
+REQUIRED_NODES = [
+    "garage_shell", "garage_wall_back", "garage_wall_left", "garage_wall_right", "garage_wall_front", "garage_floor",
+    "garage_driveway", "garage_floor_stains", "garage_ceiling_sheathing", "garage_ceiling_joists", "garage_door",
+    "garage_door_panel_0", "garage_door_panel_1", "garage_door_panel_2", "garage_door_panel_3", "garage_door_handle",
+    "garage_door_tracks", "prop_house_door", "garage_window", "window_glass", "window_backdrop", "garage_conduit",
+    "garage_breaker_panel", "garage_shop_light",
+]
+
+
+def write_contract():
+    boxes = [
+        {"name": "col_wall_back", "center": [0, 1.5, Z_BACK - 0.11], "half": [3.6, 1.5, 0.11]},
+        {"name": "col_wall_left", "center": [X0 - 0.11, 1.5, 0], "half": [0.11, 1.5, 3.4]},
+        {"name": "col_wall_right", "center": [X1 + 0.11, 1.5, 0], "half": [0.11, 1.5, 3.4]},
+        {"name": "col_wall_front_left", "center": [-(GD_W / 2 + X1 + 0.2) / 2, 1.5, Z_FRONT + 0.11], "half": [(X1 + 0.2 - GD_W / 2) / 2, 1.5, 0.11]},
+        {"name": "col_wall_front_right", "center": [(GD_W / 2 + X1 + 0.2) / 2, 1.5, Z_FRONT + 0.11], "half": [(X1 + 0.2 - GD_W / 2) / 2, 1.5, 0.11]},
+        {"name": "col_garage_door_closed", "center": [0, GD_H / 2, GD_Z], "half": [GD_PANEL_W / 2, GD_H / 2, 0.06], "dynamic": "garage_door"},
+        {"name": "col_house_door_step", "center": [X1 - 0.16, HD_STEP / 2, HD_Z], "half": [0.16, HD_STEP / 2, 0.58]},
+        {"name": "col_breaker_panel", "center": [BREAKER_X, PANEL_Y - 0.03, Z_BACK + 0.057], "half": [BACKER[0] / 2, BACKER[1] / 2, 0.057]},
+        {"name": "col_breaker_lb", "center": [BREAKER_X - 0.07, 0.55, Z_BACK + 0.035], "half": [0.03, 0.08, 0.035]},
+    ]
+    data = {
+        "glb": "assets/garage_shell.glb",
+        "units": "meters_gltf_yup",
+        "room": {"x": [X0, X1], "y": [0.0, H_ROOM], "z": [Z_BACK, Z_FRONT], "joistBottomY": JOIST_BOTTOM},
+        "requiredNodes": REQUIRED_NODES,
+        "garageDoor": {"width": GD_W, "height": GD_H, "sections": 4, "sectionHeight": round(GD_SEC_H, 4), "planeZ": round(GD_Z, 4),
+                       "trackRadius": TRACK_R, "horizontalTrackY": round(HORIZ_Y, 4)},
+        "window": {"z": [WIN_Z0, WIN_Z1], "y": [WIN_Y0, WIN_Y1], "x": X0},
+        "collisionBoxes": boxes,
+        "supersedesInGarageGlb": ["garage_floor", "garage_cmu_walls", "garage_drywall", "garage_window",
+                                  "garage_rafters", "garage_shop_light", "garage_conduit", "garage_door", "prop_house_door",
+                                  "floor_oil_stains"],
+    }
+    import json
+    with open(OUT_JSON, "w") as f:
+        json.dump(data, f, indent=1)
+        f.write("\n")
+
+
+def main():
+    gw.reset_scene()
+    mats = build_materials()
+    root = gw.empty("garage_shell")
+    build_walls(mats, root)
+    build_floor(mats, root)
+    build_ceiling(mats, root)
+    build_garage_door(mats, root)
+    build_house_door(mats, root)
+    build_window(mats, root)
+    build_electrical(mats, root)
+    build_lights(mats, root)
+    missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
+    assert not missing, f"missing nodes: {missing}"
+    tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
+    print(f"[shell] total triangles {tris}")
+    if os.environ.get("EPIPHANY_NO_EXPORT") != "1":
+        write_contract()
+        gw.export_glb(OUT_GLB)
+    prev = os.environ.get("EPIPHANY_PREVIEW")
+    if prev:
+        lights = [((0.0, 2.48, -1.35), 1400, (1.0, 0.95, 0.86), 0.3), ((-0.4, 1.45, -2.5), 90, (1.0, 0.8, 0.6), 0.05),
+                  ((1.5, 2.4, 1.6), 500, (1.0, 0.9, 0.78), 0.2)]
+        views = {
+            "wall_bench": ((0.2, 1.45, -1.9), (-0.4, 1.15, -3.15), 24),
+            "back_left": ((2.4, 1.6, 2.2), (-2.5, 1.2, -2.5), 18),
+            "door": ((-0.5, 1.6, -1.6), (0.3, 1.25, 3.15), 18),
+            "house_door": ((0.8, 1.6, 0.2), (3.4, 1.15, 0.85), 24),
+            "window": ((-0.8, 1.6, 0.9), (-3.4, 1.6, 0.4), 24),
+            "floor": ((1.2, 1.6, 0.6), (-1.2, 0.0, -1.0), 20),
+            "ceiling": ((1.5, 1.5, 1.5), (-0.6, 2.9, -1.6), 18),
+            "door_hw": ((-1.6, 1.5, 2.2), (-2.5, 2.0, 3.1), 28),
+            "breaker": ((-2.40, 1.60, -1.95), (-3.05, 1.35, -3.15), 26),
+        }
+        only = os.environ.get("EPIPHANY_VIEWS")
+        for name, (cam, look, lens) in views.items():
+            if only and name not in only.split(","):
+                continue
+            gw.preview_render(f"{prev}_{name}.png", cam, look, lights, lens=lens, size=(960, 640), samples=24)
+
+
+if __name__ == "__main__":
+    main()

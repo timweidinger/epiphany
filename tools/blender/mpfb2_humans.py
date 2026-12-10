@@ -26,6 +26,10 @@ MPFB_MODULE = "bl_ext.user_default.mpfb"
 
 LEFT, RIGHT = "L", "R"
 
+import human_hair  # layered hair cards, brows, lashes and facial hair for every head
+
+USE_HUMAN_HAIR = True
+
 
 # ---------------------------------------------------------------------------
 # MPFB2 bootstrap
@@ -808,7 +812,7 @@ def build_face_textures(cw, spec, body, shared, head_mask):
     px[..., 1] = (uvs[..., 1] - rect[1]) / (rect[3] - rect[1]) * fh
     scalp_w = body["extra"]["scalp"][body["tri"][head_mask]]
     mask = rasterize_tris((fh, fw), px, scalp_w)
-    density = spec["hair"].get("scalp", 0.85)
+    density = 0.0 if USE_HUMAN_HAIR else spec["hair"].get("scalp", 0.85)   # human_hair.py brings its own scalp underlayer
     recede = spec["hair"].get("recede", 2)
     # Blur radii follow the texture size, so the hairline stays a soft gradient at any resolution.
     px_unit = max(1, fw // 448)
@@ -1567,7 +1571,11 @@ def build_character(spec, cw, shared):
         bpy.data.objects.remove(o, do_unlink=True)
     arm_obj = finalize_rig(rig, spec, k, gz0, root)
     bone_names = [export_bone_name(n) for n in rig_bones["order"]]
+    if USE_HUMAN_HAIR:   # hair, brows and lashes come from human_hair.py as a separate "<name>_hair" card mesh
+        parts = [p for p in parts if p["kind"] not in ("brow", "lash", "hair")]
     head_obj, n_head = assemble(cw, spec["name"] + "_head_mesh", [p for p in parts if p["kind"] in head_kinds], mats, arm_obj, bone_names)
+    if USE_HUMAN_HAIR:
+        human_hair.build_hair(spec["name"], head_obj, arm_obj, "head")
     body_obj, n_body = assemble(cw, spec["name"] + "_body", [p for p in parts if p["kind"] not in head_kinds], mats, arm_obj, bone_names)
 
     hand_y = {}

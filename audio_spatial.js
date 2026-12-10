@@ -35,6 +35,9 @@ const BOARDROOM = {
   pen_click: { pan: -0.14, n: [[0.01, 0.038, "hp", 2600, 0, 1.2, 0, 0, 0.001]], t: [["t", 2950, 1750, 0.014, 0.036, 0, 0.001], ["t", 3680, 2150, 0.016, 0.032, 0.024, 0.001]] }
 };
 
+// Boot sole on a concrete slab: a dull heel thud, then a short gritty scuff as the sole rolls forward.
+const FOOTSTEP = { t: [["s", 150, 68, 0.075, 0.1, 0, 0.004]], n: [[0.06, 0.09, "bp", 430, 260, 0.8, 1, 0, 0.003], [0.09, 0.042, "bp", 2100, 1300, 0.9, 1, 0.02, 0.012]] };
+
 const clamp = (v, lo, hi) => { const n = +v; return !Number.isFinite(n) ? lo : n < lo ? lo : n > hi ? hi : n; };
 const sFreq = (f, fb) => clamp(Number.isFinite(f) ? f : (fb || 440), 20, 20000);
 const sGain = (g, fb) => clamp(Number.isFinite(g) ? g : (fb || 1e-4), 1e-4, 1);
@@ -65,10 +68,10 @@ function createSpatialAudioEngine(options) {
   const o = options || {}, customAC = o.AudioContext || null, allowEarly = !!(o.allowBeforeGesture || customAC);
   const setT = o.setTimeoutFn || setTimeout, clrT = o.clearTimeoutFn || clearTimeout;
   const setI = o.setIntervalFn || setInterval, clrI = o.clearIntervalFn || clearInterval;
-  let ctx = null, wBuf = null, pBuf = null, muted = false, scene = "muted", disposed = false, hooked = false;
+  let ctx = null, wBuf = null, pBuf = null, muted = false, paused = false, scene = "muted", disposed = false, hooked = false;
   let activeBed = null, dynoBed = null, lastDynoT = 22, dynoRelief = false, created = 0, disconn = 0;
   const fading = [], events = [], nodes = new Set(), shots = new Set(), timers = new Set(), ints = new Set();
-  const counts = { torqueClick: 0, partSeat: 0, caliperSlide: 0, dynoValve: 0, boardroomCue: 0, sceneChanges: 0 };
+  const counts = { handFoley: 0, torqueClick: 0, partSeat: 0, caliperSlide: 0, dynoValve: 0, boardroomCue: 0, sceneChanges: 0 };
   const dyno = { running: false, tempC: 22, strokeMm: 0, completed: false };
   const fac = { stage: 2, runningCncCount: 1, activeWashCount: 0, activeAssemblyCount: 1, conveyorCount: 4, cameraDistance: 16 };
 
@@ -103,7 +106,7 @@ function createSpatialAudioEngine(options) {
       if (!AC) return null;
       try { ctx = new AC(); } catch (_) { return null; }
     }
-    if (ctx?.state === "suspended" && ctx.resume && hasGesture()) { try { ctx.resume()?.catch?.(() => {}); } catch (_) {} }
+    if (ctx?.state === "suspended" && ctx.resume && hasGesture() && !paused) { try { ctx.resume()?.catch?.(() => {}); } catch (_) {} }
     return ctx;
   }
 
@@ -204,6 +207,24 @@ function createSpatialAudioEngine(options) {
     if (!ac) return missRes({ material: mat });
     playProfile(ac, SEAT[mat] || SEAT.aluminum, c.pan);
     return { played: true, material: mat };
+  }
+
+  // prof: a tone/noise profile such as EPIPHANY_VERBS.HAND_FOLEY[kind]; cfg: { kind, pan }.
+  function playFoley(prof, cfg) {
+    const c = cfg || {}, ac = startFoley("handFoley", { kind: c.kind });
+    if (!ac) return missRes({ kind: c.kind });
+    playProfile(ac, prof, c.pan);
+    return { played: true, kind: c.kind };
+  }
+
+  // cfg: { speed (m/s), crouched, left }. Louder and brighter at a full walk, softer when careful or crouched.
+  function playFootstep(cfg) {
+    const c = cfg || {}, ac = ensureCtx();
+    if (!ac) return missRes();
+    const level = clamp((c.speed || 1.4) / 1.4, 0.35, 1.15) * (c.crouched ? 0.6 : 1);
+    FOOTSTEP.t.forEach((v) => tone(ac, W[v[0]], v[1], v[2], v[3], v[4] * level, v[5], v[6], c.left ? -0.12 : 0.12));
+    FOOTSTEP.n.forEach((v) => noise(ac, v[0], v[1] * level, W[v[2]] || v[2], v[3] * (0.85 + 0.15 * level), v[4], v[5], v[6], v[7], v[8], c.left ? -0.12 : 0.12));
+    return { played: true, level };
   }
 
   function playCaliperSlide(cfg) {
@@ -382,6 +403,14 @@ function createSpatialAudioEngine(options) {
     return getStatus();
   }
 
+  // Pauses all sound where it is (the game's pause): the context's clock stops, and resumes from the same sample.
+  function setPaused(flag) {
+    paused = !!flag;
+    if (!ctx) return paused;
+    try { (paused ? ctx.suspend() : ctx.resume())?.catch?.(() => {}); } catch (_) {}
+    return paused;
+  }
+
   function setMuted(flag) {
     const next = !!flag; if (next === muted) return muted;
     muted = next;
@@ -418,8 +447,8 @@ function createSpatialAudioEngine(options) {
   }
 
   return {
-    setScene, setMuted, isMuted: () => muted, playTorqueClick, playPartSeat, playCaliperSlide,
-    playDynoValve, playBoardroomCue, updateDynoState, updateFactoryState, dispose, getStatus
+    setScene, setMuted, setPaused, isMuted: () => muted, playTorqueClick, playPartSeat, playFoley, playCaliperSlide,
+    playFootstep, playDynoValve, playBoardroomCue, updateDynoState, updateFactoryState, dispose, getStatus
   };
 }
 
