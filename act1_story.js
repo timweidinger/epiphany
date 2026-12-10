@@ -52,6 +52,10 @@
     { id: "spring_seen", beat: 10, stage: 2, word: "Look", optional: true, needs: ["halves_apart"], min: 1, objective: "Look inside" },
     { id: "bore_seen", beat: 10, stage: 2, word: "Look", optional: true, needs: ["halves_apart"], min: 1, objective: "Look inside" },
     { id: "core_seen", beat: 10, stage: 2, word: "Look", needs: ["halves_apart"], min: 1, objective: "Look inside" },
+    // Bridge until stages 3 and 4 (beats 11 to 30) are built: after the teardown the runtime orders the machined parts,
+    // sleeps to their delivery and opens the box (the sim's walt_order and box_opened), which starts the assembly.
+    { id: "walt_order", beat: 25, stage: 3, word: "Order", needs: ["spring_seen", "bore_seen", "core_seen"], min: 10, objective: "Order the machined parts" },
+    { id: "box_opened", beat: 30, stage: 4, word: "Open", needs: ["walt_order"], min: 2, objective: "Open the parts box" },
 
     // Stage 5 (beat 37), fixed early so the world model can key the shipping box to it: the box waits on a shelf until fetched.
     { id: "box_fetched", beat: 37, stage: 5, word: "Fetch", afterStage: "tested", needs: [], min: 1, objective: "Get the shipping box" },
@@ -96,6 +100,7 @@
     p_pro_kidding: { kind: "p", noGap: true, text: "You've got to be kidding me." },
     n_open_pro: { kind: "n", text: "He made it home with the needle in the red. By Saturday morning, the car was dripping on the floor." },
     n_open: { kind: "n", text: "They let you go on a Friday. By Saturday the car was leaking too." },
+    n_bridge: { kind: "n", text: "He drew a better valve that weekend. A few days later, a machine shop delivered the parts." },
     n_wait: { kind: "n", text: "You had an hour to sit there. Mostly you thought about money." },
     p_not_condensation: { kind: "p", text: "That's not condensation.", blocked: "DROP" },
     p_coolant: { kind: "p", text: "Coolant.", blocked: "DROP", noGap: true },

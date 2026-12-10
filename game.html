@@ -9035,7 +9035,7 @@ window.EPI_BOOT = (function () {
     if (factoryFloor && factoryFloor.setFactoryState) factoryFloor.setFactoryState(null);
     storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
     // With the developer prologue switch on, a new game opens at the plant on Friday instead of in the garage.
-    const prologueStart = act1Enabled && SIM.isPrologueEnabled() ? SIM.startPrologue(SIM.createInitialState()) : null;
+    const prologueStart = SIM.isPrologueEnabled() ? SIM.startPrologue(SIM.createInitialState()) : null;
     state = prologueStart && prologueStart.ok ? prologueStart.state : SIM.startAct1(SIM.createInitialState());
     FP.setPose(null);
     FP.requestLook();
@@ -9313,13 +9313,20 @@ window.EPI_BOOT = (function () {
 
     // The prologue's runtime (act1_prologue.js) runs before the garage and the discovery runtime exist: it mounts the
     // plant spaces itself, so it is created and ticked ahead of the gates below.
-    if (state.phase === "prologue" && act1Enabled && !prologueRt && window.EPIPHANY_PROLOGUE) {
+    if (state.phase === "prologue" && !prologueRt && window.EPIPHANY_PROLOGUE) {
       prologueRt = window.EPIPHANY_PROLOGUE.create({
         THREE: THREE, scene: scene, camera: camera, audio: AudioMgr, interactables: interactables,
         getState: function () { return state; },
         setState: function (next) { state = next; saveState(); updateHud(); },
         // The drive home is over: the garage loads next, and the discovery begins once its runtime exists.
-        onHandOff: function () { act1WantsBegin = true; if (act1rt) act1rt.begin(); }
+        onHandOff: function () {
+          if (act1Enabled) { act1WantsBegin = true; if (act1rt) act1rt.begin(); return; }
+          // Without the discovery switch, Saturday morning is the usual garage start: the parts on the mat.
+          const s = JSON.parse(JSON.stringify(state));
+          delete s.act1;
+          s.phase = "explore_garage";
+          state = s; saveState(); updateHud();
+        }
       });
     }
     if (prologueRt) { prologueRt.update(dt, elapsed); if (!prologueRt.isAlive()) prologueRt = null; }
