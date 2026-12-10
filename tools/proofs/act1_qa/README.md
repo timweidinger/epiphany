@@ -27,5 +27,6 @@ These are the re-test and blind photo test scripts behind `docs/epiphany/ACT1_PU
 - `retest_logic.js`, `retest_controls.js`, `k01_probe.js`, `regress*.js`: playthrough re-tests of the logic, controls and assembly rows.
 - `dyno_bleed_shots.js`: the gauge bleed-down after the dyno pass (L20).
 - `n08_sleep_repro.js`: packing then sleeping at once (N08).
+- `prologue_play.js`: the prologue end to end with real input (the PROLOGUE rows).
 - `p2_*.js`, `t_load.js`, `fps.js`, `prof_hitch.js`: loading, audio, reload and frame-time probes. Frame times are only meaningful on a quiet machine.
 - `sheet.py`: contact sheets (`python3 -I tools/proofs/act1_qa/sheet.py out.png <cols> <cell width> <images...>`).
