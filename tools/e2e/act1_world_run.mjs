@@ -155,10 +155,17 @@ await shot("bench_3_next_morning");
 
 // ---- Phone call and pilot PO ----
 await api("setCameraMode", "phone");
-await page.click("#btnAnswerPhone");
-await page.click("#btnNextCallLine");
-await page.click("#btnNextCallLine");
-await page.click("#btnAcceptPO");
+// The call waits for each spoken line to end before Continue works. Voice timing runs on game time, which only
+// advances with animation frames, so force frames while waiting.
+async function clickWhenEnabled(sel) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < 120000 && !(await page.isEnabled(sel))) await page.screenshot({ timeout: 180000 });
+  await page.click(sel);
+}
+await clickWhenEnabled("#btnAnswerPhone");
+await clickWhenEnabled("#btnNextCallLine");
+await clickWhenEnabled("#btnNextCallLine");
+await clickWhenEnabled("#btnAcceptPO");
 await page.waitForTimeout(300);
 const locked = await page.evaluate(() => document.body.classList.contains("actsLocked"));
 if (locked) {
