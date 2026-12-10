@@ -7340,6 +7340,9 @@ window.EPI_BOOT = (function () {
       if (can.ok) btnPack.textContent = "Pack";
       btnSleep.classList.add("hidden");
     }
+    // With hand-packing on, packing happens in the world: no Pack button at all.
+    if (SIM.isHandPackEnabled()) btnPack.classList.add("hidden");
+    else if (!ACTS_LOCKED) btnPack.classList.remove("hidden");
   }
 
   document.getElementById("btnPackShip").addEventListener("click", function () {
