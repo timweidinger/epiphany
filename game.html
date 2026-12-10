@@ -1358,6 +1358,18 @@ body.actsLocked #benchPanel button { min-height: 34px !important; padding: 0 12p
 body.actsLocked #partSpecCard { flex: 1 1 180px; min-width: 0; margin: 0; padding: 0; background: none; border: 0; cursor: help; }
 body.actsLocked #partSpecCard .partIdx { display: inline; margin: 0 8px 0 0; }
 body.actsLocked #partSpecCard .partName { display: inline; font-size: 14px; }
+/* No part name strip in Act 1: the parts are on the mat. With a keyboard the bar is a small key hint (X Exploded,
+   Esc Back) plus the finish button once all 20 parts are in; touch keeps Exploded and Back buttons. While a part
+   or a tool is held (body.benchGrab) the hint fades out and the subtitle dims. */
+body.actsLocked #partSpecCard { display: none !important; }
+@media not all and (pointer: coarse) {
+  body.actsLocked #benchPanel { background: none; border: none; box-shadow: none; backdrop-filter: none; padding: 0; justify-content: center; }
+  body.actsLocked #btnExplode, body.actsLocked #btnCloseBench { display: none !important; }
+  body.actsLocked #benchPanel .stationKeys { display: flex; order: 4; }
+}
+body.actsLocked #benchPanel .stationKeys, body.actsLocked #subtitleBar, body.actsLocked #noticeLine { transition: opacity 0.3s ease; }
+body.actsLocked.benchGrab #benchPanel .stationKeys { opacity: 0; }
+body.actsLocked.benchGrab.workbenchActive #subtitleBar, body.actsLocked.benchGrab.workbenchActive #noticeLine { opacity: 0.35; }
 @media (min-width: 700px) {
   body.actsLocked:has(#benchPanel:not(.hidden)) { --epi-dock-cw: 0px; --epi-dock-gap: 0px; }
   body.actsLocked:has(#benchPanel:not(.hidden)) .epiR-dock { top: var(--epi-pad); left: 50%; right: auto; width: min(760px, calc(100vw - 120px)); transform: translateX(-50%); }
@@ -1396,11 +1408,24 @@ body.actsLocked #saveCareerDrawer { bottom: auto; height: auto; max-height: calc
 /* Subtitles: phone voices carry the speaker's name; the narrator has no label; inner thoughts are italic. */
 #subtitleBar.noLabel .subSpeaker { display: none; }
 #subtitleBar.thought #subText { font-style: italic; }
-/* Act 1 dyno: temperature and stroke while the test runs; leak and opening temperature as the result. */
-body.actsLocked #dynoPanel:not([data-phase="running"]):not([data-phase="done"]) .kpiGrid,
-body.actsLocked #dynoPanel:not([data-phase="running"]) .progressBar,
-body.actsLocked #dynoPanel[data-phase="running"] .kpiTile:nth-child(n+3),
-body.actsLocked #dynoPanel[data-phase="done"] .kpiTile:nth-child(-n+2) { display: none !important; }
+/* Act 1 stations: no title and no status rows (the rig's gauge shows the test). With a keyboard, actions that have
+   a key become a small key hint; touch keeps the buttons. Pack stays a button until packing is done by hand. */
+body.actsLocked #dynoPanel .panelHead h2, body.actsLocked #shipPanel .panelHead h2,
+body.actsLocked #dynoPanel .kpiGrid, body.actsLocked #dynoPanel .progressBar { display: none !important; }
+body.actsLocked #dynoPanel, body.actsLocked #shipPanel {
+  width: auto; min-width: 0; padding: 0; background: none; border: none; box-shadow: none; backdrop-filter: none;
+  top: var(--epi-pad, 14px); right: var(--epi-pad, 14px); display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+}
+body.actsLocked #dynoPanel.hidden, body.actsLocked #shipPanel.hidden { display: none !important; }
+body.actsLocked #dynoPanel .panelHead, body.actsLocked #shipPanel .panelHead { margin: 0; }
+body.actsLocked #shipPanel #btnPackShip { width: auto !important; min-width: 120px; padding: 0 22px; }
+.stationKeys { display: none; gap: 14px; font-size: 12px; color: rgba(244, 239, 228, 0.86); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95); pointer-events: none; }
+.stationKeys span { display: inline-flex; align-items: center; gap: 6px; }
+#dynoPanel:not([data-can-run="1"]) .stationKeys .runKey { display: none; }
+@media not all and (pointer: coarse) {
+  body.actsLocked .stationKeys { display: flex; }
+  body.actsLocked #btnRunDyno, body.actsLocked #btnCloseDyno, body.actsLocked #btnCloseShip { display: none !important; }
+}
 /* The call plays as subtitles, so the panel keeps only the offer and its button. */
 body.actsLocked #phoneCallView > .specCard,
 body.actsLocked #poOfferCard .kpiGrid { display: none !important; }
@@ -1699,6 +1724,7 @@ window.EPI_BOOT = (function () {
       <button id="btnBenchNext" class="btnPrimary hidden" type="button" style="flex:1;min-height:40px;"></button>
       <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded View [X]</button>
     </div>
+    <div class="stationKeys"><span><kbd class="epiKbd">X</kbd>Exploded</span><span><kbd class="epiKbd">Esc</kbd>Back</span></div>
     <div class="partChecklist" id="partChecklist"></div>
   </div>
 
@@ -1708,6 +1734,7 @@ window.EPI_BOOT = (function () {
       <h2>Benchtop Thermal-Flow Dyno</h2>
       <button class="btnGhost" id="btnCloseDyno" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
     </div>
+    <div class="stationKeys"><span class="runKey"><kbd class="epiKbd">R</kbd>Run</span><span><kbd class="epiKbd">Esc</kbd>Back</span></div>
     <p style="margin:6px 0 8px;font-size:12px;color:var(--ink-soft);">50/50 ethylene glycol heated coolant loop. Verify zero-leak cold isolation below 82C and the full 8.0 mm paraffin wax stroke by 95C.</p>
     <div class="kpiGrid">
       <div class="kpiTile amber"><span>Coolant Temp</span><b id="dynoTemp">22.0 C</b></div>
@@ -1739,6 +1766,7 @@ window.EPI_BOOT = (function () {
       <h2>Prototype Packing Station</h2>
       <button class="btnGhost" id="btnCloseShip" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
     </div>
+    <div class="stationKeys"><span><kbd class="epiKbd">Esc</kbd>Back</span></div>
     <p style="margin:6px 0;font-size:12px;color:var(--ink-soft);">Seat ThermoLock-82 into die-cut charcoal foam, print the bench dyno verification slip, fold, and tape for overnight air courier.</p>
     <div class="slipCard" id="shipSlip">
       <strong>PRIORITY OVERNIGHT AIR | PROTOTYPE SAMPLE</strong>
@@ -4499,7 +4527,11 @@ window.EPI_BOOT = (function () {
 
   // Quarter cutaway of the housing (front and top, toward the bench camera) while internal parts go in.
   const housingClipPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 0), new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)];
-  const HOUSING_INTERNAL = { 2: 1, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1 };
+  // The deep parts sit too far down the bore to see from its mouth: only for these does the housing open up.
+  const HOUSING_INTERNAL = { 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1 };
+  // Parts that go down the main bore: the camera looks into it from the open end, the way a person leans in.
+  const BORE_VIEW = { 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1 };
+  const BORE_PITCH = 0.30; // rad above level: low enough to see down the bore under the bench lamp
   let housingCut = 0;
   let housingCutHoldS = 0;
   let housingCutSide = false;
@@ -4548,6 +4580,8 @@ window.EPI_BOOT = (function () {
   let handsOn = null;
   let handsOnFocusAmt = 0;
   let benchGrabShown = false;
+  let handsOnPitchBefore = 0;
+  let handsOnBoreAmt = 0;
   // After a part goes in it settles (its seat animation, the seat sound) before the next one can be taken up.
   const SETTLE_S = 0.6;
   let settleLeft = 0;
@@ -4568,9 +4602,12 @@ window.EPI_BOOT = (function () {
   const wrenchAlignQ = new THREE.Quaternion();
   const _wrQ = new THREE.Quaternion();
   const _wrV = new THREE.Vector3();
-  // Lying on the bench on its side: handle along +X, the hex bit pointing back toward the wall.
+  // Lying on the bench on its side: handle along +X, the hex bit pointing back toward the wall. It rests on the
+  // socket (r 11 mm) and the grip's far end (r 7.5 mm, 0.20 m out), so the handle slopes down to the grip
+  // instead of floating level above the mat. Local +Z points down here, so a turn about local X lowers the grip.
   const WRENCH_REST_Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-    new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)));
+    new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)))
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.atan2(0.011 - 0.0075, 0.20)));
   const WRENCH_REST_LIFT = 0.011; // socket radius: the origin sits this far above the bench
 
   function benchTopY() { return ASSEMBLY_CENTER.y - VISE_BASE - 0.054; }
@@ -4899,6 +4936,7 @@ window.EPI_BOOT = (function () {
         setWrenchFit(idx);
         handFoley("setdown");
       } else {
+        if (VERB_LIB.THERMOLOCK_VERBS[idx] && VERB_LIB.THERMOLOCK_VERBS[idx].snap) handFoley("clamp"); // the circlip clicks into its groove
         executePartInstall(idx, 0, true);
       }
     } else if (type === "release" && idx === "wrench" && d.state === "falling") {
@@ -5899,14 +5937,13 @@ window.EPI_BOOT = (function () {
         } else {
           glbGarageCarLoaded = true;
           glbGarageCarRoot = gltf.scene;
-          // The paint's clear-coat normal map holds swirls at about 0.3 mm per texel. Raster filters it through mipmaps;
-          // the path tracer samples it unfiltered, which shows as speckle (T12), so path tracing uses the paint without it.
+          // The paint's clear-coat swirl normal map repeats every 0.3 m and reads as a carbon-fiber dot grid in raster
+          // and as speckle in the path tracer (T12). A 15-year-old car's swirls show only inside a sharp highlight, so
+          // both renderers use the paint without it; the coat's wear comes from weatherCarPaint.
           gltf.scene.traverse(function (o) {
             const m = o.isMesh && o.material;
-            if (m && m.name === "gw_car_paint" && m.clearcoatNormalMap && !m.userData.pathTracerMaterial) {
-              const pt = m.clone();
-              pt.clearcoatNormalMap = null;
-              m.userData.pathTracerMaterial = pt;
+            if (m && m.name === "gw_car_paint" && !m.userData.weathered) {
+              m.clearcoatNormalMap = null;
               if (window.EPIPHANY_GARAGE_LIGHTING) window.EPIPHANY_GARAGE_LIGHTING.weatherCarPaint(THREE, m);
             }
           });
@@ -5937,7 +5974,11 @@ window.EPI_BOOT = (function () {
               EXPLODED_OFFSETS[idx] = pSpec.explodedOffset || [0, 0, 0];
               TRAY_SLOTS[idx] = new THREE.Vector3(pSpec.trayPos[0], pSpec.trayPos[1], pSpec.trayPos[2]);
               TRAY_ROTS[idx] = (pSpec.trayRot || [0, 0, 0]).slice();
-              if (VERB_LIB && VERB_LIB.TRAY_FLIPPED.indexOf(idx) !== -1) TRAY_ROTS[idx][1] += Math.PI;
+              if (VERB_LIB && VERB_LIB.TRAY_FLIPPED.indexOf(idx) !== -1) {
+                // Lying down it turns end for end about the vertical; standing on end it stands on its other end.
+                if (Math.abs(Math.abs(TRAY_ROTS[idx][2]) - Math.PI / 2) < 0.01) TRAY_ROTS[idx][2] += Math.PI;
+                else TRAY_ROTS[idx][1] += Math.PI;
+              }
             }
             const clone = child.clone();
             clone.traverse(function (o) {
@@ -6885,6 +6926,83 @@ window.EPI_BOOT = (function () {
     return raycaster.ray;
   }
 
+  // Keyboard path at the bench: Tab takes what comes next (the part, the vise handle, the wrench or its handle),
+  // WASD or the arrows slide it (a pointer the keys move), and holding Space pushes it home, runs its thread down or
+  // pulls the handle round. Tab again sets down a part the hand holds.
+  const BENCH_KEY_PX_S = 420;
+  const benchKeys = { down: new Set(), on: false, x: 0, y: 0 };
+  const _keyNdc = new THREE.Vector2();
+  function benchKeyRay() {
+    _keyNdc.set((benchKeys.x / window.innerWidth) * 2 - 1, -(benchKeys.y / window.innerHeight) * 2 + 1);
+    raycaster.setFromCamera(_keyNdc, camera);
+    return raycaster.ray;
+  }
+  function benchKeyTarget() {
+    if (state.installedParts.indexOf(1) !== -1 && viseClamp < 0.999) return "vise";
+    if (wrenchOnBolt) return "torque";
+    if (handsOnSnugBolt) return "wrench";
+    const next = SIM.getNextPart(state);
+    return next ? next.idx : null;
+  }
+  function benchKeyTab() {
+    if (handsOn.getHeld() !== null) { handsOn.pointerUp(); benchKeys.on = false; return; }
+    const id = benchKeyTarget();
+    if (id === null || !handsOn.take(id)) return;
+    benchKeys.on = true;
+    // The key pointer starts on the part, so carrying it begins from where it lies.
+    const h = handsOn.holdables.get(id);
+    const p = (h ? h.object : torqueWrench).getWorldPosition(new THREE.Vector3()).project(camera);
+    benchKeys.x = (p.x + 1) * 0.5 * window.innerWidth;
+    benchKeys.y = (1 - p.y) * 0.5 * window.innerHeight;
+    if (h) handsOn.pointerMove(benchKeyRay(), 0, 0);
+  }
+  function benchKeysUpdate(dt) {
+    const d = benchKeys.down;
+    if (!benchKeys.on) {
+      // Space with nothing taken works the next lever (the vise, or the wrench once it sits on a bolt).
+      const t = benchKeyTarget();
+      if (d.has(" ") && (t === "vise" || t === "torque") && handsOn.take(t)) benchKeys.on = true;
+      else return;
+    }
+    const kx = (d.has("d") || d.has("arrowright") ? 1 : 0) - (d.has("a") || d.has("arrowleft") ? 1 : 0);
+    const ky = (d.has("s") || d.has("arrowdown") ? 1 : 0) - (d.has("w") || d.has("arrowup") ? 1 : 0);
+    if (kx || ky) {
+      const dx = kx * BENCH_KEY_PX_S * dt, dy = ky * BENCH_KEY_PX_S * dt;
+      benchKeys.x = Math.max(0, Math.min(window.innerWidth, benchKeys.x + dx));
+      benchKeys.y = Math.max(0, Math.min(window.innerHeight, benchKeys.y + dy));
+      handsOn.pointerMove(benchKeyRay(), dx, dy);
+    }
+    if (d.has(" ")) handsOn.keyPush(dt);
+    const s = handsOn.getState();
+    // Home, or the handle at the end of its travel: the hand lets go.
+    if ((s.held && s.held.seated) || (s.knob && s.knob.value >= 1) || (!s.held && !s.knob)) {
+      if (s.held || s.knob) handsOn.pointerUp();
+      benchKeys.on = false;
+    }
+  }
+  function benchKeyEvent(e, down) {
+    if (!handsOn || cameraMode !== "workbench" || state.phase === "title") return false;
+    const k = e.key.toLowerCase();
+    if (k === "tab") {
+      e.preventDefault();
+      if (down && !e.repeat) benchKeyTab();
+      return true;
+    }
+    if (k !== " " && k !== "w" && k !== "a" && k !== "s" && k !== "d" && k.indexOf("arrow") !== 0) return false;
+    e.preventDefault(); // Space would also press a focused button, and the arrows would scroll
+    if (down) benchKeys.down.add(k);
+    else {
+      benchKeys.down.delete(k);
+      if (k === " ") {
+        handsOn.keyEase();
+        if (handsOn.getState().knob) { handsOn.pointerUp(); benchKeys.on = false; }
+      }
+    }
+    return true;
+  }
+  window.addEventListener("keyup", function (e) { benchKeyEvent(e, false); });
+  window.addEventListener("blur", function () { benchKeys.down.clear(); });
+
   renderer.domElement.addEventListener("pointerdown", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
     if (handsOn && cameraMode === "workbench") {
@@ -7014,6 +7132,7 @@ window.EPI_BOOT = (function () {
   window.addEventListener("keydown", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive || saveDrawerOpen) return;
     const k = e.key.toLowerCase();
+    if (benchKeyEvent(e, true)) return;
     if (k === "tab") {
       e.preventDefault();
       toggleFactoryConsole();
@@ -7119,7 +7238,7 @@ window.EPI_BOOT = (function () {
     }
 
     const btnExplode = document.getElementById("btnExplode");
-    btnExplode.textContent = state.explodedView ? "Collapse View [X]" : "Exploded View [X]";
+    btnExplode.textContent = ACTS_LOCKED ? (state.explodedView ? "Collapse" : "Exploded") : state.explodedView ? "Collapse View [X]" : "Exploded View [X]";
     btnExplode.classList.toggle("active", !!state.explodedView);
 
     const listEl = document.getElementById("partChecklist");
@@ -7247,6 +7366,7 @@ window.EPI_BOOT = (function () {
 
     document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed || rigEmpty);
     document.getElementById("dynoPanel").dataset.phase = rigEmpty ? "empty" : d.completed ? "done" : d.running ? "running" : "idle";
+    document.getElementById("dynoPanel").dataset.canRun = canRun ? "1" : "";
     document.getElementById("btnGoPack").classList.toggle("hidden", ACTS_LOCKED || !d.completed || state.packedPrototype);
     // Act 1 shows no status buttons: Run appears only while the cycle can start; the box is a walk away.
     if (ACTS_LOCKED) {
@@ -7298,6 +7418,9 @@ window.EPI_BOOT = (function () {
       if (can.ok) btnPack.textContent = "Pack";
       btnSleep.classList.add("hidden");
     }
+    // With hand-packing on, packing happens in the world: no Pack button at all.
+    if (SIM.isHandPackEnabled()) btnPack.classList.add("hidden");
+    else if (!ACTS_LOCKED) btnPack.classList.remove("hidden");
   }
 
   document.getElementById("btnPackShip").addEventListener("click", function () {
@@ -7315,6 +7438,10 @@ window.EPI_BOOT = (function () {
   });
   document.getElementById("btnGoSleep").addEventListener("click", triggerSleep);
   document.getElementById("btnCloseShip").addEventListener("click", function () { setCameraMode("fp"); });
+  // Touch has no Esc key: its station Back buttons say only "Back" in Act 1.
+  if (ACTS_LOCKED && window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
+    ["btnCloseDyno", "btnCloseShip", "btnCloseBench"].forEach(function (id) { document.getElementById(id).textContent = "Back"; });
+  }
 
   // ===================== Sleep -> Golden Dawn Morning Transition & Lighting Shift =====================
   function applyTimeOfDayLighting(isMorning) {
@@ -8846,6 +8973,7 @@ window.EPI_BOOT = (function () {
     if (handsOn) {
       syncHandsOnBounds();
       settleLeft = Math.max(0, settleLeft - dt);
+      if (cameraMode === "workbench") benchKeysUpdate(dt);
       handsOn.update(dt);
       updateHandsGhost();
       // While a hand holds a part or a tool, the HUD fades out of the way (epiphany_hud.js reads this class).
@@ -9133,13 +9261,15 @@ window.EPI_BOOT = (function () {
       const glbSpread = glbThermolockLoaded ? 1.0 : 0.0;
       // Hands-on: the camera moves in on the hole the held part is lining up with, and turns to see into it.
       const handsFocus = handsOn ? handsOn.getFocus() : null;
-      if (handsFocus && handsOnYawBefore === null) handsOnYawBefore = benchOrbitYaw;
+      const bore = !!(handsFocus && BORE_VIEW[handsFocus.fitId]);
+      if (handsFocus && handsOnYawBefore === null) { handsOnYawBefore = benchOrbitYaw; handsOnPitchBefore = benchOrbitPitch; }
       if (dragging) handsOnYawBefore = null; // the player orbited: their new view is the one to keep
       if (!handsFocus && handsOnYawBefore !== null) {
         let back = handsOnYawBefore - benchOrbitYaw;
         back = Math.atan2(Math.sin(back), Math.cos(back));
         benchOrbitYaw += back * (1 - Math.exp(-dt * 1.6));
-        if (Math.abs(back) < 0.002) handsOnYawBefore = null;
+        benchOrbitPitch += (handsOnPitchBefore - benchOrbitPitch) * (1 - Math.exp(-dt * 1.6));
+        if (Math.abs(back) < 0.002 && Math.abs(handsOnPitchBefore - benchOrbitPitch) < 0.002) handsOnYawBefore = null;
       }
       handsOnFocusAmt += ((handsFocus ? 1 : 0) - handsOnFocusAmt) * (1 - Math.exp(-dt * (handsFocus ? 3.2 : 1.6)));
       if (handsFocus) {
@@ -9148,14 +9278,18 @@ window.EPI_BOOT = (function () {
         const ax = handsFocus.axis;
         if (Math.abs(ax.y) < 0.7) {
           const side = Math.sin(benchOrbitYaw) * -ax.z + Math.cos(benchOrbitYaw) * ax.x >= 0 ? 1 : -1;
-          const vx = -ax.z * side * 0.82 + ax.x * 0.57;
-          const vz = ax.x * side * 0.82 + ax.z * 0.57;
+          // Beside a side port: 35 degrees off its axis. Down the bore: almost along it, from the open end.
+          const across = bore ? 0.26 : 0.82, along = bore ? 0.97 : 0.57;
+          const vx = -ax.z * side * across + ax.x * along;
+          const vz = ax.x * side * across + ax.z * along;
           let dy = Math.atan2(vx, vz) - benchOrbitYaw;
           dy = Math.atan2(Math.sin(dy), Math.cos(dy));
           benchOrbitYaw += dy * (1 - Math.exp(-dt * 2.2)) * handsFocus.a;
         }
+        if (bore) benchOrbitPitch += (BORE_PITCH - benchOrbitPitch) * (1 - Math.exp(-dt * 2.2)) * handsFocus.a;
       }
-      const dist = (0.72 + expEase * (glbSpread ? 0.34 : 0.18)) * (1 - 0.42 * handsOnFocusAmt);
+      handsOnBoreAmt += ((bore ? 1 : 0) - handsOnBoreAmt) * (1 - Math.exp(-dt * 2.4));
+      const dist = (0.72 + expEase * (glbSpread ? 0.34 : 0.18)) * (1 - (0.42 + 0.24 * handsOnBoreAmt) * handsOnFocusAmt);
       const lookShiftX = expEase * (glbSpread ? 0.22 : 0.0) + (handsOnFocusPoint.x - ASSEMBLY_CENTER.x - partsLayer.position.x) * handsOnFocusAmt;
       const lookShiftY = 0.02 + expEase * (glbSpread ? 0.05 : 0.12) + (handsOnFocusPoint.y - ASSEMBLY_CENTER.y - 0.02) * handsOnFocusAmt;
       const lookShiftZ = (handsOnFocusPoint.z - ASSEMBLY_CENTER.z) * handsOnFocusAmt;
@@ -9203,6 +9337,8 @@ window.EPI_BOOT = (function () {
         benchView ? benchFocusUv : null,
         benchView ? 0.18 : 0.07
       );
+      // Stations and fixed close-ups get a real lens's close-focus blur; walking in first person does not.
+      if (lookdevPipeline.setCloseFocusBlur) lookdevPipeline.setCloseFocusBlur(customCamOverride || cameraMode !== "fp");
     }
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
@@ -9298,6 +9434,20 @@ window.EPI_BOOT = (function () {
       sit: function () {
         const n = plantSpace && plantSpace.nodes;
         return !!(n && n.plant_lot_player_seat && FP.sitIn(n.plant_lot_player_seat, n.plant_lot_player_stand, { instant: true }));
+      },
+      // Proof shots: the eye at a plant-frame point (x, y, z) facing (yaw, pitch), anywhere (the road included), as if
+      // seated there; sitIn copies the pose, so the temporary node goes again at once.
+      perch: function (x, y, z, yaw, pitch) {
+        if (!plantSpace) return false;
+        const w = plantSpace.toWorld(x, z);
+        const seat = new THREE.Object3D();
+        seat.position.set(w.x, y, w.z);
+        seat.rotation.set(pitch || 0, yaw || 0, 0, "YXZ");
+        scene.add(seat);
+        const stand = plantSpace.nodes[plantSpace.spaceId + "_spawn"] || plantSpace.nodes.plant_lot_player_stand || seat;
+        const ok = FP.sitIn(seat, stand, { instant: true });
+        scene.remove(seat);
+        return !!ok;
       }
     },
     // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
@@ -9461,7 +9611,7 @@ window.EPI_BOOT = (function () {
     },
     // Hands-on assembly: state, and screen pixels of world points so scripts can drive the real pointer.
     handsOn: {
-      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible }) : null; },
+      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible, keys: { on: benchKeys.on, x: benchKeys.x, y: benchKeys.y } }) : null; },
       screenOf: function (x, y, z) {
         const v = new THREE.Vector3(x, y, z).project(camera);
         return { x: (v.x + 1) * 0.5 * window.innerWidth, y: (1 - v.y) * 0.5 * window.innerHeight };
@@ -9584,6 +9734,11 @@ window.EPI_BOOT = (function () {
       drawCalls: function () { return renderer.info.render.calls; },
       getGovernor: function () { return garageGovernor ? Object.assign(garageGovernor.getStats(), { turning: garageTurning, quality: lookdevPipeline && lookdevPipeline.getQuality ? lookdevPipeline.getQuality() : null }) : null; },
       setGovernorLevel: function (n) { if (garageGovernor) garageGovernor.setLevel(n); },
+      // Proof hooks for post-pass A/B shots: { ssao, ssr, dof, bloom } booleans, the AA chain ({ casStrength, taaEnabled,
+      // smaaEnabled }) and the grade ({ vignette, grain, ... }).
+      setPostPasses: function (flags) { if (lookdevPipeline && lookdevPipeline.setEnabled) lookdevPipeline.setEnabled(flags); },
+      setAa: function (cfg) { if (lookdevPipeline && lookdevPipeline.aa && lookdevPipeline.aa.setConfig) lookdevPipeline.aa.setConfig(cfg); },
+      setGrade: function (params) { if (lookdevPipeline && lookdevPipeline.setGradeParams) lookdevPipeline.setGradeParams(params); },
       // Proof hook for the bloom clamp: a very large value turns it off
       setBloomMaxLuminance: function (v) {
         const hp = lookdevPipeline && lookdevPipeline.bloomPass && lookdevPipeline.bloomPass.materialHighPassFilter;

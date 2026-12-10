@@ -729,6 +729,61 @@
 
   // Wall phone keypad atlas, 768 x 512. Left 384 px: twelve 128 px key caps (3 columns x 4 rows, 1 2 3 at the
   // top). Right top 384 x 256: the typed number card above the keypad.
+  // Fire extinguisher (10 lb ABC) wrap label, 512 x 768. Top 640 px: the label that wraps the front of the
+  // cylinder. Bottom-left 128 px cell: the valve's pressure gauge face (charged band in green).
+  function drawExtinguisherLabel(ctx, W, H) {
+    const RED = "#b3241d", INK = "#141414", GREEN = "#2f8a3a", BLUE = "#1f4f9a";
+    rect(ctx, 0, 0, W, H, "#b3241d");
+    rect(ctx, 14, 10, W - 28, 620, "#f2efe6");
+    rect(ctx, 14, 10, W - 28, 74, RED);
+    text(ctx, "FIRE EXTINGUISHER", W / 2, 60, 38, { family: COND, weight: 700, color: "#ffffff", align: "center", track: 2 });
+    text(ctx, "ABC", W / 2, 168, 92, { family: SANS, weight: 700, color: INK, align: "center" });
+    text(ctx, "MULTI-PURPOSE DRY CHEMICAL", W / 2, 204, 24, { family: COND, weight: 700, color: INK, align: "center", track: 1 });
+    // Class pictograms: green triangle A, red square B, blue circle C
+    const cy = 262;
+    ctx.fillStyle = GREEN; ctx.beginPath(); ctx.moveTo(110, cy - 30); ctx.lineTo(142, cy + 26); ctx.lineTo(78, cy + 26); ctx.closePath(); ctx.fill();
+    rect(ctx, 226, cy - 28, 56, 56, RED);
+    ctx.fillStyle = BLUE; ctx.beginPath(); ctx.arc(398, cy, 29, 0, Math.PI * 2); ctx.fill();
+    [[110, cy + 14, "A"], [254, cy + 12, "B"], [398, cy + 12, "C"]].forEach(function (k) {
+      text(ctx, k[2], k[0], k[1], 34, { family: SANS, weight: 700, color: "#ffffff", align: "center" });
+    });
+    text(ctx, "ORDINARY", 110, cy + 52, 14, { family: COND, weight: 700, color: INK, align: "center" });
+    text(ctx, "COMBUSTIBLES", 110, cy + 68, 14, { family: COND, weight: 700, color: INK, align: "center" });
+    text(ctx, "FLAMMABLE", 254, cy + 52, 14, { family: COND, weight: 700, color: INK, align: "center" });
+    text(ctx, "LIQUIDS", 254, cy + 68, 14, { family: COND, weight: 700, color: INK, align: "center" });
+    text(ctx, "ELECTRICAL", 398, cy + 52, 14, { family: COND, weight: 700, color: INK, align: "center" });
+    text(ctx, "EQUIPMENT", 398, cy + 68, 14, { family: COND, weight: 700, color: INK, align: "center" });
+    rect(ctx, 40, 352, W - 80, 3, INK);
+    text(ctx, "TO OPERATE", W / 2, 386, 24, { family: COND, weight: 700, color: RED, align: "center", track: 1 });
+    ["1  PULL PIN", "2  AIM AT BASE OF FIRE", "3  SQUEEZE LEVER", "4  SWEEP SIDE TO SIDE"].forEach(function (line, i) {
+      text(ctx, line, 70, 424 + i * 32, 23, { family: COND, weight: 700, color: INK });
+    });
+    rect(ctx, 40, 548, W - 80, 2, INK);
+    text(ctx, "UL RATED 4-A:60-B:C   10 LB", W / 2, 574, 17, { family: COND, weight: 400, color: INK, align: "center", track: 1 });
+    text(ctx, "RECHARGE IMMEDIATELY AFTER ANY USE  ·  INSPECT MONTHLY", W / 2, 596, 13, { family: COND, weight: 400, color: INK, align: "center" });
+    text(ctx, "HALCOR SAFETY PRODUCTS  ·  MODEL HC-10ABC", W / 2, 616, 13, { family: COND, weight: 700, color: INK, align: "center" });
+    // Years in a garage: the paper yellows and picks up grime toward the edges
+    const age = ctx.createRadialGradient(W / 2, 320, 80, W / 2, 320, 380);
+    age.addColorStop(0, "rgba(150, 120, 60, 0)");
+    age.addColorStop(1, "rgba(150, 120, 60, 0.22)");
+    ctx.fillStyle = age;
+    ctx.fillRect(14, 10, W - 28, 620);
+    // Gauge face cell (0..128, 640..768)
+    const gx = 64, gy = 704, gr = 56;
+    rect(ctx, 0, 640, 128, 128, "#222222");
+    ctx.fillStyle = "#f4f2ea"; ctx.beginPath(); ctx.arc(gx, gy, gr, 0, Math.PI * 2); ctx.fill();
+    const band = function (a0, a1, color) {
+      ctx.strokeStyle = color; ctx.lineWidth = 12; ctx.beginPath(); ctx.arc(gx, gy + 10, 38, a0, a1); ctx.stroke();
+    };
+    band(Math.PI * 1.10, Math.PI * 1.38, RED);
+    band(Math.PI * 1.38, Math.PI * 1.62, GREEN);
+    band(Math.PI * 1.62, Math.PI * 1.90, RED);
+    text(ctx, "RECHARGE", gx - 30, gy + 30, 9, { family: COND, weight: 700, color: INK, align: "center" });
+    text(ctx, "OVER", gx + 32, gy + 30, 9, { family: COND, weight: 700, color: INK, align: "center" });
+    ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(gx, gy + 10); ctx.lineTo(gx + 3, gy - 30); ctx.stroke();
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(gx, gy + 10, 5, 0, Math.PI * 2); ctx.fill();
+  }
+
   function drawPhoneKeypad(ctx, W, H) {
     ctx.fillStyle = "#1a1a1a";
     ctx.fillRect(0, 0, W, H);
@@ -1079,6 +1134,7 @@
     wall_charts: { w: 2048, h: 1024, quality: 0.88, draw: drawWallCharts },
     blueprint_paper: { w: 1536, h: 1536, quality: 0.88, draw: drawBlueprint },
     phone_keypad: { w: 768, h: 512, quality: 0.92, draw: drawPhoneKeypad },
+    extinguisher_label: { w: 512, h: 768, quality: 0.92, draw: drawExtinguisherLabel },
     label_motor_oil: { w: 768, h: 768, quality: 0.90, draw: drawLabelMotorOil },
     label_brake_cleaner: { w: 768, h: 768, quality: 0.90, draw: drawLabelBrakeCleaner },
     label_wd_lube: { w: 768, h: 768, quality: 0.90, draw: drawLabelPenetrant },

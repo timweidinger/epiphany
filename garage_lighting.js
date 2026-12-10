@@ -13,8 +13,12 @@
   // The camera is white-balanced to the shop tubes, so they render neutral and other sources are tinted against them.
   const WHITE_BALANCE_K = 4000;
 
-  // A 4-foot two-tube T8 shop light: 2 x 2,600 lm, 4000 K, emitting area 1.17 x 0.13 m along x, facing down.
-  const SHOP_LIGHT = { kind: "tube", lumens: 5200, kelvin: 4000, size: [1.17, 0.13], axis: [1, 0, 0], aim: [0, -1, 0], states: ["night", "dawn"], baked: true };
+  // A 4-foot two-tube T8 shop light: 2 x 2,600 lm, 4000 K, emitting area 1.17 x 0.13 m along x, facing down. The
+  // tubes hang bare under a flat strip with no reflector hood, so light leaving them sideways and a little above
+  // horizontal gets past the strip's edges: about 15% of the output goes up, which lights the ceiling directly.
+  // The path tracer and the bake model that share as an upward area light above the strip; raster has no upward
+  // light, so the bake carries its direct term too.
+  const SHOP_LIGHT = { kind: "tube", lumens: 5200, kelvin: 4000, size: [1.17, 0.13], axis: [1, 0, 0], aim: [0, -1, 0], upFraction: 0.15, states: ["night", "dawn"], baked: true };
   // The west window (x -3.49, y 1.18 to 2.11, z -0.46 to 1.36). The low morning sun comes through it.
   const WINDOW_CENTER = [-3.49, 1.65, 0.45];
   const DAWN_BACKPLATE = "assets/backplates/garage_window_dawn.jpg";
@@ -23,10 +27,11 @@
   // or lux (sun), kelvin, position (world meters), size [length, width] and axis (tubes), aim (facing direction),
   // baked }. Positions are world space for the current room layout (the bench group moved +1.0 m in x).
   const FIXTURE_LIST = [
-    // Two shop fixtures, both on at night and at 8:10 AM. The shell's own, between the bench and the car, and a
-    // second over the car, cloned from it at runtime until the shell carries it.
-    Object.assign({ id: "shop_bench", position: [0.0, 2.535, -1.35], shellNode: "garage_shop_light" }, SHOP_LIGHT),
-    Object.assign({ id: "shop_car", position: [-1.65, 2.535, -0.6], cloneOf: "garage_shop_light" }, SHOP_LIGHT),
+    // Three shop fixtures, as in a typical two-car garage, all on at night and at 8:10 AM: between the bench and the
+    // car, over the car's bay and over the right bay. Each is its own node in garage_shell.glb, hung under a joist.
+    Object.assign({ id: "shop_bench", position: [0.0, 2.535, -1.35], shellNode: "garage_shop_light", shadowMapSize: 1024 }, SHOP_LIGHT),
+    Object.assign({ id: "shop_car", position: [-1.65, 2.535, -0.5116], shellNode: "garage_shop_light_car" }, SHOP_LIGHT),
+    Object.assign({ id: "shop_right_bay", position: [1.75, 2.535, 0.3012], shellNode: "garage_shop_light_right_bay", shadowMapSize: 1024 }, SHOP_LIGHT),
     // The desk lamp: a 1,100 lm 2700 K bulb in a shade that passes about 75% of it through its 7 cm mouth. Position
     // and aim are the mouth's center and normal, measured from prop_lamp. A live light only, not baked.
     { id: "bench_lamp", kind: "bulb", lumens: 1100, kelvin: 2700, shadeEfficiency: 0.75, halfAngleDeg: 55, radius: 0.035,
@@ -70,12 +75,14 @@
   // Scene-unit strengths per fixture: candela-like intensity for raster spots, luminance for path-traced area
   // lights, illuminance for the sun.
   function rasterIntensity(f) {
-    if (f.kind === "tube") return f.lumens * LUMEN_SCALE / Math.PI;
+    if (f.kind === "tube") return (1 - (f.upFraction || 0)) * f.lumens * LUMEN_SCALE / Math.PI;
     if (f.kind === "bulb") return f.shadeEfficiency * f.lumens * LUMEN_SCALE / (2 * Math.PI * (1 - Math.cos(f.halfAngleDeg * Math.PI / 180)));
     return f.lux * LUMEN_SCALE;
   }
-  function areaLuminance(f) {
-    if (f.kind === "tube") return f.lumens * LUMEN_SCALE / (Math.PI * f.size[0] * f.size[1]);
+  // upward selects a tube's upward share instead of its downward one.
+  function areaLuminance(f, upward) {
+    const up = f.upFraction || 0;
+    if (f.kind === "tube") return (upward ? up : 1 - up) * f.lumens * LUMEN_SCALE / (Math.PI * f.size[0] * f.size[1]);
     return f.shadeEfficiency * f.lumens * LUMEN_SCALE / (Math.PI * Math.PI * f.radius * f.radius);
   }
 
@@ -97,11 +104,14 @@
         light.target.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
         shadow(light, 2048, { left: -3.8, right: 3.8, top: 3.2, bottom: -2.0, near: 0.5, far: 14.0, bias: -0.00035, normalBias: 0.024 });
       } else if (f.kind === "tube") {
-        // A downward Lambertian panel: on-axis intensity flux / pi, falling off smoothly toward the horizontal.
-        light = new THREE.SpotLight(0xffffff, rasterIntensity(f), 0, 88 * Math.PI / 180, 1.0, 2.0);
+        // A downward Lambertian panel: on-axis intensity flux / pi, falling off smoothly to zero at 75 degrees. A
+        // wider cone needs a shadow map so wide that its texels are centimeters across at the car, which shows as a
+        // fine crosshatch of self-shadowing on curved panels; the light past 75 degrees only grazes the upper walls.
+        light = new THREE.SpotLight(0xffffff, rasterIntensity(f), 0, 75 * Math.PI / 180, 1.0, 2.0);
         light.position.set(f.position[0], f.position[1] - 0.01, f.position[2]);
         light.target.position.set(f.position[0], 0, f.position[2]);
-        shadow(light, f.shellNode ? 2048 : 1024, { near: 0.25, far: 4.2, bias: -0.0004, normalBias: 0.02, radius: 7.0 });
+        shadow(light, f.shadowMapSize || 2048, { near: 0.25, far: 4.2, bias: -0.0004, normalBias: 0.03, radius: 7.0 });
+        // The car's fixture gets the 2048 map, since the car's curved panels show shadow texels most.
       } else {
         light = new THREE.SpotLight(0xffffff, rasterIntensity(f), 0, f.halfAngleDeg * Math.PI / 180, 0.85, 2.0);
         light.position.set(f.position[0], f.position[1], f.position[2]);
@@ -125,11 +135,12 @@
         beam.scale.copy(nightBeam.scale);
       } else {
         // The dust shaft runs from the window along the sun direction. Sun rays are parallel, so the cone is
-        // narrowed to a gentle flare.
+        // narrowed to a gentle flare, and it fades out about a meter in: the shaft mesh has no soft depth fade,
+        // so a longer one cuts a hard-edged oval into the car beside the window.
         const d = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0].aim;
         beam.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
         beam.quaternion.setFromUnitVectors(beam.up.clone().set(0, -1, 0), beam.up.clone().set(d[0], d[1], d[2]).normalize());
-        beam.scale.set(0.7, 5.6 / 3.6, 0.7);
+        beam.scale.set(0.45, 0.3, 0.45);
       }
       beam.updateMatrixWorld();
     }
@@ -143,27 +154,94 @@
       if (scene) scene.environmentIntensity = ENVIRONMENT[lastMorning ? "dawn" : "night"];
       aimBeam(lastMorning);
       if (exterior) exterior.setTime(lastMorning);
+      if (lightmapped) applyShellLightmap(lastMorning ? "dawn" : "night");
     }
 
-    // Called once the shell GLB is in the scene: puts the outdoors behind its window glass, adds the cloned shop
-    // fixtures and weathers the brick.
+    // epi-clarity's room-bounce bake for the shell: per state, a lightmap on uv channel 1 holding all indirect light
+    // (bounce from the tubes, the tubes' upward share, the environment through the openings). The tubes' downward
+    // direct light, the sun's direct light and the desk lamp stay live. The map replaces the environment's light on
+    // these surfaces, so their environment contribution is set to zero.
+    const LIGHTMAP_MANIFEST = "assets/garage_shell_lightmap.json";
+    let lightmapped = null;      // [{ mesh, material }] once the shell and the manifest are in
+    let lightmapManifest = null;
+    const lightmapTextures = {};
+    function lightmapTexture(state) {
+      if (!lightmapTextures[state]) {
+        lightmapTextures[state] = new Promise(function (resolve, reject) {
+          new THREE.TextureLoader().load(lightmapManifest.states[state].file, function (t) {
+            t.colorSpace = THREE.SRGBColorSpace;
+            t.channel = lightmapManifest.uvSet;
+            // glTF UVs have their origin at the top left, like every texture GLTFLoader loads; the default flip
+            // put each texel on the wrong surface.
+            t.flipY = false;
+            resolve(t);
+          }, undefined, reject);
+        });
+      }
+      return lightmapTextures[state];
+    }
+    function applyShellLightmap(state) {
+      if (!lightmapped || !lightmapManifest.states[state]) return Promise.resolve(false);
+      return lightmapTexture(state).then(function (tex) {
+        if ((lastMorning ? "dawn" : "night") !== state) return false;
+        lightmapped.forEach(function (m) {
+          m.lightMap = tex;
+          m.lightMapIntensity = lightmapManifest.states[state].intensity;
+          // An explicit envMap at intensity 0: with no envMap of its own a material takes scene.environment at the
+          // scene's environmentIntensity, whatever its envMapIntensity says.
+          m.envMap = scene.environment;
+          m.envMapIntensity = 0;
+          m.needsUpdate = true;
+        });
+        // Load the other state in the background so a time-of-day change swaps without a wait.
+        lightmapTexture(state === "dawn" ? "night" : "dawn");
+        return true;
+      });
+    }
+    function prepareShellLightmap(shellRoot) {
+      if (typeof fetch !== "function") return;
+      fetch(LIGHTMAP_MANIFEST).then(function (r) { return r.ok ? r.json() : null; }).then(function (manifest) {
+        if (!manifest) return;
+        lightmapManifest = manifest;
+        const listed = new Set();
+        manifest.meshes.forEach(function (name) {
+          const node = shellRoot.getObjectByName(name);
+          if (node) node.traverse(function (o) { if (o.isMesh) listed.add(o); });
+        });
+        // A material also used by a mesh outside the bake gets its own copy for the baked meshes.
+        const shared = new Set();
+        shellRoot.traverse(function (o) { if (o.isMesh && !listed.has(o) && o.material && !Array.isArray(o.material)) shared.add(o.material); });
+        const copies = new Map();
+        const mats = new Set();
+        listed.forEach(function (o) {
+          let m = o.material;
+          if (!m || Array.isArray(m)) return;
+          if (shared.has(m)) {
+            if (!copies.has(m)) {
+              const c = m.clone();
+              c.onBeforeCompile = m.onBeforeCompile;
+              c.customProgramCacheKey = m.customProgramCacheKey;
+              // clone() copies userData through JSON, which would flatten the path tracer's stand-in material.
+              c.userData.pathTracerMaterial = m.userData.pathTracerMaterial;
+              copies.set(m, c);
+            }
+            m = o.material = copies.get(m);
+          }
+          mats.add(m);
+        });
+        lightmapped = Array.from(mats);
+        applyShellLightmap(lastMorning ? "dawn" : "night");
+      }).catch(function () {});
+    }
+
+    // Called once the shell GLB is in the scene: puts the outdoors behind its window glass and weathers the brick.
     function attachShell(shellRoot) {
       if (exterior || !THREE) return;
       exterior = createWindowExterior(THREE, shellRoot);
       if (exterior) exterior.setTime(lastMorning);
-      const source = shellRoot.getObjectByName("garage_shop_light");
-      if (source && source.parent) {
-        FIXTURE_LIST.forEach(function (f) {
-          if (f.cloneOf !== source.name) return;
-          const copy = source.clone();
-          copy.name = "garage_shop_light_" + f.id;
-          copy.position.set(f.position[0], source.position.y, f.position[2]);
-          source.parent.add(copy);
-          copy.updateMatrixWorld(true);
-        });
-      }
       weatherBrick(shellRoot);
       sealShellForPathTracer(shellRoot);
+      prepareShellLightmap(shellRoot);
     }
 
     // The shell's walls and ceiling are single-sided, which the path tracer honors: seen from outside they let the
@@ -206,6 +284,22 @@
           light = new TPT.ShapedAreaLight(0xffffff, areaLuminance(f), f.size[0], f.size[1]);
           light.position.set(f.position[0], f.position[1] - 0.012, f.position[2]);
           light.lookAt(f.position[0], 0, f.position[2]);
+          if (f.upFraction) {
+            // Just above the strip's top, facing the ceiling; one-sided, so invisible from below.
+            const upLight = new TPT.ShapedAreaLight(0xffffff, areaLuminance(f, true), f.size[0], f.size[1]);
+            upLight.position.set(f.position[0], f.position[1] + 0.05, f.position[2]);
+            upLight.lookAt(f.position[0], 10, f.position[2]);
+            upLight.color.setRGB(rgb[0], rgb[1], rgb[2]);
+            out.push(upLight);
+          }
+        } else if (TPT.PhysicalSpotLight) {
+          // A spot with the shade mouth's radius and the raster cone, not a disc: a disc emits into the whole
+          // hemisphere and lit the wall behind the lamp at grazing angles, where the real shade cuts the light off.
+          light = new TPT.PhysicalSpotLight(0xffffff, rasterIntensity(f), 0, f.halfAngleDeg * Math.PI / 180, 0.85, 2.0);
+          light.radius = f.radius;
+          light.position.set(f.position[0], f.position[1], f.position[2]);
+          light.target.position.set(f.position[0] + f.aim[0], f.position[1] + f.aim[1], f.position[2] + f.aim[2]);
+          light.target.updateMatrixWorld();
         } else {
           light = new TPT.ShapedAreaLight(0xffffff, areaLuminance(f), f.radius * 2, f.radius * 2);
           light.isCircular = true;
@@ -221,6 +315,7 @@
     apply(false);
     return {
       apply: apply, attachShell: attachShell, setWindowBeam: setWindowBeam, buildPathTracerLights: buildPathTracerLights,
+      applyShellLightmap: applyShellLightmap,
       lights: lights, isMorning: function () { return lastMorning; }, lightMapScale: LIGHTMAP_SCALE
     };
   }
@@ -450,6 +545,16 @@
   // it went dark and muddy, and needs its own tuning.
   const CAR_REFLECTIVE = /^gw_(car_paint|car_glass|car_mirror_glass|car_chrome|car_bulb_glass|int_chrome|int_mirror)/i;
 
+  // The paint's packed clear-coat, roughness and metalness texture also carries per-texel metallic flake noise. At
+  // play distances it aliases into a fine regular dot grid across the panels, so those three channels are sampled
+  // four mip levels blurrier: the broad wear variation stays, the flake grid goes.
+  const PAINT_MAP_BIAS = "4.0";
+  function blurredChunk(THREE, chunk, sample) {
+    const src = THREE.ShaderChunk[chunk];
+    if (src.indexOf(sample + " )") === -1) throw new Error("car paint: three.js " + chunk + " no longer samples " + sample);
+    return src.replace(sample + " )", sample + ", " + PAINT_MAP_BIAS + " )");
+  }
+
   // The car is a 15-year-old daily driver parked outside most of its life: the clear coat on the upward-facing
   // panels (hood, roof, trunk lid) is sun-faded and lightly oxidized, so it is rougher, thinner and slightly chalky
   // in blotches, while the sides keep their gloss. Raster only; it keys on the panel's own normal, so the raised
@@ -463,8 +568,10 @@
         .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvPaintUp = objectNormal;\nvPaintPos = position;");
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vPaintUp;\nvarying vec3 vPaintPos;\n" + BRICK_NOISE.replace("varying vec3 vBrickWorld;", ""))
+        .replace("#include <roughnessmap_fragment>", blurredChunk(THREE, "roughnessmap_fragment", "texture2D( roughnessMap, vRoughnessMapUv"))
+        .replace("#include <metalnessmap_fragment>", blurredChunk(THREE, "metalnessmap_fragment", "texture2D( metalnessMap, vMetalnessMapUv"))
         .replace("#include <lights_physical_fragment>", [
-          "#include <lights_physical_fragment>",
+          blurredChunk(THREE, "lights_physical_fragment", "texture2D( clearcoatMap, vClearcoatMapUv"),
           "float paintBlotch = brickFbm(vPaintPos.xz * 3.0 + vPaintPos.y * 1.7);",
           "float paintSun = smoothstep(0.5, 0.85, normalize(vPaintUp).y) * smoothstep(0.25, 0.7, paintBlotch);",
           "material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.42, paintSun);",
@@ -477,9 +584,15 @@
     m.needsUpdate = true;
   }
 
+  // The windshield reflects the dash, which the outside probe cannot see: it gets its own probe just inside the
+  // glass, above the dash, with only the car's glass hidden.
+  const WINDSHIELD = /^car_glass_windshield(_\d+)?$/;
+  const CAR_GLAZING = /glass|grime/i;
+
   function createCarReflections(opts) {
     const THREE = opts.THREE;
     let probe = null;
+    let windshieldProbe = null;
     let carRoot = null;
     let ready = Promise.resolve();
 
@@ -491,11 +604,43 @@
       return probe;
     }
 
+    function windshieldMeshes() {
+      const out = [];
+      carRoot.traverse(function (o) {
+        if (o.isMesh && WINDSHIELD.test(o.name) && o.material && /^gw_car_glass$/.test(o.material.name || "")) out.push(o);
+      });
+      return out;
+    }
+
+    function probeForWindshield(glass) {
+      if (!windshieldProbe) {
+        const b = new THREE.Box3();
+        glass.forEach(function (o) { b.expandByObject(o); });
+        const c = b.getCenter(new THREE.Vector3());
+        const car = new THREE.Box3().setFromObject(carRoot).getCenter(new THREE.Vector3());
+        // 0.3 m back from the glass's lower edge toward the cabin, 0.18 m above it: over the dash, below the roof.
+        const back = new THREE.Vector3(car.x - c.x, 0, car.z - c.z).normalize().multiplyScalar(0.3);
+        windshieldProbe = createRoomProbe({ THREE: THREE, renderer: opts.renderer, scene: opts.scene, position: [c.x + back.x, b.min.y + 0.18, c.z + back.z], size: 256 });
+      }
+      return windshieldProbe;
+    }
+
     function capture() {
       if (!carRoot) return null;
       const tex = probeForCar().capture([carRoot]);
+      const glass = windshieldMeshes();
+      if (glass.length) {
+        const glazing = [];
+        carRoot.traverse(function (o) { if (o.isMesh && CAR_GLAZING.test((o.material && o.material.name || "") + " " + o.name)) glazing.push(o); });
+        const wsTex = probeForWindshield(glass).capture(glazing);
+        glass.forEach(function (o) {
+          if (!o.userData.ownGlass) { o.material = o.material.clone(); o.userData.ownGlass = true; }
+          o.material.envMap = wsTex;
+          o.material.needsUpdate = true;
+        });
+      }
       carRoot.traverse(function (o) {
-        if (!o.isMesh || !o.material) return;
+        if (!o.isMesh || !o.material || o.userData.ownGlass) return;
         (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
           if (m && CAR_REFLECTIVE.test(m.name || "") && m.envMap !== tex) { m.envMap = tex; m.needsUpdate = true; }
         });
@@ -517,7 +662,9 @@
 
     function dispose() {
       if (probe) probe.dispose();
+      if (windshieldProbe) windshieldProbe.dispose();
       probe = null;
+      windshieldProbe = null;
     }
 
     return { capture: capture, captureWhenReady: captureWhenReady, whenReady: function () { return ready; }, dispose: dispose };

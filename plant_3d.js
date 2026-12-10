@@ -23,7 +23,12 @@
       origin: [1000, 0],
       far: 420,
       car: true,
-      spawnNode: "plant_lot_player_stand"
+      spawnNode: "plant_lot_player_stand",
+      // Meshes that move, change or get hidden stay out of the static batches (merging joins every mesh that
+      // shares a material, so a batch would carry them along).
+      keepSeparate: ["plant_lot_car_shadows_night", "plant_lot_car_shadows_morning"],
+      // The drive home: with the morning lot, the road east to the red light loads too, and the view reaches further.
+      road: Object.freeze({ glb: "assets/plant_road.glb", contract: "assets/plant_road.json", far: 700, keepSeparate: ["plant_road_signal"] })
     }),
     plant_entrance: Object.freeze({
       glb: "assets/plant_entrance.glb",
@@ -33,7 +38,20 @@
       far: 80,
       lighting: "fluorescent",
       car: false,
-      spawnNode: "plant_entrance_spawn"
+      spawnNode: "plant_entrance_spawn",
+      keepSeparate: ["plant_entrance_locker_thermos", "plant_entrance_locker_photo", "plant_entrance_flyer", "plant_entrance_time_clock_display"]
+    }),
+    plant_floor: Object.freeze({
+      glb: "assets/plant_floor.glb",
+      contract: "assets/plant_floor.json",
+      collision: "assets/plant_floor_collision.json",
+      origin: [2000, 0],
+      far: 140,
+      lighting: "floor",
+      car: false,
+      spawnNode: "plant_floor_spawn",
+      keepSeparate: ["plant_floor_press_1_ram", "plant_floor_press_2_ram", "plant_floor_press_3_ram", "plant_floor_press_4_ram",
+        "plant_floor_andon", "plant_floor_envelope", "plant_floor_tub"]
     })
   });
 
@@ -77,6 +95,19 @@
       puddle: { roughness: 0.2, envMapIntensity: 0.3 },
       fog: null,
       emissiveScale: 1.0
+    }),
+    // The press bay: metal-halide high bays, the office's troffer, and the clerestory windows, which go from dark
+    // (5:47) to overcast day (9:15) through handle.setDaylight(0..1).
+    floor: Object.freeze({
+      sky: { url: "assets/ibl/ibl_factory_floor.hdr", hdrExposure: 0.28, background: 0x0c111b, environmentIntensity: 0.18 },
+      hemi: { sky: 0xdfe6ea, ground: 0x55524c, intensity: 0.12 },
+      highbay: { color: 0xfff1e0, intensity: 300, distance: 30, angle: 1.15, penumbra: 0.7, decay: 2 },
+      officeLamp: { color: 0xe9f1ff, intensity: 22, distance: 9, decay: 2 },
+      daylight: { hemi: 0.6, environment: 0.45, window: [0.03, 1.6] },
+      sun: null,
+      puddle: { roughness: 0.2, envMapIntensity: 0.3 },
+      fog: null,
+      emissiveScale: 1.0
     })
   });
 
@@ -113,6 +144,9 @@
     const nodes = {};
     let disposed = false;
     let flicker = null;
+    let hemiLight = null;
+    // Floor controls: the windows' daylight, the andon stack, the press rams.
+    const floor = { windowMat: null, andon: {}, rams: [], running: false, t: 0, stroke: 0.9, period: 3.0, daylight: 0 };
     let envTarget = null;
 
     const group = new THREE.Group();
@@ -132,7 +166,7 @@
     scene.background = new THREE.Color(L.sky.background !== undefined ? L.sky.background : 0x000000);
     scene.fog = L.fog ? new THREE.FogExp2(L.fog.color, L.fog.density) : null;
     if (camera) {
-      camera.far = def.far;
+      camera.far = def.road && opts.timeOfDay === "morning" ? def.road.far : def.far;
       camera.updateProjectionMatrix();
     }
 
@@ -178,7 +212,7 @@
             m.polygonOffset = true;
             m.polygonOffsetFactor = -1;
             m.polygonOffsetUnits = -2;
-          } else if (n === "pl_oil_stain") {
+          } else if (n === "pl_oil_stain" || n === "pl_grime_decal" || n === "pi_scuff_decal") {
             m.transparent = true;
             m.depthWrite = false;
             m.polygonOffset = true;
@@ -210,7 +244,64 @@
           m.needsUpdate = true;
         });
         // Casters: solid things above the ground.
-        o.castShadow = !/asphalt|lines|stencil|puddle|oil|grass|road|patches|crack|sidewalk|tree|far_buildings|joints|curb_paint|wall_lights|press_bay_lights|sign_face|floor|ceiling|troffer/.test(o.name || "");
+        o.castShadow = !/asphalt|lines|stencil|puddle|oil|grime|weeds|int_wear|grass|road|patches|crack|sidewalk|tree|far_buildings|joints|curb_paint|wall_lights|press_bay_lights|sign_face|floor|ceiling|troffer/.test(o.name || "");
+      });
+    }
+
+    function prepareFloor(spaceRoot) {
+      spaceRoot.traverse(function (o) {
+        if (!o.isMesh) return;
+        const m = o.material;
+        if (m && m.name === "pf_window") floor.windowMat = m;
+        const a = /^plant_floor_andon_(red|yellow|green)$/.exec(o.name || "");
+        if (a) floor.andon[a[1]] = { mat: m, base: m.emissiveIntensity };
+        const r = /^plant_floor_press_(\d)_ram$/.exec(o.name || "");
+        if (r) floor.rams.push({ obj: o, y0: o.position.y, phase: Number(r[1]) * 0.17 });
+      });
+    }
+
+    // 0 = dark before dawn, 1 = overcast day through the clerestory windows.
+    function setDaylight(f) {
+      const D = L.daylight;
+      if (!D) return;
+      f = Math.max(0, Math.min(1, f));
+      floor.daylight = f;
+      if (floor.windowMat) floor.windowMat.emissiveIntensity = D.window[0] + (D.window[1] - D.window[0]) * f;
+      if (hemiLight) hemiLight.intensity = L.hemi.intensity + (D.hemi - L.hemi.intensity) * f;
+      scene.environmentIntensity = L.sky.environmentIntensity + (D.environment - L.sky.environmentIntensity) * f;
+    }
+
+    // The red light at the end of the drive: "red" | "yellow" | "green" | null.
+    const signal = {};
+    function prepareSignal(roadRoot) {
+      roadRoot.traverse(function (o) {
+        const a = /^plant_road_signal_(red|yellow|green)$/.exec(o.name || "");
+        // A signal is bright in daylight: undo the morning's emissive dimming (meant for the lot's lamps).
+        if (a && o.material) signal[a[1]] = { mat: o.material, base: o.material.emissiveIntensity / (L.emissiveScale || 1) };
+      });
+    }
+    function setSignal(state) {
+      Object.keys(signal).forEach(function (k) { signal[k].mat.emissiveIntensity = k === state ? signal[k].base : 0; });
+    }
+
+    // "red" | "yellow" | "green" | null: which andon lens is lit.
+    function setAndon(state) {
+      Object.keys(floor.andon).forEach(function (k) {
+        const a = floor.andon[k];
+        a.mat.emissiveIntensity = k === state ? a.base : 0;
+      });
+    }
+
+    // The rams stroke while the line runs (20 strokes a minute, each press a little behind the one before) and
+    // settle at the top when it stops.
+    function updateFloor(dt) {
+      if (!floor.rams.length) return;
+      floor.t += dt;
+      floor.rams.forEach(function (r) {
+        const cyc = 0.5 - 0.5 * Math.cos(2 * Math.PI * (floor.t / floor.period - r.phase));
+        const cur = r.y0 - r.obj.position.y;
+        const target = floor.running ? floor.stroke * cyc : 0;
+        r.obj.position.y = r.y0 - (floor.running ? target : Math.max(0, cur - dt * 0.6));
       });
     }
 
@@ -224,7 +315,7 @@
 
     // Lights hang on the Empties the builders placed (pole heads, wall packs, the door lamp, troffers).
     function buildLights(spaceRoot) {
-      addLight(new THREE.HemisphereLight(L.hemi.sky, L.hemi.ground, L.hemi.intensity), 0, 10, 0);
+      hemiLight = addLight(new THREE.HemisphereLight(L.hemi.sky, L.hemi.ground, L.hemi.intensity), 0, 10, 0);
       if (L.sun) {
         const sun = addLight(new THREE.DirectionalLight(L.sun.color, L.sun.intensity), L.sun.dir[0] * 80 - 5, L.sun.dir[1] * 80, L.sun.dir[2] * 80 + 15);
         sun.target.position.set(-5, 0, 15);
@@ -263,6 +354,16 @@
           group.worldToLocal(o.getWorldPosition(v));
           addLight(new THREE.PointLight(L.doorLamp.color, L.doorLamp.intensity, L.doorLamp.distance, L.doorLamp.decay), v.x, v.y, v.z);
         }
+        if (/^plant_floor_light_\d+$/.test(n) && L.highbay) {
+          group.worldToLocal(o.getWorldPosition(v));
+          // Reflector high bays throw down and out; the deck above stays dark.
+          const hb = addLight(new THREE.SpotLight(L.highbay.color, L.highbay.intensity, L.highbay.distance, L.highbay.angle, L.highbay.penumbra, L.highbay.decay), v.x, v.y, v.z);
+          hb.target.position.set(v.x, 0, v.z);
+        }
+        if (n === "plant_floor_office_light" && L.officeLamp) {
+          group.worldToLocal(o.getWorldPosition(v));
+          addLight(new THREE.PointLight(L.officeLamp.color, L.officeLamp.intensity, L.officeLamp.distance, L.officeLamp.decay), v.x, v.y - 0.15, v.z);
+        }
         if (/^plant_int_light_\d+$/.test(n) && L.troffer) {
           group.worldToLocal(o.getWorldPosition(v));
           addLight(new THREE.PointLight(L.troffer.color, L.troffer.intensity, L.troffer.distance, L.troffer.decay), v.x, v.y - 0.15, v.z);
@@ -300,6 +401,7 @@
           envTarget = rt;
           scene.environment = rt.texture;
           scene.environmentIntensity = L.sky.environmentIntensity;
+          if (L.daylight) setDaylight(floor.daylight);
         });
     }
 
@@ -360,6 +462,107 @@
       return g;
     }
 
+    // A period car of plant_cars.glb (pc_<class>) in its paint, the front-left door in its own when it has one.
+    function variantCar(variantsScene, c) {
+      const src = variantsScene.getObjectByName("pc_" + c.class);
+      if (!src) return null;
+      const car = src.clone(true);
+      const body = new THREE.Color(c.paint).convertSRGBToLinear();
+      const door = new THREE.Color(c.panelPaint || c.paint).convertSRGBToLinear();
+      car.traverse(function (o) {
+        if (!o.isMesh) return;
+        const m = Array.isArray(o.material) ? o.material[0] : o.material;
+        if (!m || m.name !== "pc_paint") return;
+        o.geometry = paintedGeometry(o.geometry, /_panel$/.test(o.name) ? door : body);
+      });
+      return car;
+    }
+
+    // At 5:41 one more car pulls in (contract.arrival): headlights on, in from the road and into its stall, then
+    // the engine and the lights go off. Its lamps glow in their own vertex colors (white heads, red tails).
+    let arrival = null;
+    function placeArrival(variantsScene, contract) {
+      const a = contract.arrival;
+      if (!a || lightKey !== "night" || !variantsScene) return;
+      const c = (contract.parkedCars || []).find(function (p) { return p.name === a.car; });
+      const car = c && variantCar(variantsScene, c);
+      if (!car) return;
+      car.name = "plant_lot_arriving_car";
+      prepareCar(car);
+      const lampMats = [];
+      car.traverse(function (o) {
+        if (!o.isMesh || !o.material || o.material.name !== "pc_lamp") return;
+        const m = o.material.clone();
+        m.emissive = new THREE.Color(1, 1, 1);
+        m.emissiveIntensity = 3.0;
+        m.onBeforeCompile = function (sh) {
+          sh.fragmentShader = sh.fragmentShader.replace("vec3 totalEmissiveRadiance = emissive;", "vec3 totalEmissiveRadiance = emissive * vColor.rgb;");
+        };
+        owned.mats.add(m);
+        o.material = m;
+        lampMats.push(m);
+      });
+      const box = new THREE.Box3().setFromObject(car);
+      const front = box.min.z;
+      const heads = [-0.55, 0.55].map(function (x) {
+        const s = new THREE.SpotLight(0xfff1dc, 1200, 70, 0.5, 0.6, 2);
+        s.position.set(x, 0.68, front + 0.1);
+        s.target.position.set(x * 1.5, 0, front - 18);
+        car.add(s);
+        car.add(s.target);
+        return s;
+      });
+      const pts = a.path.map(function (p) { return new THREE.Vector3(p[0], 0, p[1]); });
+      const curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+      const samples = curve.getSpacedPoints(600);
+      const total = curve.getLength();
+      // Road speed until the fence gap (path point 3), then lot speed, braking into the stall.
+      let gateI = 0, gateD = Infinity;
+      samples.forEach(function (p, i) { const d = p.distanceTo(pts[3]); if (d < gateD) { gateD = d; gateI = i; } });
+      const gateS = total * gateI / 600;
+      group.add(car);
+      arrival = { car: car, samples: samples, total: total, gateS: gateS, s: 0, v: 11, t: -(a.delaySec || 0), parkedFor: -1,
+                  heads: heads, lampMats: lampMats, endYaw: THREE.MathUtils.degToRad(c.yawDeg) };
+      poseArrival(0);
+    }
+
+    function poseArrival(s) {
+      const A = arrival;
+      const f = Math.min(A.samples.length - 1, Math.max(0, s / A.total * (A.samples.length - 1)));
+      const i = Math.min(A.samples.length - 2, Math.floor(f));
+      const p = A.samples[i].clone().lerp(A.samples[i + 1], f - i);
+      const d = A.samples[i + 1].clone().sub(A.samples[i]);
+      A.car.position.set(p.x, 0, p.z);
+      A.car.rotation.y = Math.atan2(-d.x, -d.z);
+    }
+
+    function updateArrival(dt) {
+      const A = arrival;
+      A.t += dt;
+      if (A.t < 0) return;
+      if (A.parkedFor >= 0) {
+        A.parkedFor += dt;
+        // Engine off a moment after stopping, then the lights.
+        if (A.parkedFor > 2.5 && A.heads[0].intensity > 0) {
+          A.heads.forEach(function (h) { h.intensity = 0; });
+          A.lampMats.forEach(function (m) { m.emissiveIntensity = 0; });
+          if (opts.markShadowsDirty) opts.markShadowsDirty();
+        }
+        return;
+      }
+      const remain = A.total - A.s;
+      const vmax = A.s < A.gateS ? 11 : 4.2;
+      const target = Math.min(vmax, Math.sqrt(2 * 1.6 * Math.max(remain, 0)) + 0.15);
+      A.v += Math.max(-4, Math.min(2.5, (target - A.v) / Math.max(dt, 1e-3))) * dt;
+      A.s = Math.min(A.total, A.s + A.v * dt);
+      poseArrival(A.s);
+      if (remain < 0.02) {
+        A.car.rotation.y = A.endYaw;
+        A.parkedFor = 0;
+      }
+      if (opts.markShadowsDirty) opts.markShadowsDirty();
+    }
+
     // The parked cars present at this time of day: "alder" ones are the player's car exterior, repainted (at most
     // two, nearest the walk); the rest are the period cars of plant_cars.glb (pc_<class>).
     function placeParked(carScene, variantsScene, contract) {
@@ -391,17 +594,7 @@
             o.material = next.length === 1 ? next[0] : next;
           });
         } else if (variantsScene) {
-          const src = variantsScene.getObjectByName("pc_" + c.class);
-          if (!src) return;
-          car = src.clone(true);
-          const body = new THREE.Color(c.paint).convertSRGBToLinear();
-          const door = new THREE.Color(c.panelPaint || c.paint).convertSRGBToLinear();
-          car.traverse(function (o) {
-            if (!o.isMesh) return;
-            const m = Array.isArray(o.material) ? o.material[0] : o.material;
-            if (!m || m.name !== "pc_paint") return;
-            o.geometry = paintedGeometry(o.geometry, /_panel$/.test(o.name) ? door : body);
-          });
+          car = variantCar(variantsScene, c);
         }
         if (!car) return;
         car.position.set(c.pos[0], 0, c.pos[2]);
@@ -432,7 +625,17 @@
       contract: null,
       // Plant-frame point to world (proofs and fixed shots use the plant frame).
       toWorld: function (x, z) { return { x: x + def.origin[0], z: z + def.origin[1] }; },
+      // The 5:41 arrival's progress (night lot only): meters driven of total; parkedFor >= 0 once stopped.
+      get arrival() { return arrival ? { s: arrival.s, total: arrival.total, parkedFor: arrival.parkedFor } : null; },
+      // Floor only (no-ops elsewhere).
+      setDaylight: function (f) { setDaylight(f); },
+      setAndon: function (state) { setAndon(state); },
+      setLineRunning: function (on) { floor.running = !!on; },
+      // Morning lot only (the road): the signal at the end of the drive.
+      setSignal: function (state) { setSignal(state); },
       update: function (dt) {
+        if (arrival && !disposed) updateArrival(dt);
+        if (!disposed) updateFloor(dt);
         if (!flicker || disposed) return;
         // A failing T8: steady for a few seconds, then a short burst of dips.
         flicker.t += dt;
@@ -466,7 +669,9 @@
     };
 
     const collisionUrl = lightKey === "morning" && def.collisionMorning ? def.collisionMorning : def.collision;
-    return Promise.all([fetchJson(def.contract), loadGlb(def.glb), fetchJson(collisionUrl), loadSky()])
+    const road = def.road && lightKey === "morning" ? def.road : null;
+    return Promise.all([fetchJson(def.contract), loadGlb(def.glb), fetchJson(collisionUrl), loadSky(),
+      road ? Promise.all([fetchJson(road.contract), loadGlb(road.glb)]) : null])
       .then(function (res) {
         if (disposed) return handle;
         const contract = res[0];
@@ -474,17 +679,39 @@
         handle.contract = contract;
         handle.collision = shiftCollision(res[2], def.origin[0], def.origin[1]);
         prepareMaterials(spaceRoot);
-        // Everything but the doors (hinge Empties carry an open angle) is static: batch it by material.
+        prepareFloor(spaceRoot);
+        // Everything but the doors (hinge Empties carry an open angle) and the space's keepSeparate nodes is static:
+        // batch it by material.
+        const keep = new Set(def.keepSeparate || []);
         spaceRoot.traverse(function (o) {
           const u = o.userData || {};
-          if (u.openDeg !== undefined || u.openYawDeg !== undefined) u.noMerge = true;
+          if (u.openDeg !== undefined || u.openYawDeg !== undefined || keep.has(o.name)) u.noMerge = true;
         });
+        // Contact shadows are baked per car set; show the one for this time of day.
+        const shadowsOff = spaceRoot.getObjectByName(lightKey === "morning" ? "plant_lot_car_shadows_night" : "plant_lot_car_shadows_morning");
+        if (shadowsOff) shadowsOff.visible = false;
         if (PERF && PERF.mergeStaticSceneGroups) PERF.mergeStaticSceneGroups(spaceRoot, { THREE: THREE, keepNames: true, trackGeo: function (g) { owned.geos.add(g); } });
         group.add(spaceRoot);
         track(spaceRoot);
+        if (res[4]) {
+          const roadRoot = res[4][1].scene;
+          handle.road = res[4][0];
+          prepareMaterials(roadRoot);
+          const keepRoad = new Set(road.keepSeparate);
+          roadRoot.traverse(function (o) { if (keepRoad.has(o.name)) o.userData.noMerge = true; });
+          if (PERF && PERF.mergeStaticSceneGroups) PERF.mergeStaticSceneGroups(roadRoot, { THREE: THREE, keepNames: true, trackGeo: function (g) { owned.geos.add(g); } });
+          group.add(roadRoot);
+          track(roadRoot);
+          roadRoot.updateMatrixWorld(true);
+          roadRoot.traverse(function (o) { if (o.name) nodes[o.name] = o; });
+          prepareSignal(roadRoot);
+          setSignal("green");
+        }
         group.updateMatrixWorld(true);
         spaceRoot.traverse(function (o) { if (o.name) nodes[o.name] = o; });
         buildLights(spaceRoot);
+        // The floor at 5:47: dark windows, the line idle (yellow).
+        if (L.daylight) { setDaylight(0); setAndon("yellow"); }
         handle.spawn = worldSpawn(contract);
         if (!def.car) return handle;
         return Promise.all([loadGlb(CAR_GLB), loadGlb(CARS_GLB).catch(function () { return null; })]).then(function (r) {
@@ -493,6 +720,7 @@
           if (variants) track(variants.scene);
           placePlayerCar(car.scene, contract);
           placeParked(car.scene, variants ? variants.scene : null, contract);
+          placeArrival(variants ? variants.scene : null, contract);
           group.updateMatrixWorld(true);
           return handle;
         });

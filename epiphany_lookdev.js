@@ -72,9 +72,9 @@
         exposure: 1.06,
         contrast: 0.20,
         saturation: 1.10,
-        vignette: 0.18,
+        vignette: 0.07,
         chroma: 0.00055,
-        grain: 0.016,
+        grain: 0.03,
         warmth: 0.0,
         shadowTint: Object.freeze([1.01, 0.985, 0.945]),
         highlightTint: Object.freeze([1.03, 0.992, 0.94])
@@ -115,9 +115,9 @@
         exposure: 1.08,
         contrast: 0.19,
         saturation: 1.07,
-        vignette: 0.18,
+        vignette: 0.07,
         chroma: 0.00055,
-        grain: 0.015,
+        grain: 0.03,
         warmth: 0.0,
         shadowTint: Object.freeze([1.00, 0.99, 0.965]),
         highlightTint: Object.freeze([1.025, 0.995, 0.96])
@@ -158,9 +158,9 @@
         exposure: 1.05,
         contrast: 0.19,
         saturation: 1.08,
-        vignette: 0.17,
+        vignette: 0.07,
         chroma: 0.00055,
-        grain: 0.015,
+        grain: 0.03,
         warmth: 0.0,
         shadowTint: Object.freeze([1.00, 0.99, 0.96]),
         highlightTint: Object.freeze([1.03, 0.995, 0.95])
@@ -201,9 +201,9 @@
         exposure: 1.06,
         contrast: 0.20,
         saturation: 1.08,
-        vignette: 0.18,
+        vignette: 0.07,
         chroma: 0.00055,
-        grain: 0.016,
+        grain: 0.03,
         warmth: 0.0,
         shadowTint: Object.freeze([1.01, 0.985, 0.95]),
         highlightTint: Object.freeze([1.03, 0.995, 0.95])
@@ -932,8 +932,13 @@
     if (r187AnchorIdx !== -1 && r187EndIdx !== -1) {
       const r187Block = [
         PCSS_MARKER,
-        "\t\tfloat epiphanyPcssIgn( vec2 p ) {",
-        "\t\t\treturn fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) );",
+        // Per-pixel disk rotation from a white-noise hash. Interleaved gradient noise (the earlier choice) only
+        // looks random once TAA averages it over frames; held still it reads as a diagonal weave in wide penumbrae
+        // such as the car's curved panels. White noise reads as the fine grain the grade already adds.
+        "\t\tfloat epiphanyPcssNoise( vec2 p ) {",
+        "\t\t\tvec3 p3 = fract( vec3( p.xyx ) * 0.1031 );",
+        "\t\t\tp3 += dot( p3, p3.yzx + 33.33 );",
+        "\t\t\treturn fract( ( p3.x + p3.y ) * p3.z );",
         "\t\t}",
         "\t\tfloat getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {",
         "\t\t\tfloat shadow = 1.0;",
@@ -947,7 +952,7 @@
         "\t\t\tbool frustumTest = inFrustum && shadowCoord.z <= 1.0;",
         "\t\t\tif ( frustumTest ) {",
         "\t\t\t\tvec2 texelSize = vec2( 1.0 ) / shadowMapSize;",
-        "\t\t\t\tfloat rotAngle = epiphanyPcssIgn( gl_FragCoord.xy ) * 6.2831853;",
+        "\t\t\t\tfloat rotAngle = epiphanyPcssNoise( gl_FragCoord.xy ) * 6.2831853;",
         "\t\t\t\tfloat radiusScale = clamp( shadowRadius, 1.0, 3.5 );",
         "\t\t\t\tvec2 probeRadius = texelSize * min( 5.5, 2.0 + radiusScale * 1.25 );",
         "\t\t\t\tfloat probeSum = 0.0;",
@@ -996,8 +1001,10 @@
 
     const helperGlsl = [
       PCSS_MARKER,
-      "\tfloat epiphanyPcssIgn( vec2 p ) {",
-      "\t\treturn fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) );",
+      "\tfloat epiphanyPcssNoise( vec2 p ) {",
+      "\t\tvec3 p3 = fract( vec3( p.xyx ) * 0.1031 );",
+      "\t\tp3 += dot( p3, p3.yzx + 33.33 );",
+      "\t\treturn fract( ( p3.x + p3.y ) * p3.z );",
       "\t}",
       "\t"
     ].join("\n");
@@ -1006,7 +1013,7 @@
       "#elif defined( SHADOWMAP_TYPE_PCF_SOFT )",
       "\t\t\t" + PCSS_MARKER,
       "\t\t\tvec2 texelSize = vec2( 1.0 ) / shadowMapSize;",
-      "\t\t\tfloat rotAngle = epiphanyPcssIgn( gl_FragCoord.xy ) * 6.2831853;",
+      "\t\t\tfloat rotAngle = epiphanyPcssNoise( gl_FragCoord.xy ) * 6.2831853;",
       "\t\t\tfloat radiusScale = clamp( shadowRadius, 1.0, 3.5 );",
       "\t\t\tvec2 searchRadiusUv = texelSize * ( 4.2 + radiusScale * 2.1 );",
       "\t\t\tfloat blockerSum = 0.0;",
@@ -1852,7 +1859,8 @@
         uApertureRange: { value: 1.2 },
         uMaxBlur: { value: 0.90 },
         uMaxRadiusPx: { value: 5.2 },
-        uNearScale: { value: 0.50 }
+        uNearScale: { value: 0.50 },
+        uCloseFocus: { value: 0.0 }
       },
       vertexShader: FULLSCREEN_VERTEX,
       fragmentShader: [
@@ -1868,6 +1876,7 @@
         "uniform float uMaxBlur;",
         "uniform float uMaxRadiusPx;",
         "uniform float uNearScale;",
+        "uniform float uCloseFocus;",
         "varying vec2 vUv;",
         "float gFocus;",
         "float gNearScale;",
@@ -1877,6 +1886,10 @@
         "}",
         "float computeCoC(float z) {",
         "  float raw = abs(z - gFocus) / max(z * uApertureRange, 0.001);",
+        // A real lens blurs in proportion to 1 / focus distance: close focus (a gauge at half a meter) throws the
+        // background much further out of focus than room-scale focus, which the aperture values were tuned for.
+        // Only in stations and close-ups (uCloseFocus): while walking, eyes refocus at once and blur reads as a camera.
+        "  raw *= mix(1.0, clamp(1.2 / max(gFocus, 0.05), 1.0, 3.0), uCloseFocus);",
         "  if (z < gFocus) raw *= gNearScale;",
         "  raw = max(0.0, raw - 0.045);",
         "  return clamp(raw, 0.0, uMaxBlur);",
@@ -1937,9 +1950,9 @@
         uExposure: { value: 1.06 },
         uContrast: { value: 0.20 },
         uSaturation: { value: 1.09 },
-        uVignette: { value: 0.18 },
+        uVignette: { value: 0.07 },
         uChroma: { value: 0.00055 },
-        uGrain: { value: 0.016 },
+        uGrain: { value: 0.03 },
         uTime: { value: 0.0 },
         uWarmth: { value: 0.0 },
         uShadowTint: { value: new THREE.Vector3(1.01, 0.985, 0.95) },
@@ -1992,12 +2005,20 @@
         "  float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));",
         "  col = clamp(mix(vec3(l2), col, uSaturation), 0.0, 1.0);",
         "  vec2 vc = centered * vec2(1.12, 1.0);",
-        "  float vig = 1.0 - smoothstep(0.22, 0.95, dot(vc, vc) * 1.85) * uVignette;",
+        // Lens falloff: grows with the fourth power of the distance from center, so it is only felt in the corners
+        "  float vr = clamp(dot(vc, vc) * 1.85, 0.0, 1.0);",
+        "  float vig = 1.0 - vr * vr * uVignette;",
         "  col *= vig;",
         "  col = srgbEncode(max(col, vec3(0.0)));",
         "  float grainSeed = fract(uTime * 13.7) * 97.0;",
-        "  float n = (hash12(gl_FragCoord.xy + grainSeed) - 0.5) * uGrain * (1.15 - 0.55 * l2);",
-        "  col = clamp(col + vec3(n), 0.0, 1.0);",
+        // Sensor noise: fine luminance noise with a slight two-pixel clump (demosaicing spreads it), about four
+        // times stronger in the shadows than the highlights, plus a little chroma noise in the shadows
+        "  vec2 gp = gl_FragCoord.xy + grainSeed;",
+        "  float fine = hash12(gp) - 0.5;",
+        "  float clump = hash12(floor(gl_FragCoord.xy * 0.5) + grainSeed * 1.7) - 0.5;",
+        "  float lumaN = (0.7 * fine + 0.45 * clump) * uGrain * (1.6 - 1.25 * l2);",
+        "  vec3 chromaN = (vec3(hash12(gp + 17.1), hash12(gp + 41.3), hash12(gp + 73.9)) - 0.5) * uGrain * 0.25 * (1.0 - l2);",
+        "  col = clamp(col + vec3(lumaN) + chromaN, 0.0, 1.0);",
         "  gl_FragColor = vec4(col, 1.0);",
         "}"
       ].join("\n")
@@ -2575,6 +2596,7 @@
         pcssInstalled: !!pcssInstalled,
         dofEnabled: !!dofPass.enabled,
         autoFocus: !!(autoFocusOn && focusTargets && dofPass.enabled),
+        closeFocusBlur: dofPass.uniforms.uCloseFocus.value > 0.5,
         bloomEnabled: !!(bloomPass && bloomPass.enabled),
         depthReady: !!depthTarget,
         photoIblLoaded: !!(photoIblHandle && photoIblHandle.isLoaded()),
@@ -2923,6 +2945,8 @@
       setFocus: setFocus,
       setFocusImmediate: setFocusImmediate,
       setAutoFocus: setAutoFocus,
+      // Close-focus blur scaling for stations and close-ups; off while walking
+      setCloseFocusBlur: function (on) { dofPass.uniforms.uCloseFocus.value = on ? 1.0 : 0.0; },
       updateAutoFocus: updateAutoFocus,
       setGradeParams: setGradeParams,
       setEnabled: setEnabled,
@@ -3098,6 +3122,34 @@
   // three-gpu-pathtracer copies each unique texture (image source and color space) into one 2D texture array whose
   // layers all have one size. Browsers (ANGLE) refuse a single allocation over 1 GiB, and the path-traced frame then
   // comes out black, so the layer size shrinks to keep the array within this budget (8-bit RGBA, no mipmaps).
+  // Vendor patch (three-gpu-pathtracer 0.0.28, PhysicalPathTracingMaterial): cap each path sample's radiance
+  // before it is averaged into the pixel. Without it, a thin edge that catches a lamp or chrome highlight averages
+  // samples far above display white, so the pixel clips and the edge stair-steps however many samples run
+  // (blind round 3, T18). The cap scales by the brightest channel, keeping hue. At 8 the tone curve already shows
+  // 254 of 255, so fully covered highlights (the bulb, a sun patch) look the same; only partial coverage changes.
+  const PT_SAMPLE_CLAMP = 8.0;
+  const PT_SAMPLE_CLAMP_ANCHOR = /(\n[ \t]*)gl_FragColor\.a \*= opacity;(\s*#if DEBUG_MODE == 1)/;
+  function patchPathTracerSampleClamp(src) {
+    if (typeof src !== "string" || src.indexOf("EPI_SAMPLE_CLAMP") !== -1 || !PT_SAMPLE_CLAMP_ANCHOR.test(src)) return null;
+    return src.replace(PT_SAMPLE_CLAMP_ANCHOR, function (m, indent, tail) {
+      return indent + "#ifdef EPI_SAMPLE_CLAMP" +
+        indent + "{ float epiPeak = max( max( gl_FragColor.r, gl_FragColor.g ), gl_FragColor.b );" +
+        indent + "  if ( epiPeak > EPI_SAMPLE_CLAMP ) gl_FragColor.rgb *= EPI_SAMPLE_CLAMP / epiPeak; }" +
+        indent + "#endif" +
+        indent + "gl_FragColor.a *= opacity;" + tail;
+    });
+  }
+  function applyPathTracerSampleClamp(pt) {
+    const mat = pt && pt._pathTracer && pt._pathTracer.material;
+    if (!mat || typeof mat.fragmentShader !== "string") return false;
+    const patched = patchPathTracerSampleClamp(mat.fragmentShader);
+    if (!patched) return mat.fragmentShader.indexOf("EPI_SAMPLE_CLAMP") !== -1;
+    mat.fragmentShader = patched;
+    mat.defines = Object.assign({}, mat.defines, { EPI_SAMPLE_CLAMP: PT_SAMPLE_CLAMP.toFixed(1) });
+    mat.needsUpdate = true;
+    return true;
+  }
+
   const PT_TEXTURE_ARRAY_BUDGET_BYTES = 768 * 1048576;
   function ptTextureLayerSize(layers, budgetBytes) {
     const fit = Math.sqrt((budgetBytes || PT_TEXTURE_ARRAY_BUDGET_BYTES) / (4 * Math.max(1, layers)));
@@ -3660,7 +3712,7 @@
     let denoiseMat = null;
     let denoiseQuad = null;
     let denoiseEnabled = o.enableDenoise !== false;
-    let maxSamples = typeof o.maxSamples === "number" && o.maxSamples > 0 ? Math.round(o.maxSamples) : 128;
+    let maxSamples = typeof o.maxSamples === "number" && o.maxSamples > 0 ? Math.round(o.maxSamples) : 384;
     let ptExposure = typeof o.exposure === "number" && o.exposure > 0 ? o.exposure : ptDefaults.exposure;
     let idleDelayMs = typeof o.idleDelayMs === "number" && o.idleDelayMs >= 0 ? o.idleDelayMs : 110;
     let bounces = typeof o.bounces === "number" ? o.bounces : 6;
@@ -3674,6 +3726,7 @@
     let hasCamSnapshot = false;
     let bvhBuildMs = 0;
     let ptTextureLayers = 0;
+    let ptSampleClamp = false;
     let normalizedVertexColorMeshes = 0;
     let expandedInstancedMeshes = 0;
     let hdrEvRange = 0;
@@ -3710,6 +3763,7 @@
       return changed;
     }
 
+    let denoiseOverride = null;
     function syncDenoiseUniforms(samples) {
       if (!denoiseMat || !denoiseMat.uniforms) return;
       const s = Math.max(1, samples || 1);
@@ -3721,10 +3775,20 @@
         denoiseMat.uniforms.sigma.value = 2.6;
         denoiseMat.uniforms.kSigma.value = 1.5;
         denoiseMat.uniforms.threshold.value = 0.13;
-      } else {
+      } else if (s < 256) {
         denoiseMat.uniforms.sigma.value = 2.1;
         denoiseMat.uniforms.kSigma.value = 1.5;
         denoiseMat.uniforms.threshold.value = 0.105;
+      } else {
+        // Chrome and other glossy reflections only settle past about 256 samples (blind round 3, T18: at 96 the
+        // denoiser turned their leftover noise into blocky, stair-stepped wrench rims), so the frame keeps refining
+        // to 384 and the denoiser steps back to keep the detail.
+        denoiseMat.uniforms.sigma.value = 1.6;
+        denoiseMat.uniforms.kSigma.value = 1.5;
+        denoiseMat.uniforms.threshold.value = 0.09;
+      }
+      if (denoiseOverride) {
+        for (const k in denoiseOverride) if (denoiseMat.uniforms[k]) denoiseMat.uniforms[k].value = denoiseOverride[k];
       }
     }
 
@@ -4023,6 +4087,8 @@
       pt.rasterizeScene = false;
       pt.enablePathTracing = true;
       pt.renderToCanvas = true;
+      ptSampleClamp = applyPathTracerSampleClamp(pt);
+      if (!ptSampleClamp && typeof console !== "undefined") console.warn("[path tracer] sample clamp not applied: the vendor shader changed");
 
       denoiseMat = createDenoisePresentationMaterial(THREE, THREE_PT);
       if (denoiseMat && (THREE_PT.FullScreenQuad || THREE.FullScreenQuad)) {
@@ -4466,6 +4532,7 @@
         bvhBuildMs: bvhBuildMs,
         textureLayers: ptTextureLayers,
         textureLayerSize: pathTracer && pathTracer.textureSize ? pathTracer.textureSize.x : 0,
+        sampleClamp: ptSampleClamp ? PT_SAMPLE_CLAMP : 0,
         normalizedVertexColorMeshes: normalizedVertexColorMeshes,
         expandedInstancedMeshes: expandedInstancedMeshes,
         hdrEvRange: hdrEvRange,
@@ -4483,6 +4550,18 @@
       isEnabled: function () { return enabled; },
       isReady: function () { return ready; },
       setDenoise: function (on) { denoiseEnabled = !!on; notifyStatus(); },
+      // Proof hook: fixed denoiser uniforms ({ sigma, kSigma, threshold }) instead of the per-sample-count schedule; null restores it
+      setDenoiseOverride: function (params) { denoiseOverride = params || null; },
+      // Proof hook: turn the per-sample clamp off (false) or back on, for before/after captures
+      setSampleClamp: function (on) {
+        const mat = pathTracer && pathTracer._pathTracer && pathTracer._pathTracer.material;
+        if (!mat || !ptSampleClamp) return;
+        const defines = Object.assign({}, mat.defines);
+        if (on) defines.EPI_SAMPLE_CLAMP = PT_SAMPLE_CLAMP.toFixed(1); else delete defines.EPI_SAMPLE_CLAMP;
+        mat.defines = defines;
+        mat.needsUpdate = true;
+        if (pathTracer.reset) pathTracer.reset();
+      },
       setMaxSamples: function (n) { if (typeof n === "number" && n >= 1) maxSamples = Math.round(n); },
       setExposure: function (v) { if (typeof v === "number" && v > 0) ptExposure = v; },
       reset: function () { if (pathTracer) pathTracer.reset(); },
@@ -4509,6 +4588,8 @@
     configureMaterialForPathTracing: configureMaterialForPathTracing,
     ptTextureLayerSize: ptTextureLayerSize,
     PT_TEXTURE_ARRAY_BUDGET_BYTES: PT_TEXTURE_ARRAY_BUDGET_BYTES,
+    patchPathTracerSampleClamp: patchPathTracerSampleClamp,
+    PT_SAMPLE_CLAMP: PT_SAMPLE_CLAMP,
     applyCleanShadowBias: applyCleanShadowBias,
     installPcssContactShadows: installPcssContactShadows,
     createSsrShader: createSsrShader,
