@@ -336,6 +336,100 @@
       "text": "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor."
     },
     {
+      "id": "n_open",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 3,
+      "say": "They let you go on a Friday. By Saturday... the car was leaking too.",
+      "next_text": " he said, unhurried and flat, remembering.",
+      "text": "They let you go on a Friday. By Saturday the car was leaking too."
+    },
+    {
+      "id": "n_wait",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 3,
+      "say": "You had an hour to sit there. Mostly... you thought about money.",
+      "next_text": " he said, dry and slow.",
+      "text": "You had an hour to sit there. Mostly you thought about money."
+    },
+    {
+      "id": "n_found",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 1,
+      "say": "Most men would've bought the part. You went, and found a thermometer.",
+      "text": "Most men would've bought the part. You went and found a thermometer."
+    },
+    {
+      "id": "n_day1",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 2,
+      "say": "You went in that night, with a number on a piece of tape.",
+      "next_text": " he said, quieter.",
+      "text": "You went in that night with a number on a piece of tape."
+    },
+    {
+      "id": "n_proto1",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 1,
+      "say": "Your father used to say... the first one always leaks.",
+      "next_text": " he said warmly, with a half smile.",
+      "text": "Your father used to say the first one always leaks."
+    },
+    {
+      "id": "n_proto2",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 6,
+      "say": "The second one taught you more than the first.",
+      "text": "The second one taught you more than the first."
+    },
+    {
+      "id": "n_day2",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 3,
+      "say": "Nine hundred forty dollars was most of what they paid you... to leave.",
+      "next_text": " he said plainly, without self-pity.",
+      "text": "Nine hundred forty dollars was most of what they paid you to leave."
+    },
+    {
+      "id": "n_days",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 2,
+      "say": "Three days is a long time, when you've got nowhere to be.",
+      "next_text": " he said slowly.",
+      "text": "Three days is a long time when you've got nowhere to be."
+    },
+    {
+      "id": "n_eureka",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 1,
+      "say": "Eighty-two degrees. Same as the old one. Only this one... would last.",
+      "text": "Eighty-two degrees, same as the old one. Only this one would last."
+    },
+    {
+      "id": "n_sent",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 3,
+      "say": "You sent it off with the numbers in the box... Then you waited.",
+      "text": "You sent it off with the numbers in the box. Then you waited."
+    },
+    {
+      "id": "n_close",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 1,
+      "say": "Twelve units. It wasn't much. It was the first order you ever had.",
+      "text": "Twelve units. It wasn't much. It was the first order you ever had."
+    },
+    {
       "id": "v_call_meridian_1",
       "kind": "voice",
       "voice": "meridian",
