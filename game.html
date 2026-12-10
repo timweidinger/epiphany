@@ -2975,8 +2975,10 @@ window.EPI_BOOT = (function () {
   // A notice while a line holds the subtitle (voiced, muted or a thought) goes on its own line above it for its
   // reading time, so the line stays until it ends.
   let noticeTimer = null;
-  function showNotice(text) {
-    if (subtitleIsNotice || document.getElementById("subtitleBar").classList.contains("hidden")) {
+  // sec: how long it stays (default: its reading time). ownLine: always the line above the subtitle, so a line
+  // that starts later cannot replace it.
+  function showNotice(text, sec, ownLine) {
+    if (!ownLine && (subtitleIsNotice || document.getElementById("subtitleBar").classList.contains("hidden"))) {
       showSubtitle("", text);
       subtitleIsNotice = true;
       return;
@@ -2985,7 +2987,7 @@ window.EPI_BOOT = (function () {
     el.textContent = text;
     el.classList.remove("hidden");
     if (noticeTimer) GameTime.cancel(noticeTimer);
-    noticeTimer = GameTime.after(Math.max(3, text.length * 0.065), function () { el.classList.add("hidden"); });
+    noticeTimer = GameTime.after(sec || Math.max(3, text.length * 0.065), function () { el.classList.add("hidden"); });
   }
   function hideSubtitle() {
     if (subtitleTimer) { GameTime.cancel(subtitleTimer); subtitleTimer = null; }
@@ -6975,7 +6977,12 @@ window.EPI_BOOT = (function () {
       hintHoldUntil = GameTime.now() + 9;
       AudioMgr.playHint(next.id, HINT_TEXT[next.id], { onPlay: function () {
         hintHoldUntil = GameTime.now() + Math.max(4, HINT_TEXT[next.id].length * 0.065);
-        if (next.id === "hint_keys") keysHintPending = false;
+        if (next.id === "hint_keys") {
+          keysHintPending = false;
+          // Its subtitle now carries the same words, so the early key line goes.
+          const keyLine = document.getElementById("noticeLine");
+          if (keyLine.textContent === HINT_TEXT.hint_keys) keyLine.classList.add("hidden");
+        }
         [next.id].concat(next.also).forEach(function (hid) { state = SIM.markHintVoiced(state, hid); });
         saveState();
       } });
@@ -9553,6 +9560,8 @@ window.EPI_BOOT = (function () {
         if (footSince === null) footSince = GameTime.now();
         if (GameTime.now() - footSince < 1) return;
         GameTime.cancel(keysWatch);
+        // The keys show at once; David reads them when he is next free (often after the intro lines).
+        showNotice(HINT_TEXT.hint_keys, 8, true);
         keysHintOnFoot = onFoot;
         queueHint("hint_keys", onFoot, null, true);
       });
