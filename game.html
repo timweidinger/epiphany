@@ -5219,15 +5219,13 @@ window.EPI_BOOT = (function () {
     }
 
     if (nm.indexOf("contact_ao") !== -1) {
-      mat.transparent = true;
-      mat.depthWrite = false;
-      mat.polygonOffset = true;
-      mat.polygonOffsetFactor = -1;
-      mat.polygonOffsetUnits = -1;
-      mat.roughness = 1.0;
-      mat.metalness = 0.0;
-      mat.envMapIntensity = 0.0;
-      return finalize(mat);
+      // Contact shadow only takes light away, so it is unlit black at the baked alpha. Lit, it took the dawn sun's
+      // specular (it receives no shadows) and drew a white strip on the floor along the bench and wall base.
+      const ao = new THREE.MeshBasicMaterial({
+        name: mat.name, map: mat.map, color: 0xffffff, transparent: true, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
+      });
+      return finalize(ao);
     }
 
     if (nm.indexOf("oil_stain") !== -1) {
