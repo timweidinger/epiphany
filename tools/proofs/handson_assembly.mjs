@@ -1,7 +1,7 @@
-// Usage: HANDSON=1 node tools/proofs/handson_assembly.mjs <distDir> <outDir> [port]
+// Usage: node tools/proofs/handson_assembly.mjs <distDir> <outDir> [port]
 // Builds the ThermoLock-82 by hand with real pointer events on a paused clock stepped 16 ms at a time: parts 1 to 5
 // with their scripted mistakes, parts 6 to 20 on the generic path, and the torque wrench on bolts 17 to 19.
-// Env: HANDSON=1 sets the dev flag; FROM=n installs parts 1..n-1 through the API first; CAP_EVERY=n saves every
+// Env: FROM=n installs parts 1..n-1 through the API first; CAP_EVERY=n saves every
 // nth frame; SNUG_EXPLODE=1 opens the exploded view with bolt 17 snug and again with the wrench on it.
 import { createRequire } from "node:module";
 import http from "node:http";
@@ -37,13 +37,7 @@ page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 page.on("pageerror", (e) => errors.push("PAGEERROR " + e.message));
 await page.goto(`http://localhost:${port}/index.html`, { timeout: 240000 });
 await page.waitForFunction(() => !!window.__EPIPHANY__, null, { timeout: 90000 });
-if (process.env.HANDSON === "1") {
-  // The hands-on flow is behind a dev flag read at page load: set it, then load again.
-  await page.evaluate(() => localStorage.setItem("epiphany_dev_handson", "1"));
-  await page.reload({ timeout: 240000 });
-  await page.waitForFunction(() => !!window.__EPIPHANY__, null, { timeout: 90000 });
-}
-await page.evaluate(() => { try { const h = localStorage.getItem("epiphany_dev_handson"); localStorage.clear(); if (h) localStorage.setItem("epiphany_dev_handson", h); } catch (e) {} window.__EPIPHANY__.startNew(); window.__EPIPHANY__.setCameraMode("workbench"); });
+await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} window.__EPIPHANY__.startNew(); window.__EPIPHANY__.setCameraMode("workbench"); });
 await page.waitForFunction(() => { const s = window.__EPIPHANY__.getGlbStatus(); return s.garage && s.thermolock; }, null, { timeout: 180000 });
 // startNew() asks for pointer lock in first person; it can land after the switch to the bench, so let go of it here.
 await page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); });

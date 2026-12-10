@@ -455,40 +455,6 @@ body.fpLookFree #interactPrompt {
 .specRow span { font: 600 10px/1 var(--font-mono); text-transform: uppercase; color: var(--ink-dim); letter-spacing: 0.08em; }
 .specRow strong { font-size: 12px; font-weight: 500; color: #dbe5f0; }
 
-/* Torque Gauge */
-#torqueBox {
-  padding: 12px;
-  border-radius: 11px;
-  background: rgba(27, 22, 14, 0.95);
-  border: 1px solid var(--amber);
-}
-.torqueBarTrack {
-  position: relative;
-  height: 22px;
-  border-radius: 8px;
-  background: #0d1218;
-  border: 1px solid var(--line);
-  overflow: hidden;
-  margin: 8px 0;
-}
-.torqueZone {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 72%;
-  width: 16%;
-  background: rgba(56, 201, 138, 0.35);
-  box-shadow: inset 1px 0 0 var(--emerald), inset -1px 0 0 var(--emerald);
-}
-.torqueNeedle {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  background: var(--amber-hi);
-  box-shadow: 0 0 10px var(--amber);
-  left: 0%;
-}
 .partChecklist {
   display: flex;
   flex-direction: column;
@@ -1387,12 +1353,11 @@ body.actsLocked #benchPanel { display: flex; flex-direction: row; flex-wrap: wra
 body.actsLocked #benchPanel.hidden { display: none; }
 body.actsLocked #benchPanel .panelHead { order: 3; margin: 0; }
 body.actsLocked #benchPanel .panelHead h2 { display: none; }
-body.actsLocked #benchPanel > div:has(#btnFitPart) { flex-wrap: nowrap !important; gap: 6px !important; }
+body.actsLocked #benchPanel > div:has(#btnBenchNext) { flex-wrap: nowrap !important; gap: 6px !important; }
 body.actsLocked #benchPanel button { min-height: 34px !important; padding: 0 12px; white-space: nowrap; }
 body.actsLocked #partSpecCard { flex: 1 1 180px; min-width: 0; margin: 0; padding: 0; background: none; border: 0; cursor: help; }
 body.actsLocked #partSpecCard .partIdx { display: inline; margin: 0 8px 0 0; }
 body.actsLocked #partSpecCard .partName { display: inline; font-size: 14px; }
-body.actsLocked #torqueBox { flex: 1 0 100%; }
 @media (min-width: 700px) {
   body.actsLocked:has(#benchPanel:not(.hidden)) { --epi-dock-cw: 0px; --epi-dock-gap: 0px; }
   body.actsLocked:has(#benchPanel:not(.hidden)) .epiR-dock { top: var(--epi-pad); left: 50%; right: auto; width: min(760px, calc(100vw - 120px)); transform: translateX(-50%); }
@@ -1730,19 +1695,8 @@ window.EPI_BOOT = (function () {
       <div class="benchTelTile emerald"><span>Unit COGS</span><b id="benchTelCogs">$22.50</b></div>
     </div>
     <div class="specCard" id="partSpecCard"></div>
-    <div id="torqueBox" class="hidden">
-      <div class="rowBetween">
-        <strong style="color:var(--amber-hi);font-size:12px;">CLICK-TO-TORQUE WRENCH</strong>
-        <span id="torqueVal" style="font-family:var(--font-mono);font-weight:700;color:var(--emerald);">0.0 / 12.0 Nm</span>
-      </div>
-      <div class="torqueBarTrack">
-        <div class="torqueZone"></div>
-        <div class="torqueNeedle" id="torqueNeedle"></div>
-      </div>
-      <button id="btnTorqueClick" class="btnPrimary" type="button" style="width:100%;min-height:38px;">Torque Click in Green Zone [Space]</button>
-    </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <button id="btnFitPart" class="btnPrimary" type="button" style="flex:1;min-height:40px;">Install Part</button>
+      <button id="btnBenchNext" class="btnPrimary hidden" type="button" style="flex:1;min-height:40px;"></button>
       <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded View [X]</button>
     </div>
     <div class="partChecklist" id="partChecklist"></div>
@@ -3413,10 +3367,6 @@ window.EPI_BOOT = (function () {
     bronze: new THREE.MeshStandardMaterial({ color: 0xb67a44, metalness: 0.86, roughness: 0.32 }),
     steel: new THREE.MeshStandardMaterial({ color: 0xdbe2ea, metalness: 0.95, roughness: 0.16 }),
     epdm: new THREE.MeshStandardMaterial({ color: 0x16191d, metalness: 0.05, roughness: 0.78 }),
-    ghost: new THREE.MeshStandardMaterial({
-      color: 0x57bce8, emissive: 0x2277aa, emissiveIntensity: 0.9,
-      transparent: true, opacity: 0.38, roughness: 0.3, metalness: 0.2, depthWrite: false
-    }),
     oak: new THREE.MeshStandardMaterial({ map: TEX.oakColor, bumpMap: TEX.oakBump, bumpScale: 0.006, roughness: 0.58, metalness: 0.04 }),
     block: new THREE.MeshStandardMaterial({ map: TEX.blockColor, bumpMap: TEX.blockBump, bumpScale: 0.014, roughness: 0.88, metalness: 0.02 }),
     floor: new THREE.MeshStandardMaterial({ map: TEX.floorColor, roughness: 0.72, metalness: 0.06 }),
@@ -4486,7 +4436,6 @@ window.EPI_BOOT = (function () {
   const partTemplates = {};
   const partAnims = {}; // idx -> { t, stage, kin, fromPos, fromQuat } (see SIM.computeInstallPose)
   const partCentroids = {}; // idx -> bounding-box center in the part's own frame: the point a carried part pivots about
-  let torqueStagedIdx = 0; // flange bolt that is run down snug and waiting for the torque wrench
   const _kinAxis = new THREE.Vector3();
   const _kinSeat = new THREE.Vector3();
   const _kinA = new THREE.Vector3();
@@ -4496,8 +4445,6 @@ window.EPI_BOOT = (function () {
   const _kinEuler = new THREE.Euler();
   const _kinX = new THREE.Vector3(1, 0, 0);
   const _kinZero = new THREE.Vector3();
-  const TORQUE_WRENCH_FLEX = 0.1; // radians the handle gives while the needle climbs, before the bolt turns
-  let ghostMesh = null;
   let glbGarageLoaded = false;
   let glbThermolockLoaded = false;
   let glbCrewLoaded = false;
@@ -4539,11 +4486,9 @@ window.EPI_BOOT = (function () {
   assemblyRoot.add(torqueWrench);
 
   // ===================== Hands-on assembly: vise, tray labels, housing cutaway, verbs =====================
-  // Off unless localStorage.epiphany_dev_handson is "1", until every part and the torque wrench work by hand.
-  const HANDS_ON = (function () { try { return localStorage.getItem("epiphany_dev_handson") === "1"; } catch (_) { return false; } })();
   // The housing stands on its foot (local y = -0.0522, x -0.034..0.052, z +/-0.028) in a small soft-jaw vise.
   // The vise base lifts the whole assembly by its thickness.
-  const VISE_BASE = HANDS_ON ? 0.010 : 0;
+  const VISE_BASE = 0.010;
   const VISE_FOOT_HALF = 0.028;
   const VISE_OPEN = 0.008; // m the moving jaw stands off the foot when fully open
   const VISE_TURNS = 2;    // handle turns from open to clamped
@@ -4600,7 +4545,6 @@ window.EPI_BOOT = (function () {
     assemblyVise.add(handle);
     viseJaws.push(handle);
   })();
-  assemblyVise.visible = HANDS_ON;
   assemblyRoot.add(assemblyVise);
   const asmViseHandle = viseJaws[2];
   let viseClamp = 0; // 0 open, 1 clamped on the housing foot
@@ -4644,7 +4588,6 @@ window.EPI_BOOT = (function () {
     lab.userData.partIdx = 0;
     trayLabels.add(lab);
   }
-  trayLabels.visible = HANDS_ON;
   partsLayer.add(trayLabels);
 
   // Quarter cutaway of the housing (front and top, toward the bench camera) while internal parts go in.
@@ -4654,7 +4597,7 @@ window.EPI_BOOT = (function () {
   let housingCutHoldS = 0;
   let housingCutSide = false;
   const housingCutMats = [];
-  if (HANDS_ON) renderer.localClippingEnabled = true;
+  renderer.localClippingEnabled = true;
 
   function prepareHousingCutaway(housing) {
     housingCutMats.length = 0;
@@ -4694,9 +4637,10 @@ window.EPI_BOOT = (function () {
   const partLocalBoxes = {};
   const handsOnColliders = [];
   const handsOnViewport = { w: 1, h: 1 };
-  const VERB_LIB = HANDS_ON ? window.EPIPHANY_VERBS || null : null;
+  const VERB_LIB = window.EPIPHANY_VERBS || null;
   let handsOn = null;
   let handsOnFocusAmt = 0;
+  let benchGrabShown = false;
   let handsOnYawBefore = null; // the player's own view angle before the camera turned to a hole; it goes back after
   const handsOnFocusPoint = new THREE.Vector3();
   let handsOnPointerId = null;
@@ -6100,7 +6044,7 @@ window.EPI_BOOT = (function () {
             clone.updateMatrixWorld(true);
             partCentroids[idx] = new THREE.Box3().setFromObject(clone).getCenter(new THREE.Vector3());
             partTemplates[idx] = clone.clone();
-            if (idx === 1 && HANDS_ON) prepareHousingCutaway(clone);
+            if (idx === 1) prepareHousingCutaway(clone);
             const old = partMeshes[idx];
             if (old && old.parent) old.parent.remove(old);
             partsLayer.add(clone);
@@ -6380,26 +6324,6 @@ window.EPI_BOOT = (function () {
     return factoryMachinesGlbPromise;
   }
 
-  function rebuildGhostForNextPart() {
-    if (ghostMesh && ghostMesh.parent) ghostMesh.parent.remove(ghostMesh);
-    ghostMesh = null;
-    const next = SIM.getNextPart(state);
-    if (!next) return;
-    const g = partTemplates[next.idx] ? partTemplates[next.idx].clone() : buildPartMesh(next.idx);
-    g.traverse(function (o) {
-      if (o.isMesh) {
-        o.material = MAT.ghost;
-        o.castShadow = false;
-      }
-    });
-    const off = INSTALLED_OFFSETS[next.idx];
-    g.position.set(off[0], off[1], off[2]);
-    if (INSTALLED_ROTS[next.idx]) g.rotation.set(INSTALLED_ROTS[next.idx][0], INSTALLED_ROTS[next.idx][1], INSTALLED_ROTS[next.idx][2]);
-    g.userData.isGhost = true;
-    g.userData.partIdx = next.idx;
-    assemblyRoot.add(g);
-    ghostMesh = g;
-  }
 
   // ===================== Exploded 3D CAD Brass Centerlines & Part Inspection =====================
   const CAD_GLB_EXPLODE_SCALE = 0.72;
@@ -6700,18 +6624,12 @@ window.EPI_BOOT = (function () {
     handsOnInstalledCount = state.installedParts.length;
     if (!installedSet.has(1)) setViseClamp(0);
     else if (state.installedParts.length > 1) setViseClamp(1);
-    if (torqueStagedIdx && (!torqueActive || state.installedParts.length + 1 !== torqueStagedIdx)) {
-      // The run was reset or restored under the wrench: the bolt goes back to the tray and the torque step starts over.
-      delete partAnims[torqueStagedIdx];
-      torqueStagedIdx = 0;
-      torqueActive = false;
-    }
     for (let i = 1; i <= 20; i++) {
       const m = partMeshes[i];
       if (!m) continue;
       if (installedSet.has(i)) {
         if (m.parent !== assemblyRoot) assemblyRoot.add(m);
-      } else if (i !== torqueStagedIdx && !(handsOn && (handsOn.owns(i) || i === handsOnSnugBolt))) {
+      } else if (!(handsOn && (handsOn.owns(i) || i === handsOnSnugBolt))) {
         if (m.parent !== partsLayer) partsLayer.add(m);
         m.position.copy(TRAY_SLOTS[i]);
         if (TRAY_ROTS[i]) m.rotation.set(TRAY_ROTS[i][0], TRAY_ROTS[i][1], TRAY_ROTS[i][2]);
@@ -6719,7 +6637,6 @@ window.EPI_BOOT = (function () {
     }
     updateExplodedVisuals(explodedAnim);
     syncGarageWorld();
-    rebuildGhostForNextPart();
     refreshPartHighlight();
     updateCadSpecStrip();
     markGarageShadowsDirty();
@@ -6848,7 +6765,6 @@ window.EPI_BOOT = (function () {
     hint_use_engine: "Press E to look at the engine bay.",
     hint_use_door: "Press E to go inside and sleep.",
     hint_engine_notes: "The valve goes in the upper coolant hose.",
-    hint_torque: "Click when the needle reaches the green band.",
     hint_built: "All twenty parts are in. Take it to the dyno.",
     hint_not_yet_phone: "Answer the wall phone before you go back inside.",
     hint_not_yet_dyno: "The dyno's still running.",
@@ -7177,15 +7093,6 @@ window.EPI_BOOT = (function () {
           }
         }
       }
-
-      const targets = [];
-      const next = SIM.getNextPart(state);
-      if (next && !handsOn && partMeshes[next.idx]) targets.push(partMeshes[next.idx]);
-      if (ghostMesh && !handsOn) targets.push(ghostMesh);
-      const hits = targets.length ? raycaster.intersectObjects(targets, true) : [];
-      if (hits.length > 0 && next) {
-        attemptInstallNextPart();
-      }
     }
   });
 
@@ -7232,10 +7139,6 @@ window.EPI_BOOT = (function () {
     if (k === "r" && cameraMode === "workbench" && handsOn && handsOn.flip()) {
       e.preventDefault();
     }
-    if (k === " " && cameraMode === "workbench" && torqueActive) {
-      e.preventDefault();
-      commitTorqueClick();
-    }
   });
 
   // Touch D-Pad
@@ -7248,10 +7151,7 @@ window.EPI_BOOT = (function () {
   });
   document.getElementById("btnTouchInteract").addEventListener("click", function () { FP.useTarget(); });
 
-  // ===================== Workbench 20-Part Assembly + Click-to-Torque =====================
-  let torqueActive = false;
-  let torquePhase = 0;
-  let torqueCurrentNm = 0;
+  // ===================== Workbench 20-Part Assembly (parts go in by hand, see assembly_verbs.js) =====================
 
   function renderBenchUI() {
     const subTabs = document.getElementById("subTabs");
@@ -7264,8 +7164,7 @@ window.EPI_BOOT = (function () {
 
     const next = SIM.getNextPart(state);
     const specCard = document.getElementById("partSpecCard");
-    const btnFit = document.getElementById("btnFitPart");
-    const torqueBox = document.getElementById("torqueBox");
+    const btnNext = document.getElementById("btnBenchNext");
 
     // Live Workbench Precision Tolerance, Torque & COGS Telemetry
     const focusIdx = inspectedPartIdx || (next ? next.idx : 20);
@@ -7280,20 +7179,18 @@ window.EPI_BOOT = (function () {
       telCogs.textContent = "$" + focusSpec.unitCostUsd.toFixed(2) + " / $" + SIM.getTotalBomCogs().toFixed(0);
     }
 
-    btnFit.disabled = false;
+    btnNext.classList.toggle("hidden", !!next);
     if (!next) {
       const benchCard = WORLD.getBenchCard(state);
-      torqueActive = false;
-      torqueBox.classList.add("hidden");
       specCard.innerHTML =
         '<div class="partIdx" style="color:var(--emerald);">20 / 20 COMPLETE | THERMOLOCK-82</div>' +
         '<div class="partName">' + benchCard.title + '</div>' +
         '<div class="specRow"><span>Tolerance Stack</span><strong>+/- 0.015 mm Bore | 0.03 mm Flange Flatness</strong></div>' +
         '<div class="specRow"><span>Torque Verification</span><strong>3x M6 flange bolts at 12.0 Nm</strong></div>' +
         '<div class="specRow keep"><span>Next Step</span><strong>' + benchCard.next + '</strong></div>';
-      btnFit.textContent = benchCard.button;
-      btnFit.disabled = !benchCard.enabled;
-      btnFit.onclick = function () {
+      btnNext.textContent = benchCard.button;
+      btnNext.disabled = !benchCard.enabled;
+      btnNext.onclick = function () {
         if (benchCard.action === "console") { setCameraMode("fp"); toggleFactoryConsole(true, "ops"); }
         else setCameraMode(benchCard.action);
       };
@@ -7305,19 +7202,6 @@ window.EPI_BOOT = (function () {
         '<div class="specRow"><span>Material</span><strong>' + next.material + '</strong></div>' +
         '<div class="specRow"><span>Function</span><strong>' + next.role + '</strong></div>' +
         '<div class="specRow"><span>Tooling</span><strong>' + next.tool + '</strong></div>';
-
-      if (next.needsTorque && torqueActive) {
-        torqueBox.classList.remove("hidden");
-        btnFit.classList.add("hidden");
-      } else {
-        torqueBox.classList.add("hidden");
-        // Parts go in by hand in the scene; only the torque bolts still use the button.
-        btnFit.classList.toggle("hidden", !!handsOn);
-        btnFit.textContent = next.needsTorque
-          ? ("Torque Bolt #" + (next.idx - 16) + " (12.0 Nm)")
-          : ("Install Part #" + next.idx);
-        btnFit.onclick = attemptInstallNextPart;
-      }
     }
 
     const btnExplode = document.getElementById("btnExplode");
@@ -7340,36 +7224,6 @@ window.EPI_BOOT = (function () {
     updateCadSpecStrip();
   }
 
-  function attemptInstallNextPart() {
-    const next = SIM.getNextPart(state);
-    if (!next) {
-      setCameraMode("dyno");
-      return;
-    }
-    if (next.needsTorque && !torqueActive) {
-      torqueActive = true;
-      torquePhase = 0;
-      torqueStagedIdx = next.idx;
-      startPartInstallAnim(next.idx, "snug");
-      AudioMgr.playSfx("sfx_ratchet");
-      renderBenchUI();
-      return;
-    }
-    executePartInstall(next.idx, next.torqueNm || 0);
-  }
-
-  function commitTorqueClick() {
-    const next = SIM.getNextPart(state);
-    if (!next || !next.needsTorque) return;
-    if (torqueCurrentNm >= 10.8 && torqueCurrentNm <= 13.2) {
-      torqueActive = false;
-      executePartInstall(next.idx, torqueCurrentNm);
-    } else {
-      AudioMgr.playSfx("sfx_ratchet");
-      if (SPATIAL_AUDIO) SPATIAL_AUDIO.playTorqueClick({ torqueNm: torqueCurrentNm, targetNm: 12.0, inSpec: false });
-      hintNotice("hint_torque");
-    }
-  }
 
   function getPartKinematics(idx) {
     if (glbThermolockLoaded) return SIM.ASSEMBLY_KINEMATICS[idx];
@@ -7383,7 +7237,7 @@ window.EPI_BOOT = (function () {
     const m = partMeshes[idx];
     if (!m) return;
     assemblyRoot.attach(m);
-    partAnims[idx] = { t: 0, stage: stage, kin: getPartKinematics(idx), fromPos: m.position.clone(), fromQuat: m.quaternion.clone(), flex: 0 };
+    partAnims[idx] = { t: 0, stage: stage, kin: getPartKinematics(idx), fromPos: m.position.clone(), fromQuat: m.quaternion.clone() };
   }
 
   // byHand: the player already put the part on its seat with the hands-on verbs, so there is nothing to animate.
@@ -7403,12 +7257,9 @@ window.EPI_BOOT = (function () {
         }
       }
     };
-    // A bolt staged under the wrench finishes running down, then takes the final pull to torque.
     if (byHand) {
       if (handsOn) handsOn.markSeated(idx);
-    } else if (torqueStagedIdx === idx && partAnims[idx]) partAnims[idx].thenTorque = true;
-    else startPartInstallAnim(idx, "full");
-    torqueStagedIdx = 0;
+    } else startPartInstallAnim(idx, "full");
     // The seat or torque click sounds when the part actually lands.
     if (partAnims[idx]) partAnims[idx].onSeat = playSeatSound;
     else playSeatSound();
@@ -7449,7 +7300,6 @@ window.EPI_BOOT = (function () {
   }
 
   document.getElementById("btnExplode").addEventListener("click", function () { toggleExplodedView(); });
-  document.getElementById("btnTorqueClick").addEventListener("click", commitTorqueClick);
   document.getElementById("btnCloseBench").addEventListener("click", function () { setCameraMode("fp"); });
 
   // ===================== Benchtop Thermal Dyno Rig & Eureka Moment =====================
@@ -9145,6 +8995,12 @@ window.EPI_BOOT = (function () {
       syncHandsOnBounds();
       handsOn.update(dt);
       updateHandsGhost();
+      // While a hand holds a part or a tool, the HUD fades out of the way (epiphany_hud.js reads this class).
+      const grabbing = handsOn.isBusy();
+      if (grabbing !== benchGrabShown) {
+        benchGrabShown = grabbing;
+        document.body.classList.toggle("benchGrab", grabbing);
+      }
       updateHousingCutaway(dt, handsOn.getFocus());
     }
 
@@ -9156,24 +9012,19 @@ window.EPI_BOOT = (function () {
       const idx = parseInt(animKeys[k], 10);
       const a = partAnims[idx];
       const m = partMeshes[idx];
-      if (!m || (idx !== torqueStagedIdx && state.installedParts.indexOf(idx) === -1)) {
+      if (!m || state.installedParts.indexOf(idx) === -1) {
         delete partAnims[idx];
         continue;
       }
       a.t += dt;
-      let pose = SIM.computeInstallPose(a.kin, a.t, a.stage);
-      if (a.stage === "snug" && pose.done && a.thenTorque) {
-        a.stage = "torque";
-        a.t = 0;
-        pose = SIM.computeInstallPose(a.kin, 0, "torque");
-      }
-      if (pose.done && a.onSeat && a.stage !== "snug") {
+      const pose = SIM.computeInstallPose(a.kin, a.t, a.stage);
+      if (pose.done && a.onSeat) {
         a.onSeat();
         a.onSeat = null;
       }
       const seat = SIM.computeExplodedPosition(INSTALLED_OFFSETS[idx], EXPLODED_OFFSETS[idx] || SIM.BOM_PARTS[idx - 1].explodeVec, explodedAnim, getActiveExplodeScale());
       const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
-      if (pose.done && a.stage !== "snug" && (a.stage !== "torque" || a.t >= pose.duration + 0.25)) {
+      if (pose.done) {
         m.position.set(seat[0], seat[1], seat[2]);
         m.rotation.set(rot[0], rot[1], rot[2]);
         m.scale.set(1, 1, 1);
@@ -9210,15 +9061,6 @@ window.EPI_BOOT = (function () {
         m.scale.setScalar(sq);
         m.scale.setComponent(Math.abs(a.kin.axis[0]) > 0.5 ? 0 : (Math.abs(a.kin.axis[1]) > 0.5 ? 1 : 2), 1.0 / Math.sqrt(sq));
       }
-      if (a.kin.wrenchStartDeg !== undefined && (a.stage === "torque" || (a.stage === "snug" && pose.done))) {
-        // Handle flexes as the needle climbs, then wrench and bolt turn together through the final torque angle.
-        if (a.stage === "snug") a.flex = (torqueCurrentNm / 15.0) * TORQUE_WRENCH_FLEX;
-        const turned = a.stage === "torque" ? a.kin.torqueAngle - pose.spin : 0;
-        torqueWrench.quaternion.setFromAxisAngle(_kinAxis, a.kin.wrenchStartDeg * Math.PI / 180 - a.flex - turned)
-          .multiply(_kinQ2.setFromUnitVectors(_kinX, _kinAxis));
-        torqueWrench.position.copy(_kinSeat).addScaledVector(_kinAxis, 0.011);
-        torqueWrench.visible = true;
-      }
     }
 
     const explodedTarget = state.explodedView ? 1.0 : 0.0;
@@ -9234,26 +9076,6 @@ window.EPI_BOOT = (function () {
     }
     if ((hoveredPartIdx || inspectedPartIdx) && cadSelectRingMat.opacity > 0.01) {
       cadSelectRingMat.opacity = 0.72 + Math.sin(elapsed * 5.2) * 0.22;
-    }
-
-    // 3. Blueprint ghost pulse & next-part highlight hover
-    const nextPart = SIM.getNextPart(state);
-    const nextByButton = !handsOn;
-    if (ghostMesh) {
-      ghostMesh.visible = !torqueStagedIdx && !!nextByButton && garageWorld.nextPartGhost;
-      MAT.ghost.opacity = 0.28 + Math.sin(elapsed * 4.5) * 0.14;
-    }
-    if (nextByButton && nextPart && partMeshes[nextPart.idx] && !partAnims[nextPart.idx]) {
-      partMeshes[nextPart.idx].position.y = TRAY_SLOTS[nextPart.idx].y + Math.sin(elapsed * 5.0) * 0.006;
-    }
-
-    // 4. Torque wrench needle oscillation when tightening M6 flange bolts
-    if (torqueActive) {
-      torquePhase += dt * 2.4;
-      const sweep = (Math.sin(torquePhase) + 1) * 0.5; // 0..1
-      torqueCurrentNm = Number((sweep * 15.0).toFixed(1));
-      document.getElementById("torqueNeedle").style.left = (sweep * 97) + "%";
-      document.getElementById("torqueVal").textContent = torqueCurrentNm.toFixed(1) + " / 12.0 Nm";
     }
 
     // 5. Thermal Dyno simulation tick + Rotameter float & Eureka bloom
@@ -9779,7 +9601,11 @@ window.EPI_BOOT = (function () {
     audio: AudioMgr,
     toggleMute: function () { return AudioMgr.toggleMute(); },
     assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
-    installNextPart: attemptInstallNextPart,
+    // Scripts that skip the hand work: the next part goes straight onto its seat (bolts at 12.0 Nm).
+    installNextPart: function () {
+      const next = SIM.getNextPart(state);
+      if (next) executePartInstall(next.idx, next.torqueNm || 0);
+    },
     // Hands-on assembly: state, and screen pixels of world points so scripts can drive the real pointer.
     handsOn: {
       state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt }) : null; },
@@ -9818,7 +9644,10 @@ window.EPI_BOOT = (function () {
         return { hover: handsOn ? handsOn.hover(raycaster.ray) : null, element: el ? (el.id || el.tagName) : null };
       }
     },
-    commitTorque: function (nm) { torqueCurrentNm = nm || 12.0; commitTorqueClick(); },
+    commitTorque: function (nm) {
+      const next = SIM.getNextPart(state);
+      if (next && next.needsTorque) executePartInstall(next.idx, nm || 12.0);
+    },
     getInstallTelemetry: function (idx) {
       const m = partMeshes[idx];
       const a = partAnims[idx];
@@ -9829,7 +9658,6 @@ window.EPI_BOOT = (function () {
         inAssembly: !!m && m.parent === assemblyRoot,
         stage: a ? a.stage : null,
         t: a ? a.t : null,
-        staged: torqueStagedIdx === idx,
         wrenchVisible: torqueWrench.visible,
         wrenchQuat: torqueWrench.quaternion.toArray(),
         wrenchPos: torqueWrench.position.toArray()
