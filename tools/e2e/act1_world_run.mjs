@@ -79,8 +79,8 @@ async function checkWorld(step, want) {
     if (s.parts[i] === "missing") continue;
     expect(s.parts[i] === e.parts[i], step, "part " + i + " drawn=" + s.parts[i] + " state=" + e.parts[i]);
   }
-  expect(p.ui.objective === p.hud.objective.text, step, "objective text differs from state");
-  expect(p.ui.hudDay === p.hud.clock.day + " | " + p.hud.clock.timeLabel, step, "HUD clock differs from state: " + p.ui.hudDay);
+  expect(p.ui.objective === p.ui.expectedObjective, step, "objective text differs from state: " + p.ui.objective + " / " + p.ui.expectedObjective);
+  expect(p.ui.hudDay === "Day " + p.hud.clock.day && p.ui.hudTime === p.hud.clock.timeLabel, step, "HUD clock differs from state: " + p.ui.hudDay + " " + p.ui.hudTime);
   for (const k of Object.keys(want || {})) {
     const got = k in e ? e[k] : p.state;
     expect(JSON.stringify(got) === JSON.stringify(want[k]), step, k + " expected " + JSON.stringify(want[k]) + " got " + JSON.stringify(got));
@@ -270,6 +270,8 @@ if (locked) {
   expect(await page.evaluate(() => !window.__EPIPHANY__.factory.isActive() && !window.__EPIPHANY__.depotLot.isActive()), "migrated version 1 save", "it must load into the garage");
   // Mouse look holds the pointer after a resume; a player presses Esc to free the cursor before using the bar.
   await page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); });
+  // The slim HUD keeps the bar's buttons in a menu sheet; open it first when the button is not on screen.
+  if (!(await page.isVisible("#navAct1Summary"))) await page.click("#hud .epiNavToggle");
   await page.click("#navAct1Summary");
   expect(await page.evaluate(() => !document.getElementById("act1Ending").classList.contains("hidden")), "migrated version 1 save", "the ending must be available");
   await page.click("#btnEndingRestart");

@@ -7714,7 +7714,10 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         },
         ui: {
           hudDay: document.getElementById("hudDay").textContent,
+          hudTime: document.getElementById("hudTime").textContent,
           objective: document.getElementById("objText").textContent,
+          // What the HUD should show for the current world model (its own pure line builder).
+          expectedObjective: HUD.objectiveLine(WORLD.getHudModel(state)).text,
           packButton: document.getElementById("btnPackShip").textContent,
           packDisabled: document.getElementById("btnPackShip").disabled
         }
