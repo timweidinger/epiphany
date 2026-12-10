@@ -8297,7 +8297,9 @@ window.EPI_BOOT = (function () {
     return plantModulePromise;
   }
 
-  // space: "plant_lot" | "plant_entrance"; opts.timeOfDay: "night" (default) | "morning" for the lot.
+  // space: "plant_lot" | "plant_entrance" | "plant_floor"; opts.timeOfDay: "night" (default) | "morning" for the lot.
+  // The space table: epi-plant's model where plant_3d.js has the space, the stand-in box room
+  // (prologue_standins.js, same mount shape and anchor names) until it does.
   function enterPlant(space, opts) {
     if (!SIM.isPrologueEnabled()) return Promise.resolve(null);
     exitPlant();
@@ -8305,12 +8307,15 @@ window.EPI_BOOT = (function () {
     if (state.phase === "title") beginSession(null);
     leaveGarageGate();
     plantActive = true;
+    const id = space || "plant_lot";
     return loadPlantModule().then(function (mod) {
-      return mod.mount(space || "plant_lot", {
+      const mountOpts = {
         THREE: THREE, scene: scene, renderer: renderer, camera: camera, timeOfDay: opts && opts.timeOfDay,
         loader: { load: function (url, onLoad, onProgress, onError) { loadPrologueShared(getGlbLoader(), url, onLoad, onProgress, onError); } },
         markShadowsDirty: markGarageShadowsDirty
-      });
+      };
+      if (mod.SPACES[id]) return mod.mount(id, mountOpts);
+      return window.EPIPHANY_PROLOGUE_STANDINS.mount(id, mountOpts);
     }).then(function (handle) {
       if (!plantActive) { handle.dispose(); return null; }
       plantSpace = handle;
