@@ -71,13 +71,15 @@ function nodeLocalMatrix(n) {
 
 // Calls visit(objectName, worldMatrix, primitive) for every mesh primitive in the default scene. objectName is the
 // name of the primitive's ancestor at nameDepth (0: the top-level node; 1: its child, for GLBs wrapped in one root).
+// With nameDepth 0 (garage.glb), the nodes the room layout moves come back at their moved place.
 export function forEachPrimitive(json, visit, nameDepth) {
   const IDENT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const walk = function (idx, parent, depth, objName) {
     const n = json.nodes[idx];
     const world = mat4Mul(parent, nodeLocalMatrix(n));
     const name = depth <= (nameDepth || 0) ? n.name || "" : objName;
-    if (n.mesh !== undefined) json.meshes[n.mesh].primitives.forEach(function (p) { visit(name, world, p); });
+    const placed = !nameDepth && LAYOUT_MOVES.has(name) ? mat4Mul(LAYOUT_MOVES.get(name), world) : world;
+    if (n.mesh !== undefined) json.meshes[n.mesh].primitives.forEach(function (p) { visit(name, placed, p); });
     (n.children || []).forEach(function (c) { walk(c, world, depth + 1, name); });
   };
   json.scenes[json.scene || 0].nodes.forEach(function (i) { walk(i, IDENT, 0, ""); });
@@ -216,7 +218,6 @@ export async function buildCollision(repo) {
     const { json, bin } = parseGlb(buf);
     forEachPrimitive(json, function (name, m, prim) {
       if (src.skip.has(name)) return;
-      if (src.nameDepth === 0 && LAYOUT_MOVES.has(name)) m = mat4Mul(LAYOUT_MOVES.get(name), m);
       const { pos, idx } = decodePrimitive(draco, json, bin, prim);
       const w = new Float32Array(pos.length);
       for (let i = 0; i < pos.length; i += 3) {

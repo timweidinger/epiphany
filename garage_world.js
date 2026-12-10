@@ -19,7 +19,7 @@
   // Raster stand-ins for transmissive glass, lenses and liquids (the path tracer reads the same values):
   // [name fragment, opacity]. Transmission costs a second scene pass in raster, so these become thin blended layers.
   const SEE_THROUGH = [
-    ["gw_car_glass", 0.22], ["gw_car_headlamp_lens", 0.10], ["gw_car_bulb_glass", 0.25], ["gw_car_taillamp_lens", 0.78],
+    ["gw_car_glass", 0.22], ["gw_car_headlamp_lens", 0.16], ["gw_car_corner_lens", 0.55], ["gw_car_bulb_glass", 0.25], ["gw_car_taillamp_lens", 0.78],
     ["gw_int_cluster_lens", 0.12], ["gw_eng_coolant", 0.86],
   ];
 
@@ -27,14 +27,14 @@
   // the car, until garage.py places them there itself. Each move turns its nodes by rotateYDeg about the vertical
   // axis through pivot [x, z], then shifts them by offset [dx, dz]. game.html maps the bench's lights, cameras and
   // props through movePoint; tools/build_collision.mjs applies the same moves.
-  const BENCH_DX = 0.8;
+  const BENCH_DX = 1.0;
   const LAYOUT = [
     { nodes: ["workbench", "bench_tools", "bench_vise", "bench_calipers", "bench_blueprints", "assembly_mat", "prop_dyno_rig",
       "prop_dyno_gauge", "prop_dyno_dial", "dyno_fluid", "dyno_gauge_needle", "prop_lamp", "pegboard_panel", "pegboard_tools", "prop_ship_box",
       "prop_ship_lid", "wall_charts", "wall_flag", "wall_flag_hardware", "wall_flag_contact_ao"],
       pivot: [0, 0], rotateYDeg: 0, offset: [BENCH_DX, 0] },
     // The phone moves to the wall between the left chart and the pegboard
-    { nodes: ["prop_phone", "prop_phone_handset"], pivot: [0, 0], rotateYDeg: 0, offset: [-1.685, 0] },
+    { nodes: ["prop_phone", "prop_phone_handset"], pivot: [0, 0], rotateYDeg: 0, offset: [-1.485, 0] },
     { nodes: ["metal_shelving"], pivot: [0, 0], rotateYDeg: 0, offset: [0.35, 0] },
     // From the left wall (the car's aisle) to the right wall, turned to face the room
     { nodes: ["red_tool_chest"], pivot: [-2.98, -2.14], rotateYDeg: 180, offset: [5.98, 4.12] },

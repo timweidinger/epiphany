@@ -229,7 +229,7 @@ test("head bob is small and can be turned off", () => {
 test("looking down leans the head over the bench but never into tall objects", () => {
   const { nav, ctl } = world();
   const bench = collision.footprints.workbench;
-  assert.ok(ctl.setPose({ x: 0, z: bench[3] + R + 0.02, yaw: 0, pitch: -1.2 })); // at the bench, looking down at it
+  assert.ok(ctl.setPose({ x: (bench[0] + bench[2]) / 2, z: bench[3] + R + 0.02, yaw: 0, pitch: -1.2 })); // at the bench, looking down at it
   walk(ctl, 0, 0, 1, 60);
   const over = ctl.getPose();
   assert.ok(over.z - over.eyeZ > 0.2, "the head leans over the bench top");

@@ -33,9 +33,9 @@ OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "garage_car.glb")
 OUT_JSON = os.path.join(gw.REPO_ROOT, "assets", "garage_car.json")
 
 # Where the car stands in the garage (root position, glTF). Nose toward the back wall, square to the room: 0.90 m
-# of floor ahead of the nose, 0.70 m beside the driver's side, 0.84 m behind it, and 0.56 m to the bench's vise end
-# once garage_world.js moves the bench group.
-CAR_POS = (-1.85, 0.0, -0.04)
+# of floor ahead of the nose, 0.90 m beside the driver's side (0.66 m at the mirror), 0.84 m behind it, and 0.56 m
+# from the passenger front corner to the bench's vise end once garage_world.js moves the bench group.
+CAR_POS = (-1.65, 0.0, -0.04)
 CAR_POS = (-1.85, 0.0, -0.04)
 
 ARCH_PANELS = {"fender_l", "fender_r", "bumper_f", "bumper_r", "body", "door_rl", "door_rr", "strip_f", "strip_r",
@@ -75,6 +75,28 @@ def _tread_maps(size=512):
     return gw.np_image("gw_car_tire_color", col), gw.np_image("gw_car_tire_normal", nrm, "Non-Color")
 
 
+def _rib_normal(name, size, ribs, amp, vertical):
+    """Tiling normal map of parallel prism ribs: vertical flutes (slope along u) or horizontal ribs (along v)."""
+    t = (np.arange(size) + 0.5) / size
+    slope = amp * np.sin(2 * np.pi * ribs * t)
+    nrm = np.zeros((size, size, 3), np.float32)
+    if vertical:
+        nrm[..., 0] = slope[None, :]
+    else:
+        nrm[..., 1] = slope[:, None]
+    nrm[..., 2] = 1.0
+    nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
+    return gw.np_image(name, nrm * 0.5 + 0.5, "Non-Color")
+
+
+def _front_uv(bm, tile):
+    """UVs projected on the car's front or rear plane (Blender x and z), one texture tile per 'tile' meters."""
+    uv = bm.loops.layers.uv.verify()
+    for f in bm.faces:
+        for lp in f.loops:
+            lp[uv].uv = (lp.vert.co.x / tile, lp.vert.co.z / tile)
+
+
 def build_materials():
     m = {}
     m["paint"] = gw.pbr_material("_car_paint_placeholder", base=(0.020, 0.072, 0.050))  # replaced by car_paint's bake
@@ -92,11 +114,18 @@ def build_materials():
     m["jamb"] = gw.pbr_material("gw_car_door_jamb", base=(0.022, 0.070, 0.050), roughness=0.5, metallic=0.4, double_sided=True)
     m["rubber_2s"] = gw.pbr_material("gw_car_weatherstrip", base=(0.015, 0.015, 0.016), roughness=0.8, double_sided=True)
     m["rubber"] = gw.pbr_material("gw_car_rubber_seal", base=(0.015, 0.015, 0.016), roughness=0.85)
-    m["lens"] = gw.pbr_material("gw_car_headlamp_lens", base=(0.95, 0.96, 0.98), roughness=0.02, transmission=1.0, ior=1.49)
+    # Fifteen years of sun: the polycarbonate lenses are hazed and a little yellow, with molded prism flutes
+    m["lens"] = gw.pbr_material("gw_car_headlamp_lens", normal=_rib_normal("gw_car_lens_flutes", 128, 6, 0.55, True),
+                                base=(0.93, 0.89, 0.74), roughness=0.10, transmission=1.0, ior=1.49)
+    m["amber_lens"] = gw.pbr_material("gw_car_corner_lens", normal=_rib_normal("gw_car_corner_flutes", 128, 10, 0.6, True),
+                                      base=(1.0, 0.46, 0.06), roughness=0.08, transmission=0.9, ior=1.49)
+    m["condenser"] = gw.pbr_material("gw_car_condenser", normal=_rib_normal("gw_car_condenser_fins", 128, 32, 0.9, False),
+                                     base=(0.05, 0.05, 0.05), roughness=0.55, metallic=0.6)
     m["reflector"] = gw.pbr_material("gw_car_lamp_reflector", base=(0.92, 0.92, 0.93), roughness=0.18, metallic=1.0)
     m["amber"] = gw.pbr_material("gw_car_lamp_amber", base=(1.0, 0.42, 0.04), roughness=0.12, metallic=0.75)
     m["housing"] = gw.pbr_material("gw_car_lamp_housing", base=(0.05, 0.05, 0.055), roughness=0.6)
-    m["tail_red"] = gw.pbr_material("gw_car_taillamp_lens", base=(0.62, 0.015, 0.02), roughness=0.04, transmission=0.85, ior=1.49)
+    m["tail_red"] = gw.pbr_material("gw_car_taillamp_lens", normal=_rib_normal("gw_car_tail_prisms", 128, 8, 0.6, False),
+                                    base=(0.62, 0.015, 0.02), roughness=0.04, transmission=0.85, ior=1.49)
     m["tail_back"] = gw.pbr_material("gw_car_taillamp_reflector", base=(0.55, 0.05, 0.05), roughness=0.15, metallic=0.85)
     m["bulb"] = gw.pbr_material("gw_car_bulb_glass", base=(0.95, 0.95, 0.9), roughness=0.05, transmission=0.9)
     m["chrome"] = gw.pbr_material("gw_car_chrome", base=(0.90, 0.90, 0.92), roughness=0.10, metallic=1.0)
@@ -237,12 +266,23 @@ def build_lamp(bm, name, mats, root, kind):
     for v in [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]:
         v.co += n * (depth - 0.006)
     wall = set(g for g in res["geom"] if isinstance(g, bmesh.types.BMFace))
+    if kind == "head":
+        # The back becomes a parabolic reflector bowl around the bulb, deepest at its center
+        back = [v for v in housing.verts if not any(f in wall for f in v.link_faces) and abs(v.co.x) <= 0.60]
+        if back:
+            bx = [v.co.x for v in back]
+            bz = [v.co.z for v in back]
+            cx_, cz_ = (min(bx) + max(bx)) / 2, (min(bz) + max(bz)) / 2
+            hx_, hz_ = max((max(bx) - min(bx)) / 2, 0.01), max((max(bz) - min(bz)) / 2, 0.01)
+            for v in back:
+                r2 = ((v.co.x - cx_) / hx_) ** 2 + ((v.co.z - cz_) / hz_) ** 2
+                v.co -= n * 0.045 * max(0.0, 1.0 - r2)
     for f in housing.faces:
         if f in wall:
             f.material_index = 2
         elif kind == "head":
             c = f.calc_center_median()
-            f.material_index = 1 if abs(c.x) > 0.60 else 0
+            f.material_index = 3 if abs(c.x) > 0.60 else 0
         else:
             c = f.calc_center_median()
             f.material_index = 3 if abs(c.x) < 0.50 else 0
@@ -250,12 +290,13 @@ def build_lamp(bm, name, mats, root, kind):
     gw.obj_from_bm(name + "_housing", housing, hmats, parent=root, smooth_angle=50.0, recalc=False)
 
     inset_sheet(bm, 0.003, 0.003)
-    if kind == "tail":
-        for f in bm.faces:
-            if abs(f.calc_center_median().x) < 0.50:
-                f.material_index = 1
+    for f in bm.faces:
+        ax = abs(f.calc_center_median().x)
+        if (kind == "tail" and ax < 0.50) or (kind == "head" and ax > 0.60):
+            f.material_index = 1
     bmesh.ops.solidify(bm, geom=list(bm.faces), thickness=0.003)
-    lmats = [mats["lens"]] if kind == "head" else [mats["tail_red"], mats["lens"]]
+    _front_uv(bm, 0.06)
+    lmats = [mats["lens"], mats["amber_lens"]] if kind == "head" else [mats["tail_red"], mats["lens"]]
     lens = gw.obj_from_bm(name + "_lens", bm, lmats, parent=root, smooth_angle=50.0, recalc=False)
     if kind == "head":
         me = lens.data
@@ -276,19 +317,32 @@ def build_grille(bm, mats, root):
     ys = [v.co.y for v in bm.verts]
     back = bm.copy()
     for v in back.verts:
-        v.co -= n * 0.05
+        v.co -= n * 0.09
+    for f in back.faces:
+        f.material_index = 1  # the A/C condenser's fins, deep behind the bars
     res = bmesh.ops.extrude_edge_only(back, edges=[e for e in back.edges if e.is_boundary])
     for v in [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]:
-        v.co += n * 0.05
-    gw.obj_from_bm("car_grille_opening", back, [mats["gap"]], parent=root, recalc=False)
+        v.co += n * 0.09
+    for f in [g for g in res["geom"] if isinstance(g, bmesh.types.BMFace)]:
+        f.material_index = 0
+    _front_uv(back, 0.05)
+    gw.obj_from_bm("car_grille_opening", back, [mats["gap"], mats["condenser"]], parent=root, recalc=False)
     x0, x1 = min(xs), max(xs)
     z0, z1 = min(zs), max(zs)
     front = -max(ys)  # glTF z of the opening's frontmost point (Blender y = -z)
     sl = gw.new_bm()
-    for k in range(4):
-        zz = z0 + (z1 - z0) * (0.18 + 0.21 * k)
-        gw.bm_box(sl, (0.0, zz, front + 0.016), (x1 - x0 - 0.02, 0.010, 0.022), bevel=0.003, segs=2)
-    gw.obj_from_bm("car_grille_slats", sl, [mats["trim"]], parent=root)
+    for k in range(5):
+        zz = z0 + (z1 - z0) * (0.14 + 0.18 * k)
+        gw.bm_box(sl, (0.0, zz, front + 0.014), (x1 - x0 - 0.02, 0.009, 0.020), bevel=0.0042, segs=3)
+    # Egg-crate dividers behind the bars
+    nd = int((x1 - x0) / 0.045)
+    for k in range(1, nd):
+        xx = x0 + (x1 - x0) * k / nd
+        gw.bm_box(sl, (xx, (z0 + z1) / 2, front + 0.045), (0.004, z1 - z0 - 0.02, 0.05))
+    gw.bm_box(sl, (0.0, (z0 + z1) / 2, front + 0.045), (x1 - x0 - 0.02, 0.004, 0.05))
+    # A bright strip along the top bar
+    gw.bm_box(sl, (0.0, z0 + (z1 - z0) * 0.86 + 0.0047, front + 0.010), (x1 - x0 - 0.03, 0.0016, 0.010), mat=1)
+    gw.obj_from_bm("car_grille_slats", sl, [mats["trim"], mats["chrome"]], parent=root)
     # Center emblem: a chrome ring with an M (Meridian, invented)
     cy = z0 + (z1 - z0) * 0.5
     em = gw.new_bm()
@@ -493,6 +547,47 @@ def build_underbody(mats, root):
     gw.bm_box(ex, (-0.33, 0.22, 1.82), (0.42, 0.16, 0.36), bevel=0.04, segs=3)
     gw.bm_tube(ex, [(-0.45, 0.22, 1.98), (-0.47, 0.235, 2.10), (-0.47, 0.240, cf.TAIL_Z - 0.03)], 0.024, segs=14)
     gw.obj_from_bm("car_exhaust", ex, [mats["steel"]], parent=root)
+    # Seen from a crouch: the front subframe crossmember with its lower control arms, the fuel tank and its strap
+    sf = gw.new_bm()
+    fz = cf.FRONT_AXLE_Z
+    gw.bm_box(sf, (0, 0.215, fz + 0.12), (1.06, 0.07, 0.11), bevel=0.012)
+    for s in (-1, 1):
+        gw.bm_box(sf, (s * 0.42, 0.22, fz - 0.10), (0.08, 0.06, 0.55), bevel=0.01)
+        gw.bm_tube(sf, [(s * 0.50, 0.215, fz + 0.12), (s * 0.66, 0.245, fz + 0.02), (s * 0.70, 0.25, fz)], 0.018, segs=10)
+        gw.bm_tube(sf, [(s * 0.50, 0.215, fz - 0.14), (s * 0.66, 0.245, fz - 0.03), (s * 0.70, 0.25, fz)], 0.016, segs=10)
+    gw.bm_box(sf, (0.05, 0.235, cf.REAR_AXLE_Z - 0.42), (0.86, 0.15, 0.46), bevel=0.03, segs=2)
+    gw.bm_box(sf, (0.05, 0.158, cf.REAR_AXLE_Z - 0.42), (0.90, 0.004, 0.04))
+    gw.obj_from_bm("car_subframe", sf, [mats["steel"]], parent=root, smooth_angle=50.0)
+
+    # Contact shadow on the floor: soft under the body, dark where the tires meet the floor
+    w, h = 128, 304
+    xs = (np.arange(w) + 0.5) / w * 2.0 - 1.0
+    zs = (np.arange(h) + 0.5) / h * 4.8 - 2.4
+    X, Z = np.meshgrid(xs, zs)
+    qx, qz = np.abs(X) - (0.80 - 0.35), np.abs(Z) - (2.12 - 0.35)
+    sd = np.hypot(np.maximum(qx, 0), np.maximum(qz, 0)) + np.minimum(np.maximum(qx, qz), 0) - 0.35
+    body = 0.55 * np.clip((0.18 - sd) / 0.50, 0, 1) ** 1.5
+    tire = np.zeros_like(X)
+    for az in (cf.FRONT_AXLE_Z, cf.REAR_AXLE_Z):
+        for s in (-1, 1):
+            tire = np.maximum(tire, 0.9 * np.exp(-(((X - s * cf.TRACK / 2) / 0.11) ** 2 + ((Z - az) / 0.17) ** 2)))
+    a = 1 - (1 - body) * (1 - tire)
+    rgba = np.zeros((h, w, 4), np.float32)
+    rgba[..., 3] = a
+    img = gw.np_image("gw_car_contact_shadow", rgba, "Non-Color")
+    mat = gw.pbr_material("gw_car_contact_shadow", color=img, base=(0, 0, 0), roughness=1.0, alpha=True)
+    cs = gw.new_bm()
+    uv = cs.loops.layers.uv.verify()
+    corners = [(-1.0, -2.4), (1.0, -2.4), (1.0, 2.4), (-1.0, 2.4)]
+    vs = [cs.verts.new(gw.g2b(x, 0.003, z)) for x, z in corners]
+    f = cs.faces.new(vs[::-1])
+    for lp in f.loops:
+        g = b2g(lp.vert.co)
+        lp[uv].uv = ((g[0] + 1.0) / 2.0, (g[2] + 2.4) / 4.8)
+    cs.normal_update()
+    if f.normal.z < 0:
+        f.normal_flip()
+    gw.obj_from_bm("car_contact_shadow", cs, [mat], parent=root, recalc=False)
 
 
 # ---------------------------------------------------------------------------
