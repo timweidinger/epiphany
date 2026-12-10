@@ -366,6 +366,17 @@ body.fpLookFree #interactPrompt {
   margin-bottom: 4px;
 }
 
+/* A notice that arrives while David is speaking: its own line above his subtitle, which it never replaces. */
+#noticeLine {
+  max-width: min(640px, 100%);
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.35;
+  color: rgba(244, 239, 228, 0.92);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 12px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+
 /* Workbench Assembly Panel */
 #benchPanel {
   position: fixed;
@@ -444,40 +455,6 @@ body.fpLookFree #interactPrompt {
 .specRow span { font: 600 10px/1 var(--font-mono); text-transform: uppercase; color: var(--ink-dim); letter-spacing: 0.08em; }
 .specRow strong { font-size: 12px; font-weight: 500; color: #dbe5f0; }
 
-/* Torque Gauge */
-#torqueBox {
-  padding: 12px;
-  border-radius: 11px;
-  background: rgba(27, 22, 14, 0.95);
-  border: 1px solid var(--amber);
-}
-.torqueBarTrack {
-  position: relative;
-  height: 22px;
-  border-radius: 8px;
-  background: #0d1218;
-  border: 1px solid var(--line);
-  overflow: hidden;
-  margin: 8px 0;
-}
-.torqueZone {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 72%;
-  width: 16%;
-  background: rgba(56, 201, 138, 0.35);
-  box-shadow: inset 1px 0 0 var(--emerald), inset -1px 0 0 var(--emerald);
-}
-.torqueNeedle {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  background: var(--amber-hi);
-  box-shadow: 0 0 10px var(--amber);
-  left: 0%;
-}
 .partChecklist {
   display: flex;
   flex-direction: column;
@@ -928,7 +905,7 @@ body.fpPaused #fpLookHint { display: none !important; }
 #fpSettings .fpKeys { margin: 10px 0 12px; font: 500 11px/1.5 var(--font-mono); color: var(--ink-dim); }
 #fpSettings .fpKeysTouch { display: none; }
 /* While the panel is up the game is paused: its subtitle waits underneath instead of showing through. */
-body.fpPaused #subtitleBar, body.fpSettingsOpen #subtitleBar { visibility: hidden; }
+body.fpPaused #subtitleBar, body.fpSettingsOpen #subtitleBar, body.fpPaused #noticeLine, body.fpSettingsOpen #noticeLine { visibility: hidden; }
 #fpSettings .fpResume {
   width: 100%;
   padding: 8px 12px;
@@ -1376,12 +1353,11 @@ body.actsLocked #benchPanel { display: flex; flex-direction: row; flex-wrap: wra
 body.actsLocked #benchPanel.hidden { display: none; }
 body.actsLocked #benchPanel .panelHead { order: 3; margin: 0; }
 body.actsLocked #benchPanel .panelHead h2 { display: none; }
-body.actsLocked #benchPanel > div:has(#btnFitPart) { flex-wrap: nowrap !important; gap: 6px !important; }
+body.actsLocked #benchPanel > div:has(#btnBenchNext) { flex-wrap: nowrap !important; gap: 6px !important; }
 body.actsLocked #benchPanel button { min-height: 34px !important; padding: 0 12px; white-space: nowrap; }
 body.actsLocked #partSpecCard { flex: 1 1 180px; min-width: 0; margin: 0; padding: 0; background: none; border: 0; cursor: help; }
 body.actsLocked #partSpecCard .partIdx { display: inline; margin: 0 8px 0 0; }
 body.actsLocked #partSpecCard .partName { display: inline; font-size: 14px; }
-body.actsLocked #torqueBox { flex: 1 0 100%; }
 @media (min-width: 700px) {
   body.actsLocked:has(#benchPanel:not(.hidden)) { --epi-dock-cw: 0px; --epi-dock-gap: 0px; }
   body.actsLocked:has(#benchPanel:not(.hidden)) .epiR-dock { top: var(--epi-pad); left: 50%; right: auto; width: min(760px, calc(100vw - 120px)); transform: translateX(-50%); }
@@ -1397,7 +1373,7 @@ body.actsLocked.epiStalled #taskWord { color: rgba(252, 247, 236, 0.98); }
 body.workbenchActive #taskWord, body.stationActive #taskWord, body.epiCinematic #taskWord, body.fpPaused #taskWord, body.fpSettingsOpen #taskWord, body:has(#hud .epiNav.open) #taskWord { opacity: 0 !important; }
 @media (min-width: 1800px) and (min-height: 1000px) { body.actsLocked #taskWord { font-size: 17px; } }
 /* Desktop has Esc for the pause sheet; only touch keeps the menu button, and it opens the same sheet. */
-@media (hover: hover) and (pointer: fine) { body.actsLocked #hud .epiNavToggle { display: none !important; } }
+@media not all and (pointer: coarse) { body.actsLocked #hud .epiNavToggle { display: none !important; } }
 /* While paused, the pause sheet is the only thing on screen. */
 body.fpPaused #hud, body.fpSettingsOpen #hud { visibility: hidden; }
 #fpSettings .fpMenu { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 0; }
@@ -1511,7 +1487,7 @@ window.EPI_BOOT = (function () {
   "use strict";
   // The external scripts below, in order. tests/performance_engine.test.mjs keeps this list in step with the tags.
   // The later-act scripts in #laterActScripts join it through addCodeFiles when those acts are unlocked.
-  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js", "prologue_standins.js"];
+  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "car_steam.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js", "prologue_standins.js"];
   const WEIGHTS = { code: 0.25, models: 0.55, gpu: 0.12, frames: 0.08 };
   const frac = { code: 0, models: 0, gpu: 0, frames: 0 };
   const label = { code: "", models: "", gpu: "", frames: "" };
@@ -1525,6 +1501,9 @@ window.EPI_BOOT = (function () {
   const statusEl = document.getElementById("epiLoadStatus");
   const stepEls = el.querySelectorAll("#epiLoadSteps li");
   const titleLine = document.getElementById("titleBootLine");
+  // What the screen is opening. The garage prepares behind the title, so its title line counts every step; a
+  // prologue space mounts only when entered, so its title line counts the code alone.
+  let place = { noun: "the garage", ready: "Garage ready", codeOnly: false };
 
   function total() {
     let f = 0;
@@ -1533,8 +1512,8 @@ window.EPI_BOOT = (function () {
   }
   function paint() {
     if (titleLine) {
-      const pre = (WEIGHTS.code * frac.code + WEIGHTS.models * frac.models + WEIGHTS.gpu * frac.gpu) / (1 - WEIGHTS.frames);
-      titleLine.textContent = pre >= 1 ? "Garage ready" : "Loading the garage " + Math.floor(pre * 100) + "%  |  " + status;
+      const pre = place.codeOnly ? frac.code : (WEIGHTS.code * frac.code + WEIGHTS.models * frac.models + WEIGHTS.gpu * frac.gpu) / (1 - WEIGHTS.frames);
+      titleLine.textContent = pre >= 1 ? place.ready : "Loading " + place.noun + " " + Math.floor(pre * 100) + "%  |  " + status;
     }
     if (!shown) return;
     const f = total();
@@ -1599,8 +1578,18 @@ window.EPI_BOOT = (function () {
   } catch (_) {}
   paint();
 
+  // A new space starts its own pass: the screen names it and every step after the code starts over.
+  function begin(t) {
+    place = { noun: t.noun || place.noun, ready: t.ready || place.ready, codeOnly: !!t.codeOnly };
+    ["models", "gpu", "frames"].forEach(function (k) { frac[k] = 0; label[k] = ""; });
+    if (t.heading) el.querySelector(".elsTitle").textContent = t.heading;
+    if (t.models) el.querySelector('#epiLoadSteps li[data-step="models"] span').textContent = t.models;
+    paint();
+  }
+
   return {
     set: set,
+    begin: begin,
     show: show,
     lift: lift,
     isShown: function () { return shown; },
@@ -1684,6 +1673,7 @@ window.EPI_BOOT = (function () {
 
   <div id="crosshair"></div>
   <div class="epiR-bottom">
+    <div id="noticeLine" class="hidden"></div>
     <div id="subtitleBar" class="hidden">
       <span class="subSpeaker" id="subSpeaker"></span>
       <span id="subText"></span>
@@ -1705,19 +1695,8 @@ window.EPI_BOOT = (function () {
       <div class="benchTelTile emerald"><span>Unit COGS</span><b id="benchTelCogs">$22.50</b></div>
     </div>
     <div class="specCard" id="partSpecCard"></div>
-    <div id="torqueBox" class="hidden">
-      <div class="rowBetween">
-        <strong style="color:var(--amber-hi);font-size:12px;">CLICK-TO-TORQUE WRENCH</strong>
-        <span id="torqueVal" style="font-family:var(--font-mono);font-weight:700;color:var(--emerald);">0.0 / 12.0 Nm</span>
-      </div>
-      <div class="torqueBarTrack">
-        <div class="torqueZone"></div>
-        <div class="torqueNeedle" id="torqueNeedle"></div>
-      </div>
-      <button id="btnTorqueClick" class="btnPrimary" type="button" style="width:100%;min-height:38px;">Torque Click in Green Zone [Space]</button>
-    </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <button id="btnFitPart" class="btnPrimary" type="button" style="flex:1;min-height:40px;">Install Part</button>
+      <button id="btnBenchNext" class="btnPrimary hidden" type="button" style="flex:1;min-height:40px;"></button>
       <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded View [X]</button>
     </div>
     <div class="partChecklist" id="partChecklist"></div>
@@ -1912,6 +1891,7 @@ window.EPI_BOOT = (function () {
 <script src="vendor/three-bundle.js"></script>
 <script src="garage_lighting.js"></script>
 <script src="act1_materials.js"></script>
+<script src="car_steam.js"></script>
 <script src="valve_finish.js"></script>
 
 <!-- Inline Deterministic Simulation Engine -->
@@ -1952,6 +1932,7 @@ window.EPI_BOOT = (function () {
   const SIM = window.EPIPHANY_SIM;
   try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
   try { SIM.setPrologueEnabled(localStorage.getItem("epiphany_dev_prologue")); } catch (_) {}
+  try { SIM.setHandPackEnabled(localStorage.getItem("epiphany_dev_handpack")); } catch (_) {}
   if (!SIM || SIM.getActsUnlocked() < 2) return;
   const tpl = document.getElementById("laterActScripts");
   if (window.EPI_BOOT) window.EPI_BOOT.addCodeFiles(Array.prototype.map.call(tpl.content.querySelectorAll("script"), function (el) { return el.getAttribute("src"); }));
@@ -2934,16 +2915,32 @@ window.EPI_BOOT = (function () {
     }
   }, true);
 
-  let subtitleTimer = null;
+  let subtitleTimer = null, subtitleIsNotice = false;
   // ms: how long the line plays. Without it, a reading-time estimate of 65 ms per character, 4 s minimum.
   function showSubtitle(speaker, text, ms) {
     const bar = document.getElementById("subtitleBar");
+    subtitleIsNotice = false;
     document.getElementById("subSpeaker").textContent = speaker || "";
     document.getElementById("subText").textContent = text || "";
     bar.classList.toggle("thought", !speaker);
     bar.classList.toggle("noLabel", !speaker || speaker === "Narrator");
     bar.classList.remove("hidden");
     holdSubtitle(ms || Math.max(4000, String(text || "").length * 65));
+  }
+  // A notice while a line holds the subtitle (voiced, muted or a thought) goes on its own line above it for its
+  // reading time, so the line stays until it ends.
+  let noticeTimer = null;
+  function showNotice(text) {
+    if (subtitleIsNotice || document.getElementById("subtitleBar").classList.contains("hidden")) {
+      showSubtitle("", text);
+      subtitleIsNotice = true;
+      return;
+    }
+    const el = document.getElementById("noticeLine");
+    el.textContent = text;
+    el.classList.remove("hidden");
+    if (noticeTimer) GameTime.cancel(noticeTimer);
+    noticeTimer = GameTime.after(Math.max(3, text.length * 0.065), function () { el.classList.add("hidden"); });
   }
   function hideSubtitle() {
     if (subtitleTimer) { GameTime.cancel(subtitleTimer); subtitleTimer = null; }
@@ -3371,10 +3368,6 @@ window.EPI_BOOT = (function () {
     bronze: new THREE.MeshStandardMaterial({ color: 0xb67a44, metalness: 0.86, roughness: 0.32 }),
     steel: new THREE.MeshStandardMaterial({ color: 0xdbe2ea, metalness: 0.95, roughness: 0.16 }),
     epdm: new THREE.MeshStandardMaterial({ color: 0x16191d, metalness: 0.05, roughness: 0.78 }),
-    ghost: new THREE.MeshStandardMaterial({
-      color: 0x57bce8, emissive: 0x2277aa, emissiveIntensity: 0.9,
-      transparent: true, opacity: 0.38, roughness: 0.3, metalness: 0.2, depthWrite: false
-    }),
     oak: new THREE.MeshStandardMaterial({ map: TEX.oakColor, bumpMap: TEX.oakBump, bumpScale: 0.006, roughness: 0.58, metalness: 0.04 }),
     block: new THREE.MeshStandardMaterial({ map: TEX.blockColor, bumpMap: TEX.blockBump, bumpScale: 0.014, roughness: 0.88, metalness: 0.02 }),
     floor: new THREE.MeshStandardMaterial({ map: TEX.floorColor, roughness: 0.72, metalness: 0.06 }),
@@ -3388,103 +3381,9 @@ window.EPI_BOOT = (function () {
     coolant: new THREE.MeshStandardMaterial({ color: 0x2be38a, emissive: 0x0e6e42, emissiveIntensity: 0.65, roughness: 0.18, metalness: 0.1 })
   };
 
-  // ===================== Natural DSLR Indoor Garage Lighting Rig (Warm Overhead Shop Tubes + Tungsten Lamp) =====================
-  const hemiLight = new THREE.HemisphereLight(0x3a342c, 0x16120d, 0.18);
-  scene.add(hemiLight);
-
-  // Warm 3100K tungsten cone SpotLight from the green-shade banker's worklamp casting crisp 2048x2048 shadows (no white glare!)
-  const benchSpot = new THREE.SpotLight(0xffd298, 3.65, 6.4, Math.PI * 0.34, 0.66, 1.60);
-  benchSpot.position.set(-0.32, 1.38, -2.38);
-  benchSpot.target.position.set(0.00, 0.92, -2.47);
-  if (LOOKDEV && LOOKDEV.applyCleanShadowBias) {
-    LOOKDEV.applyCleanShadowBias(benchSpot, 2048, { near: 0.12, far: 6.2, bias: -0.00035, normalBias: 0.014, radius: 2.4 });
-  } else {
-    benchSpot.castShadow = true;
-    benchSpot.shadow.mapSize.set(2048, 2048);
-    benchSpot.shadow.camera.near = 0.12;
-    benchSpot.shadow.camera.far = 6.2;
-    benchSpot.shadow.bias = -0.00035;
-    benchSpot.shadow.normalBias = 0.014;
-    benchSpot.shadow.radius = 2.4;
-  }
-  scene.add(benchSpot);
-  scene.add(benchSpot.target);
-
-  // Subtle warm tungsten under-shade bounce (rebalanced for Cycles 6-bounce GI lightmap!)
-  const lampBounceLight = new THREE.PointLight(0xffb460, 0.22, 2.8, 1.9);
-  lampBounceLight.position.set(-0.14, 1.18, -2.26);
-  scene.add(lampBounceLight);
-
-  // Warm-neutral 4000K overhead twin-tube fluorescent shop light fill
-  const edisonLight = new THREE.PointLight(0xfff0d6, 0.44, 7.6, 1.75);
-  edisonLight.position.set(0.0, 2.48, -1.35);
-  scene.add(edisonLight);
-
-  // Subtle warm shelf accent grazing branded motor oil jugs & cream wall telephone on right
-  const shelfAccentLight = new THREE.PointLight(0xffc684, 0.30, 4.0, 1.85);
-  shelfAccentLight.position.set(1.72, 1.88, -1.85);
-  scene.add(shelfAccentLight);
-
-  // Subtle exterior moonlight key from West garage window (restrained so indoor metals keep neutral-warm DSLR tone!)
-  const windowLight = new THREE.DirectionalLight(0x889cb8, 0.09);
-  windowLight.position.set(-4.8, 2.25, 0.55);
-  windowLight.target.position.set(-0.6, 0.55, -0.75);
-  if (LOOKDEV && LOOKDEV.applyCleanShadowBias) {
-    LOOKDEV.applyCleanShadowBias(windowLight, 2048, { left: -3.8, right: 3.8, top: 3.2, bottom: -2.0, near: 0.5, far: 14.0 });
-  } else {
-    windowLight.castShadow = true;
-    windowLight.shadow.mapSize.set(2048, 2048);
-    windowLight.shadow.camera.left = -3.8;
-    windowLight.shadow.camera.right = 3.8;
-    windowLight.shadow.camera.top = 3.2;
-    windowLight.shadow.camera.bottom = -2.0;
-    windowLight.shadow.bias = -0.00035;
-    windowLight.shadow.normalBias = 0.024;
-  }
-  scene.add(windowLight);
-  scene.add(windowLight.target);
-
-  // Subtle exterior moonlight rim grazing upper cinderblock wall (restrained neutral-cool, never blue-flooding tools!)
-  const moonRimLight = new THREE.SpotLight(0x94a8c4, 0.14, 8.5, Math.PI * 0.34, 0.85, 1.6);
-  moonRimLight.position.set(-3.10, 2.05, -0.45);
-  moonRimLight.target.position.set(0.35, 1.55, -3.12);
-  scene.add(moonRimLight);
-  scene.add(moonRimLight.target);
-
-  // Golden morning dawn sunlight streaming horizontally from upper garage door glass panes toward wall telephone!
-  const dawnDoorLight = new THREE.DirectionalLight(0xffb44c, 0.0);
-  dawnDoorLight.position.set(0.45, 2.35, 3.85);
-  dawnDoorLight.target.position.set(0.85, 1.25, -2.85);
-  scene.add(dawnDoorLight);
-  scene.add(dawnDoorLight.target);
-
-  // Warm overhead garage-bay fluorescent shop-tube key light illuminating open-hood engine bay, slotted shelves & red rolling tool chest!
-  const bayWarmLight = new THREE.SpotLight(0xffdfb0, 3.85, 8.5, Math.PI * 0.52, 0.65, 1.38);
-  bayWarmLight.position.set(-1.35, 2.66, -1.15);
-  bayWarmLight.target.position.set(-2.05, 0.76, -1.05);
-  scene.add(bayWarmLight);
-  scene.add(bayWarmLight.target);
-
-  // Restrained overhead fill over left-wall slotted shelves & red rolling tool chest (Cycles GI lightmap carries smooth multi-bounce!)
-  const bayShelfFill = new THREE.PointLight(0xffd296, 0.78, 4.6, 1.75);
-  bayShelfFill.position.set(-2.10, 1.82, -1.68);
-  scene.add(bayShelfFill);
-
-  // Soft overhead-reflected fluorescent shop indirect fill lifting valve cover, finned alternator, radiator top tank & front grille!
-  const engineBayBounce = new THREE.PointLight(0xf4efe6, 0.92, 2.8, 1.65);
-  engineBayBounce.position.set(-1.26, 1.24, -1.36);
-  scene.add(engineBayBounce);
-
-  // Calibrated soft indirect fluorescent bounce aimed upward onto the open hood underside stamped X/H bracing & cutouts!
-  const hoodUnderBounce = new THREE.PointLight(0xf4efe6, 1.30, 3.2, 1.55);
-  hoodUnderBounce.position.set(-1.18, 1.06, -1.74);
-  scene.add(hoodUnderBounce);
-
-  // Warm neutral-tungsten key illuminating the cast-iron bench vise, bright brushed 6061 aluminum dyno rig, brass Bourdon gauge & stainless calipers!
-  const dynoBenchKey = new THREE.PointLight(0xffe8cc, 0.90, 3.0, 1.72);
-  dynoBenchKey.position.set(-0.84, 1.52, -1.80);
-  scene.add(dynoBenchKey);
-
+  // ===================== Garage lighting: the canonical fixtures in garage_lighting.js =====================
+  // The shop lights, the bench lamp and the morning sun are built there from real lumens, so raster, the path
+  // tracer and the room-bounce bake light the same room. The two lights below are story effects, 0 at idle.
   // Subtle physical emerald transmission tint from glycol sight cylinder (0.0 at idle -> zero fake neon glow!)
   const dynoGlowLight = new THREE.PointLight(0x168a28, 0.0, 1.2, 2.0);
   dynoGlowLight.position.set(-0.80, 1.10, -2.35);
@@ -3494,7 +3393,7 @@ window.EPI_BOOT = (function () {
   const eurekaLight = new THREE.PointLight(0x1a8832, 0.0, 1.8, 2.0);
   eurekaLight.position.set(-0.76, 1.24, -2.22);
   scene.add(eurekaLight);
-  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ THREE: THREE, lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
+  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ THREE: THREE, lookdev: LOOKDEV, scene: scene }) : null;
   const dynoReflections = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.createDynoReflections({ THREE: THREE, renderer: renderer, scene: scene }) : null;
   // Re-render the dyno's reflections once the room is complete and after each lighting change (never per frame).
   function scheduleDynoReflections() {
@@ -3564,6 +3463,9 @@ window.EPI_BOOT = (function () {
   const fxLampCone = new THREE.Mesh(fxLampConeGeo, fxLampConeMat);
   fxLampCone.position.set(-0.37, 1.40, -2.51);
   fxLampCone.rotation.set(0.08, 0.0, 0.44);
+  // Half length (0.44 m along the beam): the cone ends, faded out, just above the bench. At full length it ran
+  // through the mat, and where the mat cut it the glow drew a hard-edged bright oval across the parts.
+  fxLampCone.scale.setScalar(0.5);
   scene.add(fxLampCone);
 
   // 2. West Garage Window Volumetric Light Shaft (Cool Midnight Moonlight -> Golden Dawn Sunbeam!)
@@ -4441,7 +4343,6 @@ window.EPI_BOOT = (function () {
   const partTemplates = {};
   const partAnims = {}; // idx -> { t, stage, kin, fromPos, fromQuat } (see SIM.computeInstallPose)
   const partCentroids = {}; // idx -> bounding-box center in the part's own frame: the point a carried part pivots about
-  let torqueStagedIdx = 0; // flange bolt that is run down snug and waiting for the torque wrench
   const _kinAxis = new THREE.Vector3();
   const _kinSeat = new THREE.Vector3();
   const _kinA = new THREE.Vector3();
@@ -4451,8 +4352,6 @@ window.EPI_BOOT = (function () {
   const _kinEuler = new THREE.Euler();
   const _kinX = new THREE.Vector3(1, 0, 0);
   const _kinZero = new THREE.Vector3();
-  const TORQUE_WRENCH_FLEX = 0.1; // radians the handle gives while the needle climbs, before the bolt turns
-  let ghostMesh = null;
   let glbGarageLoaded = false;
   let glbThermolockLoaded = false;
   let glbCrewLoaded = false;
@@ -4494,11 +4393,9 @@ window.EPI_BOOT = (function () {
   assemblyRoot.add(torqueWrench);
 
   // ===================== Hands-on assembly: vise, tray labels, housing cutaway, verbs =====================
-  // Off unless localStorage.epiphany_dev_handson is "1", until every part and the torque wrench work by hand.
-  const HANDS_ON = (function () { try { return localStorage.getItem("epiphany_dev_handson") === "1"; } catch (_) { return false; } })();
   // The housing stands on its foot (local y = -0.0522, x -0.034..0.052, z +/-0.028) in a small soft-jaw vise.
   // The vise base lifts the whole assembly by its thickness.
-  const VISE_BASE = HANDS_ON ? 0.010 : 0;
+  const VISE_BASE = 0.010;
   const VISE_FOOT_HALF = 0.028;
   const VISE_OPEN = 0.008; // m the moving jaw stands off the foot when fully open
   const VISE_TURNS = 2;    // handle turns from open to clamped
@@ -4555,7 +4452,6 @@ window.EPI_BOOT = (function () {
     assemblyVise.add(handle);
     viseJaws.push(handle);
   })();
-  assemblyVise.visible = HANDS_ON;
   assemblyRoot.add(assemblyVise);
   const asmViseHandle = viseJaws[2];
   let viseClamp = 0; // 0 open, 1 clamped on the housing foot
@@ -4599,7 +4495,6 @@ window.EPI_BOOT = (function () {
     lab.userData.partIdx = 0;
     trayLabels.add(lab);
   }
-  trayLabels.visible = HANDS_ON;
   partsLayer.add(trayLabels);
 
   // Quarter cutaway of the housing (front and top, toward the bench camera) while internal parts go in.
@@ -4609,7 +4504,7 @@ window.EPI_BOOT = (function () {
   let housingCutHoldS = 0;
   let housingCutSide = false;
   const housingCutMats = [];
-  if (HANDS_ON) renderer.localClippingEnabled = true;
+  renderer.localClippingEnabled = true;
 
   function prepareHousingCutaway(housing) {
     housingCutMats.length = 0;
@@ -4649,9 +4544,14 @@ window.EPI_BOOT = (function () {
   const partLocalBoxes = {};
   const handsOnColliders = [];
   const handsOnViewport = { w: 1, h: 1 };
-  const VERB_LIB = HANDS_ON ? window.EPIPHANY_VERBS || null : null;
+  const VERB_LIB = window.EPIPHANY_VERBS || null;
   let handsOn = null;
   let handsOnFocusAmt = 0;
+  let benchGrabShown = false;
+  // After a part goes in it settles (its seat animation, the seat sound) before the next one can be taken up.
+  const SETTLE_S = 0.6;
+  let settleLeft = 0;
+  function handsOnSettling() { return settleLeft > 0 || Object.keys(partAnims).length > 0; }
   let handsOnYawBefore = null; // the player's own view angle before the camera turned to a hole; it goes back after
   const handsOnFocusPoint = new THREE.Vector3();
   let handsOnPointerId = null;
@@ -4793,6 +4693,7 @@ window.EPI_BOOT = (function () {
         }
         return handsOnColliders;
       },
+      isSettling: handsOnSettling,
       groundY: function (x, z, h) {
         if (h.id === "wrench") return benchTopY() + WRENCH_REST_LIFT;
         return TRAY_SLOTS[h.id] ? TRAY_SLOTS[h.id].y : 0.92;
@@ -4912,6 +4813,57 @@ window.EPI_BOOT = (function () {
       grip: { pos: new THREE.Vector3(0.032, 0.17, 0), quat: new THREE.Quaternion().setFromUnitVectors(_kinX, new THREE.Vector3(0, 1, 0)) },
       canGrab: function () { return handsOnBenchLive() && !wrenchOnBolt; }
     });
+  }
+
+  // Where a held part goes: a faint outline of it on its seat (never a solid block), gone once it is on the axis.
+  const handsGhost = new THREE.Group();
+  handsGhost.name = "assembly_hands_target";
+  handsGhost.visible = false;
+  assemblyRoot.add(handsGhost);
+  const handsGhostMat = new THREE.LineBasicMaterial({ color: 0xdfe8ef, transparent: true, opacity: 0.22, depthWrite: false });
+  let handsGhostIdx = 0;
+
+  function rebuildHandsGhost(idx) {
+    for (let k = handsGhost.children.length - 1; k >= 0; k--) {
+      const c = handsGhost.children[k];
+      handsGhost.remove(c);
+      c.geometry.dispose();
+    }
+    handsGhostIdx = idx;
+    const tpl = idx ? partTemplates[idx] || partMeshes[idx] : null;
+    if (!tpl) return;
+    const q = tpl.quaternion.clone(), p = tpl.position.clone();
+    tpl.position.set(0, 0, 0);
+    tpl.quaternion.identity();
+    tpl.updateMatrixWorld(true);
+    const base = new THREE.Matrix4().copy(tpl.matrixWorld).invert();
+    tpl.traverse(function (o) {
+      if (!o.isMesh || !o.geometry) return;
+      const line = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 35), handsGhostMat);
+      line.applyMatrix4(new THREE.Matrix4().multiplyMatrices(base, o.matrixWorld));
+      line.renderOrder = 2;
+      handsGhost.add(line);
+    });
+    tpl.position.copy(p);
+    tpl.quaternion.copy(q);
+    tpl.updateMatrixWorld(true);
+    const off = INSTALLED_OFFSETS[idx] || [0, 0, 0];
+    const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
+    handsGhost.position.set(off[0], off[1], off[2]);
+    handsGhost.rotation.set(rot[0], rot[1], rot[2]);
+  }
+
+  function updateHandsGhost() {
+    const id = handsOn.getHeld();
+    const show = VERB_LIB.showTargetOutline({
+      installedCount: state.installedParts.length,
+      settling: handsOnSettling(),
+      heldId: typeof id === "number" ? id : null,
+      heldPhase: handsOn.getHeldPhase(),
+      canInstall: typeof id === "number" && SIM.canInstallPart(state, id) && handsOnBenchLive()
+    });
+    if (show && id !== handsGhostIdx) rebuildHandsGhost(id);
+    handsGhost.visible = show;
   }
 
   function handFoley(kind) {
@@ -5426,7 +5378,7 @@ window.EPI_BOOT = (function () {
   // The garage stays behind the loading screen until its models and lighting are loaded, every texture is
   // uploaded, every shader is compiled (in parallel through compileAsync), and frames render steadily.
   // Nothing renders before that, so no first-use compile or upload can stall a frame the player sees.
-  const BOOT = window.EPI_BOOT || { set: function () {}, show: function () {}, lift: function () {}, isShown: function () { return false; }, attachMain: function () {} };
+  const BOOT = window.EPI_BOOT || { set: function () {}, begin: function () {}, show: function () {}, lift: function () {}, isShown: function () { return false; }, attachMain: function () {} };
   // Garage-specific parts of the loading screen; the stages, byte progress, watchdog and warm-up live in
   // PERF.createSceneGate (epiphany_perf.js), shared with the prologue spaces.
   const garagePrep = { texList: null, texIdx: 0, compileState: "idle", pbrState: "idle", reflState: "idle" };
@@ -5583,11 +5535,11 @@ window.EPI_BOOT = (function () {
     fallbackBytes: ASSET_BYTES,
     isAvailable: function (url) { return Object.prototype.hasOwnProperty.call(ASSET_BYTES, url); },
     spaces: {
-      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/plant_lot_collision.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" } },
+      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/plant_lot_collision.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" }, screen: { heading: "Opening the plant lot", models: "Lot models and lighting", noun: "the plant lot", ready: "Ready", codeOnly: true } },
       // plant_interior.glb is the entrance until epi-plant renames it; whichever ships is fetched.
-      plant_entrance: { files: ["assets/plant_entrance.glb", "assets/plant_entrance.json", "assets/plant_entrance_collision.json", "assets/plant_interior.glb", "assets/plant_interior.json", "assets/plant_interior_collision.json", "assets/ibl/ibl_factory_floor.hdr"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
-      plant_floor: { files: ["assets/plant_floor.glb", "assets/plant_floor.json", "assets/plant_floor_collision.json"], texts: { downloading: "Downloading the press floor", ready: "Press floor ready" } },
-      plant_road: { files: ["assets/plant_road.glb", "assets/plant_road.json"], texts: { downloading: "Downloading the drive home", ready: "Road ready" } },
+      plant_entrance: { files: ["assets/plant_entrance.glb", "assets/plant_entrance.json", "assets/plant_entrance_collision.json", "assets/plant_interior.glb", "assets/plant_interior.json", "assets/plant_interior_collision.json", "assets/ibl/ibl_factory_floor.hdr"], texts: { downloading: "Downloading the plant", ready: "Plant ready" }, screen: { heading: "Opening the plant", models: "Plant models and lighting", noun: "the plant", ready: "Ready", codeOnly: true } },
+      plant_floor: { files: ["assets/plant_floor.glb", "assets/plant_floor.json", "assets/plant_floor_collision.json"], texts: { downloading: "Downloading the press floor", ready: "Press floor ready" }, screen: { heading: "Opening the press floor", models: "Press floor models and lighting", noun: "the press floor", ready: "Ready", codeOnly: true } },
+      plant_road: { files: ["assets/plant_road.glb", "assets/plant_road.json"], texts: { downloading: "Downloading the drive home", ready: "Road ready" }, screen: { heading: "Heading home", models: "Road models and lighting", noun: "the drive home", ready: "Ready", codeOnly: true } },
       garage: { files: ["assets/garage_shell.glb", "assets/garage_car.glb", "assets/garage.glb", "assets/thermolock82.glb"], texts: { downloading: "Downloading garage models", ready: "Garage ready" } }
     },
     phases: {
@@ -5605,7 +5557,10 @@ window.EPI_BOOT = (function () {
   // the prologue, the garage (as without the switch) for a save past it.
   const savedProloguePhase = savedCampaign && savedCampaign.simState && savedCampaign.simState.phase === "prologue" && savedCampaign.simState.prologue ? savedCampaign.simState.prologue.phase : null;
   const PROLOGUE_BOOT = !!prologueSpaces && (!savedCampaign || !!savedProloguePhase);
-  if (PROLOGUE_BOOT) prologueSpaces.onPhase(savedProloguePhase || "lot");
+  if (PROLOGUE_BOOT) {
+    prologueSpaces.onPhase(savedProloguePhase || "lot");
+    BOOT.begin({ noun: "the plant", ready: "Ready", codeOnly: true });
+  }
   let garageGlbsStarted = false;
   // With the prologue on, a file the lot already fetched is parsed from that copy instead of downloaded again.
   function loadPrologueShared(loader, file, onLoad, onProgress, onError) {
@@ -5619,7 +5574,10 @@ window.EPI_BOOT = (function () {
     const v = WORLD && WORLD.getPrologueView ? WORLD.getPrologueView(state) : null;
     if (v && v.active) prologueSpaces.onPhase(v.phase);
     // Out of the title, the prologue and the plant, the garage is next: its loading screen shows while the models parse.
-    else if (!garageGlbsStarted && state.phase !== "title" && !plantActive) loadGarageGlbs();
+    else if (!garageGlbsStarted && state.phase !== "title" && !plantActive) {
+      BOOT.begin({ heading: "Opening the garage", models: "Garage models and lighting", noun: "the garage", ready: "Garage ready" });
+      loadGarageGlbs();
+    }
   }
   function leaveGarageGate() { garageGate.leave(); }
   function garageInputBlocked() { return garageGate.inputBlocked(); }
@@ -5802,11 +5760,7 @@ window.EPI_BOOT = (function () {
         const moved = function (name, p) { return GW ? GW.movePoint(name, p) : p.slice(); };
         const benchDx = GW ? GW.BENCH_DX : 0;
         partsLayer.position.x = benchDx;
-        benchSpot.position.set(-0.32 + benchDx, 1.38, -2.38);
-        benchSpot.target.position.set(0.00 + benchDx, 0.92, -2.47);
-        lampBounceLight.position.set(-0.14 + benchDx, 1.18, -2.26);
         fxLampCone.position.x = -0.37 + benchDx;
-        edisonLight.position.set(0.0, 2.48, -1.35);
 
         const phonePos = moved("prop_phone", (ip.prop_phone && ip.prop_phone.pos) || [1.48, 1.56, -3.1]);
         activePhoneHalo.position.set(phonePos[0], phonePos[1], phonePos[2] + 0.14);
@@ -5953,6 +5907,7 @@ window.EPI_BOOT = (function () {
               const pt = m.clone();
               pt.clearcoatNormalMap = null;
               m.userData.pathTracerMaterial = pt;
+              if (window.EPIPHANY_GARAGE_LIGHTING) window.EPIPHANY_GARAGE_LIGHTING.weatherCarPaint(THREE, m);
             }
           });
           scheduleCarReflections();
@@ -6003,7 +5958,7 @@ window.EPI_BOOT = (function () {
             clone.updateMatrixWorld(true);
             partCentroids[idx] = new THREE.Box3().setFromObject(clone).getCenter(new THREE.Vector3());
             partTemplates[idx] = clone.clone();
-            if (idx === 1 && HANDS_ON) prepareHousingCutaway(clone);
+            if (idx === 1) prepareHousingCutaway(clone);
             const old = partMeshes[idx];
             if (old && old.parent) old.parent.remove(old);
             partsLayer.add(clone);
@@ -6283,26 +6238,6 @@ window.EPI_BOOT = (function () {
     return factoryMachinesGlbPromise;
   }
 
-  function rebuildGhostForNextPart() {
-    if (ghostMesh && ghostMesh.parent) ghostMesh.parent.remove(ghostMesh);
-    ghostMesh = null;
-    const next = SIM.getNextPart(state);
-    if (!next) return;
-    const g = partTemplates[next.idx] ? partTemplates[next.idx].clone() : buildPartMesh(next.idx);
-    g.traverse(function (o) {
-      if (o.isMesh) {
-        o.material = MAT.ghost;
-        o.castShadow = false;
-      }
-    });
-    const off = INSTALLED_OFFSETS[next.idx];
-    g.position.set(off[0], off[1], off[2]);
-    if (INSTALLED_ROTS[next.idx]) g.rotation.set(INSTALLED_ROTS[next.idx][0], INSTALLED_ROTS[next.idx][1], INSTALLED_ROTS[next.idx][2]);
-    g.userData.isGhost = true;
-    g.userData.partIdx = next.idx;
-    assemblyRoot.add(g);
-    ghostMesh = g;
-  }
 
   // ===================== Exploded 3D CAD Brass Centerlines & Part Inspection =====================
   const CAD_GLB_EXPLODE_SCALE = 0.72;
@@ -6603,18 +6538,12 @@ window.EPI_BOOT = (function () {
     handsOnInstalledCount = state.installedParts.length;
     if (!installedSet.has(1)) setViseClamp(0);
     else if (state.installedParts.length > 1) setViseClamp(1);
-    if (torqueStagedIdx && (!torqueActive || state.installedParts.length + 1 !== torqueStagedIdx)) {
-      // The run was reset or restored under the wrench: the bolt goes back to the tray and the torque step starts over.
-      delete partAnims[torqueStagedIdx];
-      torqueStagedIdx = 0;
-      torqueActive = false;
-    }
     for (let i = 1; i <= 20; i++) {
       const m = partMeshes[i];
       if (!m) continue;
       if (installedSet.has(i)) {
         if (m.parent !== assemblyRoot) assemblyRoot.add(m);
-      } else if (i !== torqueStagedIdx && !(handsOn && (handsOn.owns(i) || i === handsOnSnugBolt))) {
+      } else if (!(handsOn && (handsOn.owns(i) || i === handsOnSnugBolt))) {
         if (m.parent !== partsLayer) partsLayer.add(m);
         m.position.copy(TRAY_SLOTS[i]);
         if (TRAY_ROTS[i]) m.rotation.set(TRAY_ROTS[i][0], TRAY_ROTS[i][1], TRAY_ROTS[i][2]);
@@ -6622,7 +6551,6 @@ window.EPI_BOOT = (function () {
     }
     updateExplodedVisuals(explodedAnim);
     syncGarageWorld();
-    rebuildGhostForNextPart();
     refreshPartHighlight();
     updateCadSpecStrip();
     markGarageShadowsDirty();
@@ -6751,7 +6679,6 @@ window.EPI_BOOT = (function () {
     hint_use_engine: "Press E to look at the engine bay.",
     hint_use_door: "Press E to go inside and sleep.",
     hint_engine_notes: "The valve goes in the upper coolant hose.",
-    hint_torque: "Click when the needle reaches the green band.",
     hint_built: "All twenty parts are in. Take it to the dyno.",
     hint_not_yet_phone: "Answer the wall phone before you go back inside.",
     hint_not_yet_dyno: "The dyno's still running.",
@@ -6787,7 +6714,7 @@ window.EPI_BOOT = (function () {
   // A notice answers what the player just did, so it shows at once: David reads it the first time per save
   // when he is free now, and otherwise its text shows silently and he reads it a later time.
   function hintNotice(id, also) {
-    if (hintVoiced(id) || AudioMgr.isVoicePlaying() || GameTime.now() < hintHoldUntil) showSubtitle("", HINT_TEXT[id]);
+    if (hintVoiced(id) || AudioMgr.isVoicePlaying() || GameTime.now() < hintHoldUntil) showNotice(HINT_TEXT[id]);
     else queueHint(id, null, also, true);
   }
 
@@ -7080,15 +7007,6 @@ window.EPI_BOOT = (function () {
           }
         }
       }
-
-      const targets = [];
-      const next = SIM.getNextPart(state);
-      if (next && !handsOn && partMeshes[next.idx]) targets.push(partMeshes[next.idx]);
-      if (ghostMesh && !handsOn) targets.push(ghostMesh);
-      const hits = targets.length ? raycaster.intersectObjects(targets, true) : [];
-      if (hits.length > 0 && next) {
-        attemptInstallNextPart();
-      }
     }
   });
 
@@ -7135,10 +7053,6 @@ window.EPI_BOOT = (function () {
     if (k === "r" && cameraMode === "workbench" && handsOn && handsOn.flip()) {
       e.preventDefault();
     }
-    if (k === " " && cameraMode === "workbench" && torqueActive) {
-      e.preventDefault();
-      commitTorqueClick();
-    }
   });
 
   // Touch D-Pad
@@ -7151,10 +7065,7 @@ window.EPI_BOOT = (function () {
   });
   document.getElementById("btnTouchInteract").addEventListener("click", function () { FP.useTarget(); });
 
-  // ===================== Workbench 20-Part Assembly + Click-to-Torque =====================
-  let torqueActive = false;
-  let torquePhase = 0;
-  let torqueCurrentNm = 0;
+  // ===================== Workbench 20-Part Assembly (parts go in by hand, see assembly_verbs.js) =====================
 
   function renderBenchUI() {
     const subTabs = document.getElementById("subTabs");
@@ -7167,8 +7078,7 @@ window.EPI_BOOT = (function () {
 
     const next = SIM.getNextPart(state);
     const specCard = document.getElementById("partSpecCard");
-    const btnFit = document.getElementById("btnFitPart");
-    const torqueBox = document.getElementById("torqueBox");
+    const btnNext = document.getElementById("btnBenchNext");
 
     // Live Workbench Precision Tolerance, Torque & COGS Telemetry
     const focusIdx = inspectedPartIdx || (next ? next.idx : 20);
@@ -7183,20 +7093,18 @@ window.EPI_BOOT = (function () {
       telCogs.textContent = "$" + focusSpec.unitCostUsd.toFixed(2) + " / $" + SIM.getTotalBomCogs().toFixed(0);
     }
 
-    btnFit.disabled = false;
+    btnNext.classList.toggle("hidden", !!next);
     if (!next) {
       const benchCard = WORLD.getBenchCard(state);
-      torqueActive = false;
-      torqueBox.classList.add("hidden");
       specCard.innerHTML =
         '<div class="partIdx" style="color:var(--emerald);">20 / 20 COMPLETE | THERMOLOCK-82</div>' +
         '<div class="partName">' + benchCard.title + '</div>' +
         '<div class="specRow"><span>Tolerance Stack</span><strong>+/- 0.015 mm Bore | 0.03 mm Flange Flatness</strong></div>' +
         '<div class="specRow"><span>Torque Verification</span><strong>3x M6 flange bolts at 12.0 Nm</strong></div>' +
         '<div class="specRow keep"><span>Next Step</span><strong>' + benchCard.next + '</strong></div>';
-      btnFit.textContent = benchCard.button;
-      btnFit.disabled = !benchCard.enabled;
-      btnFit.onclick = function () {
+      btnNext.textContent = benchCard.button;
+      btnNext.disabled = !benchCard.enabled;
+      btnNext.onclick = function () {
         if (benchCard.action === "console") { setCameraMode("fp"); toggleFactoryConsole(true, "ops"); }
         else setCameraMode(benchCard.action);
       };
@@ -7208,19 +7116,6 @@ window.EPI_BOOT = (function () {
         '<div class="specRow"><span>Material</span><strong>' + next.material + '</strong></div>' +
         '<div class="specRow"><span>Function</span><strong>' + next.role + '</strong></div>' +
         '<div class="specRow"><span>Tooling</span><strong>' + next.tool + '</strong></div>';
-
-      if (next.needsTorque && torqueActive) {
-        torqueBox.classList.remove("hidden");
-        btnFit.classList.add("hidden");
-      } else {
-        torqueBox.classList.add("hidden");
-        // Parts go in by hand in the scene; only the torque bolts still use the button.
-        btnFit.classList.toggle("hidden", !!handsOn);
-        btnFit.textContent = next.needsTorque
-          ? ("Torque Bolt #" + (next.idx - 16) + " (12.0 Nm)")
-          : ("Install Part #" + next.idx);
-        btnFit.onclick = attemptInstallNextPart;
-      }
     }
 
     const btnExplode = document.getElementById("btnExplode");
@@ -7243,36 +7138,6 @@ window.EPI_BOOT = (function () {
     updateCadSpecStrip();
   }
 
-  function attemptInstallNextPart() {
-    const next = SIM.getNextPart(state);
-    if (!next) {
-      setCameraMode("dyno");
-      return;
-    }
-    if (next.needsTorque && !torqueActive) {
-      torqueActive = true;
-      torquePhase = 0;
-      torqueStagedIdx = next.idx;
-      startPartInstallAnim(next.idx, "snug");
-      AudioMgr.playSfx("sfx_ratchet");
-      renderBenchUI();
-      return;
-    }
-    executePartInstall(next.idx, next.torqueNm || 0);
-  }
-
-  function commitTorqueClick() {
-    const next = SIM.getNextPart(state);
-    if (!next || !next.needsTorque) return;
-    if (torqueCurrentNm >= 10.8 && torqueCurrentNm <= 13.2) {
-      torqueActive = false;
-      executePartInstall(next.idx, torqueCurrentNm);
-    } else {
-      AudioMgr.playSfx("sfx_ratchet");
-      if (SPATIAL_AUDIO) SPATIAL_AUDIO.playTorqueClick({ torqueNm: torqueCurrentNm, targetNm: 12.0, inSpec: false });
-      hintNotice("hint_torque");
-    }
-  }
 
   function getPartKinematics(idx) {
     if (glbThermolockLoaded) return SIM.ASSEMBLY_KINEMATICS[idx];
@@ -7286,7 +7151,7 @@ window.EPI_BOOT = (function () {
     const m = partMeshes[idx];
     if (!m) return;
     assemblyRoot.attach(m);
-    partAnims[idx] = { t: 0, stage: stage, kin: getPartKinematics(idx), fromPos: m.position.clone(), fromQuat: m.quaternion.clone(), flex: 0 };
+    partAnims[idx] = { t: 0, stage: stage, kin: getPartKinematics(idx), fromPos: m.position.clone(), fromQuat: m.quaternion.clone() };
   }
 
   // byHand: the player already put the part on its seat with the hands-on verbs, so there is nothing to animate.
@@ -7296,6 +7161,7 @@ window.EPI_BOOT = (function () {
     const res = SIM.installPart(state, idx, torqueReading);
     if (!res.ok) return;
     state = res.state;
+    settleLeft = SETTLE_S;
     const playSeatSound = function () {
       AudioMgr.playSfx(part.sfx);
       if (SPATIAL_AUDIO) {
@@ -7306,12 +7172,9 @@ window.EPI_BOOT = (function () {
         }
       }
     };
-    // A bolt staged under the wrench finishes running down, then takes the final pull to torque.
     if (byHand) {
       if (handsOn) handsOn.markSeated(idx);
-    } else if (torqueStagedIdx === idx && partAnims[idx]) partAnims[idx].thenTorque = true;
-    else startPartInstallAnim(idx, "full");
-    torqueStagedIdx = 0;
+    } else startPartInstallAnim(idx, "full");
     // The seat or torque click sounds when the part actually lands.
     if (partAnims[idx]) partAnims[idx].onSeat = playSeatSound;
     else playSeatSound();
@@ -7352,7 +7215,6 @@ window.EPI_BOOT = (function () {
   }
 
   document.getElementById("btnExplode").addEventListener("click", function () { toggleExplodedView(); });
-  document.getElementById("btnTorqueClick").addEventListener("click", commitTorqueClick);
   document.getElementById("btnCloseBench").addEventListener("click", function () { setCameraMode("fp"); });
 
   // ===================== Benchtop Thermal Dyno Rig & Eureka Moment =====================
@@ -7385,7 +7247,12 @@ window.EPI_BOOT = (function () {
 
     document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed || rigEmpty);
     document.getElementById("dynoPanel").dataset.phase = rigEmpty ? "empty" : d.completed ? "done" : d.running ? "running" : "idle";
-    document.getElementById("btnGoPack").classList.toggle("hidden", !d.completed || state.packedPrototype);
+    document.getElementById("btnGoPack").classList.toggle("hidden", ACTS_LOCKED || !d.completed || state.packedPrototype);
+    // Act 1 shows no status buttons: Run appears only while the cycle can start; the box is a walk away.
+    if (ACTS_LOCKED) {
+      btnRun.classList.toggle("hidden", !canRun);
+      if (canRun) btnRun.textContent = "Run";
+    }
     drawDynoGauge(rigEmpty ? 22.0 : d.tempC, 0, rigEmpty ? 0 : d.strokeMm);
   }
 
@@ -7425,6 +7292,12 @@ window.EPI_BOOT = (function () {
     } else {
       btnPack.textContent = "Pack in Foam, Print Slip & Tape Box";
     }
+    // Act 1 shows no status buttons: only the action the player can take now, in one word. Sleep is at the door.
+    if (ACTS_LOCKED) {
+      btnPack.classList.toggle("hidden", !can.ok);
+      if (can.ok) btnPack.textContent = "Pack";
+      btnSleep.classList.add("hidden");
+    }
   }
 
   document.getElementById("btnPackShip").addEventListener("click", function () {
@@ -7450,19 +7323,6 @@ window.EPI_BOOT = (function () {
       scene.background = new THREE.Color("#1d242e");
       scene.fog = new THREE.FogExp2("#221e1a", 0.028);
       scene.environment = envMorning;
-      hemiLight.color.setHex(0xffd69e);
-      hemiLight.groundColor.setHex(0x281c12);
-      hemiLight.intensity = 0.30;
-      windowLight.color.setHex(0xffb958);
-      windowLight.intensity = 2.35;
-      moonRimLight.color.setHex(0xffc978);
-      moonRimLight.intensity = 0.55;
-      dawnDoorLight.color.setHex(0xffaf45);
-      dawnDoorLight.intensity = 1.85;
-      benchSpot.intensity = 1.6;
-      lampBounceLight.intensity = 0.18;
-      edisonLight.intensity = 0.18;
-      shelfAccentLight.intensity = 0.22;
       winGlowMat.color.setHex(0xffe0a0);
       // Sunlit dust is a faint, nearly neutral haze; strong amber shafts tinted everything seen through them.
       windowBeamMat.color.setHex(0xffdcb4);
@@ -7485,18 +7345,6 @@ window.EPI_BOOT = (function () {
       scene.background = new THREE.Color("#0c0a08");
       scene.fog = new THREE.FogExp2("#0d0b09", 0.024);
       scene.environment = envNight;
-      hemiLight.color.setHex(0x3a342c);
-      hemiLight.groundColor.setHex(0x16120d);
-      hemiLight.intensity = 0.18;
-      windowLight.color.setHex(0x889cb8);
-      windowLight.intensity = 0.09;
-      moonRimLight.color.setHex(0x94a8c4);
-      moonRimLight.intensity = 0.14;
-      dawnDoorLight.intensity = 0.0;
-      benchSpot.intensity = 3.55;
-      lampBounceLight.intensity = 0.22;
-      edisonLight.intensity = 0.44;
-      shelfAccentLight.intensity = 0.30;
       winGlowMat.color.setHex(0x6e8cb4);
       windowBeamMat.color.setHex(0x5876a0);
       windowBeamMat.opacity = 0.035;
@@ -8218,57 +8066,8 @@ window.EPI_BOOT = (function () {
         maxSamples: 128,
         enableDenoise: true,
         buildLights: function (T, TPT) {
-          const lights = [];
-          if (!TPT || typeof TPT.ShapedAreaLight !== "function") return lights;
-
-          // Warm banker's desk lamp over oak workbench, dyno rig, calipers & Wilton vise
-          const deskLampArea = new TPT.ShapedAreaLight(0xffc27a, 34.0, 0.22, 0.22);
-          deskLampArea.isCircular = true;
-          const bx = partsLayer.position.x;  // the bench group's layout shift
-          deskLampArea.position.set(-0.58 + bx, 1.54, -2.26);
-          deskLampArea.lookAt(-0.82 + bx, 0.94, -2.36);
-          lights.push(deskLampArea);
-
-          const dynoBackBounce = new TPT.ShapedAreaLight(0xffdba6, 15.0, 0.28, 0.22);
-          dynoBackBounce.position.set(-0.78 + bx, 1.24, -2.72);
-          dynoBackBounce.lookAt(-0.80 + bx, 1.04, -2.34);
-          lights.push(dynoBackBounce);
-
-          const benchShopArea = new TPT.ShapedAreaLight(0xffe8c6, 15.5, 1.50, 0.28);
-          benchShopArea.position.set(-0.45 + bx, 2.52, -1.35);
-          benchShopArea.lookAt(-0.65 + bx, 0.90, -2.25);
-          lights.push(benchShopArea);
-
-          // Overhead fluorescent shop tubes illuminating car bay, open-hood engine bay & shelves. Aimed at the sedan
-          // at x -1.65: cowl (z -1.0), engine bay center (z -1.5) and engine front (z -1.6); hood hinged at the cowl.
-          const carBayStrip = new TPT.ShapedAreaLight(0xfff1d8, 56.0, 1.55, 0.36);
-          carBayStrip.position.set(-0.82, 2.48, -1.78);
-          carBayStrip.lookAt(-1.65, 0.85, -1.00);
-          lights.push(carBayStrip);
-
-          const centerBayStrip = new TPT.ShapedAreaLight(0xffebd0, 38.0, 1.40, 0.34);
-          centerBayStrip.position.set(-0.14, 2.46, -0.58);
-          centerBayStrip.lookAt(-1.65, 0.80, -1.50);
-          lights.push(centerBayStrip);
-
-          // Bounce fill for the raised hood's underside, which the overhead strips cannot reach. It sits above the
-          // radiator support and faces back and up, so from the front of the car only its unlit back is in view.
-          const hoodUnderBounceArea = new TPT.ShapedAreaLight(0xf4efe6, 11.5, 0.9, 0.4);
-          hoodUnderBounceArea.position.set(-1.65, 1.0, -1.92);
-          hoodUnderBounceArea.lookAt(-1.65, 1.45, -1.0);
-          lights.push(hoodUnderBounceArea);
-
-          const engineFrontFill = new TPT.ShapedAreaLight(0xfff4e4, 21.0, 1.35, 0.36);
-          engineFrontFill.position.set(-0.98, 2.26, -2.02);
-          engineFrontFill.lookAt(-1.50, 0.72, -1.60);
-          lights.push(engineFrontFill);
-
-          const windowPortal = new TPT.ShapedAreaLight(0x8eaed8, 3.0, 1.25, 0.95);
-          windowPortal.position.set(-3.28, 1.72, -0.35);
-          windowPortal.lookAt(0.0, 1.15, -1.15);
-          lights.push(windowPortal);
-
-          return lights;
+          if (!garageLighting || !TPT || typeof TPT.ShapedAreaLight !== "function") return [];
+          return garageLighting.buildPathTracerLights(T, TPT);
         },
         onStatusChange: updatePathTraceHud
       })
@@ -8772,7 +8571,18 @@ window.EPI_BOOT = (function () {
     updateHud();
     // In Act 1 David reads the keys and the subtitle shows them, so there is no key card.
     if (!ACTS_LOCKED) HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"], ["Tab", "Console"]]);
-    else if (HINT_KEYS_OK) queueHint("hint_keys", null, null, true);
+    else if (HINT_KEYS_OK) {
+      // Only once the player is on foot: not in a car seat, a close-up or a scripted shot.
+      const onFoot = function () { return cameraMode === "fp" && !FP.isFocused() && !hudCinematic; };
+      if (onFoot()) queueHint("hint_keys", onFoot, null, true);
+      else {
+        const keysWatch = GameTime.every(0.5, function () {
+          if (!onFoot()) return;
+          GameTime.cancel(keysWatch);
+          queueHint("hint_keys", onFoot, null, true);
+        });
+      }
+    }
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
 
     const titleEl = document.getElementById("titleScreen");
@@ -9027,14 +8837,23 @@ window.EPI_BOOT = (function () {
     }
 
     // A plant space renders through this path behind its own loading screen; otherwise the garage's gates it.
-    if (plantActive ? (plantGate && !plantGate.tick(nowMs)) : !garageGateTick(nowMs)) return;
+    // Before its models start loading (the prologue switch starts the player in the plant) the garage is not drawn.
+    if (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs))) return;
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
     // 2a. Hands-on assembly: the part in the hand, the vise handle and the housing cutaway.
     if (handsOn) {
       syncHandsOnBounds();
+      settleLeft = Math.max(0, settleLeft - dt);
       handsOn.update(dt);
+      updateHandsGhost();
+      // While a hand holds a part or a tool, the HUD fades out of the way (epiphany_hud.js reads this class).
+      const grabbing = handsOn.isBusy();
+      if (grabbing !== benchGrabShown) {
+        benchGrabShown = grabbing;
+        document.body.classList.toggle("benchGrab", grabbing);
+      }
       updateHousingCutaway(dt, handsOn.getFocus());
     }
 
@@ -9046,24 +8865,19 @@ window.EPI_BOOT = (function () {
       const idx = parseInt(animKeys[k], 10);
       const a = partAnims[idx];
       const m = partMeshes[idx];
-      if (!m || (idx !== torqueStagedIdx && state.installedParts.indexOf(idx) === -1)) {
+      if (!m || state.installedParts.indexOf(idx) === -1) {
         delete partAnims[idx];
         continue;
       }
       a.t += dt;
-      let pose = SIM.computeInstallPose(a.kin, a.t, a.stage);
-      if (a.stage === "snug" && pose.done && a.thenTorque) {
-        a.stage = "torque";
-        a.t = 0;
-        pose = SIM.computeInstallPose(a.kin, 0, "torque");
-      }
-      if (pose.done && a.onSeat && a.stage !== "snug") {
+      const pose = SIM.computeInstallPose(a.kin, a.t, a.stage);
+      if (pose.done && a.onSeat) {
         a.onSeat();
         a.onSeat = null;
       }
       const seat = SIM.computeExplodedPosition(INSTALLED_OFFSETS[idx], EXPLODED_OFFSETS[idx] || SIM.BOM_PARTS[idx - 1].explodeVec, explodedAnim, getActiveExplodeScale());
       const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
-      if (pose.done && a.stage !== "snug" && (a.stage !== "torque" || a.t >= pose.duration + 0.25)) {
+      if (pose.done) {
         m.position.set(seat[0], seat[1], seat[2]);
         m.rotation.set(rot[0], rot[1], rot[2]);
         m.scale.set(1, 1, 1);
@@ -9100,15 +8914,6 @@ window.EPI_BOOT = (function () {
         m.scale.setScalar(sq);
         m.scale.setComponent(Math.abs(a.kin.axis[0]) > 0.5 ? 0 : (Math.abs(a.kin.axis[1]) > 0.5 ? 1 : 2), 1.0 / Math.sqrt(sq));
       }
-      if (a.kin.wrenchStartDeg !== undefined && (a.stage === "torque" || (a.stage === "snug" && pose.done))) {
-        // Handle flexes as the needle climbs, then wrench and bolt turn together through the final torque angle.
-        if (a.stage === "snug") a.flex = (torqueCurrentNm / 15.0) * TORQUE_WRENCH_FLEX;
-        const turned = a.stage === "torque" ? a.kin.torqueAngle - pose.spin : 0;
-        torqueWrench.quaternion.setFromAxisAngle(_kinAxis, a.kin.wrenchStartDeg * Math.PI / 180 - a.flex - turned)
-          .multiply(_kinQ2.setFromUnitVectors(_kinX, _kinAxis));
-        torqueWrench.position.copy(_kinSeat).addScaledVector(_kinAxis, 0.011);
-        torqueWrench.visible = true;
-      }
     }
 
     const explodedTarget = state.explodedView ? 1.0 : 0.0;
@@ -9124,26 +8929,6 @@ window.EPI_BOOT = (function () {
     }
     if ((hoveredPartIdx || inspectedPartIdx) && cadSelectRingMat.opacity > 0.01) {
       cadSelectRingMat.opacity = 0.72 + Math.sin(elapsed * 5.2) * 0.22;
-    }
-
-    // 3. Blueprint ghost pulse & next-part highlight hover
-    const nextPart = SIM.getNextPart(state);
-    const nextByButton = !handsOn;
-    if (ghostMesh) {
-      ghostMesh.visible = !torqueStagedIdx && !!nextByButton && garageWorld.nextPartGhost;
-      MAT.ghost.opacity = 0.28 + Math.sin(elapsed * 4.5) * 0.14;
-    }
-    if (nextByButton && nextPart && partMeshes[nextPart.idx] && !partAnims[nextPart.idx]) {
-      partMeshes[nextPart.idx].position.y = TRAY_SLOTS[nextPart.idx].y + Math.sin(elapsed * 5.0) * 0.006;
-    }
-
-    // 4. Torque wrench needle oscillation when tightening M6 flange bolts
-    if (torqueActive) {
-      torquePhase += dt * 2.4;
-      const sweep = (Math.sin(torquePhase) + 1) * 0.5; // 0..1
-      torqueCurrentNm = Number((sweep * 15.0).toFixed(1));
-      document.getElementById("torqueNeedle").style.left = (sweep * 97) + "%";
-      document.getElementById("torqueVal").textContent = torqueCurrentNm.toFixed(1) + " / 12.0 Nm";
     }
 
     // 5. Thermal Dyno simulation tick + Rotameter float & Eureka bloom
@@ -9669,10 +9454,14 @@ window.EPI_BOOT = (function () {
     audio: AudioMgr,
     toggleMute: function () { return AudioMgr.toggleMute(); },
     assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
-    installNextPart: attemptInstallNextPart,
+    // Scripts that skip the hand work: the next part goes straight onto its seat (bolts at 12.0 Nm).
+    installNextPart: function () {
+      const next = SIM.getNextPart(state);
+      if (next) executePartInstall(next.idx, next.torqueNm || 0);
+    },
     // Hands-on assembly: state, and screen pixels of world points so scripts can drive the real pointer.
     handsOn: {
-      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt }) : null; },
+      state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible }) : null; },
       screenOf: function (x, y, z) {
         const v = new THREE.Vector3(x, y, z).project(camera);
         return { x: (v.x + 1) * 0.5 * window.innerWidth, y: (1 - v.y) * 0.5 * window.innerHeight };
@@ -9708,7 +9497,10 @@ window.EPI_BOOT = (function () {
         return { hover: handsOn ? handsOn.hover(raycaster.ray) : null, element: el ? (el.id || el.tagName) : null };
       }
     },
-    commitTorque: function (nm) { torqueCurrentNm = nm || 12.0; commitTorqueClick(); },
+    commitTorque: function (nm) {
+      const next = SIM.getNextPart(state);
+      if (next && next.needsTorque) executePartInstall(next.idx, nm || 12.0);
+    },
     getInstallTelemetry: function (idx) {
       const m = partMeshes[idx];
       const a = partAnims[idx];
@@ -9719,7 +9511,6 @@ window.EPI_BOOT = (function () {
         inAssembly: !!m && m.parent === assemblyRoot,
         stage: a ? a.stage : null,
         t: a ? a.t : null,
-        staged: torqueStagedIdx === idx,
         wrenchVisible: torqueWrench.visible,
         wrenchQuat: torqueWrench.quaternion.toArray(),
         wrenchPos: torqueWrench.position.toArray()

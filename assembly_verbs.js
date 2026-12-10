@@ -208,6 +208,14 @@
   //   transform that holds parts in the hand), carryY (m, world height of the hand), viewport() -> { w, h },
   //   colliders() -> [Box3 in frame coordinates], groundY(x, z, holdable) -> rest height for a part set down there,
   //   bounds: { minX, maxX, minZ, maxZ } (world), onEvent(type, data) }
+  // Whether the faint outline marking a held part's seat shows: never before the first part (the housing) is in,
+  // never while the last installed part is still settling, and only while an installable part is held but not yet
+  // on its hole's axis.
+  function showTargetOutline(o) {
+    return o.installedCount >= 1 && !o.settling && o.heldId !== null && o.heldId !== undefined && !!o.canInstall && o.heldPhase !== "engaged";
+  }
+
+  // cfg.isSettling() (optional): true while the last installed part is still settling; picking up waits for it.
   function createBench(cfg) {
     const THREE = cfg.THREE;
     const camera = cfg.camera;
@@ -277,6 +285,8 @@
 
     function grabbable(h) {
       if (h.state === "held" || h.state === "falling") return false;
+      // The last part is still settling into its seat: nothing new can be picked up yet.
+      if (cfg.isSettling && cfg.isSettling()) return false;
       return !h.canGrab || h.canGrab(h.state);
     }
 
@@ -755,6 +765,7 @@
     }
 
     function getHeld() { return held ? held.h.id : null; }
+    function getHeldPhase() { return held ? held.phase : null; }
     function isBusy() { return !!(held || knobDrag); }
 
     function owns(id) {
@@ -818,6 +829,7 @@
       update: update,
       getFocus: getFocus,
       getHeld: getHeld,
+      getHeldPhase: getHeldPhase,
       knobDragDir: knobDragDir,
       isBusy: isBusy,
       owns: owns,
@@ -839,6 +851,7 @@
     createEngageState: createEngageState,
     stepEngaged: stepEngaged,
     threadTravel: threadTravel,
-    createBench: createBench
+    createBench: createBench,
+    showTargetOutline: showTargetOutline
   };
 });
