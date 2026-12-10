@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { loadPartVertices, worldBox, overlapDepth } from "./helpers/thermolock_geometry.mjs";
+import { loadPartVertices, loadBenchPropVertices, worldBox, overlapDepth } from "./helpers/thermolock_geometry.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -17,23 +17,45 @@ const mat = spec.matCenterWorld;
 const MAT_HALF_X = 0.43;
 const MAT_HALF_Z = 0.25;
 const TOUCH = 0.0005; // m of box overlap still counted as touching, not intersecting
-const explodeScale = Number(/CAD_GLB_EXPLODE_SCALE = ([0-9.]+)/.exec(fs.readFileSync(path.join(ROOT, "game.html"), "utf8"))[1]);
+const gameHtml = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+const explodeScale = Number(/CAD_GLB_EXPLODE_SCALE = ([0-9.]+)/.exec(gameHtml)[1]);
+const explodeLift = Number(/CAD_GLB_EXPLODE_LIFT = ([0-9.]+)/.exec(gameHtml)[1]);
 
 const vertsPromise = loadPartVertices(ROOT);
 const trayBox = async (i) => worldBox((await vertsPromise)[i], part(i).trayPos, part(i).trayRot);
+// Part a of the assembly at explode factor f; the whole assembly rises by the eased factor times the lift.
+const assembledBox = async (a, f) => {
+  const p = sim.computeExplodedPosition(part(a).installedPos, part(a).explodedOffset, f, explodeScale);
+  const lift = explodeLift * (f >= 1 ? 1 : f * f * (3 - 2 * f));
+  return worldBox((await vertsPromise)[a], [center[0] + p[0], center[1] + lift + p[1], center[2] + p[2]], part(a).installedRot || [0, 0, 0]);
+};
 
 test("the assembly never sits on or in a tray part, at any step and through the exploded view", async () => {
-  const verts = await vertsPromise;
   const hits = [];
   for (let step = 0; step <= 20; step++) {
     for (const factor of [0, 0.25, 0.5, 0.75, 1]) {
       for (let a = 1; a <= step; a++) {
-        const p = sim.computeExplodedPosition(part(a).installedPos, part(a).explodedOffset, factor, explodeScale);
-        const seated = worldBox(verts[a], [center[0] + p[0], center[1] + p[1], center[2] + p[2]], part(a).installedRot || [0, 0, 0]);
+        const seated = await assembledBox(a, factor);
         for (let t = step + 1; t <= 20; t++) {
           const depth = overlapDepth(seated, await trayBox(t));
           if (depth > TOUCH) hits.push(`step ${step}, explode ${factor}: part ${a} overlaps tray part ${t} by ${(depth * 1000).toFixed(1)} mm`);
         }
+      }
+    }
+  }
+  assert.deepEqual(hits, []);
+});
+
+test("the assembled and exploded valve stays clear of the props on the bench", async () => {
+  const props = await loadBenchPropVertices(ROOT);
+  assert.ok(props.bench_tools && props.bench_tools.length > 100, "bench props decode");
+  const hits = [];
+  for (const factor of [0, 0.25, 0.5, 0.75, 1]) {
+    for (let a = 1; a <= 20; a++) {
+      const b = await assembledBox(a, factor);
+      for (const [name, verts] of Object.entries(props)) {
+        const inside = verts.filter((v) => v.every((c, i) => c > b.min[i] + TOUCH && c < b.max[i] - TOUCH)).length;
+        if (inside) hits.push(`explode ${factor}: part ${a} runs into ${name} (${inside} vertices inside)`);
       }
     }
   }

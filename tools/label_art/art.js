@@ -735,6 +735,47 @@
     void w;
   }
 
+  // Wall phone keypad atlas, 768 x 512. Left 384 px: twelve 128 px key caps (3 columns x 4 rows, 1 2 3 at the
+  // top). Right top 384 x 256: the typed number card above the keypad.
+  function drawPhoneKeypad(ctx, W, H) {
+    ctx.fillStyle = "#1a1a1a";
+    ctx.fillRect(0, 0, W, H);
+    const keys = [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"],
+      ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"], ["*", ""], ["0", "OPER"], ["#", ""]];
+    const rr = rng(1977);
+    keys.forEach(function (k, i) {
+      const x0 = (i % 3) * 128, y0 = Math.floor(i / 3) * 128;
+      // Molded cream cap: lighter crown, darker rim where fingers never reach, a little grime
+      const g = ctx.createRadialGradient(x0 + 60, y0 + 56, 10, x0 + 64, y0 + 64, 78);
+      g.addColorStop(0, "#efe7d3");
+      g.addColorStop(0.78, "#e2d8c0");
+      g.addColorStop(1, "#b9ad92");
+      ctx.fillStyle = g;
+      ctx.fillRect(x0, y0, 128, 128);
+      for (let d = 0; d < 40; d++) {
+        ctx.fillStyle = `rgba(90, 78, 60, ${0.05 + rr() * 0.10})`;
+        ctx.fillRect(x0 + 6 + rr() * 116, y0 + 6 + rr() * 116, 2 + rr() * 3, 2 + rr() * 3);
+      }
+      const big = k[0] === "*" || k[0] === "#" ? 78 : 66;
+      text(ctx, k[0], x0 + 64, y0 + (k[1] ? 74 : 86), big, { weight: 700, color: "#151515", align: "center" });
+      if (k[1]) text(ctx, k[1], x0 + 64, y0 + 108, 22, { family: COND, weight: 700, color: "#151515", align: "center", track: 2 });
+    });
+    // Number card: off-white stock, red rule, typed line number and a penciled extension
+    const cx = 384, cy = 0;
+    ctx.fillStyle = "#f1ecdf";
+    ctx.fillRect(cx, cy, 384, 256);
+    ctx.fillStyle = "#b8322a";
+    ctx.fillRect(cx + 18, cy + 74, 348, 4);
+    text(ctx, "YOUR NUMBER", cx + 192, cy + 58, 34, { family: COND, weight: 700, color: "#b8322a", align: "center", track: 3 });
+    text(ctx, "555-0147", cx + 192, cy + 156, 62, { family: MONO, weight: 700, color: "#202020", align: "center" });
+    text(ctx, "shop line / Meridian x212", cx + 192, cy + 220, 21, { family: MONO, color: "#4a4a5a", align: "center" });
+    const age = ctx.createLinearGradient(cx, cy, cx, cy + 256);
+    age.addColorStop(0, "rgba(160, 130, 70, 0.10)");
+    age.addColorStop(1, "rgba(160, 130, 70, 0.22)");
+    ctx.fillStyle = age;
+    ctx.fillRect(cx, cy, 384, 256);
+  }
+
   function drawLabelMotorOil(ctx, W, H) {
     ctx.scale(W / 192, H / 192);
     rect(ctx, 0, 0, 192, 192, "#2a2522");
@@ -1045,6 +1086,7 @@
     caliper_lcd: { w: 2048, h: 1024, quality: 0.95, draw: drawCaliper },
     wall_charts: { w: 2048, h: 1024, quality: 0.88, draw: drawWallCharts },
     blueprint_paper: { w: 1536, h: 1536, quality: 0.88, draw: drawBlueprint },
+    phone_keypad: { w: 768, h: 512, quality: 0.92, draw: drawPhoneKeypad },
     label_motor_oil: { w: 768, h: 768, quality: 0.90, draw: drawLabelMotorOil },
     label_brake_cleaner: { w: 768, h: 768, quality: 0.90, draw: drawLabelBrakeCleaner },
     label_wd_lube: { w: 768, h: 768, quality: 0.90, draw: drawLabelPenetrant },
