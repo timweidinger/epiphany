@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
@@ -57,6 +58,13 @@ test("All 4 scene presets (garage, factory, depot_lot, boardroom) define unified
     assert.ok(p.ssao.strength >= 0.45 && p.ssao.strength <= 0.85, `${name} SSAO strength must stay natural`);
     assert.ok(p.ssao.radius > 0.1 && p.ssao.radius <= 0.8, `${name} SSAO radius must match scene scale`);
 
+    assert.ok(p.ssr, `${name} must define SSR preset`);
+    assert.equal(p.ssr.enabled, true, `${name} must enable SSR`);
+    assert.ok(p.ssr.strength >= 0.12 && p.ssr.strength <= 0.35, `${name} SSR strength must stay physically plausible`);
+    assert.ok(p.ssr.maxSteps >= 16 && p.ssr.maxSteps <= 20, `${name} SSR maxSteps must be in 16..20`);
+    assert.ok(p.ssr.thickness > 0.05 && p.ssr.thickness <= 0.4, `${name} SSR thickness must be valid`);
+    assert.ok(p.ssr.maxDist >= 8.0 && p.ssr.maxDist <= 45.0, `${name} SSR maxDist must match scene scale`);
+
     assert.equal(p.dof.enabled, true, `${name} must enable Bokeh DoF`);
     assert.ok(p.dof.focusDistance > 0.5 && p.dof.apertureRange >= 1.0, `${name} DoF focal range must be valid`);
 
@@ -71,6 +79,10 @@ test("All 4 scene presets (garage, factory, depot_lot, boardroom) define unified
     assert.equal(p.grade.highlightTint.length, 3);
   }
   assert.equal(LOOKDEV.getPreset("unknown_scene").name, "garage", "Unknown preset must fall back safely to garage");
+  assert.equal(LOOKDEV.PRESETS.boardroom.ssr.strength, 0.24);
+  assert.equal(LOOKDEV.PRESETS.factory.ssr.strength, 0.28);
+  assert.equal(LOOKDEV.PRESETS.garage.ssr.strength, 0.16);
+  assert.equal(LOOKDEV.PRESETS.depot_lot.ssr.strength, 0.22);
 });
 
 test("applyCleanShadowBias and applyMaxAnisotropy standardize shadow hygiene and PBR texture filtering", () => {
@@ -246,7 +258,7 @@ test("createCameraOpticsPipeline wires 4x MSAA HDR, DepthTexture, SSAO, Bokeh Do
 
   assert.ok(pipeline, "Pipeline must initialize");
   assert.equal(pipeline.msaaSamples, 4, "Pipeline must activate 4x MSAA");
-  assert.equal(pipeline.composer.passes.length, 5, "Render + SSAO + BokehDoF + Bloom + DSLRGrade = 5 passes");
+  assert.equal(pipeline.composer.passes.length, 6, "Render + SSAO + SSR + BokehDoF + Bloom + DSLRGrade = 6 passes");
   assert.equal(mockRenderer.toneMapping, mockTHREE.NoToneMapping, "Renderer toneMapping must be linear for DSLRGradePass");
   assert.equal(mockRenderer.outputEncoding, mockTHREE.LinearEncoding, "Renderer outputEncoding must be LinearEncoding");
 
@@ -259,9 +271,17 @@ test("createCameraOpticsPipeline wires 4x MSAA HDR, DepthTexture, SSAO, Bokeh Do
   assert.equal(mockRenderer.shadowMap.enabled, true, "ShadowMap enabled state must be restored after depth pre-pass");
   assert.equal(globalThis.__epiphanyLookdev.msaaSamples, 4);
   assert.equal(globalThis.__epiphanyLookdev.ssaoEnabled, true);
+  assert.equal(globalThis.__epiphanyLookdev.ssrEnabled, true);
   assert.equal(globalThis.__epiphanyLookdev.dofEnabled, true);
   assert.equal(globalThis.__epiphanyLookdev.preset, "factory");
   assert.equal(globalThis.__epiphanyLookdev.focusDistance, 4.2);
+
+  assert.ok(Math.abs(pipeline.ssrPass.uniforms.uTexelSize.value.x - 1 / 1280) < 1e-7, "setSize must update SSR full-res texel size");
+  assert.ok(Math.abs(pipeline.ssrPass.uniforms.uDepthTexelSize.value.y - 1 / 360) < 1e-7, "setSize must update SSR half-res depth texel size");
+  pipeline.setEnabled({ ssr: false });
+  assert.equal(pipeline.getStatus().ssrEnabled, false, "setEnabled({ ssr: false }) must disable SSR pass");
+  pipeline.setEnabled({ ssr: true });
+  assert.equal(pipeline.getStatus().ssrEnabled, true, "setEnabled({ ssr: true }) must re-enable SSR pass");
 
   // Dispose twice to confirm idempotency and full GPU resource cleanup
   pipeline.dispose();
@@ -273,7 +293,7 @@ test("createCameraOpticsPipeline wires 4x MSAA HDR, DepthTexture, SSAO, Bokeh Do
   assert.ok(disposed.includes("BloomTargets"), "Must dispose bloom targets");
   assert.ok(disposed.includes("BloomCopy"), "Must dispose bloom copy material");
   assert.equal(disposed.filter((x) => x === "MultisampleTarget").length, 2, "Must dispose both composer MSAA render targets");
-  assert.equal(disposed.filter((x) => x === "ShaderPassMat").length, 3, "Must dispose SSAO, DoF, and DSLRGrade shader materials");
+  assert.equal(disposed.filter((x) => x === "ShaderPassMat").length, 4, "Must dispose SSAO, SSR, DoF, and DSLRGrade shader materials");
 });
 
 test("Bilateral-denoised half-res SSAO runs raw AO + H/V plane-aware bilateral blur, resizes cleanly, and disposes with zero GPU leaks", () => {
@@ -428,8 +448,9 @@ test("Bilateral-denoised half-res SSAO runs raw AO + H/V plane-aware bilateral b
   });
 
   assert.equal(pipe.getStatus().ssaoBilateralReady, true, "Pipeline must activate bilateral-denoised SSAO when ShaderMaterial & PlaneGeometry exist");
+  assert.equal(pipe.getStatus().ssrEnabled, true, "Pipeline must activate SSR reusing existing DepthTexture");
   assert.equal(pipe.ssaoPass.uniforms.uUseDenoisedAo.value, 1.0, "Composite SSAO pass must enable bilateral-upsampled denoised AO");
-  assert.equal(pipe.composer.passes.length, 5, "Composer must keep exact 5-pass architecture");
+  assert.equal(pipe.composer.passes.length, 6, "Composer must keep exact 6-pass architecture (Render + SSAO + SSR + DoF + Bloom + DSLRGrade)");
 
   pipe.render(0.016, 1.0);
   // 1 depth pre-pass + 1 raw AO + 1 horizontal bilateral blur + 1 vertical bilateral blur = 4 offscreen renders
@@ -523,4 +544,37 @@ test("Strict hygiene holds across all lookdev files and dist/ stays <= 24 MB", (
   assert.ok(fs.existsSync(path.join(distDir, "epiphany_lookdev.js")), "dist/epiphany_lookdev.js must be bundled");
   const distMb = getDirSizeBytes(distDir) / (1024 * 1024);
   assert.ok(distMb <= 24.0, `dist/ must stay <= 24.0 MB (got ${distMb.toFixed(2)} MB)`);
+});
+
+test("installPcssContactShadows patches Three.js r147 shadowmap_pars_fragment idempotently and earth_clouds.webp stays <= 200 KB", () => {
+  const distThreePath = path.join(ROOT, "dist", "vendor", "three.min.js");
+  assert.ok(fs.existsSync(distThreePath), "dist/vendor/three.min.js must exist after build");
+  const ctx = { window: {}, self: {}, console, performance: { now: () => 0 }, document: { createElement: () => ({}) } };
+  ctx.globalThis = ctx;
+  ctx.window = ctx;
+  ctx.self = ctx;
+  vm.runInNewContext(fs.readFileSync(distThreePath, "utf8"), ctx, { filename: "three.min.js" });
+
+  const origChunk = ctx.THREE.ShaderChunk.shadowmap_pars_fragment;
+  assert.equal(origChunk.includes("EPIPHANY_PCSS_R8"), false, "Fresh Three r147 chunk must not contain PCSS marker");
+
+  const first = LOOKDEV.installPcssContactShadows(ctx.THREE);
+  assert.equal(first, true, "installPcssContactShadows must return true on real Three.js r147");
+  const patchedOnce = ctx.THREE.ShaderChunk.shadowmap_pars_fragment;
+  assert.ok(patchedOnce.includes("EPIPHANY_PCSS_R8"), "Patched chunk must include PCSS marker");
+  assert.ok(patchedOnce.includes("epiphanyPcssIgn"), "Patched chunk must define IGN helper");
+  assert.ok(patchedOnce.includes("avgBlockerDepth"), "Patched chunk must compute blocker search average depth");
+  assert.ok(patchedOnce.includes("getPointShadow"), "Patched chunk must preserve getPointShadow intact");
+  assert.ok(patchedOnce.includes("#elif defined( SHADOWMAP_TYPE_VSM )"), "Patched chunk must preserve VSM branch");
+
+  const second = LOOKDEV.installPcssContactShadows(ctx.THREE);
+  assert.equal(second, true, "Second installPcssContactShadows call must remain idempotent and return true");
+  assert.equal(ctx.THREE.ShaderChunk.shadowmap_pars_fragment, patchedOnce, "Second call must not duplicate or mutate shader chunk");
+
+  const cloudsPath = path.join(ROOT, "assets", "earth_clouds.webp");
+  assert.ok(fs.existsSync(cloudsPath), "assets/earth_clouds.webp must exist");
+  const cloudsBuf = fs.readFileSync(cloudsPath);
+  assert.equal(cloudsBuf.subarray(0, 4).toString("ascii"), "RIFF", "earth_clouds.webp must have RIFF header");
+  assert.equal(cloudsBuf.subarray(8, 12).toString("ascii"), "WEBP", "earth_clouds.webp must have WEBP signature");
+  assert.ok(cloudsBuf.length <= 200 * 1024, `assets/earth_clouds.webp must be <= 200 KB (got ${(cloudsBuf.length / 1024).toFixed(1)} KB)`);
 });
