@@ -3334,7 +3334,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     });
   }
   const dynoBubbleGeo = new THREE.SphereGeometry(1.0, 10, 10);
-  const dynoBubbleMat = new THREE.MeshPhysicalMaterial({
+  const dynoBubbleMat = window.EPIPHANY_ACT1_MATERIALS ? window.EPIPHANY_ACT1_MATERIALS.createBubbleMaterial(THREE) : new THREE.MeshPhysicalMaterial({
     color: 0x24a436,
     emissive: 0x052c0b,
     emissiveIntensity: 0.08,
@@ -7560,6 +7560,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (dynoBubblesMesh && dynoBubblesMesh.visible) {
       const colH = 0.114 * dynoNeedlePhysics.fluidScaleY;
       const flowMul = state.dyno.running ? (1.45 + normT * 2.2) : (isEurekaActive ? 1.15 : 0.42);
+      // Hotter coolant nucleates more bubbles, and they swell as they rise.
+      const activeFrac = state.dyno.running ? (0.25 + 0.75 * normT) : (isEurekaActive ? 1.0 : 0.2);
+      const heatGrow = 1.0 + 1.4 * normT;
       for (let bi = 0; bi < DYNO_BUBBLE_COUNT; bi++) {
         const b = dynoBubbleSeeds[bi];
         b.y += b.speed * flowMul * dt;
@@ -7569,7 +7572,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         const hFrac = b.y / Math.max(0.02, colH);
         const theta = b.ang + elapsed * b.swirl * (0.45 + normT * 0.9);
         const rad = b.r + 0.00018 * Math.sin(elapsed * 2.4 + bi);
-        const sc = b.size * (0.82 + 0.42 * hFrac);
+        const sc = (bi < DYNO_BUBBLE_COUNT * activeFrac) ? b.size * (0.82 + 0.42 * hFrac) * heatGrow : 0.0;
         _bubbleDummy.position.set(Math.cos(theta) * rad, 0.004 + b.y, Math.sin(theta) * rad);
         _bubbleDummy.scale.setScalar(sc);
         _bubbleDummy.updateMatrix();
