@@ -39,7 +39,11 @@ SPEC = {
     "name": "fp_hands", "key": "fp_hands", "skin_key": "fp_mechanic", "height": 1.80,
     "macro": {"gender": 1.0, "age": 0.60, "muscle": 0.72, "weight": 0.56, "proportions": 0.55,
               "race": {"caucasian": 1.0, "asian": 0.0, "african": 0.0}},
-    "details": {"l-lowerarm-muscle-incr": 0.5, "r-lowerarm-muscle-incr": 0.5},
+    # A worker's hands: thicker, slightly shorter fingers with blunter pads, and a broader hand.
+    "details": {"l-lowerarm-muscle-incr": 0.5, "r-lowerarm-muscle-incr": 0.5,
+                "l-hand-fingers-diameter-incr": 0.7, "r-hand-fingers-diameter-incr": 0.7,
+                "l-hand-fingers-length-decr": 0.3, "r-hand-fingers-length-decr": 0.3,
+                "l-hand-scale-incr": 0.2, "r-hand-scale-incr": 0.2},
     "skin": "middleage_caucasian_male", "skin_tint": (0.93, 0.86, 0.80), "skin_gamma": 1.18,
 }
 
@@ -56,14 +60,27 @@ def skin_material(maps):
                              orm_img=orm, normal_strength=1.0, specular=0.45)
 
 
-def fold_photos():
-    """The knuckle fold patches (see fp_hands_fold_patch.py) as relief arrays."""
-    img = bpy.data.images.load(os.path.join(HERE, "fp_hands_knuckle_folds.png"))
-    img.colorspace_settings.name = "Non-Color"
-    w, h = img.size
-    a = np.array(img.pixels[:], np.float32).reshape(h, w, 4)[::-1, :, 0]
-    bpy.data.images.remove(img)
-    return {"h": (np.stack(np.split(a, w // h, axis=1)) - 0.5) * 3.0, "c0": (205.0, 200.0), "r0": (170.0, 235.0), "ppm": 17.0}
+def curvature_thickness(part):
+    """
+    Skin shader data at the shipped size: R = curvature (row of the skin lookup texture, v*v*0.5 per mm),
+    G = thickness (1 at 0 mm, 0 at 20 mm or more, from an inward ray along the normal), A = 1.
+    """
+    from mathutils import Vector as V
+    from mathutils.bvhtree import BVHTree
+    pos, keep = part["pos"], part["keep"]
+    t = part["tri"][keep]
+    vn = skin.vertex_normals(pos, part["tri"], keep, part["nrm"])
+    bvh = BVHTree.FromPolygons(pos.tolist(), t.tolist(), all_triangles=True)
+    thick = np.full(len(pos), 0.02, np.float32)
+    for i in np.unique(t):
+        o = V((pos[i] - vn[i] * 1e-4).tolist())
+        hit = bvh.ray_cast(o, V((-vn[i]).tolist()), 0.02)
+        if hit[0] is not None:
+            thick[i] = (hit[0] - o).length
+    curv = skin.curvature(pos, part["tri"], keep, part["nrm"]) / 1000.0
+    vals = np.stack([np.sqrt(np.clip(curv / 0.5, 0, 1)), 1.0 - np.clip(thick / 0.02, 0, 1),
+                     np.zeros(len(pos)), np.ones(len(pos))], axis=1).astype(np.float32)
+    return skin.bake_vertex_fields(SHIP_RES, part["uv"], part["tri"], keep, vals)
 
 
 def card_part(name, kind, g, mat):
@@ -184,9 +201,16 @@ def build():
                             bone_names=np.array(list(bones)), bone_ht=np.array(list(bones.values())))
     if os.environ.get("FP_HANDS_DUMP_ONLY"):
         sys.exit(0)
-    skin.FOLD_PHOTOS = fold_photos()
     maps = skin.paint(part["pos"], part["tri"], part["uv"], part["nrm"], part["keep"], nails, base, bones)
     skin.displace(part, maps["disp"])
+    maps["ct"] = curvature_thickness(part)
+    if os.environ.get("FP_HANDS_CT_PNG"):
+        img = bpy.data.images.new("ct_dump", SHIP_RES, SHIP_RES)
+        img.pixels.foreach_set(maps["ct"].ravel())
+        img.filepath_raw = os.environ["FP_HANDS_CT_PNG"]
+        img.file_format = "PNG"
+        img.save()
+        bpy.data.images.remove(img)
     part["mat"][:] = 0
     hc = skin.hair_cards(part["pos"], part["tri"], part["keep"], part["nrm"], maps["models"])
     hair = card_part("fp_hands_hair", "hair", hc, 1)
