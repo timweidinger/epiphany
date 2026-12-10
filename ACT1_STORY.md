@@ -511,6 +511,21 @@ The largest risks in that estimate are the UV reveal (a new shader effect that a
 
 Build order follows the stages in the table. Each stage is playable alone and ends with: `bash build.sh`, `node --test tests/*.test.mjs`, WebGL teardown at +0/+0, a scripted browser run of the stage's beats, screenshots in `/home/tim/dirac/docs/epiphany/proofs/r17_act1_story/` that I have looked at, and the lead's review before any push.
 
+## 11a. Stage 1 as built (beats 1 to 6)
+
+Stage 1 is built behind a flag: add `?discovery=1` to the game URL. Without the flag the game is unchanged. The flag stays until all five stages are built, because a half-finished discovery followed by the old assembly would make no sense to a player.
+
+What differs from the design above, and why:
+
+- **Remote start, not an ignition key.** The driver's side of the sedan is against the wall and the car is one mesh with no interior, so the player cannot reach an ignition. The keys on the bench have a remote-start fob: aim at the car and press. Remote start is ordinary on a sedan of this age. The door rule is unchanged: with the garage door down the car only flashes its lamps.
+- **The garage door goes down again before the UV trace.** Daylight washes out UV dye, so "make it dark" needs the engine off, the door down and the shop light off. Two steps were added for this (`engine_off`, `dark`).
+- **The cardboard slides forward, out from under the front bumper.** The front wheels block sliding it sideways.
+- **The thermometer is clipped on with a lean-in view**, so its face can be read. The ten minutes run on the wall clock in about 14 seconds.
+- **Props are built in code, not in a Blender GLB.** All stage 1 props are small procedural meshes with canvas textures in `act1_discovery.js`. This adds no download and leaves `garage.glb` and its lightmap alone. epi-clarity should still review how they look.
+- **The pay stub is optional.** A player who walks straight to the car is not sent back to read it.
+
+Files: `act1_story.js` (steps, clock, voice rules), `act1_discovery.js` (the 3D interactions), `tests/act1_story.test.mjs` (7 tests), and about 30 lines in `game.html` plus 4 in `build.sh`.
+
 ## 12. Risks and open questions
 
 - **Length.** 50.0 minutes with the lathe is a projection at the top of the target. The existing assembly's 7 minutes is my estimate; if it really takes 10, more trims are needed.

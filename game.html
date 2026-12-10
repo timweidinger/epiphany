@@ -1976,6 +1976,8 @@ body.workbenchActive #milestoneToastHost {
 <script src="depot_lot_3d.js"></script>
 <script src="pitch_room_3d.js"></script>
 <script src="audio_spatial.js"></script>
+<script src="act1_story.js"></script>
+<script src="act1_discovery.js"></script>
 
 <script>
 (function () {
@@ -4737,13 +4739,30 @@ body.workbenchActive #milestoneToastHost {
         if (dynoObj) interactables.push({ id: "dyno", label: "Benchtop Thermal-Flow Dyno Rig", mesh: dynoObj, action: function () { setCameraMode("dyno"); } });
         if (shipObj) interactables.push({ id: "ship", label: "Meridian Auto Shipping Box", mesh: shipObj, action: function () { setCameraMode("ship"); } });
         if (phoneObj) interactables.push({ id: "phone", label: "Wall Phone", mesh: phoneObj, action: function () { setCameraMode("phone"); } });
-        if (carObj) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, action: function () {
+        if (carObj && !act1Enabled) interactables.push({ id: "sedan", label: "Inspect Commuter Sedan Engine Bay", mesh: carObj, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
         }});
         if (doorObj) interactables.push({ id: "house_door", label: "Go Inside & Sleep", mesh: doorObj, action: function () { triggerSleep(); } });
         applyTimeOfDayLighting(state.timeOfDay !== "night");
         syncPartVisuals();
+        if (act1Enabled) {
+          act1rt = window.EPIPHANY_ACT1.create({
+            THREE: THREE, scene: scene, camera: camera, renderer: renderer, root: root, interactables: interactables,
+            audio: AudioMgr, keys: keys,
+            getFp: function () { return { x: fpPos.x, z: fpPos.z, yaw: fpYaw, pitch: fpPitch }; },
+            setFp: function (x, z, yaw, pitch) { fpPos.x = x; fpPos.z = z; fpYaw = yaw; fpPitch = pitch; },
+            isFp: function () { return cameraMode === "fp" && state.phase !== "title"; },
+            applyTimeOfDay: applyTimeOfDayLighting,
+            setObjective: function (text) {
+              const card = document.querySelector(".objectiveCard");
+              if (card) card.style.visibility = text ? "" : "hidden";
+              document.getElementById("objText").textContent = text || "";
+            }
+          });
+          window.EPIPHANY_ACT1.rt = act1rt;
+          if (act1WantsBegin) act1rt.begin();
+        }
       });
     }
 
@@ -5383,6 +5402,9 @@ body.workbenchActive #milestoneToastHost {
   const fpPos = new THREE.Vector3(0.42, 1.56, 0.92);
   let fpYaw = 0.14;
   let fpPitch = -0.13;
+  const act1Enabled = !!(window.EPIPHANY_ACT1 && window.EPIPHANY_ACT1.enabled());
+  let act1rt = null;
+  let act1WantsBegin = false;
   let customCamOverride = null; // { pos: Vector3, look: Vector3 } for deterministic macro inspection
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
@@ -6467,6 +6489,7 @@ body.workbenchActive #milestoneToastHost {
         ? ("Build & ship " + state.activeContract.shipped + "/" + state.activeContract.qty + " units for " + state.activeContract.customer + " (Open Factory [Tab]).")
         : "Sign your next OEM contract, hire staff, or expand to Stage 2 in Factory [Tab].";
     }
+    if (act1rt && act1rt.isActive()) obj = act1rt.debug.objective() || "";
     document.getElementById("objText").textContent = obj;
 
     // Highlight active nav / pulsing phone alert
@@ -6978,17 +7001,22 @@ body.workbenchActive #milestoneToastHost {
     AudioMgr.playMusic("m_opening");
     AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
-    setTimeout(function () {
-      if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
-        AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
-      }
-    }, 750);
-    setTimeout(function () {
-      const log = AudioMgr.getStats().voiceLog;
-      if (!factoryFloorActive && !depotLotActive && !pitchRoomActive && log[log.length - 1] === "v_intro_1") {
-        AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
-      }
-    }, 13200);
+    if (act1Enabled) {
+      act1WantsBegin = true;
+      if (act1rt) act1rt.begin();
+    } else {
+      setTimeout(function () {
+        if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
+          AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
+        }
+      }, 750);
+      setTimeout(function () {
+        const log = AudioMgr.getStats().voiceLog;
+        if (!factoryFloorActive && !depotLotActive && !pitchRoomActive && log[log.length - 1] === "v_intro_1") {
+          AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
+        }
+      }, 13200);
+    }
     saveState(true);
   }
 
@@ -7346,6 +7374,8 @@ body.workbenchActive #milestoneToastHost {
       activePhoneHalo.material.opacity = 0;
     }
 
+    if (act1rt) act1rt.update(dt, elapsed);
+
     // 8. Camera Movement, Smooth Station Transitions & 35mm Optical Focus
     if (customCamOverride) {
       camera.position.copy(customCamOverride.pos);
@@ -7359,6 +7389,12 @@ body.workbenchActive #milestoneToastHost {
       camera.position.set(Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);
       camera.lookAt(0.0, 1.15, -2.05);
       if (lookdevPipeline) lookdevPipeline.setFocus(2.85, 1.28);
+    } else if (act1rt && cameraMode === "fp" && act1rt.cameraOverride(camera, dt)) {
+      const act1Hit = raycastCenterTarget();
+      document.getElementById("crosshair").classList.toggle("hot", !!act1Hit);
+      document.getElementById("interactPrompt").classList.toggle("hidden", !act1Hit);
+      if (act1Hit) document.getElementById("interactText").textContent = act1Hit.label;
+      if (lookdevPipeline) lookdevPipeline.setFocus(act1rt.focusDistance(), 1.24);
     } else if (cameraMode === "fp") {
       const modalOpen = saveDrawerOpen ||
         !document.getElementById("factoryModal").classList.contains("hidden") ||
