@@ -19,6 +19,8 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 
+import human_poses
+
 STUDIO_DIR = os.environ.get("MPFB2_STUDIO_DIR", "/home/tim/projects/epiphany-assets/mpfb2_studio")
 MPFB_MODULE = "bl_ext.user_default.mpfb"
 
@@ -1356,6 +1358,10 @@ def build_character(spec, cw, shared):
     if seated:
         hip_z = spec.get("hip_height", 0.57) / k
         wrist_fix = {LEFT: 0.0, RIGHT: 0.0}
+        # Hand vertices by skin weights, so crossed or clasped hands are still told apart.
+        hand_groups = {side: {vg.index for vg in body.vertex_groups
+                              if vg.name.startswith(("wrist", "finger", "metacarpal")) and vg.name.endswith("." + side)}
+                       for side in (LEFT, RIGHT)}
         for _ in range(3):
             _reset_pose(rig)
             pb = rig.pose.bones["root"]
@@ -1366,10 +1372,11 @@ def build_character(spec, cw, shared):
             sp["pose"] = dict(spec.get("pose", {}))
             for side in (LEFT, RIGHT):
                 a = dict(sp["pose"]["arm_" + side.lower()])
-                gx, gy, gz = a["wrist_game"]
-                a["wrist"] = (gx, -gz, gy + wrist_fix[side])
+                if a.get("rest", "table") == "table":
+                    gx, gy, gz = a["wrist_game"]
+                    a["wrist"] = (gx, -gz, gy + wrist_fix[side])
                 sp["pose"]["arm_" + side.lower()] = a
-            pose_seated(rig, sp, k)
+            human_poses.pose_seated(rig, sp, k)
             gz0 = ground()
             # Rest the hands on the table: lowest hand vertex at the target height.
             dg.update()
@@ -1378,15 +1385,19 @@ def build_character(spec, cw, shared):
             co = np.empty(len(me.vertices) * 3, np.float32)
             me.vertices.foreach_get("co", co)
             co = co.reshape(-1, 3)
+            hand_idx = {side: np.array([v.index for v in me.vertices
+                                        if sum(ge.weight for ge in v.groups if ge.group in hand_groups[side]) > 0.5],
+                                       dtype=np.int64) for side in (LEFT, RIGHT)}
             ev.to_mesh_clear()
             for side in (LEFT, RIGHT):
-                wp = rig.pose.bones["wrist." + side].head
-                near = (np.linalg.norm(co - np.array(wp), axis=1) < 0.21 / k) & ((co[:, 0] > 0) == (side == LEFT))
-                beyond = co[:, 1] < wp.y + 0.01 / k
-                low = float(co[near & beyond, 2].min()) if (near & beyond).any() else wp.z
-                wrist_fix[side] += spec.get("hand_rest_y", 0.757) - (low - gz0) * k
+                a = spec["pose"]["arm_" + side.lower()]
+                if a.get("rest", "table") != "table" or not len(hand_idx[side]):
+                    continue
+                # A hand on the table rests on its surface; "rest_y" lifts a hand that lies on the other.
+                low = float(co[hand_idx[side], 2].min())
+                wrist_fix[side] += a.get("rest_y", spec.get("hand_rest_y", 0.757)) - (low - gz0) * k
     else:
-        pose_standing(rig, spec)
+        human_poses.pose_standing(rig, spec)
     gz0 = ground()
     dg.update()
 
@@ -1674,14 +1685,15 @@ SPECS = [
         "skin": "old_caucasian_male", "skin_tint": (0.96, 0.96, 1.0), "skin_relief": "weathered", "eyes": "hazel",
         "brows": "eyebrow001", "brow_gain": 0.95, "hair": {"asset": "short04", "color": "saltpepper", "scalp": 0.95, "recede": 0, "gain": 1.0},
         "garments": [
-            {"asset": "toigo_male_suit_3", "mat": "suit_charcoal", "subdiv": 1, "res": 1024, "normal_res": 512,
+            {"asset": "toigo_male_suit_3", "mat": "suit_charcoal", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
              "recolor": [{"sel": "blue", "to": CHARCOAL, "vmax": 0.5}, {"sel": "light", "to": (0.90, 0.91, 0.92), "v": 0.5, "s": 0.4},
                          {"sel": "red", "to": (0.07, 0.11, 0.26)}]},
             {"asset": "shoes04", "mat": "dress_shoe_black", "kind": "shoes", "res": 256},
         ],
-        "pose": {"lean": 0.06, **_seat_arms(0.19, fwd_l=0.31, fwd_r=0.29,
-                                            l={"hand_in": 0.42, "curl": (0.22, 0.30, 0.38, 0.46)},
-                                            r={"hand_in": 0.30, "curl": (0.34, 0.42, 0.48, 0.54), "thumb": 0.3})},
+        # Lead partner: leaning back with arms folded.
+        "pose": {"lean": -0.10, "turn": 0.05, "head_tilt": -0.04,
+                 "arm_l": {"rest": "folded", "curl": (0.46, 0.56, 0.62, 0.68), "spread": -0.10, "thumb": 0.35},
+                 "arm_r": {"rest": "folded", "curl": (0.52, 0.62, 0.68, 0.72), "spread": -0.11, "thumb": 0.40}},
     },
     {   # White associate, mid 40s, slim, auburn hair, glasses, slate suit, burgundy tie.
         "name": "investor_exec_m2", "key": "exec_m2", "skin_key": "auburn", "height": 1.77, "seated": True,
@@ -1691,15 +1703,17 @@ SPECS = [
         "skin": "toigo_light_skin_male_freckles", "skin_relief": "standard", "eyes": "green",
         "brows": "eyebrow005", "brow_gain": 0.9, "hair": {"asset": "short02", "color": "auburn", "scalp": 0.8},
         "garments": [
-            {"asset": "toigo_male_suit_tie_and_jacket", "mat": "suit_slate", "subdiv": 1, "res": 1024, "normal_res": 512,
+            {"asset": "toigo_male_suit_tie_and_jacket", "mat": "suit_slate", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
              "recolor": [{"sel": "dark", "to": SLATE, "v": 0.45}, {"sel": "light", "to": (0.66, 0.76, 0.88), "v": 0.6, "s": 0.3},
                          {"sel": "warm", "to": (0.30, 0.05, 0.08), "s": 0.3}, {"sel": "red", "to": (0.30, 0.05, 0.08)}]},
             {"asset": "shoes04", "mat": "dress_shoe_black", "kind": "shoes", "res": 256},
             {"asset": "frankyaye_glasses_library_male", "mat": "glasses_frame", "kind": "glasses", "color": (0.05, 0.04, 0.04)},
         ],
-        "pose": {"lean": 0.02, **_seat_arms(0.20, fwd_l=0.33, fwd_r=0.27,
-                                            l={"hand_in": 0.20, "curl": (0.08, 0.12, 0.16, 0.22), "spread": 0.09},
-                                            r={"hand_in": 0.50, "curl": (0.55, 0.66, 0.72, 0.76), "thumb": 0.4})},
+        # Associate: turned toward the speaker, right hand loose on the table, left hand in his lap.
+        "pose": {"lean": 0.03, "turn": 0.16, "tilt": 0.035, "head_tilt": 0.05,
+                 "arm_l": {"rest": "lap", "curl": (0.40, 0.50, 0.58, 0.64), "spread": -0.06, "thumb": 0.25},
+                 "arm_r": {"wrist_game": (-0.13, 0.80, 0.30), "hand_in": 0.55, "roll": 0.45, "elbow_out": 0.55,
+                           "curl": (0.50, 0.62, 0.70, 0.76), "spread": -0.07, "thumb": 0.3}},
     },
     {   # Female managing director, mid 40s, chestnut bob, navy suit, ivory blouse.
         "name": "investor_exec_f", "key": "exec_f", "skin_key": "exec_f", "height": 1.59, "seated": True,
@@ -1709,13 +1723,16 @@ SPECS = [
         "skin": "middleage_caucasian_female", "skin_relief": "smooth", "eyes": "brown",
         "brows": "eyebrow002", "brow_gain": 1.25, "hair": {"asset": "toigo_curled_under_bob", "color": "chestnut", "scalp": 0.8},
         "garments": [
-            {"asset": "toigo_female_suit_2", "mat": "suit_navy", "subdiv": 1, "res": 1024, "normal_res": 512,
+            {"asset": "toigo_female_suit_2", "mat": "suit_navy", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
              "recolor": [{"sel": "saturated", "to": NAVY}]},
             {"asset": "mindfront_shoes_oxford_female", "mat": "dress_shoe_f", "kind": "shoes", "res": 256},
         ],
-        "pose": {"lean": 0.04, **_seat_arms(0.15, fwd_l=0.29, fwd_r=0.32,
-                                            l={"hand_in": 0.55, "curl": (0.18, 0.24, 0.30, 0.36)},
-                                            r={"hand_in": 0.48, "curl": (0.26, 0.32, 0.38, 0.44)})},
+        # Managing director: leaning in on her forearms, right hand resting over the left.
+        "pose": {"lean": 0.10, "turn": -0.06, "head_tilt": -0.05,
+                 "arm_l": {"wrist_game": (0.060, 0.80, 0.27), "hand_in": 1.25, "elbow_out": 0.75,
+                           "curl": (0.34, 0.44, 0.52, 0.58), "spread": -0.09, "thumb": 0.24},
+                 "arm_r": {"wrist_game": (-0.075, 0.80, 0.30), "hand_in": 1.35, "elbow_out": 0.75, "rest_y": 0.781,
+                           "curl": (0.44, 0.56, 0.64, 0.70), "spread": -0.10, "thumb": 0.30}},
     },
 ]
 
