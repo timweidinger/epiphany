@@ -21,6 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gw_common as gw  # noqa: E402
 import plant_common as pc  # noqa: E402
 import plant_entrance as pe  # noqa: E402
+import plant_lot as pl  # noqa: E402
+from mathutils import Euler, Vector  # noqa: E402
 
 OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "plant_floor.glb")
 OUT_JSON = os.path.join(gw.REPO_ROOT, "assets", "plant_floor.json")
@@ -551,6 +553,172 @@ def build_office(m, root):
 
 
 # ---------------------------------------------------------------------------
+# Detail: press hardware, controls and signs; finished brackets and scrap; oil on the floor; the office's papers
+# ---------------------------------------------------------------------------
+def bracket(bm, c, rot):
+    """A stamped L bracket, 160 x 90 x 80 mm in 3 mm steel, centered on c (glTF), rotated by rot (Blender Euler)."""
+    m3 = Euler(rot).to_matrix()
+    for (off, size) in (((0.0, 0.0, 0.0), (0.16, 0.003, 0.09)), ((0.0, 0.04, -0.045), (0.16, 0.08, 0.003))):
+        o = m3 @ Vector(gw.g2b(*off))
+        gw.bm_box(bm, (c[0] + o.x, c[1] + o.z, c[2] - o.y), size, rot=m3, uv_scale=1.0)
+
+
+def build_details(m, root):
+    z = LINE_Z
+    rng = np.random.default_rng(318)
+
+    def hardware(bm):
+        for px in PRESS_X:
+            # Gibs down the uprights' inner faces, the overload pump on the crown with its hoses, the drip pan.
+            for dx in (-0.95, 0.95):
+                box(bm, px + dx - 0.04 * np.sign(dx), px + dx, 1.2, 5.5, z - 0.5, z + 0.5)
+            box(bm, px + 0.4, px + 1.3, 7.1, 7.7, z + 0.2, z + 1.0)
+            for k in range(3):
+                gw.bm_tube(bm, gw.sag_curve((px + 0.5 + k * 0.3, 7.15, z + 1.0), (px + 1.0 + k * 0.1, 5.4, z + 1.32), 0.3, n=8), 0.018, segs=6)
+            box(bm, px - 1.7, px + 1.7, 0.0, 0.05, z - 1.4, z + 1.4)
+            # Control cabinet behind the press, conduit up to the crown.
+            box(bm, px - 0.5, px + 0.5, 0.0, 1.9, z - 2.25, z - 1.85)
+            gw.bm_cyl(bm, (px + 0.35, 1.9, z - 2.05), (px + 0.35, 5.8, z - 2.05), 0.02, segs=6)
+            gw.bm_cyl(bm, (px + 0.35, 5.8, z - 2.05), (px + 0.35, 5.8, z - 1.3), 0.02, segs=6)
+            # Two-hand control station on its pedestal at the operator's side.
+            gw.bm_cyl(bm, (px - 0.55, 0.0, z + 2.05), (px - 0.55, 0.95, z + 2.05), 0.04, segs=8)
+            gw.bm_cyl(bm, (px - 0.55, 0.0, z + 2.05), (px - 0.55, 0.02, z + 2.05), 0.22, segs=14)
+            box(bm, px - 0.95, px - 0.15, 0.95, 1.12, z + 1.9, z + 2.2)
+
+    hw = pc.bm_obj("plant_floor_press_hardware", hardware, [m["paint"]], parent=root, smooth_angle=30)
+    v = pc.world_verts(hw)
+    gray, blue = np.array(pc.hexc("#6d7275")), np.array(C["press"])
+    pc.tint(hw, np.where(((v[:, 1] > 6.9) | (v[:, 1] < 0.06))[:, None], gray[None, :], blue[None, :]))
+
+    # Two green palm buttons and the red emergency stop between them.
+    def palms(bm):
+        for px in PRESS_X:
+            for dx in (-0.75, -0.35):
+                gw.bm_cyl(bm, (px + dx, 1.12, z + 2.05), (px + dx, 1.17, z + 2.05), 0.045, segs=14)
+
+    bt = pc.bm_obj("plant_floor_press_buttons", palms, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(bt, pc.hexc("#2f8a3c"))
+
+    def estops(bm):
+        for px in PRESS_X:
+            gw.bm_cyl(bm, (px - 0.55, 1.12, z + 2.12), (px - 0.55, 1.19, z + 2.12), 0.03, segs=12)
+
+    es = pc.bm_obj("plant_floor_press_estops", estops, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(es, pc.hexc("#c8271e"))
+
+    # Danger signs on the uprights, hearing protection on the columns facing the line.
+    for k, px in enumerate(PRESS_X):
+        pe.sign_plate(m, f"plant_floor_press_{k + 1}_danger", (px + 1.25, 2.0, z + 1.16), (0.0, 1.0), 0.42, 0.3, pe.C["white"],
+                      ["DANGER", "KEEP HANDS", "OUT OF DIE"], pe.C["red"], root, sizes=[0.06, 0.035, 0.035])
+    for x in (-13.0, 0.0, 13.0):
+        pe.sign_plate(m, f"plant_floor_hearing_{int(x + 13)}", (x, 2.2, -26.0 - 0.19), (0.0, -1.0), 0.45, 0.35, pe.C["blue"],
+                      ["HEARING", "PROTECTION", "REQUIRED"], pe.C["white"], root, sizes=[0.055, 0.05, 0.05])
+
+    # Finished brackets: two full tubs waiting for the forklift beside the station, and the scrap hopper's offal.
+    def tubs(bm):
+        for tz in (z + 2.7, z + 3.9):
+            tx = 21.7
+            box(bm, tx - 0.45, tx + 0.45, 0.12, 0.16, tz - 0.6, tz + 0.6)
+            for (a, b, c, d) in ((tx - 0.45, tx + 0.45, tz - 0.6, tz - 0.57), (tx - 0.45, tx + 0.45, tz + 0.57, tz + 0.6),
+                                 (tx - 0.45, tx - 0.42, tz - 0.6, tz + 0.6), (tx + 0.42, tx + 0.45, tz - 0.6, tz + 0.6)):
+                box(bm, a, b, 0.12, 0.82, c, d)
+
+    tb = pc.bm_obj("plant_floor_full_tubs", tubs, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(tb, pc.hexc("#5a6670"))
+
+    def parts(bm):
+        for tz in (z + 2.7, z + 3.9):
+            for j in range(90):
+                h = 0.17 + 0.62 * (j / 90.0) + rng.normal(0, 0.03)
+                c = (21.7 + rng.uniform(-0.33, 0.33), min(h, 0.8 - 0.05 * abs(rng.normal())), tz + rng.uniform(-0.48, 0.48))
+                bracket(bm, c, tuple(rng.uniform(0, 6.28, 3)))
+        for j in range(40):
+            c = (PRESS_X[2] + rng.uniform(-0.6, 0.6), 0.75 + rng.uniform(0, 0.14), z - 1.8 + rng.uniform(-0.3, 0.3))
+            gw.bm_box(bm, c, (rng.uniform(0.04, 0.2), 0.003, rng.uniform(0.03, 0.12)), rot=Euler(tuple(rng.uniform(0, 6.28, 3))).to_matrix(), uv_scale=1.0)
+
+    pt = pc.bm_obj("plant_floor_finished_parts", parts, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(pt, (0.52, 0.54, 0.56))
+
+    # Oil on the slab around each press and where the forklifts turn.
+    oil = gw.pbr_material("pl_oil_stain", color=gw.np_image("pf_oil_color", pl.oil_atlas(512)), roughness=0.3, alpha=True)
+
+    def stains(bm):
+        uv = bm.loops.layers.uv.verify()
+        spots = [(px + rng.uniform(-2.0, 2.0), z + rng.uniform(-1.8, 1.8), rng.uniform(0.5, 1.4)) for px in PRESS_X for _ in range(4)]
+        spots += [(rng.uniform(-20, 20), z + rng.choice([-1, 1]) * rng.uniform(5, 9), rng.uniform(0.6, 1.6)) for _ in range(14)]
+        for (x, zz, sz) in spots:
+            k = int(rng.integers(0, 4))
+            u0, v0 = (k % 2) * 0.5, (k // 2) * 0.5
+            f = pc.bm_quad(bm, (x - sz, 0.004, zz + sz), (x + sz, 0.004, zz + sz), (x + sz, 0.004, zz - sz), (x - sz, 0.004, zz - sz))
+            for lp, (uu, vv) in zip(f.loops, ((u0, v0), (u0 + 0.5, v0), (u0 + 0.5, v0 + 0.5), (u0, v0 + 0.5))):
+                lp[uv].uv = (uu, vv)
+
+    pc.bm_obj("plant_floor_oil_stains", stains, [oil], parent=root, smooth_angle=None)
+
+    # The bay: a pallet jack, stacked pallets, a workbench with a vise against the north wall.
+    def bay(bm):
+        for k in range(6):
+            box(bm, -24.5, -23.3, k * 0.14, k * 0.14 + 0.13, -30.0, -29.0)
+        box(bm, 6.0, 8.4, 0.0, 0.9, BZ1 + 0.3, BZ1 + 1.0)
+        box(bm, 6.0, 8.4, 0.88, 0.94, BZ1 + 0.25, BZ1 + 1.05)
+        box(bm, 7.6, 7.85, 0.94, 1.1, BZ1 + 0.95, BZ1 + 1.1)
+        # Pallet jack: forks, the pump and its handle.
+        box(bm, 15.0, 16.15, 0.03, 0.08, -42.45, -42.3)
+        box(bm, 15.0, 16.15, 0.03, 0.08, -41.9, -41.75)
+        box(bm, 16.15, 16.45, 0.0, 0.35, -42.45, -41.75)
+        gw.bm_cyl(bm, (16.3, 0.35, -42.1), (16.85, 1.25, -42.1), 0.02, segs=6)
+
+    by = pc.bm_obj("plant_floor_bay_gear", bay, [m["paint"]], parent=root, smooth_angle=None)
+    v = pc.world_verts(by)
+    pc.tint(by, np.where((v[:, 0] < -20)[:, None], np.array(pc.hexc("#8a6a44"))[None, :],
+                         np.where((v[:, 0] > 14)[:, None], np.array(pc.hexc("#c8271e"))[None, :], np.array(pc.hexc("#5d6458"))[None, :])))
+
+    # The office: October's calendar and a clock on the north wall, papers and a mug on the desk, a clipboard.
+    x0, x1, oz0, oz1 = OFFICE
+    dx, dz = 24.4, -18.45
+
+    def papers(bm):
+        box(bm, 24.55, 24.95, 1.35, 1.9, oz1 + 0.003, oz1 + 0.006)                 # calendar
+        for k in range(3):
+            gw.bm_box(bm, (dx + 0.12 + k * 0.004, 0.763 + k * 0.002, dz + 0.42 - k * 0.01), (0.216, 0.002, 0.279),
+                      rot=Euler((0, 0, 0.05 * k - 0.04)).to_matrix(), uv_scale=1.0)
+        box(bm, x0 + 0.003, x0 + 0.006, 1.25, 1.55, oz0 - 1.0, oz0 - 1.23)           # clipboard sheet
+
+    pp = pc.bm_obj("plant_floor_office_papers", papers, [m["paper"]], parent=root, smooth_angle=None)
+    pc.tint(pp, pc.hexc("#ece8dc"))
+    cal = pc.text_object("plant_floor_office_calendar_text", "OCTOBER", 0.045, m["plastic"], (24.75, 1.82, oz1 + 0.007), (1, 0, 0), (0, 1, 0),
+                         depth=0.0005, parent=root)
+    pc.tint(cal, pe.C["red"])
+
+    def grid(bm):
+        for r in range(6):
+            box(bm, 24.58, 24.92, 1.4 + r * 0.06, 1.402 + r * 0.06, oz1 + 0.007, oz1 + 0.0075)
+        for c in range(8):
+            box(bm, 24.58 + c * 0.0486, 24.582 + c * 0.0486, 1.4, 1.7, oz1 + 0.007, oz1 + 0.0075)
+        gw.bm_cyl(bm, (23.2, 2.2, oz1 + 0.0), (23.2, 2.2, oz1 + 0.04), 0.15, segs=28)  # clock body
+        box(bm, x0 + 0.006, x0 + 0.02, 1.53, 1.58, oz0 - 1.03, oz0 - 1.2)             # clipboard clip
+        gw.bm_lathe(bm, (dx - 0.12, 0.763, dz - 0.45), (0, 1, 0), [(0.0, 0.003), (0.04, 0.0), (0.042, 0.095), (0.037, 0.095), (0.035, 0.01), (0.0, 0.01)], segs=14)
+
+    gd = pc.bm_obj("plant_floor_office_wall_things", grid, [m["plastic"]], parent=root, smooth_angle=40)
+    pc.tint(gd, pc.hexc("#2b2b2b"))
+
+    def clock_face(bm):
+        gw.bm_cyl(bm, (23.2, 2.2, oz1 + 0.041), (23.2, 2.2, oz1 + 0.043), 0.135, segs=28)
+
+    cf = pc.bm_obj("plant_floor_office_clock_face", clock_face, [m["paper"]], parent=root, smooth_angle=None)
+    pc.tint(cf, pe.C["white"])
+
+    def hands(bm):
+        # 9:22: the minute hand just past the four, the hour hand a third of the way from nine to ten.
+        for (ang, L, w) in ((math.radians(-(22 / 60) * 360), 0.11, 0.008), (math.radians(-((9 + 22 / 60) / 12) * 360), 0.07, 0.012)):
+            ex, ey = math.sin(-ang) * L, math.cos(-ang) * L
+            gw.bm_cyl(bm, (23.2, 2.2, oz1 + 0.045), (23.2 + ex, 2.2 + ey, oz1 + 0.045), w / 2, segs=4)
+
+    hn = pc.bm_obj("plant_floor_office_clock_hands", hands, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(hn, (0.02, 0.02, 0.02))
+
+
+# ---------------------------------------------------------------------------
 REQUIRED_NODES = [
     "plant_floor_spawn", "plant_floor_door_entrance", "plant_floor_station", "plant_floor_out_conveyor", "plant_floor_part_spawn",
     "plant_floor_tub", "plant_floor_press_1_ram", "plant_floor_press_2_ram", "plant_floor_press_3_ram", "plant_floor_press_4_ram",
@@ -576,7 +744,9 @@ def write_contract():
             "cell": 0.08,
             "skipNodes": ["plant_floor_slab", "plant_floor_lines", "plant_floor_hazard_stripes", "plant_floor_roof", "plant_floor_highbays",
                           "plant_floor_highbay_lenses", "plant_floor_liner", "plant_floor_windows", "plant_floor_mullions", "plant_floor_station_mat",
-                          "plant_floor_strip", "plant_floor_envelope", "plant_floor_office_lid",
+                          "plant_floor_strip", "plant_floor_envelope", "plant_floor_office_lid", "plant_floor_oil_stains", "plant_floor_finished_parts",
+                          "plant_floor_press_buttons", "plant_floor_press_estops", "plant_floor_office_papers", "plant_floor_office_wall_things", "plant_floor_office_clock_face",
+                          "plant_floor_office_clock_hands",
                           "plant_floor_line_sign_board"]
                          # Door pivots (their leaves report the pivot's name): the runtime blocks doorways with the doors'
                          # dynamic boxes.
@@ -589,7 +759,8 @@ def write_contract():
             "footprints": ["plant_floor_walls", "plant_floor_columns", "plant_floor_coil", "plant_floor_coil_cradle", "plant_floor_press_1",
                            "plant_floor_press_2", "plant_floor_press_3", "plant_floor_press_4", "plant_floor_out_conveyor", "plant_floor_guard_posts",
                            "plant_floor_tub", "plant_floor_andon_post", "plant_floor_dies", "plant_floor_bins", "plant_floor_scrap_hopper",
-                           "plant_floor_office_walls", "plant_floor_office_desk"],
+                           "plant_floor_office_walls", "plant_floor_office_desk", "plant_floor_press_hardware", "plant_floor_full_tubs",
+                           "plant_floor_bay_gear"],
         },
         "lights": {"highbays": [[x, EAVE - 1.35, z] for x, z in LIGHTS]},
         "doors": pe.DOORS,
@@ -608,6 +779,7 @@ def main():
     build_line(m, root)
     build_storage(m, root)
     build_office(m, root)
+    build_details(m, root)
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)

@@ -26,7 +26,9 @@
       spawnNode: "plant_lot_player_stand",
       // Meshes that move, change or get hidden stay out of the static batches (merging joins every mesh that
       // shares a material, so a batch would carry them along).
-      keepSeparate: ["plant_lot_car_shadows_night", "plant_lot_car_shadows_morning"]
+      keepSeparate: ["plant_lot_car_shadows_night", "plant_lot_car_shadows_morning"],
+      // The drive home: with the morning lot, the road east to the red light loads too, and the view reaches further.
+      road: Object.freeze({ glb: "assets/plant_road.glb", contract: "assets/plant_road.json", far: 700, keepSeparate: ["plant_road_signal"] })
     }),
     plant_entrance: Object.freeze({
       glb: "assets/plant_entrance.glb",
@@ -81,7 +83,8 @@
       // About 9:40 AM in mid-October near Detroit: the sun is low in the southeast behind thin overcast.
       sun: { color: 0xf2efe8, intensity: 4.5, dir: [0.62, 0.42, 0.66] },
       puddle: { roughness: 0.35, envMapIntensity: 0.15 },
-      fog: { color: 0xc3c8cc, density: 0.0040 },
+      // Light haze: the ground fog has burned off by 9:40, so the signal and buildings read at 200 m.
+      fog: { color: 0xc3c8cc, density: 0.0019 },
       emissiveScale: 0.25
     }),
     // The factory-floor HDR only feeds reflections; the background is the dark lot seen through the door lite.
@@ -164,7 +167,7 @@
     scene.background = new THREE.Color(L.sky.background !== undefined ? L.sky.background : 0x000000);
     scene.fog = L.fog ? new THREE.FogExp2(L.fog.color, L.fog.density) : null;
     if (camera) {
-      camera.far = def.far;
+      camera.far = def.road && opts.timeOfDay === "morning" ? def.road.far : def.far;
       camera.updateProjectionMatrix();
     }
 
@@ -267,6 +270,19 @@
       if (floor.windowMat) floor.windowMat.emissiveIntensity = D.window[0] + (D.window[1] - D.window[0]) * f;
       if (hemiLight) hemiLight.intensity = L.hemi.intensity + (D.hemi - L.hemi.intensity) * f;
       scene.environmentIntensity = L.sky.environmentIntensity + (D.environment - L.sky.environmentIntensity) * f;
+    }
+
+    // The red light at the end of the drive: "red" | "yellow" | "green" | null.
+    const signal = {};
+    function prepareSignal(roadRoot) {
+      roadRoot.traverse(function (o) {
+        const a = /^plant_road_signal_(red|yellow|green)$/.exec(o.name || "");
+        // A signal is bright in daylight: undo the morning's emissive dimming (meant for the lot's lamps).
+        if (a && o.material) signal[a[1]] = { mat: o.material, base: o.material.emissiveIntensity / (L.emissiveScale || 1) };
+      });
+    }
+    function setSignal(state) {
+      Object.keys(signal).forEach(function (k) { signal[k].mat.emissiveIntensity = k === state ? signal[k].base : 0; });
     }
 
     // "red" | "yellow" | "green" | null: which andon lens is lit.
@@ -616,6 +632,8 @@
       setDaylight: function (f) { setDaylight(f); },
       setAndon: function (state) { setAndon(state); },
       setLineRunning: function (on) { floor.running = !!on; },
+      // Morning lot only (the road): the signal at the end of the drive.
+      setSignal: function (state) { setSignal(state); },
       update: function (dt) {
         if (arrival && !disposed) updateArrival(dt);
         if (!disposed) updateFloor(dt);
@@ -652,7 +670,9 @@
     };
 
     const collisionUrl = lightKey === "morning" && def.collisionMorning ? def.collisionMorning : def.collision;
-    return Promise.all([fetchJson(def.contract), loadGlb(def.glb), fetchJson(collisionUrl), loadSky()])
+    const road = def.road && lightKey === "morning" ? def.road : null;
+    return Promise.all([fetchJson(def.contract), loadGlb(def.glb), fetchJson(collisionUrl), loadSky(),
+      road ? Promise.all([fetchJson(road.contract), loadGlb(road.glb)]) : null])
       .then(function (res) {
         if (disposed) return handle;
         const contract = res[0];
@@ -674,6 +694,20 @@
         if (PERF && PERF.mergeStaticSceneGroups) PERF.mergeStaticSceneGroups(spaceRoot, { THREE: THREE, keepNames: true, trackGeo: function (g) { owned.geos.add(g); } });
         group.add(spaceRoot);
         track(spaceRoot);
+        if (res[4]) {
+          const roadRoot = res[4][1].scene;
+          handle.road = res[4][0];
+          prepareMaterials(roadRoot);
+          const keepRoad = new Set(road.keepSeparate);
+          roadRoot.traverse(function (o) { if (keepRoad.has(o.name)) o.userData.noMerge = true; });
+          if (PERF && PERF.mergeStaticSceneGroups) PERF.mergeStaticSceneGroups(roadRoot, { THREE: THREE, keepNames: true, trackGeo: function (g) { owned.geos.add(g); } });
+          group.add(roadRoot);
+          track(roadRoot);
+          roadRoot.updateMatrixWorld(true);
+          roadRoot.traverse(function (o) { if (o.name) nodes[o.name] = o; });
+          prepareSignal(roadRoot);
+          setSignal("green");
+        }
         group.updateMatrixWorld(true);
         spaceRoot.traverse(function (o) { if (o.name) nodes[o.name] = o; });
         buildLights(spaceRoot);

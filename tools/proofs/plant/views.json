@@ -102,6 +102,62 @@
    "pitch": -0.05,
    "focus": 8,
    "arrival": 0.93
+  },
+  "11_road_at_the_light": {
+   "pos": [
+    548.5,
+    1.15,
+    55.95
+   ],
+   "yaw": -1.5708,
+   "pitch": 0.06,
+   "focus": 20,
+   "perch": true,
+   "calls": [
+    [
+     "setSignal",
+     "red"
+    ]
+   ]
+  },
+  "12_road_from_the_gate": {
+   "pos": [
+    75,
+    1.15,
+    55.95
+   ],
+   "yaw": -1.5708,
+   "pitch": 0,
+   "focus": 60,
+   "perch": true
+  },
+  "13_road_midway": {
+   "pos": [
+    300,
+    1.15,
+    55.95
+   ],
+   "yaw": -1.5708,
+   "pitch": 0,
+   "focus": 60,
+   "perch": true
+  },
+  "14_road_200m_before_signal": {
+   "pos": [
+    355,
+    1.15,
+    55.95
+   ],
+   "yaw": -1.5708,
+   "pitch": 0.02,
+   "focus": 200,
+   "perch": true,
+   "calls": [
+    [
+     "setSignal",
+     "red"
+    ]
+   ]
   }
  },
  "plant_entrance": {
@@ -296,6 +352,32 @@
    "yaw": -1.5708,
    "pitch": -0.35,
    "focus": 1.6
+  },
+  "06_press_operator_side": {
+   "pos": [
+    -5.2,
+    1.66,
+    -32.6
+   ],
+   "yaw": -0.35,
+   "pitch": -0.08,
+   "focus": 4,
+   "calls": [
+    [
+     "setDaylight",
+     0.6
+    ]
+   ]
+  },
+  "07_office_wall": {
+   "pos": [
+    22.85,
+    1.66,
+    -17.2
+   ],
+   "yaw": 0.25,
+   "pitch": 0.05,
+   "focus": 3
   }
  }
 }

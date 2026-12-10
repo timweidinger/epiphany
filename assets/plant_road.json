@@ -1,0 +1,85 @@
+{
+ "glb": "assets/plant_road.glb",
+ "units": "meters_gltf_yup",
+ "frame": "plant (same as plant_lot.glb): +x east, +z south; loaded with the morning lot",
+ "requiredNodes": [
+  "plant_road_signal",
+  "plant_road_signal_red",
+  "plant_road_signal_yellow",
+  "plant_road_signal_green",
+  "plant_road_stop_line",
+  "plant_road_path",
+  "plant_road_path_0"
+ ],
+ "road": {
+  "x": [
+   180.0,
+   660.0
+  ],
+  "z": [
+   50.0,
+   57.5
+  ],
+  "eastboundLaneZ": 55.6,
+  "crossRoadX": 560.0,
+  "stopLineX": 553.85
+ },
+ "path": [
+  [
+   70.0,
+   55.6
+  ],
+  [
+   110.0,
+   55.6
+  ],
+  [
+   150.0,
+   55.6
+  ],
+  [
+   190.0,
+   55.6
+  ],
+  [
+   230.0,
+   55.6
+  ],
+  [
+   270.0,
+   55.6
+  ],
+  [
+   310.0,
+   55.6
+  ],
+  [
+   350.0,
+   55.6
+  ],
+  [
+   390.0,
+   55.6
+  ],
+  [
+   430.0,
+   55.6
+  ],
+  [
+   470.0,
+   55.6
+  ],
+  [
+   510.0,
+   55.6
+  ],
+  [
+   550.0,
+   55.6
+  ],
+  [
+   551.45,
+   55.6
+  ]
+ ]
+}

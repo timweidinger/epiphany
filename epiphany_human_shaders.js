@@ -146,7 +146,8 @@
    */
   const HUMAN_SHADER_PATCHES = Object.freeze({
     skin: Object.freeze({
-      globals: "uniform sampler2D uHumanSkinLut;uniform float uHumanDetail;\nvec3 huNg;float huCurv;float huThin;float huPore;float huPoreH;float huPoreFade;\n" +
+      globals: "uniform sampler2D uHumanSkinLut;uniform float uHumanDetail;\nvec3 huNg;float huCurv;float huThin;float huPore;float huPoreH;float huPoreFade;float huCav=1.0;\n" +
+        "#ifdef HU_SKIN_CT\nuniform sampler2D uHumanSkinCT;\n#endif\n" +
         // Nearest and second-nearest cell distances: plateaus split by furrows, like skin micro-relief.
         "vec2 huCell(vec3 x){vec3 p=floor(x);vec3 f=fract(x);float d1=8.0;float d2=8.0;\n" +
         "for(int k=-1;k<=1;k++)for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec3 g=vec3(float(i),float(j),float(k));\n" +
@@ -194,14 +195,24 @@
           // Pore micro-relief as a derivative bump on the shading normal.
           "vec3 huR1=cross(huPy,normal);vec3 huR2=cross(normal,huPx);float huDet=dot(huPx,huR1);\n" +
           "vec3 huG=sign(huDet)*(dFdx(huPoreH)*huR1+dFdy(huPoreH)*huR2);\n" +
-          "normal=normalize(abs(huDet)*normal+huG*HU_PORE_BUMP*huPoreFade);}",
+          "normal=normalize(abs(huDet)*normal+huG*HU_PORE_BUMP*huPoreFade);}\n" +
+          // Baked maps, when the asset has them, replace the screen-space estimates: R is the LUT's curvature
+          // axis for the true curvature (scaled like the estimate), G thickness (1 = 0 mm, 0 = 20 mm), B cavity.
+          "#if defined(HU_SKIN_CT)&&defined(USE_MAP)\n{vec3 huCT=texture2D(uHumanSkinCT,vMapUv).rgb;" +
+          "huCurv=clamp(huCT.r*HU_CT_CURV,0.0,HU_CURV_MAX);huThin=smoothstep(0.08,0.45,huCT.g);huCav=huCT.b;}\n#endif",
+        lights_fragment_maps:
+          // Ambient light scatters too: red, which travels farthest under the skin, takes the smooth normal's irradiance.
+          "#if defined(USE_ENVMAP)&&defined(STANDARD)&&defined(ENVMAP_TYPE_CUBE_UV)\n" +
+          "iblIrradiance.r+=(getIBLIrradiance(huNg).r-getIBLIrradiance(geometryNormal).r)*0.70;\n#endif",
         lights_fragment_end:
           // Multiple scattering lifts and reddens ambient light, most at grazing angles.
           "{float huNdv=saturate(dot(geometryNormal,geometryViewDir));\n" +
           "reflectedLight.indirectDiffuse+=material.diffuseContribution*vec3(1.0,0.42,0.26)*" +
-          "(reflectedLight.indirectDiffuse+reflectedLight.directDiffuse*0.38)*(0.09*(1.0-huNdv)+0.035);}"
+          "(reflectedLight.indirectDiffuse+reflectedLight.directDiffuse*0.38)*(0.09*(1.0-huNdv)+0.035);\n" +
+          // Creases and pores hide both specular lobes and the room reflection.
+          "float huCs=mix(HU_CAV_SPEC,1.0,huCav);reflectedLight.directSpecular*=huCs;reflectedLight.indirectSpecular*=huCs;}"
       }),
-      defines: "#define HU_CURV_SCALE 5.0\n#define HU_CURV_MAX 0.62\n#define HU_PORE_BUMP 0.00006\n#define HU_BLOTCH 1.0\n"
+      defines: "#define HU_CURV_SCALE 5.0\n#define HU_CURV_MAX 0.62\n#define HU_PORE_BUMP 0.00006\n#define HU_BLOTCH 1.0\n#define HU_CT_CURV 2.236\n#define HU_CAV_SPEC 0.20\n"
     }),
     hair: Object.freeze({
       globals: "varying vec3 vHuDome;\n" +
@@ -389,6 +400,46 @@
   // Installed materials and their uniform holders. A WeakMap, not material.userData, because
   // userData is copied to clones that do not carry onBeforeCompile.
   const uniformStore = new WeakMap();
+
+  // Baked skin maps per material (R curvature, G thickness, B cavity). A WeakMap: a Texture in userData
+  // would be serialized by Material.clone.
+  const skinCtStore = new WeakMap();
+
+  // The map is a compile-time variant, so setting it recompiles the material once.
+  function setSkinCtMap(mat, tex) {
+    if (!mat || !tex) return false;
+    skinCtStore.set(mat, tex);
+    const u = uniformStore.get(mat);
+    if (u && u.uHumanSkinCT) u.uHumanSkinCT.value = tex;
+    mat.needsUpdate = true;
+    return true;
+  }
+
+  /*
+   * Loads each skin material's baked map from a GLTFLoader result. The asset names it with
+   * material extras epiphany_skin_ct = an index into gltf.images (no texture entry), on the albedo's UVs.
+   * Resolves to the number of materials wired.
+   */
+  function loadSkinCtMaps(THREE, gltf) {
+    const parser = gltf && gltf.parser;
+    if (!parser || !gltf.scene) return Promise.resolve(0);
+    const mats = new Set();
+    gltf.scene.traverse(function (o) {
+      const list = o.isMesh ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      for (const m of list) if (m && m.userData && typeof m.userData.epiphany_skin_ct === "number") mats.add(m);
+    });
+    return Promise.all(Array.from(mats).map(function (m) {
+      return parser.loadImageSource(m.userData.epiphany_skin_ct, parser.textureLoader).then(function (tex) {
+        tex.name = "human_skin_ct";
+        tex.flipY = false;
+        tex.colorSpace = THREE.NoColorSpace;
+        tex.channel = m.map ? m.map.channel : 0;
+        if (m.map) { tex.wrapS = m.map.wrapS; tex.wrapT = m.map.wrapT; tex.minFilter = m.map.minFilter; tex.magFilter = m.map.magFilter; }
+        tex.needsUpdate = true;
+        return setSkinCtMap(m, tex) ? 1 : 0;
+      });
+    })).then(function (r) { return r.reduce(function (a, b) { return a + b; }, 0); });
+  }
 
   function getHumanUniforms(mat) {
     return (mat && uniformStore.get(mat)) || null;
@@ -630,6 +681,7 @@
     if (kind === "skin") {
       uniforms.uHumanSkinLut = { value: null };
       uniforms.uHumanDetail = detailUniform;
+      uniforms.uHumanSkinCT = { value: skinCtStore.get(mat) || null };
     }
     if (kind === "eye") {
       uniforms.uHumanIris = { value: DEFAULT_IRIS.slice() };
@@ -679,6 +731,7 @@
 
     const prevOnBeforeCompile = typeof mat.onBeforeCompile === "function" ? mat.onBeforeCompile : null;
     const prevKeyFn = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey : null;
+    const hasCt = function () { return kind === "skin" && skinCtStore.has(mat); };
     const cacheTag = CACHE_TAG + kind + (groom ? "_groom" : "");
 
     mat.userData.__epiphanyHumanKind = kind;
@@ -688,11 +741,12 @@
       if (prevKeyFn) {
         try { base = String(prevKeyFn.call(this) || ""); } catch (_e) { base = ""; }
       }
-      return base ? base + "|" + cacheTag : cacheTag;
+      const tag = cacheTag + (hasCt() ? "_ct" : "");
+      return base ? base + "|" + tag : tag;
     };
     mat.onBeforeCompile = function (shader, renderer) {
       if (prevOnBeforeCompile) prevOnBeforeCompile.call(this, shader, renderer);
-      patchHumanShader(shader, kind, uniforms, variantDefines);
+      patchHumanShader(shader, kind, uniforms, variantDefines + (hasCt() ? "#define HU_SKIN_CT\n" : ""));
     };
 
     if (kind === "hair") {
@@ -824,6 +878,8 @@
     detectStrandAxis: detectStrandAxis,
     bakeEyePixels: bakeEyePixels,
     setDetail: setDetail,
+    setSkinCtMap: setSkinCtMap,
+    loadSkinCtMaps: loadSkinCtMaps,
     patchHumanShader: patchHumanShader,
     installHumanShader: installHumanShader,
     getHumanUniforms: getHumanUniforms,

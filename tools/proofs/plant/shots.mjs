@@ -31,7 +31,10 @@ try {
   if (!mounted.ok) throw new Error("mount failed");
   for (const [name, v] of Object.entries(VIEWS)) {
     if (only && !only.split(",").includes(name)) continue;
-    const placed = await page.evaluate((v) => (v.seat ? window.__EPIPHANY__.plant.sit() : window.__EPIPHANY__.plant.view(v.pos[0], v.pos[2], v.yaw, v.pitch || 0)), v);
+    // "seat": the player's car seat; "perch": the eye at pos (y included) regardless of collision; else stand at pos.
+    const placed = await page.evaluate((v) => (v.seat ? window.__EPIPHANY__.plant.sit()
+      : v.perch ? window.__EPIPHANY__.plant.perch(v.pos[0], v.pos[1], v.pos[2], v.yaw, v.pitch || 0)
+        : window.__EPIPHANY__.plant.view(v.pos[0], v.pos[2], v.yaw, v.pitch || 0)), v);
     if (!placed) console.log("could not stand at", name);
     // A view with "calls": [[method, arg], ...] calls the space handle first (setDaylight, setAndon, setLineRunning).
     if (v.calls) await page.evaluate((calls) => calls.forEach(([fn, arg]) => window.__EPIPHANY__.plant.space[fn](arg)), v.calls);
