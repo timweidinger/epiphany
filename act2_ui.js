@@ -1160,7 +1160,18 @@
         '</div>';
     }
 
-    return '<div class="' + (compact ? "a2Grid5" : "a2Grid3") + '">' + investorCards + '</div>' + stageHtml;
+    const boardroomBanner =
+      '<div class="a2Card amber" style="margin-bottom:12px;">' +
+        '<div class="a2Row" style="flex-wrap:wrap;gap:10px;">' +
+          '<div>' +
+            '<div class="a2Eyebrow">18th-Floor Downtown Detroit Glass Boardroom</div>' +
+            '<div style="font-size:14px;font-weight:700;color:#eef2f6;margin-top:2px;">Step inside the 3D Investor Pitch Boardroom with your live deck &amp; machined ThermoLock-82 prototype.</div>' +
+          '</div>' +
+          '<button class="btnPrimary" data-a2act="enter_pitch_room" type="button" style="min-height:38px;padding:0 16px;font-size:12.5px;">Enter 3D Boardroom Pitch</button>' +
+        '</div>' +
+      '</div>';
+
+    return boardroomBanner + '<div class="' + (compact ? "a2Grid5" : "a2Grid3") + '">' + investorCards + '</div>' + stageHtml;
   }
 
   function render() {
@@ -1396,6 +1407,11 @@
         if (act === "enter_depot_lot") {
           toggleModal(false);
           if (bridge && bridge.enterDepotLot) bridge.enterDepotLot();
+          return;
+        }
+        if (act === "enter_pitch_room") {
+          toggleModal(false);
+          if (bridge && bridge.enterPitchRoom) bridge.enterPitchRoom(el.getAttribute("data-id") || null);
           return;
         }
         if (act === "enter_factory_floor") {

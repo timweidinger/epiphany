@@ -1052,6 +1052,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 <script src="factory_sim.js"></script>
 <script src="factory_3d.js"></script>
 <script src="depot_lot_3d.js"></script>
+<script src="pitch_room_3d.js"></script>
 
 <script>
 (function () {
@@ -2913,6 +2914,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
         buildAssembledReplica(dynoReplicaHolder, 0.85);
         buildAssembledReplica(shipReplicaHolder, 0.92);
         syncPartVisuals();
+        if (pitchRoom && pitchRoom.onThermolockReady) {
+          pitchRoom.onThermolockReady();
+        }
       });
     }
 
@@ -2964,6 +2968,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
         }
         if (depotLot && depotLot.onCrewGlbReady) {
           depotLot.onCrewGlbReady();
+        }
+        if (pitchRoom && pitchRoom.onCrewGlbReady) {
+          pitchRoom.onCrewGlbReady();
         }
       });
     }
@@ -3098,7 +3105,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   const pointerNdc = new THREE.Vector2();
 
   renderer.domElement.addEventListener("pointerdown", function (e) {
-    if (state.phase === "title" || factoryFloorActive || depotLotActive) return;
+    if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
     dragging = true;
     dragStartX = e.clientX;
     dragStartY = e.clientY;
@@ -3106,7 +3113,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   });
 
   window.addEventListener("pointermove", function (e) {
-    if (state.phase === "title" || factoryFloorActive || depotLotActive) return;
+    if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
     if (document.pointerLockElement === renderer.domElement && cameraMode === "fp") {
       fpYaw -= e.movementX * 0.0022;
       fpPitch = Math.max(-1.1, Math.min(0.85, fpPitch - e.movementY * 0.0022));
@@ -3128,7 +3135,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   });
 
   window.addEventListener("pointerup", function (e) {
-    if (!dragging || factoryFloorActive || depotLotActive) return;
+    if (!dragging || factoryFloorActive || depotLotActive || pitchRoomActive) return;
     dragging = false;
     if (dragMoved || state.phase === "title") return;
     // Direct click on 3D canvas!
@@ -3157,7 +3164,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
   // Keyboard bindings
   window.addEventListener("keydown", function (e) {
-    if (state.phase === "title" || factoryFloorActive || depotLotActive) return;
+    if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
     const k = e.key.toLowerCase();
     keys[k] = true;
     if (k === "tab") {
@@ -3942,6 +3949,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (!depotLot || depotLotActive) return;
     if (state.phase === "title") beginSession(null);
     if (factoryFloorActive) exitFactoryFloor();
+    if (pitchRoomActive) exitPitchRoom();
     toggleFactoryConsole(false);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
     const banner = document.getElementById("act2PilotBanner");
@@ -3960,6 +3968,81 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (!depotLot || !depotLotActive) return;
     depotLot.unmount();
     depotLotActive = false;
+    renderer.setRenderTarget(null);
+    if (composer) {
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.outputEncoding = THREE.LinearEncoding;
+      composer.setSize(window.innerWidth, window.innerHeight);
+    }
+    document.getElementById("hud").classList.remove("hidden");
+    const navMuteBtn = document.getElementById("navMute");
+    if (navMuteBtn) navMuteBtn.textContent = AudioMgr.isMuted() ? "SFX Off" : "SFX On";
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
+    updateHud();
+    AudioMgr.playSfx("sfx_metal_pick");
+  }
+
+  // ===================== Modular Act 2 Detroit 3D Investor Pitch Boardroom Bridge =====================
+  let pitchRoomActive = false;
+  function createSharedThermolockReplica() {
+    const grp = new THREE.Group();
+    const coreParts = [1, 3, 4, 16, 17, 18, 19, 20];
+    for (let i = 0; i < coreParts.length; i++) {
+      const idx = coreParts[i];
+      if (!partTemplates[idx]) continue;
+      const m = partTemplates[idx].clone();
+      const off = INSTALLED_OFFSETS[idx];
+      if (off) m.position.set(off[0], off[1], off[2]);
+      if (INSTALLED_ROTS[idx]) m.rotation.set(INSTALLED_ROTS[idx][0], INSTALLED_ROTS[idx][1], INSTALLED_ROTS[idx][2]);
+      grp.add(m);
+    }
+    return grp.children.length > 0 ? grp : null;
+  }
+
+  const pitchRoom = window.EPIPHANY_PITCH_ROOM_3D ? window.EPIPHANY_PITCH_ROOM_3D.createPitchRoom3D({
+    renderer: renderer,
+    getSimState: function () { return state; },
+    setSimState: function (next) {
+      state = next;
+      saveState();
+      syncPartVisuals();
+      updateHud();
+      if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
+    },
+    onExitToGarage: function () { exitPitchRoom(); },
+    onEnterFactoryFloor: function () { enterFactoryFloor(); },
+    getCrewGlb: function () { return glbCrewTemplate; },
+    buildThermolockReplica: createSharedThermolockReplica,
+    playSfx: function (id) { AudioMgr.playSfx(id); },
+    toggleMute: function () { return AudioMgr.toggleMute(); },
+    isMuted: function () { return AudioMgr.isMuted(); }
+  }) : null;
+
+  function enterPitchRoom(optionalInvestorId) {
+    if (!pitchRoom || pitchRoomActive) return;
+    if (state.phase === "title") beginSession(null);
+    if (factoryFloorActive) exitFactoryFloor();
+    if (depotLotActive) exitDepotLot();
+    toggleFactoryConsole(false);
+    if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
+    const banner = document.getElementById("act2PilotBanner");
+    if (banner) banner.classList.add("hidden");
+    if (document.pointerLockElement) {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
+    pitchRoomActive = true;
+    document.getElementById("hud").classList.add("hidden");
+    document.getElementById("subtitleBar").classList.add("hidden");
+    pitchRoom.mount(optionalInvestorId || null);
+    AudioMgr.playSfx("sfx_order_chime");
+  }
+
+  function exitPitchRoom() {
+    if (!pitchRoom || !pitchRoomActive) return;
+    pitchRoom.unmount();
+    pitchRoomActive = false;
     renderer.setRenderTarget(null);
     if (composer) {
       renderer.toneMapping = THREE.NoToneMapping;
@@ -4000,6 +4083,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (!factoryFloor || factoryFloorActive) return;
     if (state.phase === "title") beginSession(null);
     if (depotLotActive) exitDepotLot();
+    if (pitchRoomActive) exitPitchRoom();
     toggleFactoryConsole(false);
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.close();
     const banner = document.getElementById("act2PilotBanner");
@@ -4048,7 +4132,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     if (!loadedState) {
       setTimeout(function () {
-        if (!factoryFloorActive) {
+        if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
           AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
         }
       }, 750);
@@ -4080,6 +4164,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
     if (depotLotActive && depotLot) {
       depotLot.tickAndRender(dt, elapsed);
+      return;
+    }
+
+    if (pitchRoomActive && pitchRoom) {
+      pitchRoom.tickAndRender(dt, elapsed);
       return;
     }
 
@@ -4350,6 +4439,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
       isActive: function () { return depotLotActive; },
       api: function () { return depotLot; }
     },
+    pitchRoom: {
+      enter: enterPitchRoom,
+      exit: exitPitchRoom,
+      isActive: function () { return pitchRoomActive; },
+      api: function () { return pitchRoom; }
+    },
     factory: {
       enter: enterFactoryFloor,
       exit: exitFactoryFloor,
@@ -4373,6 +4468,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
       playSfx: function (k) { AudioMgr.playSfx(k); },
       showNotice: function (speaker, text) { showSubtitle(speaker, text); },
       enterDepotLot: enterDepotLot,
+      enterPitchRoom: enterPitchRoom,
       enterFactoryFloor: enterFactoryFloor
     });
   }

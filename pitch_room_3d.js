@@ -1,0 +1,1701 @@
+/* Epiphany Act 2: Downtown Detroit 18th-Floor 3D Investor Pitch Boardroom Scene */
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === "object" && module.exports) {
+    module.exports = api;
+  }
+  root.EPIPHANY_PITCH_ROOM_3D = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
+  "use strict";
+
+  const INVESTOR_SEATS = [
+    {
+      role: "Technical Hardware Partner",
+      node: "investor_exec_f",
+      x: -1.08,
+      z: -1.02,
+      rotY: 0.24,
+      scale: 1.00,
+      phase: 0.4
+    },
+    {
+      role: "Lead Partner",
+      node: "investor_exec_m",
+      x: -0.26,
+      z: -1.10,
+      rotY: 0.05,
+      scale: 1.02,
+      phase: 1.9
+    },
+    {
+      role: "Financial Associate",
+      node: "investor_exec_m",
+      x: 0.54,
+      z: -1.02,
+      rotY: -0.18,
+      scale: 0.96,
+      phase: 3.3
+    }
+  ];
+
+  const BOARDROOM_DEFAULTS = {
+    camPos: [0.32, 1.56, 2.52],
+    lookAt: [-0.48, 1.28, -1.25],
+    tableY: 0.75
+  };
+
+  function findPivotByPrefix(rootObj, prefix) {
+    let found = null;
+    rootObj.traverse(function (o) {
+      if (found || !o.name) return;
+      if (
+        o.name === prefix ||
+        o.name.indexOf(prefix + ".") === 0 ||
+        (o.name.indexOf(prefix) === 0 && /^\d+$/.test(o.name.slice(prefix.length)))
+      ) {
+        found = o;
+      }
+    });
+    return found;
+  }
+
+  function esc(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function fmtMoney(n) {
+    const num = Number(n || 0);
+    if (Math.abs(num) >= 1000000) return "$" + (num / 1000000).toFixed(2) + "M";
+    return "$" + Math.round(num).toLocaleString();
+  }
+
+  function createPitchRoom3D(opts) {
+    const THREE = root.THREE;
+    const ACT2 = root.EPIPHANY_ACT2;
+    const renderer = opts.renderer;
+    const getSimState = opts.getSimState;
+    const setSimState = opts.setSimState;
+    const onExitToGarage = opts.onExitToGarage;
+    const onEnterFactoryFloor = opts.onEnterFactoryFloor || function () {};
+    const getCrewGlb = opts.getCrewGlb || function () { return null; };
+    const buildThermolockReplica = opts.buildThermolockReplica || function () { return null; };
+    const playSfx = opts.playSfx || function () {};
+    const toggleMute = opts.toggleMute || function () { return false; };
+    const isMuted = opts.isMuted || function () { return false; };
+
+    let mounted = false;
+    let scene = null;
+    let camera = null;
+    let pmremTarget = null;
+    let sunsetDirLight = null;
+    let hudRoot = null;
+    let styleEl = null;
+
+    // Saved host renderer state so Garage EffectComposer + CinematicGradePass return verbatim
+    let prevToneMapping = null;
+    let prevToneMappingExposure = null;
+    let prevOutputEncoding = null;
+    let prevShadowAutoUpdate = null;
+
+    // Owned WebGL resources for guaranteed exact +0/+0 leak disposal
+    const ownedGeos = [];
+    const ownedTexs = [];
+    const ownedMats = [];
+    const boundEvents = [];
+
+    function trackGeo(g) { ownedGeos.push(g); return g; }
+    function trackTex(t) { ownedTexs.push(t); return t; }
+    function trackMat(m) { ownedMats.push(m); return m; }
+    function listen(target, ev, fn, capture) {
+      target.addEventListener(ev, fn, capture || false);
+      boundEvents.push([target, ev, fn, capture || false]);
+    }
+    function clearEvents() {
+      for (let i = 0; i < boundEvents.length; i++) {
+        const b = boundEvents[i];
+        b[0].removeEventListener(b[1], b[2], b[3]);
+      }
+      boundEvents.length = 0;
+    }
+
+    // Dynamic boardroom objects & state
+    let pitchScreenCanvas = null;
+    let pitchScreenCtx = null;
+    let pitchScreenTex = null;
+    let investorGroup = null;
+    let investorActors = []; // [{ root, torso, head, armL, armR, forearmL, forearmR, baseRotY, phase, role }]
+    let prototypeAnchor = null;
+    let prototypeObj = null;
+
+    let fpsAvg = 60;
+    let camYawOffset = 0;
+    let camPitchOffset = 0;
+    let dragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let camTargetPos = null;
+    let camTargetLook = null;
+    let camCurrentPos = null;
+    let camCurrentLook = null;
+
+    // Physical reaction animation timers
+    let reactionKind = "neutral"; // neutral | good | bluff | term_sheet | closed
+    let reactionTimer = 0;
+    let hudNotice = null;
+    let tsDraft = null;
+
+    // ===================== Procedural Detroit High-Rise PBR Textures =====================
+    function makeWalnutTexture() {
+      const c = document.createElement("canvas");
+      c.width = 1024;
+      c.height = 512;
+      const ctx = c.getContext("2d");
+      const base = ctx.createLinearGradient(0, 0, 1024, 0);
+      base.addColorStop(0, "#100805");
+      base.addColorStop(0.5, "#1b0e08");
+      base.addColorStop(1, "#0f0704");
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, 1024, 512);
+
+      let seed = 88211;
+      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+
+      // Rich bookmatched dark espresso-walnut grain streaks
+      for (let i = 0; i < 240; i++) {
+        const y = rnd() * 512;
+        const amp = 3 + rnd() * 11;
+        const freq = 0.004 + rnd() * 0.008;
+        const dark = rnd() > 0.42;
+        ctx.strokeStyle = dark ? "rgba(8,4,2,0.46)" : "rgba(64,34,16,0.22)";
+        ctx.lineWidth = 1 + rnd() * 3.5;
+        ctx.beginPath();
+        for (let x = 0; x <= 1024; x += 32) {
+          const gy = y + Math.sin(x * freq + i) * amp;
+          if (x === 0) ctx.moveTo(x, gy);
+          else ctx.lineTo(x, gy);
+        }
+        ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(6,3,1,0.55)";
+      ctx.fillRect(0, 255, 1024, 2);
+
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.encoding = THREE.sRGBEncoding;
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    function makeOakFloorTexture() {
+      const c = document.createElement("canvas");
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#3a2719";
+      ctx.fillRect(0, 0, 512, 512);
+
+      let seed = 33917;
+      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+
+      const rows = 8;
+      const rowH = 512 / rows;
+      for (let r = 0; r < rows; r++) {
+        const y0 = r * rowH;
+        const shift = (r % 2) * 180;
+        for (let seg = -1; seg < 3; seg++) {
+          const x0 = seg * 256 + shift;
+          const shade = 44 + Math.floor(rnd() * 24);
+          ctx.fillStyle = "rgb(" + (shade + 22) + "," + (shade + 2) + "," + Math.max(14, shade - 14) + ")";
+          ctx.fillRect(x0, y0, 256, rowH);
+          for (let g = 0; g < 10; g++) {
+            ctx.strokeStyle = "rgba(22,12,6,0.22)";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            const gy = y0 + (g + 0.5) * (rowH / 10);
+            ctx.moveTo(x0, gy);
+            ctx.lineTo(x0 + 256, gy + (rnd() - 0.5) * 3);
+            ctx.stroke();
+          }
+          ctx.strokeStyle = "rgba(15,9,5,0.62)";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x0, y0, 256, rowH);
+        }
+      }
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.encoding = THREE.sRGBEncoding;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(5, 4);
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    function makeDetroitSunsetSkyTexture() {
+      const c = document.createElement("canvas");
+      c.width = 1024;
+      c.height = 512;
+      const ctx = c.getContext("2d");
+
+      // Dramatic golden-hour dusk gradient over the Detroit River (aligned directly behind glass curtain wall!)
+      const sky = ctx.createLinearGradient(0, 0, 0, 512);
+      sky.addColorStop(0.00, "#0b1122");
+      sky.addColorStop(0.24, "#1e223f");
+      sky.addColorStop(0.46, "#5b2f42");
+      sky.addColorStop(0.62, "#c25630");
+      sky.addColorStop(0.75, "#ef943e");
+      sky.addColorStop(0.86, "#fad078");
+      sky.addColorStop(1.00, "#5e3322");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, 1024, 512);
+
+      // Low sunset solar glow blooming right behind the Detroit skyline
+      const sun = ctx.createRadialGradient(540, 385, 16, 540, 385, 310);
+      sun.addColorStop(0.00, "rgba(255,244,205,0.94)");
+      sun.addColorStop(0.24, "rgba(255,190,96,0.64)");
+      sun.addColorStop(0.55, "rgba(236,112,56,0.26)");
+      sun.addColorStop(1.00, "rgba(236,112,56,0)");
+      ctx.fillStyle = sun;
+      ctx.fillRect(0, 0, 1024, 512);
+
+      // Soft backlit dusk cloud streaks
+      let seed = 7719;
+      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+      for (let i = 0; i < 24; i++) {
+        const cx = rnd() * 1024;
+        const cy = 170 + rnd() * 210;
+        const rx = 60 + rnd() * 160;
+        const ry = 8 + rnd() * 20;
+        const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
+        cg.addColorStop(0, cy > 310 ? "rgba(255,176,94,0.28)" : "rgba(62,42,68,0.34)");
+        cg.addColorStop(1, "rgba(40,26,48,0)");
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    function makeSkyscraperWindowTexture() {
+      const c = document.createElement("canvas");
+      c.width = 256;
+      c.height = 512;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#101622";
+      ctx.fillRect(0, 0, 256, 512);
+
+      let seed = 51209;
+      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+
+      for (let row = 0; row < 48; row++) {
+        const y = 6 + row * 10.5;
+        const floorLit = rnd();
+        for (let col = 0; col < 16; col++) {
+          const x = 6 + col * 15.5;
+          const p = rnd();
+          if (p < 0.24 + (floorLit > 0.72 ? 0.34 : 0)) {
+            const warm = rnd() > 0.25;
+            ctx.fillStyle = warm
+              ? ("rgba(255," + Math.floor(196 + rnd() * 44) + "," + Math.floor(110 + rnd() * 50) + "," + (0.55 + rnd() * 0.42).toFixed(2) + ")")
+              : ("rgba(176,216,255," + (0.40 + rnd() * 0.35).toFixed(2) + ")");
+            ctx.fillRect(x, y, 10, 5.5);
+          } else {
+            ctx.fillStyle = "rgba(38,50,72,0.45)";
+            ctx.fillRect(x, y, 10, 5.5);
+          }
+        }
+      }
+
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.encoding = THREE.sRGBEncoding;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(1, 1);
+      return tex;
+    }
+
+    // Dedicated NaN-proof Golden-Hour Detroit Boardroom PMREM Environment
+    function buildBoardroomPMREM() {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envScene = new THREE.Scene();
+      const envGeos = [];
+      const envMats = [];
+
+      function addEnvBox(w, h, d, x, y, z, col) {
+        const g = new THREE.BoxGeometry(w, h, d);
+        const m = new THREE.MeshBasicMaterial({ color: col });
+        envGeos.push(g);
+        envMats.push(m);
+        const mesh = new THREE.Mesh(g, m);
+        mesh.position.set(x, y, z);
+        envScene.add(mesh);
+      }
+
+      // Interior shell: dark matte walls, warm golden sunset window (-Z), glowing overhead pendant strips
+      addEnvBox(16, 0.2, 14, 0, -2.5, 0, 0x261a12);
+      addEnvBox(16, 0.2, 14, 0, 5.2, 0, 0x161b26);
+      // Warm sunset glass wall (-Z) for rich amber reflections on walnut & aluminum
+      addEnvBox(14, 5.5, 0.2, 0, 1.5, -6.5, 0xe8944a);
+      addEnvBox(5.5, 2.2, 0.2, 2.2, 1.2, -6.2, 0xffd288);
+      // Overhead linear pendant light strips
+      addEnvBox(5.2, 0.18, 0.45, 0, 4.4, 0.0, 0xffe4b8);
+      addEnvBox(3.4, 1.8, 0.2, -5.5, 1.8, -2.0, 0x6ba6dc);
+      // Warm walnut side bounce
+      addEnvBox(0.2, 5.5, 14, 6.5, 1.5, 0, 0x2b201a);
+      addEnvBox(16, 5.5, 0.2, 0, 1.5, 6.5, 0x1c212c);
+
+      const target = pmrem.fromScene(envScene, 0.035);
+      pmrem.dispose();
+      for (let i = 0; i < envGeos.length; i++) envGeos[i].dispose();
+      for (let i = 0; i < envMats.length; i++) envMats[i].dispose();
+      return target;
+    }
+
+    // ===================== Giant 4K (2048x1024) Live Wall Pitch Screen =====================
+    function ensurePitchScreenCanvas() {
+      if (!pitchScreenCanvas) {
+        pitchScreenCanvas = document.createElement("canvas");
+        pitchScreenCanvas.width = 2048;
+        pitchScreenCanvas.height = 1024;
+        pitchScreenCtx = pitchScreenCanvas.getContext("2d");
+        pitchScreenTex = trackTex(new THREE.CanvasTexture(pitchScreenCanvas));
+        pitchScreenTex.encoding = THREE.sRGBEncoding;
+        pitchScreenTex.anisotropy = 4;
+      }
+    }
+
+    function drawRoundedRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    function updatePitchScreenCanvas(state) {
+      ensurePitchScreenCanvas();
+      if (!pitchScreenCtx || !ACT2 || !state) return;
+      const ctx = pitchScreenCtx;
+      const s = ACT2.ensureAct2State(state);
+      const m = ACT2.buildPitchMetrics(s);
+      const sess = s.act2.pitchSession;
+
+      // Deep dark-steel executive slide background
+      const bg = ctx.createLinearGradient(0, 0, 2048, 1024);
+      bg.addColorStop(0, "#0b111b");
+      bg.addColorStop(0.55, "#101826");
+      bg.addColorStop(1, "#0d1420");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 2048, 1024);
+
+      // Subtle architectural grid lines
+      ctx.strokeStyle = "rgba(159, 176, 194, 0.06)";
+      ctx.lineWidth = 2;
+      for (let gx = 64; gx < 2048; gx += 128) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, 1024); ctx.stroke();
+      }
+      for (let gy = 64; gy < 1024; gy += 128) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(2048, gy); ctx.stroke();
+      }
+
+      // Top Brand Header Bar
+      ctx.fillStyle = "#080d15";
+      ctx.fillRect(0, 0, 2048, 148);
+      ctx.fillStyle = "#e09f3e";
+      ctx.fillRect(0, 144, 2048, 4);
+
+      ctx.fillStyle = "#e09f3e";
+      ctx.font = "700 28px 'Segoe UI', Arial, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("EPIPHANY PRECISION HARDWARE  |  DETROIT, MI", 64, 52);
+
+      ctx.fillStyle = "#f4f7fb";
+      ctx.font = "800 54px 'Segoe UI', Arial, sans-serif";
+      ctx.fillText("THERMOLOCK-82  |  SERIES SEED", 64, 114);
+
+      // Right status badge on slide header
+      let badgeLabel = "LIVE AUDITED LEDGER  |  READINESS " + m.readinessScore + "/100";
+      let badgeFill = "rgba(224,159,62,0.18)";
+      let badgeStroke = "#e09f3e";
+      let badgeText = "#f7c774";
+      if (sess) {
+        if (sess.status === "term_sheet" || sess.status === "closed") {
+          badgeLabel = (sess.status === "closed" ? "WIRE CONFIRMED" : "TERM SHEET ISSUED") + "  |  CONVICTION " + sess.conviction + "/100";
+          badgeFill = "rgba(56,201,138,0.22)";
+          badgeStroke = "#38c98a";
+          badgeText = "#88f0be";
+        } else if (sess.status === "passed" || sess.status === "walked") {
+          badgeLabel = sess.investorName.toUpperCase() + "  |  DEAL OFF (" + sess.conviction + "/100)";
+          badgeFill = "rgba(217,83,79,0.22)";
+          badgeStroke = "#e06c68";
+          badgeText = "#ffb5b2";
+        } else {
+          badgeLabel = sess.investorName.toUpperCase() + "  |  CONVICTION " + sess.conviction + "/100";
+          if (sess.conviction >= 65) {
+            badgeFill = "rgba(56,201,138,0.20)";
+            badgeStroke = "#38c98a";
+            badgeText = "#88f0be";
+          }
+        }
+      }
+      drawRoundedRect(ctx, 1160, 42, 824, 68, 16);
+      ctx.fillStyle = badgeFill;
+      ctx.fill();
+      ctx.strokeStyle = badgeStroke;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = badgeText;
+      ctx.font = "700 28px 'Segoe UI', Arial, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(badgeLabel, 1572, 86);
+      ctx.textAlign = "left";
+
+      // 6 Executive Metric Cards (3 columns x 2 rows)
+      const cards = [
+        {
+          eyebrow: "ASP vs COGS",
+          value: "$" + m.aspUsd + " / $" + Math.round(m.manualCogsUsd),
+          sub: "BOM $" + m.bomUnitCostUsd + " + Labor $" + m.directLaborUnitUsd + "  |  CNC Scale: $" + m.projectedCncCogsUsd,
+          accent: "#e09f3e",
+          ratio: Math.max(0.15, Math.min(1, (m.aspUsd - m.manualCogsUsd) / Math.max(1, m.aspUsd)))
+        },
+        {
+          eyebrow: "GROSS MARGIN %",
+          value: m.grossMarginPct.toFixed(1) + "%",
+          sub: "Contribution +$" + m.contributionMarginUsd.toFixed(0) + "/u  |  Scale GM: " + m.scaleGrossMarginPct.toFixed(1) + "%",
+          accent: m.grossMarginPct >= 40 ? "#38c98a" : "#e09f3e",
+          ratio: Math.max(0.08, Math.min(1, m.grossMarginPct / 100))
+        },
+        {
+          eyebrow: "FIRST PASS YIELD (FPY %)",
+          value: m.fpyPct.toFixed(1) + "%",
+          sub: "Cpk " + m.cpk.toFixed(2) + "  |  " + m.ppmDefectRate.toLocaleString() + " PPM  |  Dyno: " + (m.dynoVerified ? "VERIFIED 82C" : "PENDING"),
+          accent: m.fpyPct >= 95 ? "#38c98a" : "#57bce8",
+          ratio: Math.max(0.05, Math.min(1, m.fpyPct / 100))
+        },
+        {
+          eyebrow: "MERIDIAN AUTO BACKLOG",
+          value: m.unitsShipped + " Shipped | " + m.backlogUnits + " Due",
+          sub: "Backlog Value " + fmtMoney(m.backlogValueUsd) + "  |  Run Rate: " + fmtMoney(m.annualizedRunRateUsd) + "/yr",
+          accent: "#57bce8",
+          ratio: Math.max(0.10, Math.min(1, (m.unitsShipped + m.backlogUnits) / 24))
+        },
+        {
+          eyebrow: "CASH & RUNWAY",
+          value: m.runwayDays >= 999 ? "STABLE" : (m.runwayDays + " DAYS"),
+          sub: "Cash " + fmtMoney(m.cashOnHandUsd) + "  |  Net-30 AR " + fmtMoney(m.pendingArUsd) + "  |  Burn $" + Math.round(m.dailyBurnUsd) + "/d",
+          accent: m.runwayDays >= 15 ? "#38c98a" : "#e09f3e",
+          ratio: Math.max(0.12, Math.min(1, Math.min(m.runwayDays, 60) / 60))
+        },
+        {
+          eyebrow: "PRE-MONEY VALUATION",
+          value: fmtMoney(m.preMoneyMidUsd),
+          sub: "Band " + fmtMoney(m.preMoneyLowUsd) + " to " + fmtMoney(m.preMoneyHighUsd) + "  |  Founder: " + m.capTable.founderPct.toFixed(1) + "%",
+          accent: "#f7c774",
+          ratio: Math.max(0.15, Math.min(1, m.readinessScore / 100))
+        }
+      ];
+
+      const colW = 610;
+      const rowH = 345;
+      const gapX = 44;
+      const gapY = 38;
+      const startX = 64;
+      const startY = 192;
+
+      for (let i = 0; i < cards.length; i++) {
+        const card = cards[i];
+        const col = i % 3;
+        const row = Math.floor(i / 3);
+        const x = startX + col * (colW + gapX);
+        const y = startY + row * (rowH + gapY);
+
+        drawRoundedRect(ctx, x, y, colW, rowH, 22);
+        ctx.fillStyle = "rgba(18, 28, 42, 0.92)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // Subtle top accent bar inside card
+        ctx.fillStyle = card.accent;
+        drawRoundedRect(ctx, x + 28, y + 26, 96, 8, 4);
+        ctx.fill();
+
+        ctx.fillStyle = "#9fb0c2";
+        ctx.font = "700 26px 'Segoe UI', Arial, sans-serif";
+        ctx.fillText(card.eyebrow, x + 28, y + 84);
+
+        ctx.fillStyle = "#f4f7fb";
+        ctx.font = "800 58px 'Segoe UI', Arial, sans-serif";
+        ctx.fillText(card.value, x + 28, y + 172);
+
+        // Clean horizontal progress/scale bar
+        drawRoundedRect(ctx, x + 28, y + 216, colW - 56, 20, 10);
+        ctx.fillStyle = "rgba(255,255,255,0.08)";
+        ctx.fill();
+        drawRoundedRect(ctx, x + 28, y + 216, Math.max(24, (colW - 56) * card.ratio), 20, 10);
+        ctx.fillStyle = card.accent;
+        ctx.fill();
+
+        ctx.fillStyle = "#b8c7d6";
+        ctx.font = "600 24px 'Segoe UI', Arial, sans-serif";
+        ctx.fillText(card.sub, x + 28, y + 292);
+      }
+
+      // Bottom Footer Telemetry Line
+      ctx.fillStyle = "#080d15";
+      ctx.fillRect(0, 944, 2048, 80);
+      ctx.fillStyle = "#8aa0b8";
+      ctx.font = "600 26px 'Segoe UI', Arial, sans-serif";
+      ctx.fillText("USE OF FUNDS: 2,500 SQ FT DETROIT FLEX BAY + 3-AXIS HAAS VF-2 CNC + THERMAL QC BENCH", 64, 994);
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#38c98a";
+      ctx.fillText("CONFIDENTIAL INVESTOR PRESENTATION", 1984, 994);
+      ctx.textAlign = "left";
+
+      pitchScreenTex.needsUpdate = true;
+    }
+
+    // ===================== Build 18th-Floor Detroit Glass Boardroom =====================
+    function buildEnvironment() {
+      const walnutTex = makeWalnutTexture();
+      const oakTex = makeOakFloorTexture();
+      const skyTex = makeDetroitSunsetSkyTexture();
+      const winTex = makeSkyscraperWindowTexture();
+
+      // 1. Dark Oak Hardwood Plank Floor
+      const floorGeo = trackGeo(new THREE.PlaneGeometry(13.0, 10.5));
+      const floorMat = trackMat(new THREE.MeshStandardMaterial({
+        map: oakTex,
+        roughness: 0.44,
+        metalness: 0.04,
+        envMapIntensity: 0.72
+      }));
+      const floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      scene.add(floor);
+
+      // Subtle low-pile dark charcoal architectural rug under the walnut conference table
+      const rugGeo = trackGeo(new THREE.BoxGeometry(5.1, 0.014, 3.0));
+      const rugMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0x1b2028,
+        roughness: 0.94,
+        metalness: 0.0
+      }));
+      const rug = new THREE.Mesh(rugGeo, rugMat);
+      rug.position.set(0.0, 0.007, -0.22);
+      rug.receiveShadow = true;
+      scene.add(rug);
+
+      // 2. Architectural Matte Charcoal Walls + Acoustic Walnut Slat Feature Wall + Ceiling
+      const wallMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x181e27, roughness: 0.86, metalness: 0.06 }));
+      const ceilMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x141922, roughness: 0.88, metalness: 0.04 }));
+      const brassMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc59a54, roughness: 0.28, metalness: 0.88, envMapIntensity: 1.15 }));
+      const darkSteelMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1d222b, roughness: 0.36, metalness: 0.78 }));
+      const slatWalnutMat = trackMat(new THREE.MeshStandardMaterial({ map: walnutTex, roughness: 0.56, metalness: 0.02 }));
+
+      // Ceiling slab (y = 3.55)
+      const ceil = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(13.0, 10.5)), ceilMat);
+      ceil.rotation.x = Math.PI / 2;
+      ceil.position.set(0, 3.55, 0);
+      scene.add(ceil);
+
+      // Recessed architectural ceiling coffer beam & warm indirect light edge
+      const coffer = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.4, 0.14, 2.4)), darkSteelMat);
+      coffer.position.set(0, 3.48, -0.25);
+      scene.add(coffer);
+
+      // Right wall (+X) and Back wall (+Z behind camera)
+      const rightWall = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10.5, 3.6)), wallMat);
+      rightWall.rotation.y = -Math.PI / 2;
+      rightWall.position.set(5.4, 1.8, 0);
+      scene.add(rightWall);
+
+      const backWall = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(13.0, 3.6)), wallMat);
+      backWall.rotation.y = Math.PI;
+      backWall.position.set(0, 1.8, 4.4);
+      scene.add(backWall);
+
+      // Left architectural angled media wall backing the Giant 4K Pitch Screen
+      const leftWall = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10.5, 3.6)), wallMat);
+      leftWall.rotation.y = Math.PI / 2;
+      leftWall.position.set(-5.2, 1.8, 0);
+      scene.add(leftWall);
+
+      // Vertical acoustic walnut timber slats along the left-back architectural corner
+      const slatGeo = trackGeo(new THREE.BoxGeometry(0.055, 3.5, 0.04));
+      for (let i = 0; i < 16; i++) {
+        const sl = new THREE.Mesh(slatGeo, slatWalnutMat);
+        sl.position.set(-5.15, 1.75, -3.2 + i * 0.42);
+        scene.add(sl);
+      }
+
+      // 3. Two Suspended Linear Brass & Frosted-Diffuser Pendant Fixtures over Walnut Table
+      const pendGlowMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffebc6 }));
+      for (let p = 0; p < 2; p++) {
+        const pz = p === 0 ? -0.45 : 0.18;
+        const bar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.85, 0.045, 0.065)), darkSteelMat);
+        bar.position.set(0.0, 2.74, pz);
+        scene.add(bar);
+        const trim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.87, 0.012, 0.070)), brassMat);
+        trim.position.set(0.0, 2.765, pz);
+        scene.add(trim);
+        const diff = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.74, 0.016, 0.044)), pendGlowMat);
+        diff.position.set(0.0, 2.715, pz);
+        scene.add(diff);
+        // Suspension rods to ceiling
+        for (let sx = -1.15; sx <= 1.16; sx += 2.30) {
+          const rod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.006, 0.006, 0.78, 8)), darkSteelMat);
+          rod.position.set(sx, 3.14, pz);
+          scene.add(rod);
+        }
+      }
+
+      // 4. Floor-to-Ceiling Glass Curtain Wall (-Z) Overlooking Downtown Detroit
+      const mullionGeo = trackGeo(new THREE.BoxGeometry(0.09, 3.58, 0.16));
+      const mullionXs = [-4.6, -2.75, -0.92, 0.92, 2.75, 4.6];
+      for (let i = 0; i < mullionXs.length; i++) {
+        const m = new THREE.Mesh(mullionGeo, darkSteelMat);
+        m.position.set(mullionXs[i], 1.78, -3.65);
+        scene.add(m);
+      }
+      // Top transom header & sleek low window sill rail
+      const transom = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.14, 0.18)), darkSteelMat);
+      transom.position.set(0, 3.48, -3.65);
+      scene.add(transom);
+      const sill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.24, 0.34)), darkSteelMat);
+      sill.position.set(0, 0.12, -3.56);
+      scene.add(sill);
+      const sillTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.02, 0.36)), brassMat);
+      sillTrim.position.set(0, 0.245, -3.56);
+      scene.add(sillTrim);
+
+      // Subtle architectural tinted glass panes
+      const glassMat = trackMat(new THREE.MeshPhysicalMaterial({
+        color: 0x8fb0d4,
+        roughness: 0.06,
+        metalness: 0.12,
+        transparent: true,
+        opacity: 0.10,
+        envMapIntensity: 0.9
+      }));
+      const glassPane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10.6, 3.25)), glassMat);
+      glassPane.position.set(0, 1.86, -3.66);
+      scene.add(glassPane);
+
+      // 5. Dramatic Golden-Hour / Dusk Downtown Detroit Skyline Outside Curtain Wall
+      const skyMat = trackMat(new THREE.MeshBasicMaterial({ map: skyTex }));
+      const skyWall = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(78, 34)), skyMat);
+      skyWall.position.set(0, 8.2, -48);
+      scene.add(skyWall);
+
+      // Distant Detroit River sunset reflection shimmer far below the 18th floor
+      const riverMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x262130 }));
+      const river = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(80, 42)), riverMat);
+      river.rotation.x = -Math.PI / 2;
+      river.position.set(0, -14.5, -26);
+      scene.add(river);
+
+      const towerMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0x232a38,
+        map: winTex,
+        emissiveMap: winTex,
+        emissive: new THREE.Color(0xffc778),
+        emissiveIntensity: 0.82,
+        roughness: 0.32,
+        metalness: 0.62
+      }));
+      const silhouetteMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0x171d29,
+        map: winTex,
+        emissiveMap: winTex,
+        emissive: new THREE.Color(0xeeae58),
+        emissiveIntensity: 0.56,
+        roughness: 0.44,
+        metalness: 0.50
+      }));
+      const beaconMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xff5a42 }));
+
+      // Iconic Detroit Renaissance Center (5-tower cylindrical GM HQ cluster right-center of view)
+      const renX = 5.4;
+      const renZ = -24.5;
+      const renCenter = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.15, 2.25, 25.0, 20)), towerMat);
+      renCenter.position.set(renX, -2.5, renZ);
+      scene.add(renCenter);
+      const renCrown = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.75, 2.15, 1.8, 20)), darkSteelMat);
+      renCrown.position.set(renX, 10.6, renZ);
+      scene.add(renCrown);
+      const renOffsets = [[-2.35, -1.3], [2.35, -1.3], [-2.2, 1.8], [2.2, 1.8]];
+      for (let r = 0; r < renOffsets.length; r++) {
+        const sub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.38, 1.44, 18.8, 16)), silhouetteMat);
+        sub.position.set(renX + renOffsets[r][0], -5.2, renZ + renOffsets[r][1]);
+        scene.add(sub);
+      }
+
+      // Penobscot Building stepped Art Deco spire + red beacon (left-center skyline)
+      const penX = -5.8;
+      const penZ = -26.5;
+      const penBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.8, 20.5, 3.4)), towerMat);
+      penBase.position.set(penX, -4.2, penZ);
+      scene.add(penBase);
+      const penStep = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 5.2, 2.4)), towerMat);
+      penStep.position.set(penX, 8.4, penZ);
+      scene.add(penStep);
+      const penSpire = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.14, 4.4, 8)), darkSteelMat);
+      penSpire.position.set(penX, 13.0, penZ);
+      scene.add(penSpire);
+      const penBeacon = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.18, 10, 8)), beaconMat);
+      penBeacon.position.set(penX, 15.2, penZ);
+      scene.add(penBeacon);
+
+      // Ally Detroit Center & surrounding Downtown Detroit high-rise silhouette skyline
+      const skylineSpecs = [
+        [-14.5, -28, 4.6, 21, 3.8, false],
+        [-10.2, -23, 3.6, 17, 3.4, true],
+        [-1.6,  -30, 3.8, 22, 3.6, true],   // Ally Detroit Center
+        [ 1.8,  -34, 4.2, 18, 3.4, false],
+        [10.8,  -26, 4.2, 20, 3.6, true],
+        [15.4,  -30, 5.0, 23, 4.0, false],
+        [-18.8, -32, 5.2, 18, 4.0, false],
+        [19.5,  -33, 5.4, 17, 4.2, false],
+        [-3.6,  -38, 4.8, 16, 3.8, false],
+        [ 8.2,  -37, 4.6, 15, 3.8, false]
+      ];
+      for (let b = 0; b < skylineSpecs.length; b++) {
+        const sp = skylineSpecs[b];
+        const bldg = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(sp[2], sp[3], sp[4])),
+          sp[5] ? towerMat : silhouetteMat
+        );
+        bldg.position.set(sp[0], -14.2 + sp[3] * 0.5, sp[1]);
+        scene.add(bldg);
+      }
+
+      // 6. Giant 4K Illuminated Wall Pitch Screen (framed 100% cleanly on left-upper third with zero edge clip!)
+      ensurePitchScreenCanvas();
+      const screenGroup = new THREE.Group();
+      screenGroup.position.set(-2.08, 2.02, -2.55);
+      screenGroup.rotation.y = 0.28;
+      scene.add(screenGroup);
+
+      // Matte architectural backing panel + anodized bezel + warm wall halo strip
+      const screenFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.58, 1.32, 0.08)), darkSteelMat);
+      screenFrame.position.set(0, 0, -0.045);
+      screenGroup.add(screenFrame);
+
+      const screenTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.62, 1.36, 0.03)), brassMat);
+      screenTrim.position.set(0, 0, -0.075);
+      screenGroup.add(screenTrim);
+
+      const screenMat = trackMat(new THREE.MeshBasicMaterial({ map: pitchScreenTex }));
+      const screenPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.48, 1.24)), screenMat);
+      screenPlane.position.set(0, 0, 0.002);
+      screenGroup.add(screenPlane);
+
+      // Sleek floating walnut media credenza below the screen
+      const cred = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 0.52, 0.42)), slatWalnutMat);
+      cred.position.set(0, -1.56, 0.14);
+      screenGroup.add(cred);
+
+      // 7. Polished Dark Walnut Conference Table (roughness 0.18, high clearcoat reflections!)
+      const tableMat = trackMat(new THREE.MeshPhysicalMaterial({
+        map: walnutTex,
+        roughness: 0.18,
+        metalness: 0.04,
+        clearcoat: 0.92,
+        clearcoatRoughness: 0.10,
+        envMapIntensity: 1.25
+      }));
+      const tableSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.86, 0.072, 1.44)), tableMat);
+      tableSlab.position.set(0.0, 0.714, -0.18);
+      tableSlab.castShadow = true;
+      tableSlab.receiveShadow = true;
+      scene.add(tableSlab);
+
+      // Brushed brass perimeter reveal beneath tabletop
+      const tableBrass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.78, 0.018, 1.36)), brassMat);
+      tableBrass.position.set(0.0, 0.670, -0.18);
+      scene.add(tableBrass);
+
+      // Architectural twin steel & walnut pedestal legs
+      for (let lx = -1.22; lx <= 1.23; lx += 2.44) {
+        const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.66, 0.86)), darkSteelMat);
+        leg.position.set(lx, 0.33, -0.18);
+        leg.castShadow = true;
+        scene.add(leg);
+        const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.035, 1.06)), brassMat);
+        foot.position.set(lx, 0.018, -0.18);
+        scene.add(foot);
+      }
+
+      // 8. Executive Tabletop Props: 3 Leather Portfolio Folders, Silver Water Carafe & Glasses
+      const leatherMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1c1816, roughness: 0.62, metalness: 0.06 }));
+      const paperMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe8e4dc, roughness: 0.84, metalness: 0.0 }));
+      const chromeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.14, metalness: 0.95, envMapIntensity: 1.3 }));
+      const crystalMat = trackMat(new THREE.MeshPhysicalMaterial({
+        color: 0xdff0ff,
+        roughness: 0.06,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.42,
+        envMapIntensity: 1.2
+      }));
+
+      for (let i = 0; i < INVESTOR_SEATS.length; i++) {
+        const st = INVESTOR_SEATS[i];
+        const fGrp = new THREE.Group();
+        fGrp.position.set(st.x, 0.752, -0.58);
+        fGrp.rotation.y = st.rotY * 0.6;
+        const cover = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.30, 0.012, 0.23)), leatherMat);
+        cover.castShadow = true;
+        fGrp.add(cover);
+        const sheet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, 0.004, 0.20)), paperMat);
+        sheet.position.set(0.01, 0.008, 0.0);
+        sheet.rotation.y = 0.05;
+        fGrp.add(sheet);
+        const pen = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.0045, 0.0045, 0.145, 8)), chromeMat);
+        pen.rotation.z = Math.PI / 2;
+        pen.rotation.y = 0.25;
+        pen.position.set(0.02, 0.014, 0.075);
+        fGrp.add(pen);
+        scene.add(fGrp);
+      }
+
+      // Silver Water Carafe + 3 Crystal Glasses on dark brushed slate tray
+      const trayGrp = new THREE.Group();
+      trayGrp.position.set(0.56, 0.752, 0.04);
+      scene.add(trayGrp);
+      const tray = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.012, 0.26)), darkSteelMat);
+      tray.castShadow = true;
+      trayGrp.add(tray);
+
+      const carafeBody = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.042, 0.056, 0.21, 18)), chromeMat);
+      carafeBody.position.set(-0.09, 0.112, 0.0);
+      carafeBody.castShadow = true;
+      trayGrp.add(carafeBody);
+      const carafeNeck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.042, 0.06, 16)), chromeMat);
+      carafeNeck.position.set(-0.09, 0.242, 0.0);
+      trayGrp.add(carafeNeck);
+      const carafeLid = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.029, 14, 10)), brassMat);
+      carafeLid.position.set(-0.09, 0.275, 0.0);
+      trayGrp.add(carafeLid);
+
+      const glassOffsets = [[0.06, -0.05], [0.14, 0.03], [0.05, 0.06]];
+      for (let g = 0; g < glassOffsets.length; g++) {
+        const gl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.030, 0.025, 0.088, 14)), crystalMat);
+        gl.position.set(glassOffsets[g][0], 0.050, glassOffsets[g][1]);
+        trayGrp.add(gl);
+      }
+
+      // 9. Presentation Plinth + REAL 3D Machined ThermoLock-82 Prototype on the Walnut Table!
+      const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.024, 0.36)), darkSteelMat);
+      plinth.position.set(-0.26, 0.762, 0.14);
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+      scene.add(plinth);
+      const plinthTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.48, 0.008, 0.38)), brassMat);
+      plinthTrim.position.set(-0.26, 0.752, 0.14);
+      scene.add(plinthTrim);
+
+      prototypeAnchor = new THREE.Group();
+      prototypeAnchor.position.set(-0.26, 0.875, 0.14);
+      scene.add(prototypeAnchor);
+      mountThermolockPrototype();
+
+      // 10. Sculpted Executive Obsidian-Leather & Chrome Conference Chairs behind the table
+      const chairLeatherMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0b0d11, roughness: 0.68, metalness: 0.06 }));
+      for (let i = 0; i < INVESTOR_SEATS.length; i++) {
+        const st = INVESTOR_SEATS[i];
+        const ch = new THREE.Group();
+        ch.position.set(st.x, 0.0, st.z);
+        ch.rotation.y = st.rotY;
+
+        // Swivel base + chrome column
+        const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.032, 0.38, 12)), chromeMat);
+        col.position.set(0, 0.21, -0.02);
+        ch.add(col);
+        for (let k = 0; k < 5; k++) {
+          const ang = (k / 5) * Math.PI * 2;
+          const spoke = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.035, 0.022, 0.30)), chromeMat);
+          spoke.position.set(Math.sin(ang) * 0.14, 0.045, -0.02 + Math.cos(ang) * 0.14);
+          spoke.rotation.y = ang;
+          ch.add(spoke);
+        }
+        // Leather seat cushion & high executive backrest
+        const seat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.50, 0.075, 0.46)), chairLeatherMat);
+        seat.position.set(0, 0.42, 0.04);
+        seat.castShadow = true;
+        ch.add(seat);
+        const back = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.48, 0.64, 0.075)), chairLeatherMat);
+        back.position.set(0, 0.76, -0.18);
+        back.rotation.x = -0.08;
+        back.castShadow = true;
+        ch.add(back);
+        // Chrome armrests
+        for (let sx = -0.25; sx <= 0.26; sx += 0.50) {
+          const arm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.04, 0.035, 0.34)), chairLeatherMat);
+          arm.position.set(sx, 0.62, 0.02);
+          ch.add(arm);
+        }
+        scene.add(ch);
+      }
+    }
+
+    function mountThermolockPrototype() {
+      if (!prototypeAnchor) return;
+      while (prototypeAnchor.children.length) prototypeAnchor.remove(prototypeAnchor.children[0]);
+      prototypeObj = null;
+      const replica = buildThermolockReplica();
+      if (replica) {
+        replica.scale.setScalar(1.38);
+        replica.rotation.set(0.10, 0.55, 0.0);
+        prototypeAnchor.add(replica);
+        prototypeObj = replica;
+      }
+    }
+
+    // ===================== Spawn 3 Seated 3D Investors from crew_workers.glb =====================
+    function clearInvestors() {
+      if (investorGroup && investorGroup.parent) {
+        investorGroup.parent.remove(investorGroup);
+      }
+      investorGroup = null;
+      investorActors = [];
+    }
+
+    function buildInvestors() {
+      if (!scene) return;
+      clearInvestors();
+      investorGroup = new THREE.Group();
+      scene.add(investorGroup);
+
+      const glb = getCrewGlb();
+      for (let i = 0; i < INVESTOR_SEATS.length; i++) {
+        const seat = INVESTOR_SEATS[i];
+        let src = null;
+        if (glb) {
+          glb.traverse(function (o) {
+            if (!src && o.name === seat.node) src = o;
+          });
+        }
+        if (!src) continue;
+
+        const clone = src.clone(true);
+        clone.position.set(seat.x, 0.0, seat.z);
+        clone.rotation.y = seat.rotY;
+        clone.scale.setScalar(seat.scale);
+        investorGroup.add(clone);
+
+        investorActors.push({
+          root: clone,
+          torso: findPivotByPrefix(clone, "torso"),
+          head: findPivotByPrefix(clone, "head"),
+          armL: findPivotByPrefix(clone, "arm_l"),
+          armR: findPivotByPrefix(clone, "arm_r"),
+          forearmL: findPivotByPrefix(clone, "forearm_l"),
+          forearmR: findPivotByPrefix(clone, "forearm_r"),
+          baseRotY: seat.rotY,
+          phase: seat.phase,
+          role: seat.role,
+          currentLean: 0.02
+        });
+      }
+    }
+
+    function triggerReaction(kind) {
+      reactionKind = kind;
+      reactionTimer = kind === "closed" ? 3.2 : 1.9;
+    }
+
+    // ===================== Compact Floating Boardroom Pitch HUD =====================
+    function injectHud() {
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "pitchRoom3dStyles";
+        styleEl.textContent =
+          "#prHud{position:fixed;inset:0;z-index:26;pointer-events:none;font-family:var(--font-ui,'Inter',system-ui,sans-serif);color:#eef2f6;}" +
+          "#prTopBar{position:fixed;top:12px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;pointer-events:none;z-index:28;}" +
+          ".prBarGroup{display:flex;align-items:center;gap:8px;pointer-events:auto;flex-wrap:wrap;}" +
+          ".prPill{background:rgba(12,17,24,0.88);border:1px solid rgba(255,255,255,0.14);border-radius:999px;padding:6px 13px;font-size:12px;font-weight:600;color:#eef2f6;backdrop-filter:blur(10px);box-shadow:0 6px 18px rgba(0,0,0,0.42);}" +
+          ".prPill.amber{border-color:rgba(224,159,62,0.52);color:#f7c774;}" +
+          ".prPill.green{border-color:rgba(56,201,138,0.52);color:#7fe8b7;}" +
+          ".prBtn{cursor:pointer;border:1px solid rgba(255,255,255,0.18);background:rgba(18,24,34,0.92);color:#eef2f6;border-radius:10px;padding:7px 14px;font-size:12px;font-weight:700;transition:background .15s,border-color .15s;}" +
+          ".prBtn:hover{background:rgba(30,40,56,0.96);border-color:rgba(224,159,62,0.55);}" +
+          ".prBtn.primary{background:linear-gradient(180deg,#e7a948,#c78323);color:#14120e;border-color:#f4c574;}" +
+          ".prBtn.emerald{background:linear-gradient(180deg,#39c98a,#239b67);color:#091510;border-color:#78e6b4;}" +
+          ".prBtn:disabled{opacity:0.45;cursor:not-allowed;}" +
+          "#prPanel{position:fixed;top:58px;right:14px;width:min(392px,30.5vw);max-height:calc(100vh - 76px);overflow-y:auto;pointer-events:auto;z-index:28;background:rgba(11,16,24,0.90);border:1px solid rgba(224,159,62,0.34);border-radius:16px;padding:14px;backdrop-filter:blur(12px);box-shadow:0 18px 42px rgba(0,0,0,0.58);display:flex;flex-direction:column;gap:10px;scrollbar-width:thin;scrollbar-color:#e09f3e #121822;}" +
+          "#prPanel::-webkit-scrollbar{width:8px;}" +
+          "#prPanel::-webkit-scrollbar-track{background:#121822;border-radius:8px;}" +
+          "#prPanel::-webkit-scrollbar-thumb{background:#3a4658;border-radius:8px;border:1px solid rgba(224,159,62,0.45);}" +
+          "#prPanel::-webkit-scrollbar-thumb:hover{background:#e09f3e;}" +
+          ".prEyebrow{font:700 10px/1.2 var(--font-mono,monospace);letter-spacing:.10em;text-transform:uppercase;color:#f4be64;}" +
+          ".prRow{display:flex;justify-content:space-between;align-items:center;gap:8px;}" +
+          ".prInvCard{background:rgba(18,26,38,0.88);border:1px solid rgba(255,255,255,0.11);border-radius:11px;padding:9px 10px;display:flex;flex-direction:column;gap:5px;}" +
+          ".prInvCard.closed{border-color:rgba(56,201,138,0.45);background:rgba(16,38,30,0.72);}" +
+          ".prMeterWrap{position:relative;height:10px;border-radius:999px;background:rgba(255,255,255,0.10);overflow:hidden;}" +
+          ".prMeterFill{height:100%;border-radius:999px;background:linear-gradient(90deg,#d97b29,#e9b34c);transition:width .25s ease;}" +
+          ".prMeterFill.green{background:linear-gradient(90deg,#2ab378,#58e3a4);}" +
+          ".prMeterFill.danger{background:linear-gradient(90deg,#c9433e,#ec6d67);}" +
+          ".prMeterMark{position:absolute;top:0;bottom:0;left:65%;width:2px;background:#eef2f6;opacity:0.85;}" +
+          ".prQuote{background:rgba(16,24,36,0.92);border:1px solid rgba(255,255,255,0.12);border-radius:10px;padding:9px 10px;font-size:12px;line-height:1.42;color:#dbe4ee;}" +
+          ".prChoice{cursor:pointer;text-align:left;width:100%;background:rgba(20,29,42,0.92);border:1px solid rgba(255,255,255,0.14);border-radius:10px;padding:9px 10px;color:#eef2f6;display:flex;flex-direction:column;gap:4px;transition:border-color .15s,background .15s;}" +
+          ".prChoice:hover{border-color:rgba(224,159,62,0.72);background:rgba(30,42,60,0.96);}" +
+          ".prTag{display:inline-block;font:700 10px/1 var(--font-mono,monospace);padding:3px 7px;border-radius:999px;background:rgba(255,255,255,0.09);color:#c7d4e2;}" +
+          ".prTag.green{background:rgba(56,201,138,0.18);color:#7fe8b7;}" +
+          ".prTag.amber{background:rgba(224,159,62,0.18);color:#f7c774;}" +
+          ".prTag.danger{background:rgba(217,83,79,0.20);color:#ff9d99;}" +
+          ".prKpiGrid{display:grid;grid-template-columns:1fr 1fr;gap:7px;}" +
+          ".prKpi{background:rgba(17,25,36,0.90);border:1px solid rgba(255,255,255,0.11);border-radius:9px;padding:7px 9px;}" +
+          ".prKpi span{display:block;font-size:10px;color:#93a6bb;text-transform:uppercase;}" +
+          ".prKpi b{display:block;font-size:15px;color:#eef2f6;margin-top:2px;font-family:var(--font-mono,monospace);}" +
+          ".prKpi small{display:block;font-size:10px;color:#a9bacb;margin-top:2px;}" +
+          ".prNotice{border-radius:9px;padding:8px 10px;font-size:11.5px;line-height:1.38;border:1px solid rgba(224,159,62,0.42);background:rgba(224,159,62,0.12);color:#fae0b2;}" +
+          ".prNotice.good{border-color:rgba(56,201,138,0.48);background:rgba(56,201,138,0.14);color:#c9f7e1;}" +
+          ".prNotice.danger{border-color:rgba(217,83,79,0.52);background:rgba(217,83,79,0.16);color:#ffd2d0;}" +
+          ".prRange{width:100%;accent-color:#e09f3e;cursor:pointer;}" +
+          ".prPip{width:10px;height:10px;border-radius:50%;background:#38c98a;display:inline-block;}" +
+          ".prPip.spent{background:rgba(255,255,255,0.18);}" +
+          "#prHintBar{position:fixed;left:14px;bottom:12px;pointer-events:none;z-index:27;background:rgba(11,16,24,0.82);border:1px solid rgba(255,255,255,0.12);border-radius:999px;padding:5px 12px;font-size:11px;color:#b8c7d6;backdrop-filter:blur(8px);}" +
+          "@media(max-width:920px){#prPanel{top:52px;right:8px;width:min(336px,46vw);max-height:calc(100vh - 64px);padding:10px;gap:7px;}#prHintBar{display:none;}}";
+        document.head.appendChild(styleEl);
+      }
+
+      if (hudRoot && hudRoot.parentNode) hudRoot.parentNode.removeChild(hudRoot);
+      hudRoot = document.createElement("div");
+      hudRoot.id = "prHud";
+      hudRoot.innerHTML =
+        '<div id="prTopBar">' +
+          '<div class="prBarGroup">' +
+            '<span class="prPill amber">18th Floor Detroit Boardroom</span>' +
+            '<span class="prPill" id="prCashPill">Cash $0</span>' +
+          '</div>' +
+          '<div class="prBarGroup">' +
+            '<button class="prBtn" id="prMuteBtn" type="button">' + (isMuted() ? "SFX Off" : "SFX On") + '</button>' +
+            '<button class="prBtn primary" id="prBackBtn" type="button">Back to Garage</button>' +
+          '</div>' +
+        '</div>' +
+        '<div id="prPanel"></div>' +
+        '<div id="prHintBar">Drag to Look Around Boardroom  |  Live Deck Updates in Real Time  |  Esc Exit</div>';
+      document.body.appendChild(hudRoot);
+
+      hudRoot.querySelector("#prBackBtn").addEventListener("click", function () {
+        if (onExitToGarage) onExitToGarage();
+      });
+      hudRoot.querySelector("#prMuteBtn").addEventListener("click", function () {
+        const m = toggleMute();
+        const b = hudRoot && hudRoot.querySelector("#prMuteBtn");
+        if (b) b.textContent = m ? "SFX Off" : "SFX On";
+      });
+
+      renderHud();
+    }
+
+    function renderHud() {
+      if (!hudRoot || !ACT2) return;
+      const raw = getSimState();
+      if (!raw) return;
+      const state = ACT2.ensureAct2State(raw);
+      const m = ACT2.buildPitchMetrics(state);
+      const sess = state.act2.pitchSession;
+      const closedIds = new Set((state.act2.closedRounds || []).map(function (r) { return r.investorId; }));
+
+      const cashPill = hudRoot.querySelector("#prCashPill");
+      if (cashPill) {
+        cashPill.textContent = "Cash " + fmtMoney(state.cash) + " | Founder " + state.act2.capTable.founderPct.toFixed(1) + "%";
+      }
+
+      updatePitchScreenCanvas(state);
+
+      const panel = hudRoot.querySelector("#prPanel");
+      if (!panel) return;
+
+      let html = "";
+      if (hudNotice) {
+        html += '<div class="prNotice ' + (hudNotice.tone || "") + '">' + esc(hudNotice.text) + '</div>';
+      }
+
+      if (!sess) {
+        html +=
+          '<div class="prRow">' +
+            '<div><div class="prEyebrow">Detroit Investor Pitch Room</div><strong style="font-size:15px;">Choose Funding Partner</strong></div>' +
+            '<span class="prTag green">Ready ' + m.readinessScore + '/100</span>' +
+          '</div>' +
+          '<div style="font-size:11.5px;color:#a8b8c9;line-height:1.4;">Pitch live audited garage metrics. Hit Conviction 65+ to pull a Term Sheet and fund Act 3!</div>';
+
+        html += ACT2.INVESTORS.map(function (inv) {
+          const isClosed = closedIds.has(inv.id);
+          const meets = m.readinessScore >= inv.minReadiness;
+          return '<div class="prInvCard ' + (isClosed ? "closed" : "") + '">' +
+            '<div class="prRow">' +
+              '<strong style="font-size:12.5px;color:#eef2f6;">' + esc(inv.shortName) + '</strong>' +
+              '<span class="prTag ' + (isClosed ? "green" : "amber") + '">' + esc(inv.badge) + '</span>' +
+            '</div>' +
+            '<div style="font-size:11px;color:#9eb0c3;">' + esc(inv.instrument) + ' | Bar ' + inv.minReadiness + '</div>' +
+            '<div class="prRow" style="margin-top:2px;">' +
+              '<span class="prTag ' + (meets ? "green" : "amber") + '">' + (meets ? "Qualified" : "Stretch") + '</span>' +
+              '<button class="prBtn ' + (isClosed ? "" : "primary") + '" data-pract="start" data-id="' + inv.id + '" type="button" ' + (isClosed ? "disabled" : "") + ' style="padding:5px 11px;font-size:11px;">' +
+                (isClosed ? "Closed" : "Pitch Now") +
+              '</button>' +
+            '</div>' +
+          '</div>';
+        }).join("");
+      } else if (sess.status === "grilling") {
+        const inv = ACT2.INVESTORS.find(function (x) { return x.id === sess.investorId; });
+        const q = inv.questions[sess.roundIndex];
+        const meterCls = sess.conviction >= ACT2.CONVICTION_TERM_SHEET_MIN ? "green" : sess.conviction < 35 ? "danger" : "";
+
+        html +=
+          '<div class="prRow">' +
+            '<div>' +
+              '<div class="prEyebrow">Round ' + (sess.roundIndex + 1) + ' of ' + sess.totalRounds + ' | Due Diligence</div>' +
+              '<strong style="font-size:14.5px;color:#eef2f6;">' + esc(inv.name) + '</strong>' +
+            '</div>' +
+            '<button class="prBtn" data-pract="abandon" type="button" style="padding:4px 9px;font-size:11px;">Switch</button>' +
+          '</div>' +
+          '<div>' +
+            '<div class="prRow" style="margin-bottom:4px;">' +
+              '<span style="font-size:11px;color:#a8b8c9;">Investor Conviction</span>' +
+              '<strong style="font-size:12px;color:' + (sess.conviction >= 65 ? "#7fe8b7" : "#f7c774") + ';">' + sess.conviction + ' / 100 (Need 65+)</strong>' +
+            '</div>' +
+            '<div class="prMeterWrap"><div class="prMeterFill ' + meterCls + '" style="width:' + sess.conviction + '%"></div><div class="prMeterMark"></div></div>' +
+          '</div>' +
+          '<div class="prQuote">' +
+            '<div class="prEyebrow" style="margin-bottom:4px;">' + esc(q.topic) + '</div>' +
+            '&ldquo;' + esc(q.prompt) + '&rdquo;' +
+          '</div>';
+
+        html += q.options.map(function (opt, idx) {
+          let tag = '<span class="prTag">DISCIPLINED</span>';
+          if (opt.kind === "metric_proof") {
+            const ok = Number(m[opt.metricKey] || 0) >= opt.threshold;
+            tag = '<span class="prTag ' + (ok ? "green" : "danger") + '">AUDITED METRIC (' + (ok ? "PASSES" : "LOW") + ')</span>';
+          } else if (opt.kind === "bluff") {
+            tag = '<span class="prTag amber">BOLD CLAIM (DD RISK)</span>';
+          }
+          return '<button class="prChoice" data-pract="answer" data-idx="' + idx + '" type="button">' +
+            '<div>' + tag + '</div>' +
+            '<span style="font-size:12px;font-weight:600;line-height:1.35;">' + esc(opt.label) + '</span>' +
+          '</button>';
+        }).join("");
+      } else if (sess.status === "term_sheet" && sess.termSheet) {
+        const inv = ACT2.INVESTORS.find(function (x) { return x.id === sess.investorId; });
+        const ts = sess.termSheet;
+        if (!tsDraft || tsDraft.investorId !== inv.id) {
+          tsDraft = {
+            investorId: inv.id,
+            checkSize: ts.checkSize,
+            equityPct: ts.equityPct,
+            aprPct: ts.aprPct,
+            rebatePerUnit: ts.rebatePerUnit
+          };
+        }
+        const pips = Array.from({ length: ts.maxPatience }, function (_, i) {
+          return '<span class="prPip ' + (i < ts.patience ? "" : "spent") + '"></span>';
+        }).join(" ");
+
+        let slidersHtml = "";
+        if (inv.type === "debt") {
+          slidersHtml =
+            '<div class="prInvCard">' +
+              '<div class="prRow"><span style="font-size:11px;">Principal</span><strong style="font-size:12px;color:#f7c774;">' + fmtMoney(tsDraft.checkSize) + '</strong></div>' +
+              '<input class="prRange" type="range" min="' + inv.minCheck + '" max="' + inv.maxCheck + '" step="5000" value="' + tsDraft.checkSize + '" data-prts="checkSize">' +
+              '<div class="prRow"><span style="font-size:11px;">Counter APR</span><strong style="font-size:12px;color:#57bce8;">' + Number(tsDraft.aprPct).toFixed(1) + '%</strong></div>' +
+              '<input class="prRange" type="range" min="' + (inv.minAprPct - 1.0) + '" max="' + inv.maxAprPct + '" step="0.2" value="' + tsDraft.aprPct + '" data-prts="aprPct">' +
+            '</div>';
+        } else if (inv.type === "oem_advance") {
+          slidersHtml =
+            '<div class="prInvCard">' +
+              '<div class="prRow"><span style="font-size:11px;">Advance Size</span><strong style="font-size:12px;color:#f7c774;">' + fmtMoney(tsDraft.checkSize) + '</strong></div>' +
+              '<input class="prRange" type="range" min="' + inv.minCheck + '" max="' + inv.maxCheck + '" step="5000" value="' + tsDraft.checkSize + '" data-prts="checkSize">' +
+              '<div class="prRow"><span style="font-size:11px;">Unit Rebate</span><strong style="font-size:12px;color:#57bce8;">$' + tsDraft.rebatePerUnit + '/u</strong></div>' +
+              '<input class="prRange" type="range" min="10" max="20" step="1" value="' + tsDraft.rebatePerUnit + '" data-prts="rebatePerUnit">' +
+            '</div>';
+        } else {
+          slidersHtml =
+            '<div class="prInvCard">' +
+              '<div class="prRow"><span style="font-size:11px;">Check Size</span><strong style="font-size:12px;color:#f7c774;">' + fmtMoney(tsDraft.checkSize) + '</strong></div>' +
+              '<input class="prRange" type="range" min="' + inv.minCheck + '" max="' + inv.maxCheck + '" step="5000" value="' + tsDraft.checkSize + '" data-prts="checkSize">' +
+              '<div class="prRow"><span style="font-size:11px;">Counter Equity %</span><strong style="font-size:12px;color:#7fe8b7;">' + Number(tsDraft.equityPct).toFixed(1) + '%</strong></div>' +
+              '<input class="prRange" type="range" min="' + Math.max(2, inv.minEquityPct - 4) + '" max="' + inv.maxEquityPct + '" step="0.5" value="' + tsDraft.equityPct + '" data-prts="equityPct">' +
+            '</div>';
+        }
+
+        html +=
+          '<div class="prRow">' +
+            '<div>' +
+              '<div class="prEyebrow" style="color:#7fe8b7;">LIVE TERM SHEET | CONVICTION ' + sess.conviction + '/100</div>' +
+              '<strong style="font-size:14.5px;color:#eef2f6;">' + esc(inv.name) + '</strong>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:5px;">' + pips + '</div>' +
+          '</div>' +
+          '<div class="prKpiGrid">' +
+            '<div class="prKpi"><span>Wire Amount</span><b style="color:#7fe8b7;">' + fmtMoney(ts.checkSize) + '</b><small>' + esc(ts.instrument) + '</small></div>' +
+            (inv.type === "debt"
+              ? '<div class="prKpi"><span>Rate / Dilution</span><b>' + ts.aprPct + '% APR</b><small>0% Equity | $' + ts.dailyPayment + '/d</small></div>'
+              : inv.type === "oem_advance"
+                ? '<div class="prKpi"><span>Rebate Terms</span><b>$' + ts.rebatePerUnit + '/unit</b><small>0% Equity | ' + ts.rebateUnits + 'u</small></div>'
+                : '<div class="prKpi"><span>Equity / Cap</span><b style="color:#f7c774;">' + ts.equityPct + '%</b><small>Cap: ' + fmtMoney(ts.valuationCap) + '</small></div>') +
+          '</div>' +
+          slidersHtml +
+          '<div class="prQuote">' + esc(ts.negotiationNotes[0] || "") + '</div>' +
+          '<div style="display:flex;flex-direction:column;gap:7px;">' +
+            '<button class="prBtn emerald" data-pract="close" type="button" style="padding:10px 12px;font-size:12.5px;">Sign Term Sheet &amp; Wire Funds (' + fmtMoney(ts.checkSize) + ')</button>' +
+            '<button class="prBtn" data-pract="counter" type="button">Submit Counter-Offer</button>' +
+          '</div>';
+      } else if (sess.status === "closed") {
+        html +=
+          '<div class="prEyebrow" style="color:#7fe8b7;">WIRE CONFIRMED | DEAL CLOSED</div>' +
+          '<strong style="font-size:15px;color:#eef2f6;">Funds from ' + esc(sess.investorName) + ' wired!</strong>' +
+          '<div class="prQuote">Cash Balance: ' + fmtMoney(state.cash) + ' | Founder Ownership: ' + state.act2.capTable.founderPct.toFixed(1) + '% | Act 3 Industrial Factory Lease is unlocked!</div>' +
+          '<div style="display:flex;flex-direction:column;gap:7px;">' +
+            (!state.act2.act3FactoryLeaseSigned
+              ? '<button class="prBtn emerald" data-pract="sign_lease" type="button" style="padding:10px 12px;">Sign Act 3 Factory Lease ($12,000)</button>'
+              : '<button class="prBtn emerald" data-pract="enter_factory" type="button" style="padding:10px 12px;">Enter Act 3+ Factory Floor</button>') +
+            '<button class="prBtn" data-pract="abandon" type="button">Pitch Another Investor</button>' +
+          '</div>';
+      } else {
+        html +=
+          '<div class="prEyebrow" style="color:#ff9d99;">PITCH ENDED | CONVICTION ' + sess.conviction + '/100</div>' +
+          '<strong style="font-size:14.5px;color:#eef2f6;">' + esc(sess.investorName) + ' ' + (sess.status === "walked" ? "Walked Away" : "Passed") + '</strong>' +
+          '<div class="prQuote">' + esc((sess.termSheet && sess.termSheet.negotiationNotes[0]) || "Build more shipped traction and avoid bluffing during due diligence.") + '</div>' +
+          '<button class="prBtn primary" data-pract="abandon" type="button">Choose Another Investor</button>';
+      }
+
+      panel.innerHTML = html;
+
+      // Wire sliders
+      panel.querySelectorAll("input[data-prts]").forEach(function (inp) {
+        inp.addEventListener("input", function () {
+          const field = inp.getAttribute("data-prts");
+          if (!tsDraft) tsDraft = {};
+          tsDraft[field] = Number(inp.value);
+          renderHud();
+        });
+      });
+
+      // Wire buttons
+      panel.querySelectorAll("[data-pract]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const act = btn.getAttribute("data-pract");
+          const cur = ACT2.ensureAct2State(getSimState());
+
+          if (act === "start") {
+            const res = ACT2.startPitch(cur, btn.getAttribute("data-id"));
+            tsDraft = null;
+            if (res.ok) {
+              hudNotice = { text: res.session.openingNote, tone: "" };
+              triggerReaction(res.session.conviction >= 42 ? "good" : "neutral");
+              setSimState(res.state);
+              playSfx("sfx_metal_pick");
+              renderHud();
+            } else {
+              hudNotice = { text: res.reason, tone: "danger" };
+              renderHud();
+            }
+            return;
+          }
+          if (act === "answer") {
+            const idx = parseInt(btn.getAttribute("data-idx"), 10);
+            const res = ACT2.answerQuestion(cur, idx);
+            tsDraft = null;
+            if (res.ok) {
+              const e = res.lastEntry;
+              hudNotice = {
+                text: e.verdictTag + " (" + (e.delta >= 0 ? "+" : "") + e.delta + "): " + e.reply,
+                tone: e.delta > 0 ? "good" : "danger"
+              };
+              if (res.session.status === "term_sheet") {
+                triggerReaction("term_sheet");
+                playSfx("sfx_eureka");
+              } else if (e.delta > 0) {
+                triggerReaction("good");
+                playSfx("sfx_order_chime");
+              } else {
+                triggerReaction("bluff");
+                playSfx("sfx_ratchet");
+              }
+              setSimState(res.state);
+              renderHud();
+            }
+            return;
+          }
+          if (act === "counter") {
+            const res = ACT2.negotiateTermSheet(cur, tsDraft || {});
+            tsDraft = null;
+            if (res.ok) {
+              const note = res.session.termSheet ? res.session.termSheet.negotiationNotes[0] : "";
+              hudNotice = { text: note, tone: res.outcome === "walked" ? "danger" : res.outcome === "accepted" ? "good" : "" };
+              triggerReaction(res.outcome === "accepted" ? "good" : "bluff");
+              setSimState(res.state);
+              playSfx(res.outcome === "accepted" ? "sfx_metal_fit" : "sfx_ratchet");
+              renderHud();
+            }
+            return;
+          }
+          if (act === "close") {
+            const res = ACT2.closeRound(cur);
+            tsDraft = null;
+            if (res.ok) {
+              hudNotice = {
+                text: "WIRED " + fmtMoney(res.closedRound.checkSize) + " from " + res.closedRound.name + "! Act 3 Industrial Factory Lease unlocked.",
+                tone: "good"
+              };
+              triggerReaction("closed");
+              setSimState(res.state);
+              playSfx("sfx_eureka");
+              renderHud();
+            }
+            return;
+          }
+          if (act === "sign_lease") {
+            const res = ACT2.unlockAct3FactoryLease(cur);
+            if (res.ok) {
+              hudNotice = { text: "Act 3 Industrial Factory Lease signed! 2,500 sq ft Detroit Flex Bay unlocked.", tone: "good" };
+              setSimState(res.state);
+              playSfx("sfx_eureka");
+              renderHud();
+            } else {
+              hudNotice = { text: res.reason, tone: "danger" };
+              renderHud();
+            }
+            return;
+          }
+          if (act === "enter_factory") {
+            if (onExitToGarage) onExitToGarage();
+            onEnterFactoryFloor();
+            return;
+          }
+          if (act === "abandon") {
+            const res = ACT2.abandonPitch(cur);
+            tsDraft = null;
+            hudNotice = null;
+            triggerReaction("neutral");
+            setSimState(res.state);
+            playSfx("sfx_metal_pick");
+            renderHud();
+            return;
+          }
+        });
+      });
+    }
+
+    // ===================== Input Binding =====================
+    function bindInputEvents() {
+      const dom = renderer.domElement;
+      listen(dom, "mousedown", function (e) {
+        if (!mounted || e.button !== 0) return;
+        dragging = true;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+      });
+      listen(window, "mousemove", function (e) {
+        if (!mounted || !dragging) return;
+        const dx = e.clientX - dragStartX;
+        const dy = e.clientY - dragStartY;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        camYawOffset = Math.max(-0.55, Math.min(0.55, camYawOffset - dx * 0.0025));
+        camPitchOffset = Math.max(-0.22, Math.min(0.24, camPitchOffset - dy * 0.0022));
+      });
+      listen(window, "mouseup", function () { dragging = false; });
+      listen(window, "keydown", function (e) {
+        if (!mounted) return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          if (onExitToGarage) onExitToGarage();
+        }
+      });
+      listen(window, "resize", function () {
+        if (!mounted || !camera) return;
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+      });
+    }
+
+    // ===================== Mount & Guaranteed +0/+0 Leak Unmount =====================
+    function mount(optionalInvestorId) {
+      if (mounted) return;
+      mounted = true;
+
+      // Save host renderer settings verbatim
+      prevToneMapping = renderer.toneMapping;
+      prevToneMappingExposure = renderer.toneMappingExposure;
+      prevOutputEncoding = renderer.outputEncoding;
+      prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
+
+      renderer.setRenderTarget(null);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.autoUpdate = true;
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x111520);
+      scene.fog = new THREE.FogExp2(0x1b1824, 0.010);
+
+      camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.08, 110);
+      camCurrentPos = new THREE.Vector3().fromArray(BOARDROOM_DEFAULTS.camPos);
+      camCurrentLook = new THREE.Vector3().fromArray(BOARDROOM_DEFAULTS.lookAt);
+      camTargetPos = camCurrentPos.clone();
+      camTargetLook = camCurrentLook.clone();
+      camYawOffset = 0;
+      camPitchOffset = 0;
+      reactionKind = "neutral";
+      reactionTimer = 0;
+      hudNotice = null;
+      tsDraft = null;
+
+      pmremTarget = buildBoardroomPMREM();
+      scene.environment = pmremTarget.texture;
+
+      // Golden-hour high-rise lighting rig
+      const hemi = new THREE.HemisphereLight(0xffcba0, 0x181f2c, 0.62);
+      scene.add(hemi);
+
+      // Low-angle golden Detroit sunset streaming diagonally through the glass curtain wall
+      const dirSun = new THREE.DirectionalLight(0xffa458, 1.95);
+      dirSun.position.set(6.2, 3.2, -8.2);
+      dirSun.castShadow = true;
+      dirSun.shadow.mapSize.width = 1024;
+      dirSun.shadow.mapSize.height = 1024;
+      dirSun.shadow.camera.near = 1.0;
+      dirSun.shadow.camera.far = 22.0;
+      dirSun.shadow.camera.left = -4.5;
+      dirSun.shadow.camera.right = 4.5;
+      dirSun.shadow.camera.top = 4.0;
+      dirSun.shadow.camera.bottom = -2.0;
+      dirSun.shadow.bias = -0.0005;
+      sunsetDirLight = dirSun;
+      scene.add(dirSun);
+
+      // Warm linear overhead pendant key light illuminating investors' faces & walnut table cleanly
+      const pendantKey = new THREE.PointLight(0xffdfa8, 17, 11, 2.0);
+      pendantKey.position.set(-0.22, 2.62, 0.55);
+      scene.add(pendantKey);
+
+      // Crisp museum spot on the machined ThermoLock-82 prototype on the table
+      const protoSpot = new THREE.PointLight(0xfff4e0, 14, 4.5, 2.0);
+      protoSpot.position.set(-0.26, 1.78, 0.45);
+      scene.add(protoSpot);
+
+      // Soft blue-amber bounce from the giant 4K Wall Pitch Screen
+      const screenGlow = new THREE.PointLight(0x78bce8, 10, 7.5, 2.0);
+      screenGlow.position.set(-2.25, 1.85, -1.45);
+      scene.add(screenGlow);
+
+      // Optionally start pitch with a specific investor if requested
+      if (optionalInvestorId && ACT2) {
+        const cur = ACT2.ensureAct2State(getSimState());
+        const existing = cur.act2.pitchSession;
+        if (!existing || existing.investorId !== optionalInvestorId || existing.status === "passed" || existing.status === "walked") {
+          const res = ACT2.startPitch(cur, optionalInvestorId);
+          if (res.ok) {
+            hudNotice = { text: res.session.openingNote, tone: "" };
+            setSimState(res.state);
+          }
+        }
+      }
+
+      buildEnvironment();
+      buildInvestors();
+      injectHud();
+      bindInputEvents();
+
+      camera.position.copy(camCurrentPos);
+      camera.lookAt(camCurrentLook);
+    }
+
+    function unmount() {
+      if (!mounted) return;
+      mounted = false;
+      clearEvents();
+      dragging = false;
+
+      clearInvestors();
+      if (prototypeAnchor) {
+        while (prototypeAnchor.children.length) prototypeAnchor.remove(prototypeAnchor.children[0]);
+      }
+      prototypeAnchor = null;
+      prototypeObj = null;
+
+      if (hudRoot && hudRoot.parentNode) hudRoot.parentNode.removeChild(hudRoot);
+      hudRoot = null;
+      if (styleEl && styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
+      styleEl = null;
+
+      if (sunsetDirLight && sunsetDirLight.shadow && sunsetDirLight.shadow.map) {
+        sunsetDirLight.shadow.map.dispose();
+        sunsetDirLight.shadow.map = null;
+      }
+      sunsetDirLight = null;
+
+      if (pmremTarget) {
+        pmremTarget.dispose();
+        pmremTarget = null;
+      }
+
+      for (let i = 0; i < ownedGeos.length; i++) ownedGeos[i].dispose();
+      ownedGeos.length = 0;
+      for (let i = 0; i < ownedTexs.length; i++) ownedTexs[i].dispose();
+      ownedTexs.length = 0;
+      for (let i = 0; i < ownedMats.length; i++) ownedMats[i].dispose();
+      ownedMats.length = 0;
+
+      pitchScreenCanvas = null;
+      pitchScreenCtx = null;
+      pitchScreenTex = null;
+      scene = null;
+      camera = null;
+
+      // Restore host renderer verbatim so Garage EffectComposer & encoding stay untouched
+      renderer.setRenderTarget(null);
+      if (prevToneMapping !== null) renderer.toneMapping = prevToneMapping;
+      if (prevToneMappingExposure !== null) renderer.toneMappingExposure = prevToneMappingExposure;
+      if (prevOutputEncoding !== null) renderer.outputEncoding = prevOutputEncoding;
+      if (prevShadowAutoUpdate !== null) renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
+      renderer.shadowMap.needsUpdate = true;
+    }
+
+    // ===================== Per-Frame Investor Reactions & Render Tick =====================
+    function tickAndRender(dt, elapsed) {
+      if (!mounted || !scene || !camera) return;
+      if (dt > 0) fpsAvg = fpsAvg * 0.90 + (1 / dt) * 0.10;
+
+      const raw = getSimState();
+      const s = raw && ACT2 ? ACT2.ensureAct2State(raw) : null;
+      const sess = s ? s.act2.pitchSession : null;
+      const conviction = sess ? sess.conviction : 48;
+      const isTermSheet = sess && (sess.status === "term_sheet" || sess.status === "closed");
+      const isLow = sess && (conviction < 35 || sess.status === "passed" || sess.status === "walked");
+
+      if (reactionTimer > 0) {
+        reactionTimer = Math.max(0, reactionTimer - dt);
+        if (reactionTimer === 0) reactionKind = "neutral";
+      }
+
+      // Smooth subtle camera framing: glides gently closer on Term Sheet close while keeping screen + all 3 investors framed!
+      if (isTermSheet) {
+        camTargetPos.set(0.24, 1.50, 2.26);
+        camTargetLook.set(-0.42, 1.24, -1.20);
+      } else {
+        camTargetPos.set(BOARDROOM_DEFAULTS.camPos[0], BOARDROOM_DEFAULTS.camPos[1], BOARDROOM_DEFAULTS.camPos[2]);
+        camTargetLook.set(BOARDROOM_DEFAULTS.lookAt[0], BOARDROOM_DEFAULTS.lookAt[1], BOARDROOM_DEFAULTS.lookAt[2]);
+      }
+      camCurrentPos.lerp(camTargetPos, Math.min(1, dt * 3.0));
+      camCurrentLook.lerp(camTargetLook, Math.min(1, dt * 3.0));
+
+      camera.position.set(
+        camCurrentPos.x + Math.sin(elapsed * 0.35) * 0.015,
+        camCurrentPos.y + Math.cos(elapsed * 0.45) * 0.008,
+        camCurrentPos.z
+      );
+      const lookX = camCurrentLook.x + camYawOffset * 2.2;
+      const lookY = camCurrentLook.y + camPitchOffset * 1.4;
+      camera.lookAt(lookX, lookY, camCurrentLook.z);
+
+      // Subtle executive glint rotation on the machined ThermoLock-82 prototype on the table
+      if (prototypeObj) {
+        prototypeObj.rotation.y = 0.55 + Math.sin(elapsed * 0.45) * 0.18;
+      }
+
+      // Animate all 3 seated investors in real time based on live Conviction & pitch reactions!
+      for (let i = 0; i < investorActors.length; i++) {
+        const a = investorActors[i];
+        const t = elapsed * 1.65 + a.phase;
+
+        // Target lean: eager forward lean when Conviction >= 65 or Term Sheet; skeptical lean back on bluff/low
+        let desiredLean = 0.03;
+        if (isTermSheet || conviction >= ACT2.CONVICTION_TERM_SHEET_MIN) desiredLean = 0.17;
+        else if (isLow) desiredLean = -0.13;
+        if (reactionKind === "bluff" && reactionTimer > 0) desiredLean = -0.16;
+        if ((reactionKind === "good" || reactionKind === "term_sheet" || reactionKind === "closed") && reactionTimer > 0) {
+          desiredLean = 0.20;
+        }
+
+        a.currentLean += (desiredLean - a.currentLean) * Math.min(1, dt * 4.2);
+        if (a.torso) {
+          a.torso.rotation.x = a.currentLean + Math.sin(t * 0.7) * 0.015;
+        }
+
+        if (a.head) {
+          let headPitch = Math.sin(t * 0.55) * 0.025;
+          let headYaw = Math.sin(t * 0.38) * 0.09;
+
+          if (reactionKind === "bluff" && reactionTimer > 0) {
+            // Vigorous skeptical head-shake when founder is caught bluffing
+            headYaw = Math.sin(reactionTimer * 13.0 + i * 0.6) * 0.28;
+            headPitch = -0.05;
+          } else if ((reactionKind === "good" || reactionKind === "term_sheet" || reactionKind === "closed") && reactionTimer > 0) {
+            // Enthusiastic approving nod pulse!
+            headPitch = 0.08 + Math.sin(reactionTimer * 10.5 + i * 0.5) * 0.16;
+            headYaw = Math.sin(t * 0.3) * 0.04;
+          } else if (isTermSheet || conviction >= ACT2.CONVICTION_TERM_SHEET_MIN) {
+            // Steady approving nods at high conviction
+            headPitch = 0.06 + Math.sin(elapsed * 3.8 + a.phase) * 0.09;
+            headYaw = Math.sin(t * 0.32) * 0.05;
+          }
+
+          a.head.rotation.x = headPitch;
+          a.head.rotation.y = headYaw;
+        }
+
+        // Expressive seated arm & hand motion across the walnut table
+        const eager = isTermSheet || conviction >= ACT2.CONVICTION_TERM_SHEET_MIN;
+        if (a.armL) a.armL.rotation.x = (eager ? -0.14 : isLow ? 0.08 : -0.04) + Math.sin(t * 0.8) * 0.04;
+        if (a.armR) a.armR.rotation.x = (eager ? -0.16 : isLow ? 0.08 : -0.05) + Math.cos(t * 0.85) * 0.04;
+        if (a.forearmL) a.forearmL.rotation.x = (eager ? -0.10 : 0.04) + Math.sin(t * 1.0) * 0.05;
+        if (a.forearmR) a.forearmR.rotation.x = (eager ? -0.12 : 0.04) + Math.cos(t * 0.95) * 0.05;
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    function onCrewGlbReady() {
+      if (mounted) buildInvestors();
+    }
+
+    function onThermolockReady() {
+      if (mounted) mountThermolockPrototype();
+    }
+
+    return {
+      mount: mount,
+      unmount: unmount,
+      isMounted: function () { return mounted; },
+      tickAndRender: tickAndRender,
+      renderHud: renderHud,
+      triggerReaction: triggerReaction,
+      onCrewGlbReady: onCrewGlbReady,
+      onThermolockReady: onThermolockReady,
+      getStats: function () {
+        return {
+          mounted: mounted,
+          fps: Math.round(fpsAvg),
+          investorsSeated: investorActors.length,
+          hasPrototype: !!prototypeObj,
+          reactionKind: reactionKind
+        };
+      }
+    };
+  }
+
+  return {
+    createPitchRoom3D: createPitchRoom3D,
+    INVESTOR_SEATS: INVESTOR_SEATS,
+    BOARDROOM_DEFAULTS: BOARDROOM_DEFAULTS
+  };
+});
