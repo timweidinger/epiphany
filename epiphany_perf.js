@@ -1745,7 +1745,8 @@
       const seen = new Set();
       const out = [];
       const add = function (v) { if (v && v.isTexture && !v.isRenderTargetTexture && !seen.has(v)) { seen.add(v); out.push(v); } };
-      root.traverse(function (o) {
+      // Visible objects only: a hidden space sharing the scene (the garage behind a plant space) is not drawn.
+      (root.traverseVisible ? root.traverseVisible.bind(root) : root.traverse.bind(root))(function (o) {
         if (!o.material) return;
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         for (let i = 0; i < ms.length; i++) {
@@ -1771,7 +1772,13 @@
       } finally {
         renderer.setRenderTarget(prev);
       }
-      Promise.resolve(p).then(function () { compileState = "done"; }, function () { compileState = "done"; });
+      // The target only selects the programs' output format; free it as soon as the compile ends.
+      const finish = function () {
+        compileState = "done";
+        if (target) target.dispose();
+        target = null;
+      };
+      Promise.resolve(p).then(finish, finish);
     }
     return {
       gpuPrep: function (fracBase) {
@@ -1850,6 +1857,10 @@
         resetGpu: prep ? prep.reset : undefined,
         progressKey: prep ? prep.progressKey : undefined
       }, h));
+      if (prep) {
+        const leave = gate.leave;
+        gate.leave = function () { leave(); prep.dispose(); };
+      }
       filesFor(spaceId).forEach(function (url) {
         gate.expect(url);
         const track = gate.trackBytes(url);
