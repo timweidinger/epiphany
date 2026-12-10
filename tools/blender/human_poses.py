@@ -104,7 +104,8 @@ def _finger_axes(rig, side):
             axes[name] = {
                 "flex": list(rest_local(rig, name, axis_w.normalized())),
                 "spread": list(rest_local(rig, name, down)),
-                # Swings the bone out of the palm plane; on the thumb base this is opposition.
+                # On the thumb base this swings the thumb across the palm; its flex axis instead
+                # carries it under the palm to face the fingers.
                 "oppose": list(rest_local(rig, name, d.cross(down).normalized())),
             }
     return axes
@@ -116,7 +117,8 @@ def set_hand(rig, side, flex, spread=0.0, bind=False, oppose=0.0):
     rest hand (finger1 is the thumb). spread fans (positive) or closes (negative) the fingers.
     With bind=True the angles are stored as the bind pose; otherwise the bone rotations are
     written relative to the stored bind pose, for keying clips after the bind pose is applied.
-    oppose swings the thumb base under the palm to face the fingers (the bind pose has none).
+    oppose swings the thumb base across the palm (the bind pose has none); positive thumb-base
+    flex carries the thumb under the palm to face the fingers.
     """
     store = _finger_store(rig)
     axes = _finger_axes(rig, side) if bind else None
@@ -255,21 +257,21 @@ _LEG_CHAIN = ("upperleg01", "lowerleg01", "foot")
 
 # Absolute hand shapes (radians from the flat hand): per finger (mcp, pip, dip), thumb, spread.
 GRIPS = {
-    # Fingers flat under a board, thumb clamped on top.
+    # Fingers flat under a board, thumb lying across the top of it.
     "clipboard": {"index": (0.10, 0.12, 0.06), "middle": (0.12, 0.14, 0.08), "ring": (0.14, 0.18, 0.10),
-                  "pinky": (0.18, 0.22, 0.12), "thumb": (0.30, 0.42, 0.30), "spread": 0.02, "oppose": 0.25},
-    # Wrapped around a mug or a 45 mm housing.
-    "cylinder": {"index": (0.62, 0.95, 0.50), "middle": (0.70, 1.00, 0.55), "ring": (0.76, 1.02, 0.55),
-                 "pinky": (0.82, 1.00, 0.55), "thumb": (0.34, 0.30, 0.42), "spread": -0.05, "oppose": 0.85},
-    # Closed on a 25 mm tool handle.
-    "handle": {"index": (0.95, 1.35, 0.75), "middle": (1.05, 1.42, 0.80), "ring": (1.10, 1.45, 0.80),
-               "pinky": (1.15, 1.42, 0.80), "thumb": (0.42, 0.50, 0.62), "spread": -0.08, "oppose": 0.75},
-    # Thumb and index pinch a small part, other fingers tucked.
-    "pinch": {"index": (0.72, 0.80, 0.42), "middle": (0.95, 1.20, 0.70), "ring": (1.05, 1.28, 0.72),
-              "pinky": (1.10, 1.28, 0.72), "thumb": (0.46, 0.34, 0.50), "spread": -0.06, "oppose": 0.8},
+                  "pinky": (0.18, 0.22, 0.12), "thumb": (-0.12, 0.10, 0.12), "spread": 0.02, "oppose": 0.38},
+    # Wrapped around a mug or a 45 mm housing, thumb facing the fingers.
+    "cylinder": {"index": (0.55, 0.85, 0.45), "middle": (0.62, 0.92, 0.50), "ring": (0.68, 0.95, 0.50),
+                 "pinky": (0.76, 0.95, 0.50), "thumb": (0.50, 0.25, 0.35), "spread": -0.05, "oppose": 0.15},
+    # Closed on a 25 mm tool handle, thumb locked over the index finger.
+    "handle": {"index": (1.00, 1.38, 0.78), "middle": (1.08, 1.44, 0.82), "ring": (1.12, 1.46, 0.82),
+               "pinky": (1.16, 1.44, 0.82), "thumb": (0.55, 0.45, 0.60), "spread": -0.08, "oppose": 0.45},
+    # Thumb and index pads meet on a small part, other fingers loosely tucked.
+    "pinch": {"index": (0.75, 0.70, 0.35), "middle": (0.90, 1.10, 0.62), "ring": (1.00, 1.20, 0.68),
+              "pinky": (1.06, 1.22, 0.68), "thumb": (0.55, 0.25, 0.30), "spread": -0.06, "oppose": 0.20},
     # Pen held between thumb, index and middle.
-    "pen": {"index": (0.68, 0.92, 0.48), "middle": (0.78, 1.02, 0.55), "ring": (1.00, 1.22, 0.70),
-            "pinky": (1.06, 1.24, 0.70), "thumb": (0.44, 0.40, 0.46), "spread": -0.06, "oppose": 0.7},
+    "pen": {"index": (0.70, 0.85, 0.40), "middle": (0.80, 1.00, 0.50), "ring": (1.00, 1.20, 0.68),
+            "pinky": (1.06, 1.22, 0.68), "thumb": (0.50, 0.35, 0.35), "spread": -0.06, "oppose": 0.25},
     # Open palm pressing down.
     "flat": {"index": (0.03, 0.05, 0.02), "middle": (0.03, 0.05, 0.02), "ring": (0.04, 0.06, 0.03),
              "pinky": (0.06, 0.08, 0.04), "thumb": (0.10, 0.10, 0.06), "spread": 0.06, "oppose": 0.0},
