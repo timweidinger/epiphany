@@ -154,85 +154,108 @@
       if (scene) scene.environmentIntensity = ENVIRONMENT[lastMorning ? "dawn" : "night"];
       aimBeam(lastMorning);
       if (exterior) exterior.setTime(lastMorning);
-      if (lightmapped) applyShellLightmap(lastMorning ? "dawn" : "night");
+      const state = lastMorning ? "dawn" : "night";
+      shellBake.apply(state);
+      propsBake.apply(state);
     }
 
-    // epi-clarity's room-bounce bake for the shell: per state, a lightmap on uv channel 1 holding all indirect light
-    // (bounce from the tubes, the tubes' upward share, the environment through the openings). The tubes' downward
-    // direct light, the sun's direct light and the desk lamp stay live. The map replaces the environment's light on
-    // these surfaces, so their environment contribution is set to zero.
-    const LIGHTMAP_MANIFEST = "assets/garage_shell_lightmap.json";
-    let lightmapped = null;      // [{ mesh, material }] once the shell and the manifest are in
-    let lightmapManifest = null;
-    const lightmapTextures = {};
-    function lightmapTexture(state) {
-      if (!lightmapTextures[state]) {
-        lightmapTextures[state] = new Promise(function (resolve, reject) {
-          new THREE.TextureLoader().load(lightmapManifest.states[state].file, function (t) {
-            t.colorSpace = THREE.SRGBColorSpace;
-            t.channel = lightmapManifest.uvSet;
-            // glTF UVs have their origin at the top left, like every texture GLTFLoader loads; the default flip
-            // put each texel on the wrong surface.
-            t.flipY = false;
-            resolve(t);
-          }, undefined, reject);
+    // epi-clarity's room-bounce bakes, one for the shell and one for the props in garage.glb: per state, a lightmap
+    // on uv channel 1 holding all indirect light (bounce from the tubes, the tubes' upward share, the environment
+    // through the openings). The tubes' downward direct light, the sun's direct light and the desk lamp stay live.
+    // The map holds the environment's diffuse light, so the environment's own diffuse term is removed. The shell
+    // drops the environment entirely; the props keep its reflections (keepSpecular), which the metals need.
+    function createBakedSet(manifestUrl, keepSpecular) {
+      let materials = null;      // once the meshes and the manifest are in
+      let manifest = null;
+      const textures = {};
+      function texture(state) {
+        if (!textures[state]) {
+          textures[state] = new Promise(function (resolve, reject) {
+            new THREE.TextureLoader().load(manifest.states[state].file, function (t) {
+              t.colorSpace = THREE.SRGBColorSpace;
+              t.channel = manifest.uvSet;
+              // glTF UVs have their origin at the top left, like every texture GLTFLoader loads; the default flip
+              // put each texel on the wrong surface.
+              t.flipY = false;
+              resolve(t);
+            }, undefined, reject);
+          });
+        }
+        return textures[state];
+      }
+      function apply(state) {
+        if (!materials || !manifest.states[state]) return Promise.resolve(false);
+        return texture(state).then(function (tex) {
+          if ((lastMorning ? "dawn" : "night") !== state) return false;
+          materials.forEach(function (m) {
+            m.lightMap = tex;
+            m.lightMapIntensity = manifest.states[state].intensity;
+            if (!keepSpecular) {
+              // An explicit envMap at intensity 0: with no envMap of its own a material takes scene.environment at
+              // the scene's environmentIntensity, whatever its envMapIntensity says.
+              m.envMap = scene.environment;
+              m.envMapIntensity = 0;
+            }
+            m.needsUpdate = true;
+          });
+          // Load the other state in the background so a time-of-day change swaps without a wait.
+          texture(state === "dawn" ? "night" : "dawn");
+          return true;
         });
       }
-      return lightmapTextures[state];
-    }
-    function applyShellLightmap(state) {
-      if (!lightmapped || !lightmapManifest.states[state]) return Promise.resolve(false);
-      return lightmapTexture(state).then(function (tex) {
-        if ((lastMorning ? "dawn" : "night") !== state) return false;
-        lightmapped.forEach(function (m) {
-          m.lightMap = tex;
-          m.lightMapIntensity = lightmapManifest.states[state].intensity;
-          // An explicit envMap at intensity 0: with no envMap of its own a material takes scene.environment at the
-          // scene's environmentIntensity, whatever its envMapIntensity says.
-          m.envMap = scene.environment;
-          m.envMapIntensity = 0;
-          m.needsUpdate = true;
-        });
-        // Load the other state in the background so a time-of-day change swaps without a wait.
-        lightmapTexture(state === "dawn" ? "night" : "dawn");
-        return true;
-      });
-    }
-    function prepareShellLightmap(shellRoot) {
-      if (typeof fetch !== "function") return;
-      fetch(LIGHTMAP_MANIFEST).then(function (r) { return r.ok ? r.json() : null; }).then(function (manifest) {
-        if (!manifest) return;
-        lightmapManifest = manifest;
-        const listed = new Set();
-        manifest.meshes.forEach(function (name) {
-          const node = shellRoot.getObjectByName(name);
-          if (node) node.traverse(function (o) { if (o.isMesh) listed.add(o); });
-        });
-        // A material also used by a mesh outside the bake gets its own copy for the baked meshes.
-        const shared = new Set();
-        shellRoot.traverse(function (o) { if (o.isMesh && !listed.has(o) && o.material && !Array.isArray(o.material)) shared.add(o.material); });
-        const copies = new Map();
-        const mats = new Set();
-        listed.forEach(function (o) {
-          let m = o.material;
-          if (!m || Array.isArray(m)) return;
-          if (shared.has(m)) {
-            if (!copies.has(m)) {
-              const c = m.clone();
-              c.onBeforeCompile = m.onBeforeCompile;
-              c.customProgramCacheKey = m.customProgramCacheKey;
-              // clone() copies userData through JSON, which would flatten the path tracer's stand-in material.
-              c.userData.pathTracerMaterial = m.userData.pathTracerMaterial;
-              copies.set(m, c);
+      // Keeps the environment's reflections but drops its diffuse light, which the lightmap already holds.
+      function dropEnvironmentDiffuse(m) {
+        const prev = typeof m.onBeforeCompile === "function" ? m.onBeforeCompile : null;
+        const prevKey = typeof m.customProgramCacheKey === "function" ? m.customProgramCacheKey : null;
+        m.onBeforeCompile = function (sh, r) {
+          if (prev) prev.call(this, sh, r);
+          sh.fragmentShader = sh.fragmentShader.replace("#include <lights_fragment_maps>",
+            "#include <lights_fragment_maps>\n#ifdef USE_LIGHTMAP\niblIrradiance = vec3( 0.0 );\n#endif");
+        };
+        m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : "") + "|baked_no_env_diffuse"; };
+      }
+      function prepare(root) {
+        if (typeof fetch !== "function") return Promise.resolve(false);
+        return fetch(manifestUrl).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+          if (!data) return false;
+          manifest = data;
+          const listed = new Set();
+          manifest.meshes.forEach(function (name) {
+            const node = root.getObjectByName(name);
+            if (node) node.traverse(function (o) { if (o.isMesh) listed.add(o); });
+          });
+          // A material also used by a mesh outside the bake gets its own copy for the baked meshes.
+          const shared = new Set();
+          root.traverse(function (o) { if (o.isMesh && !listed.has(o) && o.material && !Array.isArray(o.material)) shared.add(o.material); });
+          const copies = new Map();
+          const mats = new Set();
+          listed.forEach(function (o) {
+            let m = o.material;
+            if (!m || Array.isArray(m)) return;
+            if (shared.has(m)) {
+              if (!copies.has(m)) {
+                const c = m.clone();
+                c.onBeforeCompile = m.onBeforeCompile;
+                c.customProgramCacheKey = m.customProgramCacheKey;
+                // clone() copies userData through JSON, which would flatten the path tracer's stand-in material.
+                c.userData.pathTracerMaterial = m.userData.pathTracerMaterial;
+                copies.set(m, c);
+              }
+              m = o.material = copies.get(m);
             }
-            m = o.material = copies.get(m);
-          }
-          mats.add(m);
-        });
-        lightmapped = Array.from(mats);
-        applyShellLightmap(lastMorning ? "dawn" : "night");
-      }).catch(function () {});
+            mats.add(m);
+          });
+          if (keepSpecular) mats.forEach(dropEnvironmentDiffuse);
+          materials = Array.from(mats);
+          return apply(lastMorning ? "dawn" : "night");
+        }).catch(function () { return false; });
+      }
+      return { prepare: prepare, apply: apply, isActive: function () { return !!materials; } };
     }
+    const shellBake = createBakedSet("assets/garage_shell_lightmap.json", false);
+    const propsBake = createBakedSet("assets/garage_props_lightmap.json", true);
+    function applyShellLightmap(state) { return shellBake.apply(state); }
+    function prepareShellLightmap(shellRoot) { return shellBake.prepare(shellRoot); }
 
     // Called once the shell GLB is in the scene: puts the outdoors behind its window glass and weathers the brick.
     function attachShell(shellRoot) {
@@ -316,6 +339,8 @@
     return {
       apply: apply, attachShell: attachShell, setWindowBeam: setWindowBeam, buildPathTracerLights: buildPathTracerLights,
       applyShellLightmap: applyShellLightmap,
+      // Under review: game.html calls this only with localStorage.epiphany_dev_props_lightmap = "1".
+      preparePropsLightmap: function (root) { return propsBake.prepare(root); },
       lights: lights, isMorning: function () { return lastMorning; }, lightMapScale: LIGHTMAP_SCALE
     };
   }

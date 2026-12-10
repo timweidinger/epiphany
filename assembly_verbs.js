@@ -280,6 +280,8 @@
       return f;
     }
 
+    // A slide is a knob with slide: { from(out), to(out) } (world points, written into out): dragging along the line
+    // between them on screen moves its value from 0 to 1 (turns 1); center, axis and radius still frame the camera.
     // def: { id, object, center() -> Vector3 world, axis (unit, world), radius, turns (for value 0 to 1), value,
     //        enabled(), onChange(value), grip() -> Vector3 world (optional: a lever pulled at that point, such as a
     //        wrench handle, instead of a knob turned at its rim) }. Turning it the way that raises value turns it about +axis.
@@ -446,6 +448,13 @@
     function knobDragDir(id) {
       const k = knobs.get(id);
       if (!k) return null;
+      if (k.slide) {
+        k.slide.from(v2).project(camera);
+        k.slide.to(v3).project(camera);
+        const vp = cfg.viewport();
+        const lx = (v3.x - v2.x) * vp.w, ly = -(v3.y - v2.y) * vp.h, ll = Math.hypot(lx, ly) || 1;
+        return { x: lx / ll, y: ly / ll };
+      }
       dragRate(k.center(), k.axis, k.radius, 1, k.grip ? k.grip() : null, _rate);
       const l = Math.hypot(_rate.x, _rate.y) || 1;
       return { x: _rate.x / l, y: _rate.y / l };
@@ -454,6 +463,16 @@
     function pointerMove(r, dx, dy) {
       ray.copy(r);
       rayValid = true;
+      if (knobDrag && knobDrag.slide) {
+        // A slide (a tape gun run along a seam): the drag along the run's line on screen moves it.
+        const vp = cfg.viewport();
+        knobDrag.slide.from(v2).project(camera);
+        knobDrag.slide.to(v3).project(camera);
+        const sx = (v3.x - v2.x) * 0.5 * vp.w, sy = -(v3.y - v2.y) * 0.5 * vp.h;
+        const len2 = sx * sx + sy * sy;
+        if (len2 > 1) pendingTurn += clamp((dx * sx + dy * sy) / len2, -0.1, 0.1) * TAU * (knobDrag.turns || 1);
+        return;
+      }
       if (knobDrag) {
         const t = dragToTurn(knobDrag.center(), knobDrag.axis, knobDrag.radius, dx, dy, 1, knobDrag.grip ? knobDrag.grip() : null);
         // A lever seen end-on barely moves on screen: cap each step so it cannot jump through its travel.

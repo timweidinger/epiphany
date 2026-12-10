@@ -18,13 +18,13 @@
  "states": {
   "night": {
    "file": "assets/garage_props_lightmap_night.webp",
-   "intensity": 0.181,
-   "meanIrradiance": 0.01633
+   "intensity": 0.21181,
+   "meanIrradiance": 0.02205
   },
   "dawn": {
    "file": "assets/garage_props_lightmap_dawn.webp",
-   "intensity": 0.18523,
-   "meanIrradiance": 0.01587
+   "intensity": 0.22138,
+   "meanIrradiance": 0.02129
   }
  }
 }
