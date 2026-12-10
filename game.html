@@ -5163,6 +5163,7 @@ window.EPI_BOOT = (function () {
     sweepYaw: 0,
     sweepPitch: 0,
     pbrState: "idle",
+    reflState: "idle",
     watchKey: "",
     watchMs: 0,
     okFrames: 0,
@@ -5302,12 +5303,24 @@ window.EPI_BOOT = (function () {
   function garageGateStalled(nowMs) {
     const g = garageGate;
     if (!g.session) { g.watchKey = ""; return false; }
-    const key = [g.stage, garagePendingAsset(), Array.from(garageAssetsExpected).join(","), garageModelsLabel().text, g.pbrState, g.texIdx, g.compileState, g.sweepIdx, g.okFrames].join("|");
+    const key = [g.stage, garagePendingAsset(), Array.from(garageAssetsExpected).join(","), garageModelsLabel().text, g.pbrState, g.reflState, g.texIdx, g.compileState, g.sweepIdx, g.okFrames].join("|");
     if (key !== g.watchKey) { g.watchKey = key; g.watchMs = nowMs; return false; }
     if (nowMs - g.watchMs < 20000) return false;
     g.timings.watchdog = key;
     console.warn("[garage] loading screen lifted by the watchdog after 20 s without progress; pending: " + key);
     return true;
+  }
+  // True once the latest dyno reflection capture (started when the garage loads or the lighting changes) is in place.
+  function garageReflectionsReady() {
+    const g = garageGate;
+    if (!dynoReflections || g.reflState === "done") return true;
+    if (g.reflState === "idle") {
+      g.reflState = "waiting";
+      const done = function () { g.reflState = "done"; };
+      dynoReflections.whenReady().then(done, done);
+    }
+    BOOT.set("gpu", 0.98, "", "Capturing reflections");
+    return false;
   }
   function garageGateTick(nowMs) {
     const g = garageGate;
@@ -5339,7 +5352,7 @@ window.EPI_BOOT = (function () {
       g.stage = "gpu";
     }
     if (g.stage === "gpu") {
-      if (!garageGpuPrep(0)) return false;
+      if (!garageGpuPrep(0) || !garageReflectionsReady()) return false;
       BOOT.set("gpu", 1, "", "Garage ready");
       g.timings.gpuMs = Math.round(nowMs);
       g.stage = "title";
@@ -5350,10 +5363,11 @@ window.EPI_BOOT = (function () {
       // The session can change the lighting, fog and environment, so check uploads and programs again.
       g.texList = null;
       g.compileState = "idle";
+      g.reflState = "idle";
       g.stage = "session";
     }
     if (g.stage === "session") {
-      if (!garageGpuPrep(1)) return false;
+      if (!garageGpuPrep(1) || !garageReflectionsReady()) return false;
       g.stage = "frames";
       g.timings.programsAtFrames = renderer.info.programs ? renderer.info.programs.length : 0;
       g.stageStartMs = nowMs;
