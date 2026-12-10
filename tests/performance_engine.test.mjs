@@ -720,3 +720,85 @@ test("createQualityLadderGovernor steps down within a second of slow frames, ign
   assert.equal(gov.getStats().upHoldMs, 10000);
   assert.deepEqual(applied, [1, 2, 1, 2]);
 });
+
+// A stub space for createSceneGate: a recording loading screen and hooks the test drives by hand.
+function stubSpace(extra) {
+  const log = { shown: 0, lifted: 0, looks: [], gpu: [], resets: 0, opened: 0, status: "" };
+  const boot = { set: function (step, frac, label, status) { if (status) log.status = status; }, show: function () { log.shown++; }, lift: function () { log.lifted++; } };
+  const cfg = Object.assign({
+    name: "stub",
+    boot: boot,
+    texts: { downloading: "Downloading stub models", ready: "Stub ready" },
+    gpuPrep: function (fracBase) { log.gpu.push(fracBase); return true; },
+    resetGpu: function () { log.resets++; },
+    getLook: function () { return { yaw: 0.5, pitch: -0.1 }; },
+    setLook: function (yaw, pitch) { log.looks.push([Number(yaw.toFixed(4)), pitch]); },
+    onOpen: function () { log.opened++; }
+  }, extra || {});
+  return { gate: PERF.createSceneGate(cfg), log: log };
+}
+
+test("createSceneGate holds a space through download, GPU prep, the click, a warm-up turn and steady frames", () => {
+  const { gate, log } = stubSpace({ fallbackBytes: { "assets/lot.glb": 4 * 1048576 } });
+  gate.expect("lot");
+  const onProgress = gate.trackBytes("assets/lot.glb");
+  // No Content-Length: the bar uses the manifest size instead of freezing
+  onProgress({ loaded: 1048576, total: 0, lengthComputable: false });
+  assert.deepEqual(gate.bytesLabel(), { frac: 0.25, text: "1.0 of 4.0 MB" });
+  let t = 0;
+  assert.equal(gate.tick(t += 16), false, "nothing renders while files download");
+  assert.equal(log.status, "Downloading stub models (1.0 of 4.0 MB)");
+  gate.done("lot");
+  assert.equal(gate.tick(t += 16), true, "prepared behind the title");
+  assert.deepEqual(log.gpu, [0]);
+  assert.equal(gate.getState().stage, "title");
+  assert.equal(gate.inputBlocked(), false, "no session yet, nothing to block");
+
+  let readyRuns = 0;
+  gate.whenReady(function () { readyRuns++; });
+  gate.startSession();
+  assert.equal(log.shown, 1);
+  assert.equal(gate.inputBlocked(), true);
+  gate.tick(t += 16);
+  assert.equal(log.resets, 1, "the session prepares the GPU again");
+  assert.deepEqual(log.gpu, [0, 1]);
+  assert.equal(gate.getState().stage, "frames");
+  for (let i = 0; i < 9; i++) gate.tick(t += 16);
+  assert.equal(log.looks.length, 9, "eight views, then back to where the player was looking");
+  assert.deepEqual(log.looks[log.looks.length - 1], [0.5, -0.1]);
+  for (let i = 0; i < 5; i++) gate.tick(t += 16);
+  assert.equal(gate.isReady(), true);
+  assert.equal(gate.getState().timings.steady, true);
+  assert.equal(readyRuns, 1);
+  assert.equal(log.opened, 1);
+  assert.equal(log.lifted, 1);
+  assert.equal(gate.inputBlocked(), false);
+  gate.whenReady(function () { readyRuns++; });
+  assert.equal(readyRuns, 2, "a callback added after opening runs at once");
+});
+
+test("createSceneGate watchdog lifts after 20 s without progress, never while bytes arrive, and leave() drops the screen", () => {
+  const stuck = stubSpace();
+  stuck.gate.expect("lot");
+  const onProgress = stuck.gate.trackBytes("assets/lot.glb");
+  stuck.gate.startSession();
+  let t = 0;
+  // Bytes keep arriving for 40 s: a slow connection, not a stall
+  for (let i = 1; i <= 400; i++) { onProgress({ loaded: i * 2000, total: 0, lengthComputable: false }); stuck.gate.tick(t += 100); }
+  assert.equal(stuck.gate.isReady(), false);
+  // Then nothing for 20 s
+  for (let i = 0; i < 199; i++) stuck.gate.tick(t += 100);
+  assert.equal(stuck.gate.isReady(), false);
+  stuck.gate.tick(t += 200);
+  assert.equal(stuck.gate.isReady(), true);
+  assert.match(stuck.gate.getState().timings.watchdog, /^assets\|Downloading stub models\|lot\|/);
+  assert.equal(stuck.log.lifted, 1);
+
+  const left = stubSpace();
+  left.gate.startSession();
+  left.gate.tick(16);
+  left.gate.leave();
+  assert.equal(left.log.lifted, 1);
+  assert.equal(left.gate.inputBlocked(), false);
+  assert.equal(left.gate.isReady(), false, "it can still open later");
+});

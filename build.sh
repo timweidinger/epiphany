@@ -237,6 +237,8 @@ garage_manifest = json.load(open("dist/assets/garage_manifest.json", encoding="u
 garage_collision = json.load(open("dist/assets/garage_collision.json", encoding="utf-8")) if os.path.exists("dist/assets/garage_collision.json") else None
 manifest = {
     "glbs": glbs,
+    # Sizes for the loading screen byte bar when a server sends no Content-Length
+    "glbBytes": {g: os.path.getsize(os.path.join("dist", g)) for g in glbs},
     "audio": audio,
     "concept": concept,
     "thermolockSpec": thermolock_spec,

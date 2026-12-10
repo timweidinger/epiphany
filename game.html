@@ -5195,61 +5195,17 @@ window.EPI_BOOT = (function () {
   // uploaded, every shader is compiled (in parallel through compileAsync), and frames render steadily.
   // Nothing renders before that, so no first-use compile or upload can stall a frame the player sees.
   const BOOT = window.EPI_BOOT || { set: function () {}, show: function () {}, lift: function () {}, isShown: function () { return false; }, attachMain: function () {} };
-  const garageGate = {
-    stage: "assets",
-    session: false,
-    ready: false,
-    texList: null,
-    texIdx: 0,
-    compileState: "idle",
-    sweepIdx: 0,
-    sweepYaw: 0,
-    sweepPitch: 0,
-    pbrState: "idle",
-    reflState: "idle",
-    watchKey: "",
-    watchMs: 0,
-    okFrames: 0,
-    stageStartMs: 0,
-    lastMs: 0,
-    readyCallbacks: [],
-    recentMs: [],
-    timings: {}
-  };
-  // Bytes of each garage GLB, from its progress events. Other garage files (garage_world.js) can add theirs.
-  const garageModelBytes = {};
-  const garageAssetsExpected = new Set();
+  // Garage-specific parts of the loading screen; the stages, byte progress, watchdog and warm-up live in
+  // PERF.createSceneGate (epiphany_perf.js), shared with the prologue spaces.
+  const garagePrep = { texList: null, texIdx: 0, compileState: "idle", pbrState: "idle", reflState: "idle" };
   // A garage file that failed to load must not hold the loading screen: the procedural fallback covers it.
   const garageAssetsFailed = new Set();
   let garageProbeWaitStartMs = 0;
-  function expectGarageAsset(name) { garageAssetsExpected.add(name); }
-  function garageAssetDone(name) { garageAssetsExpected.delete(name); }
-  function trackGarageModelBytes(url) {
-    garageModelBytes[url] = { loaded: 0, total: 0 };
-    return function (e) {
-      if (!e) return;
-      garageModelBytes[url].loaded = e.loaded || 0;
-      if (e.lengthComputable && e.total) garageModelBytes[url].total = e.total;
-    };
-  }
-  function garageModelsLabel() {
-    let loaded = 0;
-    let totalBytes = 0;
-    let known = true;
-    for (const url in garageModelBytes) {
-      loaded += garageModelBytes[url].loaded;
-      totalBytes += garageModelBytes[url].total;
-      if (!garageModelBytes[url].total) known = false;
-    }
-    const mb = function (b) { return (b / 1048576).toFixed(1); };
-    return { frac: known && totalBytes ? loaded / totalBytes : 0, text: known && totalBytes ? mb(loaded) + " of " + mb(totalBytes) + " MB" : mb(loaded) + " MB" };
-  }
   function garagePendingAsset() {
     const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
     const lm = ASSET_MANIFEST && ASSET_MANIFEST.garageManifest && ASSET_MANIFEST.garageManifest.pbrPhotographic && ASSET_MANIFEST.garageManifest.pbrPhotographic.cyclesGiLightmapPath;
     const waiting = function (url, loaded) { return glbs.indexOf(url) !== -1 && !loaded && !garageAssetsFailed.has(url); };
     if (waiting("assets/garage.glb", glbGarageLoaded) || waiting("assets/thermolock82.glb", glbThermolockLoaded)) return "Downloading garage models";
-    if (garageAssetsExpected.size) return "Downloading garage models";
     if (lm && !garageLightMapLoaded && !garageAssetsFailed.has(lm)) return "Loading the baked lightmap";
     if (lookdevPipeline && !(window.__epiphanyLookdev && window.__epiphanyLookdev.photoIblLoaded)) {
       // The optics pipeline reports no failure state for the probe, so give it 20 s once everything else is in.
@@ -5257,6 +5213,18 @@ window.EPI_BOOT = (function () {
       if (performance.now() - garageProbeWaitStartMs < 20000) return "Loading the garage light probe";
     }
     return null;
+  }
+  // The PBR rig's procedural class textures come from workers; wait for their final pixels before uploading.
+  function garagePbrReady() {
+    const rig = lookdevPipeline && lookdevPipeline.pbrRig;
+    if (!rig || !rig.whenTexturesReady || garagePrep.pbrState === "done") return true;
+    if (garagePrep.pbrState === "idle") {
+      garagePrep.pbrState = "waiting";
+      if (rig.enrichRoot) rig.enrichRoot(scene);
+      rig.whenTexturesReady().then(function () { garagePrep.pbrState = "done"; }, function () { garagePrep.pbrState = "done"; });
+    }
+    BOOT.set("models", 0.97, garageGate.bytesLabel().text, "Generating material textures");
+    return false;
   }
   function collectSceneTextures(root) {
     const seen = new Set();
@@ -5279,7 +5247,8 @@ window.EPI_BOOT = (function () {
   }
   let gateCompileTarget = null;
   function startGarageCompile() {
-    garageGate.compileState = "running";
+    garagePrep.compileState = "running";
+    const timings = garageGate.timings;
     const t0 = performance.now();
     // Programs depend on the output target (tone mapping and color space), and the optics pipeline renders the
     // scene into an offscreen target, so compile against one. The procedural fallback garage is never shown
@@ -5299,16 +5268,28 @@ window.EPI_BOOT = (function () {
       if (fallbackIdx !== -1) scene.children.splice(fallbackIdx, 0, garageGroup);
       renderer.setRenderTarget(prevRt);
     }
-    garageGate.timings.compileSubmitMs = Math.round(performance.now() - t0);
+    timings.compileSubmitMs = Math.round(performance.now() - t0);
     Promise.resolve(p).then(function () {
-      garageGate.compileState = "done";
-      garageGate.timings.compileTotalMs = Math.round(performance.now() - t0);
-      garageGate.timings.programs = renderer.info.programs ? renderer.info.programs.length : 0;
-    }, function () { garageGate.compileState = "done"; });
+      garagePrep.compileState = "done";
+      timings.compileTotalMs = Math.round(performance.now() - t0);
+      timings.programs = renderer.info.programs ? renderer.info.programs.length : 0;
+    }, function () { garagePrep.compileState = "done"; });
   }
-  // Uploads textures for up to 30 ms a frame (behind the loading screen) and compiles; true once both are finished.
+  // True once the latest dyno reflection capture (started when the garage loads or the lighting changes) is in place.
+  function garageReflectionsReady() {
+    if (!dynoReflections || garagePrep.reflState === "done") return true;
+    if (garagePrep.reflState === "idle") {
+      garagePrep.reflState = "waiting";
+      const done = function () { garagePrep.reflState = "done"; };
+      dynoReflections.whenReady().then(done, done);
+    }
+    BOOT.set("gpu", 0.98, "", "Capturing reflections");
+    return false;
+  }
+  // Uploads textures for up to 30 ms a frame (behind the loading screen), compiles, then waits for the dyno
+  // reflections; true once all are finished.
   function garageGpuPrep(fracBase) {
-    const g = garageGate;
+    const g = garagePrep;
     if (!g.texList) { g.texList = collectSceneTextures(scene); g.texIdx = 0; }
     const n = g.texList.length;
     const t0 = performance.now();
@@ -5325,149 +5306,40 @@ window.EPI_BOOT = (function () {
       BOOT.set("gpu", fracBase + (1 - fracBase) * 0.6, "compiling", "Compiling shaders");
       return false;
     }
-    return true;
+    return garageReflectionsReady();
   }
-  // Called at the top of the garage frame. Returns false when this frame must not render.
-  // Lifts the loading screen and starts everything that waited for the garage.
-  function openGarageGate(nowMs) {
-    const g = garageGate;
-    g.timings.readyMs = Math.round(nowMs);
-    g.timings.programsAtReady = renderer.info.programs ? renderer.info.programs.length : 0;
-    g.ready = true;
-    BOOT.set("frames", 1, "");
-    BOOT.lift();
-    const cbs = g.readyCallbacks.splice(0);
-    for (let i = 0; i < cbs.length; i++) { try { cbs[i](); } catch (err) { console.error(err); } }
-    try { window.dispatchEvent(new CustomEvent("epiphany:garage-ready")); } catch (_) {}
-    if (!ACTS_LOCKED) prefetchLaterActs();
-  }
-  // Watchdog: if the player is waiting and nothing has progressed for 20 s, open the garage anyway and log what was pending.
-  // Bytes still arriving count as progress, so a slow connection never trips it.
-  function garageGateStalled(nowMs) {
-    const g = garageGate;
-    if (!g.session) { g.watchKey = ""; return false; }
-    const key = [g.stage, garagePendingAsset(), Array.from(garageAssetsExpected).join(","), garageModelsLabel().text, g.pbrState, g.reflState, g.texIdx, g.compileState, g.sweepIdx, g.okFrames].join("|");
-    if (key !== g.watchKey) { g.watchKey = key; g.watchMs = nowMs; return false; }
-    if (nowMs - g.watchMs < 20000) return false;
-    g.timings.watchdog = key;
-    console.warn("[garage] loading screen lifted by the watchdog after 20 s without progress; pending: " + key);
-    return true;
-  }
-  // True once the latest dyno reflection capture (started when the garage loads or the lighting changes) is in place.
-  function garageReflectionsReady() {
-    const g = garageGate;
-    if (!dynoReflections || g.reflState === "done") return true;
-    if (g.reflState === "idle") {
-      g.reflState = "waiting";
-      const done = function () { g.reflState = "done"; };
-      dynoReflections.whenReady().then(done, done);
+  const garageGate = PERF.createSceneGate({
+    name: "garage",
+    boot: BOOT,
+    texts: { downloading: "Downloading garage models", ready: "Garage ready" },
+    fallbackBytes: (ASSET_MANIFEST && ASSET_MANIFEST.glbBytes) || {},
+    pending: garagePendingAsset,
+    prepareAssets: garagePbrReady,
+    gpuPrep: garageGpuPrep,
+    resetGpu: function () {
+      garagePrep.texList = null;
+      garagePrep.compileState = "idle";
+      garagePrep.reflState = "idle";
+    },
+    getLook: function () { const pose = FP.getPose(); return { yaw: pose.yaw, pitch: pose.pitch }; },
+    setLook: function (yaw, pitch) { FP.setLook(yaw, pitch); },
+    canSweep: function () { return cameraMode === "fp"; },
+    progressKey: function () { return [garagePrep.pbrState, garagePrep.reflState, garagePrep.texIdx, garagePrep.compileState].join("|"); },
+    onFrames: function () { garageGate.timings.programsAtFrames = renderer.info.programs ? renderer.info.programs.length : 0; },
+    onOpen: function () {
+      garageGate.timings.programsAtReady = renderer.info.programs ? renderer.info.programs.length : 0;
+      try { window.dispatchEvent(new CustomEvent("epiphany:garage-ready")); } catch (_) {}
+      if (!ACTS_LOCKED) prefetchLaterActs();
     }
-    BOOT.set("gpu", 0.98, "", "Capturing reflections");
-    return false;
-  }
-  function garageGateTick(nowMs) {
-    const g = garageGate;
-    if (g.ready) return true;
-    const frameMs = g.lastMs ? nowMs - g.lastMs : 0;
-    g.lastMs = nowMs;
-    if (garageGateStalled(nowMs)) { g.timings.steady = false; openGarageGate(nowMs); return true; }
-    if (g.stage === "assets") {
-      const pending = garagePendingAsset();
-      const ml = garageModelsLabel();
-      if (pending) {
-        BOOT.set("models", ml.frac * 0.95, ml.text, pending + (pending === "Downloading garage models" ? " (" + ml.text + ")" : ""));
-        return false;
-      }
-      const rig = lookdevPipeline && lookdevPipeline.pbrRig;
-      if (rig && rig.whenTexturesReady && g.pbrState !== "done") {
-        if (g.pbrState === "idle") {
-          g.pbrState = "waiting";
-          if (rig.enrichRoot) rig.enrichRoot(scene);
-          rig.whenTexturesReady().then(function () { g.pbrState = "done"; }, function () { g.pbrState = "done"; });
-        }
-        if (g.pbrState !== "done") {
-          BOOT.set("models", 0.97, ml.text, "Generating material textures");
-          return false;
-        }
-      }
-      BOOT.set("models", 1, ml.text);
-      g.timings.assetsMs = Math.round(nowMs);
-      g.stage = "gpu";
-    }
-    if (g.stage === "gpu") {
-      if (!garageGpuPrep(0) || !garageReflectionsReady()) return false;
-      BOOT.set("gpu", 1, "", "Garage ready");
-      g.timings.gpuMs = Math.round(nowMs);
-      g.stage = "title";
-    }
-    if (g.stage === "title") {
-      // Behind the opaque title the garage renders normally, which also builds the shadow and post passes.
-      if (!g.session) return true;
-      // The session can change the lighting, fog and environment, so check uploads and programs again.
-      g.texList = null;
-      g.compileState = "idle";
-      g.reflState = "idle";
-      g.stage = "session";
-    }
-    if (g.stage === "session") {
-      if (!garageGpuPrep(1) || !garageReflectionsReady()) return false;
-      g.stage = "frames";
-      g.timings.programsAtFrames = renderer.info.programs ? renderer.info.programs.length : 0;
-      g.stageStartMs = nowMs;
-      g.sweepIdx = 0;
-      const pose0 = FP.getPose();
-      g.sweepYaw = pose0.yaw;
-      g.sweepPitch = pose0.pitch;
-      g.okFrames = 0;
-      BOOT.set("frames", 0, "", "Rendering first frames");
-      return true;
-    }
-    // One full turn in eight frames, so whatever builds lazily on first sight builds here, then steady frames.
-    if (g.sweepIdx < 8 && cameraMode === "fp") {
-      g.sweepIdx++;
-      FP.setLook(g.sweepYaw + (g.sweepIdx % 8) * Math.PI / 4, g.sweepPitch);
-      BOOT.set("frames", g.sweepIdx / 16, g.sweepIdx + " of 8 views");
-      return true;
-    }
-    if (g.sweepIdx < 9) {
-      if (g.sweepIdx > 0) FP.setLook(g.sweepYaw, g.sweepPitch);
-      g.sweepIdx = 9;
-      g.okFrames = 0;
-      g.recentMs.length = 0;
-      return true;
-    }
-    // Steady means no first-use stall: each frame within twice the median of this stage's frames (at least 50 ms),
-    // so a slow machine is judged against its own pace rather than a fixed frame rate.
-    if (frameMs > 0) g.recentMs.push(frameMs);
-    const sorted = g.recentMs.slice(-30).sort(function (a, b) { return a - b; });
-    const limit = Math.max(50, 2 * (sorted.length ? sorted[sorted.length >> 1] : 0));
-    g.okFrames = frameMs > 0 && frameMs < limit && frameMs < 250 ? g.okFrames + 1 : 0;
-    BOOT.set("frames", 0.5 + 0.5 * Math.min(1, g.okFrames / 5), g.okFrames + " of 5 steady");
-    if (g.okFrames >= 5 || nowMs - g.stageStartMs > 6000) {
-      g.timings.steady = g.okFrames >= 5;
-      openGarageGate(nowMs);
-    }
-    return true;
-  }
-  function whenGarageReady(fn) {
-    if (garageGate.ready) fn();
-    else garageGate.readyCallbacks.push(fn);
-  }
-  // The player has asked for the garage: show the loading screen until the gate opens.
-  function startGarageSession() {
-    garageGate.session = true;
-    if (!garageGate.ready) BOOT.show();
-  }
-  // Another scene takes over before the garage opened (developer act override): drop the loading screen.
-  function leaveGarageGate() {
-    if (garageGate.ready) return;
-    garageGate.session = false;
-    if (garageGate.stage === "session" || garageGate.stage === "frames") garageGate.stage = "title";
-    BOOT.lift();
-  }
-  function garageInputBlocked() {
-    return garageGate.session && !garageGate.ready;
-  }
+  });
+  function expectGarageAsset(name) { garageGate.expect(name); }
+  function garageAssetDone(name) { garageGate.done(name); }
+  function trackGarageModelBytes(url) { return garageGate.trackBytes(url); }
+  function garageGateTick(nowMs) { return garageGate.tick(nowMs); }
+  function whenGarageReady(fn) { garageGate.whenReady(fn); }
+  function startGarageSession() { garageGate.startSession(); }
+  function leaveGarageGate() { garageGate.leave(); }
+  function garageInputBlocked() { return garageGate.inputBlocked(); }
 
   // Act 2 and later assets load on first use, never with the garage.
   let glbLoaderShared = null;
@@ -8577,7 +8449,7 @@ window.EPI_BOOT = (function () {
   function garageGovernorTick(nowMs) {
     const interval = garageLastFrameMs ? nowMs - garageLastFrameMs : 0;
     garageLastFrameMs = nowMs;
-    if (!garageGate.ready || (hybridPathTracer && hybridPathTracer.isEnabled())) return;
+    if (!garageGate.isReady() || (hybridPathTracer && hybridPathTracer.isEnabled())) return;
     const ang = 2 * Math.acos(Math.min(1, Math.abs(garageLastCamQuat.dot(camera.quaternion))));
     garageLastCamQuat.copy(camera.quaternion);
     if (interval > 0 && ang / (interval * 0.001) > 1.0) garageTurnUntilMs = nowMs + 200;
@@ -9362,7 +9234,7 @@ window.EPI_BOOT = (function () {
     },
     getGlbStatus: function () { return { garage: glbGarageLoaded, garageShell: glbGarageShellLoaded, garageCar: glbGarageCarLoaded, garageLightMap: garageLightMapLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
     // True once the garage loading screen has lifted and input is live; the "epiphany:garage-ready" window event fires then.
-    isGarageReady: function () { return garageGate.ready; },
+    isGarageReady: function () { return garageGate.isReady(); },
     perf: {
       setQuality: function (q) { if (lookdevPipeline && lookdevPipeline.setQuality) lookdevPipeline.setQuality(q); },
       getQuality: function () { return lookdevPipeline && lookdevPipeline.getQuality ? lookdevPipeline.getQuality() : null; },
@@ -9380,7 +9252,7 @@ window.EPI_BOOT = (function () {
         if (garageGovernor && garageGovernorPinned) garageGovernor.setLevel(n);
       }
     },
-    getGarageGate: function () { return { stage: garageGate.stage, session: garageGate.session, ready: garageGate.ready, timings: Object.assign({}, garageGate.timings) }; },
+    getGarageGate: function () { return garageGate.getState(); },
     ensureCrewGlb: ensureCrewGlb,
     ensureFactoryMachinesGlb: ensureFactoryMachinesGlb,
     getWebGLMemory: function () {
