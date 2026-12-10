@@ -50,27 +50,28 @@
     clamp: { n: [[0.02, 0.05, "bp", 1200, 0, 1.6, 0, 0, 0.001]], t: [["s", 180, 90, 0.09, 0.07, 0, 0.002], ["t", 1450, 1380, 0.06, 0.03, 0, 0.001]] }
   };
 
+  // hand: the grip pose name for the first-person hands (fp_hands.js).
   const THERMOLOCK_VERBS = {
-    1: { verb: "place" },
-    2: { verb: "press", interference: 0.012 },
-    3: { verb: "thread" },
-    4: { verb: "thread" },
-    5: { verb: "insert" },
-    6: { verb: "insert" },
-    7: { verb: "insert" },
-    8: { verb: "insert", symmetric: true },
-    9: { verb: "insert" },
-    10: { verb: "insert" },
-    11: { verb: "insert", symmetric: true },
-    12: { verb: "insert", symmetric: true },
-    13: { verb: "insert", symmetric: true },
-    14: { verb: "insert", symmetric: true },
-    15: { verb: "insert", symmetric: true },
-    16: { verb: "insert" },
-    17: { verb: "thread" },
-    18: { verb: "thread" },
-    19: { verb: "thread" },
-    20: { verb: "thread" }
+    1: { verb: "place", hand: "can" },
+    2: { verb: "press", interference: 0.012, hand: "pinch" },
+    3: { verb: "thread", hand: "pinch" },
+    4: { verb: "thread", hand: "pinch" },
+    5: { verb: "insert", hand: "bottle" },
+    6: { verb: "insert", hand: "pinch" },
+    7: { verb: "insert", hand: "pen" },
+    8: { verb: "insert", symmetric: true, hand: "pinch" },
+    9: { verb: "insert", hand: "pinch" },
+    10: { verb: "insert", hand: "pinch" },
+    11: { verb: "insert", symmetric: true, hand: "pinch" },
+    12: { verb: "insert", symmetric: true, hand: "bottle" },
+    13: { verb: "insert", symmetric: true, hand: "pinch" },
+    14: { verb: "insert", symmetric: true, hand: "pinch" },
+    15: { verb: "insert", symmetric: true, hand: "pinch" },
+    16: { verb: "insert", hand: "can" },
+    17: { verb: "thread", hand: "pinch" },
+    18: { verb: "thread", hand: "pinch" },
+    19: { verb: "thread", hand: "pinch" },
+    20: { verb: "thread", hand: "pinch" }
   };
   // These lie the other way round on the mat, so the player has to turn them end for end before they fit.
   const TRAY_FLIPPED = [3, 5];
@@ -253,7 +254,8 @@
     }
 
     // def: { id, object, center() -> Vector3 world, axis (unit, world), radius, turns (for value 0 to 1), value,
-    //        enabled(), onChange(value) }. Turning it the way that raises value turns it about +axis.
+    //        enabled(), onChange(value), grip() -> Vector3 world (optional: a lever pulled at that point, such as a
+    //        wrench handle, instead of a knob turned at its rim) }. Turning it the way that raises value turns it about +axis.
     function registerKnob(def) {
       const k = Object.assign({ value: 0 }, def);
       knobs.set(def.id, k);
@@ -369,31 +371,62 @@
       return true;
     }
 
-    // Turn (rad) that makes the surface under the cursor follow a screen drag of (dx, dy) pixels, for a body turning
-    // about axisW through center with the given radius. sign +1: positive turn is a positive rotation about axisW.
-    function dragToTurn(center, axisW, radius, dx, dy, sign) {
+    // Screen motion (pixels per rad) of a point turning about axisW through center: v1 holds center to that point.
+    function screenRate(center, axisW, sign, out) {
       const vp = cfg.viewport();
+      v2.copy(center).add(v1);
+      v3.copy(axisW).cross(v1).multiplyScalar(sign * 0.02).add(v2);
+      v2.project(camera);
+      v3.project(camera);
+      return out.set((v3.x - v2.x) * 0.5 * vp.w / 0.02, -(v3.y - v2.y) * 0.5 * vp.h / 0.02, 0);
+    }
+
+    // Pixels per rad on screen of the point the hand drags, for a body turning about axisW through center with the
+    // given radius. sign +1: positive turn is a positive rotation about axisW. grip (world, optional): the point the
+    // hand pulls on, used while it moves clearly on screen; otherwise (and for knobs) the rim point facing the camera.
+    function dragRate(center, axisW, radius, sign, grip, out) {
+      let rimRate = null;
       v1.copy(camera.position).sub(center);
       v1.addScaledVector(axisW, -v1.dot(axisW));
       if (v1.lengthSq() < 1e-10) v1.copy(UP).cross(axisW);
-      v1.normalize().multiplyScalar(radius); // center to the visible surface point
-      v2.copy(center).add(v1);                // surface point
-      v3.copy(axisW).cross(v1).multiplyScalar(sign * 0.02); // its motion for a 0.02 rad turn
-      v3.add(v2);
-      v2.project(camera);
-      v3.project(camera);
-      const sx = (v3.x - v2.x) * 0.5 * vp.w / 0.02;
-      const sy = -(v3.y - v2.y) * 0.5 * vp.h / 0.02;
-      const len2 = sx * sx + sy * sy;
+      v1.normalize().multiplyScalar(grip ? Math.max(radius, 0.02) : radius);
+      rimRate = screenRate(center, axisW, sign, out);
+      if (!grip) return out;
+      const rimLen = Math.hypot(rimRate.x, rimRate.y);
+      v1.copy(grip).sub(center);
+      v1.addScaledVector(axisW, -v1.dot(axisW));
+      if (v1.lengthSq() < 1e-8) return out;
+      const rx = out.x, ry = out.y;
+      screenRate(center, axisW, sign, out);
+      // A lever seen end-on barely moves on screen: then the hand works it like a knob, at the rim facing the eye.
+      if (Math.hypot(out.x, out.y) < rimLen * 0.4) out.set(rx, ry, 0);
+      return out;
+    }
+
+    // Turn (rad) that makes the dragged point follow a screen drag of (dx, dy) pixels.
+    function dragToTurn(center, axisW, radius, dx, dy, sign, grip) {
+      dragRate(center, axisW, radius, sign, grip, _rate);
+      const len2 = _rate.x * _rate.x + _rate.y * _rate.y;
       if (len2 < 1e-6) return 0;
-      return clamp((dx * sx + dy * sy) / len2, -0.8, 0.8);
+      return clamp((dx * _rate.x + dy * _rate.y) / len2, -0.8, 0.8);
+    }
+
+    // Screen direction (unit) that turns a knob or lever the way that raises its value, for scripted drags.
+    function knobDragDir(id) {
+      const k = knobs.get(id);
+      if (!k) return null;
+      dragRate(k.center(), k.axis, k.radius, 1, k.grip ? k.grip() : null, _rate);
+      const l = Math.hypot(_rate.x, _rate.y) || 1;
+      return { x: _rate.x / l, y: _rate.y / l };
     }
 
     function pointerMove(r, dx, dy) {
       ray.copy(r);
       rayValid = true;
       if (knobDrag) {
-        pendingTurn += dragToTurn(knobDrag.center(), knobDrag.axis, knobDrag.radius, dx, dy, 1);
+        const t = dragToTurn(knobDrag.center(), knobDrag.axis, knobDrag.radius, dx, dy, 1, knobDrag.grip ? knobDrag.grip() : null);
+        // A lever seen end-on barely moves on screen: cap each step so it cannot jump through its travel.
+        pendingTurn += knobDrag.grip ? clamp(t, -0.05, 0.05) : t;
         return;
       }
       if (held && held.phase === "engaged" && held.fit && held.h.st) {
@@ -506,6 +539,7 @@
       return moved;
     }
 
+    const _rate = new THREE.Vector3();
     const _dragAxis = new THREE.Vector3();
     const _dragA = new THREE.Vector3();
     const _dragB = new THREE.Vector3();
@@ -782,6 +816,7 @@
       update: update,
       getFocus: getFocus,
       getHeld: getHeld,
+      knobDragDir: knobDragDir,
       isBusy: isBusy,
       owns: owns,
       forget: forget,
