@@ -664,8 +664,8 @@
     // Inside: a flattened seal on the seam face, the brass core with its pin, the spool and a rusted spring.
     const topHalf = new THREE.Group(); K.valve.add(topHalf);
     VP.top.concat([VP.ports.a.barb]).forEach(function (m) { topHalf.attach(m); });
-    const cutTex = K.canvasTex(256, 256, function (g, w, h) { g.fillStyle = "#3a3b3e"; g.fillRect(0, 0, w, h); const r = K.rnd(23); for (let i = 0; i < 4000; i++) { g.fillStyle = "rgba(" + (r() > 0.5 ? "120,120,124" : "20,20,22") + "," + r() * 0.3 + ")"; g.fillRect(r() * w, r() * h, 2, 1); } });
-    const cutMat = mat({ map: cutTex, roughness: 0.9 });
+    const MATS = window.EPIPHANY_ACT1_MATERIALS;
+    const cutMat = K.storyMat(MATS.createNylonMaterial(THREE, { cut: true }));
     const cutBottom = mesh(new THREE.RingGeometry(0.0125, 0.0299, 36), cutMat, K.valve); cutBottom.rotation.x = -Math.PI / 2; cutBottom.position.y = 0.0004;
     const cutTop = mesh(new THREE.RingGeometry(0.0125, 0.0299, 36), cutMat, topHalf); cutTop.rotation.x = Math.PI / 2; cutTop.position.y = -0.0004;
     const boreTex = K.canvasTex(256, 128, function (g, w, h) {
@@ -677,14 +677,8 @@
     const bore = mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.03, 24, 1, true), mat({ map: boreTex, roughness: 0.5, side: THREE.BackSide }), topHalf); bore.position.y = 0.016;
     const boreHole = mesh(new THREE.CircleGeometry(0.0125, 24), mat({ color: 0x050505, roughness: 1 }), K.valve); boreHole.rotation.x = -Math.PI / 2; boreHole.position.y = 0.0003;
     const seal = mesh(new THREE.TorusGeometry(0.022, 0.0019, 8, 36), mat({ color: 0x121212, roughness: 0.8 }), K.valve); seal.rotation.x = Math.PI / 2; seal.scale.z = 0.45; seal.position.y = 0.0008;
-    const crustTex = K.canvasTex(256, 128, function (g, w, h) {
-      g.fillStyle = "#a8803a"; g.fillRect(0, 0, w, h);
-      const r = K.rnd(37);
-      for (let i = 0; i < 90; i++) { const x = r() * w, y = r() * h, rr = 3 + r() * 14; g.fillStyle = r() > 0.5 ? "rgba(214,222,196," + (0.4 + r() * 0.5) + ")" : "rgba(120,150,96," + (0.3 + r() * 0.5) + ")"; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill(); }
-      for (let i = 0; i < 400; i++) { g.fillStyle = "rgba(60,40,10," + r() * 0.2 + ")"; g.fillRect(r() * w, r() * h, 2, 2); }
-    });
     const core = new THREE.Group(); K.valve.add(core);
-    const brass = mat({ map: crustTex, metalness: 0.6, roughness: 0.6 });
+    const brass = K.storyMat(MATS.createCrustedBrassMaterial(THREE));
     const cup = mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.022, 24), brass, core); cup.position.y = -0.011;
     const flange = mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.0025, 24), brass, core); flange.position.y = 0.0;
     const boot = mesh(new THREE.CylinderGeometry(0.004, 0.0055, 0.006, 16), mat({ color: 0x1a1a1a, roughness: 0.8 }), core); boot.position.y = 0.004;
@@ -694,8 +688,7 @@
     class Helix extends THREE.Curve {
       getPoint(t, target) { const a = t * Math.PI * 2 * 6; return (target || new THREE.Vector3()).set(Math.cos(a) * 0.0128, t * 0.028, Math.sin(a) * 0.0128); }
     }
-    const rustTex = K.canvasTex(128, 32, function (g, w, h) { g.fillStyle = "#6b3b1c"; g.fillRect(0, 0, w, h); const r = K.rnd(41); for (let i = 0; i < 500; i++) { g.fillStyle = "rgba(" + (r() > 0.5 ? "150,80,30" : "40,20,10") + "," + r() * 0.6 + ")"; g.fillRect(r() * w, r() * h, 2, 2); } });
-    const spring = mesh(new THREE.TubeGeometry(new Helix(), 160, 0.0012, 6, false), mat({ map: rustTex, metalness: 0.3, roughness: 0.85 }), K.valve); spring.position.y = 0.0024;
+    const spring = mesh(new THREE.TubeGeometry(new Helix(), 160, 0.0012, 6, false), K.storyMat(MATS.createRustMaterial(THREE)), K.valve); spring.position.y = 0.0024;
     [seal, core, spool, spring, cutBottom, boreHole].forEach(function (m) { m.visible = false; });
     [cutTop, bore].forEach(function (m) { m.visible = false; });
 

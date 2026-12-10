@@ -236,6 +236,8 @@
     }
     function rnd(seed) { let s = seed >>> 0; return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
     function mat(opts) { return own(new THREE.MeshStandardMaterial(opts)); }
+    // A material from epi-shaders' act1_materials.js: { material, textures }.
+    function storyMat(made) { made.textures.forEach(own); return own(made.material); }
     function mesh(geo, material, parent) {
       const m = new THREE.Mesh(own(geo), material);
       m.castShadow = true; m.receiveShadow = true;
@@ -548,10 +550,11 @@
         const a = r() * Math.PI * 2, d = r() * radPx * 0.45, rr = radPx * (0.45 + r() * 0.55);
         const cx = x + Math.cos(a) * d, cy = y + Math.sin(a) * d;
         const gr = stainCtx.createRadialGradient(cx, cy, 0, cx, cy, rr);
-        gr.addColorStop(0, "rgba(46,58,26," + (0.5 * wet) + ")");
-        gr.addColorStop(0.75, "rgba(58,70,30," + (0.4 * wet) + ")");
-        gr.addColorStop(0.93, "rgba(40,44,20," + (0.52 * wet) + ")");
-        gr.addColorStop(1, "rgba(46,52,24,0)");
+        // Coolant soaked into cardboard mostly darkens the brown; the dye's green shows in the drop and under UV.
+        gr.addColorStop(0, "rgba(28,26,14," + (0.5 * wet) + ")");
+        gr.addColorStop(0.75, "rgba(30,28,15," + (0.4 * wet) + ")");
+        gr.addColorStop(0.93, "rgba(20,18,10," + (0.52 * wet * 1.15) + ")");
+        gr.addColorStop(1, "rgba(20,18,10,0)");
         stainCtx.fillStyle = gr; stainCtx.beginPath(); stainCtx.arc(cx, cy, rr, 0, Math.PI * 2); stainCtx.fill();
         const gg = glowCtx.createRadialGradient(cx, cy, 0, cx, cy, rr);
         gg.addColorStop(0, "rgba(255,255,255," + (0.5 * wet) + ")"); gg.addColorStop(0.85, "rgba(255,255,255," + (0.35 * wet) + ")"); gg.addColorStop(1, "rgba(255,255,255,0)");
@@ -559,7 +562,7 @@
       }
       stainTex.needsUpdate = true; glowTex.needsUpdate = true;
     }
-    const stainMat = own(new THREE.MeshPhysicalMaterial({ map: stainTex, transparent: true, depthWrite: false, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08, polygonOffset: true, polygonOffsetFactor: -2 }));
+    const stainMat = own(window.EPIPHANY_ACT1_MATERIALS.createWetStainMaterial(THREE, { map: stainTex }));
     const stain = new THREE.Mesh(own(new THREE.PlaneGeometry(stainSize, stainSize)), stainMat);
     stain.rotation.x = -Math.PI / 2;
     stain.receiveShadow = true;
@@ -1102,7 +1105,7 @@
 
     // ----- The stock valve on the bypass hose (the source of the leak) and the dye trail -----
     const valve = new THREE.Group(); group.add(valve);
-    const nylon = mat({ color: 0x1b1c1e, roughness: 0.62 });
+    const nylon = storyMat(window.EPIPHANY_ACT1_MATERIALS.createNylonMaterial(THREE));
     const vBodyA = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.034, 28), nylon, valve); vBodyA.position.y = 0.019;
     const vBodyB = mesh(new THREE.CylinderGeometry(0.03, 0.027, 0.03, 28), nylon, valve); vBodyB.position.y = -0.017;
     const vFlange = mesh(new THREE.CylinderGeometry(0.0335, 0.0335, 0.006, 28), mat({ color: 0x232427, roughness: 0.5 }), valve);
@@ -1508,7 +1511,7 @@
     const tickers = [];
     const kit = {
       THREE: THREE, ctx: ctx, scene: scene, camera: camera, group: group, P: P, V: V,
-      own: own, ease: ease, tween: tween, after: after, rnd: rnd, canvasTex: canvasTex, mat: mat, mesh: mesh,
+      own: own, storyMat: storyMat, ease: ease, tween: tween, after: after, rnd: rnd, canvasTex: canvasTex, mat: mat, mesh: mesh,
       blip: blip, burst: burst, setLoop: setLoop, distGain: distGain,
       addItem: addItem, take: take, putDown: putDown, setRest: setRest, setHeldPose: setHeldPose,
       enterStation: enterStation, leaveStation: leaveStation,
