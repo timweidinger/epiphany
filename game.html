@@ -5437,6 +5437,7 @@ window.EPI_BOOT = (function () {
     const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
     const lm = ASSET_MANIFEST && ASSET_MANIFEST.garageManifest && ASSET_MANIFEST.garageManifest.pbrPhotographic && ASSET_MANIFEST.garageManifest.pbrPhotographic.cyclesGiLightmapPath;
     const waiting = function (url, loaded) { return glbs.indexOf(url) !== -1 && !loaded && !garageAssetsFailed.has(url); };
+    if (!garageGlbsStarted) return "Downloading garage models";
     if (waiting("assets/garage.glb", glbGarageLoaded) || waiting("assets/thermolock82.glb", glbThermolockLoaded)) return "Downloading garage models";
     if (lm && !garageLightMapLoaded && !garageAssetsFailed.has(lm)) return "Loading the baked lightmap";
     if (lookdevPipeline && !(window.__epiphanyLookdev && window.__epiphanyLookdev.photoIblLoaded)) {
@@ -5571,27 +5572,41 @@ window.EPI_BOOT = (function () {
   function whenGarageReady(fn) { garageGate.whenReady(fn); }
   function startGarageSession() { garageGate.startSession(); }
 
-  // Prologue loading, only behind the developer switch. The lot (plant_lot.glb once epi-plant ships it, the
-  // stand-in mount until then, plus the player's car, which the garage reuses from cache) downloads at boot;
-  // the plant interior downloads while the player crosses the lot, and the garage while they drive home.
-  // Whoever mounts a space calls prologueSpaces.enter(spaceId, hooks) for its loading screen.
-  const PROLOGUE_GLBS = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
+  // Prologue loading, only behind the developer switch. Each space downloads while the player is in the one
+  // before it: the entrance during the lot, the floor during clock-in, the road while walking out, the garage
+  // during the drive. Files this build does not ship yet are skipped. The player's car is in the lot's first
+  // load and the garage reuses that copy. mountPlant holds each space behind its own loading screen.
+  const ASSET_BYTES = (ASSET_MANIFEST && ASSET_MANIFEST.assetBytes) || {};
   const prologueSpaces = SIM.isPrologueEnabled() && PERF && PERF.createSpaceLoader ? PERF.createSpaceLoader({
     cache: PERF.sharedAssetCache,
     boot: BOOT,
-    fallbackBytes: ASSET_MANIFEST.glbBytes,
-    isAvailable: function (url) { return PROLOGUE_GLBS.indexOf(url) !== -1; },
+    fallbackBytes: ASSET_BYTES,
+    isAvailable: function (url) { return Object.prototype.hasOwnProperty.call(ASSET_BYTES, url); },
     spaces: {
-      plant_lot: { files: ["assets/plant_lot.glb", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" } },
-      plant_interior: { files: ["assets/plant_interior.glb"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
+      lot: { files: ["assets/plant_lot.glb", "assets/plant_lot.json", "assets/plant_lot_collision.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" } },
+      // plant_interior.glb is the entrance until epi-plant renames it; whichever ships is fetched.
+      entrance: { files: ["assets/plant_entrance.glb", "assets/plant_entrance.json", "assets/plant_entrance_collision.json", "assets/plant_interior.glb", "assets/plant_interior.json", "assets/plant_interior_collision.json", "assets/ibl/ibl_factory_floor.hdr"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
+      floor: { files: ["assets/plant_floor.glb", "assets/plant_floor.json", "assets/plant_floor_collision.json"], texts: { downloading: "Downloading the press floor", ready: "Press floor ready" } },
+      road: { files: ["assets/plant_road.glb", "assets/plant_road.json"], texts: { downloading: "Downloading the drive home", ready: "Road ready" } },
       garage: { files: ["assets/garage_shell.glb", "assets/garage_car.glb", "assets/garage.glb", "assets/thermolock82.glb"], texts: { downloading: "Downloading garage models", ready: "Garage ready" } }
     },
     phases: {
-      lot: { space: "plant_lot", prefetch: ["plant_interior"] },
-      drive: { prefetch: ["garage"] }
+      lot: { space: "lot", prefetch: ["entrance"] },
+      clock_in: { space: "entrance", prefetch: ["floor"] },
+      press: { space: "floor" },
+      follow: { space: "floor" },
+      take_envelope: { space: "floor" },
+      return_badge: { space: "floor" },
+      walk_out: { space: "entrance", prefetch: ["road"] },
+      drive: { space: "road", prefetch: ["garage"] }
     }
   }) : null;
-  if (prologueSpaces) prologueSpaces.prefetch("plant_lot");
+  // Boot loads the space the player will enter: the prologue's current space for a new game or a save inside
+  // the prologue, the garage (as without the switch) for a save past it.
+  const savedProloguePhase = savedCampaign && savedCampaign.simState && savedCampaign.simState.phase === "prologue" && savedCampaign.simState.prologue ? savedCampaign.simState.prologue.phase : null;
+  const PROLOGUE_BOOT = !!prologueSpaces && (!savedCampaign || !!savedProloguePhase);
+  if (PROLOGUE_BOOT) prologueSpaces.onPhase(savedProloguePhase || "lot");
+  let garageGlbsStarted = false;
   // With the prologue on, a file the lot already fetched is parsed from that copy instead of downloaded again.
   function loadPrologueShared(loader, file, onLoad, onProgress, onError) {
     if (!prologueSpaces) return loader.load(file, onLoad, onProgress, onError);
@@ -5603,6 +5618,8 @@ window.EPI_BOOT = (function () {
     if (!prologueSpaces) return;
     const v = WORLD && WORLD.getPrologueView ? WORLD.getPrologueView(state) : null;
     if (v && v.active) prologueSpaces.onPhase(v.phase);
+    // Out of the title, the prologue and the plant, the garage is next: its loading screen shows while the models parse.
+    else if (!garageGlbsStarted && state.phase !== "title" && !plantActive) loadGarageGlbs();
   }
   function leaveGarageGate() { garageGate.leave(); }
   function garageInputBlocked() { return garageGate.inputBlocked(); }
@@ -5631,7 +5648,10 @@ window.EPI_BOOT = (function () {
   }
 
   // Graceful Blender GLB Loader (ONLY fetches files confirmed present in ASSET_MANIFEST.glbs -> ZERO 404s!)
-  (function loadBlenderGlbs() {
+  // Runs at boot, except when the prologue switch starts the player in the plant (prologueLoadingTick runs it).
+  function loadGarageGlbs() {
+    if (garageGlbsStarted) return;
+    garageGlbsStarted = true;
     const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
     if (!glbs.length || !THREE.GLTFLoader) return;
     const loader = getGlbLoader();
@@ -5659,7 +5679,7 @@ window.EPI_BOOT = (function () {
         garageLightMapTex.minFilter = THREE.LinearMipmapLinearFilter;
         garageLightMapTex.magFilter = THREE.LinearFilter;
       }
-      loader.load("assets/garage.glb", function (gltf) {
+      loadPrologueShared(loader, "assets/garage.glb", function (gltf) {
         const root = gltf.scene;
         const upgradedCache = new Map();
         const lightmappedCache = new Map();
@@ -5935,7 +5955,7 @@ window.EPI_BOOT = (function () {
     });
 
     if (glbs.indexOf("assets/thermolock82.glb") !== -1) {
-      loader.load("assets/thermolock82.glb", function (gltf) {
+      loadPrologueShared(loader, "assets/thermolock82.glb", function (gltf) {
         const spec = ASSET_MANIFEST.thermolockSpec;
         if (spec && spec.assemblyCenterWorld) {
           ASSEMBLY_CENTER.set(spec.assemblyCenterWorld[0], spec.assemblyCenterWorld[1] + VISE_BASE, spec.assemblyCenterWorld[2]);
@@ -5995,7 +6015,8 @@ window.EPI_BOOT = (function () {
         garageAssetsFailed.add("assets/thermolock82.glb");
       });
     }
-  })();
+  }
+  if (!PROLOGUE_BOOT) loadGarageGlbs();
 
   // Crew characters, for the depot lot, the boardroom, the factory and hired crew in the garage. Returns a cached promise.
   function ensureCrewGlb() {
@@ -8265,6 +8286,7 @@ window.EPI_BOOT = (function () {
   // plant_3d.js loads on the first enterPlant call, and only with the prologue switch on (SIM.isPrologueEnabled).
   let plant = null;
   let plantActive = false;
+  let plantGate = null;
 
   function loadPlantModule() {
     if (plant) return Promise.resolve(plant);
@@ -8296,11 +8318,27 @@ window.EPI_BOOT = (function () {
     plantActive = true;
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
-    return plant.mount(space || "lot", opts || {});
+    // The space stays behind a loading screen until its files are in, the scene is built, textures are on the
+    // GPU, shaders are compiled and a warm-up turn renders steadily.
+    let built = false;
+    const cam = function () { return plant.getCamera(); };
+    plantGate = prologueSpaces ? prologueSpaces.enter(space === "interior" ? "entrance" : (space || "lot"), {
+      THREE: THREE,
+      renderer: renderer,
+      getScene: function () { return plant.getScene(); },
+      getCamera: cam,
+      pending: function () { return built ? null : "Building the scene"; },
+      getLook: function () { const c = cam(); return c ? { yaw: c.rotation.y, pitch: c.rotation.x } : null; },
+      setLook: function (yaw, pitch) { const c = cam(); if (c) c.rotation.set(pitch, yaw, 0, "YXZ"); }
+    }) : null;
+    if (plantGate) plantGate.startSession();
+    return plant.mount(space || "lot", opts || {}).then(function (st) { built = true; return st; }, function (err) { built = true; throw err; });
   }
 
   function exitPlant() {
     if (!plant || !plantActive) return;
+    if (plantGate) plantGate.leave();
+    plantGate = null;
     plant.unmount();
     resumeGaragePerf();
     plantActive = false;
@@ -8835,6 +8873,7 @@ window.EPI_BOOT = (function () {
     }
 
     if (plantActive && plant) {
+      if (plantGate && !plantGate.tick(nowMs)) return;
       plant.tickAndRender(dt, elapsed);
       return;
     }
@@ -9627,7 +9666,7 @@ window.EPI_BOOT = (function () {
       }
     },
     getGarageGate: function () { return garageGate.getState(); },
-    getPrologueLoading: function () { return prologueSpaces ? prologueSpaces.getStats() : null; },
+    getPrologueLoading: function () { return prologueSpaces ? Object.assign(prologueSpaces.getStats(), { bootSpace: PROLOGUE_BOOT ? "prologue" : "garage", garageStarted: garageGlbsStarted, plantGate: plantGate ? plantGate.getState() : null }) : null; },
     ensureCrewGlb: ensureCrewGlb,
     ensureFactoryMachinesGlb: ensureFactoryMachinesGlb,
     getWebGLMemory: function () {

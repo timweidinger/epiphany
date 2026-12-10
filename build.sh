@@ -241,6 +241,8 @@ manifest = {
     "glbs": glbs,
     # Sizes for the loading screen byte bar when a server sends no Content-Length
     "glbBytes": {g: os.path.getsize(os.path.join("dist", g)) for g in glbs},
+    # Model, contract and sky files a space loader may fetch ahead, with their sizes; a file not listed is not shipped
+    "assetBytes": {a: os.path.getsize(os.path.join("dist", a)) for a in sorted(os.path.relpath(p, "dist").replace("\\", "/") for p in glob.glob("dist/assets/**/*.*", recursive=True) if p.endswith((".glb", ".json", ".hdr")))},
     "audio": audio,
     "concept": concept,
     "thermolockSpec": thermolock_spec,
