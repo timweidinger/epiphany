@@ -4651,6 +4651,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   let garageLightMapTex = null;
   let garageLightMapLoaded = false;
   let glbGarageShellLoaded = false;
+  let glbGarageCarLoaded = false;
 
   // Graceful Blender GLB Loader (ONLY fetches files confirmed present in ASSET_MANIFEST.glbs -> ZERO 404s!)
   (function loadBlenderGlbs() {
@@ -4872,13 +4873,15 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     }
 
     // Scan-based garage world models (garage_world.js): each GLB replaces the garage.glb nodes it supersedes.
-    if (window.EPIPHANY_GARAGE_WORLD && glbs.indexOf("assets/garage_shell.glb") !== -1) {
-      window.EPIPHANY_GARAGE_WORLD.expect("shell");
-      loader.load("assets/garage_shell.glb", function (gltf) {
-        window.EPIPHANY_GARAGE_WORLD.attach("shell", gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
-        glbGarageShellLoaded = true;
+    [["shell", "assets/garage_shell.glb"], ["car", "assets/garage_car.glb"]].forEach(function (entry) {
+      if (!window.EPIPHANY_GARAGE_WORLD || glbs.indexOf(entry[1]) === -1) return;
+      window.EPIPHANY_GARAGE_WORLD.expect(entry[0]);
+      loader.load(entry[1], function (gltf) {
+        window.EPIPHANY_GARAGE_WORLD.attach(entry[0], gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
+        if (entry[0] === "shell") glbGarageShellLoaded = true;
+        if (entry[0] === "car") glbGarageCarLoaded = true;
       });
-    }
+    });
 
     if (glbs.indexOf("assets/thermolock82.glb") !== -1) {
       loader.load("assets/thermolock82.glb", function (gltf) {
@@ -7899,7 +7902,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       journeyCollapsed = !!collapsed;
       renderJourneyRibbon();
     },
-    getGlbStatus: function () { return { garage: glbGarageLoaded, garageShell: glbGarageShellLoaded, garageLightMap: garageLightMapLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
+    getGlbStatus: function () { return { garage: glbGarageLoaded, garageShell: glbGarageShellLoaded, garageCar: glbGarageCarLoaded, garageLightMap: garageLightMapLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
     getWebGLMemory: function () {
       return {
         geometries: renderer.info.memory.geometries,

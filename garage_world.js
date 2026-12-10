@@ -10,10 +10,18 @@
       "garage_floor", "garage_cmu_walls", "garage_drywall", "garage_window", "garage_rafters",
       "garage_shop_light", "garage_conduit", "garage_door", "prop_house_door", "floor_oil_stains",
     ],
+    car: ["prop_car"],
   };
 
   // garage.glb nodes whose interaction moves to a node of the same name in a world GLB.
-  const INTERACTABLE_NODES = { house_door: "prop_house_door" };
+  const INTERACTABLE_NODES = { house_door: "prop_house_door", sedan: "prop_car" };
+
+  // Raster stand-ins for transmissive glass, lenses and liquids (the path tracer reads the same values):
+  // [name fragment, opacity]. Transmission costs a second scene pass in raster, so these become thin blended layers.
+  const SEE_THROUGH = [
+    ["gw_car_glass", 0.22], ["gw_car_headlamp_lens", 0.10], ["gw_car_bulb_glass", 0.25], ["gw_car_taillamp_lens", 0.78],
+    ["gw_int_cluster_lens", 0.12], ["gw_eng_coolant", 0.86],
+  ];
 
   const state = { garageRoot: null, parts: {}, expected: new Set(), removed: [] };
 
@@ -56,6 +64,15 @@
       mat.roughness = 0.05;
       mat.depthWrite = false;
       mat.envMapIntensity = 1.0;
+    } else if (mat.transmission > 0) {
+      const hit = SEE_THROUGH.find(function (e) { return name.indexOf(e[0]) !== -1; });
+      mat.transmission = 0.0;
+      mat.transparent = true;
+      mat.opacity = hit ? hit[1] : 0.6;
+      mat.depthWrite = false;
+      mat.envMapIntensity = 1.0;
+      // Auto glass is green-gray and mostly reflection; white glass reads as frosted
+      if (name.indexOf("gw_car_glass") !== -1) mat.color.setRGB(0.035, 0.05, 0.045);
     } else if (name.indexOf("oil_stain") !== -1) {
       mat.transparent = true;
       mat.depthWrite = false;
@@ -118,7 +135,8 @@
         if (n.indexOf("oil_stain") !== -1 || n.indexOf("window_glass") !== -1 || n.indexOf("night_backdrop") !== -1) helper = true;
       });
       // The brick relief is too fine for the shadow maps; the plain backing boxes block the light instead.
-      o.castShadow = !helper && !/^garage_wall_(back|left|right|front)$/.test(o.name) && o.name !== "garage_floor";
+      const seeThrough = mats.some(function (m) { return m && m.transparent; });
+      o.castShadow = !helper && !seeThrough && !/^garage_wall_(back|left|right|front)$/.test(o.name) && o.name !== "garage_floor";
       o.receiveShadow = !helper || o.name.indexOf("stains") !== -1;
       if (o.name.indexOf("stains") !== -1) o.renderOrder = 1;
     });
