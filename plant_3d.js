@@ -111,6 +111,7 @@
     const nodes = {};
     let disposed = false;
     let flicker = null;
+    let envTarget = null;
 
     const group = new THREE.Group();
     group.name = spaceId;
@@ -148,7 +149,8 @@
         const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
         mats.forEach(function (m) {
           owned.mats.add(m);
-          ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap", "alphaMap"].forEach(function (k) {
+          // Every texture slot (clearcoat, sheen, specular and the rest included), not only the common maps.
+          Object.keys(m).forEach(function (k) {
             if (m[k] && m[k].isTexture) owned.texs.add(m[k]);
           });
         });
@@ -293,7 +295,7 @@
           const pm = new THREE.PMREMGenerator(renderer);
           const rt = pm.fromEquirectangular(tex);
           pm.dispose();
-          owned.texs.add(rt.texture);
+          envTarget = rt;
           scene.environment = rt.texture;
           scene.environmentIntensity = L.sky.environmentIntensity;
         });
@@ -414,6 +416,7 @@
         owned.geos.forEach(function (g) { g.dispose(); });
         owned.mats.forEach(function (m) { m.dispose(); });
         owned.texs.forEach(function (t) { t.dispose(); });
+        if (envTarget) envTarget.dispose();
         scene.background = saved.background;
         scene.backgroundIntensity = saved.backgroundIntensity;
         scene.environment = saved.environment;

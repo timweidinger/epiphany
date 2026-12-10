@@ -5945,6 +5945,16 @@ window.EPI_BOOT = (function () {
         } else {
           glbGarageCarLoaded = true;
           glbGarageCarRoot = gltf.scene;
+          // The paint's clear-coat normal map holds swirls at about 0.3 mm per texel. Raster filters it through mipmaps;
+          // the path tracer samples it unfiltered, which shows as speckle (T12), so path tracing uses the paint without it.
+          gltf.scene.traverse(function (o) {
+            const m = o.isMesh && o.material;
+            if (m && m.name === "gw_car_paint" && m.clearcoatNormalMap && !m.userData.pathTracerMaterial) {
+              const pt = m.clone();
+              pt.clearcoatNormalMap = null;
+              m.userData.pathTracerMaterial = pt;
+            }
+          });
           scheduleCarReflections();
         }
         garageAssetDone(part);
@@ -8319,7 +8329,9 @@ window.EPI_BOOT = (function () {
     return plantModulePromise;
   }
 
-  // space: "plant_lot" | "plant_entrance"; opts.timeOfDay: "night" (default) | "morning" for the lot.
+  // space: "plant_lot" | "plant_entrance" | "plant_floor"; opts.timeOfDay: "night" (default) | "morning" for the lot.
+  // The space table: epi-plant's model where plant_3d.js has the space, the stand-in box room
+  // (prologue_standins.js, same mount shape and anchor names) until it does.
   function enterPlant(space, opts) {
     if (!SIM.isPrologueEnabled()) return Promise.resolve(null);
     exitPlant();
@@ -8327,10 +8339,11 @@ window.EPI_BOOT = (function () {
     if (state.phase === "title") beginSession(null);
     leaveGarageGate();
     plantActive = true;
+    const id = space || "plant_lot";
     // The space stays behind a loading screen until its files are in, it is built, textures are on the GPU,
     // shaders are compiled and a warm-up turn renders steadily.
     let built = false;
-    plantGate = prologueSpaces ? prologueSpaces.enter(space || "plant_lot", {
+    plantGate = prologueSpaces ? prologueSpaces.enter(id, {
       THREE: THREE,
       renderer: renderer,
       getScene: function () { return scene; },
@@ -8342,11 +8355,13 @@ window.EPI_BOOT = (function () {
     }) : null;
     if (plantGate) plantGate.startSession();
     return loadPlantModule().then(function (mod) {
-      return mod.mount(space || "plant_lot", {
+      const mountOpts = {
         THREE: THREE, scene: scene, renderer: renderer, camera: camera, timeOfDay: opts && opts.timeOfDay,
         loader: { load: function (url, onLoad, onProgress, onError) { loadPrologueShared(getGlbLoader(), url, onLoad, onProgress, onError); } },
         markShadowsDirty: markGarageShadowsDirty
-      });
+      };
+      if (mod.SPACES[id]) return mod.mount(id, mountOpts);
+      return window.EPIPHANY_PROLOGUE_STANDINS.mount(id, mountOpts);
     }).then(function (handle) {
       if (!plantActive) { handle.dispose(); return null; }
       plantSpace = handle;

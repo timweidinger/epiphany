@@ -20,6 +20,8 @@ try {
   await page.goto(base + "/index.html", { timeout: 240000 });
   // The garage gate waits at the title screen until a session starts; entering the plant starts one.
   await page.waitForFunction(() => { const g = window.__EPIPHANY__ && window.__EPIPHANY__.getGarageGate && window.__EPIPHANY__.getGarageGate(); return g && (g.ready || g.stage === "title"); }, null, { timeout: 300000, polling: 1000 });
+  const frames = (n) => page.evaluate((n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+  const mem = () => page.evaluate(() => window.__EPIPHANY__.getWebGLMemory());
   const mounted = await page.evaluate(([s, t]) => window.__EPIPHANY__.plant.enter(s, { timeOfDay: t }).then(
     (h) => ({ ok: !!h, nodes: h ? Object.keys(h.nodes).length : 0, spawn: h && h.spawn, lighting: h && h.lighting }),
     (e) => ({ ok: false, error: String(e) })), [space, tod]);
@@ -34,6 +36,16 @@ try {
     await page.screenshot({ path: `${outDir}/${space}_${tod}_${name}.png`, timeout: 120000 });
     console.log("shot", name, JSON.stringify(await page.evaluate(() => ({ calls: window.__EPIPHANY__.perf.drawCalls(), mem: window.__EPIPHANY__.getWebGLMemory && window.__EPIPHANY__.getWebGLMemory() }))));
   }
+  // Teardown check (epi-perf): leave, enter again and leave again; the second exit must end where the first did.
+  await page.evaluate(() => window.__EPIPHANY__.plant.exit());
+  await frames(30);
+  const memA = await mem();
+  await page.evaluate(([s, t]) => window.__EPIPHANY__.plant.enter(s, { timeOfDay: t }), [space, tod]);
+  await frames(30);
+  await page.evaluate(() => window.__EPIPHANY__.plant.exit());
+  await frames(30);
+  const memB = await mem();
+  console.log("teardown", JSON.stringify({ afterFirstExit: memA, afterSecondExit: memB }));
   if (errors.length) console.log("page errors:", errors.slice(0, 10).join("\n"));
 } finally {
   await browser.close();
