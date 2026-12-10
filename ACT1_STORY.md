@@ -622,3 +622,42 @@ When the player stalls, the objective line is voiced by David, the narrator: war
 | `h_phone` | Answer the phone | Phone's ringing. Better get it. |
 
 The assembly hints (beat 31, the existing 20-part build) and the controls hints come from epi-hud's inventory and are written there.
+
+## 14. Prologue: the layoff (Tim's request, approved 2026-12-10)
+
+Friday, October 17 (day 0), early 2010s, Halvorsen Stamping. It plays before the discovery behind `?prologue=1` (runtime `act1_prologue.js`, `window.EPIPHANY_PROLOGUE.enabled()`), and needs `?discovery=1` too. Spaces by epi-plant, car by epi-garage, state by epi-logic, voices by epi-narrator. The final pay stub in the severance envelope is the stub on the garage bench Saturday.
+
+| Phase | Time | Word | What the player does |
+|---|---|---|---|
+| `lot` | 5:41 AM, dark | Enter | Sits in the Meridian Alder, gets out, crosses the lot to the staff door |
+| `clock_in` | 5:46 | Clock | Swipes the badge at the wall time clock; reads the new flyer; optional locker |
+| `press` | 6:00 to 9:15 | Work | Unloads brackets off the out-conveyor into the tub; the clock jumps across cycles |
+| `follow` | 9:18 | Follow | The line stops; follows Dale to the office |
+| `office` (`take_envelope`, `return_badge`) | 9:22 | Take, Return | Hears the layoff, takes the envelope, hands over the badge |
+| `walk_out` | 9:31 to 9:40 | Leave | Bags the thermos and photo, walks out past coworkers, gets in the car |
+| `drive` | 9:45 | Drive | Scripted drive; the gauge climbs; steam at a red light; fade to Saturday 8:10 AM |
+
+| Id | Speaker | When | Line |
+|---|---|---|---|
+| `n_pro_open` | David | Seated in the car | Roger had worked the end of line four at Halvorsen Stamping for eleven years. |
+| `p_pro_early` | Roger | Seated | Twenty minutes early. Again. |
+| `p_pro_flyer` | Roger | Sees the flyer | That's new. |
+| `p_pro_nothing` | Roger | Paired, 2 s later | Probably nothing. |
+| `p_pro_rhythm` | Roger | About the 4th part | Same bracket. Eleven years. |
+| `p_pro_stopped` | Roger | The line winds down | That's not a jam. |
+| `v_pro_dale_office` | Dale | Walks over | Roger. Need you in the office a minute. |
+| `p_pro_minute` | Roger | After Dale | A minute. |
+| `v_pro_linda_seat` | Linda | Office | Have a seat, Roger. This won't take long. |
+| `v_pro_linda_cut` | Linda | Office | Due to lost volume, Halvorsen is eliminating twelve positions on the press lines, effective today. |
+| `v_pro_dale_work` | Dale | Office | It's not about your work. |
+| `p_pro_eleven` | Roger | Office | Eleven years. |
+| `v_pro_linda_envelope` | Linda | Office; the player takes it | Your final check and severance details are in the envelope. |
+| `v_pro_linda_badge` | Linda | Office; the player returns it | I'll need your badge. |
+| `v_pro_dale_sorry` | Dale | Office | I'm sorry, Roger. |
+| `p_pro_dont_look` | Roger | Crossing the floor | Don't look at anybody. |
+| `p_pro_money` | Roger | At the locker | House payment's due on the first. |
+| `p_pro_badge` | Roger | Passing the time clock | Can't even clock out. |
+| `p_pro_okay` | Roger | The lot | Okay. Get to the car. |
+| `p_pro_gauge` | Roger | The needle climbs | No. Not today. |
+| `p_pro_kidding` | Roger | Steam at the red light | You've got to be kidding me. |
+| `n_open_pro` | David | Garage, replaces `n_open` after the prologue | He made it home with the needle in the red. By Saturday morning, the car was dripping on the floor. |

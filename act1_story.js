@@ -51,7 +51,10 @@
     { id: "halves_apart", beat: 10, stage: 2, word: "Open", needs: ["sawn"], min: 1, objective: "Open it up" },
     { id: "spring_seen", beat: 10, stage: 2, word: "Look", optional: true, needs: ["halves_apart"], min: 1, objective: "Look inside" },
     { id: "bore_seen", beat: 10, stage: 2, word: "Look", optional: true, needs: ["halves_apart"], min: 1, objective: "Look inside" },
-    { id: "core_seen", beat: 10, stage: 2, word: "Look", needs: ["halves_apart"], min: 1, objective: "Look inside" }
+    { id: "core_seen", beat: 10, stage: 2, word: "Look", needs: ["halves_apart"], min: 1, objective: "Look inside" },
+
+    // Stage 5 (beat 37), fixed early so the world model can key the shipping box to it: the box waits on a shelf until fetched.
+    { id: "box_fetched", beat: 37, stage: 5, word: "Fetch", afterStage: "tested", needs: [], min: 1, objective: "Get the shipping box" }
   ];
 
   const STEP_MAP = {};

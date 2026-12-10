@@ -1467,6 +1467,9 @@
       if (!st.act1) { const r = SIM.startDiscovery(st); if (!r.ok) return; st = r.state; ctx.setState(st); }
       S = st.act1;
       clockShown = st.clockMin;
+      // The ThermoLock drawings do not exist yet: they come from the stage 3 sketch.
+      const prints = ctx.root.getObjectByName("bench_blueprints");
+      if (prints && !S.done.sketch_done) prints.visible = false;
       active = true;
       now = 0; lastProgressAt = 0;
       if (ctx.applyTimeOfDay) ctx.applyTimeOfDay(true);
@@ -1476,6 +1479,7 @@
     function dispose() {
       active = false;
       hud("setCinematic", false);
+      const prints = ctx.root.getObjectByName("bench_blueprints"); if (prints) prints.visible = true;
       syncInteractables();
       Object.keys(loops).forEach(function (n) { setLoop(n, 0); });
       listeners.forEach(function (l) { l[0].removeEventListener(l[1], l[2]); });
