@@ -9,7 +9,7 @@ Every spoken line in Epiphany is an ElevenLabs recording. This file lists each s
 - **Source format:** `pcm_44100` (lossless). Masters stay outside git.
 - **Shipped format:** mono 44.1 kHz MP3 at 96 kbps, -16 LUFS integrated (plus or minus 0.3), true peak under -1 dBTP, silence trimmed at both ends.
 - **Checks on every clip:** noise floor, decay at pauses (flag above 180 ms), high-band level, and a speech-to-text pass compared with the script.
-- **Phone lines:** Arthur Vance's phone-call clips get a telephone band-pass (240 Hz to 4.4 kHz) in mastering. No other voice is filtered.
+- **Phone lines:** every voice heard through the handset (Arthur Vance, the parts counter, Walt, the chain buyer, the receptionist) gets a telephone band-pass (240 Hz to 4.4 kHz) in mastering. No other voice is filtered.
 
 ## How a voice is chosen
 
@@ -26,6 +26,10 @@ Voices were chosen from measurements and descriptions, not by ear. Audition clip
 | Narrator | Older man telling the story decades later; deep, weathered, old-school Americana | David - Deep, Southern, Cowboy | Voice Library | `0hh7H4ZVAtaGpm1VZyEN` | -80 dB | Chosen by ear from 16 deep voices; gritty and weathered, median pitch 96 to 110 Hz, the cleanest recording of the set |
 | The player (inner voice) | Man of about 38, laid-off assembly worker and tinkerer; capable, dry, understated | Roger - Laid-Back, Casual, Resonant | stock | `CwhRBWXzGAHq8TQ4Fs17` | -72 dB | Chosen by ear from 11 voices; laid-back and close, clearly younger and lighter than the narrator |
 | Arthur Vance | Director of Powertrain Procurement, Meridian Auto, 50s | Adam - Dominant, Firm | stock | `pNInz6obpgDQGcFmaJgB` | -73 dB | Cleanest of four candidates; firm and exact, which suits a buyer who is hard on quality |
+| Dealer parts counter | Man behind a dealership parts counter, 30s to 40s; bored and flat | Drew - Deadpan Narrator | Voice Library | `lCfIptVKzlPoj4vLmTLz` | -76 dB | Cleanest of four deadpan voices, shortest pause decay |
+| Walt | Old job-shop machinist, 70s; gruff, few words | Rusty Malone | Voice Library | `507tTFX0IPtqFzGd1CAL` | -78 dB | Cleanest of four older gravel voices; higher and rougher than the narrator, so the two do not blur |
+| Parts chain buyer | Buyer at a national parts chain, 40s, female; brisk and final | Matilda - Knowledgable, Professional | stock | `XrExE9yKIg1WjnnlVkGX` | -74 dB | Professional and crisp; the cleaner candidate was friendlier than the part allows |
+| Tier-1 receptionist | Front desk at a large supplier, 20s to 30s, female; pleasant, automatic | Clara - Reassuring Care Coordinator | Voice Library | `cuTixVvCOWFxeH3oGE9m` | -77 dB | Cleanest of three that mastered; calm and polite in a practiced way |
 | Uncle Ray | Retired Macomb County HVAC contractor, late 60s | Bill - Wise, Mature, Balanced | stock | `pqHfZKP75CvOlQylNhV4` | -72 dB | Only older voice that passed cleanly; a raspier candidate fit the part but measured 22 dB noisier with a dull top end |
 | Great Lakes Hardware Angels partner | Retired Detroit Tier-1 vice president, 60s | Cliff - Warm, Authoritative Narrator | Voice Library | `lFBWqzBMUNR1xG2cyvq0` | -73 dB | Cleanest of four; confident and authoritative without warmth turned up |
 | Motor City Frontier Ventures partner | Hardtech seed-fund partner, 40s, female | Sloane - Bold and Polished | Voice Library | `m8AHWg36LJTQWKmfeGVv` | -69 dB | Cleanest of four, shortest pause decay (40 ms); direct and polished |
@@ -51,6 +55,7 @@ The player says only short internal thoughts, two to six words each, never speec
 - **Questions:** the quiet direction flattens some questions. Record several takes of every question line and keep one whose pitch rises at the end (4 of 8 test takes of "Six weeks?" rose).
 - **Non-word sounds:** the model rejects a line that is only a tag. A short exhale works as `[a short, quiet exhale through the nose] ...`; a breath of a laugh works as `[a short breath of a laugh] Heh.`.
 - **Playback:** a thought never overlaps the narrator or a phone voice.
+- **Takes:** each line is recorded four to twelve times, half with the quiet direction alone and half with a short delivery note added (for example `[flat, certain]`). A take is kept only if speech-to-text hears the exact words, the clip has no stray sound after the last word, its level is within the voice's normal range, and its pitch moves the right way: up at the end of a question, not up at the end of a statement.
 
 ## Narrator status
 
