@@ -178,7 +178,7 @@
             m.polygonOffset = true;
             m.polygonOffsetFactor = -1;
             m.polygonOffsetUnits = -2;
-          } else if (n === "pl_oil_stain" || n === "pl_grime_decal") {
+          } else if (n === "pl_oil_stain" || n === "pl_grime_decal" || n === "pi_scuff_decal") {
             m.transparent = true;
             m.depthWrite = false;
             m.polygonOffset = true;
@@ -210,7 +210,7 @@
           m.needsUpdate = true;
         });
         // Casters: solid things above the ground.
-        o.castShadow = !/asphalt|lines|stencil|puddle|oil|grime|weeds|grass|road|patches|crack|sidewalk|tree|far_buildings|joints|curb_paint|wall_lights|press_bay_lights|sign_face|floor|ceiling|troffer/.test(o.name || "");
+        o.castShadow = !/asphalt|lines|stencil|puddle|oil|grime|weeds|int_wear|grass|road|patches|crack|sidewalk|tree|far_buildings|joints|curb_paint|wall_lights|press_bay_lights|sign_face|floor|ceiling|troffer/.test(o.name || "");
       });
     }
 

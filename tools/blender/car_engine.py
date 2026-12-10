@@ -786,6 +786,12 @@ def build_radiator(mats, parent):
             box(g, "black_pp", (fx + math.cos(a) * rr, fy + math.sin(a) * rr, sz + 0.018), (0.02, 0.05 - 0.004 * j, 0.0025),
                 rot=basis_rot((math.cos(a), math.sin(a), 0), (-math.sin(a) * 0.9, math.cos(a) * 0.9, 0.42), (0, -0.42, 0.9)))
     tube(g, "loom", spline([(fx - 0.04, fy - 0.05, sz + 0.1), (fx - 0.2, fy - 0.12, sz + 0.12), (-0.42, 0.50, sz + 0.13), (-0.56, 0.58, -1.70)]), 0.006, segs=8, uv=100.0)
+    # Drain: a short pipe out of the right tank's front, then down past the splash shield's front edge, so the
+    # petcock hangs below the bumper line where a kneeling player can see and turn it
+    dz = -1.99
+    cyl(g, "black_pp", (rx, 0.285, RAD_Z - 0.020), (rx, 0.285, dz - 0.004), 0.0075, segs=14)
+    cyl(g, "black_pp", (rx, 0.2895, dz), (rx, 0.185, dz), 0.0075, segs=14)
+    cyl(g, "black_pp", (rx, 0.192, dz), (rx, 0.183, dz), 0.0105, segs=18)  # the petcock's fixed seat
     rad = g.done("radiator", parent)
     # Cap and drain cock are their own nodes
     c = Group(mats)
@@ -793,10 +799,12 @@ def build_radiator(mats, parent):
           + [(0.022, 0.016), (0.0, 0.018)], segs=40)
     box(c, "steel", (0, 0.02, 0), (0.036, 0.006, 0.008), bevel=0.002)
     c.done("radiator_cap", parent, loc=(rx, y1 + 0.045, RAD_Z + 0.01))
+    # The petcock that turns (about its own vertical y axis): a barrel with a wing handle and the spout under it
     d = Group(mats)
-    lathe(d, "black_pp", (0, 0, 0), (0, 0, 1), [(0.0, 0.0), (0.009, 0.0), (0.009, 0.012), (0.006, 0.014), (0.006, 0.022), (0.0, 0.022)], segs=16)
-    box(d, "black_pp", (0, 0, 0.024), (0.030, 0.008, 0.006), bevel=0.002)
-    d.done("radiator_drain_cock", parent, loc=(rx, y0 + 0.02, RAD_Z + 0.023))
+    lathe(d, "black_pp", (0, 0, 0), (0, -1, 0), [(0.0, 0.0), (0.0095, 0.0), (0.0095, 0.012), (0.006, 0.014), (0.0045, 0.016),
+                                                  (0.0045, 0.034), (0.0058, 0.036), (0.0058, 0.039), (0.0, 0.039)], segs=18)
+    box(d, "black_pp", (0, -0.006, 0), (0.034, 0.010, 0.006), bevel=0.002)
+    d.done("radiator_drain_cock", parent, loc=(rx, 0.183, -1.99))
     return rad
 
 
