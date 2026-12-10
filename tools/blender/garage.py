@@ -305,6 +305,63 @@ def _make_image(name, rgb, colorspace="sRGB"):
     return img
 
 
+def _resize_nearest(a, h, w):
+    if a.shape == (h, w):
+        return a
+    ys = (np.arange(h) * a.shape[0] // h).clip(0, a.shape[0] - 1)
+    xs = (np.arange(w) * a.shape[1] // w).clip(0, a.shape[1] - 1)
+    return a[ys][:, xs]
+
+
+def _vise_grease_mask(objs, res=1024):
+    """UV mask of where a bench vise carries grease: the hub the T-bar turns in, where the spindle enters, and a band
+    on the movable jaw's beam at each mouth of the body, where it slides in and out. The scan's spindle sits inside the
+    beam out of sight, and the rest of its beam is painted, so the band fades out within a few centimeters."""
+    import bmesh
+    mask = np.zeros((res, res), dtype=np.float32)
+    mouths = (-0.104, 0.098)  # the body's front and rear faces along the beam (scan space, meters)
+    for o in objs:
+        if o.type != "MESH":
+            continue
+        base = o.name.split(".")[0]
+        if base not in ("bench_vice_dial", "bench_vice_clamp"):
+            continue
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bm.verts.ensure_lookup_table()
+        uv = bm.loops.layers.uv.active
+        mw = o.matrix_world
+        for f in bm.faces:
+            c = mw @ f.calc_center_median()
+            # The beam: inside the jaw's width (|x| <= 24.5 mm) and below the jaw (z < 127 mm)
+            if base == "bench_vice_clamp" and not (abs(c.x) < 0.0245 and c.z < 0.127):
+                continue
+            pts = [(l[uv].uv.x * res, l[uv].uv.y * res, (mw @ l.vert.co).y) for l in f.loops]
+            for i in range(1, len(pts) - 1):
+                (x0, y0, w0), (x1, y1, w1), (x2, y2, w2) = pts[0], pts[i], pts[i + 1]
+                # Sliver triangles that cross the atlas in UV space would paint other islands
+                if max(abs(x0 - x1), abs(x1 - x2), abs(x0 - x2), abs(y0 - y1), abs(y1 - y2), abs(y0 - y2)) > 0.2 * res:
+                    continue
+                xa, xb = int(max(0, min(x0, x1, x2))), int(min(res - 1, max(x0, x1, x2) + 1))
+                ya, yb = int(max(0, min(y0, y1, y2))), int(min(res - 1, max(y0, y1, y2) + 1))
+                if xb < xa or yb < ya:
+                    continue
+                gx, gy = np.meshgrid(np.arange(xa, xb + 1) + 0.5, np.arange(ya, yb + 1) + 0.5)
+                d = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+                if abs(d) < 1e-9:
+                    continue
+                a = ((y1 - y2) * (gx - x2) + (x2 - x1) * (gy - y2)) / d
+                b = ((y2 - y0) * (gx - x2) + (x0 - x2) * (gy - y2)) / d
+                inside = ((a >= -0.02) & (b >= -0.02) & (a + b <= 1.02)).astype(np.float32)
+                if base == "bench_vice_clamp":
+                    wy = a * w0 + b * w1 + (1.0 - a - b) * w2
+                    inside *= np.maximum.reduce([np.exp(-((wy - m) / 0.022) ** 2) for m in mouths])
+                mask[ya:yb + 1, xa:xb + 1] = np.maximum(mask[ya:yb + 1, xa:xb + 1], inside)
+        bm.free()
+    blotch = np.clip((_fbm(res, [6, 16, 40], 4471) - 0.30) * 2.4, 0.25, 1.0)
+    return np.clip(_box_blur(mask, radius=2), 0.0, 1.0) * blotch
+
+
 def _make_image_rgba(name, rgba, colorspace="sRGB"):
     h, w, _ = rgba.shape
     img = bpy.data.images.new(name, width=w, height=h, alpha=True, float_buffer=False)
@@ -2884,6 +2941,7 @@ def _load_polyhaven_raw(name, max_tex_res=512, exclude_substrings=("icosphere",)
     # (never copying raw 800KB+ disk JPEGs verbatim!) keeping assets/garage.glb <= 5.45 MB.
     img_remap = {}
     lamp_arm_mask_uv = None
+    vise_grease = _vise_grease_mask(new_objs) if name == "bench_vice_01" else None
     for im in new_imgs:
         w, h = im.size[0], im.size[1]
         if w <= 0 or h <= 0:
@@ -2909,12 +2967,18 @@ def _load_polyhaven_raw(name, max_tex_res=512, exclude_substrings=("icosphere",)
             # The scan's own surface: worn green paint over cream primer, rust in the recesses and bare iron where hands
             # and work rub it (blind round 3 named the old charcoal re-tint "uniform dark material"). Only a light
             # unsharp mask for close-up crispness; colors and the scan's dielectric paint versus bare metal stay.
+            g_m = _resize_nearest(vise_grease, h, w) if vise_grease is not None else None
             if is_color:
                 rgb_c = arr[:, :, :3]
                 blur_c = np.stack([_box_blur(rgb_c[:, :, c], radius=1) for c in range(3)], axis=-1)
                 arr[:, :, :3] = np.clip(rgb_c + 0.35 * (rgb_c - blur_c), 0.0, 1.0)
+                if g_m is not None:
+                    grease_rgb = np.array([0.105, 0.085, 0.058], dtype=np.float32)
+                    arr[:, :, :3] = arr[:, :, :3] * (1.0 - 0.72 * g_m[:, :, None]) + grease_rgb * 0.72 * g_m[:, :, None]
             elif "arm" in lname_im or "rough" in lname_im:
                 arr[:, :, 0] = np.clip(arr[:, :, 0], 0.22, 1.0)
+                if g_m is not None:
+                    arr[:, :, 1] = arr[:, :, 1] * (1.0 - 0.8 * g_m) + 0.30 * 0.8 * g_m
             elif "nor" in lname_im or "bump" in lname_im:
                 # Preserve crisp 1024px photogrammetry normal map + blend subtle high-frequency cast-iron sand-casting micro-grain!
                 if w == h:
