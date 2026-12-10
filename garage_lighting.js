@@ -33,6 +33,7 @@
   // bench, where the player sees it from the bench and the dyno.
   const WINDOW_CENTER = [-3.5, 1.65, 0.45];
   const SUN_PATCH = [0.9, 1.0, -3.0];
+  const DAWN_BACKPLATE = "assets/backplates/garage_window_dawn.jpg";
 
   function install(opts) {
     const L = opts.lights;
@@ -131,10 +132,11 @@
     return { apply: applyAndRemember, attachShell: attachShell, setWindowBeam: setWindowBeam, key: key, lightMapScale: LIGHTMAP_SCALE };
   }
 
-  // The view out of the shell's window, painted onto the shell's own window_backdrop (or, without one, onto a
-  // plane 0.8 m outside the glass). At dawn it is the brightest thing in
-  // view, as a window is in any interior photo: pale sky, warm toward the horizon, with a neighbor's roofline, a
-  // fence and a tree against it. At night it is a dark sky with a faint sodium glow and black silhouettes.
+  // The view out of the shell's window: a backplate 3 m outside the glass, so it shifts with the player's head as
+  // a real view does. At dawn it is a CC0 photo of a backyard fence and trees under a dawn sky (see
+  // assets/backplates/README.md), slightly softened and overexposed as through dirty glass from a dim room. At
+  // night it is a dark sky with a faint sodium glow and black silhouettes. The shell's own window_backdrop, a
+  // flat dark card 0.33 m behind the glass, is hidden so it does not block the view.
   function createWindowExterior(THREE, shellRoot) {
     let glass = null, backdrop = null;
     shellRoot.traverse(function (o) {
@@ -147,47 +149,45 @@
     const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
     const axis = s.x <= s.y && s.x <= s.z ? "x" : s.z <= s.y ? "z" : "y";
     const outward = new THREE.Vector3(); outward[axis] = c[axis] >= 0 ? 1 : -1;
-    const w = (axis === "x" ? s.z : s.x) * 3.0, h = s.y * 3.0;
+    const w = (axis === "x" ? s.z : s.x) * 4.0, h = s.y * 4.0;
 
-    function paint(day) {
+    function paintNight() {
       const cv = document.createElement("canvas");
       cv.width = 512; cv.height = 256;
       const g = cv.getContext("2d");
       const sky = g.createLinearGradient(0, 0, 0, 256);
-      if (day) { sky.addColorStop(0, "#c4d6ea"); sky.addColorStop(0.55, "#e9e6df"); sky.addColorStop(1, "#ffe7c8"); }
-      else { sky.addColorStop(0, "#070a12"); sky.addColorStop(0.7, "#121520"); sky.addColorStop(1, "#2a2016"); }
+      sky.addColorStop(0, "#070a12"); sky.addColorStop(0.7, "#121520"); sky.addColorStop(1, "#2a2016");
       g.fillStyle = sky; g.fillRect(0, 0, 512, 256);
-      g.fillStyle = day ? "#7d838c" : "#06070a";
+      g.fillStyle = "#06070a";
       g.beginPath(); g.moveTo(0, 170); g.lineTo(120, 170); g.lineTo(200, 118); g.lineTo(280, 170); g.lineTo(330, 170); g.lineTo(330, 256); g.lineTo(0, 256); g.fill();
       g.beginPath(); g.ellipse(410, 150, 70, 62, 0, 0, Math.PI * 2); g.ellipse(455, 175, 55, 48, 0, 0, Math.PI * 2); g.fill();
       g.fillRect(404, 190, 10, 66);
-      g.fillStyle = day ? "#8a8a86" : "#090a0c";
       for (let x = 0; x < 512; x += 14) g.fillRect(x, 205, 11, 51);
       g.fillRect(0, 214, 512, 5);
-      if (!day) { const r = g.createRadialGradient(150, 200, 0, 150, 200, 90); r.addColorStop(0, "rgba(255,170,80,0.25)"); r.addColorStop(1, "rgba(255,170,80,0)"); g.fillStyle = r; g.fillRect(0, 100, 300, 156); }
+      const r = g.createRadialGradient(150, 200, 0, 150, 200, 90); r.addColorStop(0, "rgba(255,170,80,0.25)"); r.addColorStop(1, "rgba(255,170,80,0)"); g.fillStyle = r; g.fillRect(0, 100, 300, 156);
       const t = new THREE.CanvasTexture(cv);
       if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
       return t;
     }
-    const dayTex = paint(true), nightTex = paint(false);
+    const nightTex = paintNight();
+    const dayTex = new THREE.TextureLoader().load(DAWN_BACKPLATE);
+    if (THREE.SRGBColorSpace) dayTex.colorSpace = THREE.SRGBColorSpace;
     const mat = new THREE.MeshBasicMaterial({ name: "garage_window_exterior", map: dayTex, fog: false });
-    let mesh = backdrop;
-    if (mesh) {
-      mesh.material = mat;
-    } else {
-      mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-      mesh.position.copy(c).addScaledVector(outward, 0.8);
-      mesh.lookAt(c);
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-      glass.parent.attach(mesh);
-    }
+    if (backdrop) backdrop.visible = false;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.position.copy(c).addScaledVector(outward, 3.0);
+    mesh.lookAt(c);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    glass.parent.attach(mesh);
     return {
       mesh: mesh,
       setTime: function (isMorning) {
         mat.map = isMorning ? dayTex : nightTex;
-        // Daylight outside is far brighter than the room, so the view overexposes slightly, as in a photo.
-        mat.color.setScalar(isMorning ? 1.5 : 1.0);
+        // Daylight outside is far brighter than the room, so the view overexposes slightly, as in a photo. The
+        // photo was shot under a cool overcast sky; a warm low-sun tint matches it to the sunbeam in the room.
+        if (isMorning) mat.color.setRGB(2.0, 1.62, 1.12);
+        else mat.color.setScalar(1.0);
         mat.needsUpdate = true;
       }
     };
@@ -218,6 +218,22 @@
       return envTarget.texture;
     }
 
+    // The first capture compiles every scene material again for rendering into the cube target (linear output,
+    // no tone mapping), about 2 s on the main thread. prepare() runs that compile through compileAsync, which
+    // uses the browser's parallel shader compile, so the capture afterward costs about 30 ms.
+    function prepare() {
+      if (!pmrem) {
+        pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileCubemapShader();
+      }
+      if (typeof renderer.compileAsync !== "function") return Promise.resolve();
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(cubeTarget);
+      let pending;
+      try { pending = renderer.compileAsync(scene, cubeCamera.children[0]); } finally { renderer.setRenderTarget(prev); }
+      return pending.catch(function () {});
+    }
+
     function dispose() {
       cubeTarget.dispose();
       if (envTarget) envTarget.dispose();
@@ -226,7 +242,7 @@
       pmrem = null;
     }
 
-    return { capture: capture, dispose: dispose, get texture() { return envTarget ? envTarget.texture : null; } };
+    return { prepare: prepare, capture: capture, dispose: dispose, get texture() { return envTarget ? envTarget.texture : null; } };
   }
 
   // Reflections for the dyno's sight glass, coolant, bubbles and pressure gauge lens: the room seen from the middle of the coolant
@@ -237,6 +253,27 @@
   function createDynoReflections(opts) {
     const THREE = opts.THREE;
     let probe = null;
+    let ready = Promise.resolve();
+
+    function probeFor(fluidObject) {
+      if (!probe) {
+        const c = new THREE.Box3().setFromObject(fluidObject).getCenter(new THREE.Vector3());
+        probe = createRoomProbe({ THREE: THREE, renderer: opts.renderer, scene: opts.scene, position: [c.x, c.y, c.z], size: 128 });
+      }
+      return probe;
+    }
+
+    // Compiles off the main thread, then captures on the next frame. The returned promise (also whenReady())
+    // resolves once the reflections are in place, for a loading screen to wait on.
+    function captureWhenReady(fluidObject) {
+      if (!fluidObject) return ready;
+      ready = probeFor(fluidObject).prepare().then(function () {
+        return new Promise(function (resolve) {
+          requestAnimationFrame(function () { capture(fluidObject); resolve(); });
+        });
+      });
+      return ready;
+    }
 
     function capture(fluidObject) {
       if (!fluidObject) return null;
@@ -247,9 +284,7 @@
           if (m && DYNO_REFLECTIVE.test(m.name || "")) mats.add(m);
         });
       });
-      const c = new THREE.Box3().setFromObject(fluidObject).getCenter(new THREE.Vector3());
-      if (!probe) probe = createRoomProbe({ THREE: THREE, renderer: opts.renderer, scene: opts.scene, position: [c.x, c.y, c.z], size: 128 });
-      const tex = probe.capture(Array.from(mats));
+      const tex = probeFor(fluidObject).capture(Array.from(mats));
       mats.forEach(function (m) {
         if (m.envMap !== tex) { m.envMap = tex; m.needsUpdate = true; }
       });
@@ -261,7 +296,7 @@
       probe = null;
     }
 
-    return { capture: capture, dispose: dispose };
+    return { capture: capture, captureWhenReady: captureWhenReady, whenReady: function () { return ready; }, dispose: dispose };
   }
 
   return {

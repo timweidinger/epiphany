@@ -1364,6 +1364,7 @@ body.actsLocked #titleScreen .brandPill,
 body.actsLocked #titleScreen .titleMetaGrid { display: none !important; }
 /* Act 1 title shows the real garage (live 3D) behind the text; plain dark until the garage has loaded. */
 body.actsLocked #titleScreen { background: linear-gradient(90deg, rgba(8, 11, 16, 0.86) 0%, rgba(8, 11, 16, 0.35) 55%, rgba(8, 11, 16, 0.12) 100%); }
+body.actsLocked #titleScreen .titleLead { text-wrap: balance; }
 body.actsLocked #titleScreen::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #080b10; pointer-events: none; transition: opacity 1.4s ease; }
 body.actsLocked.garageReady #titleScreen::before { opacity: 0; }
 /* Act 1 bench: subtitles sit just under the bench bar so the tray rows stay visible. */
@@ -1510,7 +1511,7 @@ window.EPI_BOOT = (function () {
   "use strict";
   // The external scripts below, in order. tests/performance_engine.test.mjs keeps this list in step with the tags.
   // The later-act scripts in #laterActScripts join it through addCodeFiles when those acts are unlocked.
-  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js"];
+  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js"];
   const WEIGHTS = { code: 0.25, models: 0.55, gpu: 0.12, frames: 0.08 };
   const frac = { code: 0, models: 0, gpu: 0, frames: 0 };
   const label = { code: "", models: "", gpu: "", frames: "" };
@@ -1911,6 +1912,7 @@ window.EPI_BOOT = (function () {
 <script src="vendor/three-bundle.js"></script>
 <script src="garage_lighting.js"></script>
 <script src="act1_materials.js"></script>
+<script src="valve_finish.js"></script>
 
 <!-- Inline Deterministic Simulation Engine -->
 <script>
@@ -2043,6 +2045,10 @@ window.EPI_BOOT = (function () {
     const PHONE_GAP_S = 0.3;
     const NARRATOR_FADE_S = 0.4;
     const HINT_STALE_S = 8;
+    // A waiting narrator line belongs to the moment it was queued in: it is dropped after
+    // 6 s of game time, or as soon as the story moves on (storyProbe's value changes).
+    const LINE_MAX_WAIT_S = 6;
+    let storyProbe = function () { return ""; };
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -2303,7 +2309,8 @@ window.EPI_BOOT = (function () {
       let quietSince = null;
       voiceTicker = GameTime.every(0.1, function () {
         const now = GameTime.now();
-        if (pendingHint && now > pendingHint.until) pendingHint = null;
+        if (pendingHint && (now > pendingHint.until || !stillCurrent(pendingHint))) pendingHint = null;
+        if (pendingLine && (now - pendingLine.queuedAt > pendingLine.maxWaitS || !stillCurrent(pendingLine))) pendingLine = null;
         if (!pendingLine && !pendingHint && !pendingPhone) { GameTime.cancel(voiceTicker); voiceTicker = null; return; }
         if (lineBusy()) { quietSince = null; return; }
         if (quietSince === null) quietSince = now;
@@ -2375,10 +2382,22 @@ window.EPI_BOOT = (function () {
     // Narrator lines never cut a line off: a new one waits for the current line to end,
     // and only the newest waiting one is kept. A phone line clears any waiting narrator
     // line or hint; it is interrupted only by stopVoice (hang-up).
-    function playVoice(key, speaker, text) {
+    function stillCurrent(item) {
+      return item.valid ? !!item.valid() : storyProbe() === item.story;
+    }
+
+    // opts.maxWaitS lengthens the 6 s wait for a line chained on purpose (v_intro_2);
+    // opts.valid() replaces the story check for callers with their own story steps.
+    function playVoice(key, speaker, text, opts) {
       if (speaker === "Narrator") {
         if (lineBusy() || pendingLine || pendingPhone) {
-          pendingLine = { key: key, speaker: speaker, text: text };
+          pendingLine = {
+            key: key, speaker: speaker, text: text,
+            queuedAt: GameTime.now(),
+            maxWaitS: (opts && opts.maxWaitS) || LINE_MAX_WAIT_S,
+            story: storyProbe(),
+            valid: opts && opts.valid
+          };
           armVoiceTicker();
           return;
         }
@@ -2399,7 +2418,7 @@ window.EPI_BOOT = (function () {
     // the newest, drops itself after 8 s of waiting. opts.onPlay runs when it starts, so
     // the caller can record it once per save.
     function playHint(key, text, opts) {
-      pendingHint = { key: key, text: text, onPlay: opts && opts.onPlay, until: GameTime.now() + HINT_STALE_S };
+      pendingHint = { key: key, text: text, onPlay: opts && opts.onPlay, until: GameTime.now() + HINT_STALE_S, story: storyProbe(), valid: opts && opts.valid };
       armVoiceTicker();
     }
 
@@ -2433,6 +2452,24 @@ window.EPI_BOOT = (function () {
       });
       return false;
     }
+
+    // Drops everything waiting (lines, hints, a call, a thought) when the story jumps:
+    // sleep, the end of the act, a scene change. With fade, the line playing now fades out too.
+    function clearVoiceQueue(fade) {
+      pendingLine = null;
+      pendingHint = null;
+      pendingPhone = null;
+      cancelPendingThought();
+      if (fade && voiceSource && voiceSource.gain && ctx) {
+        const h = voiceSource;
+        const t0 = ctx.currentTime;
+        h.gain.gain.setValueAtTime(h.gain.gain.value, t0);
+        h.gain.gain.linearRampToValueAtTime(0.0001, t0 + NARRATOR_FADE_S);
+        try { h.src.stop(t0 + NARRATOR_FADE_S + 0.02); } catch (_) {}
+      }
+    }
+
+    function setStoryProbe(fn) { storyProbe = fn; }
 
     function stopVoice() {
       cancelPendingThought();
@@ -2492,11 +2529,12 @@ window.EPI_BOOT = (function () {
       };
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, playThought, playHint, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
+    return { playSfx, playMusic, playAmbience, playVoice, playThought, playHint, isVoicePlaying, clearVoiceQueue, setStoryProbe, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
   // ===================== State, Cross-Act Persistence & Career Milestones =====================
   let state = SIM.createInitialState();
+  AudioMgr.setStoryProbe(function () { return state.phase + "|" + state.day; });
   let storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
   let pendingRestoredFactoryState = null;
   let depotLotActive = false;
@@ -3400,7 +3438,7 @@ window.EPI_BOOT = (function () {
   function scheduleDynoReflections() {
     if (!dynoReflections || !glbGarageLoaded || !glbDynoFluid) return;
     if (window.EPIPHANY_GARAGE_WORLD && !glbGarageShellLoaded) return;
-    requestAnimationFrame(function () { requestAnimationFrame(function () { dynoReflections.capture(glbDynoFluid); }); });
+    return dynoReflections.captureWhenReady(glbDynoFluid);
   }
 
   // ===================== Custom GLSL Volumetric Light Shafts & Atmospheric FX (Root Scene!) =====================
@@ -5162,6 +5200,7 @@ window.EPI_BOOT = (function () {
     sweepYaw: 0,
     sweepPitch: 0,
     pbrState: "idle",
+    reflState: "idle",
     watchKey: "",
     watchMs: 0,
     okFrames: 0,
@@ -5301,12 +5340,24 @@ window.EPI_BOOT = (function () {
   function garageGateStalled(nowMs) {
     const g = garageGate;
     if (!g.session) { g.watchKey = ""; return false; }
-    const key = [g.stage, garagePendingAsset(), Array.from(garageAssetsExpected).join(","), garageModelsLabel().text, g.pbrState, g.texIdx, g.compileState, g.sweepIdx, g.okFrames].join("|");
+    const key = [g.stage, garagePendingAsset(), Array.from(garageAssetsExpected).join(","), garageModelsLabel().text, g.pbrState, g.reflState, g.texIdx, g.compileState, g.sweepIdx, g.okFrames].join("|");
     if (key !== g.watchKey) { g.watchKey = key; g.watchMs = nowMs; return false; }
     if (nowMs - g.watchMs < 20000) return false;
     g.timings.watchdog = key;
     console.warn("[garage] loading screen lifted by the watchdog after 20 s without progress; pending: " + key);
     return true;
+  }
+  // True once the latest dyno reflection capture (started when the garage loads or the lighting changes) is in place.
+  function garageReflectionsReady() {
+    const g = garageGate;
+    if (!dynoReflections || g.reflState === "done") return true;
+    if (g.reflState === "idle") {
+      g.reflState = "waiting";
+      const done = function () { g.reflState = "done"; };
+      dynoReflections.whenReady().then(done, done);
+    }
+    BOOT.set("gpu", 0.98, "", "Capturing reflections");
+    return false;
   }
   function garageGateTick(nowMs) {
     const g = garageGate;
@@ -5338,7 +5389,7 @@ window.EPI_BOOT = (function () {
       g.stage = "gpu";
     }
     if (g.stage === "gpu") {
-      if (!garageGpuPrep(0)) return false;
+      if (!garageGpuPrep(0) || !garageReflectionsReady()) return false;
       BOOT.set("gpu", 1, "", "Garage ready");
       g.timings.gpuMs = Math.round(nowMs);
       g.stage = "title";
@@ -5349,10 +5400,11 @@ window.EPI_BOOT = (function () {
       // The session can change the lighting, fog and environment, so check uploads and programs again.
       g.texList = null;
       g.compileState = "idle";
+      g.reflState = "idle";
       g.stage = "session";
     }
     if (g.stage === "session") {
-      if (!garageGpuPrep(1)) return false;
+      if (!garageGpuPrep(1) || !garageReflectionsReady()) return false;
       g.stage = "frames";
       g.timings.programsAtFrames = renderer.info.programs ? renderer.info.programs.length : 0;
       g.stageStartMs = nowMs;
@@ -5707,6 +5759,7 @@ window.EPI_BOOT = (function () {
                 o.receiveShadow = true;
                 if (o.material && o.material.isMeshStandardMaterial) {
                   o.material = upgradeGlbMaterial(o.material.clone(), true);
+                  if (window.EPIPHANY_VALVE_FINISH) o.material = window.EPIPHANY_VALVE_FINISH.apply(THREE, o.material);
                 }
               }
             });
@@ -6341,6 +6394,7 @@ window.EPI_BOOT = (function () {
   // The lid in garage.glb is modeled open and cannot fold flat, so the sealed box uses a lid built here:
   // a slab hinged on the rear rim with the tape strip on top. The GLB lid shows only while the box is open.
   let shipPackAnimStartSec = 0; // GameTime seconds, so a pause holds the lid mid-motion
+  let dynoPassedAtSec = null; // GameTime seconds when the cycle passed; the loop pressure bleeds down from then
   const GLB_LID_OPEN = -1.45;
   const SEALED_LID_OPEN = -1.75;
   function isShownInScene(obj) {
@@ -7126,6 +7180,7 @@ window.EPI_BOOT = (function () {
 
   let sleepRevealPending = false;
   function triggerSleep(instant) {
+    AudioMgr.clearVoiceQueue(true);
     if (sleepRevealPending) return;
     const res = SIM.sleepAndWake(state);
     if (!res.ok) {
@@ -7251,6 +7306,7 @@ window.EPI_BOOT = (function () {
     saveState();
     if (res.act1Complete) {
       const ending = WORLD.getAct1Summary(state);
+      AudioMgr.clearVoiceQueue(false);
       AudioMgr.playVoice("v_act1_end", "Narrator", ending.closingLine);
       showAct1Ending();
       setCameraMode("fp");
@@ -7974,6 +8030,7 @@ window.EPI_BOOT = (function () {
       try { document.exitPointerLock(); } catch (_) {}
     }
     depotLotActive = true;
+    AudioMgr.clearVoiceQueue(true);
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     depotLot.mount();
@@ -8062,6 +8119,7 @@ window.EPI_BOOT = (function () {
       try { document.exitPointerLock(); } catch (_) {}
     }
     pitchRoomActive = true;
+    AudioMgr.clearVoiceQueue(true);
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     pitchRoom.mount(optionalInvestorId || null);
@@ -8136,6 +8194,7 @@ window.EPI_BOOT = (function () {
     const banner = document.getElementById("act2PilotBanner");
     if (banner) banner.classList.add("hidden");
     factoryFloorActive = true;
+    AudioMgr.clearVoiceQueue(true);
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     const targetFactory = pendingRestoredFactoryState || null;
@@ -8300,7 +8359,7 @@ window.EPI_BOOT = (function () {
       GameTime.after(0.75, function () {
         if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
           AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
-          AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
+          AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.", { maxWaitS: 30 });
         }
       });
     });
@@ -8655,12 +8714,13 @@ window.EPI_BOOT = (function () {
       renderDynoUI();
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.updateDynoState(state.dyno);
       if (stepRes.completed) {
+        dynoPassedAtSec = GameTime.now();
         AudioMgr.playSfx("sfx_eureka");
         if (SPATIAL_AUDIO) {
           SPATIAL_AUDIO.playDynoValve({ phase: "eureka", tempC: state.dyno.tempC });
           SPATIAL_AUDIO.updateDynoState(state.dyno);
         }
-        AudioMgr.playVoice("v_eureka", "Narrator", "Eighty-two degrees. The wax strokes clean, the bypass seals shut, and cold-start fuel loss drops thirteen percent on the first run. It works. It actually works.");
+        AudioMgr.playVoice("v_eureka", "Narrator", "Eighty-two degrees. The wax strokes clean, the bypass seals shut. It works. It actually works.");
         saveState();
         updateHud();
       }
@@ -8703,8 +8763,11 @@ window.EPI_BOOT = (function () {
     // Once the prototype is packed the rig is empty and cold.
     const normT = state.packedPrototype ? 0 : Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 73));
     // The needle reads loop pressure, not temperature: about 15 psi while the pump runs, zero when it is off.
+    // After the pass the sealed hot loop holds pressure and bleeds down as it cools (time constant 20 s of
+    // game time). A session that loads an already passed test finds the rig cold, at zero.
     // Dial calibration from the GLB face (0 to 30 psi over 270 degrees): 0 psi at +2.3562 rad, 15 psi at 0, 30 psi at -2.3562.
-    const loopPsi = state.dyno.running ? state.dyno.pressureBar * 14.5 : 0;
+    const loopPsi = state.dyno.running ? state.dyno.pressureBar * 14.5
+      : (isEurekaActive && dynoPassedAtSec !== null ? state.dyno.pressureBar * 14.5 * Math.exp(-(GameTime.now() - dynoPassedAtSec) / 20) : 0);
     const baseTargetZ = 2.3562 - loopPsi * 0.15708;
     const pumpPulse = state.dyno.running
       ? (Math.sin(elapsed * 29.0) * 0.032 + Math.sin(elapsed * 47.0) * 0.015)
@@ -8808,10 +8871,10 @@ window.EPI_BOOT = (function () {
       }
     } else if (state.phase === "title") {
       if (ACTS_LOCKED) {
-        // Act 1 title: close on the bench under the lamp, with a drift of a few centimeters
-        camera.position.set(0.18 + Math.sin(elapsed * 0.12) * 0.03, 1.30 + Math.sin(elapsed * 0.09) * 0.012, -1.62);
-        camera.lookAt(0.42, 0.91, -2.20);
-        if (lookdevPipeline) lookdevPipeline.setFocus(0.75, 1.28);
+        // Act 1 title: the open engine bay of the leaking car, the bench lamp behind it; nothing of the invention in frame
+        camera.position.set(-0.55 + Math.sin(elapsed * 0.12) * 0.03, 1.48 + Math.sin(elapsed * 0.09) * 0.012, -0.20);
+        camera.lookAt(-2.15, 0.92, -1.30);
+        if (lookdevPipeline) lookdevPipeline.setFocus(1.75, 1.28);
       } else {
         // Gentle atmospheric orbit behind title screen
         camera.position.set(Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);

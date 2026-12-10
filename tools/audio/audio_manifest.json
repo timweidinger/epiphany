@@ -316,9 +316,10 @@
       "voice": "narrator",
       "seed": 2,
       "status": "interim, due to change with the Act 1 story",
-      "say": "Eighty-two degrees. The wax strokes clean. The bypass seals shut. And cold-start fuel loss drops... thirteen percent, on the first run. It works. It actually works!",
+      "say": "Eighty-two degrees. The wax strokes clean. The bypass seals shut. It works. It actually works!",
+      "edit": "cut from the recorded take: the fuel-loss sentence was removed (4.95 s to 9.45 s), because the bench cannot measure it",
       "settings_recorded": { "style": 0.45, "speed": 1.07 },
-      "text": "Eighty-two degrees. The wax strokes clean, the bypass seals shut, and cold-start fuel loss drops thirteen percent on the first run. It works. It actually works."
+      "text": "Eighty-two degrees. The wax strokes clean, the bypass seals shut. It works. It actually works."
     },
     {
       "id": "v_ship",
@@ -757,6 +758,132 @@
       "voice": "narrator_hint",
       "seed": 1,
       "text": "Phone's ringing. Better get it."
+    },
+    {
+      "id": "hint_keys",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "W A S D to walk, the mouse to look, E to use."
+    },
+    {
+      "id": "hint_click_look",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Click to look around."
+    },
+    {
+      "id": "hint_task_assemble",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Put the valve together."
+    },
+    {
+      "id": "hint_task_wait",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Nothing to do now but wait."
+    },
+    {
+      "id": "hint_task_build",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "Build the batch."
+    },
+    {
+      "id": "hint_task_explore",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "Have a look around the garage."
+    },
+    {
+      "id": "hint_use_bench",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Press E to use the workbench."
+    },
+    {
+      "id": "hint_use_dyno",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Press E to use the dyno rig."
+    },
+    {
+      "id": "hint_use_box",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "Press E to use the shipping box."
+    },
+    {
+      "id": "hint_use_phone",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Press E to use the wall phone."
+    },
+    {
+      "id": "hint_use_engine",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Press E to look at the engine bay."
+    },
+    {
+      "id": "hint_use_door",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Press E to go inside and sleep."
+    },
+    {
+      "id": "hint_engine_notes",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "The valve goes in the upper coolant hose."
+    },
+    {
+      "id": "hint_torque",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Click when the needle reaches the green band."
+    },
+    {
+      "id": "hint_built",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "All twenty parts are in. Take it to the dyno."
+    },
+    {
+      "id": "hint_not_yet_phone",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 4,
+      "text": "Answer the wall phone before you go back inside."
+    },
+    {
+      "id": "hint_not_yet_dyno",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "The dyno's still running."
+    },
+    {
+      "id": "hint_not_yet_today",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Too early to turn in."
     },
     {
       "id": "v_call_meridian_1",

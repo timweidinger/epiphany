@@ -90,7 +90,7 @@ Each line got 6 to 12 takes (punctuation-steered, and the same with an unspoken 
 | `v_sub_b` | Steady, matter-of-fact. A foreman's instruction. | thermal cartridge; no computer needs to touch | Medium | Level; a small dry lift on "no computer"; firm close. |
 | `v_sub_c` | Steady, matter-of-fact. Counting off parts. | Core locked; relief disc | Medium | Clipped "Core locked."; the list must not fade; firm on "relief disc". |
 | `v_sub_d` | Firm and exact. The stakes of getting it right. | to spec; a leak | Medium | Level on the instruction; a beat before "and a leak"; land "leak" hard, do not trail. |
-| `v_eureka` | The peak. Contained excitement: he just watched it work. | thirteen percent; It actually works | Quicker (about 7% faster) | Energy up from the first word; short clipped sentences; a held beat before "thirteen percent"; pitch rises on "actually works"; never a shout. |
+| `v_eureka` | The peak. Contained excitement: he just watched it work. | Eighty-two degrees; It actually works | Quicker (about 7% faster) | Energy up from the first word; short clipped sentences; pitch rises on "actually works"; never a shout. The fuel-loss sentence was cut from the recorded take because the bench cannot measure it. |
 | `v_ship` | Pride and resolve. | Meridian Auto; Tomorrow changes everything | Medium | Steady through the list; settle on "get some sleep"; firm and certain on the last sentence. |
 | `v_morning_ring` | Tension and anticipation. | spill their coffee; Answer it | Medium, with a held pause | Quiet start; pause after "at dawn"; wry on "coffee"; "Answer it" is a firm command. |
 | `v_after_call` | Satisfaction, with the weight of what comes next. | purchase order; a factory floor | Slow to medium | Even on the numbers; firm on "You have a purchase order."; build through the list; a beat before "to a factory floor" and land it. |
@@ -101,6 +101,7 @@ David also voices the 44 stall hints (`h_*`, written by epi-story in ACT1_STORY.
 
 - **Takes:** one take per hint, a second only when a gate failed (52 takes for 44 hints).
 - **Gates:** exact words (speech-to-text cannot tell "dye" from "die" or hear the elided d in "machined parts", so those two count as matches), noise under -60 dB, no stray sound after the last word, the last 0.6 s no more than 4 dB under the line's average (3 dB for story lines; a calm read falls a little more), and 3.2 s at most. All 44 run 0.9 to 2.6 s.
+- **Popup hints:** 18 more (`hint_*`, epi-hud's inventory of hints that pop up by themselves, worded with epi-story): the controls hint, first-use prompts, task changes and notices, in the same read and loudness. Four task changes reuse stall hints (`h_test`, `h_pack`, `h_sleep`, `h_phone`). Two takes are kept past a gate: `hint_keys` runs 3.3 s because it spells out four keys, and `hint_not_yet_phone` has a noise floor of -55 dB (quiet once mastered 3 dB down).
 
 ## Not cast yet
 
