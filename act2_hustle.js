@@ -966,10 +966,14 @@
     return s;
   }
 
+  function interviewsApi() {
+    return (typeof globalThis !== "undefined" && globalThis.EPIPHANY_INTERVIEWS) || null;
+  }
+
   function buildDailyPoolArray(state, seed) {
     const rng = makeRng(seed);
     const hiredIds = new Set(((state.act2 && state.act2.crew) || []).map(function (c) { return c.id; }));
-    return DAY_LABOR_ROSTER.map(function (w) {
+    const pool = DAY_LABOR_ROSTER.map(function (w) {
       const jitter = Math.round((rng() - 0.5) * 2); // -1, 0, or +1 daily market variance
       const askRate = Math.max(13, w.baseWage + jitter);
       const isHired = hiredIds.has(w.id);
@@ -996,6 +1000,9 @@
         lastQuote: isHired ? "Already on your garage crew." : "Waiting by the lumber exit at 6:30 AM."
       };
     });
+    // Interviews: a game with interview state uses each candidate's hidden true values (see interviews.js).
+    const IV = interviewsApi();
+    return IV ? IV.applyVariantsToPool(state, pool) : pool;
   }
 
   // ===================== PART 1A: Home Depot Day-Labor Recruiting & Garage Crew =====================
@@ -1064,9 +1071,12 @@
     offer = Math.max(10, Math.round(offer));
 
     const ratio = offer / cand.askRate;
+    // Interviews: rapport and leverage earned in conversation move what this candidate accepts.
+    const IV = interviewsApi();
+    const ivRatios = IV ? IV.negotiationRatios(s, cand) : cand;
 
     // Severe lowball triggers immediate walk-off
-    if (ratio < cand.walkOffRatio) {
+    if (ratio < ivRatios.walkOffRatio) {
       cand.status = "walked";
       cand.lastQuote = cand.negotiationStyle === "proud"
         ? ("$" + offer + "/hr? I ran Tier-2 presses for 15 years. Do not waste my morning.")
@@ -1083,7 +1093,7 @@
     }
 
     // Middle lowball triggers counter-offer (unless already countered and they met counter)
-    const effectiveMin = cand.counterRate ? cand.counterRate : Math.ceil(cand.askRate * cand.minAcceptRatio);
+    const effectiveMin = cand.counterRate ? cand.counterRate : Math.ceil(cand.askRate * ivRatios.minAcceptRatio);
     if (offer < effectiveMin) {
       const counter = Math.max(effectiveMin, Math.ceil((cand.askRate + offer) / 2));
       cand.status = "countered";

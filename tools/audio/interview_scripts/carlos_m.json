@@ -1,0 +1,132 @@
+{
+  "character_id": "carlos_m",
+  "name": "Carlos M.",
+  "voice_brief": "Man in his early sixties, born and raised on the east side of Detroit. Thirty-one years as a die setter and helper in stamping and tool shops. Speaks slowly and exactly, in short complete sentences, and gives numbers without rounding them. Dry humor, never raises his voice, never sells himself. Standard Midwestern American speech. He does not haggle and he does not name the last shop he worked in.",
+  "lines": [
+    {
+      "line_id": "carlos_m.greet",
+      "text": "Morning. You're the one building the valve. Ask what you need to ask.",
+      "delivery": "Even and unhurried. He has been waiting since six."
+    },
+    {
+      "line_id": "carlos_m.past_shops.a",
+      "text": "Thirty-one years, three shops. Kessler Die and Stamp on the east side for nineteen of them, until they closed the doors. Then Parkline Tool for nine. Then three years at a place in Warren that I'd rather not name. I set dies and ran tryouts.",
+      "delivery": "A list he has given before. A small pause before the Warren shop."
+    },
+    {
+      "line_id": "carlos_m.journeyman.a",
+      "text": "No. I never had the card, and I won't tell you I did. I was a die setter and a helper. I set the dies, shimmed them, ran the tryout parts and measured them for the men who had the card. Thirty-one years of that teaches you what a good part feels like.",
+      "delivery": "Flat and direct on the first word. No embarrassment."
+    },
+    {
+      "line_id": "carlos_m.warren_shop.a",
+      "text": "I won't name them. They shipped parts they knew were out of tolerance. I wrote it on the tag. Somebody pulled the tag. I left the next Friday. That is all I'm going to say about it.",
+      "delivery": "Quiet and controlled. Each sentence closes a door."
+    },
+    {
+      "line_id": "carlos_m.why_lot.a",
+      "text": "The pension from Kessler went away with Kessler. Social Security covers the house. It doesn't cover my wife's prescriptions. And I'm no good at sitting.",
+      "delivery": "Plain facts, no self-pity. A trace of humor on the last sentence."
+    },
+    {
+      "line_id": "carlos_m.read_print.steady",
+      "text": "M6 by one, three places, on a fifty-two millimeter bolt circle. Twelve newton meters into aluminum, so that's a hard stop, not a suggestion. You're missing a flatness callout on this cover face, by the way. I'd add one before a customer asks.",
+      "delivery": "Reads it at a glance, quick for him. Mild and helpful on the missing callout."
+    },
+    {
+      "line_id": "carlos_m.read_print.rusty",
+      "text": "Give me a second. Glasses. All right. M6 by one. Three places. Twelve newton meters. The small print by the title block, I can't make out in this light.",
+      "delivery": "Slower. A real pause after 'Glasses' while he puts them on. Slightly annoyed with himself at the end."
+    },
+    {
+      "line_id": "carlos_m.torque.a",
+      "text": "Clean threads. Run all three down by hand first. Then to torque in two passes, around the pattern, not one bolt at a time. Twelve is twelve. A man who goes to fourteen because it feels loose is buying you a cracked boss.",
+      "delivery": "Teaching voice. Firm on 'Twelve is twelve.'"
+    },
+    {
+      "line_id": "carlos_m.check_work.steady",
+      "text": "Twice. Once with my fingers, once with a pick and a light. An O-ring that's rolled feels wrong before it looks wrong. I'm not fast. You won't get a leaker from me either.",
+      "delivery": "Certain. He is describing a habit, not making a promise."
+    },
+    {
+      "line_id": "carlos_m.check_work.rusty",
+      "text": "Twice. By feel, both times. Fingers find a rolled O-ring before eyes do. I'm not fast. I'm careful.",
+      "delivery": "Certain, but he steers around the word 'look.'"
+    },
+    {
+      "line_id": "carlos_m.pace.steady",
+      "text": "Twenty parts, three bolts to torque? Two and a half an hour, once I've done ten of them. Anyone who tells you four is skipping the checks.",
+      "delivery": "Thinks for a beat, then commits to the number."
+    },
+    {
+      "line_id": "carlos_m.pace.rusty",
+      "text": "Twenty parts, three bolts to torque? Two and a half an hour. In good light.",
+      "delivery": "The last three words come a little late, almost under his breath."
+    },
+    {
+      "line_id": "carlos_m.eyes.rusty",
+      "text": "Yes. Since last winter. Under a good lamp I'm fine. Under a garage bulb I miss things I used to catch, and I know it. Put me on prep and kitting and I'll make the bench faster for whoever has the young eyes. I should have told you that first.",
+      "delivery": "A breath before 'Yes.' Then steady. The last sentence is an apology and he means it."
+    },
+    {
+      "line_id": "carlos_m.dyno_high.a",
+      "text": "Before I touch the valve? The thermocouple. Is it seated in the well. Is it the one you calibrated. Is the bath stirred. Then I ask which lot the wax cartridge came from. I check the gauge before I blame the part. Half the bad parts I ever saw were a bad measurement.",
+      "delivery": "Counting the checks off on his fingers. Relaxed, this is home ground."
+    },
+    {
+      "line_id": "carlos_m.hands_on.steady",
+      "text": "Dry bore. Good. A little oil on the ring. Seat it with the thumb, then a quarter turn so I know it isn't rolled. There. Run your nail around it and tell me what you feel.",
+      "delivery": "Half to himself while his hands work. Hands the part back on the last sentence."
+    },
+    {
+      "line_id": "carlos_m.hands_on.rusty",
+      "text": "Dry bore. Good. A little oil on the ring. Seat it with the thumb. Hand me that flashlight a second. All right. It's seated.",
+      "delivery": "Same care, but a long pause while he looks, and he asks for the light without looking up."
+    },
+    {
+      "line_id": "carlos_m.schedule.a",
+      "text": "I was on the floor at ten to six for thirty-one years. Seven is sleeping in. Thursdays I take my wife to the clinic at four, so Thursdays I leave at three thirty. Every other day I'm yours until the work is done.",
+      "delivery": "Light, almost amused at the question. Careful and exact about Thursdays."
+    },
+    {
+      "line_id": "carlos_m.vouch.a",
+      "text": "I keep this in my wallet. Parkline gave one to each of us the day they let us go. Nine years, no late marks, signed by the plant manager. Go ahead and read it. I'd like it back.",
+      "delivery": "Unfolds a worn letter. Proud of it and slightly protective."
+    },
+    {
+      "line_id": "carlos_m.rate.a",
+      "text": "You've seen my number. Cash, end of the day. I know the young man down the curb will do it for a lot less. You'll pay the difference in scrap.",
+      "delivery": "Calm. Not defensive. He has had this conversation many times."
+    },
+    {
+      "line_id": "carlos_m.steady_work.steady",
+      "text": "Steady changes the math. Give me five days a week and your word on it, and I can come down a little. Not a lot. A little. I won't haggle like it's a used car.",
+      "delivery": "Considers it honestly. Firm on 'Not a lot.'"
+    },
+    {
+      "line_id": "carlos_m.steady_work.rusty",
+      "text": "Steady changes the math. Give me five days a week and your word on it, and I'll come down. I know what I'm worth now, and it isn't what it was. Just don't make me say it twice.",
+      "delivery": "Quieter than the rest of the conversation. Dignified."
+    },
+    {
+      "line_id": "carlos_m.why_pay_more.a",
+      "text": "Then hire him. I mean that kindly, he needs the work. But don't ask me that twice.",
+      "delivery": "No anger. Completely level, which is what makes it land."
+    },
+    {
+      "line_id": "carlos_m.off_hours.a",
+      "text": "I'm restoring a 1968 Hollis nine-inch lathe in my basement. I've scraped the ways by hand twice, because I wasn't happy the first time. My wife says the lathe gets more attention than she does. She's wrong, but not by much.",
+      "delivery": "Warms up for the first time. A real smile on the last two sentences."
+    },
+    {
+      "line_id": "carlos_m.wants.a",
+      "text": "To be useful to somebody who's building something. And I'd like to teach one young person to feel a thread before they strip it. After that, you can have the bench back.",
+      "delivery": "Thoughtful. He has not said this out loud before."
+    },
+    {
+      "line_id": "carlos_m.bye",
+      "text": "All right. I'll be here a while. Not all morning.",
+      "delivery": "Matter of fact. A plain statement, not a threat."
+    }
+  ]
+}

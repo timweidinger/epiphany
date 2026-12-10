@@ -1,0 +1,415 @@
+{
+  "id": "carlos_m",
+  "name": "Carlos M.",
+  "kind": "day_laborer",
+  "voice_brief": "Man in his early sixties, born and raised on the east side of Detroit. Thirty-one years as a die setter and helper in stamping and tool shops. Speaks slowly and exactly, in short complete sentences, and gives numbers without rounding them. Dry humor, never raises his voice, never sells himself. Standard Midwestern American speech. He does not haggle and he does not name the last shop he worked in.",
+  "topics": [
+    { "id": "work", "label": "Work history", "icon": "briefcase" },
+    { "id": "skills", "label": "Skills", "icon": "wrench" },
+    { "id": "scenario", "label": "Try him out", "icon": "gauge" },
+    { "id": "reliability", "label": "Reliability", "icon": "clock" },
+    { "id": "pay", "label": "Pay", "icon": "dollar" },
+    { "id": "personal", "label": "Personal", "icon": "person" }
+  ],
+  "greeting": {
+    "line": "carlos_m.greet",
+    "text": "Morning. You're the one building the valve. Ask what you need to ask.",
+    "delivery": "Even and unhurried. He has been waiting since six."
+  },
+  "farewell": {
+    "line": "carlos_m.bye",
+    "text": "All right. I'll be here a while. Not all morning.",
+    "delivery": "Matter of fact. A plain statement, not a threat."
+  },
+  "questions": [
+    {
+      "id": "past_shops",
+      "topic": "work",
+      "ask": "Where have you worked?",
+      "detail": "Ask which shops he worked in and for how long.",
+      "minutes": 3,
+      "answers": [
+        {
+          "line": "carlos_m.past_shops.a",
+          "text": "Thirty-one years, three shops. Kessler Die and Stamp on the east side for nineteen of them, until they closed the doors. Then Parkline Tool for nine. Then three years at a place in Warren that I'd rather not name. I set dies and ran tryouts.",
+          "delivery": "A list he has given before. A small pause before the Warren shop.",
+          "notes": [
+            { "kind": "claim", "key": "tenure", "text": "Says 31 years in three die shops: 19 at Kessler Die and Stamp, 9 at Parkline Tool, 3 at a Warren shop he will not name.", "fact_text": "31 years in three die shops, setting dies and running tryouts: 19 at Kessler Die and Stamp, 9 at Parkline Tool, 3 at a Warren shop he will not name." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "journeyman",
+      "topic": "work",
+      "ask": "Were you a journeyman toolmaker?",
+      "detail": "He said he set dies. Ask whether he held a journeyman toolmaker's card.",
+      "minutes": 2,
+      "requires": { "asked": ["past_shops"] },
+      "answers": [
+        {
+          "line": "carlos_m.journeyman.a",
+          "text": "No. I never had the card, and I won't tell you I did. I was a die setter and a helper. I set the dies, shimmed them, ran the tryout parts and measured them for the men who had the card. Thirty-one years of that teaches you what a good part feels like.",
+          "delivery": "Flat and direct on the first word. No embarrassment.",
+          "confirms": ["tenure"],
+          "notes": [
+            { "kind": "fact", "text": "Die setter and helper, not a journeyman toolmaker. He corrects the record against his own interest." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "warren_shop",
+      "topic": "work",
+      "ask": "What happened at the Warren shop?",
+      "detail": "He would not name his last shop. Ask why he left it.",
+      "minutes": 3,
+      "requires": { "asked": ["past_shops"] },
+      "answers": [
+        {
+          "line": "carlos_m.warren_shop.a",
+          "text": "I won't name them. They shipped parts they knew were out of tolerance. I wrote it on the tag. Somebody pulled the tag. I left the next Friday. That is all I'm going to say about it.",
+          "delivery": "Quiet and controlled. Each sentence closes a door.",
+          "notes": [
+            { "kind": "impression", "text": "Left his last shop because it shipped parts it knew were bad. He will tell you when your parts are bad too." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "why_lot",
+      "topic": "work",
+      "ask": "Why are you out here at the lot?",
+      "detail": "Ask why a man with 31 years of shop time is looking for day work.",
+      "minutes": 2,
+      "answers": [
+        {
+          "line": "carlos_m.why_lot.a",
+          "text": "The pension from Kessler went away with Kessler. Social Security covers the house. It doesn't cover my wife's prescriptions. And I'm no good at sitting.",
+          "delivery": "Plain facts, no self-pity. A trace of humor on the last sentence.",
+          "sets": ["knows_motive"],
+          "notes": [
+            { "kind": "impression", "text": "Needs steady money more than one good day. His wife's prescriptions are the reason he is here." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "read_print",
+      "topic": "skills",
+      "ask": "Can you read this print for me?",
+      "detail": "Hand him the cover drawing. Ask for the bolt callout and the torque.",
+      "minutes": 3,
+      "answers": [
+        {
+          "when": { "variant": ["steady"] },
+          "line": "carlos_m.read_print.steady",
+          "text": "M6 by one, three places, on a fifty-two millimeter bolt circle. Twelve newton meters into aluminum, so that's a hard stop, not a suggestion. You're missing a flatness callout on this cover face, by the way. I'd add one before a customer asks.",
+          "delivery": "Reads it at a glance, quick for him. Mild and helpful on the missing callout.",
+          "confirms": ["checks_twice"],
+          "reveals": ["qualityPct"],
+          "notes": [
+            { "kind": "fact", "text": "Read the print at a glance and caught a missing flatness callout on the cover face." }
+          ]
+        },
+        {
+          "when": { "variant": ["rusty"] },
+          "line": "carlos_m.read_print.rusty",
+          "text": "Give me a second. Glasses. All right. M6 by one. Three places. Twelve newton meters. The small print by the title block, I can't make out in this light.",
+          "delivery": "Slower. A real pause after 'Glasses' while he puts them on. Slightly annoyed with himself at the end.",
+          "sets": ["saw_squint"],
+          "notes": [
+            { "kind": "impression", "text": "Needed his glasses and some time to read the print in the lot's light. Could not read the small text." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "torque",
+      "topic": "skills",
+      "ask": "How do you torque M6 into aluminum?",
+      "detail": "Ask him to talk through fastening the three cover bolts.",
+      "minutes": 2,
+      "answers": [
+        {
+          "line": "carlos_m.torque.a",
+          "text": "Clean threads. Run all three down by hand first. Then to torque in two passes, around the pattern, not one bolt at a time. Twelve is twelve. A man who goes to fourteen because it feels loose is buying you a cracked boss.",
+          "delivery": "Teaching voice. Firm on 'Twelve is twelve.'",
+          "notes": [
+            { "kind": "fact", "text": "Knows the torque sequence for aluminum threads: hand start, two passes around the pattern, stop at spec." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "check_work",
+      "topic": "skills",
+      "ask": "How do you check your own work?",
+      "detail": "Ask how he makes sure an O-ring is seated before the cover goes on.",
+      "minutes": 2,
+      "answers": [
+        {
+          "when": { "variant": ["steady"] },
+          "line": "carlos_m.check_work.steady",
+          "text": "Twice. Once with my fingers, once with a pick and a light. An O-ring that's rolled feels wrong before it looks wrong. I'm not fast. You won't get a leaker from me either.",
+          "delivery": "Certain. He is describing a habit, not making a promise.",
+          "claims": { "qualityPct": 98 },
+          "notes": [
+            { "kind": "claim", "key": "checks_twice", "text": "Says he checks every seal twice, by feel and then with a pick and a light, and that he does not ship leakers.", "fact_text": "Checks every seal twice, by feel and then with a pick and a light. His work backs it up." }
+          ]
+        },
+        {
+          "when": { "variant": ["rusty"] },
+          "line": "carlos_m.check_work.rusty",
+          "text": "Twice. By feel, both times. Fingers find a rolled O-ring before eyes do. I'm not fast. I'm careful.",
+          "delivery": "Certain, but he steers around the word 'look.'",
+          "claims": { "qualityPct": 98 },
+          "notes": [
+            { "kind": "claim", "key": "checks_twice", "text": "Says he checks every seal twice. Both checks are by feel. He did not mention looking." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pace",
+      "topic": "skills",
+      "ask": "How many valves can you build in an hour?",
+      "detail": "Show him the 20-part valve and ask for an honest hourly number.",
+      "minutes": 2,
+      "answers": [
+        {
+          "when": { "variant": ["steady"] },
+          "line": "carlos_m.pace.steady",
+          "text": "Twenty parts, three bolts to torque? Two and a half an hour, once I've done ten of them. Anyone who tells you four is skipping the checks.",
+          "delivery": "Thinks for a beat, then commits to the number.",
+          "claims": { "unitsPerHour": 2.5 },
+          "notes": [
+            { "kind": "claim", "key": "pace", "text": "Says about 2.5 valves an hour after the first ten.", "fact_text": "Builds about 2.5 valves an hour after the first ten, as he said." }
+          ]
+        },
+        {
+          "when": { "variant": ["rusty"] },
+          "line": "carlos_m.pace.rusty",
+          "text": "Twenty parts, three bolts to torque? Two and a half an hour. In good light.",
+          "delivery": "The last three words come a little late, almost under his breath.",
+          "claims": { "unitsPerHour": 2.5 },
+          "notes": [
+            { "kind": "claim", "key": "pace", "text": "Says about 2.5 valves an hour, 'in good light.'" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eyes",
+      "topic": "skills",
+      "ask": "Is close work harder than it was?",
+      "detail": "He reached for his glasses. Ask, with respect, whether his eyesight has changed.",
+      "minutes": 3,
+      "requires": { "flags": ["saw_squint"] },
+      "answers": [
+        {
+          "when": { "variant": ["rusty"] },
+          "line": "carlos_m.eyes.rusty",
+          "text": "Yes. Since last winter. Under a good lamp I'm fine. Under a garage bulb I miss things I used to catch, and I know it. Put me on prep and kitting and I'll make the bench faster for whoever has the young eyes. I should have told you that first.",
+          "delivery": "A breath before 'Yes.' Then steady. The last sentence is an apology and he means it.",
+          "contradicts": ["checks_twice", "pace"],
+          "reveals": ["qualityPct", "unitsPerHour", "preferredStation"],
+          "leverage": 0.03,
+          "rapport": 1,
+          "notes": [
+            { "kind": "fact", "text": "His eyesight has slipped for close work. He admits it when asked, and asks for the prep and kitting table instead of assembly." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dyno_high",
+      "topic": "scenario",
+      "ask": "The dyno reads 3 degrees high. What now?",
+      "detail": "Describe a valve that opens at 85 C instead of 82 C on the test rig. Ask what he checks first.",
+      "minutes": 3,
+      "answers": [
+        {
+          "line": "carlos_m.dyno_high.a",
+          "text": "Before I touch the valve? The thermocouple. Is it seated in the well. Is it the one you calibrated. Is the bath stirred. Then I ask which lot the wax cartridge came from. I check the gauge before I blame the part. Half the bad parts I ever saw were a bad measurement.",
+          "delivery": "Counting the checks off on his fingers. Relaxed, this is home ground.",
+          "notes": [
+            { "kind": "fact", "text": "Checks the measurement before he blames the part: probe seating, calibration, bath, then the cartridge lot." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hands_on",
+      "topic": "scenario",
+      "ask": "Seat this O-ring and cap for me.",
+      "detail": "Hand him a housing, an O-ring and the cap. Watch how he works. This takes 5 minutes.",
+      "minutes": 5,
+      "answers": [
+        {
+          "when": { "variant": ["steady"] },
+          "line": "carlos_m.hands_on.steady",
+          "text": "Dry bore. Good. A little oil on the ring. Seat it with the thumb, then a quarter turn so I know it isn't rolled. There. Run your nail around it and tell me what you feel.",
+          "delivery": "Half to himself while his hands work. Hands the part back on the last sentence.",
+          "confirms": ["pace", "checks_twice"],
+          "reveals": ["unitsPerHour", "qualityPct"],
+          "notes": [
+            { "kind": "fact", "text": "Seated the O-ring clean on the first try. Slow hands, no wasted motion, and he checked it before handing it back." }
+          ]
+        },
+        {
+          "when": { "variant": ["rusty"] },
+          "line": "carlos_m.hands_on.rusty",
+          "text": "Dry bore. Good. A little oil on the ring. Seat it with the thumb. Hand me that flashlight a second. All right. It's seated.",
+          "delivery": "Same care, but a long pause while he looks, and he asks for the light without looking up.",
+          "sets": ["saw_squint"],
+          "contradicts": ["pace"],
+          "reveals": ["unitsPerHour"],
+          "notes": [
+            { "kind": "fact", "text": "The seal was good, but he needed a flashlight to confirm it and took clearly longer than his hourly number allows." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "schedule",
+      "topic": "reliability",
+      "ask": "Can you be there at 7 every day?",
+      "detail": "Ask about his schedule and anything that takes him away from the bench.",
+      "minutes": 2,
+      "answers": [
+        {
+          "line": "carlos_m.schedule.a",
+          "text": "I was on the floor at ten to six for thirty-one years. Seven is sleeping in. Thursdays I take my wife to the clinic at four, so Thursdays I leave at three thirty. Every other day I'm yours until the work is done.",
+          "delivery": "Light, almost amused at the question. Careful and exact about Thursdays.",
+          "notes": [
+            { "kind": "claim", "key": "on_time", "text": "Says he is never late. Leaves at 3:30 PM on Thursdays for his wife's clinic visit.", "fact_text": "Not late once in nine years at Parkline Tool. Leaves at 3:30 PM on Thursdays for his wife's clinic visit." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vouch",
+      "topic": "reliability",
+      "ask": "Can anyone vouch for that?",
+      "detail": "Ask for proof of his attendance record.",
+      "minutes": 3,
+      "requires": { "asked": ["schedule"] },
+      "answers": [
+        {
+          "line": "carlos_m.vouch.a",
+          "text": "I keep this in my wallet. Parkline gave one to each of us the day they let us go. Nine years, no late marks, signed by the plant manager. Go ahead and read it. I'd like it back.",
+          "delivery": "Unfolds a worn letter. Proud of it and slightly protective.",
+          "confirms": ["on_time"],
+          "reveals": ["reliabilityPct"],
+          "notes": [
+            { "kind": "fact", "text": "Carries a signed letter from Parkline Tool: nine years with no late marks." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rate",
+      "topic": "pay",
+      "ask": "What rate are you looking for?",
+      "detail": "Ask what he expects per hour and how he wants to be paid.",
+      "minutes": 2,
+      "answers": [
+        {
+          "line": "carlos_m.rate.a",
+          "text": "You've seen my number. Cash, end of the day. I know the young man down the curb will do it for a lot less. You'll pay the difference in scrap.",
+          "delivery": "Calm. Not defensive. He has had this conversation many times.",
+          "notes": [
+            { "kind": "claim", "text": "Holds to his asking rate, cash at the end of each day." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "steady_work",
+      "topic": "pay",
+      "ask": "What if I can offer steady work?",
+      "detail": "He needs steady money. Ask whether five days a week changes his rate.",
+      "minutes": 3,
+      "requires": { "asked": ["rate"], "flags": ["knows_motive"] },
+      "answers": [
+        {
+          "when": { "variant": ["steady"] },
+          "line": "carlos_m.steady_work.steady",
+          "text": "Steady changes the math. Give me five days a week and your word on it, and I can come down a little. Not a lot. A little. I won't haggle like it's a used car.",
+          "delivery": "Considers it honestly. Firm on 'Not a lot.'",
+          "reveals": ["wageFloor"],
+          "leverage": 0.02,
+          "notes": [
+            { "kind": "fact", "text": "Will take a little under his ask for five steady days a week and your word on it." }
+          ]
+        },
+        {
+          "when": { "variant": ["rusty"] },
+          "line": "carlos_m.steady_work.rusty",
+          "text": "Steady changes the math. Give me five days a week and your word on it, and I'll come down. I know what I'm worth now, and it isn't what it was. Just don't make me say it twice.",
+          "delivery": "Quieter than the rest of the conversation. Dignified.",
+          "reveals": ["wageFloor"],
+          "leverage": 0.02,
+          "notes": [
+            { "kind": "fact", "text": "Will come down a fair amount for five steady days a week. He knows his rate is high for what he can do now." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "why_pay_more",
+      "topic": "pay",
+      "ask": "The kid takes $15. Why pay you more?",
+      "detail": "Push him on his rate by comparing him with the cheapest worker at the lot.",
+      "minutes": 2,
+      "answers": [
+        {
+          "line": "carlos_m.why_pay_more.a",
+          "text": "Then hire him. I mean that kindly, he needs the work. But don't ask me that twice.",
+          "delivery": "No anger. Completely level, which is what makes it land.",
+          "rapport": -2,
+          "notes": [
+            { "kind": "impression", "text": "Pressure on his rate does not move him. It cost you some goodwill." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "off_hours",
+      "topic": "personal",
+      "ask": "What do you do outside of work?",
+      "detail": "Ask about his life away from the shop.",
+      "minutes": 2,
+      "answers": [
+        {
+          "line": "carlos_m.off_hours.a",
+          "text": "I'm restoring a 1968 Hollis nine-inch lathe in my basement. I've scraped the ways by hand twice, because I wasn't happy the first time. My wife says the lathe gets more attention than she does. She's wrong, but not by much.",
+          "delivery": "Warms up for the first time. A real smile on the last two sentences.",
+          "rapport": 1,
+          "notes": [
+            { "kind": "impression", "text": "Patient to a fault: he hand-scraped his lathe's ways twice because the first result did not satisfy him." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wants",
+      "topic": "personal",
+      "ask": "What do you want out of this job?",
+      "detail": "Ask what he is hoping for beyond the day's pay.",
+      "minutes": 2,
+      "answers": [
+        {
+          "line": "carlos_m.wants.a",
+          "text": "To be useful to somebody who's building something. And I'd like to teach one young person to feel a thread before they strip it. After that, you can have the bench back.",
+          "delivery": "Thoughtful. He has not said this out loud before.",
+          "rapport": 1,
+          "notes": [
+            { "kind": "impression", "text": "Wants to teach. He would steady a young helper working beside him." }
+          ]
+        }
+      ]
+    }
+  ]
+}

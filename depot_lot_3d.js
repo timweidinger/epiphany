@@ -124,6 +124,8 @@
   function createDepotLot3D(opts) {
     const THREE = root.THREE;
     const ACT2 = root.EPIPHANY_ACT2;
+    const IV = root.EPIPHANY_INTERVIEWS || null;
+    const IVUI = root.EPIPHANY_INTERVIEWS_UI || null;
     const renderer = opts.renderer;
     const getSimState = opts.getSimState;
     const setSimState = opts.setSimState;
@@ -3109,7 +3111,7 @@
       hudRoot.innerHTML =
         '<div id="dlTopBar">' +
           '<div class="dlBarGroup">' +
-            '<span class="dlPill"><span class="amber">6:30 AM</span><span>Home Supply Depot Lot</span></span>' +
+            '<span class="dlPill"><span class="amber" id="dlClock">6:30 AM</span><span>Home Supply Depot Lot</span></span>' +
             '<span class="dlPill" id="dlCashCrewPill">Cash <span class="green">$0</span> | Crew <span class="amber">0/4</span></span>' +
           '</div>' +
           '<div class="dlBarGroup">' +
@@ -3122,7 +3124,7 @@
         '<div id="dlBadgeLayer"></div>' +
         '<div id="dlCrosshair"></div>' +
         '<div id="dlPrompt" class="hidden"></div>' +
-        '<div id="dlHintBar">WASD Walk | Drag or Click to Look | E / Click Worker to Negotiate | P Path Trace | Esc Close</div>' +
+        '<div id="dlHintBar">WASD Walk | Drag or Click to Look | E / Click Worker to Talk | P Path Trace | Esc Close</div>' +
         '<div id="dlNegCard" class="hidden"></div>';
       document.body.appendChild(hudRoot);
 
@@ -3179,6 +3181,8 @@
     function updateTopPill() {
       if (!hudRoot) return;
       const s = ACT2.ensureAct2State(getSimState());
+      const clockEl = hudRoot.querySelector("#dlClock");
+      if (clockEl && IV) clockEl.textContent = IV.getLotClock(s).label;
       const pill = hudRoot.querySelector("#dlCashCrewPill");
       if (pill) {
         pill.innerHTML = 'Cash <span class="green">' + esc(fmtMoney(s.cash)) + '</span> | Crew <span class="amber">' + s.act2.crew.length + '/' + ACT2.MAX_GARAGE_STATIONS + '</span>';
@@ -3213,6 +3217,15 @@
         };
       }
       playSfx("sfx_metal_pick");
+      if (IVUI && cand.status !== "hired" && cand.status !== "walked") {
+        IVUI.open({
+          characterId: candidateId,
+          onOffer: renderNegCard,
+          onQuestions: renderNegCard,
+          onChange: syncLotAfterInterview,
+          onClose: closeCandidateCard
+        });
+      }
       renderNegCard();
     }
 
@@ -3220,7 +3233,40 @@
       activeCandidateId = null;
       camFocusTarget = null;
       lotNotice = null;
+      if (IVUI) IVUI.close();
       renderNegCard();
+    }
+
+    // Interview time passed: update the clock, and send off anyone whose ride came.
+    function syncLotAfterInterview(res) {
+      updateTopPill();
+      const pool = (res.state.act2 && res.state.act2.dailyPool) || [];
+      for (let i = 0; i < res.departed.length; i++) {
+        const actor = candidateActors.find(function (a) { return a.id === res.departed[i]; });
+        const cand = pool.find(function (c) { return c.id === res.departed[i]; });
+        if (actor) actor.walkingOff = true;
+        if (actor && cand) updateBadgeElement(actor.badgeEl, cand);
+      }
+    }
+
+    // Interviews: the card shows only what the player has learned about this candidate.
+    function knownStatsBlock(s, cand) {
+      const k = IV.getKnownStats(s, cand.id);
+      function cell(label, entry, fmt) {
+        const text = entry.state === "fact" ? fmt(entry.value) : entry.state === "claim" ? "says " + fmt(entry.value) : "Unknown";
+        return '<div class="dlStatBox"><span>' + label + '</span><b style="' + (entry.state === "fact" ? "" : "color:#8b9aad;font-weight:600;") + '">' + esc(text) + '</b></div>';
+      }
+      const station = ACT2.GARAGE_STATIONS.find(function (st) { return st.id === k.preferredStation.value; });
+      const learned = [];
+      if (k.preferredStation.state === "fact" && station) learned.push("Best station: " + station.shortName + ".");
+      if (k.wageFloor.state === "fact") learned.push("Accepts from $" + k.wageFloor.value + "/hr.");
+      const nothing = k.unitsPerHour.state === "unknown" && k.qualityPct.state === "unknown" && k.reliabilityPct.state === "unknown";
+      return '<div class="dlStatGrid">' +
+          cell("Output", k.unitsPerHour, function (v) { return Number(v).toFixed(1) + " u/hr"; }) +
+          cell("Quality", k.qualityPct, function (v) { return Number(v).toFixed(1) + "%"; }) +
+          cell("Reliable", k.reliabilityPct, function (v) { return v + "%"; }) +
+        '</div>' +
+        '<div class="dlQuoteBox">' + esc(learned.length ? learned.join(" ") : nothing ? "You have not asked " + cand.name + " anything. An offer now is a blind hire." : "Ask more to fill in what is still unknown.") + '</div>';
     }
 
     function renderNegCard() {
@@ -3231,6 +3277,11 @@
       if (!activeCandidateId) {
         card.classList.add("hidden");
         if (cross) cross.classList.remove("hidden");
+        return;
+      }
+      if (IVUI && IVUI.getMode() === "questions") {
+        card.classList.add("hidden");
+        if (cross) cross.classList.add("hidden");
         return;
       }
 
@@ -3252,6 +3303,7 @@
       const premRate = Math.round(cand.askRate * 1.14);
       const curOffer = typeof wageDrafts[cand.id] === "number" ? wageDrafts[cand.id] : fairRate;
       const prefStation = ACT2.GARAGE_STATIONS.find(function (st) { return st.id === cand.preferredStation; });
+      const hideStats = !!(IV && IV.hidesStats(s, cand.id));
 
       const statusText = cand.status === "hired"
         ? '<span class="dlPill" style="border-color:rgba(56,201,138,0.6);"><span class="green">HIRED ON CREW</span></span>'
@@ -3296,7 +3348,7 @@
       card.innerHTML =
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
           '<div>' +
-            '<div style="font:700 10px/1 var(--font-mono,monospace);color:#e6a23c;letter-spacing:0.12em;text-transform:uppercase;">6:30 AM Curbside Negotiation</div>' +
+            '<div style="font:700 10px/1 var(--font-mono,monospace);color:#e6a23c;letter-spacing:0.12em;text-transform:uppercase;">' + esc(IV ? IV.getLotClock(s).label : "6:30 AM") + ' Curbside Negotiation</div>' +
             '<h3 style="margin:4px 0 0;font-size:19px;font-weight:700;color:#f2f5f9;">' + esc(cand.name) + '</h3>' +
             '<div style="font-size:12px;color:#9fb0c2;margin-top:2px;">' + esc(cand.archetype) + '</div>' +
           '</div>' +
@@ -3304,9 +3356,10 @@
         '</div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
           statusText +
-          (prefStation ? '<span class="dlPill" style="border-color:rgba(186,204,224,0.22);">Best: ' + esc(prefStation.shortName) + '</span>' : '') +
+          (prefStation && !hideStats ? '<span class="dlPill" style="border-color:rgba(186,204,224,0.22);">Best: ' + esc(prefStation.shortName) + '</span>' : '') +
         '</div>' +
         (lotNotice ? '<div class="dlNoticeBox ' + esc(lotNotice.tone || "") + '">' + esc(lotNotice.text) + '</div>' : '') +
+        (hideStats ? knownStatsBlock(s, cand) :
         '<div class="dlStatGrid">' +
           '<div class="dlStatBox"><span>Output</span><b>' + cand.unitsPerHour.toFixed(1) + ' u/hr</b></div>' +
           '<div class="dlStatBox"><span>Quality</span><b style="color:' + (cand.qualityPct >= 95 ? "#38c98a" : cand.qualityPct < 88 ? "#f28b82" : "#f7c774") + ';">' + cand.qualityPct.toFixed(1) + '%</b></div>' +
@@ -3317,7 +3370,7 @@
             return '<span style="padding:3px 8px;border-radius:999px;font:600 10px/1.1 var(--font-mono,monospace);background:#0f161f;border:1px solid rgba(186,204,224,0.2);color:#c2cedb;">' + esc(t) + '</span>';
           }).join("") +
         '</div>' +
-        '<div class="dlQuoteBox">&ldquo;' + esc(cand.lastQuote) + '&rdquo;<div style="margin-top:5px;font-size:11px;color:#93a4b7;">' + esc(cand.bio) + '</div></div>' +
+        '<div class="dlQuoteBox">&ldquo;' + esc(cand.lastQuote) + '&rdquo;<div style="margin-top:5px;font-size:11px;color:#93a4b7;">' + esc(cand.bio) + '</div></div>') +
         actionBlock;
 
       // Wire card controls
@@ -3383,6 +3436,7 @@
           if (actor && updatedCand) updateBadgeElement(actor.badgeEl, updatedCand);
           updateTopPill();
           renderNegCard();
+          if (IVUI) IVUI.refresh();
         });
       }
     }
@@ -3740,8 +3794,11 @@
       // Ensure Act 2 daily pool is initialized
       const raw = getSimState();
       if (raw && ACT2) {
-        const res = ACT2.depotPool(ACT2.ensureAct2State(raw));
-        if (res.ok) setSimState(res.state);
+        // Interviews: pick each candidate's hidden variant once per playthrough, before the pool is built.
+        const ivSeed = typeof root.__epiphanyInterviewSeed === "number" ? root.__epiphanyInterviewSeed : (Date.now() % 2147483647);
+        const withIv = IV ? IV.ensureInterviewState(raw, ivSeed) : raw;
+        const res = ACT2.depotPool(ACT2.ensureAct2State(withIv));
+        if (res.ok) setSimState(IV ? IV.syncPool(res.state) : res.state);
       }
 
       injectHud();
@@ -3834,6 +3891,7 @@
       dragging = false;
       activeCandidateId = null;
       camFocusTarget = null;
+      if (IVUI) IVUI.dispose();
 
       clearCandidateActors();
       act2PropsLoadToken++;
@@ -4147,6 +4205,7 @@
             a.head.rotation.y = a.gazeCurYaw;
             a.head.rotation.z = -weightShift * 0.65 + (talking ? Math.sin(elapsed * 0.7 + a.phase) * 0.028 : 0.0);
           }
+          if (talking && IVUI) IVUI.driveSpeech(a, dt);
         }
 
         // Project floating badge above worker head (dirty-checked to eliminate redundant DOM layout/paint thrash!)

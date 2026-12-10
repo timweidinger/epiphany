@@ -1973,6 +1973,8 @@ body.workbenchActive #milestoneToastHost {
 <script src="epiphany_aa.js"></script>
 <script src="epiphany_lookdev.js"></script>
 <script src="factory_3d.js"></script>
+<script src="interviews.js"></script>
+<script src="interviews_ui.js"></script>
 <script src="depot_lot_3d.js"></script>
 <script src="pitch_room_3d.js"></script>
 <script src="audio_spatial.js"></script>
@@ -6644,6 +6646,16 @@ body.workbenchActive #milestoneToastHost {
     const m = AudioMgr.toggleMute();
     document.getElementById("navMute").textContent = m ? "SFX Off" : "SFX On";
   });
+
+  // Character interviews: voice clips are looked up in the build manifest, so a missing clip is never fetched.
+  if (window.EPIPHANY_INTERVIEWS_UI) {
+    window.EPIPHANY_INTERVIEWS_UI.configure({
+      clips: new Set((ASSET_MANIFEST && ASSET_MANIFEST.audio) || []),
+      isMuted: function () { return AudioMgr.isMuted(); },
+      getState: function () { return state; },
+      setState: function (next) { state = next; saveState(); }
+    });
+  }
 
   // ===================== Modular Act 2 Home Depot Parking Lot 3D Bridge =====================
   const depotLot = window.EPIPHANY_DEPOT_LOT_3D ? window.EPIPHANY_DEPOT_LOT_3D.createDepotLot3D({
