@@ -16,7 +16,14 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  await page.addInitScript(() => { try { localStorage.setItem("epiphany_dev_prologue", "1"); } catch (_) {} });
+  // The prologue switch on, with the story's runtime (act1_prologue.js) stubbed out: it would mount the lot and run
+  // the scene itself, and these proofs mount each space directly.
+  await page.addInitScript(() => {
+    try { localStorage.setItem("epiphany_dev_prologue", "1"); } catch (_) {}
+    let real;
+    const stub = { create: () => ({ update() {}, dispose() {}, view() {}, ownsView: () => false, isAlive: () => true }) };
+    Object.defineProperty(window, "EPIPHANY_PROLOGUE", { configurable: true, get: () => (real ? stub : undefined), set: (v) => { real = v; } });
+  });
   await page.goto(base + "/index.html", { timeout: 240000 });
   // With the prologue switch on the game boots toward the prologue, not the garage title: wait for the game API
   // and let the page settle; entering a space starts the session.

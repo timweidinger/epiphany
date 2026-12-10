@@ -21,7 +21,9 @@ const init = () => {
     setInterval(() => { const s = E.getState(), el = document.getElementById("objText"); if (s && s.phase === "prologue" && el) window.__words[el.textContent] = (window.__words[el.textContent] || 0) + 1; }, 250);
   }, 5);
 };
-const g = await open({ init, ready: () => window.__EPIPHANY__ && window.__EPIPHANY__.startNew && window.EPIPHANY_PROLOGUE });
+// NO_DISCOVERY=1 runs it with the discovery switch off: Saturday is then the usual garage start (Assemble).
+const NO_DISCOVERY = process.env.NO_DISCOVERY === "1";
+const g = await open({ init, discovery: !NO_DISCOVERY, ready: () => window.__EPIPHANY__ && window.__EPIPHANY__.startNew && window.EPIPHANY_PROLOGUE });
 let n = 0;
 const shot = async (name) => { n++; await g.shot(`${out}/p${String(n).padStart(2, "0")}_${name}.png`); };
 let proLog = [];
@@ -77,11 +79,15 @@ await until("drive", (v) => v.phase === "drive" && v.drive >= 6, 60000); await s
 await until("drive 14 s", (v) => v.drive >= 14); await shot("drive_gauge");
 await until("drive 21 s", (v) => v.drive >= 21); await shot("drive_steam");
 await until("garage", (v) => v.phase === null, 30000);
-await heard("n_open_pro", 180000); await g.wait(1500); await shot("garage_after");
+if (NO_DISCOVERY) {
+  for (let i = 0; i < 600; i++) { if (await g.page.evaluate(() => { const s = window.__EPIPHANY__.getState(); return s.phase === "explore_garage" && !s.act1; })) break; await g.wait(300); }
+  await g.wait(8000);
+} else await heard("n_open_pro", 180000);
+await g.wait(1500); await shot("garage_after");
 const st = await g.page.evaluate(() => { const s = window.__EPIPHANY__.getState(); return { phase: s.phase, prologue: s.prologue, clock: s.clockMin, day: s.day }; });
 console.log("game", JSON.stringify(st), "pose", JSON.stringify((await H("view")).pose));
 console.log("voice:", proLog.join(","));
-console.log("clock", await g.page.evaluate(() => window.EPIPHANY_ACT1.rt ? window.EPIPHANY_ACT1.rt.debug.clock() : null), "seconds", Math.round((Date.now() - t0) / 1000));
+console.log("clock", await g.page.evaluate(() => window.EPIPHANY_ACT1 && window.EPIPHANY_ACT1.rt ? window.EPIPHANY_ACT1.rt.debug.clock() : null), "seconds", Math.round((Date.now() - t0) / 1000));
 // Invariant: while the state is in the prologue, only prologue lines (p_pro_, v_pro_, n_pro_) play, and the HUD shows only prologue task words.
 const rec = await g.page.evaluate(() => ({ calls: window.__calls, words: window.__words }));
 // The HUD's objective text must be a prologue phase's word or text (sim.js PROLOGUE_PHASES). The controls hint

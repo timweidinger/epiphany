@@ -1040,6 +1040,456 @@
     "voice": "player",
     "text": "You've got to be kidding me."
   },
+  "p_look_stub": {
+    "file": "p_look_stub.mp3",
+    "kind": "voice",
+    "durationSec": 3.0,
+    "lufs": -20.0,
+    "truePeakDbtp": -3.5,
+    "bytes": 36719,
+    "voice": "player",
+    "text": "Twenty-four hundred. That's it."
+  },
+  "p_look_bills": {
+    "file": "p_look_bills.mp3",
+    "kind": "voice",
+    "durationSec": 3.51,
+    "lufs": -20.5,
+    "truePeakDbtp": -3.4,
+    "bytes": 42989,
+    "voice": "player",
+    "text": "Power, phone, gas. All due."
+  },
+  "p_look_photo": {
+    "file": "p_look_photo.mp3",
+    "kind": "voice",
+    "durationSec": 1.3,
+    "lufs": -19.9,
+    "truePeakDbtp": -3.4,
+    "bytes": 16344,
+    "voice": "player",
+    "text": "Haven't told them yet."
+  },
+  "p_look_phone": {
+    "file": "p_look_phone.mp3",
+    "kind": "voice",
+    "durationSec": 3.04,
+    "lufs": -19.1,
+    "truePeakDbtp": -3.2,
+    "bytes": 37346,
+    "voice": "player",
+    "text": "Should call somebody. Not yet."
+  },
+  "p_look_car": {
+    "file": "p_look_car.mp3",
+    "kind": "voice",
+    "durationSec": 3.41,
+    "lufs": -18.9,
+    "truePeakDbtp": -3.3,
+    "bytes": 41735,
+    "voice": "player",
+    "text": "Fifteen years. Don't quit on me now."
+  },
+  "p_look_valve": {
+    "file": "p_look_valve.mp3",
+    "kind": "voice",
+    "durationSec": 2.86,
+    "lufs": -20.3,
+    "truePeakDbtp": -3.5,
+    "bytes": 35152,
+    "voice": "player",
+    "text": "Twelve dollars of plastic. Figures."
+  },
+  "p_look_calendar": {
+    "file": "p_look_calendar.mp3",
+    "kind": "voice",
+    "durationSec": 2.79,
+    "lufs": -20.3,
+    "truePeakDbtp": -3.5,
+    "bytes": 34212,
+    "voice": "player",
+    "text": "First of the month. Close."
+  },
+  "p_look_lot": {
+    "file": "p_look_lot.mp3",
+    "kind": "voice",
+    "durationSec": 1.54,
+    "lufs": -17.7,
+    "truePeakDbtp": -3.5,
+    "bytes": 19165,
+    "voice": "player",
+    "text": "Same spot as always."
+  },
+  "p_look_clock": {
+    "file": "p_look_clock.mp3",
+    "kind": "voice",
+    "durationSec": 2.52,
+    "lufs": -22.4,
+    "truePeakDbtp": -7.3,
+    "bytes": 31077,
+    "voice": "player",
+    "text": "Punched that thing ten thousand times."
+  },
+  "p_look_locker": {
+    "file": "p_look_locker.mp3",
+    "kind": "voice",
+    "durationSec": 1.49,
+    "lufs": -19.5,
+    "truePeakDbtp": -3.5,
+    "bytes": 18852,
+    "voice": "player",
+    "text": "Not much to show for it."
+  },
+  "p_look_notebook": {
+    "file": "p_look_notebook.mp3",
+    "kind": "voice",
+    "durationSec": 2.5,
+    "lufs": -19.5,
+    "truePeakDbtp": -3.5,
+    "bytes": 30764,
+    "voice": "player",
+    "text": "Dad's handwriting. Still neat."
+  },
+  "p_look_vise": {
+    "file": "p_look_vise.mp3",
+    "kind": "voice",
+    "durationSec": 2.55,
+    "lufs": -20.0,
+    "truePeakDbtp": -3.7,
+    "bytes": 31390,
+    "voice": "player",
+    "text": "Dad's vise. Still square."
+  },
+  "p_look_dyno": {
+    "file": "p_look_dyno.mp3",
+    "kind": "voice",
+    "durationSec": 2.83,
+    "lufs": -19.3,
+    "truePeakDbtp": -3.4,
+    "bytes": 34839,
+    "voice": "player",
+    "text": "Haven't fired this up in years."
+  },
+  "p_quiet_1": {
+    "file": "p_quiet_1.mp3",
+    "kind": "voice",
+    "durationSec": 1.42,
+    "lufs": -18.1,
+    "truePeakDbtp": -3.4,
+    "bytes": 17911,
+    "voice": "player",
+    "text": "Should've seen it coming."
+  },
+  "p_quiet_2": {
+    "file": "p_quiet_2.mp3",
+    "kind": "voice",
+    "durationSec": 1.84,
+    "lufs": -20.4,
+    "truePeakDbtp": -3.4,
+    "bytes": 22927,
+    "voice": "player",
+    "text": "One thing at a time."
+  },
+  "p_quiet_3": {
+    "file": "p_quiet_3.mp3",
+    "kind": "voice",
+    "durationSec": 1.99,
+    "lufs": -19.5,
+    "truePeakDbtp": -3.4,
+    "bytes": 24808,
+    "voice": "player",
+    "text": "Fix the car first."
+  },
+  "p_quiet_4": {
+    "file": "p_quiet_4.mp3",
+    "kind": "voice",
+    "durationSec": 2.04,
+    "lufs": -19.5,
+    "truePeakDbtp": -3.5,
+    "bytes": 25435,
+    "voice": "player",
+    "text": "Hands still smell like oil."
+  },
+  "p_quiet_5": {
+    "file": "p_quiet_5.mp3",
+    "kind": "voice",
+    "durationSec": 2.0,
+    "lufs": -18.4,
+    "truePeakDbtp": -3.4,
+    "bytes": 24808,
+    "voice": "player",
+    "text": "Monday's going to be strange."
+  },
+  "p_quiet_6": {
+    "file": "p_quiet_6.mp3",
+    "kind": "voice",
+    "durationSec": 2.12,
+    "lufs": -21.9,
+    "truePeakDbtp": -3.7,
+    "bytes": 26375,
+    "voice": "player",
+    "text": "Twenty-four hundred won't last."
+  },
+  "p_quiet_7": {
+    "file": "p_quiet_7.mp3",
+    "kind": "voice",
+    "durationSec": 3.03,
+    "lufs": -18.5,
+    "truePeakDbtp": -3.4,
+    "bytes": 37033,
+    "voice": "player",
+    "text": "Stamping brackets. Great resume."
+  },
+  "p_quiet_8": {
+    "file": "p_quiet_8.mp3",
+    "kind": "voice",
+    "durationSec": 1.6,
+    "lufs": -18.4,
+    "truePeakDbtp": -3.4,
+    "bytes": 20106,
+    "voice": "player",
+    "text": "Could pick up nights somewhere."
+  },
+  "p_quiet_9": {
+    "file": "p_quiet_9.mp3",
+    "kind": "voice",
+    "durationSec": 1.47,
+    "lufs": -21.1,
+    "truePeakDbtp": -5.5,
+    "bytes": 18538,
+    "voice": "player",
+    "text": "Dad would've figured this out."
+  },
+  "p_quiet_10": {
+    "file": "p_quiet_10.mp3",
+    "kind": "voice",
+    "durationSec": 1.67,
+    "lufs": -20.0,
+    "truePeakDbtp": -3.4,
+    "bytes": 20733,
+    "voice": "player",
+    "text": "Don't think about Monday."
+  },
+  "p_quiet_11": {
+    "file": "p_quiet_11.mp3",
+    "kind": "voice",
+    "durationSec": 2.89,
+    "lufs": -17.6,
+    "truePeakDbtp": -3.4,
+    "bytes": 35466,
+    "voice": "player",
+    "text": "Coffee first. Then panic."
+  },
+  "p_quiet_12": {
+    "file": "p_quiet_12.mp3",
+    "kind": "voice",
+    "durationSec": 2.07,
+    "lufs": -17.9,
+    "truePeakDbtp": -3.4,
+    "bytes": 25748,
+    "voice": "player",
+    "text": "Quiet without the presses."
+  },
+  "p_beat_manual": {
+    "file": "p_beat_manual.mp3",
+    "kind": "voice",
+    "durationSec": 1.56,
+    "lufs": -21.2,
+    "truePeakDbtp": -4.0,
+    "bytes": 19479,
+    "voice": "player",
+    "text": "Diagram's no help."
+  },
+  "p_beat_quote": {
+    "file": "p_beat_quote.mp3",
+    "kind": "voice",
+    "durationSec": 2.48,
+    "lufs": -19.8,
+    "truePeakDbtp": -3.5,
+    "bytes": 30450,
+    "voice": "player",
+    "text": "Three eighty-nine. For that?"
+  },
+  "p_beat_saw": {
+    "file": "p_beat_saw.mp3",
+    "kind": "voice",
+    "durationSec": 1.82,
+    "lufs": -20.8,
+    "truePeakDbtp": -7.9,
+    "bytes": 22613,
+    "voice": "player",
+    "text": "Let's see your insides."
+  },
+  "p_beat_spring": {
+    "file": "p_beat_spring.mp3",
+    "kind": "voice",
+    "durationSec": 1.89,
+    "lufs": -19.1,
+    "truePeakDbtp": -3.5,
+    "bytes": 23554,
+    "voice": "player",
+    "text": "That spring's half gone."
+  },
+  "p_beat_bore": {
+    "file": "p_beat_bore.mp3",
+    "kind": "voice",
+    "durationSec": 3.25,
+    "lufs": -18.9,
+    "truePeakDbtp": -3.4,
+    "bytes": 39854,
+    "voice": "player",
+    "text": "Bare plastic bore. That's why."
+  },
+  "p_beat_drawing": {
+    "file": "p_beat_drawing.mp3",
+    "kind": "voice",
+    "durationSec": 4.02,
+    "lufs": -19.7,
+    "truePeakDbtp": -3.3,
+    "bytes": 48945,
+    "voice": "player",
+    "text": "Cup, pin, spool, body."
+  },
+  "p_fit_backwards": {
+    "file": "p_fit_backwards.mp3",
+    "kind": "voice",
+    "durationSec": 1.08,
+    "lufs": -18.4,
+    "truePeakDbtp": -5.5,
+    "bytes": 13836,
+    "voice": "player",
+    "text": "Wrong way round."
+  },
+  "p_fit_seat": {
+    "file": "p_fit_seat.mp3",
+    "kind": "voice",
+    "durationSec": 1.4,
+    "lufs": -19.8,
+    "truePeakDbtp": -3.7,
+    "bytes": 17598,
+    "voice": "player",
+    "text": "Doesn't seat."
+  },
+  "p_fit_tight": {
+    "file": "p_fit_tight.mp3",
+    "kind": "voice",
+    "durationSec": 1.79,
+    "lufs": -21.3,
+    "truePeakDbtp": -5.7,
+    "bytes": 22300,
+    "voice": "player",
+    "text": "Too tight. Back it off."
+  },
+  "p_fit_force": {
+    "file": "p_fit_force.mp3",
+    "kind": "voice",
+    "durationSec": 1.0,
+    "lufs": -17.8,
+    "truePeakDbtp": -3.5,
+    "bytes": 12896,
+    "voice": "player",
+    "text": "Don't force it."
+  },
+  "p_fit_snug": {
+    "file": "p_fit_snug.mp3",
+    "kind": "voice",
+    "durationSec": 1.16,
+    "lufs": -19.1,
+    "truePeakDbtp": -3.4,
+    "bytes": 14777,
+    "voice": "player",
+    "text": "That's snug."
+  },
+  "p_fit_next": {
+    "file": "p_fit_next.mp3",
+    "kind": "voice",
+    "durationSec": 1.58,
+    "lufs": -19.8,
+    "truePeakDbtp": -3.4,
+    "bytes": 19792,
+    "voice": "player",
+    "text": "Good. Next."
+  },
+  "p_fit_half": {
+    "file": "p_fit_half.mp3",
+    "kind": "voice",
+    "durationSec": 2.18,
+    "lufs": -20.8,
+    "truePeakDbtp": -3.5,
+    "bytes": 27002,
+    "voice": "player",
+    "text": "Halfway. Don't get cocky."
+  },
+  "p_fit_last": {
+    "file": "p_fit_last.mp3",
+    "kind": "voice",
+    "durationSec": 1.05,
+    "lufs": -21.1,
+    "truePeakDbtp": -3.5,
+    "bytes": 13523,
+    "voice": "player",
+    "text": "Last one."
+  },
+  "p_dyno_watch": {
+    "file": "p_dyno_watch.mp3",
+    "kind": "voice",
+    "durationSec": 2.48,
+    "lufs": -22.8,
+    "truePeakDbtp": -5.9,
+    "bytes": 30764,
+    "voice": "player",
+    "text": "Okay. Watch the pin."
+  },
+  "p_dyno_towel": {
+    "file": "p_dyno_towel.mp3",
+    "kind": "voice",
+    "durationSec": 1.4,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.8,
+    "bytes": 17598,
+    "voice": "player",
+    "text": "Towel's still clean."
+  },
+  "p_dyno_again": {
+    "file": "p_dyno_again.mp3",
+    "kind": "voice",
+    "durationSec": 0.72,
+    "lufs": -17.5,
+    "truePeakDbtp": -3.3,
+    "bytes": 9448,
+    "voice": "player",
+    "text": "Run it again."
+  },
+  "p_dyno_numbers": {
+    "file": "p_dyno_numbers.mp3",
+    "kind": "voice",
+    "durationSec": 1.37,
+    "lufs": -23.2,
+    "truePeakDbtp": -6.8,
+    "bytes": 17284,
+    "voice": "player",
+    "text": "Write that down."
+  },
+  "p_drive_needle": {
+    "file": "p_drive_needle.mp3",
+    "kind": "voice",
+    "durationSec": 2.82,
+    "lufs": -18.7,
+    "truePeakDbtp": -3.4,
+    "bytes": 34525,
+    "voice": "player",
+    "text": "Needle's sitting right. Finally."
+  },
+  "p_drive_quiet": {
+    "file": "p_drive_quiet.mp3",
+    "kind": "voice",
+    "durationSec": 1.61,
+    "lufs": -18.3,
+    "truePeakDbtp": -3.4,
+    "bytes": 20106,
+    "voice": "player",
+    "text": "Engine sounds happy."
+  },
   "a_plant_floor": {
     "file": "a_plant_floor.mp3",
     "kind": "ambience",
