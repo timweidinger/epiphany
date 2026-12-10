@@ -123,7 +123,7 @@
     "cyclesBakedContactShadows": true,
     "cyclesVertexCreviceAo": true
   },
-  "totalTriangles": 148706,
+  "totalTriangles": 194970,
   "objectCount": 34,
   "objects": {
     "garage_floor": {
@@ -222,7 +222,7 @@
         0.0,
         -0.0
       ],
-      "triangles": 8,
+      "triangles": 14,
       "materials": 1
     },
     "workbench": {
@@ -258,7 +258,7 @@
         0.9,
         -2.26
       ],
-      "triangles": 3228,
+      "triangles": 27304,
       "materials": 4
     },
     "prop_dyno_rig": {
@@ -267,7 +267,7 @@
         0.9,
         -2.36
       ],
-      "triangles": 13854,
+      "triangles": 15854,
       "materials": 11
     },
     "prop_dyno_dial": {
@@ -285,7 +285,7 @@
         1.006,
         -2.356
       ],
-      "triangles": 1084,
+      "triangles": 3514,
       "materials": 3
     },
     "dyno_gauge_needle": {
@@ -384,8 +384,8 @@
         0.0,
         0.35
       ],
-      "triangles": 34036,
-      "materials": 20
+      "triangles": 51324,
+      "materials": 21
     },
     "metal_shelving": {
       "positionGltf": [
@@ -411,7 +411,7 @@
         0.0,
         -2.26
       ],
-      "triangles": 13400,
+      "triangles": 13864,
       "materials": 8
     },
     "garage_extras": {
