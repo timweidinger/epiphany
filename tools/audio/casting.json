@@ -8,6 +8,48 @@
   },
   "seed": 42,
   "characters": {
+    "player": {
+      "name": "The player (inner voice)",
+      "brief": "Male, about 38, laid-off Detroit-area assembly worker and tinkerer. Capable, dry, understated. Speaks only short internal thoughts of two to six words.",
+      "phone": false,
+      "model": "eleven_v3",
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8
+      },
+      "seed": 11,
+      "direction": "[quietly, thinking out loud to himself] ",
+      "treatment": {
+        "lufs": -19.0,
+        "highpass_hz": 80,
+        "gain": "one gain for the whole voice, not per line",
+        "reverb": "none"
+      },
+      "line": "Wait a second...",
+      "candidates": [
+        {
+          "name": "Roger - Laid-Back, Casual, Resonant",
+          "voice_id": "CwhRBWXzGAHq8TQ4Fs17",
+          "source": "stock"
+        },
+        {
+          "name": "Vance - Natural Dialogue",
+          "voice_id": "kQWyq6XfiOkDFCzENZHW",
+          "source": "Voice Library"
+        },
+        {
+          "name": "RJ - Trustworthy and Conversational",
+          "voice_id": "IALR99tcrXPFq9f7zuST",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Chris - Charming, Down-to-Earth",
+          "voice_id": "iP95p4xoKVk53GoZ742B",
+          "source": "stock"
+        }
+      ],
+      "chosen": "Roger - Laid-Back, Casual, Resonant"
+    },
     "arthur_vance": {
       "name": "Arthur Vance",
       "brief": "Male, 50s, Director of Powertrain Procurement at Meridian Auto, Detroit. Firm, exact, generous when you deliver. Heard on the phone.",

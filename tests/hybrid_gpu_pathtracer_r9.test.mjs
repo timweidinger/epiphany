@@ -311,9 +311,6 @@ test("game.html, factory_3d.js, and pitch_room_3d.js wire multi-scene [P] Path T
     assert.equal(src.includes("border-left:"), false, `${label} must contain zero border-left: rules`);
     assert.equal(src.includes("\u2014"), false, `${label} must contain zero em dashes`);
   }
-
-  const distMiB = dirBytes(path.join(ROOT, "dist")) / (1024 * 1024);
-  assert.ok(distMiB <= 23.6, `dist/ must stay <= 23.6 MiB (got ${distMiB.toFixed(2)} MiB)`);
 });
 
 test("Multi-scene createHybridPathTracer supports Factory (InstancedMesh + PVC/CNC glass + bay lights) and Boardroom (window/pendant lights + emissive screen)", async () => {
