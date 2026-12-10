@@ -231,22 +231,22 @@ def generate_floor_maps():
     albedo += joint_dust[:, :, None] * np.array([0.018, 0.017, 0.015], dtype=np.float32)
 
     # Smooth power-troweled Sobel normal map (broad macro slab finish + gentle beveled saw-cut joint, ZERO bumpy plastic noise!)
-    detail_h = trowel_broad * 0.56 + trowel_med * 0.34 + trowel_micro * 0.10 - joint_weathered * 0.22 - crack_mask * 0.14
-    normal_rgb = sobel_normal(detail_h, strength=0.95)
+    detail_h = trowel_broad * 0.58 + trowel_med * 0.34 + trowel_micro * 0.08 - joint_weathered * 0.22 - crack_mask * 0.14
+    normal_rgb = sobel_normal(detail_h, strength=0.88)
 
-    # Broad, organic low-frequency roughness map (0.36..0.82):
-    # Dusty matte work zones (0.72-0.82) -> smooth-troweled concrete base (0.54-0.62) -> worn satin forklift lanes (0.36-0.42)
+    # Broad, organic low-frequency satin concrete roughness map (0.26..0.74):
+    # Dusty matte work zones (0.64-0.74) -> smooth power-troweled concrete (0.45-0.52) -> broad satin reflection patches (0.26-0.34)
     rough = (
-        0.56
+        0.48
         + (trowel_broad - 0.5) * 0.22
-        + dust_mask * 0.26
-        + skid_mask * 0.16
+        + dust_mask * 0.24
+        + skid_mask * 0.14
         - satin_lane * 0.26
         - grease_mask * 0.14
-        + joint_weathered * 0.18
+        + joint_weathered * 0.16
     )
-    rough = box_blur(np.clip(rough, 0.36, 0.82), 3)
-    rough = np.clip(rough, 0.36, 0.82)
+    rough = box_blur(np.clip(rough, 0.26, 0.74), 5)
+    rough = np.clip(rough, 0.26, 0.74)
     rough_rgb = np.stack([rough, rough, rough], axis=-1)
 
     save_webp(albedo, os.path.join(ASSETS_DIR, "factory_floor_albedo.webp"), quality=88)

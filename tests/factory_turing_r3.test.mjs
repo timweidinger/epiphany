@@ -49,10 +49,10 @@ test("Smooth matte-worn industrial concrete floor, tire skid marks, chipped yell
   const plateNs = parseFloat(plateNormMatch[1]);
   assert.ok(plateNs >= 0.14 && plateNs <= 0.22, `Loaded floor normalScale (${plateNs}) must be in smooth trowel range 0.14..0.22`);
 
-  // Broad organic roughness 0.36..0.82, curved tire skid marks, shrinkage hairlines & soft saw-cut joints in prepare_factory_plates.py
+  // Broad organic satin roughness 0.26..0.74, curved tire skid marks, shrinkage hairlines & soft saw-cut joints in prepare_factory_plates.py
   assert.ok(platesPy.includes("skid_mask"), "prepare_factory_plates.py must bake curved rubber tire skid marks");
   assert.ok(platesPy.includes("crack_mask"), "prepare_factory_plates.py must bake organic concrete shrinkage hairlines");
-  assert.ok(platesPy.includes("0.36, 0.82"), "prepare_factory_plates.py must clamp floor roughness cleanly in 0.36..0.82");
+  assert.ok(platesPy.includes("0.26, 0.74"), "prepare_factory_plates.py must clamp smooth satin floor roughness cleanly in 0.26..0.74");
 
   // Chipped/scuffed yellow aisle & border stripes with concrete showing through
   assert.ok(factory3dJs.includes("yellowLineTex"), "factory_3d.js must paint chipped/scuffed yellowLineTex instead of spotless solid yellow boxes");
@@ -95,15 +95,30 @@ test("factory_machines.glb exports 3D ribbed dock doors, roller oil-end patina, 
     "mat_led_amber_off",
     "mat_led_red_off",
     "mat_agv_led_amber",
-    "mat_agv_led_red"
+    "mat_agv_led_red",
+    "mat_frl_blue",
+    "mat_rubber_wet",
+    "mat_glass_polycarb",
+    "mat_wash_chamber_light"
   ]) {
-    assert.ok(matNames.has(mName), `factory_machines.glb missing Round 3 PBR material: ${mName}`);
+    assert.ok(matNames.has(mName), `factory_machines.glb missing Round 3/4 PBR material: ${mName}`);
   }
 
-  // Verify 3D stepped ribbed dock door geometry in factory_machines.py
+  // Verify 3D stepped ribbed dock door geometry & open wash tunnel internals in factory_machines.py
   assert.ok(blenderPy.includes("panel_count = 8"), "prop_dock_door must sculpt 8 real 3D sectional panels");
   assert.ok(blenderPy.includes("stile_zs"), "prop_dock_door must sculpt 3D vertical steel stiles & sectional roller hinges");
   assert.ok(blenderPy.includes('uv_mode="cyl_len"'), "conv_roller must use cylindrical end-to-end UVs for bearing-oil grime");
+  assert.ok(blenderPy.includes('elif uv_mode == "cyl_len":'), "_merge_tmp must actively compute cyl_len cylindrical UVs before rotation");
+  assert.ok(blenderPy.includes("strip_specs"), "mach_wash must sculpt parted wet rubber strip curtain flaps at open tunnel mouths");
+  assert.ok(blenderPy.includes("nx_spr in (-0.34, -0.12, 0.14)"), "mach_wash must sculpt 3 internal brass mist spray nozzles inside open chamber");
+
+  // Verify Round 4 runtime calibrations in factory_3d.js (daylight dock glass, bright rollers, neutral silver manifolds, spindle-synced sparks)
+  assert.ok(factory3dJs.includes("calibrateFactoryGlbMaterials"), "factory_3d.js must calibrate GLB materials for daylight dock glass & bright rollers");
+  assert.ok(factory3dJs.includes("0xe6eff8") && factory3dJs.includes("0xcfe0f2"), "mat_glass_dock_frosted must emit cool overcast Michigan daylight");
+  assert.ok(factory3dJs.includes("dockDaylight"), "Shipping dock doors must cast subtle cool daylight bounce onto dock levelers");
+  assert.ok(factory3dJs.includes("m.cncCutting === true"), "CNC sparks must strictly require m.cncCutting === true during spindle contact");
+  assert.ok(factory3dJs.includes("toolTipY <= 1.152"), "CNC spindle engagement must check live endmill toolTipY against workpiece surface");
+  assert.ok(factory3dJs.includes("0xd8dde4"), "6061-T6 aluminum manifold exterior walls must use pure neutral silver #d8dde4");
 
   // Verify restrained stack-light emissive intensities <= 1.15 in factory_3d.js
   for (const key of ["lightGreen", "lightAmber", "lightRed"]) {

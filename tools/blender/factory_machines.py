@@ -810,6 +810,41 @@ def build_materials():
         roughness=0.30,
         metallic=0.08,
     )
+    # Realistic industrial muted SMC steel-blue FRL regulator housing (#2c5878 in sRGB -> linear 0.025, 0.098, 0.188)
+    mats["frl_blue"] = make_pbr_mat(
+        "mat_frl_blue",
+        base_rgb=(0.025, 0.098, 0.188),
+        normal_img=pc_norm_img,
+        roughness=0.42,
+        metallic=0.18,
+        normal_strength=0.22,
+    )
+    # Wet dark industrial neoprene wash-tunnel strip curtain flaps
+    mats["rubber_wet"] = make_pbr_mat(
+        "mat_rubber_wet",
+        base_rgb=(0.028, 0.030, 0.034),
+        roughness=0.28,
+        metallic=0.04,
+        clearcoat=0.65,
+        coat_roughness=0.18,
+    )
+    # Clear polycarbonate pneumatic FRL filter/lubricator bowl
+    mats["glass_polycarb"] = make_pbr_mat(
+        "mat_glass_polycarb",
+        base_rgb=(0.76, 0.82, 0.86),
+        roughness=0.08,
+        metallic=0.06,
+        alpha=0.32,
+    )
+    # Subtle recessed stainless wash-chamber interior inspection bounce light
+    mats["wash_chamber_light"] = make_pbr_mat(
+        "mat_wash_chamber_light",
+        base_rgb=(0.86, 0.91, 0.96),
+        roughness=0.22,
+        metallic=0.0,
+        emissive_rgb=(0.78, 0.85, 0.92),
+        emissive_strength=1.45,
+    )
     mats["scrap_red"] = make_pbr_mat(
         "mat_scrap_red",
         base_rgb=(0.34, 0.045, 0.04),
@@ -997,29 +1032,33 @@ def build_materials():
         normal_img=_make_image("tex_cnc_swarf_norm", _height_to_normal(sw_h, 4.6), "Non-Color"),
         normal_strength=0.95,
     )
-    # Frosted industrial wired-glass dock vision lite with natural cool-warm daylight gradient (NOT flat white!)
+    # Daylight-emitting frosted industrial wired-glass dock vision lite (cool-white overcast Michigan daylight #e6eff8 / #cfe0f2)
     s_df = 128
     yy_df, xx_df = np.mgrid[0:s_df, 0:s_df].astype(np.float32)
     df_frost = _fbm(s_df, [8, 24], 947)
-    df_grad = 1.0 - yy_df / float(s_df)  # softer sky-bright upper half, darker industrial sill tint below
-    df_vign = np.clip(np.minimum(np.minimum(xx_df, s_df - 1 - xx_df), np.minimum(yy_df, s_df - 1 - yy_df)) / 14.0, 0.0, 1.0)
+    df_grad = 1.0 - yy_df / float(s_df)  # brighter overcast sky upper half, subtle sill roll-off below
+    df_vign = np.clip(np.minimum(np.minimum(xx_df, s_df - 1 - xx_df), np.minimum(yy_df, s_df - 1 - yy_df)) / 10.0, 0.0, 1.0)
     df_alb = np.stack([
-        np.clip((0.52 + df_grad * 0.18 + (df_frost - 0.5) * 0.10) * (0.68 + 0.32 * df_vign), 0.22, 0.78),
-        np.clip((0.58 + df_grad * 0.18 + (df_frost - 0.5) * 0.10) * (0.68 + 0.32 * df_vign), 0.25, 0.82),
-        np.clip((0.62 + df_grad * 0.16 + (df_frost - 0.5) * 0.08) * (0.68 + 0.32 * df_vign), 0.28, 0.85),
+        np.clip((0.86 + df_grad * 0.08 + (df_frost - 0.5) * 0.05) * (0.86 + 0.14 * df_vign), 0.72, 0.96),
+        np.clip((0.90 + df_grad * 0.07 + (df_frost - 0.5) * 0.05) * (0.87 + 0.13 * df_vign), 0.76, 0.98),
+        np.clip((0.94 + df_grad * 0.05 + (df_frost - 0.5) * 0.04) * (0.88 + 0.12 * df_vign), 0.80, 1.00),
     ], axis=-1)
-    df_em = np.clip(df_alb * 0.72, 0.0, 0.65)
+    df_em = np.stack([
+        np.clip((0.78 + df_grad * 0.08 + (df_frost - 0.5) * 0.05) * (0.86 + 0.14 * df_vign), 0.64, 0.90),
+        np.clip((0.85 + df_grad * 0.07 + (df_frost - 0.5) * 0.05) * (0.87 + 0.13 * df_vign), 0.70, 0.95),
+        np.clip((0.93 + df_grad * 0.05 + (df_frost - 0.5) * 0.04) * (0.88 + 0.12 * df_vign), 0.76, 0.99),
+    ], axis=-1)
     mats["glass_dock_frosted"] = make_pbr_mat(
         "mat_glass_dock_frosted",
         base_img=_make_image("tex_dock_frosted_alb", df_alb, "sRGB"),
         emissive_img=_make_image("tex_dock_frosted_em", df_em, "sRGB"),
-        emissive_strength=0.52,
-        normal_img=_make_image("tex_dock_frosted_norm", _height_to_normal(df_frost, 1.4), "Non-Color"),
-        roughness=0.34,
-        metallic=0.06,
-        normal_strength=0.22,
-        clearcoat=0.65,
-        coat_roughness=0.22,
+        emissive_strength=1.75,
+        normal_img=_make_image("tex_dock_frosted_norm", _height_to_normal(df_frost, 1.1), "Non-Color"),
+        roughness=0.28,
+        metallic=0.04,
+        normal_strength=0.16,
+        clearcoat=0.45,
+        coat_roughness=0.20,
     )
     mats["glass_lidar"] = make_pbr_mat(
         "mat_glass_lidar",
@@ -1261,34 +1300,36 @@ def build_materials():
         normal_strength=0.26,
     )
 
-    # 14b. Dedicated UV-Mapped Conveyor Roller Steel (machined center wear band + dark bearing-oil grime near roller ends!)
+    # 14b. Dedicated UV-Mapped Bright Satin Galvanized/Stainless Conveyor Roller Steel (#b2bac2, subtle axial brush streaks & faint bearing-end darkening)
     s_cr = 256
     yy_cr, xx_cr = np.mgrid[0:s_cr, 0:s_cr].astype(np.float32)
     u_len = xx_cr / float(s_cr)  # 0.0 and 1.0 = roller bearing ends!
-    # Bearing-oil grime concentrating near both ends of the cylindrical roller barrel
-    end_grime = np.clip((0.14 - np.minimum(u_len, 1.0 - u_len)) / 0.14, 0.0, 1.0) ** 1.35
-    # Polished manifold slide bands along the middle of the roller
-    center_wear = np.exp(-(((u_len - 0.50) / 0.26) ** 2))
-    # Circumferential lathe rings (varying along u_len) + subtle mottled wear patches around circumference (v)
-    lathe_rings = np.sin(u_len * math.pi * 64.0) * 0.025 + (_tile_noise(s_cr, 32, 653) - 0.5) * 0.08
-    patina_mottle = _fbm(s_cr, [4, 12, 28], 661)
+    v_circ = yy_cr / float(s_cr)
+    # Faint bearing-oil darkening strictly confined to outer 8% roller ends (never darkening the barrel!)
+    end_grime = np.clip((0.085 - np.minimum(u_len, 1.0 - u_len)) / 0.085, 0.0, 1.0) ** 1.5
+    # Polished manifold slide band along the middle of the roller
+    center_wear = np.exp(-(((u_len - 0.50) / 0.30) ** 2))
+    # Subtle axial brush streaks + fine circumferential turning marks
+    axial_streaks = (np.sin(v_circ * math.pi * 48.0) * 0.018 + (_tile_noise(s_cr, 32, 653) - 0.5) * 0.055)
+    lathe_rings = np.sin(u_len * math.pi * 56.0) * 0.014
+    patina_mottle = _fbm(s_cr, [4, 12, 24], 661)
     cr_alb = np.stack([
-        np.clip(0.68 + center_wear * 0.14 + lathe_rings + (patina_mottle - 0.5) * 0.12 - end_grime * 0.44, 0.14, 0.86),
-        np.clip(0.69 + center_wear * 0.14 + lathe_rings + (patina_mottle - 0.5) * 0.12 - end_grime * 0.45, 0.14, 0.87),
-        np.clip(0.71 + center_wear * 0.13 + lathe_rings + (patina_mottle - 0.5) * 0.11 - end_grime * 0.46, 0.14, 0.88),
+        np.clip(0.70 + center_wear * 0.11 + axial_streaks + lathe_rings + (patina_mottle - 0.5) * 0.07 - end_grime * 0.24, 0.40, 0.88),
+        np.clip(0.73 + center_wear * 0.11 + axial_streaks + lathe_rings + (patina_mottle - 0.5) * 0.07 - end_grime * 0.25, 0.42, 0.90),
+        np.clip(0.76 + center_wear * 0.10 + axial_streaks + lathe_rings + (patina_mottle - 0.5) * 0.06 - end_grime * 0.26, 0.44, 0.92),
     ], axis=-1)
     cr_orm = np.stack([
-        np.clip(1.0 - end_grime * 0.45, 0.48, 1.0),
-        np.clip(0.28 - center_wear * 0.08 + (patina_mottle - 0.5) * 0.16 + end_grime * 0.38, 0.18, 0.76),
-        np.clip(0.92 - end_grime * 0.50 - (patina_mottle - 0.5) * 0.08, 0.34, 0.96),
+        np.clip(1.0 - end_grime * 0.22, 0.74, 1.0),
+        np.clip(0.24 - center_wear * 0.04 + (patina_mottle - 0.5) * 0.08 + end_grime * 0.20, 0.18, 0.48),
+        np.clip(0.88 - end_grime * 0.18 - (patina_mottle - 0.5) * 0.05, 0.66, 0.92),
     ], axis=-1)
-    cr_h = np.clip(0.5 + lathe_rings * 3.0 + (patina_mottle - 0.5) * 0.24 - end_grime * 0.20, 0.0, 1.0)
+    cr_h = np.clip(0.5 + axial_streaks * 2.4 + lathe_rings * 2.2 + (patina_mottle - 0.5) * 0.14 - end_grime * 0.12, 0.0, 1.0)
     mats["conv_roller"] = make_pbr_mat(
         "mat_conv_roller",
         base_img=_make_image("tex_conv_roller_alb", cr_alb, "sRGB"),
         orm_img=_make_image("tex_conv_roller_orm", cr_orm, "Non-Color"),
-        normal_img=_make_image("tex_conv_roller_norm", _height_to_normal(cr_h, 1.6), "Non-Color"),
-        normal_strength=0.34,
+        normal_img=_make_image("tex_conv_roller_norm", _height_to_normal(cr_h, 1.25), "Non-Color"),
+        normal_strength=0.26,
     )
 
     # 15. Metallic Treaded Steel Diamond-Plate (Shipping Bay Recessed Dock Levelers - catches overhead LED specular!)
@@ -1633,7 +1674,7 @@ class IndustrialMeshBuilder:
         tmp.faces.ensure_lookup_table()
         bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
         tmp_uv = tmp.loops.layers.uv.new("UVMap")
-        if uv_mode in ("panel_z", "panel_x", "carton") and local_extents is not None:
+        if uv_mode in ("panel_z", "panel_x", "carton", "cyl_len") and local_extents is not None:
             cx, cy, cz, sx, sy, sz = local_extents
             for f in tmp.faces:
                 n = f.normal
@@ -1651,6 +1692,10 @@ class IndustrialMeshBuilder:
                         v = (co.z - (cz - sz * 0.5)) / max(sz, 1e-5)
                         if n.x < 0:
                             u = 1.0 - u
+                        loop[tmp_uv].uv = (u, v)
+                    elif uv_mode == "cyl_len":
+                        u = (co.z - (cz - sz * 0.5)) / max(sz, 1e-5)
+                        v = (math.atan2(co.y - cy, co.x - cx) / (2.0 * math.pi)) + 0.5
                         loop[tmp_uv].uv = (u, v)
                     else:
                         if ax >= ay and ax >= az:
@@ -1679,7 +1724,7 @@ class IndustrialMeshBuilder:
                 continue
             nf.material_index = slot
             nf.smooth = smooth
-            if uv_mode in ("panel_z", "panel_x", "carton"):
+            if uv_mode in ("panel_z", "panel_x", "carton", "cyl_len"):
                 for l_src, l_dst in zip(f.loops, nf.loops):
                     l_dst[self.uv_layer].uv = l_src[tmp_uv].uv
             new_faces.append(nf)
@@ -1892,10 +1937,11 @@ def build_mach_cnc(mats):
     tr.build_object(parent=root, loc_gltf=(0.0, 1.00, 0.18))
 
     # Animated Child 2: Z-Axis Plunging Spindle Head Carriage (cnc_spindle_z) -> Rotating BT40 Spindle (cnc_spindle)
+    # Rests at y=1.56 so retracted endmill tip sits at y=1.215m (5.7cm cleanly above workpiece at 1.158m)
     spz = IndustrialMeshBuilder("cnc_spindle_z", mats)
     spz.add_box(0.0, 0.16, -0.06, 0.20, 0.26, 0.16, "sheet_charcoal", bevel=0.012, segments=2)
     spz.add_cyl(0.0, 0.06, 0.0, 0.105, 0.115, 0.20, "cast_iron", segs=18, bevel=0.008)
-    spz_obj = spz.build_object(parent=root, loc_gltf=(0.0, 1.54, 0.18))
+    spz_obj = spz.build_object(parent=root, loc_gltf=(0.0, 1.56, 0.18))
 
     sp = IndustrialMeshBuilder("cnc_spindle", mats)
     sp.add_cyl(0.0, 0.04, 0.0, 0.076, 0.092, 0.10, "stainless", segs=18, bevel=0.006)
@@ -2133,12 +2179,16 @@ def build_mach_wash(mats):
     root = make_empty("mach_wash")
     b = IndustrialMeshBuilder("mach_wash_body", mats)
 
-    # Heavy weathered brushed 316 stainless steel wash cabinet on bolted floor feet + perimeter base skirt (matches DSLR ref!)
+    # Heavy weathered brushed 316 stainless steel wash cabinet carved around a genuine open pass-through wash tunnel!
     for sx in (-0.42, 0.42):
         for sz in (-0.38, 0.38):
             b.add_cyl(sx, 0.022, sz, 0.048, 0.042, 0.044, "cast_iron", segs=12, bevel=0.003)
             b.add_cyl(sx, 0.060, sz, 0.018, 0.018, 0.042, "chrome", segs=8)
-    b.add_box(0.0, 0.96, 0.0, 0.92, 1.76, 0.88, "stainless_patina", bevel=0.020, segments=2, uv_scale=1.15)
+    # Split cabinet around open 3D recessed stainless wash chamber tunnel (y in [0.84, 1.33], z in [-0.25, +0.25], x in [-0.58, +0.58])
+    b.add_box(0.0, 0.460,  0.000, 0.92, 0.76, 0.88, "stainless_patina", bevel=0.016, segments=2, uv_scale=1.15)  # Lower sump tank
+    b.add_box(0.0, 1.585,  0.000, 0.92, 0.51, 0.88, "stainless_patina", bevel=0.016, segments=2, uv_scale=1.15)  # Upper spray plenum
+    b.add_box(0.0, 1.085,  0.345, 0.92, 0.49, 0.19, "stainless_patina", bevel=0.010, segments=1, uv_scale=1.15)  # Front (+Z) wall
+    b.add_box(0.0, 1.085, -0.345, 0.92, 0.49, 0.19, "stainless_patina", bevel=0.010, segments=1, uv_scale=1.15)  # Rear (-Z) wall
     # Welded stainless top crown lip & lower dark oil-patina sump drip rail catching specular bevel rim highlights
     b.add_box(0.0, 1.855, 0.0, 0.96, 0.036, 0.92, "stainless", bevel=0.008, segments=2)
     b.add_box(0.0, 0.105, 0.0, 0.96, 0.052, 0.92, "cast_iron", bevel=0.006, segments=1)
@@ -2153,18 +2203,80 @@ def build_mach_wash(mats):
     for bx_t in (-0.38, -0.14, 0.14, 0.38):
         b.add_cyl(bx_t, 1.855, 0.464, 0.007, 0.007, 0.008, "cast_iron", segs=6, rx=math.pi * 0.5)
 
-    # Recessed stainless inlet (-X) and outlet (+X) conveyor pass-through tunnel shrouds with bolted weld flanges!
-    for sx in (-0.50, 0.50):
-        sign_x = -1.0 if sx < 0 else 1.0
-        # Bolted stainless perimeter weld flange collar against cabinet wall
-        b.add_box(sign_x * 0.464, 1.06, 0.0, 0.026, 0.55, 0.62, "stainless", bevel=0.005, segments=1)
-        for rz in (-0.26, 0.0, 0.26):
-            for ry in (0.82, 1.30):
-                b.add_cyl(sign_x * 0.478, ry, rz, 0.008, 0.008, 0.010, "cast_iron", segs=6, rz=math.pi * 0.5)
-        b.add_box(sx, 1.06, 0.0, 0.16, 0.48, 0.54, "stainless_patina", bevel=0.010, segments=2)
-        b.add_box(sx + sign_x * 0.04, 1.06, 0.0, 0.09, 0.36, 0.44, "cast_iron", bevel=0.004)
-        # Hanging flexible dark rubber splash-curtain strip barrier inside tunnel mouth
-        b.add_box(sx - sign_x * 0.02, 1.08, 0.0, 0.022, 0.33, 0.42, "rubber", bevel=0.003)
+    # Genuine Open 3D Recessed Brushed-316 Stainless Wash Chamber Interior (>0.55m deep pass-through!)
+    # Bright brushed stainless interior side lining, ceiling reflector & sump drain deck so HDRI bounce illuminates chamber depth
+    b.add_box(0.0, 1.085,  0.244, 1.08, 0.46, 0.012, "stainless", bevel=0.002, segments=1, uv_scale=1.4)
+    b.add_box(0.0, 1.085, -0.244, 1.08, 0.46, 0.012, "stainless", bevel=0.002, segments=1, uv_scale=1.4)
+    b.add_box(0.0, 1.320,  0.000, 1.08, 0.014, 0.48, "stainless", bevel=0.002, segments=1, uv_scale=1.4)
+    b.add_box(0.0, 0.836,  0.000, 1.10, 0.018, 0.48, "stainless_patina", bevel=0.003, segments=1, uv_scale=1.4)
+    # Internal stainless conveyor guide rails & 4 pass-through stainless rollers inside the open wash chamber
+    for rz_g in (-0.215, 0.215):
+        b.add_box(0.0, 0.868, rz_g, 1.06, 0.032, 0.018, "galv_steel", bevel=0.002, segments=1)
+    for rx_in in (-0.36, -0.12, 0.12, 0.36):
+        b.add_cyl(rx_in, 0.855, 0.0, 0.026, 0.026, 0.42, "conv_roller", segs=12, rx=math.pi * 0.5, bevel=0.003, uv_mode="cyl_len")
+    # Internal overhead stainless steel wash spray header pipe + transverse spray arches + 3 turned brass mist spray nozzles!
+    # Positioned at y=1.205 and x=-0.34/-0.12/+0.14 so the stainless header & brass nozzles are unmistakably visible from eye-level!
+    b.add_cyl(0.0, 1.205, 0.0, 0.016, 0.016, 0.86, "stainless", segs=12, rz=math.pi * 0.5, bevel=0.002)
+    b.add_cyl(0.0, 1.265, 0.0, 0.014, 0.014, 0.110, "stainless", segs=10)
+    for hx_cl in (-0.34, 0.34):
+        b.add_box(hx_cl, 1.262, 0.0, 0.024, 0.112, 0.036, "cast_iron", bevel=0.002, segments=1)
+    for nx_spr in (-0.34, -0.12, 0.14):
+        # Overhead downward-pointing brass mist nozzle (hex union collar + flared brass atomizing tip)
+        b.add_cyl(nx_spr, 1.182, 0.0, 0.015, 0.015, 0.028, "brass", segs=6, bevel=0.002)
+        b.add_cyl(nx_spr, 1.154, 0.0, 0.012, 0.007, 0.028, "brass", segs=10, bevel=0.002)
+    # Transverse stainless mist arch near inlet (-0.32) with angled side brass nozzles clearly visible inside tunnel mouth!
+    b.add_cyl(-0.32, 1.205, 0.0, 0.012, 0.012, 0.42, "stainless", segs=10, rx=math.pi * 0.5)
+    for sz_n in (-0.20, 0.20):
+        b.add_cyl(-0.32, 1.11, sz_n, 0.012, 0.012, 0.19, "stainless", segs=10)
+        b.add_cyl(-0.32, 1.07, sz_n * 0.86, 0.012, 0.007, 0.028, "brass", segs=8, rx=(math.pi * 0.42 if sz_n > 0 else -math.pi * 0.42))
+    # Subtle recessed overhead wash-chamber bounce light strip illuminating brushed stainless interior walls
+    b.add_box(0.0, 1.310, -0.135, 0.84, 0.012, 0.052, "wash_chamber_light", bevel=0.002, segments=1)
+    b.add_box(0.0, 1.310,  0.135, 0.84, 0.012, 0.052, "wash_chamber_light", bevel=0.002, segments=1)
+
+    # Hollow 3D Brushed-Stainless Inlet (-X) and Outlet (+X) Conveyor Tunnel Shrouds + Split Wet Rubber Strip Curtains!
+    for sign_x in (-1.0, 1.0):
+        # 4-sided bolted stainless perimeter flange collar (open center, ZERO opaque flat-black block!)
+        fx_col = sign_x * 0.468
+        b.add_box(fx_col, 1.355,  0.000, 0.024, 0.056, 0.62, "stainless", bevel=0.004, segments=1)
+        b.add_box(fx_col, 0.818,  0.000, 0.024, 0.046, 0.62, "stainless", bevel=0.004, segments=1)
+        b.add_box(fx_col, 1.086,  0.282, 0.024, 0.490, 0.056, "stainless", bevel=0.004, segments=1)
+        b.add_box(fx_col, 1.086, -0.282, 0.024, 0.490, 0.056, "stainless", bevel=0.004, segments=1)
+        for rz in (-0.27, 0.0, 0.27):
+            for ry in (0.818, 1.355):
+                b.add_cyl(sign_x * 0.482, ry, rz, 0.007, 0.007, 0.010, "cast_iron", segs=6, rz=math.pi * 0.5)
+        # 4-sided hollow stainless hood shroud extending 0.12m proud of cabinet wall (x from +-0.46 to +-0.58)
+        sx_sh = sign_x * 0.525
+        b.add_box(sx_sh, 1.342,  0.000, 0.125, 0.026, 0.54, "stainless_patina", bevel=0.005, segments=1)  # Top shroud hood
+        b.add_box(sx_sh, 0.828,  0.000, 0.125, 0.022, 0.54, "stainless_patina", bevel=0.005, segments=1)  # Bottom drip lip
+        b.add_box(sx_sh, 1.085,  0.262, 0.125, 0.490, 0.024, "stainless_patina", bevel=0.005, segments=1)  # Front shroud wall
+        b.add_box(sx_sh, 1.085, -0.262, 0.125, 0.490, 0.024, "stainless_patina", bevel=0.005, segments=1)  # Rear shroud wall
+        # Stainless top strip-curtain retainer bar + 6 individual dark wet rubber strip flaps visibly parted open at center!
+        cx_curt = sign_x * 0.535
+        b.add_box(cx_curt, 1.320, 0.0, 0.018, 0.024, 0.49, "stainless", bevel=0.002, segments=1)
+        strip_specs = [
+            (-0.215, 0.34,  0.00, 0.03),
+            (-0.155, 0.30,  0.06, 0.08),
+            (-0.105, 0.22,  0.24, 0.24),  # Left-center flap visibly parted aside & pushed inward!
+            ( 0.105, 0.22, -0.24, 0.24),  # Right-center flap visibly parted aside & pushed inward!
+            ( 0.155, 0.30, -0.06, 0.08),
+            ( 0.215, 0.34,  0.00, 0.03),
+        ]
+        for sz_st, sh_st, tilt_rx, push_in in strip_specs:
+            # Hang downward from top bar y = 1.312; center flaps are shorter/splayed so deep chamber & brass nozzles show clearly!
+            sy_st = 1.312 - sh_st * 0.5
+            b.add_box(
+                cx_curt - sign_x * (push_in * 0.14),
+                sy_st,
+                sz_st,
+                0.008,
+                sh_st,
+                0.062,
+                "rubber_wet",
+                bevel=0.002,
+                segments=1,
+                rx=tilt_rx,
+                rz=-sign_x * push_in * 0.45,
+            )
 
     # Real 3D Recessed Double Maintenance Doors on Front (+Z) with Dark Neoprene Gasket Channels, Barrel Hinges & Sculpted T-Latches!
     b.add_box(-0.20, 1.08, 0.440, 0.40, 1.28, 0.016, "rubber", bevel=0.002, segments=1)
@@ -2176,17 +2288,19 @@ def build_mach_wash(mats):
     for ly in (0.72, 1.44):
         b.add_compression_latch(-0.042, ly, 0.466, facing="z_pos")
 
-    # Real 3D Recessed Double Service Doors on Left (-X) Side Wall (prominently facing the approaching conveyor, matches DSLR ref!)
+    # Left (-X) Service Access Hatches cleanly positioned ABOVE & BELOW the open conveyor wash tunnel (NEVER blocking tunnel mouth!)
     for dz_d in (-0.21, 0.21):
-        b.add_box(-0.462, 1.24, dz_d, 0.014, 1.06, 0.37, "rubber", bevel=0.002, segments=1)
-        b.add_box(-0.472, 1.24, dz_d, 0.020, 1.01, 0.335, "stainless_patina", bevel=0.007, segments=2)
-    # Stainless barrel hinges + sculpted 3D compression latches on left conveyor-facing doors
-    for hy in (0.90, 1.56):
-        b.add_cyl(-0.478, hy, -0.388, 0.009, 0.009, 0.052, "chrome", segs=10, bevel=0.002)
-        b.add_cyl(-0.478, hy,  0.388, 0.009, 0.009, 0.052, "chrome", segs=10, bevel=0.002)
-    for ly in (0.94, 1.52):
-        b.add_compression_latch(-0.484, ly, -0.055, facing="x_neg")
-        b.add_compression_latch(-0.484, ly,  0.055, facing="x_neg")
+        b.add_box(-0.462, 1.59, dz_d, 0.014, 0.38, 0.37, "rubber", bevel=0.002, segments=1)
+        b.add_box(-0.472, 1.59, dz_d, 0.018, 0.34, 0.335, "stainless_patina", bevel=0.006, segments=2)
+    b.add_cyl(-0.478, 1.59, -0.388, 0.009, 0.009, 0.052, "chrome", segs=10, bevel=0.002)
+    b.add_cyl(-0.478, 1.59,  0.388, 0.009, 0.009, 0.052, "chrome", segs=10, bevel=0.002)
+    b.add_compression_latch(-0.482, 1.59, -0.055, facing="x_neg")
+    b.add_compression_latch(-0.482, 1.59,  0.055, facing="x_neg")
+    # Lower sump inspection hatch cleanly below tunnel drip apron
+    b.add_box(-0.462, 0.46, 0.0, 0.014, 0.56, 0.68, "rubber", bevel=0.002, segments=1)
+    b.add_box(-0.472, 0.46, 0.0, 0.018, 0.51, 0.63, "stainless_patina", bevel=0.006, segments=2)
+    b.add_compression_latch(-0.482, 0.46, -0.24, facing="x_neg")
+    b.add_compression_latch(-0.482, 0.46,  0.24, facing="x_neg")
 
     # Extensive Flanged Copper Manifold Plumbing + Brass Hex Pipe Unions + Quarter-Turn Ball Valves + Wall Pipe Clamps (matches DSLR ref!)
     b.add_tube_path([(0.20, 0.16, 0.48), (0.20, 1.88, 0.48), (0.20, 1.94, 0.20), (0.20, 1.84, 0.05)], 0.018, "copper", segs=12)
@@ -2209,17 +2323,26 @@ def build_mach_wash(mats):
     # Twin Circular Curved-Glass Bourdon Pressure Gauges mounted prominently on front-right manifold (matches DSLR ref!)
     b.add_pressure_gauge(0.15, 1.56, 0.482, radius=0.048)
     b.add_pressure_gauge(0.31, 1.56, 0.482, radius=0.048)
-    # Blue pneumatic FRL filter-regulator solenoid block + clear bowls + adjust knob + curved rubber air hoses!
-    b.add_box(0.23, 0.96, 0.482, 0.17, 0.125, 0.068, "nozzle_blue", bevel=0.006, segments=2)
+    # Industrial muted SMC steel-blue pneumatic FRL filter-regulator block (#2c5878) + threaded brass air fittings & clear polycarbonate bowls!
+    b.add_box(0.23, 0.96, 0.482, 0.165, 0.118, 0.066, "frl_blue", bevel=0.006, segments=2)
+    b.add_box(0.23, 0.96, 0.514, 0.112, 0.072, 0.008, "cast_iron", bevel=0.002, segments=1)
+    # Threaded brass hex air inlet/outlet fittings flanking the FRL manifold
+    for bx_f in (0.136, 0.324):
+        b.add_cyl(bx_f, 0.96, 0.482, 0.017, 0.017, 0.026, "brass", segs=6, rz=math.pi * 0.5, bevel=0.002)
+        b.add_cyl(bx_f + (-0.018 if bx_f < 0.23 else 0.018), 0.96, 0.482, 0.011, 0.011, 0.020, "brass", segs=10, rz=math.pi * 0.5)
+    # Knurled black regulator pressure adjustment knobs on top
     b.add_cyl(0.19, 1.05, 0.482, 0.020, 0.022, 0.045, "cast_iron", segs=12, bevel=0.003)
     b.add_cyl(0.27, 1.05, 0.482, 0.020, 0.022, 0.045, "cast_iron", segs=12, bevel=0.003)
+    # Twin clear polycarbonate filter/lubricator bowls + internal brass sintered filter elements + chrome guard rings
     for fx in (0.19, 0.27):
-        b.add_cyl(fx, 0.85, 0.482, 0.024, 0.021, 0.105, "glass_tinted", segs=14, bevel=0.002)
-        b.add_cyl(fx, 0.85, 0.482, 0.015, 0.013, 0.088, "brass", segs=10)
-        b.add_cyl(fx, 0.79, 0.482, 0.016, 0.012, 0.022, "cast_iron", segs=10)
-    # Curved braided stainless & pneumatic coolant hoses looping from FRL block & manifold into cabinet side!
-    b.add_tube_path([(0.31, 0.94, 0.49), (0.43, 0.90, 0.47), (0.48, 0.98, 0.34), (0.46, 1.08, 0.24)], 0.011, "braided_hose", segs=8)
-    b.add_tube_path([(0.31, 0.98, 0.49), (0.41, 1.05, 0.48), (0.47, 1.14, 0.36)], 0.009, "nozzle_blue", segs=8)
+        b.add_cyl(fx, 0.85, 0.482, 0.024, 0.021, 0.105, "glass_polycarb", segs=14, bevel=0.002)
+        b.add_cyl(fx, 0.855, 0.482, 0.014, 0.012, 0.082, "brass", segs=10)
+        b.add_cyl(fx, 0.895, 0.482, 0.026, 0.026, 0.012, "stainless", segs=14, bevel=0.002)
+        b.add_cyl(fx, 0.815, 0.482, 0.023, 0.023, 0.010, "stainless", segs=14, bevel=0.002)
+        b.add_cyl(fx, 0.79, 0.482, 0.015, 0.011, 0.022, "brass", segs=8)
+    # Curved braided stainless & muted steel-blue pneumatic hoses looping from FRL block & manifold into cabinet side!
+    b.add_tube_path([(0.32, 0.94, 0.49), (0.43, 0.90, 0.47), (0.48, 0.98, 0.34), (0.46, 1.08, 0.24)], 0.011, "braided_hose", segs=8)
+    b.add_tube_path([(0.32, 0.98, 0.49), (0.41, 1.05, 0.48), (0.47, 1.14, 0.36)], 0.009, "frl_blue", segs=8)
     b.add_tube_path([(0.12, 0.72, 0.48), (0.04, 0.56, 0.47), (0.06, 0.34, 0.46), (0.14, 0.24, 0.45)], 0.011, "braided_hose", segs=8)
     b.add_cyl(0.46, 1.08, 0.24, 0.016, 0.016, 0.020, "brass", segs=6, rz=math.pi * 0.5)
     # Articulated black corrugated cable drag chain (e-chain loop) + brushed guide trough on right flank (matches DSLR ref!)
