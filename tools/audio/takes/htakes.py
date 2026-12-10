@@ -3,7 +3,8 @@ from direct import *
 import concurrent.futures as cf
 OUT = "/home/tim/dirac/docs/epiphany/proofs/r17_narrator_us/david_hints"; os.makedirs(OUT + "/takes/raw", exist_ok=True)
 VS = {"stability": 0.50, "similarity_boost": 0.8, "style": 0.15, "use_speaker_boost": True}
-LINES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lines.json")))
+HERE = os.path.dirname(os.path.abspath(__file__))
+LINES = {**json.load(open(os.path.join(HERE, "lines.json"))), **json.load(open(os.path.join(HERE, "popup_lines.json")))}
 CUE = " he said quietly, close and helpful."
 def one(job):
     cid, var, seed = job; text = LINES[cid]
