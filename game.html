@@ -3886,6 +3886,8 @@ body.workbenchActive #milestoneToastHost {
   let glbThermolockLoaded = false;
   let glbCrewLoaded = false;
   let glbCrewTemplate = null;
+  let glbFactoryMachinesLoaded = false;
+  let glbFactoryMachinesTemplate = null;
   let glbDynoNeedle = null;
   let glbShipLid = null;
   let glbPhoneHandset = null;
@@ -4249,6 +4251,103 @@ body.workbenchActive #milestoneToastHost {
         }
         if (factoryFloor && factoryFloor.onCrewGlbReady) {
           factoryFloor.onCrewGlbReady();
+        }
+      });
+    }
+
+    if (glbs.indexOf("assets/factory_machines.glb") !== -1) {
+      loader.load("assets/factory_machines.glb", function (gltf) {
+        const root = gltf.scene;
+        const calibrated = new Set();
+        root.traverse(function (o) {
+          if (o.isMesh) {
+            if (o.geometry) {
+              o.geometry.userData = o.geometry.userData || {};
+              o.geometry.userData.sharedFactoryTemplate = true;
+            }
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            let hasGlass = false;
+            let hasEmissive = false;
+            for (let mi = 0; mi < mats.length; mi++) {
+              const m = mats[mi];
+              if (!m) continue;
+              const nm = (m.name || "").toLowerCase();
+              if (nm.indexOf("glass") !== -1) hasGlass = true;
+              if (nm.indexOf("led_") !== -1 || nm.indexOf("gcode") !== -1 || nm.indexOf("hmi_") !== -1) hasEmissive = true;
+              if (calibrated.has(m)) continue;
+              calibrated.add(m);
+              m.userData = m.userData || {};
+              m.userData.sharedFactoryTemplate = true;
+              if (m.isMeshStandardMaterial) {
+                if (nm.indexOf("glass_lidar") !== -1) {
+                  m.transparent = true;
+                  m.opacity = 0.44;
+                  m.roughness = 0.06;
+                  m.metalness = 0.20;
+                  m.depthWrite = false;
+                  m.envMapIntensity = 1.65;
+                } else if (nm.indexOf("glass") !== -1) {
+                  m.transparent = true;
+                  m.opacity = 0.22;
+                  m.roughness = 0.06;
+                  m.metalness = 0.14;
+                  m.depthWrite = false;
+                  m.envMapIntensity = 1.45;
+                } else if (nm.indexOf("led_worklight") !== -1) {
+                  m.emissiveIntensity = 2.15;
+                  m.envMapIntensity = 0.35;
+                } else if (nm.indexOf("led_cyan") !== -1 || nm.indexOf("led_amber") !== -1) {
+                  m.emissiveIntensity = 2.25;
+                  m.envMapIntensity = 0.45;
+                } else if (nm.indexOf("led_green") !== -1 || nm.indexOf("led_red") !== -1) {
+                  m.emissiveIntensity = 1.95;
+                  m.envMapIntensity = 0.45;
+                } else if (nm.indexOf("gcode") !== -1 || nm.indexOf("hmi_") !== -1) {
+                  m.emissiveIntensity = 1.45;
+                  m.roughness = 0.14;
+                  m.envMapIntensity = 0.65;
+                } else if (nm.indexOf("stainless") !== -1 || nm.indexOf("chrome") !== -1 || nm.indexOf("brass") !== -1 || nm.indexOf("copper") !== -1) {
+                  m.envMapIntensity = 1.55;
+                } else if (nm.indexOf("cast_iron") !== -1) {
+                  m.envMapIntensity = 1.05;
+                } else if (nm.indexOf("rubber") !== -1 || nm.indexOf("wood") !== -1 || nm.indexOf("carton") !== -1) {
+                  m.envMapIntensity = 0.48;
+                } else {
+                  m.envMapIntensity = 1.22;
+                }
+                if (renderer && renderer.initTexture) {
+                  if (m.map) renderer.initTexture(m.map);
+                  if (m.normalMap) renderer.initTexture(m.normalMap);
+                  if (m.roughnessMap) renderer.initTexture(m.roughnessMap);
+                  if (m.metalnessMap) renderer.initTexture(m.metalnessMap);
+                  if (m.emissiveMap) renderer.initTexture(m.emissiveMap);
+                }
+              }
+            }
+            o.castShadow = !hasGlass && !hasEmissive;
+            o.receiveShadow = true;
+          }
+        });
+        glbFactoryMachinesTemplate = root;
+        // Pre-upload shared factory_machines.glb GPU buffers once on load so entering/exiting Factory Floor has +0/+0 delta
+        if (renderer && renderer.setRenderTarget) {
+          const prevRt = renderer.getRenderTarget();
+          const warmRt = new THREE.WebGLRenderTarget(1, 1);
+          const warmScene = new THREE.Scene();
+          const warmCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+          warmCam.position.set(0, 1.2, 5);
+          warmCam.lookAt(0, 1.0, 0);
+          const warmClone = root.clone(true);
+          warmClone.traverse(function (o) { if (o.isMesh) o.frustumCulled = false; });
+          warmScene.add(warmClone);
+          renderer.setRenderTarget(warmRt);
+          renderer.render(warmScene, warmCam);
+          renderer.setRenderTarget(prevRt);
+          warmRt.dispose();
+        }
+        glbFactoryMachinesLoaded = true;
+        if (factoryFloor && factoryFloor.onFactoryMachinesGlbReady) {
+          factoryFloor.onFactoryMachinesGlbReady();
         }
       });
     }
@@ -5821,6 +5920,7 @@ body.workbenchActive #milestoneToastHost {
     onOpenSaveDrawer: function () { toggleSaveDrawer(); },
     isSaveDrawerOpen: isSaveDrawerOpen,
     getCrewGlb: function () { return glbCrewLoaded ? glbCrewTemplate : null; },
+    getFactoryMachinesGlb: function () { return glbFactoryMachinesLoaded ? glbFactoryMachinesTemplate : null; },
     playSfx: function (id) { AudioMgr.playSfx(id); },
     toggleMute: function () { return AudioMgr.toggleMute(); },
     isMuted: function () { return AudioMgr.isMuted(); }
@@ -6410,7 +6510,7 @@ body.workbenchActive #milestoneToastHost {
       journeyCollapsed = !!collapsed;
       renderJourneyRibbon();
     },
-    getGlbStatus: function () { return { garage: glbGarageLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded }; },
+    getGlbStatus: function () { return { garage: glbGarageLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
     getWebGLMemory: function () {
       return {
         geometries: renderer.info.memory.geometries,
