@@ -322,20 +322,21 @@ async function main() {
     await page.waitForTimeout(500);
 
     // Shots: [name, position, look-at]. "t" shots are the playtester's four blind-test cameras; "p" shots are
-    // places a player can stand (eye height 1.6 m).
+    // places a player can stand (eye height 1.6 m). t1 to t4 and p7 follow the sedan layout (garage_world.js LAYOUT).
     const SHOTS = [
-      ["t1_dyno_hero", [-0.85, 1.21, -1.68], [-0.87, 1.03, -2.36]],
-      ["t2_dyno_macro", [-0.62, 1.13, -1.94], [-0.76, 1.06, -2.36]],
-      ["t3_car_bay_wide", [-0.02, 1.44, -1.78], [-2.28, 0.86, -1.10]],
-      ["t4_engine_bay", [-0.52, 1.38, -1.92], [-2.18, 0.78, -0.92]],
+      ["t1_dyno_hero", [-0.05, 1.21, -1.68], [-0.07, 1.03, -2.36]],
+      ["t2_dyno_macro", [0.18, 1.13, -1.94], [0.04, 1.06, -2.36]],
+      ["t3_car_bay_wide", [0.0, 1.44, -1.70], [-2.2, 0.86, -0.9]],
+      ["t4_engine_bay", [-0.62, 1.38, -1.80], [-2.05, 0.78, -1.30]],
       ["p1_back_wall", [0.9, 1.6, 0.6], [-0.4, 1.3, -3.15]],
       ["p2_left_wall_window", [0.9, 1.6, 1.4], [-3.4, 1.5, 0.6]],
       ["p3_house_door", [0.6, 1.6, 0.4], [3.4, 1.15, 0.8]],
       ["p4_garage_door", [0.4, 1.6, -1.4], [0.0, 1.2, 3.15]],
       ["p5_floor", [1.2, 1.6, 0.6], [-0.6, 0.0, -0.8]],
       ["p6_ceiling", [1.4, 1.6, 1.4], [-0.4, 3.0, -1.4]],
-      ["p7_wall_close", [1.9, 1.5, -2.2], [2.6, 1.3, -3.15]],
+      ["p7_wall_close", [-2.2, 1.5, -2.5], [-2.9, 1.3, -3.15]],
       ["p8_door_hardware", [-1.4, 1.6, 2.0], [-2.5, 2.0, 3.1]],
+      ["p9_driver_mirror", [-3.0, 1.45, -1.35], [-2.55, 1.05, -0.78]],
     ];
     const ONLY = (process.env.ONLY || "").split(",").filter(Boolean);
     const MODES = (process.env.MODES || "raster,pt").split(",");

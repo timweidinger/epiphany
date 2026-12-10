@@ -44,6 +44,28 @@
         "use_speaker_boost": true
       }
     },
+    "dale": {
+      "name": "Mike - Multi Trade Expert (Dale Pruitt, line supervisor, Halvorsen Stamping)",
+      "voice_id": "kSSJYNGo5Kev6qgwVloV",
+      "phone_eq": false,
+      "settings": {
+        "stability": 0.50,
+        "similarity_boost": 0.80,
+        "style": 0.20,
+        "use_speaker_boost": true
+      }
+    },
+    "linda": {
+      "name": "Claire - E-Learning & Corporate Training (Linda Marsh, HR, Halvorsen Stamping)",
+      "voice_id": "umwdC76NumBsGtudno3p",
+      "phone_eq": false,
+      "settings": {
+        "stability": 0.65,
+        "similarity_boost": 0.80,
+        "style": 0.05,
+        "use_speaker_boost": true
+      }
+    },
     "meridian": {
       "name": "Adam - Dominant, Firm (Arthur Vance, Meridian Auto)",
       "voice_id": "pNInz6obpgDQGcFmaJgB",
@@ -758,6 +780,183 @@
       "voice": "narrator_hint",
       "seed": 1,
       "text": "Phone's ringing. Better get it."
+    },
+    {
+      "id": "n_pro_open",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 1,
+      "say": "Roger had worked the end of line four, at Halvorsen Stamping, for eleven years.",
+      "next_text": " he said, low and unhurried, remembering.",
+      "text": "Roger had worked the end of line four at Halvorsen Stamping for eleven years."
+    },
+    {
+      "id": "n_open_pro",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 2,
+      "say": "He made it home with the needle in the red. By Saturday morning... the car was dripping on the floor.",
+      "text": "He made it home with the needle in the red. By Saturday morning, the car was dripping on the floor."
+    },
+    {
+      "id": "v_pro_dale_office",
+      "kind": "voice",
+      "voice": "dale",
+      "seed": 1,
+      "next_text": " he said quietly, tired, not unkind.",
+      "text": "Roger. Need you in the office a minute."
+    },
+    {
+      "id": "v_pro_dale_work",
+      "kind": "voice",
+      "voice": "dale",
+      "seed": 2,
+      "text": "It's not about your work."
+    },
+    {
+      "id": "v_pro_dale_sorry",
+      "kind": "voice",
+      "voice": "dale",
+      "seed": 2,
+      "text": "I'm sorry, Roger."
+    },
+    {
+      "id": "v_pro_linda_seat",
+      "kind": "voice",
+      "voice": "linda",
+      "seed": 1,
+      "next_text": " she said evenly, reading from a script.",
+      "text": "Have a seat, Roger. This won't take long."
+    },
+    {
+      "id": "v_pro_linda_cut",
+      "kind": "voice",
+      "voice": "linda",
+      "seed": 1,
+      "text": "Due to lost volume, Halvorsen is eliminating twelve positions on the press lines, effective today."
+    },
+    {
+      "id": "v_pro_linda_envelope",
+      "kind": "voice",
+      "voice": "linda",
+      "seed": 2,
+      "text": "Your final check and severance details are in the envelope."
+    },
+    {
+      "id": "v_pro_linda_badge",
+      "kind": "voice",
+      "voice": "linda",
+      "seed": 1,
+      "text": "I'll need your badge."
+    },
+    {
+      "id": "p_pro_early",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "say": "[dry, out of habit] Twenty minutes early. Again.",
+      "text": "Twenty minutes early. Again."
+    },
+    {
+      "id": "p_pro_flyer",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "That's new."
+    },
+    {
+      "id": "p_pro_nothing",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Probably nothing."
+    },
+    {
+      "id": "p_pro_rhythm",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Same bracket. Eleven years."
+    },
+    {
+      "id": "p_pro_stopped",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "That's not a jam."
+    },
+    {
+      "id": "p_pro_minute",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "A minute."
+    },
+    {
+      "id": "p_pro_eleven",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Eleven years."
+    },
+    {
+      "id": "p_pro_dont_look",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Don't look at anybody."
+    },
+    {
+      "id": "p_pro_money",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "say": "[quiet fear, practical] House payment's due on the first.",
+      "text": "House payment's due on the first."
+    },
+    {
+      "id": "p_pro_badge",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Can't even clock out."
+    },
+    {
+      "id": "p_pro_okay",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "Okay. Get to the car."
+    },
+    {
+      "id": "p_pro_gauge",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "No. Not today."
+    },
+    {
+      "id": "p_pro_kidding",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 2,
+      "text": "You've got to be kidding me."
+    },
+    {
+      "id": "a_plant_floor",
+      "kind": "ambience",
+      "secs": 20.0,
+      "loop": true,
+      "influence": 0.5,
+      "prompt": "Inside a large American metal stamping plant during a shift: heavy mechanical presses thumping in a steady rhythm in the distance, a conveyor rattling, short bursts of compressed air, a forklift reversing beeper far away, a big echoing steel hall. Clean high-fidelity stereo field recording, no music, no voices."
+    },
+    {
+      "id": "a_plant_stopped",
+      "kind": "ambience",
+      "secs": 20.0,
+      "loop": true,
+      "influence": 0.5,
+      "prompt": "Empty industrial factory hall with all machines switched off: steady low ventilation hum, an occasional soft tick of cooling metal, quiet large-room air tone. Clean high-fidelity stereo field recording, no people, no voices, no laughter, no footsteps, no music."
     },
     {
       "id": "hint_keys",

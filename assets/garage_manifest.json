@@ -161,8 +161,8 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 272297,
-  "objectCount": 41,
+  "totalTriangles": 272323,
+  "objectCount": 43,
   "objects": {
     "garage_floor": {
       "positionGltf": [
@@ -245,13 +245,22 @@
       "triangles": 348,
       "materials": 4
     },
-    "wall_charts": {
+    "wall_chart_0": {
       "positionGltf": [
         0.0,
         0.0,
         -0.0
       ],
-      "triangles": 240,
+      "triangles": 216,
+      "materials": 3
+    },
+    "wall_chart_1": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 24,
       "materials": 3
     },
     "floor_oil_stains": {
@@ -415,6 +424,15 @@
       ],
       "triangles": 800,
       "materials": 4
+    },
+    "prop_phone_keypad": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 26,
+      "materials": 1
     },
     "prop_phone_handset": {
       "positionGltf": [
