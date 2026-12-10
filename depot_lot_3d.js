@@ -81,6 +81,8 @@
     let prevToneMappingExposure = null;
     let prevOutputEncoding = null;
     let prevShadowAutoUpdate = null;
+    let prevShadowType = null;
+    let maxAniso = 8;
 
     // Owned WebGL resources for guaranteed +0/+0 leak teardown
     const ownedGeos = [];
@@ -126,97 +128,337 @@
     let raycaster = null;
     let tmpVec3 = null;
 
-    // ===================== Procedural Dawn PBR Textures =====================
-    function makeAsphaltTextures() {
-      const cCol = document.createElement("canvas");
-      cCol.width = 512;
-      cCol.height = 512;
-      const ctx = cCol.getContext("2d");
-      ctx.fillStyle = "#262a30";
-      ctx.fillRect(0, 0, 512, 512);
+    // ===================== Procedural Dawn PBR Textures (Albedo + Normal + Roughness) =====================
+    function buildNormalTexFromHeight(heightArr, w, h, strength, repX, repY) {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      for (let y = 0; y < h; y++) {
+        const ym = (y - 1 + h) % h;
+        const yp = (y + 1) % h;
+        for (let x = 0; x < w; x++) {
+          const xm = (x - 1 + w) % w;
+          const xp = (x + 1) % w;
+          const gx = (heightArr[y * w + xp] - heightArr[y * w + xm]) * strength;
+          const gy = (heightArr[yp * w + x] - heightArr[ym * w + x]) * strength;
+          const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
+          const idx = (y * w + x) * 4;
+          d[idx] = Math.max(0, Math.min(255, Math.round((-gx * inv * 0.5 + 0.5) * 255)));
+          d[idx + 1] = Math.max(0, Math.min(255, Math.round((-gy * inv * 0.5 + 0.5) * 255)));
+          d[idx + 2] = Math.max(0, Math.min(255, Math.round((inv * 0.5 + 0.5) * 255)));
+          d[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repX || 1, repY || 1);
+      tex.anisotropy = maxAniso;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      return tex;
+    }
 
-      // Fine mineral aggregate speckle
+    function buildRoughTexFromArray(roughArr, w, h, repX, repY) {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      for (let i = 0; i < w * h; i++) {
+        const v = Math.max(0, Math.min(255, Math.round(roughArr[i] * 255)));
+        const idx = i * 4;
+        d[idx] = v;
+        d[idx + 1] = v;
+        d[idx + 2] = v;
+        d[idx + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repX || 1, repY || 1);
+      tex.anisotropy = maxAniso;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      return tex;
+    }
+
+    function makeContactAoTexture() {
+      const c = document.createElement("canvas");
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext("2d");
+      const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+      g.addColorStop(0.0, "rgba(4,6,10,0.72)");
+      g.addColorStop(0.45, "rgba(4,6,10,0.38)");
+      g.addColorStop(0.78, "rgba(4,6,10,0.10)");
+      g.addColorStop(1.0, "rgba(4,6,10,0.0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    function makeAsphaltPBRMaps() {
+      const sz = 512;
+      const cCol = document.createElement("canvas");
+      cCol.width = sz;
+      cCol.height = sz;
+      const ctx = cCol.getContext("2d");
+      ctx.fillStyle = "#262a31";
+      ctx.fillRect(0, 0, sz, sz);
+
+      const heightArr = new Float32Array(sz * sz);
+      const roughArr = new Float32Array(sz * sz);
+      roughArr.fill(0.89);
+
       let seed = 918273;
       function rnd() {
         seed = (seed * 1664525 + 1013904223) >>> 0;
         return seed / 4294967296;
       }
-      for (let i = 0; i < 16000; i++) {
-        const x = rnd() * 512;
-        const y = rnd() * 512;
-        const v = Math.floor(24 + rnd() * 42);
+
+      // Fine mineral aggregate speckle (drives both albedo & micro-relief heightfield)
+      for (let i = 0; i < 24000; i++) {
+        const x = Math.floor(rnd() * sz);
+        const y = Math.floor(rnd() * sz);
+        const rVal = rnd();
+        const v = Math.floor(24 + rVal * 46);
         ctx.fillStyle = "rgb(" + v + "," + (v + 2) + "," + (v + 5) + ")";
         ctx.fillRect(x, y, 2, 2);
+        const hDelta = (rVal - 0.5) * 0.42;
+        heightArr[y * sz + x] += hDelta;
+        heightArr[y * sz + ((x + 1) % sz)] += hDelta * 0.6;
       }
-      // Subtle weathered patches and tar crack seams
-      for (let p = 0; p < 18; p++) {
-        const px = rnd() * 512;
-        const py = rnd() * 512;
-        const r = 24 + rnd() * 68;
-        const g = ctx.createRadialGradient(px, py, 2, px, py, r);
-        g.addColorStop(0, "rgba(14,16,20,0.34)");
+
+      // Damp 6:30 AM morning-dew patches & shallow drainage sheen pools
+      const dampPools = [];
+      for (let p = 0; p < 16; p++) {
+        const px = rnd() * sz;
+        const py = rnd() * sz;
+        const r = 34 + rnd() * 76;
+        dampPools.push([px, py, r]);
+        const g = ctx.createRadialGradient(px, py, 3, px, py, r);
+        g.addColorStop(0, "rgba(11,13,17,0.48)");
+        g.addColorStop(0.55, "rgba(14,17,22,0.24)");
         g.addColorStop(1, "rgba(14,16,20,0)");
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(px, py, r, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.strokeStyle = "rgba(12,13,16,0.68)";
-      ctx.lineWidth = 2;
-      for (let cr = 0; cr < 6; cr++) {
+      for (let y = 0; y < sz; y++) {
+        for (let x = 0; x < sz; x++) {
+          let wet = 0;
+          for (let p = 0; p < dampPools.length; p++) {
+            const dx = Math.min(Math.abs(x - dampPools[p][0]), sz - Math.abs(x - dampPools[p][0]));
+            const dy = Math.min(Math.abs(y - dampPools[p][1]), sz - Math.abs(y - dampPools[p][1]));
+            const d = Math.hypot(dx, dy) / dampPools[p][2];
+            if (d < 1.0) {
+              const w = (1.0 - d * d) * (1.0 - d * d);
+              if (w > wet) wet = w;
+            }
+          }
+          const idx = y * sz + x;
+          // Damp morning-dew specular variation (0.20 glossy wet sheen -> 0.90 dry aggregate)
+          roughArr[idx] = 0.90 - wet * 0.68 + heightArr[idx] * 0.08;
+          if (wet > 0.25) heightArr[idx] *= (1.0 - wet * 0.65);
+        }
+      }
+
+      // Sinuous tar-sealed cracks carved into both albedo & normal heightfield
+      ctx.strokeStyle = "rgba(9,10,13,0.78)";
+      ctx.lineWidth = 2.4;
+      for (let cr = 0; cr < 8; cr++) {
         ctx.beginPath();
-        let cx = rnd() * 512;
-        let cy = rnd() * 512;
+        let cx = rnd() * sz;
+        let cy = rnd() * sz;
         ctx.moveTo(cx, cy);
-        for (let s = 0; s < 10; s++) {
-          cx += (rnd() - 0.5) * 44;
-          cy += 18 + rnd() * 34;
-          ctx.lineTo(cx, cy);
+        for (let s = 0; s < 12; s++) {
+          const nx = cx + (rnd() - 0.5) * 44;
+          const ny = cy + 16 + rnd() * 34;
+          ctx.lineTo(nx, ny);
+          for (let t = 0; t <= 16; t++) {
+            const ix = ((Math.round(cx + (nx - cx) * (t / 16)) % sz) + sz) % sz;
+            const iy = ((Math.round(cy + (ny - cy) * (t / 16)) % sz) + sz) % sz;
+            heightArr[iy * sz + ix] -= 0.72;
+            roughArr[iy * sz + ix] = Math.min(roughArr[iy * sz + ix], 0.36);
+          }
+          cx = nx;
+          cy = ny;
         }
         ctx.stroke();
       }
 
-      const tex = trackTex(new THREE.CanvasTexture(cCol));
-      tex.encoding = THREE.sRGBEncoding;
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(9, 9);
-      tex.anisotropy = 4;
-      return tex;
+      const map = trackTex(new THREE.CanvasTexture(cCol));
+      map.encoding = THREE.sRGBEncoding;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(9, 9);
+      map.anisotropy = maxAniso;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.8, 9, 9);
+      const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, 9, 9);
+
+      // Upgrade albedo, Sobel normal, and damp-dew roughness in-place from photographic plate (zero extra textures!)
+      if (typeof Image !== "undefined") {
+        const plateImg = new Image();
+        plateImg.onload = function () {
+          if (!mounted) return;
+          ctx.drawImage(plateImg, 0, 0, sz, sz);
+          // Re-apply subtle 6:30 AM damp morning-dew darkening pools over real asphalt photography
+          for (let p = 0; p < dampPools.length; p++) {
+            const px = dampPools[p][0], py = dampPools[p][1], r = dampPools[p][2];
+            const g = ctx.createRadialGradient(px, py, 3, px, py, r);
+            g.addColorStop(0, "rgba(6,8,12,0.44)");
+            g.addColorStop(0.55, "rgba(10,12,17,0.20)");
+            g.addColorStop(1, "rgba(10,12,17,0)");
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(px, py, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          const pxData = ctx.getImageData(0, 0, sz, sz).data;
+          const hPhoto = new Float32Array(sz * sz);
+          for (let i = 0; i < sz * sz; i++) {
+            const p4 = i * 4;
+            hPhoto[i] = (pxData[p4] * 0.299 + pxData[p4 + 1] * 0.587 + pxData[p4 + 2] * 0.114) / 255.0;
+          }
+          const nCanvas = normalMap.image;
+          const nCtx = nCanvas.getContext("2d");
+          const nImg = nCtx.createImageData(sz, sz);
+          const nd = nImg.data;
+          for (let y = 0; y < sz; y++) {
+            const ym = (y - 1 + sz) % sz;
+            const yp = (y + 1) % sz;
+            for (let x = 0; x < sz; x++) {
+              const xm = (x - 1 + sz) % sz;
+              const xp = (x + 1) % sz;
+              const gx = (hPhoto[y * sz + xp] - hPhoto[y * sz + xm]) * 2.8;
+              const gy = (hPhoto[yp * sz + x] - hPhoto[ym * sz + x]) * 2.8;
+              const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
+              const idx = (y * sz + x) * 4;
+              nd[idx] = Math.max(0, Math.min(255, Math.round((-gx * inv * 0.5 + 0.5) * 255)));
+              nd[idx + 1] = Math.max(0, Math.min(255, Math.round((-gy * inv * 0.5 + 0.5) * 255)));
+              nd[idx + 2] = Math.max(0, Math.min(255, Math.round((inv * 0.5 + 0.5) * 255)));
+              nd[idx + 3] = 255;
+            }
+          }
+          nCtx.putImageData(nImg, 0, 0);
+          map.needsUpdate = true;
+          normalMap.needsUpdate = true;
+        };
+        plateImg.src = "assets/pbr_plates/asphalt_wet_parking.jpg";
+      }
+      return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
 
-    function makeConcreteTexture() {
+    function makeConcretePBRMaps() {
+      const sz = 512;
       const c = document.createElement("canvas");
-      c.width = 512;
-      c.height = 512;
+      c.width = sz;
+      c.height = sz;
       const ctx = c.getContext("2d");
-      ctx.fillStyle = "#7a7d80";
-      ctx.fillRect(0, 0, 512, 512);
+      ctx.fillStyle = "#7c7f82";
+      ctx.fillRect(0, 0, sz, sz);
+
+      const heightArr = new Float32Array(sz * sz);
+      const roughArr = new Float32Array(sz * sz);
+      roughArr.fill(0.88);
+
       let s = 44123;
       function rnd() { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }
-      for (let i = 0; i < 8000; i++) {
-        const v = Math.floor(104 + rnd() * 34);
+      for (let i = 0; i < 12000; i++) {
+        const x = Math.floor(rnd() * sz);
+        const y = Math.floor(rnd() * sz);
+        const rv = rnd();
+        const v = Math.floor(104 + rv * 36);
         ctx.fillStyle = "rgb(" + v + "," + v + "," + (v - 2) + ")";
-        ctx.fillRect(rnd() * 512, rnd() * 512, 3, 2);
+        ctx.fillRect(x, y, 4, 2);
+        heightArr[y * sz + x] += (rv - 0.5) * 0.35;
+        roughArr[y * sz + x] = 0.80 + rv * 0.16;
       }
-      // Sidewalk expansion joints
-      ctx.strokeStyle = "rgba(38,40,44,0.65)";
+      // Subtle weathered broom-finish streaks & damp edge staining
+      for (let y = 0; y < sz; y += 2) {
+        const streak = Math.sin(y * 0.37) * 0.08;
+        for (let x = 0; x < sz; x++) heightArr[y * sz + x] += streak;
+      }
+      // Deeply scored sidewalk expansion joints (albedo + normal)
+      ctx.strokeStyle = "rgba(32,34,38,0.72)";
       ctx.lineWidth = 3;
-      for (let gx = 0; gx <= 512; gx += 128) {
-        ctx.beginPath();
-        ctx.moveTo(gx, 0);
-        ctx.lineTo(gx, 512);
-        ctx.stroke();
+      for (let gx = 0; gx <= sz; gx += 128) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, sz); ctx.stroke();
+        const cx = gx % sz;
+        for (let y = 0; y < sz; y++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            heightArr[y * sz + ((cx + dx + sz) % sz)] -= 0.85;
+          }
+        }
       }
-      ctx.beginPath();
-      ctx.moveTo(0, 256);
-      ctx.lineTo(512, 256);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 256); ctx.lineTo(sz, 256); ctx.stroke();
+      for (let x = 0; x < sz; x++) {
+        for (let dy = -1; dy <= 1; dy++) heightArr[(256 + dy) * sz + x] -= 0.85;
+      }
 
-      const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.encoding = THREE.sRGBEncoding;
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(8, 2);
-      return tex;
+      const map = trackTex(new THREE.CanvasTexture(c));
+      map.encoding = THREE.sRGBEncoding;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(8, 2);
+      map.anisotropy = maxAniso;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.5, 8, 2);
+      const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, 8, 2);
+      return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
+    }
+
+    function makeCorrugatedFacadePBRMaps(baseHex, ribCount, horizontal, repX, repY) {
+      const sz = 256;
+      const c = document.createElement("canvas");
+      c.width = sz;
+      c.height = sz;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, sz, sz);
+
+      const heightArr = new Float32Array(sz * sz);
+      const roughArr = new Float32Array(sz * sz);
+      let s = horizontal ? 71923 : 61417;
+      function rnd() { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }
+
+      for (let y = 0; y < sz; y++) {
+        for (let x = 0; x < sz; x++) {
+          const coord = horizontal ? y : x;
+          const phase = (coord / sz) * ribCount * Math.PI * 2;
+          const rib = Math.sin(phase) * 0.5 + 0.5;
+          const grit = (rnd() - 0.5) * 0.14;
+          const h = rib * 0.85 + grit;
+          heightArr[y * sz + x] = h;
+          roughArr[y * sz + x] = (horizontal ? 0.42 : 0.62) + (1.0 - rib) * 0.16 + grit * 0.2;
+        }
+      }
+      // Subtle rib shadow bands & vertical rain streaks on warehouse facade
+      for (let i = 0; i < ribCount; i++) {
+        const pos = (i / ribCount) * sz;
+        const step = sz / ribCount;
+        ctx.fillStyle = "rgba(14,18,24,0.18)";
+        if (horizontal) ctx.fillRect(0, pos, sz, step * 0.38);
+        else ctx.fillRect(pos, 0, step * 0.36, sz);
+        ctx.fillStyle = "rgba(255,255,255,0.08)";
+        if (horizontal) ctx.fillRect(0, pos + step * 0.5, sz, step * 0.22);
+        else ctx.fillRect(pos + step * 0.48, 0, step * 0.20, sz);
+      }
+
+      const map = trackTex(new THREE.CanvasTexture(c));
+      map.encoding = THREE.sRGBEncoding;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(repX, repY);
+      map.anisotropy = maxAniso;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.7, repX, repY);
+      const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, repX, repY);
+      return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
 
     function makeWarehouseSignTexture() {
@@ -224,7 +466,6 @@
       c.width = 1024;
       c.height = 256;
       const ctx = c.getContext("2d");
-      // Iconic Contractor Burnt-Orange Fascia Signboard
       const grad = ctx.createLinearGradient(0, 0, 0, 256);
       grad.addColorStop(0, "#d9561a");
       grad.addColorStop(1, "#b84412");
@@ -253,27 +494,66 @@
       return tex;
     }
 
-    function makeLumberTexture() {
+    function makeLumberPBRMaps() {
+      const sz = 256;
       const c = document.createElement("canvas");
-      c.width = 256;
-      c.height = 256;
+      c.width = sz;
+      c.height = sz;
       const ctx = c.getContext("2d");
       ctx.fillStyle = "#bfa073";
-      ctx.fillRect(0, 0, 256, 256);
-      // Stacked pine 2x4 courses
+      ctx.fillRect(0, 0, sz, sz);
+
+      const heightArr = new Float32Array(sz * sz);
+      // Stacked pine 2x4 courses with organic grain striations & shadow seams
       for (let row = 0; row < 12; row++) {
-        const y = row * 21.3;
-        const shade = 165 + ((row * 19) % 32);
+        const y0 = Math.floor(row * (sz / 12));
+        const y1 = Math.floor((row + 1) * (sz / 12));
+        const shade = 166 + ((row * 19) % 34);
         ctx.fillStyle = "rgb(" + shade + "," + Math.floor(shade * 0.80) + "," + Math.floor(shade * 0.56) + ")";
-        ctx.fillRect(0, y, 256, 19.5);
-        ctx.fillStyle = "rgba(55,38,18,0.45)";
-        ctx.fillRect(0, y + 19.5, 256, 1.8);
+        ctx.fillRect(0, y0, sz, y1 - y0 - 2);
+        // Subtle pine grain streaks
+        ctx.strokeStyle = "rgba(92,62,28,0.22)";
+        ctx.lineWidth = 1;
+        for (let g = 0; g < 3; g++) {
+          ctx.beginPath();
+          const gy = y0 + 4 + g * 5;
+          ctx.moveTo(0, gy);
+          ctx.quadraticCurveTo(sz * 0.5, gy + ((row + g) % 2 === 0 ? 3 : -3), sz, gy);
+          ctx.stroke();
+        }
+        ctx.fillStyle = "rgba(48,32,14,0.58)";
+        ctx.fillRect(0, y1 - 2, sz, 2);
+        for (let y = y0; y < y1; y++) {
+          const seam = y >= y1 - 2 ? -0.9 : 0.0;
+          for (let x = 0; x < sz; x++) {
+            heightArr[y * sz + x] = seam + Math.sin(x * 0.08 + row * 1.7 + Math.sin(y * 0.4)) * 0.16;
+          }
+        }
       }
       // Black steel banding straps
-      ctx.fillStyle = "#1f2328";
-      ctx.fillRect(46, 0, 8, 256);
-      ctx.fillRect(202, 0, 8, 256);
+      ctx.fillStyle = "#1d2126";
+      ctx.fillRect(46, 0, 8, sz);
+      ctx.fillRect(202, 0, 8, sz);
 
+      const map = trackTex(new THREE.CanvasTexture(c));
+      map.encoding = THREE.sRGBEncoding;
+      map.anisotropy = 4;
+      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 2.0, 1, 1);
+      return { map: map, normalMap: normalMap };
+    }
+
+    function makeSodiumConeTexture() {
+      const c = document.createElement("canvas");
+      c.width = 64;
+      c.height = 256;
+      const ctx = c.getContext("2d");
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0.0, "rgba(255,212,138,0.55)");
+      g.addColorStop(0.28, "rgba(255,186,96,0.22)");
+      g.addColorStop(0.75, "rgba(255,168,78,0.06)");
+      g.addColorStop(1.0, "rgba(255,160,68,0.0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 256);
       const tex = trackTex(new THREE.CanvasTexture(c));
       tex.encoding = THREE.sRGBEncoding;
       return tex;
@@ -300,7 +580,7 @@
       const pmrem = new THREE.PMREMGenerator(renderer);
       pmrem.compileEquirectangularShader();
       const envScene = new THREE.Scene();
-      envScene.background = new THREE.Color("#525f7a");
+      envScene.background = new THREE.Color("#526382");
 
       const tmpGeos = [];
       const tmpMats = [];
@@ -317,19 +597,22 @@
       }
 
       // Cool Detroit 6:30 AM dawn sky dome ceiling
-      addEnvPlane(28, 28, 0x5c82b8, 0, 10, 0, Math.PI / 2, 0);
-      // Warm golden-amber eastern sunrise wall (+X) & sun core
-      addEnvPlane(24, 12, 0xeb9846, 12, 3.0, 0, 0, -Math.PI / 2);
-      addEnvPlane(8, 5, 0xffe2a3, 11.5, 3.2, -3, 0, -Math.PI / 2);
+      addEnvPlane(30, 30, 0x628bc4, 0, 10, 0, Math.PI / 2, 0);
+      // Warm golden-amber eastern sunrise wall (+X) & brilliant sun disk reflection
+      addEnvPlane(26, 12, 0xf2a04e, 12, 3.0, 0, 0, -Math.PI / 2);
+      addEnvPlane(9, 5.5, 0xfff0be, 11.4, 3.4, -3, 0, -Math.PI / 2);
+      // Warm sodium parking-lot lamp highlight strips for wet asphalt specular bounce
+      addEnvPlane(2.4, 1.2, 0xffc670, -6.0, 6.2, 5.0, Math.PI / 2, 0);
+      addEnvPlane(2.4, 1.2, 0xffc670, 6.0, 6.2, 5.0, Math.PI / 2, 0);
       // Soft rose/amber north-south dawn horizon fill
-      addEnvPlane(24, 10, 0xb87654, 0, 2.8, -12, 0, 0);
-      addEnvPlane(24, 10, 0x996d5c, 0, 2.8, 12, 0, Math.PI);
+      addEnvPlane(26, 10, 0xc47e58, 0, 2.8, -12, 0, 0);
+      addEnvPlane(26, 10, 0xa87460, 0, 2.8, 12, 0, Math.PI);
       // Cool twilight slate western bounce (-X)
-      addEnvPlane(24, 12, 0x3b4d68, -12, 3.0, 0, 0, Math.PI / 2);
-      // Weathered dark asphalt ground bounce
-      addEnvPlane(28, 28, 0x262422, 0, -6, 0, -Math.PI / 2, 0);
+      addEnvPlane(26, 12, 0x425676, -12, 3.0, 0, 0, Math.PI / 2);
+      // Weathered dark damp asphalt ground bounce
+      addEnvPlane(30, 30, 0x262422, 0, -6, 0, -Math.PI / 2, 0);
 
-      const rt = pmrem.fromScene(envScene, 0.03);
+      const rt = pmrem.fromScene(envScene, 0.028);
       for (let i = 0; i < tmpGeos.length; i++) tmpGeos[i].dispose();
       for (let i = 0; i < tmpMats.length; i++) tmpMats[i].dispose();
       pmrem.dispose();
@@ -375,35 +658,94 @@
       }));
       env.add(new THREE.Mesh(skyGeo, skyMat));
 
-      // Shared calibrated PBR materials
-      const asphaltTex = makeAsphaltTextures();
-      const concreteTex = makeConcreteTexture();
+      // Shared calibrated photorealistic PBR materials (albedo + normal + roughness maps, low-moire rib pitch)
+      const asphaltPbr = makeAsphaltPBRMaps();
+      const concretePbr = makeConcretePBRMaps();
+      const facadePbr = makeCorrugatedFacadePBRMaps("#63686f", 8, false, 6, 1.5);
+      const rollupPbr = makeCorrugatedFacadePBRMaps("#9da4ac", 10, true, 1, 1.5);
       const signTex = makeWarehouseSignTexture();
-      const lumberTex = makeLumberTexture();
+      signTex.anisotropy = maxAniso;
+      const lumberPbr = makeLumberPBRMaps();
+      lumberPbr.map.anisotropy = maxAniso;
+      const sodiumConeTex = makeSodiumConeTexture();
       const steamTex = makeSteamSpriteTexture();
+      const contactAoTex = makeContactAoTexture();
+      const contactAoMat = trackMat(new THREE.MeshBasicMaterial({
+        map: contactAoTex,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false
+      }));
+      const aoPlaneGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
+      function addContactAo(parentObj, x, y, z, w, d) {
+        const m = new THREE.Mesh(aoPlaneGeo, contactAoMat);
+        m.rotation.x = -Math.PI * 0.5;
+        m.position.set(x, y, z);
+        m.scale.set(w, d, 1);
+        parentObj.add(m);
+      }
 
-      const asphaltMat = trackMat(new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.86, metalness: 0.04, envMapIntensity: 0.35 }));
-      const concreteMat = trackMat(new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.88, metalness: 0.02, envMapIntensity: 0.28 }));
-      const paintYellow = trackMat(new THREE.MeshStandardMaterial({ color: 0xc99c34, roughness: 0.80, metalness: 0.02, envMapIntensity: 0.22 }));
-      const depotOrange = trackMat(new THREE.MeshStandardMaterial({ color: 0xc94e18, roughness: 0.62, metalness: 0.12, envMapIntensity: 0.42 }));
-      const wallGray = trackMat(new THREE.MeshStandardMaterial({ color: 0x62676d, roughness: 0.82, metalness: 0.10, envMapIntensity: 0.30 }));
-      const wallTrim = trackMat(new THREE.MeshStandardMaterial({ color: 0x2c323a, roughness: 0.56, metalness: 0.42, envMapIntensity: 0.48 }));
-      const rollupMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.52, metalness: 0.45, envMapIntensity: 0.52 }));
-      const darkInterior = trackMat(new THREE.MeshStandardMaterial({ color: 0x2a2118, emissive: 0x5c3e1e, emissiveIntensity: 0.42, roughness: 0.90 }));
-      const glassMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2c3c4c, roughness: 0.16, metalness: 0.68, envMapIntensity: 1.15 }));
-      const bollardYellow = trackMat(new THREE.MeshStandardMaterial({ color: 0xd9a126, roughness: 0.48, metalness: 0.18, envMapIntensity: 0.40 }));
-      const lumberMat = trackMat(new THREE.MeshStandardMaterial({ map: lumberTex, roughness: 0.84, metalness: 0.02, envMapIntensity: 0.24 }));
-      const palletMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b5236, roughness: 0.90, metalness: 0.02 }));
-      const steelPoleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2f353d, roughness: 0.46, metalness: 0.72, envMapIntensity: 0.62 }));
-      const sodiumGlowMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffd089, emissive: 0xffa63d, emissiveIntensity: 2.2, roughness: 0.22 }));
-      const awningLampMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfff0d4, emissive: 0xffd699, emissiveIntensity: 1.6, roughness: 0.25 }));
-      const signMat = trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.52, metalness: 0.08, envMapIntensity: 0.38 }));
-      const cartOrange = trackMat(new THREE.MeshStandardMaterial({ color: 0xd65319, roughness: 0.50, metalness: 0.45, envMapIntensity: 0.45 }));
+      const asphaltMat = trackMat(new THREE.MeshStandardMaterial({
+        map: asphaltPbr.map,
+        normalMap: asphaltPbr.normalMap,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: asphaltPbr.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.08,
+        envMapIntensity: 0.92
+      }));
+      const concreteMat = trackMat(new THREE.MeshStandardMaterial({
+        map: concretePbr.map,
+        normalMap: concretePbr.normalMap,
+        normalScale: new THREE.Vector2(0.72, 0.72),
+        roughnessMap: concretePbr.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.02,
+        envMapIntensity: 0.42
+      }));
+      const paintYellow = trackMat(new THREE.MeshStandardMaterial({ color: 0xc99c34, normalMap: concretePbr.normalMap, normalScale: new THREE.Vector2(0.30, 0.30), roughness: 0.78, metalness: 0.02, envMapIntensity: 0.25 }));
+      const depotOrange = trackMat(new THREE.MeshStandardMaterial({ color: 0xc94e18, normalMap: facadePbr.normalMap, normalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.56, metalness: 0.16, envMapIntensity: 0.50 }));
+      const wallGray = trackMat(new THREE.MeshStandardMaterial({
+        map: facadePbr.map,
+        normalMap: facadePbr.normalMap,
+        normalScale: new THREE.Vector2(0.78, 0.78),
+        roughnessMap: facadePbr.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.22,
+        envMapIntensity: 0.48
+      }));
+      const wallTrim = trackMat(new THREE.MeshStandardMaterial({ color: 0x2c323a, roughness: 0.50, metalness: 0.50, envMapIntensity: 0.58 }));
+      const rollupMat = trackMat(new THREE.MeshStandardMaterial({
+        map: rollupPbr.map,
+        normalMap: rollupPbr.normalMap,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: rollupPbr.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.58,
+        envMapIntensity: 0.72
+      }));
+      const darkInterior = trackMat(new THREE.MeshStandardMaterial({ color: 0x2a2118, emissive: 0x5c3e1e, emissiveIntensity: 0.46, roughness: 0.90 }));
+      const glassMat = trackMat(new THREE.MeshPhysicalMaterial({ color: 0x2c3c4c, roughness: 0.08, metalness: 0.65, clearcoat: 0.9, envMapIntensity: 1.35 }));
+      const bollardYellow = trackMat(new THREE.MeshStandardMaterial({ color: 0xd9a126, roughness: 0.44, metalness: 0.22, envMapIntensity: 0.45 }));
+      const lumberMat = trackMat(new THREE.MeshStandardMaterial({
+        map: lumberPbr.map,
+        normalMap: lumberPbr.normalMap,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughness: 0.82,
+        metalness: 0.02,
+        envMapIntensity: 0.28
+      }));
+      const palletMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b5236, normalMap: lumberPbr.normalMap, normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.90, metalness: 0.02 }));
+      const steelPoleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2f353d, roughness: 0.42, metalness: 0.78, envMapIntensity: 0.72 }));
+      const sodiumGlowMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffd089, emissive: 0xffa63d, emissiveIntensity: 2.4, roughness: 0.20 }));
+      const awningLampMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfff0d4, emissive: 0xffd699, emissiveIntensity: 1.8, roughness: 0.22 }));
+      const signMat = trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.46, metalness: 0.10, envMapIntensity: 0.45 }));
+      const cartOrange = trackMat(new THREE.MeshStandardMaterial({ color: 0xd65319, roughness: 0.44, metalness: 0.50, envMapIntensity: 0.55 }));
       const tireMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.88, metalness: 0.04 }));
-      const rimMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x9aa4af, roughness: 0.32, metalness: 0.84, envMapIntensity: 0.85 }));
-      const truckNavy = trackMat(new THREE.MeshStandardMaterial({ color: 0x24364a, roughness: 0.44, metalness: 0.48, envMapIntensity: 0.75 }));
-      const truckWhite = trackMat(new THREE.MeshStandardMaterial({ color: 0xbec3c7, roughness: 0.46, metalness: 0.32, envMapIntensity: 0.65 }));
-      const chromeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb8c0c8, roughness: 0.22, metalness: 0.92, envMapIntensity: 1.0 }));
+      const rimMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x9aa4af, roughness: 0.26, metalness: 0.88, envMapIntensity: 0.95 }));
+      const truckNavy = trackMat(new THREE.MeshPhysicalMaterial({ color: 0x203248, roughness: 0.28, metalness: 0.56, clearcoat: 0.90, clearcoatRoughness: 0.12, envMapIntensity: 1.15 }));
+      const truckWhite = trackMat(new THREE.MeshPhysicalMaterial({ color: 0xc2c7cb, roughness: 0.30, metalness: 0.34, clearcoat: 0.88, clearcoatRoughness: 0.14, envMapIntensity: 1.05 }));
+      const chromeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb8c0c8, roughness: 0.16, metalness: 0.94, envMapIntensity: 1.15 }));
       const headlightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xffdf99, emissiveIntensity: 2.1, roughness: 0.2 }));
       const taillightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x9a1e16, emissive: 0xd42b1c, emissiveIntensity: 1.2, roughness: 0.3 }));
       const cupMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xdcd6cb, roughness: 0.78, metalness: 0.02 }));
@@ -566,9 +908,13 @@
         env.add(st);
       }
       addLumberStack(-7.4, -7.25, 2, 0.04);
+      addContactAo(env, -7.4, 0.156, -7.25, 3.1, 1.7);
       addLumberStack(-10.8, -7.05, 3, -0.03);
+      addContactAo(env, -10.8, 0.156, -7.05, 3.1, 1.7);
       addLumberStack(7.6, -7.25, 2, -0.05);
+      addContactAo(env, 7.6, 0.156, -7.25, 3.1, 1.7);
       addLumberStack(11.1, -7.15, 2, 0.02);
+      addContactAo(env, 11.1, 0.156, -7.15, 3.1, 1.7);
 
       // 5. Orange Flatbed Lumber Carts
       function addFlatbedCart(cx, cz, rotY) {
@@ -743,6 +1089,7 @@
           });
         }
 
+        addContactAo(tr, 0, 0.012, 0, 2.8, 6.2);
         env.add(tr);
       }
 
@@ -752,11 +1099,12 @@
       // 7. Tall Sodium-Vapor Parking Lot Light Poles (glowing softly at 6:30 AM dawn)
       const poleGeo = trackGeo(new THREE.CylinderGeometry(0.09, 0.15, 7.6, 10));
       const baseGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.36, 0.72, 10));
-      const coneGeo = trackGeo(new THREE.ConeGeometry(2.8, 6.8, 16, 1, true));
+      const coneGeo = trackGeo(new THREE.ConeGeometry(2.9, 6.8, 18, 1, true));
       const coneMat = trackMat(new THREE.MeshBasicMaterial({
-        color: 0xffb357,
+        color: 0xffb862,
+        map: sodiumConeTex,
         transparent: true,
-        opacity: 0.055,
+        opacity: 0.32,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending
@@ -837,6 +1185,7 @@
         holder.position.set(slot.x, 0.15, slot.z); // Standing on concrete sidewalk apron (y=0.15)
         holder.rotation.y = slot.rotY;
 
+        let torso = null;
         let armL = null;
         let armR = null;
         let forearmL = null;
@@ -848,6 +1197,7 @@
           const clone = glbSrc.clone(true);
           clone.scale.setScalar(arch.scale);
           holder.add(clone);
+          torso = findPivotByPrefix(clone, "torso");
           armL = findPivotByPrefix(clone, "arm_l");
           armR = findPivotByPrefix(clone, "arm_r");
           forearmL = findPivotByPrefix(clone, "forearm_l");
@@ -864,6 +1214,19 @@
           holder.add(fbHead);
           head = fbHead;
         }
+
+        // Grounded boot contact-AO shadow decal right beneath worker's boots on the concrete curb
+        const bootAoGeo = trackGeo(new THREE.PlaneGeometry(0.92, 0.78));
+        const bootAoMat = trackMat(new THREE.MeshBasicMaterial({
+          map: makeContactAoTexture(),
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false
+        }));
+        const bootAo = new THREE.Mesh(bootAoGeo, bootAoMat);
+        bootAo.rotation.x = -Math.PI * 0.5;
+        bootAo.position.set(0, 0.008, 0.02);
+        holder.add(bootAo);
 
         // Invisible generous raycast hitbox for effortless clicking/E interaction
         const hitBox = new THREE.Mesh(hitGeo, hitMat);
@@ -894,6 +1257,7 @@
           id: cand.id,
           root: holder,
           hitBox: hitBox,
+          torso: torso,
           armL: armL,
           armR: armR,
           forearmL: forearmL,
@@ -902,6 +1266,14 @@
           basePos: new THREE.Vector3(slot.x, 0.15, slot.z),
           baseRotY: slot.rotY,
           phase: i * 1.37 + 0.4,
+          breathHz: 0.22 + (i % 5) * 0.021,
+          swayHz: 0.075 + (i % 4) * 0.014,
+          gazeHold: 1.4 + (i % 3) * 0.9,
+          gazeTargetYaw: 0,
+          gazeTargetPitch: 0,
+          gazeCurYaw: 0,
+          gazeCurPitch: 0,
+          gazeStep: i,
           badgeEl: badgeEl,
           walkingOff: cand.status === "walked",
           walkProgress: cand.status === "walked" ? 1.0 : 0.0,
@@ -1361,53 +1733,60 @@
       if (mounted) return;
       mounted = true;
 
-      // Save host EffectComposer renderer state and enable ACESFilmic + sRGB for direct outdoor dawn PBR
+      // Save host EffectComposer renderer state and enable ACESFilmic + sRGB + PCFSoftShadowMap
       prevToneMapping = renderer.toneMapping;
       prevToneMappingExposure = renderer.toneMappingExposure;
       prevOutputEncoding = renderer.outputEncoding;
       prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
+      prevShadowType = renderer.shadowMap.type;
+      maxAniso = (renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
+        ? Math.min(16, renderer.capabilities.getMaxAnisotropy())
+        : 8;
       renderer.setRenderTarget(null);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.12;
+      renderer.toneMappingExposure = 0.96;
       renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.shadowMap.autoUpdate = true;
       renderer.shadowMap.needsUpdate = true;
 
       scene = new THREE.Scene();
-      scene.background = new THREE.Color("#3a4052");
-      scene.fog = new THREE.FogExp2("#69544e", 0.0115);
+      scene.background = new THREE.Color("#2b3244");
+      scene.fog = new THREE.FogExp2("#56433e", 0.0125);
 
       camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.08, 160);
       pmremTarget = buildDawnPMREM();
       scene.environment = pmremTarget.texture;
 
-      // 6:30 AM Detroit Dawn Lighting Rig:
-      // Low golden-amber eastern sunrise grazing diagonally across the parking lot onto the facade & workers!
-      const hemi = new THREE.HemisphereLight(0xa4c6ee, 0x5c4632, 1.55);
+      // Cinematic Chiaroscuro 6:30 AM Detroit Dawn Lighting Rig:
+      // Low cool ambient fill so shadow sides drop cleanly into deep contrast against golden sunrise key!
+      const hemi = new THREE.HemisphereLight(0x7ca2d6, 0x261d16, 0.44);
       scene.add(hemi);
 
-      const dirSun = new THREE.DirectionalLight(0xffbe74, 3.65);
-      dirSun.position.set(22, 11.5, 16);
+      const dirSun = new THREE.DirectionalLight(0xffb562, 3.45);
+      dirSun.position.set(22, 10.5, 16);
       dirSun.castShadow = true;
       dirSun.shadow.mapSize.set(2048, 2048);
       dirSun.shadow.camera.near = 2;
-      dirSun.shadow.camera.far = 68;
-      dirSun.shadow.camera.left = -22;
-      dirSun.shadow.camera.right = 22;
-      dirSun.shadow.camera.top = 18;
-      dirSun.shadow.camera.bottom = -18;
-      dirSun.shadow.bias = -0.0006;
+      dirSun.shadow.camera.far = 66;
+      dirSun.shadow.camera.left = -20;
+      dirSun.shadow.camera.right = 20;
+      dirSun.shadow.camera.top = 16;
+      dirSun.shadow.camera.bottom = -16;
+      dirSun.shadow.bias = -0.0005;
+      dirSun.shadow.normalBias = 0.025;
       dirSunLight = dirSun;
       scene.add(dirSun);
 
-      // Cool Detroit dawn sky rim fill from the west so shadows stay rich & readable
-      const dirRim = new THREE.DirectionalLight(0x88b4e8, 1.15);
-      dirRim.position.set(-18, 13, 12);
+      // Crisp cool-blue western dawn rim light carving shoulders, faces & hair from the dark horizon
+      const dirRim = new THREE.DirectionalLight(0x74a4e0, 0.78);
+      dirRim.position.set(-18, 12, -10);
       scene.add(dirRim);
 
-      // Warm contractor awning downlight bounce illuminating worker faces cleanly under the canopy
-      const awningFill = new THREE.PointLight(0xffe0b2, 48, 18, 2.0);
-      awningFill.position.set(0.0, 3.9, -4.4);
+      // Focused warm contractor awning soffit downlight pool under the canopy
+      const awningFill = new THREE.PointLight(0xffd49e, 22, 15, 2.0);
+      awningFill.position.set(0.0, 3.85, -4.6);
       scene.add(awningFill);
 
       fpPos = new THREE.Vector3(0.0, 1.66, 6.2);
@@ -1483,6 +1862,7 @@
       if (prevToneMappingExposure !== null) renderer.toneMappingExposure = prevToneMappingExposure;
       if (prevOutputEncoding !== null) renderer.outputEncoding = prevOutputEncoding;
       if (prevShadowAutoUpdate !== null) renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
+      if (prevShadowType !== null) renderer.shadowMap.type = prevShadowType;
       renderer.shadowMap.needsUpdate = true;
     }
 
@@ -1542,44 +1922,89 @@
         st.sprite.material.opacity = Math.sin(cyc * Math.PI) * 0.46;
       }
 
-      // 3. Animate standing day-laborer idle motion, face tracking, nods, walk-offs & floating badges
+      // 3. Animate standing day-laborers with lifelike asynchronous breathing, gaze saccades, weight shifts & gestures
       const halfW = window.innerWidth * 0.5;
       const halfH = window.innerHeight * 0.5;
       for (let i = 0; i < candidateActors.length; i++) {
         const a = candidateActors[i];
-        const t = elapsed * 1.8 + a.phase;
+        const breathRad = elapsed * (Math.PI * 2.0) * (a.breathHz || 0.25) + a.phase;
+        const breath = Math.sin(breathRad) * 0.5 + 0.5;
+        const swayRad = elapsed * (Math.PI * 2.0) * (a.swayHz || 0.09) + a.phase * 1.7;
 
         if (a.walkingOff) {
           a.walkProgress = Math.min(1.0, a.walkProgress + dt * 0.18);
           a.root.position.x = a.basePos.x + a.walkProgress * 12.5;
           a.root.rotation.y = Math.PI * 0.5;
-          if (a.armL) a.armL.rotation.x = Math.sin(elapsed * 6.5) * 0.32;
-          if (a.armR) a.armR.rotation.x = -Math.sin(elapsed * 6.5) * 0.32;
+          const stride = elapsed * 5.6 + a.phase;
+          if (a.torso) {
+            a.torso.rotation.x = 0.04;
+            a.torso.rotation.y = Math.sin(stride) * 0.06;
+            a.torso.rotation.z = Math.cos(stride) * 0.025;
+          }
+          if (a.armL) a.armL.rotation.x = Math.sin(stride) * 0.28;
+          if (a.armR) a.armR.rotation.x = -Math.sin(stride) * 0.28;
+          if (a.forearmL) a.forearmL.rotation.x = -0.14 + Math.max(0, Math.sin(stride)) * 0.14;
+          if (a.forearmR) a.forearmR.rotation.x = -0.14 + Math.max(0, -Math.sin(stride)) * 0.14;
         } else {
-          // Turn gently toward player when within 4.5m or talking
+          // Turn torso/root smoothly toward player when nearby or talking (feet stay firmly planted!)
           const dx = camera.position.x - a.root.position.x;
           const dz = camera.position.z - a.root.position.z;
           const dist = Math.hypot(dx, dz);
-          const targetRot = (dist < 4.8 || activeCandidateId === a.id) ? Math.atan2(dx, dz) : a.baseRotY;
+          const talking = activeCandidateId === a.id;
+          const engaged = dist < 4.8 || talking;
+          const targetRot = engaged ? Math.atan2(dx, dz) : a.baseRotY;
           let diff = targetRot - a.root.rotation.y;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          a.root.rotation.y += diff * Math.min(1, dt * 3.5);
+          a.root.rotation.y += diff * Math.min(1, dt * 3.2);
 
-          // Natural idle posture & talking gestures
-          const talking = activeCandidateId === a.id;
-          if (a.armL) a.armL.rotation.x = (talking ? -0.26 : -0.06) + Math.sin(t) * (talking ? 0.12 : 0.04);
-          if (a.armR) a.armR.rotation.x = (talking ? -0.32 : -0.10) + Math.cos(t * 1.1) * (talking ? 0.14 : 0.05);
-          if (a.forearmL) a.forearmL.rotation.x = talking ? -0.32 + Math.sin(t * 1.3) * 0.10 : -0.10;
-          if (a.forearmR) a.forearmR.rotation.x = talking ? -0.36 + Math.cos(t * 1.2) * 0.10 : -0.14;
+          // Organic idle weight shift & chest breathing on torso pivot (zero foot sliding!)
+          const weightShift = Math.sin(swayRad) * 0.022 + Math.sin(swayRad * 2.13 + a.phase) * 0.009;
+          if (a.torso) {
+            a.torso.rotation.x = (talking ? 0.045 : 0.010) + breath * 0.016;
+            a.torso.rotation.y = Math.sin(swayRad * 1.37) * (talking ? 0.024 : 0.045);
+            a.torso.rotation.z = weightShift;
+          }
+
+          // Natural asymmetric shoulder rise from breathing + realistic conversational arm gestures
+          const gWave = Math.sin(elapsed * 2.1 + a.phase) * Math.sin(elapsed * 0.87 + a.phase * 1.4);
+          const gWave2 = Math.cos(elapsed * 1.85 + a.phase * 0.7) * Math.sin(elapsed * 0.63 + a.phase);
+          if (a.armL) {
+            a.armL.rotation.x = (talking ? -0.22 + gWave * 0.14 : -0.04 + Math.sin(swayRad * 1.4) * 0.028);
+            a.armL.rotation.z = 0.015 + breath * 0.018;
+          }
+          if (a.armR) {
+            a.armR.rotation.x = (talking ? -0.28 + gWave2 * 0.16 : -0.07 + Math.cos(swayRad * 1.2) * 0.032);
+            a.armR.rotation.z = -0.015 - breath * 0.018;
+          }
+          if (a.forearmL) a.forearmL.rotation.x = talking ? (-0.28 + gWave * 0.12) : (-0.08 + breath * 0.02);
+          if (a.forearmR) a.forearmR.rotation.x = talking ? (-0.32 + gWave2 * 0.13) : (-0.11 + breath * 0.02);
+
+          // Realistic head gaze saccades with smooth ease-in-out turns & natural 2.2-4.6s hold pauses!
+          a.gazeHold -= dt;
+          if (a.gazeHold <= 0) {
+            a.gazeStep = (a.gazeStep + 1) % 6;
+            a.gazeHold = talking ? (1.8 + ((a.gazeStep * 7 + i) % 4) * 0.55) : (2.3 + ((a.gazeStep * 5 + i) % 5) * 0.52);
+            const lookPattern = talking
+              ? [[0.0, 0.02], [0.06, 0.01], [-0.05, 0.03], [0.02, -0.02], [-0.04, 0.01], [0.04, 0.02]]
+              : [[0.24, -0.02], [-0.22, 0.01], [0.04, 0.03], [-0.15, -0.04], [0.18, 0.02], [0.0, 0.0]];
+            const tgt = lookPattern[(a.gazeStep + i) % lookPattern.length];
+            a.gazeTargetYaw = tgt[0];
+            a.gazeTargetPitch = tgt[1];
+          }
+          const saccadeRate = Math.min(1, dt * 4.6);
+          a.gazeCurYaw += (a.gazeTargetYaw - a.gazeCurYaw) * saccadeRate;
+          a.gazeCurPitch += (a.gazeTargetPitch - a.gazeCurPitch) * saccadeRate;
+
           if (a.head) {
             let nod = 0;
             if (a.nodTimer > 0) {
               a.nodTimer = Math.max(0, a.nodTimer - dt);
-              nod = Math.sin(a.nodTimer * 12.0) * 0.18;
+              nod = Math.sin(a.nodTimer * 10.5) * Math.min(1.0, a.nodTimer * 2.0) * 0.15;
             }
-            a.head.rotation.x = nod + Math.sin(t * 0.65) * 0.03;
-            a.head.rotation.y = Math.sin(t * 0.45) * 0.08;
+            a.head.rotation.x = a.gazeCurPitch + nod - breath * 0.008;
+            a.head.rotation.y = a.gazeCurYaw;
+            a.head.rotation.z = -weightShift * 0.65 + (talking ? Math.sin(elapsed * 0.7 + a.phase) * 0.028 : 0.0);
           }
         }
 

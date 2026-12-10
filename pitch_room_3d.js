@@ -100,6 +100,8 @@
     let prevToneMappingExposure = null;
     let prevOutputEncoding = null;
     let prevShadowAutoUpdate = null;
+    let prevShadowType = null;
+    let maxAniso = 8;
 
     // Owned WebGL resources for guaranteed exact +0/+0 leak disposal
     const ownedGeos = [];
@@ -148,177 +150,478 @@
     let hudNotice = null;
     let tsDraft = null;
 
-    // ===================== Procedural Detroit High-Rise PBR Textures =====================
-    function makeWalnutTexture() {
+    // ===================== Procedural Detroit High-Rise PBR Textures (Albedo + Normal + Roughness) =====================
+    function buildNormalTexFromHeight(heightArr, w, h, strength, repX, repY) {
       const c = document.createElement("canvas");
-      c.width = 1024;
-      c.height = 512;
+      c.width = w;
+      c.height = h;
       const ctx = c.getContext("2d");
-      const base = ctx.createLinearGradient(0, 0, 1024, 0);
-      base.addColorStop(0, "#100805");
-      base.addColorStop(0.5, "#1b0e08");
-      base.addColorStop(1, "#0f0704");
-      ctx.fillStyle = base;
-      ctx.fillRect(0, 0, 1024, 512);
-
-      let seed = 88211;
-      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-
-      // Rich bookmatched dark espresso-walnut grain streaks
-      for (let i = 0; i < 240; i++) {
-        const y = rnd() * 512;
-        const amp = 3 + rnd() * 11;
-        const freq = 0.004 + rnd() * 0.008;
-        const dark = rnd() > 0.42;
-        ctx.strokeStyle = dark ? "rgba(8,4,2,0.46)" : "rgba(64,34,16,0.22)";
-        ctx.lineWidth = 1 + rnd() * 3.5;
-        ctx.beginPath();
-        for (let x = 0; x <= 1024; x += 32) {
-          const gy = y + Math.sin(x * freq + i) * amp;
-          if (x === 0) ctx.moveTo(x, gy);
-          else ctx.lineTo(x, gy);
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      for (let y = 0; y < h; y++) {
+        const ym = (y - 1 + h) % h;
+        const yp = (y + 1) % h;
+        for (let x = 0; x < w; x++) {
+          const xm = (x - 1 + w) % w;
+          const xp = (x + 1) % w;
+          const gx = (heightArr[y * w + xp] - heightArr[y * w + xm]) * strength;
+          const gy = (heightArr[yp * w + x] - heightArr[ym * w + x]) * strength;
+          const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
+          const idx = (y * w + x) * 4;
+          d[idx] = Math.max(0, Math.min(255, Math.round((-gx * inv * 0.5 + 0.5) * 255)));
+          d[idx + 1] = Math.max(0, Math.min(255, Math.round((-gy * inv * 0.5 + 0.5) * 255)));
+          d[idx + 2] = Math.max(0, Math.min(255, Math.round((inv * 0.5 + 0.5) * 255)));
+          d[idx + 3] = 255;
         }
-        ctx.stroke();
       }
-      ctx.fillStyle = "rgba(6,3,1,0.55)";
-      ctx.fillRect(0, 255, 1024, 2);
-
+      ctx.putImageData(img, 0, 0);
       const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.encoding = THREE.sRGBEncoding;
-      tex.anisotropy = 4;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repX || 1, repY || 1);
+      tex.anisotropy = maxAniso;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
       return tex;
     }
 
-    function makeOakFloorTexture() {
+    function buildRoughTexFromArray(roughArr, w, h, repX, repY) {
       const c = document.createElement("canvas");
-      c.width = 512;
-      c.height = 512;
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      for (let i = 0; i < w * h; i++) {
+        const v = Math.max(0, Math.min(255, Math.round(roughArr[i] * 255)));
+        const idx = i * 4;
+        d[idx] = v;
+        d[idx + 1] = v;
+        d[idx + 2] = v;
+        d[idx + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repX || 1, repY || 1);
+      tex.anisotropy = maxAniso;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      return tex;
+    }
+
+    function makeContactAoTexture() {
+      const c = document.createElement("canvas");
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext("2d");
+      const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+      g.addColorStop(0.0, "rgba(2,4,8,0.74)");
+      g.addColorStop(0.45, "rgba(2,4,8,0.38)");
+      g.addColorStop(0.78, "rgba(2,4,8,0.10)");
+      g.addColorStop(1.0, "rgba(2,4,8,0.0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    function makeWalnutPBRMaps() {
+      const w = 1024;
+      const h = 512;
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+
+      // Normal & roughness maps at crisp 512x256 for fast mount & rich wood-pore micro-relief
+      const nw = 512;
+      const nh = 256;
+      const heightArr = new Float32Array(nw * nh);
+      const roughArr = new Float32Array(nw * nh);
+
+      // Book-matched American Walnut cathedral grain mirrored symmetrically across center join (y = h/2)
+      for (let y = 0; y < h; y++) {
+        const my = y < h / 2 ? y : (h - 1 - y);
+        const ny = my / (h * 0.5);
+        for (let x = 0; x < w; x++) {
+          const nx = x / w;
+          const warp = Math.sin(nx * 6.28318 * 2.0 + Math.sin(ny * 5.0) * 1.1) * 0.14
+            + Math.sin(nx * 6.28318 * 5.0 - ny * 4.0) * 0.045;
+          const ringCoord = (ny * 9.5 + warp * 4.5 + Math.sin(nx * 9.0) * 0.45);
+          const cathedral = Math.sin(ringCoord * 6.28318) * 0.5 + 0.5;
+          const finePore = Math.sin(nx * 320.0 + ny * 38.0 + cathedral * 4.0) * 0.5 + 0.5;
+          const sapMix = 0.25 + 0.75 * Math.pow(cathedral, 0.72);
+          const centerSeam = Math.abs(y - h * 0.5) < 1.5 ? 0.42 : 1.0;
+
+          // Rich warm American walnut espresso-amber palette
+          const r = Math.max(0, Math.min(255, Math.round((24 + sapMix * 58 + finePore * 8) * centerSeam)));
+          const g = Math.max(0, Math.min(255, Math.round((13 + sapMix * 33 + finePore * 5) * centerSeam)));
+          const b = Math.max(0, Math.min(255, Math.round((8 + sapMix * 17 + finePore * 3) * centerSeam)));
+          const idx = (y * w + x) * 4;
+          d[idx] = r;
+          d[idx + 1] = g;
+          d[idx + 2] = b;
+          d[idx + 3] = 255;
+
+          if ((x & 1) === 0 && (y & 1) === 0) {
+            const ni = (y >> 1) * nw + (x >> 1);
+            heightArr[ni] = (cathedral * 0.55 + finePore * 0.45) * centerSeam;
+            // Hand-rubbed lacquer varnish micro-variation (multiplied by roughness: 0.18 on tableMat)
+            roughArr[ni] = 0.78 + (1.0 - finePore) * 0.20;
+          }
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+
+      const map = trackTex(new THREE.CanvasTexture(c));
+      map.encoding = THREE.sRGBEncoding;
+      map.anisotropy = maxAniso;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      const normalMap = buildNormalTexFromHeight(heightArr, nw, nh, 1.15, 1, 1);
+      const roughnessMap = buildRoughTexFromArray(roughArr, nw, nh, 1, 1);
+
+      // Upgrade conference table in-place from real photographic American Walnut veneer plate (zero extra textures!)
+      if (typeof Image !== "undefined") {
+        const plateImg = new Image();
+        plateImg.onload = function () {
+          if (!mounted) return;
+          ctx.save();
+          ctx.translate(w * 0.5, h * 0.5);
+          ctx.rotate(Math.PI * 0.5);
+          ctx.drawImage(plateImg, -h * 0.5, -w * 0.5, h, w);
+          ctx.restore();
+          // Rich executive espresso-varnish depth & crisp book-match center seam
+          ctx.fillStyle = "rgba(14, 7, 3, 0.42)";
+          ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = "rgba(10, 5, 2, 0.60)";
+          ctx.fillRect(0, Math.floor(h * 0.5) - 1, w, 2);
+
+          const px = ctx.getImageData(0, 0, w, h).data;
+          const hPhoto = new Float32Array(nw * nh);
+          const rPhoto = new Float32Array(nw * nh);
+          for (let y = 0; y < nh; y++) {
+            for (let x = 0; x < nw; x++) {
+              const p4 = ((y << 1) * w + (x << 1)) * 4;
+              const lum = (px[p4] * 0.299 + px[p4 + 1] * 0.587 + px[p4 + 2] * 0.114) / 255.0;
+              const ni = y * nw + x;
+              hPhoto[ni] = lum;
+              rPhoto[ni] = 0.72 + (1.0 - lum) * 0.24;
+            }
+          }
+          const nCanvas = normalMap.image;
+          const nCtx = nCanvas.getContext("2d");
+          const nImg = nCtx.createImageData(nw, nh);
+          const nd = nImg.data;
+          for (let y = 0; y < nh; y++) {
+            const ym = (y - 1 + nh) % nh;
+            const yp = (y + 1) % nh;
+            for (let x = 0; x < nw; x++) {
+              const xm = (x - 1 + nw) % nw;
+              const xp = (x + 1) % nw;
+              const gx = (hPhoto[y * nw + xp] - hPhoto[y * nw + xm]) * 1.45;
+              const gy = (hPhoto[yp * nw + x] - hPhoto[ym * nw + x]) * 1.45;
+              const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
+              const idx = (y * nw + x) * 4;
+              nd[idx] = Math.max(0, Math.min(255, Math.round((-gx * inv * 0.5 + 0.5) * 255)));
+              nd[idx + 1] = Math.max(0, Math.min(255, Math.round((-gy * inv * 0.5 + 0.5) * 255)));
+              nd[idx + 2] = Math.max(0, Math.min(255, Math.round((inv * 0.5 + 0.5) * 255)));
+              nd[idx + 3] = 255;
+            }
+          }
+          nCtx.putImageData(nImg, 0, 0);
+          const rCanvas = roughnessMap.image;
+          const rCtx = rCanvas.getContext("2d");
+          const rImg = rCtx.createImageData(nw, nh);
+          const rd = rImg.data;
+          for (let i = 0; i < nw * nh; i++) {
+            const rv = Math.max(0, Math.min(255, Math.round(rPhoto[i] * 255)));
+            const idx = i * 4;
+            rd[idx] = rd[idx + 1] = rd[idx + 2] = rv;
+            rd[idx + 3] = 255;
+          }
+          rCtx.putImageData(rImg, 0, 0);
+          map.needsUpdate = true;
+          normalMap.needsUpdate = true;
+          roughnessMap.needsUpdate = true;
+        };
+        plateImg.src = "assets/pbr_plates/walnut_boardroom_table.jpg";
+      }
+      return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
+    }
+
+    function makeBrushedMetalPBRMaps() {
+      const sz = 256;
+      const c = document.createElement("canvas");
+      c.width = sz;
+      c.height = sz;
+      const ctx = c.getContext("2d");
+      const heightArr = new Float32Array(sz * sz);
+      const roughArr = new Float32Array(sz * sz);
+
+      let seed = 41983;
+      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+
+      ctx.fillStyle = "#262d38";
+      ctx.fillRect(0, 0, sz, sz);
+      for (let x = 0; x < sz; x++) {
+        const streak = (rnd() - 0.5) * 0.55 + Math.sin(x * 0.9) * 0.25;
+        const v = Math.max(24, Math.min(72, Math.round(40 + streak * 18)));
+        ctx.fillStyle = "rgb(" + v + "," + (v + 5) + "," + (v + 12) + ")";
+        ctx.fillRect(x, 0, 1, sz);
+        for (let y = 0; y < sz; y++) {
+          const micro = (rnd() - 0.5) * 0.14;
+          heightArr[y * sz + x] = streak * 0.75 + micro;
+          roughArr[y * sz + x] = 0.26 + Math.abs(streak) * 0.16 + micro * 0.08;
+        }
+      }
+      const map = trackTex(new THREE.CanvasTexture(c));
+      map.encoding = THREE.sRGBEncoding;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(2, 6);
+      map.anisotropy = maxAniso;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.0, 2, 6);
+      const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, 2, 6);
+      return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
+    }
+
+    function makeLeatherPBRMaps() {
+      const sz = 256;
+      const c = document.createElement("canvas");
+      c.width = sz;
+      c.height = sz;
+      const ctx = c.getContext("2d");
+      const img = ctx.createImageData(sz, sz);
+      const d = img.data;
+      const heightArr = new Float32Array(sz * sz);
+      const roughArr = new Float32Array(sz * sz);
+
+      let seed = 66109;
+      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+
+      // Full-aniline pebble grain with subtle executive stitched channel creases
+      const grid = new Float32Array(32 * 32);
+      for (let i = 0; i < grid.length; i++) grid[i] = rnd();
+      for (let y = 0; y < sz; y++) {
+        const stitchRow = (y % 64) < 3 ? -0.65 : 0.0;
+        for (let x = 0; x < sz; x++) {
+          const gx = (x / sz) * 32;
+          const gy = (y / sz) * 32;
+          const x0 = Math.floor(gx) & 31;
+          const y0 = Math.floor(gy) & 31;
+          const x1 = (x0 + 1) & 31;
+          const y1 = (y0 + 1) & 31;
+          const fx = gx - Math.floor(gx);
+          const fy = gy - Math.floor(gy);
+          const a = grid[y0 * 32 + x0] * (1 - fx) + grid[y0 * 32 + x1] * fx;
+          const b = grid[y1 * 32 + x0] * (1 - fx) + grid[y1 * 32 + x1] * fx;
+          const pebble = (a * (1 - fy) + b * fy) * 0.6 + (Math.sin(x * 0.85) * Math.sin(y * 0.85) * 0.5 + 0.5) * 0.4;
+          const hVal = pebble + stitchRow;
+          heightArr[y * sz + x] = hVal;
+          // Executive aniline leather sheen (lower roughness 0.36 on pebble crests, matte 0.68 in creases)
+          roughArr[y * sz + x] = stitchRow < 0 ? 0.78 : (0.38 + (1.0 - pebble) * 0.28);
+          const baseV = Math.max(10, Math.min(34, Math.round(16 + pebble * 13 + stitchRow * 8)));
+          const idx = (y * sz + x) * 4;
+          d[idx] = baseV;
+          d[idx + 1] = baseV + 1;
+          d[idx + 2] = baseV + 3;
+          d[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      const map = trackTex(new THREE.CanvasTexture(c));
+      map.encoding = THREE.sRGBEncoding;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(2, 2);
+      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 2.2, 2, 2);
+      const roughnessMap = buildRoughTexFromArray(roughArr, sz, sz, 2, 2);
+      return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
+    }
+
+    function makeOakFloorPBRMaps() {
+      const sz = 512;
+      const c = document.createElement("canvas");
+      c.width = sz;
+      c.height = sz;
       const ctx = c.getContext("2d");
       ctx.fillStyle = "#3a2719";
-      ctx.fillRect(0, 0, 512, 512);
+      ctx.fillRect(0, 0, sz, sz);
+
+      const nw = 256;
+      const nh = 256;
+      const heightArr = new Float32Array(nw * nh);
+      const roughArr = new Float32Array(nw * nh);
+      roughArr.fill(0.42);
 
       let seed = 33917;
       function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
 
       const rows = 8;
-      const rowH = 512 / rows;
+      const rowH = sz / rows;
       for (let r = 0; r < rows; r++) {
         const y0 = r * rowH;
         const shift = (r % 2) * 180;
+        const plankRough = 0.34 + rnd() * 0.16;
         for (let seg = -1; seg < 3; seg++) {
           const x0 = seg * 256 + shift;
-          const shade = 44 + Math.floor(rnd() * 24);
-          ctx.fillStyle = "rgb(" + (shade + 22) + "," + (shade + 2) + "," + Math.max(14, shade - 14) + ")";
+          const shade = 46 + Math.floor(rnd() * 24);
+          ctx.fillStyle = "rgb(" + (shade + 24) + "," + (shade + 3) + "," + Math.max(14, shade - 14) + ")";
           ctx.fillRect(x0, y0, 256, rowH);
-          for (let g = 0; g < 10; g++) {
-            ctx.strokeStyle = "rgba(22,12,6,0.22)";
+          for (let g = 0; g < 12; g++) {
+            ctx.strokeStyle = "rgba(22,12,6,0.24)";
             ctx.lineWidth = 1.2;
             ctx.beginPath();
-            const gy = y0 + (g + 0.5) * (rowH / 10);
+            const gy = y0 + (g + 0.5) * (rowH / 12);
             ctx.moveTo(x0, gy);
             ctx.lineTo(x0 + 256, gy + (rnd() - 0.5) * 3);
             ctx.stroke();
           }
-          ctx.strokeStyle = "rgba(15,9,5,0.62)";
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = "rgba(12,7,4,0.70)";
+          ctx.lineWidth = 2.2;
           ctx.strokeRect(x0, y0, 256, rowH);
         }
+        const ny0 = Math.floor(y0 * 0.5);
+        const ny1 = Math.floor((y0 + rowH) * 0.5);
+        for (let ny = ny0; ny < ny1; ny++) {
+          const isSeam = (ny === ny0 || ny === ny1 - 1);
+          for (let nx = 0; nx < nw; nx++) {
+            const grain = Math.sin(nx * 0.18 + Math.sin(ny * 0.9 + r) * 2.2) * 0.22;
+            heightArr[ny * nw + nx] = isSeam ? -0.9 : grain;
+            roughArr[ny * nw + nx] = isSeam ? 0.78 : (plankRough + grain * 0.08);
+          }
+        }
       }
-      const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.encoding = THREE.sRGBEncoding;
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(5, 4);
-      tex.anisotropy = 4;
-      return tex;
+      const map = trackTex(new THREE.CanvasTexture(c));
+      map.encoding = THREE.sRGBEncoding;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(5, 4);
+      map.anisotropy = maxAniso;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      const normalMap = buildNormalTexFromHeight(heightArr, nw, nh, 1.35, 5, 4);
+      const roughnessMap = buildRoughTexFromArray(roughArr, nw, nh, 5, 4);
+      return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
 
     function makeDetroitSunsetSkyTexture() {
       const c = document.createElement("canvas");
-      c.width = 1024;
-      c.height = 512;
+      c.width = 2048;
+      c.height = 1024;
       const ctx = c.getContext("2d");
 
-      // Dramatic golden-hour dusk gradient over the Detroit River (aligned directly behind glass curtain wall!)
-      const sky = ctx.createLinearGradient(0, 0, 0, 512);
-      sky.addColorStop(0.00, "#0b1122");
-      sky.addColorStop(0.24, "#1e223f");
-      sky.addColorStop(0.46, "#5b2f42");
-      sky.addColorStop(0.62, "#c25630");
-      sky.addColorStop(0.75, "#ef943e");
-      sky.addColorStop(0.86, "#fad078");
-      sky.addColorStop(1.00, "#5e3322");
+      // Crisp photorealistic Detroit morning golden-hour sky over the Detroit River
+      const sky = ctx.createLinearGradient(0, 0, 0, 1024);
+      sky.addColorStop(0.00, "#152b4f");
+      sky.addColorStop(0.24, "#2c4d7a");
+      sky.addColorStop(0.46, "#657d9c");
+      sky.addColorStop(0.62, "#c6997a");
+      sky.addColorStop(0.75, "#f0b776");
+      sky.addColorStop(0.86, "#fde2a8");
+      sky.addColorStop(1.00, "#6d584e");
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, 1024, 512);
+      ctx.fillRect(0, 0, 2048, 1024);
 
-      // Low sunset solar glow blooming right behind the Detroit skyline
-      const sun = ctx.createRadialGradient(540, 385, 16, 540, 385, 310);
-      sun.addColorStop(0.00, "rgba(255,244,205,0.94)");
-      sun.addColorStop(0.24, "rgba(255,190,96,0.64)");
-      sun.addColorStop(0.55, "rgba(236,112,56,0.26)");
-      sun.addColorStop(1.00, "rgba(236,112,56,0)");
+      // Crisp low morning sun blooming behind Renaissance Center & Detroit River
+      const sun = ctx.createRadialGradient(1160, 748, 24, 1160, 748, 560);
+      sun.addColorStop(0.00, "rgba(255,252,232,0.98)");
+      sun.addColorStop(0.18, "rgba(255,222,150,0.72)");
+      sun.addColorStop(0.48, "rgba(244,158,92,0.28)");
+      sun.addColorStop(1.00, "rgba(244,158,92,0)");
       ctx.fillStyle = sun;
-      ctx.fillRect(0, 0, 1024, 512);
+      ctx.fillRect(0, 0, 2048, 1024);
 
-      // Soft backlit dusk cloud streaks
+      // Layered sunlit morning cirrus & stratocumulus cloud bands
       let seed = 7719;
       function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-      for (let i = 0; i < 24; i++) {
-        const cx = rnd() * 1024;
-        const cy = 170 + rnd() * 210;
-        const rx = 60 + rnd() * 160;
-        const ry = 8 + rnd() * 20;
-        const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
-        cg.addColorStop(0, cy > 310 ? "rgba(255,176,94,0.28)" : "rgba(62,42,68,0.34)");
-        cg.addColorStop(1, "rgba(40,26,48,0)");
+      for (let i = 0; i < 42; i++) {
+        const cx = rnd() * 2048;
+        const cy = 260 + rnd() * 440;
+        const rx = 110 + rnd() * 320;
+        const ry = 12 + rnd() * 36;
+        const cg = ctx.createRadialGradient(cx, cy, 8, cx, cy, rx);
+        if (cy > 520) {
+          cg.addColorStop(0, "rgba(255,220,164,0.34)");
+          cg.addColorStop(0.55, "rgba(235,172,124,0.16)");
+          cg.addColorStop(1, "rgba(180,120,90,0)");
+        } else {
+          cg.addColorStop(0, "rgba(220,232,248,0.26)");
+          cg.addColorStop(0.55, "rgba(140,162,194,0.12)");
+          cg.addColorStop(1, "rgba(70,92,126,0)");
+        }
         ctx.fillStyle = cg;
         ctx.beginPath();
-        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy, rx, ry, (rnd() - 0.5) * 0.08, 0, Math.PI * 2);
         ctx.fill();
       }
 
+      // Subtle warm atmospheric haze band right at skyline horizon
+      const haze = ctx.createLinearGradient(0, 680, 0, 960);
+      haze.addColorStop(0, "rgba(255,224,172,0)");
+      haze.addColorStop(0.5, "rgba(255,214,156,0.28)");
+      haze.addColorStop(1, "rgba(92,84,96,0.32)");
+      ctx.fillStyle = haze;
+      ctx.fillRect(0, 680, 2048, 280);
+
       const tex = trackTex(new THREE.CanvasTexture(c));
       tex.encoding = THREE.sRGBEncoding;
+      tex.anisotropy = maxAniso;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
       return tex;
     }
 
-    function makeSkyscraperWindowTexture() {
+    function makeSkyscraperWindowPBRMaps() {
+      const w = 256;
+      const h = 512;
       const c = document.createElement("canvas");
-      c.width = 256;
-      c.height = 512;
+      c.width = w;
+      c.height = h;
       const ctx = c.getContext("2d");
-      ctx.fillStyle = "#101622";
-      ctx.fillRect(0, 0, 256, 512);
+      ctx.fillStyle = "#1a2434";
+      ctx.fillRect(0, 0, w, h);
 
+      const heightArr = new Float32Array(w * h);
       let seed = 51209;
       function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
 
       for (let row = 0; row < 48; row++) {
-        const y = 6 + row * 10.5;
+        const y = Math.floor(4 + row * 10.6);
         const floorLit = rnd();
+        // Horizontal spandrel slab beam
+        ctx.fillStyle = "#101722";
+        ctx.fillRect(0, y - 3, w, 3);
         for (let col = 0; col < 16; col++) {
-          const x = 6 + col * 15.5;
+          const x = Math.floor(4 + col * 15.8);
           const p = rnd();
-          if (p < 0.24 + (floorLit > 0.72 ? 0.34 : 0)) {
-            const warm = rnd() > 0.25;
+          if (p < 0.28 + (floorLit > 0.72 ? 0.34 : 0)) {
+            const warm = rnd() > 0.28;
             ctx.fillStyle = warm
-              ? ("rgba(255," + Math.floor(196 + rnd() * 44) + "," + Math.floor(110 + rnd() * 50) + "," + (0.55 + rnd() * 0.42).toFixed(2) + ")")
-              : ("rgba(176,216,255," + (0.40 + rnd() * 0.35).toFixed(2) + ")");
-            ctx.fillRect(x, y, 10, 5.5);
+              ? ("rgba(255," + Math.floor(204 + rnd() * 42) + "," + Math.floor(126 + rnd() * 54) + "," + (0.62 + rnd() * 0.34).toFixed(2) + ")")
+              : ("rgba(188,224,255," + (0.48 + rnd() * 0.36).toFixed(2) + ")");
+            ctx.fillRect(x, y, 11, 6.2);
           } else {
-            ctx.fillStyle = "rgba(38,50,72,0.45)";
-            ctx.fillRect(x, y, 10, 5.5);
+            // Crisp morning sky reflection on glass facade panes
+            ctx.fillStyle = rnd() > 0.5 ? "rgba(96,126,162,0.44)" : "rgba(164,132,110,0.32)";
+            ctx.fillRect(x, y, 11, 6.2);
+          }
+          for (let yy = y; yy < Math.min(h, y + 6); yy++) {
+            for (let xx = x; xx < Math.min(w, x + 11); xx++) {
+              heightArr[yy * w + xx] = -0.6;
+            }
           }
         }
       }
 
-      const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.encoding = THREE.sRGBEncoding;
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(1, 1);
-      return tex;
+      const map = trackTex(new THREE.CanvasTexture(c));
+      map.encoding = THREE.sRGBEncoding;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(1, 1);
+      map.anisotropy = maxAniso;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      const normalMap = buildNormalTexFromHeight(heightArr, w, h, 1.25, 1, 1);
+      return { map: map, normalMap: normalMap };
     }
 
-    // Dedicated NaN-proof Golden-Hour Detroit Boardroom PMREM Environment
+    // Dedicated NaN-proof Detroit Morning Golden-Hour Boardroom PMREM Environment
     function buildBoardroomPMREM() {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const envScene = new THREE.Scene();
@@ -335,20 +638,20 @@
         envScene.add(mesh);
       }
 
-      // Interior shell: dark matte walls, warm golden sunset window (-Z), glowing overhead pendant strips
-      addEnvBox(16, 0.2, 14, 0, -2.5, 0, 0x261a12);
-      addEnvBox(16, 0.2, 14, 0, 5.2, 0, 0x161b26);
-      // Warm sunset glass wall (-Z) for rich amber reflections on walnut & aluminum
-      addEnvBox(14, 5.5, 0.2, 0, 1.5, -6.5, 0xe8944a);
-      addEnvBox(5.5, 2.2, 0.2, 2.2, 1.2, -6.2, 0xffd288);
-      // Overhead linear pendant light strips
-      addEnvBox(5.2, 0.18, 0.45, 0, 4.4, 0.0, 0xffe4b8);
-      addEnvBox(3.4, 1.8, 0.2, -5.5, 1.8, -2.0, 0x6ba6dc);
-      // Warm walnut side bounce
-      addEnvBox(0.2, 5.5, 14, 6.5, 1.5, 0, 0x2b201a);
-      addEnvBox(16, 5.5, 0.2, 0, 1.5, 6.5, 0x1c212c);
+      // Rich morning reflections for glossy walnut table, brushed aluminum, glass, leather & eyes
+      addEnvBox(16, 0.2, 14, 0, -2.5, 0, 0x2e2016);
+      addEnvBox(16, 0.2, 14, 0, 5.2, 0, 0x222c3c);
+      // Bright Detroit morning skyline curtain wall (-Z): golden lower horizon + clear morning blue upper sky
+      addEnvBox(15, 2.8, 0.2, 0, 0.6, -6.5, 0xf2b978);
+      addEnvBox(15, 3.0, 0.2, 0, 3.2, -6.5, 0x6b92c4);
+      addEnvBox(5.5, 2.2, 0.2, 2.2, 1.3, -6.2, 0xffe6b0);
+      // Overhead linear brass/frosted pendant strips + soft interior fill bounce
+      addEnvBox(5.4, 0.20, 0.48, 0, 4.4, 0.0, 0xfff0d4);
+      addEnvBox(3.4, 1.8, 0.2, -5.5, 1.8, -2.0, 0x7cb8e8);
+      addEnvBox(0.2, 5.5, 14, 6.5, 1.5, 0, 0x382e28);
+      addEnvBox(16, 5.5, 0.2, 0, 1.5, 6.5, 0x2a3140);
 
-      const target = pmrem.fromScene(envScene, 0.035);
+      const target = pmrem.fromScene(envScene, 0.028);
       pmrem.dispose();
       for (let i = 0; i < envGeos.length; i++) envGeos[i].dispose();
       for (let i = 0; i < envMats.length; i++) envMats[i].dispose();
@@ -364,7 +667,8 @@
         pitchScreenCtx = pitchScreenCanvas.getContext("2d");
         pitchScreenTex = trackTex(new THREE.CanvasTexture(pitchScreenCanvas));
         pitchScreenTex.encoding = THREE.sRGBEncoding;
-        pitchScreenTex.anisotropy = 4;
+        pitchScreenTex.anisotropy = maxAniso;
+        pitchScreenTex.minFilter = THREE.LinearMipmapLinearFilter;
       }
     }
 
@@ -569,18 +873,38 @@
 
     // ===================== Build 18th-Floor Detroit Glass Boardroom =====================
     function buildEnvironment() {
-      const walnutTex = makeWalnutTexture();
-      const oakTex = makeOakFloorTexture();
+      const walnutPbr = makeWalnutPBRMaps();
+      const oakPbr = makeOakFloorPBRMaps();
+      const metalPbr = makeBrushedMetalPBRMaps();
+      const leatherPbr = makeLeatherPBRMaps();
       const skyTex = makeDetroitSunsetSkyTexture();
-      const winTex = makeSkyscraperWindowTexture();
+      const winPbr = makeSkyscraperWindowPBRMaps();
+      const contactAoTex = makeContactAoTexture();
+      const contactAoMat = trackMat(new THREE.MeshBasicMaterial({
+        map: contactAoTex,
+        transparent: true,
+        opacity: 0.76,
+        depthWrite: false
+      }));
+      const aoPlaneGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
+      function addContactAo(x, y, z, w, d) {
+        const m = new THREE.Mesh(aoPlaneGeo, contactAoMat);
+        m.rotation.x = -Math.PI * 0.5;
+        m.position.set(x, y, z);
+        m.scale.set(w, d, 1);
+        scene.add(m);
+      }
 
-      // 1. Dark Oak Hardwood Plank Floor
+      // 1. Dark Oak Hardwood Plank Floor with Satin-Varnish PBR Maps
       const floorGeo = trackGeo(new THREE.PlaneGeometry(13.0, 10.5));
       const floorMat = trackMat(new THREE.MeshStandardMaterial({
-        map: oakTex,
-        roughness: 0.44,
+        map: oakPbr.map,
+        normalMap: oakPbr.normalMap,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughnessMap: oakPbr.roughnessMap,
+        roughness: 1.0,
         metalness: 0.04,
-        envMapIntensity: 0.72
+        envMapIntensity: 0.85
       }));
       const floor = new THREE.Mesh(floorGeo, floorMat);
       floor.rotation.x = -Math.PI / 2;
@@ -599,12 +923,33 @@
       rug.receiveShadow = true;
       scene.add(rug);
 
-      // 2. Architectural Matte Charcoal Walls + Acoustic Walnut Slat Feature Wall + Ceiling
+      // 2. Architectural Matte Charcoal Walls, Brushed Anodized Aluminum Mullions & Acoustic Walnut Slats
       const wallMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x181e27, roughness: 0.86, metalness: 0.06 }));
       const ceilMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x141922, roughness: 0.88, metalness: 0.04 }));
-      const brassMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc59a54, roughness: 0.28, metalness: 0.88, envMapIntensity: 1.15 }));
-      const darkSteelMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1d222b, roughness: 0.36, metalness: 0.78 }));
-      const slatWalnutMat = trackMat(new THREE.MeshStandardMaterial({ map: walnutTex, roughness: 0.56, metalness: 0.02 }));
+      const brassMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0xc99f58,
+        normalMap: metalPbr.normalMap,
+        normalScale: new THREE.Vector2(0.25, 0.25),
+        roughness: 0.24,
+        metalness: 0.90,
+        envMapIntensity: 1.25
+      }));
+      const darkSteelMat = trackMat(new THREE.MeshStandardMaterial({
+        map: metalPbr.map,
+        normalMap: metalPbr.normalMap,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughnessMap: metalPbr.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.86,
+        envMapIntensity: 1.15
+      }));
+      const slatWalnutMat = trackMat(new THREE.MeshStandardMaterial({
+        map: walnutPbr.map,
+        normalMap: walnutPbr.normalMap,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughness: 0.52,
+        metalness: 0.02
+      }));
 
       // Ceiling slab (y = 3.55)
       const ceil = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(13.0, 10.5)), ceilMat);
@@ -682,49 +1027,62 @@
       sillTrim.position.set(0, 0.245, -3.56);
       scene.add(sillTrim);
 
-      // Subtle architectural tinted glass panes
+      // Crisp floor-to-ceiling architectural glass curtain wall with subtle physical reflections
       const glassMat = trackMat(new THREE.MeshPhysicalMaterial({
-        color: 0x8fb0d4,
-        roughness: 0.06,
-        metalness: 0.12,
+        color: 0x9ec0e4,
+        roughness: 0.04,
+        metalness: 0.16,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
         transparent: true,
-        opacity: 0.10,
-        envMapIntensity: 0.9
+        opacity: 0.12,
+        envMapIntensity: 1.45
       }));
       const glassPane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10.6, 3.25)), glassMat);
       glassPane.position.set(0, 1.86, -3.66);
       scene.add(glassPane);
 
-      // 5. Dramatic Golden-Hour / Dusk Downtown Detroit Skyline Outside Curtain Wall
+      // 5. Crisp Photorealistic Morning Downtown Detroit Skyline Outside Curtain Wall
       const skyMat = trackMat(new THREE.MeshBasicMaterial({ map: skyTex }));
       const skyWall = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(78, 34)), skyMat);
       skyWall.position.set(0, 8.2, -48);
       scene.add(skyWall);
 
-      // Distant Detroit River sunset reflection shimmer far below the 18th floor
-      const riverMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x262130 }));
+      // Distant Detroit River morning shimmer far below the 18th floor
+      const riverMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0x3a4a62,
+        roughness: 0.18,
+        metalness: 0.55,
+        envMapIntensity: 1.25
+      }));
       const river = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(80, 42)), riverMat);
       river.rotation.x = -Math.PI / 2;
       river.position.set(0, -14.5, -26);
       scene.add(river);
 
       const towerMat = trackMat(new THREE.MeshStandardMaterial({
-        color: 0x232a38,
-        map: winTex,
-        emissiveMap: winTex,
-        emissive: new THREE.Color(0xffc778),
-        emissiveIntensity: 0.82,
-        roughness: 0.32,
-        metalness: 0.62
+        color: 0x324056,
+        map: winPbr.map,
+        normalMap: winPbr.normalMap,
+        normalScale: new THREE.Vector2(0.65, 0.65),
+        emissiveMap: winPbr.map,
+        emissive: new THREE.Color(0xffd290),
+        emissiveIntensity: 0.62,
+        roughness: 0.24,
+        metalness: 0.72,
+        envMapIntensity: 1.15
       }));
       const silhouetteMat = trackMat(new THREE.MeshStandardMaterial({
-        color: 0x171d29,
-        map: winTex,
-        emissiveMap: winTex,
-        emissive: new THREE.Color(0xeeae58),
-        emissiveIntensity: 0.56,
-        roughness: 0.44,
-        metalness: 0.50
+        color: 0x263246,
+        map: winPbr.map,
+        normalMap: winPbr.normalMap,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        emissiveMap: winPbr.map,
+        emissive: new THREE.Color(0xf0bc74),
+        emissiveIntensity: 0.44,
+        roughness: 0.34,
+        metalness: 0.60,
+        envMapIntensity: 0.95
       }));
       const beaconMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xff5a42 }));
 
@@ -809,14 +1167,19 @@
       cred.position.set(0, -1.56, 0.14);
       screenGroup.add(cred);
 
-      // 7. Polished Dark Walnut Conference Table (roughness 0.18, high clearcoat reflections!)
+      // 7. Book-Matched American Walnut Conference Table (roughness 0.18, high clearcoat + wood-grain normal & varnish maps!)
       const tableMat = trackMat(new THREE.MeshPhysicalMaterial({
-        map: walnutTex,
+        map: walnutPbr.map,
+        normalMap: walnutPbr.normalMap,
+        normalScale: new THREE.Vector2(0.42, 0.42),
+        roughnessMap: walnutPbr.roughnessMap,
         roughness: 0.18,
-        metalness: 0.04,
+        metalness: 0.03,
         clearcoat: 0.92,
         clearcoatRoughness: 0.10,
-        envMapIntensity: 1.25
+        clearcoatNormalMap: walnutPbr.normalMap,
+        clearcoatNormalScale: new THREE.Vector2(0.08, 0.08),
+        envMapIntensity: 0.58
       }));
       const tableSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.86, 0.072, 1.44)), tableMat);
       tableSlab.position.set(0.0, 0.714, -0.18);
@@ -829,7 +1192,7 @@
       tableBrass.position.set(0.0, 0.670, -0.18);
       scene.add(tableBrass);
 
-      // Architectural twin steel & walnut pedestal legs
+      // Architectural twin steel & walnut pedestal legs + grounded contact-AO shadow
       for (let lx = -1.22; lx <= 1.23; lx += 2.44) {
         const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.66, 0.86)), darkSteelMat);
         leg.position.set(lx, 0.33, -0.18);
@@ -838,10 +1201,20 @@
         const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.035, 1.06)), brassMat);
         foot.position.set(lx, 0.018, -0.18);
         scene.add(foot);
+        addContactAo(lx, 0.016, -0.18, 0.95, 1.55);
       }
+      addContactAo(0.0, 0.015, -0.18, 4.1, 1.85);
 
-      // 8. Executive Tabletop Props: 3 Leather Portfolio Folders, Silver Water Carafe & Glasses
-      const leatherMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1c1816, roughness: 0.62, metalness: 0.06 }));
+      // 8. Executive Tabletop Props: 3 Full-Aniline Leather Portfolio Folders, Silver Water Carafe & Glasses
+      const leatherMat = trackMat(new THREE.MeshStandardMaterial({
+        map: leatherPbr.map,
+        normalMap: leatherPbr.normalMap,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughnessMap: leatherPbr.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.06,
+        envMapIntensity: 0.65
+      }));
       const paperMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe8e4dc, roughness: 0.84, metalness: 0.0 }));
       const chromeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.14, metalness: 0.95, envMapIntensity: 1.3 }));
       const crystalMat = trackMat(new THREE.MeshPhysicalMaterial({
@@ -900,6 +1273,7 @@
       }
 
       // 9. Presentation Plinth + REAL 3D Machined ThermoLock-82 Prototype on the Walnut Table!
+      addContactAo(-0.26, 0.751, 0.14, 0.68, 0.56);
       const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.024, 0.36)), darkSteelMat);
       plinth.position.set(-0.26, 0.762, 0.14);
       plinth.castShadow = true;
@@ -914,8 +1288,18 @@
       scene.add(prototypeAnchor);
       mountThermolockPrototype();
 
-      // 10. Sculpted Executive Obsidian-Leather & Chrome Conference Chairs behind the table
-      const chairLeatherMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0b0d11, roughness: 0.68, metalness: 0.06 }));
+      // 10. Sculpted Executive Pebble-Grain Leather & Chrome Conference Chairs behind the table
+      const chairLeatherMat = trackMat(new THREE.MeshPhysicalMaterial({
+        map: leatherPbr.map,
+        normalMap: leatherPbr.normalMap,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughnessMap: leatherPbr.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.05,
+        clearcoat: 0.24,
+        clearcoatRoughness: 0.42,
+        envMapIntensity: 0.78
+      }));
       for (let i = 0; i < INVESTOR_SEATS.length; i++) {
         const st = INVESTOR_SEATS[i];
         const ch = new THREE.Group();
@@ -950,6 +1334,7 @@
           ch.add(arm);
         }
         scene.add(ch);
+        addContactAo(st.x, 0.016, st.z, 0.96, 0.96);
       }
     }
 
@@ -1009,7 +1394,15 @@
           baseRotY: seat.rotY,
           phase: seat.phase,
           role: seat.role,
-          currentLean: 0.02
+          currentLean: 0.02,
+          breathHz: 0.23 + i * 0.028,
+          swayHz: 0.08 + i * 0.017,
+          gazeHold: 1.6 + i * 1.1,
+          gazeStep: i,
+          gazeTargetYaw: 0,
+          gazeTargetPitch: 0,
+          gazeCurYaw: 0,
+          gazeCurPitch: 0
         });
       }
     }
@@ -1435,17 +1828,22 @@
       prevToneMappingExposure = renderer.toneMappingExposure;
       prevOutputEncoding = renderer.outputEncoding;
       prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
+      prevShadowType = renderer.shadowMap.type;
+      maxAniso = (renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
+        ? Math.min(16, renderer.capabilities.getMaxAnisotropy())
+        : 8;
 
       renderer.setRenderTarget(null);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.06;
+      renderer.toneMappingExposure = 0.94;
       renderer.outputEncoding = THREE.sRGBEncoding;
       renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.shadowMap.autoUpdate = true;
 
       scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x111520);
-      scene.fog = new THREE.FogExp2(0x1b1824, 0.010);
+      scene.background = new THREE.Color(0x0d121c);
+      scene.fog = new THREE.FogExp2(0x161822, 0.010);
 
       camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.08, 110);
       camCurrentPos = new THREE.Vector3().fromArray(BOARDROOM_DEFAULTS.camPos);
@@ -1462,39 +1860,41 @@
       pmremTarget = buildBoardroomPMREM();
       scene.environment = pmremTarget.texture;
 
-      // Golden-hour high-rise lighting rig
-      const hemi = new THREE.HemisphereLight(0xffcba0, 0x181f2c, 0.62);
+      // Dramatic Prestige-Drama Chiaroscuro Boardroom Lighting Rig:
+      // Low cool ambient fill + sculpted golden window rim + controlled warm 3/4 Rembrandt key (ZERO blown-out faces!)
+      const hemi = new THREE.HemisphereLight(0x88a8d8, 0x16100b, 0.24);
       scene.add(hemi);
 
-      // Low-angle golden Detroit sunset streaming diagonally through the glass curtain wall
-      const dirSun = new THREE.DirectionalLight(0xffa458, 1.95);
-      dirSun.position.set(6.2, 3.2, -8.2);
+      // Low-angle golden Detroit morning sunlight raking diagonally through the curtain wall (2048x2048 soft shadows)
+      const dirSun = new THREE.DirectionalLight(0xffb868, 2.25);
+      dirSun.position.set(6.4, 3.4, -7.8);
       dirSun.castShadow = true;
-      dirSun.shadow.mapSize.width = 1024;
-      dirSun.shadow.mapSize.height = 1024;
+      dirSun.shadow.mapSize.width = 2048;
+      dirSun.shadow.mapSize.height = 2048;
       dirSun.shadow.camera.near = 1.0;
-      dirSun.shadow.camera.far = 22.0;
-      dirSun.shadow.camera.left = -4.5;
-      dirSun.shadow.camera.right = 4.5;
-      dirSun.shadow.camera.top = 4.0;
-      dirSun.shadow.camera.bottom = -2.0;
-      dirSun.shadow.bias = -0.0005;
+      dirSun.shadow.camera.far = 20.0;
+      dirSun.shadow.camera.left = -3.8;
+      dirSun.shadow.camera.right = 3.8;
+      dirSun.shadow.camera.top = 3.4;
+      dirSun.shadow.camera.bottom = -1.6;
+      dirSun.shadow.bias = -0.0004;
+      dirSun.shadow.normalBias = 0.02;
       sunsetDirLight = dirSun;
       scene.add(dirSun);
 
-      // Warm linear overhead pendant key light illuminating investors' faces & walnut table cleanly
-      const pendantKey = new THREE.PointLight(0xffdfa8, 17, 11, 2.0);
-      pendantKey.position.set(-0.22, 2.62, 0.55);
+      // Sculpted warm 3/4 Rembrandt key from overhead linear pendant (rich facial modeling & eye catchlights, no washout!)
+      const pendantKey = new THREE.PointLight(0xffdca8, 9.5, 8.5, 2.0);
+      pendantKey.position.set(1.45, 2.32, 1.35);
       scene.add(pendantKey);
 
-      // Crisp museum spot on the machined ThermoLock-82 prototype on the table
-      const protoSpot = new THREE.PointLight(0xfff4e0, 14, 4.5, 2.0);
-      protoSpot.position.set(-0.26, 1.78, 0.45);
+      // Focused tight museum spotlight carving metallic highlights purely on the machined ThermoLock-82 prototype
+      const protoSpot = new THREE.PointLight(0xfff4e0, 10.5, 2.4, 2.0);
+      protoSpot.position.set(-0.26, 1.48, 0.42);
       scene.add(protoSpot);
 
-      // Soft blue-amber bounce from the giant 4K Wall Pitch Screen
-      const screenGlow = new THREE.PointLight(0x78bce8, 10, 7.5, 2.0);
-      screenGlow.position.set(-2.25, 1.85, -1.45);
+      // Cool slate-blue rim bounce from the giant 4K Wall Pitch Screen (contrasts warm golden key!)
+      const screenGlow = new THREE.PointLight(0x5fa6de, 7.5, 6.2, 2.0);
+      screenGlow.position.set(-2.35, 1.85, -1.35);
       scene.add(screenGlow);
 
       // Optionally start pitch with a specific investor if requested
@@ -1567,6 +1967,7 @@
       if (prevToneMappingExposure !== null) renderer.toneMappingExposure = prevToneMappingExposure;
       if (prevOutputEncoding !== null) renderer.outputEncoding = prevOutputEncoding;
       if (prevShadowAutoUpdate !== null) renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
+      if (prevShadowType !== null) renderer.shadowMap.type = prevShadowType;
       renderer.shadowMap.needsUpdate = true;
     }
 
@@ -1612,53 +2013,91 @@
         prototypeObj.rotation.y = 0.55 + Math.sin(elapsed * 0.45) * 0.18;
       }
 
-      // Animate all 3 seated investors in real time based on live Conviction & pitch reactions!
+      // Animate all 3 seated Detroit executives with lifelike asynchronous breathing, boardroom gaze saccades & gestures!
       for (let i = 0; i < investorActors.length; i++) {
         const a = investorActors[i];
-        const t = elapsed * 1.65 + a.phase;
+        const breathRad = elapsed * (Math.PI * 2.0) * (a.breathHz || 0.25) + a.phase;
+        const breath = Math.sin(breathRad) * 0.5 + 0.5;
+        const swayRad = elapsed * (Math.PI * 2.0) * (a.swayHz || 0.09) + a.phase * 1.3;
 
         // Target lean: eager forward lean when Conviction >= 65 or Term Sheet; skeptical lean back on bluff/low
         let desiredLean = 0.03;
-        if (isTermSheet || conviction >= ACT2.CONVICTION_TERM_SHEET_MIN) desiredLean = 0.17;
-        else if (isLow) desiredLean = -0.13;
-        if (reactionKind === "bluff" && reactionTimer > 0) desiredLean = -0.16;
+        if (isTermSheet || conviction >= ACT2.CONVICTION_TERM_SHEET_MIN) desiredLean = 0.16;
+        else if (isLow) desiredLean = -0.12;
+        if (reactionKind === "bluff" && reactionTimer > 0) desiredLean = -0.15;
         if ((reactionKind === "good" || reactionKind === "term_sheet" || reactionKind === "closed") && reactionTimer > 0) {
-          desiredLean = 0.20;
+          desiredLean = 0.19;
         }
 
-        a.currentLean += (desiredLean - a.currentLean) * Math.min(1, dt * 4.2);
+        a.currentLean += (desiredLean - a.currentLean) * Math.min(1, dt * 3.8);
+        const microSway = Math.sin(swayRad) * 0.018 + Math.sin(swayRad * 1.9 + a.phase) * 0.008;
         if (a.torso) {
-          a.torso.rotation.x = a.currentLean + Math.sin(t * 0.7) * 0.015;
+          a.torso.rotation.x = a.currentLean + breath * 0.015;
+          a.torso.rotation.y = Math.sin(swayRad * 1.25) * 0.028;
+          a.torso.rotation.z = microSway;
         }
+
+        // Realistic boardroom gaze saccades with natural 2.1-4.4s holds:
+        // glance between ThermoLock-82 prototype on walnut table, 4K Wall Pitch Screen, founder, & co-investors!
+        a.gazeHold -= dt;
+        if (a.gazeHold <= 0) {
+          a.gazeStep = (a.gazeStep + 1) % 5;
+          a.gazeHold = 2.1 + ((a.gazeStep * 7 + i * 3) % 5) * 0.55;
+          // [yaw, pitch]: founder (0, 0), prototype on table (down), 4K screen (left-up), partner glance (side)
+          const targets = [
+            [0.02, 0.00],       // Direct eye contact with founder
+            [-0.08, 0.14],      // Inspecting ThermoLock-82 prototype on walnut table
+            [-0.32, -0.05],     // Reading 4K Wall Pitch Screen metrics
+            [i === 0 ? 0.22 : -0.18, 0.02], // Glancing at fellow boardroom partner
+            [0.05, 0.09]        // Checking leather portfolio notes
+          ];
+          const picked = targets[(a.gazeStep + i) % targets.length];
+          a.gazeTargetYaw = picked[0];
+          a.gazeTargetPitch = picked[1];
+        }
+        const saccadeLerp = Math.min(1, dt * 4.5);
+        a.gazeCurYaw += (a.gazeTargetYaw - a.gazeCurYaw) * saccadeLerp;
+        a.gazeCurPitch += (a.gazeTargetPitch - a.gazeCurPitch) * saccadeLerp;
 
         if (a.head) {
-          let headPitch = Math.sin(t * 0.55) * 0.025;
-          let headYaw = Math.sin(t * 0.38) * 0.09;
+          let headPitch = a.gazeCurPitch - breath * 0.007;
+          let headYaw = a.gazeCurYaw;
+          let headRoll = -microSway * 0.7;
 
           if (reactionKind === "bluff" && reactionTimer > 0) {
-            // Vigorous skeptical head-shake when founder is caught bluffing
-            headYaw = Math.sin(reactionTimer * 13.0 + i * 0.6) * 0.28;
+            // Measured skeptical head-shake when founder is caught bluffing
+            headYaw = Math.sin(reactionTimer * 11.5 + i * 0.6) * Math.min(1.0, reactionTimer * 1.4) * 0.24;
             headPitch = -0.05;
+            headRoll = 0.04;
           } else if ((reactionKind === "good" || reactionKind === "term_sheet" || reactionKind === "closed") && reactionTimer > 0) {
-            // Enthusiastic approving nod pulse!
-            headPitch = 0.08 + Math.sin(reactionTimer * 10.5 + i * 0.5) * 0.16;
-            headYaw = Math.sin(t * 0.3) * 0.04;
+            // Natural approving nod pulse with damped decay
+            headPitch = 0.06 + Math.sin(reactionTimer * 9.5 + i * 0.5) * Math.min(1.0, reactionTimer * 1.5) * 0.13;
+            headYaw = a.gazeCurYaw * 0.35;
           } else if (isTermSheet || conviction >= ACT2.CONVICTION_TERM_SHEET_MIN) {
-            // Steady approving nods at high conviction
-            headPitch = 0.06 + Math.sin(elapsed * 3.8 + a.phase) * 0.09;
-            headYaw = Math.sin(t * 0.32) * 0.05;
+            // Occasional slow attentive nods at high conviction (non-metronome!)
+            const nodPulse = Math.max(0, Math.sin(elapsed * 1.35 + a.phase) - 0.55) * 2.2;
+            headPitch = a.gazeCurPitch * 0.6 + 0.04 + Math.sin(elapsed * 5.2 + a.phase) * 0.05 * nodPulse;
           }
 
           a.head.rotation.x = headPitch;
           a.head.rotation.y = headYaw;
+          a.head.rotation.z = headRoll;
         }
 
-        // Expressive seated arm & hand motion across the walnut table
+        // Expressive asynchronous seated shoulder breathing & natural hands resting low across walnut table/portfolios
         const eager = isTermSheet || conviction >= ACT2.CONVICTION_TERM_SHEET_MIN;
-        if (a.armL) a.armL.rotation.x = (eager ? -0.14 : isLow ? 0.08 : -0.04) + Math.sin(t * 0.8) * 0.04;
-        if (a.armR) a.armR.rotation.x = (eager ? -0.16 : isLow ? 0.08 : -0.05) + Math.cos(t * 0.85) * 0.04;
-        if (a.forearmL) a.forearmL.rotation.x = (eager ? -0.10 : 0.04) + Math.sin(t * 1.0) * 0.05;
-        if (a.forearmR) a.forearmR.rotation.x = (eager ? -0.12 : 0.04) + Math.cos(t * 0.95) * 0.05;
+        const g1 = Math.sin(elapsed * 1.15 + a.phase) * Math.sin(elapsed * 0.42 + a.phase * 1.6);
+        const g2 = Math.cos(elapsed * 1.05 + a.phase * 0.8) * Math.sin(elapsed * 0.37 + a.phase);
+        if (a.armL) {
+          a.armL.rotation.x = (eager ? 0.06 : isLow ? 0.22 : 0.14) + g1 * 0.04;
+          a.armL.rotation.z = 0.015 + breath * 0.014;
+        }
+        if (a.armR) {
+          a.armR.rotation.x = (eager ? 0.04 : isLow ? 0.22 : 0.12) + g2 * 0.04;
+          a.armR.rotation.z = -0.015 - breath * 0.014;
+        }
+        if (a.forearmL) a.forearmL.rotation.x = (eager ? 0.05 : 0.16) + g1 * 0.05;
+        if (a.forearmR) a.forearmR.rotation.x = (eager ? 0.04 : 0.14) + g2 * 0.05;
       }
 
       renderer.render(scene, camera);

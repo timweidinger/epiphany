@@ -2977,13 +2977,17 @@ body.workbenchActive #milestoneToastHost {
   let gradePass = null;
   if (THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass && THREE.ShaderPass) {
     const rtType = renderer.capabilities.isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType;
-    const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
+    const rtOpts = {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
       type: rtType,
       encoding: THREE.LinearEncoding
-    });
+    };
+    const composerTarget = (renderer.capabilities.isWebGL2 && THREE.WebGLMultisampleRenderTarget)
+      ? new THREE.WebGLMultisampleRenderTarget(window.innerWidth, window.innerHeight, rtOpts)
+      : new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, rtOpts);
+    if (composerTarget.samples !== undefined) composerTarget.samples = 4;
     composer = new THREE.EffectComposer(renderer, composerTarget);
     composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     composer.setSize(window.innerWidth, window.innerHeight);

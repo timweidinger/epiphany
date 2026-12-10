@@ -29,9 +29,17 @@ fetch_cached "RenderPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/example
 fetch_cached "ShaderPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js" "dist/vendor/ShaderPass.js"
 fetch_cached "UnrealBloomPass.js" "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js" "dist/vendor/UnrealBloomPass.js"
 
-# Copy concept art, Blender GLB assets, ElevenLabs audio, and modular Factory Floor engines if present
+# Copy concept art, runtime Blender GLB/JSON assets, runtime photographic PBR plates, ElevenLabs audio, and modular engines if present
 [ -d concept ] && cp -r concept/. dist/concept/
-[ -d assets ] && cp -r assets/. dist/assets/
+if [ -d assets ]; then
+  find assets -maxdepth 1 \( -name '*.glb' -o -name '*.json' \) -exec cp {} dist/assets/ \;
+  if [ -d assets/pbr_plates ]; then
+    mkdir -p dist/assets/pbr_plates
+    for plate in asphalt_wet_parking.jpg walnut_boardroom_table.jpg; do
+      [ -f "assets/pbr_plates/$plate" ] && cp "assets/pbr_plates/$plate" "dist/assets/pbr_plates/$plate"
+    done
+  fi
+fi
 [ -d public ] && cp -r public/. dist/
 [ -f org_hiring.js ] && cp org_hiring.js dist/org_hiring.js
 [ -f plants_network.js ] && cp plants_network.js dist/plants_network.js

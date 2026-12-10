@@ -17,13 +17,13 @@ const act2UiJs = fs.readFileSync(path.join(ROOT, "act2_ui.js"), "utf8");
 const depotLotJs = fs.readFileSync(path.join(ROOT, "depot_lot_3d.js"), "utf8");
 const blenderPy = fs.readFileSync(path.join(ROOT, "tools/blender/crew_workers.py"), "utf8");
 
-test("assets/crew_workers.glb exists, is <= 2.5 MB, Draco-compressed, and contains all 4 sculpted workers + prop pack", () => {
+test("assets/crew_workers.glb exists, is <= 6.5 MB, Draco-compressed, and contains all 4 sculpted workers + prop pack", () => {
   const glbPath = path.join(ROOT, "assets", "crew_workers.glb");
   assert.ok(fs.existsSync(glbPath), "assets/crew_workers.glb must exist");
 
   const buf = fs.readFileSync(glbPath);
   const sizeMb = buf.length / (1024 * 1024);
-  assert.ok(sizeMb > 0.05 && sizeMb <= 2.5, `crew_workers.glb size (${sizeMb.toFixed(2)} MB) must be <= 2.5 MB`);
+  assert.ok(sizeMb > 0.05 && sizeMb <= 6.5, `crew_workers.glb size (${sizeMb.toFixed(2)} MB) must be <= 6.5 MB`);
 
   // Verify GLB header magic & parse JSON chunk
   assert.equal(buf.toString("ascii", 0, 4), "glTF", "crew_workers.glb must have valid glTF binary header");
