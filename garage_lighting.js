@@ -119,6 +119,7 @@
       if (exterior || !opts.THREE) return;
       exterior = createWindowExterior(opts.THREE, shellRoot);
       if (exterior) exterior.setTime(lastMorning);
+      weatherBrick(shellRoot);
     }
 
     applyAndRemember(false);
@@ -130,6 +131,58 @@
     }
 
     return { apply: applyAndRemember, attachShell: attachShell, setWindowBeam: setWindowBeam, key: key, lightMapScale: LIGHTMAP_SCALE };
+  }
+
+  // The shell's brick is one 1.4 m photo tile repeated about five times along each wall, so the repeat reads at a
+  // glance. This adds variation that never repeats, in world space: a slow drift in color and roughness, damp and
+  // dirt darkening toward the floor, whitish efflorescence on the brick just above the painted band, and faint
+  // vertical streaks. It patches only the map and roughness chunks of the gw_brick materials.
+  const BRICK_MATERIAL = /^gw_brick_(wall|painted_band)$/;
+  const BRICK_NOISE = [
+    "varying vec3 vBrickWorld;",
+    "float brickHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
+    "float brickNoise(vec2 p) {",
+    "  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);",
+    "  return mix(mix(brickHash(i), brickHash(i + vec2(1.0, 0.0)), f.x), mix(brickHash(i + vec2(0.0, 1.0)), brickHash(i + vec2(1.0, 1.0)), f.x), f.y);",
+    "}",
+    "float brickFbm(vec2 p) { return 0.5 * brickNoise(p) + 0.3 * brickNoise(p * 2.1 + 3.7) + 0.2 * brickNoise(p * 4.3 + 9.1); }"
+  ].join("\n");
+
+  function weatherBrick(shellRoot) {
+    const done = new Set();
+    shellRoot.traverse(function (o) {
+      const m = o.isMesh && o.material;
+      if (!m || Array.isArray(m) || done.has(m) || !BRICK_MATERIAL.test(m.name || "")) return;
+      done.add(m);
+      const painted = /painted_band/.test(m.name) ? "1.0" : "0.0";
+      m.onBeforeCompile = function (shader) {
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vBrickWorld;")
+          .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvBrickWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\n" + BRICK_NOISE)
+          .replace("#include <map_fragment>", [
+            "#include <map_fragment>",
+            "vec2 bw = vec2(vBrickWorld.x + vBrickWorld.z, vBrickWorld.y);",
+            "float bMacro = brickFbm(bw * 0.6);",
+            "float bMid = brickFbm(bw * 2.3 + 5.0);",
+            "diffuseColor.rgb *= mix(0.74, 1.02, bMacro) * mix(0.92, 1.03, bMid);",
+            "diffuseColor.rgb *= mix(vec3(1.0), vec3(1.04, 0.97, 0.92), smoothstep(0.4, 0.8, brickFbm(bw * 0.35 + 11.0)));",
+            "float bFloor = 1.0 - smoothstep(0.0, 0.55, vBrickWorld.y + 0.2 * (bMid - 0.5));",
+            "diffuseColor.rgb *= 1.0 - 0.28 * bFloor;",
+            "float bStreak = smoothstep(0.55, 0.85, brickFbm(vec2(bw.x * 7.0, bw.y * 0.45) + 2.0));",
+            "diffuseColor.rgb *= 1.0 - 0.10 * bStreak;",
+            "float bSalt = (1.0 - " + painted + ") * smoothstep(0.68, 0.84, brickFbm(bw * 1.6 + 7.0)) * (1.0 - smoothstep(1.2, 1.7, vBrickWorld.y));",
+            "diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.58, 0.56, 0.52), 0.22 * bSalt);"
+          ].join("\n"))
+          .replace("#include <roughnessmap_fragment>", [
+            "#include <roughnessmap_fragment>",
+            "roughnessFactor = clamp(roughnessFactor * mix(0.9, 1.1, bMacro) + 0.12 * bSalt - 0.08 * bFloor, 0.0, 1.0);"
+          ].join("\n"));
+      };
+      m.customProgramCacheKey = function () { return "gw_brick_weathered_" + painted; };
+      m.needsUpdate = true;
+    });
   }
 
   // The view out of the shell's window: a backplate 3 m outside the glass, so it shifts with the player's head as

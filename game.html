@@ -5583,11 +5583,11 @@ window.EPI_BOOT = (function () {
     isAvailable: function (url) { return PROLOGUE_GLBS.indexOf(url) !== -1; },
     spaces: {
       plant_lot: { files: ["assets/plant_lot.glb", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" } },
-      plant_interior: { files: ["assets/plant_interior.glb"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
+      plant_entrance: { files: ["assets/plant_entrance.glb"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
       garage: { files: ["assets/garage_shell.glb", "assets/garage_car.glb", "assets/garage.glb", "assets/thermolock82.glb"], texts: { downloading: "Downloading garage models", ready: "Garage ready" } }
     },
     phases: {
-      lot: { space: "plant_lot", prefetch: ["plant_interior"] },
+      lot: { space: "plant_lot", prefetch: ["plant_entrance"] },
       drive: { prefetch: ["garage"] }
     }
   }) : null;
@@ -5925,6 +5925,16 @@ window.EPI_BOOT = (function () {
         } else {
           glbGarageCarLoaded = true;
           glbGarageCarRoot = gltf.scene;
+          // The paint's clear-coat normal map holds swirls at about 0.3 mm per texel. Raster filters it through mipmaps;
+          // the path tracer samples it unfiltered, which shows as speckle (T12), so path tracing uses the paint without it.
+          gltf.scene.traverse(function (o) {
+            const m = o.isMesh && o.material;
+            if (m && m.name === "gw_car_paint" && m.clearcoatNormalMap && !m.userData.pathTracerMaterial) {
+              const pt = m.clone();
+              pt.clearcoatNormalMap = null;
+              m.userData.pathTracerMaterial = pt;
+            }
+          });
           scheduleCarReflections();
         }
         garageAssetDone(part);
@@ -6823,18 +6833,32 @@ window.EPI_BOOT = (function () {
   // Close looks at the car (fp_controls.js CAR_SPOTS) for story beats. The player can look around from each one;
   // a movement key, C, E or Esc stands them back up. A spot the car's placement has pushed into a wall or another
   // object is refused (returns false) rather than shown from inside it.
+  // Eases into a close look at world points eye and look, unless the eye is inside a wall or an object (ignore
+  // names a footprint that does not count, such as the car the spot belongs to). Returns whether it went in.
+  function enterSpot(eye, look, opts, ignore) {
+    if (cameraMode !== "fp") return false;
+    if (!window.EPIPHANY_FP.spotIsClear(FP.nav, eye.x, eye.y, eye.z, ignore || null)) {
+      console.warn("Close-up spot at " + eye.toArray().map(function (v) { return v.toFixed(2); }).join(", ") + " is blocked; staying in the standing view.");
+      return false;
+    }
+    FP.enterFocus(eye, look, opts || {});
+    return true;
+  }
+
   function enterCarSpot(name) {
     const spot = window.EPIPHANY_FP.CAR_SPOTS[name], sedan = interactables.find(function (t) { return t.id === "sedan"; });
-    if (!spot || !sedan || cameraMode !== "fp") return false;
+    if (!spot || !sedan) return false;
     sedan.mesh.updateMatrixWorld();
     const eye = sedan.mesh.localToWorld(new THREE.Vector3().fromArray(spot.eye));
     const look = sedan.mesh.localToWorld(new THREE.Vector3().fromArray(spot.look));
-    if (!window.EPIPHANY_FP.spotIsClear(FP.nav, eye.x, eye.y, eye.z, "prop_car")) {
-      console.warn("Car spot " + name + " is blocked at its current placement; staying in the standing view.");
-      return false;
-    }
-    FP.enterFocus(eye, look, { lookAround: spot.lookAround });
-    return true;
+    return enterSpot(eye, look, { lookAround: spot.lookAround }, "prop_car");
+  }
+
+  function enterGarageSpot(name) {
+    const spot = window.EPIPHANY_FP.GARAGE_SPOTS[name], GW = window.EPIPHANY_GARAGE_WORLD;
+    if (!spot) return false;
+    const at = function (p) { return new THREE.Vector3().fromArray(spot.moveWith && GW ? GW.movePoint(spot.moveWith, p) : p); };
+    return enterSpot(at(spot.eye), at(spot.look), { lookAround: spot.lookAround });
   }
 
   let dragging = false;
@@ -8340,57 +8364,62 @@ window.EPI_BOOT = (function () {
 
   // ===================== Prologue plant =====================
   // plant_3d.js loads on the first enterPlant call, and only with the prologue switch on (SIM.isPrologueEnabled).
-  let plant = null;
+  // A plant space mounts into this scene and is drawn by this camera and post chain; FP walks its collision map.
+  let plantSpace = null;
   let plantActive = false;
+  let plantModulePromise = null;
 
   function loadPlantModule() {
-    if (plant) return Promise.resolve(plant);
-    return new Promise(function (resolve, reject) {
+    if (window.EPIPHANY_PLANT_3D) return Promise.resolve(window.EPIPHANY_PLANT_3D);
+    if (plantModulePromise) return plantModulePromise;
+    plantModulePromise = new Promise(function (resolve, reject) {
       const s = document.createElement("script");
       s.src = "plant_3d.js";
-      s.onload = function () {
-        plant = window.EPIPHANY_PLANT_3D.createPlant3D({ renderer: renderer });
-        resolve(plant);
-      };
-      s.onerror = function () { reject(new Error("plant_3d.js failed to load")); };
+      s.onload = function () { resolve(window.EPIPHANY_PLANT_3D); };
+      s.onerror = function () { plantModulePromise = null; reject(new Error("plant_3d.js failed to load")); };
       document.head.appendChild(s);
     });
+    return plantModulePromise;
   }
 
+  // space: "plant_lot" | "plant_entrance" | "plant_floor"; opts.timeOfDay: "night" (default) | "morning" for the lot.
+  // The space table: epi-plant's model where plant_3d.js has the space, the stand-in box room
+  // (prologue_standins.js, same mount shape and anchor names) until it does.
   function enterPlant(space, opts) {
-    if (plantActive || !SIM.isPrologueEnabled()) return Promise.resolve(null);
-    return loadPlantModule().then(function () { return mountPlant(space, opts); });
-  }
-
-  function mountPlant(space, opts) {
-    if (plantActive) return Promise.resolve(null);
+    if (!SIM.isPrologueEnabled()) return Promise.resolve(null);
+    exitPlant();
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
     leaveGarageGate();
-    if (document.pointerLockElement) {
-      try { document.exitPointerLock(); } catch (_) {}
-    }
     plantActive = true;
-    document.getElementById("hud").classList.add("hidden");
-    document.getElementById("subtitleBar").classList.add("hidden");
-    return plant.mount(space || "lot", opts || {});
+    const id = space || "plant_lot";
+    return loadPlantModule().then(function (mod) {
+      const mountOpts = {
+        THREE: THREE, scene: scene, renderer: renderer, camera: camera, timeOfDay: opts && opts.timeOfDay,
+        loader: { load: function (url, onLoad, onProgress, onError) { loadPrologueShared(getGlbLoader(), url, onLoad, onProgress, onError); } },
+        markShadowsDirty: markGarageShadowsDirty
+      };
+      if (mod.SPACES[id]) return mod.mount(id, mountOpts);
+      return window.EPIPHANY_PROLOGUE_STANDINS.mount(id, mountOpts);
+    }).then(function (handle) {
+      if (!plantActive) { handle.dispose(); return null; }
+      plantSpace = handle;
+      FP.setSpace({ collision: handle.collision, spawn: handle.spawn });
+      return handle;
+    }, function (e) {
+      plantActive = false;
+      throw e;
+    });
   }
 
   function exitPlant() {
-    if (!plant || !plantActive) return;
-    plant.unmount();
-    resumeGaragePerf();
+    if (!plantActive) return;
     plantActive = false;
-    renderer.setRenderTarget(null);
-    if (lookdevPipeline) {
-      renderer.toneMapping = THREE.NoToneMapping;
-      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-      lookdevPipeline.setSize(window.innerWidth, window.innerHeight);
-      lookdevPipeline.syncDiagnostics();
+    if (plantSpace) {
+      plantSpace.dispose();
+      plantSpace = null;
+      FP.setSpace(null);
     }
-    document.getElementById("hud").classList.remove("hidden");
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
   }
 
   function exitDepotLot() {
@@ -8913,10 +8942,7 @@ window.EPI_BOOT = (function () {
       return;
     }
 
-    if (plantActive && plant) {
-      plant.tickAndRender(dt, elapsed);
-      return;
-    }
+    if (plantSpace) plantSpace.update(dt);
 
     if (pitchRoomActive && pitchRoom) {
       pitchRoom.tickAndRender(dt, elapsed);
@@ -9409,7 +9435,6 @@ window.EPI_BOOT = (function () {
   }
 
   window.addEventListener("resize", function () {
-    if (plant && plantActive) plant.resize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -9428,7 +9453,23 @@ window.EPI_BOOT = (function () {
   window.__EPIPHANY__ = {
     getState: function () { return state; },
     // Prologue plant; api is null until the first enter.
-    plant: { enter: enterPlant, exit: exitPlant, isActive: function () { return plantActive; }, get api() { return plant; } },
+    // Prologue plant spaces. view() and sit() place the player for proofs and fixed shots (plant-frame x, z).
+    plant: {
+      enter: enterPlant,
+      exit: exitPlant,
+      isActive: function () { return plantActive; },
+      get space() { return plantSpace; },
+      view: function (x, z, yaw, pitch) {
+        if (!plantSpace) return false;
+        if (FP.isFocused()) FP.exitFocus();
+        const w = plantSpace.toWorld(x, z);
+        return FP.setPose({ x: w.x, z: w.z, yaw: yaw, pitch: pitch || 0 });
+      },
+      sit: function () {
+        const n = plantSpace && plantSpace.nodes;
+        return !!(n && n.plant_lot_player_seat && FP.sitIn(n.plant_lot_player_seat, n.plant_lot_player_stand, { instant: true }));
+      }
+    },
     // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
     hud: {
       setCinematic: function (on) { hudCinematic = !!on; document.body.classList.toggle("epiCinematic", hudCinematic); showFpTarget(cameraMode === "fp" ? FP.getTarget() : null); },
@@ -9498,6 +9539,8 @@ window.EPI_BOOT = (function () {
     setCameraMode: setCameraMode,
     fp: FP,
     enterCarSpot: enterCarSpot,
+    enterGarageSpot: enterGarageSpot,
+    enterSpot: enterSpot,
     // Live camera and scene, for proof scripts that check what the view could clip into.
     getView: function () { return { camera: camera, scene: scene }; },
     // Places the player on the floor at (x, z); y is ignored (eye height comes from the controller).

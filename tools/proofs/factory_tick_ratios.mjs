@@ -9,6 +9,6 @@ const out = [];
 for (const slow of [1, 3]) for (let k = 0; k < 6; k++) {
   const f = fsim.createMegaLineFactory();
   const t = measureTickRatio(() => { for (let i = 0; i < slow; i++) fsim.stepFactory(f, 0.016, null); });
-  out.push(`x${slow} median ${t.median.toFixed(2)} p90 ${t.p90.toFixed(2)}`);
+  out.push(`x${slow} median ${t.median.toFixed(2)}`);
 }
 console.log(out.join("\n"));

@@ -3,8 +3,8 @@
 Epiphany prologue: inside Halvorsen Stamping (Blender 5.2). This first slice is the entrance: the entry hall with
 the time clock and card racks, the corridor to the press floor, and glimpses of the break room and locker room.
 
-Run:   blender --background --python tools/blender/plant_interior.py
-Writes assets/plant_interior.glb and assets/plant_interior.json.
+Run:   blender --background --python tools/blender/plant_entrance.py
+Writes assets/plant_entrance.glb and assets/plant_entrance.json.
 
 Same frame as plant_lot.glb (see plant_lot.py): the facade's outer face is z = 0, the employee door is centered on
 x = 0, and the building runs north toward -z. The office and locker block is painted 8 in block under a 2 x 4
@@ -17,14 +17,15 @@ import os
 import sys
 
 import bpy
+from mathutils import Vector
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gw_common as gw  # noqa: E402
 import plant_common as pc  # noqa: E402
 
-OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "plant_interior.glb")
-OUT_JSON = os.path.join(gw.REPO_ROOT, "assets", "plant_interior.json")
+OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "plant_entrance.glb")
+OUT_JSON = os.path.join(gw.REPO_ROOT, "assets", "plant_entrance.json")
 
 CEIL = 2.59                    # 8 ft 6 in lay-in ceiling
 WALL_T = 0.2                   # 8 in block
@@ -143,6 +144,7 @@ def build_materials():
     bsdf.inputs["Emission Strength"].default_value = 1.1
     m["exit"] = gw.pbr_material("pi_exit_glow", base=(0.8, 0.1, 0.08), roughness=0.3, emission=(1.0, 0.08, 0.05), emission_strength=5.0)
     m["led_green"] = gw.pbr_material("pi_led_green", base=(0.1, 0.6, 0.2), roughness=0.3, emission=(0.2, 1.0, 0.3), emission_strength=3.0)
+    m["lcd"] = gw.pbr_material("pi_lcd", base=(0.32, 0.38, 0.30), roughness=0.25, emission=(0.55, 0.68, 0.5), emission_strength=0.6)
     m["vend_glow"] = gw.pbr_material("pi_vend_glow", base=(0.9, 0.9, 0.85), roughness=0.3, emission=(1.0, 0.97, 0.9), emission_strength=1.4)
     return m
 
@@ -192,10 +194,17 @@ def wall_paint(q):
     return col
 
 
-def door_leaf(m, name, hinge, width, height, open_deg, side, parent, lite=None, color=None, kick=True, sign=None):
+DOORS = []
+
+
+def door_leaf(m, name, hinge, width, height, open_deg, side, parent, lite=None, color=None, kick=True, sign=None, swing=90.0):
     """A hollow metal door on a hinge Empty. hinge (glTF), side +1 hinge on the left looking from +normal, the leaf
     spans +local x. open_deg rotates it about +y (negative opens toward the viewer's side)."""
-    piv = pc.marker(name, hinge, 0.0, parent=parent, extras={"openDeg": open_deg})
+    # openDeg: how far the door opens from closed (positive turns the leaf's free edge from +x toward -z);
+    # currentDeg: how it stands in the GLB.
+    piv = pc.marker(name, hinge, 0.0, parent=parent, extras={"openDeg": swing, "currentDeg": open_deg})
+    DOORS.append({"node": name, "hinge": [round(v, 4) for v in hinge], "width": width, "closedYawDeg": side, "openYawDeg": side + swing,
+                  "currentYawDeg": side + open_deg})
     piv.rotation_euler = (0.0, 0.0, math.radians(side))
     t = 0.045
 
@@ -248,9 +257,8 @@ def frame(bm, center, along, width=OPEN_W, height=OPEN_H, depth=WALL_T + 0.02, f
 def sign_plate(m, name, pos, normal, w, h, plate_c, lines, text_c, parent, sizes=None):
     """Flat sign on a wall. normal: glTF unit vector out of the wall; lettering reads on that side."""
     nx, nz = normal
-    u = (-nz, 0.0, nx) if (nx or nz) else (1, 0, 0)
-    u = (nz * -1, 0.0, nx)
-    u = (-nz, 0, nx)
+    # Reading direction: the viewer's right while facing the sign (looking down -normal).
+    u = (nz, 0.0, -nx)
     x, y, z = pos
 
     def plate(bm):
@@ -494,110 +502,108 @@ def build_lights(m, root):
 # ---------------------------------------------------------------------------
 # Entry hall: time clock, card racks, bulletin board, safety counter
 # ---------------------------------------------------------------------------
+def uv_quad(bm, a, b, c, d):
+    """A quad (counterclockwise from its front) with UVs 0..1 across it: u along a -> b, v along a -> d."""
+    f = pc.bm_quad(bm, a, b, c, d)
+    uv = bm.loops.layers.uv.verify()
+    o = Vector(gw.g2b(*a))
+    eu, ev = Vector(gw.g2b(*b)) - o, Vector(gw.g2b(*d)) - o
+    for lp in f.loops:
+        r = lp.vert.co - o
+        lp[uv].uv = (r.dot(eu) / eu.length_squared, r.dot(ev) / ev.length_squared)
+    return f
+
+
 def build_time_clock(m, root):
-    x = HALL[0] + 0.0      # west wall face
-    zc = -2.2
+    """Wall badge terminal (early 2010s): charcoal housing on a painted plywood backing board, prox pad, keypad,
+    LEDs, and a separate LCD mesh the story writes "IN 05:46" onto. Conduit runs up to the ceiling."""
+    x = HALL[0]            # west wall face; the terminal faces +x
+    zc, yc = -2.2, 1.38
+
+    def board(bm):
+        gw.bm_box(bm, (x + 0.01, 1.42, zc), (0.02, 0.78, 0.62), bevel=0.003, segs=1, uv_scale=1.0)
+
+    bd = pc.bm_obj("plant_entrance_time_clock_board", board, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(bd, pc.hexc("#5f6466"), grime=lambda q: 0.8 + 0.2 * np.clip((q[:, 1] - 1.0) / 0.5, 0, 1))
 
     def body(bm):
-        gw.bm_box(bm, (x + 0.11, 1.42, zc), (0.22, 0.36, 0.30), bevel=0.02, segs=2, uv_scale=1.0)
-        gw.bm_box(bm, (x + 0.225, 1.50, zc), (0.012, 0.17, 0.17), bevel=0.004, segs=1, uv_scale=1.0)   # dial bezel
-        gw.bm_box(bm, (x + 0.11, 1.615, zc), (0.12, 0.03, 0.22), uv_scale=1.0)                            # card throat
-        gw.bm_box(bm, (x + 0.225, 1.33, zc), (0.01, 0.05, 0.14), uv_scale=1.0)                             # date window
+        gw.bm_box(bm, (x + 0.065, yc, zc), (0.09, 0.30, 0.22), bevel=0.012, segs=2, uv_scale=1.0)
+        gw.bm_box(bm, (x + 0.112, yc + 0.075, zc), (0.006, 0.075, 0.16), bevel=0.003, segs=1, uv_scale=1.0)    # display bezel
+        gw.bm_box(bm, (x + 0.112, yc - 0.085, zc), (0.006, 0.09, 0.15), bevel=0.003, segs=1, uv_scale=1.0)    # keypad plate
+        for (dy, dz) in ((0.32, -0.07), (0.32, 0.07), (-0.32, -0.07), (-0.32, 0.07)):
+            gw.bm_cyl(bm, (x + 0.02, 1.42 + dy * 1.12, zc + dz * 4.0), (x + 0.026, 1.42 + dy * 1.12, zc + dz * 4.0), 0.009, segs=10)
 
-    b = pc.bm_obj("plant_ent_time_clock", body, [m["plastic"]], parent=root, smooth_angle=30)
-    pc.tint(b, C["beige"], grime=lambda q: 0.85 + 0.15 * (q[:, 1] > 1.5))
+    b = pc.bm_obj("plant_entrance_time_clock", body, [m["plastic"]], parent=root, smooth_angle=30)
+    pc.tint(b, pc.hexc("#2c2e31"), grime=lambda q: 0.9 + 0.1 * (q[:, 1] > yc))
 
-    def dial(bm):
-        gw.bm_cyl(bm, (x + 0.231, 1.50, zc), (x + 0.233, 1.50, zc), 0.072, segs=32)
+    def display(bm):
+        w, h = 0.13, 0.05
+        y0, y1 = yc + 0.075 - h / 2, yc + 0.075 + h / 2
+        xs = x + 0.1155
+        uv_quad(bm, (xs, y0, zc + w / 2), (xs, y0, zc - w / 2), (xs, y1, zc - w / 2), (xs, y1, zc + w / 2))
 
-    d = pc.bm_obj("plant_ent_time_clock_dial", dial, [m["plastic"]], parent=root, smooth_angle=None)
-    pc.tint(d, C["white"])
+    pc.bm_obj("plant_entrance_time_clock_display", display, [m["lcd"]], parent=root, smooth_angle=None)
 
-    def hands(bm):
-        for ang, L, w in ((math.radians(-38), 0.05, 0.004), (math.radians(150), 0.032, 0.005)):
-            dz, dy = math.sin(ang) * L, math.cos(ang) * L
-            gw.bm_cyl(bm, (x + 0.236, 1.50, zc), (x + 0.236, 1.50 + dy, zc - dz), w / 2, segs=6)
-        for k in range(12):
-            a = k * math.pi / 6
-            gw.bm_box(bm, (x + 0.234, 1.50 + math.cos(a) * 0.062, zc - math.sin(a) * 0.062), (0.002, 0.008, 0.008), uv_scale=1.0)
-
-    hd = pc.bm_obj("plant_ent_time_clock_hands", hands, [m["plastic"]], parent=root, smooth_angle=None)
-    pc.tint(hd, C["black"])
-    t = pc.text_object("plant_ent_time_clock_brand", "KRELLMAN", 0.018, m["plastic"], (x + 0.226, 1.375, zc), (0, 0, -1), (0, 1, 0),
-                       depth=0.0005, parent=root)
-    pc.tint(t, C["black"])
-
-    # Card racks: steel pockets, 3 columns x 13 rows, with manila cards standing in them.
-    racks = [("OUT", -1.15), ("IN", -3.25)]
-    cards = []
-    for label, rz in racks:
-        def rack(bm, rz=rz):
-            gw.bm_box(bm, (x + 0.01, 1.28, rz), (0.02, 1.06, 0.44), uv_scale=1.0)
-            for r in range(14):
-                y = 0.78 + r * 0.075
-                gw.bm_box(bm, (x + 0.035, y, rz), (0.05, 0.004, 0.44), uv_scale=1.0)
-                gw.bm_box(bm, (x + 0.06, y + 0.02, rz), (0.002, 0.04, 0.44), uv_scale=1.0)
-            for c in range(4):
-                gw.bm_box(bm, (x + 0.035, 1.28, rz - 0.22 + c * 0.1467), (0.05, 1.06, 0.003), uv_scale=1.0)
-
-        r_obj = pc.bm_obj(f"plant_ent_card_rack_{label.lower()}", rack, [m["paint"]], parent=root, smooth_angle=None)
-        pc.tint(r_obj, C["steel_gray"])
-        lt = pc.text_object(f"plant_ent_card_rack_{label.lower()}_label", label, 0.07, m["plastic"], (x + 0.022, 1.86, rz), (0, 0, -1), (0, 1, 0),
-                            depth=0.002, parent=root)
-        pc.tint(lt, C["black"])
-        fill = 0.55 if label == "OUT" else 0.45
-        for r in range(13):
+    def keys(bm):
+        for r in range(4):
             for c in range(3):
-                if (label, r, c) == ("OUT", 6, 1):
-                    continue
-                if RNG.random() > fill:
-                    continue
-                cz = rz - 0.22 + (c + 0.5) * 0.1467 + RNG.normal(0, 0.006)
-                cy = 0.78 + r * 0.075 + 0.075
-                cards.append((x + 0.04 + RNG.normal(0, 0.004), cy, cz, RNG.normal(0, 2.5)))
+                gw.bm_box(bm, (x + 0.117, yc - 0.05 - r * 0.021, zc - 0.03 + c * 0.03), (0.006, 0.016, 0.024), bevel=0.002, segs=1, uv_scale=1.0)
 
-    def card_geo(bm, items):
-        for (cx, cy, cz, tilt) in items:
-            gw.bm_box(bm, (cx, cy, cz), (0.002, 0.18, 0.085), uv_scale=1.0)
+    k = pc.bm_obj("plant_entrance_time_clock_keys", keys, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(k, pc.hexc("#8d9194"), grime=lambda q: 0.75 + 0.25 * np.abs(np.sin(q[:, 2] * 140.0)))
 
-    co = pc.bm_obj("plant_ent_time_cards", lambda bm: card_geo(bm, cards), [m["paper"]], parent=root, smooth_angle=None)
-    pc.tint(co, C["manila"], grime=lambda q: 0.85 + 0.15 * np.sin(q[:, 2] * 97.0))
-    # The player's card: its own node in the OUT rack, row 6, column 1, with a typed number on it.
-    pz = -1.15 - 0.22 + 1.5 * 0.1467
-    py = 0.78 + 6 * 0.075 + 0.075
-    pcard = pc.bm_obj("plant_ent_timecard_player", lambda bm: card_geo(bm, [(x + 0.042, py, pz, 0.0)]), [m["paper"]], parent=root, smooth_angle=None)
-    pc.tint(pcard, C["manila"])
-    tn = pc.text_object("plant_ent_timecard_player_number", "1147", 0.012, m["plastic"], (x + 0.0435, py + 0.07, pz), (0, 0, -1), (0, 1, 0),
-                        depth=0.0003, parent=root)
-    pc.tint(tn, C["black"])
-    pc.marker("plant_ent_time_clock_slot", (x + 0.11, 1.63, zc), 0.0, parent=root)
-    pc.marker("plant_ent_card_rack_out_slot", (x + 0.042, py, pz), 0.0, parent=root)
-    pc.marker("plant_ent_card_rack_in_slot", (x + 0.042, py, -3.25 - 0.22 + 1.5 * 0.1467), 0.0, parent=root)
-    # Wall clock above, the one everybody checks.
+    def pad(bm):
+        gw.bm_cyl(bm, (x + 0.1105, yc - 0.065, zc + 0.065), (x + 0.114, yc - 0.065, zc + 0.065), 0.026, segs=24)
+
+    pd = pc.bm_obj("plant_entrance_time_clock_pad", pad, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(pd, pc.hexc("#5e7d9a"))
+
+    def leds(bm):
+        gw.bm_cyl(bm, (x + 0.11, yc + 0.128, zc + 0.06), (x + 0.114, yc + 0.128, zc + 0.06), 0.004, segs=8)
+
+    pc.bm_obj("plant_entrance_time_clock_led", leds, [m["led_green"]], parent=root, smooth_angle=None)
+    t = pc.text_object("plant_entrance_time_clock_brand", "KRELLMAN TIMEWORKS", 0.009, m["plastic"], (x + 0.111, yc + 0.128, zc - 0.03),
+                       (0, 0, -1), (0, 1, 0), depth=0.0004, parent=root)
+    pc.tint(t, pc.hexc("#c9cccf"))
+    lab = pc.text_object("plant_entrance_time_clock_label", "PRESENT BADGE", 0.008, m["plastic"], (x + 0.115, yc - 0.105, zc + 0.065),
+                         (0, 0, -1), (0, 1, 0), depth=0.0004, parent=root)
+    pc.tint(lab, C["white"])
+    sign_plate(m, "plant_entrance_time_clock_sign", (x + 0.022, 1.74, zc), (1, 0), 0.42, 0.09, C["white"], ["BADGE IN / BADGE OUT AT START AND END OF SHIFT"],
+               C["black"], root, sizes=[0.018])
+
+    def conduit(bm):
+        gw.bm_cyl(bm, (x + 0.03, yc + 0.15, zc - 0.08), (x + 0.03, CEIL, zc - 0.08), 0.011, segs=10)
+        gw.bm_box(bm, (x + 0.03, yc + 0.17, zc - 0.08), (0.04, 0.03, 0.04), uv_scale=1.0)
+
+    cd = pc.bm_obj("plant_entrance_time_clock_conduit", conduit, [m["steel"]], parent=root, smooth_angle=40)
+    pc.tint(cd, C["alum"])
+    pc.marker("plant_entrance_time_clock_slot", (x + 0.12, yc - 0.065, zc + 0.065), -90.0, parent=root)
+
+    # Wall clock beside the terminal, the one everybody checks.
     def wclock(bm):
-        gw.bm_cyl(bm, (x + 0.0, 2.2, zc), (x + 0.05, 2.2, zc), 0.165, segs=32)
+        gw.bm_cyl(bm, (x + 0.0, 2.2, (zc + 0.5)), (x + 0.05, 2.2, (zc + 0.5)), 0.165, segs=32)
 
-    wc = pc.bm_obj("plant_ent_wall_clock", wclock, [m["plastic"]], parent=root, smooth_angle=None)
+    wc = pc.bm_obj("plant_entrance_wall_clock", wclock, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(wc, C["black"])
 
     def wface(bm):
-        gw.bm_cyl(bm, (x + 0.05, 2.2, zc), (x + 0.052, 2.2, zc), 0.15, segs=32)
+        gw.bm_cyl(bm, (x + 0.05, 2.2, (zc + 0.5)), (x + 0.052, 2.2, (zc + 0.5)), 0.15, segs=32)
 
-    wf = pc.bm_obj("plant_ent_wall_clock_face", wface, [m["plastic"]], parent=root, smooth_angle=None)
+    wf = pc.bm_obj("plant_entrance_wall_clock_face", wface, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(wf, C["white"])
 
     def wticks(bm):
         for k in range(12):
             a = k * math.pi / 6
             L = 0.02 if k % 3 == 0 else 0.012
-            gw.bm_box(bm, (x + 0.054, 2.2 + math.cos(a) * 0.13, zc - math.sin(a) * 0.13), (0.002, L if k % 6 == 0 else 0.006, 0.006 if k % 6 == 0 else L),
+            gw.bm_box(bm, (x + 0.054, 2.2 + math.cos(a) * 0.13, (zc + 0.5) - math.sin(a) * 0.13), (0.002, L if k % 6 == 0 else 0.006, 0.006 if k % 6 == 0 else L),
                       uv_scale=1.0)
         # 6:52 AM: the hour hand just shy of 7, the minute hand on 52.
         for ang, L, w in ((math.radians(-(6 * 30 + 26)), 0.075, 0.008), (math.radians(-312), 0.12, 0.005)):
             dz, dy = math.sin(-ang) * L, math.cos(ang) * L
-            gw.bm_cyl(bm, (x + 0.056, 2.2, zc), (x + 0.056, 2.2 + dy, zc - dz), w / 2, segs=6)
+            gw.bm_cyl(bm, (x + 0.056, 2.2, (zc + 0.5)), (x + 0.056, 2.2 + dy, (zc + 0.5) - dz), w / 2, segs=6)
 
-    wt = pc.bm_obj("plant_ent_wall_clock_hands", wticks, [m["plastic"]], parent=root, smooth_angle=None)
+    wt = pc.bm_obj("plant_entrance_wall_clock_hands", wticks, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(wt, C["black"])
 
 
@@ -608,7 +614,7 @@ def build_bulletin(m, root):
     def board(bm):
         gw.bm_box(bm, (x - 0.012, 1.45, zc), (0.024, 1.0, 1.52), uv_scale=1.0)
 
-    b = pc.bm_obj("plant_ent_bulletin_board", board, [m["paint"]], parent=root, smooth_angle=None)
+    b = pc.bm_obj("plant_entrance_bulletin_board", board, [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(b, C["cork"], grime=lambda q: 0.9 + 0.1 * np.sin(q[:, 2] * 13 + q[:, 1] * 7))
 
     def trim(bm):
@@ -617,13 +623,12 @@ def build_bulletin(m, root):
         for dz in (-0.76, 0.76):
             gw.bm_box(bm, (x - 0.02, 1.45, zc + dz), (0.03, 1.03, 0.03), uv_scale=1.0)
 
-    tr = pc.bm_obj("plant_ent_bulletin_trim", trim, [m["steel"]], parent=root, smooth_angle=None)
+    tr = pc.bm_obj("plant_entrance_bulletin_trim", trim, [m["steel"]], parent=root, smooth_angle=None)
     pc.tint(tr, C["alum"])
     notices = [
         # (z offset, y, w, h, paper, headline, body lines)
         (-0.52, 1.66, 0.215, 0.28, C["white"], "NOTICE", 9),
         (-0.24, 1.70, 0.215, 0.28, pc.hexc("#f2e27a"), "OVERTIME SIGN-UP", 12),
-        (0.06, 1.62, 0.28, 0.215, C["white"], "SAFETY MEETING", 6),
         (0.45, 1.68, 0.215, 0.28, pc.hexc("#f6c7c0"), "UNION HALL", 8),
         (-0.48, 1.22, 0.215, 0.28, C["white"], "JOB POSTING", 10),
         (-0.15, 1.24, 0.19, 0.14, pc.hexc("#cfe3f1"), "FOR SALE", 3),
@@ -644,7 +649,7 @@ def build_bulletin(m, root):
         def pap(bm, z=z, y=y, w=w, h=h):
             gw.bm_box(bm, (x - 0.026, y, z), (0.0015, h, w), uv_scale=1.0)
 
-        p = pc.bm_obj(f"plant_ent_notice_{head.lower().replace(' ', '_').replace('-', '_')}", pap, [m["paper"]], parent=root, smooth_angle=None)
+        p = pc.bm_obj(f"plant_entrance_notice_{head.lower().replace(' ', '_').replace('-', '_')}", pap, [m["paper"]], parent=root, smooth_angle=None)
         pc.tint(p, colr)
         papers.append(p)
         heads.append(pc.text_object(f"_h_{len(heads)}", head, min(0.024, w / max(6, len(head)) * 1.5), m["plastic"], (x - 0.0275, y + h / 2 - 0.045, z), (0, 0, 1),
@@ -663,27 +668,36 @@ def build_bulletin(m, root):
                     gw.bm_box(bm, (x - 0.0275, y0 - k * 0.016, z - (w * 0.82 - ww) / 2), (0.0004, 0.005, ww), uv_scale=1.0)
 
             lines.append(pc.bm_obj(f"_b_{len(lines)}", bars, [m["plastic"]], parent=root, smooth_angle=None))
-    pc.tint(join(heads, "plant_ent_notice_heads", root), C["black"])
-    pc.tint(join(lines, "plant_ent_notice_text", root), pc.hexc("#3a3a3a"))
+    pc.tint(join(heads, "plant_entrance_notice_heads", root), C["black"])
+
+    # The story's flyer: letter size, portrait, its own mesh with UVs 0..1 across the face (textured at runtime).
+    def flyer(bm):
+        fz, fy, w, h = zc + 0.07, 1.56, 0.216, 0.279
+        xf = x - 0.0275
+        uv_quad(bm, (xf, fy - h / 2, fz - w / 2), (xf, fy - h / 2, fz + w / 2), (xf, fy + h / 2, fz + w / 2), (xf, fy + h / 2, fz - w / 2))
+
+    fl = pc.bm_obj("plant_entrance_flyer", flyer, [m["paper"]], parent=root, smooth_angle=None)
+    pc.tint(fl, C["white"])
+    pc.tint(join(lines, "plant_entrance_notice_text", root), pc.hexc("#3a3a3a"))
 
     def pins(bm):
         for (dz, y, w, h, *_rest) in notices:
             gw.bm_cyl(bm, (x - 0.026, y + h / 2 - 0.012, zc + dz), (x - 0.034, y + h / 2 - 0.012, zc + dz), 0.005, segs=8)
 
-    pn = pc.bm_obj("plant_ent_pins", pins, [m["plastic"]], parent=root, smooth_angle=None)
+    pn = pc.bm_obj("plant_entrance_pins", pins, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(pn, C["red"])
 
     # Safety counter above the board: white panel, red header, number cards slid into slots.
     def counter(bm):
         gw.bm_box(bm, (x - 0.01, 2.28, zc), (0.02, 0.5, 1.3), uv_scale=1.0)
 
-    ct = pc.bm_obj("plant_ent_safety_board", counter, [m["plastic"]], parent=root, smooth_angle=None)
+    ct = pc.bm_obj("plant_entrance_safety_board", counter, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(ct, C["white"])
 
     def header(bm):
         gw.bm_box(bm, (x - 0.021, 2.47, zc), (0.002, 0.11, 1.3), uv_scale=1.0)
 
-    hd = pc.bm_obj("plant_ent_safety_board_header", header, [m["plastic"]], parent=root, smooth_angle=None)
+    hd = pc.bm_obj("plant_entrance_safety_board_header", header, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(hd, C["blue"])
     t1 = pc.text_object("_s1", "HALVORSEN STAMPING SAFETY RECORD", 0.05, m["plastic"], (x - 0.0225, 2.452, zc), (0, 0, 1), (0, 1, 0), depth=0.0005,
                         parent=root, max_width=1.2)
@@ -693,9 +707,9 @@ def build_bulletin(m, root):
     t3 = pc.text_object("_s3", "BEST", 0.03, m["plastic"], (x - 0.0225, 2.33, zc + 0.42), (0, 0, 1), (0, 1, 0), depth=0.0005, parent=root)
     t4 = pc.text_object("_s4", "312", 0.13, m["plastic"], (x - 0.0225, 2.18, zc - 0.44), (0, 0, 1), (0, 1, 0), depth=0.0008, parent=root)
     t5 = pc.text_object("_s5", "1,046", 0.07, m["plastic"], (x - 0.0225, 2.22, zc + 0.42), (0, 0, 1), (0, 1, 0), depth=0.0008, parent=root)
-    pc.tint(join([t2, t3, t4, t5], "plant_ent_safety_board_text", root), C["black"])
+    pc.tint(join([t2, t3, t4, t5], "plant_entrance_safety_board_text", root), C["black"])
     pc.tint(t1, C["white"])
-    t1.name = "plant_ent_safety_board_title"
+    t1.name = "plant_entrance_safety_board_title"
 
 
 def build_hall_details(m, root):
@@ -705,24 +719,24 @@ def build_hall_details(m, root):
         for k in range(14):
             gw.bm_box(bm, (0.0, 0.0095, -0.45 - k * 0.12), (1.1, 0.003, 0.035), uv_scale=1.0)
 
-    mt = pc.bm_obj("plant_ent_floor_mat", mat, [m["plastic"]], parent=root, smooth_angle=None)
+    mt = pc.bm_obj("plant_entrance_floor_mat", mat, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(mt, C["rubber"], grime=lambda q: 0.9 + 0.2 * np.exp(-(q[:, 0] ** 2) / 0.1))
 
     # Exit sign over the door, inside, and the pull station on the latch side.
     def exit_box(bm):
         gw.bm_box(bm, (0.0, 2.38, EXT_IN - 0.035), (0.33, 0.2, 0.07), bevel=0.006, segs=1, uv_scale=1.0)
 
-    ex = pc.bm_obj("plant_ent_exit_sign", exit_box, [m["plastic"]], parent=root, smooth_angle=None)
+    ex = pc.bm_obj("plant_entrance_exit_sign", exit_box, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(ex, C["white"])
-    et = pc.text_object("plant_ent_exit_sign_text", "EXIT", 0.11, m["exit"], (0.0, 2.33, EXT_IN - 0.071), (-1, 0, 0), (0, 1, 0), depth=0.002,
+    et = pc.text_object("plant_entrance_exit_sign_text", "EXIT", 0.11, m["exit"], (0.0, 2.33, EXT_IN - 0.071), (-1, 0, 0), (0, 1, 0), depth=0.002,
                         parent=root)
 
     def pull(bm):
         gw.bm_box(bm, (0.85, 1.2, EXT_IN - 0.03), (0.11, 0.15, 0.06), bevel=0.008, segs=2, uv_scale=1.0)
 
-    pl = pc.bm_obj("plant_ent_pull_station", pull, [m["plastic"]], parent=root, smooth_angle=None)
+    pl = pc.bm_obj("plant_entrance_pull_station", pull, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(pl, C["red"])
-    pt = pc.text_object("plant_ent_pull_station_text", "FIRE", 0.022, m["plastic"], (0.85, 1.235, EXT_IN - 0.061), (-1, 0, 0), (0, 1, 0), depth=0.0005,
+    pt = pc.text_object("plant_entrance_pull_station_text", "FIRE", 0.022, m["plastic"], (0.85, 1.235, EXT_IN - 0.061), (-1, 0, 0), (0, 1, 0), depth=0.0005,
                         parent=root)
     pc.tint(pt, C["white"])
 
@@ -734,7 +748,7 @@ def build_hall_details(m, root):
         gw.bm_lathe(bm, (x, 0.92, ez), (0, 1, 0), [(0.0, 0.0), (0.07, 0.0), (0.075, 0.03), (0.075, 0.40), (0.05, 0.46), (0.02, 0.48), (0.0, 0.48)], segs=20)
         gw.bm_tube(bm, [(x + 0.02, 1.38, ez + 0.03), (x + 0.03, 1.3, ez + 0.09), (x + 0.04, 1.05, ez + 0.09)], 0.009, segs=8)
 
-    e = pc.bm_obj("plant_ent_extinguisher", ext, [m["paint"]], parent=root, smooth_angle=40)
+    e = pc.bm_obj("plant_entrance_extinguisher", ext, [m["paint"]], parent=root, smooth_angle=40)
     pc.tint(e, C["red"])
 
     def ehead(bm):
@@ -743,16 +757,16 @@ def build_hall_details(m, root):
         gw.bm_box(bm, (x + 0.02, 1.47, ez - 0.03), (0.02, 0.01, 0.12), uv_scale=1.0)
         gw.bm_box(bm, (HALL[1] - 0.01, 1.3, ez), (0.02, 0.12, 0.06), uv_scale=1.0)
 
-    eh = pc.bm_obj("plant_ent_extinguisher_head", ehead, [m["steel"]], parent=root, smooth_angle=None)
+    eh = pc.bm_obj("plant_entrance_extinguisher_head", ehead, [m["steel"]], parent=root, smooth_angle=None)
     pc.tint(eh, C["black"])
-    sign_plate(m, "plant_ent_extinguisher_sign", (HALL[1] - 0.003, 1.95, ez), (-1, 0), 0.22, 0.3, C["red"], ["FIRE", "EXTINGUISHER"], C["white"], root,
+    sign_plate(m, "plant_entrance_extinguisher_sign", (HALL[1] - 0.003, 1.95, ez), (-1, 0), 0.22, 0.3, C["red"], ["FIRE", "EXTINGUISHER"], C["white"], root,
                sizes=[0.04, 0.026])
 
     # A 32 gal trash can by the hall corner.
     def can(bm):
         gw.bm_lathe(bm, (1.55, 0.0, -3.75), (0, 1, 0), [(0.0, 0.0), (0.24, 0.0), (0.27, 0.76), (0.285, 0.77), (0.285, 0.79), (0.26, 0.79), (0.24, 0.02)], segs=24)
 
-    cn = pc.bm_obj("plant_ent_trash_can", can, [m["plastic"]], parent=root, smooth_angle=40)
+    cn = pc.bm_obj("plant_entrance_trash_can", can, [m["plastic"]], parent=root, smooth_angle=40)
     pc.tint(cn, C["steel_gray"])
 
     # Thermostat and light switch.
@@ -760,7 +774,7 @@ def build_hall_details(m, root):
         gw.bm_box(bm, (-1.7, 1.45, EXT_IN - 0.015), (0.12, 0.08, 0.03), bevel=0.008, segs=2, uv_scale=1.0)
         gw.bm_box(bm, (HALL[0] + 0.01, 1.22, -0.6), (0.01, 0.115, 0.07), uv_scale=1.0)
 
-    sm = pc.bm_obj("plant_ent_controls", small, [m["plastic"]], parent=root, smooth_angle=None)
+    sm = pc.bm_obj("plant_entrance_controls", small, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(sm, C["beige"])
 
 
@@ -770,29 +784,33 @@ def build_hall_details(m, root):
 def build_corridor(m, root):
     hw = OPEN_W / 2
     # The employee door, closed behind the player: same hinge and leaf as plant_lot_entrance_door.
-    door_leaf(m, "plant_int_entrance_door", (-DOOR_W / 2, 0.0, -0.06), DOOR_W, DOOR_H, 0.0, 0.0, root, lite=(0.56, 0.72, 1.12, 1.88))
+    door_leaf(m, "plant_entrance_door_lot", (-DOOR_W / 2, 0.0, -0.06), DOOR_W, DOOR_H, 0.0, 0.0, root, lite=(0.56, 0.72, 1.12, 1.88),
+              swing=-95.0)
     # Break room door propped open into the room; locker room door open; the others closed.
-    door_leaf(m, "plant_ent_break_door", (COR[0] - 0.1, 0.0, BREAK_DOOR_Z + DOOR_W / 2), DOOR_W, DOOR_H, 80.0, 90.0, root,
+    door_leaf(m, "plant_entrance_break_room_door", (COR[0] - 0.1, 0.0, BREAK_DOOR_Z + DOOR_W / 2), DOOR_W, DOOR_H, 80.0, 90.0, root,
               lite=(0.62, 0.78, 1.1, 1.74))
-    door_leaf(m, "plant_ent_locker_door", (COR[1] + 0.1, 0.0, LOCKER_DOOR_Z - DOOR_W / 2), DOOR_W, DOOR_H, 75.0, -90.0, root)
+    door_leaf(m, "plant_entrance_locker_room_door", (COR[1] + 0.1, 0.0, LOCKER_DOOR_Z - DOOR_W / 2), DOOR_W, DOOR_H, 75.0, -90.0, root)
     for label, z in WEST_DOORS:
-        door_leaf(m, "plant_ent_door_" + label.lower().replace(" ", "_"), (COR[0] - 0.1, 0.0, z + DOOR_W / 2), DOOR_W, DOOR_H, 0.0, 90.0, root)
+        door_leaf(m, "plant_entrance_door_" + label.lower().replace(" ", "_"), (COR[0] - 0.1, 0.0, z + DOOR_W / 2), DOOR_W, DOOR_H, 0.0, 90.0, root)
     for label, z in EAST_DOORS:
-        door_leaf(m, "plant_ent_door_" + label.lower().replace(" ", "_"), (COR[1] + 0.1, 0.0, z - DOOR_W / 2), DOOR_W, DOOR_H, 0.0, -90.0, root)
+        door_leaf(m, "plant_entrance_door_" + label.lower().replace(" ", "_"), (COR[1] + 0.1, 0.0, z - DOOR_W / 2), DOOR_W, DOOR_H, 0.0, -90.0, root)
     # Door signs on the latch side at 1.5 m.
     for label, z in [("BREAK ROOM", BREAK_DOOR_Z)] + WEST_DOORS:
-        sign_plate(m, "plant_ent_sign_" + label.lower().replace(" ", "_"), (COR[0] + 0.003, 1.55, z - hw - 0.25), (1, 0), 0.3, 0.1, C["blue"], [label],
+        sign_plate(m, "plant_entrance_sign_" + label.lower().replace(" ", "_"), (COR[0] + 0.003, 1.55, z - hw - 0.25), (1, 0), 0.3, 0.1, C["blue"], [label],
                    C["white"], root, sizes=[0.034])
     for label, z in [("LOCKER ROOM", LOCKER_DOOR_Z)] + EAST_DOORS:
-        sign_plate(m, "plant_ent_sign_" + label.lower().replace(" ", "_"), (COR[1] - 0.003, 1.55, z + hw + 0.25), (-1, 0), 0.3, 0.1, C["blue"], [label],
+        sign_plate(m, "plant_entrance_sign_" + label.lower().replace(" ", "_"), (COR[1] - 0.003, 1.55, z + hw + 0.25), (-1, 0), 0.3, 0.1, C["blue"], [label],
                    C["white"], root, sizes=[0.034])
+    pc.marker("plant_entrance_spawn", (0.25, 0.0, -0.75), 0.0, parent=root)
+    pc.marker("plant_entrance_door_floor", (0.0, 1.1, FLOOR_DOORS_Z + 0.3), 0.0, parent=root, extras={"radius": 1.2})
     # Double doors to the floor, vision lites, closed; PUSH plates on the corridor side.
     zf = FLOOR_DOORS_Z - 0.1
-    door_leaf(m, "plant_ent_floor_door_l", (-0.915, 0.0, zf), 0.905, DOOR_H + 0.05, 0.0, 0.0, root, lite=(0.3, 0.6, 1.15, 1.85), color=C["frame"])
-    door_leaf(m, "plant_ent_floor_door_r", (0.915, 0.0, zf), 0.905, DOOR_H + 0.05, 0.0, 180.0, root, lite=(0.3, 0.6, 1.15, 1.85), color=C["frame"])
-    sign_plate(m, "plant_ent_floor_sign", (0.0, 2.42, zf + 0.105), (0, 1), 1.6, 0.26, C["yellow"],
+    door_leaf(m, "plant_entrance_door_floor_l", (-0.915, 0.0, zf), 0.905, DOOR_H + 0.05, 0.0, 0.0, root, lite=(0.3, 0.6, 1.15, 1.85), color=C["frame"])
+    door_leaf(m, "plant_entrance_door_floor_r", (0.915, 0.0, zf), 0.905, DOOR_H + 0.05, 0.0, 180.0, root, lite=(0.3, 0.6, 1.15, 1.85), color=C["frame"],
+              swing=-90.0)
+    sign_plate(m, "plant_entrance_floor_sign", (0.0, 2.42, zf + 0.105), (0, 1), 1.6, 0.26, C["yellow"],
                ["CAUTION", "HEARING AND EYE PROTECTION REQUIRED BEYOND THIS POINT"], C["black"], root, sizes=[0.075, 0.04])
-    sign_plate(m, "plant_ent_floor_sign_area", (-1.4 + 0.0, 1.55, zf + 0.105), (0, 1), 0.36, 0.16, C["white"], ["PRESS LINE 3", "STAMPING"],
+    sign_plate(m, "plant_entrance_floor_sign_area", (-1.4 + 0.0, 1.55, zf + 0.105), (0, 1), 0.36, 0.16, C["white"], ["PRESS LINE 3", "STAMPING"],
                C["black"], root, sizes=[0.04, 0.03])
 
     # Yellow and black hazard tape across the threshold.
@@ -801,7 +819,7 @@ def build_corridor(m, root):
             x0 = -0.97 + k * 0.1617
             gw.bm_box(bm, (x0 + 0.04, 0.0015, FLOOR_DOORS_Z + 0.18), (0.08, 0.003, 0.09), uv_scale=1.0)
 
-    tp = pc.bm_obj("plant_ent_threshold_tape", tape, [m["plastic"]], parent=root, smooth_angle=None)
+    tp = pc.bm_obj("plant_entrance_threshold_tape", tape, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(tp, C["yellow"])
 
     def tape_b(bm):
@@ -809,7 +827,7 @@ def build_corridor(m, root):
             x0 = -0.97 + k * 0.1617
             gw.bm_box(bm, (x0 + 0.12, 0.0015, FLOOR_DOORS_Z + 0.18), (0.08, 0.003, 0.09), uv_scale=1.0)
 
-    tb = pc.bm_obj("plant_ent_threshold_tape_b", tape_b, [m["plastic"]], parent=root, smooth_angle=None)
+    tb = pc.bm_obj("plant_entrance_threshold_tape_b", tape_b, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(tb, C["black"])
 
     # Drinking fountain on the west wall between the window and the restrooms.
@@ -822,7 +840,7 @@ def build_corridor(m, root):
         gw.bm_cyl(bm, (x + 0.12, 0.99, fz), (x + 0.16, 1.02, fz), 0.012, segs=10)
         gw.bm_box(bm, (x + 0.37, 0.95, fz - 0.15), (0.03, 0.04, 0.05), uv_scale=1.0)
 
-    fo = pc.bm_obj("plant_ent_drinking_fountain", fountain, [m["steel"]], parent=root, smooth_angle=40)
+    fo = pc.bm_obj("plant_entrance_drinking_fountain", fountain, [m["steel"]], parent=root, smooth_angle=40)
     pc.tint(fo, C["stainless"])
 
 
@@ -930,37 +948,70 @@ def build_locker_room(m, root):
     x0, x1, z0, z1 = LOCKER
     lx = x1 - 0.23                    # locker fronts face -x
     n = 15
-    zs = [z0 - 0.35 - k * 0.305 for k in range(n)]
+    pw = 0.305
+    zs = [z0 - 0.35 - k * pw for k in range(n)]
+    player_i = 4
+    fx = lx - 0.225                   # front plane
 
     def bodies(bm):
-        for z in zs:
-            gw.bm_box(bm, (lx + 0.0, 0.95 + 0.1, z), (0.45, 1.83, 0.3), uv_scale=1.0)
-        gw.bm_box(bm, (lx, 0.05, (zs[0] + zs[-1]) / 2), (0.45, 0.1, n * 0.305), uv_scale=1.0)
-        gw.bm_box(bm, (lx, 2.0, (zs[0] + zs[-1]) / 2), (0.45, 0.07, n * 0.305), uv_scale=1.0)
+        for i, z in enumerate(zs):
+            if i == player_i:
+                # Open box: back, two sides, top, bottom, and a shelf.
+                zc = z
+                gw.bm_box(bm, (lx + 0.215, 1.05, zc), (0.02, 1.83, pw), uv_scale=1.0)
+                for s_ in (-1, 1):
+                    gw.bm_box(bm, (lx, 1.05, zc + s_ * (pw / 2 - 0.008)), (0.45, 1.83, 0.016), uv_scale=1.0)
+                for y in (0.14, 1.965, 1.5):
+                    gw.bm_box(bm, (lx + 0.01, y, zc), (0.43, 0.016, pw - 0.03), uv_scale=1.0)
+            else:
+                gw.bm_box(bm, (lx, 1.05, z), (0.45, 1.83, pw), uv_scale=1.0)
+        gw.bm_box(bm, (lx, 0.05, (zs[0] + zs[-1]) / 2), (0.45, 0.1, n * pw), uv_scale=1.0)
+        gw.bm_box(bm, (lx, 2.0, (zs[0] + zs[-1]) / 2), (0.45, 0.07, n * pw), uv_scale=1.0)
 
     b = pc.bm_obj("plant_lkr_lockers", bodies, [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(b, C["locker"])
-    player_i = 4
-    pc.marker("plant_ent_locker_player", (lx - 0.226, 0.1, zs[player_i] + 0.148), 0.0, parent=root, extras={"hingeAxis": "y", "openDeg": -100})
 
-    def doors(bm, skip):
+    def door_geo(bm, z):
+        gw.bm_box(bm, (fx - 0.003, 1.05, z), (0.012, 1.78, pw - 0.015), uv_scale=1.0)
+        for k in range(6):
+            gw.bm_box(bm, (fx - 0.011, 1.75 + k * 0.025, z), (0.006, 0.008, 0.18), uv_scale=1.0)
+            gw.bm_box(bm, (fx - 0.011, 0.32 + k * 0.025, z), (0.006, 0.008, 0.18), uv_scale=1.0)
+        gw.bm_box(bm, (fx - 0.015, 1.05, z + 0.1), (0.02, 0.14, 0.03), uv_scale=1.0)
+
+    def doors(bm):
         for i, z in enumerate(zs):
-            if i == skip:
-                continue
-            gw.bm_box(bm, (lx - 0.228, 1.05, z), (0.012, 1.78, 0.29), uv_scale=1.0)
-            for k in range(6):
-                gw.bm_box(bm, (lx - 0.236, 1.75 + k * 0.025, z), (0.006, 0.008, 0.18), uv_scale=1.0)
-                gw.bm_box(bm, (lx - 0.236, 0.32 + k * 0.025, z), (0.006, 0.008, 0.18), uv_scale=1.0)
-            gw.bm_box(bm, (lx - 0.24, 1.05, z + 0.1), (0.02, 0.14, 0.03), uv_scale=1.0)
+            if i != player_i:
+                door_geo(bm, z)
 
-    d = pc.bm_obj("plant_lkr_doors", lambda bm: doors(bm, player_i), [m["paint"]], parent=root, smooth_angle=None)
+    d = pc.bm_obj("plant_lkr_doors", doors, [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(d, C["locker"], grime=lambda q: 0.82 + 0.18 * np.sin(q[:, 2] * 21.0) ** 2)
-    pd = pc.bm_obj("plant_ent_locker_player_door", lambda bm: doors(bm, -1) if False else
-                   gw.bm_box(bm, (lx - 0.228, 1.05, zs[player_i]), (0.012, 1.78, 0.29), uv_scale=1.0), [m["paint"]], parent=root, smooth_angle=None)
+    # Hinge on the locker's -z edge; the door swings toward -x (into the room) about +y.
+    zp = zs[player_i]
+    piv = pc.marker("plant_entrance_locker", (fx, 0.0, zp - pw / 2 + 0.01), 0.0, parent=root, extras={"openDeg": -100})
+    pd = pc.bm_obj("plant_entrance_locker_door", lambda bm: door_geo(bm, zp), [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(pd, C["locker"])
-    lt = pc.text_object("plant_ent_locker_player_tag", "1147", 0.022, m["plastic"], (lx - 0.235, 1.62, zs[player_i]), (0, 0, 1), (0, 1, 0), depth=0.0005,
+    lt = pc.text_object("plant_entrance_locker_tag", "1147", 0.022, m["plastic"], (fx - 0.01, 1.62, zp), (0, 0, 1), (0, 1, 0), depth=0.0005,
                         parent=root)
     pc.tint(lt, C["black"])
+    for o in (pd, lt):
+        mw = o.matrix_world.copy()
+        o.parent = piv
+        o.matrix_world = mw
+
+    # Inside: a green steel thermos on the shelf, a 4 x 6 photo taped to the back wall.
+    def thermos(bm):
+        gw.bm_lathe(bm, (lx + 0.02, 1.508, zp + 0.06), (0, 1, 0),
+                    [(0.0, 0.0), (0.042, 0.0), (0.045, 0.01), (0.045, 0.25), (0.036, 0.27), (0.036, 0.33), (0.0, 0.33)], segs=20)
+
+    th = pc.bm_obj("plant_entrance_locker_thermos", thermos, [m["paint"]], parent=root, smooth_angle=40)
+    pc.tint(th, pc.hexc("#2f5a3c"), grime=lambda q: 0.85 + 0.15 * np.sin(q[:, 1] * 60.0))
+
+    def photo(bm):
+        xp = lx + 0.203
+        uv_quad(bm, (xp, 1.62, zp + 0.05), (xp, 1.62, zp - 0.05), (xp, 1.77, zp - 0.05), (xp, 1.77, zp + 0.05))
+
+    ph = pc.bm_obj("plant_entrance_locker_photo", photo, [m["paper"]], parent=root, smooth_angle=None)
+    pc.tint(ph, pc.hexc("#c8b9a0"))
 
     def bench(bm):
         bz = (zs[0] + zs[-1]) / 2
@@ -974,17 +1025,17 @@ def build_locker_room(m, root):
 
 # ---------------------------------------------------------------------------
 REQUIRED_NODES = [
-    "plant_interior", "plant_int_walls", "plant_int_floor", "plant_int_ceiling", "plant_int_troffer_lenses", "plant_int_light_0",
-    "plant_ent_time_clock", "plant_ent_time_clock_slot", "plant_ent_card_rack_out", "plant_ent_card_rack_in", "plant_ent_timecard_player",
-    "plant_ent_card_rack_out_slot", "plant_ent_card_rack_in_slot", "plant_ent_bulletin_board", "plant_ent_safety_board",
-    "plant_ent_locker_player", "plant_ent_locker_player_door", "plant_ent_floor_door_l", "plant_ent_floor_door_r", "plant_ent_break_door",
-    "plant_ent_locker_door",
+    "plant_entrance", "plant_entrance_spawn", "plant_int_walls", "plant_int_floor", "plant_int_ceiling", "plant_int_troffer_lenses", "plant_int_light_0",
+    "plant_entrance_door_lot", "plant_entrance_door_floor", "plant_entrance_door_floor_l", "plant_entrance_door_floor_r",
+    "plant_entrance_time_clock", "plant_entrance_time_clock_display", "plant_entrance_time_clock_slot", "plant_entrance_bulletin_board",
+    "plant_entrance_flyer", "plant_entrance_safety_board", "plant_entrance_locker", "plant_entrance_locker_door", "plant_entrance_locker_thermos",
+    "plant_entrance_locker_photo", "plant_entrance_break_room_door", "plant_entrance_locker_room_door",
 ]
 
 
 def write_contract(spots):
     data = {
-        "glb": "assets/plant_interior.glb",
+        "glb": "assets/plant_entrance.glb",
         "units": "meters_gltf_yup",
         "frame": "plant (same as plant_lot.glb): facade outer face z = 0, employee door centered on x = 0, building toward -z",
         "requiredNodes": REQUIRED_NODES,
@@ -992,17 +1043,18 @@ def write_contract(spots):
         "rooms": {"entryHall": HALL, "corridor": COR, "breakRoom": BREAK, "lockerRoom": LOCKER},
         "floorDoorsZ": FLOOR_DOORS_Z,
         "collision": {
-            "out": "assets/plant_interior_collision.json",
+            "out": "assets/plant_entrance_collision.json",
             "bounds": {"x": [-8.6, 8.6], "z": [-16.6, 0.6]},
             "cell": 0.08,
-            "skipNodes": ["plant_int_floor", "plant_int_ceiling", "plant_int_troffer_lenses", "plant_int_troffer_frames", "plant_ent_floor_mat",
-                          "plant_ent_threshold_tape", "plant_ent_threshold_tape_b", "plant_int_cove_base"],
+            "skipNodes": ["plant_int_floor", "plant_int_ceiling", "plant_int_troffer_lenses", "plant_int_troffer_frames", "plant_entrance_floor_mat",
+                          "plant_entrance_threshold_tape", "plant_entrance_threshold_tape_b", "plant_int_cove_base"],
             "boxes": [
-                {"name": "col_floor_doors_closed", "center": [0.0, 1.1, FLOOR_DOORS_Z - 0.1], "half": [0.92, 1.1, 0.03], "dynamic": "plant_ent_floor_door_l"},
+                {"name": "col_floor_doors_closed", "center": [0.0, 1.1, FLOOR_DOORS_Z - 0.1], "half": [0.92, 1.1, 0.03], "dynamic": "plant_entrance_door_floor_l"},
             ],
-            "footprints": ["plant_int_walls", "plant_ent_time_clock", "plant_brk_tables", "plant_lkr_bench"],
+            "footprints": ["plant_int_walls", "plant_entrance_time_clock", "plant_brk_tables", "plant_lkr_bench"],
         },
         "lights": {"troffers": [[x, CEIL - 0.05, z] for x, z, _ in spots]},
+        "doors": DOORS,
     }
     with open(OUT_JSON, "w") as f:
         json.dump(data, f, indent=1)
@@ -1012,7 +1064,7 @@ def write_contract(spots):
 def main():
     gw.reset_scene()
     m = build_materials()
-    root = gw.empty("plant_interior")
+    root = gw.empty("plant_entrance")
     build_walls(m, root)
     build_floor_ceiling(m, root)
     spots = build_lights(m, root)
