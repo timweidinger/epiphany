@@ -62,6 +62,7 @@
   // noGap: the line ignores the 20 second gap altogether (the lead's ruling for "Coolant.").
   const LINES = {
     n_open: { kind: "n", text: "They let you go on a Friday. By Saturday the car was leaking too." },
+    n_wait: { kind: "n", text: "You had an hour to sit there. Mostly you thought about money." },
     p_not_condensation: { kind: "p", text: "That's not condensation.", blocked: "DROP" },
     p_coolant: { kind: "p", text: "Coolant.", blocked: "DROP", noGap: true },
     p_door_first_a: { kind: "p", text: "Door first.", blocked: "DROP" },

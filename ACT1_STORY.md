@@ -350,14 +350,23 @@ Rules that keep them apart:
 - Mix, agreed with epi-narrator: the inner voice is dry and close, no reverb, 80 Hz high-pass only, at -19 LUFS against the narrator's -16.
 - Exposition belongs to the world. The manual page, the forum posts, the receipt and the instruments carry the facts.
 
-### 9.2 Narrator script (final, 4 lines)
+### 9.2 Narrator script (11 lines, the lead's decision of 2026-12-10)
 
-| Id | Trigger | Text | Delivery |
-|---|---|---|---|
-| `n_open` | Beat 1, as the player gains control | They let you go on a Friday. By Saturday the car was leaking too. | Unhurried, flat, a man remembering |
-| `n_day1` | Beat 18, as the house door closes | You went in that night with a number on a piece of tape. | Quieter; the number matters to him |
-| `n_sent` | Beat 38, as the house door closes | You sent it off with the numbers in the box. Then you waited. | Even; a pause before the last sentence |
-| `n_close` | Beat 39, after the handset is hung up | Twelve units. It wasn't much. It was the first order you ever had. | Warm, restrained; replaces `v_after_call` |
+The narrator is the storyteller looking back: past tense, second person, never an instruction, never over a thought or a phone line. Each line plays at a quiet boundary, between beats. Voice: David, deep and old-school Southern. Wording to be agreed line by line with epi-narrator before recording.
+
+| Id | Beat | Trigger | Text | Delivery |
+|---|---|---|---|---|
+| `n_open` | 1 | The player gains control | They let you go on a Friday. By Saturday the car was leaking too. | Unhurried, flat, a man remembering |
+| `n_wait` | 8 | Seated on the stool, as the clock starts its hour | You had an hour to sit there. Mostly you thought about money. | Dry, slow |
+| `n_found` | 14 | After "It still works." and the core is set down | Most men would've bought the part. You went and found a thermometer. | A little pride in it |
+| `n_day1` | 18 | The house door closes | You went in that night with a number on a piece of tape. | Quieter; the number matters |
+| `n_proto1` | 22 | The first prototype weeps again after the sealant | Your father used to say the first one always leaks. | Warm, a half smile |
+| `n_proto2` | 24 | The spool comes out with rub marks | The second one taught you more than the first. | Even |
+| `n_day2` | 26 | The house door closes after Walt's quote | Nine hundred forty dollars was most of what they paid you to leave. | Plain, no self-pity |
+| `n_days` | 29 | The house door closes for the three nights | Three days is a long time when you've got nowhere to be. | Slow |
+| `n_eureka` | 32 | After `sfx_eureka` ends | Eighty-two degrees, same as the old one. Only this one would last. | Low, certain |
+| `n_sent` | 38 | The house door closes | You sent it off with the numbers in the box. Then you waited. | Even; a pause before the last sentence |
+| `n_close` | 39 | After the handset is hung up | Twelve units. It wasn't much. It was the first order you ever had. | Warm, restrained; replaces `v_after_call` |
 
 ### 9.3 Inner voice script (final)
 
@@ -383,7 +392,7 @@ Rules that keep them apart:
 | `p_rusted` | 10 | The spring is picked up | Rusted through. | Flat | DROP |
 | `p_chewed` | 10 | The scored half is turned to the lamp, at least 20 s after `p_rusted`, otherwise dropped | Chewed up. | Flat | DROP |
 | `p_huh` | 10 | The brass core is picked up | Huh. | Small surprise; see 9.4 | DROP |
-| `p_cant_read` | 11 | The core is turned stamp side up | Can't read it. | Mutter | DROP |
+| `p_cant_read` | 11 | The core is turned stamp side up | Stamp's worn off. | Mutter | DROP |
 | `p_six_weeks` | 12 | 0.5 s after `v_counter_1` ends (reaction pair) | Six weeks? | Disbelief, rising | WAIT |
 | `p_wait_a_second` | 13 | The player's view reaches the pot | Wait a second... | Slow, trailing, the thought arriving | WAIT |
 | `p_still_works` | 14 | The pin has fully retracted | It still works. | Quiet realization | WAIT |
@@ -398,7 +407,7 @@ Rules that keep them apart:
 | `p_dry` | 23 | The needle passes 60 with a dry towel | Dry. | Small satisfaction | DROP |
 | `p_come_on_open` | 23 | The needle reaches 86 with the pin still (reaction pair with `p_late`) | Come on, open. | Willing it | DROP |
 | `p_late` | 23 | 1 s after the pin jumps | Late. | Flat | DROP |
-| `p_binding` | 24 | The rub marks are under the lamp | It's binding. | Diagnosis | DROP |
+| `p_binding` | 24 | The rub marks are under the lamp | It drags. | Diagnosis | DROP |
 | `p_worse` | 24 | The stiff spring opens at 93 | Worse. | Flat | DROP |
 | `p_nine_forty` | 25 | 0.5 s after `v_walt_1` ends (reaction pair) | Nine forty. | Flat, absorbing it | DROP |
 | `p_sure_you_will` | 27 | The handset is hung up after `v_tier1_1` | Sure you will. | Dry | DROP |

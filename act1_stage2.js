@@ -268,6 +268,7 @@
       K.enterStation(SIT);
       K.burst(0.2, 0.05, "lowpass", 260, 0.6);
       after(1.0, function () {
+        K.say("n_wait");
         K.timeLapse(60, 16, function () { K.doStep("cooled"); after(1.2, K.leaveStation); });
       });
     } });
@@ -633,7 +634,7 @@
           const lim = 0.07;
           const effective = Math.abs(next) < lim ? dk : 0;
           sawOff = Math.max(-lim, Math.min(lim, next));
-          sawK = Math.min(1, sawK - dk + effective);
+          sawK = Math.min(1, k - dk + effective); // k already includes dk; only strokes inside the blade travel count
           if (dir && dir !== lastDir) { lastDir = dir; K.burst(0.16, 0.1, "bandpass", 3000 + Math.random() * 800, 1.1); if (effective > 0) spawnDust(); }
           for (let i = 0; i < kerf.length; i++) kerf[i].m.visible = kerf[i].z > 1 - sawK * 2.05;
           if (sawK >= 1) {
