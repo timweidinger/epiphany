@@ -193,7 +193,7 @@ if (locked) {
 } else {
 p = await checkWorld("pilot PO signed", { shipBox: "gone", valveAt: "gone" });
 expect(p.hud.deadlines.length === 1 && p.hud.deadlines[0].daysLeft === 5, "pilot PO signed", "deadline must show 5 days left");
-expect(/0\/12/.test(p.ui.objective) && /5 days/.test(p.ui.objective), "pilot PO signed", "objective must show 0/12 and the countdown: " + p.ui.objective);
+expect(/0\/12/.test(p.hud.objective.text) && /5 days/.test(p.hud.objective.text), "pilot PO signed", "objective must show 0/12 and the countdown: " + p.hud.objective.text);
 
 // ---- Another night: the box must stay gone and the countdown must move ----
 await api("sleepInstant");
@@ -238,7 +238,7 @@ expect(await page.evaluate((n) => new RegExp("Shipped: " + n + " \\/ 12 units").
 expect(await page.evaluate(() => document.querySelector('[data-act="ship_all"]').disabled), "ship units", "ship button must be disabled with no stock");
 await api("closeConsole");
 p = await checkWorld("units shipped");
-expect(p.ui.objective.includes(builtByCrew + "/12"), "units shipped", "objective must show " + builtByCrew + "/12: " + p.ui.objective);
+expect(p.hud.objective.text.includes(builtByCrew + "/12"), "units shipped", "objective must show " + builtByCrew + "/12: " + p.hud.objective.text);
 expect(p.hud.inTransit.some((x) => x.kind === "units" && x.status === "in_transit" && x.qty === builtByCrew), "units shipped", "the batch must be listed in transit");
 await api("sleepInstant");
 await page.waitForTimeout(400);
