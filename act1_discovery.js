@@ -54,7 +54,6 @@
     let active = false;
     let now = 0;
     let lastProgressAt = 0;
-    let objectiveShown = null;
 
     function commit(next) { ctx.setState(next); S = next.act1; }
     function setFlag(flag, value) { if (!!S.flags[flag] !== !!value) commit(SIM.act1SetFlag(ctx.getState(), flag, value)); }
@@ -215,14 +214,14 @@
       if (!r.ok) return r;
       commit(r.state);
       lastProgressAt = now;
-      setObjective("");
+      hud("progress");
       if (stepHooks[id]) stepHooks[id]();
       return r;
     }
-    function setObjective(text) {
-      if (text === objectiveShown) return;
-      objectiveShown = text;
-      if (ctx.setObjective) ctx.setObjective(text);
+    // The shared HUD (epi-hud) owns the objective line and the prompt; story beats only report progress and close-ups.
+    function hud(fn, arg) {
+      const h = window.__EPIPHANY__ && window.__EPIPHANY__.hud;
+      if (h && h[fn]) h[fn](arg);
     }
 
     // ---------- Textures drawn on canvas ----------
@@ -363,6 +362,7 @@
     function enterStation(def) {
       if (station && station.def === def) return;
       station = { def: def, k: 0, dir: 1, lookYaw: 0, lookPitch: 0, savedFp: ctx.getFp() };
+      hud("setCinematic", true);
       camFrom.copy(camera.position); camFromQ.copy(camera.quaternion);
       burst(0.18, 0.03, "lowpass", 300, 0.6);
     }
@@ -390,7 +390,7 @@
       const e = ease(st.k);
       cam.position.lerpVectors(camFrom, stationCam.position, e);
       cam.quaternion.slerpQuaternions(camFromQ, stationCam.quaternion, e);
-      if (st.dir < 0 && st.k <= 0) { station = null; return false; }
+      if (st.dir < 0 && st.k <= 0) { station = null; hud("setCinematic", false); return false; }
       return true;
     }
     // Something held up to read is in focus; everything else follows the crosshair.
@@ -1433,8 +1433,6 @@
       thermoTemp += (thermoTarget - thermoTemp) * Math.min(1, dt * (lapse ? 0.32 : 0.02));
       tNeedle.rotation.y = -dialAngle(thermoTemp);
       syncInteractables();
-      const obj = now - lastProgressAt > 20 ? STORY.getObjective(S) : "";
-      setObjective(obj);
     }
 
     function begin() {
@@ -1443,16 +1441,14 @@
       S = st.act1;
       clockShown = st.clockMin;
       active = true;
-      document.body.classList.add("act1Discovery");
       now = 0; lastProgressAt = 0;
       if (ctx.applyTimeOfDay) ctx.applyTimeOfDay(true);
-      setObjective("");
       after(0.9, function () { say("n_open"); });
     }
 
     function dispose() {
       active = false;
-      document.body.classList.remove("act1Discovery");
+      hud("setCinematic", false);
       syncInteractables();
       Object.keys(loops).forEach(function (n) { setLoop(n, 0); });
       listeners.forEach(function (l) { l[0].removeEventListener(l[1], l[2]); });
@@ -1474,7 +1470,7 @@
     const debug = {
       state: function () { return JSON.parse(JSON.stringify(S)); },
       voiceLog: function () { return voiceLog.slice(); },
-      objective: function () { return objectiveShown; },
+      objective: function () { return STORY.getObjective(S); },
       held: function () { return held ? held.id : null; },
       station: function () { return station ? { k: station.k, dir: station.dir } : null; },
       busy: function () { return tweens.length; },
