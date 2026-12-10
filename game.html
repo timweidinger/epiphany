@@ -2011,6 +2011,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 <script src="depot_lot_3d.js"></script>
 <script src="pitch_room_3d.js"></script>
 <script src="audio_spatial.js"></script>
+<script src="garage_world.js"></script>
 
 <script>
 (function () {
@@ -4649,6 +4650,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   let garageLightMapTex = null;
   let garageLightMapLoaded = false;
+  let glbGarageShellLoaded = false;
 
   // Graceful Blender GLB Loader (ONLY fetches files confirmed present in ASSET_MANIFEST.glbs -> ZERO 404s!)
   (function loadBlenderGlbs() {
@@ -4860,10 +4862,21 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
         }});
         if (doorObj) interactables.push({ id: "house_door", label: "Go Inside & Sleep", mesh: doorObj, action: function () { triggerSleep(); } });
+        // Before the static merge below, so the replaced garage.glb nodes are still findable by name
+        if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
         FP.prepareOccluders(root);
         applyTimeOfDayLighting(state.timeOfDay !== "night");
         syncPartVisuals();
+      });
+    }
+
+    // Scan-based garage world models (garage_world.js): each GLB replaces the garage.glb nodes it supersedes.
+    if (window.EPIPHANY_GARAGE_WORLD && glbs.indexOf("assets/garage_shell.glb") !== -1) {
+      window.EPIPHANY_GARAGE_WORLD.expect("shell");
+      loader.load("assets/garage_shell.glb", function (gltf) {
+        window.EPIPHANY_GARAGE_WORLD.attach("shell", gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
+        glbGarageShellLoaded = true;
       });
     }
 
@@ -7889,7 +7902,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       journeyCollapsed = !!collapsed;
       renderJourneyRibbon();
     },
-    getGlbStatus: function () { return { garage: glbGarageLoaded, garageLightMap: garageLightMapLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
+    getGlbStatus: function () { return { garage: glbGarageLoaded, garageShell: glbGarageShellLoaded, garageLightMap: garageLightMapLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
     getWebGLMemory: function () {
       return {
         geometries: renderer.info.memory.geometries,
