@@ -201,6 +201,7 @@ export async function runAudit(opts) {
           });
           await page.waitForTimeout(400);
           await fn(page);
+          await page.mouse.move(3, Math.round(vp.height * 0.6));
           await page.waitForTimeout(600);
           const res = await page.evaluate(auditInPage);
           report[key] = res;

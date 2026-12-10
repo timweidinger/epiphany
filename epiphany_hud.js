@@ -260,6 +260,16 @@
     "#epiTip .tKeys { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--epi-line); display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; font: 600 11.5px/1.2 var(--font-ui, sans-serif); color: var(--epi-ink-soft); }",
     "#epiTip .tKeys kbd { justify-self: start; }",
     iconRules,
+    /* Large screens: the same layout, one size up. */
+    "@media (min-width: 1800px) and (min-height: 1000px) {",
+    "  :root { --epi-pad: 16px; --epi-top-h: 42px; --epi-btn: 40px; --epi-left-w: 372px; --epi-dock-w: 400px; }",
+    "  .epiChip { height: 36px; padding: 0 12px 0 10px; font-size: 14.5px; }",
+    "  [data-ic]::before { width: 18px; height: 18px; } .epiBtn[data-ic]::before { width: 21px; height: 21px; }",
+    "  .epiObj { height: 40px; font-size: 15px; } .epiObjCount { font-size: 13.5px; }",
+    "  .epiArc { height: 26px; } .epiArcTag { font-size: 10.5px; }",
+    "  .epiToast { width: min(520px, 100%); min-height: 54px; } .epiToastTitle { font-size: 15px; } .epiToastText { font-size: 13px; }",
+    "  .epiPrompt { height: 38px; font-size: 14.5px; } .epiHint { font-size: 12.5px; }",
+    "}",
     /* Medium widths: narrower side columns. */
     "@media (max-width: 999px) { :root { --epi-pad: 8px; --epi-left-w: 232px; --epi-dock-w: 300px; } }",
     /* Compact (phone or short window): the nav collapses into one menu button that opens a labeled sheet. */
@@ -281,6 +291,7 @@
     "  body:has(.epiHud:not(.hidden) .epiR-dock > :not(.hidden)) { --epi-bottom-b: calc(var(--epi-pad) + var(--epi-dock-h) + var(--epi-gap)); }",
     "  .epiR-left { max-height: var(--epi-left-h); }",
     "  .epiStatus { gap: 4px; }",
+    "  .epiToastText { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }",
     "  .epiNav.open .epiNavSheet { grid-template-columns: minmax(0, 1fr); }",
     "  .epiChip { padding: 0 7px 0 6px; gap: 4px; font-size: 12px; }",
     "  .epiChip .sub, .epiChip.epiOpt { display: none; }",

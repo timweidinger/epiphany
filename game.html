@@ -228,6 +228,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* Garage HUD: regions, chips, buttons and tooltips come from epiphany_hud.js */
 #hud .epiR-dock { z-index: 18; }
 #cadSpecStrip .cadSpecCells, #cadSpecStrip .cadStripAxis { display: none; }
+/* The call transcript is already in the phone panel: no second copy as a caption. */
+#hud:has(#phonePanel:not(.hidden) #phoneCallView:not(.hidden)) #subtitleBar { display: none; }
 #cadSpecStrip .cadStripHead { margin: 0; }
 #touchControls, #btnTouchInteract { display: none; }
 @media (pointer: coarse), (max-width: 899px), (max-height: 460px) {
@@ -235,9 +237,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
   #btnTouchInteract { display: inline-flex; align-items: center; pointer-events: auto; min-height: 44px; padding: 0 18px; }
 }
 @media (max-height: 460px) {
-  #subtitleBar { max-height: 40vh; padding: 6px 10px; font-size: 12px; line-height: 1.35; }
+  #hud #subtitleBar { max-height: 40vh; padding: 6px 10px; font-size: 12px; line-height: 1.35; }
 }
 @media (max-width: 699px) {
+  .consoleTop, .scHead { flex-wrap: wrap; }
   #cadSpecStrip { display: none; }
   body:has(#hud:not(.hidden) #touchControls:not(.hidden)) { --epi-touch-h: 92px; }
 }
