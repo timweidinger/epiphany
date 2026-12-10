@@ -206,6 +206,7 @@ fi
 [ -f depot_lot_3d.js ] && cp depot_lot_3d.js dist/depot_lot_3d.js
 [ -f pitch_room_3d.js ] && cp pitch_room_3d.js dist/pitch_room_3d.js
 [ -f audio_spatial.js ] && cp audio_spatial.js dist/audio_spatial.js
+[ -f garage_world.js ] && cp garage_world.js dist/garage_world.js
 
 TAG="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
 TAG="$TAG" python3 -c '
@@ -248,13 +249,13 @@ open("dist/index.html", "w", encoding="utf-8").write(out)
 '
 
 # Enforce zero em dashes and American English spelling
-if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js garage_world.js tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "EM DASH FOUND" >&2
   exit 1
 fi
 
 BRIT='colour|centre|\bgrey\b|defence|behaviour|favour|armour|travelled|cancelled|organis(e|ing|ation)|realis(e|ing)|analys(e|ing)\b|licence|neighbour|honour'
-if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js garage_world.js tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "BRITISH SPELLING FOUND" >&2
   exit 1
 fi
