@@ -15,7 +15,8 @@ const STEPS = [
   { id: "walt_order", needs: ["cool_down"], min: 10 },
   { id: "bushing_done", needs: ["walt_order"], min: 150, optional: true, word: "Turn" },
   { id: "box_opened", needs: ["walt_order"], min: 5, word: "Unpack" },
-  { id: "fit_to_car", needs: ["box_opened"], min: 40, word: "Install", afterStage: "tested" }
+  { id: "fit_to_car", needs: ["box_opened"], min: 40, word: "Install", afterStage: "tested" },
+  { id: "box_fetched", needs: [], min: 1, word: "Fetch", afterStage: "tested" }
 ];
 const STEP_MAP = Object.fromEntries(STEPS.map((x) => [x.id, x]));
 globalThis.EPIPHANY_ACT1_STORY = {
@@ -70,10 +71,11 @@ function toPartsOpened(bushing) {
 function toPacked(bushing) {
   let s = toPartsOpened(bushing);
   for (let i = 1; i <= 20; i++) s = sim.installPart(s, i, 12.0).state;
-  s = sim.mountOnDyno(s).state;
-  assert.equal(world.getGarageWorld(s, null).shipBox, "none", "no shipping box while the unit is untested");
-  s = sim.completeDynoNow(s).state;
-  assert.equal(world.getGarageWorld(s, null).shipBox, "open", "the empty shipping box is out once there is a tested unit");
+  s = sim.completeDynoNow(sim.mountOnDyno(s).state).state;
+  assert.equal(world.getGarageWorld(s, null).shipBox, "shelf", "the empty box is still flat on the shelf after the test");
+  assert.equal(sim.packAndShipPrototype(s).ok, false, "nothing to pack into until the box comes down");
+  s = step(s, "box_fetched");
+  assert.equal(world.getGarageWorld(s, null).shipBox, "open");
   return sound(sim.packAndShipPrototype(s).state, "packed");
 }
 
@@ -130,7 +132,7 @@ test("The parts box cannot be opened before it is delivered, and the clock canno
   assert.equal(sim.sleepAndWake(s, { until: "meridian_call" }).ok, false, "nothing is on the way to Meridian yet");
   const atDelivery = sim.sleepAndWake(s, { until: "parts_delivered" }).state;
   assert.equal(world.getGarageWorld(atDelivery, null).partsBox, "threshold");
-  assert.equal(world.getGarageWorld(atDelivery, null).shipBox, "none", "no shipping box before there is a tested unit to ship");
+  assert.equal(world.getGarageWorld(atDelivery, null).shipBox, "shelf", "the shipping box is in the garage all along, flat on the shelf");
   assert.equal(clock(atDelivery), "Thursday | 5:10 PM");
 });
 
@@ -237,6 +239,8 @@ test("Every Act 1 state names one task word; story steps lead only when their st
   s = sim.completeDynoNow(sim.mountOnDyno(s).state).state;
   assert.equal(word(s), "Install", "after the test the story's car fit comes before packing");
   s = sim.act1Advance(s, "fit_to_car").state;
+  assert.equal(word(s), "Fetch", "the box comes down off the shelf before packing");
+  s = sim.act1Advance(s, "box_fetched").state;
   assert.equal(word(s), "Pack");
   s = sim.packAndShipPrototype(s).state;
   assert.equal(word(s), "Sleep");
@@ -248,4 +252,26 @@ test("Every Act 1 state names one task word; story steps lead only when their st
   assert.equal(word(s), "Answer");
   s = sim.acceptPilotPO(sim.answerPhone(s).state).state;
   assert.equal(word(s), null, "after Act 1 the garage is free: no task word");
+});
+
+test("The shelf box: a packed save that never fetched it is repaired, and a story table without the step keeps the older box", () => {
+  const packed = JSON.parse(sim.serializeState(toPacked(false)));
+  packed.act1.done.box_fetched = false;
+  packed.act1.order = packed.act1.order.filter((id) => id !== "box_fetched");
+  const loaded = sim.loadState(JSON.stringify(packed)).state;
+  assert.equal(loaded.act1.done.box_fetched, true, "a packed box was fetched");
+  assert.deepEqual(world.checkInvariants(loaded), []);
+
+  const row = STEP_MAP.box_fetched;
+  delete STEP_MAP.box_fetched;
+  try {
+    let s = toPartsOpened(false);
+    assert.equal(world.getGarageWorld(s, null).shipBox, "none");
+    for (let i = 1; i <= 20; i++) s = sim.installPart(s, i, 12.0).state;
+    s = sim.completeDynoNow(sim.mountOnDyno(s).state).state;
+    assert.equal(world.getGarageWorld(s, null).shipBox, "open");
+    assert.equal(sim.packAndShipPrototype(s).ok, true);
+  } finally {
+    STEP_MAP.box_fetched = row;
+  }
 });

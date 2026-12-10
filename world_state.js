@@ -40,9 +40,8 @@
     const stockUnitOnBench = !inGarage && atBench && state.finishedUnits > 0;
 
     // A part is either loose in its tray slot or seated in the valve (which is wherever valveAt says). In the
-    // discovery story the machined parts do not exist in the garage until the delivered box is opened. The
-    // prologue's Friday evening garage is the same garage, the night before.
-    const discovery = !!state.act1 || state.phase === "prologue";
+    // discovery story the machined parts do not exist in the garage until the delivered box is opened.
+    const discovery = !!state.act1;
     const boxOpened = !!state.act1 && !!(state.act1.done && state.act1.done[SIM.ACT1_STEP_BOX_OPENED]);
     const partsHere = !discovery || boxOpened;
     const parts = {};
@@ -52,8 +51,11 @@
     const partsOrder = discovery ? (state.shipments || []).find(function (x) { return x.kind === "machined_parts"; }) : null;
 
     const boxGone = stage === "in_transit" || stage === "delivered";
-    // In the discovery story the empty shipping box is not in the garage until there is a tested unit to ship.
-    const boxNotYet = discovery && (stage === "parts_on_bench" || stage === "assembling" || stage === "assembled" || stage === "on_dyno");
+    // In the discovery story the empty shipping box lies flattened on the shelf until the player fetches it
+    // (beat 37). A story table without that step keeps it out of the garage until there is a tested unit.
+    const fetchStep = SIM.needsBoxFetch(state);
+    const onShelf = fetchStep && !state.act1.done[SIM.ACT1_STEP_BOX_FETCHED];
+    const boxNotYet = !fetchStep && discovery && (stage === "parts_on_bench" || stage === "assembling" || stage === "assembled" || stage === "on_dyno");
     return {
       prototypeStage: stage,
       parts: parts,
@@ -61,7 +63,7 @@
       benchValve: valveAt === "bench" || stockUnitOnBench,
       dynoValve: valveAt === "dyno",
       boxValve: valveAt === "box",
-      shipBox: boxGone ? "gone" : (boxNotYet ? "none" : (stage === "packed" ? "sealed" : "open")),
+      shipBox: boxGone ? "gone" : stage === "packed" ? "sealed" : onShelf ? "shelf" : boxNotYet ? "none" : "open",
       courierReceipt: boxGone,
       nextPartGhost: partsHere && inGarage && installed < total,
       // The supplier's box: "none" until delivered, "threshold" where the driver left it, "opened" on the bench.
@@ -238,7 +240,8 @@
     return { text: "Hand-assemble ThermoLock-82 on the workbench (" + state.installedParts.length + "/" + SIM.BOM_PARTS.length + " parts).", action: "workbench", word: "Assemble" };
   }
 
-  // The prologue for the scene that loads: which space the player is in (plant_lot, plant_floor, car or garage),
+  // The prologue for the scene that loads: which space the player is in (plant_lot, plant_entrance, plant_floor,
+  // car, or garage outside the prologue),
   // the current phase and its place in the list. Outside the prologue the space is always the garage.
   function getPrologueView(state) {
     const SIM = getSim();
@@ -434,6 +437,7 @@
     const w = getGarageWorld(s, null);
     const places = (w.benchValve ? 1 : 0) + (w.dynoValve ? 1 : 0) + (w.boxValve ? 1 : 0);
     if (places > 1) bad.push("The prototype is shown in more than one place.");
+    if (s.packedPrototype && SIM.needsBoxFetch(s) && !s.act1.done[SIM.ACT1_STEP_BOX_FETCHED]) bad.push("The prototype is packed in a box that is still on the shelf.");
     if (w.valveAt === "gone" && (w.shipBox !== "gone" || w.boxValve)) bad.push("The shipped prototype or its box is still in the garage.");
 
     ["rawKits", "finishedUnits", "totalBuilt", "totalShipped", "totalScrap"].forEach(function (k) {

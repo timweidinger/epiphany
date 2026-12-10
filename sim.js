@@ -51,20 +51,19 @@
 
   // The workplace prologue (behind a switch, off by default): Friday, October 17, the stamping plant, the layoff
   // and the drive home. It runs on day 0, the day before the discovery's Saturday, so every discovery day number
-  // stays the same. Each phase happens in one space; the clock moves forward to a phase's start time if it is
-  // earlier (the shift runs on between beats) and the phase then costs its minutes. The last phase is the Friday
-  // night's sleep, which hands off to the discovery's Saturday 8:10 AM opening.
+  // stays the same. Each phase starts in one space (a resumed save starts there); the clock moves forward to a
+  // phase's start time if it is earlier (the shift runs on between beats) and the phase then costs its minutes.
+  // The drive home fades out on the steam and cuts straight to the discovery's Saturday 8:10 AM opening.
   const PROLOGUE_DAY = 0;
   const PROLOGUE_PHASES = [
-    { id: "lot", space: "plant_lot", at: 440, min: 3, word: "Enter", text: "Walk across the lot to the staff door." },
-    { id: "clock_in", space: "plant_floor", at: 444, min: 1, word: "Clock", text: "Punch your time card." },
-    { id: "press", space: "plant_floor", at: 450, min: 20, word: "Load", text: "Run your station on the press line." },
-    { id: "office", space: "plant_floor", at: 640, min: 15, word: "Report", text: "Go to the supervisor's office." },
-    { id: "locker", space: "plant_floor", at: 655, min: 10, word: "Pack", text: "Clear out your locker." },
-    { id: "walk_out", space: "plant_lot", at: 665, min: 5, word: "Leave", text: "Carry the box out to your car." },
-    { id: "drive", space: "car", at: 670, min: 35, word: "Drive", text: "Drive home.", sets: { overheated: true } },
-    { id: "home", space: "garage", at: 705, min: 5, word: "Unload", text: "Set the box and the pay stub on the bench." },
-    { id: "sleep", space: "garage", at: 1350, min: 0, word: "Sleep", text: "Go to bed." }
+    { id: "lot", space: "plant_lot", at: 341, min: 5, word: "Enter", text: "Walk across the lot to the staff door." },
+    { id: "clock_in", space: "plant_entrance", at: 346, min: 1, word: "Clock", text: "Badge in at the time clock." },
+    { id: "press", space: "plant_floor", at: 360, min: 195, word: "Work", text: "Unload brackets off the out-conveyor into the tub." },
+    { id: "follow", space: "plant_floor", at: 558, min: 4, word: "Follow", text: "Follow the supervisor to the office." },
+    { id: "take_envelope", space: "plant_floor", at: 562, min: 8, word: "Take", text: "Take the envelope." },
+    { id: "return_badge", space: "plant_floor", at: 570, min: 1, word: "Return", text: "Hand back your badge." },
+    { id: "walk_out", space: "plant_entrance", at: 571, min: 9, word: "Leave", text: "Bag your locker things and walk out to the car." },
+    { id: "drive", space: "car", at: 585, min: 20, word: "Drive", text: "Drive home.", sets: { overheated: true } }
   ];
   const PROLOGUE_PHASE_MAP = {};
   PROLOGUE_PHASES.forEach(function (ph, i) { PROLOGUE_PHASE_MAP[ph.id] = Object.assign({ index: i }, ph); });
@@ -88,6 +87,9 @@
   const ACT1_STEP_ORDER_PARTS = "walt_order";
   const ACT1_STEP_BUSHING = "bushing_done";
   const ACT1_STEP_BOX_OPENED = "box_opened";
+  // Beat 37: the empty shipping box comes down off the shelf before packing. It gates packing only once the
+  // story table has the row, so a table without it keeps the older behavior.
+  const ACT1_STEP_BOX_FETCHED = "box_fetched";
   const PHASE_RANK = { prologue: 0, discovery: 1, act1_complete: 6, title: 0, explore_garage: 1, assemble: 1, dyno_ready: 2, dyno_running: 2, eureka: 3, pack_ready: 3, packed: 4, sleep_ready: 4, awaiting_call: 5, morning_ringing: 5, phone_call: 5, manufacturing: 6 };
   const LABOR_BURDEN = 1.45;
   const FOUNDER_DAILY_HOURS = 10;
@@ -1176,6 +1178,11 @@
     const g = typeof globalThis !== "undefined" ? globalThis : {};
     return g.EPIPHANY_ACT1_STORY || null;
   }
+  // Whether the discovery must fetch the shipping box from the shelf before packing.
+  function needsBoxFetch(s) {
+    const story = getAct1Story();
+    return !!(s.act1 && story && story.STEP_MAP && story.STEP_MAP[ACT1_STEP_BOX_FETCHED]);
+  }
 
   function normalizeAct1(a) {
     const story = getAct1Story();
@@ -1309,7 +1316,7 @@
   }
 
   // Finishes the current prologue phase: spends its minutes, sets its flags, and moves to the next phase, whose
-  // start time the clock jumps forward to. Finishing the last phase (the Friday night's sleep) starts the discovery.
+  // start time the clock jumps forward to. Finishing the last phase (the drive home) cuts to the discovery.
   function prologueAdvance(state, phaseId) {
     const s = cloneState(state);
     const ph = getProloguePhase(s);
@@ -1608,6 +1615,9 @@
     if (s.installedParts.length < BOM_PARTS.length || !s.dyno.completed) {
       return { state: s, ok: false, reason: "Pass the thermal dyno test before shipping." };
     }
+    if (needsBoxFetch(s) && !(s.act1.done && s.act1.done[ACT1_STEP_BOX_FETCHED])) {
+      return { state: s, ok: false, reason: "Get the shipping box down from the shelf first." };
+    }
     s.packedPrototype = true;
     s.dyno.mounted = false;
     spendClock(s, ACTION_COSTS.pack_prototype);
@@ -1751,7 +1761,7 @@
   function advanceTime(state, days) {
     const s = cloneState(state);
     // The prologue's Friday ends only through its own last phase, which hands off to the discovery.
-    if (s.phase === "prologue") return { state: s, ok: false, reason: "The prologue's day ends when you go to bed.", days: 0, events: [] };
+    if (s.phase === "prologue") return { state: s, ok: false, reason: "The prologue ends with the drive home.", days: 0, events: [] };
     const n = Math.max(0, Math.floor(Number(days) || 0));
     const totals = { collected: 0, payroll: 0, debtPaid: 0, autoBuilt: 0 };
     const events = [];
@@ -1770,11 +1780,7 @@
   }
 
   function sleepAndWake(state, opts) {
-    if (state.phase === "prologue") {
-      const ph = getProloguePhase(state);
-      if (ph && ph.id === "sleep") return prologueAdvance(state, "sleep");
-      return { state: cloneState(state), ok: false, reason: "It is not time for bed yet." };
-    }
+    if (state.phase === "prologue") return { state: cloneState(state), ok: false, reason: "The prologue ends with the drive home." };
     if (state.act1 && state.phase !== "act1_complete" && state.phase !== "manufacturing") return sleepDiscovery(state, opts);
     if (state.phase === "sleep_ready" || state.phase === "packed") {
       const res = advanceTime(state, 1);
@@ -2792,6 +2798,7 @@
     let rank = PHASE_RANK[m.phase];
     if (n > 0 || rank >= 2) markWithNeeds(ACT1_STEP_BOX_OPENED);
     if (a.done[ACT1_STEP_BOX_OPENED]) markWithNeeds(ACT1_STEP_ORDER_PARTS);
+    if (rank >= 4 && needsBoxFetch(m)) markWithNeeds(ACT1_STEP_BOX_FETCHED);
 
     // The parts order: exactly one record once ordered, delivered once the box is opened.
     const oldParts = (Array.isArray(parsed.shipments) ? parsed.shipments : []).find(function (x) { return x && x.kind === "machined_parts"; });
@@ -2948,6 +2955,8 @@
     ACT1_STEP_ORDER_PARTS,
     ACT1_STEP_BUSHING,
     ACT1_STEP_BOX_OPENED,
+    ACT1_STEP_BOX_FETCHED,
+    needsBoxFetch,
     ACTS_UNLOCKED_DEFAULT,
     getActsUnlocked,
     setActsUnlocked,

@@ -4394,6 +4394,7 @@ window.EPI_BOOT = (function () {
   let glbDynoFluid = null;
   let glbShipLid = null;
   let glbShipBox = null;
+  let glbShelfShipBox = null; // the flattened shipping box on the shelf, before beat 37 takes it down
   let glbPhoneHandset = null;
 
   for (let i = 1; i <= 20; i++) {
@@ -5602,6 +5603,7 @@ window.EPI_BOOT = (function () {
           if (c.isMesh && sealedLidSlab.material === shipTape.material) sealedLidSlab.material = c.material;
         });
         glbPhoneHandset = root.getObjectByName("prop_phone_handset") || null;
+        glbShelfShipBox = root.getObjectByName("prop_flat_ship_box") || null;
         if (glbDynoFluid) {
           glbDynoFluid.traverse(function (c) { if (c.isMesh) c.renderOrder = 0; });
         }
@@ -6409,7 +6411,8 @@ window.EPI_BOOT = (function () {
     markGarageShadowsDirty();
     const w = WORLD.getGarageWorld(state, { cameraMode: cameraMode });
     garageWorld = w;
-    const boxHere = w.shipBox !== "gone" && w.shipBox !== "none";
+    const boxHere = w.shipBox === "open" || w.shipBox === "sealed";
+    if (glbShelfShipBox) glbShelfShipBox.visible = w.shipBox === "shelf";
     const sealed = w.shipBox === "sealed";
     if (!sealed) shipPackAnim = false;
     assemblyRoot.visible = w.benchValve;
@@ -7081,6 +7084,8 @@ window.EPI_BOOT = (function () {
       btnPack.textContent = "Box Taped | Courier Pickup Tonight";
     } else if (stage === "in_transit" || stage === "delivered") {
       btnPack.textContent = "Delivered to Meridian Auto (Detroit)";
+    } else if (!can.ok && stage === "tested") {
+      btnPack.textContent = "Get the Box from the Shelf First";
     } else if (!can.ok) {
       btnPack.textContent = "Pass Benchtop Thermal Dyno First";
     } else {
@@ -9071,6 +9076,7 @@ window.EPI_BOOT = (function () {
           dynoValve: isShownInScene(dynoReplicaHolder),
           boxValve: isShownInScene(shipReplicaHolder),
           shipBox: isShownInScene(boxObj),
+          shelfShipBox: glbShelfShipBox ? isShownInScene(glbShelfShipBox) : null,
           lidClosed: glbShipBox && glbGarageLoaded
             ? isShownInScene(sealedLidPivot) && Math.abs(sealedLidPivot.rotation.x) < 0.02
             : Math.abs(shipLidPivot.rotation.x) < 0.02,
