@@ -1,136 +1,222 @@
-// Act 1 garage lighting: every direct light comes from a visible source (the overhead shop fixture, the
-// bench lamp, the window), with soft shadows that ground props. game.html builds the lights; this file
-// places, shadows and balances them, and re-balances after each time-of-day change.
+// Act 1 garage lighting. One canonical fixture list, FIXTURES, in real units, drives the raster lights, the path
+// tracer's lights and the room-bounce bake (epi-clarity's tools read it with require()). There are no fill or
+// "bounce" lights: indirect light comes from the baked lightmap and the environment only.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.EPIPHANY_GARAGE_LIGHTING = factory();
 })(typeof globalThis !== "undefined" ? globalThis : window, function () {
   "use strict";
 
-  const SHOP_FIXTURE = [0.0, 2.50, -1.35];
+  // Scene light units per lumen (and per lux for the sun). It keeps one shop fixture's on-axis intensity near the
+  // old key's 12; exposure is set against real photos on top of it.
+  const LUMEN_SCALE = 0.0075;
+  // The camera is white-balanced to the shop tubes, so they render neutral and other sources are tinted against them.
+  const WHITE_BALANCE_K = 4000;
 
-  // The baked Cycles lightmap and the environment map lit every surface evenly from everywhere; both are
-  // scaled down so the fixture, the lamp and the window carry the light. The path tracer uses 0.26.
-  const LIGHTMAP_SCALE = 0.4;
-
-  // Intensities per time of day. Unlisted lights keep game.html's values.
-  const BALANCE = {
-    night: {
-      environment: 0.32, overheadKey: 12.0, edisonLight: 1.6, lampBounceLight: 0.16, shelfAccentLight: 0.0,
-      bayShelfFill: 0.0, engineBayBounce: 0.30, hoodUnderBounce: 0.45, dynoBenchKey: 0.0, hemiLight: 0.10
-    },
-    // Dawn: the room is dim and lit mostly by cool sky through the window; a low sun lays one bright warm patch.
-    morning: {
-      environment: 0.45, overheadKey: 2.0, edisonLight: 0.5, lampBounceLight: 0.12, shelfAccentLight: 0.0,
-      bayShelfFill: 0.0, engineBayBounce: 0.25, hoodUnderBounce: 0.35, dynoBenchKey: 0.0, hemiLight: 0.22, windowLight: 14.0
-    }
-  };
-
-  // Morning sun is a warm beam in a cool, dim room, not an amber wash over everything.
-  const MORNING_COLORS = { windowLight: 0xffd9a8, dawnDoorLight: 0xffd2a8, hemiLight: 0xbccbe0, hemiGround: 0x2a2621 };
-
-  // The low sun enters through the shell's west window (center below) and lands on the back wall right of the
-  // bench, where the player sees it from the bench and the dyno.
-  const WINDOW_CENTER = [-3.5, 1.65, 0.45];
-  const SUN_PATCH = [0.9, 1.0, -3.0];
+  // A 4-foot two-tube T8 shop light: 2 x 2,600 lm, 4000 K, emitting area 1.17 x 0.13 m facing down.
+  const SHOP_LIGHT = { kind: "tube_pair", lumens: 5200, kelvin: 4000, size: [1.17, 0.13] };
+  // The west window (x -3.49, y 1.18 to 2.11, z -0.46 to 1.36). The low morning sun comes through it.
+  const WINDOW_CENTER = [-3.49, 1.65, 0.45];
   const DAWN_BACKPLATE = "assets/backplates/garage_window_dawn.jpg";
 
+  // Positions are world space for the current room layout (the bench group moved +1.0 m in x).
+  const FIXTURE_LIST = [
+    // The shell's own fixture, between the bench and the car.
+    Object.assign({ id: "shop_center", position: [0.0, 2.535, -1.35], shellNode: "garage_shop_light" }, SHOP_LIGHT),
+    // Two more of the same fixture, one over each bay, cloned from the shell's at runtime.
+    Object.assign({ id: "shop_car_bay", position: [-1.65, 2.535, -0.6], cloneOf: "garage_shop_light" }, SHOP_LIGHT),
+    Object.assign({ id: "shop_right_bay", position: [1.75, 2.535, 0.5], cloneOf: "garage_shop_light" }, SHOP_LIGHT),
+    // The bench lamp: a 1,100 lm 2700 K bulb in a shade; the shade passes about 75% of it through its 7 cm mouth.
+    // Position and aim are the shade mouth's center and normal, measured from prop_lamp.
+    { id: "bench_lamp", kind: "shaded_bulb", lumens: 1100, kelvin: 2700, shadeEfficiency: 0.75, halfAngleDeg: 55,
+      position: [0.614, 1.474, -2.648], aim: [0.400, -0.916, 0.021], radius: 0.035 },
+    // The early-morning sun, 15 degrees up: about 30,000 lux direct and warm. Through the west window it lays a
+    // patch on the floor of the right bay and the foot of the east wall, cut by the window frame and the car.
+    { id: "sun", kind: "sun", lux: 30000, kelvin: 3500, direction: [0.962, -0.259, -0.084], states: ["dawn"] }
+  ];
+  const FIXTURES = Object.freeze({
+    night: FIXTURE_LIST.filter(function (f) { return !f.states || f.states.indexOf("night") !== -1; }),
+    dawn: FIXTURE_LIST.filter(function (f) { return !f.states || f.states.indexOf("dawn") !== -1; })
+  });
+
+  // The old Cycles lightmap and the environment map stand in for indirect light until epi-clarity's bake lands.
+  const LIGHTMAP_SCALE = 0.4;
+  const ENVIRONMENT = { night: 0.32, dawn: 0.45 };
+
+  // Linear RGB of a blackbody at kelvin, white-balanced to WHITE_BALANCE_K and normalized so the largest channel is 1.
+  function kelvinRgb(kelvin) {
+    const raw = function (k) {
+      const t = k / 100;
+      const r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);
+      const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -0.0755148492);
+      const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+      return [r, g, b].map(function (c) {
+        const s = Math.min(Math.max(c, 0), 255) / 255;
+        return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      });
+    };
+    const c = raw(kelvin), w = raw(WHITE_BALANCE_K);
+    const rgb = c.map(function (v, i) { return v / w[i]; });
+    const max = Math.max(rgb[0], rgb[1], rgb[2]);
+    return rgb.map(function (v) { return v / max; });
+  }
+
+  // Scene-unit strengths per fixture: candela-like intensity for raster spots, luminance for path-traced area
+  // lights, illuminance for the sun.
+  function rasterIntensity(f) {
+    if (f.kind === "tube_pair") return f.lumens * LUMEN_SCALE / Math.PI;
+    if (f.kind === "shaded_bulb") return f.shadeEfficiency * f.lumens * LUMEN_SCALE / (2 * Math.PI * (1 - Math.cos(f.halfAngleDeg * Math.PI / 180)));
+    return f.lux * LUMEN_SCALE;
+  }
+  function areaLuminance(f) {
+    if (f.kind === "tube_pair") return f.lumens * LUMEN_SCALE / (Math.PI * f.size[0] * f.size[1]);
+    return f.shadeEfficiency * f.lumens * LUMEN_SCALE / (Math.PI * Math.PI * f.radius * f.radius);
+  }
+
   function install(opts) {
-    const L = opts.lights;
+    const THREE = opts.THREE;
+    const scene = opts.scene;
     const lookdev = opts.lookdev;
-    const key = L.bayWarmLight;
     const shadow = function (light, size, o) {
       if (lookdev && lookdev.applyCleanShadowBias) lookdev.applyCleanShadowBias(light, size, o);
     };
+    const lights = {};
 
-    // The overhead twin-tube fixture: a wide, soft, downward key that casts the room's grounding shadows.
-    key.position.set(SHOP_FIXTURE[0], SHOP_FIXTURE[1], SHOP_FIXTURE[2]);
-    key.target.position.set(-0.55, 0.0, -1.55);
-    key.target.updateMatrixWorld();
-    key.color.setHex(0xfff1dc);
-    key.angle = Math.PI * 0.36;
-    key.penumbra = 1.0;
-    key.decay = 2.0;
-    key.distance = 0.0;
-    shadow(key, 2048, { near: 0.25, far: 4.2, bias: -0.0004, normalBias: 0.02, radius: 7.0 });
+    FIXTURE_LIST.forEach(function (f) {
+      const rgb = kelvinRgb(f.kelvin);
+      let light;
+      if (f.kind === "sun") {
+        light = new THREE.DirectionalLight(0xffffff, rasterIntensity(f));
+        light.position.set(WINDOW_CENTER[0] - f.direction[0] * 6, WINDOW_CENTER[1] - f.direction[1] * 6, WINDOW_CENTER[2] - f.direction[2] * 6);
+        light.target.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
+        shadow(light, 2048, { left: -3.8, right: 3.8, top: 3.2, bottom: -2.0, near: 0.5, far: 14.0, bias: -0.00035, normalBias: 0.024 });
+      } else if (f.kind === "tube_pair") {
+        // A downward Lambertian panel: on-axis intensity flux / pi, falling off smoothly toward the horizontal.
+        light = new THREE.SpotLight(0xffffff, rasterIntensity(f), 0, 88 * Math.PI / 180, 1.0, 2.0);
+        light.position.set(f.position[0], f.position[1] - 0.01, f.position[2]);
+        light.target.position.set(f.position[0], 0, f.position[2]);
+        shadow(light, f.shellNode ? 2048 : 1024, { near: 0.25, far: 4.2, bias: -0.0004, normalBias: 0.02, radius: 7.0 });
+      } else {
+        light = new THREE.SpotLight(0xffffff, rasterIntensity(f), 0, f.halfAngleDeg * Math.PI / 180, 0.85, 2.0);
+        light.position.set(f.position[0], f.position[1], f.position[2]);
+        light.target.position.set(f.position[0] + f.aim[0], f.position[1] + f.aim[1], f.position[2] + f.aim[2]);
+        shadow(light, 2048, { near: 0.05, far: 3.0, bias: -0.0003, normalBias: 0.01, radius: 3.2 });
+      }
+      light.name = "fixture_" + f.id;
+      light.color.setRGB(rgb[0], rgb[1], rgb[2]);
+      scene.add(light);
+      scene.add(light.target);
+      light.target.updateMatrixWorld();
+      lights[f.id] = light;
+    });
 
-    // The bench lamp: tighter shadows so parts on the mat sit on it.
-    if (L.benchSpot) {
-      L.benchSpot.decay = 2.0;
-      L.benchSpot.distance = 0.0;
-      L.benchSpot.penumbra = 0.85;
-      shadow(L.benchSpot, 2048, { near: 0.08, far: 3.0, bias: -0.0003, normalBias: 0.01, radius: 3.2 });
-    }
-
-    const win = L.windowLight;
-    const xyz = function (v) { return [v.x, v.y, v.z]; };
-    const nightAim = win ? { pos: xyz(win.position), target: xyz(win.target.position) } : null;
-    const sunDir = [SUN_PATCH[0] - WINDOW_CENTER[0], SUN_PATCH[1] - WINDOW_CENTER[1], SUN_PATCH[2] - WINDOW_CENTER[2]];
-    const sunLen = Math.hypot(sunDir[0], sunDir[1], sunDir[2]);
     let beam = null, nightBeam = null;
-
-    function aimSun(isMorning) {
-      if (!win) return;
-      const pos = isMorning ? WINDOW_CENTER.map(function (c, i) { return c - sunDir[i] / sunLen * 3.0; }) : nightAim.pos;
-      const target = isMorning ? SUN_PATCH : nightAim.target;
-      win.position.set(pos[0], pos[1], pos[2]);
-      win.target.position.set(target[0], target[1], target[2]);
-      win.target.updateMatrixWorld();
+    function aimBeam(isMorning) {
       if (!beam) return;
       if (!isMorning) {
         beam.position.copy(nightBeam.pos);
         beam.quaternion.copy(nightBeam.quat);
         beam.scale.copy(nightBeam.scale);
       } else {
-        // The dust shaft runs from the window to the sun patch. Sun rays are parallel, so the cone is narrowed
-        // to a gentle flare.
+        // The dust shaft runs from the window along the sun direction. Sun rays are parallel, so the cone is
+        // narrowed to a gentle flare.
+        const d = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0].direction;
         beam.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
-        beam.quaternion.setFromUnitVectors(beam.up.clone().set(0, -1, 0), beam.up.clone().set(sunDir[0] / sunLen, sunDir[1] / sunLen, sunDir[2] / sunLen));
-        beam.scale.set(0.7, sunLen / 3.6, 0.7);
+        beam.quaternion.setFromUnitVectors(beam.up.clone().set(0, -1, 0), beam.up.clone().set(d[0], d[1], d[2]).normalize());
+        beam.scale.set(0.7, 5.6 / 3.6, 0.7);
       }
       beam.updateMatrixWorld();
     }
 
-    function apply(isMorning) {
-      aimSun(isMorning);
-      if (exterior) exterior.setTime(isMorning);
-      const bal = isMorning ? BALANCE.morning : BALANCE.night;
-      key.intensity = bal.overheadKey;
-      if (opts.scene) opts.scene.environmentIntensity = bal.environment;
-      Object.keys(bal).forEach(function (name) {
-        if (L[name]) L[name].intensity = bal[name];
-      });
-      if (isMorning) {
-        if (L.windowLight) L.windowLight.color.setHex(MORNING_COLORS.windowLight);
-        if (L.dawnDoorLight) L.dawnDoorLight.color.setHex(MORNING_COLORS.dawnDoorLight);
-        if (L.hemiLight) {
-          L.hemiLight.color.setHex(MORNING_COLORS.hemiLight);
-          L.hemiLight.groundColor.setHex(MORNING_COLORS.hemiGround);
-        }
-      }
-    }
-
-
     let exterior = null;
     let lastMorning = false;
-    const applyAndRemember = function (isMorning) { lastMorning = !!isMorning; apply(lastMorning); };
-    // Called once the shell GLB is in the scene: puts the outdoors behind its window glass.
-    function attachShell(shellRoot) {
-      if (exterior || !opts.THREE) return;
-      exterior = createWindowExterior(opts.THREE, shellRoot);
+    function apply(isMorning) {
+      lastMorning = !!isMorning;
+      const on = FIXTURES[lastMorning ? "dawn" : "night"].map(function (f) { return f.id; });
+      Object.keys(lights).forEach(function (id) { lights[id].visible = on.indexOf(id) !== -1; });
+      if (scene) scene.environmentIntensity = ENVIRONMENT[lastMorning ? "dawn" : "night"];
+      aimBeam(lastMorning);
       if (exterior) exterior.setTime(lastMorning);
-      weatherBrick(shellRoot);
     }
 
-    applyAndRemember(false);
-    // The window's dust shaft is built after the lights; hand it over once it exists.
+    // Called once the shell GLB is in the scene: puts the outdoors behind its window glass, adds the cloned shop
+    // fixtures and weathers the brick.
+    function attachShell(shellRoot) {
+      if (exterior || !THREE) return;
+      exterior = createWindowExterior(THREE, shellRoot);
+      if (exterior) exterior.setTime(lastMorning);
+      const source = shellRoot.getObjectByName("garage_shop_light");
+      if (source && source.parent) {
+        FIXTURE_LIST.forEach(function (f) {
+          if (f.cloneOf !== source.name) return;
+          const copy = source.clone();
+          copy.name = "garage_shop_light_" + f.id;
+          copy.position.set(f.position[0], source.position.y, f.position[2]);
+          source.parent.add(copy);
+          copy.updateMatrixWorld(true);
+        });
+      }
+      weatherBrick(shellRoot);
+      sealShellForPathTracer(shellRoot);
+    }
+
+    // The shell's walls and ceiling are single-sided, which the path tracer honors: seen from outside they let the
+    // sun straight through. Its shadow-casting surfaces get double-sided stand-ins there, so the path tracer blocks
+    // the same light the raster shadow maps do (the window backdrop casts no shadow and stays see-through).
+    function sealShellForPathTracer(shellRoot) {
+      const done = new Map();
+      shellRoot.traverse(function (o) {
+        const m = o.isMesh && o.castShadow && o.material;
+        if (!m || Array.isArray(m) || m.side !== THREE.FrontSide || m.transparent || m.transmission > 0) return;
+        if (m.userData.pathTracerMaterial) return;
+        if (!done.has(m)) {
+          const pt = m.clone();
+          pt.side = THREE.DoubleSide;
+          done.set(m, pt);
+        }
+        m.userData.pathTracerMaterial = done.get(m);
+      });
+    }
+
     function setWindowBeam(mesh) {
       beam = mesh;
       nightBeam = { pos: mesh.position.clone(), quat: mesh.quaternion.clone(), scale: mesh.scale.clone() };
-      aimSun(lastMorning);
+      aimBeam(lastMorning);
     }
 
-    return { apply: applyAndRemember, attachShell: attachShell, setWindowBeam: setWindowBeam, key: key, lightMapScale: LIGHTMAP_SCALE };
+    // The same fixtures for the path tracer: an area light at each shop fixture's tubes and the lamp's shade mouth,
+    // and the sun in the morning.
+    function buildPathTracerLights(T, TPT) {
+      const out = [];
+      FIXTURES[lastMorning ? "dawn" : "night"].forEach(function (f) {
+        const rgb = kelvinRgb(f.kelvin);
+        let light;
+        if (f.kind === "sun") {
+          light = new T.DirectionalLight(0xffffff, rasterIntensity(f));
+          light.position.copy(lights[f.id].position);
+          light.target.position.copy(lights[f.id].target.position);
+          light.target.updateMatrixWorld();
+        } else if (f.kind === "tube_pair") {
+          light = new TPT.ShapedAreaLight(0xffffff, areaLuminance(f), f.size[0], f.size[1]);
+          light.position.set(f.position[0], f.position[1] - 0.012, f.position[2]);
+          light.lookAt(f.position[0], 0, f.position[2]);
+        } else {
+          light = new TPT.ShapedAreaLight(0xffffff, areaLuminance(f), f.radius * 2, f.radius * 2);
+          light.isCircular = true;
+          light.position.set(f.position[0], f.position[1], f.position[2]);
+          light.lookAt(f.position[0] + f.aim[0], f.position[1] + f.aim[1], f.position[2] + f.aim[2]);
+        }
+        light.color.setRGB(rgb[0], rgb[1], rgb[2]);
+        out.push(light);
+      });
+      return out;
+    }
+
+    apply(false);
+    return {
+      apply: apply, attachShell: attachShell, setWindowBeam: setWindowBeam, buildPathTracerLights: buildPathTracerLights,
+      lights: lights, isMorning: function () { return lastMorning; }, lightMapScale: LIGHTMAP_SCALE
+    };
   }
 
   // The shell's brick is one 1.4 m photo tile repeated about five times along each wall, so the repeat reads at a
@@ -409,8 +495,12 @@
     createRoomProbe: createRoomProbe,
     createDynoReflections: createDynoReflections,
     createCarReflections: createCarReflections,
-    BALANCE: BALANCE,
-    SHOP_FIXTURE: SHOP_FIXTURE,
+    FIXTURES: FIXTURES,
+    LUMEN_SCALE: LUMEN_SCALE,
+    WHITE_BALANCE_K: WHITE_BALANCE_K,
+    kelvinRgb: kelvinRgb,
+    rasterIntensity: rasterIntensity,
+    areaLuminance: areaLuminance,
     LIGHTMAP_SCALE: LIGHTMAP_SCALE
   };
 });
