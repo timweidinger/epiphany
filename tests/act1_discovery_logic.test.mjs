@@ -243,5 +243,5 @@ test("Every Act 1 state names one task word; story steps lead only when their st
   s = sim.sleepAndWake(s, { until: "meridian_call" }).state;
   assert.equal(word(s), "Answer");
   s = sim.acceptPilotPO(sim.answerPhone(s).state).state;
-  assert.equal(word(s), "Done");
+  assert.equal(word(s), null, "after Act 1 the garage is free: no task word");
 });

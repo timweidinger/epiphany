@@ -204,7 +204,7 @@
       return { text: "Build and ship " + c.shipped + "/" + c.qty + " units for " + c.customer + ". " + d.text + " (Open Factory [Tab].)", action: "console", word: "Ship" };
     }
     if (p === "act1_complete") {
-      return { text: "Act 1 complete: Meridian Auto signed the 12-unit pilot order. The garage is yours to keep tinkering in.", action: "ending", word: "Done" };
+      return { text: "Act 1 complete: Meridian Auto signed the 12-unit pilot order. The garage is yours to keep tinkering in.", action: "ending", word: null };
     }
     if (p === "awaiting_call") {
       return { text: "The prototype is with Meridian Auto. Wait for their call.", action: "sleep", word: "Wait" };
