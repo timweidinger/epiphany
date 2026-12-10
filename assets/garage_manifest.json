@@ -141,8 +141,10 @@
       "cross_pein_hammer",
       "desk_lamp_arm_01",
       "lubricant_spray",
+      "metal_jerrycan",
       "metal_tool_chest",
       "oil_tin",
+      "old_tyre",
       "plastic_bottle_gallon",
       "pliers",
       "power_box_01",
@@ -150,10 +152,17 @@
       "screwdrivers_02",
       "spray_paint_bottles",
       "worn_metal_rack"
-    ]
+    ],
+    "polyhavenPbrSurfaces": [
+      "brick_wall_08",
+      "wood_table_worn",
+      "concrete_floor_worn_001"
+    ],
+    "displaced3dBackWall": true,
+    "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 211106,
-  "objectCount": 34,
+  "totalTriangles": 246733,
+  "objectCount": 35,
   "objects": {
     "garage_floor": {
       "positionGltf": [
@@ -168,9 +177,9 @@
       "positionGltf": [
         0.0,
         0.0,
-        -0.0
+        0.0
       ],
-      "triangles": 7680,
+      "triangles": 36600,
       "materials": 1
     },
     "garage_drywall": {
@@ -449,8 +458,17 @@
         0.0,
         -0.0
       ],
-      "triangles": 3688,
+      "triangles": 3584,
       "materials": 7
+    },
+    "garage_bay_props": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "triangles": 6811,
+      "materials": 2
     },
     "garage_contact_ao": {
       "positionGltf": [

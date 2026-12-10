@@ -36,6 +36,11 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CC0_DIR = os.path.join(REPO_ROOT, "assets", "cc0_human")
 TARGETS_DIR = os.path.join(CC0_DIR, "targets")
 PLATES_DIR = os.path.join(REPO_ROOT, "assets", "pbr_plates")
+POLYHAVEN_TEX_DIR = (
+    "/home/tim/projects/epiphany/assets/cc0_polyhaven_tex"
+    if os.path.isdir("/home/tim/projects/epiphany/assets/cc0_polyhaven_tex")
+    else os.path.join(REPO_ROOT, "assets", "cc0_polyhaven_tex")
+)
 FACE_DIR = os.path.join(os.path.dirname(__file__), "textures")
 OUT_GLB = os.path.join(REPO_ROOT, "assets", "crew_workers.glb")
 TMP_TEX_DIR = os.path.join(tempfile.gettempdir(), "epiphany_crew_tex_cache")
@@ -144,12 +149,65 @@ def _resize_rgb(arr, out_h, out_w):
     return _bilinear_sample(arr, uu, vv)
 
 
-def _load_rgb(path):
-    img = bpy.data.images.load(path, check_existing=True)
+def _load_rgb(path, colorspace=None):
+    img = bpy.data.images.load(path, check_existing=False)
+    if colorspace is not None:
+        img.colorspace_settings.name = colorspace
     w, h = img.size
-    arr = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)[:, :, :3].copy()
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
     bpy.data.images.remove(img)
-    return arr
+    return buf.reshape((h, w, 4))[:, :, :3].copy()
+
+
+def _load_ph_rgb(asset_name, filename, colorspace="sRGB"):
+    """Load a cached CC0 Poly Haven 1K fabric/leather texture with exact colorspace before pixel readout."""
+    full = os.path.join(POLYHAVEN_TEX_DIR, asset_name, filename)
+    if not os.path.exists(full):
+        raise FileNotFoundError(f"Missing CC0 Poly Haven texture: {full}")
+    return _load_rgb(full, colorspace=colorspace)
+
+
+def _combine_normals(nrm_a, nrm_b, wa=1.0, wb=1.0):
+    """Combine two OpenGL tangent-space normal maps cleanly and renormalize."""
+    ax = (nrm_a[:, :, 0] * 2.0 - 1.0) * wa
+    ay = (nrm_a[:, :, 1] * 2.0 - 1.0) * wa
+    az = np.maximum(0.08, nrm_a[:, :, 2] * 2.0 - 1.0)
+    bx = (nrm_b[:, :, 0] * 2.0 - 1.0) * wb
+    by = (nrm_b[:, :, 1] * 2.0 - 1.0) * wb
+    nx = ax + bx
+    ny = ay + by
+    nz = az
+    inv = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
+    return np.clip(np.stack([nx * inv * 0.5 + 0.5, ny * inv * 0.5 + 0.5, nz * inv * 0.5 + 0.5], axis=-1), 0.0, 1.0)
+
+
+def _crop_seamless_leather(arr):
+    """Crop the unseamed right-hand aged leather grain region of fabric_leather_01 and mirror-blend edges seamlessly."""
+    h, w, c = arr.shape
+    x0 = int(round(w * 0.32))
+    x1 = int(round(w * 0.96))
+    sub = arr[:, x0:x1, :].copy()
+    sh, sw, _ = sub.shape
+    fade = min(40, sw // 6)
+    alpha = np.linspace(0.0, 1.0, fade, dtype=np.float32)[None, :, None]
+    left_edge = sub[:, :fade, :].copy()
+    right_edge = sub[:, sw - fade:, :].copy()
+    sub[:, :fade, :] = left_edge * alpha + right_edge[:, ::-1, :] * (1.0 - alpha)
+    return sub
+
+
+def _seamless_subcrop(arr, crop_sz, fade=24):
+    """Extract a native-texel (crop_sz x crop_sz) weave sub-tile with smooth periodic wrap crossfade."""
+    h, w, _ = arr.shape
+    sz = min(crop_sz, h - fade, w - fade)
+    sub = arr[:sz, :sz, :].copy()
+    if fade > 0 and sz + fade <= min(h, w):
+        ax = np.linspace(0.0, 1.0, fade, dtype=np.float32)[None, :, None]
+        ay = np.linspace(0.0, 1.0, fade, dtype=np.float32)[:, None, None]
+        sub[:, :fade, :] = sub[:, :fade, :] * ax + arr[:sz, sz:sz + fade, :] * (1.0 - ax)
+        sub[:fade, :, :] = sub[:fade, :, :] * ay + arr[sz:sz + fade, :sz, :] * (1.0 - ay)
+    return sub
 
 
 def _write_compact_rgba_png(path, rgba_f32, quant_step=4):
@@ -187,7 +245,7 @@ def _write_compact_rgba_png(path, rgba_f32, quant_step=4):
         f.write(png_chunk(b"IEND", b""))
 
 
-def _np_to_image(name, rgb_or_rgba, colorspace="sRGB", has_alpha=False):
+def _np_to_image(name, rgb_or_rgba, colorspace="sRGB", has_alpha=False, jpeg_quality=76):
     """
     Pack opaque textures via compact JPEG (so GLTF AUTO keeps them tiny JPEG)
     and alpha textures (hair strands, cornea & eyelashes) via compact Up-filtered zlib-9 RGBA PNG!
@@ -219,7 +277,7 @@ def _np_to_image(name, rgb_or_rgba, colorspace="sRGB", has_alpha=False):
     prev_q = scene.render.image_settings.quality
     prev_cm = scene.render.image_settings.color_mode
     scene.render.image_settings.file_format = "JPEG"
-    scene.render.image_settings.quality = 78
+    scene.render.image_settings.quality = int(jpeg_quality)
     scene.render.image_settings.color_mode = "RGB"
     tmp.filepath_raw = jpg_path
     tmp.file_format = "JPEG"
@@ -1389,9 +1447,10 @@ def build_hair_card_materials(hair_sheet_plate):
 
 
 def build_torso_garment_atlas(name, denim_lum, mode, base_rgb, cloth_norm, cloth_orm, seed,
-                              skin_rgb=None, vest_rgb=None, inner_rgb=None, tie_rgb=None):
+                              skin_rgb=None, vest_rgb=None, inner_rgb=None, tie_rgb=None,
+                              normal_strength_override=None, poplin_lum=None):
     """
-    Generate a razor-sharp, ZERO-sawtooth 512x512 cylindrical torso clothing atlas!
+    Generate a razor-sharp, ZERO-sawtooth cylindrical torso clothing atlas!
     UV convention matching torso_uv_fn:
       u = 0.50 is exact front centerline (+Z); u = 0.0/1.0 is center back (-Z).
       v = 0.0 is waist hem -> v = 1.0 is neck collar top!
@@ -1403,7 +1462,7 @@ def build_torso_garment_atlas(name, denim_lum, mode, base_rgb, cloth_norm, cloth
     adu = np.abs(uu - 0.50)
 
     d_res = _resize_rgb(np.stack([denim_lum] * 3, axis=-1), sz, sz)[:, :, 0]
-    ratio = (d_res / max(float(d_res.mean()), 1e-4) - 1.0) * 0.36 + 1.0
+    ratio = (d_res / max(float(d_res.mean()), 1e-4) - 1.0) * (0.48 if mode == "exec_suit" else 0.34) + 1.0
     n1 = _fbm(sz, [3, 8, 16], seed=seed)
 
     img = np.zeros((sz, sz, 3), dtype=np.float32)
@@ -1485,8 +1544,12 @@ def build_torso_garment_atlas(name, denim_lum, mode, base_rgb, cloth_norm, cloth
         v_max_hw = 0.074
         v_half = 0.022 + np.clip((vv - 0.30) / 0.52, 0.0, 1.0) * (v_max_hw - 0.022)
         in_shirt = _smoothstep(v_half + 0.006, v_half - 0.005, adu) * _smoothstep(0.28, 0.34, vv) * (1.0 - _smoothstep(0.90, 0.96, vv))
-        # Subtle crisp cotton poplin weave + tailored front button placket seam (recessed behind 3D necktie / lapels)
-        poplin = 0.96 + 0.04 * (np.sin(uu * 2.0 * math.pi * 90.0) * 0.5 + 0.5)
+        # Real CC0 Poly Haven stretch_poplin cotton weave + tailored front button placket seam (recessed behind 3D necktie / lapels)
+        if poplin_lum is not None:
+            p_res = _resize_rgb(np.stack([poplin_lum] * 3, axis=-1), sz, sz)[:, :, 0]
+            poplin = 0.94 + 0.12 * (p_res / max(float(p_res.mean()), 1e-4) - 0.5)
+        else:
+            poplin = 0.96 + 0.04 * (np.sin(uu * 2.0 * math.pi * 90.0) * 0.5 + 0.5)
         for c in range(3):
             img[:, :, c] = img[:, :, c] * (1.0 - in_shirt) + (inner_rgb[c] * poplin * (0.90 + 0.08 * vv)) * in_shirt
         plack_edge = np.exp(-(((adu - 0.013) / 0.003) ** 2)) * in_shirt * 0.16
@@ -1517,13 +1580,14 @@ def build_torso_garment_atlas(name, denim_lum, mode, base_rgb, cloth_norm, cloth
         fold_trough = fold_trough + pock_welt
     img *= (1.0 - np.clip(armpit_ao + hem_ao + collar_ao + fold_trough, 0.0, 0.52)[:, :, None])
 
+    n_str = normal_strength_override if normal_strength_override is not None else (0.62 if mode != "exec_suit" else 0.68)
     return make_pbr_mat(
         f"mat_torso_{name}",
         albedo_img=_np_to_image(f"tex_torso_{name}", img, "sRGB"),
         normal_img=cloth_norm,
         orm_img=cloth_orm,
         specular=0.22,
-        normal_strength=0.66 if mode != "exec_suit" else 0.62
+        normal_strength=n_str,
     )
 
 
@@ -1535,85 +1599,163 @@ def build_materials():
     skin_pore_plate = _load_rgb(os.path.join(PLATES_DIR, "human_skin_pores_macro.jpg"))
     iris_plate = _load_rgb(os.path.join(PLATES_DIR, "eye_iris_macro.jpg"))
     hair_sheet_plate = _load_rgb(os.path.join(PLATES_DIR, "hair_strands_sheet.jpg"))
-    denim_plate_raw = _load_rgb(os.path.join(PLATES_DIR, "workwear_canvas_denim.jpg"))
-    wool_plate_raw = _load_rgb(os.path.join(PLATES_DIR, "suit_wool_fabric.jpg"))
-    boot_plate_raw = _load_rgb(os.path.join(PLATES_DIR, "work_boot_leather.jpg"))
 
-    # --- ORGANIC SCULPTED DIRECTIONAL CLOTH-FOLD NORMAL + SUBTLE CAVITY AO + ORM MAPS (ZERO ZEBRA STRIPES!) ---
+    # Real CC0 Poly Haven 1K photographic fabric & leather texture sets!
+    ph_wool_diff = _load_ph_rgb("poly_wool_herringbone", "poly_wool_herringbone_diff_1k.jpg", "sRGB")
+    ph_wool_nrm = _load_ph_rgb("poly_wool_herringbone", "poly_wool_herringbone_nor_gl_1k.png", "Non-Color")
+    ph_wool_arm = _load_ph_rgb("poly_wool_herringbone", "poly_wool_herringbone_arm_1k.jpg", "Non-Color")
+
+    ph_denim_diff = _load_ph_rgb("denim_fabric_05", "denim_fabric_05_diff_1k.jpg", "sRGB")
+    ph_denim_nrm = _load_ph_rgb("denim_fabric_05", "denim_fabric_05_nor_gl_1k.png", "Non-Color")
+    ph_denim_arm = _load_ph_rgb("denim_fabric_05", "denim_fabric_05_arm_1k.jpg", "Non-Color")
+
+    ph_poplin_diff = _load_ph_rgb("stretch_poplin", "stretch_poplin_diff_1k.jpg", "sRGB")
+    ph_poplin_nrm = _load_ph_rgb("stretch_poplin", "stretch_poplin_nor_gl_1k.png", "Non-Color")
+    ph_poplin_arm = _load_ph_rgb("stretch_poplin", "stretch_poplin_arm_1k.jpg", "Non-Color")
+
+    ph_leather_diff = _crop_seamless_leather(_load_ph_rgb("fabric_leather_01", "fabric_leather_01_diff_1k.jpg", "sRGB"))
+    ph_leather_nrm_raw = _crop_seamless_leather(_load_ph_rgb("fabric_leather_01", "fabric_leather_01_nor_gl_1k.png", "Non-Color"))
+    ph_leather_arm = _crop_seamless_leather(_load_ph_rgb("fabric_leather_01", "fabric_leather_01_arm_1k.jpg", "Non-Color"))
+
+    # --- ORGANIC SCULPTED DIRECTIONAL CLOTH-FOLD NORMAL + CC0 POLY HAVEN MICRO-WEAVE MAPS ---
     csz = 256
     cv_g, cu_g = np.meshgrid(np.linspace(0.0, 1.0, csz, dtype=np.float32), np.linspace(0.0, 1.0, csz, dtype=np.float32), indexing="ij")
     c_adu = np.abs(cu_g - 0.50)
 
-    # Helper: create a single natural pinched cloth crease line (narrow shadowed trough + soft flanking fabric ridge, warped organically!)
-    def pinched_crease(v_center, width_v, amp, warp_field, u_mask=1.0):
-        d = (cv_g - (v_center + warp_field)) / width_v
-        # Deep narrow crease trough flanked by soft positive fabric rolls
+    def pinched_crease(grid_v, v_center, width_v, amp, warp_field, u_mask=1.0):
+        d = (grid_v - (v_center + warp_field)) / width_v
         return (-np.exp(-(d * d)) + 0.36 * np.exp(-((d - 1.35) ** 2)) + 0.36 * np.exp(-((d + 1.35) ** 2))) * amp * u_mask
 
-    # 1. Clean Heavy Twill Weave + Soft Organic Drape (for trousers & denim -> ZERO horizontal leg stripes!)
-    denim_plate = _resize_rgb(denim_plate_raw, csz, csz)
+    # 1. Real CC0 Poly Haven Dark Twill Denim (denim_fabric_05) for Worker Jeans & Heavy Workwear Trousers
+    # Native 512px seamless weave sub-crop resized cleanly to 384px preserves crisp diagonal twill threads!
+    dsz = 384
+    denim_plate_384 = _resize_rgb(_seamless_subcrop(ph_denim_diff, 512, fade=24), dsz, dsz)
+    denim_lum_384 = 0.299 * denim_plate_384[:, :, 0] + 0.587 * denim_plate_384[:, :, 1] + 0.114 * denim_plate_384[:, :, 2]
+    denim_plate = _resize_rgb(denim_plate_384, csz, csz)
     denim_lum = 0.299 * denim_plate[:, :, 0] + 0.587 * denim_plate[:, :, 1] + 0.114 * denim_plate[:, :, 2]
-    denim_hp = np.clip((denim_lum - _box_blur_2d(denim_lum, 6)) * 2.1, -0.30, 0.30)
+    denim_nrm_384 = _resize_rgb(_seamless_subcrop(ph_denim_nrm, 512, fade=24), dsz, dsz)
+    denim_nrm_ph = _resize_rgb(denim_nrm_384, csz, csz)
+    denim_arm_ph = _resize_rgb(_seamless_subcrop(ph_denim_arm, 512, fade=24), csz, csz)
     fold_macro = _fbm(csz, [2, 5, 11], seed=101)
+    fold_macro_384 = _fbm(dsz, [2, 5, 11], seed=101)
     warp_w = (_fbm(csz, [2, 4], seed=117) - 0.5) * 0.055
-    canvas_twill = np.sin((cu_g * 54.0 + cv_g * 68.0) * math.pi) * 0.048
-    pants_h = denim_hp * 0.36 + (fold_macro - 0.5) * 0.34 + canvas_twill
-    pants_norm = _np_to_image("tex_pants_weave_norm", _height_to_normal(pants_h, 1.65), "Non-Color")
+    pants_drape_nrm = _height_to_normal((fold_macro_384 - 0.5) * 0.30, 1.35)
+    pants_norm = _np_to_image("tex_pants_weave_norm", _combine_normals(denim_nrm_384, pants_drape_nrm, wa=1.35, wb=0.80), "Non-Color", jpeg_quality=76)
+    denim_rough = np.clip(0.74 + 0.24 * (denim_arm_ph[:, :, 1] - 0.5) + 0.08 * (1.0 - fold_macro), 0.68, 0.94)
+    denim_orm = _make_orm_image("tex_denim_photo_orm", denim_rough)
 
-    # 1b. Trades Workwear Shirt/Sleeve Fold Normal & ORM (3 distinct localized inner-elbow creases, 2 soft waistband folds, shoulder-cap pucker, heavy twill!)
+    # 1b. Heavy Work Jacket / Flannel Cloth Fold Normal & ORM (denim_fabric_05 + localized elbow & waist creases, zero harsh corduroy ribs!)
     inner_u = np.exp(-(((cu_g - 0.50) / 0.28) ** 2))
     diag_tilt = (c_adu - 0.14) * 0.22
     w_elbow_creases = (
-        pinched_crease(0.455 + diag_tilt, 0.022, 0.26, warp_w, inner_u)
-        + pinched_crease(0.510 - diag_tilt * 0.6, 0.025, 0.30, warp_w * 0.8, inner_u)
-        + pinched_crease(0.565 + diag_tilt * 0.5, 0.021, 0.22, -warp_w * 0.7, inner_u)
+        pinched_crease(cv_g, 0.455 + diag_tilt, 0.024, 0.22, warp_w, inner_u)
+        + pinched_crease(cv_g, 0.510 - diag_tilt * 0.6, 0.026, 0.25, warp_w * 0.8, inner_u)
+        + pinched_crease(cv_g, 0.565 + diag_tilt * 0.5, 0.023, 0.19, -warp_w * 0.7, inner_u)
     )
     w_waist_creases = (
-        pinched_crease(0.11, 0.024, 0.24, warp_w * 1.1)
-        + pinched_crease(0.20, 0.028, 0.19, -warp_w * 0.9)
+        pinched_crease(cv_g, 0.11, 0.026, 0.20, warp_w * 1.1)
+        + pinched_crease(cv_g, 0.20, 0.029, 0.16, -warp_w * 0.9)
     )
-    w_sh_env = _smoothstep(0.84, 0.92, cv_g) * (1.0 - _smoothstep(0.97, 1.00, cv_g))
-    w_sh_pucker = np.sin(cu_g * math.pi * 16.0 + warp_w * 20.0) * w_sh_env * 0.11
-    w_seam_groove = -np.exp(-(((c_adu - 0.018) / 0.005) ** 2)) * 0.15
-    cloth_h = denim_hp * 0.34 + (fold_macro - 0.5) * 0.32 + canvas_twill + w_elbow_creases + w_waist_creases + w_sh_pucker + w_seam_groove
-    cloth_cavity_ao = np.clip(1.0 - np.clip(-(w_elbow_creases + w_waist_creases) * 0.28, 0.0, 0.11), 0.89, 1.03)
-    cloth_norm = _np_to_image("tex_cloth_photo_norm", _height_to_normal(cloth_h, 1.85), "Non-Color")
-    cloth_orm = _make_orm_image("tex_cloth_photo_orm", np.clip(0.80 + 0.13 * (1.0 - fold_macro) + np.clip(-cloth_h * 0.10, -0.04, 0.07), 0.70, 0.95))
+    w_seam_groove = -np.exp(-(((c_adu - 0.018) / 0.005) ** 2)) * 0.12
+    cloth_fold_h = (fold_macro - 0.5) * 0.28 + w_elbow_creases + w_waist_creases + w_seam_groove
+    cloth_cavity_ao = np.clip(1.0 - np.clip(-(w_elbow_creases + w_waist_creases) * 0.24, 0.0, 0.09), 0.91, 1.02)
+    cloth_norm = _np_to_image(
+        "tex_cloth_photo_norm",
+        _combine_normals(denim_nrm_ph, _height_to_normal(cloth_fold_h, 1.55), wa=0.82, wb=0.88),
+        "Non-Color",
+    )
+    cloth_orm = _make_orm_image(
+        "tex_cloth_photo_orm",
+        np.clip(0.78 + 0.18 * (denim_arm_ph[:, :, 1] - 0.5) + 0.10 * (1.0 - fold_macro) + np.clip(-cloth_fold_h * 0.08, -0.04, 0.06), 0.70, 0.95),
+    )
 
-    # 2. Executive Worsted-Wool Suit Jacket & Sleeve Fold Normal & ORM
-    #    (silky 45-deg worsted twill + 3 crisp tailored inner-elbow compression creases + lapel roll + gentle shoulder-cap seam!)
-    wool_plate = _resize_rgb(wool_plate_raw, csz, csz)
+    # 1c. Smooth Fine Cotton Poplin & Soft Jersey (CC0 Poly Haven stretch_poplin -> executive dress shirts & smooth navy worker sleeves!)
+    poplin_plate = _resize_rgb(ph_poplin_diff, csz, csz)
+    poplin_lum = 0.299 * poplin_plate[:, :, 0] + 0.587 * poplin_plate[:, :, 1] + 0.114 * poplin_plate[:, :, 2]
+    poplin_nrm_ph = _resize_rgb(ph_poplin_nrm, csz, csz)
+    poplin_arm_ph = _resize_rgb(ph_poplin_arm, csz, csz)
+    # Crisp fine cotton poplin normal & ORM for executive white/blue dress shirts & ivory blouse
+    poplin_drape = _height_to_normal((fold_macro - 0.5) * 0.14, 0.85)
+    poplin_norm = _np_to_image("tex_poplin_norm", _combine_normals(poplin_nrm_ph, poplin_drape, wa=0.95, wb=0.45), "Non-Color")
+    poplin_rough = np.clip(0.68 + 0.22 * (poplin_arm_ph[:, :, 1] - 0.80) + 0.06 * (1.0 - fold_macro), 0.58, 0.82)
+    poplin_orm = _make_orm_image("tex_poplin_orm", poplin_rough)
+    blouse_orm = _make_orm_image("tex_blouse_ivory_orm", np.clip(0.42 + 0.14 * (poplin_arm_ph[:, :, 1] - 0.80), 0.34, 0.54))
+    # Smooth soft cotton jersey/workshirt sleeve normal (stretch_poplin micro-weave + gentle elbow creases, ZERO vertical corduroy ribs!)
+    j_elbow_creases = (
+        pinched_crease(cv_g, 0.455 + diag_tilt, 0.028, 0.15, warp_w, inner_u)
+        + pinched_crease(cv_g, 0.512 - diag_tilt * 0.6, 0.030, 0.17, warp_w * 0.8, inner_u)
+        + pinched_crease(cv_g, 0.568 + diag_tilt * 0.5, 0.027, 0.12, -warp_w * 0.7, inner_u)
+    )
+    j_waist_creases = pinched_crease(cv_g, 0.13, 0.032, 0.12, warp_w * 0.9)
+    jersey_fold_h = (fold_macro - 0.5) * 0.20 + j_elbow_creases + j_waist_creases
+    jersey_cavity_ao = np.clip(1.0 - np.clip(-(j_elbow_creases + j_waist_creases) * 0.20, 0.0, 0.07), 0.93, 1.02)
+    jersey_norm = _np_to_image(
+        "tex_cotton_jersey_norm",
+        _combine_normals(poplin_nrm_ph, _height_to_normal(jersey_fold_h, 1.15), wa=0.72, wb=0.78),
+        "Non-Color",
+    )
+    jersey_orm = _make_orm_image(
+        "tex_cotton_jersey_orm",
+        np.clip(0.80 + 0.16 * (poplin_arm_ph[:, :, 1] - 0.80) + 0.08 * (1.0 - fold_macro), 0.72, 0.92),
+    )
+
+    # 2. Executive Worsted-Wool Herringbone Suit Jackets & Blazers (CC0 Poly Haven poly_wool_herringbone at native 512px -> razor-sharp 16x herringbone!)
+    #    Combined cleanly with localized tailored inner-elbow compression creases, lapel roll & subtle shoulder-cap drape!
+    wsz = 512
+    wv_g, wu_g = np.meshgrid(np.linspace(0.0, 1.0, wsz, dtype=np.float32), np.linspace(0.0, 1.0, wsz, dtype=np.float32), indexing="ij")
+    w_adu = np.abs(wu_g - 0.50)
+    w_inner_u = np.exp(-(((wu_g - 0.50) / 0.28) ** 2))
+    # Native-texel 512x512 seamless sub-tile of 1024px poly_wool_herringbone (~16 herringbone chevron periods across jacket circumference -> crisp 1:1 thread weave!)
+    wool_plate = _seamless_subcrop(ph_wool_diff, wsz, fade=24)
+    if wool_plate.shape[0] != wsz:
+        wool_plate = _resize_rgb(wool_plate, wsz, wsz)
     wool_lum = 0.299 * wool_plate[:, :, 0] + 0.587 * wool_plate[:, :, 1] + 0.114 * wool_plate[:, :, 2]
-    wool_hp = np.clip((wool_lum - _box_blur_2d(wool_lum, 5)) * 2.0, -0.26, 0.26)
-    wool_fold = _fbm(csz, [2, 5, 10], seed=105)
-    warp_s = (_fbm(csz, [2, 4], seed=129) - 0.5) * 0.048
-    wool_twill = np.sin((cu_g * 64.0 + cv_g * 64.0) * math.pi) * 0.042
-    # 3 crisp localized diagonal inner-elbow compression creases (fading cleanly out around outer bicep/tricep!)
-    s_el_diag = (c_adu - 0.12) * 0.26
+    wool_nrm_ph = _seamless_subcrop(ph_wool_nrm, wsz, fade=24)
+    if wool_nrm_ph.shape[0] != wsz:
+        wool_nrm_ph = _resize_rgb(wool_nrm_ph, wsz, wsz)
+    wool_arm_ph = _resize_rgb(_seamless_subcrop(ph_wool_arm, wsz, fade=24), 256, 256)
+    wool_fold = _fbm(wsz, [2, 5, 10], seed=105)
+    warp_s = (_fbm(wsz, [2, 4], seed=129) - 0.5) * 0.048
+    s_el_diag = (w_adu - 0.12) * 0.26
     s_el_creases = (
-        pinched_crease(0.445 + s_el_diag, 0.020, 0.28, warp_s, inner_u)
-        + pinched_crease(0.502 - s_el_diag * 0.45, 0.022, 0.32, warp_s * 0.7, inner_u)
-        + pinched_crease(0.558 + s_el_diag * 0.65, 0.019, 0.23, -warp_s * 0.8, inner_u)
+        pinched_crease(wv_g, 0.445 + s_el_diag, 0.021, 0.25, warp_s, w_inner_u)
+        + pinched_crease(wv_g, 0.502 - s_el_diag * 0.45, 0.023, 0.28, warp_s * 0.7, w_inner_u)
+        + pinched_crease(wv_g, 0.558 + s_el_diag * 0.65, 0.020, 0.20, -warp_s * 0.8, w_inner_u)
     )
-    # Subtle shoulder-cap sleeve-head seam puckering (v ~ 0.86..0.97)
-    s_sh_env = _smoothstep(0.85, 0.92, cv_g) * (1.0 - _smoothstep(0.97, 1.00, cv_g))
-    s_sh_pucker = np.sin(cu_g * math.pi * 18.0 + warp_s * 16.0) * s_sh_env * 0.11
-    # Crisp tailored lapel roll crease + gentle lower sleeve/hem drape
-    lapel_u = 0.034 + np.clip((cv_g - 0.32) / 0.54, 0.0, 1.0) * 0.068
-    s_lapel_roll = np.exp(-(((c_adu - lapel_u) / 0.011) ** 2)) * _smoothstep(0.30, 0.38, cv_g) * 0.22
-    s_hem_fold = pinched_crease(0.16, 0.030, 0.14, warp_s * 0.9, inner_u)
-    wool_h = wool_hp * 0.30 + (wool_fold - 0.5) * 0.30 + wool_twill + s_el_creases + s_sh_pucker + s_lapel_roll + s_hem_fold
-    # Very subtle cavity AO (only 0.91..1.02 -> crisp tailored Italian wool, NEVER blotchy or zebra-striped!)
+    s_sh_env = _smoothstep(0.86, 0.93, wv_g) * (1.0 - _smoothstep(0.97, 1.00, wv_g))
+    s_sh_pucker = np.sin(wu_g * math.pi * 16.0 + warp_s * 16.0) * s_sh_env * 0.06
+    lapel_u = 0.034 + np.clip((wv_g - 0.32) / 0.54, 0.0, 1.0) * 0.068
+    s_lapel_roll = np.exp(-(((w_adu - lapel_u) / 0.011) ** 2)) * _smoothstep(0.30, 0.38, wv_g) * 0.20
+    s_hem_fold = pinched_crease(wv_g, 0.16, 0.030, 0.13, warp_s * 0.9, w_inner_u)
+    wool_fold_h = (wool_fold - 0.5) * 0.24 + s_el_creases + s_sh_pucker + s_lapel_roll + s_hem_fold
     wool_cavity_ao = np.clip(1.0 - np.clip(-(s_el_creases + s_hem_fold) * 0.22, 0.0, 0.09), 0.91, 1.02)
-    wool_norm = _np_to_image("tex_wool_norm", _height_to_normal(wool_h, 1.75), "Non-Color")
-    wool_orm = _make_orm_image("tex_wool_orm", np.clip(0.72 + 0.12 * (1.0 - wool_fold) + np.clip(-wool_h * 0.09, -0.04, 0.06), 0.62, 0.88))
+    wool_norm = _np_to_image(
+        "tex_wool_norm",
+        _combine_normals(wool_nrm_ph, _height_to_normal(wool_fold_h, 1.45), wa=1.55, wb=0.85),
+        "Non-Color",
+        jpeg_quality=76,
+    )
+    wool_fold_256 = _resize_rgb(np.stack([wool_fold] * 3, axis=-1), 256, 256)[:, :, 0]
+    wool_rough = np.clip(
+        0.74 + 0.34 * (wool_arm_ph[:, :, 1] - 0.62) + 0.08 * (1.0 - wool_fold_256),
+        0.62, 0.88,
+    )
+    wool_orm = _make_orm_image("tex_wool_orm", wool_rough)
 
-    # Real photographic full-grain oiled work boot leather (work_boot_leather.jpg)
-    boot_plate = _resize_rgb(boot_plate_raw, 256, 256)
+    # 3. Real CC0 Poly Haven Aged Full-Grain Leather (fabric_leather_01) for Worker Boots, Dress Oxfords & Belts!
+    boot_plate = _resize_rgb(ph_leather_diff, 256, 256)
     boot_lum = 0.299 * boot_plate[:, :, 0] + 0.587 * boot_plate[:, :, 1] + 0.114 * boot_plate[:, :, 2]
-    leather_norm = _np_to_image("tex_leather_norm", _height_to_normal(boot_lum, 1.95), "Non-Color")
-    leather_orm = _make_orm_image("tex_leather_orm", 0.48 + 0.26 * (1.0 - boot_lum))
-    dress_leather_orm = _make_orm_image("tex_dress_leather_orm", 0.18 + 0.12 * (1.0 - boot_lum))
+    l_nrm_res = _resize_rgb(ph_leather_nrm_raw, 256, 256)
+    # Re-center tangent XY mean to exact neutral (0.5, 0.5) and renormalize so leather grain never tilts shading!
+    lnx = (l_nrm_res[:, :, 0] - float(l_nrm_res[:, :, 0].mean())) * 2.4
+    lny = (l_nrm_res[:, :, 1] - float(l_nrm_res[:, :, 1].mean())) * 2.4
+    lnz = np.ones_like(lnx)
+    linv = 1.0 / np.sqrt(lnx * lnx + lny * lny + lnz * lnz + 1e-8)
+    leather_nrm_clean = np.clip(np.stack([lnx * linv * 0.5 + 0.5, lny * linv * 0.5 + 0.5, lnz * linv * 0.5 + 0.5], axis=-1), 0.0, 1.0)
+    leather_arm_res = _resize_rgb(ph_leather_arm, 256, 256)
+    leather_norm = _np_to_image("tex_leather_norm", leather_nrm_clean, "Non-Color")
+    leather_orm = _make_orm_image("tex_leather_orm", np.clip(0.46 + 0.42 * (leather_arm_res[:, :, 1] - 0.45), 0.38, 0.78))
+    dress_leather_orm = _make_orm_image("tex_dress_leather_orm", np.clip(0.18 + 0.18 * (leather_arm_res[:, :, 1] - 0.45), 0.14, 0.34))
 
     # High-Frequency Body/Hand/Neck Skin Pore Normal (256x256, 2x2 tiled dermal pores!) & Realistic Skin Roughness Variation (0.42..0.58)
     bsz = 256
@@ -1627,7 +1769,7 @@ def build_materials():
     body_rough_var = _fbm(bsz, [4, 10], seed=339)
     skin_orm = _make_orm_image("tex_body_skin_orm", np.clip(0.46 + 0.14 * body_rough_var - body_h * 0.08, 0.38, 0.62))
 
-    def tinted_plate_tex(name, base_lum, tint_rgb, seed, contrast=0.38, cavity_ao=None):
+    def tinted_plate_tex(name, base_lum, tint_rgb, seed, contrast=0.38, cavity_ao=None, out_size=256, jpeg_quality=76):
         h_s, w_s = base_lum.shape
         n1 = _fbm(h_s, [3, 7], seed=seed)
         ratio = (base_lum / max(float(base_lum.mean()), 1e-4) - 1.0) * contrast + 1.0
@@ -1636,9 +1778,9 @@ def build_materials():
             img[:, :, c] = tint_rgb[c] * ratio * (0.86 + 0.24 * n1)
         if cavity_ao is not None:
             img *= cavity_ao[:, :, None]
-        if h_s != 256:
-            img = _resize_rgb(np.clip(img, 0.0, 1.0), 256, 256)
-        return _np_to_image(name, np.clip(img, 0.0, 1.0), "sRGB")
+        if h_s != out_size:
+            img = _resize_rgb(np.clip(img, 0.0, 1.0), out_size, out_size)
+        return _np_to_image(name, np.clip(img, 0.0, 1.0), "sRGB", jpeg_quality=jpeg_quality)
 
     # ALL 8 COMPLETELY DISTINCT STUDIO PHOTOGRAMMETRY FACE ATLASES (ZERO CLONES!)
     photo_landmarks = {
@@ -1692,38 +1834,38 @@ def build_materials():
     for sk_key, sk_rgb in sampled_skins.items():
         mats[sk_key] = body_skin_mat("mat_" + sk_key, sk_rgb, 301 + len(mats))
 
-    # Torso Garment Atlases (NOTE: Machinist & Packer now wear a REAL SEPARATE 3D HI-VIS VEST over clean workshirt/hoodie!)
+    # Torso Garment Atlases (Machinist & Packer use smooth fine cotton jersey weave; Execs use poly_wool_herringbone + stretch_poplin!)
     mats["torso_machinist"] = build_torso_garment_atlas(
-        "machinist", denim_lum, "workshirt_hivis", (0.13, 0.17, 0.24), cloth_norm, cloth_orm, 201,
-        skin_rgb=sampled_skins["skin_hispanic"], vest_rgb=None
+        "machinist", poplin_lum, "workshirt_hivis", (0.13, 0.17, 0.24), jersey_norm, jersey_orm, 201,
+        skin_rgb=sampled_skins["skin_hispanic"], vest_rgb=None, normal_strength_override=0.46
     )
     mats["torso_machinist_young"] = build_torso_garment_atlas(
         "machinist_young", denim_lum, "hoodie_zip", (0.20, 0.24, 0.18), cloth_norm, cloth_orm, 215,
         inner_rgb=(0.56, 0.58, 0.60)
     )
     mats["torso_mechanic"] = build_torso_garment_atlas(
-        "mechanic", denim_lum, "hoodie_zip", (0.25, 0.28, 0.32), cloth_norm, cloth_orm, 204,
-        inner_rgb=(0.62, 0.64, 0.68)
+        "mechanic", poplin_lum, "hoodie_zip", (0.25, 0.28, 0.32), jersey_norm, jersey_orm, 204,
+        inner_rgb=(0.62, 0.64, 0.68), normal_strength_override=0.48
     )
     mats["torso_carpenter"] = build_torso_garment_atlas(
         "carpenter", denim_lum, "flannel", (0.44, 0.16, 0.09), cloth_norm, cloth_orm, 207,
         skin_rgb=sampled_skins["skin_east_asian"]
     )
     mats["torso_packer"] = build_torso_garment_atlas(
-        "packer", denim_lum, "hoodie_zip", (0.12, 0.17, 0.26), cloth_norm, cloth_orm, 211,
-        inner_rgb=(0.42, 0.44, 0.48)
+        "packer", poplin_lum, "hoodie_zip", (0.12, 0.17, 0.26), jersey_norm, jersey_orm, 211,
+        inner_rgb=(0.42, 0.44, 0.48), normal_strength_override=0.46
     )
     mats["torso_exec_m"] = build_torso_garment_atlas(
         "exec_m", wool_lum, "exec_suit", (0.14, 0.15, 0.17), wool_norm, wool_orm, 221,
-        inner_rgb=(0.90, 0.91, 0.93), tie_rgb=(0.13, 0.22, 0.38)
+        inner_rgb=(0.90, 0.91, 0.93), tie_rgb=(0.13, 0.22, 0.38), poplin_lum=poplin_lum
     )
     mats["torso_exec_m2"] = build_torso_garment_atlas(
         "exec_m2", wool_lum, "exec_suit", (0.18, 0.20, 0.23), wool_norm, wool_orm, 224,
-        inner_rgb=(0.74, 0.82, 0.91), tie_rgb=None
+        inner_rgb=(0.74, 0.82, 0.91), tie_rgb=None, poplin_lum=poplin_lum
     )
     mats["torso_exec_f"] = build_torso_garment_atlas(
         "exec_f", wool_lum, "exec_suit", (0.09, 0.12, 0.21), wool_norm, wool_orm, 222,
-        inner_rgb=(0.88, 0.84, 0.78), tie_rgb=None
+        inner_rgb=(0.88, 0.84, 0.78), tie_rgb=None, poplin_lum=poplin_lum
     )
 
     # Separate 3D Draped Hi-Vis Safety Vest Material with Organic Waistband Bunching Folds, Pocket Welt Stitching,
@@ -1774,15 +1916,15 @@ def build_materials():
     )
     mats["vest_piping"] = make_pbr_mat("mat_vest_piping", albedo_rgb=(0.06, 0.07, 0.08), roughness=0.82, specular=0.18)
 
-    # Matching Sleeve & Trouser Materials (shirts/hoodies use organic elbow/waist folds; trousers use clean twill weave!)
-    mats["shirt_dickies"] = make_pbr_mat("mat_shirt_dickies", albedo_img=tinted_plate_tex("tex_shirt_navy_work", denim_lum, (0.13, 0.17, 0.24), 201, 0.40, cavity_ao=cloth_cavity_ao), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.22, normal_strength=0.68)
-    mats["jacket_olive"] = make_pbr_mat("mat_jacket_olive", albedo_img=tinted_plate_tex("tex_jacket_olive", denim_lum, (0.20, 0.24, 0.18), 215, 0.40, cavity_ao=cloth_cavity_ao), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.20, normal_strength=0.68)
-    mats["denim_indigo"] = make_pbr_mat("mat_denim_indigo", albedo_img=tinted_plate_tex("tex_denim_photo", denim_lum, (0.13, 0.20, 0.30), 202, 0.52), normal_img=pants_norm, orm_img=cloth_orm, specular=0.20, normal_strength=0.58)
-    mats["hoodie_charcoal"] = make_pbr_mat("mat_hoodie_charcoal", albedo_img=tinted_plate_tex("tex_hoodie_char", denim_lum, (0.25, 0.28, 0.32), 204, 0.34, cavity_ao=cloth_cavity_ao), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.18, normal_strength=0.66)
-    mats["pants_mechanic"] = make_pbr_mat("mat_pants_mechanic", albedo_img=tinted_plate_tex("tex_pants_mech", denim_lum, (0.09, 0.10, 0.12), 206, 0.36), normal_img=pants_norm, orm_img=cloth_orm, specular=0.20, normal_strength=0.56)
-    mats["hoodie_navy"] = make_pbr_mat("mat_hoodie_navy", albedo_img=tinted_plate_tex("tex_hoodie_navy", denim_lum, (0.12, 0.17, 0.26), 211, 0.32, cavity_ao=cloth_cavity_ao), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.16, normal_strength=0.66)
-    mats["cargo_dark"] = make_pbr_mat("mat_cargo_dark", albedo_img=tinted_plate_tex("tex_cargo_dark", denim_lum, (0.15, 0.16, 0.16), 212, 0.34), normal_img=pants_norm, orm_img=cloth_orm, specular=0.18, normal_strength=0.56)
-    mats["canvas_duck"] = make_pbr_mat("mat_canvas_duck", albedo_img=tinted_plate_tex("tex_canvas_duck", denim_lum, (0.42, 0.32, 0.20), 208, 0.36), normal_img=pants_norm, orm_img=cloth_orm, specular=0.18, normal_strength=0.58)
+    # Matching Sleeve & Trouser Materials (machinist & packer use smooth stretch_poplin cotton jersey; trousers use denim_fabric_05 twill!)
+    mats["shirt_dickies"] = make_pbr_mat("mat_shirt_dickies", albedo_img=tinted_plate_tex("tex_shirt_navy_work", poplin_lum, (0.13, 0.17, 0.24), 201, 0.30, cavity_ao=jersey_cavity_ao), normal_img=jersey_norm, orm_img=jersey_orm, specular=0.20, normal_strength=0.46)
+    mats["jacket_olive"] = make_pbr_mat("mat_jacket_olive", albedo_img=tinted_plate_tex("tex_jacket_olive", denim_lum, (0.20, 0.24, 0.18), 215, 0.42, cavity_ao=cloth_cavity_ao), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.20, normal_strength=0.60)
+    mats["denim_indigo"] = make_pbr_mat("mat_denim_indigo", albedo_img=tinted_plate_tex("tex_denim_photo", denim_lum_384, (0.13, 0.20, 0.30), 202, 0.82, out_size=384, jpeg_quality=74), normal_img=pants_norm, orm_img=denim_orm, specular=0.20, normal_strength=0.72)
+    mats["hoodie_charcoal"] = make_pbr_mat("mat_hoodie_charcoal", albedo_img=tinted_plate_tex("tex_hoodie_char", poplin_lum, (0.25, 0.28, 0.32), 204, 0.28, cavity_ao=jersey_cavity_ao), normal_img=jersey_norm, orm_img=jersey_orm, specular=0.18, normal_strength=0.48)
+    mats["pants_mechanic"] = make_pbr_mat("mat_pants_mechanic", albedo_img=tinted_plate_tex("tex_pants_mech", denim_lum, (0.09, 0.10, 0.12), 206, 0.42), normal_img=pants_norm, orm_img=denim_orm, specular=0.20, normal_strength=0.58)
+    mats["hoodie_navy"] = make_pbr_mat("mat_hoodie_navy", albedo_img=tinted_plate_tex("tex_hoodie_navy", poplin_lum, (0.12, 0.17, 0.26), 211, 0.28, cavity_ao=jersey_cavity_ao), normal_img=jersey_norm, orm_img=jersey_orm, specular=0.16, normal_strength=0.46)
+    mats["cargo_dark"] = make_pbr_mat("mat_cargo_dark", albedo_img=tinted_plate_tex("tex_cargo_dark", denim_lum, (0.15, 0.16, 0.16), 212, 0.40), normal_img=pants_norm, orm_img=denim_orm, specular=0.18, normal_strength=0.58)
+    mats["canvas_duck"] = make_pbr_mat("mat_canvas_duck", albedo_img=tinted_plate_tex("tex_canvas_duck", denim_lum, (0.42, 0.32, 0.20), 208, 0.42), normal_img=pants_norm, orm_img=denim_orm, specular=0.18, normal_strength=0.58)
 
     # Flannel sleeve material
     plaid = np.zeros((sz, sz, 3), dtype=np.float32)
@@ -1798,14 +1940,14 @@ def build_materials():
         plaid[:, :, c] = np.clip((bc * (1.0 - acc) + wc * acc) * (0.88 + 0.18 * fl_n) * fl_ao, 0.0, 1.0)
     mats["flannel_rust"] = make_pbr_mat("mat_flannel_rust", albedo_img=_np_to_image("tex_flannel_rust", plaid, "sRGB"), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.16, normal_strength=0.64)
 
-    # Real photographic Italian wool suit jackets, lapels, sleeves & trousers (tailored worsted twill + organic elbow/shoulder/lapel creases!)
-    mats["suit_charcoal"] = make_pbr_mat("mat_suit_charcoal", albedo_img=tinted_plate_tex("tex_suit_charcoal", wool_lum, (0.14, 0.15, 0.17), 221, 0.34, cavity_ao=wool_cavity_ao), normal_img=wool_norm, orm_img=wool_orm, specular=0.24, normal_strength=0.68)
-    mats["suit_slate"] = make_pbr_mat("mat_suit_slate", albedo_img=tinted_plate_tex("tex_suit_slate", wool_lum, (0.18, 0.20, 0.23), 224, 0.34, cavity_ao=wool_cavity_ao), normal_img=wool_norm, orm_img=wool_orm, specular=0.24, normal_strength=0.68)
-    mats["suit_navy"] = make_pbr_mat("mat_suit_navy", albedo_img=tinted_plate_tex("tex_suit_navy", wool_lum, (0.09, 0.12, 0.21), 222, 0.34, cavity_ao=wool_cavity_ao), normal_img=wool_norm, orm_img=wool_orm, specular=0.25, normal_strength=0.68)
-    mats["shirt_crisp_white"] = make_pbr_mat("mat_shirt_crisp_white", albedo_rgb=(0.90, 0.91, 0.93), normal_img=wool_norm, orm_img=_make_orm_image("tex_shirt_white_orm", np.full((sz, sz), 0.70, dtype=np.float32)), specular=0.24, normal_strength=0.16)
-    mats["shirt_light_blue"] = make_pbr_mat("mat_shirt_light_blue", albedo_rgb=(0.74, 0.82, 0.91), normal_img=wool_norm, orm_img=_make_orm_image("tex_shirt_blue_orm", np.full((sz, sz), 0.70, dtype=np.float32)), specular=0.24, normal_strength=0.16)
-    mats["blouse_ivory"] = make_pbr_mat("mat_blouse_ivory", albedo_rgb=(0.88, 0.84, 0.78), normal_img=wool_norm, orm_img=_make_orm_image("tex_blouse_ivory_orm", np.full((sz, sz), 0.44, dtype=np.float32)), specular=0.38, normal_strength=0.14)
-    mats["cap_canvas"] = make_pbr_mat("mat_cap_canvas", albedo_img=tinted_plate_tex("tex_cap_canvas", denim_lum, (0.20, 0.21, 0.19), 233, 0.45), normal_img=cloth_norm, orm_img=cloth_orm, specular=0.18, normal_strength=0.45)
+    # Real CC0 Poly Haven Worsted-Wool Herringbone Suit Jackets, Lapels, Sleeves & Trousers + Stretch Poplin Shirts/Blouses!
+    mats["suit_charcoal"] = make_pbr_mat("mat_suit_charcoal", albedo_img=tinted_plate_tex("tex_suit_charcoal", wool_lum, (0.14, 0.15, 0.17), 221, 0.92, cavity_ao=wool_cavity_ao, out_size=512, jpeg_quality=74), normal_img=wool_norm, orm_img=wool_orm, specular=0.24, normal_strength=0.92)
+    mats["suit_slate"] = make_pbr_mat("mat_suit_slate", albedo_img=tinted_plate_tex("tex_suit_slate", wool_lum, (0.18, 0.20, 0.23), 224, 0.92, cavity_ao=wool_cavity_ao, out_size=512, jpeg_quality=74), normal_img=wool_norm, orm_img=wool_orm, specular=0.24, normal_strength=0.92)
+    mats["suit_navy"] = make_pbr_mat("mat_suit_navy", albedo_img=tinted_plate_tex("tex_suit_navy", wool_lum, (0.09, 0.12, 0.21), 222, 0.92, cavity_ao=wool_cavity_ao, out_size=512, jpeg_quality=74), normal_img=wool_norm, orm_img=wool_orm, specular=0.25, normal_strength=0.92)
+    mats["shirt_crisp_white"] = make_pbr_mat("mat_shirt_crisp_white", albedo_rgb=(0.90, 0.91, 0.93), normal_img=poplin_norm, orm_img=poplin_orm, specular=0.24, normal_strength=0.34)
+    mats["shirt_light_blue"] = make_pbr_mat("mat_shirt_light_blue", albedo_rgb=(0.74, 0.82, 0.91), normal_img=poplin_norm, orm_img=poplin_orm, specular=0.24, normal_strength=0.34)
+    mats["blouse_ivory"] = make_pbr_mat("mat_blouse_ivory", albedo_rgb=(0.88, 0.84, 0.78), normal_img=poplin_norm, orm_img=blouse_orm, specular=0.38, normal_strength=0.28)
+    mats["cap_canvas"] = make_pbr_mat("mat_cap_canvas", albedo_img=tinted_plate_tex("tex_cap_canvas", denim_lum, (0.20, 0.21, 0.19), 233, 0.45), normal_img=pants_norm, orm_img=denim_orm, specular=0.18, normal_strength=0.45)
     mats["glasses_frame"] = make_pbr_mat("mat_glasses_frame", albedo_rgb=(0.07, 0.07, 0.08), roughness=0.26, metallic=0.35, specular=0.55)
     mats["glasses_lens"] = make_pbr_mat("mat_glasses_lens", albedo_rgb=(0.82, 0.88, 0.94), roughness=0.05, metallic=0.10, specular=0.95, clearcoat=1.0)
 
@@ -1857,11 +1999,11 @@ def build_materials():
 
     mats["silk_tie_navy"] = make_silk_tie_mat("silk_tie_navy", (0.075, 0.135, 0.275), (0.34, 0.42, 0.56))
     mats["silk_tie_burgundy"] = make_silk_tie_mat("silk_tie_burgundy", (0.28, 0.065, 0.095), (0.48, 0.38, 0.34))
-    mats["pocket_square_linen"] = make_pbr_mat("mat_pocket_square_linen", albedo_rgb=(0.92, 0.92, 0.93), normal_img=wool_norm, roughness=0.78, specular=0.20, normal_strength=0.14)
+    mats["pocket_square_linen"] = make_pbr_mat("mat_pocket_square_linen", albedo_rgb=(0.92, 0.92, 0.93), normal_img=poplin_norm, roughness=0.78, specular=0.20, normal_strength=0.22)
     mats["reflective_3m"] = make_pbr_mat("mat_reflective_3m", albedo_rgb=(0.82, 0.85, 0.88), normal_img=cloth_norm, roughness=0.20, metallic=0.45, specular=0.88, normal_strength=0.22)
     mats["zipper_brass"] = make_pbr_mat("mat_zipper_brass", albedo_rgb=(0.64, 0.50, 0.26), roughness=0.30, metallic=0.88, specular=0.72)
-    mats["hoodie_rib_charcoal"] = make_pbr_mat("mat_hoodie_rib_charcoal", albedo_rgb=(0.18, 0.20, 0.23), normal_img=cloth_norm, roughness=0.84, specular=0.16, normal_strength=0.55)
-    mats["hoodie_rib_navy"] = make_pbr_mat("mat_hoodie_rib_navy", albedo_rgb=(0.09, 0.13, 0.20), normal_img=cloth_norm, roughness=0.84, specular=0.16, normal_strength=0.55)
+    mats["hoodie_rib_charcoal"] = make_pbr_mat("mat_hoodie_rib_charcoal", albedo_rgb=(0.18, 0.20, 0.23), normal_img=jersey_norm, roughness=0.84, specular=0.16, normal_strength=0.42)
+    mats["hoodie_rib_navy"] = make_pbr_mat("mat_hoodie_rib_navy", albedo_rgb=(0.09, 0.13, 0.20), normal_img=jersey_norm, roughness=0.84, specular=0.16, normal_strength=0.42)
 
     # High-Density 512x512 Multi-Strand Hair Materials: base under-cap + primary 'hair_strand' ribbons + flyaway cards!
     mats.update(build_hair_card_materials(hair_sheet_plate))
