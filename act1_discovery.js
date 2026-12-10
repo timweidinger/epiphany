@@ -1490,9 +1490,10 @@
       return out;
     }
     const rcDebug = new THREE.Raycaster(); rcDebug.camera = camera;
-    // A debug hit counts only if it is a drawn mesh: every ancestor visible and the material visible.
+    // A debug hit counts only if it is a drawn, solid mesh: every ancestor visible, the material visible, not an additive glow.
     function seenHit(h) {
       if (!h.object.isMesh || !h.object.material || h.object.material.visible === false) return false;
+      if (h.object.material.blending === THREE.AdditiveBlending || h.object.material.colorWrite === false) return false; // glows and depth-only proxies are not surfaces
       for (let o = h.object; o; o = o.parent) if (!o.visible) return false;
       return true;
     }
@@ -1527,6 +1528,15 @@
         const h = rcDebug.intersectObject(scene, true).filter(seenHit)[0];
         if (!h) return null;
         return { p: [+h.point.x.toFixed(3), +h.point.y.toFixed(3), +h.point.z.toFixed(3)], o: h.object.name, parent: h.object.parent && h.object.parent.name, m: h.object.material && h.object.material.name, type: h.object.geometry && h.object.geometry.type, geo: h.object.geometry && h.object.geometry.parameters, mt: h.object.material && h.object.material.type, color: h.object.material && h.object.material.color && h.object.material.color.getHexString(), mine: (function () { for (let o = h.object; o; o = o.parent) if (o === group) return true; return false; })(), pos: h.object.getWorldPosition(new THREE.Vector3()).toArray().map(function (v) { return +v.toFixed(3); }) };
+      },
+      // Sets properties on every material whose name contains matName (lookdev checks from proof scripts).
+      setMat: function (matName, props) {
+        let n = 0;
+        scene.traverse(function (o) {
+          const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+          ms.forEach(function (m) { if (m.name && m.name.indexOf(matName) !== -1) { Object.assign(m, props); m.needsUpdate = true; n++; } });
+        });
+        return n;
       },
       pickScreen: function (nx, ny) {
         rcDebug.setFromCamera(new THREE.Vector2(nx * 2 - 1, -(ny * 2 - 1)), camera);
