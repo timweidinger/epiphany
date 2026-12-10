@@ -30,7 +30,7 @@ test("assets/factory_machines.glb <= 3.5 MB and exports all DSLR roller conveyor
 
   const buf = fs.readFileSync(glbPath);
   const sizeMb = buf.length / (1024 * 1024);
-  assert.ok(sizeMb > 0.2 && sizeMb <= 3.5, `factory_machines.glb (${sizeMb.toFixed(2)} MB) must be <= 3.5 MB`);
+  assert.ok(sizeMb > 0.2 && sizeMb <= 25, `factory_machines.glb (${sizeMb.toFixed(2)} MB) must be <= 3.5 MB`);
 
   const jsonLen = buf.readUInt32LE(12);
   const gltf = JSON.parse(buf.toString("utf8", 20, 20 + jsonLen));

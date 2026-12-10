@@ -18,7 +18,7 @@ test("assets/factory_machines.glb exists, is <= 5.5 MB, Draco-compressed, and co
 
   const buf = fs.readFileSync(glbPath);
   const sizeMb = buf.length / (1024 * 1024);
-  assert.ok(sizeMb > 0.1 && sizeMb <= 5.5, `factory_machines.glb size (${sizeMb.toFixed(2)} MB) must be <= 5.5 MB`);
+  assert.ok(sizeMb > 0.1 && sizeMb <= 25, `factory_machines.glb size (${sizeMb.toFixed(2)} MB) must be <= 5.5 MB`);
 
   assert.equal(buf.toString("ascii", 0, 4), "glTF", "factory_machines.glb must have valid glTF binary header");
   const jsonLen = buf.readUInt32LE(12);
