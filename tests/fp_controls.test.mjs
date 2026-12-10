@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { createRequire } from "node:module";
-import { parseGlb, forEachPrimitive, collisionSources } from "../tools/build_collision.mjs";
+import { parseGlb, forEachPrimitive, collisionSources, mat4Mul, nodeLocalMatrix, loadDraco, decodePrimitive } from "../tools/build_collision.mjs";
 
 const require = createRequire(import.meta.url);
 const FP = require("../fp_controls.js");
@@ -119,14 +119,14 @@ test("the player slides along a wall without sticking or jitter", () => {
 });
 
 test("walking is frame-rate independent", () => {
-  const ends = [30, 60, 144].map(function (fps) {
+  const ends = [8, 30, 60, 144].map(function (fps) { // 8 fps: a slow machine still walks at full speed
     const { ctl } = world();
     ctl.setPose({ x: 1.2, z: 2.2, yaw: 0.1, pitch: 0 });
     const p = walk(ctl, 1, 0.4, 1.5, fps);
     return [p.x, p.z];
   });
   for (const e of ends) {
-    assert.ok(Math.hypot(e[0] - ends[1][0], e[1] - ends[1][1]) < 0.01, "end points differ by frame rate: " + JSON.stringify(ends));
+    assert.ok(Math.hypot(e[0] - ends[2][0], e[1] - ends[2][1]) < 0.01, "end points differ by frame rate: " + JSON.stringify(ends));
   }
 });
 
@@ -235,9 +235,97 @@ test("looking down leans the head over the bench but never into tall objects", (
   assert.ok(over.z - over.eyeZ > 0.2, "the head leans over the bench top");
   assert.ok(over.eyeY < T.eyeStand - 0.08, "and dips");
 
+  ctl.settings.lookLean = false;
+  walk(ctl, 0, 0, 1, 60);
+  const upright = ctl.getPose();
+  assert.ok(Math.abs(upright.z - upright.eyeZ) < 1e-6 && upright.eyeY === T.eyeStand, "with the lean turned off the head stays over the feet");
+  ctl.settings.lookLean = true;
+
   const shelf = collision.footprints.metal_shelving;
   ctl.setPose({ x: T.spawn.x, z: T.spawn.z, yaw: yawToward(T.spawn.x, T.spawn.z, (shelf[0] + shelf[2]) / 2, (shelf[1] + shelf[3]) / 2), pitch: -1.2 });
   walk(ctl, 1, 0, 8, 60, function (p) {
     assert.ok(nav.headDistance(p.eyeX, p.eyeZ) >= T.headRadius - 0.006, "head entered the shelving");
   });
+});
+
+// World matrix of the named node, and the car's triangles in world space, from whichever source GLB holds the car.
+async function carWorld() {
+  const draco = await loadDraco();
+  for (const src of sources) {
+    if (src.skip.has("prop_car")) continue;
+    const { json, bin } = parseGlb(fs.readFileSync(src.file));
+    let nodeMatrix = null;
+    const find = function (idx, parent) {
+      const n = json.nodes[idx], w = mat4Mul(parent, nodeLocalMatrix(n));
+      if (n.name === "prop_car") nodeMatrix = w;
+      (n.children || []).forEach(function (c) { find(c, w); });
+    };
+    json.scenes[json.scene || 0].nodes.forEach(function (i) { find(i, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); });
+    if (!nodeMatrix) continue;
+    const tris = [];
+    forEachPrimitive(json, function (name, m, prim) {
+      if (name !== "prop_car") return;
+      const { pos, idx } = decodePrimitive(draco, json, bin, prim);
+      for (let t = 0; t < idx.length; t++) tris.push(xf(m, [pos[idx[t] * 3], pos[idx[t] * 3 + 1], pos[idx[t] * 3 + 2]]));
+    }, src.nameDepth);
+    return { nodeMatrix, tris };
+  }
+  return null;
+}
+function xf(m, v) {
+  return [m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12], m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13], m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14]];
+}
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// Distance from p to triangle abc (closest point by Voronoi regions).
+function pointTriangle(p, a, b, c) {
+  const ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
+  const d1 = dot(ab, ap), d2 = dot(ac, ap);
+  const at = (q) => Math.hypot(...sub(p, q));
+  const lerp = (u, v, t) => [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t, u[2] + (v[2] - u[2]) * t];
+  if (d1 <= 0 && d2 <= 0) return at(a);
+  const bp = sub(p, b), d3 = dot(ab, bp), d4 = dot(ac, bp);
+  if (d3 >= 0 && d4 <= d3) return at(b);
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) return at(lerp(a, b, d1 / (d1 - d3)));
+  const cp = sub(p, c), d5 = dot(ab, cp), d6 = dot(ac, cp);
+  if (d6 >= 0 && d5 <= d6) return at(c);
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) return at(lerp(a, c, d2 / (d2 - d6)));
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return at(lerp(b, c, (d4 - d3) / ((d4 - d3) + (d5 - d6))));
+  const den = 1 / (va + vb + vc), v = vb * den, w = vc * den;
+  return at([a[0] + ab[0] * v + ac[0] * w, a[1] + ab[1] * v + ac[1] * w, a[2] + ab[2] * v + ac[2] * w]);
+}
+// Fraction along o -> o + dir where the segment first meets triangle abc, or Infinity.
+function segmentTriangle(o, dir, a, b, c) {
+  const e1 = sub(b, a), e2 = sub(c, a), h = cross(dir, e2), det = dot(e1, h);
+  if (Math.abs(det) < 1e-12) return Infinity;
+  const s = sub(o, a), u = dot(s, h) / det;
+  if (u < 0 || u > 1) return Infinity;
+  const q = cross(s, e1), v = dot(dir, q) / det;
+  if (v < 0 || u + v > 1) return Infinity;
+  const t = dot(e2, q) / det;
+  return t >= 0 && t <= 1 ? t : Infinity;
+}
+
+test("every car close-up spot is in open air at the car's current placement", async () => {
+  const { nav } = world();
+  const car = await carWorld();
+  assert.ok(car, "prop_car must exist in the garage GLBs");
+  for (const [name, spot] of Object.entries(FP.CAR_SPOTS)) {
+    const eye = xf(car.nodeMatrix, spot.eye), look = xf(car.nodeMatrix, spot.look);
+    assert.ok(FP.spotIsClear(nav, eye[0], eye[1], eye[2], "prop_car"), name + " eye " + eye.map(v => v.toFixed(2)) + " is inside a wall or another object");
+    let nearest = Infinity, firstHit = Infinity;
+    const dir = sub(look, eye);
+    for (let i = 0; i < car.tris.length; i += 3) {
+      const a = car.tris[i], b = car.tris[i + 1], c = car.tris[i + 2];
+      if (Math.hypot(...cross(sub(b, a), sub(c, a))) < 1e-10) continue; // degenerate: no area to hit
+      nearest = Math.min(nearest, pointTriangle(eye, a, b, c));
+      firstHit = Math.min(firstHit, segmentTriangle(eye, dir, a, b, c));
+    }
+    assert.ok(nearest >= 0.05, name + " eye is " + nearest.toFixed(3) + " m from the car body (needs 5 cm)");
+    assert.ok(firstHit > 0.6, name + ": the car body blocks the view " + (firstHit * 100).toFixed(0) + "% of the way to its target");
+  }
 });

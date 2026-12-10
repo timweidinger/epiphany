@@ -55,10 +55,11 @@ const toManufacturing = async (page) => {
   });
 };
 // The live game ships with only Act 1 unlocked. These states are audited in that mode too ("locked" pass).
-export const LOCKED_STATES = /^(g0[1-7]|g1[14567])_/;
+export const LOCKED_STATES = /^(g0[1-7]|g1[145678])_/;
 export const STATES = {
   g01_garage_start: async () => {},
   g02_workbench: async (page) => { await page.evaluate(() => window.__EPIPHANY__.setCameraMode("workbench")); },
+  g18_workbench_part6: async (page) => { await page.evaluate(() => { const E = window.__EPIPHANY__, SIM = window.EPIPHANY_SIM; let s = E.getState(); for (let i = 1; i <= 5; i++) s = SIM.installPart(s, i, 12.0).state; E.setStateForTest(s); E.setCameraMode("workbench"); }); },
   g03_workbench_exploded: async (page) => { await page.evaluate(() => { const E = window.__EPIPHANY__; E.setCameraMode("workbench"); E.setExploded(true, true); E.inspectPart(4); }); },
   g04_dyno: async (page) => { await page.evaluate(() => { const E = window.__EPIPHANY__, SIM = window.EPIPHANY_SIM; let s = E.getState(); for (let i = 1; i <= 20; i++) s = SIM.installPart(s, i, 12.0).state; E.setStateForTest(s); E.completeDyno(); E.setCameraMode("dyno"); }); },
   g05_ship: async (page) => { await page.evaluate(() => { const E = window.__EPIPHANY__, SIM = window.EPIPHANY_SIM; let s = E.getState(); for (let i = 1; i <= 20; i++) s = SIM.installPart(s, i, 12.0).state; E.setStateForTest(s); E.completeDyno(); E.setCameraMode("ship"); }); },

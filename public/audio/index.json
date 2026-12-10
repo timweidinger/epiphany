@@ -289,5 +289,575 @@
     "bytes": 230130,
     "voice": "meridian",
     "text": "I want twelve hand-built pilot units on my test fleet in five days. One hundred forty-five dollars a unit, Net-30 terms, one thousand seven hundred forty dollars total. Pass our pilot run, and we talk about a three-hundred-unit monthly contract. Can you build them?"
+  },
+  "p_not_condensation": {
+    "file": "p_not_condensation.mp3",
+    "kind": "voice",
+    "durationSec": 1.59,
+    "lufs": -18.9,
+    "truePeakDbtp": -3.7,
+    "bytes": 20106,
+    "voice": "player",
+    "text": "That's not condensation."
+  },
+  "p_coolant": {
+    "file": "p_coolant.mp3",
+    "kind": "voice",
+    "durationSec": 1.17,
+    "lufs": -18.5,
+    "truePeakDbtp": -3.9,
+    "bytes": 14777,
+    "voice": "player",
+    "text": "Coolant."
+  },
+  "p_door_first_a": {
+    "file": "p_door_first_a.mp3",
+    "kind": "voice",
+    "durationSec": 1.25,
+    "lufs": -21.9,
+    "truePeakDbtp": -7.8,
+    "bytes": 15717,
+    "voice": "player",
+    "text": "Door first."
+  },
+  "p_door_first_b": {
+    "file": "p_door_first_b.mp3",
+    "kind": "voice",
+    "durationSec": 1.53,
+    "lufs": -20.7,
+    "truePeakDbtp": -4.0,
+    "bytes": 19165,
+    "voice": "player",
+    "text": "Not with the door down."
+  },
+  "p_door_first_c": {
+    "file": "p_door_first_c.mp3",
+    "kind": "voice",
+    "durationSec": 1.74,
+    "lufs": -21.0,
+    "truePeakDbtp": -5.8,
+    "bytes": 21673,
+    "voice": "player",
+    "text": "Open the door."
+  },
+  "p_still_cold": {
+    "file": "p_still_cold.mp3",
+    "kind": "voice",
+    "durationSec": 1.02,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.3,
+    "bytes": 12896,
+    "voice": "player",
+    "text": "Still cold?"
+  },
+  "p_there": {
+    "file": "p_there.mp3",
+    "kind": "voice",
+    "durationSec": 0.57,
+    "lufs": -20.1,
+    "truePeakDbtp": -4.2,
+    "bytes": 7567,
+    "voice": "player",
+    "text": "There."
+  },
+  "p_plastic": {
+    "file": "p_plastic.mp3",
+    "kind": "voice",
+    "durationSec": 1.56,
+    "lufs": -20.2,
+    "truePeakDbtp": -3.5,
+    "bytes": 19479,
+    "voice": "player",
+    "text": "Of course it's plastic."
+  },
+  "p_sure_it_isnt": {
+    "file": "p_sure_it_isnt.mp3",
+    "kind": "voice",
+    "durationSec": 1.15,
+    "lufs": -20.2,
+    "truePeakDbtp": -4.2,
+    "bytes": 14463,
+    "voice": "player",
+    "text": "Sure it isn't."
+  },
+  "p_too_hot_a": {
+    "file": "p_too_hot_a.mp3",
+    "kind": "voice",
+    "durationSec": 0.62,
+    "lufs": -22.1,
+    "truePeakDbtp": -6.6,
+    "bytes": 8194,
+    "voice": "player",
+    "text": "Too hot."
+  },
+  "p_too_hot_b": {
+    "file": "p_too_hot_b.mp3",
+    "kind": "voice",
+    "durationSec": 0.95,
+    "lufs": -20.8,
+    "truePeakDbtp": -5.0,
+    "bytes": 12269,
+    "voice": "player",
+    "text": "Not yet."
+  },
+  "p_too_hot_c": {
+    "file": "p_too_hot_c.mp3",
+    "kind": "voice",
+    "durationSec": 0.85,
+    "lufs": -19.6,
+    "truePeakDbtp": -3.6,
+    "bytes": 11015,
+    "voice": "player",
+    "text": "Give it time."
+  },
+  "p_stuck_a": {
+    "file": "p_stuck_a.mp3",
+    "kind": "voice",
+    "durationSec": 1.2,
+    "lufs": -21.1,
+    "truePeakDbtp": -7.3,
+    "bytes": 15090,
+    "voice": "player",
+    "text": "Come on."
+  },
+  "p_stuck_b": {
+    "file": "p_stuck_b.mp3",
+    "kind": "voice",
+    "durationSec": 1.11,
+    "lufs": -21.1,
+    "truePeakDbtp": -4.2,
+    "bytes": 14150,
+    "voice": "player",
+    "text": "Let go."
+  },
+  "p_stuck_c": {
+    "file": "p_stuck_c.mp3",
+    "kind": "voice",
+    "durationSec": 1.04,
+    "lufs": -18.8,
+    "truePeakDbtp": -4.3,
+    "bytes": 13209,
+    "voice": "player",
+    "text": "There it goes."
+  },
+  "p_rusted": {
+    "file": "p_rusted.mp3",
+    "kind": "voice",
+    "durationSec": 1.36,
+    "lufs": -21.2,
+    "truePeakDbtp": -6.3,
+    "bytes": 16971,
+    "voice": "player",
+    "text": "Rusted through."
+  },
+  "p_chewed": {
+    "file": "p_chewed.mp3",
+    "kind": "voice",
+    "durationSec": 0.95,
+    "lufs": -20.2,
+    "truePeakDbtp": -7.0,
+    "bytes": 12269,
+    "voice": "player",
+    "text": "Chewed up."
+  },
+  "p_cant_read": {
+    "file": "p_cant_read.mp3",
+    "kind": "voice",
+    "durationSec": 1.39,
+    "lufs": -20.1,
+    "truePeakDbtp": -7.3,
+    "bytes": 17598,
+    "voice": "player",
+    "text": "Stamp's worn off."
+  },
+  "p_six_weeks": {
+    "file": "p_six_weeks.mp3",
+    "kind": "voice",
+    "durationSec": 1.57,
+    "lufs": -20.1,
+    "truePeakDbtp": -3.5,
+    "bytes": 19792,
+    "voice": "player",
+    "text": "Six weeks?"
+  },
+  "p_wait_a_second": {
+    "file": "p_wait_a_second.mp3",
+    "kind": "voice",
+    "durationSec": 1.54,
+    "lufs": -19.3,
+    "truePeakDbtp": -3.5,
+    "bytes": 19479,
+    "voice": "player",
+    "text": "Wait a second..."
+  },
+  "p_still_works": {
+    "file": "p_still_works.mp3",
+    "kind": "voice",
+    "durationSec": 1.55,
+    "lufs": -19.8,
+    "truePeakDbtp": -4.9,
+    "bytes": 19479,
+    "voice": "player",
+    "text": "It still works."
+  },
+  "p_eighty_two": {
+    "file": "p_eighty_two.mp3",
+    "kind": "voice",
+    "durationSec": 1.01,
+    "lufs": -22.0,
+    "truePeakDbtp": -6.0,
+    "bytes": 12896,
+    "voice": "player",
+    "text": "Eighty-two."
+  },
+  "p_eighty_two_again": {
+    "file": "p_eighty_two_again.mp3",
+    "kind": "voice",
+    "durationSec": 1.34,
+    "lufs": -20.5,
+    "truePeakDbtp": -5.2,
+    "bytes": 16971,
+    "voice": "player",
+    "text": "Eighty-two again."
+  },
+  "p_eight_mm": {
+    "file": "p_eight_mm.mp3",
+    "kind": "voice",
+    "durationSec": 1.41,
+    "lufs": -21.4,
+    "truePeakDbtp": -8.2,
+    "bytes": 17598,
+    "voice": "player",
+    "text": "Eight millimeters."
+  },
+  "p_everybody": {
+    "file": "p_everybody.mp3",
+    "kind": "voice",
+    "durationSec": 1.13,
+    "lufs": -19.9,
+    "truePeakDbtp": -3.5,
+    "bytes": 14463,
+    "voice": "player",
+    "text": "It's everybody."
+  },
+  "p_same_seam": {
+    "file": "p_same_seam.mp3",
+    "kind": "voice",
+    "durationSec": 1.53,
+    "lufs": -19.3,
+    "truePeakDbtp": -5.0,
+    "bytes": 19165,
+    "voice": "player",
+    "text": "Same seam."
+  },
+  "p_keep_the_wax": {
+    "file": "p_keep_the_wax.mp3",
+    "kind": "voice",
+    "durationSec": 1.11,
+    "lufs": -22.9,
+    "truePeakDbtp": -5.8,
+    "bytes": 14150,
+    "voice": "player",
+    "text": "Keep the wax."
+  },
+  "p_of_course_leaks": {
+    "file": "p_of_course_leaks.mp3",
+    "kind": "voice",
+    "durationSec": 1.47,
+    "lufs": -21.3,
+    "truePeakDbtp": -3.6,
+    "bytes": 18538,
+    "voice": "player",
+    "text": "Of course it leaks."
+  },
+  "p_still_weeping": {
+    "file": "p_still_weeping.mp3",
+    "kind": "voice",
+    "durationSec": 1.34,
+    "lufs": -18.6,
+    "truePeakDbtp": -3.7,
+    "bytes": 16971,
+    "voice": "player",
+    "text": "Still weeping."
+  },
+  "p_dry": {
+    "file": "p_dry.mp3",
+    "kind": "voice",
+    "durationSec": 0.78,
+    "lufs": -19.8,
+    "truePeakDbtp": -3.4,
+    "bytes": 10075,
+    "voice": "player",
+    "text": "Dry."
+  },
+  "p_come_on_open": {
+    "file": "p_come_on_open.mp3",
+    "kind": "voice",
+    "durationSec": 1.67,
+    "lufs": -20.6,
+    "truePeakDbtp": -3.5,
+    "bytes": 21046,
+    "voice": "player",
+    "text": "Come on, open."
+  },
+  "p_late": {
+    "file": "p_late.mp3",
+    "kind": "voice",
+    "durationSec": 0.73,
+    "lufs": -19.9,
+    "truePeakDbtp": -3.6,
+    "bytes": 9448,
+    "voice": "player",
+    "text": "Late."
+  },
+  "p_binding": {
+    "file": "p_binding.mp3",
+    "kind": "voice",
+    "durationSec": 1.29,
+    "lufs": -20.2,
+    "truePeakDbtp": -3.5,
+    "bytes": 16344,
+    "voice": "player",
+    "text": "It drags."
+  },
+  "p_worse": {
+    "file": "p_worse.mp3",
+    "kind": "voice",
+    "durationSec": 0.68,
+    "lufs": -18.8,
+    "truePeakDbtp": -3.5,
+    "bytes": 8821,
+    "voice": "player",
+    "text": "Worse."
+  },
+  "p_nine_forty": {
+    "file": "p_nine_forty.mp3",
+    "kind": "voice",
+    "durationSec": 1.37,
+    "lufs": -20.7,
+    "truePeakDbtp": -7.3,
+    "bytes": 17284,
+    "voice": "player",
+    "text": "Nine forty."
+  },
+  "p_sure_you_will": {
+    "file": "p_sure_you_will.mp3",
+    "kind": "voice",
+    "durationSec": 1.15,
+    "lufs": -19.6,
+    "truePeakDbtp": -3.5,
+    "bytes": 14777,
+    "voice": "player",
+    "text": "Sure you will."
+  },
+  "p_well_see": {
+    "file": "p_well_see.mp3",
+    "kind": "voice",
+    "durationSec": 1.09,
+    "lufs": -18.8,
+    "truePeakDbtp": -3.5,
+    "bytes": 13836,
+    "voice": "player",
+    "text": "We'll see."
+  },
+  "p_twelve_flat": {
+    "file": "p_twelve_flat.mp3",
+    "kind": "voice",
+    "durationSec": 1.6,
+    "lufs": -21.2,
+    "truePeakDbtp": -4.2,
+    "bytes": 20106,
+    "voice": "player",
+    "text": "Twelve flat."
+  },
+  "p_on_time": {
+    "file": "p_on_time.mp3",
+    "kind": "voice",
+    "durationSec": 1.14,
+    "lufs": -17.8,
+    "truePeakDbtp": -3.6,
+    "bytes": 14463,
+    "voice": "player",
+    "text": "Right on time."
+  },
+  "p_wrong_a": {
+    "file": "p_wrong_a.mp3",
+    "kind": "voice",
+    "durationSec": 0.98,
+    "lufs": -20.4,
+    "truePeakDbtp": -3.5,
+    "bytes": 12582,
+    "voice": "player",
+    "text": "Not that one."
+  },
+  "p_wrong_b": {
+    "file": "p_wrong_b.mp3",
+    "kind": "voice",
+    "durationSec": 0.87,
+    "lufs": -21.6,
+    "truePeakDbtp": -3.5,
+    "bytes": 11328,
+    "voice": "player",
+    "text": "Other way."
+  },
+  "p_wrong_c": {
+    "file": "p_wrong_c.mp3",
+    "kind": "voice",
+    "durationSec": 0.92,
+    "lufs": -20.4,
+    "truePeakDbtp": -5.0,
+    "bytes": 11955,
+    "voice": "player",
+    "text": "Nope."
+  },
+  "p_wrong_d": {
+    "file": "p_wrong_d.mp3",
+    "kind": "voice",
+    "durationSec": 1.57,
+    "lufs": -18.2,
+    "truePeakDbtp": -3.4,
+    "bytes": 19792,
+    "voice": "player",
+    "text": "Wrong side."
+  },
+  "p_eureka_82": {
+    "file": "p_eureka_82.mp3",
+    "kind": "voice",
+    "durationSec": 0.98,
+    "lufs": -21.6,
+    "truePeakDbtp": -6.2,
+    "bytes": 12582,
+    "voice": "player",
+    "text": "Eighty-two."
+  },
+  "p_it_works": {
+    "file": "p_it_works.mp3",
+    "kind": "voice",
+    "durationSec": 1.0,
+    "lufs": -19.8,
+    "truePeakDbtp": -4.7,
+    "bytes": 12896,
+    "voice": "player",
+    "text": "It works."
+  },
+  "p_dry_car": {
+    "file": "p_dry_car.mp3",
+    "kind": "voice",
+    "durationSec": 0.65,
+    "lufs": -19.6,
+    "truePeakDbtp": -3.5,
+    "bytes": 8507,
+    "voice": "player",
+    "text": "Dry."
+  },
+  "p_seven_minutes": {
+    "file": "p_seven_minutes.mp3",
+    "kind": "voice",
+    "durationSec": 1.49,
+    "lufs": -20.5,
+    "truePeakDbtp": -3.5,
+    "bytes": 18852,
+    "voice": "player",
+    "text": "Seven minutes."
+  },
+  "p_this_early": {
+    "file": "p_this_early.mp3",
+    "kind": "voice",
+    "durationSec": 1.47,
+    "lufs": -18.7,
+    "truePeakDbtp": -4.3,
+    "bytes": 18538,
+    "voice": "player",
+    "text": "This early?"
+  },
+  "p_huh": {
+    "file": "p_huh.mp3",
+    "kind": "voice",
+    "durationSec": 0.46,
+    "lufs": -21.9,
+    "truePeakDbtp": -3.5,
+    "bytes": 6313,
+    "voice": "player",
+    "text": "Huh."
+  },
+  "p_exhale": {
+    "file": "p_exhale.mp3",
+    "kind": "voice",
+    "durationSec": 0.56,
+    "lufs": -21.2,
+    "truePeakDbtp": -7.8,
+    "bytes": 7567,
+    "voice": "player",
+    "text": ""
+  },
+  "p_laugh": {
+    "file": "p_laugh.mp3",
+    "kind": "voice",
+    "durationSec": 0.9,
+    "lufs": -21.0,
+    "truePeakDbtp": -3.4,
+    "bytes": 11642,
+    "voice": "player",
+    "text": ""
+  },
+  "v_counter_1": {
+    "file": "v_counter_1.mp3",
+    "kind": "voice",
+    "durationSec": 6.07,
+    "lufs": -16.6,
+    "truePeakDbtp": -2.3,
+    "bytes": 73709,
+    "voice": "parts_counter",
+    "text": "That valve? Three eighty-nine. Six weeks. National backorder."
+  },
+  "v_walt_1": {
+    "file": "v_walt_1.mp3",
+    "kind": "voice",
+    "durationSec": 3.87,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
+    "bytes": 47377,
+    "voice": "walt",
+    "text": "Two sets. Nine forty. Thursday. Cash."
+  },
+  "v_chain_1": {
+    "file": "v_chain_1.mp3",
+    "kind": "voice",
+    "durationSec": 1.63,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.4,
+    "bytes": 20419,
+    "voice": "chain_buyer",
+    "text": "We don't buy from individuals."
+  },
+  "v_tier1_1": {
+    "file": "v_tier1_1.mp3",
+    "kind": "voice",
+    "durationSec": 1.71,
+    "lufs": -16.6,
+    "truePeakDbtp": -2.5,
+    "bytes": 21359,
+    "voice": "tier1_reception",
+    "text": "Send a spec sheet. We'll call you."
+  },
+  "v_vance_0": {
+    "file": "v_vance_0.mp3",
+    "kind": "voice",
+    "durationSec": 4.95,
+    "lufs": -16.3,
+    "truePeakDbtp": -2.4,
+    "bytes": 60230,
+    "voice": "meridian",
+    "text": "We've got a pallet of those. Yours won't pass either. Ship it to my attention."
+  },
+  "v_vance_1": {
+    "file": "v_vance_1.mp3",
+    "kind": "voice",
+    "durationSec": 4.09,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.5,
+    "bytes": 49885,
+    "voice": "meridian",
+    "text": "It's Vance. We ran it twice. I owe you an apology."
   }
 }
