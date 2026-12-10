@@ -4708,6 +4708,8 @@ window.EPI_BOOT = (function () {
     sweepYaw: 0,
     sweepPitch: 0,
     pbrState: "idle",
+    watchKey: "",
+    watchMs: 0,
     okFrames: 0,
     stageStartMs: 0,
     lastMs: 0,
@@ -4827,11 +4829,37 @@ window.EPI_BOOT = (function () {
     return true;
   }
   // Called at the top of the garage frame. Returns false when this frame must not render.
+  // Lifts the loading screen and starts everything that waited for the garage.
+  function openGarageGate(nowMs) {
+    const g = garageGate;
+    g.timings.readyMs = Math.round(nowMs);
+    g.timings.programsAtReady = renderer.info.programs ? renderer.info.programs.length : 0;
+    g.ready = true;
+    BOOT.set("frames", 1, "");
+    BOOT.lift();
+    const cbs = g.readyCallbacks.splice(0);
+    for (let i = 0; i < cbs.length; i++) { try { cbs[i](); } catch (err) { console.error(err); } }
+    try { window.dispatchEvent(new CustomEvent("epiphany:garage-ready")); } catch (_) {}
+    if (!ACTS_LOCKED) prefetchLaterActs();
+  }
+  // Watchdog: if the player is waiting and nothing has progressed for 20 s, open the garage anyway and log what was pending.
+  // Bytes still arriving count as progress, so a slow connection never trips it.
+  function garageGateStalled(nowMs) {
+    const g = garageGate;
+    if (!g.session) { g.watchKey = ""; return false; }
+    const key = [g.stage, garagePendingAsset(), Array.from(garageAssetsExpected).join(","), garageModelsLabel().text, g.pbrState, g.texIdx, g.compileState, g.sweepIdx, g.okFrames].join("|");
+    if (key !== g.watchKey) { g.watchKey = key; g.watchMs = nowMs; return false; }
+    if (nowMs - g.watchMs < 20000) return false;
+    g.timings.watchdog = key;
+    console.warn("[garage] loading screen lifted by the watchdog after 20 s without progress; pending: " + key);
+    return true;
+  }
   function garageGateTick(nowMs) {
     const g = garageGate;
     if (g.ready) return true;
     const frameMs = g.lastMs ? nowMs - g.lastMs : 0;
     g.lastMs = nowMs;
+    if (garageGateStalled(nowMs)) { g.timings.steady = false; openGarageGate(nowMs); return true; }
     if (g.stage === "assets") {
       const pending = garagePendingAsset();
       const ml = garageModelsLabel();
@@ -4904,16 +4932,8 @@ window.EPI_BOOT = (function () {
     g.okFrames = frameMs > 0 && frameMs < limit && frameMs < 250 ? g.okFrames + 1 : 0;
     BOOT.set("frames", 0.5 + 0.5 * Math.min(1, g.okFrames / 5), g.okFrames + " of 5 steady");
     if (g.okFrames >= 5 || nowMs - g.stageStartMs > 6000) {
-      g.timings.readyMs = Math.round(nowMs);
       g.timings.steady = g.okFrames >= 5;
-      g.timings.programsAtReady = renderer.info.programs ? renderer.info.programs.length : 0;
-      g.ready = true;
-      BOOT.set("frames", 1, "");
-      BOOT.lift();
-      const cbs = g.readyCallbacks.splice(0);
-      for (let i = 0; i < cbs.length; i++) { try { cbs[i](); } catch (err) { console.error(err); } }
-      try { window.dispatchEvent(new CustomEvent("epiphany:garage-ready")); } catch (_) {}
-      if (!ACTS_LOCKED) prefetchLaterActs();
+      openGarageGate(nowMs);
     }
     return true;
   }
