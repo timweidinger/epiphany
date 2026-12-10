@@ -80,6 +80,14 @@
     prologueEnabled = flag === true || flag === 1 || flag === "1" || flag === "true";
     return prologueEnabled;
   }
+  // Packing the prototype by hand (foam, valve, card, flaps, tape, label as story steps) instead of the panel's
+  // Pack button. Developers turn it on with setHandPackEnabled (game.html reads localStorage "epiphany_dev_handpack").
+  let handPackEnabled = false;
+  function isHandPackEnabled() { return handPackEnabled; }
+  function setHandPackEnabled(flag) {
+    handPackEnabled = flag === true || flag === 1 || flag === "1" || flag === "true";
+    return handPackEnabled;
+  }
   const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   // Carrier and supplier rules. Pickups and deliveries happen on business days only.
@@ -2944,6 +2952,8 @@
     PROLOGUE_PHASES,
     isPrologueEnabled,
     setPrologueEnabled,
+    isHandPackEnabled,
+    setHandPackEnabled,
     getProloguePhase,
     startPrologue,
     prologueAdvance,

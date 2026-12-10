@@ -1977,6 +1977,7 @@ window.EPI_BOOT = (function () {
   const SIM = window.EPIPHANY_SIM;
   try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
   try { SIM.setPrologueEnabled(localStorage.getItem("epiphany_dev_prologue")); } catch (_) {}
+  try { SIM.setHandPackEnabled(localStorage.getItem("epiphany_dev_handpack")); } catch (_) {}
   if (!SIM || SIM.getActsUnlocked() < 2) return;
   const tpl = document.getElementById("laterActScripts");
   if (window.EPI_BOOT) window.EPI_BOOT.addCodeFiles(Array.prototype.map.call(tpl.content.querySelectorAll("script"), function (el) { return el.getAttribute("src"); }));
