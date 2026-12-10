@@ -17,7 +17,9 @@
 ## Remaining work, in the lead's order
 
 1. Faces: eyelid thickness, tear line, lip volume, ear depth, asymmetry, a real pore normal and unlit albedo, and a normal and ORM map for `mat_skin_*`.
+   Resolution target from epi-clarity (measured): a face at 1 m covers about 200 px on 1080p and 270 px on 1440p. Ship at least 512 texels across the face (head albedo 1024 x 2048 if the atlas covers the whole head; normal and ORM at least 512 x 1024; WebP quality high enough to keep pores and stubble). Today crew faces are 512 x 1024 albedo and 256 x 512 normal/ORM. Check new heads in path-traced mode too (old heads show black speckles on cheeks and chin; proofs in /home/tim/dirac/docs/epiphany/proofs/r21_clarity/).
 2. Hair, brows, lashes, beards: owned by epi-hair. When `tools/blender/human_hair.py` is callable, call `build_hair(name, head_obj, arm_obj, "skull", landmarks)` after the two `assemble()` calls in `build_character`, and delete my hair, brow and lash cards plus the scalp and stubble paint in `build_face_textures`. Then update the hair assertions in `tests/lifelike_humans_pbr.test.mjs`.
+   epi-hair (now stopped) already wired this on main (e8d90b9): `USE_HUMAN_HAIR` in `mpfb2_humans.py`. Merge main first and rebuild from source; do not overwrite its hair. crew_workers.glb was 4.147 MiB, near the 4.15 MiB cap.
 3. A real hi-vis vest garment (thickness, sewn tape, zipper, pockets). Today it is a shell cut from the shirt.
 4. One GLB per character at full tier once epi-perf has a lazy loader. The garage still fetches the combined file at boot; epi-perf has a proposed change.
 5. Path-traced mode: dark eye sockets; materials must read right with standard properties.
