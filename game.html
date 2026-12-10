@@ -2046,6 +2046,10 @@ window.EPI_BOOT = (function () {
     const PHONE_GAP_S = 0.3;
     const NARRATOR_FADE_S = 0.4;
     const HINT_STALE_S = 8;
+    // A waiting narrator line belongs to the moment it was queued in: it is dropped after
+    // 6 s of game time, or as soon as the story moves on (storyProbe's value changes).
+    const LINE_MAX_WAIT_S = 6;
+    let storyProbe = function () { return ""; };
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -2306,7 +2310,8 @@ window.EPI_BOOT = (function () {
       let quietSince = null;
       voiceTicker = GameTime.every(0.1, function () {
         const now = GameTime.now();
-        if (pendingHint && now > pendingHint.until) pendingHint = null;
+        if (pendingHint && (now > pendingHint.until || !stillCurrent(pendingHint))) pendingHint = null;
+        if (pendingLine && (now - pendingLine.queuedAt > pendingLine.maxWaitS || !stillCurrent(pendingLine))) pendingLine = null;
         if (!pendingLine && !pendingHint && !pendingPhone) { GameTime.cancel(voiceTicker); voiceTicker = null; return; }
         if (lineBusy()) { quietSince = null; return; }
         if (quietSince === null) quietSince = now;
@@ -2378,10 +2383,22 @@ window.EPI_BOOT = (function () {
     // Narrator lines never cut a line off: a new one waits for the current line to end,
     // and only the newest waiting one is kept. A phone line clears any waiting narrator
     // line or hint; it is interrupted only by stopVoice (hang-up).
-    function playVoice(key, speaker, text) {
+    function stillCurrent(item) {
+      return item.valid ? !!item.valid() : storyProbe() === item.story;
+    }
+
+    // opts.maxWaitS lengthens the 6 s wait for a line chained on purpose (v_intro_2);
+    // opts.valid() replaces the story check for callers with their own story steps.
+    function playVoice(key, speaker, text, opts) {
       if (speaker === "Narrator") {
         if (lineBusy() || pendingLine || pendingPhone) {
-          pendingLine = { key: key, speaker: speaker, text: text };
+          pendingLine = {
+            key: key, speaker: speaker, text: text,
+            queuedAt: GameTime.now(),
+            maxWaitS: (opts && opts.maxWaitS) || LINE_MAX_WAIT_S,
+            story: storyProbe(),
+            valid: opts && opts.valid
+          };
           armVoiceTicker();
           return;
         }
@@ -2402,7 +2419,7 @@ window.EPI_BOOT = (function () {
     // the newest, drops itself after 8 s of waiting. opts.onPlay runs when it starts, so
     // the caller can record it once per save.
     function playHint(key, text, opts) {
-      pendingHint = { key: key, text: text, onPlay: opts && opts.onPlay, until: GameTime.now() + HINT_STALE_S };
+      pendingHint = { key: key, text: text, onPlay: opts && opts.onPlay, until: GameTime.now() + HINT_STALE_S, story: storyProbe(), valid: opts && opts.valid };
       armVoiceTicker();
     }
 
@@ -2436,6 +2453,24 @@ window.EPI_BOOT = (function () {
       });
       return false;
     }
+
+    // Drops everything waiting (lines, hints, a call, a thought) when the story jumps:
+    // sleep, the end of the act, a scene change. With fade, the line playing now fades out too.
+    function clearVoiceQueue(fade) {
+      pendingLine = null;
+      pendingHint = null;
+      pendingPhone = null;
+      cancelPendingThought();
+      if (fade && voiceSource && voiceSource.gain && ctx) {
+        const h = voiceSource;
+        const t0 = ctx.currentTime;
+        h.gain.gain.setValueAtTime(h.gain.gain.value, t0);
+        h.gain.gain.linearRampToValueAtTime(0.0001, t0 + NARRATOR_FADE_S);
+        try { h.src.stop(t0 + NARRATOR_FADE_S + 0.02); } catch (_) {}
+      }
+    }
+
+    function setStoryProbe(fn) { storyProbe = fn; }
 
     function stopVoice() {
       cancelPendingThought();
@@ -2495,11 +2530,12 @@ window.EPI_BOOT = (function () {
       };
     }
 
-    return { playSfx, playMusic, playAmbience, playVoice, playThought, playHint, isVoicePlaying, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
+    return { playSfx, playMusic, playAmbience, playVoice, playThought, playHint, isVoicePlaying, clearVoiceQueue, setStoryProbe, stopVoice, setPhoneRinging, toggleMute, setPaused, isMuted: function () { return muted; }, getStats: getStats };
   })();
 
   // ===================== State, Cross-Act Persistence & Career Milestones =====================
   let state = SIM.createInitialState();
+  AudioMgr.setStoryProbe(function () { return state.phase + "|" + state.day; });
   let storyState = STORY ? STORY.createInitialStoryState() : { version: 1, unlocked: {}, unlockOrder: [], peakValuationUsd: 50000 };
   let pendingRestoredFactoryState = null;
   let depotLotActive = false;
@@ -5165,6 +5201,7 @@ window.EPI_BOOT = (function () {
     sweepYaw: 0,
     sweepPitch: 0,
     pbrState: "idle",
+    reflState: "idle",
     watchKey: "",
     watchMs: 0,
     okFrames: 0,
@@ -5304,12 +5341,24 @@ window.EPI_BOOT = (function () {
   function garageGateStalled(nowMs) {
     const g = garageGate;
     if (!g.session) { g.watchKey = ""; return false; }
-    const key = [g.stage, garagePendingAsset(), Array.from(garageAssetsExpected).join(","), garageModelsLabel().text, g.pbrState, g.texIdx, g.compileState, g.sweepIdx, g.okFrames].join("|");
+    const key = [g.stage, garagePendingAsset(), Array.from(garageAssetsExpected).join(","), garageModelsLabel().text, g.pbrState, g.reflState, g.texIdx, g.compileState, g.sweepIdx, g.okFrames].join("|");
     if (key !== g.watchKey) { g.watchKey = key; g.watchMs = nowMs; return false; }
     if (nowMs - g.watchMs < 20000) return false;
     g.timings.watchdog = key;
     console.warn("[garage] loading screen lifted by the watchdog after 20 s without progress; pending: " + key);
     return true;
+  }
+  // True once the latest dyno reflection capture (started when the garage loads or the lighting changes) is in place.
+  function garageReflectionsReady() {
+    const g = garageGate;
+    if (!dynoReflections || g.reflState === "done") return true;
+    if (g.reflState === "idle") {
+      g.reflState = "waiting";
+      const done = function () { g.reflState = "done"; };
+      dynoReflections.whenReady().then(done, done);
+    }
+    BOOT.set("gpu", 0.98, "", "Capturing reflections");
+    return false;
   }
   function garageGateTick(nowMs) {
     const g = garageGate;
@@ -5341,7 +5390,7 @@ window.EPI_BOOT = (function () {
       g.stage = "gpu";
     }
     if (g.stage === "gpu") {
-      if (!garageGpuPrep(0)) return false;
+      if (!garageGpuPrep(0) || !garageReflectionsReady()) return false;
       BOOT.set("gpu", 1, "", "Garage ready");
       g.timings.gpuMs = Math.round(nowMs);
       g.stage = "title";
@@ -5352,10 +5401,11 @@ window.EPI_BOOT = (function () {
       // The session can change the lighting, fog and environment, so check uploads and programs again.
       g.texList = null;
       g.compileState = "idle";
+      g.reflState = "idle";
       g.stage = "session";
     }
     if (g.stage === "session") {
-      if (!garageGpuPrep(1)) return false;
+      if (!garageGpuPrep(1) || !garageReflectionsReady()) return false;
       g.stage = "frames";
       g.timings.programsAtFrames = renderer.info.programs ? renderer.info.programs.length : 0;
       g.stageStartMs = nowMs;
@@ -7131,6 +7181,7 @@ window.EPI_BOOT = (function () {
 
   let sleepRevealPending = false;
   function triggerSleep(instant) {
+    AudioMgr.clearVoiceQueue(true);
     if (sleepRevealPending) return;
     const res = SIM.sleepAndWake(state);
     if (!res.ok) {
@@ -7256,6 +7307,7 @@ window.EPI_BOOT = (function () {
     saveState();
     if (res.act1Complete) {
       const ending = WORLD.getAct1Summary(state);
+      AudioMgr.clearVoiceQueue(false);
       AudioMgr.playVoice("v_act1_end", "Narrator", ending.closingLine);
       showAct1Ending();
       setCameraMode("fp");
@@ -7979,6 +8031,7 @@ window.EPI_BOOT = (function () {
       try { document.exitPointerLock(); } catch (_) {}
     }
     depotLotActive = true;
+    AudioMgr.clearVoiceQueue(true);
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     depotLot.mount();
@@ -8067,6 +8120,7 @@ window.EPI_BOOT = (function () {
       try { document.exitPointerLock(); } catch (_) {}
     }
     pitchRoomActive = true;
+    AudioMgr.clearVoiceQueue(true);
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     pitchRoom.mount(optionalInvestorId || null);
@@ -8141,6 +8195,7 @@ window.EPI_BOOT = (function () {
     const banner = document.getElementById("act2PilotBanner");
     if (banner) banner.classList.add("hidden");
     factoryFloorActive = true;
+    AudioMgr.clearVoiceQueue(true);
     document.getElementById("hud").classList.add("hidden");
     document.getElementById("subtitleBar").classList.add("hidden");
     const targetFactory = pendingRestoredFactoryState || null;
@@ -8305,7 +8360,7 @@ window.EPI_BOOT = (function () {
       GameTime.after(0.75, function () {
         if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
           AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
-          AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
+          AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.", { maxWaitS: 30 });
         }
       });
     });
@@ -8666,7 +8721,7 @@ window.EPI_BOOT = (function () {
           SPATIAL_AUDIO.playDynoValve({ phase: "eureka", tempC: state.dyno.tempC });
           SPATIAL_AUDIO.updateDynoState(state.dyno);
         }
-        AudioMgr.playVoice("v_eureka", "Narrator", "Eighty-two degrees. The wax strokes clean, the bypass seals shut, and cold-start fuel loss drops thirteen percent on the first run. It works. It actually works.");
+        AudioMgr.playVoice("v_eureka", "Narrator", "Eighty-two degrees. The wax strokes clean, the bypass seals shut. It works. It actually works.");
         saveState();
         updateHud();
       }

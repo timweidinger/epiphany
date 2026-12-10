@@ -316,9 +316,10 @@
       "voice": "narrator",
       "seed": 2,
       "status": "interim, due to change with the Act 1 story",
-      "say": "Eighty-two degrees. The wax strokes clean. The bypass seals shut. And cold-start fuel loss drops... thirteen percent, on the first run. It works. It actually works!",
+      "say": "Eighty-two degrees. The wax strokes clean. The bypass seals shut. It works. It actually works!",
+      "edit": "cut from the recorded take: the fuel-loss sentence was removed (4.95 s to 9.45 s), because the bench cannot measure it",
       "settings_recorded": { "style": 0.45, "speed": 1.07 },
-      "text": "Eighty-two degrees. The wax strokes clean, the bypass seals shut, and cold-start fuel loss drops thirteen percent on the first run. It works. It actually works."
+      "text": "Eighty-two degrees. The wax strokes clean, the bypass seals shut. It works. It actually works."
     },
     {
       "id": "v_ship",
