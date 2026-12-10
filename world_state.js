@@ -51,6 +51,8 @@
     const partsOrder = discovery ? (state.shipments || []).find(function (x) { return x.kind === "machined_parts"; }) : null;
 
     const boxGone = stage === "in_transit" || stage === "delivered";
+    // In the discovery story the empty shipping box is not in the garage until there is a tested unit to ship.
+    const boxNotYet = discovery && (stage === "parts_on_bench" || stage === "assembling" || stage === "assembled" || stage === "on_dyno");
     return {
       prototypeStage: stage,
       parts: parts,
@@ -58,7 +60,7 @@
       benchValve: valveAt === "bench" || stockUnitOnBench,
       dynoValve: valveAt === "dyno",
       boxValve: valveAt === "box",
-      shipBox: boxGone ? "gone" : (stage === "packed" ? "sealed" : "open"),
+      shipBox: boxGone ? "gone" : (boxNotYet ? "none" : (stage === "packed" ? "sealed" : "open")),
       courierReceipt: boxGone,
       nextPartGhost: partsHere && inGarage && installed < total,
       // The supplier's box: "none" until delivered, "threshold" where the driver left it, "opened" on the bench.

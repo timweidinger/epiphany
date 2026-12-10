@@ -70,7 +70,10 @@ function toPartsOpened(bushing) {
 function toPacked(bushing) {
   let s = toPartsOpened(bushing);
   for (let i = 1; i <= 20; i++) s = sim.installPart(s, i, 12.0).state;
-  s = sim.completeDynoNow(sim.mountOnDyno(s).state).state;
+  s = sim.mountOnDyno(s).state;
+  assert.equal(world.getGarageWorld(s, null).shipBox, "none", "no shipping box while the unit is untested");
+  s = sim.completeDynoNow(s).state;
+  assert.equal(world.getGarageWorld(s, null).shipBox, "open", "the empty shipping box is out once there is a tested unit");
   return sound(sim.packAndShipPrototype(s).state, "packed");
 }
 
@@ -127,6 +130,7 @@ test("The parts box cannot be opened before it is delivered, and the clock canno
   assert.equal(sim.sleepAndWake(s, { until: "meridian_call" }).ok, false, "nothing is on the way to Meridian yet");
   const atDelivery = sim.sleepAndWake(s, { until: "parts_delivered" }).state;
   assert.equal(world.getGarageWorld(atDelivery, null).partsBox, "threshold");
+  assert.equal(world.getGarageWorld(atDelivery, null).shipBox, "none", "no shipping box before there is a tested unit to ship");
   assert.equal(clock(atDelivery), "Thursday | 5:10 PM");
 });
 
