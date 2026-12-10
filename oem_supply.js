@@ -3,13 +3,63 @@
  * Browser (window.EPIPHANY_OEM_SUPPLY) + Node CommonJS compatible.
  */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === "object" && module.exports) {
     module.exports = api;
   }
   root.EPIPHANY_OEM_SUPPLY = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   "use strict";
+
+  function getOrgApi() {
+    if (root && root.EPIPHANY_ORG_HIRING) return root.EPIPHANY_ORG_HIRING;
+    if (typeof require === "function") {
+      try {
+        return require("./org_hiring.js");
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function getOrgMods(simState) {
+    const ORG = getOrgApi();
+    if (ORG && simState && simState.orgHiring) {
+      return ORG.getOrgModifiers(simState.orgHiring);
+    }
+    return {
+      filledCount: 0,
+      vacantCount: 6,
+      totalRoles: 6,
+      executivePayrollMonthlyUsd: 0,
+      activeShifts: 1,
+      unlockedShifts: 1,
+      shiftCode: "1-SHIFT",
+      shiftShortLabel: "1-Shift Day",
+      shiftThroughputMult: 1.0,
+      shiftFloorPayrollMult: 1.0,
+      shiftDiffPct: 0,
+      oeeBoostPct: 0,
+      downtimeReductionPct: 0,
+      cncSpeedBoostPct: 0,
+      defectReductionPct: 0,
+      auditDiscountPct: 0,
+      auditFeeMult: 1.0,
+      cogsReductionPct: 0,
+      cogsMult: 1.0,
+      bufferCapacityBoostPct: 0,
+      bufferCapacityMult: 1.0,
+      shockSeverityMult: 1.0,
+      roboticsSpeedBoostPct: 0,
+      upgradeCapexDiscountPct: 0,
+      upgradeCapexMult: 1.0,
+      oemPriceBoostPct: 0,
+      oemPriceMult: 1.0,
+      relationAccelPct: 0,
+      relationAccelMult: 1.0,
+      shareAccelPct: 0,
+      shareAccelMult: 1.0
+    };
+  }
 
   const CERT_ORDER = ["shop_cal", "iso_9001", "iatf_16949", "six_sigma"];
 
@@ -495,12 +545,47 @@
     };
   }
 
-  function computeEffectiveUnitCogs(oemState, productGen) {
+  function getEffectiveBufferMax(oemState, simState) {
+    const sup = getSupplierById(oemState && oemState.supplierId);
+    const mods = getOrgMods(simState);
+    return Math.round(sup.bufferMax * (mods.bufferCapacityMult || 1.0));
+  }
+
+  function getEffectiveAuditFee(certId, simState) {
+    const cert = CERT_MAP[certId];
+    if (!cert) return 0;
+    const mods = getOrgMods(simState);
+    return Math.round((cert.auditFee || 0) * (mods.auditFeeMult || 1.0));
+  }
+
+  function getEffectiveContractPrice(basePrice, simState) {
+    const mods = getOrgMods(simState);
+    return Number((Number(basePrice || 0) * (mods.oemPriceMult || 1.0)).toFixed(2));
+  }
+
+  function getEffectiveShockOption(opt, simState) {
+    if (!opt) return null;
+    const mods = getOrgMods(simState);
+    const mult = typeof mods.shockSeverityMult === "number" ? mods.shockSeverityMult : 1.0;
+    return {
+      id: opt.id,
+      label: opt.label,
+      costUsd: Math.round((opt.costUsd || 0) * mult),
+      stockDelta: opt.stockDelta < 0 ? Math.round(opt.stockDelta * mult) : (opt.stockDelta || 0),
+      cogsOverridePenalty: opt.cogsOverridePenalty || 0,
+      outcome: opt.outcome
+    };
+  }
+
+  function computeEffectiveUnitCogs(oemState, productGen, simState) {
     const gen = Math.max(1, Math.min(3, Math.round(productGen || 1)));
     const base = GEN_BASE_COGS[gen] || 46;
     const sup = getSupplierById(oemState && oemState.supplierId);
-    const shockMult = oemState && oemState.activeShock ? (1 + (oemState.activeShock.cogsPenaltyPct || 0)) : 1.0;
-    return Number((base * (1 - sup.cogsDiscount) * shockMult).toFixed(2));
+    const mods = getOrgMods(simState);
+    const rawShockPenalty = oemState && oemState.activeShock ? (oemState.activeShock.cogsPenaltyPct || 0) : 0;
+    const effShockPenalty = rawShockPenalty * (mods.shockSeverityMult || 1.0);
+    const shockMult = 1 + effShockPenalty;
+    return Number((base * (1 - sup.cogsDiscount) * (mods.cogsMult || 1.0) * shockMult).toFixed(2));
   }
 
   function computeCreditLimit(oemState, simState, factoryState) {
@@ -521,18 +606,36 @@
     return 9.25;
   }
 
-  function computeMonthlyPayrollUsd(simState, factoryState) {
-    const staffCount = factoryState && Array.isArray(factoryState.workerAssignments)
-      ? factoryState.workerAssignments.length
-      : 6;
+  function computePayrollBreakdown(simState, factoryState) {
+    const baseStaffCount = factoryState && typeof factoryState.baseShiftWorkerCount === "number"
+      ? factoryState.baseShiftWorkerCount
+      : (factoryState && Array.isArray(factoryState.workerAssignments)
+        ? factoryState.workerAssignments.length
+        : 6);
     const hiredObj = (simState && simState.hiredStaff) || {};
     let hiredExtra = 0;
     const keys = Object.keys(hiredObj);
     for (let i = 0; i < keys.length; i++) {
       hiredExtra += Number(hiredObj[keys[i]] || 0);
     }
-    const totalStaff = Math.max(4, staffCount + hiredExtra);
-    return Math.round(totalStaff * 4600);
+    const baseStaff = Math.max(4, baseStaffCount + hiredExtra);
+    const baseFloorPayrollUsd = Math.round(baseStaff * 4600);
+    const mods = getOrgMods(simState);
+    const floorPayrollUsd = Math.round(baseFloorPayrollUsd * (mods.shiftFloorPayrollMult || 1.0));
+    const shiftDifferentialUsd = Math.max(0, floorPayrollUsd - baseFloorPayrollUsd);
+    const executivePayrollUsd = Math.round(mods.executivePayrollMonthlyUsd || 0);
+    return {
+      baseStaff: baseStaff,
+      baseFloorPayrollUsd: baseFloorPayrollUsd,
+      floorPayrollUsd: floorPayrollUsd,
+      shiftDifferentialUsd: shiftDifferentialUsd,
+      executivePayrollUsd: executivePayrollUsd,
+      totalMonthlyPayrollUsd: floorPayrollUsd + executivePayrollUsd
+    };
+  }
+
+  function computeMonthlyPayrollUsd(simState, factoryState) {
+    return computePayrollBreakdown(simState, factoryState).totalMonthlyPayrollUsd;
   }
 
   function computeTotalDebt(oemState, simState) {
@@ -650,13 +753,15 @@
   }
 
   // ===================== Quality Certification Audits =====================
-  function evaluateCertificationAudit(oemState, certId, factoryState) {
+  function evaluateCertificationAudit(oemState, certId, factoryState, simState) {
     const cert = CERT_MAP[certId];
     if (!cert) return { ok: false, cert: null, alreadyCertified: false, allPassed: false, checks: [] };
 
     const alreadyCertified = getCertRank(oemState.certId) >= cert.rank;
     const m = inspectFactoryMetrics(factoryState);
     const reqs = cert.reqs;
+    const mods = getOrgMods(simState);
+    const effectiveAuditFee = Math.round((cert.auditFee || 0) * (mods.auditFeeMult || 1.0));
 
     const checks = [];
     if (reqs.prevCert) {
@@ -706,12 +811,14 @@
       alreadyCertified: alreadyCertified,
       allPassed: allPassed,
       checks: checks,
-      metrics: m
+      metrics: m,
+      effectiveAuditFee: effectiveAuditFee,
+      auditDiscountPct: mods.auditDiscountPct || 0
     };
   }
 
   function runCertificationAudit(oemState, certId, factoryState, simState) {
-    const evalRes = evaluateCertificationAudit(oemState, certId, factoryState);
+    const evalRes = evaluateCertificationAudit(oemState, certId, factoryState, simState);
     if (!evalRes.ok) return { ok: false, reason: "Unknown certification tier." };
     if (evalRes.alreadyCertified) {
       return { ok: false, reason: evalRes.cert.short + " is already active on this plant." };
@@ -722,7 +829,7 @@
       });
       return { ok: false, reason: "Audit failed: " + failed.join(", "), checks: evalRes.checks };
     }
-    const fee = evalRes.cert.auditFee || 0;
+    const fee = typeof evalRes.effectiveAuditFee === "number" ? evalRes.effectiveAuditFee : (evalRes.cert.auditFee || 0);
     if (simState && typeof simState.cash === "number" && simState.cash < fee) {
       return { ok: false, reason: "Insufficient cash ($" + fee.toLocaleString() + " audit fee required)." };
     }
@@ -823,18 +930,20 @@
       simState.cash = Number((simState.cash - sup.setupFee).toFixed(2));
     }
     oemState.supplierId = sup.id;
-    oemState.billetStock = Math.min(sup.bufferMax, Math.max(oemState.billetStock, Math.round(sup.bufferMax * 0.65)));
+    const effBuf = getEffectiveBufferMax(oemState, simState);
+    oemState.billetStock = Math.min(effBuf, Math.max(oemState.billetStock, Math.round(effBuf * 0.65)));
     pushEvent(oemState, "Switched billet supply to " + sup.name + " (-" + Math.round(sup.cogsDiscount * 100) + "% COGS).");
     return { ok: true, supplier: sup, cashDelta: -sup.setupFee };
   }
 
   function replenishBilletStock(oemState, factoryState, simState, qty) {
     const sup = getSupplierById(oemState.supplierId);
-    const amount = Math.max(50, Math.min(sup.bufferMax - oemState.billetStock, qty || sup.replenishLot));
+    const effBuf = getEffectiveBufferMax(oemState, simState);
+    const amount = Math.max(50, Math.min(effBuf - oemState.billetStock, qty || sup.replenishLot));
     if (amount <= 0) return { ok: false, reason: "Safety stock buffer is already at maximum capacity." };
     const gen = (factoryState && factoryState.productGen) || 1;
     // Bulk restock fee is a fraction of raw material value representing safety-stock carrying deposit
-    const unitCost = computeEffectiveUnitCogs(oemState, gen) * 0.28;
+    const unitCost = computeEffectiveUnitCogs(oemState, gen, simState) * 0.28;
     const totalCost = Math.round(amount * unitCost);
     if (simState && typeof simState.cash === "number" && simState.cash < totalCost) {
       return { ok: false, reason: "Need $" + totalCost.toLocaleString() + " to replenish " + amount + " billet kits." };
@@ -842,7 +951,7 @@
     if (simState && typeof simState.cash === "number") {
       simState.cash = Number((simState.cash - totalCost).toFixed(2));
     }
-    oemState.billetStock = Math.min(sup.bufferMax, oemState.billetStock + amount);
+    oemState.billetStock = Math.min(effBuf, oemState.billetStock + amount);
     pushEvent(oemState, "Replenished +" + amount + " billet/wax kits from " + sup.name + " ($" + totalCost.toLocaleString() + ").");
     return { ok: true, added: amount, cost: totalCost, cashDelta: -totalCost };
   }
@@ -876,26 +985,27 @@
       }
     }
     if (!chosen) return { ok: false, reason: "Invalid response option." };
-    if (chosen.stockDelta < 0 && oemState.billetStock < Math.abs(chosen.stockDelta)) {
-      return { ok: false, reason: "Insufficient safety stock (" + Math.abs(chosen.stockDelta) + " needed, " + oemState.billetStock + " on hand)." };
+    const effOpt = getEffectiveShockOption(chosen, simState);
+    if (effOpt.stockDelta < 0 && oemState.billetStock < Math.abs(effOpt.stockDelta)) {
+      return { ok: false, reason: "Insufficient safety stock (" + Math.abs(effOpt.stockDelta) + " needed, " + oemState.billetStock + " on hand)." };
     }
-    if (chosen.costUsd > 0 && simState && typeof simState.cash === "number" && simState.cash < chosen.costUsd) {
-      return { ok: false, reason: "Insufficient cash ($" + chosen.costUsd.toLocaleString() + " required)." };
+    if (effOpt.costUsd > 0 && simState && typeof simState.cash === "number" && simState.cash < effOpt.costUsd) {
+      return { ok: false, reason: "Insufficient cash ($" + effOpt.costUsd.toLocaleString() + " required)." };
     }
-    if (chosen.costUsd > 0 && simState && typeof simState.cash === "number") {
-      simState.cash = Number((simState.cash - chosen.costUsd).toFixed(2));
+    if (effOpt.costUsd > 0 && simState && typeof simState.cash === "number") {
+      simState.cash = Number((simState.cash - effOpt.costUsd).toFixed(2));
     }
-    const sup = getSupplierById(oemState.supplierId);
-    oemState.billetStock = Math.max(0, Math.min(sup.bufferMax, oemState.billetStock + chosen.stockDelta));
+    const effBuf = getEffectiveBufferMax(oemState, simState);
+    oemState.billetStock = Math.max(0, Math.min(effBuf, oemState.billetStock + effOpt.stockDelta));
     oemState.activeShock = null;
     oemState.shocksResolved = (oemState.shocksResolved || 0) + 1;
     oemState.nextShockAtShipped = oemState.totalUnitsShipped + 160;
-    pushEvent(oemState, chosen.outcome);
+    pushEvent(oemState, effOpt.outcome);
     return {
       ok: true,
-      option: chosen,
-      cashDelta: -chosen.costUsd,
-      outcome: chosen.outcome
+      option: effOpt,
+      cashDelta: -effOpt.costUsd,
+      outcome: effOpt.outcome
     };
   }
 
@@ -939,18 +1049,19 @@
     const elapsedDt = Math.max(0, Number(dt || 0));
     const gen = (factoryState && factoryState.productGen) || 1;
     const m = inspectFactoryMetrics(factoryState);
+    const mods = getOrgMods(simState);
 
     let unitAsp = GEN_SPOT_ASP[gen] || 118;
     let poActiveMatchesGen = false;
     if (oemState.activeContract && gen >= oemState.activeContract.minGen) {
       poActiveMatchesGen = true;
-      unitAsp = oemState.activeContract.unitPrice;
+      unitAsp = getEffectiveContractPrice(oemState.activeContract.unitPrice, simState);
       if (oemState.activeContract.kaizenBonusPct > 0 && m.oeePct >= (oemState.activeContract.minOee + 5)) {
         unitAsp = Number((unitAsp * (1 + oemState.activeContract.kaizenBonusPct)).toFixed(2));
       }
     }
 
-    const unitCogs = computeEffectiveUnitCogs(oemState, gen);
+    const unitCogs = computeEffectiveUnitCogs(oemState, gen, simState);
     let revDelta = 0;
     let cogsDelta = 0;
     let bonusCash = 0;
@@ -969,13 +1080,16 @@
 
       // Consume billet safety stock and auto-replenish small buffer drops cleanly from active supplier
       const sup = getSupplierById(oemState.supplierId);
+      const effBuf = getEffectiveBufferMax(oemState, simState);
       oemState.billetStock = Math.max(0, oemState.billetStock - shipped);
-      if (oemState.billetStock < Math.round(sup.bufferMax * 0.18)) {
-        oemState.billetStock = Math.min(sup.bufferMax, oemState.billetStock + Math.round(sup.replenishLot * 0.5));
+      if (oemState.billetStock < Math.round(effBuf * 0.18)) {
+        oemState.billetStock = Math.min(effBuf, oemState.billetStock + Math.round(sup.replenishLot * 0.5));
       }
 
-      // Incremental market share traction from real shipped volume
-      oemState.tier1MarketSharePct = Number(Math.min(100, oemState.tier1MarketSharePct + shipped * 0.004).toFixed(2));
+      // Incremental market share traction from real shipped volume (accelerated by VP OEM Sales)
+      oemState.tier1MarketSharePct = Number(
+        Math.min(100, oemState.tier1MarketSharePct + shipped * 0.004 * (mods.shareAccelMult || 1.0)).toFixed(2)
+      );
 
       if (oemState.activeContract && poActiveMatchesGen) {
         const ac = oemState.activeContract;
@@ -984,10 +1098,13 @@
 
         if (ac.shipped >= ac.qty) {
           const oem = getOemById(ac.oemId);
-          oemState.oemRelations[ac.oemId] = Math.min(100, (oemState.oemRelations[ac.oemId] || 0) + ac.relGain);
-          oemState.tier1MarketSharePct = Number(Math.min(100, oemState.tier1MarketSharePct + ac.marketShareGain).toFixed(1));
+          const effRelGain = Math.round(ac.relGain * (mods.relationAccelMult || 1.0));
+          const effShareGain = Number((ac.marketShareGain * (mods.shareAccelMult || 1.0)).toFixed(1));
+          const effPoPrice = getEffectiveContractPrice(ac.unitPrice, simState);
+          oemState.oemRelations[ac.oemId] = Math.min(100, (oemState.oemRelations[ac.oemId] || 0) + effRelGain);
+          oemState.tier1MarketSharePct = Number(Math.min(100, oemState.tier1MarketSharePct + effShareGain).toFixed(1));
           if (ac.kaizenBonusPct > 0 && m.oeePct >= (ac.minOee + 5)) {
-            bonusCash = Math.round(ac.qty * ac.unitPrice * ac.kaizenBonusPct);
+            bonusCash = Math.round(ac.qty * effPoPrice * ac.kaizenBonusPct);
             oemState.totalRevenueUsd = Number((oemState.totalRevenueUsd + bonusCash).toFixed(2));
             oemState.periodRevenue += bonusCash;
           }
@@ -997,15 +1114,16 @@
             oemName: oem.name,
             title: ac.title,
             qty: ac.qty,
-            revenueUsd: Math.round(ac.qty * ac.unitPrice + bonusCash),
+            revenueUsd: Math.round(ac.qty * effPoPrice + bonusCash),
             bonusCash: bonusCash,
-            marketShareGain: ac.marketShareGain
+            marketShareGain: effShareGain,
+            relGain: effRelGain
           };
           oemState.completedContracts.unshift(completedContract);
           if (oemState.completedContracts.length > 24) oemState.completedContracts.length = 24;
           pushEvent(
             oemState,
-            "PO COMPLETE: " + oem.name + " (" + ac.qty + " units, +" + ac.marketShareGain.toFixed(1) + "% Tier-1 Share" +
+            "PO COMPLETE: " + oem.name + " (" + ac.qty + " units, +" + effShareGain.toFixed(1) + "% Tier-1 Share" +
               (bonusCash > 0 ? ", +$" + bonusCash.toLocaleString() + " Kaizen bonus" : "") + ")."
           );
           oemState.activeContract = null;
@@ -1085,10 +1203,11 @@
   function getPnlSummary(oemState, factoryState, simState) {
     const m = inspectFactoryMetrics(factoryState);
     const gen = m.productGen || 1;
-    const unitCogs = computeEffectiveUnitCogs(oemState, gen);
+    const mods = getOrgMods(simState);
+    const unitCogs = computeEffectiveUnitCogs(oemState, gen, simState);
     let unitAsp = GEN_SPOT_ASP[gen] || 118;
     if (oemState.activeContract && gen >= oemState.activeContract.minGen) {
-      unitAsp = oemState.activeContract.unitPrice;
+      unitAsp = getEffectiveContractPrice(oemState.activeContract.unitPrice, simState);
     }
     const unitGrossProfit = Number((unitAsp - unitCogs).toFixed(2));
     const unitGrossMarginPct = unitAsp > 0 ? Number(((unitGrossProfit / unitAsp) * 100).toFixed(1)) : 0;
@@ -1110,10 +1229,33 @@
     const ebitda = grossProfit - sumPay - sumDebt;
     const realizedMarginPct = sumRev > 0 ? Number(((grossProfit / sumRev) * 100).toFixed(1)) : unitGrossMarginPct;
 
+    // Smooth shift multiplier reconciliation so activating 2-Shift (1.85x) or 3-Shift (2.65x) updates P&L run-rate immediately
+    // and blends seamlessly into live 10s rolling unitsPerHour without double-counting
+    let instantShiftAdj = 1.0;
+    const targetShiftMult = mods.shiftThroughputMult || 1.0;
+    if (factoryState) {
+      const fMult = factoryState.shiftThroughputMult || 1.0;
+      if (Math.abs(targetShiftMult - fMult) > 0.01) {
+        instantShiftAdj = targetShiftMult / Math.max(0.1, fMult);
+      } else if (typeof factoryState.shiftChangedAt === "number" && factoryState.shiftChangedAt >= 0) {
+        const age = Math.max(0, (factoryState.simTime || 0) - factoryState.shiftChangedAt);
+        if (age < 10.0) {
+          const prevM = factoryState.prevShiftMult || 1.0;
+          const blend = 1.0 - age / 10.0;
+          const fullRatio = targetShiftMult / Math.max(0.1, prevM);
+          instantShiftAdj = 1.0 + (fullRatio - 1.0) * blend;
+        }
+      }
+    } else {
+      instantShiftAdj = targetShiftMult;
+    }
+
     // Monthly run rate derived from live factory Units/Hr (or trailing window fallback)
-    const monthlyUnits = m.unitsPerHour > 0 ? Math.round(m.unitsPerHour * 16) : Math.max(60, Math.round(sumRev / Math.max(1, unitAsp)));
+    const baseMonthlyUnits = m.unitsPerHour > 0 ? (m.unitsPerHour * 16) : Math.max(60, sumRev / Math.max(1, unitAsp));
+    const monthlyUnits = Math.round(baseMonthlyUnits * instantShiftAdj);
     const monthlyRunRateUsd = Math.round(monthlyUnits * unitAsp);
-    const monthlyPayrollUsd = computeMonthlyPayrollUsd(simState, factoryState);
+    const payrollInfo = computePayrollBreakdown(simState, factoryState);
+    const monthlyPayrollUsd = payrollInfo.totalMonthlyPayrollUsd;
     const totalDebtUsd = computeTotalDebt(oemState, simState);
     const creditLimitUsd = computeCreditLimit(oemState, simState, factoryState);
     const creditAprPct = computeCreditApr(oemState);
@@ -1123,6 +1265,7 @@
     const runwayMonths = monthlyNetCashflow >= 0
       ? 99
       : Number(Math.max(0.5, cashOnHand / Math.max(1, Math.abs(monthlyNetCashflow))).toFixed(1));
+    const rawShockPct = oemState && oemState.activeShock ? (oemState.activeShock.cogsPenaltyPct || 0) : 0;
 
     return {
       unitAsp: unitAsp,
@@ -1138,6 +1281,10 @@
       windowEbitdaUsd: Math.round(ebitda),
       monthlyRunRateUsd: monthlyRunRateUsd,
       monthlyPayrollUsd: monthlyPayrollUsd,
+      baseFloorPayrollUsd: payrollInfo.baseFloorPayrollUsd,
+      floorPayrollUsd: payrollInfo.floorPayrollUsd,
+      shiftDifferentialUsd: payrollInfo.shiftDifferentialUsd,
+      executivePayrollUsd: payrollInfo.executivePayrollUsd,
       monthlyDebtServiceUsd: monthlyDebtServiceUsd,
       monthlyNetCashflow: monthlyNetCashflow,
       cashOnHandUsd: Math.round(cashOnHand),
@@ -1151,6 +1298,17 @@
       tier1MarketSharePct: Number((oemState.tier1MarketSharePct || 0).toFixed(1)),
       cert: CERT_MAP[oemState.certId] || CERTIFICATIONS[0],
       supplier: getSupplierById(oemState.supplierId),
+      effectiveBufferMax: getEffectiveBufferMax(oemState, simState),
+      effectiveShockPenaltyPct: Number((rawShockPct * (mods.shockSeverityMult || 1.0)).toFixed(4)),
+      shockShieldActive: (mods.shockSeverityMult || 1.0) < 1.0,
+      oemPriceBoostPct: mods.oemPriceBoostPct || 0,
+      cogsDiscountOrgPct: mods.cogsReductionPct || 0,
+      auditDiscountPct: mods.auditDiscountPct || 0,
+      activeShifts: mods.activeShifts || 1,
+      shiftCode: mods.shiftCode || "1-SHIFT",
+      shiftThroughputMult: targetShiftMult,
+      orgExecCount: mods.filledCount || 0,
+      orgTotalRoles: mods.totalRoles || 6,
       metrics: m
     };
   }
@@ -1186,9 +1344,14 @@
     getContractById,
     getShockById,
     inspectFactoryMetrics,
+    getEffectiveBufferMax,
+    getEffectiveAuditFee,
+    getEffectiveContractPrice,
+    getEffectiveShockOption,
     computeEffectiveUnitCogs,
     computeCreditLimit,
     computeCreditApr,
+    computePayrollBreakdown,
     computeMonthlyPayrollUsd,
     computeTotalDebt,
     createInitialOemState,

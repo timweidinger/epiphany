@@ -3509,7 +3509,7 @@
       workerGroup.name = "factory_plant_workers";
       workerVisuals = [];
 
-      const assignments = FSIM.computeWorkerAssignments(factoryState);
+      const assignments = FSIM.computeWorkerAssignments(factoryState, getSimState());
       const crewGlb = getCrewGlb();
 
       for (let i = 0; i < assignments.length; i++) {
@@ -3742,6 +3742,11 @@
       const w = andonCanvas.width;
       const h = andonCanvas.height;
       const pSpec = tel.productSpec || FSIM.getProductGenSpec(tel.productGen || 1);
+      const shiftCode = tel.shiftCode || "1-SHIFT";
+      const activeShifts = tel.activeShifts || 1;
+      const shiftColor = activeShifts >= 3 ? "#38e094" : activeShifts === 2 ? "#57bce8" : "#f7c774";
+      const shiftMultTxt = Number(tel.shiftThroughputMult || 1).toFixed(2) + "x " + shiftCode;
+      const execTxt = "ORG " + (tel.orgExecCount || 0) + "/" + (tel.orgTotalRoles || 6) + " | " + (tel.orgHeadcount || (1 + (tel.plantStaffCount || 0))) + " HC";
 
       g.fillStyle = "#070c12";
       g.fillRect(0, 0, w, h);
@@ -3749,46 +3754,62 @@
       g.lineWidth = 6;
       g.strokeRect(8, 8, w - 16, h - 16);
 
-      // Top Title + Active Product Gen Telemetry Pill
+      // Top Title
       g.fillStyle = "#f7c774";
-      g.font = "bold 22px monospace";
-      g.fillText("EPIPHANY TIER-1 | " + tel.facilityName.toUpperCase(), 26, 48);
+      g.font = "bold 20px monospace";
+      g.fillText("EPIPHANY | " + tel.facilityName.toUpperCase(), 24, 46);
+
+      // Shift Mode Status Pill (1-SHIFT / 2-SHIFT / 3-SHIFT 24/7)
+      g.fillStyle = activeShifts >= 3 ? "#0e2c21" : activeShifts === 2 ? "#102433" : "#241c0f";
+      g.fillRect(408, 18, 178, 40);
+      g.strokeStyle = shiftColor;
+      g.lineWidth = 2.5;
+      g.strokeRect(408, 18, 178, 40);
+      g.fillStyle = shiftColor;
+      g.font = "bold 19px monospace";
+      g.textAlign = "center";
+      g.fillText(shiftCode, 497, 45);
+      g.textAlign = "left";
 
       // Active Product Gen badge on top right
       const genText = pSpec.code + ": " + pSpec.short.toUpperCase() + " ($" + pSpec.aspUsd + ")";
       g.fillStyle = "#101b28";
-      g.fillRect(546, 18, 452, 42);
+      g.fillRect(598, 18, 402, 40);
       g.strokeStyle = pSpec.accentHex || "#38e094";
       g.lineWidth = 2.5;
-      g.strokeRect(546, 18, 452, 42);
+      g.strokeRect(598, 18, 402, 40);
       g.fillStyle = pSpec.accentHex || "#38e094";
-      g.font = "bold 21px monospace";
-      g.fillText(genText, 562, 46);
+      g.font = "bold 19px monospace";
+      g.fillText(genText, 612, 45);
 
       const cols = [
-        { lbl: "UNITS/HR", val: tel.unitsPerHour.toLocaleString(), col: "#38e094" },
-        { lbl: "OEE %", val: tel.oeePct.toFixed(1) + "%", col: tel.oeePct >= 75 ? "#38e094" : "#f7c774" },
-        { lbl: "LIVE PARTS", val: tel.activeParts.toLocaleString(), col: "#57bce8" },
-        { lbl: "ACTIVE AGVS", val: String(tel.activeAgvs || 0) + " AMR", col: "#f7c774" },
-        { lbl: "PLANT STAFF", val: String(tel.plantStaffCount || 0) + " OPS", col: "#7fe8b7" }
+        { lbl: "UNITS/HR", val: tel.unitsPerHour.toLocaleString(), sub: shiftMultTxt, col: "#38e094" },
+        { lbl: "OEE %", val: tel.oeePct.toFixed(1) + "%", sub: "SCRAP " + tel.scrapRatePct.toFixed(2) + "%", col: tel.oeePct >= 75 ? "#38e094" : "#f7c774" },
+        { lbl: "LIVE PARTS", val: tel.activeParts.toLocaleString(), sub: "GEN " + (tel.productGen || 1) + " FLOW", col: "#57bce8" },
+        { lbl: "ACTIVE AGVS", val: String(tel.activeAgvs || 0) + " AMR", sub: "AISLE LOOP", col: "#f7c774" },
+        { lbl: "PLANT STAFF", val: String(tel.plantStaffCount || 0) + " OPS", sub: execTxt, col: "#7fe8b7" }
       ];
       const boxW = 186;
       const gap = 10;
       for (let i = 0; i < cols.length; i++) {
         const x = 26 + i * (boxW + gap);
         g.fillStyle = "#101822";
-        g.fillRect(x, 76, boxW, 152);
+        g.fillRect(x, 74, boxW, 156);
         g.strokeStyle = "rgba(186, 204, 224, 0.24)";
         g.lineWidth = 2;
-        g.strokeRect(x, 76, boxW, 152);
+        g.strokeRect(x, 74, boxW, 156);
 
         g.fillStyle = "#8a99ab";
-        g.font = "bold 17px monospace";
-        g.fillText(cols[i].lbl, x + 14, 112);
+        g.font = "bold 16px monospace";
+        g.fillText(cols[i].lbl, x + 12, 108);
 
         g.fillStyle = cols[i].col;
-        g.font = "bold 33px monospace";
-        g.fillText(cols[i].val, x + 14, 178);
+        g.font = "bold 32px monospace";
+        g.fillText(cols[i].val, x + 12, 168);
+
+        g.fillStyle = "#b4c3d3";
+        g.font = "bold 15px monospace";
+        g.fillText(cols[i].sub, x + 12, 209);
       }
 
       // Subtle LED scanline sheen
@@ -3808,11 +3829,11 @@
         "#factoryHud { position: fixed; inset: 0; z-index: 22; pointer-events: none; font-family: var(--font-ui); }",
         "#factoryHud button, #factoryHud .fInteractive { pointer-events: auto; }",
         "#fTopHudStack { position: fixed; top: 10px; left: 12px; right: 12px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }",
-        ".fTopBar { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: nowrap; }",
+        ".fTopBar { display: flex; justify-content: space-between; align-items: center; gap: 5px; flex-wrap: nowrap; }",
         ".fSubBar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; pointer-events: none; }",
-        ".fCluster { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; pointer-events: auto; }",
-        ".fSwitch { display: inline-flex; padding: 3px; border-radius: 10px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(8px); }",
-        ".fSwitch button { border: 0; background: transparent; color: var(--ink-soft); padding: 6px 9px; border-radius: 7px; font: 600 11px/1 var(--font-ui); white-space: nowrap; transition: background 0.15s ease, color 0.15s ease; }",
+        ".fCluster { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; pointer-events: auto; }",
+        ".fSwitch { display: inline-flex; padding: 2px; border-radius: 10px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(8px); }",
+        ".fSwitch button { border: 0; background: transparent; color: var(--ink-soft); padding: 5px 8px; border-radius: 7px; font: 600 11px/1 var(--font-ui); white-space: nowrap; transition: background 0.15s ease, color 0.15s ease; }",
         ".fSwitch button.active { background: linear-gradient(180deg, #e9a944 0%, #bd7e1f 100%); color: #120d06; font-weight: 700; }",
         ".fGenBar { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border-radius: 10px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(8px); pointer-events: auto; max-width: 100%; }",
         ".fGenLbl { font: 700 9px/1 var(--font-mono); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.08em; padding: 0 3px; }",
@@ -3824,13 +3845,13 @@
         ".fGenTag { font: 700 11px/1 var(--font-mono); color: #6ef5b8; padding: 0 4px; white-space: nowrap; }",
         ".fGenTag.g2 { color: #ffe08a; }",
         ".fGenTag.g3 { color: #78f2ff; }",
-        ".fKpi { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: 9px; background: rgba(12, 17, 24, 0.90); border: 1px solid rgba(186, 204, 224, 0.16); backdrop-filter: blur(8px); white-space: nowrap; }",
-        ".fKpi .l { font: 600 9px/1 var(--font-mono); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.06em; }",
-        ".fKpi .v { font: 700 12px/1 var(--font-mono); color: var(--ink); font-variant-numeric: tabular-nums; }",
+        ".fKpi { display: inline-flex; align-items: center; gap: 4px; padding: 5px 7px; border-radius: 9px; background: rgba(12, 17, 24, 0.90); border: 1px solid rgba(186, 204, 224, 0.16); backdrop-filter: blur(8px); white-space: nowrap; }",
+        ".fKpi .l { font: 600 9px/1 var(--font-mono); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.05em; }",
+        ".fKpi .v { font: 700 11.5px/1 var(--font-mono); color: var(--ink); font-variant-numeric: tabular-nums; }",
         ".fKpi.amber .v { color: var(--amber-hi); }",
         ".fKpi.emerald .v { color: var(--emerald); }",
         ".fKpi.cyan .v { color: var(--cyan); }",
-        ".fBtn { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border-radius: 9px; border: 1px solid rgba(186, 204, 224, 0.20); background: rgba(14, 20, 28, 0.90); color: var(--ink); font: 600 11px/1 var(--font-ui); white-space: nowrap; backdrop-filter: blur(8px); transition: border-color 0.14s ease, background 0.14s ease; }",
+        ".fBtn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px; border-radius: 9px; border: 1px solid rgba(186, 204, 224, 0.20); background: rgba(14, 20, 28, 0.90); color: var(--ink); font: 600 11px/1 var(--font-ui); white-space: nowrap; backdrop-filter: blur(8px); transition: border-color 0.14s ease, background 0.14s ease; }",
         ".fBtn:hover { border-color: rgba(230, 162, 60, 0.55); background: rgba(24, 33, 45, 0.95); }",
         ".fBtn.active { border-color: rgba(247, 199, 116, 0.72); background: rgba(230, 162, 60, 0.22); color: var(--amber-hi); }",
         ".fBtn.surge { border-color: rgba(87, 188, 232, 0.55); background: rgba(24, 52, 74, 0.88); color: #bfeaff; }",
@@ -3838,6 +3859,10 @@
         ".fBtn.oem { border-color: rgba(230, 162, 60, 0.62); background: rgba(48, 34, 15, 0.90); color: #f7c774; font-weight: 700; }",
         ".fBtn.oem:hover { border-color: rgba(247, 199, 116, 0.88); background: rgba(66, 46, 18, 0.95); }",
         ".fBtn.oem.active { background: linear-gradient(180deg, #e9a944 0%, #bd7e1f 100%); color: #140f07; }",
+        ".fOrgBadge { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 9px; border: 1px solid rgba(230, 162, 60, 0.56); background: rgba(34, 26, 14, 0.90); color: #f7c774; font: 700 10px/1 var(--font-mono); white-space: nowrap; backdrop-filter: blur(8px); cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease; }",
+        ".fOrgBadge:hover { border-color: rgba(247, 199, 116, 0.88); background: rgba(54, 40, 18, 0.94); }",
+        ".fOrgBadge.full { border-color: rgba(56, 201, 138, 0.55); background: rgba(14, 38, 29, 0.90); color: #7ef5be; }",
+        ".fOrgDot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #e6a23c; box-shadow: 0 0 7px rgba(230, 162, 60, 0.85); }",
         ".fOemDot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff6b60; box-shadow: 0 0 8px rgba(255, 107, 96, 0.85); }",
         ".fPaletteWrap { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: 12px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(10px); overflow-x: auto; pointer-events: auto; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
         ".fPaletteWrap::-webkit-scrollbar, #fInspector::-webkit-scrollbar { width: 7px; height: 7px; }",
@@ -3911,9 +3936,9 @@
         '    </div>',
         '    <div class="fCluster">',
         '      <button type="button" class="fBtn oem" id="fBtnOemPnl">OEM &amp; P&amp;L [O]</button>',
-        '      <button type="button" class="fBtn" id="fToggleBlueprint">B: Blueprint Layout</button>',
-        '      <button type="button" class="fBtn surge" id="fPresetMega">3,000+ Mega-Line</button>',
-        '      <button type="button" class="fBtn" id="fPresetStarter">Starter Lines</button>',
+        '      <button type="button" class="fBtn" id="fToggleBlueprint">B: Blueprint</button>',
+        '      <button type="button" class="fBtn surge" id="fPresetMega">Mega-Line</button>',
+        '      <button type="button" class="fBtn" id="fPresetStarter">Starter</button>',
         '      <button type="button" class="fBtn" id="fBtnMute">' + (isMutedOpt() ? "SFX Off" : "SFX On") + '</button>',
         '    </div>',
         '  </div>',
@@ -3927,6 +3952,7 @@
         '    </div>',
         '    <div class="fKpi amber fInteractive"><span class="l">AGVs</span><span class="v" id="fKpiAgvs">2</span></div>',
         '    <div class="fKpi emerald fInteractive"><span class="l">Staff</span><span class="v" id="fKpiStaff">6</span></div>',
+        '    <button type="button" class="fOrgBadge fInteractive" id="fBtnOrgHud"><span class="fOrgDot"></span>Team 0/6 | 6 Open | 1-SHIFT</button>',
         '  </div>',
         '</div>',
         '<div class="fCross" id="fCrosshair"></div>',
@@ -3945,6 +3971,12 @@
       document.getElementById("fBtnOemPnl").addEventListener("click", function () {
         toggleOemModal();
       });
+      const orgHudBtn = document.getElementById("fBtnOrgHud");
+      if (orgHudBtn) {
+        orgHudBtn.addEventListener("click", function () {
+          openOemModal("org", false);
+        });
+      }
       document.getElementById("fToggleBlueprint").addEventListener("click", function () {
         setViewMode(viewMode === "fp" ? "blueprint" : "fp");
       });
@@ -4126,9 +4158,14 @@
       }
 
       const canUpgrade = m.tier < (def.maxTier || 1);
-      const nextCost = spec.nextUpgradeCost || 0;
+      const simS = getSimState();
+      const baseNextCost = spec.nextUpgradeCost || 0;
+      const nextCost = FSIM.getEffectiveUpgradeCost
+        ? FSIM.getEffectiveUpgradeCost(m.type, m.tier, simS)
+        : baseNextCost;
+      const discSuffix = nextCost < baseNextCost ? " (-15% Robotics)" : "";
       const upgLabel = canUpgrade
-        ? ("Upgrade to Tier " + (m.tier + 1) + (sandboxFree ? " (Sandbox)" : (" ($" + nextCost.toLocaleString() + ")")))
+        ? ("Upgrade to Tier " + (m.tier + 1) + (sandboxFree ? " (Sandbox)" : (" ($" + nextCost.toLocaleString() + discSuffix + ")")))
         : "Max Robotics Tier Reached";
 
       box.innerHTML = [
@@ -4201,6 +4238,18 @@
       if (agvEl) agvEl.textContent = String(tel.activeAgvs || 0);
       const staffEl = document.getElementById("fKpiStaff");
       if (staffEl) staffEl.textContent = String(tel.plantStaffCount || 0);
+      const orgBtn = document.getElementById("fBtnOrgHud");
+      if (orgBtn) {
+        const ORG = root.EPIPHANY_ORG_HIRING;
+        const orgS = ORG && s ? ORG.ensureOrgState(s) : null;
+        const mods = ORG && orgS ? ORG.getOrgModifiers(orgS) : null;
+        if (mods) {
+          orgBtn.classList.toggle("full", mods.vacantCount === 0);
+          orgBtn.innerHTML = mods.vacantCount > 0
+            ? ('<span class="fOrgDot"></span>Team ' + mods.filledCount + "/" + mods.totalRoles + " | " + mods.vacantCount + " Open | " + mods.shiftCode)
+            : ("Team " + mods.filledCount + "/" + mods.totalRoles + " | " + mods.shiftCode);
+        }
+      }
       const OEM = root.EPIPHANY_OEM_SUPPLY;
       if (OEM && s) {
         const oemS = OEM.ensureOemState(s);
@@ -4275,7 +4324,8 @@
       const simS = getSimState();
       const res = FSIM.upgradeMachine(factoryState, selectedMachineId, {
         cash: simS ? simS.cash : 0,
-        sandbox: sandboxFree
+        sandbox: sandboxFree,
+        simState: simS
       });
       if (res.ok) {
         if (res.cashDelta) onSimStateDelta({ cashDelta: res.cashDelta });
@@ -4303,7 +4353,7 @@
       applyProductGenVisuals(factoryState.productGen);
       syncInstancedParts();
       renderInspector();
-      const tel = FSIM.getTelemetry(factoryState);
+      const tel = FSIM.getTelemetry(factoryState, getSimState());
       updateAndonBoard(tel);
       updateHudTelemetry(tel);
       playSfx("sfx_metal_fit");
@@ -4322,7 +4372,7 @@
       applyProductGenVisuals(factoryState.productGen);
       syncInstancedParts();
       renderInspector();
-      const tel = FSIM.getTelemetry(factoryState);
+      const tel = FSIM.getTelemetry(factoryState, getSimState());
       updateAndonBoard(tel);
       updateHudTelemetry(tel);
       playSfx("sfx_order_chime");
@@ -4645,6 +4695,9 @@
       applyProductGenVisuals(factoryState.productGen);
       syncInstancedParts();
       buildFactoryHud();
+      if (root.EPIPHANY_ORG_HIRING) {
+        root.EPIPHANY_ORG_HIRING.ensureOrgState(simS);
+      }
       if (root.EPIPHANY_OEM_SUPPLY) {
         root.EPIPHANY_OEM_SUPPLY.ensureOemState(simS);
       }
@@ -4653,9 +4706,15 @@
           getSimState: getSimState,
           getFactoryState: function () { return factoryState; },
           playSfx: playSfx,
-          onMutated: function () {
+          onMutated: function (meta) {
             onSimStateDelta({ cashDelta: 0 });
-            const telNow = FSIM.getTelemetry(factoryState);
+            const curSim = getSimState();
+            if (meta && (meta.shiftChanged || meta.orgChanged)) {
+              FSIM.computeWorkerAssignments(factoryState, curSim);
+              rebuildWorkerVisuals();
+            }
+            const telNow = FSIM.getTelemetry(factoryState, curSim);
+            updateAndonBoard(telNow);
             updateHudTelemetry(telNow);
           },
           onOpenChange: function () {
@@ -4678,7 +4737,7 @@
       camera.lookAt(curLook);
       setViewMode("fp", true);
 
-      const tel = FSIM.getTelemetry(factoryState);
+      const tel = FSIM.getTelemetry(factoryState, getSimState());
       updateAndonBoard(tel);
       updateHudTelemetry(tel);
     }
@@ -4805,6 +4864,8 @@
 
       if (builtLayoutVersion !== factoryState.layoutVersion) {
         rebuildFactoryScene();
+      } else if (factoryState.workerAssignments && factoryState.workerAssignments.length !== workerVisuals.length && getCrewGlb()) {
+        rebuildWorkerVisuals();
       }
 
       syncInstancedParts();
@@ -4860,7 +4921,7 @@
 
       if (elapsed - lastHudUpdate >= 0.28) {
         lastHudUpdate = elapsed;
-        const tel = FSIM.getTelemetry(factoryState);
+        const tel = FSIM.getTelemetry(factoryState, simS);
         updateHudTelemetry(tel);
         if (elapsed - lastAndonUpdate >= 0.55) {
           lastAndonUpdate = elapsed;
@@ -4881,7 +4942,7 @@
       setViewMode: setViewMode,
       getViewMode: function () { return viewMode; },
       getFactoryState: function () { return factoryState; },
-      getTelemetry: function () { return factoryState ? FSIM.getTelemetry(factoryState) : null; },
+      getTelemetry: function () { return factoryState ? FSIM.getTelemetry(factoryState, getSimState()) : null; },
       getFps: function () { return Math.round(fpsAvg); },
       loadStarterPreset: loadStarterPreset,
       loadMegaLinePreset: loadMegaLinePreset,
@@ -4987,6 +5048,14 @@
         const OEM = root.EPIPHANY_OEM_SUPPLY;
         const s = getSimState();
         return OEM ? OEM.getPnlSummary(OEM.ensureOemState(s), factoryState, s) : null;
+      },
+      getOrgState: function () {
+        const ORG = root.EPIPHANY_ORG_HIRING;
+        return ORG ? ORG.ensureOrgState(getSimState()) : null;
+      },
+      getOrgModifiers: function () {
+        const ORG = root.EPIPHANY_ORG_HIRING;
+        return ORG ? ORG.getOrgModifiers(ORG.ensureOrgState(getSimState())) : null;
       },
       getWebGLMemory: function () {
         return {

@@ -9,11 +9,15 @@
   let styleEl = null;
   let modalEl = null;
   let isOpenFlag = false;
-  let activeTab = "contracts"; // contracts | supply | pnl
+  let activeTab = "contracts"; // contracts | supply | pnl | org
   let notice = null; // { text, tone }
 
   function getOemApi() {
     return root.EPIPHANY_OEM_SUPPLY || null;
+  }
+
+  function getOrgApi() {
+    return root.EPIPHANY_ORG_HIRING || null;
   }
 
   function esc(str) {
@@ -210,6 +214,44 @@
       ".oemLegendDot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }",
       ".oemLogList { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }",
       ".oemLogItem { font: 500 11px/1.3 var(--font-mono); color: #9fb0c2; padding: 5px 8px; border-radius: 6px; background: rgba(10, 15, 21, 0.72); border: 1px solid rgba(186, 204, 224, 0.08); }",
+      ".orgChartWrap {",
+      "  padding: 12px 14px; border-radius: 12px; background: linear-gradient(180deg, #101823 0%, #0c121a 100%);",
+      "  border: 1px solid rgba(230, 162, 60, 0.34); margin-bottom: 12px;",
+      "}",
+      ".orgSvg { width: 100%; height: auto; display: block; user-select: none; }",
+      ".orgSvgNode { cursor: pointer; }",
+      ".orgSvgNode:hover rect.orgNodeBox { stroke-opacity: 1; filter: brightness(1.12); }",
+      ".orgRoleStrip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }",
+      ".orgRolePill {",
+      "  display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 8px;",
+      "  border: 1px solid rgba(186, 204, 224, 0.16); background: rgba(16, 23, 33, 0.92);",
+      "  color: #b4c2d1; font: 600 11px/1 var(--font-ui); cursor: pointer;",
+      "  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;",
+      "}",
+      ".orgRolePill:hover { border-color: rgba(230, 162, 60, 0.54); color: #eef2f6; }",
+      ".orgRolePill.selected { border-color: #f7c774; background: rgba(54, 40, 18, 0.9); color: #f7c774; }",
+      ".orgRolePill.filled { border-color: rgba(56, 201, 138, 0.48); color: #8af4c4; }",
+      ".orgRolePill.filled.selected { border-color: #f7c774; background: rgba(22, 52, 40, 0.92); color: #f7c774; }",
+      ".orgCandCard {",
+      "  display: flex; flex-direction: column; justify-content: space-between; gap: 8px;",
+      "  padding: 12px 13px; border-radius: 11px; background: #121a24;",
+      "  border: 1px solid rgba(186, 204, 224, 0.16);",
+      "}",
+      ".orgCandCard.seated { border-color: rgba(56, 201, 138, 0.58); background: linear-gradient(180deg, rgba(16, 40, 32, 0.92) 0%, #121a24 100%); }",
+      ".orgCandCard.veteran { border-color: rgba(230, 162, 60, 0.42); }",
+      ".orgShiftCard {",
+      "  display: flex; flex-direction: column; justify-content: space-between; gap: 8px;",
+      "  padding: 12px 13px; border-radius: 11px; background: #121a24;",
+      "  border: 1px solid rgba(186, 204, 224, 0.16);",
+      "}",
+      ".orgShiftCard.active { border-color: rgba(56, 201, 138, 0.62); background: linear-gradient(180deg, rgba(16, 42, 34, 0.94) 0%, #121a24 100%); }",
+      ".orgShiftCard.ready { border-color: rgba(230, 162, 60, 0.48); }",
+      ".orgTabCount {",
+      "  display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 999px;",
+      "  font: 700 9px/1 var(--font-mono); background: rgba(230, 162, 60, 0.22); color: #f7c774;",
+      "  border: 1px solid rgba(230, 162, 60, 0.48);",
+      "}",
+      ".orgTabCount.full { background: rgba(56, 201, 138, 0.20); color: #6ef5b8; border-color: rgba(56, 201, 138, 0.48); }",
       "@media (max-width: 960px), (max-height: 460px) {",
       "  #oemModal { padding: 6px; }",
       "  .oemShell { width: calc(100vw - 12px); height: calc(100vh - 12px); border-radius: 11px; }",
@@ -236,11 +278,12 @@
       '  <div class="oemHeader">',
       '    <div>',
       '      <div class="oemEyebrow">Act 3+ Executive Operations War-Room</div>',
-      '      <h2 class="oemTitle" id="oemModalTitle">Tier-1 OEM Contracts, Supply Chain &amp; Live P&amp;L</h2>',
+      '      <h2 class="oemTitle" id="oemModalTitle">Tier-1 OEM, Supply, P&amp;L &amp; Executive Org</h2>',
       '    </div>',
       '    <div class="oemTopRight">',
       '      <span class="oemPill emerald" id="oemHeadCash">Cash: $0</span>',
       '      <span class="oemPill cyan" id="oemHeadShare">Mkt Share: 2.0%</span>',
+      '      <span class="oemPill amber" id="oemHeadShift">1-SHIFT</span>',
       '      <span class="oemPill amber" id="oemHeadCert">Cert: Shop Cal</span>',
       '      <button type="button" class="oemCloseBtn" id="oemBtnClose">Close [O]</button>',
       '    </div>',
@@ -249,6 +292,7 @@
       '    <button type="button" class="oemTabBtn active" data-oem-tab="contracts">OEM Contracts</button>',
       '    <button type="button" class="oemTabBtn" data-oem-tab="supply" id="oemTabSupply">Supply &amp; Quality</button>',
       '    <button type="button" class="oemTabBtn" data-oem-tab="pnl">P&amp;L &amp; Credit</button>',
+      '    <button type="button" class="oemTabBtn" data-oem-tab="org" id="oemTabOrg">Team &amp; Org</button>',
       '  </div>',
       '  <div class="oemBody" id="oemModalBody"></div>',
       '</div>'
@@ -272,6 +316,8 @@
           notice = null;
           playSfx("sfx_ui_click");
           render();
+          const body = document.getElementById("oemModalBody");
+          if (body) body.scrollTop = 0;
         }
       });
     });
@@ -411,7 +457,8 @@
       const oem = OEM.getOemById(ac.oemId);
       const pct = Math.min(100, Math.round((ac.shipped / Math.max(1, ac.qty)) * 100));
       const genMismatch = m.productGen < ac.minGen;
-      const poValue = ac.qty * ac.unitPrice;
+      const effUnitPrice = OEM.getEffectiveContractPrice ? OEM.getEffectiveContractPrice(ac.unitPrice, simState) : ac.unitPrice;
+      const poValue = ac.qty * effUnitPrice;
       html += '<div class="oemCard ' + (genMismatch ? "danger" : "emerald") + '" style="margin-bottom:12px;">';
       html += '  <div class="oemPoRow">';
       html += '    <div>';
@@ -419,7 +466,7 @@
       html += '      <div style="font:700 16px/1.2 var(--font-ui);color:#eef2f6;">' + esc(oem.name) + ' (' + esc(oem.hq) + ') | ' + esc(ac.title) + '</div>';
       html += '    </div>';
       html += '    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">';
-      html += '      <span class="oemPill emerald">$' + ac.unitPrice + '/unit</span>';
+      html += '      <span class="oemPill emerald">$' + effUnitPrice.toFixed(0) + '/unit' + (summary.oemPriceBoostPct > 0 ? (" (+" + summary.oemPriceBoostPct + "%)") : "") + '</span>';
       html += '      <span class="oemPill amber">Net-' + ac.netDays + '</span>';
       html += '      <span class="oemPill cyan">PO Value: ' + fmtUsd(poValue) + '</span>';
       html += '      <span class="oemPill">+' + ac.marketShareGain.toFixed(1) + '% Mkt Share</span>';
@@ -470,10 +517,11 @@
         const oeeOk = m.oeePct >= c.minOee;
         const defOk = m.scrapRatePct <= c.maxDefectPct;
 
+        const effCPrice = OEM.getEffectiveContractPrice ? OEM.getEffectiveContractPrice(c.unitPrice, simState) : c.unitPrice;
         html += '<div class="oemContractItem">';
         html += '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">';
         html += '    <div style="font:700 12px/1.2 var(--font-ui);color:#eef2f6;">' + esc(c.title) + '</div>';
-        html += '    <div style="font:700 12px/1 var(--font-mono);color:#6ef5b8;white-space:nowrap;">$' + c.unitPrice + '/u x ' + c.qty + '</div>';
+        html += '    <div style="font:700 12px/1 var(--font-mono);color:#6ef5b8;white-space:nowrap;">$' + effCPrice.toFixed(0) + '/u x ' + c.qty + '</div>';
         html += '  </div>';
         html += '  <div class="oemChipRow">';
         html += '    <span class="oemChip ' + (genOk ? "pass" : "fail") + '">Gen ' + c.minGen + '+</span>';
@@ -513,7 +561,8 @@
   function renderSupplyQualityTab(OEM, oemState, factoryState, simState, summary) {
     const sup = summary.supplier;
     const m = summary.metrics;
-    const stockPct = Math.min(100, Math.round((oemState.billetStock / Math.max(1, sup.bufferMax)) * 100));
+    const effBuf = summary.effectiveBufferMax || sup.bufferMax;
+    const stockPct = Math.min(100, Math.round((oemState.billetStock / Math.max(1, effBuf)) * 100));
     const daysCover = Math.max(1, Math.round(oemState.billetStock / Math.max(18, Math.round((m.unitsPerHour || 30) * 0.6))));
 
     let html = '<div class="oemGrid2">';
@@ -532,24 +581,25 @@
     html += '  </div>';
     html += '  <div class="oemBarTrack" style="height:10px;"><div class="oemBarFill amber" id="oemLiveStockBar" style="width:' + stockPct + '%;"></div></div>';
     html += '  <div style="display:flex;justify-content:space-between;margin-top:6px;font:600 11px/1.2 var(--font-mono);color:#c2d0de;flex-wrap:wrap;gap:6px;">';
-    html += '    <span id="oemLiveStockText">' + oemState.billetStock.toLocaleString() + ' / ' + sup.bufferMax.toLocaleString() + ' kits (' + daysCover + 'd cover)</span>';
-    html += '    <span>Unit COGS: $' + summary.unitCogs.toFixed(2) + ' (-' + Math.round(sup.cogsDiscount * 100) + '%)</span>';
+    html += '    <span id="oemLiveStockText">' + oemState.billetStock.toLocaleString() + ' / ' + effBuf.toLocaleString() + ' kits (' + daysCover + 'd cover)</span>';
+    html += '    <span>Unit COGS: $' + summary.unitCogs.toFixed(2) + (summary.cogsDiscountOrgPct > 0 ? (" (VP SCM -" + summary.cogsDiscountOrgPct + "%)") : (" (-" + Math.round(sup.cogsDiscount * 100) + "%)")) + '</span>';
     html += '  </div>';
     html += '</div>';
 
     // Active Supply-Chain Disruption Card
     if (oemState.activeShock) {
       const sh = oemState.activeShock;
+      const effPenPct = Math.round((summary.effectiveShockPenaltyPct || sh.cogsPenaltyPct || 0) * 100);
       html += '<div class="oemCard danger">';
       html += '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">';
       html += '    <div class="oemSecLabel" style="margin:0;color:#ff9c94;">Active Supply-Chain Disruption</div>';
-      html += '    <span class="oemPill danger">+' + Math.round(sh.cogsPenaltyPct * 100) + '% COGS Surcharge</span>';
+      html += '    <span class="oemPill danger">+' + effPenPct + '% COGS' + (summary.shockShieldActive ? " (VP SCM Halved)" : "") + '</span>';
       html += '  </div>';
       html += '  <div style="font:700 15px/1.25 var(--font-ui);color:#fff2f0;margin-top:6px;">' + esc(sh.title) + '</div>';
       html += '  <div style="font-size:12px;color:#e6c4c0;margin:5px 0 10px;">' + esc(sh.summary) + '</div>';
       html += '  <div style="display:flex;flex-direction:column;gap:7px;">';
       for (let o = 0; o < sh.options.length; o++) {
-        const opt = sh.options[o];
+        const opt = OEM.getEffectiveShockOption ? OEM.getEffectiveShockOption(sh.options[o], simState) : sh.options[o];
         const cantAffordCash = opt.costUsd > 0 && simState && simState.cash < opt.costUsd;
         const cantAffordStock = opt.stockDelta < 0 && oemState.billetStock < Math.abs(opt.stockDelta);
         const disabled = cantAffordCash || cantAffordStock;
@@ -623,9 +673,10 @@
 
     for (let c = 0; c < OEM.CERTIFICATIONS.length; c++) {
       const cert = OEM.CERTIFICATIONS[c];
-      const audit = OEM.evaluateCertificationAudit(oemState, cert.id, factoryState);
+      const audit = OEM.evaluateCertificationAudit(oemState, cert.id, factoryState, simState);
       const isDone = audit.alreadyCertified;
-      const canAudit = !isDone && audit.allPassed && (!simState || simState.cash >= cert.auditFee);
+      const effFee = typeof audit.effectiveAuditFee === "number" ? audit.effectiveAuditFee : cert.auditFee;
+      const canAudit = !isDone && audit.allPassed && (!simState || simState.cash >= effFee);
       const cardTone = isDone ? "emerald" : (audit.allPassed ? "amber" : "");
 
       html += '<div class="oemCard ' + cardTone + '">';
@@ -637,7 +688,8 @@
       if (isDone) {
         html += '    <span class="oemPill emerald" style="flex-shrink:0;">CERTIFIED</span>';
       } else {
-        html += '    <button type="button" class="oemBtn ' + (canAudit ? "primary" : "") + '" style="flex-shrink:0;white-space:nowrap;" data-run-audit="' + esc(cert.id) + '"' + (canAudit ? "" : " disabled") + '>Run Audit ($' + cert.auditFee.toLocaleString() + ')</button>';
+        const discTag = audit.auditDiscountPct > 0 && effFee > 0 ? (" (-" + audit.auditDiscountPct + "%)") : "";
+        html += '    <button type="button" class="oemBtn ' + (canAudit ? "primary" : "") + '" style="flex-shrink:0;white-space:nowrap;" data-run-audit="' + esc(cert.id) + '"' + (canAudit ? "" : " disabled") + '>Run Audit ($' + effFee.toLocaleString() + discTag + ')</button>';
       }
       html += '  </div>';
 
@@ -663,6 +715,248 @@
     return html;
   }
 
+  function buildOrgChartSvg(ORG, orgState, mods, headcount, summary) {
+    const W = 980;
+    const H = 224;
+    const roles = ORG.ORG_ROLES;
+    const selectedId = orgState.selectedRoleId || roles[0].id;
+
+    // Top CEO root node
+    const ceoW = 340;
+    const ceoH = 54;
+    const ceoX = (W - ceoW) * 0.5;
+    const ceoY = 10;
+
+    // 6 executive role cards along the leadership row
+    const colW = 152;
+    const colGap = 10;
+    const totalRowW = roles.length * colW + (roles.length - 1) * colGap;
+    const startX = (W - totalRowW) * 0.5;
+    const rowY = 92;
+    const rowH = 82;
+    const busY = 78;
+
+    let lines = "";
+    // Trunk from CEO to bus
+    lines += '<line x1="' + (W * 0.5) + '" y1="' + (ceoY + ceoH) + '" x2="' + (W * 0.5) + '" y2="' + busY + '" stroke="rgba(230,162,60,0.65)" stroke-width="2"/>';
+    const firstCx = startX + colW * 0.5;
+    const lastCx = startX + (roles.length - 1) * (colW + colGap) + colW * 0.5;
+    lines += '<line x1="' + firstCx + '" y1="' + busY + '" x2="' + lastCx + '" y2="' + busY + '" stroke="rgba(186,204,224,0.34)" stroke-width="2"/>';
+
+    let nodes = "";
+    for (let i = 0; i < roles.length; i++) {
+      const role = roles[i];
+      const x = startX + i * (colW + colGap);
+      const cx = x + colW * 0.5;
+      const seated = ORG.getSeatedCandidate(orgState, role.id);
+      const isSelected = selectedId === role.id;
+      const strokeCol = isSelected ? "#f7c774" : (seated ? "#38c98a" : "rgba(230,162,60,0.45)");
+      const strokeW = isSelected ? "2.4" : "1.4";
+      const dash = seated ? "" : ' stroke-dasharray="4 3"';
+      const fillCol = isSelected
+        ? (seated ? "#143528" : "#2b2113")
+        : (seated ? "#102820" : "#111822");
+
+      lines += '<line x1="' + cx + '" y1="' + busY + '" x2="' + cx + '" y2="' + rowY + '" stroke="' + (seated ? "rgba(56,201,138,0.65)" : "rgba(186,204,224,0.28)") + '" stroke-width="1.8"/>';
+      lines += '<line x1="' + cx + '" y1="' + (rowY + rowH) + '" x2="' + cx + '" y2="188" stroke="rgba(87,188,232,0.28)" stroke-width="1.4" stroke-dasharray="3 3"/>';
+
+      const badgeText = seated ? seated.statBadges[0] : "OPEN SEAT";
+      const subText = seated ? seated.name : (role.svgHint || role.impactHint.split("|")[0].trim());
+      const footText = seated ? (fmtCompactUsd(seated.salaryMonthlyUsd) + "/mo") : "Click to Hire";
+
+      nodes += '<g class="orgSvgNode" data-select-role="' + esc(role.id) + '" role="button" tabindex="0" aria-label="' + esc(role.title) + '">';
+      nodes += '  <rect class="orgNodeBox" x="' + x + '" y="' + rowY + '" width="' + colW + '" height="' + rowH + '" rx="9" fill="' + fillCol + '" stroke="' + strokeCol + '" stroke-width="' + strokeW + '"' + dash + '/>';
+      nodes += '  <text x="' + (x + 10) + '" y="' + (rowY + 18) + '" fill="' + (isSelected ? "#f7c774" : role.accent) + '" font-size="10" font-weight="700" font-family="IBM Plex Mono, monospace">' + esc(role.code + " | " + role.shortTitle) + '</text>';
+      nodes += '  <text x="' + (x + 10) + '" y="' + (rowY + 38) + '" fill="#eef2f6" font-size="12" font-weight="700" font-family="Space Grotesk, sans-serif">' + esc(subText.length > 18 ? subText.slice(0, 17) + "." : subText) + '</text>';
+      nodes += '  <text x="' + (x + 10) + '" y="' + (rowY + 56) + '" fill="' + (seated ? "#6ef5b8" : "#e6a23c") + '" font-size="10" font-weight="700" font-family="IBM Plex Mono, monospace">' + esc(badgeText.length > 20 ? badgeText.slice(0, 19) + "." : badgeText) + '</text>';
+      nodes += '  <text x="' + (x + 10) + '" y="' + (rowY + 72) + '" fill="#8ea0b4" font-size="10" font-family="IBM Plex Mono, monospace">' + esc(footText) + '</text>';
+      nodes += '</g>';
+    }
+
+    // Bottom Shift 1/2/3 Operations Bar
+    const shiftBarY = 188;
+    const shiftBarH = 30;
+    const segW = Math.floor((totalRowW - 12) / 3);
+    let shiftSegs = "";
+    const shiftLabels = [
+      { n: 1, txt: "SHIFT 1 DAY | 06:00-14:30 | 1.00x" },
+      { n: 2, txt: "SHIFT 2 SWING | 14:30-23:00 | 1.85x" },
+      { n: 3, txt: "SHIFT 3 NIGHT 24/7 | 23:00-06:00 | 2.65x" }
+    ];
+    for (let s = 0; s < 3; s++) {
+      const sx = startX + s * (segW + 6);
+      const active = mods.activeShifts >= shiftLabels[s].n;
+      const unlocked = mods.unlockedShifts >= shiftLabels[s].n;
+      const fill = active ? "#123428" : (unlocked ? "#1a2431" : "#0f151e");
+      const stroke = active ? "#38c98a" : (unlocked ? "rgba(230,162,60,0.45)" : "rgba(186,204,224,0.18)");
+      const txtCol = active ? "#7ef5be" : (unlocked ? "#d2dde8" : "#6f8094");
+      shiftSegs += '<rect x="' + sx + '" y="' + shiftBarY + '" width="' + segW + '" height="' + shiftBarH + '" rx="7" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.3"/>';
+      shiftSegs += '<text x="' + (sx + segW * 0.5) + '" y="' + (shiftBarY + 19) + '" text-anchor="middle" fill="' + txtCol + '" font-size="10.5" font-weight="700" font-family="IBM Plex Mono, monospace">' + shiftLabels[s].txt + '</text>';
+    }
+
+    const ceoSub = mods.filledCount + "/6 Execs | " + headcount.totalHeadcount + " Total Staff | " + fmtCompactUsd(summary.monthlyPayrollUsd) + "/mo Payroll";
+
+    return [
+      '<svg class="orgSvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Interactive Tier-1 Factory Organization Chart">',
+      lines,
+      '  <rect x="' + ceoX + '" y="' + ceoY + '" width="' + ceoW + '" height="' + ceoH + '" rx="10" fill="#1b2431" stroke="#e6a23c" stroke-width="1.8"/>',
+      '  <text x="' + (W * 0.5) + '" y="' + (ceoY + 21) + '" text-anchor="middle" fill="#f7c774" font-size="11" font-weight="700" font-family="IBM Plex Mono, monospace">FOUNDER / CEO  |  ' + esc(mods.shiftCode) + '</text>',
+      '  <text x="' + (W * 0.5) + '" y="' + (ceoY + 41) + '" text-anchor="middle" fill="#eef2f6" font-size="12" font-weight="600" font-family="IBM Plex Mono, monospace">' + esc(ceoSub) + '</text>',
+      nodes,
+      shiftSegs,
+      '</svg>'
+    ].join("");
+  }
+
+  function renderTeamOrgTab(OEM, ORG, oemState, factoryState, simState, summary) {
+    const orgState = ORG.ensureOrgState(simState);
+    const mods = ORG.getOrgModifiers(orgState);
+    const headcount = ORG.computeOrgHeadcount(orgState, factoryState, simState);
+    const selectedRole = ORG.getRoleById(orgState.selectedRoleId) || ORG.ORG_ROLES[0];
+    const seatedCand = ORG.getSeatedCandidate(orgState, selectedRole.id);
+
+    let html = "";
+
+    // Top Org Telemetry Strip
+    html += '<div class="oemGrid4">';
+    html += '  <div class="oemMiniKpi"><div class="kl">Leadership Roster</div><div class="kv" style="color:' + (mods.vacantCount === 0 ? "#6ef5b8" : "#f7c774") + ';" id="orgLiveRoster">' + mods.filledCount + ' / ' + mods.totalRoles + ' Seated</div><div class="ks">' + (mods.vacantCount > 0 ? (mods.vacantCount + " key seats open") : "Full Tier-1 Executive Bench") + '</div></div>';
+    html += '  <div class="oemMiniKpi"><div class="kl">Active Shift Mode</div><div class="kv" style="color:#7ee3ff;" id="orgLiveShift">' + esc(mods.shiftCode) + '</div><div class="ks">' + mods.shiftThroughputMult.toFixed(2) + 'x throughput | ' + headcount.activeFloorVisible + ' 3D floor ops</div></div>';
+    html += '  <div class="oemMiniKpi"><div class="kl">Monthly Org Payroll</div><div class="kv" style="color:#f7c774;" id="orgLivePayroll">' + fmtCompactUsd(summary.monthlyPayrollUsd) + '/mo</div><div class="ks">Exec ' + fmtCompactUsd(summary.executivePayrollUsd) + ' + Floor ' + fmtCompactUsd(summary.floorPayrollUsd) + '</div></div>';
+    html += '  <div class="oemMiniKpi"><div class="kl">Active Plant Multipliers</div><div class="kv" style="font-size:13px;color:#6ef5b8;">OEE +' + mods.oeeBoostPct + '% | COGS -' + mods.cogsReductionPct + '%</div><div class="ks">CNC +' + mods.cncSpeedBoostPct + '% | Rob +' + mods.roboticsSpeedBoostPct + '% | Def -' + mods.defectReductionPct + '%</div></div>';
+    html += '</div>';
+
+    // Interactive Visual SVG Org Chart
+    html += '<div class="orgChartWrap">';
+    html += '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">';
+    html += '    <div class="oemSecLabel" style="margin:0;">Interactive Tier-1 Factory Organization Chart (Click Any Seat to Inspect Candidates)</div>';
+    html += '    <span class="oemPill cyan">Headcount: ' + headcount.totalHeadcount + ' (' + headcount.executives + ' Exec + ' + headcount.totalShiftCrew + ' Shift Crew)</span>';
+    html += '  </div>';
+    html += buildOrgChartSvg(ORG, orgState, mods, headcount, summary);
+    html += '</div>';
+
+    // Quick Role Selector Strip
+    html += '<div class="orgRoleStrip">';
+    for (let r = 0; r < ORG.ORG_ROLES.length; r++) {
+      const role = ORG.ORG_ROLES[r];
+      const hasSeated = !!ORG.getSeatedCandidate(orgState, role.id);
+      const isSel = role.id === selectedRole.id;
+      html += '<button type="button" class="orgRolePill' + (hasSeated ? " filled" : "") + (isSel ? " selected" : "") + '" data-select-role="' + esc(role.id) + '">' +
+        '<span>' + esc(role.shortTitle) + '</span>' +
+        '<span style="font-family:var(--font-mono);font-size:10px;opacity:0.85;">' + (hasSeated ? "FILLED" : "OPEN") + '</span>' +
+        '</button>';
+    }
+    html += '</div>';
+
+    // Focused Role Header + 3 Candidate Slate Cards
+    html += '<div class="oemCard amber" style="margin-bottom:12px;">';
+    html += '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">';
+    html += '    <div>';
+    html += '      <div class="oemSecLabel" style="margin-bottom:3px;">Candidate Slate | ' + esc(selectedRole.dept) + '</div>';
+    html += '      <div style="font:700 16px/1.2 var(--font-ui);color:#eef2f6;">' + esc(selectedRole.title) + '</div>';
+    html += '      <div style="font-size:12px;color:#b2c0cf;margin-top:2px;">' + esc(selectedRole.summary) + '</div>';
+    html += '    </div>';
+    if (seatedCand) {
+      html += '    <span class="oemPill emerald">Seated: ' + esc(seatedCand.name) + ' (' + fmtCompactUsd(seatedCand.salaryMonthlyUsd) + '/mo)</span>';
+    } else {
+      html += '    <span class="oemPill amber">Seat Vacant | ' + esc(selectedRole.impactHint) + '</span>';
+    }
+    html += '  </div>';
+
+    html += '  <div class="oemGrid3">';
+    for (let c = 0; c < selectedRole.candidates.length; c++) {
+      const cand = selectedRole.candidates[c];
+      const isSeated = seatedCand && seatedCand.id === cand.id;
+      const isReplace = !!seatedCand && !isSeated;
+      const canAfford = !simState || simState.cash >= cand.signingFeeUsd;
+      const cardCls = "orgCandCard" + (isSeated ? " seated" : (cand.tier === "Tier-1 Veteran" ? " veteran" : ""));
+
+      html += '    <div class="' + cardCls + '">';
+      html += '      <div>';
+      html += '        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">';
+      html += '          <div style="font:700 14px/1.2 var(--font-ui);color:#eef2f6;">' + esc(cand.name) + '</div>';
+      html += '          <span class="oemChip ' + (isSeated ? "pass" : "") + '">' + esc(isSeated ? "SEATED" : cand.tier) + '</span>';
+      html += '        </div>';
+      html += '        <div style="font:600 11px/1.3 var(--font-mono);color:#90a3b7;margin-top:3px;">' + esc(cand.priorCompany) + ' | ' + cand.yearsExp + ' yrs</div>';
+      html += '        <div style="font-size:12px;color:#c7d4e2;line-height:1.35;margin-top:6px;">' + esc(cand.bio) + '</div>';
+      html += '        <div class="oemChipRow" style="margin-top:8px;">';
+      for (let b = 0; b < cand.statBadges.length; b++) {
+        html += '          <span class="oemChip pass">' + esc(cand.statBadges[b]) + '</span>';
+      }
+      html += '        </div>';
+      html += '      </div>';
+
+      html += '      <div style="padding-top:8px;border-top:1px solid rgba(186,204,224,0.12);">';
+      html += '        <div style="display:flex;justify-content:space-between;font:600 11px/1.2 var(--font-mono);color:#cbd7e4;margin-bottom:8px;">';
+      html += '          <span>Salary: ' + fmtUsd(cand.salaryMonthlyUsd) + '/mo</span>';
+      html += '          <span style="color:#f7c774;">Signing: ' + fmtUsd(cand.signingFeeUsd) + '</span>';
+      html += '        </div>';
+      const btnLabel = isSeated
+        ? "Seated in Role"
+        : (isReplace ? ("Replace ($" + cand.signingFeeUsd.toLocaleString() + ")") : ("Hire Candidate ($" + cand.signingFeeUsd.toLocaleString() + ")"));
+      html += '        <button type="button" class="oemBtn ' + (isSeated ? "emerald" : (canAfford ? "primary" : "")) + '" style="width:100%;" data-hire-role="' + esc(selectedRole.id) + '" data-hire-cand="' + esc(cand.id) + '"' + (isSeated || !canAfford ? " disabled" : "") + '>' + esc(btnLabel) + '</button>';
+      html += '      </div>';
+      html += '    </div>';
+    }
+    html += '  </div>';
+    html += '</div>';
+
+    // 1-Shift / 2-Shift Swing / 3-Shift 24/7 Expansion Cards with Live P&L ROI Preview
+    html += '<div class="oemCard">';
+    html += '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">';
+    html += '    <div>';
+    html += '      <div class="oemSecLabel" style="margin-bottom:3px;">Multi-Shift Operations Expansion (Live Throughput, 3D Floor Crew &amp; P&amp;L ROI)</div>';
+    html += '      <div style="font-size:12px;color:#b2c0cf;">Adding Swing and Night shifts multiplies plant output (1.00x -> 1.85x -> 2.65x), adds shift differential payroll, and deploys extra Blender operators on the 3D floor.</div>';
+    html += '    </div>';
+    html += '    <span class="oemPill emerald">Current Run Rate: ' + fmtUsd(summary.monthlyRunRateUsd) + '/mo</span>';
+    html += '  </div>';
+
+    html += '  <div class="oemGrid3">';
+    for (let s = 0; s < ORG.SHIFT_TIERS.length; s++) {
+      const st = ORG.SHIFT_TIERS[s];
+      const isActive = mods.activeShifts === st.shifts;
+      const isUnlocked = mods.unlockedShifts >= st.shifts;
+      const canUnlockNext = !isUnlocked && st.shifts === mods.unlockedShifts + 1;
+      const needCost = isUnlocked ? 0 : st.activationCostUsd;
+      const canAfford = !simState || simState.cash >= needCost;
+      const canClick = !isActive && (isUnlocked || (canUnlockNext && canAfford));
+      const roi = ORG.computeShiftRoiPreview(orgState, st.shifts, summary);
+
+      html += '    <div class="orgShiftCard ' + (isActive ? "active" : (canClick ? "ready" : "")) + '">';
+      html += '      <div>';
+      html += '        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">';
+      html += '          <div style="font:700 14px/1.2 var(--font-ui);color:#eef2f6;">' + esc(st.name) + '</div>';
+      html += '          <span class="oemPill ' + (isActive ? "emerald" : "cyan") + '">' + st.throughputMult.toFixed(2) + 'x</span>';
+      html += '        </div>';
+      html += '        <div style="font:600 11px/1.3 var(--font-mono);color:#90a3b7;margin-top:3px;">' + esc(st.hoursLabel) + '</div>';
+      html += '        <div style="font-size:12px;color:#c7d4e2;line-height:1.35;margin-top:6px;">' + esc(st.summary) + '</div>';
+
+      html += '        <div style="display:flex;flex-direction:column;gap:4px;margin-top:8px;">';
+      html += '          <div class="oemAuditRow"><span>Shift Differential</span><span style="font-family:var(--font-mono);color:#f7c774;">' + (st.shiftDiffPct > 0 ? ("+" + st.shiftDiffPct + "% Crew Diff") : "Base Day Rate") + '</span></div>';
+      html += '          <div class="oemAuditRow"><span>Run-Rate Impact</span><span style="font-family:var(--font-mono);color:' + (roi.runRateDeltaUsd >= 0 ? "#6ef5b8" : "#f7c774") + ';">' + (isActive ? "Active Baseline" : ((roi.runRateDeltaUsd >= 0 ? "+" : "") + fmtCompactUsd(roi.runRateDeltaUsd) + "/mo")) + '</span></div>';
+      html += '          <div class="oemAuditRow"><span>Payroll Delta</span><span style="font-family:var(--font-mono);color:#d7e3f0;">' + (isActive ? (fmtCompactUsd(summary.floorPayrollUsd) + "/mo") : ((roi.payrollDeltaUsd >= 0 ? "+" : "") + fmtCompactUsd(roi.payrollDeltaUsd) + "/mo")) + '</span></div>';
+      html += '          <div class="oemAuditRow"><span>Net EBITDA ROI</span><span style="font-family:var(--font-mono);font-weight:700;color:' + (roi.netEbitdaDeltaUsd >= 0 ? "#6ef5b8" : "#ff9c94") + ';">' + (isActive ? "Active Mode" : ((roi.netEbitdaDeltaUsd >= 0 ? "+" : "") + fmtCompactUsd(roi.netEbitdaDeltaUsd) + "/mo")) + '</span></div>';
+      html += '        </div>';
+      html += '      </div>';
+
+      let shiftBtnTxt = "Active Shift Mode";
+      if (!isActive) {
+        if (isUnlocked) {
+          shiftBtnTxt = "Switch to " + st.shortLabel + " ($0)";
+        } else if (canUnlockNext) {
+          shiftBtnTxt = "Activate " + st.shortLabel + " ($" + st.activationCostUsd.toLocaleString() + ")";
+        } else {
+          shiftBtnTxt = "Unlock 2-Shift Swing First";
+        }
+      }
+      html += '      <button type="button" class="oemBtn ' + (isActive ? "emerald" : (canClick ? "primary" : "")) + '" style="width:100%;" data-activate-shift="' + st.shifts + '"' + (canClick ? "" : " disabled") + '>' + esc(shiftBtnTxt) + '</button>';
+      html += '    </div>';
+    }
+    html += '  </div>';
+    html += '</div>';
+
+    return html;
+  }
+
   function renderPnlCreditTab(OEM, oemState, factoryState, simState, summary) {
     const creditUtilPct = summary.creditLimitUsd > 0
       ? Math.min(100, Math.round((summary.creditDrawnUsd / summary.creditLimitUsd) * 100))
@@ -682,7 +976,7 @@
     html += '  <div class="oemMiniKpi">';
     html += '    <div class="kl">Monthly Run Rate</div>';
     html += '    <div class="kv" style="color:#7ee3ff;" id="oemLiveRunRate">' + fmtUsd(summary.monthlyRunRateUsd) + '</div>';
-    html += '    <div class="ks">' + summary.metrics.unitsPerHour.toLocaleString() + ' u/hr live floor rate</div>';
+    html += '    <div class="ks">' + esc(summary.shiftCode || "1-SHIFT") + ' (' + Number(summary.shiftThroughputMult || 1).toFixed(2) + 'x) | ' + summary.metrics.unitsPerHour.toLocaleString() + ' u/hr</div>';
     html += '  </div>';
     html += '  <div class="oemMiniKpi">';
     html += '    <div class="kl">Cash Runway</div>';
@@ -721,7 +1015,9 @@
     html += '      <tr><td>OEM &amp; Floor Revenue</td><td class="num" style="color:#6ef5b8;">' + fmtUsd(summary.windowRevenueUsd) + '</td><td class="num">$' + summary.unitAsp.toFixed(2) + '/u</td></tr>';
     html += '      <tr><td>Raw Material COGS (' + esc(summary.supplier.name) + ')</td><td class="num" style="color:#f7c774;">-' + fmtUsd(summary.windowCogsUsd) + '</td><td class="num">-$' + summary.unitCogs.toFixed(2) + '/u</td></tr>';
     html += '      <tr><td><strong>Gross Profit</strong></td><td class="num" style="color:#6ef5b8;"><strong>' + fmtUsd(summary.windowGrossProfitUsd) + '</strong></td><td class="num"><strong>' + summary.grossMarginPct.toFixed(1) + '%</strong></td></tr>';
-    html += '      <tr><td>Plant Payroll &amp; Burden</td><td class="num">-' + fmtUsd(summary.windowPayrollUsd) + '</td><td class="num">' + fmtCompactUsd(summary.monthlyPayrollUsd) + '/mo</td></tr>';
+    const payDetail = (summary.shiftCode || "1-SHIFT") + " Floor " + fmtCompactUsd(summary.floorPayrollUsd || summary.monthlyPayrollUsd) +
+      (summary.executivePayrollUsd > 0 ? (" + " + summary.orgExecCount + " Execs " + fmtCompactUsd(summary.executivePayrollUsd)) : "");
+    html += '      <tr><td>Plant Payroll &amp; Burden <span style="font:500 10px/1 var(--font-mono);color:#8ea0b4;">(' + esc(payDetail) + ')</span></td><td class="num">-' + fmtUsd(summary.windowPayrollUsd) + '</td><td class="num" id="oemLivePayrollRate">' + fmtCompactUsd(summary.monthlyPayrollUsd) + '/mo</td></tr>';
     html += '      <tr><td>Credit &amp; Equipment Debt Service</td><td class="num">-' + fmtUsd(summary.windowDebtServiceUsd) + '</td><td class="num">' + fmtCompactUsd(summary.monthlyDebtServiceUsd) + '/mo</td></tr>';
     html += '      <tr><td><strong>Operating EBITDA</strong></td><td class="num" style="color:#7ee3ff;"><strong>' + fmtUsd(summary.windowEbitdaUsd) + '</strong></td><td class="num"><strong>' + fmtCompactUsd(summary.monthlyNetCashflow) + '/mo</strong></td></tr>';
     html += '    </tbody>';
@@ -768,11 +1064,258 @@
     return html;
   }
 
+  function buildOrgChartSvg(ORG, orgState, mods, headcount, summary) {
+    const W = 980;
+    const H = 224;
+    const roles = ORG.ORG_ROLES;
+    const selectedId = orgState.selectedRoleId || roles[0].id;
+
+    // Top CEO root node
+    const ceoW = 340;
+    const ceoH = 54;
+    const ceoX = (W - ceoW) * 0.5;
+    const ceoY = 10;
+
+    // 6 executive role cards along the leadership row
+    const colW = 152;
+    const colGap = 10;
+    const totalRowW = roles.length * colW + (roles.length - 1) * colGap;
+    const startX = (W - totalRowW) * 0.5;
+    const rowY = 92;
+    const rowH = 82;
+    const busY = 78;
+
+    let lines = "";
+    // Trunk from CEO to bus
+    lines += '<line x1="' + (W * 0.5) + '" y1="' + (ceoY + ceoH) + '" x2="' + (W * 0.5) + '" y2="' + busY + '" stroke="rgba(230,162,60,0.65)" stroke-width="2"/>';
+    const firstCx = startX + colW * 0.5;
+    const lastCx = startX + (roles.length - 1) * (colW + colGap) + colW * 0.5;
+    lines += '<line x1="' + firstCx + '" y1="' + busY + '" x2="' + lastCx + '" y2="' + busY + '" stroke="rgba(186,204,224,0.34)" stroke-width="2"/>';
+
+    let nodes = "";
+    for (let i = 0; i < roles.length; i++) {
+      const role = roles[i];
+      const x = startX + i * (colW + colGap);
+      const cx = x + colW * 0.5;
+      const seated = ORG.getSeatedCandidate(orgState, role.id);
+      const isSelected = selectedId === role.id;
+      const strokeCol = isSelected ? "#f7c774" : (seated ? "#38c98a" : "rgba(230,162,60,0.45)");
+      const strokeW = isSelected ? "2.4" : "1.4";
+      const dash = seated ? "" : ' stroke-dasharray="4 3"';
+      const fillCol = isSelected
+        ? (seated ? "#143528" : "#2b2113")
+        : (seated ? "#102820" : "#111822");
+
+      lines += '<line x1="' + cx + '" y1="' + busY + '" x2="' + cx + '" y2="' + rowY + '" stroke="' + (seated ? "rgba(56,201,138,0.65)" : "rgba(186,204,224,0.28)") + '" stroke-width="1.8"/>';
+      lines += '<line x1="' + cx + '" y1="' + (rowY + rowH) + '" x2="' + cx + '" y2="188" stroke="rgba(87,188,232,0.28)" stroke-width="1.4" stroke-dasharray="3 3"/>';
+
+      const badgeText = seated ? seated.statBadges[0] : "OPEN SEAT";
+      const subText = seated ? seated.name : (role.svgHint || role.impactHint.split("|")[0].trim());
+      const footText = seated ? (fmtCompactUsd(seated.salaryMonthlyUsd) + "/mo") : "Click to Hire";
+
+      nodes += '<g class="orgSvgNode" data-select-role="' + esc(role.id) + '" role="button" tabindex="0" aria-label="' + esc(role.title) + '">';
+      nodes += '  <rect class="orgNodeBox" x="' + x + '" y="' + rowY + '" width="' + colW + '" height="' + rowH + '" rx="9" fill="' + fillCol + '" stroke="' + strokeCol + '" stroke-width="' + strokeW + '"' + dash + '/>';
+      nodes += '  <text x="' + (x + 10) + '" y="' + (rowY + 18) + '" fill="' + (isSelected ? "#f7c774" : role.accent) + '" font-size="10" font-weight="700" font-family="IBM Plex Mono, monospace">' + esc(role.code + " | " + role.shortTitle) + '</text>';
+      nodes += '  <text x="' + (x + 10) + '" y="' + (rowY + 38) + '" fill="#eef2f6" font-size="12" font-weight="700" font-family="Space Grotesk, sans-serif">' + esc(subText.length > 18 ? subText.slice(0, 17) + "." : subText) + '</text>';
+      nodes += '  <text x="' + (x + 10) + '" y="' + (rowY + 56) + '" fill="' + (seated ? "#6ef5b8" : "#e6a23c") + '" font-size="10" font-weight="700" font-family="IBM Plex Mono, monospace">' + esc(badgeText.length > 20 ? badgeText.slice(0, 19) + "." : badgeText) + '</text>';
+      nodes += '  <text x="' + (x + 10) + '" y="' + (rowY + 72) + '" fill="#8ea0b4" font-size="10" font-family="IBM Plex Mono, monospace">' + esc(footText) + '</text>';
+      nodes += '</g>';
+    }
+
+    // Bottom Shift 1/2/3 Operations Bar
+    const shiftBarY = 188;
+    const shiftBarH = 30;
+    const segW = Math.floor((totalRowW - 12) / 3);
+    let shiftSegs = "";
+    const shiftLabels = [
+      { n: 1, txt: "SHIFT 1 DAY | 06:00-14:30 | 1.00x" },
+      { n: 2, txt: "SHIFT 2 SWING | 14:30-23:00 | 1.85x" },
+      { n: 3, txt: "SHIFT 3 NIGHT 24/7 | 23:00-06:00 | 2.65x" }
+    ];
+    for (let s = 0; s < 3; s++) {
+      const sx = startX + s * (segW + 6);
+      const active = mods.activeShifts >= shiftLabels[s].n;
+      const unlocked = mods.unlockedShifts >= shiftLabels[s].n;
+      const fill = active ? "#123428" : (unlocked ? "#1a2431" : "#0f151e");
+      const stroke = active ? "#38c98a" : (unlocked ? "rgba(230,162,60,0.45)" : "rgba(186,204,224,0.18)");
+      const txtCol = active ? "#7ef5be" : (unlocked ? "#d2dde8" : "#6f8094");
+      shiftSegs += '<rect x="' + sx + '" y="' + shiftBarY + '" width="' + segW + '" height="' + shiftBarH + '" rx="7" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.3"/>';
+      shiftSegs += '<text x="' + (sx + segW * 0.5) + '" y="' + (shiftBarY + 19) + '" text-anchor="middle" fill="' + txtCol + '" font-size="10.5" font-weight="700" font-family="IBM Plex Mono, monospace">' + shiftLabels[s].txt + '</text>';
+    }
+
+    const ceoSub = mods.filledCount + "/6 Execs | " + headcount.totalHeadcount + " Total Staff | " + fmtCompactUsd(summary.monthlyPayrollUsd) + "/mo Payroll";
+
+    return [
+      '<svg class="orgSvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Interactive Tier-1 Factory Organization Chart">',
+      lines,
+      '  <rect x="' + ceoX + '" y="' + ceoY + '" width="' + ceoW + '" height="' + ceoH + '" rx="10" fill="#1b2431" stroke="#e6a23c" stroke-width="1.8"/>',
+      '  <text x="' + (W * 0.5) + '" y="' + (ceoY + 21) + '" text-anchor="middle" fill="#f7c774" font-size="11" font-weight="700" font-family="IBM Plex Mono, monospace">FOUNDER / CEO  |  ' + esc(mods.shiftCode) + '</text>',
+      '  <text x="' + (W * 0.5) + '" y="' + (ceoY + 41) + '" text-anchor="middle" fill="#eef2f6" font-size="12" font-weight="600" font-family="IBM Plex Mono, monospace">' + esc(ceoSub) + '</text>',
+      nodes,
+      shiftSegs,
+      '</svg>'
+    ].join("");
+  }
+
+  function renderTeamOrgTab(OEM, ORG, oemState, factoryState, simState, summary) {
+    const orgState = ORG.ensureOrgState(simState);
+    const mods = ORG.getOrgModifiers(orgState);
+    const headcount = ORG.computeOrgHeadcount(orgState, factoryState, simState);
+    const selectedRole = ORG.getRoleById(orgState.selectedRoleId) || ORG.ORG_ROLES[0];
+    const seatedCand = ORG.getSeatedCandidate(orgState, selectedRole.id);
+
+    let html = "";
+
+    // Top Org Telemetry Strip
+    html += '<div class="oemGrid4">';
+    html += '  <div class="oemMiniKpi"><div class="kl">Leadership Roster</div><div class="kv" style="color:' + (mods.vacantCount === 0 ? "#6ef5b8" : "#f7c774") + ';" id="orgLiveRoster">' + mods.filledCount + ' / ' + mods.totalRoles + ' Seated</div><div class="ks">' + (mods.vacantCount > 0 ? (mods.vacantCount + " key seats open") : "Full Tier-1 Executive Bench") + '</div></div>';
+    html += '  <div class="oemMiniKpi"><div class="kl">Active Shift Mode</div><div class="kv" style="color:#7ee3ff;" id="orgLiveShift">' + esc(mods.shiftCode) + '</div><div class="ks">' + mods.shiftThroughputMult.toFixed(2) + 'x throughput | ' + headcount.activeFloorVisible + ' 3D floor ops</div></div>';
+    html += '  <div class="oemMiniKpi"><div class="kl">Monthly Org Payroll</div><div class="kv" style="color:#f7c774;" id="orgLivePayroll">' + fmtCompactUsd(summary.monthlyPayrollUsd) + '/mo</div><div class="ks">Exec ' + fmtCompactUsd(summary.executivePayrollUsd) + ' + Floor ' + fmtCompactUsd(summary.floorPayrollUsd) + '</div></div>';
+    html += '  <div class="oemMiniKpi"><div class="kl">Active Plant Multipliers</div><div class="kv" style="font-size:13px;color:#6ef5b8;">OEE +' + mods.oeeBoostPct + '% | COGS -' + mods.cogsReductionPct + '%</div><div class="ks">CNC +' + mods.cncSpeedBoostPct + '% | Rob +' + mods.roboticsSpeedBoostPct + '% | Def -' + mods.defectReductionPct + '%</div></div>';
+    html += '</div>';
+
+    // Interactive Visual SVG Org Chart
+    html += '<div class="orgChartWrap">';
+    html += '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">';
+    html += '    <div class="oemSecLabel" style="margin:0;">Interactive Tier-1 Factory Organization Chart (Click Any Seat to Inspect Candidates)</div>';
+    html += '    <span class="oemPill cyan">Headcount: ' + headcount.totalHeadcount + ' (' + headcount.executives + ' Exec + ' + headcount.totalShiftCrew + ' Shift Crew)</span>';
+    html += '  </div>';
+    html += buildOrgChartSvg(ORG, orgState, mods, headcount, summary);
+    html += '</div>';
+
+    // Quick Role Selector Strip
+    html += '<div class="orgRoleStrip">';
+    for (let r = 0; r < ORG.ORG_ROLES.length; r++) {
+      const role = ORG.ORG_ROLES[r];
+      const hasSeated = !!ORG.getSeatedCandidate(orgState, role.id);
+      const isSel = role.id === selectedRole.id;
+      html += '<button type="button" class="orgRolePill' + (hasSeated ? " filled" : "") + (isSel ? " selected" : "") + '" data-select-role="' + esc(role.id) + '">' +
+        '<span>' + esc(role.shortTitle) + '</span>' +
+        '<span style="font-family:var(--font-mono);font-size:10px;opacity:0.85;">' + (hasSeated ? "FILLED" : "OPEN") + '</span>' +
+        '</button>';
+    }
+    html += '</div>';
+
+    // Focused Role Header + 3 Candidate Slate Cards
+    html += '<div class="oemCard amber" style="margin-bottom:12px;">';
+    html += '  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">';
+    html += '    <div>';
+    html += '      <div class="oemSecLabel" style="margin-bottom:3px;">Candidate Slate | ' + esc(selectedRole.dept) + '</div>';
+    html += '      <div style="font:700 16px/1.2 var(--font-ui);color:#eef2f6;">' + esc(selectedRole.title) + '</div>';
+    html += '      <div style="font-size:12px;color:#b2c0cf;margin-top:2px;">' + esc(selectedRole.summary) + '</div>';
+    html += '    </div>';
+    if (seatedCand) {
+      html += '    <span class="oemPill emerald">Seated: ' + esc(seatedCand.name) + ' (' + fmtCompactUsd(seatedCand.salaryMonthlyUsd) + '/mo)</span>';
+    } else {
+      html += '    <span class="oemPill amber">Seat Vacant | ' + esc(selectedRole.impactHint) + '</span>';
+    }
+    html += '  </div>';
+
+    html += '  <div class="oemGrid3">';
+    for (let c = 0; c < selectedRole.candidates.length; c++) {
+      const cand = selectedRole.candidates[c];
+      const isSeated = seatedCand && seatedCand.id === cand.id;
+      const isReplace = !!seatedCand && !isSeated;
+      const canAfford = !simState || simState.cash >= cand.signingFeeUsd;
+      const cardCls = "orgCandCard" + (isSeated ? " seated" : (cand.tier === "Tier-1 Veteran" ? " veteran" : ""));
+
+      html += '    <div class="' + cardCls + '">';
+      html += '      <div>';
+      html += '        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">';
+      html += '          <div style="font:700 14px/1.2 var(--font-ui);color:#eef2f6;">' + esc(cand.name) + '</div>';
+      html += '          <span class="oemChip ' + (isSeated ? "pass" : "") + '">' + esc(isSeated ? "SEATED" : cand.tier) + '</span>';
+      html += '        </div>';
+      html += '        <div style="font:600 11px/1.3 var(--font-mono);color:#90a3b7;margin-top:3px;">' + esc(cand.priorCompany) + ' | ' + cand.yearsExp + ' yrs</div>';
+      html += '        <div style="font-size:12px;color:#c7d4e2;line-height:1.35;margin-top:6px;">' + esc(cand.bio) + '</div>';
+      html += '        <div class="oemChipRow" style="margin-top:8px;">';
+      for (let b = 0; b < cand.statBadges.length; b++) {
+        html += '          <span class="oemChip pass">' + esc(cand.statBadges[b]) + '</span>';
+      }
+      html += '        </div>';
+      html += '      </div>';
+
+      html += '      <div style="padding-top:8px;border-top:1px solid rgba(186,204,224,0.12);">';
+      html += '        <div style="display:flex;justify-content:space-between;font:600 11px/1.2 var(--font-mono);color:#cbd7e4;margin-bottom:8px;">';
+      html += '          <span>Salary: ' + fmtUsd(cand.salaryMonthlyUsd) + '/mo</span>';
+      html += '          <span style="color:#f7c774;">Signing: ' + fmtUsd(cand.signingFeeUsd) + '</span>';
+      html += '        </div>';
+      const btnLabel = isSeated
+        ? "Seated in Role"
+        : (isReplace ? ("Replace ($" + cand.signingFeeUsd.toLocaleString() + ")") : ("Hire Candidate ($" + cand.signingFeeUsd.toLocaleString() + ")"));
+      html += '        <button type="button" class="oemBtn ' + (isSeated ? "emerald" : (canAfford ? "primary" : "")) + '" style="width:100%;" data-hire-role="' + esc(selectedRole.id) + '" data-hire-cand="' + esc(cand.id) + '"' + (isSeated || !canAfford ? " disabled" : "") + '>' + esc(btnLabel) + '</button>';
+      html += '      </div>';
+      html += '    </div>';
+    }
+    html += '  </div>';
+    html += '</div>';
+
+    // 1-Shift / 2-Shift Swing / 3-Shift 24/7 Expansion Cards with Live P&L ROI Preview
+    html += '<div class="oemCard">';
+    html += '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">';
+    html += '    <div>';
+    html += '      <div class="oemSecLabel" style="margin-bottom:3px;">Multi-Shift Operations Expansion (Live Throughput, 3D Floor Crew &amp; P&amp;L ROI)</div>';
+    html += '      <div style="font-size:12px;color:#b2c0cf;">Adding Swing and Night shifts multiplies plant output (1.00x -> 1.85x -> 2.65x), adds shift differential payroll, and deploys extra Blender operators on the 3D floor.</div>';
+    html += '    </div>';
+    html += '    <span class="oemPill emerald">Current Run Rate: ' + fmtUsd(summary.monthlyRunRateUsd) + '/mo</span>';
+    html += '  </div>';
+
+    html += '  <div class="oemGrid3">';
+    for (let s = 0; s < ORG.SHIFT_TIERS.length; s++) {
+      const st = ORG.SHIFT_TIERS[s];
+      const isActive = mods.activeShifts === st.shifts;
+      const isUnlocked = mods.unlockedShifts >= st.shifts;
+      const canUnlockNext = !isUnlocked && st.shifts === mods.unlockedShifts + 1;
+      const needCost = isUnlocked ? 0 : st.activationCostUsd;
+      const canAfford = !simState || simState.cash >= needCost;
+      const canClick = !isActive && (isUnlocked || (canUnlockNext && canAfford));
+      const roi = ORG.computeShiftRoiPreview(orgState, st.shifts, summary);
+
+      html += '    <div class="orgShiftCard ' + (isActive ? "active" : (canClick ? "ready" : "")) + '">';
+      html += '      <div>';
+      html += '        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">';
+      html += '          <div style="font:700 14px/1.2 var(--font-ui);color:#eef2f6;">' + esc(st.name) + '</div>';
+      html += '          <span class="oemPill ' + (isActive ? "emerald" : "cyan") + '">' + st.throughputMult.toFixed(2) + 'x</span>';
+      html += '        </div>';
+      html += '        <div style="font:600 11px/1.3 var(--font-mono);color:#90a3b7;margin-top:3px;">' + esc(st.hoursLabel) + '</div>';
+      html += '        <div style="font-size:12px;color:#c7d4e2;line-height:1.35;margin-top:6px;">' + esc(st.summary) + '</div>';
+
+      html += '        <div style="display:flex;flex-direction:column;gap:4px;margin-top:8px;">';
+      html += '          <div class="oemAuditRow"><span>Shift Differential</span><span style="font-family:var(--font-mono);color:#f7c774;">' + (st.shiftDiffPct > 0 ? ("+" + st.shiftDiffPct + "% Crew Diff") : "Base Day Rate") + '</span></div>';
+      html += '          <div class="oemAuditRow"><span>Run-Rate Impact</span><span style="font-family:var(--font-mono);color:' + (roi.runRateDeltaUsd >= 0 ? "#6ef5b8" : "#f7c774") + ';">' + (isActive ? "Active Baseline" : ((roi.runRateDeltaUsd >= 0 ? "+" : "") + fmtCompactUsd(roi.runRateDeltaUsd) + "/mo")) + '</span></div>';
+      html += '          <div class="oemAuditRow"><span>Payroll Delta</span><span style="font-family:var(--font-mono);color:#d7e3f0;">' + (isActive ? (fmtCompactUsd(summary.floorPayrollUsd) + "/mo") : ((roi.payrollDeltaUsd >= 0 ? "+" : "") + fmtCompactUsd(roi.payrollDeltaUsd) + "/mo")) + '</span></div>';
+      html += '          <div class="oemAuditRow"><span>Net EBITDA ROI</span><span style="font-family:var(--font-mono);font-weight:700;color:' + (roi.netEbitdaDeltaUsd >= 0 ? "#6ef5b8" : "#ff9c94") + ';">' + (isActive ? "Active Mode" : ((roi.netEbitdaDeltaUsd >= 0 ? "+" : "") + fmtCompactUsd(roi.netEbitdaDeltaUsd) + "/mo")) + '</span></div>';
+      html += '        </div>';
+      html += '      </div>';
+
+      let shiftBtnTxt = "Active Shift Mode";
+      if (!isActive) {
+        if (isUnlocked) {
+          shiftBtnTxt = "Switch to " + st.shortLabel + " ($0)";
+        } else if (canUnlockNext) {
+          shiftBtnTxt = "Activate " + st.shortLabel + " ($" + st.activationCostUsd.toLocaleString() + ")";
+        } else {
+          shiftBtnTxt = "Unlock 2-Shift Swing First";
+        }
+      }
+      html += '      <button type="button" class="oemBtn ' + (isActive ? "emerald" : (canClick ? "primary" : "")) + '" style="width:100%;" data-activate-shift="' + st.shifts + '"' + (canClick ? "" : " disabled") + '>' + esc(shiftBtnTxt) + '</button>';
+      html += '    </div>';
+    }
+    html += '  </div>';
+    html += '</div>';
+
+    return html;
+  }
+
   function updateHeaderBadges(oemState, simState, summary) {
     const cashEl = document.getElementById("oemHeadCash");
     if (cashEl) cashEl.textContent = "Cash: " + fmtUsd(simState ? simState.cash : 0);
     const shareEl = document.getElementById("oemHeadShare");
     if (shareEl) shareEl.textContent = "Mkt Share: " + summary.tier1MarketSharePct.toFixed(1) + "%";
+    const shiftEl = document.getElementById("oemHeadShift");
+    if (shiftEl) {
+      shiftEl.textContent = summary.shiftCode || "1-SHIFT";
+      shiftEl.className = "oemPill " + (summary.activeShifts >= 3 ? "emerald" : summary.activeShifts === 2 ? "cyan" : "amber");
+    }
     const certEl = document.getElementById("oemHeadCert");
     if (certEl) certEl.textContent = "Cert: " + summary.cert.short;
 
@@ -781,6 +1324,18 @@
       supplyTab.innerHTML = oemState.activeShock
         ? 'Supply &amp; Quality <span class="oemAlertDot" aria-label="Supply alert"></span>'
         : "Supply &amp; Quality";
+    }
+
+    const orgTab = document.getElementById("oemTabOrg");
+    if (orgTab) {
+      const ORG = getOrgApi();
+      const orgS = ORG && simState ? ORG.ensureOrgState(simState) : null;
+      const mods = ORG && orgS ? ORG.getOrgModifiers(orgS) : null;
+      if (mods) {
+        const badgeCls = mods.vacantCount === 0 ? "orgTabCount full" : "orgTabCount";
+        const badgeLbl = mods.vacantCount === 0 ? (mods.filledCount + "/" + mods.totalRoles) : (mods.vacantCount + " Open");
+        orgTab.innerHTML = 'Team &amp; Org <span class="' + badgeCls + '">' + esc(badgeLbl) + '</span>';
+      }
     }
   }
 
@@ -919,6 +1474,62 @@
         render();
       });
     });
+
+    const ORG = getOrgApi();
+    if (ORG && simState) {
+      const orgState = ORG.ensureOrgState(simState);
+
+      body.querySelectorAll("[data-select-role]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          const rid = el.getAttribute("data-select-role");
+          if (rid && rid !== orgState.selectedRoleId) {
+            orgState.selectedRoleId = rid;
+            playSfx("sfx_ui_click");
+            render();
+          }
+        });
+      });
+
+      body.querySelectorAll("[data-hire-role]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const rid = btn.getAttribute("data-hire-role");
+          const cid = btn.getAttribute("data-hire-cand");
+          const res = ORG.hireCandidate(orgState, rid, cid, simState);
+          if (res.ok) {
+            playSfx("sfx_order_chime");
+            const actionTxt = res.replaced
+              ? ("Replaced " + res.replaced.name + " with " + res.candidate.name)
+              : ("Hired " + res.candidate.name);
+            showNotice(actionTxt + " as " + res.role.title + " (" + res.candidate.statBadges.join(", ") + ").", "emerald");
+            if (cfg && cfg.onMutated) cfg.onMutated({ orgChanged: true });
+          } else {
+            playSfx("sfx_ratchet");
+            showNotice(res.reason, "danger");
+          }
+          render();
+        });
+      });
+
+      body.querySelectorAll("[data-activate-shift]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const shifts = parseInt(btn.getAttribute("data-activate-shift"), 10);
+          const res = ORG.activateShiftTier(orgState, shifts, simState);
+          if (res.ok) {
+            playSfx("sfx_order_chime");
+            showNotice(
+              (res.unlockedNow ? "Activated " : "Switched to ") +
+                res.tier.name + " (" + res.tier.throughputMult.toFixed(2) + "x plant output, 3D floor crew expanded).",
+              "emerald"
+            );
+            if (cfg && cfg.onMutated) cfg.onMutated({ orgChanged: true, shiftChanged: true });
+          } else {
+            playSfx("sfx_ratchet");
+            showNotice(res.reason, "danger");
+          }
+          render();
+        });
+      });
+    }
   }
 
   function render() {
@@ -946,6 +1557,8 @@
       html += renderContractsTab(OEM, oemState, factoryState, simState, summary);
     } else if (activeTab === "supply") {
       html += renderSupplyQualityTab(OEM, oemState, factoryState, simState, summary);
+    } else if (activeTab === "org" && getOrgApi()) {
+      html += renderTeamOrgTab(OEM, getOrgApi(), oemState, factoryState, simState, summary);
     } else {
       html += renderPnlCreditTab(OEM, oemState, factoryState, simState, summary);
     }
@@ -987,13 +1600,14 @@
       }
     } else if (activeTab === "supply") {
       const sup = summary.supplier;
-      const stockPct = Math.min(100, Math.round((oemState.billetStock / Math.max(1, sup.bufferMax)) * 100));
+      const effBuf = summary.effectiveBufferMax || sup.bufferMax;
+      const stockPct = Math.min(100, Math.round((oemState.billetStock / Math.max(1, effBuf)) * 100));
       const bar = document.getElementById("oemLiveStockBar");
       if (bar) bar.style.width = stockPct + "%";
       const txt = document.getElementById("oemLiveStockText");
       if (txt) {
         const daysCover = Math.max(1, Math.round(oemState.billetStock / Math.max(18, Math.round((summary.metrics.unitsPerHour || 30) * 0.6))));
-        txt.textContent = oemState.billetStock.toLocaleString() + " / " + sup.bufferMax.toLocaleString() + " kits (" + daysCover + "d cover)";
+        txt.textContent = oemState.billetStock.toLocaleString() + " / " + effBuf.toLocaleString() + " kits (" + daysCover + "d cover)";
       }
     } else if (activeTab === "pnl") {
       const svgBox = document.getElementById("oemSvgContainer");
@@ -1004,6 +1618,11 @@
       if (gmEl) gmEl.textContent = summary.unitGrossMarginPct.toFixed(1) + "%";
       const cashKpi = document.getElementById("oemLiveCashKpi");
       if (cashKpi) cashKpi.textContent = "Cash: " + fmtUsd(summary.cashOnHandUsd);
+      const payEl = document.getElementById("oemLivePayrollRate");
+      if (payEl) payEl.textContent = fmtCompactUsd(summary.monthlyPayrollUsd) + "/mo";
+    } else if (activeTab === "org") {
+      const payEl = document.getElementById("orgLivePayroll");
+      if (payEl) payEl.textContent = fmtCompactUsd(summary.monthlyPayrollUsd) + "/mo";
     }
   }
 
@@ -1013,13 +1632,15 @@
 
   function open(tab, silent) {
     if (!cfg) return;
-    if (tab === "contracts" || tab === "supply" || tab === "pnl") {
+    if (tab === "contracts" || tab === "supply" || tab === "pnl" || tab === "org") {
       activeTab = tab;
     }
     ensureModal();
     isOpenFlag = true;
     modalEl.classList.remove("hidden");
     render();
+    const body = document.getElementById("oemModalBody");
+    if (body) body.scrollTop = 0;
     if (!silent) playSfx("sfx_ui_click");
     if (cfg.onOpenChange) cfg.onOpenChange(true);
   }
@@ -1051,7 +1672,7 @@
     isOpen: function () { return isOpenFlag; },
     getActiveTab: function () { return activeTab; },
     setTab: function (tab) {
-      if (tab === "contracts" || tab === "supply" || tab === "pnl") {
+      if (tab === "contracts" || tab === "supply" || tab === "pnl" || tab === "org") {
         activeTab = tab;
         if (isOpenFlag) render();
       }

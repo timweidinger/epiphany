@@ -2,13 +2,23 @@
  * Browser (window.EPIPHANY_FACTORY_SIM) + Node CommonJS compatible.
  */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === "object" && module.exports) {
     module.exports = api;
   }
   root.EPIPHANY_FACTORY_SIM = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   "use strict";
+
+  function getOrgApi() {
+    if (root && root.EPIPHANY_ORG_HIRING) return root.EPIPHANY_ORG_HIRING;
+    if (typeof require === "function") {
+      try {
+        return require("./org_hiring.js");
+      } catch (_) {}
+    }
+    return null;
+  }
 
   const MAX_PARTS = 5000;
   const SUB_LANES = 3;
@@ -361,13 +371,42 @@
     const plc = hired.plc_tech || 0;
     const sup = (hired.prod_supervisor || 0) + (hired.plant_manager || 0);
 
+    const ORG = getOrgApi();
+    const orgMods = ORG && simState && simState.orgHiring
+      ? ORG.getOrgModifiers(simState.orgHiring)
+      : null;
+
+    const baseMachining = 1 + Math.min(0.6, machinists * 0.12) + Math.min(0.3, mfgEng * 0.1);
+    const baseManualAsm = 1 + Math.min(0.5, operators * 0.1) + Math.min(0.3, mfgEng * 0.1);
+    const baseRobot = 1 + Math.min(0.6, plc * 0.15) + Math.min(0.3, mfgEng * 0.1);
+    const baseGlobal = 1 + Math.min(0.35, sup * 0.08);
+    const baseScrap = Math.max(0.25, 1 - Math.min(0.5, qc * 0.25) - Math.min(0.25, mfgEng * 0.15));
+
+    const cncMult = orgMods ? orgMods.cncSpeedMult : 1.0;
+    const robotMult = orgMods ? orgMods.roboticsSpeedMult : 1.0;
+    const globalOrgMult = orgMods ? orgMods.globalSpeedMult : 1.0;
+    const defectMult = orgMods ? orgMods.defectMult : 1.0;
+
     return {
-      machiningSpeed: 1 + Math.min(0.6, machinists * 0.12) + Math.min(0.3, mfgEng * 0.1),
-      manualAsmSpeed: 1 + Math.min(0.5, operators * 0.1) + Math.min(0.3, mfgEng * 0.1),
-      robotSpeed: 1 + Math.min(0.6, plc * 0.15) + Math.min(0.3, mfgEng * 0.1),
-      globalSpeed: 1 + Math.min(0.35, sup * 0.08),
-      scrapMultiplier: Math.max(0.25, 1 - Math.min(0.5, qc * 0.25) - Math.min(0.25, mfgEng * 0.15))
+      machiningSpeed: Number((baseMachining * cncMult).toFixed(4)),
+      manualAsmSpeed: baseManualAsm,
+      robotSpeed: Number((baseRobot * robotMult).toFixed(4)),
+      globalSpeed: Number((baseGlobal * globalOrgMult).toFixed(4)),
+      scrapMultiplier: Number(Math.max(0.1, baseScrap * defectMult).toFixed(4)),
+      oeeBoostPct: orgMods ? orgMods.oeeBoostPct : 0,
+      downtimeReductionPct: orgMods ? orgMods.downtimeReductionPct : 0,
+      upgradeCapexMult: orgMods ? orgMods.upgradeCapexMult : 1.0,
+      upgradeCapexDiscountPct: orgMods ? orgMods.upgradeCapexDiscountPct : 0,
+      activeShifts: orgMods ? orgMods.activeShifts : 1,
+      shiftThroughputMult: orgMods ? orgMods.shiftThroughputMult : 1.0
     };
+  }
+
+  function getEffectiveUpgradeCost(type, tier, simState) {
+    const spec = getMachineSpec(type, tier);
+    if (!spec || !spec.nextUpgradeCost) return 0;
+    const bonuses = computeStaffBonuses(simState);
+    return Math.round(spec.nextUpgradeCost * (bonuses.upgradeCapexMult || 1.0));
   }
 
   function createPartsPool() {
@@ -459,6 +498,12 @@
       agvAisleZs: [],
       workerAssignments: [],
       workerLayoutVersion: -1,
+      workerShiftCount: -1,
+      baseShiftWorkerCount: 6,
+      activeShifts: 1,
+      shiftThroughputMult: 1.0,
+      prevShiftMult: 1.0,
+      shiftChangedAt: -99,
       shippedWindow: [], // timestamps for rolling units/hr
       layoutVersion: 1
     };
@@ -797,8 +842,19 @@
   }
 
   // ===================== Plant-Floor Worker Staffing (crew_workers.glb) =====================
-  function computeWorkerAssignments(fState) {
-    if (fState.workerLayoutVersion === fState.layoutVersion && Array.isArray(fState.workerAssignments)) {
+  function computeWorkerAssignments(fState, simState) {
+    const requestedShifts =
+      (simState && simState.orgHiring && simState.orgHiring.activeShifts) ||
+      fState.activeShifts ||
+      1;
+    const shifts = Math.max(1, Math.min(3, Math.round(requestedShifts)));
+    fState.activeShifts = shifts;
+
+    if (
+      fState.workerLayoutVersion === fState.layoutVersion &&
+      fState.workerShiftCount === shifts &&
+      Array.isArray(fState.workerAssignments)
+    ) {
       return fState.workerAssignments;
     }
     if (!fState.agvAisleZs || fState.agvLayoutVersion !== fState.layoutVersion) {
@@ -807,7 +863,10 @@
 
     const W = fState.width;
     const H = fState.height;
-    const maxWorkers = fState.stage >= 4 || fState.surgeDensity ? 12 : 8;
+    const isLarge = fState.stage >= 4 || fState.surgeDensity;
+    const baseMaxWorkers = isLarge ? 12 : 8;
+    const shiftBonusCap = shifts === 3 ? (isLarge ? 8 : 6) : shifts === 2 ? 4 : 0;
+    const maxWorkers = baseMaxWorkers + shiftBonusCap;
     const aisleZs = fState.agvAisleZs || [];
 
     function localToWorld(m, lx, lz) {
@@ -836,17 +895,20 @@
       return true;
     }
 
-    // Rank staffable machines so aisle-facing CNC Mills, Assembly Cells, and Leak Testers get staffed first
+    // Rank staffable machines so aisle-facing CNC Mills, Assembly Cells, and Leak Testers get staffed first;
+    // 2nd Shift expands staffing to Wash/Anodize & Palletizer Docks; 3rd Shift adds Billet Feeders
     const candidates = [];
     for (let i = 0; i < fState.machineIds.length; i++) {
       const m = fState.machines[fState.machineIds[i]];
       if (!m) continue;
-      if (
-        m.type !== "cnc_mill" &&
-        m.type !== "swiss_lathe" &&
-        m.type !== "assembly_cell" &&
-        m.type !== "leak_tester"
-      ) {
+      const isCore =
+        m.type === "cnc_mill" ||
+        m.type === "swiss_lathe" ||
+        m.type === "assembly_cell" ||
+        m.type === "leak_tester";
+      const isShift2 = shifts >= 2 && (m.type === "wash_anodize" || m.type === "palletizer");
+      const isShift3 = shifts >= 3 && m.type === "billet_feeder";
+      if (!isCore && !isShift2 && !isShift3) {
         continue;
       }
       let minAisleDist = 99;
@@ -854,13 +916,20 @@
         const d = Math.abs((m.z + 0.5) - aisleZs[a]);
         if (d < minAisleDist) minAisleDist = d;
       }
-      const typeWeight = m.type === "cnc_mill" ? 0 : m.type === "assembly_cell" ? 1 : m.type === "leak_tester" ? 2 : 3;
-      candidates.push({ m: m, score: minAisleDist * 2 + typeWeight * 0.25 + m.x * 0.01 });
+      const typeWeight =
+        m.type === "cnc_mill" ? 0 :
+        m.type === "assembly_cell" ? 1 :
+        m.type === "leak_tester" ? 2 :
+        m.type === "swiss_lathe" ? 3 :
+        m.type === "palletizer" ? 4 :
+        m.type === "wash_anodize" ? 5 : 6;
+      candidates.push({ m: m, isCore: isCore, score: (isCore ? 0 : 10) + minAisleDist * 2 + typeWeight * 0.25 + m.x * 0.01 });
     }
     candidates.sort(function (a, b) { return a.score - b.score; });
 
     const dirBaseRotY = [Math.PI * 0.5, 0, -Math.PI * 0.5, Math.PI];
     const assignments = [];
+    let corePlaced = 0;
 
     for (let i = 0; i < candidates.length && assignments.length < maxWorkers; i++) {
       const m = candidates[i].m;
@@ -913,6 +982,27 @@
         lx = -0.46; // Stands clear of red Quarantine Scrap Bin at x=-0.23..+0.23
         lz = 0.84;
         localFaceYaw = Math.PI - 0.35;
+      } else if (m.type === "wash_anodize") {
+        archetype = "worker_machinist";
+        role = "anodize_tech";
+        animMode = "hmi_console";
+        lx = 0.24;
+        lz = 0.88;
+        localFaceYaw = Math.PI + 0.10;
+      } else if (m.type === "palletizer") {
+        archetype = "worker_carpenter";
+        role = "dock_coordinator";
+        animMode = "assembly";
+        lx = -0.28;
+        lz = 0.90;
+        localFaceYaw = Math.PI - 0.18;
+      } else if (m.type === "billet_feeder") {
+        archetype = "worker_carpenter";
+        role = "material_handler";
+        animMode = "assembly";
+        lx = 0.22;
+        lz = 0.88;
+        localFaceYaw = Math.PI + 0.12;
       }
 
       let sideSign = 1;
@@ -932,6 +1022,10 @@
         consolePos = localToWorld(m, consoleLocal.x, consoleLocal.z * sideSign);
       }
 
+      if (candidates[i].isCore && corePlaced < baseMaxWorkers) {
+        corePlaced++;
+      }
+
       assignments.push({
         id: "staff_" + m.id,
         machineId: m.id,
@@ -949,8 +1043,10 @@
       });
     }
 
+    fState.baseShiftWorkerCount = Math.max(4, corePlaced || assignments.length);
     fState.workerAssignments = assignments;
     fState.workerLayoutVersion = fState.layoutVersion;
+    fState.workerShiftCount = shifts;
     return assignments;
   }
 
@@ -1079,7 +1175,12 @@
       return { ok: false, reason: "Machine is already at maximum tier." };
     }
     const spec = getMachineSpec(m.type, m.tier);
-    const cost = o.free ? 0 : spec.nextUpgradeCost;
+    const bonuses = o.simState ? computeStaffBonuses(o.simState) : null;
+    const capexMult = typeof o.capexMult === "number"
+      ? o.capexMult
+      : (bonuses ? bonuses.upgradeCapexMult : 1.0);
+    const baseCost = spec.nextUpgradeCost || 0;
+    const cost = o.free ? 0 : Math.round(baseCost * capexMult);
     if (!o.free && !o.sandbox && typeof o.cash === "number" && o.cash < cost) {
       return { ok: false, reason: "Need $" + cost.toLocaleString() + " to upgrade to Tier " + (m.tier + 1) + "." };
     }
@@ -1090,6 +1191,8 @@
       ok: true,
       machine: m,
       newSpec: getMachineSpec(m.type, m.tier),
+      baseCost: baseCost,
+      capexDiscountPct: bonuses ? bonuses.upgradeCapexDiscountPct : Math.round((1 - capexMult) * 100),
       cost: cost,
       cashDelta: o.free || o.sandbox ? 0 : -cost
     };
@@ -1269,6 +1372,16 @@
     const clampedDt = Math.min(0.1, Math.max(0.001, dt || 0.016));
     fState.simTime += clampedDt;
     const bonuses = computeStaffBonuses(simState);
+    const shiftMult = bonuses.shiftThroughputMult || 1.0;
+    if (shiftMult !== (fState.shiftThroughputMult || 1.0)) {
+      fState.prevShiftMult = fState.shiftThroughputMult || 1.0;
+      fState.shiftThroughputMult = shiftMult;
+      fState.shiftChangedAt = fState.simTime;
+    }
+    if ((bonuses.activeShifts || 1) !== (fState.activeShifts || 1) || fState.workerShiftCount !== (bonuses.activeShifts || 1)) {
+      fState.activeShifts = bonuses.activeShifts || 1;
+      computeWorkerAssignments(fState, simState);
+    }
     const pool = fState.parts;
     const w = fState.width;
     const surgeMult = fState.surgeDensity ? 4.8 : 1.0;
@@ -1306,7 +1419,7 @@
       }
 
       const spec = getMachineSpec("conveyor", conv.tier);
-      const beltSpeed = spec.speed * bonuses.globalSpeed * (conv.tier >= 2 ? bonuses.robotSpeed : 1.0);
+      const beltSpeed = spec.speed * bonuses.globalSpeed * shiftMult * (conv.tier >= 2 ? bonuses.robotSpeed : 1.0);
       const nextP = pool.progress[i] + beltSpeed * clampedDt;
 
       if (nextP < 1.0) {
@@ -1388,12 +1501,12 @@
       }
 
       const spec = getMachineSpec(m.type, m.tier);
-      let speedMult = bonuses.globalSpeed * surgeMult;
+      let speedMult = bonuses.globalSpeed * shiftMult * surgeMult;
       if (m.type === "cnc_mill" || m.type === "swiss_lathe") speedMult *= bonuses.machiningSpeed;
       else if (m.type === "assembly_cell") speedMult *= m.tier <= 2 ? bonuses.manualAsmSpeed : bonuses.robotSpeed;
       else if (m.type === "billet_feeder" || m.type === "palletizer") speedMult *= bonuses.robotSpeed;
 
-      const effCycle = Math.max(0.035, (spec.cycleSec || 0.5) / speedMult);
+      const effCycle = Math.max(0.018, (spec.cycleSec || 0.5) / speedMult);
 
       // Flush buffered output first
       if (m.outputBuffer.length > 0) {
@@ -1412,9 +1525,9 @@
           m.activeTime += clampedDt;
           m.workTimer += clampedDt;
           m.animPhase += clampedDt * (1.8 / Math.max(0.12, effCycle));
-          // In surge mode, emit up to 4 billets per tick across sub-lanes
+          // In surge mode or multi-shift, allow higher burst emission across sub-lanes
           let burst = 0;
-          const maxBurst = fState.surgeDensity ? 4 : 2;
+          const maxBurst = Math.ceil((fState.surgeDensity ? 4 : 2) * shiftMult);
           while (m.workTimer >= effCycle && burst < maxBurst && m.outputBuffer.length < 2) {
             m.workTimer -= effCycle;
             burst++;
@@ -1454,7 +1567,8 @@
           m.workTimer += clampedDt;
           m.animPhase += clampedDt * 2.8;
           let burst = 0;
-          while (m.workTimer >= effCycle && m.inputQueue.length > 0 && burst < 6) {
+          const maxPalBurst = Math.ceil(6 * shiftMult);
+          while (m.workTimer >= effCycle && m.inputQueue.length > 0 && burst < maxPalBurst) {
             m.workTimer -= effCycle;
             burst++;
             m.inputQueue.shift();
@@ -1481,7 +1595,8 @@
           m.workTimer += clampedDt;
           m.animPhase += clampedDt * (m.type === "assembly_cell" ? (1.6 + m.tier * 0.7) : 2.5);
           let burst = 0;
-          while (m.workTimer >= effCycle && m.inputQueue.length > 0 && m.outputBuffer.length < 2 && burst < 4) {
+          const maxProcBurst = Math.ceil(4 * shiftMult);
+          while (m.workTimer >= effCycle && m.inputQueue.length > 0 && m.outputBuffer.length < 2 && burst < maxProcBurst) {
             m.workTimer -= effCycle;
             burst++;
             const item = m.inputQueue.shift();
@@ -1523,9 +1638,11 @@
         }
       }
 
-      // Update per-machine OEE telemetry
-      const tot = Math.max(0.001, m.totalTime);
-      m.availability = Math.min(1, m.activeTime / tot);
+      // Update per-machine OEE telemetry (incorporating Plant Manager downtime cut & global OEE boost)
+      const downtimeFactor = Math.max(0.4, 1 - (bonuses.downtimeReductionPct || 0) / 100);
+      const effDowntime = (m.starvedTime + m.blockedTime) * downtimeFactor;
+      const effTot = Math.max(0.001, m.activeTime + effDowntime);
+      m.availability = Math.min(1, m.activeTime / effTot);
       const totalProduced = m.processedCount + m.scrapCount;
       m.quality = totalProduced > 0 ? m.processedCount / totalProduced : (spec.fpy || 0.99);
       const expectedUph = spec.unitsPerHr || 60;
@@ -1538,7 +1655,9 @@
         m.liveUph = expectedUph * 0.85;
       }
       m.performance = Math.min(1, Math.max(0.2, m.status === "running" ? 0.94 : (m.liveUph / Math.max(1, expectedUph))));
-      m.oee = Math.max(0, Math.min(1, m.availability * m.performance * m.quality));
+      const rawOee = m.availability * m.performance * m.quality;
+      const oeeLift = (bonuses.oeeBoostPct || 0) / 100;
+      m.oee = Math.max(0, Math.min(0.995, rawOee + oeeLift));
     }
 
     // Trim rolling shipping window (last 10 simulated seconds)
@@ -1562,7 +1681,7 @@
     };
   }
 
-  function getTelemetry(fState) {
+  function getTelemetry(fState, simState) {
     const pool = fState.parts;
     const stageCounts = [0, 0, 0, 0];
     for (let i = 0; i < pool.highWater; i++) {
@@ -1605,11 +1724,17 @@
     const denom = totalProc + totalScrap;
     const scrapRatePct = denom > 0 ? Number(((totalScrap / denom) * 100).toFixed(2)) : 0;
 
-    const workers = computeWorkerAssignments(fState);
+    const workers = computeWorkerAssignments(fState, simState);
     if (!fState.agvs || fState.agvs.length === 0 || fState.agvLayoutVersion !== fState.layoutVersion) {
       rebuildAgvFleet(fState);
     }
     const prodSpec = getProductGenSpec(fState.productGen);
+    const ORG = getOrgApi();
+    const orgState = simState && simState.orgHiring ? simState.orgHiring : null;
+    const orgMods = ORG && orgState ? ORG.getOrgModifiers(orgState) : null;
+    const activeShifts = orgMods ? orgMods.activeShifts : (fState.activeShifts || 1);
+    const shiftTier = ORG ? ORG.getShiftTier(activeShifts) : null;
+    const orgHead = ORG ? ORG.computeOrgHeadcount(orgState, fState, simState) : null;
 
     return {
       stage: fState.stage,
@@ -1635,7 +1760,13 @@
       productGen: prodSpec.gen,
       productSpec: prodSpec,
       activeAgvs: fState.agvs.length,
-      plantStaffCount: workers.length
+      plantStaffCount: workers.length,
+      activeShifts: activeShifts,
+      shiftCode: shiftTier ? shiftTier.code : (activeShifts === 3 ? "3-SHIFT 24/7" : activeShifts === 2 ? "2-SHIFT" : "1-SHIFT"),
+      shiftThroughputMult: shiftTier ? shiftTier.throughputMult : (fState.shiftThroughputMult || 1.0),
+      orgExecCount: orgMods ? orgMods.filledCount : 0,
+      orgTotalRoles: orgMods ? orgMods.totalRoles : 6,
+      orgHeadcount: orgHead ? orgHead.totalHeadcount : (1 + workers.length)
     };
   }
 
@@ -1823,6 +1954,7 @@
     stepAgvs,
     computeWorkerAssignments,
     computeStaffBonuses,
+    getEffectiveUpgradeCost,
     createEmptyFactory,
     createStarterFactory,
     createMegaLineFactory,

@@ -1049,6 +1049,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 <script>
 /*ACT2_UI*/
 </script>
+<script src="org_hiring.js"></script>
 <script src="factory_sim.js"></script>
 <script src="oem_supply.js"></script>
 <script src="oem_ui.js"></script>
@@ -4479,6 +4480,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
       isOpen: function () { return factoryFloor ? factoryFloor.isOemModalOpen() : false; },
       getState: function () { return factoryFloor ? factoryFloor.getOemState() : null; },
       getSummary: function () { return factoryFloor ? factoryFloor.getOemSummary() : null; }
+    },
+    org: {
+      open: function () { if (factoryFloor) factoryFloor.openOemModal("org"); },
+      getState: function () { return factoryFloor ? factoryFloor.getOrgState() : null; },
+      getModifiers: function () { return factoryFloor ? factoryFloor.getOrgModifiers() : null; }
     }
   };
 
