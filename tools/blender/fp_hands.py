@@ -31,6 +31,7 @@ import mpfb2_humans as H  # noqa: E402
 
 OUT_GLB = os.path.join(cw.REPO_ROOT, "assets", "fp_hands.glb")
 SHIP_RES = int(os.environ.get("FP_HANDS_RES", "2048"))
+CT_RES = SHIP_RES // 2  # curvature, thickness and cavity are smooth fields; half resolution is enough
 PAINT_RES = 2 * SHIP_RES
 KEEP_BONES = ("lowerarm", "wrist", "metacarpal", "finger")
 CUT_FRAC = 0.06  # forearm cut, as a fraction of the forearm from the elbow (about 0.25 m from the wrist)
@@ -109,7 +110,7 @@ def curvature_thickness(part):
     curv = skin.curvature(pos, part["tri"], keep, part["nrm"]) / 1000.0
     vals = np.stack([np.sqrt(np.clip(curv / 0.5, 0, 1)), 1.0 - np.clip(thick / 0.02, 0, 1),
                      np.zeros(len(pos)), np.ones(len(pos))], axis=1).astype(np.float32)
-    return skin.bake_vertex_fields(SHIP_RES, part["uv"], part["tri"], keep, vals)
+    return skin.bake_vertex_fields(CT_RES, part["uv"], part["tri"], keep, vals)
 
 
 def card_part(name, kind, g, mat):
@@ -233,9 +234,9 @@ def build():
     maps = skin.paint(part["pos"], part["tri"], part["uv"], part["nrm"], part["keep"], nails, base, bones)
     skin.displace(part, maps["disp"])
     maps["ct"] = curvature_thickness(part)
-    maps["ct"][..., 2] = H.area_resize(maps["cavity"][..., None], SHIP_RES, SHIP_RES)[..., 0]
+    maps["ct"][..., 2] = H.area_resize(maps["cavity"][..., None], CT_RES, CT_RES)[..., 0]
     if os.environ.get("FP_HANDS_CT_PNG"):
-        img = bpy.data.images.new("ct_dump", SHIP_RES, SHIP_RES)
+        img = bpy.data.images.new("ct_dump", CT_RES, CT_RES)
         img.pixels.foreach_set(maps["ct"].ravel())
         img.filepath_raw = os.environ["FP_HANDS_CT_PNG"]
         img.file_format = "PNG"
