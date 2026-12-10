@@ -464,3 +464,21 @@ test("A baked skin map compiles its own variant: curvature, thickness and cavity
   assert.ok(shader.fragmentShader.includes("huCav=huCT.b"));
   assert.equal(shader.uniforms.uHumanSkinCT.value, tex);
 });
+
+test("loadSkinCtMaps wires the image named by a skin material's extras as linear, unflipped data on the albedo's UVs", async () => {
+  const skin = makeMat("mat_skin_fp_mechanic", { userData: { epiphany_skin_ct: 7 } });
+  skin.map = { isTexture: true, channel: 0, wrapS: 1001, wrapT: 1001, minFilter: 1008, magFilter: 1006 };
+  const cuff = makeMat("mat_shirt_fp_cuff_chambray");
+  HUMAN.installHumanShader(skin, "skin");
+  const asked = [];
+  const gltf = {
+    scene: { traverse(fn) { fn({ isMesh: true, material: skin }); fn({ isMesh: true, material: [cuff] }); } },
+    parser: { textureLoader: {}, loadImageSource(i) { asked.push(i); return Promise.resolve({ isTexture: true, flipY: true }); } }
+  };
+  assert.equal(await HUMAN.loadSkinCtMaps({ NoColorSpace: "" }, gltf), 1);
+  assert.deepEqual(asked, [7]);
+  const tex = HUMAN.getHumanUniforms(skin).uHumanSkinCT.value;
+  assert.equal(tex.flipY, false);
+  assert.equal(tex.colorSpace, "");
+  assert.equal(tex.minFilter, 1008);
+});
