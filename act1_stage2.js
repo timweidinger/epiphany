@@ -678,6 +678,7 @@
     const cutBottom = mesh(new THREE.RingGeometry(0.0125, 0.0299, 36), cutMat, K.valve); cutBottom.rotation.x = -Math.PI / 2; cutBottom.position.y = 0.0004;
     const cutTop = mesh(new THREE.RingGeometry(0.0125, 0.0299, 36), cutMat, topHalf); cutTop.rotation.x = Math.PI / 2; cutTop.position.y = -0.0004;
     const bore = mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.03, 24, 1, true), K.storyMat(MATS.createScoredBoreMaterial(THREE)), topHalf); bore.position.y = 0.016;
+    bore.material.side = THREE.BackSide; // the wall is seen from inside the tube
     const boreHole = mesh(new THREE.CircleGeometry(0.0125, 24), mat({ color: 0x050505, roughness: 1 }), K.valve); boreHole.rotation.x = -Math.PI / 2; boreHole.position.y = 0.0003;
     const seal = mesh(new THREE.TorusGeometry(0.022, 0.0019, 8, 36), mat({ color: 0x121212, roughness: 0.8 }), K.valve); seal.rotation.x = Math.PI / 2; seal.scale.z = 0.45; seal.position.y = 0.0008;
     const core = new THREE.Group(); K.valve.add(core);
@@ -750,7 +751,7 @@
         } });
     }
     inspectable("spring", spring, "Spring", { pos: [0.0, -0.02, -0.2], rot: [0.5, 0, 0.3], read: true }, "spring_seen", "p_rusted", [0.07, 0.004, -0.05, Math.PI / 2, 0]);
-    inspectable("top_half", topHalf, "Valve half", { pos: [0.0, -0.01, -0.2], rot: [-1.25, 0.3, 0], read: true }, "bore_seen", "p_chewed", [-0.06, 0.035, 0.02, Math.PI, 0.3]);
+    inspectable("top_half", topHalf, "Valve half", { pos: [0.0, -0.01, -0.2], rot: [-0.8, 0.45, 0.2], read: true }, "bore_seen", "p_chewed", [-0.06, 0.035, 0.02, Math.PI, 0.3]);
     inspectable("core", core, "Brass core", { pos: [0.0, -0.01, -0.17], rot: [0.35, 0, 0.25], read: true }, "core_seen", "p_huh", [0.02, 0.012, 0.04, 0, Math.PI / 2]);
 
     // ---------- Debug for proof scripts ----------

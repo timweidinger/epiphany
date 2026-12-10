@@ -1235,9 +1235,13 @@
     function setUv(on) {
       uvOn = on;
       blip(on ? 1500 : 1100, 900, 0.03, 0.05, "square");
-      tween(0.12, function (k) { const v = on ? k : 1 - k; uvSpot.intensity = 11 * v; lensMat.emissiveIntensity = 5 * v; uvUniforms.uOn.value = v; });
+      tween(0.12, function (k) { const v = on ? k : 1 - k; uvLevel = v; lensMat.emissiveIntensity = 1.4 * v; uvUniforms.uOn.value = v; });
     }
+    // A 365 nm torch gives off little visible light: a faint violet pool in the dark, next to nothing in a lit room.
+    // The dye's glow comes from its own shader, not from this light.
+    let uvLevel = 0;
     function tickUv(dt) {
+      uvSpot.intensity = uvLevel * (uvUniforms.uDark.value >= 1 ? 3.0 : 0.35);
       if (held && held.id === "flash") {
         flash.getWorldPosition(tmpV);
         tmpV2.set(0, 0, -1).applyQuaternion(flash.quaternion);
@@ -1528,6 +1532,16 @@
         const h = rcDebug.intersectObject(scene, true).filter(seenHit)[0];
         if (!h) return null;
         return { p: [+h.point.x.toFixed(3), +h.point.y.toFixed(3), +h.point.z.toFixed(3)], o: h.object.name, parent: h.object.parent && h.object.parent.name, m: h.object.material && h.object.material.name, type: h.object.geometry && h.object.geometry.type, geo: h.object.geometry && h.object.geometry.parameters, mt: h.object.material && h.object.material.type, color: h.object.material && h.object.material.color && h.object.material.color.getHexString(), mine: (function () { for (let o = h.object; o; o = o.parent) if (o === group) return true; return false; })(), pos: h.object.getWorldPosition(new THREE.Vector3()).toArray().map(function (v) { return +v.toFixed(3); }) };
+      },
+      // Every light that is on: name, color, intensity and world position (lookdev checks from proof scripts).
+      lights: function () {
+        const out = [];
+        scene.traverse(function (o) {
+          if (!o.isLight || !(o.intensity > 0) || !o.visible) return;
+          const p = o.getWorldPosition(new THREE.Vector3());
+          out.push({ n: o.name || o.type, c: o.color.getHexString(), i: +o.intensity.toFixed(2), p: [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)], uv: o === uvSpot });
+        });
+        return out;
       },
       // Sets properties on every material whose name contains matName (lookdev checks from proof scripts).
       setMat: function (matName, props) {
