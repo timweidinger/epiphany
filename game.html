@@ -3502,6 +3502,14 @@ window.EPI_BOOT = (function () {
     if (window.EPIPHANY_GARAGE_WORLD && !glbGarageShellLoaded) return;
     return dynoReflections.captureWhenReady(glbDynoFluid);
   }
+  const carReflections = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.createCarReflections({ THREE: THREE, renderer: renderer, scene: scene }) : null;
+  let glbGarageCarRoot = null;
+  // The car's glass, mirrors and chrome reflect the finished room: captured once the shell and the car are both in,
+  // and again after each lighting change.
+  function scheduleCarReflections() {
+    if (!carReflections || !glbGarageCarRoot || !glbGarageShellLoaded) return;
+    return carReflections.captureWhenReady(glbGarageCarRoot);
+  }
 
   // ===================== Custom GLSL Volumetric Light Shafts & Atmospheric FX (Root Scene!) =====================
   const volumetricMats = [];
@@ -5691,8 +5699,11 @@ window.EPI_BOOT = (function () {
           glbGarageShellLoaded = true;
           if (garageLighting) garageLighting.attachShell(gltf.scene);
           scheduleDynoReflections();
+          scheduleCarReflections();
         } else {
           glbGarageCarLoaded = true;
+          glbGarageCarRoot = gltf.scene;
+          scheduleCarReflections();
         }
         garageAssetDone(part);
       }, trackGarageModelBytes(file), function (err) {
@@ -7156,6 +7167,7 @@ window.EPI_BOOT = (function () {
     }
     if (garageLighting) garageLighting.apply(isMorning);
     scheduleDynoReflections();
+    scheduleCarReflections();
   }
 
   let sleepRevealPending = false;
