@@ -279,7 +279,7 @@
       banner.innerHTML =
         '<div style="min-width:0;flex:1;">' +
           '<div class="a2Eyebrow">Act 2 Unlocked | Meridian Auto Pilot PO Signed</div>' +
-          '<div style="font-size:12px;color:#eef2f6;margin-top:2px;">You have 5 days to build 12 valves. Hit the 6:30 AM Home Depot parking lot for manual helpers and pitch investors to fund a real factory!</div>' +
+          '<div id="act2PilotBannerText" style="font-size:12px;color:#eef2f6;margin-top:2px;">Meridian Auto is waiting on its pilot valves. Hit the 6:30 AM Home Depot parking lot for manual helpers and pitch investors to fund a real factory!</div>' +
         '</div>' +
         '<div style="display:flex;gap:6px;align-items:center;">' +
           '<button id="btnOpenAct2FromBanner" class="btnPrimary" type="button" style="min-height:34px;padding:0 12px;font-size:12px;">Open Act 2 Crew &amp; Funding</button>' +
@@ -320,6 +320,13 @@
     btn.classList.toggle("active", modalOpen);
     const shouldPulse = state && state.phase === "manufacturing" && (!state.act2 || (state.act2.crew.length === 0 && state.act2.closedRounds.length === 0));
     btn.classList.toggle("alert", !!shouldPulse && !modalOpen);
+    // The banner's countdown comes from the live contract, never from fixed copy.
+    const bannerText = document.getElementById("act2PilotBannerText");
+    const deadline = state && root.EPIPHANY_WORLD ? root.EPIPHANY_WORLD.getDeadlines(state)[0] : null;
+    if (bannerText && deadline) {
+      bannerText.textContent = deadline.customer + ": " + deadline.done + "/" + deadline.total + " valves shipped. " + deadline.text +
+        " Hit the 6:30 AM Home Depot parking lot for manual helpers and pitch investors to fund a real factory!";
+    }
   }
 
   function toggleModal(forceState, tabName) {
@@ -520,7 +527,7 @@
     if (!scene) return;
     const s = ACT2.ensureAct2State(state);
     const glbReady = !!(bridge.getCrewGlb && bridge.getCrewGlb());
-    const boxTier = Math.min(5, 2 + Math.floor((s.finishedUnits || s.act2.totalCrewUnits || 0) / 4));
+    const boxTier = Math.min(5, 2 + Math.floor((s.finishedUnits || 0) / 4));
     const sig = s.act2.crew.map(function (c) { return c.id + "@" + c.stationId; }).join("|") + "#b" + boxTier + "#g" + (glbReady ? 1 : 0);
     if (sig === last3DSignature && crew3DGroup) return;
     last3DSignature = sig;
@@ -539,7 +546,7 @@
     s.act2.crew.forEach(function (worker) {
       const coord = STATION_COORDS[worker.stationId];
       if (!coord) return;
-      const stationMesh = buildFoldingTableStation3D(worker, worker.stationId, s.finishedUnits || s.act2.totalCrewUnits);
+      const stationMesh = buildFoldingTableStation3D(worker, worker.stationId, s.finishedUnits || 0);
       stationMesh.position.set(coord.x, 0, coord.z);
       stationMesh.rotation.y = coord.rotY;
       crew3DGroup.add(stationMesh);
@@ -675,6 +682,7 @@
 
   function renderFloorTab(state) {
     const proj = ACT2.getCrewProjection(state);
+    const shiftDoneToday = !!(state.act2 && state.act2.lastShiftDay === state.day);
     const smallKitCost = SIM.getKitUnitCost(state, 12);
     const bulkKitCost = SIM.getKitUnitCost(state, 25);
     const report = state.act2.lastShiftReport;
@@ -754,7 +762,7 @@
           activePoHtml +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-          '<button class="btnPrimary" data-a2act="run_shift" type="button" ' + (proj.headcount === 0 ? "disabled" : "") + ' style="min-height:40px;">Run Garage Crew Shift (8h | ' + fmtMoney(proj.dailyWages) + ' Payroll)</button>' +
+          '<button class="btnPrimary" data-a2act="run_shift" type="button" ' + (proj.headcount === 0 || shiftDoneToday ? "disabled" : "") + ' title="' + (shiftDoneToday ? "The crew already worked today\'s shift. Sleep to start the next day." : proj.headcount === 0 ? "Hire at least one helper first." : "") + '" style="min-height:40px;">' + (shiftDoneToday ? "Crew Shift Done Today | Sleep for the Next" : "Run Garage Crew Shift (8h | " + fmtMoney(proj.dailyWages) + " Payroll)") + '</button>' +
           '<button class="btnGhost" data-a2act="buy_kits" data-qty="12" type="button" style="min-height:38px;font-size:12px;">Order 12 Kits ($' + (smallKitCost * 12) + ')</button>' +
           '<button class="btnGhost" data-a2act="buy_kits" data-qty="25" type="button" style="min-height:38px;font-size:12px;">Bulk 25 MOQ ($' + (bulkKitCost * 25) + ')</button>' +
           (state.activeContract && state.finishedUnits > 0
