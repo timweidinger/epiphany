@@ -1,0 +1,21 @@
+{
+ "hint_keys": "W A S D to walk, the mouse to look, E to use.",
+ "hint_click_look": "Click to look around.",
+ "hint_task_assemble": "Put the valve together.",
+ "hint_task_test": "Test it on the dyno.",
+ "hint_task_wait": "Nothing to do now but wait.",
+ "hint_task_build": "Build the batch.",
+ "hint_task_explore": "Have a look around the garage.",
+ "hint_use_bench": "Press E to use the workbench.",
+ "hint_use_dyno": "Press E to use the dyno rig.",
+ "hint_use_box": "Press E to use the shipping box.",
+ "hint_use_phone": "Press E to use the wall phone.",
+ "hint_use_engine": "Press E to look at the engine bay.",
+ "hint_use_door": "Press E to go inside and sleep.",
+ "hint_engine_notes": "The valve goes in the upper coolant hose.",
+ "hint_torque": "Click when the needle reaches the green band.",
+ "hint_built": "All twenty parts are in. Take it to the dyno.",
+ "hint_not_yet_phone": "Answer the wall phone before you go back inside.",
+ "hint_not_yet_dyno": "The dyno's still running.",
+ "hint_not_yet_today": "Too early to turn in."
+}
