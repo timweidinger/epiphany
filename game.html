@@ -5592,16 +5592,38 @@ window.EPI_BOOT = (function () {
         if (dynoObj) interactables.push({ id: "dyno", label: "Dyno rig", mesh: dynoObj, also: stationProps("prop_dyno_gauge"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
         if (shipObj) interactables.push({ id: "ship", label: "Shipping box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
         if (phoneObj) interactables.push({ id: "phone", label: "Wall phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
-        // The engine-bay prompt counts only crosshair hits inside the open bay (car frame, nose toward -z): not the
-        // roof, the doors, the raised hood or the bumper.
-        // The bay volume itself also counts, so looking into a gap between engine parts still finds the bay.
+        // The engine-bay prompt counts crosshair hits on the bay's own parts (meshes under car_engine_bay in the
+        // detailed car) and anywhere inside the bay volume, which also counts on its own so looking into a gap
+        // between parts still finds the bay; not the roof, the doors, the raised hood or the bumper. The volume
+        // comes from the car's bay landmarks (core support, cowl, strut towers) in the car's frame, nose toward -z;
+        // the box below is what they give, for the plain car that has none.
         const bayPoint = new THREE.Vector3();
-        const engineBay = { object: carObj, box: new THREE.Box3(new THREE.Vector3(-0.78, 0.45, -2.08), new THREE.Vector3(0.78, 1.0, -1.12)) };
-        const inEngineBay = function (p) { return engineBay.box.containsPoint(carObj.worldToLocal(bayPoint.copy(p))); };
-        if (carObj && !act1Enabled) interactables.push({ id: "sedan", label: "Engine bay", mesh: carObj, acceptHit: inEngineBay, hitBox: engineBay, action: function () {
+        const sedan = { id: "sedan", label: "Engine bay", mesh: carObj, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
-        }});
+        }};
+        const bayBox = new THREE.Box3(new THREE.Vector3(-0.78, 0.45, -2.08), new THREE.Vector3(0.78, 1.0, -1.12));
+        let bayBoxCar = null;
+        const engineBay = {
+          get object() { return sedan.mesh; },
+          get box() {
+            if (bayBoxCar === sedan.mesh) return bayBox;
+            bayBoxCar = sedan.mesh;
+            const at = function (name) { const o = sedan.mesh.getObjectByName("car_bay_" + name); return o ? o.position : null; };
+            const core = at("core_support"), cowl = at("cowl"), left = at("strut_tower_l"), right = at("strut_tower_r");
+            if (core && cowl && left && right) {
+              bayBox.min.set(left.x - 0.215, Math.min(core.y, cowl.y, left.y, right.y) - 0.25, core.z - 0.13);
+              bayBox.max.set(right.x + 0.215, Math.max(core.y, cowl.y, left.y, right.y) + 0.12, cowl.z - 0.14);
+            }
+            return bayBox;
+          }
+        };
+        sedan.hitBox = engineBay;
+        sedan.acceptHit = function (p, mesh) {
+          for (let o = mesh; o && o !== sedan.mesh; o = o.parent) if (o.name === "car_engine_bay") return true;
+          return engineBay.box.containsPoint(sedan.mesh.worldToLocal(bayPoint.copy(p)));
+        };
+        if (carObj && !act1Enabled) interactables.push(sedan);
         if (doorObj) interactables.push({ id: "house_door", label: "Go inside and sleep", mesh: doorObj, action: function () { triggerSleep(); } });
         // Before the static merge below, so the replaced garage.glb nodes are still findable by name
         if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
