@@ -2,9 +2,10 @@
 // garage lookdev preset, the human skin shader, 56 degree FOV, 1920 x 1080, depth of field off).
 //
 //   PLAYWRIGHT_PATH=/path/to/node_modules/playwright WT=$PWD OUT=/tmp/fp/v6 \
-//     [GLB=/path/to/fp_hands.glb] [VIEWS=fp_near,fp_threeq,fp_palm,fp_forearm] [CUFF=0] \
+//     [GLB=/path/to/fp_hands.glb] [VIEWS=fp_near,fp_threeq,fp_palm,fp_forearm] [CUFF=0] [POSE=relaxed] \
 //     node tools/proofs/fp_hands/shoot.mjs
 //
+// POSE names a pose in assets/fp_hand_poses.json (review shots use relaxed; none shows the bind).
 // Writes $OUT_<view>.png. Run from the repo root; it serves the repo on a random local port.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path";
 const { chromium } = await import(process.env.PLAYWRIGHT_PATH + "/index.mjs");
@@ -22,7 +23,7 @@ const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
 page.on("pageerror", (e) => console.log("pageerror", e.message));
 page.on("console", (m) => { if (m.type() === "error") console.log("console", m.text()); });
 const cuff = process.env.CUFF || "1";
-await page.goto(`http://127.0.0.1:${port}/fpview.html?cuff=${cuff}${glb ? "&glb=/test.glb" : ""}`);
+await page.goto(`http://127.0.0.1:${port}/fpview.html?cuff=${cuff}${glb ? "&glb=/test.glb" : ""}${process.env.POSE ? "&pose=" + process.env.POSE : ""}`);
 await page.waitForFunction(() => window.__fp && (window.__fp.ready || window.__fp.err), null, { timeout: 120000 });
 console.log("load", await page.evaluate(() => window.__fp.err || "ok"));
 for (let i = 0; i < 60; i++) { const s = await page.evaluate(() => window.__fpStatus()); if (s.ibl) break; await page.waitForTimeout(500); }
