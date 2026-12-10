@@ -535,6 +535,7 @@
     const focusPos = new THREE.Vector3(), focusQuat = new THREE.Quaternion(), focusMatrix = new THREE.Matrix4();
     const BLEND_SEC = 0.4;
     let blend = 1, blendSec = BLEND_SEC, focused = false, focusKeepsLook = false;
+    let focusFollow = null; // a node the focus pose rides with (a seat in a moving car)
     let focusKeepE = false, focusExitKeys = true, focusStandAt = null, focusLookAround = 0, focusRangeYaw = 0, focusRangePitch = 0, focusYaw = 0, focusPitch = 0;
     // Phones and tablets have no pointer to lock: they drag to look from the start.
     let touchMode = doc.defaultView.matchMedia("(hover: none) and (pointer: coarse)").matches;
@@ -754,6 +755,7 @@
       focusKeepE = !!(opts && opts.keepE);
       focusExitKeys = !(opts && opts.exitKeys === false);
       focusStandAt = (opts && opts.standAt) || null;
+      focusFollow = (opts && opts.follow) || null;
       focusKeepsLook = !!(opts && opts.keepLook) || focusLookAround > 0;
       if (focusLookAround > 0) {
         const dx = look.x - pos.x, dy = look.y - pos.y, dz = look.z - pos.z;
@@ -770,6 +772,7 @@
 
     function leaveFocus(relock) {
       focused = false;
+      focusFollow = null;
       focusLookAround = 0;
       if (focusStandAt) {
         const yaw = Number.isFinite(focusStandAt.yaw) ? focusStandAt.yaw : ctl.getPose().yaw;
@@ -803,7 +806,8 @@
     // Car seat, from two named nodes: the seated eye (looking down its -z) and the standing spot beside the open
     // door (facing down its -z). sitIn eases into the seat with a seated look-around (about 80 degrees each way,
     // 35 up and down); a movement key, C, E or Esc steps out to the standing spot. opts: instant (open seated),
-    // exitKeys false (stay seated until exitFocus, for driving off), blendSec. Returns false if the standing spot
+    // exitKeys false (stay seated until exitFocus, for driving off), follow (the eye rides with the seat node as the
+    // car moves; the look-around stays aimed down the heading it had when seated), blendSec. Returns false if the standing spot
     // and everything within 0.6 m of it is blocked.
     const seatEye = new THREE.Vector3(), seatLook = new THREE.Vector3(), seatQuat = new THREE.Quaternion(), seatFwd = new THREE.Vector3();
     function standingNear(x, z) {
@@ -830,6 +834,7 @@
       const o = opts || {};
       enterFocus(seatEye, seatLook, {
         lookAround: { yaw: 1.4, pitch: 0.6 }, blendSec: o.blendSec || 0.9, instant: !!o.instant, exitKeys: o.exitKeys,
+        follow: o.follow ? seatNode : null,
         standAt: { x: spot.x, z: spot.z, yaw: Math.atan2(-seatFwd.x, -seatFwd.z) }
       });
       return true;
@@ -866,6 +871,7 @@
       ctl.step(dt);
       const p = ctl.getPose();
       if (focused) {
+        if (focusFollow) focusFollow.getWorldPosition(focusPos);
         goalPos.copy(focusPos);
         if (focusLookAround > 0) {
           ctl.setLook(focusYaw, focusPitch, focusRangeYaw, focusRangePitch);

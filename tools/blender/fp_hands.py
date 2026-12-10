@@ -60,6 +60,35 @@ def skin_material(maps):
                              orm_img=orm, normal_strength=1.0, specular=0.45)
 
 
+def attach_skin_ct(path, ct):
+    """
+    Add the skin shader map (R curvature, G thickness, B cavity, linear) to the GLB as an image and
+    reference it from the skin material as extras.epiphany_skin_ct (glTF has no slot for it).
+    """
+    import json
+    import struct
+    H.pack_image("tex_skin_fp_hands_ct", ct, "Non-Color", quality=100)
+    data = open(os.path.join("/tmp/epiphany_crew_tex_cache", "tex_skin_fp_hands_ct.webp"), "rb").read()
+    raw = open(path, "rb").read()
+    jlen = struct.unpack_from("<I", raw, 12)[0]
+    gltf = json.loads(raw[20:20 + jlen])
+    blen = struct.unpack_from("<I", raw, 20 + jlen)[0]
+    binc = bytearray(raw[28 + jlen:28 + jlen + blen])
+    off = (len(binc) + 3) & ~3
+    binc += b"\0" * (off - len(binc)) + data
+    binc += b"\0" * ((-len(binc)) % 4)
+    gltf["bufferViews"].append({"buffer": 0, "byteOffset": off, "byteLength": len(data)})
+    gltf["images"].append({"name": "tex_skin_fp_hands_ct", "mimeType": "image/webp", "bufferView": len(gltf["bufferViews"]) - 1})
+    gltf["buffers"][0]["byteLength"] = len(binc)
+    mat = next(m for m in gltf["materials"] if m["name"].startswith("mat_skin_"))
+    mat.setdefault("extras", {})["epiphany_skin_ct"] = len(gltf["images"]) - 1
+    js = json.dumps(gltf, separators=(",", ":")).encode()
+    js += b" " * ((-len(js)) % 4)
+    out = struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(binc))
+    out += struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(binc), 0x004E4942) + bytes(binc)
+    open(path, "wb").write(out)
+
+
 def curvature_thickness(part):
     """
     Skin shader data at the shipped size: R = curvature (row of the skin lookup texture, v*v*0.5 per mm),
@@ -204,6 +233,7 @@ def build():
     maps = skin.paint(part["pos"], part["tri"], part["uv"], part["nrm"], part["keep"], nails, base, bones)
     skin.displace(part, maps["disp"])
     maps["ct"] = curvature_thickness(part)
+    maps["ct"][..., 2] = H.area_resize(maps["cavity"][..., None], SHIP_RES, SHIP_RES)[..., 0]
     if os.environ.get("FP_HANDS_CT_PNG"):
         img = bpy.data.images.new("ct_dump", SHIP_RES, SHIP_RES)
         img.pixels.foreach_set(maps["ct"].ravel())
@@ -251,7 +281,7 @@ def build():
     cuff_obj, n_cuff = H.assemble(cw, "fp_hands_cuff_mesh", [cuffp], [cuff_material(cf["folds_v"])], arm_obj, names)
     print(f"[fp_hands] verts={n_verts} skin_tris={int(part['keep'].sum())} hair_cards={len(hc['tri']) // 8} "
           f"cuff_verts={n_cuff} bones={len(kept)}")
-    return root, arm_obj, obj, maps["models"], bones
+    return root, arm_obj, obj, maps["models"], bones, maps["ct"]
 
 
 def preview(prefix, models, bones):
@@ -316,7 +346,7 @@ def preview(prefix, models, bones):
 
 
 def main():
-    root, arm_obj, obj, models, bones = build()
+    root, arm_obj, obj, models, bones, maps_ct = build()
     if os.environ.get("FP_HANDS_PREVIEW"):
         preview(os.environ["FP_HANDS_PREVIEW"], models, bones)
     bpy.ops.export_scene.gltf(
@@ -325,6 +355,7 @@ def main():
         export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=10,
         export_draco_position_quantization=14, export_draco_normal_quantization=10,
         export_draco_texcoord_quantization=12, export_draco_color_quantization=8)
+    attach_skin_ct(OUT_GLB, maps_ct)
     print(f"[fp_hands] Exported {OUT_GLB} ({os.path.getsize(OUT_GLB) / 1048576.0:.3f} MiB)")
 
 
