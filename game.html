@@ -4230,9 +4230,9 @@ body.workbenchActive #milestoneToastHost {
       return pm;
     }
     if (nm.indexOf("gauge_glass") !== -1) {
-      // Convex Bourdon gauge dome glass: physical optical transmission refracting dial & needle behind it
+      // Flat Bourdon gauge lens: full optical transmission, so no diffuse haze veils the dial & needle behind it
       const pm = toPhysical(mat, {
-        transmission: 0.95,
+        transmission: 1.0,
         ior: 1.50,
         thickness: 0.008,
         roughness: 0.014,
