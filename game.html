@@ -1632,6 +1632,31 @@ body.workbenchActive #milestoneToastHost {
   #controlsHint { display: none; }
   #touchControls { display: flex; }
 }
+/* Act lock: everything that leads past Act 1 is removed from the page while SIM.getActsUnlocked() < 2. */
+body.actsLocked #navConsole,
+body.actsLocked #navAct2,
+body.actsLocked #navFactoryFloor,
+body.actsLocked #act2PilotBanner,
+body.actsLocked #act2Modal,
+body.actsLocked #factoryModal,
+body.actsLocked #scValuationCard,
+body.actsLocked #resumeValuationPill,
+body.actsLocked .resumeTile:has(#resumeStage),
+body.actsLocked .resumeTile:has(#resumeShare),
+body.actsLocked .hudPill:has(#hudStage),
+body:not(.act1Done) #navAct1Summary { display: none !important; }
+#act1Ending { position: fixed; inset: 0; z-index: 260; display: flex; align-items: center; justify-content: center; background: rgba(6, 8, 11, 0.78); backdrop-filter: blur(6px); }
+#act1Ending.hidden { display: none; }
+#act1Ending .endCard { width: min(620px, 92vw); max-height: 90vh; overflow: auto; background: #12171e; border: 1px solid rgba(214, 164, 86, 0.45); border-radius: 14px; padding: 26px 28px; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6); }
+#act1Ending .endEyebrow { font: 700 11px/1 var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber-hi); }
+#act1Ending h2 { margin: 8px 0 12px; font-size: 26px; color: #f3ede2; }
+#act1Ending .endLine { font-size: 14px; line-height: 1.55; color: #d9dfe6; margin: 0 0 16px; }
+#act1Ending .endRow { display: flex; gap: 14px; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); font-size: 13px; }
+#act1Ending .endRow span { flex: 0 0 104px; color: var(--ink-dim); font: 600 11px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; }
+#act1Ending .endRow strong { color: #eef2f6; font-weight: 600; }
+#act1Ending .endNext { margin: 16px 0 18px; padding: 10px 12px; border-radius: 8px; background: rgba(214, 164, 86, 0.1); color: var(--amber-hi); font: 600 12px/1.4 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; text-align: center; }
+#act1Ending .endBtns { display: flex; gap: 10px; flex-wrap: wrap; }
+#act1Ending .endBtns button { flex: 1; min-height: 42px; }
 </style>
 </head>
 <body>
@@ -1690,6 +1715,7 @@ body.workbenchActive #milestoneToastHost {
       <button class="navBtn" id="navShip" type="button">Shipping Box</button>
       <button class="navBtn" id="navPhone" type="button">Wall Phone</button>
       <button class="navBtn" id="navSleep" type="button">Sleep</button>
+      <button class="navBtn" id="navAct1Summary" type="button">Act 1 Summary</button>
       <button class="navBtn" id="navConsole" type="button">Factory [Tab]</button>
       <button class="navBtn" id="navAct2" type="button">Act 2: Crew &amp; Funding</button>
       <button class="navBtn" id="navFactoryFloor" type="button">Act 3+ Factory Floor</button>
@@ -1984,6 +2010,16 @@ body.workbenchActive #milestoneToastHost {
 
   const SIM = window.EPIPHANY_SIM;
   const WORLD = window.EPIPHANY_WORLD;
+  // Developer-only override of the act lock, read once before any save is loaded. Set the key by hand in
+  // DevTools (or from a test's init script); no menu, key or URL parameter writes it.
+  try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
+  const ACTS_LOCKED = SIM.getActsUnlocked() < 2;
+  document.body.classList.toggle("actsLocked", ACTS_LOCKED);
+  if (ACTS_LOCKED) {
+    document.querySelector(".titleLead").textContent = "Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, and ship it to Detroit before you sleep.";
+    document.querySelectorAll(".titleMetaGrid .metaCard")[2].innerHTML = "<b>Overnight to Detroit</b><span>Foam-pack the prototype, tape the box, and wait for the morning call from Meridian Auto</span>";
+    document.getElementById("controlsHint").textContent = "WASD Move | Drag or Click Canvas to Look | E Interact";
+  }
   const SAVE = window.EPIPHANY_SAVE || null;
   const STORY = window.EPIPHANY_STORY_BEATS || null;
   const SPATIAL_AUDIO = window.EPIPHANY_AUDIO_SPATIAL || null;
@@ -2446,7 +2482,7 @@ body.workbenchActive #milestoneToastHost {
     if (!STORY || !state || state.phase === "title") return [];
     const evalRes = STORY.evaluateMilestones(storyState, getCampaignSnapshot());
     storyState = evalRes.state;
-    if (!silent && evalRes.newlyUnlocked.length > 0) {
+    if (!silent && evalRes.newlyUnlocked.length > 0 && !(ACTS_LOCKED && evalRes.newlyUnlocked.some(function (m) { return m.act !== "ACT 1"; }))) {
       enqueueMilestoneToasts(evalRes.newlyUnlocked);
       if (autoSaver) autoSaver.schedule();
     }
@@ -2490,7 +2526,10 @@ body.workbenchActive #milestoneToastHost {
 
     const kpiGrid = document.getElementById("scKpiGrid");
     if (kpiGrid) {
-      kpiGrid.innerHTML =
+      kpiGrid.innerHTML = ACTS_LOCKED ? (
+        '<div class="scKpi amber"><span>Day</span><b>Day ' + sum.day + "</b></div>" +
+        '<div class="scKpi emerald"><span>Cash</span><b>$' + Math.round(sum.cash).toLocaleString("en-US") + "</b></div>"
+      ) :
         '<div class="scKpi amber"><span>Day</span><b>Day ' + sum.day + "</b></div>" +
         '<div class="scKpi emerald"><span>Cash</span><b>$' + Math.round(sum.cash).toLocaleString("en-US") + "</b></div>" +
         '<div class="scKpi"><span>Stage</span><b>Stage ' + sum.stage + "</b></div>" +
@@ -2523,7 +2562,7 @@ body.workbenchActive #milestoneToastHost {
     const countEl = document.getElementById("scMilestoneCount");
     const listEl = document.getElementById("scMilestoneList");
     if (STORY && listEl) {
-      const statuses = STORY.getMilestoneStatuses(storyState);
+      const statuses = STORY.getMilestoneStatuses(storyState).filter(function (m) { return !ACTS_LOCKED || m.act === "ACT 1"; });
       const doneCount = statuses.filter(function (x) { return x.unlocked; }).length;
       if (countEl) countEl.textContent = doneCount + " / " + statuses.length;
       listEl.innerHTML = statuses.map(function (m) {
@@ -3967,7 +4006,19 @@ body.workbenchActive #milestoneToastHost {
 
   const partMeshes = {};
   const partTemplates = {};
-  const partAnims = {}; // idx -> { t, fromPos, toPos }
+  const partAnims = {}; // idx -> { t, stage, kin, fromPos, fromQuat } (see SIM.computeInstallPose)
+  const partCentroids = {}; // idx -> bounding-box center in the part's own frame: the point a carried part pivots about
+  let torqueStagedIdx = 0; // flange bolt that is run down snug and waiting for the torque wrench
+  const _kinAxis = new THREE.Vector3();
+  const _kinSeat = new THREE.Vector3();
+  const _kinA = new THREE.Vector3();
+  const _kinB = new THREE.Vector3();
+  const _kinQ = new THREE.Quaternion();
+  const _kinQ2 = new THREE.Quaternion();
+  const _kinEuler = new THREE.Euler();
+  const _kinX = new THREE.Vector3(1, 0, 0);
+  const _kinZero = new THREE.Vector3();
+  const TORQUE_WRENCH_FLEX = 0.1; // radians the handle gives while the needle climbs, before the bolt turns
   let ghostMesh = null;
   let glbGarageLoaded = false;
   let glbThermolockLoaded = false;
@@ -3988,6 +4039,25 @@ body.workbenchActive #milestoneToastHost {
     partsLayer.add(m);
     partMeshes[i] = m;
   }
+
+  // Click torque wrench for the flange bolts. Built once: the hex bit runs along local +X (the bolt axis)
+  // and the handle along local +Y, so it can only swing in the plane square to the bolt.
+  const torqueWrench = new THREE.Group();
+  torqueWrench.name = "assembly_torque_wrench";
+  [
+    [0.0028, 0.030, 0.011, 0, MAT.steel, true],
+    [0.011, 0.012, 0.032, 0, MAT.steel, true],
+    [0.0045, 0.150, 0.032, 0.080, MAT.alumDark, false],
+    [0.0075, 0.060, 0.032, 0.170, MAT.epdm, false]
+  ].forEach(function (w) {
+    const piece = new THREE.Mesh(new THREE.CylinderGeometry(w[0], w[0], w[1], 20), w[4]);
+    if (w[5]) piece.rotation.z = Math.PI / 2;
+    piece.position.set(w[2], w[3], 0);
+    piece.castShadow = true;
+    torqueWrench.add(piece);
+  });
+  torqueWrench.visible = false;
+  assemblyRoot.add(torqueWrench);
 
   // Move phoneHalo into root scene so it works with Blender garage.glb too
   const activePhoneHalo = phoneHalo.clone();
@@ -4833,6 +4903,9 @@ body.workbenchActive #milestoneToastHost {
               }
             });
             clone.userData.partIdx = idx;
+            clone.position.set(0, 0, 0);
+            clone.updateMatrixWorld(true);
+            partCentroids[idx] = new THREE.Box3().setFromObject(clone).getCenter(new THREE.Vector3());
             partTemplates[idx] = clone.clone();
             const old = partMeshes[idx];
             if (old && old.parent) old.parent.remove(old);
@@ -5392,12 +5465,18 @@ body.workbenchActive #milestoneToastHost {
 
   function syncPartVisuals() {
     const installedSet = new Set(state.installedParts);
+    if (torqueStagedIdx && (!torqueActive || state.installedParts.length + 1 !== torqueStagedIdx)) {
+      // The run was reset or restored under the wrench: the bolt goes back to the tray and the torque step starts over.
+      delete partAnims[torqueStagedIdx];
+      torqueStagedIdx = 0;
+      torqueActive = false;
+    }
     for (let i = 1; i <= 20; i++) {
       const m = partMeshes[i];
       if (!m) continue;
       if (installedSet.has(i)) {
         if (m.parent !== assemblyRoot) assemblyRoot.add(m);
-      } else {
+      } else if (i !== torqueStagedIdx) {
         if (m.parent !== partsLayer) partsLayer.add(m);
         m.position.copy(TRAY_SLOTS[i]);
         if (TRAY_ROTS[i]) m.rotation.set(TRAY_ROTS[i][0], TRAY_ROTS[i][1], TRAY_ROTS[i][2]);
@@ -5839,6 +5918,8 @@ body.workbenchActive #milestoneToastHost {
     if (next.needsTorque && !torqueActive) {
       torqueActive = true;
       torquePhase = 0;
+      torqueStagedIdx = next.idx;
+      startPartInstallAnim(next.idx, "snug");
       AudioMgr.playSfx("sfx_ratchet");
       renderBenchUI();
       return;
@@ -5859,53 +5940,44 @@ body.workbenchActive #milestoneToastHost {
     }
   }
 
+  function getPartKinematics(idx) {
+    if (glbThermolockLoaded) return SIM.ASSEMBLY_KINEMATICS[idx];
+    // Hand-built fallback parts stack along their exploded-view direction and have no threads.
+    const exp = EXPLODED_OFFSETS[idx] || [0, 0, 0];
+    const len = Math.hypot(exp[0], exp[1], exp[2]);
+    return { axis: len > 1e-6 ? [exp[0] / len, exp[1] / len, exp[2] / len] : [0, 1, 0], approach: 0.042 };
+  }
+
+  function startPartInstallAnim(idx, stage) {
+    const m = partMeshes[idx];
+    if (!m) return;
+    assemblyRoot.attach(m);
+    partAnims[idx] = { t: 0, stage: stage, kin: getPartKinematics(idx), fromPos: m.position.clone(), fromQuat: m.quaternion.clone(), flex: 0 };
+  }
+
   function executePartInstall(idx, torqueReading) {
     const part = SIM.BOM_PARTS[idx - 1];
     if (!part) return;
-    const fromWorld = partMeshes[idx] ? partMeshes[idx].position.clone() : TRAY_SLOTS[idx].clone();
     const res = SIM.installPart(state, idx, torqueReading);
     if (!res.ok) return;
     state = res.state;
-    AudioMgr.playSfx(part.sfx);
-    if (SPATIAL_AUDIO) {
-      if (part.needsTorque) {
-        SPATIAL_AUDIO.playTorqueClick({ torqueNm: torqueReading || part.torqueNm || 12.0, targetNm: part.torqueNm || 12.0, inSpec: true });
-      } else {
-        SPATIAL_AUDIO.playPartSeat(part);
+    const playSeatSound = function () {
+      AudioMgr.playSfx(part.sfx);
+      if (SPATIAL_AUDIO) {
+        if (part.needsTorque) {
+          SPATIAL_AUDIO.playTorqueClick({ torqueNm: torqueReading || part.torqueNm || 12.0, targetNm: part.torqueNm || 12.0, inSpec: true });
+        } else {
+          SPATIAL_AUDIO.playPartSeat(part);
+        }
       }
-    }
-    // Launch weighted physical spring-damped fly-to-seat animation with axial insertion & thread rotation!
-    const localStart = assemblyRoot.worldToLocal(partsLayer.localToWorld(fromWorld.clone()));
-    const off = INSTALLED_OFFSETS[idx];
-    const exp = EXPLODED_OFFSETS[idx] || part.explodeVec;
-    const endCoords = SIM.computeExplodedPosition(off, exp, explodedAnim, getActiveExplodeScale());
-    const localEnd = new THREE.Vector3(endCoords[0], endCoords[1], endCoords[2]);
-    if (partMeshes[idx]) {
-      assemblyRoot.add(partMeshes[idx]);
-      partMeshes[idx].position.copy(localStart);
-      const tRot = INSTALLED_ROTS[idx] ? [INSTALLED_ROTS[idx][0], INSTALLED_ROTS[idx][1], INSTALLED_ROTS[idx][2]] : [0, 0, 0];
-      partMeshes[idx].rotation.set(tRot[0], tRot[1], tRot[2]);
-      const axisVec = new THREE.Vector3(exp[0] || 0, exp[1] || 0.04, exp[2] || 0);
-      if (axisVec.lengthSq() < 1e-6) axisVec.set(0, 1, 0);
-      axisVec.normalize();
-      const hoverPos = localEnd.clone().addScaledVector(axisVec, 0.042);
-      const isThreaded = (idx === 3 || idx === 4 || idx === 17 || idx === 18 || idx === 19 || idx === 20);
-      const isElastomer = (idx === 2 || idx === 10 || idx === 15);
-      const spinAxis = (idx === 3 || idx === 4) ? "x" : (idx === 20 ? "z" : "y");
-      partAnims[idx] = {
-        t: 0,
-        duration: isThreaded ? 0.62 : 0.44,
-        from: localStart,
-        hover: hoverPos,
-        to: localEnd,
-        axis: axisVec,
-        targetRot: tRot,
-        isThreaded: isThreaded,
-        isElastomer: isElastomer,
-        spinAxis: spinAxis,
-        turns: isThreaded ? (idx >= 17 && idx <= 19 ? 3.5 : 2.5) : 0.0
-      };
-    }
+    };
+    // A bolt staged under the wrench finishes running down, then takes the final pull to torque.
+    if (torqueStagedIdx === idx && partAnims[idx]) partAnims[idx].thenTorque = true;
+    else startPartInstallAnim(idx, "full");
+    torqueStagedIdx = 0;
+    // The seat or torque click sounds when the part actually lands.
+    if (partAnims[idx]) partAnims[idx].onSeat = playSeatSound;
+    else playSeatSound();
     saveState();
     syncPartVisuals();
     renderBenchUI();
@@ -6114,7 +6186,9 @@ body.workbenchActive #milestoneToastHost {
     document.getElementById("sleepTitle").textContent = "Day " + res.state.day + " | " + WORLD.getClock(res.state).timeLabel;
     document.getElementById("sleepDesc").textContent = res.event === "morning_ringing"
       ? "The courier collected the box overnight. Golden morning sunlight hits the garage floor. The cream wall phone starts ringing..."
-      : ("Collected $" + (res.collected || 0) + " AR | Crew Built " + (res.autoBuilt || 0) + " Units" + (wakeNotice ? " | " + wakeNotice : ""));
+      : state.phase === "act1_complete"
+        ? "A quiet night. The garage is just as you left it."
+        : ("Collected $" + (res.collected || 0) + " AR | Crew Built " + (res.autoBuilt || 0) + " Units" + (wakeNotice ? " | " + wakeNotice : ""));
 
     function finalizeWake() {
       sleepRevealPending = false;
@@ -6170,7 +6244,9 @@ body.workbenchActive #milestoneToastHost {
       ringView.classList.remove("hidden");
       callView.classList.add("hidden");
       btnAns.disabled = true;
-      ringView.querySelector("p").textContent = state.phase === "manufacturing"
+      ringView.querySelector("p").textContent = state.phase === "act1_complete"
+        ? "Line clear. Meridian Auto's 12-unit pilot order is signed."
+        : state.phase === "manufacturing"
         ? "Line clear. Meridian Auto Pilot PO is active in your Factory Console [Tab]."
         : "No incoming calls yet. Finish your prototype, dyno test, ship to Detroit, and sleep.";
     }
@@ -6204,12 +6280,51 @@ body.workbenchActive #milestoneToastHost {
     AudioMgr.playSfx("sfx_order_chime");
     setTimeout(function () { AudioMgr.playSfx("sfx_phone_hangup"); }, 220);
     AudioMgr.playMusic("m_workshop");
-    AudioMgr.playVoice("v_after_call", "Narrator", "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor.");
     saveState();
     setCameraMode("fp");
     updateHud();
+    if (res.act1Complete) {
+      const ending = WORLD.getAct1Summary(state);
+      AudioMgr.playVoice("v_act1_end", "Narrator", ending.closingLine);
+      showAct1Ending();
+      return;
+    }
+    AudioMgr.playVoice("v_after_call", "Narrator", "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor.");
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.onPilotPOAccepted();
   });
+
+  // ===================== Act 1 Ending =====================
+  // Built from WORLD.getAct1Summary. Reopened any time from the "Act 1 Summary" nav button.
+  function showAct1Ending() {
+    const sum = WORLD.getAct1Summary(state);
+    if (!sum || state.phase !== "act1_complete") return;
+    let host = document.getElementById("act1Ending");
+    if (!host) {
+      host = document.createElement("div");
+      host.id = "act1Ending";
+      document.body.appendChild(host);
+    }
+    host.innerHTML =
+      '<div class="endCard" role="dialog" aria-label="Act 1 complete">' +
+        '<div class="endEyebrow">' + sum.subtitle + '</div>' +
+        '<h2>' + sum.title + '</h2>' +
+        '<p class="endLine">' + sum.closingLine + '</p>' +
+        sum.rows.map(function (r) { return '<div class="endRow"><span>' + r.label + '</span><strong>' + r.value + '</strong></div>'; }).join("") +
+        '<div class="endNext">' + sum.nextCard + '</div>' +
+        '<div class="endBtns">' +
+          '<button class="btnPrimary" id="btnEndingStay" type="button">Stay in the Garage</button>' +
+          '<button class="btnGhost" id="btnEndingRestart" type="button">Start Over</button>' +
+        '</div>' +
+      '</div>';
+    host.classList.remove("hidden");
+    if (document.pointerLockElement) document.exitPointerLock();
+    document.getElementById("btnEndingStay").onclick = function () { host.classList.add("hidden"); };
+    document.getElementById("btnEndingRestart").onclick = function () {
+      host.classList.add("hidden");
+      resetCampaignRun();
+    };
+  }
+  document.getElementById("navAct1Summary").addEventListener("click", showAct1Ending);
 
   document.getElementById("btnClosePhone").addEventListener("click", function () { setCameraMode("fp"); });
 
@@ -6217,6 +6332,7 @@ body.workbenchActive #milestoneToastHost {
   let activeConsoleTab = "ops";
 
   function toggleFactoryConsole(forceState, tabName) {
+    if (ACTS_LOCKED) return;
     const modal = document.getElementById("factoryModal");
     const shouldOpen = typeof forceState === "boolean" ? forceState : modal.classList.contains("hidden");
     if (tabName) activeConsoleTab = tabName;
@@ -6484,6 +6600,7 @@ body.workbenchActive #milestoneToastHost {
   let selectedJourneyStep = null;
 
   function triggerJourneyAction(action) {
+    if (action === "ending") { showAct1Ending(); return; }
     if (action === "workbench" || action === "dyno" || action === "ship" || action === "phone") {
       setCameraMode(action);
     } else if (action === "act2_lot") {
@@ -6556,7 +6673,7 @@ body.workbenchActive #milestoneToastHost {
       const canJump = detailStep.status !== "locked";
       goBtn.classList.toggle("hidden", !canJump);
       goBtn.textContent = detailStep.step === 1
-        ? (detailStep.action === "dyno" ? "Open Dyno" : detailStep.action === "ship" ? "Open Ship" : detailStep.action === "phone" ? "Answer Phone" : "Workbench")
+        ? (detailStep.action === "ending" ? "Act 1 Summary" : detailStep.action === "dyno" ? "Open Dyno" : detailStep.action === "ship" ? "Open Ship" : detailStep.action === "phone" ? "Answer Phone" : "Workbench")
         : detailStep.step === 2
           ? "Home Depot Lot"
           : detailStep.step === 3
@@ -6594,6 +6711,7 @@ body.workbenchActive #milestoneToastHost {
     navPhone.classList.toggle("active", cameraMode === "phone");
     navPhone.classList.toggle("alert", state.phase === "morning_ringing");
     document.getElementById("navFactoryFloor").classList.toggle("alert", state.stage >= 2);
+    document.body.classList.toggle("act1Done", state.phase === "act1_complete");
     renderJourneyRibbon();
     updateCadSpecStrip();
   }
@@ -6780,6 +6898,7 @@ body.workbenchActive #milestoneToastHost {
   }) : null;
 
   function enterDepotLot() {
+    if (ACTS_LOCKED) return;
     if (!depotLot || depotLotActive) return;
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
@@ -6864,6 +6983,7 @@ body.workbenchActive #milestoneToastHost {
   }) : null;
 
   function enterPitchRoom(optionalInvestorId) {
+    if (ACTS_LOCKED) return;
     if (!pitchRoom || pitchRoomActive) return;
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
@@ -6936,6 +7056,7 @@ body.workbenchActive #milestoneToastHost {
   }) : null;
 
   function enterFactoryFloor() {
+    if (ACTS_LOCKED) return;
     if (!factoryFloor || factoryFloorActive) return;
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
@@ -7267,55 +7388,75 @@ body.workbenchActive #milestoneToastHost {
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
-    // 2. Weighted Spring-Damped 3D Mechanical Part Seating (ballistic approach + thread spin + damped click settle!)
+    // 2. Part seating: carry to the hole's axis while lining up, slide in along that axis, then turn about it.
+    torqueWrench.visible = false;
     const animKeys = Object.keys(partAnims);
     for (let k = 0; k < animKeys.length; k++) {
       const idx = parseInt(animKeys[k], 10);
       const a = partAnims[idx];
-      const dur = a.duration || 0.44;
-      a.t = Math.min(1, a.t + dt / dur);
       const m = partMeshes[idx];
-      if (m) {
-        if (a.t < 0.46) {
-          // Phase 1: Weighted ballistic transfer to axial alignment hover point
-          const u = a.t / 0.46;
-          const ease = u * u * (3 - 2 * u);
-          m.position.lerpVectors(a.from, a.hover, ease);
-          m.position.y += Math.sin(ease * Math.PI) * 0.052;
-        } else {
-          // Phase 2: Axial seating with second-order underdamped spring-mass mechanical click settle!
-          const u = (a.t - 0.46) / 0.54;
-          const zeta = 0.46;
-          const wn = 13.5;
-          const wd = wn * Math.sqrt(1 - zeta * zeta);
-          const springEnv = Math.exp(-zeta * wn * u);
-          const springRemain = springEnv * (Math.cos(wd * u) + (zeta / Math.sqrt(1 - zeta * zeta)) * Math.sin(wd * u));
-          // Slight mechanical seat overshoot (clamped softly so parts click home cleanly!)
-          const axialOffset = Math.max(-0.0032, springRemain * 0.042);
-          m.position.copy(a.to).addScaledVector(a.axis, axialOffset);
-          if (a.isThreaded && a.turns > 0) {
-            // Threaded fitting / M6 bolt spins smoothly down its thread pitch into torque lock!
-            const rotEase = 1.0 - Math.pow(1.0 - u, 2.4);
-            const spinRad = (1.0 - rotEase) * a.turns * Math.PI * 2.0;
-            m.rotation.set(
-              a.targetRot[0] + (a.spinAxis === "x" ? spinRad : 0),
-              a.targetRot[1] + (a.spinAxis === "y" ? spinRad : 0),
-              a.targetRot[2] + (a.spinAxis === "z" ? spinRad : 0)
-            );
-          } else if (a.isElastomer) {
-            // Subtle EPDM O-ring radial compression settle when pressing into machined groove
-            const sq = 1.0 + springEnv * Math.sin(wd * u) * 0.035;
-            m.scale.set(sq, 1.0 / Math.sqrt(sq), sq);
+      if (!m || (idx !== torqueStagedIdx && state.installedParts.indexOf(idx) === -1)) {
+        delete partAnims[idx];
+        continue;
+      }
+      a.t += dt;
+      let pose = SIM.computeInstallPose(a.kin, a.t, a.stage);
+      if (a.stage === "snug" && pose.done && a.thenTorque) {
+        a.stage = "torque";
+        a.t = 0;
+        pose = SIM.computeInstallPose(a.kin, 0, "torque");
+      }
+      if (pose.done && a.onSeat && a.stage !== "snug") {
+        a.onSeat();
+        a.onSeat = null;
+      }
+      const seat = SIM.computeExplodedPosition(INSTALLED_OFFSETS[idx], EXPLODED_OFFSETS[idx] || SIM.BOM_PARTS[idx - 1].explodeVec, explodedAnim, getActiveExplodeScale());
+      const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
+      if (pose.done && a.stage !== "snug" && (a.stage !== "torque" || a.t >= pose.duration + 0.25)) {
+        m.position.set(seat[0], seat[1], seat[2]);
+        m.rotation.set(rot[0], rot[1], rot[2]);
+        m.scale.set(1, 1, 1);
+        delete partAnims[idx];
+        continue;
+      }
+      _kinAxis.fromArray(a.kin.axis);
+      _kinSeat.set(seat[0], seat[1], seat[2]).addScaledVector(_kinAxis, pose.along);
+      _kinQ.setFromAxisAngle(_kinAxis, pose.spin).multiply(_kinQ2.setFromEuler(_kinEuler.set(rot[0], rot[1], rot[2])));
+      if (pose.carry >= 1) {
+        m.quaternion.copy(_kinQ);
+        m.position.copy(_kinSeat);
+      } else {
+        // The part pivots about its own center, and is lined up with the hole before it reaches the axis.
+        const c = partCentroids[idx] || _kinZero;
+        m.quaternion.slerpQuaternions(a.fromQuat, _kinQ, Math.min(1, pose.carry / 0.8));
+        _kinA.copy(c).applyQuaternion(a.fromQuat).add(a.fromPos);
+        _kinB.copy(c).applyQuaternion(_kinQ).add(_kinSeat);
+        if (a.lift === undefined) {
+          // Lift the part over the valve when the straight line from the tray would pass through it.
+          a.lift = 0.045;
+          for (let s = 0.2; idx > 1 && s < 0.85; s += 0.15) {
+            m.position.lerpVectors(_kinA, _kinB, s);
+            if (Math.abs(m.position.z) < 0.085 && m.position.x > -0.12 && m.position.x < 0.11) a.lift = 0.14;
           }
         }
+        m.position.lerpVectors(_kinA, _kinB, pose.carry);
+        m.position.y += Math.sin(pose.carry * Math.PI) * a.lift;
+        m.position.sub(_kinA.copy(c).applyQuaternion(m.quaternion));
       }
-      if (a.t >= 1) {
-        if (m) {
-          m.position.copy(a.to);
-          m.rotation.set(a.targetRot[0], a.targetRot[1], a.targetRot[2]);
-          m.scale.set(1, 1, 1);
-        }
-        delete partAnims[idx];
+      if (a.kin.elastomer) {
+        // EPDM gives a little as it is pressed home: thinner along the bore, fatter across it.
+        const sq = 1.0 + 0.035 * Math.sin(Math.PI * Math.max(0, 1 - (pose.duration - a.t) / 0.25));
+        m.scale.setScalar(sq);
+        m.scale.setComponent(Math.abs(a.kin.axis[0]) > 0.5 ? 0 : (Math.abs(a.kin.axis[1]) > 0.5 ? 1 : 2), 1.0 / Math.sqrt(sq));
+      }
+      if (a.kin.wrenchStartDeg !== undefined && (a.stage === "torque" || (a.stage === "snug" && pose.done))) {
+        // Handle flexes as the needle climbs, then wrench and bolt turn together through the final torque angle.
+        if (a.stage === "snug") a.flex = (torqueCurrentNm / 15.0) * TORQUE_WRENCH_FLEX;
+        const turned = a.stage === "torque" ? a.kin.torqueAngle - pose.spin : 0;
+        torqueWrench.quaternion.setFromAxisAngle(_kinAxis, a.kin.wrenchStartDeg * Math.PI / 180 - a.flex - turned)
+          .multiply(_kinQ2.setFromUnitVectors(_kinX, _kinAxis));
+        torqueWrench.position.copy(_kinSeat).addScaledVector(_kinAxis, 0.011);
+        torqueWrench.visible = true;
       }
     }
 
@@ -7335,6 +7476,7 @@ body.workbenchActive #milestoneToastHost {
 
     // 3. Blueprint ghost pulse & next-part highlight hover
     if (ghostMesh) {
+      ghostMesh.visible = !torqueStagedIdx;
       MAT.ghost.opacity = 0.28 + Math.sin(elapsed * 4.5) * 0.14;
     }
     const nextPart = SIM.getNextPart(state);
@@ -7717,6 +7859,24 @@ body.workbenchActive #milestoneToastHost {
     getAudioStats: function () { return AudioMgr.getStats(); },
     toggleMute: function () { return AudioMgr.toggleMute(); },
     assemblePart: function (idx, nm) { executePartInstall(idx, nm || 12.0); },
+    installNextPart: attemptInstallNextPart,
+    commitTorque: function (nm) { torqueCurrentNm = nm || 12.0; commitTorqueClick(); },
+    getInstallTelemetry: function (idx) {
+      const m = partMeshes[idx];
+      const a = partAnims[idx];
+      return {
+        pos: m ? m.position.toArray() : null,
+        quat: m ? m.quaternion.toArray() : null,
+        scale: m ? m.scale.toArray() : null,
+        inAssembly: !!m && m.parent === assemblyRoot,
+        stage: a ? a.stage : null,
+        t: a ? a.t : null,
+        staged: torqueStagedIdx === idx,
+        wrenchVisible: torqueWrench.visible,
+        wrenchQuat: torqueWrench.quaternion.toArray(),
+        wrenchPos: torqueWrench.position.toArray()
+      };
+    },
     completeDyno: function () {
       const res = SIM.completeDynoNow(state);
       if (res.ok || res.completed) {

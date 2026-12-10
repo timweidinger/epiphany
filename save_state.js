@@ -38,6 +38,8 @@
   function getStory() { return nodeDeps.storyBeats || root.EPIPHANY_STORY_BEATS || null; }
 
   function sanitizeScene(sceneName) {
+    const SIM = getSim();
+    if (SIM && SIM.getActsUnlocked && SIM.getActsUnlocked() < 2) return "garage";
     return VALID_SCENES.indexOf(sceneName) !== -1 ? sceneName : "garage";
   }
 

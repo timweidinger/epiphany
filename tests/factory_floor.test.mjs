@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const fsim = require("../factory_sim.js");
 const sim = require("../sim.js");
+sim.setActsUnlocked(5); // this file covers the later acts, which the live game keeps locked
 
 test("Facility grid dimensions scale from Stage 2 (18x12) to Stage 5 (40x24) and preserve machines on expand", () => {
   const f = fsim.createEmptyFactory(2);

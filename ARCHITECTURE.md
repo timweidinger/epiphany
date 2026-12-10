@@ -50,3 +50,12 @@ The 3D world and the UI are a function of the sim state. No scene keeps its own 
 - Real time away: the game clock is paused while the game is closed. Nothing happens offline. Loading a save shows a "where you left off" recap.
 - Saves: version 2. `SIM.loadState` migrates version 1 saves, validates every field and repairs contradictions (it reports each repair); `save_state.js` uses it for both the campaign format and the flat legacy format.
 - Tests: `tests/world_time_logic.test.mjs` (state machine, invariants, deadlines, multi-day equivalence, save round trip, migration, damaged saves). Browser check: `node tools/e2e/act1_world_run.mjs <url> [screenshotDir]` plays Act 1 and the Act 2 garage loop and compares real scene visibility with the state at each step.
+
+## Act lock
+
+The live game stops at the end of Act 1. `SIM.ACTS_UNLOCKED_DEFAULT = 1` in `sim.js` is the one flag; Act 2 and later stay in the repo behind it.
+
+- While locked, signing the Meridian pilot order sets phase `act1_complete` (the order is stored in `state.pilotOrder`; no deadline runs) and `game.html` shows the ending card from `WORLD.getAct1Summary`. The player can stay in the garage, reopen the card from "Act 1 Summary", or start over.
+- Closed routes: the nav chips, Tab and Factory console, the Act 2 dialog and banner, `enterDepotLot`, `enterPitchRoom`, `enterFactoryFloor`, the journey ribbon (one step only), later-act milestones and save-drawer stats. There are no URL parameters.
+- Saves from a later act load as a finished Act 1 in the garage. Their later-act data is kept (`state.lockedProgress`, `act2`, factory, OEM) and returns when the acts are unlocked.
+- Developer override: set `localStorage.epiphany_dev_acts = "5"` and reload (tests: `sim.setActsUnlocked(5)`; browser run: `EPIPHANY_DEV_ACTS=5`). Remove the key to lock again.
