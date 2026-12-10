@@ -203,7 +203,127 @@
     return mat;
   }
 
+  // Small procedural texture helper: fn(u, v) returns [r, g, b] in 0..1 (sRGB for color maps, linear data
+  // otherwise). Tileable inputs come from the caller; textures repeat.
+  function makeTexture(THREE, n, fn, srgb) {
+    const px = new Uint8Array(n * n * 4);
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const c = fn(x / n, y / n);
+        const o = (y * n + x) * 4;
+        px[o] = Math.round(Math.min(1, Math.max(0, c[0])) * 255);
+        px[o + 1] = Math.round(Math.min(1, Math.max(0, c[1])) * 255);
+        px[o + 2] = Math.round(Math.min(1, Math.max(0, c[2])) * 255);
+        px[o + 3] = 255;
+      }
+    }
+    const tex = new THREE.DataTexture(px, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    if (srgb && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  // Tileable value noise on a cells x cells lattice.
+  function noise2(seed, cells) {
+    const g = new Float32Array(cells * cells);
+    let s = seed;
+    for (let i = 0; i < g.length; i++) { s = (s * 16807) % 2147483647; g[i] = s / 2147483647; }
+    const at = function (x, y) { return g[(((y % cells) + cells) % cells) * cells + (((x % cells) + cells) % cells)]; };
+    return function (u, v) {
+      const fx = u * cells, fy = v * cells, ix = Math.floor(fx), iy = Math.floor(fy);
+      let tx = fx - ix, ty = fy - iy;
+      tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+      const a = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * tx;
+      const b = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * tx;
+      return a + (b - a) * ty;
+    };
+  }
+
+  // Normal map from a height function h(u, v), tileable when h is.
+  function heightNormalMap(THREE, n, h, strength) {
+    const e = 1 / n;
+    return makeTexture(THREE, n, function (u, v) {
+      const dx = (h(u + e, v) - h(u - e, v)) * strength, dy = (h(u, v + e) - h(u, v - e)) * strength;
+      const inv = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+      return [-dx * inv * 0.5 + 0.5, -dy * inv * 0.5 + 0.5, inv * 0.5 + 0.5];
+    }, false);
+  }
+
+  // Black glass-filled nylon (the stock valve). cut: the sawn face, lighter and rougher, with curved saw marks,
+  // because cutting exposes glass fibers that scatter light. Returns { material, textures } for disposal.
+  function createNylonMaterial(THREE, opts) {
+    const o = opts || {};
+    const fine = noise2(31, 64), coarse = noise2(37, 8);
+    if (!o.cut) {
+      const normalMap = heightNormalMap(THREE, 128, function (u, v) { return fine(u, v) * 0.6 + coarse(u, v) * 0.4; }, 0.8);
+      const material = new THREE.MeshPhysicalMaterial({
+        name: o.name || "act1_nylon", color: 0x151515, roughness: 0.46, metalness: 0.0,
+        normalMap: normalMap, normalScale: new THREE.Vector2(0.06, 0.06), specularIntensity: 0.9
+      });
+      return { material: material, textures: [normalMap] };
+    }
+    const marks = function (u, v) {
+      const arc = v + 0.18 * Math.pow(u - 0.5, 2) * 4 + 0.012 * coarse(u * 3, v);
+      return 0.5 + 0.5 * Math.sin(arc * Math.PI * 2 * 14 + coarse(u, v) * 6) * (0.35 + 0.65 * fine(u, v));
+    };
+    const normalMap = heightNormalMap(THREE, 256, marks, 2.4);
+    const map = makeTexture(THREE, 256, function (u, v) {
+      const g = 0.20 + 0.06 * fine(u, v) + 0.04 * marks(u, v);
+      return [g, g, g * 0.98];
+    }, true);
+    const material = new THREE.MeshPhysicalMaterial({
+      name: o.name || "act1_nylon_cut", color: 0xffffff, map: map, roughness: 0.82, metalness: 0.0,
+      normalMap: normalMap, normalScale: new THREE.Vector2(0.6, 0.6)
+    });
+    return { material: material, textures: [normalMap, map] };
+  }
+
+  // Brass crusted with dried coolant deposits: whitish-green mineral crust, matte and slightly raised, in
+  // patches over worn brass that is darker and duller than new.
+  function createCrustedBrassMaterial(THREE, opts) {
+    const o = opts || {};
+    const a = noise2(41, 6), b = noise2(43, 24), c = noise2(47, 96);
+    const crust = function (u, v) { return Math.min(1, Math.max(0, (a(u, v) * 0.45 + b(u, v) * 0.35 + c(u, v) * 0.2 - 0.58) * 6)); };
+    const map = makeTexture(THREE, 256, function (u, v) {
+      const k = crust(u, v), t = 0.85 + 0.15 * b(u, v);
+      return [0.58 * t * (1 - k) + 0.66 * k, 0.44 * t * (1 - k) + 0.70 * k, 0.22 * t * (1 - k) + 0.58 * k];
+    }, true);
+    const data = makeTexture(THREE, 256, function (u, v) {
+      const k = crust(u, v);
+      return [1, 0.5 + 0.4 * k, 1 - k];
+    }, false);
+    const normalMap = heightNormalMap(THREE, 256, function (u, v) { return crust(u, v) * 0.7 + c(u, v) * 0.3 * crust(u, v); }, 3.0);
+    const material = new THREE.MeshPhysicalMaterial({
+      name: o.name || "act1_brass_crusted", color: 0xffffff, map: map, roughness: 1, metalness: 1,
+      roughnessMap: data, metalnessMap: data, normalMap: normalMap, normalScale: new THREE.Vector2(0.7, 0.7)
+    });
+    return { material: material, textures: [map, data, normalMap] };
+  }
+
+  // Rust on steel (the valve spring): orange-brown to dark brown, very rough, pitted.
+  function createRustMaterial(THREE, opts) {
+    const o = opts || {};
+    const a = noise2(53, 10), b = noise2(59, 48), c = noise2(61, 128);
+    const map = makeTexture(THREE, 256, function (u, v) {
+      const k = a(u, v) * 0.5 + b(u, v) * 0.35 + c(u, v) * 0.15;
+      return [0.22 + 0.16 * k, 0.11 + 0.07 * k, 0.06 + 0.03 * k];
+    }, true);
+    const normalMap = heightNormalMap(THREE, 256, function (u, v) { return b(u, v) * 0.5 + c(u, v) * 0.5; }, 3.2);
+    const material = new THREE.MeshPhysicalMaterial({
+      name: o.name || "act1_rust", color: 0xffffff, map: map, roughness: 0.95, metalness: 0.1,
+      normalMap: normalMap, normalScale: new THREE.Vector2(0.8, 0.8)
+    });
+    return { material: material, textures: [map, normalMap] };
+  }
+
   return {
+    createNylonMaterial: createNylonMaterial,
+    createCrustedBrassMaterial: createCrustedBrassMaterial,
+    createRustMaterial: createRustMaterial,
     COOLANT: COOLANT,
     createCoolantMaterial: createCoolantMaterial,
     createThinGlassMaterial: createThinGlassMaterial,

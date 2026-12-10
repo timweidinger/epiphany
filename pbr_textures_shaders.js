@@ -447,8 +447,8 @@
     const meshName = mesh && mesh.name ? mesh.name : "";
     const parentName = mesh && mesh.parent && mesh.parent.name ? mesh.parent.name : "";
     if (isOpticalExemptMaterial(mat, meshName)) return { classId: null, exempt: true, isEmissive: false };
-    // Scan-based garage world materials (gw_ prefix, or photoPbr set from glTF extras) are authored complete.
-    if ((mat.userData && mat.userData.photoPbr === true) || /^gw_/i.test(mat.name || "")) return { classId: null, exempt: true, isEmissive: false };
+    // Authored materials are complete: scan-based garage world (gw_), Act 1 story (act1_), or photoPbr extras.
+    if ((mat.userData && mat.userData.photoPbr === true) || /^(gw|act1)_/i.test(mat.name || "")) return { classId: null, exempt: true, isEmissive: false };
 
     const matTag = (mat.name || "").toLowerCase();
     const fullTag = (matTag + " " + meshName + " " + parentName).toLowerCase();

@@ -1781,7 +1781,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       <button class="navBtn" id="navConsole" type="button">Factory [Tab]</button>
       <button class="navBtn" id="navAct2" type="button">Act 2: Crew &amp; Funding</button>
       <button class="navBtn" id="navFactoryFloor" type="button">Act 3+ Factory Floor</button>
-      <button class="navBtn savePill" id="navSave" type="button" title="Save, Resume &amp; Career Milestones [F5]">Save [F5]</button>
+      <button class="navBtn savePill" id="navSave" type="button" title="Save, Resume &amp; Career Milestones">Save</button>
       <button class="navBtn ptPill" id="navPathTrace" type="button" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>
       <button class="navBtn" id="navMute" type="button" title="Toggle Audio">SFX On</button>
     </div>
@@ -2716,14 +2716,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   });
 
   window.addEventListener("keydown", function (e) {
-    if (e.key === "F5" && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-      if (state && state.phase !== "title") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        toggleSaveDrawer();
-      }
-      return;
-    }
     if (saveDrawerOpen) {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -5645,6 +5637,13 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (!shipPackAnim) {
       shipLidPivot.rotation.x = sealed ? 0.0 : -1.65;
       sealedLidPivot.rotation.x = 0.0;
+    } else {
+      // Mid-close: pose the lid where the close animation has it. Without this the sealed lid is drawn shut
+      // for the first frame after packing, then jumps open and closes again.
+      const lidT = Math.min(1, (performance.now() - shipPackAnimStartMs) / 800);
+      const lidK = lidT * lidT * (3 - 2 * lidT);
+      shipLidPivot.rotation.x = -1.65 * (1 - lidK);
+      sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
     }
     if (sealed) {
       const boxObj = glbBox ? glbShipBox : shipGroup;
@@ -5762,7 +5761,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   function setCameraMode(mode) {
     cameraMode = mode;
     FP.setMode(mode === "fp");
-    if (mode === "fp") FP.requestLook();
+    // Mouse look takes the pointer, so it waits while the Act 1 ending card needs the cursor for its buttons.
+    const endingUp = document.getElementById("act1Ending");
+    if (mode === "fp" && !(endingUp && !endingUp.classList.contains("hidden"))) FP.requestLook();
     document.body.classList.toggle("workbenchActive", mode === "workbench");
     document.body.classList.toggle("stationActive", mode === "dyno" || mode === "ship" || mode === "phone");
     document.getElementById("benchPanel").classList.toggle("hidden", mode !== "workbench");
@@ -6141,6 +6142,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   document.getElementById("btnCloseBench").addEventListener("click", function () { setCameraMode("fp"); });
 
   // ===================== Benchtop Thermal Dyno Rig & Eureka Moment =====================
+  // Real seconds for one thermal cycle (22 C to the top of the sweep). The game compresses about 20 minutes
+  // of heating; the stroke must be slow enough to watch the pin move.
+  const DYNO_CYCLE_SEC = 30;
   function renderDynoUI() {
     const d = state.dyno;
     document.getElementById("dynoTemp").textContent = d.tempC.toFixed(1) + " C";
@@ -6149,10 +6153,15 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     document.getElementById("dynoEff").textContent = "+" + d.efficiencyGainPct.toFixed(1) + "%";
     document.getElementById("dynoProgressFill").style.width = Math.round(d.progress * 100) + "%";
 
+    // Once the prototype is boxed or gone, the rig is empty: no result card, no button that acts on it.
+    const protoStage = WORLD.getPrototypeStage(state);
+    const rigEmpty = protoStage === "packed" || protoStage === "in_transit" || protoStage === "delivered";
     const canRun = state.installedParts.length === 20 && !d.running && !d.completed;
     const btnRun = document.getElementById("btnRunDyno");
     btnRun.disabled = !canRun;
-    btnRun.textContent = d.completed
+    btnRun.textContent = rigEmpty
+      ? (protoStage === "packed" ? "Rig Empty: Prototype Packed" : "Rig Empty: Prototype with Meridian Auto")
+      : d.completed
       ? "Thermal Cycle Passed (88.0 C)"
       : d.running
         ? "Running Coolant Sweep..."
@@ -6160,7 +6169,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
           ? ("Assemble 20 Parts First (" + state.installedParts.length + "/20)")
           : "Run 85C Thermal Cycle";
 
-    document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed);
+    document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed || rigEmpty);
     document.getElementById("btnGoPack").classList.toggle("hidden", !d.completed || state.packedPrototype);
     drawDynoGauge(d.tempC, d.efficiencyGainPct, d.strokeMm);
   }
@@ -6410,14 +6419,16 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     setTimeout(function () { AudioMgr.playSfx("sfx_phone_hangup"); }, 220);
     AudioMgr.playMusic("m_workshop");
     saveState();
-    setCameraMode("fp");
-    updateHud();
     if (res.act1Complete) {
       const ending = WORLD.getAct1Summary(state);
       AudioMgr.playVoice("v_act1_end", "Narrator", ending.closingLine);
       showAct1Ending();
+      setCameraMode("fp");
+      updateHud();
       return;
     }
+    setCameraMode("fp");
+    updateHud();
     AudioMgr.playVoice("v_after_call", "Narrator", "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor.");
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.onPilotPOAccepted();
   });
@@ -7376,7 +7387,18 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   document.getElementById("btnStart").addEventListener("click", function () { beginSession(null); });
   document.getElementById("btnContinue").addEventListener("click", function () { if (savedCampaign) beginSession(savedCampaign); });
+  // Erasing a saved run takes a second click within 4 s; the button says what it will do.
+  let startFreshArmedUntil = 0;
   document.getElementById("btnStartFresh").addEventListener("click", function () {
+    const btn = document.getElementById("btnStartFresh");
+    if (Date.now() > startFreshArmedUntil) {
+      startFreshArmedUntil = Date.now() + 4000;
+      btn.textContent = "Erase Saved Run? Click Again";
+      setTimeout(function () { if (Date.now() >= startFreshArmedUntil) btn.textContent = "Start Fresh"; }, 4100);
+      return;
+    }
+    startFreshArmedUntil = 0;
+    btn.textContent = "Start Fresh";
     if (SAVE) SAVE.clearStorage();
     savedCampaign = null;
     beginSession(null);
@@ -7638,7 +7660,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
     // 5. Thermal Dyno simulation tick + Rotameter float & Eureka bloom
     if (state.dyno.running) {
-      const stepRes = SIM.stepDynoCycle(state, dt * 0.24);
+      const stepRes = SIM.stepDynoCycle(state, dt / DYNO_CYCLE_SEC);
       state = stepRes.state;
       renderDynoUI();
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.updateDynoState(state.dyno);
@@ -7801,7 +7823,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       if (act1Hit) document.getElementById("interactText").textContent = act1Hit.label;
       if (lookdevPipeline) lookdevPipeline.setFocus(act1rt.focusDistance(), 1.24);
     } else if (cameraMode === "fp") {
+      const endingCard = document.getElementById("act1Ending");
       const modalOpen = saveDrawerOpen ||
+        (endingCard && !endingCard.classList.contains("hidden")) ||
         !document.getElementById("factoryModal").classList.contains("hidden") ||
         (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen());
       const aim = FP.update(dt, !modalOpen);
