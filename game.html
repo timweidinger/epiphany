@@ -5570,6 +5570,40 @@ window.EPI_BOOT = (function () {
   function garageGateTick(nowMs) { return garageGate.tick(nowMs); }
   function whenGarageReady(fn) { garageGate.whenReady(fn); }
   function startGarageSession() { garageGate.startSession(); }
+
+  // Prologue loading, only behind the developer switch. The lot (plant_lot.glb once epi-plant ships it, the
+  // stand-in mount until then, plus the player's car, which the garage reuses from cache) downloads at boot;
+  // the plant interior downloads while the player crosses the lot, and the garage while they drive home.
+  // Whoever mounts a space calls prologueSpaces.enter(spaceId, hooks) for its loading screen.
+  const PROLOGUE_GLBS = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
+  const prologueSpaces = SIM.isPrologueEnabled() && PERF && PERF.createSpaceLoader ? PERF.createSpaceLoader({
+    cache: PERF.sharedAssetCache,
+    boot: BOOT,
+    fallbackBytes: ASSET_MANIFEST.glbBytes,
+    isAvailable: function (url) { return PROLOGUE_GLBS.indexOf(url) !== -1; },
+    spaces: {
+      plant_lot: { files: ["assets/plant_lot.glb", "assets/garage_car.glb"], texts: { downloading: "Downloading the plant lot", ready: "Lot ready" } },
+      plant_interior: { files: ["assets/plant_interior.glb"], texts: { downloading: "Downloading the plant", ready: "Plant ready" } },
+      garage: { files: ["assets/garage_shell.glb", "assets/garage_car.glb", "assets/garage.glb", "assets/thermolock82.glb"], texts: { downloading: "Downloading garage models", ready: "Garage ready" } }
+    },
+    phases: {
+      lot: { space: "plant_lot", prefetch: ["plant_interior"] },
+      drive: { prefetch: ["garage"] }
+    }
+  }) : null;
+  if (prologueSpaces) prologueSpaces.prefetch("plant_lot");
+  // With the prologue on, a file the lot already fetched is parsed from that copy instead of downloaded again.
+  function loadPrologueShared(loader, file, onLoad, onProgress, onError) {
+    if (!prologueSpaces) return loader.load(file, onLoad, onProgress, onError);
+    PERF.sharedAssetCache.fetchArrayBuffer(file, onProgress).then(function (buf) {
+      loader.parse(buf.slice(0), file.slice(0, file.lastIndexOf("/") + 1), onLoad, onError);
+    }, onError);
+  }
+  function prologueLoadingTick() {
+    if (!prologueSpaces) return;
+    const v = WORLD && WORLD.getPrologueView ? WORLD.getPrologueView(state) : null;
+    if (v && v.active) prologueSpaces.onPhase(v.phase);
+  }
   function leaveGarageGate() { garageGate.leave(); }
   function garageInputBlocked() { return garageGate.inputBlocked(); }
 
@@ -5809,16 +5843,38 @@ window.EPI_BOOT = (function () {
         if (dynoObj) interactables.push({ id: "dyno", label: "Dyno rig", mesh: dynoObj, also: stationProps("prop_dyno_gauge"), live: stationProps("dyno_fluid", "dyno_gauge_needle", dynoReplicaHolder), action: function () { setCameraMode("dyno"); } });
         if (shipObj) interactables.push({ id: "ship", label: "Shipping box", mesh: shipObj, live: stationProps("prop_ship_lid", shipReplicaHolder, sealedLidPivot), action: function () { setCameraMode("ship"); } });
         if (phoneObj) interactables.push({ id: "phone", label: "Wall phone", mesh: phoneObj, live: stationProps("prop_phone_handset"), action: function () { setCameraMode("phone"); } });
-        // The engine-bay prompt counts only crosshair hits inside the open bay (car frame, nose toward -z): not the
-        // roof, the doors, the raised hood or the bumper.
-        // The bay volume itself also counts, so looking into a gap between engine parts still finds the bay.
+        // The engine-bay prompt counts crosshair hits on the bay's own parts (meshes under car_engine_bay in the
+        // detailed car) and anywhere inside the bay volume, which also counts on its own so looking into a gap
+        // between parts still finds the bay; not the roof, the doors, the raised hood or the bumper. The volume
+        // comes from the car's bay landmarks (core support, cowl, strut towers) in the car's frame, nose toward -z;
+        // the box below is what they give, for the plain car that has none.
         const bayPoint = new THREE.Vector3();
-        const engineBay = { object: carObj, box: new THREE.Box3(new THREE.Vector3(-0.78, 0.45, -2.08), new THREE.Vector3(0.78, 1.0, -1.12)) };
-        const inEngineBay = function (p) { return engineBay.box.containsPoint(carObj.worldToLocal(bayPoint.copy(p))); };
-        if (carObj && !act1Enabled) interactables.push({ id: "sedan", label: "Engine bay", mesh: carObj, acceptHit: inEngineBay, hitBox: engineBay, action: function () {
+        const sedan = { id: "sedan", label: "Engine bay", mesh: carObj, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
-        }});
+        }};
+        const bayBox = new THREE.Box3(new THREE.Vector3(-0.78, 0.45, -2.08), new THREE.Vector3(0.78, 1.0, -1.12));
+        let bayBoxCar = null;
+        const engineBay = {
+          get object() { return sedan.mesh; },
+          get box() {
+            if (bayBoxCar === sedan.mesh) return bayBox;
+            bayBoxCar = sedan.mesh;
+            const at = function (name) { const o = sedan.mesh.getObjectByName("car_bay_" + name); return o ? o.position : null; };
+            const core = at("core_support"), cowl = at("cowl"), left = at("strut_tower_l"), right = at("strut_tower_r");
+            if (core && cowl && left && right) {
+              bayBox.min.set(left.x - 0.215, Math.min(core.y, cowl.y, left.y, right.y) - 0.25, core.z - 0.13);
+              bayBox.max.set(right.x + 0.215, Math.max(core.y, cowl.y, left.y, right.y) + 0.12, cowl.z - 0.14);
+            }
+            return bayBox;
+          }
+        };
+        sedan.hitBox = engineBay;
+        sedan.acceptHit = function (p, mesh) {
+          for (let o = mesh; o && o !== sedan.mesh; o = o.parent) if (o.name === "car_engine_bay") return true;
+          return engineBay.box.containsPoint(sedan.mesh.worldToLocal(bayPoint.copy(p)));
+        };
+        if (carObj && !act1Enabled) interactables.push(sedan);
         if (doorObj) interactables.push({ id: "house_door", label: "Go inside and sleep", mesh: doorObj, action: function () { triggerSleep(); } });
         // Before the static merge below, so the replaced garage.glb nodes are still findable by name
         if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
@@ -5859,7 +5915,7 @@ window.EPI_BOOT = (function () {
       if (!window.EPIPHANY_GARAGE_WORLD || glbs.indexOf(file) === -1) return;
       window.EPIPHANY_GARAGE_WORLD.expect(part);
       expectGarageAsset(part);
-      loader.load(file, function (gltf) {
+      loadPrologueShared(loader, file, function (gltf) {
         window.EPIPHANY_GARAGE_WORLD.attach(part, gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
         if (part === "shell") {
           glbGarageShellLoaded = true;
@@ -8205,6 +8261,61 @@ window.EPI_BOOT = (function () {
     AudioMgr.playSfx("sfx_order_chime");
   }
 
+  // ===================== Prologue plant =====================
+  // plant_3d.js loads on the first enterPlant call, and only with the prologue switch on (SIM.isPrologueEnabled).
+  let plant = null;
+  let plantActive = false;
+
+  function loadPlantModule() {
+    if (plant) return Promise.resolve(plant);
+    return new Promise(function (resolve, reject) {
+      const s = document.createElement("script");
+      s.src = "plant_3d.js";
+      s.onload = function () {
+        plant = window.EPIPHANY_PLANT_3D.createPlant3D({ renderer: renderer });
+        resolve(plant);
+      };
+      s.onerror = function () { reject(new Error("plant_3d.js failed to load")); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function enterPlant(space, opts) {
+    if (plantActive || !SIM.isPrologueEnabled()) return Promise.resolve(null);
+    return loadPlantModule().then(function () { return mountPlant(space, opts); });
+  }
+
+  function mountPlant(space, opts) {
+    if (plantActive) return Promise.resolve(null);
+    if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
+    if (state.phase === "title") beginSession(null);
+    leaveGarageGate();
+    if (document.pointerLockElement) {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
+    plantActive = true;
+    document.getElementById("hud").classList.add("hidden");
+    document.getElementById("subtitleBar").classList.add("hidden");
+    return plant.mount(space || "lot", opts || {});
+  }
+
+  function exitPlant() {
+    if (!plant || !plantActive) return;
+    plant.unmount();
+    resumeGaragePerf();
+    plantActive = false;
+    renderer.setRenderTarget(null);
+    if (lookdevPipeline) {
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+      lookdevPipeline.setSize(window.innerWidth, window.innerHeight);
+      lookdevPipeline.syncDiagnostics();
+    }
+    document.getElementById("hud").classList.remove("hidden");
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+  }
+
   function exitDepotLot() {
     if (!depotLot || !depotLotActive) return;
     depotLot.unmount();
@@ -8716,9 +8827,15 @@ window.EPI_BOOT = (function () {
       fpsAvg = fpsAvg * 0.92 + (1 / dt) * 0.08;
       frameCount++;
     }
+    prologueLoadingTick();
 
     if (depotLotActive && depotLot) {
       depotLot.tickAndRender(dt, elapsed);
+      return;
+    }
+
+    if (plantActive && plant) {
+      plant.tickAndRender(dt, elapsed);
       return;
     }
 
@@ -9213,6 +9330,7 @@ window.EPI_BOOT = (function () {
   }
 
   window.addEventListener("resize", function () {
+    if (plant && plantActive) plant.resize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -9230,6 +9348,8 @@ window.EPI_BOOT = (function () {
   // Expose deterministic inspection/control API for automated verification
   window.__EPIPHANY__ = {
     getState: function () { return state; },
+    // Prologue plant; api is null until the first enter.
+    plant: { enter: enterPlant, exit: exitPlant, isActive: function () { return plantActive; }, get api() { return plant; } },
     // Act 1 HUD hooks for story beats: close-ups hide the prompt, discovery steps count as progress.
     hud: {
       setCinematic: function (on) { hudCinematic = !!on; document.body.classList.toggle("epiCinematic", hudCinematic); showFpTarget(cameraMode === "fp" ? FP.getTarget() : null); },
@@ -9507,6 +9627,7 @@ window.EPI_BOOT = (function () {
       }
     },
     getGarageGate: function () { return garageGate.getState(); },
+    getPrologueLoading: function () { return prologueSpaces ? prologueSpaces.getStats() : null; },
     ensureCrewGlb: ensureCrewGlb,
     ensureFactoryMachinesGlb: ensureFactoryMachinesGlb,
     getWebGLMemory: function () {
