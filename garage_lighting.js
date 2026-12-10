@@ -299,10 +299,63 @@
     return { capture: capture, captureWhenReady: captureWhenReady, whenReady: function () { return ready; }, dispose: dispose };
   }
 
+  // The car's glass, mirrors and chrome reflect this garage (the shop tubes, the window, the walls) instead of a
+  // generic sky, whose bright patch showed as a white blob on the rear glass: the room seen from the middle of
+  // the car at door-handle height, with the car hidden. The paint keeps the generic sky for now: with this probe
+  // it went dark and muddy, and needs its own tuning.
+  const CAR_REFLECTIVE = /^gw_(car_glass|car_mirror_glass|car_chrome|car_bulb_glass|int_chrome|int_mirror)/i;
+
+  function createCarReflections(opts) {
+    const THREE = opts.THREE;
+    let probe = null;
+    let carRoot = null;
+    let ready = Promise.resolve();
+
+    function probeForCar() {
+      if (!probe) {
+        const c = new THREE.Box3().setFromObject(carRoot).getCenter(new THREE.Vector3());
+        probe = createRoomProbe({ THREE: THREE, renderer: opts.renderer, scene: opts.scene, position: [c.x, 1.0, c.z], size: 256 });
+      }
+      return probe;
+    }
+
+    function capture() {
+      if (!carRoot) return null;
+      const tex = probeForCar().capture([carRoot]);
+      carRoot.traverse(function (o) {
+        if (!o.isMesh || !o.material) return;
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
+          if (m && CAR_REFLECTIVE.test(m.name || "") && m.envMap !== tex) { m.envMap = tex; m.needsUpdate = true; }
+        });
+      });
+      return tex;
+    }
+
+    // Same contract as the dyno's: compile off the main thread, capture on the next frame.
+    function captureWhenReady(root) {
+      if (root) carRoot = root;
+      if (!carRoot) return ready;
+      ready = probeForCar().prepare().then(function () {
+        return new Promise(function (resolve) {
+          requestAnimationFrame(function () { capture(); resolve(); });
+        });
+      });
+      return ready;
+    }
+
+    function dispose() {
+      if (probe) probe.dispose();
+      probe = null;
+    }
+
+    return { capture: capture, captureWhenReady: captureWhenReady, whenReady: function () { return ready; }, dispose: dispose };
+  }
+
   return {
     install: install,
     createRoomProbe: createRoomProbe,
     createDynoReflections: createDynoReflections,
+    createCarReflections: createCarReflections,
     BALANCE: BALANCE,
     SHOP_FIXTURE: SHOP_FIXTURE,
     LIGHTMAP_SCALE: LIGHTMAP_SCALE
