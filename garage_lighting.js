@@ -218,6 +218,22 @@
       return envTarget.texture;
     }
 
+    // The first capture compiles every scene material again for rendering into the cube target (linear output,
+    // no tone mapping), about 2 s on the main thread. prepare() runs that compile through compileAsync, which
+    // uses the browser's parallel shader compile, so the capture afterward costs about 30 ms.
+    function prepare() {
+      if (!pmrem) {
+        pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileCubemapShader();
+      }
+      if (typeof renderer.compileAsync !== "function") return Promise.resolve();
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(cubeTarget);
+      let pending;
+      try { pending = renderer.compileAsync(scene, cubeCamera.children[0]); } finally { renderer.setRenderTarget(prev); }
+      return pending.catch(function () {});
+    }
+
     function dispose() {
       cubeTarget.dispose();
       if (envTarget) envTarget.dispose();
@@ -226,7 +242,7 @@
       pmrem = null;
     }
 
-    return { capture: capture, dispose: dispose, get texture() { return envTarget ? envTarget.texture : null; } };
+    return { prepare: prepare, capture: capture, dispose: dispose, get texture() { return envTarget ? envTarget.texture : null; } };
   }
 
   // Reflections for the dyno's sight glass, coolant, bubbles and pressure gauge lens: the room seen from the middle of the coolant
@@ -237,6 +253,27 @@
   function createDynoReflections(opts) {
     const THREE = opts.THREE;
     let probe = null;
+    let ready = Promise.resolve();
+
+    function probeFor(fluidObject) {
+      if (!probe) {
+        const c = new THREE.Box3().setFromObject(fluidObject).getCenter(new THREE.Vector3());
+        probe = createRoomProbe({ THREE: THREE, renderer: opts.renderer, scene: opts.scene, position: [c.x, c.y, c.z], size: 128 });
+      }
+      return probe;
+    }
+
+    // Compiles off the main thread, then captures on the next frame. The returned promise (also whenReady())
+    // resolves once the reflections are in place, for a loading screen to wait on.
+    function captureWhenReady(fluidObject) {
+      if (!fluidObject) return ready;
+      ready = probeFor(fluidObject).prepare().then(function () {
+        return new Promise(function (resolve) {
+          requestAnimationFrame(function () { capture(fluidObject); resolve(); });
+        });
+      });
+      return ready;
+    }
 
     function capture(fluidObject) {
       if (!fluidObject) return null;
@@ -247,9 +284,7 @@
           if (m && DYNO_REFLECTIVE.test(m.name || "")) mats.add(m);
         });
       });
-      const c = new THREE.Box3().setFromObject(fluidObject).getCenter(new THREE.Vector3());
-      if (!probe) probe = createRoomProbe({ THREE: THREE, renderer: opts.renderer, scene: opts.scene, position: [c.x, c.y, c.z], size: 128 });
-      const tex = probe.capture(Array.from(mats));
+      const tex = probeFor(fluidObject).capture(Array.from(mats));
       mats.forEach(function (m) {
         if (m.envMap !== tex) { m.envMap = tex; m.needsUpdate = true; }
       });
@@ -261,7 +296,7 @@
       probe = null;
     }
 
-    return { capture: capture, dispose: dispose };
+    return { capture: capture, captureWhenReady: captureWhenReady, whenReady: function () { return ready; }, dispose: dispose };
   }
 
   return {

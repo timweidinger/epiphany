@@ -3174,7 +3174,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   function scheduleDynoReflections() {
     if (!dynoReflections || !glbGarageLoaded || !glbDynoFluid) return;
     if (window.EPIPHANY_GARAGE_WORLD && !glbGarageShellLoaded) return;
-    requestAnimationFrame(function () { requestAnimationFrame(function () { dynoReflections.capture(glbDynoFluid); }); });
+    return dynoReflections.captureWhenReady(glbDynoFluid);
   }
 
   // ===================== Custom GLSL Volumetric Light Shafts & Atmospheric FX (Root Scene!) =====================
