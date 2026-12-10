@@ -286,3 +286,209 @@ def blank_stack(bm, x, z, n, w=0.9, d=0.55, t=0.0015, y0=0.14, yaw=0.0):
         for bx in (-0.25, 0.25):
             b = P(bx, dz)
             gw.bm_box(bm, (b[0], top + 0.001, b[1]), (0.03, 0.002, d + 0.006), mat=1, rot=rot, uv_scale=1.0)
+
+
+# ---------------------------------------------------------------------------
+# Placed equipment: a local frame (x forward, y up, z to the right) at (x, z) turned by yaw (radians; positive
+# turns +x toward -z, the same as a marker's yaw).
+# ---------------------------------------------------------------------------
+class Frame:
+    def __init__(self, x, z, yaw=0.0):
+        from mathutils import Matrix
+        self.x, self.z = x, z
+        self.c, self.s = math.cos(yaw), math.sin(yaw)
+        self.rot = Matrix.Rotation(yaw, 3, "Z")
+
+    def p(self, dx, y, dz):
+        return (self.x + self.c * dx + self.s * dz, y, self.z - self.s * dx + self.c * dz)
+
+    def d(self, dx, dy, dz):
+        return (self.c * dx + self.s * dz, dy, -self.s * dx + self.c * dz)
+
+    def box(self, bm, x0, x1, y0, y1, z0, z1, mat=0, bevel=0.0, segs=1):
+        c = self.p((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+        gw.bm_box(bm, c, (abs(x1 - x0), abs(y1 - y0), abs(z1 - z0)), mat=mat, bevel=bevel, segs=segs, rot=self.rot, uv_scale=1.0)
+
+    def cyl(self, bm, a, b, r, mat=0, segs=16, r2=None):
+        gw.bm_cyl(bm, self.p(*a), self.p(*b), r, mat=mat, segs=segs, radius2=r2)
+
+    def lathe(self, bm, base, axis, profile, mat=0, segs=24):
+        gw.bm_lathe(bm, self.p(*base), self.d(*axis), profile, mat=mat, segs=segs)
+
+
+# Forklift (3,000 lb LP cushion-tire sit-down truck, the invented TORVIK), forks lowered. Indices: 0 body enamel,
+# 1 dark paint (counterweight, mast, forks), 2 black (tires, seat, guard), 3 bright steel (rims, tank), 4 amber
+# strobe, 5 lens.
+FORKLIFT_TINT = [(1.0, 0.72, 0.5), (0.07, 0.075, 0.08), (0.025, 0.025, 0.025), (0.62, 0.63, 0.64), (1.0, 1.0, 1.0), (0.9, 0.9, 0.85)]
+
+
+def forklift(bm, x, z, yaw):
+    F = Frame(x, z, yaw)
+    # Frame, counterweight (rounded at the back), engine hood under the seat, cowl and fenders.
+    F.box(bm, -0.95, 0.78, 0.12, 0.6, -0.49, 0.49, 0, bevel=0.02)
+    F.box(bm, -1.18, -0.6, 0.1, 1.08, -0.535, 0.535, 1, bevel=0.07, segs=3)
+    F.box(bm, -0.62, 0.22, 0.6, 0.94, -0.47, 0.47, 0, bevel=0.03, segs=2)
+    F.box(bm, 0.2, 0.62, 0.6, 1.06, -0.47, 0.47, 0, bevel=0.03, segs=2)
+    for s in (-1, 1):
+        F.box(bm, 0.28, 0.82, 0.6, 0.66, s * 0.33, s * 0.54, 0, bevel=0.01)
+    F.box(bm, -0.12, 0.22, 0.28, 0.32, -0.47, 0.47, 2)
+    # Seat and backrest, hip restraints.
+    F.box(bm, -0.55, -0.08, 0.94, 1.04, -0.24, 0.24, 2, bevel=0.03, segs=2)
+    F.box(bm, -0.64, -0.54, 1.02, 1.45, -0.24, 0.24, 2, bevel=0.03, segs=2)
+    for s in (-1, 1):
+        F.box(bm, -0.5, -0.2, 1.04, 1.16, s * 0.24, s * 0.28, 2)
+    # Steering column and wheel, the hydraulic levers.
+    F.cyl(bm, (0.42, 1.06, 0.0), (0.2, 1.36, 0.0), 0.03, 2, segs=10)
+    ax = (-0.56, 0.83, 0.0)
+    F.lathe(bm, (0.2, 1.36, 0.0), ax, [(0.15, -0.016), (0.18, -0.016), (0.18, 0.016), (0.15, 0.016), (0.15, -0.016)], mat=2, segs=24)
+    for k in range(3):
+        F.cyl(bm, (0.5, 1.06, 0.12 + k * 0.06), (0.4, 1.28, 0.12 + k * 0.06), 0.008, 2, segs=6)
+        F.cyl(bm, (0.4, 1.28, 0.12 + k * 0.06), (0.39, 1.31, 0.12 + k * 0.06), 0.02, 2, segs=8)
+    # Wheels: cushion tires on steel rims.
+    for (wx, r, w, tz) in ((0.55, 0.265, 0.18, 0.42), (-0.82, 0.205, 0.13, 0.38)):
+        for s in (-1, 1):
+            F.cyl(bm, (wx, r, s * (tz - w / 2)), (wx, r, s * (tz + w / 2)), r, 2, segs=28)
+            F.cyl(bm, (wx, r, s * (tz + w / 2)), (wx, r, s * (tz + w / 2 + 0.006)), r * 0.62, 3, segs=20)
+            for k in range(6):
+                a = k * math.pi / 3
+                F.cyl(bm, (wx + math.cos(a) * r * 0.42, r + math.sin(a) * r * 0.42, s * (tz + w / 2 + 0.006)),
+                      (wx + math.cos(a) * r * 0.42, r + math.sin(a) * r * 0.42, s * (tz + w / 2 + 0.016)), 0.014, 3, segs=6)
+    # Overhead guard: raked posts, side rails and cross slats.
+    for s in (-1, 1):
+        F.cyl(bm, (0.52, 0.95, s * 0.45), (0.58, 2.1, s * 0.45), 0.03, 2, segs=8)
+        F.cyl(bm, (-0.88, 1.0, s * 0.45), (-0.78, 2.1, s * 0.45), 0.03, 2, segs=8)
+        F.box(bm, -0.84, 0.64, 2.06, 2.13, s * 0.42, s * 0.48, 2)
+    for k in range(9):
+        xx = -0.78 + k * 0.165
+        F.box(bm, xx - 0.025, xx + 0.025, 2.1, 2.14, -0.47, 0.47, 2)
+    F.cyl(bm, (-0.72, 2.14, 0.36), (-0.72, 2.22, 0.36), 0.05, 4, segs=14)
+    for s in (-1, 1):
+        F.cyl(bm, (0.6, 1.62, s * 0.45), (0.66, 1.62, s * 0.45), 0.05, 5, segs=12)
+    # Mast: outer and inner channels, crossheads, lift cylinder and chains, tilt cylinders.
+    for s in (-1, 1):
+        F.box(bm, 0.84, 0.95, 0.08, 2.08, s * 0.28, s * 0.4, 1)
+        F.box(bm, 0.95, 1.03, 0.14, 2.02, s * 0.22, s * 0.3, 1)
+        F.cyl(bm, (0.45, 0.55, s * 0.36), (0.84, 0.95, s * 0.36), 0.045, 1, segs=10)
+        F.cyl(bm, (0.98, 0.5, s * 0.12), (0.98, 2.0, s * 0.12), 0.012, 3, segs=6)
+    for y in (0.1, 1.15, 2.0):
+        F.box(bm, 0.84, 0.95, y, y + 0.09, -0.4, 0.4, 1)
+    F.cyl(bm, (0.92, 0.12, 0.0), (0.92, 1.95, 0.0), 0.05, 3, segs=12)
+    # Carriage, load backrest, forks resting on the floor.
+    F.box(bm, 1.03, 1.08, 0.06, 0.46, -0.5, 0.5, 1)
+    for zz in np.arange(-0.48, 0.49, 0.16):
+        F.box(bm, 1.04, 1.07, 0.46, 1.25, zz - 0.012, zz + 0.012, 1)
+    F.box(bm, 1.03, 1.08, 1.22, 1.28, -0.5, 0.5, 1)
+    for s in (-1, 1):
+        F.box(bm, 1.08, 1.13, 0.02, 0.44, s * 0.3 - 0.05, s * 0.3 + 0.05, 1)
+        F.box(bm, 1.08, 2.15, 0.0, 0.045, s * 0.3 - 0.05, s * 0.3 + 0.05, 1)
+    # LP tank across the counterweight on its cradle, the hose to the regulator.
+    F.lathe(bm, (-0.86, 1.33, -0.4), (0, 0, 1), [(0.0, 0.0), (0.1, 0.02), (0.15, 0.07), (0.155, 0.12), (0.155, 0.68), (0.15, 0.73), (0.1, 0.78),
+                                                  (0.0, 0.8)], mat=3, segs=24)
+    F.cyl(bm, (-0.86, 1.33, 0.4), (-0.86, 1.33, 0.48), 0.03, 3, segs=10)
+    for zz in (-0.25, 0.25):
+        F.box(bm, -0.9, -0.82, 1.08, 1.2, zz - 0.03, zz + 0.03, 1)
+        F.lathe(bm, (-0.86, 1.33, zz - 0.02), (0, 0, 1), [(0.158, 0.0), (0.168, 0.0), (0.168, 0.04), (0.158, 0.04), (0.158, 0.0)], mat=1, segs=24)
+    gw.bm_tube(bm, [F.p(-0.86, 1.33, 0.48), F.p(-0.75, 1.2, 0.48), F.p(-0.6, 1.0, 0.4)], 0.01, mat=2, segs=6)
+    return F
+
+
+def forklift_lettering(m, name_prefix, F, parent):
+    """TORVIK on the counterweight's back and the hood's sides, the capacity on the cowl."""
+    objs = []
+    o = pc.text_object(name_prefix + "_brand_back", "TORVIK", 0.11, m["plastic"], F.p(-1.181, 0.78, 0.0), F.d(0, 0, 1), (0, 1, 0), depth=0.003,
+                       parent=parent)
+    objs.append(o)
+    for s in (-1, 1):
+        o = pc.text_object(f"{name_prefix}_brand_{'l' if s < 0 else 'r'}", "TORVIK", 0.07, m["plastic"], F.p(-0.2, 0.74, s * 0.471),
+                           F.d(s * 1, 0, 0), (0, 1, 0), depth=0.002, parent=parent)
+        objs.append(o)
+    o = pc.text_object(name_prefix + "_capacity", "3000 LB", 0.035, m["plastic"], F.p(0.199, 0.98, 0.0), F.d(0, 0, 1), (0, 1, 0), depth=0.001,
+                       parent=parent)
+    objs.append(o)
+    return objs
+
+
+def pallet_rack(bm, x_front, x_back, z0, nbays, bay, levels, height):
+    """Selective pallet rack against a wall: upright frames (0) with bracing, step beams (1) at each level, wire
+    decks handled by the caller. Bays run toward -z from z0."""
+    zs = [z0 - k * (bay + 0.08) for k in range(nbays + 1)]
+    for zf in zs:
+        for xx in (x_front, x_back):
+            B(bm, xx - 0.038, xx + 0.038, 0.0, height, zf - 0.04, zf + 0.04, 0)
+            B(bm, xx - 0.09, xx + 0.09, 0.0, 0.008, zf - 0.07, zf + 0.07, 0)
+        y = 0.25
+        up = True
+        while y < height - 0.6:
+            a = (x_front, y) if up else (x_back, y)
+            b = (x_back, y + 0.6) if up else (x_front, y + 0.6)
+            gw.bm_cyl(bm, (a[0], a[1], zf), (b[0], b[1], zf), 0.016, mat=0, segs=6)
+            y += 0.6
+            up = not up
+    for k in range(nbays):
+        za, zb = zs[k] - 0.04, zs[k + 1] + 0.04
+        for yl in levels:
+            for xx in (x_front, x_back):
+                B(bm, xx - 0.025, xx + 0.025, yl - 0.11, yl, zb, za, 1)
+    return zs
+
+
+def wire_partition(bm, pts, height, post_mat=0):
+    """Posts (0) along a polyline of (x, z); the mesh panels are added by the caller as quads."""
+    for (x, zz) in pts:
+        B(bm, x - 0.025, x + 0.025, 0.0, height, zz - 0.025, zz + 0.025, post_mat)
+        B(bm, x - 0.07, x + 0.07, 0.0, 0.008, zz - 0.07, zz + 0.07, post_mat)
+
+
+def water_cooler(bm, x, z_wall, facing=-1):
+    """Wall-hung electric water cooler: stainless basin (1), beige cabinet (0), bubbler, push bar, drain."""
+    F = Frame(x, z_wall, 0.0)
+    d = facing
+    F.box(bm, -0.24, 0.24, 0.48, 0.84, 0.0, d * 0.42, 0, bevel=0.02)
+    F.box(bm, -0.25, 0.25, 0.84, 0.97, 0.0, d * 0.46, 1, bevel=0.015)
+    F.box(bm, -0.2, 0.2, 0.9, 0.975, d * 0.05, d * 0.4, 2)
+    F.cyl(bm, (0.0, 0.94, d * 0.18), (0.0, 1.02, d * 0.18), 0.018, 1, segs=10)
+    F.box(bm, -0.16, 0.16, 0.86, 0.9, d * 0.46, d * 0.48, 1)
+    F.box(bm, -0.18, 0.18, 0.97, 1.05, 0.0, d * 0.03, 1)
+    F.cyl(bm, (0.0, 0.48, d * 0.1), (0.0, 0.2, d * 0.1), 0.02, 1, segs=8)
+    F.cyl(bm, (0.0, 0.2, d * 0.1), (0.0, 0.2, 0.0), 0.02, 1, segs=8)
+
+
+def drum(bm, x, z, liner=True):
+    """A 55-gallon drum used as a trash barrel (0 paint, 1 liner): rolling hoops, the liner folded over the rim."""
+    gw.bm_lathe(bm, (x, 0.0, z), (0, 1, 0), [(0.0, 0.01), (0.27, 0.0), (0.285, 0.015), (0.285, 0.29), (0.293, 0.3), (0.293, 0.32), (0.285, 0.33),
+                                              (0.285, 0.58), (0.293, 0.59), (0.293, 0.61), (0.285, 0.62), (0.285, 0.86), (0.29, 0.875), (0.29, 0.885),
+                                              (0.275, 0.885), (0.275, 0.12), (0.0, 0.12)], mat=0, segs=32)
+    if liner:
+        gw.bm_lathe(bm, (x, 0.0, z), (0, 1, 0), [(0.27, 0.5), (0.272, 0.88), (0.3, 0.9), (0.302, 0.8), (0.3, 0.78)], mat=1, segs=32)
+        gw.bm_lathe(bm, (x, 0.0, z), (0, 1, 0), [(0.0, 0.52), (0.27, 0.5)], mat=1, segs=32)
+
+
+def drum_fan(bm, x, z, yaw):
+    """Pedestal drum fan: wheeled base (0), yoke, drum; the grilles are added separately. 0 gray paint, 1 dark."""
+    F = Frame(x, z, yaw)
+    for a in (0.0, math.pi / 2):
+        F.box(bm, -0.4 * math.cos(a) - 0.03, 0.4 * math.cos(a) + 0.03, 0.04, 0.1, -0.4 * math.sin(a) - 0.03, 0.4 * math.sin(a) + 0.03, 0)
+    for (dx, dz) in ((0.4, 0), (-0.4, 0), (0, 0.4), (0, -0.4)):
+        F.cyl(bm, (dx, 0.04, dz - 0.03), (dx, 0.04, dz + 0.03), 0.04, 1, segs=10)
+    F.cyl(bm, (0.0, 0.1, 0.0), (0.0, 1.05, 0.0), 0.03, 0, segs=10)
+    for s in (-1, 1):
+        F.box(bm, -0.03, 0.03, 1.05, 1.45, s * 0.5, s * 0.53, 0)
+    F.box(bm, -0.03, 0.03, 1.02, 1.06, -0.53, 0.53, 0)
+    # Drum (axis along +x), motor at the back, three blades.
+    F.lathe(bm, (-0.18, 1.45, 0.0), (1, 0, 0), [(0.47, 0.0), (0.5, 0.0), (0.5, 0.34), (0.47, 0.34), (0.47, 0.0)], mat=0, segs=36)
+    F.cyl(bm, (-0.35, 1.45, 0.0), (-0.12, 1.45, 0.0), 0.12, 1, segs=16)
+    for k in range(3):
+        a = k * 2 * math.pi / 3
+        F.box(bm, 0.0, 0.02, 1.45 + math.sin(a) * 0.24 - 0.09, 1.45 + math.sin(a) * 0.24 + 0.09, math.cos(a) * 0.24 - 0.2, math.cos(a) * 0.24 + 0.2, 1)
+    return F
+
+
+def wire_basket(bm, x, y0, z, w=1.2, d=1.0, h=0.85):
+    """Collapsible wire container frame (0) on its feet; the mesh sides are added by the caller."""
+    for (dx, dz) in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+        B(bm, x + dx * w / 2 - 0.03, x + dx * w / 2 + 0.03, y0, y0 + h + 0.1, z + dz * d / 2 - 0.03, z + dz * d / 2 + 0.03, 0)
+    for yy in (y0 + 0.1, y0 + h + 0.07):
+        for s in (-1, 1):
+            B(bm, x - w / 2, x + w / 2, yy - 0.015, yy + 0.015, z + s * d / 2 - 0.012, z + s * d / 2 + 0.012, 0)
+            B(bm, x + s * w / 2 - 0.012, x + s * w / 2 + 0.012, yy - 0.015, yy + 0.015, z - d / 2, z + d / 2, 0)
+    B(bm, x - w / 2, x + w / 2, y0 + 0.1, y0 + 0.11, z - d / 2, z + d / 2, 0)
