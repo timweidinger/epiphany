@@ -297,7 +297,7 @@ test("createCameraOpticsPipeline wires 4x MSAA HDR, DepthTexture, SSAO, Bokeh Do
   assert.ok(disposed.includes("BloomTargets"), "Must dispose bloom targets");
   assert.ok(disposed.includes("BloomCopy"), "Must dispose bloom copy material");
   assert.equal(disposed.filter((x) => x === "MultisampleTarget").length, 2, "Must dispose both composer MSAA render targets");
-  assert.equal(disposed.filter((x) => x === "ShaderPassMat").length, 4, "Must dispose SSAO, SSR, DoF, and DSLRGrade shader materials");
+  assert.equal(disposed.filter((x) => x === "ShaderPassMat").length, 5, "Must dispose SSAO, SSR, DoF, autofocus, and DSLRGrade shader materials");
 });
 
 test("Bilateral-denoised half-res SSAO runs raw AO + H/V plane-aware bilateral blur, resizes cleanly, and disposes with zero GPU leaks", () => {

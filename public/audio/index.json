@@ -260,13 +260,573 @@
     "voice": "narrator",
     "text": "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor."
   },
+  "n_open": {
+    "file": "n_open.mp3",
+    "kind": "voice",
+    "durationSec": 5.27,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
+    "bytes": 63991,
+    "voice": "narrator",
+    "text": "They let you go on a Friday. By Saturday the car was leaking too."
+  },
+  "n_wait": {
+    "file": "n_wait.mp3",
+    "kind": "voice",
+    "durationSec": 5.01,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.5,
+    "bytes": 60857,
+    "voice": "narrator",
+    "text": "You had an hour to sit there. Mostly you thought about money."
+  },
+  "n_found": {
+    "file": "n_found.mp3",
+    "kind": "voice",
+    "durationSec": 4.69,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.4,
+    "bytes": 57095,
+    "voice": "narrator",
+    "text": "Most men would've bought the part. You went and found a thermometer."
+  },
+  "n_day1": {
+    "file": "n_day1.mp3",
+    "kind": "voice",
+    "durationSec": 4.04,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.4,
+    "bytes": 49258,
+    "voice": "narrator",
+    "text": "You went in that night with a number on a piece of tape."
+  },
+  "n_proto1": {
+    "file": "n_proto1.mp3",
+    "kind": "voice",
+    "durationSec": 4.05,
+    "lufs": -16.0,
+    "truePeakDbtp": -2.5,
+    "bytes": 49572,
+    "voice": "narrator",
+    "text": "Your father used to say the first one always leaks."
+  },
+  "n_proto2": {
+    "file": "n_proto2.mp3",
+    "kind": "voice",
+    "durationSec": 2.12,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
+    "bytes": 26375,
+    "voice": "narrator",
+    "text": "The second one taught you more than the first."
+  },
+  "n_day2": {
+    "file": "n_day2.mp3",
+    "kind": "voice",
+    "durationSec": 5.35,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.3,
+    "bytes": 64932,
+    "voice": "narrator",
+    "text": "Nine hundred forty dollars was most of what they paid you to leave."
+  },
+  "n_days": {
+    "file": "n_days.mp3",
+    "kind": "voice",
+    "durationSec": 3.58,
+    "lufs": -16.0,
+    "truePeakDbtp": -2.5,
+    "bytes": 43929,
+    "voice": "narrator",
+    "text": "Three days is a long time with nowhere to be."
+  },
+  "n_eureka": {
+    "file": "n_eureka.mp3",
+    "kind": "voice",
+    "durationSec": 5.69,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.4,
+    "bytes": 69007,
+    "voice": "narrator",
+    "text": "Eighty-two degrees, same as the old one. Only this one would last."
+  },
+  "n_sent": {
+    "file": "n_sent.mp3",
+    "kind": "voice",
+    "durationSec": 3.84,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.5,
+    "bytes": 46750,
+    "voice": "narrator",
+    "text": "You sent it off with the numbers in the box. Then you waited."
+  },
+  "n_close": {
+    "file": "n_close.mp3",
+    "kind": "voice",
+    "durationSec": 4.82,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
+    "bytes": 58662,
+    "voice": "narrator",
+    "text": "Twelve units. It wasn't much. It was the first order you ever had."
+  },
+  "n_ring": {
+    "file": "n_ring.mp3",
+    "kind": "voice",
+    "durationSec": 3.4,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.5,
+    "bytes": 41735,
+    "voice": "narrator",
+    "text": "The phone rang at six-forty on Tuesday morning."
+  },
+  "h_check_car": {
+    "file": "h_check_car.mp3",
+    "kind": "voice",
+    "durationSec": 1.33,
+    "lufs": -19.0,
+    "truePeakDbtp": -6.0,
+    "bytes": 16657,
+    "voice": "narrator_hint",
+    "text": "Go see about that car."
+  },
+  "h_find_drip": {
+    "file": "h_find_drip.mp3",
+    "kind": "voice",
+    "durationSec": 1.98,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.3,
+    "bytes": 24494,
+    "voice": "narrator_hint",
+    "text": "Something's dripping under the front end."
+  },
+  "h_check_fluid": {
+    "file": "h_check_fluid.mp3",
+    "kind": "voice",
+    "durationSec": 1.96,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.5,
+    "bytes": 24494,
+    "voice": "narrator_hint",
+    "text": "Dab that puddle. See what it is."
+  },
+  "h_add_dye": {
+    "file": "h_add_dye.mp3",
+    "kind": "voice",
+    "durationSec": 2.29,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.8,
+    "bytes": 28256,
+    "voice": "narrator_hint",
+    "text": "Dye in the reservoir, then top it off."
+  },
+  "h_raise_door": {
+    "file": "h_raise_door.mp3",
+    "kind": "voice",
+    "durationSec": 2.22,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.9,
+    "bytes": 27629,
+    "voice": "narrator_hint",
+    "text": "Get that big door up before you start her."
+  },
+  "h_run_engine": {
+    "file": "h_run_engine.mp3",
+    "kind": "voice",
+    "durationSec": 1.42,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.7,
+    "bytes": 17911,
+    "voice": "narrator_hint",
+    "text": "Let her idle ten minutes."
+  },
+  "h_clip_thermo": {
+    "file": "h_clip_thermo.mp3",
+    "kind": "voice",
+    "durationSec": 2.01,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.7,
+    "bytes": 24808,
+    "voice": "narrator_hint",
+    "text": "Clip the thermometer on the upper hose."
+  },
+  "h_shut_off": {
+    "file": "h_shut_off.mp3",
+    "kind": "voice",
+    "durationSec": 1.36,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.9,
+    "bytes": 17284,
+    "voice": "narrator_hint",
+    "text": "Go on and shut her off."
+  },
+  "h_lower_door": {
+    "file": "h_lower_door.mp3",
+    "kind": "voice",
+    "durationSec": 2.35,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.2,
+    "bytes": 29196,
+    "voice": "narrator_hint",
+    "text": "Bring the door down. You need it dark."
+  },
+  "h_make_dark": {
+    "file": "h_make_dark.mp3",
+    "kind": "voice",
+    "durationSec": 2.64,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.3,
+    "bytes": 32331,
+    "voice": "narrator_hint",
+    "text": "Kill the lights. Dye shows in the dark."
+  },
+  "h_trace_glow": {
+    "file": "h_trace_glow.mp3",
+    "kind": "voice",
+    "durationSec": 1.92,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.5,
+    "bytes": 23867,
+    "voice": "narrator_hint",
+    "text": "Follow that glow with the flashlight."
+  },
+  "h_light_on": {
+    "file": "h_light_on.mp3",
+    "kind": "voice",
+    "durationSec": 1.45,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.5,
+    "bytes": 18225,
+    "voice": "narrator_hint",
+    "text": "Get the lights back on."
+  },
+  "h_read_manual": {
+    "file": "h_read_manual.mp3",
+    "kind": "voice",
+    "durationSec": 2.5,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.1,
+    "bytes": 30764,
+    "voice": "narrator_hint",
+    "text": "The manual's on the shelf. Read up first."
+  },
+  "h_let_cool": {
+    "file": "h_let_cool.mp3",
+    "kind": "voice",
+    "durationSec": 2.59,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.6,
+    "bytes": 32017,
+    "voice": "narrator_hint",
+    "text": "Still too hot. Sit a spell and let it cool."
+  },
+  "h_drain": {
+    "file": "h_drain.mp3",
+    "kind": "voice",
+    "durationSec": 2.38,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.1,
+    "bytes": 29510,
+    "voice": "narrator_hint",
+    "text": "Pan under the drain cock, then open it."
+  },
+  "h_remove_valve": {
+    "file": "h_remove_valve.mp3",
+    "kind": "voice",
+    "durationSec": 2.04,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.7,
+    "bytes": 25435,
+    "voice": "narrator_hint",
+    "text": "Clamps, hoses, then the two bolts."
+  },
+  "h_open_it": {
+    "file": "h_open_it.mp3",
+    "kind": "voice",
+    "durationSec": 2.17,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.6,
+    "bytes": 27002,
+    "voice": "narrator_hint",
+    "text": "Put it in the vise and saw it open."
+  },
+  "h_look_inside": {
+    "file": "h_look_inside.mp3",
+    "kind": "voice",
+    "durationSec": 1.54,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.6,
+    "bytes": 19165,
+    "voice": "narrator_hint",
+    "text": "Have a look at what's inside."
+  },
+  "h_clean_core": {
+    "file": "h_clean_core.mp3",
+    "kind": "voice",
+    "durationSec": 2.13,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.3,
+    "bytes": 26375,
+    "voice": "narrator_hint",
+    "text": "Drop that core in the pot to clean it."
+  },
+  "h_call_part": {
+    "file": "h_call_part.mp3",
+    "kind": "voice",
+    "durationSec": 2.32,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.2,
+    "bytes": 28569,
+    "voice": "narrator_hint",
+    "text": "Call the dealer. Number's on the manual."
+  },
+  "h_look_pot": {
+    "file": "h_look_pot.mp3",
+    "kind": "voice",
+    "durationSec": 1.25,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.3,
+    "bytes": 15717,
+    "voice": "narrator_hint",
+    "text": "Go look in that pot."
+  },
+  "h_take_out": {
+    "file": "h_take_out.mp3",
+    "kind": "voice",
+    "durationSec": 1.41,
+    "lufs": -18.9,
+    "truePeakDbtp": -4.7,
+    "bytes": 17598,
+    "voice": "narrator_hint",
+    "text": "Fish it out with the tongs."
+  },
+  "h_measure": {
+    "file": "h_measure.mp3",
+    "kind": "voice",
+    "durationSec": 2.47,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.2,
+    "bytes": 30450,
+    "voice": "narrator_hint",
+    "text": "Thermometer and rule. Measure it proper."
+  },
+  "h_forum": {
+    "file": "h_forum.mp3",
+    "kind": "voice",
+    "durationSec": 1.47,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.8,
+    "bytes": 18538,
+    "voice": "narrator_hint",
+    "text": "Check the forum on the laptop."
+  },
+  "h_old_one": {
+    "file": "h_old_one.mp3",
+    "kind": "voice",
+    "durationSec": 1.78,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.2,
+    "bytes": 22300,
+    "voice": "narrator_hint",
+    "text": "Your old one's in the coffee can."
+  },
+  "h_call_day": {
+    "file": "h_call_day.mp3",
+    "kind": "voice",
+    "durationSec": 2.29,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.9,
+    "bytes": 28256,
+    "voice": "narrator_hint",
+    "text": "That's enough for today. Head inside."
+  },
+  "h_sketch": {
+    "file": "h_sketch.mp3",
+    "kind": "voice",
+    "durationSec": 1.33,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.2,
+    "bytes": 16971,
+    "voice": "narrator_hint",
+    "text": "Get it down on paper."
+  },
+  "h_build_first": {
+    "file": "h_build_first.mp3",
+    "kind": "voice",
+    "durationSec": 1.76,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.6,
+    "bytes": 21986,
+    "voice": "narrator_hint",
+    "text": "Build one from what's in the bin."
+  },
+  "h_test": {
+    "file": "h_test.mp3",
+    "kind": "voice",
+    "durationSec": 1.2,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.5,
+    "bytes": 15090,
+    "voice": "narrator_hint",
+    "text": "Put it on the dyno."
+  },
+  "h_stop_leak": {
+    "file": "h_stop_leak.mp3",
+    "kind": "voice",
+    "durationSec": 1.58,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.3,
+    "bytes": 19792,
+    "voice": "narrator_hint",
+    "text": "Fix that leak right this time."
+  },
+  "h_test_second": {
+    "file": "h_test_second.mp3",
+    "kind": "voice",
+    "durationSec": 1.21,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.5,
+    "bytes": 15404,
+    "voice": "narrator_hint",
+    "text": "Run the second one."
+  },
+  "h_why_sticks": {
+    "file": "h_why_sticks.mp3",
+    "kind": "voice",
+    "durationSec": 2.1,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.2,
+    "bytes": 26062,
+    "voice": "narrator_hint",
+    "text": "Pull it apart. Find why it sticks."
+  },
+  "h_order_parts": {
+    "file": "h_order_parts.mp3",
+    "kind": "voice",
+    "durationSec": 2.21,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.9,
+    "bytes": 27315,
+    "voice": "narrator_hint",
+    "text": "Call Walt about the machined parts."
+  },
+  "h_find_buyer": {
+    "file": "h_find_buyer.mp3",
+    "kind": "voice",
+    "durationSec": 2.33,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.3,
+    "bytes": 28883,
+    "voice": "narrator_hint",
+    "text": "Somebody's got to buy it. Start calling."
+  },
+  "h_bushing": {
+    "file": "h_bushing.mp3",
+    "kind": "voice",
+    "durationSec": 1.77,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.1,
+    "bytes": 21986,
+    "voice": "narrator_hint",
+    "text": "Turn that bushing on the lathe."
+  },
+  "h_wait_thursday": {
+    "file": "h_wait_thursday.mp3",
+    "kind": "voice",
+    "durationSec": 2.0,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.2,
+    "bytes": 24808,
+    "voice": "narrator_hint",
+    "text": "Nothing to do but wait on Thursday."
+  },
+  "h_get_door": {
+    "file": "h_get_door.mp3",
+    "kind": "voice",
+    "durationSec": 1.25,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.6,
+    "bytes": 16030,
+    "voice": "narrator_hint",
+    "text": "Somebody's at the door."
+  },
+  "h_name_it": {
+    "file": "h_name_it.mp3",
+    "kind": "voice",
+    "durationSec": 1.02,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.5,
+    "bytes": 13209,
+    "voice": "narrator_hint",
+    "text": "Give it a name."
+  },
+  "h_build_second": {
+    "file": "h_build_second.mp3",
+    "kind": "voice",
+    "durationSec": 1.26,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.3,
+    "bytes": 16030,
+    "voice": "narrator_hint",
+    "text": "Now build the second one."
+  },
+  "h_fit_car": {
+    "file": "h_fit_car.mp3",
+    "kind": "voice",
+    "durationSec": 1.29,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.2,
+    "bytes": 16344,
+    "voice": "narrator_hint",
+    "text": "Put one on the car."
+  },
+  "h_check_leaks": {
+    "file": "h_check_leaks.mp3",
+    "kind": "voice",
+    "durationSec": 1.13,
+    "lufs": -19.0,
+    "truePeakDbtp": -3.4,
+    "bytes": 14463,
+    "voice": "narrator_hint",
+    "text": "Check it for leaks."
+  },
+  "h_pack": {
+    "file": "h_pack.mp3",
+    "kind": "voice",
+    "durationSec": 1.25,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.1,
+    "bytes": 15717,
+    "voice": "narrator_hint",
+    "text": "Pack it up for Meridian."
+  },
+  "h_sleep": {
+    "file": "h_sleep.mp3",
+    "kind": "voice",
+    "durationSec": 0.93,
+    "lufs": -19.0,
+    "truePeakDbtp": -5.8,
+    "bytes": 11955,
+    "voice": "narrator_hint",
+    "text": "Get some sleep."
+  },
+  "h_phone": {
+    "file": "h_phone.mp3",
+    "kind": "voice",
+    "durationSec": 1.84,
+    "lufs": -19.0,
+    "truePeakDbtp": -4.2,
+    "bytes": 22927,
+    "voice": "narrator_hint",
+    "text": "Phone's ringing. Better get it."
+  },
   "v_call_meridian_1": {
     "file": "v_call_meridian_1.mp3",
     "kind": "voice",
-    "durationSec": 11.46,
-    "lufs": -16.1,
+    "durationSec": 11.48,
+    "lufs": -16.2,
     "truePeakDbtp": -2.4,
-    "bytes": 138284,
+    "bytes": 138597,
     "voice": "meridian",
     "text": "Hello? Is this the engineer who overnighted the ThermoLock-82 valve to Meridian Auto in Detroit? This is Arthur Vance, Director of Powertrain Procurement."
   },
@@ -274,8 +834,8 @@
     "file": "v_call_meridian_2.mp3",
     "kind": "voice",
     "durationSec": 14.98,
-    "lufs": -16.2,
-    "truePeakDbtp": -2.3,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
     "bytes": 180602,
     "voice": "meridian",
     "text": "Our cold-chamber test engineers ran your sample twice because they didn't believe the first printout. Zero bypass leak below eighty-two degrees, and thirty-six percent faster warm-up. No wiring harness, no ECU reflash."
@@ -283,10 +843,10 @@
   "v_call_meridian_3": {
     "file": "v_call_meridian_3.mp3",
     "kind": "voice",
-    "durationSec": 19.1,
+    "durationSec": 17.95,
     "lufs": -16.2,
     "truePeakDbtp": -2.4,
-    "bytes": 230130,
+    "bytes": 216337,
     "voice": "meridian",
     "text": "I want twelve hand-built pilot units on my test fleet in five days. One hundred forty-five dollars a unit, Net-30 terms, one thousand seven hundred forty dollars total. Pass our pilot run, and we talk about a three-hundred-unit monthly contract. Can you build them?"
   },
@@ -804,8 +1364,8 @@
     "file": "v_counter_1.mp3",
     "kind": "voice",
     "durationSec": 6.07,
-    "lufs": -16.6,
-    "truePeakDbtp": -2.3,
+    "lufs": -16.4,
+    "truePeakDbtp": -2.4,
     "bytes": 73709,
     "voice": "parts_counter",
     "text": "That valve? Three eighty-nine. Six weeks. National backorder."
@@ -824,8 +1384,8 @@
     "file": "v_chain_1.mp3",
     "kind": "voice",
     "durationSec": 1.63,
-    "lufs": -16.1,
-    "truePeakDbtp": -2.4,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.5,
     "bytes": 20419,
     "voice": "chain_buyer",
     "text": "We don't buy from individuals."
@@ -844,7 +1404,7 @@
     "file": "v_vance_0.mp3",
     "kind": "voice",
     "durationSec": 4.95,
-    "lufs": -16.3,
+    "lufs": -16.2,
     "truePeakDbtp": -2.4,
     "bytes": 60230,
     "voice": "meridian",

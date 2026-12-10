@@ -161,8 +161,8 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 261023,
-  "objectCount": 35,
+  "totalTriangles": 272137,
+  "objectCount": 41,
   "objects": {
     "garage_floor": {
       "positionGltf": [
@@ -305,7 +305,16 @@
         0.9,
         -2.36
       ],
-      "triangles": 39526,
+      "triangles": 34212,
+      "materials": 13
+    },
+    "prop_dyno_gauge": {
+      "positionGltf": [
+        -0.76,
+        0.9,
+        -2.36
+      ],
+      "triangles": 5314,
       "materials": 13
     },
     "prop_dyno_dial": {
@@ -458,7 +467,25 @@
         0.0,
         -0.0
       ],
-      "triangles": 4308,
+      "triangles": 1928,
+      "materials": 8
+    },
+    "jack_stands": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 2196,
+      "materials": 8
+    },
+    "drain_pan": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 184,
       "materials": 8
     },
     "garage_bay_props": {
@@ -477,6 +504,33 @@
         -0.0
       ],
       "triangles": 20,
+      "materials": 1
+    },
+    "wall_flag": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 9600,
+      "materials": 1
+    },
+    "wall_flag_hardware": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 1512,
+      "materials": 2
+    },
+    "wall_flag_contact_ao": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 2,
       "materials": 1
     }
   }

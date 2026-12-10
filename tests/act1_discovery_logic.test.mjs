@@ -8,16 +8,18 @@ const world = require("../world_state.js");
 
 // A stand-in for act1_story.js with the same shape: the sim reads only STEP_MAP, canDo, createState and getObjective.
 const STEPS = [
-  { id: "stub_read", needs: [], min: 2 },
+  { id: "stub_read", needs: [], min: 2, word: "Inspect", objective: "Check on the car" },
   { id: "engine_on", needs: ["stub_read"], needsFlag: "doorOpen", refuse: "door_down", min: 1, sets: { engineOn: true } },
   { id: "idle_done", needs: ["engine_on"], min: 10 },
   { id: "cool_down", needs: ["idle_done"], min: 60 },
   { id: "walt_order", needs: ["cool_down"], min: 10 },
-  { id: "bushing_done", needs: ["walt_order"], min: 150 },
-  { id: "box_opened", needs: ["walt_order"], min: 5 }
+  { id: "bushing_done", needs: ["walt_order"], min: 150, optional: true, word: "Turn" },
+  { id: "box_opened", needs: ["walt_order"], min: 5, word: "Unpack" },
+  { id: "fit_to_car", needs: ["box_opened"], min: 40, word: "Install", afterStage: "tested" }
 ];
 const STEP_MAP = Object.fromEntries(STEPS.map((x) => [x.id, x]));
 globalThis.EPIPHANY_ACT1_STORY = {
+  STEPS,
   STEP_MAP,
   createState: () => ({ version: 1, done: {}, order: [], flags: { doorOpen: false }, altIdx: {} }),
   canDo(a, id) {
@@ -217,4 +219,29 @@ test("Daylight follows the clock: dark before dawn, full at midday, dark after d
   assert.ok(at(12, 0).warmth < 0.1 && at(18, 15).warmth > 0.7, "low sun is warm, high sun is not");
   assert.equal(at(23, 30).daylight, 0);
   assert.equal(world.getLighting({ clockMin: 1440 + 60 }).label, "night", "past midnight on the same game day");
+});
+
+test("Every Act 1 state names one task word; story steps lead only when their stage is reached", () => {
+  const word = (s) => world.getObjective(s).word;
+  let s = sim.startDiscovery(sim.createInitialState()).state;
+  assert.equal(word(s), "Inspect");
+  assert.equal(world.getObjective(s).text, "Check on the car");
+  s = toPartsOpened(false);
+  assert.equal(word(s), "Assemble", "a story step waiting for the tested valve does not hide assembly");
+  for (let i = 1; i <= 20; i++) s = sim.installPart(s, i, 12.0).state;
+  assert.equal(word(s), "Test");
+  s = sim.completeDynoNow(sim.mountOnDyno(s).state).state;
+  assert.equal(word(s), "Install", "after the test the story's car fit comes before packing");
+  s = sim.act1Advance(s, "fit_to_car").state;
+  assert.equal(word(s), "Pack");
+  s = sim.packAndShipPrototype(s).state;
+  assert.equal(word(s), "Sleep");
+  s = sim.sleepAndWake(s).state;
+  s = sim.sleepAndWake(s).state;
+  assert.equal(s.phase, "awaiting_call");
+  assert.equal(word(s), "Wait");
+  s = sim.sleepAndWake(s, { until: "meridian_call" }).state;
+  assert.equal(word(s), "Answer");
+  s = sim.acceptPilotPO(sim.answerPhone(s).state).state;
+  assert.equal(word(s), null, "after Act 1 the garage is free: no task word");
 });

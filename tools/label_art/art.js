@@ -284,33 +284,34 @@
       ctx.fill();
     }
 
-    // Outer psi scale, 0 to 300: figures every 50, graduations every 5.
-    const PSI_MAX = 300;
-    arcBand(250 / PSI_MAX, 1.0, 0.878, 0.905, RED);
+    // Outer psi scale, 0 to 30 (a coolant loop runs near 15 psi): figures every 5, graduations every 0.5.
+    // The needle's rotation is the negative of this scale angle: 2.3562 - 0.15708 * psi radians.
+    const PSI_MAX = 30;
+    arcBand(25 / PSI_MAX, 1.0, 0.878, 0.905, RED);
     arcBand(-0.0035, 1.0035, 0.850, 0.862, INK);
-    for (let p = 0; p <= PSI_MAX; p += 5) {
-      const f = p / PSI_MAX;
-      if (p % 50 === 0) tick(f, 0.715, 0.862, 0.021, INK);
-      else if (p % 10 === 0) tick(f, 0.770, 0.862, 0.0115, INK);
+    for (let k = 0; k <= PSI_MAX * 2; k++) {
+      const f = k / (PSI_MAX * 2);
+      if (k % 10 === 0) tick(f, 0.715, 0.862, 0.021, INK);
+      else if (k % 2 === 0) tick(f, 0.770, 0.862, 0.0115, INK);
       else tick(f, 0.805, 0.862, 0.0075, INK);
     }
-    for (let p = 0; p <= PSI_MAX; p += 50) {
+    for (let p = 0; p <= PSI_MAX; p += 5) {
       const a = ang(p / PSI_MAX);
-      text(ctx, String(p), Math.sin(a) * 0.585 * R, -Math.cos(a) * 0.585 * R, 0.168 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
+      text(ctx, String(p), Math.sin(a) * 0.600 * R, -Math.cos(a) * 0.600 * R, 0.168 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
     }
 
-    // Inner bar scale in red at its true conversion (1 bar = 14.5038 psi), 0 to 20 bar.
+    // Inner bar scale in red at its true conversion (1 bar = 14.5038 psi), 0 to 2 bar.
     const barFrac = function (b) { return b * 14.5038 / PSI_MAX; };
-    arcBand(-0.003, barFrac(20) + 0.003, 0.418, 0.426, RED);
-    for (let b = 0; b <= 20; b += 0.5) {
-      const f = barFrac(b);
-      if (b % 2 === 0) tick(f, 0.365, 0.426, 0.012, RED);
-      else if (b % 1 === 0) tick(f, 0.385, 0.426, 0.008, RED);
+    arcBand(-0.003, barFrac(2) + 0.003, 0.418, 0.426, RED);
+    for (let k = 0; k <= 40; k++) {
+      const f = barFrac(k / 20);
+      if (k % 10 === 0) tick(f, 0.365, 0.426, 0.012, RED);
+      else if (k % 2 === 0) tick(f, 0.385, 0.426, 0.008, RED);
       else tick(f, 0.400, 0.426, 0.0055, RED);
     }
-    for (let b = 0; b <= 20; b += 4) {
+    for (const b of [0, 0.5, 1, 1.5, 2]) {
       const a = ang(barFrac(b));
-      text(ctx, String(b), Math.sin(a) * 0.292 * R, -Math.cos(a) * 0.292 * R, 0.082 * R, { family: COND, weight: 700, color: RED, align: "center", baseline: "middle" });
+      text(ctx, String(b), Math.sin(a) * 0.292 * R, -Math.cos(a) * 0.292 * R, 0.074 * R, { family: COND, weight: 700, color: RED, align: "center", baseline: "middle" });
     }
 
     // Maker's mark: a vane emblem and wordmark above the hub.
@@ -333,26 +334,43 @@
     // Unit legends and fine print below the hub.
     text(ctx, "psi", 0, 0.268 * R, 0.118 * R, { weight: 700, color: INK, align: "center" });
     text(ctx, "bar", 0, 0.352 * R, 0.066 * R, { weight: 700, color: RED, align: "center" });
-    text(ctx, "82 °C DYNO LOOP", 0, 0.520 * R, 0.047 * R, { family: COND, weight: 700, color: INK, align: "center", track: 0.004 * R });
-    text(ctx, "CL 1.6   ·   316 SS TUBE & SOCKET", 0, 0.585 * R, 0.031 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.003 * R });
-    text(ctx, "S/N 82-104417", 0, 0.640 * R, 0.031 * R, { family: MONO, weight: 400, color: INK, align: "center" });
+    text(ctx, "82 °C DYNO LOOP", 0, 0.470 * R, 0.047 * R, { family: COND, weight: 700, color: INK, align: "center", track: 0.004 * R });
+    text(ctx, "CL 1.6   ·   316 SS TUBE & SOCKET", 0, 0.525 * R, 0.031 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.003 * R });
+    text(ctx, "S/N 82-104417", 0, 0.572 * R, 0.031 * R, { family: MONO, weight: 400, color: INK, align: "center" });
+    text(ctx, "MODEL 450-LM   1/4 NPT LM", 0, 0.615 * R, 0.024 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.003 * R });
+    text(ctx, "ASME B40.100 GRADE A", 0, 0.652 * R, 0.022 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.003 * R });
     // Accuracy-class symbol: a circled figure, as printed on industrial gauges.
     ctx.strokeStyle = INK;
     ctx.lineWidth = 0.0045 * R;
     ctx.beginPath();
-    ctx.arc(-0.300 * R, 0.630 * R, 0.030 * R, 0, Math.PI * 2);
+    ctx.arc(-0.300 * R, 0.560 * R, 0.030 * R, 0, Math.PI * 2);
     ctx.stroke();
-    text(ctx, "1.6", -0.300 * R, 0.631 * R, 0.030 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
+    text(ctx, "1.6", -0.300 * R, 0.561 * R, 0.030 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
     // Diaphragm-safe triangle mark on the other side.
     ctx.beginPath();
-    ctx.moveTo(0.300 * R, 0.600 * R);
-    ctx.lineTo(0.332 * R, 0.656 * R);
-    ctx.lineTo(0.268 * R, 0.656 * R);
+    ctx.moveTo(0.300 * R, 0.530 * R);
+    ctx.lineTo(0.332 * R, 0.586 * R);
+    ctx.lineTo(0.268 * R, 0.586 * R);
     ctx.closePath();
     ctx.stroke();
-    text(ctx, "S", 0.300 * R, 0.640 * R, 0.030 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
+    text(ctx, "S", 0.300 * R, 0.570 * R, 0.030 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
 
     arcText(ctx, "TORVANE INSTRUMENT CO.  ·  DETROIT, MICH.  ·  MADE IN U.S.A.", 0, 0, 0.770 * R, Math.PI, 0.027 * R, { family: COND, weight: 400, color: INK, inside: true, track: 0.0035 * R });
+
+    // Years on a shop bench: the paper face yellows toward the rim, and fine dust settles in the lower half.
+    const age = ctx.createRadialGradient(0, 0, 0.55 * R, 0, 0, 1.0 * R);
+    age.addColorStop(0, "rgba(150, 120, 60, 0)");
+    age.addColorStop(1, "rgba(150, 120, 60, 0.16)");
+    ctx.fillStyle = age;
+    ctx.fillRect(-R, -R, W, W);
+    const rr = rng(450);
+    for (let i = 0; i < 1400; i++) {
+      const t = rr() * Math.PI * 2, d = Math.sqrt(rr()) * 0.95 * R;
+      const x = Math.cos(t) * d, y = Math.sin(t) * d;
+      if (y < -0.1 * R && rr() < 0.7) continue;
+      ctx.fillStyle = `rgba(95, 85, 70, ${0.10 + rr() * 0.22})`;
+      ctx.fillRect(x, y, 0.002 * R + rr() * 0.004 * R, 0.002 * R + rr() * 0.004 * R);
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
@@ -872,6 +890,154 @@
     text(ctx, "6PK1145    EPDM    DRIVELINE    5060450", 128, 37, 13, { family: COND, weight: 700, color: "#fff", align: "center", track: 1.2 });
   }
 
+  // 8. American flag on the back wall: a canvas heading (left) and the field to Executive Order 10834
+  //    proportions (hoist 1.0, fly 1.9). The field spans x = FLAG_HEADER_PX..W, so the flag mesh's UVs map the
+  //    heading and field to the same split. Colors are Old Glory Red and Blue, slightly sun-faded.
+  const FLAG_HEADER_FRAC = 0.035 / 0.985;
+
+  function flagLayout(W, H) {
+    const x0 = Math.round(W * FLAG_HEADER_FRAC);
+    const A = H;
+    const L = A / 13;
+    const cantonW = 0.76 * A;
+    const cantonH = 7 * L;
+    const stars = [];
+    for (let row = 1; row <= 9; row++) {
+      const odd = row % 2 === 1;
+      for (let k = 0; k < (odd ? 6 : 5); k++) {
+        stars.push([x0 + (odd ? 1 + 2 * k : 2 + 2 * k) * 0.063 * A, row * 0.054 * A]);
+      }
+    }
+    return { x0, A, L, cantonW, cantonH, stars, starR: 0.0616 * A * 0.5, mm: (W - x0) / 950 };
+  }
+
+  function starPath(ctx, cx, cy, r) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 5;
+      const rr = i % 2 === 0 ? r : r * 0.381966;
+      ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+    }
+    ctx.closePath();
+  }
+
+  function stitchLine(ctx, x1, y1, x2, y2, mm, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1, 0.45 * mm);
+    ctx.setLineDash([2.2 * mm, 0.9 * mm]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawUsFlag(ctx, W, H) {
+    const F = flagLayout(W, H);
+    const mm = F.mm;
+    const r = rng(1776);
+    // Canvas heading: natural cotton duck with a coarse weave
+    rect(ctx, 0, 0, F.x0, H, "#ddd5c2");
+    ctx.globalAlpha = 0.16;
+    for (let y = 0; y < H; y += 2.4) rect(ctx, 0, y, F.x0, 0.8, "#8f8670");
+    for (let x = 0; x < F.x0; x += 2.4) rect(ctx, x, 0, 0.8, H, "#a79e86");
+    ctx.globalAlpha = 1;
+    // Thirteen stripes, red at top and bottom; each stripe's dye lot differs very slightly
+    for (let i = 0; i < 13; i++) {
+      const red = i % 2 === 0;
+      const j = (r() - 0.5) * 6;
+      ctx.fillStyle = red ? `rgb(${158 + j},${38 + j * 0.3},${50 + j * 0.3})` : `rgb(${234 + j * 0.4},${228 + j * 0.4},${214 + j * 0.4})`;
+      ctx.fillRect(F.x0, i * F.L - 0.5, W - F.x0, F.L + 1);
+    }
+    // Canton over the top seven stripes
+    rect(ctx, F.x0, 0, F.cantonW, F.cantonH, "#3d3c6b");
+    // Embroidered stars: white thread, satin stitches running across each arm, a faint shadow under the raised edge
+    for (const [sx, sy] of F.stars) {
+      ctx.save();
+      ctx.translate(1.1, 1.4);
+      starPath(ctx, sx, sy, F.starR);
+      ctx.fillStyle = "rgba(10, 10, 30, 0.35)";
+      ctx.fill();
+      ctx.restore();
+      starPath(ctx, sx, sy, F.starR);
+      ctx.fillStyle = "#efece4";
+      ctx.fill();
+      ctx.save();
+      starPath(ctx, sx, sy, F.starR);
+      ctx.clip();
+      ctx.strokeStyle = "rgba(150, 146, 140, 0.35)";
+      ctx.lineWidth = 0.6;
+      const ang = r() * Math.PI;
+      for (let t = -F.starR; t <= F.starR; t += 1.6) {
+        ctx.beginPath();
+        ctx.moveTo(sx + Math.cos(ang) * -F.starR + Math.cos(ang + Math.PI / 2) * t, sy + Math.sin(ang) * -F.starR + Math.sin(ang + Math.PI / 2) * t);
+        ctx.lineTo(sx + Math.cos(ang) * F.starR + Math.cos(ang + Math.PI / 2) * t, sy + Math.sin(ang) * F.starR + Math.sin(ang + Math.PI / 2) * t);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // Lock-stitch seams: along each stripe join, around the canton, the top and bottom hems,
+    // four rows across the fly hem and the heading join
+    const thread = "rgba(60, 40, 40, 0.30)";
+    for (let i = 1; i < 13; i++) {
+      const x1 = i < 7 ? F.x0 + F.cantonW : F.x0;
+      stitchLine(ctx, x1, i * F.L + 1.8 * mm, W, i * F.L + 1.8 * mm, mm, thread);
+    }
+    stitchLine(ctx, F.x0 + F.cantonW + 1.8 * mm, 0, F.x0 + F.cantonW + 1.8 * mm, F.cantonH, mm, thread);
+    stitchLine(ctx, F.x0, 5 * mm, W, 5 * mm, mm, thread);
+    stitchLine(ctx, F.x0, H - 5 * mm, W, H - 5 * mm, mm, thread);
+    for (const d of [4, 9, 14, 19]) stitchLine(ctx, W - d * mm, 0, W - d * mm, H, mm, thread);
+    for (const d of [2.5, 6]) stitchLine(ctx, F.x0 + d * mm, 0, F.x0 + d * mm, H, mm, "rgba(70, 60, 40, 0.4)");
+    stitchLine(ctx, F.x0 - 3 * mm, 0, F.x0 - 3 * mm, H, mm, "rgba(70, 60, 40, 0.35)");
+    // Grommet presses in the heading: a compressed, slightly darker ring around each hole
+    for (const gy of [H * 0.028, H * 0.972]) {
+      const gr = ctx.createRadialGradient(F.x0 * 0.5, gy, 4 * mm, F.x0 * 0.5, gy, 13 * mm);
+      gr.addColorStop(0, "rgba(60, 50, 30, 0.35)");
+      gr.addColorStop(1, "rgba(60, 50, 30, 0)");
+      ctx.fillStyle = gr;
+      ctx.fillRect(0, gy - 14 * mm, F.x0, 28 * mm);
+    }
+    // Sun fade: the upper fly corner faced the window for years
+    const fade = ctx.createLinearGradient(W * 0.25, H, W, 0);
+    fade.addColorStop(0, "rgba(232, 222, 205, 0)");
+    fade.addColorStop(1, "rgba(232, 222, 205, 0.16)");
+    ctx.fillStyle = fade;
+    ctx.fillRect(F.x0, 0, W - F.x0, H);
+    // Dust: fine, sparse and gray, heavier along the top edge where it settles
+    for (let i = 0; i < 9000; i++) {
+      const x = r() * W;
+      const y = Math.pow(r(), 1.8) * H;
+      ctx.fillStyle = `rgba(120, 112, 100, ${0.05 + r() * 0.10})`;
+      ctx.fillRect(x, y, 0.8 + r() * 1.4, 0.8 + r() * 1.4);
+    }
+  }
+
+  // Relief masks for the flag's normal map: R = embroidered stars, G = seam ridges, B = hems and heading.
+  function drawFlagRelief(ctx, W, H) {
+    const F = flagLayout(W, H);
+    const mm = F.mm;
+    rect(ctx, 0, 0, W, H, "#000");
+    ctx.globalCompositeOperation = "lighter";
+    for (const [sx, sy] of F.stars) {
+      starPath(ctx, sx, sy, F.starR);
+      ctx.fillStyle = "#f00";
+      ctx.fill();
+    }
+    ctx.fillStyle = "#0f0";
+    for (let i = 1; i < 13; i++) {
+      const x1 = i < 7 ? F.x0 + F.cantonW : F.x0;
+      ctx.fillRect(x1, i * F.L - 1.2 * mm, W - x1, 2.4 * mm);
+    }
+    ctx.fillRect(F.x0 + F.cantonW - 1.2 * mm, 0, 2.4 * mm, F.cantonH);
+    ctx.fillStyle = "#00f";
+    ctx.fillRect(0, 0, F.x0 + 8 * mm, H);
+    ctx.fillRect(W - 21 * mm, 0, 21 * mm, H);
+    ctx.fillRect(F.x0, 0, W - F.x0, 7 * mm);
+    ctx.fillRect(F.x0, H - 7 * mm, W - F.x0, 7 * mm);
+    ctx.globalCompositeOperation = "source-over";
+  }
+
   // name -> { w, h, quality (lossy WebP, 0 to 1) or lossless, draw }. Chromium's lossless WebP is
   // larger than its PNG for this art, so shipped pieces use high-quality lossy; masks stay lossless.
   const ART = {
@@ -885,6 +1051,8 @@
     mask_rad_cap: { w: 512, h: 512, lossless: true, draw: function (ctx, W) { drawRadCapMask(ctx, W); } },
     mask_oil_cap: { w: 512, h: 512, lossless: true, draw: function (ctx, W) { drawOilCapMask(ctx, W); } },
     mask_belt: { w: 1024, h: 256, lossless: true, draw: drawBeltMask },
+    us_flag: { w: 2048, h: 1040, quality: 0.92, draw: drawUsFlag },
+    mask_flag_relief: { w: 2048, h: 1040, lossless: true, draw: drawFlagRelief },
   };
 
   root.EPIPHANY_LABEL_ART = { ART: ART };

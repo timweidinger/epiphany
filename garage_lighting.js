@@ -229,10 +229,10 @@
     return { capture: capture, dispose: dispose, get texture() { return envTarget ? envTarget.texture : null; } };
   }
 
-  // Reflections for the dyno's sight glass, coolant and bubbles: the room seen from the middle of the coolant
+  // Reflections for the dyno's sight glass, coolant, bubbles and pressure gauge lens: the room seen from the middle of the coolant
   // column, so the glass and the meniscus reflect the shop tubes and the bench instead of a generic sky.
   // Those materials are hidden while capturing so the probe does not see itself.
-  const DYNO_REFLECTIVE = /borosilicate|acrylic_tube|dyno_fluid|dyno_meniscus|act1_bubble/i;
+  const DYNO_REFLECTIVE = /borosilicate|acrylic_tube|dyno_fluid|dyno_meniscus|act1_bubble|gauge_glass/i;
 
   function createDynoReflections(opts) {
     const THREE = opts.THREE;
