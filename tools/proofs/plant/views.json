@@ -219,6 +219,56 @@
      "red"
     ]
    ]
+  },
+  "20_cars_row_close": {
+   "pos": [
+    -3.2,
+    1.66,
+    9.4
+   ],
+   "yaw": 0.95,
+   "pitch": -0.12,
+   "focus": 6
+  },
+  "21_cars_walkout": {
+   "pos": [
+    0.6,
+    1.66,
+    4.0
+   ],
+   "yaw": 2.6,
+   "pitch": -0.08,
+   "focus": 10
+  },
+  "22_car_front_three_quarter": {
+   "pos": [
+    -6.2,
+    1.66,
+    1.3
+   ],
+   "yaw": 2.18,
+   "pitch": -0.28,
+   "focus": 4
+  },
+  "23_car_rear_three_quarter": {
+   "pos": [
+    -12.8,
+    1.66,
+    10.2
+   ],
+   "yaw": -0.62,
+   "pitch": -0.22,
+   "focus": 5
+  },
+  "24_car_rear_close": {
+   "pos": [
+    -9.9,
+    1.2,
+    10.6
+   ],
+   "yaw": 0.0,
+   "pitch": -0.12,
+   "focus": 3
   }
  },
  "plant_entrance": {

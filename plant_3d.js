@@ -458,6 +458,18 @@
       });
     }
 
+    // Roger's car is one car in the garage, the lot and the drive (PR12): its paint gets the garage's treatment
+    // (no clear-coat swirl map, sun-faded upper panels from garage_lighting.js weatherCarPaint).
+    function weatherPaint(root) {
+      const GL = window.EPIPHANY_GARAGE_LIGHTING;
+      root.traverse(function (o) {
+        const m = o.isMesh && o.material;
+        if (!m || m.name !== "gw_car_paint" || m.userData.weathered) return;
+        m.clearcoatNormalMap = null;
+        if (GL && GL.weatherCarPaint) GL.weatherCarPaint(THREE, m);
+      });
+    }
+
     function placePlayerCar(carScene, contract) {
       const hood = carScene.getObjectByName("car_hood");
       if (hood) hood.quaternion.identity();
@@ -468,6 +480,7 @@
       // The car's origin is prop_car's: reset the garage's offset and park it on the spot.
       const prop = carScene.getObjectByName("prop_car");
       if (prop) { prop.position.set(0, 0, 0); prop.rotation.set(0, 0, 0); }
+      weatherPaint(carScene);
       const spot = contract.playerCar.pos;
       carScene.position.set(spot[0], 0, spot[2]);
       carScene.rotation.y = -THREE.MathUtils.degToRad(contract.playerCar.yawDeg || 0);
@@ -478,16 +491,20 @@
     }
 
     // A copy of a background car's mesh with its paint written into the vertex colors (the paint materials are
-    // white), so every car still merges into one draw per material.
-    function paintedGeometry(geo, rgb) {
+    // white), so every car still merges into one draw per material. The baked colors are road grime; the UV x is
+    // how rusty that spot gets (wheel lips, rockers), scaled by this car's own rust.
+    const RUST = new THREE.Color(0.17, 0.065, 0.028);
+    function paintedGeometry(geo, rgb, rust) {
       const g = geo.clone();
       const src = g.getAttribute("color");
       if (!src) return g;
+      const uv = g.getAttribute("uv");
       const it = src.itemSize, arr = new Float32Array(src.count * it);
       for (let i = 0; i < src.count; i++) {
-        arr[i * it] = src.getX(i) * rgb.r;
-        arr[i * it + 1] = src.getY(i) * rgb.g;
-        arr[i * it + 2] = src.getZ(i) * rgb.b;
+        const k = uv ? Math.min(1, uv.getX(i) * rust) : 0;
+        arr[i * it] = src.getX(i) * (rgb.r + (RUST.r - rgb.r) * k);
+        arr[i * it + 1] = src.getY(i) * (rgb.g + (RUST.g - rgb.g) * k);
+        arr[i * it + 2] = src.getZ(i) * (rgb.b + (RUST.b - rgb.b) * k);
         if (it === 4) arr[i * it + 3] = 1;
       }
       g.setAttribute("color", new THREE.BufferAttribute(arr, it));
@@ -502,17 +519,23 @@
       const car = src.clone(true);
       const body = new THREE.Color(c.paint).convertSRGBToLinear();
       const door = new THREE.Color(c.panelPaint || c.paint).convertSRGBToLinear();
+      // About a third of the cars are rust-free; the rest show some of their variant's rust, from a hash of the name.
+      let h = 0;
+      for (let i = 0; i < c.name.length; i++) h = (h * 31 + c.name.charCodeAt(i)) >>> 0;
+      const u = (h % 1000) / 1000;
+      const rust = u < 0.35 ? 0 : (u - 0.35) / 0.65 * 1.4;
       car.traverse(function (o) {
         if (!o.isMesh) return;
         const m = Array.isArray(o.material) ? o.material[0] : o.material;
         if (!m || m.name !== "pc_paint") return;
-        o.geometry = paintedGeometry(o.geometry, /_panel$/.test(o.name) ? door : body);
+        o.geometry = paintedGeometry(o.geometry, /_panel$/.test(o.name) ? door : body, rust);
       });
       return car;
     }
 
     // At 5:41 one more car pulls in (contract.arrival): headlights on, in from the road and into its stall, then
-    // the engine and the lights go off. Its lamps glow in their own vertex colors (white heads, red tails).
+    // the engine and the lights go off. Its lamps glow in their own vertex colors (white heads, red tails): the lenses
+    // share pc_glass with the windows, which are too dark to pass the glow's threshold.
     let arrival = null;
     function placeArrival(variantsScene, contract) {
       const a = contract.arrival;
@@ -524,12 +547,13 @@
       prepareCar(car);
       const lampMats = [];
       car.traverse(function (o) {
-        if (!o.isMesh || !o.material || o.material.name !== "pc_lamp") return;
+        if (!o.isMesh || !o.material || o.material.name !== "pc_glass") return;
         const m = o.material.clone();
         m.emissive = new THREE.Color(1, 1, 1);
         m.emissiveIntensity = 3.0;
         m.onBeforeCompile = function (sh) {
-          sh.fragmentShader = sh.fragmentShader.replace("vec3 totalEmissiveRadiance = emissive;", "vec3 totalEmissiveRadiance = emissive * vColor.rgb;");
+          sh.fragmentShader = sh.fragmentShader.replace("vec3 totalEmissiveRadiance = emissive;",
+            "vec3 totalEmissiveRadiance = emissive * vColor.rgb * step(0.15, max(vColor.r, max(vColor.g, vColor.b)));");
         };
         owned.mats.add(m);
         o.material = m;
@@ -656,6 +680,9 @@
               if (m.name !== "gw_car_paint") return m;
               const p = m.clone();
               p.color = new THREE.Color(c.paint).convertSRGBToLinear().multiplyScalar(2.2);
+              p.userData.weathered = false;
+              p.clearcoatNormalMap = null;
+              if (window.EPIPHANY_GARAGE_LIGHTING && window.EPIPHANY_GARAGE_LIGHTING.weatherCarPaint) window.EPIPHANY_GARAGE_LIGHTING.weatherCarPaint(THREE, p);
               owned.mats.add(p);
               return p;
             });

@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
 """
-Epiphany prologue: the background cars in the Halvorsen Stamping lot (Blender 5.2). Eight period body types a
-Michigan plant lot held in the early 2010s, none of them a real model: a 2000s compact sedan, a 1990s midsize
-sedan, an older full-size sedan, an extended-cab pickup, a minivan, a small SUV, a boxy 1990s SUV and a cargo van.
-They stand 8 to 40 m from the walk in sodium light or overcast, so the silhouette, the glass, the wheels and the
-lamps carry them; 3k to 6k triangles each.
+Epiphany prologue: the background cars in the Halvorsen Stamping lot and on the road (Blender 5.2). Eight period
+body types a Michigan plant lot held in the early 2010s, none of them a real model: a 2000s compact sedan, a 1990s
+midsize sedan, an older full-size sedan, an extended-cab pickup, a minivan, a small SUV, a boxy 1990s SUV and a
+cargo van.
+
+Each body is a dense loft of smooth cross-sections (rolled rocker, side bulge, shoulder, greenhouse with tumblehome,
+crowned hood and roof) along pchip-smoothed side profiles, with rounded plan corners and curved end fascias. The
+wheel openings are cut into the sections as true arches over dark wheelhouse liners; the glass is inset into black
+rubber frames; panel gaps, lamps, grille and plate are projected onto the skin; bumpers are swept along the plan
+outline; wheels are lathed tires on hubcaps, steel or alloy wheels. Road dirt, salt spray and rust ride in the
+paint's vertex colors (grime) and its UV x (rust, scaled per car by the game).
 
 Run:   blender --background --python tools/blender/plant_cars.py
 Writes assets/plant_cars.glb: one root per variant (pc_<variant>), origin on the ground at the middle of the car,
-nose toward glTF -z. Children: <root>_body (paint), <root>_panel (the front-left door, paint, so a car can wear a
-mismatched door), <root>_glass, <root>_trim (bumpers, grille, mirrors, rubber), <root>_wheels, <root>_lamps.
-Paint is white vertex color: the game tints each car's copy.
+nose toward glTF -z. Children: <root>_body (paint, glass with the lamp lenses, parts) and <root>_panel (the
+front-left door skin, paint only, so a car can wear a mismatched door). Three materials in all: pc_paint (white,
+tinted per car through its vertex colors), pc_glass (vertex-colored; lenses are the bright ones) and pc_parts
+(vertex color times a small pattern atlas: rubber, plastics, chrome, tires, wheels, grille, plate).
 """
 
 import math
@@ -19,282 +26,801 @@ import sys
 
 import bmesh
 import bpy
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gw_common as gw  # noqa: E402
-import plant_common as pc  # noqa: E402
 
 OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "plant_cars.glb")
 
 # Side profile keys: (t along the length from the front bumper 0 to the rear 1, top y, belt y, roof half-width
-# factor). Between keys the loft interpolates linearly. bottom is the rocker height.
-# glass: (t windshield base, t roof front, t roof rear, t backlight base); bpillar: t of the B pillar.
+# factor), smoothed by pchip. glass: (t windshield base, roof front, roof rear, backlight base); side: the side
+# glass's t range; bpillar and pillars: t of the pillars between the side windows; doors: t of the vertical door
+# gaps; corner: plan-view corner radii (front, rear) in meters; rust: how far gone the variant's oldest copies are.
 VARIANTS = {
-    "compact": dict(L=4.45, W=1.72, bottom=0.30, wheel_r=0.31, axles=(0.17, 0.78), bumper="body",
+    "compact": dict(L=4.45, W=1.72, bottom=0.30, wheel_r=0.31, axles=(0.17, 0.78), bumper="body", corner=(0.42, 0.32),
                     keys=[(0.0, 0.62, 0.62, 0.9), (0.04, 0.78, 0.78, 0.95), (0.30, 0.93, 0.93, 0.95), (0.36, 0.95, 0.95, 0.80),
-                          (0.53, 1.42, 0.97, 0.74), (0.72, 1.40, 0.99, 0.74), (0.86, 1.06, 1.02, 0.85), (0.97, 1.0, 1.0, 0.92), (1.0, 0.72, 0.72, 0.9)],
-                    glass=(0.36, 0.53, 0.72, 0.86), bpillar=0.62, pickup=False),
-    "midsize90": dict(L=4.85, W=1.78, bottom=0.30, wheel_r=0.32, axles=(0.17, 0.78), bumper="gray",
+                          (0.53, 1.42, 0.97, 0.74), (0.72, 1.40, 0.99, 0.74), (0.86, 1.06, 1.02, 0.85), (0.975, 1.0, 1.0, 0.92), (1.0, 0.90, 0.90, 0.9)],
+                    glass=(0.36, 0.53, 0.72, 0.86), side=(0.39, 0.775), bpillar=0.62, doors=(0.355, 0.615, 0.755),
+                    trunk=0.875, wheel="cover", rust=0.15, tail="wide"),
+    "midsize90": dict(L=4.85, W=1.78, bottom=0.30, wheel_r=0.32, axles=(0.17, 0.78), bumper="gray", corner=(0.30, 0.24),
                       keys=[(0.0, 0.60, 0.60, 0.9), (0.03, 0.74, 0.74, 0.96), (0.28, 0.86, 0.86, 0.96), (0.34, 0.88, 0.88, 0.80),
-                            (0.48, 1.38, 0.90, 0.76), (0.70, 1.37, 0.92, 0.76), (0.80, 0.99, 0.95, 0.88), (0.97, 0.96, 0.96, 0.93), (1.0, 0.66, 0.66, 0.9)],
-                      glass=(0.34, 0.48, 0.70, 0.80), bpillar=0.59, pickup=False),
-    "fullsize": dict(L=5.35, W=1.96, bottom=0.32, wheel_r=0.34, axles=(0.17, 0.75), bumper="chrome",
+                            (0.48, 1.38, 0.90, 0.76), (0.70, 1.37, 0.92, 0.76), (0.80, 0.99, 0.95, 0.88), (0.98, 0.96, 0.96, 0.93), (1.0, 0.86, 0.86, 0.9)],
+                      glass=(0.34, 0.48, 0.70, 0.80), side=(0.37, 0.735), bpillar=0.59, doors=(0.335, 0.585, 0.725),
+                      trunk=0.815, wheel="cover", rust=0.6, antenna=True, tail="wide"),
+    "fullsize": dict(L=5.35, W=1.96, bottom=0.32, wheel_r=0.34, axles=(0.17, 0.75), bumper="chrome", corner=(0.24, 0.22),
                      keys=[(0.0, 0.62, 0.62, 0.92), (0.02, 0.80, 0.80, 0.97), (0.30, 0.90, 0.90, 0.97), (0.35, 0.92, 0.92, 0.80),
-                           (0.47, 1.44, 0.94, 0.77), (0.67, 1.43, 0.95, 0.77), (0.76, 1.00, 0.98, 0.90), (0.98, 0.98, 0.98, 0.95), (1.0, 0.70, 0.70, 0.92)],
-                     glass=(0.35, 0.47, 0.67, 0.76), bpillar=0.56, pickup=False),
-    "pickup": dict(L=5.55, W=1.98, bottom=0.50, wheel_r=0.39, axles=(0.15, 0.77), bumper="chrome",
+                           (0.47, 1.44, 0.94, 0.77), (0.67, 1.43, 0.95, 0.77), (0.76, 1.00, 0.98, 0.90), (0.985, 0.98, 0.98, 0.95), (1.0, 0.88, 0.88, 0.92)],
+                     glass=(0.35, 0.47, 0.67, 0.76), side=(0.38, 0.695), bpillar=0.56, doors=(0.345, 0.555, 0.69),
+                     trunk=0.775, wheel="cover", rust=0.85, pillar_paint=True, antenna=True, chrome_grille=True, tail="wide"),
+    "pickup": dict(L=5.55, W=1.98, bottom=0.50, wheel_r=0.39, axles=(0.15, 0.77), bumper="chrome", corner=(0.28, 0.08),
                    keys=[(0.0, 0.85, 0.85, 0.95), (0.02, 1.08, 1.08, 0.98), (0.24, 1.18, 1.18, 0.98), (0.29, 1.20, 1.20, 0.82),
-                         (0.38, 1.84, 1.22, 0.80), (0.56, 1.84, 1.22, 0.80), (0.575, 1.24, 1.22, 0.98), (0.995, 1.24, 1.22, 0.98), (1.0, 1.0, 1.0, 0.98)],
-                   glass=(0.29, 0.38, 0.56, 0.575), bpillar=0.45, pickup=True),
-    "minivan": dict(L=5.05, W=1.93, bottom=0.30, wheel_r=0.33, axles=(0.17, 0.79), bumper="body",
+                         (0.38, 1.84, 1.22, 0.80), (0.56, 1.84, 1.22, 0.80), (0.575, 1.24, 1.22, 0.98), (0.995, 1.24, 1.22, 0.98), (1.0, 1.22, 1.20, 0.98)],
+                   glass=(0.29, 0.38, 0.56, 0.575), side=(0.31, 0.545), bpillar=0.455, doors=(0.285, 0.45, 0.553, 0.581),
+                   bed=True, wheel="steel", rust=0.9, antenna=True, chrome_grille=True, arch_gap=0.085, tire_w=0.25,
+                   mirror=(0.20, 0.24), tail="tall", plate_y=0.86),
+    "minivan": dict(L=5.05, W=1.93, bottom=0.30, wheel_r=0.33, axles=(0.17, 0.79), bumper="body", corner=(0.48, 0.18),
                     keys=[(0.0, 0.62, 0.62, 0.9), (0.04, 0.82, 0.82, 0.95), (0.16, 0.98, 0.98, 0.95), (0.20, 1.0, 1.0, 0.84),
                           (0.36, 1.74, 1.04, 0.80), (0.93, 1.76, 1.06, 0.80), (0.985, 1.62, 1.06, 0.84), (1.0, 0.70, 0.70, 0.9)],
-                    glass=(0.20, 0.36, 0.93, 0.985), bpillar=0.43, pickup=False),
-    "suv_small": dict(L=4.40, W=1.80, bottom=0.42, wheel_r=0.35, axles=(0.16, 0.79), bumper="gray",
+                    glass=(0.20, 0.36, 0.93, 0.985), side=(0.22, 0.93), bpillar=0.43, pillars=(0.70,), doors=(0.215, 0.425, 0.69),
+                    track=(0.69, 0.86), hatch=True, rails=True, wheel="cover", rust=0.35, tail="tall", plate_y=0.78),
+    "suv_small": dict(L=4.40, W=1.80, bottom=0.42, wheel_r=0.35, axles=(0.16, 0.79), bumper="gray", corner=(0.38, 0.20),
                       keys=[(0.0, 0.70, 0.70, 0.92), (0.03, 0.90, 0.90, 0.96), (0.22, 1.02, 1.02, 0.96), (0.27, 1.04, 1.04, 0.84),
                             (0.40, 1.68, 1.08, 0.80), (0.93, 1.68, 1.10, 0.80), (0.98, 1.55, 1.10, 0.86), (1.0, 0.80, 0.80, 0.92)],
-                      glass=(0.27, 0.40, 0.93, 0.98), bpillar=0.53, pickup=False),
-    "suv_boxy": dict(L=4.80, W=1.86, bottom=0.45, wheel_r=0.37, axles=(0.17, 0.78), bumper="gray",
+                      glass=(0.27, 0.40, 0.93, 0.98), side=(0.29, 0.925), bpillar=0.53, pillars=(0.775,), doors=(0.28, 0.525, 0.73),
+                      hatch=True, rails=True, wheel="alloy", rust=0.3, arch_gap=0.075, tail="tall", plate_y=0.95),
+    "suv_boxy": dict(L=4.80, W=1.86, bottom=0.45, wheel_r=0.37, axles=(0.17, 0.78), bumper="gray", corner=(0.20, 0.14),
                      keys=[(0.0, 0.74, 0.74, 0.94), (0.02, 0.98, 0.98, 0.98), (0.27, 1.08, 1.08, 0.98), (0.31, 1.10, 1.10, 0.86),
                            (0.40, 1.78, 1.12, 0.84), (0.97, 1.78, 1.12, 0.84), (0.995, 1.74, 1.12, 0.86), (1.0, 0.85, 0.85, 0.94)],
-                     glass=(0.31, 0.40, 0.97, 0.995), bpillar=0.52, pickup=False),
-    "workvan": dict(L=5.40, W=2.01, bottom=0.40, wheel_r=0.36, axles=(0.14, 0.74), bumper="gray",
+                     glass=(0.31, 0.40, 0.97, 0.995), side=(0.33, 0.96), bpillar=0.52, pillars=(0.79,), doors=(0.31, 0.515, 0.74),
+                     hatch=True, rails=True, wheel="steel", rust=0.85, antenna=True, arch_gap=0.08, tail="tall", plate_y=0.98),
+    "workvan": dict(L=5.40, W=2.01, bottom=0.40, wheel_r=0.36, axles=(0.14, 0.74), bumper="gray", corner=(0.34, 0.10),
                     keys=[(0.0, 0.80, 0.80, 0.94), (0.03, 1.02, 1.02, 0.97), (0.14, 1.16, 1.16, 0.97), (0.18, 1.18, 1.18, 0.90),
                           (0.30, 2.04, 1.20, 0.92), (0.99, 2.06, 1.20, 0.94), (1.0, 1.95, 1.20, 0.94)],
-                    glass=(0.18, 0.30, 0.30, 0.30), bpillar=0.30, pickup=False, van=True),
+                    glass=(0.18, 0.30, 0.30, 0.30), side=(0.195, 0.325), bpillar=0.335, doors=(0.175, 0.33, 0.36, 0.62),
+                    cab=(0.18, 1.0), track=(0.62, 0.80), van=True, wheel="steel", rust=0.7, arch_gap=0.08, tire_w=0.23,
+                    mirror=(0.20, 0.26), tail="tall", plate_y=0.72),
 }
-STATIONS = 44
+
+# Face kinds: what a face is, so its material, atlas cell and vertex color follow.
+(PAINT, GLASS, LINER, BLACK, GRAY, CHROME, TIRE, W_COVER, W_STEEL, W_ALLOY, GRILLE, PLATE, HEAD, TAIL, AMBER,
+ REVERSE, BED, MIRROR) = range(18)
+MAT_OF = {PAINT: 0, GLASS: 1, HEAD: 1, TAIL: 1, AMBER: 1, REVERSE: 1}
+# Parts atlas: 4 x 4 cells; kind -> cell. Patterned cells are mapped per face, plain ones at the cell's center.
+CELL = {LINER: 1, BLACK: 0, GRAY: 0, CHROME: 2, TIRE: 1, W_COVER: 4, W_STEEL: 5, W_ALLOY: 6, GRILLE: 7, PLATE: 8,
+        BED: 1, MIRROR: 2}
+PATTERNED = (W_COVER, W_STEEL, W_ALLOY, GRILLE, PLATE)
+# Linear vertex colors for everything but paint.
+KIND_RGB = {GLASS: (0.030, 0.034, 0.040), HEAD: (0.36, 0.37, 0.38), TAIL: (0.20, 0.010, 0.008), AMBER: (0.55, 0.20, 0.015),
+            REVERSE: (0.32, 0.32, 0.31), LINER: (0.016, 0.016, 0.016), BLACK: (0.021, 0.021, 0.022), GRAY: (0.075, 0.075, 0.078),
+            CHROME: (0.80, 0.80, 0.80), TIRE: (0.028, 0.028, 0.028), W_COVER: (0.80, 0.80, 0.80), W_STEEL: (0.50, 0.50, 0.50),
+            W_ALLOY: (0.75, 0.75, 0.76), GRILLE: (0.12, 0.12, 0.12), PLATE: (1.0, 1.0, 1.0), BED: (0.040, 0.040, 0.042),
+            MIRROR: (0.60, 0.62, 0.65)}
+# Section point indices: 0 under center, 1..7 the side from the rocker up, 8 the belt (shoulder), 9..13 the
+# greenhouse or hood, 14 the roof or hood center.
+J_BELT = 8
+SIDE_FR = (0.0, 0.0, 0.05, 0.17, 0.33, 0.50, 0.70, 0.90, 1.0)
+SIDE_X = (0.0, 0.80, 0.95, 0.975, 0.99, 1.0, 1.0, 0.985, 0.955)
 
 
-def lerp_keys(keys, t):
-    for (t0, *a), (t1, *b) in zip(keys[:-1], keys[1:]):
-        if t0 <= t <= t1:
-            u = 0.0 if t1 == t0 else (t - t0) / (t1 - t0)
-            return [x + (y - x) * u for x, y in zip(a, b)]
-    return list(keys[-1][1:])
+def pchip(xs, ys):
+    """Monotone cubic interpolation (Fritsch-Carlson); returns f(x)."""
+    xs, ys = np.asarray(xs, float), np.asarray(ys, float)
+    h = np.diff(xs)
+    d = np.diff(ys) / h
+    m = np.zeros_like(ys)
+    m[0], m[-1] = d[0], d[-1]
+    for i in range(1, len(xs) - 1):
+        if d[i - 1] * d[i] <= 0:
+            m[i] = 0.0
+        else:
+            w1, w2 = 2 * h[i] + h[i - 1], h[i] + 2 * h[i - 1]
+            m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
+
+    def f(x):
+        x = min(max(x, xs[0]), xs[-1])
+        i = int(min(max(np.searchsorted(xs, x) - 1, 0), len(xs) - 2))
+        t = (x - xs[i]) / h[i]
+        return float((2 * t ** 3 - 3 * t ** 2 + 1) * ys[i] + (t ** 3 - 2 * t ** 2 + t) * h[i] * m[i]
+                     + (-2 * t ** 3 + 3 * t ** 2) * ys[i + 1] + (t ** 3 - t ** 2) * h[i] * m[i + 1])
+    return f
 
 
-def section(v, t):
-    """Half cross-section from the bottom center up the right side to the roof center: [(x, y, kind)], kind is
-    which surface the segment starting at that point belongs to (rocker, side, green, roof)."""
-    top, belt, roof_f = lerp_keys(v["keys"], t)
-    hw = v["W"] / 2
-    # Plan view: the corners round off at both ends.
-    end = min(t, 1 - t)
-    hw_t = hw * (0.86 + 0.14 * min(1.0, end / 0.06) ** 0.5)
-    b = v["bottom"]
-    rw = hw_t * roof_f
-    pts = [(0.0, b, "under"), (hw_t * 0.93, b, "rocker"), (hw_t, b + 0.1, "side"), (hw_t, belt - 0.05, "side"),
-           (hw_t * 0.985, belt, "green")]
-    if top > belt + 0.05:
-        pts += [(rw, top - 0.05, "roof"), (rw * 0.9, top - 0.005, "roof"), (0.0, top, "end")]
-    else:
-        pts += [(hw_t * 0.9, top + 0.01, "roof"), (hw_t * 0.45, top + 0.018, "roof"), (0.0, top + 0.02, "end")]
-    return pts
+def smooth(e0, e1, x):
+    u = min(max((x - e0) / (e1 - e0), 0.0), 1.0)
+    return u * u * (3 - 2 * u)
 
 
-def is_glass(v, t, kind, x_frac):
-    g0, g1, g2, g3 = v["glass"]
-    if v.get("van"):
-        return kind == "green" and g0 <= t <= g1 + 0.02 or (kind == "roof" and g0 <= t <= g1)
-    if kind == "green" and g0 + 0.01 < t < g3 - 0.01:
-        if abs(t - v["bpillar"]) < 0.018:
-            return False
-        if v.get("pickup") and t > g2:
-            return False
-        return True
-    if kind == "roof" and ((g0 <= t <= g1) or (g2 <= t <= g3)):
-        return True
-    return False
+class Car:
+    def __init__(self, key, v):
+        self.key, self.v = key, v
+        self.L, self.W, self.hw, self.b, self.r = v["L"], v["W"], v["W"] / 2, v["bottom"], v["wheel_r"]
+        ts = [k[0] for k in v["keys"]]
+        self.top = pchip(ts, [k[1] for k in v["keys"]])
+        self.belt = pchip(ts, [k[2] for k in v["keys"]])
+        self.roof = pchip(ts, [k[3] for k in v["keys"]])
+        self.R = self.r + v.get("arch_gap", 0.065)
+        self.axz = [self.z(a) for a in v["axles"]]
+        self.cab = v.get("cab", (v["glass"][0], v["glass"][3]))
+
+    def z(self, t):
+        return -self.L / 2 + t * self.L
+
+    def t_of(self, z):
+        return (z + self.L / 2) / self.L
+
+    def plan(self, t):
+        """Half width in plan view: circular corners of the variant's radii at both ends."""
+        rf, rr = self.v["corner"]
+        w = self.hw
+        for r, d in ((rf, t * self.L), (rr, (1 - t) * self.L)):
+            if d < r:
+                w = min(w, self.hw - r + math.sqrt(max(r * r - (r - d) ** 2, 0.0)))
+        return w
+
+    def arch_y(self, z):
+        for za in self.axz:
+            dz = z - za
+            if abs(dz) <= self.R:
+                return self.r + math.sqrt(self.R * self.R - dz * dz)
+        return None
+
+    def section(self, t):
+        """Half cross-section [(x, y, state)] from the bottom center up the right side to the top center. state:
+        0 skin, 1 wheelhouse liner, 2 the arch lip."""
+        top, belt, rf = self.top(t), self.belt(t), self.roof(t)
+        belt = min(belt, top)
+        hw, b = self.plan(t), self.b
+        sh = max(belt - b, 0.05)
+        pts = [[hw * xf, b + sh * yf, 0] for xf, yf in zip(SIDE_X, SIDE_FR)]
+        g0, g3 = self.cab
+        k = smooth(g0 - 0.03, g0 + 0.01, t) * (1.0 - smooth(g3 - 0.01, g3 + 0.02, t))
+        g = max(top - belt, 0.0)
+        rw = hw * rf
+        drip = (rw + 0.03, top - min(0.10, 0.45 * g))
+        mid = ((hw * 0.955 + drip[0]) / 2 + 0.012 * smooth(0.1, 0.3, g), (belt + drip[1]) / 2)
+        cabin = [mid, drip, (rw - 0.01, top - min(0.04, 0.2 * g)), (rw * 0.88, top - min(0.012, 0.06 * g)),
+                 (rw * 0.48, top), (0.0, top + 0.004)]
+        hood = [(hw * 0.92, top + 0.012), (hw * 0.84, top + 0.024), (hw * 0.74, top + 0.033), (hw * 0.55, top + 0.042),
+                (hw * 0.28, top + 0.047), (0.0, top + 0.049)]
+        for (hx, hy), (cx, cy) in zip(hood, cabin):
+            pts.append([hx + (cx - hx) * k, hy + (cy - hy) * k, 0])
+        ya = self.arch_y(self.z(t))
+        if ya is not None:
+            J = [j for j in range(1, J_BELT) if pts[j][1] < ya]
+            if J:
+                m = J[-1]
+                for j in J:
+                    if j == m:
+                        pts[j] = [hw * 0.995 + (0.012 if self.v.get("bed") or self.v.get("van") else 0.0), ya, 2]
+                    else:
+                        pts[j] = [hw * (0.5 + 0.4 * (j - 1) / max(m - 1, 1)), ya, 1]
+        return pts
+
+    def stations(self):
+        v = self.v
+        g0, g1, g2, g3 = v["glass"]
+        must = [0.0, 1.0, g0, g1, g2, g3, *v["side"]]
+        for p in (v["bpillar"], *v.get("pillars", ())):
+            must += [p - 0.012, p + 0.012]
+        for za in self.axz:
+            for f in (-1.015, -1.0, -0.97, -0.88, -0.72, -0.5, -0.25, 0.0, 0.25, 0.5, 0.72, 0.88, 0.97, 1.0, 1.015):
+                must.append(self.t_of(za + f * self.R))
+        rf, rr = v["corner"]
+        for q in (0.03, 0.1, 0.22, 0.4, 0.65):
+            must += [rf / self.L * q, 1 - rr / self.L * q]
+        ts = sorted({round(t, 5) for t in must if 0.0 <= t <= 1.0})
+        us = np.linspace(0, 1, 30)
+        for t in 0.55 * us + 0.45 * (0.5 - 0.5 * np.cos(np.pi * us)):
+            if min(abs(t - m) for m in ts) > 0.012:
+                ts.append(float(t))
+        return sorted(ts)
 
 
-def build_body(v, name, mats, root):
-    """The painted shell and its glass in one loft; faces of the front-left door go to a separate panel mesh."""
-    L = v["L"]
-    # Denser near the ends where the shape turns.
-    us = [i / (STATIONS - 1) for i in range(STATIONS)]
-    ts = [0.6 * u + 0.4 * (0.5 - 0.5 * math.cos(math.pi * u)) for u in us]
-    rings = []
-    for t in ts:
-        sec = section(v, t)
-        right = [(x, y) for x, y, _ in sec]
-        kinds = [k for _, _, k in sec]
-        z = -L / 2 + t * L
-        rings.append((t, z, right, kinds))
-    door = (v["glass"][0] + 0.02, v["bpillar"] - 0.01)
+# ---------------------------------------------------------------------------
+# Parts atlas
+# ---------------------------------------------------------------------------
+def atlas_images(size=512):
+    n = size // 4
+    col = np.ones((size, size, 3), np.float32)
+    orm = np.zeros((size, size, 3), np.float32)
+    orm[..., 0] = 1.0
+    cell_rm = {0: (0.55, 0.0), 1: (0.92, 0.0), 2: (0.14, 1.0), 3: (0.35, 0.8), 4: (0.35, 0.65), 5: (0.5, 0.35),
+               6: (0.32, 0.8), 7: (0.45, 0.3), 8: (0.4, 0.0)}
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    u, v = (xx + 0.5) / n, (yy + 0.5) / n
+    # Pattern coordinates inside the cell's 6% margin.
+    pu, pv = (u - 0.06) / 0.88, (v - 0.06) / 0.88
+    rad = np.hypot(pu - 0.5, pv - 0.5) * 2.0
+    ang = np.arctan2(pv - 0.5, pu - 0.5)
 
-    def shell(bm, want_panel):
-        out = []
-        for side in (1, -1):
-            for (t0, z0, r0, k0), (t1, z1, r1, k1) in zip(rings[:-1], rings[1:]):
-                n = min(len(r0), len(r1))
-                for j in range(n - 1):
-                    kind = k0[j]
-                    tm = (t0 + t1) / 2
-                    panel = side == -1 and kind in ("side", "green") and door[0] <= tm <= door[1] and kind == "side"
-                    if panel != want_panel:
+    def put(cell, rgb):
+        cx, cy = cell % 4, cell // 4
+        col[cy * n:(cy + 1) * n, cx * n:(cx + 1) * n] = rgb
+
+    for cell, (rough, metal) in cell_rm.items():
+        cx, cy = cell % 4, cell // 4
+        orm[cy * n:(cy + 1) * n, cx * n:(cx + 1) * n, 1] = rough
+        orm[cy * n:(cy + 1) * n, cx * n:(cx + 1) * n, 2] = metal
+    # Hubcap: rim lip, silver face with eight dark vents, a dark center emblem.
+    c = np.full((n, n), 0.85, np.float32)
+    c[rad > 0.9] = 0.35
+    vents = (rad > 0.55) & (rad < 0.8) & (np.cos(ang * 8) > 0.55)
+    c[vents] = 0.06
+    c[(rad > 0.3) & (rad < 0.35)] = 0.45
+    c[rad < 0.17] = 0.3
+    put(4, np.repeat(c[..., None], 3, 2))
+    # Steel wheel: painted disc, six round holes, chrome center cap, five lug nuts.
+    c = np.full((n, n), 0.55, np.float32)
+    c[rad > 0.88] = 0.7
+    for k in range(6):
+        a = k * math.pi / 3
+        c[np.hypot(pu - 0.5 - 0.31 * math.cos(a), pv - 0.5 - 0.31 * math.sin(a)) < 0.07] = 0.03
+    c[rad < 0.24] = 0.9
+    for k in range(5):
+        a = k * 2 * math.pi / 5 + 0.3
+        c[np.hypot(pu - 0.5 - 0.17 * math.cos(a), pv - 0.5 - 0.17 * math.sin(a)) < 0.025] = 0.35
+    put(5, np.repeat(c[..., None], 3, 2))
+    # Alloy: five spokes, dark between them.
+    c = np.full((n, n), 0.8, np.float32)
+    gaps = (rad > 0.3) & (rad < 0.86) & (np.cos(ang * 5) < 0.35)
+    c[gaps] = 0.04
+    c[rad > 0.86] = 0.7
+    c[rad < 0.12] = 0.4
+    put(6, np.repeat(c[..., None], 3, 2))
+    # Grille: horizontal slats in a frame.
+    c = np.where((np.sin(pv * math.pi * 14) > -0.1), 0.9, 0.05).astype(np.float32)
+    c[(pu < 0.04) | (pu > 0.96) | (pv < 0.06) | (pv > 0.94)] = 0.9
+    put(7, np.repeat(c[..., None], 3, 2))
+    # Michigan plate: white, a blue band across the top, seven dark blue characters.
+    plate = np.ones((n, n, 3), np.float32) * 0.92
+    blue = np.array([0.03, 0.06, 0.25], np.float32)
+    plate[(pv > 0.82) & (pv < 0.9)] = blue * 2
+    # Characters: stroked glyph shapes (outlines with a bar), with a gap after the third.
+    for k in range(7):
+        x0 = 0.1 + k * 0.105 + (0.04 if k > 2 else 0.0)
+        inside = (pu > x0) & (pu < x0 + 0.072) & (pv > 0.26) & (pv < 0.70)
+        hollow = (pu > x0 + 0.018) & (pu < x0 + 0.054) & (pv > 0.31) & (pv < 0.65)
+        glyph = inside & ~hollow
+        if k % 3 == 1:
+            glyph |= inside & (np.abs(pv - 0.48) < 0.025)
+        if k % 2 == 0:
+            glyph &= ~((pu > x0 + 0.054) & (pv > 0.31) & (pv < 0.47))
+        plate[glyph] = blue
+    plate[(pu < 0.03) | (pu > 0.97) | (pv < 0.05) | (pv > 0.95)] = 0.5
+    put(8, plate)
+    return (gw.np_image("pc_parts_color", col), gw.np_image("pc_parts_orm", orm, "Non-Color"))
+
+
+def cell_uv(cell, fu, fv):
+    cx, cy = cell % 4, cell // 4
+    return ((cx + 0.06 + 0.88 * min(max(fu, 0.0), 1.0)) / 4.0, (cy + 0.06 + 0.88 * min(max(fv, 0.0), 1.0)) / 4.0)
+
+
+# ---------------------------------------------------------------------------
+# Building
+# ---------------------------------------------------------------------------
+class Builder:
+    def __init__(self, car):
+        self.c = car
+        self.bm = gw.new_bm()
+        self.uv = self.bm.loops.layers.uv.verify()
+        self.kind = self.bm.faces.layers.int.new("kind")
+        self.patterned = self.bm.faces.layers.int.new("patterned")
+
+    def face(self, pts, kind, normal=None, uvs=None):
+        """A face from glTF points; flipped to face along normal (glTF) when given."""
+        vs = [self.bm.verts.new(gw.g2b(*p)) for p in pts]
+        f = self.bm.faces.new(vs)
+        self.tag(f, kind, normal)
+        if uvs is not None:
+            for lp, q in zip(f.loops, uvs):
+                lp[self.uv].uv = q
+            f[self.patterned] = 1
+        return f
+
+    def tag(self, f, kind, normal=None):
+        f[self.kind] = kind
+        f.material_index = MAT_OF.get(kind, 2)
+        f.smooth = True
+        if normal is not None:
+            f.normal_update()
+            if f.normal.dot(Vector(gw.g2b(*normal))) < 0:
+                f.normal_flip()
+
+    def tag_all(self, faces, kind):
+        for f in faces:
+            self.tag(f, kind)
+
+    # --- the skin ---
+    def skin(self):
+        c, v, bm = self.c, self.c.v, self.bm
+        g0, g1, g2, g3 = v["glass"]
+        s0, s1 = v["side"]
+        pillars = (v["bpillar"], *v.get("pillars", ()))
+        ts = c.stations()
+        rings = []
+        for t in ts:
+            sec = c.section(t)
+            z = c.z(t)
+            right = [bm.verts.new(gw.g2b(x, y, z)) for x, y, _ in sec]
+            left = [right[0]] + [bm.verts.new(gw.g2b(-x, y, z)) for x, y, _ in sec[1:-1]] + [right[-1]]
+            rings.append((t, z, sec, right, left))
+        door0, door1 = v["doors"][0], v["doors"][1]
+        self.panel_faces = []
+        loft = []
+        for (t0, z0, s_a, R0, L0), (t1, z1, s_b, R1, L1) in zip(rings[:-1], rings[1:]):
+            tm = (t0 + t1) / 2
+            for side, A, B in ((1, R0, R1), (-1, L0, L1)):
+                for j in range(len(s_a) - 1):
+                    if v.get("bed") and tm > g3 + 0.001 and j > J_BELT:
                         continue
-                    # The pickup's bed is open: no top surface behind the cab.
-                    if v.get("pickup") and kind in ("roof", "end") and tm > v["glass"][3] + 0.005:
+                    quad = (A[j], A[j + 1], B[j + 1], B[j])
+                    if len(set(quad)) < 3:
                         continue
-                    a = (side * r0[j][0], r0[j][1], z0)
-                    b = (side * r0[j + 1][0], r0[j + 1][1], z0)
-                    c = (side * r1[j + 1][0], r1[j + 1][1], z1)
-                    d = (side * r1[j][0], r1[j][1], z1)
-                    if abs(a[0] - b[0]) + abs(a[1] - b[1]) < 1e-5 and abs(c[0] - d[0]) + abs(c[1] - d[1]) < 1e-5:
+                    states = (s_a[j][2], s_a[j + 1][2], s_b[j][2], s_b[j + 1][2])
+                    if 1 in states:
+                        kind = LINER
+                    elif j in (J_BELT, J_BELT + 1) and s0 < tm < s1:
+                        kind = GLASS
+                        if any(abs(tm - p) < 0.012 for p in pillars):
+                            kind = PAINT if v.get("pillar_paint") else BLACK
+                    elif j >= J_BELT + 3 and (g0 < tm < g1 or (g2 < tm < g3 and g3 - g2 > 0.001)):
+                        kind = GLASS
+                    else:
+                        kind = PAINT
+                    try:
+                        f = bm.faces.new(quad if len(set(quad)) == 4 else [q for i, q in enumerate(quad) if q not in quad[:i]])
+                    except ValueError:
                         continue
-                    vs = [bm.verts.new(gw.g2b(*p)) for p in (a, b, c, d)]
-                    f = bm.faces.new(vs)
-                    f.material_index = 1 if is_glass(v, tm, kind, 0) else 0
-                    out.append(f)
-        if not want_panel:
-            # End caps: front and rear fans.
-            for (t, z, r, k) in (rings[0], rings[-1]):
-                ring = [(x, y) for x, y in r] + [(-x, y) for x, y in reversed(r)]
-                vs = [bm.verts.new(gw.g2b(x, y, z)) for x, y in ring]
-                c = bm.verts.new(gw.g2b(0.0, sum(y for _, y in ring) / len(ring), z))
-                for i in range(len(vs)):
-                    f = bm.faces.new((c, vs[i], vs[(i + 1) % len(vs)]))
-                    f.material_index = 0
-        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+                    self.tag(f, kind)
+                    loft.append(f)
+                    if side == -1 and kind == PAINT and 2 <= j < J_BELT and door0 < tm < door1:
+                        self.panel_faces.append(f)
+        # End fascias: horizontal bands from the side to the center line, bulged forward (front) and back (rear).
+        for (t, z, sec, R, L), s, bulge in ((rings[0][:5], -1, 0.05), (rings[-1][:5], 1, 0.03)):
+            C = [R[0]] + [bm.verts.new(gw.g2b(0.0, y, z + s * bulge)) for _, y, _ in sec[1:-1]] + [R[-1]]
+            Mr = [bm.verts.new(gw.g2b(x / 2, y, z + s * bulge * 0.75)) for x, y, _ in sec]
+            Ml = [bm.verts.new(gw.g2b(-x / 2, y, z + s * bulge * 0.75)) for x, y, _ in sec]
+            for j in range(len(sec) - 1):
+                if sec[j + 1][1] <= sec[j][1] + 1e-4:
+                    continue
+                for E, M in ((R, Mr), (L, Ml)):
+                    for quad in ((E[j], E[j + 1], M[j + 1], M[j]), (M[j], M[j + 1], C[j + 1], C[j])):
+                        q = [x for i, x in enumerate(quad) if x not in quad[:i]]
+                        if len(q) < 3:
+                            continue
+                        try:
+                            f = bm.faces.new(q)
+                        except ValueError:
+                            continue
+                        self.tag(f, PAINT)
+                        loft.append(f)
+        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-5)
+        loft = [f for f in loft if f.is_valid]
+        bmesh.ops.recalc_face_normals(bm, faces=loft)
+        glass = [f for f in loft if f[self.kind] == GLASS]
+        res = bmesh.ops.inset_region(bm, faces=glass, thickness=0.022, depth=-0.009, use_even_offset=True)
+        self.tag_all(res["faces"], BLACK)
+        bm.faces.ensure_lookup_table()
+        self.bvh = BVHTree.FromBMesh(bm)
+        self.bvh_kind = [f[self.kind] for f in bm.faces]
+        self.panel_faces = [f for f in self.panel_faces if f.is_valid]
 
-    body = pc.bm_obj(f"{name}_body", lambda bm: shell(bm, False), [mats["paint"], mats["glass"]], parent=root, smooth_angle=40)
-    panel = pc.bm_obj(f"{name}_panel", lambda bm: shell(bm, True), [mats["paint"], mats["glass"]], parent=root, smooth_angle=40)
+    def hit(self, origin, direction, allow=(PAINT, BLACK, GRAY), facing=0.35):
+        """The skin point a ray meets, if it is skin (not glass or liner) and faces the ray (no grazing hits)."""
+        d = Vector(gw.g2b(*direction))
+        loc, nrm, idx, _ = self.bvh.ray_cast(Vector(gw.g2b(*origin)), d)
+        if loc is None or self.bvh_kind[idx] not in allow or -nrm.dot(d) < facing:
+            return None
+        return (loc.x, loc.z, -loc.y), (nrm.x, nrm.z, -nrm.y)
+
+    def ray(self, axis, a, b):
+        """Shoot at the skin along an axis: 'front'/'rear' (a = x, b = y), 'right'/'left' (a = z, b = y), 'top' (a = x, b = z)."""
+        c = self.c
+        far = c.L
+        if axis == "front":
+            return self.hit((a, b, -far), (0, 0, 1))
+        if axis == "rear":
+            return self.hit((a, b, far), (0, 0, -1))
+        if axis == "right":
+            return self.hit((far, b, a), (-1, 0, 0))
+        if axis == "left":
+            return self.hit((-far, b, a), (1, 0, 0))
+        return self.hit((a, 4.0, b), (0, -1, 0))
+
+    # --- projected details ---
+    def patch(self, axis, a0, a1, b0, b1, kind, nu=5, nv=3, off=0.005):
+        grid = []
+        for iv in range(nv + 1):
+            row = []
+            for iu in range(nu + 1):
+                fu, fv = iu / nu, iv / nv
+                # Round the corners a little.
+                cu, cv = fu - 0.5, fv - 0.5
+                if abs(cu) > 0.4 and abs(cv) > 0.4:
+                    cu, cv = cu * 0.9, cv * 0.85
+                h = self.ray(axis, a0 + (a1 - a0) * (cu + 0.5), b0 + (b1 - b0) * (cv + 0.5))
+                if h is None:
+                    row.append(None)
+                    continue
+                p, n = h
+                row.append(((p[0] + n[0] * off, p[1] + n[1] * off, p[2] + n[2] * off), n, (fu, fv)))
+            grid.append(row)
+        cell = CELL.get(kind)
+        for iv in range(nv):
+            for iu in range(nu):
+                q = (grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu])
+                if any(x is None for x in q):
+                    continue
+                nrm = tuple(sum(x[1][k] for x in q) for k in range(3))
+                uvs = [cell_uv(cell, *x[2]) for x in q] if kind in PATTERNED else None
+                self.face([x[0] for x in q], kind, nrm, uvs)
+
+    def ribbon(self, hits, kind=BLACK, width=0.007, off=0.0018):
+        """A thin strip along consecutive skin hits (panel gaps, trims)."""
+        run = []
+        for h in hits + [None]:
+            if h is not None:
+                run.append(h)
+                continue
+            for i in range(len(run) - 1):
+                (p0, n0), (p1, n1) = run[i], run[i + 1]
+                t = Vector(p1) - Vector(p0)
+                if t.length < 1e-4 or t.length > 0.3:
+                    continue
+                pts = []
+                for p, n in ((p0, n0), (p1, n1)):
+                    s = Vector(n).cross(t).normalized() * (width / 2)
+                    q = Vector(p) + Vector(n) * off
+                    pts.append((q - s, q + s))
+                (a0, b0), (a1, b1) = pts
+                self.face([tuple(a0), tuple(b0), tuple(b1), tuple(a1)], kind, tuple(Vector(n0) + Vector(n1)))
+            run = []
+
+    def gaps(self):
+        c, v = self.c, self.c.v
+        b = c.b
+        for t in v["doors"]:
+            z = c.z(t)
+            ys = np.linspace(c.belt(t) - 0.012, b + 0.03, 16)
+            for axis in ("right", "left"):
+                self.ribbon([self.ray(axis, z, y) for y in ys])
+        if "track" in v:
+            t0, t1 = v["track"]
+            y = c.belt((t0 + t1) / 2) - 0.07
+            for axis in ("right", "left"):
+                self.ribbon([self.ray(axis, c.z(t), y) for t in np.linspace(t0, t1, 10)], width=0.012)
+        g0 = v["glass"][0]
+        th = g0 - 0.03
+        if not v.get("van"):
+            # Hood: across the cowl and forward along both shoulders.
+            self.ribbon([self.ray("top", x * c.plan(th) * 0.86, c.z(th)) for x in np.linspace(-1, 1, 14)])
+            for s in (1, -1):
+                self.ribbon([self.ray("top", s * c.plan(t) * 0.87, c.z(t)) for t in np.linspace(th, 0.02, 10)])
+        if "trunk" in v:
+            tk = v["trunk"]
+            self.ribbon([self.ray("top", x * c.plan(tk) * 0.86, c.z(tk)) for x in np.linspace(-1, 1, 14)])
+            for s in (1, -1):
+                self.ribbon([self.ray("top", s * c.plan(t) * 0.87, c.z(t)) for t in np.linspace(tk, 0.965, 8)])
+        hw1 = c.plan(1.0)
+        if v.get("hatch"):
+            tr = v["glass"][2] - 0.012
+            self.ribbon([self.ray("top", x * c.plan(tr) * 0.8, c.z(tr)) for x in np.linspace(-1, 1, 12)])
+            y0, y1 = b + 0.28, c.top(0.99) - 0.06
+            for s in (1, -1):
+                self.ribbon([self.ray("rear", s * hw1 * 0.82, y) for y in np.linspace(y0, y1, 12)])
+            self.ribbon([self.ray("rear", x * hw1 * 0.82, y0) for x in np.linspace(-1, 1, 10)])
+        if v.get("bed"):
+            for s in (1, -1):
+                self.ribbon([self.ray("rear", s * (hw1 - 0.04), y) for y in np.linspace(b + 0.08, c.top(1.0) - 0.03, 10)])
+        if v.get("van"):
+            self.ribbon([self.ray("rear", 0.0, y) for y in np.linspace(b + 0.12, c.top(1.0) - 0.08, 14)])
+        # Door handles near each door's rear gap.
+        handles = [t for t in v["doors"][1:3]] if not v.get("bed") else [v["doors"][1]]
+        for t in handles:
+            y = c.belt(t) - 0.09
+            for axis in ("right", "left"):
+                self.patch(axis, c.z(t - 0.045), c.z(t - 0.02), y - 0.018, y + 0.018,
+                           CHROME if v["bumper"] == "chrome" else BLACK, nu=2, nv=1, off=0.008)
+
+    def lamps(self):
+        c, v = self.c, self.c.v
+        hw0 = c.plan(0.0)
+        hwf = c.hw
+        yh = c.top(0.015) - 0.09
+        hh = 0.13 if v["bumper"] != "chrome" else 0.15
+        x0, x1 = hwf * 0.42, hwf * 0.93
+        for s in (1, -1):
+            self.patch("front", s * (x0 - 0.015), s * (x1 + 0.01), yh - hh / 2 - 0.015, yh + hh / 2 + 0.015, BLACK, nu=6, nv=2, off=0.003)
+            self.patch("front", s * x0, s * x1, yh - hh / 2, yh + hh / 2, HEAD, nu=6, nv=2)
+            self.patch("front", s * (x1 - 0.01), s * (hwf + 0.02), yh - hh / 2, yh - hh / 2 + 0.05, AMBER, nu=2, nv=1)
+            side = "right" if s > 0 else "left"
+            self.patch(side, c.z(0.025), c.z(0.045), yh - 0.035, yh, AMBER, nu=2, nv=1)
+            self.patch(side, c.z(0.955), c.z(0.975), yh - 0.02, yh + 0.015, TAIL, nu=2, nv=1)
+        # Grille between the headlamps.
+        gk = GRILLE
+        self.patch("front", -x0 + 0.03, x0 - 0.03, yh - hh / 2 + 0.005, yh + hh / 2 - 0.005, gk, nu=4, nv=2)
+        if v.get("chrome_grille"):
+            self.patch("front", -x0 + 0.01, x0 - 0.01, yh + hh / 2 - 0.004, yh + hh / 2 + 0.018, CHROME, nu=4, nv=1)
+        hw1 = c.plan(1.0)
+        if v["tail"] == "wide":
+            yt = c.top(0.99) - 0.12
+            for s in (1, -1):
+                self.patch("rear", s * hw1 * 0.34, s * (c.hw + 0.02), yt - 0.09, yt + 0.09, BLACK, nu=6, nv=2, off=0.003)
+                self.patch("rear", s * hw1 * 0.36, s * (c.hw + 0.02), yt - 0.075, yt + 0.075, TAIL, nu=6, nv=2)
+                self.patch("rear", s * hw1 * 0.22, s * hw1 * 0.36, yt - 0.075, yt - 0.01, REVERSE, nu=2, nv=1)
+            ply = yt - 0.30
+        else:
+            yt = c.belt(0.99)
+            for s in (1, -1):
+                self.patch("rear", s * (hw1 - 0.16), s * (c.hw + 0.02), yt - 0.44, yt + 0.08, BLACK, nu=2, nv=6, off=0.003)
+                self.patch("rear", s * (hw1 - 0.14), s * (c.hw + 0.02), yt - 0.36, yt + 0.06, TAIL, nu=2, nv=6)
+                self.patch("rear", s * (hw1 - 0.14), s * (c.hw + 0.02), yt - 0.42, yt - 0.36, REVERSE, nu=2, nv=1)
+            ply = v.get("plate_y", c.b + 0.45)
+        # Rear plate only: Michigan issues one.
+        self.patch("rear", -0.1525, 0.1525, ply - 0.076, ply + 0.076, PLATE, nu=1, nv=1, off=0.009)
+
+    # --- separate parts ---
+    def sweep(self, pts, nrms, profile, kind):
+        """Sweep a closed-front profile [(out, up)] along plan points with their outward normals (glTF)."""
+        rings = []
+        for p, n in zip(pts, nrms):
+            rings.append([(p[0] + n[0] * a, p[1] + bb, p[2] + n[2] * a) for a, bb in profile])
+        ca = sum(a for a, _ in profile) / len(profile)
+        cb = sum(bb for _, bb in profile) / len(profile)
+        for r0, r1, n0 in zip(rings[:-1], rings[1:], nrms):
+            for k in range(len(profile) - 1):
+                (a0, b0), (a1, b1) = profile[k], profile[k + 1]
+                am, bm_ = (a0 + a1) / 2 - ca, (b0 + b1) / 2 - cb
+                out = (n0[0] * am, bm_, n0[2] * am)
+                self.face([r0[k], r0[k + 1], r1[k + 1], r1[k]], kind, out)
+        for r, n in ((rings[0], nrms[0]), (rings[-1], nrms[-1])):
+            tang = Vector((n[2], 0.0, -n[0]))
+            self.face(r, kind, tuple(tang if (rings[0] is r) else -tang))
+
+    def bumpers(self):
+        c, v = self.c, self.c.v
+        style = v["bumper"]
+        kind = {"body": PAINT, "gray": GRAY, "chrome": CHROME}[style]
+        h = 0.17 if style == "chrome" else 0.15
+        d = 0.075 if style == "body" else 0.09
+        prof = [(-0.04, -h / 2), (d * 0.6, -h / 2), (d, -h / 4), (d, h / 4), (d * 0.6, h / 2), (-0.04, h / 2)]
+        yb = c.b + (0.06 if style == "chrome" else 0.10)
+        for end, s in ((0.0, -1), (1.0, 1)):
+            rad = v["corner"][0 if s < 0 else 1]
+            tw = min(rad / c.L + 0.05, 0.12)
+            ts = [end + (-s) * tw * (1 - q) for q in np.linspace(0, 1, 7)]
+            pts, nrms = [], []
+            for t in ts:
+                hw = c.plan(t) * 0.99
+                pts.append((hw, yb, c.z(t)))
+            # Across the fascia, following its bulge.
+            hw0 = c.plan(end) * 0.99
+            bulge = 0.05 if s < 0 else 0.03
+            xs = np.linspace(hw0, -hw0, 11)[1:-1]
+            across = [(x, yb, c.z(end) + s * bulge * (1 - (x / max(hw0, 1e-3)) ** 2) * 0.95) for x in xs]
+            right = pts
+            left = [(-p[0], p[1], p[2]) for p in reversed(pts)]
+            path = right + across + left
+            for i, p in enumerate(path):
+                q0, q1 = path[max(i - 1, 0)], path[min(i + 1, len(path) - 1)]
+                tx, tz = q1[0] - q0[0], q1[2] - q0[2]
+                ln = math.hypot(tx, tz) or 1.0
+                n = (tz / ln, 0.0, -tx / ln)
+                # Outward: away from the car's middle.
+                if n[0] * p[0] + n[2] * p[2] < 0:
+                    n = (-n[0], 0.0, -n[2])
+                nrms.append(n)
+            self.sweep(path, nrms, prof, kind)
+            if style == "chrome":
+                rub = [(d - 0.004, -0.025), (d + 0.012, -0.02), (d + 0.012, 0.02), (d - 0.004, 0.025)]
+                self.sweep(path[3:-3], nrms[3:-3], rub, BLACK)
+
+    def wheels(self):
+        c, v = self.c, self.c.v
+        r = c.r
+        rr = r * 0.62
+        tw = v.get("tire_w", 0.20)
+        wkind = {"cover": W_COVER, "steel": W_STEEL, "alloy": W_ALLOY}[v["wheel"]]
+        tire = [(rr + 0.01, -tw * 0.40), (r * 0.90, -tw * 0.5), (r * 0.98, -tw * 0.44), (r, -tw * 0.30), (r, tw * 0.30),
+                (r * 0.98, tw * 0.44), (r * 0.90, tw * 0.5), (rr + 0.012, tw * 0.43), (rr, tw * 0.40)]
+        disc = [(rr, tw * 0.40), (rr * 0.93, tw * 0.37), (rr * 0.6, tw * 0.30), (rr * 0.25, tw * 0.35), (0.0, tw * 0.39)]
+        for za in c.axz:
+            for s in (1, -1):
+                x = s * (c.plan(c.t_of(za)) - tw / 2 - 0.03)
+                ctr = (x, r, za)
+                cb = Vector(gw.g2b(*ctr))
+                fs = gw.bm_lathe(self.bm, ctr, (s, 0, 0), tire, segs=18)
+                for f in fs:
+                    self.tag(f, TIRE)
+                    f.normal_update()
+                    if f.normal.dot(f.calc_center_median() - cb) < 0:
+                        f.normal_flip()
+                fs = gw.bm_lathe(self.bm, ctr, (s, 0, 0), disc, segs=18)
+                for f in fs:
+                    self.tag(f, wkind)
+                    f.normal_update()
+                    if f.normal.dot(Vector(gw.g2b(s, 0, 0))) < 0:
+                        f.normal_flip()
+                    for lp in f.loops:
+                        p = lp.vert.co - cb
+                        gy, gz = p.z, -p.y
+                        lp[self.uv].uv = cell_uv(CELL[wkind], 0.5 + 0.5 * s * gz / rr, 0.5 + 0.5 * gy / rr)
+                    f[self.patterned] = 1
+
+    def boxes(self):
+        c, v = self.c, self.c.v
+        bm = self.bm
+        g0, g1, g2, g3 = v["glass"]
+        # Mirrors on the doors at the A-pillar base.
+        mw, mh = v.get("mirror", (0.17, 0.11))
+        tm = g0 + 0.035
+        ym = c.belt(tm) + 0.06 + mh / 2
+        for s in (1, -1):
+            xm = s * (c.plan(tm) * 0.955 + 0.04 + mw / 2)
+            fs = gw.bm_box(bm, (xm, ym, c.z(tm)), (mw, mh, 0.075), bevel=0.018, segs=2)
+            self.tag_all(fs, BLACK)
+            zr = c.z(tm) + 0.0385
+            self.face([(xm - mw * 0.42, ym - mh * 0.4, zr), (xm + mw * 0.42, ym - mh * 0.4, zr),
+                       (xm + mw * 0.42, ym + mh * 0.4, zr), (xm - mw * 0.42, ym + mh * 0.4, zr)], MIRROR, (0, 0, 1))
+            fs = gw.bm_box(bm, (s * (c.plan(tm) * 0.955 + 0.03), ym - mh * 0.3, c.z(tm)), (0.07, 0.03, 0.05))
+            self.tag_all(fs, BLACK)
+        # Wipers parked on the cowl.
+        yc = c.top(g0) + 0.025
+        for x in (-0.28, 0.22):
+            fs = gw.bm_box(bm, (x * c.hw, yc, c.z(g0) + 0.03), (0.5 * c.hw, 0.012, 0.018))
+            self.tag_all(fs, BLACK)
+        if v.get("rails"):
+            for s in (1, -1):
+                pts = [(s * c.plan(t) * c.roof(t) * 0.78, c.top(t) + 0.035, c.z(t)) for t in np.linspace(g1 + 0.03, g2 - 0.02, 8)]
+                self.tag_all(gw.bm_tube(bm, pts, 0.013, segs=6), BLACK)
+                for p in (pts[0], pts[-1]):
+                    self.tag_all(gw.bm_box(bm, (p[0], p[1] - 0.02, p[2]), (0.03, 0.04, 0.06)), BLACK)
+        if v.get("antenna"):
+            t = 0.12
+            p = (c.plan(t) * 0.8, c.top(t) + 0.02, c.z(t))
+            self.tag_all(gw.bm_cyl(bm, p, (p[0], p[1] + 0.62, p[2] + 0.05), 0.003, segs=4, cap=False), CHROME)
+        if v.get("bed"):
+            bz0, bz1 = c.z(g3) + 0.03, c.z(1.0) - 0.04
+            floor, rail = c.b + 0.36, c.belt(0.8)
+            iw = c.hw * 0.955 - 0.05
+            for ctr, size in (((0.0, floor, (bz0 + bz1) / 2), (2 * iw, 0.03, bz1 - bz0)),
+                              ((iw, (floor + rail) / 2, (bz0 + bz1) / 2), (0.03, rail - floor, bz1 - bz0)),
+                              ((-iw, (floor + rail) / 2, (bz0 + bz1) / 2), (0.03, rail - floor, bz1 - bz0)),
+                              ((0.0, (floor + rail) / 2, bz0), (2 * iw, rail - floor, 0.03)),
+                              ((0.0, (floor + rail) / 2, bz1), (2 * iw, rail - floor, 0.03))):
+                self.tag_all(gw.bm_box(bm, ctr, size), BED)
+            # Wheelhouse humps in the bed.
+            za = c.axz[1]
+            for s in (1, -1):
+                self.tag_all(gw.bm_box(bm, (s * (iw - 0.13), floor + 0.13, za), (0.26, 0.26, 2 * c.R * 0.9), bevel=0.06, segs=2), BED)
+
+    def finish_uvs(self):
+        for f in self.bm.faces:
+            if f[self.patterned]:
+                continue
+            k = f[self.kind]
+            q = cell_uv(CELL.get(k, 0), 0.5, 0.5)
+            for lp in f.loops:
+                lp[self.uv].uv = q
+
+
+def paint_colors(c, p, n):
+    """Paint grime (rgb multiplier) and rust (alpha, moved to UV x on export) for glTF positions p and normals n."""
+    x, y, z = p[:, 0], p[:, 1], p[:, 2]
+    nz = 0.5 + 0.25 * (np.sin(7.1 * x + 3.3 * z) * np.sin(5.3 * y + 2.1 * z + 1.7)
+                       + np.sin(13.7 * z + 1.3) * np.sin(11.1 * y + 4.4 * x))
+    h = np.clip((y - c.b) / 0.45, 0.0, 1.0)
+    g = 1.0 - 0.32 * (1.0 - h) ** 1.6
+    rust = np.where((np.abs(x) > 0.75 * c.hw) & (y < c.b + 0.16), 1.0 - (y - c.b) / 0.16, 0.0)
+    for za in c.axz:
+        d = np.hypot(y - c.r, z - za)
+        behind = (z > za) & (y < c.r + c.R)
+        g *= 1.0 - 0.2 * np.exp(-((d - c.R) / 0.2) ** 2) * behind
+        lip = np.abs(d - c.R)
+        rust = np.maximum(rust, np.where((y > c.r - 0.08) & (lip < 0.1), 1.0 - lip / 0.1, 0.0))
+    # Upward panels: a little lighter grime but the same paint.
+    g *= 0.93 + 0.07 * nz
+    rust = np.clip((rust * (0.45 + nz) - 0.5) * 2.4, 0.0, 1.0) * c.v["rust"]
+    rgba = np.stack([g, g, g, rust], axis=1)
+    return np.clip(rgba, 0.0, 1.0)
+
+
+def color_object(obj, car):
+    me = obj.data
+    kinds = np.zeros(len(me.polygons), np.int32)
+    me.attributes["kind"].data.foreach_get("value", kinds)
+    nl = len(me.loops)
+    lv = np.empty(nl, np.int32)
+    me.loops.foreach_get("vertex_index", lv)
+    co = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    pg = np.stack([co[:, 0], co[:, 2], -co[:, 1]], axis=1)
+    loop_poly = np.empty(nl, np.int32)
+    starts = np.empty(len(me.polygons), np.int32)
+    totals = np.empty(len(me.polygons), np.int32)
+    me.polygons.foreach_get("loop_start", starts)
+    me.polygons.foreach_get("loop_total", totals)
+    for i, (s, t) in enumerate(zip(starts, totals)):
+        loop_poly[s:s + t] = i
+    pn = np.empty(len(me.polygons) * 3, np.float32)
+    me.polygons.foreach_get("normal", pn)
+    pn = pn.reshape(-1, 3)
+    lk = kinds[loop_poly]
+    rgba = np.ones((nl, 4), np.float32)
+    for k, rgb in KIND_RGB.items():
+        rgba[lk == k, :3] = rgb
+    paint = lk == PAINT
+    if paint.any():
+        nrm = pn[loop_poly[paint]]
+        rgba[paint] = paint_colors(car, pg[lv[paint]], np.stack([nrm[:, 0], nrm[:, 2], -nrm[:, 1]], axis=1))
+    # The exporter writes COLOR_0 without alpha, so rust rides in the paint's (otherwise unused) UV x.
+    uv = np.empty(nl * 2, np.float32)
+    me.uv_layers.active.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2)
+    uv[paint, 0] = rgba[paint, 3]
+    uv[paint, 1] = 0.0
+    me.uv_layers.active.data.foreach_set("uv", uv.ravel())
+    rgba[:, 3] = 1.0
+    attr = me.color_attributes.get("Col") or me.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
+    attr.data.foreach_set("color", rgba.ravel())
+    me.color_attributes.active_color = attr
+    me.color_attributes.render_color_index = list(me.color_attributes).index(attr)
+    for name in ("kind", "patterned", "keep_winding"):
+        a = me.attributes.get(name)
+        if a is not None:
+            me.attributes.remove(a)
+
+
+def build_car(key, v, mats):
+    car = Car(key, v)
+    name = "pc_" + key
+    root = gw.empty(name)
+    root["length"] = v["L"]
+    root["width"] = v["W"]
+    b = Builder(car)
+    b.skin()
+    panel_idx = {f.index for f in b.panel_faces}
+    b.gaps()
+    b.lamps()
+    b.bumpers()
+    b.wheels()
+    b.boxes()
+    b.finish_uvs()
+    bm = b.bm
+    bm.faces.ensure_lookup_table()
+    pbm = bm.copy()
+    pbm.faces.ensure_lookup_table()
+    bmesh.ops.delete(pbm, geom=[f for f in pbm.faces if f.index not in panel_idx], context="FACES")
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in sorted(panel_idx)], context="FACES")
+    order = [mats["paint"], mats["glass"], mats["parts"]]
+    body = gw.obj_from_bm(f"{name}_body", bm, order, parent=root, smooth_angle=38, recalc=False)
+    panel = gw.obj_from_bm(f"{name}_panel", pbm, order, parent=root, smooth_angle=38, recalc=False)
     for o in (body, panel):
-        pc.tint(o, (1.0, 1.0, 1.0))
-    return body
-
-
-def build_trim(v, name, mats, root):
-    L, W = v["L"], v["W"]
-    hw = W / 2
-    front, rear = -L / 2, L / 2
-    b = v["bottom"]
-    belt_f = lerp_keys(v["keys"], 0.02)[1]
-    belt_r = lerp_keys(v["keys"], 0.98)[1]
-
-    def trim(bm):
-        bh = 0.16
-        by = b + 0.12
-        # Bumpers (wrapping a little), grille, mirrors, rocker shadows, wipers, door handles.
-        for z, s in ((front - 0.03, 1), (rear + 0.03, -1)):
-            gw.bm_box(bm, (0.0, by, z), (W * 0.94, bh, 0.16), bevel=0.04, segs=2)
-        gw.bm_box(bm, (0.0, (b + belt_f) / 2 + 0.06, front + 0.005), (W * 0.42, (belt_f - b) * 0.32, 0.02))
-        mz = front + (v["glass"][0] + 0.03) * L
-        my = lerp_keys(v["keys"], v["glass"][0])[1] + 0.12
-        for s in (1, -1):
-            gw.bm_box(bm, (s * (hw + 0.06), my, mz), (0.1, 0.1, 0.07), bevel=0.015, segs=1)
-            gw.bm_box(bm, (s * (hw - 0.01), b + 0.04, 0.0), (0.03, 0.08, L * 0.55))
-            hz = front + (v["bpillar"] - 0.08) * L
-            hy = lerp_keys(v["keys"], v["bpillar"])[1] - 0.12
-            gw.bm_box(bm, (s * (hw + 0.005), hy, hz), (0.02, 0.025, 0.13))
-
-
-    mat_trim = mats["chrome"] if v["bumper"] == "chrome" else mats["trim"]
-    t = pc.bm_obj(f"{name}_trim", trim, [mat_trim], parent=root, smooth_angle=35)
-    pc.tint(t, (0.75, 0.75, 0.75) if v["bumper"] == "chrome" else (0.06, 0.06, 0.06))
-    if v["bumper"] == "body":
-        pc.tint(t, (1.0, 1.0, 1.0))
-        t.data.materials[0] = mats["paint"]
-
-    def bed(bm):
-        # The open bed: liner floor, inner side walls, the cab's back wall and the tailgate's inside.
-        bz0 = front + v["glass"][3] * L + 0.02
-        rail = lerp_keys(v["keys"], 0.8)[0]
-        floor = b + 0.32
-        iw = hw * 0.95 - 0.045
-        gw.bm_box(bm, (0.0, floor, (bz0 + rear) / 2), (2 * iw, 0.02, rear - bz0 - 0.04))
-        for sx in (1, -1):
-            gw.bm_box(bm, (sx * iw, (floor + rail) / 2, (bz0 + rear) / 2), (0.03, rail - floor, rear - bz0 - 0.04))
-        gw.bm_box(bm, (0.0, (floor + rail) / 2, bz0 + 0.02), (2 * iw, rail - floor, 0.03))
-        gw.bm_box(bm, (0.0, (floor + rail) / 2, rear - 0.035), (2 * iw, rail - floor, 0.03))
-
-    if v.get("pickup"):
-        bd = pc.bm_obj(f"{name}_bed", bed, [mats["trim"]], parent=root, smooth_angle=None)
-        pc.tint(bd, (0.05, 0.05, 0.05))
-
-    def lamps(bm):
-        ly = (b + belt_f) / 2 + 0.08
-        for s in (1, -1):
-            f = gw.bm_box(bm, (s * hw * 0.72, ly, front + 0.004), (W * 0.2, 0.12, 0.02))
-        ry = (b + belt_r) / 2 + 0.1
-        for s in (1, -1):
-            gw.bm_box(bm, (s * hw * 0.76, ry, rear - 0.004), (W * 0.16, 0.16, 0.02))
-
-    lp = pc.bm_obj(f"{name}_lamps", lamps, [mats["lamp"]], parent=root, smooth_angle=None)
-    # Clear lenses in front, red behind: one material, the color rides on vertex color.
-    import numpy as np
-    q = pc.world_verts(lp)
-    pc.tint(lp, np.where((q[:, 2] < 0)[:, None], np.array([0.85, 0.85, 0.8]), np.array([0.55, 0.04, 0.03])))
-
-    def plate(bm):
-        gw.bm_box(bm, (0.0, b + 0.3, rear + 0.035), (0.305, 0.152, 0.01))
-
-    pl = pc.bm_obj(f"{name}_plate", plate, [mats["trim"]], parent=root, smooth_angle=None)
-    pc.tint(pl, (0.8, 0.8, 0.75))
-
-
-def build_wheels(v, name, mats, root):
-    L, W = v["L"], v["W"]
-    r = v["wheel_r"]
-    tw = 0.21
-
-    def wheels(bm):
-        for t in v["axles"]:
-            z = -L / 2 + t * L
-            for s in (1, -1):
-                x = s * (W / 2 - tw / 2 + 0.01)
-                gw.bm_cyl(bm, (x - tw / 2, r, z), (x + tw / 2, r, z), r, segs=18)
-
-    w = pc.bm_obj(f"{name}_wheels", wheels, [mats["tire"]], parent=root, smooth_angle=50)
-    pc.tint(w, (0.05, 0.05, 0.05))
-
-    def hubs(bm):
-        for t in v["axles"]:
-            z = -L / 2 + t * L
-            for s in (1, -1):
-                x = s * (W / 2 + 0.015)
-                gw.bm_cyl(bm, (x - s * 0.02, r, z), (x, r, z), r * 0.62, segs=16)
-
-    h = pc.bm_obj(f"{name}_hubs", hubs, [mats["hub"]], parent=root, smooth_angle=30)
-    pc.tint(h, (0.5, 0.51, 0.52))
-    # Wheel wells: a dark arch just inside the body over each tire.
-
-    def wells(bm):
-        for t in v["axles"]:
-            z = -L / 2 + t * L
-            for s in (1, -1):
-                x = s * (W / 2 - 0.02)
-                gw.bm_cyl(bm, (x - s * 0.01, r, z), (x + s * 0.012, r, z), r + 0.025, segs=18)
-
-    wl = pc.bm_obj(f"{name}_wells", wells, [mats["trim"]], parent=root, smooth_angle=None)
-    pc.tint(wl, (0.02, 0.02, 0.02))
+        color_object(o, car)
+    # Drop unused material slots from the panel so it exports as one paint primitive.
+    while len(panel.data.materials) > 1:
+        panel.data.materials.pop()
+    return sum(len(p.vertices) - 2 for o in (body, panel) for p in o.data.polygons)
 
 
 def main():
     gw.reset_scene()
+    col, orm = atlas_images()
     mats = {
-        "paint": gw.pbr_material("pc_paint", base=(1.0, 1.0, 1.0), roughness=0.42, metallic=0.0, vertex_color=True, coat=0.3),
-        "glass": gw.pbr_material("pc_glass", base=(0.03, 0.035, 0.04), roughness=0.06),
-        "trim": gw.pbr_material("pc_trim", base=(1.0, 1.0, 1.0), roughness=0.7, vertex_color=True),
-        "chrome": gw.pbr_material("pc_chrome", base=(1.0, 1.0, 1.0), roughness=0.22, metallic=1.0, vertex_color=True),
-        "hub": gw.pbr_material("pc_hub", base=(1.0, 1.0, 1.0), roughness=0.45, metallic=0.6, vertex_color=True),
-        "tire": gw.pbr_material("pc_tire", base=(1.0, 1.0, 1.0), roughness=0.85, vertex_color=True),
-        "lamp": gw.pbr_material("pc_lamp", base=(1.0, 1.0, 1.0), roughness=0.15, vertex_color=True),
+        "paint": gw.pbr_material("pc_paint", base=(1.0, 1.0, 1.0), roughness=0.45, metallic=0.0, vertex_color=True, coat=0.25),
+        "glass": gw.pbr_material("pc_glass", base=(1.0, 1.0, 1.0), roughness=0.05, vertex_color=True),
+        "parts": gw.pbr_material("pc_parts", color=col, orm=orm, vertex_color=True),
     }
     total = 0
     for k, v in VARIANTS.items():
-        name = "pc_" + k
-        root = gw.empty(name)
-        root["length"] = v["L"]
-        root["width"] = v["W"]
-        build_body(v, name, mats, root)
-        build_trim(v, name, mats, root)
-        build_wheels(v, name, mats, root)
-        tris = sum(len(p.vertices) - 2 for o in root.children for p in o.data.polygons)
+        tris = build_car(k, v, mats)
         total += tris
-        print(f"[cars] {name}: {tris} triangles")
+        print(f"[cars] pc_{k}: {tris} triangles")
     print(f"[cars] total {total}")
     if os.environ.get("EPIPHANY_NO_EXPORT") != "1":
         gw.export_glb(OUT_GLB)
