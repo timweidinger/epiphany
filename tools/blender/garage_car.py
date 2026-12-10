@@ -36,7 +36,6 @@ OUT_JSON = os.path.join(gw.REPO_ROOT, "assets", "garage_car.json")
 # of floor ahead of the nose, 0.90 m beside the driver's side (0.66 m at the mirror), 0.84 m behind it, and 0.56 m
 # from the passenger front corner to the bench's vise end once garage_world.js moves the bench group.
 CAR_POS = (-1.65, 0.0, -0.04)
-CAR_POS = (-1.85, 0.0, -0.04)
 
 ARCH_PANELS = {"fender_l", "fender_r", "bumper_f", "bumper_r", "body", "door_rl", "door_rr", "strip_f", "strip_r",
                "molding_rl", "molding_rr"}

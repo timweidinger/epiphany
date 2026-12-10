@@ -2,9 +2,9 @@
  "glb": "assets/garage_car.glb",
  "units": "meters_gltf_yup",
  "position": [
-  -1.8,
+  -1.85,
   0.0,
-  0.1
+  -0.04
  ],
  "size": {
   "length": 4.42,
@@ -23,6 +23,10 @@
   "car_wheel_fr",
   "car_wheel_rl",
   "car_wheel_rr",
+  "car_bay_core_support",
+  "car_bay_cowl",
+  "car_bay_strut_tower_l",
+  "car_bay_strut_tower_r",
   "car_engine_bay",
   "splash_shield",
   "radiator",
@@ -52,6 +56,13 @@
   "engine_pulley_water_pump",
   "engine_pulley_power_steering",
   "hood_prop_rod_pivot",
+  "stock_valve_half_top",
+  "stock_valve_half_bottom",
+  "stock_valve_seal",
+  "stock_valve_spool",
+  "stock_valve_spring",
+  "stock_valve_core",
+  "stock_valve_core_pin",
   "car_interior",
   "car_dashboard",
   "car_instrument_cluster",

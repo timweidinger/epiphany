@@ -40,8 +40,8 @@
     { nodes: ["red_tool_chest"], pivot: [-2.98, -2.14], rotateYDeg: 180, offset: [5.98, 4.12] },
     { nodes: ["metal_shelving_bay"], pivot: [-3.11, -1.16], rotateYDeg: 180, offset: [6.22, -0.38] },
     { nodes: ["garage_bay_props"], pivot: [-2.805, -2.805], rotateYDeg: -90, offset: [5.98, 2.355] },
-    // Out of the nose aisle to the floor by the garage door; the drain pan goes under the leak
-    { nodes: ["jack_stands"], pivot: [0, 0], rotateYDeg: 0, offset: [4.65, 4.95] },
+    // Out of the nose aisle to the front-right corner past the tool chest; the drain pan goes under the leak
+    { nodes: ["jack_stands"], pivot: [0, 0], rotateYDeg: 0, offset: [5.51, 5.065] },
     { nodes: ["drain_pan"], pivot: [0, 0], rotateYDeg: 0, offset: [-0.63, -0.92] },
   ];
 
