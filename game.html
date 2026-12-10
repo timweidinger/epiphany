@@ -4914,6 +4914,52 @@ window.EPI_BOOT = (function () {
     });
   }
 
+  // Where a held part goes: a faint outline of it on its seat (never a solid block), gone once it is on the axis.
+  const handsGhost = new THREE.Group();
+  handsGhost.name = "assembly_hands_target";
+  handsGhost.visible = false;
+  assemblyRoot.add(handsGhost);
+  const handsGhostMat = new THREE.LineBasicMaterial({ color: 0xdfe8ef, transparent: true, opacity: 0.22, depthWrite: false });
+  let handsGhostIdx = 0;
+
+  function rebuildHandsGhost(idx) {
+    for (let k = handsGhost.children.length - 1; k >= 0; k--) {
+      const c = handsGhost.children[k];
+      handsGhost.remove(c);
+      c.geometry.dispose();
+    }
+    handsGhostIdx = idx;
+    const tpl = idx ? partTemplates[idx] || partMeshes[idx] : null;
+    if (!tpl) return;
+    const q = tpl.quaternion.clone(), p = tpl.position.clone();
+    tpl.position.set(0, 0, 0);
+    tpl.quaternion.identity();
+    tpl.updateMatrixWorld(true);
+    const base = new THREE.Matrix4().copy(tpl.matrixWorld).invert();
+    tpl.traverse(function (o) {
+      if (!o.isMesh || !o.geometry) return;
+      const line = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 35), handsGhostMat);
+      line.applyMatrix4(new THREE.Matrix4().multiplyMatrices(base, o.matrixWorld));
+      line.renderOrder = 2;
+      handsGhost.add(line);
+    });
+    tpl.position.copy(p);
+    tpl.quaternion.copy(q);
+    tpl.updateMatrixWorld(true);
+    const off = INSTALLED_OFFSETS[idx] || [0, 0, 0];
+    const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
+    handsGhost.position.set(off[0], off[1], off[2]);
+    handsGhost.rotation.set(rot[0], rot[1], rot[2]);
+  }
+
+  function updateHandsGhost() {
+    const id = handsOn.getHeld();
+    const phase = handsOn.getHeldPhase();
+    const want = typeof id === "number" && SIM.canInstallPart(state, id) && handsOnBenchLive() ? id : 0;
+    if (want && want !== handsGhostIdx) rebuildHandsGhost(want);
+    handsGhost.visible = !!want && phase !== "engaged";
+  }
+
   function handFoley(kind) {
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFoley(window.EPIPHANY_VERBS.HAND_FOLEY[kind], { kind: kind });
   }
@@ -8885,6 +8931,7 @@ window.EPI_BOOT = (function () {
     if (handsOn) {
       syncHandsOnBounds();
       handsOn.update(dt);
+      updateHandsGhost();
       updateHousingCutaway(dt, handsOn.getFocus());
     }
 

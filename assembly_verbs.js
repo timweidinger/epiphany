@@ -755,6 +755,7 @@
     }
 
     function getHeld() { return held ? held.h.id : null; }
+    function getHeldPhase() { return held ? held.phase : null; }
     function isBusy() { return !!(held || knobDrag); }
 
     function owns(id) {
@@ -818,6 +819,7 @@
       update: update,
       getFocus: getFocus,
       getHeld: getHeld,
+      getHeldPhase: getHeldPhase,
       knobDragDir: knobDragDir,
       isBusy: isBusy,
       owns: owns,
