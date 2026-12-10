@@ -3383,7 +3383,7 @@ window.EPI_BOOT = (function () {
   const eurekaLight = new THREE.PointLight(0x1a8832, 0.0, 1.8, 2.0);
   eurekaLight.position.set(-0.76, 1.24, -2.22);
   scene.add(eurekaLight);
-  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
+  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ THREE: THREE, lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
   const dynoReflections = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.createDynoReflections({ THREE: THREE, renderer: renderer, scene: scene }) : null;
   // Re-render the dyno's reflections once the room is complete and after each lighting change (never per frame).
   function scheduleDynoReflections() {
@@ -3455,6 +3455,7 @@ window.EPI_BOOT = (function () {
   fxWindowBeam.position.set(-3.34, 1.72, 0.45);
   fxWindowBeam.rotation.set(-0.18, 0.0, 1.12);
   scene.add(fxWindowBeam);
+  if (garageLighting) garageLighting.setWindowBeam(fxWindowBeam);
 
   // 3. Morning Garage-Door Upper Glass Panes Horizontal Golden Sunbeams (towards ringing wall telephone!)
   const fxDoorBeamMat = createVolumetricBeamMat(0xffc060, 0.0);
@@ -5655,6 +5656,7 @@ window.EPI_BOOT = (function () {
       loader.load("assets/garage_shell.glb", function (gltf) {
         window.EPIPHANY_GARAGE_WORLD.attach("shell", gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
         glbGarageShellLoaded = true;
+        if (garageLighting) garageLighting.attachShell(gltf.scene);
         garageAssetDone("shell");
         scheduleDynoReflections();
       }, trackGarageModelBytes("assets/garage_shell.glb"), function (err) {
@@ -6002,6 +6004,7 @@ window.EPI_BOOT = (function () {
 
   // ===================== Exploded 3D CAD Brass Centerlines & Part Inspection =====================
   const CAD_GLB_EXPLODE_SCALE = 0.72;
+  const CAD_GLB_EXPLODE_LIFT = 0.04; // m the exploded valve rises as it opens, so its parts clear the props on the bench
   let explodedAnim = state.explodedView ? 1.0 : 0.0;
   let hoveredPartIdx = null;
   let inspectedPartIdx = null;
@@ -6157,6 +6160,7 @@ window.EPI_BOOT = (function () {
     const scale = getActiveExplodeScale();
     const clamped = Math.max(0, Math.min(1, factor));
     const eased = clamped <= 0 ? 0 : (clamped >= 1 ? 1 : clamped * clamped * (3 - 2 * clamped));
+    assemblyRoot.position.y = ASSEMBLY_CENTER.y + eased * CAD_GLB_EXPLODE_LIFT;
 
     let seg = 0;
     let maxX = 0.0;
@@ -6338,7 +6342,7 @@ window.EPI_BOOT = (function () {
     markGarageShadowsDirty();
     const w = WORLD.getGarageWorld(state, { cameraMode: cameraMode });
     garageWorld = w;
-    const boxHere = w.shipBox !== "gone";
+    const boxHere = w.shipBox !== "gone" && w.shipBox !== "none";
     const sealed = w.shipBox === "sealed";
     if (!sealed) shipPackAnim = false;
     assemblyRoot.visible = w.benchValve;
@@ -7067,7 +7071,7 @@ window.EPI_BOOT = (function () {
         m.emissiveIntensity = 2.35;
       });
       if (lookdevPipeline) {
-        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 1.0 });
+        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 0.0 });
       } else {
         renderer.toneMappingExposure = 1.08;
       }

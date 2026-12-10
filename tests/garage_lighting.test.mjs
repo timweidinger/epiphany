@@ -25,5 +25,10 @@ test("garage lighting puts the key at the shop fixture with shadows and rebalanc
   rig.apply(true);
   assert.equal(scene.environmentIntensity, GL.BALANCE.morning.environment);
   assert.equal(lights.bayWarmLight.intensity, GL.BALANCE.morning.overheadKey);
-  assert.equal(lights.windowLight.color.hex, 0xffdcb4, "morning window light is a neutral warm, not amber");
+  assert.equal(lights.windowLight.color.hex, 0xffd9a8, "morning window light is a low-sun warm, not amber");
+  const t = lights.windowLight.target.position;
+  assert.deepEqual([t.x, t.y, t.z], [0.9, 1.0, -3.0], "the low sun lands where the player sees it");
+  assert.equal(lights.windowLight.intensity, GL.BALANCE.morning.windowLight);
+  rig.apply(false);
+  assert.deepEqual([t.x, t.y, t.z], [0, 0, 0], "night restores the moonlight aim");
 });
