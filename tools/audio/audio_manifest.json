@@ -45,7 +45,6 @@
     },
     "player": {
       "name": "Roger - Laid-Back, Casual, Resonant (the player's inner voice)",
-      "kbps": 64,
       "voice_id": "CwhRBWXzGAHq8TQ4Fs17",
       "phone_eq": false,
       "model": "eleven_v3",
@@ -58,7 +57,6 @@
     },
     "parts_counter": {
       "name": "Drew - Deadpan Narrator (dealer parts counter)",
-      "kbps": 48,
       "voice_id": "lCfIptVKzlPoj4vLmTLz",
       "phone_eq": true,
       "settings": {
@@ -70,7 +68,6 @@
     },
     "walt": {
       "name": "Rusty Malone (Walt, job-shop machinist)",
-      "kbps": 48,
       "voice_id": "507tTFX0IPtqFzGd1CAL",
       "phone_eq": true,
       "settings": {
@@ -82,7 +79,6 @@
     },
     "chain_buyer": {
       "name": "Matilda - Knowledgable, Professional (parts chain buyer)",
-      "kbps": 48,
       "voice_id": "XrExE9yKIg1WjnnlVkGX",
       "phone_eq": true,
       "settings": {
@@ -94,7 +90,6 @@
     },
     "tier1_reception": {
       "name": "Clara - Reassuring Care Coordinator (Tier-1 receptionist)",
-      "kbps": 48,
       "voice_id": "cuTixVvCOWFxeH3oGE9m",
       "phone_eq": true,
       "settings": {
@@ -764,7 +759,6 @@
     {
       "id": "v_vance_0",
       "kind": "voice",
-      "kbps": 48,
       "voice": "meridian",
       "seed": 1,
       "text": "We've got a pallet of those. Yours won't pass either. Ship it to my attention.",
@@ -773,7 +767,6 @@
     {
       "id": "v_vance_1",
       "kind": "voice",
-      "kbps": 48,
       "voice": "meridian",
       "seed": 1,
       "text": "It's Vance. We ran it twice. I owe you an apology.",

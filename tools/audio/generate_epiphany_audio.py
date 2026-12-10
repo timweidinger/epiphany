@@ -328,7 +328,7 @@ def master_sfx(raw_wav, out_mp3, clip, targets):
 
 
 def master_voice(raw_wav, out_mp3, clip, voice_cfg, targets):
-    kbps = int(clip.get("kbps", voice_cfg.get("kbps", targets["voice_kbps"])))
+    kbps = int(targets["voice_kbps"])
     if "fixed_gain_db" in voice_cfg:
         # One gain for the whole voice, so a muttered line stays quieter than a full sentence
         thr = float(clip.get("trim_threshold_db", voice_cfg.get("trim_threshold_db", -45.0)))
