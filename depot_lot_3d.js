@@ -31,6 +31,71 @@
     { x:  2.10, z: -4.60, rotY: -0.22, stance: "relaxed_lean" }
   ];
 
+  // Enable true GLTF SkinnedMesh cloning across Depot Lot, Boardroom, and Factory Floor with zero-leak automatic skeleton disposal
+  function installSkinnedCloneSupport(THREE) {
+    if (!THREE || !THREE.Object3D || THREE.Object3D.prototype._epiphanySkinClonePatched) return;
+    THREE.Object3D.prototype._epiphanySkinClonePatched = true;
+    const origClone = THREE.Object3D.prototype.clone;
+    THREE.Object3D.prototype.clone = function (recursive) {
+      const cloned = origClone.call(this, recursive);
+      if (recursive === false) return cloned;
+      let hasSkinned = false;
+      this.traverse(function (o) {
+        if (o.isSkinnedMesh) hasSkinned = true;
+      });
+      if (!hasSkinned) return cloned;
+
+      const boneMap = new Map();
+      const srcMeshes = [];
+      const dstMeshes = [];
+      function walkPair(a, b) {
+        if (a.isBone && b.isBone) boneMap.set(a, b);
+        if (a.isSkinnedMesh && b.isSkinnedMesh) {
+          srcMeshes.push(a);
+          dstMeshes.push(b);
+        }
+        const n = Math.min(a.children.length, b.children.length);
+        for (let i = 0; i < n; i++) walkPair(a.children[i], b.children[i]);
+      }
+      walkPair(this, cloned);
+
+      for (let i = 0; i < dstMeshes.length; i++) {
+        const sm = srcMeshes[i];
+        const dm = dstMeshes[i];
+        if (!sm.skeleton) continue;
+        const clonedBones = sm.skeleton.bones.map(function (b) { return boneMap.get(b) || b; });
+        const inverses = sm.skeleton.boneInverses.map(function (m) { return m.clone(); });
+        const newSkel = new THREE.Skeleton(clonedBones, inverses);
+        dm.bind(newSkel, sm.bindMatrix);
+        dm.userData = Object.assign({}, dm.userData, { _autoClonedSkeleton: newSkel });
+        // Hook top-level scene group removal inside skeleton.update() so BOTH shadow-map & off-screen Factory workers dispose boneTexture (+0/+0 teardown!)
+        const origSkelUpdate = newSkel.update;
+        newSkel.update = function () {
+          if (!newSkel._epiphanyManaged && !newSkel._epiphanyHooked) {
+            let topGroup = dm;
+            while (topGroup.parent && !topGroup.parent.isScene) {
+              topGroup = topGroup.parent;
+            }
+            if (topGroup && topGroup.parent && topGroup.parent.isScene && topGroup.addEventListener) {
+              newSkel._epiphanyHooked = true;
+              const onRemoved = function () {
+                topGroup.removeEventListener("removed", onRemoved);
+                if (!newSkel._epiphanyDisposed && newSkel.dispose) {
+                  newSkel._epiphanyDisposed = true;
+                  newSkel.dispose();
+                }
+              };
+              topGroup.addEventListener("removed", onRemoved);
+            }
+          }
+          return origSkelUpdate.call(this);
+        };
+      }
+      return cloned;
+    };
+  }
+  if (root.THREE) installSkinnedCloneSupport(root.THREE);
+
   function findPivotByPrefix(rootObj, prefix) {
     let found = null;
     rootObj.traverse(function (o) {
@@ -94,11 +159,33 @@
     const ownedGeos = [];
     const ownedTexs = [];
     const ownedMats = [];
+    const ownedSkeletons = [];
     const boundEvents = [];
 
     function trackGeo(g) { ownedGeos.push(g); return g; }
     function trackTex(t) { ownedTexs.push(t); return t; }
     function trackMat(m) { ownedMats.push(m); return m; }
+    function disposeOwnedSkeletons() {
+      for (let i = 0; i < ownedSkeletons.length; i++) {
+        const sk = ownedSkeletons[i];
+        if (sk && !sk._epiphanyDisposed && sk.dispose) {
+          sk._epiphanyDisposed = true;
+          sk.dispose();
+        }
+      }
+      ownedSkeletons.length = 0;
+    }
+    function cloneSkinnedActor(src) {
+      installSkinnedCloneSupport(THREE);
+      const clone = src.clone(true);
+      clone.traverse(function (o) {
+        if (o.isSkinnedMesh && o.userData && o.userData._autoClonedSkeleton) {
+          o.userData._autoClonedSkeleton._epiphanyManaged = true;
+          ownedSkeletons.push(o.userData._autoClonedSkeleton);
+        }
+      });
+      return clone;
+    }
     function listen(target, ev, fn, capture) {
       target.addEventListener(ev, fn, capture || false);
       boundEvents.push([target, ev, fn, capture || false]);
@@ -721,22 +808,52 @@
     }
 
     function makeUnderbodyAoTexture() {
+      // Soft radial feathered organic chassis penumbra + 4 tight rubber tire-contact footprints (ZERO stark rectangular edge!)
       const c = document.createElement("canvas");
-      c.width = 128;
-      c.height = 256;
+      c.width = 256;
+      c.height = 512;
       const ctx = c.getContext("2d");
-      ctx.clearRect(0, 0, 128, 256);
-      // Deep solid dark core spanning entire truck wheelbase & rear axle (100% kills wet asphalt specular hotspot!)
-      const g = ctx.createRadialGradient(64, 128, 14, 64, 128, 62);
-      g.addColorStop(0.0, "rgba(2,3,5,0.97)");
-      g.addColorStop(0.68, "rgba(2,3,5,0.92)");
-      g.addColorStop(0.88, "rgba(2,3,5,0.48)");
-      g.addColorStop(1.0, "rgba(2,3,5,0.0)");
+      ctx.clearRect(0, 0, 256, 512);
+
+      // 1. Wide feathered organic chassis ambient occlusion shadow centered cleanly at (128, 128) BEFORE scale(1, 2)!
       ctx.save();
       ctx.scale(1.0, 2.0);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 128, 128);
+      const outer = ctx.createRadialGradient(128, 128, 12, 128, 128, 114);
+      outer.addColorStop(0.00, "rgba(4,5,8,0.72)");
+      outer.addColorStop(0.42, "rgba(5,6,9,0.54)");
+      outer.addColorStop(0.72, "rgba(6,7,10,0.22)");
+      outer.addColorStop(0.90, "rgba(6,7,10,0.05)");
+      outer.addColorStop(1.00, "rgba(6,7,10,0.00)");
+      ctx.fillStyle = outer;
+      ctx.fillRect(0, 0, 256, 256);
       ctx.restore();
+
+      // 2. Deeper tight inner axle/undercarriage shadow core strictly within wheelbase footprint
+      ctx.save();
+      ctx.scale(1.0, 2.0);
+      const core = ctx.createRadialGradient(128, 128, 6, 128, 128, 78);
+      core.addColorStop(0.00, "rgba(2,3,5,0.58)");
+      core.addColorStop(0.55, "rgba(3,4,6,0.34)");
+      core.addColorStop(1.00, "rgba(3,4,6,0.00)");
+      ctx.fillStyle = core;
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.restore();
+
+      // 3. Four tight dark rubber tire-to-asphalt contact footprints directly under front & rear wheels
+      const wheelSpots = [[62, 134], [194, 134], [62, 378], [194, 378]];
+      for (let i = 0; i < wheelSpots.length; i++) {
+        const wx = wheelSpots[i][0];
+        const wy = wheelSpots[i][1];
+        const wg = ctx.createRadialGradient(wx, wy, 4, wx, wy, 36);
+        wg.addColorStop(0.00, "rgba(2,2,4,0.82)");
+        wg.addColorStop(0.48, "rgba(3,3,5,0.45)");
+        wg.addColorStop(1.00, "rgba(3,3,5,0.00)");
+        ctx.fillStyle = wg;
+        ctx.beginPath();
+        ctx.ellipse(wx, wy, 30, 42, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       const tex = trackTex(new THREE.CanvasTexture(c));
       tex.encoding = THREE.sRGBEncoding;
       return tex;
@@ -993,8 +1110,11 @@
       const underbodyAoMat = trackMat(new THREE.MeshBasicMaterial({
         map: makeUnderbodyAoTexture(),
         transparent: true,
-        opacity: 0.95,
-        depthWrite: false
+        opacity: 0.88,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1
       }));
       const palletMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b5236, normalMap: lumberPbr.normalMap, normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.90, metalness: 0.02 }));
       const steelPoleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2f353d, roughness: 0.42, metalness: 0.78, envMapIntensity: 0.72 }));
@@ -1150,11 +1270,54 @@
         col.castShadow = true;
         env.add(col);
       });
-      const soffitGeo = trackGeo(new THREE.BoxGeometry(0.95, 0.06, 0.24));
+      // Recessed Beveled Industrial Vapor-Tight Canopy Light Fixtures (replaces flat white emissive cards!)
+      const fixtureHousingGeo = trackGeo(new THREE.BoxGeometry(1.18, 0.085, 0.34));
+      const fixtureBevelGeo = trackGeo(new THREE.BoxGeometry(1.12, 0.036, 0.28));
+      const fixtureCavityGeo = trackGeo(new THREE.BoxGeometry(1.04, 0.024, 0.21));
+      const fixtureLensGeo = trackGeo(new THREE.CylinderGeometry(0.072, 0.088, 1.00, 12, 1, false, 0, Math.PI));
+      const fixtureLatchGeo = trackGeo(new THREE.BoxGeometry(0.028, 0.036, 0.36));
+      const fixtureStemGeo = trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.14, 8));
+      const reflectorMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x8a929a, roughness: 0.34, metalness: 0.82 }));
+      const vaporLensMat = trackMat(new THREE.MeshPhysicalMaterial({
+        color: 0xfff0d4,
+        emissive: 0xffd28e,
+        emissiveIntensity: 1.45,
+        roughness: 0.34,
+        metalness: 0.0,
+        clearcoat: 0.65,
+        clearcoatRoughness: 0.24
+      }));
       [-7.2, -2.4, 2.4, 7.2].forEach(function (lx) {
-        const lamp = new THREE.Mesh(soffitGeo, awningLampMat);
-        lamp.position.set(lx, 4.17, -7.2);
-        env.add(lamp);
+        const fix = new THREE.Group();
+        fix.position.set(lx, 4.18, -7.2);
+        // Dark anodized cast-aluminum recessed outer body + beveled collar frame
+        const housing = new THREE.Mesh(fixtureHousingGeo, wallTrim);
+        fix.add(housing);
+        const bevelFrame = new THREE.Mesh(fixtureBevelGeo, undercarriageMat);
+        bevelFrame.position.y = -0.052;
+        fix.add(bevelFrame);
+        // Recessed aluminum reflector trough
+        const cavity = new THREE.Mesh(fixtureCavityGeo, reflectorMat);
+        cavity.position.y = -0.058;
+        fix.add(cavity);
+        // Frosted curved polycarbonate vapor-tight lens recessed inside housing
+        const lens = new THREE.Mesh(fixtureLensGeo, vaporLensMat);
+        lens.rotation.z = Math.PI * 0.5;
+        lens.rotation.x = Math.PI;
+        lens.position.y = -0.056;
+        fix.add(lens);
+        // Stainless vapor-tight side latch clips & overhead conduit hanger stems
+        [-0.38, 0.0, 0.38].forEach(function (cx) {
+          const latch = new THREE.Mesh(fixtureLatchGeo, rimMat);
+          latch.position.set(cx, -0.044, 0);
+          fix.add(latch);
+        });
+        [-0.42, 0.42].forEach(function (sx) {
+          const stem = new THREE.Mesh(fixtureStemGeo, steelPoleMat);
+          stem.position.set(sx, 0.08, 0);
+          fix.add(stem);
+        });
+        env.add(fix);
       });
 
       // Two Large Steel Roll-Up Lumber Doors (left cracked open showing warm warehouse depth!)
@@ -1182,13 +1345,18 @@
       glassPane.position.set(0, 1.56, -9.50);
       env.add(glassPane);
 
-      // Yellow Safety Bollards flanking entrances
-      const bolGeo = trackGeo(new THREE.CylinderGeometry(0.085, 0.085, 1.05, 10));
+      // Yellow Safety Bollards flanking entrances + tight grounded base Contact-AO
+      const bolGeo = trackGeo(new THREE.CylinderGeometry(0.085, 0.085, 1.05, 12));
+      const bolCapGeo = trackGeo(new THREE.SphereGeometry(0.085, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5));
       [-8.7, -4.1, -2.5, 2.5, 4.1, 8.7].forEach(function (bx) {
         const b = new THREE.Mesh(bolGeo, bollardYellow);
         b.position.set(bx, 0.68, -5.65);
         b.castShadow = true;
         env.add(b);
+        const cap = new THREE.Mesh(bolCapGeo, bollardYellow);
+        cap.position.set(bx, 1.205, -5.65);
+        env.add(cap);
+        addContactAo(env, bx, 0.154, -5.65, 0.44, 0.44);
       });
 
       // 4. Stacked Pine 2x4 Timber Pallets under Contractor Awning
@@ -1280,14 +1448,16 @@
           r.position.set(ex, 1.15, 0);
           cart.add(r);
         });
-        // 4 caster wheels
+        // 4 caster wheels + tight wheel-contact AO shadows directly on concrete curb
         const whGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 12));
         [[-0.56, -0.26], [-0.56, 0.26], [0.56, -0.26], [0.56, 0.26]].forEach(function (wp) {
           const wh = new THREE.Mesh(whGeo, tireMat);
           wh.rotation.x = Math.PI * 0.5;
           wh.position.set(wp[0], 0.08, wp[1]);
           cart.add(wh);
+          addContactAo(cart, wp[0], 0.004, wp[1], 0.28, 0.24);
         });
+        addContactAo(cart, 0, 0.003, 0, 1.80, 0.96);
         env.add(cart);
       }
       addFlatbedCart(-3.55, -6.15, 0.18);
@@ -1325,7 +1495,7 @@
         exhaust.position.set(0.62, 0.36, 1.85);
         tr.add(exhaust);
 
-        // Sculpted beveled contractor pickup body: lower body + contoured upper beltline + rocker skirt + running boards!
+        // Sculpted beveled contractor pickup body: lower body + rounded upper fender shoulders + rocker skirt + running boards!
         const chassis = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.02, 0.54, 5.16)), bodyMat);
         chassis.position.set(0, 0.80, 0);
         chassis.castShadow = true;
@@ -1334,8 +1504,32 @@
         const beltBevel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.94, 0.10, 5.10)), bodyMat);
         beltBevel.position.set(0, 1.09, 0);
         tr.add(beltBevel);
+        // Contoured rounded fender shoulders & chamfered body corner pillars (eliminates harsh boxy edges!)
+        const shoulderCylGeo = trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 5.04, 12));
+        [-0.96, 0.96].forEach(function (sx) {
+          const shRail = new THREE.Mesh(shoulderCylGeo, bodyMat);
+          shRail.rotation.x = Math.PI * 0.5;
+          shRail.position.set(sx, 1.06, 0.0);
+          tr.add(shRail);
+        });
+        // Stamped contoured tailgate fascia with center body-line ridge, recessed dark latch handle & corner end-caps
+        const tailGroove = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.52, 0.028, 0.025)), undercarriageMat);
+        tailGroove.position.set(0, 1.02, 2.585);
+        tr.add(tailGroove);
+        const tailLatchRecess = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.095, 0.032)), undercarriageMat);
+        tailLatchRecess.position.set(0, 1.045, 2.588);
+        tr.add(tailLatchRecess);
+        const tailHandle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.032, 0.040)), chromeMat);
+        tailHandle.position.set(0, 1.052, 2.596);
+        tr.add(tailHandle);
+        const plateRecess = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.38, 0.18, 0.024)), undercarriageMat);
+        plateRecess.position.set(0, 0.54, 2.742);
+        tr.add(plateRecess);
+        const licensePlate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.145, 0.012)), clipPaperMat);
+        licensePlate.position.set(0, 0.54, 2.752);
+        tr.add(licensePlate);
 
-        // Dark rubberized lower rocker trim & contoured wheel-arch flares
+        // Dark rubberized lower rocker trim & contoured rounded wheel-arch flares with deep shadowed wheel wells
         const rocker = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.06, 0.16, 5.06)), undercarriageMat);
         rocker.position.set(0, 0.50, 0);
         tr.add(rocker);
@@ -1344,15 +1538,15 @@
           step.position.set(sx * 1.04, 0.44, -0.35);
           tr.add(step);
           [-1.62, 1.58].forEach(function (fz) {
-            const flare = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.46, 0.055, 10, 20, Math.PI)), wallTrim);
+            const flare = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.47, 0.062, 12, 24, Math.PI)), wallTrim);
             flare.rotation.y = Math.PI * 0.5;
             flare.position.set(sx, 0.46, fz);
             tr.add(flare);
-            // Smooth dark matte rubber wheel-well inner liner behind each wheel arch
-            const well = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.455, 0.455, 0.34, 20, 1, false, 0, Math.PI)), tireMat);
+            // Deep dark matte rubber wheel-well inner liner housing behind each wheel arch
+            const well = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.465, 0.465, 0.38, 22, 1, false, 0, Math.PI)), undercarriageMat);
             well.rotation.z = Math.PI * 0.5;
             well.rotation.x = -Math.PI * 0.5;
-            well.position.set(sx * 0.86, 0.44, fz);
+            well.position.set(sx * 0.85, 0.45, fz);
             tr.add(well);
           });
         });
@@ -1460,10 +1654,15 @@
         toolbox.castShadow = true;
         tr.add(toolbox);
 
-        // Heavy dark-steel rear step bumper + tow hitch + mudflaps
-        const rBump = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.08, 0.18, 0.18)), wallTrim);
+        // Heavy beveled dark-steel rear step bumper with side wrap caps, tow hitch & mudflaps
+        const rBump = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.96, 0.17, 0.18)), wallTrim);
         rBump.position.set(0, 0.52, 2.66);
         tr.add(rBump);
+        [-0.98, 0.98].forEach(function (bx) {
+          const bCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.088, 0.088, 0.17, 10)), wallTrim);
+          bCap.position.set(bx, 0.52, 2.64);
+          tr.add(bCap);
+        });
         const hitch = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.14, 0.24)), undercarriageMat);
         hitch.position.set(0, 0.42, 2.68);
         tr.add(hitch);
@@ -1512,18 +1711,43 @@
           }
         });
 
-        // Flatbed contractor lumber load: VISIBLY LAYERED INDIVIDUAL STACKED 2x4 PINE BOARDS + DUNNAGE STICKERS + RATCHET STRAPS!
+        // Flatbed contractor lumber load: textured matte weathered steel flatbed side rails + stake pockets + layered 2x4 pine boards + ratchet straps!
         if (!hasOpenTailgateWithCoffee) {
           const deckPlate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.14, 0.10, 2.74)), wallTrim);
           deckPlate.position.set(0, 1.15, 1.40);
           deckPlate.castShadow = true;
           deckPlate.receiveShadow = true;
           tr.add(deckPlate);
-          const rackGeo = trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.96, 8));
+          // Matte weathered steel flatbed side rub-rails, stake pockets & chamfered rear apron lip
+          const sideRailGeo = trackGeo(new THREE.BoxGeometry(0.055, 0.11, 2.74));
+          const stakePocketGeo = trackGeo(new THREE.BoxGeometry(0.085, 0.09, 0.10));
+          [-1.08, 1.08].forEach(function (rx) {
+            const sRail = new THREE.Mesh(sideRailGeo, steelPoleMat);
+            sRail.position.set(rx, 1.16, 1.40);
+            sRail.castShadow = true;
+            tr.add(sRail);
+            [0.64, 1.16, 1.68, 2.20, 2.64].forEach(function (pzStake) {
+              const sp = new THREE.Mesh(stakePocketGeo, undercarriageMat);
+              sp.position.set(rx * 1.015, 1.16, pzStake);
+              tr.add(sp);
+            });
+          });
+          const rearRubRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.20, 0.10, 0.055)), steelPoleMat);
+          rearRubRail.position.set(0, 1.16, 2.76);
+          tr.add(rearRubRail);
+          const rackGeo = trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.96, 10));
           [[-0.96, 0.56], [0.96, 0.56], [-0.96, 2.52], [0.96, 2.52]].forEach(function (rp) {
             const p = new THREE.Mesh(rackGeo, wallTrim);
             p.position.set(rp[0], 1.62, rp[1]);
+            p.castShadow = true;
             tr.add(p);
+          });
+          // Horizontal weathered steel flatbed side guard bars connecting front & rear rack posts
+          [-0.96, 0.96].forEach(function (gx) {
+            const guardBar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.020, 0.020, 1.98, 8)), steelPoleMat);
+            guardBar.rotation.x = Math.PI * 0.5;
+            guardBar.position.set(gx, 1.56, 1.54);
+            tr.add(guardBar);
           });
           const crossHead = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.96, 0.06, 0.06)), wallTrim);
           crossHead.position.set(0, 2.06, 0.56);
@@ -1659,11 +1883,11 @@
           });
         }
 
-        // Deep solid-core underbody Contact-AO occlusion sheet spanning entire truck wheelbase & rear axle!
+        // Soft radial feathered organic underbody shadow + 4 tire contact footprints (ZERO sharp rectangular block!)
         const underAo = new THREE.Mesh(aoPlaneGeo, underbodyAoMat);
         underAo.rotation.x = -Math.PI * 0.5;
-        underAo.position.set(0, 0.012, 0.02);
-        underAo.scale.set(2.85, 6.15, 1);
+        underAo.position.set(0, 0.004, 0.02);
+        underAo.scale.set(2.95, 6.25, 1);
         tr.add(underAo);
         env.add(tr);
       }
@@ -1692,6 +1916,7 @@
         const base = new THREE.Mesh(baseGeo, concreteMat);
         base.position.y = 0.36;
         g.add(base);
+        addContactAo(g, 0, 0.004, 0, 1.05, 1.05);
         const pole = new THREE.Mesh(poleGeo, steelPoleMat);
         pole.position.y = 4.15;
         pole.castShadow = true;
@@ -1743,6 +1968,7 @@
       if (candidateGroup && scene) {
         scene.remove(candidateGroup);
       }
+      disposeOwnedSkeletons();
       for (let i = 0; i < candidateActors.length; i++) {
         const a = candidateActors[i];
         if (a.badgeEl && a.badgeEl.parentNode) a.badgeEl.parentNode.removeChild(a.badgeEl);
@@ -1764,6 +1990,27 @@
       const crewGlb = getCrewGlb();
       const hitMat = trackMat(new THREE.MeshBasicMaterial({ visible: false }));
       const hitGeo = trackGeo(new THREE.BoxGeometry(0.75, 1.85, 0.75));
+      const sharedBootAoTex = makeContactAoTexture();
+      const bootSoleAoGeo = trackGeo(new THREE.PlaneGeometry(0.28, 0.42));
+      const bootSoleAoMat = trackMat(new THREE.MeshBasicMaterial({
+        map: sharedBootAoTex,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2
+      }));
+      const bootHaloAoGeo = trackGeo(new THREE.PlaneGeometry(0.76, 0.62));
+      const bootHaloAoMat = trackMat(new THREE.MeshBasicMaterial({
+        map: sharedBootAoTex,
+        transparent: true,
+        opacity: 0.44,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1
+      }));
       const badgeLayer = hudRoot ? hudRoot.querySelector("#dlBadgeLayer") : null;
 
       // Show up to 6 candidates standing naturally along the sidewalk curb
@@ -1788,7 +2035,7 @@
 
         const glbSrc = crewGlb ? crewGlb.getObjectByName(arch.node) : null;
         if (glbSrc) {
-          const clone = glbSrc.clone(true);
+          const clone = cloneSkinnedActor(glbSrc);
           // Enforce silky smooth-alpha BLEND hair wisps (depthWrite=false, alphaTest=0) & crisp OPAQUE hair shells
           clone.traverse(function (o) {
             if (!o.isMesh || !o.material) return;
@@ -1865,18 +2112,19 @@
           head = fbHead;
         }
 
-        // Grounded boot contact-AO shadow decal right beneath worker's boots on the concrete curb
-        const bootAoGeo = trackGeo(new THREE.PlaneGeometry(0.92, 0.78));
-        const bootAoMat = trackMat(new THREE.MeshBasicMaterial({
-          map: makeContactAoTexture(),
-          transparent: true,
-          opacity: 0.72,
-          depthWrite: false
-        }));
-        const bootAo = new THREE.Mesh(bootAoGeo, bootAoMat);
-        bootAo.rotation.x = -Math.PI * 0.5;
-        bootAo.position.set(0, 0.008, 0.02);
-        holder.add(bootAo);
+        // Crisp grounded Contact-AO discs tightly hugging BOTH left & right boot soles (y = 0.003m -> ZERO floating workers!)
+        const bootSoleL = new THREE.Mesh(bootSoleAoGeo, bootSoleAoMat);
+        bootSoleL.rotation.x = -Math.PI * 0.5;
+        bootSoleL.position.set(0.115 * arch.scale, 0.003, 0.045 * arch.scale);
+        holder.add(bootSoleL);
+        const bootSoleR = new THREE.Mesh(bootSoleAoGeo, bootSoleAoMat);
+        bootSoleR.rotation.x = -Math.PI * 0.5;
+        bootSoleR.position.set(-0.115 * arch.scale, 0.003, 0.025 * arch.scale);
+        holder.add(bootSoleR);
+        const bootHalo = new THREE.Mesh(bootHaloAoGeo, bootHaloAoMat);
+        bootHalo.rotation.x = -Math.PI * 0.5;
+        bootHalo.position.set(0, 0.0025, 0.03);
+        holder.add(bootHalo);
 
         // Invisible generous raycast hitbox for effortless clicking/E interaction
         const hitBox = new THREE.Mesh(hitGeo, hitMat);
@@ -2574,29 +2822,32 @@
       const hemi = new THREE.HemisphereLight(0x7ca2d6, 0x261d16, 0.44);
       scene.add(hemi);
 
-      // Low-angle 6:30 AM golden-hour sunrise sunlight casting long dramatic raking shadows across wet dawn asphalt!
-      const dirSun = new THREE.DirectionalLight(0xffb058, 3.65);
-      dirSun.position.set(24, 6.8, 14);
+      // Low-angle 6:30 AM golden-hour sunrise sunlight casting long crisp raking shadows from every worker & truck tire!
+      const dirSun = new THREE.DirectionalLight(0xffb45c, 3.85);
+      dirSun.position.set(28, 5.2, 10);
       if (root.EPIPHANY_LOOKDEV && root.EPIPHANY_LOOKDEV.applyCleanShadowBias) {
         root.EPIPHANY_LOOKDEV.applyCleanShadowBias(dirSun, 2048, {
           near: 2,
-          far: 66,
-          left: -20,
-          right: 20,
-          top: 16,
-          bottom: -16
+          far: 62,
+          left: -17,
+          right: 17,
+          top: 13,
+          bottom: -13,
+          bias: -0.00028,
+          normalBias: 0.018,
+          radius: 2.0
         });
       } else {
         dirSun.castShadow = true;
         dirSun.shadow.mapSize.set(2048, 2048);
         dirSun.shadow.camera.near = 2;
-        dirSun.shadow.camera.far = 66;
-        dirSun.shadow.camera.left = -20;
-        dirSun.shadow.camera.right = 20;
-        dirSun.shadow.camera.top = 16;
-        dirSun.shadow.camera.bottom = -16;
-        dirSun.shadow.bias = -0.00035;
-        dirSun.shadow.normalBias = 0.024;
+        dirSun.shadow.camera.far = 62;
+        dirSun.shadow.camera.left = -17;
+        dirSun.shadow.camera.right = 17;
+        dirSun.shadow.camera.top = 13;
+        dirSun.shadow.camera.bottom = -13;
+        dirSun.shadow.bias = -0.00028;
+        dirSun.shadow.normalBias = 0.018;
       }
       dirSunLight = dirSun;
       scene.add(dirSun);

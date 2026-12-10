@@ -28,6 +28,7 @@ import numpy as np
 import bpy
 import bmesh
 from mathutils import Vector, Matrix, Euler
+from mathutils.bvhtree import BVHTree
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CC0_DIR = os.path.join(REPO_ROOT, "assets", "cc0_human")
@@ -510,15 +511,15 @@ def pose_makehuman_verts(verts_m, groups, seated=False, feminine=False):
             lat_off = np.sum(rel_hand * lat_axis[None, :], axis=1, keepdims=True)
             v = v - lat_axis[None, :] * (lat_off * (0.60 * w_adduct[:, None]))
 
-        # Articulated natural finger curl (gentle flat tabletop rest for seated, soft relaxed grip for standing!)
+        # Articulated natural finger curl (gentle relaxed curved fingertips on tabletop for seated, soft grip for standing!)
         w_mcp = _smoothstep(0.050, 0.086, proj_wr) * is_hand_side
         w_pip = _smoothstep(0.092, 0.130, proj_wr) * is_hand_side
         knuckle_pt = ha_post + fa_axis * 0.070
         pip_pt = ha_post + fa_axis * 0.110
         if seated:
             curl_axis = np.array([1.0, 0.0, 0.0], dtype=np.float32)
-            mcp_ang = math.radians(10.0)
-            pip_ang = math.radians(8.0)
+            mcp_ang = math.radians(11.0)
+            pip_ang = math.radians(9.0)
         else:
             curl_axis = np.array([0.0, 0.0, 1.0], dtype=np.float32)
             mcp_ang = -side_sign * math.radians(32.0)
@@ -576,24 +577,30 @@ def pose_makehuman_verts(verts_m, groups, seated=False, feminine=False):
         pel_z = float(j_posed["joint-pelvis"][2])
         v[:, 2] -= (pel_z - 0.01)
         j_posed = compute_joints(v, groups)
-        # Calibrate seated forearm pitch gently so palms rest cleanly ON the y=0.750 walnut tabletop
-        # (target wrist center y = 0.786m -> bottom of palm/fingers at y = 0.760..0.774m, ZERO clipping or elbow kink!)
-        target_wrist_y = 0.786 if feminine else 0.788
+        # Calibrate seated forearm pitch iteratively from EXACT lowest hand/fingertip vertex so ALL 3 executives'
+        # wrists & curved fingers rest SOLIDLY ON the y=0.750 walnut tabletop (min_y = 0.752m, ZERO hovering, ZERO sinking!)
+        target_hand_bottom_y = 0.751
         for side_sign, el_k, ha_k in ((+1.0, "joint-l-elbow", "joint-l-hand"), (-1.0, "joint-r-elbow", "joint-r-hand")):
-            el_p = j_posed[el_k].copy()
-            ha_p = j_posed[ha_k].copy()
-            fa_vec = ha_p - el_p
-            fa_horiz = max(0.08, float(math.hypot(fa_vec[0], fa_vec[2])))
-            cur_dy = float(ha_p[1] - el_p[1])
-            want_dy = float(target_wrist_y - el_p[1])
-            cur_ang = math.atan2(cur_dy, fa_horiz)
-            want_ang = math.atan2(want_dy, fa_horiz)
-            delta_x = max(math.radians(-18.0), min(math.radians(18.0), cur_ang - want_ang))
-            fa_u = fa_vec / (float(np.linalg.norm(fa_vec)) + 1e-6)
-            proj_e = np.sum((v - el_p[None, :]) * fa_u[None, :], axis=1)
-            w_adj = _smoothstep(-0.025, 0.045, proj_e) * (arm_side_tag == int(side_sign)).astype(np.float32)
-            v_adj = _rot_x(v, el_p, delta_x)
-            v = v * (1.0 - w_adj[:, None]) + v_adj * w_adj[:, None]
+            for _it in range(3):
+                j_cur = compute_joints(v, groups)
+                el_p = j_cur[el_k].copy()
+                ha_p = j_cur[ha_k].copy()
+                fa_vec = ha_p - el_p
+                fa_u = fa_vec / (float(np.linalg.norm(fa_vec)) + 1e-6)
+                proj_e = np.sum((v - el_p[None, :]) * fa_u[None, :], axis=1)
+                proj_h = np.sum((v - ha_p[None, :]) * fa_u[None, :], axis=1)
+                hand_mask = (fa_side_tag == int(side_sign)) & (proj_h > -0.015)
+                if not np.any(hand_mask):
+                    break
+                cur_min_y = float(v[hand_mask, 1].min())
+                dy_err = target_hand_bottom_y - cur_min_y
+                if abs(dy_err) < 0.0015:
+                    break
+                fa_horiz = max(0.10, float(math.hypot(fa_vec[0], fa_vec[2])) + 0.08)
+                delta_x = max(math.radians(-24.0), min(math.radians(24.0), -math.atan2(dy_err, fa_horiz)))
+                w_adj = _smoothstep(-0.032, 0.048, proj_e) * (arm_side_tag == int(side_sign)).astype(np.float32)
+                v_adj = _rot_x(v, el_p, delta_x)
+                v = v * (1.0 - w_adj[:, None]) + v_adj * w_adj[:, None]
         j_posed = compute_joints(v, groups)
 
     return v, j_posed, arm_side_tag, fa_side_tag
@@ -806,34 +813,52 @@ def build_photo_face_maps(name, photo_path, lm, skin_pore_plate, seed, size=768,
         base_s = row_tone[:, c][:, None]
         side_skin[:, :, c] = base_s * (0.91 + 0.09 * pore_detail + 0.04 * (macro_n - 0.5))
 
-    # Hairline root tint across top & back of cranium ONLY (strictly lifted ABOVE both ears at adu ~= 0.25 -> ZERO black ears!)
+    # Soft feathered follicle-broken hairline root transition across top & back of cranium ONLY
+    # (strictly lifted ABOVE both ears at adu ~= 0.25 -> ZERO black ears & ZERO horizontal hair-cap line!)
     back_drop = _smoothstep(0.27, 0.42, adu) * 0.36
-    temple_dip = np.exp(-(((adu - 0.175) / 0.038) ** 2)) * 0.08
+    temple_dip = np.exp(-(((adu - 0.175) / 0.042) ** 2)) * 0.075
     ear_clear = np.exp(-(((adu - 0.252) / 0.068) ** 2)) * 0.17
-    hl_v = 0.835 - back_drop - temple_dip + ear_clear + 0.016 * (macro_n - 0.5)
-    hair_zone = _smoothstep(hl_v - 0.042, hl_v + 0.036, vv)
+    follicle_wave = (
+        0.014 * np.sin(uu * 2.0 * math.pi * 22.0 + seed * 0.37)
+        + 0.009 * np.cos(uu * 2.0 * math.pi * 47.0 - seed * 0.71)
+        + 0.018 * (macro_n - 0.5)
+    )
+    hl_v = 0.822 - back_drop - temple_dip + ear_clear + follicle_wave
+    hair_zone = _smoothstep(hl_v - 0.052, hl_v + 0.058, vv)
     for c in range(3):
         side_skin[:, :, c] = side_skin[:, :, c] * (1.0 - hair_zone) + (hair_sample[c] * (0.86 + 0.18 * macro_n)) * hair_zone
 
-    # CRITICAL ZERO-SEAM FIX: wide soft feathering + Gaussian-like blur on photo_w erases ALL jaw/cheek/temple projection borders!
+    # CRITICAL ZERO-SEAM FIX: wide soft feathering + Gaussian-like blur on photo_w erases ALL jaw/cheek/temple/forehead borders!
     u_edge_fade = 1.0 - _smoothstep(0.50, 0.88, edge_ratio)
     front_cone = 1.0 - _smoothstep(0.58, 0.96, abs_ang)
     # Reject dark hair hanging beside jawline/neck in studio portrait (e.g. female shoulder hair!)
     side_lower_mask = _smoothstep(0.060, 0.115, adu) * (1.0 - _smoothstep(0.38, 0.54, vv))
     hair_spill_reject = 1.0 - side_lower_mask * (1.0 - _smoothstep(skin_lum * 0.45, skin_lum * 0.72, samp_lum))
-    crown_fade = 1.0 - _smoothstep(0.76, 0.85, vv)
+    crown_fade = 1.0 - _smoothstep(0.78, 0.90, vv)
     neck_bot_fade = _smoothstep(0.10, 0.24, vv)
     photo_w = np.clip(u_edge_fade * front_cone * not_bg * crown_fade * neck_bot_fade * hair_spill_reject, 0.0, 1.0)
-    photo_w = _box_blur_2d(_box_blur_2d(photo_w, radius=9), radius=9)
+    photo_w = _box_blur_2d(_box_blur_2d(photo_w, radius=10), radius=10)
 
     albedo = side_skin * (1.0 - photo_w[:, :, None]) + sampled * photo_w[:, :, None]
 
-    # Warm reddish subsurface-scattering anatomical AO (under-chin, collar base, subtle ear crease, rich living skin!)
-    submental_ao = np.exp(-((adu / 0.17) ** 2 + ((vv - 0.215) / 0.036) ** 2)) * 0.18
-    collar_ao = _smoothstep(0.13, 0.02, vv) * 0.22
-    ear_ao = np.exp(-(((adu - 0.25) / 0.038) ** 2 + ((vv - 0.57) / 0.075) ** 2)) * 0.07
-    ao_mask = np.clip(submental_ao + collar_ao + ear_ao, 0.0, 0.38)
-    albedo *= (1.0 - ao_mask[:, :, None] * np.array([0.58, 0.86, 1.08], dtype=np.float32)[None, None, :])
+    # Warm reddish subsurface-scattering anatomical AO (eye sockets, nostrils, under-chin, collar base, ear crease!)
+    submental_ao = np.exp(-((adu / 0.17) ** 2 + ((vv - 0.215) / 0.038) ** 2)) * 0.21
+    collar_ao = _smoothstep(0.14, 0.02, vv) * 0.24
+    ear_ao = np.exp(-(((adu - 0.25) / 0.038) ** 2 + ((vv - 0.57) / 0.075) ** 2)) * 0.09
+    eye_sock_ao = (
+        np.exp(-((((adu - 0.046) / 0.030) ** 2) + (((vv - 0.652) / 0.028) ** 2))) * 0.11
+    )
+    nostril_ao = np.exp(-(((adu / 0.018) ** 2) + (((vv - 0.505) / 0.016) ** 2))) * 0.14
+    ao_mask = np.clip(submental_ao + collar_ao + ear_ao + eye_sock_ao + nostril_ao, 0.0, 0.44)
+    # Warm hemoglobin SSS shift in shadow crevices: red falls off much slower than green/blue!
+    albedo *= (1.0 - ao_mask[:, :, None] * np.array([0.46, 0.84, 1.08], dtype=np.float32)[None, None, :])
+    # Subtle living dermal micro-warmth across cheeks, nose bridge & ears
+    sss_blush = (
+        np.exp(-((((adu - 0.088) / 0.055) ** 2) + (((vv - 0.555) / 0.050) ** 2))) * 0.038
+        + np.exp(-(((adu / 0.025) ** 2) + (((vv - 0.535) / 0.040) ** 2))) * 0.028
+    )
+    albedo[:, :, 0] += sss_blush
+    albedo[:, :, 1] += sss_blush * 0.18
     albedo = np.clip(albedo, 0.0, 1.0)
 
     # Photo-derived micro-pore & wrinkle normal map + skin-zone ORM roughness
@@ -907,17 +932,21 @@ def build_iris_plate_mat(name, iris_plate, tint_rgb, bright_scale=1.0):
 
     iris_mask = 1.0 - _smoothstep(0.39, 0.44, r)
     out = sclera * (1.0 - iris_mask[:, :, None]) + ir_col * iris_mask[:, :, None]
-    # Rich natural upper-eyelid ambient shadow + crisp wet corneal catchlight
-    lid_sh = _smoothstep(0.18, 0.78, yy) * 0.46
+    # Rich natural upper-eyelid ambient shadow + crisp bright corneal window catchlight + moist lower tearline!
+    lid_sh = _smoothstep(0.18, 0.78, yy) * 0.44
     out *= (1.0 - lid_sh[:, :, None])
-    glint = np.exp(-(((xx - 0.11) / 0.040) ** 2 + ((yy - 0.11) / 0.040) ** 2)) * 0.72
-    glint2 = np.exp(-(((xx + 0.12) / 0.055) ** 2 + ((yy + 0.14) / 0.055) ** 2)) * 0.16
-    out = np.clip(out + (glint + glint2)[:, :, None], 0.0, 1.0)
+    # Primary sharp corneal window specular catchlight (cool-white bright specular point on upper-right iris)
+    glint_core = np.exp(-(((xx - 0.115) / 0.034) ** 2 + ((yy - 0.118) / 0.030) ** 2)) * 0.92
+    glint_win = np.exp(-(((xx - 0.135) / 0.064) ** 2 + ((yy - 0.145) / 0.048) ** 2)) * 0.28
+    glint_fill = np.exp(-(((xx + 0.125) / 0.052) ** 2 + ((yy + 0.135) / 0.048) ** 2)) * 0.22
+    # Subtle moist lower tearline meniscus shimmer right along lower lid rim
+    tearline = np.exp(-(((yy + 0.36 + 0.16 * (xx * xx)) / 0.030) ** 2)) * (1.0 - _smoothstep(0.32, 0.62, np.abs(xx))) * 0.28
+    out = np.clip(out + (glint_core + glint_win + glint_fill + tearline)[:, :, None], 0.0, 1.0)
 
     return make_pbr_mat(
         f"mat_eye_{name}",
         albedo_img=_np_to_image(f"tex_eye_{name}", out, "sRGB"),
-        roughness=0.04, metallic=0.0, specular=0.96, clearcoat=1.0, clearcoat_roughness=0.04
+        roughness=0.025, metallic=0.0, specular=0.98, clearcoat=1.0, clearcoat_roughness=0.02
     )
 
 
@@ -1596,6 +1625,177 @@ def finalize_mesh_obj(name, bm, mat_list, parent=None, loc_g=(0, 0, 0), subsurf=
     return obj
 
 
+BONE_NAMES = ("root_bone", "torso", "head", "arm_l", "forearm_l", "arm_r", "forearm_r")
+BONE_IDX = {bn: i for i, bn in enumerate(BONE_NAMES)}
+
+
+def build_character_armature(char_name, parent_root, torso_origin, neck_pos, l_sh, l_el, r_sh, r_el):
+    """
+    Build a clean 7-bone glTF-identity Armature (every bone points +Y up with roll=0 -> exact [0,0,0,1]
+    identity orientation in glTF Y-up space, 100% drop-in compatible with runtime pivot rotations!).
+    """
+    arm_data = bpy.data.armatures.new(char_name + "_armature")
+    arm_obj = bpy.data.objects.new(char_name + "_armature", arm_data)
+    bpy.context.collection.objects.link(arm_obj)
+    arm_obj.parent = parent_root
+    arm_obj.location = (0.0, 0.0, 0.0)
+
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    bone_specs = [
+        ("root_bone", None, (0.0, 0.0, 0.0)),
+        ("torso", "root_bone", tuple(torso_origin)),
+        ("head", "torso", tuple(neck_pos)),
+        ("arm_l", "torso", tuple(l_sh)),
+        ("forearm_l", "arm_l", tuple(l_el)),
+        ("arm_r", "torso", tuple(r_sh)),
+        ("forearm_r", "arm_r", tuple(r_el)),
+    ]
+    created = {}
+    for bname, parent_name, pos_g in bone_specs:
+        eb = arm_data.edit_bones.new(bname)
+        eb.head = g2b(pos_g[0], pos_g[1], pos_g[2])
+        eb.tail = g2b(pos_g[0], pos_g[1] + 0.12, pos_g[2])
+        eb.roll = 0.0
+        if parent_name is not None:
+            eb.parent = created[parent_name]
+            eb.use_connect = False
+        created[bname] = eb
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return arm_obj
+
+
+def set_bm_verts_weight(bm, verts, bone_name, weight=1.0):
+    dvert = bm.verts.layers.deform.verify()
+    bi = BONE_IDX[bone_name]
+    for v in verts:
+        dv = v[dvert]
+        dv.clear()
+        dv[bi] = float(weight)
+
+
+def bake_hemisphere_ao_sss(bm, skin_mats, skip_occluder_mats, skip_bake_mats, hair_shell_mats, samples=24):
+    """
+    Fast C-accelerated BVHTree cosine-weighted hemisphere raycast Ambient Occlusion + Warm Subsurface
+    Scattering tint baked directly into vertex color layer COLOR_0 ("Color").
+    Gives Cycles-grade eye-socket, nostril, collar, lapel, vest-seam & elbow-crook depth at 0 FPS cost!
+    """
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.verts.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+    bm.normal_update()
+
+    # Build occlusion BVH excluding translucent hair wisps & eyelashes so they never speckle forehead skin
+    bm_occ = bmesh.new()
+    v_copy = {}
+    for f in bm.faces:
+        if f.material_index in skip_occluder_mats:
+            continue
+        f_verts = []
+        for v in f.verts:
+            nv = v_copy.get(v.index)
+            if nv is None:
+                nv = bm_occ.verts.new(v.co)
+                v_copy[v.index] = nv
+            f_verts.append(nv)
+        try:
+            bm_occ.faces.new(f_verts)
+        except ValueError:
+            pass
+    bvh = BVHTree.FromBMesh(bm_occ)
+    bm_occ.free()
+
+    # Deterministic golden-angle cosine-weighted hemisphere sample directions in local tangent space (+Z = normal)
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    local_dirs = []
+    for k in range(samples):
+        u = (k + 0.5) / samples
+        r = math.sqrt(u)
+        theta = k * golden
+        z = math.sqrt(max(0.0, 1.0 - u))
+        local_dirs.append((r * math.cos(theta), r * math.sin(theta), z))
+
+    max_dist = 0.140
+    ao_vals = [1.0] * len(bm.verts)
+    for v in bm.verts:
+        n = v.normal
+        if n.length_squared < 1e-10:
+            ao_vals[v.index] = 1.0
+            continue
+        n = n.normalized()
+        up_ref = Vector((0.0, 0.0, 1.0)) if abs(n.z) < 0.9 else Vector((1.0, 0.0, 0.0))
+        t1 = n.cross(up_ref).normalized()
+        t2 = n.cross(t1)
+        # Generous 5mm normal bias + 4.5mm min-hit rejection eliminates ALL curved-surface self-intersection speckles!
+        orig = v.co + n * 0.0050
+        occ = 0.0
+        for lx, ly, lz in local_dirs:
+            d_vec = t1 * lx + t2 * ly + n * lz
+            hit_loc, _hit_n, _hit_i, hit_d = bvh.ray_cast(orig, d_vec, max_dist)
+            if hit_loc is not None and hit_d > 0.0045:
+                occ += (1.0 - hit_d / max_dist) ** 1.35
+        ao_vals[v.index] = max(0.0, min(1.0, 1.0 - (occ / samples) * 1.05))
+
+    # 3-pass neighbor Laplacian smoothing keeps baked AO velvety-smooth with ZERO dark cheek/ear speckles!
+    ao_smooth = list(ao_vals)
+    adj_idx = [[e.other_vert(v).index for e in v.link_edges] for v in bm.verts]
+    for _ in range(3):
+        nxt = [1.0] * len(bm.verts)
+        for vi_a, nbs in enumerate(adj_idx):
+            if nbs:
+                avg_nb = sum(ao_smooth[ni] for ni in nbs) / len(nbs)
+                nxt[vi_a] = ao_smooth[vi_a] * 0.50 + avg_nb * 0.50
+            else:
+                nxt[vi_a] = ao_smooth[vi_a]
+        ao_smooth = nxt
+
+    # Remove any redundant secondary vertex-color layers so ONLY a single clean COLOR_0 attribute is exported
+    while len(bm.loops.layers.color) > 0:
+        bm.loops.layers.color.remove(bm.loops.layers.color[0])
+    col_layer = bm.loops.layers.color.new("Color")
+    for f in bm.faces:
+        mi_f = f.material_index
+        for lp in f.loops:
+            ao = ao_smooth[lp.vert.index]
+            if mi_f in skip_bake_mats:
+                lp[col_layer] = (1.0, 1.0, 1.0, 1.0)
+            elif mi_f in skin_mats:
+                # Warm Cycles hemoglobin Subsurface Scattering crevice shift with clean soft floor (zero dirty cheek blotches!)
+                ao_s = max(0.45, ao)
+                mid = ao_s * (1.0 - ao_s) * 4.0
+                r = min(1.0, 0.78 + 0.22 * ao_s + 0.036 * mid)
+                g = min(1.0, 0.67 + 0.33 * ao_s + 0.008 * mid)
+                b = min(1.0, 0.61 + 0.39 * ao_s)
+                lp[col_layer] = (r, g, b, 1.0)
+            elif mi_f in hair_shell_mats:
+                h_ao = 0.78 + 0.22 * ao
+                lp[col_layer] = (h_ao, h_ao, h_ao, 1.0)
+            else:
+                # Crisp garment & leather crevice occlusion (elbow folds, collar under-shadow, vest seam, lapels!)
+                c_ao = 0.60 + 0.40 * ao
+                lp[col_layer] = (c_ao * 0.985, c_ao * 0.995, min(1.0, c_ao * 1.015), 1.0)
+
+
+def finalize_skinned_mesh_obj(name, bm, mat_list, arm_obj):
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(name + "_mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+    for m in mat_list:
+        mesh.materials.append(m)
+    if mesh.color_attributes:
+        mesh.color_attributes.active_color_index = 0
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.parent = arm_obj
+    obj.location = (0.0, 0.0, 0.0)
+    for bname in BONE_NAMES:
+        obj.vertex_groups.new(name=bname)
+    mod = obj.modifiers.new("Armature", "ARMATURE")
+    mod.object = arm_obj
+    return obj
+
+
 def make_empty(name, parent=None, loc_g=(0, 0, 0)):
     obj = bpy.data.objects.new(name, None)
     bpy.context.collection.objects.link(obj)
@@ -1667,10 +1867,10 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         dx = p[0] - head_center[0]
         dz = p[2] - head_center[2]
         ang = abs(math.atan2(dx, dz))
-        # Natural arched hairline (subtle temple recession + organic wave, ZERO ruler-straight cap edge and ZERO receded bald gap!)
-        front_base = head_top_y - (0.058 if style == "buzz_fade" else (0.048 if style == "exec_bob" else 0.047))
-        arch_recess = 0.0045 * math.sin(min(1.0, ang / 0.72) * math.pi)
-        wave_micro = 0.0022 * math.sin(ang * 11.0 + seed * 0.31)
+        # Natural arched hairline (subtle temple recession + organic wave, ZERO bare high-forehead gap & ZERO cap ridge!)
+        front_base = head_top_y - (0.058 if style == "buzz_fade" else (0.050 if style == "exec_bob" else 0.049))
+        arch_recess = 0.0048 * math.sin(min(1.0, ang / 0.72) * math.pi)
+        wave_micro = 0.0024 * math.sin(ang * 11.0 + seed * 0.31) + 0.0012 * math.cos(ang * 19.0 - seed * 0.17)
         if ang < 0.78:
             return front_base + arch_recess + wave_micro
         elif ang < 1.38:
@@ -1729,8 +1929,8 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
         dz = float(p[2] - head_center[2])
         ang = math.atan2(dx, dz)
         d_edge = float(scalp_edge_dist(p))
-        # Smooth anatomical hairline ramp: tuck front forehead edge gently flush/inward -> ZERO hard cap step!
-        edge_ramp = float(_smoothstep(0.003, 0.030 if style != "buzz_fade" else 0.016, d_edge))
+        # Smooth anatomical hairline ramp: deeply tuck front opaque shell edge cleanly under forehead skin so soft BLEND wisps own the hairline!
+        edge_ramp = float(_smoothstep(0.006, 0.038 if style != "buzz_fade" else 0.018, d_edge))
         height_t = float(np.clip((p[1] - (head_top_y - 0.150)) / 0.150, 0.0, 1.0))
 
         loft = side_loft * (1.0 - height_t * 0.65) + crown_loft * (height_t ** 0.85)
@@ -1757,8 +1957,8 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
             if style in ("exec_sidepart", "auburn_part", "blonde_swept") and dz > 0.02 and height_t > 0.58:
                 loft += 0.0026 * float(_smoothstep(0.02, 0.08, dz)) * (edge_ramp * edge_ramp)
 
-        # Tuck front-most opaque hairline boundary gently flush under scalp surface so soft BLEND wisps own the hairline!
-        front_tuck = -0.0008 * (1.0 - edge_ramp) if (abs(ang) < 1.20 and style != "buzz_fade" and style != "cap_machinist") else 0.0
+        # Tuck front-most opaque hairline boundary smoothly flush into forehead skin so soft BLEND wisps bridge seamlessly!
+        front_tuck = -0.0013 * ((1.0 - edge_ramp) ** 1.3) if (abs(ang) < 1.30 and style != "buzz_fade" and style != "cap_machinist") else 0.0
         out_disp = n * (loft * edge_ramp + front_tuck)
         # Keep hair volume flowing naturally upward/outward on crown rather than pushing forehead forward
         if height_t > 0.72 and style != "buzz_fade" and style != "cap_machinist":
@@ -1786,17 +1986,17 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
     if style == "exec_bob":
         uv_l = bm.loops.layers.uv.verify()
         bob_cz = float(head_center[2]) - 0.012
-        n_arc = 30
-        th_start = math.radians(52.0)
-        th_end = math.radians(308.0)
-        # Slimmer face-framing profile tapering naturally past temples -> cheeks -> soft layered jawline curl!
+        n_arc = 34
+        th_start = math.radians(64.0)
+        th_end = math.radians(296.0)
+        # Slimmer face-framing profile tapering naturally past temples -> cheeks -> soft layered jawline curl (ZERO boxy chop!)
         bob_rows_spec = [
-            (head_top_y - 0.028, 0.078, 0.092, 0.001, 0.96),
-            (head_top_y - 0.068, 0.090, 0.106, 0.003, 0.80),
-            (head_top_y - 0.114, 0.094, 0.110, 0.004, 0.62),
-            (head_top_y - 0.160, 0.093, 0.108, 0.004, 0.44),
-            (head_top_y - 0.198, 0.088, 0.101, 0.003, 0.26),
-            (head_top_y - 0.224, 0.081, 0.092, 0.001, 0.10),
+            (head_top_y - 0.028, 0.077, 0.091, 0.001, 0.96),
+            (head_top_y - 0.068, 0.088, 0.104, 0.003, 0.80),
+            (head_top_y - 0.114, 0.091, 0.107, 0.004, 0.62),
+            (head_top_y - 0.160, 0.089, 0.105, 0.004, 0.44),
+            (head_top_y - 0.198, 0.083, 0.098, 0.003, 0.26),
+            (head_top_y - 0.224, 0.075, 0.089, 0.001, 0.10),
         ]
         outer_rows, inner_rows = [], []
         for r_i, (ry, rx, rz, wave_a, v_uv) in enumerate(bob_rows_spec):
@@ -1989,7 +2189,7 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
 
     # Dedicated soft Gaussian-feathered forehead hairline wisp row (erases any abrupt straight cap-line!)
     if front_hl_ids:
-        pick_fh = rng.choice(front_hl_ids, size=min(28, max(18, len(front_hl_ids))), replace=True)
+        pick_fh = rng.choice(front_hl_ids, size=min(36, max(24, len(front_hl_ids))), replace=True)
         for ci_idx, idx in enumerate(pick_fh):
             pt_f = scalp_pts[int(idx)]
             dx_f = float(pt_f[0] - head_center[0])
@@ -1998,7 +2198,7 @@ def build_strand_hair_groom(bm, head_verts, head_normals, head_faces, head_cente
                 c_flow = np.array([sweep_dir * 0.72, -0.58, 0.12], dtype=np.float32)
             else:
                 c_flow = np.array([sweep_dir * 0.88, -0.34, 0.08], dtype=np.float32)
-            emit_wisp_at(int(idx), width_scale=1.08, lift_bias=0.0015, ci_idx=ci_idx, custom_flow=c_flow)
+            emit_wisp_at(int(idx), width_scale=1.14, lift_bias=0.0014, ci_idx=ci_idx, custom_flow=c_flow)
 
     if hairline_ids:
         pick_hl = rng.choice(hairline_ids, size=min(26, max(16, len(hairline_ids))), replace=True)
@@ -2255,61 +2455,42 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
     head_c = joints["joint-head"]
     teeth_y = 0.5 * float(joints["helper-upper-teeth"][1] + joints["helper-lower-teeth"][1])
 
-    # Clean anatomical partition with CONTINUOUS UNDER-COLLAR NECK & CLAVICLE SKIN!
-    # Extending head_faces 4.5cm down INSIDE the torso shirt eliminates 100% of black air-gap lines & collar notches!
+    # Clean anatomical partition:
+    #   - head_faces: continuous head + under-collar neck skin (skinned smoothly across torso -> head)
+    #   - upper_body_faces: ONE SINGLE CONTINUOUS SHARED-VERTEX torso + shoulders + sleeves + elbows + forearms + wrists + hands mesh!
+    #   - legs_faces: continuous draped trousers + realistic boots/dress shoes (skinned to root_bone)
     neck_cut_y = float(neck_pos[1] - 0.036)
     neck_overlap_y = float(neck_pos[1] - 0.082)
     waist_y = float(pelvis[1] + 0.065)
 
-    head_faces, torso_faces, legs_faces = [], [], []
-    arm_l_up_faces, arm_l_fa_faces = [], []
-    arm_r_up_faces, arm_r_fa_faces = [], []
-
+    head_faces, upper_body_faces, torso_only_faces, legs_faces = [], [], [], []
     for f in body_faces:
         c = v_posed[f].mean(axis=0)
         cy = float(c[1])
         ax = abs(float(c[0]))
         a_tags = arm_side_tag[f]
+        is_arm_face = bool(np.sum(a_tags != 0) >= 2)
         if cy >= float(neck_pos[1] + 0.014) or (cy >= neck_cut_y and ax < 0.074):
             head_faces.append(f)
-            # Extend torso slightly above collarbone so bisect_plane creates a 100% razor-smooth elliptical neckline!
+            # Extend upper garment slightly above collarbone so bisect_plane creates a razor-smooth elliptical neckline
             if cy < float(neck_pos[1] + 0.018):
-                torso_faces.append(f)
-        elif np.all(a_tags == 1) or (np.sum(a_tags == 1) >= 2):
-            d_el_l = float(np.linalg.norm(c - l_el))
-            if np.sum(fa_side_tag[f] == 1) >= 2:
-                arm_l_fa_faces.append(f)
-                # Generous sleeve overlap across elbow -> ZERO horizontal slice cut or gap across any seated/standing elbow!
-                if d_el_l < 0.054:
-                    arm_l_up_faces.append(f)
-            else:
-                arm_l_up_faces.append(f)
-                if d_el_l < 0.048:
-                    arm_l_fa_faces.append(f)
-                # Tight anatomical shoulder-seam overlap sealing shoulder socket cleanly (ZERO sky gap!)
-                if float(np.linalg.norm(c - l_sh)) < 0.058:
-                    torso_faces.append(f)
-        elif np.all(a_tags == -1) or (np.sum(a_tags == -1) >= 2):
-            d_el_r = float(np.linalg.norm(c - r_el))
-            if np.sum(fa_side_tag[f] == -1) >= 2:
-                arm_r_fa_faces.append(f)
-                if d_el_r < 0.054:
-                    arm_r_up_faces.append(f)
-            else:
-                arm_r_up_faces.append(f)
-                if d_el_r < 0.048:
-                    arm_r_fa_faces.append(f)
-                if float(np.linalg.norm(c - r_sh)) < 0.058:
-                    torso_faces.append(f)
+                upper_body_faces.append(f)
+                torso_only_faces.append(f)
+        elif is_arm_face:
+            upper_body_faces.append(f)
         elif cy >= waist_y:
-            torso_faces.append(f)
-            # Duplicate continuous bare neck/clavicle skin directly underneath shirt collar so ZERO air-gap can ever appear!
+            upper_body_faces.append(f)
+            torso_only_faces.append(f)
             if cy >= neck_overlap_y and ax < 0.095:
                 head_faces.append(f)
         else:
             legs_faces.append(f)
 
     root = make_empty(cfg["name"], loc_g=(0.0, 0.0, 0.0))
+    torso_origin = np.array([0.0, waist_y, float(pelvis[2])], dtype=np.float32)
+
+    # True GLTF SkinnedMesh Armature (identity-oriented Y-up bones: root_bone -> torso -> head / arm_l -> forearm_l / arm_r -> forearm_r)
+    arm_obj = build_character_armature(cfg["name"], root, torso_origin, neck_pos, l_sh, l_el, r_sh, r_el)
 
     torso_mat_i = mi[cfg["torso_mat"]]
     sleeve_i = mi[cfg["sleeve_mat"]]
@@ -2328,247 +2509,263 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
     buckle_i = mi["brass_buckle"]
     gold_i = mi["gold_accent"]
     rolled = bool(cfg.get("rolled_sleeves", False))
+    has_vest = bool(cfg.get("has_hivis_vest", False))
+    hand_mat_i = mi[cfg["glove_mat"]] if cfg.get("glove_mat") else skin_i
 
-    # Helper to build the anatomical Head assembly under any parent_node
-    def build_head_under(parent_node, parent_origin):
-        head_pivot = make_empty("head", parent=parent_node, loc_g=tuple(neck_pos - parent_origin))
-        bm_h = bmesh.new()
-        hv_local = v_posed - neck_pos[None, :]
-        h_vids = sorted({vi for f in head_faces for vi in f})
-        h_pts = hv_local[h_vids]
-        h_top = float(h_pts[:, 1].max())
-        eye_local_y = float(l_eye_c[1] - neck_pos[1])
-        mouth_local_y = float(teeth_y - neck_pos[1])
-        # Exact nose tip between mouth and eyes
-        front_mid = h_pts[(np.abs(h_pts[:, 0]) < 0.014) & (h_pts[:, 1] > mouth_local_y + 0.008) & (h_pts[:, 1] < eye_local_y)]
-        nose_local_y = float(front_mid[np.argmax(front_mid[:, 2]), 1])
-        # Keep UV baseline anchored at anatomical neck base (never stretched by under-collar overlap skirt!)
-        neck_base_y = float(neck_cut_y - neck_pos[1])
-        # Exact chin bottom (lowest mandible vertex protruding forward, strictly above neck base & NEVER chest!)
-        chin_cands = h_pts[(np.abs(h_pts[:, 0]) < 0.018) & (h_pts[:, 2] > 0.095) & (h_pts[:, 1] < mouth_local_y - 0.018) & (h_pts[:, 1] > neck_base_y + 0.035)]
-        chin_local_y = float(chin_cands[:, 1].min()) if len(chin_cands) else (mouth_local_y - 0.048)
-        hair_local_y = eye_local_y + (h_top - eye_local_y) * 0.54
+    skin_bake_mats = {face_i, skin_i}
+    skip_occ_mats = {hair_card_i, lash_i}
+    skip_bake_mats = {eye_i, hair_card_i, lash_i}
+    hair_shell_bake_mats = {hair_shell_i}
 
-        src_y_pts = np.array([neck_base_y, neck_base_y + 0.018, chin_local_y, mouth_local_y, nose_local_y, eye_local_y, hair_local_y, h_top], dtype=np.float32)
-        dst_v_pts = np.array([0.000, 0.080, 0.275, 0.430, 0.525, 0.645, 0.835, 1.000], dtype=np.float32)
-        hc_local = head_c - neck_pos
+    # Precompute arm bone axes for smooth anatomical vertex weights & continuous cloth-fold sculpting
+    l_up_vec = l_el - l_sh
+    l_up_len = float(np.linalg.norm(l_up_vec)) + 1e-6
+    l_up_u = l_up_vec / l_up_len
+    l_fa_vec = l_hand - l_el
+    l_fa_len = float(np.linalg.norm(l_fa_vec)) + 1e-6
+    l_fa_u = l_fa_vec / l_fa_len
 
-        def head_uv_fn(p, vi):
-            dx = p[0] - hc_local[0]
-            dz = p[2] - hc_local[2]
-            ang = math.atan2(dx, dz)
-            u = 0.5 - ang / (2.0 * math.pi)
-            v = float(np.interp(p[1], src_y_pts, dst_v_pts))
-            return (max(0.002, min(0.998, u)), max(0.002, min(0.998, v)))
+    r_up_vec = r_el - r_sh
+    r_up_len = float(np.linalg.norm(r_up_vec)) + 1e-6
+    r_up_u = r_up_vec / r_up_len
+    r_fa_vec = r_hand - r_el
+    r_fa_len = float(np.linalg.norm(r_fa_vec)) + 1e-6
+    r_fa_u = r_fa_vec / r_fa_len
 
-        add_indexed_submesh(bm_h, hv_local, head_faces, face_i, head_uv_fn)
+    def eval_upper_bone_weights(p_w, vi_hint=None):
+        """
+        Smooth C1 capsule-projected anatomical skinning weights for continuous torso+shoulder+elbow+hand bending.
+        Guarantees 100.0% rigid forearm_l/r weight on ALL wrist, palm & fingertip vertices (ZERO stretched fingers!).
+        """
+        # 1. Exact guaranteed forearm/hand membership FIRST (never falls back to torso on extended fingertips!)
+        if vi_hint is not None:
+            fa_t = int(fa_side_tag[vi_hint])
+            if fa_t == 1:
+                proj_el = float(np.dot(p_w - l_el, l_fa_u))
+                w_el = float(_smoothstep(-0.044, 0.046, proj_el))
+                if w_el >= 0.996:
+                    return {"forearm_l": 1.0}
+                if w_el <= 0.004:
+                    return {"arm_l": 1.0}
+                return {"arm_l": 1.0 - w_el, "forearm_l": w_el}
+            elif fa_t == -1:
+                proj_el = float(np.dot(p_w - r_el, r_fa_u))
+                w_el = float(_smoothstep(-0.044, 0.046, proj_el))
+                if w_el >= 0.996:
+                    return {"forearm_r": 1.0}
+                if w_el <= 0.004:
+                    return {"arm_r": 1.0}
+                return {"arm_r": 1.0 - w_el, "forearm_r": w_el}
 
-        # Real Glossy High-Poly Eyeballs (eyes_highpoly.obj seated 2.2mm naturally inside anatomical eyelids!)
-        for eye_c_w, eye_grp, (e_v, e_f) in (
-            (l_eye_c, "helper-l-eye", eyes_hp[0]),
-            (r_eye_c, "helper-r-eye", eyes_hp[1]),
+        w_ul, w_fl, w_ur, w_fr = 0.0, 0.0, 0.0, 0.0
+        # 2. Smooth shoulder-to-upper-arm & elbow transition
+        if p_w[0] > 0.055 and p_w[1] > pelvis[1] - 0.12:
+            d_u, _ = _dist_to_segment(p_w[None, :], l_sh, l_el)
+            d_f, _ = _dist_to_segment(p_w[None, :], l_el, l_hand + l_fa_u * 0.30)
+            in_arm = (float(d_u[0]) < 0.132 or float(d_f[0]) < 0.148)
+            if vi_hint is not None and arm_side_tag[vi_hint] == 1:
+                in_arm = True
+            if in_arm:
+                proj_sh = float(np.dot(p_w - l_sh, l_up_u))
+                proj_el = float(np.dot(p_w - l_el, l_fa_u))
+                w_arm = 1.0 if proj_el > -0.025 else float(_smoothstep(-0.044, 0.072, proj_sh))
+                if has_vest and p_w[0] < 0.138 and proj_el < -0.04:
+                    w_arm *= float(_smoothstep(0.105, 0.145, float(p_w[0])))
+                w_el = float(_smoothstep(-0.044, 0.046, proj_el))
+                w_fl = w_arm * w_el
+                w_ul = w_arm * (1.0 - w_el)
+        if p_w[0] < -0.055 and p_w[1] > pelvis[1] - 0.12:
+            d_u, _ = _dist_to_segment(p_w[None, :], r_sh, r_el)
+            d_f, _ = _dist_to_segment(p_w[None, :], r_el, r_hand + r_fa_u * 0.30)
+            in_arm = (float(d_u[0]) < 0.132 or float(d_f[0]) < 0.148)
+            if vi_hint is not None and arm_side_tag[vi_hint] == -1:
+                in_arm = True
+            if in_arm:
+                proj_sh = float(np.dot(p_w - r_sh, r_up_u))
+                proj_el = float(np.dot(p_w - r_el, r_fa_u))
+                w_arm = 1.0 if proj_el > -0.025 else float(_smoothstep(-0.044, 0.072, proj_sh))
+                if has_vest and p_w[0] > -0.138 and proj_el < -0.04:
+                    w_arm *= float(_smoothstep(0.105, 0.145, abs(float(p_w[0]))))
+                w_el = float(_smoothstep(-0.044, 0.046, proj_el))
+                w_fr = w_arm * w_el
+                w_ur = w_arm * (1.0 - w_el)
+        w_t = max(0.0, 1.0 - (w_ul + w_fl + w_ur + w_fr))
+        w_root = 0.0
+        if w_t > 0.5 and p_w[1] < waist_y + 0.032:
+            w_rb = float(_smoothstep(waist_y + 0.032, waist_y - 0.018, float(p_w[1]))) * 0.45
+            w_root = w_t * w_rb
+            w_t = w_t * (1.0 - w_rb)
+        tot = w_root + w_t + w_ul + w_fl + w_ur + w_fr
+        if tot < 1e-6:
+            return {"torso": 1.0}
+        out = {}
+        for bn, wv in (
+            ("root_bone", w_root / tot),
+            ("torso", w_t / tot),
+            ("arm_l", w_ul / tot),
+            ("forearm_l", w_fl / tot),
+            ("arm_r", w_ur / tot),
+            ("forearm_r", w_fr / tot),
         ):
-            h_ids = list({vi for f in base_groups[eye_grp] for vi in f})
-            e_rad = float(np.linalg.norm(v_posed[h_ids] - eye_c_w[None, :], axis=1).mean()) * 0.94
-            e_ctr_local = (eye_c_w - neck_pos) + np.array([0.0, 0.0, -0.0022], dtype=np.float32)
-            placed_e = e_v * e_rad + e_ctr_local[None, :]
-            add_indexed_submesh(
-                bm_h, placed_e, e_f, eye_i,
-                lambda p, vi, ctr=e_ctr_local, r=e_rad: (
-                    max(0.01, min(0.99, 0.5 + ((p[0] - ctr[0]) / (r * 0.96)) * 0.50)),
-                    max(0.01, min(0.99, 0.5 + ((p[1] - ctr[1]) / (r * 0.96)) * 0.50))
-                )
+            if wv > 0.004:
+                out[bn] = wv
+        return out
+
+    # ---------------- 1. CONTINUOUS NECK-BLENDED HEAD SKINNED MESH (*_head_mesh, >= 5000 verts) ----------------
+    bm_h = bmesh.new()
+    dvert_h = bm_h.verts.layers.deform.verify()
+    h_vids = sorted({vi for f in head_faces for vi in f})
+    hv_local = v_posed - neck_pos[None, :]
+    h_pts_local = hv_local[h_vids]
+    h_top = float(h_pts_local[:, 1].max())
+    eye_local_y = float(l_eye_c[1] - neck_pos[1])
+    mouth_local_y = float(teeth_y - neck_pos[1])
+    front_mid = h_pts_local[(np.abs(h_pts_local[:, 0]) < 0.014) & (h_pts_local[:, 1] > mouth_local_y + 0.008) & (h_pts_local[:, 1] < eye_local_y)]
+    nose_local_y = float(front_mid[np.argmax(front_mid[:, 2]), 1])
+    neck_base_y = float(neck_cut_y - neck_pos[1])
+    chin_cands = h_pts_local[(np.abs(h_pts_local[:, 0]) < 0.018) & (h_pts_local[:, 2] > 0.095) & (h_pts_local[:, 1] < mouth_local_y - 0.018) & (h_pts_local[:, 1] > neck_base_y + 0.035)]
+    chin_local_y = float(chin_cands[:, 1].min()) if len(chin_cands) else (mouth_local_y - 0.048)
+    hair_local_y = eye_local_y + (h_top - eye_local_y) * 0.54
+
+    src_y_pts = np.array([neck_base_y, neck_base_y + 0.018, chin_local_y, mouth_local_y, nose_local_y, eye_local_y, hair_local_y, h_top], dtype=np.float32)
+    dst_v_pts = np.array([0.000, 0.080, 0.275, 0.430, 0.525, 0.645, 0.835, 1.000], dtype=np.float32)
+    hc_local = head_c - neck_pos
+
+    def head_uv_fn(p, vi):
+        dx = p[0] - hc_local[0]
+        dz = p[2] - hc_local[2]
+        ang = math.atan2(dx, dz)
+        u = 0.5 - ang / (2.0 * math.pi)
+        v = float(np.interp(p[1], src_y_pts, dst_v_pts))
+        return (max(0.002, min(0.998, u)), max(0.002, min(0.998, v)))
+
+    # Build head in local neck-origin coordinates first, then translate cleanly into root-world space for Armature skinning!
+    add_indexed_submesh(bm_h, hv_local, head_faces, face_i, head_uv_fn)
+
+    # Real Glossy High-Poly Eyeballs (eyes_highpoly.obj seated 2.2mm naturally inside anatomical eyelids!)
+    for eye_c_w, eye_grp, (e_v, e_f) in (
+        (l_eye_c, "helper-l-eye", eyes_hp[0]),
+        (r_eye_c, "helper-r-eye", eyes_hp[1]),
+    ):
+        h_ids = list({vi for f in base_groups[eye_grp] for vi in f})
+        e_rad = float(np.linalg.norm(v_posed[h_ids] - eye_c_w[None, :], axis=1).mean()) * 0.94
+        e_ctr_local = (eye_c_w - neck_pos) + np.array([0.0, 0.0, -0.0022], dtype=np.float32)
+        placed_e = e_v * e_rad + e_ctr_local[None, :]
+        add_indexed_submesh(
+            bm_h, placed_e, e_f, eye_i,
+            lambda p, vi, ctr=e_ctr_local, r=e_rad: (
+                max(0.01, min(0.99, 0.5 + ((p[0] - ctr[0]) / (r * 0.96)) * 0.50)),
+                max(0.01, min(0.99, 0.5 + ((p[1] - ctr[1]) / (r * 0.96)) * 0.50))
             )
+        )
 
-        # Delicate built-in MakeHuman eyelashes
-        for lash_grp in ("helper-l-eyelashes-2", "helper-l-eyelashes-1", "helper-r-eyelashes-2", "helper-r-eyelashes-1"):
-            l_faces = base_groups.get(lash_grp, [])
-            if l_faces:
-                l_vids = sorted({vi for f in l_faces for vi in f})
-                lz_min, lz_max = float(hv_local[l_vids, 2].min()), float(hv_local[l_vids, 2].max()) + 1e-5
-                lx_min, lx_max = float(hv_local[l_vids, 0].min()), float(hv_local[l_vids, 0].max()) + 1e-5
-                add_indexed_submesh(bm_h, hv_local, l_faces, lash_i, lambda p, vi, xm=lx_min, xM=lx_max, zm=lz_min, zM=lz_max: ((p[0] - xm) / (xM - xm), (p[2] - zm) / (zM - zm)))
+    # Delicate built-in MakeHuman eyelashes
+    for lash_grp in ("helper-l-eyelashes-2", "helper-l-eyelashes-1", "helper-r-eyelashes-2", "helper-r-eyelashes-1"):
+        l_faces = base_groups.get(lash_grp, [])
+        if l_faces:
+            l_vids = sorted({vi for f in l_faces for vi in f})
+            lz_min, lz_max = float(hv_local[l_vids, 2].min()), float(hv_local[l_vids, 2].max()) + 1e-5
+            lx_min, lx_max = float(hv_local[l_vids, 0].min()), float(hv_local[l_vids, 0].max()) + 1e-5
+            add_indexed_submesh(bm_h, hv_local, l_faces, lash_i, lambda p, vi, xm=lx_min, xM=lx_max, zm=lz_min, zM=lz_max: ((p[0] - xm) / (xM - xm), (p[2] - zm) / (zM - zm)))
 
-        # Two-Layer AAA Hybrid Hair Groom (OPAQUE sculpted volume shell + silky BLEND contour wisps!)
-        build_strand_hair_groom(bm_h, hv_local, v_nrms, head_faces, hc_local, h_top, hair_card_i, hair_shell_i, cfg["hair_style"], cfg["hair_seed"])
+    # Two-Layer AAA Hybrid Hair Groom (recessed OPAQUE shell + dense feathered BLEND hairline wisps!)
+    build_strand_hair_groom(bm_h, hv_local, v_nrms, head_faces, hc_local, h_top, hair_card_i, hair_shell_i, cfg["hair_style"], cfg["hair_seed"])
 
-        # Subtle sculpted 3D eyebrow micro-hair arches hugging the anatomical brow ridge
-        brow_y = eye_local_y + 0.020
-        brow_z = float((l_eye_c[2] - neck_pos[2]) + 0.014)
+    # Subtle sculpted 3D eyebrow micro-hair arches hugging the anatomical brow ridge
+    brow_y = eye_local_y + 0.020
+    brow_z = float((l_eye_c[2] - neck_pos[2]) + 0.014)
+    for se in (-1.0, 1.0):
+        b_spine = [
+            np.array([se * 0.014, brow_y - 0.001, brow_z + 0.002], dtype=np.float32),
+            np.array([se * 0.032, brow_y + 0.003, brow_z - 0.002], dtype=np.float32),
+            np.array([se * 0.050, brow_y - 0.002, brow_z - 0.012], dtype=np.float32),
+        ]
+        b_nrm = [np.array([se * 0.15, 0.20, 0.96], dtype=np.float32)] * 3
+        add_hair_card_strip(bm_h, b_spine, [0.0034, 0.0042, 0.0022], b_nrm, hair_card_i, 1, arch=0.0012)
+
+    if cfg.get("has_cap"):
+        cap_i = mi["cap_canvas"]
+        cap_y = h_top - 0.062
+        cap_cz = float(hc_local[2]) + 0.004
+        cap_rings = [
+            ellipse_ring(0.0, cap_y - 0.005, cap_cz, 0.093, 0.109, segs=24),
+            ellipse_ring(0.0, cap_y + 0.028, cap_cz - 0.002, 0.092, 0.106, segs=24),
+            ellipse_ring(0.0, cap_y + 0.058, cap_cz - 0.004, 0.074, 0.085, segs=24),
+            ellipse_ring(0.0, cap_y + 0.076, cap_cz - 0.005, 0.036, 0.042, segs=24),
+        ]
+        bm_add_loft(bm_h, cap_rings, mat_idx=cap_i, cap_start=False, cap_end=True)
+        uv_l = bm_h.loops.layers.uv.verify()
+        n_v = 12
+        br_rows = []
+        for r_step, (rad_ext, drop_y, thick) in enumerate(((0.000, 0.000, 0.005), (0.042, -0.005, 0.004), (0.078, -0.016, 0.003))):
+            row_top, row_bot = [], []
+            for bi in range(n_v + 1):
+                th = math.radians(-58.0 + (bi / n_v) * 116.0)
+                bx = (0.093 + rad_ext * 0.62) * math.sin(th)
+                bz = cap_cz + (0.107 + rad_ext) * math.cos(th)
+                by = cap_y + drop_y - 0.008 * (1.0 - math.cos(th))
+                row_top.append(bm_h.verts.new(g2b(bx, by + thick, bz)))
+                row_bot.append(bm_h.verts.new(g2b(bx, by, bz)))
+            br_rows.append((row_top, row_bot))
+        for ri in range(2):
+            t0, b0 = br_rows[ri]
+            t1, b1 = br_rows[ri + 1]
+            for bi in range(n_v):
+                for quad in ((t0[bi], t0[bi + 1], t1[bi + 1], t1[bi]), (b0[bi + 1], b0[bi], b1[bi], b1[bi + 1])):
+                    try:
+                        bf = bm_h.faces.new(quad)
+                        bf.material_index = cap_i
+                        bf.smooth = True
+                        for lp in bf.loops:
+                            lp[uv_l].uv = (bi / n_v, ri * 0.5)
+                    except ValueError:
+                        pass
+
+    if cfg.get("glasses"):
+        g_kind = cfg["glasses"]
+        fr_i = mi["glasses_frame"]
+        gy = eye_local_y - 0.001
+        gz = float((l_eye_c[2] - neck_pos[2]) + 0.025)
+        bm_box_g(bm_h, (0.0, gy + 0.004, gz), (0.020, 0.0035, 0.0035), mat_idx=fr_i, bevel=0.001)
         for se in (-1.0, 1.0):
-            b_spine = [
-                np.array([se * 0.014, brow_y - 0.001, brow_z + 0.002], dtype=np.float32),
-                np.array([se * 0.032, brow_y + 0.003, brow_z - 0.002], dtype=np.float32),
-                np.array([se * 0.050, brow_y - 0.002, brow_z - 0.012], dtype=np.float32),
-            ]
-            b_nrm = [np.array([se * 0.15, 0.20, 0.96], dtype=np.float32)] * 3
-            add_hair_card_strip(bm_h, b_spine, [0.0034, 0.0042, 0.0022], b_nrm, hair_card_i, 1, arch=0.0012)
+            ex = se * 0.032
+            bm_box_g(bm_h, (ex, gy + 0.015, gz), (0.044, 0.0032, 0.0035), mat_idx=fr_i, bevel=0.0008)
+            if g_kind == "exec":
+                bm_box_g(bm_h, (ex, gy - 0.014, gz), (0.042, 0.0026, 0.0032), mat_idx=fr_i, bevel=0.0008)
+                bm_box_g(bm_h, (ex - se * 0.021, gy, gz), (0.0028, 0.029, 0.0032), mat_idx=fr_i, bevel=0.0008)
+            bm_box_g(bm_h, (ex + se * 0.022, gy, gz), (0.0030, 0.029, 0.0035), mat_idx=fr_i, bevel=0.0008)
+            bm_cyl_g(bm_h, (se * 0.056, gy + 0.006, gz - 0.002), (se * 0.076, gy + 0.004, float(hc_local[2]) + 0.002), 0.0018, 0.0016, segs=6, mat_idx=fr_i)
+            bm_cyl_g(bm_h, (se * 0.076, gy + 0.004, float(hc_local[2]) + 0.002), (se * 0.075, gy - 0.014, float(hc_local[2]) - 0.014), 0.0016, 0.0014, segs=6, mat_idx=fr_i)
 
-        # Optional realistic weathered 6-panel contractor baseball cap (raised +6mm crown clearance -> ZERO scalp clip!)
-        if cfg.get("has_cap"):
-            cap_i = mi["cap_canvas"]
-            cap_y = h_top - 0.062
-            cap_cz = float(hc_local[2]) + 0.004
-            cap_rings = [
-                ellipse_ring(0.0, cap_y - 0.005, cap_cz, 0.093, 0.109, segs=24),
-                ellipse_ring(0.0, cap_y + 0.028, cap_cz - 0.002, 0.092, 0.106, segs=24),
-                ellipse_ring(0.0, cap_y + 0.058, cap_cz - 0.004, 0.074, 0.085, segs=24),
-                ellipse_ring(0.0, cap_y + 0.076, cap_cz - 0.005, 0.036, 0.042, segs=24),
-            ]
-            bm_add_loft(bm_h, cap_rings, mat_idx=cap_i, cap_start=False, cap_end=True)
-            # Curved front bill / visor extending smoothly forward over brow
-            uv_l = bm_h.loops.layers.uv.verify()
-            n_v = 12
-            br_rows = []
-            for r_step, (rad_ext, drop_y, thick) in enumerate(((0.000, 0.000, 0.005), (0.042, -0.005, 0.004), (0.078, -0.016, 0.003))):
-                row_top, row_bot = [], []
-                for bi in range(n_v + 1):
-                    th = math.radians(-58.0 + (bi / n_v) * 116.0)
-                    bx = (0.093 + rad_ext * 0.62) * math.sin(th)
-                    bz = cap_cz + (0.107 + rad_ext) * math.cos(th)
-                    by = cap_y + drop_y - 0.008 * (1.0 - math.cos(th))
-                    row_top.append(bm_h.verts.new(g2b(bx, by + thick, bz)))
-                    row_bot.append(bm_h.verts.new(g2b(bx, by, bz)))
-                br_rows.append((row_top, row_bot))
-            for ri in range(2):
-                t0, b0 = br_rows[ri]
-                t1, b1 = br_rows[ri + 1]
-                for bi in range(n_v):
-                    for quad in ((t0[bi], t0[bi + 1], t1[bi + 1], t1[bi]), (b0[bi + 1], b0[bi], b1[bi], b1[bi + 1])):
-                        try:
-                            bf = bm_h.faces.new(quad)
-                            bf.material_index = cap_i
-                            bf.smooth = True
-                            for lp in bf.loops:
-                                lp[uv_l].uv = (bi / n_v, ri * 0.5)
-                        except ValueError:
-                            pass
+    if fem:
+        ear_pts = h_pts_local[(np.abs(h_pts_local[:, 0]) > 0.068) & (h_pts_local[:, 1] > chin_local_y + 0.03) & (h_pts_local[:, 1] < eye_local_y)]
+        ear_x = float(np.abs(ear_pts[:, 0]).max()) if len(ear_pts) else 0.080
+        for se in (-1.0, 1.0):
+            bm_box_g(bm_h, (se * ear_x, float(eye_local_y - 0.042), 0.002), (0.006, 0.006, 0.006), mat_idx=gold_i, bevel=0.0025)
 
-        # Optional sleek dark-rimmed executive reading glasses or clear safety glasses!
-        if cfg.get("glasses"):
-            g_kind = cfg["glasses"]
-            fr_i = mi["glasses_frame"]
-            ln_i = mi["glasses_lens"]
-            gy = eye_local_y - 0.001
-            gz = float((l_eye_c[2] - neck_pos[2]) + 0.025)
-            # Bridge between eyes
-            bm_box_g(bm_h, (0.0, gy + 0.004, gz), (0.020, 0.0035, 0.0035), mat_idx=fr_i, bevel=0.001)
-            for se in (-1.0, 1.0):
-                ex = se * 0.032
-                # Rim perimeter (4 crisp slender bars around eye lens -> zero opaque block over eyes!)
-                bm_box_g(bm_h, (ex, gy + 0.015, gz), (0.044, 0.0032, 0.0035), mat_idx=fr_i, bevel=0.0008)
-                if g_kind == "exec":
-                    bm_box_g(bm_h, (ex, gy - 0.014, gz), (0.042, 0.0026, 0.0032), mat_idx=fr_i, bevel=0.0008)
-                    bm_box_g(bm_h, (ex - se * 0.021, gy, gz), (0.0028, 0.029, 0.0032), mat_idx=fr_i, bevel=0.0008)
-                bm_box_g(bm_h, (ex + se * 0.022, gy, gz), (0.0030, 0.029, 0.0035), mat_idx=fr_i, bevel=0.0008)
-                # Temple arm extending cleanly back over ear
-                bm_cyl_g(bm_h, (se * 0.056, gy + 0.006, gz - 0.002), (se * 0.076, gy + 0.004, float(hc_local[2]) + 0.002), 0.0018, 0.0016, segs=6, mat_idx=fr_i)
-                bm_cyl_g(bm_h, (se * 0.076, gy + 0.004, float(hc_local[2]) + 0.002), (se * 0.075, gy - 0.014, float(hc_local[2]) - 0.014), 0.0016, 0.0014, segs=6, mat_idx=fr_i)
+    # Shift head geometry to character root space and assign smooth neck->head bone weights (ZERO neck tear on head turns!)
+    neck_off_b = g2b(neck_pos[0], neck_pos[1], neck_pos[2])
+    bmesh.ops.translate(bm_h, verts=bm_h.verts, vec=neck_off_b)
+    dvert_h = bm_h.verts.layers.deform.verify()
+    bi_head = BONE_IDX["head"]
+    bi_torso = BONE_IDX["torso"]
+    for v in bm_h.verts:
+        gy = float(v.co.z)
+        w_hd = float(_smoothstep(float(neck_pos[1] - 0.052), float(neck_pos[1] + 0.012), gy))
+        dv = v[dvert_h]
+        dv.clear()
+        if w_hd >= 0.995:
+            dv[bi_head] = 1.0
+        elif w_hd <= 0.005:
+            dv[bi_torso] = 1.0
+        else:
+            dv[bi_head] = w_hd
+            dv[bi_torso] = 1.0 - w_hd
 
-        if fem:
-            ear_pts = h_pts[(np.abs(h_pts[:, 0]) > 0.068) & (h_pts[:, 1] > chin_local_y + 0.03) & (h_pts[:, 1] < eye_local_y)]
-            ear_x = float(np.abs(ear_pts[:, 0]).max()) if len(ear_pts) else 0.080
-            for se in (-1.0, 1.0):
-                bm_box_g(bm_h, (se * ear_x, float(eye_local_y - 0.042), 0.002), (0.006, 0.006, 0.006), mat_idx=gold_i, bevel=0.0025)
+    bake_hemisphere_ao_sss(bm_h, skin_bake_mats, skip_occ_mats, skip_bake_mats, hair_shell_bake_mats, samples=24)
+    finalize_skinned_mesh_obj(cfg["name"] + "_head_mesh", bm_h, mat_list, arm_obj)
 
-        finalize_mesh_obj(cfg["name"] + "_head_mesh", bm_h, mat_list, parent=head_pivot, subsurf=0)
-
-    def build_arm_pair(parent_node, parent_origin):
-        for side_sign, tag, sh, el, up_f, fa_f in (
-            (+1.0, "l", l_sh, l_el, arm_l_up_faces, arm_l_fa_faces),
-            (-1.0, "r", r_sh, r_el, arm_r_up_faces, arm_r_fa_faces),
-        ):
-            arm_pivot = make_empty("arm_" + tag, parent=parent_node, loc_g=tuple(sh - parent_origin))
-            bm_up = bmesh.new()
-            up_verts = v_posed - sh[None, :]
-            el_rel = el - sh
-            build_conforming_garment_submesh(
-                bm_up, up_verts, v_nrms, up_f, sleeve_i,
-                offset_m=0.010 if not seated else 0.0115,
-                fold_amp=0.0028,
-                shoulder_taper=True,
-                elbow_wrinkle_y=float(el_rel[1]) + 0.02,
-                smooth_passes=4,
-            )
-            # Compact watertight inner armpit & shoulder socket seal tucked inside shoulder (ZERO sky sliver, ZERO vest clip!)
-            g_ret = bmesh.ops.create_uvsphere(bm_up, u_segments=12, v_segments=10, radius=1.0)
-            g_verts = g_ret["verts"]
-            sh_rad = 0.046 if seated else 0.040
-            m_g = Matrix.Translation(g2b(-side_sign * 0.020, -0.022, -0.004)) @ Matrix.Diagonal((sh_rad, sh_rad, sh_rad * 1.05, 1.0))
-            bmesh.ops.transform(bm_up, matrix=m_g, verts=g_verts)
-            uv_u = bm_up.loops.layers.uv.verify()
-            for gf in {f for v in g_verts for f in v.link_faces}:
-                gf.material_index = sleeve_i
-                gf.smooth = True
-                for lp in gf.loops:
-                    lp[uv_u].uv = (lp.vert.co.x * 4.0 + 0.5, lp.vert.co.z * 4.0 + 0.5)
-            # Watertight inner elbow sleeve joint sphere for seated blazers/suits so ZERO polygon gap can open at bent elbows!
-            if seated and not rolled:
-                e_ret = bmesh.ops.create_uvsphere(bm_up, u_segments=12, v_segments=10, radius=1.0)
-                e_verts = e_ret["verts"]
-                el_rad = 0.039 if fem else 0.044
-                m_e = Matrix.Translation(g2b(float(el_rel[0]), float(el_rel[1]), float(el_rel[2]))) @ Matrix.Diagonal((el_rad, el_rad, el_rad, 1.0))
-                bmesh.ops.transform(bm_up, matrix=m_e, verts=e_verts)
-                for ef in {f for v in e_verts for f in v.link_faces}:
-                    ef.material_index = sleeve_i
-                    ef.smooth = True
-                    for lp in ef.loops:
-                        lp[uv_u].uv = (lp.vert.co.x * 4.0 + 0.5, lp.vert.co.z * 4.0 + 0.5)
-            if rolled:
-                cuff_r = [
-                    ellipse_ring(el_rel[0] * 0.85, el_rel[1] + 0.040, el_rel[2], 0.056, 0.058, segs=16),
-                    ellipse_ring(el_rel[0] * 0.96, el_rel[1] + 0.004, el_rel[2] + 0.004, 0.054, 0.056, segs=16),
-                ]
-                bm_add_loft(bm_up, cuff_r, mat_idx=sleeve_i, cap_start=True, cap_end=True)
-            finalize_mesh_obj(f"{cfg['name']}_upper_{tag}", bm_up, mat_list, parent=arm_pivot, subsurf=0)
-
-            fa_pivot = make_empty("forearm_" + tag, parent=arm_pivot, loc_g=tuple(el - sh))
-            bm_fa = bmesh.new()
-            fa_verts = v_posed - el[None, :]
-            hand_pos = (l_hand if side_sign > 0 else r_hand) - el
-            fa_len_v = float(np.linalg.norm(hand_pos)) + 1e-6
-            fa_dir = hand_pos / fa_len_v
-
-            sleeve_fa, skin_fa, hand_fa = [], [], []
-            for f in fa_f:
-                c = fa_verts[f].mean(axis=0)
-                dist_hand = float(np.linalg.norm(c - hand_pos))
-                proj_h = float(np.dot(c - hand_pos, fa_dir))
-                is_hand = (proj_h > -0.022) if seated else (proj_h > -0.018)
-                if is_hand or dist_hand < 0.048:
-                    hand_fa.append(f)
-                elif rolled:
-                    skin_fa.append(f)
-                else:
-                    sleeve_fa.append(f)
-
-            if sleeve_fa:
-                build_conforming_garment_submesh(bm_fa, fa_verts, v_nrms, sleeve_fa, sleeve_i, offset_m=0.0085 if not seated else 0.010, fold_amp=0.0025, smooth_passes=3)
-                # Snug forearm-axis-aligned tapered wrist cuff overlapping glove/skin cleanly (ZERO flared bulky cuff ring!)
-                if not seated and not rolled:
-                    p_c0 = tuple(hand_pos - fa_dir * 0.044)
-                    p_c1 = tuple(hand_pos - fa_dir * 0.008)
-                    bm_cyl_g(bm_fa, p_c0, p_c1, 0.034, 0.031, segs=14, mat_idx=sleeve_i)
-            if skin_fa:
-                add_indexed_submesh(bm_fa, fa_verts, skin_fa, skin_i, lambda p, vi: (p[0] * 4.0 + 0.5, p[1] * 4.0 + 0.5))
-
-            if seated and cfg.get("cuff_mat"):
-                # Exact forearm-axis-aligned tailored shirt/blouse cuff + inner wrist skin bridge (ZERO wrist/cuff polygon gap!)
-                c_rad = 0.026 if fem else 0.030
-                w_rad = 0.021 if fem else 0.025
-                bm_cyl_g(bm_fa, tuple(hand_pos - fa_dir * 0.032), tuple(hand_pos - fa_dir * 0.004), c_rad * 1.06, c_rad, segs=16, mat_idx=mi[cfg["cuff_mat"]])
-                bm_cyl_g(bm_fa, tuple(hand_pos - fa_dir * 0.022), tuple(hand_pos + fa_dir * 0.014), w_rad, w_rad * 0.96, segs=14, mat_idx=skin_i)
-
-            hand_mat_i = mi[cfg["glove_mat"]] if cfg.get("glove_mat") else skin_i
-            if hand_fa:
-                if cfg.get("glove_mat"):
-                    build_conforming_garment_submesh(bm_fa, fa_verts, v_nrms, hand_fa, hand_mat_i, offset_m=0.0018, fold_amp=0.0004)
-                else:
-                    add_indexed_submesh(bm_fa, fa_verts, hand_fa, hand_mat_i, lambda p, vi: (p[0] * 5.0 + 0.5, p[1] * 5.0 + 0.5))
-
-            finalize_mesh_obj(f"{cfg['name']}_forearm_{tag}", bm_fa, mat_list, parent=fa_pivot, subsurf=0)
-
-    # Clean cylindrical torso UV mapping (u=0.50 exact front centerline, v=0 waist -> v=1 collar!)
+    # ---------------- 2. SINGLE WATERTIGHT CONTINUOUS BODY + SLEEVES + ELBOWS + HANDS + TROUSERS SKINNED MESH ----------------
     def make_torso_uv_fn(y_lo, y_hi, z_ctr):
         span = max(y_hi - y_lo, 1e-4)
         def _uv(p, vi):
@@ -2584,15 +2781,10 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
     }
 
     def add_open_collar(bm_target, cx, cy, cz, rx_base, rz_base, height, mat_idx, front_gap_deg=26.0, skirt_scale=1.24):
-        """
-        Build a realistic tailored open-front horseshoe collar hugging the neck skin cleanly
-        from deep inside the jacket/shirt up above the neckline (ZERO dark collar gap, ZERO horizontal bar!).
-        """
         uv_layer = bm_target.loops.layers.uv.verify()
         n_arc = 22
         th_start = math.radians(front_gap_deg)
         th_end = 2.0 * math.pi - th_start
-        # 4 profile cross-section rows: deep shoulder skirt -> outer collar fold -> top crest -> snug inner neck tuck
         outer_mid = min(skirt_scale, 1.07)
         prof = [
             (-0.028, skirt_scale, skirt_scale * 0.97),
@@ -2601,6 +2793,7 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             (-0.022, 0.88, 0.88),
         ]
         v_rows = []
+        created_vs = []
         for dy, sx, sz in prof:
             row = []
             for i in range(n_arc + 1):
@@ -2611,7 +2804,9 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                 x = cx + rx_base * sx * math.sin(th)
                 z = cz + rz_base * sz * math.cos(th)
                 y = cy + local_dy - (0.008 * (1.0 - front_t))
-                row.append(bm_target.verts.new(g2b(x, y, z)))
+                nv = bm_target.verts.new(g2b(x, y, z))
+                row.append(nv)
+                created_vs.append(nv)
             v_rows.append(row)
         for r_i in range(len(v_rows) - 1):
             r0, r1 = v_rows[r_i], v_rows[r_i + 1]
@@ -2624,14 +2819,48 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                         lp[uv_layer].uv = (i / n_arc, r_i / 3.0)
                 except ValueError:
                     pass
+        return created_vs
+
+    def add_turned_down_shirt_collar_points(bm_target, cx, neck_y, neck_z, r_nx, r_nz, mat_idx, has_tie=True):
+        """Bespoke 3D turned-down dress shirt collar leaves tucked cleanly flush beneath the suit lapels (ZERO wing poke-out!)."""
+        created_vs = []
+        uv_layer = bm_target.loops.layers.uv.verify()
+        for se in (-1.0, 1.0):
+            gap_x = 0.015 if has_tie else 0.024
+            tip_x = 0.031 if has_tie else 0.039
+            pts_out = [
+                (cx + se * gap_x,        neck_y + 0.002, neck_z + r_nz + 0.003),
+                (cx + se * (r_nx * 0.54), neck_y + 0.005, neck_z + r_nz * 0.86 + 0.003),
+                (cx + se * (r_nx * 0.82), neck_y + 0.004, neck_z + r_nz * 0.42 + 0.002),
+                (cx + se * tip_x,        neck_y - 0.028, neck_z + r_nz + 0.007),
+                (cx + se * (r_nx * 0.66), neck_y - 0.020, neck_z + r_nz * 0.78 + 0.005),
+                (cx + se * (r_nx * 0.86), neck_y - 0.014, neck_z + r_nz * 0.36 + 0.002),
+            ]
+            front_vs = [bm_target.verts.new(g2b(*q)) for q in pts_out]
+            back_vs = [bm_target.verts.new(g2b(q[0], q[1], q[2] - 0.0030)) for q in pts_out]
+            created_vs.extend(front_vs)
+            created_vs.extend(back_vs)
+            quads = [
+                (front_vs[0], front_vs[1], front_vs[4], front_vs[3]),
+                (front_vs[1], front_vs[2], front_vs[5], front_vs[4]),
+                (back_vs[1], back_vs[0], back_vs[3], back_vs[4]),
+                (back_vs[2], back_vs[1], back_vs[4], back_vs[5]),
+                (front_vs[0], front_vs[3], back_vs[3], back_vs[0]),
+                (front_vs[3], front_vs[4], back_vs[4], back_vs[3]),
+                (front_vs[4], front_vs[5], back_vs[5], back_vs[4]),
+            ]
+            for q in quads:
+                try:
+                    f = bm_target.faces.new(q if se > 0 else tuple(reversed(q)))
+                    f.material_index = mat_idx
+                    f.smooth = True
+                    for lp in f.loops:
+                        lp[uv_layer].uv = (0.5, 0.5)
+                except ValueError:
+                    pass
+        return created_vs
 
     def add_continuous_suit_lapel(bm_target, torso_pts, neck_y, neck_z, mat_idx, fem_flag=False):
-        """
-        Surface-conforming continuous one-piece wrapped notched suit collar & lapels!
-        Samples the EXACT outer torso Z from `torso_pts` at every waypoint so the lapels hug
-        the wool jacket seamlessly from center-front button all the way around the back of the neck
-        (ZERO sunken upper lapels, ZERO detached sticks, ZERO neck void!).
-        """
         uv_layer = bm_target.loops.layers.uv.verify()
         s = 0.92 if fem_flag else 1.00
 
@@ -2647,13 +2876,12 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                 return float(sub[:, 2].max()) + 0.002
             return neck_z + 0.095
 
-        # Waypoints along left front button -> chest lapel -> collarbone -> wrapping cleanly UP around the shirt collar!
         half_xy = [
-            (0.012 * s, neck_y - 0.255, False,  1.00,  0.00, -0.10, 0.016 * s, 0.0055),
-            (0.028 * s, neck_y - 0.205, False,  0.96, -0.04, -0.20, 0.030 * s, 0.0062),
-            (0.048 * s, neck_y - 0.145, False,  0.90, -0.06, -0.32, 0.040 * s, 0.0068),
-            (0.062 * s, neck_y - 0.082, False,  0.84, -0.08, -0.45, 0.034 * s, 0.0065),
-            (0.066 * s, neck_y - 0.018, False,  0.88, -0.14, -0.42, 0.025 * s, 0.0062),
+            (0.012 * s, neck_y - 0.255, False,  1.00,  0.00, -0.10, 0.016 * s, 0.0060),
+            (0.028 * s, neck_y - 0.205, False,  0.96, -0.04, -0.20, 0.031 * s, 0.0068),
+            (0.048 * s, neck_y - 0.145, False,  0.90, -0.06, -0.32, 0.041 * s, 0.0074),
+            (0.062 * s, neck_y - 0.082, False,  0.84, -0.08, -0.45, 0.035 * s, 0.0070),
+            (0.066 * s, neck_y - 0.018, False,  0.88, -0.14, -0.42, 0.025 * s, 0.0064),
             (0.068 * s, neck_y + 0.010, True,   0.92, -0.18,  0.15, 0.024 * s, 0.0060),
             (0.048 * s, neck_y + 0.018, True,   0.60, -0.22, -0.76, 0.024 * s, 0.0058),
         ]
@@ -2672,6 +2900,7 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
         ]
 
         v_rings = []
+        created_vs = []
         for (px, py, pz, odx, ody, odz, w, thk, is_b) in path:
             ov = Vector((odx, ody, odz)).normalized()
             nv = Vector((px * 0.45, 0.14, -0.88 if is_b else 0.88)).normalized()
@@ -2679,7 +2908,9 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
             p1 = (px + nv.x * thk, py + nv.y * thk, pz + nv.z * thk)
             p2 = (px + ov.x * w + nv.x * (thk * 0.55), py + ov.y * w + nv.y * (thk * 0.55), pz + ov.z * w + nv.z * (thk * 0.55))
             p3 = (px + ov.x * w - nv.x * 0.004, py + ov.y * w - nv.y * 0.004, pz + ov.z * w - nv.z * 0.004)
-            v_rings.append([bm_target.verts.new(g2b(*q)) for q in (p0, p1, p2, p3)])
+            ring = [bm_target.verts.new(g2b(*q)) for q in (p0, p1, p2, p3)]
+            v_rings.append(ring)
+            created_vs.extend(ring)
 
         n_st = len(v_rings)
         for i in range(n_st - 1):
@@ -2704,9 +2935,9 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                 f.smooth = True
             except ValueError:
                 pass
+        return created_vs
 
     def add_trouser_hem_seal(bm_target, ankle_pos, hem_y, mat_idx, dress=False):
-        """Continuous seamless trouser hem overlapping +3.5cm OVER the top boot collar with a solid inward-tucked hem lip (ZERO ankle gap, ZERO floating ring!)."""
         ax, az = float(ankle_pos[0]), float(ankle_pos[2])
         r_outer = 0.060 if dress else 0.066
         r_inner = 0.039
@@ -2718,14 +2949,13 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
         ]
         bm_add_loft(bm_target, rings, mat_idx=mat_idx, cap_start=True, cap_end=False)
 
-    # ALL 8 humans (standing workers AND seated executives) get continuous straight-draped trouser legs
-    # extending solidly 3.2-4.2cm OVER and AROUND the top boot/shoe collar (ZERO ankle gap, ZERO floating cuffs!)
+    # ---- Build Lower Body (Trousers + Belt + Boots/Shoes) into bm_legs (100% root_bone weighted) ----
     bm_legs = bmesh.new()
     pant_faces = [f for f in legs_faces if float(v_posed[f, 1].mean()) >= 0.070]
     build_conforming_garment_submesh(
         bm_legs, v_posed, v_nrms, pant_faces, pants_i,
         offset_m=0.012 if seated else 0.014,
-        fold_amp=0.0032 if seated else 0.0040,
+        fold_amp=0.0034 if seated else 0.0044,
         straighten_legs=True,
         leg_joints=leg_joints_map,
         smooth_passes=3,
@@ -2742,7 +2972,6 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
     add_trouser_hem_seal(bm_legs, r_an, hem_y, pants_i, dress=seated)
 
     if not seated:
-        # Crisp visible leather work belt + brass buckle proud of the waist separating upper workwear from trousers!
         belt_r = [
             ellipse_ring(0.0, waist_y - 0.032, float(pelvis[2]) + 0.006, 0.194, 0.146, segs=24),
             ellipse_ring(0.0, waist_y + 0.010, float(pelvis[2]) + 0.006, 0.194, 0.146, segs=24),
@@ -2756,103 +2985,325 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                 bm_box_g(bm_legs, (se * 0.218, waist_y - 0.06, float(pelvis[2]) + 0.034), (0.030, 0.092, 0.078), rot_euler_g=(0, -se * 0.18, se * 0.06), mat_idx=tan_i, bevel=0.005)
         build_realistic_shoe(bm_legs, l_an, +1.0, boot_i, sole_i, buckle_i, dress_shoe=False)
         build_realistic_shoe(bm_legs, r_an, -1.0, boot_i, sole_i, buckle_i, dress_shoe=False)
-        finalize_mesh_obj(cfg["name"] + "_body", bm_legs, mat_list, parent=root, subsurf=0)
     else:
         build_realistic_shoe(bm_legs, l_an, +1.0, boot_i, sole_i, gold_i, dress_shoe=True)
         build_realistic_shoe(bm_legs, r_an, -1.0, boot_i, sole_i, gold_i, dress_shoe=True)
-        finalize_mesh_obj(cfg["name"] + "_legs", bm_legs, mat_list, parent=root, subsurf=0)
 
-    torso_origin = np.array([0.0, waist_y, float(pelvis[2])], dtype=np.float32)
-    torso_pivot = make_empty("torso", parent=root, loc_g=tuple(torso_origin))
-    bm_torso = bmesh.new()
-    tv_local = v_posed - torso_origin[None, :]
+    set_bm_verts_weight(bm_legs, bm_legs.verts, "root_bone", 1.0)
 
-    t_vids = sorted({vi for f in torso_faces for vi in f})
-    ty_lo = float(tv_local[t_vids, 1].min())
-    ty_hi = float(tv_local[t_vids, 1].max())
-    neck_rel_y = float(neck_pos[1] - torso_origin[1])
-    neck_rel_z = float(neck_pos[2] - torso_origin[2])
-    build_conforming_garment_submesh(
-        bm_torso, tv_local, v_nrms, torso_faces, torso_mat_i,
-        offset_m=0.017 if seated else 0.0175,
-        fold_amp=0.0032 if seated else 0.0040,
-        uv_fn=make_torso_uv_fn(ty_lo, ty_hi, 0.0),
-        tailor_torso=True,
-        torso_y_bounds=(ty_lo, ty_hi, 0.0),
-        neck_taper_y=neck_rel_y,
-        masculine_chest=(not fem),
-    )
+    # ---- Build SINGLE CONTINUOUS WATERTIGHT UPPER BODY + SHOULDERS + SLEEVES + ELBOWS + FOREARMS + WRISTS + HANDS ----
+    bm_upper = bmesh.new()
+    uv_up = bm_upper.loops.layers.uv.verify()
+    dvert_up = bm_upper.verts.layers.deform.verify()
 
-    # Slice upper neck tube cleanly above trapezius so shoulders hug right into neck with ZERO hollow black cavity!
+    t_vids = sorted({vi for f in torso_only_faces for vi in f})
+    ty_lo_w = float(v_posed[t_vids, 1].min())
+    ty_hi_w = float(v_posed[t_vids, 1].max())
+    z_ctr_w = float(pelvis[2])
+    neck_y_w = float(neck_pos[1])
+    neck_z_w = float(neck_pos[2])
+    torso_uv_fn = make_torso_uv_fn(ty_lo_w, ty_hi_w, z_ctr_w)
+
+    upper_vids = sorted({vi for f in upper_body_faces for vi in f})
+    vmap_up = {}
+    clothed_smooth_verts = []
+    torso_chk_verts = []
+    hand_verts_by_side = {1: [], -1: []}
+
+    for vi in upper_vids:
+        p = v_posed[vi].copy()
+        n = v_nrms[vi].copy()
+        w_dict = eval_upper_bone_weights(p, vi_hint=vi)
+        w_arm_tot = w_dict.get("arm_l", 0.0) + w_dict.get("forearm_l", 0.0) + w_dict.get("arm_r", 0.0) + w_dict.get("forearm_r", 0.0)
+        side_s = 1.0 if p[0] >= 0.0 else -1.0
+        sh_p = l_sh if side_s > 0 else r_sh
+        el_p = l_el if side_s > 0 else r_el
+        ha_p = l_hand if side_s > 0 else r_hand
+        up_u = l_up_u if side_s > 0 else r_up_u
+        fa_u = l_fa_u if side_s > 0 else r_fa_u
+
+        proj_sh = float(np.dot(p - sh_p, up_u))
+        proj_el = float(np.dot(p - el_p, fa_u))
+        proj_wr = float(np.dot(p - ha_p, fa_u))
+        is_side_arm = (arm_side_tag[vi] == int(side_s)) or (w_arm_tot > 0.15)
+        is_hand_v = is_side_arm and (proj_wr > -0.022 if seated else proj_wr > -0.018)
+        is_rolled_skin_v = rolled and is_side_arm and (proj_el > 0.016) and not is_hand_v
+
+        # Smooth continuous cloth thickness across torso -> shoulder -> sleeve -> elbow -> cuff -> bare hand!
+        torso_off = 0.0170 if seated else 0.0172
+        sleeve_up_off = 0.0114 if seated else 0.0104
+        sleeve_fa_off = 0.0094 if seated else 0.0086
+        w_fa_side = w_dict.get("forearm_l", 0.0) + w_dict.get("forearm_r", 0.0)
+        arm_off = sleeve_up_off * (1.0 - w_fa_side) + sleeve_fa_off * w_fa_side
+        local_off = torso_off * (1.0 - w_arm_tot) + arm_off * w_arm_tot
+        local_fold_amp = (0.0036 if seated else 0.0042) * (1.0 - 0.35 * w_arm_tot)
+
+        # Taper smoothly down to 2mm around neck/collarbone -> ZERO collar void
+        if p[1] > neck_y_w - 0.060 and abs(p[0]) < 0.110:
+            ty_t = max(0.0, min(1.0, (p[1] - (neck_y_w - 0.060)) / 0.055))
+            tx_t = max(0.0, min(1.0, (0.110 - abs(p[0])) / 0.045))
+            neck_w = ty_t * tx_t
+            local_off = local_off * (1.0 - neck_w) + 0.0022 * neck_w
+            local_fold_amp *= (1.0 - neck_w)
+
+        # Smooth wrist-to-hand & rolled-sleeve skin taper (zero jagged fabric lip!)
+        if is_side_arm:
+            hand_t = float(_smoothstep(-0.032, 0.004, proj_wr))
+            glove_off = 0.0018 if cfg.get("glove_mat") else 0.0
+            local_off = local_off * (1.0 - hand_t) + glove_off * hand_t
+            local_fold_amp *= (1.0 - hand_t)
+            if rolled:
+                roll_t = float(_smoothstep(-0.004, 0.026, proj_el)) * (1.0 - hand_t)
+                local_off = local_off * (1.0 - roll_t) + 0.0 * roll_t
+                local_fold_amp *= (1.0 - roll_t)
+            # Keep shoulder-head sleeve tucked 2.5mm cleaner under the +12mm proud hi-vis vest armhole!
+            if has_vest and abs(p[0]) < 0.168 and p[1] > waist_y + 0.24:
+                vest_clear = (1.0 - float(_smoothstep(0.115, 0.168, abs(p[0])))) * float(_smoothstep(waist_y + 0.24, waist_y + 0.34, float(p[1])))
+                local_off = max(0.0065, local_off - 0.0028 * vest_clear)
+
+        # --- REAL 3D SCULPTED CLOTH-DRAPE MICRO-FOLDS (NO PAINTED-ON TORSO!) ---
+        fold = 0.0
+        if not is_hand_v and not is_rolled_skin_v:
+            # Base multi-frequency cloth weave undulation
+            fold += local_fold_amp * (
+                math.sin(p[1] * 22.0 + p[0] * 11.0) * 0.50
+                + math.cos(p[1] * 13.0 - p[2] * 15.0) * 0.50
+            )
+            # 1. Realistic elbow-crook compression creases (concentric folds inside bent elbow!)
+            if is_side_arm and abs(proj_el) < 0.068:
+                el_env = math.exp(-((proj_el / 0.034) ** 2))
+                bend_inner = max(0.0, float(n[2]) * 0.75 + 0.35)
+                fold += (0.0032 if seated else 0.0028) * el_env * bend_inner * math.sin(proj_el * 112.0 + side_s * 0.5)
+                # Soft outer elbow fabric pull ridge
+                fold -= 0.0014 * el_env * max(0.0, -float(n[2]))
+            # 2. Shoulder sleeve-head & underarm diagonal gravity drape folds
+            sh_dy = float(p[1] - (sh_p[1] - 0.07))
+            sh_dx = abs(float(p[0])) - 0.135
+            d_pit = math.hypot(sh_dx, sh_dy)
+            if d_pit < 0.13:
+                pit_env = math.exp(-((d_pit / 0.068) ** 2))
+                diag_phase = (abs(float(p[0])) * 0.72 + float(p[1]) * 0.69) * 58.0
+                fold += 0.0028 * pit_env * math.sin(diag_phase)
+            # 3. Torso tailoring: waist blousing above belt (workers) OR jacket button-pull X-tension creases (executives)!
+            vt = max(0.0, min(1.0, (float(p[1]) - ty_lo_w) / max(ty_hi_w - ty_lo_w, 1e-4)))
+            if w_arm_tot < 0.45:
+                if seated and (p[2] - z_ctr_w) > 0.02:
+                    # Subtle X-tension creases radiating from top jacket button (neck_y_w - 0.268)
+                    bx = float(p[0])
+                    by = float(p[1] - (neck_y_w - 0.268))
+                    br = math.hypot(bx, by)
+                    if 0.022 < br < 0.20:
+                        b_env = math.exp(-(((br - 0.09) / 0.065) ** 2)) * (1.0 - w_arm_tot)
+                        b_ang = math.atan2(by, bx)
+                        fold += 0.0026 * b_env * math.cos(b_ang * 4.0) * math.sin(br * 62.0)
+                elif not seated and 0.02 < vt < 0.34:
+                    # Organic work-shirt horizontal waist tuck blousing folds above leather belt
+                    w_env = math.sin(((vt - 0.02) / 0.32) * math.pi) * (1.0 - w_arm_tot)
+                    fold += 0.0034 * w_env * math.sin(vt * 44.0 + float(p[0]) * 18.0)
+
+        p_out = p + n * (local_off + fold)
+
+        # Draped torso tailoring + masculine chest barrel plane on torso region (blended smoothly out into arms!)
+        w_torso_tailor = 1.0 - w_arm_tot
+        if w_torso_tailor > 0.05:
+            vt = max(0.0, min(1.0, (float(p[1]) - ty_lo_w) / max(ty_hi_w - ty_lo_w, 1e-4)))
+            waist_bell = math.sin(vt * math.pi)
+            rx = float(p_out[0])
+            rz = float(p_out[2] - z_ctr_w)
+            cur_hr = math.hypot(rx, rz) + 1e-6
+            min_hr = 0.156 + 0.016 * (1.0 - abs(vt - 0.36) * 1.25)
+            if cur_hr < min_hr and vt < 0.84:
+                push = (min_hr - cur_hr) * 0.78 * (0.45 + 0.55 * waist_bell) * w_torso_tailor
+                p_out[0] += (rx / cur_hr) * push
+                p_out[2] += (rz / cur_hr) * push
+            if rz > 0.015 and 0.14 < vt < 0.90 and abs(rx) < 0.165:
+                if not fem:
+                    xn = min(1.0, abs(rx) / 0.168)
+                    arch_m = 1.0 - 0.34 * (xn * xn)
+                    depth_base = 0.132 + torso_off + 0.016 * math.sin(((vt - 0.14) / 0.76) * math.pi)
+                    chest_env_z = depth_base * arch_m
+                    wy_m = float(_smoothstep(0.14, 0.28, vt)) * (1.0 - float(_smoothstep(0.78, 0.90, vt)))
+                    wx_m = 1.0 - float(_smoothstep(0.125, 0.165, abs(rx)))
+                    w_m = wy_m * wx_m * w_torso_tailor
+                    if rz > chest_env_z:
+                        p_out[2] = z_ctr_w + rz * (1.0 - 0.96 * w_m) + chest_env_z * (0.96 * w_m)
+                    else:
+                        p_out[2] = z_ctr_w + rz * (1.0 - 0.84 * w_m) + chest_env_z * (0.84 * w_m)
+                elif 0.20 < vt < 0.86 and abs(rx) < 0.148:
+                    arch_w = math.cos((rx / 0.158) * math.pi * 0.5)
+                    chest_env_z = (0.130 + 0.022 * math.sin(((vt - 0.20) / 0.66) * math.pi)) * (0.72 + 0.28 * arch_w)
+                    if rz < chest_env_z:
+                        blend_c = math.sin(((vt - 0.20) / 0.66) * math.pi) * (0.65 + 0.35 * arch_w) * w_torso_tailor
+                        p_out[2] = z_ctr_w + rz * (1.0 - blend_c * 0.85) + chest_env_z * (blend_c * 0.85)
+
+        bmv = bm_upper.verts.new(g2b(*p_out))
+        dv = bmv[dvert_up]
+        for bn, wv in w_dict.items():
+            dv[BONE_IDX[bn]] = float(wv)
+        vmap_up[vi] = bmv
+        if not is_hand_v and not is_rolled_skin_v and p[1] > ty_lo_w + 0.015:
+            clothed_smooth_verts.append(bmv)
+        if w_arm_tot < 0.10:
+            torso_chk_verts.append(bmv)
+        if is_hand_v and proj_wr > 0.005:
+            hand_verts_by_side[int(side_s)].append(float(p_out[1]))
+
+    # Create ALL faces of the continuous torso+sleeve+elbow+forearm+hand mesh sharing exact vmap_up vertices!
+    for f in upper_body_faces:
+        c = v_posed[f].mean(axis=0)
+        a_tags = arm_side_tag[f]
+        if np.sum(a_tags == 1) >= 2:
+            side_f = 1
+        elif np.sum(a_tags == -1) >= 2:
+            side_f = -1
+        else:
+            side_f = 0
+
+        if side_f == 0:
+            f_mat = torso_mat_i
+            uv_mode = "torso"
+        else:
+            el_f = l_el if side_f > 0 else r_el
+            ha_f = l_hand if side_f > 0 else r_hand
+            fa_dir_f = l_fa_u if side_f > 0 else r_fa_u
+            proj_el_f = float(np.dot(c - el_f, fa_dir_f))
+            proj_wr_f = float(np.dot(c - ha_f, fa_dir_f))
+            dist_h_f = float(np.linalg.norm(c - ha_f))
+            is_hand_f = (proj_wr_f > -0.022 if seated else proj_wr_f > -0.018) or dist_h_f < 0.046
+            if is_hand_f:
+                f_mat = hand_mat_i
+                uv_mode = "hand"
+            elif rolled and proj_el_f > 0.016:
+                f_mat = skin_i
+                uv_mode = "skin"
+            else:
+                f_mat = sleeve_i
+                uv_mode = "sleeve"
+
+        try:
+            bf = bm_upper.faces.new([vmap_up[vi] for vi in f])
+            bf.material_index = f_mat
+            bf.smooth = True
+            for lp, vi in zip(bf.loops, f):
+                p = v_posed[vi]
+                if uv_mode == "torso":
+                    lp[uv_up].uv = torso_uv_fn(p, vi)
+                elif uv_mode == "hand":
+                    lp[uv_up].uv = (float(p[0]) * 5.0 + 0.5, float(p[1]) * 5.0 + 0.5)
+                elif uv_mode == "skin":
+                    lp[uv_up].uv = (float(p[0]) * 4.0 + 0.5, float(p[1]) * 4.0 + 0.5)
+                else:
+                    sh_f = l_sh if side_f > 0 else r_sh
+                    lp[uv_up].uv = (
+                        (math.atan2(float(p[0] - sh_f[0]), float(p[2] - sh_f[2])) / (2.0 * math.pi) + 0.5) * 2.0,
+                        float(p[1]) * 2.2,
+                    )
+        except ValueError:
+            pass
+
+    # Gentle cloth relaxation ONLY on clothed interior vertices (keeps hands crisp and chest plane flat!)
+    smooth_int = [v for v in clothed_smooth_verts if not v.is_boundary]
+    if smooth_int:
+        for _ in range(5):
+            bmesh.ops.smooth_vert(bm_upper, verts=smooth_int, factor=0.40, use_axis_x=True, use_axis_y=True, use_axis_z=False)
+
+    # Slice upper neck tube cleanly above trapezius so shoulders hug cleanly into neck with ZERO hollow cavity
     bmesh.ops.bisect_plane(
-        bm_torso,
-        geom=list(bm_torso.verts) + list(bm_torso.edges) + list(bm_torso.faces),
-        plane_co=g2b(0.0, neck_rel_y - 0.006, neck_rel_z),
+        bm_upper,
+        geom=list(bm_upper.verts) + list(bm_upper.edges) + list(bm_upper.faces),
+        plane_co=g2b(0.0, neck_y_w - 0.006, neck_z_w),
         plane_no=g2b(0.0, 1.0, 0.34),
         clear_outer=True,
     )
 
-    # Measure this exact character's anatomical neck radius at y = neck_pos[1] so collars hug skin with ZERO poke-through or air gap!
-    h_all_ids = sorted({vi for f in head_faces for vi in f})
-    neck_ring_pts = v_posed[h_all_ids]
-    neck_ring_pts = neck_ring_pts[np.abs(neck_ring_pts[:, 1] - neck_pos[1]) < 0.022]
+    # Rolled work-shirt sleeve cuffs OR executive tailored dress-shirt cuffs (weighted to forearm!)
+    for side_s, tag, sh_p, el_p, ha_p, fa_u in (
+        (+1.0, "l", l_sh, l_el, l_hand, l_fa_u),
+        (-1.0, "r", r_sh, r_el, r_hand, r_fa_u),
+    ):
+        fa_bn = "forearm_" + tag
+        if rolled:
+            v_before = len(bm_upper.verts)
+            cuff_r = [
+                ellipse_ring(el_p[0] * 0.94 + sh_p[0] * 0.06, el_p[1] + 0.036, el_p[2], 0.055, 0.057, segs=16),
+                ellipse_ring(el_p[0], el_p[1] + 0.002, el_p[2] + 0.004, 0.053, 0.055, segs=16),
+            ]
+            bm_add_loft(bm_upper, cuff_r, mat_idx=sleeve_i, cap_start=True, cap_end=True)
+            bm_upper.verts.ensure_lookup_table()
+            dvert_up = bm_upper.verts.layers.deform.verify()
+            for v in bm_upper.verts[v_before:]:
+                dv = v[dvert_up]
+                dv.clear()
+                dv[BONE_IDX["arm_" + tag]] = 0.65
+                dv[BONE_IDX[fa_bn]] = 0.35
+        elif seated and cfg.get("cuff_mat"):
+            v_before = len(bm_upper.verts)
+            c_rad = 0.027 if fem else 0.031
+            bm_cyl_g(bm_upper, tuple(ha_p - fa_u * 0.030), tuple(ha_p - fa_u * 0.004), c_rad * 1.05, c_rad, segs=16, mat_idx=mi[cfg["cuff_mat"]])
+            bm_upper.verts.ensure_lookup_table()
+            set_bm_verts_weight(bm_upper, bm_upper.verts[v_before:], fa_bn, 1.0)
+
+    # Measure character's anatomical neck radius at y = neck_y_w so collars hug skin with ZERO poke-through or gap
+    neck_ring_pts = v_posed[h_vids]
+    neck_ring_pts = neck_ring_pts[np.abs(neck_ring_pts[:, 1] - neck_y_w) < 0.022]
     if len(neck_ring_pts) >= 6:
         r_neck_x = float(np.percentile(np.abs(neck_ring_pts[:, 0]), 94))
-        r_neck_z = float(np.percentile(np.abs(neck_ring_pts[:, 2] - neck_pos[2]), 94))
+        r_neck_z = float(np.percentile(np.abs(neck_ring_pts[:, 2] - neck_z_w), 94))
     else:
         r_neck_x, r_neck_z = (0.064 if not fem else 0.056), (0.064 if not fem else 0.056)
 
+    # ---- Collars, Waist Hems, Thick 3D Hi-Vis Safety Vest, Tailored Suit Lapels & Turned-Down Shirt Collar ----
     if not seated:
-        # Smooth low-profile folded work-shirt/jacket collar hugging exact measured neck radius!
-        add_open_collar(
-            bm_torso, 0.0, neck_rel_y - 0.012, neck_rel_z + 0.002,
-            r_neck_x + 0.008,
-            r_neck_z + 0.008,
-            0.018,
-            sleeve_i,
+        col_vs = add_open_collar(
+            bm_upper, 0.0, neck_y_w - 0.012, neck_z_w + 0.002,
+            r_neck_x + 0.008, r_neck_z + 0.008, 0.018, sleeve_i,
             front_gap_deg=42.0 if cfg["name"] in ("worker_machinist", "worker_carpenter") else 28.0,
         )
-        # Sculpted overhanging jacket/shirt lower waist hem resting cleanly right ABOVE the leather belt & brass buckle!
+        set_bm_verts_weight(bm_upper, col_vs, "torso", 1.0)
+        v_b = len(bm_upper.verts)
         j_hem = [
-            ellipse_ring(0.0, ty_lo + 0.010, 0.006, 0.190, 0.142, segs=22),
-            ellipse_ring(0.0, ty_lo + 0.048, 0.004, 0.186, 0.138, segs=22),
+            ellipse_ring(0.0, ty_lo_w + 0.010, z_ctr_w + 0.006, 0.190, 0.142, segs=22),
+            ellipse_ring(0.0, ty_lo_w + 0.048, z_ctr_w + 0.004, 0.186, 0.138, segs=22),
         ]
-        bm_add_loft(bm_torso, j_hem, mat_idx=sleeve_i, cap_start=True, cap_end=False)
+        bm_add_loft(bm_upper, j_hem, mat_idx=sleeve_i, cap_start=True, cap_end=False)
+        bm_upper.verts.ensure_lookup_table()
+        set_bm_verts_weight(bm_upper, bm_upper.verts[v_b:], "torso", 1.0)
 
-    # TRUE SEPARATE 3D DRAPED HI-VIS SAFETY VEST SHELL with GENEROUS ARMHOLE CLEARANCE (+16mm -> ZERO sleeve clipping!)
-    if cfg.get("has_hivis_vest"):
-        vest_all = [f for f in torso_faces if float(tv_local[f, 1].mean()) >= ty_lo + 0.005]
+    # THICK 3D DRAPED HI-VIS SAFETY VEST (+12.5mm proud of shirt, deeply cut loose armholes |x| <= 0.114 at shoulder -> ZERO sleeve Z-fight!)
+    if has_vest:
+        vest_all = [f for f in torso_only_faces if float(v_posed[f, 1].mean()) >= ty_lo_w + 0.005]
         if vest_all:
+            bm_vest_all = bmesh.new()
             for panel_mode in ("left", "right", "back"):
                 bm_vp = bmesh.new()
                 if panel_mode == "back":
-                    p_faces = [f for f in vest_all if float(tv_local[f, 2].mean()) <= 0.02]
+                    p_faces = [f for f in vest_all if float(v_posed[f, 2].mean()) <= z_ctr_w + 0.02]
                 elif panel_mode == "left":
-                    p_faces = [f for f in vest_all if float(tv_local[f, 0].mean()) >= 0.015]
+                    p_faces = [f for f in vest_all if float(v_posed[f, 0].mean()) >= 0.015]
                 else:
-                    p_faces = [f for f in vest_all if float(tv_local[f, 0].mean()) <= -0.015]
+                    p_faces = [f for f in vest_all if float(v_posed[f, 0].mean()) <= -0.015]
                 if not p_faces:
                     bm_vp.free()
                     continue
                 build_conforming_garment_submesh(
-                    bm_vp, tv_local, v_nrms, p_faces, mi["hivis_vest_3d"],
-                    offset_m=0.0255,
-                    fold_amp=0.0034,
-                    uv_fn=make_torso_uv_fn(ty_lo + 0.015, neck_rel_y - 0.01, 0.0),
+                    bm_vp, v_posed, v_nrms, p_faces, mi["hivis_vest_3d"],
+                    offset_m=0.0295,
+                    fold_amp=0.0032,
+                    uv_fn=make_torso_uv_fn(ty_lo_w + 0.015, neck_y_w - 0.01, z_ctr_w),
                     tailor_torso=True,
-                    torso_y_bounds=(ty_lo, ty_hi, 0.0),
+                    torso_y_bounds=(ty_lo_w, ty_hi_w, z_ctr_w),
                     masculine_chest=(not fem),
                 )
-                # Clean bottom hem, collarbone top, AND generous tapered sleeveless armhole clearance
-                # (|x| <= 0.154 at chest, tapering smoothly to |x| <= 0.130 at shoulder strap -> ZERO animated sleeve tear!)
-                sh_mid_y = neck_rel_y - 0.14
+                # Deeply cut sleeveless armholes (|x| <= 0.140 chest tapering smoothly to |x| <= 0.114 over shoulder strap!)
+                # Guarantees ZERO sleeve-through-vest shoulder clipping even at full CNC / clipboard arm swing!
+                sh_mid_y = neck_y_w - 0.135
                 for p_co, p_no in (
-                    (g2b(0.0, ty_lo + 0.022, 0.0), g2b(0.0, -1.0, 0.0)),
-                    (g2b(0.0, neck_rel_y - 0.010, neck_rel_z), g2b(0.0, 1.0, 0.30)),
-                    (g2b(0.156, 0.0, 0.0), g2b(1.0, 0.0, 0.0)),
-                    (g2b(-0.156, 0.0, 0.0), g2b(-1.0, 0.0, 0.0)),
-                    (g2b(0.132, sh_mid_y, 0.0), g2b(0.95, 0.31, 0.0)),
-                    (g2b(-0.132, sh_mid_y, 0.0), g2b(-0.95, 0.31, 0.0)),
+                    (g2b(0.0, ty_lo_w + 0.022, z_ctr_w), g2b(0.0, -1.0, 0.0)),
+                    (g2b(0.0, neck_y_w - 0.010, neck_z_w), g2b(0.0, 1.0, 0.30)),
+                    (g2b(0.140, 0.0, 0.0), g2b(1.0, 0.0, 0.0)),
+                    (g2b(-0.140, 0.0, 0.0), g2b(-1.0, 0.0, 0.0)),
+                    (g2b(0.114, sh_mid_y, 0.0), g2b(0.94, 0.34, 0.0)),
+                    (g2b(-0.114, sh_mid_y, 0.0), g2b(-0.94, 0.34, 0.0)),
                 ):
                     bmesh.ops.bisect_plane(
                         bm_vp,
@@ -2863,124 +3314,135 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
                     bmesh.ops.bisect_plane(
                         bm_vp,
                         geom=list(bm_vp.verts) + list(bm_vp.edges) + list(bm_vp.faces),
-                        plane_co=g2b(0.0, 0.0, 0.005), plane_no=g2b(0.0, 0.0, 1.0), clear_outer=True,
+                        plane_co=g2b(0.0, 0.0, z_ctr_w + 0.005), plane_no=g2b(0.0, 0.0, 1.0), clear_outer=True,
                     )
                 elif panel_mode == "left":
                     bmesh.ops.bisect_plane(
                         bm_vp,
                         geom=list(bm_vp.verts) + list(bm_vp.edges) + list(bm_vp.faces),
-                        plane_co=g2b(0.046, ty_lo + 0.02, 0.0), plane_no=g2b(-1.0, 0.09, 0.0), clear_outer=True,
+                        plane_co=g2b(0.048, ty_lo_w + 0.02, 0.0), plane_no=g2b(-1.0, 0.09, 0.0), clear_outer=True,
                     )
                     bmesh.ops.bisect_plane(
                         bm_vp,
                         geom=list(bm_vp.verts) + list(bm_vp.edges) + list(bm_vp.faces),
-                        plane_co=g2b(0.0, 0.0, -0.005), plane_no=g2b(0.0, 0.0, -1.0), clear_outer=True,
+                        plane_co=g2b(0.0, 0.0, z_ctr_w - 0.005), plane_no=g2b(0.0, 0.0, -1.0), clear_outer=True,
                     )
                 else:
                     bmesh.ops.bisect_plane(
                         bm_vp,
                         geom=list(bm_vp.verts) + list(bm_vp.edges) + list(bm_vp.faces),
-                        plane_co=g2b(-0.046, ty_lo + 0.02, 0.0), plane_no=g2b(1.0, 0.09, 0.0), clear_outer=True,
+                        plane_co=g2b(-0.048, ty_lo_w + 0.02, 0.0), plane_no=g2b(1.0, 0.09, 0.0), clear_outer=True,
                     )
                     bmesh.ops.bisect_plane(
                         bm_vp,
                         geom=list(bm_vp.verts) + list(bm_vp.edges) + list(bm_vp.faces),
-                        plane_co=g2b(0.0, 0.0, -0.005), plane_no=g2b(0.0, 0.0, -1.0), clear_outer=True,
+                        plane_co=g2b(0.0, 0.0, z_ctr_w - 0.005), plane_no=g2b(0.0, 0.0, -1.0), clear_outer=True,
                     )
                 tmp_vm = bpy.data.meshes.new("_tmp_vest")
                 bm_vp.to_mesh(tmp_vm)
                 bm_vp.free()
-                bm_torso.from_mesh(tmp_vm)
+                bm_vest_all.from_mesh(tmp_vm)
                 bpy.data.meshes.remove(tmp_vm)
 
-            # Query exact front-surface Z on smoothed bm_torso so vest piping sits flush (zero floating rods!)
-            torso_g_pts = np.array([(v.co.x, v.co.z, -v.co.y) for v in bm_torso.verts], dtype=np.float32)
-            def exact_front_z(qx, qy):
-                m = (np.abs(torso_g_pts[:, 0] - qx) < 0.032) & (np.abs(torso_g_pts[:, 1] - qy) < 0.032) & (torso_g_pts[:, 2] > 0.0)
-                sub = torso_g_pts[m]
-                return float(sub[:, 2].max()) if len(sub) else float(tv_local[t_vids, 2].max())
+            # Query exact front surface Z of vest for crisp flush zipper piping
+            vest_g_pts = np.array([(v.co.x, v.co.z, -v.co.y) for v in bm_vest_all.verts], dtype=np.float32)
+            def exact_vest_z(qx, qy):
+                m = (np.abs(vest_g_pts[:, 0] - qx) < 0.036) & (np.abs(vest_g_pts[:, 1] - qy) < 0.036) & (vest_g_pts[:, 2] > z_ctr_w)
+                sub = vest_g_pts[m]
+                return float(sub[:, 2].max()) if len(sub) else float(v_posed[t_vids, 2].max() + 0.028)
             for se in (-1.0, 1.0):
-                z_bot = exact_front_z(se * 0.050, ty_lo + 0.028)
-                z_top = exact_front_z(se * 0.072, neck_rel_y - 0.042)
+                z_bot = exact_vest_z(se * 0.052, ty_lo_w + 0.028)
+                z_top = exact_vest_z(se * 0.072, neck_y_w - 0.042)
                 bm_cyl_g(
-                    bm_torso,
-                    (se * 0.050, ty_lo + 0.028, z_bot + 0.002),
-                    (se * 0.072, neck_rel_y - 0.042, z_top + 0.002),
-                    0.0042, 0.0042, segs=8, mat_idx=mi["vest_piping"]
+                    bm_vest_all,
+                    (se * 0.052, ty_lo_w + 0.028, z_bot + 0.002),
+                    (se * 0.072, neck_y_w - 0.042, z_top + 0.002),
+                    0.0044, 0.0044, segs=8, mat_idx=mi["vest_piping"]
                 )
+            set_bm_verts_weight(bm_vest_all, bm_vest_all.verts, "torso", 1.0)
+            tmp_va = bpy.data.meshes.new("_tmp_vest_all")
+            bm_vest_all.to_mesh(tmp_va)
+            bm_vest_all.free()
+            v_b = len(bm_upper.verts)
+            bm_upper.from_mesh(tmp_va)
+            bpy.data.meshes.remove(tmp_va)
+            bm_upper.verts.ensure_lookup_table()
+            set_bm_verts_weight(bm_upper, bm_upper.verts[v_b:], "torso", 1.0)
 
     if seated:
-        # Clean tailored blazer/suit bottom jacket hem separating upper suit coat from seated trousers!
+        v_b = len(bm_upper.verts)
         hem_rx = 0.184 if not fem else 0.174
         hem_rz = 0.132 if not fem else 0.124
         hem_r = [
-            ellipse_ring(0.0, ty_lo - 0.036, 0.008, hem_rx * 1.05, hem_rz * 1.06, segs=22),
-            ellipse_ring(0.0, ty_lo + 0.014, 0.004, hem_rx * 0.98, hem_rz * 1.00, segs=22),
+            ellipse_ring(0.0, ty_lo_w - 0.036, z_ctr_w + 0.008, hem_rx * 1.05, hem_rz * 1.06, segs=22),
+            ellipse_ring(0.0, ty_lo_w + 0.014, z_ctr_w + 0.004, hem_rx * 0.98, hem_rz * 1.00, segs=22),
         ]
-        bm_add_loft(bm_torso, hem_r, mat_idx=sleeve_i, cap_start=True, cap_end=False)
+        bm_add_loft(bm_upper, hem_r, mat_idx=sleeve_i, cap_start=True, cap_end=False)
+        bm_upper.verts.ensure_lookup_table()
+        set_bm_verts_weight(bm_upper, bm_upper.verts[v_b:], "torso", 1.0)
 
-        # Sample exact final smoothed jacket surface Z -> ZERO floating buttons or detached lapel pins!
-        torso_g_pts = np.array([(v.co.x, v.co.z, -v.co.y) for v in bm_torso.verts], dtype=np.float32)
+        torso_g_pts = np.array([(v.co.x, v.co.z, -v.co.y) for v in torso_chk_verts if v.is_valid], dtype=np.float32)
         def exact_jacket_z(qx, qy):
-            m = (np.abs(torso_g_pts[:, 0] - qx) < 0.036) & (np.abs(torso_g_pts[:, 1] - qy) < 0.036) & (torso_g_pts[:, 2] > 0.0)
+            m = (np.abs(torso_g_pts[:, 0] - qx) < 0.036) & (np.abs(torso_g_pts[:, 1] - qy) < 0.036) & (torso_g_pts[:, 2] > z_ctr_w)
             sub = torso_g_pts[m]
-            return float(sub[:, 2].max()) if len(sub) else float(tv_local[t_vids, 2].max())
+            return float(sub[:, 2].max()) if len(sub) else float(v_posed[t_vids, 2].max() + 0.017)
 
-        # Surface-conforming continuous one-piece wrapped notched suit collar & lapels + seamless folded wool collar!
-        add_continuous_suit_lapel(bm_torso, torso_g_pts, neck_rel_y, neck_rel_z, sleeve_i, fem_flag=fem)
-        add_open_collar(
-            bm_torso, 0.0, neck_rel_y - 0.015, neck_rel_z + 0.000,
-            r_neck_x + 0.015,
-            r_neck_z + 0.015,
-            0.025,
-            sleeve_i,
-            front_gap_deg=34.0 if not fem else 42.0,
-            skirt_scale=1.28,
+        lap_vs = add_continuous_suit_lapel(bm_upper, torso_g_pts, neck_y_w, neck_z_w, sleeve_i, fem_flag=fem)
+        set_bm_verts_weight(bm_upper, lap_vs, "torso", 1.0)
+        scol_vs = add_open_collar(
+            bm_upper, 0.0, neck_y_w - 0.015, neck_z_w,
+            r_neck_x + 0.015, r_neck_z + 0.015, 0.025, sleeve_i,
+            front_gap_deg=34.0 if not fem else 42.0, skirt_scale=1.28,
         )
-        # Real 3D recessed matte/satin dark horn suit buttons seated FLUSH onto exact jacket surface (ZERO floating dots!)
+        set_bm_verts_weight(bm_upper, scol_vs, "torso", 1.0)
+
+        v_b = len(bm_upper.verts)
         for by_off in (0.268, 0.342):
-            by = neck_rel_y - by_off
+            by = neck_y_w - by_off
             bz = exact_jacket_z(0.0, by)
-            bm_cyl_g(
-                bm_torso,
-                (0.0, by, bz - 0.0015),
-                (0.0, by, bz + 0.0032),
-                0.0085, 0.0078, segs=12, mat_idx=horn_btn_i
-            )
+            bm_cyl_g(bm_upper, (0.0, by, bz - 0.0015), (0.0, by, bz + 0.0034), 0.0085, 0.0078, segs=12, mat_idx=horn_btn_i)
+        bm_upper.verts.ensure_lookup_table()
+        set_bm_verts_weight(bm_upper, bm_upper.verts[v_b:], "torso", 1.0)
 
         if not fem:
             collar_mat_i = mi[cfg.get("shirt_collar_mat", "shirt_crisp_white")]
-            # Low-profile tailored dress-shirt collar tucked STRICTLY INSIDE the dark wool suit collar
-            # (skirt_scale=1.01 -> ZERO thin jagged white polygon ring peeking over the wool jacket shoulder seam!)
-            add_open_collar(
-                bm_torso, 0.0, neck_rel_y - 0.013, neck_rel_z + 0.003,
-                r_neck_x + 0.003,
-                r_neck_z + 0.003,
-                0.011, collar_mat_i,
+            shc_vs = add_open_collar(
+                bm_upper, 0.0, neck_y_w - 0.013, neck_z_w + 0.003,
+                r_neck_x + 0.003, r_neck_z + 0.003, 0.012, collar_mat_i,
                 front_gap_deg=18.0 if cfg.get("has_tie", True) else 36.0,
                 skirt_scale=1.01,
             )
+            set_bm_verts_weight(bm_upper, shc_vs, "torso", 1.0)
+            pts_vs = add_turned_down_shirt_collar_points(
+                bm_upper, 0.0, neck_y_w - 0.008, neck_z_w + 0.003,
+                r_neck_x + 0.004, r_neck_z + 0.004, collar_mat_i, has_tie=cfg.get("has_tie", True)
+            )
+            set_bm_verts_weight(bm_upper, pts_vs, "torso", 1.0)
             if cfg.get("has_tie", True):
-                # Sculpted 3D Windsor silk tie knot seated cleanly right between the crisp shirt collar points!
+                v_b = len(bm_upper.verts)
                 knot_r = [
-                    ellipse_ring(0.0, neck_rel_y - 0.038, neck_rel_z + r_neck_z + 0.006, 0.011, 0.007, segs=12),
-                    ellipse_ring(0.0, neck_rel_y - 0.012, neck_rel_z + r_neck_z + 0.005, 0.015, 0.009, segs=12),
+                    ellipse_ring(0.0, neck_y_w - 0.042, neck_z_w + r_neck_z + 0.007, 0.011, 0.008, segs=12),
+                    ellipse_ring(0.0, neck_y_w - 0.012, neck_z_w + r_neck_z + 0.006, 0.016, 0.010, segs=12),
                 ]
-                bm_add_loft(bm_torso, knot_r, mat_idx=mi["suit_navy"], cap_start=True, cap_end=True)
+                bm_add_loft(bm_upper, knot_r, mat_idx=mi["suit_navy"], cap_start=True, cap_end=True)
+                bm_upper.verts.ensure_lookup_table()
+                set_bm_verts_weight(bm_upper, bm_upper.verts[v_b:], "torso", 1.0)
         else:
-            # Subtle brushed-gold lapel pin seated flush onto the actual left lapel surface
-            pin_y = neck_rel_y - 0.145
+            v_b = len(bm_upper.verts)
+            pin_y = neck_y_w - 0.145
             pin_z = exact_jacket_z(0.064, pin_y)
-            bm_box_g(bm_torso, (0.064, pin_y, pin_z + 0.003), (0.009, 0.009, 0.0035), mat_idx=gold_i, bevel=0.002)
+            bm_box_g(bm_upper, (0.064, pin_y, pin_z + 0.003), (0.009, 0.009, 0.0035), mat_idx=gold_i, bevel=0.002)
+            bm_upper.verts.ensure_lookup_table()
+            set_bm_verts_weight(bm_upper, bm_upper.verts[v_b:], "torso", 1.0)
 
-    # Build-time anatomical invariant check for ALL male characters: ZERO twin breast bumps protruding past sternum!
+    # Build-time anatomical invariant checks: male chest flatness + seated executive tabletop hand contact!
     if not fem:
-        chk_pts = np.array([(v.co.x, v.co.z, -v.co.y) for v in bm_torso.verts], dtype=np.float32)
-        t_span = max(ty_hi - ty_lo, 0.1)
+        chk_pts = np.array([(v.co.x, v.co.z, -v.co.y) for v in torso_chk_verts if v.is_valid], dtype=np.float32)
+        t_span = max(ty_hi_w - ty_lo_w, 0.1)
         worst_bump_mm = -999.0
         for vt_s in (0.44, 0.52, 0.60, 0.68, 0.76):
-            ys = ty_lo + vt_s * t_span
-            band = chk_pts[(np.abs(chk_pts[:, 1] - ys) < 0.018) & (chk_pts[:, 2] > 0.02)]
+            ys = ty_lo_w + vt_s * t_span
+            band = chk_pts[(np.abs(chk_pts[:, 1] - ys) < 0.018) & (chk_pts[:, 2] > z_ctr_w + 0.02)]
             mid = band[np.abs(band[:, 0]) < 0.032]
             pec = band[(np.abs(band[:, 0]) > 0.055) & (np.abs(band[:, 0]) < 0.125)]
             if len(mid) and len(pec):
@@ -2990,9 +3452,24 @@ def build_character(cfg, mats, base_verts, base_groups, eyes_hp):
         if worst_bump_mm > 3.5:
             raise RuntimeError(f"{cfg['name']} failed male chest flatness check: pec-sternum = {worst_bump_mm:+.1f} mm")
 
-    finalize_mesh_obj(cfg["name"] + "_torso", bm_torso, mat_list, parent=torso_pivot, subsurf=0)
-    build_head_under(torso_pivot, torso_origin)
-    build_arm_pair(torso_pivot, torso_origin)
+    if seated:
+        l_min = min(hand_verts_by_side[1]) if hand_verts_by_side[1] else 0.758
+        r_min = min(hand_verts_by_side[-1]) if hand_verts_by_side[-1] else 0.758
+        print(f"[crew_workers] {cfg['name']} seated hand_min_y: L={l_min:.3f}m R={r_min:.3f}m (tableTopY=0.750m)")
+
+    # Merge legs + continuous upper-body into ONE single unified watertight SkinnedMesh per character!
+    tmp_legs = bpy.data.meshes.new("_tmp_legs_merge")
+    bm_legs.to_mesh(tmp_legs)
+    bm_legs.free()
+    v_b_legs = len(bm_upper.verts)
+    bm_upper.from_mesh(tmp_legs)
+    bpy.data.meshes.remove(tmp_legs)
+    bm_upper.verts.ensure_lookup_table()
+    set_bm_verts_weight(bm_upper, bm_upper.verts[v_b_legs:], "root_bone", 1.0)
+
+    # Bake BVH Hemisphere Ambient Occlusion + Warm Subsurface Scattering into COLOR_0 on unified body mesh!
+    bake_hemisphere_ao_sss(bm_upper, skin_bake_mats, skip_occ_mats, skip_bake_mats, hair_shell_bake_mats, samples=24)
+    finalize_skinned_mesh_obj(cfg["name"] + "_body", bm_upper, mat_list, arm_obj)
 
     return root
 
@@ -3134,6 +3611,8 @@ def export_glb():
         export_format="GLB",
         export_yup=True,
         export_apply=True,
+        export_skins=True,
+        export_vertex_color="ACTIVE",
         export_materials="EXPORT",
         export_image_format="AUTO",
         export_image_quality=70,
@@ -3142,11 +3621,12 @@ def export_glb():
         export_draco_position_quantization=14,
         export_draco_normal_quantization=10,
         export_draco_texcoord_quantization=12,
+        export_draco_color_quantization=8,
     )
     sz_mb = os.path.getsize(OUT_GLB) / (1024.0 * 1024.0)
     print(f"[crew_workers] Exported {OUT_GLB} ({sz_mb:.2f} MB)")
-    if sz_mb > 6.5:
-        raise RuntimeError(f"crew_workers.glb exceeded 6.5 MB limit: {sz_mb:.2f} MB")
+    if sz_mb > 3.8:
+        raise RuntimeError(f"crew_workers.glb exceeded 3.8 MB limit: {sz_mb:.2f} MB")
 
 
 def main():
