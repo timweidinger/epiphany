@@ -234,6 +234,12 @@ test("looking down leans the head over the bench but never into tall objects", (
   assert.ok(over.z - over.eyeZ > 0.2, "the head leans over the bench top");
   assert.ok(over.eyeY < T.eyeStand - 0.08, "and dips");
 
+  ctl.settings.lookLean = false;
+  walk(ctl, 0, 0, 1, 60);
+  const upright = ctl.getPose();
+  assert.ok(Math.abs(upright.z - upright.eyeZ) < 1e-6 && upright.eyeY === T.eyeStand, "with the lean turned off the head stays over the feet");
+  ctl.settings.lookLean = true;
+
   const shelf = collision.footprints.metal_shelving;
   ctl.setPose({ x: T.spawn.x, z: T.spawn.z, yaw: yawToward(T.spawn.x, T.spawn.z, (shelf[0] + shelf[2]) / 2, (shelf[1] + shelf[3]) / 2), pitch: -1.2 });
   walk(ctl, 1, 0, 8, 60, function (p) {

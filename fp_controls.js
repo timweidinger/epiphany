@@ -148,7 +148,7 @@
     const o = opts || {};
     const T = Object.assign({}, TUNING, o.tuning);
     const bench = nav.data.footprints && nav.data.footprints.workbench;
-    const settings = { sensitivity: 1, invertY: false, headBob: true };
+    const settings = { sensitivity: 1, invertY: false, headBob: true, lookLean: true };
     const s = { x: T.spawn.x, z: T.spawn.z, vx: 0, vz: 0, yaw: T.spawn.yaw, pitch: T.spawn.pitch, crouching: false, crouch: 0, lean: 0, stride: 0.5, bobGain: 0 };
     const input = { f: 0, r: 0 };
     const eye = { x: s.x, y: T.eyeStand, z: s.z };
@@ -218,7 +218,7 @@
       s.bobGain += (Math.min(1, speed / T.walkSpeed) - s.bobGain) * (1 - Math.exp(-dt / 0.15));
       const bob = settings.headBob ? -T.bobHeight * s.bobGain * (0.5 + 0.5 * Math.cos(2 * Math.PI * s.stride)) : 0;
 
-      const down = smooth01((-s.pitch - T.leanStartPitch) / (T.leanFullPitch - T.leanStartPitch)) * (1 - s.crouch);
+      const down = settings.lookLean ? smooth01((-s.pitch - T.leanStartPitch) / (T.leanFullPitch - T.leanStartPitch)) * (1 - s.crouch) : 0;
       const allowed = allowedLean(T.leanForward * down, -sin, -cos);
       s.lean = Math.min(allowed, s.lean + (allowed - s.lean) * (1 - Math.exp(-dt / T.leanTau)));
 
@@ -429,6 +429,8 @@
     let active = false, locked = false, lockPending = false, rawLook = true, skipMove = false;
     let shownTarget = null, sinceAim = 0, lastPoseKey = 0, lastUpdateMs = -1e9;
     let touchId = null, touchX = 0, touchY = 0, touchMoved = false;
+    // Optional fn(dx, dy) that sees look motion first; returning true keeps it from turning the camera (drags).
+    let lookConsumer = null;
 
     try {
       const saved = JSON.parse(storage().getItem(SETTINGS_KEY) || "null");
@@ -442,6 +444,7 @@
       if (Number.isFinite(partial.sensitivity)) st.sensitivity = clamp(partial.sensitivity, 0.2, 4);
       if (typeof partial.invertY === "boolean") st.invertY = partial.invertY;
       if (typeof partial.headBob === "boolean") st.headBob = partial.headBob;
+      if (typeof partial.lookLean === "boolean") st.lookLean = partial.lookLean;
     }
 
     const hint = doc.createElement("div");
@@ -460,6 +463,8 @@
       const free = active && !focused && !engaged();
       hint.style.display = free ? "block" : "none";
       doc.body.classList.toggle("fpLookFree", free || (active && focused && !focusKeepsLook));
+      // The player released the mouse (Esc) in first person: the page shows its settings panel.
+      doc.body.classList.toggle("fpPaused", free);
     }
 
     function requestLook() {
@@ -507,6 +512,7 @@
     doc.addEventListener("mousemove", function (e) {
       if (!locked || !active || (focused && !focusKeepsLook) || performance.now() - lastUpdateMs >= 250) return;
       if (skipMove) { skipMove = false; return; }
+      if (lookConsumer && lookConsumer(e.movementX, e.movementY)) return;
       ctl.look(e.movementX, e.movementY);
     });
 
@@ -529,7 +535,8 @@
       if (Math.abs(dx) + Math.abs(dy) > 6) touchMoved = true;
       if (!touchMoved) return;
       touchX = e.clientX; touchY = e.clientY;
-      if (live()) ctl.look(dx * ctl.tuning.touchLookScale, dy * ctl.tuning.touchLookScale);
+      if (!live() || (lookConsumer && lookConsumer(dx, dy))) return;
+      ctl.look(dx * ctl.tuning.touchLookScale, dy * ctl.tuning.touchLookScale);
     });
     const endTouch = function (e) {
       if (e.pointerId !== touchId) return;
@@ -669,6 +676,9 @@
         try { storage().setItem(SETTINGS_KEY, JSON.stringify(ctl.settings)); } catch (_) {}
         return Object.assign({}, ctl.settings);
       },
+      // fn(dx, dy) receives look motion (pointer-lock counts, or touch pixels) before the camera does; it returns
+      // true to consume it. Pass null to give the motion back to the camera.
+      setLookConsumer: function (fn) { lookConsumer = typeof fn === "function" ? fn : null; },
       prepareOccluders: function (rootObj) { targeting.prepare(rootObj, cfg.MeshBVH); },
       aimStats: targeting.stats
     };
