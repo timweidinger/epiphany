@@ -70,7 +70,7 @@ def hair_material():
     img.file_format = "PNG"
     img.save()
     bpy.data.images.remove(img)
-    return H.build_card_material(cw, "mat_hair_card_fp_forearm", path, (0.30, 0.21, 0.14), 512, {}, quality=85)
+    return H.build_card_material(cw, "mat_hair_card_fp_forearm", path, (0.42, 0.31, 0.21), 512, {}, quality=85)
 
 
 def build_cuffs(part, bones, models):
@@ -201,7 +201,7 @@ def build():
     cuffp["mw"] = part["mw"][cf["src"]]
     obj, n_verts = H.assemble(cw, "fp_hands_mesh", [part, hair], mats, arm_obj, names)
     cuff_obj, n_cuff = H.assemble(cw, "fp_hands_cuff_mesh", [cuffp], [cuff_material(cf["folds_v"])], arm_obj, names)
-    print(f"[fp_hands] verts={n_verts} skin_tris={int(part['keep'].sum())} hair_cards={len(hc['tri']) // 4} "
+    print(f"[fp_hands] verts={n_verts} skin_tris={int(part['keep'].sum())} hair_cards={len(hc['tri']) // 8} "
           f"cuff_verts={n_cuff} bones={len(kept)}")
     return root, arm_obj, obj, maps["models"], bones
 

@@ -69,7 +69,8 @@ def cuff_side(pos, used, bones, side, dorsal, rng, cut_frac=0.42):
         s = s_low + H * u
         thick = 5.0 * MM + 1.5 * MM * rid[0] * gauss(u - 0.97, 0.05) * 1.6
         for k, c in enumerate((0.36, 0.68)):
-            thick = thick + 2.6 * MM * rid[k + 1] * gauss(u - c, 0.06)
+            c_th = c + 0.10 * (rid[(k + 2) % 3] - 1.0)
+            thick = thick + 2.6 * MM * rid[k + 1] * gauss(u - c_th, 0.05 + 0.03 * rid[k])
         thick = thick - 1.2 * MM * gauss(u - 0.52, 0.06) + pinch
         prof_s.append(s)
         prof_r.append(base + thick)
@@ -124,7 +125,7 @@ def chambray_texture(res, folds_v, seed=5):
     mottle = fbm(p3, 20 * MM, seed + 1, 3).reshape(res, res)
     navy = np.array((0.16, 0.22, 0.33), np.float32)
     white = np.array((0.78, 0.79, 0.80), np.float32)
-    mix = 0.30 + 0.25 * twill + 0.12 * (weft - 0.5) + 0.10 * (slub - 0.5)
+    mix = 0.17 + 0.20 * twill + 0.12 * (weft - 0.5) + 0.10 * (slub - 0.5)
     alb = navy[None, None] * (1 - mix[..., None]) + white[None, None] * mix[..., None]
     alb *= (0.92 + 0.16 * mottle)[..., None]
     wear = np.zeros((res, res), np.float32)

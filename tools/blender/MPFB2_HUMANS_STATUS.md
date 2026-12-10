@@ -26,14 +26,14 @@
 
 ## Hands
 
-`fp_hands.py` cuts a MakeHuman body at 42 percent of the forearm and subdivides twice (111,804 skin triangles). The GLB is 1.45 MiB.
+`fp_hands.py` cuts a MakeHuman body at 42 percent of the forearm and subdivides twice (111,804 skin triangles). The GLB is 1.73 MiB.
 
 - Skin (`fp_hands_skin.py`): every atlas texel is mapped back to its 3D bind-pose position and normal, and detail is painted from a per-hand anatomical frame built from the bones and the `fingernails` group. Details are therefore continuous across UV seams. The MakeHuman skin map gives only one median base tone, because its islands differ in tone at the seams and carry no detail at this size.
 - Geometry relief: veins, extensor tendons and knuckle heads displace the mesh (up to about 2 mm).
 - Maps: joint creases, palm lines, crosshatch, pores, dermal ridges, nails (plate, lunula, free edge, folds), calluses, tone, painted hair and light grime. Normal map 4096 (0.17 mm per texel; at 2048 a texel is 0.35 mm, too coarse for creases); albedo and ORM 2048.
-- Forearm hair: about 1,400 alpha cards, material `mat_hair_card_fp_forearm`, in `fp_hands_mesh`.
+- Forearm hair: about 3,400 alpha cards with five rows each, snapped to the skin and gently curved; material `mat_hair_card_fp_forearm`, in `fp_hands_mesh`.
 - Rolled cuff (`fp_hands_cuff.py`): separate mesh `fp_hands_cuff_mesh`, material `mat_shirt_fp_cuff_chambray`, skinned to the forearm. It hides the forearm cut edge. Skin ambient occlusion is baked without it, so it can be toggled.
-- Review renders: `FP_HANDS_PREVIEW=/path/prefix` (Cycles CPU; subsurface on for the renders only, as a stand-in for the runtime skin shader). Proofs: /home/tim/dirac/docs/epiphany/proofs/r17_fp_hands/v3/.
+- Review renders: `FP_HANDS_PREVIEW=/path/prefix` (Cycles CPU; subsurface on for the renders only, as a stand-in for the runtime skin shader). Proofs: /home/tim/dirac/docs/epiphany/proofs/r17_fp_hands/v4/ (round 3 in v3/).
 
 ## Known defects
 
