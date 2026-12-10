@@ -34,6 +34,16 @@
       lighting: "fluorescent",
       car: false,
       spawnNode: "plant_entrance_spawn"
+    }),
+    plant_floor: Object.freeze({
+      glb: "assets/plant_floor.glb",
+      contract: "assets/plant_floor.json",
+      collision: "assets/plant_floor_collision.json",
+      origin: [2000, 0],
+      far: 140,
+      lighting: "floor",
+      car: false,
+      spawnNode: "plant_floor_spawn"
     })
   });
 
@@ -77,6 +87,19 @@
       puddle: { roughness: 0.2, envMapIntensity: 0.3 },
       fog: null,
       emissiveScale: 1.0
+    }),
+    // The press bay: metal-halide high bays, the office's troffer, and the clerestory windows, which go from dark
+    // (5:47) to overcast day (9:15) through handle.setDaylight(0..1).
+    floor: Object.freeze({
+      sky: { url: "assets/ibl/ibl_factory_floor.hdr", hdrExposure: 0.28, background: 0x0c111b, environmentIntensity: 0.18 },
+      hemi: { sky: 0xdfe6ea, ground: 0x55524c, intensity: 0.12 },
+      highbay: { color: 0xfff1e0, intensity: 300, distance: 30, angle: 1.15, penumbra: 0.7, decay: 2 },
+      officeLamp: { color: 0xe9f1ff, intensity: 22, distance: 9, decay: 2 },
+      daylight: { hemi: 0.6, environment: 0.45, window: [0.03, 1.6] },
+      sun: null,
+      puddle: { roughness: 0.2, envMapIntensity: 0.3 },
+      fog: null,
+      emissiveScale: 1.0
     })
   });
 
@@ -113,6 +136,9 @@
     const nodes = {};
     let disposed = false;
     let flicker = null;
+    let hemiLight = null;
+    // Floor controls: the windows' daylight, the andon stack, the press rams.
+    const floor = { windowMat: null, andon: {}, rams: [], running: false, t: 0, stroke: 0.9, period: 3.0, daylight: 0 };
     let envTarget = null;
 
     const group = new THREE.Group();
@@ -214,6 +240,50 @@
       });
     }
 
+    function prepareFloor(spaceRoot) {
+      spaceRoot.traverse(function (o) {
+        if (!o.isMesh) return;
+        const m = o.material;
+        if (m && m.name === "pf_window") floor.windowMat = m;
+        const a = /^plant_floor_andon_(red|yellow|green)$/.exec(o.name || "");
+        if (a) floor.andon[a[1]] = { mat: m, base: m.emissiveIntensity };
+        const r = /^plant_floor_press_(\d)_ram$/.exec(o.name || "");
+        if (r) floor.rams.push({ obj: o, y0: o.position.y, phase: Number(r[1]) * 0.17 });
+      });
+    }
+
+    // 0 = dark before dawn, 1 = overcast day through the clerestory windows.
+    function setDaylight(f) {
+      const D = L.daylight;
+      if (!D) return;
+      f = Math.max(0, Math.min(1, f));
+      floor.daylight = f;
+      if (floor.windowMat) floor.windowMat.emissiveIntensity = D.window[0] + (D.window[1] - D.window[0]) * f;
+      if (hemiLight) hemiLight.intensity = L.hemi.intensity + (D.hemi - L.hemi.intensity) * f;
+      scene.environmentIntensity = L.sky.environmentIntensity + (D.environment - L.sky.environmentIntensity) * f;
+    }
+
+    // "red" | "yellow" | "green" | null: which andon lens is lit.
+    function setAndon(state) {
+      Object.keys(floor.andon).forEach(function (k) {
+        const a = floor.andon[k];
+        a.mat.emissiveIntensity = k === state ? a.base : 0;
+      });
+    }
+
+    // The rams stroke while the line runs (20 strokes a minute, each press a little behind the one before) and
+    // settle at the top when it stops.
+    function updateFloor(dt) {
+      if (!floor.rams.length) return;
+      floor.t += dt;
+      floor.rams.forEach(function (r) {
+        const cyc = 0.5 - 0.5 * Math.cos(2 * Math.PI * (floor.t / floor.period - r.phase));
+        const cur = r.y0 - r.obj.position.y;
+        const target = floor.running ? floor.stroke * cyc : 0;
+        r.obj.position.y = r.y0 - (floor.running ? target : Math.max(0, cur - dt * 0.6));
+      });
+    }
+
     function addLight(l, x, y, z) {
       l.position.set(x, y, z);
       group.add(l);
@@ -224,7 +294,7 @@
 
     // Lights hang on the Empties the builders placed (pole heads, wall packs, the door lamp, troffers).
     function buildLights(spaceRoot) {
-      addLight(new THREE.HemisphereLight(L.hemi.sky, L.hemi.ground, L.hemi.intensity), 0, 10, 0);
+      hemiLight = addLight(new THREE.HemisphereLight(L.hemi.sky, L.hemi.ground, L.hemi.intensity), 0, 10, 0);
       if (L.sun) {
         const sun = addLight(new THREE.DirectionalLight(L.sun.color, L.sun.intensity), L.sun.dir[0] * 80 - 5, L.sun.dir[1] * 80, L.sun.dir[2] * 80 + 15);
         sun.target.position.set(-5, 0, 15);
@@ -263,6 +333,16 @@
           group.worldToLocal(o.getWorldPosition(v));
           addLight(new THREE.PointLight(L.doorLamp.color, L.doorLamp.intensity, L.doorLamp.distance, L.doorLamp.decay), v.x, v.y, v.z);
         }
+        if (/^plant_floor_light_\d+$/.test(n) && L.highbay) {
+          group.worldToLocal(o.getWorldPosition(v));
+          // Reflector high bays throw down and out; the deck above stays dark.
+          const hb = addLight(new THREE.SpotLight(L.highbay.color, L.highbay.intensity, L.highbay.distance, L.highbay.angle, L.highbay.penumbra, L.highbay.decay), v.x, v.y, v.z);
+          hb.target.position.set(v.x, 0, v.z);
+        }
+        if (n === "plant_floor_office_light" && L.officeLamp) {
+          group.worldToLocal(o.getWorldPosition(v));
+          addLight(new THREE.PointLight(L.officeLamp.color, L.officeLamp.intensity, L.officeLamp.distance, L.officeLamp.decay), v.x, v.y - 0.15, v.z);
+        }
         if (/^plant_int_light_\d+$/.test(n) && L.troffer) {
           group.worldToLocal(o.getWorldPosition(v));
           addLight(new THREE.PointLight(L.troffer.color, L.troffer.intensity, L.troffer.distance, L.troffer.decay), v.x, v.y - 0.15, v.z);
@@ -300,6 +380,7 @@
           envTarget = rt;
           scene.environment = rt.texture;
           scene.environmentIntensity = L.sky.environmentIntensity;
+          if (L.daylight) setDaylight(floor.daylight);
         });
     }
 
@@ -525,8 +606,13 @@
       toWorld: function (x, z) { return { x: x + def.origin[0], z: z + def.origin[1] }; },
       // The 5:41 arrival's progress (night lot only): meters driven of total; parkedFor >= 0 once stopped.
       get arrival() { return arrival ? { s: arrival.s, total: arrival.total, parkedFor: arrival.parkedFor } : null; },
+      // Floor only (no-ops elsewhere).
+      setDaylight: function (f) { setDaylight(f); },
+      setAndon: function (state) { setAndon(state); },
+      setLineRunning: function (on) { floor.running = !!on; },
       update: function (dt) {
         if (arrival && !disposed) updateArrival(dt);
+        if (!disposed) updateFloor(dt);
         if (!flicker || disposed) return;
         // A failing T8: steady for a few seconds, then a short burst of dips.
         flicker.t += dt;
@@ -568,6 +654,7 @@
         handle.contract = contract;
         handle.collision = shiftCollision(res[2], def.origin[0], def.origin[1]);
         prepareMaterials(spaceRoot);
+        prepareFloor(spaceRoot);
         // Everything but the doors (hinge Empties carry an open angle) is static: batch it by material.
         spaceRoot.traverse(function (o) {
           const u = o.userData || {};
@@ -579,6 +666,8 @@
         group.updateMatrixWorld(true);
         spaceRoot.traverse(function (o) { if (o.name) nodes[o.name] = o; });
         buildLights(spaceRoot);
+        // The floor at 5:47: dark windows, the line idle (yellow).
+        if (L.daylight) { setDaylight(0); setAndon("yellow"); }
         handle.spawn = worldSpawn(contract);
         if (!def.car) return handle;
         return Promise.all([loadGlb(CAR_GLB), loadGlb(CARS_GLB).catch(function () { return null; })]).then(function (r) {
