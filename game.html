@@ -6686,9 +6686,13 @@ window.EPI_BOOT = (function () {
       const bb = new THREE.Box3().setFromObject(boxObj);
       const sx = bb.max.x - bb.min.x;
       const sz = bb.max.z - bb.min.z;
+      // bb is in world space, but the lid and tape live in partsLayer, which the bench layout shifts
+      // (partsLayer.position.x = benchDx). Convert, or the shift applies twice and the lid floats beside the box.
+      partsLayer.updateWorldMatrix(true, false);
+      const toLayer = function (x, y, z) { return partsLayer.worldToLocal(new THREE.Vector3(x, y, z)); };
       if (glbBox) {
         // Lid slab and tape ride on the hinge pivot at the rear rim, so the tape closes with the lid.
-        sealedLidPivot.position.set((bb.min.x + bb.max.x) / 2, bb.max.y, bb.min.z);
+        sealedLidPivot.position.copy(toLayer((bb.min.x + bb.max.x) / 2, bb.max.y, bb.min.z));
         sealedLidSlab.scale.set(sx + 0.008, 0.012, sz + 0.008);
         sealedLidSlab.position.set(0, 0.006, sz / 2);
         if (shipTape.parent !== sealedLidPivot) sealedLidPivot.add(shipTape);
@@ -6696,7 +6700,7 @@ window.EPI_BOOT = (function () {
         shipTape.scale.set(sx + 0.01, 1, 1);
       } else {
         if (shipTape.parent !== partsLayer) partsLayer.add(shipTape);
-        shipTape.position.set((bb.min.x + bb.max.x) / 2, bb.max.y + 0.001, (bb.min.z + bb.max.z) / 2);
+        shipTape.position.copy(toLayer((bb.min.x + bb.max.x) / 2, bb.max.y + 0.001, (bb.min.z + bb.max.z) / 2));
         shipTape.scale.set(sx * 1.004, 1, 1);
       }
     }
@@ -9543,6 +9547,17 @@ window.EPI_BOOT = (function () {
             : Math.abs(shipLidPivot.rotation.x) < 0.02,
           shipLid: glbShipBox && glbGarageLoaded ? (isShownInScene(glbShipLid) || isShownInScene(sealedLidPivot)) : isShownInScene(shipLidPivot),
           shipTape: isShownInScene(shipTape),
+          // Whether the closed lid and the tape that are drawn actually sit on the box: their centers over its
+          // footprint and their bottoms within 3 cm of its rim. null when neither is drawn.
+          lidOnBox: (function () {
+            const drawn = [sealedLidPivot, shipTape].filter(isShownInScene);
+            if (!drawn.length || !isShownInScene(boxObj)) return null;
+            const box = new THREE.Box3().setFromObject(boxObj);
+            return drawn.every(function (o) {
+              const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3());
+              return c.x > box.min.x && c.x < box.max.x && c.z > box.min.z && c.z < box.max.z && Math.abs(b.min.y - box.max.y) < 0.03;
+            });
+          })(),
           courierReceipt: isShownInScene(courierReceipt),
           parts: partPlaces
         },
