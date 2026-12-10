@@ -276,6 +276,178 @@ test("createCameraOpticsPipeline wires 4x MSAA HDR, DepthTexture, SSAO, Bokeh Do
   assert.equal(disposed.filter((x) => x === "ShaderPassMat").length, 3, "Must dispose SSAO, DoF, and DSLRGrade shader materials");
 });
 
+test("Bilateral-denoised half-res SSAO runs raw AO + H/V plane-aware bilateral blur, resizes cleanly, and disposes with zero GPU leaks", () => {
+  const disposed = [];
+  const createdTargets = [];
+  const blurDirs = [];
+
+  class Vec2 {
+    constructor(x = 0, y = 0) { this.x = x; this.y = y; }
+    set(x, y) { this.x = x; this.y = y; return this; }
+  }
+  class Vec3 {
+    constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+  }
+  class DepthTexture {
+    constructor(w, h) { this.width = w; this.height = h; }
+    dispose() { disposed.push("DepthTexture"); }
+  }
+  class RenderTarget {
+    constructor(w, h, opts) {
+      this.width = w;
+      this.height = h;
+      this.opts = opts || {};
+      this.samples = this.opts.samples || 0;
+      this.texture = { id: createdTargets.length };
+      createdTargets.push(this);
+    }
+    setSize(w, h) { this.width = w; this.height = h; }
+    dispose() { disposed.push("RenderTarget"); }
+  }
+  class MeshBasicMaterial {
+    constructor(opts) { Object.assign(this, opts); }
+    dispose() { disposed.push("DepthOverrideMat"); }
+  }
+  class ShaderMaterial {
+    constructor(opts) {
+      this.uniforms = {};
+      for (const k of Object.keys(opts.uniforms || {})) this.uniforms[k] = { value: opts.uniforms[k].value };
+      this.fragmentShader = opts.fragmentShader || "";
+    }
+    dispose() { disposed.push("BilateralShaderMat"); }
+  }
+  class PlaneGeometry {
+    constructor(w, h) { this.w = w; this.h = h; }
+    dispose() { disposed.push("QuadGeo"); }
+  }
+  class OrthographicCamera {
+    constructor() { this.position = new Vec3(); }
+  }
+  class Scene {
+    constructor() { this.children = []; }
+    add(o) { this.children.push(o); }
+  }
+  class Mesh {
+    constructor(geo, mat) { this.geometry = geo; this.material = mat; }
+  }
+  class RenderPass {
+    constructor(s, c) { this.scene = s; this.camera = c; }
+  }
+  class ShaderPass {
+    constructor(shader) {
+      this.uniforms = shader.uniforms;
+      this.enabled = true;
+      this.material = { dispose() { disposed.push("ShaderPassMat"); } };
+    }
+  }
+  class UnrealBloomPass {
+    constructor(res, s, r, t) {
+      this.resolution = res;
+      this.enabled = true;
+      this.basic = { dispose() { disposed.push("BloomBasic"); } };
+      this.compositeMaterial = { dispose() { disposed.push("BloomComposite"); } };
+      this.materialHighPassFilter = { dispose() { disposed.push("BloomHighPass"); } };
+      this.materialCopy = { dispose() { disposed.push("BloomCopy"); } };
+      this.separableBlurMaterials = [{ dispose() { disposed.push("BloomBlur0"); } }];
+    }
+    dispose() { disposed.push("BloomTargets"); }
+  }
+  class EffectComposer {
+    constructor(renderer, target) {
+      this.renderer = renderer;
+      this.renderTarget1 = target;
+      this.renderTarget2 = new RenderTarget(target.width, target.height, target.opts);
+      this.copyPass = { material: { dispose() { disposed.push("CopyPassMat"); } } };
+      this.passes = [];
+    }
+    setPixelRatio() {}
+    setSize() {}
+    addPass(p) { this.passes.push(p); }
+    render() {}
+  }
+
+  const mockTHREE = {
+    REVISION: "147",
+    Vector2: Vec2,
+    Vector3: Vec3,
+    DepthTexture,
+    WebGLRenderTarget: RenderTarget,
+    MeshBasicMaterial,
+    ShaderMaterial,
+    PlaneGeometry,
+    OrthographicCamera,
+    Scene,
+    Mesh,
+    RenderPass,
+    ShaderPass,
+    UnrealBloomPass,
+    EffectComposer,
+    LinearFilter: 1006,
+    NearestFilter: 1003,
+    RGBAFormat: 1023,
+    DepthFormat: 1026,
+    HalfFloatType: 1016,
+    UnsignedByteType: 1009,
+    FloatType: 1015,
+    LinearEncoding: 3000,
+    NoToneMapping: 0
+  };
+
+  let curRt = null;
+  let renderCalls = 0;
+  const mockRenderer = {
+    capabilities: { isWebGL2: true },
+    extensions: { get: () => ({}) },
+    shadowMap: { enabled: true },
+    autoClear: true,
+    getRenderTarget: () => curRt,
+    setRenderTarget: (rt) => { curRt = rt; },
+    clear: () => {},
+    render: (sc) => {
+      renderCalls++;
+      if (sc && sc.children && sc.children[0] && sc.children[0].material && sc.children[0].material.uniforms && sc.children[0].material.uniforms.uDirection) {
+        const d = sc.children[0].material.uniforms.uDirection.value;
+        blurDirs.push([d.x, d.y]);
+      }
+    }
+  };
+  const mockScene = { children: [], background: null, fog: null, overrideMaterial: null, traverse() {} };
+  const mockCamera = { near: 0.05, far: 60, fov: 56, aspect: 1.6 };
+
+  const pipe = LOOKDEV.createCameraOpticsPipeline({
+    THREE: mockTHREE,
+    renderer: mockRenderer,
+    scene: mockScene,
+    camera: mockCamera,
+    width: 1280,
+    height: 854,
+    pixelRatio: 1,
+    preset: "factory",
+    photoIbl: false
+  });
+
+  assert.equal(pipe.getStatus().ssaoBilateralReady, true, "Pipeline must activate bilateral-denoised SSAO when ShaderMaterial & PlaneGeometry exist");
+  assert.equal(pipe.ssaoPass.uniforms.uUseDenoisedAo.value, 1.0, "Composite SSAO pass must enable bilateral-upsampled denoised AO");
+  assert.equal(pipe.composer.passes.length, 5, "Composer must keep exact 5-pass architecture");
+
+  pipe.render(0.016, 1.0);
+  // 1 depth pre-pass + 1 raw AO + 1 horizontal bilateral blur + 1 vertical bilateral blur = 4 offscreen renders
+  assert.equal(renderCalls, 4, "render() must run depth pre-pass + raw half-res SSAO + H bilateral blur + V bilateral blur");
+  assert.equal(blurDirs.length, 2, "Separable bilateral blur must run both horizontal and vertical passes");
+  assert.ok(blurDirs[0][0] > 0 && blurDirs[0][1] === 0, "First bilateral pass must blur horizontally");
+  assert.ok(blurDirs[1][0] === 0 && blurDirs[1][1] > 0, "Second bilateral pass must blur vertically");
+
+  pipe.setSize(1024, 640);
+  assert.equal(createdTargets[3].width, 512, "Bilateral AO target A must resize to half-res width");
+  assert.equal(createdTargets[4].height, 320, "Bilateral AO target B must resize to half-res height");
+
+  pipe.dispose();
+  assert.equal(disposed.filter((x) => x === "BilateralShaderMat").length, 2, "Must dispose both raw AO and bilateral blur ShaderMaterials");
+  assert.equal(disposed.filter((x) => x === "QuadGeo").length, 1, "Must dispose fullscreen quad PlaneGeometry");
+  assert.equal(disposed.filter((x) => x === "RenderTarget").length, createdTargets.length, "Every allocated WebGLRenderTarget must be disposed with zero leaks");
+});
+
 test("build.sh bundles epiphany_lookdev.js, game.html loads it before 3D scenes, and all 4 3D scenes wire createCameraOpticsPipeline", () => {
   const buildSh = fs.readFileSync(path.join(ROOT, "build.sh"), "utf8");
   const gameHtml = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");

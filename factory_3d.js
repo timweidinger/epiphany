@@ -3039,9 +3039,9 @@
           }
         }
 
-        // Crisp cool overcast Michigan daylight bounce from frosted dock vision lites reflecting across clear-epoxy shipping bay floor!
-        const dockDaylight = new THREE.PointLight(0xd8e8f8, 16.5, 10.5, 1.80);
-        dockDaylight.position.set(W + 1.25, 1.72, dz);
+        // Soft inward-placed cool overcast Michigan daylight floor bounce well clear of dock door slats (zero circular spotlight hotspot!)
+        const dockDaylight = new THREE.PointLight(0xd8e8f8, 4.2, 11.5, 1.65);
+        dockDaylight.position.set(W - 1.4, 2.2, dz);
         envGroup.add(dockDaylight);
 
         // Recessed Dark Diamond-Plate Dock Leveler + Laminated Black Rubber Dock Bumpers right in front of each East bay!
@@ -3113,6 +3113,8 @@
         placeEnvProp("prop_pallet_jack", W + 1.12, 0, bayGapZ + 1.12, Math.PI * 0.88, envGroup, 1.26, 0.60, false, 0.15, 0.0);
         placeEnvProp("prop_hand_truck", W + 1.46, 0, dockPositions[2] + 2.85, -Math.PI * 0.5 + 0.12, envGroup, 0.68, 0.62, false);
         placeEnvProp("prop_hand_truck", W + 1.46, 0, Math.max(0.85, dockPositions[0] - 4.55), -Math.PI * 0.5 - 0.10, envGroup, 0.68, 0.62, false);
+        placeEnvProp("prop_steel_drum", W + 1.46, 0, bayGapZ + 0.34, 0.52, envGroup, 0.64, 0.64, true);
+        placeEnvProp("prop_steel_drum", W + 1.46, 0, Math.max(1.55, dockPositions[0] - 3.65), -0.84, envGroup, 0.64, 0.64, true);
       } else {
         // Starter / Mid-Stage Shop: AGVs use xEast=W+0.12 across z=[1.85..10.65] -> stage cleanly in North-East & South-East shipping bays!
         // North-East bay (>= 1.40m north of zNorth AGV aisle, >= 0.45m between every prop!)
@@ -3120,8 +3122,10 @@
         placeEnvProp("prop_pallet_stack", W - 0.15, 0, -0.92, 0.04, envGroup, 1.22, 0.94, false);
         placeEnvProp("prop_mesh_cage", W + 1.34, 0, -0.52, -Math.PI * 0.5, envGroup, 1.16, 0.90, false);
         placeEnvProp("prop_hand_truck", W + 1.46, 0, 0.88, -Math.PI * 0.5 + 0.14, envGroup, 0.68, 0.62, false);
+        placeEnvProp("prop_steel_drum", W + 1.46, 0, 1.52, 0.65, envGroup, 0.64, 0.64, true);
         // South-East bay (>= 0.85m south of zSouth AGV aisle, >= 0.48m gap between pallet stack, mesh cage & pallet jack!)
         placeEnvProp("prop_hand_truck", W + 1.44, 0, H - 0.82, -Math.PI * 0.5 - 0.12, envGroup, 0.68, 0.62, false);
+        placeEnvProp("prop_steel_drum", W - 1.18, 0, H + 1.05, -0.45, envGroup, 0.64, 0.64, true);
         placeEnvProp("prop_mesh_cage", W + 1.34, 0, H + 0.45, -Math.PI * 0.5, envGroup, 1.16, 0.90, false);
         placeEnvProp("prop_pallet_stack", W - 0.15, 0, H + 0.82, 0.03, envGroup, 1.22, 0.94, false);
         placeEnvProp("prop_pallet_jack", W - 2.25, 0, H + 0.86, 0.12, envGroup, 1.26, 0.60, false, 0.15, 0.0);
@@ -4061,16 +4065,16 @@
         let out = m;
         const nm = (m.name || "").toLowerCase();
         if (nm.indexOf("glass_dock_frosted") !== -1) {
-          // Bright cool-white overcast Michigan daylight emitting through frosted dock vision lites!
+          // Subtle frosted overcast Michigan sky vertical gradient (#c8d6e4 -> #dde4ec) + gasket grime (never blown-out solid #ffffff!)
           m.transparent = false;
           m.opacity = 1.0;
           m.depthWrite = true;
           if (m.color) m.color.setHex(0xe6eff8);
           if (m.emissive) m.emissive.setHex(0xcfe0f2);
-          m.emissiveIntensity = 1.75;
-          m.roughness = 0.28;
+          m.emissiveIntensity = 0.78;
+          m.roughness = 0.34;
           m.metalness = 0.04;
-          m.envMapIntensity = 0.85;
+          m.envMapIntensity = 0.62;
           m.needsUpdate = true;
         } else if (nm.indexOf("glass_cnc_window") !== -1) {
           // Tempered CNC safety window: Three.js r147 physical Fresnel IOR 1.52 + clearcoat specular (zero mega-line FPS hit)
@@ -4140,28 +4144,28 @@
           m.envMapIntensity = 0.28;
           m.needsUpdate = true;
         } else if (nm.indexOf("pvc_curtain") !== -1) {
-          // Clean solid-alpha translucent ribbed vinyl strips (alphaMode BLEND, r147 IOR 1.54 clearcoat gloss, zero alphaTest stair-stepping!)
+          // Ultra-smooth glossy clear-smoky vinyl strip curtain (alphaMode BLEND, r147 IOR 1.54 clearcoat gloss, opacity 0.38, zero noise!)
           if (ldApi && ldApi.upgradeStandardToPhysical) {
             out = ldApi.upgradeStandardToPhysical(THREE, m, {
               ior: 1.54,
-              roughness: 0.14,
-              metalness: 0.03,
-              clearcoat: 0.92,
-              clearcoatRoughness: 0.08,
+              roughness: 0.12,
+              metalness: 0.02,
+              clearcoat: 0.94,
+              clearcoatRoughness: 0.06,
               reflectivity: 0.95,
               specularIntensity: 1.0,
               transparent: true,
-              opacity: 0.42,
+              opacity: 0.38,
               alphaTest: 0.0,
               alphaMap: null,
               side: THREE.DoubleSide,
               depthWrite: false,
-              envMapIntensity: 1.42
+              envMapIntensity: 1.38
             });
           }
           out.transparent = true;
-          m.opacity = 0.42;
-          out.opacity = 0.42;
+          m.opacity = 0.38;
+          out.opacity = 0.38;
           m.alphaTest = 0.0;
           out.alphaTest = 0.0;
           m.alphaMap = null;
@@ -4169,6 +4173,32 @@
           out.side = THREE.DoubleSide;
           out.depthWrite = false;
           out.needsUpdate = true;
+        } else if (nm.indexOf("safety_yellow_scuffed") !== -1) {
+          // Scuffed matte safety-yellow powder-coated steel bollards (zero plastic clearcoat glare!)
+          m.roughness = 1.0;
+          m.metalness = 1.0;
+          m.envMapIntensity = 0.72;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("agv_yellow") !== -1) {
+          // Clean industrial powder-coated safety-yellow AGV sheet metal (roughness 0.36 via ORM)
+          m.roughness = 1.0;
+          m.metalness = 1.0;
+          m.envMapIntensity = 0.94;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("dock_bumper_rubber") !== -1) {
+          // Matte textured laminated black recycled rubber dock bumpers
+          m.roughness = 1.0;
+          m.metalness = 1.0;
+          if (m.normalScale && m.normalScale.set) m.normalScale.set(0.85, 0.85);
+          m.envMapIntensity = 0.42;
+          m.needsUpdate = true;
+        } else if (nm.indexOf("glass_lidar") !== -1) {
+          // Dark recessed optical polycarbonate AGV LiDAR sensor lens
+          m.roughness = 0.04;
+          m.metalness = 0.14;
+          m.opacity = 0.86;
+          m.envMapIntensity = 1.15;
+          m.needsUpdate = true;
         } else if (nm.indexOf("stainless_patina") !== -1) {
           // Authentic cool-neutral brushed 316 stainless steel (#bfc6cc, metalness 0.90, roughness 0.28, zero olive-brown tint!)
           if (m.color) m.color.setHex(0xedf2f7);

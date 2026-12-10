@@ -133,7 +133,7 @@ test("factory_machines.glb exports 3D ribbed dock doors, roller oil-end patina, 
 
   // Verify Round 4/5 runtime calibrations in factory_3d.js (daylight dock glass, translucent PVC curtains, silky stainless, bright rollers, neutral manifolds, spindle-synced sparks)
   assert.ok(factory3dJs.includes("calibrateFactoryGlbMaterials"), "factory_3d.js must calibrate GLB materials for daylight dock glass & bright rollers");
-  assert.ok(factory3dJs.includes("pvc_curtain") && factory3dJs.includes("m.opacity = 0.42"), "factory_3d.js must calibrate semi-translucent PVC curtains at opacity 0.42");
+  assert.ok(factory3dJs.includes("pvc_curtain") && factory3dJs.includes("m.opacity = 0.38"), "factory_3d.js must calibrate smooth translucent PVC curtains at opacity 0.38");
   assert.ok(factory3dJs.includes("0xe6eff8") && factory3dJs.includes("0xcfe0f2"), "mat_glass_dock_frosted must emit cool overcast Michigan daylight");
   assert.ok(factory3dJs.includes("dockDaylight"), "Shipping dock doors must cast cool daylight bounce onto dock levelers & epoxy floor");
   assert.ok(factory3dJs.includes("m.cncCutting === true"), "CNC sparks must strictly require m.cncCutting === true during spindle contact");
@@ -253,6 +253,77 @@ test("Round 6 integrates real CC0 Poly Haven photogrammetry props, cool 316 stai
           const b = wps[(i + 1) % wps.length];
           const clr = boxToSegClear(ht, a.x, a.z, b.x, b.z, 0.44);
           assert.ok(clr >= 0.25, `prop_hand_truck clearance (${clr.toFixed(3)}m) must be >= 0.25m from AGV corridor`);
+        }
+      }
+    }
+  }
+});
+
+test("Round 7 delivers bilateral-denoised SSAO, inward dock daylight, frosted sky windows, weathered bollards/bumpers, clean AGV, and prop_steel_drum <= 3.05 MB", () => {
+  const glbPath = path.join(ROOT, "assets", "factory_machines.glb");
+  const buf = fs.readFileSync(glbPath);
+  const sizeMb = buf.length / (1024 * 1024);
+  assert.ok(sizeMb <= 3.05, `factory_machines.glb (${sizeMb.toFixed(2)} MB) must stay <= 3.05 MB`);
+
+  const jsonLen = buf.readUInt32LE(12);
+  const gltf = JSON.parse(buf.toString("utf8", 20, 20 + jsonLen));
+  const nodeNames = new Set((gltf.nodes || []).map((n) => n.name));
+  assert.ok(nodeNames.has("prop_steel_drum"), "factory_machines.glb must export CC0 Poly Haven prop_steel_drum");
+
+  const matNames = new Set((gltf.materials || []).map((m) => m.name));
+  for (const nm of ["mat_agv_yellow", "mat_dock_bumper_rubber", "mat_polyurethane_wheel", "mat_ph_steel_drum"]) {
+    assert.ok(matNames.has(nm), `factory_machines.glb missing Round 7 material: ${nm}`);
+  }
+
+  // Dock daylight bounce must be positioned well clear of dock door slats with gentle intensity (zero circular spotlight hotspot!)
+  const dockLightMatch = factory3dJs.match(/const\s+dockDaylight\s*=\s*new\s+THREE\.PointLight\(\s*0x[0-9a-fA-F]+,\s*([0-9.]+)/);
+  assert.ok(dockLightMatch && parseFloat(dockLightMatch[1]) <= 6.0, `dockDaylight intensity must be <= 6.0, got ${dockLightMatch && dockLightMatch[1]}`);
+  assert.ok(factory3dJs.includes("dockDaylight.position.set(W - 1.4"), "dockDaylight must sit inward at W - 1.4 well clear of dock door slats");
+
+  // Dock frosted vision lites must avoid blown-out solid #ffffff emissive clipping
+  const frostMatch = factory3dJs.match(/glass_dock_frosted[\s\S]{0,420}m\.emissiveIntensity\s*=\s*([0-9.]+)/);
+  assert.ok(frostMatch && parseFloat(frostMatch[1]) <= 0.95, `glass_dock_frosted emissiveIntensity must stay <= 0.95, got ${frostMatch && frostMatch[1]}`);
+
+  // Verify prop_steel_drum maintains >= 0.30m AGV clearance on both Starter Shop and Stage 5 Mega-Line
+  function boxToSegClear(box, ax, az, bx, bz, agvHalfW) {
+    const steps = Math.max(8, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.15));
+    let minC = Infinity;
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const x = ax + (bx - ax) * t;
+      const z = az + (bz - az) * t;
+      const dx = Math.max(box.minX - x, 0, x - box.maxX);
+      const dz = Math.max(box.minZ - z, 0, z - box.maxZ);
+      minC = Math.min(minC, Math.hypot(dx, dz) - agvHalfW);
+    }
+    return minC;
+  }
+
+  for (const f of [FSIM.createStarterFactory(2), FSIM.createMegaLineFactory()]) {
+    FSIM.rebuildAgvFleet(f);
+    const W = f.width;
+    const H = f.height;
+    const dockCount = H >= 18 ? 3 : 2;
+    const dockPositions = [];
+    for (let d = 0; d < dockCount; d++) dockPositions.push(((d + 1) / (dockCount + 1)) * H);
+    const drums = H >= 18 && dockPositions.length >= 3
+      ? [
+          { x: W + 1.46, z: (dockPositions[1] + dockPositions[2]) * 0.5 + 0.34 },
+          { x: W + 1.46, z: Math.max(1.55, dockPositions[0] - 3.65) }
+        ]
+      : [
+          { x: W + 1.46, z: 1.52 },
+          { x: W - 1.18, z: H + 1.05 }
+        ];
+    for (const dr of drums) {
+      const box = { minX: dr.x - 0.30, maxX: dr.x + 0.30, minZ: dr.z - 0.30, maxZ: dr.z + 0.30 };
+      for (const agv of f.agvs) {
+        const wps = agv.waypoints || [];
+        for (let i = 0; i < wps.length; i++) {
+          const a = wps[i];
+          const b = wps[(i + 1) % wps.length];
+          const clr = boxToSegClear(box, a.x, a.z, b.x, b.z, 0.44);
+          assert.ok(clr >= 0.30, `prop_steel_drum clearance (${clr.toFixed(3)}m) must be >= 0.30m from AGV corridor`);
         }
       }
     }

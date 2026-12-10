@@ -3034,7 +3034,7 @@ body.workbenchActive #milestoneToastHost {
   scene.add(hemiLight);
 
   // Warm 3100K tungsten cone SpotLight from the green-shade banker's worklamp casting crisp 2048x2048 shadows (no white glare!)
-  const benchSpot = new THREE.SpotLight(0xffbe74, 3.65, 6.4, Math.PI * 0.34, 0.66, 1.60);
+  const benchSpot = new THREE.SpotLight(0xffd298, 3.65, 6.4, Math.PI * 0.34, 0.66, 1.60);
   benchSpot.position.set(-0.32, 1.38, -2.38);
   benchSpot.target.position.set(0.00, 0.92, -2.47);
   if (LOOKDEV && LOOKDEV.applyCleanShadowBias) {
@@ -3116,9 +3116,9 @@ body.workbenchActive #milestoneToastHost {
   engineBayBounce.position.set(-1.46, 1.06, -1.04);
   scene.add(engineBayBounce);
 
-  // Warm neutral-tungsten key illuminating the cast-iron bench vise, brushed 316 stainless dyno rig, brass Bourdon gauge & digital calipers!
-  const dynoBenchKey = new THREE.PointLight(0xffd49e, 0.52, 2.5, 1.85);
-  dynoBenchKey.position.set(-0.96, 1.48, -1.86);
+  // Warm neutral-tungsten key illuminating the cast-iron bench vise, bright brushed 6061 aluminum dyno rig, brass Bourdon gauge & stainless calipers!
+  const dynoBenchKey = new THREE.PointLight(0xffe8cc, 0.90, 3.0, 1.72);
+  dynoBenchKey.position.set(-0.84, 1.52, -1.80);
   scene.add(dynoBenchKey);
 
   // Subtle physical emerald transmission tint from glycol sight cylinder (0.0 at idle -> zero fake neon glow!)
@@ -3238,36 +3238,38 @@ body.workbenchActive #milestoneToastHost {
   glbDynoDialGlow.visible = false;
   scene.add(glbDynoDialGlow);
 
-  // 5. Physical Convection Micro-Bubbles inside the Borosilicate Dyno Sight Tube (InstancedMesh, zero-leak disposal!)
+  // 5. Physical Convection Micro-Bubbles inside the Borosilicate Dyno Sight Tube (OPAQUE glossy droplets rendered into r147 transmission pass!)
   const DYNO_BUBBLE_COUNT = 36;
   const dynoBubbleSeeds = [];
   for (let bi = 0; bi < DYNO_BUBBLE_COUNT; bi++) {
     dynoBubbleSeeds.push({
-      y: ((bi * 0.6180339) % 1.0) * 0.118,
-      r: 0.005 + ((bi * 0.381966) % 1.0) * 0.0175,
+      y: ((bi * 0.6180339) % 1.0) * 0.114,
+      r: 0.0273 + ((bi * 0.381966) % 1.0) * 0.00072,
       ang: (bi * 2.399963) % (Math.PI * 2),
       speed: 0.016 + ((bi * 0.273) % 1.0) * 0.024,
-      size: 0.00032 + ((bi * 0.431) % 1.0) * 0.00038,
+      size: 0.00028 + ((bi * 0.431) % 1.0) * 0.00034,
       swirl: (bi % 2 === 0 ? 1 : -1) * (1.2 + (bi % 5) * 0.4)
     });
   }
   const dynoBubbleGeo = new THREE.SphereGeometry(1.0, 10, 10);
   const dynoBubbleMat = new THREE.MeshPhysicalMaterial({
-    color: 0xa4d8b2,
-    roughness: 0.03,
-    metalness: 0.0,
+    color: 0xb8fcc0,
+    emissive: 0x1ea830,
+    emissiveIntensity: 0.18,
+    roughness: 0.02,
+    metalness: 0.10,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.02,
+    clearcoatRoughness: 0.01,
     reflectivity: 1.0,
-    envMapIntensity: 1.25,
-    transparent: true,
-    opacity: 0.42,
-    depthWrite: false
+    envMapIntensity: 2.0,
+    transparent: false,
+    opacity: 1.0,
+    depthWrite: true
   });
   let dynoBubblesMesh = new THREE.InstancedMesh(dynoBubbleGeo, dynoBubbleMat, DYNO_BUBBLE_COUNT);
   dynoBubblesMesh.position.set(-0.804, 1.006, -2.356);
   dynoBubblesMesh.visible = false;
-  dynoBubblesMesh.renderOrder = 3;
+  dynoBubblesMesh.renderOrder = 0;
   scene.add(dynoBubblesMesh);
   const _bubbleDummy = new THREE.Object3D();
 
@@ -4089,34 +4091,33 @@ body.workbenchActive #milestoneToastHost {
       return finalize(mat);
     }
     if (nm.indexOf("braided_steel") !== -1) {
-      // Full-strength 3D Cycles-baked 64-wire interwoven stainless tangent normal + crisp metallic wire glint!
-      mat.envMapIntensity = 1.18;
-      mat.aoMapIntensity = 0.92;
-      if (mat.normalScale) mat.normalScale.set(1.32, 1.32);
+      // Crisp tight 2x finer silver braided stainless AN-8 hose: clear diagonal diamond weave, zero noisy bumps!
+      mat.envMapIntensity = 1.28;
+      mat.aoMapIntensity = 0.86;
+      if (mat.normalScale) mat.normalScale.set(0.45, 0.45);
       return finalize(mat);
     }
     if (nm.indexOf("brushed_stainless") !== -1) {
-      mat.envMapIntensity = 0.92;
-      mat.aoMapIntensity = 0.82;
-      if (mat.normalScale) mat.normalScale.set(0.62, 0.62);
+      mat.envMapIntensity = 1.24;
+      mat.aoMapIntensity = 0.76;
+      if (mat.normalScale) mat.normalScale.set(0.34, 0.34);
       return finalize(mat);
     }
     if (nm.indexOf("dyno_alum_caustic") !== -1) {
       // Lower brushed-aluminum dyno manifold cap receiving physical transmitted emerald caustic pool!
-      mat.envMapIntensity = 0.88;
-      mat.roughness = Math.max(mat.roughness, 0.24);
+      mat.envMapIntensity = 1.18;
+      mat.roughness = Math.max(mat.roughness, 0.22);
       if (mat.emissiveMap) {
         mat.emissive.setHex(0xffffff);
         mat.emissiveIntensity = 0.78;
       }
-      if (mat.normalScale) mat.normalScale.set(0.35, 0.35);
+      if (mat.normalScale) mat.normalScale.set(0.28, 0.28);
       return finalize(mat);
     }
     if (nm.indexOf("brushed_aluminum") !== -1) {
-      mat.envMapIntensity = 0.84;
-      mat.aoMapIntensity = 0.84;
-      mat.roughness = Math.max(mat.roughness, 0.25);
-      if (mat.normalScale) mat.normalScale.set(0.45, 0.45);
+      mat.envMapIntensity = 1.22;
+      mat.aoMapIntensity = 0.76;
+      if (mat.normalScale) mat.normalScale.set(0.30, 0.30);
       return finalize(mat);
     }
     if (nm.indexOf("aged_brass") !== -1) {
@@ -4139,11 +4140,11 @@ body.workbenchActive #milestoneToastHost {
       return finalize(mat);
     }
     if (nm.indexOf("caliper_lcd") !== -1) {
-      return toPhysical(mat, { clearcoat: 0.68, clearcoatRoughness: 0.08, envMapIntensity: 0.78 });
+      return toPhysical(mat, { clearcoat: 0.62, clearcoatRoughness: 0.08, envMapIntensity: 1.18 });
     }
     if (nm.indexOf("dyno_gauge_dial") !== -1) {
-      mat.envMapIntensity = 0.16;
-      mat.roughness = 0.66;
+      mat.envMapIntensity = 0.24;
+      mat.roughness = 0.50;
       return finalize(mat);
     }
     if (nm.indexOf("thermocouple") !== -1) {
@@ -4151,27 +4152,27 @@ body.workbenchActive #milestoneToastHost {
       return finalize(mat);
     }
     if (nm.indexOf("borosilicate_inner") !== -1) {
-      // Inner borosilicate glass wall: Three.js r147 physical optical refraction (ior 1.50, 4mm double-wall rim)
+      // Inner borosilicate glass wall: Three.js r147 physical optical refraction (ior 1.52, double-wall rim over opaque emerald fluid)
       const pm = toPhysical(mat, {
         transmission: 0.96,
-        ior: 1.50,
-        thickness: 0.014,
-        roughness: 0.03,
+        ior: 1.52,
+        thickness: 0.008,
+        roughness: 0.02,
         metalness: 0.0,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.015,
+        clearcoatRoughness: 0.02,
         reflectivity: 1.0,
         specularIntensity: 1.0,
-        attenuationColor: new THREE.Color(0xe6f8ec),
-        attenuationDistance: 0.32,
-        envMapIntensity: 1.75,
+        attenuationColor: new THREE.Color(0xeaf9ef),
+        attenuationDistance: 0.45,
+        envMapIntensity: 1.65,
         transparent: false,
         opacity: 1.0
       });
       pm.side = THREE.FrontSide;
       pm.map = null;
       pm.roughnessMap = null;
-      pm.color.setHex(0xf4fff7);
+      pm.color.setHex(0xf6fff9);
       pm.emissive.setHex(0x000000);
       pm.emissiveIntensity = 0.0;
       pm.depthWrite = false;
@@ -4192,7 +4193,7 @@ body.workbenchActive #milestoneToastHost {
         specularIntensity: 1.0,
         attenuationColor: new THREE.Color(0xf8fbfc),
         attenuationDistance: 0.55,
-        envMapIntensity: 1.95,
+        envMapIntensity: 2.00,
         transparent: false,
         opacity: 1.0
       });
@@ -4207,27 +4208,27 @@ body.workbenchActive #milestoneToastHost {
       return pm;
     }
     if (nm.indexOf("borosilicate") !== -1 || nm.indexOf("acrylic_tube") !== -1) {
-      // Outer thick borosilicate sight cylinder: true r147 optical glass transmission + crisp vertical Fresnel streaks
+      // Outer thick borosilicate sight cylinder: true r147 optical glass transmission refracting OPAQUE Beer-Lambert emerald fluid + bubbles inside!
       const pm = toPhysical(mat, {
         transmission: 0.96,
-        ior: 1.50,
-        thickness: 0.014,
-        roughness: 0.03,
+        ior: 1.52,
+        thickness: 0.018,
+        roughness: 0.016,
         metalness: 0.0,
         clearcoat: 1.0,
         clearcoatRoughness: 0.015,
         reflectivity: 1.0,
         specularIntensity: 1.0,
-        attenuationColor: new THREE.Color(0xeaf9ef),
-        attenuationDistance: 0.35,
-        envMapIntensity: 2.10,
+        attenuationColor: new THREE.Color(0xeefcf2),
+        attenuationDistance: 0.42,
+        envMapIntensity: 2.40,
         transparent: false,
         opacity: 1.0
       });
       pm.side = THREE.FrontSide;
       pm.map = null;
       pm.roughnessMap = null;
-      pm.color.setHex(0xf8fffb);
+      pm.color.setHex(0xfafffc);
       pm.emissive.setHex(0x000000);
       pm.emissiveIntensity = 0.0;
       pm.depthWrite = false;
@@ -4235,59 +4236,49 @@ body.workbenchActive #milestoneToastHost {
       return pm;
     }
     if (nm.indexOf("dyno_fluid") !== -1) {
-      // Volumetric Beer-Lambert emerald ethylene glycol: real r147 optical transmission refracting internal stainless dip-tube!
+      // OPAQUE Beer-Lambert emerald ethylene glycol (transmission: 0.0, transparent: false -> rendered INTO r147 transmissionRenderTarget so outer borosilicate glass refracts it cleanly!)
       const pm = toPhysical(mat, {
-        transmission: 0.88,
-        ior: 1.38,
-        thickness: 0.056,
-        attenuationColor: new THREE.Color(0x0a7a22),
-        attenuationDistance: 0.042,
-        roughness: 0.03,
-        metalness: 0.0,
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.015,
+        transmission: 0.0,
+        roughness: 0.06,
+        metalness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
         reflectivity: 1.0,
-        specularIntensity: 1.0,
-        envMapIntensity: 1.85,
-        emissiveIntensity: 0.0,
+        envMapIntensity: 1.35,
         transparent: false,
         opacity: 1.0
       });
       pm.side = THREE.FrontSide;
-      pm.map = null;
-      pm.emissiveMap = null;
-      pm.roughnessMap = null;
-      pm.color.setHex(0xc8ffce);
-      pm.emissive.setHex(0x000000);
-      pm.emissiveIntensity = 0.0;
-      pm.depthWrite = false;
+      pm.color.setHex(pm.map ? 0xffffff : 0x169e28);
+      if (pm.emissiveMap) {
+        pm.emissive.setHex(0xffffff);
+        pm.emissiveIntensity = 0.22;
+      } else {
+        pm.emissive.setHex(0x0b5e16);
+        pm.emissiveIntensity = 0.20;
+      }
+      pm.depthWrite = true;
       pm.vertexColors = false;
       return pm;
     }
     if (nm.indexOf("dyno_meniscus") !== -1) {
+      // OPAQUE glossy concave emerald meniscus (rendered into r147 transmission buffer so outer borosilicate glass refracts the capillary rim!)
       const pm = toPhysical(mat, {
-        transmission: 0.78,
-        ior: 1.38,
-        thickness: 0.022,
-        attenuationColor: new THREE.Color(0x149a2e),
-        attenuationDistance: 0.036,
+        transmission: 0.0,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.015,
+        clearcoatRoughness: 0.02,
         roughness: 0.04,
-        metalness: 0.0,
+        metalness: 0.04,
         reflectivity: 1.0,
-        envMapIntensity: 1.45,
-        emissiveIntensity: 0.0,
+        envMapIntensity: 1.65,
         transparent: false,
         opacity: 1.0
       });
       pm.side = THREE.FrontSide;
-      pm.map = null;
-      pm.roughnessMap = null;
-      pm.color.setHex(0xa8ffb4);
-      pm.emissive.setHex(0x000000);
-      pm.emissiveIntensity = 0.0;
-      pm.depthWrite = false;
+      pm.color.setHex(pm.map ? 0xffffff : 0x18b42c);
+      pm.emissive.setHex(0x0b5e16);
+      pm.emissiveIntensity = 0.24;
+      pm.depthWrite = true;
       pm.vertexColors = false;
       return pm;
     }
@@ -4547,7 +4538,7 @@ body.workbenchActive #milestoneToastHost {
         glbShipLid = root.getObjectByName("prop_ship_lid") || null;
         glbPhoneHandset = root.getObjectByName("prop_phone_handset") || null;
         if (glbDynoFluid) {
-          glbDynoFluid.traverse(function (c) { if (c.isMesh) c.renderOrder = 2; });
+          glbDynoFluid.traverse(function (c) { if (c.isMesh) c.renderOrder = 0; });
         }
         const dynoObjTmp = root.getObjectByName("prop_dyno_rig");
         if (dynoObjTmp) {
@@ -4556,13 +4547,13 @@ body.workbenchActive #milestoneToastHost {
               const ms = Array.isArray(c.material) ? c.material : [c.material];
               for (let mi = 0; mi < ms.length; mi++) {
                 const mLow = (ms[mi] && ms[mi].name ? ms[mi].name : "").toLowerCase();
-                if (mLow.indexOf("borosilicate_inner") !== -1 || mLow.indexOf("borosilicate") !== -1) {
-                  // Outer & inner borosilicate walls render first (depthWrite=false) so headspace & 4mm glass rims refract cleanly while emerald fluid renders inside!
-                  c.renderOrder = 1;
-                } else if (mLow.indexOf("dyno_fluid") !== -1) {
+                if (mLow.indexOf("borosilicate_inner") !== -1) {
                   c.renderOrder = 2;
-                } else if (mLow.indexOf("dyno_meniscus") !== -1) {
+                } else if (mLow.indexOf("borosilicate") !== -1) {
+                  // Outer borosilicate cylinder renders AFTER inner wall, refracting the opaque emerald fluid + bubbles captured in transmissionRenderTarget!
                   c.renderOrder = 3;
+                } else if (mLow.indexOf("dyno_fluid") !== -1 || mLow.indexOf("dyno_meniscus") !== -1) {
+                  c.renderOrder = 0;
                 } else if (mLow.indexOf("gauge_glass") !== -1) {
                   c.renderOrder = 5;
                 }
@@ -6968,9 +6959,9 @@ body.workbenchActive #milestoneToastHost {
       glbDynoFluid.scale.set(1.0, dynoNeedlePhysics.fluidScaleY, 1.0);
     }
 
-    // Rising thermal convection micro-bubbles inside the borosilicate dyno sight tube!
+    // Rising thermal convection micro-bubbles hugging outer emerald column surface inside the borosilicate sight tube!
     if (dynoBubblesMesh && dynoBubblesMesh.visible) {
-      const colH = 0.118 * dynoNeedlePhysics.fluidScaleY;
+      const colH = 0.114 * dynoNeedlePhysics.fluidScaleY;
       const flowMul = state.dyno.running ? (1.45 + normT * 2.2) : (isEurekaActive ? 1.15 : 0.42);
       for (let bi = 0; bi < DYNO_BUBBLE_COUNT; bi++) {
         const b = dynoBubbleSeeds[bi];
@@ -6980,9 +6971,9 @@ body.workbenchActive #milestoneToastHost {
         }
         const hFrac = b.y / Math.max(0.02, colH);
         const theta = b.ang + elapsed * b.swirl * (0.45 + normT * 0.9);
-        const rad = b.r * (0.85 + 0.15 * Math.sin(elapsed * 2.4 + bi));
+        const rad = b.r + 0.00018 * Math.sin(elapsed * 2.4 + bi);
         const sc = b.size * (0.82 + 0.42 * hFrac);
-        _bubbleDummy.position.set(Math.cos(theta) * rad, 0.005 + b.y, Math.sin(theta) * rad);
+        _bubbleDummy.position.set(Math.cos(theta) * rad, 0.004 + b.y, Math.sin(theta) * rad);
         _bubbleDummy.scale.setScalar(sc);
         _bubbleDummy.updateMatrix();
         dynoBubblesMesh.setMatrixAt(bi, _bubbleDummy.matrix);

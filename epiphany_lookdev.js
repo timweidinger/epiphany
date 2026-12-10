@@ -648,10 +648,9 @@
     "}"
   ].join("\n");
 
-  function createSsaoShader(THREE) {
+  function createSsaoRawShader(THREE) {
     return {
       uniforms: {
-        tDiffuse: { value: null },
         tDepth: { value: null },
         uDepthTexelSize: { value: new THREE.Vector2(1 / 640, 1 / 360) },
         uCameraNear: { value: 0.05 },
@@ -665,7 +664,6 @@
       },
       vertexShader: FULLSCREEN_VERTEX,
       fragmentShader: [
-        "uniform sampler2D tDiffuse;",
         "uniform sampler2D tDepth;",
         "uniform vec2 uDepthTexelSize;",
         "uniform float uCameraNear;",
@@ -681,10 +679,202 @@
         "  float zNdc = d * 2.0 - 1.0;",
         "  return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear));",
         "}",
+        "vec2 snapDepthUv(vec2 uv) {",
+        "  vec2 cuv = clamp(uv, uDepthTexelSize * 0.5, vec2(1.0) - uDepthTexelSize * 0.5);",
+        "  return (floor(cuv / uDepthTexelSize) + 0.5) * uDepthTexelSize;",
+        "}",
+        "vec3 getViewPosSnapped(vec2 uv, out float rawD) {",
+        "  vec2 suv = snapDepthUv(uv);",
+        "  rawD = texture2D(tDepth, suv).r;",
+        "  float z = linearizeDepth(rawD);",
+        "  vec2 ndc = suv * 2.0 - 1.0;",
+        "  return vec3(ndc.x * uAspect * uTanHalfFov * z, ndc.y * uTanHalfFov * z, -z);",
+        "}",
+        "vec3 reconstructNormal(vec2 uv, vec3 centerPos) {",
+        "  vec2 tx = uDepthTexelSize;",
+        "  float dTmp;",
+        "  vec3 pL = getViewPosSnapped(uv - vec2(tx.x, 0.0), dTmp);",
+        "  vec3 pR = getViewPosSnapped(uv + vec2(tx.x, 0.0), dTmp);",
+        "  vec3 pD = getViewPosSnapped(uv - vec2(0.0, tx.y), dTmp);",
+        "  vec3 pU = getViewPosSnapped(uv + vec2(0.0, tx.y), dTmp);",
+        "  vec3 dX = (abs(pR.z - centerPos.z) < abs(centerPos.z - pL.z)) ? (pR - centerPos) : (centerPos - pL);",
+        "  vec3 dY = (abs(pU.z - centerPos.z) < abs(centerPos.z - pD.z)) ? (pU - centerPos) : (centerPos - pD);",
+        "  vec3 n = cross(dX, dY);",
+        "  float lenSq = dot(n, n);",
+        "  if (lenSq < 1e-10) return vec3(0.0, 0.0, 1.0);",
+        "  n *= inversesqrt(lenSq);",
+        "  if (n.z < 0.0) n = -n;",
+        "  return n;",
+        "}",
+        "float ign(vec2 p) {",
+        "  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));",
+        "}",
+        "void main() {",
+        "  vec2 uv = (floor(gl_FragCoord.xy) + 0.5) * uDepthTexelSize;",
+        "  float rawD;",
+        "  vec3 centerPos = getViewPosSnapped(uv, rawD);",
+        "  if (rawD >= 0.9994 || uStrength <= 0.001) {",
+        "    gl_FragColor = vec4(1.0);",
+        "    return;",
+        "  }",
+        "  float centerZ = -centerPos.z;",
+        "  if (centerZ >= uMaxDist) {",
+        "    gl_FragColor = vec4(1.0);",
+        "    return;",
+        "  }",
+        "  vec3 normal = reconstructNormal(uv, centerPos);",
+        "  vec3 viewDir = normalize(-centerPos);",
+        "  float ndotView = clamp(dot(normal, viewDir), 0.0, 1.0);",
+        "  float adaptiveBias = uBias + centerZ * 0.0032 + (1.0 - ndotView) * 0.042;",
+        "  float projRadius = (uRadius / max(centerZ, 0.14)) / max(uTanHalfFov * 2.0, 0.1);",
+        "  float ssRadius = clamp(projRadius, uDepthTexelSize.y * 2.25, 0.052);",
+        "  float randAngle = ign(gl_FragCoord.xy) * 6.2831853;",
+        "  float occ = 0.0;",
+        "  for (int i = 0; i < 16; i++) {",
+        "    float fi = float(i);",
+        "    float r = sqrt((fi + 0.5) / 16.0) * ssRadius;",
+        "    float theta = fi * 2.39996323 + randAngle;",
+        "    vec2 sUv = uv + vec2(cos(theta) / max(uAspect, 0.2), sin(theta)) * r;",
+        "    float sRawD;",
+        "    vec3 sPos = getViewPosSnapped(sUv, sRawD);",
+        "    if (sRawD >= 0.9994) continue;",
+        "    vec3 v = sPos - centerPos;",
+        "    float dist2 = dot(v, v);",
+        "    if (dist2 < 1e-6) continue;",
+        "    float dist = sqrt(dist2);",
+        "    float ndotv = dot(normal, v) / dist;",
+        "    float rangeFade = 1.0 - smoothstep(uRadius * 0.42, uRadius * 1.48, dist);",
+        "    float atten = 1.0 / (1.0 + dist2 * 1.35);",
+        "    occ += max(0.0, ndotv - adaptiveBias) * rangeFade * atten;",
+        "  }",
+        "  float rawAo = clamp((occ / 16.0) * 3.15, 0.0, 1.0);",
+        "  float distFade = 1.0 - smoothstep(uMaxDist * 0.65, uMaxDist, centerZ);",
+        "  float ao = 1.0 - clamp(rawAo * uStrength * distFade, 0.0, 0.68);",
+        "  gl_FragColor = vec4(ao, ao, ao, 1.0);",
+        "}"
+      ].join("\n"),
+      depthWrite: false,
+      depthTest: false
+    };
+  }
+
+  function createSsaoBilateralBlurShader(THREE) {
+    return {
+      uniforms: {
+        tAo: { value: null },
+        tDepth: { value: null },
+        uDirection: { value: new THREE.Vector2(1 / 640, 0) },
+        uDepthTexelSize: { value: new THREE.Vector2(1 / 640, 1 / 360) },
+        uCameraNear: { value: 0.05 },
+        uCameraFar: { value: 50.0 }
+      },
+      vertexShader: FULLSCREEN_VERTEX,
+      fragmentShader: [
+        "uniform sampler2D tAo;",
+        "uniform sampler2D tDepth;",
+        "uniform vec2 uDirection;",
+        "uniform vec2 uDepthTexelSize;",
+        "uniform float uCameraNear;",
+        "uniform float uCameraFar;",
+        "varying vec2 vUv;",
+        "float linearizeDepth(float d) {",
+        "  float zNdc = d * 2.0 - 1.0;",
+        "  return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear));",
+        "}",
+        "void main() {",
+        "  vec2 uv = (floor(gl_FragCoord.xy) + 0.5) * uDepthTexelSize;",
+        "  float rawD = texture2D(tDepth, uv).r;",
+        "  float centerAo = texture2D(tAo, uv).r;",
+        "  if (rawD >= 0.9994) {",
+        "    gl_FragColor = vec4(1.0);",
+        "    return;",
+        "  }",
+        "  float centerZ = linearizeDepth(rawD);",
+        "  vec2 uvMin = uDepthTexelSize * 0.5;",
+        "  vec2 uvMax = vec2(1.0) - uvMin;",
+        "  float zP = linearizeDepth(texture2D(tDepth, clamp(uv + uDirection, uvMin, uvMax)).r);",
+        "  float zM = linearizeDepth(texture2D(tDepth, clamp(uv - uDirection, uvMin, uvMax)).r);",
+        "  float dP = zP - centerZ;",
+        "  float dM = centerZ - zM;",
+        "  float slopeZ = (abs(dP) < abs(dM)) ? dP : dM;",
+        "  float maxSlope = max(centerZ * 0.065, 0.055);",
+        "  slopeZ = clamp(slopeZ, -maxSlope, maxSlope);",
+        "  float depthTol = max(centerZ * 0.028, 0.036);",
+        "  float absTol = max(centerZ * 0.16, 0.22);",
+        "  float aoSum = centerAo;",
+        "  float wSum = 1.0;",
+        "  for (int i = 1; i <= 4; i++) {",
+        "    float fi = float(i);",
+        "    float spatialW = exp(-(fi * fi) / 9.68);",
+        "    for (int s = -1; s <= 1; s += 2) {",
+        "      float fs = float(s) * fi;",
+        "      vec2 sUv = clamp(uv + uDirection * fs, uvMin, uvMax);",
+        "      float sRawD = texture2D(tDepth, sUv).r;",
+        "      if (sRawD >= 0.9994) continue;",
+        "      float sZ = linearizeDepth(sRawD);",
+        "      float expectedZ = centerZ + slopeZ * fs;",
+        "      float dzPlane = abs(sZ - expectedZ) / depthTol;",
+        "      float dzAbs = abs(sZ - centerZ) / absTol;",
+        "      float edgeW = exp(-(dzPlane * dzPlane * 2.2 + dzAbs * dzAbs * 0.55));",
+        "      float w = spatialW * edgeW;",
+        "      aoSum += texture2D(tAo, sUv).r * w;",
+        "      wSum += w;",
+        "    }",
+        "  }",
+        "  float outAo = clamp(aoSum / max(wSum, 0.0001), 0.0, 1.0);",
+        "  gl_FragColor = vec4(outAo, outAo, outAo, 1.0);",
+        "}"
+      ].join("\n"),
+      depthWrite: false,
+      depthTest: false
+    };
+  }
+
+  function createSsaoShader(THREE) {
+    return {
+      uniforms: {
+        tDiffuse: { value: null },
+        tDepth: { value: null },
+        tAo: { value: null },
+        uUseDenoisedAo: { value: 0.0 },
+        uDepthTexelSize: { value: new THREE.Vector2(1 / 640, 1 / 360) },
+        uCameraNear: { value: 0.05 },
+        uCameraFar: { value: 50.0 },
+        uTanHalfFov: { value: 0.53 },
+        uAspect: { value: 1.6 },
+        uStrength: { value: 0.62 },
+        uRadius: { value: 0.28 },
+        uBias: { value: 0.014 },
+        uMaxDist: { value: 14.0 }
+      },
+      vertexShader: FULLSCREEN_VERTEX,
+      fragmentShader: [
+        "uniform sampler2D tDiffuse;",
+        "uniform sampler2D tDepth;",
+        "uniform sampler2D tAo;",
+        "uniform float uUseDenoisedAo;",
+        "uniform vec2 uDepthTexelSize;",
+        "uniform float uCameraNear;",
+        "uniform float uCameraFar;",
+        "uniform float uTanHalfFov;",
+        "uniform float uAspect;",
+        "uniform float uStrength;",
+        "uniform float uRadius;",
+        "uniform float uBias;",
+        "uniform float uMaxDist;",
+        "varying vec2 vUv;",
+        "float linearizeDepth(float d) {",
+        "  float zNdc = d * 2.0 - 1.0;",
+        "  return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear));",
+        "}",
+        "vec2 snapDepthUv(vec2 uv) {",
+        "  vec2 cuv = clamp(uv, uDepthTexelSize * 0.5, vec2(1.0) - uDepthTexelSize * 0.5);",
+        "  return (floor(cuv / uDepthTexelSize) + 0.5) * uDepthTexelSize;",
+        "}",
         "vec3 getViewPos(vec2 uv) {",
-        "  vec2 cuv = clamp(uv, vec2(0.001), vec2(0.999));",
-        "  float z = linearizeDepth(texture2D(tDepth, cuv).r);",
-        "  vec2 ndc = cuv * 2.0 - 1.0;",
+        "  vec2 suv = snapDepthUv(uv);",
+        "  float z = linearizeDepth(texture2D(tDepth, suv).r);",
+        "  vec2 ndc = suv * 2.0 - 1.0;",
         "  return vec3(ndc.x * uAspect * uTanHalfFov * z, ndc.y * uTanHalfFov * z, -z);",
         "}",
         "vec3 reconstructNormal(vec2 uv, vec3 centerPos) {",
@@ -702,8 +892,32 @@
         "  if (n.z < 0.0) n = -n;",
         "  return n;",
         "}",
-        "float ign(vec2 p) {",
-        "  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));",
+        "float sampleBilateralUpsampledAo(vec2 uv, float centerZ) {",
+        "  vec2 texCoord = uv / uDepthTexelSize - 0.5;",
+        "  vec2 baseIdx = floor(texCoord);",
+        "  vec2 f = clamp(texCoord - baseIdx, vec2(0.0), vec2(1.0));",
+        "  vec2 uvMin = uDepthTexelSize * 0.5;",
+        "  vec2 uvMax = vec2(1.0) - uvMin;",
+        "  vec2 uv00 = clamp((baseIdx + vec2(0.5, 0.5)) * uDepthTexelSize, uvMin, uvMax);",
+        "  vec2 uv10 = clamp((baseIdx + vec2(1.5, 0.5)) * uDepthTexelSize, uvMin, uvMax);",
+        "  vec2 uv01 = clamp((baseIdx + vec2(0.5, 1.5)) * uDepthTexelSize, uvMin, uvMax);",
+        "  vec2 uv11 = clamp((baseIdx + vec2(1.5, 1.5)) * uDepthTexelSize, uvMin, uvMax);",
+        "  float tol = max(centerZ * 0.055, 0.06);",
+        "  float z00 = linearizeDepth(texture2D(tDepth, uv00).r);",
+        "  float z10 = linearizeDepth(texture2D(tDepth, uv10).r);",
+        "  float z01 = linearizeDepth(texture2D(tDepth, uv01).r);",
+        "  float z11 = linearizeDepth(texture2D(tDepth, uv11).r);",
+        "  float w00 = (1.0 - f.x) * (1.0 - f.y) * exp(-pow((z00 - centerZ) / tol, 2.0) * 2.6);",
+        "  float w10 = f.x * (1.0 - f.y) * exp(-pow((z10 - centerZ) / tol, 2.0) * 2.6);",
+        "  float w01 = (1.0 - f.x) * f.y * exp(-pow((z01 - centerZ) / tol, 2.0) * 2.6);",
+        "  float w11 = f.x * f.y * exp(-pow((z11 - centerZ) / tol, 2.0) * 2.6);",
+        "  float wSum = w00 + w10 + w01 + w11;",
+        "  if (wSum < 1e-4) return texture2D(tAo, snapDepthUv(uv)).r;",
+        "  float ao00 = texture2D(tAo, uv00).r;",
+        "  float ao10 = texture2D(tAo, uv10).r;",
+        "  float ao01 = texture2D(tAo, uv01).r;",
+        "  float ao11 = texture2D(tAo, uv11).r;",
+        "  return clamp((ao00 * w00 + ao10 * w10 + ao01 * w01 + ao11 * w11) / wSum, 0.0, 1.0);",
         "}",
         "void main() {",
         "  vec4 baseSample = texture2D(tDiffuse, vUv);",
@@ -717,30 +931,35 @@
         "    gl_FragColor = baseSample;",
         "    return;",
         "  }",
-        "  vec2 ndc = vUv * 2.0 - 1.0;",
-        "  vec3 centerPos = vec3(ndc.x * uAspect * uTanHalfFov * centerZ, ndc.y * uTanHalfFov * centerZ, -centerZ);",
-        "  vec3 normal = reconstructNormal(vUv, centerPos);",
-        "  float projRadius = (uRadius / max(centerZ, 0.14)) / max(uTanHalfFov * 2.0, 0.1);",
-        "  float ssRadius = clamp(projRadius, uDepthTexelSize.y * 1.75, 0.046);",
-        "  float randAngle = ign(gl_FragCoord.xy) * 6.2831853;",
-        "  float occ = 0.0;",
-        "  for (int i = 0; i < 12; i++) {",
-        "    float fi = float(i);",
-        "    float r = sqrt((fi + 0.5) / 12.0) * ssRadius;",
-        "    float theta = fi * 2.39996323 + randAngle;",
-        "    vec2 sUv = vUv + vec2(cos(theta) / max(uAspect, 0.2), sin(theta)) * r;",
-        "    vec3 sPos = getViewPos(sUv);",
-        "    vec3 v = sPos - centerPos;",
-        "    float dist2 = dot(v, v);",
-        "    float dist = sqrt(dist2 + 1e-6);",
-        "    float ndotv = dot(normal, v) / dist;",
-        "    float rangeFade = 1.0 - smoothstep(uRadius * 0.42, uRadius * 1.45, dist);",
-        "    float atten = 1.0 / (1.0 + dist2 * 1.35);",
-        "    occ += max(0.0, ndotv - uBias) * rangeFade * atten;",
+        "  float ao = 1.0;",
+        "  if (uUseDenoisedAo > 0.5) {",
+        "    ao = sampleBilateralUpsampledAo(vUv, centerZ);",
+        "  } else {",
+        "    vec2 suv = snapDepthUv(vUv);",
+        "    vec3 centerPos = getViewPos(suv);",
+        "    vec3 normal = reconstructNormal(suv, centerPos);",
+        "    float projRadius = (uRadius / max(centerZ, 0.14)) / max(uTanHalfFov * 2.0, 0.1);",
+        "    float ssRadius = clamp(projRadius, uDepthTexelSize.y * 1.75, 0.046);",
+        "    float occ = 0.0;",
+        "    for (int i = 0; i < 12; i++) {",
+        "      float fi = float(i);",
+        "      float r = sqrt((fi + 0.5) / 12.0) * ssRadius;",
+        "      float theta = fi * 2.39996323;",
+        "      vec2 sUv = suv + vec2(cos(theta) / max(uAspect, 0.2), sin(theta)) * r;",
+        "      vec3 sPos = getViewPos(sUv);",
+        "      vec3 v = sPos - centerPos;",
+        "      float dist2 = dot(v, v);",
+        "      if (dist2 < 1e-6) continue;",
+        "      float dist = sqrt(dist2);",
+        "      float ndotv = dot(normal, v) / dist;",
+        "      float rangeFade = 1.0 - smoothstep(uRadius * 0.42, uRadius * 1.45, dist);",
+        "      float atten = 1.0 / (1.0 + dist2 * 1.35);",
+        "      occ += max(0.0, ndotv - uBias) * rangeFade * atten;",
+        "    }",
+        "    float rawAo = clamp((occ / 12.0) * 3.05, 0.0, 1.0);",
+        "    float distFade = 1.0 - smoothstep(uMaxDist * 0.65, uMaxDist, centerZ);",
+        "    ao = 1.0 - clamp(rawAo * uStrength * distFade, 0.0, 0.68);",
         "  }",
-        "  float rawAo = clamp((occ / 12.0) * 3.05, 0.0, 1.0);",
-        "  float distFade = 1.0 - smoothstep(uMaxDist * 0.65, uMaxDist, centerZ);",
-        "  float ao = 1.0 - clamp(rawAo * uStrength * distFade, 0.0, 0.68);",
         "  vec3 col = baseSample.rgb;",
         "  vec3 albedoEst = clamp(col / (col + vec3(0.35)), vec3(0.0), vec3(1.0));",
         "  vec3 multiBounceAo = mix(vec3(ao), vec3(1.0) - (1.0 - ao) * (1.0 - 0.36 * albedoEst), 0.55);",
@@ -1001,11 +1220,61 @@
     const renderPass = new THREE.RenderPass(scene, camera);
     composer.addPass(renderPass);
 
-    // Pass 1: Real Depth-Based SSAO / Horizon Crevice Darkening
+    // Pass 1: Real Depth-Based Half-Res Raw SSAO + Separable Bilateral Denoise + Full-Res Composite
     const ssaoCfg = Object.assign({}, presetCfg.ssao, ov.ssao || {});
+    let ssaoAoTargetA = null;
+    let ssaoAoTargetB = null;
+    let ssaoQuadGeo = null;
+    let ssaoQuadCam = null;
+    let ssaoQuadScene = null;
+    let ssaoRawMat = null;
+    let ssaoBlurMat = null;
+    let ssaoQuadMesh = null;
+    const supportsBilateralSsao = !!(
+      supportsDepthTexture &&
+      typeof THREE.ShaderMaterial === "function" &&
+      typeof THREE.Scene === "function" &&
+      typeof THREE.OrthographicCamera === "function" &&
+      typeof THREE.PlaneGeometry === "function" &&
+      typeof THREE.Mesh === "function"
+    );
+    if (supportsBilateralSsao) {
+      const aoTargetOpts = {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat,
+        type: THREE.UnsignedByteType,
+        depthBuffer: false,
+        stencilBuffer: false
+      };
+      ssaoAoTargetA = new THREE.WebGLRenderTarget(depthW, depthH, aoTargetOpts);
+      ssaoAoTargetB = new THREE.WebGLRenderTarget(depthW, depthH, aoTargetOpts);
+      ssaoQuadGeo = new THREE.PlaneGeometry(2, 2);
+      ssaoQuadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      if (ssaoQuadCam.position && ssaoQuadCam.position.set) {
+        ssaoQuadCam.position.set(0, 0, 0.5);
+      }
+      ssaoQuadScene = new THREE.Scene();
+      ssaoRawMat = new THREE.ShaderMaterial(createSsaoRawShader(THREE));
+      ssaoRawMat.uniforms.tDepth.value = depthTexture;
+      ssaoRawMat.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
+      ssaoRawMat.uniforms.uStrength.value = ssaoCfg.strength;
+      ssaoRawMat.uniforms.uRadius.value = ssaoCfg.radius;
+      ssaoRawMat.uniforms.uBias.value = ssaoCfg.bias;
+      ssaoRawMat.uniforms.uMaxDist.value = ssaoCfg.maxDist;
+      ssaoBlurMat = new THREE.ShaderMaterial(createSsaoBilateralBlurShader(THREE));
+      ssaoBlurMat.uniforms.tDepth.value = depthTexture;
+      ssaoBlurMat.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
+      ssaoQuadMesh = new THREE.Mesh(ssaoQuadGeo, ssaoRawMat);
+      ssaoQuadMesh.frustumCulled = false;
+      ssaoQuadScene.add(ssaoQuadMesh);
+    }
+
     const ssaoPass = new THREE.ShaderPass(createSsaoShader(THREE));
     ssaoPass.enabled = !!(supportsDepthTexture && ssaoCfg.enabled);
     ssaoPass.uniforms.tDepth.value = depthTexture;
+    ssaoPass.uniforms.tAo.value = ssaoAoTargetA ? ssaoAoTargetA.texture : null;
+    ssaoPass.uniforms.uUseDenoisedAo.value = supportsBilateralSsao ? 1.0 : 0.0;
     ssaoPass.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
     ssaoPass.uniforms.uStrength.value = ssaoCfg.strength;
     ssaoPass.uniforms.uRadius.value = ssaoCfg.radius;
@@ -1111,6 +1380,20 @@
       ssaoPass.uniforms.uTanHalfFov.value = tanHalfFov;
       ssaoPass.uniforms.uAspect.value = aspect;
 
+      if (ssaoRawMat && ssaoBlurMat) {
+        ssaoRawMat.uniforms.uCameraNear.value = near;
+        ssaoRawMat.uniforms.uCameraFar.value = far;
+        ssaoRawMat.uniforms.uTanHalfFov.value = tanHalfFov;
+        ssaoRawMat.uniforms.uAspect.value = aspect;
+        ssaoRawMat.uniforms.uStrength.value = ssaoPass.uniforms.uStrength.value;
+        ssaoRawMat.uniforms.uRadius.value = ssaoPass.uniforms.uRadius.value;
+        ssaoRawMat.uniforms.uBias.value = ssaoPass.uniforms.uBias.value;
+        ssaoRawMat.uniforms.uMaxDist.value = ssaoPass.uniforms.uMaxDist.value;
+
+        ssaoBlurMat.uniforms.uCameraNear.value = near;
+        ssaoBlurMat.uniforms.uCameraFar.value = far;
+      }
+
       dofPass.uniforms.uCameraNear.value = near;
       dofPass.uniforms.uCameraFar.value = far;
       dofPass.uniforms.uFocusDist.value = currentFocusDist;
@@ -1178,11 +1461,48 @@
       hiddenForDepth.length = 0;
     }
 
+    function renderBilateralSsaoPass() {
+      if (!supportsBilateralSsao || !ssaoPass.enabled) return;
+      if (!ssaoAoTargetA || !ssaoAoTargetB || !ssaoRawMat || !ssaoBlurMat || !ssaoQuadMesh) return;
+
+      const prevShadow = renderer.shadowMap ? renderer.shadowMap.enabled : false;
+      const prevAutoClear = renderer.autoClear;
+      const prevTarget = renderer.getRenderTarget();
+
+      if (renderer.shadowMap) renderer.shadowMap.enabled = false;
+      renderer.autoClear = false;
+
+      // Step 1: Half-res texel-snapped Raw SSAO -> ssaoAoTargetA
+      ssaoQuadMesh.material = ssaoRawMat;
+      renderer.setRenderTarget(ssaoAoTargetA);
+      renderer.render(ssaoQuadScene, ssaoQuadCam);
+
+      // Step 2: Horizontal plane-aware edge-preserving bilateral denoise (A -> B)
+      ssaoQuadMesh.material = ssaoBlurMat;
+      ssaoBlurMat.uniforms.tAo.value = ssaoAoTargetA.texture;
+      ssaoBlurMat.uniforms.uDirection.value.set(1 / depthW, 0);
+      renderer.setRenderTarget(ssaoAoTargetB);
+      renderer.render(ssaoQuadScene, ssaoQuadCam);
+
+      // Step 3: Vertical plane-aware edge-preserving bilateral denoise (B -> A)
+      ssaoBlurMat.uniforms.tAo.value = ssaoAoTargetB.texture;
+      ssaoBlurMat.uniforms.uDirection.value.set(0, 1 / depthH);
+      renderer.setRenderTarget(ssaoAoTargetA);
+      renderer.render(ssaoQuadScene, ssaoQuadCam);
+
+      ssaoPass.uniforms.tAo.value = ssaoAoTargetA.texture;
+
+      if (renderer.shadowMap) renderer.shadowMap.enabled = prevShadow;
+      renderer.autoClear = prevAutoClear;
+      renderer.setRenderTarget(prevTarget);
+    }
+
     function getStatus() {
       return {
         preset: presetCfg.name,
         msaaSamples: msaaSamples,
         ssaoEnabled: !!ssaoPass.enabled,
+        ssaoBilateralReady: !!supportsBilateralSsao,
         dofEnabled: !!dofPass.enabled,
         bloomEnabled: !!(bloomPass && bloomPass.enabled),
         depthReady: !!depthTarget,
@@ -1263,6 +1583,18 @@
       if (depthTarget) {
         depthTarget.setSize(depthW, depthH);
       }
+      if (ssaoAoTargetA) {
+        ssaoAoTargetA.setSize(depthW, depthH);
+      }
+      if (ssaoAoTargetB) {
+        ssaoAoTargetB.setSize(depthW, depthH);
+      }
+      if (ssaoRawMat) {
+        ssaoRawMat.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
+      }
+      if (ssaoBlurMat) {
+        ssaoBlurMat.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
+      }
       ssaoPass.uniforms.uDepthTexelSize.value.set(1 / depthW, 1 / depthH);
       dofPass.uniforms.uTexelSize.value.set(1 / rtW, 1 / rtH);
       dofPass.uniforms.uMaxRadiusPx.value = dofCfg.maxRadiusPx * pr;
@@ -1286,6 +1618,7 @@
       }
       updateCameraUniforms();
       renderDepthPrePass();
+      renderBilateralSsaoPass();
       composer.render(dt);
       syncDiagnostics();
     }
@@ -1311,6 +1644,29 @@
         depthTexture.dispose();
         depthTexture = null;
       }
+      if (ssaoRawMat) {
+        ssaoRawMat.dispose();
+        ssaoRawMat = null;
+      }
+      if (ssaoBlurMat) {
+        ssaoBlurMat.dispose();
+        ssaoBlurMat = null;
+      }
+      if (ssaoQuadGeo) {
+        ssaoQuadGeo.dispose();
+        ssaoQuadGeo = null;
+      }
+      if (ssaoAoTargetA) {
+        ssaoAoTargetA.dispose();
+        ssaoAoTargetA = null;
+      }
+      if (ssaoAoTargetB) {
+        ssaoAoTargetB.dispose();
+        ssaoAoTargetB = null;
+      }
+      ssaoQuadMesh = null;
+      ssaoQuadScene = null;
+      ssaoQuadCam = null;
       if (ssaoPass && ssaoPass.material && ssaoPass.material.dispose) {
         ssaoPass.material.dispose();
       }
