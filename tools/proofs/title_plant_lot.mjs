@@ -19,6 +19,7 @@ for (const mode of ["prologue", "default"]) {
   await frames(4);
   await page.screenshot({ path: path.join(out, "title_" + mode + ".png"), timeout: 120000 }).catch((e) => console.log(e.message));
   console.log(mode, "early errors:", errs, "api:", await page.evaluate(() => typeof window.__EPIPHANY__));
+  console.log(mode, "gate:", await page.evaluate(() => document.getElementById("titleBootLine") ? document.getElementById("titleBootLine").textContent : "-"));
   console.log(mode, "garageReady:", await page.evaluate(() => document.body.classList.contains("garageReady")), "camera:", await page.evaluate(() => { const c = window.__EPIPHANY__.getView().camera.position; return [c.x, c.y, c.z].map((v) => v.toFixed(2)).join(","); }));
   if (mode === "prologue") {
     await page.click("#btnStart"); await frames(8);
