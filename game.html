@@ -2962,6 +2962,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
           }
         });
         glbCrewTemplate = root;
+        // Pre-upload shared crew_workers.glb GPU geometry buffers once on load so entering 3D scenes has +0/+0 delta
+        if (renderer && renderer.setRenderTarget) {
+          const prevRt = renderer.getRenderTarget();
+          const warmRt = new THREE.WebGLRenderTarget(1, 1);
+          const warmScene = new THREE.Scene();
+          const warmCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+          warmCam.position.set(0, 1, 5);
+          warmCam.lookAt(0, 1, 0);
+          const warmClone = root.clone(true);
+          warmClone.traverse(function (o) { if (o.isMesh) o.frustumCulled = false; });
+          warmScene.add(warmClone);
+          renderer.setRenderTarget(warmRt);
+          renderer.render(warmScene, warmCam);
+          renderer.setRenderTarget(prevRt);
+          warmRt.dispose();
+        }
         glbCrewLoaded = true;
         if (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.onCrewGlbReady) {
           window.EPIPHANY_ACT2_UI.onCrewGlbReady();
@@ -2971,6 +2987,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
         }
         if (pitchRoom && pitchRoom.onCrewGlbReady) {
           pitchRoom.onCrewGlbReady();
+        }
+        if (factoryFloor && factoryFloor.onCrewGlbReady) {
+          factoryFloor.onCrewGlbReady();
         }
       });
     }
@@ -4074,6 +4093,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
       saveState();
     },
     onExitToGarage: function () { exitFactoryFloor(); },
+    getCrewGlb: function () { return glbCrewLoaded ? glbCrewTemplate : null; },
     playSfx: function (id) { AudioMgr.playSfx(id); },
     toggleMute: function () { return AudioMgr.toggleMute(); },
     isMuted: function () { return AudioMgr.isMuted(); }

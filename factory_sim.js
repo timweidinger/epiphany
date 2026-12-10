@@ -26,6 +26,43 @@
     { id: 3, code: "assembled", name: "ThermoLock-82 Unit", short: "Finished" }
   ];
 
+  // Visual R&D Product Evolution Tiers (Gen 1 -> Gen 2 -> Gen 3 right on live conveyors!)
+  const FACTORY_PRODUCT_GENS = [
+    {
+      gen: 1,
+      code: "GEN 1",
+      name: "ThermoLock-82",
+      short: "ThermoLock-82",
+      aspUsd: 118,
+      marginUsd: 72,
+      tag: "GEN 1: ThermoLock-82 ($118)",
+      finishDesc: "Brushed silver-anodized valve + brass wax collar + emerald QA dot",
+      accentHex: "#38e094"
+    },
+    {
+      gen: 2,
+      code: "GEN 2",
+      name: "Dual-Stage Pro",
+      short: "Dual-Stage Pro",
+      aspUsd: 175,
+      marginUsd: 112,
+      tag: "GEN 2: Dual-Stage Pro ($175)",
+      finishDesc: "Twin-port anodized gold-collar Dual-Stage assembly with dual brass fittings",
+      accentHex: "#f4be4c"
+    },
+    {
+      gen: 3,
+      code: "GEN 3",
+      name: "EV Smart Manifold",
+      short: "EV Smart Manifold",
+      aspUsd: 285,
+      marginUsd: 188,
+      tag: "GEN 3: EV Smart Manifold ($285)",
+      finishDesc: "Obsidian-anodized & copper-busbar Smart EV Thermal Manifold with glowing cyan sensor LED",
+      accentHex: "#38d8ff"
+    }
+  ];
+
   const STAGE_GRIDS = {
     2: { stage: 2, name: "Light Machine Shop", sqft: "2,500 sq ft", width: 18, height: 12 },
     3: { stage: 3, name: "ISO 9001 Pilot Plant", sqft: "12,000 sq ft", width: 24, height: 16 },
@@ -413,11 +450,508 @@
       liveRevenueUsd: 0,
       capexSpent: 0,
       lastTickMs: 0,
-      unitPriceUsd: 145,
-      unitMarginUsd: 88,
+      productGen: 1,
+      productGenManual: false,
+      unitPriceUsd: 118,
+      unitMarginUsd: 72,
+      agvs: [],
+      agvLayoutVersion: -1,
+      agvAisleZs: [],
+      workerAssignments: [],
+      workerLayoutVersion: -1,
       shippedWindow: [], // timestamps for rolling units/hr
       layoutVersion: 1
     };
+  }
+
+  function getProductGenSpec(gen) {
+    const idx = Math.max(1, Math.min(FACTORY_PRODUCT_GENS.length, Math.round(gen || 1))) - 1;
+    return FACTORY_PRODUCT_GENS[idx];
+  }
+
+  function setProductGen(fState, gen, opts) {
+    const spec = getProductGenSpec(gen);
+    fState.productGen = spec.gen;
+    fState.unitPriceUsd = spec.aspUsd;
+    fState.unitMarginUsd = spec.marginUsd;
+    if (opts && typeof opts.manual === "boolean") {
+      fState.productGenManual = opts.manual;
+    }
+    return { ok: true, spec: spec };
+  }
+
+  function syncProductGenFromSim(fState, simState) {
+    if (!fState || !simState || fState.productGenManual) return getProductGenSpec(fState ? fState.productGen : 1);
+    const unlocked = Math.max(1, Math.min(3, simState.activeGen || 1));
+    if (fState.productGen !== unlocked) {
+      setProductGen(fState, unlocked, { manual: false });
+    }
+    return getProductGenSpec(fState.productGen);
+  }
+
+  // ===================== Autonomous Guided Vehicle (AGV) Fleet & Aisle Routing =====================
+  function getTargetAgvCount(stage, surgeDensity) {
+    if (surgeDensity || stage >= 5) return 6;
+    if (stage >= 4) return 4;
+    if (stage >= 3) return 3;
+    return 2;
+  }
+
+  function findOpenAisleRows(fState) {
+    const W = fState.width;
+    const H = fState.height;
+    const emptyRows = [];
+    for (let z = 0; z < H; z++) {
+      let clear = true;
+      for (let x = 1; x < W - 1; x++) {
+        if (fState.grid[tileIndex(W, x, z)] !== null) {
+          clear = false;
+          break;
+        }
+      }
+      if (clear) emptyRows.push(z);
+    }
+
+    // Group contiguous empty rows into corridor spans
+    const spans = [];
+    let i = 0;
+    while (i < emptyRows.length) {
+      const start = emptyRows[i];
+      let end = start;
+      while (i + 1 < emptyRows.length && emptyRows[i + 1] === end + 1) {
+        i++;
+        end = emptyRows[i];
+      }
+      spans.push({ start: start, end: end, width: end - start + 1 });
+      i++;
+    }
+
+    const aisles = [];
+    for (let s = 0; s < spans.length; s++) {
+      const sp = spans[s];
+      // Prefer corridors >= 2 tiles wide (or edge corridors) so AGVs clear adjacent line operators cleanly
+      if (sp.width >= 2) {
+        const hasMachinesAbove = sp.start > 0;
+        const hasMachinesBelow = sp.end < H - 1;
+        let centerZ = (sp.start + sp.end + 1) * 0.5;
+        // Align 3-tile center aisle inside the painted safety-yellow walkway while clearing North-line operators
+        if (hasMachinesAbove && hasMachinesBelow) {
+          centerZ += sp.width >= 3 ? -0.22 : 0.16;
+        } else if (hasMachinesAbove && !hasMachinesBelow) {
+          centerZ = sp.start + sp.width * 0.5 + 0.15;
+        } else if (!hasMachinesAbove && hasMachinesBelow) {
+          centerZ = sp.start + sp.width * 0.5 - 0.15;
+        }
+        aisles.push(Number(centerZ.toFixed(2)));
+      }
+    }
+
+    // Guarantee at least 2 distinct corridors via safe perimeter walkways if interior is packed
+    if (aisles.length === 0) {
+      aisles.push(Number((H * 0.5).toFixed(2)));
+    }
+    if (aisles.length < 2) {
+      aisles.unshift(-0.72);
+    }
+    if (fState.stage >= 5 && aisles.indexOf(-0.68) === -1 && aisles.length < 4) {
+      aisles.unshift(-0.68);
+    }
+    return aisles;
+  }
+
+  function normalizeAngle(a) {
+    let r = a;
+    while (r > Math.PI) r -= Math.PI * 2;
+    while (r < -Math.PI) r += Math.PI * 2;
+    return r;
+  }
+
+  function computeLoopLength(wps) {
+    let total = 0;
+    for (let i = 0; i < wps.length; i++) {
+      const a = wps[i];
+      const b = wps[(i + 1) % wps.length];
+      total += Math.hypot(b.x - a.x, b.z - a.z);
+    }
+    return total;
+  }
+
+  function samplePointOnLoop(wps, dist) {
+    const total = computeLoopLength(wps);
+    let rem = ((dist % total) + total) % total;
+    for (let i = 0; i < wps.length; i++) {
+      const a = wps[i];
+      const b = wps[(i + 1) % wps.length];
+      const seg = Math.hypot(b.x - a.x, b.z - a.z);
+      if (rem <= seg || i === wps.length - 1) {
+        const t = seg > 1e-4 ? rem / seg : 0;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        return {
+          wpIndex: (i + 1) % wps.length,
+          x: a.x + dx * t,
+          z: a.z + dz * t,
+          yaw: Math.atan2(-dz, dx),
+          cargo: a.cargoAfter || "shipping_pallet"
+        };
+      }
+      rem -= seg;
+    }
+    return { wpIndex: 1, x: wps[0].x, z: wps[0].z, yaw: 0, cargo: "shipping_pallet" };
+  }
+
+  function rebuildAgvFleet(fState) {
+    const W = fState.width;
+    const count = getTargetAgvCount(fState.stage, fState.surgeDensity);
+    const aisles = findOpenAisleRows(fState);
+    fState.agvAisleZs = aisles.slice();
+
+    // Find horizontal extent of machines so West/East corridors hug Billet Feeders & Shipping Docks cleanly
+    let minMx = 1;
+    let maxMx = Math.max(12, W - 3);
+    if (fState.machineIds.length > 0) {
+      minMx = W;
+      maxMx = 0;
+      for (let i = 0; i < fState.machineIds.length; i++) {
+        const m = fState.machines[fState.machineIds[i]];
+        if (!m) continue;
+        if (m.x < minMx) minMx = m.x;
+        if (m.x > maxMx) maxMx = m.x;
+      }
+    }
+    const xWest = Math.max(-0.85, Math.min(0.22, minMx - 0.82));
+    const xEast = Math.min(W + 0.35, Math.max(maxMx + 1.95, W - 0.45));
+
+    // Build non-conflicting closed loops between West Billet Feeders and East Roll-Up Shipping Docks
+    const loops = [];
+    if (aisles.length >= 3 && count === 2) {
+      // Starter Shop: Center aisle Eastbound (outbound shipping pallets) + North/South return aisles (inbound billet crates)
+      const zNorth = aisles[0];
+      const zCenter = aisles[1];
+      const zSouth = aisles[aisles.length - 1];
+      loops.push([
+        { x: xWest, z: zCenter, pause: 1.0, role: "pickup_pallet", cargoAfter: "shipping_pallet" },
+        { x: xEast, z: zCenter, pause: 1.4, role: "dock_unload", cargoAfter: "billet_crate" },
+        { x: xEast, z: zNorth, pause: 0.4, role: "corner", cargoAfter: "billet_crate" },
+        { x: xWest, z: zNorth, pause: 1.2, role: "feeder_drop", cargoAfter: "shipping_pallet" }
+      ]);
+      loops.push([
+        { x: xEast, z: zSouth, pause: 1.2, role: "dock_load", cargoAfter: "billet_crate" },
+        { x: xWest, z: zSouth, pause: 1.2, role: "feeder_drop", cargoAfter: "shipping_pallet" },
+        { x: xWest, z: zCenter, pause: 0.4, role: "corner", cargoAfter: "shipping_pallet" },
+        { x: xEast, z: zCenter, pause: 1.4, role: "dock_unload", cargoAfter: "billet_crate" }
+      ]);
+    } else if (aisles.length >= 4) {
+      // Stage 5 Mega-Line: Two completely disjoint high-capacity loops (3 staggered AGVs per loop = 6 AGVs!)
+      const zTop = aisles[0];
+      const zMidA = aisles[1];
+      const zMidB = aisles[2];
+      const zBot = aisles[aisles.length - 1];
+      loops.push([
+        { x: xWest, z: zMidA, pause: 1.0, role: "pickup_pallet", cargoAfter: "shipping_pallet" },
+        { x: xEast, z: zMidA, pause: 1.3, role: "dock_unload", cargoAfter: "billet_crate" },
+        { x: xEast, z: zTop, pause: 0.3, role: "corner", cargoAfter: "billet_crate" },
+        { x: xWest, z: zTop, pause: 1.1, role: "feeder_drop", cargoAfter: "shipping_pallet" }
+      ]);
+      loops.push([
+        { x: xWest, z: zMidB, pause: 1.0, role: "pickup_pallet", cargoAfter: "shipping_pallet" },
+        { x: xEast, z: zMidB, pause: 1.3, role: "dock_unload", cargoAfter: "billet_crate" },
+        { x: xEast, z: zBot, pause: 0.3, role: "corner", cargoAfter: "billet_crate" },
+        { x: xWest, z: zBot, pause: 1.1, role: "feeder_drop", cargoAfter: "shipping_pallet" }
+      ]);
+    } else {
+      const zA = aisles[0];
+      const zB = aisles[aisles.length - 1];
+      loops.push([
+        { x: xWest, z: zB, pause: 1.0, role: "pickup_pallet", cargoAfter: "shipping_pallet" },
+        { x: xEast, z: zB, pause: 1.3, role: "dock_unload", cargoAfter: "billet_crate" },
+        { x: xEast, z: zA, pause: 0.3, role: "corner", cargoAfter: "billet_crate" },
+        { x: xWest, z: zA, pause: 1.1, role: "feeder_drop", cargoAfter: "shipping_pallet" }
+      ]);
+    }
+
+    const agvs = [];
+    for (let i = 0; i < count; i++) {
+      const loopIdx = i % loops.length;
+      const wps = loops[loopIdx];
+      const totalLen = computeLoopLength(wps);
+      const slotInLoop = Math.floor(i / loops.length);
+      const perLoop = Math.ceil((count - loopIdx) / loops.length);
+
+      // Position AGV-1 right in prime center-aisle hero view on Frame 1!
+      let startDist;
+      if (count === 2 && i === 0) {
+        startDist = Math.min(totalLen * 0.22, 7.2);
+      } else if (count === 2 && i === 1) {
+        startDist = totalLen * 0.14;
+      } else {
+        const frac = ((slotInLoop + (loopIdx * 0.35)) / Math.max(1, perLoop)) % 1.0;
+        startDist = frac * totalLen + 6.5;
+      }
+
+      const init = samplePointOnLoop(wps, startDist);
+      agvs.push({
+        id: "agv_" + (i + 1),
+        label: "AMR-0" + (i + 1),
+        loopIndex: loopIdx,
+        waypoints: wps,
+        wpIndex: init.wpIndex,
+        x: init.x,
+        z: init.z,
+        yaw: init.yaw,
+        speed: 1.85 + (i % 3) * 0.18,
+        curSpeed: 1.85,
+        pauseTimer: 0,
+        state: "driving",
+        cargo: init.cargo,
+        wheelAngle: i * 1.1,
+        beaconAngle: i * 1.7,
+        totalTrips: 0
+      });
+    }
+
+    fState.agvs = agvs;
+    fState.agvLayoutVersion = fState.layoutVersion;
+    return agvs;
+  }
+
+  function stepAgvs(fState, dt) {
+    if (!fState.agvs || fState.agvs.length === 0 || fState.agvLayoutVersion !== fState.layoutVersion) {
+      rebuildAgvFleet(fState);
+    }
+    const list = fState.agvs;
+    const turnRate = 3.4;
+
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      a.beaconAngle = (a.beaconAngle + dt * 6.5) % (Math.PI * 2);
+
+      // Pause briefly at Shipping Dock / Billet Feeder load & unload waypoints
+      if (a.pauseTimer > 0) {
+        const prev = a.pauseTimer;
+        a.pauseTimer = Math.max(0, a.pauseTimer - dt);
+        a.curSpeed = 0;
+        // Swap cargo cleanly at midpoint of station dwell
+        const curWp = a.waypoints[a.wpIndex];
+        if (curWp && curWp.cargoAfter && prev > curWp.pause * 0.5 && a.pauseTimer <= curWp.pause * 0.5) {
+          a.cargo = curWp.cargoAfter;
+          if (curWp.role === "dock_unload" || curWp.role === "feeder_drop") {
+            a.totalTrips++;
+          }
+        }
+        if (a.pauseTimer === 0) {
+          a.wpIndex = (a.wpIndex + 1) % a.waypoints.length;
+          a.state = "turning";
+        }
+        continue;
+      }
+
+      const target = a.waypoints[a.wpIndex];
+      const dx = target.x - a.x;
+      const dz = target.z - a.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist <= 0.08) {
+        a.x = target.x;
+        a.z = target.z;
+        if (target.pause > 0) {
+          a.pauseTimer = target.pause;
+          a.curSpeed = 0;
+          a.state = target.role === "dock_unload" ? "unloading" : "loading";
+        } else {
+          if (target.cargoAfter) a.cargo = target.cargoAfter;
+          a.wpIndex = (a.wpIndex + 1) % a.waypoints.length;
+          a.state = "turning";
+        }
+        continue;
+      }
+
+      const desiredYaw = Math.atan2(-dz, dx);
+      const yawDiff = normalizeAngle(desiredYaw - a.yaw);
+
+      if (Math.abs(yawDiff) > 0.06) {
+        // Smooth corner rotation before accelerating straight down the aisle
+        a.state = "turning";
+        const maxStep = turnRate * dt;
+        if (Math.abs(yawDiff) <= maxStep) {
+          a.yaw = desiredYaw;
+        } else {
+          a.yaw = normalizeAngle(a.yaw + Math.sign(yawDiff) * maxStep);
+        }
+        a.curSpeed = a.speed * 0.18;
+        a.wheelAngle += a.curSpeed * dt * 8.0;
+        continue;
+      }
+
+      a.yaw = desiredYaw;
+      a.state = "driving";
+      // Smooth deceleration within 0.85m of a stop waypoint
+      const decel = target.pause > 0 && dist < 0.85 ? Math.max(0.32, dist / 0.85) : 1.0;
+      const spd = a.speed * decel;
+      const step = Math.min(dist, spd * dt);
+      a.x += (dx / dist) * step;
+      a.z += (dz / dist) * step;
+      a.curSpeed = spd;
+      a.wheelAngle += step * 11.5;
+    }
+  }
+
+  // ===================== Plant-Floor Worker Staffing (crew_workers.glb) =====================
+  function computeWorkerAssignments(fState) {
+    if (fState.workerLayoutVersion === fState.layoutVersion && Array.isArray(fState.workerAssignments)) {
+      return fState.workerAssignments;
+    }
+    if (!fState.agvAisleZs || fState.agvLayoutVersion !== fState.layoutVersion) {
+      fState.agvAisleZs = findOpenAisleRows(fState);
+    }
+
+    const W = fState.width;
+    const H = fState.height;
+    const maxWorkers = fState.stage >= 4 || fState.surgeDensity ? 12 : 8;
+    const aisleZs = fState.agvAisleZs || [];
+
+    function localToWorld(m, lx, lz) {
+      // Matches DIR_ROT_Y = [PI/2, 0, -PI/2, PI]: local +X -> (DX[dir], DZ[dir]), local +Z -> (-DZ[dir], DX[dir])
+      const fx = DX[m.dir];
+      const fz = DZ[m.dir];
+      const rx = -DZ[m.dir];
+      const rz = DX[m.dir];
+      return {
+        x: m.x + 0.5 + fx * lx + rx * lz,
+        z: m.z + 0.5 + fz * lx + rz * lz
+      };
+    }
+
+    function isSpotClear(wx, wz, placed) {
+      if (wx < -0.6 || wx > W + 0.6 || wz < -0.6 || wz > H + 0.6) return false;
+      const tx = Math.floor(wx);
+      const tz = Math.floor(wz);
+      if (inBounds(fState, tx, tz) && getMachineAt(fState, tx, tz) !== null) return false;
+      for (let a = 0; a < aisleZs.length; a++) {
+        if (Math.abs(wz - aisleZs[a]) < 0.58) return false;
+      }
+      for (let p = 0; p < placed.length; p++) {
+        if (Math.hypot(placed[p].x - wx, placed[p].z - wz) < 0.85) return false;
+      }
+      return true;
+    }
+
+    // Rank staffable machines so aisle-facing CNC Mills, Assembly Cells, and Leak Testers get staffed first
+    const candidates = [];
+    for (let i = 0; i < fState.machineIds.length; i++) {
+      const m = fState.machines[fState.machineIds[i]];
+      if (!m) continue;
+      if (
+        m.type !== "cnc_mill" &&
+        m.type !== "swiss_lathe" &&
+        m.type !== "assembly_cell" &&
+        m.type !== "leak_tester"
+      ) {
+        continue;
+      }
+      let minAisleDist = 99;
+      for (let a = 0; a < aisleZs.length; a++) {
+        const d = Math.abs((m.z + 0.5) - aisleZs[a]);
+        if (d < minAisleDist) minAisleDist = d;
+      }
+      const typeWeight = m.type === "cnc_mill" ? 0 : m.type === "assembly_cell" ? 1 : m.type === "leak_tester" ? 2 : 3;
+      candidates.push({ m: m, score: minAisleDist * 2 + typeWeight * 0.25 + m.x * 0.01 });
+    }
+    candidates.sort(function (a, b) { return a.score - b.score; });
+
+    const dirBaseRotY = [Math.PI * 0.5, 0, -Math.PI * 0.5, Math.PI];
+    const assignments = [];
+
+    for (let i = 0; i < candidates.length && assignments.length < maxWorkers; i++) {
+      const m = candidates[i].m;
+      let archetype = "worker_machinist";
+      let role = "cnc_operator";
+      let animMode = "hmi_console";
+      let lx = 0.42;
+      let lz = 0.88;
+      let localFaceYaw = Math.PI; // Worker GLB forward is +Z; PI faces -Z (toward machine!)
+      let hasSupervisorConsole = false;
+      let consoleLocal = null;
+
+      if (m.type === "cnc_mill") {
+        archetype = "worker_machinist";
+        role = "cnc_operator";
+        animMode = "hmi_console";
+        lx = 0.42;
+        lz = 0.88;
+        localFaceYaw = Math.PI + 0.14;
+      } else if (m.type === "swiss_lathe") {
+        archetype = "worker_machinist";
+        role = "cnc_operator";
+        animMode = "hmi_console";
+        lx = 0.34;
+        lz = 0.86;
+        localFaceYaw = Math.PI + 0.12;
+      } else if (m.type === "assembly_cell") {
+        if (m.tier <= 2) {
+          archetype = m.tier === 1 ? "worker_carpenter" : "worker_machinist";
+          role = m.tier === 1 ? "bench_operator" : "cobot_operator";
+          animMode = "assembly";
+          lx = 0.0;
+          lz = 0.86;
+          localFaceYaw = Math.PI;
+        } else {
+          // Tier 3+ full 6-Axis Robotics: human steps cleanly out to a freestanding QC/Supervisor SCADA console!
+          archetype = "worker_mechanic";
+          role = "qc_supervisor";
+          animMode = "qc_supervisor";
+          lx = -0.64;
+          lz = 1.02;
+          localFaceYaw = Math.PI - 0.56;
+          hasSupervisorConsole = true;
+          consoleLocal = { x: -0.26, z: 0.64 };
+        }
+      } else if (m.type === "leak_tester") {
+        archetype = "worker_mechanic";
+        role = "leak_inspector";
+        animMode = "caliper_inspect";
+        lx = -0.46; // Stands clear of red Quarantine Scrap Bin at x=-0.23..+0.23
+        lz = 0.84;
+        localFaceYaw = Math.PI - 0.35;
+      }
+
+      let sideSign = 1;
+      let worldPos = localToWorld(m, lx, lz);
+      if (!isSpotClear(worldPos.x, worldPos.z, assignments)) {
+        sideSign = -1;
+        worldPos = localToWorld(m, lx, -lz);
+        if (!isSpotClear(worldPos.x, worldPos.z, assignments)) {
+          continue;
+        }
+      }
+
+      const finalLocalYaw = sideSign === 1 ? localFaceYaw : (localFaceYaw - Math.PI);
+      const worldRotY = normalizeAngle(dirBaseRotY[m.dir] + finalLocalYaw);
+      let consolePos = null;
+      if (hasSupervisorConsole && consoleLocal) {
+        consolePos = localToWorld(m, consoleLocal.x, consoleLocal.z * sideSign);
+      }
+
+      assignments.push({
+        id: "staff_" + m.id,
+        machineId: m.id,
+        machineType: m.type,
+        machineTier: m.tier,
+        archetype: archetype,
+        role: role,
+        animMode: animMode,
+        x: Number(worldPos.x.toFixed(3)),
+        z: Number(worldPos.z.toFixed(3)),
+        rotY: Number(worldRotY.toFixed(3)),
+        hasSupervisorConsole: hasSupervisorConsole,
+        consolePos: consolePos ? { x: Number(consolePos.x.toFixed(3)), z: Number(consolePos.z.toFixed(3)) } : null,
+        phase: (m.id * 1.37) % (Math.PI * 2)
+      });
+    }
+
+    fState.workerAssignments = assignments;
+    fState.workerLayoutVersion = fState.layoutVersion;
+    return assignments;
   }
 
   function createMachineObj(id, type, x, z, dir, tier) {
@@ -1013,6 +1547,9 @@
       fState.shippedWindow.shift();
     }
 
+    // 3. Step live Autonomous Guided Vehicles (AGVs) smoothly along plant aisles
+    stepAgvs(fState, clampedDt);
+
     const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
     fState.lastTickMs = Number((t1 - t0).toFixed(3));
 
@@ -1068,6 +1605,12 @@
     const denom = totalProc + totalScrap;
     const scrapRatePct = denom > 0 ? Number(((totalScrap / denom) * 100).toFixed(2)) : 0;
 
+    const workers = computeWorkerAssignments(fState);
+    if (!fState.agvs || fState.agvs.length === 0 || fState.agvLayoutVersion !== fState.layoutVersion) {
+      rebuildAgvFleet(fState);
+    }
+    const prodSpec = getProductGenSpec(fState.productGen);
+
     return {
       stage: fState.stage,
       facilityName: fState.facilityName,
@@ -1088,7 +1631,11 @@
       blockedCount: blocked,
       machineCount: fState.machineIds.length,
       simTickMs: fState.lastTickMs,
-      surgeDensity: fState.surgeDensity
+      surgeDensity: fState.surgeDensity,
+      productGen: prodSpec.gen,
+      productSpec: prodSpec,
+      activeAgvs: fState.agvs.length,
+      plantStaffCount: workers.length
     };
   }
 
@@ -1150,6 +1697,9 @@
     for (let s = 0; s < 160; s++) {
       stepFactory(f, 0.05, null);
     }
+    // Reset AGVs to prime showcase positions on fresh Starter launch
+    rebuildAgvFleet(f);
+    computeWorkerAssignments(f);
     return f;
   }
 
@@ -1157,6 +1707,7 @@
   function createMegaLineFactory() {
     const f = createEmptyFactory(5); // 40 x 24 Megafactory
     f.surgeDensity = true;
+    setProductGen(f, 3, { manual: true }); // Showcase Gen 3 EV Smart Manifold on Stage 5 Mega-Line!
 
     function put(type, x, z, dir, tier) {
       placeMachine(f, type, x, z, dir, { free: true, tier: tier || 3 });
@@ -1203,6 +1754,8 @@
     for (let s = 0; s < 60; s++) {
       stepFactory(f, 0.05, null);
     }
+    rebuildAgvFleet(f);
+    computeWorkerAssignments(f);
     return f;
   }
 
@@ -1218,6 +1771,7 @@
       version: 1,
       stage: fState.stage,
       surgeDensity: fState.surgeDensity,
+      productGen: fState.productGen || 1,
       totalShipped: fState.totalShipped,
       totalScrap: fState.totalScrap,
       machines: machinesList
@@ -1230,12 +1784,15 @@
       if (!parsed || !Array.isArray(parsed.machines)) return null;
       const f = createEmptyFactory(parsed.stage || 2);
       f.surgeDensity = !!parsed.surgeDensity;
+      if (parsed.productGen) setProductGen(f, parsed.productGen, { manual: true });
       f.totalShipped = parsed.totalShipped || 0;
       f.totalScrap = parsed.totalScrap || 0;
       for (let i = 0; i < parsed.machines.length; i++) {
         const m = parsed.machines[i];
         placeMachine(f, m.type, m.x, m.z, m.dir, { free: true, tier: m.tier });
       }
+      rebuildAgvFleet(f);
+      computeWorkerAssignments(f);
       return f;
     } catch (_) {
       return null;
@@ -1249,6 +1806,7 @@
     DX,
     DZ,
     PART_STAGES,
+    FACTORY_PRODUCT_GENS,
     STAGE_GRIDS,
     ROBOTICS_TIERS,
     CONVEYOR_TIERS,
@@ -1256,6 +1814,14 @@
     MACHINE_CATALOG,
     MACHINE_ORDER,
     getMachineSpec,
+    getProductGenSpec,
+    setProductGen,
+    syncProductGenFromSim,
+    getTargetAgvCount,
+    findOpenAisleRows,
+    rebuildAgvFleet,
+    stepAgvs,
+    computeWorkerAssignments,
     computeStaffBonuses,
     createEmptyFactory,
     createStarterFactory,

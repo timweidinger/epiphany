@@ -24,9 +24,24 @@
     };
   }
 
+  function findPivotByPrefix(rootObj, prefix) {
+    if (!rootObj) return null;
+    const pLow = prefix.toLowerCase();
+    let found = null;
+    rootObj.traverse(function (o) {
+      if (found) return;
+      const nm = (o.name || "").toLowerCase();
+      if (nm === pLow || nm.indexOf(pLow) === 0 || nm.indexOf("_" + pLow) !== -1) {
+        found = o;
+      }
+    });
+    return found;
+  }
+
   function createFactory3D(opts) {
     const renderer = opts.renderer;
     const getSimState = opts.getSimState;
+    const getCrewGlb = opts.getCrewGlb || function () { return null; };
     const onSimStateDelta = opts.onSimStateDelta || function () {};
     const onExitToGarage = opts.onExitToGarage || function () {};
     const playSfx = opts.playSfx || function () {};
@@ -112,6 +127,10 @@
     let roofGroup = null;
     let dirKeyLight = null;
     let machineGroup = null;
+    let agvGroup = null;
+    let agvVisuals = [];
+    let workerGroup = null;
+    let workerVisuals = [];
     let blueprintGroup = null;
     let ghostGroup = null;
     let ghostMatValid = null;
@@ -128,6 +147,7 @@
     let lastAndonUpdate = 0;
     let lastHudUpdate = 0;
     let fpsAvg = 60;
+    let activeProductGen = 1;
 
     // Shared Materials & Geometries
     let MAT = null;
@@ -135,6 +155,7 @@
 
     // GPU-Instanced pools
     let partPools = []; // 4 THREE.InstancedMesh (stage 0..3, capacity 5000 each)
+    let partStage3LedPool = null; // 1 draw call glowing cyan sensor LEDs on Gen 3 EV Smart Manifolds!
     let convInstFrame = null;
     let convInstBelt = null;
     let convInstMag = null;
@@ -1297,6 +1318,86 @@
       andonTex = trackTex(new THREE.CanvasTexture(andonCanvas));
       andonTex.encoding = THREE.sRGBEncoding;
 
+      // Glowing Blue AGV Floor-Projection Safety Laser Strip Texture
+      const agvLaserTex = makeCanvasTex(256, 256, function (g, w, h) {
+        g.clearRect(0, 0, w, h);
+        const grad = g.createLinearGradient(0, 0, w, 0);
+        grad.addColorStop(0.0, "rgba(40, 232, 255, 0.96)");
+        grad.addColorStop(0.32, "rgba(28, 210, 255, 0.56)");
+        grad.addColorStop(0.76, "rgba(18, 178, 245, 0.20)");
+        grad.addColorStop(1.0, "rgba(12, 148, 230, 0.0)");
+        g.fillStyle = grad;
+        g.fillRect(0, 22, w, h - 44);
+        // Bright laser edge safety rails
+        g.fillStyle = "rgba(120, 246, 255, 0.95)";
+        g.fillRect(0, 22, w * 0.82, 12);
+        g.fillRect(0, h - 34, w * 0.82, 12);
+        // Forward LiDAR chevron scan bands
+        g.strokeStyle = "rgba(175, 252, 255, 0.78)";
+        g.lineWidth = 8;
+        for (let cx = 36; cx < w * 0.72; cx += 56) {
+          g.beginPath();
+          g.moveTo(cx, h * 0.30);
+          g.lineTo(cx + 26, h * 0.50);
+          g.lineTo(cx, h * 0.70);
+          g.stroke();
+        }
+      }, 1, 1, false);
+
+      // Meridian Auto Finished Shipping Carton Stencil Texture
+      const meridianCartonTex = makeCanvasTex(256, 256, function (g, w, h) {
+        g.fillStyle = "#b58b59";
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = "rgba(62, 42, 22, 0.45)";
+        g.lineWidth = 6;
+        g.strokeRect(4, 4, w - 8, h - 8);
+        // Packing tape strip across top seam
+        g.fillStyle = "rgba(214, 184, 138, 0.72)";
+        g.fillRect(0, 10, w, 24);
+        // White shipping manifest label
+        g.fillStyle = "#eef2f6";
+        g.fillRect(22, 54, w - 44, 144);
+        g.fillStyle = "#121a24";
+        g.fillRect(22, 54, w - 44, 34);
+        g.fillStyle = "#f7c774";
+        g.font = "900 22px monospace";
+        g.fillText("MERIDIAN AUTO", 34, 78);
+        g.fillStyle = "#161d26";
+        g.font = "700 16px monospace";
+        g.fillText("DETROIT TIER-1 OEM", 34, 114);
+        g.fillText("THERMOLOCK LOT #82", 34, 138);
+        // Crisp barcode stripes
+        for (let bx = 34; bx < w - 38; bx += 7) {
+          g.fillRect(bx, 152, (bx % 14 === 0) ? 4 : 2, 34);
+        }
+      }, 1, 1, false);
+
+      // Supervisor Robotics QC SCADA Console Screen Texture
+      const scadaHmiTex = makeCanvasTex(256, 192, function (g, w, h) {
+        g.fillStyle = "#08141a";
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = "#34d898";
+        g.lineWidth = 5;
+        g.strokeRect(5, 5, w - 10, h - 10);
+        g.fillStyle = "#10323c";
+        g.fillRect(8, 8, w - 16, 30);
+        g.fillStyle = "#48f2ff";
+        g.font = "bold 16px monospace";
+        g.fillText("ROBOTICS QC SCADA", 18, 28);
+        g.fillStyle = "#4cffb0";
+        g.font = "bold 14px monospace";
+        g.fillText("CELL: 6-AXIS AUTO", 18, 62);
+        g.fillText("Cpk 1.86 | FPY 99.6%", 18, 86);
+        g.fillStyle = "#f7c774";
+        g.fillText("TORQUE: 12.0 Nm OK", 18, 110);
+        // Live SPC sparkline bars
+        for (let b = 0; b < 10; b++) {
+          const bh = 18 + ((b * 13) % 28);
+          g.fillStyle = b === 7 ? "#48f2ff" : "#34d898";
+          g.fillRect(18 + b * 21, 174 - bh, 14, bh);
+        }
+      }, 1, 1, false);
+
       // Shared GTA-6 Industrial PBR Materials
       MAT = {
         floor: trackMat(new THREE.MeshStandardMaterial({
@@ -1535,11 +1636,65 @@
           blending: THREE.AdditiveBlending,
           depthWrite: false
         })),
-        // 4 Tuned PBR Materials for Instanced ThermoLock-82 Transformation Stages (still 4 draw calls total!)
+        // 4 Tuned PBR Materials for Instanced Transformation Stages + Gen 1/2/3 Product Evolution!
         partStage0: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.90, envMapIntensity: 1.75 })),
         partStage1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15, metalness: 0.94, envMapIntensity: 1.95 })),
         partStage2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.19, metalness: 0.88, envMapIntensity: 1.80 })),
-        partStage3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.84, envMapIntensity: 1.70 }))
+        partStage3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.20, metalness: 0.88, envMapIntensity: 1.80 })),
+        partStage3Gen1: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.20, metalness: 0.88, envMapIntensity: 1.80 })),
+        partStage3Gen2: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.92, envMapIntensity: 1.98 })),
+        partStage3Gen3: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.70, envMapIntensity: 1.05 })),
+        partStage3Gen3Led: trackMat(new THREE.MeshStandardMaterial({
+          color: 0x00ecff,
+          emissive: 0x00d8ff,
+          emissiveIntensity: 2.6,
+          roughness: 0.14
+        })),
+
+        // Autonomous Guided Vehicle (AGV) & Plant-Floor Supervisor Console PBR Materials
+        agvChassis: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.30, metalness: 0.56, envMapIntensity: 1.48 })),
+        agvWheel: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0.24, envMapIntensity: 0.9 })),
+        agvBilletCrate: trackMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.26, metalness: 0.78, envMapIntensity: 1.65 })),
+        agvLaser: trackMat(new THREE.MeshBasicMaterial({
+          map: agvLaserTex,
+          color: 0x36e4ff,
+          transparent: true,
+          opacity: 0.88,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        })),
+        agvLaserBar: trackMat(new THREE.MeshStandardMaterial({
+          color: 0x48ebff,
+          emissive: 0x18ccff,
+          emissiveIntensity: 2.4,
+          roughness: 0.14
+        })),
+        agvBeaconDome: trackMat(new THREE.MeshStandardMaterial({
+          color: 0xffb830,
+          emissive: 0xff9210,
+          emissiveIntensity: 2.0,
+          transparent: true,
+          opacity: 0.88,
+          roughness: 0.14
+        })),
+        agvBeaconCore: trackMat(new THREE.MeshBasicMaterial({ color: 0xfff2ba })),
+        meridianBox: trackMat(new THREE.MeshStandardMaterial({ map: meridianCartonTex, roughness: 0.78, metalness: 0.04 })),
+        shrinkWrap: trackMat(new THREE.MeshPhysicalMaterial({
+          color: 0xdff2ff,
+          transparent: true,
+          opacity: 0.26,
+          roughness: 0.06,
+          metalness: 0.08,
+          envMapIntensity: 2.1,
+          depthWrite: false
+        })),
+        scadaScreen: trackMat(new THREE.MeshStandardMaterial({
+          map: scadaHmiTex,
+          emissive: 0x1b6258,
+          emissiveIntensity: 0.85,
+          roughness: 0.20
+        }))
       };
 
       ghostMatValid = trackMat(new THREE.MeshBasicMaterial({ color: 0x38c98a, transparent: true, opacity: 0.42, depthWrite: false }));
@@ -1642,15 +1797,117 @@
           { kind: "cyl", rt: 0.020, rb: 0.020, h: 0.024, seg: 10, x: 0, y: 0.150, z: 0, color: 0xffe08a },
           { kind: "cyl", rt: 0.047, rb: 0.047, h: 0.014, seg: 12, x: 0, y: 0.098, z: 0, color: 0x12151a }
         ]),
-        partStage3: buildMergedColoredGeo([
-          // Finished Capped & QA-Stamped ThermoLock-82: anodized body, brass barbs, stainless retainer cap, QA dot
-          { kind: "box", w: 0.135, h: 0.016, d: 0.135, x: 0, y: 0.008, z: 0, color: 0x1e252e },
-          { kind: "cyl", rt: 0.056, rb: 0.060, h: 0.106, seg: 12, x: 0, y: 0.062, z: 0, color: 0x2c3440 },
-          { kind: "cyl", rt: 0.025, rb: 0.025, h: 0.178, seg: 10, rz: Math.PI / 2, x: 0, y: 0.064, z: 0, color: 0xf2bc48 },
-          { kind: "cyl", rt: 0.054, rb: 0.054, h: 0.030, seg: 12, x: 0, y: 0.126, z: 0, color: 0xe6eef6 },
-          { kind: "box", w: 0.034, h: 0.015, d: 0.034, x: 0, y: 0.145, z: 0, color: 0x38e898 }
+        // Visual R&D Product Evolution Stage 3 Geometries (Gen 1 -> Gen 2 -> Gen 3!)
+        // Gen 1: ThermoLock-82 ($118) - Brushed silver-anodized valve + brass wax collar + emerald QA dot
+        partStage3Gen1: buildMergedColoredGeo([
+          { kind: "box", w: 0.136, h: 0.016, d: 0.136, x: 0, y: 0.008, z: 0, color: 0x1e252e },
+          { kind: "cyl", rt: 0.056, rb: 0.060, h: 0.104, seg: 12, x: 0, y: 0.060, z: 0, color: 0xc9d5e2 },
+          { kind: "cyl", rt: 0.063, rb: 0.063, h: 0.022, seg: 12, x: 0, y: 0.098, z: 0, color: 0xf2bc48 },
+          { kind: "cyl", rt: 0.024, rb: 0.024, h: 0.180, seg: 10, rz: Math.PI / 2, x: 0, y: 0.062, z: 0, color: 0xebb238 },
+          { kind: "cyl", rt: 0.052, rb: 0.052, h: 0.024, seg: 12, x: 0, y: 0.124, z: 0, color: 0xedf4fc },
+          { kind: "box", w: 0.036, h: 0.016, d: 0.036, x: 0, y: 0.144, z: 0, color: 0x38e898 }
+        ]),
+        // Gen 2: Dual-Stage Pro ($175) - Twin-port anodized gold-collar Dual-Stage assembly with dual brass fittings
+        partStage3Gen2: buildMergedColoredGeo([
+          { kind: "box", w: 0.168, h: 0.018, d: 0.146, x: 0, y: 0.009, z: 0, color: 0x1b2129 },
+          // Twin anodized titanium-slate dual-stage chambers
+          { kind: "cyl", rt: 0.044, rb: 0.048, h: 0.112, seg: 12, x: -0.036, y: 0.068, z: 0, color: 0x3b4654 },
+          { kind: "cyl", rt: 0.044, rb: 0.048, h: 0.112, seg: 12, x: 0.036, y: 0.068, z: 0, color: 0x3b4654 },
+          // Linking anodized gold dual-stage thermal bridge collar
+          { kind: "box", w: 0.156, h: 0.032, d: 0.104, x: 0, y: 0.104, z: 0, color: 0xf7c344 },
+          // Dual parallel gleaming brass barbed fittings
+          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.214, seg: 10, rz: Math.PI / 2, x: 0, y: 0.056, z: -0.028, color: 0xf2b830 },
+          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.214, seg: 10, rz: Math.PI / 2, x: 0, y: 0.056, z: 0.028, color: 0xf2b830 },
+          // Twin polished stainless top caps + warm gold QA badge
+          { kind: "cyl", rt: 0.036, rb: 0.036, h: 0.024, seg: 10, x: -0.036, y: 0.132, z: 0, color: 0xecf3fb },
+          { kind: "cyl", rt: 0.036, rb: 0.036, h: 0.024, seg: 10, x: 0.036, y: 0.132, z: 0, color: 0xecf3fb },
+          { kind: "box", w: 0.040, h: 0.016, d: 0.034, x: 0, y: 0.148, z: 0, color: 0xffd55a }
+        ]),
+        // Gen 3: EV Smart Manifold ($285) - Sleek obsidian-anodized & copper-busbar Smart EV Thermal Manifold!
+        partStage3Gen3: buildMergedColoredGeo([
+          // Deep obsidian CNC-milled EV multi-port thermal manifold chassis
+          { kind: "box", w: 0.184, h: 0.072, d: 0.148, x: 0, y: 0.042, z: 0, color: 0x0b0e14 },
+          { kind: "box", w: 0.168, h: 0.042, d: 0.132, x: 0, y: 0.092, z: 0, color: 0x141922 },
+          // Stepped anodized dark-titanium cooling fins on sides
+          { kind: "box", w: 0.194, h: 0.012, d: 0.156, x: 0, y: 0.032, z: 0, color: 0x1e2530 },
+          { kind: "box", w: 0.194, h: 0.012, d: 0.156, x: 0, y: 0.060, z: 0, color: 0x1e2530 },
+          // Gleaming High-Voltage Burnished Copper Busbar spanning across the manifold ridge!
+          { kind: "box", w: 0.178, h: 0.024, d: 0.040, x: 0, y: 0.123, z: -0.034, color: 0xc94d14 },
+          { kind: "box", w: 0.050, h: 0.034, d: 0.058, x: -0.062, y: 0.125, z: -0.034, color: 0xe86420 },
+          { kind: "box", w: 0.050, h: 0.034, d: 0.058, x: 0.062, y: 0.125, z: -0.034, color: 0xe86420 },
+          // Brushed stainless twin EV quick-connect coolant spigots + rotary stepper dome
+          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.228, seg: 10, rz: Math.PI / 2, x: 0, y: 0.052, z: 0.036, color: 0xd4dfe8 },
+          { kind: "cyl", rt: 0.022, rb: 0.022, h: 0.228, seg: 10, rz: Math.PI / 2, x: 0, y: 0.052, z: -0.036, color: 0xd4dfe8 },
+          { kind: "cyl", rt: 0.036, rb: 0.040, h: 0.046, seg: 12, x: 0.028, y: 0.132, z: 0.028, color: 0x1a202a }
+        ]),
+        // Companion glowing cyan smart-sensor LED cap for Gen 3 EV Smart Manifold (1 InstancedMesh draw call!)
+        partStage3Gen3Led: buildMergedColoredGeo([
+          { kind: "box", w: 0.062, h: 0.018, d: 0.036, x: -0.022, y: 0.146, z: 0.030, color: 0x3ef6ff },
+          { kind: "cyl", rt: 0.016, rb: 0.016, h: 0.014, seg: 10, x: 0.028, y: 0.160, z: 0.028, color: 0x7afaff }
+        ]),
+
+        // Sleek Low-Profile Yellow-and-Charcoal Industrial AMR/AGV Pallet-Tug Chassis (local +X forward)
+        agvBody: buildMergedColoredGeo([
+          // Heavy matte charcoal lower bumper chassis skirt
+          { kind: "box", w: 1.16, h: 0.13, d: 0.78, x: 0, y: 0.115, z: 0, color: 0x161b22 },
+          // Safety-yellow powder-coated side cowlings + sloped front/rear fenders
+          { kind: "box", w: 1.06, h: 0.16, d: 0.74, x: 0, y: 0.23, z: 0, color: 0xeca81e },
+          { kind: "box", w: 1.14, h: 0.08, d: 0.68, x: 0, y: 0.21, z: 0, color: 0xd99212 },
+          // Recessed dark LiDAR sensor visor bands (front & rear)
+          { kind: "box", w: 0.06, h: 0.09, d: 0.56, x: 0.56, y: 0.19, z: 0, color: 0x0b0f15 },
+          { kind: "box", w: 0.06, h: 0.09, d: 0.56, x: -0.56, y: 0.19, z: 0, color: 0x0b0f15 },
+          // Brushed steel hydraulic pallet lift deck + yellow alignment corner stops
+          { kind: "box", w: 0.94, h: 0.05, d: 0.68, x: 0.04, y: 0.335, z: 0, color: 0x2b3440 },
+          { kind: "box", w: 0.08, h: 0.06, d: 0.08, x: 0.45, y: 0.37, z: -0.30, color: 0xf0b128 },
+          { kind: "box", w: 0.08, h: 0.06, d: 0.08, x: 0.45, y: 0.37, z: 0.30, color: 0xf0b128 },
+          { kind: "box", w: 0.08, h: 0.06, d: 0.08, x: -0.38, y: 0.37, z: -0.30, color: 0xf0b128 },
+          { kind: "box", w: 0.08, h: 0.06, d: 0.08, x: -0.38, y: 0.37, z: 0.30, color: 0xf0b128 },
+          // Rear beacon mast stanchion standing clear behind cargo pallet
+          { kind: "box", w: 0.08, h: 0.52, d: 0.08, x: -0.50, y: 0.54, z: 0, color: 0x232b36 },
+          { kind: "box", w: 0.12, h: 0.04, d: 0.12, x: -0.50, y: 0.80, z: 0, color: 0x161b22 }
+        ]),
+
+        // Rubber Industrial Caster Wheel + Brushed Steel Hubcap (axle along local Z)
+        agvWheel: buildMergedColoredGeo([
+          { kind: "cyl", rt: 0.095, rb: 0.095, h: 0.075, seg: 14, rx: Math.PI / 2, x: 0, y: 0, z: 0, color: 0x181c22 },
+          { kind: "cyl", rt: 0.054, rb: 0.054, h: 0.082, seg: 12, rx: Math.PI / 2, x: 0, y: 0, z: 0, color: 0xb9c5d4 },
+          { kind: "box", w: 0.095, h: 0.018, d: 0.088, x: 0, y: 0, z: 0, color: 0x3b4654 }
+        ]),
+
+        // Inbound Aluminum Billet Crate Payload (wooden skid + steel straps + 6 gleaming 6061-T6 aluminum billets)
+        agvBilletCrate: buildMergedColoredGeo([
+          { kind: "box", w: 0.82, h: 0.08, d: 0.62, x: 0.04, y: 0.04, z: 0, color: 0x7c5a38 },
+          { kind: "box", w: 0.84, h: 0.04, d: 0.06, x: 0.04, y: 0.24, z: -0.30, color: 0x26303c },
+          { kind: "box", w: 0.84, h: 0.04, d: 0.06, x: 0.04, y: 0.24, z: 0.30, color: 0x26303c },
+          { kind: "box", w: 0.05, h: 0.34, d: 0.62, x: -0.36, y: 0.21, z: 0, color: 0x26303c },
+          { kind: "box", w: 0.05, h: 0.34, d: 0.62, x: 0.44, y: 0.21, z: 0, color: 0x26303c },
+          // Lower row of 3 gleaming 6061-T6 billet ingots
+          { kind: "box", w: 0.72, h: 0.13, d: 0.16, x: 0.04, y: 0.15, z: -0.19, color: 0xd8e2ec },
+          { kind: "box", w: 0.72, h: 0.13, d: 0.16, x: 0.04, y: 0.15, z: 0.00, color: 0xe6eef6 },
+          { kind: "box", w: 0.72, h: 0.13, d: 0.16, x: 0.04, y: 0.15, z: 0.19, color: 0xd8e2ec },
+          // Upper row of 3 stacked billet ingots
+          { kind: "box", w: 0.72, h: 0.13, d: 0.16, x: 0.04, y: 0.30, z: -0.19, color: 0xeaf2fa },
+          { kind: "box", w: 0.72, h: 0.13, d: 0.16, x: 0.04, y: 0.30, z: 0.00, color: 0xd0dce8 },
+          { kind: "box", w: 0.72, h: 0.13, d: 0.16, x: 0.04, y: 0.30, z: 0.19, color: 0xeaf2fa }
+        ]),
+
+        // Wooden EUR Shipping Pallet Base for Outbound Meridian Auto Cartons
+        agvPalletBase: buildMergedColoredGeo([
+          { kind: "box", w: 0.84, h: 0.035, d: 0.64, x: 0.04, y: 0.092, z: 0, color: 0x916b43 },
+          { kind: "box", w: 0.12, h: 0.075, d: 0.62, x: -0.32, y: 0.038, z: 0, color: 0x765532 },
+          { kind: "box", w: 0.12, h: 0.075, d: 0.62, x: 0.04, y: 0.038, z: 0, color: 0x765532 },
+          { kind: "box", w: 0.12, h: 0.075, d: 0.62, x: 0.40, y: 0.038, z: 0, color: 0x765532 }
+        ]),
+
+        // Freestanding Industrial Robotics QC / Supervisor SCADA Pedestal Console
+        supervisorConsole: buildMergedColoredGeo([
+          { kind: "box", w: 0.36, h: 0.04, d: 0.34, x: 0, y: 0.02, z: 0, color: 0x26303c },
+          { kind: "box", w: 0.08, h: 1.04, d: 0.08, x: 0, y: 0.54, z: 0, color: 0x1e252f },
+          { kind: "box", w: 0.42, h: 0.28, d: 0.12, x: 0, y: 1.12, z: 0.02, rx: -0.45, color: 0x2d3846 },
+          { kind: "box", w: 0.44, h: 0.028, d: 0.05, x: 0, y: 1.01, z: 0.09, color: 0xe6a825 }
         ])
       };
+      GEO.partStage3 = GEO.partStage3Gen1;
     }
 
     // ===================== Build Industrial Detroit Tier-1 Plant Architecture =====================
@@ -1677,14 +1934,29 @@
       floorMesh.receiveShadow = true;
       envGroup.add(floorMesh);
 
-      // 2. Center Pedestrian Safety Walkway (weathered safety-yellow border markings & diagonal ticks)
+      // 2. Safety-Yellow Pedestrian & AGV Plant Aisles (aligned with real open interior aisles!)
       const aisleW = W + 1.2;
-      const aisleGeo = makeTiledPlaneGeo(aisleW, 1.85, 3.6, 1.85);
-      const aisleMesh = new THREE.Mesh(aisleGeo, MAT.aisleDecal);
-      aisleMesh.rotation.x = -Math.PI / 2;
-      aisleMesh.position.set(W * 0.5, 0.005, H * 0.5);
-      aisleMesh.receiveShadow = true;
-      envGroup.add(aisleMesh);
+      const openAisles = FSIM.findOpenAisleRows(factoryState).filter(function (az) {
+        return az > 1.0 && az < H - 1.0;
+      });
+      const paintedAisles = [];
+      if (factoryState.stage >= 5 && openAisles.length >= 2) {
+        // Paint every wide interior Mega-Line AGV aisle (e.g. z=9.16, z=18.16)
+        for (let a = 0; a < openAisles.length; a++) {
+          if (openAisles[a] > 2.5 && openAisles[a] < H - 1.5) paintedAisles.push(openAisles[a]);
+        }
+      }
+      if (paintedAisles.length === 0) {
+        paintedAisles.push(H * 0.5);
+      }
+      for (let a = 0; a < paintedAisles.length; a++) {
+        const aisleGeo = makeTiledPlaneGeo(aisleW, 1.85, 3.6, 1.85);
+        const aisleMesh = new THREE.Mesh(aisleGeo, MAT.aisleDecal);
+        aisleMesh.rotation.x = -Math.PI / 2;
+        aisleMesh.position.set(W * 0.5, 0.005, paintedAisles[a]);
+        aisleMesh.receiveShadow = true;
+        envGroup.add(aisleMesh);
+      }
 
       // Safety-Yellow Painted Perimeter Walkway Aisle Markings
       const lineThick = 0.095;
@@ -2017,11 +2289,15 @@
       scene.add(ghostGroup);
     }
 
-    // ===================== GPU-Instanced 5,000-Part Pipeline =====================
+    // ===================== GPU-Instanced 5,000-Part Pipeline + Visual R&D Gen Switching =====================
     function initPartInstancedPools() {
       partPools = [];
-      const geos = [GEO.partStage0, GEO.partStage1, GEO.partStage2, GEO.partStage3];
-      const mats = [MAT.partStage0, MAT.partStage1, MAT.partStage2, MAT.partStage3];
+      const gen = factoryState ? (factoryState.productGen || 1) : 1;
+      activeProductGen = gen;
+      const st3Geo = gen === 3 ? GEO.partStage3Gen3 : gen === 2 ? GEO.partStage3Gen2 : GEO.partStage3Gen1;
+      const st3Mat = gen === 3 ? MAT.partStage3Gen3 : gen === 2 ? MAT.partStage3Gen2 : MAT.partStage3Gen1;
+      const geos = [GEO.partStage0, GEO.partStage1, GEO.partStage2, st3Geo];
+      const mats = [MAT.partStage0, MAT.partStage1, MAT.partStage2, st3Mat];
       for (let s = 0; s < 4; s++) {
         const im = new THREE.InstancedMesh(geos[s], mats[s], FSIM.MAX_PARTS);
         im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -2030,6 +2306,39 @@
         scene.add(im);
         partPools.push(im);
       }
+
+      // Dedicated 1-draw-call glowing cyan sensor LED overlay for Gen 3 EV Smart Manifolds
+      partStage3LedPool = new THREE.InstancedMesh(GEO.partStage3Gen3Led, MAT.partStage3Gen3Led, FSIM.MAX_PARTS);
+      partStage3LedPool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      partStage3LedPool.frustumCulled = false;
+      partStage3LedPool.count = 0;
+      partStage3LedPool.visible = (activeProductGen === 3);
+      scene.add(partStage3LedPool);
+    }
+
+    function applyProductGenVisuals(gen) {
+      const targetGen = Math.max(1, Math.min(3, Math.round(gen || 1)));
+      activeProductGen = targetGen;
+      if (partPools.length >= 4 && GEO && MAT) {
+        partPools[3].geometry = targetGen === 3 ? GEO.partStage3Gen3 : targetGen === 2 ? GEO.partStage3Gen2 : GEO.partStage3Gen1;
+        partPools[3].material = targetGen === 3 ? MAT.partStage3Gen3 : targetGen === 2 ? MAT.partStage3Gen2 : MAT.partStage3Gen1;
+      }
+      if (partStage3LedPool) {
+        partStage3LedPool.visible = (targetGen === 3);
+      }
+      updateProductGenHud();
+    }
+
+    function setProductGen(gen, silent) {
+      if (!factoryState) return null;
+      const res = FSIM.setProductGen(factoryState, gen, { manual: true });
+      applyProductGenVisuals(res.spec.gen);
+      syncInstancedParts();
+      const tel = FSIM.getTelemetry(factoryState);
+      updateAndonBoard(tel);
+      updateHudTelemetry(tel);
+      if (!silent) playSfx("sfx_ui_click");
+      return res.spec;
     }
 
     // Zero-allocation tight loop writing exact world matrices directly into InstancedMesh Float32Arrays
@@ -2042,6 +2351,7 @@
         partPools[2].instanceMatrix.array,
         partPools[3].instanceMatrix.array
       ];
+      const ledArr = (partStage3LedPool && activeProductGen === 3) ? partStage3LedPool.instanceMatrix.array : null;
 
       for (let i = 0; i < pool.highWater; i++) {
         if (!pool.active[i]) continue;
@@ -2063,11 +2373,21 @@
         arr[o + 13] = pool.y[i];
         arr[o + 14] = pool.z[i];
         arr[o + 15] = 1;
+
+        if (st === 3 && ledArr) {
+          for (let m = 0; m < 16; m++) ledArr[o + m] = arr[o + m];
+        }
       }
 
       for (let s = 0; s < 4; s++) {
         partPools[s].count = counts[s];
         partPools[s].instanceMatrix.needsUpdate = true;
+      }
+      if (partStage3LedPool) {
+        partStage3LedPool.count = activeProductGen === 3 ? counts[3] : 0;
+        if (activeProductGen === 3) {
+          partStage3LedPool.instanceMatrix.needsUpdate = true;
+        }
       }
     }
 
@@ -3018,7 +3338,320 @@
 
       scene.add(machineGroup);
       builtLayoutVersion = factoryState.layoutVersion;
+      rebuildAgvVisuals();
+      rebuildWorkerVisuals();
       renderer.shadowMap.needsUpdate = true;
+    }
+
+    // ===================== Animated 3D Autonomous Guided Vehicles (AGVs) =====================
+    function buildSingleAgvMesh() {
+      const root = new THREE.Group();
+
+      // Sleek yellow-and-charcoal low-profile AMR/AGV pallet-tug chassis
+      const chassis = new THREE.Mesh(GEO.agvBody, MAT.agvChassis);
+      chassis.castShadow = true;
+      chassis.receiveShadow = true;
+      root.add(chassis);
+
+      // 4 Spinning Rubber Caster Wheels with brushed steel hubs
+      const wheels = [];
+      const wheelCoords = [
+        [0.36, 0.095, -0.34],
+        [0.36, 0.095, 0.34],
+        [-0.36, 0.095, -0.34],
+        [-0.36, 0.095, 0.34]
+      ];
+      for (let i = 0; i < wheelCoords.length; i++) {
+        const wMesh = new THREE.Mesh(GEO.agvWheel, MAT.agvWheel);
+        wMesh.position.set(wheelCoords[i][0], wheelCoords[i][1], wheelCoords[i][2]);
+        root.add(wMesh);
+        wheels.push(wMesh);
+      }
+
+      // Glowing Blue Front & Rear Floor-Projection Safety Laser Strips + Bumper LED Bars
+      const laserFront = new THREE.Mesh(GEO.unitPlane, MAT.agvLaser);
+      laserFront.rotation.x = -Math.PI / 2;
+      laserFront.scale.set(0.76, 0.84, 1);
+      laserFront.position.set(0.94, 0.016, 0);
+      root.add(laserFront);
+
+      const laserRear = new THREE.Mesh(GEO.unitPlane, MAT.agvLaser);
+      laserRear.rotation.x = -Math.PI / 2;
+      laserRear.rotation.z = Math.PI;
+      laserRear.scale.set(0.46, 0.78, 1);
+      laserRear.position.set(-0.79, 0.016, 0);
+      root.add(laserRear);
+
+      const frontBar = new THREE.Mesh(GEO.unitBox, MAT.agvLaserBar);
+      frontBar.scale.set(0.035, 0.045, 0.62);
+      frontBar.position.set(0.585, 0.16, 0);
+      root.add(frontBar);
+
+      const rearBar = new THREE.Mesh(GEO.unitBox, MAT.agvLaserBar);
+      rearBar.scale.set(0.035, 0.045, 0.56);
+      rearBar.position.set(-0.585, 0.16, 0);
+      root.add(rearBar);
+
+      // Rotating Amber Safety Roof Beacon (dome + spinning bright reflector bar)
+      const beaconDome = new THREE.Mesh(GEO.beaconCyl, MAT.agvBeaconDome);
+      beaconDome.scale.set(1.18, 1.05, 1.18);
+      beaconDome.position.set(-0.50, 0.88, 0);
+      root.add(beaconDome);
+
+      const beaconSpin = new THREE.Group();
+      beaconSpin.position.set(-0.50, 0.88, 0);
+      const reflector = new THREE.Mesh(GEO.unitBox, MAT.agvBeaconCore);
+      reflector.scale.set(0.09, 0.095, 0.024);
+      beaconSpin.add(reflector);
+      root.add(beaconSpin);
+
+      // Cargo A: Inbound Aluminum Billet Crate Payload
+      const billetCargo = new THREE.Mesh(GEO.agvBilletCrate, MAT.agvBilletCrate);
+      billetCargo.position.set(0, 0.36, 0);
+      billetCargo.castShadow = true;
+      root.add(billetCargo);
+
+      // Cargo B: Outbound Shrink-Wrapped Meridian Auto Finished Shipping Pallet
+      const palletCargo = new THREE.Group();
+      palletCargo.position.set(0, 0.36, 0);
+      const pBase = new THREE.Mesh(GEO.agvPalletBase, MAT.agvChassis);
+      pBase.castShadow = true;
+      palletCargo.add(pBase);
+
+      // 2x2x2 Meridian Auto stamped cartons
+      for (let cy = 0; cy < 2; cy++) {
+        for (let cx = -1; cx <= 1; cx += 2) {
+          for (let cz = -1; cz <= 1; cz += 2) {
+            const carton = new THREE.Mesh(GEO.unitBox, MAT.meridianBox);
+            carton.scale.set(0.36, 0.25, 0.28);
+            carton.position.set(0.04 + cx * 0.19, 0.24 + cy * 0.26, cz * 0.15);
+            carton.castShadow = true;
+            palletCargo.add(carton);
+          }
+        }
+      }
+      // Glossy clear stretched shrink-wrap shell catching high-bay LED reflections
+      const wrap = new THREE.Mesh(GEO.unitBox, MAT.shrinkWrap);
+      wrap.scale.set(0.79, 0.56, 0.62);
+      wrap.position.set(0.04, 0.38, 0);
+      palletCargo.add(wrap);
+      root.add(palletCargo);
+
+      return {
+        root: root,
+        wheels: wheels,
+        beaconSpin: beaconSpin,
+        billetCargo: billetCargo,
+        palletCargo: palletCargo,
+        laserFront: laserFront,
+        laserRear: laserRear
+      };
+    }
+
+    function rebuildAgvVisuals() {
+      if (!scene || !factoryState) return;
+      if (agvGroup) {
+        scene.remove(agvGroup);
+      }
+      agvGroup = new THREE.Group();
+      agvGroup.name = "factory_agv_fleet";
+      agvVisuals = [];
+
+      if (!factoryState.agvs || factoryState.agvs.length === 0 || factoryState.agvLayoutVersion !== factoryState.layoutVersion) {
+        FSIM.rebuildAgvFleet(factoryState);
+      }
+      for (let i = 0; i < factoryState.agvs.length; i++) {
+        const a = factoryState.agvs[i];
+        const vis = buildSingleAgvMesh();
+        vis.id = a.id;
+        vis.root.position.set(a.x, 0, a.z);
+        vis.root.rotation.y = a.yaw;
+        vis.billetCargo.visible = (a.cargo === "billet_crate");
+        vis.palletCargo.visible = (a.cargo !== "billet_crate");
+        agvGroup.add(vis.root);
+        agvVisuals.push(vis);
+      }
+      scene.add(agvGroup);
+    }
+
+    function syncAgvVisuals(elapsed) {
+      if (!factoryState || !factoryState.agvs) return;
+      if (agvVisuals.length !== factoryState.agvs.length) {
+        rebuildAgvVisuals();
+      }
+      const pulse = 0.80 + Math.sin(elapsed * 5.2) * 0.14;
+      if (MAT && MAT.agvLaser) MAT.agvLaser.opacity = pulse;
+
+      for (let i = 0; i < agvVisuals.length; i++) {
+        const vis = agvVisuals[i];
+        const a = factoryState.agvs[i];
+        if (!a) continue;
+        vis.root.position.set(a.x, 0, a.z);
+        vis.root.rotation.y = a.yaw;
+        vis.beaconSpin.rotation.y = a.beaconAngle;
+        for (let w = 0; w < vis.wheels.length; w++) {
+          vis.wheels[w].rotation.z = -a.wheelAngle;
+        }
+        const isBillet = a.cargo === "billet_crate";
+        if (vis.billetCargo.visible !== isBillet) vis.billetCargo.visible = isBillet;
+        if (vis.palletCargo.visible === isBillet) vis.palletCargo.visible = !isBillet;
+      }
+    }
+
+    // ===================== Blender-Sculpted Plant-Floor Workers (crew_workers.glb) =====================
+    function rebuildWorkerVisuals() {
+      if (!scene || !factoryState) return;
+      if (workerGroup) {
+        // Shared GLB resources are tagged sharedCrewTemplate; never dispose them here -> guaranteed +0 GPU leaks!
+        scene.remove(workerGroup);
+      }
+      workerGroup = new THREE.Group();
+      workerGroup.name = "factory_plant_workers";
+      workerVisuals = [];
+
+      const assignments = FSIM.computeWorkerAssignments(factoryState);
+      const crewGlb = getCrewGlb();
+
+      for (let i = 0; i < assignments.length; i++) {
+        const w = assignments[i];
+
+        // Add freestanding QC/Supervisor SCADA pedestal console when Tier 3+ robot cell steps human out
+        if (w.hasSupervisorConsole && w.consolePos) {
+          const con = new THREE.Group();
+          con.position.set(w.consolePos.x, 0, w.consolePos.z);
+          // Face SCADA monitor cleanly toward the standing supervisor
+          con.rotation.y = Math.atan2(w.x - w.consolePos.x, w.z - w.consolePos.z);
+          const ped = new THREE.Mesh(GEO.supervisorConsole, MAT.agvChassis);
+          ped.castShadow = true;
+          con.add(ped);
+
+          const screen = new THREE.Mesh(GEO.unitPlane, MAT.scadaScreen);
+          screen.scale.set(0.36, 0.23, 1);
+          screen.position.set(0, 1.148, 0.082);
+          screen.rotation.x = -0.45;
+          con.add(screen);
+          workerGroup.add(con);
+        }
+
+        const src = crewGlb ? crewGlb.getObjectByName(w.archetype) : null;
+        if (!src) continue;
+
+        const holder = new THREE.Group();
+        holder.name = w.id;
+        holder.position.set(w.x, 0, w.z);
+        holder.rotation.y = w.rotY;
+
+        const clone = src.clone(true);
+        clone.scale.setScalar(0.96);
+        holder.add(clone);
+
+        const head = findPivotByPrefix(clone, "head");
+        const armL = findPivotByPrefix(clone, "arm_l");
+        const armR = findPivotByPrefix(clone, "arm_r");
+        const forearmL = findPivotByPrefix(clone, "forearm_l");
+        const forearmR = findPivotByPrefix(clone, "forearm_r");
+
+        // Natural industrial stance by role
+        if (w.animMode === "assembly") {
+          if (armL) armL.rotation.set(-0.46, 0.0, -0.08);
+          if (armR) armR.rotation.set(-0.50, 0.0, 0.08);
+          if (forearmL) forearmL.rotation.set(-0.22, 0.16, 0);
+          if (forearmR) forearmR.rotation.set(-0.26, -0.16, 0);
+          if (head) head.rotation.set(0.24, 0, 0);
+        } else if (w.animMode === "caliper_inspect") {
+          if (armL) armL.rotation.set(-0.48, 0.06, -0.14);
+          if (armR) armR.rotation.set(-0.54, -0.08, 0.14);
+          if (forearmL) forearmL.rotation.set(-0.42, 0.28, 0);
+          if (forearmR) forearmR.rotation.set(-0.44, -0.28, 0);
+          if (head) head.rotation.set(0.26, 0, 0);
+          // Gleaming brushed-steel vernier caliper held by QC Leak Tester inspector
+          const caliper = new THREE.Mesh(GEO.unitBox, MAT.steelLight);
+          caliper.scale.set(0.20, 0.028, 0.018);
+          caliper.position.set(0.02, 1.16, 0.34);
+          caliper.rotation.y = 0.24;
+          holder.add(caliper);
+        } else if (w.animMode === "qc_supervisor") {
+          if (armL) armL.rotation.set(-0.26, 0.0, -0.08);
+          if (armR) armR.rotation.set(-0.44, -0.06, 0.08);
+          if (forearmL) forearmL.rotation.set(-0.32, 0.18, 0);
+          if (forearmR) forearmR.rotation.set(-0.36, -0.12, 0);
+          if (head) head.rotation.set(0.14, 0, 0);
+        } else {
+          // CNC / Swiss G-code HMI operator
+          if (armL) armL.rotation.set(-0.24, 0.0, -0.08);
+          if (armR) armR.rotation.set(-0.46, -0.08, 0.10);
+          if (forearmL) forearmL.rotation.set(-0.28, 0.12, 0);
+          if (forearmR) forearmR.rotation.set(-0.34, -0.12, 0);
+          if (head) head.rotation.set(0.12, 0, 0);
+        }
+
+        workerGroup.add(holder);
+        workerVisuals.push({
+          id: w.id,
+          machineId: w.machineId,
+          animMode: w.animMode,
+          phase: w.phase,
+          root: holder,
+          head: head,
+          armL: armL,
+          armR: armR,
+          forearmL: forearmL,
+          forearmR: forearmR,
+          baseRotY: w.rotY
+        });
+      }
+
+      scene.add(workerGroup);
+    }
+
+    function animateWorkers(elapsed) {
+      for (let i = 0; i < workerVisuals.length; i++) {
+        const w = workerVisuals[i];
+        const m = factoryState && factoryState.machines ? factoryState.machines[w.machineId] : null;
+        const speed = (m && m.status === "running") ? 1.0 : 0.35;
+        const t = elapsed * 2.1 * speed + w.phase;
+
+        if (w.animMode === "assembly") {
+          if (w.armL) w.armL.rotation.x = -0.46 + Math.sin(t * 1.4) * 0.14;
+          if (w.armR) w.armR.rotation.x = -0.50 + Math.cos(t * 1.6) * 0.16;
+          if (w.forearmL) w.forearmL.rotation.x = -0.22 + Math.sin(t * 1.8) * 0.18;
+          if (w.forearmR) w.forearmR.rotation.x = -0.26 + Math.cos(t * 2.0) * 0.20;
+          if (w.head) {
+            w.head.rotation.x = 0.24 + Math.sin(t * 0.7) * 0.06;
+            w.head.rotation.y = Math.sin(t * 0.5) * 0.14;
+          }
+        } else if (w.animMode === "caliper_inspect") {
+          if (w.armL) w.armL.rotation.x = -0.48 + Math.sin(t * 0.9) * 0.08;
+          if (w.armR) w.armR.rotation.x = -0.54 + Math.cos(t * 1.2) * 0.10;
+          if (w.forearmR) w.forearmR.rotation.y = -0.28 + Math.sin(t * 1.5) * 0.12;
+          if (w.head) {
+            w.head.rotation.x = 0.22 + Math.sin(t * 0.8) * 0.08;
+            w.head.rotation.y = Math.sin(t * 0.65) * 0.18;
+          }
+        } else if (w.animMode === "qc_supervisor") {
+          // Glance smoothly between SCADA console screen and active 6-Axis robot arm
+          if (w.armR) w.armR.rotation.x = -0.44 + Math.sin(t * 1.3) * 0.10;
+          if (w.forearmR) w.forearmR.rotation.x = -0.36 + Math.sin(t * 2.2) * 0.10;
+          if (w.head) {
+            w.head.rotation.x = 0.08 + Math.sin(t * 0.55) * 0.14;
+            w.head.rotation.y = Math.sin(t * 0.45) * 0.26;
+          }
+        } else {
+          // CNC / Swiss G-code LCD monitoring & keypad input
+          if (w.armR) w.armR.rotation.x = -0.46 + Math.sin(t * 1.4) * 0.11;
+          if (w.forearmR) w.forearmR.rotation.x = -0.34 + Math.cos(t * 2.4) * 0.12;
+          if (w.head) {
+            w.head.rotation.x = 0.10 + Math.sin(t * 0.6) * 0.07;
+            w.head.rotation.y = -0.10 + Math.sin(t * 0.55) * 0.22;
+          }
+        }
+      }
+    }
+
+    function onCrewGlbReady() {
+      if (mounted && scene && factoryState) {
+        rebuildWorkerVisuals();
+      }
     }
 
     // ===================== Animate Robotics, Spindles, Belt Scroll, Sparks & Andon Board =====================
@@ -3097,8 +3730,10 @@
         }
       });
 
-      // 9. Update GPU-instanced machining & nutrunner sparks
+      // 9. Update GPU-instanced machining & nutrunner sparks + AGV fleet + sculpted plant workers
       updateSparks(dt);
+      syncAgvVisuals(elapsed);
+      animateWorkers(elapsed);
     }
 
     function updateAndonBoard(tel) {
@@ -3106,6 +3741,7 @@
       const g = andonCtx;
       const w = andonCanvas.width;
       const h = andonCanvas.height;
+      const pSpec = tel.productSpec || FSIM.getProductGenSpec(tel.productGen || 1);
 
       g.fillStyle = "#070c12";
       g.fillRect(0, 0, w, h);
@@ -3113,31 +3749,46 @@
       g.lineWidth = 6;
       g.strokeRect(8, 8, w - 16, h - 16);
 
+      // Top Title + Active Product Gen Telemetry Pill
       g.fillStyle = "#f7c774";
-      g.font = "bold 25px monospace";
-      g.fillText("EPIPHANY TIER-1 | " + tel.facilityName.toUpperCase() + " (" + tel.sqft.toUpperCase() + ")", 32, 52);
+      g.font = "bold 22px monospace";
+      g.fillText("EPIPHANY TIER-1 | " + tel.facilityName.toUpperCase(), 26, 48);
+
+      // Active Product Gen badge on top right
+      const genText = pSpec.code + ": " + pSpec.short.toUpperCase() + " ($" + pSpec.aspUsd + ")";
+      g.fillStyle = "#101b28";
+      g.fillRect(546, 18, 452, 42);
+      g.strokeStyle = pSpec.accentHex || "#38e094";
+      g.lineWidth = 2.5;
+      g.strokeRect(546, 18, 452, 42);
+      g.fillStyle = pSpec.accentHex || "#38e094";
+      g.font = "bold 21px monospace";
+      g.fillText(genText, 562, 46);
 
       const cols = [
-        { lbl: "OUTPUT RATE", val: tel.unitsPerHour.toLocaleString() + " U/HR", col: "#38e094" },
-        { lbl: "PLANT OEE", val: tel.oeePct.toFixed(1) + "%", col: tel.oeePct >= 75 ? "#38e094" : "#f7c774" },
+        { lbl: "UNITS/HR", val: tel.unitsPerHour.toLocaleString(), col: "#38e094" },
+        { lbl: "OEE %", val: tel.oeePct.toFixed(1) + "%", col: tel.oeePct >= 75 ? "#38e094" : "#f7c774" },
         { lbl: "LIVE PARTS", val: tel.activeParts.toLocaleString(), col: "#57bce8" },
-        { lbl: "BOTTLENECKS", val: tel.blockedCount > 0 ? (tel.blockedCount + " ALERT") : "CLEAR", col: tel.blockedCount > 0 ? "#ff5c52" : "#38e094" }
+        { lbl: "ACTIVE AGVS", val: String(tel.activeAgvs || 0) + " AMR", col: "#f7c774" },
+        { lbl: "PLANT STAFF", val: String(tel.plantStaffCount || 0) + " OPS", col: "#7fe8b7" }
       ];
+      const boxW = 186;
+      const gap = 10;
       for (let i = 0; i < cols.length; i++) {
-        const x = 32 + i * 246;
+        const x = 26 + i * (boxW + gap);
         g.fillStyle = "#101822";
-        g.fillRect(x, 76, 230, 148);
+        g.fillRect(x, 76, boxW, 152);
         g.strokeStyle = "rgba(186, 204, 224, 0.24)";
         g.lineWidth = 2;
-        g.strokeRect(x, 76, 230, 148);
+        g.strokeRect(x, 76, boxW, 152);
 
         g.fillStyle = "#8a99ab";
-        g.font = "bold 20px monospace";
-        g.fillText(cols[i].lbl, x + 16, 114);
+        g.font = "bold 17px monospace";
+        g.fillText(cols[i].lbl, x + 14, 112);
 
         g.fillStyle = cols[i].col;
-        g.font = "bold 40px monospace";
-        g.fillText(cols[i].val, x + 16, 182);
+        g.font = "bold 33px monospace";
+        g.fillText(cols[i].val, x + 14, 178);
       }
 
       // Subtle LED scanline sheen
@@ -3156,11 +3807,23 @@
       styleEl.textContent = [
         "#factoryHud { position: fixed; inset: 0; z-index: 22; pointer-events: none; font-family: var(--font-ui); }",
         "#factoryHud button, #factoryHud .fInteractive { pointer-events: auto; }",
-        ".fTopBar { position: fixed; top: 10px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: nowrap; }",
+        "#fTopHudStack { position: fixed; top: 10px; left: 12px; right: 12px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }",
+        ".fTopBar { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: nowrap; }",
+        ".fSubBar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; pointer-events: none; }",
         ".fCluster { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; pointer-events: auto; }",
         ".fSwitch { display: inline-flex; padding: 3px; border-radius: 10px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(8px); }",
         ".fSwitch button { border: 0; background: transparent; color: var(--ink-soft); padding: 6px 9px; border-radius: 7px; font: 600 11px/1 var(--font-ui); white-space: nowrap; transition: background 0.15s ease, color 0.15s ease; }",
         ".fSwitch button.active { background: linear-gradient(180deg, #e9a944 0%, #bd7e1f 100%); color: #120d06; font-weight: 700; }",
+        ".fGenBar { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border-radius: 10px; background: rgba(11, 16, 23, 0.92); border: 1px solid rgba(186, 204, 224, 0.18); backdrop-filter: blur(8px); pointer-events: auto; max-width: 100%; }",
+        ".fGenLbl { font: 700 9px/1 var(--font-mono); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.08em; padding: 0 3px; }",
+        ".fGenBtn { border: 1px solid rgba(186, 204, 224, 0.16); background: rgba(18, 25, 34, 0.85); color: var(--ink-soft); padding: 4px 8px; border-radius: 7px; font: 700 10px/1 var(--font-mono); white-space: nowrap; transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease; }",
+        ".fGenBtn:hover { border-color: rgba(230, 162, 60, 0.55); color: var(--ink); }",
+        ".fGenBtn.active.g1 { background: rgba(56, 201, 138, 0.22); border-color: rgba(56, 201, 138, 0.72); color: #6ef5b8; }",
+        ".fGenBtn.active.g2 { background: rgba(244, 190, 76, 0.24); border-color: rgba(244, 190, 76, 0.78); color: #ffe08a; }",
+        ".fGenBtn.active.g3 { background: rgba(56, 216, 255, 0.22); border-color: rgba(56, 216, 255, 0.78); color: #78f2ff; }",
+        ".fGenTag { font: 700 11px/1 var(--font-mono); color: #6ef5b8; padding: 0 4px; white-space: nowrap; }",
+        ".fGenTag.g2 { color: #ffe08a; }",
+        ".fGenTag.g3 { color: #78f2ff; }",
         ".fKpi { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: 9px; background: rgba(12, 17, 24, 0.90); border: 1px solid rgba(186, 204, 224, 0.16); backdrop-filter: blur(8px); white-space: nowrap; }",
         ".fKpi .l { font: 600 9px/1 var(--font-mono); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.06em; }",
         ".fKpi .v { font: 700 12px/1 var(--font-mono); color: var(--ink); font-variant-numeric: tabular-nums; }",
@@ -3207,13 +3870,16 @@
         ".fHint { position: fixed; left: 12px; bottom: 72px; padding: 5px 10px; border-radius: 8px; background: rgba(11, 16, 23, 0.80); border: 1px solid rgba(186, 204, 224, 0.14); font: 500 11px/1.2 var(--font-mono); color: var(--ink-soft); }",
         ".fCross { position: fixed; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 1.5px solid rgba(247, 199, 116, 0.85); box-shadow: 0 0 8px rgba(0,0,0,0.7); pointer-events: none; }",
         "@media (max-width: 1120px), (max-height: 460px) {",
-        "  .fTopBar { top: 6px; left: 6px; right: 6px; gap: 4px; flex-wrap: wrap; }",
+        "  #fTopHudStack { top: 6px; left: 6px; right: 6px; gap: 4px; }",
+        "  .fTopBar { gap: 4px; flex-wrap: wrap; }",
+        "  .fSubBar { gap: 4px; }",
         "  .fCluster { flex-wrap: wrap; }",
         "  .fKpi { padding: 4px 6px; } .fKpi .v { font-size: 11px; }",
         "  .fBtn { padding: 5px 7px; font-size: 11px; }",
+        "  .fGenBar { padding: 2px 5px; gap: 4px; } .fGenBtn { padding: 3px 6px; font-size: 10px; } .fGenTag { font-size: 10px; }",
         "  .fPaletteWrap { bottom: 6px; padding: 4px 6px; } .fTileBtn { min-width: 68px; padding: 4px 6px; }",
         "  .fHint { display: none; }",
-        "  #fInspector { top: 46px; right: 6px; width: min(300px, calc(100vw - 12px)); max-height: calc(100vh - 110px); padding: 10px; }",
+        "  #fInspector { top: 82px; right: 6px; width: min(300px, calc(100vw - 12px)); max-height: calc(100vh - 140px); padding: 10px; }",
         "}"
       ].join("\n");
       document.head.appendChild(styleEl);
@@ -3224,24 +3890,37 @@
       hudRoot = document.createElement("div");
       hudRoot.id = "factoryHud";
       hudRoot.innerHTML = [
-        '<div class="fTopBar">',
-        '  <div class="fCluster">',
-        '    <div class="fSwitch">',
-        '      <button type="button" id="fGoGarage">Act 1 Garage</button>',
-        '      <button type="button" id="fStayFactory" class="active">Act 3+ Factory Floor</button>',
+        '<div id="fTopHudStack">',
+        '  <div class="fTopBar">',
+        '    <div class="fCluster">',
+        '      <div class="fSwitch">',
+        '        <button type="button" id="fGoGarage">Act 1 Garage</button>',
+        '        <button type="button" id="fStayFactory" class="active">Act 3+ Factory Floor</button>',
+        '      </div>',
+        '      <div class="fKpi amber"><span class="l">Stage</span><span class="v" id="fKpiStage">2: Shop</span></div>',
+        '      <div class="fKpi emerald"><span class="l">Cash</span><span class="v" id="fKpiCash">$2,400</span></div>',
+        '      <div class="fKpi emerald"><span class="l">Units/Hr</span><span class="v" id="fKpiUph">0</span></div>',
+        '      <div class="fKpi"><span class="l">OEE</span><span class="v" id="fKpiOee">0%</span></div>',
+        '      <div class="fKpi cyan"><span class="l">Live Parts</span><span class="v" id="fKpiParts">0</span></div>',
+        '      <div class="fKpi"><span class="l">FPS</span><span class="v" id="fKpiFps">60</span></div>',
         '    </div>',
-        '    <div class="fKpi amber"><span class="l">Stage</span><span class="v" id="fKpiStage">2: Shop</span></div>',
-        '    <div class="fKpi emerald"><span class="l">Cash</span><span class="v" id="fKpiCash">$2,400</span></div>',
-        '    <div class="fKpi emerald"><span class="l">Units/Hr</span><span class="v" id="fKpiUph">0</span></div>',
-        '    <div class="fKpi"><span class="l">OEE</span><span class="v" id="fKpiOee">0%</span></div>',
-        '    <div class="fKpi cyan"><span class="l">Live Parts</span><span class="v" id="fKpiParts">0</span></div>',
-        '    <div class="fKpi"><span class="l">FPS</span><span class="v" id="fKpiFps">60</span></div>',
+        '    <div class="fCluster">',
+        '      <button type="button" class="fBtn" id="fToggleBlueprint">B: Blueprint Layout</button>',
+        '      <button type="button" class="fBtn surge" id="fPresetMega">3,000+ Mega-Line</button>',
+        '      <button type="button" class="fBtn" id="fPresetStarter">Starter Lines</button>',
+        '      <button type="button" class="fBtn" id="fBtnMute">' + (isMutedOpt() ? "SFX Off" : "SFX On") + '</button>',
+        '    </div>',
         '  </div>',
-        '  <div class="fCluster">',
-        '    <button type="button" class="fBtn" id="fToggleBlueprint">B: Blueprint Layout</button>',
-        '    <button type="button" class="fBtn surge" id="fPresetMega">2,500+ Mega-Line</button>',
-        '    <button type="button" class="fBtn" id="fPresetStarter">Starter Lines</button>',
-        '    <button type="button" class="fBtn" id="fBtnMute">' + (isMutedOpt() ? "SFX Off" : "SFX On") + '</button>',
+        '  <div class="fSubBar">',
+        '    <div class="fGenBar" id="fProductGenBar">',
+        '      <span class="fGenLbl">R&D SKU</span>',
+        '      <button type="button" class="fGenBtn g1 active" id="fGenBtn1" data-gen="1">GEN 1</button>',
+        '      <button type="button" class="fGenBtn g2" id="fGenBtn2" data-gen="2">GEN 2</button>',
+        '      <button type="button" class="fGenBtn g3" id="fGenBtn3" data-gen="3">GEN 3</button>',
+        '      <span class="fGenTag g1" id="fGenReadout">GEN 1: ThermoLock-82 ($118)</span>',
+        '    </div>',
+        '    <div class="fKpi amber fInteractive"><span class="l">AGVs</span><span class="v" id="fKpiAgvs">2</span></div>',
+        '    <div class="fKpi emerald fInteractive"><span class="l">Staff</span><span class="v" id="fKpiStaff">6</span></div>',
         '  </div>',
         '</div>',
         '<div class="fCross" id="fCrosshair"></div>',
@@ -3252,6 +3931,7 @@
 
       document.body.appendChild(hudRoot);
       renderBuildPalette();
+      updateProductGenHud();
 
       document.getElementById("fGoGarage").addEventListener("click", function () {
         onExitToGarage();
@@ -3265,12 +3945,32 @@
       document.getElementById("fPresetStarter").addEventListener("click", function () {
         loadStarterPreset();
       });
+      hudRoot.querySelectorAll("[data-gen]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const gNum = parseInt(btn.getAttribute("data-gen"), 10);
+          setProductGen(gNum, false);
+        });
+      });
       const muteBtn = document.getElementById("fBtnMute");
       if (muteBtn && toggleMuteOpt) {
         muteBtn.addEventListener("click", function () {
           const m = toggleMuteOpt();
           muteBtn.textContent = m ? "SFX Off" : "SFX On";
         });
+      }
+    }
+
+    function updateProductGenHud() {
+      if (!hudRoot) return;
+      const spec = FSIM.getProductGenSpec(activeProductGen);
+      for (let g = 1; g <= 3; g++) {
+        const b = document.getElementById("fGenBtn" + g);
+        if (b) b.classList.toggle("active", g === spec.gen);
+      }
+      const tag = document.getElementById("fGenReadout");
+      if (tag) {
+        tag.textContent = spec.tag;
+        tag.className = "fGenTag g" + spec.gen;
       }
     }
 
@@ -3435,6 +4135,13 @@
       if (partsEl) partsEl.textContent = tel.activeParts.toLocaleString();
       const fpsEl = document.getElementById("fKpiFps");
       if (fpsEl) fpsEl.textContent = String(Math.round(fpsAvg));
+      const agvEl = document.getElementById("fKpiAgvs");
+      if (agvEl) agvEl.textContent = String(tel.activeAgvs || 0);
+      const staffEl = document.getElementById("fKpiStaff");
+      if (staffEl) staffEl.textContent = String(tel.plantStaffCount || 0);
+      if (tel.productGen && tel.productGen !== activeProductGen) {
+        applyProductGenVisuals(tel.productGen);
+      }
       if (selectedMachineId !== null) renderInspector();
     }
 
@@ -3509,6 +4216,7 @@
     function loadStarterPreset() {
       const simS = getSimState();
       factoryState = FSIM.createStarterFactory(Math.max(2, (simS && simS.stage) || 2));
+      FSIM.syncProductGenFromSim(factoryState, simS);
       selectedMachineId = null;
       fpPos.set(2.55, 1.68, 6.25);
       fpYaw = -1.42;
@@ -3517,25 +4225,31 @@
       bpDist = 17.5;
       buildEnvironment();
       rebuildFactoryScene();
+      applyProductGenVisuals(factoryState.productGen);
       syncInstancedParts();
       renderInspector();
-      updateAndonBoard(FSIM.getTelemetry(factoryState));
+      const tel = FSIM.getTelemetry(factoryState);
+      updateAndonBoard(tel);
+      updateHudTelemetry(tel);
       playSfx("sfx_metal_fit");
     }
 
     function loadMegaLinePreset() {
       factoryState = FSIM.createMegaLineFactory();
       selectedMachineId = null;
-      fpPos.set(5.0, 2.6, 12.0);
-      fpYaw = -1.48;
-      fpPitch = -0.16;
+      fpPos.set(4.6, 2.5, 9.16);
+      fpYaw = -1.46;
+      fpPitch = -0.14;
       bpTarget.set(factoryState.width * 0.5, 0, factoryState.height * 0.5);
       bpDist = 30.0;
       buildEnvironment();
       rebuildFactoryScene();
+      applyProductGenVisuals(factoryState.productGen);
       syncInstancedParts();
       renderInspector();
-      updateAndonBoard(FSIM.getTelemetry(factoryState));
+      const tel = FSIM.getTelemetry(factoryState);
+      updateAndonBoard(tel);
+      updateHudTelemetry(tel);
       playSfx("sfx_order_chime");
     }
 
@@ -3829,12 +4543,14 @@
       } else if (simS && simS.stage > factoryState.stage) {
         FSIM.expandFactoryGrid(factoryState, simS.stage);
       }
+      FSIM.syncProductGenFromSim(factoryState, simS);
 
       buildEnvironment();
       buildGhostPreview();
       initPartInstancedPools();
       initSparkPool();
       rebuildFactoryScene();
+      applyProductGenVisuals(factoryState.productGen);
       syncInstancedParts();
       buildFactoryHud();
       bindInputEvents();
@@ -3879,6 +4595,7 @@
       for (let i = 0; i < partPools.length; i++) {
         if (partPools[i] && partPools[i].dispose) partPools[i].dispose();
       }
+      if (partStage3LedPool && partStage3LedPool.dispose) partStage3LedPool.dispose();
       if (convInstFrame && convInstFrame.dispose) convInstFrame.dispose();
       if (convInstBelt && convInstBelt.dispose) convInstBelt.dispose();
       if (convInstMag && convInstMag.dispose) convInstMag.dispose();
@@ -3890,6 +4607,8 @@
         pmremTarget.dispose();
         pmremTarget = null;
       }
+      if (agvGroup && scene) scene.remove(agvGroup);
+      if (workerGroup && scene) scene.remove(workerGroup);
 
       clearEnvResources();
       clearMachineResources();
@@ -3901,6 +4620,11 @@
       ownedMats.length = 0;
 
       partPools = [];
+      partStage3LedPool = null;
+      agvGroup = null;
+      agvVisuals = [];
+      workerGroup = null;
+      workerVisuals = [];
       convInstFrame = null;
       convInstBelt = null;
       convInstMag = null;
@@ -3943,6 +4667,10 @@
       if (dt > 0) fpsAvg = fpsAvg * 0.90 + (1 / dt) * 0.10;
 
       const simS = getSimState();
+      FSIM.syncProductGenFromSim(factoryState, simS);
+      if (factoryState.productGen !== activeProductGen) {
+        applyProductGenVisuals(factoryState.productGen);
+      }
       const stepRes = FSIM.stepFactory(factoryState, dt, simS);
       if (stepRes.shippedDelta > 0) {
         onSimStateDelta({
@@ -4024,6 +4752,7 @@
       mount: mount,
       unmount: unmount,
       isMounted: function () { return mounted; },
+      onCrewGlbReady: onCrewGlbReady,
       tickAndRender: tickAndRender,
       setViewMode: setViewMode,
       getViewMode: function () { return viewMode; },
@@ -4032,6 +4761,22 @@
       getFps: function () { return Math.round(fpsAvg); },
       loadStarterPreset: loadStarterPreset,
       loadMegaLinePreset: loadMegaLinePreset,
+      setProductGen: function (gen) { return setProductGen(gen, true); },
+      getProductGen: function () { return activeProductGen; },
+      getAgvCount: function () { return agvVisuals.length; },
+      getAgvStates: function () {
+        return factoryState && factoryState.agvs
+          ? factoryState.agvs.map(function (a) {
+              return { id: a.id, x: a.x, z: a.z, yaw: a.yaw, state: a.state, cargo: a.cargo, totalTrips: a.totalTrips };
+            })
+          : [];
+      },
+      getWorkerCount: function () { return workerVisuals.length; },
+      getWorkerStates: function () {
+        return factoryState && factoryState.workerAssignments
+          ? factoryState.workerAssignments.slice()
+          : [];
+      },
       setCameraPose: function (pos, look) {
         if (!mounted) return;
         if (viewMode === "fp") {
