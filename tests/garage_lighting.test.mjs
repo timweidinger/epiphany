@@ -5,30 +5,54 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const GL = require("../garage_lighting.js");
 
-const vec = () => ({ x: 0, y: 0, z: 0, set(x, y, z) { Object.assign(this, { x, y, z }); } });
-const col = () => ({ hex: 0, setHex(h) { this.hex = h; } });
-const light = () => ({ intensity: 1, position: vec(), color: col(), groundColor: col(), target: { position: vec(), updateMatrixWorld() {} }, shadow: {} });
+const vec = () => ({ x: 0, y: 0, z: 0, set(x, y, z) { Object.assign(this, { x, y, z }); return this; }, copy(v) { return this.set(v.x, v.y, v.z); } });
+class Light {
+  constructor(color, intensity, ...rest) {
+    this.intensity = intensity; this.rest = rest; this.visible = true; this.position = vec();
+    this.color = { setRGB: (r, g, b) => { this.rgb = [r, g, b]; } };
+    this.target = { position: vec(), updateMatrixWorld() {} };
+    this.shadow = {};
+  }
+  lookAt(x, y, z) { this.aim = [x, y, z]; }
+}
+const THREE = { SpotLight: class extends Light { get kind() { return "spot"; } }, DirectionalLight: class extends Light { get kind() { return "sun"; } } };
+const TPT = { ShapedAreaLight: class extends Light { get kind() { return "area"; } } };
 
-test("garage lighting puts the key at the shop fixture with shadows and rebalances per time of day", () => {
-  const names = ["hemiLight", "benchSpot", "edisonLight", "shelfAccentLight", "windowLight", "dawnDoorLight", "bayWarmLight", "dynoBenchKey"];
-  const lights = Object.fromEntries(names.map((n) => [n, light()]));
-  const shadowed = [];
-  const scene = { environmentIntensity: 1 };
-  const rig = GL.install({ scene, lights, lookdev: { applyCleanShadowBias: (l) => { l.castShadow = true; shadowed.push(l); } } });
+test("every fixture emits the same flux in raster and in the path tracer", () => {
+  const K = GL.LUMEN_SCALE;
+  for (const f of GL.FIXTURES.dawn) {
+    if (f.kind === "tube_pair") {
+      assert.ok(Math.abs(GL.rasterIntensity(f) * Math.PI - f.lumens * K) < 1e-9, f.id + " raster");
+      assert.ok(Math.abs(GL.areaLuminance(f) * Math.PI * f.size[0] * f.size[1] - f.lumens * K) < 1e-9, f.id + " path traced");
+    } else if (f.kind === "shaded_bulb") {
+      const cone = 2 * Math.PI * (1 - Math.cos(f.halfAngleDeg * Math.PI / 180));
+      const flux = f.shadeEfficiency * f.lumens * K;
+      assert.ok(Math.abs(GL.rasterIntensity(f) * cone - flux) < 1e-9, f.id + " raster");
+      assert.ok(Math.abs(GL.areaLuminance(f) * Math.PI * Math.PI * f.radius * f.radius - flux) < 1e-9, f.id + " path traced");
+    }
+  }
+});
 
-  assert.deepEqual([lights.bayWarmLight.position.x, lights.bayWarmLight.position.y, lights.bayWarmLight.position.z], GL.SHOP_FIXTURE);
-  assert.ok(shadowed.includes(lights.bayWarmLight) && shadowed.includes(lights.benchSpot));
-  assert.equal(scene.environmentIntensity, GL.BALANCE.night.environment);
-  assert.equal(lights.shelfAccentLight.intensity, 0, "unmotivated fills are off at night");
-  assert.equal(rig.lightMapScale, GL.LIGHTMAP_SCALE);
+test("the shop tubes set the white balance and the tungsten lamp renders warmer", () => {
+  assert.deepEqual(GL.kelvinRgb(GL.WHITE_BALANCE_K), [1, 1, 1]);
+  const lamp = GL.kelvinRgb(2700);
+  assert.equal(lamp[0], 1);
+  assert.ok(lamp[2] < lamp[1] && lamp[1] < 1);
+});
 
+test("raster and the path tracer get exactly the fixture list, with the sun only at dawn", () => {
+  const added = [];
+  const scene = { add: (o) => added.push(o), environmentIntensity: 1 };
+  const rig = GL.install({ THREE, scene, lookdev: { applyCleanShadowBias: (l) => { l.castShadow = true; } } });
+  const lights = Object.values(rig.lights);
+  assert.equal(lights.length, GL.FIXTURES.dawn.length, "one raster light per fixture, no fills");
+  assert.ok(lights.every((l) => l.castShadow), "every fixture casts shadows");
+
+  assert.equal(rig.lights.sun.visible, false);
+  assert.equal(rig.buildPathTracerLights(THREE, TPT).length, GL.FIXTURES.night.length);
   rig.apply(true);
-  assert.equal(scene.environmentIntensity, GL.BALANCE.morning.environment);
-  assert.equal(lights.bayWarmLight.intensity, GL.BALANCE.morning.overheadKey);
-  assert.equal(lights.windowLight.color.hex, 0xffd9a8, "morning window light is a low-sun warm, not amber");
-  const t = lights.windowLight.target.position;
-  assert.deepEqual([t.x, t.y, t.z], [0.9, 1.0, -3.0], "the low sun lands where the player sees it");
-  assert.equal(lights.windowLight.intensity, GL.BALANCE.morning.windowLight);
-  rig.apply(false);
-  assert.deepEqual([t.x, t.y, t.z], [0, 0, 0], "night restores the moonlight aim");
+  assert.equal(rig.lights.sun.visible, true);
+  const pt = rig.buildPathTracerLights(THREE, TPT);
+  assert.equal(pt.length, GL.FIXTURES.dawn.length);
+  assert.equal(pt.filter((l) => l.kind === "sun")[0].intensity, rig.lights.sun.intensity, "same sun in both renderers");
 });

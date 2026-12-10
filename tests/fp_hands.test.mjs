@@ -70,3 +70,17 @@ test("every grip a part can name has bones and a socket for both hands", () => {
     }
   }
 });
+
+test("the hands model has the bones the poses drive, all with identity rest rotations (fp_hands.js assumes it)", () => {
+  const glb = fs.readFileSync(path.join(ROOT, "assets/fp_hands.glb"));
+  const gltf = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString("utf8"));
+  const joints = gltf.skins.flatMap((s) => s.joints).map((j) => gltf.nodes[j]);
+  const names = new Set(joints.map((n) => n.name));
+  for (const j of joints) assert.ok(near(j.rotation || [0, 0, 0, 1], [0, 0, 0, 1]), `${j.name} has a rest rotation`);
+  for (const [grip, sides] of Object.entries(POSES.poses)) {
+    for (const [side, p] of Object.entries(sides)) {
+      for (const bone of Object.keys(p.bones)) assert.ok(names.has(bone), `${grip} ${side}: ${bone} missing from the model`);
+    }
+  }
+  for (const s of ["l", "r"]) for (const b of ["forearm", "wrist", "lowerarm01"]) assert.ok(names.has(`${b}_${s}`), `${b}_${s}`);
+});

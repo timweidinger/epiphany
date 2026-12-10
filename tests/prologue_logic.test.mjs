@@ -129,3 +129,9 @@ test("A prologue save resumes at the start of its scene's space, and damaged one
     assert.equal(sim.loadState(JSON.stringify(day0)).state.day, 1, "only the prologue runs on day 0");
   });
 });
+
+test("The hand-packing switch is off by default and reads the same values as the prologue switch", () => {
+  assert.equal(sim.isHandPackEnabled(), false);
+  assert.equal(sim.setHandPackEnabled("1"), true);
+  assert.equal(sim.setHandPackEnabled(null), false);
+});
