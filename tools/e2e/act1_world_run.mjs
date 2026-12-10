@@ -53,6 +53,8 @@ async function boot() {
 }
 async function waitGarage() {
   await page.waitForFunction(() => window.__EPIPHANY__.getWorldProbe().scene.glbGarageLoaded, null, { timeout: 90000 }).catch(() => {});
+  // The garage loading screen covers the page until the garage is ready.
+  await page.waitForFunction(() => !window.__EPIPHANY__.isGarageReady || window.__EPIPHANY__.isGarageReady() || window.__EPIPHANY__.getState().phase === "title", null, { timeout: 90000 }).catch(() => {});
   await page.waitForTimeout(800);
 }
 const probe = () => page.evaluate(() => window.__EPIPHANY__.getWorldProbe());
