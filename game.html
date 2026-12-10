@@ -1511,7 +1511,7 @@ window.EPI_BOOT = (function () {
   "use strict";
   // The external scripts below, in order. tests/performance_engine.test.mjs keeps this list in step with the tags.
   // The later-act scripts in #laterActScripts join it through addCodeFiles when those acts are unlocked.
-  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js"];
+  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js"];
   const WEIGHTS = { code: 0.25, models: 0.55, gpu: 0.12, frames: 0.08 };
   const frac = { code: 0, models: 0, gpu: 0, frames: 0 };
   const label = { code: "", models: "", gpu: "", frames: "" };
@@ -1959,6 +1959,9 @@ window.EPI_BOOT = (function () {
 })();
 </script>
 <script src="audio_spatial.js"></script>
+<script src="act1_story.js"></script>
+<script src="act1_discovery.js"></script>
+<script src="act1_stage2.js"></script>
 <script src="assembly_verbs.js"></script>
 <script src="epiphany_hud.js"></script>
 <script src="garage_world.js"></script>
@@ -5697,7 +5700,7 @@ window.EPI_BOOT = (function () {
         const bayPoint = new THREE.Vector3();
         const engineBay = { object: carObj, box: new THREE.Box3(new THREE.Vector3(-0.78, 0.45, -2.08), new THREE.Vector3(0.78, 1.0, -1.12)) };
         const inEngineBay = function (p) { return engineBay.box.containsPoint(carObj.worldToLocal(bayPoint.copy(p))); };
-        if (carObj) interactables.push({ id: "sedan", label: "Engine bay", mesh: carObj, acceptHit: inEngineBay, hitBox: engineBay, action: function () {
+        if (carObj && !act1Enabled) interactables.push({ id: "sedan", label: "Engine bay", mesh: carObj, acceptHit: inEngineBay, hitBox: engineBay, action: function () {
           AudioMgr.playSfx("sfx_metal_pick");
           showSubtitle("Workbench Notes", "2010s 4-cylinder commuter sedan. Cold-start oil friction steals 13%+ efficiency in the first 8 minutes. ThermoLock-82 splices into the 19 mm upper coolant bypass hose.");
         }});
@@ -5710,6 +5713,25 @@ window.EPI_BOOT = (function () {
         Promise.resolve(FP.prepareOccluders(root)).then(function () { garageAssetDone("occluders"); }, function () { garageAssetDone("occluders"); });
         applyTimeOfDayLighting(state.timeOfDay !== "night");
         syncPartVisuals();
+        if (act1Enabled) {
+          act1rt = window.EPIPHANY_ACT1.create({
+            THREE: THREE, scene: scene, camera: camera, renderer: renderer, root: root, interactables: interactables,
+            audio: AudioMgr,
+            gameTime: GameTime,
+            getFp: function () { const p = FP.getPose(); return { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, eyeY: p.eyeY }; },
+            setFp: function (x, z, yaw, pitch) { FP.setPose({ x: x, z: z, yaw: yaw, pitch: pitch }); },
+            isFp: function () { return cameraMode === "fp" && state.phase !== "title"; },
+            applyTimeOfDay: applyTimeOfDayLighting,
+            getState: function () { return state; },
+            setState: function (next) { state = next; saveState(); syncGarageWorld(); updateHud(); }
+          });
+          window.EPIPHANY_ACT1.rt = act1rt;
+          // While the discovery plays, the later acts' stations offer nothing.
+          interactables.forEach(function (t) {
+            if (["workbench", "dyno", "ship", "phone", "house_door"].indexOf(t.id) !== -1) t.enabled = function () { return !act1rt.isActive(); };
+          });
+          if (act1WantsBegin) act1rt.begin();
+        }
       }, trackGarageModelBytes("assets/garage.glb"), function (err) {
         console.error("[garage] garage.glb failed to load", err);
         garageAssetsFailed.add("assets/garage.glb");
@@ -6416,6 +6438,8 @@ window.EPI_BOOT = (function () {
     const sealed = w.shipBox === "sealed";
     if (!sealed) shipPackAnim = false;
     assemblyRoot.visible = w.benchValve;
+    // In the discovery story the machined parts are not in the garage until their box is opened.
+    for (let i = 1; i <= 20; i++) if (partMeshes[i]) partMeshes[i].visible = w.parts[i] !== "not_arrived";
     dynoReplicaHolder.visible = w.dynoValve;
     dynoValveMount.visible = false;
     packedValvePreview.visible = false;
@@ -6479,6 +6503,9 @@ window.EPI_BOOT = (function () {
 
   // ===================== First-Person Movement, Dual Look & Smooth Camera Rig =====================
   let cameraMode = "fp"; // fp | workbench | dyno | ship | phone
+  const act1Enabled = !!(window.EPIPHANY_ACT1 && window.EPIPHANY_ACT1.enabled());
+  let act1rt = null;
+  let act1WantsBegin = false;
   let customCamOverride = null; // { pos: Vector3, look: Vector3 } for deterministic macro inspection
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
@@ -8360,15 +8387,20 @@ window.EPI_BOOT = (function () {
     AudioMgr.playMusic("m_opening");
     AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
-    // The narrator starts once the loading screen lifts, timed from that moment.
-    whenGarageReady(function () {
-      GameTime.after(0.75, function () {
-        if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
-          AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
-          AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.", { maxWaitS: 30 });
-        }
+    if (act1Enabled) {
+      act1WantsBegin = true;
+      if (act1rt) act1rt.begin();
+    } else {
+      // The narrator starts once the loading screen lifts, timed from that moment.
+      whenGarageReady(function () {
+        GameTime.after(0.75, function () {
+          if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
+            AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
+            AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.", { maxWaitS: 30 });
+          }
+        });
       });
-    });
+    }
     saveState(true);
   }
 
@@ -8697,7 +8729,7 @@ window.EPI_BOOT = (function () {
     const nextPart = SIM.getNextPart(state);
     const nextByButton = !handsOn || (nextPart && nextPart.needsTorque);
     if (ghostMesh) {
-      ghostMesh.visible = !torqueStagedIdx && !!nextByButton;
+      ghostMesh.visible = !torqueStagedIdx && !!nextByButton && garageWorld.nextPartGhost;
       MAT.ghost.opacity = 0.28 + Math.sin(elapsed * 4.5) * 0.14;
     }
     if (nextByButton && nextPart && partMeshes[nextPart.idx] && !partAnims[nextPart.idx]) {
@@ -8867,6 +8899,8 @@ window.EPI_BOOT = (function () {
       activePhoneHalo.material.opacity = 0;
     }
 
+    if (act1rt) act1rt.update(dt, elapsed);
+
     // 8. Camera Movement, Smooth Station Transitions & 35mm Optical Focus
     if (customCamOverride) {
       camera.position.copy(customCamOverride.pos);
@@ -8887,6 +8921,13 @@ window.EPI_BOOT = (function () {
         camera.lookAt(0.0, 1.15, -2.05);
         if (lookdevPipeline) lookdevPipeline.setFocus(2.85, 1.28);
       }
+    } else if (act1rt && cameraMode === "fp" && act1rt.cameraOverride(camera, dt)) {
+      // A discovery close-up: the story runtime owns the camera and picks its own target (E acts on it there).
+      const act1Hit = act1rt.stationTarget();
+      document.getElementById("crosshair").classList.toggle("hot", !!act1Hit);
+      document.getElementById("interactPrompt").classList.toggle("hidden", !act1Hit);
+      if (act1Hit) document.getElementById("interactText").textContent = act1Hit.label;
+      if (lookdevPipeline) lookdevPipeline.setFocus(act1rt.focusDistance(), 1.24);
     } else if (cameraMode === "fp") {
       const endingCard = document.getElementById("act1Ending");
       const modalOpen = saveDrawerOpen ||
@@ -8895,8 +8936,12 @@ window.EPI_BOOT = (function () {
         (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen());
       const aim = FP.update(frameSec, !modalOpen);
       camera.getWorldDirection(smoothLook).add(camera.position);
-      // 35mm focus follows the surface under the crosshair
-      if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.5, Math.min(4.2, aim.aimDistance)), aim.target ? 1.24 : 1.30);
+      // 35mm focus follows the surface under the crosshair, or a paper held up to read in Act 1
+      const heldFocus = act1rt ? act1rt.heldFocus() : 0;
+      if (lookdevPipeline) {
+        if (heldFocus) lookdevPipeline.setFocus(heldFocus, 1.12);
+        else lookdevPipeline.setFocus(Math.max(0.5, Math.min(4.2, aim.aimDistance)), aim.target ? 1.24 : 1.30);
+      }
     } else if (cameraMode === "workbench") {
       const expEase = explodedAnim * explodedAnim * (3 - 2 * explodedAnim);
       const glbSpread = glbThermolockLoaded ? 1.0 : 0.0;
