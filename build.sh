@@ -187,6 +187,7 @@ fi
 [ -f epiphany_perf.js ] && cp epiphany_perf.js dist/epiphany_perf.js
 [ -f garage_lighting.js ] && cp garage_lighting.js dist/garage_lighting.js
 [ -f act1_materials.js ] && cp act1_materials.js dist/act1_materials.js
+[ -f car_steam.js ] && cp car_steam.js dist/car_steam.js
 [ -f valve_finish.js ] && cp valve_finish.js dist/valve_finish.js
 if [ -f pbr_textures_shaders.js ]; then
   PBR_ESBUILD="$(command -v esbuild || true)"
@@ -241,6 +242,8 @@ manifest = {
     "glbs": glbs,
     # Sizes for the loading screen byte bar when a server sends no Content-Length
     "glbBytes": {g: os.path.getsize(os.path.join("dist", g)) for g in glbs},
+    # Model, contract and sky files a space loader may fetch ahead, with their sizes; a file not listed is not shipped
+    "assetBytes": {a: os.path.getsize(os.path.join("dist", a)) for a in sorted(os.path.relpath(p, "dist").replace("\\", "/") for p in glob.glob("dist/assets/**/*.*", recursive=True) if p.endswith((".glb", ".json", ".hdr")))},
     "audio": audio,
     "concept": concept,
     "thermolockSpec": thermolock_spec,
@@ -265,13 +268,13 @@ open("dist/index.html", "w", encoding="utf-8").write(out)
 '
 
 # Enforce zero em dashes and American English spelling
-if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js act1_story.js act1_discovery.js act1_stage2.js fp_controls.js tools/build_collision.mjs globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js assembly_verbs.js epiphany_hud.js garage_world.js plant_3d.js tools/blender/plant_lot.py tools/blender/plant_entrance.py tools/blender/plant_common.py prologue_standins.js tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/garage_car.py tools/blender/car_frame.py tools/blender/car_body.py tools/blender/car_engine.py tools/blender/car_interior.py tools/blender/car_paint.py tools/blender/check_hood_clearance.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js act1_story.js act1_discovery.js act1_stage2.js fp_controls.js tools/build_collision.mjs globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js assembly_verbs.js epiphany_hud.js garage_world.js plant_3d.js tools/blender/plant_lot.py tools/blender/plant_entrance.py tools/blender/plant_cars.py tools/blender/plant_common.py prologue_standins.js tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/garage_car.py tools/blender/car_frame.py tools/blender/car_body.py tools/blender/car_engine.py tools/blender/car_interior.py tools/blender/car_paint.py tools/blender/check_hood_clearance.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "EM DASH FOUND" >&2
   exit 1
 fi
 
 BRIT='colour|centre|\bgrey\b|defence|behaviour|favour|armour|travelled|cancelled|organis(e|ing|ation)|realis(e|ing)|analys(e|ing)\b|licence|neighbour|honour'
-if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js act1_story.js act1_discovery.js act1_stage2.js fp_controls.js tools/build_collision.mjs globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js assembly_verbs.js epiphany_hud.js garage_world.js plant_3d.js tools/blender/plant_lot.py tools/blender/plant_entrance.py tools/blender/plant_common.py prologue_standins.js tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/garage_car.py tools/blender/car_frame.py tools/blender/car_body.py tools/blender/car_engine.py tools/blender/car_interior.py tools/blender/car_paint.py tools/blender/check_hood_clearance.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js world_state.js act1_story.js act1_discovery.js act1_stage2.js fp_controls.js tools/build_collision.mjs globe_map_3d.js oem_ui.js epiphany_aa.js pbr_textures_shaders.js epiphany_human_shaders.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js assembly_verbs.js epiphany_hud.js garage_world.js plant_3d.js tools/blender/plant_lot.py tools/blender/plant_entrance.py tools/blender/plant_cars.py tools/blender/plant_common.py prologue_standins.js tools/blender/gw_common.py tools/blender/garage_shell.py tools/blender/garage_car.py tools/blender/car_frame.py tools/blender/car_body.py tools/blender/car_engine.py tools/blender/car_interior.py tools/blender/car_paint.py tools/blender/check_hood_clearance.py tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "BRITISH SPELLING FOUND" >&2
   exit 1
 fi

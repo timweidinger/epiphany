@@ -498,7 +498,9 @@ test("build.sh bundles epiphany_lookdev.js, game.html loads it before 3D scenes,
   ]) {
     assert.ok(src.includes("createCameraOpticsPipeline"), `${label} must create unified camera optics pipeline`);
     assert.ok(src.includes(`preset: ${presetName}`), `${label} must configure preset ${presetName}`);
-    assert.ok(src.includes("applyCleanShadowBias"), `${label} must standardize shadow bias via EPIPHANY_LOOKDEV`);
+    // The garage's lights are built in garage_lighting.js, which game.html hands EPIPHANY_LOOKDEV.
+    const shadowSrc = label === "game.html" ? src + fs.readFileSync(path.join(ROOT, "garage_lighting.js"), "utf8") : src;
+    assert.ok(shadowSrc.includes("applyCleanShadowBias"), `${label} must standardize shadow bias via EPIPHANY_LOOKDEV`);
   }
   assert.ok(gameHtml.includes("applyMaxAnisotropy"), "game.html must apply max anisotropy via EPIPHANY_LOOKDEV");
   assert.ok(depotJs.includes("applyMaxAnisotropy"), "depot_lot_3d.js must apply max anisotropy via EPIPHANY_LOOKDEV");

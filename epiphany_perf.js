@@ -1715,6 +1715,7 @@
       // The player has asked for this space: show the loading screen until the gate opens.
       startSession: function () {
         g.session = true;
+        if (!g.ready && cfg.screen && typeof boot.begin === "function") boot.begin(cfg.screen);
         if (!g.ready) boot.show();
       },
       // Another space takes over before this one opened: drop the loading screen.
@@ -1801,7 +1802,7 @@
   }
 
   // Which files each space needs and when to fetch them ahead, for spaces entered in sequence (the prologue).
-  // cfg: cache (createAssetPreloadCache), boot, spaces { id: { files: [url], texts } }, phases { phaseId: { space,
+  // cfg: cache (createAssetPreloadCache), boot, spaces { id: { files: [url], texts, screen (boot.begin's words) } }, phases { phaseId: { space,
   // prefetch: [spaceId] fetched after the phase's own space, onEnter() } }, isAvailable(url) (false skips a file
   // this build does not ship), fallbackBytes. enter(spaceId, hooks) returns a createSceneGate that waits for the
   // space's files; the caller mounts the space, passes gate hooks (pending, gpuPrep or THREE/renderer/getScene/
@@ -1843,6 +1844,7 @@
         name: spaceId,
         boot: cfg.boot,
         texts: sp.texts,
+        screen: sp.screen,
         fallbackBytes: cfg.fallbackBytes || {},
         gpuPrep: prep ? prep.gpuPrep : undefined,
         resetGpu: prep ? prep.reset : undefined,

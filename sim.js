@@ -55,15 +55,20 @@
   // phase's start time if it is earlier (the shift runs on between beats) and the phase then costs its minutes.
   // The drive home fades out on the steam and cuts straight to the discovery's Saturday 8:10 AM opening.
   const PROLOGUE_DAY = 0;
+  // startAt: the anchor (prologue_standins.js / plant_3d.js node) where a resumed save places the player;
+  // seated: the player starts that scene in the car seat (FP.sitIn) instead of standing.
   const PROLOGUE_PHASES = [
-    { id: "lot", space: "plant_lot", at: 341, min: 5, word: "Enter", text: "Walk across the lot to the staff door." },
-    { id: "clock_in", space: "plant_entrance", at: 346, min: 1, word: "Clock", text: "Badge in at the time clock." },
-    { id: "press", space: "plant_floor", at: 360, min: 195, word: "Work", text: "Unload brackets off the out-conveyor into the tub." },
-    { id: "follow", space: "plant_floor", at: 558, min: 4, word: "Follow", text: "Follow the supervisor to the office." },
-    { id: "take_envelope", space: "plant_floor", at: 562, min: 8, word: "Take", text: "Take the envelope." },
-    { id: "return_badge", space: "plant_floor", at: 570, min: 1, word: "Return", text: "Hand back your badge." },
-    { id: "walk_out", space: "plant_entrance", at: 571, min: 9, word: "Leave", text: "Bag your locker things and walk out to the car." },
-    { id: "drive", space: "car", at: 585, min: 20, word: "Drive", text: "Drive home.", sets: { overheated: true } }
+    { id: "lot", space: "plant_lot", at: 341, min: 5, word: "Enter", startAt: "plant_lot_player_seat", seated: true, text: "Walk across the lot to the staff door." },
+    { id: "clock_in", space: "plant_entrance", at: 346, min: 1, word: "Clock", startAt: "plant_entrance_spawn", text: "Badge in at the time clock." },
+    { id: "press", space: "plant_floor", at: 360, min: 195, word: "Work", startAt: "plant_floor_station", text: "Unload brackets off the out-conveyor into the tub." },
+    { id: "follow", space: "plant_floor", at: 558, min: 4, word: "Follow", startAt: "plant_floor_station", text: "Follow the supervisor to the office." },
+    { id: "take_envelope", space: "plant_floor", at: 562, min: 8, word: "Take", startAt: "plant_floor_office_chair_player", text: "Take the envelope." },
+    { id: "return_badge", space: "plant_floor", at: 570, min: 1, word: "Return", startAt: "plant_floor_office_chair_player", text: "Hand back your badge." },
+    // The walk out crosses three spaces, so it is three scenes and the state's space follows the player.
+    { id: "walk_out", space: "plant_floor", at: 571, min: 2, word: "Leave", startAt: "plant_floor_office_door", text: "Walk off the floor." },
+    { id: "clear_locker", space: "plant_entrance", at: 573, min: 4, word: "Leave", startAt: "plant_entrance_door_floor", text: "Bag your locker things and walk out." },
+    { id: "to_car", space: "plant_lot", at: 577, min: 3, word: "Leave", startAt: "plant_lot_entrance_door", text: "Walk to your car." },
+    { id: "drive", space: "car", at: 585, min: 20, word: "Drive", startAt: "plant_lot_player_seat", seated: true, text: "Drive home.", sets: { overheated: true } }
   ];
   const PROLOGUE_PHASE_MAP = {};
   PROLOGUE_PHASES.forEach(function (ph, i) { PROLOGUE_PHASE_MAP[ph.id] = Object.assign({ index: i }, ph); });
@@ -74,6 +79,14 @@
   function setPrologueEnabled(flag) {
     prologueEnabled = flag === true || flag === 1 || flag === "1" || flag === "true";
     return prologueEnabled;
+  }
+  // Packing the prototype by hand (foam, valve, card, flaps, tape, label as story steps) instead of the panel's
+  // Pack button. Developers turn it on with setHandPackEnabled (game.html reads localStorage "epiphany_dev_handpack").
+  let handPackEnabled = false;
+  function isHandPackEnabled() { return handPackEnabled; }
+  function setHandPackEnabled(flag) {
+    handPackEnabled = flag === true || flag === 1 || flag === "1" || flag === "true";
+    return handPackEnabled;
   }
   const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -2939,6 +2952,8 @@
     PROLOGUE_PHASES,
     isPrologueEnabled,
     setPrologueEnabled,
+    isHandPackEnabled,
+    setHandPackEnabled,
     getProloguePhase,
     startPrologue,
     prologueAdvance,
