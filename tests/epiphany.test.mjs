@@ -278,10 +278,10 @@ test("only the last part in comes back out, never a torqued bolt, and a finished
   assert.equal(r.ok, true);
   assert.equal(r.state.phase, "assemble", "no longer ready for the dyno");
   assert.equal(sim.getPrototypeStage(r.state), "assembling");
-  const loaded = sim.loadState(JSON.stringify(r.state)).state;
+  const loaded = sim.loadState(sim.serializeState(r.state)).state;
   assert.equal(loaded.installedParts.length, 19, "a save keeps the part out");
   assert.equal(loaded.phase, "assemble");
-  assert.equal(sim.removePart(sim.removePart(r.state, 20).state, 19).ok, false, "a torqued bolt stays");
+  assert.equal(sim.removePart(r.state, 19).ok, false, "a torqued bolt stays");
   const tested = Object.assign({}, s, { dyno: Object.assign({}, s.dyno, { mounted: true }) });
   assert.equal(sim.removePart(tested, 20).ok, false, "not once it is on the dyno");
 });
