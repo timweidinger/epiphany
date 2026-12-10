@@ -1775,7 +1775,7 @@ def build_materials():
     eb = np.stack([0.20 + 0.52 * solid, 0.14 + 0.48 * solid, 0.09 + 0.36 * solid], axis=-1)
     eo = np.stack([0.55 + 0.45 * solid, np.full_like(solid, 0.95), np.zeros_like(solid)], axis=-1)
     mats["kraft_edge"] = make_pbr_mat("Mat_Kraft_Board_Edge", eb, eo, _height_to_normal(solid, 1.2), normal_strength=0.5)
-    mats["packing_tape"] = make_simple_mat("Mat_Packing_Tape", (0.30, 0.16, 0.06), roughness=0.30, metallic=0.0)
+    mats["packing_tape"] = make_simple_mat("Mat_Packing_Tape", (0.45, 0.25, 0.085), roughness=0.16, metallic=0.0, alpha=0.62)
     sheet_n = _height_to_normal(_fbm(64, [4, 12], 305), 0.3)
     for key, art_name, rough in (("ship_label", "ship_label", 0.55), ("ship_card", "ship_card", 0.78)):
         mat_name = "Mat_" + "".join(w.capitalize() for w in key.split("_"))
@@ -6281,7 +6281,8 @@ def build_ship_box(mats):
           flap_end_a, flap_end_b    +x and -x end flaps: origin on the crease, close by extras.closedDeg about local z
           flap_long_a, flap_long_b  +z and -z long flaps: origin on the crease, close by extras.closedDeg about local x
                                     (end flaps close first, the long flaps lie over them)
-        tape_strip                  the sealing tape as it lies on the closed box; UV u runs 0..1 from tape_start
+        tape_strip                  the sealing tape as it lies on the closed box, origin at tape_start, laid out along +x so scaling x
+                                    0..1 grows it; UV u also runs 0..1 from tape_start
         foam_seat, valve_seat, card_seat, label_seat, tape_start, tape_end   empties
       foam_insert, card, tape_gun, label   loose, each at its bench rest spot, with a <name>_rest empty there.
                                     Each one's origin is its own seat point: put its node on the matching seat.
@@ -6336,29 +6337,46 @@ def build_ship_box(mats):
     path.append((L / 2 + lift, H - drop))
     seg = [0.0] + [math.dist(path[i], path[i + 1]) for i in range(len(path) - 1)]
     cum = np.cumsum(seg) / sum(seg)
+    # Origin at tape_start, so epi-assembly can grow the strip by scaling local x from 0 to 1 as the gun runs
+    x0, y0 = path[0]
+    zs = np.linspace(-hw, hw, 13)
     bm = bmesh.new()
     uvl = bm.loops.layers.uv.verify()
     rows = []
+    last = len(path) - 1
     for i, ((px, py), u) in enumerate(zip(path, cum)):
-        (ax, ay), (bx, by) = path[max(i - 1, 0)], path[min(i + 1, len(path) - 1)]
+        (ax, ay), (bx, by) = path[max(i - 1, 0)], path[min(i + 1, last)]
         nx, ny = by - ay, ax - bx
         if nx * px + ny * (py - H / 2) < 0:
             nx, ny = -nx, -ny
-        k = 0.00015 / math.hypot(nx, ny)  # the tape's back face, toward the board
-        rows.append(([bm.verts.new(g2b(px, py, z)) for z in (-hw, hw)],
-                     [bm.verts.new(g2b(px - nx * k, py - ny * k, z)) for z in (-hw, hw)], u))
+        k = 0.00012 / math.hypot(nx, ny)  # the tape's back face, toward the board
+        outer, inner = [], []
+        for j, z in enumerate(zs):
+            # The dispenser's serrated blade leaves a zigzag at both cut ends
+            dy = (0.0025 if j % 2 else 0.0) * (1 if i == 0 else -1 if i == last else 0)
+            outer.append(bm.verts.new(g2b(px - x0, py - y0 + dy, z)))
+            inner.append(bm.verts.new(g2b(px - nx * k - x0, py - ny * k - y0 + dy, z)))
+        rows.append((outer, inner, u))
+
+    def face(vs, uvs):
+        f = bm.faces.new(vs)
+        for lp, uv in zip(f.loops, uvs):
+            lp[uvl].uv = uv
+
+    nz = len(zs)
     for i in range(len(rows) - 1):
         (o0, i0, u0), (o1, i1, u1) = rows[i], rows[i + 1]
-        for vs, uvs in (((o0[0], o1[0], o1[1], o0[1]), ((u0, 0), (u1, 0), (u1, 1), (u0, 1))),
-                        ((i0[1], i1[1], i1[0], i0[0]), ((u0, 1), (u1, 1), (u1, 0), (u0, 0))),
-                        ((o0[0], i0[0], i1[0], o1[0]), ((u0, 0), (u0, 0), (u1, 0), (u1, 0))),
-                        ((o1[1], i1[1], i0[1], o0[1]), ((u1, 1), (u1, 1), (u0, 1), (u0, 1)))):
-            f = bm.faces.new(vs)
-            for lp, uv in zip(f.loops, uvs):
-                lp[uvl].uv = uv
-    for o_, i_, _u in (rows[0], rows[-1]):
-        bm.faces.new((o_[0], o_[1], i_[1], i_[0]))
-    out.append(_child(finish_obj("tape_strip", bm, [mats["packing_tape"]], custom_uv=True, smooth_angle=50.0), root))
+        for j in range(nz - 1):
+            va, vb = j / (nz - 1), (j + 1) / (nz - 1)
+            face((o0[j], o1[j], o1[j + 1], o0[j + 1]), ((u0, va), (u1, va), (u1, vb), (u0, vb)))
+            face((i0[j + 1], i1[j + 1], i1[j], i0[j]), ((u0, vb), (u1, vb), (u1, va), (u0, va)))
+        face((o0[0], i0[0], i1[0], o1[0]), ((u0, 0), (u0, 0), (u1, 0), (u1, 0)))
+        face((o1[-1], i1[-1], i0[-1], o0[-1]), ((u1, 1), (u1, 1), (u0, 1), (u0, 1)))
+    for o_, i_, u_ in (rows[0], rows[-1]):
+        for j in range(nz - 1):
+            face((o_[j], o_[j + 1], i_[j + 1], i_[j]), ((u_, 0),) * 4)
+    tape = finish_obj("tape_strip", bm, [mats["packing_tape"]], loc_gltf=(x0, y0, 0.0), custom_uv=True, smooth_angle=50.0)
+    out.append(_child(tape, root))
 
     # Seats in box space
     foam_y = 2 * t
