@@ -284,78 +284,70 @@
       ctx.fill();
     }
 
-    // Outer psi scale, 0 to 30 (a coolant loop runs near 15 psi): figures every 5, graduations every 0.5.
+    // Laid out like a real industrial test gauge: hairline psi graduations every 0.2 psi on one thin arc line,
+    // light figures every 5, a fine kPa scale outside the arc, and the maker's block printed under the hub.
     // The needle's rotation is the negative of this scale angle: 2.3562 - 0.15708 * psi radians.
-    const PSI_MAX = 30;
-    arcBand(25 / PSI_MAX, 1.0, 0.878, 0.905, RED);
-    arcBand(-0.0035, 1.0035, 0.850, 0.862, INK);
-    for (let k = 0; k <= PSI_MAX * 2; k++) {
-      const f = k / (PSI_MAX * 2);
-      if (k % 10 === 0) tick(f, 0.715, 0.862, 0.021, INK);
-      else if (k % 2 === 0) tick(f, 0.770, 0.862, 0.0115, INK);
-      else tick(f, 0.805, 0.862, 0.0075, INK);
+    const PSI_MAX = 30, ARC = 0.872;
+    arcBand(25 / PSI_MAX, 1.0, ARC, ARC + 0.016, RED);
+    arcBand(-0.002, 1.002, ARC - 0.0035, ARC + 0.0035, INK);
+    for (let k = 0; k <= PSI_MAX * 5; k++) {
+      const f = k / (PSI_MAX * 5);
+      if (k % 25 === 0) tick(f, ARC - 0.125, ARC, 0.0125, INK);
+      else if (k % 5 === 0) tick(f, ARC - 0.078, ARC, 0.0080, INK);
+      else tick(f, ARC - 0.046, ARC, 0.0052, INK);
     }
     for (let p = 0; p <= PSI_MAX; p += 5) {
       const a = ang(p / PSI_MAX);
-      text(ctx, String(p), Math.sin(a) * 0.600 * R, -Math.cos(a) * 0.600 * R, 0.168 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
+      text(ctx, String(p), Math.sin(a) * 0.655 * R, -Math.cos(a) * 0.655 * R, 0.122 * R, { family: SANS, weight: 700, color: INK, align: "center", baseline: "middle" });
     }
 
-    // Inner bar scale in red at its true conversion (1 bar = 14.5038 psi), 0 to 2 bar.
-    const barFrac = function (b) { return b * 14.5038 / PSI_MAX; };
-    arcBand(-0.003, barFrac(2) + 0.003, 0.418, 0.426, RED);
-    for (let k = 0; k <= 40; k++) {
-      const f = barFrac(k / 20);
-      if (k % 10 === 0) tick(f, 0.365, 0.426, 0.012, RED);
-      else if (k % 2 === 0) tick(f, 0.385, 0.426, 0.008, RED);
-      else tick(f, 0.400, 0.426, 0.0055, RED);
+    // Outer kPa scale at its true conversion (1 psi = 6.89476 kPa): ticks every 5 kPa, figures every 20.
+    const kpaFrac = function (k) { return k / 6.89476 / PSI_MAX; };
+    for (let k = 0; k <= 205; k += 5) {
+      const f = kpaFrac(k);
+      tick(f, ARC + 0.022, ARC + (k % 20 === 0 ? 0.052 : 0.038), k % 20 === 0 ? 0.0060 : 0.0042, INK);
     }
-    for (const b of [0, 0.5, 1, 1.5, 2]) {
-      const a = ang(barFrac(b));
-      text(ctx, String(b), Math.sin(a) * 0.292 * R, -Math.cos(a) * 0.292 * R, 0.074 * R, { family: COND, weight: 700, color: RED, align: "center", baseline: "middle" });
+    for (let k = 0; k <= 200; k += 20) {
+      const a = ang(kpaFrac(k));
+      ctx.save();
+      ctx.rotate(a);
+      text(ctx, String(k), 0, -0.950 * R, 0.038 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
+      ctx.restore();
     }
 
-    // Maker's mark: a vane emblem and wordmark above the hub.
+    // Maker's block under the hub, then the unit legend and the brand wordmark low on the face.
     ctx.save();
-    ctx.translate(0, -0.205 * R);
+    ctx.translate(0, 0.150 * R);
     ctx.fillStyle = INK;
     for (let i = 0; i < 3; i++) {
       ctx.save();
       ctx.rotate(i * 2 * Math.PI / 3);
       ctx.beginPath();
-      ctx.moveTo(0, -0.004 * R);
-      ctx.quadraticCurveTo(0.030 * R, -0.040 * R, 0.004 * R, -0.058 * R);
-      ctx.quadraticCurveTo(0.010 * R, -0.030 * R, 0, -0.004 * R);
+      ctx.moveTo(0, -0.003 * R);
+      ctx.quadraticCurveTo(0.022 * R, -0.030 * R, 0.003 * R, -0.043 * R);
+      ctx.quadraticCurveTo(0.008 * R, -0.022 * R, 0, -0.003 * R);
       ctx.fill();
       ctx.restore();
     }
     ctx.restore();
-    text(ctx, "TORVANE", 0, -0.108 * R, 0.060 * R, { weight: 700, color: INK, align: "center", track: 0.010 * R });
-
-    // Unit legends and fine print below the hub.
-    text(ctx, "psi", 0, 0.268 * R, 0.118 * R, { weight: 700, color: INK, align: "center" });
-    text(ctx, "bar", 0, 0.352 * R, 0.066 * R, { weight: 700, color: RED, align: "center" });
-    text(ctx, "82 °C DYNO LOOP", 0, 0.470 * R, 0.047 * R, { family: COND, weight: 700, color: INK, align: "center", track: 0.004 * R });
-    text(ctx, "CL 1.6   ·   316 SS TUBE & SOCKET", 0, 0.525 * R, 0.031 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.003 * R });
-    text(ctx, "S/N 82-104417", 0, 0.572 * R, 0.031 * R, { family: MONO, weight: 400, color: INK, align: "center" });
-    text(ctx, "MODEL 450-LM   1/4 NPT LM", 0, 0.615 * R, 0.024 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.003 * R });
-    text(ctx, "ASME B40.100 GRADE A", 0, 0.652 * R, 0.022 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.003 * R });
+    text(ctx, "TORVANE INSTRUMENT CO.", 0, 0.232 * R, 0.034 * R, { family: COND, weight: 700, color: INK, align: "center", track: 0.003 * R });
+    text(ctx, "Detroit, Mich.", 0, 0.268 * R, 0.026 * R, { family: SANS, weight: 400, color: INK, align: "center" });
+    text(ctx, "SOLD & SERVICED BY MERIDIAN TOOL SUPPLY", 0, 0.300 * R, 0.019 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.002 * R });
+    text(ctx, "0.2 LB. SUB-DIV.", 0, 0.372 * R, 0.027 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.003 * R });
+    text(ctx, "LB'S. PER SQ. IN.", 0, 0.410 * R, 0.036 * R, { family: COND, weight: 700, color: INK, align: "center", track: 0.003 * R });
+    text(ctx, "TORVANE", 0, 0.505 * R, 0.088 * R, { family: SANS, weight: 700, color: INK, align: "center", track: 0.012 * R });
+    text(ctx, "kPa", 0.430 * R, 0.585 * R, 0.030 * R, { family: COND, weight: 400, color: INK, align: "center" });
+    text(ctx, "S/N 82-104417   MODEL 450-LM   1/4 NPT LM", 0, 0.585 * R, 0.020 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.002 * R });
+    text(ctx, "ASME B40.100 GRADE A   316 SS TUBE & SOCKET", 0, 0.618 * R, 0.020 * R, { family: COND, weight: 400, color: INK, align: "center", track: 0.002 * R });
     // Accuracy-class symbol: a circled figure, as printed on industrial gauges.
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 0.0045 * R;
+    ctx.lineWidth = 0.0035 * R;
     ctx.beginPath();
-    ctx.arc(-0.300 * R, 0.560 * R, 0.030 * R, 0, Math.PI * 2);
+    ctx.arc(-0.430 * R, 0.575 * R, 0.026 * R, 0, Math.PI * 2);
     ctx.stroke();
-    text(ctx, "1.6", -0.300 * R, 0.561 * R, 0.030 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
-    // Diaphragm-safe triangle mark on the other side.
-    ctx.beginPath();
-    ctx.moveTo(0.300 * R, 0.530 * R);
-    ctx.lineTo(0.332 * R, 0.586 * R);
-    ctx.lineTo(0.268 * R, 0.586 * R);
-    ctx.closePath();
-    ctx.stroke();
-    text(ctx, "S", 0.300 * R, 0.570 * R, 0.030 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
-
-    arcText(ctx, "TORVANE INSTRUMENT CO.  ·  DETROIT, MICH.  ·  MADE IN U.S.A.", 0, 0, 0.770 * R, Math.PI, 0.027 * R, { family: COND, weight: 400, color: INK, inside: true, track: 0.0035 * R });
+    text(ctx, "1.6", -0.430 * R, 0.576 * R, 0.025 * R, { family: COND, weight: 700, color: INK, align: "center", baseline: "middle" });
+    // Above the hub: what this gauge is plumbed into, printed small like a service label.
+    text(ctx, "82 °C DYNO LOOP", 0, -0.270 * R, 0.030 * R, { family: COND, weight: 700, color: INK, align: "center", track: 0.004 * R });
 
     // Years on a shop bench: the paper face yellows toward the rim, and fine dust settles in the lower half.
     const age = ctx.createRadialGradient(0, 0, 0.55 * R, 0, 0, 1.0 * R);
