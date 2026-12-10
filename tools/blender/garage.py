@@ -16,6 +16,8 @@ Exports (relative to repo root):
 import json
 import math
 import os
+import struct
+import tempfile
 import numpy as np
 import bpy
 import bmesh
@@ -281,6 +283,37 @@ def _make_image_rgba(name, rgba, colorspace="sRGB"):
     return img
 
 
+# ---------------------------------------------------------------------------
+# Vector Label Art (tools/label_art): Crisp Dials, Charts, Drawings & Product Labels
+# ---------------------------------------------------------------------------
+LABEL_ART_DIR = os.path.join(REPO_ROOT, "tools", "label_art", "out")
+# glTF image name -> art file. export_glb() embeds these files byte for byte, because Blender's
+# exporter would re-encode them at the scene-wide JPEG quality and smear the print.
+_LABEL_ART_EMBEDS = {}
+# glTF image names that export_glb() re-encodes from Blender at high JPEG quality (stamped lettering).
+_HQ_JPEG_IMAGES = set()
+
+
+def _load_label_art(name, embed_as=None):
+    """Load tools/label_art/out/<name>.webp as a bottom-up float32 sRGB array (Blender image row order)."""
+    path = os.path.join(LABEL_ART_DIR, name + ".webp")
+    img = bpy.data.images.load(path)
+    w, h = img.size[0], img.size[1]
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)
+    if embed_as:
+        _LABEL_ART_EMBEDS[embed_as] = path
+    return buf.reshape((h, w, 4))[:, :, :3].copy()
+
+
+def _load_label_mask(name, w, h):
+    """Load a white-on-black lettering mask and box-filter it down to w x h (bottom-up, 0..1)."""
+    art = _load_label_art(name)[:, :, 0]
+    fy, fx = art.shape[0] // h, art.shape[1] // w
+    return art[:h * fy, :w * fx].reshape(h, fy, w, fx).mean(axis=(1, 3))
+
+
 def _get_gltf_occlusion_group():
     """Return or create Blender's standard glTF Material Output node group so ORM Red exports as occlusionTexture."""
     grp_name = "glTF Material Output"
@@ -460,20 +493,9 @@ def _build_branded_label_materials(mats):
     # Shared subtle paper-wear normal map for branded shelf containers (192px keeps GLB texture footprint tiny!)
     S = 192
     shared_lbl_nrm = _make_image("Shared_LabelWear_192_normal", _height_to_normal(_fbm(S, [6, 16, 48], 201), 0.9), "Non-Color")
-    # A. 5W-30 SYNTHETIC MOTOR OIL jug wrap (weathered dark amber-charcoal HDPE jug with scuffed gold/black label)
+    # A. 5W-30 SYNTHETIC MOTOR OIL jug wrap (vector art from tools/label_art, 768px)
     n_wear = _fbm(S, [6, 16, 48], 201)
-    img = np.zeros((S, S, 3), dtype=np.float32)
-    img[:, :, :] = (0.09, 0.08, 0.06)
-    _draw_rect(img, 14, 26, 178, 166, (0.08, 0.085, 0.095))
-    _draw_rect(img, 14, 26, 178, 46, (0.52, 0.36, 0.08))
-    _draw_rect(img, 14, 46, 178, 52, (0.42, 0.08, 0.06))
-    _draw_rect(img, 14, 154, 178, 166, (0.46, 0.32, 0.07))
-    _draw_text(img, 14, 31, "APEX SYNTH", 2, (0.07, 0.07, 0.08), center_w=164)
-    _draw_rect(img, 26, 60, 166, 100, (0.12, 0.10, 0.07))
-    _draw_text(img, 26, 68, "5W-30", 4, (0.76, 0.58, 0.18), center_w=140)
-    _draw_text(img, 14, 110, "SYNTH OIL", 2, (0.68, 0.66, 0.60), center_w=164)
-    _draw_text(img, 14, 130, "API SP 1 QT", 2, (0.56, 0.56, 0.54), center_w=164)
-    img = _weather_label_img(img, n_wear, grime_strength=0.38, desat=0.25)
+    img = _load_label_art("label_motor_oil", embed_as="Mat_Label_MotorOil_albedo")
     orm = np.stack([
         np.clip(0.84 + 0.16 * n_wear, 0.62, 1.0),
         np.clip(0.38 + 0.24 * (1.0 - n_wear), 0.24, 0.72),
@@ -483,19 +505,9 @@ def _build_branded_label_materials(mats):
         "Mat_Label_MotorOil", img, orm, shared_lbl_nrm, normal_strength=0.22, clearcoat=0.25
     )
 
-    # B. BRAKE CLEANER aerosol can wrap (scuffed faded red/off-white shop spray can)
+    # B. BRAKE CLEANER aerosol can wrap (vector art from tools/label_art, 768px)
     n_wear = _fbm(S, [6, 16, 48], 202)
-    img = np.zeros((S, S, 3), dtype=np.float32)
-    img[:, :, :] = (0.62, 0.60, 0.55)
-    _draw_rect(img, 0, 0, 192, 54, (0.46, 0.07, 0.06))
-    _draw_rect(img, 0, 54, 192, 62, (0.09, 0.095, 0.10))
-    _draw_rect(img, 0, 146, 192, 192, (0.10, 0.105, 0.115))
-    _draw_rect(img, 0, 140, 192, 146, (0.64, 0.46, 0.10))
-    _draw_text(img, 0, 14, "SHOP PRO", 2, (0.78, 0.75, 0.68), center_w=192)
-    _draw_text(img, 0, 74, "BRAKE", 3, (0.44, 0.07, 0.06), center_w=192)
-    _draw_text(img, 0, 104, "CLEANER", 3, (0.10, 0.11, 0.12), center_w=192)
-    _draw_text(img, 0, 160, "FLAMMABLE", 2, (0.74, 0.58, 0.18), center_w=192)
-    img = _weather_label_img(img, n_wear, grime_strength=0.42, desat=0.28)
+    img = _load_label_art("label_brake_cleaner", embed_as="Mat_Label_BrakeCleaner_albedo")
     orm = np.stack([
         np.clip(0.84 + 0.16 * n_wear, 0.62, 1.0),
         np.clip(0.32 + 0.24 * (1.0 - n_wear), 0.20, 0.68),
@@ -526,16 +538,9 @@ def _build_branded_label_materials(mats):
         "Mat_Label_Coolant", img, orm, shared_lbl_nrm, normal_strength=0.20, clearcoat=0.25
     )
 
-    # D. PENETRATING OIL navy-and-ochre weathered aerosol wrap
+    # D. PENETRATING OIL navy-and-yellow aerosol wrap (vector art from tools/label_art, 768px)
     n_wear = _fbm(S, [6, 16, 48], 204)
-    img = np.zeros((S, S, 3), dtype=np.float32)
-    img[:, :, :] = (0.06, 0.11, 0.22)
-    _draw_rect(img, 0, 56, 192, 116, (0.66, 0.50, 0.12))
-    _draw_rect(img, 0, 116, 192, 122, (0.44, 0.08, 0.06))
-    _draw_text(img, 0, 18, "LUBE OIL", 2, (0.76, 0.78, 0.78), center_w=192)
-    _draw_text(img, 0, 72, "WD-82", 4, (0.07, 0.11, 0.20), center_w=192)
-    _draw_text(img, 0, 138, "PENETRANT", 2, (0.68, 0.70, 0.72), center_w=192)
-    img = _weather_label_img(img, n_wear, grime_strength=0.42, desat=0.28)
+    img = _load_label_art("label_wd_lube", embed_as="Mat_Label_PenetratingOil_albedo")
     orm = np.stack([
         np.clip(0.84 + 0.16 * n_wear, 0.62, 1.0),
         np.clip(0.30 + 0.22 * (1.0 - n_wear), 0.18, 0.64),
@@ -608,57 +613,15 @@ def _build_branded_label_materials(mats):
         "Mat_Label_PartsBin", img, orm, _height_to_normal(n_cb, 1.4), normal_strength=0.35
     )
 
-    # F. Aged Shop Wall Charts Atlas (1024x512: weathered yellowed paper, oily thumbprints, faded print ink!)
+    # F. Aged Shop Wall Charts Atlas (2048x1024 vector print; 1024x512 paper-wear roughness & normal)
     W, H = 1024, 512
     n_p = _fbm(512, [6, 18, 48, 128], 206)
     n_p_w = np.repeat(n_p, 2, axis=1)
     yy_w = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
     xx_w = np.linspace(0.0, 1.0, W, dtype=np.float32)[None, :]
-    img = np.zeros((H, W, 3), dtype=np.float32)
-    # Left panel (x: 0..512): Aged yellowed workshop Metric Torque Chart (soft weathered ink + oily grease smudges!)
-    _draw_rect(img, 0, 0, 512, 512, (0.62, 0.56, 0.44))
-    _draw_rect(img, 16, 16, 496, 496, (0.58, 0.52, 0.41))
-    _draw_rect(img, 26, 26, 486, 94, (0.16, 0.17, 0.18))
-    _draw_text(img, 26, 38, "METRIC TORQUE", 5, (0.78, 0.64, 0.34), center_w=460)
-    _draw_text(img, 26, 72, "FASTENER CONVERSION", 2, (0.68, 0.68, 0.64), center_w=460)
-    rows_txt = [
-        "M5  0.8   6.0 NM",
-        "M6  1.0  12.0 NM",
-        "M8  1.25 25.0 NM",
-        "M10 1.5  49.0 NM",
-        "M12 1.75 85.0 NM",
-        "M14 2.0 135.0 NM",
-    ]
-    for ri, line in enumerate(rows_txt):
-        ry = 122 + ri * 54
-        if ri % 2 == 0:
-            _draw_rect(img, 30, ry - 8, 482, ry + 34, (0.52, 0.47, 0.37))
-        col_t = (0.44, 0.14, 0.11) if ri == 1 else (0.17, 0.16, 0.15)
-        _draw_text(img, 46, ry + 4, line, 4, col_t)
-    _draw_text(img, 26, 456, "THERMOLOCK SPEC M6 = 12 NM", 2, (0.20, 0.19, 0.17), center_w=460)
-
-    # Right panel (x: 512..1024): Aged Blueprint Cooling Schematic
-    _draw_rect(img, 512, 0, 1024, 512, (0.11, 0.15, 0.20))
-    _draw_rect(img, 528, 16, 1008, 496, (0.10, 0.16, 0.24))
-    _draw_rect(img, 528, 16, 1008, 76, (0.14, 0.22, 0.32))
-    _draw_text(img, 528, 32, "THERMOLOCK-82 FLOW", 4, (0.74, 0.78, 0.80), center_w=480)
-    _draw_rect(img, 560, 118, 976, 122, (0.46, 0.60, 0.72))
-    _draw_rect(img, 560, 330, 976, 334, (0.46, 0.60, 0.72))
-    _draw_rect(img, 560, 118, 564, 334, (0.46, 0.60, 0.72))
-    _draw_rect(img, 972, 118, 976, 334, (0.46, 0.60, 0.72))
-    _draw_rect(img, 690, 165, 845, 285, (0.18, 0.30, 0.42))
-    _draw_rect(img, 735, 190, 800, 260, (0.68, 0.52, 0.22))
-    _draw_rect(img, 610, 215, 690, 238, (0.48, 0.64, 0.76))
-    _draw_rect(img, 845, 215, 925, 238, (0.28, 0.66, 0.46))
-    _draw_text(img, 540, 366, "BYPASS LOCK: 82C WAX", 3, (0.72, 0.78, 0.80), center_w=456)
-    _draw_text(img, 540, 410, "STROKE: 8.0MM  0 SCCM", 3, (0.36, 0.72, 0.52), center_w=456)
-    _draw_text(img, 540, 452, "REV A  DETROIT LAB", 3, (0.72, 0.60, 0.32), center_w=456)
-
-    # Soften digital ink slightly (realistic absorbed printer ink on matte shop paper!)
-    soft_ch = np.empty_like(img)
-    for c in range(3):
-        soft_ch[:, :, c] = _box_blur(img[:, :, c], radius=1)
-    img = 0.58 * img + 0.42 * soft_ch
+    # Torque chart (left half) and flow schematic (right half): vector art from tools/label_art at 2048x1024.
+    # The roughness, AO and normal maps below keep the paper wear at the original 1024x512.
+    img = _load_label_art("wall_charts", embed_as="Mat_Wall_Charts_albedo")
     # Yellowed paper edge vignette, creases & oily mechanic thumbprints on left torque chart!
     u_left = np.where(xx_w < 0.5, xx_w * 2.0, (xx_w - 0.5) * 2.0)
     edge_dist = np.minimum(np.minimum(u_left, 1.0 - u_left), np.minimum(yy_w, 1.0 - yy_w))
@@ -670,9 +633,6 @@ def _build_branded_label_materials(mats):
     smudge = np.clip((thumb1 * 0.55 + thumb2 * 0.42 + thumb3 * 0.34) * (0.65 + 0.55 * n_p_w), 0.0, 0.65)
     # Subtle horizontal fold crease across mid-chart
     crease = np.exp(-((yy_w - 0.51) / 0.008) ** 2) * 0.16 * (xx_w < 0.5).astype(np.float32)
-    img = img * (0.76 + 0.32 * n_p_w[:, :, None]) * paper_vig[:, :, None]
-    img = img * (1.0 - smudge[:, :, None] * 0.68) + np.array([0.08, 0.065, 0.045], dtype=np.float32) * (smudge[:, :, None] * 0.48)
-    img = np.clip(img * (1.0 - crease[:, :, None]), 0.02, 0.86)
     orm = np.stack([
         np.clip(0.86 + 0.14 * paper_vig - 0.18 * smudge, 0.58, 1.0),
         np.clip(0.84 + 0.10 * (1.0 - n_p_w) - 0.24 * smudge, 0.48, 0.96),
@@ -1411,45 +1371,18 @@ def build_materials():
     )
     mats["caliper_bezel"] = make_simple_mat("Mat_Caliper_Bezel", (0.024, 0.026, 0.030), roughness=0.62, metallic=0.08)
 
+    # Caliper atlas: vector art from tools/label_art at 2048x1024. Top half (v 0.5..1): LCD faceplate
+    # with seven-segment readout and button legends. Bottom half (v 0..0.5): beam with true-to-size
+    # millimeter and inch graduations.
     S = 512
-    cal_img = np.zeros((S, S, 3), dtype=np.float32)
-    # Top half (v: 0.5..1.0 -> top-down y: 0..256): Deep matte charcoal LCD bezel around authentic olive-gray reflective LCD window ("82.00 MM")
-    _draw_rect(cal_img, 0, 0, 512, 256, (0.06, 0.065, 0.072))
-    _draw_rect(cal_img, 16, 16, 496, 206, (0.025, 0.028, 0.032))
-    _draw_rect(cal_img, 34, 34, 478, 182, (0.30, 0.35, 0.28))
-    # Deep recessed top/left bezel cast shadow inside the LCD glass pocket + crisp high-contrast dark LCD digits
-    _draw_rect(cal_img, 34, 34, 478, 52, (0.18, 0.21, 0.17))
-    _draw_rect(cal_img, 34, 34, 52, 182, (0.20, 0.23, 0.19))
-    _draw_text(cal_img, 50, 70, "82.00", 11, (0.20, 0.23, 0.19), center_w=340)
-    _draw_text(cal_img, 46, 66, "82.00", 11, (0.02, 0.03, 0.025), center_w=340)
-    _draw_text(cal_img, 394, 126, "MM", 4, (0.03, 0.04, 0.035))
-    _draw_text(cal_img, 54, 214, "IN/MM", 3, (0.64, 0.66, 0.68))
-    _draw_text(cal_img, 210, 214, "OFF/ON", 3, (0.64, 0.66, 0.68))
-    _draw_text(cal_img, 386, 214, "ZERO", 3, (0.82, 0.64, 0.18))
-    # Bottom half (v: 0.0..0.5 -> rows 0..256): Matching satin machined stainless beam (#8e969e) with bold high-contrast black millimeter engravings!
-    cal_ss_v = np.clip(0.56 + 0.045 * (ss_streak[0:256, :] - 0.5) + 0.035 * (ss_macro_s[0:256, :] - 0.5), 0.46, 0.64)
-    cal_steel = np.stack([cal_ss_v * 0.96, cal_ss_v * 1.01, cal_ss_v * 1.06], axis=-1)
-    cal_img[0:256, :, :] = np.clip(cal_steel, 0.0, 0.72)
-    # Dark engraved hairline guide strips along top & bottom beam rails
-    _draw_rect(cal_img, 0, 258, 512, 266, (0.14, 0.15, 0.16))
-    _draw_rect(cal_img, 0, 504, 512, 512, (0.14, 0.15, 0.16))
-    for mm in range(0, 150):
-        px = int(14 + (mm / 150.0) * 484)
-        is_cm = (mm % 10 == 0)
-        is_half = (mm % 5 == 0)
-        tick_h = 72 if is_cm else (50 if is_half else 32)
-        tw = 4 if is_cm else (3 if is_half else 2)
-        _draw_rect(cal_img, px, 264, px + tw, 264 + tick_h, (0.02, 0.022, 0.026))
-        _draw_rect(cal_img, px, 506 - tick_h, px + tw, 506, (0.02, 0.022, 0.026))
-        if is_cm and mm <= 140 and (mm % 10 == 0):
-            _draw_text(cal_img, px - (11 if mm >= 100 else 7), 354, str(mm), 3, (0.025, 0.028, 0.032))
+    cal_img = _load_label_art("caliper_lcd", embed_as="Mat_Caliper_LCD_albedo")
     cal_orm = np.stack([
         np.full((S, S), 0.94, dtype=np.float32),
         np.vstack([np.full((256, S), 0.28, dtype=np.float32), np.full((256, S), 0.24, dtype=np.float32)]),
         np.vstack([np.full((256, S), 0.90, dtype=np.float32), np.full((256, S), 0.05, dtype=np.float32)]),
     ], axis=-1)
     mats["caliper_lcd"] = make_pbr_mat(
-        "Mat_Caliper_LCD", np.clip(cal_img, 0.015, 0.78), cal_orm, ss_silky_nrm_img, normal_strength=0.16, clearcoat=0.16, coat_roughness=0.16
+        "Mat_Caliper_LCD", cal_img, cal_orm, ss_silky_nrm_img, normal_strength=0.16, clearcoat=0.16, coat_roughness=0.16
     )
 
     # 7J. CRISP FINE-GRAIN BEAD-BLASTED SAND-CAST ENGINE ALUMINUM (512px tight millimeter-scale sand-cast micro-grain, ZERO wavy blotches!)
@@ -1584,8 +1517,8 @@ def build_materials():
         "Mat_EPDM_Rubber_Hose", ep_base, ep_orm, _sobel_normal(ep_h, 2.6), normal_strength=0.58
     )
 
-    # 7J7. WEATHERED STAMPED STAINLESS 16-PSI RADIATOR PRESSURE CAP CROWN (128px brushed steel + stamped ring + worn warning graphic!)
-    S = 128
+    # 7J7. WEATHERED STAMPED STAINLESS 16-PSI RADIATOR PRESSURE CAP CROWN (256px brushed steel + stamped ring + vector warning lettering!)
+    S = 256
     yy_rc, xx_rc = np.meshgrid(np.linspace(-1.0, 1.0, S, dtype=np.float32), np.linspace(-1.0, 1.0, S, dtype=np.float32), indexing="ij")
     rr_rc = np.sqrt(xx_rc * xx_rc + yy_rc * yy_rc)
     rc_n = _fbm(S, [8, 24, 56], 742)
@@ -1597,10 +1530,9 @@ def build_materials():
     # Subtle weathered red caution band & dark stamped "16 PSI / 1.1 BAR" text
     red_ring = ((rr_rc > 0.56) & (rr_rc < 0.66)).astype(np.float32) * (0.55 + 0.45 * rc_n)
     rc_base = rc_base * (1.0 - 0.62 * red_ring[:, :, None]) + np.array([0.38, 0.06, 0.04], dtype=np.float32) * (0.62 * red_ring[:, :, None])
-    rc_txt = np.zeros((S, S, 3), dtype=np.float32)
-    _draw_text(rc_txt, 0, 44, "16 PSI", 2, (1.0, 1.0, 1.0), center_w=S)
-    _draw_text(rc_txt, 0, 68, "1.1 BAR", 2, (1.0, 1.0, 1.0), center_w=S)
-    rc_tm = rc_txt[:, :, 0] * 0.75
+    # The crown UV runs v toward +Z (seen from above, image-up points at the viewer), so flip the rows.
+    rc_tm = _load_label_mask("mask_rad_cap", S, S)[::-1] * 0.75
+    _HQ_JPEG_IMAGES.update(("Mat_Radiator_Cap_16PSI_albedo", "Mat_Radiator_Cap_16PSI_normal"))
     rc_base = rc_base * (1.0 - 0.68 * rc_tm[:, :, None]) + np.array([0.07, 0.07, 0.07], dtype=np.float32) * (0.68 * rc_tm[:, :, None])
     rc_h = np.clip(0.55 + 0.12 * rc_n - 0.42 * rc_groove - 0.24 * rc_tm, 0.0, 1.0)
     rc_orm = np.stack([
@@ -1635,8 +1567,8 @@ def build_materials():
         "Mat_Coolant_Cap_Blue", cb_base, cb_orm, _sobel_normal(0.55 * cb_knurl + 0.25 * cb_ring + 0.20 * cb_n, 2.2), normal_strength=0.46, clearcoat=0.30, coat_roughness=0.26
     )
 
-    # 7J9. MATTE RIBBED EPDM SERPENTINE BELT WITH FADED WHITE PRINTED PART-NUMBER WEAR (256x64px!)
-    Sw, Sh = 256, 64
+    # 7J9. MATTE RIBBED EPDM SERPENTINE BELT WITH FADED WHITE PRINTED PART-NUMBER WEAR (512x128px!)
+    Sw, Sh = 512, 128
     yy_sb = np.linspace(0.0, 1.0, Sh, dtype=np.float32)[:, None]
     xx_sb = np.linspace(0.0, 1.0, Sw, dtype=np.float32)[None, :]
     sb_n = _fbm(Sw, [8, 24, 64], 750)[:Sh, :]
@@ -1645,10 +1577,9 @@ def build_materials():
     sb_v = np.clip(0.018 + 0.008 * (sb_weave - 0.5) + 0.009 * (sb_n - 0.5) + 0.008 * sb_ribs, 0.010, 0.048)
     sb_base = np.stack([sb_v * 1.00, sb_v * 0.99, sb_v * 0.96], axis=-1)
     # Faded worn off-white printed part-number stencil along outer back of belt
-    sb_txt = np.zeros((Sh, Sw, 3), dtype=np.float32)
-    _draw_text(sb_txt, 18, 22, "6PK1145  EPDM  5060450", 1, (1.0, 1.0, 1.0))
     sb_wear = np.clip(0.28 + 0.55 * sb_n, 0.0, 0.72)
-    sb_tm = sb_txt[:, :, 0] * sb_wear
+    sb_tm = _load_label_mask("mask_belt", Sw, Sh) * sb_wear
+    _HQ_JPEG_IMAGES.add("Mat_Serpentine_Belt_albedo")
     sb_base = np.clip(sb_base + sb_tm[:, :, None] * np.array([0.28, 0.27, 0.24], dtype=np.float32), 0.010, 0.36)
     sb_orm = np.stack([
         np.clip(0.76 + 0.24 * sb_ribs, 0.54, 1.0),
@@ -1768,44 +1699,10 @@ def build_materials():
         "Mat_Corrugated_Cardboard", cb_base, cb_orm, _height_to_normal(0.6 * flute + 0.4 * cb_n, 1.8), normal_strength=0.45
     )
 
-    # 10. STAINED ENGINEERING SKETCH PAD WITH THERMOLOCK-82 CROSS-SECTION DIAGRAM (512px!)
+    # 10. STAINED ENGINEERING DRAWING: THERMOLOCK-82 CROSS-SECTION (1536px vector print, 512px paper normal)
     S = 512
-    y = np.linspace(0, 1, S, dtype=np.float32)[:, None]
-    x = np.linspace(0, 1, S, dtype=np.float32)[None, :]
     p_tex = _fbm(S, [6, 16, 48], 101)
-    paper = 0.74 + 0.10 * (p_tex - 0.5)
-    bp_base = np.stack([paper * 0.93, paper * 0.87, paper * 0.74], axis=-1)
-    g_pad = ((np.abs(((x * 28.0) % 1.0) - 0.5) > 0.46) | (np.abs(((y * 20.0) % 1.0) - 0.5) > 0.46)).astype(np.float32)
-    bp_base[:, :, 0] -= 0.04 * g_pad
-    bp_base[:, :, 1] -= 0.03 * g_pad
-    ink_col = (0.16, 0.15, 0.13)
-    _draw_rect(bp_base, 20, 20, 492, 24, ink_col)
-    _draw_rect(bp_base, 20, 488, 492, 492, ink_col)
-    _draw_rect(bp_base, 20, 20, 24, 492, ink_col)
-    _draw_rect(bp_base, 488, 20, 492, 492, ink_col)
-    _draw_text(bp_base, 32, 36, "THERMOLOCK-82 CROSS-SECTION", 2, (0.15, 0.14, 0.12))
-    _draw_rect(bp_base, 70, 130, 280, 134, ink_col)
-    _draw_rect(bp_base, 70, 310, 280, 314, ink_col)
-    _draw_rect(bp_base, 70, 130, 74, 314, ink_col)
-    _draw_rect(bp_base, 276, 130, 280, 314, ink_col)
-    for fx in range(105, 250, 24):
-        _draw_rect(bp_base, fx, 116, fx + 4, 130, ink_col)
-        _draw_rect(bp_base, fx, 314, fx + 4, 328, ink_col)
-    _draw_rect(bp_base, 135, 178, 215, 265, (0.52, 0.18, 0.13))
-    _draw_rect(bp_base, 141, 184, 209, 259, (0.72, 0.66, 0.55))
-    _draw_text(bp_base, 145, 214, "WAX 82C", 1, (0.48, 0.14, 0.12))
-    r_c = np.sqrt((x - 0.77) ** 2 + (y - 0.55) ** 2)
-    ring_ink = ((np.abs(r_c - 0.13) < 0.005) | (np.abs(r_c - 0.085) < 0.004) | (np.abs(r_c - 0.04) < 0.003))
-    bp_base[ring_ink] = ink_col
-    _draw_text(bp_base, 32, 365, "STROKE: 8.0 MM @ 88C", 2, (0.16, 0.15, 0.14))
-    _draw_text(bp_base, 32, 395, "TORQUE: 3X M6 @ 12 NM", 2, (0.16, 0.15, 0.14))
-    _draw_text(bp_base, 32, 425, "LEAK SPEC: 0.0 SCCM", 2, (0.14, 0.32, 0.20))
-    c_r = np.sqrt((x - 0.80) ** 2 + (y - 0.18) ** 2)
-    coffee = np.exp(-((c_r - 0.105) / 0.011) ** 2) * (0.55 + 0.45 * p_tex)
-    bp_base[:, :, 0] *= (1.0 - 0.34 * coffee)
-    bp_base[:, :, 1] *= (1.0 - 0.48 * coffee)
-    bp_base[:, :, 2] *= (1.0 - 0.64 * coffee)
-    bp_base = np.clip(bp_base, 0.02, 0.90)
+    bp_base = _load_label_art("blueprint_paper", embed_as="Mat_Blueprint_Paper_albedo")
     bp_orm = np.stack([
         np.full((S, S), 0.95, dtype=np.float32),
         np.full((S, S), 0.88, dtype=np.float32),
@@ -1815,68 +1712,22 @@ def build_materials():
         "Mat_Blueprint_Paper", bp_base, bp_orm, _height_to_normal(p_tex, 0.9), normal_strength=0.28
     )
 
-    # 11. CLEAN OFF-WHITE CREAM ENAMEL BOURDON PRESSURE GAUGE DIAL FACE (512px: #ece6d8 crisp black/red ticks!)
+    # 11. BOURDON PRESSURE GAUGE DIAL FACE (2048px vector print from tools/label_art: dual psi/bar scale,
+    #     maker's mark, serial number and accuracy class; 512px matte-enamel roughness & normal)
     S = 512
     yy = np.linspace(-1.0, 1.0, S, dtype=np.float32)[:, None]
     xx = np.linspace(-1.0, 1.0, S, dtype=np.float32)[None, :]
     rr = np.sqrt(xx * xx + yy * yy)
-    ang_cw = np.arctan2(xx, yy)
     g_n = _fbm(S, [6, 18, 48, 128], 111)
-    g_speck = np.clip((0.32 - _fbm(S, [32, 96], 112)) * 3.0, 0.0, 1.0)
-    # Subtle bezel recess shadow only near outer brass lip + clean warm cream enamel (#ece6d8)
     rim_vig = np.clip(1.0 - np.maximum(0.0, rr - 0.80) * 1.25, 0.72, 1.0)
-    top_sh = np.clip(0.94 + 0.06 * (yy + 0.4), 0.90, 1.0)
-    dial_img = np.stack([
-        (0.925 + 0.025 * (g_n - 0.5) - 0.02 * g_speck) * rim_vig * top_sh,
-        (0.902 + 0.022 * (g_n - 0.5) - 0.02 * g_speck) * rim_vig * top_sh,
-        (0.847 + 0.020 * (g_n - 0.5) - 0.02 * g_speck) * rim_vig * top_sh,
-    ], axis=-1)
-    in_arc = np.abs(ang_cw) <= math.radians(136.0)
-    outer_arc = in_arc & (np.abs(rr - 0.86) < 0.014)
-    inner_arc = in_arc & (np.abs(rr - 0.58) < 0.011)
-    dial_img[outer_arc] = (0.05, 0.05, 0.055)
-    dial_img[inner_arc] = (0.62, 0.11, 0.10)
-    for step_psi in range(0, 355, 10):
-        a_t = math.radians(-135.0 + (step_psi / 350.0) * 270.0)
-        is_maj = (step_psi % 50 == 0)
-        r0 = 0.71 if is_maj else 0.77
-        r1 = 0.86
-        d_ang = np.abs(ang_cw - a_t)
-        w_ang = 0.022 if is_maj else 0.011
-        mask_t = (rr >= r0) & (rr <= r1) & (d_ang < w_ang)
-        dial_img[mask_t] = (0.05, 0.05, 0.055)
-    for step_bar in range(0, 25, 2):
-        a_t = math.radians(-135.0 + (step_bar / 24.0) * 270.0)
-        is_maj = (step_bar % 4 == 0)
-        r0 = 0.48 if is_maj else 0.52
-        r1 = 0.58
-        mask_t = (rr >= r0) & (rr <= r1) & (np.abs(ang_cw - a_t) < (0.018 if is_maj else 0.009))
-        dial_img[mask_t] = (0.62, 0.11, 0.10)
-    for step_psi in (0, 50, 100, 150, 200, 250, 300, 350):
-        a_t = math.radians(-135.0 + (step_psi / 350.0) * 270.0)
-        cx_p = S * 0.5 + math.sin(a_t) * (S * 0.305)
-        cy_p = S * 0.5 - math.cos(a_t) * (S * 0.305)
-        txt = str(step_psi)
-        _draw_text(dial_img, cx_p - len(txt) * 9.0, cy_p - 11, txt, 3, (0.05, 0.05, 0.055))
-    _draw_text(dial_img, 180, 174, "PSI", 4, (0.06, 0.06, 0.065), center_w=152)
-    _draw_text(dial_img, 180, 314, "BAR", 3, (0.62, 0.11, 0.10), center_w=152)
-    _draw_text(dial_img, 150, 358, "82C DYNO", 3, (0.08, 0.08, 0.085), center_w=212)
-    for sx_s in (-0.18, +0.18):
-        d_sc = np.sqrt((xx - sx_s) ** 2 + (yy + 0.16) ** 2)
-        dial_img[d_sc < 0.032] = (0.36, 0.33, 0.28)
-        dial_img[(d_sc < 0.028) & (np.abs(yy + 0.16) < 0.005)] = (0.07, 0.06, 0.05)
-    # Minimal anti-aliasing blend keeping enamel typography razor-sharp and bright warm cream!
-    soft_d = np.empty_like(dial_img)
-    for c in range(3):
-        soft_d[:, :, c] = _box_blur(dial_img[:, :, c], radius=1)
-    dial_img = (0.88 * dial_img + 0.12 * soft_d) * (0.97 + 0.05 * g_n[:, :, None])
+    dial_img = _load_label_art("dyno_dial", embed_as="Mat_Dyno_Gauge_Dial_albedo")
     dg_orm = np.stack([
         np.clip(0.90 + 0.10 * rim_vig, 0.72, 1.0),
-        np.clip(0.42 + 0.12 * (1.0 - g_n), 0.34, 0.60),
+        np.clip(0.52 + 0.10 * (1.0 - g_n), 0.46, 0.66),
         np.zeros((S, S), dtype=np.float32),
     ], axis=-1)
     mats["dyno_dial"] = make_pbr_mat(
-        "Mat_Dyno_Gauge_Dial", np.clip(dial_img, 0.02, 0.96), dg_orm, _height_to_normal(g_n, 0.30), normal_strength=0.10
+        "Mat_Dyno_Gauge_Dial", dial_img, dg_orm, _height_to_normal(g_n, 0.30), normal_strength=0.10
     )
 
     # 12. VINTAGE GREEN ENAMEL LAMP PAINT (256px)
@@ -2110,8 +1961,8 @@ def build_materials():
     # Satin brushed-316 stainless steel for submerged dyno return dip-tube (subtle industrial sheen under emerald glycol, zero neon glare!)
     mats["submerged_stainless_316"] = make_simple_mat("Mat_Submerged_Stainless_316", (0.52, 0.55, 0.58), roughness=0.40, metallic=0.86)
 
-    # Molded Dark Black Engine Oil Filler Cap Crown with Crisp "710 / 5W-30" Relief Texture (128px)
-    S_oc = 128
+    # Molded Dark Black Engine Oil Filler Cap Crown with Raised "ENGINE OIL / SAE 5W-30" Lettering & Oil-Can Pictogram (256px)
+    S_oc = 256
     oc_n = _fbm(S_oc, [8, 24], 741)
     oc_base = np.stack([
         np.clip(0.030 + 0.010 * (oc_n - 0.5), 0.018, 0.048),
@@ -2124,11 +1975,8 @@ def build_materials():
     rim_oc = ((rr_oc > 0.76) & (rr_oc < 0.88)).astype(np.float32)
     oc_base += rim_oc[:, :, None] * np.array([0.045, 0.046, 0.048], dtype=np.float32)
     oc_h += 0.25 * rim_oc
-    oc_txt = np.zeros((S_oc, S_oc, 3), dtype=np.float32)
-    _draw_text(oc_txt, 0, 34, "710", 2, (1.0, 1.0, 1.0), center_w=S_oc)
-    _draw_text(oc_txt, 0, 58, "5W-30", 2, (1.0, 1.0, 1.0), center_w=S_oc)
-    _draw_text(oc_txt, 0, 82, "OIL", 2, (1.0, 1.0, 1.0), center_w=S_oc)
-    txt_m = oc_txt[:, :, 0]
+    txt_m = _load_label_mask("mask_oil_cap", S_oc, S_oc)[::-1]
+    _HQ_JPEG_IMAGES.update(("Mat_Oil_Cap_5W30_albedo", "Mat_Oil_Cap_5W30_normal"))
     oc_base = np.clip(oc_base + txt_m[:, :, None] * np.array([0.24, 0.24, 0.23], dtype=np.float32), 0.018, 0.38)
     oc_h = np.clip(oc_h + 0.45 * txt_m, 0.0, 1.0)
     oc_orm = np.stack([
@@ -2784,6 +2632,26 @@ def _add_sculpted_folded_rag(dst_bm, cx, base_y, cz, rx, rz, seed, midx=3, yaw_d
 
     # Levels=1 subsurf preserves crisp cloth fold ridges and stitched hem edges without turning into a smooth balloon!
     _merge_subsurf_bmesh(dst_bm, rag_bm, levels=1)
+
+
+def bm_lathe_gltf(bm, center_gltf, profile_rz, segs=72, mat_idx=0):
+    """Revolve a closed (radius, z) profile around the glTF Z axis through center_gltf (quads, watertight)."""
+    cx, cy, cz = center_gltf
+    rings = []
+    for r, z in profile_rz:
+        rings.append([
+            bm.verts.new(g2b(cx + r * math.cos(2.0 * math.pi * s / segs), cy + r * math.sin(2.0 * math.pi * s / segs), cz + z))
+            for s in range(segs)
+        ])
+    faces = []
+    for i in range(len(rings)):
+        ring_a, ring_b = rings[i], rings[(i + 1) % len(rings)]
+        for s in range(segs):
+            s2 = (s + 1) % segs
+            f = bm.faces.new((ring_a[s], ring_a[s2], ring_b[s2], ring_b[s]))
+            f.material_index = mat_idx
+            faces.append(f)
+    return faces
 
 
 def bm_tube_gltf(bm, pts_gltf, radius, segs=12, mat_idx=0):
@@ -3907,36 +3775,54 @@ def build_workbench_zone(mats):
     # Left manifold chamfered hex AN-fitting for left braided loop
     bm_chamfered_hex_gltf(bm, (cyl_x - 0.042, 0.068, cyl_z), 0.0118, 0.022, axis="X", mat_idx=0, chamfer=0.0016)
 
-    # 5. Aged Solid Brass Bourdon Pressure Gauge Body + Knurled Brass Bezel + 7mm Parallax Convex Glass Lens Cover!
+    # 5. Aged Solid Brass Bourdon Pressure Gauge: Back Housing + Lathe-Turned Bayonet Bezel With Coin-Edge Grip
+    #    + Dark Dial Well + Flat 1.2mm Glass Lens Seated Behind the Bezel Lip (dial sits 3.5mm behind the glass).
     gx, gy, gz = +0.062, 0.168, +0.015
-    # Solid brass back housing terminates cleanly at gz + 0.0140 so recessed dial at gz + 0.0155 is 100% unobstructed!
-    bm_cyl(bm, (gx, gy, gz - 0.004), 0.0495, 0.0495, 0.036, axis="Z", segs=44, mat_idx=3)
-    bm_cyl(bm, (gx, gy, gz - 0.022), 0.046, 0.0495, 0.006, axis="Z", segs=44, mat_idx=3)
-    # Hollow outer brass bezel barrel wall extending forward from gz + 0.0140 to gz + 0.0225 (true 7mm recess!)
-    bm_cyl(bm, (gx, gy, gz + 0.0182), 0.0495, 0.0495, 0.0086, axis="Z", segs=44, mat_idx=3, cap=False)
-    bezel_pts = [(gx + 0.0478 * math.cos(2 * math.pi * k / 44), gy + 0.0478 * math.sin(2 * math.pi * k / 44), gz + 0.0222) for k in range(45)]
-    bm_tube_gltf(bm, bezel_pts, 0.0044, segs=10, mat_idx=3)
-    # Inner dark recess wall ring framing the recessed dial inside the brass barrel
-    bm_cyl(bm, (gx, gy, gz + 0.0185), 0.0448, 0.0448, 0.0072, axis="Z", segs=40, mat_idx=8, cap=False)
-    # Subtle micro-knurling ridges around outer brass bezel perimeter
-    for kn in range(28):
-        th_k = 2.0 * math.pi * kn / 28.0
-        bm_box(bm, (gx + 0.0508 * math.cos(th_k), gy + 0.0508 * math.sin(th_k), gz + 0.0195), (0.0014, 0.0022, 0.0085), rot_euler_gltf=(0, 0, th_k), mat_idx=3)
-    # Smooth 6-ring spherical convex glass lens dome (Mat_Gauge_Glass, mat_idx=10) catching bright curved skylight/lamp reflection!
-    dome_rings = []
-    for rad_f, dz_f in ((0.0452, 0.0222), (0.0405, 0.0252), (0.0335, 0.0278), (0.0245, 0.0298), (0.0145, 0.0310), (0.0055, 0.0316)):
-        ring = []
-        for s in range(44):
-            th = 2.0 * math.pi * s / 44.0
-            ring.append(bm.verts.new(g2b(gx + rad_f * math.cos(th), gy + rad_f * math.sin(th), gz + dz_f)))
-        dome_rings.append(ring)
-    for ri in range(len(dome_rings) - 1):
-        for s in range(44):
-            s2 = (s + 1) % 44
-            f = bm.faces.new((dome_rings[ri][s], dome_rings[ri][s2], dome_rings[ri + 1][s2], dome_rings[ri + 1][s]))
-            f.material_index = 10
-    f_cap = bm.faces.new(dome_rings[-1])
-    f_cap.material_index = 10
+    # Solid brass back housing terminates at gz + 0.0140; the dial face sits at gz + 0.0165.
+    bm_cyl(bm, (gx, gy, gz - 0.004), 0.0495, 0.0495, 0.036, axis="Z", segs=72, mat_idx=3)
+    bm_cyl(bm, (gx, gy, gz - 0.022), 0.046, 0.0495, 0.006, axis="Z", segs=72, mat_idx=3)
+    # Bezel ring cross-section (radius, z): flange step, grip wall, rolled front crown, chamfered inner lip,
+    # lens seat and dial well. Closed profile, so every bevel catches its own highlight.
+    bezel_profile = [
+        (0.0495, 0.0128), (0.0512, 0.0128), (0.0518, 0.0136), (0.0518, 0.0208),
+        (0.0514, 0.0222), (0.0504, 0.0233), (0.0490, 0.0240), (0.0474, 0.0242),
+        (0.0460, 0.0239), (0.0448, 0.0231), (0.0440, 0.0222), (0.0440, 0.0214),
+        (0.0452, 0.0214), (0.0452, 0.0128),
+    ]
+    bm_lathe_gltf(bm, (gx, gy, gz), bezel_profile, segs=96, mat_idx=3)
+    # Dark dial well wall behind the lens
+    bm_cyl(bm, (gx, gy, gz + 0.0182), 0.0447, 0.0447, 0.0034, axis="Z", segs=72, mat_idx=8, cap=False)
+    # Coin-edge grip: 72 fine ridges around the bezel wall
+    for kn in range(72):
+        th_k = 2.0 * math.pi * kn / 72.0
+        bm_box(bm, (gx + 0.0520 * math.cos(th_k), gy + 0.0520 * math.sin(th_k), gz + 0.0172), (0.0008, 0.0011, 0.0054), rot_euler_gltf=(0, 0, th_k), mat_idx=3)
+    # Watertight glass lens (Mat_Gauge_Glass, mat_idx=10) seated under the bezel lip: flat back, front crowned
+    # by 1.1mm so it catches one clean lamp reflection instead of mirroring the whole room evenly.
+    lens_segs, lens_r, lens_zb, lens_zf, lens_sag = 72, 0.0450, gz + 0.0201, gz + 0.0213, 0.0011
+    lens_rings = []
+    for r_l in (lens_r, 0.0400, 0.0330, 0.0250, 0.0160, 0.0080):
+        z_l = lens_zf + lens_sag * (1.0 - (r_l / lens_r) ** 2)
+        lens_rings.append([
+            bm.verts.new(g2b(gx + r_l * math.cos(2.0 * math.pi * s / lens_segs), gy + r_l * math.sin(2.0 * math.pi * s / lens_segs), z_l))
+            for s in range(lens_segs)
+        ])
+    lens_back = [
+        bm.verts.new(g2b(gx + lens_r * math.cos(2.0 * math.pi * s / lens_segs), gy + lens_r * math.sin(2.0 * math.pi * s / lens_segs), lens_zb))
+        for s in range(lens_segs)
+    ]
+    lens_apex = bm.verts.new(g2b(gx, gy, lens_zf + lens_sag))
+    lens_faces = [bm.faces.new(list(reversed(lens_back)))]
+    for s in range(lens_segs):
+        s2 = (s + 1) % lens_segs
+        lens_faces.append(bm.faces.new((lens_back[s], lens_back[s2], lens_rings[0][s2], lens_rings[0][s])))
+        for ri in range(len(lens_rings) - 1):
+            lens_faces.append(bm.faces.new((lens_rings[ri][s], lens_rings[ri][s2], lens_rings[ri + 1][s2], lens_rings[ri + 1][s])))
+        lens_faces.append(bm.faces.new((lens_rings[-1][s], lens_rings[-1][s2], lens_apex)))
+    for f_l in lens_faces:
+        f_l.material_index = 10
+    # Brass zero stop pin just below the 0 mark (scale runs -135 deg to +135 deg from 12 o'clock)
+    stop_a = math.radians(-141.5)
+    bm_cyl(bm, (gx + math.sin(stop_a) * 0.0352, gy + math.cos(stop_a) * 0.0352, gz + 0.0180), 0.00075, 0.00075, 0.0030, axis="Z", segs=12, mat_idx=3)
 
     # 6. Zero-Segmentation Sweeping Braided Stainless-Steel AN-8 Hoses (120 smooth rings x 28 radial segs!) + Crisp Worm-Gear Clamps!
     # A. Hero sweeping right-arch braided stainless hose (top elbow -> wide graceful right arc -> brass tee right port!)
@@ -4037,9 +3923,9 @@ def build_workbench_zone(mats):
     obj_dyno = finish_obj("prop_dyno_rig", bm, dyno_mats, loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
     objs.append(obj_dyno)
 
-    # Recessed Printed Bourdon Gauge Dial Face (recessed 6mm behind convex glass lens for true optical parallax!)
+    # Recessed Printed Bourdon Gauge Dial Face (3.5mm behind the flat glass lens for true optical parallax!)
     dial_bm = bmesh.new()
-    bm_cyl(dial_bm, (gx, gy, gz + 0.0155), 0.0442, 0.0442, 0.0020, axis="Z", segs=40, mat_idx=6)
+    bm_cyl(dial_bm, (gx, gy, gz + 0.0155), 0.0442, 0.0442, 0.0020, axis="Z", segs=72, mat_idx=6)
     uv_d = dial_bm.loops.layers.uv.verify()
     for f in dial_bm.faces:
         for lp in f.loops:
@@ -4130,17 +4016,27 @@ def build_workbench_zone(mats):
         loc_gltf=fluid_origin, smooth_angle=52.0, custom_uv=True
     ))
 
-    # Separate Animated Bourdon Pressure Gauge Needle Pivot (seated cleanly between recessed dial and convex glass!)
-    needle_origin = (dyno_origin[0] + gx, dyno_origin[1] + gy, dyno_origin[2] + gz + 0.0185)
+    # Separate Animated Bourdon Pressure Gauge Needle Pivot (between the dial face and the glass lens)
+    needle_origin = (dyno_origin[0] + gx, dyno_origin[1] + gy, dyno_origin[2] + gz + 0.0168)
     nd_bm = bmesh.new()
-    # Center machined pivot boss + brass pin
-    bm_cyl(nd_bm, (0.0, 0.0, 0.0015), 0.0052, 0.0044, 0.0035, axis="Z", segs=18, mat_idx=0)
-    bm_cyl(nd_bm, (0.0, 0.0, 0.0034), 0.0020, 0.0020, 0.0012, axis="Z", segs=12, mat_idx=2)
-    # Tapered dark-steel pointer blade (pointing +Y at rotation.z = 0) + counterweight spade tail (-Y)
-    bm_box(nd_bm, (0.0, +0.015, 0.0016), (0.0024, 0.032, 0.0010), mat_idx=1)
-    bm_box(nd_bm, (0.0, +0.032, 0.0016), (0.0012, 0.009, 0.0010), mat_idx=1)
-    bm_cyl(nd_bm, (0.0, -0.0095, 0.0016), 0.0036, 0.0036, 0.0012, axis="Z", segs=12, mat_idx=1)
-    bm_box(nd_bm, (0.0, -0.005, 0.0016), (0.0028, 0.009, 0.0010), mat_idx=1)
+    # Chamfered black hub cap + brass pivot pin
+    bm_beveled_cyl(nd_bm, (0.0, 0.0, 0.0013), 0.0046, 0.0046, 0.0022, axis="Z", segs=32, bevel_w=0.0005, bevel_segs=2, mat_idx=0)
+    bm_cyl(nd_bm, (0.0, 0.0, 0.0025), 0.0013, 0.0013, 0.0006, axis="Z", segs=16, mat_idx=2)
+    # One-piece stamped pointer (pointing +Y at rotation.z = 0): blade tapering from 2.6mm to a 0.9mm tip
+    # that reaches the minor graduations, plus a short flared counterweight tail.
+    nd_outline = [
+        (-0.0011, -0.0040), (-0.0019, -0.0100), (-0.0016, -0.0122), (-0.0008, -0.0130), (0.0008, -0.0130),
+        (0.0016, -0.0122), (0.0019, -0.0100), (0.0011, -0.0040), (0.0013, 0.0040), (0.00045, 0.0366),
+        (0.0, 0.0386), (-0.00045, 0.0366), (-0.0013, 0.0040),
+    ]
+    nd_bot = [nd_bm.verts.new(g2b(px, py, 0.0007)) for px, py in nd_outline]
+    nd_top = [nd_bm.verts.new(g2b(px, py, 0.0013)) for px, py in nd_outline]
+    nd_faces = [nd_bm.faces.new(nd_top), nd_bm.faces.new(list(reversed(nd_bot)))]
+    for k_n in range(len(nd_outline)):
+        k_m = (k_n + 1) % len(nd_outline)
+        nd_faces.append(nd_bm.faces.new((nd_bot[k_n], nd_bot[k_m], nd_top[k_m], nd_top[k_n])))
+    for f_n in nd_faces:
+        f_n.material_index = 1
     objs.append(finish_obj(
         "dyno_gauge_needle", nd_bm,
         [mats["dark_iron"], mats["needle_red"], mats["aged_brass"]],
@@ -7299,8 +7195,82 @@ def export_glb():
         export_draco_normal_quantization=9,
         export_draco_texcoord_quantization=10,
     )
+    _swap_glb_images(OUT_GLB)
     sz = os.path.getsize(OUT_GLB)
     print(f"[garage] Exported {OUT_GLB} ({sz / (1024 * 1024):.2f} MB)")
+
+
+def _swap_glb_images(glb_path, hq_quality=88):
+    """Replace the exporter's low-quality JPEGs of readable surfaces inside the GLB.
+
+    Label art (_LABEL_ART_EMBEDS) goes in as its original WebP bytes (EXT_texture_webp). Images in
+    _HQ_JPEG_IMAGES are re-encoded from Blender at hq_quality. Everything else is untouched.
+    """
+    swaps = {}
+    for img_name, art_path in _LABEL_ART_EMBEDS.items():
+        with open(art_path, "rb") as f:
+            swaps[img_name] = (f.read(), "image/webp")
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        for img_name in sorted(_HQ_JPEG_IMAGES):
+            img = bpy.data.images.get(img_name)
+            if img is None:
+                raise KeyError(f"HQ image {img_name} is not in the scene")
+            tmp_path = os.path.join(tmp_dir, img_name + ".jpg")
+            img.file_format = "JPEG"
+            img.save(filepath=tmp_path, quality=hq_quality, save_copy=True)
+            with open(tmp_path, "rb") as f:
+                swaps[img_name] = (f.read(), "image/jpeg")
+
+    with open(glb_path, "rb") as f:
+        data = f.read()
+    json_len = struct.unpack_from("<I", data, 12)[0]
+    gltf = json.loads(data[20:20 + json_len])
+    bin_start = 20 + json_len + 8
+    blob = data[bin_start:bin_start + struct.unpack_from("<I", data, 20 + json_len)[0]]
+
+    payload_by_view = {}
+    webp_images = set()
+    found = set()
+    for idx, im in enumerate(gltf.get("images", [])):
+        if im.get("name") in swaps:
+            payload, mime = swaps[im["name"]]
+            payload_by_view[im["bufferView"]] = payload
+            im["mimeType"] = mime
+            found.add(im["name"])
+            if mime == "image/webp":
+                webp_images.add(idx)
+    missing = set(swaps) - found
+    if missing:
+        raise KeyError(f"GLB has no image named {sorted(missing)}")
+
+    out = bytearray()
+    for vi, bv in enumerate(gltf["bufferViews"]):
+        start = bv.get("byteOffset", 0)
+        chunk = payload_by_view.get(vi, blob[start:start + bv["byteLength"]])
+        out.extend(b"\x00" * (-len(out) % 4))
+        bv["byteOffset"] = len(out)
+        bv["byteLength"] = len(chunk)
+        out.extend(chunk)
+    out.extend(b"\x00" * (-len(out) % 4))
+    gltf["buffers"][0]["byteLength"] = len(out)
+
+    if webp_images:
+        for tex in gltf.get("textures", []):
+            if tex.get("source") in webp_images:
+                tex.setdefault("extensions", {})["EXT_texture_webp"] = {"source": tex.pop("source")}
+        for key in ("extensionsUsed", "extensionsRequired"):
+            if "EXT_texture_webp" not in gltf.setdefault(key, []):
+                gltf[key].append("EXT_texture_webp")
+
+    json_bytes = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
+    json_bytes += b" " * (-len(json_bytes) % 4)
+    with open(glb_path, "wb") as f:
+        f.write(struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(json_bytes) + 8 + len(out)))
+        f.write(struct.pack("<I4s", len(json_bytes), b"JSON"))
+        f.write(json_bytes)
+        f.write(struct.pack("<I4s", len(out), b"BIN\x00"))
+        f.write(out)
+    print(f"[garage] Embedded {len(webp_images)} label-art WebP and {len(swaps) - len(webp_images)} HQ JPEG images")
 
 
 def add_light(name, ltype, loc_gltf, energy, color, radius=0.1, target_gltf=None, spot_deg=70.0, size_x=0.5, size_y=0.5):

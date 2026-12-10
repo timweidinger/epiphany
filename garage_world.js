@@ -15,7 +15,7 @@
   // garage.glb nodes whose interaction moves to a node of the same name in a world GLB.
   const INTERACTABLE_NODES = { house_door: "prop_house_door" };
 
-  const state = { garageRoot: null, parts: {}, removed: [] };
+  const state = { garageRoot: null, parts: {}, expected: new Set(), removed: [] };
 
   function disposeNode(node) {
     node.traverse(function (o) {
@@ -26,7 +26,7 @@
 
   function removeSuperseded() {
     if (!state.garageRoot) return;
-    Object.keys(state.parts).forEach(function (part) {
+    state.expected.forEach(function (part) {
       (SUPERSEDES[part] || []).forEach(function (name) {
         let node = state.garageRoot.getObjectByName(name);
         while (node) {
@@ -84,6 +84,19 @@
     geometry.setAttribute("color", new THREE.BufferAttribute(dst, 4, false));
   }
 
+  // A click target built from the replaced garage.glb node would still hit where that node was.
+  function swapInteractableMesh(it, node) {
+    it.mesh = node;
+    delete it.hitDistance;
+  }
+
+  // Called when a world GLB starts loading. Its superseded garage.glb nodes are removed as soon as garage.glb
+  // exists, before game.html merges garage.glb's static meshes and the node names are gone.
+  function expect(part) {
+    state.expected.add(part);
+    removeSuperseded();
+  }
+
   // ctx: { THREE, scene, renderer, interactables }
   function attach(part, gltf, ctx) {
     const THREE = ctx.THREE;
@@ -111,12 +124,12 @@
     });
     ctx.scene.add(root);
     state.parts[part] = root;
-    removeSuperseded();
+    expect(part);
     if (ctx.interactables) {
       ctx.interactables.forEach(function (it) {
         const nodeName = INTERACTABLE_NODES[it.id];
         const node = nodeName ? root.getObjectByName(nodeName) : null;
-        if (node) it.mesh = node;
+        if (node) swapInteractableMesh(it, node);
       });
     }
     return root;
@@ -131,7 +144,7 @@
         interactables.forEach(function (it) {
           const nodeName = INTERACTABLE_NODES[it.id];
           const node = nodeName ? state.parts[part].getObjectByName(nodeName) : null;
-          if (node) it.mesh = node;
+          if (node) swapInteractableMesh(it, node);
         });
       });
     }
@@ -140,6 +153,7 @@
   const api = {
     SUPERSEDES: SUPERSEDES,
     INTERACTABLE_NODES: INTERACTABLE_NODES,
+    expect: expect,
     attach: attach,
     registerGarageRoot: registerGarageRoot,
     getStatus: function () {

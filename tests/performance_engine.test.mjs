@@ -44,6 +44,7 @@ function createMockThree() {
   class BufferGeometry {
     constructor() {
       this.id = nextId++;
+      this.uuid = "geo-" + this.id;
       this.attributes = {};
       this.index = null;
       this.morphAttributes = {};
@@ -106,6 +107,7 @@ function createMockThree() {
       this.visible = true;
       this.matrixAutoUpdate = true;
       this.frustumCulled = true;
+      this.matrix = new Matrix4(1);
       this.matrixWorld = new Matrix4(1);
       this.userData = {};
       this.layers = { mask: 1 };
@@ -139,6 +141,24 @@ function createMockThree() {
     }
   }
 
+  class InstancedMesh extends Mesh {
+    constructor(geo, mat, count) {
+      super(geo, mat);
+      this.isInstancedMesh = true;
+      this.count = count;
+      this.instanceMatrix = { array: new Float32Array(count * 16), needsUpdate: false, setUsage() {} };
+      this.disposed = false;
+    }
+    dispose() { this.disposed = true; }
+  }
+
+  class MeshBasicMaterial {
+    constructor(params = {}) {
+      Object.assign(this, { uuid: "mat-" + (nextId++), type: "MeshBasicMaterial", name: "", visible: true, transparent: false, opacity: 1, depthWrite: true, side: 0 }, params);
+    }
+    dispose() {}
+  }
+
   class Color {
     constructor(hex) { this._hex = hex; }
     getHex() { return this._hex; }
@@ -166,7 +186,10 @@ function createMockThree() {
   }
 
   return {
-    THREE: { Matrix4, BufferAttribute, BufferGeometry, Object3D, Mesh },
+    THREE: {
+      Matrix4, BufferAttribute, BufferGeometry, Object3D, Mesh, InstancedMesh, MeshBasicMaterial,
+      FrontSide: 0, BackSide: 1, DoubleSide: 2, NeverDepth: 0, DynamicDrawUsage: 35048
+    },
     makeTriGeo,
     makeMat,
     geoTracker
@@ -237,6 +260,151 @@ test("mergeStaticSceneGroups batches identical-material static meshes, respects 
   // Dispose merged geometries -> zero live merged buffers
   trackedMerged.forEach((g) => g.dispose());
   assert.equal(geoTracker.disposed, createdDuringMerge);
+});
+
+test("mergeRigidBodies merges each animated pivot on its own so the pivot keeps moving as one body", () => {
+  const { THREE, makeTriGeo, makeMat } = createMockThree();
+  const steel = makeMat("MeshStandardMaterial", 0x778899, 0.4, { name: "steel" });
+  const template = new THREE.Object3D();
+  for (let i = 0; i < 3; i++) template.add(new THREE.Mesh(makeTriGeo(i), steel));
+  const spindle = new THREE.Object3D();
+  spindle.userData.dynamic = true;
+  for (let i = 0; i < 4; i++) spindle.add(new THREE.Mesh(makeTriGeo(i), steel));
+  template.add(spindle);
+  const beacon = new THREE.Object3D();
+  beacon.userData.noMerge = true;
+  for (let i = 0; i < 2; i++) beacon.add(new THREE.Mesh(makeTriGeo(i), steel));
+  template.add(beacon);
+
+  const res = PERF.mergeRigidBodies(template, { THREE });
+
+  assert.equal(res.rigidBodies, 2, "The root and the spindle are separate rigid bodies");
+  assert.equal(res.mergedMeshesCount, 7);
+  assert.equal(res.createdMergedDrawCalls, 2);
+  assert.equal(spindle.parent, template, "The animated pivot must stay in the graph");
+  assert.equal(spindle.children.length, 1, "The spindle body merges into one mesh under its own pivot");
+  assert.equal(spindle.children[0].userData.__mergedStatic, true);
+  assert.equal(beacon.children.length, 2, "noMerge subtrees keep every mesh");
+  assert.equal(template.children.filter((c) => c.isMesh).length, 1, "The static body merges into one mesh under the root");
+});
+
+test("instanceRepeatedMeshes batches shared geometry, keeps animated instances live through sync(), and disposes cleanly", () => {
+  const { THREE, makeTriGeo, makeMat } = createMockThree();
+  const steel = makeMat("MeshStandardMaterial", 0x778899, 0.4, { name: "steel" });
+  const glass = makeMat("MeshStandardMaterial", 0xffffff, 0.1, { name: "glass", transparent: true, opacity: 0.2, depthWrite: false });
+  const bodyGeo = makeTriGeo(0);
+  const armGeo = makeTriGeo(1);
+  const root = new THREE.Object3D();
+  const arms = [];
+  for (let i = 0; i < 3; i++) {
+    const machine = new THREE.Object3D();
+    const body = new THREE.Mesh(bodyGeo, steel);
+    body.matrixWorld.elements[12] = i * 4;
+    machine.add(body);
+    const pivot = new THREE.Object3D();
+    pivot.userData.dynamic = true;
+    const arm = new THREE.Mesh(armGeo, steel);
+    arm.matrixWorld.elements[12] = i * 4;
+    pivot.add(arm);
+    machine.add(pivot);
+    machine.add(new THREE.Mesh(makeTriGeo(2), glass));
+    const hitBox = new THREE.Mesh(makeTriGeo(3), steel);
+    hitBox.visible = false;
+    machine.add(hitBox);
+    root.add(machine);
+    arms.push(pivot);
+  }
+
+  const handle = PERF.instanceRepeatedMeshes(root, { THREE, sceneName: "unit_test_instancing" });
+
+  assert.equal(handle.stats.instancedBatches, 2, "One static body batch and one animated arm batch");
+  assert.equal(handle.stats.dynamicBatches, 1);
+  assert.equal(handle.stats.drawCallsSaved, 4);
+  const armBatch = handle.batches.find((b) => b.geometry === armGeo);
+  const bodyBatch = handle.batches.find((b) => b.geometry === bodyGeo);
+  assert.equal(armBatch.count, 3);
+  assert.equal(armBatch.frustumCulled, false, "Moving batches must not rely on a stale bounding sphere");
+  assert.equal(bodyBatch.instanceMatrix.array[16 + 12], 4, "Static instance 1 keeps its world offset");
+  assert.equal(root.children[0].children.filter((c) => c.material === glass).length, 1, "Blended glass keeps its own sorted mesh");
+  assert.equal(root.children[0].children.filter((c) => c.visible === false).length, 1, "Hidden click hitboxes are left alone");
+
+  // Animate one pivot and hide another: sync() must move the first instance and collapse the second
+  arms[0].matrixWorld.elements[13] = 1.5;
+  arms[1].visible = false;
+  armBatch.instanceMatrix.needsUpdate = false;
+  handle.sync();
+  assert.equal(armBatch.instanceMatrix.array[13], 1.5);
+  assert.equal(armBatch.instanceMatrix.array[16], 0, "A hidden instance collapses to zero scale");
+  assert.equal(armBatch.instanceMatrix.needsUpdate, true);
+
+  armBatch.instanceMatrix.needsUpdate = false;
+  handle.sync();
+  assert.equal(armBatch.instanceMatrix.needsUpdate, false, "An unchanged frame must skip the GPU upload");
+
+  handle.dispose();
+  assert.ok(armBatch.disposed && bodyBatch.disposed);
+  assert.equal(armBatch.parent, null);
+});
+
+test("Depth and shadow proxies cover exactly the opaque static meshes they replace", () => {
+  const { THREE, makeTriGeo, makeMat } = createMockThree();
+  const brick = makeMat("MeshStandardMaterial", 0x884422, 0.9, { name: "brick" });
+  const oak = makeMat("MeshStandardMaterial", 0x996633, 0.6, { name: "oak", side: 2 });
+  const decal = makeMat("MeshStandardMaterial", 0x000000, 1.0, { name: "contact_ao", transparent: true, opacity: 0.6, depthWrite: false });
+  const build = () => {
+    const root = new THREE.Object3D();
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(makeTriGeo(i), brick);
+      m.castShadow = true;
+      root.add(m);
+    }
+    const bench = new THREE.Mesh(makeTriGeo(5), oak);
+    bench.castShadow = true;
+    root.add(bench);
+    root.add(new THREE.Mesh(makeTriGeo(6), decal));
+    return root;
+  };
+
+  // Depth only: one hidden proxy
+  const depthRoot = build();
+  const depthMat = new THREE.MeshBasicMaterial({ name: "depth_proxy" });
+  const depthStats = PERF.mergeStaticSceneGroups(depthRoot, { THREE, depthProxyMaterial: depthMat });
+  const depthProxies = depthRoot.children.filter((c) => c.userData.depthProxy);
+  assert.equal(depthStats.depthProxyMeshes, 4);
+  assert.equal(depthProxies.length, 1);
+  assert.equal(depthProxies[0].visible, false, "A depth-only proxy is shown by the depth pre-pass alone");
+  assert.equal(depthProxies[0].geometry.index.count, 12, "Four triangles: three bricks and the bench");
+  assert.deepEqual(Object.keys(depthProxies[0].geometry.attributes), ["position"]);
+  assert.equal(depthRoot.children.filter((c) => c.userData.hasDepthProxy).length, 2, "Merged bricks and the bench are covered");
+  assert.equal(depthRoot.children.find((c) => c.material === decal).userData.hasDepthProxy, undefined, "Decals never write depth");
+
+  // Shadow casting: one visible proxy per face side takes over the casters
+  const shadowRoot = build();
+  PERF.mergeStaticSceneGroups(shadowRoot, { THREE, shadowProxyMaterials: PERF.createShadowProxyMaterials(THREE) });
+  const shadowProxies = shadowRoot.children.filter((c) => c.userData.depthProxy);
+  assert.equal(shadowProxies.length, 2, "Front-side and double-side casters need separate proxies");
+  assert.ok(shadowProxies.every((p) => p.visible && p.castShadow && p.material.colorWrite === false && p.material.depthWrite === false));
+  assert.equal(shadowRoot.children.filter((c) => !c.userData.depthProxy && c.castShadow).length, 0, "Covered meshes hand their shadows to the proxy");
+});
+
+test("createStateSortedOpaque groups draws by shader program and textures while honoring renderOrder", () => {
+  const sort = PERF.createStateSortedOpaque();
+  const mat = (id, type, mapId) => ({ id, type, version: 0, map: mapId ? { id: mapId } : null, side: 0 });
+  const item = (id, material, renderOrder = 0, z = 0) => ({ id, material, groupOrder: 0, renderOrder, z });
+  const std1 = mat(1, "MeshStandardMaterial", 7);
+  const phys = mat(2, "MeshPhysicalMaterial", 7);
+  const std2 = mat(3, "MeshStandardMaterial", 7);
+  const std3 = mat(4, "MeshStandardMaterial", 9);
+  const late = item(9, std1, 5);
+  const list = [item(1, std1), item(2, phys), item(3, std2), item(4, std3), late, item(6, std2, 0, -1)];
+  list.sort(sort);
+  assert.equal(list[5], late, "renderOrder 5 must stay last whatever its program");
+  const types = list.slice(0, 5).map((it) => it.material.type);
+  const switches = types.filter((t, i) => i > 0 && t !== types[i - 1]).length;
+  assert.equal(switches, 1, "Draws of one program must run together: one program switch instead of three");
+  const std = list.slice(0, 5).filter((it) => it.material.type === "MeshStandardMaterial").map((it) => it.material.id + ":" + it.id);
+  assert.ok(std.join(",") === "1:1,3:6,3:3,4:4" || std.join(",") === "4:4,1:1,3:6,3:3",
+    "Within a program, materials that bind the same texture are neighbors and equal materials sort front to back");
 });
 
 test("deduplicateSceneMaterials collapses structurally identical materials and keeps distinct materials intact", () => {
@@ -434,6 +602,7 @@ test("factory_sim.js Stage 5 Mega-Line (3,000+ live parts) runs 200 ticks fast w
 test("Performance engine wiring, dist/ bundling, <= 24.0 MiB size cap, and strict hygiene hold", () => {
   const files = [
     "epiphany_perf.js",
+    "factory_3d.js",
     "depot_lot_3d.js",
     "pitch_room_3d.js",
     "factory_sim.js",
@@ -463,6 +632,25 @@ test("Performance engine wiring, dist/ bundling, <= 24.0 MiB size cap, and stric
   assert.ok(pitchSrc.includes("mergeStaticSceneGroups"), "pitch_room_3d.js must wire static geometry merging");
   assert.ok(pitchSrc.includes("createShadowMapScheduler"), "pitch_room_3d.js must wire shadow-map scheduling");
   assert.ok(pitchSrc.includes("freezeStaticMatrices"), "pitch_room_3d.js must freeze static matrices");
+
+  // Pass 2: Stage 5 factory floor, Act 1 garage and the cached depth pre-pass
+  const factorySrc = fs.readFileSync(path.join(ROOT, "factory_3d.js"), "utf8");
+  const gameSrc = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  const lookdevSrc = fs.readFileSync(path.join(ROOT, "epiphany_lookdev.js"), "utf8");
+  for (const api of ["mergeRigidBodies", "instanceRepeatedMeshes", "mergeStaticSceneGroups", "freezeStaticMatrices", "createShadowMapScheduler", "createAdaptivePerfGovernor"]) {
+    assert.ok(factorySrc.includes(api), `factory_3d.js must wire ${api}`);
+  }
+  assert.equal(/const rasterRender = function/.test(factorySrc), false, "factory tickAndRender must not allocate a render closure per frame");
+  assert.ok(gameSrc.indexOf('<script src="epiphany_perf.js"></script>') !== -1 &&
+    gameSrc.indexOf('<script src="epiphany_perf.js"></script>') < gameSrc.indexOf('<script src="org_hiring.js"></script>'),
+    "game.html must load epiphany_perf.js before org_hiring.js");
+  assert.ok(/createShadowMapScheduler\(renderer, \{ interval: 3 \}\)/.test(gameSrc), "The garage must throttle shadow maps to every third frame");
+  assert.ok(gameSrc.includes("mergeStaticSceneGroups") && gameSrc.includes("freezeStaticMatrices"), "The garage shell must merge and freeze");
+  assert.ok(gameSrc.includes("optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset])"),
+    "The dyno needle, fluid, shipping box, lid and phone handset must stay dynamic");
+  assert.equal(/const lookDir = new THREE\.Vector3\(/.test(gameSrc), false, "The garage frame loop must reuse a hoisted look vector");
+  assert.ok(lookdevSrc.includes("rebuildDepthPrePassLists") && lookdevSrc.includes("DEPTH_LIST_REFRESH_FRAMES"),
+    "renderDepthPrePass must reuse cached occluder lists instead of walking the scene every frame");
 
   // Verify dist/ bundle if built
   const distPerf = path.join(ROOT, "dist/epiphany_perf.js");

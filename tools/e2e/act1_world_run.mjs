@@ -28,6 +28,8 @@ const browser = await chromium.launch({
   args: ["--use-gl=angle", "--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--no-sandbox", "--disable-dev-shm-usage"]
 });
 const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+// Developer override of the act lock: EPIPHANY_DEV_ACTS=5 also runs the Act 2 garage loop.
+if (process.env.EPIPHANY_DEV_ACTS) await context.addInitScript((n) => localStorage.setItem("epiphany_dev_acts", n), process.env.EPIPHANY_DEV_ACTS);
 let page = null;
 async function openPage() {
   if (page) await page.close();
@@ -90,7 +92,7 @@ async function shot(name) {
   fs.mkdirSync(SHOTS, { recursive: true });
   await page.evaluate(() => window.__EPIPHANY__.setCameraMode("ship"));
   await page.waitForTimeout(1600);
-  await page.screenshot({ path: path.join(SHOTS, name + ".png") });
+  await page.screenshot({ path: path.join(SHOTS, name + ".png"), timeout: 180000 });
   await page.evaluate(() => window.__EPIPHANY__.setCameraMode("fp"));
 }
 const state = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__EPIPHANY__.getState())));
@@ -127,7 +129,7 @@ await api("setCameraMode", "ship");
 await page.click("#btnPackShip");
 // Headless Chromium can stop delivering animation frames while idle; a screenshot forces one.
 for (let i = 0; i < 40 && !(await probe()).scene.lidClosed; i++) {
-  await page.screenshot();
+  await page.screenshot({ timeout: 180000 });
   await page.waitForTimeout(100);
 }
 let p = await checkWorld("packed", { prototypeStage: "packed", valveAt: "box", shipBox: "sealed", courierReceipt: false });
@@ -152,6 +154,30 @@ await page.click("#btnNextCallLine");
 await page.click("#btnNextCallLine");
 await page.click("#btnAcceptPO");
 await page.waitForTimeout(300);
+const locked = await page.evaluate(() => document.body.classList.contains("actsLocked"));
+if (locked) {
+  // ---- Act lock: Act 1 ends here, and no route leads further ----
+  p = await checkWorld("act 1 complete", { shipBox: "gone", valveAt: "gone" });
+  expect((await state()).phase === "act1_complete", "act 1 complete", "signing the order must end Act 1");
+  expect(await page.evaluate(() => { const c = document.getElementById("act1Ending"); return !!c && !c.classList.contains("hidden") && /Act 1 Complete/.test(c.textContent) && /Act 2 is in production/.test(c.textContent); }), "act 1 complete", "the ending card must show");
+  await shot("ending_1_act1_complete_card");
+  await page.click("#btnEndingStay");
+  const hiddenIds = await page.evaluate(() => ["navConsole", "navAct2", "navFactoryFloor", "act2PilotBanner", "act2Modal", "factoryModal"].filter((id) => { const el = document.getElementById(id); return el && getComputedStyle(el).display !== "none"; }));
+  expect(hiddenIds.length === 0, "lock", "still visible: " + hiddenIds.join(", "));
+  await page.keyboard.press("Tab");
+  await page.evaluate(() => { const E = window.__EPIPHANY__; E.openConsole("ops"); E.openAct2("lot"); E.depotLot.enter(); E.pitchRoom.enter(); E.factory.enter(); });
+  await page.waitForTimeout(300);
+  const leaks = await page.evaluate(() => { const E = window.__EPIPHANY__; const vis = (id) => { const el = document.getElementById(id); return !!el && getComputedStyle(el).display !== "none"; }; return { console: vis("factoryModal"), act2: vis("act2Modal"), depot: E.depotLot.isActive(), pitch: E.pitchRoom.isActive(), factory: E.factory.isActive() }; });
+  expect(!leaks.console && !leaks.act2 && !leaks.depot && !leaks.pitch && !leaks.factory, "lock", "a locked act opened: " + JSON.stringify(leaks));
+  const pageText = await page.evaluate(() => document.getElementById("hud").innerText);
+  expect(!/Act 2|Act 3|Factory|Depot|Pitch/i.test(pageText), "lock", "the HUD mentions a locked act: " + pageText.replace(/\s+/g, " ").slice(0, 300));
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById("navAct1Summary")).display !== "none"), "lock", "the Act 1 summary must stay reachable");
+  await api("sleepInstant");
+  await page.waitForTimeout(400);
+  p = await checkWorld("a night after the ending", { shipBox: "gone", valveAt: "gone", courierReceipt: true });
+  expect(p.hud.deadlines.length === 0, "a night after the ending", "no deadline may run behind the lock");
+  await shot("ending_2_garage_after_ending");
+} else {
 p = await checkWorld("pilot PO signed", { shipBox: "gone", valveAt: "gone" });
 expect(p.hud.deadlines.length === 1 && p.hud.deadlines[0].daysLeft === 5, "pilot PO signed", "deadline must show 5 days left");
 expect(/0\/12/.test(p.ui.objective) && /5 days/.test(p.ui.objective), "pilot PO signed", "objective must show 0/12 and the countdown: " + p.ui.objective);
@@ -207,6 +233,8 @@ p = await checkWorld("units delivered");
 expect(p.hud.inTransit.some((x) => x.kind === "units" && x.status === "delivered"), "units delivered", "the batch must arrive the next morning");
 expect((await crewShown()) === 1, "units delivered", "the hired helper is still at the station the next day");
 
+}
+
 // ---- Save, reload the page, resume ----
 await page.evaluate(() => window.__EPIPHANY__.save.saveNow());
 const before = await state();
@@ -220,15 +248,28 @@ expect(p.recap && p.recap.lines.length >= 2, "after reload", "a recap must be sh
 await shot("bench_4_after_reload");
 
 // ---- A version 1 save from before this fix: shipped long ago, box must not come back ----
-const legacySim = Object.assign({}, before, { version: 1, packedPrototype: true, shippedPrototype: true });
+const legacySim = Object.assign({}, before, { version: 1, packedPrototype: true, shippedPrototype: true, phase: "manufacturing", stage: 2, rawKits: 5,
+  activeContract: { id: "meridian_pilot_12", customer: "Meridian Auto (Detroit)", title: "Meridian Auto Cold-Box Pilot PO", qty: 12, shipped: 0, unitPrice: 145, netDays: 30, acceptedDay: 2, dueDay: 7, reputationReward: 18 } });
+delete legacySim.pilotOrder; delete legacySim.lockedProgress;
 delete legacySim.shipments;
 delete legacySim.clockMin;
 delete legacySim.oemSupply; delete legacySim.orgHiring; delete legacySim.plantsNetwork;
-await bootWithSave(JSON.stringify({ version: 1, format: "epiphany_campaign_v1", savedAt: "2026-12-09T10:00:00.000Z", activeScene: "garage", sim: legacySim }));
+await bootWithSave(JSON.stringify({ version: 1, format: "epiphany_campaign_v1", savedAt: "2026-12-09T10:00:00.000Z", activeScene: "garage", sim: legacySim }).replace('"activeScene":"garage"', '"activeScene":"factory"'));
 expect((await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).version, SAVE_KEY)) === 1, "migrated version 1 save", "the planted save must still be version 1 before resume");
 await page.evaluate(() => window.__EPIPHANY__.save.resumeSaved());
 await waitGarage();
 await checkWorld("migrated version 1 save", { shipBox: "gone", valveAt: "gone", courierReceipt: true });
+if (locked) {
+  expect((await state()).phase === "act1_complete", "migrated version 1 save", "a save from a later act must load as a finished Act 1");
+  expect(await page.evaluate(() => !window.__EPIPHANY__.factory.isActive() && !window.__EPIPHANY__.depotLot.isActive()), "migrated version 1 save", "it must load into the garage");
+  await page.click("#navAct1Summary");
+  expect(await page.evaluate(() => !document.getElementById("act1Ending").classList.contains("hidden")), "migrated version 1 save", "the ending must be available");
+  await page.click("#btnEndingRestart");
+  await page.waitForTimeout(400);
+  const fresh = await state();
+  expect(fresh.phase === "explore_garage" && fresh.installedParts.length === 0 && fresh.day === 1, "start over", "Start Over must begin a new Act 1");
+  await checkWorld("start over", { prototypeStage: "parts_on_bench", shipBox: "open", courierReceipt: false });
+}
 await shot("bench_5_migrated_v1_save");
 
 // ---- A corrupt save must not crash the title screen ----

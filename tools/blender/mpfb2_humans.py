@@ -26,6 +26,10 @@ MPFB_MODULE = "bl_ext.user_default.mpfb"
 
 LEFT, RIGHT = "L", "R"
 
+import human_hair  # layered hair cards, brows, lashes and facial hair for every head
+
+USE_HUMAN_HAIR = True
+
 
 # ---------------------------------------------------------------------------
 # MPFB2 bootstrap
@@ -808,11 +812,13 @@ def build_face_textures(cw, spec, body, shared, head_mask):
     px[..., 1] = (uvs[..., 1] - rect[1]) / (rect[3] - rect[1]) * fh
     scalp_w = body["extra"]["scalp"][body["tri"][head_mask]]
     mask = rasterize_tris((fh, fw), px, scalp_w)
-    density = spec["hair"].get("scalp", 0.85)
+    density = 0.0 if USE_HUMAN_HAIR else spec["hair"].get("scalp", 0.85)   # human_hair.py brings its own scalp underlayer
     recede = spec["hair"].get("recede", 2)
+    # Blur radii follow the texture size, so the hairline stays a soft gradient at any resolution.
+    px_unit = max(1, fw // 448)
     for _ in range(recede):
-        mask = np.minimum(mask, cw._box_blur_2d(mask, 3))
-    mask = cw._box_blur_2d(cw._box_blur_2d(mask, 4), 3)
+        mask = np.minimum(mask, cw._box_blur_2d(mask, 3 * px_unit))
+    mask = cw._box_blur_2d(cw._box_blur_2d(cw._box_blur_2d(mask, 5 * px_unit), 4 * px_unit), 3 * px_unit)
     mask = np.clip((mask - 0.25) / 0.6, 0.0, 1.0) * density
     hair_rgb = np.array(HAIR_TINTS[spec["hair"]["color"]], np.float32)
     grain = 0.72 + 0.56 * _stubble_noise(fh, fw, 11)
@@ -1505,7 +1511,7 @@ def build_character(spec, cw, shared):
     brow_tint = tuple(min(1.0, c * spec.get("brow_gain", 0.8)) for c in tint)
     browp["mat"][:] = mat_index(build_card_material(
         cw, f"mat_hair_card_brow_{hcolor}_{spec['brows'][-3:]}", brow_tex, brow_tint, 256, shared, normal=False,
-        alpha_edge=(0.10, 0.30)))
+        alpha_edge=(0.05, 0.55)))
     lash_tex = read_mhmat(asset_path("eyelashes", spec.get("lashes", "eyelashes01"), ".mhmat"))["diffuseTexture"]
     lashp["mat"][:] = mat_index(build_card_material(
         cw, "mat_hair_card_lash_" + spec.get("lashes", "eyelashes01")[-2:], lash_tex, (0.05, 0.04, 0.04), 256, shared, normal=False,
@@ -1560,7 +1566,11 @@ def build_character(spec, cw, shared):
         bpy.data.objects.remove(o, do_unlink=True)
     arm_obj = finalize_rig(rig, spec, k, gz0, root)
     bone_names = [export_bone_name(n) for n in rig_bones["order"]]
+    if USE_HUMAN_HAIR:   # hair, brows and lashes come from human_hair.py as a separate "<name>_hair" card mesh
+        parts = [p for p in parts if p["kind"] not in ("brow", "lash", "hair")]
     head_obj, n_head = assemble(cw, spec["name"] + "_head_mesh", [p for p in parts if p["kind"] in head_kinds], mats, arm_obj, bone_names)
+    if USE_HUMAN_HAIR:
+        human_hair.build_hair(spec["name"], head_obj, arm_obj, "head")
     body_obj, n_body = assemble(cw, spec["name"] + "_body", [p for p in parts if p["kind"] not in head_kinds], mats, arm_obj, bone_names)
 
     hand_y = {}
@@ -1681,9 +1691,9 @@ SPECS = [
         "details": {"head-square": 0.5, "chin-prominent-incr": 0.3, "nose-scale-vert-incr": 0.25, "nose-hump-incr": 0.2,
                     "neck-double-incr": 0.35, "lr-eye-bag-incr": 0.4, "mouth-scale-horiz-incr": 0.2},
         "skin": "old_caucasian_male", "skin_tint": (0.96, 0.96, 1.0), "skin_relief": "weathered", "eyes": "hazel",
-        "brows": "eyebrow001", "brow_gain": 0.42, "hair": {"asset": "short04", "color": "saltpepper", "scalp": 0.95, "recede": 0, "gain": 1.0},
+        "brows": "eyebrow001", "brow_gain": 0.95, "hair": {"asset": "short04", "color": "saltpepper", "scalp": 0.95, "recede": 0, "gain": 1.0},
         "garments": [
-            {"asset": "toigo_male_suit_3", "mat": "suit_charcoal", "subdiv": 1, "res": 1024, "normal_res": 512,
+            {"asset": "toigo_male_suit_3", "mat": "suit_charcoal", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
              "recolor": [{"sel": "blue", "to": CHARCOAL, "vmax": 0.5}, {"sel": "light", "to": (0.90, 0.91, 0.92), "v": 0.5, "s": 0.4},
                          {"sel": "red", "to": (0.07, 0.11, 0.26)}]},
             {"asset": "shoes04", "mat": "dress_shoe_black", "kind": "shoes", "res": 256},
@@ -1701,7 +1711,7 @@ SPECS = [
         "skin": "toigo_light_skin_male_freckles", "skin_relief": "standard", "eyes": "green",
         "brows": "eyebrow005", "brow_gain": 0.9, "hair": {"asset": "short02", "color": "auburn", "scalp": 0.8},
         "garments": [
-            {"asset": "toigo_male_suit_tie_and_jacket", "mat": "suit_slate", "subdiv": 1, "res": 1024, "normal_res": 512,
+            {"asset": "toigo_male_suit_tie_and_jacket", "mat": "suit_slate", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
              "recolor": [{"sel": "dark", "to": SLATE, "v": 0.45}, {"sel": "light", "to": (0.66, 0.76, 0.88), "v": 0.6, "s": 0.3},
                          {"sel": "warm", "to": (0.30, 0.05, 0.08), "s": 0.3}, {"sel": "red", "to": (0.30, 0.05, 0.08)}]},
             {"asset": "shoes04", "mat": "dress_shoe_black", "kind": "shoes", "res": 256},
@@ -1721,7 +1731,7 @@ SPECS = [
         "skin": "middleage_caucasian_female", "skin_relief": "smooth", "eyes": "brown",
         "brows": "eyebrow002", "brow_gain": 1.25, "hair": {"asset": "toigo_curled_under_bob", "color": "chestnut", "scalp": 0.8},
         "garments": [
-            {"asset": "toigo_female_suit_2", "mat": "suit_navy", "subdiv": 1, "res": 1024, "normal_res": 512,
+            {"asset": "toigo_female_suit_2", "mat": "suit_navy", "subdiv": 1, "cull": False, "res": 1024, "normal_res": 512,
              "recolor": [{"sel": "saturated", "to": NAVY}]},
             {"asset": "mindfront_shoes_oxford_female", "mat": "dress_shoe_f", "kind": "shoes", "res": 256},
         ],
