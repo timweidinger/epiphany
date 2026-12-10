@@ -3,8 +3,25 @@
 // to it. The developer switch (localStorage epiphany_dev_prologue = "1") is set before load.
 // Usage: node prologue_run.mjs <out dir>   (serves from http://localhost:8931, dist/ of this worktree)
 import { open } from "./lib.mjs";
+import { readFileSync } from "node:fs";
 const out = process.argv[2];
-const g = await open({ init: () => localStorage.setItem("epiphany_dev_prologue", "1"), ready: () => window.__EPIPHANY__ && window.__EPIPHANY__.startNew && window.EPIPHANY_PROLOGUE });
+// The init script also records every voice, thought and hint call, and the HUD's task word, from the first frame:
+// during the prologue nothing from the garage may play or show (checked at the end).
+const init = () => {
+  localStorage.setItem("epiphany_dev_prologue", "1");
+  window.__calls = []; window.__words = {};
+  const iv = setInterval(() => {
+    const E = window.__EPIPHANY__, A = E && E.audio;
+    if (!A || !E.getState) return;
+    clearInterval(iv);
+    ["playVoice", "playThought", "playHint"].forEach((fn) => {
+      const o = A[fn];
+      A[fn] = function (id) { const s = E.getState(); window.__calls.push({ fn: fn, id: id, phase: s && s.phase, seated: !!(E.fp && E.fp.isFocused()) }); return o.apply(this, arguments); };
+    });
+    setInterval(() => { const s = E.getState(), el = document.getElementById("objText"); if (s && s.phase === "prologue" && el) window.__words[el.textContent] = (window.__words[el.textContent] || 0) + 1; }, 250);
+  }, 5);
+};
+const g = await open({ init, ready: () => window.__EPIPHANY__ && window.__EPIPHANY__.startNew && window.EPIPHANY_PROLOGUE });
 let n = 0;
 const shot = async (name) => { n++; await g.shot(`${out}/p${String(n).padStart(2, "0")}_${name}.png`); };
 let proLog = [];
@@ -65,5 +82,15 @@ const st = await g.page.evaluate(() => { const s = window.__EPIPHANY__.getState(
 console.log("game", JSON.stringify(st), "pose", JSON.stringify((await H("view")).pose));
 console.log("voice:", proLog.join(","));
 console.log("clock", await g.page.evaluate(() => window.EPIPHANY_ACT1.rt ? window.EPIPHANY_ACT1.rt.debug.clock() : null), "seconds", Math.round((Date.now() - t0) / 1000));
+// Invariant: while the state is in the prologue, only prologue lines (p_pro_, v_pro_, n_pro_) play, and the HUD shows only prologue task words.
+const rec = await g.page.evaluate(() => ({ calls: window.__calls, words: window.__words }));
+// The HUD's objective text must be a prologue phase's word or text (sim.js PROLOGUE_PHASES). The controls hint
+// (hint_keys) may play once the player is on foot, never seated in the car.
+const simSrc = readFileSync(new URL("../../../sim.js", import.meta.url), "utf8");
+const block = simSrc.slice(simSrc.indexOf("const PROLOGUE_PHASES = ["), simSrc.indexOf("];", simSrc.indexOf("const PROLOGUE_PHASES = [")));
+const PRO_TEXT = [...block.matchAll(/(?:word|text): "([^"]*)"/g)].map((m) => m[1]);
+const strayCalls = rec.calls.filter((c) => c.phase === "prologue" && !/^(p|v|n)_pro_/.test(c.id) && !(c.id === "hint_keys" && !c.seated));
+const strayWords = Object.keys(rec.words).filter((w) => PRO_TEXT.indexOf(w.trim()) === -1);
+console.log("prologue invariant:", strayCalls.length || strayWords.length ? "FAIL" : "PASS", JSON.stringify({ strayCalls: strayCalls.slice(0, 8), strayWords: strayWords, words: rec.words }));
 console.log("errs:", JSON.stringify(g.errs.slice(0, 8)));
 await g.browser.close();
