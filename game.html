@@ -2146,6 +2146,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     let pendingThought = null;
     const THOUGHT_WAIT_IDS = new Set(["p_six_weeks", "p_wait_a_second", "p_still_works", "p_eureka_82", "p_it_works"]);
     const THOUGHT_WAIT_MS = 3000;
+    const LINE_GAP_MS = 500;
+    let pendingLine = null;
+    let lineTicker = null;
     let phoneRingTimer = null;
     let activeSfxNodes = 0;
     let activeLoopNodes = 0;
@@ -2380,7 +2383,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       });
     }
 
-    function playVoice(key, speaker, text) {
+    function startLine(key, speaker, text) {
       voiceLog.push(key);
       if (voiceLog.length > 40) voiceLog.shift();
       showSubtitle(speaker, text);
@@ -2390,13 +2393,50 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); });
     }
 
+    function lineBusy() {
+      return voiceKind === "line" || (muted && GameTime.now() < lineBusyUntil);
+    }
+
+    // Starts the waiting narrator line once no line has played for LINE_GAP_MS of game time.
+    function armLineTicker() {
+      if (lineTicker) return;
+      let quietSince = null;
+      lineTicker = GameTime.every(0.1, function () {
+        if (!pendingLine) { GameTime.cancel(lineTicker); lineTicker = null; return; }
+        if (lineBusy()) { quietSince = null; return; }
+        if (quietSince === null) quietSince = GameTime.now();
+        if (GameTime.now() - quietSince < LINE_GAP_MS / 1000) return;
+        const next = pendingLine;
+        pendingLine = null;
+        GameTime.cancel(lineTicker);
+        lineTicker = null;
+        startLine(next.key, next.speaker, next.text);
+      });
+    }
+
+    // Narrator lines never cut a line off: a new one waits for the current line to end,
+    // and only the newest waiting one is kept. A phone line starts at once, stops a
+    // narrator line and clears the waiting one; it is interrupted only by stopVoice (hang-up).
+    function playVoice(key, speaker, text) {
+      if (speaker === "Narrator") {
+        if (lineBusy() || pendingLine) {
+          pendingLine = { key: key, speaker: speaker, text: text };
+          armLineTicker();
+          return;
+        }
+      } else {
+        pendingLine = null;
+      }
+      startLine(key, speaker, text);
+    }
+
     // True while a narrator or phone line is loading or playing.
     function isVoicePlaying() {
       return voiceKind === "line";
     }
 
     function lineBlocksThought() {
-      return voiceKind === "line" || (muted && GameTime.now() < lineBusyUntil);
+      return lineBusy() || !!pendingLine;
     }
 
     // Plays one inner thought unless a line is playing: dropped by default; the key
@@ -2471,7 +2511,8 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         totalDisconnectedNodes: totalDisconnectedNodes,
         sfxLog: sfxLog.slice(),
         voiceLog: voiceLog.slice(),
-        voiceKind: voiceKind
+        voiceKind: voiceKind,
+        pendingLine: pendingLine ? pendingLine.key : null
       };
     }
 
@@ -7480,11 +7521,6 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     GameTime.after(0.75, function () {
       if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
         AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
-      }
-    });
-    GameTime.after(15.6, function () {
-      const log = AudioMgr.getStats().voiceLog;
-      if (!factoryFloorActive && !depotLotActive && !pitchRoomActive && log[log.length - 1] === "v_intro_1") {
         AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
       }
     });
