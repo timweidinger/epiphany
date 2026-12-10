@@ -3192,9 +3192,9 @@
       depotComposer.addPass(new THREE.RenderPass(scene, camera));
       depotBloomPass = new THREE.UnrealBloomPass(
         new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
-        0.16,
-        0.38,
-        1.25
+        0.09,
+        0.34,
+        2.45
       );
       depotComposer.addPass(depotBloomPass);
 

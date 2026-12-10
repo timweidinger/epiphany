@@ -56,6 +56,7 @@
     let camera = null;
     let pmremTarget = null;
     let factoryLookdev = null;
+    let factoryPathTracer = null;
     let factoryComposer = null;
     let factoryBloomPass = null;
     let factoryAcesPass = null;
@@ -2375,6 +2376,7 @@
           envMapIntensity: 0.48
         })),
         ledFixture: trackMat(new THREE.MeshStandardMaterial({
+          name: "factory_led_fixture",
           map: ledLensTex,
           emissiveMap: ledLensTex,
           color: 0xf7f2e8,
@@ -2632,6 +2634,7 @@
         })),
         // 4 Tuned PBR Materials for Pure Neutral-Silver CNC-Machined 6061-T6 Billet Aluminum Manifolds (#d8dde4, metalness 0.94, roughness 0.17)
         partStage0: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
+          name: "factory_part_stage0",
           vertexColors: true,
           normalMap: manifoldNormalTex,
           normalScale: new THREE.Vector2(0.22, 0.22),
@@ -2641,6 +2644,7 @@
           envMapIntensity: 1.22
         }))),
         partStage1: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
+          name: "factory_part_stage1",
           vertexColors: true,
           normalMap: manifoldNormalTex,
           normalScale: new THREE.Vector2(0.28, 0.28),
@@ -2650,6 +2654,7 @@
           envMapIntensity: 1.55
         }))),
         partStage2: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
+          name: "factory_part_stage2",
           vertexColors: true,
           normalMap: manifoldNormalTex,
           normalScale: new THREE.Vector2(0.28, 0.28),
@@ -2659,6 +2664,7 @@
           envMapIntensity: 1.55
         }))),
         partStage3: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
+          name: "factory_part_stage3",
           vertexColors: true,
           normalMap: manifoldNormalTex,
           normalScale: new THREE.Vector2(0.28, 0.28),
@@ -2668,6 +2674,7 @@
           envMapIntensity: 1.55
         }))),
         partStage3Gen1: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
+          name: "factory_part_stage3_gen1",
           vertexColors: true,
           normalMap: manifoldNormalTex,
           normalScale: new THREE.Vector2(0.28, 0.28),
@@ -2677,6 +2684,7 @@
           envMapIntensity: 1.55
         }))),
         partStage3Gen2: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
+          name: "factory_part_stage3_gen2",
           vertexColors: true,
           normalMap: manifoldNormalTex,
           normalScale: new THREE.Vector2(0.28, 0.28),
@@ -2686,6 +2694,7 @@
           envMapIntensity: 1.58
         }))),
         partStage3Gen3: trackMat(applyNeutralAluminumIbl(new THREE.MeshStandardMaterial({
+          name: "factory_part_stage3_gen3",
           vertexColors: true,
           normalMap: manifoldNormalTex,
           normalScale: new THREE.Vector2(0.28, 0.28),
@@ -3619,6 +3628,7 @@
       if (ledFixtureCoords.length > 0) {
         volConeInst = new THREE.InstancedMesh(GEO.volCone, MAT.volCone, ledFixtureCoords.length);
         volConeInst.frustumCulled = false;
+        volConeInst.userData.ptIgnore = true;
         const dummy = new THREE.Object3D();
         for (let i = 0; i < ledFixtureCoords.length; i++) {
           const p = ledFixtureCoords[i];
@@ -3636,6 +3646,7 @@
       if (dockPositions.length > 0) {
         dockConeInst = new THREE.InstancedMesh(GEO.dockCone, MAT.dockCone, dockPositions.length);
         dockConeInst.frustumCulled = false;
+        dockConeInst.userData.ptIgnore = true;
         const dummy = new THREE.Object3D();
         for (let i = 0; i < dockPositions.length; i++) {
           dummy.position.set(W + 1.15, 2.35, dockPositions[i]);
@@ -3647,6 +3658,9 @@
         dockConeInst.instanceMatrix.needsUpdate = true;
         roofGroup.add(dockConeInst);
       }
+      if (!scene.userData) scene.userData = {};
+      scene.userData.__factoryPtBounds = { width: W, height: H, wallH: wallH };
+      scene.userData.__factoryDockZs = dockPositions.slice();
 
       // Longitudinal Purlin Beams along roof + Suspended Overhead Industrial HVAC / Air-Handler Units!
       for (let z = 3; z < H; z += 6) {
@@ -3731,6 +3745,7 @@
       blueprintGroup.add(new THREE.LineSegments(majorGeo, majorMat));
 
       blueprintGroup.visible = viewMode === "blueprint";
+      blueprintGroup.userData.ptIgnore = true;
       scene.add(blueprintGroup);
     }
 
@@ -3738,6 +3753,7 @@
     function buildGhostPreview() {
       if (ghostGroup) scene.remove(ghostGroup);
       ghostGroup = new THREE.Group();
+      ghostGroup.userData.ptIgnore = true;
       const body = new THREE.Mesh(GEO.unitBox, ghostMatValid);
       body.scale.set(0.92, 0.92, 0.92);
       body.position.y = 0.46;
@@ -3761,6 +3777,7 @@
       heatmapTileInst = new THREE.InstancedMesh(GEO.heatmapTile, MAT.heatmapTile, HEATMAP_POOL_CAP);
       heatmapTileInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       heatmapTileInst.frustumCulled = false;
+      heatmapTileInst.userData.ptIgnore = true;
       for (let i = 0; i < HEATMAP_POOL_CAP; i++) {
         heatmapTileInst.setMatrixAt(i, mZero);
         heatmapTileInst.setColorAt(i, cWhite);
@@ -3777,6 +3794,7 @@
       heatmapRingInst = new THREE.InstancedMesh(GEO.heatmapRing, MAT.heatmapRing, HEATMAP_POOL_CAP);
       heatmapRingInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       heatmapRingInst.frustumCulled = false;
+      heatmapRingInst.userData.ptIgnore = true;
       for (let i = 0; i < HEATMAP_POOL_CAP; i++) {
         heatmapRingInst.setMatrixAt(i, mZero);
         heatmapRingInst.setColorAt(i, cWhite);
@@ -3793,6 +3811,7 @@
       stampGhostInst = new THREE.InstancedMesh(GEO.unitBox, MAT.stampGhost, STAMP_GHOST_CAP);
       stampGhostInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       stampGhostInst.frustumCulled = false;
+      stampGhostInst.userData.ptIgnore = true;
       for (let i = 0; i < STAMP_GHOST_CAP; i++) {
         stampGhostInst.setMatrixAt(i, mZero);
         stampGhostInst.setColorAt(i, cWhite);
@@ -4158,6 +4177,7 @@
       sparkMesh = new THREE.InstancedMesh(GEO.sparkGeo, MAT.sparkMat, SPARK_CAPACITY);
       sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       sparkMesh.frustumCulled = false;
+      sparkMesh.userData.ptIgnore = true;
 
       // Pre-allocate instanceColor buffer once so updateSparks does zero allocations
       const cInit = new THREE.Color(0xffd466);
@@ -5435,6 +5455,9 @@
 
     // Rebuild all machine meshes + batched InstancedMesh galvanized roller conveyors whenever layoutVersion changes
     function rebuildFactoryScene() {
+      if (factoryPathTracer && factoryPathTracer.isEnabled()) {
+        factoryPathTracer.disable();
+      }
       if (convInstFrame) { convInstFrame.dispose(); convInstFrame = null; }
       if (convInstBelt) { convInstBelt.dispose(); convInstBelt = null; }
       if (convInstArrows) { convInstArrows.dispose(); convInstArrows = null; }
@@ -5602,7 +5625,9 @@
         : [];
 
       convInstArrows = new THREE.InstancedMesh(GEO.flowArrow, MAT.flowArrow, cCount);
+      convInstArrows.userData.ptIgnore = true;
       convInstAo = new THREE.InstancedMesh(GEO.unitPlane, MAT.contactAoRect, cCount);
+      convInstAo.userData.ptIgnore = true;
 
       const dummy = new THREE.Object3D();
       const tmpMat = new THREE.Matrix4();
@@ -6508,6 +6533,8 @@
         ".fBtn.pmsweep { border-color: rgba(245, 166, 35, 0.72); background: rgba(54, 28, 14, 0.92); color: #ffd48a; font-weight: 700; }",
         ".fBtn.pmsweep:hover { border-color: rgba(255, 118, 92, 0.90); background: rgba(74, 34, 18, 0.96); }",
         ".fBtn.pmsweep.critical { border-color: rgba(255, 86, 76, 0.85); background: rgba(68, 18, 18, 0.94); color: #ffb3ae; }",
+        ".fBtn.ptPill { border-color: rgba(114, 212, 168, 0.42); color: #b7fae0; }",
+        ".fBtn.ptPill.active { background: rgba(56, 201, 138, 0.22); border-color: rgba(56, 201, 138, 0.78); color: #e6fff4; box-shadow: 0 0 12px rgba(56, 201, 138, 0.28); }",
         ".fPmDot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff5a52; box-shadow: 0 0 8px rgba(255, 90, 82, 0.9); }",
         "#fBottleneckBanner { pointer-events: auto; padding: 6px 10px; border-radius: 10px; background: rgba(10, 15, 22, 0.92); border: 1px solid rgba(87, 188, 232, 0.36); backdrop-filter: blur(10px); max-width: 100%; box-shadow: 0 8px 24px rgba(0,0,0,0.42); }",
         ".fHmRow { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }",
@@ -6658,6 +6685,7 @@
         '      <button type="button" class="fBtn oem" id="fBtnOemPnl">OEM &amp; P&amp;L [O]</button>',
         '      <button type="button" class="fBtn heatmap" id="fBtnHeatmap">Heatmap [H]</button>',
         '      <button type="button" class="fBtn" id="fToggleBlueprint">Blueprint [B]</button>',
+        '      <button type="button" class="fBtn ptPill" id="fBtnPathTrace" title="Toggle Progressive GPU Path Tracing [P]">[P] Path Trace</button>',
         '      <button type="button" class="fBtn" id="fBtnSave" style="border-color:rgba(230,162,60,0.48);color:#f7c774;" title="Save, Resume &amp; Career Milestones [F5]">Save [F5]</button>',
         '    </div>',
         '  </div>',
@@ -6736,6 +6764,12 @@
           setProductGen(gNum, false);
         });
       });
+      const ptBtn = document.getElementById("fBtnPathTrace");
+      if (ptBtn) {
+        ptBtn.addEventListener("click", function () {
+          if (factoryPathTracer) factoryPathTracer.toggle();
+        });
+      }
       const saveBtn = document.getElementById("fBtnSave");
       if (saveBtn && onOpenSaveDrawer) {
         saveBtn.addEventListener("click", function () {
@@ -6749,6 +6783,24 @@
           const m = toggleMuteOpt();
           muteBtn.textContent = m ? "SFX Off" : "SFX On";
         });
+      }
+    }
+
+    function updateFactoryPathTraceHud(ptStatus) {
+      const btn = document.getElementById("fBtnPathTrace");
+      if (!btn) return;
+      if (!ptStatus || !ptStatus.enabled) {
+        btn.classList.remove("active");
+        btn.textContent = "[P] Path Trace";
+        return;
+      }
+      btn.classList.add("active");
+      if (!ptStatus.ready) {
+        btn.textContent = "[P] PT Building...";
+      } else if (ptStatus.isMoving) {
+        btn.textContent = "[P] PT 60fps";
+      } else {
+        btn.textContent = "[P] PT " + Math.floor(ptStatus.samples || 0) + " spp";
       }
     }
 
@@ -7578,6 +7630,11 @@
           setHeatmapEnabled(!heatmapEnabled, false);
           return;
         }
+        if (k === "p" && !isOemModalOpen() && factoryPathTracer) {
+          e.preventDefault();
+          factoryPathTracer.toggle();
+          return;
+        }
         if (isOemModalOpen()) return;
 
         keys[k] = true;
@@ -7732,9 +7789,9 @@
       factoryComposer.addPass(new THREE.RenderPass(scene, camera));
       factoryBloomPass = new THREE.UnrealBloomPass(
         new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
-        0.16,
-        0.35,
-        1.38
+        0.10,
+        0.34,
+        2.45
       );
       factoryComposer.addPass(factoryBloomPass);
     }
@@ -7893,6 +7950,24 @@
       applyProductGenVisuals(factoryState.productGen);
       syncInstancedParts();
       buildFactoryHud();
+      const LOOKDEV = root.EPIPHANY_LOOKDEV || null;
+      factoryPathTracer = (LOOKDEV && LOOKDEV.createHybridPathTracer && root.THREE_PT)
+        ? LOOKDEV.createHybridPathTracer({
+            THREE: THREE,
+            THREE_PT: root.THREE_PT,
+            renderer: renderer,
+            scene: scene,
+            camera: camera,
+            preset: "factory",
+            hdrUrl: "assets/ibl/ibl_factory_floor.hdr",
+            bounces: 5,
+            transmissiveBounces: 8,
+            filterGlossyFactor: 0.45,
+            maxSamples: 128,
+            enableDenoise: true,
+            onStatusChange: updateFactoryPathTraceHud
+          })
+        : null;
       if (root.EPIPHANY_OEM_UI) {
         root.EPIPHANY_OEM_UI.init({
           getSimState: getSimState,
@@ -7943,6 +8018,10 @@
       if (!mounted) return;
       mounted = false;
       clearEvents();
+      if (factoryPathTracer) {
+        factoryPathTracer.disable();
+        factoryPathTracer = null;
+      }
 
       Object.keys(keys).forEach(function (k) { keys[k] = false; });
       dragging = false;
@@ -8108,14 +8187,23 @@
           fpPos.z = Math.max(-1.1, Math.min(factoryState.height + 1.1, fpPos.z + (fz * moveF + rz * moveR) * spd));
           headBob += dt * 9.0;
         }
-        tmpVec.set(fpPos.x, fpPos.y + Math.sin(headBob) * 0.02, fpPos.z);
-        camera.position.lerp(tmpVec, Math.min(1, dt * 10));
+        const ptStatic = !!(factoryPathTracer && factoryPathTracer.isEnabled() && moveF === 0 && moveR === 0 && !dragging);
+        tmpVec.set(fpPos.x, fpPos.y + (ptStatic ? 0 : Math.sin(headBob) * 0.02), fpPos.z);
+        if (ptStatic && camera.position.distanceToSquared(tmpVec) < 1e-4) {
+          camera.position.copy(tmpVec);
+        } else {
+          camera.position.lerp(tmpVec, Math.min(1, dt * 10));
+        }
         tmpLook.set(
           camera.position.x - Math.sin(fpYaw) * Math.cos(fpPitch),
           camera.position.y + Math.sin(fpPitch),
           camera.position.z - Math.cos(fpYaw) * Math.cos(fpPitch)
         );
-        curLook.lerp(tmpLook, Math.min(1, dt * 14));
+        if (ptStatic && curLook.distanceToSquared(tmpLook) < 1e-4) {
+          curLook.copy(tmpLook);
+        } else {
+          curLook.lerp(tmpLook, Math.min(1, dt * 14));
+        }
         camera.lookAt(curLook);
       } else {
         let panF = (keys["w"] || keys["arrowup"] ? 1 : 0) - (keys["s"] || keys["arrowdown"] ? 1 : 0);
@@ -8136,8 +8224,17 @@
           Math.sin(bpPitch) * bpDist,
           bpTarget.z + Math.cos(bpYaw) * horiz
         );
-        camera.position.lerp(tmpVec, Math.min(1, dt * 7.5));
-        curLook.lerp(bpTarget, Math.min(1, dt * 8.5));
+        const ptStaticBp = !!(factoryPathTracer && factoryPathTracer.isEnabled() && panF === 0 && panR === 0 && !keys["q"] && !keys["e"] && !dragging);
+        if (ptStaticBp && camera.position.distanceToSquared(tmpVec) < 1e-4) {
+          camera.position.copy(tmpVec);
+        } else {
+          camera.position.lerp(tmpVec, Math.min(1, dt * 7.5));
+        }
+        if (ptStaticBp && curLook.distanceToSquared(bpTarget) < 1e-4) {
+          curLook.copy(bpTarget);
+        } else {
+          curLook.lerp(bpTarget, Math.min(1, dt * 8.5));
+        }
         camera.lookAt(curLook);
       }
 
@@ -8152,15 +8249,22 @@
       }
 
       updateHeatmapVisuals(elapsed);
-      if (factoryLookdev) {
-        if (viewMode === "blueprint") {
-          factoryLookdev.setFocus(Math.max(8.0, bpDist), 2.65);
+      const rasterRender = function () {
+        if (factoryLookdev) {
+          if (viewMode === "blueprint") {
+            factoryLookdev.setFocus(Math.max(8.0, bpDist), 2.65);
+          }
+          factoryLookdev.render(dt, elapsed);
+        } else if (factoryComposer) {
+          factoryComposer.render();
+        } else {
+          renderer.render(scene, camera);
         }
-        factoryLookdev.render(dt, elapsed);
-      } else if (factoryComposer) {
-        factoryComposer.render();
+      };
+      if (factoryPathTracer && factoryPathTracer.isEnabled()) {
+        factoryPathTracer.renderFrame(dt, elapsed, rasterRender);
       } else {
-        renderer.render(scene, camera);
+        rasterRender();
       }
     }
 
@@ -8169,6 +8273,7 @@
       mount: mount,
       unmount: unmount,
       isMounted: function () { return mounted; },
+      getPathTracer: function () { return factoryPathTracer; },
       onCrewGlbReady: onCrewGlbReady,
       onFactoryMachinesGlbReady: onFactoryMachinesGlbReady,
       getRenderPipelineStatus: function () {

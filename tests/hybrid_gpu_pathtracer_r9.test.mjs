@@ -284,17 +284,222 @@ test("createHybridPathTracer initializes lazily, runs DenoiseMaterial, switches 
   }
 });
 
-test("game.html wires [P] Path Trace HUD, P hotkey, __epiphanyPathTracer API, uv1/channel=1 lightmap, and dist/ <= 23.4 MiB", () => {
+test("game.html, factory_3d.js, and pitch_room_3d.js wire multi-scene [P] Path Trace HUD, P hotkey, unified __epiphanyPathTracer API, and dist/ <= 23.0 MiB", () => {
   const html = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
+  const factoryJs = fs.readFileSync(path.join(ROOT, "factory_3d.js"), "utf8");
+  const pitchJs = fs.readFileSync(path.join(ROOT, "pitch_room_3d.js"), "utf8");
+
   assert.ok(html.includes('id="navPathTrace"'), "Act 1 HUD must include [P] Path Trace button");
-  assert.ok(html.includes("[P] Path Trace"), "HUD button label must be [P] Path Trace");
-  assert.ok(html.includes("window.__epiphanyPathTracer"), "game.html must expose window.__epiphanyPathTracer API");
+  assert.ok(html.includes("[P] Path Trace"), "Act 1 HUD button label must be [P] Path Trace");
+  assert.ok(html.includes("window.__epiphanyPathTracer"), "game.html must expose unified window.__epiphanyPathTracer API");
+  assert.ok(html.includes("getActivePathTracer"), "game.html must dispatch __epiphanyPathTracer to active scene");
   assert.ok(html.includes("garageLightMapTex.channel = 1"), "garageLightMapTex must bind channel = 1 for r187 uv1");
   assert.ok(html.includes('setAttribute("uv1"'), "game.html must use uv1 attribute on Three.js r187");
   assert.equal(html.includes("physicallyCorrectLights"), false, "game.html must remove deprecated physicallyCorrectLights");
-  assert.equal(html.includes("border-left:"), false, "game.html must contain zero border-left: rules");
-  assert.equal(html.includes("\u2014"), false, "game.html must contain zero em dashes");
+
+  assert.ok(factoryJs.includes('id="fBtnPathTrace"'), "Factory HUD must include [P] Path Trace button");
+  assert.ok(factoryJs.includes("preset: \"factory\""), "Factory must initialize hybrid path tracer with factory preset");
+  assert.ok(factoryJs.includes("ibl_factory_floor.hdr"), "Factory path tracer must load ibl_factory_floor.hdr");
+  assert.ok(factoryJs.includes("getPathTracer"), "Factory must expose getPathTracer()");
+
+  assert.ok(pitchJs.includes('id="prPathTraceBtn"'), "Boardroom HUD must include [P] Path Trace button");
+  assert.ok(pitchJs.includes("preset: \"boardroom\""), "Boardroom must initialize hybrid path tracer with boardroom preset");
+  assert.ok(pitchJs.includes("ibl_detroit_boardroom.hdr"), "Boardroom path tracer must load ibl_detroit_boardroom.hdr");
+  assert.ok(pitchJs.includes("getPathTracer"), "Boardroom must expose getPathTracer()");
+
+  for (const [label, src] of [["game.html", html], ["factory_3d.js", factoryJs], ["pitch_room_3d.js", pitchJs]]) {
+    assert.equal(src.includes("border-left:"), false, `${label} must contain zero border-left: rules`);
+    assert.equal(src.includes("\u2014"), false, `${label} must contain zero em dashes`);
+  }
 
   const distMiB = dirBytes(path.join(ROOT, "dist")) / (1024 * 1024);
-  assert.ok(distMiB <= 23.4, `dist/ must stay <= 23.4 MiB (got ${distMiB.toFixed(2)} MiB)`);
+  assert.ok(distMiB <= 23.0, `dist/ must stay <= 23.0 MiB (got ${distMiB.toFixed(2)} MiB)`);
+});
+
+test("Multi-scene createHybridPathTracer supports Factory (InstancedMesh + PVC/CNC glass + bay lights) and Boardroom (window/pendant lights + emissive screen)", async () => {
+  const disposed = [];
+  const addedObjects = [];
+  const fetchedUrls = [];
+
+  class FakeColor { constructor(v) { this.v = v; } }
+  class FakeVec2 { constructor(x = 0, y = 0) { this.x = x; this.y = y; } set(x, y) { this.x = x; this.y = y; } }
+  class FakeVec3 { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } }
+  class FakeMat4 {
+    constructor() { this.elements = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); }
+    determinant() { return this.elements[0] * this.elements[5] * this.elements[10]; }
+    multiplyMatrices(a, b) { this.elements.set(b.elements); return this; }
+  }
+  class FakeGeo {
+    constructor(tag) {
+      this.tag = tag || "geo";
+      this.attributes = { position: { array: new Float32Array(9), count: 3, itemSize: 3 } };
+    }
+    clone() { return new FakeGeo(this.tag + "_clone"); }
+    applyMatrix4() { return this; }
+    dispose() { disposed.push("Geo:" + this.tag); }
+  }
+  class FakeMesh {
+    constructor(geo, mat) { this.isMesh = true; this.geometry = geo; this.material = mat; this.visible = true; }
+  }
+  class FakeMat {
+    constructor(opts) { Object.assign(this, opts || {}); }
+    clone() { return new FakeMat(this); }
+    dispose() { disposed.push("Mat:" + (this.name || "anon")); }
+  }
+  class FakeShapedLight {
+    constructor(c, i, w, h) {
+      this.color = c;
+      this.intensity = i;
+      this.width = w;
+      this.height = h;
+      this.position = { set() {} };
+    }
+    lookAt() {}
+    dispose() { disposed.push("ShapedAreaLight"); }
+  }
+  class FakeDenoiseMat {
+    constructor(p) {
+      this.uniforms = { sigma: { value: p.sigma }, kSigma: { value: p.kSigma }, threshold: { value: p.threshold }, map: { value: null }, opacity: { value: 1 } };
+      this.fragmentShader = "";
+    }
+    dispose() { disposed.push("DenoiseMaterial"); }
+  }
+  class FakeFSQ {
+    constructor(mat) { this.material = mat; }
+    render() {}
+    dispose() { disposed.push("DenoiseQuad"); }
+  }
+  class FakeWebGLPathTracer {
+    constructor() {
+      this.samples = 0;
+      this.tiles = new FakeVec2(1, 1);
+      this.textureSize = new FakeVec2(512, 512);
+      this.target = { texture: { id: "pt_tex" } };
+    }
+    async setScene() {}
+    updateCamera() {}
+    reset() { this.samples = 0; }
+    renderSample() { this.samples += 1; if (this.renderToCanvasCallback) this.renderToCanvasCallback(this.target); }
+    dispose() { disposed.push("WebGLPathTracer"); }
+  }
+
+  const fakeThree = {
+    ACESFilmicToneMapping: 4,
+    SRGBColorSpace: "srgb",
+    LinearSRGBColorSpace: "srgb-linear",
+    FrontSide: 0,
+    BackSide: 1,
+    DoubleSide: 2,
+    AdditiveBlending: 2,
+    Color: FakeColor,
+    Vector3: FakeVec3,
+    Matrix4: FakeMat4,
+    Mesh: FakeMesh,
+    DataTexture: class {},
+    MeshPhysicalMaterial: FakeMat,
+    MeshStandardMaterial: FakeMat,
+    mergeGeometries(geos) { return new FakeGeo("merged_" + geos.length); }
+  };
+  const fakePT = { WebGLPathTracer: FakeWebGLPathTracer, DenoiseMaterial: FakeDenoiseMat, ShapedAreaLight: FakeShapedLight, FullScreenQuad: FakeFSQ };
+  const fakeCam = { matrixWorld: { elements: new Float32Array(16) }, projectionMatrix: { elements: new Float32Array(16) }, updateMatrixWorld() {} };
+  const fakeRenderer = { toneMapping: 0, toneMappingExposure: 1, outputColorSpace: "srgb-linear", autoClear: true, getRenderTarget: () => null, setRenderTarget() {} };
+
+  // Verify configureMaterialForPathTracing exact physical upgrades for Factory PVC & CNC Glass
+  const pvcUp = LOOKDEV.configureMaterialForPathTracing(fakeThree, new FakeMat({ name: "mat_pvc_curtain" }));
+  assert.equal(pvcUp.transmission, 0.68);
+  assert.equal(pvcUp.ior, 1.54);
+  assert.equal(pvcUp.roughness, 0.18);
+  assert.equal(pvcUp.thickness, 0.008);
+
+  const cncGlassUp = LOOKDEV.configureMaterialForPathTracing(fakeThree, new FakeMat({ name: "mat_glass_cnc_window" }));
+  assert.equal(cncGlassUp.transmission, 0.92);
+  assert.equal(cncGlassUp.ior, 1.52);
+  assert.equal(cncGlassUp.roughness, 0.08);
+
+  // Factory preset test: expands visible InstancedMesh, hides additive volumetric cone, restores verbatim on disable
+  const rollerInst = {
+    isMesh: true,
+    isInstancedMesh: true,
+    name: "conv_roller_batch",
+    visible: true,
+    count: 2,
+    geometry: new FakeGeo("roller"),
+    material: new FakeMat({ name: "mat_conv_roller" }),
+    matrixWorld: new FakeMat4(),
+    getMatrixAt(i, m) { m.elements[12] = i + 1; }
+  };
+  const volCone = {
+    isMesh: true,
+    isInstancedMesh: true,
+    name: "vol_cone",
+    visible: true,
+    userData: { ptIgnore: true },
+    material: new FakeMat({ name: "volCone", blending: fakeThree.AdditiveBlending })
+  };
+  const pvcMesh = {
+    isMesh: true,
+    name: "wash_pvc_curtain",
+    visible: true,
+    material: new FakeMat({ name: "mat_pvc_curtain", transparent: true, depthWrite: false })
+  };
+  const factoryScene = {
+    userData: { __factoryPtBounds: { width: 18, height: 12, wallH: 6.2 }, __factoryDockZs: [3.8, 8.2] },
+    environment: { id: "factory_pmrem" },
+    environmentIntensity: 1.0,
+    background: new FakeColor(0x06080c),
+    updateMatrixWorld() {},
+    add(o) { addedObjects.push(o); },
+    remove() {},
+    traverseVisible(fn) { fn(rollerInst); fn(volCone); fn(pvcMesh); }
+  };
+
+  const factoryPt = LOOKDEV.createHybridPathTracer({
+    THREE: fakeThree,
+    THREE_PT: fakePT,
+    renderer: fakeRenderer,
+    scene: factoryScene,
+    camera: fakeCam,
+    preset: "factory",
+    fetch: async (url) => { fetchedUrls.push(url); return { ok: false }; }
+  });
+  await factoryPt.enable();
+  const fStat = factoryPt.getStatus();
+  assert.equal(fStat.preset, "factory");
+  assert.equal(fStat.expandedInstancedMeshes, 1, "Factory PT must expand visible InstancedMesh batches");
+  assert.equal(rollerInst.visible, true, "Original InstancedMesh visibility must be restored after BVH bake");
+  assert.equal(volCone.visible, true, "Volumetric cone visibility must be restored after BVH bake");
+  assert.equal(pvcMesh.material.transparent, true, "Raster PVC curtain material must be restored verbatim");
+  assert.ok(fetchedUrls.includes("assets/ibl/ibl_factory_floor.hdr"), "Factory PT must fetch ibl_factory_floor.hdr");
+  factoryPt.disable();
+
+  // Boardroom preset test: fetches ibl_detroit_boardroom.hdr, adds window/pendant ShapedAreaLights, upgrades emissive screen
+  const screenMesh = {
+    isMesh: true,
+    name: "pitch_screen",
+    visible: true,
+    material: new FakeMat({ name: "boardroom_pitch_screen", map: { id: "deck_tex" } })
+  };
+  const boardroomScene = {
+    environment: { id: "boardroom_pmrem" },
+    environmentIntensity: 1.0,
+    background: new FakeColor(0x0d121c),
+    updateMatrixWorld() {},
+    add(o) { addedObjects.push(o); },
+    remove() {},
+    traverseVisible(fn) { fn(screenMesh); }
+  };
+  const boardroomPt = LOOKDEV.createHybridPathTracer({
+    THREE: fakeThree,
+    THREE_PT: fakePT,
+    renderer: fakeRenderer,
+    scene: boardroomScene,
+    camera: fakeCam,
+    preset: "boardroom",
+    fetch: async (url) => { fetchedUrls.push(url); return { ok: false }; }
+  });
+  await boardroomPt.enable();
+  assert.equal(boardroomPt.getStatus().preset, "boardroom");
+  assert.ok(fetchedUrls.includes("assets/ibl/ibl_detroit_boardroom.hdr"), "Boardroom PT must fetch ibl_detroit_boardroom.hdr");
+  boardroomPt.disable();
+  assert.ok(disposed.filter((d) => d === "ShapedAreaLight").length >= 10, "Both Factory and Boardroom must add and dispose physical ShapedAreaLights");
 });
