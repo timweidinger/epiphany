@@ -1101,6 +1101,11 @@
     } else if (rootObj.userData && rootObj.userData.__epiphanyPbrRig && typeof rootObj.userData.__epiphanyPbrRig.enrichRoot === "function") {
       rootObj.userData.__epiphanyPbrRig.enrichRoot(rootObj);
     }
+    const AA = (typeof globalThis !== "undefined" && globalThis.EPIPHANY_AA) ? globalThis.EPIPHANY_AA : null;
+    if (AA && typeof AA.auditSceneTextures === "function") {
+      const T = typeof globalThis !== "undefined" ? globalThis.THREE : null;
+      return AA.auditSceneTextures(rootObj, renderer, T).maxAnisotropy;
+    }
     let maxAniso = 8;
     if (renderer && renderer.capabilities && typeof renderer.capabilities.getMaxAnisotropy === "function") {
       maxAniso = Math.min(16, Math.max(1, renderer.capabilities.getMaxAnisotropy()));
@@ -1927,7 +1932,11 @@
     if (!THREE || !renderer || !scene || !camera) return null;
     if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.ShaderPass) return null;
 
+    const AA = (typeof globalThis !== "undefined" && globalThis.EPIPHANY_AA) ? globalThis.EPIPHANY_AA : null;
     const pcssInstalled = installPcssContactShadows(THREE);
+    if (AA && typeof AA.installSpecularAA === "function") {
+      AA.installSpecularAA(THREE);
+    }
     const pbrLib = resolvePbrShaders();
     let pbrRig = null;
     if (o.universalPbr !== false && pbrLib && typeof pbrLib.createScenePbrRig === "function") {
@@ -1951,10 +1960,12 @@
       (renderer.extensions.get("EXT_color_buffer_float") || renderer.extensions.get("EXT_color_buffer_half_float"))
     );
     const rtType = hasHalfFloatMsaa ? THREE.HalfFloatType : THREE.UnsignedByteType;
-    const maxDpr = typeof o.maxPixelRatio === "number" ? o.maxPixelRatio : 1.5;
-    const pr = typeof o.pixelRatio === "number"
-      ? o.pixelRatio
-      : Math.min((typeof window !== "undefined" ? window.devicePixelRatio : 1) || 1, maxDpr);
+    const maxDpr = typeof o.maxPixelRatio === "number" ? o.maxPixelRatio : 2;
+    const pr = AA && typeof AA.resolvePixelRatio === "function"
+      ? AA.resolvePixelRatio({ pixelRatio: o.pixelRatio, maxPixelRatio: maxDpr })
+      : (typeof o.pixelRatio === "number"
+        ? o.pixelRatio
+        : Math.min((typeof window !== "undefined" ? window.devicePixelRatio : 1) || 1, maxDpr));
 
     let viewW = Math.max(1, Math.round(o.width || (typeof window !== "undefined" ? window.innerWidth : 1280)));
     let viewH = Math.max(1, Math.round(o.height || (typeof window !== "undefined" ? window.innerHeight : 720)));
@@ -1963,12 +1974,16 @@
     let depthW = Math.max(1, Math.floor(rtW * 0.5));
     let depthH = Math.max(1, Math.floor(rtH * 0.5));
 
+    const targetMsaa = AA && typeof AA.probeMaxMsaaSamples === "function"
+      ? AA.probeMaxMsaaSamples(renderer, isGL2)
+      : (isGL2 ? 4 : 0);
+
     const msaaTargetOpts = {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
       type: rtType,
-      samples: 4
+      samples: targetMsaa
     };
     if (typeof THREE.NoColorSpace !== "undefined") {
       msaaTargetOpts.colorSpace = THREE.NoColorSpace;
@@ -1981,26 +1996,28 @@
     const threeRev = Number(THREE.REVISION) || 0;
     if (isGL2 && threeRev >= 138) {
       composerTarget = new THREE.WebGLRenderTarget(rtW, rtH, msaaTargetOpts);
-      composerTarget.samples = 4;
-      msaaSamples = 4;
+      composerTarget.samples = targetMsaa;
+      msaaSamples = targetMsaa;
     } else if (isGL2 && THREE.WebGLMultisampleRenderTarget) {
       composerTarget = new THREE.WebGLMultisampleRenderTarget(rtW, rtH, msaaTargetOpts);
-      composerTarget.samples = 4;
-      msaaSamples = 4;
+      composerTarget.samples = targetMsaa;
+      msaaSamples = targetMsaa;
     } else if (isGL2) {
       composerTarget = new THREE.WebGLRenderTarget(rtW, rtH, msaaTargetOpts);
-      composerTarget.samples = 4;
-      msaaSamples = 4;
+      composerTarget.samples = targetMsaa;
+      msaaSamples = targetMsaa;
     } else {
       composerTarget = new THREE.WebGLRenderTarget(rtW, rtH, msaaTargetOpts);
       msaaSamples = 0;
     }
 
     const composer = new THREE.EffectComposer(renderer, composerTarget);
-    // Keep 4x MSAA on renderTarget1 for 3D geometry in RenderPass; avoid redundant 4x MSAA resolves on fullscreen ping-pong renderTarget2
+    // Keep true hardware MSAA on renderTarget1 (readBuffer for RenderPass) and 0x on renderTarget2
     if (composer.renderTarget2 && composer.renderTarget2 !== composerTarget) {
       composer.renderTarget2.samples = 0;
     }
+    composer.readBuffer = composerTarget;
+    composer.writeBuffer = composer.renderTarget2;
     composer.setPixelRatio(pr);
     composer.setSize(viewW, viewH);
 
@@ -2161,6 +2178,25 @@
     );
     gradePass.renderToScreen = true;
     composer.addPass(gradePass);
+
+    const aaController = (AA && typeof AA.attachToOpticsPipeline === "function")
+      ? AA.attachToOpticsPipeline({
+          THREE: THREE,
+          renderer: renderer,
+          scene: scene,
+          camera: camera,
+          composer: composer,
+          renderPass: renderPass,
+          gradePass: gradePass,
+          depthTexture: depthTexture,
+          msaaTarget: composerTarget,
+          msaaSamples: msaaSamples,
+          preset: presetCfg.name,
+          width: viewW,
+          height: viewH,
+          pixelRatio: pr
+        })
+      : null;
 
     // Renderer must output linear HDR so DSLRGradePass performs the sole ACESFilmic + Linear->sRGB transform
     renderer.toneMapping = THREE.NoToneMapping;
@@ -2363,9 +2399,14 @@
     }
 
     function getStatus() {
+      const aaStatus = aaController ? aaController.getStatus() : null;
       return {
         preset: presetCfg.name,
         msaaSamples: msaaSamples,
+        specularAAInstalled: aaStatus ? aaStatus.specularAAInstalled : false,
+        postAAMode: aaStatus ? aaStatus.postAAMode : "none",
+        taaEnabled: aaStatus ? aaStatus.taaEnabled : false,
+        maxAnisotropy: aaStatus ? aaStatus.maxAnisotropy : 8,
         ssaoEnabled: !!ssaoPass.enabled,
         ssaoBilateralReady: !!supportsBilateralSsao,
         ssrEnabled: !!ssrPass.enabled,
@@ -2474,6 +2515,9 @@
       if (bloomPass && bloomPass.resolution) {
         bloomPass.resolution.set(Math.max(1, Math.floor(viewW * 0.5)), Math.max(1, Math.floor(viewH * 0.5)));
       }
+      if (aaController) {
+        aaController.setSize(viewW, viewH, pr);
+      }
     }
 
     function render(dt, elapsed) {
@@ -2493,6 +2537,9 @@
         gradePass.uniforms.uTime.value = elapsed;
       }
       updateCameraUniforms();
+      if (aaController) {
+        aaController.beforeSceneRender(dt, elapsed);
+      }
       const ranDepth = !!(depthTarget && depthOverrideMaterial && (ssaoPass.enabled || ssrPass.enabled || dofPass.enabled));
       renderDepthPrePass();
       renderBilateralSsaoPass();
@@ -2501,7 +2548,11 @@
         scene.matrixWorldAutoUpdate = false;
       }
       try {
-        composer.render(dt);
+        if (aaController) {
+          aaController.renderComposer(dt, elapsed);
+        } else {
+          composer.render(dt);
+        }
       } finally {
         if (ranDepth && typeof prevMwAuto === "boolean") {
           scene.matrixWorldAutoUpdate = prevMwAuto;
@@ -2523,6 +2574,10 @@
           delete renderer.__epiphanyActivePbrRig;
         }
         pbrRig = null;
+      }
+
+      if (aaController) {
+        aaController.dispose();
       }
 
       if (photoIblHandle) {
@@ -2611,6 +2666,7 @@
       gradePass: gradePass,
       depthTarget: depthTarget,
       msaaSamples: msaaSamples,
+      aa: aaController,
       photoIbl: photoIblHandle,
       pbrRig: pbrRig,
       render: render,
