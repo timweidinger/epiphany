@@ -107,7 +107,7 @@ await waitPhase("press", 30); await waitSpace("plant_floor"); await snap("08_flo
 }
 if (from <= 2) {
 // ---- Press floor: move brackets ----
-const conv = await wp("plant_floor_out_conveyor"); await walkTo("the out conveyor", conv, 1.1, 60); await aim(conv, true); await snap("09_conveyor");
+const conv = (await wp("plant_floor_conveyor_end")) || (await wp("plant_floor_out_conveyor")); await walkTo("the out conveyor", conv, 1.1, 60); await aim(conv, true); await snap("09_conveyor");
 for (let i = 0; i < 8; i++) { v = await view(); if (v.phase !== "press") break; await pressE("conveyor bracket " + (i + 1), "Bracket"); await sleep(1100); if (i === 0) await snap("10_first_bracket"); }
 await waitPhase("follow", 30); await sleep(2000); await snap("11_follow_start");
 }
