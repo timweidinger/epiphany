@@ -449,7 +449,7 @@
   const SETTINGS_KEY = "epiphany_fp_settings_v1";
 
   // cfg: { THREE, MeshBVH, scene, camera, canvas, collision, getTargets(), isActive(), onTarget(target or null),
-  //        onFootstep(speed, crouched, leftFoot), fallbackBox: [minX, minZ, maxX, maxZ] }
+  //        onFootstep(speed, crouched, leftFoot), onPause(paused), fallbackBox: [minX, minZ, maxX, maxZ] }
   // Call update(dt) every frame while the garage is in first-person mode, and setMode(false / true) when a
   // station view takes the camera away and gives it back.
   function createGarageControls(cfg) {
@@ -503,8 +503,11 @@
       const free = active && !focused && !engaged();
       hint.style.display = free ? "block" : "none";
       doc.body.classList.toggle("fpLookFree", free || (active && focused && !focusKeepsLook));
-      // The player released the mouse (Esc) in first person: the page shows its settings panel.
-      doc.body.classList.toggle("fpPaused", free);
+      // The player released the mouse (Esc) in first person: the page shows its settings panel and pauses.
+      if (free !== doc.body.classList.contains("fpPaused")) {
+        doc.body.classList.toggle("fpPaused", free);
+        if (cfg.onPause) cfg.onPause(free);
+      }
     }
 
     function requestLook() {
