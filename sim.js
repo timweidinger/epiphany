@@ -34,6 +34,11 @@
       sfx: "sfx_metal_fit",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.015 mm",
+      toleranceMm: 0.015,
+      torqueSpec: "Vise Clamp 25.0 Nm",
+      torqueSpecNm: 25.0,
+      axisLabel: "Origin Datum",
       explodeVec: [0, 0, 0]
     },
     {
@@ -50,6 +55,11 @@
       sfx: "sfx_metal_fit",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.010 mm",
+      toleranceMm: 0.01,
+      torqueSpec: "Press-Fit 4.2 kN",
+      torqueSpecNm: 0,
+      axisLabel: "+X Bore Axis",
       explodeVec: [0, 0.035, 0]
     },
     {
@@ -66,6 +76,11 @@
       sfx: "sfx_brass_thread",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.025 mm",
+      toleranceMm: 0.025,
+      torqueSpec: "18.0 Nm (NPT)",
+      torqueSpecNm: 18.0,
+      axisLabel: "-X Inlet Port",
       explodeVec: [-0.075, 0, 0]
     },
     {
@@ -82,6 +97,11 @@
       sfx: "sfx_brass_thread",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.025 mm",
+      toleranceMm: 0.025,
+      torqueSpec: "18.0 Nm (NPT)",
+      torqueSpecNm: 18.0,
+      axisLabel: "+Z Bypass Port",
       explodeVec: [0.075, 0, 0]
     },
     {
@@ -98,6 +118,11 @@
       sfx: "sfx_metal_pick",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.015 mm",
+      toleranceMm: 0.015,
+      torqueSpec: "Slip-Fit 0.03 mm",
+      torqueSpecNm: 0,
+      axisLabel: "+X Bore Axis",
       explodeVec: [0, 0.065, 0]
     },
     {
@@ -114,6 +139,11 @@
       sfx: "sfx_oring_seat",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.050 mm",
+      toleranceMm: 0.05,
+      torqueSpec: "Hand Seat + Lube",
+      torqueSpecNm: 0,
+      axisLabel: "+X Bore Axis",
       explodeVec: [0, 0.088, 0]
     },
     {
@@ -130,6 +160,11 @@
       sfx: "sfx_metal_fit",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.010 mm",
+      toleranceMm: 0.01,
+      torqueSpec: "H6 Sliding Fit",
+      torqueSpecNm: 0,
+      axisLabel: "+X Bore Axis",
       explodeVec: [0, 0.115, 0]
     },
     {
@@ -146,6 +181,11 @@
       sfx: "sfx_spring_click",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.030 mm",
+      toleranceMm: 0.03,
+      torqueSpec: "Snap-Ring Lock",
+      torqueSpecNm: 0,
+      axisLabel: "+X/+Y Circlip Slot",
       explodeVec: [0, 0.132, 0]
     },
     {
@@ -162,6 +202,11 @@
       sfx: "sfx_metal_pick",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.025 mm",
+      toleranceMm: 0.025,
+      torqueSpec: "Staked Bleed Port",
+      torqueSpecNm: 0,
+      axisLabel: "+X/+Y Bleed Port",
       explodeVec: [0.025, 0.145, 0.022]
     },
     {
@@ -178,6 +223,11 @@
       sfx: "sfx_metal_fit",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.012 mm",
+      toleranceMm: 0.012,
+      torqueSpec: "0.05 mm Bore Fit",
+      torqueSpecNm: 0,
+      axisLabel: "+X Bore Axis",
       explodeVec: [0, 0.168, 0]
     },
     {
@@ -194,6 +244,11 @@
       sfx: "sfx_oring_seat",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.040 mm",
+      toleranceMm: 0.04,
+      torqueSpec: "18% Crush Seat",
+      torqueSpecNm: 0,
+      axisLabel: "+X Bore Axis",
       explodeVec: [0, 0.192, 0]
     },
     {
@@ -210,6 +265,11 @@
       sfx: "sfx_spring_click",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.050 mm",
+      toleranceMm: 0.05,
+      torqueSpec: "30.0 N Preload",
+      torqueSpecNm: 0,
+      axisLabel: "+X Bore Axis",
       explodeVec: [0, 0.222, 0]
     },
     {
@@ -226,6 +286,11 @@
       sfx: "sfx_metal_fit",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.020 mm",
+      toleranceMm: 0.02,
+      torqueSpec: "1.8 bar Relief Seat",
+      torqueSpecNm: 0,
+      axisLabel: "+X Bore Axis",
       explodeVec: [0, 0.248, 0]
     },
     {
@@ -242,6 +307,11 @@
       sfx: "sfx_spring_click",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.030 mm",
+      toleranceMm: 0.03,
+      torqueSpec: "45.0 N Crack Load",
+      torqueSpecNm: 0,
+      axisLabel: "+X Bore Axis",
       explodeVec: [0, 0.268, 0]
     },
     {
@@ -258,6 +328,11 @@
       sfx: "sfx_oring_seat",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.040 mm",
+      toleranceMm: 0.04,
+      torqueSpec: "22% Static Crush",
+      torqueSpecNm: 0,
+      axisLabel: "+X Flange Groove",
       explodeVec: [0, 0.292, 0]
     },
     {
@@ -274,6 +349,11 @@
       sfx: "sfx_metal_fit",
       needsTorque: false,
       torqueNm: 0,
+      tolerance: "+/- 0.015 mm",
+      toleranceMm: 0.015,
+      torqueSpec: "0.03 mm Flatness",
+      torqueSpecNm: 0,
+      axisLabel: "+X Bore Axis",
       explodeVec: [0, 0.332, 0]
     },
     {
@@ -290,6 +370,11 @@
       sfx: "sfx_torque_click",
       needsTorque: true,
       torqueNm: 12.0,
+      tolerance: "+/- 0.015 mm",
+      toleranceMm: 0.015,
+      torqueSpec: "12.0 Nm (Cross)",
+      torqueSpecNm: 12.0,
+      axisLabel: "+X 0-Deg Boss",
       explodeVec: [0.048, 0.378, 0]
     },
     {
@@ -306,6 +391,11 @@
       sfx: "sfx_torque_click",
       needsTorque: true,
       torqueNm: 12.0,
+      tolerance: "+/- 0.015 mm",
+      toleranceMm: 0.015,
+      torqueSpec: "12.0 Nm (Cross)",
+      torqueSpecNm: 12.0,
+      axisLabel: "+X 120-Deg Boss",
       explodeVec: [-0.024, 0.378, 0.042]
     },
     {
@@ -322,6 +412,11 @@
       sfx: "sfx_torque_click",
       needsTorque: true,
       torqueNm: 12.0,
+      tolerance: "+/- 0.015 mm",
+      toleranceMm: 0.015,
+      torqueSpec: "12.0 Nm (Cross)",
+      torqueSpecNm: 12.0,
+      axisLabel: "+X 240-Deg Boss",
       explodeVec: [-0.024, 0.378, -0.042]
     },
     {
@@ -338,6 +433,11 @@
       sfx: "sfx_brass_thread",
       needsTorque: false,
       torqueNm: 18.0,
+      tolerance: "+/- 0.020 mm",
+      toleranceMm: 0.02,
+      torqueSpec: "18.0 Nm (Dowty)",
+      torqueSpecNm: 18.0,
+      axisLabel: "+Y Sensor Port",
       explodeVec: [0, 0.02, 0.072]
     }
   ];
@@ -1520,6 +1620,236 @@
     };
   }
 
+  // Canonical GLB-aligned mechanical explosion offsets for ThermoLock-82 (meters, Y-up)
+  const CAD_EXPLODE_AXES = {
+    1:  [0.0, 0.0, 0.0],
+    2:  [0.095, 0.0, 0.0],
+    3:  [-0.095, 0.0, 0.0],
+    4:  [0.0, 0.0, 0.092],
+    5:  [0.16, 0.0, 0.0],
+    6:  [0.21, 0.0, 0.0],
+    7:  [0.245, 0.0, 0.0],
+    8:  [0.225, 0.062, 0.0],
+    9:  [0.335, 0.068, 0.0],
+    10: [0.34, 0.0, 0.0],
+    11: [0.39, 0.0, 0.0],
+    12: [0.455, 0.0, 0.0],
+    13: [0.515, 0.0, 0.0],
+    14: [0.56, 0.0, 0.0],
+    15: [0.605, 0.0, 0.0],
+    16: [0.665, 0.0, 0.0],
+    17: [0.765, 0.024, 0.0],
+    18: [0.765, -0.012, 0.022],
+    19: [0.765, -0.012, -0.022],
+    20: [0.0, 0.115, 0.0]
+  };
+
+  function getPartEngineeringSpec(idx) {
+    const n = Number(idx);
+    if (!Number.isInteger(n) || n < 1 || n > BOM_PARTS.length) return null;
+    const p = BOM_PARTS[n - 1];
+    return {
+      idx: p.idx,
+      id: p.id,
+      name: p.name,
+      subassembly: p.subassembly,
+      subassemblyName: p.subassemblyName,
+      material: p.material,
+      tolerance: p.tolerance,
+      toleranceMm: p.toleranceMm,
+      torqueSpec: p.torqueSpec,
+      torqueSpecNm: p.torqueSpecNm,
+      unitCostUsd: p.unitCostUsd,
+      tool: p.tool,
+      role: p.role,
+      spec: p.spec,
+      axisLabel: p.axisLabel,
+      explodeVec: p.explodeVec.slice(),
+      cadOffset: (CAD_EXPLODE_AXES[p.idx] || p.explodeVec).slice()
+    };
+  }
+
+  function getTotalBomCogs() {
+    let sum = 0;
+    for (let i = 0; i < BOM_PARTS.length; i++) {
+      sum += Number(BOM_PARTS[i].unitCostUsd || 0);
+    }
+    return Number(sum.toFixed(2));
+  }
+
+  function computeExplodedPosition(installedPos, explodedOffset, factor, scale) {
+    const base = installedPos || [0, 0, 0];
+    const off = explodedOffset || [0, 0, 0];
+    const clamped = Math.max(0, Math.min(1, Number(factor || 0)));
+    if (clamped <= 0) {
+      return [base[0], base[1], base[2]];
+    }
+    const mult = (scale === undefined ? 1.0 : Number(scale));
+    const eased = clamped >= 1 ? 1.0 : clamped * clamped * (3 - 2 * clamped);
+    return [
+      base[0] + off[0] * eased * mult,
+      base[1] + off[1] * eased * mult,
+      base[2] + off[2] * eased * mult
+    ];
+  }
+
+  function computeAllExplodedPositions(factor, opts) {
+    const cfg = opts || {};
+    const installedMap = cfg.installedOffsets || null;
+    const explodedMap = cfg.explodedOffsets || CAD_EXPLODE_AXES;
+    const scale = cfg.scale === undefined ? 1.0 : cfg.scale;
+    const out = {};
+    for (let i = 1; i <= BOM_PARTS.length; i++) {
+      const base = (installedMap && installedMap[i]) ? installedMap[i] : [0, 0, 0];
+      const off = (explodedMap && explodedMap[i]) ? explodedMap[i] : BOM_PARTS[i - 1].explodeVec;
+      out[i] = computeExplodedPosition(base, off, factor, scale);
+    }
+    return out;
+  }
+
+  function getCampaignJourneyProgress(simState, extra) {
+    const s = simState || createInitialState();
+    const ex = extra || {};
+    const a2 = s.act2 || null;
+    const oem = ex.oemState || s.oemSupply || null;
+    const installedCount = Array.isArray(s.installedParts) ? s.installedParts.length : 0;
+    const stage = Math.max(1, Number(s.stage || 1));
+    const marketSharePct = oem && typeof oem.tier1MarketSharePct === "number"
+      ? Number(oem.tier1MarketSharePct.toFixed(1))
+      : 0.0;
+
+    const dynoDone = !!(s.dyno && s.dyno.completed) || !!s.shippedPrototype || s.phase === "manufacturing" || stage >= 2;
+    const poSigned = s.phase === "manufacturing" || !!s.activeContract || (Array.isArray(s.completedContracts) && s.completedContracts.length > 0) || stage >= 2;
+    const crewHired = !!(a2 && (
+      (Array.isArray(a2.crew) && a2.crew.length > 0) ||
+      Number(a2.shiftCount || 0) > 0 ||
+      Number(a2.totalCrewUnits || 0) > 0
+    )) || stage >= 2;
+    const seedClosed = !!(a2 && (
+      (Array.isArray(a2.closedRounds) && a2.closedRounds.length > 0) ||
+      (a2.capTable && Number(a2.capTable.totalRaisedUsd || 0) > 0)
+    )) || stage >= 2;
+    const factoryUnlocked = stage >= 2 || !!(a2 && a2.act3FactoryLeaseSigned);
+    const marketLeader = marketSharePct >= 25.0;
+
+    const step1Done = dynoDone && poSigned;
+    const step2Done = crewHired;
+    const step3Done = seedClosed;
+    const step4Done = marketLeader;
+
+    const step1Prog = step1Done
+      ? "82C Verified | Pilot PO Signed"
+      : dynoDone
+        ? (s.shippedPrototype ? "Prototype Shipped | Answer Phone" : "82C Eureka! Pack & Ship Prototype")
+        : installedCount >= 20
+          ? "20/20 Built | Run 85C Dyno Cycle"
+          : (installedCount + "/20 Parts Seated");
+
+    const crewCount = a2 && Array.isArray(a2.crew) ? a2.crew.length : 0;
+    const step2Prog = step2Done
+      ? (crewCount > 0 ? (crewCount + " Crew Active | Shifts Running") : "Garage Crew Proven")
+      : poSigned
+        ? "Open Act 2 Lot | Hire Day Crew"
+        : "Unlocks After Detroit Pilot PO";
+
+    const raisedUsd = a2 && a2.capTable ? Number(a2.capTable.totalRaisedUsd || 0) : 0;
+    const step3Prog = step3Done
+      ? (raisedUsd > 0 ? ("$" + Math.round(raisedUsd / 1000) + "K Seed Closed") : "Capital Ready")
+      : step2Done
+        ? "Ship Units & Pitch Detroit VCs"
+        : "Build Crew Traction First";
+
+    const step4Prog = step4Done
+      ? ("Tier-1 Leader (" + marketSharePct.toFixed(1) + "% Share)")
+      : factoryUnlocked
+        ? ("Stage " + stage + " Floor | " + marketSharePct.toFixed(1) + "% Share")
+        : "Requires Seed Round or $12K Cash";
+
+    const steps = [
+      {
+        id: "act1_prototype",
+        step: 1,
+        label: "1. Prototype & 82C Eureka",
+        shortLabel: "1. 82C Prototype",
+        actTag: "Act 1 Garage",
+        status: step1Done ? "done" : "active",
+        progressText: step1Prog,
+        unlockCriteria: step1Done
+          ? "Complete: ThermoLock-82 validated at 82C and Meridian 12-unit pilot PO signed."
+          : (installedCount < 20
+            ? "Assemble all 20 ThermoLock-82 parts on the oak workbench (" + installedCount + "/20), torque 3 flange bolts to 12.0 Nm, then pass the 85C coolant dyno."
+            : !dynoDone
+              ? "Mount ThermoLock-82 on the benchtop coolant dyno and pass the 85C cycle (8.0 mm stroke, 0.0 sccm leak)."
+              : "Ship the verified prototype to Detroit, sleep, and answer the wall phone for Meridian Auto's pilot PO."),
+        action: installedCount < 20 ? "workbench" : (!dynoDone ? "dyno" : (!s.shippedPrototype ? "ship" : "phone"))
+      },
+      {
+        id: "act2_crew",
+        step: 2,
+        label: "2. Home Depot Crew",
+        shortLabel: "2. Depot Crew",
+        actTag: "Act 2 Hustle",
+        status: step2Done ? "done" : (step1Done ? "active" : "locked"),
+        progressText: step2Prog,
+        unlockCriteria: step2Done
+          ? "Complete: Day-labor garage crew hired from the 6:30 AM Home Depot parking lot."
+          : "Accept the Meridian Auto 12-unit Pilot PO, then visit the 6:30 AM Home Depot parking lot to negotiate and hire your first garage bench crew.",
+        action: "act2_lot"
+      },
+      {
+        id: "act2_pitch",
+        step: 3,
+        label: "3. Detroit Seed Pitch",
+        shortLabel: "3. Detroit Pitch",
+        actTag: "Act 2 Capital",
+        status: step3Done ? "done" : (step2Done ? "active" : "locked"),
+        progressText: step3Prog,
+        unlockCriteria: step3Done
+          ? "Complete: Detroit boardroom capital secured for industrial plant lease."
+          : "Ship real units with your garage crew, enter the Detroit Seed Pitch boardroom, defend your audited metrics, and sign a term sheet.",
+        action: "act2_pitch"
+      },
+      {
+        id: "act3_factory",
+        step: 4,
+        label: "4. Automated Factory",
+        shortLabel: "4. Tier-1 Plant",
+        actTag: "Act 3+ Tier-1",
+        status: step4Done ? "done" : (factoryUnlocked || step3Done ? "active" : "locked"),
+        progressText: step4Prog,
+        unlockCriteria: step4Done
+          ? "Complete: Global Tier-1 Market Leader with 25%+ OEM share!"
+          : factoryUnlocked
+            ? "Scale CNC cells, 5-tier robotics, IATF-16949 quality, and 3-shift ops to capture 25%+ Tier-1 OEM market share."
+            : "Close your Detroit Seed round (or save $12,000 cash + 10 shipped units) to lease your Stage 2 automated machine shop.",
+        action: "factory_floor"
+      }
+    ];
+
+    let activeIndex = 3;
+    for (let i = 0; i < steps.length; i++) {
+      if (steps[i].status === "active") {
+        activeIndex = i;
+        break;
+      }
+    }
+    let completedCount = 0;
+    for (let i = 0; i < steps.length; i++) {
+      if (steps[i].status === "done") completedCount++;
+    }
+
+    return {
+      steps: steps,
+      activeIndex: activeIndex,
+      completedCount: completedCount,
+      totalSteps: steps.length,
+      currentStep: steps[activeIndex],
+      nextUnlock: steps[activeIndex].unlockCriteria,
+      stage: stage,
+      marketSharePct: marketSharePct
+    };
+  }
+
   function serializeState(state) {
     return JSON.stringify(state);
   }
@@ -1553,6 +1883,7 @@
     FOUNDER_DAILY_HOURS,
     SUBASSEMBLIES,
     BOM_PARTS,
+    CAD_EXPLODE_AXES,
     FACTORY_STAGES,
     HIRING_ROLES,
     PRODUCT_GENERATIONS,
@@ -1565,6 +1896,11 @@
     getNextPart,
     canInstallPart,
     installPart,
+    getPartEngineeringSpec,
+    getTotalBomCogs,
+    computeExplodedPosition,
+    computeAllExplodedPositions,
+    getCampaignJourneyProgress,
     mountOnDyno,
     computeDynoTelemetry,
     startDynoCycle,

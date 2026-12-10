@@ -227,32 +227,34 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .topBar {
   position: fixed;
-  top: 12px;
+  top: 10px;
   left: 14px;
   right: 14px;
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
   pointer-events: none;
 }
 .hudGroup {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 7px;
   align-items: center;
   pointer-events: auto;
+  flex-shrink: 0;
 }
 .hudPill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  border-radius: 10px;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 9px;
   background: var(--panel);
   border: 1px solid var(--line);
   backdrop-filter: blur(8px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
 }
 .hudPill .lbl {
   font: 600 10px/1 var(--font-mono);
@@ -269,6 +271,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .hudPill.emerald .val { color: var(--emerald); }
 
 .objectiveCard {
+  position: fixed;
+  top: 138px;
+  left: 14px;
   max-width: 420px;
   padding: 8px 14px;
   border-radius: 10px;
@@ -276,6 +281,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border: 1px solid var(--line-amber);
   backdrop-filter: blur(8px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  pointer-events: auto;
+  z-index: 14;
+}
+body.workbenchActive .objectiveCard,
+body.stationActive .objectiveCard {
+  display: none;
 }
 .objectiveCard .objLabel {
   font: 700 10px/1 var(--font-mono);
@@ -293,17 +304,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .quickNav {
   display: flex;
   flex-wrap: nowrap;
-  gap: 5px;
+  gap: 4px;
   justify-content: flex-end;
   align-items: center;
+  min-width: 0;
 }
 .navBtn {
-  padding: 6px 9px;
-  border-radius: 8px;
+  padding: 5px 7px;
+  border-radius: 7px;
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--ink-soft);
-  font: 600 11px/1 var(--font-ui);
+  font: 600 10.5px/1 var(--font-ui);
   white-space: nowrap;
   backdrop-filter: blur(8px);
   transition: all 0.15s ease;
@@ -383,6 +395,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   z-index: 25;
 }
+body.workbenchActive #subtitleBar {
+  bottom: 112px;
+  left: calc(50% - 170px);
+  max-width: min(620px, calc(100vw - 390px));
+}
+body.workbenchActive #milestoneToastHost {
+  top: 138px;
+  left: calc(50% - 170px);
+  width: min(460px, calc(100vw - 400px));
+}
 #subtitleBar .subSpeaker {
   display: block;
   font: 700 10px/1 var(--font-mono);
@@ -395,7 +417,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* Workbench Assembly Panel */
 #benchPanel {
   position: fixed;
-  top: 56px;
+  top: 52px;
   right: 14px;
   bottom: 14px;
   width: min(340px, calc(100vw - 28px));
@@ -523,9 +545,298 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: rgba(16, 21, 28, 0.65);
   border: 1px solid transparent;
   color: var(--ink-dim);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
+.partRow:hover { border-color: rgba(230, 162, 60, 0.35); color: var(--ink); }
 .partRow.done { color: var(--emerald); border-color: rgba(56, 201, 138, 0.22); }
 .partRow.next { color: var(--amber-hi); border-color: var(--line-amber); background: rgba(45, 34, 18, 0.68); font-weight: 600; }
+.partRow.inspected {
+  border-color: var(--amber);
+  background: rgba(58, 42, 18, 0.84);
+  color: #fff3d6;
+  box-shadow: 0 0 0 1px rgba(247, 199, 116, 0.28);
+}
+
+/* Workbench Real-Time Precision Telemetry Grid */
+.benchTelemetryGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.benchTelTile {
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: rgba(12, 17, 24, 0.94);
+  border: 1px solid var(--line);
+}
+.benchTelTile.amber { border-color: var(--line-amber); }
+.benchTelTile.emerald { border-color: var(--line-emerald); }
+.benchTelTile span {
+  display: block;
+  font: 700 9px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-dim);
+  margin-bottom: 3px;
+}
+.benchTelTile b {
+  display: block;
+  font: 700 11px/1.2 var(--font-mono);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.benchTelTile.amber b { color: var(--amber-hi); }
+.benchTelTile.emerald b { color: var(--emerald); }
+
+/* Exploded 3D CAD Engineering Spec Strip */
+#cadSpecStrip {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  width: min(740px, calc(100vw - 380px));
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: rgba(10, 15, 22, 0.92);
+  border: 1px solid var(--line-amber);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56);
+  pointer-events: auto;
+  z-index: 17;
+}
+.cadStripHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.cadStripTitleWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cadModeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-amber);
+  background: rgba(46, 33, 14, 0.85);
+  color: var(--amber-hi);
+  font: 700 10px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.cadModeBadge.assembled {
+  border-color: var(--line-emerald);
+  background: rgba(13, 38, 28, 0.85);
+  color: var(--emerald);
+}
+.cadStripName {
+  font: 700 13px/1.2 var(--font-ui);
+  color: #f7f9fc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cadStripAxis {
+  font: 600 10px/1 var(--font-mono);
+  color: var(--ink-soft);
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: rgba(20, 28, 39, 0.88);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.cadSpecCells {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.cadCell {
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(16, 23, 32, 0.90);
+  border: 1px solid rgba(186, 204, 224, 0.14);
+  min-width: 0;
+}
+.cadCell.amber { border-color: rgba(230, 162, 60, 0.36); }
+.cadCell.emerald { border-color: rgba(56, 201, 138, 0.34); }
+.cadCell span {
+  display: block;
+  font: 700 9px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-dim);
+  margin-bottom: 3px;
+}
+.cadCell strong {
+  display: block;
+  font: 600 11.5px/1.25 var(--font-mono);
+  color: #e6eef7;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cadCell.amber strong { color: var(--amber-hi); }
+.cadCell.emerald strong { color: var(--emerald); }
+
+/* Act 1 -> Act 2 -> Act 3+ Guided Campaign Journey Progress Ribbon */
+#journeyRibbon {
+  position: fixed;
+  top: 52px;
+  left: 14px;
+  max-width: min(940px, calc(100vw - 380px));
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(11, 16, 23, 0.88);
+  border: 1px solid rgba(230, 162, 60, 0.32);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+  z-index: 15;
+}
+#journeyRibbon.collapsed {
+  padding: 5px 9px;
+}
+.journeyTopRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.journeyTag {
+  font: 700 9.5px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--amber-hi);
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: rgba(45, 33, 16, 0.82);
+  border: 1px solid rgba(230, 162, 60, 0.36);
+  white-space: nowrap;
+}
+.journeySteps {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.journeySteps::-webkit-scrollbar { display: none; }
+.journeyArrow {
+  color: var(--ink-dim);
+  font: 700 10px/1 var(--font-mono);
+  flex-shrink: 0;
+}
+.journeyStep {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(16, 22, 31, 0.86);
+  color: var(--ink-dim);
+  font: 600 10.5px/1.1 var(--font-ui);
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+.journeyStep:hover { border-color: var(--line-amber); color: var(--ink); }
+.journeyStep.done {
+  border-color: var(--line-emerald);
+  background: rgba(14, 38, 29, 0.84);
+  color: #a8f5d4;
+}
+.journeyStep.active {
+  border-color: var(--amber);
+  background: rgba(49, 36, 16, 0.90);
+  color: #fff2d4;
+}
+.journeyStep.selected {
+  box-shadow: 0 0 0 1px rgba(247, 199, 116, 0.55);
+}
+.jDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-dim);
+  flex-shrink: 0;
+}
+.journeyStep.done .jDot { background: var(--emerald); box-shadow: 0 0 6px var(--emerald); }
+.journeyStep.active .jDot { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.journeyToggleBtn {
+  margin-left: auto;
+  padding: 4px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: rgba(16, 22, 31, 0.88);
+  color: var(--ink-soft);
+  font: 700 10px/1 var(--font-mono);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.journeyToggleBtn:hover { border-color: var(--line-amber); color: var(--ink); }
+.journeyDetailBar {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(186, 204, 224, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+.journeyDetailText {
+  min-width: 0;
+  line-height: 1.3;
+}
+.journeyDetailText b {
+  color: var(--amber-hi);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  margin-right: 5px;
+}
+.journeyGoBtn {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line-amber);
+  background: rgba(48, 35, 16, 0.86);
+  color: var(--amber-hi);
+  font: 700 10px/1 var(--font-mono);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.journeyGoBtn:hover { background: rgba(68, 49, 20, 0.94); }
+.journeyCollapsedSummary {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  font: 600 11px/1.1 var(--font-mono);
+  color: var(--ink);
+  white-space: nowrap;
+}
+#journeyRibbon.collapsed .journeySteps,
+#journeyRibbon.collapsed .journeyDetailBar { display: none; }
+#journeyRibbon.collapsed .journeyCollapsedSummary { display: inline-flex; }
+#btnExplode.active {
+  border-color: var(--amber);
+  background: linear-gradient(180deg, rgba(230, 162, 60, 0.30), rgba(168, 108, 24, 0.28));
+  color: #fff3d6;
+  box-shadow: 0 0 14px rgba(230, 162, 60, 0.25);
+}
 
 /* Dyno & Shipping & Phone Panels */
 .stationPanel {
@@ -1220,20 +1531,73 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .titleMetaGrid { gap: 6px; }
   .metaCard { padding: 6px 8px; }
   .metaCard span { display: none; }
-  .topBar { top: 6px; left: 8px; right: 8px; gap: 6px; }
-  .hudPill { padding: 4px 8px; gap: 5px; }
-  .hudPill .val { font-size: 11px; }
-  .objectiveCard { padding: 5px 10px; max-width: 260px; }
-  .objectiveCard .objText { font-size: 11px; }
-  .navBtn { padding: 4px 7px; font-size: 10px; }
-  .quickNav { flex-wrap: wrap; max-width: 56%; }
+  .topBar { top: 6px; left: 8px; right: 8px; gap: 6px; align-items: center; }
+  .hudGroup { flex-wrap: nowrap; gap: 5px; min-width: 0; }
+  .hudPill { padding: 4px 7px; gap: 4px; flex-shrink: 0; }
+  .hudPill .val { font-size: 10.5px; }
+  .objectiveCard { display: none; }
+  .navBtn { padding: 4px 7px; font-size: 10px; flex-shrink: 0; }
+  .quickNav {
+    flex-wrap: nowrap;
+    max-width: 58%;
+    overflow-x: auto;
+    justify-content: flex-start;
+    scrollbar-width: none;
+  }
+  .quickNav::-webkit-scrollbar { display: none; }
   #benchPanel, .stationPanel {
-    top: 48px;
+    top: 40px;
     right: 8px;
     bottom: 8px;
-    width: min(300px, calc(100vw - 16px));
-    padding: 10px;
+    width: min(278px, calc(100vw - 16px));
+    padding: 8px;
+    gap: 6px;
   }
+  .benchTelemetryGrid { gap: 4px; }
+  .benchTelTile { padding: 4px 6px; }
+  .benchTelTile b { font-size: 10px; }
+  .specCard { padding: 8px; }
+  .specCard .partName { font-size: 13px; margin-bottom: 3px; }
+  .specRow { margin-top: 4px; padding-top: 4px; }
+  .specRow strong { font-size: 11px; }
+  .partChecklist { max-height: 82px; }
+  #journeyRibbon {
+    top: 40px;
+    left: 8px;
+    max-width: calc(100vw - 298px);
+    padding: 4px 7px;
+  }
+  .journeyTag { display: none; }
+  .journeyStep { padding: 3px 6px; font-size: 9.5px; }
+  .journeyDetailBar { display: none; }
+  #journeyRibbon.showMobileDetail .journeyDetailBar { display: flex; font-size: 10px; }
+  #cadSpecStrip {
+    left: 8px;
+    bottom: 8px;
+    width: calc(100vw - 298px);
+    padding: 7px 9px;
+  }
+  #milestoneToastHost,
+  body.workbenchActive #milestoneToastHost {
+    top: 76px;
+    left: 8px;
+    transform: none;
+    width: min(360px, calc(100vw - 300px));
+  }
+  body.workbenchActive #subtitleBar {
+    bottom: 126px;
+    left: 8px;
+    transform: none;
+    max-width: calc(100vw - 300px);
+    font-size: 11px;
+    padding: 6px 10px;
+  }
+  .cadStripHead { margin-bottom: 5px; gap: 5px; }
+  .cadStripName { font-size: 11px; }
+  .cadStripAxis { display: none; }
+  .cadSpecCells { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .cadCell { padding: 4px 6px; }
+  .cadCell strong { font-size: 10px; }
   .grid2, .grid3 { grid-template-columns: 1fr; }
   .consoleShell { height: calc(100vh - 16px); }
   #controlsHint { display: none; }
@@ -1289,10 +1653,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
       <div class="hudPill amber"><span class="lbl">Day</span><span class="val" id="hudDay">1 | Night</span></div>
       <div class="hudPill emerald"><span class="lbl">Cash</span><span class="val" id="hudCash">$2,400</span></div>
       <div class="hudPill"><span class="lbl">Stage</span><span class="val" id="hudStage">1: Garage</span></div>
-      <div class="objectiveCard">
-        <div class="objLabel" id="objLabel">Current Step</div>
-        <div class="objText" id="objText">Walk to the oak workbench to assemble ThermoLock-82.</div>
-      </div>
     </div>
     <div class="quickNav">
       <button class="navBtn" id="navWalk" type="button">Garage FP</button>
@@ -1309,6 +1669,42 @@ button { font: inherit; color: inherit; cursor: pointer; }
     </div>
   </div>
 
+  <div class="objectiveCard">
+    <div class="objLabel" id="objLabel">Current Step</div>
+    <div class="objText" id="objText">Walk to the oak workbench to assemble ThermoLock-82.</div>
+  </div>
+
+  <!-- Guided Rags-to-Riches 4-Step Campaign Progress Ribbon -->
+  <div id="journeyRibbon" aria-label="Campaign Progress">
+    <div class="journeyTopRow">
+      <span class="journeyTag">Campaign Arc</span>
+      <div class="journeySteps" id="journeySteps"></div>
+      <div class="journeyCollapsedSummary" id="journeyCollapsedSummary"></div>
+      <button class="journeyToggleBtn" id="btnToggleJourney" type="button" title="Collapse or expand campaign roadmap">Hide</button>
+    </div>
+    <div class="journeyDetailBar" id="journeyDetailBar">
+      <div class="journeyDetailText" id="journeyDetailText"></div>
+      <button class="journeyGoBtn hidden" id="btnJourneyGo" type="button">Go</button>
+    </div>
+  </div>
+
+  <!-- Exploded 3D CAD Engineering Spec Strip (Workbench HUD) -->
+  <div id="cadSpecStrip" class="hidden" aria-label="ThermoLock-82 Engineering Telemetry">
+    <div class="cadStripHead">
+      <div class="cadStripTitleWrap">
+        <span class="cadModeBadge assembled" id="cadModeBadge">Assembled CAD</span>
+        <span class="cadStripName" id="cadStripName">ThermoLock-82 | 20-Component Billet Valve</span>
+      </div>
+      <span class="cadStripAxis" id="cadStripAxis">Hover or Click Part | [X] Explode</span>
+    </div>
+    <div class="cadSpecCells">
+      <div class="cadCell"><span>Material</span><strong id="cadSpecMaterial">6061-T6 Aluminum / C26000 Brass</strong></div>
+      <div class="cadCell amber"><span>Tolerance</span><strong id="cadSpecTolerance">+/- 0.015 mm</strong></div>
+      <div class="cadCell amber"><span>Torque Spec</span><strong id="cadSpecTorque">12.0 Nm (Cross)</strong></div>
+      <div class="cadCell emerald"><span>Unit COGS</span><strong id="cadSpecCogs">$78.80 Total BOM</strong></div>
+    </div>
+  </div>
+
   <div id="crosshair"></div>
   <div id="interactPrompt" class="hidden"><kbd>E</kbd><span id="interactText">Workbench</span></div>
 
@@ -1319,6 +1715,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
       <button class="btnGhost" id="btnCloseBench" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
     </div>
     <div class="subTabs" id="subTabs"></div>
+    <div class="benchTelemetryGrid" id="benchTelemetryGrid">
+      <div class="benchTelTile amber"><span>Tolerance</span><b id="benchTelTol">+/- 0.015 mm</b></div>
+      <div class="benchTelTile amber"><span>Torque Spec</span><b id="benchTelTorque">25.0 Nm</b></div>
+      <div class="benchTelTile emerald"><span>Unit COGS</span><b id="benchTelCogs">$22.50</b></div>
+    </div>
     <div class="specCard" id="partSpecCard"></div>
     <div id="torqueBox" class="hidden">
       <div class="rowBetween">
@@ -1333,7 +1734,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button id="btnFitPart" class="btnPrimary" type="button" style="flex:1;min-height:40px;">Install Part</button>
-      <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded CAD [X]</button>
+      <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded View [X]</button>
     </div>
     <div class="partChecklist" id="partChecklist"></div>
   </div>
@@ -1703,6 +2104,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
         synthTone(1120, 0.07, "square", 0.05, 1650);
       } else if (key === "sfx_ratchet") {
         synthTone(980, 0.04, "square", 0.04, 620);
+      } else if (key === "sfx_caliper_tick") {
+        synthTone(2180, 0.022, "triangle", 0.036, 1460);
+      } else if (key === "sfx_cad_explode") {
+        synthTone(340, 0.14, "triangle", 0.055, 720);
+        setTimeout(function () { synthTone(1640, 0.035, "sine", 0.042, 1280); }, 60);
+      } else if (key === "sfx_cad_collapse") {
+        synthTone(660, 0.13, "triangle", 0.055, 290);
+        setTimeout(function () { synthTone(1180, 0.04, "square", 0.04, 860); }, 65);
       } else if (key === "sfx_torque_click") {
         synthTone(1680, 0.05, "square", 0.09, 780);
         setTimeout(function () { synthTone(2100, 0.04, "triangle", 0.08, 1200); }, 35);
@@ -3863,30 +4272,298 @@ button { font: inherit; color: inherit; cursor: pointer; }
     ghostMesh = g;
   }
 
+  // ===================== Exploded 3D CAD Brass Centerlines & Part Inspection =====================
+  const CAD_GLB_EXPLODE_SCALE = 0.72;
+  let explodedAnim = state.explodedView ? 1.0 : 0.0;
+  let hoveredPartIdx = null;
+  let inspectedPartIdx = null;
+  let activeHighlightIdx = null;
+  let cadHoverRayTimer = 0;
+
+  // Pre-allocated ONCE (zero runtime geometry/material/texture allocations -> +0/+0 WebGL delta!)
+  const cadAxisGroup = new THREE.Group();
+  cadAxisGroup.name = "cad_axis_group";
+  assemblyRoot.add(cadAxisGroup);
+
+  const CAD_LINE_SEGMENTS = 23; // 20 per-part drop lines + 3 orthogonal datum centerlines
+  const cadLinePositions = new Float32Array(CAD_LINE_SEGMENTS * 2 * 3);
+  const cadLineGeo = new THREE.BufferGeometry();
+  cadLineGeo.setAttribute("position", new THREE.BufferAttribute(cadLinePositions, 3));
+  const cadLineMat = new THREE.LineBasicMaterial({
+    color: 0xf4be5c,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false
+  });
+  const cadLineMesh = new THREE.LineSegments(cadLineGeo, cadLineMat);
+  cadLineMesh.frustumCulled = false;
+  cadAxisGroup.add(cadLineMesh);
+
+  const cadRingGeo = new THREE.TorusGeometry(0.014, 0.0014, 8, 24);
+  const cadRingMat = new THREE.MeshBasicMaterial({
+    color: 0xf7c774,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false
+  });
+  const cadRingInst = new THREE.InstancedMesh(cadRingGeo, cadRingMat, 20);
+  cadRingInst.frustumCulled = false;
+  cadAxisGroup.add(cadRingInst);
+
+  const cadSelectRingGeo = new THREE.TorusGeometry(0.032, 0.0022, 10, 32);
+  const cadSelectRingMat = new THREE.MeshBasicMaterial({
+    color: 0x38c98a,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false
+  });
+  const cadSelectRing = new THREE.Mesh(cadSelectRingGeo, cadSelectRingMat);
+  cadSelectRing.frustumCulled = false;
+  cadAxisGroup.add(cadSelectRing);
+
+  const _cadDummy = new THREE.Object3D();
+  const _cadZeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let ri = 0; ri < 20; ri++) {
+    cadRingInst.setMatrixAt(ri, _cadZeroMat);
+  }
+  cadRingInst.instanceMatrix.needsUpdate = true;
+
+  function getActiveExplodeScale() {
+    return glbThermolockLoaded ? CAD_GLB_EXPLODE_SCALE : 1.0;
+  }
+
+  function findPartIdxFromObject(obj) {
+    let cur = obj;
+    while (cur && cur !== scene) {
+      if (cur.userData && cur.userData.partIdx && !cur.userData.isGhost) {
+        return cur.userData.partIdx;
+      }
+      cur = cur.parent;
+    }
+    return null;
+  }
+
+  function applyPartEmissive(idx, active, isPinned) {
+    const root = partMeshes[idx];
+    if (!root) return;
+    root.traverse(function (o) {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (let i = 0; i < mats.length; i++) {
+        const m = mats[i];
+        if (!m || !m.emissive) continue;
+        if (m.userData._cadOrigEmissiveHex === undefined) {
+          m.userData._cadOrigEmissiveHex = m.emissive.getHex();
+          m.userData._cadOrigEmissiveInt = m.emissiveIntensity !== undefined ? m.emissiveIntensity : 1.0;
+        }
+        if (active) {
+          m.emissive.setHex(isPinned ? 0x38c98a : 0xe6a23c);
+          m.emissiveIntensity = isPinned ? 0.58 : 0.44;
+        } else {
+          m.emissive.setHex(m.userData._cadOrigEmissiveHex);
+          m.emissiveIntensity = m.userData._cadOrigEmissiveInt;
+        }
+      }
+    });
+  }
+
+  function refreshPartHighlight() {
+    const targetIdx = hoveredPartIdx || inspectedPartIdx || null;
+    if (activeHighlightIdx && activeHighlightIdx !== targetIdx) {
+      applyPartEmissive(activeHighlightIdx, false, false);
+    }
+    if (targetIdx) {
+      applyPartEmissive(targetIdx, true, targetIdx === inspectedPartIdx && !hoveredPartIdx);
+    }
+    activeHighlightIdx = targetIdx;
+  }
+
+  function updateCadSpecStrip() {
+    const strip = document.getElementById("cadSpecStrip");
+    if (!strip) return;
+    const showStrip = cameraMode === "workbench" && state.phase !== "title";
+    strip.classList.toggle("hidden", !showStrip);
+    if (!showStrip) return;
+
+    const installedCount = state.installedParts.length;
+    const next = SIM.getNextPart(state);
+    const activeIdx = hoveredPartIdx || inspectedPartIdx || (next ? next.idx : 20);
+    const spec = SIM.getPartEngineeringSpec(activeIdx);
+    const totalBom = SIM.getTotalBomCogs();
+
+    const badge = document.getElementById("cadModeBadge");
+    const nameEl = document.getElementById("cadStripName");
+    const axisEl = document.getElementById("cadStripAxis");
+    const matEl = document.getElementById("cadSpecMaterial");
+    const tolEl = document.getElementById("cadSpecTolerance");
+    const trqEl = document.getElementById("cadSpecTorque");
+    const cogsEl = document.getElementById("cadSpecCogs");
+
+    if (state.explodedView) {
+      badge.textContent = hoveredPartIdx
+        ? ("Inspecting #" + String(hoveredPartIdx).padStart(2, "0"))
+        : inspectedPartIdx
+          ? ("Pinned #" + String(inspectedPartIdx).padStart(2, "0"))
+          : "Exploded CAD [X]";
+      badge.classList.remove("assembled");
+    } else {
+      badge.textContent = installedCount >= 20 ? "Assembled 20/20" : ("Build " + installedCount + "/20");
+      badge.classList.add("assembled");
+    }
+
+    if (spec) {
+      nameEl.textContent = "#" + String(spec.idx).padStart(2, "0") + " " + spec.name;
+      axisEl.textContent = spec.axisLabel + (state.explodedView ? " | Click Part to Pin" : " | [X] Explode");
+      matEl.textContent = spec.material;
+      tolEl.textContent = spec.tolerance;
+      const recordedTorque = state.torqueResults && state.torqueResults[spec.idx];
+      trqEl.textContent = recordedTorque
+        ? (recordedTorque.toFixed(1) + " Nm Verified")
+        : spec.torqueSpec;
+      cogsEl.textContent = "$" + spec.unitCostUsd.toFixed(2) + " (BOM $" + totalBom.toFixed(2) + ")";
+    }
+  }
+
+  function updateExplodedVisuals(factor) {
+    const installedSet = new Set(state.installedParts);
+    const scale = getActiveExplodeScale();
+    const clamped = Math.max(0, Math.min(1, factor));
+    const eased = clamped <= 0 ? 0 : (clamped >= 1 ? 1 : clamped * clamped * (3 - 2 * clamped));
+
+    let seg = 0;
+    let maxX = 0.0;
+    let minX = 0.0;
+    let maxY = 0.0;
+    let maxZ = 0.0;
+
+    for (let i = 1; i <= 20; i++) {
+      const m = partMeshes[i];
+      const off = INSTALLED_OFFSETS[i] || [0, 0, 0];
+      const exp = EXPLODED_OFFSETS[i] || SIM.BOM_PARTS[i - 1].explodeVec;
+      const pos = SIM.computeExplodedPosition(off, exp, clamped, scale);
+
+      if (installedSet.has(i) && m && !partAnims[i]) {
+        if (m.parent !== assemblyRoot) assemblyRoot.add(m);
+        m.position.set(pos[0], pos[1], pos[2]);
+        if (INSTALLED_ROTS[i]) m.rotation.set(INSTALLED_ROTS[i][0], INSTALLED_ROTS[i][1], INSTALLED_ROTS[i][2]);
+      }
+
+      const lineOffset = seg * 6;
+      if (installedSet.has(i) && eased > 0.005) {
+        cadLinePositions[lineOffset]     = off[0];
+        cadLinePositions[lineOffset + 1] = off[1];
+        cadLinePositions[lineOffset + 2] = off[2];
+        cadLinePositions[lineOffset + 3] = pos[0];
+        cadLinePositions[lineOffset + 4] = pos[1];
+        cadLinePositions[lineOffset + 5] = pos[2];
+
+        if (pos[0] > maxX) maxX = pos[0];
+        if (pos[0] < minX) minX = pos[0];
+        if (pos[1] > maxY) maxY = pos[1];
+        if (pos[2] > maxZ) maxZ = pos[2];
+
+        // Place subtle brass alignment ring at exploded axis station
+        _cadDummy.position.set(pos[0], pos[1], pos[2]);
+        if (Math.abs(exp[0]) >= Math.abs(exp[1]) && Math.abs(exp[0]) >= Math.abs(exp[2])) {
+          _cadDummy.rotation.set(0, Math.PI / 2, 0);
+        } else if (Math.abs(exp[1]) >= Math.abs(exp[2])) {
+          _cadDummy.rotation.set(Math.PI / 2, 0, 0);
+        } else {
+          _cadDummy.rotation.set(0, 0, 0);
+        }
+        const ringScale = (i === 1 ? 1.55 : 0.92) * eased;
+        _cadDummy.scale.setScalar(ringScale);
+        _cadDummy.updateMatrix();
+        cadRingInst.setMatrixAt(i - 1, _cadDummy.matrix);
+      } else {
+        cadLinePositions[lineOffset]     = 0;
+        cadLinePositions[lineOffset + 1] = 0;
+        cadLinePositions[lineOffset + 2] = 0;
+        cadLinePositions[lineOffset + 3] = 0;
+        cadLinePositions[lineOffset + 4] = 0;
+        cadLinePositions[lineOffset + 5] = 0;
+        cadRingInst.setMatrixAt(i - 1, _cadZeroMat);
+      }
+      seg++;
+    }
+
+    // 3 primary orthogonal brass datum centerlines (main bore X, sensor port Y, bypass port Z)
+    const datumSpecs = eased > 0.005 && state.installedParts.length > 0
+      ? [
+          [minX - 0.04 * eased, 0, 0, maxX + 0.05 * eased, 0, 0],
+          [0, -0.02 * eased, 0, 0, Math.max(0.06, maxY + 0.03) * eased, 0],
+          [0, 0, -0.02 * eased, 0, 0, Math.max(0.05, maxZ + 0.03) * eased]
+        ]
+      : [
+          [0, 0, 0, 0, 0, 0],
+          [0, 0, 0, 0, 0, 0],
+          [0, 0, 0, 0, 0, 0]
+        ];
+    for (let d = 0; d < 3; d++) {
+      const o = (20 + d) * 6;
+      cadLinePositions[o]     = datumSpecs[d][0];
+      cadLinePositions[o + 1] = datumSpecs[d][1];
+      cadLinePositions[o + 2] = datumSpecs[d][2];
+      cadLinePositions[o + 3] = datumSpecs[d][3];
+      cadLinePositions[o + 4] = datumSpecs[d][4];
+      cadLinePositions[o + 5] = datumSpecs[d][5];
+    }
+
+    cadLineGeo.attributes.position.needsUpdate = true;
+    cadRingInst.instanceMatrix.needsUpdate = true;
+    cadLineMat.opacity = eased * 0.72;
+    cadRingMat.opacity = eased * 0.52;
+
+    // Emerald CAD selection halo around inspected / hovered installed component
+    const selIdx = hoveredPartIdx || inspectedPartIdx;
+    if (selIdx && installedSet.has(selIdx) && cameraMode === "workbench" && (eased > 0.05 || inspectedPartIdx === selIdx)) {
+      const sOff = INSTALLED_OFFSETS[selIdx] || [0, 0, 0];
+      const sExp = EXPLODED_OFFSETS[selIdx] || SIM.BOM_PARTS[selIdx - 1].explodeVec;
+      const sPos = SIM.computeExplodedPosition(sOff, sExp, clamped, scale);
+      cadSelectRing.position.set(sPos[0], sPos[1], sPos[2]);
+      if (Math.abs(sExp[0]) >= Math.abs(sExp[1]) && Math.abs(sExp[0]) >= Math.abs(sExp[2])) {
+        cadSelectRing.rotation.set(0, Math.PI / 2, 0);
+      } else if (Math.abs(sExp[1]) >= Math.abs(sExp[2])) {
+        cadSelectRing.rotation.set(Math.PI / 2, 0, 0);
+      } else {
+        cadSelectRing.rotation.set(0, 0, 0);
+      }
+      cadSelectRing.scale.setScalar(selIdx === 1 ? 1.85 : 1.15);
+      cadSelectRingMat.opacity = 0.88;
+    } else {
+      cadSelectRing.scale.setScalar(0.0001);
+      cadSelectRingMat.opacity = 0.0;
+    }
+  }
+
+  function inspectPart(idx, playSound) {
+    const n = Number(idx);
+    if (!Number.isInteger(n) || n < 1 || n > 20) {
+      inspectedPartIdx = null;
+    } else {
+      inspectedPartIdx = n;
+    }
+    if (playSound) AudioMgr.playSfx("sfx_caliper_tick");
+    refreshPartHighlight();
+    updateExplodedVisuals(explodedAnim);
+    updateCadSpecStrip();
+    renderBenchUI();
+  }
+
   function syncPartVisuals() {
     const installedSet = new Set(state.installedParts);
-    const explodeFactor = state.explodedView ? 1.0 : 0.0;
     for (let i = 1; i <= 20; i++) {
       const m = partMeshes[i];
       if (!m) continue;
       if (installedSet.has(i)) {
         if (m.parent !== assemblyRoot) assemblyRoot.add(m);
-        if (!partAnims[i]) {
-          const off = INSTALLED_OFFSETS[i];
-          const exp = EXPLODED_OFFSETS[i] || SIM.BOM_PARTS[i - 1].explodeVec;
-          m.position.set(
-            off[0] + exp[0] * explodeFactor,
-            off[1] + exp[1] * explodeFactor,
-            off[2] + exp[2] * explodeFactor
-          );
-          if (INSTALLED_ROTS[i]) m.rotation.set(INSTALLED_ROTS[i][0], INSTALLED_ROTS[i][1], INSTALLED_ROTS[i][2]);
-        }
       } else {
         if (m.parent !== partsLayer) partsLayer.add(m);
         m.position.copy(TRAY_SLOTS[i]);
         if (TRAY_ROTS[i]) m.rotation.set(TRAY_ROTS[i][0], TRAY_ROTS[i][1], TRAY_ROTS[i][2]);
       }
     }
+    updateExplodedVisuals(explodedAnim);
     const hideBenchValve = state.dyno.mounted || state.dyno.completed || state.packedPrototype;
     assemblyRoot.visible = !hideBenchValve || cameraMode === "workbench";
     dynoReplicaHolder.visible = (state.dyno.mounted || state.dyno.completed) && !state.packedPrototype;
@@ -3894,6 +4571,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
     dynoValveMount.visible = false;
     packedValvePreview.visible = false;
     rebuildGhostForNextPart();
+    refreshPartHighlight();
+    updateCadSpecStrip();
   }
 
   // Register First-Person Interactive World Targets
@@ -3939,12 +4618,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (document.pointerLockElement && mode !== "fp") {
       document.exitPointerLock();
     }
+    document.body.classList.toggle("workbenchActive", mode === "workbench");
+    document.body.classList.toggle("stationActive", mode === "dyno" || mode === "ship" || mode === "phone");
     document.getElementById("benchPanel").classList.toggle("hidden", mode !== "workbench");
     document.getElementById("dynoPanel").classList.toggle("hidden", mode !== "dyno");
     document.getElementById("shipPanel").classList.toggle("hidden", mode !== "ship");
     document.getElementById("phonePanel").classList.toggle("hidden", mode !== "phone");
     document.getElementById("crosshair").classList.toggle("hidden", mode !== "fp");
     document.getElementById("interactPrompt").classList.add("hidden");
+    const touchEl = document.getElementById("touchControls");
+    if (touchEl) touchEl.classList.toggle("hidden", mode !== "fp");
+    const ctrlHint = document.getElementById("controlsHint");
+    if (ctrlHint) ctrlHint.classList.toggle("hidden", mode === "workbench");
+    if (mode !== "workbench") {
+      hoveredPartIdx = null;
+      refreshPartHighlight();
+    }
 
     if (mode === "workbench") {
       if (state.phase === "explore_garage") {
@@ -3985,7 +4674,33 @@ button { font: inherit; color: inherit; cursor: pointer; }
       fpPitch = Math.max(-1.1, Math.min(0.85, fpPitch - e.movementY * 0.0022));
       return;
     }
-    if (!dragging) return;
+    if (!dragging) {
+      if (cameraMode === "workbench" && state.installedParts.length > 0 && e.target === renderer.domElement) {
+        const nowMs = performance.now();
+        if (nowMs - cadHoverRayTimer >= 36) {
+          cadHoverRayTimer = nowMs;
+          pointerNdc.x = (e.clientX / window.innerWidth) * 2 - 1;
+          pointerNdc.y = -(e.clientY / window.innerHeight) * 2 + 1;
+          raycaster.setFromCamera(pointerNdc, camera);
+          const installedTargets = [];
+          for (let ii = 0; ii < state.installedParts.length; ii++) {
+            const pIdx = state.installedParts[ii];
+            if (partMeshes[pIdx]) installedTargets.push(partMeshes[pIdx]);
+          }
+          const hits = installedTargets.length ? raycaster.intersectObjects(installedTargets, true) : [];
+          const hitIdx = hits.length > 0 ? findPartIdxFromObject(hits[0].object) : null;
+          if (hitIdx !== hoveredPartIdx) {
+            hoveredPartIdx = hitIdx;
+            if (hitIdx) AudioMgr.playSfx("sfx_caliper_tick");
+            renderer.domElement.style.cursor = hitIdx ? "pointer" : "";
+            refreshPartHighlight();
+            updateExplodedVisuals(explodedAnim);
+            updateCadSpecStrip();
+          }
+        }
+      }
+      return;
+    }
     const dx = e.clientX - dragStartX;
     const dy = e.clientY - dragStartY;
     if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
@@ -4009,6 +4724,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
       pointerNdc.x = (e.clientX / window.innerWidth) * 2 - 1;
       pointerNdc.y = -(e.clientY / window.innerHeight) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
+
+      // In Exploded View (or when all 20 parts are installed), clicking an installed component pins its engineering spec!
+      if (state.explodedView || state.installedParts.length >= 20) {
+        const installedTargets = [];
+        for (let ii = 0; ii < state.installedParts.length; ii++) {
+          const pIdx = state.installedParts[ii];
+          if (partMeshes[pIdx]) installedTargets.push(partMeshes[pIdx]);
+        }
+        const inspectHits = installedTargets.length ? raycaster.intersectObjects(installedTargets, true) : [];
+        if (inspectHits.length > 0) {
+          const hitIdx = findPartIdxFromObject(inspectHits[0].object);
+          if (hitIdx) {
+            inspectPart(inspectedPartIdx === hitIdx ? null : hitIdx, true);
+            return;
+          }
+        }
+      }
+
       const targets = [];
       const next = SIM.getNextPart(state);
       if (next && partMeshes[next.idx]) targets.push(partMeshes[next.idx]);
@@ -4050,8 +4783,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
       const hit = raycastCenterTarget();
       if (hit) hit.action();
     }
-    if (k === "x" && cameraMode === "workbench") {
-      toggleExplodedView();
+    if (k === "x") {
+      if (cameraMode === "workbench") {
+        toggleExplodedView();
+      } else if (cameraMode === "fp" && document.getElementById("factoryModal").classList.contains("hidden")) {
+        setCameraMode("workbench");
+        if (!state.explodedView) toggleExplodedView();
+      }
     }
     if (k === " " && cameraMode === "workbench" && torqueActive) {
       e.preventDefault();
@@ -4111,14 +4849,28 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const btnFit = document.getElementById("btnFitPart");
     const torqueBox = document.getElementById("torqueBox");
 
+    // Live Workbench Precision Tolerance, Torque & COGS Telemetry
+    const focusIdx = inspectedPartIdx || (next ? next.idx : 20);
+    const focusSpec = SIM.getPartEngineeringSpec(focusIdx);
+    const telTol = document.getElementById("benchTelTol");
+    const telTrq = document.getElementById("benchTelTorque");
+    const telCogs = document.getElementById("benchTelCogs");
+    if (focusSpec && telTol && telTrq && telCogs) {
+      telTol.textContent = focusSpec.tolerance;
+      const verifiedNm = state.torqueResults && state.torqueResults[focusSpec.idx];
+      telTrq.textContent = verifiedNm ? (verifiedNm.toFixed(1) + " Nm OK") : focusSpec.torqueSpec;
+      telCogs.textContent = "$" + focusSpec.unitCostUsd.toFixed(2) + " / $" + SIM.getTotalBomCogs().toFixed(0);
+    }
+
     if (!next) {
       torqueActive = false;
       torqueBox.classList.add("hidden");
       specCard.innerHTML =
         '<div class="partIdx" style="color:var(--emerald);">20 / 20 COMPLETE | THERMOLOCK-82</div>' +
         '<div class="partName">Assembly Verified Ready for Thermal Dyno</div>' +
-        '<div class="specRow"><span>Torque Verification</span><strong>3x M6 Flange Bolts @ 12.0 Nm Cross-Torqued</strong></div>' +
-        '<div class="specRow"><span>Next Step</span><strong>Mount on Benchtop Coolant Dyno Rig to run 85C thermal cycle</strong></div>';
+        '<div class="specRow"><span>Tolerance Stack</span><strong>+/- 0.015 mm Bore | 0.03 mm Flange Flatness</strong></div>' +
+        '<div class="specRow"><span>Torque Verification</span><strong>3x M6 Flange Bolts @ 12.0 Nm | Total BOM $' + SIM.getTotalBomCogs().toFixed(2) + '</strong></div>' +
+        '<div class="specRow"><span>Next Step</span><strong>Press [X] for Exploded 3D CAD or Mount on Coolant Dyno</strong></div>';
       btnFit.textContent = "Mount on Thermal Dyno Rig";
       btnFit.onclick = function () { setCameraMode("dyno"); };
     } else {
@@ -4143,14 +4895,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
       }
     }
 
-    document.getElementById("btnExplode").textContent = state.explodedView ? "Collapse CAD [X]" : "Exploded CAD [X]";
+    const btnExplode = document.getElementById("btnExplode");
+    btnExplode.textContent = state.explodedView ? "Collapse View [X]" : "Exploded View [X]";
+    btnExplode.classList.toggle("active", !!state.explodedView);
 
     const listEl = document.getElementById("partChecklist");
     listEl.innerHTML = SIM.BOM_PARTS.map(function (p) {
       const done = p.idx <= installedCount;
       const isNext = next && p.idx === next.idx;
-      return '<div class="partRow ' + (done ? "done" : isNext ? "next" : "") + '"><span>#' + String(p.idx).padStart(2, "0") + ' ' + p.name + '</span><span>' + (done ? "SEATED" : isNext ? "NEXT" : "WAIT") + '</span></div>';
+      const isInsp = inspectedPartIdx === p.idx;
+      return '<div class="partRow ' + (done ? "done" : isNext ? "next" : "") + (isInsp ? " inspected" : "") + '" data-part-idx="' + p.idx + '"><span>#' + String(p.idx).padStart(2, "0") + ' ' + p.name + '</span><span>' + (isInsp ? "SPEC" : done ? "SEATED" : isNext ? "NEXT" : "WAIT") + '</span></div>';
     }).join("");
+    listEl.querySelectorAll(".partRow[data-part-idx]").forEach(function (row) {
+      row.addEventListener("click", function () {
+        const pIdx = parseInt(row.getAttribute("data-part-idx"), 10);
+        inspectPart(inspectedPartIdx === pIdx ? null : pIdx, true);
+      });
+    });
+    updateCadSpecStrip();
   }
 
   function attemptInstallNextPart() {
@@ -4193,8 +4955,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const localStart = assemblyRoot.worldToLocal(partsLayer.localToWorld(fromWorld.clone()));
     const off = INSTALLED_OFFSETS[idx];
     const exp = EXPLODED_OFFSETS[idx] || part.explodeVec;
-    const f = state.explodedView ? 1.0 : 0.0;
-    const localEnd = new THREE.Vector3(off[0] + exp[0] * f, off[1] + exp[1] * f, off[2] + exp[2] * f);
+    const endCoords = SIM.computeExplodedPosition(off, exp, explodedAnim, getActiveExplodeScale());
+    const localEnd = new THREE.Vector3(endCoords[0], endCoords[1], endCoords[2]);
     if (partMeshes[idx]) {
       assemblyRoot.add(partMeshes[idx]);
       partMeshes[idx].position.copy(localStart);
@@ -4216,14 +4978,27 @@ button { font: inherit; color: inherit; cursor: pointer; }
     }
   }
 
-  function toggleExplodedView() {
-    state.explodedView = !state.explodedView;
-    AudioMgr.playSfx("sfx_metal_pick");
+  function toggleExplodedView(forceVal, instant) {
+    const nextVal = typeof forceVal === "boolean" ? forceVal : !state.explodedView;
+    state.explodedView = nextVal;
+    if (instant) {
+      explodedAnim = nextVal ? 1.0 : 0.0;
+    }
+    if (!nextVal) {
+      hoveredPartIdx = null;
+      inspectedPartIdx = null;
+    } else if (!inspectedPartIdx && state.installedParts.length > 0) {
+      // Auto-focus the wax actuator or latest installed part for immediate engineering clarity
+      inspectedPartIdx = state.installedParts.indexOf(5) !== -1 ? 5 : state.installedParts[state.installedParts.length - 1];
+    }
+    if (!instant) {
+      AudioMgr.playSfx(nextVal ? "sfx_cad_explode" : "sfx_cad_collapse");
+    }
     syncPartVisuals();
     renderBenchUI();
   }
 
-  document.getElementById("btnExplode").addEventListener("click", toggleExplodedView);
+  document.getElementById("btnExplode").addEventListener("click", function () { toggleExplodedView(); });
   document.getElementById("btnTorqueClick").addEventListener("click", commitTorqueClick);
   document.getElementById("btnCloseBench").addEventListener("click", function () { setCameraMode("fp"); });
 
@@ -4743,6 +5518,102 @@ button { font: inherit; color: inherit; cursor: pointer; }
     });
   }
 
+  // ===================== Guided 4-Step Campaign Journey Progress Ribbon =====================
+  let journeyCollapsed = false;
+  let selectedJourneyStep = null;
+
+  function triggerJourneyAction(action) {
+    if (action === "workbench" || action === "dyno" || action === "ship" || action === "phone") {
+      setCameraMode(action);
+    } else if (action === "act2_lot") {
+      if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.open("lot");
+    } else if (action === "act2_pitch") {
+      if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.open("pitch");
+    } else if (action === "factory_floor") {
+      if (state.stage >= 2 || (state.act2 && state.act2.act3FactoryLeaseSigned)) {
+        enterFactoryFloor();
+      } else {
+        toggleFactoryConsole(true, "roadmap");
+      }
+    }
+  }
+
+  function renderJourneyRibbon() {
+    const ribbon = document.getElementById("journeyRibbon");
+    if (!ribbon) return;
+    const oemState = (factoryFloor && factoryFloor.getOemState) ? factoryFloor.getOemState() : (state.oemSupply || null);
+    const prog = SIM.getCampaignJourneyProgress(state, { oemState: oemState });
+    const isCompact = window.innerWidth <= 920 || window.innerHeight <= 460;
+
+    ribbon.classList.toggle("collapsed", journeyCollapsed);
+    const toggleBtn = document.getElementById("btnToggleJourney");
+    if (toggleBtn) toggleBtn.textContent = journeyCollapsed ? "Arc" : "Hide";
+
+    const stepsHost = document.getElementById("journeySteps");
+    const activeIdx = selectedJourneyStep !== null ? selectedJourneyStep : prog.activeIndex;
+    const detailStep = prog.steps[Math.max(0, Math.min(prog.steps.length - 1, activeIdx))];
+
+    if (stepsHost) {
+      stepsHost.innerHTML = prog.steps.map(function (st, i) {
+        const isSel = selectedJourneyStep === i;
+        const lbl = isCompact ? st.shortLabel : st.label;
+        const arrow = i < prog.steps.length - 1 ? '<span class="journeyArrow">-&gt;</span>' : "";
+        return '<button class="journeyStep ' + st.status + (isSel ? " selected" : "") + '" type="button" data-jstep="' + i + '" title="' + st.actTag + ' | ' + st.progressText + '">' +
+          '<span class="jDot"></span><span>' + lbl + '</span>' +
+        '</button>' + arrow;
+      }).join("");
+
+      stepsHost.querySelectorAll(".journeyStep[data-jstep]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const idx = parseInt(btn.getAttribute("data-jstep"), 10);
+          if (selectedJourneyStep === idx) {
+            selectedJourneyStep = null;
+            ribbon.classList.remove("showMobileDetail");
+          } else {
+            selectedJourneyStep = idx;
+            if (isCompact) ribbon.classList.add("showMobileDetail");
+          }
+          AudioMgr.playSfx("sfx_caliper_tick");
+          renderJourneyRibbon();
+        });
+      });
+    }
+
+    const collapsedEl = document.getElementById("journeyCollapsedSummary");
+    if (collapsedEl) {
+      collapsedEl.innerHTML = '<span class="jDot" style="background:var(--amber);box-shadow:0 0 6px var(--amber);"></span><span>' +
+        prog.currentStep.actTag + ' (' + prog.completedCount + '/' + prog.totalSteps + ') | ' + prog.currentStep.shortLabel + '</span>';
+    }
+
+    const detailText = document.getElementById("journeyDetailText");
+    const goBtn = document.getElementById("btnJourneyGo");
+    if (detailText && detailStep) {
+      const statusLabel = detailStep.status === "done" ? "UNLOCKED" : detailStep.status === "active" ? "NEXT GATE" : "LOCKED";
+      detailText.innerHTML = '<b>' + statusLabel + ' | ' + detailStep.progressText + '</b> ' + detailStep.unlockCriteria;
+    }
+    if (goBtn && detailStep) {
+      const canJump = detailStep.status !== "locked";
+      goBtn.classList.toggle("hidden", !canJump);
+      goBtn.textContent = detailStep.step === 1
+        ? (detailStep.action === "dyno" ? "Open Dyno" : detailStep.action === "ship" ? "Open Ship" : detailStep.action === "phone" ? "Answer Phone" : "Workbench")
+        : detailStep.step === 2
+          ? "Home Depot Lot"
+          : detailStep.step === 3
+            ? "Detroit Pitch"
+            : "Factory Floor";
+      goBtn.onclick = function () {
+        AudioMgr.playSfx("sfx_caliper_tick");
+        triggerJourneyAction(detailStep.action);
+      };
+    }
+  }
+
+  document.getElementById("btnToggleJourney").addEventListener("click", function () {
+    journeyCollapsed = !journeyCollapsed;
+    AudioMgr.playSfx("sfx_caliper_tick");
+    renderJourneyRibbon();
+  });
+
   // ===================== HUD & Top Navigation =====================
   function updateHud() {
     document.getElementById("hudDay").textContent = state.day + " | " + (state.timeOfDay === "night" ? "Night" : "Morning");
@@ -4777,6 +5648,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
     navPhone.classList.toggle("active", cameraMode === "phone");
     navPhone.classList.toggle("alert", state.phase === "morning_ringing");
     document.getElementById("navFactoryFloor").classList.toggle("alert", state.stage >= 2);
+    renderJourneyRibbon();
+    updateCadSpecStrip();
   }
 
   document.getElementById("navWalk").addEventListener("click", function () { setCameraMode("fp"); });
@@ -5238,7 +6111,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     }
     dustGeo.attributes.position.needsUpdate = true;
 
-    // 2. Smooth 3D fly-to-seat part animations
+    // 2. Smooth 3D fly-to-seat part animations & smooth Exploded CAD axial separation
     const animKeys = Object.keys(partAnims);
     for (let k = 0; k < animKeys.length; k++) {
       const idx = parseInt(animKeys[k], 10);
@@ -5251,6 +6124,20 @@ button { font: inherit; color: inherit; cursor: pointer; }
         m.position.y += Math.sin(s * Math.PI) * 0.065;
       }
       if (a.t >= 1) delete partAnims[idx];
+    }
+
+    const explodedTarget = state.explodedView ? 1.0 : 0.0;
+    if (Math.abs(explodedAnim - explodedTarget) > 0.0005) {
+      const step = dt * 2.55;
+      if (explodedAnim < explodedTarget) {
+        explodedAnim = Math.min(explodedTarget, explodedAnim + step);
+      } else {
+        explodedAnim = Math.max(explodedTarget, explodedAnim - step);
+      }
+      updateExplodedVisuals(explodedAnim);
+    }
+    if ((hoveredPartIdx || inspectedPartIdx) && cadSelectRingMat.opacity > 0.01) {
+      cadSelectRingMat.opacity = 0.72 + Math.sin(elapsed * 5.2) * 0.22;
     }
 
     // 3. Blueprint ghost pulse & next-part highlight hover
@@ -5381,13 +6268,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
         prompt.classList.add("hidden");
       }
     } else if (cameraMode === "workbench") {
-      const dist = state.explodedView ? 0.86 : 0.72;
+      const expEase = explodedAnim * explodedAnim * (3 - 2 * explodedAnim);
+      const glbSpread = glbThermolockLoaded ? 1.0 : 0.0;
+      const dist = 0.72 + expEase * (glbSpread ? 0.34 : 0.18);
+      const lookShiftX = expEase * (glbSpread ? 0.22 : 0.0);
+      const lookShiftY = 0.02 + expEase * (glbSpread ? 0.05 : 0.12);
       desiredCamPos.set(
-        ASSEMBLY_CENTER.x + Math.sin(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist,
+        ASSEMBLY_CENTER.x + lookShiftX + Math.sin(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist,
         ASSEMBLY_CENTER.y + Math.sin(benchOrbitPitch) * dist + 0.08,
         ASSEMBLY_CENTER.z + Math.cos(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist
       );
-      desiredLook.set(ASSEMBLY_CENTER.x, ASSEMBLY_CENTER.y + (state.explodedView ? 0.12 : 0.02), ASSEMBLY_CENTER.z);
+      desiredLook.set(ASSEMBLY_CENTER.x + lookShiftX, ASSEMBLY_CENTER.y + lookShiftY, ASSEMBLY_CENTER.z);
       camera.position.lerp(desiredCamPos, Math.min(1, dt * 7));
       smoothLook.lerp(desiredLook, Math.min(1, dt * 7));
       camera.lookAt(smoothLook);
@@ -5416,6 +6307,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
         bloomPass.resolution.set(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
       }
     }
+    renderJourneyRibbon();
   });
 
   // Expose deterministic inspection/control API for automated verification
@@ -5480,7 +6372,40 @@ button { font: inherit; color: inherit; cursor: pointer; }
         window.EPIPHANY_ACT2_UI.render();
       }
     },
-    setExploded: function (on) { state.explodedView = !!on; syncPartVisuals(); renderBenchUI(); },
+    setExploded: function (on, instant) { toggleExplodedView(!!on, !!instant); },
+    inspectPart: function (idx) { inspectPart(idx, true); },
+    getExplodedState: function () {
+      const positions = {};
+      for (let i = 1; i <= 20; i++) {
+        const m = partMeshes[i];
+        if (m) {
+          positions[i] = [
+            Number(m.position.x.toFixed(6)),
+            Number(m.position.y.toFixed(6)),
+            Number(m.position.z.toFixed(6))
+          ];
+        }
+      }
+      return {
+        active: !!state.explodedView,
+        animFactor: Number(explodedAnim.toFixed(4)),
+        inspectedPartIdx: inspectedPartIdx,
+        hoveredPartIdx: hoveredPartIdx,
+        centerlineOpacity: Number(cadLineMat.opacity.toFixed(4)),
+        ringOpacity: Number(cadRingMat.opacity.toFixed(4)),
+        installedOffsets: INSTALLED_OFFSETS,
+        explodedOffsets: EXPLODED_OFFSETS,
+        partPositions: positions
+      };
+    },
+    getJourneyProgress: function () {
+      const oemState = (factoryFloor && factoryFloor.getOemState) ? factoryFloor.getOemState() : (state.oemSupply || null);
+      return SIM.getCampaignJourneyProgress(state, { oemState: oemState });
+    },
+    setJourneyCollapsed: function (collapsed) {
+      journeyCollapsed = !!collapsed;
+      renderJourneyRibbon();
+    },
     getGlbStatus: function () { return { garage: glbGarageLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded }; },
     getWebGLMemory: function () {
       return {
