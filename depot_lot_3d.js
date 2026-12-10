@@ -19,16 +19,16 @@
     toby_k:   { node: "worker_machinist_young", scale: 0.96 }
   };
 
-  // Curated dawn loading-zone spots on the wet asphalt & contractor curb (all >= 1.8m apart!)
+  // Curated dawn loading-zone spots with organic conversational grouping & varied stances (ZERO robotic firing-squad line!)
   const CURB_SLOTS = [
-    { x: -1.85, z: -1.55, rotY: 0.28 },
-    { x: -0.05, z: -2.05, rotY: 0.06 },
-    { x:  1.75, z: -1.75, rotY: -0.22 },
-    { x:  3.45, z: -2.65, rotY: -0.34 },
-    { x: -3.45, z: -4.15, rotY: 0.36 },
-    { x:  5.25, z: -4.25, rotY: -0.44 },
-    { x: -1.65, z: -4.65, rotY: 0.14 },
-    { x:  2.10, z: -4.60, rotY: -0.18 }
+    { x: -1.92, z: -1.42, rotY:  0.42, stance: "coffee_hold" },
+    { x: -0.18, z: -2.28, rotY:  0.38, stance: "converse_right" },
+    { x:  1.62, z: -1.68, rotY: -0.44, stance: "clipboard_check" },
+    { x:  3.38, z: -2.72, rotY: -0.28, stance: "hands_on_belt" },
+    { x: -3.45, z: -4.15, rotY:  0.34, stance: "relaxed_lean" },
+    { x:  5.25, z: -4.25, rotY: -0.48, stance: "converse_left" },
+    { x: -1.65, z: -4.65, rotY:  0.18, stance: "hands_on_belt" },
+    { x:  2.10, z: -4.60, rotY: -0.22, stance: "relaxed_lean" }
   ];
 
   function findPivotByPrefix(rootObj, prefix) {
@@ -341,7 +341,7 @@
           map.needsUpdate = true;
           normalMap.needsUpdate = true;
         };
-        plateImg.src = "assets/act2_plates/asphalt_wet_parking.jpg";
+        plateImg.src = "assets/act2_plates/asphalt_wet_parking.webp";
       }
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
@@ -418,7 +418,7 @@
           ctx.beginPath(); ctx.moveTo(0, 256); ctx.lineTo(sz, 256); ctx.stroke();
           map.needsUpdate = true;
         };
-        pImg.src = "assets/act2_plates/cinderblock_garage_wall.jpg";
+        pImg.src = "assets/act2_plates/cinderblock_garage_wall.webp";
       }
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
@@ -502,7 +502,7 @@
           map.needsUpdate = true;
           normalMap.needsUpdate = true;
         };
-        wImg.src = "assets/act2_plates/corrugated_warehouse_wall.jpg";
+        wImg.src = "assets/act2_plates/corrugated_warehouse_wall.webp";
       }
       return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
     }
@@ -623,7 +623,7 @@
           map.needsUpdate = true;
           normalMap.needsUpdate = true;
         };
-        lImg.src = "assets/act2_plates/raw_pine_lumber_stack.jpg";
+        lImg.src = "assets/act2_plates/raw_pine_lumber_stack.webp";
       }
       return { map: map, normalMap: normalMap };
     }
@@ -642,6 +642,82 @@
       ctx.fillRect(0, 0, 64, 256);
       const tex = trackTex(new THREE.CanvasTexture(c));
       tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    function makeUnderbodyAoTexture() {
+      const c = document.createElement("canvas");
+      c.width = 128;
+      c.height = 256;
+      const ctx = c.getContext("2d");
+      ctx.clearRect(0, 0, 128, 256);
+      // Deep solid dark core spanning entire truck wheelbase & rear axle (100% kills wet asphalt specular hotspot!)
+      const g = ctx.createRadialGradient(64, 128, 14, 64, 128, 62);
+      g.addColorStop(0.0, "rgba(2,3,5,0.97)");
+      g.addColorStop(0.68, "rgba(2,3,5,0.92)");
+      g.addColorStop(0.88, "rgba(2,3,5,0.48)");
+      g.addColorStop(1.0, "rgba(2,3,5,0.0)");
+      ctx.save();
+      ctx.scale(1.0, 2.0);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.restore();
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    function makeHorizonBackdropTexture() {
+      const w = 1536;
+      const h = 512;
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      // Warm dawn horizon fallback until DSLR WebP plate decodes
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0.00, "rgba(40,65,102,0.0)");
+      g.addColorStop(0.24, "rgba(182,126,90,0.85)");
+      g.addColorStop(0.56, "rgba(242,168,92,1.0)");
+      g.addColorStop(0.70, "rgba(28,34,28,1.0)");
+      g.addColorStop(1.00, "rgba(20,22,26,1.0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.encoding = THREE.sRGBEncoding;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.repeat.set(3, 1);
+      tex.anisotropy = maxAniso;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+
+      if (typeof Image !== "undefined") {
+        const hImg = new Image();
+        hImg.onload = function () {
+          if (!mounted) return;
+          ctx.clearRect(0, 0, w, h);
+          // Mirror-tile horizontally (left half normal, right half mirrored) for 100% seamless 360-deg wrap!
+          const halfW = w * 0.5;
+          ctx.drawImage(hImg, 0, 0, halfW, h);
+          ctx.save();
+          ctx.translate(w, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(hImg, 0, 0, halfW, h);
+          ctx.restore();
+          // Softly feather very top sky edge into the golden sunrise dome
+          ctx.globalCompositeOperation = "destination-in";
+          const fade = ctx.createLinearGradient(0, 0, 0, h);
+          fade.addColorStop(0.00, "rgba(255,255,255,0.0)");
+          fade.addColorStop(0.18, "rgba(255,255,255,1.0)");
+          fade.addColorStop(1.00, "rgba(255,255,255,1.0)");
+          ctx.fillStyle = fade;
+          ctx.fillRect(0, 0, w, h);
+          ctx.globalCompositeOperation = "source-over";
+          tex.needsUpdate = true;
+        };
+        hImg.src = "assets/act2_plates/depot_lot_horizon_backdrop.webp";
+      }
       return tex;
     }
 
@@ -811,15 +887,31 @@
         envMapIntensity: 0.72
       }));
       const darkInterior = trackMat(new THREE.MeshStandardMaterial({ color: 0x2a2118, emissive: 0x5c3e1e, emissiveIntensity: 0.46, roughness: 0.90 }));
-      const glassMat = trackMat(new THREE.MeshPhysicalMaterial({ color: 0x2c3c4c, roughness: 0.08, metalness: 0.65, clearcoat: 0.9, envMapIntensity: 1.35 }));
+      const glassMat = trackMat(new THREE.MeshPhysicalMaterial({ color: 0x101822, roughness: 0.05, metalness: 0.25, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.45 }));
       const bollardYellow = trackMat(new THREE.MeshStandardMaterial({ color: 0xd9a126, roughness: 0.44, metalness: 0.22, envMapIntensity: 0.45 }));
       const lumberMat = trackMat(new THREE.MeshStandardMaterial({
         map: lumberPbr.map,
         normalMap: lumberPbr.normalMap,
         normalScale: new THREE.Vector2(0.75, 0.75),
-        roughness: 0.82,
+        roughness: 0.84,
         metalness: 0.02,
-        envMapIntensity: 0.28
+        envMapIntensity: 0.24
+      }));
+      const lumberAltMat = trackMat(new THREE.MeshStandardMaterial({
+        color: 0xe6d4b8,
+        map: lumberPbr.map,
+        normalMap: lumberPbr.normalMap,
+        normalScale: new THREE.Vector2(0.70, 0.70),
+        roughness: 0.86,
+        metalness: 0.02,
+        envMapIntensity: 0.22
+      }));
+      const undercarriageMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x121417, roughness: 0.94, metalness: 0.22, envMapIntensity: 0.14 }));
+      const underbodyAoMat = trackMat(new THREE.MeshBasicMaterial({
+        map: makeUnderbodyAoTexture(),
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false
       }));
       const palletMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b5236, normalMap: lumberPbr.normalMap, normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.90, metalness: 0.02 }));
       const steelPoleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2f353d, roughness: 0.42, metalness: 0.78, envMapIntensity: 0.72 }));
@@ -832,16 +924,20 @@
       const truckNavy = trackMat(new THREE.MeshPhysicalMaterial({ color: 0x203248, roughness: 0.28, metalness: 0.56, clearcoat: 0.90, clearcoatRoughness: 0.12, envMapIntensity: 1.15 }));
       const truckWhite = trackMat(new THREE.MeshPhysicalMaterial({ color: 0x9fa5aa, roughness: 0.36, metalness: 0.28, clearcoat: 0.78, clearcoatRoughness: 0.20, envMapIntensity: 0.92 }));
       const chromeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb8c0c8, roughness: 0.16, metalness: 0.94, envMapIntensity: 1.15 }));
-      const headlightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xffdf99, emissiveIntensity: 2.1, roughness: 0.2 }));
-      const taillightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x9a1e16, emissive: 0xd42b1c, emissiveIntensity: 1.2, roughness: 0.3 }));
+      const headlightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xffdf99, emissiveIntensity: 1.6, roughness: 0.16 }));
+      const taillightRubyMat = trackMat(new THREE.MeshPhysicalMaterial({ color: 0x7c0e0c, emissive: 0x6a0c08, emissiveIntensity: 0.42, roughness: 0.14, metalness: 0.05, clearcoat: 0.95, envMapIntensity: 0.9 }));
+      const taillightAmberMat = trackMat(new THREE.MeshPhysicalMaterial({ color: 0xb05a10, emissive: 0x6c3206, emissiveIntensity: 0.28, roughness: 0.18, metalness: 0.05, clearcoat: 0.90 }));
+      const taillightReverseMat = trackMat(new THREE.MeshPhysicalMaterial({ color: 0xcfd6de, roughness: 0.16, metalness: 0.08, clearcoat: 0.90 }));
+      const clipBoardMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6c747e, roughness: 0.42, metalness: 0.76 }));
+      const clipPaperMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe6e2d8, roughness: 0.88, metalness: 0.0 }));
       const cupMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xdcd6cb, roughness: 0.78, metalness: 0.02 }));
       const lidMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.68, metalness: 0.04 }));
       const thermosMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x264b3b, roughness: 0.42, metalness: 0.52 }));
 
-      // 2. Weathered Asphalt Parking Lot Ground (56m x 44m)
-      const ground = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(56, 44)), asphaltMat);
+      // 2. Seamless Circular Weathered Asphalt Parking Lot Ground (r=47m meeting the 46m DSLR sunrise horizon cylinder!)
+      const ground = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(47, 48)), asphaltMat);
       ground.rotation.x = -Math.PI * 0.5;
-      ground.position.set(0, 0, 4);
+      ground.position.set(0, 0, 2);
       ground.receiveShadow = true;
       env.add(ground);
 
@@ -1068,21 +1164,50 @@
       addFlatbedCart(-3.55, -6.15, 0.18);
       addFlatbedCart(3.65, -6.05, -0.22);
 
-      // 6. Two Weathered Contractor Pickup Trucks (Right truck has lowered tailgate + steaming coffee!)
+      // 6. Upgraded Weathered Contractor Flatbed & Tailgate Pickups (solid dark undercarriage, beveled contours,
+      //    treaded lugged wheels, multi-lens taillight housings, and individual stacked 2x4 pine boards!)
       function addContractorPickup(px, pz, rotY, bodyMat, hasOpenTailgateWithCoffee) {
         const tr = new THREE.Group();
         tr.position.set(px, 0, pz);
         tr.rotation.y = rotY;
 
-        // Sculpted contractor pickup body: lower rocker skirt + sloped hood + cab + fender flares + mirrors + running boards!
-        const chassis = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.04, 0.58, 5.20)), bodyMat);
-        chassis.position.set(0, 0.82, 0);
+        // Solid dark matte steel undercarriage frame, front/rear axles, differential & exhaust (kills bright under-axle glare!)
+        const frameRailL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.16, 4.95)), undercarriageMat);
+        frameRailL.position.set(-0.46, 0.44, 0.0);
+        tr.add(frameRailL);
+        const frameRailR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.16, 4.95)), undercarriageMat);
+        frameRailR.position.set(0.46, 0.44, 0.0);
+        tr.add(frameRailR);
+        const underPan = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.76, 0.14, 4.70)), undercarriageMat);
+        underPan.position.set(0, 0.48, 0.0);
+        underPan.castShadow = true;
+        tr.add(underPan);
+        [-1.62, 1.58].forEach(function (az) {
+          const axle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 1.88, 10)), undercarriageMat);
+          axle.rotation.z = Math.PI * 0.5;
+          axle.position.set(0, 0.40, az);
+          tr.add(axle);
+        });
+        const diffPumpkin = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.15, 12, 10)), undercarriageMat);
+        diffPumpkin.position.set(0.08, 0.40, 1.58);
+        tr.add(diffPumpkin);
+        const exhaust = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 1.65, 8)), steelPoleMat);
+        exhaust.rotation.x = Math.PI * 0.5;
+        exhaust.position.set(0.62, 0.36, 1.85);
+        tr.add(exhaust);
+
+        // Sculpted beveled contractor pickup body: lower body + contoured upper beltline + rocker skirt + running boards!
+        const chassis = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.02, 0.54, 5.16)), bodyMat);
+        chassis.position.set(0, 0.80, 0);
         chassis.castShadow = true;
         chassis.receiveShadow = true;
         tr.add(chassis);
+        const beltBevel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.94, 0.10, 5.10)), bodyMat);
+        beltBevel.position.set(0, 1.09, 0);
+        tr.add(beltBevel);
 
-        // Dark rubberized lower rocker trim & wheel-arch flares (kills flat white box silhouette!)
-        const rocker = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.08, 0.16, 5.10)), wallTrim);
+        // Dark rubberized lower rocker trim & contoured wheel-arch flares
+        const rocker = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.06, 0.16, 5.06)), undercarriageMat);
         rocker.position.set(0, 0.50, 0);
         tr.add(rocker);
         [-1.02, 1.02].forEach(function (sx) {
@@ -1097,36 +1222,45 @@
           });
         });
 
-        // Sculpted sloped hood + cab roof with dark A/B/C pillars & tinted sky-reflecting windows
-        const hood = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.94, 0.16, 1.48)), bodyMat);
-        hood.position.set(0, 1.13, -1.86);
-        hood.rotation.x = 0.06;
+        // Sculpted crowned hood + rounded cab roof + angled A-pillars + deep tinted sky-reflecting windshield
+        const hood = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.90, 0.14, 1.48)), bodyMat);
+        hood.position.set(0, 1.15, -1.85);
+        hood.rotation.x = 0.07;
         hood.castShadow = true;
         tr.add(hood);
+        const hoodCrown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.42, 0.06, 1.38)), bodyMat);
+        hoodCrown.position.set(0, 1.23, -1.82);
+        hoodCrown.rotation.x = 0.07;
+        tr.add(hoodCrown);
 
-        const cab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.92, 0.74, 1.84)), bodyMat);
+        const cab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.90, 0.72, 1.82)), bodyMat);
         cab.position.set(0, 1.48, -0.35);
         cab.castShadow = true;
         tr.add(cab);
 
-        const cabRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.80, 0.09, 1.58)), bodyMat);
-        cabRoof.position.set(0, 1.87, -0.30);
+        const cabRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.74, 0.09, 1.56)), bodyMat);
+        cabRoof.position.set(0, 1.86, -0.30);
         tr.add(cabRoof);
 
-        const windshield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.76, 0.62, 0.06)), glassMat);
-        windshield.position.set(0, 1.49, -1.26);
-        windshield.rotation.x = 0.30;
+        const windshield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.72, 0.64, 0.05)), glassMat);
+        windshield.position.set(0, 1.50, -1.27);
+        windshield.rotation.x = 0.34;
         tr.add(windshield);
+        [-0.89, 0.89].forEach(function (ax) {
+          const aPillar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.68, 0.09)), bodyMat);
+          aPillar.position.set(ax, 1.51, -1.24);
+          aPillar.rotation.x = 0.34;
+          tr.add(aPillar);
+        });
 
         const rearWin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.66, 0.50, 0.06)), glassMat);
         rearWin.position.set(0, 1.51, 0.57);
         tr.add(rearWin);
 
-        const sideGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.95, 0.50, 1.42)), glassMat);
+        const sideGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.94, 0.48, 1.42)), glassMat);
         sideGlass.position.set(0, 1.51, -0.32);
         tr.add(sideGlass);
-        // Dark vertical door B-pillar & wing mirrors
-        const bPillar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.98, 0.54, 0.10)), wallTrim);
+        const bPillar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.97, 0.54, 0.10)), wallTrim);
         bPillar.position.set(0, 1.51, -0.18);
         tr.add(bPillar);
         [-1.08, 1.08].forEach(function (mx) {
@@ -1138,7 +1272,7 @@
           tr.add(mirrorHead);
         });
 
-        // Front chrome bumper, detailed horizontal chrome-slat grille, glowing headlights & amber signals
+        // Front chrome bumper, horizontal chrome-slat grille, headlights & REAL multi-lens taillight housings!
         const fBump = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.10, 0.22, 0.20)), chromeMat);
         fBump.position.set(0, 0.54, -2.66);
         tr.add(fBump);
@@ -1150,20 +1284,30 @@
           slat.position.set(0, 0.90 + gy, -2.64);
           tr.add(slat);
         });
-        const amberMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe88a1e, emissive: 0xd87010, emissiveIntensity: 0.9, roughness: 0.25 }));
         [-0.80, 0.80].forEach(function (hx) {
           const hl = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.16, 0.06)), headlightMat);
           hl.position.set(hx, 0.94, -2.63);
           tr.add(hl);
-          const sig = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.07, 0.06)), amberMat);
+          const sig = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.07, 0.06)), taillightAmberMat);
           sig.position.set(hx, 0.81, -2.63);
           tr.add(sig);
-          const tl = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.28, 0.06)), taillightMat);
-          tl.position.set(hx * 1.15, 0.92, 2.63);
-          tr.add(tl);
+          // Multi-lens rear taillight cluster: dark housing bezel + ruby brake + amber turn + clear backup lens!
+          const tlX = hx * 1.15;
+          const tlHousing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.34, 0.06)), undercarriageMat);
+          tlHousing.position.set(tlX, 0.90, 2.59);
+          tr.add(tlHousing);
+          const tlBrake = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.13, 0.04)), taillightRubyMat);
+          tlBrake.position.set(tlX, 0.98, 2.615);
+          tr.add(tlBrake);
+          const tlAmber = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.08, 0.04)), taillightAmberMat);
+          tlAmber.position.set(tlX, 0.865, 2.615);
+          tr.add(tlAmber);
+          const tlRev = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.06, 0.04)), taillightReverseMat);
+          tlRev.position.set(tlX, 0.785, 2.615);
+          tr.add(tlRev);
         });
 
-        // Open truck bed recess + chrome toolbox + pine 2x4s sticking out
+        // Open truck bed recess + chrome toolbox
         const bedFloor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.78, 0.12, 2.05)), wallTrim);
         bedFloor.position.set(0, 1.14, 1.55);
         tr.add(bedFloor);
@@ -1172,67 +1316,133 @@
         toolbox.castShadow = true;
         tr.add(toolbox);
 
-        // Heavy dark-steel rear step bumper + mudflaps (grounds flatbed truck cleanly!)
-        const rBump = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.08, 0.18, 0.16)), wallTrim);
+        // Heavy dark-steel rear step bumper + tow hitch + mudflaps
+        const rBump = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.08, 0.18, 0.18)), wallTrim);
         rBump.position.set(0, 0.52, 2.66);
         tr.add(rBump);
+        const hitch = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.14, 0.24)), undercarriageMat);
+        hitch.position.set(0, 0.42, 2.68);
+        tr.add(hitch);
         [-0.94, 0.94].forEach(function (mx) {
-          const flap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.32, 0.04)), tireMat);
-          flap.position.set(mx, 0.32, 2.18);
+          const flap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.34, 0.04)), tireMat);
+          flap.position.set(mx, 0.30, 2.18);
           tr.add(flap);
         });
 
-        // 4 rugged tires, deep recessed steel rims & dark center lug caps
-        const tireGeo = trackGeo(new THREE.CylinderGeometry(0.41, 0.41, 0.28, 20));
-        const rimInnerGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.29, 16));
-        const hubGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.31, 12));
+        // 4 detailed black rubber tires with sidewall shoulder tread rings, dished steel rims & 6 lug nuts each!
+        const tireGeo = trackGeo(new THREE.CylinderGeometry(0.41, 0.41, 0.28, 24));
+        const sidewallGeo = trackGeo(new THREE.TorusGeometry(0.33, 0.068, 10, 22));
+        const rimInnerGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.27, 18));
+        const rimDishGeo = trackGeo(new THREE.TorusGeometry(0.22, 0.024, 8, 18));
+        const hubGeo = trackGeo(new THREE.CylinderGeometry(0.085, 0.095, 0.30, 12));
+        const lugGeo = trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.04, 6));
         [[-1.00, -1.62], [1.00, -1.62], [-1.00, 1.58], [1.00, 1.58]].forEach(function (wp) {
+          const outSign = wp[0] > 0 ? 1 : -1;
           const ti = new THREE.Mesh(tireGeo, tireMat);
           ti.rotation.z = Math.PI * 0.5;
           ti.position.set(wp[0], 0.41, wp[1]);
           ti.castShadow = true;
           tr.add(ti);
+          const sw = new THREE.Mesh(sidewallGeo, tireMat);
+          sw.rotation.y = Math.PI * 0.5;
+          sw.position.set(wp[0] + outSign * 0.11, 0.41, wp[1]);
+          tr.add(sw);
           const rim = new THREE.Mesh(rimInnerGeo, rimMat);
           rim.rotation.z = Math.PI * 0.5;
-          rim.position.set(wp[0], 0.41, wp[1]);
+          rim.position.set(wp[0] + outSign * 0.015, 0.41, wp[1]);
           tr.add(rim);
-          const hub = new THREE.Mesh(hubGeo, wallTrim);
+          const dish = new THREE.Mesh(rimDishGeo, rimMat);
+          dish.rotation.y = Math.PI * 0.5;
+          dish.position.set(wp[0] + outSign * 0.14, 0.41, wp[1]);
+          tr.add(dish);
+          const hub = new THREE.Mesh(hubGeo, undercarriageMat);
           hub.rotation.z = Math.PI * 0.5;
-          hub.position.set(wp[0], 0.41, wp[1]);
+          hub.position.set(wp[0] + outSign * 0.01, 0.41, wp[1]);
           tr.add(hub);
+          for (let lg = 0; lg < 6; lg++) {
+            const la = (lg / 6) * Math.PI * 2;
+            const lug = new THREE.Mesh(lugGeo, chromeMat);
+            lug.rotation.z = Math.PI * 0.5;
+            lug.position.set(wp[0] + outSign * 0.152, 0.41 + Math.sin(la) * 0.135, wp[1] + Math.cos(la) * 0.135);
+            tr.add(lug);
+          }
         });
 
-        // Flatbed lumber load & contractor steel headache rack on the hero white flatbed pickup!
+        // Flatbed contractor lumber load: VISIBLY LAYERED INDIVIDUAL STACKED 2x4 PINE BOARDS + DUNNAGE STICKERS + RATCHET STRAPS!
         if (!hasOpenTailgateWithCoffee) {
-          const deckPlate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.14, 0.10, 2.70)), wallTrim);
-          deckPlate.position.set(0, 1.15, 1.38);
+          const deckPlate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.14, 0.10, 2.74)), wallTrim);
+          deckPlate.position.set(0, 1.15, 1.40);
           deckPlate.castShadow = true;
+          deckPlate.receiveShadow = true;
           tr.add(deckPlate);
-          const rackGeo = trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.92, 8));
+          const rackGeo = trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.96, 8));
           [[-0.96, 0.56], [0.96, 0.56], [-0.96, 2.52], [0.96, 2.52]].forEach(function (rp) {
             const p = new THREE.Mesh(rackGeo, wallTrim);
-            p.position.set(rp[0], 1.60, rp[1]);
+            p.position.set(rp[0], 1.62, rp[1]);
             tr.add(p);
           });
           const crossHead = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.96, 0.06, 0.06)), wallTrim);
-          crossHead.position.set(0, 2.02, 0.56);
+          crossHead.position.set(0, 2.06, 0.56);
           tr.add(crossHead);
-          // Tall double-stacked strapped kiln-dried 2x4 pine lumber load (raw_pine_lumber_stack.jpg!)
-          const bunk1 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.66, 0.54, 2.85)), lumberMat);
-          bunk1.position.set(0.0, 1.48, 1.65);
-          bunk1.castShadow = true;
-          bunk1.receiveShadow = true;
-          tr.add(bunk1);
-          const bunk2 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.42, 0.44, 2.75)), lumberMat);
-          bunk2.position.set(0.0, 1.98, 1.68);
-          bunk2.castShadow = true;
-          tr.add(bunk2);
-          // Heavy ratchet tie-down straps wrapping over the lumber bunks
-          const strapMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.72, metalness: 0.15 }));
-          [0.95, 2.18].forEach(function (sz) {
-            const strap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.72, 1.04, 0.055)), strapMat);
-            strap.position.set(0, 1.68, sz);
-            tr.add(strap);
+
+          // Shared individual 2x4 board geometry (0.145m x 0.066m x 2.84m -> 4mm shadow gaps between every course!)
+          const boardGeo = trackGeo(new THREE.BoxGeometry(0.145, 0.066, 2.84));
+          const stickerGeo = trackGeo(new THREE.BoxGeometry(1.66, 0.044, 0.085));
+          // Bottom wooden dunnage stickers on flatbed deck
+          [0.88, 1.68, 2.42].forEach(function (dz) {
+            const dk = new THREE.Mesh(stickerGeo, palletMat);
+            dk.position.set(0, 1.222, dz);
+            dk.castShadow = true;
+            tr.add(dk);
+          });
+          // Lower bunk: 6 stacked tiers x 10 individual 2x4 pine boards (with 5mm dark shadow gaps & organic length stagger!)
+          for (let row = 0; row < 6; row++) {
+            const by = 1.278 + row * 0.072;
+            for (let col = 0; col < 10; col++) {
+              const bx = -0.70 + col * 0.155;
+              const zJit = (((row * 7 + col * 13) % 9) - 4) * 0.011;
+              const bMesh = new THREE.Mesh(boardGeo, ((row + col) % 2 === 0) ? lumberMat : lumberAltMat);
+              bMesh.position.set(bx, by, 1.64 + zJit);
+              if (row === 5 || col === 0 || col === 9) bMesh.castShadow = true;
+              bMesh.receiveShadow = true;
+              tr.add(bMesh);
+            }
+          }
+          // Mid wooden dunnage stickers separating lower and upper lumber bunks (deep horizontal shadow line!)
+          [0.92, 1.68, 2.38].forEach(function (dz) {
+            const sk = new THREE.Mesh(stickerGeo, palletMat);
+            sk.position.set(0, 1.706, dz);
+            sk.castShadow = true;
+            tr.add(sk);
+          });
+          // Upper bunk: 5 stacked tiers x 8 individual 2x4 pine boards
+          for (let row = 0; row < 5; row++) {
+            const by = 1.762 + row * 0.072;
+            for (let col = 0; col < 8; col++) {
+              const bx = -0.542 + col * 0.155;
+              const zJit = (((row * 11 + col * 5) % 9) - 4) * 0.013;
+              const bMesh = new THREE.Mesh(boardGeo, ((row + col) % 2 === 1) ? lumberMat : lumberAltMat);
+              bMesh.position.set(bx, by, 1.67 + zJit);
+              if (row === 4 || col === 0 || col === 7) bMesh.castShadow = true;
+              bMesh.receiveShadow = true;
+              tr.add(bMesh);
+            }
+          }
+          // Tight black nylon ratchet tie-down straps + steel ratchet tensioner buckles on flatbed rails
+          const strapMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.76, metalness: 0.12 }));
+          [1.04, 2.24].forEach(function (sz) {
+            const strapTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.30, 0.018, 0.056)), strapMat);
+            strapTop.position.set(0, 2.094, sz);
+            tr.add(strapTop);
+            [-0.81, 0.81].forEach(function (sx) {
+              const strapSide = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.018, 0.92, 0.056)), strapMat);
+              strapSide.position.set(sx, 1.63, sz);
+              strapSide.rotation.z = sx > 0 ? 0.16 : -0.16;
+              tr.add(strapSide);
+            });
+            const buckle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.065, 0.11, 0.075)), chromeMat);
+            buckle.position.set(0.96, 1.24, sz);
+            tr.add(buckle);
           });
         }
 
@@ -1243,7 +1453,6 @@
           gate.castShadow = true;
           tr.add(gate);
 
-          // Steel Thermos + two 6:30 AM contractor coffee cups
           const thermos = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.052, 0.052, 0.28, 12)), thermosMat);
           thermos.position.set(-0.36, 1.24, 2.92);
           tr.add(thermos);
@@ -1259,7 +1468,6 @@
             lid.position.set(co[0], 1.238, co[1]);
             tr.add(lid);
 
-            // Rising translucent steam wisps (tracked PlaneGeometry billboards -> +0 global Sprite geometry!)
             const steamPlaneGeo = trackGeo(new THREE.PlaneGeometry(0.22, 0.28));
             for (let s = 0; s < 3; s++) {
               const sMat = trackMat(new THREE.MeshBasicMaterial({
@@ -1283,7 +1491,12 @@
           });
         }
 
-        addContactAo(tr, 0, 0.012, 0, 2.8, 6.2);
+        // Deep solid-core underbody Contact-AO occlusion sheet spanning entire truck wheelbase & rear axle!
+        const underAo = new THREE.Mesh(aoPlaneGeo, underbodyAoMat);
+        underAo.rotation.x = -Math.PI * 0.5;
+        underAo.position.set(0, 0.012, 0.02);
+        underAo.scale.set(2.85, 6.15, 1);
+        tr.add(underAo);
         env.add(tr);
       }
 
@@ -1339,33 +1552,20 @@
         env.add(g);
       });
 
-      // 8. Perimeter Detroit Dawn Treeline & Neighboring Commercial Warehouse Horizon Ring (kills bare empty horizon!)
-      const treelineMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1b221e, roughness: 0.96, metalness: 0.0 }));
-      const distBldgMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x262c35, roughness: 0.88, metalness: 0.08 }));
-      const treeGeo = trackGeo(new THREE.DodecahedronGeometry(3.4, 1));
-      const distBoxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-      for (let ti = 0; ti < 34; ti++) {
-        const ang = (ti / 34) * Math.PI * 2;
-        const rad = 36 + ((ti * 7) % 6);
-        const tx = Math.sin(ang) * rad;
-        const tz = Math.cos(ang) * rad;
-        if (tz < -18 && Math.abs(tx) < 16) continue; // Keep directly behind warehouse clear
-        if (ti % 4 === 0) {
-          const b = new THREE.Mesh(distBoxGeo, distBldgMat);
-          const bw = 9 + (ti % 5) * 3;
-          const bh = 5.5 + (ti % 3) * 2.2;
-          b.scale.set(bw, bh, 7);
-          b.position.set(tx, bh * 0.5, tz);
-          b.rotation.y = -ang;
-          env.add(b);
-        } else {
-          const trm = new THREE.Mesh(treeGeo, treelineMat);
-          const sc = 0.85 + ((ti * 13) % 7) * 0.14;
-          trm.scale.set(sc * 1.15, sc * (0.95 + (ti % 3) * 0.25), sc);
-          trm.position.set(tx, 2.4 * sc, tz);
-          env.add(trm);
-        }
-      }
+      // 8. 360-Degree DSLR Sunrise Michigan Treeline, Chain-Link Fence & Pickup Horizon Panorama Cylinder!
+      //    (100% replaces low-poly green dome dodecahedron trees and bare horizon plane!)
+      const horizonTex = makeHorizonBackdropTexture();
+      const horizonMat = trackMat(new THREE.MeshBasicMaterial({
+        map: horizonTex,
+        side: THREE.BackSide,
+        transparent: true,
+        depthWrite: false,
+        fog: false
+      }));
+      const horizonCyl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(46.0, 46.0, 22.0, 48, 1, true)), horizonMat);
+      horizonCyl.position.set(0.0, 7.6, 2.0);
+      horizonCyl.rotation.y = 0.65;
+      env.add(horizonCyl);
 
       scene.add(env);
     }
@@ -1421,6 +1621,27 @@
         const glbSrc = crewGlb ? crewGlb.getObjectByName(arch.node) : null;
         if (glbSrc) {
           const clone = glbSrc.clone(true);
+          // Enforce silky smooth-alpha BLEND hair wisps (depthWrite=false, alphaTest=0) & crisp OPAQUE hair shells
+          clone.traverse(function (o) {
+            if (!o.isMesh || !o.material) return;
+            const ms = Array.isArray(o.material) ? o.material : [o.material];
+            for (let mi = 0; mi < ms.length; mi++) {
+              const m = ms[mi];
+              if (!m) continue;
+              const nm = (m.name || "").toLowerCase();
+              if (nm.indexOf("hair_card") !== -1 || nm.indexOf("eyelash") !== -1) {
+                m.transparent = true;
+                m.depthWrite = false;
+                m.alphaTest = 0;
+                m.needsUpdate = true;
+              } else if (nm.indexOf("hair_shell") !== -1) {
+                m.transparent = false;
+                m.depthWrite = true;
+                m.alphaTest = 0;
+                m.needsUpdate = true;
+              }
+            }
+          });
           clone.scale.setScalar(arch.scale);
           holder.add(clone);
           torso = findPivotByPrefix(clone, "torso");
@@ -1429,6 +1650,40 @@
           forearmL = findPivotByPrefix(clone, "forearm_l");
           forearmR = findPivotByPrefix(clone, "forearm_r");
           head = findPivotByPrefix(clone, "head");
+
+          // Attach authentic contractor handheld props to break identical empty-handed A-poses!
+          const stanceName = slot.stance || "relaxed_lean";
+          if (stanceName === "coffee_hold" && forearmR) {
+            const cCupMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xded8cc, roughness: 0.78, metalness: 0.02 }));
+            const cSleeveMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x8f6b47, roughness: 0.90, metalness: 0.0 }));
+            const cLidMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1b1e22, roughness: 0.65, metalness: 0.04 }));
+            const cupGrp = new THREE.Group();
+            cupGrp.position.set(0.015, -0.255, 0.055);
+            cupGrp.rotation.x = 0.72;
+            const cBody = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.040, 0.030, 0.118, 12)), cCupMat);
+            cupGrp.add(cBody);
+            const cSleeve = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.039, 0.035, 0.044, 12)), cSleeveMat);
+            cupGrp.add(cSleeve);
+            const cLid = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.043, 0.043, 0.016, 12)), cLidMat);
+            cLid.position.y = 0.064;
+            cupGrp.add(cLid);
+            forearmR.add(cupGrp);
+          } else if (stanceName === "clipboard_check" && forearmL) {
+            const cbMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x626b74, roughness: 0.44, metalness: 0.72 }));
+            const cbPaperMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe6e2d8, roughness: 0.86, metalness: 0.0 }));
+            const cbGrp = new THREE.Group();
+            cbGrp.position.set(-0.025, -0.245, 0.075);
+            cbGrp.rotation.set(0.45, 0.25, -0.18);
+            const board = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.008, 0.30)), cbMat);
+            cbGrp.add(board);
+            const sheet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.19, 0.004, 0.26)), cbPaperMat);
+            sheet.position.y = 0.005;
+            cbGrp.add(sheet);
+            const clip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.016, 0.028)), cbMat);
+            clip.position.set(0, 0.010, -0.125);
+            cbGrp.add(clip);
+            forearmL.add(cbGrp);
+          }
         } else {
           // Minimal fallback silhouette only if GLB has not finished decoding yet
           const fbMat = trackMat(new THREE.MeshStandardMaterial({ color: cand.shirtColor || 0x3b536e, roughness: 0.85 }));
@@ -1491,6 +1746,7 @@
           head: head,
           basePos: new THREE.Vector3(slot.x, groundY, slot.z),
           baseRotY: slot.rotY,
+          stance: slot.stance || "relaxed_lean",
           phase: i * 1.37 + 0.4,
           breathHz: 0.22 + (i % 5) * 0.021,
           swayHz: 0.075 + (i % 4) * 0.014,
@@ -2350,23 +2606,68 @@
           if (a.forearmL) a.forearmL.rotation.x = -0.14 + Math.max(0, Math.sin(stride)) * 0.14;
           if (a.forearmR) a.forearmR.rotation.x = -0.14 + Math.max(0, -Math.sin(stride)) * 0.14;
         } else {
-          // Turn torso/root smoothly toward player when nearby or talking (feet stay firmly planted!)
+          // Preserve each waiting worker's natural asymmetric stance; only snap to face player when talking or right beside them!
           const dx = camera.position.x - a.root.position.x;
           const dz = camera.position.z - a.root.position.z;
           const dist = Math.hypot(dx, dz);
           const talking = activeCandidateId === a.id;
-          const engaged = dist < 4.8 || talking;
+          const engaged = dist < 2.6 || talking;
           const targetRot = engaged ? Math.atan2(dx, dz) : a.baseRotY;
           let diff = targetRot - a.root.rotation.y;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
           a.root.rotation.y += diff * Math.min(1, dt * 3.2);
 
-          // Organic idle weight shift & chest breathing on torso pivot (zero foot sliding!)
-          const weightShift = Math.sin(swayRad) * 0.022 + Math.sin(swayRad * 2.13 + a.phase) * 0.009;
+          // Distinct asymmetric human stances (ZERO robotic identical A-poses!)
+          const st = a.stance || "relaxed_lean";
+          let tPitch = 0.012, tYaw = 0.0, tRoll = 0.0;
+          let lX = -0.05, lY = 0.0, lZ = 0.02, flX = -0.10, flY = 0.0;
+          let rX = -0.06, rY = 0.0, rZ = -0.02, frX = -0.12, frY = 0.0;
+          let headBiasYaw = 0.0, headBiasPitch = 0.0;
+
+          if (st === "coffee_hold") {
+            // Casual hip weight shift, right elbow bent holding steaming dawn coffee cup, left hand relaxed near belt
+            tPitch = 0.015; tYaw = -0.08; tRoll = 0.036;
+            rX = -0.34; rY = 0.12; rZ = -0.04; frX = -0.78; frY = 0.14;
+            lX = 0.06; lZ = 0.08; flX = -0.22;
+            headBiasYaw = -0.18; headBiasPitch = 0.02;
+          } else if (st === "converse_right") {
+            // Turned ~22 deg conversing with coworker, natural folded/relaxed forearms angled INWARD across torso!
+            tPitch = 0.022; tYaw = 0.14; tRoll = -0.032;
+            lX = -0.24; lY = -0.22; lZ = -0.04; flX = -0.68; flY = -0.34;
+            rX = -0.18; rY = 0.20; rZ = 0.04; frX = -0.58; frY = 0.30;
+            headBiasYaw = 0.24; headBiasPitch = -0.01;
+          } else if (st === "clipboard_check") {
+            // Left forearm holding contractor clipboard while right hand hangs casually near belt
+            tPitch = 0.032; tYaw = -0.10; tRoll = 0.028;
+            lX = -0.32; lY = -0.14; lZ = 0.04; flX = -0.76; flY = -0.14;
+            rX = 0.06; rZ = -0.07; frX = -0.22;
+            headBiasYaw = 0.14; headBiasPitch = 0.10;
+          } else if (st === "hands_on_belt") {
+            // Relaxed contrapposto lean with left hand resting near belt & right arm relaxed casually down
+            tPitch = -0.015; tYaw = 0.10; tRoll = -0.038;
+            lX = -0.08; lY = -0.16; lZ = 0.08; flX = -0.42; flY = -0.26;
+            rX = 0.04; rY = 0.0; rZ = -0.04; frX = -0.14; frY = 0.0;
+            headBiasYaw = -0.20; headBiasPitch = -0.02;
+          } else if (st === "converse_left") {
+            // Relaxed listener leaning slightly left with one arm resting across waist
+            tPitch = 0.018; tYaw = -0.12; tRoll = 0.030;
+            lX = -0.20; lY = -0.22; lZ = 0.02; flX = -0.56; flY = -0.24;
+            rX = 0.04; rZ = -0.05; frX = -0.16;
+            headBiasYaw = -0.22; headBiasPitch = 0.01;
+          } else {
+            // Relaxed contrapposto wait stance
+            tPitch = 0.010; tYaw = 0.06; tRoll = -0.026;
+            lX = -0.04; lZ = 0.04; flX = -0.14;
+            rX = -0.14; rZ = -0.04; frX = -0.34;
+            headBiasYaw = 0.12;
+          }
+
+          // Organic idle weight shift & chest breathing layered cleanly on top of stance
+          const weightShift = tRoll + Math.sin(swayRad) * 0.018 + Math.sin(swayRad * 2.13 + a.phase) * 0.007;
           if (a.torso) {
-            a.torso.rotation.x = (talking ? 0.045 : 0.010) + breath * 0.016;
-            a.torso.rotation.y = Math.sin(swayRad * 1.37) * (talking ? 0.024 : 0.045);
+            a.torso.rotation.x = (talking ? 0.045 : tPitch) + breath * 0.016;
+            a.torso.rotation.y = (talking ? 0.0 : tYaw) + Math.sin(swayRad * 1.37) * (talking ? 0.024 : 0.036);
             a.torso.rotation.z = weightShift;
           }
 
@@ -2374,15 +2675,23 @@
           const gWave = Math.sin(elapsed * 2.1 + a.phase) * Math.sin(elapsed * 0.87 + a.phase * 1.4);
           const gWave2 = Math.cos(elapsed * 1.85 + a.phase * 0.7) * Math.sin(elapsed * 0.63 + a.phase);
           if (a.armL) {
-            a.armL.rotation.x = (talking ? -0.22 + gWave * 0.14 : -0.04 + Math.sin(swayRad * 1.4) * 0.028);
-            a.armL.rotation.z = 0.015 + breath * 0.018;
+            a.armL.rotation.x = talking ? (-0.22 + gWave * 0.14) : (lX + Math.sin(swayRad * 1.4) * 0.024);
+            a.armL.rotation.y = talking ? 0.0 : lY;
+            a.armL.rotation.z = (talking ? 0.015 : lZ) + breath * 0.015;
           }
           if (a.armR) {
-            a.armR.rotation.x = (talking ? -0.28 + gWave2 * 0.16 : -0.07 + Math.cos(swayRad * 1.2) * 0.032);
-            a.armR.rotation.z = -0.015 - breath * 0.018;
+            a.armR.rotation.x = talking ? (-0.28 + gWave2 * 0.16) : (rX + Math.cos(swayRad * 1.2) * 0.026);
+            a.armR.rotation.y = talking ? 0.0 : rY;
+            a.armR.rotation.z = (talking ? -0.015 : rZ) - breath * 0.015;
           }
-          if (a.forearmL) a.forearmL.rotation.x = talking ? (-0.28 + gWave * 0.12) : (-0.08 + breath * 0.02);
-          if (a.forearmR) a.forearmR.rotation.x = talking ? (-0.32 + gWave2 * 0.13) : (-0.11 + breath * 0.02);
+          if (a.forearmL) {
+            a.forearmL.rotation.x = talking ? (-0.28 + gWave * 0.12) : (flX + breath * 0.022);
+            a.forearmL.rotation.y = talking ? 0.0 : flY;
+          }
+          if (a.forearmR) {
+            a.forearmR.rotation.x = talking ? (-0.32 + gWave2 * 0.13) : (frX + breath * 0.022);
+            a.forearmR.rotation.y = talking ? 0.0 : frY;
+          }
 
           // Realistic head gaze saccades with smooth ease-in-out turns & natural 2.2-4.6s hold pauses!
           a.gazeHold -= dt;
@@ -2391,7 +2700,7 @@
             a.gazeHold = talking ? (1.8 + ((a.gazeStep * 7 + i) % 4) * 0.55) : (2.3 + ((a.gazeStep * 5 + i) % 5) * 0.52);
             const lookPattern = talking
               ? [[0.0, 0.02], [0.06, 0.01], [-0.05, 0.03], [0.02, -0.02], [-0.04, 0.01], [0.04, 0.02]]
-              : [[0.24, -0.02], [-0.22, 0.01], [0.04, 0.03], [-0.15, -0.04], [0.18, 0.02], [0.0, 0.0]];
+              : [[headBiasYaw, headBiasPitch], [headBiasYaw + 0.14, -0.02], [headBiasYaw - 0.16, 0.02], [0.04, 0.01], [headBiasYaw + 0.08, 0.03], [headBiasYaw - 0.08, -0.02]];
             const tgt = lookPattern[(a.gazeStep + i) % lookPattern.length];
             a.gazeTargetYaw = tgt[0];
             a.gazeTargetPitch = tgt[1];

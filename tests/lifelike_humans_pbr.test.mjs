@@ -93,19 +93,21 @@ test("assets/crew_workers.glb (<= 6.5 MB) contains CC0 anatomical sculpted human
     assert.ok(em.pbrMetallicRoughness && em.pbrMetallicRoughness.baseColorTexture, `${eyeMatName} must embed iris/sclera texture`);
   }
 
-  for (const hairMatName of [
-    "mat_hair_card_saltpepper",
-    "mat_hair_card_dark",
-    "mat_hair_card_brown",
-    "mat_hair_card_chestnut",
-    "mat_hair_card_blonde",
-    "mat_hair_card_auburn"
-  ]) {
-    const hm = matByName.get(hairMatName);
-    assert.ok(hm, `Missing strand-by-strand hair card material: ${hairMatName}`);
-    assert.equal(hm.alphaMode, "MASK", `${hairMatName} must use alphaMode MASK for crisp strand-by-strand hair cards`);
-    assert.ok(hm.normalTexture, `${hairMatName} must embed strand normal texture`);
+  for (const cname of ["saltpepper", "dark", "brown", "chestnut", "blonde", "auburn"]) {
+    const shellMat = matByName.get(`mat_hair_shell_${cname}`);
+    assert.ok(shellMat, `Missing Layer 1 opaque sculpted hair shell material: mat_hair_shell_${cname}`);
+    assert.equal(shellMat.alphaMode || "OPAQUE", "OPAQUE", `mat_hair_shell_${cname} must be OPAQUE (zero stippled holes)`);
+    assert.ok(shellMat.normalTexture, `mat_hair_shell_${cname} must embed directional strand normal texture`);
+    assert.ok(shellMat.pbrMetallicRoughness && shellMat.pbrMetallicRoughness.metallicRoughnessTexture, `mat_hair_shell_${cname} must embed anisotropic hair roughness ORM texture`);
+
+    const wispMat = matByName.get(`mat_hair_card_${cname}`);
+    assert.ok(wispMat, `Missing Layer 2 silky outer wisp material: mat_hair_card_${cname}`);
+    assert.equal(wispMat.alphaMode, "BLEND", `mat_hair_card_${cname} must use alphaMode BLEND (zero binary alpha-test MASK stippling)`);
+    assert.ok(wispMat.normalTexture, `mat_hair_card_${cname} must embed strand normal texture`);
   }
+  const maskHairMats = mats.filter((m) => m.alphaMode === "MASK");
+  assert.equal(maskHairMats.length, 0, `crew_workers.glb must have ZERO binary alphaMode MASK materials, found: ${maskHairMats.map((m) => m.name).join(", ")}`);
+  assert.ok(matByName.get("mat_horn_button"), "Missing matte/satin dark horn suit button material: mat_horn_button");
 
   const withNormal = mats.filter((m) => m.normalTexture).length;
   const withMR = mats.filter((m) => m.pbrMetallicRoughness && m.pbrMetallicRoughness.metallicRoughnessTexture).length;
@@ -119,10 +121,16 @@ test("depot_lot_3d.js wires 4x MSAA HDR composer, photographic PBR plates, chiar
     "DepotAcesShader",
     "disposeDepotPostProcessing",
     "makeAsphaltPBRMaps",
-    "assets/act2_plates/asphalt_wet_parking.jpg",
-    "assets/act2_plates/corrugated_warehouse_wall.jpg",
-    "assets/act2_plates/raw_pine_lumber_stack.jpg",
-    "assets/act2_plates/cinderblock_garage_wall.jpg",
+    "assets/act2_plates/asphalt_wet_parking.webp",
+    "assets/act2_plates/corrugated_warehouse_wall.webp",
+    "assets/act2_plates/raw_pine_lumber_stack.webp",
+    "assets/act2_plates/cinderblock_garage_wall.webp",
+    "assets/act2_plates/depot_lot_horizon_backdrop.webp",
+    "makeUnderbodyAoTexture",
+    "makeHorizonBackdropTexture",
+    "coffee_hold",
+    "clipboard_check",
+    "hands_on_belt",
     "makeConcretePBRMaps",
     "makeCorrugatedFacadePBRMaps",
     "makeLumberPBRMaps",
@@ -158,10 +166,12 @@ test("pitch_room_3d.js wires 4x MSAA HDR composer, photographic walnut veneer, b
     "disposePitchPostProcessing",
     "investor_exec_m2",
     "makeWalnutPBRMaps",
-    "assets/act2_plates/walnut_boardroom_table.jpg",
-    "assets/act2_plates/cnc_brushed_steel.jpg",
-    "assets/act2_plates/detroit_skyline_backdrop.jpg",
-    "assets/act2_plates/cinderblock_garage_wall.jpg",
+    "assets/act2_plates/walnut_boardroom_table.webp",
+    "assets/act2_plates/cnc_brushed_steel.webp",
+    "assets/act2_plates/detroit_skyline_backdrop.webp",
+    "assets/act2_plates/cinderblock_garage_wall.webp",
+    "plinthTopY",
+    "roughness: 0.62",
     "makeBrushedMetalPBRMaps",
     "makeLeatherPBRMaps",
     "makeOakFloorPBRMaps",

@@ -37,7 +37,8 @@ compgen -G "assets/earth_*.webp" >/dev/null && cp assets/earth_*.webp dist/asset
 compgen -G "assets/factory_*.webp" >/dev/null && cp assets/factory_*.webp dist/assets/
 if [ -d assets/act2_plates ]; then
   mkdir -p dist/assets/act2_plates
-  cp assets/act2_plates/*.jpg dist/assets/act2_plates/
+  compgen -G "assets/act2_plates/*.webp" >/dev/null && cp assets/act2_plates/*.webp dist/assets/act2_plates/
+  compgen -G "assets/act2_plates/*.jpg" >/dev/null && cp assets/act2_plates/*.jpg dist/assets/act2_plates/
 fi
 [ -d public ] && cp -r public/. dist/
 [ -f org_hiring.js ] && cp org_hiring.js dist/org_hiring.js
