@@ -1561,6 +1561,7 @@
     const activeLoans = [];
     for (let i = 0; i < s.loans.length; i++) {
       const l = s.loans[i];
+      if (l.managedBy) { activeLoans.push(l); continue; } // funding.js charges interest and payments for these
       const pay = Math.min(l.balance, l.dailyPayment);
       l.balance = Number((l.balance - pay).toFixed(2));
       s.cash = Number((s.cash - pay).toFixed(2));
