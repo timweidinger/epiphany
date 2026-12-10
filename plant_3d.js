@@ -81,7 +81,8 @@
       emissiveScale: 1.0
     }),
     morning: Object.freeze({
-      sky: { url: "assets/ibl/ibl_plant_dawn.hdr", hdrExposure: 0.9, backgroundIntensity: 1.0, environmentIntensity: 0.75 },
+      // Poly Haven farmland_overcast: flat fields under an even overcast, the light of 9:40 on an October morning.
+      sky: { url: "assets/ibl/ibl_plant_overcast.hdr", hdrExposure: 0.9, backgroundIntensity: 1.0, environmentIntensity: 0.75 },
       hemi: { sky: 0xc9d4e0, ground: 0x6a6660, intensity: 0.6 },
       // About 9:40 AM in mid-October near Detroit: the sun is low in the southeast behind thin overcast.
       sun: { color: 0xf2efe8, intensity: 4.5, dir: [0.62, 0.42, 0.66] },
