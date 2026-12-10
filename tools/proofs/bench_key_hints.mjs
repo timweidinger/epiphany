@@ -1,5 +1,5 @@
-// Proof: the Act 1 bench key hint with nothing held (Tab Take, X Exploded, Esc Back), with a part held
-// (Space Push) and with part 3 held wrong end first at its hole (Space Push, R Turn).
+// Proof: the Act 1 bench key hint with nothing held (Tab Take, X Exploded, Esc Back), with a part held (Space Push),
+// with part 3 held wrong end first at its hole (Space Push, R Turn) and after Shift+Tab takes part 2 back out (Space Pull).
 // Usage: node tools/proofs/bench_key_hints.mjs <distDir> <outDir>
 import { createRequire } from "node:module"; import http from "node:http"; import fs from "node:fs"; import path from "node:path";
 const require = createRequire(import.meta.url);
@@ -18,19 +18,26 @@ for (const vp of [{ n: "desk", w: 1280, h: 720 }]) {
   const steps = [
     ["bench_free", () => { const E = window.__EPIPHANY__, SIM = window.EPIPHANY_SIM; let s = E.getState(); for (let i = 1; i <= 2; i++) s = SIM.installPart(s, i, 12.0).state; E.setStateForTest(s); E.setCameraMode("workbench"); }],
     ["bench_held", "Tab"],
-    ["bench_aligned", "DRAG"]
+    ["bench_aligned", "DRAG"],
+    ["bench_out", "OUT"]
   ];
   for (const [name, fn] of steps) {
-    if (fn === "DRAG") {
+    if (fn === "OUT") {
+      await page.mouse.up(); await frames(1);
+      await page.evaluate(() => { const E = window.__EPIPHANY__; E.setCameraMode("fp"); }); await frames(1);
+      await page.evaluate(() => { const E = window.__EPIPHANY__; E.setCameraMode("workbench"); }); await frames(2);
+      await page.keyboard.down("Shift"); await page.keyboard.press("Tab"); await page.keyboard.up("Shift"); await frames(0.6);
+      // Space is not pressed: once the part is free of its seat the keys carry it again and the hint is Push.
+    } else if (fn === "DRAG") {
       await page.keyboard.press("Tab"); await frames(0.5);
       const pts = await page.evaluate(() => { const H = window.__EPIPHANY__.handsOn; return { a: H.screenOf(...H.partCenter(3)), b: H.screenOf(...H.fitPoint(3, 0.02)) }; });
       await page.mouse.move(pts.a.x, pts.a.y); await page.mouse.down();
       for (let i = 1; i <= 12; i++) { await page.mouse.move(pts.a.x + (pts.b.x - pts.a.x) * i / 12, pts.a.y + (pts.b.y - pts.a.y) * i / 12); await frames(0.15); }
       await frames(1.5);
     } else if (typeof fn === "string") { await page.mouse.move(5, 5); await page.keyboard.down(fn === " " ? "Space" : fn); await frames(fn === "Tab" ? 0.2 : 1.2); if (fn !== " ") await page.keyboard.up(fn); } else await page.evaluate(fn);
-    await frames(2.5);
+    if (fn !== "OUT") await frames(2.5);
     await page.screenshot({ path: path.join(out, vp.n + "_" + name + ".png"), timeout: 120000 }).catch((e) => console.log(name, e.message));
-    console.log(vp.n, name, await page.evaluate(() => { const h = window.__EPIPHANY__.handsOn.state(); return [document.body.className.match(/bench\w+/g), JSON.stringify(h && h.held && { id: h.held.id, phase: h.held.phase, flipped: h.held.flipped }), document.querySelector("#benchPanel .stationKeys").innerText.replace(/\s+/g, " ")].join(" | "); }));
+    console.log(vp.n, name, await page.evaluate(() => { const h = window.__EPIPHANY__.handsOn.state(); return [document.body.className.match(/bench\w+/g), JSON.stringify(h && h.held && { id: h.held.id, phase: h.held.phase, flipped: h.held.flipped, out: h.keys && h.keys.out }), document.querySelector("#benchPanel .stationKeys").innerText.replace(/\s+/g, " ")].join(" | "); }));
   }
   await page.close();
 }
