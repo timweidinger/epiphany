@@ -7,9 +7,11 @@
 })(typeof globalThis !== "undefined" ? globalThis : window, function () {
   "use strict";
 
-  // 50/50 glycol and water: IOR about 1.38. Dyed green coolant is clear enough to see through a 5 cm
-  // column, which reads vivid green and darkens toward its edges; a thin film reads nearly clear.
-  const COOLANT = Object.freeze({ ior: 1.38, attenuationColor: 0x74cf3a, attenuationDistance: 0.14, roughness: 0.03 });
+  // 50/50 glycol and water, used: IOR about 1.38. In a sight glass it is a dull, slightly cloudy yellow-green,
+  // not a vivid green: a 5 cm column passes about (0.35, 0.42, 0.08) of the light behind it, so it reads dark
+  // olive where thick, while a thin film stays nearly clear. Roughness 0.10 blurs what is seen through it a
+  // little, the haze of suspended fines in used coolant.
+  const COOLANT = Object.freeze({ ior: 1.38, attenuationColor: 0x91a03e, attenuationDistance: 0.06, roughness: 0.10 });
 
   // A transmissive liquid. thickness is the typical path through it in meters (a column's diameter, a
   // drop's height, a puddle's depth).
@@ -279,8 +281,11 @@
       const depth = 0.3 + rnd() * 0.7, w = 0.0016 + rnd() * 0.0022;
       for (let y = 0; y < N; y++) { const d = (y / N - c) / w; if (Math.abs(d) < 4) grooves[y] = Math.max(grooves[y], depth * Math.exp(-d * d)); }
     }
+    // Hand strokes are not parallel: the stroke angle drifts across the face (a slow fan of a few degrees) and
+    // each stroke bends a little, so the marks read as hand-sawn rather than machined.
+    const drift = noise2(47, 4);
     const striation = function (u, v) {
-      const vv = v + 0.0015 * (coarse(u * 2, v) - 0.5);
+      const vv = v + 0.06 * (drift(0.1, v) - 0.5) * (u - 0.5) + 0.004 * (coarse(u * 1.5, v * 0.5) - 0.5) + 0.0015 * (coarse(u * 2, v) - 0.5);
       const y = Math.min(N - 1, Math.max(0, Math.round(vv * N)));
       return grooves[y] * (0.75 + 0.25 * fine(u * 4, v));
     };
