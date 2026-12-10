@@ -1723,6 +1723,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 <script src="story_beats.js"></script>
 <script src="world_state.js"></script>
 <script src="fp_controls.js"></script>
+<script src="fp_hands.js"></script>
 <script src="save_state.js"></script>
 <script src="globe_map_3d.js"></script>
 <script src="oem_ui.js"></script>
@@ -3166,7 +3167,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   const eurekaLight = new THREE.PointLight(0x1a8832, 0.0, 1.8, 2.0);
   eurekaLight.position.set(-0.76, 1.24, -2.22);
   scene.add(eurekaLight);
-  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
+  const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ THREE: THREE, lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
   const dynoReflections = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.createDynoReflections({ THREE: THREE, renderer: renderer, scene: scene }) : null;
   // Re-render the dyno's reflections once the room is complete and after each lighting change (never per frame).
   function scheduleDynoReflections() {
@@ -3238,6 +3239,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   fxWindowBeam.position.set(-3.34, 1.72, 0.45);
   fxWindowBeam.rotation.set(-0.18, 0.0, 1.12);
   scene.add(fxWindowBeam);
+  if (garageLighting) garageLighting.setWindowBeam(fxWindowBeam);
 
   // 3. Morning Garage-Door Upper Glass Panes Horizontal Golden Sunbeams (towards ringing wall telephone!)
   const fxDoorBeamMat = createVolumetricBeamMat(0xffc060, 0.0);
@@ -5150,6 +5152,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       loader.load("assets/garage_shell.glb", function (gltf) {
         window.EPIPHANY_GARAGE_WORLD.attach("shell", gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
         glbGarageShellLoaded = true;
+        if (garageLighting) garageLighting.attachShell(gltf.scene);
         scheduleDynoReflections();
       });
     }
@@ -6537,7 +6540,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         m.emissiveIntensity = 2.35;
       });
       if (lookdevPipeline) {
-        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 1.0 });
+        lookdevPipeline.setGradeParams({ exposure: 1.06, warmth: 0.0 });
       } else {
         renderer.toneMappingExposure = 1.08;
       }
@@ -8280,6 +8283,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
     frameDtShared = dt;
     frameElapsedShared = elapsed;
+    if (fpHands) fpHands.update(frameSec);
     // Shadow maps refresh every third frame, or at once while a shadow caster is moving
     if (garageShadowScheduler) garageShadowScheduler.beforeRender(garageShadowsMoving);
     if (hybridPathTracer && hybridPathTracer.isEnabled()) {
@@ -8287,6 +8291,39 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     } else {
       garageRasterRender();
     }
+  }
+
+  // First-person hands, only with ?hands=1 (under review, not shown to players). Without the flag nothing loads.
+  let fpHands = null;
+  if (window.EPIPHANY_FP_HANDS && window.EPIPHANY_FP_HANDS.flagOn() && THREE.GLTFLoader) {
+    const loader = new THREE.GLTFLoader();
+    if (THREE.DRACOLoader) {
+      const draco = new THREE.DRACOLoader();
+      draco.setDecoderPath("vendor/draco/");
+      loader.setDRACOLoader(draco);
+    }
+    const eye = { pos: [0, 0, 0], yaw: 0 };
+    const look = new THREE.Vector3();
+    fetch("assets/fp_hand_poses.json").then(function (r) { return r.json(); }).then(function (poses) {
+      loader.load("assets/fp_hands.glb", function (gltf) {
+        fpHands = window.EPIPHANY_FP_HANDS.createHands({
+          THREE: THREE, scene: scene, hands: gltf.scene, poses: poses, camera: camera,
+          active: function () { return cameraMode === "fp" || cameraMode === "workbench"; },
+          eye: function () {
+            camera.getWorldDirection(look);
+            eye.pos[0] = camera.position.x; eye.pos[1] = camera.position.y; eye.pos[2] = camera.position.z;
+            eye.yaw = Math.atan2(-look.x, -look.z);
+            return eye;
+          },
+          held: function () {
+            const bench = typeof handsOn !== "undefined" ? handsOn : null;
+            const id = bench && bench.getHeld();
+            const h = id && bench.holdables.get(id);
+            return h ? { object: h.object, grip: h.grip, hand: h.hand || "pinch" } : null;
+          }
+        });
+      });
+    });
   }
 
   // Hoisted out of animate() so the frame loop allocates no closure
