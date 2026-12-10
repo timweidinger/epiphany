@@ -5619,7 +5619,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   function setCameraMode(mode) {
     cameraMode = mode;
     FP.setMode(mode === "fp");
-    if (mode === "fp") FP.requestLook();
+    // Mouse look takes the pointer, so it waits while the Act 1 ending card needs the cursor for its buttons.
+    const endingUp = document.getElementById("act1Ending");
+    if (mode === "fp" && !(endingUp && !endingUp.classList.contains("hidden"))) FP.requestLook();
     document.body.classList.toggle("workbenchActive", mode === "workbench");
     document.body.classList.toggle("stationActive", mode === "dyno" || mode === "ship" || mode === "phone");
     document.getElementById("benchPanel").classList.toggle("hidden", mode !== "workbench");
@@ -6271,14 +6273,16 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     setTimeout(function () { AudioMgr.playSfx("sfx_phone_hangup"); }, 220);
     AudioMgr.playMusic("m_workshop");
     saveState();
-    setCameraMode("fp");
-    updateHud();
     if (res.act1Complete) {
       const ending = WORLD.getAct1Summary(state);
       AudioMgr.playVoice("v_act1_end", "Narrator", ending.closingLine);
       showAct1Ending();
+      setCameraMode("fp");
+      updateHud();
       return;
     }
+    setCameraMode("fp");
+    updateHud();
     AudioMgr.playVoice("v_after_call", "Narrator", "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor.");
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.onPilotPOAccepted();
   });
@@ -7637,7 +7641,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       camera.lookAt(0.0, 1.15, -2.05);
       if (lookdevPipeline) lookdevPipeline.setFocus(2.85, 1.28);
     } else if (cameraMode === "fp") {
+      const endingCard = document.getElementById("act1Ending");
       const modalOpen = saveDrawerOpen ||
+        (endingCard && !endingCard.classList.contains("hidden")) ||
         !document.getElementById("factoryModal").classList.contains("hidden") ||
         (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen());
       const aim = FP.update(dt, !modalOpen);

@@ -268,6 +268,8 @@ await checkWorld("migrated version 1 save", { shipBox: "gone", valveAt: "gone", 
 if (locked) {
   expect((await state()).phase === "act1_complete", "migrated version 1 save", "a save from a later act must load as a finished Act 1");
   expect(await page.evaluate(() => !window.__EPIPHANY__.factory.isActive() && !window.__EPIPHANY__.depotLot.isActive()), "migrated version 1 save", "it must load into the garage");
+  // Mouse look holds the pointer after a resume; a player presses Esc to free the cursor before using the bar.
+  await page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); });
   await page.click("#navAct1Summary");
   expect(await page.evaluate(() => !document.getElementById("act1Ending").classList.contains("hidden")), "migrated version 1 save", "the ending must be available");
   await page.click("#btnEndingRestart");
