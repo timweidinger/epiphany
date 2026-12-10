@@ -26,6 +26,7 @@ import car_body  # noqa: E402
 import car_engine  # noqa: E402
 import car_frame as cf  # noqa: E402
 import car_interior  # noqa: E402
+import car_paint  # noqa: E402
 import gw_common as gw  # noqa: E402
 
 OUT_GLB = os.path.join(gw.REPO_ROOT, "assets", "garage_car.glb")
@@ -73,8 +74,7 @@ def _tread_maps(size=512):
 
 def build_materials():
     m = {}
-    m["paint"] = gw.pbr_material("gw_car_paint", base=(0.020, 0.072, 0.050), roughness=0.34, metallic=0.55, coat=1.0,
-                                 vertex_color=True)
+    m["paint"] = gw.pbr_material("_car_paint_placeholder", base=(0.020, 0.072, 0.050))  # replaced by car_paint's bake
     m["paint_inner"] = gw.pbr_material("gw_car_paint_inner", base=(0.022, 0.070, 0.050), roughness=0.5, metallic=0.4)
     m["paint_inner_vc"] = gw.pbr_material("gw_car_paint_inner_dirty", base=(1, 1, 1), roughness=0.55, metallic=0.35,
                                           vertex_color=True)
@@ -153,35 +153,6 @@ def finish_glass(bm, push, shrink, frit):
     bmesh.ops.solidify(bm, geom=list(bm.faces), thickness=0.0045)
 
 
-def paint_grime(obj):
-    """Road film on the lower body and behind the wheels, multiplied into the paint through COLOR_0."""
-    me = obj.data
-    co = np.empty(len(me.vertices) * 3, dtype=np.float32)
-    me.vertices.foreach_get("co", co)
-    co = co.reshape(-1, 3)
-    w = obj.matrix_world
-    pts = np.array([b2g(w @ Vector(c)) for c in co]) - np.array(CAR_ORIGIN_OFFSET)
-    y = pts[:, 1]
-    low = np.clip((0.50 - y) / 0.32, 0.0, 1.0) ** 1.4
-    arch = np.zeros(len(pts))
-    for az in (cf.FRONT_AXLE_Z, cf.REAR_AXLE_Z):
-        d = np.hypot(pts[:, 2] - az, y - cf.WHEEL_Y)
-        arch = np.maximum(arch, np.clip((cf.ARCH_RADIUS + 0.14 - d) / 0.14, 0, 1) * (np.abs(pts[:, 0]) > 0.6))
-    rng = np.random.default_rng(len(pts))
-    speck = rng.random(len(pts)) * 0.06
-    g = np.clip(low * 0.42 + arch * 0.35 + speck * low, 0, 0.7)[:, None]
-    film = np.array([0.060, 0.052, 0.042])
-    col = PAINT_BASE * (1.0 - g) + g * film
-    # Garage dust settles on whatever faces up (hood, roof, trunk, the tops of the bumpers)
-    nv = np.empty(len(me.vertices) * 3, dtype=np.float32)
-    me.vertex_normals.foreach_get("vector", nv)
-    up = nv.reshape(-1, 3)[:, 2]  # Blender z is up
-    dust = np.clip((up - 0.55) / 0.40, 0.0, 1.0) * (0.16 + 0.10 * gw.fbm((1, len(pts)), 3, 17, 2)[0])
-    col = col * (1.0 - dust[:, None]) + np.array([0.115, 0.108, 0.096]) * dust[:, None]
-    gw.set_vertex_colors(me, col)
-
-
-CAR_ORIGIN_OFFSET = (0.0, 0.0, 0.0)
 PAINT_BASE = np.array([0.020, 0.072, 0.050])  # linear; dark green metallic
 
 
@@ -232,8 +203,8 @@ def build_skin(mats, root):
         mat = mats[PANEL_MAT.get(name, "paint")]
         oname = "car_hood_skin" if name == "hood" else ("car_door_skin_" + name[5:] if name.startswith("door_") else "car_" + name)
         objs[name] = gw.obj_from_bm(oname, bm, [mat, mats["gap"]], parent=root, smooth_angle=60.0, recalc=False)
-        if mat is mats["paint"]:
-            paint_grime(objs[name])
+    painted = [o for o in objs.values() if mats["paint"] in list(o.data.materials)]
+    mats["paint"] = car_paint.bake_paint(painted, mats["paint"])
     return objs, raw
 
 
@@ -728,6 +699,7 @@ def main():
             "bay": ((-0.9, 1.6, -2.75), (0.0, 0.6, -1.45), 24),
             "wheel": ((-1.9, 0.75, -2.1), (-0.8, 0.35, -1.31), 30),
             "lamp": ((-1.2, 0.95, -3.0), (-0.5, 0.64, -2.08), 40),
+            "nose": ((0.35, 0.85, -3.05), (0.15, 0.45, -2.2), 34),
             "cabin": ((-1.55, 1.45, -0.05), (-0.25, 0.85, -0.45), 22),
             "jamb": ((-1.85, 1.35, 0.75), (-0.70, 0.75, -0.30), 24),
             "interior": ((0.0, 1.30, 0.75), (0.0, 0.85, -0.6), 20),
