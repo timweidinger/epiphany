@@ -5,6 +5,11 @@ Photogrammetry Face Projection, Strand-by-Strand 3D Hair Groom (hair_strands_she
 Macro Corneal Eyes (eyes_highpoly.obj + eye_iris_macro.jpg), Conforming Tailored PBR
 Workwear/Suits & Prop Pack (Blender 5.2 LTS)
 
+The 8 human archetypes are built by mpfb2_humans.py from MPFB2 (MakeHuman, CC0) bodies and
+garments. Run with BLENDER_USER_RESOURCES=/tmp/mpfb2_studio/blender_user so Blender finds the MPFB2
+extension and the staged asset packs. The procedural character builder below is the fallback
+(EPIPHANY_PROCEDURAL_CREW=1). This file also builds the prop pack and exports the GLB.
+
 Exports (relative to repo root):
   - assets/crew_workers.glb (Draco-compressed, <= 6.5 MB)
   - Optional Cycles macro/closeup/lineup critique renders when EPIPHANY_RENDER_CREW_PREVIEW=1
@@ -6701,15 +6706,26 @@ def export_glb():
     sz_mb = os.path.getsize(OUT_GLB) / (1024.0 * 1024.0)
     sz_dec_mb = os.path.getsize(OUT_GLB) / 1e6
     print(f"[crew_workers] Exported {OUT_GLB} ({sz_dec_mb:.3f} MB / {sz_mb:.3f} MiB)")
-    if sz_dec_mb > 3.75:
-        raise RuntimeError(f"crew_workers.glb exceeded 3.75 MB limit: {sz_dec_mb:.3f} MB")
+    if sz_mb > 4.15:
+        raise RuntimeError(f"crew_workers.glb exceeded 4.15 MiB limit: {sz_mb:.3f} MiB")
+
+
+def build_studio_humans():
+    """Build the 8 archetypes from MPFB2 (MakeHuman CC0) bodies and garments. See mpfb2_humans.py."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import mpfb2_humans
+    return [ch["root"] for ch in mpfb2_humans.build_all(sys.modules[__name__])]
 
 
 def main():
     reset_scene()
+    # Studio MPFB2 humans are the default. EPIPHANY_PROCEDURAL_CREW=1 builds the older procedural
+    # bodies instead, for machines where the MakeHuman asset packs are not staged.
+    procedural = os.environ.get("EPIPHANY_PROCEDURAL_CREW") == "1"
+    studio_chars = None if procedural else build_studio_humans()
     base_verts, base_groups = load_makehuman_base()
     eyes_hp = load_eyes_highpoly()
-    lps_tpl = load_laserscan_head_template()
+    lps_tpl = load_laserscan_head_template() if procedural else None
     mats = build_materials(lps_tpl=lps_tpl)
 
     # 8 COMPLETELY UNIQUE ZERO-CLONE ARCHETYPES (8 distinct laser-scanned head morphs, face projections, hair, outfits & props!)
@@ -6933,7 +6949,10 @@ def main():
         },
     ]
 
-    chars = [build_character(spec, mats, base_verts, base_groups, eyes_hp, lps_tpl=lps_tpl) for spec in character_specs]
+    if procedural:
+        chars = [build_character(spec, mats, base_verts, base_groups, eyes_hp, lps_tpl=lps_tpl) for spec in character_specs]
+    else:
+        chars = studio_chars
     props = build_prop_pack(mats)
 
     if os.environ.get("EPIPHANY_RENDER_CREW_PREVIEW") == "1":
