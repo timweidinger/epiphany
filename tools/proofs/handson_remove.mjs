@@ -139,7 +139,9 @@ await page.mouse.up(); await step(30);
 
 // The cap: take it on its seat and pull it back off.
 p = await scr(await fitPt(16, 0));
-await page.mouse.move(p.x, p.y); await page.mouse.down(); await step(3);
+// When the cap is what glows next, a press waits to see whether it is a click (the whole step) or a drag (by hand):
+// moving a few pixels makes it a drag.
+await page.mouse.move(p.x, p.y); await page.mouse.down(); await step(2); await page.mouse.move(p.x, p.y - 8); await step(3);
 expect("the cap can be taken from its seat", (await st()).held && (await st()).held.id === 16);
 await mouseGlide(() => fitPt(16, 0.05), 600);
 await step(20);

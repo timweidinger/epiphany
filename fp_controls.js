@@ -592,6 +592,39 @@
     const baseQuat = new THREE.Quaternion(), baseInv = new THREE.Quaternion(), turnQuat = new THREE.Quaternion(), qYaw = new THREE.Quaternion(), qPitch = new THREE.Quaternion();
     const neck = new THREE.Vector3();
     function stationLive() { return !!station && performance.now() - station.lastApplyMs < 250; }
+
+    // Mouse look by time, not by report: each report's motion is spread over the time since the report before it,
+    // and each rendered frame turns by the motion inside its own time window, LOOK_DELAY_MS behind now. A frame then
+    // turns in proportion to its length however the reports happen to fall (a 125 Hz mouse lands two or three
+    // reports in a 60 Hz frame), and motion that arrives late (after a long frame) is applied at once, never lost.
+    // A single report beyond LOOK_MAX_COUNTS (a glitch) is clamped. Motion is ignored only when no frame has run for
+    // LOOK_IDLE_MS, which means another view has the camera.
+    const LOOK_DELAY_MS = 12, LOOK_MAX_COUNTS = 400, LOOK_IDLE_MS = 1000;
+    const lookQueue = [];
+    let lookLastReportMs = -1e9, lookHorizonMs = 0;
+    function addMouseLook(dx, dy, e) {
+      const now = performance.now(), ts = e && e.timeStamp;
+      // The report's own time when it is on the page clock; otherwise when it arrived.
+      const t1 = ts > now - 100 && ts <= now + 1 ? ts : now;
+      dx = clamp(dx, -LOOK_MAX_COUNTS, LOOK_MAX_COUNTS); dy = clamp(dy, -LOOK_MAX_COUNTS, LOOK_MAX_COUNTS);
+      // Reports at the same instant (delivered together with each frame, or queued behind a long frame) are one
+      // batch, spread over the time since the batch before it (at most 34 ms, so a first move after a pause is quick).
+      const last = lookQueue[lookQueue.length - 1];
+      if (last && Math.abs(t1 - last.t1) < 0.5 && last.used === 0) { last.dx += dx; last.dy += dy; return; }
+      lookQueue.push({ t0: Math.min(Math.max(lookLastReportMs, t1 - 34), t1 - 0.5), t1: t1, dx: dx, dy: dy, used: 0 });
+      lookLastReportMs = t1;
+    }
+    function takeMouseLook(nowMs) {
+      const h = Math.max(lookHorizonMs, nowMs - LOOK_DELAY_MS);
+      lookHorizonMs = h;
+      let dx = 0, dy = 0;
+      for (let i = 0; i < lookQueue.length; i++) {
+        const q = lookQueue[i], want = clamp((h - q.t0) / (q.t1 - q.t0), 0, 1);
+        dx += q.dx * (want - q.used); dy += q.dy * (want - q.used); q.used = want;
+      }
+      while (lookQueue.length && lookQueue[0].used >= 1) lookQueue.shift();
+      return dx || dy ? { dx: dx, dy: dy } : null;
+    }
     function stationTurn(dx, dy) {
       const k = ctl.tuning.radPerPixel * ctl.settings.sensitivity;
       station.yaw = softTurn(station.yaw, -dx * k, station.limYaw);
@@ -702,6 +735,7 @@
       if (!locked) { if (lockWanted) keyMode = false; lockWanted = false; }
       // The first motion event after a lock can carry the distance the cursor traveled while it was free.
       skipMove = locked;
+      lookQueue.length = 0;
       if (!locked) { clearHeld(); lockReleasedMs = performance.now(); }
       // Esc under the lock in a close-up leaves the close-up only: the player stays in play, not paused.
       if (!locked && focused && focusLookAround > 0 && focusExitKeys) { leaveFocus(false); resumeWithoutLock(); }
@@ -710,15 +744,15 @@
     doc.addEventListener("pointerlockerror", function () { lockPending = false; refreshHint(); });
 
     doc.addEventListener("mousemove", function (e) {
-      if (locked && stationLive()) {
+      if (locked && station && performance.now() - station.lastApplyMs < LOOK_IDLE_MS) {
         if (skipMove) { skipMove = false; return; }
-        if (!(lookConsumer && lookConsumer(e.movementX, e.movementY))) stationTurn(e.movementX, e.movementY);
+        if (!(lookConsumer && lookConsumer(e.movementX, e.movementY))) addMouseLook(e.movementX, e.movementY, e);
         return;
       }
-      if (!locked || !active || (focused && !focusKeepsLook) || performance.now() - lastUpdateMs >= 250) return;
+      if (!locked || !active || (focused && !focusKeepsLook) || performance.now() - lastUpdateMs >= LOOK_IDLE_MS) return;
       if (skipMove) { skipMove = false; return; }
       if (lookConsumer && lookConsumer(e.movementX, e.movementY)) return;
-      ctl.look(e.movementX, e.movementY);
+      addMouseLook(e.movementX, e.movementY, e);
     });
 
     canvas.addEventListener("mousedown", function (e) {
@@ -957,9 +991,12 @@
       }
       if (clickHintUntilMs && nowMs > clickHintUntilMs) { clickHintUntilMs = 0; refreshHint(); }
       if (active && !focused) lastEngaged = engaged();
+      if (nowMs - lastUpdateMs >= LOOK_IDLE_MS) lookQueue.length = 0; // motion from while another view had the camera
       lastUpdateMs = nowMs;
       const keyLook = keyLookCounts();
       if (keyLook && (live() || (focused && focusLookAround > 0 && active)) && !(lookConsumer && lookConsumer(keyLook.dx, keyLook.dy))) ctl.look(keyLook.dx, keyLook.dy);
+      const mouse = takeMouseLook(nowMs);
+      if (mouse) ctl.look(mouse.dx, mouse.dy);
       ctl.step(dt);
       const p = ctl.getPose();
       if (focused) {
@@ -1065,6 +1102,9 @@
         if (!station) return;
         const keyLook = keyLookCounts();
         if (keyLook && stationLive() && !(lookConsumer && lookConsumer(keyLook.dx, keyLook.dy))) stationTurn(keyLook.dx, keyLook.dy);
+        if (performance.now() - station.lastApplyMs >= LOOK_IDLE_MS) lookQueue.length = 0;
+        const mouse = takeMouseLook(performance.now());
+        if (mouse) stationTurn(mouse.dx, mouse.dy);
         station.lastApplyMs = performance.now();
         baseQuat.copy(cam.quaternion);
         qYaw.setFromAxisAngle(UP, station.yaw);
