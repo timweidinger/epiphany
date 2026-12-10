@@ -1978,14 +1978,14 @@
       {
         id: "act2_crew",
         step: 2,
-        label: "2. Home Depot Crew",
+        label: "2. Depot Crew",
         shortLabel: "2. Depot Crew",
         actTag: "Act 2 Hustle",
         status: step2Done ? "done" : (step1Done ? "active" : "locked"),
         progressText: step2Prog,
         unlockCriteria: step2Done
-          ? "Complete: Day-labor garage crew hired from the 6:30 AM Home Depot parking lot."
-          : "Accept the Meridian Auto 12-unit Pilot PO, then visit the 6:30 AM Home Depot parking lot to negotiate and hire your first garage bench crew.",
+          ? "Complete: Day-labor garage crew hired from the 6:30 AM Home Supply Depot parking lot."
+          : "Accept the Meridian Auto 12-unit Pilot PO, then visit the 6:30 AM Home Supply Depot parking lot to negotiate and hire your first garage bench crew.",
         action: "act2_lot"
       },
       {

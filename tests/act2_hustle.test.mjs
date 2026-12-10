@@ -17,7 +17,7 @@ function makePostPilotState() {
   return s;
 }
 
-test("Home Depot parking lot generates 8 grounded day-laborers and refreshes cleanly", () => {
+test("Home Supply Depot parking lot generates 8 grounded day-laborers and refreshes cleanly", () => {
   const s0 = makePostPilotState();
   const lot = act2.depotPool(s0, 2026);
   assert.equal(lot.ok, true);

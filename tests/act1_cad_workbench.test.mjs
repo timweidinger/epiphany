@@ -176,7 +176,7 @@ test("Campaign progress journey ribbon derives exact Act 1 -> Act 2 -> Act 3+ ->
   assert.equal(j.steps[1].status, "active");
   assert.equal(j.steps[2].status, "locked");
 
-  // 3. Hire Act 2 Home Depot day-labor crew -> Step 2 done, Step 3 active
+  // 3. Hire Act 2 Home Supply Depot day-labor crew -> Step 2 done, Step 3 active
   s = act2.depotPool(s, 42).state;
   const worker = s.act2.dailyPool.find((c) => c.id === "carlos_m");
   s = act2.negotiateWorker(s, worker.id, worker.askRate + 4).state;

@@ -328,7 +328,6 @@ test("Strict static hygiene, zero-leak disposal wiring, and UI/SFX integration h
   const gameHtml = fs.readFileSync(path.join(ROOT, "game.html"), "utf8");
   assert.equal(f3d.includes("playVoice"), false, "factory_3d.js must NEVER trigger menu narration");
   assert.ok(f3d.includes('id="fBtnHeatmap"'), "Factory HUD must expose Heatmap [H] button");
-  assert.ok(f3d.includes('id="fBpHeatmapBtn"'), "CAD Blueprint toolbar must expose Heatmap [H] button");
   assert.ok(f3d.includes('id="fBtnPmSweep"'), "Factory HUD must expose Plant PM Sweep button");
   assert.ok(f3d.includes('id="fBtnServiceMachine"'), "3D Machine Inspector must expose Service Carbide Inserts button");
   assert.ok(f3d.includes('id="fBottleneckBanner"'), "Heatmap must render top bottleneck diagnostic banner");

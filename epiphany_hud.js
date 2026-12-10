@@ -63,7 +63,7 @@
   }
 
   // Full-screen dialogs. While one is open the notification stack waits underneath it.
-  const MODALS = "#factoryModal:not(.hidden), #act2Modal:not(.hidden), #oemModal:not(.hidden), #saveCareerDrawer:not(.hidden)";
+  const MODALS = "#factoryModal:not(.hidden), #act2Modal:not(.hidden), #oemModal:not(.hidden), #saveCareerDrawer:not(.hidden), .epiHud:not(.hidden) .epiNav.open";
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -186,6 +186,7 @@
     /* Chips: icon and value. The label lives in the tooltip. */
     ".epiChip { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 8px; border-radius: 8px; background: var(--epi-slate); border: 1px solid var(--epi-line); backdrop-filter: blur(8px); white-space: nowrap; flex: 0 0 auto; pointer-events: auto; cursor: default; outline: none; font: 700 12.5px/1 var(--font-mono, monospace); font-variant-numeric: tabular-nums; color: var(--epi-ink); }",
     ".epiChip .lbl, .epiChip .l { display: none; }",
+    ".epiChip .sub { font-weight: 600; color: var(--epi-ink-soft); }",
     ".epiChip.amber, .epiChip.amber .val, .epiChip.amber .v { color: var(--epi-brass-hi); }",
     ".epiChip.emerald, .epiChip.emerald .val, .epiChip.emerald .v { color: var(--epi-emerald); }",
     "button.epiChip { cursor: pointer; }",
@@ -266,7 +267,7 @@
     "  :root { --epi-top-h: 40px; --epi-btn: 40px; }",
     "  .epiNavToggle { display: inline-flex; }",
     "  .epiNavSheet { display: none; }",
-    "  .epiNav.open .epiNavSheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; position: fixed; z-index: 62; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 12px; border-radius: 14px; background: var(--epi-slate-solid); border: 1px solid var(--epi-brass-line); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7); pointer-events: auto; }",
+    "  .epiNav.open .epiNavSheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; position: fixed; z-index: 62; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 12px; border-radius: 14px; background: var(--epi-slate-solid); border: 1px solid var(--epi-brass-line); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7); pointer-events: auto; }",
     "  .epiNav.open .epiNavSheet .epiBtn { width: auto; height: 44px; justify-content: flex-start; padding: 0 12px; font-size: 13px; }",
     "  .epiNav.open .epiNavSheet .epiSep { display: none; }",
     "  .epiNav.open .epiScrim { display: block; position: fixed; inset: 0; z-index: 61; background: rgba(4, 7, 11, 0.72); pointer-events: auto; }",
@@ -279,6 +280,10 @@
     "  body { --epi-mid-l: var(--epi-pad); --epi-mid-r: var(--epi-pad); --epi-mid-top: calc(var(--epi-row2) + var(--epi-left-h) + var(--epi-gap)); --epi-bottom-b: calc(var(--epi-pad) + max(var(--epi-dock-ch), var(--epi-touch-h)) + var(--epi-gap)); }",
     "  body:has(.epiHud:not(.hidden) .epiR-dock > :not(.hidden)) { --epi-bottom-b: calc(var(--epi-pad) + var(--epi-dock-h) + var(--epi-gap)); }",
     "  .epiR-left { max-height: var(--epi-left-h); }",
+    "  .epiStatus { gap: 4px; }",
+    "  .epiNav.open .epiNavSheet { grid-template-columns: minmax(0, 1fr); }",
+    "  .epiChip { padding: 0 7px 0 6px; gap: 4px; font-size: 12px; }",
+    "  .epiChip .sub, .epiChip.epiOpt { display: none; }",
     "  .epiR-dock { top: auto; left: var(--epi-pad); height: var(--epi-dock-h); justify-content: flex-end; }",
     "  .epiR-bl { width: auto; max-width: 46vw; }",
     "  .epiR-mid, #milestoneToastHost { max-height: 20vh; }",
@@ -407,6 +412,7 @@
       if (tipTarget.hasAttribute("data-tip-follow")) positionTip(tipTarget, e);
     });
     document.addEventListener("pointerout", function (e) {
+      if (e.pointerType === "touch") return;
       const from = tipTargetOf(e.target);
       if (!from) return;
       const to = e.relatedTarget ? tipTargetOf(e.relatedTarget) : null;
@@ -529,8 +535,8 @@
     if (i < 0) return;
     toasts.splice(i, 1);
     clearTimeout(rec.timer);
+    if (tipTarget && rec.el.contains(tipTarget)) hideTip();
     if (rec.el.parentNode) rec.el.parentNode.removeChild(rec.el);
-    hideTip();
     syncToasts();
     if (notify && rec.onDismiss) rec.onDismiss();
   }
@@ -625,7 +631,7 @@
   // Show a row of key hints once per browser, for nine seconds, inside the given region element.
   function hintOnce(key, regionEl, keys) {
     if (!regionEl || hintSeen(key)) return null;
-    if (root.matchMedia && root.matchMedia("(pointer: coarse)").matches) return null;
+    if (root.innerWidth < 700 || (root.matchMedia && root.matchMedia("(pointer: coarse)").matches)) return null;
     try { root.localStorage.setItem("epiphany_hint_" + key, "1"); } catch (_) {}
     regionEl.querySelectorAll(".epiHint").forEach(function (old) { old.parentNode.removeChild(old); });
     const el = document.createElement("div");

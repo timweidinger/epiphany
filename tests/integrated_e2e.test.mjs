@@ -43,7 +43,7 @@ test("Continuous Act 1 -> Act 2 -> Act 3+ progression stays consistent across si
   assert.equal(s.phase, "manufacturing");
   assert.equal(s.activeContract.qty, 12);
 
-  // 2. Act 2 Home Depot Crew: lowball Marek walkoff, hire 4 helpers, assign all 4 unique stations, run shift, ship
+  // 2. Act 2 Home Supply Depot Crew: lowball Marek walkoff, hire 4 helpers, assign all 4 unique stations, run shift, ship
   s = act2.depotPool(s, 42).state;
   const walkoff = act2.negotiateWorker(s, "marek_p", 12);
   assert.equal(walkoff.ok, true);

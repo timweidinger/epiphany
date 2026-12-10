@@ -234,6 +234,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
   #touchControls { display: grid; }
   #btnTouchInteract { display: inline-flex; align-items: center; pointer-events: auto; min-height: 44px; padding: 0 18px; }
 }
+@media (max-height: 460px) {
+  #subtitleBar { max-height: 40vh; padding: 6px 10px; font-size: 12px; line-height: 1.35; }
+}
 @media (max-width: 699px) {
   #cadSpecStrip { display: none; }
   body:has(#hud:not(.hidden) #touchControls:not(.hidden)) { --epi-touch-h: 92px; }
@@ -1215,7 +1218,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 <div id="hud" class="hidden epiHud">
   <div class="epiR-top epiFade">
     <div class="epiStatus">
-      <div class="epiChip amber" id="hudDayChip" data-ic="moon" tabindex="0"><span class="val" id="hudDay">Day 1</span></div>
+      <div class="epiChip amber" id="hudDayChip" data-ic="moon" tabindex="0"><span class="val" id="hudDay">Day 1</span><span class="sub" id="hudTime"></span></div>
       <div class="epiChip emerald" id="hudCashChip" data-ic="cash" tabindex="0"><span class="val" id="hudCash">$2,400</span></div>
       <div class="epiChip" id="hudStageChip" data-ic="factory" tabindex="0"><span class="val" id="hudStage">Stage 1</span></div>
     </div>
@@ -1890,7 +1893,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (savedAtEl) {
       const sceneLabel = sum.activeScene === "factory" ? "Factory Floor"
         : sum.activeScene === "pitch_room" ? "Detroit Boardroom"
-        : sum.activeScene === "depot_lot" ? "Home Depot Lot"
+        : sum.activeScene === "depot_lot" ? "Home Supply Depot Lot"
         : "Garage";
       savedAtEl.textContent = sceneLabel + " | " + sum.milestoneCount + "/" + sum.milestoneTotal + " Milestones";
     }
@@ -6006,7 +6009,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
       const gate = st.status === "done" ? "Unlocked" : st.status === "active" ? "Next gate" : "Locked";
       return '<button class="epiDot ' + st.status + '" type="button" data-jstep="' + i + '" aria-label="' + HUD.esc(st.label) + '"' +
         ' data-tip-title="' + HUD.esc(st.label) + '" data-tip-badge="' + gate + '" data-tip-icon="' + (st.status === "done" ? "shield" : "target") + '"' +
-        ' data-tip-body="' + HUD.esc(st.unlockCriteria) + '" data-tip-rows="' + HUD.esc(st.actTag + "=" + st.progressText) + '"' +
+        ' data-tip-body="' + HUD.esc(st.unlockCriteria) + '" data-tip-rows="' + HUD.esc(st.actTag + "=" + st.progressText.replace(/\s*\|\s*/g, ", ")) + '"' +
         (st.status === "locked" ? "" : ' data-tip-keys="Click=Go there"') + "></button>";
     }).join("");
 
@@ -6026,7 +6029,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const clock = hudModel.clock;
     const stageName = state.stage === 1 ? "Garage" : state.stage === 2 ? "Machine Shop" : "Tier-1 Plant";
     const dayChip = document.getElementById("hudDayChip");
-    document.getElementById("hudDay").textContent = clock.label;
+    document.getElementById("hudDay").textContent = "Day " + clock.day;
+    document.getElementById("hudTime").textContent = clock.timeLabel;
     dayChip.setAttribute("data-ic", clock.timeOfDay === "night" ? "moon" : "sun");
     dayChip.setAttribute("data-tip-title", "Day " + clock.day + ", " + clock.timeLabel);
     dayChip.setAttribute("data-tip-badge", clock.timeOfDayLabel);
@@ -6244,7 +6248,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     document.getElementById("navMute").textContent = m ? "SFX Off" : "SFX On";
   });
 
-  // ===================== Modular Act 2 Home Depot Parking Lot 3D Bridge =====================
+  // ===================== Modular Act 2 Home Supply Depot Parking Lot 3D Bridge =====================
   const depotLot = window.EPIPHANY_DEPOT_LOT_3D ? window.EPIPHANY_DEPOT_LOT_3D.createDepotLot3D({
     renderer: renderer,
     getSimState: function () { return state; },

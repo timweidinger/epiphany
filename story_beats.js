@@ -219,7 +219,7 @@
       index: 4,
       act: "ACT 2",
       title: "First Day-Labor Crew",
-      subtitle: "Hired your first morning crew from the 6:30 AM Home Depot parking lot.",
+      subtitle: "Hired your first morning crew from the 6:30 AM Home Supply Depot parking lot.",
       sfx: "sfx_milestone",
       check: function (ctx) {
         const s = ctx.simState || {};

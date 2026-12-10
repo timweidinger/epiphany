@@ -1,4 +1,4 @@
-/* Epiphany Act 2: Walkable First-Person 6:30 AM Home Depot Parking Lot 3D Scene */
+/* Epiphany Act 2: Walkable First-Person 6:30 AM Home Supply Depot Parking Lot 3D Scene */
 (function (root, factory) {
   const api = factory(root);
   if (typeof module === "object" && module.exports) {
@@ -1148,7 +1148,7 @@
       return rt;
     }
 
-    // ===================== Build 6:30 AM Home Depot Parking Lot World =====================
+    // ===================== Build 6:30 AM Home Supply Depot Parking Lot World =====================
     function buildEnvironment() {
       const env = new THREE.Group();
       env.name = "depot_lot_env";
@@ -2409,7 +2409,7 @@
               }
               holder.add(inst);
 
-              // Preserve iconic Home Depot contractor lumber stack on the overhead steel lumber rack + neatly nested bed bunk
+              // Preserve iconic Home Supply Depot contractor lumber stack on the overhead steel lumber rack + neatly nested bed bunk
               // while keeping the sculpted wrap-around 3D tail-lights, tailgate handle, chrome step bumper & hitch 100% visible!
               if (hasLumberLoad) {
                 const rackBoardGeo = trackGeo(new THREE.BoxGeometry(0.135, 0.064, 3.08));
@@ -3007,7 +3007,7 @@
       const toastCount = toastHost ? toastHost.childElementCount : 0;
       let sig = vw + "x" + vh + "t" + toastCount + ":";
       for (let i = 0; i < candidateActors.length; i++) {
-        const w = candidateActors[i]._badgeWant;
+        const w = activeCandidateId ? null : candidateActors[i]._badgeWant;
         sig += w ? w.x + "," + w.y + ";" : "-;";
       }
       if (sig === lastBadgeSig) return;
@@ -3016,7 +3016,7 @@
       for (let i = 0; i < candidateActors.length; i++) {
         const a = candidateActors[i];
         if (!a.badgeEl) continue;
-        if (a._badgeWant) {
+        if (a._badgeWant && !activeCandidateId) {
           a.badgeEl.style.display = "inline-flex";
           live.push(a);
         } else {
@@ -3026,7 +3026,7 @@
       const toastBottom = toastCount ? toastHost.getBoundingClientRect().bottom : 0;
       const placed = root.EPI_HUD.declutterLabels(live.map(function (a) {
         return { x: a._badgeWant.x, y: a._badgeWant.y, w: a.badgeEl.offsetWidth, h: a.badgeEl.offsetHeight };
-      }), { left: 8, top: Math.max(60, toastBottom + 6), right: vw - 8, bottom: vh - 60 });
+      }), { left: 8, top: Math.max(60, toastBottom + 6), right: vw - 8, bottom: hudRoot.querySelector(".epiR-bottom").getBoundingClientRect().bottom - 44 });
       for (let i = 0; i < live.length; i++) {
         const el = live[i].badgeEl;
         if (!placed[i].visible) { el.style.display = "none"; continue; }
@@ -3235,6 +3235,9 @@
       }
       playSfx("sfx_metal_pick");
       renderNegCard();
+      // The offer card takes over: clear the wage badges and the prompt now, not on the next frame.
+      if (cachedHudPrompt) cachedHudPrompt.classList.add("hidden");
+      layoutBadges(root.innerWidth, root.innerHeight);
     }
 
     function closeCandidateCard() {
@@ -3747,7 +3750,7 @@
       awningFill.position.set(0.0, 3.85, -5.8);
       scene.add(awningFill);
 
-      // Hero eye-level arrival framing: weathered aggregate asphalt + yellow stripes + sculpted pickup + lifelike crew + Home Depot awning!
+      // Hero eye-level arrival framing: weathered aggregate asphalt + yellow stripes + sculpted pickup + lifelike crew + Home Supply Depot awning!
       fpPos = new THREE.Vector3(0.45, 1.66, 3.65);
       fpYaw = 0.10;
       fpPitch = -0.05;

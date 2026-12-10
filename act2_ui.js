@@ -105,7 +105,7 @@
       ".a2Badges { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }",
       ".a2Tabs {",
       "  display: flex; gap: 6px; padding: 9px 18px; background: #0f161f;",
-      "  border-bottom: 1px solid rgba(186, 204, 224, 0.14); overflow-x: auto;",
+      "  border-bottom: 1px solid rgba(186, 204, 224, 0.14); flex-wrap: wrap;",
       "}",
       ".a2Tab {",
       "  padding: 7px 13px; border-radius: 8px; border: 1px solid rgba(186, 204, 224, 0.16);",
@@ -233,7 +233,7 @@
         '<div class="a2Shell">' +
           '<div class="a2Top">' +
             '<div>' +
-              '<div class="a2Eyebrow">Act 2 | Garage Hustle, Home Depot Crew &amp; Seed Fundraising</div>' +
+              '<div class="a2Eyebrow">Act 2 | Garage Hustle, Home Supply Depot Crew &amp; Seed Fundraising</div>' +
               '<h2 class="a2Title" id="a2HeaderTitle">Day-Labor Operations &amp; Investor Pitch Console</h2>' +
             '</div>' +
             '<div class="a2Badges">' +
@@ -244,7 +244,7 @@
             '</div>' +
           '</div>' +
           '<div class="a2Tabs" id="a2Tabs">' +
-            '<button class="a2Tab active" data-a2tab="lot" type="button">1. Home Depot Lot (6:30 AM)</button>' +
+            '<button class="a2Tab active" data-a2tab="lot" type="button">1. Home Supply Depot Lot (6:30 AM)</button>' +
             '<button class="a2Tab" data-a2tab="floor" type="button">2. Garage Folding Tables</button>' +
             '<button class="a2Tab" data-a2tab="deck" type="button">3. Live Pitch Deck &amp; Metrics</button>' +
             '<button class="a2Tab" data-a2tab="pitch" type="button">4. Investor Pitch Room</button>' +
@@ -274,7 +274,7 @@
         '<div class="epiToastMain" id="act2PilotBannerMain" tabindex="0" data-tip-title="Act 2 unlocked" data-tip-badge="Pilot PO signed" data-tip-icon="crew"' +
           ' data-tip-body="Meridian Auto is waiting on its pilot valves.|Hire helpers at the 6:30 AM Home Supply Depot lot, then pitch investors to fund a real factory.">' +
           '<div class="epiToastTitle">Act 2 unlocked</div>' +
-          '<div class="epiToastText" id="act2PilotBannerText">Meridian Auto is waiting on its pilot valves.</div>' +
+          '<div class="epiToastText" id="act2PilotBannerText">Meridian Auto wants its valves.</div>' +
         '</div>' +
         '<div class="epiToastActs">' +
           '<button id="btnOpenAct2FromBanner" class="epiToastBtn primary" type="button">Open Act 2</button>' +
@@ -591,12 +591,12 @@
     const headerHtml =
       '<div class="a2HeaderBar">' +
         '<div>' +
-          '<div class="a2Eyebrow">6:30 AM | Home Depot Parking Lot (8 Mile &amp; Woodward)</div>' +
+          '<div class="a2Eyebrow">6:30 AM | Home Supply Depot Parking Lot (8 Mile &amp; Woodward)</div>' +
           '<div style="font-size:13px;color:#dbe4ef;margin-top:3px;">Negotiate daily cash wages with local day-laborers and off-shift tradesmen. Lowballing risks walk-offs or high scrap; fair and premium pay lifts reliability.</div>' +
         '</div>' +
         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
           '<span class="a2Pill amber">Folding Tables Filled: ' + crewCount + ' / ' + ACT2.MAX_GARAGE_STATIONS + '</span>' +
-          '<button class="btnPrimary" data-a2act="enter_depot_lot" id="btnDriveToDepotLot" type="button" style="min-height:34px;font-size:12px;padding:0 13px;">Drive to Home Depot Lot (3D)</button>' +
+          '<button class="btnPrimary" data-a2act="enter_depot_lot" id="btnDriveToDepotLot" type="button" style="min-height:34px;font-size:12px;padding:0 13px;">Drive to Home Supply Depot Lot (3D)</button>' +
           '<button class="btnGhost" data-a2act="refresh_lot" type="button" style="min-height:34px;font-size:12px;">Refresh Lot</button>' +
         '</div>' +
       '</div>';
@@ -707,7 +707,7 @@
           '</div>' +
           '<div style="font-size:12px;color:#9fb0c2;">' + esc(st.role) + '</div>' +
           '<div style="font:600 11px/1.3 var(--font-mono);color:#f7c774;">' + esc(st.bonusSummary) + '</div>' +
-          '<button class="btnGhost" data-a2act="go_lot" type="button" style="width:100%;min-height:34px;font-size:12px;margin-top:auto;">Recruit Helper at Home Depot Lot</button>' +
+          '<button class="btnGhost" data-a2act="go_lot" type="button" style="width:100%;min-height:34px;font-size:12px;margin-top:auto;">Recruit Helper at Home Supply Depot Lot</button>' +
         '</div>';
       }
 
@@ -1261,7 +1261,7 @@
         if (act === "refresh_lot") {
           const res = ACT2.refreshDepotPool(state);
           wageDrafts = {};
-          noticeMsg = { text: "Refreshed 6:30 AM Home Depot lot with today's day-laborers.", tone: "" };
+          noticeMsg = { text: "Refreshed 6:30 AM Home Supply Depot lot with today's day-laborers.", tone: "" };
           commitState(res.state, "sfx_metal_pick");
           return;
         }

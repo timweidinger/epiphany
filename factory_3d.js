@@ -5207,7 +5207,7 @@
         chip("bottleneck", "Bottleneck", stats.bottleneckCount, "Machines holding the line back."),
         chip("worn", "Worn", stats.wornCount, "Machines that need maintenance."),
         '</div>',
-        '<div class="fHmDiag ' + diagCls + '" tabindex="0" data-tip-title="Line diagnosis" data-tip-body="' + diagText + '" data-tip-rows="Average utilization=' + Math.round(stats.avgUtilization) + '%|Average health=' + Math.round(stats.avgHealth) + '%">',
+        '<div class="fHmDiag ' + diagCls + '" tabindex="0" data-tip-title="Line diagnosis" data-tip-body="' + root.EPI_HUD.esc(diagText) + '" data-tip-rows="Average utilization=' + Math.round(stats.avgUtilization) + '%|Average health=' + Math.round(stats.avgHealth) + '%">',
         '  <span class="fHmDiagText">' + diagText + '</span>',
         '  ' + focusHtml,
         '</div>'
@@ -7905,6 +7905,8 @@
         ".fHmChip[data-tip-title], .fHmDiag[data-tip-title] { pointer-events: auto; cursor: default; }",
         ".fHmDiagText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
         ".epiBtn.critical { color: #ff8e85; border-color: rgba(255, 86, 76, 0.7); }",
+        "body:has(#fBottleneckBanner:not(.hidden)) { --epi-left-h: 114px; }",
+        "@media (max-width: 699px) { #factoryHud:has(#fInspector:not(.hidden)) .fCross { display: none; } }",
         "@media (max-width: 899px), (max-height: 460px) { .fTileBtn { width: 44px; height: 44px; } }"
       ].join("\n");
       document.head.appendChild(styleEl);
@@ -7921,7 +7923,7 @@
         '  <div class="epiStatus">',
         '    <div class="epiChip emerald" data-ic="cash" tabindex="0" data-tip-title="Cash on hand"><span class="v" id="fKpiCash">$2,400</span></div>',
         '    <div class="epiChip emerald" data-ic="bolt" tabindex="0" data-tip-title="Units per hour" data-tip-body="Finished valves leaving the line each hour."><span class="v" id="fKpiUph">0</span></div>',
-        '    <div class="epiChip" data-ic="pie" tabindex="0" data-tip-title="OEE" data-tip-body="Overall equipment effectiveness across the line."><span class="v" id="fKpiOee">0%</span></div>',
+        '    <div class="epiChip epiOpt" data-ic="pie" tabindex="0" data-tip-title="OEE" data-tip-body="Overall equipment effectiveness across the line."><span class="v" id="fKpiOee">0%</span></div>',
         '    <div class="epiChip amber" id="fStatsChip" data-ic="factory" tabindex="0"><span class="v" id="fKpiStage">Stage 2</span>',
         '      <span hidden id="fKpiParts">0</span><span hidden id="fKpiAgvs">2</span><span hidden id="fKpiStaff">6</span><span hidden id="fKpiMktShare">2.0%</span><span hidden id="fKpiFps">60</span></div>',
         '    <button type="button" class="epiChip amber" id="fBtnOrgHud" data-ic="crew" data-tip-title="Team and hiring" data-tip-keys="Click=Open the org chart">0/6</button>',
@@ -7969,7 +7971,7 @@
         const t = function (id) { const el = document.getElementById(id); return el ? el.textContent : ""; };
         return {
           title: t("fKpiStage") + ": " + (document.getElementById("fKpiStage").dataset.name || ""),
-          rows: [["Market share", t("fKpiMktShare")], ["Live parts", t("fKpiParts")], ["AGVs", t("fKpiAgvs")], ["Staff", t("fKpiStaff")], ["Frames per second", t("fKpiFps")]]
+          rows: [["Units per hour", t("fKpiUph")], ["OEE", t("fKpiOee")], ["Market share", t("fKpiMktShare")], ["Live parts", t("fKpiParts")], ["AGVs", t("fKpiAgvs")], ["Staff", t("fKpiStaff")], ["Frames per second", t("fKpiFps")]]
         };
       });
       K.tip.provide(document.getElementById("fProductGenBar"), function () {
@@ -8092,7 +8094,7 @@
         const it = items[i];
         const cls = "fTileBtn" + (selectedTool === it.id ? " active" : "") + (it.danger ? " danger" : "");
         html += '<button type="button" class="' + cls + '" data-tool="' + it.id + '" data-ic="' + (TOOL_ICONS[it.id] || "nut") + '" aria-label="' + it.name + '"' +
-          ' data-tip-title="' + it.name + '" data-tip-badge="' + it.cost + '" data-tip-body="' + it.desc + '" data-tip-keys="' + it.key + '=Select">' +
+          ' data-tip-title="' + it.name + '" data-tip-badge="' + it.cost + '" data-tip-body="' + root.EPI_HUD.esc(it.desc) + '" data-tip-keys="' + it.key + '=Select">' +
           '<span class="tk">' + it.key + '</span>' +
           "</button>";
       }
@@ -8135,7 +8137,7 @@
         const disc = ci.discountPct > 0 ? (" -" + ci.discountPct + "%") : "";
         const active = activeStampId === st.id ? " active" : "";
         html += '<button type="button" class="fStampBtn' + active + '" data-stamp="' + st.id + '" data-tip-title="' + st.name + '" data-tip-badge="$' + ci.effectiveCost.toLocaleString() + disc + '"' +
-          ' data-tip-icon="layers" data-tip-body="' + st.desc + '" data-tip-rows="Footprint=' + st.dims + ' tiles" data-tip-keys="' + st.hotkey + '=Select the stamp">' +
+          ' data-tip-icon="layers" data-tip-body="' + root.EPI_HUD.esc(st.desc) + '" data-tip-rows="Footprint=' + st.dims + ' tiles" data-tip-keys="' + st.hotkey + '=Select the stamp">' +
           '<span class="sk">' + st.hotkey + '</span>' +
           '<span>' + st.short + '</span>' +
           '</button>';
