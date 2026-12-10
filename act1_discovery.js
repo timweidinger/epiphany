@@ -1416,7 +1416,7 @@
     addItem({ id: "jug", label: "Coolant", mesh: jug, when: function () { return S.done.dye_in && !S.done.coolant_in && !pour && !(held && held.id === "jug"); }, action: function () { take("jug", jug, POUR_CARRY); } });
     addItem({ id: "reservoir", label: "Coolant reservoir", mesh: resHit, when: function () { return !pour && held && ((held.id === "dye" && !S.done.dye_in) || (held.id === "jug" && !S.done.coolant_in)); }, action: function () { startPour(held.id); } });
 
-    addItem({ id: "door", label: "Garage door", mesh: doorHit, when: function () { return S.done.coolant_in && !S.flags.engineOn; }, action: function () { enterStation(STATION_DOOR); } });
+    addItem({ id: "door", label: "Garage door", mesh: doorHit, when: function () { return S.done.coolant_in && !S.flags.engineOn; }, action: function () { doorLatched = false; enterStation(STATION_DOOR); } }); // a fresh press always moves the door, even if the last hold outlasted the close-up
     addItem({ id: "fob", label: "Keys", mesh: fobBody, when: function () { return S.done.coolant_in && !(held && held.id === "fob"); }, action: function () { take("fob", keyGroup, FOB_HOLD); } });
     const carHit = new THREE.Mesh(own(new THREE.BoxGeometry(1.9, 1.3, 4.4)), own(new THREE.MeshBasicMaterial({ visible: false })));
     carHit.position.set(-1.75, 0.75, 0.35); group.add(carHit);
