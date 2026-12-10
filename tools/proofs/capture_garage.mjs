@@ -346,6 +346,7 @@ async function main() {
       ["p16_ship_box", [1.80, 1.62, -1.62], [1.86, 0.95, -2.50]],
       ["p17_ship_box_close", [1.45, 1.22, -2.02], [1.90, 0.99, -2.47]],
       ["p18_shelf_cartons_close", [2.55, 0.95, -2.0], [2.74, 0.45, -2.55]],
+      ["p19_ceiling_paint", [0.3, 1.6, -0.4], [-0.85, 2.55, -1.95]],
     ];
     const ONLY = (process.env.ONLY || "").split(",").filter(Boolean);
     const MODES = (process.env.MODES || "raster,pt").split(",");

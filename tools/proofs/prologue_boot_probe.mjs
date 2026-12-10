@@ -1,5 +1,5 @@
-// Prologue loading check. Usage: PLAYWRIGHT_PATH=... node tools/proofs/prologue_boot_probe.mjs URL on|off [plant|newgame]
-// Optional 4th argument: a screenshot path for the end state. Logs the asset requests at boot with the prologue switch on or off, then either mounts the lot (plant) or
+// Prologue loading check. Usage: PLAYWRIGHT_PATH=... node tools/proofs/prologue_boot_probe.mjs URL on|off [plant|plantmorning|newgame]
+// plantmorning mounts the lot as for the drive home (timeOfDay morning). Optional 4th argument: a screenshot path for the end state. Logs the asset requests at boot with the prologue switch on or off, then either mounts the lot (plant) or
 // starts a new game (newgame) and reports the loading gates and any errors.
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || "playwright");
@@ -18,9 +18,9 @@ const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now()
 const state = () => page.evaluate(() => ({ garage: window.__EPIPHANY__.getGarageGate().stage, prologue: window.__EPIPHANY__.getPrologueLoading() }));
 await until(() => false, 12000);
 const out = { switch: sw, boot: await state(), bootRequests: reqs.slice() };
-if (action === "plant") {
+if (action === "plant" || action === "plantmorning") {
   out.enterMs = await page.evaluate(() => Math.round(performance.now()));
-  await page.evaluate(() => window.__EPIPHANY__.plant.enter("plant_lot"));
+  await page.evaluate((m) => window.__EPIPHANY__.plant.enter("plant_lot", m ? { timeOfDay: "morning" } : undefined), action === "plantmorning");
   await until(() => { const p = window.__EPIPHANY__.getPrologueLoading(); return p && p.plantGate && p.plantGate.ready; }, 120000);
   out.after = await state();
 } else if (action === "newgame") {

@@ -879,6 +879,25 @@ test("createSpaceLoader loads a prologue space behind its gate and fetches the n
   assert.deepEqual(loader.getStats().prefetched, ["lot", "interior", "garage"]);
 });
 
+test("createSpaceLoader fetches a variant's extra files only for that variant: the road comes with the morning lot", async () => {
+  const fetched = [];
+  const cache = PERF.createAssetPreloadCache({ fetch: (url) => { fetched.push(url); return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)), headers: { get: () => null } }); } });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const loader = PERF.createSpaceLoader({
+    cache: cache,
+    spaces: { lot: { files: ["assets/lot.glb"], variants: { night: ["assets/lot_walk.json"], morning: ["assets/lot_walk_morning.json", "assets/road.glb"] } } },
+    phases: { lot: { space: "lot", variant: "night" }, to_car: { space: "lot", variant: "night", prefetch: [{ space: "lot", variant: "morning" }] } }
+  });
+  assert.deepEqual(loader.filesFor("lot", "morning"), ["assets/lot.glb", "assets/lot_walk_morning.json", "assets/road.glb"]);
+  loader.onPhase("lot");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.ok(!fetched.includes("assets/road.glb"), "the night lot does not download the road");
+  loader.onPhase("to_car");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.ok(fetched.includes("assets/road.glb"), "walking to the car fetches the morning lot's road ahead");
+  assert.deepEqual(loader.getStats().prefetched, ["lot:night", "lot:night", "lot:morning"]);
+});
+
 test("Space gates free their GPU compile target: entering lot and entrance repeatedly leaves no textures behind", async () => {
   const live = new Set();
   class RT { constructor() { live.add(this); } dispose() { live.delete(this); } }
