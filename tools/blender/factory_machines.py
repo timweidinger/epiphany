@@ -360,7 +360,7 @@ def _build_warning_decal_image(name):
 
 
 def _build_carton_variant_maps(variant_idx):
-    """Builds 4 visually distinct weathered corrugated kraft cardboard carton PBR texture sets."""
+    """Builds 4 visually distinct weathered corrugated kraft cardboard carton PBR texture sets (albedo, ORM with tape sheen, normal)."""
     s = 256
     yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
     seed_base = 812 + variant_idx * 97
@@ -368,7 +368,7 @@ def _build_carton_variant_maps(variant_idx):
     wear = _fbm(s, [4, 10, 24], seed_base + 31)
     flute = np.sin(xx * (2.0 * math.pi * 32.0 / s)) * 0.5 + 0.5
 
-    # Distinct kraft cardboard dye lots + organic handling smudges and corner wear
+    # Distinct kraft cardboard dye lots + organic handling smudges and corner crush wear
     palettes = [
         (0.57, 0.43, 0.27),  # Variant A: classic warm corrugated kraft
         (0.47, 0.35, 0.22),  # Variant B: darker recycled kraft with grime
@@ -377,14 +377,19 @@ def _build_carton_variant_maps(variant_idx):
     ]
     r0, g0, b0 = palettes[variant_idx % 4]
     smudge = np.clip((wear - 0.54) * 2.2, 0.0, 1.0) * (0.14 if variant_idx == 1 else 0.09)
-    # Corner/edge crush darkening for organic lived-in shipping box feel
+    # Corner/edge crush darkening and handling creases for organic lived-in shipping box feel
     edge_dist = np.minimum(np.minimum(xx, s - 1 - xx), np.minimum(yy, s - 1 - yy)) / float(s)
-    edge_wear = np.clip((0.08 - edge_dist) / 0.08, 0.0, 1.0) * 0.14
+    edge_wear = np.clip((0.095 - edge_dist) / 0.095, 0.0, 1.0) * 0.16
+    corner_d = np.minimum(
+        np.minimum(np.hypot(xx, yy), np.hypot(s - 1 - xx, yy)),
+        np.minimum(np.hypot(xx, s - 1 - yy), np.hypot(s - 1 - xx, s - 1 - yy)),
+    ) / float(s)
+    corner_crush = np.clip((0.16 - corner_d) / 0.16, 0.0, 1.0) ** 1.5 * 0.14
 
     base = np.zeros((s, s, 3), dtype=np.float32)
-    base[:, :, 0] = np.clip(r0 + (fiber - 0.5) * 0.11 + (flute - 0.5) * 0.022 - smudge - edge_wear, 0.14, 0.78)
-    base[:, :, 1] = np.clip(g0 + (fiber - 0.5) * 0.09 + (flute - 0.5) * 0.018 - smudge * 0.85 - edge_wear * 0.85, 0.10, 0.66)
-    base[:, :, 2] = np.clip(b0 + (fiber - 0.5) * 0.06 + (flute - 0.5) * 0.012 - smudge * 0.65 - edge_wear * 0.70, 0.06, 0.48)
+    base[:, :, 0] = np.clip(r0 + (fiber - 0.5) * 0.11 + (flute - 0.5) * 0.022 - smudge - edge_wear - corner_crush, 0.14, 0.78)
+    base[:, :, 1] = np.clip(g0 + (fiber - 0.5) * 0.09 + (flute - 0.5) * 0.018 - smudge * 0.85 - edge_wear * 0.85 - corner_crush * 0.85, 0.10, 0.66)
+    base[:, :, 2] = np.clip(b0 + (fiber - 0.5) * 0.06 + (flute - 0.5) * 0.012 - smudge * 0.65 - edge_wear * 0.70 - corner_crush * 0.70, 0.06, 0.48)
 
     # Fold crease line + dark carton box flap borders
     _draw_rect(base, 0, 0, s, 5, (0.28, 0.20, 0.12))
@@ -392,16 +397,28 @@ def _build_carton_variant_maps(variant_idx):
     _draw_rect(base, 0, 0, 5, s, (0.28, 0.20, 0.12))
     _draw_rect(base, s - 5, 0, s, s, (0.28, 0.20, 0.12))
 
-    crease_bump = np.zeros((s, s), dtype=np.float32)
+    # Matte fibrous cardboard roughness base (0.85..0.94); packing tape & straps carve distinct satin-glossy sheen!
+    rough = np.clip(0.87 + (fiber - 0.5) * 0.09 + corner_crush * 0.14 - smudge * 0.06, 0.76, 0.95)
+    crease_bump = -corner_crush * 1.45 - np.clip((0.045 - edge_dist) / 0.045, 0.0, 1.0) * 0.22
     rng = np.random.default_rng(771 + variant_idx * 53)
 
+    def _set_rough_rect(x0, y0, x1, y1, r_val):
+        ix0, ix1 = max(0, int(x0)), min(s, int(x1))
+        by0, by1 = max(0, s - int(y1)), min(s, s - int(y0))
+        if ix1 > ix0 and by1 > by0:
+            rough[by0:by1, ix0:ix1] = r_val
+
     if variant_idx == 0:
-        # Variant A: horizontal brown reinforced paper tape + twin black straps + modest upper-right manifest tag
-        _draw_rect(base, 5, 10, s - 5, 32, (0.64, 0.52, 0.34))
+        # Variant A: horizontal glossy-tan BOPP packing tape + twin black straps + modest upper-right manifest tag
+        _draw_rect(base, 5, 10, s - 5, 34, (0.66, 0.54, 0.36))
+        _set_rough_rect(5, 10, s - 5, 34, 0.30)
         _draw_rect(base, 44, 0, 53, s, (0.07, 0.08, 0.09))
         _draw_rect(base, s - 53, 0, s - 44, s, (0.07, 0.08, 0.09))
+        _set_rough_rect(44, 0, 53, s, 0.36)
+        _set_rough_rect(s - 53, 0, s - 44, s, 0.36)
         # Modest off-center thermal shipping label (NOT giant stamped poster!)
         _draw_rect(base, 118, 56, 204, 152, (0.90, 0.90, 0.88))
+        _set_rough_rect(118, 56, 204, 152, 0.62)
         _draw_rect(base, 118, 56, 204, 74, (0.10, 0.12, 0.15))
         _draw_text(base, 122, 60, "TL-8204", 2, (0.94, 0.94, 0.92))
         _draw_text(base, 122, 82, "LOT 41A", 1, (0.14, 0.16, 0.18))
@@ -411,20 +428,25 @@ def _build_carton_variant_maps(variant_idx):
             bw = int(rng.choice([2, 3, 4]))
             _draw_rect(base, bx, 116, bx + bw, 144, (0.08, 0.09, 0.10))
             bx += bw + int(rng.choice([2, 3]))
-        crease_bump[10:32, :] += 0.18
+        crease_bump[s - 34:s - 10, :] += 0.22
+        crease_bump += np.exp(-((yy - 68.0 + (xx - 64.0) * 0.22) ** 2) / 26.0) * 0.34
     elif variant_idx == 1:
-        # Variant B: tan H-pattern packing tape + black ink industrial stencil (ZERO white sticker!)
+        # Variant B: tan H-pattern packing tape with satin sheen + black ink industrial stencil (ZERO white sticker!)
         _draw_rect(base, 6, 8, s - 6, 26, (0.62, 0.50, 0.33))
         _draw_rect(base, 6, s - 26, s - 6, s - 8, (0.60, 0.48, 0.32))
         _draw_rect(base, s // 2 - 11, 26, s // 2 + 11, s - 26, (0.61, 0.49, 0.32))
+        _set_rough_rect(6, 8, s - 6, 26, 0.34)
+        _set_rough_rect(6, s - 26, s - 6, s - 8, 0.34)
+        _set_rough_rect(s // 2 - 11, 26, s // 2 + 11, s - 26, 0.32)
         # Dark stencil ink markings (classic Tier-1 bulk corrugated carton)
         _draw_text(base, 26, 62, "6061-T6", 3, (0.16, 0.13, 0.10))
         _draw_text(base, 26, 102, "24 PCS / LOT", 2, (0.18, 0.14, 0.11))
         _draw_text(base, 26, 134, "BAY 04 SHIP", 2, (0.20, 0.16, 0.12))
-        # Subtle shipping crease dent across lower panel
-        crease_bump += np.exp(-((yy - 185.0 + (xx - 128.0) * 0.14) ** 2) / 28.0) * 0.45
+        # Subtle shipping crease dent across lower panel + corner pinch
+        crease_bump += np.exp(-((yy - 185.0 + (xx - 128.0) * 0.14) ** 2) / 28.0) * 0.48
+        crease_bump -= np.exp(-((yy - 42.0 - (xx - 208.0) * 0.32) ** 2) / 36.0) * 0.36
     elif variant_idx == 2:
-        # Variant C: twin black polypropylene straps + compact left barcode tag + yellow QC pass dot
+        # Variant C: twin black polypropylene straps + compact left barcode tag + glossy stretch-wrap over kraft
         _draw_rect(base, 54, 0, 62, s, (0.06, 0.07, 0.08))
         _draw_rect(base, s - 62, 0, s - 54, s, (0.06, 0.07, 0.08))
         _draw_rect(base, 6, 118, s - 6, 136, (0.69, 0.58, 0.40))
@@ -438,11 +460,17 @@ def _build_carton_variant_maps(variant_idx):
         # Small yellow QC pass inspection sticker
         q_dist = np.sqrt((xx - 178.0) ** 2 + (yy - 78.0) ** 2)
         base[q_dist < 14.0] = (0.86, 0.68, 0.14)
-        crease_bump[118:136, :] += 0.14
+        # Taut polyethylene stretch-wrap sheen across entire carton with slight wrinkle waves
+        wrap_wave = np.sin((xx * 0.4 + yy * 1.1) * (2.0 * math.pi * 5.0 / s)) * 0.5 + 0.5
+        rough = np.clip(0.32 + wrap_wave * 0.12 + (fiber - 0.5) * 0.06, 0.26, 0.48)
+        crease_bump[s - 136:s - 118, :] += 0.18
+        crease_bump += (wrap_wave - 0.5) * 0.14
     else:
-        # Variant D: single vertical clear-tan seam tape + bottom-left thermal label + weight stencil
-        _draw_rect(base, s // 2 - 12, 6, s // 2 + 12, s - 6, (0.64, 0.52, 0.35))
+        # Variant D: single vertical clear-tan seam tape (glossy sheen!) + bottom-left thermal label + weight stencil
+        _draw_rect(base, s // 2 - 12, 6, s // 2 + 12, s - 6, (0.65, 0.53, 0.36))
+        _set_rough_rect(s // 2 - 12, 6, s // 2 + 12, s - 6, 0.28)
         _draw_rect(base, 24, 132, 114, 214, (0.89, 0.88, 0.85))
+        _set_rough_rect(24, 132, 114, 214, 0.60)
         _draw_text(base, 30, 140, "SHIP-D05", 1, (0.12, 0.14, 0.16))
         _draw_text(base, 30, 156, "18.4 KG", 1, (0.16, 0.18, 0.20))
         bx = 30
@@ -452,12 +480,22 @@ def _build_carton_variant_maps(variant_idx):
             bx += bw + int(rng.choice([2, 3]))
         _draw_text(base, 142, 64, "DRY", 3, (0.18, 0.14, 0.10))
         _draw_text(base, 142, 102, "18.4KG", 2, (0.20, 0.16, 0.12))
-        crease_bump += np.exp(-((yy - 82.0 - (xx - 90.0) * 0.18) ** 2) / 34.0) * 0.38
+        crease_bump += np.exp(-((yy - 82.0 - (xx - 90.0) * 0.18) ** 2) / 34.0) * 0.42
+        crease_bump[:, s // 2 - 12:s // 2 + 12] += 0.16
 
-    h_map = np.clip(flute * 0.35 + fiber * 0.45 + crease_bump * 0.40, 0.0, 1.0)
-    nrm = _height_to_normal(h_map, strength=2.1)
+    orm = np.stack([
+        np.clip(1.0 - corner_crush * 0.85 - edge_wear * 0.55, 0.65, 1.0),
+        np.clip(rough, 0.24, 0.95),
+        np.full((s, s), 0.02, dtype=np.float32),
+    ], axis=-1)
+    h_map = np.clip(flute * 0.30 + fiber * 0.40 + crease_bump * 0.45 + 0.12, 0.0, 1.0)
+    nrm = _height_to_normal(h_map, strength=2.2)
     tag = chr(ord("a") + variant_idx)
-    return _make_image(f"tex_carton_{tag}_alb", base, "sRGB"), _make_image(f"tex_carton_{tag}_norm", nrm, "Non-Color")
+    return (
+        _make_image(f"tex_carton_{tag}_alb", base, "sRGB"),
+        _make_image(f"tex_carton_{tag}_orm", orm, "Non-Color"),
+        _make_image(f"tex_carton_{tag}_norm", nrm, "Non-Color"),
+    )
 
 
 def _build_cnc_keypad_image(name):
@@ -588,37 +626,42 @@ def build_materials():
         normal_img=st_nrm_img,
         normal_strength=0.22,
     )
-    # 1b. Weathered Brushed 316 Stainless Cabinet Patina (brighter brushed 316 silver, hand smudges, oil patina, weld heat tint & plinth grime!)
+    # 1b. Silky Brushed 316 Stainless Cabinet Patina (broad organic water/oil smudges & weld heat-tint, ZERO fine stipple/moire!)
     yy_sp, xx_sp = np.mgrid[0:s5, 0:s5].astype(np.float32)
-    water_spots = np.clip((_fbm(s5, [8, 22, 54], 141) - 0.50) * 2.5, 0.0, 1.0)
-    oil_smudge = np.clip((_fbm(s5, [4, 12, 26], 157) - 0.52) * 2.4, 0.0, 1.0)
-    seam_ao_v = np.exp(-((yy_sp - 16.0) / 16.0) ** 2) + np.exp(-((yy_sp - (s5 - 16.0)) / 16.0) ** 2)
-    seam_ao_h = np.exp(-((xx_sp - 16.0) / 16.0) ** 2) + np.exp(-((xx_sp - (s5 - 16.0)) / 16.0) ** 2)
-    seam_ao = np.clip((seam_ao_v + seam_ao_h) * 0.28, 0.0, 0.34)
+    water_spots = np.clip((_fbm(s5, [4, 10], 141) - 0.50) * 2.3, 0.0, 1.0)
+    oil_smudge = np.clip((_fbm(s5, [3, 8], 157) - 0.52) * 2.2, 0.0, 1.0)
+    seam_ao_v = np.exp(-((yy_sp - 16.0) / 18.0) ** 2) + np.exp(-((yy_sp - (s5 - 16.0)) / 18.0) ** 2)
+    seam_ao_h = np.exp(-((xx_sp - 16.0) / 18.0) ** 2) + np.exp(-((xx_sp - (s5 - 16.0)) / 18.0) ** 2)
+    seam_ao = np.clip((seam_ao_v + seam_ao_h) * 0.24, 0.0, 0.30)
     # Subtle warm TIG weld straw-tint near cabinet panel edges + realistic dark lower plinth splash grime
     weld_tint = np.clip(seam_ao * 0.85, 0.0, 0.18)
-    plinth_grime = np.clip((1.0 - yy_sp / (s5 * 0.24)), 0.0, 1.0) ** 1.45 * 0.26
-    drip_streak = np.clip((_tile_noise(s5, 48, 149) - 0.54) * 2.0, 0.0, 1.0) * (1.0 - yy_sp / float(s5)) * 0.14
-    sp_base_r = np.clip(st_alb[:, :, 0] * 1.18 + 0.04, 0.42, 0.82)
-    sp_base_g = np.clip(st_alb[:, :, 1] * 1.16 + 0.03, 0.42, 0.81)
-    sp_base_b = np.clip(st_alb[:, :, 2] * 1.13 + 0.02, 0.40, 0.79)
+    plinth_grime = np.clip((1.0 - yy_sp / (s5 * 0.24)), 0.0, 1.0) ** 1.45 * 0.24
+    # Smooth low-frequency satin steel grain (horizontal directional smooth eliminates all high-frequency stipple!)
+    st_smooth = np.zeros_like(st_alb[:, :, 0])
+    for dx_s in range(-5, 6):
+        st_smooth += np.roll(st_alb[:, :, 0], dx_s, axis=1)
+    st_smooth /= 11.0
+    panel_wave = _fbm(s5, [3, 7], 163)
+    sp_base_r = np.clip(st_smooth * 1.16 + 0.05 + (panel_wave - 0.5) * 0.05, 0.42, 0.82)
+    sp_base_g = np.clip(st_smooth * 1.15 + 0.04 + (panel_wave - 0.5) * 0.05, 0.42, 0.81)
+    sp_base_b = np.clip(st_smooth * 1.13 + 0.03 + (panel_wave - 0.5) * 0.04, 0.40, 0.79)
     sp_alb = np.stack([
-        np.clip(sp_base_r * (1.0 - seam_ao - plinth_grime) - water_spots * 0.09 - oil_smudge * 0.10 - drip_streak * 0.09 + weld_tint * 0.11, 0.18, 0.82),
-        np.clip(sp_base_g * (1.0 - seam_ao - plinth_grime) - water_spots * 0.10 - oil_smudge * 0.10 - drip_streak * 0.10 + weld_tint * 0.05, 0.18, 0.81),
-        np.clip(sp_base_b * (1.0 - seam_ao - plinth_grime) - water_spots * 0.11 - oil_smudge * 0.09 - drip_streak * 0.09 - weld_tint * 0.05, 0.17, 0.80),
+        np.clip(sp_base_r * (1.0 - seam_ao - plinth_grime) - water_spots * 0.08 - oil_smudge * 0.09 + weld_tint * 0.12, 0.20, 0.82),
+        np.clip(sp_base_g * (1.0 - seam_ao - plinth_grime) - water_spots * 0.09 - oil_smudge * 0.09 + weld_tint * 0.06, 0.20, 0.81),
+        np.clip(sp_base_b * (1.0 - seam_ao - plinth_grime) - water_spots * 0.10 - oil_smudge * 0.08 - weld_tint * 0.04, 0.19, 0.80),
     ], axis=-1)
     sp_orm = np.stack([
-        np.clip(1.0 - seam_ao * 1.15 - plinth_grime * 0.9, 0.48, 1.0),
-        np.clip(st_orm[:, :, 1] * 0.92 + water_spots * 0.24 + oil_smudge * 0.18 + drip_streak * 0.20 + plinth_grime * 0.36 + seam_ao * 0.14, 0.20, 0.74),
-        np.clip(0.90 - water_spots * 0.22 - oil_smudge * 0.18 - plinth_grime * 0.42 - drip_streak * 0.16, 0.36, 0.92),
+        np.clip(1.0 - seam_ao * 1.10 - plinth_grime * 0.85, 0.52, 1.0),
+        np.clip(0.28 + (1.0 - panel_wave) * 0.08 + water_spots * 0.22 + oil_smudge * 0.18 + plinth_grime * 0.34 + seam_ao * 0.12, 0.22, 0.68),
+        np.clip(0.90 - water_spots * 0.18 - oil_smudge * 0.16 - plinth_grime * 0.38, 0.42, 0.92),
     ], axis=-1)
-    sp_h = np.clip((st_alb[:, :, 0] - 0.45) * 1.5 + 0.5 - water_spots * 0.18 - oil_smudge * 0.12 - seam_ao * 0.35, 0.0, 1.0)
+    sp_h = np.clip(0.5 + (panel_wave - 0.5) * 0.32 + (st_smooth - 0.55) * 0.42 - seam_ao * 0.18, 0.0, 1.0)
     mats["stainless_patina"] = make_pbr_mat(
         "mat_stainless_patina",
         base_img=_make_image("tex_stainless_patina_alb", sp_alb, "sRGB"),
         orm_img=_make_image("tex_stainless_patina_orm", sp_orm, "Non-Color"),
-        normal_img=_make_image("tex_stainless_patina_norm", _height_to_normal(sp_h, 1.65), "Non-Color"),
-        normal_strength=0.38,
+        normal_img=_make_image("tex_stainless_patina_norm", _height_to_normal(sp_h, 0.72), "Non-Color"),
+        normal_strength=0.14,
     )
     mats["chrome"] = make_pbr_mat(
         "mat_chrome_polished",
@@ -792,8 +835,30 @@ def build_materials():
         clearcoat=0.35,
         coat_roughness=0.26,
     )
+    # 5b. Scuffed Industrial Safety-Orange Enamel for Heavy Gantry Palletizer Frame (edge chips & baseplate grease!)
+    fo_scuff = np.clip((_fbm(s2, [6, 16, 36], 337) - 0.60) * 3.2, 0.0, 1.0)
+    fo_grime = np.clip((1.0 - yy_by / (s2 * 0.32)), 0.0, 1.0) ** 1.4 * 0.32
+    fos_alb = np.stack([
+        np.clip(fo_alb[:, :, 0] * (1.0 - fo_grime * 0.55) - fo_scuff * 0.48, 0.18, 0.94),
+        np.clip(fo_alb[:, :, 1] * (1.0 - fo_grime * 0.50) - fo_scuff * 0.08 + fo_scuff * 0.12, 0.12, 0.46),
+        np.clip(fo_alb[:, :, 2] * (1.0 - fo_grime * 0.35) + fo_scuff * 0.24, 0.02, 0.36),
+    ], axis=-1)
+    fos_orm = np.stack([
+        np.clip(1.0 - fo_grime * 0.55, 0.68, 1.0),
+        np.clip(0.34 + fo_grime * 0.36 - fo_scuff * 0.10, 0.20, 0.76),
+        np.clip(0.18 + fo_scuff * 0.60 - fo_grime * 0.08, 0.08, 0.80),
+    ], axis=-1)
+    mats["fanuc_orange_scuffed"] = make_pbr_mat(
+        "mat_fanuc_orange_scuffed",
+        base_img=_make_image("tex_fanuc_scuff_alb", fos_alb, "sRGB"),
+        orm_img=_make_image("tex_fanuc_scuff_orm", fos_orm, "Non-Color"),
+        normal_img=_make_image("tex_fanuc_scuff_norm", _height_to_normal(np.clip(en_norm - fo_scuff * 0.34, 0.0, 1.0), 2.1), "Non-Color"),
+        normal_strength=0.36,
+        clearcoat=0.22,
+        coat_roughness=0.34,
+    )
 
-    # 6. Industrial Rack Blue, Coolant Blue & Deep Crimson Scrap Bin
+    # 6. Industrial Rack Blue, Muted Coolant Slate & Deep Crimson Scrap Bin
     mats["rack_blue"] = make_pbr_mat(
         "mat_rack_blue",
         base_rgb=(0.08, 0.24, 0.44),
@@ -806,9 +871,9 @@ def build_materials():
     )
     mats["nozzle_blue"] = make_pbr_mat(
         "mat_nozzle_blue",
-        base_rgb=(0.07, 0.36, 0.72),
-        roughness=0.30,
-        metallic=0.08,
+        base_rgb=(0.04, 0.14, 0.24),
+        roughness=0.52,
+        metallic=0.22,
     )
     # Realistic industrial muted SMC steel-blue FRL regulator housing (#2c5878 in sRGB -> linear 0.025, 0.098, 0.188)
     mats["frl_blue"] = make_pbr_mat(
@@ -819,7 +884,7 @@ def build_materials():
         metallic=0.18,
         normal_strength=0.22,
     )
-    # Wet dark industrial neoprene wash-tunnel strip curtain flaps
+    # Wet dark industrial neoprene wash-tunnel drip seal gasket
     mats["rubber_wet"] = make_pbr_mat(
         "mat_rubber_wet",
         base_rgb=(0.028, 0.030, 0.034),
@@ -827,6 +892,31 @@ def build_materials():
         metallic=0.04,
         clearcoat=0.65,
         coat_roughness=0.18,
+    )
+    # Semi-translucent smoky-clear industrial ribbed PVC strip curtain (alpha 0.42, vertical anti-scratch ribs, bottom wear mist!)
+    s_pvc = 256
+    yy_pv, xx_pv = np.mgrid[0:s_pvc, 0:s_pvc].astype(np.float32)
+    u_pv = xx_pv / float(s_pvc)
+    v_pv = yy_pv / float(s_pvc)  # 0 = bottom tip, 1 = top header clamp
+    pvc_ribs = np.sin(u_pv * 2.0 * math.pi * 8.0) * 0.5 + 0.5
+    pvc_edge = np.clip((0.09 - np.minimum(u_pv, 1.0 - u_pv)) / 0.09, 0.0, 1.0)
+    pvc_mist = np.clip((0.35 - v_pv) / 0.35, 0.0, 1.0) ** 1.3 * 0.14 + _fbm(s_pvc, [4, 10], 813) * 0.08
+    pvc_alb = np.stack([
+        np.clip(0.74 + pvc_mist * 0.45 - pvc_edge * 0.14 + (pvc_ribs - 0.5) * 0.05, 0.48, 0.90),
+        np.clip(0.79 + pvc_mist * 0.42 - pvc_edge * 0.13 + (pvc_ribs - 0.5) * 0.05, 0.52, 0.92),
+        np.clip(0.82 + pvc_mist * 0.38 - pvc_edge * 0.12 + (pvc_ribs - 0.5) * 0.05, 0.54, 0.94),
+    ], axis=-1)
+    pvc_h = np.clip(0.50 + (pvc_ribs - 0.5) * 0.55 + pvc_edge * 0.25, 0.0, 1.0)
+    mats["pvc_curtain"] = make_pbr_mat(
+        "mat_pvc_curtain",
+        base_img=_make_image("tex_pvc_curtain_alb", pvc_alb, "sRGB"),
+        normal_img=_make_image("tex_pvc_curtain_norm", _height_to_normal(pvc_h, 1.8), "Non-Color"),
+        roughness=0.16,
+        metallic=0.02,
+        normal_strength=0.34,
+        clearcoat=0.72,
+        coat_roughness=0.12,
+        alpha=0.42,
     )
     # Clear polycarbonate pneumatic FRL filter/lubricator bowl
     mats["glass_polycarb"] = make_pbr_mat(
@@ -836,14 +926,14 @@ def build_materials():
         metallic=0.06,
         alpha=0.32,
     )
-    # Subtle recessed stainless wash-chamber interior inspection bounce light
+    # Diffuse soft recessed stainless wash-chamber interior inspection strip (zero harsh spotlight hotspot!)
     mats["wash_chamber_light"] = make_pbr_mat(
         "mat_wash_chamber_light",
-        base_rgb=(0.86, 0.91, 0.96),
-        roughness=0.22,
+        base_rgb=(0.88, 0.90, 0.92),
+        roughness=0.34,
         metallic=0.0,
-        emissive_rgb=(0.78, 0.85, 0.92),
-        emissive_strength=1.45,
+        emissive_rgb=(0.82, 0.86, 0.90),
+        emissive_strength=0.58,
     )
     mats["scrap_red"] = make_pbr_mat(
         "mat_scrap_red",
@@ -872,7 +962,7 @@ def build_materials():
         normal_strength=0.48,
     )
 
-    # 8. Molded Vulcanized Rubber / Corrugated Cable Dress-Pack Conduit
+    # 8. Molded Vulcanized Rubber / Corrugated Cable Dress-Pack Conduit + Scuffed AGV Bumper Rubber
     rib_h = (np.sin(yy2 * (2.0 * math.pi * 16.0 / s2)) * 0.5 + 0.5) * 0.70 + _fbm(s2, [12, 32], 404) * 0.30
     mats["rubber"] = make_pbr_mat(
         "mat_rubber_ribbed",
@@ -881,6 +971,25 @@ def build_materials():
         roughness=0.84,
         metallic=0.04,
         normal_strength=0.58,
+    )
+    rb_scuff = np.clip((_fbm(s2, [5, 14, 34], 419) - 0.55) * 2.8, 0.0, 1.0)
+    rb_dust = np.clip((1.0 - yy2 / (s2 * 0.42)), 0.0, 1.0) ** 1.3 * 0.14
+    rb_alb = np.stack([
+        np.clip(0.055 + rb_scuff * 0.12 + rb_dust * 0.16, 0.03, 0.24),
+        np.clip(0.060 + rb_scuff * 0.12 + rb_dust * 0.16, 0.03, 0.24),
+        np.clip(0.065 + rb_scuff * 0.11 + rb_dust * 0.14, 0.03, 0.23),
+    ], axis=-1)
+    rb_orm = np.stack([
+        np.clip(1.0 - rb_dust * 0.4, 0.78, 1.0),
+        np.clip(0.84 - rb_scuff * 0.16 + rb_dust * 0.10, 0.62, 0.94),
+        np.full((s2, s2), 0.03, dtype=np.float32),
+    ], axis=-1)
+    mats["rubber_bumper_scuffed"] = make_pbr_mat(
+        "mat_rubber_bumper_scuffed",
+        base_img=_make_image("tex_rubber_bumper_alb", rb_alb, "sRGB"),
+        orm_img=_make_image("tex_rubber_bumper_orm", rb_orm, "Non-Color"),
+        normal_img=_make_image("tex_rubber_bumper_norm", _height_to_normal(np.clip(rib_h * 0.45 + rb_scuff * 0.55, 0.0, 1.0), 1.8), "Non-Color"),
+        normal_strength=0.38,
     )
 
     # 9. Wide Anti-Aliased Hazard Chevron Stripes (smooth blended edges to eliminate grazing shimmer!)
@@ -921,19 +1030,20 @@ def build_materials():
         normal_strength=0.52,
     )
 
-    # 11. 4 Visually Distinct Corrugated Kraft Shipping Carton Variants (kills cloned Meridian Auto tell!)
+    # 11. 4 Visually Distinct Corrugated Kraft Shipping Carton Variants (with tape sheen ORM & crushed creases!)
     for ci, cname in enumerate(("carton_a", "carton_b", "carton_c", "carton_d")):
-        c_alb, c_nrm = _build_carton_variant_maps(ci)
+        c_alb, c_orm, c_nrm = _build_carton_variant_maps(ci)
         # Variant C simulates taut glossy polyethylene pallet stretch-wrap over kraft cardboard
         is_wrapped = (ci == 2)
         mats[cname] = make_pbr_mat(
             f"mat_{cname}",
             base_img=c_alb,
+            orm_img=c_orm,
             normal_img=c_nrm,
-            roughness=0.34 if is_wrapped else (0.82 + (ci % 2) * 0.05),
-            metallic=0.02,
-            normal_strength=0.44,
-            clearcoat=0.58 if is_wrapped else 0.0,
+            roughness=1.0,
+            metallic=1.0,
+            normal_strength=0.46,
+            clearcoat=0.52 if is_wrapped else 0.0,
             coat_roughness=0.14 if is_wrapped else 0.25,
         )
     mats["carton"] = mats["carton_a"]
@@ -1029,8 +1139,8 @@ def build_materials():
         "mat_cnc_swarf",
         base_img=_make_image("tex_cnc_swarf_alb", sw_alb, "sRGB"),
         orm_img=_make_image("tex_cnc_swarf_orm", sw_orm, "Non-Color"),
-        normal_img=_make_image("tex_cnc_swarf_norm", _height_to_normal(sw_h, 4.6), "Non-Color"),
-        normal_strength=0.95,
+        normal_img=_make_image("tex_cnc_swarf_norm", _height_to_normal(sw_h, 1.4), "Non-Color"),
+        normal_strength=0.26,
     )
     # Daylight-emitting frosted industrial wired-glass dock vision lite (cool-white overcast Michigan daylight #e6eff8 / #cfe0f2)
     s_df = 128
@@ -1069,11 +1179,11 @@ def build_materials():
     )
     mats["led_worklight"] = make_pbr_mat(
         "mat_led_worklight",
-        base_rgb=(1.0, 0.92, 0.78),
-        roughness=0.16,
+        base_rgb=(0.98, 0.96, 0.91),
+        roughness=0.22,
         metallic=0.0,
-        emissive_rgb=(1.0, 0.86, 0.60),
-        emissive_strength=1.85,
+        emissive_rgb=(0.98, 0.93, 0.84),
+        emissive_strength=1.65,
     )
     # Restrained translucent polycarbonate industrial stack-light & indicator LED domes (<= 1.05, zero neon bloom!)
     mats["led_cyan"] = make_pbr_mat(
@@ -1400,27 +1510,25 @@ def build_materials():
         normal_strength=0.62,
     )
 
-    # 18. Weathered Galvanized Painted Steel for Real 3D Stepped Dock Door Slats (ZERO fake baked grid lines!)
+    # 18. Weathered Galvanized Painted Steel for Real 3D Stepped Dock Door Slats (smooth low-freq weathering, ZERO horizontal moire!)
     s_dd = 512
     dd_img = np.zeros((s_dd, s_dd, 3), dtype=np.float32)
-    dd_grime = _fbm(s_dd, [4, 12, 32], 883)
-    dd_streaks = _tile_noise(s_dd, 32, 889) * 0.55 + _tile_noise(s_dd, 64, 891) * 0.45
-    yy_dd, xx_dd = np.mgrid[0:s_dd, 0:s_dd].astype(np.float32)
-    # Fine horizontal roll-formed galvanized steel texture + subtle vertical rain/grime drip weathering
-    horiz_roll = np.sin(yy_dd * (2.0 * math.pi * 24.0 / s_dd)) * 0.012
-    scuff_dirt = np.clip((dd_grime - 0.44) * 1.8, 0.0, 1.0) * 0.18 + (dd_streaks - 0.5) * 0.07
-    base_val = np.clip(0.60 + horiz_roll - scuff_dirt, 0.26, 0.72)
+    dd_grime = _fbm(s_dd, [3, 8, 18], 883)
+    dd_streaks = _fbm(s_dd, [4, 10], 889)
+    # Soft weathered painted galvanized sheet steel (zero high-frequency horizontal sine stripes that alias at distance!)
+    scuff_dirt = np.clip((dd_grime - 0.45) * 1.65, 0.0, 1.0) * 0.16 + (dd_streaks - 0.5) * 0.06
+    base_val = np.clip(0.59 - scuff_dirt, 0.30, 0.70)
     dd_img[:, :, 0] = base_val * 0.99
     dd_img[:, :, 1] = base_val * 0.98
     dd_img[:, :, 2] = base_val * 0.94
-    dd_h = np.clip(0.50 + horiz_roll * 6.0 + (dd_grime - 0.5) * 0.30, 0.18, 0.82)
+    dd_h = np.clip(0.50 + (dd_grime - 0.5) * 0.22 + (dd_streaks - 0.5) * 0.10, 0.26, 0.74)
     mats["dock_door_galv"] = make_pbr_mat(
         "mat_dock_door_galv",
         base_img=_make_image("tex_dock_door_alb", dd_img, "sRGB"),
-        normal_img=_make_image("tex_dock_door_norm", _height_to_normal(dd_h, 1.4), "Non-Color"),
-        roughness=0.52,
-        metallic=0.36,
-        normal_strength=0.28,
+        normal_img=_make_image("tex_dock_door_norm", _height_to_normal(dd_h, 0.82), "Non-Color"),
+        roughness=0.56,
+        metallic=0.32,
+        normal_strength=0.16,
     )
     return mats
 
@@ -1472,12 +1580,18 @@ class IndustrialMeshBuilder:
                     if ax >= ay and ax >= az:
                         u = (co.y - (cy - sy * 0.5)) / max(sy, 1e-5)
                         v = (co.z - (cz - sz * 0.5)) / max(sz, 1e-5)
+                        if n.x < 0:
+                            u = 1.0 - u
                     elif ay >= ax and ay >= az:
                         u = (co.x - (cx - sx * 0.5)) / max(sx, 1e-5)
                         v = (co.z - (cz - sz * 0.5)) / max(sz, 1e-5)
+                        if n.y > 0:
+                            u = 1.0 - u
                     else:
                         u = (co.x - (cx - sx * 0.5)) / max(sx, 1e-5)
                         v = (co.y - (cy - sy * 0.5)) / max(sy, 1e-5)
+                        if n.z < 0:
+                            u = 1.0 - u
                     loop[uv_layer].uv = (u, v)
                 elif uv_mode == "cyl_len" and local_extents is not None:
                     # Cylindrical UV along local Z length (u in [0,1] from end to end, v around circumference)
@@ -1496,7 +1610,7 @@ class IndustrialMeshBuilder:
                     loop[uv_layer].uv = (u, v)
 
     def add_box(self, gx, gy, gz, sx, sy, sz, mat_key, bevel=0.012, segments=2,
-                rx=0.0, ry=0.0, rz=0.0, uv_mode="box", uv_scale=1.25):
+                rx=0.0, ry=0.0, rz=0.0, uv_mode="box", uv_scale=1.25, z_cuts=0):
         """Add a beveled box in glTF Y-up meters (sx=width X, sy=height Y, sz=depth Z)."""
         tmp = bmesh.new()
         bmesh.ops.create_cube(tmp, size=1.0)
@@ -1513,6 +1627,16 @@ class IndustrialMeshBuilder:
                     segments=segments,
                     affect="EDGES",
                     clamp_overlap=True,
+                )
+        if z_cuts > 0:
+            # Horizontal bisect rings along Blender Z (height) for smooth Cycles vertex-color AO falloff
+            for ci in range(1, z_cuts + 1):
+                zt = -sy * 0.5 + sy * (ci / float(z_cuts + 1))
+                bmesh.ops.bisect_plane(
+                    tmp,
+                    geom=list(tmp.verts) + list(tmp.edges) + list(tmp.faces),
+                    plane_co=(0.0, 0.0, zt),
+                    plane_no=(0.0, 0.0, 1.0),
                 )
         # Convert glTF Euler (rx, ry, rz) to Blender Z-up transform
         # glTF rotX(a) -> Blender rotX(a); glTF rotY(a) -> Blender rotZ(a); glTF rotZ(a) -> Blender rotY(-a)
@@ -1556,8 +1680,8 @@ class IndustrialMeshBuilder:
         tmp.free()
 
     def add_cyl(self, gx, gy, gz, r_bot, r_top, height, mat_key, segs=18,
-                bevel=0.005, rx=0.0, ry=0.0, rz=0.0, uv_scale=1.5, uv_mode="box"):
-        """Add a vertical (glTF Y-axis) cylinder/cone with beveled end-caps."""
+                bevel=0.005, rx=0.0, ry=0.0, rz=0.0, uv_scale=1.5, uv_mode="box", rings=1):
+        """Add a vertical (glTF Y-axis) cylinder/cone with beveled end-caps and optional axial rings for Cycles AO."""
         tmp = bmesh.new()
         bmesh.ops.create_cone(
             tmp,
@@ -1574,11 +1698,133 @@ class IndustrialMeshBuilder:
             b_amt = min(bevel, max_b)
             if cap_edges and b_amt > 1e-4:
                 bmesh.ops.bevel(tmp, geom=cap_edges, offset=b_amt, segments=1, affect="EDGES", clamp_overlap=True)
+        if rings > 1:
+            for ri in range(1, rings):
+                zt = -height * 0.5 + height * (ri / float(rings))
+                bmesh.ops.bisect_plane(
+                    tmp,
+                    geom=list(tmp.verts) + list(tmp.edges) + list(tmp.faces),
+                    plane_co=(0.0, 0.0, zt),
+                    plane_no=(0.0, 0.0, 1.0),
+                )
         rot_m = Euler((rx, -rz, ry), "XYZ").to_matrix().to_4x4()
         loc_v = g2b(gx, gy, gz)
         r_max = max(r_bot, r_top) * 2.0
         local_ext = (0.0, 0.0, 0.0, r_max, r_max, height) if uv_mode != "box" else None
         self._merge_tmp(tmp, self._slot(mat_key), rot_m, loc_v, uv_mode, uv_scale, local_ext, smooth=True)
+        tmp.free()
+
+    def add_pvc_strip(self, gx, y_top, gz, width_z, length_y, thickness_x=0.004,
+                      bend_bottom_x=0.0, bend_zone=0.045, mat_key="pvc_curtain", segs_y=9):
+        """Sculpts a vertical, gravity-hanging ribbed PVC curtain strip with smooth catenary bend ONLY in the bottom 4cm."""
+        tmp = bmesh.new()
+        tmp_uv = tmp.loops.layers.uv.new("UVMap")
+        hz = width_z * 0.5
+        hx = thickness_x * 0.5
+        # Build front (+X) and back (-X) vertical rows from top (row 0) down to bottom tip (row segs_y)
+        front_rows = []
+        back_rows = []
+        for i in range(segs_y + 1):
+            frac = i / float(segs_y)  # 0 at top clamp, 1 at bottom tip
+            dist_from_top = frac * length_y
+            dist_from_bot = (1.0 - frac) * length_y
+            # Strictly vertical under gravity until bottom bend_zone (~4cm), then gentle catenary curve!
+            if dist_from_bot < bend_zone and abs(bend_bottom_x) > 1e-5:
+                t = (bend_zone - dist_from_bot) / max(bend_zone, 1e-5)
+                dx = bend_bottom_x * (t * t)
+                dy_lift = abs(bend_bottom_x) * 0.22 * (t * t)
+            else:
+                dx = 0.0
+                dy_lift = 0.0
+            py = y_top - dist_from_top + dy_lift
+            px = gx + dx
+            f_l = tmp.verts.new(g2b(px + hx, py, gz - hz))
+            f_r = tmp.verts.new(g2b(px + hx, py, gz + hz))
+            b_l = tmp.verts.new(g2b(px - hx, py, gz - hz))
+            b_r = tmp.verts.new(g2b(px - hx, py, gz + hz))
+            front_rows.append((f_l, f_r, 1.0 - frac))
+            back_rows.append((b_l, b_r, 1.0 - frac))
+
+        for i in range(segs_y):
+            fl0, fr0, v0 = front_rows[i]
+            fl1, fr1, v1 = front_rows[i + 1]
+            bl0, br0, _ = back_rows[i]
+            bl1, br1, _ = back_rows[i + 1]
+            # Outer (+X) and inner (-X) glossy vertical faces
+            f1 = tmp.faces.new((fl0, fr0, fr1, fl1))
+            for lp, uv in zip(f1.loops, ((0.0, v0), (1.0, v0), (1.0, v1), (0.0, v1))):
+                lp[tmp_uv].uv = uv
+            f2 = tmp.faces.new((br0, bl0, bl1, br1))
+            for lp, uv in zip(f2.loops, ((0.0, v0), (1.0, v0), (1.0, v1), (0.0, v1))):
+                lp[tmp_uv].uv = uv
+            # Thin left/right strip thickness edges
+            f3 = tmp.faces.new((bl0, fl0, fl1, bl1))
+            for lp, uv in zip(f3.loops, ((0.0, v0), (0.05, v0), (0.05, v1), (0.0, v1))):
+                lp[tmp_uv].uv = uv
+            f4 = tmp.faces.new((fr0, br0, br1, fr1))
+            for lp, uv in zip(f4.loops, ((0.95, v0), (1.0, v0), (1.0, v1), (0.95, v1))):
+                lp[tmp_uv].uv = uv
+
+        # Bottom tip cap
+        fl_e, fr_e, _ = front_rows[-1]
+        bl_e, br_e, _ = back_rows[-1]
+        fb = tmp.faces.new((fl_e, fr_e, br_e, bl_e))
+        for lp in fb.loops:
+            lp[tmp_uv].uv = (0.5, 0.0)
+
+        bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
+        slot = self._slot(mat_key)
+        vmap = {v: self.bm.verts.new(v.co) for v in tmp.verts}
+        for f in tmp.faces:
+            try:
+                nf = self.bm.faces.new([vmap[v] for v in f.verts])
+            except ValueError:
+                continue
+            nf.material_index = slot
+            nf.smooth = True
+            for l_src, l_dst in zip(f.loops, nf.loops):
+                l_dst[self.uv_layer].uv = l_src[tmp_uv].uv
+        tmp.free()
+
+    def add_swarf_curl(self, gx, gy, gz, radius=0.0085, pitch=0.011, turns=1.45,
+                       ribbon_w=0.0042, yaw=0.0, tilt=0.0, roll=0.0, mat_key="machined_alum", segs=8):
+        """Builds a real 3D discrete coiled/helical metallic aluminum machining swarf curl ribbon."""
+        tmp = bmesh.new()
+        rot_m = Euler((tilt, roll, yaw), "XYZ").to_matrix().to_4x4()
+        loc_v = g2b(gx, gy, gz)
+        rows = []
+        total_ang = turns * 2.0 * math.pi
+        for i in range(segs + 1):
+            t = i / float(segs)
+            ang = t * total_ang
+            # Taper ribbon slightly at start/end like a real sheared milling chip
+            w_loc = ribbon_w * (0.45 + 0.55 * math.sin(t * math.pi))
+            r_loc = radius * (0.82 + 0.36 * t)
+            x_c = (t - 0.5) * pitch * turns
+            y_c = math.cos(ang) * r_loc
+            z_c = math.sin(ang) * r_loc
+            # Twist ribbon slightly so specular highlights glint at varied angles
+            v_a = tmp.verts.new((x_c - w_loc * 0.5, y_c, z_c))
+            v_b = tmp.verts.new((x_c + w_loc * 0.5, y_c * 0.90, z_c * 0.90 + w_loc * 0.35))
+            rows.append((v_a, v_b))
+        for i in range(segs):
+            a0, b0 = rows[i]
+            a1, b1 = rows[i + 1]
+            # Double-sided tiny metallic curl ribbon so it catches light from every camera angle
+            tmp.faces.new((a0, b0, b1, a1))
+        bmesh.ops.transform(tmp, matrix=Matrix.Translation(loc_v) @ rot_m, verts=tmp.verts)
+        bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
+        slot = self._slot(mat_key)
+        vmap = {v: self.bm.verts.new(v.co) for v in tmp.verts}
+        for f in tmp.faces:
+            try:
+                nf = self.bm.faces.new([vmap[v] for v in f.verts])
+            except ValueError:
+                continue
+            nf.material_index = slot
+            nf.smooth = False
+            for l_dst in nf.loops:
+                l_dst[self.uv_layer].uv = (0.5, 0.5)
         tmp.free()
 
     def add_pressure_gauge(self, gx, gy, gz, radius=0.048, tilt_rx=0.0):
@@ -1701,12 +1947,18 @@ class IndustrialMeshBuilder:
                         if ax >= ay and ax >= az:
                             u = (co.y - (cy - sy * 0.5)) / max(sy, 1e-5)
                             v = (co.z - (cz - sz * 0.5)) / max(sz, 1e-5)
+                            if n.x < 0:
+                                u = 1.0 - u
                         elif ay >= ax and ay >= az:
                             u = (co.x - (cx - sx * 0.5)) / max(sx, 1e-5)
                             v = (co.z - (cz - sz * 0.5)) / max(sz, 1e-5)
+                            if n.y > 0:
+                                u = 1.0 - u
                         else:
                             u = (co.x - (cx - sx * 0.5)) / max(sx, 1e-5)
                             v = (co.y - (cy - sy * 0.5)) / max(sy, 1e-5)
+                            if n.z < 0:
+                                u = 1.0 - u
                         loop[tmp_uv].uv = (u, v)
 
         xform = Matrix.Translation(loc_v) @ rot_m
@@ -1825,17 +2077,47 @@ def build_mach_cnc(mats):
             b.add_cyl(sx + (0.006 if sx > 0 else -0.006), by, -0.02, 0.007, 0.007, 0.008, "stainless", segs=6, rz=math.pi * 0.5)
             b.add_cyl(sx + (0.006 if sx > 0 else -0.006), by, -0.42, 0.007, 0.007, 0.008, "stainless", segs=6, rz=math.pi * 0.5)
 
-    # Illuminated brushed-stainless interior machining chamber + aluminum swarf/chip mound in chip trough!
+    # Illuminated brushed-stainless interior machining chamber + discrete 3D coiled aluminum swarf curls in chip trough!
     b.add_box(0.0, 1.34, -0.06, 0.68, 1.06, 0.04, "stainless_patina", bevel=0.006)
     b.add_box(-0.33, 1.34, 0.18, 0.03, 1.06, 0.46, "sheet_charcoal", bevel=0.004)
     b.add_box( 0.33, 1.34, 0.18, 0.03, 1.06, 0.46, "sheet_charcoal", bevel=0.004)
-    # Sparkly CNC aluminum swarf / machining chips mounded in the lower chip trough & auger feed!
-    b.add_tapered_prism(-0.18, 0.875, 0.24, 0.24, 0.20, 0.14, 0.11, 0.042, "cnc_swarf", bevel=0.008, segments=1)
-    b.add_tapered_prism( 0.16, 0.870, 0.26, 0.20, 0.16, 0.12, 0.09, 0.034, "cnc_swarf", bevel=0.006, segments=1)
-    b.add_box(0.0, 0.864, 0.33, 0.58, 0.022, 0.11, "cnc_swarf", bevel=0.004, segments=1)
-    # Bright crisp overhead LED worklight bar inside chamber
-    b.add_box(0.0, 1.84, 0.16, 0.58, 0.040, 0.18, "led_worklight", bevel=0.005)
-    b.add_box(0.0, 1.56, -0.03, 0.52, 0.028, 0.020, "led_worklight", bevel=0.004)
+    # Recessed oil-wet dark steel chip trough pan + 68 real 3D discrete spiral/curved aluminum swarf curls (ZERO blob mound!)
+    b.add_box(0.0, 0.852, 0.25, 0.62, 0.016, 0.30, "cast_iron", bevel=0.003, segments=1)
+    swarf_rng = np.random.default_rng(5103)
+    swarf_mats = ("machined_alum", "chrome", "cnc_swarf")
+    for si in range(68):
+        # Natural loose clusters flanking trunnion vise & along front chip pan trough
+        cluster = si % 3
+        if cluster == 0:
+            sx_c = float(swarf_rng.uniform(-0.28, -0.08))
+            sz_c = float(swarf_rng.uniform(0.11, 0.36))
+            pile_h = max(0.0, 1.0 - math.hypot((sx_c + 0.19) / 0.12, (sz_c - 0.24) / 0.13)) * 0.026
+        elif cluster == 1:
+            sx_c = float(swarf_rng.uniform(0.08, 0.28))
+            sz_c = float(swarf_rng.uniform(0.12, 0.36))
+            pile_h = max(0.0, 1.0 - math.hypot((sx_c - 0.18) / 0.12, (sz_c - 0.25) / 0.13)) * 0.024
+        else:
+            sx_c = float(swarf_rng.uniform(-0.27, 0.27))
+            sz_c = float(swarf_rng.uniform(0.30, 0.38))
+            pile_h = float(swarf_rng.uniform(0.0, 0.014))
+        sy_c = 0.864 + pile_h + float(swarf_rng.uniform(0.0, 0.008))
+        b.add_swarf_curl(
+            sx_c, sy_c, sz_c,
+            radius=float(swarf_rng.uniform(0.0065, 0.0125)),
+            pitch=float(swarf_rng.uniform(0.008, 0.015)),
+            turns=float(swarf_rng.uniform(0.95, 1.85)),
+            ribbon_w=float(swarf_rng.uniform(0.0035, 0.0058)),
+            yaw=float(swarf_rng.uniform(0.0, 2.0 * math.pi)),
+            tilt=float(swarf_rng.uniform(-0.65, 0.65)),
+            roll=float(swarf_rng.uniform(-0.55, 0.55)),
+            mat_key=swarf_mats[si % 3],
+            segs=7,
+        )
+    # Warm-neutral white LED interior machining flood bar housed in anodized aluminum extrusion rail (ZERO cyan strips!)
+    b.add_box(0.0, 1.852, 0.16, 0.60, 0.026, 0.20, "sheet_charcoal", bevel=0.004, segments=1)
+    b.add_box(0.0, 1.836, 0.16, 0.56, 0.024, 0.16, "led_worklight", bevel=0.003, segments=1)
+    b.add_box(0.0, 1.62, -0.032, 0.54, 0.036, 0.024, "cast_iron", bevel=0.003, segments=1)
+    b.add_box(0.0, 1.62, -0.020, 0.50, 0.022, 0.012, "led_worklight", bevel=0.002, segments=1)
 
     # Fixed 5-axis trunnion base & side support stanchions on the machining bed
     b.add_box(0.0, 0.83, 0.18, 0.60, 0.06, 0.36, "cast_iron", bevel=0.008)
@@ -1845,9 +2127,11 @@ def build_mach_cnc(mats):
         b.add_box(sx, 0.96, 0.18, 0.075, 0.20, 0.16, "cast_iron", bevel=0.008)
         b.add_cyl(sx, 1.02, 0.18, 0.048, 0.048, 0.082, "stainless", segs=14, rz=math.pi * 0.5, bevel=0.004)
 
-    # Twin articulated blue flexible coolant nozzles aimed at spindle tip
-    b.add_tube_path([(-0.18, 1.58, 0.06), (-0.16, 1.36, 0.14), (-0.09, 1.18, 0.18)], 0.013, "nozzle_blue", segs=8)
-    b.add_tube_path([( 0.18, 1.58, 0.06), ( 0.16, 1.36, 0.14), ( 0.09, 1.18, 0.18)], 0.013, "nozzle_blue", segs=8)
+    # Twin dark stainless/graphite flexible coolant delivery tubes + turned brass jet tips aimed at spindle (ZERO glowing cyan!)
+    b.add_tube_path([(-0.18, 1.56, 0.05), (-0.16, 1.36, 0.13), (-0.09, 1.19, 0.17)], 0.009, "cast_iron", segs=8)
+    b.add_tube_path([( 0.18, 1.56, 0.05), ( 0.16, 1.36, 0.13), ( 0.09, 1.19, 0.17)], 0.009, "cast_iron", segs=8)
+    b.add_cyl(-0.085, 1.18, 0.175, 0.008, 0.005, 0.024, "brass", segs=8, rz=0.55)
+    b.add_cyl( 0.085, 1.18, 0.175, 0.008, 0.005, 0.024, "brass", segs=8, rz=-0.55)
 
     # Upper dark charcoal spindle head column tower & roof canopy (matches Haas DSLR silhouette!)
     b.add_box(0.0, 2.02, 0.0, 0.98, 0.24, 0.96, "sheet_charcoal", bevel=0.022, segments=2)
@@ -2000,8 +2284,23 @@ def build_mach_swiss(mats):
     for ty in (1.16, 1.24, 1.32):
         b.add_box(0.05, ty, 0.16, 0.08, 0.028, 0.028, "chrome", bevel=0.003)
 
-    # Twin sliding coolant-misted glass doors with brushed central mullion & vertical handles + chip trough swarf
-    b.add_box(0.0, 0.88, 0.20, 0.54, 0.028, 0.14, "cnc_swarf", bevel=0.005, segments=1)
+    # Twin sliding coolant-misted glass doors with brushed central mullion & vertical handles + discrete 3D coiled swarf!
+    b.add_box(0.0, 0.874, 0.20, 0.56, 0.016, 0.16, "cast_iron", bevel=0.003, segments=1)
+    sw_rng = np.random.default_rng(6209)
+    for si in range(24):
+        b.add_swarf_curl(
+            float(sw_rng.uniform(-0.24, 0.24)),
+            0.888 + float(sw_rng.uniform(0.0, 0.014)),
+            float(sw_rng.uniform(0.14, 0.26)),
+            radius=float(sw_rng.uniform(0.006, 0.011)),
+            pitch=float(sw_rng.uniform(0.008, 0.014)),
+            turns=float(sw_rng.uniform(1.0, 1.7)),
+            ribbon_w=float(sw_rng.uniform(0.0032, 0.0052)),
+            yaw=float(sw_rng.uniform(0.0, 2.0 * math.pi)),
+            tilt=float(sw_rng.uniform(-0.5, 0.5)),
+            mat_key="machined_alum" if si % 2 == 0 else "chrome",
+            segs=7,
+        )
     b.add_box(-0.155, 1.24, 0.375, 0.30, 0.68, 0.018, "glass_cnc_window", bevel=0.003, segments=1, uv_mode="panel_z")
     b.add_box( 0.155, 1.24, 0.375, 0.30, 0.68, 0.018, "glass_cnc_window", bevel=0.003, segments=1, uv_mode="panel_z")
     b.add_box(0.0, 1.24, 0.382, 0.024, 0.70, 0.028, "stainless", bevel=0.003)
@@ -2250,32 +2549,40 @@ def build_mach_wash(mats):
         b.add_box(sx_sh, 0.828,  0.000, 0.125, 0.022, 0.54, "stainless_patina", bevel=0.005, segments=1)  # Bottom drip lip
         b.add_box(sx_sh, 1.085,  0.262, 0.125, 0.490, 0.024, "stainless_patina", bevel=0.005, segments=1)  # Front shroud wall
         b.add_box(sx_sh, 1.085, -0.262, 0.125, 0.490, 0.024, "stainless_patina", bevel=0.005, segments=1)  # Rear shroud wall
-        # Stainless top strip-curtain retainer bar + 6 individual dark wet rubber strip flaps visibly parted open at center!
-        cx_curt = sign_x * 0.535
-        b.add_box(cx_curt, 1.320, 0.0, 0.018, 0.024, 0.49, "stainless", bevel=0.002, segments=1)
+        # Lower tunnel splash drip seal gasket (keeps mat_rubber_wet cleanly grounded on drip apron!)
+        b.add_box(sx_sh, 0.840, 0.0, 0.022, 0.010, 0.50, "rubber_wet", bevel=0.002, segments=1)
+        # Stainless top strip-curtain retainer bar + hex rivets + 8 overlapping vertical gravity-draped translucent PVC strips!
+        cx_curt = sign_x * 0.538
+        b.add_box(cx_curt, 1.320, 0.0, 0.020, 0.026, 0.50, "stainless", bevel=0.002, segments=1)
+        for rz_rv in (-0.21, -0.15, -0.09, -0.03, 0.03, 0.09, 0.15, 0.21):
+            b.add_cyl(cx_curt + sign_x * 0.011, 1.320, rz_rv, 0.004, 0.004, 0.005, "cast_iron", segs=6, rz=math.pi * 0.5)
+        # (z_pos, strip_length_y, bottom_4cm_catenary_bend_x) - strictly vertical under gravity with subtle 4cm bottom exit drape!
         strip_specs = [
-            (-0.215, 0.34,  0.00, 0.03),
-            (-0.155, 0.30,  0.06, 0.08),
-            (-0.105, 0.22,  0.24, 0.24),  # Left-center flap visibly parted aside & pushed inward!
-            ( 0.105, 0.22, -0.24, 0.24),  # Right-center flap visibly parted aside & pushed inward!
-            ( 0.155, 0.30, -0.06, 0.08),
-            ( 0.215, 0.34,  0.00, 0.03),
+            (-0.210, 0.415,  0.003),
+            (-0.150, 0.410,  0.006),
+            (-0.090, 0.355,  0.018),
+            (-0.030, 0.325,  0.032),  # Center strip grazes exiting manifold with smooth 4cm bottom catenary bend!
+            ( 0.030, 0.328,  0.028),
+            ( 0.090, 0.358,  0.016),
+            ( 0.150, 0.410,  0.005),
+            ( 0.210, 0.415,  0.002),
         ]
-        for sz_st, sh_st, tilt_rx, push_in in strip_specs:
-            # Hang downward from top bar y = 1.312; center flaps are shorter/splayed so deep chamber & brass nozzles show clearly!
-            sy_st = 1.312 - sh_st * 0.5
-            b.add_box(
-                cx_curt - sign_x * (push_in * 0.14),
-                sy_st,
+        for idx_st, (sz_st, sh_st, bend_mag) in enumerate(strip_specs):
+            # Alternate slight +/-3mm X stagger like real overlapping industrial PVC strip curtains
+            x_stag = cx_curt + (0.003 if (idx_st % 2 == 0) else -0.003)
+            # Gentle catenary bend strictly in the bottom 4cm (0.042m) along conveyor travel (+X)!
+            bend_x = bend_mag if sign_x > 0 else bend_mag * 0.65
+            b.add_pvc_strip(
+                x_stag,
+                1.312,
                 sz_st,
-                0.008,
-                sh_st,
-                0.062,
-                "rubber_wet",
-                bevel=0.002,
-                segments=1,
-                rx=tilt_rx,
-                rz=-sign_x * push_in * 0.45,
+                width_z=0.072,
+                length_y=sh_st,
+                thickness_x=0.004,
+                bend_bottom_x=bend_x,
+                bend_zone=0.042,
+                mat_key="pvc_curtain",
+                segs_y=9,
             )
 
     # Real 3D Recessed Double Maintenance Doors on Front (+Z) with Dark Neoprene Gasket Channels, Barrel Hinges & Sculpted T-Latches!
@@ -2511,10 +2818,10 @@ def build_mach_palletizer(mats):
                 b.add_box(px + cx, py + 0.23 + cy * 0.245, pz + cz, 0.33, 0.23, 0.31, cmat, bevel=0.006, segments=1, ry=yaw_jit, uv_mode="carton")
                 box_idx += 1
 
-    # Heavy Chamfered Structural Gantry Frame (4 columns with welded baseplates + hex anchor bolts + upper bridge rails)
+    # Heavy Chamfered Structural Gantry Frame (4 scuffed orange columns with z_cuts for silky Cycles AO + baseplates + hex bolts)
     for sx in (-0.43, 0.43):
         for sz in (-0.42, 0.42):
-            b.add_box(sx, 1.04, sz, 0.09, 1.76, 0.09, "fanuc_orange", bevel=0.012, segments=2)
+            b.add_box(sx, 1.04, sz, 0.09, 1.76, 0.09, "fanuc_orange_scuffed", bevel=0.012, segments=2, z_cuts=5)
             b.add_box(sx, 0.255, sz, 0.15, 0.028, 0.15, "cast_iron", bevel=0.003, segments=1)
             for bx_a in (-0.052, 0.052):
                 for bz_a in (-0.052, 0.052):
@@ -2531,7 +2838,7 @@ def build_mach_palletizer(mats):
 
     # Animated Child: Motorized Gantry Carriage + Vacuum Suction Plenum Head with 4 Rubber Cups
     hd = IndustrialMeshBuilder("pallet_head", mats)
-    hd.add_box(0.0, 0.22, 0.0, 0.26, 0.12, 0.86, "fanuc_orange", bevel=0.012, segments=2)
+    hd.add_box(0.0, 0.22, 0.0, 0.26, 0.12, 0.86, "fanuc_orange_scuffed", bevel=0.012, segments=2)
     hd.add_cyl(0.0, 0.06, 0.0, 0.042, 0.042, 0.28, "chrome", segs=14, bevel=0.004)
     hd.add_box(0.0, -0.09, 0.0, 0.42, 0.065, 0.36, "stainless", bevel=0.008)
     for vx in (-0.14, 0.14):
@@ -2592,18 +2899,18 @@ def build_agv_tug(mats):
     root = make_empty("agv_tug")
     b = IndustrialMeshBuilder("agv_chassis_body", mats)
 
-    # Low-profile Safety-Yellow & Matte-Charcoal Heavy Industrial AGV (local +X is forward, matches DSLR ref!)
-    b.add_box(0.0, 0.140, 0.0, 1.18, 0.12, 0.78, "sheet_charcoal", bevel=0.022, segments=2)
-    b.add_tapered_prism(0.0, 0.260, 0.0, 1.18, 0.78, 1.08, 0.72, 0.14, "safety_yellow", bevel=0.024, segments=3)
+    # Low-profile Scuffed Safety-Yellow & Matte-Charcoal Heavy Industrial AGV (local +X is forward, matches DSLR ref!)
+    b.add_box(0.0, 0.140, 0.0, 1.18, 0.12, 0.78, "sheet_charcoal", bevel=0.022, segments=2, z_cuts=2)
+    b.add_tapered_prism(0.0, 0.260, 0.0, 1.18, 0.78, 1.08, 0.72, 0.14, "safety_yellow_scuffed", bevel=0.024, segments=3)
     # Recessed side control panel + E-stop mushroom + status LCD (NO glowing neon cyan side strips!)
     for sz in (-0.394, 0.394):
         b.add_box(0.0, 0.255, sz, 0.42, 0.088, 0.018, "sheet_charcoal", bevel=0.005)
         b.add_box(0.0, 0.210, sz, 0.90, 0.036, 0.020, "cast_iron", bevel=0.004)
         b.add_cyl(0.14, 0.258, sz + (0.016 if sz > 0 else -0.016), 0.018, 0.020, 0.020, "led_red", segs=12, rx=math.pi * 0.5)
 
-    # Heavy Black Vulcanized Rubber Bumpers & Corner LiDAR Scanner Coves on Front (+X) & Rear (-X)
-    b.add_box( 0.595, 0.135, 0.0, 0.055, 0.105, 0.74, "rubber", bevel=0.010)
-    b.add_box(-0.595, 0.135, 0.0, 0.055, 0.105, 0.74, "rubber", bevel=0.010)
+    # Heavy Scuffed Black Vulcanized Rubber Bumpers & Corner LiDAR Scanner Coves on Front (+X) & Rear (-X)
+    b.add_box( 0.595, 0.135, 0.0, 0.055, 0.105, 0.74, "rubber_bumper_scuffed", bevel=0.012, segments=2, z_cuts=2)
+    b.add_box(-0.595, 0.135, 0.0, 0.055, 0.105, 0.74, "rubber_bumper_scuffed", bevel=0.012, segments=2, z_cuts=2)
     b.add_box( 0.535, 0.245, 0.0, 0.11, 0.095, 0.26, "cast_iron", bevel=0.010)
     b.add_box(-0.535, 0.245, 0.0, 0.11, 0.095, 0.26, "cast_iron", bevel=0.010)
     # Restrained physical industrial amber front marker LEDs & red rear brake LEDs (<= 0.80 emissive, zero neon bloom!)
@@ -2818,29 +3125,29 @@ def build_prop_dock_door(mats):
     # Dark recessed backing plate inside door frame so real 3D horizontal slat joints cast deep shadow grooves!
     b.add_box(0.014, 1.84, 0.0, 0.028, 3.60, 3.24, "cast_iron", bevel=0.0, segments=1)
 
-    # 8 True 3D Stacked Horizontal Sectional Steel Panels + 3 Sculpted 3D Corrugated Ribs Per Section (facing -X into plant!)
+    # 8 True 3D Stacked Horizontal Sectional Steel Panels + Gently Beveled Wide Stamped Emboss Beads (ZERO horizontal moire!)
     panel_count = 8
     y_bot = 0.075
     y_top = 3.655
     pitch = (y_top - y_bot) / float(panel_count)
-    panel_h = pitch - 0.014  # Genuine 14mm recessed horizontal joint reveal between every section!
+    panel_h = pitch - 0.008  # Soft 8mm beveled sectional reveal between panels (zero harsh 1px aliasing seams!)
     for pi in range(panel_count):
         py = y_bot + (pi + 0.5) * pitch
-        # Main beveled steel sectional panel body
-        b.add_box(-0.012, py, 0.0, 0.044, panel_h, 3.22, "dock_door_galv", bevel=0.004, segments=1, uv_scale=0.65)
-        # 3 Real 3D proud corrugated horizontal steel slats/ribs protruding along -X so raking light catches every slat!
-        for r_off in (-0.135, 0.0, 0.135):
+        # Main softly beveled steel sectional panel body
+        b.add_box(-0.012, py, 0.0, 0.044, panel_h, 3.22, "dock_door_galv", bevel=0.008, segments=2, uv_scale=0.55)
+        # 2 Gently beveled wide shallow stamped emboss beads per section (soft contrast so slats NEVER shimmer at distance!)
+        for r_off in (-0.105, 0.105):
             ry_rib = py + r_off
             if pi == 3:
-                # Section #4 holds twin 3D frosted vision lites at z = -0.54 and z = +0.54 -> split horizontal ribs cleanly around windows!
-                b.add_box(-0.040, ry_rib, -1.255, 0.016, 0.042, 0.69, "dock_door_galv", bevel=0.003, segments=1, uv_scale=0.65)
-                b.add_box(-0.040, ry_rib,  0.000, 0.016, 0.042, 0.36, "dock_door_galv", bevel=0.003, segments=1, uv_scale=0.65)
-                b.add_box(-0.040, ry_rib,  1.255, 0.016, 0.042, 0.69, "dock_door_galv", bevel=0.003, segments=1, uv_scale=0.65)
+                # Section #4 holds twin 3D frosted vision lites at z = -0.54 and z = +0.54 -> split horizontal beads cleanly around windows!
+                b.add_box(-0.036, ry_rib, -1.255, 0.009, 0.072, 0.69, "dock_door_galv", bevel=0.006, segments=2, uv_scale=0.55)
+                b.add_box(-0.036, ry_rib,  0.000, 0.009, 0.072, 0.36, "dock_door_galv", bevel=0.006, segments=2, uv_scale=0.55)
+                b.add_box(-0.036, ry_rib,  1.255, 0.009, 0.072, 0.69, "dock_door_galv", bevel=0.006, segments=2, uv_scale=0.55)
             else:
-                b.add_box(-0.040, ry_rib, 0.0, 0.016, 0.042, 3.20, "dock_door_galv", bevel=0.003, segments=1, uv_scale=0.65)
+                b.add_box(-0.036, ry_rib, 0.0, 0.009, 0.072, 3.20, "dock_door_galv", bevel=0.006, segments=2, uv_scale=0.55)
         # Galvanized horizontal U-channel wind-strut reinforcement bar along every second panel top edge
         if pi in (1, 3, 5, 7):
-            b.add_box(-0.048, py + panel_h * 0.42, 0.0, 0.018, 0.026, 3.16, "galv_steel", bevel=0.002, segments=1)
+            b.add_box(-0.045, py + panel_h * 0.42, 0.0, 0.014, 0.026, 3.16, "galv_steel", bevel=0.004, segments=1)
 
     # 5 Columns of Real 3D Vertical Steel Stiles & Sectional Roller Hinge Knuckles across the door face (matches ref_factory_docks_and_props_v2!)
     stile_zs = (-1.54, -0.92, 0.0, 0.92, 1.54)
@@ -2903,10 +3210,10 @@ def build_prop_bollard(mats):
         for bz in (-0.115, 0.115):
             b.add_cyl(bx, 0.034, bz, 0.019, 0.019, 0.006, "galv_steel", segs=10)
             b.add_cyl(bx, 0.044, bz, 0.013, 0.013, 0.016, "chrome", segs=6)
-    # Scuffed & concrete-dusted yellow steel pipe body + subtle recessed dark cuff stripe + domed welded cap
-    b.add_cyl(0.0, 0.54, 0.0, 0.088, 0.088, 1.00, "safety_yellow_scuffed", segs=18, bevel=0.010)
+    # Scuffed & concrete-dusted yellow steel pipe body (6 vertical rings for smooth Cycles-baked base-to-cap AO!) + cuff + domed cap
+    b.add_cyl(0.0, 0.54, 0.0, 0.088, 0.088, 1.00, "safety_yellow_scuffed", segs=18, bevel=0.010, rings=6)
     b.add_cyl(0.0, 0.90, 0.0, 0.090, 0.090, 0.042, "cast_iron", segs=18, bevel=0.002)
-    b.add_cyl(0.0, 1.06, 0.0, 0.088, 0.062, 0.056, "safety_yellow_scuffed", segs=18, bevel=0.010)
+    b.add_cyl(0.0, 1.06, 0.0, 0.088, 0.062, 0.056, "safety_yellow_scuffed", segs=18, bevel=0.010, rings=2)
     b.build_object(parent=root)
     return root
 
@@ -3141,6 +3448,105 @@ def build_prop_switchgear(mats):
 
 
 # ---------------------------------------------------------------------------
+# Cycles-Baked Ambient Occlusion to Mesh Vertex Colors (COLOR_0)
+# ---------------------------------------------------------------------------
+def bake_cycles_ao_vertex_colors(target_names, samples=24):
+    """Bakes real Cycles raytraced Ambient Occlusion into vertex colors (COLOR_0) on hero props & machines."""
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = samples
+    scene.cycles.use_adaptive_sampling = False
+    scene.cycles.max_bounces = 2
+    scene.cycles.diffuse_bounces = 1
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("AO_Bake_World")
+    scene.world.use_nodes = True
+    bg = scene.world.node_tree.nodes.get("Background")
+    if bg is not None:
+        bg.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+        bg.inputs["Strength"].default_value = 1.0
+
+    # Temporary infinite-feel matte concrete bounce plane at Blender Z=0 (glTF floor Y=0)
+    g_bm = bmesh.new()
+    bmesh.ops.create_grid(g_bm, x_segments=1, y_segments=1, size=4.0)
+    g_mesh = bpy.data.meshes.new("_cycles_ao_ground_mesh")
+    g_bm.to_mesh(g_mesh)
+    g_bm.free()
+    ground = bpy.data.objects.new("_cycles_ao_ground", g_mesh)
+    bpy.context.collection.objects.link(ground)
+
+    all_objs = list(bpy.data.objects)
+    # Tokens for materials that must stay un-occluded (1,1,1,1) in COLOR_0
+    unlit_tokens = ("glass", "pvc_curtain", "led", "light", "gcode", "hmi", "badge", "gauge")
+
+    baked_count = 0
+    for tname in target_names:
+        obj = bpy.data.objects.get(tname)
+        if obj is None or obj.type != "MESH" or obj.data is None:
+            continue
+        # Isolate this object's root assembly + floor ground plane so unrelated props at origin never cross-occlude!
+        root = obj
+        while root.parent is not None:
+            root = root.parent
+        allowed = {ground}
+        stack = [root]
+        while stack:
+            cur = stack.pop()
+            allowed.add(cur)
+            stack.extend(cur.children)
+
+        for o in all_objs:
+            if o.type == "MESH":
+                o.hide_render = (o not in allowed)
+
+        mesh = obj.data
+        ca = mesh.color_attributes.get("Color")
+        if ca is None:
+            ca = mesh.color_attributes.new(name="Color", type="BYTE_COLOR", domain="CORNER")
+        mesh.color_attributes.active_color = ca
+        mesh.color_attributes.render_color_index = 0
+
+        bpy.ops.object.select_all(action="DESELECT")
+        bpy.context.view_layer.objects.active = obj
+        obj.select_set(True)
+        scene.render.bake.target = "VERTEX_COLORS"
+        bpy.ops.object.bake(type="AO")
+
+        # Remap raw Cycles AO cleanly to [0.46, 1.0] on opaque faces and force 1.0 on glass/PVC/emissive slots!
+        mat_names = [(m.name.lower() if m else "") for m in mesh.materials]
+        unlit_slots = {
+            idx for idx, nm in enumerate(mat_names)
+            if any(tok in nm for tok in unlit_tokens)
+        }
+        raw_min = 1.0
+        raw_max = 0.0
+        for poly in mesh.polygons:
+            is_unlit = poly.material_index in unlit_slots
+            for li in poly.loop_indices:
+                if is_unlit:
+                    ca.data[li].color = (1.0, 1.0, 1.0, 1.0)
+                else:
+                    r = float(ca.data[li].color[0])
+                    if r < raw_min:
+                        raw_min = r
+                    if r > raw_max:
+                        raw_max = r
+                    ao = 0.46 + 0.54 * (max(0.0, min(1.0, r)) ** 0.72)
+                    ca.data[li].color = (ao, ao, ao, 1.0)
+        baked_count += 1
+        print(f"[factory_machines] Cycles AO baked {tname} (raw {raw_min:.2f}..{raw_max:.2f} -> 0.46..1.00)")
+
+    # Clean up temporary ground plane & restore render visibility on all scene objects
+    bpy.data.objects.remove(ground, do_unlink=True)
+    bpy.data.meshes.remove(g_mesh, do_unlink=True)
+    for o in bpy.data.objects:
+        if o.type == "MESH":
+            o.hide_render = False
+    print(f"[factory_machines] Cycles AO vertex-color bake complete on {baked_count} hero meshes.")
+
+
+# ---------------------------------------------------------------------------
 # Export GLB with Draco Compression & Budget Gate (<= 3.5 MB)
 # ---------------------------------------------------------------------------
 def export_glb():
@@ -3150,6 +3556,7 @@ def export_glb():
         export_yup=True,
         export_apply=True,
         export_materials="EXPORT",
+        export_vertex_color="ACTIVE",
         export_image_format="JPEG",
         export_image_quality=84,
         export_draco_mesh_compression_enable=True,
@@ -3198,6 +3605,18 @@ def main():
     build_prop_hvac_unit(mats)
     build_prop_safety_fence(mats)
     build_prop_switchgear(mats)
+
+    # Bake genuine Cycles raytraced Ambient Occlusion onto hero props & industrial equipment!
+    bake_cycles_ao_vertex_colors([
+        "prop_bollard_body",
+        "mach_palletizer_body",
+        "pallet_head",
+        "agv_chassis_body",
+        "mach_wash_body",
+        "mach_cnc_body",
+        "prop_pallet_stack_body",
+        "prop_dock_door_body",
+    ], samples=24)
 
     export_glb()
 

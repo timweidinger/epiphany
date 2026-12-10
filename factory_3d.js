@@ -177,9 +177,11 @@
     let convInstAo = null;
     let convFrameBatches = [];   // Multi-material InstancedMesh batches from GLB mach_conveyor
     let convRollerBatches = [];  // Multi-material InstancedMesh batches from GLB conv_roller (spinning live!)
+    let convRollerBatchesByVariant = [[], [], []]; // Pre-grouped by wear pool (0..2) for 60 FPS zero-branch updates!
     let convEstopBatches = [];   // Multi-material InstancedMesh batches from GLB prop_estop_sensor
-    let convRollerMeta = null;   // Packed Float32Array [x, y, z, dir, speed, phase] per roller (zero GC!)
+    let convRollerMeta = null;   // Packed Float32Array [x, y, z, dir, speed, phase, variantIdx, variantSlot] per roller (zero GC!)
     let convRollerCount = 0;
+    let rollerPoolMaps = null;   // 3 distinct procedural wear-history texture pairs (Pool A/B/C) for conv_roller batches!
     let envPropBatches = [];     // Tracked env prop InstancedMesh batches (disposed cleanly on rebuild/unmount)
     let volConeInst = null;
     let dockConeInst = null;
@@ -1411,15 +1413,15 @@
         g.fillRect(0, 0, w, h);
       }, 1, 1, false);
 
-      // Real Baked Dark Radial Contact-AO Shadow Decals (seats every machine, conveyor, AGV & worker onto the floor!)
+      // Real Baked Dark Radial Contact-AO Shadow Decals (tightly hugs base footprints with ZERO detached open-floor smudges!)
       const contactAoRectTex = makeCanvasTex(256, 256, function (g, w, h) {
         g.clearRect(0, 0, w, h);
-        // Layered dark Gaussian-like shadow footprint matching DSLR tight machine contact shadows
-        for (let k = 0; k < 5; k++) {
-          const pad = 16 + k * 14;
-          const alpha = k === 0 ? 0.14 : (k === 1 ? 0.22 : (k === 2 ? 0.30 : (k === 3 ? 0.36 : 0.44)));
+        // Tight multi-layer soft contact shadow strictly confined inside inner 86% of footprint
+        for (let k = 0; k < 4; k++) {
+          const pad = 28 + k * 16;
+          const alpha = k === 0 ? 0.10 : (k === 1 ? 0.18 : (k === 2 ? 0.28 : 0.38));
           g.fillStyle = "rgba(2, 3, 5, " + alpha.toFixed(2) + ")";
-          const r = Math.max(10, 44 - k * 6);
+          const r = Math.max(12, 42 - k * 7);
           const x = pad, y = pad, rw = w - pad * 2, rh = h - pad * 2;
           g.beginPath();
           g.moveTo(x + r, y);
@@ -1434,9 +1436,9 @@
           g.closePath();
           g.fill();
         }
-        const grad = g.createRadialGradient(w * 0.5, h * 0.5, w * 0.14, w * 0.5, h * 0.5, w * 0.50);
-        grad.addColorStop(0.0, "rgba(1, 2, 4, 0.55)");
-        grad.addColorStop(0.65, "rgba(2, 3, 5, 0.28)");
+        const grad = g.createRadialGradient(w * 0.5, h * 0.5, w * 0.10, w * 0.5, h * 0.5, w * 0.44);
+        grad.addColorStop(0.0, "rgba(1, 2, 4, 0.46)");
+        grad.addColorStop(0.60, "rgba(2, 3, 5, 0.20)");
         grad.addColorStop(1.0, "rgba(2, 3, 5, 0.0)");
         g.fillStyle = grad;
         g.fillRect(0, 0, w, h);
@@ -1444,26 +1446,25 @@
 
       const contactAoRoundTex = makeCanvasTex(128, 128, function (g, w, h) {
         g.clearRect(0, 0, w, h);
-        const grad = g.createRadialGradient(w * 0.5, h * 0.5, 4, w * 0.5, h * 0.5, w * 0.48);
-        grad.addColorStop(0.0, "rgba(2, 3, 5, 0.86)");
-        grad.addColorStop(0.42, "rgba(2, 3, 5, 0.54)");
-        grad.addColorStop(0.75, "rgba(2, 3, 5, 0.18)");
+        const grad = g.createRadialGradient(w * 0.5, h * 0.5, 4, w * 0.5, h * 0.5, w * 0.44);
+        grad.addColorStop(0.0, "rgba(2, 3, 5, 0.78)");
+        grad.addColorStop(0.45, "rgba(2, 3, 5, 0.42)");
+        grad.addColorStop(0.78, "rgba(2, 3, 5, 0.12)");
         grad.addColorStop(1.0, "rgba(2, 3, 5, 0.0)");
         g.fillStyle = grad;
         g.fillRect(0, 0, w, h);
       }, 1, 1, false);
 
-      // Glossy machine floor oil/coolant drip puddle decal
+      // Subtle under-pan coolant sheen decal (strictly tucked beneath CNC/Swiss pan, zero open-floor blob!)
       const oilDecalTex = makeCanvasTex(256, 256, function (g, w, h) {
         g.clearRect(0, 0, w, h);
-        const grad = g.createRadialGradient(w * 0.5, h * 0.5, 10, w * 0.5, h * 0.5, w * 0.46);
-        grad.addColorStop(0.0, "rgba(5, 7, 10, 0.72)");
-        grad.addColorStop(0.5, "rgba(10, 16, 20, 0.42)");
-        grad.addColorStop(0.8, "rgba(28, 24, 18, 0.14)");
+        const grad = g.createRadialGradient(w * 0.5, h * 0.5, 8, w * 0.5, h * 0.5, w * 0.40);
+        grad.addColorStop(0.0, "rgba(5, 7, 10, 0.54)");
+        grad.addColorStop(0.55, "rgba(10, 14, 18, 0.26)");
         grad.addColorStop(1.0, "rgba(10, 12, 16, 0.0)");
         g.fillStyle = grad;
         g.beginPath();
-        g.ellipse(w * 0.5, h * 0.5, w * 0.46, h * 0.38, 0.25, 0, Math.PI * 2);
+        g.ellipse(w * 0.5, h * 0.5, w * 0.40, h * 0.34, 0.2, 0, Math.PI * 2);
         g.fill();
       }, 1, 1, false);
 
@@ -1583,6 +1584,123 @@
         g.textAlign = "left";
       }, 1, 1, false);
 
+      // 3 Visibly Distinct Real-World Surface-History Texture Pairs for Conveyor Rollers (cyl_len UV: x=end-to-end, y=circumference!)
+      // Pool A: fresh satin galvanized (roughness: 0.24)
+      // Pool B: oil-dulled medium wear (roughness: 0.40, warm-steel tint)
+      // Pool C: heavily tracked bright polished center groove (0.18) with dark oxidized flanks (0.52)
+      const rollerPoolMaps = [0, 1, 2].map(function (poolIdx) {
+        const rrng = mulberry32(6301 + poolIdx * 919);
+        const map = makeCanvasTex(256, 256, function (g, w, h) {
+          if (poolIdx === 0) {
+            // Pool A: Fresh Satin Galvanized Steel
+            g.fillStyle = "#cfd6de";
+            g.fillRect(0, 0, w, h);
+            for (let s = 0; s < 70; s++) {
+              const sx = rrng() * w;
+              const sy = rrng() * h;
+              const v = Math.floor(194 + rrng() * 34);
+              g.fillStyle = "rgba(" + v + "," + (v + 3) + "," + (v + 7) + ",0.32)";
+              g.fillRect(sx, sy, 8 + rrng() * 24, 3 + rrng() * 8);
+            }
+            for (let y = 0; y < h; y += 3) {
+              g.fillStyle = rrng() > 0.5 ? "rgba(245,249,255,0.12)" : "rgba(148,158,168,0.10)";
+              g.fillRect(0, y, w, 1 + rrng() * 2);
+            }
+          } else if (poolIdx === 1) {
+            // Pool B: Oil-Dulled Medium Wear with slight warm-steel patina tint
+            g.fillStyle = "#b4b0a6";
+            g.fillRect(0, 0, w, h);
+            for (let k = 0; k < 28; k++) {
+              const bx = rrng() * w;
+              const bw = 12 + rrng() * 44;
+              g.fillStyle = rrng() > 0.45 ? "rgba(128,118,104,0.22)" : "rgba(182,176,166,0.20)";
+              g.fillRect(bx, 0, bw, h);
+            }
+            for (let s = 0; s < 55; s++) {
+              g.fillStyle = "rgba(86,78,68," + (0.12 + rrng() * 0.16).toFixed(2) + ")";
+              g.fillRect(rrng() * w, rrng() * h, 10 + rrng() * 32, 3 + rrng() * 14);
+            }
+          } else {
+            // Pool C: Heavily Tracked Bright Polished Center Groove with Dark Oxidized Flanks
+            const grad = g.createLinearGradient(0, 0, w, 0);
+            grad.addColorStop(0.00, "#50545a");
+            grad.addColorStop(0.18, "#6a6e74");
+            grad.addColorStop(0.26, "#d2d8df");
+            grad.addColorStop(0.50, "#e2e7ee");
+            grad.addColorStop(0.74, "#cfd6dd");
+            grad.addColorStop(0.82, "#676b71");
+            grad.addColorStop(1.00, "#4c5056");
+            g.fillStyle = grad;
+            g.fillRect(0, 0, w, h);
+            // Circumferential score tracks worn by aluminum manifolds in center band
+            for (let k = 0; k < 42; k++) {
+              const rx = w * (0.24 + rrng() * 0.52);
+              g.fillStyle = rrng() > 0.45 ? "rgba(255,255,255,0.24)" : "rgba(92,98,106,0.20)";
+              g.fillRect(rx, 0, 1 + rrng() * 3, h);
+            }
+            // Mottled dark oil oxidation near outer flanks
+            for (let s = 0; s < 40; s++) {
+              const fx = rrng() > 0.5 ? rrng() * w * 0.22 : w * (0.78 + rrng() * 0.22);
+              g.fillStyle = "rgba(42,40,38," + (0.20 + rrng() * 0.24).toFixed(2) + ")";
+              g.fillRect(fx, rrng() * h, 6 + rrng() * 18, 8 + rrng() * 24);
+            }
+          }
+          // Subtle bearing-oil darkening right at both roller ends (outer 7%)
+          const endL = g.createLinearGradient(0, 0, w * 0.08, 0);
+          endL.addColorStop(0, "rgba(38,36,34,0.46)");
+          endL.addColorStop(1, "rgba(38,36,34,0.0)");
+          g.fillStyle = endL;
+          g.fillRect(0, 0, w * 0.09, h);
+          const endR = g.createLinearGradient(w * 0.92, 0, w, 0);
+          endR.addColorStop(0, "rgba(38,36,34,0.0)");
+          endR.addColorStop(1, "rgba(38,36,34,0.46)");
+          g.fillStyle = endR;
+          g.fillRect(w * 0.91, 0, w * 0.09, h);
+        }, 1, 1, false);
+
+        const roughnessMap = makeCanvasTex(256, 256, function (g, w, h) {
+          if (poolIdx === 0) {
+            // Pool A: fresh satin galvanized (~0.24 roughness)
+            g.fillStyle = "rgb(61,61,61)"; // 61/255 = 0.24
+            g.fillRect(0, 0, w, h);
+            for (let k = 0; k < 36; k++) {
+              const v = Math.floor(54 + rrng() * 20);
+              g.fillStyle = "rgb(" + v + "," + v + "," + v + ")";
+              g.fillRect(rrng() * w, 0, 4 + rrng() * 16, h);
+            }
+          } else if (poolIdx === 1) {
+            // Pool B: oil-dulled medium wear (~0.40 roughness)
+            g.fillStyle = "rgb(102,102,102)"; // 102/255 = 0.40
+            g.fillRect(0, 0, w, h);
+            for (let k = 0; k < 44; k++) {
+              const v = Math.floor(88 + rrng() * 34);
+              g.fillStyle = "rgb(" + v + "," + v + "," + v + ")";
+              g.fillRect(rrng() * w, rrng() * h, 10 + rrng() * 38, 12 + rrng() * 44);
+            }
+          } else {
+            // Pool C: heavily tracked bright polished center groove (0.18 -> 46) with dark oxidized flanks (0.52 -> 133)
+            const grad = g.createLinearGradient(0, 0, w, 0);
+            grad.addColorStop(0.00, "rgb(133,133,133)"); // 0.52 oxidized flank
+            grad.addColorStop(0.19, "rgb(126,126,126)");
+            grad.addColorStop(0.26, "rgb(52,52,52)");
+            grad.addColorStop(0.50, "rgb(46,46,46)");    // 0.18 polished center groove
+            grad.addColorStop(0.74, "rgb(54,54,54)");
+            grad.addColorStop(0.81, "rgb(126,126,126)");
+            grad.addColorStop(1.00, "rgb(133,133,133)"); // 0.52 oxidized flank
+            g.fillStyle = grad;
+            g.fillRect(0, 0, w, h);
+            for (let k = 0; k < 28; k++) {
+              const rx = w * (0.24 + rrng() * 0.52);
+              const v = Math.floor(42 + rrng() * 26);
+              g.fillStyle = "rgb(" + v + "," + v + "," + v + ")";
+              g.fillRect(rx, 0, 2 + rrng() * 4, h);
+            }
+          }
+        }, 1, 1, true);
+
+        return { map: map, roughnessMap: roughnessMap };
+      });
+
       return {
         cableBump: cableBump,
         safetyMeshTex: safetyMeshTex,
@@ -1592,7 +1710,8 @@
         oilDecalTex: oilDecalTex,
         aisleTex: aisleTex,
         yellowLineTex: yellowLineTex,
-        robotOrangeTex: robotOrangeTex
+        robotOrangeTex: robotOrangeTex,
+        rollerPoolMaps: rollerPoolMaps
       };
     }
 
@@ -1610,6 +1729,7 @@
       beltTex = beltPbr.map;
       beltRoughTex = beltPbr.roughnessMap;
       beltBumpTex = beltPbr.bumpMap;
+      rollerPoolMaps = robDet.rollerPoolMaps;
 
       const cncHeaderTex = buildMachineBadgeTex("HAAS-STYLE VF-3", "5-AXIS PRECISION CNC | 12K RPM", "#141a22", "#ef6a16", "#f5f8fc");
       const swissHeaderTex = buildMachineBadgeTex("SWISS-32 CNC", "BAR-FED TURNING CENTER", "#131820", "#e2ae48", "#f7c774");
@@ -1911,10 +2031,10 @@
           map: floorPbr.map,
           roughnessMap: floorPbr.roughnessMap,
           normalMap: floorPbr.normalMap,
-          normalScale: new THREE.Vector2(0.16, 0.16),
+          normalScale: new THREE.Vector2(0.15, 0.15),
           roughness: 1.0,
-          metalness: 0.06,
-          envMapIntensity: 1.18
+          metalness: 0.14,
+          envMapIntensity: 1.78
         })),
         wall: trackMat(new THREE.MeshStandardMaterial({
           map: wallPbr.map,
@@ -2000,7 +2120,7 @@
         contactAoRect: trackMat(new THREE.MeshBasicMaterial({
           map: robDet.contactAoRectTex,
           transparent: true,
-          opacity: 0.92,
+          opacity: 0.58,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -3
@@ -2008,7 +2128,7 @@
         contactAoRound: trackMat(new THREE.MeshBasicMaterial({
           map: robDet.contactAoRoundTex,
           transparent: true,
-          opacity: 0.88,
+          opacity: 0.62,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -3
@@ -2016,10 +2136,10 @@
         oilDecal: trackMat(new THREE.MeshStandardMaterial({
           map: robDet.oilDecalTex,
           transparent: true,
-          opacity: 0.78,
-          roughness: 0.11,
-          metalness: 0.24,
-          envMapIntensity: 1.45,
+          opacity: 0.34,
+          roughness: 0.14,
+          metalness: 0.20,
+          envMapIntensity: 1.25,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -2
@@ -2128,13 +2248,13 @@
           envMapIntensity: 1.8
         })),
         coolantGlow: trackMat(new THREE.MeshStandardMaterial({
-          color: 0x2692b4,
-          emissive: 0x167fa0,
-          emissiveIntensity: 0.92,
-          roughness: 0.18,
-          metalness: 0.12
+          color: 0xf6f1e6,
+          emissive: 0xf4ebd8,
+          emissiveIntensity: 1.25,
+          roughness: 0.22,
+          metalness: 0.04
         })),
-        nozzleBlue: trackMat(new THREE.MeshStandardMaterial({ color: 0x1f8fe0, roughness: 0.36, metalness: 0.35 })),
+        nozzleBlue: trackMat(new THREE.MeshStandardMaterial({ color: 0x38424c, roughness: 0.46, metalness: 0.65 })),
         hmi: trackMat(new THREE.MeshStandardMaterial({ map: hmiCncTex, emissive: 0x1e5c42, emissiveIntensity: 0.62, roughness: 0.24 })),
         hmiSwiss: trackMat(new THREE.MeshStandardMaterial({ map: hmiSwissTex, emissive: 0x1e5c42, emissiveIntensity: 0.62, roughness: 0.24 })),
         andonScreen: trackMat(new THREE.MeshStandardMaterial({
@@ -2706,7 +2826,7 @@
         });
         loadPhotoPlate("assets/factory_floor_normal.webp", true, function (tex) {
           MAT.floor.normalMap = tex;
-          MAT.floor.normalScale.set(0.16, 0.16);
+          MAT.floor.normalScale.set(0.15, 0.15);
           MAT.floor.needsUpdate = true;
         });
         loadPhotoPlate("assets/factory_floor_rough.webp", true, function (tex) {
@@ -2870,19 +2990,26 @@
         envGroup.add(plaque);
       }
 
-      // Helper: clone a shared Blender prop from factory_machines.glb cleanly (zero leaks, zero collision!)
-      function placeEnvProp(nodeName, x, y, z, ry, parentGrp, aoW, aoD, isRoundAo) {
+      // Helper: clone a shared Blender prop from factory_machines.glb cleanly (zero leaks, audited tight Contact-AO!)
+      function placeEnvProp(nodeName, x, y, z, ry, parentGrp, aoW, aoD, isRoundAo, aoOffX, aoOffZ) {
         const clone = cloneBlenderEquipment(nodeName);
         if (!clone) return null;
         clone.position.set(x, y, z);
         clone.rotation.set(0, ry || 0, 0);
         (parentGrp || envGroup).add(clone);
         if (aoW && aoD) {
+          const rotY = ry || 0;
+          const ox = aoOffX || 0;
+          const oz = aoOffZ || 0;
+          const cosR = Math.cos(rotY);
+          const sinR = Math.sin(rotY);
+          const ax = x + ox * cosR + oz * sinR;
+          const az = z - ox * sinR + oz * cosR;
           const ao = new THREE.Mesh(GEO.unitPlane, isRoundAo ? MAT.contactAoRound : MAT.contactAoRect);
           ao.rotation.x = -Math.PI / 2;
-          ao.rotation.z = ry || 0;
+          ao.rotation.z = rotY;
           ao.scale.set(aoW, aoD, 1);
-          ao.position.set(x, 0.008, z);
+          ao.position.set(ax, 0.008, az);
           (parentGrp || envGroup).add(ao);
         }
         return clone;
@@ -2912,9 +3039,9 @@
           }
         }
 
-        // Subtle cool overcast Michigan daylight bounce from frosted dock vision lites onto dock leveler & satin concrete floor!
-        const dockDaylight = new THREE.PointLight(0xcfe0f2, 7.2, 6.4, 2.0);
-        dockDaylight.position.set(W + 1.42, 1.62, dz);
+        // Crisp cool overcast Michigan daylight bounce from frosted dock vision lites reflecting across clear-epoxy shipping bay floor!
+        const dockDaylight = new THREE.PointLight(0xd8e8f8, 16.5, 10.5, 1.80);
+        dockDaylight.position.set(W + 1.25, 1.72, dz);
         envGroup.add(dockDaylight);
 
         // Recessed Dark Diamond-Plate Dock Leveler + Laminated Black Rubber Dock Bumpers right in front of each East bay!
@@ -2964,7 +3091,7 @@
             }
           }
           const bxPos = nearAgvAisle ? (W + 1.38) : (W - 0.88);
-          const bol = placeEnvProp("prop_bollard", bxPos, 0, bz, 0, envGroup, 0.44, 0.44, true);
+          const bol = placeEnvProp("prop_bollard", bxPos, 0, bz, 0, envGroup, 0.40, 0.40, true);
           if (!bol) {
             const fb = new THREE.Mesh(GEO.beaconCyl, MAT.hazard);
             fb.scale.set(1.75, 9.0, 1.75);
@@ -2975,44 +3102,44 @@
         }
       }
 
-      // 6b. Hyper-Detailed Shop-Floor Staging Props & Shipping Bay Realism (AUDITED >= 0.40m clearance from AGVs, levelers & each other!)
+      // 6b. Hyper-Detailed Shop-Floor Staging Props & Shipping Bay Realism (AUDITED tight Contact-AO strictly under mesh footprints!)
       const minAisleZ = allAisleRows.length > 0 ? Math.min.apply(null, allAisleRows) : 1.85;
       if (H >= 18 && dockPositions.length >= 3) {
         // Stage 4/5 Mega-Line: AGV Loop 1 stays <= z=9.16 and Loop 2 stays >= z=18.16 -> middle bay (z=13.8..16.2) is 100% AGV-free!
         const bayGapZ = (dockPositions[1] + dockPositions[2]) * 0.5;
-        placeEnvProp("prop_tool_cabinet", W + 1.48, 0, Math.max(1.2, dockPositions[0] - 2.65), -Math.PI * 0.5, envGroup, 1.25, 1.95, false);
-        placeEnvProp("prop_mesh_cage", W + 1.34, 0, bayGapZ - 0.72, -Math.PI * 0.5, envGroup, 1.35, 1.15, false);
-        placeEnvProp("prop_pallet_stack", W - 0.05, 0, bayGapZ - 0.25, -Math.PI * 0.5 + 0.04, envGroup, 1.42, 1.24, false);
-        placeEnvProp("prop_pallet_jack", W + 1.12, 0, bayGapZ + 1.12, Math.PI * 0.88, envGroup, 1.45, 0.85, false);
+        placeEnvProp("prop_tool_cabinet", W + 1.48, 0, Math.max(1.2, dockPositions[0] - 2.65), -Math.PI * 0.5, envGroup, 1.84, 0.58, false, 0.46, 0.0);
+        placeEnvProp("prop_mesh_cage", W + 1.34, 0, bayGapZ - 0.72, -Math.PI * 0.5, envGroup, 1.16, 0.90, false);
+        placeEnvProp("prop_pallet_stack", W - 0.05, 0, bayGapZ - 0.25, -Math.PI * 0.5 + 0.04, envGroup, 1.22, 0.94, false);
+        placeEnvProp("prop_pallet_jack", W + 1.12, 0, bayGapZ + 1.12, Math.PI * 0.88, envGroup, 1.26, 0.60, false, 0.15, 0.0);
       } else {
         // Starter / Mid-Stage Shop: AGVs use xEast=W+0.12 across z=[1.85..10.65] -> stage cleanly in North-East & South-East shipping bays!
         // North-East bay (>= 1.40m north of zNorth AGV aisle, >= 0.45m between every prop!)
-        placeEnvProp("prop_tool_cabinet", W - 2.45, 0, -1.32, 0.0, envGroup, 1.95, 0.95, false);
-        placeEnvProp("prop_pallet_stack", W - 0.15, 0, -0.92, 0.04, envGroup, 1.38, 1.18, false);
-        placeEnvProp("prop_mesh_cage", W + 1.34, 0, -0.52, -Math.PI * 0.5, envGroup, 1.35, 1.15, false);
+        placeEnvProp("prop_tool_cabinet", W - 2.45, 0, -1.32, 0.0, envGroup, 1.84, 0.58, false, 0.46, 0.0);
+        placeEnvProp("prop_pallet_stack", W - 0.15, 0, -0.92, 0.04, envGroup, 1.22, 0.94, false);
+        placeEnvProp("prop_mesh_cage", W + 1.34, 0, -0.52, -Math.PI * 0.5, envGroup, 1.16, 0.90, false);
         // South-East bay (>= 0.85m south of zSouth AGV aisle, >= 0.48m gap between pallet stack, mesh cage & pallet jack!)
-        placeEnvProp("prop_mesh_cage", W + 1.34, 0, H + 0.45, -Math.PI * 0.5, envGroup, 1.35, 1.15, false);
-        placeEnvProp("prop_pallet_stack", W - 0.15, 0, H + 0.82, 0.03, envGroup, 1.38, 1.18, false);
-        placeEnvProp("prop_pallet_jack", W - 2.25, 0, H + 0.86, 0.12, envGroup, 1.45, 0.85, false);
+        placeEnvProp("prop_mesh_cage", W + 1.34, 0, H + 0.45, -Math.PI * 0.5, envGroup, 1.16, 0.90, false);
+        placeEnvProp("prop_pallet_stack", W - 0.15, 0, H + 0.82, 0.03, envGroup, 1.22, 0.94, false);
+        placeEnvProp("prop_pallet_jack", W - 2.25, 0, H + 0.86, 0.12, envGroup, 1.26, 0.60, false, 0.15, 0.0);
       }
 
       // Additional North/South outer bay staging & perimeter realism (dynamically respects North AGV aisle zTop!)
       if (minAisleZ >= 0.45) {
-        placeEnvProp("prop_pallet_stack", W * 0.22, 0, -1.28, 0.05, envGroup, 1.38, 1.18, false);
-        placeEnvProp("prop_mesh_cage", W * 0.36, 0, -1.32, 0.0, envGroup, 1.30, 1.10, false);
-        placeEnvProp("prop_tool_cabinet", W * 0.52, 0, -1.38, 0.0, envGroup, 1.95, 0.95, false);
+        placeEnvProp("prop_pallet_stack", W * 0.22, 0, -1.28, 0.05, envGroup, 1.22, 0.94, false);
+        placeEnvProp("prop_mesh_cage", W * 0.36, 0, -1.32, 0.0, envGroup, 1.16, 0.90, false);
+        placeEnvProp("prop_tool_cabinet", W * 0.52, 0, -1.38, 0.0, envGroup, 1.84, 0.58, false, 0.46, 0.0);
       } else {
         // Slim wall-hugging tool cabinet along North wall (>= 0.30m north of Mega-Line zTop = -0.68 AGV lane!)
-        placeEnvProp("prop_tool_cabinet", W * 0.46, 0, -1.62, 0.0, envGroup, 1.95, 0.75, false);
+        placeEnvProp("prop_tool_cabinet", W * 0.46, 0, -1.62, 0.0, envGroup, 1.84, 0.56, false, 0.46, 0.0);
       }
       // South perimeter staging (always >= 1.15m south of AGV zSouth/zBot & >= 2.2m clear of South-East bay props!)
-      placeEnvProp("prop_pallet_stack", W * 0.24, 0, H + 1.24, Math.PI - 0.05, envGroup, 1.38, 1.18, false);
-      placeEnvProp("prop_mesh_cage", W * 0.42, 0, H + 1.26, Math.PI, envGroup, 1.30, 1.10, false);
-      placeEnvProp("prop_pallet_jack", W * 0.58, 0, H + 1.24, -2.85, envGroup, 1.45, 0.85, false);
+      placeEnvProp("prop_pallet_stack", W * 0.24, 0, H + 1.24, Math.PI - 0.05, envGroup, 1.22, 0.94, false);
+      placeEnvProp("prop_mesh_cage", W * 0.42, 0, H + 1.26, Math.PI, envGroup, 1.16, 0.90, false);
+      placeEnvProp("prop_pallet_jack", W * 0.58, 0, H + 1.24, -2.85, envGroup, 1.26, 0.60, false, 0.15, 0.0);
 
       // West raw-material receiving bay staging (>= 0.50m west of AGV xWest corridor!)
-      placeEnvProp("prop_pallet_stack", -1.38, 0, H * 0.28, Math.PI * 0.5, envGroup, 1.35, 1.18, false);
-      placeEnvProp("prop_mesh_cage", -1.38, 0, H * 0.72, Math.PI * 0.5, envGroup, 1.30, 1.10, false);
+      placeEnvProp("prop_pallet_stack", -1.38, 0, H * 0.28, Math.PI * 0.5, envGroup, 1.22, 0.94, false);
+      placeEnvProp("prop_mesh_cage", -1.38, 0, H * 0.72, Math.PI * 0.5, envGroup, 1.16, 0.90, false);
 
       // Wall-mounted NEMA-12 Electrical Switchgear Cabinets with vertical EMT conduit drops along North & South walls
       for (let sx = 3.5; sx < W - 1.5; sx += 9.0) {
@@ -3023,35 +3150,28 @@
       // Yellow Steel-Post Wire-Mesh Perimeter Safety Fencing along North & South robotic staging bays (AGV-clear!)
       const northFenceZ = minAisleZ >= 0.45 ? -1.18 : -1.70;
       for (let fx = 8.8; fx <= Math.min(W - 5.0, 26.0); fx += 8.0) {
-        placeEnvProp("prop_safety_fence", fx, 0, northFenceZ, 0, envGroup, 1.85, 0.35, false);
-        placeEnvProp("prop_safety_fence", fx + 2.0, 0, H + 1.72, Math.PI, envGroup, 1.85, 0.35, false);
+        placeEnvProp("prop_safety_fence", fx, 0, northFenceZ, 0, envGroup, 1.80, 0.24, false);
+        placeEnvProp("prop_safety_fence", fx + 2.0, 0, H + 1.72, Math.PI, envGroup, 1.80, 0.24, false);
       }
 
-      // Dramatic High-Bay Overhead Light Pools & Warm Sodium Loading-Dock PointLights (physical inverse-square falloff!)
-      // Carves crisp bright pools of light & genuinely dark shadow troughs down the shop floor (zero shadows -> 60 FPS!)
-      const poolCount = W >= 28 ? 4 : 3;
+      // Dramatic High-Bay Overhead Light Pools (physical inverse-square falloff, budgeted for 60 FPS Mega-Line!)
+      const isMegaLine = factoryState.stage >= 5;
+      const poolCount = isMegaLine ? 3 : 3;
       const centerZ = paintedAisles.length > 0 ? paintedAisles[0] : H * 0.5;
       for (let p = 0; p < poolCount; p++) {
         const px = ((p + 0.5) / poolCount) * W;
-        const poolLight = new THREE.PointLight(0xfff5e4, 21, 10.2, 2.0);
+        const poolLight = new THREE.PointLight(0xfff5e4, isMegaLine ? 24 : 21, isMegaLine ? 13.5 : 10.2, 2.0);
         poolLight.position.set(px, 4.85, centerZ);
         envGroup.add(poolLight);
       }
-      if (factoryState.stage >= 5 && paintedAisles.length >= 2) {
-        for (let p = 0; p < 3; p++) {
-          const px = ((p + 0.5) / 3) * W;
-          const poolLightB = new THREE.PointLight(0xfff3e0, 19, 10.2, 2.0);
+      if (isMegaLine && paintedAisles.length >= 2) {
+        for (let p = 0; p < 2; p++) {
+          const px = ((p + 0.5) / 2) * W;
+          const poolLightB = new THREE.PointLight(0xfff3e0, 22, 13.5, 2.0);
           poolLightB.position.set(px, 4.85, paintedAisles[1]);
           envGroup.add(poolLightB);
         }
       }
-
-      const dockLightA = new THREE.PointLight(0xf2f6fc, 15, 13.5, 2.0);
-      dockLightA.position.set(W - 0.5, 4.1, H * 0.34);
-      envGroup.add(dockLightA);
-      const dockLightB = new THREE.PointLight(0xf0f4fa, 15, 13.5, 2.0);
-      dockLightB.position.set(W - 0.5, 4.1, H * 0.66);
-      envGroup.add(dockLightB);
 
       // Fit primary shadow-casting DirectionalLight tightly onto active factory floor for razor-crisp 2048x2048 shadows!
       if (dirKeyLight) {
@@ -3902,8 +4022,8 @@
     function addOilDripUnderMachine(group) {
       const drip = new THREE.Mesh(GEO.unitPlane, MAT.oilDecal);
       drip.rotation.x = -Math.PI / 2;
-      drip.scale.set(1.55, 1.45, 1);
-      drip.position.set(0.05, 0.009, 0.12);
+      drip.scale.set(0.98, 0.94, 1);
+      drip.position.set(0.0, 0.009, 0.02);
       group.add(drip);
     }
 
@@ -3972,16 +4092,35 @@
             m.envMapIntensity = 0.72;
             m.needsUpdate = true;
           } else if (nm.indexOf("wash_chamber_light") !== -1) {
-            m.emissiveIntensity = 0.62;
-            m.envMapIntensity = 0.35;
+            m.emissiveIntensity = 0.42;
+            m.envMapIntensity = 0.28;
+            m.needsUpdate = true;
+          } else if (nm.indexOf("pvc_curtain") !== -1) {
+            // Semi-translucent smoky-clear industrial ribbed PVC wash strip curtains (alpha 0.42, double-sided vertical rib gloss!)
+            m.transparent = true;
+            m.opacity = 0.42;
+            m.roughness = 0.16;
+            m.metalness = 0.04;
+            m.side = THREE.DoubleSide;
+            m.depthWrite = false;
+            m.envMapIntensity = 1.25;
+            m.needsUpdate = true;
+          } else if (nm.indexOf("stainless_patina") !== -1) {
+            // Silky brushed satin 316 stainless cabinet panels (ZERO procedural stipple/moire!)
+            if (m.normalScale && m.normalScale.set) m.normalScale.set(0.14, 0.14);
+            m.envMapIntensity = 1.05;
+            m.needsUpdate = true;
+          } else if (nm.indexOf("dock_door_galv") !== -1) {
+            if (m.normalScale && m.normalScale.set) m.normalScale.set(0.16, 0.16);
+            m.envMapIntensity = 0.72;
             m.needsUpdate = true;
           } else if (nm.indexOf("rubber_wet") !== -1) {
             m.roughness = 0.26;
             m.envMapIntensity = 0.78;
             m.needsUpdate = true;
           } else if (nm === "mat_stainless_brushed" || nm === "mat_stainless") {
-            // Bright HDRI metallic bounce inside open recessed 316 stainless wash chamber
-            m.envMapIntensity = 1.15;
+            // Soft diffuse HDRI metallic bounce inside open recessed 316 stainless wash chamber
+            m.envMapIntensity = 0.92;
             m.needsUpdate = true;
           }
         }
@@ -4150,8 +4289,8 @@
       g.rotation.y = DIR_ROT_Y[m.dir];
       g.userData.machineId = m.id;
 
-      // Ground every machine onto the floor with a dark baked Contact-AO shadow decal at y = 0.008!
-      addContactAoDecal(g, 1.36, 1.32, false);
+      // Ground every machine onto the floor with a tight Contact-AO shadow decal strictly beneath its base (y = 0.008)!
+      addContactAoDecal(g, 1.08, 1.06, false);
 
       const anim = {};
       let lightMesh = null;
@@ -4853,6 +4992,7 @@
       if (convInstAo) { convInstAo.dispose(); convInstAo = null; }
       disposeInstancedBatchList(convFrameBatches);
       disposeInstancedBatchList(convRollerBatches);
+      convRollerBatchesByVariant = [[], [], []];
       disposeInstancedBatchList(convEstopBatches);
       convRollerMeta = null;
       convRollerCount = 0;
@@ -4872,6 +5012,8 @@
       const conveyors = [];
       let cncWorkLightsAdded = 0;
       let washChamberLightsAdded = 0;
+      const maxCncWorkLights = factoryState.stage >= 5 ? 2 : 4;
+      const maxWashChamberLights = factoryState.stage >= 5 ? 1 : 2;
       for (let i = 0; i < factoryState.machineIds.length; i++) {
         const m = factoryState.machines[factoryState.machineIds[i]];
         if (!m) continue;
@@ -4916,18 +5058,18 @@
               minZ: Math.min(wzA, wzB),
               maxZ: Math.max(wzA, wzB)
             });
-            if (cncWorkLightsAdded < 4) {
-              // Tight 1.08m range strictly confined inside CNC enclosure (zero yellow spill onto conveyor manifolds!)
-              const workPt = new THREE.PointLight(0xf4f7fc, 3.0, 1.08, 2.0);
+            if (cncWorkLightsAdded < maxCncWorkLights) {
+              // Tight 1.08m range warm-neutral white LED interior machining flood light strictly confined inside CNC enclosure!
+              const workPt = new THREE.PointLight(0xfff6e8, 2.35, 1.08, 2.0);
               workPt.position.set(cxM + tipLx * cR + tipLz * sR, 1.38, czM - tipLx * sR + tipLz * cR);
               machineGroup.add(workPt);
-              cncWorkLights.push({ id: m.id, light: workPt, baseIntensity: 3.0 });
+              cncWorkLights.push({ id: m.id, light: workPt, baseIntensity: 2.35 });
               cncWorkLightsAdded++;
             }
-          } else if (m.type === "wash_anodize" && washChamberLightsAdded < 2) {
-            // Subtle interior metallic bounce light strictly confined inside open 316 stainless wash chamber (0.78m range!)
-            const washPt = new THREE.PointLight(0xdce8f4, 0.55, 0.78, 2.0);
-            washPt.position.set(m.x + 0.5, 1.18, m.z + 0.5);
+          } else if (m.type === "wash_anodize" && washChamberLightsAdded < maxWashChamberLights) {
+            // Soft diffuse interior stainless bounce illumination (gentle linear decay=1.0, ZERO harsh spotlight hotspot!)
+            const washPt = new THREE.PointLight(0xe8eff6, 0.24, 1.35, 1.0);
+            washPt.position.set(m.x + 0.5, 1.16, m.z + 0.5);
             machineGroup.add(washPt);
             washChamberLightsAdded++;
           }
@@ -4935,7 +5077,7 @@
       }
 
       // DSLR-Accurate Galvanized Steel Roller Conveyors (ZERO glowing cyan box rails!)
-      // Uses GPU InstancedMesh batches from factory_machines.glb with 3 worn-steel patina roller variants (zero instanceColor -> clean depth pre-pass!)
+      // Uses GPU InstancedMesh batches from factory_machines.glb with 3 visibly distinct real-world wear-history roller pools!
       const cCount = Math.max(1, conveyors.length);
       const ROLLERS_PER_TILE = 6;
       const totalRollers = conveyors.length * ROLLERS_PER_TILE;
@@ -4943,36 +5085,59 @@
       const rollerVarCap = Math.max(1, Math.ceil(totalRollers * 0.55) + 4);
       const baseRollerBatches = createInstancedGlbBatches("conv_roller", rollerVarCap, false, true);
       convRollerBatches = [];
+      convRollerBatchesByVariant = [[], [], []];
       const rollerWearProfiles = [
-        { shade: 1.04, roughMult: 0.92 },
-        { shade: 0.98, roughMult: 1.00 },
-        { shade: 0.92, roughMult: 1.08 }
+        // Pool A: fresh satin galvanized (roughness 0.24)
+        { colorHex: 0xffffff, rough: 1.0, metal: 0.90, env: 1.55, poolIdx: 0 },
+        // Pool B: oil-dulled medium wear (roughness 0.40, slight warm-steel tint)
+        { colorHex: 0xf4efe6, rough: 1.0, metal: 0.78, env: 1.12, poolIdx: 1 },
+        // Pool C: heavily tracked bright polished center groove (0.18) with dark oxidized flanks (0.52)
+        { colorHex: 0xf8fafc, rough: 1.0, metal: 0.86, env: 1.48, poolIdx: 2 }
       ];
       if (baseRollerBatches.length > 0) {
+        const applyRollerWearProfile = function (srcMat, prof) {
+          if (!srcMat || !srcMat.clone) return srcMat;
+          const vMat = srcMat.clone();
+          const nm = (vMat.name || "").toLowerCase();
+          if (nm.indexOf("conv_roller") !== -1) {
+            if (vMat.color) vMat.color.setHex(prof.colorHex);
+            const pMaps = rollerPoolMaps && rollerPoolMaps[prof.poolIdx];
+            if (pMaps) {
+              vMat.map = pMaps.map;
+              vMat.roughnessMap = pMaps.roughnessMap;
+              vMat.metalnessMap = null;
+            }
+            vMat.roughness = prof.rough;
+            vMat.metalness = prof.metal;
+            vMat.envMapIntensity = prof.env;
+            vMat.needsUpdate = true;
+          }
+          machineMats.push(vMat);
+          return vMat;
+        };
         for (let b = 0; b < baseRollerBatches.length; b++) {
+          const matNm0 = ((baseRollerBatches[b].material && baseRollerBatches[b].material.name) || "").toLowerCase();
+          const isStaticCollar = matNm0.indexOf("cast_iron") !== -1;
+          baseRollerBatches[b].material = applyRollerWearProfile(baseRollerBatches[b].material, rollerWearProfiles[0]);
           baseRollerBatches[b].userData.variantIdx = 0;
+          baseRollerBatches[b].userData.isStaticCollar = isStaticCollar;
           convRollerBatches.push(baseRollerBatches[b]);
+          convRollerBatchesByVariant[0].push(baseRollerBatches[b]);
         }
         for (let vi = 1; vi < rollerWearProfiles.length; vi++) {
           const prof = rollerWearProfiles[vi];
           for (let b = 0; b < baseRollerBatches.length; b++) {
             const srcIm = baseRollerBatches[b];
-            const srcMat = srcIm.material;
-            let vMat = srcMat;
-            if (srcMat && srcMat.clone) {
-              vMat = srcMat.clone();
-              if (vMat.color) vMat.color.multiplyScalar(prof.shade);
-              if (typeof vMat.roughness === "number") vMat.roughness = Math.min(1.0, Math.max(0.20, vMat.roughness * prof.roughMult));
-              if (typeof vMat.envMapIntensity === "number") vMat.envMapIntensity = Math.max(1.45, vMat.envMapIntensity);
-              machineMats.push(vMat);
-            }
+            const vMat = applyRollerWearProfile(srcIm.material, prof);
             const im = new THREE.InstancedMesh(srcIm.geometry, vMat, rollerVarCap);
             im.castShadow = false;
             im.receiveShadow = true;
             im.frustumCulled = false;
             im.userData.relMat = srcIm.userData.relMat;
             im.userData.variantIdx = vi;
+            im.userData.isStaticCollar = !!srcIm.userData.isStaticCollar;
             convRollerBatches.push(im);
+            convRollerBatchesByVariant[vi].push(im);
           }
         }
       }
@@ -5007,6 +5172,7 @@
       }
 
       let rIdx = 0;
+      let prevRollerVIdx = -1;
       const rollerVariantCounts = [0, 0, 0];
       for (let i = 0; i < conveyors.length; i++) {
         const c = conveyors[i];
@@ -5024,7 +5190,7 @@
             tmpMat.multiplyMatrices(dummy.matrix, convFrameBatches[b].userData.relMat);
             convFrameBatches[b].setMatrixAt(i, tmpMat);
           }
-          // Register 6 brushed-steel cylindrical rollers per tile for live omega = v / r spinning + 3-tier per-roller machined wear/roughness variation!
+          // Register 6 brushed-steel cylindrical rollers per tile for live omega = v / r spinning + anti-adjacent 3-pool wear variation!
           const spec = FSIM.getMachineSpec("conveyor", c.tier);
           const beltSpeed = spec ? spec.speed : 1.15;
           const fx = FSIM.DX[c.dir];
@@ -5036,10 +5202,15 @@
             const o8 = rIdx * 8;
             const hSeed = Math.sin(rIdx * 12.9898 + c.x * 78.233 + c.z * 37.719) * 43758.5453;
             const frac = hSeed - Math.floor(hSeed);
-            let vIdx = frac < 0.34 ? 0 : (frac < 0.68 ? 1 : 2);
+            let vIdx = frac < 0.34 ? 0 : (frac < 0.67 ? 1 : 2);
+            // Guarantee NO two adjacent rollers share the same specular wear pool!
+            if (vIdx === prevRollerVIdx) {
+              vIdx = (vIdx + (frac > 0.5 ? 1 : 2)) % 3;
+            }
             if (rollerVariantCounts[vIdx] >= rollerVarCap) {
               vIdx = rollerVariantCounts[0] < rollerVarCap ? 0 : (rollerVariantCounts[1] < rollerVarCap ? 1 : 2);
             }
+            prevRollerVIdx = vIdx;
             const vSlot = rollerVariantCounts[vIdx]++;
             convRollerMeta[o8]     = wx;
             convRollerMeta[o8 + 1] = 0.855;
@@ -5055,10 +5226,10 @@
           convInstFrame.setMatrixAt(i, dummy.matrix);
         }
 
-        // Grounded Contact-AO shadow decal under conveyor H-frame legs (y = 0.008)
+        // Grounded tight Contact-AO shadow decal strictly beneath conveyor H-frame legs (y = 0.008)
         dummy.position.set(cx, 0.008, cz);
         dummy.rotation.set(-Math.PI / 2, 0, ry);
-        dummy.scale.set(1.16, 1.04, 1);
+        dummy.scale.set(0.96, 0.88, 1);
         dummy.updateMatrix();
         convInstAo.setMatrixAt(i, dummy.matrix);
 
@@ -5153,9 +5324,11 @@
         const m8 = s;       const m9 = 0;  const m10 = c;
         const o = vSlot * 16;
 
-        for (let b = 0; b < bCount; b++) {
-          if ((convRollerBatches[b].userData.variantIdx || 0) !== vIdx) continue;
-          const arr = convRollerBatches[b].instanceMatrix.array;
+        const vBatches = convRollerBatchesByVariant[vIdx] || convRollerBatches;
+        const vbLen = vBatches.length;
+        for (let b = 0; b < vbLen; b++) {
+          if (dt > 0 && vBatches[b].userData.isStaticCollar) continue;
+          const arr = vBatches[b].instanceMatrix.array;
           arr[o]      = m0; arr[o + 1]  = m1; arr[o + 2]  = m2;  arr[o + 3]  = 0;
           arr[o + 4]  = m4; arr[o + 5]  = m5; arr[o + 6]  = m6;  arr[o + 7]  = 0;
           arr[o + 8]  = m8; arr[o + 9]  = m9; arr[o + 10] = m10; arr[o + 11] = 0;
@@ -5163,6 +5336,7 @@
         }
       }
       for (let b = 0; b < bCount; b++) {
+        if (dt > 0 && convRollerBatches[b].userData.isStaticCollar) continue;
         convRollerBatches[b].instanceMatrix.needsUpdate = true;
       }
     }
@@ -5171,8 +5345,8 @@
     function buildSingleAgvMesh() {
       const root = new THREE.Group();
 
-      // Grounded Contact-AO shadow decal directly under AGV chassis (zero glowing holographic floor chevron overlays!)
-      addContactAoDecal(root, 1.46, 1.06, false);
+      // Grounded tight Contact-AO shadow decal strictly under AGV chassis (zero glowing holographic floor chevron overlays!)
+      addContactAoDecal(root, 1.24, 0.86, false);
 
       // Inertial suspension pitch pivot so chassis dips subtly on braking & lifts slightly on acceleration!
       const tiltGroup = new THREE.Group();
@@ -5409,8 +5583,8 @@
         holder.position.set(w.x, 0, w.z);
         holder.rotation.y = w.rotY;
 
-        // Grounded Contact-AO shadow decal under worker boots (y = 0.008)
-        addContactAoDecal(holder, 0.72, 0.72, true);
+        // Grounded tight Contact-AO shadow decal strictly under worker boots (y = 0.008)
+        addContactAoDecal(holder, 0.54, 0.54, true);
 
         const clone = src.clone(true);
         clone.scale.setScalar(0.96);
@@ -7292,6 +7466,7 @@
       if (convInstAo && convInstAo.dispose) convInstAo.dispose();
       disposeInstancedBatchList(convFrameBatches);
       disposeInstancedBatchList(convRollerBatches);
+      convRollerBatchesByVariant = [[], [], []];
       disposeInstancedBatchList(convEstopBatches);
       disposeInstancedBatchList(envPropBatches);
       convRollerMeta = null;
@@ -7352,6 +7527,7 @@
       beltTex = null;
       beltRoughTex = null;
       beltBumpTex = null;
+      rollerPoolMaps = null;
       andonTex = null;
       andonCanvas = null;
       andonCtx = null;
