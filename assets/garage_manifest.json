@@ -161,7 +161,7 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 254195,
+  "totalTriangles": 254099,
   "objectCount": 35,
   "objects": {
     "garage_floor": {
@@ -323,8 +323,8 @@
         1.008,
         -2.356
       ],
-      "triangles": 2566,
-      "materials": 3
+      "triangles": 2258,
+      "materials": 4
     },
     "dyno_gauge_needle": {
       "positionGltf": [
@@ -368,7 +368,7 @@
         0.0,
         0.0
       ],
-      "triangles": 14787,
+      "triangles": 14999,
       "materials": 14
     },
     "bench_blueprints": {

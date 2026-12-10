@@ -228,18 +228,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .topBar {
   position: fixed;
   top: 10px;
-  left: 14px;
-  right: 14px;
+  left: 12px;
+  right: 12px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   pointer-events: none;
 }
 .hudGroup {
   display: flex;
   flex-wrap: nowrap;
-  gap: 7px;
+  gap: 5px;
   align-items: center;
   pointer-events: auto;
   flex-shrink: 0;
@@ -247,8 +247,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .hudPill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 10px;
+  gap: 5px;
+  padding: 5px 8px;
   border-radius: 9px;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -257,13 +257,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
   white-space: nowrap;
 }
 .hudPill .lbl {
-  font: 600 10px/1 var(--font-mono);
+  font: 600 9.5px/1 var(--font-mono);
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   color: var(--ink-dim);
 }
 .hudPill .val {
-  font: 700 13px/1 var(--font-mono);
+  font: 700 12px/1 var(--font-mono);
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
@@ -304,21 +304,31 @@ body.stationActive .objectiveCard {
 .quickNav {
   display: flex;
   flex-wrap: nowrap;
-  gap: 4px;
+  gap: 3px;
   justify-content: flex-end;
   align-items: center;
   min-width: 0;
 }
 .navBtn {
-  padding: 5px 7px;
+  padding: 4px 6px;
   border-radius: 7px;
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--ink-soft);
-  font: 600 10.5px/1 var(--font-ui);
+  font: 600 10px/1 var(--font-ui);
   white-space: nowrap;
+  flex-shrink: 0;
   backdrop-filter: blur(8px);
   transition: all 0.15s ease;
+}
+@media (max-width: 1360px) {
+  .topBar { left: 8px; right: 8px; gap: 6px; }
+  .hudGroup { gap: 3px; }
+  .hudPill { padding: 4px 5px; gap: 3px; }
+  .hudPill .lbl { font-size: 8.5px; letter-spacing: 0.04em; }
+  .hudPill .val { font-size: 10.5px; }
+  .quickNav { gap: 2px; }
+  .navBtn { padding: 4px 4.5px; font-size: 9px; letter-spacing: -0.02em; }
 }
 .navBtn:hover { border-color: var(--line-amber); color: var(--ink); }
 .navBtn.active { border-color: var(--amber); color: var(--amber-hi); background: rgba(45, 34, 18, 0.85); }
@@ -4297,9 +4307,9 @@ body.workbenchActive #milestoneToastHost {
               "  float tHit = clamp(-dot(vFluidLocalPos.xz, refrDir.xz) / denomXZ, 0.0, 0.055);",
               "  vec3 rayPt = vFluidLocalPos + refrDir * tHit;",
               "  float dipH = clamp(rayPt.y / 0.119, 0.0, 1.0);",
-              "  vec2 dipCenter = vec2(0.008 - 0.015 * smoothstep(0.0, 0.68, dipH) + 0.004 * sin(dipH * 4.5), -0.002 + 0.005 * sin(dipH * 3.1));",
+              "  vec2 dipCenter = vec2(-0.006, -0.005);",
               "  float dipDist = length(rayPt.xz - dipCenter);",
-              "  float dipVis = smoothstep(0.80, 0.56, dipH) * smoothstep(0.03, 0.12, dipH);",
+              "  float dipVis = smoothstep(0.95, 0.86, dipH) * smoothstep(0.02, 0.08, dipH);",
               "  float dipShadow = exp(-pow(dipDist / 0.0054, 2.0)) * dipVis * (0.32 + 0.68 * ndv);",
               "  float dipEdgeGlow = exp(-pow((dipDist - 0.0062) / 0.0024, 2.0)) * dipVis * pow(ndv, 1.35);",
               "  float botCollarShade = smoothstep(0.0, 0.045, hFrac);",

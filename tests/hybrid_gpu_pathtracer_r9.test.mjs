@@ -503,3 +503,34 @@ test("Multi-scene createHybridPathTracer supports Factory (InstancedMesh + PVC/C
   boardroomPt.disable();
   assert.ok(disposed.filter((d) => d === "ShapedAreaLight").length >= 10, "Both Factory and Boardroom must add and dispose physical ShapedAreaLights");
 });
+
+test("Round 11 PT material overrides clamp fabric sheen, calibrate dock frosted glass, and preserve raster materials verbatim", () => {
+  class FakeColor { constructor(v) { this.v = v; } }
+  class FakeMat {
+    constructor(opts) { Object.assign(this, opts || {}); }
+    clone() { return new FakeMat(this); }
+    dispose() {}
+  }
+  const fakeThree = { Color: FakeColor };
+
+  // Fabric/worker/suit sheen must be clamped to <= 0.05 and sheenRoughness >= 0.85 without mutating source material
+  const hoodieMat = new FakeMat({ name: "mat_hoodie_charcoal", sheen: 0.45, sheenRoughness: 0.72 });
+  const hoodiePt = LOOKDEV.configureMaterialForPathTracing(fakeThree, hoodieMat);
+  assert.ok(hoodiePt && hoodiePt !== hoodieMat, "Fabric sheen material must return a cloned PT override");
+  assert.ok(hoodiePt.sheen <= 0.05, `PT fabric sheen must be <= 0.05 (got ${hoodiePt.sheen})`);
+  assert.ok(hoodiePt.sheenRoughness >= 0.85, `PT fabric sheenRoughness must be >= 0.85 (got ${hoodiePt.sheenRoughness})`);
+  assert.equal(hoodieMat.sheen, 0.45, "Source raster hoodie material must not be mutated");
+  assert.equal(hoodieMat.sheenRoughness, 0.72, "Source raster hoodie sheenRoughness must not be mutated");
+
+  const blazerMat = new FakeMat({ name: "mat_suit_navy", sheen: 0.45, sheenRoughness: 0.72 });
+  const blazerPt = LOOKDEV.configureMaterialForPathTracing(fakeThree, blazerMat);
+  assert.ok(blazerPt && blazerPt.sheen <= 0.05 && blazerPt.sheenRoughness >= 0.85, "Navy blazer PT sheen must be clamped");
+
+  // Frosted dock window must use gentle cool overcast sky-blue tint (0xc6d8ea, emissiveIntensity 0.58)
+  const dockGlassMat = new FakeMat({ name: "mat_glass_dock_frosted", emissiveIntensity: 0.78 });
+  const dockGlassPt = LOOKDEV.configureMaterialForPathTracing(fakeThree, dockGlassMat);
+  assert.ok(dockGlassPt && dockGlassPt !== dockGlassMat, "Dock frosted glass must return a cloned PT override");
+  assert.equal(dockGlassPt.emissive.v, 0xc6d8ea, "Dock frosted glass PT emissive color must be 0xc6d8ea");
+  assert.equal(dockGlassPt.emissiveIntensity, 0.58, "Dock frosted glass PT emissiveIntensity must be 0.58");
+  assert.equal(dockGlassMat.emissiveIntensity, 0.78, "Source raster dock glass material must not be mutated");
+});

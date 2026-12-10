@@ -2879,9 +2879,10 @@
     }
     if (nm.indexOf("glass_dock_frosted") !== -1 && typeof mat.clone === "function") {
       const cloned = mat.clone();
-      cloned.emissive = new THREE.Color(0xd6e6f8);
-      cloned.emissiveIntensity = 2.2;
-      cloned.roughness = 0.35;
+      cloned.color = new THREE.Color(0xc6d8ea);
+      cloned.emissive = new THREE.Color(0xc6d8ea);
+      cloned.emissiveIntensity = 0.58;
+      cloned.roughness = 0.38;
       return cloned;
     }
     if (nm.indexOf("wash_chamber_light") !== -1 && typeof mat.clone === "function") {
@@ -2946,6 +2947,29 @@
         side: THREE.BackSide
       });
     }
+    if (nm.indexOf("factory_roof_deck") !== -1 && typeof mat.clone === "function") {
+      const cloned = mat.clone();
+      cloned.color = new THREE.Color(0x28303a);
+      cloned.roughness = 0.82;
+      cloned.metalness = 0.24;
+      return cloned;
+    }
+    if (nm.indexOf("factory_roof_truss") !== -1 && typeof mat.clone === "function") {
+      const cloned = mat.clone();
+      if (!cloned.vertexColors) {
+        cloned.color = new THREE.Color(0x323b46);
+      }
+      cloned.roughness = 0.68;
+      cloned.metalness = 0.38;
+      return cloned;
+    }
+    // Prevent three-gpu-pathtracer@0.0.28 grazing velvet sheen from whitening dark hoodies, navy blazers, and workwear
+    if (typeof mat.sheen === "number" && mat.sheen > 0.05 && typeof mat.clone === "function") {
+      const cloned = mat.clone();
+      cloned.sheen = Math.min(mat.sheen, 0.05);
+      cloned.sheenRoughness = Math.max(mat.sheenRoughness || 0.8, 0.85);
+      return cloned;
+    }
     return null;
   }
 
@@ -3004,22 +3028,39 @@
     const bubbleGeos = [];
     const baseSphere = new THREE.SphereGeometry(1, 8, 6);
     const dummy = new THREE.Object3D();
-    for (let i = 0; i < 110; i++) {
-      const wallCling = (i % 3 === 0);
-      const tY = ((i * 0.6180339887) % 1.0);
-      const y = yMin + h * (0.04 + 0.92 * tY);
-      const ang = (i * 2.3999632297) % (Math.PI * 2);
+    // Deterministic PRNG for organic micro-bubble scatter across inner borosilicate wall & volume (zero spiral alignment!)
+    let seed = 0x51a7c3d9;
+    const nextRand = function () {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    let placed = 0;
+    let attempts = 0;
+    while (placed < 120 && attempts < 400) {
+      attempts++;
+      const wallCling = (placed < 72);
+      const uY = nextRand();
+      const tY = wallCling ? Math.pow(uY, 0.85) : uY;
+      const y = yMin + h * (0.04 + 0.91 * tY);
+      const ang = nextRand() * Math.PI * 2;
       const rFrac = wallCling
-        ? (0.85 + 0.08 * ((i * 0.317) % 1.0))
-        : (0.14 + 0.68 * Math.sqrt((i * 0.4317 + 0.17) % 1.0));
+        ? (0.87 + 0.08 * nextRand())
+        : (0.16 + 0.68 * Math.sqrt(nextRand()));
       const r = rad * rFrac;
-      const sz = 0.00044 + Math.pow((i * 0.713 + 0.09) % 1.0, 2.1) * 0.00135;
-      dummy.position.set(center.x + Math.cos(ang) * r, y, center.z + Math.sin(ang) * r);
-      dummy.scale.set(sz, sz * (wallCling ? 1.0 : 0.88), sz);
+      const lx = Math.cos(ang) * r;
+      const lz = Math.sin(ang) * r;
+      // Keep interior bubbles clear of the straight vertical 316 stainless return dip-tube at (-0.006, -0.005)
+      if (!wallCling && Math.hypot(lx + 0.006, lz + 0.005) < 0.0062) continue;
+      const sz = 0.00032 + Math.pow(nextRand(), 2.4) * 0.00078;
+      dummy.position.set(center.x + lx, y, center.z + lz);
+      dummy.scale.set(sz, sz * (wallCling ? 0.96 : 0.88), sz);
       dummy.updateMatrix();
       const g = baseSphere.clone();
       g.applyMatrix4(dummy.matrix);
       bubbleGeos.push(g);
+      placed++;
     }
     baseSphere.dispose();
     const merged = THREE.mergeGeometries(bubbleGeos, false);
@@ -3028,12 +3069,12 @@
       name: "PT_Dyno_AirBubbles",
       color: 0xffffff,
       transmission: 0.97,
-      ior: 1.03,
-      roughness: 0.01,
+      ior: 1.02,
+      roughness: 0.015,
       metalness: 0.0,
-      thickness: 0.002,
-      attenuationColor: new THREE.Color(0xe6ffea),
-      attenuationDistance: 0.08
+      thickness: 0.0018,
+      attenuationColor: new THREE.Color(0xd8f8de),
+      attenuationDistance: 0.09
     });
     const mesh = new THREE.Mesh(merged, mat);
     mesh.name = "pt_dyno_air_bubbles";
@@ -3346,6 +3387,22 @@
           bayLight.position.set(px, ceilY, pz);
           bayLight.lookAt(px, 0.0, pz);
           lights.push(bayLight);
+        }
+      }
+
+      // Subtle bounced industrial ambient uplight fill illuminating steel Warren roof trusses & corrugated ceiling deck
+      const upCols = Math.max(2, cols - 1);
+      const upRows = Math.max(2, rows);
+      const upW = Math.min(4.8, (bayW / upCols) * 0.72);
+      const upD = Math.min(4.2, (bayH / upRows) * 0.68);
+      for (let uc = 0; uc < upCols; uc++) {
+        const ux = ((uc + 0.5) / upCols) * bayW;
+        for (let ur = 0; ur < upRows; ur++) {
+          const uz = ((ur + 0.5) / upRows) * bayH;
+          const ceilingBounce = new THREE_PT.ShapedAreaLight(0xd8e2ec, 4.8, upW, upD);
+          ceilingBounce.position.set(ux, Math.max(3.1, ceilY - 1.55), uz);
+          ceilingBounce.lookAt(ux, ceilY + 2.4, uz);
+          lights.push(ceilingBounce);
         }
       }
 

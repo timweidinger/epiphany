@@ -2329,10 +2329,11 @@
           envMapIntensity: 0.28
         })),
         roofDeck: trackMat(new THREE.MeshStandardMaterial({
-          color: 0x080a0d,
-          roughness: 0.96,
-          metalness: 0.05,
-          envMapIntensity: 0.05
+          name: "factory_roof_deck",
+          color: 0x20262e,
+          roughness: 0.84,
+          metalness: 0.24,
+          envMapIntensity: 0.30
         })),
         rollupDoor: trackMat(new THREE.MeshStandardMaterial({
           map: rollupPbr.map,
@@ -2343,16 +2344,18 @@
           envMapIntensity: 0.52
         })),
         truss: trackMat(new THREE.MeshStandardMaterial({
+          name: "factory_roof_truss",
           vertexColors: true,
-          roughness: 0.72,
-          metalness: 0.42,
-          envMapIntensity: 0.30
+          roughness: 0.68,
+          metalness: 0.40,
+          envMapIntensity: 0.38
         })),
         trussSolid: trackMat(new THREE.MeshStandardMaterial({
-          color: 0x101318,
-          roughness: 0.80,
-          metalness: 0.34,
-          envMapIntensity: 0.22
+          name: "factory_roof_truss_solid",
+          color: 0x28303a,
+          roughness: 0.72,
+          metalness: 0.38,
+          envMapIntensity: 0.36
         })),
         conduitBlue: trackMat(new THREE.MeshStandardMaterial({
           map: conduitPatinaTex,
@@ -3543,20 +3546,20 @@
       const diagLen = Math.hypot(bayLen * 0.5, trussDepth);
       const diagAng = Math.atan2(trussDepth, bayLen * 0.5);
       const warrenParts = [
-        { kind: "box", w: 0.18, h: 0.12, d: trussSpan, x: 0, y: trussDepth * 0.5, z: 0, color: 0x161b22 },
-        { kind: "box", w: 0.16, h: 0.11, d: trussSpan, x: 0, y: -trussDepth * 0.5, z: 0, color: 0x11151b }
+        { kind: "box", w: 0.18, h: 0.12, d: trussSpan, x: 0, y: trussDepth * 0.5, z: 0, color: 0x2d3642 },
+        { kind: "box", w: 0.16, h: 0.11, d: trussSpan, x: 0, y: -trussDepth * 0.5, z: 0, color: 0x252d38 }
       ];
       for (let bi = 0; bi < trussBays; bi++) {
         const zStart = -trussSpan * 0.5 + bi * bayLen;
         warrenParts.push({
           kind: "box", w: 0.09, h: 0.08, d: diagLen,
           x: 0, y: 0, z: zStart + bayLen * 0.25,
-          rx: diagAng, color: 0x1a2028
+          rx: diagAng, color: 0x353f4d
         });
         warrenParts.push({
           kind: "box", w: 0.09, h: 0.08, d: diagLen,
           x: 0, y: 0, z: zStart + bayLen * 0.75,
-          rx: -diagAng, color: 0x14181f
+          rx: -diagAng, color: 0x2a3340
         });
       }
       const warrenTrussGeo = buildMergedColoredGeo(warrenParts, true);

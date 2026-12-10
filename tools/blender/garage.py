@@ -1887,6 +1887,9 @@ def build_materials():
     if hasattr(mats["dyno_meniscus"], "blend_method"):
         mats["dyno_meniscus"].blend_method = "OPAQUE"
 
+    # Satin brushed-316 stainless steel for submerged dyno return dip-tube (subtle industrial sheen under emerald glycol, zero neon glare!)
+    mats["submerged_stainless_316"] = make_simple_mat("Mat_Submerged_Stainless_316", (0.52, 0.55, 0.58), roughness=0.40, metallic=0.86)
+
     # Molded Dark Black Engine Oil Filler Cap Crown with Crisp "710 / 5W-30" Relief Texture (128px)
     S_oc = 128
     oc_n = _fbm(S_oc, [8, 24], 741)
@@ -2100,16 +2103,18 @@ def bm_beveled_cyl(bm, center_gltf, r1, r2, height, axis="Y", segs=36, rot_euler
     return new_faces
 
 
-def bm_chamfered_hex_gltf(bm, center_gltf, radius, height, axis="Y", mat_idx=0, chamfer=0.0014):
+def bm_chamfered_hex_gltf(bm, center_gltf, radius, height, axis="Y", mat_idx=0, chamfer=0.0014, rot_euler_gltf=(0, 0, 0)):
     """Create a realistic machined AN-coupling / hex nut with smooth chamfered hex edges catching rich HDRI highlights!"""
     loc_b = g2b(*center_gltf)
+    rx, ry, rz = rot_euler_gltf
+    m_rot = Euler((rx, -rz, ry), "XYZ").to_matrix().to_4x4()
     if axis == "Y":
         m_ax = Matrix.Identity(4)
     elif axis == "X":
         m_ax = Matrix.Rotation(math.pi / 2, 4, "Y")
     else:
         m_ax = Matrix.Rotation(math.pi / 2, 4, "X")
-    m = Matrix.Translation(loc_b) @ m_ax
+    m = Matrix.Translation(loc_b) @ m_rot @ m_ax
     prev_faces = set(bm.faces)
     ret = bmesh.ops.create_cone(
         bm, cap_ends=True, cap_tris=False, segments=6, radius1=radius, radius2=radius, depth=height, matrix=m
@@ -3792,21 +3797,28 @@ def build_workbench_zone(mats):
             v = lp.vert.co
             lp[fl_uv].uv = (np.clip(v.x / 0.056 + 0.5, 0.0, 1.0), np.clip(-v.y / 0.056 + 0.5, 0.0, 1.0))
 
-    # Smooth 24-Segment Internal Stainless Return Dip-Tube (32 smooth Catmull-Rom curve steps, ZERO jagged aliasing!)
-    dip_ctrl = [
-        (+0.008, 0.002, -0.002),
-        (+0.003, 0.024, +0.002),
-        (-0.007, 0.052, +0.004),
-        (-0.005, 0.080, +0.001),
-        (+0.004, 0.104, -0.003),
-    ]
-    dip_smooth = _catmull_rom_chain(dip_ctrl, subdiv=8)
-    bm_tube_gltf(fl_bm, dip_smooth, 0.0038, segs=24, mat_idx=2)
-    bm_cyl(fl_bm, (+0.008, 0.006, -0.002), 0.0062, 0.0058, 0.010, axis="Y", segs=24, mat_idx=2)
+    # Straight Vertical Brushed-316 Stainless Steel Internal Return Dip-Tube with Machined Bottom Inlet Ports (ZERO neon spiral!)
+    dip_x, dip_z = -0.006, -0.005
+    # Main straight vertical 316 stainless return standpipe rising cleanly from lower manifold to just below meniscus
+    bm_cyl(fl_bm, (dip_x, 0.058, dip_z), 0.0036, 0.0036, 0.112, axis="Y", segs=24, mat_idx=2)
+    # Chamfered top open-tube collar + dark recessed interior bore
+    bm_beveled_cyl(fl_bm, (dip_x, 0.1132, dip_z), 0.0040, 0.0038, 0.0024, axis="Y", segs=24, bevel_w=0.0005, bevel_segs=2, mat_idx=2)
+    bm_cyl(fl_bm, (dip_x, 0.1142, dip_z), 0.0025, 0.0025, 0.0010, axis="Y", segs=18, mat_idx=3)
+    # Machined lower manifold mounting flange collar + inlet diffuser sleeve
+    bm_beveled_cyl(fl_bm, (dip_x, 0.0055, dip_z), 0.0062, 0.0056, 0.0090, axis="Y", segs=24, bevel_w=0.0006, bevel_segs=2, mat_idx=2)
+    bm_beveled_cyl(fl_bm, (dip_x, 0.0175, dip_z), 0.0044, 0.0044, 0.0150, axis="Y", segs=24, bevel_w=0.0005, bevel_segs=2, mat_idx=2)
+    # 8 staggered machined radial bottom inlet ports around the lower diffuser sleeve (2 tiers x 4 radial orientations)
+    for tier_idx, py_port in enumerate((0.0135, 0.0205)):
+        ang_off = math.pi * 0.25 if tier_idx == 1 else 0.0
+        for p_k in range(4):
+            p_ang = ang_off + p_k * (math.pi * 0.5)
+            px_p = dip_x + math.cos(p_ang) * 0.0042
+            pz_p = dip_z - math.sin(p_ang) * 0.0042
+            bm_cyl(fl_bm, (px_p, py_port, pz_p), 0.0013, 0.0013, 0.0014, axis="X", segs=12, rot_euler_gltf=(0.0, p_ang, 0.0), mat_idx=3)
 
     objs.append(finish_obj(
         "dyno_fluid", fl_bm,
-        [mats["dyno_fluid"], mats["dyno_meniscus"], mats["brushed_stainless"]],
+        [mats["dyno_fluid"], mats["dyno_meniscus"], mats["submerged_stainless_316"], mats["dark_iron"]],
         loc_gltf=fluid_origin, smooth_angle=52.0, custom_uv=True
     ))
 
@@ -3981,25 +3993,26 @@ def build_workbench_zone(mats):
     # L-shaped Hex Allen Key
     bm_tube_gltf(bm, [(0.42, 0.904, -2.18), (0.50, 0.904, -2.20), (0.51, 0.904, -2.23)], 0.003, segs=6, mat_idx=2)
 
-    # Crisp Chamfered Stainless M6 Hex Bolts & Brass/Stainless Washers scattered naturally beside the silicone mat & wrenches!
+    # Crisp Chamfered Brushed-Stainless M6 Hex Bolts with Threaded Stainless Washers directly under each hex head!
+    # Every bolt assembly is tilted naturally onto its washer rim & threaded tip and grounded at exact min_y = 0.9000 (ZERO loose dark flat discs!).
+    # Placed in clean open oak bench pockets clear of the Poly Haven combination wrench, ratchet, calipers, and silicone work mat.
     spilled = [
-        (-0.58, -2.28, 0.55), (-0.51, -2.17, 1.42), (-0.47, -2.28, -0.68),
-        (-0.59, -2.20, 2.25), (-0.48, -2.33, 0.22),
+        (-0.57, -2.15, 0.52), (-0.43, -2.25, -0.74), (-0.41, -2.32, 0.18),
+        (-0.58, -2.35, 1.38),
         (0.45, -2.38, 0.90), (0.48, -2.41, 2.10), (0.43, -2.55, -0.40),
     ]
     for bx, bz, yaw in spilled:
-        # Threaded stainless shank + chamfered hex bolt head resting flat on oak plank (y = 0.900)
-        bm_cyl(bm, (bx, 0.9036, bz), 0.0032, 0.0032, 0.024, axis="X", segs=10, rot_euler_gltf=(0, yaw, 0), mat_idx=0)
-        bm_chamfered_hex_gltf(
-            bm, (bx + math.cos(yaw) * 0.013, 0.9052, bz - math.sin(yaw) * 0.013),
-            0.0058, 0.0056, axis="X", mat_idx=0, chamfer=0.0008
-        )
-    for wx, wz, w_mat in (
-        (-0.56, -2.22, 0), (-0.48, -2.19, 6), (-0.58, -2.25, 0), (-0.46, -2.26, 6),
-        (0.46, -2.36, 6), (0.44, -2.52, 6),
-    ):
-        bm_beveled_cyl(bm, (wx, 0.9012, wz), 0.0076, 0.0076, 0.0020, axis="Y", segs=14, bevel_w=0.0004, bevel_segs=2, mat_idx=w_mat)
-        bm_cyl(bm, (wx, 0.9014, wz), 0.0034, 0.0034, 0.0022, axis="Y", segs=10, mat_idx=2)
+        bolt_prev_verts = set(bm.verts)
+        # Build coaxial M6 shank + threaded brushed-stainless washer right under chamfered hex head along local +X
+        bm_cyl(bm, (-0.0010, 0.0, 0.0), 0.0030, 0.0030, 0.0210, axis="X", segs=12, mat_idx=0)
+        bm_beveled_cyl(bm, (+0.0086, 0.0, 0.0), 0.0058, 0.0058, 0.0018, axis="X", segs=18, bevel_w=0.00035, bevel_segs=2, mat_idx=0)
+        bm_chamfered_hex_gltf(bm, (+0.0122, 0.0, 0.0), 0.0054, 0.0054, axis="X", mat_idx=0, chamfer=0.0008)
+        bolt_verts = [v for v in bm.verts if v not in bolt_prev_verts]
+        # Slight natural gravity pitch (~7.5 deg) so both the threaded tip and stainless washer rim sit flush on oak plank (y = 0.9000)
+        m_bolt = Matrix.Translation(g2b(bx, 0.9058, bz)) @ Euler((0.0, -0.130, yaw), "XYZ").to_matrix().to_4x4()
+        bmesh.ops.transform(bm, matrix=m_bolt, verts=bolt_verts)
+        min_z_b = min(v.co.z for v in bolt_verts)
+        bmesh.ops.translate(bm, vec=Vector((0.0, 0.0, 0.9000 - min_z_b)), verts=bolt_verts)
 
     # Ceramic Shop Coffee Mug with Dark Coffee Inside (0.86, 0.90, -2.74)
     mug_x, mug_z = 0.86, -2.74
