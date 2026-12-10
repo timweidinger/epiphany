@@ -309,6 +309,8 @@
   // nearest of hitDistance (a prebuilt proxy, used when the prop's meshes were merged into the static shell) and
   // the meshes under mesh and live. The usable target is the nearest one within reach that nothing else hides.
   // Small targets may set cone (radians): they also count when the crosshair passes that close to their center.
+  // A target may set acceptHit(worldPoint): only crosshair hits on its meshes that it accepts count (a region of a
+  // large object, such as the car's open engine bay).
   function createTargeting(THREE, cfg) {
     const ray = new THREE.Ray(), localRay = new THREE.Ray(), inverse = new THREE.Matrix4();
     const sphere = new THREE.Sphere(), point = new THREE.Vector3(), toCenter = new THREE.Vector3();
@@ -318,7 +320,7 @@
     // triangles were tested one by one because their mesh had no acceleration tree yet.
     const stats = { meshes: 0, treeCasts: 0, slowCasts: 0, slowTriangles: 0, treesPending: 0 };
     const SAME_SURFACE = 0.03; // m: a target hit this close to the nearest surface is that surface
-    let bestDistance = 0, wholeScene = false;
+    let bestDistance = 0, wholeScene = false, acceptHit = null;
 
     function blocksView(mesh) {
       // The static shell's depth proxies stand in for the merged meshes they cover.
@@ -341,7 +343,9 @@
         const side = mesh.userData.depthProxy ? mesh.material.side : THREE.DoubleSide;
         const hit = geo.boundsTree.raycastFirst(localRay, side);
         if (!hit) return;
-        const d = point.copy(hit.point).applyMatrix4(mesh.matrixWorld).distanceTo(ray.origin);
+        point.copy(hit.point).applyMatrix4(mesh.matrixWorld);
+        if (acceptHit && !acceptHit(point)) return;
+        const d = point.distanceTo(ray.origin);
         if (d < bestDistance) bestDistance = d;
         return;
       }
@@ -351,6 +355,7 @@
       raycaster.far = bestDistance;
       mesh.raycast(raycaster, hits);
       for (let i = 0; i < hits.length; i++) {
+        if (acceptHit && !acceptHit(hits[i].point)) continue;
         if (hits[i].distance < bestDistance) bestDistance = hits[i].distance;
       }
     }
@@ -371,9 +376,16 @@
     function targetDistance(t, limit) {
       if (!shown(t.mesh)) return Infinity;
       bestDistance = limit;
-      if (t.hitDistance) bestDistance = Math.min(bestDistance, t.hitDistance(raycaster));
+      if (t.hitDistance) {
+        const d = t.hitDistance(raycaster);
+        // The prebuilt proxy reports only its first hit: a region filter checks that point, and the target's own
+        // meshes (visited below) still find hits behind it.
+        if (d < bestDistance && (!t.acceptHit || t.acceptHit(ray.at(d, point)))) bestDistance = d;
+      }
+      acceptHit = t.acceptHit || null;
       visit(t.mesh);
       if (t.live) for (let i = 0; i < t.live.length; i++) if (shown(t.live[i])) visit(t.live[i]);
+      acceptHit = null;
       return bestDistance < limit ? bestDistance : Infinity;
     }
 
