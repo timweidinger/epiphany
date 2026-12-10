@@ -9,7 +9,7 @@ Every spoken line in Epiphany is an ElevenLabs recording. This file lists each s
 - **Source format:** `pcm_44100` (lossless). Masters stay outside git.
 - **Shipped format:** mono 44.1 kHz MP3 at 96 kbps, -16 LUFS integrated (plus or minus 0.3), true peak under -1 dBTP, silence trimmed at both ends.
 - **Checks on every clip:** noise floor, decay at pauses (flag above 180 ms), high-band level, and a speech-to-text pass compared with the script.
-- **Phone lines:** every voice heard through the handset (Arthur Vance, the parts counter, Walt, the chain buyer, the receptionist) gets a telephone band-pass (240 Hz to 4.4 kHz) in mastering. No other voice is filtered.
+- **Phone lines:** every voice heard through the handset (Arthur Vance, the parts counter, Walt, the chain buyer, the receptionist) gets a classic landline treatment in mastering: a steep 300 Hz to 3.4 kHz band, a small lift at 1.8 kHz, and a faint line hiss about 67 dB under full scale (`PHONE_HISS` in the generator). No heavy distortion. No other voice is filtered.
 
 ## How a voice is chosen
 
