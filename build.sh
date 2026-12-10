@@ -153,6 +153,7 @@ fi
 [ -f globe_map_3d.js ] && cp globe_map_3d.js dist/globe_map_3d.js
 [ -f oem_ui.js ] && cp oem_ui.js dist/oem_ui.js
 [ -f epiphany_lookdev.js ] && cp epiphany_lookdev.js dist/epiphany_lookdev.js
+[ -f epiphany_perf.js ] && cp epiphany_perf.js dist/epiphany_perf.js
 [ -f factory_3d.js ] && cp factory_3d.js dist/factory_3d.js
 [ -f depot_lot_3d.js ] && cp depot_lot_3d.js dist/depot_lot_3d.js
 [ -f pitch_room_3d.js ] && cp pitch_room_3d.js dist/pitch_room_3d.js
@@ -189,17 +190,23 @@ out = (
        .replace("/*ASSET_MANIFEST*/", json.dumps(manifest, separators=(",", ":")))
        .replace("/*BUILD*/", os.environ["TAG"])
 )
+if os.path.exists("epiphany_perf.js") and "epiphany_perf.js" not in out:
+    out = out.replace(
+        "<script src=\"org_hiring.js\"></script>",
+        "<script src=\"epiphany_perf.js\"></script>\n<script src=\"org_hiring.js\"></script>",
+        1
+    )
 open("dist/index.html", "w", encoding="utf-8").write(out)
 '
 
 # Enforce zero em dashes and American English spelling
-if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js globe_map_3d.js oem_ui.js epiphany_lookdev.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rl "—" dist/index.html sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js globe_map_3d.js oem_ui.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "EM DASH FOUND" >&2
   exit 1
 fi
 
 BRIT='colour|centre|\bgrey\b|defence|behaviour|favour|armour|travelled|cancelled|organis(e|ing|ation)|realis(e|ing)|analys(e|ing)\b|licence|neighbour|honour'
-if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js globe_map_3d.js oem_ui.js epiphany_lookdev.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
+if grep -rniIE "$BRIT" sim.js act2_hustle.js act2_ui.js org_hiring.js plants_network.js factory_sim.js oem_supply.js story_beats.js save_state.js globe_map_3d.js oem_ui.js epiphany_lookdev.js epiphany_perf.js factory_3d.js depot_lot_3d.js pitch_room_3d.js audio_spatial.js tools/blender/crew_workers.py tools/blender/factory_machines.py tools/art/generate_earth_textures.py tools/art/prepare_factory_plates.py game.html README.md wrangler.jsonc tests/ 2>/dev/null; then
   echo "BRITISH SPELLING FOUND" >&2
   exit 1
 fi

@@ -398,13 +398,20 @@
     return x >= 0 && z >= 0 && x < fState.width && z < fState.height;
   }
 
+  const MACHINE_SPEC_CACHE = Object.create(null);
+
   function getMachineSpec(type, tier) {
     const def = MACHINE_CATALOG[type];
     if (!def) return null;
     const t = Math.max(1, Math.min(def.maxTier || 1, tier || 1));
+    const cacheKey = type + ":" + t;
+    const cached = MACHINE_SPEC_CACHE[cacheKey];
+    if (cached) return cached;
+
+    let spec;
     if (type === "assembly_cell") {
       const td = ROBOTICS_TIERS[t - 1];
-      return {
+      spec = {
         tier: t,
         tierName: td.name,
         short: td.short,
@@ -414,10 +421,9 @@
         powerKw: td.powerKw,
         nextUpgradeCost: t < ROBOTICS_TIERS.length ? ROBOTICS_TIERS[t].upgradeCost : 0
       };
-    }
-    if (type === "conveyor") {
+    } else if (type === "conveyor") {
       const td = CONVEYOR_TIERS[t - 1];
-      return {
+      spec = {
         tier: t,
         tierName: td.name,
         short: td.short,
@@ -427,10 +433,9 @@
         powerKw: td.powerKw,
         nextUpgradeCost: t < CONVEYOR_TIERS.length ? CONVEYOR_TIERS[t].upgradeCost : 0
       };
-    }
-    if (type === "cnc_mill") {
+    } else if (type === "cnc_mill") {
       const td = CNC_TIERS[t - 1];
-      return {
+      spec = {
         tier: t,
         tierName: td.name,
         short: td.short,
@@ -440,24 +445,27 @@
         powerKw: td.powerKw,
         nextUpgradeCost: t < CNC_TIERS.length ? CNC_TIERS[t].upgradeCost : 0
       };
+    } else {
+      // Generic multi-tier scaling for other industrial machines
+      const speedScale = t === 1 ? 1.0 : t === 2 ? 2.1 : 3.8;
+      const baseCycle = def.cycleSec || 0.5;
+      const baseUph = def.unitsPerHr || 60;
+      const baseFpy = def.fpy != null ? def.fpy : 0.99;
+      const tierFpy = Math.min(0.999, baseFpy + (t - 1) * 0.004);
+      const nextUpgradeCost = t < (def.maxTier || 1) ? Math.round(def.cost * (t === 1 ? 1.4 : 2.6)) : 0;
+      spec = {
+        tier: t,
+        tierName: def.name + " Mk " + t,
+        short: def.short + " T" + t,
+        cycleSec: Math.round((baseCycle / speedScale) * 1000) / 1000,
+        unitsPerHr: Math.round(baseUph * speedScale),
+        fpy: tierFpy,
+        powerKw: Math.round(((def.powerKw || 1) * (1 + (t - 1) * 0.45)) * 10) / 10,
+        nextUpgradeCost: nextUpgradeCost
+      };
     }
-    // Generic multi-tier scaling for other industrial machines
-    const speedScale = t === 1 ? 1.0 : t === 2 ? 2.1 : 3.8;
-    const baseCycle = def.cycleSec || 0.5;
-    const baseUph = def.unitsPerHr || 60;
-    const baseFpy = def.fpy != null ? def.fpy : 0.99;
-    const tierFpy = Math.min(0.999, baseFpy + (t - 1) * 0.004);
-    const nextUpgradeCost = t < (def.maxTier || 1) ? Math.round(def.cost * (t === 1 ? 1.4 : 2.6)) : 0;
-    return {
-      tier: t,
-      tierName: def.name + " Mk " + t,
-      short: def.short + " T" + t,
-      cycleSec: Number((baseCycle / speedScale).toFixed(3)),
-      unitsPerHr: Math.round(baseUph * speedScale),
-      fpy: tierFpy,
-      powerKw: Number(((def.powerKw || 1) * (1 + (t - 1) * 0.45)).toFixed(1)),
-      nextUpgradeCost: nextUpgradeCost
-    };
+    MACHINE_SPEC_CACHE[cacheKey] = Object.freeze(spec);
+    return MACHINE_SPEC_CACHE[cacheKey];
   }
 
   function computeStaffBonuses(simState) {
@@ -493,14 +501,14 @@
     const wearReductionPct = orgMods && typeof orgMods.wearReductionPct === "number"
       ? Math.min(45, Math.max(0, orgMods.wearReductionPct))
       : 0;
-    const wearRateMult = Number((1 - wearReductionPct / 100).toFixed(4));
+    const wearRateMult = Math.round((1 - wearReductionPct / 100) * 10000) / 10000;
 
     return {
-      machiningSpeed: Number((baseMachining * cncMult).toFixed(4)),
+      machiningSpeed: Math.round((baseMachining * cncMult) * 10000) / 10000,
       manualAsmSpeed: baseManualAsm,
-      robotSpeed: Number((baseRobot * robotMult).toFixed(4)),
-      globalSpeed: Number((baseGlobal * globalOrgMult).toFixed(4)),
-      scrapMultiplier: Number(Math.max(0.08, baseScrap * defectMult * kaizenDefectMult).toFixed(4)),
+      robotSpeed: Math.round((baseRobot * robotMult) * 10000) / 10000,
+      globalSpeed: Math.round((baseGlobal * globalOrgMult) * 10000) / 10000,
+      scrapMultiplier: Math.round(Math.max(0.08, baseScrap * defectMult * kaizenDefectMult) * 10000) / 10000,
       kaizenDefectReductionPct: kaizenDefectReductionPct,
       oeeBoostPct: orgMods ? orgMods.oeeBoostPct : 0,
       downtimeReductionPct: orgMods ? orgMods.downtimeReductionPct : 0,
@@ -1589,37 +1597,43 @@
     const pool = fState.parts;
     const tIdx = pool.tile[id];
     const w = fState.width;
-    const tx = tIdx % w;
-    const tz = (tIdx - tx) / w;
+    const tz = (tIdx / w) | 0;
+    const tx = tIdx - tz * w;
     const dir = pool.dir[id];
     const fromDir = pool.fromDir[id];
     const p = pool.progress[id];
     const laneOff = LANE_OFFSETS[pool.lane[id]] || 0;
 
-    // Perpendicular right vector for lane offset
-    const perpX = -DZ[dir];
-    const perpZ = DX[dir];
+    const dxDir = DX[dir];
+    const dzDir = DZ[dir];
+    const perpX = -dzDir;
+    const perpZ = dxDir;
 
     let wx, wz;
     if (fromDir !== dir && ((fromDir + 2) & 3) !== dir) {
       // Smooth quadratic Bezier corner turn through tile center
-      const entryX = tx + 0.5 - DX[fromDir] * 0.5 + (-DZ[fromDir]) * laneOff;
-      const entryZ = tz + 0.5 - DZ[fromDir] * 0.5 + (DX[fromDir]) * laneOff;
-      const exitX = tx + 0.5 + DX[dir] * 0.5 + perpX * laneOff;
-      const exitZ = tz + 0.5 + DZ[dir] * 0.5 + perpZ * laneOff;
+      const dxf = DX[fromDir];
+      const dzf = DZ[fromDir];
+      const entryX = tx + 0.5 - dxf * 0.5 + (-dzf) * laneOff;
+      const entryZ = tz + 0.5 - dzf * 0.5 + dxf * laneOff;
+      const exitX = tx + 0.5 + dxDir * 0.5 + perpX * laneOff;
+      const exitZ = tz + 0.5 + dzDir * 0.5 + perpZ * laneOff;
       const ctrlX = tx + 0.5 + perpX * laneOff * 0.35;
       const ctrlZ = tz + 0.5 + perpZ * laneOff * 0.35;
       const inv = 1 - p;
-      wx = inv * inv * entryX + 2 * inv * p * ctrlX + p * p * exitX;
-      wz = inv * inv * entryZ + 2 * inv * p * ctrlZ + p * p * exitZ;
+      const inv2 = inv * inv;
+      const mid = 2 * inv * p;
+      const p2 = p * p;
+      wx = inv2 * entryX + mid * ctrlX + p2 * exitX;
+      wz = inv2 * entryZ + mid * ctrlZ + p2 * exitZ;
     } else {
-      wx = tx + 0.5 + DX[dir] * (p - 0.5) + perpX * laneOff;
-      wz = tz + 0.5 + DZ[dir] * (p - 0.5) + perpZ * laneOff;
+      const pOff = p - 0.5;
+      wx = tx + 0.5 + dxDir * pOff + perpX * laneOff;
+      wz = tz + 0.5 + dzDir * pOff + perpZ * laneOff;
     }
 
     // Rest flush on top of spinning galvanized steel rollers (center y=0.855 + r=0.032 = 0.887m)
     let wy = 0.887;
-    // Physical sideways divert animation for rejected scrap at leak tester
     if (pool.qa[id] === 2) {
       const s = Math.min(1, pool.scrapTimer[id] * 1.8);
       wx += perpX * (0.28 + s * 0.55);
@@ -1734,48 +1748,73 @@
     let revenueThisTick = 0;
 
     // 1. Advance all live moving parts on spinning roller conveyors with O(N) zero-GC anti-overlap queue physics!
-    const laneBuckets = fState.laneHeads && fState.laneHeads.length === fState.grid.length * SUB_LANES
-      ? fState.laneHeads
-      : (fState.laneHeads = new Int32Array(fState.grid.length * SUB_LANES));
+    const bucketCap = fState.grid.length * SUB_LANES;
+    let laneBuckets = fState.laneHeads;
+    if (!laneBuckets || laneBuckets.length !== bucketCap) {
+      laneBuckets = new Int32Array(bucketCap);
+      laneBuckets.fill(-1);
+      fState.laneHeads = laneBuckets;
+    }
+    let activeBuckets = fState.activeBuckets;
+    if (!activeBuckets || activeBuckets.length !== bucketCap) {
+      activeBuckets = new Int32Array(bucketCap);
+      fState.activeBuckets = activeBuckets;
+    }
     const partNext = fState.partNext || (fState.partNext = new Int32Array(MAX_PARTS));
-    laneBuckets.fill(-1);
+    let activeBucketCount = 0;
+
+    const poolActive = pool.active;
+    const poolQa = pool.qa;
+    const poolTile = pool.tile;
+    const poolLane = pool.lane;
+    const poolProgress = pool.progress;
+    const poolVel = pool.vel;
+    const grid = fState.grid;
+    const machines = fState.machines;
+    const tileCounts = fState.tileCounts;
+    const tileLaneCounts = fState.tileLaneCounts;
+    const highWater = pool.highWater;
 
     // Pre-pass: handle scrap diverts + orphaned cleanup, and bucket conveyor parts per (tile, lane) descending by progress
-    for (let i = 0; i < pool.highWater; i++) {
-      if (!pool.active[i]) continue;
+    for (let i = 0; i < highWater; i++) {
+      if (!poolActive[i]) continue;
 
-      if (pool.qa[i] === 2) {
+      if (poolQa[i] === 2) {
         pool.scrapTimer[i] += clampedDt;
         computePartWorldCoords(fState, i);
         if (pool.scrapTimer[i] >= 0.65) {
-          const idx = pool.tile[i];
-          if (fState.tileCounts[idx] > 0) fState.tileCounts[idx]--;
-          const lIdx = idx * SUB_LANES + pool.lane[i];
-          if (fState.tileLaneCounts[lIdx] > 0) fState.tileLaneCounts[lIdx]--;
+          const idx = poolTile[i];
+          if (tileCounts[idx] > 0) tileCounts[idx]--;
+          const lIdx = idx * SUB_LANES + poolLane[i];
+          if (tileLaneCounts[lIdx] > 0) tileLaneCounts[lIdx]--;
           freePart(pool, i);
         }
         continue;
       }
 
-      const tIdx = pool.tile[i];
-      const mId = fState.grid[tIdx];
-      const conv = mId !== null ? fState.machines[mId] : null;
+      const tIdx = poolTile[i];
+      const mId = grid[tIdx];
+      const conv = mId !== null ? machines[mId] : null;
       if (!conv || conv.type !== "conveyor") {
-        if (fState.tileCounts[tIdx] > 0) fState.tileCounts[tIdx]--;
+        if (tileCounts[tIdx] > 0) tileCounts[tIdx]--;
         freePart(pool, i);
         continue;
       }
 
-      const bKey = tIdx * SUB_LANES + pool.lane[i];
-      const pVal = pool.progress[i];
-      let head = laneBuckets[bKey];
-      if (head === -1 || pVal >= pool.progress[head]) {
+      const bKey = tIdx * SUB_LANES + poolLane[i];
+      const pVal = poolProgress[i];
+      const head = laneBuckets[bKey];
+      if (head === -1) {
+        activeBuckets[activeBucketCount++] = bKey;
+        partNext[i] = -1;
+        laneBuckets[bKey] = i;
+      } else if (pVal >= poolProgress[head]) {
         partNext[i] = head;
         laneBuckets[bKey] = i;
       } else {
         let prev = head;
         let cur = partNext[head];
-        while (cur !== -1 && pool.progress[cur] > pVal) {
+        while (cur !== -1 && poolProgress[cur] > pVal) {
           prev = cur;
           cur = partNext[cur];
         }
@@ -1784,109 +1823,120 @@
       }
     }
 
-    // Physical anti-overlap queue integration front-to-back along every active (tile, lane)
+    // Physical anti-overlap queue integration front-to-back along ONLY non-empty active (tile, lane) buckets!
     const minSpacing = fState.surgeDensity ? 0.16 : 0.28;
-    const rollerAccel = 14.0;
-    const rollerBrake = 16.0;
-    for (let bKey = 0; bKey < laneBuckets.length; bKey++) {
+    const minSpacingFar = minSpacing * 1.45;
+    const invSpacingBand = 1 / (minSpacing * 0.45);
+    const rollerAccelDt = 14.0 * clampedDt;
+    const rollerBrakeDt = 16.0 * clampedDt;
+    const baseBeltScale = bonuses.globalSpeed * shiftMult;
+    for (let bi = 0; bi < activeBucketCount; bi++) {
+      const bKey = activeBuckets[bi];
       let i = laneBuckets[bKey];
+      laneBuckets[bKey] = -1;
       if (i === -1) continue;
       const tIdx = (bKey / SUB_LANES) | 0;
-      const lane = bKey % SUB_LANES;
-      const mId = fState.grid[tIdx];
-      const conv = mId !== null ? fState.machines[mId] : null;
+      const lane = bKey - tIdx * SUB_LANES;
+      const mId = grid[tIdx];
+      const conv = mId !== null ? machines[mId] : null;
       if (!conv) continue;
 
       const spec = getMachineSpec("conveyor", conv.tier);
-      const beltSpeed = spec.speed * bonuses.globalSpeed * shiftMult * (conv.tier >= 2 ? bonuses.robotSpeed : 1.0);
+      const beltSpeed = spec.speed * baseBeltScale * (conv.tier >= 2 ? bonuses.robotSpeed : 1.0);
       let leaderProg = 2.0; // No leader ahead on this tile initially
       let leaderVel = beltSpeed;
 
       while (i !== -1) {
         const nextInBucket = partNext[i];
         let targetSpeed = beltSpeed;
-        const curP = pool.progress[i];
+        const curP = poolProgress[i];
 
         if (leaderProg < 1.5) {
           const gap = leaderProg - curP;
-          if (gap <= minSpacing * 1.45) {
-            const frac = clamp((gap - minSpacing) / (minSpacing * 0.45), 0, 1);
-            targetSpeed = Math.min(beltSpeed, leaderVel + (beltSpeed - leaderVel) * frac);
+          if (gap <= minSpacingFar) {
+            let frac = (gap - minSpacing) * invSpacingBand;
+            if (frac < 0) frac = 0;
+            else if (frac > 1) frac = 1;
+            const blend = leaderVel + (beltSpeed - leaderVel) * frac;
+            if (blend < targetSpeed) targetSpeed = blend;
             if (gap <= minSpacing) {
-              targetSpeed = Math.min(targetSpeed, leaderVel * 0.85);
+              const slowed = leaderVel * 0.85;
+              if (slowed < targetSpeed) targetSpeed = slowed;
             }
           }
         }
 
-        let v = pool.vel[i];
+        let v = poolVel[i];
         if (v < targetSpeed) {
-          v = Math.min(targetSpeed, v + rollerAccel * clampedDt);
+          v = v + rollerAccelDt;
+          if (v > targetSpeed) v = targetSpeed;
         } else {
-          v = Math.max(targetSpeed, v - rollerBrake * clampedDt);
+          v = v - rollerBrakeDt;
+          if (v < targetSpeed) v = targetSpeed;
         }
-        pool.vel[i] = v;
+        poolVel[i] = v;
 
         let nextP = curP + v * clampedDt;
         if (leaderProg < 1.5 && nextP > leaderProg - minSpacing) {
           nextP = Math.max(curP, leaderProg - minSpacing);
-          pool.vel[i] = Math.min(pool.vel[i], leaderVel);
+          if (leaderVel < poolVel[i]) poolVel[i] = leaderVel;
         }
 
         if (nextP < 1.0) {
-          pool.progress[i] = nextP;
+          poolProgress[i] = nextP;
           computePartWorldCoords(fState, i);
           leaderProg = nextP;
-          leaderVel = pool.vel[i];
+          leaderVel = poolVel[i];
         } else {
           // Reached exit of conveyor tile -> hand off to forward tile or station
           const nx = conv.x + DX[conv.dir];
           const nz = conv.z + DZ[conv.dir];
           const nextM = getMachineAt(fState, nx, nz);
           if (!nextM) {
-            pool.progress[i] = Math.min(0.95, leaderProg - minSpacing);
-            pool.vel[i] = 0;
+            poolProgress[i] = Math.min(0.95, leaderProg - minSpacing);
+            poolVel[i] = 0;
             conv.status = "blocked";
             computePartWorldCoords(fState, i);
-            leaderProg = pool.progress[i];
+            leaderProg = poolProgress[i];
             leaderVel = 0;
             i = nextInBucket;
             continue;
           }
-          const nIdx = tileIndex(w, nx, nz);
+          const nIdx = nz * w + nx;
           if (nextM.type === "conveyor") {
             const cap = getConveyorCapacity(nextM, fState.surgeDensity);
             const perLaneCap = Math.ceil(cap / SUB_LANES);
-            if (fState.tileCounts[nIdx] < cap && fState.tileLaneCounts[nIdx * SUB_LANES + lane] < perLaneCap) {
-              if (fState.tileCounts[tIdx] > 0) fState.tileCounts[tIdx]--;
-              if (fState.tileLaneCounts[tIdx * SUB_LANES + lane] > 0) fState.tileLaneCounts[tIdx * SUB_LANES + lane]--;
-              pool.tile[i] = nIdx;
-              pool.progress[i] = Math.min(0.25, nextP - 1.0);
+            if (tileCounts[nIdx] < cap && tileLaneCounts[nIdx * SUB_LANES + lane] < perLaneCap) {
+              if (tileCounts[tIdx] > 0) tileCounts[tIdx]--;
+              if (tileLaneCounts[tIdx * SUB_LANES + lane] > 0) tileLaneCounts[tIdx * SUB_LANES + lane]--;
+              poolTile[i] = nIdx;
+              poolProgress[i] = Math.min(0.25, nextP - 1.0);
               pool.fromDir[i] = conv.dir;
               pool.dir[i] = nextM.dir;
-              fState.tileCounts[nIdx]++;
-              fState.tileLaneCounts[nIdx * SUB_LANES + lane]++;
+              tileCounts[nIdx]++;
+              tileLaneCounts[nIdx * SUB_LANES + lane]++;
               computePartWorldCoords(fState, i);
-              leaderProg = 1.0 + pool.progress[i];
-              leaderVel = pool.vel[i];
+              leaderProg = 1.0 + poolProgress[i];
+              leaderVel = poolVel[i];
             } else {
-              pool.progress[i] = Math.min(0.95, leaderProg - minSpacing);
-              pool.vel[i] = 0;
+              poolProgress[i] = Math.min(0.95, leaderProg - minSpacing);
+              poolVel[i] = 0;
               conv.status = "blocked";
               computePartWorldCoords(fState, i);
-              leaderProg = pool.progress[i];
+              leaderProg = poolProgress[i];
               leaderVel = 0;
             }
           } else {
-            if (tryAcceptIntoMachine(fState, nextM, pool.stage[i], pool.qa[i])) {
-              if (fState.tileCounts[tIdx] > 0) fState.tileCounts[tIdx]--;
-              if (fState.tileLaneCounts[tIdx * SUB_LANES + lane] > 0) fState.tileLaneCounts[tIdx * SUB_LANES + lane]--;
+            if (tryAcceptIntoMachine(fState, nextM, pool.stage[i], poolQa[i])) {
+              if (tileCounts[tIdx] > 0) tileCounts[tIdx]--;
+              if (tileLaneCounts[tIdx * SUB_LANES + lane] > 0) tileLaneCounts[tIdx * SUB_LANES + lane]--;
               freePart(pool, i);
             } else {
-              pool.progress[i] = Math.min(0.95, leaderProg - minSpacing);
-              pool.vel[i] = 0;
+              poolProgress[i] = Math.min(0.95, leaderProg - minSpacing);
+              poolVel[i] = 0;
               conv.status = "blocked";
               computePartWorldCoords(fState, i);
-              leaderProg = pool.progress[i];
+              leaderProg = poolProgress[i];
               leaderVel = 0;
             }
           }
@@ -1896,6 +1946,11 @@
     }
 
     // 2. Step all machines (production, robotics cycle, leak test, palletizer shipping, OEE)
+    const utilAlpha = 1 - Math.exp(-clampedDt / 2.4);
+    const downtimeFactor = Math.max(0.4, 1 - (bonuses.downtimeReductionPct || 0) / 100);
+    const oeeLift = (bonuses.oeeBoostPct || 0) / 100;
+    const surgeNorm = fState.surgeDensity ? 0.4 : 1.0;
+    const wearMult = bonuses.wearRateMult || 1.0;
     for (let k = 0; k < fState.machineIds.length; k++) {
       const m = fState.machines[fState.machineIds[k]];
       if (!m) continue;
@@ -2067,7 +2122,6 @@
       }
 
       // Update per-machine OEE telemetry (incorporating Plant Manager downtime cut & global OEE boost)
-      const downtimeFactor = Math.max(0.4, 1 - (bonuses.downtimeReductionPct || 0) / 100);
       const effDowntime = (m.starvedTime + m.blockedTime) * downtimeFactor;
       const effTot = Math.max(0.001, m.activeTime + effDowntime);
       m.availability = Math.min(1, m.activeTime / effTot);
@@ -2084,16 +2138,15 @@
       }
       m.performance = Math.min(1, Math.max(0.2, m.status === "running" ? 0.94 : (m.liveUph / Math.max(1, expectedUph))));
       const rawOee = m.availability * m.performance * m.quality;
-      const oeeLift = (bonuses.oeeBoostPct || 0) / 100;
       m.oee = Math.max(0, Math.min(0.995, rawOee + oeeLift));
 
       // Spindle & tooling wear proportional to active cycle rate (slowed up to -45% by Plant Manager + Lead CNC Engineer)
       const baseWear = MACHINE_WEAR_RATES[m.type] || 0;
       if (baseWear > 0 && m.status === "running") {
         const cycleRate = 1 / Math.max(0.18, effCycle);
-        const surgeNorm = fState.surgeDensity ? 0.4 : 1.0;
-        const wearDelta = baseWear * cycleRate * clampedDt * (bonuses.wearRateMult || 1.0) * surgeNorm;
-        m.health = Math.max(0, Number(((m.health != null ? m.health : 100) - wearDelta).toFixed(4)));
+        const wearDelta = baseWear * cycleRate * clampedDt * wearMult * surgeNorm;
+        const nextHealth = (m.health != null ? m.health : 100) - wearDelta;
+        m.health = nextHealth <= 0 ? 0 : Math.round(nextHealth * 10000) / 10000;
       } else if (typeof m.health !== "number") {
         m.health = 100;
       }
@@ -2109,23 +2162,25 @@
       } else {
         busySample = m.status === "running" ? 1.0 : (m.status === "blocked" ? 0.95 : 0.0);
       }
-      const utilAlpha = 1 - Math.exp(-clampedDt / 2.4);
-      m.utilEma = (typeof m.utilEma === "number" ? m.utilEma : 0.5) + (busySample - (typeof m.utilEma === "number" ? m.utilEma : 0.5)) * utilAlpha;
-      m.utilization = Number(Math.max(0, Math.min(100, m.utilEma * 100)).toFixed(1));
+      const prevEma = typeof m.utilEma === "number" ? m.utilEma : 0.5;
+      m.utilEma = prevEma + (busySample - prevEma) * utilAlpha;
+      const pctUtil = m.utilEma * 100;
+      m.utilization = pctUtil <= 0 ? 0 : pctUtil >= 100 ? 100 : Math.round(pctUtil * 10) / 10;
       m.flowState = computeFlowState(m);
     }
 
-    // Trim rolling shipping window (last 10 simulated seconds)
+    // Trim rolling shipping window (last 10 simulated seconds) in a single O(N) splice instead of repeated shift()
     const cutoff = fState.simTime - 10;
-    while (fState.shippedWindow.length > 0 && fState.shippedWindow[0] < cutoff) {
-      fState.shippedWindow.shift();
-    }
+    const sw = fState.shippedWindow;
+    let swDrop = 0;
+    while (swDrop < sw.length && sw[swDrop] < cutoff) swDrop++;
+    if (swDrop > 0) sw.splice(0, swDrop);
 
     // 3. Step live Autonomous Guided Vehicles (AGVs) smoothly along plant aisles
     stepAgvs(fState, clampedDt);
 
     const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
-    fState.lastTickMs = Number((t1 - t0).toFixed(3));
+    fState.lastTickMs = Math.round((t1 - t0) * 1000) / 1000;
 
     return {
       shippedDelta: shippedThisTick,

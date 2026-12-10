@@ -191,6 +191,78 @@
     let boardroomAoPlaneGeo = null;
     let boardroomTableAoMat = null;
     let boardroomFloorAoMat = null;
+    let pitchShadowScheduler = null;
+    let pitchPerfGovernor = null;
+
+    function getPerfApi() {
+      return root.EPIPHANY_PERF || null;
+    }
+
+    function wrapCachedCanvasTex(canvas, isSrgb, repX, repY) {
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      if (isSrgb) tex.colorSpace = THREE.SRGBColorSpace;
+      if (repX != null && repY != null) {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repX, repY);
+      }
+      tex.anisotropy = maxAniso;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      return tex;
+    }
+
+    function buildNormalCanvasFromHeight(heightArr, w, h, strength) {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      for (let y = 0; y < h; y++) {
+        const ym = (y - 1 + h) % h;
+        const yp = (y + 1) % h;
+        const rowOff = y * w;
+        const ymOff = ym * w;
+        const ypOff = yp * w;
+        for (let x = 0; x < w; x++) {
+          const xm = (x - 1 + w) % w;
+          const xp = (x + 1) % w;
+          const gx = (heightArr[rowOff + xp] - heightArr[rowOff + xm]) * strength;
+          const gy = (heightArr[ypOff + x] - heightArr[ymOff + x]) * strength;
+          const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
+          const idx = (rowOff + x) * 4;
+          const nx = (-gx * inv * 0.5 + 0.5) * 255;
+          const ny = (-gy * inv * 0.5 + 0.5) * 255;
+          const nz = (inv * 0.5 + 0.5) * 255;
+          d[idx] = nx < 0 ? 0 : nx > 255 ? 255 : (nx + 0.5) | 0;
+          d[idx + 1] = ny < 0 ? 0 : ny > 255 ? 255 : (ny + 0.5) | 0;
+          d[idx + 2] = nz < 0 ? 0 : nz > 255 ? 255 : (nz + 0.5) | 0;
+          d[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      return c;
+    }
+
+    function buildRoughCanvasFromArray(roughArr, w, h) {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      const total = w * h;
+      for (let i = 0; i < total; i++) {
+        const raw = roughArr[i] * 255;
+        const v = raw < 0 ? 0 : raw > 255 ? 255 : (raw + 0.5) | 0;
+        const idx = i * 4;
+        d[idx] = v;
+        d[idx + 1] = v;
+        d[idx + 2] = v;
+        d[idx + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      return c;
+    }
 
     let fpsAvg = 60;
     let camYawOffset = 0;
@@ -287,71 +359,79 @@
     function makeWalnutPBRMaps() {
       const w = 1024;
       const h = 512;
-      const c = document.createElement("canvas");
-      c.width = w;
-      c.height = h;
-      const ctx = c.getContext("2d");
-      const img = ctx.createImageData(w, h);
-      const d = img.data;
-
-      // Normal & roughness maps at crisp 512x256 for fast mount & rich wood-pore micro-relief
       const nw = 512;
       const nh = 256;
-      const heightArr = new Float32Array(nw * nh);
-      const roughArr = new Float32Array(nw * nh);
+      const PERF = getPerfApi();
+      const buildBundle = function () {
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext("2d");
+        const img = ctx.createImageData(w, h);
+        const d = img.data;
 
-      // Book-matched American Walnut cathedral grain mirrored symmetrically across center join (y = h/2)
-      for (let y = 0; y < h; y++) {
-        const my = y < h / 2 ? y : (h - 1 - y);
-        const ny = my / (h * 0.5);
-        for (let x = 0; x < w; x++) {
-          const nx = x / w;
-          const warp = Math.sin(nx * 6.28318 * 2.0 + Math.sin(ny * 5.0) * 1.1) * 0.14
-            + Math.sin(nx * 6.28318 * 5.0 - ny * 4.0) * 0.045;
-          const ringCoord = (ny * 9.5 + warp * 4.5 + Math.sin(nx * 9.0) * 0.45);
-          const cathedral = Math.sin(ringCoord * 6.28318) * 0.5 + 0.5;
-          const finePore = Math.sin(nx * 320.0 + ny * 38.0 + cathedral * 4.0) * 0.5 + 0.5;
-          const sapMix = 0.25 + 0.75 * Math.pow(cathedral, 0.72);
+        const heightArr = new Float32Array(nw * nh);
+        const roughArr = new Float32Array(nw * nh);
+
+        for (let y = 0; y < h; y++) {
+          const my = y < h / 2 ? y : (h - 1 - y);
+          const ny = my / (h * 0.5);
+          const sinNy5 = Math.sin(ny * 5.0) * 1.1;
           const centerSeam = Math.abs(y - h * 0.5) < 1.5 ? 0.42 : 1.0;
+          const row = y * w;
+          const evenY = (y & 1) === 0;
+          const nRow = (y >> 1) * nw;
+          for (let x = 0; x < w; x++) {
+            const nx = x / w;
+            const warp = Math.sin(nx * 12.56636 + sinNy5) * 0.14
+              + Math.sin(nx * 31.4159 - ny * 4.0) * 0.045;
+            const ringCoord = (ny * 9.5 + warp * 4.5 + Math.sin(nx * 9.0) * 0.45);
+            const cathedral = Math.sin(ringCoord * 6.28318) * 0.5 + 0.5;
+            const finePore = Math.sin(nx * 320.0 + ny * 38.0 + cathedral * 4.0) * 0.5 + 0.5;
+            const sapMix = 0.25 + 0.75 * Math.pow(cathedral, 0.72);
 
-          // Rich warm American walnut espresso-amber palette
-          const r = Math.max(0, Math.min(255, Math.round((24 + sapMix * 58 + finePore * 8) * centerSeam)));
-          const g = Math.max(0, Math.min(255, Math.round((13 + sapMix * 33 + finePore * 5) * centerSeam)));
-          const b = Math.max(0, Math.min(255, Math.round((8 + sapMix * 17 + finePore * 3) * centerSeam)));
-          const idx = (y * w + x) * 4;
-          d[idx] = r;
-          d[idx + 1] = g;
-          d[idx + 2] = b;
-          d[idx + 3] = 255;
+            const r = ((24 + sapMix * 58 + finePore * 8) * centerSeam + 0.5) | 0;
+            const g = ((13 + sapMix * 33 + finePore * 5) * centerSeam + 0.5) | 0;
+            const b = ((8 + sapMix * 17 + finePore * 3) * centerSeam + 0.5) | 0;
+            const idx = (row + x) * 4;
+            d[idx] = r > 255 ? 255 : r;
+            d[idx + 1] = g > 255 ? 255 : g;
+            d[idx + 2] = b > 255 ? 255 : b;
+            d[idx + 3] = 255;
 
-          if ((x & 1) === 0 && (y & 1) === 0) {
-            const ni = (y >> 1) * nw + (x >> 1);
-            heightArr[ni] = (cathedral * 0.55 + finePore * 0.45) * centerSeam;
-            // Hand-rubbed satin oil-finish walnut micro-variation (multiplied by roughness: 0.36 on tableMat -> 0.28..0.36!)
-            roughArr[ni] = 0.78 + (1.0 - finePore) * 0.22;
+            if (evenY && (x & 1) === 0) {
+              const ni = nRow + (x >> 1);
+              heightArr[ni] = (cathedral * 0.55 + finePore * 0.45) * centerSeam;
+              roughArr[ni] = 0.78 + (1.0 - finePore) * 0.22;
+            }
           }
         }
-      }
-      ctx.putImageData(img, 0, 0);
+        ctx.putImageData(img, 0, 0);
+        return {
+          cCol: c,
+          cNorm: buildNormalCanvasFromHeight(heightArr, nw, nh, 1.15),
+          cRough: buildRoughCanvasFromArray(roughArr, nw, nh),
+          upgraded: false
+        };
+      };
 
-      const map = trackTex(new THREE.CanvasTexture(c));
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.anisotropy = maxAniso;
-      map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, nw, nh, 1.15, 1, 1);
-      const roughnessMap = buildRoughTexFromArray(roughArr, nw, nh, 1, 1);
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset("boardroom_walnut_pbr_v1", buildBundle)
+        : buildBundle();
 
-      // Upgrade conference table in-place from real photographic American Walnut veneer plate (zero extra textures!)
-      if (typeof Image !== "undefined") {
+      const map = wrapCachedCanvasTex(bundle.cCol, true, null, null);
+      const normalMap = wrapCachedCanvasTex(bundle.cNorm, false, 1, 1);
+      const roughnessMap = wrapCachedCanvasTex(bundle.cRough, false, 1, 1);
+
+      if (typeof Image !== "undefined" && !bundle.upgraded) {
+        const ctx = bundle.cCol.getContext("2d");
         const plateImg = new Image();
         plateImg.onload = function () {
-          if (!mounted) return;
           ctx.save();
           ctx.translate(w * 0.5, h * 0.5);
           ctx.rotate(Math.PI * 0.5);
           ctx.drawImage(plateImg, -h * 0.5, -w * 0.5, h, w);
           ctx.restore();
-          // Rich executive espresso-varnish depth & crisp book-match center seam
           ctx.fillStyle = "rgba(14, 7, 3, 0.42)";
           ctx.fillRect(0, 0, w, h);
           ctx.fillStyle = "rgba(10, 5, 2, 0.60)";
@@ -361,49 +441,55 @@
           const hPhoto = new Float32Array(nw * nh);
           const rPhoto = new Float32Array(nw * nh);
           for (let y = 0; y < nh; y++) {
+            const srcRow = (y << 1) * w;
+            const nRow = y * nw;
             for (let x = 0; x < nw; x++) {
-              const p4 = ((y << 1) * w + (x << 1)) * 4;
+              const p4 = (srcRow + (x << 1)) * 4;
               const lum = (px[p4] * 0.299 + px[p4 + 1] * 0.587 + px[p4 + 2] * 0.114) / 255.0;
-              const ni = y * nw + x;
+              const ni = nRow + x;
               hPhoto[ni] = lum;
               rPhoto[ni] = 0.78 + (1.0 - lum) * 0.22;
             }
           }
-          const nCanvas = normalMap.image;
-          const nCtx = nCanvas.getContext("2d");
+          const nCtx = bundle.cNorm.getContext("2d");
           const nImg = nCtx.createImageData(nw, nh);
           const nd = nImg.data;
           for (let y = 0; y < nh; y++) {
             const ym = (y - 1 + nh) % nh;
             const yp = (y + 1) % nh;
+            const rCur = y * nw;
+            const rPrev = ym * nw;
+            const rNext = yp * nw;
             for (let x = 0; x < nw; x++) {
               const xm = (x - 1 + nw) % nw;
               const xp = (x + 1) % nw;
-              const gx = (hPhoto[y * nw + xp] - hPhoto[y * nw + xm]) * 1.45;
-              const gy = (hPhoto[yp * nw + x] - hPhoto[ym * nw + x]) * 1.45;
+              const gx = (hPhoto[rCur + xp] - hPhoto[rCur + xm]) * 1.45;
+              const gy = (hPhoto[rNext + x] - hPhoto[rPrev + x]) * 1.45;
               const inv = 1.0 / Math.sqrt(gx * gx + gy * gy + 1.0);
-              const idx = (y * nw + x) * 4;
-              nd[idx] = Math.max(0, Math.min(255, Math.round((-gx * inv * 0.5 + 0.5) * 255)));
-              nd[idx + 1] = Math.max(0, Math.min(255, Math.round((-gy * inv * 0.5 + 0.5) * 255)));
-              nd[idx + 2] = Math.max(0, Math.min(255, Math.round((inv * 0.5 + 0.5) * 255)));
+              const idx = (rCur + x) * 4;
+              nd[idx] = Math.max(0, Math.min(255, ((-gx * inv * 0.5 + 0.5) * 255 + 0.5) | 0));
+              nd[idx + 1] = Math.max(0, Math.min(255, ((-gy * inv * 0.5 + 0.5) * 255 + 0.5) | 0));
+              nd[idx + 2] = Math.max(0, Math.min(255, ((inv * 0.5 + 0.5) * 255 + 0.5) | 0));
               nd[idx + 3] = 255;
             }
           }
           nCtx.putImageData(nImg, 0, 0);
-          const rCanvas = roughnessMap.image;
-          const rCtx = rCanvas.getContext("2d");
+          const rCtx = bundle.cRough.getContext("2d");
           const rImg = rCtx.createImageData(nw, nh);
           const rd = rImg.data;
           for (let i = 0; i < nw * nh; i++) {
-            const rv = Math.max(0, Math.min(255, Math.round(rPhoto[i] * 255)));
+            const rv = Math.max(0, Math.min(255, (rPhoto[i] * 255 + 0.5) | 0));
             const idx = i * 4;
             rd[idx] = rd[idx + 1] = rd[idx + 2] = rv;
             rd[idx + 3] = 255;
           }
           rCtx.putImageData(rImg, 0, 0);
-          map.needsUpdate = true;
-          normalMap.needsUpdate = true;
-          roughnessMap.needsUpdate = true;
+          bundle.upgraded = true;
+          if (mounted) {
+            map.needsUpdate = true;
+            normalMap.needsUpdate = true;
+            roughnessMap.needsUpdate = true;
+          }
         };
         plateImg.src = "assets/act2_plates/walnut_boardroom_table.webp";
       }
@@ -523,95 +609,106 @@
 
     function makeOakFloorPBRMaps() {
       const sz = 512;
-      const c = document.createElement("canvas");
-      c.width = sz;
-      c.height = sz;
-      const ctx = c.getContext("2d");
-      ctx.fillStyle = "#3a2719";
-      ctx.fillRect(0, 0, sz, sz);
-
       const nw = 256;
       const nh = 256;
-      const heightArr = new Float32Array(nw * nh);
-      const roughArr = new Float32Array(nw * nh);
-      roughArr.fill(0.42);
+      const PERF = getPerfApi();
+      const buildBundle = function () {
+        const c = document.createElement("canvas");
+        c.width = sz;
+        c.height = sz;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#3a2719";
+        ctx.fillRect(0, 0, sz, sz);
 
-      let seed = 33917;
-      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+        const heightArr = new Float32Array(nw * nh);
+        const roughArr = new Float32Array(nw * nh);
+        roughArr.fill(0.42);
 
-      const rows = 6;
-      const rowH = sz / rows;
-      for (let r = 0; r < rows; r++) {
-        const y0 = r * rowH;
-        const shift = (r % 2) * 180;
-        const plankRough = 0.62 + rnd() * 0.14;
-        for (let seg = -1; seg < 3; seg++) {
-          const x0 = seg * 256 + shift;
-          const shade = 38 + Math.floor(rnd() * 14);
-          ctx.fillStyle = "rgb(" + (shade + 18) + "," + (shade + 4) + "," + Math.max(12, shade - 8) + ")";
-          ctx.fillRect(x0, y0, 256, rowH);
-          for (let g = 0; g < 10; g++) {
-            ctx.strokeStyle = "rgba(22,12,6,0.16)";
-            ctx.lineWidth = 1.2;
-            ctx.beginPath();
-            const gy = y0 + (g + 0.5) * (rowH / 10);
-            ctx.moveTo(x0, gy);
-            ctx.lineTo(x0 + 256, gy + (rnd() - 0.5) * 2.5);
-            ctx.stroke();
+        let seed = 33917;
+        function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+
+        const rows = 6;
+        const rowH = sz / rows;
+        for (let r = 0; r < rows; r++) {
+          const y0 = r * rowH;
+          const shift = (r % 2) * 180;
+          const plankRough = 0.62 + rnd() * 0.14;
+          for (let seg = -1; seg < 3; seg++) {
+            const x0 = seg * 256 + shift;
+            const shade = 38 + Math.floor(rnd() * 14);
+            ctx.fillStyle = "rgb(" + (shade + 18) + "," + (shade + 4) + "," + Math.max(12, shade - 8) + ")";
+            ctx.fillRect(x0, y0, 256, rowH);
+            for (let g = 0; g < 10; g++) {
+              ctx.strokeStyle = "rgba(22,12,6,0.16)";
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              const gy = y0 + (g + 0.5) * (rowH / 10);
+              ctx.moveTo(x0, gy);
+              ctx.lineTo(x0 + 256, gy + (rnd() - 0.5) * 2.5);
+              ctx.stroke();
+            }
+            ctx.strokeStyle = "rgba(16,10,6,0.28)";
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(x0, y0, 256, rowH);
           }
-          ctx.strokeStyle = "rgba(16,10,6,0.28)";
-          ctx.lineWidth = 1.4;
-          ctx.strokeRect(x0, y0, 256, rowH);
-        }
-        const ny0 = Math.floor(y0 * 0.5);
-        const ny1 = Math.floor((y0 + rowH) * 0.5);
-        for (let ny = ny0; ny < ny1; ny++) {
-          const isSeam = (ny === ny0 || ny === ny1 - 1);
-          for (let nx = 0; nx < nw; nx++) {
-            const grain = Math.sin(nx * 0.14 + Math.sin(ny * 0.7 + r) * 1.8) * 0.12;
-            heightArr[ny * nw + nx] = isSeam ? -0.22 : grain;
-            roughArr[ny * nw + nx] = isSeam ? 0.82 : (plankRough + grain * 0.05);
+          const ny0 = Math.floor(y0 * 0.5);
+          const ny1 = Math.floor((y0 + rowH) * 0.5);
+          for (let ny = ny0; ny < ny1; ny++) {
+            const isSeam = (ny === ny0 || ny === ny1 - 1);
+            const sinNy = Math.sin(ny * 0.7 + r) * 1.8;
+            const nRow = ny * nw;
+            for (let nx = 0; nx < nw; nx++) {
+              const grain = Math.sin(nx * 0.14 + sinNy) * 0.12;
+              heightArr[nRow + nx] = isSeam ? -0.22 : grain;
+              roughArr[nRow + nx] = isSeam ? 0.82 : (plankRough + grain * 0.05);
+            }
           }
         }
-      }
-      const map = trackTex(new THREE.CanvasTexture(c));
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(3.5, 3);
-      map.anisotropy = maxAniso;
-      map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, nw, nh, 0.55, 3.5, 3);
-      const roughnessMap = buildRoughTexFromArray(roughArr, nw, nh, 3.5, 3);
-      return { map: map, normalMap: normalMap, roughnessMap: roughnessMap };
+        return {
+          cCol: c,
+          cNorm: buildNormalCanvasFromHeight(heightArr, nw, nh, 0.55),
+          cRough: buildRoughCanvasFromArray(roughArr, nw, nh)
+        };
+      };
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset("boardroom_oak_pbr_v1", buildBundle)
+        : buildBundle();
+      return {
+        map: wrapCachedCanvasTex(bundle.cCol, true, 3.5, 3),
+        normalMap: wrapCachedCanvasTex(bundle.cNorm, false, 3.5, 3),
+        roughnessMap: wrapCachedCanvasTex(bundle.cRough, false, 3.5, 3)
+      };
     }
 
     function makeDetroitSunsetSkyTexture() {
-      const c = document.createElement("canvas");
-      c.width = 1280;
-      c.height = 720;
-      const ctx = c.getContext("2d");
+      const PERF = getPerfApi();
+      const buildBundle = function () {
+        const c = document.createElement("canvas");
+        c.width = 1280;
+        c.height = 720;
+        const ctx = c.getContext("2d");
 
-      // Crisp overcast Detroit morning skyline fallback before photographic plate finishes decoding
-      const sky = ctx.createLinearGradient(0, 0, 0, 720);
-      sky.addColorStop(0.00, "#7f8fa4");
-      sky.addColorStop(0.42, "#aebbc9");
-      sky.addColorStop(0.72, "#d0d6dc");
-      sky.addColorStop(1.00, "#5e6a78");
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, 1280, 720);
+        const sky = ctx.createLinearGradient(0, 0, 0, 720);
+        sky.addColorStop(0.00, "#7f8fa4");
+        sky.addColorStop(0.42, "#aebbc9");
+        sky.addColorStop(0.72, "#d0d6dc");
+        sky.addColorStop(1.00, "#5e6a78");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, 1280, 720);
+        return { canvas: c, upgraded: false };
+      };
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset("boardroom_detroit_sky_v1", buildBundle)
+        : buildBundle();
 
-      const tex = trackTex(new THREE.CanvasTexture(c));
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = maxAniso;
-      tex.minFilter = THREE.LinearMipmapLinearFilter;
-
-      // Upgrade panoramic 18th-floor curtain-wall backdrop in-place to real DSLR Detroit skyline photo!
-      if (typeof Image !== "undefined") {
+      const tex = wrapCachedCanvasTex(bundle.canvas, true, null, null);
+      if (typeof Image !== "undefined" && !bundle.upgraded) {
+        const ctx = bundle.canvas.getContext("2d");
         const skyImg = new Image();
         skyImg.onload = function () {
-          if (!mounted) return;
           ctx.drawImage(skyImg, 0, 0, 1280, 720);
-          tex.needsUpdate = true;
+          bundle.upgraded = true;
+          if (mounted) tex.needsUpdate = true;
         };
         skyImg.src = "assets/act2_plates/detroit_skyline_backdrop.webp";
       }
@@ -620,39 +717,59 @@
 
     function makeConcreteColumnPBRMaps() {
       const sz = 256;
-      const c = document.createElement("canvas");
-      c.width = sz;
-      c.height = sz;
-      const ctx = c.getContext("2d");
-      ctx.fillStyle = "#5a5f66";
-      ctx.fillRect(0, 0, sz, sz);
-      const heightArr = new Float32Array(sz * sz);
-      let seed = 88241;
-      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-      for (let i = 0; i < 6000; i++) {
-        const x = Math.floor(rnd() * sz);
-        const y = Math.floor(rnd() * sz);
-        const rv = rnd();
-        const v = Math.floor(74 + rv * 36);
-        ctx.fillStyle = "rgb(" + v + "," + (v + 2) + "," + (v + 4) + ")";
-        ctx.fillRect(x, y, 3, 2);
-        heightArr[y * sz + x] = (rv - 0.5) * 0.45;
-      }
-      const map = trackTex(new THREE.CanvasTexture(c));
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(1, 3);
-      map.anisotropy = maxAniso;
-      map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 1.3, 1, 3);
-      if (typeof Image !== "undefined") {
+      const PERF = getPerfApi();
+      const buildBundle = function () {
+        const c = document.createElement("canvas");
+        c.width = sz;
+        c.height = sz;
+        const ctx = c.getContext("2d");
+        const img = ctx.createImageData(sz, sz);
+        const d = img.data;
+        for (let i = 0; i < sz * sz * 4; i += 4) {
+          d[i] = 90; d[i + 1] = 95; d[i + 2] = 102; d[i + 3] = 255;
+        }
+        const heightArr = new Float32Array(sz * sz);
+        let seed = 88241;
+        function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+        for (let i = 0; i < 6000; i++) {
+          const x = (rnd() * sz) | 0;
+          const y = (rnd() * sz) | 0;
+          const rv = rnd();
+          const v = (74 + rv * 36) | 0;
+          for (let dy = 0; dy < 2; dy++) {
+            const yy = y + dy;
+            if (yy >= sz) continue;
+            const row = yy * sz;
+            for (let dx = 0; dx < 3; dx++) {
+              const xx = x + dx;
+              if (xx >= sz) continue;
+              const p4 = (row + xx) * 4;
+              d[p4] = v; d[p4 + 1] = v + 2; d[p4 + 2] = v + 4;
+            }
+          }
+          heightArr[y * sz + x] = (rv - 0.5) * 0.45;
+        }
+        ctx.putImageData(img, 0, 0);
+        return {
+          cCol: c,
+          cNorm: buildNormalCanvasFromHeight(heightArr, sz, sz, 1.3),
+          upgraded: false
+        };
+      };
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset("boardroom_column_pbr_v1", buildBundle)
+        : buildBundle();
+      const map = wrapCachedCanvasTex(bundle.cCol, true, 1, 3);
+      const normalMap = wrapCachedCanvasTex(bundle.cNorm, false, 1, 3);
+      if (typeof Image !== "undefined" && !bundle.upgraded) {
+        const ctx = bundle.cCol.getContext("2d");
         const cImg = new Image();
         cImg.onload = function () {
-          if (!mounted) return;
           ctx.drawImage(cImg, 0, 0, sz, sz);
           ctx.fillStyle = "rgba(42, 46, 52, 0.36)";
           ctx.fillRect(0, 0, sz, sz);
-          map.needsUpdate = true;
+          bundle.upgraded = true;
+          if (mounted) map.needsUpdate = true;
         };
         cImg.src = "assets/act2_plates/cinderblock_garage_wall.webp";
       }
@@ -661,37 +778,56 @@
 
     function makeCeilingTilePBRMaps() {
       const sz = 256;
-      const c = document.createElement("canvas");
-      c.width = sz;
-      c.height = sz;
-      const ctx = c.getContext("2d");
-      ctx.fillStyle = "#343a44";
-      ctx.fillRect(0, 0, sz, sz);
-      const heightArr = new Float32Array(sz * sz);
-      let seed = 95321;
-      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-      for (let i = 0; i < 4200; i++) {
-        const x = Math.floor(rnd() * sz);
-        const y = Math.floor(rnd() * sz);
-        const rv = rnd();
-        const isPin = rv < 0.16;
-        const v = isPin ? Math.floor(28 + rv * 40) : Math.floor(46 + rv * 18);
-        ctx.fillStyle = "rgb(" + v + "," + (v + 3) + "," + (v + 7) + ")";
-        ctx.fillRect(x, y, isPin ? 2 : 1, isPin ? 2 : 1);
-        heightArr[y * sz + x] = isPin ? -0.42 : (rv - 0.5) * 0.18;
-      }
-      // Crisp recessed shadow reveal around each 1.2m acoustic mineral-fiber ceiling panel
-      ctx.strokeStyle = "rgba(14,17,22,0.72)";
-      ctx.lineWidth = 4;
-      ctx.strokeRect(2, 2, sz - 4, sz - 4);
-      const map = trackTex(new THREE.CanvasTexture(c));
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(11, 9);
-      map.anisotropy = maxAniso;
-      map.minFilter = THREE.LinearMipmapLinearFilter;
-      const normalMap = buildNormalTexFromHeight(heightArr, sz, sz, 0.72, 11, 9);
-      return { map: map, normalMap: normalMap };
+      const PERF = getPerfApi();
+      const buildBundle = function () {
+        const c = document.createElement("canvas");
+        c.width = sz;
+        c.height = sz;
+        const ctx = c.getContext("2d");
+        const img = ctx.createImageData(sz, sz);
+        const d = img.data;
+        for (let i = 0; i < sz * sz * 4; i += 4) {
+          d[i] = 52; d[i + 1] = 58; d[i + 2] = 68; d[i + 3] = 255;
+        }
+        const heightArr = new Float32Array(sz * sz);
+        let seed = 95321;
+        function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+        for (let i = 0; i < 4200; i++) {
+          const x = (rnd() * sz) | 0;
+          const y = (rnd() * sz) | 0;
+          const rv = rnd();
+          const isPin = rv < 0.16;
+          const v = isPin ? ((28 + rv * 40) | 0) : ((46 + rv * 18) | 0);
+          const szDot = isPin ? 2 : 1;
+          for (let dy = 0; dy < szDot; dy++) {
+            const yy = y + dy;
+            if (yy >= sz) continue;
+            const row = yy * sz;
+            for (let dx = 0; dx < szDot; dx++) {
+              const xx = x + dx;
+              if (xx >= sz) continue;
+              const p4 = (row + xx) * 4;
+              d[p4] = v; d[p4 + 1] = v + 3; d[p4 + 2] = v + 7;
+            }
+          }
+          heightArr[y * sz + x] = isPin ? -0.42 : (rv - 0.5) * 0.18;
+        }
+        ctx.putImageData(img, 0, 0);
+        ctx.strokeStyle = "rgba(14,17,22,0.72)";
+        ctx.lineWidth = 4;
+        ctx.strokeRect(2, 2, sz - 4, sz - 4);
+        return {
+          cCol: c,
+          cNorm: buildNormalCanvasFromHeight(heightArr, sz, sz, 0.72)
+        };
+      };
+      const bundle = PERF && PERF.sharedAssetCache
+        ? PERF.sharedAssetCache.cacheCpuAsset("boardroom_ceiling_pbr_v1", buildBundle)
+        : buildBundle();
+      return {
+        map: wrapCachedCanvasTex(bundle.cCol, true, 11, 9),
+        normalMap: wrapCachedCanvasTex(bundle.cNorm, false, 11, 9)
+      };
     }
 
     // Dedicated NaN-proof Detroit Morning Golden-Hour Boardroom PMREM Environment
@@ -1523,6 +1659,7 @@
       const mugHandleGeo = trackGeo(new THREE.TorusGeometry(0.022, 0.0046, 10, 18, Math.PI));
       proceduralTableFallbackGroup = new THREE.Group();
       proceduralTableFallbackGroup.name = "boardroom_procedural_table_fallback";
+      proceduralTableFallbackGroup.userData.noMerge = true;
       scene.add(proceduralTableFallbackGroup);
 
       for (let i = 0; i < INVESTOR_SEATS.length; i++) {
@@ -1779,6 +1916,8 @@
 
       prototypeAnchor = new THREE.Group();
       prototypeAnchor.position.set(protoX, 0.773, protoZ);
+      prototypeAnchor.userData.dynamic = true;
+      prototypeAnchor.userData.noMerge = true;
       scene.add(prototypeAnchor);
       mountThermolockPrototype();
 
@@ -2003,6 +2142,14 @@
         proceduralTableFallbackGroup.add(ch);
         addContactAo(st.x, 0.016, st.z, 1.02, 1.02);
       }
+
+      const PERF = getPerfApi();
+      if (PERF) {
+        const envExclude = [prototypeAnchor, proceduralTableFallbackGroup];
+        PERF.deduplicateSceneMaterials(scene, { exclude: envExclude, sceneName: "boardroom" });
+        PERF.mergeStaticSceneGroups(scene, { THREE: THREE, trackGeo: trackGeo, exclude: envExclude, sceneName: "boardroom" });
+        PERF.freezeStaticMatrices(scene, { exclude: envExclude, sceneName: "boardroom" });
+      }
     }
 
     function mountThermolockPrototype() {
@@ -2063,21 +2210,7 @@
       act2PropsLoaded = false;
       const myToken = ++act2PropsLoadToken;
 
-      const loader = new THREE.GLTFLoader();
-      if (THREE.DRACOLoader) {
-        if (act2DracoLoader) {
-          act2DracoLoader.dispose();
-          act2DracoLoader = null;
-        }
-        const draco = new THREE.DRACOLoader();
-        draco.setDecoderPath("vendor/draco/");
-        loader.setDRACOLoader(draco);
-        act2DracoLoader = draco;
-      }
-
-      loader.load(
-        "assets/act2_props.glb",
-        function (gltf) {
+      const onGlbSuccess = function (gltf) {
           if (act2DracoLoader) {
             act2DracoLoader.dispose();
             act2DracoLoader = null;
@@ -2248,17 +2381,42 @@
             addPropAo(cp.x, cp.y + 0.0006, cp.z, 1.02, 1.02, cp.rotY, false);
           }
 
+          const PERF = getPerfApi();
+          if (PERF && act2PropsGroup) {
+            PERF.deduplicateSceneMaterials(act2PropsGroup);
+            PERF.mergeStaticSceneGroups(act2PropsGroup, { THREE: THREE, trackGeo: trackGeo, sceneName: "boardroom", accumulate: true });
+            PERF.freezeStaticMatrices(act2PropsGroup, { sceneName: "boardroom", accumulate: true });
+          }
+
           act2PropsLoaded = true;
+          if (pitchShadowScheduler) pitchShadowScheduler.markDirty();
           if (renderer && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
-        },
-        undefined,
-        function () {
+      };
+
+      const onGlbError = function () {
           if (act2DracoLoader) {
             act2DracoLoader.dispose();
             act2DracoLoader = null;
           }
+      };
+
+      const PERF = getPerfApi();
+      if (PERF && PERF.sharedAssetCache) {
+        PERF.sharedAssetCache.loadGlbCached(THREE, "assets/act2_props.glb", onGlbSuccess, onGlbError, "vendor/draco/");
+      } else {
+        const loader = new THREE.GLTFLoader();
+        if (THREE.DRACOLoader) {
+          if (act2DracoLoader) {
+            act2DracoLoader.dispose();
+            act2DracoLoader = null;
+          }
+          const draco = new THREE.DRACOLoader();
+          draco.setDecoderPath("vendor/draco/");
+          loader.setDRACOLoader(draco);
+          act2DracoLoader = draco;
         }
-      );
+        loader.load("assets/act2_props.glb", onGlbSuccess, undefined, onGlbError);
+      }
     }
 
     // ===================== Spawn 3 Seated 3D Investors from crew_workers.glb =====================
@@ -3115,6 +3273,29 @@
       bindInputEvents();
       initPitchPostProcessing();
 
+      const PERF = getPerfApi();
+      if (PERF) {
+        pitchShadowScheduler = PERF.createShadowMapScheduler(renderer, { interval: 3 });
+        pitchPerfGovernor = PERF.createAdaptivePerfGovernor({
+          maxDpr: 1.5,
+          minDpr: 1.0,
+          onScaleChange: function (nextDpr) {
+            if (!mounted) return;
+            renderer.setPixelRatio(nextDpr);
+            if (pitchLookdev && pitchLookdev.setSize) {
+              pitchLookdev.setSize(window.innerWidth, window.innerHeight);
+            } else if (pitchComposer && pitchComposer.setPixelRatio) {
+              pitchComposer.setPixelRatio(nextDpr);
+            }
+          }
+        });
+        PERF.registerActiveScene("boardroom", {
+          renderer: renderer,
+          governor: pitchPerfGovernor,
+          shadowScheduler: pitchShadowScheduler
+        });
+      }
+
       const LOOKDEV = root.EPIPHANY_LOOKDEV || null;
       pitchPathTracer = (LOOKDEV && LOOKDEV.createHybridPathTracer && root.THREE_PT)
         ? LOOKDEV.createHybridPathTracer({
@@ -3148,6 +3329,11 @@
         root.EPIPHANY_AUDIO_SPATIAL.setScene("garage");
       }
       clearEvents();
+      if (pitchShadowScheduler) {
+        pitchShadowScheduler.dispose();
+        pitchShadowScheduler = null;
+      }
+      pitchPerfGovernor = null;
       if (pitchPathTracer) {
         pitchPathTracer.disable();
         pitchPathTracer = null;
@@ -3183,6 +3369,10 @@
       styleEl = null;
 
       if (sunsetDirLight && sunsetDirLight.shadow && sunsetDirLight.shadow.map) {
+        if (sunsetDirLight.shadow.map.depthTexture) {
+          sunsetDirLight.shadow.map.depthTexture.dispose();
+          sunsetDirLight.shadow.map.depthTexture = null;
+        }
         sunsetDirLight.shadow.map.dispose();
         sunsetDirLight.shadow.map = null;
       }
@@ -3217,9 +3407,43 @@
       renderer.shadowMap.needsUpdate = true;
     }
 
+    const EXEC_POSE_L = [
+      { ax: 0.008, ay: 0.04, az: 0.012, fx: -0.012, fy: -0.07 },
+      { ax: 0.014, ay: 0.06, az: 0.018, fx: -0.016, fy: 0.08 },
+      { ax: 0.010, ay: -0.02, az: 0.010, fx: -0.012, fy: -0.08 }
+    ];
+    const EXEC_POSE_R = [
+      { ax: 0.010, ay: -0.05, az: -0.012, fx: -0.014, fy: 0.08 },
+      { ax: 0.012, ay: -0.03, az: -0.014, fx: -0.015, fy: 0.05 },
+      { ax: 0.014, ay: -0.04, az: -0.016, fx: -0.016, fy: 0.06 }
+    ];
+    let _renderPitchDt = 0;
+    let _renderPitchElapsed = 0;
+    let _renderPitchIsTermSheet = false;
+
+    function renderPitchRaster() {
+      if (pitchLookdev) {
+        let targetFocus = _renderPitchIsTermSheet ? 2.75 : 3.12;
+        if (camOverride) {
+          targetFocus = Math.max(0.8, Math.min(6.0, Math.hypot(
+            camOverride.pos[0] - camOverride.look[0],
+            camOverride.pos[1] - camOverride.look[1],
+            camOverride.pos[2] - camOverride.look[2]
+          )));
+        }
+        pitchLookdev.setFocus(targetFocus, 1.38);
+        pitchLookdev.render(_renderPitchDt, _renderPitchElapsed);
+      } else if (pitchComposer) {
+        pitchComposer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+    }
+
     // ===================== Per-Frame Investor Reactions & Render Tick =====================
     function tickAndRender(dt, elapsed) {
       if (!mounted || !scene || !camera) return;
+      const frameT0 = typeof performance !== "undefined" ? performance.now() : 0;
       if (dt > 0) fpsAvg = fpsAvg * 0.90 + (1 / dt) * 0.10;
 
       const raw = getSimState();
@@ -3300,17 +3524,12 @@
         if (a.gazeHold <= 0) {
           a.gazeStep = (a.gazeStep + 1) % 5;
           a.gazeHold = 2.1 + ((a.gazeStep * 7 + i * 3) % 5) * 0.55;
-          // [yaw, pitch]: founder (0, 0), prototype on table (down), 4K screen (left-up), partner glance (side)
-          const targets = [
-            [0.02, 0.00],       // Direct eye contact with founder
-            [-0.08, 0.14],      // Inspecting ThermoLock-82 prototype on walnut table
-            [-0.32, -0.05],     // Reading 4K Wall Pitch Screen metrics
-            [i === 0 ? 0.22 : -0.18, 0.02], // Glancing at fellow boardroom partner
-            [0.05, 0.09]        // Checking leather portfolio notes
-          ];
-          const picked = targets[(a.gazeStep + i) % targets.length];
-          a.gazeTargetYaw = picked[0];
-          a.gazeTargetPitch = picked[1];
+          const idxG = (a.gazeStep + i) % 5;
+          if (idxG === 0) { a.gazeTargetYaw = 0.02; a.gazeTargetPitch = 0.00; }
+          else if (idxG === 1) { a.gazeTargetYaw = -0.08; a.gazeTargetPitch = 0.14; }
+          else if (idxG === 2) { a.gazeTargetYaw = -0.32; a.gazeTargetPitch = -0.05; }
+          else if (idxG === 3) { a.gazeTargetYaw = i === 0 ? 0.22 : -0.18; a.gazeTargetPitch = 0.02; }
+          else { a.gazeTargetYaw = 0.05; a.gazeTargetPitch = 0.09; }
         }
         const saccadeLerp = Math.min(1, dt * 4.5);
         a.gazeCurYaw += (a.gazeTargetYaw - a.gazeCurYaw) * saccadeLerp;
@@ -3347,12 +3566,9 @@
         const g1 = Math.sin(elapsed * 1.05 + a.phase) * Math.sin(elapsed * 0.38 + a.phase * 1.6);
         const g2 = Math.cos(elapsed * 0.98 + a.phase * 0.8) * Math.sin(elapsed * 0.34 + a.phase);
         const leanComp = -a.currentLean * 0.42;
-        const poseL = i === 0 ? { ax: 0.008, ay: 0.04, az: 0.012, fx: -0.012, fy: -0.07 }
-          : i === 1 ? { ax: 0.014, ay: 0.06, az: 0.018, fx: -0.016, fy: 0.08 }
-          : { ax: 0.010, ay: -0.02, az: 0.010, fx: -0.012, fy: -0.08 };
-        const poseR = i === 0 ? { ax: 0.010, ay: -0.05, az: -0.012, fx: -0.014, fy: 0.08 }
-          : i === 1 ? { ax: 0.012, ay: -0.03, az: -0.014, fx: -0.015, fy: 0.05 }
-          : { ax: 0.014, ay: -0.04, az: -0.016, fx: -0.016, fy: 0.06 };
+        const poseIdx = i < 3 ? i : 2;
+        const poseL = EXEC_POSE_L[poseIdx];
+        const poseR = EXEC_POSE_R[poseIdx];
         if (a.armL) {
           a.armL.rotation.x = leanComp + poseL.ax + (eager ? -0.006 : isLow ? 0.006 : 0.0) + g1 * 0.006;
           a.armL.rotation.y = poseL.ay;
@@ -3373,29 +3589,20 @@
         }
       }
 
-      const rasterRender = function () {
-        if (pitchLookdev) {
-          // Focus crisply on seated executives & walnut prototype (or exact camOverride distance for close-up inspection!)
-          let targetFocus = isTermSheet ? 2.75 : 3.12;
-          if (camOverride) {
-            targetFocus = Math.max(0.8, Math.min(6.0, Math.hypot(
-              camOverride.pos[0] - camOverride.look[0],
-              camOverride.pos[1] - camOverride.look[1],
-              camOverride.pos[2] - camOverride.look[2]
-            )));
-          }
-          pitchLookdev.setFocus(targetFocus, 1.38);
-          pitchLookdev.render(dt, elapsed);
-        } else if (pitchComposer) {
-          pitchComposer.render();
-        } else {
-          renderer.render(scene, camera);
-        }
-      };
+      if (pitchShadowScheduler) {
+        pitchShadowScheduler.beforeRender(reactionTimer > 0 || dragging);
+      }
+
+      _renderPitchDt = dt;
+      _renderPitchElapsed = elapsed;
+      _renderPitchIsTermSheet = !!isTermSheet;
       if (pitchPathTracer && pitchPathTracer.isEnabled()) {
-        pitchPathTracer.renderFrame(dt, elapsed, rasterRender);
+        pitchPathTracer.renderFrame(dt, elapsed, renderPitchRaster);
       } else {
-        rasterRender();
+        renderPitchRaster();
+      }
+      if (pitchPerfGovernor && frameT0 > 0) {
+        pitchPerfGovernor.recordFrame(performance.now() - frameT0, dt * 1000);
       }
     }
 
