@@ -1122,6 +1122,62 @@ body.workbenchActive #milestoneToastHost {
   z-index: 14;
 }
 
+/* First-person settings, shown while the player has released the mouse (Esc) */
+#fpSettings {
+  display: none;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 340px;
+  padding: 14px 16px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  z-index: 15;
+  pointer-events: auto;
+  user-select: none;
+}
+body.fpPaused #fpSettings { display: block; }
+body.fpPaused #fpLookHint { display: none !important; }
+#fpSettings h2 {
+  margin: 0 0 10px;
+  font: 600 10px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-dim);
+}
+#fpSettings .fpRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+#fpSettings .fpRow:first-of-type { border-top: 0; }
+#fpSettings input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--amber); cursor: pointer; }
+#fpSettings input[type="range"] { width: 110px; margin: 0; accent-color: var(--amber); cursor: pointer; }
+#fpSettings .fpVal { min-width: 34px; text-align: right; font: 700 12px/1 var(--font-mono); color: var(--amber-hi); font-variant-numeric: tabular-nums; }
+#fpSettings .fpSens { display: flex; align-items: center; gap: 8px; }
+#fpSettings .fpKeys { margin: 10px 0 12px; font: 500 11px/1.5 var(--font-mono); color: var(--ink-dim); }
+#fpSettings .fpResume {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line-amber);
+  background: rgba(45, 34, 18, 0.85);
+  color: var(--amber-hi);
+  font: 600 12px/1 var(--font-mono);
+  letter-spacing: 0.04em;
+}
+#fpSettings .fpResume:hover { border-color: var(--amber); color: var(--ink); }
+
 /* Title Resume Saved Run Card */
 #resumeRunBanner {
   margin: 0 0 18px;
@@ -1881,6 +1937,19 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     </div>
   </div>
 
+  <!-- First-person settings (shown by fp_controls.js through body.fpPaused) -->
+  <div id="fpSettings" role="dialog" aria-label="Controls settings">
+    <h2>Paused | Controls</h2>
+    <label class="fpRow" for="fpSensitivity">Mouse sensitivity
+      <span class="fpSens"><input id="fpSensitivity" type="range" min="0.2" max="4" step="0.05"><span class="fpVal" id="fpSensitivityVal">1.00</span></span>
+    </label>
+    <label class="fpRow" for="fpInvertY">Invert mouse Y <input id="fpInvertY" type="checkbox"></label>
+    <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
+    <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
+    <div class="fpKeys">WASD Move | Mouse Look | E Use | C Crouch | Esc Pause | Click the garage to resume</div>
+    <button class="fpResume" id="fpResume" type="button">Resume</button>
+  </div>
+
   <!-- Controls Hint & Mobile Touch Pad -->
   <div id="controlsHint">WASD Move | Mouse Look | E or Click Interact | C Crouch | Tab Factory Console</div>
   <div id="touchControls">
@@ -2331,7 +2400,10 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     return "garage";
   }
 
+  // The first-person controller, once it exists; its standing pose is saved with the sim state as state.player.
+  let fpForSave = null;
   function getCampaignSnapshot() {
+    if (fpForSave && state && state.phase !== "title" && getActiveSceneName() === "garage") state.player = fpForSave.getSavePose();
     const fState = (factoryFloor && factoryFloor.getFactoryState && factoryFloor.getFactoryState()) || pendingRestoredFactoryState || null;
     return {
       simState: state,
@@ -3039,6 +3111,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       garageLightMapTex.dispose();
       garageLightMapTex = null;
     }
+    if (dynoReflections) dynoReflections.dispose();
     if (dynoBubblesMesh) {
       if (dynoBubblesMesh.parent) dynoBubblesMesh.parent.remove(dynoBubblesMesh);
       if (dynoBubblesMesh.geometry) dynoBubblesMesh.geometry.dispose();
@@ -3203,6 +3276,13 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   eurekaLight.position.set(-0.76, 1.24, -2.22);
   scene.add(eurekaLight);
   const garageLighting = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.install({ lookdev: LOOKDEV, scene: scene, lights: { hemiLight, benchSpot, lampBounceLight, edisonLight, shelfAccentLight, windowLight, dawnDoorLight, bayWarmLight, bayShelfFill, engineBayBounce, hoodUnderBounce, dynoBenchKey } }) : null;
+  const dynoReflections = window.EPIPHANY_GARAGE_LIGHTING ? window.EPIPHANY_GARAGE_LIGHTING.createDynoReflections({ THREE: THREE, renderer: renderer, scene: scene }) : null;
+  // Re-render the dyno's reflections once the room is complete and after each lighting change (never per frame).
+  function scheduleDynoReflections() {
+    if (!dynoReflections || !glbGarageLoaded || !glbDynoFluid) return;
+    if (window.EPIPHANY_GARAGE_WORLD && !glbGarageShellLoaded) return;
+    requestAnimationFrame(function () { requestAnimationFrame(function () { dynoReflections.capture(glbDynoFluid); }); });
+  }
 
   // ===================== Custom GLSL Volumetric Light Shafts & Atmospheric FX (Root Scene!) =====================
   const volumetricMats = [];
@@ -3327,7 +3407,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     });
   }
   const dynoBubbleGeo = new THREE.SphereGeometry(1.0, 10, 10);
-  const dynoBubbleMat = new THREE.MeshPhysicalMaterial({
+  const dynoBubbleMat = window.EPIPHANY_ACT1_MATERIALS ? window.EPIPHANY_ACT1_MATERIALS.createBubbleMaterial(THREE) : new THREE.MeshPhysicalMaterial({
     color: 0x24a436,
     emissive: 0x052c0b,
     emissiveIntensity: 0.08,
@@ -4869,6 +4949,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       loader.load("assets/garage_shell.glb", function (gltf) {
         window.EPIPHANY_GARAGE_WORLD.attach("shell", gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
         glbGarageShellLoaded = true;
+        scheduleDynoReflections();
       });
     }
 
@@ -5604,6 +5685,40 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     }
   });
 
+  (function bindFpSettings() {
+    const sens = document.getElementById("fpSensitivity"), sensVal = document.getElementById("fpSensitivityVal");
+    const toggles = { invertY: document.getElementById("fpInvertY"), headBob: document.getElementById("fpHeadBob"), lookLean: document.getElementById("fpLookLean") };
+    function show(st) {
+      sens.value = String(st.sensitivity);
+      sensVal.textContent = st.sensitivity.toFixed(2);
+      Object.keys(toggles).forEach(function (k) { toggles[k].checked = !!st[k]; });
+    }
+    show(FP.getSettings());
+    sens.addEventListener("input", function () { show(FP.setSettings({ sensitivity: parseFloat(sens.value) })); });
+    Object.keys(toggles).forEach(function (k) {
+      toggles[k].addEventListener("change", function () { const p = {}; p[k] = toggles[k].checked; show(FP.setSettings(p)); });
+    });
+    document.getElementById("fpResume").addEventListener("click", function () { FP.requestLook(); });
+  })();
+  fpForSave = FP;
+
+  // Close looks at the car (fp_controls.js CAR_SPOTS) for story beats. The player can look around from each one;
+  // a movement key, C, E or Esc stands them back up. A spot the car's placement has pushed into a wall or another
+  // object is refused (returns false) rather than shown from inside it.
+  function enterCarSpot(name) {
+    const spot = window.EPIPHANY_FP.CAR_SPOTS[name], sedan = interactables.find(function (t) { return t.id === "sedan"; });
+    if (!spot || !sedan || cameraMode !== "fp") return false;
+    sedan.mesh.updateMatrixWorld();
+    const eye = sedan.mesh.localToWorld(new THREE.Vector3().fromArray(spot.eye));
+    const look = sedan.mesh.localToWorld(new THREE.Vector3().fromArray(spot.look));
+    if (!window.EPIPHANY_FP.spotIsClear(FP.nav, eye.x, eye.y, eye.z, "prop_car")) {
+      console.warn("Car spot " + name + " is blocked at its current placement; staying in the standing view.");
+      return false;
+    }
+    FP.enterFocus(eye, look, { lookAround: spot.lookAround });
+    return true;
+  }
+
   let dragging = false;
   let dragStartX = 0;
   let dragStartY = 0;
@@ -6156,6 +6271,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
       }
     }
     if (garageLighting) garageLighting.apply(isMorning);
+    scheduleDynoReflections();
   }
 
   let sleepRevealPending = false;
@@ -6190,6 +6306,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         AudioMgr.setPhoneRinging(true);
         AudioMgr.playVoice("v_morning_ring", "Narrator", "Six-forty in the morning. Nobody calls a garage phone at dawn unless the dyno numbers made someone spill their coffee. Answer it.");
       }
+      // The player comes back into the garage through the house door, facing the room.
+      const houseDoor = FP.nav.data.footprints && FP.nav.data.footprints.prop_house_door;
+      if (houseDoor) FP.setPose({ x: houseDoor[0] - 0.45, z: (houseDoor[1] + houseDoor[3]) / 2, yaw: Math.PI / 2, pitch: -0.08 });
       saveState();
       setCameraMode("fp");
       syncPartVisuals();
@@ -7116,6 +7235,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (data.plantsState) state.plantsNetwork = data.plantsState;
     storyState = data.storyState || (STORY ? STORY.createInitialStoryState() : storyState);
     pendingRestoredFactoryState = data.factoryState || null;
+    FP.setPose(state.player || null);
 
     if (factoryFloor && factoryFloor.setFactoryState) {
       factoryFloor.setFactoryState(pendingRestoredFactoryState);
@@ -7595,8 +7715,28 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     if (dynoBubblesMesh && dynoBubblesMesh.visible) {
       const colH = 0.114 * dynoNeedlePhysics.fluidScaleY;
       const flowMul = state.dyno.running ? (1.45 + normT * 2.2) : (isEurekaActive ? 1.15 : 0.42);
+      // Hotter coolant nucleates more bubbles, and they swell as they rise.
+      const activeFrac = state.dyno.running ? (0.25 + 0.75 * normT) : (isEurekaActive ? 1.0 : 0.2);
+      const heatGrow = 1.0 + 1.4 * normT;
+      // Hot coolant boils off dissolved gas at a few nucleation sites on the heated base: the last 18 bubbles
+      // become three strings that start tiny and grow as they rise.
+      const streamOn = isDynoHot && normT > 0.35;
+      const STREAM_FIRST = DYNO_BUBBLE_COUNT - 18;
       for (let bi = 0; bi < DYNO_BUBBLE_COUNT; bi++) {
         const b = dynoBubbleSeeds[bi];
+        if (streamOn && bi >= STREAM_FIRST) {
+          const site = (bi - STREAM_FIRST) % 3;
+          const slot = Math.floor((bi - STREAM_FIRST) / 3);
+          b.y = ((elapsed * 0.30 * (0.6 + normT) + site * 0.37 + slot / 6) % 1.0) * colH;
+          const sFrac = b.y / Math.max(0.02, colH);
+          const sAng = 0.7 + site * 2.2;
+          const sRad = 0.008 + site * 0.005;
+          _bubbleDummy.position.set(Math.cos(sAng) * sRad + 0.0004 * Math.sin(elapsed * 9.0 + bi), 0.004 + b.y, Math.sin(sAng) * sRad);
+          _bubbleDummy.scale.setScalar(0.0002 + 0.0005 * sFrac);
+          _bubbleDummy.updateMatrix();
+          dynoBubblesMesh.setMatrixAt(bi, _bubbleDummy.matrix);
+          continue;
+        }
         b.y += b.speed * flowMul * dt;
         if (b.y > colH) {
           b.y = (b.y - colH) % Math.max(0.02, colH);
@@ -7604,7 +7744,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
         const hFrac = b.y / Math.max(0.02, colH);
         const theta = b.ang + elapsed * b.swirl * (0.45 + normT * 0.9);
         const rad = b.r + 0.00018 * Math.sin(elapsed * 2.4 + bi);
-        const sc = b.size * (0.82 + 0.42 * hFrac);
+        const sc = (bi < DYNO_BUBBLE_COUNT * activeFrac) ? b.size * (0.82 + 0.42 * hFrac) * heatGrow : 0.0;
         _bubbleDummy.position.set(Math.cos(theta) * rad, 0.004 + b.y, Math.sin(theta) * rad);
         _bubbleDummy.scale.setScalar(sc);
         _bubbleDummy.updateMatrix();
@@ -7773,6 +7913,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     startNew: function () { beginSession(null); },
     setCameraMode: setCameraMode,
     fp: FP,
+    enterCarSpot: enterCarSpot,
     // Places the player on the floor at (x, z); y is ignored (eye height comes from the controller).
     setFpView: function (x, y, z, yaw, pitch) {
       FP.setPose({ x: x, z: z, yaw: yaw, pitch: pitch });
