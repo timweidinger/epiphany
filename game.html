@@ -88,6 +88,72 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 #titleScreen.fadeOut { opacity: 0; pointer-events: none; }
 
+/* Garage loading screen: holds until the garage is downloaded, uploaded, compiled and rendering steadily */
+#epiLoadScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 220;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 50% 46%, rgba(230, 162, 60, 0.10), rgba(8, 11, 16, 0) 58%),
+    linear-gradient(180deg, #0b0f14 0%, #080b10 100%);
+  opacity: 1;
+  transition: opacity 0.45s ease;
+}
+#epiLoadScreen.lifting { opacity: 0; pointer-events: none; }
+.elsCard { width: min(440px, calc(100vw - 48px)); }
+.elsKicker { font: 600 11px/1 var(--font-mono); letter-spacing: 0.32em; color: var(--ink-dim); }
+.elsTitle { margin: 10px 0 18px; font-size: 26px; font-weight: 700; letter-spacing: 0.01em; color: var(--ink); }
+.elsBar {
+  position: relative;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(186, 204, 224, 0.10);
+  overflow: hidden;
+}
+.elsFill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #bc7d1e 0%, #e9a944 70%, #f7c774 100%);
+  transition: transform 0.25s linear;
+}
+/* Runs on the compositor, so it keeps moving while the main thread compiles or uploads */
+.elsSheen {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 30%;
+  background: linear-gradient(90deg, rgba(255, 236, 200, 0), rgba(255, 236, 200, 0.28), rgba(255, 236, 200, 0));
+  animation: elsSheen 1.6s linear infinite;
+}
+@keyframes elsSheen { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.elsRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  font: 12px/1.4 var(--font-mono);
+  color: var(--ink-soft);
+}
+.elsRow b { color: var(--amber-hi); font-weight: 600; }
+.elsSteps { list-style: none; margin: 22px 0 0; padding: 0; display: grid; gap: 7px; }
+.elsSteps li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.elsSteps li b { font: 500 12px/1.4 var(--font-mono); color: var(--ink-dim); }
+.elsSteps li.active, .elsSteps li.active b { color: var(--ink); }
+.elsSteps li.done b { color: var(--ink-soft); }
+.titleBootLine { margin-top: 12px; min-height: 18px; font: 12px/1.5 var(--font-mono); color: var(--ink-dim); }
+
 .titleTop {
   display: flex;
   justify-content: space-between;
@@ -1293,6 +1359,17 @@ body.actsLocked #objCard .epiObjBar { display: none; }
 @keyframes epiObjIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 body.actsLocked #partSpecCard { padding: 8px 10px; }
 body.actsLocked #btnPackShip { margin-top: 8px; }
+/* Act 1 title: the name, one sentence, Enter. */
+body.actsLocked #titleScreen .brandPill,
+body.actsLocked #titleScreen .titleMetaGrid { display: none !important; }
+/* Act 1 title shows the real garage (live 3D) behind the text; plain dark until the garage has loaded. */
+body.actsLocked #titleScreen { background: linear-gradient(90deg, rgba(8, 11, 16, 0.86) 0%, rgba(8, 11, 16, 0.35) 55%, rgba(8, 11, 16, 0.12) 100%); }
+body.actsLocked #titleScreen::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #080b10; pointer-events: none; transition: opacity 1.4s ease; }
+body.actsLocked.garageReady #titleScreen::before { opacity: 0; }
+/* Act 1 bench: subtitles sit just under the bench bar so the tray rows stay visible. */
+@media (min-width: 700px) {
+  body.actsLocked.workbenchActive .epiR-bottom { bottom: auto; top: calc(var(--epi-pad) + var(--epi-dock-real, 48px) + var(--epi-gap)); justify-content: flex-start; }
+}
 /* Act 1 bench: one line (part and action) that keeps the mat clear; spec detail is the part's tooltip. */
 body.actsLocked #benchPanel { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 8px; padding: 6px 6px 6px 12px; }
 body.actsLocked #benchPanel.hidden { display: none; }
@@ -1404,6 +1481,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     <div class="titleActions" id="titleDefaultActions">
       <button id="btnStart" class="btnPrimary" type="button">Enter the Garage</button>
     </div>
+    <div class="titleBootLine" id="titleBootLine">Loading the garage</div>
   </div>
   <div class="titleMetaGrid">
     <div class="metaCard"><b>20-Part Precision Build</b><span>6061-T6 aluminum, C26000 82C wax actuator, EPDM seals, 12.0 Nm click-torque</span></div>
@@ -1411,6 +1489,135 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     <div class="metaCard"><b>Real OEM Factory Sim</b><span>Net-30 receivables, SBA loans, 16 hiring roles, 5 stages, 5 R&amp;D generations</span></div>
   </div>
 </div>
+
+<!-- Garage loading screen: EPI_BOOT shows it and reports code downloads; the garage gate in the main script drives the rest -->
+<div id="epiLoadScreen" class="hidden" role="status" aria-live="polite">
+  <div class="elsCard">
+    <div class="elsKicker">EPIPHANY</div>
+    <div class="elsTitle">Opening the garage</div>
+    <div class="elsBar"><div class="elsFill" id="epiLoadFill"></div><div class="elsSheen"></div></div>
+    <div class="elsRow"><span id="epiLoadStatus">Loading game code</span><b id="epiLoadPct">0%</b></div>
+    <ol class="elsSteps" id="epiLoadSteps">
+      <li data-step="code"><span>Game code</span><b></b></li>
+      <li data-step="models"><span>Garage models and lighting</span><b></b></li>
+      <li data-step="gpu"><span>Textures and shaders</span><b></b></li>
+      <li data-step="frames"><span>First frames</span><b></b></li>
+    </ol>
+  </div>
+</div>
+<script>
+window.EPI_BOOT = (function () {
+  "use strict";
+  // The external scripts below, in order. tests/performance_engine.test.mjs keeps this list in step with the tags.
+  // The later-act scripts in #laterActScripts join it through addCodeFiles when those acts are unlocked.
+  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js"];
+  const WEIGHTS = { code: 0.25, models: 0.55, gpu: 0.12, frames: 0.08 };
+  const frac = { code: 0, models: 0, gpu: 0, frames: 0 };
+  const label = { code: "", models: "", gpu: "", frames: "" };
+  let status = "Loading game code";
+  let shown = false;
+  let mainReady = false;
+  let pending = null;
+  const el = document.getElementById("epiLoadScreen");
+  const fillEl = document.getElementById("epiLoadFill");
+  const pctEl = document.getElementById("epiLoadPct");
+  const statusEl = document.getElementById("epiLoadStatus");
+  const stepEls = el.querySelectorAll("#epiLoadSteps li");
+  const titleLine = document.getElementById("titleBootLine");
+
+  function total() {
+    let f = 0;
+    for (const k in WEIGHTS) f += WEIGHTS[k] * frac[k];
+    return f;
+  }
+  function paint() {
+    if (titleLine) {
+      const pre = (WEIGHTS.code * frac.code + WEIGHTS.models * frac.models + WEIGHTS.gpu * frac.gpu) / (1 - WEIGHTS.frames);
+      titleLine.textContent = pre >= 1 ? "Garage ready" : "Loading the garage " + Math.floor(pre * 100) + "%  |  " + status;
+    }
+    if (!shown) return;
+    const f = total();
+    fillEl.style.transform = "scaleX(" + f.toFixed(4) + ")";
+    pctEl.textContent = Math.floor(f * 100) + "%";
+    statusEl.textContent = status;
+    let activeSet = false;
+    for (let i = 0; i < stepEls.length; i++) {
+      const k = stepEls[i].getAttribute("data-step");
+      const done = frac[k] >= 1;
+      stepEls[i].classList.toggle("done", done);
+      stepEls[i].classList.toggle("active", !done && !activeSet);
+      if (!done) activeSet = true;
+      stepEls[i].querySelector("b").textContent = done ? "done" : label[k];
+    }
+  }
+  // Report one step's progress. Fractions only move forward, so a request that starts late cannot pull the bar back.
+  function set(step, f, stepLabel, statusText) {
+    frac[step] = Math.max(frac[step], Math.min(1, f || 0));
+    if (stepLabel !== undefined) label[step] = stepLabel;
+    if (statusText) status = statusText;
+    paint();
+  }
+  const codeDone = new Set();
+  try {
+    new PerformanceObserver(function (list) {
+      list.getEntries().forEach(function (e) {
+        const name = e.name.split("?")[0].split("/").pop();
+        if (CODE_FILES.indexOf(name) !== -1) codeDone.add(name);
+      });
+      if (!mainReady) set("code", codeDone.size / CODE_FILES.length, codeDone.size + " of " + CODE_FILES.length + " files");
+    }).observe({ type: "resource", buffered: true });
+  } catch (_) {}
+
+  function show() {
+    if (shown) return;
+    shown = true;
+    el.classList.remove("hidden", "lifting");
+    document.body.classList.add("epi-loading");
+    paint();
+  }
+  function lift() {
+    if (!shown) return;
+    shown = false;
+    el.classList.add("lifting");
+    document.body.classList.remove("epi-loading");
+    setTimeout(function () { if (!shown) el.classList.add("hidden"); }, 460);
+  }
+  // The title buttons exist before the engine has run. An early click shows progress at once and is replayed
+  // when the main script attaches, instead of doing nothing.
+  ["btnStart", "btnContinue", "btnStartFresh"].forEach(function (id) {
+    const b = document.getElementById(id);
+    if (b) b.addEventListener("click", function () {
+      if (mainReady) return;
+      pending = id;
+      show();
+    });
+  });
+  // A saved run swaps Enter for Resume once the engine reads it; hide Enter now so the row does not change under the cursor.
+  try {
+    if (localStorage.getItem("epiphany_save_v1")) document.getElementById("titleDefaultActions").classList.add("hidden");
+  } catch (_) {}
+  paint();
+
+  return {
+    set: set,
+    show: show,
+    lift: lift,
+    isShown: function () { return shown; },
+    addCodeFiles: function (list) {
+      list.forEach(function (f) { if (CODE_FILES.indexOf(f) === -1) CODE_FILES.push(f); });
+    },
+    attachMain: function (replay) {
+      mainReady = true;
+      set("code", 1, "", "Loading garage models");
+      if (pending) {
+        const id = pending;
+        pending = null;
+        replay(id);
+      }
+    }
+  };
+})();
+</script>
 
 <!-- In-Game HUD -->
 <div id="hud" class="hidden epiHud">
@@ -1726,13 +1933,29 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 <script src="fp_controls.js"></script>
 <script src="fp_hands.js"></script>
 <script src="save_state.js"></script>
-<script src="globe_map_3d.js"></script>
-<script src="oem_ui.js"></script>
 <script src="epiphany_aa.js"></script>
 <script src="epiphany_lookdev.js"></script>
+<!-- Act 2 and later scenes: written into the page below only when those acts are unlocked, so the garage never downloads them -->
+<template id="laterActScripts">
+<script src="globe_map_3d.js"></script>
+<script src="oem_ui.js"></script>
 <script src="factory_3d.js"></script>
 <script src="depot_lot_3d.js"></script>
 <script src="pitch_room_3d.js"></script>
+</template>
+<script>
+(function () {
+  // Developer-only override of the act lock, read once before any save is loaded. Set the key by hand in
+  // DevTools (or from a test's init script); no menu, key or URL parameter writes it. The main script's
+  // ACTS_LOCKED reads the same value, so these scripts load exactly when those acts can open.
+  const SIM = window.EPIPHANY_SIM;
+  try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
+  if (!SIM || SIM.getActsUnlocked() < 2) return;
+  const tpl = document.getElementById("laterActScripts");
+  if (window.EPI_BOOT) window.EPI_BOOT.addCodeFiles(Array.prototype.map.call(tpl.content.querySelectorAll("script"), function (el) { return el.getAttribute("src"); }));
+  document.write(tpl.innerHTML);
+})();
+</script>
 <script src="audio_spatial.js"></script>
 <script src="assembly_verbs.js"></script>
 <script src="epiphany_hud.js"></script>
@@ -1745,14 +1968,12 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   const SIM = window.EPIPHANY_SIM;
   const HUD = window.EPI_HUD;
   const WORLD = window.EPIPHANY_WORLD;
-  // Developer-only override of the act lock, read once before any save is loaded. Set the key by hand in
-  // DevTools (or from a test's init script); no menu, key or URL parameter writes it.
-  try { SIM.setActsUnlocked(localStorage.getItem("epiphany_dev_acts") || SIM.ACTS_UNLOCKED_DEFAULT); } catch (_) {}
+  // The act lock was set by the #laterActScripts loader above, before any save is loaded.
   console.info("Epiphany build /*BUILD*/");
   const ACTS_LOCKED = SIM.getActsUnlocked() < 2;
   document.body.classList.toggle("actsLocked", ACTS_LOCKED);
   if (ACTS_LOCKED) {
-    document.querySelector(".titleLead").textContent = "Midnight in a 450 sq ft home garage. Twenty CNC-machined billet, brass, and stainless parts wait on your magnetic tray. Hand-build the ThermoLock-82, prove it on the coolant dyno, and ship it to Detroit before you sleep.";
+    document.querySelector(".titleLead").textContent = "October. A garage, a car that leaks, and no job to go back to.";
     document.querySelectorAll(".titleMetaGrid .metaCard")[2].innerHTML = "<b>Overnight to Detroit</b><span>Foam-pack the prototype, tape the box, and wait for the morning call from Meridian Auto</span>";
     document.getElementById("navHelp").setAttribute("data-tip-keys", "W A S D=Move|Mouse=Look|E=Use what you face|X=Exploded view|F5=Save|Esc=Step back");
     document.querySelector("#titleScreen .brandPill").lastChild.textContent = " Act 1: The Garage";
@@ -2598,6 +2819,12 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   });
 
   window.addEventListener("keydown", function (e) {
+    // No game keys while the garage loading screen is up
+    if (garageInputBlocked()) {
+      if (e.key !== "F5" && e.key !== "F12") e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     if (saveDrawerOpen) {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -4920,16 +5147,299 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   let garageLightMapLoaded = false;
   let glbGarageShellLoaded = false;
 
+  // ===================== Garage loading gate =====================
+  // The garage stays behind the loading screen until its models and lighting are loaded, every texture is
+  // uploaded, every shader is compiled (in parallel through compileAsync), and frames render steadily.
+  // Nothing renders before that, so no first-use compile or upload can stall a frame the player sees.
+  const BOOT = window.EPI_BOOT || { set: function () {}, show: function () {}, lift: function () {}, isShown: function () { return false; }, attachMain: function () {} };
+  const garageGate = {
+    stage: "assets",
+    session: false,
+    ready: false,
+    texList: null,
+    texIdx: 0,
+    compileState: "idle",
+    sweepIdx: 0,
+    sweepYaw: 0,
+    sweepPitch: 0,
+    pbrState: "idle",
+    watchKey: "",
+    watchMs: 0,
+    okFrames: 0,
+    stageStartMs: 0,
+    lastMs: 0,
+    readyCallbacks: [],
+    recentMs: [],
+    timings: {}
+  };
+  // Bytes of each garage GLB, from its progress events. Other garage files (garage_world.js) can add theirs.
+  const garageModelBytes = {};
+  const garageAssetsExpected = new Set();
+  // A garage file that failed to load must not hold the loading screen: the procedural fallback covers it.
+  const garageAssetsFailed = new Set();
+  let garageProbeWaitStartMs = 0;
+  function expectGarageAsset(name) { garageAssetsExpected.add(name); }
+  function garageAssetDone(name) { garageAssetsExpected.delete(name); }
+  function trackGarageModelBytes(url) {
+    garageModelBytes[url] = { loaded: 0, total: 0 };
+    return function (e) {
+      if (!e) return;
+      garageModelBytes[url].loaded = e.loaded || 0;
+      if (e.lengthComputable && e.total) garageModelBytes[url].total = e.total;
+    };
+  }
+  function garageModelsLabel() {
+    let loaded = 0;
+    let totalBytes = 0;
+    let known = true;
+    for (const url in garageModelBytes) {
+      loaded += garageModelBytes[url].loaded;
+      totalBytes += garageModelBytes[url].total;
+      if (!garageModelBytes[url].total) known = false;
+    }
+    const mb = function (b) { return (b / 1048576).toFixed(1); };
+    return { frac: known && totalBytes ? loaded / totalBytes : 0, text: known && totalBytes ? mb(loaded) + " of " + mb(totalBytes) + " MB" : mb(loaded) + " MB" };
+  }
+  function garagePendingAsset() {
+    const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
+    const lm = ASSET_MANIFEST && ASSET_MANIFEST.garageManifest && ASSET_MANIFEST.garageManifest.pbrPhotographic && ASSET_MANIFEST.garageManifest.pbrPhotographic.cyclesGiLightmapPath;
+    const waiting = function (url, loaded) { return glbs.indexOf(url) !== -1 && !loaded && !garageAssetsFailed.has(url); };
+    if (waiting("assets/garage.glb", glbGarageLoaded) || waiting("assets/thermolock82.glb", glbThermolockLoaded)) return "Downloading garage models";
+    if (garageAssetsExpected.size) return "Downloading garage models";
+    if (lm && !garageLightMapLoaded && !garageAssetsFailed.has(lm)) return "Loading the baked lightmap";
+    if (lookdevPipeline && !(window.__epiphanyLookdev && window.__epiphanyLookdev.photoIblLoaded)) {
+      // The optics pipeline reports no failure state for the probe, so give it 20 s once everything else is in.
+      if (!garageProbeWaitStartMs) garageProbeWaitStartMs = performance.now();
+      if (performance.now() - garageProbeWaitStartMs < 20000) return "Loading the garage light probe";
+    }
+    return null;
+  }
+  function collectSceneTextures(root) {
+    const seen = new Set();
+    const out = [];
+    const add = function (v) {
+      if (v && v.isTexture && !v.isRenderTargetTexture && !seen.has(v)) { seen.add(v); out.push(v); }
+    };
+    root.traverse(function (o) {
+      if (!o.material) return;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (let i = 0; i < ms.length; i++) {
+        const m = ms[i];
+        if (!m) continue;
+        for (const k in m) add(m[k]);
+        if (m.uniforms) for (const u in m.uniforms) add(m.uniforms[u] && m.uniforms[u].value);
+      }
+    });
+    if (scene.environment) add(scene.environment);
+    return out;
+  }
+  let gateCompileTarget = null;
+  function startGarageCompile() {
+    garageGate.compileState = "running";
+    const t0 = performance.now();
+    // Programs depend on the output target (tone mapping and color space), and the optics pipeline renders the
+    // scene into an offscreen target, so compile against one. The procedural fallback garage is never shown
+    // once garage.glb is in, so leave it out.
+    if (!gateCompileTarget) gateCompileTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const prevRt = renderer.getRenderTarget();
+    const hideFallback = glbGarageLoaded && garageGroup.parent === scene;
+    const fallbackIdx = hideFallback ? scene.children.indexOf(garageGroup) : -1;
+    if (fallbackIdx !== -1) scene.children.splice(fallbackIdx, 1);
+    let p = null;
+    try {
+      renderer.setRenderTarget(gateCompileTarget);
+      p = renderer.compileAsync ? renderer.compileAsync(scene, camera) : null;
+    } catch (err) {
+      console.warn("[garage gate] compile failed", err);
+    } finally {
+      if (fallbackIdx !== -1) scene.children.splice(fallbackIdx, 0, garageGroup);
+      renderer.setRenderTarget(prevRt);
+    }
+    garageGate.timings.compileSubmitMs = Math.round(performance.now() - t0);
+    Promise.resolve(p).then(function () {
+      garageGate.compileState = "done";
+      garageGate.timings.compileTotalMs = Math.round(performance.now() - t0);
+      garageGate.timings.programs = renderer.info.programs ? renderer.info.programs.length : 0;
+    }, function () { garageGate.compileState = "done"; });
+  }
+  // Uploads textures for up to 30 ms a frame (behind the loading screen) and compiles; true once both are finished.
+  function garageGpuPrep(fracBase) {
+    const g = garageGate;
+    if (!g.texList) { g.texList = collectSceneTextures(scene); g.texIdx = 0; }
+    const n = g.texList.length;
+    const t0 = performance.now();
+    while (g.texIdx < n && performance.now() - t0 < 30) {
+      try { renderer.initTexture(g.texList[g.texIdx]); } catch (_) {}
+      g.texIdx++;
+    }
+    if (g.texIdx < n) {
+      BOOT.set("gpu", fracBase + (1 - fracBase) * 0.5 * g.texIdx / n, g.texIdx + " of " + n + " textures", "Uploading textures to the GPU");
+      return false;
+    }
+    if (g.compileState === "idle") startGarageCompile();
+    if (g.compileState !== "done") {
+      BOOT.set("gpu", fracBase + (1 - fracBase) * 0.6, "compiling", "Compiling shaders");
+      return false;
+    }
+    return true;
+  }
+  // Called at the top of the garage frame. Returns false when this frame must not render.
+  // Lifts the loading screen and starts everything that waited for the garage.
+  function openGarageGate(nowMs) {
+    const g = garageGate;
+    g.timings.readyMs = Math.round(nowMs);
+    g.timings.programsAtReady = renderer.info.programs ? renderer.info.programs.length : 0;
+    g.ready = true;
+    BOOT.set("frames", 1, "");
+    BOOT.lift();
+    const cbs = g.readyCallbacks.splice(0);
+    for (let i = 0; i < cbs.length; i++) { try { cbs[i](); } catch (err) { console.error(err); } }
+    try { window.dispatchEvent(new CustomEvent("epiphany:garage-ready")); } catch (_) {}
+    if (!ACTS_LOCKED) prefetchLaterActs();
+  }
+  // Watchdog: if the player is waiting and nothing has progressed for 20 s, open the garage anyway and log what was pending.
+  // Bytes still arriving count as progress, so a slow connection never trips it.
+  function garageGateStalled(nowMs) {
+    const g = garageGate;
+    if (!g.session) { g.watchKey = ""; return false; }
+    const key = [g.stage, garagePendingAsset(), Array.from(garageAssetsExpected).join(","), garageModelsLabel().text, g.pbrState, g.texIdx, g.compileState, g.sweepIdx, g.okFrames].join("|");
+    if (key !== g.watchKey) { g.watchKey = key; g.watchMs = nowMs; return false; }
+    if (nowMs - g.watchMs < 20000) return false;
+    g.timings.watchdog = key;
+    console.warn("[garage] loading screen lifted by the watchdog after 20 s without progress; pending: " + key);
+    return true;
+  }
+  function garageGateTick(nowMs) {
+    const g = garageGate;
+    if (g.ready) return true;
+    const frameMs = g.lastMs ? nowMs - g.lastMs : 0;
+    g.lastMs = nowMs;
+    if (garageGateStalled(nowMs)) { g.timings.steady = false; openGarageGate(nowMs); return true; }
+    if (g.stage === "assets") {
+      const pending = garagePendingAsset();
+      const ml = garageModelsLabel();
+      if (pending) {
+        BOOT.set("models", ml.frac * 0.95, ml.text, pending + (pending === "Downloading garage models" ? " (" + ml.text + ")" : ""));
+        return false;
+      }
+      const rig = lookdevPipeline && lookdevPipeline.pbrRig;
+      if (rig && rig.whenTexturesReady && g.pbrState !== "done") {
+        if (g.pbrState === "idle") {
+          g.pbrState = "waiting";
+          if (rig.enrichRoot) rig.enrichRoot(scene);
+          rig.whenTexturesReady().then(function () { g.pbrState = "done"; }, function () { g.pbrState = "done"; });
+        }
+        if (g.pbrState !== "done") {
+          BOOT.set("models", 0.97, ml.text, "Generating material textures");
+          return false;
+        }
+      }
+      BOOT.set("models", 1, ml.text);
+      g.timings.assetsMs = Math.round(nowMs);
+      g.stage = "gpu";
+    }
+    if (g.stage === "gpu") {
+      if (!garageGpuPrep(0)) return false;
+      BOOT.set("gpu", 1, "", "Garage ready");
+      g.timings.gpuMs = Math.round(nowMs);
+      g.stage = "title";
+    }
+    if (g.stage === "title") {
+      // Behind the opaque title the garage renders normally, which also builds the shadow and post passes.
+      if (!g.session) return true;
+      // The session can change the lighting, fog and environment, so check uploads and programs again.
+      g.texList = null;
+      g.compileState = "idle";
+      g.stage = "session";
+    }
+    if (g.stage === "session") {
+      if (!garageGpuPrep(1)) return false;
+      g.stage = "frames";
+      g.timings.programsAtFrames = renderer.info.programs ? renderer.info.programs.length : 0;
+      g.stageStartMs = nowMs;
+      g.sweepIdx = 0;
+      const pose0 = FP.getPose();
+      g.sweepYaw = pose0.yaw;
+      g.sweepPitch = pose0.pitch;
+      g.okFrames = 0;
+      BOOT.set("frames", 0, "", "Rendering first frames");
+      return true;
+    }
+    // One full turn in eight frames, so whatever builds lazily on first sight builds here, then steady frames.
+    if (g.sweepIdx < 8 && cameraMode === "fp") {
+      g.sweepIdx++;
+      FP.setLook(g.sweepYaw + (g.sweepIdx % 8) * Math.PI / 4, g.sweepPitch);
+      BOOT.set("frames", g.sweepIdx / 16, g.sweepIdx + " of 8 views");
+      return true;
+    }
+    if (g.sweepIdx < 9) {
+      if (g.sweepIdx > 0) FP.setLook(g.sweepYaw, g.sweepPitch);
+      g.sweepIdx = 9;
+      g.okFrames = 0;
+      g.recentMs.length = 0;
+      return true;
+    }
+    // Steady means no first-use stall: each frame within twice the median of this stage's frames (at least 50 ms),
+    // so a slow machine is judged against its own pace rather than a fixed frame rate.
+    if (frameMs > 0) g.recentMs.push(frameMs);
+    const sorted = g.recentMs.slice(-30).sort(function (a, b) { return a - b; });
+    const limit = Math.max(50, 2 * (sorted.length ? sorted[sorted.length >> 1] : 0));
+    g.okFrames = frameMs > 0 && frameMs < limit && frameMs < 250 ? g.okFrames + 1 : 0;
+    BOOT.set("frames", 0.5 + 0.5 * Math.min(1, g.okFrames / 5), g.okFrames + " of 5 steady");
+    if (g.okFrames >= 5 || nowMs - g.stageStartMs > 6000) {
+      g.timings.steady = g.okFrames >= 5;
+      openGarageGate(nowMs);
+    }
+    return true;
+  }
+  function whenGarageReady(fn) {
+    if (garageGate.ready) fn();
+    else garageGate.readyCallbacks.push(fn);
+  }
+  // The player has asked for the garage: show the loading screen until the gate opens.
+  function startGarageSession() {
+    garageGate.session = true;
+    if (!garageGate.ready) BOOT.show();
+  }
+  // Another scene takes over before the garage opened (developer act override): drop the loading screen.
+  function leaveGarageGate() {
+    if (garageGate.ready) return;
+    garageGate.session = false;
+    if (garageGate.stage === "session" || garageGate.stage === "frames") garageGate.stage = "title";
+    BOOT.lift();
+  }
+  function garageInputBlocked() {
+    return garageGate.session && !garageGate.ready;
+  }
+
+  // Act 2 and later assets load on first use, never with the garage.
+  let glbLoaderShared = null;
+  function getGlbLoader() {
+    if (glbLoaderShared || !THREE.GLTFLoader) return glbLoaderShared;
+    glbLoaderShared = new THREE.GLTFLoader();
+    if (THREE.DRACOLoader) {
+      const draco = new THREE.DRACOLoader();
+      draco.setDecoderPath("vendor/draco/");
+      glbLoaderShared.setDRACOLoader(draco);
+    }
+    return glbLoaderShared;
+  }
+  let crewGlbPromise = null;
+  let factoryMachinesGlbPromise = null;
+  function prefetchLaterActs() {
+    const idle = window.requestIdleCallback || function (fn) { return setTimeout(fn, 1500); };
+    idle(function () {
+      ensureCrewGlb();
+      ensureFactoryMachinesGlb();
+      if (PERF && PERF.sharedAssetCache) PERF.sharedAssetCache.preloadUrl("assets/act2_props.glb");
+    });
+  }
+
   // Graceful Blender GLB Loader (ONLY fetches files confirmed present in ASSET_MANIFEST.glbs -> ZERO 404s!)
   (function loadBlenderGlbs() {
     const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
     if (!glbs.length || !THREE.GLTFLoader) return;
-    const loader = new THREE.GLTFLoader();
-    if (THREE.DRACOLoader) {
-      const draco = new THREE.DRACOLoader();
-      draco.setDecoderPath("vendor/draco/");
-      loader.setDRACOLoader(draco);
-    }
+    const loader = getGlbLoader();
 
     if (glbs.indexOf("assets/garage.glb") !== -1) {
       // Load Cycles 6-bounce path-traced GI lightmap atlas (UV2 / TEXCOORD_1, flipY=false for exact glTF UV2!)
@@ -4946,7 +5456,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
           t.magFilter = THREE.LinearFilter;
           t.needsUpdate = true;
           garageLightMapLoaded = true;
-        });
+        }, undefined, function () { garageAssetsFailed.add(giLmPath); });
         garageLightMapTex.flipY = false;
         garageLightMapTex.colorSpace = THREE.SRGBColorSpace;
         garageLightMapTex.channel = 1;
@@ -5081,7 +5591,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         const fluidPos = (ip.dyno_fluid && ip.dyno_fluid.pos) || [dynoPos[0] - 0.044, dynoPos[1] + 0.106, dynoPos[2] + 0.004];
         eurekaLight.position.set(dynoPos[0], dynoPos[1] + 0.34, dynoPos[2] + 0.14);
         dynoGlowLight.position.set(fluidPos[0], fluidPos[1] + 0.07, fluidPos[2] + 0.03);
-        dynoReplicaHolder.position.set(dynoPos[0] + 0.19, dynoPos[1] + 0.052, dynoPos[2] - 0.06);
+        // The valve under test sits in line with the tee's right port (garage.py: x 0.135..0.287, tee y 0.068, z 0.010)
+        dynoReplicaHolder.position.set(dynoPos[0] + 0.205, dynoPos[1] + 0.063, dynoPos[2] - 0.002);
         if (dynoBubblesMesh) {
           dynoBubblesMesh.position.set(fluidPos[0], fluidPos[1], fluidPos[2]);
           dynoBubblesMesh.visible = true;
@@ -5140,20 +5651,30 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         // Before the static merge below, so the replaced garage.glb nodes are still findable by name
         if (window.EPIPHANY_GARAGE_WORLD) window.EPIPHANY_GARAGE_WORLD.registerGarageRoot(root, interactables);
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
-        FP.prepareOccluders(root);
+        // The aim ray's trees build on idle time behind the loading screen, which waits for them
+        expectGarageAsset("occluders");
+        Promise.resolve(FP.prepareOccluders(root)).then(function () { garageAssetDone("occluders"); }, function () { garageAssetDone("occluders"); });
         applyTimeOfDayLighting(state.timeOfDay !== "night");
         syncPartVisuals();
+      }, trackGarageModelBytes("assets/garage.glb"), function (err) {
+        console.error("[garage] garage.glb failed to load", err);
+        garageAssetsFailed.add("assets/garage.glb");
       });
     }
 
     // Scan-based garage world models (garage_world.js): each GLB replaces the garage.glb nodes it supersedes.
     if (window.EPIPHANY_GARAGE_WORLD && glbs.indexOf("assets/garage_shell.glb") !== -1) {
       window.EPIPHANY_GARAGE_WORLD.expect("shell");
+      expectGarageAsset("shell");
       loader.load("assets/garage_shell.glb", function (gltf) {
         window.EPIPHANY_GARAGE_WORLD.attach("shell", gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
         glbGarageShellLoaded = true;
         if (garageLighting) garageLighting.attachShell(gltf.scene);
+        garageAssetDone("shell");
         scheduleDynoReflections();
+      }, trackGarageModelBytes("assets/garage_shell.glb"), function (err) {
+        console.error("[garage] garage_shell.glb failed to load", err);
+        garageAssetDone("shell");
       });
     }
 
@@ -5212,10 +5733,20 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         if (pitchRoom && pitchRoom.onThermolockReady) {
           pitchRoom.onThermolockReady();
         }
+      }, trackGarageModelBytes("assets/thermolock82.glb"), function (err) {
+        console.error("[garage] thermolock82.glb failed to load", err);
+        garageAssetsFailed.add("assets/thermolock82.glb");
       });
     }
+  })();
 
-    if (glbs.indexOf("assets/crew_workers.glb") !== -1) {
+  // Crew characters, for the depot lot, the boardroom, the factory and hired crew in the garage. Returns a cached promise.
+  function ensureCrewGlb() {
+    if (crewGlbPromise) return crewGlbPromise;
+    const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
+    const loader = getGlbLoader();
+    if (!loader || glbs.indexOf("assets/crew_workers.glb") === -1) return (crewGlbPromise = Promise.resolve(false));
+    crewGlbPromise = new Promise(function (resolve) {
       loader.load("assets/crew_workers.glb", function (gltf) {
         const root = gltf.scene;
         const upgradedCrewMats = new Map();
@@ -5339,10 +5870,19 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         if (factoryFloor && factoryFloor.onCrewGlbReady) {
           factoryFloor.onCrewGlbReady();
         }
-      });
-    }
+        resolve(true);
+      }, undefined, function () { resolve(false); });
+    });
+    return crewGlbPromise;
+  }
 
-    if (glbs.indexOf("assets/factory_machines.glb") !== -1) {
+  // Factory machines, for the factory floor only. Returns a cached promise.
+  function ensureFactoryMachinesGlb() {
+    if (factoryMachinesGlbPromise) return factoryMachinesGlbPromise;
+    const glbs = (ASSET_MANIFEST && ASSET_MANIFEST.glbs) || [];
+    const loader = getGlbLoader();
+    if (!loader || glbs.indexOf("assets/factory_machines.glb") === -1) return (factoryMachinesGlbPromise = Promise.resolve(false));
+    factoryMachinesGlbPromise = new Promise(function (resolve) {
       loader.load("assets/factory_machines.glb", function (gltf) {
         const root = gltf.scene;
         const calibrated = new Set();
@@ -5449,9 +5989,11 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         if (factoryFloor && factoryFloor.onFactoryMachinesGlbReady) {
           factoryFloor.onFactoryMachinesGlbReady();
         }
-      });
-    }
-  })();
+        resolve(true);
+      }, undefined, function () { resolve(false); });
+    });
+    return factoryMachinesGlbPromise;
+  }
 
   function rebuildGhostForNextPart() {
     if (ghostMesh && ghostMesh.parent) ghostMesh.parent.remove(ghostMesh);
@@ -5476,6 +6018,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
 
   // ===================== Exploded 3D CAD Brass Centerlines & Part Inspection =====================
   const CAD_GLB_EXPLODE_SCALE = 0.72;
+  const CAD_GLB_EXPLODE_LIFT = 0.04; // m the exploded valve rises as it opens, so its parts clear the props on the bench
   let explodedAnim = state.explodedView ? 1.0 : 0.0;
   let hoveredPartIdx = null;
   let inspectedPartIdx = null;
@@ -5631,6 +6174,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     const scale = getActiveExplodeScale();
     const clamped = Math.max(0, Math.min(1, factor));
     const eased = clamped <= 0 ? 0 : (clamped >= 1 ? 1 : clamped * clamped * (3 - 2 * clamped));
+    assemblyRoot.position.y = ASSEMBLY_CENTER.y + eased * CAD_GLB_EXPLODE_LIFT;
 
     let seg = 0;
     let maxX = 0.0;
@@ -5799,6 +6343,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   // The lid in garage.glb is modeled open and cannot fold flat, so the sealed box uses a lid built here:
   // a slab hinged on the rear rim with the tape strip on top. The GLB lid shows only while the box is open.
   let shipPackAnimStartSec = 0; // GameTime seconds, so a pause holds the lid mid-motion
+  let dynoPassedAtSec = null; // GameTime seconds when the cycle passed; the loop pressure bleeds down from then
   const GLB_LID_OPEN = -1.45;
   const SEALED_LID_OPEN = -1.75;
   function isShownInScene(obj) {
@@ -5812,7 +6357,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     markGarageShadowsDirty();
     const w = WORLD.getGarageWorld(state, { cameraMode: cameraMode });
     garageWorld = w;
-    const boxHere = w.shipBox !== "gone";
+    const boxHere = w.shipBox !== "gone" && w.shipBox !== "none";
     const sealed = w.shipBox === "sealed";
     if (!sealed) shipPackAnim = false;
     assemblyRoot.visible = w.benchValve;
@@ -7118,7 +7663,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     objCard.setAttribute("data-tip-body", [hudModel.objective.text].concat(hudModel.inTransit.map(function (t) { return t.label + ": " + t.text; })).join("|"));
     objCard.setAttribute("data-tip-keys", obj.where ? "Click=Go to the " + obj.where : "");
     objCard.dataset.action = hudModel.objective.action;
-    if (ACTS_LOCKED) setTaskWord(HUD.taskWord(hudModel, state.phase));
+    if (ACTS_LOCKED) setTaskWord(hudModel.objective.word || "");
 
     // Highlight active nav / pulsing phone alert
     document.getElementById("navWalk").classList.toggle("active", cameraMode === "fp");
@@ -7135,6 +7680,13 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   }
 
   HUD.initRoot(document.getElementById("hud"));
+
+  // Title backdrop: reveal the live garage once its models are in and a few frames have drawn.
+  const garageReadyPoll = setInterval(function () {
+    if (!glbGarageLoaded) return;
+    clearInterval(garageReadyPoll);
+    setTimeout(function () { document.body.classList.add("garageReady"); }, 400);
+  }, 250);
 
   // Act 1 task word: the old word fades out, the new one fades in (0.3 s each).
   let taskWordTimer = null;
@@ -7412,6 +7964,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (!depotLot || depotLotActive) return;
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
+    leaveGarageGate();
+    ensureCrewGlb();
     if (factoryFloorActive) exitFactoryFloor();
     if (pitchRoomActive) exitPitchRoom();
     toggleFactoryConsole(false);
@@ -7498,6 +8052,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (!pitchRoom || pitchRoomActive) return;
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
+    leaveGarageGate();
+    ensureCrewGlb();
     if (factoryFloorActive) exitFactoryFloor();
     if (depotLotActive) exitDepotLot();
     toggleFactoryConsole(false);
@@ -7572,6 +8128,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (!factoryFloor || factoryFloorActive) return;
     if (hybridPathTracer && hybridPathTracer.isEnabled()) hybridPathTracer.disable();
     if (state.phase === "title") beginSession(null);
+    leaveGarageGate();
+    ensureCrewGlb();
+    ensureFactoryMachinesGlb();
     if (depotLotActive) exitDepotLot();
     if (pitchRoomActive) exitPitchRoom();
     toggleFactoryConsole(false);
@@ -7707,6 +8266,9 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   // Start / Resume Buttons (NO narration on menu click; narration begins strictly inside Act 1 garage scene!)
   function beginSession(loadedCampaign) {
     AudioMgr.playSfx("sfx_metal_pick");
+    if (ACTS_LOCKED || !loadedCampaign || !loadedCampaign.activeScene || loadedCampaign.activeScene === "garage") {
+      startGarageSession();
+    }
     if (loadedCampaign && loadedCampaign.simState) {
       restoreCampaignData(loadedCampaign, { skipSave: false });
       return;
@@ -7736,11 +8298,14 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     AudioMgr.playMusic("m_opening");
     AudioMgr.playAmbience(state.timeOfDay === "night" ? "a_garage_night" : "a_garage_morning");
     if (SPATIAL_AUDIO) SPATIAL_AUDIO.setScene("garage");
-    GameTime.after(0.75, function () {
-      if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
-        AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
-        AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
-      }
+    // The narrator starts once the loading screen lifts, timed from that moment.
+    whenGarageReady(function () {
+      GameTime.after(0.75, function () {
+        if (!factoryFloorActive && !depotLotActive && !pitchRoomActive) {
+          AudioMgr.playVoice("v_intro_1", "Narrator", "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep.");
+          AudioMgr.playVoice("v_intro_2", "Narrator", "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82.");
+        }
+      });
     });
     saveState(true);
   }
@@ -7762,6 +8327,13 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (SAVE) SAVE.clearStorage();
     savedCampaign = null;
     beginSession(null);
+  });
+  // Replays a title click made before this script ran (EPI_BOOT showed the loading screen for it).
+  BOOT.attachMain(function (id) {
+    const b = document.getElementById(id);
+    if (b && b.offsetParent) b.click();
+    else if (id === "btnStart" && savedCampaign) beginSession(savedCampaign);
+    else if (id === "btnStart") beginSession(null);
   });
 
   // Save & Career Drawer Controls
@@ -7856,6 +8428,52 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   let frameCount = 0;
   let lastFactoryAudioTick = 0;
 
+  // ===================== Garage frame-rate governor =====================
+  // Steps down when frames stay slower than 50 fps for about half a second, and back up after 5 s or more at full
+  // rate. Index 0 is full quality; msaa is capped at the hardware maximum. SSAO stays on at every level because
+  // TAA reprojects with the depth it renders.
+  const GARAGE_QUALITY_LEVELS = [
+    { renderScale: 1.0, msaa: 8, ssr: true, dof: true, bloom: true },
+    { renderScale: 1.0, msaa: 4, ssr: true, dof: true, bloom: true },
+    { renderScale: 1.0, msaa: 4, ssr: false, dof: true, bloom: true },
+    { renderScale: 0.85, msaa: 2, ssr: false, dof: false, bloom: true },
+    { renderScale: 0.7, msaa: 0, ssr: false, dof: false, bloom: true },
+    { renderScale: 0.6, msaa: 0, ssr: false, dof: false, bloom: false }
+  ];
+  let garageQualityLevel = GARAGE_QUALITY_LEVELS[0];
+  let garageTurning = false;
+  let garageTurnUntilMs = 0;
+  let garageLastFrameMs = 0;
+  let garageAppliedKey = "";
+  // Captures and tests pin a level so the governor cannot lower quality under them. Automated browsers start
+  // pinned at full quality, so proof screenshots on a busy machine stay comparable; pinGovernor(null) releases it.
+  let garageGovernorPinned = !!(navigator && navigator.webdriver);
+  const garageLastCamQuat = new THREE.Quaternion();
+  function applyGarageQuality() {
+    if (!lookdevPipeline || !lookdevPipeline.setQuality) return;
+    // While the camera turns, screen-space reflections are suspended: motion hides them and they cost the most per pixel.
+    const q = Object.assign({}, garageQualityLevel, { ssr: garageQualityLevel.ssr && !garageTurning });
+    const key = JSON.stringify(q);
+    if (key === garageAppliedKey) return;
+    garageAppliedKey = key;
+    lookdevPipeline.setQuality(q);
+  }
+  const garageGovernor = PERF && PERF.createQualityLadderGovernor ? PERF.createQualityLadderGovernor({
+    levels: GARAGE_QUALITY_LEVELS,
+    apply: function (lvl) { garageQualityLevel = lvl; applyGarageQuality(); }
+  }) : null;
+  function garageGovernorTick(nowMs) {
+    const interval = garageLastFrameMs ? nowMs - garageLastFrameMs : 0;
+    garageLastFrameMs = nowMs;
+    if (!garageGate.ready || (hybridPathTracer && hybridPathTracer.isEnabled())) return;
+    const ang = 2 * Math.acos(Math.min(1, Math.abs(garageLastCamQuat.dot(camera.quaternion))));
+    garageLastCamQuat.copy(camera.quaternion);
+    if (interval > 0 && ang / (interval * 0.001) > 1.0) garageTurnUntilMs = nowMs + 200;
+    garageTurning = nowMs < garageTurnUntilMs;
+    if (garageGovernor && !garageGovernorPinned) garageGovernor.record(interval, nowMs);
+    applyGarageQuality();
+  }
+
   function animate() {
     requestAnimationFrame(animate);
     const nowMs = performance.now();
@@ -7914,6 +8532,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       }
       return;
     }
+
+    if (!garageGateTick(nowMs)) return;
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
@@ -8038,6 +8658,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       renderDynoUI();
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.updateDynoState(state.dyno);
       if (stepRes.completed) {
+        dynoPassedAtSec = GameTime.now();
         AudioMgr.playSfx("sfx_eureka");
         if (SPATIAL_AUDIO) {
           SPATIAL_AUDIO.playDynoValve({ phase: "eureka", tempC: state.dyno.tempC });
@@ -8086,8 +8707,11 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     // Once the prototype is packed the rig is empty and cold.
     const normT = state.packedPrototype ? 0 : Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 73));
     // The needle reads loop pressure, not temperature: about 15 psi while the pump runs, zero when it is off.
+    // After the pass the sealed hot loop holds pressure and bleeds down as it cools (time constant 20 s of
+    // game time). A session that loads an already passed test finds the rig cold, at zero.
     // Dial calibration from the GLB face (0 to 30 psi over 270 degrees): 0 psi at +2.3562 rad, 15 psi at 0, 30 psi at -2.3562.
-    const loopPsi = state.dyno.running ? state.dyno.pressureBar * 14.5 : 0;
+    const loopPsi = state.dyno.running ? state.dyno.pressureBar * 14.5
+      : (isEurekaActive && dynoPassedAtSec !== null ? state.dyno.pressureBar * 14.5 * Math.exp(-(GameTime.now() - dynoPassedAtSec) / 20) : 0);
     const baseTargetZ = 2.3562 - loopPsi * 0.15708;
     const pumpPulse = state.dyno.running
       ? (Math.sin(elapsed * 29.0) * 0.032 + Math.sin(elapsed * 47.0) * 0.015)
@@ -8190,10 +8814,17 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
         lookdevPipeline.setFocusImmediate(focusD, focusD < 1.35 ? 1.12 : 1.24);
       }
     } else if (state.phase === "title") {
-      // Gentle atmospheric orbit behind title screen
-      camera.position.set(Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);
-      camera.lookAt(0.0, 1.15, -2.05);
-      if (lookdevPipeline) lookdevPipeline.setFocus(2.85, 1.28);
+      if (ACTS_LOCKED) {
+        // Act 1 title: close on the bench under the lamp, with a drift of a few centimeters
+        camera.position.set(0.18 + Math.sin(elapsed * 0.12) * 0.03, 1.30 + Math.sin(elapsed * 0.09) * 0.012, -1.62);
+        camera.lookAt(0.42, 0.91, -2.20);
+        if (lookdevPipeline) lookdevPipeline.setFocus(0.75, 1.28);
+      } else {
+        // Gentle atmospheric orbit behind title screen
+        camera.position.set(Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);
+        camera.lookAt(0.0, 1.15, -2.05);
+        if (lookdevPipeline) lookdevPipeline.setFocus(2.85, 1.28);
+      }
     } else if (cameraMode === "fp") {
       const endingCard = document.getElementById("act1Ending");
       const modalOpen = saveDrawerOpen ||
@@ -8245,12 +8876,14 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       smoothLook.lerp(desiredLook, Math.min(1, dt * 7));
       camera.lookAt(smoothLook);
       if (lookdevPipeline) lookdevPipeline.setFocus(Math.max(0.48, camera.position.distanceTo(desiredLook)), 1.16);
-      // Focus follows the part in flight to its seat, else the surface under the mouse cursor, else the view's
-      // center, which is the assembly or wherever the camera has moved in (a hole, the vise)
+      // Focus follows the part in hand (hands-on drag) or in flight to its seat, else the surface under the mouse
+      // cursor, else the view's center, which is the assembly or wherever the camera has moved in (a hole, the vise)
       benchFocusUv = benchCursorUv;
       const flying = Object.keys(partAnims);
-      if (flying.length && partMeshes[flying[flying.length - 1]]) {
-        partMeshes[flying[flying.length - 1]].getWorldPosition(_benchFocusP).project(camera);
+      const heldId = handsOn ? handsOn.getHeld() : null;
+      const focusPartId = heldId !== null && heldId !== undefined ? heldId : flying[flying.length - 1];
+      if (focusPartId !== undefined && partMeshes[focusPartId]) {
+        partMeshes[focusPartId].getWorldPosition(_benchFocusP).project(camera);
         if (Math.abs(_benchFocusP.x) < 0.95 && Math.abs(_benchFocusP.y) < 0.95 && _benchFocusP.z < 1) {
           benchFocusUv = { x: _benchFocusP.x * 0.5 + 0.5, y: _benchFocusP.y * 0.5 + 0.5 };
         }
@@ -8272,7 +8905,8 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (lookdevPipeline) {
       const benchView = !customCamOverride && state.phase !== "title" && cameraMode === "workbench";
       lookdevPipeline.setAutoFocus(
-        !customCamOverride && state.phase !== "title" && (cameraMode === "fp" || benchView),
+        // At the dyno the player can turn the head about the station view, so focus samples the turned view's center
+        !customCamOverride && state.phase !== "title" && (cameraMode === "fp" || cameraMode === "dyno" || benchView),
         benchView ? benchFocusUv : null,
         benchView ? 0.18 : 0.07
       );
@@ -8281,6 +8915,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
     frameDtShared = dt;
     frameElapsedShared = elapsed;
+    garageGovernorTick(nowMs);
     if (fpHands) fpHands.update(frameSec);
     // Shadow maps refresh every third frame, or at once while a shadow caster is moving
     if (garageShadowScheduler) garageShadowScheduler.beforeRender(garageShadowsMoving);
@@ -8600,6 +9235,28 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       return SIM.getCampaignJourneyProgress(state, { oemState: oemState });
     },
     getGlbStatus: function () { return { garage: glbGarageLoaded, garageShell: glbGarageShellLoaded, garageLightMap: garageLightMapLoaded, thermolock: glbThermolockLoaded, crewWorkers: glbCrewLoaded, factoryMachines: glbFactoryMachinesLoaded }; },
+    // True once the garage loading screen has lifted and input is live; the "epiphany:garage-ready" window event fires then.
+    isGarageReady: function () { return garageGate.ready; },
+    perf: {
+      setQuality: function (q) { if (lookdevPipeline && lookdevPipeline.setQuality) lookdevPipeline.setQuality(q); },
+      getQuality: function () { return lookdevPipeline && lookdevPipeline.getQuality ? lookdevPipeline.getQuality() : null; },
+      drawCalls: function () { return renderer.info.render.calls; },
+      getGovernor: function () { return garageGovernor ? Object.assign(garageGovernor.getStats(), { turning: garageTurning, quality: lookdevPipeline && lookdevPipeline.getQuality ? lookdevPipeline.getQuality() : null }) : null; },
+      setGovernorLevel: function (n) { if (garageGovernor) garageGovernor.setLevel(n); },
+      // Proof hook for the bloom clamp: a very large value turns it off
+      setBloomMaxLuminance: function (v) {
+        const hp = lookdevPipeline && lookdevPipeline.bloomPass && lookdevPipeline.bloomPass.materialHighPassFilter;
+        if (hp && hp.uniforms.uMaxLuminance) hp.uniforms.uMaxLuminance.value = v;
+      },
+      // pinGovernor(0) holds full quality (for screenshots); pinGovernor(null) lets it act again
+      pinGovernor: function (n) {
+        garageGovernorPinned = typeof n === "number";
+        if (garageGovernor && garageGovernorPinned) garageGovernor.setLevel(n);
+      }
+    },
+    getGarageGate: function () { return { stage: garageGate.stage, session: garageGate.session, ready: garageGate.ready, timings: Object.assign({}, garageGate.timings) }; },
+    ensureCrewGlb: ensureCrewGlb,
+    ensureFactoryMachinesGlb: ensureFactoryMachinesGlb,
     getWebGLMemory: function () {
       return {
         geometries: renderer.info.memory.geometries,
