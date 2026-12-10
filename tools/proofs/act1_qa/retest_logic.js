@@ -1,4 +1,6 @@
 // Re-test of the logic rows (L07, L11, L12, L13, L16, L17, L09, ending Start Over) with real clicks and keys.
+// Builds through the debug API: the hands-on bench has no Fit button. installNextPart arms the torque step for a bolt, commitTorque(12.0) seats it.
+const fit = () => page.evaluate(() => { const E = window.__EPIPHANY__; if (E.getState().installedParts.length < 20) { E.installNextPart(); E.commitTorque(12.0); } });
 // BASE sets the server (default 8818), PFX the screenshot prefix.
 const P = process.env.PFX || "lg";
 const BASE = process.env.BASE || "http://127.0.0.1:8818/";
@@ -21,9 +23,7 @@ if (fresh && await fresh.isVisible()) {
 await page.keyboard.press("F5"); await sleep(1200); log("L09 F5 -> url", page.url(), "| drawer visible:", await vis("saveCareerDrawer"), await st()); await shot(P + "_L09_f5"); await page.keyboard.press("Escape"); await sleep(500);
 // build fast
 await page.click("#navBench"); await sleep(1500);
-for (let w = 0; w < 60; w++) { const s = JSON.parse(await st()); if (s.n >= 20) break; await page.click("#btnFitPart").catch(() => {}); await sleep(300);
-  const tq = await page.evaluate(() => { const e = document.getElementById("torqueVal"); return e && e.offsetParent ? parseFloat(e.textContent) : null; });
-  if (tq !== null) { for (let i = 0; i < 800; i++) { const v = await page.evaluate(() => parseFloat(document.getElementById("torqueVal").textContent)); if (v >= 11.6 && v <= 12.4) { await page.keyboard.press("Space"); break; } await sleep(10); } await sleep(1200); } }
+for (let w = 0; w < 60; w++) { if ((await page.evaluate(() => window.__EPIPHANY__.getState().installedParts.length)) >= 20) break; await fit(); await sleep(600); }
 log("built", await st());
 // L07: dyno duration and curve; L12: reload mid run
 await page.click("#navDyno"); await sleep(1500); let t0 = Date.now(); await page.click("#btnRunDyno");
