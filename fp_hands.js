@@ -1,4 +1,4 @@
-/* Epiphany: first-person hands (behind ?hands=1, not shown by default).
+/* Epiphany: first-person hands (behind localStorage.epiphany_dev_hands = "1", not shown by default).
  * Poses assets/fp_hands.glb with assets/fp_hand_poses.json (built by tools/blender/fp_hand_poses.py).
  * A held part stays the master: the hand's wrist is solved from the part, wrist = part * grip * inverse(socket).
  * The elbow comes from two-bone IK from the shoulder; the forearm aims at the wrist and takes the hand's twist
@@ -227,14 +227,8 @@
     return { update: update, onEvent: onEvent, dispose: dispose };
   }
 
-  // True only with ?hands=1 in the page URL. Read here, not in game.html, which reads no URL parameters.
-  function flagOn() {
-    return typeof location !== "undefined" && /[?&]hands=1(&|$)/.test(location.search);
-  }
-
   return {
     REGRIP_S: REGRIP_S,
-    flagOn: flagOn,
     qmul: qmul, qrot: qrot, qslerp: qslerp, mirrorQuat: mirrorQuat,
     wristFromPart: wristFromPart,
     solveElbow: solveElbow,
