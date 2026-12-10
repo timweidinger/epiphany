@@ -885,7 +885,7 @@ test("createSpaceLoader fetches a variant's extra files only for that variant: t
   const settle = () => new Promise((r) => setTimeout(r, 0));
   const loader = PERF.createSpaceLoader({
     cache: cache,
-    spaces: { lot: { files: ["assets/lot.glb"], variants: { night: ["assets/lot_walk.json"], morning: ["assets/lot_walk_morning.json", "assets/road.glb"] } } },
+    spaces: { lot: { files: ["assets/lot.glb"], variants: { night: { files: ["assets/lot_walk.json"] }, morning: { files: ["assets/lot_walk_morning.json", "assets/road.glb"], screen: { heading: "Heading home", quietWhenLoaded: true } } } } },
     phases: { lot: { space: "lot", variant: "night" }, to_car: { space: "lot", variant: "night", prefetch: [{ space: "lot", variant: "morning" }] } }
   });
   assert.deepEqual(loader.filesFor("lot", "morning"), ["assets/lot.glb", "assets/lot_walk_morning.json", "assets/road.glb"]);
@@ -896,6 +896,16 @@ test("createSpaceLoader fetches a variant's extra files only for that variant: t
   for (let i = 0; i < 6; i++) await settle();
   assert.ok(fetched.includes("assets/road.glb"), "walking to the car fetches the morning lot's road ahead");
   assert.deepEqual(loader.getStats().prefetched, ["lot:night", "lot:night", "lot:morning"]);
+
+  // Already downloaded, the morning lot opens behind a plain cover; not yet downloaded, behind its loading screen.
+  const begun = [];
+  const boot = { begin: (t) => begun.push(t), set: () => {}, show: () => {}, lift: () => {} };
+  loader.enter("lot", { variant: "morning", boot: boot, gpuPrep: () => true }).startSession();
+  assert.equal(begun[0].heading, "Heading home");
+  assert.equal(begun[0].quiet, true, "everything fetched ahead: no loading screen");
+  const cold = PERF.createSpaceLoader({ cache: PERF.createAssetPreloadCache({ fetch: () => new Promise(() => {}) }), spaces: { lot: { files: ["assets/lot.glb"], variants: { morning: { files: ["assets/road.glb"], screen: { heading: "Heading home", quietWhenLoaded: true } } } } } });
+  cold.enter("lot", { variant: "morning", boot: boot, gpuPrep: () => true }).startSession();
+  assert.equal(begun[1].quiet, false, "the road still downloading: the loading screen shows");
 });
 
 test("Space gates free their GPU compile target: entering lot and entrance repeatedly leaves no textures behind", async () => {

@@ -103,6 +103,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   transition: opacity 0.45s ease;
 }
 #epiLoadScreen.lifting { opacity: 0; pointer-events: none; }
+#epiLoadScreen.quiet { background: #000; }
+#epiLoadScreen.quiet .elsCard { visibility: hidden; }
 .elsCard { width: min(440px, calc(100vw - 48px)); }
 .elsKicker { font: 600 11px/1 var(--font-mono); letter-spacing: 0.32em; color: var(--ink-dim); }
 .elsTitle { margin: 10px 0 18px; font-size: 26px; font-weight: 700; letter-spacing: 0.01em; color: var(--ink); }
@@ -1367,8 +1369,8 @@ body.actsLocked #partSpecCard .partIdx { display: inline; margin: 0 8px 0 0; }
 body.actsLocked #partSpecCard .partName { display: inline; font-size: 14px; }
 /* No part name strip in Act 1: the parts are on the mat. With a keyboard the bar is a small key hint (Tab Take,
    X Exploded, Esc Back) plus the finish button once all 20 parts are in; touch keeps Exploded and Back buttons.
-   While a part or a tool is held (body.benchGrab) the hint is Space Push, plus R Turn while the part is the wrong
-   end first (body.benchReversed), and the subtitle dims. */
+   While a part or a tool is held (body.benchGrab) the hint is Space Push (Space Pull while a part comes back out,
+   body.benchOut), plus R Turn while the part is the wrong end first (body.benchReversed), and the subtitle dims. */
 body.actsLocked #partSpecCard { display: none !important; }
 @media not all and (pointer: coarse) {
   body.actsLocked #benchPanel { background: none; border: none; box-shadow: none; backdrop-filter: none; padding: 0; justify-content: center; }
@@ -1377,6 +1379,7 @@ body.actsLocked #partSpecCard { display: none !important; }
 }
 body.actsLocked #benchPanel .stationKeys, body.actsLocked #subtitleBar, body.actsLocked #noticeLine { transition: opacity 0.3s ease; }
 body:not(.benchGrab) #benchPanel .stationKeys .kHeld, body:not(.benchReversed) #benchPanel .stationKeys .kTurn,
+body:not(.benchOut) #benchPanel .stationKeys .kOut, body.benchOut #benchPanel .stationKeys .kHeld,
 body.benchGrab #benchPanel .stationKeys .kFree { display: none; }
 body.actsLocked.benchGrab.workbenchActive #subtitleBar, body.actsLocked.benchGrab.workbenchActive #noticeLine { opacity: 0.35; }
 @media (min-width: 700px) {
@@ -1615,6 +1618,8 @@ window.EPI_BOOT = (function () {
   // A new space starts its own pass: the screen names it and every step after the code starts over.
   function begin(t) {
     place = { noun: t.noun || place.noun, ready: t.ready || place.ready, codeOnly: !!t.codeOnly };
+    // quiet: everything is downloaded; the cover stays plain dark (the scene fading in) while the space builds.
+    el.classList.toggle("quiet", !!t.quiet);
     ["models", "gpu", "frames"].forEach(function (k) { frac[k] = 0; label[k] = ""; });
     if (t.heading) el.querySelector(".elsTitle").textContent = t.heading;
     if (t.models) el.querySelector('#epiLoadSteps li[data-step="models"] span').textContent = t.models;
@@ -1734,7 +1739,7 @@ window.EPI_BOOT = (function () {
       <button id="btnBenchNext" class="btnPrimary hidden" type="button" style="flex:1;min-height:40px;"></button>
       <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded View [X]</button>
     </div>
-    <div class="stationKeys"><span class="kFree"><kbd class="epiKbd">Tab</kbd>Take</span><span class="kHeld"><kbd class="epiKbd">Space</kbd>Push</span><span class="kTurn"><kbd class="epiKbd">R</kbd>Turn</span><span class="kFree"><kbd class="epiKbd">X</kbd>Exploded</span><span class="kFree"><kbd class="epiKbd">Esc</kbd>Back</span></div>
+    <div class="stationKeys"><span class="kFree"><kbd class="epiKbd">Tab</kbd>Take</span><span class="kHeld"><kbd class="epiKbd">Space</kbd>Push</span><span class="kOut"><kbd class="epiKbd">Space</kbd>Pull</span><span class="kTurn"><kbd class="epiKbd">R</kbd>Turn</span><span class="kFree"><kbd class="epiKbd">X</kbd>Exploded</span><span class="kFree"><kbd class="epiKbd">Esc</kbd>Back</span></div>
     <div class="partChecklist" id="partChecklist"></div>
   </div>
 
@@ -1835,7 +1840,7 @@ window.EPI_BOOT = (function () {
   <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
   <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
   <div class="fpKeys fpKeysDesk"><div>WASD to move, the mouse or arrows to look</div><div>E to use, C to crouch, + and - to zoom</div><div>Esc to go back or pause, Enter to resume</div><div>At a station: Tab to choose, Enter to press</div></div>
-  <div class="fpKeys fpKeysDesk"><div>At the bench: Tab to take, Tab to set down</div><div>WASD or arrows to slide, R to turn</div><div>Hold Space to push, X exploded, Esc back</div></div>
+  <div class="fpKeys fpKeysDesk"><div>At the bench: Tab to take, Tab to set down</div><div>WASD or arrows to slide, R to turn</div><div>Hold Space to push, X exploded, Esc back</div><div>Shift+Tab, hold Space to pull the last part</div></div>
     <div class="fpKeys fpKeysTouch"><div>Drag to look, pad to walk</div><div>Tap to use</div></div>
   <button class="fpResume" id="fpResume" type="button">Resume</button>
   <div class="fpMenu">
@@ -4593,7 +4598,7 @@ window.EPI_BOOT = (function () {
   const VERB_LIB = window.EPIPHANY_VERBS || null;
   let handsOn = null;
   let handsOnFocusAmt = 0;
-  let benchGrabShown = false, benchReversedShown = false;
+  let benchGrabShown = false, benchReversedShown = false, benchOutShown = false;
   let handsOnPitchBefore = 0;
   let handsOnBoreAmt = 0;
   // After a part goes in it settles (its seat animation, the seat sound) before the next one can be taken up.
@@ -5756,7 +5761,11 @@ window.EPI_BOOT = (function () {
     spaces: {
       // The lot at night has its own walk map; mounted in the morning (the drive home) it takes the morning walk map
       // and the road east to the red light (plant_3d.js SPACES.plant_lot.road).
-      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], variants: { night: ["assets/plant_lot_collision.json"], morning: ["assets/plant_lot_collision_morning.json", "assets/plant_road.glb", "assets/plant_road.json"] }, texts: { downloading: "Downloading the plant lot", ready: "Lot ready" }, screen: { heading: "Opening the plant lot", models: "Lot models and lighting", noun: "the plant lot", ready: "Ready", codeOnly: true } },
+      plant_lot: { files: ["assets/plant_lot.glb", "assets/plant_cars.glb", "assets/plant_lot.json", "assets/ibl/ibl_plant_dawn.hdr", "assets/garage_car.glb"], variants: {
+        night: { files: ["assets/plant_lot_collision.json"] },
+        // Leaving for home: fetched ahead while the player walks to the car, so usually no loading screen at all.
+        morning: { files: ["assets/plant_lot_collision_morning.json", "assets/plant_road.glb", "assets/plant_road.json"], texts: { downloading: "Downloading the drive home", ready: "Road ready" }, screen: { heading: "Heading home", models: "Road models and lighting", noun: "the drive home", ready: "Ready", codeOnly: true, quietWhenLoaded: true } }
+      }, texts: { downloading: "Downloading the plant lot", ready: "Lot ready" }, screen: { heading: "Opening the plant lot", models: "Lot models and lighting", noun: "the plant lot", ready: "Ready", codeOnly: true } },
       // plant_interior.glb is the entrance until epi-plant renames it; whichever ships is fetched.
       plant_entrance: { files: ["assets/plant_entrance.glb", "assets/plant_entrance.json", "assets/plant_entrance_collision.json", "assets/plant_interior.glb", "assets/plant_interior.json", "assets/plant_interior_collision.json", "assets/ibl/ibl_factory_floor.hdr"], texts: { downloading: "Downloading the plant", ready: "Plant ready" }, screen: { heading: "Opening the plant", models: "Plant models and lighting", noun: "the plant", ready: "Ready", codeOnly: true } },
       plant_floor: { files: ["assets/plant_floor.glb", "assets/plant_floor.json", "assets/plant_floor_collision.json"], texts: { downloading: "Downloading the press floor", ready: "Press floor ready" }, screen: { heading: "Opening the press floor", models: "Press floor models and lighting", noun: "the press floor", ready: "Ready", codeOnly: true } },
@@ -8422,6 +8431,38 @@ window.EPI_BOOT = (function () {
     setTimeout(function () { document.body.classList.add("garageReady"); }, 400);
   }, 250);
 
+  // With the prologue on, the Act 1 title shows its opening shot instead: the player's car in the plant's employee
+  // lot at night under the sodium lights. plant_3d.js's mount() leaves the session, first-person controls and the
+  // camera alone; dispose() puts the scene's sky, fog and far plane back. Begin (beginSession) takes it down.
+  let titleLot = null, titleLotWanted = false;
+  function startTitleLot() {
+    if (!ACTS_LOCKED || !SIM.isPrologueEnabled() || state.phase !== "title" || titleLotWanted) return;
+    titleLotWanted = true;
+    loadPlantModule().then(function (mod) {
+      if (!titleLotWanted || !mod.SPACES.plant_lot) return null;
+      return mod.mount("plant_lot", {
+        THREE: THREE, scene: scene, renderer: renderer, camera: camera, timeOfDay: "night",
+        loader: { load: function (url, onLoad, onProgress, onError) { loadPrologueShared(getGlbLoader(), url, onLoad, onProgress, onError); } },
+        markShadowsDirty: markGarageShadowsDirty
+      });
+    }).then(function (handle) {
+      if (!handle) return;
+      if (!titleLotWanted) { handle.dispose(); return; }
+      titleLot = handle;
+      // Plant spaces are lit against exposure 1.06 (epi-plant's calibration).
+      if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: 1.06 });
+      setTimeout(function () { if (titleLot) document.body.classList.add("garageReady"); }, 400);
+    }).catch(function (err) { console.warn("Title backdrop: plant lot failed to load", err); });
+  }
+  function stopTitleLot() {
+    titleLotWanted = false;
+    if (!titleLot) return;
+    titleLot.dispose();
+    titleLot = null;
+    if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: state.timeOfDay === "night" ? GARAGE_EXPOSURE.night : GARAGE_EXPOSURE.morning });
+  }
+  setTimeout(startTitleLot, 0); // after the rest of this script has run (loadPlantModule uses later bindings)
+
   // Act 1 task word: the old word fades out, the new one fades in (0.3 s each).
   let taskWordTimer = null;
   function setTaskWord(word) {
@@ -9040,6 +9081,7 @@ window.EPI_BOOT = (function () {
 
   // Start / Resume Buttons (NO narration on menu click; narration begins strictly inside Act 1 garage scene!)
   function beginSession(loadedCampaign) {
+    stopTitleLot();
     AudioMgr.playSfx("sfx_metal_pick");
     if (ACTS_LOCKED || !loadedCampaign || !loadedCampaign.activeScene || loadedCampaign.activeScene === "garage") {
       startGarageSession();
@@ -9357,7 +9399,8 @@ window.EPI_BOOT = (function () {
     // Before its models start loading (the prologue switch starts the player in the plant) the garage is not drawn.
     // The prologue's own stand-in spaces and its drive draw without either gate.
     const prologueView = !plantActive && prologueRt && prologueRt.ownsView();
-    if (!prologueView && (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs)))) return;
+    const titleLotView = !!titleLot && state.phase === "title";
+    if (!prologueView && !titleLotView && (plantActive ? (plantGate && !plantGate.tick(nowMs)) : (!garageGlbsStarted || !garageGateTick(nowMs)))) return;
 
     // 1. Floating orange dust-mote sprites disabled for photographic realism.
 
@@ -9384,6 +9427,12 @@ window.EPI_BOOT = (function () {
       if (reversed !== benchReversedShown) {
         benchReversedShown = reversed;
         document.body.classList.toggle("benchReversed", reversed);
+      }
+      // Taking a part back out (Shift+Tab): Space pulls it, so the hint says Pull.
+      const pulling = grabbing && benchKeys.out;
+      if (pulling !== benchOutShown) {
+        benchOutShown = pulling;
+        document.body.classList.toggle("benchOut", pulling);
       }
       updateHousingCutaway(dt, handsOn.getFocus());
     }
@@ -9629,7 +9678,12 @@ window.EPI_BOOT = (function () {
         lookdevPipeline.setFocusImmediate(focusD, focusD < 1.35 ? 1.12 : 1.24);
       }
     } else if (state.phase === "title") {
-      if (ACTS_LOCKED) {
+      if (titleLotView) {
+        // Prologue title: the player's dark green sedan in its stall, the lit facade and its sign behind (epi-plant's pose).
+        camera.position.set(974.5 + Math.sin(elapsed * 0.1) * 0.12, 1.9 + Math.sin(elapsed * 0.08) * 0.03, 31.0);
+        camera.lookAt(979.05, 0.8, 23.2);
+        if (lookdevPipeline) lookdevPipeline.setFocus(8.6, 1.28);
+      } else if (ACTS_LOCKED) {
         // Act 1 title: the open engine bay of the leaking car, the bench lamp behind it; nothing of the invention in frame
         camera.position.set(-0.42 + Math.sin(elapsed * 0.12) * 0.03, 1.48 + Math.sin(elapsed * 0.09) * 0.012, -0.18);
         camera.lookAt(-1.80, 0.86, -1.48);  // the sedan's bay (garage_world.js layout)

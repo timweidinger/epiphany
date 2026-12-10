@@ -1244,12 +1244,189 @@
     text(ctx, "Handle with care. Valve body is not a lifting point.", W / 2, H - 22, 18, { color: "#444", align: "center" });
   }
 
+
+  // Three unopened utility bills from invented companies, one envelope per third of the image (top: power with the
+  // PAST DUE stamp, then phone, then gas). Window envelopes addressed to the garage's house.
+  function drawBills(ctx, W, H) {
+    const EH = H / 3;
+    const bills = [
+      { co: "HURON VALLEY POWER", sub: "Electric Service", mark: "#1d4f8c", stamp: true },
+      { co: "LAKESHORE TELEPHONE", sub: "Customer Billing", mark: "#2f6b3a", stamp: false },
+      { co: "TRI-COUNTY GAS CO.", sub: "Natural Gas Service", mark: "#9a5a12", stamp: false },
+    ];
+    bills.forEach(function (b, i) {
+      const y0 = i * EH;
+      ctx.fillStyle = i === 1 ? "#f2efe6" : "#f6f4ee";
+      ctx.fillRect(0, y0, W, EH);
+      const rr = rng(311 + i);
+      for (let d = 0; d < 300; d++) {
+        ctx.fillStyle = `rgba(120, 110, 90, ${0.02 + rr() * 0.04})`;
+        ctx.fillRect(rr() * W, y0 + rr() * EH, 2 + rr() * 6, 1 + rr() * 2);
+      }
+      // Logo block and return address
+      ctx.fillStyle = b.mark;
+      ctx.fillRect(36, y0 + 34, 54, 54);
+      text(ctx, b.co.split(" ")[0][0], 63, y0 + 77, 40, { weight: 700, color: "#ffffff", align: "center" });
+      text(ctx, b.co, 104, y0 + 58, 26, { weight: 700, color: b.mark });
+      text(ctx, b.sub + "  P.O. BOX 4410  ANN ARBOR MI 48106", 104, y0 + 84, 16, { color: "#444" });
+      // Postage: a printed permit indicia
+      ctx.strokeStyle = "#333"; ctx.lineWidth = 2;
+      ctx.strokeRect(W - 170, y0 + 28, 134, 72);
+      ["PRESORTED", "FIRST-CLASS MAIL", "U.S. POSTAGE PAID"].forEach(function (t, k) {
+        text(ctx, t, W - 103, y0 + 50 + k * 18, 13, { family: COND, weight: 700, color: "#333", align: "center" });
+      });
+      // Window with the address showing through
+      ctx.fillStyle = "rgba(225, 228, 230, 1)";
+      ctx.fillRect(150, y0 + 200, 520, 150);
+      ctx.strokeStyle = "rgba(150, 150, 150, 0.6)"; ctx.lineWidth = 2;
+      ctx.strokeRect(150, y0 + 200, 520, 150);
+      ["RESIDENT", "2214 W ELM ST", "YPSILANTI MI 48197-3021"].forEach(function (t, k) {
+        text(ctx, t, 176, y0 + 244 + k * 34, 26, { family: MONO, color: "#1c1c1c" });
+      });
+      // Barcode strip under the window
+      const br = rng(77 + i);
+      for (let x = 176; x < 600; x += 9) ctx.fillRect(x, y0 + 362, 3, br() < 0.5 ? 10 : 18);
+      if (b.stamp) {
+        ctx.save();
+        ctx.translate(W - 230, y0 + 250);
+        ctx.rotate(-0.16);
+        ctx.strokeStyle = "rgba(196, 24, 28, 0.88)"; ctx.lineWidth = 7;
+        ctx.strokeRect(-150, -52, 300, 104);
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(-140, -42, 280, 84);
+        text(ctx, "PAST DUE", 0, 22, 64, { family: COND, weight: 700, color: "rgba(196, 24, 28, 0.88)", align: "center", track: 4 });
+        // Rubber-stamp ink skips
+        const sr = rng(19);
+        ctx.globalCompositeOperation = "destination-out";
+        for (let d = 0; d < 700; d++) {
+          ctx.fillStyle = `rgba(0, 0, 0, ${0.3 + sr() * 0.6})`;
+          ctx.fillRect(-160 + sr() * 320, -60 + sr() * 120, 1 + sr() * 4, 1 + sr() * 3);
+        }
+        ctx.globalCompositeOperation = "source-over";
+        ctx.restore();
+        // the destination-out cut through to transparent paper: repaint the paper under it
+        ctx.save();
+        ctx.globalCompositeOperation = "destination-over";
+        ctx.fillStyle = "#f6f4ee";
+        ctx.fillRect(0, y0, W, EH);
+        ctx.restore();
+      }
+    });
+  }
+
+  // A parts-store promotional wall calendar, October page: a scenic print over the store's name, then the month grid
+  // (October 1 on a Wednesday, so the 17th is a Friday). No year printed.
+  function drawCalendar(ctx, W, H) {
+    ctx.fillStyle = "#f4f1e8";
+    ctx.fillRect(0, 0, W, H);
+    const ph = H * 0.42;
+    // Scenic print: an autumn country road, soft as a printed photo
+    ctx.save();
+    ctx.filter = "blur(2.5px)";
+    let g = ctx.createLinearGradient(0, 0, 0, ph);
+    g.addColorStop(0, "#7fa3c4"); g.addColorStop(0.55, "#d9c9a3"); g.addColorStop(1, "#c79a54");
+    ctx.fillStyle = g; ctx.fillRect(20, 20, W - 40, ph - 20);
+    const hr = rng(1010);
+    for (let k = 0; k < 3; k++) {
+      ctx.fillStyle = ["#6f7f55", "#a8662a", "#c4892f"][k];
+      ctx.beginPath(); ctx.moveTo(20, ph * (0.50 + 0.1 * k));
+      for (let x = 20; x <= W - 20; x += 20) ctx.lineTo(x, ph * (0.50 + 0.1 * k) - 18 * Math.sin(x / (60 + 30 * k) + k) - hr() * 6);
+      ctx.lineTo(W - 20, ph); ctx.lineTo(20, ph); ctx.closePath(); ctx.fill();
+    }
+    for (let d = 0; d < 260; d++) {  // foliage dabs
+      ctx.fillStyle = ["#b5541e", "#d18b2c", "#8c3a1a", "#e0b04a", "#5f6b3a"][Math.floor(hr() * 5)];
+      ctx.beginPath(); ctx.arc(20 + hr() * (W - 40), ph * (0.42 + hr() * 0.35), 3 + hr() * 7, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = "#5a5148";
+    ctx.beginPath(); ctx.moveTo(W * 0.46, ph * 0.62); ctx.lineTo(W * 0.54, ph * 0.62); ctx.lineTo(W * 0.80, ph); ctx.lineTo(W * 0.20, ph); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#e8d9a0"; ctx.fillRect(W * 0.497, ph * 0.66, 3, ph * 0.33);
+    ctx.restore();
+    ctx.strokeStyle = "#f4f1e8"; ctx.lineWidth = 8; ctx.strokeRect(16, 16, W - 32, ph - 12);
+    // Hanging hole
+    ctx.fillStyle = "#3a3632"; ctx.beginPath(); ctx.arc(W / 2, 10, 6, 0, Math.PI * 2); ctx.fill();
+    text(ctx, "FENWICK AUTO PARTS", W / 2, ph + 40, 34, { family: COND, weight: 700, color: "#9b1c1c", align: "center", track: 2 });
+    text(ctx, "Parts  -  Paint  -  Machine Shop     Ypsilanti  482-6650", W / 2, ph + 64, 15, { color: "#333", align: "center" });
+    ctx.fillStyle = "#9b1c1c"; ctx.fillRect(20, ph + 76, W - 40, 3);
+    text(ctx, "OCTOBER", W / 2, ph + 124, 44, { family: COND, weight: 700, color: "#1b1b1b", align: "center", track: 6 });
+    const days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+    const gx = 24, gw = (W - 48) / 7, gy = ph + 140, gh = (H - gy - 30) / 6;
+    days.forEach(function (d, i) {
+      text(ctx, d, gx + gw * (i + 0.5), gy + 20, 15, { family: COND, weight: 700, color: i === 0 ? "#9b1c1c" : "#333", align: "center" });
+    });
+    ctx.strokeStyle = "#b9b2a2"; ctx.lineWidth = 1.5;
+    const top = gy + 30;
+    for (let r = 0; r <= 5; r++) { ctx.beginPath(); ctx.moveTo(gx, top + r * gh); ctx.lineTo(W - gx, top + r * gh); ctx.stroke(); }
+    for (let c = 0; c <= 7; c++) { ctx.beginPath(); ctx.moveTo(gx + c * gw, top); ctx.lineTo(gx + c * gw, top + 5 * gh); ctx.stroke(); }
+    for (let d = 1; d <= 31; d++) {
+      const cell = d + 2, r = Math.floor(cell / 7), c = cell % 7;  // the 1st is a Wednesday
+      text(ctx, String(d), gx + c * gw + 8, top + r * gh + 26, 22, { weight: 700, color: c === 0 ? "#9b1c1c" : "#222" });
+    }
+  }
+
+  // A family snapshot in a 5 x 7 frame: a couple and their kid on a clapboard porch, soft and a little faded, as a
+  // drugstore print from the mid-1990s looks. Generic figures, no real people.
+  function drawFamilyPhoto(ctx, W, H) {
+    ctx.save();
+    ctx.filter = "blur(3px)";
+    // Afternoon sun from the left: siding, porch posts and rail, the door, a potted mum, the porch boards
+    let g = ctx.createLinearGradient(0, 0, W, 0);
+    g.addColorStop(0, "#b9c9cf"); g.addColorStop(1, "#7f939d");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    for (let y = 8; y < H * 0.72; y += 19) { ctx.fillStyle = "rgba(40, 52, 60, 0.30)"; ctx.fillRect(0, y, W, 3); }
+    ctx.fillStyle = "#5c3f2c"; ctx.fillRect(W * 0.60, H * 0.10, W * 0.15, H * 0.56);
+    ctx.fillStyle = "rgba(220, 200, 150, 0.5)"; ctx.fillRect(W * 0.62, H * 0.14, W * 0.11, H * 0.16);
+    ctx.fillStyle = "#e4e0d4"; ctx.fillRect(W * 0.04, 0, 22, H * 0.74); ctx.fillRect(W * 0.93, 0, 22, H * 0.74);
+    ctx.fillStyle = "#e4e0d4"; ctx.fillRect(0, H * 0.46, W * 0.22, 9); ctx.fillRect(W * 0.80, H * 0.46, W * 0.2, 9);
+    for (let x = 8; x < W * 0.22; x += 22) ctx.fillRect(x, H * 0.46, 7, H * 0.26);
+    for (let x = W * 0.80 + 8; x < W; x += 22) ctx.fillRect(x, H * 0.46, 7, H * 0.26);
+    g = ctx.createLinearGradient(0, H * 0.72, 0, H);
+    g.addColorStop(0, "#9a8468"); g.addColorStop(1, "#5c4a38");
+    ctx.fillStyle = g; ctx.fillRect(0, H * 0.72, W, H * 0.28);
+    ctx.fillStyle = "#8a4a2a"; ctx.fillRect(W * 0.80, H * 0.62, 46, 44);
+    for (let k = 0; k < 40; k++) { ctx.fillStyle = k % 3 ? "#c9922a" : "#a0521c"; ctx.beginPath(); ctx.arc(W * 0.80 + 23 + Math.cos(k * 2.4) * 26 * Math.random(), H * 0.60 - Math.sin(k * 1.7) * 14 * Math.random(), 6, 0, Math.PI * 2); ctx.fill(); }
+    function person(cx, base, h, shirt, shirtShade, pants, hair, skin, longHair, armOut) {
+      const sw = h * 0.26;
+      ctx.fillStyle = pants; ctx.fillRect(cx - sw * 0.40, base - h * 0.47, sw * 0.36, h * 0.47); ctx.fillRect(cx + sw * 0.04, base - h * 0.47, sw * 0.36, h * 0.47);
+      const tg = ctx.createLinearGradient(cx - sw, 0, cx + sw, 0);
+      tg.addColorStop(0, shirt); tg.addColorStop(1, shirtShade);
+      ctx.fillStyle = tg;
+      ctx.beginPath(); ctx.moveTo(cx - sw * 0.52, base - h * 0.80); ctx.lineTo(cx + sw * 0.52, base - h * 0.80);
+      ctx.lineTo(cx + sw * 0.46, base - h * 0.45); ctx.lineTo(cx - sw * 0.46, base - h * 0.45); ctx.closePath(); ctx.fill();
+      ctx.save(); ctx.translate(cx - sw * 0.50, base - h * 0.78); ctx.rotate(0.10); ctx.fillRect(-sw * 0.16, 0, sw * 0.18, h * 0.32); ctx.restore();
+      ctx.save(); ctx.translate(cx + sw * 0.50, base - h * 0.78); ctx.rotate(-(armOut || 0.10)); ctx.fillRect(-sw * 0.02, 0, sw * 0.18, h * 0.32); ctx.restore();
+      ctx.fillStyle = skin; ctx.fillRect(cx - sw * 0.09, base - h * 0.84, sw * 0.18, h * 0.06);
+      const hg = ctx.createLinearGradient(cx - h * 0.08, 0, cx + h * 0.08, 0);
+      hg.addColorStop(0, skin); hg.addColorStop(1, "#b07a5c");
+      ctx.fillStyle = hg;
+      ctx.beginPath(); ctx.ellipse(cx, base - h * 0.90, h * 0.065, h * 0.082, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = hair;
+      ctx.beginPath(); ctx.ellipse(cx, base - h * 0.94, h * 0.07, h * (longHair ? 0.09 : 0.055), 0, Math.PI, Math.PI * 2); ctx.fill();
+      if (longHair) { ctx.fillRect(cx - h * 0.072, base - h * 0.94, h * 0.03, h * 0.13); ctx.fillRect(cx + h * 0.042, base - h * 0.94, h * 0.03, h * 0.13); }
+    }
+    person(W * 0.36, H * 0.93, H * 0.62, "#4f7fae", "#2f557a", "#3a4660", "#3a2a1e", "#e0b090", false, 0.35);
+    person(W * 0.55, H * 0.93, H * 0.58, "#b04048", "#7a2a30", "#4a4a52", "#5a3a22", "#e6bc9c", true, 0.10);
+    person(W * 0.455, H * 0.95, H * 0.38, "#e8c640", "#b8962a", "#2f4a7a", "#7a5a32", "#ebc2a0", false, 0.2);
+    ctx.restore();
+    ctx.fillStyle = "rgba(255, 205, 140, 0.12)"; ctx.fillRect(0, 0, W, H);
+    const rr = rng(57);
+    for (let d = 0; d < 6000; d++) {
+      ctx.fillStyle = `rgba(${rr() < 0.5 ? "255,255,255" : "0,0,0"}, ${0.03 + rr() * 0.05})`;
+      ctx.fillRect(rr() * W, rr() * H, 1.5, 1.5);
+    }
+    g = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.62);
+    g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,0.35)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+
   const ART = {
     dyno_dial: { w: 2048, h: 2048, quality: 0.95, draw: function (ctx, W) { drawDynoDial(ctx, W); } },
     caliper_lcd: { w: 2048, h: 1024, quality: 0.95, draw: drawCaliper },
     wall_charts: { w: 2048, h: 1024, quality: 0.88, draw: drawWallCharts },
     blueprint_paper: { w: 1536, h: 1536, quality: 0.88, draw: drawBlueprint },
     phone_keypad: { w: 768, h: 512, quality: 0.92, draw: drawPhoneKeypad },
+    bench_bills: { w: 1024, h: 1344, quality: 0.90, draw: drawBills },
+    wall_calendar: { w: 600, h: 960, quality: 0.90, draw: drawCalendar },
+    family_photo: { w: 700, h: 500, quality: 0.92, draw: drawFamilyPhoto },
     box_print: { w: 1536, h: 768, lossless: true, draw: drawBoxPrint },
     ship_label: { w: 600, h: 900, quality: 0.92, draw: drawShipLabel },
     ship_card: { w: 700, h: 500, quality: 0.92, draw: drawShipCard },
