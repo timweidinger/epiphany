@@ -13,35 +13,41 @@
   // The camera is white-balanced to the shop tubes, so they render neutral and other sources are tinted against them.
   const WHITE_BALANCE_K = 4000;
 
-  // A 4-foot two-tube T8 shop light: 2 x 2,600 lm, 4000 K, emitting area 1.17 x 0.13 m facing down.
-  const SHOP_LIGHT = { kind: "tube_pair", lumens: 5200, kelvin: 4000, size: [1.17, 0.13] };
+  // A 4-foot two-tube T8 shop light: 2 x 2,600 lm, 4000 K, emitting area 1.17 x 0.13 m along x, facing down.
+  const SHOP_LIGHT = { kind: "tube", lumens: 5200, kelvin: 4000, size: [1.17, 0.13], axis: [1, 0, 0], aim: [0, -1, 0], states: ["night", "dawn"], baked: true };
   // The west window (x -3.49, y 1.18 to 2.11, z -0.46 to 1.36). The low morning sun comes through it.
   const WINDOW_CENTER = [-3.49, 1.65, 0.45];
   const DAWN_BACKPLATE = "assets/backplates/garage_window_dawn.jpg";
 
-  // Positions are world space for the current room layout (the bench group moved +1.0 m in x).
+  // Entry format, shared with epi-clarity's bake: { id, kind: "tube" | "bulb" | "sun", states, lumens (total flux)
+  // or lux (sun), kelvin, position (world meters), size [length, width] and axis (tubes), aim (facing direction),
+  // baked }. Positions are world space for the current room layout (the bench group moved +1.0 m in x).
   const FIXTURE_LIST = [
-    // The shell's own fixture, between the bench and the car.
-    Object.assign({ id: "shop_center", position: [0.0, 2.535, -1.35], shellNode: "garage_shop_light" }, SHOP_LIGHT),
-    // Two more of the same fixture, one over each bay, cloned from the shell's at runtime.
-    Object.assign({ id: "shop_car_bay", position: [-1.65, 2.535, -0.6], cloneOf: "garage_shop_light" }, SHOP_LIGHT),
-    Object.assign({ id: "shop_right_bay", position: [1.75, 2.535, 0.5], cloneOf: "garage_shop_light" }, SHOP_LIGHT),
-    // The bench lamp: a 1,100 lm 2700 K bulb in a shade; the shade passes about 75% of it through its 7 cm mouth.
-    // Position and aim are the shade mouth's center and normal, measured from prop_lamp.
-    { id: "bench_lamp", kind: "shaded_bulb", lumens: 1100, kelvin: 2700, shadeEfficiency: 0.75, halfAngleDeg: 55,
-      position: [0.614, 1.474, -2.648], aim: [0.400, -0.916, 0.021], radius: 0.035 },
-    // The early-morning sun, 15 degrees up: about 30,000 lux direct and warm. Through the west window it lays a
-    // patch on the floor of the right bay and the foot of the east wall, cut by the window frame and the car.
-    { id: "sun", kind: "sun", lux: 30000, kelvin: 3500, direction: [0.962, -0.259, -0.084], states: ["dawn"] }
+    // Two shop fixtures, both on at night and at 8:10 AM. The shell's own, between the bench and the car, and a
+    // second over the car, cloned from it at runtime until the shell carries it.
+    Object.assign({ id: "shop_bench", position: [0.0, 2.535, -1.35], shellNode: "garage_shop_light" }, SHOP_LIGHT),
+    Object.assign({ id: "shop_car", position: [-1.65, 2.535, -0.6], cloneOf: "garage_shop_light" }, SHOP_LIGHT),
+    // The desk lamp: a 1,100 lm 2700 K bulb in a shade that passes about 75% of it through its 7 cm mouth. Position
+    // and aim are the mouth's center and normal, measured from prop_lamp. A live light only, not baked.
+    { id: "bench_lamp", kind: "bulb", lumens: 1100, kelvin: 2700, shadeEfficiency: 0.75, halfAngleDeg: 55, radius: 0.035,
+      position: [0.614, 1.474, -2.648], aim: [0.400, -0.916, 0.021], states: ["night", "dawn"], baked: false },
+    // The early-morning sun, 15 degrees up: about 30,000 lux direct and warm, through the west window.
+    { id: "sun", kind: "sun", lux: 30000, kelvin: 3500, aim: [0.962, -0.259, -0.084], states: ["dawn"], baked: true }
   ];
+  const inState = function (state) { return FIXTURE_LIST.filter(function (f) { return f.states.indexOf(state) !== -1; }); };
+  // Environment intensity per state, the stand-in for indirect light until the bake lands. Exposure is not here:
+  // it is epi-perf's grade setting.
+  const ENVIRONMENT = { night: 0.32, dawn: 0.45 };
   const FIXTURES = Object.freeze({
-    night: FIXTURE_LIST.filter(function (f) { return !f.states || f.states.indexOf("night") !== -1; }),
-    dawn: FIXTURE_LIST.filter(function (f) { return !f.states || f.states.indexOf("dawn") !== -1; })
+    K: LUMEN_SCALE,
+    list: FIXTURE_LIST,
+    night: inState("night"),
+    dawn: inState("dawn"),
+    environmentIntensity: ENVIRONMENT
   });
 
   // The old Cycles lightmap and the environment map stand in for indirect light until epi-clarity's bake lands.
   const LIGHTMAP_SCALE = 0.4;
-  const ENVIRONMENT = { night: 0.32, dawn: 0.45 };
 
   // Linear RGB of a blackbody at kelvin, white-balanced to WHITE_BALANCE_K and normalized so the largest channel is 1.
   function kelvinRgb(kelvin) {
@@ -64,12 +70,12 @@
   // Scene-unit strengths per fixture: candela-like intensity for raster spots, luminance for path-traced area
   // lights, illuminance for the sun.
   function rasterIntensity(f) {
-    if (f.kind === "tube_pair") return f.lumens * LUMEN_SCALE / Math.PI;
-    if (f.kind === "shaded_bulb") return f.shadeEfficiency * f.lumens * LUMEN_SCALE / (2 * Math.PI * (1 - Math.cos(f.halfAngleDeg * Math.PI / 180)));
+    if (f.kind === "tube") return f.lumens * LUMEN_SCALE / Math.PI;
+    if (f.kind === "bulb") return f.shadeEfficiency * f.lumens * LUMEN_SCALE / (2 * Math.PI * (1 - Math.cos(f.halfAngleDeg * Math.PI / 180)));
     return f.lux * LUMEN_SCALE;
   }
   function areaLuminance(f) {
-    if (f.kind === "tube_pair") return f.lumens * LUMEN_SCALE / (Math.PI * f.size[0] * f.size[1]);
+    if (f.kind === "tube") return f.lumens * LUMEN_SCALE / (Math.PI * f.size[0] * f.size[1]);
     return f.shadeEfficiency * f.lumens * LUMEN_SCALE / (Math.PI * Math.PI * f.radius * f.radius);
   }
 
@@ -87,10 +93,10 @@
       let light;
       if (f.kind === "sun") {
         light = new THREE.DirectionalLight(0xffffff, rasterIntensity(f));
-        light.position.set(WINDOW_CENTER[0] - f.direction[0] * 6, WINDOW_CENTER[1] - f.direction[1] * 6, WINDOW_CENTER[2] - f.direction[2] * 6);
+        light.position.set(WINDOW_CENTER[0] - f.aim[0] * 6, WINDOW_CENTER[1] - f.aim[1] * 6, WINDOW_CENTER[2] - f.aim[2] * 6);
         light.target.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
         shadow(light, 2048, { left: -3.8, right: 3.8, top: 3.2, bottom: -2.0, near: 0.5, far: 14.0, bias: -0.00035, normalBias: 0.024 });
-      } else if (f.kind === "tube_pair") {
+      } else if (f.kind === "tube") {
         // A downward Lambertian panel: on-axis intensity flux / pi, falling off smoothly toward the horizontal.
         light = new THREE.SpotLight(0xffffff, rasterIntensity(f), 0, 88 * Math.PI / 180, 1.0, 2.0);
         light.position.set(f.position[0], f.position[1] - 0.01, f.position[2]);
@@ -120,7 +126,7 @@
       } else {
         // The dust shaft runs from the window along the sun direction. Sun rays are parallel, so the cone is
         // narrowed to a gentle flare.
-        const d = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0].direction;
+        const d = FIXTURE_LIST.filter(function (f) { return f.kind === "sun"; })[0].aim;
         beam.position.set(WINDOW_CENTER[0], WINDOW_CENTER[1], WINDOW_CENTER[2]);
         beam.quaternion.setFromUnitVectors(beam.up.clone().set(0, -1, 0), beam.up.clone().set(d[0], d[1], d[2]).normalize());
         beam.scale.set(0.7, 5.6 / 3.6, 0.7);
@@ -196,7 +202,7 @@
           light.position.copy(lights[f.id].position);
           light.target.position.copy(lights[f.id].target.position);
           light.target.updateMatrixWorld();
-        } else if (f.kind === "tube_pair") {
+        } else if (f.kind === "tube") {
           light = new TPT.ShapedAreaLight(0xffffff, areaLuminance(f), f.size[0], f.size[1]);
           light.position.set(f.position[0], f.position[1] - 0.012, f.position[2]);
           light.lookAt(f.position[0], 0, f.position[2]);

@@ -21,10 +21,10 @@ const TPT = { ShapedAreaLight: class extends Light { get kind() { return "area";
 test("every fixture emits the same flux in raster and in the path tracer", () => {
   const K = GL.LUMEN_SCALE;
   for (const f of GL.FIXTURES.dawn) {
-    if (f.kind === "tube_pair") {
+    if (f.kind === "tube") {
       assert.ok(Math.abs(GL.rasterIntensity(f) * Math.PI - f.lumens * K) < 1e-9, f.id + " raster");
       assert.ok(Math.abs(GL.areaLuminance(f) * Math.PI * f.size[0] * f.size[1] - f.lumens * K) < 1e-9, f.id + " path traced");
-    } else if (f.kind === "shaded_bulb") {
+    } else if (f.kind === "bulb") {
       const cone = 2 * Math.PI * (1 - Math.cos(f.halfAngleDeg * Math.PI / 180));
       const flux = f.shadeEfficiency * f.lumens * K;
       assert.ok(Math.abs(GL.rasterIntensity(f) * cone - flux) < 1e-9, f.id + " raster");
@@ -38,6 +38,14 @@ test("the shop tubes set the white balance and the tungsten lamp renders warmer"
   const lamp = GL.kelvinRgb(2700);
   assert.equal(lamp[0], 1);
   assert.ok(lamp[2] < lamp[1] && lamp[1] < 1);
+});
+
+test("the bake's entry format: two shop fixtures in both states, the desk lamp live only", () => {
+  assert.equal(GL.FIXTURES.K, GL.LUMEN_SCALE);
+  const tubes = GL.FIXTURES.list.filter((f) => f.kind === "tube");
+  assert.equal(tubes.length, 2);
+  assert.ok(tubes.every((f) => f.baked && f.states.includes("dawn") && f.lumens === 5200), "shop lights are on at 8:10 AM");
+  assert.equal(GL.FIXTURES.list.find((f) => f.kind === "bulb").baked, false);
 });
 
 test("raster and the path tracer get exactly the fixture list, with the sun only at dawn", () => {
