@@ -381,3 +381,13 @@ test("A save taken mid-dyno-run or mid-call resumes at a sound point, not past i
   assert.equal(r.state.phoneStep, 0);
   sound(r.state, "dropped call");
 });
+
+test("The player's saved position survives a reload, and a damaged one is dropped", () => {
+  const s = Object.assign(assembled(), { player: { x: 0.4, z: -1.6, yaw: 1.2, pitch: -0.1, crouch: false } });
+  const ok = sim.loadState(sim.serializeState(s));
+  assert.deepEqual(ok.state.player, s.player);
+  assert.deepEqual(ok.repairs, []);
+  const bad = sim.loadState(sim.serializeState(Object.assign(assembled(), { player: { x: "near the car" } })));
+  assert.equal(bad.state.player, undefined);
+  assert.equal(bad.repairs.length, 1);
+});

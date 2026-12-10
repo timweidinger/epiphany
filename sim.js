@@ -2621,6 +2621,13 @@
     m.clockMin = Math.max(0, Math.round(Number(m.clockMin)));
     m.timeOfDay = timeOfDayFromClock(m.clockMin);
 
+    // The first-person pose (fp_controls getSavePose). Walkability is checked by the controller's setPose.
+    if (m.player !== undefined) {
+      const pl = m.player;
+      const okPose = pl && typeof pl === "object" && Number.isFinite(pl.x) && Number.isFinite(pl.z);
+      if (!okPose) { delete m.player; repairs.push("Dropped a damaged player position; the player starts at the door."); }
+    }
+
     repairDiscovery(m, parsed, repairs);
 
     return { state: m, repairs: repairs, fromVersion: fromVersion, error: null };
