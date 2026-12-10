@@ -209,8 +209,46 @@ def pose_standing(rig, spec):
     rotate_world(rig, "neck01", Quaternion(Vector((0, 1, 0)), -lean * 0.2))
 
 
+def _seated_arm_target(rig, side, sx, a, scale):
+    """
+    Wrist target, hand direction, palm normal and elbow pole for one seated arm.
+    rest "table" (default) uses a["wrist"]; "lap" lays the hand on the same-side thigh;
+    "folded" crosses the forearm over the chest (the right arm lies on top).
+    """
+    pbs = rig.pose.bones
+    rest = a.get("rest", "table")
+    m = 1.0 / scale
+    if rest == "lap":
+        hip = pbs["upperleg01." + side].head
+        knee = pbs["lowerleg01." + side].head
+        wrist = hip + (knee - hip) * a.get("along", 0.50) + Vector((-sx * 0.015, 0.0, 0.092)) * m
+        hand_dir = Vector((-sx * a.get("hand_in", 0.30), -1.0, -0.10))
+        palm = Vector((sx * 0.15, 0.0, -1.0))
+        pole = Vector((sx * 0.55, 0.60, -0.30))
+    elif rest == "folded":
+        sh_l, sh_r = pbs["upperarm01.L"].head, pbs["upperarm01.R"].head
+        mid = (sh_l + sh_r) * 0.5
+        top = side == RIGHT
+        # The hand reaches across to the opposite upper arm: on top it wraps the biceps from
+        # outside, underneath it tucks between the other arm and the ribs.
+        wrist = mid + Vector((-sx * (0.075 if top else 0.060), -(0.185 if top else 0.160),
+                              -(0.185 if top else 0.225))) * m
+        hand_dir = Vector((-sx, 0.22 if top else 0.30, 0.16 if top else 0.05))
+        palm = Vector((0.0, 1.0, -0.15))
+        pole = Vector((sx * 0.50, -0.10, -0.85))
+    else:
+        wrist = Vector(a["wrist"]) * m
+        hand_dir = Vector((-sx * a.get("hand_in", 0.30), -1.0, -0.04))
+        palm = Vector((sx * a.get("roll", 0.10), 0.0, -1.0))
+        pole = Vector((sx * a.get("elbow_out", 0.30), 0.55, -0.75))
+    return wrist, hand_dir, palm, pole
+
+
 def pose_seated(rig, spec, scale):
-    """Seated boardroom pose: thighs forward, shins down, forearms resting on the table."""
+    """
+    Seated pose. Legs: thighs forward, shins down, feet flat. Torso: lean, turn and tilt.
+    Each arm rests on the table, in the lap or folded across the chest (arm["rest"]).
+    """
     p = spec.get("pose", {})
     for side, sx in ((LEFT, 1.0), (RIGHT, -1.0)):
         leg = p.get("leg_" + side.lower(), {})
@@ -220,22 +258,29 @@ def pose_seated(rig, spec, scale):
         flat = (pb.tail - pb.head)
         flat.z = min(flat.z, -0.25 * flat.length)
         aim(rig, "foot." + side, flat)
+    # Torso: lean from the lower spine, turn toward the speaker, drop one shoulder, tilt the head.
     rotate_world(rig, "spine03", Quaternion(Vector((1, 0, 0)), p.get("lean", 0.05)))
+    if p.get("turn"):
+        rotate_world(rig, "spine03", Quaternion(Vector((0, 0, 1)), p["turn"] * 0.6))
+        rotate_world(rig, "spine01", Quaternion(Vector((0, 0, 1)), p["turn"] * 0.4))
+    if p.get("tilt"):
+        rotate_world(rig, "spine02", Quaternion(Vector((0, 1, 0)), p["tilt"]))
+        rotate_world(rig, "neck01", Quaternion(Vector((0, 1, 0)), -p["tilt"] * 0.6))
+    if p.get("head_tilt"):
+        rotate_world(rig, "neck02", Quaternion(Vector((0, 1, 0)), p["head_tilt"]))
     for side, sx in ((LEFT, 1.0), (RIGHT, -1.0)):
         a = p.get("arm_" + side.lower(), {})
         normal_l = palm_local_normal(rig, side)
-        aim(rig, "clavicle." + side, Vector((sx, -0.10, 0.02)))
+        aim(rig, "clavicle." + side, Vector((sx, -0.10, 0.02 + a.get("shoulder_up", 0.0))))
         pbs = rig.pose.bones
+        wrist_target, hand_dir, palm, pole = _seated_arm_target(rig, side, sx, a, scale)
         shoulder = pbs["upperarm01." + side].head.copy()
         l1 = (pbs["lowerarm01." + side].head - shoulder).length
         l2 = (pbs["wrist." + side].head - pbs["lowerarm01." + side].head).length
-        wrist_target = Vector(a["wrist"]) / scale
-        elbow, wrist_pos = two_bone_elbow(shoulder, wrist_target, l1, l2, Vector((sx * a.get("elbow_out", 0.30), 0.55, -0.75)))
-        aim(rig, "upperarm01." + side, elbow - shoulder)
-        aim(rig, "lowerarm01." + side, wrist_pos - pbs["lowerarm01." + side].head)
-        hand_dir = Vector((-sx * a.get("hand_in", 0.30), -1.0, -0.04))
-        # Pronate the forearm twist bone halfway so the wrist does not candy-wrap.
-        aim_with_normal(rig, "wrist." + side, hand_dir, normal_l, Vector((sx * a.get("roll", 0.10), 0.0, -1.0)))
+        elbow, wrist_pos = two_bone_elbow(shoulder, wrist_target, l1, l2, pole)
+        _swing_joint(rig, "upperarm01." + side, "lowerarm01." + side, elbow)
+        _swing_joint(rig, "lowerarm01." + side, "wrist." + side, wrist_pos)
+        aim_with_normal(rig, "wrist." + side, hand_dir, normal_l, palm)
         curl_fingers(rig, side, a.get("curl", (0.16, 0.20, 0.24, 0.30)), spread=a.get("spread", 0.05),
                      thumb=a.get("thumb", 0.12))
 
