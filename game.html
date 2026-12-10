@@ -922,6 +922,8 @@ body.fpPaused #subtitleBar, body.fpSettingsOpen #subtitleBar, body.fpPaused #not
   letter-spacing: 0.04em;
 }
 #fpSettings .fpResume:hover { border-color: var(--epi-brass, var(--amber)); color: var(--epi-ink, var(--ink)); }
+/* Keyboard players move through the panel with Tab: the focused control shows a ring. */
+#fpSettings :focus-visible { outline: 2px solid var(--epi-brass, var(--amber)); outline-offset: 2px; }
 /* Touch players open this panel from the HUD menu: 44 px targets. */
 @media (pointer: coarse) {
   #fpSettings .fpRow, #fpSettings .fpResume { min-height: 44px; }
@@ -1832,7 +1834,7 @@ window.EPI_BOOT = (function () {
   <label class="fpRow" for="fpInvertY">Invert up and down <input id="fpInvertY" type="checkbox"></label>
   <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
   <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
-  <div class="fpKeys fpKeysDesk"><div>WASD to move, mouse to look</div><div>E to use, C to crouch</div><div>Esc to pause, click the garage to resume</div></div>
+  <div class="fpKeys fpKeysDesk"><div>WASD to move, the mouse or arrows to look</div><div>E to use, C to crouch, + and - to zoom</div><div>Esc to go back or pause, Enter to resume</div></div>
     <div class="fpKeys fpKeysTouch"><div>Drag to look, pad to walk</div><div>Tap to use</div></div>
   <button class="fpResume" id="fpResume" type="button">Resume</button>
   <div class="fpMenu">
@@ -5035,15 +5037,17 @@ window.EPI_BOOT = (function () {
     cueIdle = idle ? cueIdle + dt : 0;
     if (cueIdle > 20 && cueIdleShown !== target) {
       cueIdleShown = target;
-      showNotice(benchCueLine(target));
+      const line = benchCueLine(target);
+      AudioMgr.playHint(line.id, line.text, {});
     }
   }
 
+  // David's bench hints (recorded; the text matches the recording word for word).
   function benchCueLine(t) {
-    if (t === "vise") return "Clamp the housing. Turn the vise handle.";
-    if (t === "wrench") return "Bolt's snug. Put the torque wrench on it.";
-    if (t === "torque") return "Pull the wrench round till it clicks.";
-    return "Next part's the one glowing on the mat.";
+    if (t === "vise") return { id: "hint_clamp_vise", text: "Clamp the housing. Turn the vise handle." };
+    if (t === "wrench") return { id: "hint_torque_wrench", text: "Bolt's snug. Put the torque wrench on it." };
+    if (t === "torque") return { id: "hint_torque_click", text: "Pull the wrench round till it clicks." };
+    return { id: "hint_next_glowing", text: "Next part's the one glowing on the mat." };
   }
 
   // A part taken out of turn: a soft knock, a word by the cursor, and the right one pulses.
@@ -5215,15 +5219,13 @@ window.EPI_BOOT = (function () {
     }
 
     if (nm.indexOf("contact_ao") !== -1) {
-      mat.transparent = true;
-      mat.depthWrite = false;
-      mat.polygonOffset = true;
-      mat.polygonOffsetFactor = -1;
-      mat.polygonOffsetUnits = -1;
-      mat.roughness = 1.0;
-      mat.metalness = 0.0;
-      mat.envMapIntensity = 0.0;
-      return finalize(mat);
+      // Contact shadow only takes light away, so it is unlit black at the baked alpha. Lit, it took the dawn sun's
+      // specular (it receives no shadows) and drew a white strip on the floor along the bench and wall base.
+      const ao = new THREE.MeshBasicMaterial({
+        name: mat.name, map: mat.map, color: 0xffffff, transparent: true, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
+      });
+      return finalize(ao);
     }
 
     if (nm.indexOf("oil_stain") !== -1) {
@@ -5903,15 +5905,6 @@ window.EPI_BOOT = (function () {
               });
             } else if (o.material) {
               o.material = getUpgradedMat(o.material, useLm);
-            }
-            if (isContactAo && o.name !== "floor_oil_stains" && o.material && !Array.isArray(o.material)) {
-              // Contact AO only darkens. Drawn as a lit white layer it skipped the shadow maps (it receives none)
-              // and painted unshadowed floor over the bench's shadow, a bright band under the bench.
-              o.material = o.material.clone();
-              o.material.onBeforeCompile = function (shader) {
-                shader.fragmentShader = shader.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\n  gl_FragColor.rgb = vec3(0.0);");
-              };
-              o.material.customProgramCacheKey = function () { return "epiphany-contact-ao-darken"; };
             }
           }
         });
@@ -6963,7 +6956,12 @@ window.EPI_BOOT = (function () {
     fallbackBox: [-0.55, -1.28, 2.35, 2.35],
     getTargets: function () { return interactables; },
     onTarget: showFpTarget,
-    onPause: function (paused) { fpPausedByEsc = paused; syncGamePause(); },
+    onPause: function (paused) {
+      fpPausedByEsc = paused;
+      syncGamePause();
+      // Resume takes the focus, so Enter resumes and Tab moves through the panel without the mouse.
+      if (paused) document.getElementById("fpResume").focus({ preventScroll: true });
+    },
     onFootstep: function (speed, crouched, leftFoot) {
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFootstep({ speed: speed, crouched: crouched, left: leftFoot });
     }
@@ -7409,6 +7407,11 @@ window.EPI_BOOT = (function () {
     if (document.querySelector(".epiNav.open")) return "pass";
     if (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen && window.EPIPHANY_ACT2_UI.isOpen()) return "pass";
     if (act1CloseUp) return "pass";
+    // The pause panel is a menu: Tab moves through it and Enter or Space presses its buttons (its inputs already
+    // pass above). WASD still resumes walking from it.
+    const k = keyOf(e);
+    const panelUp = document.body.classList.contains("fpPaused") || document.body.classList.contains("fpSettingsOpen");
+    if (panelUp && (k === "tab" || ((k === "enter" || k === " ") && document.getElementById("fpSettings").contains(document.activeElement)))) return "pass";
     return false;
   });
   gameKeys.add("factory console", function (e) {
