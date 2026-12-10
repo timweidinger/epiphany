@@ -26,7 +26,14 @@ OUT_GLB = os.path.join(REPO_ROOT, "assets", "garage.glb")
 OUT_JSON = os.path.join(REPO_ROOT, "assets", "garage_manifest.json")
 OUT_LIGHTMAP = os.path.join(REPO_ROOT, "assets", "garage_lightmap.webp")
 PBR_PLATE_DIR = os.path.join(REPO_ROOT, "assets", "pbr_plates")
+POLYHAVEN_DIR = (
+    "/home/tim/projects/epiphany/assets/cc0_polyhaven"
+    if os.path.isdir("/home/tim/projects/epiphany/assets/cc0_polyhaven")
+    else os.path.join(REPO_ROOT, "assets", "cc0_polyhaven")
+)
 PROOF_DIR = "/home/tim/dirac/docs/epiphany/proofs/act1_garage_photoreal"
+
+_POLYHAVEN_RAW_CACHE = {}
 
 os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
 os.makedirs(PROOF_DIR, exist_ok=True)
@@ -40,6 +47,7 @@ def g2b(gx, gy, gz):
 
 
 def reset_scene():
+    _POLYHAVEN_RAW_CACHE.clear()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.unit_settings.system = "METRIC"
@@ -2139,11 +2147,10 @@ def _merge_subsurf_bmesh(dst_bm, src_bm, levels=2, edge_crease_angle_deg=None, c
     bpy.data.meshes.remove(me_tmp)
 
 
-def _add_sculpted_folded_rag(dst_bm, cx, base_y, cz, rx, rz, seed, midx=3, yaw_deg=0.0, thickness=0.0042):
+def _add_sculpted_folded_rag(dst_bm, cx, base_y, cz, rx, rz, seed, midx=3, yaw_deg=0.0, thickness=0.0042, nx=18, nz=14):
     """Build a realistic folded woven cotton mechanic shop rag with crisp cloth pinch creases, stitched hem edges & clean 0..1 cloth UVs!"""
     rag_bm = bmesh.new()
     rag_uv = rag_bm.loops.layers.uv.verify()
-    nx, nz = 18, 14
     rad_y = math.radians(yaw_deg)
     c_y, s_y = math.cos(rad_y), math.sin(rad_y)
 
@@ -2295,6 +2302,250 @@ def finish_obj(name, bm, mat_list, loc_gltf=(0, 0, 0), uv_scale=1.0, smooth_angl
 
 
 # ---------------------------------------------------------------------------
+# CC0 Poly Haven Laser-Scanned Studio Photogrammetry Loader & Deduplicator
+# ---------------------------------------------------------------------------
+def _load_polyhaven_raw(name, max_tex_res=512, exclude_substrings=("icosphere",)):
+    """
+    Import a CC0 Poly Haven glTF asset ONCE, downscale oversized textures cleanly,
+    wire packed ARM occlusion into glTF Material Output, cache normalized submesh
+    datablocks, and reuse shared materials across every placement so each texture set
+    is packed ONLY ONCE in assets/garage.glb.
+    """
+    if name in _POLYHAVEN_RAW_CACHE:
+        return _POLYHAVEN_RAW_CACHE[name]
+
+    gltf_path = os.path.join(POLYHAVEN_DIR, name, f"{name}.gltf")
+    if not os.path.exists(gltf_path):
+        raise FileNotFoundError(f"Missing CC0 Poly Haven photogrammetry glTF: {gltf_path}")
+
+    before_objs = set(bpy.data.objects)
+    before_mats = set(bpy.data.materials)
+    before_imgs = set(bpy.data.images)
+
+    bpy.ops.import_scene.gltf(filepath=gltf_path)
+    bpy.context.view_layer.update()
+
+    new_objs = [o for o in bpy.data.objects if o not in before_objs]
+    new_mats = [m for m in bpy.data.materials if m not in before_mats]
+    new_imgs = [im for im in bpy.data.images if im not in before_imgs]
+
+    # Downscale & cleanly repack ALL imported textures so Blender encodes compact JPEGs
+    # (never copying raw 800KB+ disk JPEGs verbatim!) keeping assets/garage.glb <= 5.5 MB.
+    img_remap = {}
+    for im in new_imgs:
+        w, h = im.size[0], im.size[1]
+        if w <= 0 or h <= 0:
+            continue
+        is_color = im.colorspace_settings.name == "sRGB"
+        target_res = max_tex_res if is_color else min(512, max(256, int(round(max_tex_res * 0.55))))
+        if max(w, h) > target_res:
+            scale_f = target_res / float(max(w, h))
+            nw = max(64, int(round(w * scale_f)))
+            nh = max(64, int(round(h * scale_f)))
+            im.scale(nw, nh)
+            im.pack()
+        else:
+            # Copy pixels into a fresh in-memory image so glTF exporter compresses at export_image_quality
+            buf = np.empty(w * h * 4, dtype=np.float32)
+            im.pixels.foreach_get(buf)
+            fresh = bpy.data.images.new(f"PH_{im.name}", width=w, height=h, alpha=False, float_buffer=False)
+            fresh.colorspace_settings.name = im.colorspace_settings.name
+            fresh.pixels.foreach_set(buf)
+            fresh.pack()
+            img_remap[im] = fresh
+
+    # Standardize material naming (Mat_PH_*) and wire ARM Red-channel AO for glTF export
+    occ_group = _get_gltf_occlusion_group()
+    for m in new_mats:
+        if not m.name.startswith("Mat_PH_"):
+            m.name = f"Mat_PH_{m.name}"
+        m.use_fake_user = True
+        if m.use_nodes and m.node_tree is not None:
+            nt = m.node_tree
+            for node in nt.nodes:
+                if node.type == "TEX_IMAGE" and node.image in img_remap:
+                    node.image = img_remap[node.image]
+            sep_node = next((n for n in nt.nodes if n.type == "SEPARATE_COLOR"), None)
+            has_occ = any(
+                n.type == "GROUP" and n.node_tree and n.node_tree.name == "glTF Material Output"
+                for n in nt.nodes
+            )
+            if sep_node is not None and not has_occ:
+                g_out = nt.nodes.new("ShaderNodeGroup")
+                g_out.node_tree = occ_group
+                nt.links.new(sep_node.outputs["Red"], g_out.inputs["Occlusion"])
+            if "desk_lamp_arm_01_light" in m.name.lower():
+                bsdf = nt.nodes.get("Principled BSDF")
+                if bsdf is not None:
+                    bsdf.inputs["Base Color"].default_value = (1.0, 0.94, 0.78, 1.0)
+                    if "Emission Color" in bsdf.inputs:
+                        bsdf.inputs["Emission Color"].default_value = (1.0, 0.86, 0.56, 1.0)
+                    if "Emission Strength" in bsdf.inputs:
+                        bsdf.inputs["Emission Strength"].default_value = 4.2
+    for old_im in img_remap:
+        if old_im.users == 0:
+            bpy.data.images.remove(old_im)
+
+    submeshes = {}
+    for o in new_objs:
+        lname = o.name.lower()
+        if o.type == "MESH" and not any(sub in lname for sub in exclude_substrings):
+            me_copy = o.data.copy()
+            me_copy.transform(o.matrix_world)
+            if len(me_copy.uv_layers) > 0:
+                me_copy.uv_layers[0].name = "UVMap"
+            while len(me_copy.color_attributes) > 0:
+                me_copy.color_attributes.remove(me_copy.color_attributes[0])
+            me_copy.use_fake_user = True
+            submeshes[o.name] = me_copy
+
+    for o in new_objs:
+        if o.name in bpy.data.objects:
+            bpy.data.objects.remove(o, do_unlink=True)
+
+    entry = {"submeshes": submeshes, "mats": new_mats}
+    _POLYHAVEN_RAW_CACHE[name] = entry
+    return entry
+
+
+def import_polyhaven_asset(
+    name,
+    target_parent_or_name=None,
+    target_bbox_size_or_scale=1.0,
+    location=(0.0, 0.0, 0.0),
+    rotation_euler=(0.0, 0.0, 0.0),
+    decimate_ratio=1.0,
+    max_tex_res=512,
+    include_submeshes=None,
+    pivot_z_override=None,
+    submesh_rotations=None,
+):
+    """
+    Instantiate a cached CC0 Poly Haven laser-scanned photogrammetry asset with
+    normalized bottom-center pivot (min_z = 0), optional clean decimation, exact
+    scale/size, and placement at glTF Y-up `location` with Blender Z-up `rotation_euler`.
+    """
+    raw = _load_polyhaven_raw(name, max_tex_res=max_tex_res)
+    selected_names = list(raw["submeshes"].keys())
+    if include_submeshes is not None:
+        inc_set = set(include_submeshes)
+        selected_names = [sn for sn in selected_names if sn in inc_set]
+    if not selected_names:
+        raise RuntimeError(f"No matching submeshes for Poly Haven asset {name} ({include_submeshes})")
+
+    tmp_objs = []
+    for sn in selected_names:
+        me_inst = raw["submeshes"][sn].copy()
+        if submesh_rotations and sn in submesh_rotations:
+            pivot_pt, rot_vec = submesh_rotations[sn]
+            p_vec = Vector(pivot_pt)
+            rot_m = Euler(rot_vec, "XYZ").to_matrix().to_4x4()
+            xf = Matrix.Translation(p_vec) @ rot_m @ Matrix.Translation(-p_vec)
+            me_inst.transform(xf)
+        o_tmp = bpy.data.objects.new(f"_ph_tmp_{sn}", me_inst)
+        bpy.context.collection.objects.link(o_tmp)
+        tmp_objs.append(o_tmp)
+
+    bpy.ops.object.select_all(action="DESELECT")
+    for o_tmp in tmp_objs:
+        o_tmp.select_set(True)
+    bpy.context.view_layer.objects.active = tmp_objs[0]
+    if len(tmp_objs) > 1:
+        bpy.ops.object.join()
+    obj = bpy.context.view_layer.objects.active
+    obj.name = target_parent_or_name or name
+    obj.data.name = obj.name
+
+    tri_count = sum(len(p.vertices) - 2 for p in obj.data.polygons)
+    if decimate_ratio < 0.999 and tri_count > 1200:
+        mod = obj.modifiers.new("PHDecimate", "DECIMATE")
+        mod.decimate_type = "COLLAPSE"
+        mod.ratio = float(decimate_ratio)
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+
+    me = obj.data
+    verts = me.vertices
+    xs = [v.co.x for v in verts]
+    ys = [v.co.y for v in verts]
+    zs = [v.co.z for v in verts]
+    cx = 0.5 * (min(xs) + max(xs))
+    cy = 0.5 * (min(ys) + max(ys))
+    pz = min(zs) if pivot_z_override is None else float(pivot_z_override)
+    me.transform(Matrix.Translation(Vector((-cx, -cy, -pz))))
+
+    sx = max(xs) - min(xs)
+    sy = max(ys) - min(ys)
+    sz = max(zs) - min(zs)
+    if isinstance(target_bbox_size_or_scale, (int, float)):
+        s_vec = (float(target_bbox_size_or_scale),) * 3
+    elif isinstance(target_bbox_size_or_scale, (tuple, list)) and len(target_bbox_size_or_scale) == 3:
+        s_vec = tuple(float(v) for v in target_bbox_size_or_scale)
+    elif isinstance(target_bbox_size_or_scale, dict):
+        if "height" in target_bbox_size_or_scale:
+            sf = float(target_bbox_size_or_scale["height"]) / max(sz, 1e-4)
+        elif "width" in target_bbox_size_or_scale:
+            sf = float(target_bbox_size_or_scale["width"]) / max(sx, 1e-4)
+        else:
+            sf = float(target_bbox_size_or_scale.get("max_dim", 1.0)) / max(sx, sy, sz, 1e-4)
+        s_vec = (sf, sf, sf)
+    else:
+        s_vec = (1.0, 1.0, 1.0)
+
+    if s_vec != (1.0, 1.0, 1.0):
+        me.transform(Matrix.Diagonal((s_vec[0], s_vec[1], s_vec[2], 1.0)))
+
+    if len(me.uv_layers) > 0:
+        me.uv_layers[0].name = "UVMap"
+    for p in me.polygons:
+        p.use_smooth = True
+
+    obj.location = g2b(*location)
+    obj.rotation_euler = rotation_euler
+    return obj
+
+
+def _join_objects_into(target_name, parts, loc_gltf=(0.0, 0.0, 0.0), rot_euler=(0.0, 0.0, 0.0)):
+    """
+    Bake each part's local transform into its mesh, unify UV0 name to 'UVMap', join
+    all parts cleanly into one mesh object named `target_name` at `loc_gltf` / `rot_euler`.
+    """
+    valid = [o for o in parts if o is not None and o.type == "MESH"]
+    if not valid:
+        raise RuntimeError(f"_join_objects_into({target_name}) received zero mesh parts")
+
+    for o in valid:
+        me = o.data
+        if len(me.uv_layers) == 0:
+            me.uv_layers.new(name="UVMap")
+        else:
+            me.uv_layers[0].name = "UVMap"
+        while len(me.color_attributes) > 0:
+            me.color_attributes.remove(me.color_attributes[0])
+        xf = o.matrix_basis.copy()
+        if xf != Matrix.Identity(4):
+            me.transform(xf)
+            o.location = (0.0, 0.0, 0.0)
+            o.rotation_euler = (0.0, 0.0, 0.0)
+            o.scale = (1.0, 1.0, 1.0)
+
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in valid:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = valid[0]
+    if len(valid) > 1:
+        bpy.ops.object.join()
+    merged = bpy.context.view_layer.objects.active
+    merged.name = target_name
+    merged.data.name = target_name
+    merged.location = g2b(*loc_gltf)
+    merged.rotation_euler = rot_euler
+    return merged
+
+
+# ---------------------------------------------------------------------------
 # 1. Architectural Shell: Concrete Floor, CMU & Drywall Walls, Window, Door, Rafters
 # ---------------------------------------------------------------------------
 def build_architecture(mats):
@@ -2413,28 +2664,41 @@ def build_architecture(mats):
         bm_cyl(bm, (0.0, 2.54, tz), 0.016, 0.016, 1.24, axis="X", segs=16, mat_idx=1)
     objs.append(finish_obj("garage_shop_light", bm, [mats["galv_steel"], mats["tube_glow"]], uv_scale=2.0, smooth_angle=35.0))
 
-    # Galvanized EMT Electrical Conduit + Junction Boxes + Duplex Outlets on Back & Left CMU Walls
+    # Galvanized EMT Electrical Conduit + Real CC0 Poly Haven power_box_01 Industrial Breaker Junction Box!
     bm = bmesh.new()
-    bm_cyl(bm, (-0.94, 2.16, -3.12), 0.012, 0.012, 1.72, axis="Y", segs=12, mat_idx=0)
-    for sy in (1.55, 2.15, 2.75):
-        bm_box(bm, (-0.94, sy, -3.12), (0.045, 0.022, 0.028), mat_idx=0)
-    bm_box(bm, (-0.94, 1.26, -3.11), (0.085, 0.125, 0.055), mat_idx=0)
-    bm_cyl(bm, (0.25, 2.78, -3.12), 0.011, 0.011, 2.40, axis="X", segs=12, mat_idx=0)
-    # Left wall EMT conduit + metal duplex outlet between shelving & red tool chest (matches DSLR car-bay wall!)
+    bm_cyl(bm, (-1.01, 2.24, -3.125), 0.012, 0.012, 1.44, axis="Y", segs=12, mat_idx=0)
+    for sy in (1.76, 2.24, 2.75):
+        bm_box(bm, (-1.01, sy, -3.125), (0.045, 0.022, 0.028), mat_idx=0)
+    bm_cyl(bm, (0.20, 2.78, -3.125), 0.011, 0.011, 2.46, axis="X", segs=12, mat_idx=0)
+    # Left wall EMT conduit + metal duplex outlet between shelving & red tool chest
     bm_cyl(bm, (-3.37, 2.12, -1.74), 0.011, 0.011, 1.66, axis="Y", segs=12, mat_idx=0)
     for sy in (1.62, 2.25, 2.75):
         bm_box(bm, (-3.37, sy, -1.74), (0.028, 0.022, 0.044), mat_idx=0)
     bm_beveled_box(bm, (-3.36, 1.28, -1.74), (0.052, 0.120, 0.084), bevel_w=0.005, segs=1, mat_idx=0)
     bm_box(bm, (-3.332, 1.28, -1.74), (0.008, 0.085, 0.052), mat_idx=1)
     cord_pts = [
-        (-0.94, 1.24, -3.08),
-        (-0.92, 1.12, -3.02),
+        (-0.98, 1.25, -3.10),
+        (-0.94, 1.12, -3.02),
         (-0.84, 0.96, -2.90),
-        (-0.74, 0.91, -2.78),
-        (-0.65, 0.91, -2.69),
+        (-0.70, 0.91, -2.78),
+        (-0.58, 0.91, -2.69),
     ]
     bm_tube_gltf(bm, cord_pts, 0.0045, segs=8, mat_idx=1)
-    objs.append(finish_obj("garage_conduit", bm, [mats["galv_steel"], mats["rubber_black"]], uv_scale=2.0, smooth_angle=35.0))
+    conduit_base = finish_obj("garage_conduit_pipes", bm, [mats["galv_steel"], mats["rubber_black"]], uv_scale=2.0, smooth_angle=35.0)
+    # Real laser-scanned Poly Haven power_box_01 mounted flush on back CMU wall (door gently ajar ~14 deg, zero chart clip!)
+    power_box_obj = import_polyhaven_asset(
+        "power_box_01",
+        target_parent_or_name="_ph_power_box",
+        target_bbox_size_or_scale=0.62,
+        location=(-1.01, 1.24, -3.118),
+        rotation_euler=(0.0, 0.0, 0.0),
+        decimate_ratio=0.20,
+        max_tex_res=512,
+        submesh_rotations={
+            "power_box_01_door": ((-0.168, -0.046, 0.0), (0.0, 0.0, math.radians(96.0))),
+        },
+    )
+    objs.append(_join_objects_into("garage_conduit", [conduit_base, power_box_obj], loc_gltf=(0.0, 0.0, 0.0)))
 
     # Sectional Roll-Up Garage Door (z = +3.15, width 5.10m, height 2.28m)
     bm = bmesh.new()
@@ -2593,228 +2857,42 @@ def build_workbench_zone(mats):
     uv_planar_top(bm, -0.43, 0.43, 2.23, 2.73)
     objs.append(finish_obj("assembly_mat", bm, [mats["assembly_mat"]], smooth_angle=35.0, custom_uv=True))
 
-    # Interactive Articulated Green-Enamel & Brass Industrial Shop Lamp (prop_lamp at -0.62, 0.90, -2.65)
-    bm = bmesh.new()
-    bm_cyl(bm, (0.0, 0.014, 0.0), 0.100, 0.090, 0.028, axis="Y", segs=36, mat_idx=0)
-    bm_cyl(bm, (0.0, 0.036, 0.0), 0.044, 0.026, 0.020, axis="Y", segs=28, mat_idx=0)
-    bm_cyl(bm, (0.0, 0.058, 0.0), 0.015, 0.015, 0.036, axis="Y", segs=18, mat_idx=1)
-    for off in (-0.014, +0.014):
-        bm_tube_gltf(bm, [(off, 0.068, 0.0), (-0.10 + off, 0.38, -0.05)], 0.0068, segs=12, mat_idx=0)
-    bm_cyl(bm, (-0.10, 0.38, -0.05), 0.018, 0.018, 0.044, axis="Z", segs=18, mat_idx=1)
-    # Brass wing-nut tension knob at articulated elbow
-    bm_beveled_box(bm, (-0.10, 0.38, -0.018), (0.034, 0.010, 0.008), bevel_w=0.002, segs=1, mat_idx=1)
-    bm_tube_gltf(bm, [(-0.02, 0.14, 0.01), (-0.09, 0.34, -0.03)], 0.0052, segs=10, mat_idx=2)
-    for off in (-0.012, +0.012):
-        bm_tube_gltf(bm, [(-0.10, 0.38 + off, -0.05), (0.16, 0.59 + off, 0.09)], 0.0064, segs=12, mat_idx=0)
-    bm_cyl(bm, (0.16, 0.59, 0.09), 0.016, 0.016, 0.038, axis="Z", segs=18, mat_idx=1)
-    bm_beveled_box(bm, (0.16, 0.59, 0.118), (0.028, 0.009, 0.007), bevel_w=0.002, segs=1, mat_idx=1)
-
-    head_bm = bmesh.new()
-    def _revolve_z(tbm, prof, segs=44, midx=0):
-        rings = []
-        for pz, pr in prof:
-            r = max(pr, 1e-4)
-            rings.append([tbm.verts.new((r * math.cos(2 * math.pi * s / segs), r * math.sin(2 * math.pi * s / segs), pz)) for s in range(segs)])
-        for i in range(len(rings) - 1):
-            for s in range(segs):
-                s2 = (s + 1) % segs
-                try:
-                    tbm.faces.new((rings[i][s], rings[i][s2], rings[i + 1][s2], rings[i + 1][s])).material_index = midx
-                except ValueError:
-                    pass
-    _revolve_z(head_bm, [
-        (+0.058, 0.001), (+0.058, 0.030), (+0.050, 0.034), (+0.008, 0.038),
-        (-0.006, 0.056), (-0.045, 0.088), (-0.095, 0.114), (-0.125, 0.122),
-        (-0.130, 0.120), (-0.126, 0.115),
-    ], segs=44, midx=0)
-    # Rolled brass shade lip ring
-    _revolve_z(head_bm, [(-0.124, 0.122), (-0.128, 0.124), (-0.132, 0.121), (-0.128, 0.116)], segs=44, midx=1)
-    _revolve_z(head_bm, [
-        (-0.125, 0.115), (-0.092, 0.108), (-0.042, 0.082), (-0.004, 0.048), (+0.004, 0.024),
-    ], segs=44, midx=3)
-    _revolve_z(head_bm, [(+0.002, 0.018), (-0.025, 0.018)], segs=22, midx=1)
-    ret_b = bmesh.ops.create_uvsphere(head_bm, u_segments=24, v_segments=16, radius=0.034, matrix=Matrix.Translation((0.0, 0.0, -0.062)))
-    for f in head_bm.faces:
-        if all(v in set(ret_b["verts"]) for v in f.verts):
-            f.material_index = 4
-    wrist_b = g2b(0.18, 0.58, 0.10)
-    aim_b = (g2b(0.58, 0.04, 0.18) - wrist_b).normalized()
-    q_head = aim_b.to_track_quat("-Z", "Y").to_matrix().to_4x4()
-    bmesh.ops.transform(head_bm, matrix=Matrix.Translation(wrist_b) @ q_head, verts=head_bm.verts)
-    me_tmp = bpy.data.meshes.new("_tmp_lamp_head")
-    head_bm.to_mesh(me_tmp)
-    head_bm.free()
-    bm.from_mesh(me_tmp)
-    bpy.data.meshes.remove(me_tmp)
-    objs.append(finish_obj("prop_lamp", bm, [mats["lamp_green"], mats["brass"], mats["chrome"], mats["lamp_inner_white"], mats["bulb_glow"]], loc_gltf=(-0.62, 0.90, -2.65), uv_scale=3.0, smooth_angle=44.0))
-
-    # Sculpted Curved Bullet-Cast Wilton Bench Vise (Catmull-Clark SUBSURF cast-iron curves + chamfered steel jaws + T-handle!)
-    # Mat indices: 0=cast_iron_vise, 1=brushed_stainless, 2=dark_iron, 3=brushed_alum
-    bm = bmesh.new()
-
-    def _vise_loft(tbm, rings_gltf, mat_idx=0, cap_start=True, cap_end=True):
-        """Loft a smooth closed quad mesh through 3D glTF rings for Catmull-Clark subdivision."""
-        v_rings = [[tbm.verts.new(g2b(*pt)) for pt in ring] for ring in rings_gltf]
-        n_ring = len(v_rings[0])
-        for ri in range(len(v_rings) - 1):
-            r0, r1 = v_rings[ri], v_rings[ri + 1]
-            for s in range(n_ring):
-                s2 = (s + 1) % n_ring
-                try:
-                    f = tbm.faces.new((r0[s], r0[s2], r1[s2], r1[s]))
-                    f.material_index = mat_idx
-                except ValueError:
-                    pass
-        if cap_start:
-            try:
-                tbm.faces.new(list(reversed(v_rings[0]))).material_index = mat_idx
-            except ValueError:
-                pass
-        if cap_end:
-            try:
-                tbm.faces.new(v_rings[-1]).material_index = mat_idx
-            except ValueError:
-                pass
-
-    def _oval_xy_ring(z_val, y_center, rx, ry_top, ry_bot, segs=16, squircle=0.18):
-        """Build a smooth rounded-oval / cast-shoulder ring in the XY plane at constant Z."""
-        pts = []
-        for s in range(segs):
-            th = 2.0 * math.pi * s / segs
-            ct, st = math.cos(th), math.sin(th)
-            # Subtle superellipse fullness for organic sand-cast shoulder silhouette
-            sx = math.copysign(abs(ct) ** (1.0 - squircle), ct)
-            sy = math.copysign(abs(st) ** (1.0 - squircle), st)
-            ry = ry_top if st >= 0.0 else ry_bot
-            pts.append((sx * rx, y_center + sy * ry, z_val))
-        return pts
-
-    def _oval_xz_ring(y_val, z_center, rx, rz_front, rz_back, segs=16, squircle=0.16):
-        """Build a smooth rounded-oval ring in the XZ plane at constant Y."""
-        pts = []
-        for s in range(segs):
-            th = 2.0 * math.pi * s / segs
-            ct, st = math.cos(th), math.sin(th)
-            sx = math.copysign(abs(ct) ** (1.0 - squircle), ct)
-            sz = math.copysign(abs(st) ** (1.0 - squircle), st)
-            rz = rz_front if st >= 0.0 else rz_back
-            pts.append((sx * rx, y_val, z_center + sz * rz))
-        return pts
-
-    # 1. Contoured 3-Ear Circular Swivel Base (crisp creased cast-iron flange + washers & hex lag bolts!)
-    base_bm = bmesh.new()
-    base_rings = []
-    for y_b, r_b in ((0.000, 0.090), (0.004, 0.091), (0.014, 0.088), (0.020, 0.079), (0.024, 0.074), (0.034, 0.071), (0.039, 0.066)):
-        base_rings.append([(r_b * math.cos(2.0 * math.pi * s / 28), y_b, r_b * math.sin(2.0 * math.pi * s / 28)) for s in range(28)])
-    _vise_loft(base_bm, base_rings, mat_idx=0, cap_start=True, cap_end=True)
-    # 3 crisp cast-iron mounting ears flaring cleanly out from swivel flange
-    for ang_deg in (30, 150, 270):
-        rad_b = math.radians(ang_deg)
-        ca, sa = math.cos(rad_b), math.sin(rad_b)
-        ear_rings = []
-        for d_r, hw_e, y0_e, y1_e in ((0.064, 0.025, 0.000, 0.020), (0.082, 0.024, 0.000, 0.019), (0.098, 0.020, 0.001, 0.018), (0.107, 0.012, 0.002, 0.016)):
-            ring_e = []
-            for s in range(12):
-                th = 2.0 * math.pi * s / 12.0
-                lat = math.cos(th) * hw_e
-                ey = 0.5 * (y0_e + y1_e) + 0.5 * (y1_e - y0_e) * math.sin(th)
-                ex = ca * d_r - sa * lat
-                ez = sa * d_r + ca * lat
-                ring_e.append((ex, ey, ez))
-            ear_rings.append(ring_e)
-        _vise_loft(base_bm, ear_rings, mat_idx=0, cap_start=True, cap_end=True)
-    _merge_subsurf_bmesh(bm, base_bm, levels=1, edge_crease_angle_deg=42.0, crease_val=0.85)
-    # Machined steel washers, hex lag bolts, and swivel-turret lock T-bar pin
-    for ang_deg in (30, 150, 270):
-        rad_b = math.radians(ang_deg)
-        lx, lz = math.cos(rad_b) * 0.089, math.sin(rad_b) * 0.089
-        bm_cyl(bm, (lx, 0.0205, lz), 0.0135, 0.0135, 0.0038, axis="Y", segs=18, mat_idx=1)
-        bm_cyl(bm, (lx, 0.0275, lz), 0.0095, 0.0095, 0.0105, axis="Y", segs=6, mat_idx=1)
-    bm_cyl(bm, (+0.075, 0.026, +0.022), 0.0092, 0.0085, 0.028, axis="X", segs=18, mat_idx=0)
-    bm_cyl(bm, (+0.092, 0.026, +0.022), 0.0042, 0.0042, 0.066, axis="Z", segs=14, mat_idx=1)
-
-    # 2. Crisp Machined Reed/Wilton Sand-Cast Body + Flat Cheek Planes + Square Slide Beam + Machined Anvil Deck!
-    fixed_bm = bmesh.new()
-    # 2A. Crisp chamfered cast-iron main body & rear square slide tail (sharp structural cast edges, NOT a smooth blob!)
-    bm_beveled_box(fixed_bm, (0.0, 0.084, -0.062), (0.084, 0.082, 0.140), bevel_w=0.006, segs=1, mat_idx=0)
-    bm_beveled_box(fixed_bm, (0.0, 0.086, -0.145), (0.056, 0.052, 0.068), bevel_w=0.004, segs=1, mat_idx=0)
-    # 2B. Tapered octagonal swivel turret pedestal bridging circular base cleanly into main cast body
-    ped_rings = [
-        _oval_xz_ring(0.032, -0.008, 0.062, 0.062, 0.064, segs=16, squircle=0.14),
-        _oval_xz_ring(0.050, -0.014, 0.052, 0.052, 0.058, segs=16, squircle=0.28),
-        _oval_xz_ring(0.072, -0.020, 0.044, 0.046, 0.056, segs=16, squircle=0.45),
-    ]
-    _vise_loft(fixed_bm, ped_rings, mat_idx=0, cap_start=True, cap_end=True)
-    # 2C. Crisp angular fixed rear jaw tower with flat machined side cheeks & sharp cast shoulder chamfers!
-    fjaw_rings = [
-        _oval_xz_ring(0.078, -0.012, 0.044, 0.032, 0.040, segs=16, squircle=0.58),
-        _oval_xz_ring(0.104, -0.004, 0.052, 0.028, 0.034, segs=16, squircle=0.68),
-        _oval_xz_ring(0.134, +0.004, 0.058, 0.024, 0.026, segs=16, squircle=0.76),
-        _oval_xz_ring(0.164, +0.007, 0.059, 0.019, 0.022, segs=16, squircle=0.80),
-        _oval_xz_ring(0.172, +0.007, 0.056, 0.016, 0.019, segs=16, squircle=0.78),
-    ]
-    _vise_loft(fixed_bm, fjaw_rings, mat_idx=0, cap_start=True, cap_end=True)
-    _merge_subsurf_bmesh(bm, fixed_bm, levels=1, edge_crease_angle_deg=38.0, crease_val=0.85)
-
-    # Crisp Flat Machined Horizontal Steel Anvil Deck (contrasting cleanly against matte sand-cast cast-iron cheeks!)
-    bm_beveled_box(bm, (0.0, 0.128, -0.076), (0.082, 0.012, 0.086), bevel_w=0.0022, segs=2, mat_idx=2)
-    bm_beveled_box(bm, (0.0, 0.1345, -0.076), (0.078, 0.0024, 0.082), bevel_w=0.0008, segs=1, mat_idx=3)
-    # Rear cast-iron anvil horn step protruding cleanly past flat anvil deck
-    bm_beveled_box(bm, (0.0, 0.114, -0.148), (0.058, 0.032, 0.048), bevel_w=0.0035, segs=2, mat_idx=0)
-
-    # 3. Crisp Angular Front Dynamic Jaw + Sharp Cast-Iron Side Cheeks + Machined Square Slide Beam (crease=0.85!)
-    front_bm = bmesh.new()
-    djaw_rings = [
-        _oval_xy_ring(+0.046, 0.144, 0.058, 0.028, 0.030, segs=16, squircle=0.82),
-        _oval_xy_ring(+0.058, 0.142, 0.059, 0.029, 0.034, segs=16, squircle=0.82),
-        _oval_xy_ring(+0.074, 0.130, 0.057, 0.030, 0.038, segs=16, squircle=0.72),
-        _oval_xy_ring(+0.094, 0.106, 0.048, 0.032, 0.038, segs=16, squircle=0.56),
-        _oval_xy_ring(+0.114, 0.088, 0.036, 0.031, 0.032, segs=16, squircle=0.32),
-        _oval_xy_ring(+0.132, 0.084, 0.028, 0.028, 0.028, segs=16, squircle=0.10),
-        _oval_xy_ring(+0.146, 0.084, 0.024, 0.024, 0.024, segs=16, squircle=0.0),
-    ]
-    _vise_loft(front_bm, djaw_rings, mat_idx=0, cap_start=True, cap_end=True)
-    _merge_subsurf_bmesh(bm, front_bm, levels=1, edge_crease_angle_deg=38.0, crease_val=0.85)
-    # Subtle flush cast-iron side stiffening flutes blended cleanly into the jaw flanks!
-    for side_v in (-1.0, +1.0):
-        bm_beveled_box(bm, (side_v * 0.049, 0.114, +0.078), (0.006, 0.052, 0.036), rot_euler_gltf=(0.48, 0, 0), bevel_w=0.0018, segs=1, mat_idx=0)
-        bm_beveled_box(bm, (side_v * 0.048, 0.116, -0.014), (0.006, 0.052, 0.034), rot_euler_gltf=(-0.42, 0, 0), bevel_w=0.0018, segs=1, mat_idx=0)
-
-    # Crisp Machined Square Steel Slide Beam bridging dynamic jaw into main cast body throat!
-    bm_beveled_box(bm, (0.0, 0.084, +0.036), (0.054, 0.050, 0.098), bevel_w=0.0024, segs=2, mat_idx=2)
-
-    # 4. Crisp Chamfered Cross-Hatched Machined Steel Jaw Plates with Bold Serrated Grip Teeth!
-    bm_beveled_box(bm, (0.0, 0.158, +0.025), (0.118, 0.028, 0.0115), bevel_w=0.0018, segs=2, mat_idx=1)
-    bm_beveled_box(bm, (0.0, 0.158, +0.046), (0.118, 0.028, 0.0115), bevel_w=0.0018, segs=2, mat_idx=1)
-    # Bright machined steel edge bevel strips along top of jaw plates
-    bm_beveled_box(bm, (0.0, 0.1725, +0.025), (0.116, 0.0024, 0.0088), bevel_w=0.0006, segs=1, mat_idx=3)
-    bm_beveled_box(bm, (0.0, 0.1725, +0.046), (0.116, 0.0024, 0.0088), bevel_w=0.0006, segs=1, mat_idx=3)
-    for jx in np.linspace(-0.052, +0.052, 19):
-        bm_box(bm, (float(jx), 0.158, +0.0318), (0.0024, 0.025, 0.0026), mat_idx=2)
-        bm_box(bm, (float(jx), 0.158, +0.0392), (0.0024, 0.025, 0.0026), mat_idx=2)
-    for jy in (0.150, 0.158, 0.166):
-        bm_box(bm, (0.0, jy, +0.0316), (0.112, 0.0018, 0.0020), mat_idx=2)
-        bm_box(bm, (0.0, jy, +0.0394), (0.112, 0.0018, 0.0020), mat_idx=2)
-    for sx_j in (-0.034, +0.034):
-        bm_cyl(bm, (sx_j, 0.158, +0.0185), 0.0046, 0.0046, 0.005, axis="Z", segs=10, mat_idx=2)
-        bm_cyl(bm, (sx_j, 0.158, +0.0525), 0.0046, 0.0046, 0.005, axis="Z", segs=10, mat_idx=2)
-
-    # 5. Turned Leadscrew Spindle Hub + Gravity-Draped Sliding Steel T-Handle Bar with Rounded Spherical End-Balls!
-    bm_cyl(bm, (0.0, 0.084, +0.156), 0.0185, 0.0165, 0.028, axis="Z", segs=28, mat_idx=1)
-    bm_cyl(bm, (0.0, 0.084, +0.174), 0.0155, 0.0145, 0.022, axis="Z", segs=28, mat_idx=0)
-    bm_cyl(bm, (-0.008, +0.018, +0.176), 0.0062, 0.0062, 0.196, axis="Y", segs=20, rot_euler_gltf=(0.06, 0.0, -0.09), mat_idx=1)
-    for bx_t, by_t, bz_t in ((-0.016, +0.116, +0.170), (+0.001, -0.078, +0.182)):
-        ret_sp = bmesh.ops.create_uvsphere(bm, u_segments=18, v_segments=12, radius=0.0108, matrix=Matrix.Translation(g2b(bx_t, by_t, bz_t)))
-        for f in bm.faces:
-            if all(v in set(ret_sp["verts"]) for v in f.verts):
-                f.material_index = 1
-
-    obj_vise = finish_obj(
-        "bench_vise", bm,
-        [mats["cast_iron_vise"], mats["brushed_stainless"], mats["dark_iron"], mats["brushed_alum"]],
-        loc_gltf=(-1.08, 0.90, -2.26), uv_scale=4.2, smooth_angle=38.0
+    # Real CC0 Poly Haven Articulated Swing-Arm Desk Lamp (prop_lamp <- desk_lamp_arm_01 at -0.56, 0.90, -2.68)
+    # Mounted cleanly into a weighted dark-iron desk puck flush at y=0.900; shade aims warm light over mat & dyno!
+    lamp_base_bm = bmesh.new()
+    bm_cyl(lamp_base_bm, (0.0, 0.010, 0.0), 0.082, 0.074, 0.020, axis="Y", segs=28, mat_idx=0)
+    bm_cyl(lamp_base_bm, (0.0, 0.025, 0.0), 0.024, 0.018, 0.016, axis="Y", segs=20, mat_idx=0)
+    lamp_base_obj = finish_obj("_ph_lamp_base", lamp_base_bm, [mats["dark_iron"]], loc_gltf=(0.0, 0.0, 0.0), uv_scale=4.0, smooth_angle=35.0)
+    lamp_arm_obj = import_polyhaven_asset(
+        "desk_lamp_arm_01",
+        target_parent_or_name="_ph_lamp_arm",
+        target_bbox_size_or_scale=0.72,
+        location=(0.0, 0.010, 0.0),
+        rotation_euler=(0.0, 0.0, 0.0),
+        decimate_ratio=0.28,
+        max_tex_res=512,
     )
-    obj_vise.rotation_euler = (0.0, 0.0, math.radians(-26.0))
+    objs.append(
+        _join_objects_into(
+            "prop_lamp",
+            [lamp_base_obj, lamp_arm_obj],
+            loc_gltf=(-0.50, 0.900, -2.72),
+            rot_euler=(0.0, 0.0, math.radians(-118.0)),
+        )
+    )
+
+    # Real CC0 Poly Haven Laser-Scanned Cast-Iron Bench Vise (bench_vise <- bench_vice_01, hero 1024px, full detail!)
+    # Pivot Z pinned to frame base z=0.0 so vise seats flush on oak tabletop while T-handle hangs cleanly off front edge!
+    obj_vise = import_polyhaven_asset(
+        "bench_vice_01",
+        target_parent_or_name="bench_vise",
+        target_bbox_size_or_scale=1.08,
+        location=(-1.05, 0.900, -2.235),
+        rotation_euler=(0.0, 0.0, math.radians(-24.0)),
+        decimate_ratio=1.0,
+        max_tex_res=1024,
+        pivot_z_override=0.0,
+    )
     objs.append(obj_vise)
 
     # =========================================================================
@@ -3319,8 +3397,8 @@ def build_workbench_zone(mats):
 
     # Crisp Folded Woven Cotton Mechanic Shop Rags with Stitched Hem Borders & Cloth Creases (preserving 0..1 cloth UVs!)
     rag_pre_faces = set(bm.faces)
-    _add_sculpted_folded_rag(bm, -0.52, 0.900, -2.23, 0.080, 0.064, 1.4, midx=9, yaw_deg=18.0, thickness=0.0040)
-    _add_sculpted_folded_rag(bm, +0.63, 0.900, -2.62, 0.088, 0.070, 4.2, midx=3, yaw_deg=-24.0, thickness=0.0042)
+    _add_sculpted_folded_rag(bm, -0.52, 0.900, -2.23, 0.080, 0.064, 1.4, midx=9, yaw_deg=18.0, thickness=0.0040, nx=12, nz=10)
+    _add_sculpted_folded_rag(bm, +0.63, 0.900, -2.62, 0.088, 0.070, 4.2, midx=3, yaw_deg=-24.0, thickness=0.0042, nx=12, nz=10)
     rag_faces = set(bm.faces) - rag_pre_faces
 
     # Hollow Open-Mouth Crimson & Deep-Navy Industrial Akro Parts Bins along rear of bench
@@ -3376,105 +3454,120 @@ def build_workbench_zone(mats):
             lp[uv_l].uv = ((v.x + 0.825) / 1.65, (v.z - 1.195) / 0.85)
     objs.append(finish_obj("pegboard_panel", peg_bm, [mats["pegboard"]], smooth_angle=30.0, custom_uv=True))
 
-    # Mat indices: 0=brushed_stainless, 1=dark_iron, 2=tool_red, 3=rubber_black, 4=handle_amber, 5=handle_blue
+    # Pegboard Frame, Steel 3D J-Hooks, Screwdriver Rack Bar + Real CC0 Poly Haven Scanned Forged Tools!
     bm = bmesh.new()
-    bm_beveled_box(bm, (0.0, 2.045, -3.10), (1.67, 0.024, 0.032), bevel_w=0.003, segs=1, mat_idx=1)
-    bm_beveled_box(bm, (0.0, 1.195, -3.10), (1.67, 0.024, 0.032), bevel_w=0.003, segs=1, mat_idx=1)
-    bm_beveled_box(bm, (-0.825, 1.62, -3.10), (0.024, 0.87, 0.032), bevel_w=0.003, segs=1, mat_idx=1)
-    bm_beveled_box(bm, (+0.825, 1.62, -3.10), (0.024, 0.87, 0.032), bevel_w=0.003, segs=1, mat_idx=1)
-    # 11 graduated 3D forged combination wrenches (9-12mm thick I-beam shanks + offset 12-point box rings + beveled jaws + 24mm 3D steel J-hooks!)
+    bm_beveled_box(bm, (0.0, 2.045, -3.10), (1.67, 0.024, 0.032), bevel_w=0.003, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (0.0, 1.195, -3.10), (1.67, 0.024, 0.032), bevel_w=0.003, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (-0.825, 1.62, -3.10), (0.024, 0.87, 0.032), bevel_w=0.003, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (+0.825, 1.62, -3.10), (0.024, 0.87, 0.032), bevel_w=0.003, segs=1, mat_idx=0)
+
     peg_front_z = -3.101
-    for i in range(11):
-        wx = -0.68 + i * 0.136
-        sz_f = 1.14 - 0.046 * i  # smoothly graded metric set from 22mm down to 8mm!
-        wlen = 0.255 * sz_f
+    peg_parts = []
+
+    # Top Row Left-to-Mid: 7 Graduated Real Scanned Combination Wrenches (combination_wrench) on 3D Steel J-Hooks!
+    wrench_scales = [0.92, 0.85, 0.78, 0.72, 0.66, 0.60, 0.54]
+    for i, sc_w in enumerate(wrench_scales):
+        wx = -0.68 + i * 0.155
         wy_top = 1.94
-        wz = peg_front_z + 0.025  # hangs 25mm proud of perforated pegboard face!
-        # Genuine 3D steel pegboard J-hook projecting 24mm off pegboard with upturned front tip + backing tab!
-        bm_beveled_box(bm, (wx, wy_top + 0.010, peg_front_z + 0.003), (0.014, 0.028, 0.005), bevel_w=0.001, segs=1, mat_idx=1)
-        j_hook_pts = [
+        bm_beveled_box(bm, (wx, wy_top + 0.010, peg_front_z + 0.003), (0.014, 0.028, 0.005), bevel_w=0.001, segs=1, mat_idx=0)
+        bm_tube_gltf(bm, [
             (wx, wy_top + 0.002, peg_front_z + 0.001),
             (wx, wy_top + 0.002, peg_front_z + 0.024),
             (wx, wy_top + 0.006, peg_front_z + 0.032),
             (wx, wy_top + 0.017, peg_front_z + 0.035),
-        ]
-        bm_tube_gltf(bm, j_hook_pts, 0.0028, segs=8, mat_idx=1)
-        # Thick 3D forged I-beam wrench shank (proud raised outer rails 10mm thick + recessed web 7mm thick!)
-        shank_t = 0.0085 + 0.0022 * sz_f
-        bm_beveled_box(bm, (wx, wy_top - wlen * 0.50, wz), (0.0138 * sz_f, wlen * 0.84, shank_t * 0.78), bevel_w=0.0020, segs=2, mat_idx=0)
-        for s_rail in (-1.0, +1.0):
-            bm_beveled_box(bm, (wx + s_rail * 0.0058 * sz_f, wy_top - wlen * 0.50, wz), (0.0034 * sz_f, wlen * 0.82, shank_t), bevel_w=0.0010, segs=1, mat_idx=0)
-        # Thick 3D 15-deg offset 12-point forged box-end ring cradling the 3D steel J-hook!
-        r_box = 0.0160 * sz_f
-        ring_pts = [(wx + r_box * math.cos(2 * math.pi * k / 16), wy_top + r_box * math.sin(2 * math.pi * k / 16), wz + 0.002) for k in range(17)]
-        bm_tube_gltf(bm, ring_pts, 0.0058 * sz_f, segs=10, mat_idx=0)
-        # Thick 3D chamfered open-end U-jaw at bottom (10-12mm thick with sculpted throat & flats!)
-        jy = wy_top - wlen
-        jaw_t = 0.0095 + 0.0024 * sz_f
-        bm_beveled_box(bm, (wx, jy + 0.008 * sz_f, wz), (0.032 * sz_f, 0.016 * sz_f, jaw_t), rot_euler_gltf=(0, 0, 0.18), bevel_w=0.0024, segs=2, mat_idx=0)
-        bm_beveled_box(bm, (wx - 0.0125 * sz_f, jy - 0.010 * sz_f, wz), (0.0105 * sz_f, 0.025 * sz_f, jaw_t), rot_euler_gltf=(0, 0, -0.14), bevel_w=0.0022, segs=2, mat_idx=0)
-        bm_beveled_box(bm, (wx + 0.0145 * sz_f, jy - 0.008 * sz_f, wz), (0.0105 * sz_f, 0.023 * sz_f, jaw_t), rot_euler_gltf=(0, 0, +0.22), bevel_w=0.0022, segs=2, mat_idx=0)
-    # 3 Thick 3D Mechanic's Pliers (slip-joint, needle-nose, diagonal cutters) on twin 26mm 3D steel pegboard J-hooks!
-    for idx_p, px in enumerate((-0.56, -0.38, -0.20)):
-        pz = peg_front_z + 0.028  # 28mm proud of pegboard face!
-        # Twin 3D steel pegboard J-hooks projecting 26mm off pegboard under plier shoulders
+        ], 0.0028, segs=8, mat_idx=0)
+        wlen_sc = 0.337 * sc_w
+        # combination_wrench lies along Y with box-end at -Y; Rx=-90 stands it vertically with box-end at top!
+        peg_parts.append(
+            import_polyhaven_asset(
+                "combination_wrench",
+                target_parent_or_name=f"_ph_peg_wrench_{i}",
+                target_bbox_size_or_scale=sc_w,
+                location=(wx, wy_top - wlen_sc * 0.50 + 0.014, peg_front_z + 0.026),
+                rotation_euler=(math.radians(-90.0), 0.0, 0.0),
+                decimate_ratio=0.24,
+                max_tex_res=384,
+                pivot_z_override=0.0,
+            )
+        )
+
+    # Top Row Right: 2 Real Scanned Forged Ratchet Wrenches (ratchet_wrench, 1/2" & 3/8" drives) on twin J-hooks!
+    for idx_r, (rx_p, sc_r) in enumerate(((+0.46, 1.06), (+0.64, 0.86))):
+        wy_top = 1.93
         for hx_off in (-0.018, +0.018):
-            bm_beveled_box(bm, (px + hx_off, 1.495, peg_front_z + 0.003), (0.010, 0.022, 0.005), bevel_w=0.001, segs=1, mat_idx=1)
-            pl_hook = [
-                (px + hx_off, 1.490, peg_front_z + 0.001),
-                (px + hx_off, 1.490, peg_front_z + 0.027),
-                (px + hx_off, 1.496, peg_front_z + 0.036),
-                (px + hx_off, 1.508, peg_front_z + 0.039),
-            ]
-            bm_tube_gltf(bm, pl_hook, 0.0028, segs=8, mat_idx=1)
-        # Thick 14mm forged box-joint pivot hub & proud center steel rivet
-        bm_cyl(bm, (px, 1.505, pz), 0.0125, 0.0125, 0.014, axis="Z", segs=16, mat_idx=1)
-        bm_cyl(bm, (px, 1.505, pz + 0.008), 0.0052, 0.0052, 0.004, axis="Z", segs=12, mat_idx=0)
-        # Distinct 11mm-thick 3D forged jaws per plier type (wide slip-joint / long needle-nose / angled diagonal cutter)
-        jaw_len = 0.088 if idx_p == 1 else (0.062 if idx_p == 2 else 0.074)
-        jaw_w = 0.0085 if idx_p == 1 else (0.0135 if idx_p == 2 else 0.0115)
-        jaw_y = 1.505 + jaw_len * 0.56
-        bm_beveled_box(bm, (px - 0.008, jaw_y, pz), (jaw_w, jaw_len, 0.0115), rot_euler_gltf=(0, 0, -0.09), bevel_w=0.0024, segs=2, mat_idx=0)
-        bm_beveled_box(bm, (px + 0.008, jaw_y, pz), (jaw_w, jaw_len, 0.0115), rot_euler_gltf=(0, 0, +0.09), bevel_w=0.0024, segs=2, mat_idx=0)
-        # Thick 16-18mm contoured ergonomic dipped handles + molded thumb-guard collars!
-        hmat = 2 if idx_p == 0 else (5 if idx_p == 1 else 3)
-        for hs in (-1.0, +1.0):
-            bm_beveled_box(bm, (px + hs * 0.012, 1.472, pz), (0.017, 0.012, 0.0175), rot_euler_gltf=(0, 0, -hs * 0.14), bevel_w=0.003, segs=2, mat_idx=hmat)
-            grip_pts = [
-                (px + hs * 0.012, 1.470, pz),
-                (px + hs * 0.022, 1.425, pz + 0.002),
-                (px + hs * 0.024, 1.375, pz + 0.001),
-                (px + hs * 0.018, 1.335, pz - 0.002),
-            ]
-            bm_tube_gltf(bm, grip_pts, 0.0085, segs=12, mat_idx=hmat)
-    # Heavy-Duty Steel Screwdriver Rack Bar on 28mm 3D Stand-Off Brackets + 7 Chunky 3D Fluted Screwdrivers!
+            bm_beveled_box(bm, (rx_p + hx_off, wy_top + 0.008, peg_front_z + 0.003), (0.010, 0.022, 0.005), bevel_w=0.001, segs=1, mat_idx=0)
+            bm_tube_gltf(bm, [
+                (rx_p + hx_off, wy_top, peg_front_z + 0.001),
+                (rx_p + hx_off, wy_top, peg_front_z + 0.026),
+                (rx_p + hx_off, wy_top + 0.010, peg_front_z + 0.035),
+            ], 0.0026, segs=8, mat_idx=0)
+        r_h = 0.246 * sc_r
+        peg_parts.append(
+            import_polyhaven_asset(
+                "ratchet_wrench",
+                target_parent_or_name=f"_ph_peg_ratchet_{idx_r}",
+                target_bbox_size_or_scale=sc_r,
+                location=(rx_p, wy_top - r_h + 0.022, peg_front_z + 0.029),
+                rotation_euler=(0.0, 0.0, math.radians(-90.0)),
+                decimate_ratio=0.15,
+                max_tex_res=384,
+            )
+        )
+
+    # Lower Row Left: 2 Real Scanned Insulated-Grip Pliers (pliers) on Twin 3D Steel J-Hooks!
+    for idx_p, (px_p, sc_p, tilt_p) in enumerate(((-0.56, 1.08, -2.5), (-0.34, 0.90, 3.0))):
+        for hx_off in (-0.018, +0.018):
+            bm_beveled_box(bm, (px_p + hx_off, 1.495, peg_front_z + 0.003), (0.010, 0.022, 0.005), bevel_w=0.001, segs=1, mat_idx=0)
+            bm_tube_gltf(bm, [
+                (px_p + hx_off, 1.490, peg_front_z + 0.001),
+                (px_p + hx_off, 1.490, peg_front_z + 0.027),
+                (px_p + hx_off, 1.496, peg_front_z + 0.036),
+                (px_p + hx_off, 1.508, peg_front_z + 0.039),
+            ], 0.0028, segs=8, mat_idx=0)
+        p_h = 0.180 * sc_p
+        peg_parts.append(
+            import_polyhaven_asset(
+                "pliers",
+                target_parent_or_name=f"_ph_peg_pliers_{idx_p}",
+                target_bbox_size_or_scale=sc_p,
+                location=(px_p, 1.515 - p_h * 0.72, peg_front_z + 0.028),
+                rotation_euler=(0.0, math.radians(tilt_p), 0.0),
+                decimate_ratio=0.22,
+                max_tex_res=384,
+            )
+        )
+
+    # Lower Row Right: Steel Screwdriver Rack Bar + 5 Real Scanned Screwdrivers (screwdrivers_02_a & screwdrivers_02_b)!
     rack_z = peg_front_z + 0.032
-    bm_beveled_box(bm, (0.36, 1.495, rack_z), (0.68, 0.018, 0.040), bevel_w=0.0025, segs=1, mat_idx=1)
+    bm_beveled_box(bm, (0.36, 1.495, rack_z), (0.68, 0.018, 0.040), bevel_w=0.0025, segs=1, mat_idx=0)
     for br_x in (+0.04, +0.36, +0.68):
-        bm_beveled_box(bm, (br_x, 1.505, peg_front_z + 0.016), (0.014, 0.036, 0.032), bevel_w=0.002, segs=1, mat_idx=1)
-    sd_mats = [2, 4, 3, 5, 2, 4, 3]
-    for k in range(7):
-        sx = 0.08 + k * 0.092
-        sz_sd = rack_z + 0.002  # 34mm proud of pegboard face!
-        h_col = sd_mats[k]
-        # Steel rack collar ring cradling screwdriver bolster
-        bm_cyl(bm, (sx, 1.495, sz_sd), 0.0115, 0.0115, 0.014, axis="Y", segs=12, mat_idx=1)
-        # Contoured waisted bolster + chunky 28-30mm diameter fluted 3D handle (6 deep longitudinal grip flutes!)
-        bm_cyl(bm, (sx, 1.518, sz_sd), 0.0095, 0.0145, 0.028, axis="Y", segs=16, mat_idx=3)
-        bm_cyl(bm, (sx, 1.572, sz_sd), 0.0150, 0.0165, 0.088, axis="Y", segs=16, mat_idx=h_col)
-        bm_cyl(bm, (sx, 1.622, sz_sd), 0.0160, 0.010, 0.016, axis="Y", segs=16, mat_idx=h_col)
-        for fl in range(6):
-            fa = fl * (math.pi / 3.0)
-            bm_cyl(bm, (sx + 0.0146 * math.cos(fa), 1.572, sz_sd + 0.0146 * math.sin(fa)), 0.0028, 0.0028, 0.076, axis="Y", segs=6, mat_idx=3 if h_col != 3 else 2)
-        # Hardened chrome-vanadium steel shaft + sculpted flat/Phillips precision tip
-        sh_len = 0.145 + 0.018 * k
-        bm_cyl(bm, (sx, 1.495 - sh_len * 0.5, sz_sd), 0.0040, 0.0040, sh_len, axis="Y", segs=10, mat_idx=0)
-        bm_beveled_box(bm, (sx, 1.495 - sh_len - 0.007, sz_sd), (0.0080, 0.016, 0.0032), bevel_w=0.0008, segs=1, mat_idx=1)
-    objs.append(finish_obj(
-        "pegboard_tools", bm,
-        [mats["brushed_stainless"], mats["dark_iron"], mats["tool_red"], mats["rubber_black"], mats["handle_amber"], mats["handle_blue"]],
-        uv_scale=4.5, smooth_angle=35.0
-    ))
+        bm_beveled_box(bm, (br_x, 1.505, peg_front_z + 0.016), (0.014, 0.036, 0.032), bevel_w=0.002, segs=1, mat_idx=0)
+    sd_specs = [
+        ("screwdrivers_02_a", 0.10, 1.06, 0.270),
+        ("screwdrivers_02_b", 0.23, 1.04, 0.220),
+        ("screwdrivers_02_a", 0.36, 0.96, 0.270),
+        ("screwdrivers_02_b", 0.49, 0.94, 0.220),
+        ("screwdrivers_02_a", 0.62, 0.86, 0.270),
+    ]
+    for k, (sub_sd, sx_sd, sc_sd, base_len) in enumerate(sd_specs):
+        bm_cyl(bm, (sx_sd, 1.495, rack_z + 0.002), 0.0115, 0.0115, 0.014, axis="Y", segs=12, mat_idx=0)
+        # screwdrivers_02 lies along Y with handle at +Y; Rx=+90 stands handle at top (+Z) & steel shaft pointing down!
+        peg_parts.append(
+            import_polyhaven_asset(
+                "screwdrivers_02",
+                target_parent_or_name=f"_ph_peg_sd_{k}",
+                target_bbox_size_or_scale=sc_sd,
+                location=(sx_sd, 1.515, rack_z + 0.002),
+                rotation_euler=(math.radians(90.0), 0.0, 0.0),
+                decimate_ratio=0.26,
+                max_tex_res=384,
+                include_submeshes=[sub_sd],
+                pivot_z_override=0.0,
+            )
+        )
+
+    peg_frame_obj = finish_obj("pegboard_frame_hooks", bm, [mats["dark_iron"]], uv_scale=4.5, smooth_angle=35.0)
+    objs.append(_join_objects_into("pegboard_tools", [peg_frame_obj] + peg_parts, loc_gltf=(0.0, 0.0, 0.0)))
 
     # Interactive Classic Putty-Beige Wall Telephone (prop_phone + prop_phone_handset)
     bm = bmesh.new()
@@ -4450,247 +4543,167 @@ def build_parked_car(mats):
 # 4. Rich Garage Dressing: Slotted Steel Shelving, Red Rolling Tool Chest (Ajar Drawer!), Billet Bars
 # ---------------------------------------------------------------------------
 def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=False):
-    """Build an industrial slotted angle-iron shelving unit with eclectic, non-cloned garage clutter!"""
-    # Mat indices:
-    # 0=slotted_steel, 1=dark_iron, 2=label_motor_oil, 3=label_brake_cleaner, 4=label_coolant,
-    # 5=label_wd_lube, 6=label_parts_bin, 7=red_shop_rag, 8=cardboard, 9=brushed_alum,
-    # 10=rubber_black, 11=coolant_bottle, 12=brushed_stainless, 13=rag_cloth,
-    # 14=label_spray_white, 15=label_jug_gray, 16=tool_red, 17=oil_yellow, 18=oil_white
+    """
+    Build an authentic weathered steel garage shelving unit from real CC0 Poly Haven
+    laser-scanned `worn_metal_rack` stocked on every tier with real scanned
+    `lubricant_spray`, `spray_paint_bottles`, `oil_tin`, `plastic_bottle_gallon`,
+    `cardboard_box_01`, 6061 aluminum billet stock, and folded shop rags.
+    Exact shelf deck heights (glTF Y): floor=0.000, S1=0.430, S2=0.920, S3=1.410, S4=1.900.
+    """
+    parts = []
+    # Real laser-scanned weathered industrial shelving rack (scaled to 1.025m W x 0.480m D x 1.900m H)
+    rack_obj = import_polyhaven_asset(
+        "worn_metal_rack",
+        target_parent_or_name=f"_ph_rack_{name}",
+        target_bbox_size_or_scale=(1.12, 0.80, 1.00),
+        location=(0.0, 0.0, 0.0),
+        rotation_euler=(0.0, 0.0, 0.0),
+        decimate_ratio=0.38,
+        max_tex_res=512,
+    )
+    parts.append(rack_obj)
+
+    def _add_ph(asset_name, tag, scale, pos_gltf, yaw_d=0.0, rx_d=0.0, ry_d=0.0, decimate=1.0, submeshes=None):
+        parts.append(
+            import_polyhaven_asset(
+                asset_name,
+                target_parent_or_name=f"_ph_{name}_{tag}",
+                target_bbox_size_or_scale=scale,
+                location=pos_gltf,
+                rotation_euler=(math.radians(rx_d), math.radians(ry_d), math.radians(yaw_d)),
+                decimate_ratio=decimate,
+                max_tex_res=384,
+                include_submeshes=submeshes,
+            )
+        )
+
+    # 6061 Aluminum Billet Stock & Folded Shop Rags on Shelf 1 (y=0.430) + Rags on Shelves 2/3
     bm = bmesh.new()
+    s1_y = 0.430
+    bm_beveled_box(bm, (-0.16, s1_y + 0.024, +0.09), (0.62, 0.048, 0.062), rot_euler_gltf=(0, 0.06, 0), bevel_w=0.003, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (-0.10, s1_y + 0.026, -0.02), (0.70, 0.052, 0.068), rot_euler_gltf=(0, -0.04, 0), bevel_w=0.003, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (-0.18, s1_y + 0.022, -0.11), (0.56, 0.044, 0.056), rot_euler_gltf=(0, 0.05, 0), bevel_w=0.003, segs=1, mat_idx=0)
+    bm_beveled_box(bm, (-0.12, s1_y + 0.072, +0.03), (0.58, 0.044, 0.058), rot_euler_gltf=(0, -0.08, 0), bevel_w=0.003, segs=1, mat_idx=0)
+    bm_cyl(bm, (-0.18, s1_y + 0.070, -0.09), 0.025, 0.025, 0.50, axis="X", segs=18, rot_euler_gltf=(0, 0.10, 0), mat_idx=0)
+    rag_pre_faces = set(bm.faces)
+    if bay_variant:
+        _add_sculpted_folded_rag(bm, +0.16, 0.920, +0.03, 0.095, 0.082, 6.2, midx=1, yaw_deg=-15.0, thickness=0.0085, nx=10, nz=8)
+        _add_sculpted_folded_rag(bm, +0.07, 1.410, +0.05, 0.088, 0.072, 2.7, midx=2, yaw_deg=14.0, thickness=0.0075, nx=10, nz=8)
+    else:
+        _add_sculpted_folded_rag(bm, +0.32, s1_y, +0.02, 0.105, 0.088, 3.1, midx=2, yaw_deg=18.0, thickness=0.009, nx=10, nz=8)
+    rag_faces = set(bm.faces) - rag_pre_faces
     uv_l = bm.loops.layers.uv.verify()
-
-    # True L-section slotted angle-iron corner posts (2 orthogonal flanges per corner!) + rubber foot pads
-    post_h = 2.04
-    for ux in (-0.54, +0.54):
-        sx_sign = 1.0 if ux > 0 else -1.0
-        for uz in (-0.23, +0.23):
-            sz_sign = 1.0 if uz > 0 else -1.0
-            bm_box(bm, (ux - sx_sign * 0.017, post_h * 0.5, uz), (0.038, post_h, 0.005), mat_idx=0)
-            bm_box(bm, (ux, post_h * 0.5, uz - sz_sign * 0.017), (0.005, post_h, 0.038), mat_idx=0)
-            bm_box(bm, (ux - sx_sign * 0.006, 0.006, uz - sz_sign * 0.006), (0.044, 0.012, 0.044), mat_idx=10)
-
-    # 5 thin flanged dark-steel sheet-metal shelf trays + corner gusset bolts at every tier
-    shelf_ys = [0.16, 0.64, 1.14, 1.62, 2.02]
-    for sy in shelf_ys:
-        bm_box(bm, (0.0, sy, 0.0), (1.08, 0.010, 0.45), mat_idx=1)
-        bm_box(bm, (0.0, sy - 0.010, +0.228), (1.09, 0.028, 0.006), mat_idx=0)
-        bm_box(bm, (0.0, sy - 0.010, -0.228), (1.09, 0.028, 0.006), mat_idx=0)
-        bm_box(bm, (-0.542, sy - 0.010, 0.0), (0.006, 0.028, 0.46), mat_idx=0)
-        bm_box(bm, (+0.542, sy - 0.010, 0.0), (0.006, 0.028, 0.46), mat_idx=0)
-        for ux in (-0.525, +0.525):
-            bm_cyl(bm, (ux, sy - 0.010, +0.233), 0.005, 0.005, 0.006, axis="Z", segs=6, mat_idx=12)
-
-    def _add_labeled_bin(bx, by, bz, sx, sy, sz, top_half=True, yaw_b=0.0):
-        rad_b = math.radians(yaw_b)
-        bm_beveled_box(bm, (bx, by, bz), (sx, sy, sz), rot_euler_gltf=(0, rad_b, 0), bevel_w=0.005, segs=1, mat_idx=8)
-        c_b, s_b = math.cos(rad_b), math.sin(rad_b)
-        off_z = sz * 0.5 + 0.004
-        faces = bm_box(bm, (bx - off_z * s_b, by, bz + off_z * c_b), (sx * 0.80, sy * 0.72, 0.004), rot_euler_gltf=(0, rad_b, 0), mat_idx=6)
-        v0, v1 = (0.52, 0.98) if top_half else (0.02, 0.48)
-        inv_m = (Matrix.Translation(g2b(bx - off_z * s_b, by, bz + off_z * c_b)) @ Matrix.Rotation(rad_b, 4, "Z")).inverted()
-        for f in faces:
-            for lp in f.loops:
-                lv = inv_m @ lp.vert.co
-                uu = np.clip(lv.x / max(sx * 0.80, 1e-4) + 0.5, 0.0, 1.0)
-                vv = v0 + (v1 - v0) * np.clip(lv.z / max(sy * 0.72, 1e-4) + 0.5, 0.0, 1.0)
-                lp[uv_l].uv = (uu, vv)
-
-    # Shelf 1 (y=0.165): De-cloned bottom shelf (angled oil jug, open cardboard box, dusty gray antifreeze jug!)
-    if bay_variant:
-        bm_labeled_jug(bm, (-0.37, 0.292, 0.04), (0.165, 0.242, 0.105), mat_idx=2, cap_mat_idx=17, yaw_deg=26.0)
-        # Open-flap cardboard parts carton angled slightly casually
-        _add_labeled_bin(-0.02, 0.275, 0.01, 0.30, 0.20, 0.32, top_half=True, yaw_b=-8.0)
-        bm_box(bm, (-0.02, 0.395, -0.14), (0.29, 0.008, 0.14), rot_euler_gltf=(-0.65, -0.14, 0), mat_idx=8)
-        bm_labeled_jug(bm, (+0.34, 0.300, -0.02), (0.185, 0.262, 0.120), mat_idx=15, cap_mat_idx=10, yaw_deg=-34.0)
-    else:
-        _add_labeled_bin(-0.34, 0.285, 0.03, 0.29, 0.22, 0.36, top_half=True, yaw_b=6.0)
-        _add_labeled_bin(+0.02, 0.278, -0.01, 0.28, 0.205, 0.34, top_half=False, yaw_b=-9.0)
-        bm_labeled_jug(bm, (+0.36, 0.295, 0.02), (0.175, 0.252, 0.112), mat_idx=15, cap_mat_idx=11, yaw_deg=-22.0)
-
-    # Shelf 2 (y=0.645): Uneven Cut 6061 Aluminum Extrusions & Billet Stock + Folded Shop Rags!
-    bm_beveled_box(bm, (-0.11, 0.674, +0.10), (0.76, 0.048, 0.064), rot_euler_gltf=(0, 0.07, 0), bevel_w=0.003, segs=1, mat_idx=9)
-    bm_beveled_box(bm, (-0.02, 0.676, -0.02), (0.86, 0.052, 0.070), rot_euler_gltf=(0, -0.04, 0), bevel_w=0.003, segs=1, mat_idx=9)
-    bm_beveled_box(bm, (-0.16, 0.672, -0.12), (0.64, 0.044, 0.058), rot_euler_gltf=(0, 0.05, 0), bevel_w=0.003, segs=1, mat_idx=9)
-    bm_beveled_box(bm, (-0.08, 0.724, +0.04), (0.68, 0.044, 0.060), rot_euler_gltf=(0, -0.09, 0), bevel_w=0.003, segs=1, mat_idx=9)
-    bm_cyl(bm, (-0.14, 0.722, -0.09), 0.026, 0.026, 0.58, axis="X", segs=20, rot_euler_gltf=(0, 0.11, 0), mat_idx=9)
-    # Softly folded crumpled rag & red rag stack on right edge of shelf 2
-    if bay_variant:
-        _add_sculpted_folded_rag(bm, +0.36, 0.650, +0.04, 0.11, 0.09, 3.1, midx=13, yaw_deg=22.0, thickness=0.009)
-    else:
-        for rk in range(3):
-            bm_beveled_box(bm, (+0.38, 0.664 + rk * 0.024, 0.02 + rk * 0.01), (0.17, 0.021, 0.21), rot_euler_gltf=(0, 0.18 * math.sin(rk + 0.5), 0), bevel_w=0.007, segs=2, mat_idx=7)
-
-    # Shelf 3 (y=1.145): Eclectic Non-Cloned Mix (varied cans, different labels/angles/caps, one lying sideways, rag & parts tray!)
-    if bay_variant:
-        # Irregular organic cluster matching ref_garage_car_bay_and_shelves (ZERO soldier-row clones!)
-        bm_labeled_can(bm, (-0.36, 1.150 + 0.105, 0.07), 0.035, 0.21, mat_idx=14, cap_mat_idx=16, yaw_deg=38.0)
-        bm_labeled_can(bm, (-0.23, 1.150 + 0.088, -0.04), 0.032, 0.176, mat_idx=5, cap_mat_idx=17, yaw_deg=-64.0)
-        # Aerosol spray can lying horizontally on its side!
-        bm_cyl(bm, (-0.06, 1.184, 0.08), 0.033, 0.033, 0.185, axis="X", segs=18, rot_euler_gltf=(0, 0.34, 0), mat_idx=3)
-        bm_cyl(bm, (+0.04, 1.184, 0.048), 0.022, 0.019, 0.024, axis="X", segs=14, rot_euler_gltf=(0, 0.34, 0), mat_idx=10)
-        _add_sculpted_folded_rag(bm, +0.16, 1.150, +0.02, 0.095, 0.085, 6.2, midx=13, yaw_deg=-15.0, thickness=0.0085)
-        bm_beveled_box(bm, (+0.36, 1.184, -0.02), (0.28, 0.064, 0.26), rot_euler_gltf=(0, -0.14, 0), bevel_w=0.006, segs=1, mat_idx=1)
-        for kb in range(3):
-            bm_cyl(bm, (+0.30 + kb * 0.055, 1.220, -0.02 + (kb % 2) * 0.03), 0.020, 0.020, 0.058, axis="Z", segs=14, mat_idx=9)
-    else:
-        bm_labeled_can(bm, (-0.40, 1.150 + 0.112, 0.06), 0.036, 0.224, mat_idx=3, cap_mat_idx=10, yaw_deg=-22.0)
-        bm_labeled_can(bm, (-0.28, 1.150 + 0.096, -0.02), 0.033, 0.192, mat_idx=14, cap_mat_idx=18, yaw_deg=48.0)
-        bm_labeled_can(bm, (-0.15, 1.150 + 0.106, 0.09), 0.034, 0.212, mat_idx=5, cap_mat_idx=16, yaw_deg=-52.0)
-        bm_labeled_can(bm, (-0.01, 1.150 + 0.118, -0.03), 0.037, 0.236, mat_idx=14, cap_mat_idx=10, yaw_deg=115.0)
-        bm_beveled_box(bm, (+0.30, 1.185, 0.02), (0.34, 0.070, 0.28), rot_euler_gltf=(0, 0.08, 0), bevel_w=0.006, segs=1, mat_idx=1)
-        for kb in range(3):
-            bm_cyl(bm, (+0.24 + kb * 0.06, 1.225, 0.02), 0.022, 0.022, 0.065, axis="Z", segs=14, mat_idx=9)
-
-    # Shelf 4 (y=1.625): Varied Motor Oil Jugs (different angles, heights & types) + Mixed Cans + Rag!
-    if bay_variant:
-        bm_labeled_jug(bm, (-0.39, 1.752, 0.03), (0.165, 0.248, 0.108), mat_idx=2, cap_mat_idx=10, yaw_deg=32.0)
-        bm_labeled_jug(bm, (-0.19, 1.744, -0.03), (0.158, 0.232, 0.102), mat_idx=15, cap_mat_idx=17, yaw_deg=-42.0)
-        _add_sculpted_folded_rag(bm, +0.02, 1.630, +0.06, 0.088, 0.072, 2.7, midx=7, yaw_deg=14.0, thickness=0.007)
-        bm_labeled_can(bm, (+0.22, 1.734, 0.05), 0.035, 0.212, mat_idx=5, cap_mat_idx=16, yaw_deg=55.0)
-        bm_labeled_can(bm, (+0.35, 1.748, -0.02), 0.038, 0.238, mat_idx=14, cap_mat_idx=18, yaw_deg=-18.0)
-        bm_labeled_can(bm, (+0.45, 1.730, +0.03), 0.033, 0.202, mat_idx=14, cap_mat_idx=10, yaw_deg=142.0)
-    else:
-        bm_labeled_jug(bm, (-0.38, 1.755, 0.03), (0.172, 0.252, 0.112), mat_idx=2, cap_mat_idx=10, yaw_deg=18.0)
-        bm_labeled_jug(bm, (-0.16, 1.746, -0.03), (0.162, 0.236, 0.104), mat_idx=15, cap_mat_idx=17, yaw_deg=-35.0)
-        bm_labeled_jug(bm, (+0.07, 1.758, 0.04), (0.178, 0.258, 0.114), mat_idx=4, cap_mat_idx=11, yaw_deg=24.0)
-        bm_labeled_can(bm, (+0.28, 1.742, 0.05), 0.037, 0.226, mat_idx=14, cap_mat_idx=16, yaw_deg=-48.0)
-        bm_labeled_can(bm, (+0.42, 1.736, -0.02), 0.034, 0.210, mat_idx=5, cap_mat_idx=12, yaw_deg=68.0)
-
-    # Top shelf (y=2.025): Weathered Stock Carton + Crumpled Tarp/Rag + Spare Parts Tray
-    _add_labeled_bin(-0.22, 2.17, 0.02, 0.42, 0.26, 0.34, top_half=False, yaw_b=7.0)
-    bm_beveled_box(bm, (+0.28, 2.13, -0.02), (0.34, 0.19, 0.32), rot_euler_gltf=(0, -0.14, 0), bevel_w=0.008, segs=1, mat_idx=8)
-
-    # Box-project ONLY non-labeled shelf structural faces so custom label UVs stay 100% crisp!
-    labeled_mats = {2, 3, 4, 5, 6, 14, 15}
     for f in bm.faces:
-        if f.material_index not in labeled_mats:
+        if f not in rag_faces:
             n = f.normal
             ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
             for lp in f.loops:
                 v = lp.vert.co
                 if ax >= ay and ax >= az:
-                    lp[uv_l].uv = (v.y * 1.6, v.z * 1.6)
+                    lp[uv_l].uv = (v.y * 1.8, v.z * 1.8)
                 elif ay >= ax and ay >= az:
-                    lp[uv_l].uv = (v.x * 1.6, v.z * 1.6)
+                    lp[uv_l].uv = (v.x * 1.8, v.z * 1.8)
                 else:
-                    lp[uv_l].uv = (v.x * 1.6, v.y * 1.6)
+                    lp[uv_l].uv = (v.x * 1.8, v.y * 1.8)
+    parts.append(finish_obj(f"_ph_{name}_billets", bm, [mats["brushed_alum"], mats["rag_cloth"], mats["red_shop_rag"]], smooth_angle=35.0, custom_uv=True))
 
-    obj_shelf = finish_obj(
-        name,
-        bm,
-        [mats["slotted_steel"], mats["dark_iron"], mats["label_motor_oil"], mats["label_brake_cleaner"],
-         mats["label_coolant"], mats["label_wd_lube"], mats["label_parts_bin"], mats["red_shop_rag"],
-         mats["cardboard"], mats["brushed_alum"], mats["rubber_black"], mats["coolant_bottle"],
-         mats["brushed_stainless"], mats["rag_cloth"], mats["label_spray_white"], mats["label_jug_gray"],
-         mats["tool_red"], mats["oil_yellow"], mats["oil_white"]],
-        loc_gltf=loc_gltf,
-        smooth_angle=38.0,
-        custom_uv=True,
-    )
-    obj_shelf.rotation_euler = (0.0, 0.0, math.radians(yaw_deg))
-    return obj_shelf
+    if bay_variant:
+        # Floor under Shelf 1 (y=0.000): Real scanned cardboard carton + 1-gallon shop bottle!
+        _add_ph("cardboard_box_01", "fl_box", 0.78, (-0.18, 0.000, 0.01), yaw_d=-10.0, decimate=0.06)
+        _add_ph("plastic_bottle_gallon", "fl_jug", 1.00, (+0.28, 0.000, 0.03), yaw_d=-32.0, decimate=0.08)
+
+        # Shelf 1 (y=0.430): 6061 aluminum billet stock (left/mid) + weathered metal oil tin (right)!
+        _add_ph("oil_tin", "s1_oil", 0.96, (+0.34, 0.430, 0.02), yaw_d=22.0, decimate=0.30)
+
+        # Shelf 2 (y=0.920): PH-40 lubricant spray, clean & dirty spray paint cans (one lying on side!), rag, oil tin!
+        _add_ph("lubricant_spray", "s2_lube", 1.06, (-0.34, 0.920, 0.07), yaw_d=28.0, decimate=0.18)
+        _add_ph("spray_paint_bottles", "s2_sp1", 1.00, (-0.21, 0.920, -0.04), yaw_d=-48.0, decimate=0.26, submeshes=["spray_paint_bottles"])
+        _add_ph("spray_paint_bottles", "s2_sp2_side", 0.96, (-0.02, 0.953, 0.06), yaw_d=26.0, rx_d=90.0, decimate=0.26, submeshes=["spray_paint_bottles_dirty"])
+        _add_ph("oil_tin", "s2_oil", 0.90, (+0.35, 0.920, -0.02), yaw_d=-18.0, decimate=0.30)
+
+        # Shelf 3 (y=1.410): 1-gallon jug, oil tin, red rag, PH-40 lubricant spray, dirty spray paint can!
+        _add_ph("plastic_bottle_gallon", "s3_jug", 0.96, (-0.34, 1.410, 0.02), yaw_d=24.0, decimate=0.08)
+        _add_ph("oil_tin", "s3_oil", 1.02, (-0.12, 1.410, -0.03), yaw_d=-35.0, decimate=0.30)
+        _add_ph("lubricant_spray", "s3_lube", 0.98, (+0.25, 1.410, 0.05), yaw_d=52.0, decimate=0.18)
+        _add_ph("spray_paint_bottles", "s3_sp", 1.02, (+0.39, 1.410, -0.02), yaw_d=-15.0, decimate=0.26, submeshes=["spray_paint_bottles_dirty"])
+
+        # Top Shelf 4 (y=1.900): Taped cardboard parts carton + spare 1-gallon jug!
+        _add_ph("cardboard_box_01", "s4_box", 0.76, (-0.18, 1.900, 0.01), yaw_d=8.0, decimate=0.06)
+        _add_ph("plastic_bottle_gallon", "s4_jug", 0.92, (+0.26, 1.900, -0.02), yaw_d=-44.0, decimate=0.08)
+    else:
+        # Back-Right Garage Shelving (visible in Hero FP shot!)
+        _add_ph("cardboard_box_01", "fl_box", 0.82, (-0.16, 0.000, 0.02), yaw_d=6.0, decimate=0.06)
+        _add_ph("oil_tin", "fl_oil", 1.05, (+0.28, 0.000, 0.03), yaw_d=-24.0, decimate=0.30)
+
+        _add_ph("spray_paint_bottles", "s2_sp1", 1.00, (-0.36, 0.920, 0.05), yaw_d=-18.0, decimate=0.26, submeshes=["spray_paint_bottles"])
+        _add_ph("lubricant_spray", "s2_lube1", 1.04, (-0.22, 0.920, -0.02), yaw_d=40.0, decimate=0.18)
+        _add_ph("spray_paint_bottles", "s2_sp2", 0.98, (-0.06, 0.920, 0.07), yaw_d=-55.0, decimate=0.26, submeshes=["spray_paint_bottles_dirty"])
+        _add_ph("oil_tin", "s2_oil", 0.94, (+0.14, 0.920, -0.02), yaw_d=14.0, decimate=0.30)
+        _add_ph("lubricant_spray", "s2_lube2", 0.96, (+0.34, 0.920, 0.03), yaw_d=110.0, decimate=0.18)
+
+        _add_ph("plastic_bottle_gallon", "s3_jug1", 1.00, (-0.33, 1.410, 0.03), yaw_d=16.0, decimate=0.08)
+        _add_ph("oil_tin", "s3_oil", 1.04, (-0.10, 1.410, -0.02), yaw_d=-28.0, decimate=0.30)
+        _add_ph("plastic_bottle_gallon", "s3_jug2", 0.92, (+0.14, 1.410, 0.04), yaw_d=-18.0, decimate=0.08)
+        _add_ph("spray_paint_bottles", "s3_sp", 1.02, (+0.36, 1.410, 0.02), yaw_d=42.0, decimate=0.26, submeshes=["spray_paint_bottles"])
+
+        _add_ph("cardboard_box_01", "s4_box", 0.84, (-0.14, 1.900, 0.01), yaw_d=-6.0, decimate=0.06)
+        _add_ph("oil_tin", "s4_oil", 0.96, (+0.28, 1.900, 0.01), yaw_d=30.0, decimate=0.30)
+
+    return _join_objects_into(name, parts, loc_gltf=loc_gltf, rot_euler=(0.0, 0.0, math.radians(yaw_deg)))
 
 
 def build_garage_dressing(mats):
     objs = []
 
-    # 1A. Back-Right Slotted Angle-Iron Steel Shelving Unit (visible in Hero FP opening shot!)
+    # 1A. Back-Right Real Scanned Weathered Steel Shelving Unit (visible in Hero FP opening shot!)
     objs.append(_build_slotted_shelving_unit("metal_shelving", (2.48, 0.0, -2.52), -24.0, mats, bay_variant=False))
 
-    # 1B. Car-Bay Left-Wall Slotted Angle-Iron Steel Shelving Unit (beside Open-Hood Sedan & Red Tool Chest!)
-    objs.append(_build_slotted_shelving_unit("metal_shelving_bay", (-3.12, 0.0, -1.16), 90.0, mats, bay_variant=True))
+    # 1B. Car-Bay Left-Wall Real Scanned Weathered Steel Shelving Unit (beside Open-Hood Sedan & Red Tool Chest!)
+    objs.append(_build_slotted_shelving_unit("metal_shelving_bay", (-3.14, 0.0, -1.16), 90.0, mats, bay_variant=True))
 
-    # 2. Scuffed Dark-Red Rolling Mechanic's Tool Chest (-3.04, 0.0, -2.26) right beside the Car-Bay Shelving!
-    # Features 4 swivel caster wheel assemblies, tubular red side handle, recessed brushed-aluminum drawer pulls,
-    # a slightly AJAR middle drawer with steel wrenches/sockets inside, and oily crumpled shop rag + wrenches on top!
-    # Mat indices: 0=tool_red, 1=rubber_black, 2=brushed_alum, 3=dark_iron, 4=brushed_stainless, 5=rag_cloth
-    bm = bmesh.new()
-    # 4 heavy swivel caster wheels (top mounting plates + steel caster forks + dark rubber wheels on axles)
-    for cx in (-0.31, +0.31):
-        for cz in (-0.17, +0.17):
-            bm_box(bm, (cx, 0.095, cz), (0.072, 0.008, 0.072), mat_idx=3)
-            bm_box(bm, (cx - 0.022, 0.062, cz), (0.007, 0.062, 0.034), mat_idx=3)
-            bm_box(bm, (cx + 0.022, 0.062, cz), (0.007, 0.062, 0.034), mat_idx=3)
-            bm_cyl(bm, (cx, 0.044, cz), 0.044, 0.044, 0.030, axis="X", segs=18, mat_idx=1)
-            bm_cyl(bm, (cx, 0.044, cz), 0.014, 0.014, 0.036, axis="X", segs=12, mat_idx=2)
-
-    # Outer scuffed red sheet-metal cabinet shell with rounded beveled corners (ZERO razor-sharp edges!)
-    bm_beveled_box(bm, (0.0, 0.51, -0.02), (0.78, 0.82, 0.44), bevel_w=0.016, segs=3, mat_idx=0)
-    # Recessed dark cabinet front inner wall behind drawers
-    bm_box(bm, (0.0, 0.51, +0.198), (0.72, 0.78, 0.016), mat_idx=3)
-    # Rounded beveled left, right, top & bottom red cabinet perimeter frame stile flanges framing the drawer bank
-    bm_beveled_box(bm, (-0.372, 0.51, +0.208), (0.036, 0.82, 0.036), bevel_w=0.009, segs=3, mat_idx=0)
-    bm_beveled_box(bm, (+0.372, 0.51, +0.208), (0.036, 0.82, 0.036), bevel_w=0.009, segs=3, mat_idx=0)
-    bm_beveled_box(bm, (0.0, 0.905, +0.208), (0.78, 0.040, 0.036), bevel_w=0.008, segs=2, mat_idx=0)
-    bm_beveled_box(bm, (0.0, 0.115, +0.208), (0.78, 0.032, 0.036), bevel_w=0.008, segs=2, mat_idx=0)
-    # Dark brand badge plate & cylinder key lock on top header rail
-    bm_box(bm, (0.0, 0.905, +0.228), (0.16, 0.022, 0.005), mat_idx=3)
-    bm_cyl(bm, (+0.29, 0.905, +0.228), 0.009, 0.009, 0.006, axis="Z", segs=12, mat_idx=4)
-
-    # Top recessed rubber tray mat with rolled beveled red sheet-metal lip around 3 sides
-    bm_box(bm, (0.0, 0.922, 0.0), (0.76, 0.010, 0.45), mat_idx=1)
-    bm_beveled_box(bm, (0.0, 0.938, -0.228), (0.78, 0.028, 0.014), bevel_w=0.004, segs=2, mat_idx=0)
-    bm_beveled_box(bm, (-0.384, 0.938, 0.0), (0.014, 0.028, 0.46), bevel_w=0.004, segs=2, mat_idx=0)
-    bm_beveled_box(bm, (+0.384, 0.938, 0.0), (0.014, 0.028, 0.46), bevel_w=0.004, segs=2, mat_idx=0)
-
-    # 7 Horizontal Drawers with full-width Recessed Brushed-Aluminum Pulls (Drawer #3 pulled AJAR +0.165m!)
-    drawer_specs = [
-        (0.21, 0.145, 0.0),
-        (0.35, 0.115, 0.0),
-        (0.47, 0.105, 0.165),
-        (0.58, 0.088, 0.0),
-        (0.675, 0.082, 0.0),
-        (0.77, 0.082, 0.0),
-        (0.848, 0.058, 0.0),
-    ]
-    for dy, dh, ext_z in drawer_specs:
-        fz = 0.214 + ext_z
-        bm_beveled_box(bm, (0.0, dy, fz), (0.70, dh - 0.008, 0.018), bevel_w=0.004, segs=2, mat_idx=0)
-        bm_box(bm, (0.0, dy + dh * 0.28, fz + 0.008), (0.66, 0.022, 0.008), mat_idx=3)
-        bm_beveled_box(bm, (0.0, dy + dh * 0.34, fz + 0.014), (0.67, 0.012, 0.014), bevel_w=0.0025, segs=2, mat_idx=2)
-        if ext_z > 0.02:
-            box_d = ext_z + 0.08
-            cz_box = fz - box_d * 0.5
-            bm_box(bm, (0.0, dy - dh * 0.42, cz_box), (0.68, 0.010, box_d), mat_idx=1)
-            bm_box(bm, (-0.340, dy - 0.004, cz_box), (0.010, dh - 0.014, box_d), mat_idx=0)
-            bm_box(bm, (+0.340, dy - 0.004, cz_box), (0.010, dh - 0.014, box_d), mat_idx=0)
-            bm_box(bm, (-0.349, dy, cz_box), (0.008, 0.028, box_d), mat_idx=4)
-            bm_box(bm, (+0.349, dy, cz_box), (0.008, 0.028, box_d), mat_idx=4)
-            # Messy open-drawer metric socket organizer tray, 3/8" ratchet, wrenches, pliers & screwdrivers!
-            bm_beveled_box(bm, (-0.16, dy - dh * 0.36, fz - 0.048), (0.30, 0.012, 0.056), bevel_w=0.002, segs=1, mat_idx=3)
-            for si in range(11):
-                sr_s = 0.0075 + si * 0.00055
-                sh_s = 0.024 + si * 0.0014
-                bm_cyl(bm, (-0.285 + si * 0.024, dy - dh * 0.34 + sh_s * 0.5, fz - 0.042 + (si % 2) * 0.014), sr_s, sr_s, sh_s, axis="Y", segs=14, mat_idx=4)
-            # 3/8" chrome ratchet wrench + staggered combination box wrenches resting across drawer
-            bm_cyl(bm, (+0.08, dy - dh * 0.30, fz - 0.036), 0.007, 0.006, 0.19, axis="X", segs=12, rot_euler_gltf=(0, 0.18, 0), mat_idx=4)
-            bm_cyl(bm, (-0.01, dy - dh * 0.30, fz - 0.052), 0.016, 0.016, 0.014, axis="Y", segs=14, mat_idx=4)
-            for wi, (wx_d, wz_d, wyaw) in enumerate(((-0.18, 0.02, 0.25), (-0.05, 0.04, -0.18), (+0.11, 0.01, 0.40), (+0.22, 0.03, -0.32), (+0.02, -0.02, 0.08), (+0.18, -0.03, -0.12))):
-                bm_beveled_box(bm, (wx_d, dy - dh * 0.31, fz - 0.082 + wz_d), (0.17, 0.008, 0.016), rot_euler_gltf=(0, wyaw, 0), bevel_w=0.002, segs=1, mat_idx=4)
-            # Needle-nose pliers with dipped blue handles + fluted amber & blue screwdrivers
-            bm_cyl(bm, (+0.23, dy - dh * 0.29, fz - 0.052), 0.0055, 0.0055, 0.085, axis="X", segs=10, rot_euler_gltf=(0, 0.38, 0), mat_idx=7)
-            bm_cyl(bm, (+0.23, dy - dh * 0.29, fz - 0.064), 0.0055, 0.0055, 0.085, axis="X", segs=10, rot_euler_gltf=(0, 0.16, 0), mat_idx=7)
-            bm_cyl(bm, (+0.18, dy - dh * 0.29, fz - 0.048), 0.013, 0.012, 0.095, axis="X", segs=12, rot_euler_gltf=(0, 0.22, 0), mat_idx=6)
-            bm_cyl(bm, (+0.06, dy - dh * 0.29, fz - 0.068), 0.004, 0.004, 0.14, axis="X", segs=8, rot_euler_gltf=(0, 0.22, 0), mat_idx=4)
-            bm_cyl(bm, (-0.10, dy - dh * 0.29, fz - 0.095), 0.012, 0.011, 0.088, axis="X", segs=12, rot_euler_gltf=(0, -0.30, 0), mat_idx=7)
-
-    # Tubular Red Side Push-Handle Bar on right side of tool chest (+X side!)
-    bm_tube_gltf(bm, [(+0.39, 0.85, -0.15), (+0.455, 0.85, -0.15), (+0.455, 0.85, +0.15), (+0.39, 0.85, +0.15)], 0.012, segs=12, mat_idx=0)
-
-    # Top-mat Dressing: 3 Brushed-Steel Combination Wrenches + Thick Softly Subdivided Folded Canvas Shop Rag!
-    for wx_t, wz_t, wlen_t, wyaw_t in ((-0.20, 0.05, 0.22, 0.14), (-0.12, -0.05, 0.18, -0.22), (+0.22, 0.08, 0.20, 0.48)):
-        bm_beveled_box(bm, (wx_t, 0.932, wz_t), (wlen_t, 0.007, 0.015), rot_euler_gltf=(0, wyaw_t, 0), bevel_w=0.002, segs=1, mat_idx=4)
-        bm_cyl(bm, (wx_t + math.cos(wyaw_t) * wlen_t * 0.48, 0.932, wz_t - math.sin(wyaw_t) * wlen_t * 0.48), 0.015, 0.015, 0.008, axis="Y", segs=12, mat_idx=4)
-    _add_sculpted_folded_rag(bm, +0.09, 0.927, -0.02, 0.115, 0.092, 5.4, midx=5, yaw_deg=14.0, thickness=0.0085)
-
-    obj_chest = finish_obj(
-        "red_tool_chest", bm,
-        [mats["tool_red"], mats["rubber_black"], mats["brushed_alum"], mats["dark_iron"],
-         mats["brushed_stainless"], mats["rag_cloth"], mats["handle_amber"], mats["handle_blue"]],
-        loc_gltf=(-3.04, 0.0, -2.26), uv_scale=2.2, smooth_angle=42.0
+    # 2. Real CC0 Poly Haven Red Mechanic's Tool Chest (red_tool_chest <- metal_tool_chest, hero 1024px!)
+    # Seated flush on concrete floor (y=0.0) beside car-bay shelving, with scanned combination_wrench,
+    # ratchet_wrench & folded red shop rag resting cleanly inside the open top tray (tray floor y=0.362m)!
+    chest_scale = 1.40
+    tray_y = 0.274 * chest_scale  # exact top tray interior deck height = 0.3836m
+    chest_body = import_polyhaven_asset(
+        "metal_tool_chest",
+        target_parent_or_name="_ph_tool_chest_body",
+        target_bbox_size_or_scale=chest_scale,
+        location=(0.0, 0.0, 0.0),
+        rotation_euler=(0.0, 0.0, 0.0),
+        decimate_ratio=0.34,
+        max_tex_res=1024,
     )
-    obj_chest.rotation_euler = (0.0, 0.0, math.radians(84.0))
-    objs.append(obj_chest)
+    chest_wrench = import_polyhaven_asset(
+        "combination_wrench",
+        target_parent_or_name="_ph_chest_wrench",
+        target_bbox_size_or_scale=0.95,
+        location=(-0.16, tray_y + 0.002, 0.04),
+        rotation_euler=(0.0, 0.0, math.radians(72.0)),
+        decimate_ratio=0.24,
+        max_tex_res=384,
+    )
+    chest_ratchet = import_polyhaven_asset(
+        "ratchet_wrench",
+        target_parent_or_name="_ph_chest_ratchet",
+        target_bbox_size_or_scale=1.00,
+        location=(+0.06, tray_y + 0.022, 0.02),
+        rotation_euler=(math.radians(90.0), 0.0, math.radians(-105.0)),
+        decimate_ratio=0.15,
+        max_tex_res=384,
+    )
+    rag_bm = bmesh.new()
+    _add_sculpted_folded_rag(rag_bm, +0.22, tray_y + 0.001, 0.03, 0.115, 0.090, 5.4, midx=0, yaw_deg=14.0, thickness=0.0085, nx=10, nz=8)
+    chest_rag = finish_obj("_ph_chest_rag", rag_bm, [mats["red_shop_rag"]], smooth_angle=42.0, custom_uv=True)
+    objs.append(
+        _join_objects_into(
+            "red_tool_chest",
+            [chest_body, chest_wrench, chest_ratchet, chest_rag],
+            loc_gltf=(-2.98, 0.0, -2.14),
+            rot_euler=(0.0, 0.0, math.radians(78.0)),
+        )
+    )
 
     # 3. Extra Authentic Garage Storytelling Props:
     # Jack Stands (pair), Oil Drain Pan under car, Floor Coiled Yellow Extension Cord, Oscillating Metal Floor Fan,
@@ -4707,8 +4720,8 @@ def build_garage_dressing(mats):
     bm_cyl(bm, (3.26, 1.46, 0.05), 0.022, 0.022, 0.06, axis="Y", segs=12, mat_idx=1)
     bm_box(bm, (3.26, 1.48, 0.10), (0.02, 0.015, 0.10), mat_idx=1)
 
-    # 3C. Pair of Grounded Heavy-Duty Red Steel Jack Stands neatly stowed beside tool chest (-2.74, 0.0, -2.14) & (-2.50, 0.0, -2.32)
-    for jx, jz, jyaw in ((-2.74, -2.14, 0.35), (-2.50, -2.32, -0.45)):
+    # 3C. Pair of Grounded Heavy-Duty Red Steel Jack Stands neatly stowed clear of tool chest
+    for jx, jz, jyaw in ((-2.52, -2.18, 0.35), (-2.28, -2.42, -0.45)):
         c_y, s_y = math.cos(jyaw), math.sin(jyaw)
         for lx, lz in ((-0.09, -0.09), (0.09, -0.09), (-0.09, 0.09), (0.09, 0.09)):
             rx_l = lx * c_y - lz * s_y
@@ -5354,7 +5367,7 @@ def write_manifest(all_objs):
         "workbenchTopY": 0.90,
         "assemblyMatTopY": 0.904,
         "interactiveProps": {
-            "prop_lamp": {"pos": [-0.62, 0.90, -2.65], "role": "Articulated green-enamel workbench task lamp"},
+            "prop_lamp": {"pos": [-0.50, 0.90, -2.72], "role": "Articulated CC0 Poly Haven swing-arm workbench desk lamp"},
             "prop_phone": {"pos": [1.48, 1.56, -3.10], "role": "Vintage cream wall telephone for OEM pilot orders"},
             "prop_phone_handset": {"pos": [1.432, 1.56, -2.978], "role": "Removable phone handset (jiggles/lifts on ring)"},
             "prop_dyno_rig": {"pos": [-0.76, 0.90, -2.36], "role": "Benchtop 316 stainless & borosilicate thermal-flow dyno test rig"},
@@ -5387,6 +5400,8 @@ def write_manifest(all_objs):
             "cyclesGiLightmapPath": "assets/garage_lightmap.webp",
             "cyclesGiBounces": 6,
             "cyclesGiSamples": 64,
+            "polyhavenPhotogrammetry": True,
+            "polyhavenAssets": sorted(_POLYHAVEN_RAW_CACHE.keys()),
         },
         "totalTriangles": total_tris,
         "objectCount": len(all_objs),
@@ -5398,6 +5413,12 @@ def write_manifest(all_objs):
 
 
 def export_glb():
+    # Release fake-user template meshes so only live scene meshes & shared materials export
+    for entry in _POLYHAVEN_RAW_CACHE.values():
+        for me_tmpl in entry["submeshes"].values():
+            me_tmpl.use_fake_user = False
+        for m_tmpl in entry["mats"]:
+            m_tmpl.use_fake_user = False
     bpy.ops.export_scene.gltf(
         filepath=OUT_GLB,
         export_format="GLB",
@@ -5406,12 +5427,12 @@ def export_glb():
         export_materials="EXPORT",
         export_vertex_color="ACTIVE",
         export_image_format="JPEG",
-        export_image_quality=70,
+        export_image_quality=54,
         export_draco_mesh_compression_enable=True,
-        export_draco_mesh_compression_level=6,
-        export_draco_position_quantization=14,
-        export_draco_normal_quantization=10,
-        export_draco_texcoord_quantization=11,
+        export_draco_mesh_compression_level=8,
+        export_draco_position_quantization=12,
+        export_draco_normal_quantization=9,
+        export_draco_texcoord_quantization=10,
     )
     sz = os.path.getsize(OUT_GLB)
     print(f"[garage] Exported {OUT_GLB} ({sz / (1024 * 1024):.2f} MB)")

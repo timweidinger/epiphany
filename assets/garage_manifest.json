@@ -21,11 +21,11 @@
   "interactiveProps": {
     "prop_lamp": {
       "pos": [
-        -0.62,
+        -0.5,
         0.9,
-        -2.65
+        -2.72
       ],
-      "role": "Articulated green-enamel workbench task lamp"
+      "role": "Articulated CC0 Poly Haven swing-arm workbench desk lamp"
     },
     "prop_phone": {
       "pos": [
@@ -128,9 +128,26 @@
     "cyclesGiLightmap": true,
     "cyclesGiLightmapPath": "assets/garage_lightmap.webp",
     "cyclesGiBounces": 6,
-    "cyclesGiSamples": 64
+    "cyclesGiSamples": 64,
+    "polyhavenPhotogrammetry": true,
+    "polyhavenAssets": [
+      "bench_vice_01",
+      "cardboard_box_01",
+      "combination_wrench",
+      "desk_lamp_arm_01",
+      "lubricant_spray",
+      "metal_tool_chest",
+      "oil_tin",
+      "plastic_bottle_gallon",
+      "pliers",
+      "power_box_01",
+      "ratchet_wrench",
+      "screwdrivers_02",
+      "spray_paint_bottles",
+      "worn_metal_rack"
+    ]
   },
-  "totalTriangles": 190968,
+  "totalTriangles": 186094,
   "objectCount": 34,
   "objects": {
     "garage_floor": {
@@ -191,10 +208,10 @@
       "positionGltf": [
         0.0,
         0.0,
-        -0.0
+        0.0
       ],
-      "triangles": 348,
-      "materials": 2
+      "triangles": 4590,
+      "materials": 3
     },
     "garage_door": {
       "positionGltf": [
@@ -252,21 +269,21 @@
     },
     "prop_lamp": {
       "positionGltf": [
-        -0.62,
+        -0.5,
         0.9,
-        -2.65
+        -2.72
       ],
-      "triangles": 2924,
-      "materials": 5
+      "triangles": 6932,
+      "materials": 3
     },
     "bench_vise": {
       "positionGltf": [
-        -1.08,
+        -1.05,
         0.9,
-        -2.26
+        -2.235
       ],
-      "triangles": 7324,
-      "materials": 4
+      "triangles": 2863,
+      "materials": 1
     },
     "prop_dyno_rig": {
       "positionGltf": [
@@ -337,7 +354,7 @@
         0.0,
         -0.0
       ],
-      "triangles": 18612,
+      "triangles": 10164,
       "materials": 10
     },
     "bench_blueprints": {
@@ -362,10 +379,10 @@
       "positionGltf": [
         0.0,
         0.0,
-        -0.0
+        0.0
       ],
-      "triangles": 13976,
-      "materials": 6
+      "triangles": 12270,
+      "materials": 5
     },
     "prop_phone": {
       "positionGltf": [
@@ -400,26 +417,26 @@
         0.0,
         -2.52
       ],
-      "triangles": 4040,
-      "materials": 19
+      "triangles": 16747,
+      "materials": 10
     },
     "metal_shelving_bay": {
       "positionGltf": [
-        -3.12,
+        -3.14,
         0.0,
         -1.16
       ],
-      "triangles": 27820,
-      "materials": 19
+      "triangles": 19524,
+      "materials": 10
     },
     "red_tool_chest": {
       "positionGltf": [
-        -3.04,
+        -2.98,
         0.0,
-        -2.26
+        -2.14
       ],
-      "triangles": 11784,
-      "materials": 8
+      "triangles": 8864,
+      "materials": 4
     },
     "garage_extras": {
       "positionGltf": [
