@@ -32,6 +32,18 @@
         "use_speaker_boost": true
       }
     },
+    "narrator_hint": {
+      "name": "David - Deep, Southern, Cowboy (hint reads: calm, close, quieter)",
+      "voice_id": "0hh7H4ZVAtaGpm1VZyEN",
+      "phone_eq": false,
+      "lufs": -19.0,
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8,
+        "style": 0.15,
+        "use_speaker_boost": true
+      }
+    },
     "meridian": {
       "name": "Adam - Dominant, Firm (Arthur Vance, Meridian Auto)",
       "voice_id": "pNInz6obpgDQGcFmaJgB",
@@ -401,9 +413,9 @@
       "kind": "voice",
       "voice": "narrator",
       "seed": 2,
-      "say": "Three days is a long time, when you've got nowhere to be.",
+      "say": "Three days is a long time... with nowhere to be.",
       "next_text": " he said slowly.",
-      "text": "Three days is a long time when you've got nowhere to be."
+      "text": "Three days is a long time with nowhere to be."
     },
     {
       "id": "n_eureka",
@@ -428,6 +440,323 @@
       "seed": 1,
       "say": "Twelve units. It wasn't much. It was the first order you ever had.",
       "text": "Twelve units. It wasn't much. It was the first order you ever had."
+    },
+    {
+      "id": "n_ring",
+      "kind": "voice",
+      "voice": "narrator",
+      "seed": 1,
+      "say": "The phone rang at six-forty, on Tuesday morning.",
+      "next_text": " he said, low, a little tense.",
+      "text": "The phone rang at six-forty on Tuesday morning."
+    },
+    {
+      "id": "h_check_car",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Go see about that car."
+    },
+    {
+      "id": "h_find_drip",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Something's dripping under the front end."
+    },
+    {
+      "id": "h_check_fluid",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Dab that puddle. See what it is."
+    },
+    {
+      "id": "h_add_dye",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Dye in the reservoir, then top it off."
+    },
+    {
+      "id": "h_raise_door",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Get that big door up before you start her."
+    },
+    {
+      "id": "h_run_engine",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "Let her idle ten minutes."
+    },
+    {
+      "id": "h_clip_thermo",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Clip the thermometer on the upper hose."
+    },
+    {
+      "id": "h_shut_off",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Go on and shut her off."
+    },
+    {
+      "id": "h_lower_door",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Bring the door down. You need it dark."
+    },
+    {
+      "id": "h_make_dark",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "Kill the lights. Dye shows in the dark."
+    },
+    {
+      "id": "h_trace_glow",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Follow that glow with the flashlight."
+    },
+    {
+      "id": "h_light_on",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Get the lights back on."
+    },
+    {
+      "id": "h_read_manual",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "The manual's on the shelf. Read up first."
+    },
+    {
+      "id": "h_let_cool",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Still too hot. Sit a spell and let it cool."
+    },
+    {
+      "id": "h_drain",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Pan under the drain cock, then open it."
+    },
+    {
+      "id": "h_remove_valve",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Clamps, hoses, then the two bolts."
+    },
+    {
+      "id": "h_open_it",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Put it in the vise and saw it open."
+    },
+    {
+      "id": "h_look_inside",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Have a look at what's inside."
+    },
+    {
+      "id": "h_clean_core",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Drop that core in the pot to clean it."
+    },
+    {
+      "id": "h_call_part",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Call the dealer. Number's on the manual."
+    },
+    {
+      "id": "h_look_pot",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Go look in that pot."
+    },
+    {
+      "id": "h_take_out",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Fish it out with the tongs."
+    },
+    {
+      "id": "h_measure",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Thermometer and rule. Measure it proper."
+    },
+    {
+      "id": "h_forum",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Check the forum on the laptop."
+    },
+    {
+      "id": "h_old_one",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 4,
+      "text": "Your old one's in the coffee can."
+    },
+    {
+      "id": "h_call_day",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "That's enough for today. Head inside."
+    },
+    {
+      "id": "h_sketch",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Get it down on paper."
+    },
+    {
+      "id": "h_build_first",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "Build one from what's in the bin."
+    },
+    {
+      "id": "h_test",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Put it on the dyno."
+    },
+    {
+      "id": "h_stop_leak",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Fix that leak right this time."
+    },
+    {
+      "id": "h_test_second",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Run the second one."
+    },
+    {
+      "id": "h_why_sticks",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 2,
+      "text": "Pull it apart. Find why it sticks."
+    },
+    {
+      "id": "h_order_parts",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Call Walt about the machined parts."
+    },
+    {
+      "id": "h_find_buyer",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Somebody's got to buy it. Start calling."
+    },
+    {
+      "id": "h_bushing",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Turn that bushing on the lathe."
+    },
+    {
+      "id": "h_wait_thursday",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Nothing to do but wait on Thursday."
+    },
+    {
+      "id": "h_get_door",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Somebody's at the door."
+    },
+    {
+      "id": "h_name_it",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Give it a name."
+    },
+    {
+      "id": "h_build_second",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Now build the second one."
+    },
+    {
+      "id": "h_fit_car",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Put one on the car."
+    },
+    {
+      "id": "h_check_leaks",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Check it for leaks."
+    },
+    {
+      "id": "h_pack",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Pack it up for Meridian."
+    },
+    {
+      "id": "h_sleep",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Get some sleep."
+    },
+    {
+      "id": "h_phone",
+      "kind": "voice",
+      "voice": "narrator_hint",
+      "seed": 1,
+      "text": "Phone's ringing. Better get it."
     },
     {
       "id": "v_call_meridian_1",
