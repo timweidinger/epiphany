@@ -5797,6 +5797,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
   // The lid in garage.glb is modeled open and cannot fold flat, so the sealed box uses a lid built here:
   // a slab hinged on the rear rim with the tape strip on top. The GLB lid shows only while the box is open.
   let shipPackAnimStartSec = 0; // GameTime seconds, so a pause holds the lid mid-motion
+  let dynoPassedAtSec = null; // GameTime seconds when the cycle passed; the loop pressure bleeds down from then
   const GLB_LID_OPEN = -1.45;
   const SEALED_LID_OPEN = -1.75;
   function isShownInScene(obj) {
@@ -8036,6 +8037,7 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
       renderDynoUI();
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.updateDynoState(state.dyno);
       if (stepRes.completed) {
+        dynoPassedAtSec = GameTime.now();
         AudioMgr.playSfx("sfx_eureka");
         if (SPATIAL_AUDIO) {
           SPATIAL_AUDIO.playDynoValve({ phase: "eureka", tempC: state.dyno.tempC });
@@ -8084,8 +8086,11 @@ body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-ro
     // Once the prototype is packed the rig is empty and cold.
     const normT = state.packedPrototype ? 0 : Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 73));
     // The needle reads loop pressure, not temperature: about 15 psi while the pump runs, zero when it is off.
+    // After the pass the sealed hot loop holds pressure and bleeds down as it cools (time constant 20 s of
+    // game time). A session that loads an already passed test finds the rig cold, at zero.
     // Dial calibration from the GLB face (0 to 30 psi over 270 degrees): 0 psi at +2.3562 rad, 15 psi at 0, 30 psi at -2.3562.
-    const loopPsi = state.dyno.running ? state.dyno.pressureBar * 14.5 : 0;
+    const loopPsi = state.dyno.running ? state.dyno.pressureBar * 14.5
+      : (isEurekaActive && dynoPassedAtSec !== null ? state.dyno.pressureBar * 14.5 * Math.exp(-(GameTime.now() - dynoPassedAtSec) / 20) : 0);
     const baseTargetZ = 2.3562 - loopPsi * 0.15708;
     const pumpPulse = state.dyno.running
       ? (Math.sin(elapsed * 29.0) * 0.032 + Math.sin(elapsed * 47.0) * 0.015)
