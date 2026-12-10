@@ -1877,6 +1877,9 @@
         "}",
         "float computeCoC(float z) {",
         "  float raw = abs(z - gFocus) / max(z * uApertureRange, 0.001);",
+        // A real lens blurs in proportion to 1 / focus distance: close focus (a gauge at half a meter) throws the
+        // background much further out of focus than room-scale focus, which the aperture values were tuned for
+        "  raw *= clamp(1.2 / max(gFocus, 0.05), 1.0, 3.0);",
         "  if (z < gFocus) raw *= gNearScale;",
         "  raw = max(0.0, raw - 0.045);",
         "  return clamp(raw, 0.0, uMaxBlur);",
