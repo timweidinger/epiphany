@@ -71,3 +71,24 @@ reaches are a stiff hip bend, so all pick points sit at 0.75 m or higher.
 
 Multiple-worker visual check, inspection and station-reassignment UI, talk hook, HUD data hookup, a like-for-like
 frame-time measurement, WebGL teardown check, merge of origin/main.
+
+## epi-logic's answers (received after work stopped; not yet applied to the code)
+
+- Act lock: origin/main 21457c4 locks Act 2 and later (`SIM.ACTS_UNLOCKED_DEFAULT = 1`). In tests call
+  `sim.setActsUnlocked(5)`; in the browser set localStorage `epiphany_dev_acts` to `"5"`. While locked,
+  `syncGarageCrew3D` returns early. This branch predates that commit, so expect merge work in act2_ui.js.
+- Clock: `state.day` plus `state.clockMin` (minutes since the midnight that began the day, may pass 1440; the
+  day starts at 6:30, `SIM.DAY_START_MIN`). Absolute minutes = `(day - 1) * 1440 + clockMin`, the same formula
+  this branch uses. Time moves only through `SIM.advanceTime` and action costs (`SIM.ACTION_COSTS`).
+- Conflict to settle with the lead: there is no real-time tick. The watched work loop here needs time to pass
+  while the player stands in the garage, which is what the provisional clock in `crew_work_host.js` does.
+  epi-logic has not agreed to a real-time garage tick.
+- Shift: 7:00 to 15:00 (`SIM.CREW_SHIFT_END_MIN = 900`), one per game day (`state.act2.lastShiftDay`). This
+  branch uses 15:30 with an unpaid lunch; align it.
+- Counters: write `rawKits`, `finishedUnits`, `totalBuilt`, `totalScrap`, `cash` directly and keep
+  `totalBuilt - totalShipped === finishedUnits` (`WORLD.checkInvariants`). `inspectUnit` already lowers both.
+- `state.crewWork` as a top-level key is accepted. Key people by `state.act2.crew[].id`.
+- runCrewShift: this role edits act2_hustle.js and act2_ui.js to retire the batch path when the lock lifts,
+  keeping the one-shift-per-day rule and `tests/world_time_logic.test.mjs` passing.
+- epi-logic will call `advance` from its minute-spend path and from `advanceOneDay`, and will route
+  `unit_completed`, `kits_out` and `worker_no_show`.
