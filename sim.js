@@ -103,6 +103,9 @@
   // Beat 37: the empty shipping box comes down off the shelf before packing. It gates packing only once the
   // story table has the row, so a table without it keeps the older behavior.
   const ACT1_STEP_BOX_FETCHED = "box_fetched";
+  // Beat 37 packed by hand, in order. valve_boxed takes the valve off the dyno; label_on seals the box and books
+  // the courier. With the hand-pack switch off, the Pack button marks all of them done at once.
+  const ACT1_PACK_STEPS = ["foam_in", "valve_boxed", "card_in", "flaps_closed", "box_taped", "label_on"];
   const PHASE_RANK = { prologue: 0, discovery: 1, act1_complete: 6, title: 0, explore_garage: 1, assemble: 1, dyno_ready: 2, dyno_running: 2, eureka: 3, pack_ready: 3, packed: 4, sleep_ready: 4, awaiting_call: 5, morning_ringing: 5, phone_call: 5, manufacturing: 6 };
   const LABOR_BURDEN = 1.45;
   const FOUNDER_DAILY_HOURS = 10;
@@ -1196,6 +1199,11 @@
     const story = getAct1Story();
     return !!(s.act1 && story && story.STEP_MAP && story.STEP_MAP[ACT1_STEP_BOX_FETCHED]);
   }
+  // Whether the discovery's story table has the packing rows (beat 37 by hand).
+  function hasPackSteps(s) {
+    const story = getAct1Story();
+    return !!(s.act1 && story && story.STEP_MAP && story.STEP_MAP[ACT1_PACK_STEPS[ACT1_PACK_STEPS.length - 1]]);
+  }
 
   function normalizeAct1(a) {
     const story = getAct1Story();
@@ -1368,6 +1376,9 @@
     if (stepId === ACT1_STEP_ORDER_PARTS && findShipment(s, "machined_parts")) {
       return { state: s, ok: false, reason: "The parts are already ordered." };
     }
+    const packStep = ACT1_PACK_STEPS.indexOf(stepId) !== -1;
+    if (packStep && !handPackEnabled) return { state: s, ok: false, reason: "hand_pack_off" };
+    if (packStep && getPrototypeStage(s) !== "tested") return { state: s, ok: false, reason: "Pass the thermal dyno test before shipping." };
     s.act1.done[stepId] = true;
     s.act1.order.push(stepId);
     if (st.sets && typeof st.sets === "object") Object.assign(s.act1.flags, st.sets);
@@ -1388,6 +1399,8 @@
       const parts = findShipment(s, "machined_parts");
       if (parts && parts.status !== "delivered") parts.amountDueUsd = MACHINED_PARTS.usd - MACHINED_PARTS.bushingDiscountUsd;
     }
+    if (stepId === "valve_boxed") s.dyno.mounted = false;
+    if (stepId === "label_on") sealPrototype(s);
     if (stepId === ACT1_STEP_BOX_OPENED && s.phase === "discovery") {
       s.phase = "explore_garage";
       addLog(s, "Opened the box from " + MACHINED_PARTS.supplier + ": twenty machined parts in foam.");
@@ -1631,9 +1644,22 @@
     if (needsBoxFetch(s) && !(s.act1.done && s.act1.done[ACT1_STEP_BOX_FETCHED])) {
       return { state: s, ok: false, reason: "Get the shipping box down from the shelf first." };
     }
+    if (handPackEnabled && hasPackSteps(s)) return { state: s, ok: false, reason: "Pack the box by hand." };
+    if (hasPackSteps(s)) {
+      s.act1 = normalizeAct1(s.act1);
+      ACT1_PACK_STEPS.forEach(function (id) {
+        if (!s.act1.done[id]) { s.act1.done[id] = true; s.act1.order.push(id); }
+      });
+    }
+    spendClock(s, ACTION_COSTS.pack_prototype);
+    sealPrototype(s);
+    return { state: s, ok: true };
+  }
+
+  // The box is sealed with the prototype inside: the courier is booked and the founder can sleep. Mutates s.
+  function sealPrototype(s) {
     s.packedPrototype = true;
     s.dyno.mounted = false;
-    spendClock(s, ACTION_COSTS.pack_prototype);
     const sh = addShipment(s, { kind: "prototype", label: "ThermoLock-82 prototype to Meridian Auto (Detroit)", qty: 1, status: "awaiting_pickup" });
     s.phase = "sleep_ready";
     if (s.act1) {
@@ -1641,10 +1667,9 @@
       const d = sh.pickupDay;
       s.cash = Number((s.cash - COURIER_OVERNIGHT_USD).toFixed(2));
       addLog(s, "Packed the ThermoLock-82 with a card of test numbers. Overnight to Meridian Auto ($" + COURIER_OVERNIGHT_USD + "): pickup " + getWeekdayName(d) + ", delivery " + getWeekdayName(sh.arriveDay) + ".");
-      return { state: s, ok: true };
+      return;
     }
     addLog(s, "Packed ThermoLock-82 in charcoal foam and taped the box. Priority Overnight courier pickup is booked for Meridian Auto Powertrain Lab (Detroit).");
-    return { state: s, ok: true };
   }
 
   // Processes exactly one night and the following morning, in a fixed order. Mutates s; appends to events.
@@ -2812,6 +2837,22 @@
     if (n > 0 || rank >= 2) markWithNeeds(ACT1_STEP_BOX_OPENED);
     if (a.done[ACT1_STEP_BOX_OPENED]) markWithNeeds(ACT1_STEP_ORDER_PARTS);
     if (rank >= 4 && needsBoxFetch(m)) markWithNeeds(ACT1_STEP_BOX_FETCHED);
+    // Packing by hand: a sealed box has every step done; an unsealed one has no label, and nothing goes in the
+    // box before the test passes. A valve in the box is off the dyno.
+    if (hasPackSteps(m)) {
+      const stage = getPrototypeStage(m);
+      const last = ACT1_PACK_STEPS[ACT1_PACK_STEPS.length - 1];
+      const drop = function (ids, why) {
+        if (!ids.some(function (id) { return a.done[id]; })) return;
+        ids.forEach(function (id) { delete a.done[id]; });
+        a.order = a.order.filter(function (id) { return ids.indexOf(id) === -1; });
+        repairs.push(why);
+      };
+      if (rank >= 4 || stage === "packed" || stage === "in_transit" || stage === "delivered") markWithNeeds(last);
+      else if (stage !== "tested") drop(ACT1_PACK_STEPS, "Took the packing out of a box packed before the test passed.");
+      else drop([last], "Took the label off a box that was never sealed.");
+      if (a.done.valve_boxed && m.dyno.mounted) { m.dyno.mounted = false; repairs.push("Took the boxed valve off the dyno."); }
+    }
 
     // The parts order: exactly one record once ordered, delivered once the box is opened.
     const oldParts = (Array.isArray(parsed.shipments) ? parsed.shipments : []).find(function (x) { return x && x.kind === "machined_parts"; });
@@ -2972,6 +3013,8 @@
     ACT1_STEP_BOX_OPENED,
     ACT1_STEP_BOX_FETCHED,
     needsBoxFetch,
+    ACT1_PACK_STEPS,
+    hasPackSteps,
     ACTS_UNLOCKED_DEFAULT,
     getActsUnlocked,
     setActsUnlocked,

@@ -19,7 +19,7 @@ These are the re-test and blind photo test scripts behind `docs/epiphany/ACT1_PU
 ## Blind photo test
 
 1. Start a fresh game with `fp_hook.js` loaded.
-2. Capture: `MODE=raster|pt SPP=96 OUTDIR=<dir> ONLY=garage,workbench,vise,engine,gauge node tools/proofs/act1_qa/d.mjs tools/proofs/act1_qa/turing/capture_reach.js`. The poses match the sedan layout (bf33569).
+2. Capture: `MODE=raster|pt SPP=384 OUTDIR=<dir> ONLY=garage,workbench,vise,engine,gauge node tools/proofs/act1_qa/d.mjs tools/proofs/act1_qa/turing/capture_reach.js`. The poses match the sedan layout (bf33569). Path-traced frames use 384 samples (about 4 minutes a frame under heavy load).
 3. Pairs: `MODES=raster python3 -I tools/proofs/act1_qa/turing/prep_real.py <refs_dir> <game_raw_dir> <out_dir> <seed>`. The reference photos and their licenses are listed in `docs/epiphany/proofs/act1_retest/blind_real/README.md`.
 
 ## Other scripts

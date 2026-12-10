@@ -932,8 +932,13 @@
     if (r187AnchorIdx !== -1 && r187EndIdx !== -1) {
       const r187Block = [
         PCSS_MARKER,
-        "\t\tfloat epiphanyPcssIgn( vec2 p ) {",
-        "\t\t\treturn fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) );",
+        // Per-pixel disk rotation from a white-noise hash. Interleaved gradient noise (the earlier choice) only
+        // looks random once TAA averages it over frames; held still it reads as a diagonal weave in wide penumbrae
+        // such as the car's curved panels. White noise reads as the fine grain the grade already adds.
+        "\t\tfloat epiphanyPcssNoise( vec2 p ) {",
+        "\t\t\tvec3 p3 = fract( vec3( p.xyx ) * 0.1031 );",
+        "\t\t\tp3 += dot( p3, p3.yzx + 33.33 );",
+        "\t\t\treturn fract( ( p3.x + p3.y ) * p3.z );",
         "\t\t}",
         "\t\tfloat getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {",
         "\t\t\tfloat shadow = 1.0;",
@@ -947,7 +952,7 @@
         "\t\t\tbool frustumTest = inFrustum && shadowCoord.z <= 1.0;",
         "\t\t\tif ( frustumTest ) {",
         "\t\t\t\tvec2 texelSize = vec2( 1.0 ) / shadowMapSize;",
-        "\t\t\t\tfloat rotAngle = epiphanyPcssIgn( gl_FragCoord.xy ) * 6.2831853;",
+        "\t\t\t\tfloat rotAngle = epiphanyPcssNoise( gl_FragCoord.xy ) * 6.2831853;",
         "\t\t\t\tfloat radiusScale = clamp( shadowRadius, 1.0, 3.5 );",
         "\t\t\t\tvec2 probeRadius = texelSize * min( 5.5, 2.0 + radiusScale * 1.25 );",
         "\t\t\t\tfloat probeSum = 0.0;",
@@ -996,8 +1001,10 @@
 
     const helperGlsl = [
       PCSS_MARKER,
-      "\tfloat epiphanyPcssIgn( vec2 p ) {",
-      "\t\treturn fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) );",
+      "\tfloat epiphanyPcssNoise( vec2 p ) {",
+      "\t\tvec3 p3 = fract( vec3( p.xyx ) * 0.1031 );",
+      "\t\tp3 += dot( p3, p3.yzx + 33.33 );",
+      "\t\treturn fract( ( p3.x + p3.y ) * p3.z );",
       "\t}",
       "\t"
     ].join("\n");
@@ -1006,7 +1013,7 @@
       "#elif defined( SHADOWMAP_TYPE_PCF_SOFT )",
       "\t\t\t" + PCSS_MARKER,
       "\t\t\tvec2 texelSize = vec2( 1.0 ) / shadowMapSize;",
-      "\t\t\tfloat rotAngle = epiphanyPcssIgn( gl_FragCoord.xy ) * 6.2831853;",
+      "\t\t\tfloat rotAngle = epiphanyPcssNoise( gl_FragCoord.xy ) * 6.2831853;",
       "\t\t\tfloat radiusScale = clamp( shadowRadius, 1.0, 3.5 );",
       "\t\t\tvec2 searchRadiusUv = texelSize * ( 4.2 + radiusScale * 2.1 );",
       "\t\t\tfloat blockerSum = 0.0;",
@@ -3705,7 +3712,7 @@
     let denoiseMat = null;
     let denoiseQuad = null;
     let denoiseEnabled = o.enableDenoise !== false;
-    let maxSamples = typeof o.maxSamples === "number" && o.maxSamples > 0 ? Math.round(o.maxSamples) : 128;
+    let maxSamples = typeof o.maxSamples === "number" && o.maxSamples > 0 ? Math.round(o.maxSamples) : 384;
     let ptExposure = typeof o.exposure === "number" && o.exposure > 0 ? o.exposure : ptDefaults.exposure;
     let idleDelayMs = typeof o.idleDelayMs === "number" && o.idleDelayMs >= 0 ? o.idleDelayMs : 110;
     let bounces = typeof o.bounces === "number" ? o.bounces : 6;
@@ -3756,6 +3763,7 @@
       return changed;
     }
 
+    let denoiseOverride = null;
     function syncDenoiseUniforms(samples) {
       if (!denoiseMat || !denoiseMat.uniforms) return;
       const s = Math.max(1, samples || 1);
@@ -3767,10 +3775,20 @@
         denoiseMat.uniforms.sigma.value = 2.6;
         denoiseMat.uniforms.kSigma.value = 1.5;
         denoiseMat.uniforms.threshold.value = 0.13;
-      } else {
+      } else if (s < 256) {
         denoiseMat.uniforms.sigma.value = 2.1;
         denoiseMat.uniforms.kSigma.value = 1.5;
         denoiseMat.uniforms.threshold.value = 0.105;
+      } else {
+        // Chrome and other glossy reflections only settle past about 256 samples (blind round 3, T18: at 96 the
+        // denoiser turned their leftover noise into blocky, stair-stepped wrench rims), so the frame keeps refining
+        // to 384 and the denoiser steps back to keep the detail.
+        denoiseMat.uniforms.sigma.value = 1.6;
+        denoiseMat.uniforms.kSigma.value = 1.5;
+        denoiseMat.uniforms.threshold.value = 0.09;
+      }
+      if (denoiseOverride) {
+        for (const k in denoiseOverride) if (denoiseMat.uniforms[k]) denoiseMat.uniforms[k].value = denoiseOverride[k];
       }
     }
 
@@ -4532,6 +4550,8 @@
       isEnabled: function () { return enabled; },
       isReady: function () { return ready; },
       setDenoise: function (on) { denoiseEnabled = !!on; notifyStatus(); },
+      // Proof hook: fixed denoiser uniforms ({ sigma, kSigma, threshold }) instead of the per-sample-count schedule; null restores it
+      setDenoiseOverride: function (params) { denoiseOverride = params || null; },
       // Proof hook: turn the per-sample clamp off (false) or back on, for before/after captures
       setSampleClamp: function (on) {
         const mat = pathTracer && pathTracer._pathTracer && pathTracer._pathTracer.material;
