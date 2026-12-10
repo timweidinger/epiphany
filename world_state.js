@@ -31,9 +31,11 @@
     const onRig = stage === "on_dyno" || stage === "tested";
 
     // The prototype valve: bench, dyno rig, sealed box, or gone with the courier.
+    const done = state.act1 && state.act1.done ? state.act1.done : {};
     let valveAt = "bench";
     if (stage === "packed") valveAt = "box";
     else if (!inGarage) valveAt = "gone";
+    else if (done.valve_boxed) valveAt = "box";
     else if (onRig && !atBench) valveAt = "dyno";
 
     // After the prototype leaves, the bench shows a production unit only while one is in stock.
@@ -51,6 +53,7 @@
     const partsOrder = discovery ? (state.shipments || []).find(function (x) { return x.kind === "machined_parts"; }) : null;
 
     const boxGone = stage === "in_transit" || stage === "delivered";
+    const sealed = stage === "packed" || boxGone;
     // In the discovery story the empty shipping box lies flattened on the shelf until the player fetches it
     // (beat 37). A story table without that step keeps it out of the garage until there is a tested unit.
     const fetchStep = SIM.needsBoxFetch(state);
@@ -64,6 +67,15 @@
       dynoValve: valveAt === "dyno",
       boxValve: valveAt === "box",
       shipBox: boxGone ? "gone" : stage === "packed" ? "sealed" : onShelf ? "shelf" : boxNotYet ? "none" : "open",
+      // What is in or on the shipping box. A sealed box has everything, however it was packed.
+      packing: {
+        foam: sealed || !!done.foam_in,
+        valve: sealed || !!done.valve_boxed,
+        card: sealed || !!done.card_in,
+        flapsClosed: sealed || !!done.flaps_closed,
+        taped: sealed || !!done.box_taped,
+        labeled: sealed || !!done.label_on
+      },
       courierReceipt: boxGone,
       nextPartGhost: partsHere && inGarage && installed < total,
       // The supplier's box: "none" until delivered, "threshold" where the driver left it, "opened" on the bench.
@@ -191,7 +203,8 @@
     const story = root.EPIPHANY_ACT1_STORY;
     if (!story || !state.act1 || !Array.isArray(story.STEPS)) return null;
     const done = state.act1.done || {};
-    const st = story.STEPS.find(function (x) { return !done[x.id] && !x.optional; });
+    const handPack = getSim().isHandPackEnabled();
+    const st = story.STEPS.find(function (x) { return !done[x.id] && !x.optional && (handPack || !x.handPack); });
     if (!st) return null;
     if (st.afterStage && PROTOTYPE_STAGES.indexOf(getPrototypeStage(state)) < PROTOTYPE_STAGES.indexOf(st.afterStage)) return null;
     return st;
@@ -439,6 +452,15 @@
     if (places > 1) bad.push("The prototype is shown in more than one place.");
     if (s.packedPrototype && SIM.needsBoxFetch(s) && !s.act1.done[SIM.ACT1_STEP_BOX_FETCHED]) bad.push("The prototype is packed in a box that is still on the shelf.");
     if (w.valveAt === "gone" && (w.shipBox !== "gone" || w.boxValve)) bad.push("The shipped prototype or its box is still in the garage.");
+    if (SIM.hasPackSteps(s)) {
+      const d = s.act1.done || {};
+      const stage = getPrototypeStage(s);
+      const packed = stage === "packed" || stage === "in_transit" || stage === "delivered";
+      if (packed && SIM.ACT1_PACK_STEPS.some(function (id) { return !d[id]; })) bad.push("A sealed box is missing a packing step.");
+      if (!packed && d.label_on) bad.push("The box is labeled but not sealed.");
+      if (stage !== "tested" && !packed && SIM.ACT1_PACK_STEPS.some(function (id) { return d[id]; })) bad.push("Packing started before the test passed.");
+      if (d.valve_boxed && s.dyno.mounted) bad.push("The boxed valve is still on the dyno.");
+    }
 
     ["rawKits", "finishedUnits", "totalBuilt", "totalShipped", "totalScrap"].forEach(function (k) {
       if (!(Number.isInteger(s[k]) && s[k] >= 0)) bad.push(k + " must be a whole number, zero or more.");

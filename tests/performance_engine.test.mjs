@@ -914,3 +914,15 @@ test("Space gates free their GPU compile target: entering lot and entrance repea
   assert.equal(live.size, 0, "every compile target is disposed");
   assert.ok(!uploads.includes("garage_map"), "the hidden garage's textures are not uploaded for a plant space");
 });
+
+test("Path tracer sample clamp patches the bundled three-gpu-pathtracer shader once, before the sample is averaged", () => {
+  const LOOKDEV = require(path.join(ROOT, "epiphany_lookdev.js"));
+  const bundle = fs.readFileSync(path.join(ROOT, "dist", "vendor", "three-bundle.js"), "utf8");
+  const patched = LOOKDEV.patchPathTracerSampleClamp(bundle);
+  assert.ok(patched, "the anchor in PhysicalPathTracingMaterial still exists; update the patch if the vendor shader changed");
+  assert.equal((patched.match(/#ifdef EPI_SAMPLE_CLAMP/g) || []).length, 1, "exactly one shader is patched");
+  const at = patched.indexOf("#ifdef EPI_SAMPLE_CLAMP");
+  assert.ok(patched.indexOf("gl_FragColor.a *= opacity;", at) > at, "the clamp runs before the sample's opacity weight");
+  assert.equal(LOOKDEV.patchPathTracerSampleClamp(patched), null, "patching twice is a no-op");
+  assert.ok(LOOKDEV.PT_SAMPLE_CLAMP >= 6 && LOOKDEV.PT_SAMPLE_CLAMP <= 16, "the cap stays above what the tone curve shows as near white");
+});

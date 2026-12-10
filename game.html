@@ -1358,6 +1358,18 @@ body.actsLocked #benchPanel button { min-height: 34px !important; padding: 0 12p
 body.actsLocked #partSpecCard { flex: 1 1 180px; min-width: 0; margin: 0; padding: 0; background: none; border: 0; cursor: help; }
 body.actsLocked #partSpecCard .partIdx { display: inline; margin: 0 8px 0 0; }
 body.actsLocked #partSpecCard .partName { display: inline; font-size: 14px; }
+/* No part name strip in Act 1: the parts are on the mat. With a keyboard the bar is a small key hint (X Exploded,
+   Esc Back) plus the finish button once all 20 parts are in; touch keeps Exploded and Back buttons. While a part
+   or a tool is held (body.benchGrab) the hint fades out and the subtitle dims. */
+body.actsLocked #partSpecCard { display: none !important; }
+@media not all and (pointer: coarse) {
+  body.actsLocked #benchPanel { background: none; border: none; box-shadow: none; backdrop-filter: none; padding: 0; justify-content: center; }
+  body.actsLocked #btnExplode, body.actsLocked #btnCloseBench { display: none !important; }
+  body.actsLocked #benchPanel .stationKeys { display: flex; order: 4; }
+}
+body.actsLocked #benchPanel .stationKeys, body.actsLocked #subtitleBar, body.actsLocked #noticeLine { transition: opacity 0.3s ease; }
+body.actsLocked.benchGrab #benchPanel .stationKeys { opacity: 0; }
+body.actsLocked.benchGrab.workbenchActive #subtitleBar, body.actsLocked.benchGrab.workbenchActive #noticeLine { opacity: 0.35; }
 @media (min-width: 700px) {
   body.actsLocked:has(#benchPanel:not(.hidden)) { --epi-dock-cw: 0px; --epi-dock-gap: 0px; }
   body.actsLocked:has(#benchPanel:not(.hidden)) .epiR-dock { top: var(--epi-pad); left: 50%; right: auto; width: min(760px, calc(100vw - 120px)); transform: translateX(-50%); }
@@ -1712,6 +1724,7 @@ window.EPI_BOOT = (function () {
       <button id="btnBenchNext" class="btnPrimary hidden" type="button" style="flex:1;min-height:40px;"></button>
       <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded View [X]</button>
     </div>
+    <div class="stationKeys"><span><kbd class="epiKbd">X</kbd>Exploded</span><span><kbd class="epiKbd">Esc</kbd>Back</span></div>
     <div class="partChecklist" id="partChecklist"></div>
   </div>
 
@@ -4589,9 +4602,12 @@ window.EPI_BOOT = (function () {
   const wrenchAlignQ = new THREE.Quaternion();
   const _wrQ = new THREE.Quaternion();
   const _wrV = new THREE.Vector3();
-  // Lying on the bench on its side: handle along +X, the hex bit pointing back toward the wall.
+  // Lying on the bench on its side: handle along +X, the hex bit pointing back toward the wall. It rests on the
+  // socket (r 11 mm) and the grip's far end (r 7.5 mm, 0.20 m out), so the handle slopes down to the grip
+  // instead of floating level above the mat. Local +Z points down here, so a turn about local X lowers the grip.
   const WRENCH_REST_Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-    new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)));
+    new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)))
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.atan2(0.011 - 0.0075, 0.20)));
   const WRENCH_REST_LIFT = 0.011; // socket radius: the origin sits this far above the bench
 
   function benchTopY() { return ASSEMBLY_CENTER.y - VISE_BASE - 0.054; }
@@ -4920,6 +4936,7 @@ window.EPI_BOOT = (function () {
         setWrenchFit(idx);
         handFoley("setdown");
       } else {
+        if (VERB_LIB.THERMOLOCK_VERBS[idx] && VERB_LIB.THERMOLOCK_VERBS[idx].snap) handFoley("clamp"); // the circlip clicks into its groove
         executePartInstall(idx, 0, true);
       }
     } else if (type === "release" && idx === "wrench" && d.state === "falling") {
@@ -5920,14 +5937,13 @@ window.EPI_BOOT = (function () {
         } else {
           glbGarageCarLoaded = true;
           glbGarageCarRoot = gltf.scene;
-          // The paint's clear-coat normal map holds swirls at about 0.3 mm per texel. Raster filters it through mipmaps;
-          // the path tracer samples it unfiltered, which shows as speckle (T12), so path tracing uses the paint without it.
+          // The paint's clear-coat swirl normal map repeats every 0.3 m and reads as a carbon-fiber dot grid in raster
+          // and as speckle in the path tracer (T12). A 15-year-old car's swirls show only inside a sharp highlight, so
+          // both renderers use the paint without it; the coat's wear comes from weatherCarPaint.
           gltf.scene.traverse(function (o) {
             const m = o.isMesh && o.material;
-            if (m && m.name === "gw_car_paint" && m.clearcoatNormalMap && !m.userData.pathTracerMaterial) {
-              const pt = m.clone();
-              pt.clearcoatNormalMap = null;
-              m.userData.pathTracerMaterial = pt;
+            if (m && m.name === "gw_car_paint" && !m.userData.weathered) {
+              m.clearcoatNormalMap = null;
               if (window.EPIPHANY_GARAGE_LIGHTING) window.EPIPHANY_GARAGE_LIGHTING.weatherCarPaint(THREE, m);
             }
           });
@@ -5958,7 +5974,11 @@ window.EPI_BOOT = (function () {
               EXPLODED_OFFSETS[idx] = pSpec.explodedOffset || [0, 0, 0];
               TRAY_SLOTS[idx] = new THREE.Vector3(pSpec.trayPos[0], pSpec.trayPos[1], pSpec.trayPos[2]);
               TRAY_ROTS[idx] = (pSpec.trayRot || [0, 0, 0]).slice();
-              if (VERB_LIB && VERB_LIB.TRAY_FLIPPED.indexOf(idx) !== -1) TRAY_ROTS[idx][1] += Math.PI;
+              if (VERB_LIB && VERB_LIB.TRAY_FLIPPED.indexOf(idx) !== -1) {
+                // Lying down it turns end for end about the vertical; standing on end it stands on its other end.
+                if (Math.abs(Math.abs(TRAY_ROTS[idx][2]) - Math.PI / 2) < 0.01) TRAY_ROTS[idx][2] += Math.PI;
+                else TRAY_ROTS[idx][1] += Math.PI;
+              }
             }
             const clone = child.clone();
             clone.traverse(function (o) {
@@ -7140,7 +7160,7 @@ window.EPI_BOOT = (function () {
     }
 
     const btnExplode = document.getElementById("btnExplode");
-    btnExplode.textContent = state.explodedView ? "Collapse View [X]" : "Exploded View [X]";
+    btnExplode.textContent = ACTS_LOCKED ? (state.explodedView ? "Collapse" : "Exploded") : state.explodedView ? "Collapse View [X]" : "Exploded View [X]";
     btnExplode.classList.toggle("active", !!state.explodedView);
 
     const listEl = document.getElementById("partChecklist");
@@ -7339,7 +7359,7 @@ window.EPI_BOOT = (function () {
   document.getElementById("btnCloseShip").addEventListener("click", function () { setCameraMode("fp"); });
   // Touch has no Esc key: its station Back buttons say only "Back" in Act 1.
   if (ACTS_LOCKED && window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
-    ["btnCloseDyno", "btnCloseShip"].forEach(function (id) { document.getElementById(id).textContent = "Back"; });
+    ["btnCloseDyno", "btnCloseShip", "btnCloseBench"].forEach(function (id) { document.getElementById(id).textContent = "Back"; });
   }
 
   // ===================== Sleep -> Golden Dawn Morning Transition & Lighting Shift =====================

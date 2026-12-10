@@ -3115,6 +3115,34 @@
   // three-gpu-pathtracer copies each unique texture (image source and color space) into one 2D texture array whose
   // layers all have one size. Browsers (ANGLE) refuse a single allocation over 1 GiB, and the path-traced frame then
   // comes out black, so the layer size shrinks to keep the array within this budget (8-bit RGBA, no mipmaps).
+  // Vendor patch (three-gpu-pathtracer 0.0.28, PhysicalPathTracingMaterial): cap each path sample's radiance
+  // before it is averaged into the pixel. Without it, a thin edge that catches a lamp or chrome highlight averages
+  // samples far above display white, so the pixel clips and the edge stair-steps however many samples run
+  // (blind round 3, T18). The cap scales by the brightest channel, keeping hue. At 8 the tone curve already shows
+  // 254 of 255, so fully covered highlights (the bulb, a sun patch) look the same; only partial coverage changes.
+  const PT_SAMPLE_CLAMP = 8.0;
+  const PT_SAMPLE_CLAMP_ANCHOR = /(\n[ \t]*)gl_FragColor\.a \*= opacity;(\s*#if DEBUG_MODE == 1)/;
+  function patchPathTracerSampleClamp(src) {
+    if (typeof src !== "string" || src.indexOf("EPI_SAMPLE_CLAMP") !== -1 || !PT_SAMPLE_CLAMP_ANCHOR.test(src)) return null;
+    return src.replace(PT_SAMPLE_CLAMP_ANCHOR, function (m, indent, tail) {
+      return indent + "#ifdef EPI_SAMPLE_CLAMP" +
+        indent + "{ float epiPeak = max( max( gl_FragColor.r, gl_FragColor.g ), gl_FragColor.b );" +
+        indent + "  if ( epiPeak > EPI_SAMPLE_CLAMP ) gl_FragColor.rgb *= EPI_SAMPLE_CLAMP / epiPeak; }" +
+        indent + "#endif" +
+        indent + "gl_FragColor.a *= opacity;" + tail;
+    });
+  }
+  function applyPathTracerSampleClamp(pt) {
+    const mat = pt && pt._pathTracer && pt._pathTracer.material;
+    if (!mat || typeof mat.fragmentShader !== "string") return false;
+    const patched = patchPathTracerSampleClamp(mat.fragmentShader);
+    if (!patched) return mat.fragmentShader.indexOf("EPI_SAMPLE_CLAMP") !== -1;
+    mat.fragmentShader = patched;
+    mat.defines = Object.assign({}, mat.defines, { EPI_SAMPLE_CLAMP: PT_SAMPLE_CLAMP.toFixed(1) });
+    mat.needsUpdate = true;
+    return true;
+  }
+
   const PT_TEXTURE_ARRAY_BUDGET_BYTES = 768 * 1048576;
   function ptTextureLayerSize(layers, budgetBytes) {
     const fit = Math.sqrt((budgetBytes || PT_TEXTURE_ARRAY_BUDGET_BYTES) / (4 * Math.max(1, layers)));
@@ -3677,7 +3705,7 @@
     let denoiseMat = null;
     let denoiseQuad = null;
     let denoiseEnabled = o.enableDenoise !== false;
-    let maxSamples = typeof o.maxSamples === "number" && o.maxSamples > 0 ? Math.round(o.maxSamples) : 128;
+    let maxSamples = typeof o.maxSamples === "number" && o.maxSamples > 0 ? Math.round(o.maxSamples) : 384;
     let ptExposure = typeof o.exposure === "number" && o.exposure > 0 ? o.exposure : ptDefaults.exposure;
     let idleDelayMs = typeof o.idleDelayMs === "number" && o.idleDelayMs >= 0 ? o.idleDelayMs : 110;
     let bounces = typeof o.bounces === "number" ? o.bounces : 6;
@@ -3691,6 +3719,7 @@
     let hasCamSnapshot = false;
     let bvhBuildMs = 0;
     let ptTextureLayers = 0;
+    let ptSampleClamp = false;
     let normalizedVertexColorMeshes = 0;
     let expandedInstancedMeshes = 0;
     let hdrEvRange = 0;
@@ -3727,6 +3756,7 @@
       return changed;
     }
 
+    let denoiseOverride = null;
     function syncDenoiseUniforms(samples) {
       if (!denoiseMat || !denoiseMat.uniforms) return;
       const s = Math.max(1, samples || 1);
@@ -3738,10 +3768,20 @@
         denoiseMat.uniforms.sigma.value = 2.6;
         denoiseMat.uniforms.kSigma.value = 1.5;
         denoiseMat.uniforms.threshold.value = 0.13;
-      } else {
+      } else if (s < 256) {
         denoiseMat.uniforms.sigma.value = 2.1;
         denoiseMat.uniforms.kSigma.value = 1.5;
         denoiseMat.uniforms.threshold.value = 0.105;
+      } else {
+        // Chrome and other glossy reflections only settle past about 256 samples (blind round 3, T18: at 96 the
+        // denoiser turned their leftover noise into blocky, stair-stepped wrench rims), so the frame keeps refining
+        // to 384 and the denoiser steps back to keep the detail.
+        denoiseMat.uniforms.sigma.value = 1.6;
+        denoiseMat.uniforms.kSigma.value = 1.5;
+        denoiseMat.uniforms.threshold.value = 0.09;
+      }
+      if (denoiseOverride) {
+        for (const k in denoiseOverride) if (denoiseMat.uniforms[k]) denoiseMat.uniforms[k].value = denoiseOverride[k];
       }
     }
 
@@ -4040,6 +4080,8 @@
       pt.rasterizeScene = false;
       pt.enablePathTracing = true;
       pt.renderToCanvas = true;
+      ptSampleClamp = applyPathTracerSampleClamp(pt);
+      if (!ptSampleClamp && typeof console !== "undefined") console.warn("[path tracer] sample clamp not applied: the vendor shader changed");
 
       denoiseMat = createDenoisePresentationMaterial(THREE, THREE_PT);
       if (denoiseMat && (THREE_PT.FullScreenQuad || THREE.FullScreenQuad)) {
@@ -4483,6 +4525,7 @@
         bvhBuildMs: bvhBuildMs,
         textureLayers: ptTextureLayers,
         textureLayerSize: pathTracer && pathTracer.textureSize ? pathTracer.textureSize.x : 0,
+        sampleClamp: ptSampleClamp ? PT_SAMPLE_CLAMP : 0,
         normalizedVertexColorMeshes: normalizedVertexColorMeshes,
         expandedInstancedMeshes: expandedInstancedMeshes,
         hdrEvRange: hdrEvRange,
@@ -4500,6 +4543,18 @@
       isEnabled: function () { return enabled; },
       isReady: function () { return ready; },
       setDenoise: function (on) { denoiseEnabled = !!on; notifyStatus(); },
+      // Proof hook: fixed denoiser uniforms ({ sigma, kSigma, threshold }) instead of the per-sample-count schedule; null restores it
+      setDenoiseOverride: function (params) { denoiseOverride = params || null; },
+      // Proof hook: turn the per-sample clamp off (false) or back on, for before/after captures
+      setSampleClamp: function (on) {
+        const mat = pathTracer && pathTracer._pathTracer && pathTracer._pathTracer.material;
+        if (!mat || !ptSampleClamp) return;
+        const defines = Object.assign({}, mat.defines);
+        if (on) defines.EPI_SAMPLE_CLAMP = PT_SAMPLE_CLAMP.toFixed(1); else delete defines.EPI_SAMPLE_CLAMP;
+        mat.defines = defines;
+        mat.needsUpdate = true;
+        if (pathTracer.reset) pathTracer.reset();
+      },
       setMaxSamples: function (n) { if (typeof n === "number" && n >= 1) maxSamples = Math.round(n); },
       setExposure: function (v) { if (typeof v === "number" && v > 0) ptExposure = v; },
       reset: function () { if (pathTracer) pathTracer.reset(); },
@@ -4526,6 +4581,8 @@
     configureMaterialForPathTracing: configureMaterialForPathTracing,
     ptTextureLayerSize: ptTextureLayerSize,
     PT_TEXTURE_ARRAY_BUDGET_BYTES: PT_TEXTURE_ARRAY_BUDGET_BYTES,
+    patchPathTracerSampleClamp: patchPathTracerSampleClamp,
+    PT_SAMPLE_CLAMP: PT_SAMPLE_CLAMP,
     applyCleanShadowBias: applyCleanShadowBias,
     installPcssContactShadows: installPcssContactShadows,
     createSsrShader: createSsrShader,
