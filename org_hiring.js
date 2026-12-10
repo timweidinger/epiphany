@@ -501,6 +501,10 @@
     }
 
     const totalRoles = ORG_ROLES.length;
+    const pmWearCut = downtimeReductionPct > 0 ? Math.min(22, Math.round(downtimeReductionPct * 0.55)) : 0;
+    const cncWearCut = cncSpeedBoostPct > 0 ? Math.min(23, Math.round((cncSpeedBoostPct / 28) * 23)) : 0;
+    const wearReductionPct = Math.min(45, pmWearCut + cncWearCut);
+    const wearRateMult = Number((1 - wearReductionPct / 100).toFixed(4));
     return {
       filledCount: filledCount,
       vacantCount: Math.max(0, totalRoles - filledCount),
@@ -517,6 +521,8 @@
       shiftDiffPct: shiftTier.shiftDiffPct,
       oeeBoostPct: oeeBoostPct,
       downtimeReductionPct: downtimeReductionPct,
+      wearReductionPct: wearReductionPct,
+      wearRateMult: wearRateMult,
       globalSpeedMult: Number((1 + downtimeReductionPct * 0.003 + oeeBoostPct * 0.006).toFixed(4)),
       cncSpeedBoostPct: cncSpeedBoostPct,
       cncSpeedMult: Number((1 + cncSpeedBoostPct / 100).toFixed(4)),

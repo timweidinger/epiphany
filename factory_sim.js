@@ -286,6 +286,94 @@
     "palletizer"
   ];
 
+  // Spindle / tooling wear HP per active cycle (0 for passive buffers & conveyors)
+  const MACHINE_WEAR_RATES = {
+    cnc_mill: 0.28,
+    swiss_lathe: 0.26,
+    assembly_cell: 0.20,
+    leak_tester: 0.14,
+    wash_anodize: 0.12,
+    palletizer: 0.09,
+    billet_feeder: 0.08,
+    buffer_bin: 0.0,
+    conveyor: 0.0
+  };
+
+  // 1-Click CAD Production Blueprint Stamps (relative to anchor at dir=1 East)
+  const BLUEPRINT_STAMPS = [
+    {
+      id: "cnc_twin_mill_pod",
+      hotkey: "F1",
+      name: "CNC Twin-Mill Pod",
+      short: "Twin-Mill Pod",
+      dims: "5x2",
+      width: 5,
+      height: 2,
+      desc: "Dual billet feeders + CNC Mill + Swiss Lathe + twin output conveyors.",
+      tiles: [
+        { type: "billet_feeder", dx: 0, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 1, dz: 0, dir: 1, tier: 1 },
+        { type: "cnc_mill", dx: 2, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 3, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 4, dz: 0, dir: 1, tier: 1 },
+        { type: "billet_feeder", dx: 0, dz: 1, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 1, dz: 1, dir: 1, tier: 1 },
+        { type: "swiss_lathe", dx: 2, dz: 1, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 3, dz: 1, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 4, dz: 1, dir: 1, tier: 1 }
+      ]
+    },
+    {
+      id: "qa_palletizer_tail",
+      hotkey: "F2",
+      name: "QA & Palletizer Tail",
+      short: "QA + Palletizer",
+      dims: "7x1",
+      width: 7,
+      height: 1,
+      desc: "Wash/Anodize + Assembly Cell + Leak Tester + Robotic Palletizer.",
+      tiles: [
+        { type: "wash_anodize", dx: 0, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 1, dz: 0, dir: 1, tier: 1 },
+        { type: "assembly_cell", dx: 2, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 3, dz: 0, dir: 1, tier: 1 },
+        { type: "leak_tester", dx: 4, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 5, dz: 0, dir: 1, tier: 1 },
+        { type: "palletizer", dx: 6, dz: 0, dir: 1, tier: 1 }
+      ]
+    },
+    {
+      id: "complete_parallel_line",
+      hotkey: "F3",
+      name: "Complete Parallel Line",
+      short: "Full Parallel Line",
+      dims: "13x1",
+      width: 13,
+      height: 1,
+      desc: "End-to-end automated billet-to-palletizer ThermoLock-82 production line.",
+      tiles: [
+        { type: "billet_feeder", dx: 0, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 1, dz: 0, dir: 1, tier: 1 },
+        { type: "cnc_mill", dx: 2, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 3, dz: 0, dir: 1, tier: 1 },
+        { type: "wash_anodize", dx: 4, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 5, dz: 0, dir: 1, tier: 1 },
+        { type: "assembly_cell", dx: 6, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 7, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 8, dz: 0, dir: 1, tier: 1 },
+        { type: "leak_tester", dx: 9, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 10, dz: 0, dir: 1, tier: 1 },
+        { type: "conveyor", dx: 11, dz: 0, dir: 1, tier: 1 },
+        { type: "palletizer", dx: 12, dz: 0, dir: 1, tier: 1 }
+      ]
+    }
+  ];
+
+  const BLUEPRINT_STAMP_MAP = {};
+  for (let i = 0; i < BLUEPRINT_STAMPS.length; i++) {
+    BLUEPRINT_STAMP_MAP[BLUEPRINT_STAMPS[i].id] = BLUEPRINT_STAMPS[i];
+  }
+
   // Deterministic LCG PRNG for reproducible FPY / scrap rolls
   function nextRand(fState) {
     fState.rngSeed = (Math.imul(fState.rngSeed, 1664525) + 1013904223) >>> 0;
@@ -386,6 +474,10 @@
     const robotMult = orgMods ? orgMods.roboticsSpeedMult : 1.0;
     const globalOrgMult = orgMods ? orgMods.globalSpeedMult : 1.0;
     const defectMult = orgMods ? orgMods.defectMult : 1.0;
+    const wearReductionPct = orgMods && typeof orgMods.wearReductionPct === "number"
+      ? Math.min(45, Math.max(0, orgMods.wearReductionPct))
+      : 0;
+    const wearRateMult = Number((1 - wearReductionPct / 100).toFixed(4));
 
     return {
       machiningSpeed: Number((baseMachining * cncMult).toFixed(4)),
@@ -395,6 +487,8 @@
       scrapMultiplier: Number(Math.max(0.1, baseScrap * defectMult).toFixed(4)),
       oeeBoostPct: orgMods ? orgMods.oeeBoostPct : 0,
       downtimeReductionPct: orgMods ? orgMods.downtimeReductionPct : 0,
+      wearReductionPct: wearReductionPct,
+      wearRateMult: wearRateMult,
       upgradeCapexMult: orgMods ? orgMods.upgradeCapexMult : 1.0,
       upgradeCapexDiscountPct: orgMods ? orgMods.upgradeCapexDiscountPct : 0,
       activeShifts: orgMods ? orgMods.activeShifts : 1,
@@ -488,6 +582,8 @@
       totalScrap: 0,
       liveRevenueUsd: 0,
       capexSpent: 0,
+      totalMaintSpent: 0,
+      totalServices: 0,
       lastTickMs: 0,
       productGen: 1,
       productGenManual: false,
@@ -1050,9 +1146,25 @@
     return assignments;
   }
 
-  function createMachineObj(id, type, x, z, dir, tier) {
+  function computeFlowState(m) {
+    if (!m || m.type === "conveyor") return "optimal";
+    if (typeof m.health === "number" && m.health < 25) return "worn";
+    const util = typeof m.utilization === "number" ? m.utilization : 0;
+    if (m.status === "blocked" || util >= 85 || (m.inputQueue && m.inputQueue.length >= 3 && util >= 70)) {
+      return "bottleneck";
+    }
+    if (util < 35 || (m.status === "starved" && util < 45 && (!m.inputQueue || m.inputQueue.length === 0))) {
+      return "starved";
+    }
+    return "optimal";
+  }
+
+  function createMachineObj(id, type, x, z, dir, tier, health) {
     const t = Math.max(1, Math.min((MACHINE_CATALOG[type] && MACHINE_CATALOG[type].maxTier) || 1, tier || 1));
-    return {
+    const clampedHealth = typeof health === "number" && !Number.isNaN(health)
+      ? Math.max(0, Math.min(100, Number(health)))
+      : 100;
+    const obj = {
       id: id,
       type: type,
       x: x,
@@ -1060,6 +1172,10 @@
       dir: ((dir % 4) + 4) % 4,
       tier: t,
       status: "running", // "running" | "starved" | "blocked"
+      health: clampedHealth,
+      utilization: type === "conveyor" ? 0 : 50,
+      utilEma: 0.5,
+      flowState: clampedHealth < 25 && type !== "conveyor" ? "worn" : "optimal",
       inputQueue: [], // staged part payloads { stage, qa }
       outputBuffer: [], // completed items waiting to enter downstream tile
       workTimer: 0,
@@ -1080,6 +1196,7 @@
       recentOut: 0,
       windowTimer: 0
     };
+    return obj;
   }
 
   function placeMachine(fState, type, x, z, dir, opts) {
@@ -1097,7 +1214,7 @@
     }
 
     const id = fState.nextMachineId++;
-    const m = createMachineObj(id, type, x, z, dir || 1, o.tier || 1);
+    const m = createMachineObj(id, type, x, z, dir || 1, o.tier || 1, o.health);
     fState.grid[idx] = id;
     fState.machines[id] = m;
     fState.machineIds.push(id);
@@ -1506,6 +1623,11 @@
       else if (m.type === "assembly_cell") speedMult *= m.tier <= 2 ? bonuses.manualAsmSpeed : bonuses.robotSpeed;
       else if (m.type === "billet_feeder" || m.type === "palletizer") speedMult *= bonuses.robotSpeed;
 
+      // Worn tooling (<25% health) throttles machine throughput by -35% until serviced
+      if (typeof m.health === "number" && m.health < 25) {
+        speedMult *= 0.65;
+      }
+
       const effCycle = Math.max(0.018, (spec.cycleSec || 0.5) / speedMult);
 
       // Flush buffered output first
@@ -1658,6 +1780,33 @@
       const rawOee = m.availability * m.performance * m.quality;
       const oeeLift = (bonuses.oeeBoostPct || 0) / 100;
       m.oee = Math.max(0, Math.min(0.995, rawOee + oeeLift));
+
+      // Spindle & tooling wear proportional to active cycle rate (slowed up to -45% by Plant Manager + Lead CNC Engineer)
+      const baseWear = MACHINE_WEAR_RATES[m.type] || 0;
+      if (baseWear > 0 && m.status === "running") {
+        const cycleRate = 1 / Math.max(0.18, effCycle);
+        const surgeNorm = fState.surgeDensity ? 0.4 : 1.0;
+        const wearDelta = baseWear * cycleRate * clampedDt * (bonuses.wearRateMult || 1.0) * surgeNorm;
+        m.health = Math.max(0, Number(((m.health != null ? m.health : 100) - wearDelta).toFixed(4)));
+      } else if (typeof m.health !== "number") {
+        m.health = 100;
+      }
+
+      // Live rolling utilization (0..100%) and bottleneck flowState
+      let busySample = 0;
+      if (m.type === "billet_feeder") {
+        busySample = m.status === "blocked" ? 0.98 : (m.outputBuffer.length >= 1 ? 0.92 : 0.76);
+      } else if (m.type === "buffer_bin") {
+        busySample = m.status === "blocked"
+          ? 0.96
+          : (m.inputQueue.length > 0 ? Math.min(0.94, 0.48 + (m.inputQueue.length / 48) * 0.48) : 0.14);
+      } else {
+        busySample = m.status === "running" ? 1.0 : (m.status === "blocked" ? 0.95 : 0.0);
+      }
+      const utilAlpha = 1 - Math.exp(-clampedDt / 2.4);
+      m.utilEma = (typeof m.utilEma === "number" ? m.utilEma : 0.5) + (busySample - (typeof m.utilEma === "number" ? m.utilEma : 0.5)) * utilAlpha;
+      m.utilization = Number(Math.max(0, Math.min(100, m.utilEma * 100)).toFixed(1));
+      m.flowState = computeFlowState(m);
     }
 
     // Trim rolling shipping window (last 10 simulated seconds)
@@ -1770,6 +1919,356 @@
     };
   }
 
+  // ===================== Preventive Maintenance & Bottleneck Heatmap Telemetry =====================
+  function getMachineServiceCost(m) {
+    if (!m || m.type === "conveyor") return 0;
+    const h = typeof m.health === "number" ? m.health : 100;
+    if (h >= 99.5) return 0;
+    const def = MACHINE_CATALOG[m.type] || { cost: 4000 };
+    const missing = Math.max(1, 100 - h);
+    const tierFactor = 1.35 + ((m.tier || 1) - 1) * 0.6;
+    return Math.max(45, Math.round(missing * tierFactor + def.cost * 0.015));
+  }
+
+  function serviceMachine(fState, machineId, appSim, opts) {
+    const o = opts || {};
+    if (!fState || !fState.machines) return { ok: false, reason: "Invalid factory state." };
+    const m = fState.machines[machineId];
+    if (!m) return { ok: false, reason: "Machine not found." };
+    if (m.type === "conveyor") return { ok: false, reason: "Conveyors do not require carbide insert service." };
+    const prevHealth = typeof m.health === "number" ? m.health : 100;
+    if (prevHealth >= 99.5) {
+      return { ok: false, reason: "Machine tooling is already at 100% health.", cost: 0, cashDelta: 0 };
+    }
+    const baseCost = getMachineServiceCost(m);
+    const cost = (o.free || o.sandbox) ? 0 : baseCost;
+    if (!o.free && !o.sandbox && appSim && typeof appSim.cash === "number" && appSim.cash < cost) {
+      return { ok: false, reason: "Insufficient cash ($" + cost.toLocaleString() + " required for carbide inserts).", cost: cost };
+    }
+    if (cost > 0 && appSim && typeof appSim.cash === "number") {
+      appSim.cash = Number((appSim.cash - cost).toFixed(2));
+    }
+    m.health = 100;
+    m.flowState = computeFlowState(m);
+    fState.totalMaintSpent = (fState.totalMaintSpent || 0) + cost;
+    fState.totalServices = (fState.totalServices || 0) + 1;
+    return {
+      ok: true,
+      machine: m,
+      prevHealth: Number(prevHealth.toFixed(1)),
+      health: 100,
+      cost: cost,
+      baseCost: baseCost,
+      cashDelta: -cost
+    };
+  }
+
+  function serviceAllWornMachines(fState, appSim, opts) {
+    const o = opts || {};
+    const threshold = typeof o.threshold === "number" ? o.threshold : 60;
+    if (!fState || !Array.isArray(fState.machineIds)) {
+      return { ok: false, reason: "Invalid factory state.", servicedCount: 0, totalCost: 0, cashDelta: 0, servicedIds: [] };
+    }
+    const targets = [];
+    for (let i = 0; i < fState.machineIds.length; i++) {
+      const m = fState.machines[fState.machineIds[i]];
+      if (!m || m.type === "conveyor") continue;
+      const h = typeof m.health === "number" ? m.health : 100;
+      if (h < threshold) targets.push(m);
+    }
+    if (targets.length === 0) {
+      return {
+        ok: false,
+        reason: "All plant machines are above " + threshold + "% tooling health.",
+        servicedCount: 0,
+        skippedCount: 0,
+        totalCost: 0,
+        cashDelta: 0,
+        servicedIds: []
+      };
+    }
+    // Service lowest-health critical machines first
+    targets.sort(function (a, b) { return (a.health || 0) - (b.health || 0); });
+    let totalCost = 0;
+    let skippedCount = 0;
+    const servicedIds = [];
+    for (let i = 0; i < targets.length; i++) {
+      const res = serviceMachine(fState, targets[i].id, appSim, o);
+      if (res.ok) {
+        totalCost += res.cost;
+        servicedIds.push(targets[i].id);
+      } else {
+        skippedCount++;
+      }
+    }
+    return {
+      ok: servicedIds.length > 0,
+      servicedCount: servicedIds.length,
+      skippedCount: skippedCount,
+      totalCost: totalCost,
+      cashDelta: -totalCost,
+      servicedIds: servicedIds,
+      reason: servicedIds.length === 0 ? "Insufficient cash to service worn machines." : ""
+    };
+  }
+
+  function getFactoryHeatmapStats(fState) {
+    if (!fState || !Array.isArray(fState.machineIds)) {
+      return {
+        avgUtilization: 0,
+        avgHealth: 100,
+        bottleneckCount: 0,
+        starvedCount: 0,
+        optimalCount: 0,
+        wornCount: 0,
+        needsPmCount: 0,
+        pmSweepCost: 0,
+        topBottleneck: null,
+        machines: []
+      };
+    }
+    const machines = [];
+    let utilSum = 0;
+    let healthSum = 0;
+    let bottleneckCount = 0;
+    let starvedCount = 0;
+    let optimalCount = 0;
+    let wornCount = 0;
+    let needsPmCount = 0;
+    let pmSweepCost = 0;
+
+    let topCandidate = null;
+    let topScore = -1;
+
+    for (let i = 0; i < fState.machineIds.length; i++) {
+      const m = fState.machines[fState.machineIds[i]];
+      if (!m || m.type === "conveyor") continue;
+      const def = MACHINE_CATALOG[m.type] || { name: m.type, short: m.type };
+      const health = typeof m.health === "number" ? Number(m.health.toFixed(1)) : 100;
+      const util = typeof m.utilization === "number" ? Number(m.utilization.toFixed(1)) : 0;
+      const flowState = computeFlowState(m);
+      m.flowState = flowState;
+      const serviceCost = getMachineServiceCost(m);
+
+      utilSum += util;
+      healthSum += health;
+      if (flowState === "worn") wornCount++;
+      else if (flowState === "bottleneck") bottleneckCount++;
+      else if (flowState === "starved") starvedCount++;
+      else optimalCount++;
+
+      if (health < 60) {
+        needsPmCount++;
+        pmSweepCost += serviceCost;
+      }
+
+      const entry = {
+        id: m.id,
+        type: m.type,
+        name: def.name,
+        short: def.short,
+        x: m.x,
+        z: m.z,
+        dir: m.dir,
+        tier: m.tier,
+        status: m.status,
+        utilization: util,
+        health: health,
+        flowState: flowState,
+        oee: Number(((m.oee || 0) * 100).toFixed(1)),
+        serviceCost: serviceCost
+      };
+      machines.push(entry);
+
+      // Rank the single highest-impact plant constraint for the diagnostic callout
+      const isCoreStation =
+        m.type === "assembly_cell" ||
+        m.type === "leak_tester" ||
+        m.type === "cnc_mill" ||
+        m.type === "swiss_lathe" ||
+        m.type === "wash_anodize" ||
+        m.type === "palletizer";
+      if (flowState === "worn" || flowState === "bottleneck") {
+        let score = util + (isCoreStation ? 18 : 0) + (m.inputQueue ? Math.min(12, m.inputQueue.length * 3) : 0);
+        if (flowState === "worn") score += 35 + (25 - health);
+        if (score > topScore) {
+          topScore = score;
+          topCandidate = entry;
+        }
+      }
+    }
+
+    const count = machines.length;
+    let topBottleneck = null;
+    if (topCandidate) {
+      const advice = topCandidate.flowState === "worn"
+        ? ("Worn Tooling: " + topCandidate.short + " (" + Math.round(topCandidate.health) + "% HP, -35% speed) - service carbide inserts")
+        : ("Bottleneck: " + topCandidate.short + " (" + Math.round(topCandidate.utilization) + "%) - add parallel station or upgrade tier");
+      topBottleneck = Object.assign({}, topCandidate, { advice: advice });
+    }
+
+    return {
+      avgUtilization: count > 0 ? Number((utilSum / count).toFixed(1)) : 0,
+      avgHealth: count > 0 ? Number((healthSum / count).toFixed(1)) : 100,
+      bottleneckCount: bottleneckCount,
+      starvedCount: starvedCount,
+      optimalCount: optimalCount,
+      wornCount: wornCount,
+      needsPmCount: needsPmCount,
+      pmSweepCost: pmSweepCost,
+      topBottleneck: topBottleneck,
+      machines: machines
+    };
+  }
+
+  // ===================== 1-Click CAD Production Blueprint Stamps =====================
+  function transformStampTiles(stamp, originX, originZ, rotDir) {
+    const dir = typeof rotDir === "number" ? (((rotDir % 4) + 4) % 4) : 1;
+    const steps = ((dir - 1) % 4 + 4) % 4;
+    const out = [];
+    for (let i = 0; i < stamp.tiles.length; i++) {
+      const t = stamp.tiles[i];
+      let rx = t.dx;
+      let rz = t.dz;
+      if (steps === 1) {
+        rx = -t.dz;
+        rz = t.dx;
+      } else if (steps === 2) {
+        rx = -t.dx;
+        rz = -t.dz;
+      } else if (steps === 3) {
+        rx = t.dz;
+        rz = -t.dx;
+      }
+      out.push({
+        type: t.type,
+        x: originX + rx,
+        z: originZ + rz,
+        dir: (t.dir + steps) % 4,
+        tier: t.tier || 1
+      });
+    }
+    return out;
+  }
+
+  function getBlueprintStampCost(stampId, appSim) {
+    const stamp = BLUEPRINT_STAMP_MAP[stampId];
+    if (!stamp) return { ok: false, baseCost: 0, effectiveCost: 0, discountPct: 0, tileCount: 0 };
+    let baseCost = 0;
+    for (let i = 0; i < stamp.tiles.length; i++) {
+      const t = stamp.tiles[i];
+      const def = MACHINE_CATALOG[t.type];
+      if (def) baseCost += def.cost;
+    }
+    const bonuses = computeStaffBonuses(appSim);
+    const mult = bonuses.upgradeCapexMult || 1.0;
+    const effectiveCost = Math.round(baseCost * mult);
+    return {
+      ok: true,
+      stampId: stamp.id,
+      baseCost: baseCost,
+      effectiveCost: effectiveCost,
+      discountPct: bonuses.upgradeCapexDiscountPct || 0,
+      tileCount: stamp.tiles.length
+    };
+  }
+
+  function canPlaceBlueprintStamp(fState, stampId, originX, originZ, rotDir, appSim) {
+    const stamp = BLUEPRINT_STAMP_MAP[stampId];
+    if (!stamp || !fState) {
+      return { ok: false, reason: "Unknown blueprint stamp.", tiles: [], blockedCount: 0, costInfo: null };
+    }
+    const transformed = transformStampTiles(stamp, originX, originZ, rotDir);
+    const tiles = [];
+    let blockedCount = 0;
+    for (let i = 0; i < transformed.length; i++) {
+      const t = transformed[i];
+      const inside = inBounds(fState, t.x, t.z);
+      const occupied = inside ? getMachineAt(fState, t.x, t.z) !== null : false;
+      const clear = inside && !occupied;
+      if (!clear) blockedCount++;
+      tiles.push({
+        type: t.type,
+        x: t.x,
+        z: t.z,
+        dir: t.dir,
+        tier: t.tier,
+        inBounds: inside,
+        occupied: occupied,
+        clear: clear
+      });
+    }
+    const costInfo = getBlueprintStampCost(stampId, appSim);
+    return {
+      ok: blockedCount === 0,
+      reason: blockedCount > 0 ? (blockedCount + " tile(s) blocked or out of floor bounds.") : "",
+      stamp: stamp,
+      tiles: tiles,
+      blockedCount: blockedCount,
+      costInfo: costInfo
+    };
+  }
+
+  function placeBlueprintStamp(fState, stampId, originX, originZ, rotDir, opts) {
+    const o = opts || {};
+    const appSim = o.simState || null;
+    const check = canPlaceBlueprintStamp(fState, stampId, originX, originZ, rotDir, appSim);
+    if (!check.stamp) {
+      return { ok: false, reason: "Unknown blueprint stamp.", placedCount: 0, cost: 0, cashDelta: 0, machines: [] };
+    }
+    if (!check.ok) {
+      return {
+        ok: false,
+        reason: check.reason,
+        blockedCount: check.blockedCount,
+        placedCount: 0,
+        cost: 0,
+        cashDelta: 0,
+        machines: []
+      };
+    }
+    const costInfo = check.costInfo;
+    const cost = (o.free || o.sandbox) ? 0 : costInfo.effectiveCost;
+    const availCash = typeof o.cash === "number"
+      ? o.cash
+      : (appSim && typeof appSim.cash === "number" ? appSim.cash : null);
+    if (!o.free && !o.sandbox && availCash !== null && availCash < cost) {
+      return {
+        ok: false,
+        reason: "Insufficient cash ($" + cost.toLocaleString() + " required for " + check.stamp.name + ").",
+        cost: cost,
+        baseCost: costInfo.baseCost,
+        discountPct: costInfo.discountPct,
+        placedCount: 0,
+        cashDelta: 0,
+        machines: []
+      };
+    }
+
+    const placed = [];
+    for (let i = 0; i < check.tiles.length; i++) {
+      const t = check.tiles[i];
+      const res = placeMachine(fState, t.type, t.x, t.z, t.dir, { free: true, tier: t.tier });
+      if (res.ok && res.machine) placed.push(res.machine);
+    }
+    fState.capexSpent += cost;
+    if (o.deductSimCash && cost > 0 && appSim && typeof appSim.cash === "number") {
+      appSim.cash = Number((appSim.cash - cost).toFixed(2));
+    }
+    rebuildAgvFleet(fState);
+    computeWorkerAssignments(fState, appSim);
+    return {
+      ok: true,
+      stamp: check.stamp,
+      placedCount: placed.length,
+      machines: placed,
+      cost: cost,
+      baseCost: costInfo.baseCost,
+      discountPct: costInfo.discountPct,
+      cashDelta: (o.free || o.sandbox) ? 0 : -cost
+    };
+  }
+
   // Build the ready-to-run Stage 2 Light Machine Shop Starter Factory (2 live parallel lines!)
   function createStarterFactory(stage) {
     const f = createEmptyFactory(Math.max(2, stage || 2));
@@ -1828,6 +2327,14 @@
     for (let s = 0; s < 160; s++) {
       stepFactory(f, 0.05, null);
     }
+    // Start fresh Starter Factory with 100% crisp carbide tooling health while retaining converged utilization telemetry
+    for (let k = 0; k < f.machineIds.length; k++) {
+      const m = f.machines[f.machineIds[k]];
+      if (m) {
+        m.health = 100;
+        m.flowState = computeFlowState(m);
+      }
+    }
     // Reset AGVs to prime showcase positions on fresh Starter launch
     rebuildAgvFleet(f);
     computeWorkerAssignments(f);
@@ -1885,6 +2392,13 @@
     for (let s = 0; s < 60; s++) {
       stepFactory(f, 0.05, null);
     }
+    for (let k = 0; k < f.machineIds.length; k++) {
+      const m = f.machines[f.machineIds[k]];
+      if (m) {
+        m.health = 100;
+        m.flowState = computeFlowState(m);
+      }
+    }
     rebuildAgvFleet(f);
     computeWorkerAssignments(f);
     return f;
@@ -1895,7 +2409,14 @@
     for (let i = 0; i < fState.machineIds.length; i++) {
       const m = fState.machines[fState.machineIds[i]];
       if (m) {
-        machinesList.push({ type: m.type, x: m.x, z: m.z, dir: m.dir, tier: m.tier });
+        machinesList.push({
+          type: m.type,
+          x: m.x,
+          z: m.z,
+          dir: m.dir,
+          tier: m.tier,
+          health: Number((typeof m.health === "number" ? m.health : 100).toFixed(2))
+        });
       }
     }
     return JSON.stringify({
@@ -1925,7 +2446,8 @@
       for (let i = 0; i < parsed.machines.length; i++) {
         const m = parsed.machines[i];
         if (!m || !m.type) continue;
-        placeMachine(f, m.type, m.x, m.z, m.dir, { free: true, tier: m.tier });
+        const h = typeof m.health === "number" && !Number.isNaN(m.health) ? m.health : 100;
+        placeMachine(f, m.type, m.x, m.z, m.dir, { free: true, tier: m.tier, health: h });
       }
       rebuildAgvFleet(f);
       computeWorkerAssignments(f, simState || null);
@@ -1949,6 +2471,9 @@
     CNC_TIERS,
     MACHINE_CATALOG,
     MACHINE_ORDER,
+    MACHINE_WEAR_RATES,
+    BLUEPRINT_STAMPS,
+    BLUEPRINT_STAMP_MAP,
     getMachineSpec,
     getProductGenSpec,
     setProductGen,
@@ -1960,6 +2485,14 @@
     computeWorkerAssignments,
     computeStaffBonuses,
     getEffectiveUpgradeCost,
+    getMachineServiceCost,
+    serviceMachine,
+    serviceAllWornMachines,
+    getFactoryHeatmapStats,
+    transformStampTiles,
+    getBlueprintStampCost,
+    canPlaceBlueprintStamp,
+    placeBlueprintStamp,
     createEmptyFactory,
     createStarterFactory,
     createMegaLineFactory,

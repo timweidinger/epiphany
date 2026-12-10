@@ -1706,6 +1706,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
       } else if (key === "sfx_torque_click") {
         synthTone(1680, 0.05, "square", 0.09, 780);
         setTimeout(function () { synthTone(2100, 0.04, "triangle", 0.08, 1200); }, 35);
+      } else if (key === "sfx_wrench_service") {
+        synthTone(860, 0.045, "square", 0.045, 580);
+        setTimeout(function () { synthTone(1140, 0.045, "square", 0.045, 760); }, 55);
+        setTimeout(function () { synthTone(1560, 0.09, "triangle", 0.065, 1180); }, 115);
+      } else if (key === "sfx_stamp_place") {
+        synthTone(165, 0.11, "triangle", 0.085, 88);
+        setTimeout(function () { synthTone(740, 0.06, "triangle", 0.06, 1120); }, 45);
+        setTimeout(function () { synthTone(1320, 0.08, "sine", 0.055, 980); }, 95);
       } else if (key === "sfx_dyno_run") {
         synthTone(110, 0.8, "sawtooth", 0.05, 220);
       } else if (key === "sfx_eureka" || key === "sfx_order_chime") {

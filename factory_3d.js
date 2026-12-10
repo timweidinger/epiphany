@@ -94,6 +94,8 @@
     let selectedMachineId = null;
     let hoverTile = { x: -1, z: -1, valid: false };
     let sandboxFree = true;
+    let heatmapEnabled = false;
+    let lastStampPreview = null;
 
     // FP camera pose: positioned in center aisle showcasing CNC Mill glowing window, Swiss Lathe, 6-axis robot, epoxy floor & Andon board
     const fpPos = new THREE.Vector3(2.55, 1.68, 6.25);
@@ -164,6 +166,18 @@
     let convInstArrows = null;
     let volConeInst = null;
     let dockConeInst = null;
+
+    // Zero-leak pooled Heatmap Overlay & Multi-Tile CAD Blueprint Stamp Ghost InstancedMeshes
+    const HEATMAP_POOL_CAP = 256;
+    const STAMP_GHOST_CAP = 32;
+    let heatmapTileInst = null;
+    let heatmapRingInst = null;
+    let stampGhostInst = null;
+    const hmDummy = new THREE.Object3D();
+    const hmColor = new THREE.Color();
+    const hmProj = new THREE.Vector3();
+    let heatmapBadgePool = [];
+    let lastHeatmapHudSync = -1;
 
     // GPU-Instanced Live Machining & Welding Spark Particle Pool (1 draw call, zero GC!)
     const SPARK_CAPACITY = 220;
@@ -1701,6 +1715,26 @@
 
       ghostMatValid = trackMat(new THREE.MeshBasicMaterial({ color: 0x38c98a, transparent: true, opacity: 0.42, depthWrite: false }));
       ghostMatInvalid = trackMat(new THREE.MeshBasicMaterial({ color: 0xe05a4f, transparent: true, opacity: 0.48, depthWrite: false }));
+      MAT.heatmapTile = trackMat(new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      }));
+      MAT.heatmapRing = trackMat(new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      }));
+      MAT.stampGhost = trackMat(new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.46,
+        depthWrite: false
+      }));
 
       // Shared high-detail primitive & merged geometries
       GEO = {
@@ -1910,6 +1944,12 @@
         ])
       };
       GEO.partStage3 = GEO.partStage3Gen1;
+      const hmTileGeo = new THREE.PlaneGeometry(1.16, 1.16);
+      hmTileGeo.rotateX(-Math.PI / 2);
+      GEO.heatmapTile = trackGeo(hmTileGeo);
+      const hmRingGeo = new THREE.RingGeometry(0.60, 0.80, 32);
+      hmRingGeo.rotateX(-Math.PI / 2);
+      GEO.heatmapRing = trackGeo(hmRingGeo);
     }
 
     // ===================== Build Industrial Detroit Tier-1 Plant Architecture =====================
@@ -2289,6 +2329,303 @@
 
       ghostGroup.visible = false;
       scene.add(ghostGroup);
+    }
+
+    // ===================== Pooled Bottleneck Heatmap & Multi-Tile CAD Stamp Ghost =====================
+    function initHeatmapAndStampPools() {
+      const mZero = new THREE.Matrix4().makeScale(0, 0, 0);
+      const cWhite = new THREE.Color(0xffffff);
+
+      heatmapTileInst = new THREE.InstancedMesh(GEO.heatmapTile, MAT.heatmapTile, HEATMAP_POOL_CAP);
+      heatmapTileInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      heatmapTileInst.frustumCulled = false;
+      for (let i = 0; i < HEATMAP_POOL_CAP; i++) {
+        heatmapTileInst.setMatrixAt(i, mZero);
+        heatmapTileInst.setColorAt(i, cWhite);
+      }
+      heatmapTileInst.count = 0;
+      heatmapTileInst.visible = false;
+      heatmapTileInst.instanceMatrix.needsUpdate = true;
+      if (heatmapTileInst.instanceColor) {
+        heatmapTileInst.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        heatmapTileInst.instanceColor.needsUpdate = true;
+      }
+      scene.add(heatmapTileInst);
+
+      heatmapRingInst = new THREE.InstancedMesh(GEO.heatmapRing, MAT.heatmapRing, HEATMAP_POOL_CAP);
+      heatmapRingInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      heatmapRingInst.frustumCulled = false;
+      for (let i = 0; i < HEATMAP_POOL_CAP; i++) {
+        heatmapRingInst.setMatrixAt(i, mZero);
+        heatmapRingInst.setColorAt(i, cWhite);
+      }
+      heatmapRingInst.count = 0;
+      heatmapRingInst.visible = false;
+      heatmapRingInst.instanceMatrix.needsUpdate = true;
+      if (heatmapRingInst.instanceColor) {
+        heatmapRingInst.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        heatmapRingInst.instanceColor.needsUpdate = true;
+      }
+      scene.add(heatmapRingInst);
+
+      stampGhostInst = new THREE.InstancedMesh(GEO.unitBox, MAT.stampGhost, STAMP_GHOST_CAP);
+      stampGhostInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      stampGhostInst.frustumCulled = false;
+      for (let i = 0; i < STAMP_GHOST_CAP; i++) {
+        stampGhostInst.setMatrixAt(i, mZero);
+        stampGhostInst.setColorAt(i, cWhite);
+      }
+      stampGhostInst.count = 0;
+      stampGhostInst.visible = false;
+      stampGhostInst.instanceMatrix.needsUpdate = true;
+      if (stampGhostInst.instanceColor) {
+        stampGhostInst.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        stampGhostInst.instanceColor.needsUpdate = true;
+      }
+      scene.add(stampGhostInst);
+    }
+
+    function getSelectedStampId() {
+      if (typeof selectedTool === "string" && selectedTool.indexOf("stamp:") === 0) {
+        return selectedTool.slice(6);
+      }
+      return null;
+    }
+
+    function hideStampGhost() {
+      lastStampPreview = null;
+      if (stampGhostInst) {
+        stampGhostInst.visible = false;
+        stampGhostInst.count = 0;
+      }
+      const tip = document.getElementById("fStampCursorTip");
+      if (tip) tip.classList.add("hidden");
+    }
+
+    function updateStampGhostPreview(stampId, tx, tz, dir, screenX, screenY) {
+      if (!stampGhostInst || !factoryState || viewMode !== "blueprint") {
+        hideStampGhost();
+        return null;
+      }
+      const simS = getSimState();
+      const check = FSIM.canPlaceBlueprintStamp(factoryState, stampId, tx, tz, dir, simS);
+      if (!check.stamp) {
+        hideStampGhost();
+        return null;
+      }
+      const count = Math.min(STAMP_GHOST_CAP, check.tiles.length);
+      for (let i = 0; i < count; i++) {
+        const t = check.tiles[i];
+        const isConv = t.type === "conveyor";
+        hmDummy.position.set(t.x + 0.5, isConv ? 0.44 : 0.72, t.z + 0.5);
+        hmDummy.rotation.set(0, DIR_ROT_Y[t.dir], 0);
+        hmDummy.scale.set(0.92, isConv ? 0.88 : 1.44, 0.92);
+        hmDummy.updateMatrix();
+        stampGhostInst.setMatrixAt(i, hmDummy.matrix);
+        hmColor.setHex(t.clear ? 0x38c98a : 0xe05a4f);
+        stampGhostInst.setColorAt(i, hmColor);
+      }
+      stampGhostInst.count = count;
+      stampGhostInst.visible = count > 0;
+      stampGhostInst.instanceMatrix.needsUpdate = true;
+      if (stampGhostInst.instanceColor) stampGhostInst.instanceColor.needsUpdate = true;
+
+      lastStampPreview = { stampId: stampId, x: tx, z: tz, dir: dir, check: check };
+
+      const tip = document.getElementById("fStampCursorTip");
+      if (tip) {
+        const ci = check.costInfo;
+        const discTxt = ci && ci.discountPct > 0 ? (" (-" + ci.discountPct + "% Robotics)") : "";
+        const costTxt = "$" + (ci ? ci.effectiveCost.toLocaleString() : "0") + discTxt;
+        const statusTxt = check.ok
+          ? ("CLEAR (" + check.tiles.length + " tiles) | Click to Stamp")
+          : ("BLOCKED (" + check.blockedCount + " tile conflict)");
+        tip.className = "fStampTip " + (check.ok ? "clear" : "blocked");
+        tip.innerHTML =
+          '<div class="fStampTipTitle">' + check.stamp.name + ' [' + check.stamp.dims + ' | ' + FSIM.DIR_NAMES[dir] + ']</div>' +
+          '<div class="fStampTipMeta">' + statusTxt + '</div>' +
+          '<div class="fStampTipCost">CapEx: ' + costTxt + '</div>';
+        let lx = typeof screenX === "number" ? screenX + 18 : Math.round(window.innerWidth * 0.5 + 18);
+        let ly = typeof screenY === "number" ? screenY - 18 : Math.round(window.innerHeight * 0.5 - 24);
+        lx = Math.max(12, Math.min(window.innerWidth - 265, lx));
+        ly = Math.max(92, Math.min(window.innerHeight - 165, ly));
+        tip.style.left = lx + "px";
+        tip.style.top = ly + "px";
+      }
+      return check;
+    }
+
+    function shortMachineTag(type) {
+      if (type === "billet_feeder") return "FEED";
+      if (type === "cnc_mill") return "CNC";
+      if (type === "swiss_lathe") return "SWISS";
+      if (type === "wash_anodize") return "WASH";
+      if (type === "assembly_cell") return "ASM";
+      if (type === "leak_tester") return "LEAK";
+      if (type === "buffer_bin") return "BUF";
+      if (type === "palletizer") return "PAL";
+      return "STN";
+    }
+
+    function updateHeatmapBanner(stats) {
+      const banner = document.getElementById("fBottleneckBanner");
+      if (!banner) return;
+      if (!heatmapEnabled || !stats) {
+        banner.classList.add("hidden");
+        return;
+      }
+      banner.classList.remove("hidden");
+      const diagText = stats.topBottleneck
+        ? stats.topBottleneck.advice
+        : "Balanced Flow: All plant stations operating smoothly within target envelope.";
+      const diagCls = stats.topBottleneck
+        ? (stats.topBottleneck.flowState === "worn" ? "worn" : "bottleneck")
+        : "optimal";
+      const focusHtml = stats.topBottleneck
+        ? '<button type="button" class="fHmFocusBtn" id="fHmFocusTop">Inspect #' + stats.topBottleneck.id + '</button>'
+        : "";
+      banner.innerHTML = [
+        '<div class="fHmRow">',
+        '  <div class="fHmLegend">',
+        '    <span class="fHmChip starved"><i class="fHmDot starved"></i>Starved ' + stats.starvedCount + '</span>',
+        '    <span class="fHmChip optimal"><i class="fHmDot optimal"></i>Optimal ' + stats.optimalCount + '</span>',
+        '    <span class="fHmChip bottleneck"><i class="fHmDot bottleneck"></i>Bottleneck ' + stats.bottleneckCount + '</span>',
+        '    <span class="fHmChip worn"><i class="fHmDot worn"></i>Worn ' + stats.wornCount + '</span>',
+        '    <span class="fHmStat">Avg Util ' + Math.round(stats.avgUtilization) + '% | Health ' + Math.round(stats.avgHealth) + '%</span>',
+        '  </div>',
+        '  <div class="fHmDiag ' + diagCls + '">',
+        '    <span>' + diagText + '</span>',
+        '    ' + focusHtml,
+        '  </div>',
+        '</div>'
+      ].join("");
+
+      const focusBtn = document.getElementById("fHmFocusTop");
+      if (focusBtn && stats.topBottleneck) {
+        const targetId = stats.topBottleneck.id;
+        focusBtn.addEventListener("click", function () {
+          selectedMachineId = targetId;
+          playSfx("sfx_metal_pick");
+          renderInspector();
+        });
+      }
+    }
+
+    function updateHeatmapVisuals(elapsed) {
+      const overlay = document.getElementById("fHeatmapOverlay");
+      if (!heatmapEnabled || !factoryState) {
+        if (heatmapTileInst) { heatmapTileInst.visible = false; heatmapTileInst.count = 0; }
+        if (heatmapRingInst) { heatmapRingInst.visible = false; heatmapRingInst.count = 0; }
+        if (overlay) {
+          overlay.classList.add("hidden");
+          for (let i = 0; i < heatmapBadgePool.length; i++) {
+            heatmapBadgePool[i].style.display = "none";
+          }
+        }
+        return;
+      }
+
+      const isBp = viewMode === "blueprint";
+      if (isBp && camera) camera.updateMatrixWorld();
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 5.4);
+      let tileCount = 0;
+      let ringCount = 0;
+      let badgeIdx = 0;
+      const maxBadges = factoryState.stage >= 5 ? 36 : 48;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+
+      if (overlay) overlay.classList.toggle("hidden", !isBp);
+
+      for (let i = 0; i < factoryState.machineIds.length; i++) {
+        const m = factoryState.machines[factoryState.machineIds[i]];
+        if (!m || m.type === "conveyor") continue;
+        const fs = m.flowState || "optimal";
+        let hex = 0x24e08a; // Emerald Optimal
+        if (fs === "starved") hex = 0x3b9eff; // Blue Starved
+        else if (fs === "bottleneck") hex = 0xf5a623; // Amber Bottleneck
+        else if (fs === "worn") hex = 0xff3d36; // Crimson Worn
+
+        if (isBp && heatmapTileInst && tileCount < HEATMAP_POOL_CAP) {
+          const padScale = (fs === "worn" || fs === "bottleneck") ? (0.98 + pulse * 0.08) : 0.96;
+          hmDummy.position.set(m.x + 0.5, 0.048, m.z + 0.5);
+          hmDummy.rotation.set(0, 0, 0);
+          hmDummy.scale.set(padScale, 1, padScale);
+          hmDummy.updateMatrix();
+          heatmapTileInst.setMatrixAt(tileCount, hmDummy.matrix);
+          hmColor.setHex(hex);
+          heatmapTileInst.setColorAt(tileCount, hmColor);
+          tileCount++;
+
+          // Screen-space projected utilization & health bar badge on CAD grid
+          if (overlay && camera && badgeIdx < maxBadges) {
+            hmProj.set(m.x + 0.5, 1.55, m.z + 0.5);
+            hmProj.project(camera);
+            if (hmProj.z > -1 && hmProj.z < 1) {
+              const sx = (hmProj.x * 0.5 + 0.5) * vw;
+              const sy = (-hmProj.y * 0.5 + 0.5) * vh;
+              if (sx > 28 && sx < vw - 28 && sy > 96 && sy < vh - 122) {
+                let el = heatmapBadgePool[badgeIdx];
+                if (!el) {
+                  el = document.createElement("div");
+                  el.className = "fHmBadge";
+                  el.innerHTML = '<div class="fHmBadgeTop"><span class="fHmTag"></span><b class="fHmPct"></b></div><div class="fHmBar"><div class="fHmBarFill"></div></div>';
+                  overlay.appendChild(el);
+                  heatmapBadgePool.push(el);
+                }
+                const hp = Math.round(typeof m.health === "number" ? m.health : 100);
+                const util = Math.round(typeof m.utilization === "number" ? m.utilization : 0);
+                el.style.display = "block";
+                el.style.transform = "translate3d(" + Math.round(sx) + "px," + Math.round(sy) + "px,0) translate(-50%,-50%)";
+                el.className = "fHmBadge " + fs;
+                el.firstChild.firstChild.textContent = shortMachineTag(m.type);
+                el.firstChild.lastChild.textContent = fs === "worn" ? (hp + "% HP") : (util + "%");
+                const fill = el.lastChild.firstChild;
+                fill.style.width = hp + "%";
+                fill.className = "fHmBarFill " + (hp < 25 ? "crit" : hp < 60 ? "warn" : "ok");
+                badgeIdx++;
+              }
+            }
+          }
+        } else if (!isBp && heatmapRingInst && ringCount < HEATMAP_POOL_CAP) {
+          // On 3D Factory Floor: highlight bottleneck, worn, and starved hotspots with emissive floor rings
+          if (fs === "worn" || fs === "bottleneck" || fs === "starved") {
+            const ringScale = fs === "worn"
+              ? (1.06 + pulse * 0.16)
+              : fs === "bottleneck"
+                ? (1.02 + pulse * 0.12)
+                : 0.94;
+            hmDummy.position.set(m.x + 0.5, 0.036, m.z + 0.5);
+            hmDummy.rotation.set(0, elapsed * (fs === "worn" ? 1.8 : 0.8), 0);
+            hmDummy.scale.set(ringScale, 1, ringScale);
+            hmDummy.updateMatrix();
+            heatmapRingInst.setMatrixAt(ringCount, hmDummy.matrix);
+            hmColor.setHex(hex);
+            heatmapRingInst.setColorAt(ringCount, hmColor);
+            ringCount++;
+          }
+        }
+      }
+
+      if (heatmapTileInst) {
+        heatmapTileInst.count = tileCount;
+        heatmapTileInst.visible = isBp && tileCount > 0;
+        if (tileCount > 0) {
+          heatmapTileInst.instanceMatrix.needsUpdate = true;
+          if (heatmapTileInst.instanceColor) heatmapTileInst.instanceColor.needsUpdate = true;
+        }
+      }
+      if (heatmapRingInst) {
+        heatmapRingInst.count = ringCount;
+        heatmapRingInst.visible = !isBp && ringCount > 0;
+        if (ringCount > 0) {
+          heatmapRingInst.instanceMatrix.needsUpdate = true;
+          if (heatmapRingInst.instanceColor) heatmapRingInst.instanceColor.needsUpdate = true;
+        }
+      }
+      for (let i = badgeIdx; i < heatmapBadgePool.length; i++) {
+        heatmapBadgePool[i].style.display = "none";
+      }
     }
 
     // ===================== GPU-Instanced 5,000-Part Pipeline + Visual R&D Gen Switching =====================
@@ -3862,6 +4199,78 @@
         ".fBtn.oem { border-color: rgba(230, 162, 60, 0.62); background: rgba(48, 34, 15, 0.90); color: #f7c774; font-weight: 700; }",
         ".fBtn.oem:hover { border-color: rgba(247, 199, 116, 0.88); background: rgba(66, 46, 18, 0.95); }",
         ".fBtn.oem.active { background: linear-gradient(180deg, #e9a944 0%, #bd7e1f 100%); color: #140f07; }",
+        ".fBtn.heatmap { border-color: rgba(56, 216, 255, 0.45); background: rgba(14, 30, 42, 0.90); color: #a8ecff; }",
+        ".fBtn.heatmap.active { border-color: rgba(56, 216, 255, 0.90); background: linear-gradient(180deg, rgba(28, 128, 168, 0.92), rgba(16, 82, 114, 0.94)); color: #e8fcff; box-shadow: 0 0 12px rgba(56, 216, 255, 0.35); }",
+        ".fBtn.pmsweep { border-color: rgba(245, 166, 35, 0.72); background: rgba(54, 28, 14, 0.92); color: #ffd48a; font-weight: 700; }",
+        ".fBtn.pmsweep:hover { border-color: rgba(255, 118, 92, 0.90); background: rgba(74, 34, 18, 0.96); }",
+        ".fBtn.pmsweep.critical { border-color: rgba(255, 86, 76, 0.85); background: rgba(68, 18, 18, 0.94); color: #ffb3ae; }",
+        ".fPmDot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff5a52; box-shadow: 0 0 8px rgba(255, 90, 82, 0.9); }",
+        "#fBottleneckBanner { pointer-events: auto; padding: 6px 10px; border-radius: 10px; background: rgba(10, 15, 22, 0.92); border: 1px solid rgba(87, 188, 232, 0.36); backdrop-filter: blur(10px); max-width: 100%; box-shadow: 0 8px 24px rgba(0,0,0,0.42); }",
+        ".fHmRow { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }",
+        ".fHmLegend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }",
+        ".fHmChip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 999px; font: 700 10px/1 var(--font-mono); background: rgba(18, 26, 36, 0.9); border: 1px solid rgba(186, 204, 224, 0.16); color: var(--ink-soft); }",
+        ".fHmChip.starved { border-color: rgba(59, 158, 255, 0.45); color: #88c8ff; }",
+        ".fHmChip.optimal { border-color: rgba(36, 224, 138, 0.45); color: #6ef5b8; }",
+        ".fHmChip.bottleneck { border-color: rgba(245, 166, 35, 0.52); color: #ffd07a; }",
+        ".fHmChip.worn { border-color: rgba(255, 61, 54, 0.55); color: #ff9c96; }",
+        ".fHmDot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; }",
+        ".fHmDot.starved { background: #3b9eff; }",
+        ".fHmDot.optimal { background: #24e08a; }",
+        ".fHmDot.bottleneck { background: #f5a623; }",
+        ".fHmDot.worn { background: #ff3d36; }",
+        ".fHmStat { font: 600 10px/1 var(--font-mono); color: var(--ink-dim); padding-left: 2px; }",
+        ".fHmDiag { display: inline-flex; align-items: center; gap: 8px; padding: 4px 9px; border-radius: 8px; font: 700 11px/1.2 var(--font-mono); }",
+        ".fHmDiag.bottleneck { background: rgba(62, 40, 12, 0.82); border: 1px solid rgba(245, 166, 35, 0.58); color: #ffd484; }",
+        ".fHmDiag.worn { background: rgba(66, 18, 18, 0.86); border: 1px solid rgba(255, 76, 68, 0.64); color: #ffaba6; }",
+        ".fHmDiag.optimal { background: rgba(14, 42, 30, 0.82); border: 1px solid rgba(56, 201, 138, 0.48); color: #7ef5be; }",
+        ".fHmFocusBtn { border: 1px solid rgba(247, 199, 116, 0.55); background: rgba(230, 162, 60, 0.20); color: #ffe0a3; padding: 3px 7px; border-radius: 6px; font: 700 10px/1 var(--font-mono); cursor: pointer; }",
+        ".fHmFocusBtn:hover { background: rgba(230, 162, 60, 0.36); }",
+        "#fHeatmapOverlay { position: fixed; inset: 0; pointer-events: none; z-index: 21; overflow: hidden; }",
+        ".fHmBadge { position: fixed; left: 0; top: 0; display: none; min-width: 58px; padding: 3px 6px 4px; border-radius: 7px; background: rgba(9, 14, 20, 0.90); border: 1px solid rgba(186, 204, 224, 0.24); box-shadow: 0 4px 14px rgba(0,0,0,0.5); pointer-events: none; }",
+        ".fHmBadge.starved { border-color: rgba(59, 158, 255, 0.78); }",
+        ".fHmBadge.optimal { border-color: rgba(36, 224, 138, 0.72); }",
+        ".fHmBadge.bottleneck { border-color: rgba(245, 166, 35, 0.88); }",
+        ".fHmBadge.worn { border-color: rgba(255, 61, 54, 0.92); background: rgba(46, 12, 14, 0.92); }",
+        ".fHmBadgeTop { display: flex; justify-content: space-between; align-items: center; gap: 6px; font: 700 9.5px/1 var(--font-mono); color: var(--ink); margin-bottom: 3px; }",
+        ".fHmTag { color: var(--ink-soft); }",
+        ".fHmBadge.starved .fHmPct { color: #7cc4ff; }",
+        ".fHmBadge.optimal .fHmPct { color: #5ef2b0; }",
+        ".fHmBadge.bottleneck .fHmPct { color: #ffd07a; }",
+        ".fHmBadge.worn .fHmPct { color: #ff8e85; }",
+        ".fHmBar { width: 100%; height: 4px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }",
+        ".fHmBarFill { height: 100%; border-radius: 99px; transition: width 0.18s ease; }",
+        ".fHmBarFill.ok { background: #24e08a; }",
+        ".fHmBarFill.warn { background: #f5a623; }",
+        ".fHmBarFill.crit { background: #ff3d36; }",
+        ".fBpStampsBar { position: fixed; left: 50%; bottom: 68px; transform: translateX(-50%); max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 11px; background: rgba(10, 15, 22, 0.94); border: 1px solid rgba(87, 188, 232, 0.34); backdrop-filter: blur(10px); overflow-x: auto; pointer-events: auto; box-shadow: 0 10px 28px rgba(0,0,0,0.48); scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
+        ".fBpStampsBar::-webkit-scrollbar { width: 7px; height: 7px; }",
+        ".fBpStampsBar::-webkit-scrollbar-track { background: rgba(11, 16, 23, 0.92); border-radius: 99px; }",
+        ".fBpStampsBar::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(230, 162, 60, 0.70), rgba(168, 112, 34, 0.70)); border-radius: 99px; }",
+        ".fBpStampLbl { font: 700 9.5px/1 var(--font-mono); color: #78d8ff; letter-spacing: 0.08em; text-transform: uppercase; padding: 0 4px; white-space: nowrap; }",
+        ".fStampBtn { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 8px; border: 1px solid rgba(87, 188, 232, 0.28); background: rgba(16, 26, 38, 0.88); color: var(--ink); font: 600 11px/1.1 var(--font-ui); white-space: nowrap; cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease; }",
+        ".fStampBtn:hover { border-color: rgba(230, 162, 60, 0.65); background: rgba(26, 38, 52, 0.94); }",
+        ".fStampBtn.active { border-color: rgba(56, 201, 138, 0.88); background: rgba(20, 62, 48, 0.82); color: #a6ffd6; }",
+        ".fStampBtn .sk { font: 700 9.5px/1 var(--font-mono); color: #f7c774; }",
+        ".fStampBtn .sc { font: 700 10px/1 var(--font-mono); color: #78d8ff; }",
+        ".fStampTip { position: fixed; z-index: 26; pointer-events: none; padding: 7px 10px; border-radius: 9px; background: rgba(10, 15, 22, 0.94); border: 1px solid rgba(56, 201, 138, 0.72); box-shadow: 0 10px 24px rgba(0,0,0,0.55); min-width: 210px; }",
+        ".fStampTip.blocked { border-color: rgba(224, 90, 79, 0.82); }",
+        ".fStampTipTitle { font: 700 11.5px/1.2 var(--font-ui); color: var(--ink); margin-bottom: 3px; }",
+        ".fStampTipMeta { font: 700 10px/1.2 var(--font-mono); color: #6ef5b8; margin-bottom: 2px; }",
+        ".fStampTip.blocked .fStampTipMeta { color: #ff8e85; }",
+        ".fStampTipCost { font: 700 10.5px/1.2 var(--font-mono); color: #f7c774; }",
+        ".fHealthCard { padding: 9px 10px; border-radius: 9px; background: rgba(18, 25, 34, 0.88); border: 1px solid rgba(186, 204, 224, 0.16); margin-bottom: 10px; }",
+        ".fHealthCard.warn { border-color: rgba(245, 166, 35, 0.56); background: rgba(42, 30, 14, 0.65); }",
+        ".fHealthCard.crit { border-color: rgba(255, 61, 54, 0.68); background: rgba(54, 16, 16, 0.76); }",
+        ".fHealthTop { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; font: 700 10.5px/1 var(--font-mono); }",
+        ".fHealthTrack { width: 100%; height: 7px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; margin-bottom: 7px; }",
+        ".fHealthFill { height: 100%; border-radius: 99px; transition: width 0.2s ease; }",
+        ".fHealthFill.ok { background: linear-gradient(90deg, #24c97e, #5ef2b0); }",
+        ".fHealthFill.warn { background: linear-gradient(90deg, #d98218, #f7c774); }",
+        ".fHealthFill.crit { background: linear-gradient(90deg, #cc2620, #ff6b60); }",
+        ".fHealthSub { font: 500 10px/1.3 var(--font-mono); color: var(--ink-soft); margin-bottom: 7px; }",
+        ".fBadge.optimal { background: rgba(56, 201, 138, 0.18); border: 1px solid rgba(56, 201, 138, 0.45); color: #5ef2b0; }",
+        ".fBadge.bottleneck { background: rgba(245, 166, 35, 0.22); border: 1px solid rgba(245, 166, 35, 0.55); color: #ffd07a; }",
+        ".fBadge.worn { background: rgba(255, 61, 54, 0.24); border: 1px solid rgba(255, 61, 54, 0.65); color: #ff9c96; }",
         ".fOrgBadge { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 9px; border: 1px solid rgba(230, 162, 60, 0.56); background: rgba(34, 26, 14, 0.90); color: #f7c774; font: 700 10px/1 var(--font-mono); white-space: nowrap; backdrop-filter: blur(8px); cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease; }",
         ".fOrgBadge:hover { border-color: rgba(247, 199, 116, 0.88); background: rgba(54, 40, 18, 0.94); }",
         ".fOrgBadge.full { border-color: rgba(56, 201, 138, 0.55); background: rgba(14, 38, 29, 0.90); color: #7ef5be; }",
@@ -3878,7 +4287,8 @@
         ".fTileBtn .tk { font: 700 9px/1 var(--font-mono); color: var(--amber); letter-spacing: 0.06em; }",
         ".fTileBtn .tn { font: 600 11px/1.1 var(--font-ui); color: var(--ink); white-space: nowrap; }",
         ".fTileBtn .tc { font: 600 10px/1 var(--font-mono); color: var(--ink-dim); }",
-        "#fInspector { position: fixed; top: 62px; right: 12px; width: min(352px, calc(100vw - 24px)); max-height: calc(100vh - 150px); overflow-y: auto; padding: 14px; border-radius: 12px; background: rgba(12, 17, 24, 0.94); border: 1px solid rgba(186, 204, 224, 0.22); backdrop-filter: blur(12px); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); pointer-events: auto; scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
+        "#fInspector { position: fixed; top: 96px; right: 12px; width: min(352px, calc(100vw - 24px)); max-height: calc(100vh - 182px); overflow-y: auto; padding: 14px; border-radius: 12px; background: rgba(12, 17, 24, 0.94); border: 1px solid rgba(186, 204, 224, 0.22); backdrop-filter: blur(12px); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); pointer-events: auto; scrollbar-width: thin; scrollbar-color: rgba(230, 162, 60, 0.55) rgba(12, 16, 22, 0.90); }",
+        "#fInspector.withHeatmap { top: 134px; max-height: calc(100vh - 216px); }",
         ".fInspHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }",
         ".fInspHead h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }",
         ".fInspSub { font: 500 11px/1.3 var(--font-mono); color: var(--ink-dim); margin-top: 2px; }",
@@ -3900,6 +4310,7 @@
         ".fTierRow .tr { font: 700 10px/1 var(--font-mono); color: var(--amber-hi); white-space: nowrap; }",
         ".fInspActions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }",
         ".fHint { position: fixed; left: 12px; bottom: 72px; padding: 5px 10px; border-radius: 8px; background: rgba(11, 16, 23, 0.80); border: 1px solid rgba(186, 204, 224, 0.14); font: 500 11px/1.2 var(--font-mono); color: var(--ink-soft); }",
+        ".fHint.bpMode { bottom: 112px; }",
         ".fCross { position: fixed; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 1.5px solid rgba(247, 199, 116, 0.85); box-shadow: 0 0 8px rgba(0,0,0,0.7); pointer-events: none; }",
         "@media (max-width: 1120px), (max-height: 460px) {",
         "  #fTopHudStack { top: 6px; left: 6px; right: 6px; gap: 4px; }",
@@ -3910,6 +4321,8 @@
         "  .fBtn { padding: 5px 7px; font-size: 11px; }",
         "  .fGenBar { padding: 2px 5px; gap: 4px; } .fGenBtn { padding: 3px 6px; font-size: 10px; } .fGenTag { font-size: 10px; }",
         "  .fPaletteWrap { bottom: 6px; padding: 4px 6px; } .fTileBtn { min-width: 68px; padding: 4px 6px; }",
+        "  .fBpStampsBar { bottom: 56px; padding: 4px 6px; gap: 4px; } .fStampBtn { padding: 4px 7px; font-size: 10px; }",
+        "  #fBottleneckBanner { padding: 4px 7px; } .fHmDiag { font-size: 10px; padding: 3px 6px; }",
         "  .fHint { display: none; }",
         "  #fInspector { top: 82px; right: 6px; width: min(300px, calc(100vw - 12px)); max-height: calc(100vh - 140px); padding: 10px; }",
         "}"
@@ -3939,6 +4352,7 @@
         '    </div>',
         '    <div class="fCluster">',
         '      <button type="button" class="fBtn oem" id="fBtnOemPnl">OEM &amp; P&amp;L [O]</button>',
+        '      <button type="button" class="fBtn heatmap" id="fBtnHeatmap">Heatmap [H]</button>',
         '      <button type="button" class="fBtn" id="fToggleBlueprint">Blueprint [B]</button>',
         '      <button type="button" class="fBtn" id="fBtnSave" style="border-color:rgba(230,162,60,0.48);color:#f7c774;" title="Save, Resume &amp; Career Milestones [F5]">Save [F5]</button>',
         '    </div>',
@@ -3957,20 +4371,26 @@
         '      <button type="button" class="fOrgBadge fInteractive" id="fBtnOrgHud"><span class="fOrgDot"></span>Team 0/6 | 6 Open | 1-SHIFT</button>',
         '    </div>',
         '    <div class="fCluster">',
+        '      <button type="button" class="fBtn pmsweep hidden" id="fBtnPmSweep">Plant PM Sweep</button>',
         '      <button type="button" class="fBtn surge" id="fPresetMega">Mega-Line</button>',
         '      <button type="button" class="fBtn" id="fPresetStarter">Starter</button>',
         '      <button type="button" class="fBtn" id="fBtnMute">' + (isMutedOpt() ? "SFX Off" : "SFX On") + '</button>',
         '    </div>',
         '  </div>',
+        '  <div id="fBottleneckBanner" class="hidden"></div>',
         '</div>',
+        '<div id="fHeatmapOverlay" class="hidden"></div>',
+        '<div id="fStampCursorTip" class="fStampTip hidden"></div>',
         '<div class="fCross" id="fCrosshair"></div>',
-        '<div class="fHint" id="fHintBar">WASD Walk | Drag Look | Click Machine or E to Inspect/Upgrade | B Blueprint | O OEM &amp; P&amp;L</div>',
+        '<div class="fHint" id="fHintBar">WASD Walk | Drag Look | Click Machine or E to Inspect/Upgrade | H Heatmap | B Blueprint | O OEM &amp; P&amp;L</div>',
         '<div id="fInspector" class="hidden"></div>',
+        '<div class="fBpStampsBar hidden" id="fBpStampsBar"></div>',
         '<div class="fPaletteWrap" id="fPalette"></div>'
       ].join("");
 
       document.body.appendChild(hudRoot);
       renderBuildPalette();
+      renderBlueprintStampsBar();
       updateProductGenHud();
 
       document.getElementById("fGoGarage").addEventListener("click", function () {
@@ -3979,6 +4399,18 @@
       document.getElementById("fBtnOemPnl").addEventListener("click", function () {
         toggleOemModal();
       });
+      const hmBtn = document.getElementById("fBtnHeatmap");
+      if (hmBtn) {
+        hmBtn.addEventListener("click", function () {
+          setHeatmapEnabled(!heatmapEnabled, false);
+        });
+      }
+      const pmBtn = document.getElementById("fBtnPmSweep");
+      if (pmBtn) {
+        pmBtn.addEventListener("click", function () {
+          runPlantPmSweep();
+        });
+      }
       const orgHudBtn = document.getElementById("fBtnOrgHud");
       if (orgHudBtn) {
         orgHudBtn.addEventListener("click", function () {
@@ -4063,11 +4495,13 @@
       pal.querySelectorAll("[data-tool]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           selectedTool = btn.getAttribute("data-tool");
+          hideStampGhost();
           if (selectedTool !== "inspect" && viewMode === "fp") {
             setViewMode("blueprint");
           }
           playSfx("sfx_metal_pick");
           renderBuildPalette();
+          renderBlueprintStampsBar();
         });
       });
       const rotBtn = document.getElementById("fBtnRotate");
@@ -4076,6 +4510,99 @@
           rotateBuildOrSelected();
         });
       }
+    }
+
+    function renderBlueprintStampsBar() {
+      const bar = document.getElementById("fBpStampsBar");
+      if (!bar) return;
+      bar.classList.toggle("hidden", viewMode !== "blueprint");
+      const simS = getSimState();
+      const activeStampId = getSelectedStampId();
+      let html = '<span class="fBpStampLbl">CAD Stamps</span>';
+      for (let i = 0; i < FSIM.BLUEPRINT_STAMPS.length; i++) {
+        const st = FSIM.BLUEPRINT_STAMPS[i];
+        const ci = FSIM.getBlueprintStampCost(st.id, simS);
+        const disc = ci.discountPct > 0 ? (" -" + ci.discountPct + "%") : "";
+        const active = activeStampId === st.id ? " active" : "";
+        html += '<button type="button" class="fStampBtn' + active + '" data-stamp="' + st.id + '" title="' + st.desc + '">' +
+          '<span class="sk">[' + st.hotkey + ']</span>' +
+          '<span>' + st.name + ' (' + st.dims + ')</span>' +
+          '<span class="sc">$' + ci.effectiveCost.toLocaleString() + disc + '</span>' +
+          '</button>';
+      }
+      html += '<button type="button" class="fBtn heatmap' + (heatmapEnabled ? " active" : "") + '" id="fBpHeatmapBtn">Heatmap [H]</button>';
+      bar.innerHTML = html;
+
+      bar.querySelectorAll("[data-stamp]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const sid = btn.getAttribute("data-stamp");
+          selectedTool = (getSelectedStampId() === sid) ? "inspect" : ("stamp:" + sid);
+          if (!getSelectedStampId()) hideStampGhost();
+          else if (ghostGroup) ghostGroup.visible = false;
+          playSfx("sfx_metal_pick");
+          renderBuildPalette();
+          renderBlueprintStampsBar();
+        });
+      });
+      const bpHmBtn = document.getElementById("fBpHeatmapBtn");
+      if (bpHmBtn) {
+        bpHmBtn.addEventListener("click", function () {
+          setHeatmapEnabled(!heatmapEnabled, false);
+        });
+      }
+    }
+
+    function setHeatmapEnabled(next, silent) {
+      const val = !!next;
+      const changed = val !== heatmapEnabled;
+      heatmapEnabled = val;
+      const topBtn = document.getElementById("fBtnHeatmap");
+      if (topBtn) topBtn.classList.toggle("active", heatmapEnabled);
+      const bpBtn = document.getElementById("fBpHeatmapBtn");
+      if (bpBtn) bpBtn.classList.toggle("active", heatmapEnabled);
+      const insp = document.getElementById("fInspector");
+      if (insp) insp.classList.toggle("withHeatmap", heatmapEnabled);
+      const stats = factoryState ? FSIM.getFactoryHeatmapStats(factoryState) : null;
+      updateHeatmapBanner(stats);
+      updateHeatmapVisuals(factoryState ? factoryState.simTime : 0);
+      if (!silent && changed) {
+        playSfx("sfx_ui_click");
+      }
+      return heatmapEnabled;
+    }
+
+    function serviceSelectedMachine() {
+      if (selectedMachineId === null || !factoryState) return { ok: false };
+      const simS = getSimState();
+      const res = FSIM.serviceMachine(factoryState, selectedMachineId, simS, { sandbox: sandboxFree });
+      if (res.ok) {
+        playSfx("sfx_wrench_service");
+        onSimStateDelta({ cashDelta: 0 });
+        renderInspector();
+        const tel = FSIM.getTelemetry(factoryState, simS);
+        updateHudTelemetry(tel);
+        updateHeatmapBanner(FSIM.getFactoryHeatmapStats(factoryState));
+      } else {
+        playSfx("sfx_ratchet");
+      }
+      return res;
+    }
+
+    function runPlantPmSweep() {
+      if (!factoryState) return { ok: false };
+      const simS = getSimState();
+      const res = FSIM.serviceAllWornMachines(factoryState, simS, { sandbox: sandboxFree, threshold: 60 });
+      if (res.ok) {
+        playSfx("sfx_wrench_service");
+        onSimStateDelta({ cashDelta: 0 });
+        renderInspector();
+        const tel = FSIM.getTelemetry(factoryState, simS);
+        updateHudTelemetry(tel);
+        updateHeatmapBanner(FSIM.getFactoryHeatmapStats(factoryState));
+      } else {
+        playSfx("sfx_ratchet");
+      }
+      return res;
     }
 
     function isOemModalOpen() {
@@ -4140,9 +4667,42 @@
         closeOemModal(true);
       }
       box.classList.remove("hidden");
+      box.classList.toggle("withHeatmap", heatmapEnabled);
       const def = FSIM.MACHINE_CATALOG[m.type];
       const spec = FSIM.getMachineSpec(m.type, m.tier);
-      const statusLabel = m.status === "running" ? "RUNNING" : m.status === "starved" ? "STARVED" : "BLOCKED";
+      const fs = m.type === "conveyor" ? m.status : (m.flowState || "optimal");
+      const statusLabel = m.type === "conveyor"
+        ? (m.status === "running" ? "RUNNING" : m.status === "starved" ? "STARVED" : "BLOCKED")
+        : (fs === "worn" ? "WORN -35%" : fs === "bottleneck" ? "BOTTLENECK" : fs === "starved" ? "STARVED" : "OPTIMAL");
+      const badgeCls = m.type === "conveyor" ? m.status : fs;
+
+      let healthCardHtml = "";
+      if (m.type !== "conveyor") {
+        const hp = Math.round(typeof m.health === "number" ? m.health : 100);
+        const hCls = hp < 25 ? "crit" : hp < 60 ? "warn" : "ok";
+        const svcCost = FSIM.getMachineServiceCost(m);
+        const simBonuses = FSIM.computeStaffBonuses(getSimState());
+        const needsService = hp < 100 && svcCost > 0;
+        const wearNote = hp < 25
+          ? "Spindle inserts critically worn (-35% speed throttle active)."
+          : simBonuses.wearReductionPct > 0
+            ? ("PM Org Bonus active: -" + simBonuses.wearReductionPct + "% spindle wear rate.")
+            : "Hire Plant Manager + Lead CNC Engineer to cut wear up to -45%.";
+        const svcLabel = needsService
+          ? ("Service Carbide Inserts ($" + svcCost.toLocaleString() + (sandboxFree ? " Sandbox" : "") + ")")
+          : "Tooling Healthy (100%)";
+        healthCardHtml = [
+          '<div class="fHealthCard ' + (hCls === "ok" ? "" : hCls) + '">',
+          '  <div class="fHealthTop">',
+          '    <span>TOOLING HEALTH</span>',
+          '    <span style="color:' + (hCls === "crit" ? "#ff8e85" : hCls === "warn" ? "#ffd07a" : "#5ef2b0") + ';">' + hp + '%' + (hp < 25 ? ' (THROTTLED -35%)' : '') + '</span>',
+          '  </div>',
+          '  <div class="fHealthTrack"><div class="fHealthFill ' + hCls + '" style="width:' + hp + '%;"></div></div>',
+          '  <div class="fHealthSub">' + wearNote + '</div>',
+          '  <button type="button" class="fBtn' + (needsService ? " pmsweep" + (hCls === "crit" ? " critical" : "") : "") + '" id="fBtnServiceMachine" style="width:100%;justify-content:center;min-height:32px;"' + (needsService ? "" : " disabled") + '>' + svcLabel + '</button>',
+          '</div>'
+        ].join("");
+      }
 
       let ladderHtml = "";
       if (m.type === "assembly_cell") {
@@ -4190,17 +4750,18 @@
         '    <div class="fInspSub">Tile (' + m.x + ', ' + m.z + ') | Facing ' + FSIM.DIR_NAMES[m.dir] + ' | ' + spec.short + '</div>',
         '  </div>',
         '  <div style="display:flex;align-items:center;gap:6px;">',
-        '    <span class="fBadge ' + m.status + '">' + statusLabel + '</span>',
+        '    <span class="fBadge ' + badgeCls + '">' + statusLabel + '</span>',
         '    <button type="button" class="fBtn" id="fCloseInsp" style="padding:4px 8px;">X</button>',
         '  </div>',
         '</div>',
+        healthCardHtml,
         '<div class="fStatGrid">',
+        '  <div class="fStatBox"><span>Utilization</span><b style="color:' + (fs === "bottleneck" ? "#ffd07a" : fs === "worn" ? "#ff8e85" : fs === "starved" ? "#7cc4ff" : "var(--emerald)") + ';">' + (m.type === "conveyor" ? "-" : Math.round(m.utilization || 0) + "%") + '</b></div>',
         '  <div class="fStatBox"><span>OEE (A x P x Q)</span><b style="color:var(--emerald);">' + (m.oee * 100).toFixed(1) + '%</b></div>',
         '  <div class="fStatBox"><span>Throughput</span><b style="color:var(--amber-hi);">' + (spec.unitsPerHr || spec.ppm || 60) + (spec.ppm ? ' ppm' : ' u/hr') + '</b></div>',
         '  <div class="fStatBox"><span>Quality / FPY</span><b>' + (m.quality * 100).toFixed(2) + '%</b></div>',
         '  <div class="fStatBox"><span>Power Draw</span><b>' + spec.powerKw + ' kW</b></div>',
-        '  <div class="fStatBox"><span>Processed</span><b>' + m.processedCount.toLocaleString() + '</b></div>',
-        '  <div class="fStatBox"><span>Scrap / Queue</span><b>' + m.scrapCount + ' / ' + m.inputQueue.length + '</b></div>',
+        '  <div class="fStatBox"><span>Processed / Q</span><b>' + m.processedCount.toLocaleString() + ' / ' + m.inputQueue.length + '</b></div>',
         '</div>',
         ladderHtml,
         '<div class="fInspActions">',
@@ -4214,6 +4775,12 @@
         selectedMachineId = null;
         renderInspector();
       });
+      const svcBtn = document.getElementById("fBtnServiceMachine");
+      if (svcBtn && !svcBtn.disabled) {
+        svcBtn.addEventListener("click", function () {
+          serviceSelectedMachine();
+        });
+      }
       const upBtn = document.getElementById("fBtnUpgrade");
       if (upBtn && canUpgrade) {
         upBtn.addEventListener("click", function () {
@@ -4278,6 +4845,22 @@
       if (tel.productGen && tel.productGen !== activeProductGen) {
         applyProductGenVisuals(tel.productGen);
       }
+      // Update Plant PM Sweep button & live Heatmap diagnostic banner
+      const hmStats = factoryState ? FSIM.getFactoryHeatmapStats(factoryState) : null;
+      const pmBtn = document.getElementById("fBtnPmSweep");
+      if (pmBtn && hmStats) {
+        const showPm = hmStats.needsPmCount > 0;
+        pmBtn.classList.toggle("hidden", !showPm);
+        pmBtn.classList.toggle("critical", hmStats.wornCount > 0);
+        if (showPm) {
+          pmBtn.innerHTML =
+            (hmStats.wornCount > 0 ? '<span class="fPmDot"></span>' : "") +
+            "Plant PM Sweep (" + hmStats.needsPmCount + " | $" + hmStats.pmSweepCost.toLocaleString() + ")";
+        }
+      }
+      if (heatmapEnabled && hmStats) {
+        updateHeatmapBanner(hmStats);
+      }
       if (selectedMachineId !== null) renderInspector();
     }
 
@@ -4301,9 +4884,10 @@
       }
       const hint = document.getElementById("fHintBar");
       if (hint) {
+        hint.classList.toggle("bpMode", viewMode === "blueprint");
         hint.textContent = viewMode === "blueprint"
-          ? "CAD Blueprint Mode: WASD Pan | Scroll Zoom | 1-9 Select Machine | R Rotate | LMB Place/Inspect | RMB or X Demolish | B First-Person | O OEM & P&L"
-          : "First-Person Factory Floor: WASD Walk | Drag Look | Click Machine or E to Inspect/Upgrade | B Blueprint | O OEM & P&L";
+          ? "CAD Blueprint Mode: WASD Pan | Scroll Zoom | 1-9 Machine | F1-F3 CAD Stamps | H Heatmap | R Rotate | LMB Place | RMB/X Demolish | B Walk"
+          : "First-Person Factory Floor: WASD Walk | Drag Look | Click Machine or E to Inspect/Service | H Heatmap | B Blueprint | O OEM & P&L";
       }
       if (viewMode === "blueprint" && document.pointerLockElement) {
         try { document.exitPointerLock(); } catch (_) {}
@@ -4311,9 +4895,12 @@
       if (viewMode === "blueprint") {
         bpTarget.set(factoryState.width * 0.5, 0, factoryState.height * 0.5);
         bpDist = Math.max(15.5, factoryState.width * 0.88);
-      } else if (ghostGroup) {
-        ghostGroup.visible = false;
+      } else {
+        if (ghostGroup) ghostGroup.visible = false;
+        hideStampGhost();
       }
+      renderBlueprintStampsBar();
+      updateHeatmapVisuals(factoryState ? factoryState.simTime : 0);
       if (!silent && changed) {
         playSfx("sfx_ui_click");
       }
@@ -4332,6 +4919,10 @@
         buildDir = (buildDir + 1) % 4;
         playSfx("sfx_metal_pick");
         renderBuildPalette();
+        const sid = getSelectedStampId();
+        if (sid && viewMode === "blueprint" && hoverTile.valid) {
+          updateStampGhostPreview(sid, hoverTile.x, hoverTile.z, buildDir);
+        }
       }
     }
 
@@ -4412,12 +5003,24 @@
         const savedShipped = factoryState.totalShipped;
         const savedScrap = factoryState.totalScrap;
         const savedRev = factoryState.liveRevenueUsd;
+        const savedHealths = {};
+        for (let hi = 0; hi < factoryState.machineIds.length; hi++) {
+          const hm = factoryState.machines[factoryState.machineIds[hi]];
+          if (hm) savedHealths[hm.id] = hm.health;
+        }
         for (let w = 0; w < 64; w++) {
           FSIM.stepFactory(factoryState, 0.25, simS);
         }
         factoryState.totalShipped = savedShipped;
         factoryState.totalScrap = savedScrap;
         factoryState.liveRevenueUsd = savedRev;
+        for (let hi = 0; hi < factoryState.machineIds.length; hi++) {
+          const hm = factoryState.machines[factoryState.machineIds[hi]];
+          if (hm && typeof savedHealths[hm.id] === "number") {
+            hm.health = savedHealths[hm.id];
+          }
+        }
+        FSIM.getFactoryHeatmapStats(factoryState);
       }
       bpTarget.set(factoryState.width * 0.5, 0, factoryState.height * 0.5);
       bpDist = Math.max(17.5, factoryState.width * 0.85);
@@ -4443,6 +5046,14 @@
         hoverTile.x = tx;
         hoverTile.z = tz;
         hoverTile.valid = inB;
+
+        const stampId = getSelectedStampId();
+        if (stampId && viewMode === "blueprint" && inB) {
+          if (ghostGroup) ghostGroup.visible = false;
+          updateStampGhostPreview(stampId, tx, tz, buildDir, clientX, clientY);
+          return;
+        }
+        hideStampGhost();
 
         if (ghostGroup && viewMode === "blueprint" && selectedTool !== "inspect" && selectedTool !== "demolish" && inB) {
           const occupied = FSIM.getMachineAt(factoryState, tx, tz) !== null;
@@ -4561,6 +5172,28 @@
             selectedMachineId = picked;
             if (picked !== null) playSfx("sfx_metal_pick");
             renderInspector();
+          } else if (getSelectedStampId()) {
+            const sid = getSelectedStampId();
+            if (hoverTile.valid) {
+              const simS = getSimState();
+              const res = FSIM.placeBlueprintStamp(factoryState, sid, hoverTile.x, hoverTile.z, buildDir, {
+                cash: simS ? simS.cash : 0,
+                sandbox: sandboxFree,
+                simState: simS
+              });
+              if (res.ok) {
+                if (res.cashDelta) onSimStateDelta({ cashDelta: res.cashDelta });
+                else onSimStateDelta({ cashDelta: 0 });
+                playSfx("sfx_stamp_place");
+                rebuildFactoryScene();
+                updateStampGhostPreview(sid, hoverTile.x, hoverTile.z, buildDir, e.clientX, e.clientY);
+                const tel = FSIM.getTelemetry(factoryState, simS);
+                updateAndonBoard(tel);
+                updateHudTelemetry(tel);
+              } else {
+                playSfx("sfx_ratchet");
+              }
+            }
           } else if (hoverTile.valid) {
             const existing = FSIM.getMachineAt(factoryState, hoverTile.x, hoverTile.z);
             if (existing) {
@@ -4625,16 +5258,37 @@
           }
           return;
         }
+        if (k === "h") {
+          e.preventDefault();
+          if (isOemModalOpen()) closeOemModal(true);
+          setHeatmapEnabled(!heatmapEnabled, false);
+          return;
+        }
         if (isOemModalOpen()) return;
 
         keys[k] = true;
+        if (k === "f1" || k === "f2" || k === "f3") {
+          e.preventDefault();
+          const sIdx = k === "f1" ? 0 : k === "f2" ? 1 : 2;
+          if (FSIM.BLUEPRINT_STAMPS[sIdx]) {
+            selectedTool = "stamp:" + FSIM.BLUEPRINT_STAMPS[sIdx].id;
+            if (viewMode === "fp") setViewMode("blueprint");
+            if (ghostGroup) ghostGroup.visible = false;
+            playSfx("sfx_metal_pick");
+            renderBuildPalette();
+            renderBlueprintStampsBar();
+          }
+          return;
+        }
         if (k === "r") {
           rotateBuildOrSelected();
           return;
         }
         if (k === "x") {
           selectedTool = selectedTool === "demolish" ? "inspect" : "demolish";
+          hideStampGhost();
           renderBuildPalette();
+          renderBlueprintStampsBar();
           return;
         }
         if (k === "escape") {
@@ -4643,7 +5297,9 @@
             renderInspector();
           } else if (selectedTool !== "inspect") {
             selectedTool = "inspect";
+            hideStampGhost();
             renderBuildPalette();
+            renderBlueprintStampsBar();
           } else if (viewMode === "blueprint") {
             setViewMode("fp");
           }
@@ -4660,15 +5316,19 @@
         }
         if (k === "0") {
           selectedTool = "inspect";
+          hideStampGhost();
           renderBuildPalette();
+          renderBlueprintStampsBar();
           return;
         }
         if (k >= "1" && k <= "9") {
           const idx = parseInt(k, 10) - 1;
           if (FSIM.MACHINE_ORDER[idx]) {
             selectedTool = FSIM.MACHINE_ORDER[idx];
+            hideStampGhost();
             if (viewMode === "fp") setViewMode("blueprint");
             renderBuildPalette();
+            renderBlueprintStampsBar();
           }
         }
       });
@@ -4753,16 +5413,29 @@
         const savedShipped = factoryState.totalShipped;
         const savedScrap = factoryState.totalScrap;
         const savedRev = factoryState.liveRevenueUsd;
+        const savedHealths = {};
+        for (let hi = 0; hi < factoryState.machineIds.length; hi++) {
+          const hm = factoryState.machines[factoryState.machineIds[hi]];
+          if (hm) savedHealths[hm.id] = hm.health;
+        }
         for (let w = 0; w < 64; w++) {
           FSIM.stepFactory(factoryState, 0.25, simS);
         }
         factoryState.totalShipped = savedShipped;
         factoryState.totalScrap = savedScrap;
         factoryState.liveRevenueUsd = savedRev;
+        for (let hi = 0; hi < factoryState.machineIds.length; hi++) {
+          const hm = factoryState.machines[factoryState.machineIds[hi]];
+          if (hm && typeof savedHealths[hm.id] === "number") {
+            hm.health = savedHealths[hm.id];
+          }
+        }
+        FSIM.getFactoryHeatmapStats(factoryState);
       }
 
       buildEnvironment();
       buildGhostPreview();
+      initHeatmapAndStampPools();
       initPartInstancedPools();
       initSparkPool();
       rebuildFactoryScene();
@@ -4780,6 +5453,7 @@
             if (meta && (meta.shiftChanged || meta.orgChanged)) {
               FSIM.computeWorkerAssignments(factoryState, curSim);
               rebuildWorkerVisuals();
+              renderBlueprintStampsBar();
             }
             const telNow = FSIM.getTelemetry(factoryState, curSim);
             updateAndonBoard(telNow);
@@ -4841,6 +5515,9 @@
       if (volConeInst && volConeInst.dispose) volConeInst.dispose();
       if (dockConeInst && dockConeInst.dispose) dockConeInst.dispose();
       if (sparkMesh && sparkMesh.dispose) sparkMesh.dispose();
+      if (heatmapTileInst && heatmapTileInst.dispose) heatmapTileInst.dispose();
+      if (heatmapRingInst && heatmapRingInst.dispose) heatmapRingInst.dispose();
+      if (stampGhostInst && stampGhostInst.dispose) stampGhostInst.dispose();
       if (pmremTarget) {
         pmremTarget.dispose();
         pmremTarget = null;
@@ -4871,6 +5548,12 @@
       dockConeInst = null;
       sparkMesh = null;
       sparkEmitters = [];
+      heatmapTileInst = null;
+      heatmapRingInst = null;
+      stampGhostInst = null;
+      heatmapBadgePool.length = 0;
+      lastStampPreview = null;
+      heatmapEnabled = false;
       machineVisuals.clear();
       machineHitTargets.length = 0;
       envGroup = null;
@@ -4997,6 +5680,7 @@
         }
       }
 
+      updateHeatmapVisuals(elapsed);
       renderer.render(scene, camera);
     }
 
@@ -5077,6 +5761,86 @@
         }
       },
       upgradeSelectedMachine: upgradeSelectedMachine,
+      setHeatmapEnabled: function (v) { return setHeatmapEnabled(v, true); },
+      isHeatmapEnabled: function () { return heatmapEnabled; },
+      getHeatmapStats: function () { return factoryState ? FSIM.getFactoryHeatmapStats(factoryState) : null; },
+      setSandboxFree: function (v) { sandboxFree = !!v; renderInspector(); return sandboxFree; },
+      setStampPreview: function (stampId, tx, tz, dir, sx, sy) {
+        if (!mounted || !factoryState) return null;
+        if (!stampId) {
+          selectedTool = "inspect";
+          hideStampGhost();
+          renderBuildPalette();
+          renderBlueprintStampsBar();
+          return null;
+        }
+        selectedTool = "stamp:" + stampId;
+        if (typeof dir === "number") buildDir = ((dir % 4) + 4) % 4;
+        if (viewMode !== "blueprint") setViewMode("blueprint", true);
+        if (ghostGroup) ghostGroup.visible = false;
+        renderBuildPalette();
+        renderBlueprintStampsBar();
+        return updateStampGhostPreview(stampId, tx, tz, buildDir, sx, sy);
+      },
+      placeBlueprintStampAt: function (stampId, tx, tz, dir, opts) {
+        if (!mounted || !factoryState) return { ok: false, reason: "Not mounted" };
+        const simS = getSimState();
+        const o = opts || {};
+        const useSandbox = typeof o.sandbox === "boolean" ? o.sandbox : sandboxFree;
+        const res = FSIM.placeBlueprintStamp(factoryState, stampId, tx, tz, typeof dir === "number" ? dir : buildDir, {
+          cash: simS ? simS.cash : 0,
+          sandbox: useSandbox,
+          free: !!o.free,
+          simState: simS
+        });
+        if (res.ok) {
+          onSimStateDelta({ cashDelta: res.cashDelta || 0 });
+          playSfx("sfx_stamp_place");
+          rebuildFactoryScene();
+          const tel = FSIM.getTelemetry(factoryState, simS);
+          updateAndonBoard(tel);
+          updateHudTelemetry(tel);
+        } else {
+          playSfx("sfx_ratchet");
+        }
+        return res;
+      },
+      serviceMachineById: function (machineId, opts) {
+        if (!mounted || !factoryState) return { ok: false, reason: "Not mounted" };
+        const simS = getSimState();
+        const o = opts || {};
+        const useSandbox = typeof o.sandbox === "boolean" ? o.sandbox : sandboxFree;
+        const res = FSIM.serviceMachine(factoryState, machineId, simS, { sandbox: useSandbox, free: !!o.free });
+        if (res.ok) {
+          playSfx("sfx_wrench_service");
+          onSimStateDelta({ cashDelta: 0 });
+          renderInspector();
+          const tel = FSIM.getTelemetry(factoryState, simS);
+          updateHudTelemetry(tel);
+          updateHeatmapBanner(FSIM.getFactoryHeatmapStats(factoryState));
+        }
+        return res;
+      },
+      serviceAllWorn: function (opts) {
+        if (!mounted || !factoryState) return { ok: false, reason: "Not mounted" };
+        const simS = getSimState();
+        const o = opts || {};
+        const useSandbox = typeof o.sandbox === "boolean" ? o.sandbox : sandboxFree;
+        const res = FSIM.serviceAllWornMachines(factoryState, simS, {
+          sandbox: useSandbox,
+          free: !!o.free,
+          threshold: typeof o.threshold === "number" ? o.threshold : 60
+        });
+        if (res.ok) {
+          playSfx("sfx_wrench_service");
+          onSimStateDelta({ cashDelta: 0 });
+          renderInspector();
+          const tel = FSIM.getTelemetry(factoryState, simS);
+          updateHudTelemetry(tel);
+          updateHeatmapBanner(FSIM.getFactoryHeatmapStats(factoryState));
+        }
+        return res;
+      },
       placeMachineAt: function (type, tx, tz, dir) {
         if (!mounted || !factoryState) return { ok: false, reason: "Not mounted" };
         const simS = getSimState();

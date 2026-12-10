@@ -85,6 +85,12 @@
     const execTotal = ORG && Array.isArray(ORG.ORG_ROLES) ? ORG.ORG_ROLES.length : 6;
     const machineCount = f && Array.isArray(f.machineIds) ? f.machineIds.length : 0;
     const factoryUnits = f ? Number(f.totalShipped || 0) : 0;
+    const FSIM = getFsim();
+    const hmStats = f && FSIM && typeof FSIM.getFactoryHeatmapStats === "function"
+      ? FSIM.getFactoryHeatmapStats(f)
+      : null;
+    const avgMachineHealth = hmStats ? hmStats.avgHealth : 100;
+    const wornMachineCount = hmStats ? hmStats.wornCount : 0;
     const milestoneCount = story && Array.isArray(story.unlockOrder) ? story.unlockOrder.length : 0;
     const milestoneTotal = STORY && Array.isArray(STORY.MILESTONES) ? STORY.MILESTONES.length : 8;
     const valuation = STORY ? STORY.computeIpoValuation(s, f, oem, org) : {
@@ -107,6 +113,8 @@
       execTotal: execTotal,
       machineCount: machineCount,
       factoryUnits: factoryUnits,
+      avgMachineHealth: avgMachineHealth,
+      wornMachineCount: wornMachineCount,
       milestoneCount: milestoneCount,
       milestoneTotal: milestoneTotal,
       valuationUsd: valuation.valuationUsd,
