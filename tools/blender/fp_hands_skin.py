@@ -1,0 +1,745 @@
+"""
+Skin detail for the first-person hands, painted in the hands' own atlas from the 3D surface.
+
+Pure numpy, no bpy. Every atlas texel is mapped back to its 3D bind-pose position and normal, and
+each detail is a function of that position in a per-hand anatomical frame built from the finger,
+metacarpal, wrist and forearm bones. Details therefore stay continuous across UV seams.
+
+Large relief (veins, extensor tendons, knuckle heads) displaces the mesh. Everything finer (joint
+creases, palm lines, crosshatch, pores, nail anatomy) goes into the normal map, together with the
+part of the large relief that the mesh is too coarse to hold. All lengths are meters.
+"""
+import numpy as np
+
+MM = 0.001
+GRIME = np.array((0.15, 0.13, 0.115), np.float32)
+HAIR = np.array((0.11, 0.085, 0.07), np.float32)
+
+# ---------------------------------------------------------------------------
+# Noise
+# ---------------------------------------------------------------------------
+_TABLE = np.random.default_rng(1234).random(128 ** 3).astype(np.float32)
+
+
+def vnoise(p, scale, seed=0):
+    """Smooth value noise in [0, 1] at feature size `scale` (meters); p is (N, 3)."""
+    out = np.empty(len(p), np.float32)
+    off = np.array([seed * 17.31, seed * 5.77, seed * 11.13], np.float64)
+    for c0 in range(0, len(p), 1 << 21):
+        q = p[c0:c0 + (1 << 21)].astype(np.float64) / scale + off
+        i = np.floor(q)
+        f = (q - i).astype(np.float32)
+        w = f * f * (3.0 - 2.0 * f)
+        i = i.astype(np.int64)
+        acc = np.zeros(len(q), np.float32)
+        for dx in (0, 1):
+            wx = w[:, 0] if dx else 1.0 - w[:, 0]
+            ix = ((i[:, 0] + dx) & 127) << 14
+            for dy in (0, 1):
+                wy = w[:, 1] if dy else 1.0 - w[:, 1]
+                iy = ((i[:, 1] + dy) & 127) << 7
+                for dz in (0, 1):
+                    wz = w[:, 2] if dz else 1.0 - w[:, 2]
+                    acc += wx * wy * wz * _TABLE[ix | iy | ((i[:, 2] + dz) & 127)]
+        out[c0:c0 + len(q)] = acc
+    return out
+
+
+def fbm(p, scale, seed=0, octaves=3):
+    tot, amp, norm = np.zeros(len(p), np.float32), 1.0, 0.0
+    for o in range(octaves):
+        tot += amp * vnoise(p, scale / (2.0 ** o), seed + 31 * o)
+        norm += amp
+        amp *= 0.5
+    return tot / norm
+
+
+def smooth(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def gauss(d, w):
+    return np.exp(-(d / w) ** 2)
+
+
+def lines(phase, width):
+    """Thin periodic lines: 1 on the line, 0 between; width is a fraction of the period."""
+    return np.exp(-(((phase % 1.0) - 0.5) / width) ** 2)
+
+
+def _norm(v):
+    return v / max(float(np.linalg.norm(v)), 1e-9)
+
+
+def _rows_norm(v):
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
+
+
+# ---------------------------------------------------------------------------
+# Anatomical frame
+# ---------------------------------------------------------------------------
+def hand_model(bones, side, pos, nails):
+    """Bones as {name: (head, tail)}; side "L" or "R". Builds segments, joints and nail extents."""
+    g = lambda n: bones[f"{n}.{side}"]
+    sel = (pos[:, 0] > 0) == (side == "L")
+    W, E = g("wrist")[0], g("lowerarm01")[0]
+    I, M3, Pk = g("finger2-1")[0], g("finger3-1")[0], g("finger5-1")[0]
+    along = _norm(M3 - W)
+    lat = _norm((I - Pk) - along * np.dot(I - Pk, along))
+    dorsal = _norm(np.cross(along, lat))
+    nail_v = pos[sel & (nails > 0.5)]
+
+    def finger_hinge(f):
+        """Flexion axis of a finger, from the side of its distal bone that carries the nail."""
+        h3, t3 = g(f"finger{f}-3")
+        a3 = _norm(t3 - h3)
+        dists = []
+        for ff in range(1, 6):
+            hh, tt = g(f"finger{ff}-3")
+            aa = _norm(tt - hh)
+            s = np.clip((nail_v - hh) @ aa, 0, np.linalg.norm(tt - hh))
+            dists.append(np.linalg.norm(nail_v - hh - s[:, None] * aa, axis=1))
+        mine = nail_v[np.argmin(np.array(dists), axis=0) == f - 1]
+        c = mine.mean(axis=0) - h3
+        d3 = _norm(c - a3 * np.dot(c, a3))
+        return _norm(np.cross(a3, d3)), d3, mine
+
+    # The proximal phalanges are close to the plane of the hand; their nail-side direction fixes
+    # which side of the hand is the back.
+    prox_d = np.mean([np.cross(finger_hinge(f)[0], _norm(g(f"finger{f}-1")[1] - g(f"finger{f}-1")[0]))
+                      for f in range(2, 6)], axis=0)
+    if np.dot(prox_d, dorsal) < 0:
+        dorsal = -dorsal
+    m = {"W": W, "along": along, "lat": lat, "dorsal": dorsal, "hw": float(np.linalg.norm(I - Pk)),
+         "hl": float(np.linalg.norm(M3 - W)), "c": float(np.dot(0.5 * (I + Pk) - W, lat)),
+         "segs": [], "fingers": {}, "joints": []}
+
+    def seg(h, t, d, n, f, k, kind):
+        a = t - h
+        L = float(np.linalg.norm(a))
+        a = a / L
+        d = _norm(d - a * np.dot(d, a))
+        m["segs"].append({"h": h, "a": a, "L": L, "d": d, "n": _norm(np.cross(a, d)) if n is None else n,
+                          "f": f, "k": k, "kind": kind})
+
+    fa = _norm(W - E)
+    seg(E, W, dorsal, None, 0, 0, "forearm")
+    seg(W, g("wrist")[1], dorsal, None, 0, 0, "wrist")
+    for i in range(1, 5):
+        h, t = g(f"metacarpal{i}")
+        seg(h, t, dorsal, None, i + 1, 0, "meta")
+    side_v = pos[sel]
+    for f in range(1, 6):
+        h3, t3 = g(f"finger{f}-3")
+        a3 = _norm(t3 - h3)
+        hinge, d3, mine = finger_hinge(f)
+        for k in (1, 2, 3):
+            h, t = g(f"finger{f}-{k}")
+            a = _norm(t - h)
+            seg(h, t, np.cross(hinge, a), hinge, f, k, "finger")
+        x = (mine - h3) @ hinge
+        s = (mine - h3) @ a3
+        near = side_v[np.linalg.norm(np.cross(side_v - h3, a3), axis=1) < 0.012]
+        s_tip = float(((near - h3) @ a3).max())
+        lo_x, hi_x = np.percentile(x, 3), np.percentile(x, 97)
+        m["fingers"][f] = {"h3": h3, "a3": a3, "d3": d3, "n": hinge, "x0": 0.5 * (lo_x + hi_x),
+                           "hw": 0.5 * (hi_x - lo_x), "s0": float(np.percentile(s, 2)),
+                           "s1": float(np.percentile(s, 99.5)), "tip": s_tip}
+    segs = m["segs"]
+    idx = lambda f, k: next(i for i, s in enumerate(segs) if s["f"] == f and s["k"] == k and s["kind"] == "finger")
+    meta = lambda f: next(i for i, s in enumerate(segs) if s["f"] == f and s["kind"] == "meta")
+    for f in range(2, 6):
+        m["joints"].append({"kind": "mcp", "f": f, "segs": (meta(f), idx(f, 1))})
+        m["joints"].append({"kind": "pip", "f": f, "segs": (idx(f, 1), idx(f, 2))})
+        m["joints"].append({"kind": "dip", "f": f, "segs": (idx(f, 2), idx(f, 3))})
+    m["joints"].append({"kind": "tmcp", "f": 1, "segs": (idx(1, 1), idx(1, 2))})
+    m["joints"].append({"kind": "tip_ip", "f": 1, "segs": (idx(1, 2), idx(1, 3))})
+    for j in m["joints"]:
+        sa, sb = segs[j["segs"][0]], segs[j["segs"][1]]
+        j["J"] = sb["h"]
+        j["a"] = _norm(sa["a"] + sb["a"])
+        j["d"] = _norm(sa["d"] + sb["d"])
+        j["n"] = sb["n"]
+        j["L"] = sb["L"]
+    m["fa"] = fa
+    return m
+
+
+def frame(P, N, m):
+    """Per-point coordinates in a hand model: nearest bone segment and hand-plane coordinates."""
+    best = np.full(len(P), np.inf, np.float32)
+    sid = np.zeros(len(P), np.int32)
+    for i, s in enumerate(m["segs"]):
+        t = np.clip((P - s["h"]) @ s["a"], 0.0, s["L"])
+        d = np.linalg.norm(P - s["h"] - t[:, None] * s["a"], axis=1)
+        if s["kind"] == "forearm":
+            d = d + 0.004  # prefer hand bones at the wrist
+        better = d < best
+        best[better] = d[better]
+        sid[better] = i
+    A = np.array([s["a"] for s in m["segs"]], np.float32)[sid]
+    Hh = np.array([s["h"] for s in m["segs"]], np.float32)[sid]
+    D = np.array([s["d"] for s in m["segs"]], np.float32)[sid]
+    Nn = np.array([s["n"] for s in m["segs"]], np.float32)[sid]
+    rel = P - Hh
+    s_ax = np.einsum("ij,ij->i", rel, A)
+    r = _rows_norm(rel - s_ax[:, None] * A)
+    rel_w = P - m["W"]
+    return {
+        "sid": sid, "s": s_ax, "cosd": np.einsum("ij,ij->i", r, D), "sinl": np.einsum("ij,ij->i", r, Nn),
+        "fd": np.einsum("ij,ij->i", N, D),
+        "kind": np.array([{"forearm": 0, "wrist": 1, "meta": 2, "finger": 3}[s["kind"]] for s in m["segs"]])[sid],
+        "f": np.array([s["f"] for s in m["segs"]])[sid], "k": np.array([s["k"] for s in m["segs"]])[sid],
+        "x": rel_w @ m["lat"], "y": rel_w @ m["along"], "hd": N @ m["dorsal"],
+    }
+
+
+def _polyline_dist(x, y, pts):
+    best = np.full(len(x), np.inf, np.float32)
+    tpos = np.zeros(len(x), np.float32)
+    acc = 0.0
+    total = sum(float(np.hypot(*(pts[i + 1] - pts[i]))) for i in range(len(pts) - 1))
+    for i in range(len(pts) - 1):
+        a, b = pts[i], pts[i + 1]
+        ab = b - a
+        L2 = float(ab @ ab)
+        t = np.clip(((x - a[0]) * ab[0] + (y - a[1]) * ab[1]) / L2, 0.0, 1.0)
+        d = np.hypot(x - a[0] - t * ab[0], y - a[1] - t * ab[1])
+        better = d < best
+        best[better] = d[better]
+        tpos[better] = (acc + t[better] * np.sqrt(L2)) / total
+        acc += np.sqrt(L2)
+    return best, tpos
+
+
+def _spline(pts, rng, jitter, n=12):
+    """Jitter control points, then Catmull-Rom them into a dense polyline."""
+    p = np.array(pts, np.float64)
+    p[1:-1] += rng.normal(0.0, jitter, p[1:-1].shape)
+    p = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+    out = []
+    for i in range(1, len(p) - 2):
+        for t in np.linspace(0, 1, n, endpoint=False):
+            t2, t3 = t * t, t * t * t
+            out.append(0.5 * ((2 * p[i]) + (-p[i - 1] + p[i + 1]) * t + (2 * p[i - 1] - 5 * p[i] + 4 * p[i + 1] - p[i + 2]) * t2
+                              + (-p[i - 1] + 3 * p[i] - 3 * p[i + 1] + p[i + 2]) * t3))
+    out.append(p[-2])
+    return np.array(out)
+
+
+def _to_m(m, pts):
+    """Normalized hand-plane points (pinky -1 .. index +1, wrist 0 .. knuckles 1) to meters."""
+    pts = np.array(pts, np.float64)
+    return np.stack([m["c"] + pts[:, 0] * m["hw"] * 0.5, pts[:, 1] * m["hl"]], axis=1)
+
+
+def _veins(m, rng):
+    """Dorsal venous network as (polyline_m, sigma, height) in hand-plane meters."""
+    J = lambda pts, j=0.02: _spline(_to_m(m, pts), rng, j * m["hl"])
+    arch_y = 0.40 + rng.uniform(-0.05, 0.05)
+    out = [
+        (J([(0.85, 0.58), (0.35, arch_y + 0.02), (-0.15, arch_y - 0.03), (-0.65, arch_y + 0.06), (-1.0, 0.40)]), 2.5 * MM, 1.5 * MM),
+        (J([(0.85, 0.58), (1.0, 0.28), (1.02, -0.05), (0.92, -0.6), (0.85, -1.2), (0.70, -2.2)]), 2.8 * MM, 1.7 * MM),
+        (J([(-1.0, 0.40), (-1.02, 0.05), (-0.85, -0.6), (-0.95, -1.3), (-0.80, -2.2)]), 2.6 * MM, 1.4 * MM),
+        (J([(0.05, arch_y - 0.02), (0.15, 0.12), (0.30, -0.25), (0.20, -0.8), (0.35, -1.4), (0.15, -2.2)]), 2.7 * MM, 1.6 * MM),
+        (J([(0.30, -0.25), (0.65, -0.55), (0.88, -0.9)]), 1.8 * MM, 0.8 * MM),
+        (J([(0.20, -0.8), (-0.25, -1.1), (-0.55, -1.6), (-0.85, -1.9)]), 1.9 * MM, 0.8 * MM),
+    ]
+    for u0, u1 in ((0.48, 0.52), (0.0, -0.05), (-0.48, -0.55)):
+        y0 = arch_y + 0.02
+        out.append((J([(u0, y0), (0.5 * (u0 + u1) + rng.uniform(-0.06, 0.06), 0.62), (u1, 0.84)], 0.02), 1.7 * MM, 0.65 * MM))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Relief and paint
+# ---------------------------------------------------------------------------
+def big_relief(P, N, fr, m, veins):
+    """Veins, extensor tendons and knuckle heads (meters, outward). Returns (height, vein_mask)."""
+    h = np.zeros(len(P), np.float32)
+    on_hand = (fr["kind"] < 3) | ((fr["kind"] == 3) & (fr["k"] == 1) & (fr["s"] < 0.006))
+    face_up = smooth(0.05, 0.55, fr["hd"])
+    x, y = fr["x"], fr["y"]
+    vm = np.zeros(len(P), np.float32)
+    for k, (pts, sig, amp) in enumerate(veins):
+        d, t = _polyline_dist(x, y, pts)
+        near = d < 4 * sig
+        if not near.any():
+            continue
+        wob = 0.55 + 0.45 * vnoise(P[near], 9 * MM, 50 + k)
+        taper = smooth(0.0, 0.08, t[near]) * smooth(1.0, 0.85, t[near]) if k >= 6 else 1.0
+        prof = gauss(d[near], sig) * wob * taper
+        vm[near] = np.maximum(vm[near], prof)
+        h[near] += amp * prof
+    # Soft union, so crossing veins merge instead of cutting a crease where they meet.
+    h = 2.0 * MM * np.tanh(h / (2.0 * MM))
+    hl, hw = m["hl"], m["hw"]
+    tendon = np.zeros(len(P), np.float32)
+    for f, sc in ((2, 0.8), (3, 1.0), (4, 0.85), (5, 0.6)):
+        Jt = next(s["h"] for s in m["segs"] if s["f"] == f and s["k"] == 1 and s["kind"] == "finger") - m["W"]
+        mx, my = float(Jt @ m["lat"]), float(Jt @ m["along"])
+        wx = m["c"] + 0.35 * (mx - m["c"])
+        d, t = _polyline_dist(x, y, np.array([(wx, 0.08 * hl), (mx, my - 0.01)]))
+        tendon = np.maximum(tendon, sc * gauss(d, 3.0 * MM) * smooth(0.0, 0.6, t) * smooth(1.0, 0.92, t))
+    Jt = next(s["h"] for s in m["segs"] if s["f"] == 1 and s["k"] == 2) - m["W"]
+    d, t = _polyline_dist(x, y, np.array([(m["c"] + 0.42 * hw, -0.05 * hl), (float(Jt @ m["lat"]), float(Jt @ m["along"]))]))
+    tendon = np.maximum(tendon, 0.9 * gauss(d, 2.0 * MM) * smooth(0.0, 0.4, t) * smooth(1.0, 0.85, t))
+    h += 0.85 * MM * tendon * on_hand
+    knuck = np.zeros(len(P), np.float32)
+    for j in m["joints"]:
+        if j["kind"] not in ("mcp", "pip"):
+            continue
+        rel = P - j["J"]
+        dist = np.linalg.norm(rel, axis=1)
+        up = smooth(0.1, 0.6, _rows_norm(rel) @ j["d"])
+        sig, amp = (8.5 * MM, 0.9 * MM) if j["kind"] == "mcp" else (6.0 * MM, 0.35 * MM)
+        knuck = np.maximum(knuck, amp * gauss(dist, sig) * up)
+    h += knuck
+    h *= face_up * 0.35 + 0.65 * smooth(-0.1, 0.4, fr["hd"])
+    vm *= face_up
+    return h * (fr["kind"] != 3) + knuck * (fr["kind"] == 3), vm
+
+
+def fine_detail(P, N, fr, m, seed):
+    """Fine height (meters) and paint masks for the normal, albedo and roughness maps."""
+    n = len(P)
+    h = np.zeros(n, np.float32)
+    crease = np.zeros(n, np.float32)
+    wrinkle = np.zeros(n, np.float32)
+    knuckle_red = np.zeros(n, np.float32)
+    nail = np.zeros(n, np.float32)
+    lunula = np.zeros(n, np.float32)
+    free_edge = np.zeros(n, np.float32)
+    fold = np.zeros(n, np.float32)
+    under = np.zeros(n, np.float32)
+    callus = np.zeros(n, np.float32)
+    segs = m["segs"]
+    palmar = smooth(0.05, 0.45, -fr["hd"])
+    dors = smooth(-0.05, 0.45, fr["hd"])
+
+    # Joint creases: dorsal wrinkle fields and palmar flexion creases.
+    for ji, j in enumerate(m["joints"]):
+        on = np.isin(fr["sid"], j["segs"])
+        if not on.any():
+            continue
+        idx = np.nonzero(on)[0]
+        p = P[idx]
+        rel = p - j["J"]
+        sj = rel @ j["a"]
+        r = _rows_norm(rel - sj[:, None] * j["a"])
+        cd, sl = r @ j["d"], r @ j["n"]
+        kind = j["kind"]
+        env_w = {"mcp": 4.5, "pip": 6.5, "dip": 3.6, "tmcp": 4.5, "tip_ip": 4.6}[kind] * MM
+        lam = {"mcp": 1.9, "pip": 1.25, "dip": 1.0, "tmcp": 1.5, "tip_ip": 1.15}[kind] * MM
+        depth = {"mcp": 0.03, "pip": 0.15, "dip": 0.10, "tmcp": 0.07, "tip_ip": 0.13}[kind] * MM
+        center = {"mcp": 1.5, "pip": 0.6, "dip": 0.3, "tmcp": 0.5, "tip_ip": 0.4}[kind] * MM
+        warp = 0.55 * vnoise(p, 2.6 * MM, seed + ji) + 0.25 * vnoise(p, 1.0 * MM, seed + 40 + ji)
+        phase = (sj - center) / lam + warp + 0.3 * sl * sl
+        brk = smooth(0.20, 0.45, vnoise(p, 1.8 * MM, seed + 80 + ji))
+        env = gauss(sj - center, env_w) * smooth(0.05, 0.55, cd) * smooth(0.95, 0.7, np.abs(sl))
+        wl = lines(phase, 0.16) * brk * env
+        h[idx] -= depth * wl
+        wrinkle[idx] = np.maximum(wrinkle[idx], wl)
+        red_w = {"mcp": 7.0, "pip": 5.0, "dip": 3.5, "tmcp": 4.0, "tip_ip": 4.0}[kind] * MM
+        knuckle_red[idx] = np.maximum(knuckle_red[idx], gauss(np.linalg.norm(rel - (2.0 * MM) * j["d"], axis=1), red_w) * smooth(0.0, 0.5, cd))
+        # Palmar flexion creases.
+        offs = {"mcp": [0.30 * j["L"]], "pip": [-0.9 * MM, 0.8 * MM], "dip": [-0.4 * MM], "tmcp": [0.0, 1.4 * MM],
+                "tip_ip": [0.0]}[kind]
+        pal = smooth(0.0, 0.35, -cd) * smooth(0.92, 0.55, np.abs(sl))
+        for oi, o in enumerate(offs):
+            wig = 0.7 * MM * (vnoise(p, 3.5 * MM, seed + 120 + ji * 3 + oi) - 0.5)
+            d = sj - o - 0.9 * MM * sl * sl - wig
+            c = gauss(d, 0.40 * MM) * pal * (0.45 + 0.75 * vnoise(p, 2.2 * MM, seed + 150 + ji * 3 + oi))
+            h[idx] -= 0.22 * MM * (c - 0.45 * gauss(d, 1.0 * MM) * pal)
+            crease[idx] = np.maximum(crease[idx], c)
+            # Shallow skin folds either side of the main crease.
+            h[idx] -= 0.04 * MM * lines(d / (0.9 * MM), 0.14) * gauss(d, 2.0 * MM) * pal
+
+    # Palm lines.
+    rng = np.random.default_rng(seed)
+    palm_zone = palmar * ((fr["kind"] < 3) | ((fr["f"] == 1) & (fr["k"] == 1))) * (fr["y"] > -0.25 * m["hl"])
+    pz = palm_zone > 0.01
+    if pz.any():
+        x, y = fr["x"][pz], fr["y"][pz]
+        pl = np.zeros(pz.sum(), np.float32)
+        majors = [
+            ([(-1.15, 0.80), (-0.6, 0.77), (-0.1, 0.80), (0.38, 0.91)], 0.20),
+            ([(1.02, 0.70), (0.55, 0.62), (0.05, 0.56), (-0.55, 0.50)], 0.20),
+            ([(1.02, 0.70), (0.72, 0.58), (0.52, 0.40), (0.44, 0.22), (0.42, 0.04)], 0.24),
+            ([(-0.85, 0.0), (0.0, -0.01), (0.85, 0.02)], 0.16),
+            ([(-0.75, -0.09), (0.0, -0.10), (0.75, -0.08)], 0.10),
+            ([(-0.05, 0.12), (-0.1, 0.40), (-0.12, 0.62)], 0.05),
+        ]
+        for pts, dep in majors:
+            d, t = _polyline_dist(x, y, _spline(_to_m(m, pts), rng, 0.015 * m["hl"]))
+            wid = (0.45 + 0.20 * vnoise(P[pz], 5 * MM, seed + 7)) * MM
+            fade = smooth(0.0, 0.08, t) * smooth(1.0, 0.9, t) * (0.5 + 0.65 * vnoise(P[pz], 4.0 * MM, seed + 8))
+            c = gauss(d, wid) * fade
+            pl = np.maximum(pl, c * dep / 0.24)
+            h[pz] -= 1.4 * dep * MM * (c - 0.45 * gauss(d, 2.4 * wid) * fade) * palm_zone[pz]
+        crease[pz] = np.maximum(crease[pz], pl * palm_zone[pz])
+    # Fine random palm creases and finger palm lines.
+    pz = palmar > 0.01
+    if pz.any():
+        p = P[pz]
+        r1 = 1.0 - np.abs(2.0 * vnoise(p, 1.6 * MM, seed + 9) - 1.0)
+        r2 = 1.0 - np.abs(2.0 * vnoise(p, 0.8 * MM, seed + 10) - 1.0)
+        fl = (smooth(0.90, 0.98, r1) + 0.6 * smooth(0.92, 0.99, r2)) * smooth(0.4, 0.7, vnoise(p, 4 * MM, seed + 11))
+        h[pz] -= 0.022 * MM * fl * palmar[pz]
+        crease[pz] = np.maximum(crease[pz], 0.05 * fl * palmar[pz])
+        # Dermal ridges: flowing parallel lines about half a millimeter apart, as on real palms and pads.
+        ridge_dir = _norm(m["lat"] + 0.3 * m["along"])
+        ph = (p @ ridge_dir) / (0.5 * MM) + 3.0 * vnoise(p, 4.0 * MM, seed + 12) + 1.5 * vnoise(p, 1.6 * MM, seed + 13)
+        h[pz] -= 0.010 * MM * lines(ph, 0.25) * palmar[pz]
+
+    # Dorsal crosshatch microrelief and pores.
+    dz = dors > 0.01
+    if dz.any():
+        p = P[dz]
+        fz = fr["kind"][dz] == 3
+        cross = np.zeros(dz.sum(), np.float32)
+        lat, alg = m["lat"], m["along"]
+        for k, (dvec, lam, w) in enumerate(((lat * 0.9 + alg * 0.45, 0.75, 1.0), (lat * 0.9 - alg * 0.45, 0.80, 1.0),
+                                             (alg + lat * 0.15, 1.3, 0.5))):
+            dv = _norm(dvec)
+            ph = (p @ dv) / (lam * MM) + 0.7 * vnoise(p, 2.2 * MM, seed + 200 + k)
+            cross += w * lines(ph, 0.11) * smooth(0.35, 0.65, vnoise(p, 1.4 * MM, seed + 210 + k))
+        # Fingers: transverse lines between the joints.
+        segA = np.array([s["a"] for s in segs], np.float32)[fr["sid"][dz]]
+        ph = np.einsum("ij,ij->i", p, segA) / (0.65 * MM) + 0.5 * vnoise(p, 1.5 * MM, seed + 230)
+        cross = np.where(fz, 0.6 * cross + lines(ph, 0.12) * smooth(0.3, 0.6, vnoise(p, 1.2 * MM, seed + 231)), cross)
+        h[dz] -= 0.035 * MM * cross * dors[dz]
+        pores = smooth(0.72, 0.9, vnoise(p, 0.30 * MM, seed + 300))
+        h[dz] -= 0.03 * MM * pores * dors[dz] * np.where(fz, 0.4, 1.0)
+    h += 0.03 * MM * (fbm(P, 3.0 * MM, seed + 310, 2) - 0.5)
+
+    # Calluses: palm pads at the knuckles, the inner thumb and the index finger's thumb side.
+    for j in m["joints"]:
+        if j["kind"] in ("mcp", "tip_ip"):
+            c = gauss(np.linalg.norm(P - j["J"] + (3.0 * MM) * j["a"], axis=1), 8.0 * MM) * palmar
+            callus = np.maximum(callus, c * smooth(0.35, 0.6, vnoise(P, 6 * MM, seed + 400)))
+    h = h * (1.0 - 0.55 * callus) + 0.04 * MM * callus
+
+    # Nails: plate, lunula, free edge, cuticle and nail folds, longitudinal ridges, grime underneath.
+    for f, nf in m["fingers"].items():
+        on = (fr["kind"] == 3) & (fr["f"] == f) & (fr["k"] == 3)
+        if not on.any():
+            continue
+        idx = np.nonzero(on)[0]
+        p = P[idx]
+        rel = p - nf["h3"]
+        x = rel @ nf["n"] - nf["x0"]
+        y = rel @ nf["a3"]
+        up = rel @ nf["d3"]
+        ln = nf["s1"] - nf["s0"]
+        # Rounded-rectangle plate: a superellipse that is rounder at the cuticle than at the sides.
+        hw, hl = nf["hw"] * 1.04, 0.5 * ln
+        yc = nf["s0"] + hl
+        yn = (y - yc) / hl
+        ex = np.where(yn < 0, 2.4, 3.2)
+        q = (np.abs(x) / hw) ** ex + np.abs(yn) ** ex
+        rad = q ** (1.0 / ex)
+        out_d = (rad - 1.0) * min(hw, hl)  # meters outside the plate edge (negative inside)
+        e = 0.15 * MM
+        inside = smooth(e, -e, out_d) * smooth(0.0, 0.002, up)
+        nail[idx] = inside
+        y_prox = yc - hl * np.clip(1.0 - (np.abs(x) / hw) ** 2.4, 0.0, 1.0) ** (1 / 2.4)
+        lun = {1: 0.24, 2: 0.15, 3: 0.13, 4: 0.09, 5: 0.04}[f] * ln
+        lunula[idx] = inside * smooth(lun, 0.45 * lun, y - y_prox) * smooth(0.85, 0.55, np.abs(x) / hw)
+        fe = nf["s1"] - 0.9 * MM
+        free_edge[idx] = inside * smooth(fe - 0.25 * MM, fe + 0.25 * MM, y)
+        under[idx] = inside * gauss(y - fe, 0.25 * MM) * (0.3 + 0.7 * vnoise(p, 1.5 * MM, seed + 500 + f))
+        ring = (out_d > 0) & (up > -0.002)
+        fold[idx] = np.where(ring, gauss(out_d - 0.3 * MM, 0.45 * MM), 0.0) * smooth(0.0, 0.002, up) * (y < nf["s1"] - 0.5 * MM)
+        h[idx] -= 0.05 * MM * np.where(ring, gauss(out_d - 0.1 * MM, 0.2 * MM), 0.0)
+        h[idx] += 0.02 * MM * fold[idx] * (vnoise(p, 1.2 * MM, seed + 520 + f) - 0.3)
+        ridges = np.sin(2 * np.pi * (x / (0.45 * MM) + 0.8 * vnoise(p, 3 * MM, seed + 540 + f)))
+        h[idx] = h[idx] * (1 - inside) + inside * (0.010 * MM * ridges + 0.04 * MM - 0.03 * MM * free_edge[idx])
+    return {"h": h, "crease": crease, "wrinkle": wrinkle, "knuckle_red": knuckle_red, "nail": nail,
+            "lunula": lunula, "free_edge": free_edge, "fold": fold, "under": under, "callus": callus,
+            "palmar": palmar, "dors": dors}
+
+
+def paint_albedo(base, P, N, fr, fd, vein, cav, seed):
+    A = base.copy()
+    palmar, dors = fd["palmar"], fd["dors"]
+    tone = fbm(P, 16 * MM, seed + 600, 3)
+    A *= (1.0 + 0.10 * (tone - 0.5))[:, None]
+    red = smooth(0.45, 0.8, fbm(P, 8 * MM, seed + 610, 2))
+    A *= 1.0 + red[:, None] * np.array([0.03, -0.035, -0.035], np.float32)
+    # Sun on the back of the hand and forearm; lighter, pinker palms; red knuckles and fingertips.
+    A *= 1.0 - dors[:, None] * np.array([0.04, 0.05, 0.06], np.float32)
+    mott = (vnoise(P, 4.5 * MM, seed + 605) - 0.5)[:, None] * np.array([0.05, -0.06, -0.05], np.float32)
+    A = A * (1 - 0.5 * palmar[:, None]) + palmar[:, None] * 0.5 * A * (np.array([1.12, 1.04, 0.96], np.float32) + mott)
+    kr = fd["knuckle_red"] * (0.6 + 0.6 * vnoise(P, 2.5 * MM, seed + 620))
+    A *= 1.0 + np.clip(kr, 0, 1)[:, None] * np.array([0.0, -0.13, -0.12], np.float32)
+    tipm = ((fr["kind"] == 3) & (fr["k"] == 3)).astype(np.float32) * smooth(0.0, 0.4, -fr["cosd"])
+    A *= 1.0 + tipm[:, None] * np.array([0.03, -0.06, -0.05], np.float32)
+    # Freckles and small sun spots on the back of the hand and forearm.
+    spots = smooth(0.86, 0.93, vnoise(P, 0.8 * MM, seed + 630)) * smooth(0.5, 0.7, vnoise(P, 14 * MM, seed + 631)) * dors
+    A *= 1.0 - spots[:, None] * np.array([0.06, 0.09, 0.12], np.float32)
+    # Veins show a little blue-green through thin skin.
+    A *= 1.0 - vein[:, None] * np.array([0.11, 0.07, 0.0], np.float32)
+    # Calluses: yellow, thick, a little dull.
+    A *= 1.0 + fd["callus"][:, None] * np.array([0.02, 0.0, -0.10], np.float32)
+    # Painted hair: short dark strokes, densest on the forearm, a few on the hand and first phalanges.
+    hairy = dors * np.where(fr["kind"] == 0, 1.0, np.where(fr["kind"] < 3, smooth(0.65, 0.2, fr["y"] / 0.09), 0.0))
+    hairy += dors * ((fr["kind"] == 3) & (fr["k"] == 1) & (fr["f"] > 1)) * 0.45 * smooth(0.2, 0.5, fr["cosd"])
+    hd = fd["_hair_dir"]
+    across = _rows_norm(np.cross(N, hd))
+    along = _rows_norm(np.cross(across, N))
+    q = np.stack([np.einsum("ij,ij->i", P, along) / (2.6 * MM), np.einsum("ij,ij->i", P, across) / (0.10 * MM),
+                  np.zeros(len(P), np.float32)], axis=1)
+    strokes = smooth(0.80, 0.93, vnoise(q, 1.0, seed + 640)) * hairy * smooth(0.3, 0.6, vnoise(P, 10 * MM, seed + 641))
+    A = A * (1 - 0.5 * strokes[:, None]) + 0.5 * strokes[:, None] * HAIR
+    # Creases and cavities.
+    A *= 1.0 - 0.10 * cav[:, None]
+    # Nails.
+    nail = fd["nail"][:, None]
+    bed = A * np.array([1.02, 0.86, 0.87], np.float32) * 1.12
+    plate = bed * (1 - fd["lunula"][:, None] * 0.35) + fd["lunula"][:, None] * 0.35 * np.array([0.92, 0.84, 0.82], np.float32)
+    plate = plate * (1 - 0.6 * fd["free_edge"][:, None]) + 0.6 * fd["free_edge"][:, None] * np.array([0.86, 0.80, 0.70], np.float32)
+    A = A * (1 - nail) + nail * plate
+    A *= 1.0 + fd["fold"][:, None] * np.array([0.03, -0.04, -0.04], np.float32)
+    # A little grime: creases, nail folds, under the free edge, smudges on palm and fingertips.
+    gn = 0.5 + 0.8 * vnoise(P, 3.0 * MM, seed + 650)
+    smudge = smooth(0.62, 0.85, fbm(P, 7 * MM, seed + 660, 2)) * (tipm * 0.08)
+    g = np.clip((0.06 * fd["crease"] + 0.08 * fd["wrinkle"] + 0.12 * fd["fold"]) * gn + 0.5 * fd["under"] + smudge, 0.0, 0.85)
+    A = A * (1 - g[:, None]) + g[:, None] * GRIME
+    lum = (A @ np.array([0.2126, 0.7152, 0.0722], np.float32))[:, None]
+    A = lum + (A - lum) * 0.88
+    return np.clip(A, 0.0, 1.0)
+
+
+# ---------------------------------------------------------------------------
+# Atlas plumbing
+# ---------------------------------------------------------------------------
+def rasterize_ids(R, uv, tris):
+    tid = np.full((R, R), -1, np.int32)
+    bary = np.zeros((R, R, 3), np.float32)
+    for t in tris:
+        p = uv[t] * R
+        x0, x1 = int(max(0, np.floor(p[:, 0].min()))), int(min(R - 1, np.ceil(p[:, 0].max())))
+        y0, y1 = int(max(0, np.floor(p[:, 1].min()))), int(min(R - 1, np.ceil(p[:, 1].max())))
+        if x1 < x0 or y1 < y0:
+            continue
+        xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        d = (p[1, 1] - p[2, 1]) * (p[0, 0] - p[2, 0]) + (p[2, 0] - p[1, 0]) * (p[0, 1] - p[2, 1])
+        if abs(d) < 1e-12:
+            continue
+        a = ((p[1, 1] - p[2, 1]) * (xs - p[2, 0]) + (p[2, 0] - p[1, 0]) * (ys - p[2, 1])) / d
+        b = ((p[2, 1] - p[0, 1]) * (xs - p[2, 0]) + (p[0, 0] - p[2, 0]) * (ys - p[2, 1])) / d
+        c = 1 - a - b
+        m = (a >= -1e-4) & (b >= -1e-4) & (c >= -1e-4)
+        sub_t = tid[y0:y1 + 1, x0:x1 + 1]
+        sub_b = bary[y0:y1 + 1, x0:x1 + 1]
+        sub_t[m] = t
+        sub_b[m] = np.stack([a[m], b[m], c[m]], axis=-1)
+    return tid, bary
+
+
+def dilate(img, valid, n):
+    """Grow valid texels into the gutter so mipmaps and filtering never pull in empty texels."""
+    img = img.copy()
+    valid = valid.copy()
+    for _ in range(n):
+        acc = np.zeros_like(img)
+        cnt = np.zeros(valid.shape, np.float32)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            v = np.roll(valid, (dy, dx), axis=(0, 1))
+            acc += np.roll(img, (dy, dx), axis=(0, 1)) * v.reshape(v.shape + (1,) * (img.ndim - 2))
+            cnt += v
+        grow = (~valid) & (cnt > 0)
+        img[grow] = acc[grow] / cnt[grow].reshape(-1, *([1] * (img.ndim - 2)))
+        valid |= grow
+    return img
+
+
+def box_blur(img, r):
+    out = img
+    for ax in (0, 1):
+        c = np.cumsum(np.pad(out, [(r + 1, r) if a == ax else (0, 0) for a in range(out.ndim)], mode="edge"), axis=ax)
+        sl_hi = [slice(None)] * out.ndim
+        sl_lo = [slice(None)] * out.ndim
+        sl_hi[ax] = slice(2 * r + 1, None)
+        sl_lo[ax] = slice(0, -2 * r - 1)
+        out = (c[tuple(sl_hi)] - c[tuple(sl_lo)]) / (2 * r + 1)
+    return out
+
+
+def vertex_normals(pos, tri, keep, corner_nrm):
+    """Area-weighted vertex normals, oriented like the captured corner normals (not the winding)."""
+    t = tri[keep]
+    fn = np.cross(pos[t[:, 1]] - pos[t[:, 0]], pos[t[:, 2]] - pos[t[:, 0]])
+    fn *= np.sign(np.einsum("ij,ij->i", fn, corner_nrm[keep].sum(axis=1)))[:, None]
+    vn = np.zeros_like(pos)
+    for j in range(3):
+        np.add.at(vn, t[:, j], fn)
+    return _rows_norm(vn)
+
+
+def paint(pos, tri, uv, nrm, keep, nails, base, bones, seed=7):
+    """Return painted albedo, normal and ORM atlases at the base atlas size, and vertex displacement."""
+    R = base.shape[0]
+    models = {s: hand_model(bones, s, pos, nails) for s in ("L", "R")}
+    rngs = {"L": np.random.default_rng(seed + 1), "R": np.random.default_rng(seed + 2)}
+    veins = {s: _veins(models[s], rngs[s]) for s in models}
+
+    # Vertex displacement (large relief).
+    vn = vertex_normals(pos, tri, keep, nrm)
+    disp = np.zeros(len(pos), np.float32)
+    for side, m in models.items():
+        sel = (pos[:, 0] > 0) == (side == "L")
+        disp[sel] = big_relief(pos[sel], vn[sel], frame(pos[sel], vn[sel], m), m, veins[side])[0]
+
+    tid, bary = rasterize_ids(R, uv, np.nonzero(keep)[0])
+    act = tid >= 0
+    T, B = tid[act], bary[act]
+    corners = tri[T]
+    P = np.einsum("ij,ijk->ik", B, pos[corners]).astype(np.float32)
+    N = _rows_norm(np.einsum("ij,ijk->ik", B, nrm[T])).astype(np.float32)
+    # Texel size in meters, from each triangle's 3D area over its pixel area.
+    a3 = np.linalg.norm(np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]]), axis=1)
+    up = uv * R
+    a2 = np.abs((up[:, 1, 0] - up[:, 0, 0]) * (up[:, 2, 1] - up[:, 0, 1]) - (up[:, 2, 0] - up[:, 0, 0]) * (up[:, 1, 1] - up[:, 0, 1]))
+    ts_t = np.sqrt(a3 / np.maximum(a2, 1e-9))
+
+    height = np.zeros(len(P), np.float32)
+    # One base tone: the MakeHuman islands differ in tone at their seams (the wrist line showed), and
+    # they carry no detail at this size. All variation comes from the 3D fields below.
+    albedo = np.repeat(np.median(base[act], axis=0)[None, :].astype(np.float32), len(T), axis=0)
+    rough = np.zeros(len(P), np.float32)
+    for side, m in models.items():
+        sel = (P[:, 0] > 0) == (side == "L")
+        p, nn = P[sel], N[sel]
+        fr = frame(p, nn, m)
+        vein = big_relief(p, nn, fr, m, veins[side])[1]
+        fd = fine_detail(p, nn, fr, m, seed + (0 if side == "L" else 1000))
+        hair_dir = np.where((fr["kind"] == 0)[:, None], -m["along"] - 0.35 * m["lat"] * (1 if side == "L" else -1),
+                            m["along"] - 0.25 * m["lat"] * (1 if side == "L" else -1)).astype(np.float32)
+        fd["_hair_dir"] = _rows_norm(hair_dir)
+        height[sel] = fd["h"]
+        # Cavity: crease and wrinkle depth relative to the local mean, from the fine height only.
+        cav = np.clip(-fd["h"] / (0.10 * MM), 0.0, 1.0) * (1 - fd["nail"])
+        albedo[sel] = paint_albedo(albedo[sel], p, nn, fr, fd, vein, cav, seed + (0 if side == "L" else 1000))
+        r = 0.56 + 0.06 * fd["palmar"] + 0.04 * (fr["kind"] == 0) + 0.10 * fd["crease"] + 0.04 * fd["wrinkle"]
+        r += 0.10 * fd["callus"] + 0.10 * fd["fold"] + 0.05 * (vnoise(p, 5 * MM, seed + 700) - 0.5)
+        r = r * (1 - fd["nail"]) + fd["nail"] * (0.30 + 0.18 * fd["free_edge"])
+        rough[sel] = r
+
+    def to_img(vals, ch):
+        img = np.zeros((R, R, ch), np.float32) if ch > 1 else np.zeros((R, R), np.float32)
+        img[act] = vals
+        return dilate(img, act, 16)
+
+    H = to_img(height, 1)
+    TS = to_img(ts_t[T], 1)
+    TS[TS <= 0] = float(np.median(ts_t[T]))
+    gx = (np.roll(H, -1, axis=1) - np.roll(H, 1, axis=1)) / (2.0 * TS)
+    gy = (np.roll(H, -1, axis=0) - np.roll(H, 1, axis=0)) / (2.0 * TS)
+    nmap = np.stack([-gx, -gy, np.ones_like(H)], axis=-1)
+    nmap = nmap / np.linalg.norm(nmap, axis=-1, keepdims=True) * 0.5 + 0.5
+    rimg = to_img(rough, 1)
+    orm = np.stack([np.ones_like(rimg), np.clip(rimg, 0.0, 1.0), np.zeros_like(rimg)], axis=-1)
+    return {"albedo": to_img(albedo, 3), "normal": nmap.astype(np.float32), "orm": orm.astype(np.float32),
+            "disp": disp, "height": H, "models": models, "texel_mm": float(np.median(ts_t[T])) / MM}
+
+
+
+def displace(part, disp):
+    """Move vertices along their normals by disp and give the corners the new smooth normals."""
+    vn = vertex_normals(part["pos"], part["tri"], part["keep"], part["nrm"])
+    part["pos"] = (part["pos"] + vn * disp[:, None]).astype(np.float32)
+    vn = vertex_normals(part["pos"], part["tri"], part["keep"], part["nrm"])
+    part["nrm"] = vn[part["tri"]].astype(np.float32)
+
+
+# ---------------------------------------------------------------------------
+# Forearm hair cards
+# ---------------------------------------------------------------------------
+def strand_texture(w=256, h=1024, seed=3):
+    """RGBA strand clump for hair cards; row 0 is the root end. Transparent texels stay mid-gray."""
+    rng = np.random.default_rng(seed)
+    img = np.zeros((h, w, 4), np.float32)
+    img[..., :3] = 0.5
+    ys = np.arange(h, dtype=np.float32)[:, None]
+    xs = np.arange(w, dtype=np.float32)[None, :]
+    for _ in range(10):
+        x0 = rng.uniform(0.12, 0.88) * w
+        length = rng.uniform(0.55, 1.0) * h
+        bend = rng.uniform(-0.32, 0.32) * w
+        t = ys / length
+        cx = x0 + bend * t * t + 6.0 * np.sin(t * rng.uniform(3, 7) + rng.uniform(0, 6))
+        width = (2.3 * (1.0 - 0.7 * np.clip(t, 0, 1))) * rng.uniform(0.8, 1.2)
+        a = np.clip(1.0 - np.abs(xs - cx) / np.maximum(width, 0.5), 0.0, 1.0) * (t <= 1.0) * smooth(1.0, 0.85, t)
+        lum = rng.uniform(0.8, 1.2) * (1.0 + 0.35 * np.clip(t, 0, 1))
+        new = a > img[..., 3]
+        img[..., 3] = np.maximum(img[..., 3], a)
+        img[..., :3] = np.where(new[..., None], 0.5 * lum[:, :, None], img[..., :3])
+    return img
+
+
+def hair_cards(pos, tri, keep, nrm, models, seed=11):
+    """Cards lying almost flat on the forearm, back of the hand and first finger segments."""
+    rng = np.random.default_rng(seed)
+    t = np.nonzero(keep)[0]
+    v = pos[tri[t]]
+    area = 0.5 * np.linalg.norm(np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]), axis=1)
+    cen = v.mean(axis=1)
+    cn = _rows_norm(nrm[t].sum(axis=1))
+    dens = np.zeros(len(t), np.float32)
+    flow = np.zeros((len(t), 3), np.float32)
+    for side, m in models.items():
+        sel = (cen[:, 0] > 0) == (side == "L")
+        fr = frame(cen[sel], cn[sel], m)
+        sg = 1.0 if side == "L" else -1.0
+        fore = (fr["kind"] == 0) * 4.0e4 * smooth(-0.6, 0.1, fr["hd"])
+        back = (fr["kind"] == 1) | (fr["kind"] == 2)
+        hand = back * 2.0e4 * smooth(0.65, 0.2, fr["y"] / m["hl"]) * smooth(0.1, 0.5, fr["hd"])
+        prox = ((fr["kind"] == 3) & (fr["k"] == 1) & (fr["f"] > 1)) * 1.2e4 * smooth(0.3, 0.6, fr["cosd"])
+        dens[sel] = fore + hand + prox
+        # Forearm hair streams toward the elbow and the little-finger side; on the hand, toward the fingers.
+        f_dir = np.where((fr["kind"] == 0)[:, None], -m["along"] - 0.45 * sg * m["lat"], m["along"] - 0.3 * sg * m["lat"])
+        flow[sel] = f_dir
+    n_cards = rng.poisson(area * dens)
+    idx = np.repeat(np.arange(len(t)), n_cards)
+    k = len(idx)
+    r1, r2 = rng.random(k), rng.random(k)
+    flip = r1 + r2 > 1
+    r1, r2 = np.where(flip, 1 - r1, r1), np.where(flip, 1 - r2, r2)
+    vi = v[idx]
+    p = vi[:, 0] + (vi[:, 1] - vi[:, 0]) * r1[:, None] + (vi[:, 2] - vi[:, 0]) * r2[:, None]
+    n = cn[idx]
+    d = flow[idx] - n * np.einsum("ij,ij->i", flow[idx], n)[:, None]
+    d = _rows_norm(d)
+    b = _rows_norm(np.cross(n, d))
+    ang = rng.normal(0.0, 0.45, k)[:, None]
+    d, b = _rows_norm(d * np.cos(ang) + b * np.sin(ang)), _rows_norm(b * np.cos(ang) - d * np.sin(ang))
+    on_fore = dens[idx] > 2.5e4
+    length = np.where(on_fore, rng.uniform(6, 11, k), rng.uniform(4, 7, k)) * MM
+    width = rng.uniform(1.8, 2.6, k) * MM
+    lift = rng.uniform(0.35, 0.9, k) * MM
+    rows = []
+    for frac, up in ((0.0, 0.12 * MM), (0.5, 0.35), (1.0, 1.0)):
+        rise = np.full(k, up) if frac == 0.0 else lift * up
+        c = p + d * (length * frac)[:, None] + n * rise[:, None]
+        rows += [c - b * (0.5 * width)[:, None], c + b * (0.5 * width)[:, None]]
+    cp = np.stack(rows, axis=1).reshape(-1, 3)  # 6 vertices per card
+    # Keep every card vertex above the skin: in concave spots (wrist, between tendons) a flat card dips under.
+    used = np.unique(tri[t])
+    vn = vertex_normals(pos, tri, keep, nrm)[used]
+    sp = pos[used]
+    for c0 in range(0, len(cp), 1024):
+        q = cp[c0:c0 + 1024]
+        near = np.argmin(((q[:, None, :] - sp[None, :, :]) ** 2).sum(-1), axis=1)
+        h = np.einsum("ij,ij->i", q - sp[near], vn[near])
+        cp[c0:c0 + 1024] += vn[near] * np.maximum(0.15 * MM - h, 0.0)[:, None]
+    quad = np.array([[0, 1, 3], [0, 3, 2], [2, 3, 5], [2, 5, 4]])
+    ctri = (np.arange(k)[:, None, None] * 6 + quad[None]).reshape(-1, 3)
+    uvc = np.array([[0, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [1, 1]], np.float32)
+    cuv = np.tile(uvc, (k, 1))[ctri]
+    cn6 = np.repeat(n, 6, axis=0)
+    src = tri[t[idx]][np.arange(k), np.argmax(np.stack([1 - r1 - r2, r1, r2], 1), axis=1)]
+    return {"pos": cp.astype(np.float32), "tri": ctri.astype(np.int32), "uv": cuv.astype(np.float32),
+            "nrm": cn6[ctri].astype(np.float32), "src": np.repeat(src, 6)}

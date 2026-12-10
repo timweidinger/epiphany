@@ -7,7 +7,7 @@ forearm, wrist and finger bones as the crew rig, with a 2K skin atlas of just th
     BLENDER_USER_RESOURCES=/home/tim/projects/epiphany-assets/mpfb2_studio/blender_user \
         blender --background --python tools/blender/fp_hands.py
 
-Writes assets/fp_hands.glb. Set FP_HANDS_PREVIEW=/path/prefix to also save a Cycles CPU close-up.
+Writes assets/fp_hands.glb. Set FP_HANDS_PREVIEW=/path/prefix to also save Cycles CPU close-ups.
 """
 import importlib.util
 import math
@@ -24,10 +24,14 @@ _spec = importlib.util.spec_from_file_location("crew_workers", os.path.join(HERE
 cw = importlib.util.module_from_spec(_spec)
 sys.modules["crew_workers"] = cw
 _spec.loader.exec_module(cw)
+import fp_hands_cuff as cuff  # noqa: E402
+import fp_hands_skin as skin  # noqa: E402
 import human_poses  # noqa: E402
 import mpfb2_humans as H  # noqa: E402
 
 OUT_GLB = os.path.join(cw.REPO_ROOT, "assets", "fp_hands.glb")
+SHIP_RES = int(os.environ.get("FP_HANDS_RES", "2048"))
+PAINT_RES = 2 * SHIP_RES
 KEEP_BONES = ("lowerarm", "wrist", "metacarpal", "finger")
 SPEC = {
     "name": "fp_hands", "key": "fp_hands", "skin_key": "fp_mechanic", "height": 1.80,
@@ -36,6 +40,71 @@ SPEC = {
     "details": {"l-lowerarm-muscle-incr": 0.5, "r-lowerarm-muscle-incr": 0.5},
     "skin": "middleage_caucasian_male", "skin_tint": (0.93, 0.86, 0.80), "skin_gamma": 1.18,
 }
+
+
+def skin_material(maps):
+    """Downsample albedo and ORM to the shipped size and build the skin material."""
+    half = lambda a: H.area_resize(a, SHIP_RES, SHIP_RES)
+    albedo = H.pack_image("tex_skin_fp_hands", half(maps["albedo"]), "sRGB", quality=92)
+    # The normal map stays at the paint resolution: at 2K a texel is 0.35 mm, too coarse for creases.
+    normal = H.pack_image("tex_skin_fp_hands_norm", maps["normal"], "Non-Color", quality=88)
+    orm = H.pack_image("tex_skin_fp_hands_orm", half(maps["orm"]), "Non-Color", quality=85)
+    return H._fresh_material(cw, "mat_skin_" + SPEC["skin_key"], albedo_img=albedo, normal_img=normal,
+                             orm_img=orm, normal_strength=1.0, specular=0.45)
+
+
+def card_part(name, kind, g, mat):
+    nt = len(g["tri"])
+    return {"name": name, "kind": kind, "pos": g["pos"], "tri": g["tri"], "uv": g["uv"], "nrm": g["nrm"],
+            "keep": np.ones(nt, bool), "mat": np.full(nt, mat, np.int32), "extra": {}}
+
+
+def hair_material():
+    path = os.path.join("/tmp/epiphany_crew_tex_cache", "fp_forearm_strands.png")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tex = skin.strand_texture()
+    img = bpy.data.images.new("fp_strands_tmp", tex.shape[1], tex.shape[0], alpha=True)
+    img.alpha_mode = "STRAIGHT"
+    img.pixels.foreach_set(tex.ravel())
+    img.filepath_raw = path
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+    return H.build_card_material(cw, "mat_hair_card_fp_forearm", path, (0.30, 0.21, 0.14), 512, {}, quality=85)
+
+
+def build_cuffs(part, bones, models):
+    """Both rolled cuffs as one triangle soup, skinned like the nearest forearm skin vertex."""
+    rng = np.random.default_rng(21)
+    used = np.zeros(len(part["pos"]), bool)
+    used[part["tri"][part["keep"]].ravel()] = True
+    pos_l, tri_l, uv_l, src_l, off = [], [], [], [], 0
+    folds_v = None
+    for side in ("L", "R"):
+        p, t, uv, folds_v = cuff.cuff_side(part["pos"], used, bones, side, models[side]["dorsal"], rng)
+        cand = np.nonzero(used & ((part["pos"][:, 0] > 0) == (side == "L")))[0]
+        cand = cand[np.linalg.norm(part["pos"][cand] - bones["wrist." + side][0], axis=1) > 0.06]
+        near = np.array([cand[np.argmin(np.linalg.norm(part["pos"][cand] - q, axis=1))] for q in p])
+        pos_l.append(p)
+        tri_l.append(t + off)
+        uv_l.append(uv)
+        src_l.append(near)
+        off += len(p)
+    pos, tri, uv = np.concatenate(pos_l), np.concatenate(tri_l), np.concatenate(uv_l)
+    fn = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
+    vn = np.zeros_like(pos)
+    for j in range(3):
+        np.add.at(vn, tri[:, j], fn)
+    vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-9)
+    return {"pos": pos, "tri": tri, "uv": uv[tri], "nrm": vn[tri], "src": np.concatenate(src_l), "folds_v": folds_v}
+
+
+def cuff_material(folds_v):
+    alb, nrm = cuff.chambray_texture(1024, folds_v)
+    albedo = H.pack_image("tex_fp_cuff_chambray", alb, "sRGB", quality=88)
+    normal = H.pack_image("tex_fp_cuff_chambray_norm", nrm, "Non-Color", quality=85)
+    return H._fresh_material(cw, "mat_shirt_fp_cuff_chambray", albedo_img=albedo, normal_img=normal,
+                             roughness=0.86, specular=0.3, normal_strength=1.0, double_sided=True)
 
 
 def build():
@@ -60,7 +129,12 @@ def build():
             anc = anc.parent
         fold[b.name] = order.index(anc.name)
     rig_bones = {"order": order, "fold": fold}
-    part = H.capture_part(body, dg, 1.0, "skin", rig_bones)
+    part = H.capture_part(body, dg, 1.0, "skin", rig_bones, extra_groups=("fingernails",))
+    bones = {}
+    for pb in rig.pose.bones:
+        if pb.name.startswith(KEEP_BONES):
+            bones[pb.name] = (np.array(rig.matrix_world @ pb.head, np.float32),
+                              np.array(rig.matrix_world @ pb.tail, np.float32))
 
     # Keep each arm from mid-forearm to the fingertips.
     dist = -np.ones(len(part["pos"]), np.float32)
@@ -74,11 +148,32 @@ def build():
         dist[arm] = proj[arm] - 0.42 * length
     H.clip_part(part, dist)
 
-    shared = {"skin_res": 2048, "q_skin": 90, "tex_scale": 2}
+    # The MakeHuman skin map gives a hand only a few hundred pixels, so the atlas supplies layout and
+    # base tone only. All detail is painted at twice the shipped resolution from the 3D surface.
     part["_islands"] = H.uv_islands(part)
-    mats = [H.build_skin_atlas(cw, SPEC, part, part["keep"].copy(), shared)]
+    base = H.build_skin_atlas(cw, SPEC, part, part["keep"].copy(), {"skin_res": PAINT_RES, "max_density": 10.0 * PAINT_RES}, layout_only=True)
+    # clip_part appends the cut vertices (all at the forearm cut) without extending the extra groups.
+    nails = np.zeros(len(part["pos"]), np.float32)
+    nails[:len(part["extra"]["fingernails"])] = part["extra"]["fingernails"]
+    if os.environ.get("FP_HANDS_DUMP"):
+        np.savez_compressed(os.environ["FP_HANDS_DUMP"], pos=part["pos"], tri=part["tri"], uv=part["uv"],
+                            nrm=part["nrm"], keep=part["keep"], nails=nails, base=base,
+                            bone_names=np.array(list(bones)), bone_ht=np.array(list(bones.values())))
+    if os.environ.get("FP_HANDS_DUMP_ONLY"):
+        sys.exit(0)
+    maps = skin.paint(part["pos"], part["tri"], part["uv"], part["nrm"], part["keep"], nails, base, bones)
+    skin.displace(part, maps["disp"])
     part["mat"][:] = 0
-    H.bake_ao([part])
+    hc = skin.hair_cards(part["pos"], part["tri"], part["keep"], part["nrm"], maps["models"])
+    hair = card_part("fp_hands_hair", "hair", hc, 1)
+    cf = build_cuffs(part, bones, maps["models"])
+    cuffp = card_part("fp_hands_cuff", "garment", cf, 0)
+    mats = [skin_material(maps), hair_material()]
+    # The cuff is optional, so the skin keeps the ambient occlusion it has without it.
+    H.bake_ao([part, hair])
+    skin_col = part["col"].copy()
+    H.bake_ao([part, cuffp])
+    part["col"] = skin_col
 
     root = cw.make_empty("fp_hands", loc_g=(0.0, 0.0, 0.0))
     bpy.data.objects.remove(body, do_unlink=True)
@@ -102,49 +197,80 @@ def build():
     for side, col in (("l", names.index("lowerarm01_l")), ("r", names.index("lowerarm01_r"))):
         sel = lost & ((part["pos"][:, 0] > 0) == (side == "l"))
         part["mw"][sel, col] = 1.0
-    obj, n_verts = H.assemble(cw, "fp_hands_mesh", [part], mats, arm_obj, names)
-    print(f"[fp_hands] verts={n_verts} tris={int(part['keep'].sum())} bones={len(kept)}")
-    return root, arm_obj, obj
+    hair["mw"] = part["mw"][hc["src"]]
+    cuffp["mw"] = part["mw"][cf["src"]]
+    obj, n_verts = H.assemble(cw, "fp_hands_mesh", [part, hair], mats, arm_obj, names)
+    cuff_obj, n_cuff = H.assemble(cw, "fp_hands_cuff_mesh", [cuffp], [cuff_material(cf["folds_v"])], arm_obj, names)
+    print(f"[fp_hands] verts={n_verts} skin_tris={int(part['keep'].sum())} hair_cards={len(hc['tri']) // 4} "
+          f"cuff_verts={n_cuff} bones={len(kept)}")
+    return root, arm_obj, obj, maps["models"], bones
 
 
-def preview(prefix, obj):
+def preview(prefix, models, bones):
+    """
+    Cycles CPU close-ups for review. Subsurface scattering is switched on for the renders only, as a
+    stand-in for the runtime skin shader; the exported material has none.
+    """
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
-    sc.cycles.samples = 48
+    sc.cycles.samples = int(os.environ.get("FP_HANDS_SPP", "48"))
     sc.cycles.use_denoising = True
-    sc.render.resolution_x, sc.render.resolution_y = 1400, 900
-    sc.view_settings.view_transform = "Standard"
+    sc.render.resolution_x, sc.render.resolution_y = 1200, 900
+    sc.view_settings.view_transform = "AgX"
+    sc.view_settings.look = "AgX - Medium High Contrast"
     world = bpy.data.worlds.new("w")
     sc.world = world
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs[0].default_value = (0.30, 0.31, 0.33, 1.0)
-    world.node_tree.nodes["Background"].inputs[1].default_value = 0.9
+    world.node_tree.nodes["Background"].inputs[0].default_value = (0.42, 0.42, 0.43, 1.0)
+    world.node_tree.nodes["Background"].inputs[1].default_value = 0.6
+    bs = bpy.data.materials["mat_skin_" + SPEC["skin_key"]].node_tree.nodes["Principled BSDF"]
+    bs.inputs["Subsurface Weight"].default_value = 1.0
+    bs.inputs["Subsurface Radius"].default_value = (1.0, 0.35, 0.2)
+    bs.inputs["Subsurface Scale"].default_value = 0.0025
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
     sc.collection.objects.link(sun)
-    sun.data.energy = 3.0
-    sun.data.angle = 0.15
-    sun.rotation_euler = (math.radians(50), 0.0, math.radians(-40))
+    sun.data.energy = 4.0
+    sun.data.angle = math.radians(8)
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
     sc.collection.objects.link(cam)
     sc.camera = cam
-    co = np.array([v.co[:] for v in obj.data.vertices])
-    left = co[co[:, 0] > 0]
-    c = Vector(left.mean(axis=0))
-    for tag, off in (("back", Vector((0.18, -0.10, 0.34))), ("palm", Vector((0.10, -0.20, -0.32)))):
-        cam.location = c + off
-        cam.rotation_euler = (c - cam.location).to_track_quat("-Z", "Y").to_euler()
-        cam.data.lens = 70
+    cam.data.clip_start = 0.01
+    m = models["L"]
+    D, A, Lt = Vector(m["dorsal"]), Vector(m["along"]), Vector(m["lat"])
+    knuckles = np.mean([bones[f"finger{f}-1.L"][0] for f in range(2, 6)], axis=0)
+    center = Vector(0.6 * knuckles + 0.4 * 0.5 * (m["W"] + np.mean([bones[f"finger{f}-2.L"][0] for f in range(2, 6)], axis=0)))
+    cuff_obj = bpy.data.objects["fp_hands_cuff_mesh"]
+    views = [
+        ("back", center, D * 0.26 - A * 0.06 + Lt * 0.03, D * 0.5 + Lt * 0.6 - A * 0.4, 55, False),
+        ("palm", center, -D * 0.26 - A * 0.05 - Lt * 0.03, -D * 0.6 + Lt * 0.5 - A * 0.5, 55, False),
+        ("pip", Vector(bones["finger3-2.L"][0]), D * 0.07 - A * 0.02 + Lt * 0.02, D * 0.6 + Lt * 0.4 + A * 0.5, 60, False),
+        ("nails", Vector(bones["finger3-3.L"][1]), D * 0.06 + A * 0.05 + Lt * 0.02, D * 0.7 + Lt * 0.3 + A * 0.3, 60, False),
+        ("forearm", center - A * 0.07, D * 0.30 - A * 0.16 - Lt * 0.05, D * 0.7 + Lt * 0.5 - A * 0.3, 40, False),
+        ("forearm_cuff", center - A * 0.07, D * 0.30 - A * 0.16 - Lt * 0.05, D * 0.7 + Lt * 0.5 - A * 0.3, 40, True),
+        ("hair", Vector(m["W"]) - A * 0.07, D * 0.09 - A * 0.01 + Lt * 0.02, D * 0.7 + Lt * 0.5 - A * 0.3, 60, False),
+    ]
+    want = os.environ.get("FP_HANDS_VIEWS", ",".join(v[0] for v in views)).split(",")
+    for tag, target, off, light, lens, show_cuff in views:
+        if tag not in want:
+            continue
+        cuff_obj.hide_render = not show_cuff
+        cam.location = target + off
+        cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+        cam.data.lens = lens
+        sun.rotation_euler = (-light.normalized()).to_track_quat("-Z", "Y").to_euler()
         sc.render.filepath = f"{prefix}_{tag}.png"
         bpy.ops.render.render(write_still=True)
+    cuff_obj.hide_render = False
+    bs.inputs["Subsurface Weight"].default_value = 0.0
     for o in (cam, sun):
         bpy.data.objects.remove(o, do_unlink=True)
 
 
 def main():
-    root, arm_obj, obj = build()
+    root, arm_obj, obj, models, bones = build()
     if os.environ.get("FP_HANDS_PREVIEW"):
-        preview(os.environ["FP_HANDS_PREVIEW"], obj)
+        preview(os.environ["FP_HANDS_PREVIEW"], models, bones)
     bpy.ops.export_scene.gltf(
         filepath=OUT_GLB, export_format="GLB", export_yup=True, export_apply=True, export_skins=True,
         export_vertex_color="ACTIVE", export_materials="EXPORT", export_image_format="AUTO",

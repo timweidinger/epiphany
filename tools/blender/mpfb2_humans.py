@@ -851,8 +851,11 @@ def build_face_textures(cw, spec, body, shared, head_mask):
                            orm_img=shared["face_orm_" + age], normal_strength=0.55, specular=0.42)
 
 
-def build_skin_atlas(cw, spec, body, skin_mask, shared):
-    """Pack only the visible hand, forearm and neck skin into one small atlas; remap the UVs."""
+def build_skin_atlas(cw, spec, body, skin_mask, shared, layout_only=False):
+    """
+    Pack only the visible hand, forearm and neck skin into one small atlas; remap the UVs.
+    With layout_only=True, return the graded atlas array instead of a material.
+    """
     name = "mat_skin_" + spec["skin_key"]
     if not skin_mask.any():
         return _fresh_material(cw, name, albedo_rgb=(0.7, 0.5, 0.4))
@@ -887,7 +890,7 @@ def build_skin_atlas(cw, spec, body, skin_mask, shared):
             row_h = max(row_h, th)
         return y + row_h <= size
 
-    lo_d, hi_d = 50.0, 6000.0
+    lo_d, hi_d = 50.0, shared.get("max_density", 6000.0)
     for _ in range(24):
         mid = 0.5 * (lo_d + hi_d)
         if layout(mid):
@@ -905,6 +908,8 @@ def build_skin_atlas(cw, spec, body, skin_mask, shared):
         uv[..., 0] = (x + (uv[..., 0] - t["lo"][0]) / (t["hi"][0] - t["lo"][0]) * tw) / size
         uv[..., 1] = (y + (uv[..., 1] - t["lo"][1]) / (t["hi"][1] - t["lo"][1]) * th) / size
         body["uv"][t["idx"]] = uv
+    if layout_only:
+        return atlas
     albedo = pack_image("tex_skin_" + spec["key"], atlas, "sRGB", quality=shared["q_skin"])
     return _fresh_material(cw, name, albedo_img=albedo, roughness=0.56, specular=0.40)
 

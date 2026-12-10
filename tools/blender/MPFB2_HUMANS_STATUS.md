@@ -12,7 +12,7 @@
 
 ## On this branch only (wt/epiphany-mpfb2-humans-r17), not pushed
 
-- `tools/blender/fp_hands.py` and `assets/fp_hands.glb`: first-person hands and forearms for Act 1. Unwired. Waiting for the lead's review. Not good enough yet: see "Hands" below.
+- `tools/blender/fp_hands.py`, `fp_hands_skin.py`, `fp_hands_cuff.py` and `assets/fp_hands.glb`: first-person hands and forearms for Act 1, with authored skin detail, forearm hair cards and an optional rolled cuff. Unwired. Waiting for the lead's review: see "Hands" below.
 
 ## Remaining work, in the lead's order
 
@@ -26,7 +26,14 @@
 
 ## Hands
 
-`fp_hands.py` cuts a MakeHuman body at 42 percent of the forearm, subdivides twice (111,804 triangles, 0.44 MiB) and packs a 2K skin atlas. The shape and silhouette hold up. The skin does not: the MakeHuman source texture gives the hand region only a few hundred pixels, so at 2K it is an upscale with no pores, veins, tendon shading, forearm hair or nail detail. It needs a real high-resolution hand and forearm skin source (albedo plus normal), or hand-authored detail maps. No rolled cuff option yet.
+`fp_hands.py` cuts a MakeHuman body at 42 percent of the forearm and subdivides twice (111,804 skin triangles). The GLB is 1.45 MiB.
+
+- Skin (`fp_hands_skin.py`): every atlas texel is mapped back to its 3D bind-pose position and normal, and detail is painted from a per-hand anatomical frame built from the bones and the `fingernails` group. Details are therefore continuous across UV seams. The MakeHuman skin map gives only one median base tone, because its islands differ in tone at the seams and carry no detail at this size.
+- Geometry relief: veins, extensor tendons and knuckle heads displace the mesh (up to about 2 mm).
+- Maps: joint creases, palm lines, crosshatch, pores, dermal ridges, nails (plate, lunula, free edge, folds), calluses, tone, painted hair and light grime. Normal map 4096 (0.17 mm per texel; at 2048 a texel is 0.35 mm, too coarse for creases); albedo and ORM 2048.
+- Forearm hair: about 1,400 alpha cards, material `mat_hair_card_fp_forearm`, in `fp_hands_mesh`.
+- Rolled cuff (`fp_hands_cuff.py`): separate mesh `fp_hands_cuff_mesh`, material `mat_shirt_fp_cuff_chambray`, skinned to the forearm. It hides the forearm cut edge. Skin ambient occlusion is baked without it, so it can be toggled.
+- Review renders: `FP_HANDS_PREVIEW=/path/prefix` (Cycles CPU; subsurface on for the renders only, as a stand-in for the runtime skin shader). Proofs: /home/tim/dirac/docs/epiphany/proofs/r17_fp_hands/v3/.
 
 ## Known defects
 
