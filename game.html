@@ -6154,6 +6154,9 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
   document.getElementById("btnCloseBench").addEventListener("click", function () { setCameraMode("fp"); });
 
   // ===================== Benchtop Thermal Dyno Rig & Eureka Moment =====================
+  // Real seconds for one thermal cycle (22 C to the top of the sweep). The game compresses about 20 minutes
+  // of heating; the stroke must be slow enough to watch the pin move.
+  const DYNO_CYCLE_SEC = 30;
   function renderDynoUI() {
     const d = state.dyno;
     document.getElementById("dynoTemp").textContent = d.tempC.toFixed(1) + " C";
@@ -6162,10 +6165,15 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
     document.getElementById("dynoEff").textContent = "+" + d.efficiencyGainPct.toFixed(1) + "%";
     document.getElementById("dynoProgressFill").style.width = Math.round(d.progress * 100) + "%";
 
+    // Once the prototype is boxed or gone, the rig is empty: no result card, no button that acts on it.
+    const protoStage = WORLD.getPrototypeStage(state);
+    const rigEmpty = protoStage === "packed" || protoStage === "in_transit" || protoStage === "delivered";
     const canRun = state.installedParts.length === 20 && !d.running && !d.completed;
     const btnRun = document.getElementById("btnRunDyno");
     btnRun.disabled = !canRun;
-    btnRun.textContent = d.completed
+    btnRun.textContent = rigEmpty
+      ? (protoStage === "packed" ? "Rig Empty: Prototype Packed" : "Rig Empty: Prototype with Meridian Auto")
+      : d.completed
       ? "Thermal Cycle Passed (88.0 C)"
       : d.running
         ? "Running Coolant Sweep..."
@@ -6173,7 +6181,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
           ? ("Assemble 20 Parts First (" + state.installedParts.length + "/20)")
           : "Run 85C Thermal Cycle";
 
-    document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed);
+    document.getElementById("eurekaBox").classList.toggle("hidden", !d.completed || rigEmpty);
     document.getElementById("btnGoPack").classList.toggle("hidden", !d.completed || state.packedPrototype);
     drawDynoGauge(d.tempC, d.efficiencyGainPct, d.strokeMm);
   }
@@ -7374,7 +7382,18 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
   document.getElementById("btnStart").addEventListener("click", function () { beginSession(null); });
   document.getElementById("btnContinue").addEventListener("click", function () { if (savedCampaign) beginSession(savedCampaign); });
+  // Erasing a saved run takes a second click within 4 s; the button says what it will do.
+  let startFreshArmedUntil = 0;
   document.getElementById("btnStartFresh").addEventListener("click", function () {
+    const btn = document.getElementById("btnStartFresh");
+    if (Date.now() > startFreshArmedUntil) {
+      startFreshArmedUntil = Date.now() + 4000;
+      btn.textContent = "Erase Saved Run? Click Again";
+      setTimeout(function () { if (Date.now() >= startFreshArmedUntil) btn.textContent = "Start Fresh"; }, 4100);
+      return;
+    }
+    startFreshArmedUntil = 0;
+    btn.textContent = "Start Fresh";
     if (SAVE) SAVE.clearStorage();
     savedCampaign = null;
     beginSession(null);
@@ -7636,7 +7655,7 @@ body:not(.act1Done) #navAct1Summary { display: none !important; }
 
     // 5. Thermal Dyno simulation tick + Rotameter float & Eureka bloom
     if (state.dyno.running) {
-      const stepRes = SIM.stepDynoCycle(state, dt * 0.24);
+      const stepRes = SIM.stepDynoCycle(state, dt / DYNO_CYCLE_SEC);
       state = stepRes.state;
       renderDynoUI();
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.updateDynoState(state.dyno);

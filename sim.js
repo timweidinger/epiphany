@@ -2519,6 +2519,18 @@
       else if (n >= BOM_PARTS.length && rank < 2) fix("phase", "dyno_ready", "Phase advanced to match the finished assembly.");
     }
     if (m.phase === "dyno_running" && !m.dyno.running) fix("phase", "dyno_ready", "Dyno cycle was not running.");
+    // Nothing runs while the game is closed, and a thermal cycle cannot pause: an interrupted run starts over.
+    if (m.phase === "dyno_running" && m.dyno.running && !m.dyno.completed) {
+      m.phase = "dyno_ready";
+      Object.assign(m.dyno, { mounted: true, running: false, progress: 0, tempC: 22.0, strokeMm: 0.0, pressureBar: 1.5, efficiencyGainPct: 0.0, frictionReductionPct: 0.0, leakSccm: 0.0 });
+      repairs.push("The dyno run was cut off when the game closed. The valve is still on the rig; run the cycle again.");
+    }
+    // A phone call cannot be resumed mid-sentence: the call dropped, and Meridian rings back.
+    if (m.phase === "phone_call") {
+      m.phase = "morning_ringing";
+      m.phoneStep = 0;
+      repairs.push("The call dropped when the game closed. The phone is ringing again.");
+    }
     rank = PHASE_RANK[m.phase];
     if (rank >= 2 && n < BOM_PARTS.length) fix("installedParts", seq(BOM_PARTS.length), "Completed the assembly to match the phase.");
     if (rank >= 3 && !m.dyno.completed) {

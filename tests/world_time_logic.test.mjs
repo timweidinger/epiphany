@@ -357,3 +357,27 @@ test("Damaged saves are repaired or rejected, and never crash", () => {
     assert.equal(save.deserializeCampaign(junk).ok, false);
   }
 });
+
+test("A save taken mid-dyno-run or mid-call resumes at a sound point, not past it", () => {
+  let s = sim.startDynoCycle(sim.mountOnDyno(assembled()).state).state;
+  s = sim.stepDynoCycle(s, 0.7).state;
+  assert.equal(s.phase, "dyno_running");
+  const d = sim.loadState(sim.serializeState(s));
+  assert.equal(d.state.phase, "dyno_ready", "the run does not finish itself while the game is closed");
+  assert.equal(d.state.dyno.completed, false);
+  assert.equal(d.state.dyno.mounted, true, "the valve is still on the rig");
+  assert.equal(d.state.dyno.progress, 0);
+  assert.equal(d.state.clockMin, s.clockMin);
+  assert.equal(d.repairs.length, 1);
+  sound(d.state, "interrupted dyno");
+  assert.equal(sim.startDynoCycle(d.state).ok, true, "the cycle can be run again");
+
+  let c = sim.packAndShipPrototype(tested()).state;
+  c = sim.sleepAndWake(c).state;
+  c = sim.answerPhone(c).state;
+  c = sim.advancePhoneCall(c).state;
+  const r = sim.loadState(sim.serializeState(c));
+  assert.equal(r.state.phase, "morning_ringing", "a dropped call rings again");
+  assert.equal(r.state.phoneStep, 0);
+  sound(r.state, "dropped call");
+});
