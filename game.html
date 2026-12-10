@@ -4527,7 +4527,11 @@ window.EPI_BOOT = (function () {
 
   // Quarter cutaway of the housing (front and top, toward the bench camera) while internal parts go in.
   const housingClipPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 0), new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)];
-  const HOUSING_INTERNAL = { 2: 1, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1 };
+  // The deep parts sit too far down the bore to see from its mouth: only for these does the housing open up.
+  const HOUSING_INTERNAL = { 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1 };
+  // Parts that go down the main bore: the camera looks into it from the open end, the way a person leans in.
+  const BORE_VIEW = { 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1 };
+  const BORE_PITCH = 0.30; // rad above level: low enough to see down the bore under the bench lamp
   let housingCut = 0;
   let housingCutHoldS = 0;
   let housingCutSide = false;
@@ -4576,6 +4580,8 @@ window.EPI_BOOT = (function () {
   let handsOn = null;
   let handsOnFocusAmt = 0;
   let benchGrabShown = false;
+  let handsOnPitchBefore = 0;
+  let handsOnBoreAmt = 0;
   // After a part goes in it settles (its seat animation, the seat sound) before the next one can be taken up.
   const SETTLE_S = 0.6;
   let settleLeft = 0;
@@ -9166,13 +9172,15 @@ window.EPI_BOOT = (function () {
       const glbSpread = glbThermolockLoaded ? 1.0 : 0.0;
       // Hands-on: the camera moves in on the hole the held part is lining up with, and turns to see into it.
       const handsFocus = handsOn ? handsOn.getFocus() : null;
-      if (handsFocus && handsOnYawBefore === null) handsOnYawBefore = benchOrbitYaw;
+      const bore = !!(handsFocus && BORE_VIEW[handsFocus.fitId]);
+      if (handsFocus && handsOnYawBefore === null) { handsOnYawBefore = benchOrbitYaw; handsOnPitchBefore = benchOrbitPitch; }
       if (dragging) handsOnYawBefore = null; // the player orbited: their new view is the one to keep
       if (!handsFocus && handsOnYawBefore !== null) {
         let back = handsOnYawBefore - benchOrbitYaw;
         back = Math.atan2(Math.sin(back), Math.cos(back));
         benchOrbitYaw += back * (1 - Math.exp(-dt * 1.6));
-        if (Math.abs(back) < 0.002) handsOnYawBefore = null;
+        benchOrbitPitch += (handsOnPitchBefore - benchOrbitPitch) * (1 - Math.exp(-dt * 1.6));
+        if (Math.abs(back) < 0.002 && Math.abs(handsOnPitchBefore - benchOrbitPitch) < 0.002) handsOnYawBefore = null;
       }
       handsOnFocusAmt += ((handsFocus ? 1 : 0) - handsOnFocusAmt) * (1 - Math.exp(-dt * (handsFocus ? 3.2 : 1.6)));
       if (handsFocus) {
@@ -9181,14 +9189,18 @@ window.EPI_BOOT = (function () {
         const ax = handsFocus.axis;
         if (Math.abs(ax.y) < 0.7) {
           const side = Math.sin(benchOrbitYaw) * -ax.z + Math.cos(benchOrbitYaw) * ax.x >= 0 ? 1 : -1;
-          const vx = -ax.z * side * 0.82 + ax.x * 0.57;
-          const vz = ax.x * side * 0.82 + ax.z * 0.57;
+          // Beside a side port: 35 degrees off its axis. Down the bore: almost along it, from the open end.
+          const across = bore ? 0.26 : 0.82, along = bore ? 0.97 : 0.57;
+          const vx = -ax.z * side * across + ax.x * along;
+          const vz = ax.x * side * across + ax.z * along;
           let dy = Math.atan2(vx, vz) - benchOrbitYaw;
           dy = Math.atan2(Math.sin(dy), Math.cos(dy));
           benchOrbitYaw += dy * (1 - Math.exp(-dt * 2.2)) * handsFocus.a;
         }
+        if (bore) benchOrbitPitch += (BORE_PITCH - benchOrbitPitch) * (1 - Math.exp(-dt * 2.2)) * handsFocus.a;
       }
-      const dist = (0.72 + expEase * (glbSpread ? 0.34 : 0.18)) * (1 - 0.42 * handsOnFocusAmt);
+      handsOnBoreAmt += ((bore ? 1 : 0) - handsOnBoreAmt) * (1 - Math.exp(-dt * 2.4));
+      const dist = (0.72 + expEase * (glbSpread ? 0.34 : 0.18)) * (1 - (0.42 + 0.24 * handsOnBoreAmt) * handsOnFocusAmt);
       const lookShiftX = expEase * (glbSpread ? 0.22 : 0.0) + (handsOnFocusPoint.x - ASSEMBLY_CENTER.x - partsLayer.position.x) * handsOnFocusAmt;
       const lookShiftY = 0.02 + expEase * (glbSpread ? 0.05 : 0.12) + (handsOnFocusPoint.y - ASSEMBLY_CENTER.y - 0.02) * handsOnFocusAmt;
       const lookShiftZ = (handsOnFocusPoint.z - ASSEMBLY_CENTER.z) * handsOnFocusAmt;
@@ -9236,6 +9248,8 @@ window.EPI_BOOT = (function () {
         benchView ? benchFocusUv : null,
         benchView ? 0.18 : 0.07
       );
+      // Stations and fixed close-ups get a real lens's close-focus blur; walking in first person does not.
+      if (lookdevPipeline.setCloseFocusBlur) lookdevPipeline.setCloseFocusBlur(customCamOverride || cameraMode !== "fp");
     }
 
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.tick3D(elapsed, dt);
@@ -9617,6 +9631,11 @@ window.EPI_BOOT = (function () {
       drawCalls: function () { return renderer.info.render.calls; },
       getGovernor: function () { return garageGovernor ? Object.assign(garageGovernor.getStats(), { turning: garageTurning, quality: lookdevPipeline && lookdevPipeline.getQuality ? lookdevPipeline.getQuality() : null }) : null; },
       setGovernorLevel: function (n) { if (garageGovernor) garageGovernor.setLevel(n); },
+      // Proof hooks for post-pass A/B shots: { ssao, ssr, dof, bloom } booleans, the AA chain ({ casStrength, taaEnabled,
+      // smaaEnabled }) and the grade ({ vignette, grain, ... }).
+      setPostPasses: function (flags) { if (lookdevPipeline && lookdevPipeline.setEnabled) lookdevPipeline.setEnabled(flags); },
+      setAa: function (cfg) { if (lookdevPipeline && lookdevPipeline.aa && lookdevPipeline.aa.setConfig) lookdevPipeline.aa.setConfig(cfg); },
+      setGrade: function (params) { if (lookdevPipeline && lookdevPipeline.setGradeParams) lookdevPipeline.setGradeParams(params); },
       // Proof hook for the bloom clamp: a very large value turns it off
       setBloomMaxLuminance: function (v) {
         const hp = lookdevPipeline && lookdevPipeline.bloomPass && lookdevPipeline.bloomPass.materialHighPassFilter;
