@@ -2783,7 +2783,10 @@ window.EPI_BOOT = (function () {
     document.getElementById("resumeShare").textContent = Number(sum.marketSharePct || 0).toFixed(1) + "%";
     const savedAtEl = document.getElementById("resumeSavedAt");
     if (savedAtEl) {
-      const sceneLabel = sum.activeScene === "factory" ? "Factory Floor"
+      // A save inside the prologue resumes at the plant, not the garage.
+      const inPrologue = !!(savedCampaign.simState && savedCampaign.simState.phase === "prologue");
+      const sceneLabel = inPrologue ? "Plant"
+        : sum.activeScene === "factory" ? "Factory Floor"
         : sum.activeScene === "pitch_room" ? "Detroit Boardroom"
         : sum.activeScene === "depot_lot" ? "Home Supply Depot Lot"
         : "Garage";
@@ -9090,7 +9093,9 @@ window.EPI_BOOT = (function () {
   // screen, no warm-up): frames are skipped while it works, and the title fades in once it reports stage "title".
   let titleLot = null, titleLotWanted = false, titleLotGate = null;
   function startTitleLot() {
-    if (!ACTS_LOCKED || !SIM.isPrologueEnabled() || state.phase !== "title" || titleLotWanted) return;
+    // Only when the title boots the prologue (a new game, or a save inside it): a save past the prologue resumes in
+    // the garage, so the garage loads behind the title and is its backdrop, matching its "Garage ready" line.
+    if (!ACTS_LOCKED || !PROLOGUE_BOOT || state.phase !== "title" || titleLotWanted) return;
     titleLotWanted = true;
     titleLotGate = prologueSpaces ? prologueSpaces.enter("plant_lot", {
       variant: "night", THREE: THREE, renderer: renderer,
@@ -9822,18 +9827,24 @@ window.EPI_BOOT = (function () {
 
   document.getElementById("btnStart").addEventListener("click", function () { beginSession(null); });
   document.getElementById("btnContinue").addEventListener("click", function () { if (savedCampaign) beginSession(savedCampaign); });
-  // Erasing a saved run takes a second click within 4 s; the button says what it will do.
-  let startFreshArmedUntil = 0;
+  // Erasing a saved run takes a second click; the button says what it will do. It stays armed until that click
+  // or a click anywhere else (no time limit: a 4 s limit let a slower second click re-arm instead of starting).
+  let startFreshArmed = false;
+  function disarmStartFresh() {
+    startFreshArmed = false;
+    document.getElementById("btnStartFresh").textContent = "Start Fresh";
+  }
+  document.addEventListener("pointerdown", function (e) {
+    if (startFreshArmed && e.target !== document.getElementById("btnStartFresh")) disarmStartFresh();
+  }, true);
   document.getElementById("btnStartFresh").addEventListener("click", function () {
     const btn = document.getElementById("btnStartFresh");
-    if (Date.now() > startFreshArmedUntil) {
-      startFreshArmedUntil = Date.now() + 4000;
+    if (!startFreshArmed) {
+      startFreshArmed = true;
       btn.textContent = "Erase Saved Run? Click Again";
-      setTimeout(function () { if (Date.now() >= startFreshArmedUntil) btn.textContent = "Start Fresh"; }, 4100);
       return;
     }
-    startFreshArmedUntil = 0;
-    btn.textContent = "Start Fresh";
+    disarmStartFresh();
     if (SAVE) SAVE.clearStorage();
     savedCampaign = null;
     beginSession(null);
