@@ -584,3 +584,13 @@ test("installPcssContactShadows patches Three.js r187 shadowmap_pars_fragment id
   assert.equal(cloudsBuf.subarray(8, 12).toString("ascii"), "WEBP", "earth_clouds.webp must have WEBP signature");
   assert.ok(cloudsBuf.length <= 200 * 1024, `assets/earth_clouds.webp must be <= 200 KB (got ${(cloudsBuf.length / 1024).toFixed(1)} KB)`);
 });
+
+test("SSAO and SSR depth-normal reconstruction normalizes tangents before cross and orients toward the camera", () => {
+  const src = fs.readFileSync(path.join(ROOT, "epiphany_lookdev.js"), "utf8");
+  assert.equal(src.includes("if (lenSq < 1e-10)"), false, "raw cross(dX, dY) must not bail out at 1e-10 on close corridor walls");
+  assert.equal(src.includes("if (n.z < 0.0) n = -n;"), false, "SSAO must orient normals with dot(n, centerPos) > 0.0, not n.z < 0.0");
+  assert.equal(src.includes("if (normal.z < 0.0) normal = -normal;"), false, "SSR must orient normals with dot(normal, centerPos) > 0.0, not normal.z < 0.0");
+  assert.ok(src.includes("cross(dX * inversesqrt(lenX2), dY * inversesqrt(lenY2))"), "tangents must be unit-length before cross product");
+  assert.ok(src.includes("if (dot(n, centerPos) > 0.0) n = -n;"), "SSAO must flip away-facing normals using view vector");
+  assert.ok(src.includes("if (dot(normal, centerPos) > 0.0) normal = -normal;"), "SSR must flip away-facing normals using view vector");
+});
