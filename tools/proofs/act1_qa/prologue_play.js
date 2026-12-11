@@ -111,7 +111,24 @@ await waitPhase("locker_room", 30); await waitSpace("plant_entrance"); await sna
 if (from <= 2) {
 // ---- Entrance: the flyer, the locker room talk, the change, the time clock ----
 const clock = await seen("plant_entrance_time_clock_display"); const flyer = await seen("plant_entrance_flyer"); log("clock seen at", JSON.stringify(clock), "node at", JSON.stringify(await wp("plant_entrance_time_clock")), "flyer seen at", JSON.stringify(flyer), "node at", JSON.stringify(await wp("plant_entrance_flyer")));
-if (flyer) { await walkTo("the flyer", flyer, 1.8, 30); await aim(flyer, true); await sleep(5000); await snap("06_flyer"); if (!((await view()).voiceLog.includes("p_pro_flyer"))) note("looking at the flyer for 5 s did not play its thought (p_pro_flyer)"); }
+if (flyer) {
+  await walkTo("the flyer", flyer, 1.8, 30); await aim(flyer, true); await sleep(5000); await snap("06_flyer");
+  if (!((await view()).voiceLog.includes("p_pro_flyer"))) note("looking at the flyer for 5 s did not play its thought (p_pro_flyer)");
+  for (let i = 0; i < 20 && !((await view()).voiceLog.includes("p_pro_nothing")); i++) await sleep(400);
+  await sleep(2200);
+  const held = await page.evaluate(() => {
+    const v = window.__EPIPHANY__.prologue && window.__EPIPHANY__.prologue.view();
+    const b = document.getElementById("proShotBack");
+    return { shot: v && v.shot, backVisible: !!(b && !b.classList.contains("hidden") && getComputedStyle(b).display !== "none") };
+  });
+  if (!(held.shot && held.shot.dir > 0)) note("flyer close-up auto-closed instead of staying held until Back");
+  if (!held.backVisible) note("flyer close-up Back cue was not visible");
+  await page.keyboard.press("Escape");
+  for (let i = 0; i < 30 && ((await view()) || {}).shot; i++) await sleep(100);
+  const afterBack = await page.evaluate(() => ({ shot: window.__EPIPHANY__.prologue && window.__EPIPHANY__.prologue.view().shot, paused: document.body.classList.contains("fpPaused") || document.body.classList.contains("fpSettingsOpen") }));
+  if (afterBack.shot) note("Esc did not dismiss the flyer close-up");
+  if (afterBack.paused) note("Esc from the flyer close-up opened the pause menu");
+}
 if ((await view()).phase === "locker_room") {
   const lk = await seen("plant_entrance_locker"), listen = await wp("plant_locker_player_listen"), mid = await wp("plant_locker_talk_center");
   await intoLockerRoom(Object.assign({ label: "the listening spot" }, listen));

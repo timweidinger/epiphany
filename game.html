@@ -1431,6 +1431,11 @@ body.actsLocked #taskPlace { display: block; position: fixed; top: calc(var(--ep
 body.actsLocked #taskPlace:empty { opacity: 0; }
 #wayArrow { position: fixed; left: 0; top: 0; width: 42px; height: 42px; pointer-events: none; z-index: 30; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7)); }
 body.epiProShot #crosshair { opacity: 0 !important; } /* the prologue's flyer close-up */
+#proShotBack { position: fixed; top: var(--epi-pad, 14px); right: var(--epi-pad, 14px); z-index: 40; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 7px; background: rgba(14, 19, 27, 0.48); border: 1px solid rgba(214, 164, 86, 0.24); color: rgba(244, 239, 228, 0.92); font: 500 12px/1 var(--font-ui, 'Inter', system-ui, sans-serif); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95); cursor: pointer; backdrop-filter: blur(4px); transition: background 0.15s ease, border-color 0.15s ease; }
+#proShotBack:hover { background: rgba(14, 19, 27, 0.72); border-color: rgba(214, 164, 86, 0.56); }
+#proShotBack .proShotSep { opacity: 0.55; }
+#proShotBack.hidden, body.fpPaused #proShotBack, body.fpSettingsOpen #proShotBack { display: none !important; }
+@media (pointer: coarse) { #proShotBack .epiKbd, #proShotBack .proShotSep { display: none; } #proShotBack { min-height: 36px; padding: 0 14px; font-size: 13px; } }
 body.workbenchActive #taskPlace, body.stationActive #taskPlace, body.epiCinematic #taskPlace, body.fpPaused #taskPlace, body.fpSettingsOpen #taskPlace,
 body.workbenchActive #wayArrow, body.stationActive #wayArrow, body.epiCinematic #wayArrow, body.fpPaused #wayArrow, body.fpSettingsOpen #wayArrow { opacity: 0 !important; }
 body.workbenchActive #taskWord, body.stationActive #taskWord, body.epiCinematic #taskWord, body.fpPaused #taskWord, body.fpSettingsOpen #taskWord, body:has(#hud .epiNav.open) #taskWord { opacity: 0 !important; }
@@ -7993,6 +7998,17 @@ window.EPI_BOOT = (function () {
     if (!consoleOpen() || (k !== "escape" && k !== "tab")) return false;
     toggleFactoryConsole(false);
     return true;
+  });
+  // Prologue flyer close-up: Esc, E, or Backspace leaves the close-up only without opening the Esc pause menu.
+  gameKeys.add("prologue close-up", function (e) {
+    if (!(prologueRt && prologueRt.inShot && prologueRt.inShot())) return false;
+    const k = keyOf(e);
+    if (k === "escape" || k === "e" || k === "backspace") {
+      if (!e.repeat && prologueRt.dismissShot) prologueRt.dismissShot();
+      return true;
+    }
+    if (k === "w" || k === "a" || k === "s" || k === "d" || k === "c" || k === "tab") return true;
+    return false;
   });
   // Hands-on assembly at the bench: Tab, Space, WASD and the arrows work the hand.
   gameKeys.add("hands-on bench", function (e) { return benchKeyEvent(e, true); });

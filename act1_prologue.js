@@ -606,6 +606,7 @@
         // player can stand); a stand-in's empty node gets a box raised off the floor.
         hits.plant_entrance_time_clock = hitOn(props, "plant_entrance_time_clock", 0.12) || hitAt(props, "plant_entrance_time_clock", 0.4, 0.5, 0.4, 1.4);
         hits.plant_entrance_locker = hitOn(props, "plant_entrance_locker", 0.25) || hitAt(props, "plant_entrance_locker", 0.7, 1.8, 0.7, 0.9);
+        hits.plant_entrance_flyer = hitOn(props, "plant_entrance_flyer", 0.14) || hitAt(props, "plant_entrance_flyer", 0.36, 0.42, 0.2, 0);
         // Optional non-blocking entrance & locker micro-interactions.
         hits.plant_entrance_safety = hitOn(props, ["plant_entrance_safety_board", "plant_entrance_safety_board_text"], 0.10);
         hits.plant_entrance_coffee = hitOn(props, ["plant_brk_coffee_pot", "plant_brk_coffee_body"], 0.12);
@@ -1797,6 +1798,18 @@
       }
       showNotice(pickNotice("lot_dash"));
     }, 1.6);
+    item("plant_entrance_flyer", "Flyer", function () {
+      return (phase === "locker_room" || phase === "clock_in" || phase === "clear_locker") && !shot && !FP().isFocused() && !!local.flyer;
+    }, function () {
+      if (!local.flyer) return;
+      if (phase === "locker_room" && !local.saidFlyer) {
+        local.saidFlyer = true;
+        startShot(local.flyer);
+        later(0.5, function () { play("p_pro_flyer", function () { later(0.6, function () { play("p_pro_nothing"); }); }); });
+      } else {
+        startShot(local.flyer);
+      }
+    }, 2.6);
     item("plant_entrance_safety", "Safety record", function () { return phase === "locker_room" || phase === "clock_in" || phase === "clear_locker"; }, function () {
       sfx("sfx_ui_click");
       const n = STORY.PROLOGUE_NOTICES && STORY.PROLOGUE_NOTICES.entrance_safety;
@@ -1851,9 +1864,9 @@
       if (window.EPI_BOOT && window.EPI_BOOT.isShown()) space.at = runT;
       if (phase === "locker_room" && space.id === "plant_entrance" && !local.saidFlyer && runT - space.at > 2 && looksAt(local.flyer, 2.5, 0.45)) {
         local.saidFlyer = true;
-        // The close-up (PR20) holds through both lines, then hands the view back.
+        // The close-up (PR20) stays held on the flyer until the player explicitly exits via Back / Esc / E.
         startShot(local.flyer);
-        later(0.5, function () { play("p_pro_flyer", function () { later(0.6, function () { play("p_pro_nothing", function () { later(0.5, endShot); }); }); }); });
+        later(0.5, function () { play("p_pro_flyer", function () { later(0.6, function () { play("p_pro_nothing"); }); }); });
       }
       // The locker room talk starts as the player comes up to its door (after the flyer close-up, if that is running).
       if (phase === "locker_room" && space.id === "plant_entrance" && !local.talkStarted && !shot && runT - space.at > 2 && local.people && local.people.stan) {
@@ -1880,39 +1893,81 @@
 
     // ---------- The flyer close-up (PR20) ----------
     // Tim: "When he says 'That's new' it isn't clear what he's talking about. Have the camera zoom in and focus on
-    // that." From the player's view the camera turns to the flyer and narrows to frame it, and the focus racks onto it
-    // (soft at first, sharp as the zoom settles; the background stays soft). It holds through "That's new." and
-    // "Probably nothing.", then eases back to the player's view. Look input is swallowed and walking stops (game.html
-    // does not run the controller while this owns the camera) only during the shot; the HUD cues hide with it.
-    const SHOT_IN = 0.8, SHOT_OUT = 0.8, SHOT_MAX = 14, FLYER_FRAME_M = 0.46; // the flyer (0.28 m) fills ~60% of the height
+    // that." And: "Have the user have to hit back or whatever to leave looking at the all hands meeting."
+    // From the player's view the camera turns to the flyer and narrows to frame it, and the focus racks onto it
+    // (soft at first, sharp as the zoom settles; the background stays soft). It stays held on the flyer through
+    // "That's new." and "Probably nothing." until the player explicitly exits via Esc, E, Backspace, or clicking
+    // the Back cue. Look input is swallowed and walking stops (game.html does not run the controller while this
+    // owns the camera) only during the shot; the HUD cues hide with it.
+    const SHOT_IN = 0.8, SHOT_OUT = 0.8, FLYER_FRAME_M = 0.46; // the flyer (0.28 m) fills ~60% of the height
     let shot = null;
+    let shotBackEl = null;
     const shotFrom = new THREE.Quaternion(), shotTo = new THREE.Quaternion(), shotEye = new THREE.Vector3(), shotAt = new THREE.Vector3();
     const shotM = new THREE.Matrix4(), shotE = new THREE.Euler(0, 0, 0, "YXZ"), UP = new THREE.Vector3(0, 1, 0);
+    function setShotBackCue(on) {
+      if (typeof document === "undefined" || !document.body) return;
+      if (!on) {
+        if (shotBackEl) shotBackEl.classList.add("hidden");
+        return;
+      }
+      if (!shotBackEl) {
+        shotBackEl = document.createElement("button");
+        shotBackEl.id = "proShotBack";
+        shotBackEl.type = "button";
+        shotBackEl.className = "hidden";
+        shotBackEl.setAttribute("aria-label", "Back");
+        shotBackEl.innerHTML = '<kbd class="epiKbd">Esc</kbd><span class="proShotSep">/</span><kbd class="epiKbd">E</kbd><span>Back</span>';
+        shotBackEl.addEventListener("mousedown", function (e) { e.stopPropagation(); });
+        shotBackEl.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          dismissShot();
+        });
+        document.body.appendChild(shotBackEl);
+      }
+      shotBackEl.classList.remove("hidden");
+    }
     function hudCinematic(on) {
       const h = window.__EPIPHANY__ && window.__EPIPHANY__.hud;
       if (h && h.setCinematic) h.setCinematic(on);
-      document.body.classList.toggle("epiProShot", on);
+      if (typeof document !== "undefined" && document.body) document.body.classList.toggle("epiProShot", on);
     }
     function startShot(obj) {
-      shot = { obj: obj, k: 0, dir: 1, t: 0, fov0: null, dist: 2 };
-      FP().setLookConsumer(function () { return true; });
+      if (!obj || (shot && shot.dir > 0)) return;
+      const fp = FP();
+      const releaseFp = !!(fp && fp.isEngaged && fp.isEngaged());
+      shot = { obj: obj, k: 0, dir: 1, t: 0, fov0: null, dist: 2, releaseFp: releaseFp };
+      if (fp) {
+        if (releaseFp && fp.setMode) fp.setMode(false);
+        if (fp.setLookConsumer) fp.setLookConsumer(function () { return true; });
+      }
       hudCinematic(true);
+      setShotBackCue(true);
     }
-    function endShot() { if (shot) shot.dir = -1; }
+    function endShot() {
+      if (!shot) return false;
+      if (shot.dir > 0) shot.dir = -1;
+      setShotBackCue(false);
+      return true;
+    }
+    function dismissShot() { return endShot(); }
     // Ends the shot at once (a phase change or the runtime ending under it).
     function dropShot() {
       if (!shot) return;
+      const hadReleaseFp = !!shot.releaseFp;
       if (shot.fov0 !== null) { K.camera.fov = shot.fov0; K.camera.updateProjectionMatrix(); }
-      if (FP()) FP().setLookConsumer(null);
+      const fp = FP();
+      if (fp && fp.setLookConsumer) fp.setLookConsumer(null);
+      setShotBackCue(false);
       hudCinematic(false);
       shot = null;
+      if (hadReleaseFp && fp && fp.setMode) fp.setMode(true);
     }
     function cameraOverride(cam, dt) {
       if (!shot || !FP()) return false;
       const s = shot;
       if (s.fov0 === null) s.fov0 = cam.fov;
       s.t += dt;
-      if (s.t > SHOT_MAX) s.dir = -1; // a line that never ends does not keep the camera
       s.k = Math.max(0, Math.min(1, s.k + s.dir * dt / (s.dir > 0 ? SHOT_IN : SHOT_OUT)));
       // From (and back to) the player's own view; the player cannot move during the shot.
       const p = FP().getPose();
@@ -2222,6 +2277,7 @@
       if (steam) { steam.dispose(); steam = null; }
       owned.forEach(function (x) { if (x && x.dispose) x.dispose(); });
       if (driveHintEl && driveHintEl.parentNode) { driveHintEl.parentNode.removeChild(driveHintEl); driveHintEl = null; }
+      if (shotBackEl && shotBackEl.parentNode) { shotBackEl.parentNode.removeChild(shotBackEl); shotBackEl = null; }
       if (fade.parentNode) fade.parentNode.removeChild(fade);
       if (window.__EPIPHANY__ && window.__EPIPHANY__.prologue && window.__EPIPHANY__.prologue.view === view) delete window.__EPIPHANY__.prologue;
     }
@@ -2359,7 +2415,8 @@
       // Turns the player toward a node, as the player's own look would.
       lookAt: function (name) { const v = wp(name), ty = v.y < 0.35 ? 1.35 : v.y, p = FP().getPose(); FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(v.x - p.eyeX), -(v.z - p.eyeZ)), pitch: Math.atan2(ty - p.eyeY, Math.hypot(v.x - p.eyeX, v.z - p.eyeZ)) }); return "ok"; },
       tapGauge: function () { return tapDriveGauge() ? "ok" : "not_available"; },
-      toggleHazards: function () { return toggleDriveHazards() ? "ok" : "not_available"; }
+      toggleHazards: function () { return toggleDriveHazards() ? "ok" : "not_available"; },
+      dismissShot: function () { return dismissShot() ? "ok" : "not_in_shot"; }
     };
     // Wayfinding (act1_wayfind.js): what the step wants the player to reach, the place's name, and the step's line
     // as the stall hint. A node with meshes is cued itself; an empty one gets its E target or a door-sized marker.
@@ -2416,7 +2473,7 @@
     const blocksControlsCard = function () {
       return !alive || phase !== "lot" || !!shot || !!local.changing || !!local.talkStarted || !!local.speech;
     };
-    return { update: update, dispose: dispose, view: view, ownsView: ownsView, wayTarget: wayTarget, cameraOverride: cameraOverride, focusDistance: focusDistance, inShot: function () { return !!shot; }, blocksControlsCard: blocksControlsCard, isAlive: function () { return alive; } };
+    return { update: update, dispose: dispose, view: view, ownsView: ownsView, wayTarget: wayTarget, cameraOverride: cameraOverride, focusDistance: focusDistance, inShot: function () { return !!shot; }, dismissShot: dismissShot, blocksControlsCard: blocksControlsCard, isAlive: function () { return alive; } };
   }
 
   window.EPIPHANY_PROLOGUE = { create: create };
