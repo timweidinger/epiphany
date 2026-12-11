@@ -637,6 +637,259 @@ def desk_doc_image(w=512, h=640):
     return rgba
 
 
+def _px_circle(canvas, cx, cy, r, col, alpha=1.0):
+    """Filled circle on a top-down float canvas."""
+    h, w, _ = canvas.shape
+    ix0, ix1 = max(0, int(cx - r - 1)), min(w, int(cx + r + 2))
+    iy0, iy1 = max(0, int(cy - r - 1)), min(h, int(cy + r + 2))
+    if ix0 >= ix1 or iy0 >= iy1:
+        return
+    yy, xx = np.mgrid[iy0:iy1, ix0:ix1]
+    d = np.hypot(xx - cx, yy - cy)
+    a = np.clip((r + 0.6 - d) / 1.2, 0.0, 1.0) * alpha
+    c = np.asarray(col, dtype=np.float32)
+    canvas[iy0:iy1, ix0:ix1] = canvas[iy0:iy1, ix0:ix1] * (1.0 - a[:, :, None]) + c * a[:, :, None]
+
+
+def osha_signs_image(w=1024, h=1024):
+    """2x4 atlas of crisp 1990s enameled OSHA and stamping-plant wall/column signs."""
+    canvas = np.ones((h, w, 3), dtype=np.float32) * 0.90
+    tw, th = w // 2, h // 4
+    white = (0.93, 0.92, 0.88)
+    ink = (0.07, 0.075, 0.085)
+    blue = (0.09, 0.27, 0.56)
+    red = (0.72, 0.11, 0.09)
+    yellow = (0.90, 0.70, 0.08)
+    navy = (0.10, 0.17, 0.30)
+    grime = gw.fbm((h, w), 18, 911, 3, periodic=True)
+
+    def sign_base(ci, ri, bg, border_c):
+        x0, y0 = ci * tw, ri * th
+        _px_rect(canvas, x0, y0, x0 + tw, y0 + th, bg)
+        _px_frame(canvas, x0 + 6, y0 + 6, x0 + tw - 6, y0 + th - 6, border_c, thick=5)
+        for sx in (x0 + 20, x0 + tw - 20):
+            for sy in (y0 + 20, y0 + th - 20):
+                _px_circle(canvas, sx, sy, 5.5, (0.28, 0.29, 0.30))
+        return x0, y0
+
+    # (0, 0): HEARING PROTECTION REQUIRED (OSHA blue NOTICE)
+    x0, y0 = sign_base(0, 0, white, blue)
+    _px_rect(canvas, x0 + 16, y0 + 16, x0 + tw - 16, y0 + 82, blue)
+    _px_text(canvas, "NOTICE", x0 + tw * 0.5, y0 + 28, 24, 42, white, rad=3.2, gap=0.30, align="center")
+    _px_text(canvas, "HEARING PROTECTION", x0 + tw * 0.5, y0 + 106, 17, 36, ink, rad=2.6, gap=0.20, align="center")
+    _px_text(canvas, "REQUIRED", x0 + tw * 0.5, y0 + 164, 24, 48, blue, rad=3.2, gap=0.26, align="center")
+
+    # (1, 0): SAFETY GLASSES BEYOND THIS POINT
+    x0, y0 = sign_base(1, 0, white, blue)
+    _px_rect(canvas, x0 + 16, y0 + 16, x0 + tw - 16, y0 + 82, blue)
+    _px_text(canvas, "NOTICE", x0 + tw * 0.5, y0 + 28, 24, 42, white, rad=3.2, gap=0.30, align="center")
+    _px_text(canvas, "SAFETY GLASSES", x0 + tw * 0.5, y0 + 104, 20, 38, ink, rad=2.8, gap=0.22, align="center")
+    _px_text(canvas, "BEYOND THIS POINT", x0 + tw * 0.5, y0 + 164, 17, 36, blue, rad=2.5, gap=0.22, align="center")
+
+    # (0, 1): CAUTION FORKLIFT TRAFFIC
+    x0, y0 = sign_base(0, 1, yellow, ink)
+    _px_rect(canvas, x0 + 16, y0 + 16, x0 + tw - 16, y0 + 84, ink)
+    _px_text(canvas, "CAUTION", x0 + tw * 0.5, y0 + 28, 26, 44, yellow, rad=3.4, gap=0.26, align="center")
+    _px_text(canvas, "FORKLIFT TRAFFIC", x0 + tw * 0.5, y0 + 108, 19, 38, ink, rad=2.8, gap=0.22, align="center")
+    _px_text(canvas, "WATCH FOR TRUCKS", x0 + tw * 0.5, y0 + 168, 16, 32, ink, rad=2.4, gap=0.22, align="center")
+
+    # (1, 1): LINE 4 - STAMPING
+    x0, y0 = sign_base(1, 1, navy, yellow)
+    _px_frame(canvas, x0 + 16, y0 + 16, x0 + tw - 16, y0 + th - 16, yellow, thick=3)
+    _px_text(canvas, "LINE 4 - STAMPING", x0 + tw * 0.5, y0 + 46, 20, 48, yellow, rad=3.2, gap=0.20, align="center")
+    _px_rect(canvas, x0 + 42, y0 + 116, x0 + tw - 42, y0 + 122, yellow)
+    _px_text(canvas, "400 TON TANDEM PRESSES", x0 + tw * 0.5, y0 + 148, 14, 30, white, rad=2.2, gap=0.20, align="center")
+    _px_text(canvas, "HALVORSEN STAMPING CO.", x0 + tw * 0.5, y0 + 196, 12, 22, (0.76, 0.80, 0.84), rad=1.8, gap=0.22, align="center")
+
+    # (0, 2): DIE STORAGE
+    x0, y0 = sign_base(0, 2, yellow, ink)
+    _px_rect(canvas, x0 + 16, y0 + 16, x0 + tw - 16, y0 + 92, ink)
+    _px_text(canvas, "DIE STORAGE", x0 + tw * 0.5, y0 + 30, 25, 48, yellow, rad=3.4, gap=0.24, align="center")
+    _px_text(canvas, "10 TON BRIDGE CRANE", x0 + tw * 0.5, y0 + 118, 16, 34, ink, rad=2.6, gap=0.20, align="center")
+    _px_text(canvas, "AUTHORIZED RIGGERS ONLY", x0 + tw * 0.5, y0 + 172, 13, 28, ink, rad=2.1, gap=0.20, align="center")
+
+    # (1, 2): KEEP AISLE CLEAR
+    x0, y0 = sign_base(1, 2, white, red)
+    _px_rect(canvas, x0 + 16, y0 + 16, x0 + tw - 16, y0 + 82, red)
+    _px_text(canvas, "SAFETY FIRST", x0 + tw * 0.5, y0 + 28, 22, 40, white, rad=3.0, gap=0.24, align="center")
+    _px_text(canvas, "KEEP AISLE CLEAR", x0 + tw * 0.5, y0 + 106, 20, 42, red, rad=3.0, gap=0.20, align="center")
+    _px_text(canvas, "DO NOT STACK IN LANE", x0 + tw * 0.5, y0 + 168, 15, 30, ink, rad=2.2, gap=0.20, align="center")
+
+    # (0, 3): QUALITY CONTROL
+    x0, y0 = sign_base(0, 3, white, blue)
+    _px_rect(canvas, x0 + 16, y0 + 16, x0 + tw - 16, y0 + 92, blue)
+    _px_text(canvas, "QUALITY CONTROL", x0 + tw * 0.5, y0 + 32, 19, 42, white, rad=2.9, gap=0.22, align="center")
+    _px_text(canvas, "INSPECTION BENCH", x0 + tw * 0.5, y0 + 114, 18, 36, ink, rad=2.6, gap=0.22, align="center")
+    _px_text(canvas, "CHECK FIRST & LAST PC", x0 + tw * 0.5, y0 + 170, 14, 28, blue, rad=2.1, gap=0.20, align="center")
+
+    # (1, 3): FIRE EXTINGUISHER
+    x0, y0 = sign_base(1, 3, red, white)
+    _px_frame(canvas, x0 + 16, y0 + 16, x0 + tw - 16, y0 + th - 16, white, thick=4)
+    _px_text(canvas, "FIRE", x0 + tw * 0.5, y0 + 28, 30, 54, white, rad=3.8, gap=0.28, align="center")
+    _px_text(canvas, "EXTINGUISHER", x0 + tw * 0.5, y0 + 100, 22, 42, white, rad=3.0, gap=0.22, align="center")
+    # Crisp downward pointing arrow.
+    _px_rect(canvas, x0 + tw * 0.5 - 12, y0 + 158, x0 + tw * 0.5 + 12, y0 + 204, white)
+    for dy in range(28):
+        hw_a = 34 - dy * 1.2
+        _px_rect(canvas, x0 + tw * 0.5 - hw_a, y0 + 200 + dy, x0 + tw * 0.5 + hw_a, y0 + 202 + dy, white)
+
+    # Subtle industrial dust & sheen wear across the enameled signs.
+    canvas *= (0.94 + 0.06 * grime[:, :, None])
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    rgba[:, :, :3] = np.clip(canvas[::-1], 0.0, 1.0)
+    return rgba
+
+
+def industrial_labels_image(w=512, h=512):
+    """2x2 atlas of drum fluid labels, shipping crate/gaylord manifests, and QC clipboard sheet."""
+    canvas = np.ones((h, w, 3), dtype=np.float32) * 0.88
+    tw, th = w // 2, h // 2
+    white = (0.92, 0.91, 0.87)
+    ink = (0.09, 0.10, 0.11)
+    blue = (0.10, 0.28, 0.58)
+    red = (0.72, 0.12, 0.10)
+    yellow = (0.88, 0.68, 0.10)
+
+    # (0, 0): HYDRAULIC OIL AW-46 drum label
+    x0, y0 = 0, 0
+    _px_rect(canvas, x0, y0, x0 + tw, y0 + th, white)
+    _px_rect(canvas, x0 + 8, y0 + 8, x0 + tw - 8, y0 + 78, blue)
+    _px_text(canvas, "HYDRAULIC OIL", x0 + tw * 0.5, y0 + 28, 12, 26, white, rad=2.0, gap=0.20, align="center")
+    _px_text(canvas, "ISO AW-46", x0 + tw * 0.5, y0 + 96, 16, 32, ink, rad=2.4, gap=0.22, align="center")
+    _px_text(canvas, "55 GAL - PRESS LUBE", x0 + tw * 0.5, y0 + 144, 9, 18, blue, rad=1.5, gap=0.20, align="center")
+    _px_rect(canvas, x0 + 22, y0 + 178, x0 + tw - 22, y0 + 236, yellow)
+    _px_frame(canvas, x0 + 22, y0 + 178, x0 + tw - 22, y0 + 236, ink, thick=3)
+    _px_text(canvas, "KEEP CONTAINED", x0 + tw * 0.5, y0 + 196, 10, 20, ink, rad=1.7, gap=0.20, align="center")
+
+    # (1, 0): STAMPING LUBE #12 drum label
+    x0, y0 = tw, 0
+    _px_rect(canvas, x0, y0, x0 + tw, y0 + th, white)
+    _px_rect(canvas, x0 + 8, y0 + 8, x0 + tw - 8, y0 + 78, red)
+    _px_text(canvas, "STAMPING LUBE", x0 + tw * 0.5, y0 + 28, 12, 26, white, rad=2.0, gap=0.20, align="center")
+    _px_text(canvas, "HD COMPOUND 12", x0 + tw * 0.5, y0 + 98, 11, 26, ink, rad=2.0, gap=0.20, align="center")
+    _px_text(canvas, "DIE DRAW FLUID", x0 + tw * 0.5, y0 + 144, 10, 20, red, rad=1.6, gap=0.20, align="center")
+    _px_rect(canvas, x0 + 22, y0 + 178, x0 + tw - 22, y0 + 236, (0.94, 0.84, 0.78))
+    _px_frame(canvas, x0 + 22, y0 + 178, x0 + tw - 22, y0 + 236, red, thick=3)
+    _px_text(canvas, "WEAR GLOVES", x0 + tw * 0.5, y0 + 196, 11, 20, red, rad=1.8, gap=0.22, align="center")
+
+    # (0, 1): Shipping pallet / gaylord manifest with barcode
+    x0, y0 = 0, th
+    _px_rect(canvas, x0, y0, x0 + tw, y0 + th, (0.91, 0.89, 0.84))
+    _px_frame(canvas, x0 + 6, y0 + 6, x0 + tw - 6, y0 + th - 6, ink, thick=3)
+    _px_text(canvas, "HALVORSEN STAMPING", x0 + tw * 0.5, y0 + 18, 9, 18, ink, rad=1.6, gap=0.20, align="center")
+    _px_rect(canvas, x0 + 12, y0 + 44, x0 + tw - 12, y0 + 48, ink)
+    _px_text(canvas, "PART: BKT-160", x0 + 18, y0 + 60, 12, 24, ink, rad=2.0, gap=0.22)
+    _px_text(canvas, "QTY:  400 PCS", x0 + 18, y0 + 96, 11, 22, ink, rad=1.8, gap=0.22)
+    _px_text(canvas, "LINE 4  LOT 1017", x0 + 18, y0 + 130, 9, 18, blue, rad=1.5, gap=0.20)
+    # Crisp 1D shipping barcode bars.
+    bx = x0 + 22
+    for k in range(28):
+        bw = 3 if (k * 7 + 3) % 4 == 0 else (6 if (k * 5) % 3 == 0 else 2)
+        if bx + bw < x0 + tw - 22:
+            _px_rect(canvas, bx, y0 + 166, bx + bw, y0 + 232, ink)
+        bx += bw + (3 if k % 2 == 0 else 5)
+
+    # (1, 1): QC Inspection Sheet for clipboard
+    x0, y0 = tw, th
+    _px_rect(canvas, x0, y0, x0 + tw, y0 + th, (0.92, 0.91, 0.86))
+    _px_rect(canvas, x0 + 10, y0 + 10, x0 + tw - 10, y0 + 46, blue)
+    _px_text(canvas, "QC CHECK LOG", x0 + tw * 0.5, y0 + 18, 11, 20, white, rad=1.8, gap=0.22, align="center")
+    _px_text(canvas, "DIE 31-407  BKT-160", x0 + 16, y0 + 58, 8, 15, ink, rad=1.4, gap=0.20)
+    for r in range(6):
+        ry = y0 + 88 + r * 26
+        _px_rect(canvas, x0 + 14, ry + 18, x0 + tw - 14, ry + 20, (0.55, 0.56, 0.58))
+        _px_text(canvas, f"0{6 + r}:00  OK  0.002", x0 + 18, ry, 8, 14, (0.10, 0.42, 0.18) if r != 3 else red, rad=1.4, gap=0.18)
+
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    rgba[:, :, :3] = np.clip(canvas[::-1], 0.0, 1.0)
+    return rgba
+
+
+def wall_clock_image(size=512):
+    """High-contrast industrial factory wall clock dial: clean off-white face, bold black ticks & numerals 1-12."""
+    canvas = np.ones((size, size, 3), dtype=np.float32) * 0.93
+    cx = cy = size * 0.5
+    rad = size * 0.47
+    ink = (0.05, 0.055, 0.065)
+    soft = (0.28, 0.30, 0.32)
+
+    # Subtle radial vignette near bezel edge so dial feels inset behind glass.
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    rr = np.hypot(xx - cx, yy - cy) / rad
+    shade = np.clip(1.0 - 0.14 * np.clip((rr - 0.78) / 0.24, 0.0, 1.0), 0.78, 1.0)
+    canvas *= shade[:, :, None]
+
+    # Outer precision track ring.
+    ring_mask = (np.abs(rr - 0.945) < 0.018).astype(np.float32)
+    canvas = canvas * (1.0 - ring_mask[:, :, None]) + np.asarray(ink, dtype=np.float32) * ring_mask[:, :, None]
+
+    # 60 minute ticks and 12 bold hour bars.
+    for m_idx in range(60):
+        ang = -math.pi * 0.5 + m_idx * (2.0 * math.pi / 60.0)
+        ca, sa = math.cos(ang), math.sin(ang)
+        is_hr = (m_idx % 5 == 0)
+        r0 = rad * (0.81 if is_hr else 0.87)
+        r1 = rad * 0.93
+        _wb_line(canvas, cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1, ink, rad=4.2 if is_hr else 1.7, alpha=0.98)
+
+    # Bold high-contrast clock numerals 1..12 (placed inside the hour markers).
+    r_num = rad * 0.67
+    for hr in range(1, 13):
+        ang = -math.pi * 0.5 + hr * (2.0 * math.pi / 12.0)
+        nx = cx + math.cos(ang) * r_num
+        ny = cy + math.sin(ang) * r_num
+        lbl = str(hr)
+        is_two = len(lbl) > 1
+        cw = 16 if is_two else 22
+        ch = 34 if is_two else 38
+        _px_text(canvas, lbl, nx, ny - ch * 0.5, cw, ch, ink, rad=2.6 if is_two else 3.2,
+                 gap=0.30 if is_two else 0.20, align="center", alpha=0.98)
+
+    # Subtle brand stamp under 12 and quartz line above 6.
+    _px_text(canvas, "HALVORSEN", cx, cy - rad * 0.34, 8, 14, soft, rad=1.4, gap=0.26, align="center", alpha=0.85)
+    _px_text(canvas, "DETROIT", cx, cy + rad * 0.25, 7, 12, soft, rad=1.3, gap=0.28, align="center", alpha=0.78)
+    _px_circle(canvas, cx, cy, 10.0, ink)
+
+    rgba = np.ones((size, size, 4), dtype=np.float32)
+    rgba[:, :, :3] = np.clip(canvas[::-1], 0.0, 1.0)
+    return rgba
+
+
+def staging_stencil_image(w=512, h=192):
+    """Transparent RGBA floor stencil reading STAGING in worn safety-yellow paint."""
+    canvas = np.zeros((h, w, 3), dtype=np.float32)
+    alpha = np.zeros((h, w, 3), dtype=np.float32)
+    yel = (0.92, 0.72, 0.10)
+    _px_text(canvas, "STAGING", w * 0.5, 44, 46, 100, yel, rad=6.8, gap=0.22, align="center", alpha=1.0)
+    _px_text(alpha, "STAGING", w * 0.5, 44, 46, 100, (1.0, 1.0, 1.0), rad=6.8, gap=0.22, align="center", alpha=1.0)
+    wear = gw.fbm((h, w), 28, 977, 3, periodic=True)
+    a = np.clip(alpha[:, :, 0] * (0.70 + 0.30 * wear), 0.0, 0.92)
+    rgba = np.zeros((h, w, 4), dtype=np.float32)
+    rgba[:, :, :3] = np.clip(canvas[::-1], 0.0, 1.0)
+    rgba[:, :, 3] = a[::-1]
+    return rgba
+
+
+def tire_scuff_image(w=512, h=256):
+    """Transparent RGBA subtle forklift rubber tire track marks along concrete aisles."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    u = xx / w
+    v = yy / h
+    # Two parallel wheel track bands around v = 0.26 and v = 0.74.
+    b1 = np.exp(-((v - 0.26) / 0.085) ** 2)
+    b2 = np.exp(-((v - 0.74) / 0.085) ** 2)
+    fade_x = np.sin(np.clip(u, 0.0, 1.0) * math.pi) ** 0.45
+    noise = gw.fbm((h, w), 18, 953, 3, periodic=True)
+    streak = gw.fbm((h, w), 64, 955, 2, periodic=True)
+    a = np.clip((b1 + b2) * fade_x * (0.14 + 0.22 * noise + 0.08 * streak), 0.0, 0.34)
+    rgba = np.zeros((h, w, 4), dtype=np.float32)
+    rgba[:, :, 0] = 0.09
+    rgba[:, :, 1] = 0.09
+    rgba[:, :, 2] = 0.085
+    rgba[:, :, 3] = a[::-1]
+    return rgba
+
+
 def _flat_normal(size=32):
     nrm = np.empty((size, size, 3), dtype=np.float32)
     nrm[:, :, 0] = 0.5
@@ -720,7 +973,52 @@ def build_materials():
                                     normal=flat_nrm, orm=matte_orm)
     m["desk_doc"] = gw.pbr_material("pf_desk_doc", color=gw.np_image("pf_desk_doc_color", desk_doc_image()),
                                     normal=flat_nrm, orm=matte_orm)
+    # Industrial OSHA wall/column signs, drum/shipping labels, round factory clock face, floor stencil & tire scuffs.
+    satin_orm = gw.np_image("pf_satin_sign_orm", _matte_orm(0.42, 32), "Non-Color")
+    m["osha_signs"] = gw.pbr_material("pf_osha_signs", color=gw.np_image("pf_osha_signs_color", osha_signs_image()),
+                                      normal=flat_nrm, orm=satin_orm)
+    m["ind_labels"] = gw.pbr_material("pf_ind_labels", color=gw.np_image("pf_ind_labels_color", industrial_labels_image()),
+                                      normal=flat_nrm, orm=matte_orm)
+    clk_img = gw.np_image("pf_wall_clock_color", wall_clock_image())
+    m["wall_clock_face"] = gw.pbr_material("pf_wall_clock_face", color=clk_img, normal=flat_nrm, orm=satin_orm,
+                                           emission=(1.0, 1.0, 1.0), emission_strength=0.14)
+    nt = m["wall_clock_face"].node_tree
+    tex = next(n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image == clk_img)
+    nt.links.new(tex.outputs["Color"], next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED").inputs["Emission Color"])
+    m["staging_stencil"] = gw.pbr_material("pf_staging_stencil", color=gw.np_image("pf_staging_stencil_color", staging_stencil_image()),
+                                           normal=flat_nrm, roughness=0.82, alpha=True)
+    m["tire_scuffs"] = gw.pbr_material("pf_tire_scuffs", color=gw.np_image("pf_tire_scuffs_color", tire_scuff_image()),
+                                       normal=flat_nrm, roughness=0.88, alpha=True)
+    m["granite"] = gw.pbr_material("pf_granite", base=(0.055, 0.06, 0.068), roughness=0.22, metallic=0.05, normal=flat_nrm)
+    # Realistic semi-glossy stretch-wrapped kraft cartons (explicit subtle horizontal wrap normal + carton tone so no stucco bump attaches).
+    sw_n = 256
+    yy_sw, xx_sw = np.mgrid[0:sw_n, 0:sw_n].astype(np.float32) / sw_n
+    wrap_band = 0.5 + 0.5 * np.sin(yy_sw * math.pi * 10.0)
+    seam_sw = ((np.abs(yy_sw - 0.5) < 0.012) | (np.abs(xx_sw - 0.5) < 0.010)).astype(np.float32)
+    fine_sw = gw.fbm((sw_n, sw_n), 24, 937, 2, periodic=True)
+    sw_col = np.empty((sw_n, sw_n, 3), dtype=np.float32)
+    sw_v = 0.68 + 0.04 * wrap_band - 0.10 * seam_sw + 0.03 * (fine_sw - 0.5)
+    sw_col[:, :, 0] = np.clip(sw_v * 1.00, 0.0, 1.0)
+    sw_col[:, :, 1] = np.clip(sw_v * 0.88, 0.0, 1.0)
+    sw_col[:, :, 2] = np.clip(sw_v * 0.70, 0.0, 1.0)
+    sw_orm = np.ones((sw_n, sw_n, 3), dtype=np.float32)
+    sw_orm[:, :, 1] = np.clip(0.24 + 0.14 * seam_sw + 0.08 * (1.0 - wrap_band), 0.18, 0.50)
+    sw_orm[:, :, 2] = 0.0
+    sw_nrm = gw.height_to_normal(wrap_band * 0.00018 - seam_sw * 0.00045, 1.0)
+    m["shrink_wrap"] = gw.pbr_material("pf_shrink_wrap", color=gw.np_image("pf_shrink_wrap_color", sw_col),
+                                       normal=gw.np_image("pf_shrink_wrap_normal", sw_nrm, "Non-Color"),
+                                       orm=gw.np_image("pf_shrink_wrap_orm", sw_orm[::2, ::2], "Non-Color"), vertex_color=True)
+    m["chute_steel"] = gw.pbr_material("pf_chute_steel", base=(0.68, 0.70, 0.73), roughness=0.36, metallic=0.58, normal=flat_nrm, vertex_color=True)
     return m
+
+
+def _uv_quad(bm, a, b, c, d, mat=0, u0=0.0, v0=0.0, u1=1.0, v1=1.0):
+    """Single quad with explicit UV rectangle (u0..u1, v0..v1)."""
+    uv = bm.loops.layers.uv.verify()
+    f = pc.bm_quad(bm, a, b, c, d, mat=mat)
+    for lp, (uu, vv) in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+        lp[uv].uv = (uu, vv)
+    return f
 
 
 def box(bm, x0, x1, y0, y1, z0, z1, bevel=0.0):
@@ -1032,6 +1330,57 @@ def build_line(m, root):
 
     bl = pc.bm_obj("plant_floor_belts", belt, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(bl, C["belt"])
+
+    # Press 4 brushed-steel discharge chute bridging Press 4's red die opening (x ~ 12.22, bolster height)
+    # smoothly down onto the rear of the out-conveyor belt (x ~ 14.04, flush above belt top y = 0.86).
+    def press4_chute(bm):
+        x0, y0 = 12.22, 1.24
+        x1, y1 = 14.04, 0.866
+        w0, w1 = 0.34, 0.30   # slight inward funnel from die window to inside belt rails (+/- 0.42)
+        thick = 0.014
+        rail_h = 0.115
+        rail_t = 0.014
+        # Angled brushed-steel chute bed (top, bottom, and closed ends).
+        dx_c, dy_c = x1 - x0, y1 - y0
+        ln_c = math.hypot(dx_c, dy_c)
+        nx_c, ny_c = -dy_c / ln_c, dx_c / ln_c   # outward top normal
+        # Top sliding surface (+up normal) & bottom surface (-down normal).
+        pc.bm_quad(bm, (x0, y0, z + w0), (x1, y1, z + w1), (x1, y1, z - w1), (x0, y0, z - w0), mat=0)
+        bx0, by0 = x0 - nx_c * thick, y0 - ny_c * thick
+        bx1, by1 = x1 - nx_c * thick, y1 - ny_c * thick
+        pc.bm_quad(bm, (bx0, by0, z - w0), (bx1, by1, z - w1), (bx1, by1, z + w1), (bx0, by0, z + w0), mat=0)
+        pc.bm_quad(bm, (x0, y0, z + w0), (x0, y0, z - w0), (bx0, by0, z - w0), (bx0, by0, z + w0), mat=0)
+        pc.bm_quad(bm, (x1, y1, z - w1), (x1, y1, z + w1), (bx1, by1, z + w1), (bx1, by1, z - w1), mat=0)
+        # Side guide rails rising along both edges with rolled top flanges.
+        for s in (-1, 1):
+            zi0, zi1 = z + s * w0, z + s * w1
+            zo0, zo1 = z + s * (w0 + rail_t), z + s * (w1 + rail_t)
+            tx0, ty0 = x0 + nx_c * rail_h, y0 + ny_c * rail_h
+            tx1, ty1 = x1 + nx_c * rail_h, y1 + ny_c * rail_h
+            # Inner face (toward chute center), outer face (away), and top cap (+up).
+            if s > 0:
+                pc.bm_quad(bm, (x1, y1, zi1), (x0, y0, zi0), (tx0, ty0, zi0), (tx1, ty1, zi1), mat=0)
+                pc.bm_quad(bm, (bx0, by0, zo0), (bx1, by1, zo1), (tx1, ty1, zo1), (tx0, ty0, zo0), mat=0)
+                pc.bm_quad(bm, (tx0, ty0, zo0), (tx1, ty1, zo1), (tx1, ty1, zi1), (tx0, ty0, zi0), mat=0)
+            else:
+                pc.bm_quad(bm, (x0, y0, zi0), (x1, y1, zi1), (tx1, ty1, zi1), (tx0, ty0, zi0), mat=0)
+                pc.bm_quad(bm, (bx1, by1, zo1), (bx0, by0, zo0), (tx0, ty0, zo0), (tx1, ty1, zo1), mat=0)
+                pc.bm_quad(bm, (tx0, ty0, zi0), (tx1, ty1, zi1), (tx1, ty1, zo1), (tx0, ty0, zo0), mat=0)
+            # End caps of side rails.
+            pc.bm_quad(bm, (bx0, by0, zi0), (bx0, by0, zo0), (tx0, ty0, zo0), (tx0, ty0, zi0), mat=0)
+            pc.bm_quad(bm, (bx1, by1, zo1), (bx1, by1, zi1), (tx1, ty1, zi1), (tx1, ty1, zo1), mat=0)
+        # Bolted dark-steel mounting brackets anchoring chute underside to Press 4 bed lip and conveyor rear frame.
+        for s in (-1, 1):
+            # Front support leg down to Press 4 bed edge (x = 13.08, y = 0.96..1.07).
+            kit.B(bm, 13.02, 13.12, 0.96, 1.07, z + s * 0.28 - 0.02, z + s * 0.28 + 0.02, 1)
+            # Rear support gusset onto conveyor steel frame (x = 13.94..14.04, y = 0.72..0.86).
+            kit.B(bm, 13.94, 14.04, 0.72, 0.86, z + s * 0.26 - 0.025, z + s * 0.26 + 0.025, 1)
+        # Cross tie beam under the chute mid-span.
+        kit.B(bm, 13.45, 13.53, 0.93, 0.97, z - 0.33, z + 0.33, 1)
+
+    p4c = pc.bm_obj("plant_floor_press_4_chute", press4_chute, [m["chute_steel"], m["steel"]], parent=root, smooth_angle=None)
+    kit.tint_mats(p4c, [(0.94, 0.96, 0.98), (0.34, 0.36, 0.38)])
+
     pc.marker("plant_floor_part_spawn", (CONV[0] + 0.4, 0.87, z), 90.0, parent=root, extras={"note": "brackets ride +x to the conveyor end"})
     pc.marker("plant_floor_conveyor_end", (CONV[1], 0.87, z), 90.0, parent=root)
 
@@ -1107,19 +1456,103 @@ def build_line(m, root):
     pc.marker("plant_floor_supervisor_stop", (sx + 0.4, 0.0, sz + 2.4), 10.0, parent=root)
 
 
-def build_storage(m, root):
-    """Die racks and spare dies along the north wall, gaylords and parts bins, a scrap hopper, pallets."""
-    def dies(bm):
-        for k in range(8):
-            x = -20.0 + k * 3.6
-            box(bm, x - 1.4, x + 1.4, 0.0, 0.12, BZ1 + 0.6, BZ1 + 2.0)
-            for j in range(int(RNG.integers(1, 3))):
-                h = RNG.uniform(0.35, 0.6)
-                y0 = 0.12 + j * 0.62
-                box(bm, x - RNG.uniform(0.6, 1.0), x + RNG.uniform(0.6, 1.0), y0, y0 + h, BZ1 + 0.75, BZ1 + 1.85)
+def _add_stamping_die(bm, xc, y0, zc, w, d, h, mat_shoe=0, mat_body=1, mat_pin=2, mat_bolt=3):
+    """Detailed heavy cast-iron stamping die: machined die shoes, T-slots, cast body, 4 polished guide pins & eyebolts."""
+    hw, hd = w * 0.5, d * 0.5
+    shoe_h = min(0.085, h * 0.16)
+    # Lower machined steel die shoe with clamping flange and recessed T-slot grooves.
+    kit.B(bm, xc - hw, xc + hw, y0, y0 + shoe_h, zc - hd, zc + hd, mat_shoe, bevel=0.008)
+    for sz in (-hd * 0.72, hd * 0.72):
+        kit.B(bm, xc - hw + 0.04, xc + hw - 0.04, y0 + shoe_h - 0.012, y0 + shoe_h + 0.004, zc + sz - 0.018, zc + sz + 0.018, mat_bolt)
+    # Heavy cast-iron die body with stepped lower/upper punch blocks and parting seam.
+    mid_y = y0 + h * 0.52
+    kit.B(bm, xc - hw * 0.84, xc + hw * 0.84, y0 + shoe_h, mid_y - 0.018, zc - hd * 0.78, zc + hd * 0.78, mat_body, bevel=0.012)
+    # Recessed machined parting seam cavity between lower and upper die halves.
+    kit.B(bm, xc - hw * 0.72, xc + hw * 0.72, mid_y - 0.018, mid_y + 0.018, zc - hd * 0.68, zc + hd * 0.68, mat_bolt)
+    kit.B(bm, xc - hw * 0.82, xc + hw * 0.82, mid_y + 0.018, y0 + h - shoe_h, zc - hd * 0.76, zc + hd * 0.76, mat_body, bevel=0.012)
+    # Cast stiffening ribs on the front/back die walls.
+    for sx in (-hw * 0.45, 0.0, hw * 0.45):
+        kit.B(bm, xc + sx - 0.025, xc + sx + 0.025, y0 + shoe_h, y0 + h - shoe_h, zc - hd * 0.81, zc + hd * 0.81, mat_body)
+    # Upper machined steel die shoe.
+    kit.B(bm, xc - hw * 0.96, xc + hw * 0.96, y0 + h - shoe_h, y0 + h, zc - hd * 0.94, zc + hd * 0.94, mat_shoe, bevel=0.008)
+    # Four bright polished steel guide pins + bronze/steel bushings at the four corners.
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            px_ = xc + sx * (hw - 0.09)
+            pz_ = zc + sz * (hd - 0.09)
+            kit.C(bm, (px_, y0 + shoe_h, pz_), (px_, y0 + h + 0.05, pz_), 0.032, mat_pin, segs=10)
+            kit.C(bm, (px_, y0 + h - shoe_h - 0.09, pz_), (px_, y0 + h - shoe_h, pz_), 0.046, mat_bolt, segs=10)
+    # Four heavy forged lifting eyebolts on the side faces of the upper shoe.
+    for sx in (-1, 1):
+        for sz in (-hd * 0.55, hd * 0.55):
+            ex = xc + sx * (hw * 0.96)
+            ey = y0 + h - shoe_h * 0.5
+            kit.C(bm, (ex, ey, zc + sz), (ex + sx * 0.055, ey, zc + sz), 0.018, mat_bolt, segs=8)
+            gw.bm_lathe(bm, (ex + sx * 0.085, ey, zc + sz), (0, 0, 1),
+                        [(0.024, -0.014), (0.044, -0.014), (0.044, 0.014), (0.024, 0.014), (0.024, -0.014)], mat=mat_bolt, segs=12)
 
-    d = pc.bm_obj("plant_floor_dies", dies, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(d, (0.4, 0.41, 0.42))
+
+def build_storage(m, root):
+    """Heavy structural die racks with cast-iron stamping dies along the north wall, corrugated parts bins, scrap tubs, coils & blanks."""
+    # Materials: 0 rack blue/charcoal steel, 1 safety-orange rack beams, 2 oak timber dunnage,
+    # 3 machined steel die shoes, 4 oxblood die cast body, 5 industrial blue-gray die cast body,
+    # 6 bright chrome guide pins, 7 dark forged steel bolts/slots.
+    die_rng = np.random.default_rng(5107)
+
+    def dies(bm):
+        # 7 heavy structural die-storage rack bays along the north wall (x in [-21.5, +4.0], z in [-60.2, -58.3]).
+        z_back, z_front = BZ1 + 0.20, BZ1 + 1.92
+        bay_w = 3.45
+        x_start = -21.2
+        nbays = 7
+        xs = [x_start + k * bay_w for k in range(nbays + 1)]
+        rack_h = 3.55
+        levels = [0.22, 1.48, 2.72]
+        # Heavy I-beam steel uprights with bolted base plates & cross bracing.
+        for xf in xs:
+            for zz in (z_back, z_front):
+                kit.B(bm, xf - 0.06, xf + 0.06, 0.0, rack_h, zz - 0.06, zz + 0.06, 0)
+                kit.B(bm, xf - 0.13, xf + 0.13, 0.0, 0.018, zz - 0.12, zz + 0.12, 7)
+            for yh in (0.65, 1.85, 3.05):
+                kit.B(bm, xf - 0.03, xf + 0.03, yh - 0.03, yh + 0.03, z_back, z_front, 0)
+            kit.C(bm, (xf, 0.35, z_back), (xf, 1.65, z_front), 0.022, 0, segs=6)
+            kit.C(bm, (xf, 1.65, z_front), (xf, 2.95, z_back), 0.022, 0, segs=6)
+        # Heavy safety-orange crossbeams, steel deck plates, oak dunnage timbers, and 2 detailed dies per bay/tier.
+        for k in range(nbays):
+            xa, xb = xs[k] + 0.06, xs[k + 1] - 0.06
+            for li, yl in enumerate(levels):
+                for zz in (z_back + 0.05, z_front - 0.05):
+                    kit.B(bm, xa, xb, yl - 0.15, yl, zz - 0.045, zz + 0.045, 1)
+                # Steel load deck crossbars.
+                for dx_s in np.linspace(xa + 0.25, xb - 0.25, 5):
+                    kit.B(bm, dx_s - 0.04, dx_s + 0.04, yl - 0.05, yl, z_back + 0.06, z_front - 0.06, 0)
+                # Populate 2 dies per lower/mid tier and 1-2 on the top tier.
+                slots = (0.28, 0.72) if li < 2 else ((0.28, 0.72) if k % 2 == 0 else (0.50,))
+                for sf in slots:
+                    xc = xa + (xb - xa) * sf
+                    zc = (z_back + z_front) * 0.5 + float(die_rng.uniform(-0.04, 0.04))
+                    dw = float(die_rng.uniform(1.02, 1.28))
+                    dd = float(die_rng.uniform(0.95, 1.18))
+                    dh = float(die_rng.uniform(0.56, 0.78)) if li < 2 else float(die_rng.uniform(0.46, 0.64))
+                    # Pair of 4x4 oak dunnage cribbing timbers under each die.
+                    for tz in (-dd * 0.34, dd * 0.34):
+                        kit.B(bm, xc - dw * 0.52, xc + dw * 0.52, yl, yl + 0.09, zc + tz - 0.055, zc + tz + 0.055, 2)
+                    body_mat = 4 if ((k + li + int(sf * 10)) % 3 == 0) else 5
+                    _add_stamping_die(bm, xc, yl + 0.09, zc, dw, dd, dh, mat_shoe=3, mat_body=body_mat, mat_pin=6, mat_bolt=7)
+
+    d = pc.bm_obj("plant_floor_dies", dies,
+                  [m["paint"], m["paint"], m["paint"], m["steel"], m["die"], m["press"], m["stamped_steel"], m["steel"]],
+                  parent=root, smooth_angle=35)
+    kit.tint_mats(d, [
+        pc.hexc("#2b4a70"),    # 0 heavy industrial blue-steel rack uprights
+        pc.hexc("#d9581a"),    # 1 safety orange heavy beams
+        pc.hexc("#967448"),    # 2 oak dunnage timbers
+        (0.68, 0.70, 0.72),    # 3 machined steel die shoes
+        (1.0, 1.0, 1.0),       # 4 oxblood red die paint (from m["die"])
+        (1.0, 1.0, 1.0),       # 5 industrial slate-blue die paint (from m["press"])
+        (0.95, 0.96, 0.98),    # 6 bright polished guide pins
+        (0.24, 0.26, 0.28),    # 7 dark forged steel bolts & T-slots
+    ], grime=lambda q: 0.78 + 0.22 * np.clip(q[:, 1] / 2.2, 0.0, 1.0))
 
     # Open-top corrugated steel industrial part tubs around the bay (including the two behind the Line 4 whiteboard).
     bin_specs = [
@@ -1783,23 +2216,65 @@ def build_details(m, root):
 
     pc.bm_obj("plant_floor_oil_stains", stains, [oil], parent=root, smooth_angle=None)
 
-    # The bay: a pallet jack, stacked pallets, a workbench with a vise against the north wall.
+    # Stacked empty pallets west of the line, detailed north die-prep workbench, and detailed safety-orange manual pallet jack.
     def bay(bm):
+        # Realistic stacked wooden pallets (6 high) against west aisle (-24.5..-23.3, -30.0..-29.0).
         for k in range(6):
-            box(bm, -24.5, -23.3, k * 0.14, k * 0.14 + 0.13, -30.0, -29.0)
-        box(bm, 6.0, 8.4, 0.0, 0.9, BZ1 + 0.3, BZ1 + 1.0)
-        box(bm, 6.0, 8.4, 0.88, 0.94, BZ1 + 0.25, BZ1 + 1.05)
-        box(bm, 7.6, 7.85, 0.94, 1.1, BZ1 + 0.95, BZ1 + 1.1)
-        # Pallet jack: forks, the pump and its handle.
-        box(bm, 15.0, 16.15, 0.03, 0.08, -42.45, -42.3)
-        box(bm, 15.0, 16.15, 0.03, 0.08, -41.9, -41.75)
-        box(bm, 16.15, 16.45, 0.0, 0.35, -42.45, -41.75)
-        gw.bm_cyl(bm, (16.3, 0.35, -42.1), (16.85, 1.25, -42.1), 0.02, segs=6)
+            yb = k * 0.14
+            for dz in (-0.42, 0.0, 0.42):
+                kit.B(bm, -24.5, -23.3, yb, yb + 0.10, -29.5 + dz - 0.045, -29.5 + dz + 0.045, 0)
+            for j in range(6):
+                zb = -29.95 + j * 0.18
+                kit.B(bm, -24.5, -23.3, yb + 0.10, yb + 0.125, zb - 0.055, zb + 0.055, 0)
+        # Heavy steel die-prep toolmaker's workbench against north wall (x = 5.4..8.4, z = BZ1+0.15..BZ1+1.05).
+        wx0, wx1, wz0, wz1 = 5.4, 8.4, BZ1 + 0.16, BZ1 + 1.04
+        for sx in (wx0 + 0.06, (wx0 + wx1) * 0.5, wx1 - 0.06):
+            for sz in (wz0 + 0.06, wz1 - 0.06):
+                kit.B(bm, sx - 0.035, sx + 0.035, 0.0, 0.88, sz - 0.035, sz + 0.035, 2)
+        kit.B(bm, wx0 + 0.04, wx1 - 0.04, 0.22, 0.26, wz0 + 0.04, wz1 - 0.04, 2)             # lower shelf
+        kit.B(bm, wx0 - 0.03, wx1 + 0.03, 0.88, 0.94, wz0 - 0.02, wz1 + 0.04, 0, bevel=0.008) # butcher-block top
+        # Under-bench red tool drawer bank on left side.
+        kit.B(bm, wx0 + 0.12, wx0 + 0.92, 0.26, 0.87, wz0 + 0.08, wz1 - 0.04, 1)
+        for dr in range(4):
+            dy_ = 0.30 + dr * 0.14
+            kit.B(bm, wx0 + 0.16, wx0 + 0.88, dy_, dy_ + 0.11, wz1 - 0.03, wz1 - 0.01, 1)
+            kit.B(bm, wx0 + 0.38, wx0 + 0.66, dy_ + 0.05, dy_ + 0.075, wz1 - 0.01, wz1 + 0.02, 3)
+        # Cast-iron bench vise on right front corner + steel pegboard backsplash + overhead shop light hood.
+        kit.B(bm, 7.65, 7.95, 0.94, 1.09, wz1 - 0.22, wz1 + 0.02, 2, bevel=0.008)
+        kit.B(bm, 7.68, 7.92, 1.04, 1.13, wz1 - 0.02, wz1 + 0.06, 3)
+        kit.C(bm, (7.80, 1.02, wz1 + 0.06), (7.80, 1.02, wz1 + 0.14), 0.018, 3, segs=8)
+        kit.C(bm, (7.64, 1.02, wz1 + 0.12), (7.96, 1.02, wz1 + 0.12), 0.009, 3, segs=8)
+        kit.B(bm, wx0 + 0.05, wx1 - 0.05, 0.94, 1.88, wz0 - 0.02, wz0 + 0.02, 2)             # tool pegboard back
+        for sx in (wx0 + 0.12, wx1 - 0.12):
+            kit.B(bm, sx - 0.02, sx + 0.02, 0.94, 2.28, wz0, wz0 + 0.04, 2)
+            kit.B(bm, sx - 0.02, sx + 0.02, 2.24, 2.28, wz0, wz0 + 0.62, 2)
+        kit.B(bm, wx0 + 0.25, wx1 - 0.25, 2.18, 2.26, wz0 + 0.42, wz0 + 0.64, 3)             # shop lamp hood
+        # Detailed manual hydraulic pallet jack parked in north-east shipping lane (x ~ 15.0..16.85, z ~ -42.1).
+        pj_x, pj_z = 16.25, -42.1
+        for dz in (-0.26, 0.26):
+            # Tapered steel fork tines + polyurethane tip rollers.
+            kit.B(bm, pj_x - 1.18, pj_x - 0.05, 0.032, 0.088, pj_z + dz - 0.08, pj_z + dz + 0.08, 1, bevel=0.006)
+            kit.C(bm, (pj_x - 1.05, 0.04, pj_z + dz - 0.055), (pj_x - 1.05, 0.04, pj_z + dz + 0.055), 0.038, 4, segs=12)
+        # Head chassis + hydraulic pump cylinder + twin steer wheels + angled loop tiller handle.
+        kit.B(bm, pj_x - 0.08, pj_x + 0.24, 0.07, 0.36, pj_z - 0.34, pj_z + 0.34, 1, bevel=0.01)
+        kit.C(bm, (pj_x + 0.08, 0.12, pj_z), (pj_x + 0.08, 0.48, pj_z), 0.068, 4, segs=14)
+        kit.C(bm, (pj_x + 0.08, 0.48, pj_z), (pj_x + 0.08, 0.56, pj_z), 0.032, 3, segs=10)
+        for dz in (-0.11, 0.11):
+            kit.C(bm, (pj_x + 0.10, 0.085, pj_z + dz - 0.028), (pj_x + 0.10, 0.085, pj_z + dz + 0.028), 0.085, 4, segs=14)
+        kit.C(bm, (pj_x + 0.10, 0.36, pj_z), (pj_x + 0.62, 1.18, pj_z), 0.020, 4, segs=8)
+        kit.C(bm, (pj_x + 0.62, 1.18, pj_z - 0.12), (pj_x + 0.62, 1.18, pj_z + 0.12), 0.018, 4, segs=8)
+        kit.C(bm, (pj_x + 0.62, 1.18, pj_z - 0.12), (pj_x + 0.69, 1.29, pj_z - 0.09), 0.016, 4, segs=8)
+        kit.C(bm, (pj_x + 0.62, 1.18, pj_z + 0.12), (pj_x + 0.69, 1.29, pj_z + 0.09), 0.016, 4, segs=8)
+        kit.C(bm, (pj_x + 0.69, 1.29, pj_z - 0.09), (pj_x + 0.69, 1.29, pj_z + 0.09), 0.016, 1, segs=8)
 
-    by = pc.bm_obj("plant_floor_bay_gear", bay, [m["paint"]], parent=root, smooth_angle=None)
-    v = pc.world_verts(by)
-    pc.tint(by, np.where((v[:, 0] < -20)[:, None], np.array(pc.hexc("#8a6a44"))[None, :],
-                         np.where((v[:, 0] > 14)[:, None], np.array(pc.hexc("#c8271e"))[None, :], np.array(pc.hexc("#5d6458"))[None, :])))
+    by = pc.bm_obj("plant_floor_bay_gear", bay, [m["paint"], m["paint"], m["paint"], m["steel"], m["plastic"]], parent=root, smooth_angle=35)
+    kit.tint_mats(by, [
+        pc.hexc("#967449"),   # 0 pallet wood / butcher-block bench top
+        pc.hexc("#e06818"),   # 1 safety orange pallet jack / drawer bank
+        pc.hexc("#3e484d"),   # 2 heavy bench steel & vise
+        (0.68, 0.70, 0.72),   # 3 bright steel shafts / handles / lamp hood
+        (0.08, 0.08, 0.09),   # 4 dark rubber wheels / hydraulic pump / handle shaft
+    ])
 
     # The office: October's wall calendar and clock on the north wall, printed paper stack and mug on the desk, clipboard.
     x0, x1, oz0, oz1 = OFFICE
@@ -2157,8 +2632,10 @@ def build_bay(m, root):
                   ["SAFETY FIRST", "THIS PLANT HAS WORKED", "212", "DAYS WITHOUT A LOST-TIME INJURY"], pc.hexc("#1f6b35"), root,
                   sizes=[0.12, 0.08, 0.2, 0.07])
 
-    # Die-change crane: runway girders on the west column line and the center line, the bridge parked over the
-    # die racks, an underhung hoist with its hook block and pendant.
+    # Die-change crane: runway girders on the west column line and the center line, the bridge carrying a
+    # strapped heavy cast-steel stamping die block on a yellow spreader bar & twin chain slings (y >= 2.95 m
+    # floor clearance, all moving bridge geometry strictly inside z in (-52.5, -49.5) for plant_3d.js split),
+    # plus a separate child pendant box (plant_floor_crane_pendant) hanging to operator hand height.
     def crane(bm):
         for x in (-13.0, 0.0):
             kit.B(bm, x - 0.16, x + 0.16, 7.6, 7.63, BZ1 + 0.2, BZ0 - 0.2, 0)
@@ -2171,23 +2648,90 @@ def build_bay(m, root):
             for zc in (BZ1 + 0.4, BZ0 - 0.4):
                 kit.B(bm, x - 0.2, x + 0.2, 7.2, 7.6, zc - 0.2, zc + 0.2, 0)
         bz_ = -51.0
+        hx = -6.6
+        # Double-girder bridge + end trucks + flanged runway wheels.
         for s in (-1, 1):
             kit.B(bm, -13.15, 0.15, 8.14, 8.62, bz_ + s * 0.42 - 0.14, bz_ + s * 0.42 + 0.14, 2)
         for x in (-13.0, 0.0):
             kit.B(bm, x - 0.17, x + 0.17, 8.1, 8.5, bz_ - 1.1, bz_ + 1.1, 2)
             for dz in (-0.8, 0.8):
                 gw.bm_cyl(bm, (x - 0.12, 8.13, bz_ + dz), (x + 0.12, 8.13, bz_ + dz), 0.1, mat=0, segs=12)
-        kit.B(bm, -7.0, -6.2, 7.55, 8.12, bz_ - 0.3, bz_ + 0.3, 2)
-        gw.bm_cyl(bm, (-7.0, 7.8, bz_), (-6.2, 7.8, bz_), 0.24, mat=0, segs=18)
-        for dz in (-0.06, 0.06):
-            gw.bm_cyl(bm, (-6.6, 7.55, bz_ + dz), (-6.6, 5.05, bz_ + dz), 0.008, mat=1, segs=5)
-        kit.B(bm, -6.75, -6.45, 4.7, 5.05, bz_ - 0.12, bz_ + 0.12, 2)
-        gw.bm_lathe(bm, (-6.6, 4.52, bz_), (0, 0, 1), [(0.07, -0.025), (0.12, -0.025), (0.12, 0.025), (0.07, 0.025), (0.07, -0.025)], mat=0, segs=16)
-        gw.bm_cyl(bm, (-6.4, 7.55, bz_ + 0.25), (-6.4, 1.65, bz_ + 0.25), 0.006, mat=3, segs=5)
-        kit.B(bm, -6.45, -6.35, 1.3, 1.65, bz_ + 0.2, bz_ + 0.3, 2)
+        # Underhung hoist trolley + drum + 4-part wire rope reeving.
+        kit.B(bm, hx - 0.4, hx + 0.4, 7.55, 8.12, bz_ - 0.3, bz_ + 0.3, 2)
+        gw.bm_cyl(bm, (hx - 0.4, 7.8, bz_), (hx + 0.4, 7.8, bz_), 0.24, mat=0, segs=18)
+        for dx_r in (-0.05, 0.05):
+            for dz_r in (-0.06, 0.06):
+                gw.bm_cyl(bm, (hx + dx_r, 7.55, bz_ + dz_r), (hx + dx_r, 5.12, bz_ + dz_r), 0.009, mat=1, segs=6)
+        # Heavy yellow sheave hook block + forged dark-steel swivel clevis hook.
+        kit.B(bm, hx - 0.18, hx + 0.18, 4.74, 5.14, bz_ - 0.13, bz_ + 0.13, 2, bevel=0.015)
+        kit.B(bm, hx - 0.19, hx + 0.19, 4.88, 4.96, bz_ - 0.14, bz_ + 0.14, 3)  # black hazard band on hook block
+        gw.bm_cyl(bm, (hx, 4.62, bz_), (hx, 4.74, bz_), 0.036, mat=0, segs=10)
+        gw.bm_lathe(bm, (hx, 4.52, bz_), (0, 0, 1), [(0.065, -0.028), (0.125, -0.028), (0.125, 0.028), (0.065, 0.028), (0.065, -0.028)], mat=0, segs=16)
+        # Yellow spreader beam (y = 4.18..4.34) suspended from hook by twin upper steel slings.
+        sp_y0, sp_y1 = 4.18, 4.34
+        kit.B(bm, hx - 0.96, hx + 0.96, sp_y0, sp_y1, bz_ - 0.11, bz_ + 0.11, 2, bevel=0.01)
+        for s in (-1, 1):
+            # Upper sling from hook ring to spreader lifting lug.
+            kit.B(bm, hx + s * 0.72 - 0.05, hx + s * 0.72 + 0.05, sp_y1, sp_y1 + 0.08, bz_ - 0.04, bz_ + 0.04, 0)
+            gw.bm_cyl(bm, (hx, 4.50, bz_), (hx + s * 0.72, sp_y1 + 0.06, bz_), 0.016, mat=1, segs=8)
+            # Lower twin angled chain/wire slings down from spreader clevis pins to the die's 4 corner eyebolts.
+            kit.B(bm, hx + s * 0.84 - 0.04, hx + s * 0.84 + 0.04, sp_y0 - 0.08, sp_y0, bz_ - 0.05, bz_ + 0.05, 0)
+            for sz in (-1, 1):
+                gw.bm_cyl(bm, (hx + s * 0.84, sp_y0 - 0.06, bz_), (hx + s * 0.82, 3.66, bz_ + sz * 0.44), 0.014, mat=1, segs=8)
+        # Suspended heavy cast-steel stamping die block (y = 2.95..3.68, clearing >= 2.8 m above floor, z in [-51.58, -50.42]).
+        _add_stamping_die(bm, hx, 2.95, bz_, 1.72, 1.12, 0.73, mat_shoe=1, mat_body=4, mat_pin=1, mat_bolt=0)
+        # Tight industrial webbed nylon rigging belly straps hugging the slung die block flush against its shoes.
+        for sx in (-0.54, 0.54):
+            kit.B(bm, hx + sx - 0.042, hx + sx + 0.042, 2.944, 3.686, bz_ - 0.568, bz_ - 0.556, 5)
+            kit.B(bm, hx + sx - 0.042, hx + sx + 0.042, 2.944, 3.686, bz_ + 0.556, bz_ + 0.568, 5)
+            kit.B(bm, hx + sx - 0.042, hx + sx + 0.042, 2.940, 2.952, bz_ - 0.568, bz_ + 0.568, 5)
+            kit.B(bm, hx + sx - 0.042, hx + sx + 0.042, 3.678, 3.690, bz_ - 0.568, bz_ + 0.568, 5)
 
-    cr = pc.bm_obj("plant_floor_crane", crane, [m["paint"], m["steel"], m["guardy"], m["plastic"]], parent=root, smooth_angle=None)
-    kit.tint_mats(cr, [(0.2, 0.21, 0.22), (0.5, 0.5, 0.5), (1, 1, 1), (0.03, 0.03, 0.03)])
+    cr = pc.bm_obj("plant_floor_crane", crane, [m["paint"], m["steel"], m["guardy"], m["plastic"], m["die"], m["paint"]], parent=root, smooth_angle=35)
+    kit.tint_mats(cr, [(0.22, 0.23, 0.25), (0.72, 0.74, 0.76), (1, 1, 1), (0.03, 0.03, 0.03), (1, 1, 1), pc.hexc("#b8581c")])
+
+    # Separate single-material child mesh under plant_floor_crane for the coiled cable & yellow pendant box
+    # at operator hand height (y ~ 1.26..1.62 m, z ~ -50.74, strictly inside (-52.5, -49.5) so plant_3d.js moves
+    # plant_floor_crane_pendant intact into plant_floor_crane_bridge!).
+    def crane_pendant(bm):
+        px_p, pz_p = -6.38, -50.74
+        # Upper strain-relief festoon cable + spiral coiled drop section down to the pendant box.
+        gw.bm_cyl(bm, (px_p, 7.55, pz_p), (px_p, 2.85, pz_p), 0.009, mat=0, segs=6)
+        pts = [(px_p + 0.024 * math.cos(t), 2.85 - (t / (22.0 * math.pi)) * 1.18, pz_p + 0.024 * math.sin(t))
+               for t in np.linspace(0.0, 22.0 * math.pi, 110)]
+        gw.bm_tube(bm, pts + [(px_p, 1.62, pz_p)], 0.007, mat=0, segs=5)
+        # Strain-relief rubber boot on top of the pendant.
+        gw.bm_cyl(bm, (px_p, 1.62, pz_p), (px_p, 1.69, pz_p), 0.018, mat=0, segs=8)
+        # Safety-yellow 6-button industrial pendant control housing.
+        kit.B(bm, px_p - 0.048, px_p + 0.048, 1.26, 1.62, pz_p - 0.042, pz_p + 0.042, 0, bevel=0.008)
+        # Recessed dark button face + 6 directional pushbuttons + red top E-stop mushroom button.
+        kit.B(bm, px_p - 0.036, px_p + 0.036, 1.30, 1.56, pz_p + 0.040, pz_p + 0.046, 0)
+        gw.bm_cyl(bm, (px_p, 1.535, pz_p + 0.044), (px_p, 1.535, pz_p + 0.064), 0.018, mat=0, segs=10)
+        for row in range(3):
+            for col_i in (-1, 1):
+                by_p = 1.46 - row * 0.062
+                bx_p = px_p + col_i * 0.018
+                gw.bm_cyl(bm, (bx_p, by_p, pz_p + 0.044), (bx_p, by_p, pz_p + 0.056), 0.011, mat=0, segs=8)
+
+    pnd = pc.bm_obj("plant_floor_crane_pendant", crane_pendant, [m["plastic"]], parent=cr, smooth_angle=30)
+    vp = pc.world_verts(pnd)
+    vc_p = np.zeros((len(vp), 3), dtype=np.float32)
+    yel_c = np.array(pc.hexc("#e6b214"), dtype=np.float32)
+    blk_c = np.array([0.04, 0.04, 0.045], dtype=np.float32)
+    red_c = np.array(pc.hexc("#cc2218"), dtype=np.float32)
+    wht_c = np.array([0.82, 0.84, 0.82], dtype=np.float32)
+    # Color cable/boot black (y > 1.618), body yellow, recessed button plate black, E-stop red, directional buttons light gray.
+    is_cable = vp[:, 1] > 1.618
+    is_face = (~is_cable) & (vp[:, 2] > -50.701)
+    is_estop = is_face & (vp[:, 1] > 1.51) & (vp[:, 2] > -50.694)
+    is_btn = is_face & (~is_estop) & (vp[:, 2] > -50.694)
+    vc_p[:] = yel_c
+    vc_p[is_cable] = blk_c
+    vc_p[is_face] = blk_c
+    vc_p[is_btn] = wht_c
+    vc_p[is_estop] = red_c
+    gw.set_vertex_colors(pnd.data, vc_p)
+
     for s in (-1, 1):
         t = pc.text_object(f"plant_floor_crane_rating_{'n' if s < 0 else 's'}", "10 TON", 0.2, m["plastic"], (-6.6 + (1.5 if s > 0 else -1.5), 8.3,
                            -51.0 + s * 0.561), (s * 1.0, 0, 0), (0, 1, 0), depth=0.004, parent=root)
@@ -2228,6 +2772,734 @@ def build_bay(m, root):
 
     bu = pc.bm_obj("plant_floor_bus_duct", bus, [m["paint"], m["steel"]], parent=root, smooth_angle=None)
     kit.tint_mats(bu, [pc.hexc("#8f938d"), (0.5, 0.5, 0.5)])
+
+
+# ---------------------------------------------------------------------------
+# Hyper-realistic industrial floor density: selective pallet racking, die staging, raw steel coils,
+# 55-gal oil drum containment stations, QC inspection bench, self-dumping scrap hoppers, column utilities,
+# OSHA signage, realistic floor weathering, Staging Drop-Off Bay, and round industrial factory wall clock.
+# ---------------------------------------------------------------------------
+def _add_pallet_wood(bm, xc, y0, zc, mat_wood, w=1.18, d=0.98, swap_xz=False):
+    """Realistic 48x40 wooden pallet (3 stringers + 5 top slats)."""
+    if swap_xz:
+        w, d = d, w
+    hw, hd = w * 0.5, d * 0.5
+    if not swap_xz:
+        for dz in (-hd + 0.05, 0.0, hd - 0.05):
+            kit.B(bm, xc - hw, xc + hw, y0, y0 + 0.11, zc + dz - 0.045, zc + dz + 0.045, mat_wood)
+        for j in range(5):
+            zb = zc - hd + 0.07 + j * ((d - 0.14) / 4.0)
+            kit.B(bm, xc - hw, xc + hw, y0 + 0.11, y0 + 0.135, zb - 0.06, zb + 0.06, mat_wood)
+    else:
+        for dx in (-hw + 0.05, 0.0, hw - 0.05):
+            kit.B(bm, xc + dx - 0.045, xc + dx + 0.045, y0, y0 + 0.11, zc - hd, zc + hd, mat_wood)
+        for j in range(5):
+            xb = xc - hw + 0.07 + j * ((w - 0.14) / 4.0)
+            kit.B(bm, xb - 0.06, xb + 0.06, y0 + 0.11, y0 + 0.135, zc - hd, zc + hd, mat_wood)
+
+
+def _add_label_quad(bm, xc, yc, zc, lw, lh, normal_axis, mat_lbl, tile_col, tile_row):
+    """Place a UV-mapped label quad from the 2x2 industrial_labels atlas facing normal_axis ('+x','-x','+z','-z')."""
+    u0, u1 = tile_col * 0.5, (tile_col + 1) * 0.5
+    v1 = 1.0 - tile_row * 0.5
+    v0 = v1 - 0.5
+    hw, hh = lw * 0.5, lh * 0.5
+    if normal_axis == "+z":
+        _uv_quad(bm, (xc - hw, yc - hh, zc), (xc + hw, yc - hh, zc), (xc + hw, yc + hh, zc), (xc - hw, yc + hh, zc), mat_lbl, u0, v0, u1, v1)
+    elif normal_axis == "-z":
+        _uv_quad(bm, (xc + hw, yc - hh, zc), (xc - hw, yc - hh, zc), (xc - hw, yc + hh, zc), (xc + hw, yc + hh, zc), mat_lbl, u0, v0, u1, v1)
+    elif normal_axis == "+x":
+        _uv_quad(bm, (xc, yc - hh, zc + hw), (xc, yc - hh, zc - hw), (xc, yc + hh, zc - hw), (xc, yc + hh, zc + hw), mat_lbl, u0, v0, u1, v1)
+    else:  # "-x"
+        _uv_quad(bm, (xc, yc - hh, zc - hw), (xc, yc - hh, zc + hw), (xc, yc + hh, zc + hw), (xc, yc + hh, zc - hw), mat_lbl, u0, v0, u1, v1)
+
+
+def _add_rack_load(bm, xc, y0, zc, face_axis, rng, swap_xz=False):
+    """Populate one pallet slot with a gaylord box, strapped wooden crate, shrink-wrapped skid, or wire parts bin.
+    Materials: 0 wood pallet/crate, 1 corrugated cardboard, 2 dark steel/band/liner, 3 shrink wrap,
+    4 stamped steel parts, 5 industrial_labels atlas."""
+    _add_pallet_wood(bm, xc, y0, zc, 0, w=1.14, d=0.96, swap_xz=swap_xz)
+    yp = y0 + 0.135
+    hw = 0.44 if swap_xz else 0.52
+    hd = 0.52 if swap_xz else 0.44
+    kind = int(rng.integers(0, 4))
+    if kind == 0:
+        # Heavy corrugated bulk gaylord box with folded flaps, poly liner lip, and manifest label.
+        h = float(rng.uniform(0.76, 0.96))
+        kit.B(bm, xc - hw, xc + hw, yp, yp + h, zc - hd, zc + hd, 1, bevel=0.012)
+        kit.B(bm, xc - hw * 0.96, xc + hw * 0.96, yp + h - 0.03, yp + h + 0.025, zc - hd * 0.96, zc + hd * 0.96, 2)
+        lx, lz = xc, zc
+        if face_axis == "+x":
+            lx = xc + hw + 0.004
+        elif face_axis == "-x":
+            lx = xc - hw - 0.004
+        elif face_axis == "+z":
+            lz = zc + hd + 0.004
+        else:
+            lz = zc - hd - 0.004
+        _add_label_quad(bm, lx, yp + h * 0.62, lz, 0.28, 0.24, face_axis, 5, 0, 1)
+    elif kind == 1:
+        # Strapped wooden shipping crate with corner framing battens and dark steel banding straps.
+        h = float(rng.uniform(0.62, 0.86))
+        kit.B(bm, xc - hw * 0.94, xc + hw * 0.94, yp, yp + h, zc - hd * 0.94, zc + hd * 0.94, 0)
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                kit.B(bm, xc + sx * hw * 0.92 - 0.04, xc + sx * hw * 0.92 + 0.04, yp, yp + h + 0.02,
+                      zc + sz * hd * 0.92 - 0.04, zc + sz * hd * 0.92 + 0.04, 0)
+        for yb in (yp + 0.05, yp + h - 0.05):
+            kit.B(bm, xc - hw * 0.98, xc + hw * 0.98, yb - 0.04, yb + 0.04, zc - hd * 0.98, zc + hd * 0.98, 0)
+        # Dual steel strapping bands wrapping vertically over the crate.
+        for s_off in (-0.24, 0.24):
+            if swap_xz:
+                kit.B(bm, xc - hw - 0.005, xc + hw + 0.005, yp, yp + h + 0.024, zc + s_off - 0.015, zc + s_off + 0.015, 2)
+            else:
+                kit.B(bm, xc + s_off - 0.015, xc + s_off + 0.015, yp, yp + h + 0.024, zc - hd - 0.005, zc + hd + 0.005, 2)
+        lx, lz = xc, zc
+        if face_axis == "+x":
+            lx = xc + hw * 0.98 + 0.006
+        elif face_axis == "-x":
+            lx = xc - hw * 0.98 - 0.006
+        elif face_axis == "+z":
+            lz = zc + hd * 0.98 + 0.006
+        else:
+            lz = zc - hd * 0.98 - 0.006
+        _add_label_quad(bm, lx, yp + h * 0.56, lz, 0.26, 0.22, face_axis, 5, 0, 1)
+    elif kind == 2:
+        # Stacked kraft cartons wrapped tightly in glossy clear polyethylene stretch film + manifest label.
+        h1 = float(rng.uniform(0.38, 0.48))
+        h2 = float(rng.uniform(0.34, 0.44))
+        kit.B(bm, xc - hw * 0.94, xc + hw * 0.94, yp, yp + h1, zc - hd * 0.94, zc + hd * 0.94, 3, bevel=0.015)
+        kit.B(bm, xc - hw * 0.91, xc + hw * 0.91, yp + h1 + 0.004, yp + h1 + h2, zc - hd * 0.91, zc + hd * 0.91, 3, bevel=0.015)
+        # Subtle top carton flaps visible at the very crown of the wrapped pallet.
+        kit.B(bm, xc - hw * 0.88, xc + hw * 0.88, yp + h1 + h2, yp + h1 + h2 + 0.012, zc - hd * 0.88, zc + hd * 0.88, 1)
+        lx, lz = xc, zc
+        if face_axis == "+x":
+            lx = xc + hw * 0.945 + 0.004
+        elif face_axis == "-x":
+            lx = xc - hw * 0.945 - 0.004
+        elif face_axis == "+z":
+            lz = zc + hd * 0.945 + 0.004
+        else:
+            lz = zc - hd * 0.945 - 0.004
+        _add_label_quad(bm, lx, yp + (h1 + h2) * 0.52, lz, 0.24, 0.20, face_axis, 5, 0, 1)
+    else:
+        # Open-top dark steel corrugated parts bin with vertical ribs & stamped steel parts heaped inside.
+        bh = 0.68
+        wt = 0.035
+        kit.B(bm, xc - hw * 0.92, xc + hw * 0.92, yp, yp + 0.05, zc - hd * 0.92, zc + hd * 0.92, 2)
+        kit.B(bm, xc - hw * 0.92, xc + hw * 0.92, yp, yp + bh, zc - hd * 0.92, zc - hd * 0.92 + wt, 2)
+        kit.B(bm, xc - hw * 0.92, xc + hw * 0.92, yp, yp + bh, zc + hd * 0.92 - wt, zc + hd * 0.92, 2)
+        kit.B(bm, xc - hw * 0.92, xc - hw * 0.92 + wt, yp, yp + bh, zc - hd * 0.92 + wt, zc + hd * 0.92 - wt, 2)
+        kit.B(bm, xc + hw * 0.92 - wt, xc + hw * 0.92, yp, yp + bh, zc - hd * 0.92 + wt, zc + hd * 0.92 - wt, 2)
+        # Rolled top rim rails (leaving top open!).
+        kit.B(bm, xc - hw * 0.95, xc + hw * 0.95, yp + bh - 0.035, yp + bh + 0.01, zc - hd * 0.95, zc - hd * 0.95 + 0.05, 2)
+        kit.B(bm, xc - hw * 0.95, xc + hw * 0.95, yp + bh - 0.035, yp + bh + 0.01, zc + hd * 0.95 - 0.05, zc + hd * 0.95, 2)
+        kit.B(bm, xc - hw * 0.95, xc - hw * 0.95 + 0.05, yp + bh - 0.035, yp + bh + 0.01, zc - hd * 0.95 + 0.05, zc + hd * 0.95 - 0.05, 2)
+        kit.B(bm, xc + hw * 0.95 - 0.05, xc + hw * 0.95, yp + bh - 0.035, yp + bh + 0.01, zc - hd * 0.95 + 0.05, zc + hd * 0.95 - 0.05, 2)
+        # Mound of bright stamped steel parts visible inside the open bin.
+        kit.B(bm, xc - hw * 0.80, xc + hw * 0.80, yp + 0.35, yp + bh + 0.04, zc - hd * 0.80, zc + hd * 0.80, 4, bevel=0.025)
+
+
+def _add_rack_run(bm_rack, bm_deck, bm_load, x0, z0, nbays, bay_len, depth, levels, height, axis, face_axis, rng):
+    """Build a selective pallet rack run along axis ('x' or 'z') with blue uprights, orange beams, wire decks & loads."""
+    if axis == "z":
+        # Runs along -z from z0; x0 is the back face, x1 is the front face.
+        x_back = x0
+        x_front = x0 + (depth if face_axis == "+x" else -depth)
+        xa_r, xb_r = min(x_back, x_front), max(x_back, x_front)
+        zs = [z0 - k * (bay_len + 0.08) for k in range(nbays + 1)]
+        for zf in zs:
+            for xx in (x_back, x_front):
+                kit.B(bm_rack, xx - 0.04, xx + 0.04, 0.0, height, zf - 0.04, zf + 0.04, 0)
+                kit.B(bm_rack, xx - 0.09, xx + 0.09, 0.0, 0.01, zf - 0.07, zf + 0.07, 0)
+            y = 0.30
+            up = True
+            while y < height - 0.6:
+                a = (x_front, y) if up else (x_back, y)
+                b = (x_back, y + 0.65) if up else (x_front, y + 0.65)
+                gw.bm_cyl(bm_rack, (a[0], a[1], zf), (b[0], b[1], zf), 0.015, mat=0, segs=5)
+                y += 0.65
+                up = not up
+        for zf in (zs[0], zs[-1]):
+            kit.B(bm_rack, x_front - 0.11, x_front + 0.11, 0.0, 0.55, zf - 0.09, zf + 0.09, 2)
+        for k in range(nbays):
+            za, zb = zs[k] - 0.04, zs[k + 1] + 0.04
+            for yl in levels:
+                for xx in (x_back, x_front):
+                    kit.B(bm_rack, xx - 0.028, xx + 0.028, yl - 0.11, yl, zb, za, 1)
+                mesh_quads(bm_deck, [((xb_r, yl + 0.002, za), (xa_r, yl + 0.002, za), (xa_r, yl + 0.002, zb), (xb_r, yl + 0.002, zb))], cell=0.4)
+            xc = (x_back + x_front) * 0.5
+            for li, yl in enumerate([0.0] + levels):
+                for j in range(2):
+                    zc = zs[k] - 0.04 - bay_len * (0.25 + 0.5 * j)
+                    if li == len(levels) and rng.random() < 0.25:
+                        continue
+                    _add_rack_load(bm_load, xc, yl + (0.004 if li else 0.0), zc, face_axis, rng, swap_xz=False)
+    else:
+        # Runs along +x from x0; z0 is the back face, z1 is the front face.
+        z_back = z0
+        z_front = z0 + (depth if face_axis == "+z" else -depth)
+        za_r, zb_r = min(z_back, z_front), max(z_back, z_front)
+        xs = [x0 + k * (bay_len + 0.08) for k in range(nbays + 1)]
+        for xf in xs:
+            for zz in (z_back, z_front):
+                kit.B(bm_rack, xf - 0.04, xf + 0.04, 0.0, height, zz - 0.04, zz + 0.04, 0)
+                kit.B(bm_rack, xf - 0.07, xf + 0.07, 0.0, 0.01, zz - 0.09, zz + 0.09, 0)
+            y = 0.30
+            up = True
+            while y < height - 0.6:
+                a = (z_front, y) if up else (z_back, y)
+                b = (z_back, y + 0.65) if up else (z_front, y + 0.65)
+                gw.bm_cyl(bm_rack, (xf, a[1], a[0]), (xf, b[1], b[0]), 0.015, mat=0, segs=5)
+                y += 0.65
+                up = not up
+        for xf in (xs[0], xs[-1]):
+            kit.B(bm_rack, xf - 0.09, xf + 0.09, 0.0, 0.55, z_front - 0.11, z_front + 0.11, 2)
+        for k in range(nbays):
+            xa, xb = xs[k] + 0.04, xs[k + 1] - 0.04
+            for yl in levels:
+                for zz in (z_back, z_front):
+                    kit.B(bm_rack, xa, xb, yl - 0.11, yl, zz - 0.028, zz + 0.028, 1)
+                mesh_quads(bm_deck, [((xa, yl + 0.002, za_r), (xb, yl + 0.002, za_r), (xb, yl + 0.002, zb_r), (xa, yl + 0.002, zb_r))], cell=0.4)
+            zc = (z_back + z_front) * 0.5
+            for li, yl in enumerate([0.0] + levels):
+                for j in range(2):
+                    xc = xs[k] + 0.04 + bay_len * (0.25 + 0.5 * j)
+                    if li == len(levels) and rng.random() < 0.22:
+                        continue
+                    _add_rack_load(bm_load, xc, yl + (0.004 if li else 0.0), zc, face_axis, rng, swap_xz=True)
+
+
+def build_industrial_density(m, root):
+    """Populate the vast stamping bay with heavy pallet racking, die staging, raw coils, oil drum containment,
+    QC inspection bench, self-dumping scrap hoppers, column utilities, OSHA signage, floor weathering,
+    the Staging Drop-Off Bay, and the round industrial factory wall clock."""
+    rng = np.random.default_rng(7717)
+
+    # ------------------------------------------------------------------
+    # 1. Heavy Industrial Selective Pallet Racking (East, North-East, Mid-North Island, West-North, South)
+    # ------------------------------------------------------------------
+    bm_rack_ops = []
+    bm_deck_ops = []
+    bm_load_ops = []
+
+    def _run_spec(x0, z0, nbays, bay_len, depth, levels, height, axis, face_axis):
+        bm_rack_ops.append((x0, z0, nbays, bay_len, depth, levels, height, axis, face_axis))
+
+    # East wall Run A (north-east, 5 bays: z = -45.1..-57.7, x = 24.65..25.85)
+    _run_spec(BX1 - 0.15, -45.1, 5, 2.42, 1.16, [1.55, 3.10, 4.65], 5.45, "z", "-x")
+    # East wall Run B (mid-east, 4 bays: z = -32.2..-42.2, stops well north of Staging Bay & Wall Clock!)
+    _run_spec(BX1 - 0.15, -32.2, 4, 2.42, 1.16, [1.55, 3.10, 4.65], 5.45, "z", "-x")
+    # North-east wall (6 bays: x = 9.6..24.3, z = -60.2..-59.04)
+    _run_spec(9.6, BZ1 + 0.18, 6, 2.36, 1.16, [1.55, 3.10, 4.65], 5.45, "x", "+z")
+    # Mid-north double-sided rack island (x = 3.2..10.7, z = -52.0..-49.7, wide aisles on all 4 sides)
+    _run_spec(3.2, -50.85, 3, 2.42, 1.12, [1.55, 3.10], 4.25, "x", "+z")
+    _run_spec(3.2, -50.85, 3, 2.42, 1.12, [1.55, 3.10], 4.25, "x", "-z")
+    # West-north corner bay (1 bay: z = -56.8..-59.3, x = -25.85..-24.70)
+    _run_spec(BX0 + 0.15, -56.8, 1, 2.42, 1.14, [1.55, 3.10, 4.65], 5.45, "z", "+x")
+    # South wall supply rack (3 bays: x = 8.4..15.8, z = -17.65..-16.55, > 3.8 m clear of all-hands crowd!)
+    _run_spec(8.4, BZ0 - 0.16, 3, 2.38, 1.08, [1.55, 3.10], 3.75, "x", "-z")
+
+    # Build combined rack frames, wire decks, and loads in one pass using canonical gw.new_bm / gw.obj_from_bm.
+    bm_r = gw.new_bm()
+    bm_d = gw.new_bm()
+    bm_l = gw.new_bm()
+    for spec in bm_rack_ops:
+        _add_rack_run(bm_r, bm_d, bm_l, *spec, rng)
+
+    rk_e = gw.obj_from_bm("plant_floor_extra_racks", bm_r, [m["paint"], m["paint"], m["guardy"]], parent=root, smooth_angle=None)
+    kit.tint_mats(rk_e, [pc.hexc("#245694"), pc.hexc("#dd5a18"), (1.0, 1.0, 1.0)],
+                  grime=lambda q: 0.78 + 0.22 * np.clip(q[:, 1] / 2.4, 0.0, 1.0))
+
+    dk_e = gw.obj_from_bm("plant_floor_rack_decks_extra", bm_d, [m["mesh"]], parent=root, smooth_angle=None)
+    pc.tint(dk_e, (0.48, 0.50, 0.52))
+
+    ld_e = gw.obj_from_bm("plant_floor_extra_rack_loads", bm_l,
+                          [m["paint"], m["paint"], m["steel"], m["shrink_wrap"], m["stamped_steel"], m["ind_labels"]],
+                          parent=root, smooth_angle=30)
+    kit.tint_mats(ld_e, [
+        pc.hexc("#8f6e46"),    # 0 wood pallets & crates
+        pc.hexc("#a68458"),    # 1 kraft corrugated gaylords & cartons
+        (0.24, 0.26, 0.29),    # 2 dark wire bins, poly liners & steel straps
+        (1.0, 1.0, 1.0),       # 3 semi-glossy stretch-wrapped kraft cartons
+        (0.82, 0.85, 0.88),    # 4 stamped steel parts inside open bins
+        (1.0, 1.0, 1.0),       # 5 crisp shipping manifest labels
+    ], grime=lambda q: 0.84 + 0.16 * np.clip(q[:, 1] / 3.0, 0.0, 1.0))
+
+    # ------------------------------------------------------------------
+    # 2. Floor-Staged Dies (flanking crane drop lane), Raw Steel Coil Bay & Staged Shipping Skids
+    # ------------------------------------------------------------------
+    def staged_dies_coils(bm):
+        # Two heavy floor-staged stamping dies on thick oak timber cribbing flanking the crane operator lane
+        # (lane x in [-7.8, -5.0] stays 100% open for crane pendant & operator!).
+        for (dx_, dz_, bmat, dw, dd, dh) in ((-10.0, -55.4, 4, 1.48, 1.08, 0.72), (-3.2, -55.6, 5, 1.42, 1.04, 0.68)):
+            for tz in (-dd * 0.34, dd * 0.34):
+                kit.B(bm, dx_ - dw * 0.54, dx_ + dw * 0.54, 0.0, 0.12, dz_ + tz - 0.075, dz_ + tz + 0.075, 2)
+            _add_stamping_die(bm, dx_, 0.12, dz_, dw, dd, dh, mat_shoe=0, mat_body=bmat, mat_pin=6, mat_bolt=1)
+
+        # Raw steel coil storage row along the west-north bay (x = -23.6, z = -46.2..-54.2) + 2 inner coils.
+        coil_specs = [
+            (-23.6, -46.2, 0.64), (-23.6, -48.2, 0.58), (-23.6, -50.2, 0.68),
+            (-23.6, -52.2, 0.54), (-23.6, -54.2, 0.62),
+            (-21.3, -48.2, 0.60), (-21.3, -50.2, 0.56),
+        ]
+        for (cx_, cz_, cw) in coil_specs:
+            # Heavy timber chocks & welded steel coil cradle base.
+            for dz_c in (-0.48, 0.48):
+                kit.B(bm, cx_ - cw * 0.55, cx_ + cw * 0.55, 0.0, 0.16, cz_ + dz_c - 0.11, cz_ + dz_c + 0.11, 2)
+            kit.B(bm, cx_ - cw * 0.60, cx_ + cw * 0.60, 0.0, 0.04, cz_ - 0.62, cz_ + 0.62, 1)
+            kit.coil(bm, cx_, 0.84, cz_, 0.30, 0.76, cw, axis="x")
+
+        # Spare hydraulic decoiler reel / coil cradle staged at (-21.3, -53.2) facing the press line.
+        dcx, dcz = -21.3, -53.2
+        kit.B(bm, dcx - 0.75, dcx + 0.75, 0.0, 0.22, dcz - 0.80, dcz + 0.80, 5)
+        kit.B(bm, dcx - 0.68, dcx + 0.18, 0.22, 1.38, dcz - 0.55, dcz + 0.55, 5, bevel=0.015)
+        kit.C(bm, (dcx + 0.18, 0.96, dcz), (dcx + 0.88, 0.96, dcz), 0.22, 0, segs=18)
+        for ang in (0.0, math.pi * 0.5, math.pi, math.pi * 1.5):
+            kit.B(bm, dcx + 0.22, dcx + 0.84, 0.96 + math.sin(ang) * 0.24 - 0.03, 0.96 + math.sin(ang) * 0.24 + 0.03,
+                  dcz + math.cos(ang) * 0.24 - 0.03, dcz + math.cos(ang) * 0.24 + 0.03, 1)
+
+    sdc = pc.bm_obj("plant_floor_staged_dies_coils", staged_dies_coils,
+                    [m["steel"], m["steel"], m["paint"], m["paint"], m["die"], m["press"], m["stamped_steel"]],
+                    parent=root, smooth_angle=35)
+    kit.tint_mats(sdc, [
+        (0.58, 0.60, 0.62),    # 0 machined steel / coil steel
+        (0.20, 0.22, 0.25),    # 1 dark coil straps / forged bolts / bases
+        pc.hexc("#8c6b43"),    # 2 oak timber cribbing & chocks
+        pc.hexc("#a68458"),    # 3 kraft
+        (1.0, 1.0, 1.0),       # 4 oxblood die paint
+        (1.0, 1.0, 1.0),       # 5 industrial press blue
+        (0.92, 0.94, 0.96),    # 6 polished chrome guide pins
+    ])
+
+    # Two staged floor shipping skids beside the north-east pallet jack (x = 18.2 & 19.8, z = -43.6).
+    def staged_skids(bm):
+        _add_rack_load(bm, 18.2, 0.0, -43.6, "+z", np.random.default_rng(12), swap_xz=True)
+        _add_rack_load(bm, 19.8, 0.0, -43.6, "+z", np.random.default_rng(19), swap_xz=True)
+
+    ss = pc.bm_obj("plant_floor_staged_skids", staged_skids,
+                   [m["paint"], m["paint"], m["steel"], m["shrink_wrap"], m["stamped_steel"], m["ind_labels"]],
+                   parent=root, smooth_angle=30)
+    kit.tint_mats(ss, [pc.hexc("#8f6e46"), pc.hexc("#a68458"), (0.24, 0.26, 0.29), (1.0, 1.0, 1.0), (0.82, 0.85, 0.88), (1.0, 1.0, 1.0)])
+
+    # ------------------------------------------------------------------
+    # 3. 55-Gallon Hydraulic Oil & Stamping Lubricant Drum Spill-Containment Stations (2)
+    # ------------------------------------------------------------------
+    # Materials: 0 yellow spill pallet, 1 dark drain grate, 2 blue oil drum, 3 red lube drum,
+    # 4 dark charcoal coolant drum, 5 steel hand pump & bungs & drip tray, 6 industrial_labels atlas.
+    def drum_stations(bm):
+        stations = [
+            (22.8, -51.2, "-x"),    # East-north bay (clearly visible from main north aisle & Tim's angle)
+            (-24.6, -33.2, "+x"),   # West bay beside decoiler & press feed
+        ]
+        for (sx_, sz_, face_ax) in stations:
+            # High-visibility yellow polyethylene spill-containment pallet + dark drainage grate top.
+            kit.B(bm, sx_ - 0.68, sx_ + 0.68, 0.0, 0.16, sz_ - 0.68, sz_ + 0.68, 0, bevel=0.012)
+            kit.B(bm, sx_ - 0.62, sx_ + 0.62, 0.155, 0.172, sz_ - 0.62, sz_ + 0.62, 1)
+            # Four 55-gallon ribbed steel drums in a 2x2 grid on the spill pallet.
+            drum_defs = [
+                (-0.32, -0.32, 2, 0, True),    # blue hydraulic oil + rotary hand pump
+                (0.32, -0.32, 2, 0, False),    # blue hydraulic oil
+                (-0.32, 0.32, 3, 1, False),    # red stamping lube
+                (0.32, 0.32, 4, 1, False),     # dark charcoal coolant
+            ]
+            for (ox, oz, dmat, lbl_col, has_pump) in drum_defs:
+                dx_, dz_ = sx_ + ox, sz_ + oz
+                # Ribbed 55-gal closed-head drum body sitting on y = 0.172.
+                gw.bm_lathe(bm, (dx_, 0.172, dz_), (0, 1, 0), [
+                    (0.0, 0.0), (0.275, 0.0), (0.285, 0.015), (0.285, 0.28), (0.296, 0.295), (0.296, 0.315),
+                    (0.285, 0.33), (0.285, 0.57), (0.296, 0.585), (0.296, 0.605), (0.285, 0.62), (0.285, 0.86),
+                    (0.292, 0.875), (0.275, 0.88), (0.262, 0.865), (0.0, 0.865)
+                ], mat=dmat, segs=24)
+                # 2-inch and 3/4-inch steel top bungs.
+                kit.C(bm, (dx_ + 0.12, 1.037, dz_), (dx_ + 0.12, 1.062, dz_), 0.032, 5, segs=10)
+                kit.C(bm, (dx_ - 0.14, 1.037, dz_), (dx_ - 0.14, 1.058, dz_), 0.018, 5, segs=8)
+                # Printed drum fluid label facing the aisle.
+                if face_ax == "-x" and ox < 0:
+                    _add_label_quad(bm, dx_ - 0.296, 0.62, dz_, 0.26, 0.24, "-x", 6, lbl_col, 0)
+                elif face_ax == "+x" and ox > 0:
+                    _add_label_quad(bm, dx_ + 0.296, 0.62, dz_, 0.26, 0.24, "+x", 6, lbl_col, 0)
+                if has_pump:
+                    # Vertical steel rotary hand pump + crank handle + curved spout + galvanized drip pan.
+                    px_p = dx_ + 0.12
+                    kit.C(bm, (px_p, 1.06, dz_), (px_p, 1.56, dz_), 0.018, 5, segs=10)
+                    kit.C(bm, (px_p, 1.52, dz_ - 0.05), (px_p, 1.52, dz_ + 0.05), 0.068, 3, segs=14)
+                    kit.C(bm, (px_p, 1.52, dz_ + 0.05), (px_p, 1.66, dz_ + 0.09), 0.010, 5, segs=6)
+                    kit.C(bm, (px_p, 1.66, dz_ + 0.09), (px_p, 1.66, dz_ + 0.17), 0.014, 1, segs=8)
+                    dir_s = -1.0 if face_ax == "-x" else 1.0
+                    gw.bm_tube(bm, [(px_p, 1.52, dz_), (px_p + dir_s * 0.16, 1.54, dz_), (px_p + dir_s * 0.24, 1.38, dz_)], 0.013, mat=5, segs=6)
+                    # Galvanized steel drip pan sitting on top of the drum rim under the spout.
+                    kit.B(bm, dx_ - 0.16, dx_ + 0.16, 1.038, 1.078, dz_ - 0.14, dz_ + 0.14, 5)
+
+    ds_obj = pc.bm_obj("plant_floor_drum_stations", drum_stations,
+                       [m["guardy"], m["plastic"], m["paint"], m["paint"], m["paint"], m["steel"], m["ind_labels"]],
+                       parent=root, smooth_angle=35)
+    kit.tint_mats(ds_obj, [
+        (1.0, 1.0, 1.0),       # 0 yellow spill-containment pallet
+        (0.06, 0.065, 0.07),   # 1 dark grate & pump grip
+        pc.hexc("#21538c"),    # 2 blue hydraulic oil drums
+        pc.hexc("#b5281e"),    # 3 red stamping lube drums
+        pc.hexc("#363b3f"),    # 4 dark charcoal coolant drum
+        (0.70, 0.72, 0.74),    # 5 galvanized steel rotary pump, bungs & drip tray
+        (1.0, 1.0, 1.0),       # 6 crisp fluid labels
+    ])
+
+    # ------------------------------------------------------------------
+    # 4. QC Inspection Bench Station (near column (13, -46) facing Press 4)
+    # ------------------------------------------------------------------
+    # Materials: 0 bench industrial blue-gray steel, 1 hardwood top, 2 black granite surface plate,
+    # 3 bright chrome gauge & fixtures, 4 stamped brackets, 5 red scrap/reject bin,
+    # 6 clipboard QC sheet (ind_labels), 7 overhead glowing work lamp tube.
+    def qc_bench(bm):
+        qx, qz = 15.35, -46.0
+        bw, bd, bh = 2.20, 0.94, 0.88
+        x0, x1, z0, z1 = qx - bw * 0.5, qx + bw * 0.5, qz - bd * 0.5, qz + bd * 0.5
+        # Heavy square-tube legs, cross stretchers, and steel lower shelf.
+        for sx in (x0 + 0.05, x1 - 0.05):
+            for sz in (z0 + 0.05, z1 - 0.05):
+                kit.B(bm, sx - 0.032, sx + 0.032, 0.0, bh, sz - 0.032, sz + 0.032, 0)
+                kit.B(bm, sx - 0.055, sx + 0.055, 0.0, 0.012, sz - 0.055, sz + 0.055, 0)
+        kit.B(bm, x0 + 0.04, x1 - 0.04, 0.22, 0.26, z0 + 0.04, z1 - 0.04, 0)
+        kit.B(bm, x0 - 0.02, x1 + 0.02, bh, bh + 0.05, z0 - 0.02, z1 + 0.02, 1, bevel=0.008)
+        yt = bh + 0.05
+        # Dark polished black granite precision surface plate (left-center of bench).
+        gx0, gx1, gz0, gz1 = qx - 0.92, qx - 0.02, qz - 0.30, qz + 0.30
+        kit.B(bm, gx0, gx1, yt, yt + 0.085, gz0, gz1, 2, bevel=0.006)
+        yg = yt + 0.085
+        # Dial / vernier height gauge standing on the granite surface plate.
+        hx_, hz_ = gx0 + 0.22, qz - 0.10
+        kit.B(bm, hx_ - 0.07, hx_ + 0.07, yg, yg + 0.055, hz_ - 0.055, hz_ + 0.055, 0, bevel=0.006)
+        kit.B(bm, hx_ - 0.012, hx_ + 0.012, yg + 0.055, yg + 0.52, hz_ - 0.008, hz_ + 0.008, 3)
+        kit.B(bm, hx_ - 0.035, hx_ + 0.045, yg + 0.26, yg + 0.33, hz_ - 0.025, hz_ + 0.025, 0)
+        kit.C(bm, (hx_ + 0.01, yg + 0.295, hz_ + 0.025), (hx_ + 0.01, yg + 0.295, hz_ + 0.042), 0.028, 3, segs=14)
+        kit.B(bm, hx_ + 0.03, hx_ + 0.16, yg + 0.285, yg + 0.30, hz_ - 0.006, hz_ + 0.006, 3)
+        # Go/No-Go checking fixture + 3 sample stamped L-brackets lined up on the granite plate.
+        kit.B(bm, gx0 + 0.48, gx0 + 0.78, yg, yg + 0.04, qz - 0.16, qz + 0.08, 3)
+        kit.B(bm, gx0 + 0.52, gx0 + 0.58, yg + 0.04, yg + 0.13, qz - 0.12, qz + 0.04, 0)
+        for k_b in range(3):
+            bracket(bm, (gx0 + 0.42 + k_b * 0.18, yg + 0.004, qz + 0.18), (0.0, 0.0, 0.12 * (k_b - 1)))
+        # Angled QC clipboard on the right side of the bench with crisp UV-mapped inspection log sheet.
+        cx_c, cz_c = qx + 0.52, qz + 0.08
+        kit.B(bm, cx_c - 0.15, cx_c + 0.15, yt, yt + 0.014, cz_c - 0.20, cz_c + 0.20, 1)
+        kit.B(bm, cx_c - 0.07, cx_c + 0.07, yt + 0.014, yt + 0.032, cz_c - 0.19, cz_c - 0.14, 3)
+        _uv_quad(bm, (cx_c - 0.13, yt + 0.016, cz_c + 0.17), (cx_c + 0.13, yt + 0.016, cz_c + 0.17),
+                 (cx_c + 0.13, yt + 0.016, cz_c - 0.15), (cx_c - 0.13, yt + 0.016, cz_c - 0.15), 6, 0.5, 0.0, 1.0, 0.5)
+        # Red plastic scrap / reject bin seated beside the right end of the QC bench (open top with reject brackets inside!).
+        rx_, rz_ = x1 + 0.34, qz
+        kit.B(bm, rx_ - 0.24, rx_ + 0.24, 0.0, 0.04, rz_ - 0.28, rz_ + 0.28, 5)
+        kit.B(bm, rx_ - 0.24, rx_ + 0.24, 0.04, 0.58, rz_ - 0.28, rz_ - 0.25, 5)
+        kit.B(bm, rx_ - 0.24, rx_ + 0.24, 0.04, 0.58, rz_ + 0.25, rz_ + 0.28, 5)
+        kit.B(bm, rx_ - 0.24, rx_ - 0.21, 0.04, 0.58, rz_ - 0.25, rz_ + 0.25, 5)
+        kit.B(bm, rx_ + 0.21, rx_ + 0.24, 0.04, 0.58, rz_ - 0.25, rz_ + 0.25, 5)
+        # Open-top perimeter rim lip (4 separate rails so the interior stays open!).
+        kit.B(bm, rx_ - 0.26, rx_ + 0.26, 0.56, 0.60, rz_ - 0.30, rz_ - 0.245, 5)
+        kit.B(bm, rx_ - 0.26, rx_ + 0.26, 0.56, 0.60, rz_ + 0.245, rz_ + 0.30, 5)
+        kit.B(bm, rx_ - 0.26, rx_ - 0.205, 0.56, 0.60, rz_ - 0.245, rz_ + 0.245, 5)
+        kit.B(bm, rx_ + 0.205, rx_ + 0.26, 0.56, 0.60, rz_ - 0.245, rz_ + 0.245, 5)
+        kit.B(bm, rx_ - 0.19, rx_ + 0.19, 0.05, 0.34, rz_ - 0.22, rz_ + 0.22, 4)
+        for j_r in range(10):
+            bracket(bm, (rx_ + ((j_r % 3) - 1) * 0.09, 0.36 + (j_r // 3) * 0.05, rz_ + ((j_r % 2) - 0.5) * 0.16), (0.3, 0.5, j_r * 1.1))
+        # Overhead QC work-lamp gantry rising from the rear edge of the bench with bright fluorescent tube.
+        for sx in (x0 + 0.12, x1 - 0.12):
+            kit.B(bm, sx - 0.022, sx + 0.022, yt, 2.28, z0 + 0.02, z0 + 0.06, 0)
+            kit.B(bm, sx - 0.022, sx + 0.022, 2.24, 2.28, z0 + 0.04, qz + 0.14, 0)
+        kit.B(bm, x0 + 0.22, x1 - 0.22, 2.18, 2.27, qz - 0.10, qz + 0.16, 0)
+        kit.B(bm, x0 + 0.28, x1 - 0.28, 2.165, 2.185, qz - 0.06, qz + 0.12, 7)
+
+    qc = pc.bm_obj("plant_floor_qc_bench", qc_bench,
+                   [m["paint"], m["paint"], m["granite"], m["steel"], m["stamped_steel"], m["plastic"], m["ind_labels"], m["highbay"]],
+                   parent=root, smooth_angle=35)
+    kit.tint_mats(qc, [
+        pc.hexc("#3a4b5a"),    # 0 bench frame & lamp gantry
+        pc.hexc("#9b794e"),    # 1 butcher-block wood top & clipboard
+        (1.0, 1.0, 1.0),       # 2 black granite surface plate
+        (0.76, 0.78, 0.80),    # 3 stainless gauge & fixture
+        (0.84, 0.86, 0.90),    # 4 stamped steel brackets
+        pc.hexc("#bf241c"),    # 5 red reject bin
+        (1.0, 1.0, 1.0),       # 6 QC inspection log sheet
+        (1.0, 1.0, 1.0),       # 7 overhead lamp glow
+    ])
+
+    # ------------------------------------------------------------------
+    # 5. Self-Dumping Steel Scrap Hoppers behind Line 4 (filled with stamped skeleton scrap)
+    # ------------------------------------------------------------------
+    def scrap_hoppers(bm):
+        hrng = np.random.default_rng(6607)
+        for (hx_, hz_, yaw_h) in ((-10.8, -43.8, 0.08), (2.6, -43.8, -0.05), (10.6, -43.8, 0.10)):
+            F = kit.Frame(hx_, hz_, yaw_h)
+            # Forklift pocket base frame & rocker rails.
+            F.box(bm, -0.58, 0.58, 0.0, 0.035, -0.46, 0.46, 1)
+            for dz_p in (-0.30, 0.30):
+                F.box(bm, -0.56, 0.56, 0.035, 0.14, dz_p - 0.11, dz_p + 0.11, 1)
+                F.box(bm, -0.48, 0.48, 0.14, 0.24, dz_p - 0.04, dz_p + 0.04, 1)
+            # Open-top self-dumping steel hopper body (4 hollow side walls + angled forward dump chute + 4 hollow rim rails).
+            wt = 0.036
+            F.box(bm, -0.54, 0.52, 0.24, 0.28, -0.45, 0.45, 0)                                 # bottom pan
+            F.box(bm, -0.54, -0.54 + wt, 0.28, 0.98, -0.45, 0.45, 0)                           # rear wall
+            F.box(bm, 0.48, 0.52, 0.28, 0.58, -0.45, 0.45, 0)                                  # lower front wall
+            F.box(bm, 0.64, 0.68, 0.54, 0.98, -0.45, 0.45, 0)                                  # upper forward chute lip
+            F.box(bm, 0.48, 0.68, 0.54, 0.58, -0.45, 0.45, 0)                                  # forward chute shelf
+            for sz_w in (-0.45, 0.45 - wt):
+                F.box(bm, -0.54, 0.52, 0.28, 0.98, sz_w, sz_w + wt, 0)
+                F.box(bm, 0.48, 0.68, 0.54, 0.98, sz_w, sz_w + wt, 0)
+            # Open perimeter rolled top rim lip & rear release handle lever.
+            F.box(bm, -0.58, 0.70, 0.95, 1.01, -0.48, -0.42, 0)
+            F.box(bm, -0.58, 0.70, 0.95, 1.01, 0.42, 0.48, 0)
+            F.box(bm, -0.58, -0.50, 0.95, 1.01, -0.42, 0.42, 0)
+            F.box(bm, 0.62, 0.70, 0.95, 1.01, -0.42, 0.42, 0)
+            F.cyl(bm, (-0.56, 0.72, -0.35), (-0.72, 0.88, -0.35), 0.016, 1, segs=8)
+            # Tangled pile of bright stamped steel scrap skeleton strips heaped inside the open hopper cavity.
+            F.box(bm, -0.48, 0.58, 0.62, 0.84, -0.39, 0.39, 2)
+            for _ in range(38):
+                sx_ = float(hrng.uniform(-0.44, 0.56))
+                sz_ = float(hrng.uniform(-0.36, 0.36))
+                sy_ = float(hrng.uniform(0.84, 1.02))
+                c_p = F.p(sx_, sy_, sz_)
+                gw.bm_box(bm, c_p, (float(hrng.uniform(0.14, 0.32)), 0.005, float(hrng.uniform(0.05, 0.14))),
+                          mat=2, rot=Euler(tuple(hrng.uniform(0.0, 6.28, 3))).to_matrix(), uv_scale=1.0)
+
+    sh = pc.bm_obj("plant_floor_scrap_hoppers", scrap_hoppers, [m["paint"], m["steel"], m["stamped_steel"]], parent=root, smooth_angle=30)
+    kit.tint_mats(sh, [pc.hexc("#2d5742"), (0.26, 0.28, 0.30), (0.80, 0.83, 0.86)],
+                  grime=lambda q: 0.75 + 0.25 * np.clip(q[:, 1] / 1.0, 0.0, 1.0))
+
+    # ------------------------------------------------------------------
+    # 6. Column-Mounted Utilities: NEMA Disconnect Boxes, Conduit Drops, Blue Air Drops + Hose Reels, Fire Extinguishers
+    # ------------------------------------------------------------------
+    # Materials: 0 NEMA gray disconnect box, 1 galvanized conduit steel, 2 blue compressed-air pipe,
+    # 3 yellow hose reel, 4 extinguisher glossy red, 5 brass fittings/valve, 6 black rubber hose, 7 ext label.
+    def col_utilities(bm):
+        for cx_ in (-13.0, 0.0, 13.0):
+            for cz_ in (-26.0, -46.0):
+                # Electrical NEMA disconnect box + vertical conduit drop on the east (+x) side of each column.
+                kit.B(bm, cx_ + 0.18, cx_ + 0.32, 1.42, 1.90, cz_ - 0.14, cz_ + 0.14, 0, bevel=0.008)
+                kit.B(bm, cx_ + 0.32, cx_ + 0.35, 1.62, 1.76, cz_ + 0.08, cz_ + 0.13, 3)  # yellow handle plate
+                kit.B(bm, cx_ + 0.34, cx_ + 0.38, 1.66, 1.74, cz_ + 0.09, cz_ + 0.12, 4)  # red disconnect lever
+                kit.C(bm, (cx_ + 0.24, 1.90, cz_ - 0.06), (cx_ + 0.24, 7.65, cz_ - 0.06), 0.020, 1, segs=8)
+                kit.C(bm, (cx_ + 0.24, 1.90, cz_ + 0.06), (cx_ + 0.24, 7.65, cz_ + 0.06), 0.015, 1, segs=8)
+                # Blue compressed-air drop pipe + brass regulator + yellow retractable hose reel on west (-x) side.
+                kit.C(bm, (cx_ - 0.23, 1.32, cz_ + 0.04), (cx_ - 0.23, 6.85, cz_ + 0.04), 0.016, 2, segs=8)
+                kit.B(bm, cx_ - 0.28, cx_ - 0.19, 1.46, 1.62, cz_ - 0.01, cz_ + 0.09, 5)
+                kit.C(bm, (cx_ - 0.30, 2.08, cz_), (cx_ - 0.18, 2.08, cz_), 0.17, 3, segs=18)
+                kit.C(bm, (cx_ - 0.31, 2.08, cz_), (cx_ - 0.17, 2.08, cz_), 0.05, 6, segs=12)
+                gw.bm_tube(bm, [(cx_ - 0.24, 1.92, cz_ - 0.06), (cx_ - 0.26, 1.56, cz_ - 0.09), (cx_ - 0.24, 1.24, cz_ - 0.04)], 0.010, mat=6, segs=6)
+
+        # Red fire extinguisher stations on 4 interior columns + East wall gap + North wall.
+        ext_spots = [
+            (-13.0, -26.0 + 0.26, "+z"),
+            (13.0, -26.0 + 0.26, "+z"),
+            (0.0, -46.0 + 0.26, "+z"),
+            (13.0, -46.0 + 0.26, "+z"),
+            (BX1 - 0.11, -43.7, "-x"),
+            (4.7, BZ1 + 0.11, "+z"),
+        ]
+        for (ex_, ez_, dir_f) in ext_spots:
+            # Red cylinder tank (y = 0.88..1.46), brass valve & squeeze lever, black rubber nozzle hose, white label.
+            gw.bm_lathe(bm, (ex_, 0.88, ez_), (0, 1, 0), [
+                (0.0, 0.0), (0.072, 0.0), (0.078, 0.03), (0.078, 0.44), (0.064, 0.51), (0.025, 0.54), (0.0, 0.54)
+            ], mat=4, segs=18)
+            kit.C(bm, (ex_, 1.42, ez_), (ex_, 1.50, ez_), 0.020, 5, segs=10)
+            kit.B(bm, ex_ - 0.015, ex_ + 0.075, 1.49, 1.52, ez_ - 0.012, ez_ + 0.012, 5)
+            kit.B(bm, ex_ - 0.015, ex_ + 0.070, 1.45, 1.47, ez_ - 0.010, ez_ + 0.010, 1)
+            gw.bm_tube(bm, [(ex_, 1.46, ez_), (ex_ - 0.09, 1.38, ez_), (ex_ - 0.09, 1.00, ez_)], 0.011, mat=6, segs=6)
+            # Crisp extinguisher label band on front of cylinder.
+            if dir_f == "+z":
+                _uv_quad(bm, (ex_ - 0.055, 1.02, ez_ + 0.080), (ex_ + 0.055, 1.02, ez_ + 0.080),
+                         (ex_ + 0.055, 1.24, ez_ + 0.080), (ex_ - 0.055, 1.24, ez_ + 0.080), 7)
+            else:
+                _uv_quad(bm, (ex_ - 0.080, 1.02, ez_ - 0.055), (ex_ - 0.080, 1.02, ez_ + 0.055),
+                         (ex_ - 0.080, 1.24, ez_ + 0.055), (ex_ - 0.080, 1.24, ez_ - 0.055), 7)
+
+    cu = pc.bm_obj("plant_floor_column_utilities", col_utilities,
+                   [m["paint"], m["steel"], m["paint"], m["guardy"], m["ext_red"], m["brass"], m["rubber_black"], m["ext_label"]],
+                   parent=root, smooth_angle=35)
+    kit.tint_mats(cu, [
+        pc.hexc("#808582"),    # 0 NEMA gray disconnect box
+        (0.62, 0.64, 0.66),    # 1 galvanized conduit
+        pc.hexc("#2268a8"),    # 2 blue shop-air pipe
+        (1.0, 1.0, 1.0),       # 3 yellow hose reel & handle plate
+        (1.0, 1.0, 1.0),       # 4 glossy red extinguisher
+        (1.0, 1.0, 1.0),       # 5 brass valve & regulator
+        (1.0, 1.0, 1.0),       # 6 black rubber hose
+        (1.0, 1.0, 1.0),       # 7 extinguisher label
+    ])
+
+    # ------------------------------------------------------------------
+    # 7. Crisp 1990s OSHA & Plant Signage Plaques on Walls and Columns (2x4 atlas)
+    # ------------------------------------------------------------------
+    def osha_signs(bm):
+        def place_sign(cx_, cy_, cz_, sw, sh, face_ax, col_i, row_i):
+            u0, u1 = col_i * 0.5, (col_i + 1) * 0.5
+            v1 = 1.0 - row_i * 0.25
+            v0 = v1 - 0.25
+            hw, hh = sw * 0.5, sh * 0.5
+            t_b = 0.010
+            if face_ax == "+z":
+                kit.B(bm, cx_ - hw, cx_ + hw, cy_ - hh, cy_ + hh, cz_, cz_ + t_b, 0)
+                _uv_quad(bm, (cx_ - hw, cy_ - hh, cz_ + t_b + 0.002), (cx_ + hw, cy_ - hh, cz_ + t_b + 0.002),
+                         (cx_ + hw, cy_ + hh, cz_ + t_b + 0.002), (cx_ - hw, cy_ + hh, cz_ + t_b + 0.002), 1, u0, v0, u1, v1)
+            elif face_ax == "-z":
+                kit.B(bm, cx_ - hw, cx_ + hw, cy_ - hh, cy_ + hh, cz_ - t_b, cz_, 0)
+                _uv_quad(bm, (cx_ + hw, cy_ - hh, cz_ - t_b - 0.002), (cx_ - hw, cy_ - hh, cz_ - t_b - 0.002),
+                         (cx_ - hw, cy_ + hh, cz_ - t_b - 0.002), (cx_ + hw, cy_ + hh, cz_ - t_b - 0.002), 1, u0, v0, u1, v1)
+            elif face_ax == "+x":
+                kit.B(bm, cx_, cx_ + t_b, cy_ - hh, cy_ + hh, cz_ - hw, cz_ + hw, 0)
+                _uv_quad(bm, (cx_ + t_b + 0.002, cy_ - hh, cz_ + hw), (cx_ + t_b + 0.002, cy_ - hh, cz_ - hw),
+                         (cx_ + t_b + 0.002, cy_ + hh, cz_ - hw), (cx_ + t_b + 0.002, cy_ + hh, cz_ + hw), 1, u0, v0, u1, v1)
+            else:  # "-x"
+                kit.B(bm, cx_ - t_b, cx_, cy_ - hh, cy_ + hh, cz_ - hw, cz_ + hw, 0)
+                _uv_quad(bm, (cx_ - t_b - 0.002, cy_ - hh, cz_ - hw), (cx_ - t_b - 0.002, cy_ - hh, cz_ + hw),
+                         (cx_ - t_b - 0.002, cy_ + hh, cz_ + hw), (cx_ - t_b - 0.002, cy_ + hh, cz_ - hw), 1, u0, v0, u1, v1)
+
+        # North wall large high-visibility department & bay headers (right in Tim's wide view!).
+        place_sign(-6.6, 4.10, BZ1 + 0.02, 2.40, 1.15, "+z", 0, 2)   # DIE STORAGE (above die racks under crane)
+        place_sign(-17.5, 4.10, BZ1 + 0.02, 1.80, 0.88, "+z", 0, 1)  # CAUTION FORKLIFT TRAFFIC
+        place_sign(7.0, 3.85, BZ1 + 0.02, 2.10, 1.00, "+z", 1, 1)    # LINE 4 - STAMPING
+        place_sign(4.7, 2.12, BZ1 + 0.02, 0.56, 0.34, "+z", 1, 3)    # FIRE EXTINGUISHER (north wall)
+        # East wall signage (clearly visible from Press 4, Staging Bay, and north aisle).
+        place_sign(BX1 - 0.02, 2.15, -43.7, 0.62, 0.36, "-x", 1, 3)  # FIRE EXTINGUISHER in rack gap
+        place_sign(BX1 - 0.02, 3.85, -43.7, 1.65, 0.80, "-x", 0, 1)  # CAUTION FORKLIFT TRAFFIC
+        place_sign(BX1 - 0.02, 2.05, -30.6, 1.10, 0.54, "-x", 1, 2)  # KEEP AISLE CLEAR near staging
+        # West wall signage.
+        place_sign(BX0 + 0.02, 3.85, -42.0, 1.80, 0.88, "+x", 0, 1)  # CAUTION FORKLIFT TRAFFIC
+        place_sign(BX0 + 0.02, 3.85, -32.0, 1.60, 0.78, "+x", 0, 0)  # HEARING PROTECTION REQUIRED
+        # South wall near entrance doors.
+        place_sign(2.1, 2.05, BZ0 - 0.02, 0.92, 0.46, "-z", 1, 0)    # SAFETY GLASSES BEYOND THIS POINT
+        # Interior column plaques (facing aisles & work zones).
+        place_sign(-13.0, 2.15, -26.0 + 0.19, 0.54, 0.30, "+z", 1, 3)  # FIRE EXTINGUISHER
+        place_sign(13.0, 2.15, -26.0 + 0.19, 0.54, 0.30, "+z", 1, 3)   # FIRE EXTINGUISHER
+        place_sign(0.0, 2.15, -46.0 + 0.19, 0.54, 0.30, "+z", 1, 3)    # FIRE EXTINGUISHER
+        place_sign(13.0, 2.15, -46.0 + 0.19, 0.54, 0.30, "+z", 1, 3)   # FIRE EXTINGUISHER
+        place_sign(13.0, 2.65, -46.0 + 0.19, 0.72, 0.38, "+z", 0, 3)   # QUALITY CONTROL (right beside QC bench!)
+        place_sign(0.0, 2.65, -46.0 + 0.19, 0.72, 0.38, "+z", 0, 1)    # CAUTION FORKLIFT TRAFFIC
+        place_sign(0.0, 2.15, -26.0 + 0.19, 0.70, 0.36, "+z", 1, 0)    # SAFETY GLASSES BEYOND THIS POINT
+        place_sign(-13.0, 2.65, -46.0 + 0.19, 0.72, 0.38, "+z", 1, 2)  # KEEP AISLE CLEAR
+
+    os_obj = pc.bm_obj("plant_floor_osha_signs", osha_signs, [m["steel"], m["osha_signs"]], parent=root, smooth_angle=None)
+    kit.tint_mats(os_obj, [(0.24, 0.25, 0.27), (1.0, 1.0, 1.0)])
+
+    # ------------------------------------------------------------------
+    # 8. Floor Weathering, Concrete Control Joints, Tire Scuffs, Anti-Fatigue Mats,
+    #    Die-Change Hatching, Press 4 Pallet-Jack Parking Box & Staging Drop-Off Bay
+    # ------------------------------------------------------------------
+    # Materials: 0 dark saw-cut concrete joint, 1 forklift tire scuffs (alpha), 2 safety yellow paint,
+    # 3 dark charcoal hazard stripe / rubber anti-fatigue mat, 4 STAGING floor stencil (alpha).
+    def floor_weathering(bm):
+        # Concrete expansion/control joint grid lines (4 m spacing across bay, skipping inside carpeted office).
+        for xj in np.arange(-24.0, 25.0, 4.0):
+            z_end = OFFICE[3] - 0.2 if xj >= OFFICE[0] - 0.2 else BZ0 - 0.1
+            pc.bm_strip_on_ground(bm, (xj, BZ1 + 0.1), (xj, z_end), 0.018, 0.0025, mat=0)
+        for zj in np.arange(-58.0, -17.0, 4.0):
+            x_end = OFFICE[0] - 0.2 if zj >= OFFICE[3] - 0.2 else BX1 - 0.1
+            pc.bm_strip_on_ground(bm, (BX0 + 0.1, zj), (x_end, zj), 0.018, 0.0025, mat=0)
+
+        # Forklift rubber tire scuff strips along major traffic aisles (+y upward normal).
+        def scuff_strip(x0, z0, x1, z1, width=1.15):
+            dx_, dz_ = x1 - x0, z1 - z0
+            ln = math.hypot(dx_, dz_)
+            nx_, nz_ = dz_ / ln * width * 0.5, -dx_ / ln * width * 0.5
+            y_s = 0.0032
+            _uv_quad(bm, (x0 - nx_, y_s, z0 - nz_), (x1 - nx_, y_s, z1 - nz_),
+                     (x1 + nx_, y_s, z1 + nz_), (x0 + nx_, y_s, z0 + nz_), 1)
+
+        scuff_strip(-22.0, -40.8, 22.0, -40.8, 1.25)   # north main forklift aisle
+        scuff_strip(-16.0, -47.8, 21.0, -47.8, 1.15)   # mid-north bay lane
+        scuff_strip(-17.0, -29.6, 18.0, -29.6, 1.25)   # south main aisle
+        scuff_strip(-18.6, -28.0, -18.6, -19.0, 1.10)  # west forklift patrol loop
+        scuff_strip(20.2, -34.2, 22.8, -28.4, 0.95)    # Press 4 to Staging roll path
+
+        # Yellow/black safety zone border around the Die-Change Crane Drop Zone (x in [-11.5, -1.5], z in [-57.0, -54.0]).
+        def safety_box(x0, x1, z0, z1, w_line=0.10, hatch_corners=False):
+            y_l = 0.0042
+            pc.bm_strip_on_ground(bm, (x0, z0), (x1, z0), w_line, y_l, mat=2)
+            pc.bm_strip_on_ground(bm, (x0, z1), (x1, z1), w_line, y_l, mat=2)
+            pc.bm_strip_on_ground(bm, (x0, z0), (x0, z1), w_line, y_l, mat=2)
+            pc.bm_strip_on_ground(bm, (x1, z0), (x1, z1), w_line, y_l, mat=2)
+            if hatch_corners:
+                # Alternating black hash marks along the yellow border for classic industrial staging bay look.
+                for tx in np.arange(x0 + 0.16, x1 - 0.12, 0.36):
+                    pc.bm_strip_on_ground(bm, (tx, z0), (tx + 0.16, z0), w_line * 1.02, y_l + 0.0005, mat=3)
+                    pc.bm_strip_on_ground(bm, (tx, z1), (tx + 0.16, z1), w_line * 1.02, y_l + 0.0005, mat=3)
+                for tz in np.arange(z0 + 0.16, z1 - 0.12, 0.36):
+                    pc.bm_strip_on_ground(bm, (x0, tz), (x0, tz + 0.16), w_line * 1.02, y_l + 0.0005, mat=3)
+                    pc.bm_strip_on_ground(bm, (x1, tz), (x1, tz + 0.16), w_line * 1.02, y_l + 0.0005, mat=3)
+
+        safety_box(-11.5, -1.5, -57.0, -54.0, w_line=0.11, hatch_corners=True)
+        # Clear yellow-striped STAGING Drop-Off Bay (2.4 x 2.4 m, x in [21.6, 24.0], z in [-29.6, -27.2],
+        # ~7.1 m southeast of Press 4's tub with straight roll path and direct view up to the 9:00 wall clock!).
+        safety_box(21.6, 24.0, -29.6, -27.2, w_line=0.12, hatch_corners=True)
+        # Crisp worn yellow STAGING stencil painted flat inside the bay (+y upward normal, readable facing east).
+        _uv_quad(bm, (22.35, 0.0046, -29.25), (22.35, 0.0046, -27.55),
+                 (23.15, 0.0046, -27.55), (23.15, 0.0046, -29.25), 4)
+        # Clear dashed yellow outline for Press 4's interactive hand pallet jack parking spot (x in [19.2, 20.9], z in [-32.7, -31.0]).
+        safety_box(19.2, 20.9, -32.7, -31.0, w_line=0.07, hatch_corners=False)
+
+        # Dark ribbed anti-fatigue & oil-absorbent rubber runner mats beside Presses 1-4, QC bench, and north workbench.
+        mats = [
+            (-11.4, -10.1, LINE_Z + 1.55, LINE_Z + 2.35),
+            (-3.9, -2.6, LINE_Z + 1.55, LINE_Z + 2.35),
+            (3.6, 4.9, LINE_Z + 1.55, LINE_Z + 2.35),
+            (11.1, 12.4, LINE_Z + 1.55, LINE_Z + 2.35),
+            (14.35, 16.35, -45.42, -44.72),
+            (5.6, 8.2, BZ1 + 1.08, BZ1 + 1.75),
+        ]
+        for (mx0, mx1, mz0, mz1) in mats:
+            kit.B(bm, mx0, mx1, 0.0, 0.015, mz0, mz1, 3, bevel=0.005)
+
+    fw = pc.bm_obj("plant_floor_floor_weathering", floor_weathering,
+                   [m["paint"], m["tire_scuffs"], m["paint"], m["rubber_black"], m["staging_stencil"]],
+                   parent=root, smooth_angle=None)
+    kit.tint_mats(fw, [(0.16, 0.16, 0.15), (1.0, 1.0, 1.0), pe.C["yellow"], (1.0, 1.0, 1.0), (1.0, 1.0, 1.0)])
+    # Marker for the Staging Drop-Off Bay center (facing +x toward the wall clock!).
+    pc.marker("plant_floor_staging_bay", (22.8, 0.0, -28.4), -90.0, parent=root,
+              extras={"note": "Staging Drop-Off Bay southeast of Press 4, facing the east wall clock"})
+
+    # ------------------------------------------------------------------
+    # 9. Large High-Contrast Round Industrial Factory Wall Clock (showing exact 9:00)
+    #    Mounted on the east wall at (25.92, 3.45, -28.4), facing -x directly toward Staging Bay.
+    # ------------------------------------------------------------------
+    ck_x, ck_y, ck_z = BX1 - 0.02, 3.45, -28.4
+    ck_r = 0.37
+
+    def wall_clock(bm):
+        # Deep dark-charcoal spun-steel bezel drum + inner chrome trim ring.
+        gw.bm_lathe(bm, (ck_x, ck_y, ck_z), (-1, 0, 0), [
+            (0.0, 0.0), (ck_r + 0.025, 0.0), (ck_r + 0.025, 0.095), (ck_r + 0.010, 0.112),
+            (ck_r - 0.012, 0.112), (ck_r - 0.012, 0.088), (0.0, 0.088)
+        ], mat=0, segs=36)
+        gw.bm_lathe(bm, (ck_x - 0.090, ck_y, ck_z), (-1, 0, 0), [
+            (ck_r - 0.018, 0.0), (ck_r - 0.002, 0.0), (ck_r - 0.002, 0.018), (ck_r - 0.018, 0.018), (ck_r - 0.018, 0.0)
+        ], mat=1, segs=36)
+        # Crisp UV-mapped 36-sided circular clock dial inset cleanly inside the chrome ring (facing -x, non-mirrored:
+        # looking east toward +x, left is -z (9 o'clock), right is +z (3 o'clock), up is +y (12 o'clock)).
+        r_d = ck_r - 0.014
+        xf = ck_x - 0.092
+        uv = bm.loops.layers.uv.verify()
+        segs_d = 36
+        verts_d = [bm.verts.new(gw.g2b(xf, ck_y + r_d * math.sin(a), ck_z + r_d * math.cos(a)))
+                   for a in (k * 2.0 * math.pi / segs_d for k in range(segs_d))]
+        f_dial = bm.faces.new(verts_d)
+        f_dial.material_index = 2
+        for k, lp in enumerate(f_dial.loops):
+            a = k * 2.0 * math.pi / segs_d
+            lp[uv].uv = (0.5 + 0.485 * math.cos(a), 0.5 + 0.485 * math.sin(a))
+
+    wc_obj = pc.bm_obj("plant_floor_wall_clock", wall_clock, [m["paint"], m["steel"], m["wall_clock_face"]], parent=root, smooth_angle=35)
+    kit.tint_mats(wc_obj, [(0.11, 0.12, 0.13), (0.76, 0.78, 0.80), (1.0, 1.0, 1.0)])
+
+    # Clock hands set to exact 9:00: bold black hour hand straight left (-z), bold black minute hand straight up (+y),
+    # slender red second hand straight up (+y), and central dark boss.
+    def wall_clock_hands(bm):
+        xh = ck_x - 0.100
+        # Hour hand pointing straight left (-z, 9 o'clock): length 0.19 m + counterweight tail +z.
+        kit.B(bm, xh - 0.005, xh + 0.002, ck_y - 0.016, ck_y + 0.016, ck_z - 0.195, ck_z + 0.045, 0)
+        # Minute hand pointing straight up (+y, 12 o'clock): length 0.275 m + counterweight tail -y.
+        kit.B(bm, xh - 0.008, xh - 0.002, ck_y - 0.055, ck_y + 0.278, ck_z - 0.011, ck_z + 0.011, 0)
+        # Slender red sweep second hand at 12 o'clock + central cap nut.
+        kit.B(bm, xh - 0.012, xh - 0.008, ck_y - 0.068, ck_y + 0.295, ck_z - 0.004, ck_z + 0.004, 1)
+        kit.C(bm, (xh + 0.004, ck_y, ck_z), (xh - 0.016, ck_y, ck_z), 0.020, 0, segs=14)
+
+    wch = pc.bm_obj("plant_floor_wall_clock_hands", wall_clock_hands, [m["plastic"], m["ext_red"]], parent=root, smooth_angle=None)
+    kit.tint_mats(wch, [(0.02, 0.02, 0.025), (1.0, 1.0, 1.0)])
 
 
 # ---------------------------------------------------------------------------
@@ -2311,8 +3583,10 @@ def write_contract():
                           "plant_floor_office_wall_things", "plant_floor_office_clock_face",
                           "plant_floor_office_clock_hands", "plant_floor_office_ceiling", "plant_floor_office_carpet",
                           "plant_floor_office_crt_screen", "plant_floor_office_notices", "plant_floor_office_corkboard", "plant_floor_office_blind",
-                          "plant_floor_line_sign_board", "plant_floor_scrap_chutes", "plant_floor_crane", "plant_floor_bus_duct",
-                          "plant_floor_rack_decks"]
+                          "plant_floor_line_sign_board", "plant_floor_scrap_chutes", "plant_floor_crane", "plant_floor_crane_pendant",
+                          "plant_floor_bus_duct", "plant_floor_rack_decks", "plant_floor_rack_decks_extra",
+                          "plant_floor_column_utilities", "plant_floor_osha_signs", "plant_floor_floor_weathering",
+                          "plant_floor_wall_clock", "plant_floor_wall_clock_hands"]
                          # Door pivots (their leaves report the pivot's name): the runtime blocks doorways with the doors'
                          # dynamic boxes.
                          + ["plant_floor_office_door", "plant_floor_entrance_door_l", "plant_floor_entrance_door_r"],
@@ -2347,6 +3621,7 @@ def main():
     build_office(m, root)
     build_details(m, root)
     build_bay(m, root)
+    build_industrial_density(m, root)
     build_allhands(m, root)
     pc.center_origins(["plant_floor_tub"])  # the story drops finished brackets into it
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
