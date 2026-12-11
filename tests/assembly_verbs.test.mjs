@@ -85,6 +85,16 @@ test("a press fit needs a sustained push through its interference and seats only
   assert.ok(seen.includes("seat"));
 });
 
+test("a seated press fit taken in a still hand stays on its seat, and comes off only when the hand pulls", () => {
+  for (const idx of [6, 16]) { // a plain press, and the dome cap with its return spring
+    const fit = fitFor(idx);
+    const st = verbs.createEngageState(fit, true);
+    const seen = run(fit, st, 60, { alongTarget: st.along });
+    assert.ok(st.seated && st.along === 0 && !seen.includes("unseat"), `part ${idx} held still stays seated`);
+    assert.ok(run(fit, st, 60, { alongTarget: 0.03 }).includes("unseat"), `part ${idx} pulled comes off`);
+  }
+});
+
 test("a part offered wrong end first stops at the mouth; an insert slides home and pulls back out", () => {
   const fit = fitFor(5);
   const st = verbs.createEngageState(fit, false);

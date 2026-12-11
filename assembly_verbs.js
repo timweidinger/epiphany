@@ -177,8 +177,9 @@
     settleTilt(0);
     if (fit.verb === "press") {
       const zone = fit.interference || 0.01;
-      if (st.along > zone + 1e-9 || target >= st.along) {
-        // Free slide up to the start of the interference.
+      if (st.along > zone + 1e-9 || target > st.along + 1e-9) {
+        // Free slide up to the start of the interference, or back out when the hand pulls. A hand that holds still
+        // (target where the part is, as when a seated part is taken) leaves it where it is.
         st.along = follow(st.along, Math.max(target, zone), dt, T.followRate);
         if (st.along <= zone + 0.0008 && target < zone && !st.touched) { st.touched = true; ev.push({ type: "contact" }); }
         if (st.along > zone + 0.002) st.touched = false;
