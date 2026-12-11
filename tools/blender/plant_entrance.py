@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """
-Epiphany prologue: inside Halvorsen Stamping (Blender 5.2). This first slice is the entrance: the entry hall with
-the time clock and card racks, the corridor to the press floor, and glimpses of the break room and locker room.
+Epiphany prologue: inside Halvorsen Stamping (Blender 5.2): the entry hall, the corridor to the press floor with
+the break room and the women's locker room off it, and the locker corridor east to the men's locker room, where
+Roger's locker is. The walk from the lot door to his locker is about 33 m (24 s at the walker's 1.4 m/s); the way
+back passes the time clock on the main corridor just before the floor doors.
 
 Run:   blender --background --python tools/blender/plant_entrance.py
 Writes assets/plant_entrance.glb and assets/plant_entrance.json.
@@ -17,7 +19,7 @@ import os
 import sys
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -33,7 +35,7 @@ EXT_IN = -0.2                  # inside face of the exterior wall
 HALL = (-2.0, 2.0, EXT_IN, -4.2)          # entry hall x0, x1, z0, z1
 COR = (-1.0, 1.0, -4.2, -16.2)            # corridor
 BREAK = (-8.0, -1.0, -4.2, -11.0)          # break room
-LOCKER = (1.0, 8.0, -4.2, -9.0)            # locker room
+LOCKER = (1.0, 8.0, -4.2, -9.0)            # women's locker room (its door stays shut)
 DOOR_W, DOOR_H, OPEN_W, OPEN_H = 0.914, 2.134, 1.016, 2.184
 FLOOR_DOORS_Z = -16.2
 
@@ -310,7 +312,34 @@ def join(objs, name, parent):
 BREAK_DOOR_Z, BREAK_WIN = -6.0, (-9.7, -7.3, 1.0, 2.1)
 LOCKER_DOOR_Z = -5.8
 WEST_DOORS = [("MEN", -12.6), ("FIRST AID", -14.9)]
-EAST_DOORS = [("TRAINING", -10.4), ("MAINTENANCE", -14.2)]
+EAST_DOORS = [("MAINTENANCE", -14.75)]
+# The locker corridor: a cased opening off the main corridor's east wall, then 18 m east to the men's locker room.
+# SIDE holds its clear faces (x0, x1, south z, north z); SIDE_DOORS (label, x, +1 south wall / -1 north wall).
+SIDE = (1.0, 18.8, -10.6, -12.4)
+SIDE_Z, SIDE_OPEN_H = -11.5, 2.25
+SIDE_DOORS = [("ELECTRICAL", 4.5, -1), ("TRAINING", 10.0, 1), ("JANITOR", 12.8, -1), ("STORAGE", 15.4, 1)]
+EXT_X = 6.5                                  # extinguisher on the corridor's south wall
+# Men's locker room (clear faces). The old room off the main corridor (LOCKER) is the women's, its door shut.
+LKR = (19.0, 29.0, -7.8, -16.8)
+SHOWER_DOOR_Z = -9.6
+LK_W, LK_D, LK_H, LK_BASE = 0.3048, 0.4572, 1.8288, 0.1524    # 12 x 18 x 72 in lockers on a 6 in base
+ROW_X0, ROW_N, AISLE = 21.0, 18, 2.0
+SHELF_Y = 1.58
+R1_ZF = LKR[2] - LK_D - 0.01                 # front of the bank on the south wall (faces -z)
+I1_ZF = R1_ZF - AISLE                        # island 1, south face (faces +z); its north face is 2 * LK_D behind
+I2_ZF = I1_ZF - 2 * LK_D - AISLE             # island 2, south face: Roger's aisle is between the islands
+LOCKER_BANKS = [("r1", R1_ZF, -1), ("i1s", I1_ZF, 1), ("i1n", I1_ZF - 2 * LK_D, -1), ("i2s", I2_ZF, 1), ("i2n", I2_ZF - 2 * LK_D, -1)]
+BANK_NUMBERS = {"r1": 1101, "i1s": 1122, "i1n": 1161, "i2s": 1140, "i2n": 1182}
+ROGER_LOCKER, ROGER_LABEL = ("i2s", 7), "ROGER"     # locker 1147
+AISLE_Z = ((R1_ZF + I1_ZF) / 2, (I1_ZF - 2 * LK_D + I2_ZF) / 2)
+BENCHES = [(ROW_X0 + 0.3, ROW_X0 + ROW_N * LK_W - 0.3, z) for z in AISLE_Z]
+CHANGE = (27.4, -15.2, 28.2)                 # changing corner: side panel x, front panel z, front panel's east end
+CHANGE_SPOT = (28.15, 0.0, -15.95)
+CORK_Z = -14.6
+# Coworkers at the east end of Roger's aisle: (x, z, pose), all facing the cluster's center.
+CLUSTER_CENTER = (25.6, AISLE_Z[1])
+COWORKERS = [(25.0, AISLE_Z[1], "sit_bench"), (26.85, AISLE_Z[1] - 0.05, "stand"), (25.7, AISLE_Z[1] + 0.63, "stand_lean"),
+             (25.95, AISLE_Z[1] - 0.57, "stand")]
 
 
 def build_walls(m, root):
@@ -331,6 +360,7 @@ def build_walls(m, root):
         west_holes += [(wz0 - z - hw, wz0 - z + hw, OPEN_H) for _, z in WEST_DOORS]
         east_holes = [(wz0 - LOCKER_DOOR_Z - hw, wz0 - LOCKER_DOOR_Z + hw, OPEN_H)]
         east_holes += [(wz0 - z - hw, wz0 - z + hw, OPEN_H) for _, z in EAST_DOORS]
+        east_holes += [(wz0 - SIDE[2], wz0 - SIDE[3], SIDE_OPEN_H)]
         wall(bm, (COR[0] - 0.1, wz0), (COR[0] - 0.1, wz0 - L), holes=west_holes)
         wall(bm, (COR[1] + 0.1, wz0), (COR[1] + 0.1, wz0 - L), holes=east_holes)
         # End wall with the double doors (1.83 m pair).
@@ -342,15 +372,25 @@ def build_walls(m, root):
         wall(bm, (LOCKER[1] + 0.1, HALL[3] - 0.1), (LOCKER[1] + 0.1, LOCKER[3] - 0.1))
         wall(bm, (COR[1] + 0.1, LOCKER[3] - 0.1), (LOCKER[1] + 0.1, LOCKER[3] - 0.1))
         wall(bm, (HALL[1] + 0.2, HALL[3] - 0.1), (LOCKER[1] + 0.1, HALL[3] - 0.1))
+        # Locker corridor walls with their doors, then the men's locker room around its door and the showers door.
+        sx0, sx1 = COR[1] + 0.2, LKR[0] - 0.2
+        for zc, side in ((SIDE[2] + 0.1, 1), (SIDE[3] - 0.1, -1)):
+            wall(bm, (sx0, zc), (sx1, zc), holes=[(x - sx0 - hw, x - sx0 + hw, OPEN_H) for _, x, s in SIDE_DOORS if s == side])
+        lx0, lx1, lz0, lz1 = LKR
+        wall(bm, (lx0 - 0.1, lz0 + 0.2), (lx0 - 0.1, lz1 - 0.2), holes=[(lz0 + 0.2 - SIDE_Z - hw, lz0 + 0.2 - SIDE_Z + hw, OPEN_H)])
+        wall(bm, (lx1 + 0.1, lz0 + 0.2), (lx1 + 0.1, lz1 - 0.2), holes=[(lz0 + 0.2 - SHOWER_DOOR_Z - hw, lz0 + 0.2 - SHOWER_DOOR_Z + hw, OPEN_H)])
+        wall(bm, (lx0, lz0 + 0.1), (lx1, lz0 + 0.1))
+        wall(bm, (lx0, lz1 - 0.1), (lx1, lz1 - 0.1))
 
     w = pc.bm_obj("plant_int_walls", walls, [m["cmu"]], parent=root, smooth_angle=None)
     pc.tint(w, wall_paint(pc.world_verts(w)))
 
     def base(bm):
         # 4 in black rubber cove base along every corridor face.
-        for x in (COR[0] - 0.0, COR[1] + 0.0):
-            s = 1 if x < 0 else -1
-            gw.bm_box(bm, (x + s * 0.003, 0.05, (COR[2] + COR[3]) / 2), (0.006, 0.1, COR[2] - COR[3]), uv_scale=1.0)
+        gw.bm_box(bm, (COR[0] + 0.003, 0.05, (COR[2] + COR[3]) / 2), (0.006, 0.1, COR[2] - COR[3]), uv_scale=1.0)
+        # East side: stopped at the jambs of the locker corridor's opening.
+        for (za, zb) in ((COR[2], SIDE[2] + 0.05), (SIDE[3] - 0.05, COR[3])):
+            gw.bm_box(bm, (COR[1] - 0.003, 0.05, (za + zb) / 2), (0.006, 0.1, za - zb), uv_scale=1.0)
         for x in (HALL[0], HALL[1]):
             s = 1 if x < 0 else -1
             gw.bm_box(bm, (x + s * 0.003, 0.05, (HALL[2] + HALL[3]) / 2), (0.006, 0.1, HALL[2] - HALL[3]), uv_scale=1.0)
@@ -387,7 +427,7 @@ def build_walls(m, root):
 
 
 def build_floor_ceiling(m, root):
-    rects = [HALL, COR, BREAK, LOCKER]
+    rects = [HALL, COR, BREAK, LOCKER, SIDE, (SIDE[1], LKR[0], SIDE_Z + OPEN_W / 2, SIDE_Z - OPEN_W / 2), LKR]
 
     def floor(bm):
         for (x0, x1, z0, z1) in rects:
@@ -402,8 +442,14 @@ def build_floor_ceiling(m, root):
 
     def traffic(q):
         # A gray traffic lane worn down the middle of the hall and corridor, darker at the doors.
-        lane = np.exp(-(q[:, 0] ** 2) / 0.35)
-        door = np.exp(-((q[:, 2] - 0.0) ** 2) / 2.0) + np.exp(-((q[:, 2] - FLOOR_DOORS_Z) ** 2) / 2.0)
+        x, z = q[:, 0], q[:, 2]
+        lane = np.exp(-(x ** 2) / 0.35) * (x < 1.2)
+        # Down the locker corridor, and in the locker room from the door into Roger's aisle.
+        lane += np.exp(-((z - SIDE_Z) ** 2) / 0.35) * (x > 0.8) * (x < LKR[0] + 1.2)
+        lane += np.exp(-((z - (SIDE_Z - 0.2)) ** 2) / 0.3) * (x > LKR[0]) * (x < 24.0)
+        lane = np.clip(lane, 0, 1)
+        door = np.exp(-((z - 0.0) ** 2) / 2.0) + np.exp(-((z - FLOOR_DOORS_Z) ** 2) / 2.0) * (x < 1.2)
+        door += np.exp(-((x - LKR[0]) ** 2 + (z - SIDE_Z) ** 2) / 1.5)
         return 1.0 - 0.10 * lane - 0.12 * np.clip(door, 0, 1)
 
     # Subdivide for the vertex-color wear: cheaper to rebuild the floor as a grid.
@@ -470,8 +516,15 @@ def troffer_spots():
     while z > COR[3] + 0.8:
         spots.append((0.0, z, "z"))
         z -= 2.44
-    for (x, z) in ((-5.6, -5.6), (-3.0, -5.6), (-5.6, -9.2), (-3.0, -9.2), (3.6, -5.6), (6.0, -5.6), (3.6, -7.8), (6.0, -7.8)):
+    for (x, z) in ((-5.6, -5.6), (-3.0, -5.6), (-5.6, -9.2), (-3.0, -9.2)):
         spots.append((x, z, "x"))
+    # The locker corridor (a fixture every 4.9 m), then three across the locker room over each aisle and by the
+    # coverall wall.
+    for x in (2.9, 7.8, 12.7, 17.6):
+        spots.append((x, SIDE_Z, "x"))
+    for z in AISLE_Z + (-15.45,):
+        for x in (21.9, 25.0, 28.0):
+            spots.append((x, z, "x"))
     return spots
 
 
@@ -616,6 +669,20 @@ def build_time_clock(m, root):
 
     wt = pc.bm_obj("plant_entrance_wall_clock_hands", wticks, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(wt, C["black"])
+
+
+# The time clock was drawn on the entry hall's west wall (face x = HALL[0], centered at z = -2.2). It now hangs on
+# the main corridor's east wall just past the locker corridor, where the walk from the lockers to the floor passes it.
+CLOCK_Z = -13.15
+
+
+def move_time_clock(objs):
+    """Turn the time clock group 180 degrees about y and set it on the corridor's east wall face at z = CLOCK_Z."""
+    tx, tz = HALL[0] + COR[1], -2.2 + CLOCK_Z          # glTF: x -> tx - x, z -> tz - z
+    M = Matrix.Translation(gw.g2b(tx, 0.0, tz)) @ Matrix.Rotation(math.pi, 4, "Z")
+    for o in objs:
+        o.matrix_world = M @ o.matrix_world
+    bpy.context.view_layer.update()
 
 
 def build_bulletin(m, root):
@@ -797,10 +864,10 @@ def build_corridor(m, root):
     # The employee door, closed behind the player: same hinge and leaf as plant_lot_entrance_door.
     door_leaf(m, "plant_entrance_door_lot", (-DOOR_W / 2, 0.0, -0.06), DOOR_W, DOOR_H, 0.0, 0.0, root, lite=(0.56, 0.72, 1.12, 1.88),
               swing=-95.0)
-    # Break room door propped open into the room; locker room door open; the others closed.
+    # Break room door propped open into the room; the others closed (the women's locker room too).
     door_leaf(m, "plant_entrance_break_room_door", (COR[0] - 0.1, 0.0, BREAK_DOOR_Z + DOOR_W / 2), DOOR_W, DOOR_H, 80.0, 90.0, root,
               lite=(0.62, 0.78, 1.1, 1.74))
-    door_leaf(m, "plant_entrance_locker_room_door", (COR[1] + 0.1, 0.0, LOCKER_DOOR_Z - DOOR_W / 2), DOOR_W, DOOR_H, 75.0, -90.0, root)
+    door_leaf(m, "plant_entrance_locker_room_door", (COR[1] + 0.1, 0.0, LOCKER_DOOR_Z - DOOR_W / 2), DOOR_W, DOOR_H, 0.0, -90.0, root)
     for label, z in WEST_DOORS:
         door_leaf(m, "plant_entrance_door_" + label.lower().replace(" ", "_"), (COR[0] - 0.1, 0.0, z + DOOR_W / 2), DOOR_W, DOOR_H, 0.0, 90.0, root)
     for label, z in EAST_DOORS:
@@ -809,9 +876,11 @@ def build_corridor(m, root):
     for label, z in [("BREAK ROOM", BREAK_DOOR_Z)] + WEST_DOORS:
         sign_plate(m, "plant_entrance_sign_" + label.lower().replace(" ", "_"), (COR[0] + 0.003, 1.55, z - hw - 0.25), (1, 0), 0.3, 0.1, C["blue"], [label],
                    C["white"], root, sizes=[0.034])
-    for label, z in [("LOCKER ROOM", LOCKER_DOOR_Z)] + EAST_DOORS:
+    for label, z in EAST_DOORS:
         sign_plate(m, "plant_entrance_sign_" + label.lower().replace(" ", "_"), (COR[1] - 0.003, 1.55, z + hw + 0.25), (-1, 0), 0.3, 0.1, C["blue"], [label],
                    C["white"], root, sizes=[0.034])
+    sign_plate(m, "plant_entrance_sign_locker_room", (COR[1] - 0.003, 1.55, LOCKER_DOOR_Z + hw + 0.25), (-1, 0), 0.3, 0.12, C["blue"],
+               ["WOMEN'S", "LOCKER ROOM"], C["white"], root, sizes=[0.03, 0.03])
     pc.marker("plant_entrance_spawn", (0.25, 0.0, -0.75), 0.0, parent=root)
     pc.marker("plant_entrance_door_floor", (0.0, 1.1, FLOOR_DOORS_Z + 0.3), 0.0, parent=root, extras={"radius": 1.2})
     # Double doors to the floor, vision lites, closed; PUSH plates on the corridor side.
@@ -856,7 +925,7 @@ def build_corridor(m, root):
 
 
 # ---------------------------------------------------------------------------
-# Break room and locker room glimpses
+# Break room; the locker corridor and the men's locker room
 # ---------------------------------------------------------------------------
 def chair(bm, x, z, yaw):
     """Stacking chair: chrome tube frame, molded seat and back."""
@@ -1053,83 +1122,444 @@ def build_break_room(m, root):
     pc.tint(bc, C["white"])
 
 
+def fquad(bm, x0, x1, y0, y1, z, f):
+    """A quad in the plane z facing +z (f = 1) or -z (f = -1)."""
+    if f > 0:
+        return pc.bm_quad(bm, (x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z))
+    return pc.bm_quad(bm, (x1, y0, z), (x0, y0, z), (x0, y1, z), (x1, y1, z))
+
+
+def facing_poly(bm, pts, normal):
+    f = bm.faces.new([bm.verts.new(gw.g2b(*p)) for p in pts])
+    f.normal_update()
+    if f.normal.dot(Vector(gw.g2b(*normal))) < 0:
+        f.normal_flip()
+    return f
+
+
+def yaw_to(src, dst):
+    """FP yaw (degrees) for a marker at src facing dst: yaw 0 faces -z, +90 faces -x."""
+    return math.degrees(math.atan2(-(dst[0] - src[0]), -(dst[1] - src[1])))
+
+
+def locker_x(k):
+    return ROW_X0 + (k + 0.5) * LK_W
+
+
+def extinguisher(bm, x, z, nx, nz):
+    """A 10 lb ABC extinguisher on its wall hook, the wall facing (nx, nz)."""
+    cx, cz = x + nx * 0.1, z + nz * 0.1
+    gw.bm_lathe(bm, (cx, 0.95, cz), (0, 1, 0), [(0.0, 0.0), (0.075, 0.0), (0.078, 0.02), (0.078, 0.38), (0.06, 0.43), (0.0, 0.44)], segs=16)
+    gw.bm_cyl(bm, (cx, 1.39, cz), (cx, 1.45, cz), 0.018, segs=8)
+    gw.bm_box(bm, (x + nx * 0.02, 1.2, z + nz * 0.02), (abs(nz) * 0.06 + abs(nx) * 0.04, 0.12, abs(nx) * 0.06 + abs(nz) * 0.04), uv_scale=1.0)
+
+
+def build_locker_corridor(m, root):
+    """The corridor from the main corridor to the men's locker room: closed doors with signs, an extinguisher, cove
+    base and bump rail, and the cased opening off the main corridor."""
+    x0, x1, zs, zn = SIDE              # zs: south wall's clear face (the corridor lies toward -z), zn: north wall's
+    hw = OPEN_W / 2
+    for label, x, wall_side in SIDE_DOORS:
+        zw = zs + 0.1 if wall_side > 0 else zn - 0.1
+        door_leaf(m, "plant_entrance_door_" + label.lower().replace(" ", "_"), (x - DOOR_W / 2, 0.0, zw), DOOR_W, DOOR_H, 0.0, 0.0, root)
+        face_z, nz = (zs, -1) if wall_side > 0 else (zn, 1)
+        sign_plate(m, "plant_entrance_sign_" + label.lower().replace(" ", "_"), (x + hw + 0.25, 1.55, face_z + nz * 0.003), (0, nz), 0.3, 0.1,
+                   C["blue"], [label], C["white"], root, sizes=[0.034])
+    # The way there: a sign on the header of the opening, one over the locker room door.
+    sign_plate(m, "plant_entrance_sign_lockers_way", (COR[1] - 0.003, 2.42, SIDE_Z), (-1, 0), 0.9, 0.15, C["blue"],
+               ["MEN'S LOCKER ROOM", "TRAINING ROOM"], C["white"], root, sizes=[0.042, 0.034])
+    sign_plate(m, "plant_entrance_sign_men_lockers", (LKR[0] - 0.203, 2.42, SIDE_Z), (-1, 0), 0.62, 0.11, C["blue"], ["MEN'S LOCKER ROOM"], C["white"],
+               root, sizes=[0.042])
+    # Door into the locker room, held open into the room.
+    door_leaf(m, "plant_entrance_men_locker_door", (LKR[0] - 0.1, 0.0, SIDE_Z + DOOR_W / 2), DOOR_W, DOOR_H, -90.0, 90.0, root)
+
+    def frames(bm):
+        frame(bm, (COR[1] + 0.1, SIDE_Z), (0, 1), width=zs - zn, height=SIDE_OPEN_H)
+        for _, x, wall_side in SIDE_DOORS:
+            frame(bm, (x, zs + 0.1 if wall_side > 0 else zn - 0.1), (1, 0))
+        frame(bm, (LKR[0] - 0.1, SIDE_Z), (0, 1))
+        frame(bm, (LKR[1] + 0.1, SHOWER_DOOR_Z), (0, 1))
+
+    f = pc.bm_obj("plant_lkr_door_frames", frames, [m["paint"]], parent=root, smooth_angle=30)
+    pc.tint(f, C["frame"])
+
+    def base(bm):
+        # Black rubber cove base: both corridor walls cut at the doors, and around the locker room.
+        for (z, nz, side) in ((zs, -1, 1), (zn, 1, -1)):
+            cuts = sorted([(x - hw - 0.06, x + hw + 0.06) for _, x, s in SIDE_DOORS if s == side])
+            xa = x0 + 0.2
+            for (c0, c1) in cuts + [(x1, x1)]:
+                if c0 > xa:
+                    gw.bm_box(bm, ((xa + c0) / 2, 0.05, z + nz * 0.003), (c0 - xa, 0.1, 0.006), uv_scale=1.0)
+                xa = c1
+        lx0, lx1, lz0, lz1 = LKR
+        for (x, nx, zh) in ((lx0, 1, SIDE_Z), (lx1, -1, SHOWER_DOOR_Z)):
+            for (za, zb) in ((lz0, zh + hw + 0.06), (zh - hw - 0.06, lz1)):
+                gw.bm_box(bm, (x + nx * 0.003, 0.05, (za + zb) / 2), (0.006, 0.1, za - zb), uv_scale=1.0)
+        for (z, nz) in ((lz0, -1), (lz1, 1)):
+            gw.bm_box(bm, ((lx0 + lx1) / 2, 0.05, z + nz * 0.003), (lx1 - lx0, 0.1, 0.006), uv_scale=1.0)
+
+    b = pc.bm_obj("plant_lkr_cove_base", base, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(b, C["rubber"])
+
+    def rail(bm):
+        for (z, nz, side) in ((zs, -1, 1), (zn, 1, -1)):
+            cuts = [(x - hw - 0.06, x + hw + 0.06) for _, x, s in SIDE_DOORS if s == side]
+            if side > 0:
+                cuts.append((EXT_X - 0.2, EXT_X + 0.2))
+            xa = x0 + 0.25
+            for (c0, c1) in sorted(cuts) + [(x1 - 0.05, x1)]:
+                if c0 > xa:
+                    gw.bm_box(bm, ((xa + c0) / 2, 0.9, z + nz * 0.015), (c0 - xa, 0.14, 0.03), bevel=0.006, segs=1, uv_scale=1.0)
+                xa = c1
+
+    rl = pc.bm_obj("plant_lkr_corridor_rail", rail, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(rl, pc.hexc("#5c5f58"))
+
+    def extinguishers(bm):
+        extinguisher(bm, EXT_X, zs, 0, -1)
+        extinguisher(bm, LKR[0], -8.7, 1, 0)
+
+    ex = pc.bm_obj("plant_lkr_extinguishers", extinguishers, [m["paint"]], parent=root, smooth_angle=40)
+    pc.tint(ex, pc.hexc("#c0281f"))
+    for (name, pos, normal) in (("plant_lkr_extinguisher_sign", (EXT_X, 1.75, zs - 0.003), (0, -1)),
+                                ("plant_lkr_extinguisher_sign_room", (LKR[0] + 0.003, 1.75, -8.7), (1, 0))):
+        sign_plate(m, name, pos, normal, 0.2, 0.2, C["red"], ["FIRE", "EXTINGUISHER"], C["white"], root, sizes=[0.03, 0.022])
+
+
+def garments(bm, items, zw, y_top, sw=1.0):
+    """Work clothes hung on hooks on a wall facing +z at zw: jackets lofted through cross-sections, coveralls the
+    same body carried to the hips with two legs. items: [(x, kind, length)]; sw narrows them (a locker hook)."""
+    n = 16
+    for (x, kind, L) in items:
+        body_l = L if kind == "jacket" else 0.72
+        prof = [(0.0, 0.05, 0.02), (0.05, 0.16, 0.04), (0.13, 0.42, 0.07), (0.22, 0.44, 0.085), (0.22 + body_l * 0.45, 0.43, 0.09),
+                (0.14 + body_l, 0.46 if kind == "jacket" else 0.36, 0.08)]
+        if kind == "jacket":
+            prof.append((0.16 + body_l, 0.47, 0.07))
+        rings = []
+        for (d, w, dep) in prof:
+            ring = []
+            for k in range(n):
+                a = 2 * math.pi * k / n
+                xx = x + math.cos(a) * w * sw / 2
+                zz = zw + 0.012 + dep * (1.0 + math.sin(a)) / 2 * (1.0 - 0.25 * math.cos(a) ** 2)
+                ring.append(bm.verts.new(gw.g2b(xx, y_top - d, zz)))
+            rings.append(ring)
+        for r0, r1 in zip(rings[:-1], rings[1:]):
+            for k in range(n):
+                bm.faces.new((r0[k], r0[(k + 1) % n], r1[(k + 1) % n], r1[k]))
+        bm.faces.new(rings[-1])
+        for sgn in (-1, 1):
+            gw.bm_tube(bm, [(x + sgn * 0.2 * sw, y_top - 0.15, zw + 0.06), (x + sgn * 0.225 * sw, y_top - 0.3, zw + 0.075),
+                            (x + sgn * 0.19 * sw, y_top - 0.15 - body_l * 0.55, zw + 0.09), (x + sgn * 0.15 * sw, y_top - 0.12 - body_l * 0.78, zw + 0.095)],
+                       0.045 * sw, segs=10)
+            if kind == "coverall":
+                hip = y_top - 0.14 - body_l
+                # One-piece: the legs start inside the hips and fill them, so the suit reads as a coverall.
+                gw.bm_tube(bm, [(x + sgn * 0.092, hip + 0.06, zw + 0.075), (x + sgn * 0.1, hip - L * 0.5, zw + 0.072), (x + sgn * 0.105, hip - L, zw + 0.068)],
+                           0.088, segs=12)
+
+
 def build_locker_room(m, root):
-    x0, x1, z0, z1 = LOCKER
-    lx = x1 - 0.23                    # locker fronts face -x
-    n = 15
-    pw = 0.305
-    zs = [z0 - 0.35 - k * pw for k in range(n)]
-    player_i = 4
-    fx = lx - 0.225                   # front plane
+    """The men's locker room at the end of the locker corridor: five banks of 12 x 18 x 72 in single-tier lockers
+    (one along the south wall, two back-to-back islands) with sloped tops, louvers, lift handles, number plates and
+    padlocks; pedestal benches down each aisle; the coverall wall with hooks and a hard hat shelf; a changing corner
+    with steel partitions, a bench and hooks; the showers door; and Roger's locker, 1147, with his name on label tape."""
+    x0, x1, z0, z1 = LKR
+    rng = np.random.default_rng(1147)
+    xe = ROW_X0 + ROW_N * LK_W
+    rbank, rk = ROGER_LOCKER
+    rx = locker_x(rk)
+    rzf, rf = next((zf, f) for name, zf, f in LOCKER_BANKS if name == rbank)
+    assert rf > 0, "Roger's locker faces +z (his clothes hang against the compartment's back)"
 
     def bodies(bm):
-        for i, z in enumerate(zs):
-            if i == player_i:
-                # Open box: back, two sides, top, bottom, and a shelf.
-                zc = z
-                gw.bm_box(bm, (lx + 0.215, 1.05, zc), (0.02, 1.83, pw), uv_scale=1.0)
-                for s_ in (-1, 1):
-                    gw.bm_box(bm, (lx, 1.05, zc + s_ * (pw / 2 - 0.008)), (0.45, 1.83, 0.016), uv_scale=1.0)
-                for y in (0.14, 1.965, 1.5):
-                    gw.bm_box(bm, (lx + 0.01, y, zc), (0.43, 0.016, pw - 0.03), uv_scale=1.0)
-            else:
-                gw.bm_box(bm, (lx, 1.05, z), (0.45, 1.83, pw), uv_scale=1.0)
-        gw.bm_box(bm, (lx, 0.05, (zs[0] + zs[-1]) / 2), (0.45, 0.1, n * pw), uv_scale=1.0)
-        gw.bm_box(bm, (lx, 2.0, (zs[0] + zs[-1]) / 2), (0.45, 0.07, n * pw), uv_scale=1.0)
+        for name, zf, f in LOCKER_BANKS:
+            zb = zf - f * LK_D
+            zc = (zf + zb) / 2 - f * 0.006
+            spans = [(ROW_X0, rx - LK_W / 2), (rx + LK_W / 2, xe)] if name == rbank else [(ROW_X0, xe)]
+            for (a, b) in spans:
+                gw.bm_box(bm, ((a + b) / 2, LK_BASE + LK_H / 2, zc), (b - a, LK_H, LK_D - 0.012), uv_scale=1.0)
+            # Sloped top: up from the front edge to the back (a ridge over the islands' shared back).
+            yb0, yb1 = LK_BASE + LK_H, LK_BASE + LK_H + 0.2
+            facing_poly(bm, [(ROW_X0, yb0, zf - f * 0.006), (xe, yb0, zf - f * 0.006), (xe, yb1, zb), (ROW_X0, yb1, zb)], (0.0, 1.0, float(f)))
+            for xx, nx in ((ROW_X0, -1.0), (xe, 1.0)):
+                facing_poly(bm, [(xx, yb0, zf - f * 0.006), (xx, yb1, zb), (xx, yb0, zb)], (nx, 0.0, 0.0))
+            # End panels.
+            for xx in (ROW_X0 - 0.012, xe + 0.012):
+                gw.bm_box(bm, (xx, (LK_BASE + LK_H) / 2 + 0.01, (zf + zb) / 2), (0.024, LK_BASE + LK_H + 0.02, LK_D + 0.01), uv_scale=1.0)
+        # Roger's compartment: back, sides, floor, top, and a shelf, open to the aisle behind its door.
+        zb = rzf - LK_D
+        gw.bm_box(bm, (rx, LK_BASE + LK_H / 2, zb + 0.01), (LK_W, LK_H, 0.02), uv_scale=1.0)
+        for s_ in (-1, 1):
+            gw.bm_box(bm, (rx + s_ * (LK_W / 2 - 0.008), LK_BASE + LK_H / 2, (rzf + zb) / 2), (0.016, LK_H, LK_D - 0.012), uv_scale=1.0)
+        for y in (LK_BASE + 0.008, LK_BASE + LK_H - 0.008, SHELF_Y - 0.008):
+            gw.bm_box(bm, (rx, y, (rzf + zb) / 2 - 0.006), (LK_W - 0.03, 0.016, LK_D - 0.024), uv_scale=1.0)
 
     b = pc.bm_obj("plant_lkr_lockers", bodies, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(b, C["locker"])
+    pc.tint(b, C["locker"], grime=lambda q: 0.86 + 0.14 * np.clip((q[:, 1] - 0.2) / 1.2, 0, 1))
 
-    def door_geo(bm, z):
-        gw.bm_box(bm, (fx - 0.003, 1.05, z), (0.012, 1.78, pw - 0.015), uv_scale=1.0)
-        for k in range(6):
-            gw.bm_box(bm, (fx - 0.011, 1.75 + k * 0.025, z), (0.006, 0.008, 0.18), uv_scale=1.0)
-            gw.bm_box(bm, (fx - 0.011, 0.32 + k * 0.025, z), (0.006, 0.008, 0.18), uv_scale=1.0)
-        gw.bm_box(bm, (fx - 0.015, 1.05, z + 0.1), (0.02, 0.14, 0.03), uv_scale=1.0)
+    def toe(bm):
+        for name, zf, f in LOCKER_BANKS:
+            zb = zf - f * LK_D
+            gw.bm_box(bm, ((ROW_X0 + xe) / 2, LK_BASE / 2, (zf + zb) / 2 - f * 0.02), (xe - ROW_X0, LK_BASE, LK_D - 0.04), uv_scale=1.0)
 
-    def doors(bm):
-        for i, z in enumerate(zs):
-            if i != player_i:
-                door_geo(bm, z)
+    tb = pc.bm_obj("plant_lkr_bases", toe, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(tb, pc.hexc("#3b3e3f"), grime=lambda q: 0.7 + 0.3 * np.clip(q[:, 1] / 0.15, 0, 1))
 
-    d = pc.bm_obj("plant_lkr_doors", doors, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(d, C["locker"], grime=lambda q: 0.82 + 0.18 * np.sin(q[:, 2] * 21.0) ** 2)
-    # Hinge on the locker's -z edge; the door swings toward -x (into the room) about +y.
-    zp = zs[player_i]
-    piv = pc.marker("plant_entrance_locker", (fx, 0.0, zp - pw / 2 + 0.01), 0.0, parent=root, extras={"openDeg": -100})
-    pd = pc.bm_obj("plant_entrance_locker_door", lambda bm: door_geo(bm, zp), [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(pd, C["locker"])
-    lt = pc.text_object("plant_entrance_locker_tag", "1147", 0.022, m["plastic"], (fx - 0.01, 1.62, zp), (0, 0, 1), (0, 1, 0), depth=0.0005,
+    # Doors, every one but Roger's, each a little different: repainted, faded, two beige replacements.
+    doors = [(locker_x(k), zf, f, name, k) for name, zf, f in LOCKER_BANKS for k in range(ROW_N) if (name, k) != (rbank, rk)]
+
+    def door_geo(bm, x, zf, f):
+        gw.bm_box(bm, (x, LK_BASE + 0.015 + 0.89, zf - f * 0.006), (LK_W - 0.012, 1.78, 0.012), uv_scale=1.0)
+
+    def louvers(bm, x, zf, f):
+        for yb in (0.36, 1.72):
+            for j in range(6):
+                y = yb + j * 0.024
+                fquad(bm, x - 0.08, x + 0.08, y, y + 0.009, zf + f * 0.0006, f)
+
+    def plates(bm, x, zf, f):
+        hx = x + LK_W / 2 - 0.05
+        gw.bm_box(bm, (hx, 1.02, zf + f * 0.006), (0.028, 0.13, 0.016), bevel=0.004, segs=1, uv_scale=1.0)
+        gw.bm_box(bm, (hx, 0.93, zf + f * 0.012), (0.012, 0.03, 0.02), uv_scale=1.0)
+        gw.bm_box(bm, (x, 1.62, zf + f * 0.0015), (0.07, 0.028, 0.003), uv_scale=1.0)
+
+    def all_doors(bm):
+        for (x, zf, f, _, _) in doors:
+            door_geo(bm, x, zf, f)
+
+    d = pc.bm_obj("plant_lkr_doors", all_doors, [m["paint"]], parent=root, smooth_angle=None)
+    q = pc.world_verts(d)
+    col = np.zeros((len(q), 3), np.float32)
+    base_c, beige = np.array(C["locker"], np.float32), np.array(C["beige"], np.float32)
+    for (x, zf, f, name, k) in doors:
+        sel = (np.abs(q[:, 0] - x) < LK_W / 2) & (np.abs(q[:, 2] - zf) < 0.03)
+        col[sel] = beige * 0.9 if (name, k) in (("i1s", 3), ("r1", 15)) else base_c * rng.uniform(0.86, 1.04)
+    pc.tint(d, col * (0.8 + 0.2 * np.clip((q[:, 1] - 0.15) / 0.6, 0, 1))[:, None])
+
+    def all_louvers(bm):
+        for (x, zf, f, _, _) in doors:
+            louvers(bm, x, zf, f)
+
+    def all_plates(bm):
+        for (x, zf, f, _, _) in doors:
+            plates(bm, x, zf, f)
+
+    vt = pc.bm_obj("plant_lkr_vents", all_louvers, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(vt, (0.03, 0.03, 0.03))
+    hd = pc.bm_obj("plant_lkr_handles", all_plates, [m["steel"]], parent=root, smooth_angle=None)
+    pc.tint(hd, C["alum"])
+    nums = []
+    for (x, zf, f, name, k) in doors:
+        nums.append(pc.text_object(f"plant_lkr_num_{name}_{k}", str(BANK_NUMBERS[name] + k), 0.016, m["plastic"], (x, 1.613, zf + f * 0.0035),
+                                   (f, 0, 0), (0, 1, 0), depth=0.0, parent=root))
+    nm = join(nums, "plant_lkr_numbers", root)
+    pc.tint(nm, (0.04, 0.04, 0.04))
+
+    # Padlocks on a little under half the doors: laminated steel bodies, brass ones, a few black ones.
+    locked = [dd for dd in doors if rng.random() < 0.45]
+
+    def padlocks(bm):
+        for (x, zf, f, _, _) in locked:
+            hx, zz = x + LK_W / 2 - 0.05, zf + f * 0.03
+            gw.bm_box(bm, (hx, 0.86, zz), (0.04, 0.045, 0.018), bevel=0.004, segs=1, uv_scale=1.0)
+            gw.bm_tube(bm, [(hx - 0.012, 0.88, zz), (hx - 0.012, 0.91, zz), (hx, 0.92, zz), (hx + 0.012, 0.91, zz), (hx + 0.012, 0.88, zz)], 0.003, segs=6)
+
+    pl = pc.bm_obj("plant_lkr_padlocks", padlocks, [m["steel"]], parent=root, smooth_angle=40)
+    pq = pc.world_verts(pl)
+    lock_cols = np.array([C["stainless"], pc.hexc("#b08d45"), pc.hexc("#222222")], np.float32)
+    pick = rng.choice(3, size=len(locked), p=[0.6, 0.3, 0.1])
+    lx = np.array([x + LK_W / 2 - 0.05 for (x, _, _, _, _) in locked])
+    lz = np.array([zf for (_, zf, _, _, _) in locked])
+    owner = np.argmin(np.abs(pq[:, 0][:, None] - lx[None, :]) + np.abs(pq[:, 2][:, None] - lz[None, :]), axis=1)
+    pc.tint(pl, lock_cols[pick[owner]])
+
+    # Roger's locker: the door and its trim on the hinge Empty the story swings by openDeg (outward, into the aisle).
+    piv = pc.marker("plant_entrance_locker", (rx - LK_W / 2 + 0.006, 0.0, rzf - 0.006), 0.0, parent=root, extras={"openDeg": -100.0})
+    pd = pc.bm_obj("plant_entrance_locker_door", lambda bm: door_geo(bm, rx, rzf, rf), [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(pd, np.array(C["locker"]) * 0.97)
+    pv = pc.bm_obj("plant_entrance_locker_vents", lambda bm: louvers(bm, rx, rzf, rf), [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(pv, (0.03, 0.03, 0.03))
+    rh = pc.bm_obj("plant_entrance_locker_hardware", lambda bm: plates(bm, rx, rzf, rf), [m["steel"]], parent=root, smooth_angle=None)
+    pc.tint(rh, C["alum"])
+    lt = pc.text_object("plant_entrance_locker_tag", "1147", 0.016, m["plastic"], (rx, 1.613, rzf + 0.0035), (1, 0, 0), (0, 1, 0), depth=0.0, parent=root)
+    pc.tint(lt, (0.04, 0.04, 0.04))
+    # Black embossing-label tape under the number, white letters.
+    tp = pc.bm_obj("plant_entrance_locker_nameplate", lambda bm: gw.bm_box(bm, (rx, 1.566, rzf + 0.0012), (0.1, 0.017, 0.0015), uv_scale=1.0),
+                   [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(tp, (0.02, 0.02, 0.025))
+    nt = pc.text_object("plant_entrance_locker_name", ROGER_LABEL, 0.0115, m["plastic"], (rx, 1.5615, rzf + 0.0022), (1, 0, 0), (0, 1, 0), depth=0.0,
                         parent=root)
-    pc.tint(lt, C["black"])
-    for o in (pd, lt):
+    pc.tint(nt, (0.95, 0.95, 0.93))
+    for o in (pd, pv, rh, lt, tp, nt):
         mw = o.matrix_world.copy()
         o.parent = piv
         o.matrix_world = mw
 
-    # Inside: a green steel thermos on the shelf, a 4 x 6 photo taped to the back wall.
+    # Inside: the green steel thermos and a 4 x 6 photo on the shelf, his work shirt on the hook, boots on the floor.
+    zmid = rzf - LK_D / 2
+
     def thermos(bm):
-        gw.bm_lathe(bm, (lx + 0.02, 1.508, zp + 0.06), (0, 1, 0),
-                    [(0.0, 0.0), (0.042, 0.0), (0.045, 0.01), (0.045, 0.25), (0.036, 0.27), (0.036, 0.33), (0.0, 0.33)], segs=20)
+        gw.bm_lathe(bm, (rx + 0.07, SHELF_Y, zmid), (0, 1, 0),
+                    [(0.0, 0.0), (0.042, 0.0), (0.045, 0.01), (0.045, 0.25), (0.036, 0.27), (0.036, 0.31), (0.0, 0.31)], segs=20)
 
     th = pc.bm_obj("plant_entrance_locker_thermos", thermos, [m["paint"]], parent=root, smooth_angle=40)
     pc.tint(th, pc.hexc("#2f5a3c"), grime=lambda q: 0.85 + 0.15 * np.sin(q[:, 1] * 60.0))
-
-    def photo(bm):
-        xp = lx + 0.203
-        uv_quad(bm, (xp, 1.62, zp + 0.05), (xp, 1.62, zp - 0.05), (xp, 1.77, zp - 0.05), (xp, 1.77, zp + 0.05))
-
-    ph = pc.bm_obj("plant_entrance_locker_photo", photo, [m["paper"]], parent=root, smooth_angle=None)
+    ph = pc.bm_obj("plant_entrance_locker_photo", lambda bm: fquad(bm, rx - 0.11, rx + 0.0, SHELF_Y + 0.06, SHELF_Y + 0.21, rzf - LK_D + 0.022, 1),
+                   [m["paper"]], parent=root, smooth_angle=None)
     pc.tint(ph, pc.hexc("#c8b9a0"))
+    sh = pc.bm_obj("plant_entrance_locker_clothes", lambda bm: garments(bm, [(rx, "jacket", 0.5)], rzf - LK_D + 0.025, SHELF_Y - 0.06, sw=0.55),
+                   [m["paint"]], parent=root, smooth_angle=40)
+    pc.tint(sh, pc.hexc("#5d6b78"))
 
-    def bench(bm):
-        bz = (zs[0] + zs[-1]) / 2
-        gw.bm_box(bm, (lx - 1.3, 0.44, bz), (0.3, 0.04, 3.6), bevel=0.008, segs=1, uv_scale=1.0)
-        for dz in (-1.4, 0.0, 1.4):
-            gw.bm_cyl(bm, (lx - 1.3, 0.0, bz + dz), (lx - 1.3, 0.42, bz + dz), 0.03, segs=10)
+    def boots(bm):
+        for dx in (-0.065, 0.065):
+            gw.bm_box(bm, (rx + dx, LK_BASE + 0.085, zmid - 0.05), (0.095, 0.15, 0.12), bevel=0.02, segs=2, uv_scale=1.0)
+            gw.bm_box(bm, (rx + dx, LK_BASE + 0.035, zmid + 0.03), (0.1, 0.06, 0.27), bevel=0.02, segs=2, uv_scale=1.0)
 
-    be = pc.bm_obj("plant_lkr_bench", bench, [m["paint"]], parent=root, smooth_angle=None)
-    pc.tint(be, C["wood"])
+    bo = pc.bm_obj("plant_entrance_locker_boots", boots, [m["plastic"]], parent=root, smooth_angle=40)
+    pc.tint(bo, pc.hexc("#5a3e26"))
+
+    # Benches: oak tops on bolted steel pedestals, one down the middle of each aisle.
+    def benches(bm):
+        for (bx0, bx1, bz) in BENCHES:
+            gw.bm_box(bm, ((bx0 + bx1) / 2, 0.445, bz), (bx1 - bx0, 0.038, 0.24), bevel=0.008, segs=1, uv_scale=1.0)
+
+    be = pc.bm_obj("plant_lkr_bench", benches, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(be, C["wood"], grime=lambda q: 0.8 + 0.2 * np.abs(np.sin(q[:, 0] * 3.1)))
+
+    def pedestals(bm):
+        for (bx0, bx1, bz) in BENCHES:
+            n = max(2, int((bx1 - bx0) / 1.6) + 1)
+            for k in range(n):
+                px = bx0 + 0.3 + k * (bx1 - bx0 - 0.6) / (n - 1)
+                gw.bm_cyl(bm, (px, 0.0, bz), (px, 0.425, bz), 0.024, segs=10)
+                gw.bm_cyl(bm, (px, 0.0, bz), (px, 0.01, bz), 0.08, segs=12)
+                gw.bm_box(bm, (px, 0.42, bz), (0.1, 0.008, 0.2), uv_scale=1.0)
+
+    pe = pc.bm_obj("plant_lkr_bench_pedestals", pedestals, [m["steel"]], parent=root, smooth_angle=40)
+    pc.tint(pe, (0.35, 0.36, 0.36))
+
+    # The coverall wall on the north wall: a hook board with the uniform service's coveralls and two work jackets,
+    # a hard hat shelf above.
+    zw = z1
+    items = [(20.95, "coverall", 0.7), (21.5, "coverall", 0.72), (22.05, "jacket", 0.66), (22.6, "coverall", 0.7), (23.15, "coverall", 0.68),
+             (23.7, "jacket", 0.72), (24.3, "coverall", 0.7), (24.9, "coverall", 0.74)]
+
+    def hook_board(bm):
+        gw.bm_box(bm, (22.9, 1.72, zw + 0.01), (4.6, 0.1, 0.02), uv_scale=1.0)
+        for (x, _, _) in items + [(25.45, "", 0), (20.4, "", 0)]:
+            gw.bm_cyl(bm, (x, 1.7, zw + 0.02), (x, 1.74, zw + 0.09), 0.008, segs=6)
+        gw.bm_box(bm, (22.9, 1.98, zw + 0.15), (4.6, 0.02, 0.3), uv_scale=1.0)
+        for x in (21.0, 23.0, 24.8):
+            gw.bm_box(bm, (x, 1.92, zw + 0.02), (0.02, 0.12, 0.04), uv_scale=1.0)
+
+    hb = pc.bm_obj("plant_lkr_hook_board", hook_board, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(hb, pc.hexc("#6a5a44"))
+    # plant_int_jackets: plant_3d.js gives this node its cloth material.
+    jk = pc.bm_obj("plant_int_jackets", lambda bm: garments(bm, items, zw, 1.7), [m["paint"]], parent=root, smooth_angle=40)
+    jq = pc.world_verts(jk)
+    palette = {"coverall": [pc.hexc("#27344d"), pc.hexc("#3a3d40"), pc.hexc("#27344d"), pc.hexc("#7d6e52"), pc.hexc("#27344d"), pc.hexc("#3a3d40")],
+               "jacket": [pc.hexc("#6b4f2e"), pc.hexc("#2e3a4a")]}
+    seen = {"coverall": 0, "jacket": 0}
+    item_cols = []
+    for (_, kind, _) in items:
+        item_cols.append(palette[kind][seen[kind] % len(palette[kind])])
+        seen[kind] += 1
+    owner = np.argmin(np.abs(jq[:, 0][:, None] - np.array([x for x, _, _ in items])[None, :]), axis=1)
+    pc.tint(jk, np.array(item_cols, np.float32)[owner])
+
+    hat_x = np.array([21.2, 21.75, 22.6, 24.1, 24.6])
+
+    def hats(bm):
+        for x in hat_x:
+            gw.bm_lathe(bm, (x, 1.99, zw + 0.16), (0, 1, 0), [(0.0, 0.0), (0.15, 0.0), (0.15, 0.01), (0.11, 0.02), (0.11, 0.09), (0.07, 0.14), (0.0, 0.15)],
+                        segs=16)
+
+    hh = pc.bm_obj("plant_lkr_hard_hats", hats, [m["plastic"]], parent=root, smooth_angle=50)
+    hq = pc.world_verts(hh)
+    hat_c = np.array([C["white"], C["yellow"], C["white"], pc.hexc("#2a5bb0"), C["white"]], np.float32)
+    pc.tint(hh, hat_c[np.argmin(np.abs(hq[:, 0][:, None] - hat_x[None, :]), axis=1)])
+
+    # Changing corner (northeast): beige steel partitions on pilasters, a bench and hooks.
+    cx0, cz0, cx1 = CHANGE
+
+    def partitions(bm):
+        gw.bm_box(bm, (cx0, 1.03, (cz0 + z1) / 2), (0.025, 1.45, cz0 - z1), uv_scale=1.0)
+        gw.bm_box(bm, ((cx0 + cx1) / 2, 1.03, cz0), (cx1 - cx0, 1.45, 0.025), uv_scale=1.0)
+        gw.bm_box(bm, (cx0, 1.0, cz0), (0.06, 2.0, 0.06), uv_scale=1.0)
+        gw.bm_box(bm, (cx1, 1.0, cz0), (0.06, 2.0, 0.06), uv_scale=1.0)
+        for zz in (z1 + 0.35, z1 + 0.85, z1 + 1.35):
+            gw.bm_cyl(bm, (cx0 + 0.013, 1.62, zz), (cx0 + 0.08, 1.66, zz), 0.008, segs=6)
+
+    pt = pc.bm_obj("plant_lkr_partitions", partitions, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(pt, C["beige"], grime=lambda q: 0.85 + 0.15 * np.clip((q[:, 1] - 0.3) / 1.0, 0, 1))
+
+    def change_bench(bm):
+        gw.bm_box(bm, ((cx0 + x1) / 2, 0.445, z1 + 0.2), (x1 - cx0 - 0.1, 0.038, 0.3), bevel=0.008, segs=1, uv_scale=1.0)
+        for xx in (cx0 + 0.25, x1 - 0.25):
+            gw.bm_cyl(bm, (xx, 0.0, z1 + 0.2), (xx, 0.425, z1 + 0.2), 0.024, segs=10)
+
+    cb = pc.bm_obj("plant_lkr_change_bench", change_bench, [m["paint"]], parent=root, smooth_angle=None)
+    pc.tint(cb, C["wood"])
+    # Showers door on the east wall, closed; a soiled-uniform hamper cart; a trash can; the clock; a floor drain;
+    # the corkboard by the door.
+    door_leaf(m, "plant_entrance_door_showers", (x1 + 0.1, 0.0, SHOWER_DOOR_Z - DOOR_W / 2), DOOR_W, DOOR_H, 0.0, -90.0, root)
+    sign_plate(m, "plant_lkr_sign_showers", (x1 - 0.003, 1.55, SHOWER_DOOR_Z + OPEN_W / 2 + 0.25), (-1, 0), 0.3, 0.1, C["blue"], ["SHOWERS"], C["white"],
+               root, sizes=[0.034])
+
+    def cart(bm):
+        cxx, czz = 19.75, z1 + 0.75
+        gw.bm_box(bm, (cxx, 0.55, czz), (0.62, 0.7, 0.9), bevel=0.04, segs=2, uv_scale=1.0)
+        for (dx, dz) in ((-0.25, -0.38), (0.25, -0.38), (-0.25, 0.38), (0.25, 0.38)):
+            gw.bm_cyl(bm, (cxx + dx, 0.0, czz + dz), (cxx + dx, 0.2, czz + dz), 0.04, segs=8)
+
+    ct = pc.bm_obj("plant_lkr_uniform_cart", cart, [m["plastic"]], parent=root, smooth_angle=40)
+    pc.tint(ct, pc.hexc("#4b5866"), grime=lambda q: 0.75 + 0.25 * np.clip(q[:, 1] / 0.9, 0, 1))
+
+    def can(bm):
+        gw.bm_lathe(bm, (19.45, 0.0, z0 - 0.4), (0, 1, 0), [(0.0, 0.0), (0.24, 0.0), (0.27, 0.78), (0.285, 0.8), (0.0, 0.8)], segs=18)
+
+    cn = pc.bm_obj("plant_lkr_trash_can", can, [m["plastic"]], parent=root, smooth_angle=40)
+    pc.tint(cn, pc.hexc("#5f6163"))
+
+    cxw, cyw = 20.1, 2.12
+    wc = pc.bm_obj("plant_lkr_wall_clock", lambda bm: gw.bm_cyl(bm, (cxw, cyw, z0), (cxw, cyw, z0 - 0.05), 0.16, segs=28), [m["plastic"]], parent=root,
+                   smooth_angle=None)
+    pc.tint(wc, C["black"])
+    wf = pc.bm_obj("plant_lkr_wall_clock_face", lambda bm: gw.bm_cyl(bm, (cxw, cyw, z0 - 0.05), (cxw, cyw, z0 - 0.052), 0.145, segs=28),
+                   [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(wf, C["white"])
+
+    def hands(bm):
+        # 6:54; the clock faces -z, so clockwise as seen is toward -x.
+        for k in range(12):
+            a = k * math.pi / 6
+            gw.bm_box(bm, (cxw - math.sin(a) * 0.125, cyw + math.cos(a) * 0.125, z0 - 0.054), (0.008, 0.008, 0.002), uv_scale=1.0)
+        for (ang, ln, w) in ((math.radians((6 + 54 / 60) * 30), 0.075, 0.008), (math.radians(54 * 6), 0.115, 0.005)):
+            gw.bm_cyl(bm, (cxw, cyw, z0 - 0.056), (cxw - math.sin(ang) * ln, cyw + math.cos(ang) * ln, z0 - 0.056), w / 2, segs=6)
+
+    wh = pc.bm_obj("plant_lkr_wall_clock_hands", hands, [m["plastic"]], parent=root, smooth_angle=None)
+    pc.tint(wh, C["black"])
+    dr = pc.bm_obj("plant_lkr_floor_drain", lambda bm: gw.bm_cyl(bm, (26.9, 0.0, -15.4), (26.9, 0.004, -15.4), 0.11, segs=20), [m["steel"]],
+                   parent=root, smooth_angle=None)
+    pc.tint(dr, (0.3, 0.3, 0.28))
+    ck = pc.bm_obj("plant_lkr_corkboard", lambda bm: gw.bm_box(bm, (x0 + 0.012, 1.45, CORK_Z), (0.024, 0.9, 1.2), uv_scale=1.0), [m["paint"]],
+                   parent=root, smooth_angle=None)
+    pc.tint(ck, C["cork"])
+
+    # Story anchors: the room entry and exit, Roger's spot at his locker, the changing spot, and the coworkers'
+    # cluster at the east end of his aisle (one on the bench, three standing, all facing its center).
+    pc.marker("plant_entrance_locker_room_entry", (x0 + 0.8, 0.0, SIDE_Z), -90.0, parent=root)
+    pc.marker("plant_entrance_locker_room_exit", (x0 - 0.8, 0.0, SIDE_Z), 90.0, parent=root, extras={"radius": 1.2})
+    pc.marker("plant_entrance_locker_stand", (rx + 0.1, 0.0, rzf + 0.6), 0.0, parent=root)
+    pc.marker("plant_entrance_locker_change", CHANGE_SPOT, -90.0, parent=root)
+    cc = CLUSTER_CENTER
+    pc.marker("plant_entrance_coworker_cluster", (cc[0], 0.0, cc[1]), 0.0, parent=root)
+    for k, (x, z, pose) in enumerate(COWORKERS):
+        pc.marker(f"plant_entrance_coworker_{k}", (x, 0.0, z), yaw_to((x, z), cc), parent=root, extras={"pose": pose})
 
 
 # ---------------------------------------------------------------------------
@@ -1139,6 +1569,9 @@ REQUIRED_NODES = [
     "plant_entrance_time_clock", "plant_entrance_time_clock_display", "plant_entrance_time_clock_slot", "plant_entrance_bulletin_board",
     "plant_entrance_flyer", "plant_entrance_safety_board", "plant_entrance_locker", "plant_entrance_locker_door", "plant_entrance_locker_thermos",
     "plant_entrance_locker_photo", "plant_entrance_break_room_door", "plant_entrance_locker_room_door",
+    "plant_entrance_locker_room_entry", "plant_entrance_locker_room_exit", "plant_entrance_locker_stand", "plant_entrance_locker_change",
+    "plant_entrance_coworker_cluster", "plant_entrance_coworker_0", "plant_entrance_coworker_1", "plant_entrance_coworker_2", "plant_entrance_coworker_3",
+    "plant_entrance_men_locker_door", "plant_entrance_locker_name", "plant_entrance_locker_clothes",
 ]
 
 
@@ -1220,6 +1653,9 @@ def wear_atlas_image():
     return np.concatenate([img, al[..., None]], -1)[::-1].copy()
 
 
+HORNS = ((COR[1], -7.5, -1), (COR[0], -13.8, 1), (HALL[1], -0.8, -1), (LKR[0], -10.2, 1))
+
+
 def build_services_and_wear(m, root):
     rng = np.random.default_rng(77)
     # EMT conduit high on the east corridor wall, with boxes and two drops.
@@ -1231,7 +1667,7 @@ def build_services_and_wear(m, root):
         while z > FLOOR_DOORS_Z + 0.5:
             gw.bm_box(bm, (x - 0.01, y, z), (0.05, 0.1, 0.1), uv_scale=1.0)
             z -= 3.0
-        for (dz, y1) in ((-7.5, 2.25), (-13.0, 1.25)):
+        for (dz, y1) in ((-7.5, 2.25), (-15.7, 1.25)):
             gw.bm_cyl(bm, (x, y, dz), (x, y1 + 0.08, dz), 0.011, segs=8)
         # Straps.
         z = -4.6
@@ -1244,7 +1680,8 @@ def build_services_and_wear(m, root):
 
     # Pendent sprinkler heads in the lay-in ceiling, and the riser with its control valve by the floor doors.
     def heads(bm):
-        pts = [(0.0, -2.3), (0.0, -6.6), (0.0, -9.1), (0.0, -11.5), (0.0, -14.0), (-6.2, -7.4), (-2.6, -7.4), (4.8, -6.7)]
+        pts = [(0.0, -2.3), (0.0, -6.6), (0.0, -9.1), (0.0, -11.5), (0.0, -14.0), (-6.2, -7.4), (-2.6, -7.4), (4.8, -6.7),
+               (4.0, SIDE_Z), (9.0, SIDE_Z), (14.0, SIDE_Z), (21.0, AISLE_Z[0]), (24.0, AISLE_Z[1]), (27.0, -15.0), (27.7, -10.5)]
         for (x, z) in pts:
             gw.bm_cyl(bm, (x, CEIL - 0.002, z), (x, CEIL - 0.012, z), 0.035, segs=14)
             gw.bm_cyl(bm, (x, CEIL - 0.012, z), (x, CEIL - 0.05, z), 0.007, segs=6)
@@ -1269,19 +1706,19 @@ def build_services_and_wear(m, root):
 
     # Horn-strobes: red boxes with a clear lens, FIRE on the face.
     def hs(bm):
-        for (x, z, nx) in ((COR[1], -7.5, -1), (COR[0], -13.8, 1), (HALL[1], -0.8, -1)):
+        for (x, z, nx) in HORNS:
             gw.bm_box(bm, (x + nx * 0.035, 2.25, z), (0.07, 0.14, 0.13), bevel=0.008, segs=1, uv_scale=1.0)
 
     h = pc.bm_obj("plant_int_horn_strobes", hs, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(h, C["red"])
 
     def hs_lens(bm):
-        for (x, z, nx) in ((COR[1], -7.5, -1), (COR[0], -13.8, 1), (HALL[1], -0.8, -1)):
+        for (x, z, nx) in HORNS:
             gw.bm_box(bm, (x + nx * 0.075, 2.29, z), (0.014, 0.035, 0.07), uv_scale=1.0)
 
     hl = pc.bm_obj("plant_int_horn_strobe_lenses", hs_lens, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(hl, (0.92, 0.92, 0.9))
-    for k, (x, z, nx) in enumerate(((COR[1], -7.5, -1), (COR[0], -13.8, 1), (HALL[1], -0.8, -1))):
+    for k, (x, z, nx) in enumerate(HORNS):
         t = pc.text_object(f"plant_int_horn_strobe_text_{k}", "FIRE", 0.028, m["plastic"], (x + nx * 0.071, 2.21, z), (0, 0, -nx), (0, 1, 0),
                            depth=0.001, parent=root)
         pc.tint(t, C["white"])
@@ -1327,7 +1764,7 @@ def build_services_and_wear(m, root):
     def rail(bm):
         hw = OPEN_W / 2 + 0.06
         for (x, nx, holes) in ((COR[0], 1, [BREAK_DOOR_Z] + [z for _, z in WEST_DOORS]), (COR[1], -1, [LOCKER_DOOR_Z] + [z for _, z in EAST_DOORS])):
-            cuts = sorted([(z - hw, z + hw) for z in holes])
+            cuts = sorted([(z - hw, z + hw) for z in holes] + [(SIDE[3] - 0.06, SIDE[2] + 0.06)] * (nx < 0))
             za = HALL[3] - 0.25
             for (h0, h1) in sorted(cuts, key=lambda c: -c[1]):
                 if za > h1:
@@ -1338,56 +1775,6 @@ def build_services_and_wear(m, root):
 
     rl = pc.bm_obj("plant_int_bump_rail", rail, [m["plastic"]], parent=root, smooth_angle=None)
     pc.tint(rl, pc.hexc("#5c5f58"))
-
-    # Coat hooks on a board, east corridor wall, two work jackets and a hard hat hung on them.
-    def hooks(bm):
-        x = COR[1]
-        gw.bm_box(bm, (x - 0.01, 1.68, -12.3), (0.02, 0.1, 1.6), uv_scale=1.0)
-        for k in range(6):
-            z = -11.65 - k * 0.27
-            gw.bm_cyl(bm, (x - 0.02, 1.66, z), (x - 0.09, 1.7, z), 0.008, segs=6)
-
-    hk = pc.bm_obj("plant_int_coat_hooks", hooks, [m["paint"]], parent=root, smooth_angle=40)
-    pc.tint(hk, pc.hexc("#6a5a44"))
-
-    def jackets(bm):
-        x = COR[1]
-        n = 18
-        for (z, L) in ((-11.92, 0.72), (-12.73, 0.66)):
-            # A hung jacket lofted through cross-sections: pulled in to the hook at the collar, shoulders sloping out,
-            # a body that bellies away from the wall and flares a little at the hem; sleeves hang in from the shoulders.
-            top = 1.68
-            prof = [(0.0, 0.05, 0.02), (0.05, 0.16, 0.04), (0.13, 0.42, 0.07), (0.22, 0.44, 0.085), (0.22 + L * 0.45, 0.43, 0.09),
-                    (0.14 + L, 0.47, 0.08), (0.16 + L, 0.48, 0.07)]
-            rings = []
-            for (d, w, dep) in prof:
-                ring = []
-                for k in range(n):
-                    a = 2 * math.pi * k / n
-                    zz = z + math.cos(a) * w / 2
-                    xx = x - 0.012 - dep * (1.0 + math.sin(a)) / 2 * (1.0 - 0.25 * math.cos(a) ** 2)
-                    ring.append(bm.verts.new(gw.g2b(xx, top - d, zz)))
-                rings.append(ring)
-            for r0, r1 in zip(rings[:-1], rings[1:]):
-                for k in range(n):
-                    bm.faces.new((r0[k], r0[(k + 1) % n], r1[(k + 1) % n], r1[k]))
-            bm.faces.new(list(reversed(rings[-1])))
-            for sgn in (-1, 1):
-                sz = z + sgn * 0.2
-                gw.bm_tube(bm, [(x - 0.06, top - 0.15, sz), (x - 0.075, top - 0.3, z + sgn * 0.225), (x - 0.09, top - 0.15 - L * 0.55, z + sgn * 0.19),
-                                (x - 0.095, top - 0.12 - L * 0.78, z + sgn * 0.15)], 0.045, segs=10)
-                gw.bm_cyl(bm, (x - 0.095, top - 0.12 - L * 0.78, z + sgn * 0.15), (x - 0.097, top - 0.17 - L * 0.78, z + sgn * 0.145), 0.038,
-                          segs=10)
-
-    jk = pc.bm_obj("plant_int_jackets", jackets, [m["paint"]], parent=root, smooth_angle=40)
-    pc.tint(jk, np.array([pc.hexc("#6b4f2e"), pc.hexc("#2e3a4a")])[(np.arange(len(jk.data.vertices)) * 2 // max(len(jk.data.vertices), 1))])
-
-    def hardhat(bm):
-        x, z = COR[1] - 0.12, -13.0
-        gw.bm_lathe(bm, (x, 1.6, z), (0, 1, 0), [(0.0, 0.0), (0.15, 0.0), (0.15, 0.01), (0.11, 0.02), (0.11, 0.09), (0.07, 0.14), (0.0, 0.15)], segs=18)
-
-    hh = pc.bm_obj("plant_int_hard_hat", hardhat, [m["plastic"]], parent=root, smooth_angle=50)
-    pc.tint(hh, C["yellow"])
 
     # Decals.
     img = gw.np_image("pi_wear_color", wear_atlas_image())
@@ -1426,7 +1813,31 @@ def build_services_and_wear(m, root):
     for j in range(22):
         x, nx = (COR[0], 1) if j % 2 else (COR[1], -1)
         zc = rng.uniform(FLOOR_DOORS_Z + 0.5, HALL[3] - 0.3)
-        on_wall(x, nx, zc, rng.uniform(0.18, 0.45), rng.uniform(0.4, 0.9), rng.uniform(0.15, 0.3), WEAR_TILES["scuff"], 0.005)
+        y, w, h = rng.uniform(0.18, 0.45), rng.uniform(0.4, 0.9), rng.uniform(0.15, 0.3)
+        if nx < 0 and SIDE[3] - w / 2 - 0.1 < zc < SIDE[2] + w / 2 + 0.1:
+            continue        # the locker corridor's opening
+        on_wall(x, nx, zc, y, w, h, WEAR_TILES["scuff"], 0.005)
+
+    def on_wall_z(z, nz, xc, yc, w, h, t, off=0.004):
+        zf = z + nz * off
+        xa, xb = (xc - w / 2, xc + w / 2) if nz > 0 else (xc + w / 2, xc - w / 2)
+        quad([(xa, yc - h / 2, zf), (xb, yc - h / 2, zf), (xb, yc + h / 2, zf), (xa, yc + h / 2, zf)], t)
+
+    # The locker corridor: scuffs low on both walls (clear of the doors), heel marks down its middle; postings on
+    # the locker room's corkboard; heel marks from its door into Roger's aisle.
+    door_xs = [x for _, x, _ in SIDE_DOORS]
+    for j in range(18):
+        z, nz = (SIDE[2], -1) if j % 2 else (SIDE[3], 1)
+        xc, w = rng.uniform(SIDE[0] + 0.8, SIDE[1] - 0.5), rng.uniform(0.4, 0.9)
+        if any(abs(xc - dx) < OPEN_W / 2 + w / 2 + 0.1 for dx in door_xs):
+            continue
+        on_wall_z(z, nz, xc, rng.uniform(0.18, 0.45), w, rng.uniform(0.15, 0.3), WEAR_TILES["scuff"], 0.005)
+    for j in range(12):
+        on_floor(rng.uniform(SIDE[0] + 0.6, SIDE[1] - 0.3), SIDE_Z + rng.uniform(-0.45, 0.45), rng.uniform(0.5, 0.9), rng.uniform(0, 6.28), WEAR_TILES["heel"])
+    for j in range(7):
+        on_floor(rng.uniform(LKR[0] + 0.4, 24.0), SIDE_Z + rng.uniform(-0.5, 0.2), rng.uniform(0.5, 0.8), rng.uniform(0, 6.28), WEAR_TILES["heel"])
+    for (zc, yc, k) in ((CORK_Z + 0.3, 1.56, 0), (CORK_Z - 0.25, 1.48, 2), (CORK_Z + 0.05, 1.22, 1)):
+        on_wall(LKR[0] + 0.024, 1, zc, yc, 0.3, 0.3, WEAR_TILES["post"][k], 0.004)
     for zd in [BREAK_DOOR_Z, LOCKER_DOOR_Z] + [z for _, z in WEST_DOORS + EAST_DOORS]:
         x, nx = (COR[0], 1) if zd in [BREAK_DOOR_Z] + [z for _, z in WEST_DOORS] else (COR[1], -1)
         on_wall(x, nx, zd + OPEN_W / 2 + 0.2, 0.6, 0.25, 0.9, WEAR_TILES["scuff"], 0.005)
@@ -1450,19 +1861,21 @@ def write_contract(spots):
         "frame": "plant (same as plant_lot.glb): facade outer face z = 0, employee door centered on x = 0, building toward -z",
         "requiredNodes": REQUIRED_NODES,
         "ceilingY": CEIL,
-        "rooms": {"entryHall": HALL, "corridor": COR, "breakRoom": BREAK, "lockerRoom": LOCKER},
+        "rooms": {"entryHall": HALL, "corridor": COR, "breakRoom": BREAK, "womensLockerRoom": LOCKER, "lockerCorridor": SIDE, "lockerRoom": LKR},
         "floorDoorsZ": FLOOR_DOORS_Z,
         "collision": {
             "out": "assets/plant_entrance_collision.json",
-            "bounds": {"x": [-8.6, 8.6], "z": [-16.6, 0.6]},
+            "bounds": {"x": [-8.6, 29.6], "z": [-17.4, 0.6]},
             "cell": 0.08,
             "skipNodes": ["plant_int_floor", "plant_int_ceiling", "plant_int_troffer_lenses", "plant_int_troffer_frames", "plant_entrance_floor_mat", "plant_int_wear",
-                          "plant_entrance_threshold_tape", "plant_entrance_threshold_tape_b", "plant_int_cove_base"],
+                          "plant_entrance_threshold_tape", "plant_entrance_threshold_tape_b", "plant_int_cove_base", "plant_lkr_cove_base",
+                          "plant_lkr_floor_drain"],
             "boxes": [
                 {"name": "col_floor_doors_closed", "center": [0.0, 1.1, FLOOR_DOORS_Z - 0.1], "half": [0.92, 1.1, 0.03], "dynamic": "plant_entrance_door_floor_l"},
             ],
             "footprints": ["plant_int_walls", "plant_entrance_time_clock", "plant_brk_tables", "plant_lkr_bench", "plant_brk_chair_stack",
-                           "plant_brk_fan", "plant_int_sprinkler_riser"],
+                           "plant_brk_fan", "plant_int_sprinkler_riser", "plant_lkr_lockers", "plant_lkr_partitions", "plant_lkr_uniform_cart",
+                           "plant_lkr_change_bench", "plant_lkr_trash_can"],
         },
         "lights": {"troffers": [[x, CEIL - 0.05, z] for x, z, _ in spots]},
         "doors": DOORS,
@@ -1479,16 +1892,20 @@ def main():
     build_walls(m, root)
     build_floor_ceiling(m, root)
     spots = build_lights(m, root)
+    before = set(bpy.data.objects)
     build_time_clock(m, root)
+    move_time_clock([o for o in bpy.data.objects if o not in before and o.parent is root])
     build_bulletin(m, root)
     build_hall_details(m, root)
     build_corridor(m, root)
     build_break_room(m, root)
+    build_locker_corridor(m, root)
     build_locker_room(m, root)
     build_services_and_wear(m, root)
     # Interaction nodes need real positions: the story aims prompts and its clock face at them (PR01, PR06).
     pc.center_origins(["plant_entrance_time_clock", "plant_entrance_time_clock_display", "plant_entrance_flyer",
-                       "plant_entrance_bulletin_board", "plant_entrance_locker_thermos", "plant_entrance_locker_photo"])
+                       "plant_entrance_bulletin_board", "plant_entrance_locker_thermos", "plant_entrance_locker_photo",
+                       "plant_entrance_locker_clothes"])
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)

@@ -21,7 +21,7 @@ try {
   await page.addInitScript(() => {
     try { localStorage.setItem("epiphany_dev_prologue", "1"); } catch (_) {}
     let real;
-    const stub = { create: () => ({ update() {}, dispose() {}, view() {}, ownsView: () => false, isAlive: () => true }) };
+    const stub = { create: () => ({ update() {}, dispose() {}, view() {}, ownsView: () => false, cameraOverride: () => false, focusDistance: () => null, isAlive: () => true }) };
     Object.defineProperty(window, "EPIPHANY_PROLOGUE", { configurable: true, get: () => (real ? stub : undefined), set: (v) => { real = v; } });
   });
   await page.goto(base + "/index.html", { timeout: 240000 });

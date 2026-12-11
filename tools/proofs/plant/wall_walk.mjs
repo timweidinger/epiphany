@@ -29,7 +29,15 @@ const CASES = [
   { space: "plant_lot", tod: "night", name: "lot_parked_car_gap_pr05", at: [-8.67, 1.4], yaw: Math.PI, keep: ["z", "<", 2.95], strafe: true },
   { space: "plant_entrance", name: "hall_lot_door_from_inside", at: [0.0, -1.2], yaw: Math.PI, keep: ["z", "<", 0.0] },
   { space: "plant_entrance", name: "hall_west_wall", at: [0.0, -8.0], yaw: H, keep: ["reach"] },
-  { space: "plant_entrance", name: "hall_east_wall", at: [0.0, -12.0], yaw: -H, keep: ["reach"] },
+  { space: "plant_entrance", name: "hall_east_wall", at: [0.0, -8.0], yaw: -H, keep: ["x", "<", 1.0] },
+  // The locker corridor and the men's locker room (both ways in must stay open).
+  { space: "plant_entrance", name: "lkr_corridor_opening_passable", at: [0.0, -11.5], yaw: -H, keep: ["x", ">", 3.0] },
+  { space: "plant_entrance", name: "lkr_corridor_north_wall", at: [6.0, -11.5], yaw: 0, keep: ["z", ">", -12.4] },
+  { space: "plant_entrance", name: "lkr_corridor_training_door", at: [10.0, -11.5], yaw: Math.PI, keep: ["z", "<", -10.6] },
+  { space: "plant_entrance", name: "lkr_room_door_passable", at: [16.5, -11.5], yaw: -H, keep: ["x", ">", 19.6] },
+  { space: "plant_entrance", name: "lkr_room_east_wall", at: [27.0, -12.2], yaw: -H, keep: ["x", "<", 29.0] },
+  { space: "plant_entrance", name: "lkr_room_coverall_wall", at: [26.0, -15.0], yaw: 0, keep: ["z", ">", -16.8] },
+  { space: "plant_entrance", name: "lkr_roger_bank", at: [23.4, -12.6], yaw: 0, keep: ["z", ">", -13.18] },
   { space: "plant_entrance", name: "hall_floor_doors", at: [0.0, -14.8], yaw: 0, keep: ["z", ">", -16.3] },
   { space: "plant_floor", name: "floor_doors_to_hall", at: [0.0, -17.6], yaw: Math.PI, keep: ["z", "<", -16.25] },
   { space: "plant_floor", name: "floor_south_wall", at: [10.0, -17.6], yaw: Math.PI, keep: ["z", "<", -16.0] },
@@ -85,7 +93,7 @@ try {
   await page.addInitScript(() => {
     try { localStorage.setItem("epiphany_dev_prologue", "1"); } catch (_) {}
     let real;
-    const stub = { create: () => ({ update() {}, dispose() {}, view() {}, ownsView: () => false, isAlive: () => true }) };
+    const stub = { create: () => ({ update() {}, dispose() {}, view() {}, ownsView: () => false, cameraOverride: () => false, focusDistance: () => null, isAlive: () => true }) };
     Object.defineProperty(window, "EPIPHANY_PROLOGUE", { configurable: true, get: () => (real ? stub : undefined), set: (v) => { real = v; } });
   });
   await page.goto(base + "/index.html", { timeout: 240000 });

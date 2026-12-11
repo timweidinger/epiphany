@@ -25,7 +25,19 @@
   "plant_entrance_locker_thermos",
   "plant_entrance_locker_photo",
   "plant_entrance_break_room_door",
-  "plant_entrance_locker_room_door"
+  "plant_entrance_locker_room_door",
+  "plant_entrance_locker_room_entry",
+  "plant_entrance_locker_room_exit",
+  "plant_entrance_locker_stand",
+  "plant_entrance_locker_change",
+  "plant_entrance_coworker_cluster",
+  "plant_entrance_coworker_0",
+  "plant_entrance_coworker_1",
+  "plant_entrance_coworker_2",
+  "plant_entrance_coworker_3",
+  "plant_entrance_men_locker_door",
+  "plant_entrance_locker_name",
+  "plant_entrance_locker_clothes"
  ],
  "ceilingY": 2.59,
  "rooms": {
@@ -47,11 +59,23 @@
    -4.2,
    -11.0
   ],
-  "lockerRoom": [
+  "womensLockerRoom": [
    1.0,
    8.0,
    -4.2,
    -9.0
+  ],
+  "lockerCorridor": [
+   1.0,
+   18.8,
+   -10.6,
+   -12.4
+  ],
+  "lockerRoom": [
+   19.0,
+   29.0,
+   -7.8,
+   -16.8
   ]
  },
  "floorDoorsZ": -16.2,
@@ -60,10 +84,10 @@
   "bounds": {
    "x": [
     -8.6,
-    8.6
+    29.6
    ],
    "z": [
-    -16.6,
+    -17.4,
     0.6
    ]
   },
@@ -77,7 +101,9 @@
    "plant_int_wear",
    "plant_entrance_threshold_tape",
    "plant_entrance_threshold_tape_b",
-   "plant_int_cove_base"
+   "plant_int_cove_base",
+   "plant_lkr_cove_base",
+   "plant_lkr_floor_drain"
   ],
   "boxes": [
    {
@@ -102,7 +128,12 @@
    "plant_lkr_bench",
    "plant_brk_chair_stack",
    "plant_brk_fan",
-   "plant_int_sprinkler_riser"
+   "plant_int_sprinkler_riser",
+   "plant_lkr_lockers",
+   "plant_lkr_partitions",
+   "plant_lkr_uniform_cart",
+   "plant_lkr_change_bench",
+   "plant_lkr_trash_can"
   ]
  },
  "lights": {
@@ -163,24 +194,69 @@
     -9.2
    ],
    [
-    3.6,
+    2.9,
     2.54,
-    -5.6
+    -11.5
    ],
    [
-    6.0,
+    7.8,
     2.54,
-    -5.6
+    -11.5
    ],
    [
-    3.6,
+    12.7,
     2.54,
-    -7.8
+    -11.5
    ],
    [
-    6.0,
+    17.6,
     2.54,
-    -7.8
+    -11.5
+   ],
+   [
+    21.9,
+    2.54,
+    -9.267199999999999
+   ],
+   [
+    25.0,
+    2.54,
+    -9.267199999999999
+   ],
+   [
+    28.0,
+    2.54,
+    -9.267199999999999
+   ],
+   [
+    21.9,
+    2.54,
+    -12.1816
+   ],
+   [
+    25.0,
+    2.54,
+    -12.1816
+   ],
+   [
+    28.0,
+    2.54,
+    -12.1816
+   ],
+   [
+    21.9,
+    2.54,
+    -15.45
+   ],
+   [
+    25.0,
+    2.54,
+    -15.45
+   ],
+   [
+    28.0,
+    2.54,
+    -15.45
    ]
   ]
  },
@@ -219,7 +295,7 @@
    "width": 0.914,
    "closedYawDeg": -90.0,
    "openYawDeg": 0.0,
-   "currentYawDeg": -15.0
+   "currentYawDeg": -90.0
   },
   {
    "node": "plant_entrance_door_men",
@@ -246,23 +322,11 @@
    "currentYawDeg": 90.0
   },
   {
-   "node": "plant_entrance_door_training",
-   "hinge": [
-    1.1,
-    0.0,
-    -10.857
-   ],
-   "width": 0.914,
-   "closedYawDeg": -90.0,
-   "openYawDeg": 0.0,
-   "currentYawDeg": -90.0
-  },
-  {
    "node": "plant_entrance_door_maintenance",
    "hinge": [
     1.1,
     0.0,
-    -14.657
+    -15.207
    ],
    "width": 0.914,
    "closedYawDeg": -90.0,
@@ -292,6 +356,78 @@
    "closedYawDeg": 180.0,
    "openYawDeg": 90.0,
    "currentYawDeg": 180.0
+  },
+  {
+   "node": "plant_entrance_door_electrical",
+   "hinge": [
+    4.043,
+    0.0,
+    -12.5
+   ],
+   "width": 0.914,
+   "closedYawDeg": 0.0,
+   "openYawDeg": 90.0,
+   "currentYawDeg": 0.0
+  },
+  {
+   "node": "plant_entrance_door_training",
+   "hinge": [
+    9.543,
+    0.0,
+    -10.5
+   ],
+   "width": 0.914,
+   "closedYawDeg": 0.0,
+   "openYawDeg": 90.0,
+   "currentYawDeg": 0.0
+  },
+  {
+   "node": "plant_entrance_door_janitor",
+   "hinge": [
+    12.343,
+    0.0,
+    -12.5
+   ],
+   "width": 0.914,
+   "closedYawDeg": 0.0,
+   "openYawDeg": 90.0,
+   "currentYawDeg": 0.0
+  },
+  {
+   "node": "plant_entrance_door_storage",
+   "hinge": [
+    14.943,
+    0.0,
+    -10.5
+   ],
+   "width": 0.914,
+   "closedYawDeg": 0.0,
+   "openYawDeg": 90.0,
+   "currentYawDeg": 0.0
+  },
+  {
+   "node": "plant_entrance_men_locker_door",
+   "hinge": [
+    18.9,
+    0.0,
+    -11.043
+   ],
+   "width": 0.914,
+   "closedYawDeg": 90.0,
+   "openYawDeg": 180.0,
+   "currentYawDeg": 0.0
+  },
+  {
+   "node": "plant_entrance_door_showers",
+   "hinge": [
+    29.1,
+    0.0,
+    -10.057
+   ],
+   "width": 0.914,
+   "closedYawDeg": -90.0,
+   "openYawDeg": 0.0,
+   "currentYawDeg": -90.0
   }
  ]
 }
