@@ -783,6 +783,24 @@ def _build_branded_label_materials(mats):
         "Mat_Red_Shop_Rag", rag_red_base, rag_red_orm, _sobel_normal(h_rag, 3.8), normal_strength=0.95
     )
 
+    # G2. Clean Folded Off-White Cotton Shop Witness Towel (placed under dyno bypass barb; zero stains, warm matte weave)
+    wt_weave = 0.45 * warp + 0.45 * weft + 0.10 * twill_diag
+    wt_v = 0.82 + 0.06 * (wt_weave - 0.5) + 0.03 * (fiber_n - 0.5) - 0.04 * crease_dark
+    wt_base = np.stack([
+        np.clip(wt_v * 1.00 - 0.025 * stitch_tick, 0.66, 0.90),
+        np.clip(wt_v * 0.98 - 0.025 * stitch_tick, 0.64, 0.88),
+        np.clip(wt_v * 0.93 - 0.020 * stitch_tick, 0.60, 0.84),
+    ], axis=-1)
+    wt_orm = np.stack([
+        np.clip(0.84 + 0.12 * wt_weave - 0.14 * crease_dark, 0.58, 1.0),
+        np.clip(0.91 + 0.06 * (1.0 - wt_weave), 0.84, 0.98),
+        np.zeros((S, S), dtype=np.float32),
+    ], axis=-1)
+    h_wt = 0.52 * wt_weave + 0.18 * wrinkle_ridge + 0.14 * fiber_n + 0.24 * stitch_tick
+    mats["witness_towel"] = make_pbr_mat(
+        "Mat_Witness_Towel", wt_base, wt_orm, _sobel_normal(h_wt, 3.2), normal_strength=0.78
+    )
+
 
 def bake_3d_braided_hose_maps(width=512, height=512):
     """
@@ -1782,32 +1800,124 @@ def build_materials():
     mats["contact_ao"] = make_contact_ao_mat()
     mats["oil_stain"] = make_oil_stain_mat()
 
-    # 8. CHARCOAL-SLATE SILICONE MAGNETIC ASSEMBLY MAT (512px)
-    S = 512
+    # 8. CHARCOAL-SLATE SILICONE MAGNETIC ASSEMBLY MAT (1024px with lighter O-ring pockets & crisp top-row slot tags)
+    S = 1024
     y = np.linspace(0, 1, S, dtype=np.float32)[:, None]
     x = np.linspace(0, 1, S, dtype=np.float32)[None, :]
-    m_grain = _fbm(S, [16, 48, 96], 81)
+    gx_m = -0.43 + x * 0.86
+    gz_m = -2.23 - y * 0.50
+    m_grain = _fbm(S, [24, 64, 128], 81)
     gx = np.abs(((x * 20.0) % 1.0) - 0.5)
     gy = np.abs(((y * 12.0) % 1.0) - 0.5)
-    grid_line = ((gx > 0.482) | (gy > 0.482)).astype(np.float32) * ((x > 0.18) & (x < 0.82) & (y > 0.08) & (y < 0.92))
-    comp_l = (x > 0.03) & (x < 0.15) & (y > 0.07) & (y < 0.93)
-    comp_r = (x > 0.85) & (x < 0.97) & (y > 0.07) & (y < 0.93)
-    comp_div = (np.abs(((y * 5.0) % 1.0) - 0.5) > 0.45) & (comp_l | comp_r)
+    grid_line = ((gx > 0.484) | (gy > 0.484)).astype(np.float32) * ((gx_m > -0.340) & (gx_m < 0.295) & (gz_m > -2.565) & (gz_m < -2.265))
+    comp_l = (gx_m > -0.420) & (gx_m < -0.356) & (gz_m > -2.715) & (gz_m < -2.245)
+    comp_r = (gx_m > 0.309) & (gx_m < 0.420) & (gz_m > -2.715) & (gz_m < -2.245)
+    comp_div = np.zeros((S, S), dtype=bool)
+    for dz_d in (-2.585, -2.495, -2.405, -2.330):
+        comp_div |= (np.abs(gz_m - dz_d) < 0.004) & (comp_l | comp_r)
     comp_well = (comp_l | comp_r) & (~comp_div)
     b_x = np.minimum(x, 1.0 - x)
     b_y = np.minimum(y, 1.0 - y)
-    border = ((np.abs(b_x - 0.025) < 0.005) | (np.abs(b_y - 0.035) < 0.005)).astype(np.float32)
-    mat_v = 0.015 + 0.005 * (m_grain - 0.5) + 0.018 * grid_line + 0.026 * border - 0.006 * comp_well.astype(np.float32)
-    mat_base = np.stack([mat_v * 0.94, mat_v * 0.98, mat_v * 1.10], axis=-1)
+    border = ((np.abs(b_x - 0.020) < 0.004) | (np.abs(b_y - 0.028) < 0.004)).astype(np.float32)
+
+    # Subtle lighter charcoal circular molded pocket recesses under O-ring slots 11 & 15 so black rubber rings pop crisply
+    oring_pocket = np.zeros((S, S), dtype=np.float32)
+    oring_rim = np.zeros((S, S), dtype=np.float32)
+    for or_cx, or_cz, or_rad in ((0.012, -2.650, 0.033), (0.360, -2.650, 0.041)):
+        rn = np.sqrt(((gx_m - or_cx) / or_rad) ** 2 + ((gz_m - or_cz) / or_rad) ** 2)
+        oring_pocket = np.maximum(oring_pocket, np.clip((0.96 - rn) / 0.10, 0.0, 1.0))
+        oring_rim = np.maximum(oring_rim, np.exp(-((rn - 0.99) / 0.045) ** 2))
+    comp_well = comp_well & (oring_pocket < 0.15)
+
+    # Crisp high-contrast silkscreened top-row bay separator ticks & slot index tags (5..15)
+    tag_bg = np.zeros((S, S), dtype=np.float32)
+    tag_frame = np.zeros((S, S), dtype=np.float32)
+    tag_ink = np.zeros((S, S), dtype=np.float32)
+    top_slots = [
+        ("5", -0.3905), ("6", -0.3265), ("7", -0.2585), ("8", -0.1870), ("9", -0.1360),
+        ("10", -0.0740), ("11", 0.0120), ("12", 0.0935), ("13", 0.1740), ("14", 0.2515), ("15", 0.3600),
+    ]
+    # Subtle top-row index rule and bay dividers separating slots 5..15
+    bay_rule = ((np.abs(gz_m - (-2.593)) < 0.0009) & (gx_m > -0.415) & (gx_m < 0.415)).astype(np.float32)
+    for ti in range(len(top_slots) - 1):
+        mid_x = 0.5 * (top_slots[ti][1] + top_slots[ti + 1][1])
+        bay_rule = np.maximum(bay_rule, ((np.abs(gx_m - mid_x) < 0.0009) & (gz_m > -2.712) & (gz_m < -2.593)).astype(np.float32))
+
+    _GLYPHS = {
+        "0": ("01110", "10001", "10011", "10101", "11001", "10001", "01110"),
+        "1": ("00100", "01100", "00100", "00100", "00100", "00100", "01110"),
+        "2": ("01110", "10001", "00001", "00110", "01000", "10000", "11111"),
+        "3": ("11110", "00001", "00001", "01110", "00001", "00001", "11110"),
+        "4": ("00010", "00110", "01010", "10010", "11111", "00010", "00010"),
+        "5": ("11111", "10000", "11110", "00001", "00001", "10001", "01110"),
+        "6": ("01110", "10000", "11110", "10001", "10001", "10001", "01110"),
+        "7": ("11111", "00001", "00010", "00100", "01000", "01000", "01000"),
+        "8": ("01110", "10001", "10001", "01110", "10001", "10001", "01110"),
+        "9": ("01110", "10001", "10001", "01111", "00001", "00010", "01100"),
+    }
+    tag_cz = -2.576
+    for lbl, sx_t in top_slots:
+        hw = 0.0145 if len(lbl) == 1 else 0.0175
+        hh = 0.0102
+        dx_t = np.abs(gx_m - sx_t)
+        dz_t = np.abs(gz_m - tag_cz)
+        in_pill = (dx_t <= hw) & (dz_t <= hh)
+        in_inner = (dx_t <= hw - 0.0014) & (dz_t <= hh - 0.0013)
+        tag_bg[in_pill] = 1.0
+        tag_frame[in_pill & (~in_inner)] = 1.0
+        # Render bold crisp silkscreen digits centered in the tag pill (gr=0 is top = more negative gz = higher row!)
+        cell_w = 0.0022
+        cell_h = 0.0020
+        char_step = 6.2 * cell_w
+        total_w = len(lbl) * 5.0 * cell_w + (len(lbl) - 1) * 1.2 * cell_w
+        x_start = sx_t - 0.5 * total_w
+        for ci, ch in enumerate(lbl):
+            glyph = _GLYPHS[ch]
+            ch_x0 = x_start + ci * char_step
+            for gr in range(7):
+                # gr=0 is top of glyph -> most negative gz; gr=6 is bottom -> least negative gz
+                gy_c = tag_cz + (gr - 3.0) * cell_h
+                for gc in range(5):
+                    if glyph[gr][gc] == "1":
+                        gx_c = ch_x0 + (gc + 0.5) * cell_w
+                        px_hit = (np.abs(gx_m - gx_c) <= cell_w * 0.58) & (np.abs(gz_m - gy_c) <= cell_h * 0.58)
+                        tag_ink[px_hit] = 1.0
+    # Slight smooth anti-aliasing on silkscreen ink for crisp mipmap readability
+    tag_ink = np.clip(_box_blur(tag_ink, radius=1) * 1.15, 0.0, 1.0)
+
+    mat_v = (
+        0.016 + 0.005 * (m_grain - 0.5)
+        + 0.016 * grid_line
+        + 0.024 * border
+        - 0.005 * comp_well.astype(np.float32)
+        + 0.148 * oring_pocket
+        + 0.040 * oring_rim
+        + 0.085 * bay_rule
+    )
+    mat_r = mat_v * 0.94
+    mat_g = mat_v * 0.98
+    mat_b = mat_v * 1.08
+    # Apply dark recessed tag badge, crisp slate outline, and bright warm-white silkscreened numerals
+    mat_r = np.where(tag_bg > 0.5, 0.022, mat_r)
+    mat_g = np.where(tag_bg > 0.5, 0.024, mat_g)
+    mat_b = np.where(tag_bg > 0.5, 0.028, mat_b)
+    mat_r = np.where(tag_frame > 0.5, 0.34, mat_r)
+    mat_g = np.where(tag_frame > 0.5, 0.36, mat_g)
+    mat_b = np.where(tag_frame > 0.5, 0.40, mat_b)
+    mat_r = mat_r * (1.0 - tag_ink) + 0.86 * tag_ink
+    mat_g = mat_g * (1.0 - tag_ink) + 0.85 * tag_ink
+    mat_b = mat_b * (1.0 - tag_ink) + 0.80 * tag_ink
+    mat_base = np.stack([np.clip(mat_r, 0.0, 1.0), np.clip(mat_g, 0.0, 1.0), np.clip(mat_b, 0.0, 1.0)], axis=-1)
     mat_orm = np.stack([
-        np.clip(0.95 - 0.25 * comp_well.astype(np.float32), 0.65, 1.0),
-        np.clip(0.86 + 0.08 * (1.0 - m_grain) - 0.08 * border, 0.72, 0.96),
+        np.clip(0.95 - 0.22 * comp_well.astype(np.float32) - 0.06 * oring_rim, 0.68, 1.0),
+        np.clip(0.86 + 0.07 * (1.0 - m_grain) - 0.08 * border + 0.04 * oring_pocket - 0.08 * tag_ink, 0.70, 0.96),
         np.zeros((S, S), dtype=np.float32),
     ], axis=-1)
-    h_mat = 0.5 * m_grain - 0.45 * comp_well.astype(np.float32) + 0.30 * border
+    h_mat = 0.5 * m_grain - 0.40 * comp_well.astype(np.float32) + 0.28 * border - 0.35 * oring_pocket + 0.24 * oring_rim - 0.14 * tag_bg + 0.16 * tag_ink
     mats["assembly_mat"] = make_pbr_mat(
         "Mat_Magnetic_Assembly_Mat", mat_base, mat_orm, _height_to_normal(h_mat, 2.2), normal_strength=0.45
     )
+    _HQ_JPEG_IMAGES.add("Mat_Magnetic_Assembly_Mat_albedo")
 
     # 9. CORRUGATED KRAFT CARDBOARD (256px)
     S = 256
@@ -3754,11 +3864,12 @@ def build_workbench_zone(mats):
     bm_beveled_box(bm, (0.0, 0.905, -2.234), (0.86, 0.004, 0.008), bevel_w=0.0012, segs=1, mat_idx=0)
     bm_beveled_box(bm, (-0.426, 0.905, -2.48), (0.008, 0.004, 0.50), bevel_w=0.0012, segs=1, mat_idx=0)
     bm_beveled_box(bm, (+0.426, 0.905, -2.48), (0.008, 0.004, 0.50), bevel_w=0.0012, segs=1, mat_idx=0)
-    for sx in (-0.305, +0.305):
-        bm_box(bm, (sx, 0.905, -2.48), (0.006, 0.0035, 0.48), mat_idx=0)
-    for dz in (-2.63, -2.53, -2.43, -2.33):
-        bm_box(bm, (-0.365, 0.905, dz), (0.115, 0.0035, 0.005), mat_idx=0)
-        bm_box(bm, (+0.365, 0.905, dz), (0.115, 0.0035, 0.005), mat_idx=0)
+    # Molded fastener compartment dividers kept strictly below y=0.9055 (top=0.9050) and shifted clear of slots 1, 3, and O-ring 15
+    bm_box(bm, (-0.352, 0.9045, -2.48), (0.005, 0.0010, 0.48), mat_idx=0)
+    bm_box(bm, (+0.305, 0.9045, -2.48), (0.005, 0.0010, 0.48), mat_idx=0)
+    for dz in (-2.585, -2.495, -2.405, -2.330):
+        bm_box(bm, (-0.387, 0.9045, dz), (0.068, 0.0010, 0.004), mat_idx=0)
+        bm_box(bm, (+0.365, 0.9045, dz), (0.115, 0.0010, 0.004), mat_idx=0)
     uv_planar_top(bm, -0.43, 0.43, 2.23, 2.73)
     objs.append(finish_obj("assembly_mat", bm, [mats["assembly_mat"]], smooth_angle=35.0, custom_uv=True))
 
@@ -4113,6 +4224,85 @@ def build_workbench_zone(mats):
     bmesh.ops.delete(bm, geom=list(gauge_faces), context="FACES")
     obj_dyno = finish_obj("prop_dyno_rig", bm, dyno_mats, loc_gltf=dyno_origin, smooth_angle=52.0, custom_uv=True, weighted_normals=True)
     objs.append(obj_dyno)
+
+    # Clean Folded Off-White Cotton Shop Witness Towel resting on oak bench directly beneath ThermoLock-82's open brass bypass barb
+    # Child of prop_dyno_rig (local coords relative to dyno_origin) so it moves automatically with the bench layout shift!
+    wt_bm = bmesh.new()
+    wt_uv = wt_bm.loops.layers.uv.verify()
+    wt_cx, wt_cz = +0.200, +0.024  # world (-0.560, 0.900, -2.336), centered under bypass barb mouth (-0.566, 0.963, -2.310) & valve belly
+    wt_rx, wt_rz = 0.055, 0.045
+    wt_yaw = math.radians(-6.0)
+    wt_cy, wt_sy = math.cos(wt_yaw), math.sin(wt_yaw)
+    wt_nx, wt_nz = 16, 14
+    wt_thick = 0.0034
+    for layer_idx, (lx_sc, lz_sc, ox, oz) in enumerate(((1.0, 1.0, 0.0, 0.0), (0.94, 0.94, -0.0025, -0.0015))):
+        top_g, bot_g, uv_g = [], [], []
+        for iz in range(wt_nz):
+            t_r, b_r, u_r = [], [], []
+            uz = iz / float(wt_nz - 1)
+            vz = (uz - 0.5) * 2.0
+            for ix in range(wt_nx):
+                ux = ix / float(wt_nx - 1)
+                vx = (ux - 0.5) * 2.0
+                r_sq = math.sqrt(vx * vx + vz * vz)
+                pull = 1.0 / (0.92 + 0.08 * r_sq) if r_sq > 1.05 else 1.0
+                vx_p, vz_p = vx * pull, vz * pull
+                lx = ox + vx_p * wt_rx * lx_sc + 0.0014 * math.sin(vz_p * 4.5 + 1.3) * (abs(vx_p) ** 2)
+                lz = oz + vz_p * wt_rz * lz_sc + 0.0012 * math.cos(vx_p * 4.2 + 0.7) * (abs(vz_p) ** 2)
+                wx = wt_cx + lx * wt_cy - lz * wt_sy
+                wz = wt_cz + lx * wt_sy + lz * wt_cy
+                r_edge = max(abs(vx_p), abs(vz_p))
+                droop = 0.0014 * max(0.0, 1.0 - (r_edge ** 2.4))
+                ripple = 0.0009 * math.sin(vx_p * 5.2 + vz_p * 3.8 + 0.9) + 0.0006 * math.cos(vx_p * 7.6 - vz_p * 6.1)
+                if layer_idx == 1:
+                    spine = 0.0020 * math.exp(-(((vx_p + 0.86) / 0.30) ** 2))
+                    h_bot = max(wt_thick * 1.02, wt_thick * 1.15 + droop + spine + ripple)
+                else:
+                    h_bot = max(0.0, droop * 0.6 + ripple * 0.5)
+                is_hem = 1.0 if (ix in (0, wt_nx - 1) or iz in (0, wt_nz - 1)) else 0.0
+                h_top = h_bot + wt_thick * (1.12 if is_hem else 0.92)
+                b_r.append(wt_bm.verts.new(g2b(wx, 0.0004 + h_bot, wz)))
+                t_r.append(wt_bm.verts.new(g2b(wx, 0.0004 + h_top, wz)))
+                u_r.append((ux, uz))
+            top_g.append(t_r)
+            bot_g.append(b_r)
+            uv_g.append(u_r)
+        for iz in range(wt_nz - 1):
+            for ix in range(wt_nx - 1):
+                f_t = wt_bm.faces.new((top_g[iz][ix], top_g[iz][ix + 1], top_g[iz + 1][ix + 1], top_g[iz + 1][ix]))
+                f_t.material_index = 0
+                for lp, uvc in zip(f_t.loops, (uv_g[iz][ix], uv_g[iz][ix + 1], uv_g[iz + 1][ix + 1], uv_g[iz + 1][ix])):
+                    lp[wt_uv].uv = uvc
+                f_b = wt_bm.faces.new((bot_g[iz][ix], bot_g[iz + 1][ix], bot_g[iz + 1][ix + 1], bot_g[iz][ix + 1]))
+                f_b.material_index = 0
+                for lp, uvc in zip(f_b.loops, (uv_g[iz][ix], uv_g[iz + 1][ix], uv_g[iz + 1][ix + 1], uv_g[iz][ix + 1])):
+                    lp[wt_uv].uv = uvc
+        for ix in range(wt_nx - 1):
+            for z_edge, flip in ((0, False), (wt_nz - 1, True)):
+                verts_e = (bot_g[z_edge][ix], bot_g[z_edge][ix + 1], top_g[z_edge][ix + 1], top_g[z_edge][ix])
+                if flip:
+                    verts_e = tuple(reversed(verts_e))
+                fe = wt_bm.faces.new(verts_e)
+                fe.material_index = 0
+                for lp in fe.loops:
+                    lp[wt_uv].uv = (ix / float(wt_nx - 1), 0.02 if not flip else 0.98)
+        for iz in range(wt_nz - 1):
+            for x_edge, flip in ((0, True), (wt_nx - 1, False)):
+                verts_e = (bot_g[iz][x_edge], bot_g[iz + 1][x_edge], top_g[iz + 1][x_edge], top_g[iz][x_edge])
+                if flip:
+                    verts_e = tuple(reversed(verts_e))
+                fe = wt_bm.faces.new(verts_e)
+                fe.material_index = 0
+                for lp in fe.loops:
+                    lp[wt_uv].uv = (0.02 if flip else 0.98, iz / float(wt_nz - 1))
+    bmesh.ops.recalc_face_normals(wt_bm, faces=list(wt_bm.faces))
+    obj_witness_towel = finish_obj(
+        "prop_dyno_witness_towel", wt_bm, [mats["witness_towel"]],
+        loc_gltf=dyno_origin, smooth_angle=48.0, custom_uv=True
+    )
+    obj_witness_towel.parent = obj_dyno
+    obj_witness_towel.location = (0.0, 0.0, 0.0)
+    objs.append(obj_witness_towel)
     for f in gauge_bm.faces:
         if f.material_index == 3:
             f.material_index = len(dyno_mats)
@@ -4358,11 +4548,6 @@ def build_workbench_zone(mats):
     bm_cyl(bm, (+0.70, 0.909, -2.44), 0.009, 0.008, 0.085, axis="X", segs=18, rot_euler_gltf=(0, 0.25, 0), mat_idx=0)
     bm_cyl(bm, (+0.66, 0.909, -2.45), 0.004, 0.004, 0.025, axis="X", segs=12, rot_euler_gltf=(0, 0.25, 0), mat_idx=6)
 
-    # Brushed-Steel Click Torque Wrench at (0.62, 0.912, -2.28)
-    bm_cyl(bm, (0.62, 0.912, -2.28), 0.010, 0.010, 0.30, axis="X", segs=18, rot_euler_gltf=(0, -0.48, 0), mat_idx=0)
-    bm_cyl(bm, (0.49, 0.914, -2.35), 0.018, 0.018, 0.018, axis="Y", segs=20, mat_idx=0)
-    bm_cyl(bm, (0.72, 0.912, -2.22), 0.013, 0.013, 0.11, axis="X", segs=18, rot_euler_gltf=(0, -0.48, 0), mat_idx=1)
-
     # Brushed-Stainless Socket Rail + 6 graduated chamfered sockets
     bm_beveled_box(bm, (0.55, 0.904, -2.46), (0.18, 0.006, 0.022), rot_euler_gltf=(0, 0.12, 0), bevel_w=0.0015, segs=1, mat_idx=0)
     for k in range(6):
@@ -4378,10 +4563,10 @@ def build_workbench_zone(mats):
 
     # Crisp Chamfered Brushed-Stainless M6 Hex Bolts with Threaded Stainless Washers directly under each hex head!
     # Every bolt assembly is tilted naturally onto its washer rim & threaded tip and grounded at exact min_y = 0.9000 (ZERO loose dark flat discs!).
-    # Placed in clean open oak bench pockets clear of the Poly Haven combination wrench, ratchet, calipers, and silicone work mat.
+    # Placed in clean open oak bench pockets clear of the Poly Haven combination wrench, ratchet, calipers, witness towel, and silicone work mat.
     spilled = [
         (-0.57, -2.15, 0.52), (-0.43, -2.25, -0.74), (-0.41, -2.32, 0.18),
-        (-0.58, -2.35, 1.38),
+        (-0.63, -2.19, 1.38),
         (0.45, -2.38, 0.90), (0.48, -2.41, 2.10), (0.43, -2.55, -0.40),
     ]
     for bx, bz, yaw in spilled:
@@ -4447,8 +4632,8 @@ def build_workbench_zone(mats):
             "combination_wrench",
             target_parent_or_name="_ph_wb_combo_wrench",
             target_bbox_size_or_scale=0.50,
-            location=(-0.535, 0.900, -2.215),
-            rotation_euler=(0.0, 0.0, math.radians(22.0)),
+            location=(-0.505, 0.900, -2.180),
+            rotation_euler=(0.0, 0.0, math.radians(14.0)),
             decimate_ratio=0.30,
             max_tex_res=384,
         ),
@@ -8714,6 +8899,11 @@ def write_manifest(all_objs):
             "prop_phone": {"pos": [1.48, 1.56, -3.10], "role": "Vintage cream wall telephone for OEM pilot orders"},
             "prop_phone_handset": {"pos": [1.432, 1.558, -3.000], "role": "Removable phone handset (jiggles/lifts on ring)"},
             "prop_dyno_rig": {"pos": [-0.76, 0.90, -2.36], "role": "Benchtop 316 stainless & borosilicate thermal-flow dyno test rig"},
+            "prop_dyno_witness_towel": {
+                "parent": "prop_dyno_rig",
+                "pos": [-0.560, 0.90, -2.336],
+                "role": "Clean folded off-white cotton shop witness towel directly beneath dyno bypass barb",
+            },
             "dyno_fluid": {"pos": [-0.804, 1.006, -2.356], "role": "Translucent emerald glycol fluid column with meniscus (scale Y for thermal expansion)"},
             "dyno_gauge_needle": {"pos": [-0.698, 1.068, -2.3265], "role": "Animated Bourdon pressure gauge needle pivot (second-order spring-mass Z sweep)"},
             "prop_dyno_needle": {"pos": [-0.698, 1.068, -2.3265], "role": "Alias coordinates for Bourdon pressure gauge needle pivot"},

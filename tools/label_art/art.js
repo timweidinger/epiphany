@@ -682,7 +682,7 @@
 
     // Notes (kept from the original sheet).
     text(ctx, "NOTES", 34, 362, 9.5, { family: COND, weight: 700, color: INK, track: 0.6 });
-    text(ctx, "1.  STROKE:  8.0 mm @ 88 °C", 34, 380, 13, { family: COND, weight: 700, color: INK, track: 0.3 });
+    text(ctx, "1.  STROKE:  8.0 mm (82-92 °C)", 34, 380, 13, { family: COND, weight: 700, color: INK, track: 0.3 });
     text(ctx, "2.  TORQUE:  3x M6 @ 12 N·m", 34, 398, 13, { family: COND, weight: 700, color: INK, track: 0.3 });
     text(ctx, "3.  LEAK SPEC:  0.0 sccm @ 16 psi", 34, 416, 13, { family: COND, weight: 700, color: GRN, track: 0.3 });
     text(ctx, "4.  BREAK ALL EDGES 0.2 MAX.  ANODIZE CLEAR, TYPE II.", 34, 431, 8, { family: COND, color: INK, track: 0.2 });

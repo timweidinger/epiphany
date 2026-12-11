@@ -51,6 +51,15 @@
       ],
       "role": "Benchtop 316 stainless & borosilicate thermal-flow dyno test rig"
     },
+    "prop_dyno_witness_towel": {
+      "parent": "prop_dyno_rig",
+      "pos": [
+        -0.56,
+        0.9,
+        -2.336
+      ],
+      "role": "Clean folded off-white cotton shop witness towel directly beneath dyno bypass barb"
+    },
     "dyno_fluid": {
       "pos": [
         -0.804,
@@ -220,8 +229,8 @@
     "displaced3dBackWall": true,
     "displaced3dReliefMm": 10.0
   },
-  "totalTriangles": 301013,
-  "objectCount": 60,
+  "totalTriangles": 302585,
+  "objectCount": 61,
   "objects": {
     "garage_floor": {
       "positionGltf": [
@@ -376,6 +385,15 @@
       "triangles": 34372,
       "materials": 13
     },
+    "prop_dyno_witness_towel": {
+      "positionGltf": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "triangles": 1784,
+      "materials": 1
+    },
     "prop_dyno_gauge": {
       "positionGltf": [
         -0.76,
@@ -517,7 +535,7 @@
         0.0,
         0.0
       ],
-      "triangles": 15019,
+      "triangles": 14807,
       "materials": 14
     },
     "bench_blueprints": {
