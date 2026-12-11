@@ -1869,7 +1869,7 @@ window.EPI_BOOT = (function () {
   <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
   <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
   <div class="fpKeys fpKeysDesk"><div>WASD to move, the mouse or arrows to look</div><div>E to use, C to crouch, + and - to zoom</div><div>Esc to go back or pause, Enter to resume</div><div>At a station: Tab to choose, Enter to press</div></div>
-  <div class="fpKeys fpKeysDesk"><div>At the bench: Tab to take, Tab to set down</div><div>WASD or arrows to slide, R to turn</div><div>Hold Space to push, X exploded, Esc back</div><div>Shift+Tab, hold Space to pull the last part</div></div>
+  <div class="fpKeys fpKeysDesk"><div>At the bench: click the glowing part, or E or Tab, to fit it</div><div>X exploded, Esc back</div><div>Shift+Tab to take the last part out</div></div>
     <div class="fpKeys fpKeysTouch"><div>Drag to look, pad to walk</div><div>Tap to use</div></div>
   <button class="fpResume" id="fpResume" type="button">Resume</button>
   <div class="fpMenu">
@@ -4597,8 +4597,8 @@ window.EPI_BOOT = (function () {
   }, 0, 0, true);
   trayLabelTex.wrapS = trayLabelTex.wrapT = THREE.ClampToEdgeWrapping;
   const trayLabelMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, roughness: 0.9, metalness: 0 });
-  // The card of the part that comes next lights up warm (the bench cue).
-  const trayLabelCueMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, roughness: 0.9, metalness: 0, emissive: 0xffb35a, emissiveMap: trayLabelTex, emissiveIntensity: 0.4 });
+  // The card of the part that comes next lights up in the cue color.
+  const trayLabelCueMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, color: 0x2ee6ff, roughness: 0.9, metalness: 0, emissive: 0x2ee6ff, emissiveMap: trayLabelTex, emissiveIntensity: 0.4 });
   for (let i = 1; i <= 20; i++) {
     const geo = new THREE.PlaneGeometry(0.017, 0.0145);
     const uv = geo.attributes.uv;
@@ -5034,19 +5034,22 @@ window.EPI_BOOT = (function () {
   // Tim: show what to pick up and where it goes. Once the last part has settled, what comes next glows warm on the
   // mat with a slow pulse and its card brightens, and at the same time its seat shows a warm outline of the part with
   // an arrow along the way in. Both stay while it is carried; the seat marker fades once it is on its hole's axis.
-  const CUE_COLOR = 0xffb35a;
+  // Bright saturated cyan (Tim: the warm orange blended into the wood and the brass). Everything here blends
+  // normally, not additively, so it stays cyan over a bright surface instead of washing out to white.
+  const CUE_COLOR = 0x2ee6ff;
+  const CUE_RIM_W = 0.0042, CUE_RIM_HOVER_W = 0.0058; // m, the glow's width round the part, and wider under the cursor
   const handsGhost = new THREE.Group();
   handsGhost.name = "assembly_hands_target";
   handsGhost.visible = false;
   assemblyRoot.add(handsGhost);
   // Drawn through the housing: most seats are down inside the bore.
-  const handsGhostMat = new THREE.LineBasicMaterial({ color: CUE_COLOR, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, toneMapped: false });
-  // The rim: each mesh of the target drawn again from the back, pushed out along its normals, in warm light.
+  const handsGhostMat = new THREE.LineBasicMaterial({ color: CUE_COLOR, transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false });
+  // The rim: each mesh of the target drawn again from the back, pushed out along its normals, in the cue color.
   const cueShellMat = new THREE.ShaderMaterial({
-    uniforms: { color: { value: new THREE.Color(CUE_COLOR) }, opacity: { value: 0 }, width: { value: 0.0024 } },
+    uniforms: { color: { value: new THREE.Color(CUE_COLOR) }, opacity: { value: 0 }, width: { value: CUE_RIM_W } },
     vertexShader: "uniform float width; void main() { vec3 p = position + normalize(normal) * width; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }",
-    fragmentShader: "uniform vec3 color; uniform float opacity; void main() { gl_FragColor = vec4(color * opacity, opacity); }",
-    side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false
+    fragmentShader: "uniform vec3 color; uniform float opacity; void main() { gl_FragColor = vec4(color, opacity); }",
+    side: THREE.BackSide, transparent: true, depthWrite: false, toneMapped: false
   });
   const cueShells = new THREE.Group();
   cueShells.name = "assembly_cue_glow";
@@ -5057,11 +5060,11 @@ window.EPI_BOOT = (function () {
   const cueArrow = new THREE.Group();
   cueArrow.name = "assembly_cue_arrow";
   (function () {
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.024, 8), cueArrowMat);
-    shaft.position.y = 0.009 + 0.012;
-    const head = new THREE.Mesh(new THREE.ConeGeometry(0.0052, 0.009, 14), cueArrowMat);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 0.024, 8), cueArrowMat);
+    shaft.position.y = 0.011 + 0.012;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.0068, 0.011, 14), cueArrowMat);
     head.rotation.x = Math.PI; // tip down at the origin, the shaft above it: the arrow points along -Y
-    head.position.y = 0.0045;
+    head.position.y = 0.0055;
     cueArrow.add(shaft, head);
   })();
   cueArrow.visible = false;
@@ -5168,8 +5171,10 @@ window.EPI_BOOT = (function () {
     cueFade += ((cue.glow ? 1 : 0) - cueFade) * (1 - Math.exp(-dt * (cue.glow ? 4 : 10)));
     cueSeatFade += ((cue.outline || cue.arrow ? 1 : 0) - cueSeatFade) * (1 - Math.exp(-dt * (cue.outline || cue.arrow ? 4 : 6)));
     cueBoost = Math.max(0, cueBoost - dt / 0.9);
-    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 1000 * Math.PI * 2 / 1.8); // a slow breath
-    const glow = cueFade * Math.min(1, (cueHover ? 1 : 0.62 + 0.28 * pulse) + cueBoost * 0.8);
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 1000 * Math.PI * 2); // dim to full about once a second
+    const glow = cueFade * Math.min(1, (cueHover ? 1 : 0.3 + 0.7 * pulse) + cueBoost * 0.8);
+    // Under the cursor it holds full and widens.
+    cueShellMat.uniforms.width.value = cueHover ? CUE_RIM_HOVER_W : CUE_RIM_W;
 
     // The glow on the target, wherever it is.
     if (cue.glow) setCueShells(packObj || cueTargetObject(target));
@@ -5182,12 +5187,12 @@ window.EPI_BOOT = (function () {
       sh.matrix.copy(sh.userData.src.matrixWorld);
     }
     setCueLabel(typeof target === "number" && cue.glow ? target : 0);
-    trayLabelCueMat.emissiveIntensity = 0.25 + 0.55 * glow;
+    trayLabelCueMat.emissiveIntensity = 0.15 + 0.5 * glow;
 
     // The seat: an outline of the part where it goes, and the arrow along the way in.
     if (cue.outline && target !== handsGhostIdx) rebuildHandsGhost(target);
     handsGhost.visible = cue.outline || (handsGhost.visible && cueSeatFade > 0.01);
-    handsGhostMat.opacity = cueSeatFade * (0.42 + 0.25 * pulse);
+    handsGhostMat.opacity = cueSeatFade * (0.45 + 0.55 * pulse);
     if (cue.arrow) {
       const f = handsOn.fits.get(target);
       if (f) {
@@ -5196,7 +5201,7 @@ window.EPI_BOOT = (function () {
       }
     }
     cueArrow.visible = !!(cue.arrow || (cueArrow.visible && cueSeatFade > 0.01));
-    cueArrowMat.opacity = cueSeatFade * (0.55 + 0.3 * pulse);
+    cueArrowMat.opacity = cueSeatFade * (0.45 + 0.55 * pulse);
 
     // About 20 s with nothing in hand and nothing done: David names what comes next, once for each step.
     const idle = !packObj && cue.glow && id === null && !handsOn.isBusy();
