@@ -17,7 +17,7 @@
   const CRUISE = 14, CRUISE_SEC = 14, BRAKE_SEC = 4;
   // The short shift (Tim, 2026-12-11): brackets per run, with a clock jump between runs. The third run ends when the
   // line is stopped for the all-hands.
-  const PRESS_RUNS = { press: 8, press_2: 8, press_3: 5 };
+  const PRESS_RUNS = { press: 14, press_2: 14, press_3: 10 }; // about 2 minutes of play
   const isPress = function (id) { return PRESS_RUNS[id] !== undefined; };
   // Phases after the all-hands has been called: the crowd stands in the break area.
   const AFTER_CALL = ["all_hands", "follow", "take_envelope", "return_badge", "walk_out"];

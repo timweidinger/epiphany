@@ -105,7 +105,7 @@ await calibrate();
 await page.keyboard.down("w"); await sleep(300); await page.keyboard.up("w"); await sleep(2000);
 v = await view(); if (v.seated) note("W did not get the player out of the car"); await snap("03_lot_standing");
 const door = await wp("plant_lot_entrance_door"); log("door at", JSON.stringify(door), "player", JSON.stringify(await pose()));
-await walkTo("the plant door", { x: door.x + 0.5, z: door.z }, 1.0, 150); await aim({ x: door.x + 0.5, y: 1.55, z: door.z }, true); await sleep(500); await snap("04_at_door_eye_level"); if (!(await prompt())) note("no Door prompt when looking at the door at eye level"); await aim({ x: door.x + 0.5, y: 0.8, z: door.z }, true); await sleep(500); await pressE("door", "Door");
+await walkTo("the plant door", { x: door.x + 0.5, z: door.z }, 1.0, 150); await aim({ x: door.x + 0.5, y: 1.55, z: door.z }, true); await sleep(500); await snap("04_at_door_eye_level"); if (!(await prompt())) note("no Door prompt when looking at the door at eye level"); await aim({ x: door.x + 0.5, y: 1.1, z: door.z }, true); await sleep(500); await pressE("door", "Door");
 await waitPhase("locker_room", 30); await waitSpace("plant_entrance"); await snap("05_entrance");
 }
 if (from <= 2) {
@@ -131,7 +131,7 @@ if (from <= 5) {
 // ---- Press floor: three short runs of brackets, then the PA ----
 const conv = (await wp("plant_floor_conveyor_end")) || (await wp("plant_floor_out_conveyor")); await walkTo("the out conveyor", conv, 1.1, 60); await aim(conv, true); await snap("09_conveyor");
 let runs = 0, lastPh = null;
-for (let i = 0; i < 60; i++) {
+for (let i = 0; i < 120; i++) {
   v = await view(); if (!/^press/.test(v.phase)) break;
   if (v.phase !== lastPh) { lastPh = v.phase; runs++; await sleep(1500); await aim(conv, true); }
   if (v.waitingFor !== "plant_floor_out_conveyor") { await sleep(800); continue; }
@@ -144,7 +144,7 @@ if (from <= 6) {
 // ---- The all-hands in the break area ----
 const stage = await page.evaluate(() => { let p = null; window.__EPIPHANY__.getScene().scene.traverse((n) => { if (n.name === "prologue_glen") p = n.getWorldPosition(n.position.clone()); }); return p && { x: p.x, y: 1.6, z: p.z }; });
 if (!stage) note("no plant manager in the break area");
-else { await walkTo("the all-hands", { x: stage.x + 0.5, z: stage.z - 5.5 }, 1.5, 120); await aim(stage, true); await sleep(8000); await snap("11b_speech"); }
+else { const spot = (await wp("plant_floor_allhands_player")) || { x: stage.x + 0.5, z: stage.z - 5.5 }; await walkTo("the all-hands", spot, 1.0, 120); await aim(stage, true); await sleep(8000); await snap("11b_speech"); }
 await waitPhase("follow", 150); await sleep(1000); await snap("11c_dale_asks");
 }
 if (from <= 7) {

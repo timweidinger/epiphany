@@ -55,7 +55,7 @@ await zone("plant_entrance_locker"); await look("plant_entrance_locker"); await 
 await until("changed", (v) => v.phase === "clock_in", 20000); await g.wait(1500);
 await zone("plant_entrance_time_clock"); await look("plant_entrance_time_clock"); await act("plant_entrance_time_clock"); await g.wait(300); await shot("clocked_in");
 // 3. press: three short runs into the tub; the third ends with the line stopped and the PA
-for (const [ph, n] of [["press", 8], ["press_2", 8], ["press_3", 5]]) {
+for (const [ph, n] of [["press", 14], ["press_2", 14], ["press_3", 10]]) {
   await until(ph, (v) => v.phase === ph && v.space === "plant_floor" && v.moved === 0); await g.wait(1800);
   if (ph === "press") { await look("plant_floor_tub"); await shot("press"); }
   for (let i = 0; i < n; i++) { await until(ph + " bracket " + i, (v) => !v.carrying && v.moved === i, 20000); await act("plant_floor_out_conveyor"); await g.wait(400); if (ph === "press" && i === 3) await shot("press_tub"); }

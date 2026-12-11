@@ -673,7 +673,7 @@ This replaces the scene table above from `clock_in` to `follow`. The office and 
 | `lot` | 5:41 AM, dark | Enter | As before. |
 | `locker_room` | 5:46 | Change | Walks the hallway (the flyer close-up: the all-hands is Friday at 9:00 AM, in the floor break area) into the locker room, where four coworkers are guessing what the all-hands is about (about 75 s, overheard). Stan asks Roger to settle it. Then E on locker 1147: a short fade, and Roger is in work clothes. |
 | `clock_in` | 5:55 | Clock | Badges in at the time clock in the hallway. |
-| `press`, `press_2`, `press_3` | 6:00, 7:25, 8:40 | Work | Three short runs of brackets off the out-conveyor (8, 8 and 5), with a fade and a clock jump between runs. In the third run the line winds down, and Dale calls the all-hands over the PA. |
+| `press`, `press_2`, `press_3` | 6:00, 7:25, 8:40 | Work | Three short runs of brackets off the out-conveyor (14, 14 and 10, about 2 minutes of play), with a fade and a clock jump between runs. In the third run the line winds down, and Dale calls the all-hands over the PA. |
 | `all_hands` | 8:55 | Gather | Walks to the break area. The crew gathers, the plant manager speaks for about 45 s and talks around the cuts, and three coworkers react quietly. |
 | `follow` | 9:08 | Follow | Dale comes over from the crowd and asks Roger into the office. As before from here. |
 
