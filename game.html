@@ -374,6 +374,34 @@ body.fpLookFree #interactPrompt {
   font: 700 18px/1 system-ui, sans-serif; letter-spacing: 0.04em; color: #ffcf8f; text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
 #benchNudge.on { animation: benchNudge 1.1s ease-out; }
 @keyframes benchNudge { 0% { opacity: 0; margin-top: 4px; } 15% { opacity: 1; margin-top: 0; } 70% { opacity: 1; } 100% { opacity: 0; margin-top: -6px; } }
+/* Controls card: keycaps and the mouse, low and centered, neutral (no tint, no side bar); fades in, rises a little. */
+#controlsCard { position: fixed; left: 50%; bottom: 23vh; transform: translate(-50%, 8px); z-index: 30; display: flex; gap: 34px; align-items: flex-end;
+  padding: 18px 28px 16px; border-radius: 14px; background: rgba(9, 12, 16, 0.72); border: 1px solid rgba(244, 239, 228, 0.14);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5); backdrop-filter: blur(6px); color: #f4efe4; pointer-events: none; opacity: 0;
+  transition: opacity 0.35s ease, transform 0.35s ease; }
+#controlsCard.ccIn { opacity: 1; transform: translate(-50%, 0); }
+#controlsCard.ccOut { opacity: 0; transform: translate(-50%, 0); transition-duration: 0.6s; }
+#controlsCard .ccItem { display: flex; flex-direction: column; align-items: center; gap: 9px; }
+#controlsCard .ccItem > span { font: 600 14px/1.2 var(--font-ui, system-ui, sans-serif); letter-spacing: 0.04em; color: rgba(244, 239, 228, 0.92); white-space: nowrap; }
+#controlsCard .ccWasd { display: grid; grid-template-columns: repeat(3, auto); gap: 5px; }
+#controlsCard .ccWasd .ccW { grid-column: 2; grid-row: 1; }
+#controlsCard .ccWasd .ccA { grid-column: 1; grid-row: 2; }
+#controlsCard .ccWasd .ccS { grid-column: 2; grid-row: 2; }
+#controlsCard .ccWasd .ccD { grid-column: 3; grid-row: 2; }
+#controlsCard .ccKey { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; height: 38px; padding: 0 8px; border-radius: 7px;
+  background: linear-gradient(180deg, rgba(244, 239, 228, 0.16), rgba(244, 239, 228, 0.06)); border: 1px solid rgba(244, 239, 228, 0.42);
+  border-bottom-width: 3px; font: 700 16px/1 var(--font-mono, monospace); color: #f7f2e8; }
+#controlsCard .ccKey.ccWide { min-width: 62px; }
+#controlsCard .ccMouse { width: 30px; height: 42px; color: #f4efe4; }
+#controlsCard.ccSmall { gap: 24px; padding: 12px 20px 11px; }
+/* At the bench the card sits below the mat, clear of the parts (the bench subtitle is at the top). */
+body.workbenchActive #controlsCard.ccSmall { bottom: 5vh; }
+#controlsCard.ccSmall .ccKey { min-width: 30px; height: 30px; font-size: 13px; }
+#controlsCard.ccSmall .ccKey.ccWide { min-width: 48px; }
+#controlsCard.ccSmall .ccMouse { width: 22px; height: 32px; }
+#controlsCard.ccSmall .ccItem > span { font-size: 12.5px; }
+body.fpPaused #controlsCard, body.fpSettingsOpen #controlsCard, body.epiCinematic #controlsCard { visibility: hidden; }
+
 #noticeLine {
   max-width: min(640px, 100%);
   text-align: center;
@@ -1713,6 +1741,7 @@ window.EPI_BOOT = (function () {
   <div id="crosshair"></div>
   <div class="epiR-bottom">
     <div id="noticeLine" class="hidden"></div>
+    <div id="controlsCard" class="hidden" role="status"></div>
     <div id="benchNudge" aria-hidden="true"></div>
     <div id="subtitleBar" class="hidden">
       <span class="subSpeaker" id="subSpeaker"></span>
@@ -2233,6 +2262,10 @@ window.EPI_BOOT = (function () {
         synthTone(1120, 0.07, "square", 0.05, 1650);
       } else if (key === "sfx_ratchet") {
         synthTone(980, 0.04, "square", 0.04, 620);
+      } else if (key === "sfx_ui_keycap") {
+        // Two soft keycap ticks for a controls card: quiet, short, under any voice.
+        synthTone(1900, 0.018, "triangle", 0.028, 1250);
+        setTimeout(function () { synthTone(1550, 0.02, "triangle", 0.024, 1050); }, 70);
       } else if (key === "sfx_caliper_tick") {
         synthTone(2180, 0.022, "triangle", 0.036, 1460);
       } else if (key === "sfx_cad_explode") {
@@ -2982,10 +3015,8 @@ window.EPI_BOOT = (function () {
   // A notice while a line holds the subtitle (voiced, muted or a thought) goes on its own line above it for its
   // reading time, so the line stays until it ends.
   let noticeTimer = null;
-  // sec: how long it stays (default: its reading time). ownLine: always the line above the subtitle, so a line
-  // that starts later cannot replace it.
-  function showNotice(text, sec, ownLine) {
-    if (!ownLine && (subtitleIsNotice || document.getElementById("subtitleBar").classList.contains("hidden"))) {
+  function showNotice(text) {
+    if (subtitleIsNotice || document.getElementById("subtitleBar").classList.contains("hidden")) {
       showSubtitle("", text);
       subtitleIsNotice = true;
       return;
@@ -2994,7 +3025,39 @@ window.EPI_BOOT = (function () {
     el.textContent = text;
     el.classList.remove("hidden");
     if (noticeTimer) GameTime.cancel(noticeTimer);
-    noticeTimer = GameTime.after(sec || Math.max(3, text.length * 0.065), function () { el.classList.add("hidden"); });
+    noticeTimer = GameTime.after(Math.max(3, text.length * 0.065), function () { el.classList.add("hidden"); });
+  }
+  // Controls flash on screen, never in David's voice: keycaps and the mouse, low and centered, with a soft key-click,
+  // held about 6 s, then faded. Each card shows once per save (recorded with the voiced hints). walk: the first
+  // minute on foot; bench: the first bench visit (click the glowing part, or Tab to take it with the keys).
+  const MOUSE_SVG = '<svg class="ccMouse" viewBox="0 0 24 34" aria-hidden="true"><rect x="2" y="2" width="20" height="30" rx="10" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="2" x2="12" y2="13" stroke="currentColor" stroke-width="2"/></svg>';
+  const MOUSE_LEFT_SVG = '<svg class="ccMouse" viewBox="0 0 24 34" aria-hidden="true"><path d="M12 2 A10 10 0 0 0 2 12 L2 13 L12 13 Z" fill="currentColor" opacity="0.85"/><rect x="2" y="2" width="20" height="30" rx="10" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="2" x2="12" y2="13" stroke="currentColor" stroke-width="2"/></svg>';
+  const CONTROL_CARDS = {
+    walk: '<div class="ccItem"><div class="ccWasd"><kbd class="ccKey ccW">W</kbd><kbd class="ccKey ccA">A</kbd><kbd class="ccKey ccS">S</kbd><kbd class="ccKey ccD">D</kbd></div><span>Walk</span></div>' +
+      '<div class="ccItem">' + MOUSE_SVG + '<span>Look</span></div>' +
+      '<div class="ccItem"><kbd class="ccKey">E</kbd><span>Use</span></div>',
+    bench: '<div class="ccItem">' + MOUSE_LEFT_SVG + '<span>Click the glowing part</span></div>' +
+      '<div class="ccItem"><kbd class="ccKey ccWide">Tab</kbd><span>Take it with the keys</span></div>'
+  };
+  let controlsCardTimer = null;
+  function showControlsCard(kind) {
+    const id = "card_" + kind;
+    if (!CONTROL_CARDS[kind] || hintVoiced(id)) return;
+    state = SIM.markHintVoiced(state, id);
+    saveState();
+    const el = document.getElementById("controlsCard");
+    el.innerHTML = CONTROL_CARDS[kind];
+    el.classList.toggle("ccSmall", kind !== "walk");
+    el.classList.remove("hidden", "ccOut");
+    void el.offsetWidth;
+    el.classList.add("ccIn");
+    AudioMgr.playSfx("sfx_ui_keycap");
+    if (controlsCardTimer) GameTime.cancel(controlsCardTimer);
+    controlsCardTimer = GameTime.after(6, function () {
+      el.classList.remove("ccIn");
+      el.classList.add("ccOut");
+      controlsCardTimer = GameTime.after(0.6, function () { el.classList.add("hidden"); controlsCardTimer = null; });
+    });
   }
   function hideSubtitle() {
     if (subtitleTimer) { GameTime.cancel(subtitleTimer); subtitleTimer = null; }
@@ -7023,11 +7086,10 @@ window.EPI_BOOT = (function () {
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
 
-  // Voiced hints: David reads each short hint once per save (state.voicedHints). A wanted hint waits in
+  // Voiced hints: David reads each short hint once per save (state.voicedHints). He never reads controls: keys and
+  // the mouse are shown on screen (showControlsCard). A wanted hint waits in
   // hintQueue until no line is playing, then goes to AudioMgr's hint slot; `still` drops one whose moment passed.
   const HINT_TEXT = {
-    hint_keys: "W A S D to walk, the mouse to look, E to use.",
-    hint_click_look: "Click to look around.",
     hint_task_assemble: "Put the valve together.",
     h_test: "Put it on the dyno.",
     h_pack: "Pack it up for Meridian.",
@@ -7036,12 +7098,6 @@ window.EPI_BOOT = (function () {
     h_phone: "Phone's ringing. Better get it.",
     hint_task_build: "Build the batch.",
     hint_task_explore: "Have a look around the garage.",
-    hint_use_bench: "Press E to use the workbench.",
-    hint_use_dyno: "Press E to use the dyno rig.",
-    hint_use_box: "Press E to use the shipping box.",
-    hint_use_phone: "Press E to use the wall phone.",
-    hint_use_engine: "Press E to look at the engine bay.",
-    hint_use_door: "Press E to go inside and sleep.",
     hint_engine_notes: "The valve goes in the upper coolant hose.",
     hint_built: "All twenty parts are in. Take it to the dyno.",
     hint_not_yet_phone: "Answer the wall phone before you go back inside.",
@@ -7049,42 +7105,26 @@ window.EPI_BOOT = (function () {
     hint_not_yet_today: "Too early to turn in."
   };
   const TASK_HINTS = { Assemble: "hint_task_assemble", Test: "h_test", Pack: "h_pack", Sleep: "h_sleep", Wait: "hint_task_wait", Answer: "h_phone", Build: "hint_task_build", Explore: "hint_task_explore" };
-  const USE_HINTS = { workbench: "hint_use_bench", dyno: "hint_use_dyno", ship: "hint_use_box", phone: "hint_use_phone", sedan: "hint_use_engine", house_door: "hint_use_door" };
-  // Key hints name keys a touch player does not have.
+  // Control cards name keys and a mouse a touch player does not have.
   const HINT_KEYS_OK = !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
   const hintQueue = [];
-  // keysHintPending: a new game's key hint is still to come, so task hints wait behind it (keys first). Once the
-  // player is on foot (keysHintOnFoot set) it goes back in the queue until it has played, since a story line that
-  // starts first can make AudioMgr drop it as stale.
-  let hintTicker = null, hintHoldUntil = 0, keysHintPending = false, keysHintOnFoot = null;
-  const TASK_HINT_IDS = Object.keys(TASK_HINTS).map(function (w) { return TASK_HINTS[w]; });
+  let hintTicker = null, hintHoldUntil = 0;
   function hintVoiced(id) { return (state.voicedHints || []).indexOf(id) !== -1; }
   // also: ids the hint covers, recorded with it so a later hint does not repeat it.
   function queueHint(id, still, also, first) {
     if (hintVoiced(id) || hintQueue.some(function (h) { return h.id === id; })) return;
-    const h = { id: id, still: still, also: also || [], task: TASK_HINT_IDS.indexOf(id) !== -1 };
+    const h = { id: id, still: still, also: also || [] };
     if (first) hintQueue.unshift(h); else hintQueue.push(h);
     if (hintTicker) return;
     hintTicker = GameTime.every(0.25, function () {
-      if (keysHintPending && keysHintOnFoot && !hintVoiced("hint_keys") && !hintQueue.some(function (q) { return q.id === "hint_keys"; })) {
-        hintQueue.unshift({ id: "hint_keys", still: keysHintOnFoot, also: [], task: false });
-      }
       if (!hintQueue.length) { GameTime.cancel(hintTicker); hintTicker = null; return; }
       if (hudCinematic || GameTime.now() < hintHoldUntil || AudioMgr.isVoicePlaying()) return;
-      const at = hintQueue.findIndex(function (q) { return !(keysHintPending && q.task); });
-      if (at === -1) return;
-      const next = hintQueue.splice(at, 1)[0];
+      const next = hintQueue.shift();
       if (hintVoiced(next.id) || (next.still && !next.still())) return;
       // Held until the hint has started (or dropped as stale) and, when muted, until its subtitle has been read.
       hintHoldUntil = GameTime.now() + 9;
       AudioMgr.playHint(next.id, HINT_TEXT[next.id], { onPlay: function () {
         hintHoldUntil = GameTime.now() + Math.max(4, HINT_TEXT[next.id].length * 0.065);
-        if (next.id === "hint_keys") {
-          keysHintPending = false;
-          // Its subtitle now carries the same words, so the early key line goes.
-          const keyLine = document.getElementById("noticeLine");
-          if (keyLine.textContent === HINT_TEXT.hint_keys) keyLine.classList.add("hidden");
-        }
         [next.id].concat(next.also).forEach(function (hid) { state = SIM.markHintVoiced(state, hid); });
         saveState();
       } });
@@ -7100,10 +7140,6 @@ window.EPI_BOOT = (function () {
   // The prompt names the usable target under the crosshair; close-ups and cutscenes (hudCinematic) show none.
   function showFpTarget(target) {
     if (hudCinematic) target = null;
-    if (target && ACTS_LOCKED && HINT_KEYS_OK && USE_HINTS[target.id]) {
-      const tid = target.id;
-      queueHint(USE_HINTS[tid], function () { const t = FP.getTarget(); return !!t && t.id === tid && cameraMode === "fp"; });
-    }
     document.getElementById("crosshair").classList.toggle("hot", !!target);
     document.getElementById("interactPrompt").classList.toggle("hidden", !target);
     if (target) document.getElementById("interactText").textContent = target.label;
@@ -7131,14 +7167,6 @@ window.EPI_BOOT = (function () {
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFootstep({ speed: speed, crouched: crouched, left: leftFoot });
     }
   });
-
-  // fp_controls shows "Click to look around" when the mouse is free outside the pause sheet; David reads it once.
-  (function voiceLookHint() {
-    const el = document.getElementById("fpLookHint");
-    if (!el || !HINT_KEYS_OK) return;
-    const shown = function () { return el.style.display === "block" && !document.body.classList.contains("fpPaused"); };
-    new MutationObserver(function () { if (shown()) queueHint("hint_click_look", shown); }).observe(el, { attributes: true, attributeFilter: ["style"] });
-  })();
 
   (function bindFpSettings() {
     const sens = document.getElementById("fpSensitivity"), sensVal = document.getElementById("fpSensitivityVal");
@@ -7220,6 +7248,9 @@ window.EPI_BOOT = (function () {
   function setCameraMode(mode) {
     const prevMode = cameraMode;
     cameraMode = mode;
+    if (mode === "workbench" && prevMode !== "workbench" && ACTS_LOCKED && HINT_KEYS_OK) {
+      GameTime.after(0.8, function () { if (cameraMode === "workbench") showControlsCard("bench"); });
+    }
     if ((mode === "ship") !== (prevMode === "ship") && SIM.isHandPackEnabled()) setPackBenchActive(mode === "ship");
     FP.setMode(mode === "fp");
     if (mode !== prevMode && mode !== "fp" && mode !== "workbench") stationBasePos.copy(camera.position);
@@ -9707,23 +9738,19 @@ window.EPI_BOOT = (function () {
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
-    // In Act 1 David reads the keys and the subtitle shows them, so there is no key card.
+    // In Act 1 the walking controls flash on screen once the player is first on foot (showControlsCard).
     if (!ACTS_LOCKED) HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"], ["Tab", "Console"]]);
     else if (HINT_KEYS_OK) {
       // Only once the player is on foot: not behind a loading screen, in a car seat (the prologue seats the player once
       // the lot has loaded), a close-up or a scripted shot, and steadily so for 1 s.
       const onFoot = function () { return cameraMode === "fp" && !FP.isFocused() && !hudCinematic && !document.body.classList.contains("epi-loading"); };
       let footSince = null;
-      keysHintPending = !hintVoiced("hint_keys");
       const keysWatch = GameTime.every(0.25, function () {
         if (!onFoot()) { footSince = null; return; }
         if (footSince === null) footSince = GameTime.now();
         if (GameTime.now() - footSince < 1) return;
         GameTime.cancel(keysWatch);
-        // The keys show at once; David reads them when he is next free (often after the intro lines).
-        showNotice(HINT_TEXT.hint_keys, 8, true);
-        keysHintOnFoot = onFoot;
-        queueHint("hint_keys", onFoot, null, true);
+        showControlsCard("walk");
       });
     }
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
