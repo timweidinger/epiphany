@@ -84,3 +84,32 @@ test("the hands model has the bones the poses drive, all with identity rest rota
   }
   for (const s of ["l", "r"]) for (const b of ["forearm", "wrist", "lowerarm01"]) assert.ok(names.has(`${b}_${s}`), `${b}_${s}`);
 });
+
+test("createHands enables receiveShadow and disables frustum culling on every hand and sleeve mesh", () => {
+  const mkBone = (name, pos, parent = null) => ({ isBone: true, name, parent, position: { toArray: () => pos.slice() } });
+  const foreL = mkBone("forearm_l", [-0.2, 1.1, 0.1]);
+  const lowL = mkBone("lowerarm01_l", [-0.05, 0, 0], foreL);
+  const wrL = mkBone("wrist_l", [-0.25, 0, 0], lowL);
+  const foreR = mkBone("forearm_r", [0.2, 1.1, 0.1]);
+  const lowR = mkBone("lowerarm01_r", [0.05, 0, 0], foreR);
+  const wrR = mkBone("wrist_r", [0.25, 0, 0], lowR);
+  const meshes = [
+    { isMesh: true, name: "fp_hands_mesh_mesh", receiveShadow: false, frustumCulled: true },
+    { isMesh: true, name: "fp_hands_mesh_mesh_1", receiveShadow: false, frustumCulled: true },
+    { isMesh: true, name: "fp_hands_cuff_mesh", receiveShadow: false, frustumCulled: true }
+  ];
+  const nodes = [foreL, lowL, wrL, foreR, lowR, wrR, ...meshes];
+  const hands = { visible: true, traverse: (fn) => nodes.forEach(fn) };
+  const added = [];
+  const scene = { add: (o) => added.push(o), remove: () => {} };
+  const THREE = { Vector3: function () {}, Quaternion: function () {} };
+
+  H.createHands({ THREE, scene, hands, poses: POSES, active: () => false, eye: () => ({ pos: [0, 0, 0], yaw: 0 }), held: () => null });
+
+  assert.equal(hands.visible, false);
+  assert.deepEqual(added, [hands]);
+  for (const m of meshes) {
+    assert.equal(m.receiveShadow, true, `${m.name} must receive shadows so walls block the dawn sun`);
+    assert.equal(m.frustumCulled, false, `${m.name} must disable frustum culling`);
+  }
+});

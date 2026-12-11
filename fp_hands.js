@@ -137,7 +137,11 @@
     const bones = {};
     cfg.hands.traverse(function (o) {
       if (o.isBone) bones[o.name] = o;
-      if (o.isMesh) o.frustumCulled = false;
+      if (o.isMesh) {
+        o.frustumCulled = false;
+        // Receive room and sun shadows so interior walls block the dawn sun on the hands and sleeves.
+        o.receiveShadow = true;
+      }
     });
     cfg.hands.visible = false;
     cfg.scene.add(cfg.hands);
