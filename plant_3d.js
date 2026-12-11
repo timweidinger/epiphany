@@ -60,6 +60,7 @@
         "plant_floor_press_1_ram", "plant_floor_press_2_ram", "plant_floor_press_3_ram", "plant_floor_press_4_ram",
         "plant_floor_andon", "plant_floor_envelope", "plant_floor_tub",
         "plant_floor_crane", "plant_floor_crane_rating_n", "plant_floor_crane_rating_s",
+        "plant_floor_crane_pendant", "plant_floor_crane_load",
         "plant_floor_forklift", "plant_floor_forklift_brand_back", "plant_floor_forklift_brand_l",
         "plant_floor_forklift_brand_r", "plant_floor_forklift_capacity",
         "plant_floor_belts", "plant_floor_office_clock_hands"
@@ -73,6 +74,7 @@
   const CAR_EXTERIOR_DROP = ["car_interior", "car_engine_bay", "hood_prop_rod", "car_bay_core_support", "car_bay_cowl",
     "car_bay_strut_tower_l", "car_bay_strut_tower_r", "car_intake", "car_subframe", "car_exhaust", "car_underbody"];
   const CARS_GLB = "assets/plant_cars.glb";
+  const CREW_GLB = "assets/crew_workers.glb";
   // The arriving car's low beams: candela per lamp, against the 850 cd sodium poles; shaft is the air glow's strength.
   const HEADLIGHT = Object.freeze({ intensity: 2000, distance: 45, angle: 0.42, penumbra: 0.7, aimDistance: 9, shaftLength: 12, shaft: 0.012 });
 
@@ -156,7 +158,7 @@
     const LOOKDEV = root.EPIPHANY_LOOKDEV || null;
     const lightKey = def.lighting || (opts.timeOfDay === "morning" ? "morning" : "night");
     const L = LIGHTING[lightKey];
-    const owned = { geos: new Set(), mats: new Set(), texs: new Set() };
+    const owned = { geos: new Set(), mats: new Set(), texs: new Set(), skeletons: new Set() };
     const lights = [];
     const nodes = {};
     let disposed = false;
@@ -165,7 +167,7 @@
     // Floor controls: the windows' daylight, the andon stack, the press rams, and living bay machinery.
     const floor = {
       windowMat: null, andon: {}, rams: [], running: false, t: 0, stroke: 0.9, period: 3.0, daylight: 0,
-      crane: null, forklift: null, belt: null, strobes: [], clock: null
+      crane: null, craneOperator: null, forklift: null, belt: null, strobes: [], clock: null
     };
     let envTarget = null;
     let playerCarObj = null;
@@ -385,18 +387,23 @@
     }
 
     // Closed C1-continuous stadium patrol path in the west aisle, clear of racks, crib, barrel, columns and player route.
+    const FORKLIFT_L = 7.0;
+    const FORKLIFT_R = 1.6;
+    const FORKLIFT_ARC = Math.PI * FORKLIFT_R;
+    const FORKLIFT_TOTAL = 2 * FORKLIFT_L + 2 * FORKLIFT_ARC;
     function sampleForkliftPath(s) {
-      const cx = -18.6, czN = -27.0, czS = -20.0, r = 1.6, L = czS - czN;
-      const arc = Math.PI * r;
-      const total = 2 * L + 2 * arc;
+      const cx = -18.6, czN = -27.0, czS = -20.0, r = FORKLIFT_R, L = FORKLIFT_L;
+      const arc = FORKLIFT_ARC;
+      const total = FORKLIFT_TOTAL;
       let d = ((s % total) + total) % total;
-      let x, z, dx, dz;
+      let x, z, dx, dz, onCurve = false, turnSign = 0;
       if (d < L) {
         x = cx - r; z = czS - d; dx = 0; dz = -1;
       } else if (d < L + arc) {
         const u = (d - L) / r;
         x = cx - r * Math.cos(u); z = czN - r * Math.sin(u);
         dx = Math.sin(u); dz = -Math.cos(u);
+        onCurve = true; turnSign = 1;
       } else if (d < 2 * L + arc) {
         const k = d - L - arc;
         x = cx + r; z = czN + k; dx = 0; dz = 1;
@@ -404,12 +411,480 @@
         const u = (d - 2 * L - arc) / r;
         x = cx + r * Math.cos(u); z = czS + r * Math.sin(u);
         dx = -Math.sin(u); dz = Math.cos(u);
+        onCurve = true; turnSign = 1;
       }
       // Local forklift forward (forks) points along -X; rotating (-1, 0, 0) by yaw around +Y gives (-cos, 0, sin).
-      return { x: x, z: z, yaw: Math.atan2(dz, -dx) };
+      return { x: x, z: z, yaw: Math.atan2(dz, -dx), onCurve: onCurve, turnSign: turnSign, total: total };
     }
 
-    function prepareFloor(spaceRoot) {
+    // Crane transfer profile: C1-smooth cosine acceleration/deceleration ramps flanking a steady industrial cruise.
+    const CRANE_MIN_DZ = -5.5;
+    const CRANE_MAX_DZ = 3.5;
+    const CRANE_SPAN = CRANE_MAX_DZ - CRANE_MIN_DZ;
+    const CRANE_DWELL_PICK = 6.0;
+    const CRANE_DWELL_SET = 7.0;
+    const CRANE_TRAVEL_DUR = 14.0;
+    const CRANE_RAMP = 2.5;
+    const CRANE_VMAX = CRANE_SPAN / (CRANE_TRAVEL_DUR - CRANE_RAMP);
+    function craneTravelProfile(u, T, R) {
+      const clamped = Math.max(0, Math.min(T, u));
+      const eff = T - R;
+      let vn, area;
+      if (clamped < R) {
+        const a = Math.PI * (clamped / R);
+        vn = 0.5 - 0.5 * Math.cos(a);
+        area = 0.5 * clamped - (R / (2 * Math.PI)) * Math.sin(a);
+      } else if (clamped <= T - R) {
+        vn = 1.0;
+        area = 0.5 * R + (clamped - R);
+      } else {
+        const w = T - clamped;
+        const a = Math.PI * (w / R);
+        vn = 0.5 - 0.5 * Math.cos(a);
+        area = eff - (0.5 * w - (R / (2 * Math.PI)) * Math.sin(a));
+      }
+      return { frac: area / eff, vn: vn };
+    }
+
+    const WORKER_FABRIC_RE = /flannel|shirt|jacket|hoodie|canvas|cargo|pants|worksuit|sweater|trouser|denim/;
+
+    // Clone a sculpted SkinnedMesh worker from crew_workers.glb with its own independent Skeleton (tracked for dispose).
+    function cloneSkinnedWorker(src, tintHex, scale) {
+      const clone = src.clone(true);
+      const boneMap = new Map();
+      const pairs = [];
+      (function walk(a, b) {
+        if (a.isBone) boneMap.set(a, b);
+        if (a.isSkinnedMesh) pairs.push([a, b]);
+        for (let i = 0; i < Math.min(a.children.length, b.children.length); i++) walk(a.children[i], b.children[i]);
+      })(src, clone);
+      pairs.forEach(function (pr) {
+        const sk = pr[0].skeleton;
+        if (!sk) return;
+        const nextSk = new THREE.Skeleton(
+          sk.bones.map(function (b) { return boneMap.get(b) || b; }),
+          sk.boneInverses.map(function (m) { return m.clone(); })
+        );
+        owned.skeletons.add(nextSk);
+        pr[1].bind(nextSk, pr[0].bindMatrix);
+      });
+      clone.scale.setScalar(scale || 1);
+      const bones = {};
+      const matCache = new Map();
+      const tintColor = tintHex ? new THREE.Color(tintHex) : null;
+      const prepMat = function (m) {
+        if (!m) return m;
+        if (matCache.has(m)) return matCache.get(m);
+        const nm = (m.name || "").toLowerCase();
+        const isHairWisp = nm.indexOf("hair_card") !== -1 || nm.indexOf("hair_strand") !== -1;
+        const isEyelash = nm.indexOf("eyelash") !== -1;
+        const isTintable = !!(tintColor && WORKER_FABRIC_RE.test(nm) && nm.indexOf("hivis") === -1 && nm.indexOf("vest") === -1 && m.color);
+        let out = m;
+        if (isTintable || isHairWisp || isEyelash) {
+          out = m.clone();
+          if (isTintable) out.color.multiply(tintColor);
+          if (isHairWisp) {
+            out.alphaToCoverage = true;
+            out.transparent = false;
+            out.depthWrite = true;
+            out.alphaTest = 0.12;
+            out.side = THREE.DoubleSide;
+            out.roughness = Math.max(out.roughness || 0.5, 0.48);
+          } else if (isEyelash) {
+            out.alphaToCoverage = false;
+            out.transparent = true;
+            out.depthWrite = false;
+            out.alphaTest = 0;
+            out.side = THREE.DoubleSide;
+          }
+          owned.mats.add(out);
+        }
+        matCache.set(m, out);
+        return out;
+      };
+      clone.traverse(function (o) {
+        if (o.isBone) {
+          const k = o.name.replace(/_\d+$/, "");
+          if (!bones[k]) bones[k] = o;
+        }
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        o.frustumCulled = false;
+        o.material = Array.isArray(o.material) ? o.material.map(prepMat) : prepMat(o.material);
+      });
+      return { body: clone, bones: bones, usingCrewGlb: true };
+    }
+
+    // Crisp yellow industrial hard hat mounted on a worker's head/skull bone, tracked for clean WebGL disposal.
+    function attachHardHat(parentBone, yOffset, zOffset) {
+      if (!parentBone) return null;
+      const hat = new THREE.Group();
+      hat.name = "plant_floor_worker_hardhat";
+      hat.position.set(0, yOffset, zOffset);
+      const hatMat = new THREE.MeshStandardMaterial({ name: "pf_worker_hardhat", color: 0xe8b218, roughness: 0.34, metalness: 0.05 });
+      const bandMat = new THREE.MeshStandardMaterial({ name: "pf_worker_hardhat_band", color: 0x1e2124, roughness: 0.65, metalness: 0.1 });
+      owned.mats.add(hatMat);
+      owned.mats.add(bandMat);
+      const domeGeo = new THREE.SphereGeometry(0.118, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
+      domeGeo.scale(0.95, 0.92, 1.08);
+      const brimGeo = new THREE.CylinderGeometry(0.122, 0.132, 0.014, 18);
+      brimGeo.scale(0.96, 1.0, 1.12);
+      const visorGeo = new THREE.BoxGeometry(0.145, 0.012, 0.075);
+      const ridgeGeo = new THREE.BoxGeometry(0.032, 0.022, 0.19);
+      owned.geos.add(domeGeo);
+      owned.geos.add(brimGeo);
+      owned.geos.add(visorGeo);
+      owned.geos.add(ridgeGeo);
+      const dome = new THREE.Mesh(domeGeo, hatMat);
+      dome.castShadow = true;
+      hat.add(dome);
+      const brim = new THREE.Mesh(brimGeo, hatMat);
+      brim.position.set(0, -0.008, 0.01);
+      hat.add(brim);
+      const visor = new THREE.Mesh(visorGeo, hatMat);
+      visor.position.set(0, -0.012, 0.128);
+      visor.rotation.x = 0.14;
+      hat.add(visor);
+      const ridge = new THREE.Mesh(ridgeGeo, hatMat);
+      ridge.position.set(0, 0.102, 0.0);
+      hat.add(ridge);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.112, 0.016, 16), bandMat);
+      owned.geos.add(rim.geometry);
+      rim.position.set(0, -0.014, 0);
+      hat.add(rim);
+      parentBone.add(hat);
+      return hat;
+    }
+
+    // Articulated fallback worker rig (used when crew_workers.glb is unavailable in unit tests) with matching bone keys.
+    function createProceduralWorkerRig(cfg) {
+      const body = new THREE.Group();
+      body.name = cfg.name || "plant_floor_proc_worker";
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xc89572, roughness: 0.72, metalness: 0 });
+      const shirtMat = new THREE.MeshStandardMaterial({ color: cfg.shirtColor || 0x2c3c4c, roughness: 0.85, metalness: 0 });
+      const vestMat = new THREE.MeshStandardMaterial({ color: 0xcfe022, roughness: 0.58, metalness: 0.04 });
+      const stripeMat = new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.3, metalness: 0.45 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: 0x28303b, roughness: 0.88, metalness: 0 });
+      const bootMat = new THREE.MeshStandardMaterial({ color: 0x221b16, roughness: 0.75, metalness: 0.05 });
+      [skinMat, shirtMat, vestMat, stripeMat, pantsMat, bootMat].forEach(function (m) { owned.mats.add(m); });
+
+      function addPart(geo, mat, parent, x, y, z) {
+        owned.geos.add(geo);
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        parent.add(m);
+        return m;
+      }
+
+      const hips = new THREE.Group();
+      hips.position.set(0, 0.94, 0);
+      body.add(hips);
+      addPart(new THREE.BoxGeometry(0.32, 0.16, 0.21), pantsMat, hips, 0, -0.02, 0);
+
+      const spine03 = new THREE.Group();
+      spine03.position.set(0, 0.08, 0);
+      hips.add(spine03);
+      addPart(new THREE.BoxGeometry(0.36, 0.46, 0.23), shirtMat, spine03, 0, 0.23, 0);
+      addPart(new THREE.BoxGeometry(0.375, 0.40, 0.245), vestMat, spine03, 0, 0.22, 0);
+      addPart(new THREE.BoxGeometry(0.382, 0.04, 0.252), stripeMat, spine03, 0, 0.14, 0);
+      addPart(new THREE.BoxGeometry(0.382, 0.04, 0.252), stripeMat, spine03, 0, 0.27, 0);
+
+      const neck01 = new THREE.Group();
+      neck01.position.set(0, 0.48, 0);
+      spine03.add(neck01);
+      addPart(new THREE.CylinderGeometry(0.055, 0.06, 0.09, 10), skinMat, neck01, 0, 0.04, 0);
+      const head = new THREE.Group();
+      head.position.set(0, 0.08, 0);
+      neck01.add(head);
+      addPart(new THREE.SphereGeometry(0.105, 14, 12), skinMat, head, 0, 0.09, 0.01);
+      if (cfg.hardHat) {
+        attachHardHat(head, 0.165, 0.01);
+      } else {
+        const capMat = new THREE.MeshStandardMaterial({ color: 0x26313e, roughness: 0.82, metalness: 0 });
+        owned.mats.add(capMat);
+        addPart(new THREE.SphereGeometry(0.11, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54), capMat, head, 0, 0.11, 0.01);
+        addPart(new THREE.BoxGeometry(0.13, 0.012, 0.08), capMat, head, 0, 0.105, 0.105);
+      }
+
+      const bones = { hips: hips, spine03: spine03, neck01: neck01, head: head };
+      ["l", "r"].forEach(function (sd) {
+        const sgn = sd === "l" ? 1 : -1;
+        const uArm = new THREE.Group();
+        uArm.position.set(sgn * 0.22, 0.41, 0);
+        spine03.add(uArm);
+        addPart(new THREE.CylinderGeometry(0.052, 0.046, 0.28, 10), shirtMat, uArm, 0, -0.14, 0);
+        const lArm = new THREE.Group();
+        lArm.position.set(0, -0.28, 0);
+        uArm.add(lArm);
+        addPart(new THREE.CylinderGeometry(0.044, 0.036, 0.26, 10), skinMat, lArm, 0, -0.13, 0);
+        addPart(new THREE.BoxGeometry(0.065, 0.09, 0.04), skinMat, lArm, 0, -0.28, 0.01);
+        bones["upperarm01_" + sd] = uArm;
+        bones["lowerarm01_" + sd] = lArm;
+
+        const uLeg = new THREE.Group();
+        uLeg.position.set(sgn * 0.105, -0.05, 0);
+        hips.add(uLeg);
+        addPart(new THREE.CylinderGeometry(0.072, 0.058, 0.42, 10), pantsMat, uLeg, 0, -0.21, 0);
+        const lLeg = new THREE.Group();
+        lLeg.position.set(0, -0.42, 0);
+        uLeg.add(lLeg);
+        addPart(new THREE.CylinderGeometry(0.056, 0.045, 0.40, 10), pantsMat, lLeg, 0, -0.20, 0);
+        const foot = new THREE.Group();
+        foot.position.set(0, -0.40, 0);
+        lLeg.add(foot);
+        addPart(new THREE.BoxGeometry(0.10, 0.08, 0.24), bootMat, foot, 0, -0.03, 0.05);
+        bones["upperleg01_" + sd] = uLeg;
+        bones["lowerleg01_" + sd] = lLeg;
+        bones["foot_" + sd] = foot;
+      });
+      return { body: body, bones: bones, usingCrewGlb: false };
+    }
+
+    function curlWorkerFingers(b, amt) {
+      ["l", "r"].forEach(function (sd) {
+        const sgn = sd === "l" ? -1 : 1;
+        for (let f = 2; f <= 5; f++) {
+          const w = 0.8 + (f - 2) * 0.12;
+          const b1 = b["finger" + f + "_1_" + sd], b2 = b["finger" + f + "_2_" + sd];
+          if (b1) b1.rotation.z = sgn * amt * w;
+          if (b2) b2.rotation.z = sgn * amt * w * 0.85;
+        }
+      });
+    }
+
+    // Build a realistic heavy steel stamping die set + 4-leg alloy chain bridle + coiled yellow pendant detail
+    // hanging from the crane hook eye (-6.6, 4.44, -51.0). Only used when plant_floor_crane_pendant is not in GLB.
+    function buildCraneDieLoad() {
+      const holder = new THREE.Group();
+      holder.name = "plant_floor_crane_procedural_rig";
+      const loadPivot = new THREE.Group();
+      loadPivot.name = "plant_floor_crane_load_pivot";
+      loadPivot.position.set(-6.6, 4.44, -51.0);
+      holder.add(loadPivot);
+
+      const steelDark = new THREE.MeshStandardMaterial({ name: "pf_die_steel_dark", color: 0x5c646d, roughness: 0.42, metalness: 0.55 });
+      const steelMachined = new THREE.MeshStandardMaterial({ name: "pf_die_steel_machined", color: 0xa2abb5, roughness: 0.30, metalness: 0.72 });
+      const steelPainted = new THREE.MeshStandardMaterial({ name: "pf_die_enamel", color: 0x3f5b70, roughness: 0.46, metalness: 0.22 });
+      const chainMat = new THREE.MeshStandardMaterial({ name: "pf_die_chain", color: 0x454a52, roughness: 0.42, metalness: 0.76 });
+      const bronzeMat = new THREE.MeshStandardMaterial({ name: "pf_die_bronze", color: 0xc29244, roughness: 0.34, metalness: 0.72 });
+      const stripeMat = new THREE.MeshStandardMaterial({ name: "pf_die_safety_yellow", color: 0xdca018, roughness: 0.46, metalness: 0.1 });
+      const cordYellow = new THREE.MeshStandardMaterial({ name: "pf_pendant_cord_yellow", color: 0xe6ae18, roughness: 0.5, metalness: 0.05 });
+      const estopRed = new THREE.MeshStandardMaterial({ name: "pf_pendant_estop_red", color: 0xc8221a, roughness: 0.38, metalness: 0.08 });
+      const btnDark = new THREE.MeshStandardMaterial({ name: "pf_pendant_btn_dark", color: 0x1a1c1e, roughness: 0.65, metalness: 0.1 });
+      [steelDark, steelMachined, steelPainted, chainMat, bronzeMat, stripeMat, cordYellow, estopRed, btnDark].forEach(function (m) { owned.mats.add(m); });
+
+      function addMesh(geo, mat, parent, x, y, z) {
+        owned.geos.add(geo);
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        parent.add(m);
+        return m;
+      }
+
+      // Master link & forged clevis shackle seated in the crane hook eye.
+      const linkMesh = addMesh(new THREE.TorusGeometry(0.068, 0.017, 10, 18), chainMat, loadPivot, 0, -0.04, 0);
+      linkMesh.rotation.y = Math.PI / 2;
+      addMesh(new THREE.CylinderGeometry(0.022, 0.022, 0.09, 10), steelMachined, loadPivot, 0, -0.11, 0);
+
+      // Heavy stamping die set centered 1.62 m below the hook (world y = 2.48..3.16, safely above floor and head height).
+      const dieY = -1.62;
+      // Lower machined tool-steel die shoe + clamping ears.
+      addMesh(new THREE.BoxGeometry(1.26, 0.14, 0.90), steelDark, loadPivot, 0, dieY - 0.25, 0);
+      addMesh(new THREE.BoxGeometry(1.36, 0.07, 0.26), steelMachined, loadPivot, 0, dieY - 0.285, 0);
+      // Inner hardened stamping die cavity / punch block.
+      addMesh(new THREE.BoxGeometry(0.96, 0.34, 0.64), steelMachined, loadPivot, 0, dieY - 0.01, 0);
+      // Side die-guide ribs.
+      addMesh(new THREE.BoxGeometry(1.02, 0.10, 0.70), steelDark, loadPivot, 0, dieY - 0.02, 0);
+      // Upper punch shoe painted industrial blue-gray with high-contrast safety yellow rim bands.
+      addMesh(new THREE.BoxGeometry(1.22, 0.14, 0.86), steelPainted, loadPivot, 0, dieY + 0.23, 0);
+      addMesh(new THREE.BoxGeometry(1.23, 0.045, 0.87), stripeMat, loadPivot, 0, dieY + 0.23, 0);
+      // Four precision steel guide posts with bronze sleeve bushings at the four die corners.
+      const postGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.56, 12);
+      const bushGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.14, 12);
+      const lugGeo = new THREE.TorusGeometry(0.044, 0.013, 8, 14);
+      owned.geos.add(postGeo);
+      owned.geos.add(bushGeo);
+      owned.geos.add(lugGeo);
+      const corners = [[-0.50, -0.34], [0.50, -0.34], [-0.50, 0.34], [0.50, 0.34]];
+      const topPt = new THREE.Vector3(0, -0.11, 0);
+      const upVec = new THREE.Vector3(0, 1, 0);
+      const slingGeo = new THREE.CylinderGeometry(0.013, 0.013, 1.0, 8);
+      const collarGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.042, 8);
+      owned.geos.add(slingGeo);
+      owned.geos.add(collarGeo);
+      corners.forEach(function (c) {
+        const px = c[0], pz = c[1];
+        const post = new THREE.Mesh(postGeo, steelMachined);
+        post.position.set(px, dieY + 0.02, pz);
+        post.castShadow = true;
+        loadPivot.add(post);
+        const bush = new THREE.Mesh(bushGeo, bronzeMat);
+        bush.position.set(px, dieY + 0.12, pz);
+        loadPivot.add(bush);
+        const lug = new THREE.Mesh(lugGeo, chainMat);
+        lug.position.set(px, dieY + 0.33, pz);
+        lug.rotation.y = Math.atan2(px, pz);
+        loadPivot.add(lug);
+
+        // Alloy chain sling leg connecting master link down to each forged corner lug.
+        const botPt = new THREE.Vector3(px, dieY + 0.35, pz);
+        const diff = new THREE.Vector3().subVectors(botPt, topPt);
+        const len = diff.length();
+        const mid = new THREE.Vector3().addVectors(topPt, botPt).multiplyScalar(0.5);
+        const q = new THREE.Quaternion().setFromUnitVectors(upVec, diff.clone().normalize());
+        const leg = new THREE.Mesh(slingGeo, chainMat);
+        leg.position.copy(mid);
+        leg.quaternion.copy(q);
+        leg.scale.set(1, len, 1);
+        leg.castShadow = true;
+        loadPivot.add(leg);
+        for (let k = 1; k <= 5; k++) {
+          const f = k / 6;
+          const col = new THREE.Mesh(collarGeo, chainMat);
+          col.position.lerpVectors(topPt, botPt, f);
+          col.quaternion.copy(q);
+          loadPivot.add(col);
+        }
+      });
+
+      // Yellow coiled strain-relief pendant cord & push-button detail on the existing GLB pendant (-6.4, 1.3..1.65, -50.75).
+      const pendantGroup = new THREE.Group();
+      pendantGroup.name = "plant_floor_crane_pendant_detail";
+      const coilRingGeo = new THREE.TorusGeometry(0.022, 0.006, 6, 12);
+      owned.geos.add(coilRingGeo);
+      for (let i = 0; i < 12; i++) {
+        const ring = new THREE.Mesh(coilRingGeo, cordYellow);
+        ring.position.set(-6.40, 1.66 + i * 0.034, -50.75);
+        ring.rotation.x = Math.PI * 0.44;
+        ring.rotation.y = i * 0.35;
+        pendantGroup.add(ring);
+      }
+      // Red E-stop mushroom head + directional button array facing east (+X) toward the crane rigger.
+      const estop = addMesh(new THREE.CylinderGeometry(0.02, 0.016, 0.022, 10), estopRed, pendantGroup, -6.342, 1.59, -50.75);
+      estop.rotation.z = -Math.PI / 2;
+      const btnGeo = new THREE.CylinderGeometry(0.013, 0.013, 0.014, 10);
+      owned.geos.add(btnGeo);
+      for (let b = 0; b < 4; b++) {
+        const btn = new THREE.Mesh(btnGeo, btnDark);
+        btn.position.set(-6.345, 1.52 - b * 0.052, -50.75);
+        btn.rotation.z = -Math.PI / 2;
+        pendantGroup.add(btn);
+      }
+      holder.add(pendantGroup);
+
+      return { root: holder, pivot: loadPivot };
+    }
+
+    function poseForkliftDriver(driver, steerBias, lookYaw, leverReach, breath) {
+      const b = driver.bones;
+      if (!b) return;
+      ["l", "r"].forEach(function (sd) {
+        const sgn = sd === "l" ? 1 : -1;
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(-1.44, 0, sgn * 0.06);
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(1.22, 0, 0);
+        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(0.22, 0, 0);
+      });
+      if (b.hips) b.hips.rotation.set(0, 0, 0);
+      if (b.spine03) b.spine03.rotation.set(0.14 + breath * 0.012, lookYaw * 0.14, 0);
+      if (b.spine02) b.spine02.rotation.set(0.06, lookYaw * 0.08, 0);
+      if (b.spine01) b.spine01.rotation.set(0, 0, 0);
+      if (b.neck01) b.neck01.rotation.set(-0.04, lookYaw * 0.32, 0);
+      if (b.head) b.head.rotation.set(-0.04, lookYaw * 0.45, 0);
+
+      // Left hand grips the steering wheel rim (10 o'clock); right hand grips wheel (2 o'clock) or reaches hydraulic levers while paused.
+      const lUpper = b.upperarm01_l, lLower = b.lowerarm01_l;
+      const rUpper = b.upperarm01_r, rLower = b.lowerarm01_r;
+      if (lUpper) {
+        lUpper.rotation.order = "YXZ";
+        lUpper.rotation.set(-0.96 - steerBias * 0.12, -0.06, -0.08);
+      }
+      if (lLower) {
+        lLower.rotation.order = "YXZ";
+        lLower.rotation.set(-0.46 + steerBias * 0.08, -0.22, 0.06);
+      }
+      if (rUpper) {
+        rUpper.rotation.order = "YXZ";
+        rUpper.rotation.set(-0.96 + steerBias * 0.12 + leverReach * 0.16, 0.06 - leverReach * 0.12, 0.08 + leverReach * 0.08);
+      }
+      if (rLower) {
+        rLower.rotation.order = "YXZ";
+        rLower.rotation.set(-0.46 - steerBias * 0.08 + leverReach * 0.10, 0.22 - leverReach * 0.20, -0.06);
+      }
+      if (b.wrist_l) b.wrist_l.rotation.set(0, 0, -0.1);
+      if (b.wrist_r) b.wrist_r.rotation.set(0, 0, 0.1);
+      curlWorkerFingers(b, 0.56);
+    }
+
+    // Pose the floor crane rigger: walking stride while holding the pendant, standing & looking up while dwelling,
+    // or relaxed standby posture clear of the pendant when the line is stopped.
+    function poseCraneOperator(op, walkAmt, walkPhase, holdSide, lookUpAmt, breath) {
+      const b = op.bones;
+      if (!b) return;
+      const w = Math.max(0, Math.min(1, walkAmt));
+      ["l", "r"].forEach(function (sd) {
+        const sgn = sd === "l" ? 1 : -1;
+        const p = sd === "l" ? walkPhase : walkPhase + Math.PI;
+        const sp = Math.sin(p);
+        const hipX = w > 0.01 ? (-sp * 0.44 - 0.03) * w : (sd === "l" ? -0.02 : 0.02);
+        const swingKnee = Math.pow(Math.max(0, Math.cos(p - 0.55)), 1.5) * 0.78;
+        const stanceKnee = Math.pow(Math.max(0, Math.sin(p - 1.1)), 2.0) * 0.14;
+        const kneeX = w > 0.01 ? (0.05 + swingKnee + stanceKnee) * w : (sd === "l" ? 0.04 : 0.02);
+        const footX = w > 0.01 ? (-sp * 0.20 + Math.max(0, -Math.sin(p + 0.35)) * 0.22) * w : 0;
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.set(hipX, 0, sgn * 0.015);
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.set(kneeX, 0, 0);
+        if (b["foot_" + sd]) b["foot_" + sd].rotation.set(footX, 0, 0);
+
+        const isHolding = holdSide === sd;
+        const uArm = b["upperarm01_" + sd], lArm = b["lowerarm01_" + sd];
+        if (isHolding) {
+          // Arm raised straight forward holding the yellow pendant control station at chest height.
+          if (uArm) {
+            uArm.rotation.order = "YXZ";
+            uArm.rotation.set(-0.84 - breath * 0.012, -sgn * 0.06, -sgn * 0.03);
+          }
+          if (lArm) {
+            lArm.rotation.order = "YXZ";
+            lArm.rotation.set(-0.68, -sgn * 0.04, 0);
+          }
+          if (b["wrist_" + sd]) b["wrist_" + sd].rotation.set(-0.08, 0, -sgn * 0.06);
+        } else {
+          // Free arm counter-swings while walking or hangs naturally relaxed while standing/stopped.
+          const armX = w > 0.01 ? (sp * 0.38 - 0.03) * w : (sd === "l" ? -0.04 : 0.03);
+          const elbowX = w > 0.01 ? -(0.24 + 0.30 * Math.max(0, -sp)) * w : -0.18;
+          if (uArm) {
+            uArm.rotation.order = "YXZ";
+            uArm.rotation.set(armX, -sgn * 0.04 * w, -sgn * 0.025);
+          }
+          if (lArm) {
+            lArm.rotation.order = "YXZ";
+            lArm.rotation.set(elbowX, -sgn * 0.08, sgn * 0.02);
+          }
+          if (b["wrist_" + sd]) b["wrist_" + sd].rotation.set(0, 0, -sgn * 0.05);
+        }
+        if (b["clavicle_" + sd]) b["clavicle_" + sd].rotation.set(0, -sgn * sp * 0.03 * w, -sgn * 0.02);
+      });
+      const tw = Math.sin(walkPhase) * w, sw = Math.cos(walkPhase) * w;
+      if (b.hips) b.hips.rotation.set(0, tw * 0.075, sw * 0.03);
+      if (b.spine03) b.spine03.rotation.set(0.03 * w - lookUpAmt * 0.08 + breath * 0.014, -tw * 0.09, -sw * 0.03);
+      if (b.spine02) b.spine02.rotation.set(0.015 * w - lookUpAmt * 0.05, -tw * 0.03, 0);
+      if (b.spine01) b.spine01.rotation.set(0, -tw * 0.04, 0);
+      if (b.neck01) b.neck01.rotation.set(-lookUpAmt * 0.18, 0, 0);
+      if (b.head) b.head.rotation.set(-lookUpAmt * 0.26, 0, 0);
+      curlWorkerFingers(b, holdSide ? 0.50 : 0.22);
+    }
+
+    function wrapAngle(a) {
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      return a;
+    }
+
+    function prepareFloor(spaceRoot, crewScene) {
       const pressRamByIndex = {};
       spaceRoot.traverse(function (o) {
         if (!o.isMesh) return;
@@ -451,14 +926,23 @@
             bridge.add(mv);
           }
         });
-        ["plant_floor_crane_rating_n", "plant_floor_crane_rating_s"].forEach(function (nm) {
-          const sign = spaceRoot.getObjectByName(nm);
-          if (sign) bridge.add(sign);
+        const glbPendant = spaceRoot.getObjectByName("plant_floor_crane_pendant");
+        const glbLoad = spaceRoot.getObjectByName("plant_floor_crane_load");
+        ["plant_floor_crane_rating_n", "plant_floor_crane_rating_s", "plant_floor_crane_pendant", "plant_floor_crane_load"].forEach(function (nm) {
+          const part = spaceRoot.getObjectByName(nm);
+          if (part) bridge.add(part);
         });
-        // Pulsing amber travel beacon mounted on the south underside of the bridge girder.
+        // If plant_floor.glb does not yet carry a dedicated crane pendant/load rig, attach a heavy steel stamping die
+        // block + alloy chain slings + yellow coiled pendant detail so the crane is visibly hauling a real load.
+        let procLoad = null;
+        if (!glbPendant) {
+          procLoad = buildCraneDieLoad();
+          bridge.add(procLoad.root);
+        }
+        // Pulsing amber travel beacon mounted on the south underside of the bridge girder (off when parked/stopped).
         const beaconGeo = new THREE.CylinderGeometry(0.075, 0.085, 0.13, 12);
         const beaconMat = new THREE.MeshStandardMaterial({
-          name: "pf_crane_beacon", color: 0xd87a10, emissive: 0xff9a18, emissiveIntensity: 0.2, roughness: 0.28, metalness: 0.1
+          name: "pf_crane_beacon", color: 0xd87a10, emissive: 0xff9a18, emissiveIntensity: 0.08, roughness: 0.28, metalness: 0.1
         });
         owned.geos.add(beaconGeo);
         owned.mats.add(beaconMat);
@@ -471,14 +955,42 @@
         bridge.add(beaconLight);
         lights.push(beaconLight);
         spaceRoot.add(bridge);
-        // Traverse between dz = -5.5 (z = -56.5) and dz = +3.5 (z = -47.5), starting at dz = 0 (z = -51.0).
+
+        // Start parked at dz = 0.0 (exact baked bridge position), entering TRAVEL_OUT cleanly once setLineRunning(true).
+        // Solving frac(u) = (0 - (-5.5)) / 9.0 = 5.5/9.0 gives u = 8.2778 s inside the 14 s traverse.
+        const initStateT = (5.5 / CRANE_SPAN) * (CRANE_TRAVEL_DUR - CRANE_RAMP) + 0.5 * CRANE_RAMP;
         floor.crane = {
           bridge: bridge, beaconMat: beaconMat, beaconLight: beaconLight,
-          phase: Math.asin(1 / 4.5), speedBlend: 0, centerDz: -1.0, ampDz: 4.5, omega: 0.24
+          load: procLoad ? procLoad.pivot : (glbLoad || glbPendant || null),
+          loadSway: 0, loadSwayVel: 0,
+          state: "TRAVEL_OUT", stateT: initStateT,
+          speedBlend: 0, velocity: 0, isMoving: false
         };
+
+        // Grounded floor crane rigger holding the pendant control beside the crane bay walkway (y = 0).
+        const opRoot = new THREE.Group();
+        opRoot.name = "plant_floor_crane_operator";
+        opRoot.userData.noMerge = true;
+        const riggerSrc = crewScene ? crewScene.getObjectByName("worker_packer") : null;
+        const rigger = riggerSrc
+          ? cloneSkinnedWorker(riggerSrc, 0x5c6d7a, 0.95)
+          : createProceduralWorkerRig({ name: "plant_floor_crane_operator_rig", shirtColor: 0x2c3c4c, hardHat: true });
+        if (rigger.usingCrewGlb) {
+          attachHardHat(rigger.bones.skull || rigger.bones.head, rigger.bones.skull ? 0.066 : 0.145, 0.010);
+        }
+        opRoot.add(rigger.body);
+        opRoot.position.set(-5.52, 0, -50.75);
+        opRoot.rotation.y = -0.75;
+        spaceRoot.add(opRoot);
+        floor.craneOperator = {
+          root: opRoot, body: rigger.body, bones: rigger.bones, usingCrewGlb: rigger.usingCrewGlb,
+          walkPhase: 0, walkAmt: 0, walking: false, lookingUp: false, lookUpAmt: 0,
+          activeX: -6.22, dwellX: -5.94, standbyX: -5.52, curX: -5.52, curZOff: 0, curYaw: -0.75
+        };
+        poseCraneOperator(floor.craneOperator, 0, 0, null, 0, 0);
       }
 
-      // 2. Rear-aisle forklift: pivot around its baked origin (-18.4, 0, -22.6) with its decals, strobe, and headlights.
+      // 2. Rear-aisle forklift: pivot around its baked origin (-18.4, 0, -22.6) with seated driver, decals, strobe, and headlights.
       const fkNode = spaceRoot.getObjectByName("plant_floor_forklift");
       if (fkNode) {
         const pivot = new THREE.Group();
@@ -500,7 +1012,7 @@
           if (m.name === "pf_strobe_amber") {
             const cl = m.clone();
             cl.emissive = new THREE.Color(0xff9a16);
-            cl.emissiveIntensity = 0.25;
+            cl.emissiveIntensity = 0.12;
             owned.mats.add(cl);
             c.material = cl;
             strobeMat = cl;
@@ -517,6 +1029,34 @@
             }
           }
         });
+
+        // Seated forklift driver inside the cab: cushion top at y = 1.04, center x = +0.34, facing -X toward steering wheel.
+        const driverRoot = new THREE.Group();
+        driverRoot.name = "plant_floor_forklift_driver";
+        driverRoot.userData.noMerge = true;
+        driverRoot.position.set(0.36, 0, 0);
+        driverRoot.rotation.y = -Math.PI / 2;
+        const driverSrc = crewScene ? crewScene.getObjectByName("worker_machinist") : null;
+        const driverRig = driverSrc
+          ? cloneSkinnedWorker(driverSrc, 0x5c6f7e, 0.93)
+          : createProceduralWorkerRig({ name: "plant_floor_forklift_driver_rig", shirtColor: 0x354656, hardHat: false });
+        driverRoot.add(driverRig.body);
+        pivot.add(driverRoot);
+        const driver = {
+          root: driverRoot, body: driverRig.body, bones: driverRig.bones, usingCrewGlb: driverRig.usingCrewGlb,
+          lookYaw: 0, leverReach: 0
+        };
+        poseForkliftDriver(driver, 0, 0, 0, 0);
+        driverRoot.updateMatrixWorld(true);
+        if (driver.bones.upperleg01_l) {
+          const hipW = driver.bones.upperleg01_l.getWorldPosition(new THREE.Vector3());
+          const pivW = pivot.getWorldPosition(new THREE.Vector3());
+          // Seat cushion top is at local y = 1.04; hip joint center rests 0.10 m above cushion surface.
+          driver.body.position.y += (pivW.y + 1.14) - hipW.y;
+        } else {
+          driver.body.position.y = 0.25;
+        }
+
         const strobeLight = new THREE.PointLight(0xff9c18, 0, 9, 2);
         strobeLight.position.set(0.72, 2.26, -0.36);
         pivot.add(strobeLight);
@@ -536,8 +1076,10 @@
         pivot.rotation.y = p0.yaw;
         floor.forklift = {
           pivot: pivot, strobeMat: strobeMat, headMat: headMat,
-          strobeLight: strobeLight, headLight: headLight,
-          s: startS, speed: 1.5, speedBlend: 0
+          strobeLight: strobeLight, headLight: headLight, driver: driver,
+          s: startS, speed: 1.55, curveSpeed: 1.15, currentSpeed: 0, speedBlend: 0,
+          stops: [{ s: FORKLIFT_L, pause: 4.8 }, { s: 2 * FORKLIFT_L + FORKLIFT_ARC, pause: 5.2 }],
+          nextStopIdx: 0, pauseLeft: 0
         };
       }
 
@@ -674,32 +1216,172 @@
 
       if (floor.crane) {
         const C = floor.crane;
-        C.speedBlend += (runTarget - C.speedBlend) * Math.min(1, step * 2.2);
-        C.phase += step * C.omega * C.speedBlend;
-        C.bridge.position.z = C.centerDz + C.ampDz * Math.sin(C.phase);
-        const pulse = 0.5 + 0.5 * Math.sin(floor.t * 6.5);
-        const glow = C.speedBlend * (0.2 + 0.8 * pulse * pulse);
-        C.beaconMat.emissiveIntensity = 0.12 + 5.5 * glow;
-        C.beaconLight.intensity = 18 * glow;
+        const prevVel = C.velocity;
+        const rampRate = floor.running ? 1.8 : 2.6;
+        C.speedBlend += (runTarget - C.speedBlend) * Math.min(1, step * rampRate);
+        if (!floor.running && C.speedBlend < 0.001) C.speedBlend = 0;
+
+        if (C.speedBlend > 0) {
+          C.stateT += step * C.speedBlend;
+          if (C.state === "DWELL_PICK" && C.stateT >= CRANE_DWELL_PICK) {
+            C.stateT -= CRANE_DWELL_PICK;
+            C.state = "TRAVEL_OUT";
+          } else if (C.state === "TRAVEL_OUT" && C.stateT >= CRANE_TRAVEL_DUR) {
+            C.stateT -= CRANE_TRAVEL_DUR;
+            C.state = "DWELL_SET";
+          } else if (C.state === "DWELL_SET" && C.stateT >= CRANE_DWELL_SET) {
+            C.stateT -= CRANE_DWELL_SET;
+            C.state = "TRAVEL_RETURN";
+          } else if (C.state === "TRAVEL_RETURN" && C.stateT >= CRANE_TRAVEL_DUR) {
+            C.stateT -= CRANE_TRAVEL_DUR;
+            C.state = "DWELL_PICK";
+          }
+        }
+
+        let dz = C.bridge.position.z;
+        let vel = 0;
+        if (C.state === "DWELL_PICK") {
+          dz = CRANE_MIN_DZ;
+        } else if (C.state === "DWELL_SET") {
+          dz = CRANE_MAX_DZ;
+        } else if (C.state === "TRAVEL_OUT") {
+          const prof = craneTravelProfile(C.stateT, CRANE_TRAVEL_DUR, CRANE_RAMP);
+          dz = CRANE_MIN_DZ + CRANE_SPAN * prof.frac;
+          vel = CRANE_VMAX * prof.vn * C.speedBlend;
+        } else if (C.state === "TRAVEL_RETURN") {
+          const prof = craneTravelProfile(C.stateT, CRANE_TRAVEL_DUR, CRANE_RAMP);
+          dz = CRANE_MAX_DZ - CRANE_SPAN * prof.frac;
+          vel = -CRANE_VMAX * prof.vn * C.speedBlend;
+        }
+        C.bridge.position.z = dz;
+        C.velocity = vel;
+        const moveFactor = Math.min(1, Math.abs(vel) / 0.14);
+        C.isMoving = moveFactor > 0.05;
+
+        // Damped inertia pendulum sway on the slung steel stamping die during crane accel/decel.
+        if (C.load && C.load.name === "plant_floor_crane_load_pivot" && step > 0) {
+          const accel = (vel - prevVel) / Math.max(step, 0.016);
+          const springAcc = -4.2 * C.loadSway - 2.4 * C.loadSwayVel - accel * 0.09;
+          C.loadSwayVel += springAcc * step;
+          C.loadSway = Math.max(-0.06, Math.min(0.06, C.loadSway + C.loadSwayVel * step));
+          C.load.rotation.x = C.loadSway;
+        }
+
+        // Amber warning beacon pulses ONLY while the bridge is actually traveling; solid dim during dwell; off when stopped.
+        if (C.isMoving) {
+          const pulse = 0.5 + 0.5 * Math.sin(floor.t * 6.5);
+          const glow = moveFactor * (0.25 + 0.75 * pulse * pulse);
+          C.beaconMat.emissiveIntensity = 0.12 + 5.5 * glow;
+          C.beaconLight.intensity = 18 * glow;
+        } else if (floor.running) {
+          C.beaconMat.emissiveIntensity = 0.30;
+          C.beaconLight.intensity = 0;
+        } else {
+          C.beaconMat.emissiveIntensity = 0.08;
+          C.beaconLight.intensity = 0;
+        }
+
+        // Grounded floor crane rigger tracking the crane bridge along Z while operating the pendant.
+        if (floor.craneOperator) {
+          const op = floor.craneOperator;
+          const isDwelling = floor.running && !C.isMoving;
+          let targetX = op.standbyX;
+          let targetZOff = 0;
+          let targetYaw = -0.75;
+          let holdSide = null;
+          if (C.isMoving) {
+            // Walk just behind/beside the pendant box (-6.40, 1.47, -50.75 + dz) so active hand grips it cleanly.
+            targetX = op.activeX;
+            targetZOff = vel >= 0 ? -0.49 : 0.49;
+            targetYaw = vel >= 0 ? -0.10 : -(Math.PI - 0.10);
+            holdSide = vel >= 0 ? "r" : "l";
+          } else if (isDwelling) {
+            // Planted beside the pendant facing -X toward the pendant and suspended die load.
+            targetX = op.dwellX;
+            targetZOff = 0;
+            targetYaw = -Math.PI / 2;
+            holdSide = "r";
+          }
+          op.curX += (targetX - op.curX) * Math.min(1, step * 3.5);
+          op.curZOff += (targetZOff - op.curZOff) * Math.min(1, step * 3.5);
+          op.root.position.set(op.curX, 0, -50.75 + dz + op.curZOff);
+
+          const yawDiff = wrapAngle(targetYaw - op.curYaw);
+          op.curYaw = wrapAngle(op.curYaw + yawDiff * Math.min(1, step * 5.0));
+          op.root.rotation.y = op.curYaw;
+
+          const walkTarget = C.isMoving ? moveFactor : 0;
+          op.walkAmt += (walkTarget - op.walkAmt) * Math.min(1, step * 6.0);
+          if (op.walkAmt < 0.01) op.walkAmt = 0;
+          op.walking = op.walkAmt > 0.08;
+          if (op.walking) op.walkPhase += Math.abs(vel) * step * 4.4;
+
+          const lookTarget = isDwelling ? 1 : (C.isMoving ? 0.25 : 0);
+          op.lookUpAmt += (lookTarget - op.lookUpAmt) * Math.min(1, step * 3.5);
+          op.lookingUp = op.lookUpAmt > 0.5;
+          const breath = Math.sin(floor.t * 1.45 + 0.8);
+          poseCraneOperator(op, op.walkAmt, op.walkPhase, holdSide, op.lookUpAmt, breath);
+        }
       }
 
       if (floor.forklift) {
         const F = floor.forklift;
-        F.speedBlend += (runTarget - F.speedBlend) * Math.min(1, step * 2.0);
-        if (F.speedBlend > 0.002) {
-          F.s += step * F.speed * F.speedBlend;
-          const p = sampleForkliftPath(F.s);
-          F.pivot.position.set(p.x, 0, p.z);
-          F.pivot.rotation.y = p.yaw;
+        const fkRamp = floor.running ? 1.8 : 2.6;
+        F.speedBlend += (runTarget - F.speedBlend) * Math.min(1, step * fkRamp);
+        if (!floor.running && F.speedBlend < 0.001) F.speedBlend = 0;
+
+        const pCur = sampleForkliftPath(F.s);
+        let desiredSpeed = 0;
+        if (F.pauseLeft > 0) {
+          if (floor.running) F.pauseLeft = Math.max(0, F.pauseLeft - step);
+          desiredSpeed = 0;
+        } else if (F.speedBlend > 0) {
+          const stop = F.stops[F.nextStopIdx];
+          const distToStop = ((stop.s - F.s) % FORKLIFT_TOTAL + FORKLIFT_TOTAL) % FORKLIFT_TOTAL;
+          const cruise = pCur.onCurve ? F.curveSpeed : F.speed;
+          const brakeV = Math.sqrt(2 * 0.55 * distToStop);
+          desiredSpeed = Math.min(cruise, brakeV) * F.speedBlend;
+          if (floor.running && distToStop <= Math.max(0.06, F.currentSpeed * step * 1.15)) {
+            F.s = stop.s;
+            F.currentSpeed = 0;
+            desiredSpeed = 0;
+            F.pauseLeft = stop.pause;
+            F.nextStopIdx = (F.nextStopIdx + 1) % F.stops.length;
+          }
         }
-        // Rotating-beacon double-flash waveform when moving; dims cleanly during all-hands halt.
+        const accelLim = desiredSpeed > F.currentSpeed ? 1.1 : 2.2;
+        const dv = desiredSpeed - F.currentSpeed;
+        F.currentSpeed += Math.sign(dv) * Math.min(Math.abs(dv), accelLim * step);
+        if (F.currentSpeed < 0.002 && desiredSpeed === 0) F.currentSpeed = 0;
+
+        if (F.currentSpeed > 0) {
+          F.s = (F.s + F.currentSpeed * step) % FORKLIFT_TOTAL;
+        }
+        const p = sampleForkliftPath(F.s);
+        F.pivot.position.set(p.x, 0, p.z);
+        F.pivot.rotation.y = p.yaw;
+
+        // Rotating-beacon double-flash waveform while driving; low idle during loading pauses; off during all-hands halt.
+        const moveFactor = Math.min(1, F.currentSpeed / 0.25);
         const rot = (floor.t * 2.2) % 1;
         const flash = Math.pow(Math.max(0, Math.sin(rot * Math.PI * 2)), 4) + 0.55 * Math.pow(Math.max(0, Math.sin((rot + 0.35) * Math.PI * 2)), 6);
-        const strobePower = F.speedBlend * Math.min(1, flash);
+        const strobePower = F.speedBlend * (moveFactor > 0.05 ? moveFactor * Math.min(1, flash) : 0.14);
         if (F.strobeMat) F.strobeMat.emissiveIntensity = 0.12 + 8.0 * strobePower;
         F.strobeLight.intensity = 28 * strobePower;
-        F.headLight.intensity = 75 * F.speedBlend;
-        if (F.headMat) F.headMat.emissiveIntensity = 2.4 * F.speedBlend;
+        const headPower = F.speedBlend * (moveFactor > 0.05 ? 1.0 : 0.38);
+        F.headLight.intensity = 75 * headPower;
+        if (F.headMat) F.headMat.emissiveIntensity = 2.4 * headPower;
+
+        if (F.driver) {
+          const isPaused = floor.running && F.pauseLeft > 0;
+          const targetLook = isPaused ? Math.sin(floor.t * 1.1) * 0.48 : (p.onCurve ? -0.28 : Math.sin(floor.t * 0.55) * 0.08);
+          const targetLever = isPaused ? 0.85 : 0;
+          F.driver.lookYaw += (targetLook - F.driver.lookYaw) * Math.min(1, step * 3.2);
+          F.driver.leverReach += (targetLever - F.driver.leverReach) * Math.min(1, step * 3.0);
+          const steerBias = p.onCurve ? p.turnSign * moveFactor : 0;
+          const breath = Math.sin(floor.t * 1.35 + 2.1);
+          poseForkliftDriver(F.driver, steerBias, F.driver.lookYaw, F.driver.leverReach, breath);
+        }
       }
 
       if (floor.belt) {
@@ -1266,12 +1948,35 @@
       toWorld: function (x, z) { return { x: x + def.origin[0], z: z + def.origin[1] }; },
       // The 5:41 arrival's progress (night lot only): meters driven of total; parkedFor >= 0 once stopped.
       get arrival() { return arrival ? { s: arrival.s, total: arrival.total, parkedFor: arrival.parkedFor } : null; },
-      // Floor machinery telemetry (floor only): crane dz, forklift pose, belt offset, clock angle.
+      // Floor machinery telemetry (floor only): crane cycle, operator, forklift pose/driver, belt offset, clock angle.
       get floorState() {
         return {
           running: floor.running,
           craneZ: floor.crane ? floor.crane.bridge.position.z : null,
-          forklift: floor.forklift ? { x: floor.forklift.pivot.position.x, z: floor.forklift.pivot.position.z, yaw: floor.forklift.pivot.rotation.y, strobe: floor.forklift.strobeLight.intensity } : null,
+          craneState: floor.crane ? floor.crane.state : null,
+          craneSpeed: floor.crane ? floor.crane.velocity : null,
+          craneBeacon: floor.crane ? floor.crane.beaconLight.intensity : null,
+          craneMoving: floor.crane ? floor.crane.isMoving : false,
+          craneHasLoad: floor.crane ? !!floor.crane.load : false,
+          craneOperator: floor.craneOperator ? {
+            x: floor.craneOperator.root.position.x,
+            y: floor.craneOperator.root.position.y,
+            z: floor.craneOperator.root.position.z,
+            walking: floor.craneOperator.walking,
+            lookingUp: floor.craneOperator.lookingUp,
+            usingCrewGlb: floor.craneOperator.usingCrewGlb
+          } : null,
+          forklift: floor.forklift ? {
+            x: floor.forklift.pivot.position.x,
+            z: floor.forklift.pivot.position.z,
+            yaw: floor.forklift.pivot.rotation.y,
+            strobe: floor.forklift.strobeLight.intensity,
+            headLight: floor.forklift.headLight.intensity,
+            speed: floor.forklift.currentSpeed,
+            paused: floor.forklift.pauseLeft > 0,
+            hasDriver: !!floor.forklift.driver,
+            driverUsingCrewGlb: !!(floor.forklift.driver && floor.forklift.driver.usingCrewGlb)
+          } : null,
           beltOffsetX: floor.belt ? floor.belt.tex.offset.x : null,
           clockSecAngle: floor.clock ? floor.clock.secondHand.rotation.z : null
         };
@@ -1307,8 +2012,16 @@
       dispose: function () {
         if (disposed) return;
         disposed = true;
+        group.traverse(function (o) {
+          if (!o.isMesh || !o.material) return;
+          const ms = Array.isArray(o.material) ? o.material : [o.material];
+          ms.forEach(function (m) {
+            if (m && m.map && m.map.__epiphanyHumanBakedEye) owned.texs.add(m.map);
+          });
+        });
         lights.forEach(function (l) { if (l.shadow && l.shadow.map) l.shadow.map.dispose(); if (l.dispose) l.dispose(); });
         scene.remove(group);
+        owned.skeletons.forEach(function (sk) { if (sk && sk.dispose) sk.dispose(); });
         owned.geos.forEach(function (g) { g.dispose(); });
         owned.mats.forEach(function (m) { m.dispose(); });
         owned.texs.forEach(function (t) { t.dispose(); });
@@ -1329,12 +2042,19 @@
 
     const collisionUrl = lightKey === "morning" && def.collisionMorning ? def.collisionMorning : def.collision;
     const road = def.road && lightKey === "morning" ? def.road : null;
+    const isFloor = spaceId === "plant_floor";
     return Promise.all([fetchJson(def.contract), loadGlb(def.glb), fetchJson(collisionUrl), loadSky(),
-      road ? Promise.all([fetchJson(road.contract), loadGlb(road.glb)]) : null])
+      road ? Promise.all([fetchJson(road.contract), loadGlb(road.glb)]) : null,
+      isFloor ? loadGlb(CREW_GLB).catch(function () { return null; }) : null])
       .then(function (res) {
         if (disposed) return handle;
         const contract = res[0];
         const spaceRoot = res[1].scene;
+        const crewScene = res[5] && res[5].scene && res[5].scene !== spaceRoot ? res[5].scene : null;
+        if (crewScene) {
+          track(crewScene);
+          crewScene.traverse(function (o) { if (o.isSkinnedMesh && o.skeleton) owned.skeletons.add(o.skeleton); });
+        }
         handle.contract = contract;
         handle.collision = shiftCollision(res[2], def.origin[0], def.origin[1]);
         prepareMaterials(spaceRoot);
@@ -1362,7 +2082,7 @@
         if (shadowsOff) shadowsOff.visible = false;
         if (PERF && PERF.mergeStaticSceneGroups) PERF.mergeStaticSceneGroups(spaceRoot, { THREE: THREE, keepNames: true, trackGeo: function (g) { owned.geos.add(g); } });
         track(spaceRoot);
-        prepareFloor(spaceRoot);
+        prepareFloor(spaceRoot, crewScene);
         group.add(spaceRoot);
         track(spaceRoot);
         if (res[4]) {
