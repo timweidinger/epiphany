@@ -418,7 +418,7 @@ def _extrude_ring(bm, edges):
 
 
 def roll_edges(bm, gap=0.0022, depth=0.022, roll=0.0035):
-    """Pull the panel's boundary back by half the shut-line gap and roll it under into a return flange."""
+    """Pull the panel's boundary back by half the shut-line gap and turn a clean flange into the shut line."""
     bm.normal_update()
     moves = {}
     for v in [v for v in bm.verts if v.is_boundary]:
@@ -431,12 +431,15 @@ def roll_edges(bm, gap=0.0022, depth=0.022, roll=0.0035):
             inward.normalize()
         moves[v] = (inward, n)
         v.co += inward * gap * 0.5
+    # Drop ring1 straight along -n (no acute fold-back under the skin that pinches or inverts normals)
     ring1 = _extrude_ring(bm, [e for e in bm.edges if e.is_boundary])
     for v, s in ring1.items():
         inward, n = moves[s]
-        v.co += inward * roll * 0.7 - n * roll * 0.8
+        v.co -= n * roll
     ring2 = _extrude_ring(bm, [e for e in bm.edges if e.is_boundary and all(v in ring1 for v in e.verts)])
     for v, s in ring2.items():
         inward, n = moves[ring1[s]]
-        v.co += inward * roll * 0.3 - n * (depth - roll * 0.8)
+        v.co += inward * roll * 0.25 - n * (depth - roll)
+    for f in {f for v in ring2 for f in v.link_faces}:
+        f.material_index = 1
     return bm

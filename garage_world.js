@@ -157,6 +157,29 @@
     return mat;
   }
 
+  // Outdoor surfaces beyond the garage roof receive the 30,000-lux indoor-exposed sun directly, which blows PBR
+  // ground planes to pure white at garage camera exposure. Converting gw_exterior_* materials to exposure-calibrated
+  // MeshBasicMaterial keeps the concrete driveway, muted autumn lawn, asphalt street, and suburban houses natural.
+  function convertExteriorMaterial(THREE, mat, hasVertexColors) {
+    const name = (mat.name || "").toLowerCase();
+    if (name.indexOf("gw_exterior_") !== 0) return mat;
+    let tint = 0xb8b6b0;
+    if (name.indexOf("driveway") !== -1) tint = 0xb4b0a8;
+    else if (name.indexOf("curb") !== -1) tint = 0xa09e98;
+    else if (name.indexOf("grass") !== -1) tint = 0xaaaa9e;
+    else if (name.indexOf("asphalt") !== -1) tint = 0xb8babf;
+    else if (name.indexOf("backdrop") !== -1) tint = 0xc2c6c8;
+    const out = new THREE.MeshBasicMaterial({
+      name: mat.name,
+      map: mat.map || null,
+      color: tint,
+      vertexColors: !!hasVertexColors,
+      fog: false,
+    });
+    out.userData.act1NoDim = true;
+    return out;
+  }
+
   // The path tracer merges every mesh into one buffer and reads vertex colors as RGBA floats; a three-component
   // color attribute (what Draco decodes) comes out black there. Widen it once at load.
   function widenVertexColors(THREE, geometry) {
@@ -191,26 +214,40 @@
     const root = gltf.scene;
     const maxAniso = ctx.renderer && ctx.renderer.capabilities ? Math.min(16, ctx.renderer.capabilities.getMaxAnisotropy()) : 8;
     const seen = new Set();
+    const convertedExt = new Map();
     root.traverse(function (o) {
       if (!o.isMesh) return;
       widenVertexColors(THREE, o.geometry);
+      const hasVC = !!(o.geometry && o.geometry.attributes && o.geometry.attributes.color);
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       let helper = false;
-      mats.forEach(function (m) {
-        if (!m) return;
+      const mapped = mats.map(function (m) {
+        if (!m) return m;
         if (!seen.has(m)) {
           seen.add(m);
           prepareMaterial(THREE, m, maxAniso);
         }
         const n = (m.name || "").toLowerCase();
-        if (n.indexOf("oil_stain") !== -1 || n.indexOf("window_glass") !== -1 || n.indexOf("night_backdrop") !== -1) helper = true;
+        if (n.indexOf("oil_stain") !== -1 || n.indexOf("window_glass") !== -1 || n.indexOf("night_backdrop") !== -1 || n.indexOf("gw_exterior_") === 0) helper = true;
+        if (n.indexOf("gw_exterior_") === 0) {
+          let conv = convertedExt.get(m);
+          if (!conv) {
+            conv = convertExteriorMaterial(THREE, m, hasVC);
+            convertedExt.set(m, conv);
+          }
+          return conv;
+        }
+        return m;
       });
+      o.material = Array.isArray(o.material) ? mapped : mapped[0];
       // The brick relief is too fine for the shadow maps; the plain backing boxes block the light instead.
-      const seeThrough = mats.some(function (m) { return m && m.transparent; });
-      o.castShadow = !helper && !seeThrough && !/^garage_wall_(back|left|right|front)$/.test(o.name) && o.name !== "garage_floor";
+      const seeThrough = mapped.some(function (m) { return m && m.transparent; });
+      const isExterior = o.name.indexOf("garage_exterior_") === 0 || o.name === "garage_driveway";
+      o.castShadow = !helper && !seeThrough && !isExterior && !/^garage_wall_(back|left|right|front)$/.test(o.name) && o.name !== "garage_floor";
       o.receiveShadow = !helper || o.name.indexOf("stains") !== -1;
       if (o.name.indexOf("stains") !== -1) o.renderOrder = 1;
     });
+    convertedExt.forEach(function (_, orig) { orig.dispose(); });
     // The car's ignition is off in the garage, so its backlit gauges are dark (garage_car.json clusterLight)
     root.traverse(function (o) {
       (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(function (m) {

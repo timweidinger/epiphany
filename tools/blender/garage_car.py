@@ -286,7 +286,19 @@ def build_skin(mats, root):
         car_body.roll_edges(bm, depth=depth, gap=0.0016 if name.startswith(("strip", "molding")) else 0.0022)
         mat = mats[PANEL_MAT.get(name, "paint")]
         oname = "car_hood_skin" if name == "hood" else ("car_door_skin_" + name[5:] if name.startswith("door_") else "car_" + name)
-        objs[name] = gw.obj_from_bm(oname, bm, [mat, mats["gap"]], parent=root, smooth_angle=60.0, recalc=False)
+        # Keep exterior sheet-metal smooth across <= 35 deg curvature while splitting cleanly at 90-deg rolled flanges
+        # and wheel-arch returns so return faces never pull outer-skin vertex normals into dark shading creases.
+        obj = gw.obj_from_bm(oname, bm, [mat, mats["gap"]], parent=root, smooth_angle=35.0, recalc=False)
+        wn = obj.modifiers.new("WeightedNormal", "WEIGHTED_NORMAL")
+        wn.mode = "FACE_AREA"
+        wn.weight = 50
+        wn.keep_sharp = True
+        bpy.ops.object.select_all(action="DESELECT")
+        bpy.context.view_layer.objects.active = obj
+        obj.select_set(True)
+        bpy.ops.object.modifier_apply(modifier=wn.name)
+        obj.select_set(False)
+        objs[name] = obj
     painted = [o for o in objs.values() if mats["paint"] in list(o.data.materials)]
     mats["paint"] = car_paint.bake_paint(painted, mats["paint"])
     return objs, raw
@@ -362,8 +374,8 @@ def build_lamp(bm, name, mats, root, kind):
 def build_grille(bm, mats, root):
     n = _avg_normal(bm)
     xs = [v.co.x for v in bm.verts]
-    zs = [v.co.z for v in bm.verts]
-    ys = [v.co.y for v in bm.verts]
+    zs = [v.co.z for v in bm.verts]  # Blender Z = glTF Y (height)
+    ys = [v.co.y for v in bm.verts]  # Blender Y = -glTF Z (front is max y)
     back = bm.copy()
     for v in back.verts:
         v.co -= n * 0.09
@@ -376,30 +388,50 @@ def build_grille(bm, mats, root):
         f.material_index = 0
     _front_uv(back, 0.05)
     gw.obj_from_bm("car_grille_opening", back, [mats["gap"], mats["condenser"]], parent=root, recalc=False)
+
+    # Fit the actual sloped front plane of the grille opening (glTF z as a function of glTF y)
+    # so the slats, egg-crate, and upper header sit flush inside the nose and cleanly below the radiator support.
+    y_arr = np.array(zs, dtype=np.float64)
+    z_arr = np.array([-y for y in ys], dtype=np.float64)
+    slope_z, intercept_z = np.polyfit(y_arr, z_arr, 1)
+
+    def front_z_at(y_val):
+        return float(slope_z * y_val + intercept_z)
+
     x0, x1 = min(xs), max(xs)
-    z0, z1 = min(zs), max(zs)
-    front = -max(ys)  # glTF z of the opening's frontmost point (Blender y = -z)
+    y_bot = min(zs) + 0.012
+    y_top = min(max(zs) - 0.018, cf.RADIATOR_SUPPORT_TOP_Y - 0.008)
+    y_mid = 0.5 * (y_bot + y_top)
+    y_span = max(0.06, y_top - y_bot)
+    tilt_rad = math.atan(slope_z)  # nose leans backward (+z glTF = -y Blender) as height (+y glTF = +z Blender) rises
+    tilt_rot = Matrix.Rotation(tilt_rad, 3, "X")
+
     sl = gw.new_bm()
     for k in range(5):
-        zz = z0 + (z1 - z0) * (0.14 + 0.18 * k)
-        gw.bm_box(sl, (0.0, zz, front + 0.014), (x1 - x0 - 0.02, 0.009, 0.020), bevel=0.0042, segs=3)
-    # Egg-crate dividers behind the bars
+        yy = y_bot + y_span * (0.12 + 0.19 * k)
+        gw.bm_box(sl, (0.0, yy, front_z_at(yy) + 0.016), (x1 - x0 - 0.022, 0.0085, 0.018), bevel=0.0038, segs=3)
+    # Egg-crate dividers seated behind the bars, tilted to match the sloped fascia so nothing sticks out above
     nd = int((x1 - x0) / 0.045)
     for k in range(1, nd):
         xx = x0 + (x1 - x0) * k / nd
-        gw.bm_box(sl, (xx, (z0 + z1) / 2, front + 0.034), (0.004, (z1 - z0) * 0.78, 0.03))
-    gw.bm_box(sl, (0.0, (z0 + z1) / 2, front + 0.034), (x1 - x0 - 0.04, 0.004, 0.03))
-    # The insert's molded top cap, seen from above with the hood up
-    gw.bm_box(sl, (0.0, (z0 + z1) / 2 + (z1 - z0) * 0.39 + 0.002, front + 0.030), (x1 - x0 - 0.02, 0.004, 0.046))
-    # A bright strip along the top bar
-    gw.bm_box(sl, (0.0, z0 + (z1 - z0) * 0.86 + 0.0047, front + 0.010), (x1 - x0 - 0.03, 0.0016, 0.010), mat=1)
+        gw.bm_box(sl, (xx, y_mid, front_z_at(y_mid) + 0.032), (0.004, y_span * 0.84, 0.026), rot=tilt_rot)
+    gw.bm_box(sl, (0.0, y_mid, front_z_at(y_mid) + 0.032), (x1 - x0 - 0.04, 0.004, 0.026), rot=tilt_rot)
+    # Molded black upper radiator sight-shield / header cap seated flush below the radiator core support tie bar
+    z_cap_front = front_z_at(y_top) + 0.014
+    z_cap_back = cf.BAY_Z[0] + 0.010
+    z_cap_len = max(0.05, z_cap_back - z_cap_front)
+    gw.bm_box(sl, (0.0, y_top + 0.002, 0.5 * (z_cap_front + z_cap_back)), (x1 - x0 - 0.018, 0.005, z_cap_len), bevel=0.0015, segs=1)
+    # Subtle chrome trim strip along the top bar
+    y_bar_top = y_bot + y_span * 0.88
+    gw.bm_box(sl, (0.0, y_bar_top + 0.0045, front_z_at(y_bar_top) + 0.011), (x1 - x0 - 0.032, 0.0016, 0.009), mat=1)
     gw.obj_from_bm("car_grille_slats", sl, [mats["trim"], mats["chrome"]], parent=root)
-    # Center emblem: a chrome ring with an M (Meridian, invented)
-    cy = z0 + (z1 - z0) * 0.5
+
+    # Center emblem: a chrome ring with an M (Meridian, invented), seated flush on the sloped grille center
+    em_z = front_z_at(y_mid) + 0.002
     em = gw.new_bm()
-    gw.bm_lathe(em, (0.0, cy, front - 0.002), (0, 0, -1),
+    gw.bm_lathe(em, (0.0, y_mid, em_z), (0, 0, -1),
                 [(0.034, 0.0), (0.036, 0.004), (0.032, 0.009), (0.026, 0.009), (0.024, 0.004), (0.0, 0.004)], segs=32)
-    raised_text(em, "M", 0.040, (0.0, cy - 0.001, front - 0.0065), (-1, 0, 0), (0, 1, 0), height=0.002)
+    raised_text(em, "M", 0.040, (0.0, y_mid - 0.001, em_z - 0.0045), (-1, 0, 0), (0, 1, 0), height=0.002)
     gw.obj_from_bm("car_grille_emblem", em, [mats["chrome"]], parent=root)
 
 
@@ -793,7 +825,22 @@ def build_hood(objs, src, mats, root):
     for v in pad.verts:
         d = min(math.hypot(v.co.x - cx, v.co.y + cz) for cx, cz in clips_at)
         v.co -= v.normal * (0.007 * (1 - math.exp(-(d / 0.09) ** 2)) * (0.7 + 0.6 * float(car_paint.fbm3(np.array(b2g(v.co)), 0.12, 43, 2))))
-    bmesh.ops.solidify(pad, geom=list(pad.faces), thickness=0.010)
+    # Uniform normal-offset thickness (avoids bmesh.ops.solidify miter spikes at torn acute corners)
+    pad.normal_update()
+    b_edges = [e for e in pad.edges if e.is_boundary]
+    orig_verts = list(pad.verts)
+    orig_faces = list(pad.faces)
+    vmap = {v: pad.verts.new(v.co - v.normal * 0.010) for v in orig_verts}
+    for f in orig_faces:
+        pad.faces.new([vmap[v] for v in reversed(f.verts)])
+    for e in b_edges:
+        v0, v1 = e.verts
+        f0 = e.link_faces[0]
+        i0 = list(f0.verts).index(v0)
+        if f0.verts[(i0 + 1) % len(f0.verts)] == v1:
+            pad.faces.new((v1, v0, vmap[v0], vmap[v1]))
+        else:
+            pad.faces.new((v0, v1, vmap[v1], vmap[v0]))
     # Push clips: the round black fasteners that hold the pad up
     cb = gw.new_bm()
     pv = [(v.co.x, -v.co.y, v.co.z) for v in pad.verts]

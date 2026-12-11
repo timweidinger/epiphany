@@ -4397,20 +4397,20 @@ def build_workbench_zone(mats):
         min_z_b = min(v.co.z for v in bolt_verts)
         bmesh.ops.translate(bm, vec=Vector((0.0, 0.0, 0.9000 - min_z_b)), verts=bolt_verts)
 
-    # Ceramic Shop Coffee Mug with Dark Coffee Inside (0.86, 0.90, -2.74)
-    mug_x, mug_z = 0.86, -2.74
+    # Ceramic Shop Coffee Mug with Dark Coffee Inside (0.32, 0.90, -2.845), clear of shipping box & foam insert
+    mug_x, mug_z = 0.32, -2.845
     bm_cyl(bm, (mug_x, 0.948, mug_z), 0.042, 0.040, 0.096, axis="Y", segs=24, mat_idx=7)
     bm_cyl(bm, (mug_x, 0.986, mug_z), 0.036, 0.036, 0.006, axis="Y", segs=22, mat_idx=8)  # dark coffee meniscus
+    ha_c, ha_s = math.cos(math.radians(-30.0)), math.sin(math.radians(-30.0))
     mug_handle = [
-        (mug_x + 0.038, 0.974, mug_z), (mug_x + 0.062, 0.968, mug_z),
-        (mug_x + 0.065, 0.946, mug_z), (mug_x + 0.060, 0.925, mug_z), (mug_x + 0.038, 0.922, mug_z)
+        (mug_x + r_h * ha_c, y_h, mug_z + r_h * ha_s)
+        for r_h, y_h in ((0.038, 0.974), (0.062, 0.968), (0.065, 0.946), (0.060, 0.925), (0.038, 0.922))
     ]
-    bm_tube_gltf(bm, mug_handle, 0.006, segs=8, mat_idx=7)
+    bm_tube_gltf(bm, mug_handle, 0.006, segs=10, mat_idx=7)
 
-    # Keep only the subtle dark oil-stained canvas rag on the far-right rear bench (+0.63, -2.62);
-    # the stiff pink procedural rag beside the dyno is replaced by real laser-scanned Poly Haven forged steel wrenches!
+    # Keep only the subtle dark oil-stained canvas rag on the right rear bench (+0.53, -2.63), cleanly clear of shipping box flaps
     rag_pre_faces = set(bm.faces)
-    _add_sculpted_folded_rag(bm, +0.63, 0.900, -2.62, 0.088, 0.070, 4.2, midx=3, yaw_deg=-24.0, thickness=0.0042, nx=12, nz=10)
+    _add_sculpted_folded_rag(bm, +0.53, 0.900, -2.63, 0.088, 0.070, 4.2, midx=3, yaw_deg=-24.0, thickness=0.0042, nx=12, nz=10)
     rag_faces = set(bm.faces) - rag_pre_faces
 
     # Hollow Open-Mouth Crimson & Deep-Navy Industrial Akro Parts Bins along rear of bench
@@ -4459,8 +4459,8 @@ def build_workbench_zone(mats):
             "ratchet_wrench",
             target_parent_or_name="_ph_wb_ratchet_wrench",
             target_bbox_size_or_scale=0.66,
-            location=(-0.345, 0.900, -2.445),  # clear of the in-line valve and the dyno hose loop
-            rotation_euler=(math.radians(90.0), 0.0, math.radians(-10.0)),
+            location=(-0.05, 0.900, -2.845),  # cleanly behind the assembly mat, clear of Part 2 and the dyno hose loop
+            rotation_euler=(math.radians(90.0), 0.0, math.radians(84.0)),
             decimate_ratio=0.18,
             max_tex_res=384,
         ),
@@ -6542,9 +6542,10 @@ def build_ship_box(mats):
     _empty("tape_start", root, (-L / 2 - lift, H - drop, 0.0))
     _empty("tape_end", root, (L / 2 + lift, H - drop, 0.0))
 
-    # Rest spots on the bench (garage space, before LAYOUT): foam back right, card and label front right, gun at the back
-    rests = {"foam_insert": ((1.07, 0.90, -2.80), 90.0), "card": ((1.10, 0.9002, -2.215), -8.0),
-             "label": ((0.94, 0.9002, -2.215), 5.0), "tape_gun": ((0.58, 0.90, -2.86), 15.0)}
+    # Rest spots on the bench (garage space, before LAYOUT): foam laid lengthwise at back right with generous
+    # clearance from the open box flaps, card and label neatly spaced at front right, tape gun back mid-right
+    rests = {"foam_insert": ((0.99, 0.90, -2.835), 0.0), "card": ((1.11, 0.9002, -2.20), -8.0),
+             "label": ((0.92, 0.9002, -2.20), 5.0), "tape_gun": ((0.55, 0.90, -2.86), 12.0)}
 
     # Foam insert: charcoal polyethylene, die-cut pocket for the valve and a slot that holds the card on edge
     c = 0.003
@@ -6708,8 +6709,9 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
         bm_cyl(bm, (+0.24, 0.430 + 0.008, -0.08), 0.011, 0.011, 0.016, axis="Y", segs=10, mat_idx=5)
     else:
         # Back-right shelving extra automotive brake-cleaner & penetrant cans seated flush on shelves + blue shop-towel roll
+        # Placed well behind/aside from shelf_family_photo (which stands at x=0.03, z=0.15 on Shelf 2)
         prev_cf = set(bm.faces)
-        bm_labeled_can(bm, (+0.04, 0.920 + 0.1075, +0.10), 0.032, 0.215, mat_idx=10, cap_mat_idx=5, segs=14, yaw_deg=-12.0)
+        bm_labeled_can(bm, (+0.25, 0.920 + 0.1075, -0.06), 0.032, 0.215, mat_idx=10, cap_mat_idx=5, segs=14, yaw_deg=-18.0)
         bm_labeled_can(bm, (+0.24, 1.410 + 0.095, -0.06), 0.029, 0.190, mat_idx=11, cap_mat_idx=5, segs=14, yaw_deg=26.0)
         clutter_custom_uv.update(set(bm.faces) - prev_cf)
         bm_cyl(bm, (-0.23, 1.410 + 0.138, -0.09), 0.064, 0.064, 0.276, axis="Y", segs=16, mat_idx=8)
@@ -6775,10 +6777,10 @@ def _build_slotted_shelving_unit(name, loc_gltf, yaw_deg, mats, bay_variant=Fals
         _add_ph("oil_tin", "fl_oil", 1.05, (+0.28, 0.000, 0.03), yaw_d=-24.0, decimate=0.20)
 
         _add_ph("spray_paint_bottles", "s2_sp1", 1.00, (-0.36, 0.920, 0.05), yaw_d=-18.0, decimate=0.18, submeshes=["spray_paint_bottles"])
-        _add_ph("lubricant_spray", "s2_lube1", 1.04, (-0.22, 0.920, -0.02), yaw_d=40.0, decimate=0.14)
-        _add_ph("all_purpose_cleaner", "s2_clean", 0.90, (-0.06, 0.920, -0.02), yaw_d=-24.0, decimate=0.20, max_res=256)
-        _add_ph("oil_tin", "s2_oil", 0.94, (+0.14, 0.920, -0.02), yaw_d=14.0, decimate=0.20)
-        _add_ph("lubricant_spray", "s2_lube2", 0.96, (+0.34, 0.920, 0.03), yaw_d=110.0, decimate=0.14)
+        _add_ph("lubricant_spray", "s2_lube1", 1.04, (-0.23, 0.920, -0.04), yaw_d=40.0, decimate=0.14)
+        _add_ph("all_purpose_cleaner", "s2_clean", 0.90, (-0.11, 0.920, -0.08), yaw_d=-24.0, decimate=0.20, max_res=256)
+        _add_ph("oil_tin", "s2_oil", 0.94, (+0.16, 0.920, -0.08), yaw_d=14.0, decimate=0.20)
+        _add_ph("lubricant_spray", "s2_lube2", 0.96, (+0.36, 0.920, 0.03), yaw_d=110.0, decimate=0.14)
 
         _add_ph("plastic_bottle_gallon", "s3_jug1", 1.00, (-0.33, 1.410, 0.03), yaw_d=16.0, decimate=0.06)
         _add_ph("bleach_bottle", "s3_bleach", 0.96, (-0.11, 1.410, 0.02), yaw_d=-18.0, decimate=0.20, max_res=256)
@@ -7030,12 +7032,46 @@ def build_garage_dressing(mats):
     bm_cyl(pan_bm, (-1.52, 0.055, -0.78), 0.21, 0.24, 0.11, axis="Y", segs=24, mat_idx=6)
     bm_cyl(pan_bm, (-1.52, 0.092, -0.78), 0.205, 0.205, 0.012, axis="Y", segs=24, mat_idx=4)
 
-    # 3E. Heavy-Duty Yellow Extension Cord Coiled on Concrete Floor (+1.18, 0.012, -1.62)
-    for k in range(5):
-        r_fl = 0.16 + k * 0.022
-        pts = [(1.18 + r_fl * math.cos(2 * math.pi * i / 16), 0.012 + (k % 2) * 0.008, -1.62 + r_fl * 0.88 * math.sin(2 * math.pi * i / 16)) for i in range(17)]
-        bm_tube_gltf(bm, pts, 0.0075, segs=5, mat_idx=2)
-    bm_tube_gltf(bm, [(1.02, 0.012, -1.72), (0.98, 0.012, -2.02), (1.08, 0.012, -2.26)], 0.0075, segs=5, mat_idx=2)
+    # 3E. Heavy-Duty Yellow Rubber Extension Cord Coiled Naturally on Concrete Floor (+1.18, 0.008, -1.62)
+    # Continuous smooth spiral coil (round 14-segment cable profile, subtle floor-resting undulation, molded rubber plugs)
+    cord_r = 0.0072
+    cx_c, cz_c = 1.18, -1.62
+    n_turns = 4.35
+    n_pts = 220
+    coil_pts = []
+    for i in range(n_pts + 1):
+        t = i / n_pts
+        ang = t * n_turns * 2.0 * math.pi
+        r_base = 0.145 + 0.105 * t + 0.010 * math.sin(ang * 2.0 + 0.6)
+        rx = r_base * (1.03 + 0.04 * math.cos(ang + 1.1))
+        rz = r_base * (0.88 + 0.04 * math.sin(ang - 0.5))
+        # Subtle natural cable height: outer turns rest on floor, inner turns gently ride over neighboring loops
+        lift = 0.006 * max(0.0, math.sin(ang * 1.5 + t * 5.0)) * (1.0 - 0.55 * t)
+        coil_pts.append((cx_c + rx * math.cos(ang), cord_r + lift, cz_c + rz * math.sin(ang)))
+    # Smooth floor-resting S-curve tail continuing along the exact tangent of the outer coil loop
+    end_x, end_y, end_z = coil_pts[-1]
+    prev_x, _, prev_z = coil_pts[-2]
+    t_len = max(1e-6, math.hypot(end_x - prev_x, end_z - prev_z))
+    tx_d, tz_d = (end_x - prev_x) / t_len, (end_z - prev_z) / t_len
+    p0 = (end_x, end_y, end_z)
+    p1 = (end_x + tx_d * 0.16, cord_r, end_z + tz_d * 0.16)
+    p2 = (0.98, cord_r, -2.06)
+    p3 = (1.07, cord_r, -2.26)
+    for s_idx in range(1, 29):
+        u = s_idx / 28.0
+        om = 1.0 - u
+        tx = om**3 * p0[0] + 3 * om**2 * u * p1[0] + 3 * om * u**2 * p2[0] + u**3 * p3[0]
+        ty = cord_r + (p0[1] - cord_r) * om**2
+        tz = om**3 * p0[2] + 3 * om**2 * u * p1[2] + 3 * om * u**2 * p2[2] + u**3 * p3[2]
+        coil_pts.append((tx, ty, tz))
+    bm_tube_gltf(bm, coil_pts, cord_r, segs=14, mat_idx=2)
+    # Molded rubber female receptacle & male plug housings resting flat on the floor at both cable ends
+    for p_end, p_prev in ((coil_pts[0], coil_pts[2]), (coil_pts[-1], coil_pts[-3])):
+        dx_p, dz_p = p_end[0] - p_prev[0], p_end[2] - p_prev[2]
+        yaw_p = math.atan2(-dz_p, dx_p)
+        ux_p, uz_p = math.cos(yaw_p), -math.sin(yaw_p)
+        bm_cyl(bm, (p_end[0] + ux_p * 0.018, 0.012, p_end[2] + uz_p * 0.018), 0.0125, 0.011, 0.044,
+               axis="X", segs=14, rot_euler_gltf=(0.0, yaw_p, 0.0), mat_idx=6)
 
     # 3F. Pedestal fan by the right-wall shelving, turned toward the room: weighted round base, pole, tilt yoke,
     #     motor housing, three pitched blades on a hub, and a domed front and a back wire guard (concentric rings and

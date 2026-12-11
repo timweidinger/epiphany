@@ -1363,59 +1363,374 @@
     }
   }
 
-  // A family snapshot in a 5 x 7 frame: a couple and their kid on a clapboard porch, soft and a little faded, as a
-  // drugstore print from the mid-1990s looks. Generic figures, no real people.
+  // A family snapshot in a 5 x 7 frame: a couple and their kid on a sunlit clapboard porch, soft and slightly faded
+  // like a mid-1990s 35mm drugstore print. Generic soft-focus figures, no real people.
   function drawFamilyPhoto(ctx, W, H) {
-    ctx.save();
-    ctx.filter = "blur(3px)";
-    // Afternoon sun from the left: siding, porch posts and rail, the door, a potted mum, the porch boards
-    let g = ctx.createLinearGradient(0, 0, W, 0);
-    g.addColorStop(0, "#b9c9cf"); g.addColorStop(1, "#7f939d");
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    for (let y = 8; y < H * 0.72; y += 19) { ctx.fillStyle = "rgba(40, 52, 60, 0.30)"; ctx.fillRect(0, y, W, 3); }
-    ctx.fillStyle = "#5c3f2c"; ctx.fillRect(W * 0.60, H * 0.10, W * 0.15, H * 0.56);
-    ctx.fillStyle = "rgba(220, 200, 150, 0.5)"; ctx.fillRect(W * 0.62, H * 0.14, W * 0.11, H * 0.16);
-    ctx.fillStyle = "#e4e0d4"; ctx.fillRect(W * 0.04, 0, 22, H * 0.74); ctx.fillRect(W * 0.93, 0, 22, H * 0.74);
-    ctx.fillStyle = "#e4e0d4"; ctx.fillRect(0, H * 0.46, W * 0.22, 9); ctx.fillRect(W * 0.80, H * 0.46, W * 0.2, 9);
-    for (let x = 8; x < W * 0.22; x += 22) ctx.fillRect(x, H * 0.46, 7, H * 0.26);
-    for (let x = W * 0.80 + 8; x < W; x += 22) ctx.fillRect(x, H * 0.46, 7, H * 0.26);
-    g = ctx.createLinearGradient(0, H * 0.72, 0, H);
-    g.addColorStop(0, "#9a8468"); g.addColorStop(1, "#5c4a38");
-    ctx.fillStyle = g; ctx.fillRect(0, H * 0.72, W, H * 0.28);
-    ctx.fillStyle = "#8a4a2a"; ctx.fillRect(W * 0.80, H * 0.62, 46, 44);
-    for (let k = 0; k < 40; k++) { ctx.fillStyle = k % 3 ? "#c9922a" : "#a0521c"; ctx.beginPath(); ctx.arc(W * 0.80 + 23 + Math.cos(k * 2.4) * 26 * Math.random(), H * 0.60 - Math.sin(k * 1.7) * 14 * Math.random(), 6, 0, Math.PI * 2); ctx.fill(); }
-    function person(cx, base, h, shirt, shirtShade, pants, hair, skin, longHair, armOut) {
-      const sw = h * 0.26;
-      ctx.fillStyle = pants; ctx.fillRect(cx - sw * 0.40, base - h * 0.47, sw * 0.36, h * 0.47); ctx.fillRect(cx + sw * 0.04, base - h * 0.47, sw * 0.36, h * 0.47);
-      const tg = ctx.createLinearGradient(cx - sw, 0, cx + sw, 0);
-      tg.addColorStop(0, shirt); tg.addColorStop(1, shirtShade);
-      ctx.fillStyle = tg;
-      ctx.beginPath(); ctx.moveTo(cx - sw * 0.52, base - h * 0.80); ctx.lineTo(cx + sw * 0.52, base - h * 0.80);
-      ctx.lineTo(cx + sw * 0.46, base - h * 0.45); ctx.lineTo(cx - sw * 0.46, base - h * 0.45); ctx.closePath(); ctx.fill();
-      ctx.save(); ctx.translate(cx - sw * 0.50, base - h * 0.78); ctx.rotate(0.10); ctx.fillRect(-sw * 0.16, 0, sw * 0.18, h * 0.32); ctx.restore();
-      ctx.save(); ctx.translate(cx + sw * 0.50, base - h * 0.78); ctx.rotate(-(armOut || 0.10)); ctx.fillRect(-sw * 0.02, 0, sw * 0.18, h * 0.32); ctx.restore();
-      ctx.fillStyle = skin; ctx.fillRect(cx - sw * 0.09, base - h * 0.84, sw * 0.18, h * 0.06);
-      const hg = ctx.createLinearGradient(cx - h * 0.08, 0, cx + h * 0.08, 0);
-      hg.addColorStop(0, skin); hg.addColorStop(1, "#b07a5c");
-      ctx.fillStyle = hg;
-      ctx.beginPath(); ctx.ellipse(cx, base - h * 0.90, h * 0.065, h * 0.082, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = hair;
-      ctx.beginPath(); ctx.ellipse(cx, base - h * 0.94, h * 0.07, h * (longHair ? 0.09 : 0.055), 0, Math.PI, Math.PI * 2); ctx.fill();
-      if (longHair) { ctx.fillRect(cx - h * 0.072, base - h * 0.94, h * 0.03, h * 0.13); ctx.fillRect(cx + h * 0.042, base - h * 0.94, h * 0.03, h * 0.13); }
-    }
-    person(W * 0.36, H * 0.93, H * 0.62, "#4f7fae", "#2f557a", "#3a4660", "#3a2a1e", "#e0b090", false, 0.35);
-    person(W * 0.55, H * 0.93, H * 0.58, "#b04048", "#7a2a30", "#4a4a52", "#5a3a22", "#e6bc9c", true, 0.10);
-    person(W * 0.455, H * 0.95, H * 0.38, "#e8c640", "#b8962a", "#2f4a7a", "#7a5a32", "#ebc2a0", false, 0.2);
-    ctx.restore();
-    ctx.fillStyle = "rgba(255, 205, 140, 0.12)"; ctx.fillRect(0, 0, W, H);
     const rr = rng(57);
-    for (let d = 0; d < 6000; d++) {
-      ctx.fillStyle = `rgba(${rr() < 0.5 ? "255,255,255" : "0,0,0"}, ${0.03 + rr() * 0.05})`;
-      ctx.fillRect(rr() * W, rr() * H, 1.5, 1.5);
+    ctx.save();
+
+    // 1. Softly out-of-focus sunlit porch background (shallow 35mm depth of field)
+    ctx.save();
+    ctx.filter = "blur(4.5px)";
+
+    // Warm golden-hour sky & autumn maple trees peeking past the left porch edge
+    let g = ctx.createLinearGradient(0, 0, W * 0.24, H * 0.65);
+    g.addColorStop(0, "#f2ddb2");
+    g.addColorStop(0.55, "#d8c7a3");
+    g.addColorStop(1, "#9aa592");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W * 0.22, H * 0.72);
+    for (let k = 0; k < 42; k++) {
+      const lx = rr() * W * 0.21;
+      const ly = rr() * H * 0.56;
+      const lr = 10 + rr() * 26;
+      const palette = ["rgba(182,116,44,0.45)", "rgba(136,120,62,0.42)", "rgba(218,162,72,0.38)", "rgba(88,96,64,0.38)"];
+      ctx.fillStyle = palette[Math.floor(rr() * palette.length)];
+      ctx.beginPath();
+      ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+      ctx.fill();
     }
-    g = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.62);
-    g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,0.35)");
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+    // Sunlit clapboard house wall behind the porch (warm weathered blue-gray siding, lit from upper-left)
+    g = ctx.createLinearGradient(W * 0.14, 0, W, H * 0.45);
+    g.addColorStop(0, "#cfc8b6");
+    g.addColorStop(0.45, "#a3afb0");
+    g.addColorStop(1, "#6c7b82");
+    ctx.fillStyle = g;
+    ctx.fillRect(W * 0.14, 0, W * 0.86, H * 0.74);
+
+    // Subtle horizontal clapboard courses with soft shadow undersides and sunlit top edges
+    for (let y = 14; y < H * 0.73; y += 22) {
+      ctx.fillStyle = "rgba(44, 50, 56, 0.22)";
+      ctx.fillRect(W * 0.14, y, W * 0.86, 3.5);
+      ctx.fillStyle = "rgba(248, 236, 206, 0.14)";
+      ctx.fillRect(W * 0.14, y + 3.5, W * 0.86, 2.5);
+    }
+
+    // Porch eaves shadow falling gently across the top of the siding
+    g = ctx.createLinearGradient(0, 0, 0, H * 0.26);
+    g.addColorStop(0, "rgba(38, 34, 30, 0.48)");
+    g.addColorStop(1, "rgba(38, 34, 30, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(W * 0.14, 0, W * 0.86, H * 0.26);
+
+    // Front door with white casing, warm glazed upper pane, and recessed lower panels
+    ctx.fillStyle = "#dbd5c6";
+    ctx.fillRect(W * 0.625, H * 0.08, W * 0.20, H * 0.65);
+    g = ctx.createLinearGradient(W * 0.64, H * 0.10, W * 0.81, H * 0.72);
+    g.addColorStop(0, "#7a533c");
+    g.addColorStop(1, "#4a3022");
+    ctx.fillStyle = g;
+    ctx.fillRect(W * 0.64, H * 0.10, W * 0.17, H * 0.62);
+    // Warm sunlit glass pane in upper door
+    g = ctx.createLinearGradient(W * 0.66, H * 0.14, W * 0.79, H * 0.36);
+    g.addColorStop(0, "#ead6a8");
+    g.addColorStop(0.5, "#9c8d74");
+    g.addColorStop(1, "#4e463b");
+    ctx.fillStyle = g;
+    ctx.fillRect(W * 0.66, H * 0.14, W * 0.13, H * 0.22);
+    ctx.strokeStyle = "rgba(235, 226, 208, 0.55)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.725, H * 0.14); ctx.lineTo(W * 0.725, H * 0.36);
+    ctx.moveTo(W * 0.66, H * 0.25); ctx.lineTo(W * 0.79, H * 0.25);
+    ctx.stroke();
+
+    // Porch posts and railings in warm sunlit cream paint
+    const drawPost = function (px, pw) {
+      const pg = ctx.createLinearGradient(px, 0, px + pw, 0);
+      pg.addColorStop(0, "#f2e8d2");
+      pg.addColorStop(0.65, "#d8d0be");
+      pg.addColorStop(1, "#9a968b");
+      ctx.fillStyle = pg;
+      ctx.fillRect(px, 0, pw, H * 0.76);
+    };
+    drawPost(W * 0.13, 24);
+    drawPost(W * 0.91, 26);
+
+    // Railings and balusters on left and right sides
+    ctx.fillStyle = "#e3dac6";
+    ctx.fillRect(0, H * 0.47, W * 0.22, 10);
+    ctx.fillRect(0, H * 0.69, W * 0.22, 8);
+    ctx.fillRect(W * 0.82, H * 0.47, W * 0.18, 10);
+    ctx.fillRect(W * 0.82, H * 0.69, W * 0.18, 8);
+    for (let x = 10; x < W * 0.21; x += 20) ctx.fillRect(x, H * 0.48, 6, H * 0.21);
+    for (let x = W * 0.835; x < W * 0.99; x += 20) ctx.fillRect(x, H * 0.48, 6, H * 0.21);
+
+    // Weathered porch decking with warm sunlight falling from left across the boards
+    g = ctx.createLinearGradient(0, H * 0.72, W * 0.8, H);
+    g.addColorStop(0, "#b89970");
+    g.addColorStop(0.45, "#8b7256");
+    g.addColorStop(1, "#534334");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, H * 0.72, W, H * 0.28);
+    ctx.strokeStyle = "rgba(42, 30, 20, 0.24)";
+    ctx.lineWidth = 2;
+    for (let k = -4; k <= 12; k++) {
+      ctx.beginPath();
+      ctx.moveTo(W * (0.08 + k * 0.085), H * 0.72);
+      ctx.lineTo(W * (-0.08 + k * 0.115), H);
+      ctx.stroke();
+    }
+
+    // Potted autumn chrysanthemum on right side of porch
+    g = ctx.createLinearGradient(W * 0.80, H * 0.63, W * 0.88, H * 0.77);
+    g.addColorStop(0, "#a85c34");
+    g.addColorStop(1, "#62321c");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.805, H * 0.635);
+    ctx.lineTo(W * 0.875, H * 0.635);
+    ctx.lineTo(W * 0.865, H * 0.775);
+    ctx.lineTo(W * 0.815, H * 0.775);
+    ctx.closePath();
+    ctx.fill();
+    for (let k = 0; k < 48; k++) {
+      const ang = rr() * Math.PI * 2;
+      const rad = Math.sqrt(rr());
+      const bx = W * 0.84 + Math.cos(ang) * 34 * rad;
+      const by = H * 0.61 - Math.sin(ang) * 20 * rad + 6;
+      const cPick = rr();
+      ctx.fillStyle = cPick < 0.22 ? "#465830" : cPick < 0.62 ? "#d48d2a" : "#b25224";
+      ctx.beginPath();
+      ctx.arc(bx, by, 5 + rr() * 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 2. Candid mid-thigh-up 1990s porch portrait (natural proportions, warm golden-hour rim light, soft 35mm focus)
+    ctx.save();
+    ctx.filter = "blur(3.0px)";
+
+    function paintPortraitFigure(opts) {
+      const cx = opts.cx, shY = opts.shY, sc = opts.scale;
+      const headRx = 26 * sc, headRy = 33 * sc;
+      const headY = shY - 54 * sc;
+      const shW = 68 * sc * (opts.broad ? 1.16 : 0.94);
+
+      // Back hair behind neck/shoulders (only for longer hair, falls softly behind shoulders, never over throat)
+      if (opts.longHair) {
+        const bhg = ctx.createLinearGradient(cx - headRx * 1.8, headY, cx + headRx * 1.8, shY + 55 * sc);
+        bhg.addColorStop(0, opts.hairLight);
+        bhg.addColorStop(0.55, opts.hair);
+        bhg.addColorStop(1, opts.hairDark);
+        ctx.fillStyle = bhg;
+        ctx.beginPath();
+        ctx.moveTo(cx - headRx * 1.15, headY - headRy * 0.2);
+        ctx.bezierCurveTo(cx - headRx * 1.7, headY + headRy * 0.8, cx - headRx * 1.9, shY + 12 * sc, cx - headRx * 1.45, shY + 46 * sc);
+        ctx.quadraticCurveTo(cx - headRx * 0.5, shY + 34 * sc, cx, shY + 26 * sc);
+        ctx.quadraticCurveTo(cx + headRx * 0.5, shY + 34 * sc, cx + headRx * 1.5, shY + 46 * sc);
+        ctx.bezierCurveTo(cx + headRx * 1.9, shY + 12 * sc, cx + headRx * 1.7, headY + headRy * 0.8, cx + headRx * 1.15, headY - headRy * 0.2);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Outer jacket / sweater torso curving naturally down past the bottom of the snapshot
+      const tg = ctx.createLinearGradient(cx - shW * 1.2, shY - 10 * sc, cx + shW * 1.2, H);
+      tg.addColorStop(0, opts.shirtLight);
+      tg.addColorStop(0.45, opts.shirt);
+      tg.addColorStop(1, opts.shirtDark);
+      ctx.fillStyle = tg;
+      ctx.beginPath();
+      ctx.moveTo(cx - shW * 0.42, shY - 14 * sc);
+      ctx.bezierCurveTo(cx - shW * 0.95, shY - 8 * sc, cx - shW * 1.12, shY + 18 * sc, cx - shW * 1.15, shY + 95 * sc);
+      ctx.lineTo(cx - shW * 1.06, H + 20);
+      ctx.lineTo(cx + shW * 1.06, H + 20);
+      ctx.lineTo(cx + shW * 1.15, shY + 95 * sc);
+      ctx.bezierCurveTo(cx + shW * 1.12, shY + 18 * sc, cx + shW * 0.95, shY - 8 * sc, cx + shW * 0.42, shY - 14 * sc);
+      ctx.closePath();
+      ctx.fill();
+
+      // Soft fabric folds & warm left-side sunlight grazing the shoulder and sleeve
+      ctx.strokeStyle = "rgba(255, 232, 186, 0.24)";
+      ctx.lineWidth = 10 * sc;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx - shW * 0.78, shY + 4 * sc);
+      ctx.quadraticCurveTo(cx - shW * 1.04, shY + 55 * sc, cx - shW * 0.96, shY + 135 * sc);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(20, 16, 14, 0.20)";
+      ctx.lineWidth = 7 * sc;
+      ctx.beginPath();
+      ctx.moveTo(cx - shW * 0.62, shY + 38 * sc);
+      ctx.quadraticCurveTo(cx - shW * 0.56, shY + 100 * sc, cx - shW * 0.64, shY + 170 * sc);
+      ctx.moveTo(cx + shW * 0.62, shY + 38 * sc);
+      ctx.quadraticCurveTo(cx + shW * 0.56, shY + 100 * sc, cx + shW * 0.64, shY + 170 * sc);
+      ctx.stroke();
+
+      // Subtle flannel plaid or knit texture lines on clothing
+      if (opts.plaid) {
+        ctx.save();
+        ctx.globalAlpha = 0.14;
+        ctx.strokeStyle = "#182430";
+        ctx.lineWidth = 4 * sc;
+        for (let dx = -shW * 0.9; dx <= shW * 0.9; dx += 22 * sc) {
+          ctx.beginPath(); ctx.moveTo(cx + dx, shY + 6 * sc); ctx.lineTo(cx + dx, H); ctx.stroke();
+        }
+        for (let dy = 24 * sc; dy < 240 * sc; dy += 24 * sc) {
+          ctx.beginPath(); ctx.moveTo(cx - shW, shY + dy); ctx.lineTo(cx + shW, shY + dy); ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Inner collar / tee neckline
+      ctx.fillStyle = opts.collar || "#e8dfd0";
+      ctx.beginPath();
+      ctx.moveTo(cx - shW * 0.34, shY - 12 * sc);
+      ctx.quadraticCurveTo(cx, shY + 24 * sc, cx + shW * 0.34, shY - 12 * sc);
+      ctx.quadraticCurveTo(cx, shY - 22 * sc, cx - shW * 0.34, shY - 12 * sc);
+      ctx.closePath();
+      ctx.fill();
+
+      // Neck with chin cast shadow
+      const ng = ctx.createLinearGradient(cx - 14 * sc, 0, cx + 14 * sc, 0);
+      ng.addColorStop(0, opts.skinLight);
+      ng.addColorStop(0.55, opts.skin);
+      ng.addColorStop(1, opts.skinDark);
+      ctx.fillStyle = ng;
+      ctx.beginPath();
+      ctx.moveTo(cx - 13 * sc, headY + headRy * 0.65);
+      ctx.lineTo(cx + 13 * sc, headY + headRy * 0.65);
+      ctx.lineTo(cx + 17 * sc, shY + 2 * sc);
+      ctx.quadraticCurveTo(cx, shY + 10 * sc, cx - 17 * sc, shY + 2 * sc);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "rgba(86, 48, 34, 0.28)";
+      ctx.beginPath();
+      ctx.ellipse(cx + 2 * sc, headY + headRy * 0.88, 13 * sc, 6 * sc, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Head & jawline (subtle oval-tapered silhouette, natural sunlit side vs warm shadow side)
+      const hg = ctx.createRadialGradient(cx - headRx * 0.42, headY - headRy * 0.16, 4 * sc, cx + headRx * 0.2, headY + headRy * 0.12, headRy * 1.45);
+      hg.addColorStop(0, opts.skinLight);
+      hg.addColorStop(0.58, opts.skin);
+      hg.addColorStop(1, opts.skinDark);
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.ellipse(cx, headY, headRx, headRy, opts.headTilt || 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Soft warm photographic facial shading (gentle brow/eye shadows, sunlit nose bridge, warm cheek glow, smile)
+      ctx.fillStyle = "rgba(82, 48, 36, 0.24)";
+      ctx.beginPath();
+      ctx.ellipse(cx - headRx * 0.36, headY - headRy * 0.05, headRx * 0.18, headRy * 0.08, -0.06, 0, Math.PI * 2);
+      ctx.ellipse(cx + headRx * 0.36, headY - headRy * 0.05, headRx * 0.18, headRy * 0.08, 0.06, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255, 232, 206, 0.25)";
+      ctx.beginPath();
+      ctx.ellipse(cx - headRx * 0.06, headY + headRy * 0.06, headRx * 0.11, headRy * 0.20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(186, 98, 78, 0.20)";
+      ctx.beginPath();
+      ctx.ellipse(cx - headRx * 0.44, headY + headRy * 0.20, headRx * 0.22, headRy * 0.12, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + headRx * 0.44, headY + headRy * 0.20, headRx * 0.22, headRy * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(118, 58, 48, 0.34)";
+      ctx.lineWidth = Math.max(2, 3.2 * sc);
+      ctx.beginPath();
+      ctx.arc(cx, headY + headRy * 0.24, headRx * 0.34, 0.20 * Math.PI, 0.80 * Math.PI);
+      ctx.stroke();
+
+      // Natural layered hair crown + side framing strands + warm sunlit edge highlight
+      const hcg = ctx.createLinearGradient(cx - headRx * 1.2, headY - headRy * 1.2, cx + headRx * 1.2, headY + headRy * 0.2);
+      hcg.addColorStop(0, opts.hairLight);
+      hcg.addColorStop(0.5, opts.hair);
+      hcg.addColorStop(1, opts.hairDark);
+      ctx.fillStyle = hcg;
+      ctx.beginPath();
+      ctx.ellipse(cx, headY - headRy * 0.34, headRx * 1.15, headRy * 0.82, opts.headTilt || 0, Math.PI * 0.90, Math.PI * 2.10);
+      ctx.quadraticCurveTo(cx + headRx * 0.55, headY - headRy * 0.48, cx - headRx * 0.18, headY - headRy * 0.44);
+      ctx.quadraticCurveTo(cx - headRx * 0.88, headY - headRy * 0.32, cx - headRx * 1.12, headY - headRy * 0.10);
+      ctx.closePath();
+      ctx.fill();
+      if (opts.longHair) {
+        // Soft framing locks down the cheeks/shoulders outside the face
+        ctx.fillStyle = opts.hair;
+        ctx.beginPath();
+        ctx.moveTo(cx - headRx * 1.12, headY - headRy * 0.18);
+        ctx.quadraticCurveTo(cx - headRx * 1.25, headY + headRy * 0.72, cx - headRx * 1.05, shY + 12 * sc);
+        ctx.lineTo(cx - headRx * 0.82, headY + headRy * 0.65);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(cx + headRx * 1.12, headY - headRy * 0.18);
+        ctx.quadraticCurveTo(cx + headRx * 1.25, headY + headRy * 0.72, cx + headRx * 1.05, shY + 12 * sc);
+        ctx.lineTo(cx + headRx * 0.82, headY + headRy * 0.65);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Golden sunlit hair rim on left side
+      ctx.strokeStyle = "rgba(255, 224, 166, 0.36)";
+      ctx.lineWidth = 4.5 * sc;
+      ctx.beginPath();
+      ctx.arc(cx, headY - headRy * 0.25, headRx * 1.08, Math.PI * 1.02, Math.PI * 1.52);
+      ctx.stroke();
+    }
+
+    // Father (left, faded denim flannel overshirt, warm late-afternoon sun on his left shoulder)
+    paintPortraitFigure({
+      cx: W * 0.33, shY: H * 0.60, scale: 1.16, broad: true, headTilt: 0.05, plaid: true,
+      shirtLight: "#7695ad", shirt: "#4c6c84", shirtDark: "#2d4456", collar: "#e7decb",
+      skinLight: "#f1c7a6", skin: "#d8a482", skinDark: "#9b6b50",
+      hairLight: "#5c4432", hair: "#3d2c20", hairDark: "#241912", longHair: false,
+    });
+    // Mother (right, leaning slightly inward, warm brick-rose knit sweater, shoulder-length chestnut hair)
+    paintPortraitFigure({
+      cx: W * 0.61, shY: H * 0.65, scale: 1.08, broad: false, headTilt: -0.07, plaid: false,
+      shirtLight: "#cc6c64", shirt: "#9d4646", shirtDark: "#66282c", collar: "#ece2d2",
+      skinLight: "#f5d0b4", skin: "#dfb090", skinDark: "#a47458",
+      hairLight: "#8a5a38", hair: "#5e3b24", hairDark: "#382214", longHair: true,
+    });
+    // Child (center foreground, golden-ochre crewneck sweatshirt, standing close in front of parents)
+    paintPortraitFigure({
+      cx: W * 0.47, shY: H * 0.79, scale: 0.88, broad: false, headTilt: 0.04, plaid: false,
+      shirtLight: "#f2d272", shirt: "#d6ad46", shirtDark: "#9a7624", collar: "#f0e7d6",
+      skinLight: "#f8d6ba", skin: "#e6b896", skinDark: "#ae7e60",
+      hairLight: "#a27b48", hair: "#765530", hairDark: "#4c351c", longHair: false,
+    });
+    ctx.restore();
+
+    // 3. Authentic 1990s drugstore print color grade: warm golden sunlight bloom, faded shadows, film grain, vignette
+    // Warm sunlit lens flare from upper-left porch opening
+    g = ctx.createRadialGradient(W * 0.08, H * 0.10, 12, W * 0.14, H * 0.18, W * 0.62);
+    g.addColorStop(0, "rgba(255, 228, 168, 0.30)");
+    g.addColorStop(0.45, "rgba(255, 206, 138, 0.11)");
+    g.addColorStop(1, "rgba(255, 200, 130, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle warm-amber print aging + lifted matte shadow floor
+    ctx.fillStyle = "rgba(248, 206, 152, 0.10)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(42, 34, 46, 0.07)";
+    ctx.fillRect(0, 0, W, H);
+
+    // Organic 35mm ISO 400 film grain (fine luminance + subtle color speckles)
+    for (let d = 0; d < 9000; d++) {
+      const gx = rr() * W;
+      const gy = rr() * H;
+      const bright = rr() < 0.5;
+      const a = 0.025 + rr() * 0.045;
+      ctx.fillStyle = bright
+        ? `rgba(255, ${242 + Math.floor(rr() * 13)}, ${228 + Math.floor(rr() * 20)}, ${a})`
+        : `rgba(${28 + Math.floor(rr() * 18)}, ${22 + Math.floor(rr() * 14)}, ${26 + Math.floor(rr() * 16)}, ${a})`;
+      ctx.fillRect(gx, gy, 1.4, 1.4);
+    }
+
+    // Soft optical lens vignette
+    g = ctx.createRadialGradient(W * 0.48, H * 0.48, H * 0.32, W * 0.5, H * 0.5, W * 0.64);
+    g.addColorStop(0, "rgba(0,0,0,0)");
+    g.addColorStop(0.72, "rgba(28,20,16,0.12)");
+    g.addColorStop(1, "rgba(22,16,12,0.44)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // Faint inner aged-photo edge fade
+    ctx.strokeStyle = "rgba(238, 226, 204, 0.22)";
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, W - 6, H - 6);
+    ctx.restore();
   }
 
   const ART = {

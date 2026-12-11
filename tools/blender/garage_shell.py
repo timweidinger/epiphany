@@ -163,8 +163,8 @@ def aged_wood(col, value):
     return (lum + (col - lum) * 0.55) * value * np.array([1.0, 0.95, 0.88], dtype=np.float32)
 
 
-def wall_grime(u, v, d, u_len, v_len, seed, streaks):
-    """Unique per-wall dirt as a multiplier (V,3): floor splash, soot, damp patches, drip streaks."""
+def wall_grime(u, v, d, u_len, v_len, seed, streaks, u_off=0.0):
+    """Unique per-wall dirt plus subtle per-brick kiln variation as a multiplier (V,3)."""
     shape = (max(8, int(v_len * 24)), max(8, int(u_len * 24)))
     lo = gw.bilinear(gw.fbm(shape, u_len / 0.9, seed, 4), u / u_len, v / v_len)
     mid = gw.bilinear(gw.fbm(shape, u_len / 0.22, seed + 5, 3), u / u_len, v / v_len)
@@ -176,7 +176,30 @@ def wall_grime(u, v, d, u_len, v_len, seed, streaks):
         fall = np.clip(1.0 - (sv - v) / length, 0.0, 1.0) * (v < sv)
         dirt += strength * np.exp(-((u - su) / width) ** 2) * fall * (0.4 + 0.9 * mid)
     dirt = np.clip(dirt, 0.0, 0.85)[:, None]
-    return (1.0 - dirt) * (1.0 - dirt * np.array([0.0, 0.06, 0.14], dtype=np.float32))
+    col = (1.0 - dirt) * (1.0 - dirt * np.array([0.0, 0.06, 0.14], dtype=np.float32))
+
+    # Per-brick ID variation aligned to the red_brick scan's exact 20 courses x 6 running-bond bricks per 1.40 m tile.
+    # Breaks up tile repetition across the painted dado and raw upper brick while keeping recessed mortar uniform.
+    course_h = BRICK_TILE_M / 20.0
+    brick_w = BRICK_TILE_M / 6.0
+    row = np.floor(v / course_h + 0.04).astype(np.int64)
+    u_world = u + u_off + (row & 1) * (0.5 * brick_w)
+    bcol = np.floor(u_world / brick_w + 0.14).astype(np.int64)
+    h = (row * 73856093) ^ (bcol * 19349663) ^ (seed * 83492791)
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+    h1 = ((h ^ (h >> 16)) & 0xFFFF).astype(np.float32) / 65535.0
+    h2 = (((h * 2654435761) >> 16) & 0xFFFF).astype(np.float32) / 65535.0
+    h3 = (((h * 2246822519) >> 16) & 0xFFFF).astype(np.float32) / 65535.0
+    face_mask = np.clip((d + 0.0035) / 0.0035, 0.0, 1.0)
+    clinker = (h3 > 0.91).astype(np.float32) * 0.14
+    val_mult = 1.0 + face_mask * ((h1 - 0.5) * 0.22 - clinker)
+    warm = (h2 - 0.5) * face_mask
+    tint = np.stack([
+        val_mult * (1.0 + 0.10 * warm),
+        val_mult * (1.0 + 0.02 * warm),
+        val_mult * (1.0 - 0.09 * warm),
+    ], axis=1).astype(np.float32)
+    return np.clip(col * tint, 0.05, 1.0)
 
 
 def rect_minus_holes(u_len, v_len, holes):
@@ -240,7 +263,7 @@ def brick_wall(name, origin, u_dir, normal, u_len, v_len, holes, tile, mats, u_o
     u, v, d = V[:, 0], V[:, 1], V[:, 2]
     mat_idx = (V[F][:, :, 1].mean(axis=1) < band_v).astype(np.int32)
     uvs = np.stack([(u + u_off) / T, v / T], axis=1)
-    colors = wall_grime(u, v, d, u_len, v_len, seed, streaks)
+    colors = wall_grime(u, v, d, u_len, v_len, seed, streaks, u_off=u_off)
     o, ud, nd = np.array(origin, dtype=np.float32), np.array(u_dir, dtype=np.float32), np.array(normal, dtype=np.float32)
     world = o[None, :] + u[:, None] * ud[None, :] + v[:, None] * np.array([0, 1, 0], dtype=np.float32) + d[:, None] * nd[None, :]
     blender = np.stack([world[:, 0], -world[:, 2], world[:, 1]], axis=1)
@@ -279,6 +302,8 @@ def build_materials():
     m["backing"] = gw.pbr_material("gw_wall_backing", base=(0.05, 0.045, 0.04), roughness=1.0)
     m["concrete"] = gw.ph_material("gw_concrete_floor", "garage_floor", 2048, vertex_color=True, color_fn=gray_concrete)
     m["concrete_plain"] = gw.variant(m["concrete"], "gw_concrete_step")
+    m["exterior_driveway"] = gw.variant(m["concrete"], "gw_exterior_driveway", vertex_color=True)
+    m["exterior_curb"] = gw.variant(m["concrete"], "gw_exterior_curb")
     # The ceiling is painted: sheathing and joist bottoms in worn flat white, the joist sides left bare
     m["ceiling_paint"] = paint_over("gw_ceiling_painted_osb", "oriented_strand_board", 1024, 41)
     m["joist_paint"] = paint_over("gw_joist_painted_bottom", "plywood", 512, 43, normal_strength=0.45)
@@ -422,19 +447,37 @@ def build_floor(mats, root):
     me.materials.append(mats["concrete"])
     gw.link(bpy.data.objects.new("garage_floor", me), root)
 
-    # Driveway strip outside the door: the same pour, wetter and darker, falling 2 percent away
-    dxs = np.arange(-3.2, 3.2001, 0.2, dtype=np.float32)
-    dzs = np.arange(Z_FRONT + 0.26, Z_FRONT + 3.4, 0.2, dtype=np.float32)
+    # Driveway apron outside the door: seamless continuation from the garage floor apron (z=3.37, y=-0.011),
+    # extending to the street curb with expansion joints, subtle tire tracks, and damp concrete curb edges.
+    dxs = _grid_lines(-2.85, 2.85, 0.28, [0.0])
+    dzs = _grid_lines(Z_FRONT + 0.22, 13.26, 0.45, [6.0, 8.6, 11.22, 12.26])
     dgx, dgz = np.meshgrid(dxs, dzs)
-    dy = -0.05 - (dgz - dzs[0]) * 0.02
-    dn = gw.bilinear(gw.fbm((64, 64), 7, 91, 4), (dgx + 3.2) / 6.4, (dgz - dzs[0]) / 3.2).ravel()[:, None]
+    # Flare smoothly near the street curb (z > 12.26) into a real residential driveway apron cut
+    flare = np.clip((dgz - 12.26) / 1.00, 0.0, 1.0) ** 1.4
+    dgx = dgx * (1.0 + 0.16 * flare)
+    dj = np.minimum(
+        np.abs(dgx),
+        np.minimum(np.minimum(np.abs(dgz - 6.0), np.abs(dgz - 8.6)), np.minimum(np.abs(dgz - 11.22), np.abs(dgz - 12.26))),
+    )
+    dy = -0.011 - np.clip(dgz - (Z_FRONT + 0.22), 0.0, 12.0) * 0.0005 + _joint_depth(dj) * 0.8
+    dn_lo = gw.bilinear(gw.fbm((64, 64), 6, 91, 4), (dgx + 3.4) / 6.8, (dgz - dzs[0]) / 10.0)
+    dn_hi = gw.bilinear(gw.fbm((64, 64), 22, 93, 3), (dgx + 3.4) / 6.8, (dgz - dzs[0]) / 10.0)
+    d_dirt = 0.22 * (1.0 - dn_lo) + 0.34 * (dj < 0.03)
+    # Subtle tire-track wear aligned with the two bays
+    for tx in (-2.05, -0.85, 0.85, 2.05):
+        d_dirt += 0.11 * np.exp(-((dgx - tx) / 0.20) ** 2) * (0.55 + 0.65 * dn_hi)
+    # Slightly darker soil/moisture edge along the left & right lawn borders
+    edge_d = np.clip((np.abs(dgx) - 2.45) / 0.45, 0.0, 1.0)
+    d_dirt += 0.22 * edge_d * (0.5 + 0.6 * dn_hi)
+    d_val = np.clip(0.76 - d_dirt * 0.55, 0.32, 0.88).ravel()[:, None]
+    d_col = d_val * np.array([0.96, 0.95, 0.92], dtype=np.float32)
     nz, nx = dgx.shape
     a = (np.arange(nz - 1)[:, None] * nx + np.arange(nx - 1)[None, :]).ravel()
     tris = np.concatenate([np.stack([a, a + nx, a + nx + 1], 1), np.stack([a, a + nx + 1, a + 1], 1)])
     me = gw.mesh_from_arrays("garage_driveway", np.stack([dgx.ravel(), -dgz.ravel(), dy.ravel()], axis=1), tris,
                              uvs=np.stack([dgx.ravel() / FLOOR_TILE_M + 0.37, -dgz.ravel() / FLOOR_TILE_M + 0.21], axis=1),
-                             colors=np.repeat(0.50 + 0.22 * dn, 3, axis=1))
-    me.materials.append(mats["concrete"])
+                             colors=d_col)
+    me.materials.append(mats["exterior_driveway"])
     gw.link(bpy.data.objects.new("garage_driveway", me), root)
 
     # Oil stains: thin decals 1.5 mm above the slab
@@ -1061,6 +1104,365 @@ def build_lights(mats, root):
 
 
 # ---------------------------------------------------------------------------
+# Open-door suburban exterior (grounded driveway border lawns, curb, asphalt, street backdrop)
+# ---------------------------------------------------------------------------
+def _exterior_grass_maps(size=512):
+    """Muted late-October Midwest lawn: olive-sage blades, straw thatch, soil patches, scattered dry leaves."""
+    n_lo = gw.fbm((size, size), 5, 311, 4, periodic=True)
+    n_mid = gw.fbm((size, size), 18, 317, 4, periodic=True)
+    n_hi = gw.fbm((size, size), 96, 331, 3, periodic=True)
+    blades = gw.fbm((size, size), 180, 337, 2, periodic=True)
+    soil_m = np.clip((0.40 - n_lo) * 3.0, 0.0, 1.0)
+    straw_m = np.clip((n_mid - 0.56) * 2.8, 0.0, 1.0)
+    # Muted earthy sRGB palette (no neon green!)
+    g_dark = np.array([0.16, 0.21, 0.11], dtype=np.float32)
+    g_mid = np.array([0.25, 0.30, 0.16], dtype=np.float32)
+    straw = np.array([0.36, 0.32, 0.20], dtype=np.float32)
+    soil = np.array([0.21, 0.17, 0.12], dtype=np.float32)
+    t_b = np.clip(0.35 + 0.65 * blades + 0.25 * (n_hi - 0.5), 0.0, 1.0)[..., None]
+    col = g_dark * (1.0 - t_b) + g_mid * t_b
+    col = col * (1.0 - 0.45 * straw_m[..., None]) + straw * (0.45 * straw_m[..., None])
+    col = col * (1.0 - 0.55 * soil_m[..., None]) + soil * (0.55 * soil_m[..., None])
+    # Scattered dry autumn leaves (muted ochre / russet flecks)
+    rng = np.random.default_rng(347)
+    yy, xx = np.mgrid[0:size, 0:size]
+    for _ in range(160):
+        lx, ly = rng.integers(0, size, 2)
+        rx, ry = rng.uniform(2.0, 5.5), rng.uniform(1.6, 3.8)
+        dx = ((xx - lx + size // 2) % size) - size // 2
+        dy = ((yy - ly + size // 2) % size) - size // 2
+        m_leaf = ((dx / rx) ** 2 + (dy / ry) ** 2) < 1.0
+        lcol = np.array([0.42, 0.26, 0.13], dtype=np.float32) if rng.random() > 0.4 else np.array([0.38, 0.31, 0.14], dtype=np.float32)
+        col[m_leaf] = col[m_leaf] * 0.35 + lcol * 0.65
+    h = 0.45 * blades + 0.35 * n_hi + 0.20 * n_mid
+    nrm = gw.height_to_normal(h * 0.0022, 1.0)
+    orm = np.ones((size // 2, size // 2, 3), dtype=np.float32)
+    orm[..., 0] = np.clip(0.70 + 0.30 * n_hi[::2, ::2], 0.55, 1.0)
+    orm[..., 1] = np.clip(0.88 + 0.09 * (1.0 - blades[::2, ::2]), 0.80, 0.98)
+    orm[..., 2] = 0.0
+    return np.clip(col, 0.0, 1.0).astype(np.float32), nrm, orm
+
+
+def _exterior_asphalt_maps(size=512):
+    """Weathered residential asphalt street: fine crushed stone aggregate, tar seams, worn wheel lanes."""
+    n_lo = gw.fbm((size, size), 6, 401, 4, periodic=True)
+    n_mid = gw.fbm((size, size), 28, 409, 3, periodic=True)
+    agg = gw.fbm((size, size), 170, 419, 2, periodic=True)
+    speck = gw.value_noise((size, size), 240, 421, periodic=True)
+    base = 0.18 + 0.055 * (n_lo - 0.5) + 0.035 * (agg - 0.5) + 0.045 * np.clip((speck - 0.72) * 3.5, 0.0, 1.0)
+    # Subtle sealed hairline tar cracks
+    crack_field = np.abs(gw.fbm((size, size), 9, 431, 4, periodic=True) - 0.5)
+    crack = np.clip(1.0 - crack_field / 0.012, 0.0, 1.0) * np.clip((n_lo - 0.42) * 3.0, 0.0, 1.0)
+    base = base * (1.0 - 0.45 * crack)
+    col = np.stack([base * 0.98, base * 0.99, base * 1.02], axis=-1)
+    h = 0.55 * agg + 0.25 * n_mid + 0.20 * speck - 0.25 * crack
+    nrm = gw.height_to_normal(h * 0.0018, 1.0)
+    orm = np.ones((size // 2, size // 2, 3), dtype=np.float32)
+    orm[..., 0] = np.clip(0.78 + 0.22 * agg[::2, ::2], 0.65, 1.0)
+    orm[..., 1] = np.clip(0.84 - 0.14 * crack[::2, ::2] + 0.08 * (agg[::2, ::2] - 0.5), 0.55, 0.96)
+    orm[..., 2] = 0.0
+    return np.clip(col, 0.0, 1.0).astype(np.float32), nrm, orm
+
+
+def _exterior_backdrop_image(w=1536, h=512):
+    """Atmospheric morning suburban street panorama (overcast sky, muted Detroit bungalows, autumn trees)."""
+    img = np.zeros((h, w, 3), dtype=np.float32)
+    # Rows are bottom-up (row 0 = ground, row h-1 = top sky)
+    vy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+    ux = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
+
+    # 1. Soft morning overcast sky (warm pearl mist near horizon, muted cool-blue slate above)
+    sky_bot = np.array([0.74, 0.77, 0.78], dtype=np.float32)
+    sky_mid = np.array([0.62, 0.70, 0.79], dtype=np.float32)
+    sky_top = np.array([0.46, 0.57, 0.71], dtype=np.float32)
+    t_sky = np.clip((vy - 0.14) / 0.86, 0.0, 1.0)
+    t1 = np.clip(t_sky * 2.0, 0.0, 1.0)[..., None]
+    t2 = np.clip((t_sky - 0.5) * 2.0, 0.0, 1.0)[..., None]
+    sky = np.where(t_sky[..., None] < 0.5, sky_bot * (1.0 - t1) + sky_mid * t1, sky_mid * (1.0 - t2) + sky_top * t2)
+    clouds = gw.fbm((h, w), 7, 503, 4)
+    cloud_w = np.clip((clouds - 0.44) * 2.2, 0.0, 1.0) * np.clip((vy - 0.25) / 0.35, 0.0, 1.0) * 0.28
+    img[:] = sky * (1.0 - cloud_w[..., None]) + np.array([0.85, 0.86, 0.85], dtype=np.float32) * cloud_w[..., None]
+
+    # Ground strip along bottom rows (y < 0.07) matching across-the-street muted lawn/earth
+    g_mask = vy < 0.07
+    img = np.where(g_mask[..., None], np.array([0.23, 0.26, 0.17], dtype=np.float32), img)
+
+    # 2. Distant hazy autumn treeline ridge behind the neighbor houses
+    ridge_noise = gw.fbm((1, w), 14, 509, 4)[0]
+    ridge_h = 0.28 + 0.16 * ridge_noise + 0.04 * np.sin(ux[0] * 17.0)
+    ridge_m = vy < ridge_h[None, :]
+    fol_n = gw.fbm((h, w), 32, 521, 3)
+    ridge_col = (
+        np.array([0.26, 0.27, 0.23], dtype=np.float32) * (0.78 + 0.35 * fol_n[..., None])
+        + np.array([0.10, 0.06, 0.01], dtype=np.float32) * np.clip((fol_n - 0.52) * 2.5, 0.0, 1.0)[..., None]
+    )
+    # Atmospheric haze blend on distant treeline
+    ridge_col = ridge_col * 0.62 + sky_bot * 0.38
+    img = np.where(ridge_m[..., None] & (vy >= 0.06)[..., None], ridge_col, img)
+
+    # 3. Helper to draw soft antialiased rects, gabled roofs, and organic autumn tree crowns
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+
+    def fill_rect(x0, y0, x1, y1, color, alpha=1.0, tex=None):
+        ix0, ix1 = max(0, int(x0)), min(w, int(x1))
+        iy0, iy1 = max(0, int(y0)), min(h, int(y1))
+        if ix1 <= ix0 or iy1 <= iy0:
+            return
+        c = np.asarray(color, dtype=np.float32)
+        if tex is not None:
+            patch = c * tex[iy0:iy1, ix0:ix1, None]
+        else:
+            patch = c
+        img[iy0:iy1, ix0:ix1] = img[iy0:iy1, ix0:ix1] * (1.0 - alpha) + patch * alpha
+
+    # Subtle clapboard/brick texture for houses
+    siding_tex = 0.94 + 0.06 * np.sin(yy * 0.85) + 0.05 * (gw.fbm((h, w), 48, 541, 2) - 0.5)
+    shingle_tex = 0.88 + 0.14 * gw.fbm((h, w), 72, 547, 2)
+
+    # Low weathered wood privacy fence links between houses
+    fill_rect(0, int(h * 0.06), w, int(h * 0.155), (0.31, 0.28, 0.24), alpha=0.88, tex=0.90 + 0.12 * np.sin(xx * 0.55))
+
+    # 4. Varied muted Midwestern houses across the street (ranch, colonial, brick bungalow, spaced naturally)
+    houses = [
+        # (center_u, width_u, wall_h_frac, roof_h_frac, wall_col, roof_col, trim_col, porch_side)
+        (0.09, 0.135, 0.16, 0.085, (0.44, 0.34, 0.29), (0.20, 0.20, 0.21), (0.64, 0.62, 0.58), -1),
+        (0.29, 0.145, 0.21, 0.095, (0.50, 0.49, 0.45), (0.22, 0.22, 0.22), (0.68, 0.66, 0.62), 1),
+        (0.50, 0.130, 0.17, 0.090, (0.45, 0.39, 0.34), (0.19, 0.20, 0.22), (0.66, 0.64, 0.60), -1),
+        (0.72, 0.150, 0.22, 0.095, (0.46, 0.49, 0.47), (0.21, 0.20, 0.20), (0.67, 0.66, 0.62), 1),
+        (0.91, 0.135, 0.165, 0.085, (0.46, 0.41, 0.36), (0.21, 0.21, 0.21), (0.66, 0.64, 0.60), -1),
+    ]
+    base_y = int(h * 0.065)
+    for cu, wu, whf, rhf, wcol, rcol, tcol, pside in houses:
+        hx0, hx1 = int((cu - wu * 0.5) * w), int((cu + wu * 0.5) * w)
+        hy1 = base_y + int(whf * h)
+        rtop = hy1 + int(rhf * h)
+        hw = hx1 - hx0
+        # Brick chimney rising above roof slope
+        chx = hx0 + int(hw * (0.24 if pside > 0 else 0.74))
+        fill_rect(chx, hy1, chx + int(hw * 0.08), rtop + int(h * 0.03), (0.36, 0.25, 0.21), tex=siding_tex)
+        # Main facade with subtle top-down eaves shadow
+        fill_rect(hx0, base_y, hx1, hy1, wcol, tex=siding_tex)
+        # Concrete foundation plinth
+        fill_rect(hx0, base_y, hx1, base_y + int(h * 0.024), (0.40, 0.40, 0.38))
+        # Eaves shadow directly under roofline
+        fill_rect(hx0, hy1 - int(h * 0.022), hx1, hy1, (0.14, 0.13, 0.12), alpha=0.42)
+        # Gabled asphalt shingle roof with overhanging eaves
+        ov = int(hw * 0.06)
+        rx0, rx1 = max(0, hx0 - ov), min(w, hx1 + ov)
+        ry0, ry1 = max(0, hy1 - 3), min(h, rtop + 1)
+        sub_x = xx[ry0:ry1, rx0:rx1]
+        sub_y = yy[ry0:ry1, rx0:rx1]
+        cx_h = 0.5 * (hx0 + hx1)
+        half_r = max(1.0, 0.5 * (rx1 - rx0))
+        roof_y = hy1 + (rtop - hy1) * np.clip(1.0 - np.abs(sub_x - cx_h) / half_r, 0.0, 1.0)
+        rmask = (sub_y >= hy1 - 2) & (sub_y <= roof_y)
+        rpatch = np.asarray(rcol, dtype=np.float32) * shingle_tex[ry0:ry1, rx0:rx1, None]
+        # Subtle ridge shading (left slope slightly brighter than right)
+        slope_shade = np.where(sub_x < cx_h, 1.06, 0.90)[..., None]
+        img[ry0:ry1, rx0:rx1] = np.where(rmask[..., None], rpatch * slope_shade, img[ry0:ry1, rx0:rx1])
+        # Fascia trim bar
+        fill_rect(rx0, hy1 - 3, rx1, hy1 + 1, tcol, alpha=0.85)
+        # Recessed shadowed front porch + front door
+        px0 = hx0 + int(hw * (0.08 if pside < 0 else 0.54))
+        px1 = px0 + int(hw * 0.36)
+        py1 = base_y + int((hy1 - base_y) * 0.58)
+        fill_rect(px0, base_y, px1, py1, (0.16, 0.16, 0.17), alpha=0.72)
+        fill_rect(px0 - 4, py1 - 4, px1 + 4, py1 + 4, rcol)
+        fill_rect(px0, base_y, px0 + 4, py1, tcol)
+        fill_rect(px1 - 4, base_y, px1, py1, tcol)
+        # Door inside porch
+        dx0 = px0 + int((px1 - px0) * 0.35)
+        fill_rect(dx0, base_y + 3, dx0 + int((px1 - px0) * 0.32), py1 - 10, (0.28, 0.21, 0.17))
+        # Multi-pane windows with dark glass reflections and crisp muted trim
+        win_xs = [hx0 + int(hw * f) for f in ((0.56, 0.78) if pside < 0 else (0.14, 0.36))]
+        wy0, wy1 = base_y + int((hy1 - base_y) * 0.34), base_y + int((hy1 - base_y) * 0.72)
+        ww = int(hw * 0.14)
+        for wx in win_xs:
+            fill_rect(wx - 2, wy0 - 2, wx + ww + 2, wy1 + 2, tcol, alpha=0.85)
+            # Dark sky-tinted glass with subtle curtain reflection
+            fill_rect(wx, wy0, wx + ww, wy1, (0.15, 0.18, 0.21))
+            fill_rect(wx + 2, wy0 + 2, wx + ww - 2, wy0 + int((wy1 - wy0) * 0.45), (0.34, 0.33, 0.30), alpha=0.32)
+            fill_rect(wx, (wy0 + wy1) // 2 - 1, wx + ww, (wy0 + wy1) // 2 + 1, tcol, alpha=0.7)
+            fill_rect(wx + ww // 2 - 1, wy0, wx + ww // 2 + 1, wy1, tcol, alpha=0.7)
+
+    # 5. Organic autumn maple & oak trees between/beside the houses (trunks + mottled russet/amber/olive crowns)
+    rng = np.random.default_rng(577)
+    tree_specs = [
+        (0.03, 0.36, 0.15, (0.34, 0.28, 0.16)),
+        (0.215, 0.44, 0.17, (0.43, 0.25, 0.13)),
+        (0.415, 0.41, 0.16, (0.36, 0.31, 0.17)),
+        (0.610, 0.47, 0.18, (0.40, 0.23, 0.12)),
+        (0.805, 0.40, 0.16, (0.33, 0.29, 0.16)),
+        (0.975, 0.38, 0.15, (0.41, 0.27, 0.14)),
+    ]
+    for tu, thf, trf, base_leaf in tree_specs:
+        tx = tu * w
+        trunk_h = base_y + thf * h * 0.52
+        tw = 4.5 + rng.uniform(0.0, 2.5)
+        fill_rect(tx - tw, base_y, tx + tw, trunk_h, (0.20, 0.17, 0.14), alpha=0.92)
+        # Fine multi-scale foliage clusters & twig texture around upper crown (avoids blobby circles)
+        cy_t = base_y + thf * h * 0.68
+        rad_x = trf * w * 0.32
+        rad_y = trf * h * 0.66
+        for _ in range(95):
+            ang = rng.uniform(0, 2 * math.pi)
+            dist = math.sqrt(rng.uniform(0, 1))
+            px = tx + math.cos(ang) * rad_x * dist
+            py = cy_t + math.sin(ang) * rad_y * dist
+            pr = rng.uniform(6.0, 16.0)
+            ix0, ix1 = max(0, int(px - pr)), min(w, int(px + pr) + 1)
+            iy0, iy1 = max(0, int(py - pr)), min(h, int(py + pr) + 1)
+            if ix1 <= ix0 or iy1 <= iy0:
+                continue
+            d2 = ((xx[iy0:iy1, ix0:ix1] - px) ** 2 + (yy[iy0:iy1, ix0:ix1] - py) ** 2) / (pr * pr)
+            a = np.clip((1.0 - d2) * 1.6, 0.0, 1.0) * rng.uniform(0.45, 0.85)
+            shade = 0.65 + 0.50 * np.clip((py - (cy_t - rad_y)) / max(1.0, 2 * rad_y), 0.0, 1.0)
+            jitter = rng.uniform(-0.05, 0.05, 3).astype(np.float32)
+            lcol = np.clip(np.asarray(base_leaf, dtype=np.float32) * shade + jitter, 0.05, 0.78)
+            img[iy0:iy1, ix0:ix1] = img[iy0:iy1, ix0:ix1] * (1.0 - a[..., None]) + lcol * a[..., None]
+
+    # Low foundation shrubs along house bases
+    for su in np.linspace(0.05, 0.95, 22):
+        sx = su * w + rng.uniform(-12, 12)
+        sy = base_y + rng.uniform(4, 14)
+        srx, sry = rng.uniform(16, 30), rng.uniform(9, 16)
+        ix0, ix1 = max(0, int(sx - srx)), min(w, int(sx + srx) + 1)
+        iy0, iy1 = max(0, int(sy - sry)), min(h, int(sy + sry) + 1)
+        d2 = ((xx[iy0:iy1, ix0:ix1] - sx) / srx) ** 2 + ((yy[iy0:iy1, ix0:ix1] - sy) / sry) ** 2
+        a = np.clip((1.0 - d2) * 1.6, 0.0, 1.0) * 0.82
+        scol = np.array([0.20, 0.24, 0.15], dtype=np.float32) * rng.uniform(0.85, 1.15)
+        img[iy0:iy1, ix0:ix1] = img[iy0:iy1, ix0:ix1] * (1.0 - a[..., None]) + scol * a[..., None]
+
+    # 6. Soft morning distance mist blending lower third gently into the horizon haze
+    mist = np.exp(-np.clip((vy - 0.05) / 0.34, 0.0, 4.0) ** 1.4) * 0.26
+    img = img * (1.0 - mist[..., None]) + sky_bot * mist[..., None]
+    return np.clip(img, 0.0, 1.0).astype(np.float32)
+
+
+def build_exterior(mats, root):
+    """Grounded suburban exterior outside the open garage door: muted lawns, sidewalk, rolled curb, asphalt street,
+    and atmospheric houses/trees backdrop. Sits cleanly above act1_discovery.js's fallback exterior planes."""
+    g_col, g_nrm, g_orm = _exterior_grass_maps(512)
+    m_grass = gw.pbr_material(
+        "gw_exterior_grass",
+        color=gw.np_image("gw_exterior_grass_color", g_col, "sRGB"),
+        normal=gw.np_image("gw_exterior_grass_normal", g_nrm, "Non-Color"),
+        orm=gw.np_image("gw_exterior_grass_orm", g_orm, "Non-Color"),
+        vertex_color=True,
+        normal_strength=0.65,
+    )
+    a_col, a_nrm, a_orm = _exterior_asphalt_maps(512)
+    m_asphalt = gw.pbr_material(
+        "gw_exterior_asphalt",
+        color=gw.np_image("gw_exterior_asphalt_color", a_col, "sRGB"),
+        normal=gw.np_image("gw_exterior_asphalt_normal", a_nrm, "Non-Color"),
+        orm=gw.np_image("gw_exterior_asphalt_orm", a_orm, "Non-Color"),
+        vertex_color=True,
+        normal_strength=0.70,
+    )
+    m_backdrop = gw.pbr_material(
+        "gw_exterior_backdrop",
+        color=gw.np_image("gw_exterior_backdrop_color", _exterior_backdrop_image(1536, 512), "sRGB"),
+        roughness=1.0,
+    )
+
+    def _add_ground_strip(name, xs, zs, y_fn, col_fn, uv_tile, mat):
+        gx, gz = np.meshgrid(xs, zs)
+        gy = y_fn(gx, gz)
+        cols = col_fn(gx, gz)
+        nz, nx = gx.shape
+        a = (np.arange(nz - 1)[:, None] * nx + np.arange(nx - 1)[None, :]).ravel()
+        tris = np.concatenate([np.stack([a, a + nx, a + nx + 1], 1), np.stack([a, a + nx + 1, a + 1], 1)])
+        me = gw.mesh_from_arrays(
+            name,
+            np.stack([gx.ravel(), -gz.ravel(), gy.ravel()], axis=1),
+            tris,
+            uvs=np.stack([gx.ravel() / uv_tile, -gz.ravel() / uv_tile], axis=1),
+            colors=cols,
+        )
+        me.materials.append(mat)
+        gw.link(bpy.data.objects.new(name, me), root)
+
+    def _lawn_col(gx, gz):
+        n = gw.bilinear(gw.fbm((64, 64), 7, 601, 4), (gx + 28.0) / 56.0, (gz - 3.0) / 27.0)
+        # Natural darker soil/moss edge where lawn meets concrete driveway, sidewalk, or curbs
+        d_drive = np.clip((np.abs(gx) - 2.85) / 0.65, 0.0, 1.0)
+        d_walk = np.minimum(np.abs(gz - 11.22), np.abs(gz - 12.26))
+        d_curb = np.minimum(np.abs(gz - 13.06), np.abs(gz - 20.15))
+        edge_dark = 0.22 * (1.0 - d_drive) * (gz < 13.1) + 0.18 * np.exp(-np.minimum(d_walk, d_curb) / 0.22)
+        v = np.clip(0.84 + 0.22 * (n - 0.5) - edge_dark, 0.45, 1.0).ravel()[:, None]
+        return v * np.array([1.0, 0.98, 0.94], dtype=np.float32)
+
+    # Left & right front lawns flanking the concrete driveway (y = -0.015, cleanly above act1_discovery lawn at -0.03)
+    for tag, x_lo, x_hi in (("l", -24.0, -2.83), ("r", 2.83, 24.0)):
+        xs = np.linspace(x_lo, x_hi, 24, dtype=np.float32)
+        zs = np.linspace(Z_FRONT + 0.10, 11.24, 16, dtype=np.float32)
+        _add_ground_strip(f"garage_exterior_lawn_{tag}", xs, zs, lambda gx, gz: np.full_like(gx, -0.015), _lawn_col, 2.4, m_grass)
+    # Parkway grass strips between sidewalk (12.26) and street curb (13.08), outside flared driveway apron
+    for tag, x_lo, x_hi in (("l", -24.0, -3.28), ("r", 3.28, 24.0)):
+        xs = np.linspace(x_lo, x_hi, 20, dtype=np.float32)
+        zs = np.linspace(12.24, 13.10, 5, dtype=np.float32)
+        _add_ground_strip(f"garage_exterior_parkway_{tag}", xs, zs, lambda gx, gz: np.full_like(gx, -0.014), _lawn_col, 2.4, m_grass)
+    # Far lawn across the street (z = 20.1..29.4, cleanly above act1_discovery farLawn at -0.05)
+    _add_ground_strip(
+        "garage_exterior_far_lawn",
+        np.linspace(-30.0, 30.0, 28, dtype=np.float32),
+        np.linspace(20.08, 29.4, 12, dtype=np.float32),
+        lambda gx, gz: np.full_like(gx, -0.012),
+        _lawn_col,
+        2.6,
+        m_grass,
+    )
+
+    # Weathered concrete sidewalk & rolled street curbs
+    bm_c = gw.new_bm()
+    # Continuous concrete sidewalk outside driveway (z = 11.22..12.26, y = -0.010, cleanly above act1_discovery walk at -0.02)
+    for x_lo, x_hi in ((-24.0, -2.83), (2.83, 24.0)):
+        gw.bm_box(bm_c, ((x_lo + x_hi) * 0.5, -0.018, 11.74), (x_hi - x_lo, 0.018, 1.04), mat=0, uv_scale=1.0 / FLOOR_TILE_M)
+    # Raised near street curb outside the driveway apron cut (z = 13.06..13.28, top y = +0.055)
+    for x_lo, x_hi in ((-24.0, -3.32), (3.32, 24.0)):
+        gw.bm_box(bm_c, ((x_lo + x_hi) * 0.5, 0.014, 13.17), (x_hi - x_lo, 0.082, 0.22), mat=0, bevel=0.016, segs=2, uv_scale=1.0 / FLOOR_TILE_M)
+    # Far street curb and far sidewalk across the road (z = 19.68..20.14)
+    gw.bm_box(bm_c, (0.0, 0.012, 19.79), (56.0, 0.076, 0.22), mat=0, bevel=0.015, segs=2, uv_scale=1.0 / FLOOR_TILE_M)
+    gw.bm_box(bm_c, (0.0, -0.010, 20.52), (56.0, 0.020, 1.24), mat=0, uv_scale=1.0 / FLOOR_TILE_M)
+    gw.obj_from_bm("garage_exterior_curb", bm_c, [mats["exterior_curb"]], parent=root, smooth_angle=45.0)
+
+    # Textured asphalt street (z = 13.24..19.72, y = -0.018, cleanly above act1_discovery road at -0.04)
+    def _street_col(gx, gz):
+        n = gw.bilinear(gw.fbm((64, 64), 8, 617, 3), (gx + 28.0) / 56.0, (gz - 13.2) / 6.6)
+        gutter = np.exp(-np.minimum(np.abs(gz - 13.26), np.abs(gz - 19.70)) / 0.35)
+        # Subtle lighter worn rubber/aggregate wheel tracks along the two traffic lanes
+        lane = np.exp(-((gz - 15.0) / 0.55) ** 2) + np.exp(-((gz - 17.9) / 0.55) ** 2)
+        v = np.clip(0.82 + 0.16 * (n - 0.5) + 0.08 * lane - 0.24 * gutter, 0.42, 1.0).ravel()[:, None]
+        return np.repeat(v, 3, axis=1)
+
+    _add_ground_strip(
+        "garage_exterior_street",
+        np.linspace(-28.0, 28.0, 28, dtype=np.float32),
+        np.linspace(13.24, 19.72, 14, dtype=np.float32),
+        lambda gx, gz: np.full_like(gx, -0.018) + 0.012 * np.sin(np.clip((gz - 13.24) / 6.48, 0.0, 1.0) * math.pi),
+        _street_col,
+        2.2,
+        m_asphalt,
+    )
+
+    # Across-the-street suburban houses, autumn trees, and morning sky backdrop (z = 28.8, cleanly in front of z = 30.0)
+    bw, bh, bz = 62.0, 16.5, 28.8
+    bm_b = gw.new_bm()
+    uv_b = bm_b.loops.layers.uv.verify()
+    # Quad facing -z (toward the open garage door)
+    v0 = bm_b.verts.new(gw.g2b(bw * 0.5, -0.4, bz))
+    v1 = bm_b.verts.new(gw.g2b(-bw * 0.5, -0.4, bz))
+    v2 = bm_b.verts.new(gw.g2b(-bw * 0.5, -0.4 + bh, bz))
+    v3 = bm_b.verts.new(gw.g2b(bw * 0.5, -0.4 + bh, bz))
+    f = bm_b.faces.new((v0, v1, v2, v3))
+    gw.keep_winding(bm_b, [f])
+    for lp, uv in zip(f.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+        lp[uv_b].uv = uv
+    gw.obj_from_bm("garage_exterior_backdrop", bm_b, [m_backdrop], parent=root, smooth_angle=None, recalc=False)
+
+
+# ---------------------------------------------------------------------------
 # Collision boxes and the node contract
 # ---------------------------------------------------------------------------
 REQUIRED_NODES = [
@@ -1188,6 +1590,7 @@ def main():
     build_window(mats, root)
     build_electrical(mats, root)
     build_lights(mats, root)
+    build_exterior(mats, root)
     missing = [n for n in REQUIRED_NODES if n not in bpy.data.objects]
     assert not missing, f"missing nodes: {missing}"
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
