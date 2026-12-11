@@ -34,7 +34,7 @@ def tint_mats(obj, cols, grime=None):
     return obj
 
 
-def chipped_paint(name, base_srgb, seed, size=1024, under=(0.42, 0.42, 0.40), coverage=0.985, oil=0.45):
+def chipped_paint(name, base_srgb, seed, size=1024, under=(0.42, 0.42, 0.40), coverage=0.985, oil=0.45, roughness=0.48, metal_chip=0.3):
     """Machine enamel worn through to primer and bare steel at chips, with oil runs and handling grime. 1 m tile."""
     paint = pc.chipped_mask(size, seed, coverage=coverage, cells=26)
     lo = gw.fbm((size, size), 5, seed + 1, 5, periodic=True)
@@ -47,8 +47,8 @@ def chipped_paint(name, base_srgb, seed, size=1024, under=(0.42, 0.42, 0.40), co
     p = paint[:, :, None]
     col = col * p + bare * (1.0 - p)
     orm = np.ones((size, size, 3), dtype=np.float32)
-    orm[:, :, 1] = np.clip(0.48 + 0.25 * dirt - 0.15 * (1.0 - paint), 0.08, 1.0)
-    orm[:, :, 2] = (1.0 - paint) * 0.3
+    orm[:, :, 1] = np.clip(roughness + 0.22 * dirt - 0.12 * (1.0 - paint), 0.12, 0.98)
+    orm[:, :, 2] = (1.0 - paint) * metal_chip
     nrm = gw.height_to_normal(paint * 0.0007 + mid * 0.0003, 1.0)
     return gw.pbr_material(name, color=gw.np_image(name + "_color", col), normal=gw.np_image(name + "_normal", nrm, "Non-Color"),
                            orm=gw.np_image(name + "_orm", orm[::2, ::2], "Non-Color"), vertex_color=True)
@@ -57,13 +57,18 @@ def chipped_paint(name, base_srgb, seed, size=1024, under=(0.42, 0.42, 0.40), co
 # ---------------------------------------------------------------------------
 # A 400-ton straight-side press (Kramer-Voss): frame, slide, die set. Front (operator side) faces +z; the strip
 # runs along x through the windows in the uprights. Frame material indices: 0 press enamel, 1 bare steel,
-# 2 dark machinery, 3 guard yellow, 4 status LED, 5 HMI screen, 6 lens plastic.
+# 2 dark machinery, 3 guard yellow, 4 status LED green, 5 HMI screen, 6 lens plastic, 7 matte crown enamel,
+# 8 E-stop red, 9 status LED amber.
 # ---------------------------------------------------------------------------
-FRAME_TINT = [(1.0, 1.0, 1.0), (0.55, 0.56, 0.57), (0.13, 0.14, 0.15), (1.0, 1.0, 1.0), (1.0, 1.0, 1.0), (1.0, 1.0, 1.0), (0.32, 0.04, 0.03)]
+FRAME_TINT = [
+    (1.0, 1.0, 1.0), (0.55, 0.56, 0.57), (0.13, 0.14, 0.15), (1.0, 1.0, 1.0),
+    (1.0, 1.0, 1.0), (1.0, 1.0, 1.0), (0.32, 0.04, 0.03), (1.0, 1.0, 1.0),
+    pc.hexc("#d6241b"), (1.0, 1.0, 1.0),
+]
 CROWN_TOP = 7.1
 
 
-def press_frame(bm, px, z):
+def press_frame(bm, px, z, crown_mat=7):
     # Bed on its plinth, stiffening ribs down the front, the bolster with T-slots.
     B(bm, px - 1.65, px + 1.65, 0.0, 0.2, z - 1.35, z + 1.35, 0)
     B(bm, px - 1.55, px + 1.55, 0.2, 1.0, z - 1.25, z + 1.25, 0, bevel=0.02)
@@ -86,9 +91,9 @@ def press_frame(bm, px, z):
         for yb in np.arange(2.3, 5.4, 0.5):
             C(bm, (px + dx + s * 0.34, yb, z - 0.35), (px + dx + s * 0.36, yb, z - 0.35), 0.018, 1, segs=6)
             C(bm, (px + dx + s * 0.34, yb, z + 0.35), (px + dx + s * 0.36, yb, z + 0.35), 0.018, 1, segs=6)
-    # Crown, its lower band, tie-rod nuts on top.
-    B(bm, px - 1.65, px + 1.65, 5.6, 5.76, z - 1.35, z + 1.35, 0)
-    B(bm, px - 1.6, px + 1.6, 5.76, CROWN_TOP, z - 1.3, z + 1.3, 0, bevel=0.06, segs=2)
+    # Crown, its lower band, tie-rod nuts on top (uses high-roughness matte crown enamel to avoid highbay glare).
+    B(bm, px - 1.65, px + 1.65, 5.6, 5.76, z - 1.35, z + 1.35, crown_mat)
+    B(bm, px - 1.6, px + 1.6, 5.76, CROWN_TOP, z - 1.3, z + 1.3, crown_mat, bevel=0.06, segs=2)
     for sx in (-1.25, 1.25):
         for sz in (-0.85, 0.85):
             C(bm, (px + sx, CROWN_TOP, z + sz), (px + sx, CROWN_TOP + 0.04, z + sz), 0.21, 1, segs=20)
@@ -109,7 +114,7 @@ def press_frame(bm, px, z):
     C(bm, (px + 1.18, fy, fz), (px + 1.52, fy, fz), 0.8, 3, segs=40)
     B(bm, px + 1.22, px + 1.48, my - 0.29, my + 0.29, mz, fz, 3)
     C(bm, (px + 1.22, my, mz), (px + 1.48, my, mz), 0.29, 3, segs=20)
-    B(bm, px + 1.25, px + 1.45, CROWN_TOP, CROWN_TOP + 0.12, fz - 0.3, fz + 0.3, 0)
+    B(bm, px + 1.25, px + 1.45, CROWN_TOP, CROWN_TOP + 0.12, fz - 0.3, fz + 0.3, crown_mat)
     # Clutch and brake on the far end of the crankshaft, its rotary air union and supply.
     C(bm, (px - 1.6, 6.45, z + 0.1), (px - 1.98, 6.45, z + 0.1), 0.5, 2, segs=32)
     C(bm, (px - 1.98, 6.45, z + 0.1), (px - 2.02, 6.45, z + 0.1), 0.3, 2, segs=24)
@@ -126,9 +131,9 @@ def press_frame(bm, px, z):
         gw.bm_tube(bm, gw.sag_curve((cx + s * 0.12, 5.5, z + 0.25), (px + s * 1.6, 6.2, z - 0.9), 0.15, n=10), 0.016, mat=2, segs=6)
     # Surge tank for the counterbalance on saddles along the crown's front edge.
     gw.bm_lathe(bm, (px - 1.35, CROWN_TOP + 0.36, z + 0.78), (1, 0, 0),
-                [(0.0, 0.0), (0.14, 0.03), (0.22, 0.12), (0.25, 0.25), (0.25, 1.35), (0.22, 1.48), (0.14, 1.57), (0.0, 1.6)], mat=0, segs=24)
+                [(0.0, 0.0), (0.14, 0.03), (0.22, 0.12), (0.25, 0.25), (0.25, 1.35), (0.22, 1.48), (0.14, 1.57), (0.0, 1.6)], mat=crown_mat, segs=24)
     for t in (0.2, 1.4):
-        B(bm, px - 1.35 + t - 0.06, px - 1.35 + t + 0.06, CROWN_TOP, CROWN_TOP + 0.2, z + 0.6, z + 0.96, 0)
+        B(bm, px - 1.35 + t - 0.06, px - 1.35 + t + 0.06, CROWN_TOP, CROWN_TOP + 0.2, z + 0.6, z + 0.96, crown_mat)
     # Walkway rail around the crown (the ladder comes up at the +x front corner), safety yellow.
     rails = [((-1.55, -1.25), (1.55, -1.25)), ((-1.55, -1.25), (-1.55, 1.25)), ((-1.55, 1.25), (1.25, 1.25)), ((1.58, -1.25), (1.58, 0.9))]
     for (a, b) in rails:
@@ -158,13 +163,29 @@ def press_frame(bm, px, z):
         C(bm, (x, 2.05, z + 1.445), (x, 2.07, z + 1.445), 0.012, 4, segs=8)
         for y in (1.25, 1.85):
             B(bm, x - 0.015, x + 0.015, y - 0.02, y + 0.02, z + 1.15, z + 1.42, 1)
-    # Operator's HMI pendant on a swing arm off the +x upright.
+    # Operator's HMI pendant on a swing arm off the +x upright: dark bezel, UV-mapped PLC screen, status LEDs, E-stop.
     B(bm, px + 1.42, px + 1.48, 2.25, 2.3, z + 1.15, z + 1.66, 1)
-    C(bm, (px + 1.45, 2.25, z + 1.64), (px + 1.45, 1.95, z + 1.64), 0.02, 1, segs=8)
-    B(bm, px + 1.22, px + 1.62, 1.5, 1.95, z + 1.6, z + 1.72, 0, bevel=0.01)
-    B(bm, px + 1.27, px + 1.57, 1.62, 1.88, z + 1.72, z + 1.725, 5)
+    C(bm, (px + 1.45, 2.25, z + 1.64), (px + 1.45, 1.97, z + 1.64), 0.02, 1, segs=8)
+    B(bm, px + 1.20, px + 1.66, 1.46, 1.98, z + 1.60, z + 1.72, 0, bevel=0.01)
+    # Recessed dark bezel frame around the PLC screen.
+    B(bm, px + 1.23, px + 1.63, 1.61, 1.94, z + 1.718, z + 1.726, 2)
+    # Front-facing (+z) PLC readout quad with exact 0..1 UVs.
+    uv = bm.loops.layers.uv.verify()
+    sx0, sx1, sy0, sy1, szf = px + 1.248, px + 1.612, 1.628, 1.922, z + 1.728
+    sf = pc.bm_quad(bm, (sx0, sy0, szf), (sx1, sy0, szf), (sx1, sy1, szf), (sx0, sy1, szf), mat=5)
+    for lp, (uu, vv) in zip(sf.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+        lp[uv].uv = (uu, vv)
+    # Status indicator LEDs (green RUN, amber WARN, dark FAULT) on the lower-left bezel.
+    C(bm, (px + 1.255, 1.565, z + 1.72), (px + 1.255, 1.565, z + 1.734), 0.011, 4, segs=10)
+    C(bm, (px + 1.292, 1.565, z + 1.72), (px + 1.292, 1.565, z + 1.734), 0.011, 9, segs=10)
+    C(bm, (px + 1.329, 1.565, z + 1.72), (px + 1.329, 1.565, z + 1.732), 0.011, 6, segs=10)
+    # Tactile membrane softkeys below the LEDs.
     for k in range(4):
-        B(bm, px + 1.28 + k * 0.08, px + 1.34 + k * 0.08, 1.53, 1.58, z + 1.72, z + 1.73, 2)
+        B(bm, px + 1.242 + k * 0.056, px + 1.288 + k * 0.056, 1.492, 1.532, z + 1.72, z + 1.730, 2)
+    # Yellow legend plate + red mushroom E-stop button on the lower-right of the HMI housing.
+    B(bm, px + 1.515, px + 1.625, 1.485, 1.595, z + 1.720, z + 1.727, 3)
+    C(bm, (px + 1.57, 1.54, z + 1.727), (px + 1.57, 1.54, z + 1.745), 0.014, 2, segs=10)
+    C(bm, (px + 1.57, 1.54, z + 1.745), (px + 1.57, 1.54, z + 1.768), 0.028, 8, segs=14)
 
 
 def press_ram(bm, px, z):
@@ -486,9 +507,65 @@ def drum_fan(bm, x, z, yaw):
 def wire_basket(bm, x, y0, z, w=1.2, d=1.0, h=0.85):
     """Collapsible wire container frame (0) on its feet; the mesh sides are added by the caller."""
     for (dx, dz) in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-        B(bm, x + dx * w / 2 - 0.03, x + dx * w / 2 + 0.03, y0, y0 + h + 0.1, z + dz * d / 2 - 0.03, z + dz * d / 2 + 0.03, 0)
-    for yy in (y0 + 0.1, y0 + h + 0.07):
+        B(bm, x + dx * w / 2 - 0.032, x + dx * w / 2 + 0.032, y0, y0 + h + 0.1, z + dz * d / 2 - 0.032, z + dz * d / 2 + 0.032, 0)
+        B(bm, x + dx * w / 2 - 0.055, x + dx * w / 2 + 0.055, y0, y0 + 0.025, z + dz * d / 2 - 0.055, z + dz * d / 2 + 0.055, 0)
+    for yy in (y0 + 0.1, y0 + 0.1 + h * 0.5, y0 + h + 0.07):
         for s in (-1, 1):
-            B(bm, x - w / 2, x + w / 2, yy - 0.015, yy + 0.015, z + s * d / 2 - 0.012, z + s * d / 2 + 0.012, 0)
-            B(bm, x + s * w / 2 - 0.012, x + s * w / 2 + 0.012, yy - 0.015, yy + 0.015, z - d / 2, z + d / 2, 0)
-    B(bm, x - w / 2, x + w / 2, y0 + 0.1, y0 + 0.11, z - d / 2, z + d / 2, 0)
+            B(bm, x - w / 2, x + w / 2, yy - 0.016, yy + 0.016, z + s * d / 2 - 0.014, z + s * d / 2 + 0.014, 0)
+            B(bm, x + s * w / 2 - 0.014, x + s * w / 2 + 0.014, yy - 0.016, yy + 0.016, z - d / 2, z + d / 2, 0)
+    B(bm, x - w / 2, x + w / 2, y0 + 0.1, y0 + 0.12, z - d / 2, z + d / 2, 0)
+
+
+def corrugated_tub(bm, x, z, w=0.9, d=1.2, h=0.82, y_floor=0.14, wall_mat=0, foot_mat=1):
+    """Open-top heavy corrugated steel industrial parts tub on corner feet and forklift runners."""
+    hw, hd = w * 0.5, d * 0.5
+    t = 0.028
+    # Four corner legs with stacking pads, connected by forklift channel skids with open clearance underneath.
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            lx = x + sx * (hw - 0.055)
+            lz = z + sz * (hd - 0.055)
+            B(bm, lx - 0.048, lx + 0.048, 0.0, y_floor, lz - 0.048, lz + 0.048, foot_mat)
+            B(bm, lx - 0.062, lx + 0.062, 0.0, 0.016, lz - 0.062, lz + 0.062, foot_mat)
+            # Top corner stacking lugs.
+            B(bm, x + sx * (hw - 0.03), x + sx * (hw + 0.03), h, h + 0.032, z + sz * (hd - 0.03), z + sz * (hd + 0.03), foot_mat)
+    for sx in (-1, 1):
+        rx = x + sx * (hw - 0.055)
+        B(bm, rx - 0.042, rx + 0.042, 0.0, 0.022, z - hd + 0.01, z + hd - 0.01, foot_mat)
+        B(bm, rx - 0.042, rx + 0.042, y_floor - 0.025, y_floor, z - hd + 0.01, z + hd - 0.01, foot_mat)
+    # Recessed steel bottom pan.
+    B(bm, x - hw, x + hw, y_floor, y_floor + 0.036, z - hd, z + hd, wall_mat)
+    # Four hollow side walls (open top!).
+    B(bm, x - hw, x + hw, y_floor, h, z - hd, z - hd + t, wall_mat)
+    B(bm, x - hw, x + hw, y_floor, h, z + hd - t, z + hd, wall_mat)
+    B(bm, x - hw, x - hw + t, y_floor, h, z - hd + t, z + hd - t, wall_mat)
+    B(bm, x + hw - t, x + hw, y_floor, h, z - hd + t, z + hd - t, wall_mat)
+    # Heavy rolled box-channel top rim flange around all four top edges.
+    rim = 0.048
+    B(bm, x - hw - 0.02, x + hw + 0.02, h - 0.042, h + 0.008, z - hd - 0.02, z - hd + rim, wall_mat, bevel=0.004)
+    B(bm, x - hw - 0.02, x + hw + 0.02, h - 0.042, h + 0.008, z + hd - rim, z + hd + 0.02, wall_mat, bevel=0.004)
+    B(bm, x - hw - 0.02, x - hw + rim, h - 0.042, h + 0.008, z - hd + rim, z + hd - rim, wall_mat, bevel=0.004)
+    B(bm, x + hw - rim, x + hw + 0.02, h - 0.042, h + 0.008, z - hd + rim, z + hd - rim, wall_mat, bevel=0.004)
+    # Lower perimeter base rail flange.
+    B(bm, x - hw - 0.015, x + hw + 0.015, y_floor, y_floor + 0.045, z - hd - 0.015, z - hd, wall_mat)
+    B(bm, x - hw - 0.015, x + hw + 0.015, y_floor, y_floor + 0.045, z + hd, z + hd + 0.015, wall_mat)
+    B(bm, x - hw - 0.015, x - hw, y_floor, y_floor + 0.045, z - hd, z + hd, wall_mat)
+    B(bm, x + hw, x + hw + 0.015, y_floor, y_floor + 0.045, z - hd, z + hd, wall_mat)
+    # Vertical stamped corrugation ribs along all four exterior walls.
+    rib_y0, rib_y1 = y_floor + 0.055, h - 0.055
+    nx = max(3, int(round(w / 0.145)))
+    for i in range(nx):
+        rx = x - hw + (i + 0.5) * (w / nx)
+        B(bm, rx - 0.028, rx + 0.028, rib_y0, rib_y1, z - hd - 0.022, z - hd, wall_mat)
+        B(bm, rx - 0.028, rx + 0.028, rib_y0, rib_y1, z + hd, z + hd + 0.022, wall_mat)
+    nz = max(3, int(round(d / 0.145)))
+    for i in range(nz):
+        rz = z - hd + (i + 0.5) * (d / nz)
+        B(bm, x - hw - 0.022, x - hw, rib_y0, rib_y1, rz - 0.028, rz + 0.028, wall_mat)
+        B(bm, x + hw, x + hw + 0.022, rib_y0, rib_y1, rz - 0.028, rz + 0.028, wall_mat)
+    # Horizontal mid-height stiffening rib belt.
+    ym = (y_floor + h) * 0.5
+    B(bm, x - hw - 0.025, x + hw + 0.025, ym - 0.022, ym + 0.022, z - hd - 0.025, z - hd, wall_mat)
+    B(bm, x - hw - 0.025, x + hw + 0.025, ym - 0.022, ym + 0.022, z + hd, z + hd + 0.025, wall_mat)
+    B(bm, x - hw - 0.025, x - hw, ym - 0.022, ym + 0.022, z - hd, z + hd, wall_mat)
+    B(bm, x + hw, x + hw + 0.025, ym - 0.022, ym + 0.022, z - hd, z + hd, wall_mat)

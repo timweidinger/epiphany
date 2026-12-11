@@ -108,9 +108,13 @@
    "plant_floor_office_lid",
    "plant_floor_oil_stains",
    "plant_floor_finished_parts",
+   "plant_floor_bin_parts",
    "plant_floor_press_buttons",
    "plant_floor_press_estops",
    "plant_floor_office_papers",
+   "plant_floor_office_calendar",
+   "plant_floor_office_ceiling_trim",
+   "plant_floor_office_pushpins",
    "plant_floor_office_wall_things",
    "plant_floor_office_clock_face",
    "plant_floor_office_clock_hands",
@@ -213,12 +217,12 @@
     -36.0
    ],
    [
-    -6.0,
+    -7.25,
     7.85,
     -36.0
    ],
    [
-    6.0,
+    7.75,
     7.85,
     -36.0
    ],
