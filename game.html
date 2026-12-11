@@ -1438,6 +1438,7 @@ body.epiProShot #crosshair { opacity: 0 !important; } /* the prologue's flyer cl
 @media (pointer: coarse) { #proShotBack .epiKbd, #proShotBack .proShotSep { display: none; } #proShotBack { min-height: 36px; padding: 0 14px; font-size: 13px; } }
 body.workbenchActive #taskPlace, body.stationActive #taskPlace, body.epiCinematic #taskPlace, body.fpPaused #taskPlace, body.fpSettingsOpen #taskPlace,
 body.workbenchActive #wayArrow, body.stationActive #wayArrow, body.epiCinematic #wayArrow, body.fpPaused #wayArrow, body.fpSettingsOpen #wayArrow { opacity: 0 !important; }
+body.workbenchActive #wayArrow, body.stationActive #wayArrow { display: none !important; }
 body.workbenchActive #taskWord, body.stationActive #taskWord, body.epiCinematic #taskWord, body.fpPaused #taskWord, body.fpSettingsOpen #taskWord, body:has(#hud .epiNav.open) #taskWord { opacity: 0 !important; }
 @media (min-width: 1800px) and (min-height: 1000px) { body.actsLocked #taskWord { font-size: 17px; } }
 /* Desktop has Esc for the pause sheet; only touch keeps the menu button, and it opens the same sheet. */
@@ -1482,10 +1483,127 @@ body.actsLocked #shipPanel #btnPackShip { width: auto !important; min-width: 120
   body.actsLocked .stationKeys { display: flex; }
   body.actsLocked #btnRunDyno, body.actsLocked #btnCloseDyno, body.actsLocked #btnCloseShip { display: none !important; }
 }
-/* The call plays as subtitles, so the panel keeps only the offer and its button. */
-body.actsLocked #phoneCallView > .specCard,
-body.actsLocked #poOfferCard .kpiGrid { display: none !important; }
+/* The call plays as subtitles, so the panel keeps the PO offer and its action buttons. */
+body.actsLocked #phoneCallView > .specCard { display: none !important; }
 body.actsLocked #hud:has(#phonePanel:not(.hidden) #phoneCallView:not(.hidden)) #subtitleBar:not(.hidden) { display: block; }
+body.act1EndingOpen #subtitleBar,
+body.act1EndingOpen #noticeLine,
+body:has(#act1Ending:not(.hidden)) #subtitleBar,
+body:has(#act1Ending:not(.hidden)) #noticeLine { display: none !important; }
+/* Distinct, readable disabled state on phone conversation buttons while Arthur Vance speaks. */
+#phoneCallView #btnNextCallLine:disabled,
+#phoneCallView #btnAcceptPO:disabled {
+  opacity: 0.92;
+  background: rgba(24, 31, 41, 0.92);
+  border-color: rgba(214, 164, 86, 0.32);
+  color: #aeb8c6;
+  box-shadow: none;
+  cursor: wait;
+}
+#phoneCallView #btnNextCallLine:disabled::before,
+#phoneCallView #btnAcceptPO:disabled::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+#poOfferCard .poSubline {
+  margin: 4px 0 8px;
+  font: 600 12px/1.35 var(--font-mono);
+  color: #e9dec8;
+}
+/* Compact Workbench Step Badge (visible under actsLocked so the player always knows the active step). */
+#benchStepBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(11, 15, 21, 0.82);
+  border: 1px solid rgba(214, 164, 86, 0.34);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(8px);
+  font: 600 12px/1.2 var(--font-ui, 'Inter', system-ui, sans-serif);
+  color: #f3ede2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#benchStepBadge .stepNum {
+  font: 700 11px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  color: var(--amber-hi);
+}
+#benchStepBadge .stepSep { opacity: 0.45; }
+#benchStepBadge .stepPart { color: #eef2f6; font-weight: 600; }
+body.actsLocked #benchStepBadge { order: 1; }
+/* Compact Bottom-Center Thermal Dyno Live Telemetry Strip (visible at Dyno station even under actsLocked). */
+#dynoTelemetryBar {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 28;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(10, 14, 20, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+  white-space: nowrap;
+}
+#dynoTelemetryBar.hidden,
+body:not(.dynoActive) #dynoTelemetryBar,
+body.fpPaused #dynoTelemetryBar,
+body.fpSettingsOpen #dynoTelemetryBar { display: none !important; }
+#dynoTelemetryBar .dtCell {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+#dynoTelemetryBar .dtCell span {
+  font: 700 10px/1 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8f9cad;
+}
+#dynoTelemetryBar .dtCell b {
+  font: 700 14px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: #f4efe4;
+}
+#dynoTelemetryBar .dtCell.temp b { color: #f6ba63; }
+#dynoTelemetryBar .dtCell.temp.hot b { color: #ff8e47; }
+#dynoTelemetryBar .dtCell.temp.locked b { color: #5fe0a5; }
+#dynoTelemetryBar .dtCell.leak b { color: #6ee7b7; }
+#dynoTelemetryBar .dtDiv {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.14);
+}
+#dynoTelemetryBar .dtBadge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font: 700 11px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f2cf8d;
+  background: rgba(214, 164, 86, 0.14);
+  border: 1px solid rgba(214, 164, 86, 0.38);
+}
+#dynoTelemetryBar .dtBadge.locked {
+  color: #081c12;
+  background: linear-gradient(180deg, #6de6ad 0%, #39b87c 100%);
+  border-color: rgba(145, 245, 198, 0.8);
+  box-shadow: 0 0 14px rgba(68, 214, 146, 0.36);
+}
+body.dynoActive .epiR-bottom { bottom: 72px; }
 body.actsLocked #partSpecCard .partName { margin-bottom: 0; }
 body.actsLocked .epiR-dock { bottom: auto; max-height: calc(100vh - var(--epi-row2) - var(--epi-pad)); }
 @media (max-width: 699px) {
@@ -1757,6 +1875,15 @@ window.EPI_BOOT = (function () {
   <div class="epiR-br"><button id="btnTouchInteract" class="btnPrimary" type="button">Interact</button></div>
 
   <div id="crosshair"></div>
+  <div id="dynoTelemetryBar" class="hidden" role="status" aria-live="polite">
+    <div class="dtCell temp" id="dynoHudTempCell"><span>TEMP</span><b id="dynoHudTemp">22.0 &deg;C</b></div>
+    <div class="dtDiv"></div>
+    <div class="dtCell"><span>STROKE</span><b id="dynoHudStroke">0.0 mm</b></div>
+    <div class="dtDiv"></div>
+    <div class="dtCell leak"><span>LEAK</span><b id="dynoHudLeak">0.0 sccm</b></div>
+    <div class="dtDiv"></div>
+    <span class="dtBadge" id="dynoHudBadge">TARGET 82.0 &deg;C</span>
+  </div>
   <div class="epiR-bottom">
     <div id="noticeLine" class="hidden"></div>
     <div id="controlsCard" class="hidden" role="status"></div>
@@ -1775,6 +1902,7 @@ window.EPI_BOOT = (function () {
       <h2>ThermoLock-82 Assembly</h2>
       <button class="btnGhost" id="btnCloseBench" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
     </div>
+    <div id="benchStepBadge" aria-live="polite"><span class="stepNum" id="benchStepNum">Step 1 / 20</span><span class="stepSep">-</span><span class="stepPart" id="benchStepPart">Main 3-Way Valve Housing</span></div>
     <div class="subTabs" id="subTabs"></div>
     <div class="benchTelemetryGrid" id="benchTelemetryGrid">
       <div class="benchTelTile amber"><span>Tolerance</span><b id="benchTelTol">+/- 0.015 mm</b></div>
@@ -1861,7 +1989,8 @@ window.EPI_BOOT = (function () {
         <div id="callTranscript" style="font-size:13px;line-height:1.5;color:#eef2f6;"></div>
       </div>
       <div id="poOfferCard" class="eurekaBanner hidden">
-        <h3>First Pilot Purchase Order</h3>
+        <h3>Meridian Auto - Detroit | Pilot PO</h3>
+        <div class="poSubline">ThermoLock-82 | 12 pilot units @ $145 each = $1,740</div>
         <div class="kpiGrid" style="margin:6px 0;">
           <div class="kpiTile amber"><span>Order Volume</span><b>12 Units</b></div>
           <div class="kpiTile green"><span>Total Value</span><b>$1,740</b></div>
@@ -2325,6 +2454,34 @@ window.EPI_BOOT = (function () {
         synthTone(340, 0.07, "triangle", 0.08, 180);
       } else if (key === "sfx_box_pack" || key === "sfx_door_sleep") {
         synthTone(190, 0.16, "triangle", 0.08, 110);
+      } else if (key === "sfx_gauge_tap") {
+        // Crisp borosilicate gauge lens glass tap + warm brass bezel micro-resonance.
+        synthTone(2680, 0.028, "sine", 0.065, 2240);
+        setTimeout(function () { synthTone(1420, 0.045, "triangle", 0.032, 1180); }, 14);
+      } else if (key === "sfx_tape_zip") {
+        // Crisp packing-tape unroll zip across corrugated cardboard seam.
+        try {
+          if (ctx && !muted) {
+            const dur = 0.36;
+            const bufLen = Math.max(1, Math.floor(ctx.sampleRate * dur));
+            const noiseBuf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+            const ch = noiseBuf.getChannelData(0);
+            for (let ni = 0; ni < bufLen; ni++) ch[ni] = (Math.random() * 2 - 1) * (0.45 + 0.55 * Math.sin(ni * 0.045));
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = "bandpass";
+            bp.frequency.setValueAtTime(1850, ctx.currentTime);
+            bp.frequency.exponentialRampToValueAtTime(3400, ctx.currentTime + dur * 0.85);
+            bp.Q.value = 1.9;
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.001, ctx.currentTime);
+            g.gain.linearRampToValueAtTime(0.065, ctx.currentTime + 0.03);
+            g.gain.exponentialRampToValueAtTime(0.0008, ctx.currentTime + dur);
+            src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            src.start();
+          }
+        } catch (_) {}
       } else {
         synthTone(660, 0.04, "sine", 0.04, 520);
       }
@@ -3110,6 +3267,9 @@ window.EPI_BOOT = (function () {
   let subtitleTimer = null, subtitleIsNotice = false;
   // ms: how long the line plays. Without it, a reading-time estimate of 65 ms per character, 4 s minimum.
   function showSubtitle(speaker, text, ms) {
+    if (document.body.classList.contains("act1EndingOpen")) return;
+    const endingEl = document.getElementById("act1Ending");
+    if (endingEl && !endingEl.classList.contains("hidden")) return;
     const bar = document.getElementById("subtitleBar");
     subtitleIsNotice = false;
     document.getElementById("subSpeaker").textContent = speaker || "";
@@ -3153,6 +3313,7 @@ window.EPI_BOOT = (function () {
   function controlsCardBlocked(kind) {
     if (hudCinematic || customCamOverride || act1CloseUp) return true;
     if (document.body.classList.contains("epi-loading") || document.body.classList.contains("epiProShot")) return true;
+    if (kind === "walk" && (state.day >= 2 || state.phase === "morning_ringing" || state.phase === "phone_call" || state.phase === "act1_complete")) return true;
     if (kind === "walk" && (cameraMode !== "fp" || FP.isFocused())) return true;
     if (kind === "bench" && cameraMode !== "workbench") return true;
     if (state.phase === "prologue") {
@@ -3587,6 +3748,7 @@ window.EPI_BOOT = (function () {
       if (dynoBubblesMesh.material) dynoBubblesMesh.material.dispose();
       dynoBubblesMesh = null;
     }
+    if (typeof disposeStationFx === "function") disposeStationFx();
     if (lookdevPipeline) {
       lookdevPipeline.dispose();
       lookdevPipeline = null;
@@ -3631,7 +3793,10 @@ window.EPI_BOOT = (function () {
     redTool: new THREE.MeshStandardMaterial({ color: 0x9b2c25, metalness: 0.5, roughness: 0.38 }),
     blueBin: new THREE.MeshStandardMaterial({ color: 0x265480, metalness: 0.15, roughness: 0.55 }),
     glass: new THREE.MeshPhysicalMaterial({ color: 0xd8f0ff, metalness: 0.05, roughness: 0.08, transmission: 0.65, transparent: true, opacity: 0.48 }),
-    coolant: new THREE.MeshStandardMaterial({ color: 0x2be38a, emissive: 0x0e6e42, emissiveIntensity: 0.65, roughness: 0.18, metalness: 0.1 })
+    coolant: new THREE.MeshStandardMaterial({ color: 0x2be38a, emissive: 0x0e6e42, emissiveIntensity: 0.65, roughness: 0.18, metalness: 0.1 }),
+    paraffinWax: window.EPIPHANY_ACT1_MATERIALS && window.EPIPHANY_ACT1_MATERIALS.createParaffinWaxMaterial
+      ? window.EPIPHANY_ACT1_MATERIALS.createParaffinWaxMaterial(THREE, { name: "Mat_Thermal_Paraffin_Wax" })
+      : new THREE.MeshPhysicalMaterial({ name: "Mat_Thermal_Paraffin_Wax", color: 0xc99156, metalness: 0.0, roughness: 0.36, ior: 1.44, transmission: 0.28, thickness: 0.014, emissive: 0x000000, emissiveIntensity: 0.0 })
   };
 
   // ===================== Garage lighting: the canonical fixtures in garage_lighting.js =====================
@@ -3812,6 +3977,222 @@ window.EPI_BOOT = (function () {
     impulseApplied: false,
     fluidScaleY: 1.0
   };
+
+  // Living Thermal Dyno Rig FX: heater block glow coil + warm localized point light, borosilicate condensation,
+  // gentle vent micro-steam wisps above 78 C, pump micro-vibration, hydraulic 82 C kick, and Bourdon gauge glass tap.
+  const dynoBorosilicateMats = [];
+  let glbDynoRig = null;
+  let glbDynoRigRestPos = null;
+  const glbDynoHoseMeshes = [];
+  const dynoGaugeCenterWorld = new THREE.Vector3(-0.698, 1.068, -2.326);
+  let dynoKickTimer = 0;
+  let dynoGaugeTapCount = 0;
+  let dynoGaugeTapDir = 1;
+  let dynoHeaterHeat = 0;
+  let dynoCondensation = 0;
+  let dynoSteamFactor = 0;
+
+  const dynoHeaterGroup = new THREE.Group();
+  dynoHeaterGroup.name = "dyno_heater_glow";
+  dynoHeaterGroup.position.set(-0.804, 0.968, -2.356);
+  const dynoHeaterCoilMat = new THREE.MeshStandardMaterial({
+    color: 0x3b1e16,
+    emissive: 0xd92a06,
+    emissiveIntensity: 0.0,
+    roughness: 0.42,
+    metalness: 0.55
+  });
+  const dynoHeaterCoilGeo = new THREE.TorusGeometry(0.0398, 0.0026, 10, 36);
+  const dynoHeaterCoilA = new THREE.Mesh(dynoHeaterCoilGeo, dynoHeaterCoilMat);
+  dynoHeaterCoilA.rotation.x = Math.PI / 2;
+  dynoHeaterCoilA.position.y = 0.004;
+  const dynoHeaterCoilB = new THREE.Mesh(dynoHeaterCoilGeo, dynoHeaterCoilMat);
+  dynoHeaterCoilB.rotation.x = Math.PI / 2;
+  dynoHeaterCoilB.position.y = -0.008;
+  const dynoHeaterHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xe63c0e,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  const dynoHeaterHaloGeo = new THREE.CylinderGeometry(0.043, 0.045, 0.030, 28, 1, true);
+  const dynoHeaterHalo = new THREE.Mesh(dynoHeaterHaloGeo, dynoHeaterHaloMat);
+  dynoHeaterGroup.add(dynoHeaterCoilA, dynoHeaterCoilB, dynoHeaterHalo);
+  const dynoHeaterLight = new THREE.PointLight(0xff4410, 0.0, 0.24, 2.0);
+  dynoHeaterLight.position.set(0.0, -0.006, 0.032);
+  dynoHeaterGroup.add(dynoHeaterLight);
+  scene.add(dynoHeaterGroup);
+
+  // Pre-allocated pool of 14 soft micro-steam wisps rising from the top vent cap above 78 C (zero runtime allocations).
+  const DYNO_STEAM_COUNT = 14;
+  const dynoSteamTex = (function () {
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 64;
+    const g = c.getContext("2d");
+    const rad = g.createRadialGradient(32, 32, 3, 32, 32, 30);
+    rad.addColorStop(0.0, "rgba(232, 240, 238, 0.72)");
+    rad.addColorStop(0.45, "rgba(218, 228, 226, 0.30)");
+    rad.addColorStop(1.0, "rgba(200, 214, 212, 0.0)");
+    g.fillStyle = rad;
+    g.fillRect(0, 0, 64, 64);
+    const tx = new THREE.CanvasTexture(c);
+    tx.colorSpace = THREE.SRGBColorSpace;
+    return tx;
+  })();
+  const dynoSteamGroup = new THREE.Group();
+  dynoSteamGroup.name = "dyno_vent_steam";
+  dynoSteamGroup.position.set(-0.804, 1.186, -2.356);
+  dynoSteamGroup.visible = false;
+  const dynoSteamWisps = [];
+  for (let si = 0; si < DYNO_STEAM_COUNT; si++) {
+    const mat = new THREE.SpriteMaterial({
+      map: dynoSteamTex,
+      color: 0xe6f0ec,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.renderOrder = 6;
+    dynoSteamGroup.add(sp);
+    dynoSteamWisps.push({
+      sprite: sp,
+      mat: mat,
+      phase: si / DYNO_STEAM_COUNT,
+      driftX: Math.cos(si * 2.39996) * 0.011,
+      driftZ: Math.sin(si * 2.39996) * 0.011,
+      swirl: (si % 2 === 0 ? 1 : -1) * (1.4 + (si % 4) * 0.35),
+      speed: 0.34 + (si % 5) * 0.055
+    });
+  }
+  scene.add(dynoSteamGroup);
+
+  const _gaugeRayClosest = new THREE.Vector3();
+  const _gaugeCenterTmp = new THREE.Vector3();
+  function hitDynoGaugeGlass(ray) {
+    if (!ray) return false;
+    if (glbDynoNeedle && glbGarageLoaded) {
+      glbDynoNeedle.getWorldPosition(_gaugeCenterTmp);
+    } else if (typeof gaugeFace !== "undefined" && gaugeFace) {
+      gaugeFace.getWorldPosition(_gaugeCenterTmp);
+    } else {
+      _gaugeCenterTmp.copy(dynoGaugeCenterWorld);
+    }
+    ray.closestPointToPoint(_gaugeCenterTmp, _gaugeRayClosest);
+    return _gaugeRayClosest.distanceTo(_gaugeCenterTmp) <= 0.056;
+  }
+  function tapDynoGauge() {
+    dynoGaugeTapCount++;
+    dynoGaugeTapDir = -dynoGaugeTapDir;
+    dynoNeedlePhysics.vel += dynoGaugeTapDir * 1.35;
+    AudioMgr.playSfx("sfx_gauge_tap");
+  }
+
+  // Dynamic 3D shaded cream coiled handset cord rendered while the wall phone handset is lifted off the cradle.
+  const PHONE_CORD_PTS = 88;
+  const PHONE_CORD_SEGS = PHONE_CORD_PTS - 1;
+  const phoneCallCordGeo = new THREE.CylinderGeometry(0.0021, 0.0021, 1.0, 7, 1);
+  const phoneCallCordMat = new THREE.MeshStandardMaterial({ color: 0xc8bfa9, roughness: 0.46, metalness: 0.04 });
+  const phoneCallCord = new THREE.InstancedMesh(phoneCallCordGeo, phoneCallCordMat, PHONE_CORD_SEGS);
+  phoneCallCord.name = "prop_phone_call_cord";
+  phoneCallCord.visible = false;
+  phoneCallCord.frustumCulled = false;
+  phoneCallCord.castShadow = true;
+  phoneCallCord.receiveShadow = true;
+  scene.add(phoneCallCord);
+  const phoneCordAnchorWorld = new THREE.Vector3(1.452, 1.440, -3.065);
+  const _cordStart = new THREE.Vector3();
+  const _cordEnd = new THREE.Vector3();
+  const _cordMid = new THREE.Vector3();
+  const _cordTan = new THREE.Vector3();
+  const _cordSide = new THREE.Vector3();
+  const _cordUp = new THREE.Vector3(0, 1, 0);
+  const _cordBinorm = new THREE.Vector3();
+  const _cordPrev = new THREE.Vector3();
+  const _cordCur = new THREE.Vector3();
+  const _cordSegDir = new THREE.Vector3();
+  const _cordSegQ = new THREE.Quaternion();
+  const _cordSegMat = new THREE.Matrix4();
+  const _cordSegScale = new THREE.Vector3();
+  const _cordSegMid = new THREE.Vector3();
+
+  function updatePhoneCallCord(handsetObj, liftAmt) {
+    if (!phoneCallCord || !handsetObj || liftAmt <= 0.01) {
+      if (phoneCallCord) phoneCallCord.visible = false;
+      return;
+    }
+    handsetObj.updateWorldMatrix(true, false);
+    _cordStart.copy(phoneCordAnchorWorld);
+    _cordEnd.set(0, -0.095, 0.002).applyMatrix4(handsetObj.matrixWorld);
+    _cordMid.lerpVectors(_cordStart, _cordEnd, 0.5);
+    _cordMid.y -= 0.095 + 0.055 * (1 - liftAmt);
+    _cordMid.z += 0.032;
+    const coils = 18;
+    for (let i = 0; i < PHONE_CORD_PTS; i++) {
+      const u = i / (PHONE_CORD_PTS - 1);
+      const omt = 1 - u;
+      const bx = omt * omt * _cordStart.x + 2 * omt * u * _cordMid.x + u * u * _cordEnd.x;
+      const by = omt * omt * _cordStart.y + 2 * omt * u * _cordMid.y + u * u * _cordEnd.y;
+      const bz = omt * omt * _cordStart.z + 2 * omt * u * _cordMid.z + u * u * _cordEnd.z;
+      _cordTan.set(
+        2 * omt * (_cordMid.x - _cordStart.x) + 2 * u * (_cordEnd.x - _cordMid.x),
+        2 * omt * (_cordMid.y - _cordStart.y) + 2 * u * (_cordEnd.y - _cordMid.y),
+        2 * omt * (_cordMid.z - _cordStart.z) + 2 * u * (_cordEnd.z - _cordMid.z)
+      ).normalize();
+      _cordSide.crossVectors(_cordTan, _cordUp);
+      if (_cordSide.lengthSq() < 1e-4) _cordSide.set(1, 0, 0);
+      _cordSide.normalize();
+      _cordBinorm.crossVectors(_cordTan, _cordSide).normalize();
+      const env = Math.min(1, u / 0.08, (1 - u) / 0.08);
+      const r = 0.0062 * env;
+      const th = u * Math.PI * 2 * coils;
+      _cordCur.set(
+        bx + (_cordSide.x * Math.cos(th) + _cordBinorm.x * Math.sin(th)) * r,
+        by + (_cordSide.y * Math.cos(th) + _cordBinorm.y * Math.sin(th)) * r,
+        bz + (_cordSide.z * Math.cos(th) + _cordBinorm.z * Math.sin(th)) * r
+      );
+      if (i > 0) {
+        _cordSegDir.subVectors(_cordCur, _cordPrev);
+        const segLen = Math.max(0.0005, _cordSegDir.length());
+        _cordSegMid.addVectors(_cordPrev, _cordCur).multiplyScalar(0.5);
+        _cordSegQ.setFromUnitVectors(_cordUp, _cordSegDir.multiplyScalar(1 / segLen));
+        _cordSegScale.set(1, segLen * 1.18, 1);
+        _cordSegMat.compose(_cordSegMid, _cordSegQ, _cordSegScale);
+        phoneCallCord.setMatrixAt(i - 1, _cordSegMat);
+      }
+      _cordPrev.copy(_cordCur);
+    }
+    phoneCallCord.instanceMatrix.needsUpdate = true;
+    phoneCallCord.visible = true;
+  }
+
+  function disposeStationFx() {
+    if (dynoHeaterGroup.parent) dynoHeaterGroup.parent.remove(dynoHeaterGroup);
+    dynoHeaterCoilGeo.dispose();
+    dynoHeaterCoilMat.dispose();
+    dynoHeaterHaloGeo.dispose();
+    dynoHeaterHaloMat.dispose();
+    if (dynoSteamGroup.parent) dynoSteamGroup.parent.remove(dynoSteamGroup);
+    for (let si = 0; si < dynoSteamWisps.length; si++) dynoSteamWisps[si].mat.dispose();
+    dynoSteamTex.dispose();
+    if (phoneCallCord.parent) phoneCallCord.parent.remove(phoneCallCord);
+    phoneCallCordGeo.dispose();
+    phoneCallCordMat.dispose();
+    if (typeof cueMatRing !== "undefined" && cueMatRing) {
+      if (cueMatRing.parent) cueMatRing.parent.remove(cueMatRing);
+      if (cueMatRing.geometry) cueMatRing.geometry.dispose();
+      if (cueMatRing.material) cueMatRing.material.dispose();
+    }
+    if (MAT.paraffinWax) {
+      if (MAT.paraffinWax.userData && Array.isArray(MAT.paraffinWax.userData.textures)) {
+        MAT.paraffinWax.userData.textures.forEach(function (tx) { if (tx && tx.dispose) tx.dispose(); });
+      }
+      MAT.paraffinWax.dispose();
+    }
+  }
 
   const glbWindowGlassMats = [];
 
@@ -4440,11 +4821,14 @@ window.EPI_BOOT = (function () {
         g.add(barb);
       }
     } else if (idx === 5) {
-      // Thermal Wax Element Cup (Deep-drawn C26000 Brass capsule)
+      // Thermal Wax Element Cup (Deep-drawn C26000 Brass capsule + realistic copper-paraffin wax charge)
       const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.012, 0.042, 24), MAT.brass);
       const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.006, 24), MAT.brass);
       rim.position.y = 0.018;
-      g.add(cup, rim);
+      const waxCore = new THREE.Mesh(new THREE.CylinderGeometry(0.0115, 0.0110, 0.009, 24), MAT.paraffinWax);
+      waxCore.name = "part_05_wax_charge";
+      waxCore.position.y = 0.019;
+      g.add(cup, rim, waxCore);
     } else if (idx === 6) {
       // EPDM Actuator Diaphragm Boot
       const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.016, 0.022, 20), MAT.epdm);
@@ -5217,6 +5601,15 @@ window.EPI_BOOT = (function () {
   cueShells.name = "assembly_cue_glow";
   scene.add(cueShells);
   let cueShellSrc = null;
+  // Crisp flat ring on the silicone mat directly under the active unseated tray part for clear small-part readability.
+  const cueMatRingMat = new THREE.MeshBasicMaterial({ color: CUE_COLOR, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
+  const cueMatRing = new THREE.Mesh(new THREE.RingGeometry(0.017, 0.021, 36), cueMatRingMat);
+  cueMatRing.name = "assembly_cue_mat_ring";
+  cueMatRing.rotation.x = -Math.PI / 2;
+  cueMatRing.position.set(0, 0.9065, -2.48);
+  cueMatRing.renderOrder = 3;
+  cueMatRing.visible = false;
+  partsLayer.add(cueMatRing);
   // The arrow: a short shaft and head outside the hole, pointing in along its axis.
   const cueArrowMat = new THREE.MeshBasicMaterial({ color: CUE_COLOR, transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false });
   const cueArrow = new THREE.Group();
@@ -5335,8 +5728,12 @@ window.EPI_BOOT = (function () {
     cueBoost = Math.max(0, cueBoost - dt / 0.9);
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 1000 * Math.PI * 2); // dim to full about once a second
     const glow = cueFade * Math.min(1, (cueHover ? 1 : 0.3 + 0.7 * pulse) + cueBoost * 0.8);
-    // Under the cursor it holds full and widens.
-    cueShellMat.uniforms.width.value = cueHover ? CUE_RIM_HOVER_W : CUE_RIM_W;
+    // Scale rim width cleanly to part size so small rings, springs and pins stay crisp instead of bloating.
+    const tgtHold = handsOn && target !== null && target !== undefined ? handsOn.holdables.get(target) : null;
+    const baseRimW = tgtHold && typeof tgtHold.radius === "number"
+      ? Math.max(0.0014, Math.min(0.0036, tgtHold.radius * 0.14))
+      : CUE_RIM_W;
+    cueShellMat.uniforms.width.value = cueHover ? baseRimW * 1.38 : baseRimW;
 
     // The glow on the target, wherever it is.
     if (cue.glow) setCueShells(packObj || cueTargetObject(target));
@@ -5348,22 +5745,42 @@ window.EPI_BOOT = (function () {
       sh.userData.src.updateWorldMatrix(true, false);
       sh.matrix.copy(sh.userData.src.matrixWorld);
     }
+    // Crisp flat halo ring directly under the active unseated tray part on the silicone mat.
+    const showMatRing = !!(cue.glow && !packObj && typeof target === "number" && id === null && !handsOnSettling() && TRAY_SLOTS[target] && state.installedParts.indexOf(target) === -1);
+    cueMatRing.visible = showMatRing && glow > 0.01;
+    if (cueMatRing.visible) {
+      const slot = TRAY_SLOTS[target];
+      cueMatRing.position.set(slot.x, 0.9068, slot.z);
+      const rScale = tgtHold && typeof tgtHold.radius === "number"
+        ? Math.max(0.75, Math.min(2.35, (tgtHold.radius * 1.35) / 0.018))
+        : 1.0;
+      cueMatRing.scale.setScalar(rScale * (0.97 + 0.05 * pulse));
+      cueMatRingMat.opacity = glow * 0.72;
+    }
     setCueLabel(typeof target === "number" && cue.glow ? target : 0);
     trayLabelCueMat.emissiveIntensity = 0.15 + 0.5 * glow;
 
-    // The seat: an outline of the part where it goes, and the arrow along the way in.
+    // Keep the top bench step pill in sync with vise/wrench sub-steps without unnecessary DOM writes.
+    if (cameraMode === "workbench") syncBenchStepBadge(target);
+
+    // The seat: an outline of the part where it goes, and the insertion arrow only while actively carrying a part/tool.
+    // Hiding cueArrow when nothing is held prevents any stray floating blue arrow over slot 11 or the empty vise.
+    const showSeatArrow = !!(cue.arrow && id !== null && id === target);
     if (cue.outline && target !== handsGhostIdx) rebuildHandsGhost(target);
     handsGhost.visible = cue.outline || (handsGhost.visible && cueSeatFade > 0.01);
     handsGhostMat.opacity = cueSeatFade * (0.45 + 0.55 * pulse);
-    if (cue.arrow) {
+    if (showSeatArrow) {
       const f = handsOn.fits.get(target);
       if (f) {
         cueArrow.position.copy(f.seatPos).addScaledVector(f.axis, (typeof target === "number" ? cueSeatReach(target, f.axis) : 0.012) + 0.004);
         cueArrow.quaternion.setFromUnitVectors(_cueY, f.axis);
       }
+      cueArrow.visible = true;
+      cueArrowMat.opacity = cueSeatFade * (0.45 + 0.55 * pulse);
+    } else {
+      cueArrow.visible = false;
+      cueArrowMat.opacity = 0;
     }
-    cueArrow.visible = !!(cue.arrow || (cueArrow.visible && cueSeatFade > 0.01));
-    cueArrowMat.opacity = cueSeatFade * (0.45 + 0.55 * pulse);
 
     // About 20 s with nothing in hand and nothing done: David names what comes next, once for each step.
     const idle = !packObj && cue.glow && id === null && !handsOn.isBusy();
@@ -5738,6 +6155,9 @@ window.EPI_BOOT = (function () {
     // Coolant and its sight glass come from act1_materials.js: a transmissive liquid inside a reflective glass shell.
     if (window.EPIPHANY_ACT1_MATERIALS && (nm.indexOf("borosilicate") !== -1 || nm.indexOf("acrylic_tube") !== -1)) {
       return window.EPIPHANY_ACT1_MATERIALS.createThinGlassMaterial(THREE, { name: mat.name });
+    }
+    if (window.EPIPHANY_ACT1_MATERIALS && window.EPIPHANY_ACT1_MATERIALS.createParaffinWaxMaterial && (nm.indexOf("wax") !== -1 || nm.indexOf("paraffin") !== -1)) {
+      return window.EPIPHANY_ACT1_MATERIALS.createParaffinWaxMaterial(THREE, { name: mat.name });
     }
     if (window.EPIPHANY_ACT1_MATERIALS && nm.indexOf("dyno_fluid") !== -1) {
       return window.EPIPHANY_ACT1_MATERIALS.createCoolantMaterial(THREE, { name: mat.name, thickness: 0.05 });
@@ -6292,7 +6712,10 @@ window.EPI_BOOT = (function () {
           glbDynoFluid.traverse(function (c) { if (c.isMesh) c.renderOrder = 0; });
         }
         // The pressure gauge is its own node (prop_dyno_gauge); its lens needs the same glass render order
-        [root.getObjectByName("prop_dyno_rig"), root.getObjectByName("prop_dyno_gauge")].forEach(function (dynoObjTmp) {
+        dynoBorosilicateMats.length = 0;
+        glbDynoHoseMeshes.length = 0;
+        glbDynoRig = root.getObjectByName("prop_dyno_rig") || null;
+        [glbDynoRig, root.getObjectByName("prop_dyno_gauge")].forEach(function (dynoObjTmp) {
           if (!dynoObjTmp) return;
           dynoObjTmp.traverse(function (c) {
             if (c.isMesh && c.material) {
@@ -6301,9 +6724,13 @@ window.EPI_BOOT = (function () {
                 const mLow = (ms[mi] && ms[mi].name ? ms[mi].name : "").toLowerCase();
                 if (mLow.indexOf("borosilicate_inner") !== -1) {
                   c.renderOrder = 2;
+                  if (dynoBorosilicateMats.indexOf(ms[mi]) === -1) dynoBorosilicateMats.push(ms[mi]);
                 } else if (mLow.indexOf("borosilicate") !== -1) {
                   // Outer borosilicate cylinder renders AFTER inner wall, refracting the opaque emerald fluid + bubbles captured in transmissionRenderTarget!
                   c.renderOrder = 3;
+                  if (dynoBorosilicateMats.indexOf(ms[mi]) === -1) dynoBorosilicateMats.push(ms[mi]);
+                } else if (mLow.indexOf("braided_steel") !== -1) {
+                  if (glbDynoHoseMeshes.indexOf(c) === -1) glbDynoHoseMeshes.push(c);
                 } else if (mLow.indexOf("dyno_fluid") !== -1 || mLow.indexOf("dyno_meniscus") !== -1) {
                   c.renderOrder = 0;
                 } else if (mLow.indexOf("gauge_glass") !== -1) {
@@ -6328,12 +6755,16 @@ window.EPI_BOOT = (function () {
 
         const phonePos = moved("prop_phone", (ip.prop_phone && ip.prop_phone.pos) || [1.48, 1.56, -3.1]);
         phoneLedGroup.position.set(phonePos[0] + 0.014, phonePos[1] + 0.094, phonePos[2] + 0.0865);
+        phoneCordAnchorWorld.set(phonePos[0] - 0.042, phonePos[1] - 0.118, phonePos[2] + 0.068);
 
         const dynoPos0 = (ip.prop_dyno_rig && ip.prop_dyno_rig.pos) || [-0.76, 0.9, -2.36];
         const dynoPos = moved("prop_dyno_rig", dynoPos0);
         const fluidPos = moved("dyno_fluid", (ip.dyno_fluid && ip.dyno_fluid.pos) || [dynoPos0[0] - 0.044, dynoPos0[1] + 0.106, dynoPos0[2] + 0.004]);
         eurekaLight.position.set(dynoPos[0], dynoPos[1] + 0.34, dynoPos[2] + 0.14);
         dynoGlowLight.position.set(fluidPos[0], fluidPos[1] + 0.07, fluidPos[2] + 0.03);
+        dynoHeaterGroup.position.set(dynoPos[0] - 0.044, dynoPos[1] + 0.074, dynoPos[2] + 0.004);
+        dynoSteamGroup.position.set(dynoPos[0] - 0.044, dynoPos[1] + 0.282, dynoPos[2] + 0.004);
+        dynoGaugeCenterWorld.set(dynoPos[0] + 0.062, dynoPos[1] + 0.168, dynoPos[2] + 0.036);
         // The valve under test sits in line with the tee's right port (garage.py: x 0.135..0.287, tee y 0.068, z 0.010)
         dynoReplicaHolder.position.set(dynoPos0[0] + 0.205, dynoPos0[1] + 0.063, dynoPos0[2] - 0.002);
         if (dynoBubblesMesh) {
@@ -6430,7 +6861,13 @@ window.EPI_BOOT = (function () {
         // The shipping box's flaps, tape, seat and rest empties and the loose packing items move, so they stay live
         // (the merge would also prune the empties, which carry no mesh).
         PACK_NODE_NAMES.forEach(function (n) { const node = root.getObjectByName(n); if (node) node.userData.dynamic = true; });
+        // Keep the dyno rig body live for subtle 28 Hz pump vibration, braided hose pulse, and 82 C hydraulic kick.
+        if (glbDynoRig) {
+          glbDynoRig.userData.dynamic = true;
+          glbDynoRig.traverse(function (c) { c.userData.dynamic = true; });
+        }
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
+        if (glbDynoRig) glbDynoRigRestPos = glbDynoRig.position.clone();
         if (glbPhoneHandset) {
           glbPhoneHandsetRestPos = glbPhoneHandset.position.clone();
           glbPhoneHandsetRestRot = glbPhoneHandset.rotation.clone();
@@ -6547,6 +6984,16 @@ window.EPI_BOOT = (function () {
                 }
               }
             });
+            if (idx === 5 && MAT.paraffinWax) {
+              // Seat realistic translucent copper-paraffin wax charge inside the open +X brass cup cavity.
+              const waxPlug = new THREE.Mesh(new THREE.CylinderGeometry(0.0091, 0.0088, 0.0085, 24), MAT.paraffinWax);
+              waxPlug.name = "part_05_wax_charge";
+              waxPlug.rotation.z = Math.PI / 2;
+              waxPlug.position.set(0.0172, 0.0, 0.0);
+              waxPlug.castShadow = true;
+              waxPlug.receiveShadow = true;
+              clone.add(waxPlug);
+            }
             clone.userData.partIdx = idx;
             clone.position.set(0, 0, 0);
             clone.updateMatrixWorld(true);
@@ -7158,13 +7605,22 @@ window.EPI_BOOT = (function () {
   // decides from game state; this applies it. It runs on scene load, on every state change, after sleeping
   // and after loading a save (all of those call syncPartVisuals). Nothing else may set these flags.
   let garageWorld = WORLD.getGarageWorld(state, null);
-  let shipPackAnim = false; // true only while the lid closes right after the player packs the box
-  // The lid in garage.glb is modeled open and cannot fold flat, so the sealed box uses a lid built here:
-  // a slab hinged on the rear rim with the tape strip on top. The GLB lid shows only while the box is open.
-  let shipPackAnimStartSec = 0; // GameTime seconds, so a pause holds the lid mid-motion
+  let shipPackAnim = false; // true while the staged 2.8 s physical packing choreography plays
+  const SHIP_PACK_DURATION = 2.8;
+  let shipPackAnimStartSec = 0; // GameTime seconds, so a pause holds the choreography mid-motion
+  let shipPackOverrideElapsed = null; // deterministic proof/test time override (null during live playback)
+  let shipPackNarrationDone = false;
+  const shipPackSfxFired = { foam: false, valve: false, card: false, flapsIn: false, flapsOut: false, tape: false, label: false };
   let dynoPassedAtSec = null; // GameTime seconds when the cycle passed; the loop pressure bleeds down from then
   const GLB_LID_OPEN = -1.45;
   const SEALED_LID_OPEN = -1.75;
+  const _packFromPos = new THREE.Vector3();
+  const _packFromQuat = new THREE.Quaternion();
+  const _packScaleTmp = new THREE.Vector3();
+  const _packInvBox = new THREE.Matrix4();
+  const _packRelMat = new THREE.Matrix4();
+  const _packIdQuat = new THREE.Quaternion();
+  const _packValveRestLocal = new THREE.Vector3(-0.27, 0.06, -0.04);
   function isShownInScene(obj) {
     for (let o = obj; o; o = o.parent) {
       if (!o.visible) return false;
@@ -7205,12 +7661,8 @@ window.EPI_BOOT = (function () {
       shipLidPivot.rotation.x = sealed ? 0.0 : -1.65;
       sealedLidPivot.rotation.x = 0.0;
     } else {
-      // Mid-close: pose the lid where the close animation has it. Without this the sealed lid is drawn shut
-      // for the first frame after packing, then jumps open and closes again.
-      const lidT = Math.min(1, (GameTime.now() - shipPackAnimStartSec) / 0.8);
-      const lidK = lidT * lidT * (3 - 2 * lidT);
-      shipLidPivot.rotation.x = -1.65 * (1 - lidK);
-      sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
+      const packT = shipPackOverrideElapsed !== null ? shipPackOverrideElapsed : (GameTime.now() - shipPackAnimStartSec);
+      updateShipPackChoreography(packT, false);
     }
     if (sealed) {
       const boxObj = glbBox ? glbShipBox : shipGroup;
@@ -7269,6 +7721,8 @@ window.EPI_BOOT = (function () {
   let customCamOverride = null; // { pos: Vector3, look: Vector3 } for deterministic macro inspection
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
+  const BORE_FRAME_YAW = 24 * Math.PI / 180; // ~24 deg right orbit to look cleanly into the open +X valve bore on steps 5..15
+  let benchBoreYawOffset = 0.0;
 
   // Voiced hints: David reads each short hint once per save (state.voicedHints). He never reads controls: keys and
   // the mouse are shown on screen (showControlsCard). A wanted hint waits in
@@ -7431,6 +7885,9 @@ window.EPI_BOOT = (function () {
 
   function setCameraMode(mode) {
     const prevMode = cameraMode;
+    if (prevMode === "ship" && mode !== "ship" && shipPackAnim) {
+      finishShipPackAnim(true);
+    }
     cameraMode = mode;
     if (mode === "workbench" && prevMode !== "workbench" && ACTS_LOCKED && HINT_KEYS_OK) {
       GameTime.after(0.8, function () { if (cameraMode === "workbench") showControlsCard("bench"); });
@@ -7445,9 +7902,12 @@ window.EPI_BOOT = (function () {
     const endingUp = document.getElementById("act1Ending");
     if (mode === "fp" && !(endingUp && !endingUp.classList.contains("hidden"))) FP.requestLook();
     document.body.classList.toggle("workbenchActive", mode === "workbench");
+    document.body.classList.toggle("dynoActive", mode === "dyno");
     document.body.classList.toggle("stationActive", mode === "dyno" || mode === "ship" || mode === "phone");
     document.getElementById("benchPanel").classList.toggle("hidden", mode !== "workbench");
     document.getElementById("dynoPanel").classList.toggle("hidden", mode !== "dyno");
+    const dynoTelBar = document.getElementById("dynoTelemetryBar");
+    if (dynoTelBar) dynoTelBar.classList.toggle("hidden", mode !== "dyno");
     document.getElementById("shipPanel").classList.toggle("hidden", mode !== "ship");
     document.getElementById("phonePanel").classList.toggle("hidden", mode !== "phone");
     document.getElementById("crosshair").classList.toggle("hidden", mode !== "fp");
@@ -7969,6 +8429,14 @@ window.EPI_BOOT = (function () {
           }
         }
       }
+    } else if (cameraMode === "dyno") {
+      pointerNdc.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointerNdc.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      if (hitDynoGaugeGlass(raycaster.ray)) {
+        tapDynoGauge();
+        return;
+      }
     }
   });
 
@@ -8093,7 +8561,42 @@ window.EPI_BOOT = (function () {
 
   // ===================== Workbench 20-Part Assembly (parts go in by hand, see assembly_verbs.js) =====================
 
+  let lastBenchStepBadgeKey = "";
+  function syncBenchStepBadge(overrideTarget) {
+    const numEl = document.getElementById("benchStepNum");
+    const partEl = document.getElementById("benchStepPart");
+    if (!numEl || !partEl) return;
+    const next = SIM.getNextPart(state);
+    const tgt = overrideTarget !== undefined ? overrideTarget : (handsOn ? benchKeyTarget() : (next ? next.idx : null));
+    let numText = "";
+    let partText = "";
+    if (!next && tgt !== "wrench" && tgt !== "torque" && tgt !== "vise") {
+      numText = "Step 20 / 20";
+      partText = "ThermoLock-82 Complete";
+    } else if (tgt === "vise") {
+      numText = "Step 1 / 20";
+      partText = "Clamp Housing in Vise";
+    } else if (tgt === "wrench" || tgt === "torque") {
+      const bIdx = wrenchOnBolt || handsOnSnugBolt || (next ? next.idx : 17);
+      const bPart = SIM.BOM_PARTS[bIdx - 1];
+      numText = "Step " + bIdx + " / 20";
+      partText = (bPart ? bPart.name : "Flange Bolt") + (tgt === "torque" ? " (Torque 12.0 Nm)" : " (Set Torque Wrench)");
+    } else if (next) {
+      numText = "Step " + next.idx + " / 20";
+      partText = next.name;
+    } else {
+      numText = "Step 20 / 20";
+      partText = "ThermoLock-82 Complete";
+    }
+    const key = numText + "|" + partText;
+    if (key === lastBenchStepBadgeKey) return;
+    lastBenchStepBadgeKey = key;
+    numEl.textContent = numText;
+    partEl.textContent = partText;
+  }
+
   function renderBenchUI() {
+    syncBenchStepBadge();
     const subTabs = document.getElementById("subTabs");
     const installedCount = state.installedParts.length;
     subTabs.innerHTML = SIM.SUBASSEMBLIES.map(function (sa) {
@@ -8264,6 +8767,26 @@ window.EPI_BOOT = (function () {
     document.getElementById("dynoLeak").textContent = rigEmpty ? "--" : d.leakSccm.toFixed(1) + " sccm";
     document.getElementById("dynoOpened").textContent = !rigEmpty && d.openedAtC ? d.openedAtC.toFixed(1) + " C" : "--";
     document.getElementById("dynoProgressFill").style.width = (rigEmpty ? 0 : Math.round(d.progress * 100)) + "%";
+    // Live bottom-center telemetry strip (always active at the Thermal Dyno station, even under actsLocked).
+    const hudTempVal = rigEmpty ? 22.0 : d.tempC;
+    const hudStrokeVal = rigEmpty ? 0 : d.strokeMm;
+    const isLocked82 = !rigEmpty && (!!d.openedAtC || hudTempVal >= 82.0);
+    const hudTempEl = document.getElementById("dynoHudTemp");
+    const hudStrokeEl = document.getElementById("dynoHudStroke");
+    const hudLeakEl = document.getElementById("dynoHudLeak");
+    const hudBadgeEl = document.getElementById("dynoHudBadge");
+    const hudTempCell = document.getElementById("dynoHudTempCell");
+    if (hudTempEl) hudTempEl.textContent = hudTempVal.toFixed(1) + " \u00B0C";
+    if (hudStrokeEl) hudStrokeEl.textContent = hudStrokeVal.toFixed(1) + " mm";
+    if (hudLeakEl) hudLeakEl.textContent = rigEmpty ? "--" : d.leakSccm.toFixed(1) + " sccm";
+    if (hudBadgeEl) {
+      hudBadgeEl.textContent = isLocked82 ? "82.0 \u00B0C LOCK" : "TARGET 82.0 \u00B0C";
+      hudBadgeEl.classList.toggle("locked", isLocked82);
+    }
+    if (hudTempCell) {
+      hudTempCell.classList.toggle("locked", isLocked82);
+      hudTempCell.classList.toggle("hot", !isLocked82 && hudTempVal >= 58.0);
+    }
     const canRun = state.installedParts.length === 20 && !d.running && !d.completed;
     const btnRun = document.getElementById("btnRunDyno");
     btnRun.disabled = !canRun;
@@ -8293,6 +8816,8 @@ window.EPI_BOOT = (function () {
     const res = SIM.startDynoCycle(state);
     if (!res.ok) return;
     state = res.state;
+    AudioMgr.clearVoiceQueue(true);
+    hideSubtitle();
     AudioMgr.playSfx("sfx_dyno_run");
     if (SPATIAL_AUDIO) {
       SPATIAL_AUDIO.playDynoValve({ phase: "start", tempC: state.dyno.tempC });
@@ -8306,6 +8831,150 @@ window.EPI_BOOT = (function () {
   document.getElementById("btnCloseDyno").addEventListener("click", function () { setCameraMode("fp"); });
 
   // ===================== Pack & Ship Prototype =====================
+  function packSmooth(a, b, t) {
+    const u = Math.max(0, Math.min(1, (t - a) / Math.max(1e-4, b - a)));
+    return u * u * (3 - 2 * u);
+  }
+
+  function packRestPoseInBox(restName, outPos, outQuat) {
+    const box = packN.box_root;
+    const rest = packN[restName];
+    if (!box || !rest) { outPos.set(0, 0, 0); outQuat.identity(); return; }
+    box.updateWorldMatrix(true, false);
+    rest.updateWorldMatrix(true, false);
+    _packInvBox.copy(box.matrixWorld).invert();
+    _packRelMat.multiplyMatrices(_packInvBox, rest.matrixWorld).decompose(outPos, outQuat, _packScaleTmp);
+  }
+
+  function packPoseArcInBox(obj, restName, seatName, u, lift) {
+    const box = packN.box_root;
+    const seat = packN[seatName];
+    if (!obj || !box || !seat) return;
+    if (obj.parent !== box) box.attach(obj);
+    packRestPoseInBox(restName, _packFromPos, _packFromQuat);
+    obj.position.lerpVectors(_packFromPos, seat.position, u);
+    obj.position.y += Math.sin(u * Math.PI) * lift;
+    obj.quaternion.slerpQuaternions(_packFromQuat, seat.quaternion, u);
+  }
+
+  function getShipPackStageName(t) {
+    if (t < 0.55) return "foam";
+    if (t < 1.25) return "valve_card";
+    if (t < 1.85) return "flaps";
+    if (t < 2.45) return "tape_gun";
+    if (t < SHIP_PACK_DURATION) return "label";
+    return "done";
+  }
+
+  function updateShipPackChoreography(t, playSfx) {
+    const clamped = Math.max(0, Math.min(SHIP_PACK_DURATION, t));
+    if (packBench && packN.box_root) {
+      // Stage 1 (0.00 - 0.55 s): bottom charcoal foam cradle seats into open corrugated box.
+      const uFoam = packSmooth(0.0, 0.55, clamped);
+      packPoseArcInBox(packN.foam_insert, "foam_insert_rest", "foam_seat", uFoam, 0.12);
+      if (playSfx && clamped >= 0.54 && !shipPackSfxFired.foam) {
+        shipPackSfxFired.foam = true;
+        handFoley("setdown");
+      }
+
+      // Stage 2 (0.55 - 1.25 s): ThermoLock-82 lowers into foam cutout + handwritten index spec card slides in.
+      const uValve = packSmooth(0.55, 1.05, clamped);
+      const uCard = packSmooth(0.85, 1.25, clamped);
+      if (shipReplicaHolder) {
+        if (shipReplicaHolder.parent !== packN.box_root) packN.box_root.attach(shipReplicaHolder);
+        shipReplicaHolder.visible = clamped < 1.72;
+        shipReplicaHolder.position.lerpVectors(_packValveRestLocal, packN.valve_seat.position, uValve);
+        shipReplicaHolder.position.y += Math.sin(uValve * Math.PI) * 0.13;
+        shipReplicaHolder.quaternion.slerpQuaternions(_packIdQuat, packN.valve_seat.quaternion, uValve);
+      }
+      if (playSfx && clamped >= 1.04 && !shipPackSfxFired.valve) {
+        shipPackSfxFired.valve = true;
+        handFoley("contact");
+      }
+      packPoseArcInBox(packN.card, "card_rest", "card_seat", uCard, 0.09);
+      if (playSfx && clamped >= 1.24 && !shipPackSfxFired.card) {
+        shipPackSfxFired.card = true;
+        handFoley("setdown");
+      }
+
+      // Stage 3 (1.25 - 1.85 s): inner dust flaps fold in, then outer corrugated flaps fold cleanly shut.
+      const uEndA = packSmooth(1.25, 1.48, clamped);
+      const uEndB = packSmooth(1.33, 1.56, clamped);
+      const uLongA = packSmooth(1.52, 1.74, clamped);
+      const uLongB = packSmooth(1.62, 1.85, clamped);
+      const flapVals = { flap_end_a: uEndA, flap_end_b: uEndB, flap_long_a: uLongA, flap_long_b: uLongB };
+      PACK_FLAPS.forEach(function (n) {
+        packBench.knobs.get(n).value = flapVals[n];
+        packSetFlap(n, flapVals[n]);
+      });
+      if (playSfx && clamped >= 1.48 && !shipPackSfxFired.flapsIn) {
+        shipPackSfxFired.flapsIn = true;
+        handFoley("clamp");
+      }
+      if (playSfx && clamped >= 1.78 && !shipPackSfxFired.flapsOut) {
+        shipPackSfxFired.flapsOut = true;
+        handFoley("clamp");
+      }
+
+      // Stage 4 (1.85 - 2.45 s): handheld tape dispenser gun glides across top seam unrolling tan packing tape.
+      const gun = packN.tape_gun;
+      const strip = packN.tape_strip;
+      if (clamped < 1.85) {
+        packPoseArcInBox(gun, "tape_gun_rest", "tape_start", 0, 0);
+        strip.visible = false;
+        strip.scale.x = 0.001;
+      } else if (clamped < 1.97) {
+        const uApp = packSmooth(1.85, 1.97, clamped);
+        packPoseArcInBox(gun, "tape_gun_rest", "tape_start", uApp, 0.07);
+        strip.visible = false;
+        strip.scale.x = 0.001;
+      } else if (clamped <= 2.38) {
+        const uTape = packSmooth(1.97, 2.38, clamped);
+        packSetTape(uTape);
+        if (playSfx && !shipPackSfxFired.tape) {
+          shipPackSfxFired.tape = true;
+          AudioMgr.playSfx("sfx_tape_zip");
+        }
+      } else {
+        strip.visible = true;
+        strip.scale.x = 1;
+        const uRet = packSmooth(2.38, 2.66, clamped);
+        if (gun.parent !== packN.box_root) packN.box_root.attach(gun);
+        packRestPoseInBox("tape_gun_rest", _packFromPos, _packFromQuat);
+        gun.position.lerpVectors(packN.tape_end.position, _packFromPos, uRet);
+        gun.position.y += Math.sin(uRet * Math.PI) * 0.08;
+        gun.quaternion.slerpQuaternions(packN.tape_start.quaternion, _packFromQuat, uRet);
+      }
+
+      // Stage 5 (2.45 - 2.80 s): crisp Meridian Auto Detroit shipping label slaps onto box top.
+      const uLabel = packSmooth(2.45, 2.76, clamped);
+      packPoseArcInBox(packN.label, "label_rest", "label_seat", uLabel, 0.11);
+      if (playSfx && clamped >= 2.75 && !shipPackSfxFired.label) {
+        shipPackSfxFired.label = true;
+        AudioMgr.playSfx("sfx_box_pack");
+      }
+    } else {
+      // Procedural fallback box lid + tape over the same 2.8 s timeline.
+      const lidK = packSmooth(1.25, 1.85, clamped);
+      shipLidPivot.rotation.x = -1.65 * (1 - lidK);
+      sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
+      shipReplicaHolder.visible = clamped < 1.72;
+      shipTape.visible = clamped >= 1.97;
+    }
+  }
+
+  function finishShipPackAnim(triggerNarration) {
+    if (!shipPackAnim && (!triggerNarration || shipPackNarrationDone)) return;
+    shipPackAnim = false;
+    shipPackOverrideElapsed = null;
+    syncGarageWorld();
+    packRestPoses();
+    if (triggerNarration && !shipPackNarrationDone && state.phase === "sleep_ready") {
+      shipPackNarrationDone = true;
+      AudioMgr.playVoice("v_ship", "Narrator", "Pack the prototype in foam, seal the box, and ship it overnight to Meridian Auto in Detroit. Then get some sleep. Tomorrow changes everything.");
+    }
+  }
+
   function renderShipUI() {
     const btnPack = document.getElementById("btnPackShip");
     const btnSleep = document.getElementById("btnGoSleep");
@@ -8340,12 +9009,23 @@ window.EPI_BOOT = (function () {
     const res = SIM.packAndShipPrototype(state);
     if (!res.ok) return;
     state = res.state;
+    AudioMgr.clearVoiceQueue(true);
+    hideSubtitle();
     shipPackAnim = true;
+    shipPackOverrideElapsed = null;
+    shipPackNarrationDone = false;
     shipPackAnimStartSec = GameTime.now();
-    AudioMgr.playSfx("sfx_box_pack");
-    AudioMgr.playVoice("v_ship", "Narrator", "Pack the prototype in foam, seal the box, and ship it overnight to Meridian Auto in Detroit. Then get some sleep. Tomorrow changes everything.");
+    shipPackSfxFired.foam = false;
+    shipPackSfxFired.valve = false;
+    shipPackSfxFired.card = false;
+    shipPackSfxFired.flapsIn = false;
+    shipPackSfxFired.flapsOut = false;
+    shipPackSfxFired.tape = false;
+    shipPackSfxFired.label = false;
+    // Pose frame 0 of the staged 2.8 s physical sequence; v_ship narration triggers cleanly AFTER the shipping label lands.
     saveState();
     syncPartVisuals();
+    updateShipPackChoreography(0, false);
     renderShipUI();
     updateHud();
   });
@@ -8450,7 +9130,7 @@ window.EPI_BOOT = (function () {
 
   // Every node where the state says it rests; what a hand holds is left alone.
   function packRestPoses() {
-    if (!packBench) return;
+    if (!packBench || shipPackAnim) return;
     const w = WORLD.getGarageWorld(state, { cameraMode: cameraMode }).packing;
     const doneFor = { foam_in: w.foam, valve_boxed: w.valve, card_in: w.card, label_on: w.labeled };
     PACK_ITEMS.forEach(function (it) {
@@ -8720,15 +9400,37 @@ window.EPI_BOOT = (function () {
 
     function finalizeWake() {
       sleepRevealPending = false;
+      finishShipPackAnim(false);
+      // Day 2+ never replays the Day 1 WASD / Look controls card.
+      controlsCardShown.card_walk = true;
+      hideControlsCard();
       applyTimeOfDayLighting(true);
       AudioMgr.playAmbience("a_garage_morning");
       if (state.phase === "morning_ringing") {
         AudioMgr.setPhoneRinging(true);
         AudioMgr.playVoice("v_morning_ring", "Narrator", "Six-forty in the morning. Nobody calls a garage phone at dawn unless the dyno numbers made someone spill their coffee. Answer it.");
       }
-      // The player comes back into the garage through the house door, facing the room.
-      const houseDoor = FP.nav.data.footprints && FP.nav.data.footprints.prop_house_door;
-      if (houseDoor) FP.setPose({ x: houseDoor[0] - 0.45, z: (houseDoor[1] + houseDoor[3]) / 2, yaw: Math.PI / 2, pitch: -0.08 });
+      // Morning wake pose (L05): step in from the house door oriented toward the ringing wall phone and sunlit oak workbench.
+      const fps = FP.nav && FP.nav.data && FP.nav.data.footprints ? FP.nav.data.footprints : null;
+      const houseDoor = fps && fps.prop_house_door;
+      if (houseDoor) {
+        const wakeX = houseDoor[0] - 0.45;
+        const wakeZ = (houseDoor[1] + houseDoor[3]) / 2;
+        const phoneFp = fps.prop_phone;
+        const benchFp = fps.workbench;
+        let aimX = 0.42;
+        let aimZ = -2.82;
+        if (phoneFp && benchFp) {
+          const px = (phoneFp[0] + phoneFp[2]) * 0.5;
+          const pz = (phoneFp[1] + phoneFp[3]) * 0.5;
+          const bx = (benchFp[0] + benchFp[2]) * 0.5;
+          const bz = (benchFp[1] + benchFp[3]) * 0.5;
+          aimX = px * 0.58 + bx * 0.42;
+          aimZ = pz * 0.58 + bz * 0.42;
+        }
+        const wakeYaw = Math.atan2(-(aimX - wakeX), -(aimZ - wakeZ));
+        FP.setPose({ x: wakeX, z: wakeZ, yaw: wakeYaw, pitch: -0.06 });
+      }
       saveState();
       setCameraMode("fp");
       syncPartVisuals();
@@ -8775,8 +9477,12 @@ window.EPI_BOOT = (function () {
       document.getElementById("btnNextCallLine").classList.toggle("hidden", isLast);
       document.getElementById("btnAcceptPO").classList.toggle("hidden", !isLast);
       const speaking = AudioMgr.isVoicePlaying();
-      document.getElementById("btnNextCallLine").disabled = speaking;
-      document.getElementById("btnAcceptPO").disabled = speaking;
+      const btnNextLine = document.getElementById("btnNextCallLine");
+      const btnAccept = document.getElementById("btnAcceptPO");
+      btnNextLine.disabled = speaking;
+      btnAccept.disabled = speaking;
+      btnNextLine.textContent = speaking ? "Listening to Arthur..." : "Continue Conversation";
+      btnAccept.textContent = speaking ? "Waiting for Arthur to finish..." : "Accept 12-Unit Pilot PO ($1,740)";
     } else {
       if (titleEl) titleEl.textContent = "Wall Phone";
       ringView.classList.remove("hidden");
@@ -8795,6 +9501,9 @@ window.EPI_BOOT = (function () {
     if (!res.ok) return;
     state = res.state;
     AudioMgr.setPhoneRinging(false);
+    // Immediately clear any stale morning narrator subtitle before Arthur Vance begins speaking.
+    AudioMgr.clearVoiceQueue(true);
+    hideSubtitle();
     AudioMgr.playSfx("sfx_phone_pickup");
     AudioMgr.playVoice(res.line.id, res.line.speaker, res.line.text);
     saveState();
@@ -8862,8 +9571,13 @@ window.EPI_BOOT = (function () {
         '</div>' +
       '</div>';
     host.classList.remove("hidden");
+    document.body.classList.add("act1EndingOpen");
+    hideSubtitle();
     if (document.pointerLockElement) document.exitPointerLock();
-    document.getElementById("btnEndingStay").onclick = function () { host.classList.add("hidden"); };
+    document.getElementById("btnEndingStay").onclick = function () {
+      host.classList.add("hidden");
+      document.body.classList.remove("act1EndingOpen");
+    };
     // Starting over erases the run, so it takes a second click within 4 s, like Start Fresh on the title.
     let restartArmedUntil = 0;
     document.getElementById("btnEndingRestart").onclick = function () {
@@ -8875,6 +9589,7 @@ window.EPI_BOOT = (function () {
         return;
       }
       host.classList.add("hidden");
+      document.body.classList.remove("act1EndingOpen");
       resetCampaignRun();
     };
   }
@@ -10504,26 +11219,21 @@ window.EPI_BOOT = (function () {
       volumetricMats[vi].uniforms.uTime.value = elapsed;
     }
 
-    // 6. Shipping box lid smooth close + Second-Order Damped Spring-Mass Bourdon Gauge Needle + Glycol Convection Bubbles!
+    // 6. Staged 2.8 s physical packing choreography + Living Thermal Dyno Rig + Bourdon Gauge Needle + Glycol Bubbles!
     if (shipPackAnim) {
       garageShadowsMoving = true;
-      // Presentation only: the lid folds shut over 0.8 s of game time (the loop dt), so a pause freezes it.
-      const lidT = Math.min(1, (GameTime.now() - shipPackAnimStartSec) / 0.8);
-      const lidK = lidT * lidT * (3 - 2 * lidT);
-      shipLidPivot.rotation.x = -1.65 * (1 - lidK);
-      sealedLidPivot.rotation.x = SEALED_LID_OPEN * (1 - lidK);
-      if (packBench) packCloseFlaps(lidK);
-      if (lidT >= 1) {
-        shipPackAnim = false;
-        syncGarageWorld();
-        packRestPoses();
+      const packT = shipPackOverrideElapsed !== null ? shipPackOverrideElapsed : (GameTime.now() - shipPackAnimStartSec);
+      updateShipPackChoreography(packT, shipPackOverrideElapsed === null);
+      if (shipPackOverrideElapsed === null && packT >= SHIP_PACK_DURATION) {
+        finishShipPackAnim(true);
       }
     }
 
     // Second-order damped spring-mass Bourdon pressure gauge needle physics (omega=14.5 rad/s, zeta=0.42)
     // Coolant heat for the fluid column and bubbles: 0 at room temperature, 1 at the 95 C top of the cycle.
     // Once the prototype is packed the rig is empty and cold.
-    const normT = state.packedPrototype ? 0 : Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 73));
+    const dynoTempEff = state.packedPrototype ? 22.0 : state.dyno.tempC;
+    const normT = state.packedPrototype ? 0 : Math.max(0, Math.min(1, (dynoTempEff - 22) / 73));
     // The needle reads loop pressure, not temperature: about 15 psi while the pump runs, zero when it is off.
     // After the pass the sealed hot loop holds pressure and bleeds down as it cools (time constant 20 s of
     // game time). A session that loads an already passed test finds the rig cold, at zero.
@@ -10535,15 +11245,20 @@ window.EPI_BOOT = (function () {
       ? (Math.sin(elapsed * 29.0) * 0.032 + Math.sin(elapsed * 47.0) * 0.015)
       : (isEurekaActive ? Math.sin(elapsed * 6.5) * 0.010 : Math.sin(elapsed * 2.2) * 0.004);
     dynoNeedlePhysics.target = baseTargetZ + pumpPulse;
-    // Inject crisp hydraulic pressure impulse as wax actuator crosses 82C lock threshold!
+    // Inject crisp 82.0 C hydraulic kick (momentary Bourdon needle dip/kick + gentle rig thump) right at valve opening!
     if (state.dyno.running && state.dyno.tempC >= 82.0 && dynoNeedlePhysics.lastTempC < 82.0) {
-      // The valve opening the radiator path gives a small pressure flick.
-      dynoNeedlePhysics.vel -= 0.6;
+      dynoNeedlePhysics.vel -= 2.2;
       dynoNeedlePhysics.impulseApplied = true;
+      dynoKickTimer = 0.28;
+      AudioMgr.playSfx("sfx_spring_click");
+      if (SPATIAL_AUDIO && SPATIAL_AUDIO.playDynoValve) {
+        SPATIAL_AUDIO.playDynoValve({ phase: "open", tempC: state.dyno.tempC });
+      }
     } else if (state.dyno.tempC < 40.0) {
       dynoNeedlePhysics.impulseApplied = false;
     }
     dynoNeedlePhysics.lastTempC = state.dyno.tempC;
+    dynoKickTimer = Math.max(0, dynoKickTimer - dt);
     const subSteps = 3;
     const subDt = Math.min(0.05, dt) / subSteps;
     for (let si = 0; si < subSteps; si++) {
@@ -10558,6 +11273,72 @@ window.EPI_BOOT = (function () {
     }
     if (glbDynoNeedle) {
       glbDynoNeedle.rotation.z = dynoNeedlePhysics.angle;
+    }
+
+    // Living Thermal Dyno Rig: heater block glow coil + warm localized point light (50 -> 93 C, cooling cleanly after peak).
+    const postCool = (isEurekaActive && !state.dyno.running && dynoPassedAtSec !== null)
+      ? Math.exp(-(GameTime.now() - dynoPassedAtSec) / 28)
+      : (state.dyno.running || isEurekaActive ? 1.0 : 0.0);
+    const heaterGoal = state.packedPrototype ? 0 : Math.max(0, Math.min(1, (dynoTempEff - 50) / 43)) * postCool;
+    dynoHeaterHeat += (heaterGoal - dynoHeaterHeat) * Math.min(1, dt * 4.5);
+    if (Math.abs(heaterGoal - dynoHeaterHeat) < 0.002) dynoHeaterHeat = heaterGoal;
+    const heaterPulse = 0.94 + 0.06 * Math.sin(elapsed * 5.2);
+    dynoHeaterCoilMat.emissiveIntensity = dynoHeaterHeat * 1.15 * heaterPulse;
+    dynoHeaterHaloMat.opacity = dynoHeaterHeat * 0.08 * heaterPulse;
+    dynoHeaterLight.intensity = Math.min(0.45, dynoHeaterHeat * 0.09 * heaterPulse);
+    dynoHeaterGroup.visible = dynoHeaterHeat > 0.005;
+
+    // Borosilicate glass upper-band condensation above 72 C (cond = clamp((temp - 72) / 22, 0, 0.72)).
+    const condGoal = state.packedPrototype ? 0 : Math.max(0, Math.min(0.72, (dynoTempEff - 72) / 22)) * (0.25 + 0.75 * postCool);
+    dynoCondensation += (condGoal - dynoCondensation) * Math.min(1, dt * 3.5);
+    if (Math.abs(condGoal - dynoCondensation) < 0.002) dynoCondensation = condGoal;
+    if (window.EPIPHANY_ACT1_MATERIALS && window.EPIPHANY_ACT1_MATERIALS.setCondensation) {
+      for (let ci = 0; ci < dynoBorosilicateMats.length; ci++) {
+        window.EPIPHANY_ACT1_MATERIALS.setCondensation(dynoBorosilicateMats[ci], dynoCondensation);
+      }
+    }
+
+    // Gentle rising micro-steam wisps from top dyno vent cap above 78 C (zero allocations).
+    const steamGoal = state.packedPrototype ? 0 : Math.max(0, Math.min(1, (dynoTempEff - 78) / 14)) * postCool;
+    dynoSteamFactor += (steamGoal - dynoSteamFactor) * Math.min(1, dt * 3.0);
+    if (Math.abs(steamGoal - dynoSteamFactor) < 0.002) dynoSteamFactor = steamGoal;
+    dynoSteamGroup.visible = dynoSteamFactor > 0.01;
+    if (dynoSteamGroup.visible) {
+      for (let si = 0; si < dynoSteamWisps.length; si++) {
+        const w = dynoSteamWisps[si];
+        const age = (elapsed * w.speed + w.phase) % 1.0;
+        const fadeIn = Math.min(1, age / 0.18);
+        const fadeOut = Math.max(0, 1 - (age - 0.35) / 0.65);
+        const ang = elapsed * w.swirl + si * 1.7;
+        const spread = 0.003 + age * 0.024;
+        w.sprite.position.set(
+          w.driftX * age + Math.cos(ang) * spread * 0.35,
+          age * 0.145,
+          w.driftZ * age + Math.sin(ang) * spread * 0.35
+        );
+        const sz = 0.018 + age * 0.048;
+        w.sprite.scale.set(sz, sz, 1);
+        w.mat.opacity = dynoSteamFactor * fadeIn * fadeOut * 0.24;
+      }
+    }
+
+    // Pump micro-vibration (28 Hz, <= 0.00045 m) + braided-hose hydraulic pulse + 82.0 C mechanical rig thump.
+    const vibAmp = state.dyno.running ? 0.00038 : 0.0;
+    const kickEnv = dynoKickTimer > 0 ? Math.sin((dynoKickTimer / 0.28) * Math.PI * 3.0) * (dynoKickTimer / 0.28) : 0.0;
+    const vibX = vibAmp * Math.sin(elapsed * 28.0 * Math.PI * 2) + kickEnv * 0.0007;
+    const vibY = vibAmp * 0.7 * Math.cos(elapsed * 28.0 * Math.PI * 2 * 1.03) - Math.abs(kickEnv) * 0.0008;
+    const vibZ = vibAmp * 0.5 * Math.sin(elapsed * 28.0 * Math.PI * 2 * 0.97);
+    if (glbDynoRig && glbDynoRigRestPos) {
+      glbDynoRig.position.set(glbDynoRigRestPos.x + vibX, glbDynoRigRestPos.y + vibY, glbDynoRigRestPos.z + vibZ);
+    } else if (dynoGroup) {
+      dynoGroup.position.set(-1.04 + vibX, 0.905 + vibY, -2.02 + vibZ);
+    }
+    const hosePulse = (state.dyno.running ? (Math.sin(elapsed * 28.0 * Math.PI * 2) * 0.0028) : 0.0) + Math.abs(kickEnv) * 0.0075;
+    for (let hi = 0; hi < glbDynoHoseMeshes.length; hi++) {
+      glbDynoHoseMeshes[hi].scale.set(1.0 + hosePulse, 1.0 + hosePulse * 0.65, 1.0 + hosePulse);
+    }
+    if (typeof hoseMesh !== "undefined" && hoseMesh) {
+      hoseMesh.scale.set(1.0 + hosePulse, 1.0 + hosePulse * 0.65, 1.0 + hosePulse);
     }
 
     // Thermal glycol volumetric expansion & meniscus ripple inside the borosilicate sight cylinder
@@ -10636,24 +11417,26 @@ window.EPI_BOOT = (function () {
       garageShadowsMoving = true;
       const l = phoneHandsetLift;
       const smooth = l * l * (3 - 2 * l);
+      // Lift the handset off the cradle cleanly toward the left/front within the phone view, keeping the coiled cord anchored!
       phoneHandset.position.set(
-        phoneHandsetRestPos.x - 0.36 * smooth,
-        phoneHandsetRestPos.y - 0.26 * smooth,
-        phoneHandsetRestPos.z + 0.46 * smooth
+        phoneHandsetRestPos.x - 0.115 * smooth,
+        phoneHandsetRestPos.y + 0.025 * smooth,
+        phoneHandsetRestPos.z + 0.115 * smooth
       );
-      phoneHandset.rotation.set(0.35 * smooth, 0.55 * smooth, 0.42 * smooth);
+      phoneHandset.rotation.set(0.22 * smooth, 0.42 * smooth, 0.32 * smooth);
       if (glbPhoneHandset && glbPhoneHandsetRestPos && glbPhoneHandsetRestRot) {
         glbPhoneHandset.position.set(
-          glbPhoneHandsetRestPos.x - 0.36 * smooth,
-          glbPhoneHandsetRestPos.y - 0.26 * smooth,
-          glbPhoneHandsetRestPos.z + 0.46 * smooth
+          glbPhoneHandsetRestPos.x - 0.115 * smooth,
+          glbPhoneHandsetRestPos.y + 0.025 * smooth,
+          glbPhoneHandsetRestPos.z + 0.115 * smooth
         );
         glbPhoneHandset.rotation.set(
-          glbPhoneHandsetRestRot.x + 0.35 * smooth,
-          glbPhoneHandsetRestRot.y + 0.55 * smooth,
-          glbPhoneHandsetRestRot.z + 0.42 * smooth
+          glbPhoneHandsetRestRot.x + 0.22 * smooth,
+          glbPhoneHandsetRestRot.y + 0.42 * smooth,
+          glbPhoneHandsetRestRot.z + 0.32 * smooth
         );
       }
+      updatePhoneCallCord(glbPhoneHandset || phoneHandset, smooth);
       const activeLine = state.phase === "phone_call";
       phoneLedMat.emissiveIntensity = activeLine ? 1.8 : 0.0;
       phoneLedLight.intensity = activeLine ? 0.025 : 0.0;
@@ -10664,6 +11447,7 @@ window.EPI_BOOT = (function () {
         glbPhoneHandset.position.copy(glbPhoneHandsetRestPos);
         glbPhoneHandset.rotation.copy(glbPhoneHandsetRestRot);
       }
+      updatePhoneCallCord(null, 0);
       phoneLedMat.emissiveIntensity = 0.0;
       phoneLedLight.intensity = 0.0;
     }
@@ -10788,14 +11572,26 @@ window.EPI_BOOT = (function () {
         if (bore) benchOrbitPitch += (BORE_PITCH - benchOrbitPitch) * (1 - Math.exp(-dt * 2.2)) * handsFocus.a;
       }
       handsOnBoreAmt += ((bore ? 1 : 0) - handsOnBoreAmt) * (1 - Math.exp(-dt * 2.4));
+      // Bore framing (A04): subtly orbit ~24 deg right on internal bore steps 5..15 so the machined bore is clearly visible.
+      const animIds = Object.keys(partAnims);
+      const heldBenchId = handsOn ? handsOn.getHeld() : null;
+      const nextBenchPart = SIM.getNextPart(state);
+      const activeBenchStep = animIds.length ? parseInt(animIds[animIds.length - 1], 10)
+        : (typeof heldBenchId === "number" ? heldBenchId : (nextBenchPart ? nextBenchPart.idx : 0));
+      const wantBoreFrame = !state.explodedView && !handsFocus && activeBenchStep >= 5 && activeBenchStep <= 15;
+      const boreYawGoal = wantBoreFrame ? BORE_FRAME_YAW : 0.0;
+      benchBoreYawOffset += (boreYawGoal - benchBoreYawOffset) * (1 - Math.exp(-dt * 3.8));
+      if (Math.abs(boreYawGoal - benchBoreYawOffset) < 0.0005) benchBoreYawOffset = boreYawGoal;
+      const effBenchYaw = benchOrbitYaw + benchBoreYawOffset;
+      const effBenchPitch = benchOrbitPitch - 0.045 * (benchBoreYawOffset / BORE_FRAME_YAW);
       const dist = (0.72 + expEase * (glbSpread ? 0.34 : 0.18)) * (1 - (0.42 + 0.24 * handsOnBoreAmt) * handsOnFocusAmt);
       const lookShiftX = expEase * (glbSpread ? 0.22 : 0.0) + (handsOnFocusPoint.x - ASSEMBLY_CENTER.x - partsLayer.position.x) * handsOnFocusAmt;
       const lookShiftY = 0.02 + expEase * (glbSpread ? 0.05 : 0.12) + (handsOnFocusPoint.y - ASSEMBLY_CENTER.y - 0.02) * handsOnFocusAmt;
       const lookShiftZ = (handsOnFocusPoint.z - ASSEMBLY_CENTER.z) * handsOnFocusAmt;
       desiredCamPos.set(
-        ASSEMBLY_CENTER.x + partsLayer.position.x + lookShiftX + Math.sin(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist,
-        ASSEMBLY_CENTER.y + Math.sin(benchOrbitPitch) * dist + 0.08,
-        ASSEMBLY_CENTER.z + lookShiftZ + Math.cos(benchOrbitYaw) * Math.cos(benchOrbitPitch) * dist
+        ASSEMBLY_CENTER.x + partsLayer.position.x + lookShiftX + Math.sin(effBenchYaw) * Math.cos(effBenchPitch) * dist,
+        ASSEMBLY_CENTER.y + Math.sin(effBenchPitch) * dist + 0.08,
+        ASSEMBLY_CENTER.z + lookShiftZ + Math.cos(effBenchYaw) * Math.cos(effBenchPitch) * dist
       );
       desiredLook.set(ASSEMBLY_CENTER.x + partsLayer.position.x + lookShiftX, ASSEMBLY_CENTER.y + lookShiftY, ASSEMBLY_CENTER.z + lookShiftZ);
       camera.position.lerp(desiredCamPos, Math.min(1, dt * 7));
@@ -11185,7 +11981,63 @@ window.EPI_BOOT = (function () {
         bubbleCount: dynoBubblesMesh ? DYNO_BUBBLE_COUNT : 0,
         bubblesVisible: !!(dynoBubblesMesh && dynoBubblesMesh.visible),
         hasGlbFluid: !!glbDynoFluid,
-        hasGlbNeedle: !!glbDynoNeedle
+        hasGlbNeedle: !!glbDynoNeedle,
+        condensation: Number(dynoCondensation.toFixed(4)),
+        heaterGlow: Number(dynoHeaterHeat.toFixed(4)),
+        heaterLightIntensity: Number(dynoHeaterLight.intensity.toFixed(4)),
+        steamFactor: Number(dynoSteamFactor.toFixed(4)),
+        steamVisible: !!dynoSteamGroup.visible,
+        gaugeTapCount: dynoGaugeTapCount,
+        kickActive: dynoKickTimer > 0,
+        borosilicateMatCount: dynoBorosilicateMats.length
+      };
+    },
+    tapDynoGauge: tapDynoGauge,
+    setDynoTempForTest: function (tempC, running) {
+      state.dyno.mounted = true;
+      state.dyno.running = !!running;
+      state.dyno.tempC = Number(tempC);
+      state.dyno.progress = Math.max(0, Math.min(1, (state.dyno.tempC - 22) / 73));
+      state.dyno.strokeMm = state.dyno.tempC >= 82 ? Number(Math.min(8.0, ((state.dyno.tempC - 82) / 13) * 8.0).toFixed(2)) : 0;
+      state.dyno.leakSccm = 0.0;
+      if (state.dyno.tempC >= 82.0) state.dyno.openedAtC = 82.0;
+      if (state.dyno.tempC >= 94.5) {
+        state.dyno.completed = true;
+        dynoPassedAtSec = GameTime.now();
+      }
+      renderDynoUI();
+      syncGarageWorld();
+    },
+    getPackChoreography: function () {
+      const elapsedSec = shipPackAnim
+        ? (shipPackOverrideElapsed !== null ? shipPackOverrideElapsed : (GameTime.now() - shipPackAnimStartSec))
+        : (state.packedPrototype ? SHIP_PACK_DURATION : 0);
+      return {
+        active: shipPackAnim,
+        elapsed: Number(elapsedSec.toFixed(3)),
+        duration: SHIP_PACK_DURATION,
+        stage: shipPackAnim ? getShipPackStageName(elapsedSec) : (state.packedPrototype ? "done" : "idle"),
+        tapeVisible: !!(packN.tape_strip && packN.tape_strip.visible),
+        tapeScaleX: packN.tape_strip ? Number(packN.tape_strip.scale.x.toFixed(3)) : 0,
+        narrationPlayed: shipPackNarrationDone
+      };
+    },
+    setPackChoreographyTime: function (sec) {
+      if (typeof sec !== "number") { shipPackOverrideElapsed = null; return; }
+      shipPackAnim = true;
+      shipPackOverrideElapsed = Math.max(0, Math.min(SHIP_PACK_DURATION, sec));
+      updateShipPackChoreography(shipPackOverrideElapsed, false);
+    },
+    getBenchCameraState: function () {
+      const numEl = document.getElementById("benchStepNum");
+      const partEl = document.getElementById("benchStepPart");
+      return {
+        baseYaw: Number(benchOrbitYaw.toFixed(4)),
+        boreYawOffset: Number(benchBoreYawOffset.toFixed(4)),
+        boreYawDeg: Number((benchBoreYawOffset * 180 / Math.PI).toFixed(2)),
+        effectiveYaw: Number((benchOrbitYaw + benchBoreYawOffset).toFixed(4)),
+        pitch: Number(benchOrbitPitch.toFixed(4)),
+        stepBadge: (numEl ? numEl.textContent : "") + " - " + (partEl ? partEl.textContent : "")
       };
     },
     setMorning: function (on) { applyTimeOfDayLighting(!!on); },
