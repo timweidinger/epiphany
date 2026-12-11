@@ -2125,7 +2125,7 @@ window.EPI_BOOT = (function () {
     const THOUGHT_WAIT_IDS = new Set(["p_six_weeks", "p_wait_a_second", "p_still_works", "p_eureka_82", "p_it_works"]);
     const THOUGHT_WAIT_MS = 3000;
     const LINE_GAP_MS = 500;
-    let pendingLine = null;
+    let waitingLines = [];
     let voiceTicker = null;
     // A hint is a low-priority narrator line; a phone line may wait for the narrator to finish.
     let pendingHint = null;
@@ -2438,8 +2438,8 @@ window.EPI_BOOT = (function () {
       voiceTicker = GameTime.every(0.1, function () {
         const now = GameTime.now();
         if (pendingHint && (now > pendingHint.until || !stillCurrent(pendingHint))) pendingHint = null;
-        if (pendingLine && (now - pendingLine.queuedAt > pendingLine.maxWaitS || !stillCurrent(pendingLine))) pendingLine = null;
-        if (!pendingLine && !pendingHint && !pendingPhone) { GameTime.cancel(voiceTicker); voiceTicker = null; return; }
+        waitingLines = waitingLines.filter(function (w) { return now - w.queuedAt <= w.maxWaitS && stillCurrent(w); });
+        if (!waitingLines.length && !pendingHint && !pendingPhone) { GameTime.cancel(voiceTicker); voiceTicker = null; return; }
         if (lineBusy()) { quietSince = null; return; }
         if (quietSince === null) quietSince = now;
         const quiet = now - quietSince;
@@ -2452,9 +2452,8 @@ window.EPI_BOOT = (function () {
           return;
         }
         if (quiet < LINE_GAP_MS / 1000) return;
-        if (pendingLine) {
-          const next = pendingLine;
-          pendingLine = null;
+        if (waitingLines.length) {
+          const next = waitingLines.shift();
           quietSince = null;
           startLine(next.key, next.speaker, next.text, true);
         } else if (pendingHint && voiceKind !== "thought") {
@@ -2508,31 +2507,36 @@ window.EPI_BOOT = (function () {
     }
 
     // Narrator lines never cut a line off: a new one waits for the current line to end,
-    // and only the newest waiting one is kept. A phone line clears any waiting narrator
+    // and only the newest waiting one is kept, unless it is queued in order (opts.queue,
+    // the bench's step lines), each dropping once its valid() fails. A phone line clears any waiting narrator
     // line or hint; it is interrupted only by stopVoice (hang-up).
     function stillCurrent(item) {
       return item.valid ? !!item.valid() : storyProbe() === item.story;
     }
 
     // opts.maxWaitS lengthens the 6 s wait for a line chained on purpose (v_intro_2);
-    // opts.valid() replaces the story check for callers with their own story steps.
+    // opts.valid() replaces the story check for callers with their own story steps;
+    // opts.queue keeps the queued lines already waiting and adds this one after them.
     function playVoice(key, speaker, text, opts) {
       if (speaker === "Narrator") {
-        if (lineBusy() || pendingLine || pendingPhone) {
-          pendingLine = {
+        if (lineBusy() || waitingLines.length || pendingPhone) {
+          const item = {
             key: key, speaker: speaker, text: text,
             queuedAt: GameTime.now(),
             maxWaitS: (opts && opts.maxWaitS) || LINE_MAX_WAIT_S,
             story: storyProbe(),
-            valid: opts && opts.valid
+            valid: opts && opts.valid,
+            queued: !!(opts && opts.queue)
           };
+          // A queued line waits behind the queued lines already waiting and replaces any other.
+          waitingLines = item.queued ? waitingLines.filter(function (w) { return w.queued; }).concat(item) : [item];
           armVoiceTicker();
           return;
         }
         startLine(key, speaker, text, true);
         return;
       }
-      pendingLine = null;
+      waitingLines = [];
       pendingHint = null;
       if (!muted && voiceKind === "line" && currentLineIsNarrator && voiceSource && voiceBuf) {
         phoneOverNarrator(key, speaker, text);
@@ -2556,7 +2560,7 @@ window.EPI_BOOT = (function () {
     }
 
     function lineBlocksThought() {
-      return lineBusy() || !!pendingLine;
+      return lineBusy() || waitingLines.length > 0;
     }
 
     // Plays one inner thought unless a line is playing: dropped by default; the key
@@ -2585,7 +2589,7 @@ window.EPI_BOOT = (function () {
     // sleep, the end of the act, a scene change. With fade, the line playing now fades out
     // too, a clip still loading never starts, and the next line is free to play at once.
     function clearVoiceQueue(fade) {
-      pendingLine = null;
+      waitingLines = [];
       pendingHint = null;
       pendingPhone = null;
       cancelPendingThought();
@@ -2659,7 +2663,8 @@ window.EPI_BOOT = (function () {
         sfxLog: sfxLog.slice(),
         voiceLog: voiceLog.slice(),
         voiceKind: voiceKind,
-        pendingLine: pendingLine ? pendingLine.key : null,
+        pendingLine: waitingLines.length ? waitingLines[0].key : null,
+        waitingLines: waitingLines.map(function (w) { return w.key; }),
         pendingHint: pendingHint ? pendingHint.key : null,
         pendingPhone: pendingPhone ? pendingPhone.key : null
       };
@@ -8036,12 +8041,17 @@ window.EPI_BOOT = (function () {
     syncPartVisuals();
     renderBenchUI();
     updateHud();
+    // Each group's line waits its turn behind the one playing, in order, and is skipped only once every
+    // part it names is in (lastPart installed): then its steps are done, and saying them would be stale.
+    function benchLine(key, text, lastPart) {
+      AudioMgr.playVoice(key, "Narrator", text, { queue: true, maxWaitS: 120, valid: function () { return state.installedParts.length < lastPart; } });
+    }
     if (idx === 4) {
-      AudioMgr.playVoice("v_sub_b", "Narrator", "Housing seated and ports sealed. Now press the brass wax thermal cartridge. Copper-blended paraffin does the work no computer needs to touch.");
+      benchLine("v_sub_b", "Housing seated and ports sealed. Now press the brass wax thermal cartridge. Copper-blended paraffin does the work no computer needs to touch.", 9);
     } else if (idx === 9) {
-      AudioMgr.playVoice("v_sub_c", "Narrator", "Core locked. Next, the 316L stainless spool, calibrated thirty-newton return spring, and the mechanical fail-safe relief disc.");
+      benchLine("v_sub_c", "Core locked. Next, the 316L stainless spool, calibrated thirty-newton return spring, and the mechanical fail-safe relief disc.", 14);
     } else if (idx === 14) {
-      AudioMgr.playVoice("v_sub_d", "Narrator", "Seal the dome cap and torque all three stainless bolts to spec. Precision here is the difference between a prototype and a leak.");
+      benchLine("v_sub_d", "Seal the dome cap and torque all three stainless bolts to spec. Precision here is the difference between a prototype and a leak.", 20);
     } else if (res.completed) {
       hintNotice("hint_built", ["h_test"]);
     }
