@@ -59,6 +59,181 @@ C = {
 RNG = np.random.default_rng(1017)
 
 
+def _wb_line(canvas, x0, y0, x1, y1, col, rad=2.2, alpha=0.88):
+    """Draw an anti-aliased dry-erase marker stroke on top-down (H, W, 3) float canvas."""
+    h, w, _ = canvas.shape
+    dist = math.hypot(x1 - x0, y1 - y0)
+    steps = max(1, int(dist * 1.6) + 1)
+    r_int = int(math.ceil(rad + 1.0))
+    c = np.asarray(col, dtype=np.float32)
+    for k in range(steps + 1):
+        t = k / steps
+        cx = x0 + (x1 - x0) * t
+        cy = y0 + (y1 - y0) * t
+        ix0, ix1 = max(0, int(cx) - r_int), min(w, int(cx) + r_int + 1)
+        iy0, iy1 = max(0, int(cy) - r_int), min(h, int(cy) + r_int + 1)
+        if ix0 >= ix1 or iy0 >= iy1:
+            continue
+        yy, xx = np.mgrid[iy0:iy1, ix0:ix1]
+        d = np.hypot(xx - cx, yy - cy)
+        a = np.clip((rad + 0.7 - d) / 1.4, 0.0, 1.0) * alpha
+        a3 = a[:, :, None]
+        canvas[iy0:iy1, ix0:ix1] = canvas[iy0:iy1, ix0:ix1] * (1.0 - a3) + c * a3
+
+
+_WB_GLYPHS = {
+    "A": [[(0.0, 1.0), (0.5, 0.0), (1.0, 1.0)], [(0.2, 0.65), (0.8, 0.65)]],
+    "B": [[(0.0, 0.0), (0.0, 1.0), (0.7, 1.0), (0.95, 0.8), (0.7, 0.5), (0.0, 0.5)], [(0.7, 0.5), (0.9, 0.25), (0.65, 0.0), (0.0, 0.0)]],
+    "C": [[(0.95, 0.2), (0.65, 0.0), (0.25, 0.0), (0.0, 0.3), (0.0, 0.7), (0.25, 1.0), (0.65, 1.0), (0.95, 0.8)]],
+    "D": [[(0.0, 0.0), (0.0, 1.0), (0.6, 1.0), (0.95, 0.7), (0.95, 0.3), (0.6, 0.0), (0.0, 0.0)]],
+    "E": [[(0.9, 0.0), (0.0, 0.0), (0.0, 1.0), (0.9, 1.0)], [(0.0, 0.5), (0.7, 0.5)]],
+    "F": [[(0.9, 0.0), (0.0, 0.0), (0.0, 1.0)], [(0.0, 0.5), (0.7, 0.5)]],
+    "G": [[(0.95, 0.2), (0.65, 0.0), (0.25, 0.0), (0.0, 0.3), (0.0, 0.7), (0.25, 1.0), (0.7, 1.0), (0.95, 0.75), (0.95, 0.5), (0.5, 0.5)]],
+    "H": [[(0.0, 0.0), (0.0, 1.0)], [(0.9, 0.0), (0.9, 1.0)], [(0.0, 0.5), (0.9, 0.5)]],
+    "I": [[(0.2, 0.0), (0.8, 0.0)], [(0.5, 0.0), (0.5, 1.0)], [(0.2, 1.0), (0.8, 1.0)]],
+    "K": [[(0.0, 0.0), (0.0, 1.0)], [(0.9, 0.0), (0.05, 0.52), (0.95, 1.0)]],
+    "L": [[(0.05, 0.0), (0.05, 1.0), (0.9, 1.0)]],
+    "M": [[(0.0, 1.0), (0.0, 0.0), (0.5, 0.55), (1.0, 0.0), (1.0, 1.0)]],
+    "N": [[(0.0, 1.0), (0.0, 0.0), (0.9, 1.0), (0.9, 0.0)]],
+    "O": [[(0.25, 0.0), (0.75, 0.0), (1.0, 0.3), (1.0, 0.7), (0.75, 1.0), (0.25, 1.0), (0.0, 0.7), (0.0, 0.3), (0.25, 0.0)]],
+    "P": [[(0.0, 1.0), (0.0, 0.0), (0.7, 0.0), (0.95, 0.22), (0.7, 0.52), (0.0, 0.52)]],
+    "R": [[(0.0, 1.0), (0.0, 0.0), (0.7, 0.0), (0.95, 0.22), (0.7, 0.52), (0.0, 0.52)], [(0.45, 0.52), (0.95, 1.0)]],
+    "S": [[(0.9, 0.15), (0.65, 0.0), (0.25, 0.0), (0.0, 0.2), (0.15, 0.45), (0.8, 0.58), (0.95, 0.8), (0.7, 1.0), (0.2, 1.0), (0.0, 0.85)]],
+    "T": [[(0.0, 0.0), (1.0, 0.0)], [(0.5, 0.0), (0.5, 1.0)]],
+    "U": [[(0.0, 0.0), (0.0, 0.75), (0.25, 1.0), (0.7, 1.0), (0.95, 0.75), (0.95, 0.0)]],
+    "W": [[(0.0, 0.0), (0.2, 1.0), (0.5, 0.45), (0.8, 1.0), (1.0, 0.0)]],
+    "Y": [[(0.0, 0.0), (0.5, 0.5), (1.0, 0.0)], [(0.5, 0.5), (0.5, 1.0)]],
+    "0": [[(0.25, 0.0), (0.7, 0.0), (0.9, 0.3), (0.9, 0.7), (0.7, 1.0), (0.25, 1.0), (0.05, 0.7), (0.05, 0.3), (0.25, 0.0)], [(0.15, 0.85), (0.8, 0.15)]],
+    "1": [[(0.2, 0.2), (0.5, 0.0), (0.5, 1.0)], [(0.2, 1.0), (0.8, 1.0)]],
+    "2": [[(0.05, 0.22), (0.3, 0.0), (0.75, 0.0), (0.92, 0.22), (0.85, 0.45), (0.05, 1.0), (0.95, 1.0)]],
+    "3": [[(0.05, 0.15), (0.3, 0.0), (0.75, 0.0), (0.9, 0.22), (0.6, 0.48), (0.35, 0.48)], [(0.6, 0.48), (0.92, 0.72), (0.72, 1.0), (0.25, 1.0), (0.05, 0.85)]],
+    "4": [[(0.7, 1.0), (0.7, 0.0), (0.0, 0.68), (0.95, 0.68)]],
+    "5": [[(0.9, 0.0), (0.1, 0.0), (0.05, 0.45), (0.65, 0.42), (0.92, 0.65), (0.75, 1.0), (0.25, 1.0), (0.05, 0.85)]],
+    "6": [[(0.85, 0.12), (0.55, 0.0), (0.2, 0.12), (0.05, 0.5), (0.05, 0.8), (0.3, 1.0), (0.72, 1.0), (0.92, 0.75), (0.72, 0.5), (0.1, 0.55)]],
+    "7": [[(0.0, 0.0), (0.95, 0.0), (0.35, 1.0)]],
+    "8": [[(0.25, 0.48), (0.08, 0.25), (0.28, 0.0), (0.7, 0.0), (0.88, 0.25), (0.72, 0.48), (0.25, 0.48), (0.05, 0.75), (0.28, 1.0), (0.72, 1.0), (0.92, 0.75), (0.72, 0.48)]],
+    "9": [[(0.88, 0.45), (0.25, 0.5), (0.05, 0.28), (0.25, 0.0), (0.72, 0.0), (0.92, 0.25), (0.92, 0.75), (0.65, 1.0), (0.15, 1.0)]],
+    "-": [[(0.15, 0.52), (0.85, 0.52)]],
+    ":": [[(0.45, 0.25), (0.55, 0.33)], [(0.45, 0.72), (0.55, 0.8)]],
+    "/": [[(0.1, 1.0), (0.85, 0.0)]],
+    ".": [[(0.42, 0.9), (0.52, 0.98)]],
+    ",": [[(0.55, 0.88), (0.38, 1.12)]],
+    "%": [[(0.1, 0.95), (0.9, 0.05)], [(0.15, 0.1), (0.3, 0.22)], [(0.72, 0.78), (0.88, 0.9)]],
+}
+
+
+def _wb_text(canvas, rng, text, x, y, ch_w, ch_h, col, rad=2.4, gap=0.35):
+    """Hand-written dry-erase lettering with subtle marker wobble."""
+    cx = x
+    for ch in text:
+        if ch == " ":
+            cx += ch_w * 0.65
+            continue
+        strokes = _WB_GLYPHS.get(ch.upper(), [])
+        skew = float(rng.uniform(-0.05, 0.05))
+        dy_j = float(rng.uniform(-1.5, 1.5))
+        for poly in strokes:
+            pts = [(cx + (px + skew * (0.5 - py)) * ch_w + float(rng.uniform(-1.0, 1.0)),
+                    y + py * ch_h + dy_j + float(rng.uniform(-1.0, 1.0))) for (px, py) in poly]
+            for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:]):
+                _wb_line(canvas, ax, ay, bx, by, col, rad=rad, alpha=0.86)
+        cx += ch_w * (1.0 + gap)
+
+
+def whiteboard_image(w=1024, h=640):
+    """Line 4 dry-erase production whiteboard: ruled grid, hand-written shift numbers, tallies, and downtime notes."""
+    rng = np.random.default_rng(4017)
+    smudge = gw.fbm((h, w), 14, 419, 3, periodic=True)
+    streak = gw.fbm((h, w), 48, 421, 2, periodic=True)
+    yy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+    base = 0.87 - 0.045 * smudge - 0.025 * np.clip((streak - 0.5) * 2.0, 0.0, 1.0) - 0.03 * (yy ** 3)
+    # Ghosting from erased previous shift notes across the board.
+    canvas = np.stack([base * 0.98, base * 0.99, base * 1.0], axis=-1).astype(np.float32)
+    ghost = np.clip((gw.fbm((h, w), 22, 423, 3, periodic=True) - 0.56) * 2.4, 0.0, 1.0) * 0.055
+    canvas[:, :, 0] -= ghost * 0.8
+    canvas[:, :, 1] -= ghost * 0.6
+    canvas[:, :, 2] -= ghost * 0.2
+
+    tape = (0.14, 0.15, 0.16)
+    blue = (0.06, 0.16, 0.52)
+    black = (0.08, 0.09, 0.10)
+    red = (0.64, 0.07, 0.06)
+    green = (0.07, 0.40, 0.16)
+
+    # Outer pinstripe border and section dividers across the full 1.8 m board width.
+    _wb_line(canvas, 22, 92, 1002, 92, tape, rad=2.2, alpha=0.92)
+    _wb_line(canvas, 618, 92, 618, 615, tape, rad=2.2, alpha=0.92)
+    for ry in (158, 250, 342, 434, 526):
+        _wb_line(canvas, 22, ry, 618, ry, tape, rad=1.4, alpha=0.75)
+    for rx in (148, 286, 428, 530):
+        _wb_line(canvas, rx, 92, rx, 526, tape, rad=1.4, alpha=0.75)
+
+    # Top header spanning left to right (so the right half visible from Roger's station is full of detail).
+    _wb_text(canvas, rng, "LINE 4", 34, 24, 28, 48, blue, rad=3.4, gap=0.28)
+    _wb_text(canvas, rng, "FRI 10/17", 290, 32, 20, 36, black, rad=2.5, gap=0.28)
+    _wb_text(canvas, rng, "1ST SHIFT", 560, 32, 18, 34, black, rad=2.4, gap=0.28)
+    _wb_text(canvas, rng, "DIE 31-407", 790, 32, 16, 34, blue, rad=2.4, gap=0.26)
+
+    # Left hourly production table.
+    _wb_text(canvas, rng, "HOUR", 40, 112, 15, 28, black, rad=2.2)
+    _wb_text(canvas, rng, "GOAL", 168, 112, 15, 28, black, rad=2.2)
+    _wb_text(canvas, rng, "ACT", 316, 112, 15, 28, black, rad=2.2)
+    _wb_text(canvas, rng, "SCRAP", 438, 112, 12, 26, black, rad=2.0)
+    _wb_text(canvas, rng, "OK", 550, 112, 14, 26, black, rad=2.0)
+
+    rows = [
+        ("6-7", "1200", "1188", "14", True),
+        ("7-8", "1200", "1206", "9", True),
+        ("8-9", "1200", "1174", "18", False),
+        ("9-10", "1200", "--", "--", None),
+    ]
+    for idx, (hr, goal, act, scr, ok) in enumerate(rows):
+        ry = 186 + idx * 92
+        _wb_text(canvas, rng, hr, 42, ry, 17, 34, black, rad=2.4)
+        _wb_text(canvas, rng, goal, 166, ry, 17, 34, black, rad=2.3)
+        _wb_text(canvas, rng, act, 304, ry, 17, 34, blue if act != "--" else black, rad=2.6)
+        _wb_text(canvas, rng, scr, 456, ry, 16, 32, red if scr == "18" else blue, rad=2.3)
+        if ok is True:
+            _wb_line(canvas, 554, ry + 18, 566, ry + 32, green, rad=2.8)
+            _wb_line(canvas, 566, ry + 32, 592, ry + 4, green, rad=2.8)
+        elif ok is False:
+            _wb_text(canvas, rng, "12M", 542, ry + 4, 13, 26, red, rad=2.2)
+
+    _wb_text(canvas, rng, "COIL CHG 8:40 - 12 MIN DOWN", 36, 556, 15, 30, red, rad=2.5, gap=0.25)
+
+    # Right column (closest to conveyor, prominently visible from Roger's station).
+    _wb_text(canvas, rng, "LINE 4 TARGET", 644, 112, 17, 32, blue, rad=2.6, gap=0.26)
+    _wb_line(canvas, 642, 152, 982, 152, blue, rad=2.0, alpha=0.8)
+    _wb_text(canvas, rng, "SHIFT: 9600", 648, 176, 18, 34, black, rad=2.5, gap=0.26)
+    _wb_text(canvas, rng, "DONE:  3568", 648, 232, 18, 34, blue, rad=2.7, gap=0.26)
+    _wb_text(canvas, rng, "TUBS:", 648, 294, 16, 30, black, rad=2.3, gap=0.26)
+    # Hand-drawn 5-bar tally gates for finished bracket tubs.
+    for g_idx in range(3):
+        gx = 768 + g_idx * 68
+        for t_idx in range(4):
+            tx = gx + t_idx * 12
+            _wb_line(canvas, tx + float(rng.uniform(-1, 1)), 290, tx + float(rng.uniform(-2, 2)), 330, blue, rad=2.4)
+        _wb_line(canvas, gx - 5, 324, gx + 44, 296, blue, rad=2.5)
+    for t_idx in range(2):
+        tx = 656 + t_idx * 14
+        _wb_line(canvas, tx, 348, tx - 1, 386, blue, rad=2.4)
+    _wb_text(canvas, rng, "PART: BKT-160", 706, 352, 14, 28, black, rad=2.2, gap=0.26)
+
+    # Red dry-erase downtime and all-hands callout box on the lower right.
+    _wb_line(canvas, 642, 412, 988, 412, red, rad=2.4, alpha=0.85)
+    _wb_line(canvas, 642, 594, 988, 594, red, rad=2.4, alpha=0.85)
+    _wb_line(canvas, 642, 412, 642, 594, red, rad=2.4, alpha=0.85)
+    _wb_line(canvas, 988, 412, 988, 594, red, rad=2.4, alpha=0.85)
+    _wb_text(canvas, rng, "NOTES:", 660, 428, 15, 28, red, rad=2.4)
+    _wb_text(canvas, rng, "8:40 COIL CHG", 660, 474, 16, 32, red, rad=2.5, gap=0.25)
+    _wb_text(canvas, rng, "ALL-HANDS 9:00", 660, 532, 16, 34, red, rad=2.8, gap=0.24)
+    _wb_line(canvas, 660, 574, 962, 574, red, rad=2.2, alpha=0.85)
+
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    rgba[:, :, :3] = np.clip(canvas[::-1], 0.0, 1.0)
+    return rgba
+
+
 def window_image(w=1024, h=256):
     """Clerestory glass from inside: an overcast sky (soft cloud, a little bluer up high) through glass that is
     dusty toward the sill and streaked by rain. u spans 11 m of wall, v the 2.2 m of glass; tiles in u."""
@@ -105,6 +280,12 @@ def build_materials():
     rgba[:, :, 3] = wire
     m["partition"] = gw.pbr_material("pf_partition_mesh_cutout", color=gw.np_image("pf_partition_color", rgba), roughness=0.55, metallic=0.4,
                                      alpha=True, double_sided=True, vertex_color=True)
+    wb_nrm = np.empty((64, 64, 3), dtype=np.float32)
+    wb_nrm[:, :, 0] = 0.5
+    wb_nrm[:, :, 1] = 0.5
+    wb_nrm[:, :, 2] = 1.0
+    m["whiteboard"] = gw.pbr_material("pf_whiteboard", color=gw.np_image("pf_whiteboard_color", whiteboard_image()),
+                                      normal=gw.np_image("pf_whiteboard_normal", wb_nrm, "Non-Color"), roughness=0.28, metallic=0.0)
     return m
 
 
@@ -603,10 +784,35 @@ def build_office(m, root):
     dk = gw.import_ph_model("metal_office_desk", "plant_floor_office_desk", res="1k", tex_size=1024, parent=root, loc=(dx, 0.0, dz), yaw_deg=90.0)
     bpy.context.view_layer.update()
     DESK_Y = max((dk.matrix_world @ v.co).z for v in dk.data.vertices)
+    # Tone down the tanker desk top albedo to realistic mid-tone laminate/steel and raise roughness so troffer glare
+    # does not wash out the white envelope (swap in fresh packed images so glTF exports the updated channels).
+    for dm in dk.data.materials:
+        if not dm or not dm.node_tree:
+            continue
+        for node in dm.node_tree.nodes:
+            if node.type != "TEX_IMAGE" or not node.image:
+                continue
+            im = node.image
+            w_im, h_im = im.size[0], im.size[1]
+            arr = np.empty(len(im.pixels), dtype=np.float32)
+            im.pixels.foreach_get(arr)
+            px = arr.reshape(h_im, w_im, 4)
+            if "nor" in im.name:
+                continue
+            elif "diff" in im.name:
+                lum = px[:, :, 0] * 0.3 + px[:, :, 1] * 0.59 + px[:, :, 2] * 0.11
+                gain = np.where(lum > 0.42, 0.74, 0.92)[:, :, None]
+                rgb = np.clip(px[:, :, :3] * gain * np.array([0.96, 0.99, 0.95], dtype=np.float32), 0.0, 1.0)
+                node.image = gw.np_image("pf_desk_diff_toned", rgb, "sRGB")
+            elif "rough" in im.name:
+                orm = px[:, :, :3].copy()
+                orm[:, :, 1] = np.clip(orm[:, :, 1] * 0.35 + 0.62, 0.72, 0.92)
+                orm[:, :, 2] = np.minimum(orm[:, :, 2], 0.12)
+                node.image = gw.np_image("pf_desk_orm_toned", orm, "Non-Color")
 
-    # Beige CRT monitor on the desk's south end, angled to the supervisor; keyboard and mouse in front of it.
-    cx, cz, y = dx + 0.05, dz + 0.68, DESK_Y
-    F = kit.Frame(cx, cz, 0.78)
+    # Beige CRT monitor on the desk's north corner, angled toward the supervisor and HR, well clear of Roger's sightline to Linda.
+    cx, cz, y = dx - 0.02, dz - 0.62, DESK_Y
+    F = kit.Frame(cx, cz, -0.68)
 
     def crt(bm):
         F.cyl(bm, (0.0, y, 0.0), (0.0, y + 0.03, 0.0), 0.14, 0, segs=20)
@@ -618,16 +824,16 @@ def build_office(m, root):
             F.box(bm, -0.3 + k * 0.04, -0.285 + k * 0.04, y + 0.401, y + 0.404, -0.12, 0.12, 1)       # vents
         F.box(bm, 0.06, 0.065, y + 0.085, y + 0.105, 0.12, 0.17, 1)                                 # controls
         F.cyl(bm, (0.06, y + 0.095, 0.185), (0.066, y + 0.095, 0.185), 0.007, 2, segs=8)          # power LED
-        # Keyboard with key rows, the mouse on its pad.
-        K = kit.Frame(cx + 0.3, cz - 0.3, 0.78)
+        # Keyboard with key rows, the mouse on its pad, tucked cleanly on the north side of the desk.
+        K = kit.Frame(cx + 0.23, cz + 0.24, -0.68)
         K.box(bm, -0.085, 0.085, y, y + 0.03, -0.23, 0.23, 0, bevel=0.006)
         for r in range(5):
             K.box(bm, -0.07 + r * 0.03, -0.047 + r * 0.03, y + 0.03, y + 0.042 - r * 0.002, -0.21, 0.13, 1)
         K.box(bm, -0.07, 0.05, y + 0.03, y + 0.04, 0.15, 0.21, 1)
-        Mo = kit.Frame(cx + 0.2, cz - 0.62, 0.78)
-        Mo.box(bm, -0.12, 0.12, y, y + 0.003, -0.1, 0.1, 3)
+        Mo = kit.Frame(cx + 0.34, cz - 0.06, -0.68)
+        Mo.box(bm, -0.11, 0.11, y, y + 0.003, -0.09, 0.09, 3)
         Mo.box(bm, -0.05, 0.05, y + 0.003, y + 0.035, -0.03, 0.03, 0, bevel=0.012, segs=2)
-        gw.bm_tube(bm, [Mo.p(-0.05, y + 0.01, 0.0), Mo.p(-0.14, y + 0.004, -0.02), K.p(-0.1, y + 0.004, -0.28), F.p(-0.3, y + 0.004, -0.2)],
+        gw.bm_tube(bm, [Mo.p(-0.05, y + 0.01, 0.0), Mo.p(-0.12, y + 0.004, 0.06), K.p(-0.1, y + 0.004, -0.22), F.p(-0.3, y + 0.004, -0.18)],
                    0.003, mat=3, segs=4)
 
     cr = pc.bm_obj("plant_floor_office_crt", crt, [m["plastic"], m["plastic"], m["led_green"], m["plastic"]], parent=root, smooth_angle=30)
@@ -638,8 +844,8 @@ def build_office(m, root):
 
     pc.bm_obj("plant_floor_office_crt_screen", screen, [m["lcd"]], parent=root, smooth_angle=None)
 
-    # Desk phone: a sloped base with keypad, the handset on its cradle, the coiled cord.
-    P = kit.Frame(dx + 0.15, dz - 0.6, math.pi)
+    # Desk phone tucked on the north-west edge beside the CRT, keeping the center desk clear for Linda and the envelope.
+    P = kit.Frame(dx - 0.28, dz - 0.78, math.pi)
 
     def phone(bm):
         P.box(bm, -0.1, 0.1, y, y + 0.045, -0.11, 0.11, 0, bevel=0.01)
@@ -838,9 +1044,16 @@ def build_office(m, root):
 # Detail: press hardware, controls and signs; finished brackets and scrap; oil on the floor; the office's papers
 # ---------------------------------------------------------------------------
 def bracket(bm, c, rot):
-    """A stamped L bracket, 160 x 90 x 80 mm in 3 mm steel, centered on c (glTF), rotated by rot (Blender Euler)."""
+    """A stamped steel L bracket with return lip and side stiffening ribs, 150 x 85 x 72 mm in 4 mm steel."""
     m3 = Euler(rot).to_matrix()
-    for (off, size) in (((0.0, 0.0, 0.0), (0.16, 0.003, 0.09)), ((0.0, 0.04, -0.045), (0.16, 0.08, 0.003))):
+    parts = (
+        ((0.0, 0.002, 0.0), (0.15, 0.004, 0.085)),           # base mounting flange
+        ((-0.073, 0.038, 0.0), (0.004, 0.072, 0.085)),       # vertical flange
+        ((0.073, 0.009, 0.0), (0.004, 0.014, 0.085)),        # front return lip
+        ((-0.054, 0.022, -0.0405), (0.038, 0.036, 0.004)),   # north stiffening gusset
+        ((-0.054, 0.022, 0.0405), (0.038, 0.036, 0.004)),    # south stiffening gusset
+    )
+    for (off, size) in parts:
         o = m3 @ Vector(gw.g2b(*off))
         gw.bm_box(bm, (c[0] + o.x, c[1] + o.z, c[2] - o.y), size, rot=m3, uv_scale=1.0)
 
@@ -988,7 +1201,7 @@ def build_details(m, root):
             box(bm, 24.58 + c * 0.0486, 24.582 + c * 0.0486, 1.4, 1.7, oz1 + 0.007, oz1 + 0.0075)
         gw.bm_cyl(bm, (23.2, 2.2, oz1 + 0.0), (23.2, 2.2, oz1 + 0.04), 0.15, segs=28)  # clock body
         box(bm, x0 + 0.006, x0 + 0.02, 1.53, 1.58, oz0 - 0.25, oz0 - 0.42)           # clipboard clip
-        gw.bm_lathe(bm, (dx + 0.25, DESK_Y, dz - 0.32), (0, 1, 0), [(0.0, 0.003), (0.04, 0.0), (0.042, 0.095), (0.037, 0.095), (0.035, 0.01), (0.0, 0.01)], segs=14)
+        gw.bm_lathe(bm, (dx + 0.28, DESK_Y, dz - 0.22), (0, 1, 0), [(0.0, 0.003), (0.04, 0.0), (0.042, 0.095), (0.037, 0.095), (0.035, 0.01), (0.0, 0.01)], segs=14)
 
     gd = pc.bm_obj("plant_floor_office_wall_things", grid, [m["plastic"]], parent=root, smooth_angle=40)
     pc.tint(gd, pc.hexc("#2b2b2b"))
@@ -1171,17 +1384,21 @@ def build_bay(m, root):
         kit.B(bm, bx - 0.025, bx + 0.025, 0.82, 2.0, bz - 0.93, bz + 0.93, 0)
         kit.B(bm, bx + 0.025, bx + 0.03, 0.85, 1.97, bz - 0.9, bz + 0.9, 2)
         kit.B(bm, bx + 0.03, bx + 0.09, 0.8, 0.83, bz - 0.6, bz + 0.6, 0)                 # marker tray
+        # Felt eraser and dry-erase markers resting in the tray.
+        kit.B(bm, bx + 0.038, bx + 0.082, 0.83, 0.865, bz - 0.42, bz - 0.28, 1)
+        for m_off in (-0.12, 0.08, 0.26):
+            gw.bm_cyl(bm, (bx + 0.06, 0.84, bz + m_off - 0.065), (bx + 0.06, 0.84, bz + m_off + 0.065), 0.009, mat=1, segs=8)
 
     bs = pc.bm_obj("plant_floor_production_board", board_stand, [m["steel"], m["plastic"], m["paper"]], parent=root, smooth_angle=None)
     kit.tint_mats(bs, [(0.7, 0.7, 0.7), (0.03, 0.03, 0.03), (0.92, 0.93, 0.93)])
-    ink, red = (0.02, 0.05, 0.25), (0.45, 0.03, 0.03)
-    rows = [("LINE 4   FRI 10/17   1ST", 0.1, 1.82, ink), ("HOUR    GOAL    ACTUAL", 0.08, 1.66, ink), ("6-7      1200     1188", 0.09, 1.51, ink),
-            ("7-8      1200     1206", 0.09, 1.36, ink), ("8-9      1200     1174", 0.09, 1.21, ink), ("9-10    1200", 0.09, 1.06, ink),
-            ("COIL CHG 8:40   12 MIN DOWN", 0.07, 0.9, red)]
-    for k, (txt, size, y, col) in enumerate(rows):
-        t = pc.text_object(f"plant_floor_board_text_{k}", txt, size, m["plastic"], (bx + 0.031, y, bz + 0.82), (0, 0, -1), (0, 1, 0), depth=0.0,
-                           align="LEFT", bold=True, condensed=False, parent=root, max_width=1.64)
-        pc.tint(t, col)
+
+    def board_face(bm):
+        uv = bm.loops.layers.uv.verify()
+        f = pc.bm_quad(bm, (bx + 0.032, 0.85, bz + 0.9), (bx + 0.032, 0.85, bz - 0.9), (bx + 0.032, 1.97, bz - 0.9), (bx + 0.032, 1.97, bz + 0.9))
+        for lp, (uu, vv) in zip(f.loops, ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+            lp[uv].uv = (uu, vv)
+
+    pc.bm_obj("plant_floor_production_board_face", board_face, [m["whiteboard"]], parent=root, smooth_angle=None)
 
     # Fans by the press operators.
     def fans(bm):

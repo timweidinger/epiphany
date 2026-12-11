@@ -13,8 +13,8 @@
 
   // Every space mounts through game.html's __EPIPHANY__.plant, which also calls FP.setSpace: epi-plant's model where
   // plant_3d.js has one, epi-logic's stand-in otherwise.
-  // The drive home: cruise, then brake to the stop line at the red light (meters, seconds).
-  const CRUISE = 14, CRUISE_SEC = 14, BRAKE_SEC = 4;
+  // The drive home: cruise, then brake to stop cleanly before the stop line at the red light (meters, seconds).
+  const CRUISE = 14, CRUISE_SEC = 14, BRAKE_SEC = 4, DRIVE_STOP_BACK = 6.5;
   // The short shift (Tim, 2026-12-11): brackets per run, with a clock jump between runs. The third run ends when the
   // line is stopped for the all-hands.
   const PRESS_RUNS = { press: 14, press_2: 14, press_3: 10 }; // about 2 minutes of play
@@ -101,6 +101,8 @@
     function leaveSpace() {
       if (local.clockFocus) { local.clockFocus = false; if (FP() && FP().isFocused()) FP().exitFocus(); }
       if (FP() && FP().setDynamicColliders) FP().setDynamicColliders(null);
+      if (drive && drive.tempLamp && drive.tempLamp.parent) drive.tempLamp.parent.remove(drive.tempLamp);
+      if (drive && drive.tempLampLight && drive.tempLampLight.parent) drive.tempLampLight.parent.remove(drive.tempLampLight);
       if (!space) return;
       if (space.plant) PLANT().exit(); else space.mount.dispose();
       K.scene.remove(space.props);
@@ -192,10 +194,10 @@
         const from = node("plant_floor_part_spawn") ? wp("plant_floor_part_spawn") : end.clone().add(new THREE.Vector3(-1.6, 0, 0));
         local.convEnd = end; local.convDir = end.clone().sub(from).setY(0).normalize();
         local.conveyor = [];
-        for (let i = 0; i < 5; i++) { const b = mesh(bracketGeo.clone(), bracketMat, props); b.position.copy(end).addScaledVector(local.convDir, -(4 - i) * 0.4 - 0.1); b.position.y = end.y + 0.02; local.conveyor.push(b); }
+        for (let i = 0; i < 5; i++) { const b = mesh(bracketGeo.clone(), bracketMat, props); b.position.copy(end).addScaledVector(local.convDir, -(4 - i) * 0.42 - 0.16); b.position.y = end.y - 0.009; local.conveyor.push(b); }
         // A tub more than 4 m from the line is a misplaced node: put the brackets beside the station instead.
         local.tubPos = tub.distanceTo(end) < 4 ? tub : wp("plant_floor_station").add(new THREE.Vector3(local.convDir.z, 0, -local.convDir.x).multiplyScalar(0.8)).setY(0);
-        hits.plant_floor_out_conveyor = box(0.6, 0.3, 0.8, 0x000000, end.x, end.y + 0.08, end.z, props); hits.plant_floor_out_conveyor.material.visible = false;
+        hits.plant_floor_out_conveyor = box(0.6, 0.3, 0.8, 0x000000, end.x - 0.12, end.y + 0.08, end.z, props); hits.plant_floor_out_conveyor.material.visible = false;
         // The andon and the presses: epi-plant's controls on the real floor, lit cylinders on the stand-in.
         if (M.setAndon) local.andonCtl = M;
         else {
@@ -547,8 +549,60 @@
       g.font = "20px sans-serif"; g.fillText("Friday, 9:00 AM", w / 2, 150); g.fillText("Floor break area", w / 2, 180);
       g.font = "16px sans-serif"; g.fillText("Attendance required", w / 2, 250); g.fillText("Management", w / 2, 300);
     });
-    const bracketGeo = (function () { const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(0.22, 0); s.lineTo(0.22, 0.03); s.lineTo(0.03, 0.03); s.lineTo(0.03, 0.14); s.lineTo(0, 0.14); s.closePath(); return new THREE.ExtrudeGeometry(s, { depth: 0.09, bevelEnabled: false }); })();
-    const bracketMat = mat({ color: 0x9aa0a6, metalness: 0.85, roughness: 0.35 });
+    // Stamped cold-rolled steel L-bracket (150 x 86 x 72 mm, 4 mm sheet) with punched bolt holes, return lip, and side gussets.
+    const bracketGeo = (function () {
+      const parts = [];
+      const addPart = function (g) { parts.push(g.index ? g.toNonIndexed() : g); };
+      // Horizontal base flange with two punched mounting holes.
+      const base = new THREE.Shape();
+      base.moveTo(-0.075, -0.043); base.lineTo(0.075, -0.043); base.lineTo(0.075, 0.043); base.lineTo(-0.075, 0.043); base.closePath();
+      [-0.022, 0.022].forEach(function (hz) { const h = new THREE.Path(); h.absarc(0.022, hz, 0.0085, 0, Math.PI * 2, true); base.holes.push(h); });
+      const baseG = new THREE.ExtrudeGeometry(base, { depth: 0.004, bevelEnabled: true, bevelThickness: 0.0008, bevelSize: 0.0008, bevelSegments: 1 });
+      baseG.rotateX(Math.PI / 2); baseG.translate(0, 0.0048, 0);
+      addPart(baseG);
+      // Vertical mounting flange with tapered top shoulders and a punched center bolt hole.
+      const vert = new THREE.Shape();
+      vert.moveTo(-0.043, 0); vert.lineTo(0.043, 0); vert.lineTo(0.043, 0.056); vert.lineTo(0.028, 0.072); vert.lineTo(-0.028, 0.072); vert.lineTo(-0.043, 0.056); vert.closePath();
+      const vh = new THREE.Path(); vh.absarc(0, 0.042, 0.0105, 0, Math.PI * 2, true); vert.holes.push(vh);
+      const vertG = new THREE.ExtrudeGeometry(vert, { depth: 0.004, bevelEnabled: true, bevelThickness: 0.0008, bevelSize: 0.0008, bevelSegments: 1 });
+      vertG.rotateY(Math.PI / 2); vertG.translate(-0.075, 0.001, 0);
+      addPart(vertG);
+      // Front rolled stiffening lip.
+      const lipG = new THREE.BoxGeometry(0.004, 0.013, 0.086); lipG.translate(0.073, 0.0075, 0); addPart(lipG);
+      // Triangular stamped side stiffening gussets at the L-bend.
+      const gus = new THREE.Shape(); gus.moveTo(0, 0); gus.lineTo(0.036, 0); gus.lineTo(0, 0.034); gus.closePath();
+      [-0.0415, 0.0385].forEach(function (gz) {
+        const gg = new THREE.ExtrudeGeometry(gus, { depth: 0.003, bevelEnabled: false });
+        gg.translate(-0.071, 0.004, gz);
+        addPart(gg);
+      });
+      let n = 0;
+      parts.forEach(function (g) { n += g.attributes.position.count; });
+      const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+      let o = 0;
+      parts.forEach(function (g) {
+        const c = g.attributes.position.count;
+        pos.set(g.attributes.position.array, o * 3);
+        nrm.set(g.attributes.normal.array, o * 3);
+        if (g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
+        o += c;
+        g.dispose();
+      });
+      const out = new THREE.BufferGeometry();
+      out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      out.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
+      out.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+      return own(out);
+    })();
+    const bracketTex = K.canvasTex(128, 128, function (g, w, h) {
+      g.fillStyle = "#b4bac0"; g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y++) {
+        const v = 172 + Math.round(Math.sin(y * 1.9) * 8 + Math.cos(y * 4.7) * 5);
+        g.fillStyle = "rgb(" + v + "," + (v + 3) + "," + (v + 6) + ")";
+        g.fillRect(0, y, w, 1);
+      }
+    });
+    const bracketMat = mat({ color: 0xffffff, map: bracketTex, bumpMap: bracketTex, bumpScale: 0.0004, metalness: 0.62, roughness: 0.46 });
 
     // ---------- Sequencing ----------
     let gen = 0; // bumped on every phase change and on end, so stale callbacks do nothing
@@ -681,12 +735,13 @@
         } else { local.followReady = true; daleToOffice(); }
       } else if (id === "take_envelope") {
         const sit = function () {
+          placeDaleInOffice();
           FP().sitIn(local.chairSeat, local.chairStand, { instant: !!resume, exitKeys: false });
           later(1.2, function () {
             chain(["v_pro_linda_seat", 0.4, "v_pro_linda_cut", 0.4, "v_pro_dale_work", 0.4, "p_pro_eleven", 0.4, "v_pro_linda_envelope"], function () { local.envelopeReady = true; });
           });
         };
-        if (resume) enterSpace("plant_floor", function () { placeDaleInOffice(); sit(); }); else sit();
+        if (resume) enterSpace("plant_floor", function () { sit(); }); else sit();
       } else if (id === "return_badge") {
         const ask = function () { play("v_pro_linda_badge", function () { local.badgeReady = true; }); };
         if (resume) enterSpace("plant_floor", function () { placeDaleInOffice(); FP().sitIn(local.chairSeat, local.chairStand, { instant: true, exitKeys: false }); local.envelope.visible = false; ask(); });
@@ -709,7 +764,7 @@
           const at = d.clone().addScaledVector(car.clone().sub(d).setY(0).normalize(), 1.6);
           FP().setPose({ x: at.x, z: at.z, yaw: yawTo(at, car), pitch: 0 });
           later(0.8, function () { play("p_pro_okay"); });
-        });
+        }, { timeOfDay: "morning" });
       } else if (id === "drive") {
         runDrive(resume);
       }
@@ -717,16 +772,21 @@
     function hhmm(min) { const m = Math.round(min) % 1440; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
     function walkPerson(p, path, speed, done) {
       const pts = path.map(function (q) { return q.clone(); });
+      const token = (p.userData.walkToken = (p.userData.walkToken || 0) + 1);
       let i = 0;
       p.userData.walking = true; p.userData.faceYaw = undefined;
       (function leg() {
+        if (p.userData.walkToken !== token) return;
         if (i >= pts.length) { p.userData.walking = false; p.userData.dirX = 0; p.userData.dirZ = 0; stride(p, 0, 0); if (done) done(); return; }
         const from = p.position.clone(), to = pts[i++], dist = from.distanceTo(to), sec = Math.max(0.2, dist / speed);
         const hdist = Math.hypot(to.x - from.x, to.z - from.z);
         p.userData.dirX = hdist > 1e-4 ? (to.x - from.x) / hdist : 0;
         p.userData.dirZ = hdist > 1e-4 ? (to.z - from.z) / hdist : 0;
         p.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
-        tween(sec, function (k) { p.position.lerpVectors(from, to, k); p.position.y = Math.abs(Math.sin(k * sec * 6)) * 0.03; stride(p, k * sec * 6, 0.35); }, leg);
+        tween(sec, function (k) {
+          if (p.userData.walkToken !== token) return;
+          p.position.lerpVectors(from, to, k); p.position.y = Math.abs(Math.sin(k * sec * 6)) * 0.03; stride(p, k * sec * 6, 0.35);
+        }, leg);
       })();
     }
     // The player's place on the line: at the station, facing the out-conveyor's end, eyes on the belt.
@@ -748,10 +808,33 @@
     function daleToOffice() {
       const door = wp("plant_floor_office_door");
       local.dale.userData.lookAt = null;
-      walkPerson(local.dale, [new THREE.Vector3(door.x - 1.5, 0, door.z), new THREE.Vector3(door.x, 0, door.z), officeDaleSpot()], 1.2);
+      walkPerson(local.dale, [new THREE.Vector3(door.x - 1.5, 0, door.z), new THREE.Vector3(door.x, 0, door.z), officeDaleSpot()], 1.2, faceDaleAtRoger);
     }
-    function officeDaleSpot() { const l = wp("plant_floor_linda"), d = wp("plant_floor_office_desk"); return new THREE.Vector3(d.x + 0.9, 0, l.z + 0.3); }
-    function placeDaleInOffice() { local.dale.position.copy(officeDaleSpot()); }
+    function officeDaleSpot() {
+      const l = wp("plant_floor_linda");
+      const cp = node("plant_floor_office_chair_player") ? wp("plant_floor_office_chair_player") : wp("plant_floor_office_desk");
+      const toL = l.clone().sub(cp).setY(0).normalize();
+      const right = new THREE.Vector3(-toL.z, 0, toL.x);
+      return l.clone().addScaledVector(right, 0.68).addScaledVector(toL, 0.12).setY(0);
+    }
+    function faceDaleAtRoger() {
+      if (!local.dale) return;
+      const cp = node("plant_floor_office_chair_player") ? wp("plant_floor_office_chair_player") : wp("plant_floor_office_desk");
+      const yaw = Math.atan2(cp.x - local.dale.position.x, cp.z - local.dale.position.z);
+      local.dale.rotation.y = yaw;
+      local.dale.userData.faceYaw = yaw;
+      local.dale.userData.lookAt = "player";
+      local.dalePinned = false;
+    }
+    function placeDaleInOffice() {
+      if (!local.dale) return;
+      local.dale.userData.walkToken = (local.dale.userData.walkToken || 0) + 1;
+      local.dale.userData.walking = false;
+      local.dale.userData.dirX = 0; local.dale.userData.dirZ = 0;
+      stride(local.dale, 0, 0);
+      local.dale.position.copy(officeDaleSpot());
+      faceDaleAtRoger();
+    }
 
     // ---------- What E does ----------
     const anchorItems = {};
@@ -807,7 +890,7 @@
       const from = b.position.clone(), to = new THREE.Vector3(t.x - 0.2 + (n % 3) * 0.18, 0.12 + Math.floor(n / 3) * 0.05, t.z - 0.1 + (n % 2) * 0.2);
       tween(0.7, function (k) { const e = ease(k); b.position.lerpVectors(from, to, e); b.position.y += Math.sin(k * Math.PI) * 0.35; b.rotation.z = e * 1.4; }, function () {
         local.conveyor.pop();
-        const nb = mesh(bracketGeo.clone(), bracketMat, space.props); nb.position.copy(local.conveyor[0].position).addScaledVector(local.convDir, -0.4); local.conveyor.unshift(nb);
+        const nb = mesh(bracketGeo.clone(), bracketMat, space.props); nb.position.copy(local.conveyor[0].position).addScaledVector(local.convDir, -0.42); local.conveyor.unshift(nb);
         local.moved++; local.tubbed++; local.carrying = false; K.burst(0.05, 0.12, "bandpass", 2400, 4);
         if (phase === "press" && local.moved === 4) play("p_pro_rhythm");
         if (local.moved === PRESS_RUNS[phase]) {
@@ -936,6 +1019,34 @@
     // needle climbs from 8 s and the steam pours from 17 s.
     let drive = null, steam = null;
     const GAUGES = { tach: 270, speed: 270, fuel: 120, temp: 120 }; // sweep degrees (garage_car.json)
+    const tempLampTex = K.canvasTex(256, 128, function (g, w, h) {
+      // Glowing red backlit coolant temperature warning telltale (ISO thermometer + waves + TEMP label).
+      g.fillStyle = "#3a0404"; g.fillRect(0, 0, w, h);
+      const grad = g.createRadialGradient(w * 0.5, h * 0.45, 10, w * 0.5, h * 0.5, w * 0.56);
+      grad.addColorStop(0, "#ff2a18"); grad.addColorStop(0.65, "#c80c06"); grad.addColorStop(1, "#5c0402");
+      g.fillStyle = grad; g.fillRect(6, 6, w - 12, h - 12);
+      g.strokeStyle = "#ff8578"; g.lineWidth = 3; g.strokeRect(8, 8, w - 16, h - 16);
+      // Thermometer stem and bulb.
+      g.fillStyle = "#fff5f0"; g.strokeStyle = "#fff5f0"; g.lineCap = "round"; g.lineWidth = 6;
+      g.beginPath(); g.moveTo(80, 22); g.lineTo(80, 68); g.stroke();
+      g.beginPath(); g.arc(80, 74, 10, 0, Math.PI * 2); g.fill();
+      // Tick marks on thermometer stem.
+      g.lineWidth = 4;
+      [30, 42, 54].forEach(function (ty) { g.beginPath(); g.moveTo(86, ty); g.lineTo(100, ty); g.stroke(); });
+      // Coolant waves around thermometer bulb.
+      g.lineWidth = 4.5;
+      [78, 94].forEach(function (wy) {
+        g.beginPath();
+        for (let x = 42; x <= 118; x += 4) {
+          const y = wy + Math.sin((x - 42) * 0.22) * 4.5;
+          if (x === 42) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+        g.stroke();
+      });
+      // Crisp TEMP label on the right half of the telltale window.
+      g.fillStyle = "#fff5f0"; g.font = "bold 38px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText("TEMP", 180, 66);
+    });
     function runDrive(resume) {
       drive = { t: 0, v: CRUISE, s: 0, temp: 0.5, ready: false };
       enterSpace("plant_lot", function () {
@@ -945,13 +1056,30 @@
         for (let i = 0; node("plant_road_path_" + i); i++) path.push(wp("plant_road_path_" + i));
         if (!seat || !stand || !car || path.length < 2) { console.error("[prologue] the drive needs the car seat and the road path"); later(1, function () { advance("drive"); }); return; }
         const end = path[path.length - 1], dir = end.clone().sub(path[0]).setY(0).normalize();
+        const stopAt = end.clone().addScaledVector(dir, -DRIVE_STOP_BACK);
         const dist = CRUISE * CRUISE_SEC + CRUISE * BRAKE_SEC / 2;
-        drive.car = car; drive.from = end.clone().addScaledVector(dir, -dist); drive.dir = dir; drive.baseY = car.position.y;
+        drive.car = car; drive.dist = dist; drive.from = stopAt.clone().addScaledVector(dir, -dist); drive.dir = dir; drive.baseY = car.position.y;
         // The car's nose is its -z: turn it down the road, parented in the plant's (unrotated) frame.
         car.rotation.set(0, Math.atan2(-dir.x, -dir.z), 0);
         placeCar(0);
         drive.needles = {};
         Object.keys(GAUGES).forEach(function (k) { drive.needles[k] = node("car_gauge_" + k + "_needle"); });
+        // Mount the glowing red overheat warning lamp directly on the instrument cluster plane beside the temp gauge.
+        // Kept opaque (not transparent) so it renders crisply behind the transmissive cluster lens glass.
+        const tempHost = drive.needles.temp && drive.needles.temp.parent;
+        if (tempHost) {
+          const lampMat = own(new THREE.MeshBasicMaterial({ map: tempLampTex, toneMapped: false, side: THREE.DoubleSide }));
+          const lamp = new THREE.Mesh(own(new THREE.PlaneGeometry(0.026, 0.014)), lampMat);
+          lamp.name = "prologue_dash_temp_lamp";
+          lamp.position.set(-0.044, 0.012, 0.006);
+          lamp.visible = false;
+          tempHost.add(lamp);
+          drive.tempLamp = lamp;
+          const lampLight = new THREE.PointLight(0xff1e10, 0, 0.22, 2);
+          lampLight.position.set(-0.044, 0.012, 0.024);
+          tempHost.add(lampLight);
+          drive.tempLampLight = lampLight;
+        }
         car.traverse(function (o) { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) { if (/gw_int_gauge_(print|needle)/.test(m.name || "") && m.emissive) m.emissiveIntensity = 1; }); });
         // sitIn needs open floor at the standing spot: a strip along the road stands in for the lot's walk map.
         const sp = wp("car_stand_fl"), RC = window.EPIPHANY_FP.roomCollision;
@@ -980,7 +1108,7 @@
       const d = drive; if (!d.ready) return;
       d.t += dt;
       d.v = d.t < CRUISE_SEC ? CRUISE : Math.max(0, CRUISE * (1 - (d.t - CRUISE_SEC) / BRAKE_SEC));
-      d.s += d.v * dt;
+      d.s = Math.min(d.dist, d.s + d.v * dt);
       placeCar(d.s);
       if (space.mount.setSignal) {
         const sig = d.t < 12 ? "green" : d.t < 14.5 ? "yellow" : "red";
@@ -991,6 +1119,15 @@
       needle("speed", d.v * 2.237 / 120); // mph on a 120 mph dial
       needle("tach", (d.v > 0 ? 0.12 + 0.18 * d.v / CRUISE : 0.1) + Math.sin(d.t * 23) * 0.004);
       needle("fuel", 0.22);
+      const hot = d.temp >= 0.85 || d.t >= 15;
+      if (d.tempLamp) {
+        d.tempLamp.visible = hot;
+        if (hot) {
+          const pulse = 0.88 + 0.12 * Math.sin(d.t * 7);
+          d.tempLamp.material.color.setRGB(pulse, pulse, pulse);
+        }
+      }
+      if (d.tempLampLight) d.tempLampLight.intensity = hot ? 0.05 : 0;
       if (steam) { steam.setIntensity(Math.max(0, Math.min(1, (d.t - 17) / 3))); steam.update(dt, ctx.camera); }
     }
 
@@ -1036,7 +1173,7 @@
         }
         if (isPress(phase) && local.running && !local.carrying) {
           const lead = local.conveyor[local.conveyor.length - 1];
-          if (lead.position.clone().sub(local.convEnd).dot(local.convDir) < -0.1) local.conveyor.forEach(function (b) { b.position.addScaledVector(local.convDir, dt * 0.18 * speed); });
+          if (lead.position.clone().sub(local.convEnd).dot(local.convDir) < -0.16) local.conveyor.forEach(function (b) { b.position.addScaledVector(local.convDir, dt * 0.18 * speed); });
         }
       }
       if (drive && phase === "drive" && space) tickDrive(dt);
@@ -1223,7 +1360,7 @@
         else if (local.talkDone && !local.changing) { obj = marker("plant_entrance_locker", 0.7, 1.8, 0.7); place = "Your locker"; }
       }
       else if (phase === "clock_in") { obj = marker("plant_entrance_time_clock", 0.4, 0.5, 0.4); place = "Time clock"; }
-      else if (isPress(phase) && local.running && local.moved < PRESS_RUNS[phase] && local.conveyor) { obj = local.conveyor[local.conveyor.length - 1]; place = "Out-conveyor"; }
+      else if (isPress(phase) && local.running && local.moved < PRESS_RUNS[phase] && local.conveyor) { obj = local.conveyor[local.conveyor.length - 1]; place = "Press"; }
       else if (phase === "all_hands" && !local.speech && local.pallet) { obj = local.people.glen || local.pallet; place = "All-hands"; }
       else if (phase === "follow" && local.followReady) { obj = local.dale; place = "Dale"; }
       else if (phase === "take_envelope" && local.envelopeReady) { obj = local.envelope; place = "Linda's desk"; }
