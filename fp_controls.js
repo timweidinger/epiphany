@@ -602,11 +602,22 @@
     const LOOK_DELAY_MS = 12, LOOK_MAX_COUNTS = 400, LOOK_IDLE_MS = 1000;
     const lookQueue = [];
     let lookLastReportMs = -1e9, lookHorizonMs = 0;
+    // Recent report size per axis, for the spike filter: a report far beyond the recent motion (Chrome on macOS
+    // sometimes sends one under pointer lock) is cut to LOOK_SPIKE_FACTOR times the recent size plus LOOK_SPIKE_FLOOR
+    // counts, so a real flick from rest loses at most a little of its first report.
+    const LOOK_SPIKE_FACTOR = 6, LOOK_SPIKE_FLOOR = 150;
+    const lookRecent = { x: 0, y: 0 };
+    function despike(d, axis) {
+      const lim = LOOK_SPIKE_FACTOR * lookRecent[axis] + LOOK_SPIKE_FLOOR;
+      const out = clamp(d, -lim, lim);
+      lookRecent[axis] += (Math.abs(out) - lookRecent[axis]) * 0.5;
+      return out;
+    }
     function addMouseLook(dx, dy, e) {
       const now = performance.now(), ts = e && e.timeStamp;
       // The report's own time when it is on the page clock; otherwise when it arrived.
       const t1 = ts > now - 100 && ts <= now + 1 ? ts : now;
-      dx = clamp(dx, -LOOK_MAX_COUNTS, LOOK_MAX_COUNTS); dy = clamp(dy, -LOOK_MAX_COUNTS, LOOK_MAX_COUNTS);
+      dx = despike(clamp(dx, -LOOK_MAX_COUNTS, LOOK_MAX_COUNTS), "x"); dy = despike(clamp(dy, -LOOK_MAX_COUNTS, LOOK_MAX_COUNTS), "y");
       // Reports at the same instant (delivered together with each frame, or queued behind a long frame) are one
       // batch, spread over the time since the batch before it (at most 34 ms, so a first move after a pause is quick).
       const last = lookQueue[lookQueue.length - 1];
@@ -625,6 +636,24 @@
       while (lookQueue.length && lookQueue[0].used >= 1) lookQueue.shift();
       return dx || dy ? { dx: dx, dy: dy } : null;
     }
+
+    // The camera's turn eases toward the look target (exponential, frame-rate independent, LOOK_SMOOTH_SEC), so an
+    // uneven frame or a burst of motion does not show as a jolt; it settles exactly on the target, so small aims stay
+    // precise. It snaps during view blends, after setPose or setLook, and on jumps over LOOK_SNAP_RAD (a scripted
+    // turn). Walking direction follows the target, not the eased view.
+    const LOOK_SMOOTH_SEC = 0.025, LOOK_SNAP_RAD = 0.6;
+    function easeView(v, yaw, pitch, dt, snap) {
+      let dYaw = yaw - v.yaw;
+      while (dYaw > Math.PI) dYaw -= 2 * Math.PI;
+      while (dYaw < -Math.PI) dYaw += 2 * Math.PI;
+      const dPitch = pitch - v.pitch;
+      if (snap || !v.ready || Math.abs(dYaw) > LOOK_SNAP_RAD || Math.abs(dPitch) > LOOK_SNAP_RAD) { v.yaw = yaw; v.pitch = pitch; v.ready = true; return v; }
+      const a = 1 - Math.exp(-Math.max(0, dt) / LOOK_SMOOTH_SEC);
+      v.yaw += dYaw * a; v.pitch += dPitch * a;
+      return v;
+    }
+    const shownView = { yaw: 0, pitch: 0, ready: false };
+    let snapView = true;
     function stationTurn(dx, dy) {
       const k = ctl.tuning.radPerPixel * ctl.settings.sensitivity;
       station.yaw = softTurn(station.yaw, -dx * k, station.limYaw);
@@ -1004,12 +1033,15 @@
         goalPos.copy(focusPos);
         if (focusLookAround > 0) {
           ctl.setLook(focusYaw, focusPitch, focusRangeYaw, focusRangePitch);
-          goalQuat.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
-        } else goalQuat.copy(focusQuat);
+          const v = easeView(shownView, p.yaw, p.pitch, dt, snapView || blend < 1);
+          goalQuat.setFromEuler(goalEuler.set(v.pitch, v.yaw, 0));
+        } else { goalQuat.copy(focusQuat); shownView.ready = false; }
       } else {
         goalPos.set(p.eyeX, p.eyeY, p.eyeZ);
-        goalQuat.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
+        const v = easeView(shownView, p.yaw, p.pitch, dt, snapView || blend < 1);
+        goalQuat.setFromEuler(goalEuler.set(v.pitch, v.yaw, 0));
       }
+      snapView = false;
       if (blend < 1) {
         blend = Math.min(1, blend + dt / blendSec);
         if (blend === 1 && !focused) blendSec = BLEND_SEC;
@@ -1071,8 +1103,9 @@
         camera.quaternion.setFromEuler(goalEuler.set(p.pitch, p.yaw, 0));
         camera.updateMatrixWorld();
         blend = 1;
+        snapView = true;
       },
-      setPose: function (pose) { blend = 1; return ctl.setPose(pose); },
+      setPose: function (pose) { blend = 1; snapView = true; return ctl.setPose(pose); },
       setMoveKey: function (dir, down) {
         if (down && focused && focusLookAround > 0 && focusExitKeys) { exitFocus(); return; }
         held[dir] = down && live() ? 1 : 0;
@@ -1090,7 +1123,7 @@
       // by the player's offset around that base, with a few centimeters of neck motion. The offset stays where
       // the player leaves it until endStationLook.
       beginStationLook: function (limYaw, limPitch) {
-        station = { yaw: 0, pitch: 0, limYaw: limYaw, limPitch: limPitch, lastApplyMs: performance.now() };
+        station = { yaw: 0, pitch: 0, limYaw: limYaw, limPitch: limPitch, lastApplyMs: performance.now(), shown: { yaw: 0, pitch: 0, ready: false } };
         refreshHint();
       },
       endStationLook: function () {
@@ -1105,10 +1138,12 @@
         if (performance.now() - station.lastApplyMs >= LOOK_IDLE_MS) lookQueue.length = 0;
         const mouse = takeMouseLook(performance.now());
         if (mouse) stationTurn(mouse.dx, mouse.dy);
-        station.lastApplyMs = performance.now();
+        const nowMs = performance.now(), gapSec = (nowMs - station.lastApplyMs) / 1000;
+        station.lastApplyMs = nowMs;
+        const v = easeView(station.shown, station.yaw, station.pitch, gapSec, gapSec >= 0.25);
         baseQuat.copy(cam.quaternion);
-        qYaw.setFromAxisAngle(UP, station.yaw);
-        qPitch.setFromAxisAngle(RIGHT, station.pitch);
+        qYaw.setFromAxisAngle(UP, v.yaw);
+        qPitch.setFromAxisAngle(RIGHT, v.pitch);
         cam.quaternion.copy(qYaw).multiply(baseQuat).multiply(qPitch);
         // The head turns about the neck, about 10 cm below and 9 cm behind the eyes.
         turnQuat.copy(cam.quaternion).multiply(baseInv.copy(baseQuat).invert());
