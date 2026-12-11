@@ -22,7 +22,7 @@
     vise: [-1.05, 0.9, -2.235], jawFace: -2.17, jawOpen: 0.08, jawShut: 0.019, jawTop: 1.05,
     viseView: { pos: [-0.62, 1.42, -1.74], look: [-1.0, 1.02, -2.16] },
     saw: [-0.62, 1.82, -3.085],
-    rag: [-0.83, 0.903, -2.22] // folded on the clear patch between the vise and the dyno rig, in the vise view
+    rag: [-0.892, 0.9004, -2.215] // folded on the clear oak patch between the vise, dyno rig, and calipers
   };
 
   // Q was measured on the old room and car; re-anchor it once to the bench group, the shelving and epi-garage's car.
@@ -33,12 +33,14 @@
     const shift = function (list, d) { list.forEach(function (p) { p[0] += d[0]; p[1] += d[1]; p[2] += d[2]; }); };
     shift([Q.manualBench, Q.stool, Q.sit.pos, Q.sit.look, Q.vise, Q.viseView.pos, Q.viseView.look, Q.saw, Q.rag], a.bench);
     shift([Q.manualShelf], a.shelf);
-    // The drain: the pan goes under epi-garage's radiator drain cock, and the crouch view follows the cock.
+    // The drain: center the pan directly under epi-garage's radiator drain cock so the stream pours into the middle of the pool.
     shift([Q.cock, Q.panUnder, Q.panStart], a.cock);
+    Q.panUnder[0] = Q.cock[0] - 0.004;
+    Q.panUnder[2] = Q.cock[2] - 0.008;
     // Lying on the floor 0.95 m in front of the cock, under the nose: the cock, the pan sliding under it, the cardboard.
     Q.drain.pos = [Q.cock[0] + 0.05, 0.22, Q.cock[2] - 0.95]; Q.drain.look = [Q.cock[0], Q.cock[1] - 0.05, Q.cock[2]];
-    // Over the vise at arm's length, with the bench to its right where the halves, the spring and the rag go.
-    Q.viseView.pos = [Q.vise[0] + 0.32, Q.vise[1] + 0.42, Q.vise[2] + 0.3]; Q.viseView.look = [Q.vise[0] + 0.02, Q.vise[1] + 0.1, Q.vise[2]];
+    // Over the vise at arm's length, framing the cast-iron vise, clamped valve, shop rag, calipers, and dyno rig.
+    Q.viseView.pos = [Q.vise[0] + 0.34, Q.vise[1] + 0.48, Q.vise[2] + 0.34]; Q.viseView.look = [Q.vise[0] + 0.06, Q.vise[1] + 0.11, Q.vise[2] + 0.03];
     // The valve's removal view leans in from the left aisle; the tools and bolts lie on the left fender beside it.
     const v = a.valve;
     Q.bay.pos = [v[0] - 0.45, v[1] + 0.4, v[2] + 0.2]; Q.bay.look = [v[0] + 0.02, v[1] + 0.01, v[2] - 0.02];
@@ -344,8 +346,23 @@
       panMat.side = THREE.DoubleSide;
       const floor = mesh(new THREE.CircleGeometry(0.2, 36), panMat, pan); floor.rotation.x = -Math.PI / 2; floor.scale.set(1, 0.7, 1); floor.position.y = 0.002;
     })();
-    const panFluidMat = K.own(window.EPIPHANY_ACT1_MATERIALS.createCoolantMaterial(THREE, { thickness: 0.02 }));
-    const panFluid = mesh(new THREE.CircleGeometry(0.21, 32), panFluidMat, pan); panFluid.rotation.x = -Math.PI / 2; panFluid.scale.set(0.95, 0.7, 1); panFluid.position.y = 0.004; panFluid.visible = false;
+    // Dark wet amber/olive-green coolant pool with subtle radial depth gradient so it reads cleanly under the car.
+    const panFluidTex = K.canvasTex(256, 256, function (g, w, h) {
+      const cx = w / 2, cy = h / 2;
+      const gr = g.createRadialGradient(cx, cy, w * 0.04, cx, cy, w * 0.5);
+      gr.addColorStop(0, "#3a4c18");
+      gr.addColorStop(0.65, "#283610");
+      gr.addColorStop(0.92, "#3f501a");
+      gr.addColorStop(1, "#1c250b");
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    });
+    const panFluidMat = K.own(new THREE.MeshPhysicalMaterial({
+      name: "act1_drain_pool", color: 0xffffff, map: panFluidTex,
+      roughness: 0.04, metalness: 0.02, clearcoat: 1.0, clearcoatRoughness: 0.03,
+      ior: 1.38, specularIntensity: 1.0, envMapIntensity: 0.85,
+      transparent: true, opacity: 0.94, emissive: 0x101805, emissiveIntensity: 0.08
+    }));
+    const panFluid = mesh(new THREE.CircleGeometry(0.21, 36), panFluidMat, pan); panFluid.rotation.x = -Math.PI / 2; panFluid.scale.set(0.95, 0.7, 1); panFluid.position.y = 0.004; panFluid.visible = false; panFluid.castShadow = false;
     // Seated on whatever is under it (the cardboard): the pan's base sits on that surface, with a soft contact shadow.
     const panContact = new THREE.Mesh(K.own(new THREE.CircleGeometry(0.27, 32)), K.own(new THREE.MeshBasicMaterial({
       map: K.canvasTex(128, 128, function (g, w, h) { const gr = g.createRadialGradient(w / 2, h / 2, w * 0.3, w / 2, h / 2, w / 2); gr.addColorStop(0, "rgba(0,0,0,0.55)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }),
@@ -366,8 +383,23 @@
     const spout = mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.016, 10), cockMat, cock); spout.position.y = -0.016;
     cock.position.copy(V(Q.cock));
     const cockHit = invisibleBall(0.03, cock);
-    const drainStreamMat = K.own(window.EPIPHANY_ACT1_MATERIALS.createCoolantMaterial(THREE, { thickness: 0.006 }));
-    const drainStream = mesh(new THREE.CylinderGeometry(0.003, 0.0026, 1, 8), drainStreamMat); drainStream.visible = false; drainStream.castShadow = false;
+    // Natural translucent amber/olive-green liquid column (zero bloom) with laminar flow ripples and flared meniscus.
+    const drainStreamMat = K.own(new THREE.MeshPhysicalMaterial({
+      name: "act1_drain_stream", color: 0x566a22, roughness: 0.14, metalness: 0.0,
+      clearcoat: 0.45, clearcoatRoughness: 0.14, ior: 1.38, specularIntensity: 0.6,
+      envMapIntensity: 0.35, transparent: true, opacity: 0.82,
+      emissive: 0x161d06, emissiveIntensity: 0.0, depthWrite: false
+    }));
+    const drainStreamGeo = new THREE.CylinderGeometry(0.0036, 0.0024, 1, 16, 20, false);
+    const drainStreamBase = drainStreamGeo.attributes.position.array.slice();
+    const drainStream = mesh(drainStreamGeo, drainStreamMat); drainStream.visible = false; drainStream.castShadow = false; drainStream.receiveShadow = false;
+    const flarePts = [[0.0022, 0.010], [0.0028, 0.005], [0.0050, 0.0018], [0.011, 0.0004]].map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+    const drainFlare = mesh(new THREE.LatheGeometry(flarePts, 20), drainStreamMat); drainFlare.visible = false; drainFlare.castShadow = false; drainFlare.receiveShadow = false;
+    const drainBeads = [];
+    for (let bi = 0; bi < 4; bi++) {
+      const bm = mesh(new THREE.SphereGeometry(0.0014, 8, 6), drainStreamMat); bm.visible = false; bm.castShadow = false; bm.receiveShadow = false;
+      drainBeads.push({ m: bm, phase: bi / 4, ang: bi * 1.57 + 0.4 });
+    }
     const DRAIN = {
       pos: Q.drain.pos, look: Q.drain.look,
       drag: {
@@ -399,42 +431,72 @@
           }
         });
       } });
-    // Where the stream lands, rings spread across the coolant and fade.
+    // Subtle concentric olive-tinted surface ripples spread across the coolant pool where the stream lands.
     const ripples = [];
-    const rippleMat = mat({ color: 0xd8efe0, roughness: 0.1, transparent: true, opacity: 0, depthWrite: false });
+    const rippleMat = mat({ color: 0x8ba252, roughness: 0.18, metalness: 0.0, envMapIntensity: 0.28, transparent: true, opacity: 0, depthWrite: false, emissive: 0x161f08, emissiveIntensity: 0.04 });
     function spawnRipple(x, y, z) {
-      const r = mesh(new THREE.RingGeometry(0.9, 1, 32), rippleMat.clone(), K.group); r.castShadow = false; r.receiveShadow = false;
-      r.rotation.x = -Math.PI / 2; r.position.set(x, y + 0.0008, z); r.scale.setScalar(0.004);
+      const r = mesh(new THREE.RingGeometry(0.86, 1.0, 36), rippleMat.clone(), K.group); r.castShadow = false; r.receiveShadow = false;
+      r.rotation.x = -Math.PI / 2; r.position.set(x, y + 0.0014, z); r.scale.setScalar(0.009);
       ripples.push({ m: r, t: 0 });
     }
     K.onTick(function (dt) {
       for (let i = ripples.length - 1; i >= 0; i--) {
-        const q = ripples[i]; q.t += dt; const k = q.t / 1.1;
-        q.m.scale.setScalar(0.004 + 0.05 * k); q.m.material.opacity = 0.35 * (1 - k);
+        const q = ripples[i]; q.t += dt; const k = q.t / 1.25;
+        q.m.scale.setScalar(0.009 + 0.105 * k);
+        q.m.material.opacity = 0.42 * Math.sin(Math.min(1, k) * Math.PI) * (1 - k * 0.38);
         if (k >= 1) { K.group.remove(q.m); q.m.geometry.dispose(); q.m.material.dispose(); ripples.splice(i, 1); }
       }
     });
-    let rippleClock = 0;
+    let lastRippleAt = -1;
+    function updateDrainStreamGeo(t) {
+      const a = drainStreamGeo.attributes.position;
+      for (let i = 0; i < a.count; i++) {
+        const bx = drainStreamBase[i * 3], by = drainStreamBase[i * 3 + 1], bz = drainStreamBase[i * 3 + 2];
+        const pinch = 1 + 0.16 * Math.sin(by * 16 + t * 24) + 0.07 * Math.cos(by * 29 + t * 37);
+        const swayX = Math.sin(by * 7 + t * 13) * 0.00055 * (0.5 - by);
+        const swayZ = Math.cos(by * 6 + t * 11) * 0.00045 * (0.5 - by);
+        a.setXYZ(i, bx * pinch + swayX, by, bz * pinch + swayZ);
+      }
+      a.needsUpdate = true;
+    }
     function startDrain() {
       draining = true;
       panFluid.visible = true;
+      lastRippleAt = -1;
       const r0 = K.reservoirLevel();
       tween(5.5, function (k) {
+        const tNow = K.now();
         const edge = Math.min(1, k * 6, (1 - k) * 5 + 0.15);
-        tmpV.copy(cock.position); tmpV.y -= 0.024;
+        tmpV.copy(cock.position); tmpV.y -= 0.023;
         const surf = pan.position.y + 0.004 + panFill * 0.05;
         const len = Math.max(0.01, tmpV.y - surf);
         drainStream.visible = true;
         drainStream.position.set(tmpV.x, tmpV.y - len / 2, tmpV.z);
         drainStream.scale.set(edge, len, edge);
-        rippleClock += 1; if (edge > 0.3 && rippleClock % 9 === 0) spawnRipple(tmpV.x, surf, tmpV.z);
+        updateDrainStreamGeo(tNow);
+        drainFlare.visible = edge > 0.2;
+        drainFlare.position.set(tmpV.x, surf, tmpV.z);
+        drainFlare.scale.set(edge * (0.9 + 0.15 * Math.sin(tNow * 19)), edge, edge * (0.9 + 0.15 * Math.cos(tNow * 17)));
+        for (let bi = 0; bi < drainBeads.length; bi++) {
+          const b = drainBeads[bi];
+          const p = (tNow * 2.3 + b.phase) % 1;
+          b.m.visible = edge > 0.35;
+          const rSpread = 0.005 + p * 0.018;
+          b.m.position.set(tmpV.x + Math.cos(b.ang + tNow * 0.8) * rSpread, surf + Math.sin(p * Math.PI) * 0.014 * edge, tmpV.z + Math.sin(b.ang + tNow * 0.8) * rSpread);
+        }
+        if (edge > 0.3 && (lastRippleAt < 0 || tNow - lastRippleAt >= 0.24)) {
+          lastRippleAt = tNow;
+          spawnRipple(tmpV.x, surf, tmpV.z);
+        }
         panFill = k;
         panFluid.position.y = 0.004 + panFill * 0.05;
-        const sc = 0.6 + 0.4 * panFill; panFluid.scale.set(0.95 * sc, 0.7 * sc, 1);
+        const sc = 0.65 + 0.35 * panFill; panFluid.scale.set(0.95 * sc, 0.7 * sc, 1);
         K.setReservoirLevel(r0 * (1 - 0.85 * k));
         K.setLoop("drain", 0.14 * edge, { type: "bandpass", freq: 1100, q: 1.2, am: [6, 0.05] });
       }, function () {
-        drainStream.visible = false; K.setLoop("drain", 0);
+        drainStream.visible = false; drainFlare.visible = false;
+        drainBeads.forEach(function (b) { b.m.visible = false; });
+        K.setLoop("drain", 0);
         K.doStep("drained");
         after(0.8, K.leaveStation);
       });
@@ -623,36 +685,73 @@
     // =====================================================================
     // Beat 10: the vise, the hacksaw, the halves, the parts
     // =====================================================================
+    // Keep the garage's detailed laser-scanned cast-iron bench_vise visible and clamp the valve cleanly inside its jaws.
     const glbVise = K.ctx.root.getObjectByName("bench_vise");
-    if (glbVise) glbVise.visible = false; // replaced by a vise whose jaw moves, until epi-garage's has a jaw node
-    const vise = new THREE.Group(); K.group.add(vise);
-    const iron = mat({ color: 0x3b4a58, metalness: 0.55, roughness: 0.55 });
-    const steel = mat({ color: 0xb7bcc2, metalness: 1, roughness: 0.3 });
-    const serr = K.canvasTex(128, 64, function (g, w, h) { g.fillStyle = "#9da3a9"; g.fillRect(0, 0, w, h); g.strokeStyle = "#5a5f64"; g.lineWidth = 2; for (let i = -h; i < w; i += 6) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + h, h); g.moveTo(i + h, 0); g.lineTo(i, h); g.stroke(); } });
-    const jawMat = mat({ map: serr, metalness: 0.9, roughness: 0.4 });
-    const vx = Q.vise[0], vz = Q.vise[2];
-    const base = mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.025, 28), iron, vise); base.position.set(vx, 0.9125, vz - 0.05);
-    const bodyV = mesh(new THREE.BoxGeometry(0.12, 0.085, 0.13), iron, vise); bodyV.position.set(vx, 0.967, vz - 0.07);
-    const anvil = mesh(new THREE.BoxGeometry(0.1, 0.02, 0.06), iron, vise); anvil.position.set(vx, 1.02, vz - 0.12);
-    const fixedJaw = mesh(new THREE.BoxGeometry(0.115, 0.05, 0.03), iron, vise); fixedJaw.position.set(vx, Q.jawTop - 0.025, Q.jawFace - 0.015);
-    const fixedPad = mesh(new THREE.BoxGeometry(0.11, 0.032, 0.004), jawMat, vise); fixedPad.position.set(vx, Q.jawTop - 0.017, Q.jawFace - 0.002);
-    const slide = new THREE.Group(); vise.add(slide);
-    const beam = mesh(new THREE.BoxGeometry(0.06, 0.045, 0.2), iron, slide); beam.position.set(vx, 0.965, Q.jawFace + 0.1);
-    const moveJaw = mesh(new THREE.BoxGeometry(0.115, 0.05, 0.03), iron, slide); moveJaw.position.set(vx, Q.jawTop - 0.025, Q.jawFace + 0.015);
-    const movePad = mesh(new THREE.BoxGeometry(0.11, 0.032, 0.004), jawMat, slide); movePad.position.set(vx, Q.jawTop - 0.017, Q.jawFace + 0.002);
-    const nose = mesh(new THREE.BoxGeometry(0.07, 0.06, 0.03), iron, slide); nose.position.set(vx, 0.965, Q.jawFace + 0.2);
-    const screwRod = mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.26, 12), steel, slide); screwRod.rotation.x = Math.PI / 2; screwRod.position.set(vx, 0.965, Q.jawFace + 0.12);
-    const handle = new THREE.Group(); slide.add(handle); handle.position.set(vx, 0.965, Q.jawFace + 0.225);
-    const bar = mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.2, 10), steel, handle); bar.rotation.z = Math.PI / 2;
-    [-1, 1].forEach(function (s) { const b = mesh(new THREE.SphereGeometry(0.011, 12, 10), steel, handle); b.position.x = s * 0.1; });
-    let jawK = 0; // 0 open (jawOpen), 1 shut on the barb (jawShut)
-    function setJaw(k) { jawK = k; slide.position.z = Q.jawOpen + (Q.jawShut - Q.jawOpen) * k; handle.rotation.z = k * Math.PI * 7; }
+    const viseCenter = new THREE.Vector3(Q.vise[0], Q.vise[1], Q.vise[2]);
+    const viseQuat = new THREE.Quaternion();
+    if (glbVise) {
+      glbVise.visible = true;
+      glbVise.updateWorldMatrix(true, true);
+      glbVise.getWorldPosition(viseCenter);
+      glbVise.getWorldQuaternion(viseQuat);
+    }
+    function viseToWorld(lx, ly, lz) {
+      return new THREE.Vector3(lx, ly, lz).applyQuaternion(viseQuat).add(viseCenter);
+    }
+    const viseClamp = new THREE.Group();
+    viseClamp.position.copy(viseCenter);
+    viseClamp.quaternion.copy(viseQuat);
+    K.group.add(viseClamp);
+    // Dark pitted cast-iron finish matching the weathered bench_vise scan for the soft-jaw clamping inserts.
+    const ironTex = K.canvasTex(128, 128, function (g, w, h) {
+      g.fillStyle = "#2d2a26"; g.fillRect(0, 0, w, h);
+      const r = K.rnd(83);
+      for (let i = 0; i < 2400; i++) {
+        const v = 26 + Math.floor(r() * 34);
+        g.fillStyle = "rgb(" + (v + 4) + "," + (v + 1) + "," + (v - 2) + ")";
+        g.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2);
+      }
+      for (let i = 0; i < 90; i++) {
+        g.fillStyle = "rgba(86,58,34," + (0.08 + r() * 0.14) + ")";
+        g.beginPath(); g.arc(r() * w, r() * h, 2 + r() * 7, 0, Math.PI * 2); g.fill();
+      }
+    });
+    const castIronMat = mat({ color: 0xffffff, map: ironTex, metalness: 0.62, roughness: 0.66, envMapIntensity: 0.55 });
+    const serr = K.canvasTex(128, 64, function (g, w, h) {
+      g.fillStyle = "#484541"; g.fillRect(0, 0, w, h);
+      g.strokeStyle = "#22201e"; g.lineWidth = 2;
+      for (let i = -h; i < w; i += 6) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + h, h); g.moveTo(i + h, 0); g.lineTo(i, h); g.stroke(); }
+    });
+    const jawPadMat = mat({ color: 0xffffff, map: serr, metalness: 0.78, roughness: 0.48, envMapIntensity: 0.55 });
+    function beveledPlate(w, h, d, b) {
+      const s = new THREE.Shape();
+      s.moveTo(-w / 2, -h / 2); s.lineTo(w / 2, -h / 2); s.lineTo(w / 2, h / 2); s.lineTo(-w / 2, h / 2); s.closePath();
+      const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2 });
+      g.translate(0, 0, -d / 2);
+      return g;
+    }
+    // Beveled soft-jaw clamping inserts nested inside bench_vise's 18.1 mm steel jaw gap (local z: 0.0984..0.1165, top y: 0.215).
+    const fixedSoftJaw = mesh(beveledPlate(0.136, 0.021, 0.0022, 0.0008), jawPadMat, viseClamp);
+    fixedSoftJaw.position.set(0, 0.203, 0.0988);
+    const moveSlide = new THREE.Group(); viseClamp.add(moveSlide);
+    const moveSoftJaw = mesh(beveledPlate(0.136, 0.021, 0.0022, 0.0008), jawPadMat, moveSlide);
+    moveSoftJaw.position.set(0, 0.203, 0.1162);
+    // Subtle dark cast-iron top lip cap on the moving jaw insert so clamping motion reads clearly during the vise-crank drag.
+    const moveJawLip = mesh(beveledPlate(0.138, 0.0026, 0.006, 0.0008), castIronMat, moveSlide);
+    moveJawLip.position.set(0, 0.2148, 0.1182);
+    let jawK = 0; // 0 open, 1 clamped tight on port b's barb
+    function setJaw(k) {
+      jawK = k;
+      moveSlide.position.z = -0.0042 * ease(k);
+    }
     setJaw(0);
-    const viseHit = invisibleBox(0.16, 0.12, 0.22, [vx, 1.0, Q.jawFace + 0.05]);
+    const viseHit = invisibleBox(0.18, 0.14, 0.16, [0, 0, 0]);
+    viseHit.position.copy(viseToWorld(0.05, 0.205, 0.1075));
+    viseHit.quaternion.copy(viseQuat);
     const VISE = { pos: Q.viseView.pos, look: Q.viseView.look };
-    // Gripped by port b's barb, the body beside the jaws, the seam just above them.
-    const gripPos = new THREE.Vector3(vx + 0.09, Q.jawTop - 0.0115 + 0.016, Q.jawFace + Q.jawShut / 2);
-    const gripQuat = new THREE.Quaternion();
+    // Gripped by port b's barb squarely inside bench_vise's real jaws, body clear on the right, cut seam above jaw top.
+    const gripPos = viseToWorld(0.094, 0.224, 0.1075);
+    const gripQuat = viseQuat.clone();
     K.addItem({ id: "vise_place", label: "Vise", mesh: viseHit, when: function () { const h = K.held(); return h && h.id === "valve" && !S().done.valve_in_vise; }, action: function () {
       K.enterStation(VISE);
       const p0 = K.valve.position.clone(), q0 = K.valve.quaternion.clone();
@@ -728,8 +827,9 @@
       busyTool = { obj: saw, place: function () {
         K.valve.getWorldPosition(tmpV);
         const depth = 0.034 - sawK * 0.068;
-        saw.position.set(tmpV.x + sawOff, tmpV.y - 0.001, tmpV.z + depth);
-        saw.quaternion.identity(); saw.rotateX(Math.PI / 2 - 0.12); // teeth into the seam (-z), frame toward the player, tipped up a little
+        tmpV2.set(sawOff, -0.001, depth).applyQuaternion(gripQuat);
+        saw.position.copy(tmpV).add(tmpV2);
+        saw.quaternion.copy(gripQuat); saw.rotateX(Math.PI / 2 - 0.12); // teeth into the seam, frame toward the player
       } };
       K.setDrag({
         axis: "x", stroke: true, pixels: 2600, holdSec: 1e9, holdDir: function () { return 0; },
@@ -814,14 +914,136 @@
     [cutTop, bore].forEach(function (m) { m.visible = false; });
 
     let apartK = 0;
-    const rag = mesh(new THREE.PlaneGeometry(0.2, 0.16, 12, 12), K.storyMat(MATS.createShopRagMaterial(THREE, { widthM: 0.2, heightM: 0.16 })));
-    // Soft folds 1 to 2 cm high, so it reads as cloth and not paper.
+    // Thick folded cotton shop rag with subtle draped folds and rolled edge hem, positioned clear of the dyno rig and calipers.
+    const RAG_W = 0.114, RAG_D = 0.132, RAG_THICK = 0.0052, RAG_YAW = 0.06;
+    function ragFoldAt(lx, lz) {
+      const ex = Math.max(0, 1 - Math.pow(Math.abs(lx) / (RAG_W * 0.5), 4));
+      const ez = Math.max(0, 1 - Math.pow(Math.abs(lz) / (RAG_D * 0.5), 4));
+      const edgeTaper = ex * ez;
+      const wave = Math.max(0, Math.sin(lx * 58 + lz * 24 + 0.9) * 0.0052 + Math.cos(lz * 48 - lx * 26) * 0.0038);
+      const lift = wave * (0.25 + 0.75 * edgeTaper);
+      const hemThick = RAG_THICK * (0.50 + 0.50 * Math.sqrt(edgeTaper));
+      return { base: 0.0003 + lift * 0.35, top: 0.0003 + lift + hemThick };
+    }
+    const ragGeo = new THREE.BoxGeometry(RAG_W, RAG_THICK, RAG_D, 24, 2, 24);
     (function () {
-      const a = rag.geometry.attributes.position; const r = K.rnd(43);
-      for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i); a.setZ(i, Math.max(0, Math.sin(x * 38 + 1.3) * 0.011 + Math.sin(y * 29 + x * 11) * 0.007) + r() * 0.002); }
-      a.needsUpdate = true; rag.geometry.computeVertexNormals();
+      const a = ragGeo.attributes.position; const r = K.rnd(43);
+      for (let i = 0; i < a.count; i++) {
+        const lx = a.getX(i), ly = a.getY(i), lz = a.getZ(i);
+        const f = ragFoldAt(lx, lz);
+        const t = (ly / RAG_THICK) + 0.5; // 0 bottom, 0.5 mid, 1 top
+        const jitter = (r() - 0.5) * 0.0005 * t;
+        // Softly tuck outer perimeter edges inward slightly for a natural stitched hem contour.
+        const edgeX = Math.abs(lx) / (RAG_W * 0.5), edgeZ = Math.abs(lz) / (RAG_D * 0.5);
+        const pinch = (edgeX > 0.92 || edgeZ > 0.92) ? (1 - 0.015 * Math.abs(t - 0.5) * 2) : 1;
+        a.setXYZ(i, lx * pinch, f.base + (f.top - f.base) * t + jitter, lz * pinch);
+      }
+      a.needsUpdate = true; ragGeo.computeVertexNormals();
     })();
-    rag.rotation.x = -Math.PI / 2; rag.position.copy(V(Q.rag)); rag.position.y += 0.002; rag.castShadow = false;
+    const ragMat = K.storyMat(MATS.createShopRagMaterial(THREE, { widthM: RAG_W, heightM: RAG_D }));
+    const rag = mesh(ragGeo, ragMat);
+    rag.position.copy(V(Q.rag));
+    rag.rotation.y = RAG_YAW;
+    rag.castShadow = true; rag.receiveShadow = true;
+    const ragQuat = new THREE.Quaternion().setFromAxisAngle(UP, RAG_YAW);
+    function ragWorldPoint(lx, lz, extraY) {
+      const f = ragFoldAt(lx, lz);
+      return new THREE.Vector3(lx, f.top + (extraY || 0), lz).applyQuaternion(ragQuat).add(rag.position);
+    }
+
+    // Digital caliper continuity: show 0.00 during Discovery until Roger performs the measurement / design step, then show 82.00.
+    const calControl = (function () {
+      const calRoot = K.ctx.root.getObjectByName("bench_calipers");
+      let lcdMat = null, origMap = null, zeroMap = null, showingMeasured = null, forced = null;
+      if (calRoot) {
+        calRoot.traverse(function (c) {
+          if (c.isMesh && c.material && c.material.name === "Mat_Caliper_LCD") {
+            lcdMat = c.material;
+            origMap = c.material.map;
+          }
+        });
+      }
+      const SEG = { "0": "abcdef", "1": "bc", "2": "abdeg", "3": "abcdg", "4": "bcfg", "5": "acdfg", "6": "acdefg", "7": "abc", "8": "abcdefg", "9": "abcdfg", " ": "" };
+      function drawSeg7(ctx, str, x, y, h, on, ghost) {
+        const w = h * 0.52, t = h * 0.105, gap = h * 0.018, adv = w + h * 0.20, skew = -0.09;
+        function bar(px, py, len, horiz, color) {
+          ctx.fillStyle = color; ctx.beginPath(); const half = t / 2;
+          if (horiz) {
+            ctx.moveTo(px + gap, py); ctx.lineTo(px + gap + half, py - half); ctx.lineTo(px + len - gap - half, py - half);
+            ctx.lineTo(px + len - gap, py); ctx.lineTo(px + len - gap - half, py + half); ctx.lineTo(px + gap + half, py + half);
+          } else {
+            ctx.moveTo(px, py + gap); ctx.lineTo(px + half, py + gap + half); ctx.lineTo(px + half, py + len - gap - half);
+            ctx.lineTo(px, py + len - gap); ctx.lineTo(px - half, py + len - gap - half); ctx.lineTo(px - half, py + gap + half);
+          }
+          ctx.closePath(); ctx.fill();
+        }
+        let cx = x;
+        for (let i = 0; i < str.length; i++) {
+          const ch = str[i];
+          if (ch === ".") {
+            ctx.fillStyle = on; ctx.save(); ctx.transform(1, 0, skew, 1, -skew * (y + h), 0);
+            ctx.fillRect(cx - h * 0.115, y + h - t * 1.05, t * 1.1, t * 1.1); ctx.restore(); continue;
+          }
+          const lit = SEG[ch] || "";
+          ctx.save(); ctx.transform(1, 0, skew, 1, -skew * (y + h), 0);
+          const x0 = cx + t / 2, x1 = cx + w - t / 2, y0 = y + t / 2, y1 = y + h / 2, y2 = y + h - t / 2;
+          const segs = { a: [x0, y0, w - t, true], g: [x0, y1, w - t, true], d: [x0, y2, w - t, true], f: [x0, y0, h / 2 - t / 2, false], b: [x1, y0, h / 2 - t / 2, false], e: [x0, y1, h / 2 - t / 2, false], c: [x1, y1, h / 2 - t / 2, false] };
+          Object.keys(segs).forEach(function (k) {
+            const s = segs[k], isOn = lit.indexOf(k) !== -1;
+            if (!isOn && !ghost) return;
+            bar(s[0], s[1], s[2], s[3], isOn ? on : ghost);
+          });
+          ctx.restore();
+          cx += adv;
+        }
+      }
+      function ensureZeroMap() {
+        if (zeroMap || !origMap || !origMap.image) return zeroMap;
+        const img = origMap.image;
+        const W = img.width || 2048, H = img.height || 1024;
+        const c = document.createElement("canvas"); c.width = W; c.height = H;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0, W, H);
+        // Repaint only the 7-segment numeric field on the top-half LCD faceplate from 82.00 to 0.00.
+        g.save();
+        g.scale(W / 61, (H * 0.5) / 26);
+        g.fillStyle = "#6b785f";
+        g.fillRect(8.8, 3.9, 41.0, 13.7);
+        const DARK = "#111611", GHOST = "rgba(34,44,30,0.13)";
+        drawSeg7(g, " 0.00", 9.2, 4.6, 11.4, DARK, GHOST);
+        g.globalAlpha = 0.16;
+        drawSeg7(g, " 0.00", 9.55, 4.95, 11.4, "#20281c", null);
+        g.globalAlpha = 1;
+        g.restore();
+        zeroMap = K.own(new THREE.CanvasTexture(c));
+        zeroMap.flipY = origMap.flipY;
+        zeroMap.colorSpace = origMap.colorSpace;
+        zeroMap.anisotropy = origMap.anisotropy;
+        zeroMap.needsUpdate = true;
+        return zeroMap;
+      }
+      function apply(measured) {
+        if (!lcdMat || !origMap) return;
+        const want = !!measured;
+        if (showingMeasured === want) return;
+        const target = want ? origMap : ensureZeroMap();
+        if (!target) return;
+        lcdMat.map = target;
+        lcdMat.needsUpdate = true;
+        showingMeasured = want;
+      }
+      function sync() {
+        if (forced !== null) { apply(forced); return; }
+        const st = S();
+        const measured = !!(st && st.done && (st.done.measured || st.done.sketch_done || st.done.walt_order || st.done.box_opened));
+        apply(measured);
+      }
+      sync();
+      K.onTick(sync);
+      if (K.onDispose) K.onDispose(function () { if (lcdMat && origMap) { lcdMat.map = origMap; lcdMat.needsUpdate = true; } });
+      return { set: function (val) { forced = val == null ? null : !!val; sync(); return showingMeasured ? "82.00" : "0.00"; }, reading: function () { return showingMeasured ? "82.00" : "0.00"; } };
+    })();
+
     K.addItem({ id: "valve_open", label: "Valve", mesh: viseHit, station: VISE, when: function () { const st = S(); return st.done.sawn && !st.done.halves_apart && !K.held(); }, action: function () {
       [seal, core, spool, spring, cutBottom, boreHole, cutTop, bore].concat(burrs).forEach(function (m) { m.visible = true; });
       kerf.forEach(function (n) { n.m.visible = false; });
@@ -837,14 +1059,17 @@
             K.setLoop("crack", 0); K.clearDrag();
             K.burst(0.06, 0.1, "highpass", 2800, 1.2);
             dribble(K.valve, 3);
-            // Set the top half on the rag, bore up.
+            // Set the top half cleanly on top of the rag, bore up (dome height 0.0495 m sits flush on the cloth).
             K.group.attach(topHalf);
             const p0 = topHalf.position.clone(), q0 = topHalf.quaternion.clone();
-            const p1 = V(Q.rag).add(new THREE.Vector3(-0.06, 0.035, 0.02)), q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 0, 0.3));
+            const p1 = ragWorldPoint(-0.022, 0.016, 0.0485), q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 1.25, 0.15));
             tween(0.7, function (q) { const e = ease(q); topHalf.position.lerpVectors(p0, p1, e); topHalf.position.y += Math.sin(e * Math.PI) * 0.05; topHalf.quaternion.slerpQuaternions(q0, q1, e); }, function () {
               K.burst(0.05, 0.05, "lowpass", 500, 0.7);
-              // A few shavings came along on the half and dropped onto the rag.
-              for (let i = 0; i < 7; i++) { const d = shaving(); K.group.add(d); d.position.copy(p1).add(new THREE.Vector3((Math.random() - 0.5) * 0.07, -0.033, (Math.random() - 0.5) * 0.05)); }
+              // A few shavings came along on the half and dropped onto the rag surface.
+              for (let i = 0; i < 7; i++) {
+                const d = shaving(); K.group.add(d);
+                d.position.copy(ragWorldPoint(-0.02 + (Math.random() - 0.5) * 0.06, 0.02 + (Math.random() - 0.5) * 0.05, 0.0012));
+              }
               K.setRest("top_half", topHalf.position, topHalf.quaternion);
               K.doStep("halves_apart");
             });
@@ -852,7 +1077,7 @@
         }
       });
     } });
-    // Each part comes up to the light to be looked at, then goes onto the rag.
+    // Each part comes up to the light to be looked at, then seats cleanly on top of the rag.
     const inspectables = {};
     function inspectable(id, obj, label, pose, step, line, restAt) {
       let picked = false;
@@ -865,7 +1090,7 @@
           if (!picked) {
             picked = true;
             K.group.attach(obj);
-            K.setRest(id, V(Q.rag).add(new THREE.Vector3(restAt[0], restAt[1], restAt[2])), new THREE.Quaternion().setFromEuler(new THREE.Euler(restAt[3] || 0, 0, restAt[4] || 0)));
+            K.setRest(id, ragWorldPoint(restAt[0], restAt[2], restAt[1]), new THREE.Quaternion().setFromEuler(new THREE.Euler(restAt[3] || 0, restAt[5] || 0, restAt[4] || 0)));
           }
           K.take(id, obj, pose);
           after(0.9, function () { if (!S().done[step]) { K.doStep(step); K.say(line); } });
@@ -889,9 +1114,10 @@
         });
       });
     });
-    inspectable("spring", spring, "Spring", { pos: [0.0, -0.02, -0.2], rot: [0.5, 0, 0.3], read: true }, "spring_seen", "p_rusted", [0.07, 0.004, -0.05, Math.PI / 2, 0]);
-    inspectable("top_half", topHalf, "Valve half", { pos: [0.0, -0.01, -0.2], rot: [-0.8, 0.45, 0.2], read: true }, "bore_seen", "p_chewed", [-0.06, 0.035, 0.02, Math.PI, 0.3]);
-    inspectable("core", core, "Brass core", { pos: [0.0, -0.01, -0.17], rot: [0.35, 0, 0.25], read: true }, "core_seen", "p_huh", [0.02, 0.012, 0.04, 0, Math.PI / 2]);
+    // Spring outer coil radius is 0.014 m (0.0128 + 0.0012 tube), top_half inverted dome height is 0.049 m, core flange radius is 0.0135 m.
+    inspectable("spring", spring, "Spring", { pos: [0.0, -0.02, -0.2], rot: [0.5, 0, 0.3], read: true }, "spring_seen", "p_rusted", [0.026, 0.0144, -0.036, Math.PI / 2, 0]);
+    inspectable("top_half", topHalf, "Valve half", { pos: [0.0, -0.01, -0.2], rot: [-0.8, 0.45, 0.2], read: true }, "bore_seen", "p_chewed", [-0.022, 0.0485, 0.016, Math.PI, 0.15, 1.25]);
+    inspectable("core", core, "Brass core", { pos: [0.0, -0.01, -0.17], rot: [0.35, 0, 0.25], read: true }, "core_seen", "p_huh", [0.026, 0.0140, 0.032, 0, Math.PI / 2]);
 
     // ---------- Debug for proof scripts ----------
     Object.assign(K.debug, {
@@ -904,10 +1130,11 @@
       },
       inspectPose: function (id, rot) { inspectables[id].pose.rot = rot; return "ok"; },
       readManual: function (page) { K.take("manual", book, READ_OPEN); setBookOpen(1); if (page) bendLeaf(1); leaf.visible = !!page; return "ok"; },
-      sawAtVise: function () { K.valve.getWorldPosition(tmpV); saw.position.set(tmpV.x, tmpV.y - 0.001, tmpV.z); saw.quaternion.identity(); saw.rotateX(Math.PI / 2 - 0.12); return "ok"; },
+      sawAtVise: function () { K.valve.getWorldPosition(tmpV); saw.position.copy(tmpV).add(new THREE.Vector3(0, -0.001, 0).applyQuaternion(gripQuat)); saw.quaternion.copy(gripQuat); saw.rotateX(Math.PI / 2 - 0.12); return "ok"; },
       boreTurn: function (y) { bore.rotation.y = y; return "ok"; },
       lookInLamp: function (i) { lookInLamp.intensity = i; return "ok"; },
-      stage2: function () { return { manual: manualState, pan: panK, cock: cockK, clamp: clampK, hose: hoseK, bolt: boltK, jaw: jawK, saw: sawK, apart: apartK, heat: heat }; }
+      caliperReading: function (measured) { return arguments.length ? calControl.set(measured) : calControl.reading(); },
+      stage2: function () { return { manual: manualState, pan: panK, cock: cockK, clamp: clampK, hose: hoseK, bolt: boltK, jaw: jawK, saw: sawK, apart: apartK, heat: heat, caliper: calControl.reading() }; }
     });
   });
 })();

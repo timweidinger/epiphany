@@ -17,7 +17,7 @@
   // World positions, measured by raycasting the garage model.
   const P = {
     stub: [0.42, 0.9035, -2.22], stubYaw: 0.18,
-    fob: [0.66, 0.905, -2.2],
+    fob: [0.63, 0.901, -2.162],
     thermoRest: [-0.1, 0.906, -2.2],
     lockerBox: [1.12, 0.0, -1.78],
     cardboard: [-1.42, 0.004, -1.5], cardboardSize: [1.16, 1.1], cardboardSlide: 0.5,
@@ -647,19 +647,161 @@
 
     const keyGroup = new THREE.Group();
     group.add(keyGroup);
-    const fobBody = mesh(new THREE.BoxGeometry(0.036, 0.012, 0.062, 2, 1, 2), mat({ color: 0x141414, roughness: 0.5 }), keyGroup);
-    fobBody.geometry.translate(0, 0.006, 0);
-    const fobBtnMat = mat({ color: 0x2b2b2b, roughness: 0.7 });
-    [[0, -0.016], [0, 0.0], [0, 0.016]].forEach(function (o, i) {
-      const b = mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.002, 16), i === 0 ? mat({ color: 0x3a3a3a, roughness: 0.6, emissive: 0x00ff66, emissiveIntensity: 0 }) : fobBtnMat, keyGroup);
-      b.position.set(o[0], 0.013, o[1]);
-      if (i === 0) keyGroup.userData.startBtn = b;
+    // Molded 90s automotive ABS key fob: rounded pebble body, eyelet loop, recessed rubber buttons, split ring, and cut nickel key.
+    const fobGrainTex = canvasTex(128, 128, function (g, w, h) {
+      g.fillStyle = "#1b1d21"; g.fillRect(0, 0, w, h);
+      const r = rnd(61);
+      for (let i = 0; i < 4000; i++) {
+        const v = 23 + Math.floor(r() * 10);
+        g.fillStyle = "rgb(" + v + "," + (v + 1) + "," + (v + 3) + ")";
+        g.fillRect(r() * w, r() * h, 1.5, 1.5);
+      }
     });
-    const keyRing = mesh(new THREE.TorusGeometry(0.013, 0.0011, 8, 28), mat({ color: 0xb9bcc0, metalness: 1, roughness: 0.3 }), keyGroup);
-    keyRing.rotation.x = Math.PI / 2; keyRing.position.set(0, 0.002, -0.043);
-    const keyBlade = mesh(new THREE.BoxGeometry(0.009, 0.002, 0.055), mat({ color: 0xc8c9cc, metalness: 1, roughness: 0.35 }), keyGroup);
-    keyBlade.position.set(0.012, 0.0015, -0.078); keyBlade.rotation.y = 0.35;
-    keyGroup.position.copy(V(P.fob)); keyGroup.rotation.y = -0.5;
+    fobGrainTex.wrapS = fobGrainTex.wrapT = THREE.RepeatWrapping;
+    fobGrainTex.repeat.set(140, 140);
+    const fobShellMat = mat({ color: 0xffffff, map: fobGrainTex, roughness: 0.62, metalness: 0.05, envMapIntensity: 0.45 });
+    const fobShape = new THREE.Shape();
+    fobShape.moveTo(-0.011, -0.024);
+    fobShape.quadraticCurveTo(0, -0.032, 0.011, -0.024);
+    fobShape.bezierCurveTo(0.0175, -0.018, 0.0185, 0.014, 0.014, 0.024);
+    fobShape.quadraticCurveTo(0, 0.031, -0.014, 0.024);
+    fobShape.bezierCurveTo(-0.0185, 0.014, -0.0175, -0.018, -0.011, -0.024);
+    // Molded keyring eyelet hole at the tapered end (-Z after rotation).
+    const fobHole = new THREE.Path();
+    fobHole.absarc(0, -0.0235, 0.0034, 0, Math.PI * 2, true);
+    fobShape.holes.push(fobHole);
+    const fobGeo = new THREE.ExtrudeGeometry(fobShape, { depth: 0.0056, bevelEnabled: true, bevelThickness: 0.0034, bevelSize: 0.003, bevelSegments: 4, curveSegments: 16 });
+    fobGeo.rotateX(Math.PI / 2);
+    fobGeo.translate(0, 0.009, 0);
+    const fobBody = mesh(fobGeo, fobShellMat, keyGroup);
+    // Subtle clamshell parting groove around the perimeter waist.
+    const seamGeo = new THREE.ExtrudeGeometry(fobShape, { depth: 0.0008, bevelEnabled: false, curveSegments: 16 });
+    seamGeo.rotateX(Math.PI / 2);
+    seamGeo.scale(1.015, 1, 1.015);
+    seamGeo.translate(0, 0.0064, 0);
+    mesh(seamGeo, mat({ color: 0x0b0c0e, roughness: 0.85 }), keyGroup);
+    // Recessed button bezel dish on the top face.
+    const dishShape = new THREE.Shape();
+    dishShape.moveTo(-0.011, -0.014);
+    dishShape.quadraticCurveTo(0, -0.017, 0.011, -0.014);
+    dishShape.quadraticCurveTo(0.0135, 0.005, 0.0105, 0.020);
+    dishShape.quadraticCurveTo(0, 0.0235, -0.0105, 0.020);
+    dishShape.quadraticCurveTo(-0.0135, 0.005, -0.011, -0.014);
+    const dishGeo = new THREE.ExtrudeGeometry(dishShape, { depth: 0.0008, bevelEnabled: true, bevelThickness: 0.0005, bevelSize: 0.0006, bevelSegments: 2, curveSegments: 12 });
+    dishGeo.rotateX(Math.PI / 2);
+    dishGeo.translate(0, 0.0124, 0);
+    mesh(dishGeo, mat({ color: 0x101114, roughness: 0.78, metalness: 0.02 }), keyGroup);
+    // Three molded matte-rubber buttons with pad-printed icons.
+    function fobBtnTex(bg, draw) {
+      return canvasTex(192, 128, function (g, w, h) {
+        g.fillStyle = bg; g.fillRect(0, 0, w, h);
+        g.strokeStyle = "#bcc2ca"; g.fillStyle = "#bcc2ca"; g.lineWidth = 7; g.lineCap = "round"; g.lineJoin = "round";
+        draw(g, w, h);
+      });
+    }
+    function pillGeo(rw, rh, d) {
+      const s = new THREE.Shape(), r = Math.min(rw, rh) * 0.45;
+      s.moveTo(-rw / 2 + r, -rh / 2); s.lineTo(rw / 2 - r, -rh / 2); s.quadraticCurveTo(rw / 2, -rh / 2, rw / 2, -rh / 2 + r);
+      s.lineTo(rw / 2, rh / 2 - r); s.quadraticCurveTo(rw / 2, rh / 2, rw / 2 - r, rh / 2);
+      s.lineTo(-rw / 2 + r, rh / 2); s.quadraticCurveTo(-rw / 2, rh / 2, -rw / 2, rh / 2 - r);
+      s.lineTo(-rw / 2, -rh / 2 + r); s.quadraticCurveTo(-rw / 2, -rh / 2, -rw / 2 + r, -rh / 2);
+      const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelThickness: 0.0007, bevelSize: 0.0007, bevelSegments: 2, curveSegments: 8 });
+      const pos = g.attributes.position, uv = g.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        uv.setXY(i, (pos.getX(i) / rw) + 0.5, 1 - ((pos.getY(i) / rh) + 0.5));
+      }
+      uv.needsUpdate = true;
+      g.rotateX(Math.PI / 2);
+      return g;
+    }
+    const lockTex = fobBtnTex("#25282e", function (g, w, h) {
+      g.beginPath(); g.arc(w / 2, h * 0.43, 18, Math.PI, 0); g.stroke();
+      g.fillRect(w / 2 - 24, h * 0.44, 48, 36);
+    });
+    const unlockTex = fobBtnTex("#25282e", function (g, w, h) {
+      g.beginPath(); g.arc(w / 2 + 8, h * 0.40, 18, Math.PI * 1.15, Math.PI * 1.95); g.stroke();
+      g.fillRect(w / 2 - 24, h * 0.46, 48, 34);
+    });
+    const panicTex = fobBtnTex("#5e2220", function (g, w, h) {
+      g.strokeStyle = "#e2c8c4"; g.fillStyle = "#e2c8c4";
+      g.beginPath(); g.moveTo(w / 2 - 22, h * 0.53); g.lineTo(w / 2 + 12, h * 0.34); g.lineTo(w / 2 + 12, h * 0.72); g.closePath(); g.fill();
+      g.beginPath(); g.arc(w / 2 + 22, h * 0.53, 14, -0.7, 0.7); g.stroke();
+    });
+    const btnSpecs = [
+      { z: -0.007, rw: 0.0155, rh: 0.0095, tex: lockTex, start: true },
+      { z: 0.0055, rw: 0.0155, rh: 0.0095, tex: unlockTex, start: false },
+      { z: 0.0165, rw: 0.0115, rh: 0.0072, tex: panicTex, start: false }
+    ];
+    btnSpecs.forEach(function (sp) {
+      const m = sp.start
+        ? mat({ color: 0xffffff, map: sp.tex, roughness: 0.78, metalness: 0.0, emissive: 0x00ff66, emissiveIntensity: 0 })
+        : mat({ color: 0xffffff, map: sp.tex, roughness: 0.78, metalness: 0.0 });
+      const b = mesh(pillGeo(sp.rw, sp.rh, 0.0014), m, keyGroup);
+      b.position.set(0, 0.0135, sp.z);
+      b.castShadow = false;
+      if (sp.start) { keyGroup.userData.startBtn = b; keyGroup.userData.startBtnY = 0.0135; }
+    });
+    // Tiny recessed status LED lens above the top button.
+    const fobLedMat = mat({ color: 0x203a24, roughness: 0.25, metalness: 0.1, emissive: 0x22ff66, emissiveIntensity: 0 });
+    const fobLed = mesh(new THREE.CylinderGeometry(0.0013, 0.0013, 0.001, 12), fobLedMat, keyGroup);
+    fobLed.position.set(0, 0.0128, -0.0145); fobLed.castShadow = false;
+    keyGroup.userData.led = fobLed;
+    // Double-coil brushed-steel split keyring looped through the fob eyelet.
+    const ringMat = mat({ color: 0x8f949a, metalness: 0.9, roughness: 0.34, envMapIntensity: 0.6 });
+    [-0.0009, 0.0009].forEach(function (dy, idx) {
+      const coil = mesh(new THREE.TorusGeometry(0.0115, 0.00105, 8, 28), ringMat, keyGroup);
+      coil.rotation.set(Math.PI / 2 + (idx ? 0.04 : -0.04), 0, idx * 0.15);
+      coil.position.set(0, 0.0046 + dy, -0.0365);
+    });
+    // Authentic 90s ignition key: molded black plastic bow + brushed nickel blade with milled keyway and bitting cuts.
+    const ignKey = new THREE.Group(); keyGroup.add(ignKey);
+    ignKey.position.set(0.003, 0.0042, -0.049); ignKey.rotation.y = 0.42;
+    const bowShape = new THREE.Shape();
+    bowShape.moveTo(-0.006, 0.002);
+    bowShape.lineTo(-0.0125, -0.006);
+    bowShape.quadraticCurveTo(-0.0135, -0.019, -0.007, -0.024);
+    bowShape.lineTo(0.007, -0.024);
+    bowShape.quadraticCurveTo(0.0135, -0.019, 0.0125, -0.006);
+    bowShape.lineTo(0.006, 0.002);
+    bowShape.closePath();
+    const bowHole = new THREE.Path();
+    bowHole.absarc(0, -0.0045, 0.003, 0, Math.PI * 2, true);
+    bowShape.holes.push(bowHole);
+    const bowGeo = new THREE.ExtrudeGeometry(bowShape, { depth: 0.0034, bevelEnabled: true, bevelThickness: 0.0014, bevelSize: 0.0012, bevelSegments: 3, curveSegments: 10 });
+    bowGeo.rotateX(Math.PI / 2);
+    bowGeo.translate(0, 0.0017, 0);
+    mesh(bowGeo, fobShellMat, ignKey);
+    const bladeMat = mat({ color: 0x90959c, metalness: 0.88, roughness: 0.36, envMapIntensity: 0.62 });
+    const bladeShape = new THREE.Shape();
+    // 48 mm ignition key blade extending along -Z with stepped automotive bitting tooth cuts on the edge and a chamfered tip.
+    bladeShape.moveTo(-0.0042, -0.023);
+    bladeShape.lineTo(-0.0042, -0.068);
+    bladeShape.lineTo(-0.0012, -0.0725);
+    bladeShape.lineTo(0.0015, -0.0725);
+    bladeShape.lineTo(0.0042, -0.0685);
+    bladeShape.lineTo(0.0042, -0.064);
+    bladeShape.lineTo(0.0018, -0.0615);
+    bladeShape.lineTo(0.0040, -0.0585);
+    bladeShape.lineTo(0.0040, -0.0555);
+    bladeShape.lineTo(0.0014, -0.0525);
+    bladeShape.lineTo(0.0038, -0.0495);
+    bladeShape.lineTo(0.0022, -0.0465);
+    bladeShape.lineTo(0.0042, -0.0435);
+    bladeShape.lineTo(0.0016, -0.0405);
+    bladeShape.lineTo(0.0042, -0.0370);
+    bladeShape.lineTo(0.0042, -0.023);
+    bladeShape.closePath();
+    const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, { depth: 0.0019, bevelEnabled: true, bevelThickness: 0.00025, bevelSize: 0.0002, bevelSegments: 1 });
+    bladeGeo.rotateX(Math.PI / 2);
+    bladeGeo.translate(0, 0.00095, 0);
+    mesh(bladeGeo, bladeMat, ignKey);
+    // Longitudinal milled keyway flute along both sides of the blade.
+    const fluteMat = mat({ color: 0x565a60, metalness: 0.82, roughness: 0.48 });
+    [-0.0011, 0.0011].forEach(function (fy) {
+      const fl = mesh(new THREE.BoxGeometry(0.0018, 0.0003, 0.042), fluteMat, ignKey);
+      fl.position.set(-0.001, fy, -0.046); fl.castShadow = false;
+    });
+    keyGroup.position.copy(V(P.fob)); keyGroup.rotation.y = 1.22;
     setRest("fob", keyGroup.position, keyGroup.quaternion);
     const FOB_HOLD = { pos: [0.16, -0.14, -0.36], rot: [0.9, 0.25, 0.1] };
 
@@ -955,27 +1097,62 @@
     const thermo = new THREE.Group(); group.add(thermo);
     const dialTex = canvasTex(512, 512, function (g, w) {
       const c = w / 2;
-      g.fillStyle = "#f4f2ea"; g.beginPath(); g.arc(c, c, c, 0, 7); g.fill();
-      g.strokeStyle = "#111"; g.fillStyle = "#111"; g.textAlign = "center"; g.textBaseline = "middle";
+      // Muted warm brushed-enamel face so the dial never blows out or blooms under the bench lamp or work light.
+      const faceGrad = g.createRadialGradient(c, c, c * 0.15, c, c, c);
+      faceGrad.addColorStop(0, "#b8b4a6");
+      faceGrad.addColorStop(0.84, "#a6a294");
+      faceGrad.addColorStop(1, "#7c786c");
+      g.fillStyle = faceGrad; g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.fill();
+      // Subtle radial metallic grain and outer track hairline.
+      g.strokeStyle = "rgba(35,34,30,0.22)"; g.lineWidth = 3;
+      g.beginPath(); g.arc(c, c, c * 0.92, 0, Math.PI * 2); g.stroke();
+      // Color-coded operating bands along the outer scale track (cool, normal 80-95 C, overheat 100-120 C).
+      function drawBand(t0, t1, color) {
+        g.strokeStyle = color; g.lineWidth = 10; g.lineCap = "butt";
+        g.beginPath(); g.arc(c, c, c * 0.875, dialAngle(t0) - Math.PI / 2, dialAngle(t1) - Math.PI / 2); g.stroke();
+      }
+      drawBand(0, 50, "rgba(44,86,124,0.45)");
+      drawBand(80, 95, "rgba(182,118,22,0.55)");
+      drawBand(100, 120, "rgba(168,28,24,0.68)");
+      // Crisp deep-black graduation ticks and bold numerals.
+      g.strokeStyle = "#0b0c0e"; g.fillStyle = "#0b0c0e"; g.textAlign = "center"; g.textBaseline = "middle";
       for (let t = 0; t <= 120; t += 2) {
         const a = dialAngle(t) - Math.PI / 2;
-        const major = t % 10 === 0, mid = t % 10 === 0 || t % 2 === 0;
-        g.lineWidth = major ? 5 : 2;
-        const r0 = c * (major ? 0.74 : 0.82), r1 = c * 0.92;
-        if (mid) { g.beginPath(); g.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0); g.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1); g.stroke(); }
-        if (t % 20 === 0) { g.font = "700 44px Arial"; g.fillText(String(t), c + Math.cos(a) * c * 0.58, c + Math.sin(a) * c * 0.58); }
+        const major = t % 10 === 0, five = t % 5 === 0;
+        g.lineWidth = major ? 7.5 : (five ? 4.5 : 2.6);
+        const r0 = c * (major ? 0.72 : (five ? 0.78 : 0.825)), r1 = c * 0.925;
+        g.beginPath(); g.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0); g.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1); g.stroke();
+        if (t % 20 === 0) { g.font = "800 50px Arial, sans-serif"; g.fillText(String(t), c + Math.cos(a) * c * 0.56, c + Math.sin(a) * c * 0.56); }
       }
-      g.font = "700 40px Arial"; g.fillText("°C", c, c * 1.42);
-      g.font = "400 20px Arial"; g.fillText("STAINLESS", c, c * 1.62);
+      g.font = "800 44px Arial, sans-serif"; g.fillText("°C", c, c * 1.40);
+      g.fillStyle = "#222428"; g.font = "700 21px Arial, sans-serif"; g.fillText("BIMETAL  STAINLESS", c, c * 1.62);
     });
     function dialAngle(tempC) { return (-135 + (Math.max(0, Math.min(120, tempC)) / 120) * 270) * Math.PI / 180; }
-    const tCase = mesh(new THREE.CylinderGeometry(0.0245, 0.0245, 0.011, 32), mat({ color: 0xc9ccd0, metalness: 1, roughness: 0.28 }), thermo);
-    const tFace = mesh(new THREE.CircleGeometry(0.0225, 32), mat({ map: dialTex, roughness: 0.6 }), thermo);
-    tFace.rotation.x = -Math.PI / 2; tFace.position.y = 0.0058; tFace.castShadow = false;
-    const tNeedle = mesh(new THREE.BoxGeometry(0.0012, 0.0006, 0.021), mat({ color: 0xb01818, roughness: 0.5 }), thermo);
-    tNeedle.geometry.translate(0, 0, -0.008); tNeedle.position.y = 0.0066; tNeedle.castShadow = false;
-    const tGlass = mesh(new THREE.CircleGeometry(0.0228, 32), own(new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, roughness: 0.02, clearcoat: 1 })), thermo);
-    tGlass.rotation.x = -Math.PI / 2; tGlass.position.y = 0.0074; tGlass.castShadow = false;
+    const tMetalMat = mat({ color: 0xa4a9ae, metalness: 0.88, roughness: 0.34, envMapIntensity: 0.62 });
+    const tCase = mesh(new THREE.CylinderGeometry(0.0245, 0.0245, 0.011, 32), tMetalMat, thermo);
+    // Rolled stainless bezel lip so the dial face sits realistically recessed inside the housing.
+    const tBezel = mesh(new THREE.TorusGeometry(0.0238, 0.0018, 10, 36), tMetalMat, thermo);
+    tBezel.rotation.x = Math.PI / 2; tBezel.position.y = 0.0061; tBezel.castShadow = false;
+    const tFace = mesh(new THREE.CircleGeometry(0.0226, 36), mat({ map: dialTex, roughness: 0.78, metalness: 0.04, envMapIntensity: 0.18 }), thermo);
+    tFace.rotation.x = -Math.PI / 2; tFace.position.y = 0.0060; tFace.castShadow = false;
+    // Tapered high-contrast signal-red needle with counterbalance tail and dark pivot hub.
+    const needleShape = new THREE.Shape();
+    needleShape.moveTo(-0.0013, 0.0055);
+    needleShape.lineTo(-0.0011, -0.002);
+    needleShape.lineTo(-0.00035, -0.0185);
+    needleShape.lineTo(0.00035, -0.0185);
+    needleShape.lineTo(0.0011, -0.002);
+    needleShape.lineTo(0.0013, 0.0055);
+    needleShape.closePath();
+    const needleGeo = new THREE.ExtrudeGeometry(needleShape, { depth: 0.0007, bevelEnabled: false });
+    needleGeo.rotateX(Math.PI / 2);
+    const tNeedle = mesh(needleGeo, mat({ color: 0xb81212, roughness: 0.42, metalness: 0.08, envMapIntensity: 0.22 }), thermo);
+    tNeedle.position.y = 0.0069; tNeedle.castShadow = false;
+    const tHub = mesh(new THREE.CylinderGeometry(0.0026, 0.0028, 0.0013, 16), mat({ color: 0x1a1c1f, metalness: 0.7, roughness: 0.38 }), thermo);
+    tHub.position.y = 0.0068; tHub.castShadow = false;
+    // Thin clear glass lens with minimal haze so dial markings stay crisp.
+    const tGlass = mesh(new THREE.CircleGeometry(0.0228, 36), own(new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.04, roughness: 0.05, metalness: 0.0, clearcoat: 0.5, clearcoatRoughness: 0.08, envMapIntensity: 0.28, depthWrite: false })), thermo);
+    tGlass.rotation.x = -Math.PI / 2; tGlass.position.y = 0.0077; tGlass.castShadow = false;
     const tStem = mesh(new THREE.CylinderGeometry(0.0019, 0.0019, 0.125, 8), tCase.material, thermo);
     tStem.position.y = -0.066;
     const tClip = mesh(new THREE.BoxGeometry(0.008, 0.03, 0.0012), tCase.material, thermo); tClip.position.set(0, -0.022, 0.006);
@@ -1258,7 +1435,13 @@
     }
     function pressFob() {
       const btn = keyGroup.userData.startBtn;
-      tween(0.5, function (k) { btn.material.emissiveIntensity = k < 0.7 ? 2.2 : 0; btn.position.y = 0.013 - (k < 0.25 ? 0.0012 : 0); });
+      const led = keyGroup.userData.led;
+      const btnY = keyGroup.userData.startBtnY != null ? keyGroup.userData.startBtnY : 0.0135;
+      tween(0.5, function (k) {
+        btn.material.emissiveIntensity = k < 0.7 ? 0.55 : 0;
+        if (led) led.material.emissiveIntensity = k < 0.7 ? 2.4 : 0;
+        btn.position.y = btnY - (k < 0.25 ? 0.0012 : 0);
+      });
       blip(2400, 2400, 0.05, 0.03, "square");
       if (!S.done.coolant_in && !S.flags.engineOn) return;
       if (!S.flags.engineOn && !S.done.engine_on) {
@@ -1641,6 +1824,7 @@
       Object.keys(loops).forEach(function (n) { setLoop(n, 0); });
       listeners.forEach(function (l) { l[0].removeEventListener(l[1], l[2]); });
       scene.remove(group); scene.remove(uvSpot); scene.remove(uvSpot.target); scene.remove(daySpill); scene.remove(daySpill.target); scene.remove(dayFill); scene.remove(lampL); scene.remove(lampR);
+      disposers.forEach(function (fn) { try { fn(); } catch (_) {} });
       disposables.forEach(function (d) { if (d && d.dispose) d.dispose(); });
       if (ac) { try { ac.close(); } catch (_) {} ac = null; }
     }
@@ -1731,9 +1915,10 @@
 
     // ---------- Later stages (act1_stage2.js, ...) build on this kit ----------
     const tickers = [];
+    const disposers = [];
     const kit = {
       THREE: THREE, ctx: ctx, scene: scene, camera: camera, group: group, P: P, V: V,
-      own: own, storyMat: storyMat, ease: ease, tween: tween, after: after, rnd: rnd, canvasTex: canvasTex, mat: mat, mesh: mesh,
+      own: own, onDispose: function (fn) { disposers.push(fn); }, storyMat: storyMat, ease: ease, tween: tween, after: after, rnd: rnd, canvasTex: canvasTex, mat: mat, mesh: mesh,
       blip: blip, burst: burst, setLoop: setLoop, distGain: distGain,
       addItem: addItem, take: take, putDown: putDown, setRest: setRest, setHeldPose: setHeldPose,
       enterStation: enterStation, leaveStation: leaveStation,
