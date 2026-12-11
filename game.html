@@ -1394,6 +1394,13 @@ body:has(#hud .epiNav.open) #fpSettings { display: none !important; }
 body.actsLocked #taskWord { display: block; position: fixed; top: calc(var(--epi-pad) + 10px); left: 50%; transform: translateX(-50%); padding-left: 0.34em; pointer-events: none; white-space: nowrap; font: 300 15px/1 var(--font-ui, 'Inter', system-ui, sans-serif); letter-spacing: 0.34em; text-transform: uppercase; color: rgba(244, 238, 226, 0.7); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55); transition: opacity 0.3s ease, color 0.6s ease; }
 body.actsLocked #taskWord.out, body.actsLocked #taskWord:empty { opacity: 0; }
 body.actsLocked.epiStalled #taskWord { color: rgba(252, 247, 236, 0.98); }
+/* Wayfinding (act1_wayfind.js): the place under the task word, and the arrow at the screen edge toward it. */
+#taskPlace, #wayArrow { display: none; }
+body.actsLocked #taskPlace { display: block; position: fixed; top: calc(var(--epi-pad) + 32px); left: 50%; transform: translateX(-50%); pointer-events: none; white-space: nowrap; font: 400 12px/1 var(--font-mono); letter-spacing: 0.08em; color: rgba(140, 228, 255, 0.86); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); transition: opacity 0.3s; }
+body.actsLocked #taskPlace:empty { opacity: 0; }
+#wayArrow { position: fixed; left: 0; top: 0; width: 22px; height: 22px; pointer-events: none; z-index: 30; filter: drop-shadow(0 0 4px rgba(69, 220, 255, 0.55)); }
+body.workbenchActive #taskPlace, body.stationActive #taskPlace, body.epiCinematic #taskPlace, body.fpPaused #taskPlace, body.fpSettingsOpen #taskPlace,
+body.workbenchActive #wayArrow, body.stationActive #wayArrow, body.epiCinematic #wayArrow, body.fpPaused #wayArrow, body.fpSettingsOpen #wayArrow { opacity: 0 !important; }
 body.workbenchActive #taskWord, body.stationActive #taskWord, body.epiCinematic #taskWord, body.fpPaused #taskWord, body.fpSettingsOpen #taskWord, body:has(#hud .epiNav.open) #taskWord { opacity: 0 !important; }
 @media (min-width: 1800px) and (min-height: 1000px) { body.actsLocked #taskWord { font-size: 17px; } }
 /* Desktop has Esc for the pause sheet; only touch keeps the menu button, and it opens the same sheet. */
@@ -1524,7 +1531,7 @@ window.EPI_BOOT = (function () {
   "use strict";
   // The external scripts below, in order. tests/performance_engine.test.mjs keeps this list in step with the tags.
   // The later-act scripts in #laterActScripts join it through addCodeFiles when those acts are unlocked.
-  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "car_steam.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "act1_prologue.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js", "prologue_standins.js"];
+  const CODE_FILES = ["three-bundle.js", "garage_lighting.js", "act1_materials.js", "car_steam.js", "valve_finish.js", "epiphany_perf.js", "org_hiring.js", "plants_network.js", "factory_sim.js", "oem_supply.js", "story_beats.js", "world_state.js", "fp_controls.js", "fp_hands.js", "save_state.js", "epiphany_aa.js", "epiphany_lookdev.js", "audio_spatial.js", "act1_story.js", "act1_discovery.js", "act1_stage2.js", "act1_prologue.js", "act1_wayfind.js", "assembly_verbs.js", "epiphany_hud.js", "garage_world.js", "prologue_standins.js"];
   const WEIGHTS = { code: 0.25, models: 0.55, gpu: 0.12, frames: 0.08 };
   const frac = { code: 0, models: 0, gpu: 0, frames: 0 };
   const label = { code: "", models: "", gpu: "", frames: "" };
@@ -1677,6 +1684,8 @@ window.EPI_BOOT = (function () {
   </div>
 
   <div id="taskWord" aria-live="polite"></div>
+  <div id="taskPlace"></div>
+  <div id="wayArrow" aria-hidden="true"><svg viewBox="0 0 22 22" width="22" height="22"><path d="M5 3 L19 11 L5 19 L9 11 Z" fill="#45dcff"/></svg></div>
   <div class="epiR-left epiFade">
     <button class="epiObj objectiveCard" id="objCard" type="button" data-ic="target" data-epi-wake><span class="epiObjText" id="objText">Assemble the valve</span><span class="epiObjCount" id="objCount"></span><span class="epiObjBar"><i id="objBarFill"></i></span></button>
     <!-- Campaign arc: one dot per step, names and gates in the tooltips -->
@@ -1994,6 +2003,7 @@ window.EPI_BOOT = (function () {
 <script src="act1_discovery.js"></script>
 <script src="act1_stage2.js"></script>
 <script src="act1_prologue.js"></script>
+<script src="act1_wayfind.js"></script>
 <script src="assembly_verbs.js"></script>
 <script src="epiphany_hud.js"></script>
 <script src="garage_world.js"></script>
@@ -6930,6 +6940,12 @@ window.EPI_BOOT = (function () {
   let act1rt = null;
   let act1WantsBegin = false;
   let prologueRt = null; // act1_prologue.js: runs before the garage and the discovery runtime have loaded
+  // act1_wayfind.js: the cue, edge arrow, place line and stall hint for where the walking step goes.
+  const wayfind = window.EPIPHANY_WAYFIND ? window.EPIPHANY_WAYFIND.create({
+    THREE: THREE, scene: scene, camera: camera,
+    arrow: document.getElementById("wayArrow"), place: document.getElementById("taskPlace"),
+    notice: function (text) { if (AudioMgr.isVoicePlaying()) return false; showNotice(text); return true; }
+  }) : null;
   let customCamOverride = null; // { pos: Vector3, look: Vector3 } for deterministic macro inspection
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
@@ -10130,6 +10146,12 @@ window.EPI_BOOT = (function () {
     }
 
     if (act1rt) act1rt.update(dt, elapsed);
+    // Wayfinding: the destination of the walking step (the prologue's, or the garage start's) in first person.
+    if (wayfind) {
+      const src = prologueRt || act1rt;
+      const walking = ACTS_LOCKED && cameraMode === "fp" && !hudCinematic && state.phase !== "title";
+      wayfind.update(dt, walking && src && src.wayTarget ? src.wayTarget() : null, elapsed);
+    }
 
     // 8. Camera Movement, Smooth Station Transitions & 35mm Optical Focus
     viewZoom.unapply();
@@ -10470,7 +10492,8 @@ window.EPI_BOOT = (function () {
       setCinematic: function (on) { hudCinematic = !!on; document.body.classList.toggle("epiCinematic", hudCinematic); showFpTarget(cameraMode === "fp" ? FP.getTarget() : null); },
       progress: function () { hudProgress(); },
       nudgeObjective: function () { hudNudgeObjective(); },
-      isStalled: function () { return document.body.classList.contains("epiStalled"); }
+      isStalled: function () { return document.body.classList.contains("epiStalled"); },
+      wayfind: function () { return wayfind ? wayfind.view() : null; }
     },
     // What the scene actually draws next to what the state says it should (for automated world checks).
     getWorldProbe: function () {

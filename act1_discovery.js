@@ -1758,7 +1758,13 @@
     (window.EPIPHANY_ACT1.stages || []).forEach(function (fn) { fn(kit); });
 
     function isActive() { return active; }
-    return { isActive: isActive, begin: begin, update: update, cameraOverride: cameraOverride, focusDistance: focusDistance, heldFocus: heldFocus, stationTarget: stationTarget, dispose: dispose, debug: debug };
+    // Wayfinding (act1_wayfind.js) for the garage start: the cardboard under the car, with David's hint as the text.
+    function wayTarget() {
+      if (!isActive() || S.done.cardboard_out) return null;
+      const h = STORY.getHint(S);
+      return { key: "garage:cardboard", obj: cardSheet, place: "Under the car", hint: h ? h.text : null };
+    }
+    return { isActive: isActive, begin: begin, update: update, cameraOverride: cameraOverride, focusDistance: focusDistance, heldFocus: heldFocus, stationTarget: stationTarget, wayTarget: wayTarget, dispose: dispose, debug: debug };
   }
 
   window.EPIPHANY_ACT1 = { enabled: enabled, create: create, rt: null, stages: [], addStage: function (fn) { this.stages.push(fn); } };

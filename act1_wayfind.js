@@ -1,0 +1,169 @@
+/*
+ * Wayfinding for Act 1's walking scenes (Tim: "Need it to be more obvious on how to get to places.").
+ * The current destination gets a cyan rim and a faint cyan tint with a slow pulse (the bench cue's shell, in cyan;
+ * the tint shows a door that sits flush in its wall, where a rim cannot). Within 30 m, a faint
+ * cyan ghost of its bounds also shows wherever something else stands in front of it (through walls). When it is off screen, a small cyan arrow at the screen edge points to it. A line under
+ * the task word names the place. After 20 s without progress the step's hint shows once, as text. Once the player
+ * is within a few meters and looking at it, the cue fades.
+ * The runtimes say where to go: act1_prologue.js and act1_discovery.js each return wayTarget() as
+ * { key, obj (an object or a list of them), place, hint } or null.
+ */
+(function () {
+  "use strict";
+  const COLOR = 0x45dcff;
+  const XRAY_M = 30, NEAR_M = 3.5, LOOK_COS = Math.cos(0.35), HINT_SEC = 20, PROGRESS_M = 1.5;
+
+  // Pure. dist: meters to the destination; cos: how squarely the camera faces it.
+  function decide(dist, cos) {
+    return { show: !(dist < NEAR_M && cos > LOOK_COS), xray: dist < XRAY_M };
+  }
+  // Pure. The stall clock for one destination (key): getting PROGRESS_M closer than ever restarts it, and the hint
+  // shows once per destination after HINT_SEC.
+  function stall(st, key, dist, dt) {
+    if (!st || st.key !== key) st = { key: key, best: dist, t: 0, shown: false };
+    else st = Object.assign({}, st);
+    if (key === null) return { st: st, hint: false };
+    if (dist < st.best - PROGRESS_M) { st.best = dist; st.t = 0; }
+    st.t += dt;
+    const hint = !st.shown && st.t >= HINT_SEC;
+    return { st: st, hint: hint };
+  }
+  // Pure. Where the edge arrow goes for a destination at NDC (x, y), behind the camera or not, on a w x h screen
+  // with margin m: null while it is on screen, else { x, y, angle } in pixels (angle 0 points right).
+  function edge(x, y, behind, w, h, m) {
+    if (behind) { x = -x; y = -y; if (Math.abs(x) < 1e-3 && Math.abs(y) < 1e-3) y = -1; }
+    else if (Math.abs(x) <= 0.94 && Math.abs(y) <= 0.94) return null;
+    let px = x * w / 2, py = -y * h / 2;
+    const k = Math.min((w / 2 - m) / Math.max(1e-6, Math.abs(px)), (h / 2 - m) / Math.max(1e-6, Math.abs(py)));
+    px *= k; py *= k;
+    return { x: w / 2 + px, y: h / 2 + py, angle: Math.atan2(py, px) };
+  }
+
+  // ctx: { THREE, scene, camera, arrow (element), place (element), notice(text) -> false when it cannot show yet }
+  function create(ctx) {
+    const THREE = ctx.THREE;
+    // The rim: each mesh drawn again from the back, pushed out along its normals by a width that grows with distance,
+    // so the outline keeps about the same screen size. The ghost: a box around the target, drawn only where something
+    // is in front of the box; the target itself is inside the box, so it never ghosts over itself.
+    const VERT = "uniform float width; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vec3 n = normalize(normalMatrix * normal); mv.xyz += n * width * max(0.6, -mv.z); gl_Position = projectionMatrix * mv; }";
+    const FRAG = "uniform vec3 color; uniform float opacity; void main() { gl_FragColor = vec4(color, opacity); }";
+    const shellMat = function (side, width, through) {
+      const m = new THREE.ShaderMaterial({
+        uniforms: { color: { value: new THREE.Color(COLOR) }, opacity: { value: 0 }, width: { value: width } },
+        vertexShader: VERT, fragmentShader: FRAG, side: side, transparent: true, depthWrite: false, toneMapped: false
+      });
+      if (through) { m.depthFunc = THREE.GreaterDepth; m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; }
+      return m;
+    };
+    // 0.009 of the distance: about 6 px at 720p, whatever the distance.
+    const rimMat = shellMat(THREE.BackSide, 0.009, false);
+    const tintMat = shellMat(THREE.FrontSide, 0, false);
+    tintMat.polygonOffset = true; tintMat.polygonOffsetFactor = -1; tintMat.polygonOffsetUnits = -4;
+    const ghostMat = shellMat(THREE.FrontSide, 0, true);
+    const ghostLineMat = new THREE.LineBasicMaterial({ color: COLOR, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+    ghostLineMat.depthFunc = THREE.GreaterDepth;
+    const shells = new THREE.Group();
+    shells.name = "act1_wayfind_cue";
+    ctx.scene.add(shells);
+    const ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), ghostMat);
+    ghost.add(new THREE.LineSegments(new THREE.EdgesGeometry(ghost.geometry), ghostLineMat));
+    ghost.name = "act1_wayfind_ghost"; ghost.renderOrder = 4; ghost.children[0].renderOrder = 4;
+    ctx.scene.add(ghost);
+    let srcKey = "", key = null, fade = 0, xray = 0, st = null, hintText = null, hintDue = false, boxAt = -1;
+    const box = new THREE.Box3(), center = new THREE.Vector3(), size = new THREE.Vector3(), camDir = new THREE.Vector3(), tmp = new THREE.Vector3();
+    const ray = new THREE.Ray(), sphere = new THREE.Sphere();
+    const list = function (obj) { return obj ? (Array.isArray(obj) ? obj : [obj]) : []; };
+
+    // Rims on the target's visible meshes, the largest first, leaving out parts too small to read as its outline.
+    function setShells(objs) {
+      const k = objs.map(function (o) { return o.uuid; }).join(",");
+      if (k === srcKey) return;
+      srcKey = k;
+      for (let i = shells.children.length - 1; i >= 0; i--) shells.remove(shells.children[i]); // geometry is the target's own
+      const meshes = [], all = new THREE.Box3();
+      objs.forEach(function (obj) {
+        obj.updateWorldMatrix(true, true);
+        all.expandByObject(obj);
+        obj.traverse(function (o) {
+          if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !o.geometry || !o.geometry.attributes.normal) return;
+          if (!o.visible || (o.material && o.material.visible === false)) return;
+          if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+          sphere.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
+          meshes.push({ o: o, r: sphere.radius });
+        });
+      });
+      const big = all.isEmpty() ? 0 : all.getSize(size).length() / 2;
+      meshes.sort(function (a, b) { return b.r - a.r; });
+      meshes.filter(function (m) { return m.r >= big * 0.03; }).slice(0, 120).forEach(function (m) {
+        [rimMat, tintMat].forEach(function (mat) {
+          const s = new THREE.Mesh(m.o.geometry, mat);
+          s.matrixAutoUpdate = false; s.frustumCulled = false; s.renderOrder = 3; s.userData.src = m.o;
+          shells.add(s);
+        });
+      });
+    }
+
+    // target: { key, obj, place, hint } or null (nothing to cue: a cutscene, a seat, a close-up, no walking step).
+    function update(dt, target, elapsed) {
+      const cam = ctx.camera;
+      if (!target || !target.obj) target = null;
+      const k = target ? target.key : null;
+      if (k !== key) { key = k; fade = 0; xray = 0; boxAt = -1; hintDue = false; }
+      const objs = target ? list(target.obj) : [];
+      setShells(objs);
+      ctx.place.textContent = target && target.place ? target.place : "";
+      if (!target) { shells.visible = false; ghost.visible = false; ctx.arrow.style.display = "none"; st = stall(st, null, 0, dt).st; return; }
+
+      // Bounds every 0.25 s: people walk, and a big target (the car) is measured to its nearest side.
+      if (boxAt < 0 || elapsed - boxAt > 0.25) {
+        box.makeEmpty(); objs.forEach(function (o) { box.expandByObject(o); });
+        box.getCenter(center); boxAt = elapsed;
+        if (!box.isEmpty()) { box.getSize(size); ghost.position.copy(center); ghost.scale.set(Math.max(size.x, 0.05) + 0.06, Math.max(size.y, 0.05) + 0.06, Math.max(size.z, 0.05) + 0.06); }
+      }
+      const dist = box.isEmpty() ? Infinity : box.distanceToPoint(cam.position);
+      cam.getWorldDirection(camDir);
+      // Looking at it: the view ray crosses its bounds, or its center is near the middle of the view.
+      ray.set(cam.position, camDir);
+      const onIt = !box.isEmpty() && ray.intersectsBox(box);
+      const cos = onIt ? 1 : tmp.copy(center).sub(cam.position).normalize().dot(camDir);
+      const d = decide(dist, cos);
+      const ease = function (a, goal, rate) { return a + (goal - a) * (1 - Math.exp(-dt * rate)); };
+      fade = ease(fade, d.show ? 1 : 0, d.show ? 3 : 5);
+      xray = ease(xray, d.xray ? 1 : 0, 3);
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * Math.PI * 2 / 1.8); // the bench cue's slow breath
+      rimMat.uniforms.opacity.value = fade * (0.6 + 0.35 * pulse);
+      tintMat.uniforms.opacity.value = fade * (0.14 + 0.14 * pulse);
+      ghostMat.uniforms.opacity.value = fade * xray * (0.1 + 0.05 * pulse);
+      ghostLineMat.opacity = fade * xray * (0.45 + 0.2 * pulse);
+      shells.visible = fade > 0.004;
+      ghost.visible = fade * xray > 0.004 && !box.isEmpty();
+      for (let i = 0; i < shells.children.length; i++) {
+        const s = shells.children[i];
+        s.userData.src.updateWorldMatrix(true, false);
+        s.matrix.copy(s.userData.src.matrixWorld);
+      }
+
+      // The edge arrow, while the destination is off screen and the cue is up.
+      tmp.copy(center).project(cam);
+      const behind = center.clone().sub(cam.position).dot(camDir) < 0;
+      const e = fade > 0.3 && !onIt ? edge(tmp.x, tmp.y, behind, window.innerWidth, window.innerHeight, 34) : null;
+      if (e) {
+        ctx.arrow.style.display = "block";
+        ctx.arrow.style.transform = "translate(" + Math.round(e.x - 11) + "px," + Math.round(e.y - 11) + "px) rotate(" + e.angle.toFixed(3) + "rad)";
+      } else ctx.arrow.style.display = "none";
+
+      // The stall hint, as text, once per destination; held while a line is speaking.
+      const r = stall(st, key, dist, dt);
+      st = r.st;
+      if (r.hint) { hintDue = true; hintText = target.hint; }
+      if (hintDue && hintText && ctx.notice(hintText) !== false) { hintDue = false; st.shown = true; }
+      else if (hintDue && !hintText) { hintDue = false; st.shown = true; }
+    }
+    function view() { return { key: key, fade: Math.round(fade * 100) / 100, xray: Math.round(xray * 100) / 100, shells: shells.children.length, stallT: st ? Math.round(st.t * 10) / 10 : 0, hintShown: !!(st && st.shown), arrow: ctx.arrow.style.display === "block", place: ctx.place.textContent }; }
+    return { update: update, view: view };
+  }
+
+  const api = { create: create, decide: decide, stall: stall, edge: edge, HINT_SEC: HINT_SEC, NEAR_M: NEAR_M, XRAY_M: XRAY_M };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (typeof window !== "undefined") window.EPIPHANY_WAYFIND = api;
+})();

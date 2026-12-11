@@ -710,9 +710,45 @@
       // Turns the player toward a node, as the player's own look would.
       lookAt: function (name) { const v = wp(name), p = FP().getPose(); FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(v.x - p.eyeX), -(v.z - p.eyeZ)), pitch: Math.atan2(v.y - p.eyeY, Math.hypot(v.x - p.eyeX, v.z - p.eyeZ)) }); return "ok"; }
     };
+    // Wayfinding (act1_wayfind.js): what the step wants the player to reach, the place's name, and the step's line
+    // as the stall hint. A node with meshes is cued itself; an empty one gets its E target or a door-sized marker.
+    const PHASE_TEXT = {};
+    SIM.PROLOGUE_PHASES.forEach(function (ph) { PHASE_TEXT[ph.id] = ph.text; });
+    function marker(name, w, h, d) {
+      const o = node(name);
+      if (o && meshUnder(o)) return o;
+      if (hits[name]) return hits[name];
+      space.marks = space.marks || {};
+      if (!space.marks[name] && o) space.marks[name] = hitAt(space.props, name, w, h, d, h / 2);
+      return space.marks[name] || null;
+    }
+    function wayTarget() {
+      if (!alive || !space || !FP() || phase === "drive") return null;
+      let obj = null, place = null;
+      if (phase === "lot") { obj = marker("plant_lot_entrance_door", 1.0, 2.2, 0.2); place = "Plant door"; }
+      else if (phase === "clock_in") { obj = marker("plant_entrance_time_clock", 0.4, 0.5, 0.4); place = "Time clock"; }
+      else if (phase === "press" && local.moved < PRESS_N && local.conveyor) { obj = local.conveyor[local.conveyor.length - 1]; place = "Out-conveyor"; }
+      else if (phase === "follow" && local.followReady) { obj = local.dale; place = "Dale"; }
+      else if (phase === "take_envelope" && local.envelopeReady) { obj = local.envelope; place = "Linda's desk"; }
+      else if (phase === "return_badge" && local.badgeReady) { obj = hits.plant_floor_badge_drop; place = "Linda's desk"; }
+      else if (phase === "walk_out" && local.standing) {
+        const leaves = ["plant_floor_entrance_door_l", "plant_floor_entrance_door_r"].map(node).filter(function (o) { return o && meshUnder(o); });
+        obj = leaves.length ? leaves : marker("plant_floor_door_entrance", 1.4, 2.2, 0.3); place = "Exit door";
+      }
+      else if (phase === "clear_locker") {
+        if (!local.bagged) { obj = marker("plant_entrance_locker", 0.7, 1.8, 0.7); place = "Your locker"; }
+        else { obj = marker("plant_entrance_door_lot", 1.4, 2.2, 0.3); place = "Lot door"; }
+      } else if (phase === "to_car") {
+        // The whole car: the driver's door's ancestor just under the lot's root.
+        let car = node("car_door_fl");
+        while (car && car.parent && car.parent !== space.mount.root) car = car.parent;
+        obj = car && car.parent === space.mount.root ? car : hits.plant_lot_car_door; place = "Your car";
+      }
+      return obj ? { key: phase + ":" + place, obj: obj, place: place, hint: PHASE_TEXT[phase] } : null;
+    }
     // True while the player is in a space the game's own gates do not know: a stand-in room.
     const ownsView = function () { return alive && !!(space && !space.plant); };
-    return { update: update, dispose: dispose, view: view, ownsView: ownsView, isAlive: function () { return alive; } };
+    return { update: update, dispose: dispose, view: view, ownsView: ownsView, wayTarget: wayTarget, isAlive: function () { return alive; } };
   }
 
   window.EPIPHANY_PROLOGUE = { create: create };
