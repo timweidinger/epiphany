@@ -485,7 +485,7 @@
     "kind": "voice",
     "durationSec": 1.92,
     "lufs": -19.0,
-    "truePeakDbtp": -4.5,
+    "truePeakDbtp": -4.4,
     "bytes": 23867,
     "voice": "narrator_hint",
     "text": "Follow that glow with the flashlight."
@@ -755,7 +755,7 @@
     "kind": "voice",
     "durationSec": 1.02,
     "lufs": -19.0,
-    "truePeakDbtp": -5.5,
+    "truePeakDbtp": -5.2,
     "bytes": 13209,
     "voice": "narrator_hint",
     "text": "Give it a name."
@@ -1513,10 +1513,10 @@
   "v_lk_marek_suits": {
     "file": "v_lk_marek_suits.mp3",
     "kind": "voice",
-    "durationSec": 6.44,
+    "durationSec": 6.2,
     "lufs": -16.2,
-    "truePeakDbtp": -2.4,
-    "bytes": 78097,
+    "truePeakDbtp": -2.0,
+    "bytes": 75276,
     "voice": "marek",
     "text": "Suits walk the floor when they're buying. Or when they're selling. Never when they're handing out raises."
   },
@@ -1553,10 +1553,10 @@
   "v_lk_marek_four": {
     "file": "v_lk_marek_four.mp3",
     "kind": "voice",
-    "durationSec": 7.67,
+    "durationSec": 6.7,
     "lufs": -16.2,
-    "truePeakDbtp": -2.4,
-    "bytes": 92830,
+    "truePeakDbtp": -2.2,
+    "bytes": 81232,
     "voice": "marek",
     "text": "Kid, I've sat through four of these. Good news, they put in your check. Bad news, they call a meeting."
   },
@@ -1583,10 +1583,10 @@
   "v_lk_marek_friday": {
     "file": "v_lk_marek_friday.mp3",
     "kind": "voice",
-    "durationSec": 1.25,
+    "durationSec": 1.1,
     "lufs": -16.2,
-    "truePeakDbtp": -2.5,
-    "bytes": 15717,
+    "truePeakDbtp": -2.3,
+    "bytes": 14150,
     "voice": "marek",
     "text": "It's Friday, Hector."
   },
@@ -1603,10 +1603,10 @@
   "v_lk_marek_coffee": {
     "file": "v_lk_marek_coffee.mp3",
     "kind": "voice",
-    "durationSec": 2.63,
+    "durationSec": 1.89,
     "lufs": -16.2,
-    "truePeakDbtp": -2.4,
-    "bytes": 32331,
+    "truePeakDbtp": -2.1,
+    "bytes": 23554,
     "voice": "marek",
     "text": "Leave him be. Man hasn't had his coffee."
   },
@@ -1635,7 +1635,7 @@
     "kind": "voice",
     "durationSec": 4.35,
     "lufs": -16.2,
-    "truePeakDbtp": -2.3,
+    "truePeakDbtp": -2.2,
     "bytes": 53020,
     "voice": "glen",
     "text": "Morning, everybody. I'll keep this short. I know the line doesn't run itself."
@@ -1683,10 +1683,10 @@
   "v_ah_marek": {
     "file": "v_ah_marek.mp3",
     "kind": "voice",
-    "durationSec": 0.72,
+    "durationSec": 0.81,
     "lufs": -16.2,
     "truePeakDbtp": -2.5,
-    "bytes": 9448,
+    "bytes": 10388,
     "voice": "marek",
     "text": "There it is."
   },
@@ -2502,8 +2502,8 @@
     "file": "v_counter_1.mp3",
     "kind": "voice",
     "durationSec": 6.07,
-    "lufs": -16.4,
-    "truePeakDbtp": -2.4,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
     "bytes": 73709,
     "voice": "parts_counter",
     "text": "That valve? Three eighty-nine. Six weeks. National backorder."
@@ -2532,7 +2532,7 @@
     "file": "v_tier1_1.mp3",
     "kind": "voice",
     "durationSec": 1.71,
-    "lufs": -16.6,
+    "lufs": -16.3,
     "truePeakDbtp": -2.5,
     "bytes": 21359,
     "voice": "tier1_reception",

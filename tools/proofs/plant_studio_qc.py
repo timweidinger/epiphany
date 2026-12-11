@@ -77,8 +77,15 @@ def raw_checks(path):
     loud = sorted(dbs)[int(len(dbs) * 0.95)]
     speech = [i for i, d in enumerate(dbs) if d > loud - 30]
     a, b = speech[0], speech[-1]
-    gaps = [dbs[i] for i in range(a, b) if dbs[i] < loud - 35]
-    bed = statistics.median(gaps) if len(gaps) >= 3 else None
+    # The bed is measured in pauses of 100 ms or more; shorter dips are consonants such as an aspirated h
+    gaps, run = [], []
+    for i in range(a, b + 1):
+        if i < b and dbs[i] < loud - 35:
+            run.append(dbs[i])
+        else:
+            if len(run) >= 5: gaps += run
+            run = []
+    bed = statistics.median(gaps) if gaps else None
     hf = pcm(path, sr, "highpass=f=8000:p=2,highpass=f=8000:p=2")
     hf_db = db(sum(hf[i * hop + j] ** 2 for i in speech for j in range(hop) if i * hop + j < len(hf))) - db(sum(pw[i] * hop for i in speech))
     clipped = sum(1 for v in x if abs(v) >= 0.999)

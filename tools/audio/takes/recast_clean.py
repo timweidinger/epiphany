@@ -2,7 +2,7 @@
 # no text to speech, no credits. Keeps only previews whose floor inside speech sits at least 65 dB under
 # the speech level (David's lines sit about 81 dB under, Roger's about 72), with normal energy above 8 kHz
 # (not band-limited) and a short room decay.
-# Usage: python3 tools/audio/takes/recast_clean.py hector
+# Usage: python3 tools/audio/takes/recast_clean.py hector|marek
 import json, os, sys, urllib.request
 from el import *
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../proofs"))
@@ -12,10 +12,13 @@ OUT = "/home/tim/dirac/docs/epiphany/proofs/r17_plant_cast"
 USED = {"0hh7H4ZVAtaGpm1VZyEN","FmtiHEcHpocK7YiZwa46","CwhRBWXzGAHq8TQ4Fs17","pNInz6obpgDQGcFmaJgB","lCfIptVKzlPoj4vLmTLz","507tTFX0IPtqFzGd1CAL","XrExE9yKIg1WjnnlVkGX","cuTixVvCOWFxeH3oGE9m","pqHfZKP75CvOlQylNhV4","lFBWqzBMUNR1xG2cyvq0","m8AHWg36LJTQWKmfeGVv","wrHdxd5OU8KhX2yo1gWt","kSSJYNGo5Kev6qgwVloV","umwdC76NumBsGtudno3p"}
 BAD = ("asmr","horror","villain","santa","cartoon","trailer","wizard","pirate","meditation","anime","monster","demon","creepy","whisper","british","australian","scottish","irish","indian","news","podcast host","audiobook","narrat")
 USED |= {"qA5SHJ9UjGlW2QwXWR7w", "h2I5OFX58E5TL5AitYwR", "xsSg7GkDPDhaGZpbKOLn", "6qLJLqdzRE6t7bBteQDJ", "x5jKBpAQmZ4pPWHh3xl6"}  # plant cast and the voice being replaced
-Q = {"hector": ["gender=male&age=middle_aged&search=latino%20soft", "gender=male&age=middle_aged&search=mexican%20american", "gender=male&age=middle_aged&search=hispanic%20calm", "gender=male&age=middle_aged&search=hispanic"]}
+Q = {"hector": ["gender=male&age=middle_aged&search=latino%20soft", "gender=male&age=middle_aged&search=mexican%20american", "gender=male&age=middle_aged&search=hispanic%20calm", "gender=male&age=middle_aged&search=hispanic"], "marek": ["gender=male&age=old&accent=american&use_cases=conversational", "gender=male&age=old&search=grumpy", "gender=male&age=old&search=dry", "gender=male&age=old&search=polish", "gender=male&age=old&search=calm", "gender=male&age=old&search=grandpa"]}
 EXTRA = {"hector": ["gender=male&age=middle_aged&search=latino", "gender=male&age=middle_aged&search=hispanic%20american",
                     "gender=male&age=middle_aged&search=mexican", "gender=male&age=middle_aged&search=puerto%20rican",
-                    "gender=male&age=middle_aged&search=spanish%20accent", "gender=male&age=middle_aged&search=chicano"]}
+                    "gender=male&age=middle_aged&search=spanish%20accent", "gender=male&age=middle_aged&search=chicano"],
+         "marek": ["gender=male&age=old&search=eastern%20european", "gender=male&age=old&search=russian", "gender=male&age=old&search=ukrainian",
+                   "gender=male&age=old&search=czech", "gender=male&age=old&search=german%20accent", "gender=male&age=old&search=deep%20slow",
+                   "gender=male&age=middle_aged&search=polish", "gender=male&age=middle_aged&search=eastern%20european"]}
 
 
 def floor_hf(path):

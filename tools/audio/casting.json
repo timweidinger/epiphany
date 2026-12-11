@@ -442,9 +442,19 @@
           "name": "Joseph Ortman - Deep & Raspy",
           "voice_id": "TTyZrDYo6LQowrH8mixJ",
           "source": "Voice Library"
+        },
+        {
+          "name": "Honza B\u00edlek",
+          "voice_id": "kOWmvbNszhdJeaeyEzJB",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Hansi - Kind Swedish grandpa",
+          "voice_id": "RcEmXcISaHUgHOU4uNTz",
+          "source": "Voice Library"
         }
       ],
-      "chosen": "Tomasz Z - Expressive and Deep"
+      "chosen": "Hansi - Kind Swedish grandpa"
     },
     "hector": {
       "name": "Hector Ruiz",

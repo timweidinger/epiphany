@@ -102,8 +102,8 @@
       }
     },
     "marek": {
-      "name": "Tomasz Z - Expressive and Deep (Marek Nowak, machinist, Halvorsen Stamping)",
-      "voice_id": "xsSg7GkDPDhaGZpbKOLn",
+      "name": "Hansi - Kind Swedish grandpa (Marek Nowak, machinist, Halvorsen Stamping)",
+      "voice_id": "RcEmXcISaHUgHOU4uNTz",
       "phone_eq": false,
       "settings": {
         "stability": 0.60,
@@ -1355,7 +1355,6 @@
       "kind": "voice",
       "voice": "marek",
       "seed": 1,
-      "next_text": " he said slowly and flatly, without looking up.",
       "text": "Suits walk the floor when they're buying. Or when they're selling. Never when they're handing out raises."
     },
     {
@@ -1387,7 +1386,6 @@
       "kind": "voice",
       "voice": "marek",
       "seed": 1,
-      "next_text": " he said, tired but not unkind.",
       "text": "Kid, I've sat through four of these. Good news, they put in your check. Bad news, they call a meeting."
     },
     {
@@ -1424,7 +1422,6 @@
       "kind": "voice",
       "voice": "marek",
       "seed": 1,
-      "next_text": " he said gruffly.",
       "text": "Leave him be. Man hasn't had his coffee."
     },
     {

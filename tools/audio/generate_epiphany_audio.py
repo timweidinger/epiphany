@@ -707,11 +707,18 @@ def cmd_remaster(args):
     print(f"\nUpdated {INDEX_PATH} ({len(index)}/{len(manifest['clips'])} clips, {total_bytes / (1024 * 1024):.2f} MB)")
 
 
+def chunk_join_clicks(raw_wav):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "takes"))
+    from fix_chunk_clicks import flagged
+    return flagged(raw_wav)
+
+
 def cmd_verify(args):
     manifest = load_manifest()
     raw_dir = args.raw_dir or manifest["raw_dir_default"]
     key = get_api_key() if args.stt else None
     problems = []
+    no_raw = []
     total_bytes = 0
     count = 0
 
@@ -732,8 +739,8 @@ def cmd_verify(args):
             flags.append(f"invalid_mp3(codec={info['codec']},bytes={info['bytes']})")
         if info["duration"] <= 0.1:
             flags.append(f"too_short({info['duration']}s)")
-        if tp > -0.5:
-            flags.append(f"clipping_risk(TP={tp:+.1f})")
+        if tp > -1.0:
+            flags.append(f"true_peak_over_ceiling(TP={tp:+.1f})")
         if lufs < -45.0 and info["duration"] >= 1.0:
             flags.append(f"silent(I={lufs:+.1f})")
 
@@ -760,6 +767,12 @@ def cmd_verify(args):
             extra += f"  vq(hf={vq['hf']},decay={vq['decay_ms']}ms,noise={vq['noise_db']}dB)"
             if vq["decay_ms"] is not None and vq["decay_ms"] > 180:
                 flags.append(f"room_decay({vq['decay_ms']}ms)")
+            if os.path.exists(raw_wav):
+                joins = chunk_join_clicks(raw_wav)
+                if joins:
+                    flags.append(f"chunk_join_click({joins}; run tools/audio/takes/fix_chunk_clicks.py, then remaster)")
+            else:
+                no_raw.append(cid)
             if args.stt:
                 heard = stt_transcribe(mp3_path, key)
                 w = word_error_rate(clip["text"], heard) if clip["text"] else 0.0
@@ -776,6 +789,8 @@ def cmd_verify(args):
             flush=True,
         )
 
+    if no_raw:
+        print(f"\nChunk-join check skipped for {len(no_raw)} voice clips without a raw take in {raw_dir}")
     total_mb = total_bytes / (1024.0 * 1024.0)
     print(f"\nSUMMARY: {count}/{len(manifest['clips'])} files, {total_mb:.2f} MB total (limit 12.00 MB)")
     if total_mb > 12.0:

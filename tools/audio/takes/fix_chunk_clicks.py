@@ -1,15 +1,16 @@
-"""Repair the one-sample glitch some ElevenLabs PCM takes carry at their 22528-sample chunk joins.
+"""Repair the step (a click) some ElevenLabs PCM takes carry at their 22528-sample chunk joins.
 
 Usage (ffmpeg on PATH, no network, no credits):
     PYTHONDONTWRITEBYTECODE=1 python3 fix_chunk_clicks.py RAW_DIR id [id ...] [--check]
 
-At a chunk join (every 22528 samples of the 44.1 kHz take) the first sample of the next
-chunk can be off by up to about 250 of 32768. It shows as a full-band spike above the
-take's 16 kHz content. A join is flagged when energy above 17.5 kHz within 1 ms of it is
-at least 12 dB over the 5 to 14 ms around it and above -88 dBFS (a few LSB). The first sample
-of the chunk is redrawn from the six on each side (Lagrange interpolation; on clean speech this
-lands within 5 of 32768 at the median and 45 at the 90th percentile, while redrawing four or
-more samples misses by hundreds). The file is rewritten in place. --check only reports.
+At a chunk join (every 22528 samples of the 44.1 kHz take) the next chunk can start offset
+by a constant step, up to about 1,200 of 32768. The step is an audible click and shows as a
+full-band line above the take's 16 kHz content. A join is flagged when energy above 17.5 kHz
+within 1 ms of it is at least 12 dB over the 5 to 14 ms around it and above -88 dBFS (a few
+LSB). Because the take itself holds
+nothing above 16 kHz, the repair fits the join's own shape (a step eased over 64 samples,
+1.5 ms, plus a one-sample error on each side) to the energy above 17.5 kHz by least squares
+and subtracts it. The file is rewritten in place. --check only reports.
 """
 import math, struct, subprocess, sys, wave
 
@@ -34,30 +35,53 @@ def flagged(path):
     return out
 
 
-def lagrange(xs, ys, x):
-    t = 0.0
-    for i, xi in enumerate(xs):
-        p = ys[i]
-        for j, xj in enumerate(xs):
-            if j != i:
-                p *= (x - xj) / (xi - xj)
-        t += p
-    return t
-
-
 def write(path, x):
     with wave.open(path, "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)
         w.writeframes(struct.pack(f"<{len(x)}h", *x))
 
 
-def repair(path):
+def highpass(x, taps=101, fc=17500 / 44100):
+    """Windowed-sinc FIR high-pass at 17.5 kHz, same length out (zero-padded edges)."""
+    m = taps // 2
+    h = [(-math.sin(2 * math.pi * fc * (k - m)) / (math.pi * (k - m)) if k != m else 1 - 2 * fc)
+         * (0.42 - 0.5 * math.cos(2 * math.pi * k / (taps - 1)) + 0.08 * math.cos(4 * math.pi * k / (taps - 1)))
+         for k in range(taps)]
+    return [sum(h[k] * x[n + m - k] for k in range(taps) if 0 <= n + m - k < len(x)) for n in range(len(x))]
+
+
+def solve(a, b):
+    """Least squares: the weights on columns a[i] that best cancel b."""
+    n = len(a)
+    g = [[sum(p * q for p, q in zip(a[i], a[j])) for j in range(n)] for i in range(n)]
+    r = [sum(p * q for p, q in zip(a[i], b)) for i in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            f = g[j][i] / g[i][i]
+            g[j] = [u - f * v for u, v in zip(g[j], g[i])]; r[j] -= f * r[i]
+    w = [0.0] * n
+    for i in reversed(range(n)):
+        w[i] = (r[i] - sum(g[i][j] * w[j] for j in range(i + 1, n))) / g[i][i]
+    return w
+
+
+def repair(path, taper=64, span=240):
     hits = flagged(path)
     if hits:
         x = read(path)
         for c, _ in hits:
-            xs = list(range(c - 6, c)) + list(range(c + 1, c + 7))
-            x[c] = max(-32768, min(32767, round(lagrange(xs, [x[i] for i in xs], c))))
+            # The take holds nothing above 16 kHz, so the click is whatever the join adds up there.
+            # Fit a step eased over 1.5 ms plus a one-sample error on each side of the join to the
+            # energy above 17.5 kHz, and subtract it.
+            lo = c - span
+            seg = x[lo:c + span]
+            step = [(0.5 * (1 + math.cos(math.pi * (c - 1 - n) / taper)) / 2 if c - n <= taper else 0) if n < c else
+                    (-0.5 * (1 + math.cos(math.pi * (n - c) / taper)) / 2 if n - c < taper else 0) for n in range(lo, c + span)]
+            imp = [[1.0 if n == k else 0.0 for n in range(lo, c + span)] for k in (c - 1, c)]
+            basis = [step] + imp
+            w = solve([highpass(v) for v in basis], highpass(seg))
+            for i, n in enumerate(range(lo, c + span)):
+                x[n] = max(-32768, min(32767, round(x[n] - sum(wk * v[i] for wk, v in zip(w, basis)))))
         write(path, x)
     return hits
 
