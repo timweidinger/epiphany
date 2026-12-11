@@ -158,3 +158,66 @@ test("crusted brass models lathe-turned C26000 cartridge brass with mineral scal
   const bodyIdx = (Math.floor(n * 0.28) * n + Math.floor(n * 0.5)) * 4;
   assert.ok(map.px[bodyIdx] > map.px[bodyIdx + 1] && map.px[bodyIdx + 1] > map.px[bodyIdx + 2] + 50, "C26000 brass body has warm golden-yellow tint");
 });
+
+test("createBubbleMaterial builds crisp bright-rim TIR and specular edge highlights while preserving act1_bubble name", () => {
+  const b = A.createBubbleMaterial(THREE);
+  assert.equal(b.name, "act1_bubble", "keeps act1_bubble name so garage_lighting preserves receiveShadow = true");
+  assert.ok(!b.transparent, "bubbles stay opaque so three.js renders them into the transmission pass");
+  assert.ok(b.roughness <= 0.06 && b.clearcoat === 1.0, "bubbles keep crisp glossy refraction surface");
+  const sh = { fragmentShader: "#include <opaque_fragment>" };
+  b.onBeforeCompile(sh);
+  assert.match(sh.fragmentShader, /bTir=smoothstep/, "computes total internal reflection rim ring");
+  assert.match(sh.fragmentShader, /bSpec=pow/, "adds overhead specular crescent highlight");
+  assert.match(sh.fragmentShader, /bCore=mix/, "keeps inner bubble core darkened for high contrast against rim");
+});
+
+test("createThinGlassMaterial exposes uCondensation upper-band fogging controlled via setCondensation", () => {
+  const glass = A.createThinGlassMaterial(THREE, { name: "Mat_Borosilicate_Glass" });
+  assert.equal(glass.userData.uCondensation.value, 0, "defaults to 0 (clear glass below 72 C)");
+  const sh = {
+    uniforms: {},
+    vertexShader: "#include <common>\n#include <begin_vertex>",
+    fragmentShader: "#include <common>\n#include <opaque_fragment>"
+  };
+  glass.onBeforeCompile(sh);
+  assert.equal(sh.uniforms.uCondensation, glass.userData.uCondensation, "shares live uniform with compiled shader");
+  assert.match(sh.vertexShader, /vTgPos = position;/);
+  assert.match(sh.fragmentShader, /uniform float uCondensation;/);
+  assert.match(sh.fragmentShader, /smoothstep\(uCondBandStart,uCondBandEnd,vTgPos\.y\)/);
+  assert.match(sh.fragmentShader, /gl_FragColor\.a=/);
+
+  A.setCondensation(glass, 0.72);
+  assert.equal(sh.uniforms.uCondensation.value, 0.72);
+  assert.equal(glass.userData.condensation, 0.72);
+  A.setCondensation(glass, 2.5);
+  assert.equal(sh.uniforms.uCondensation.value, 1, "clamps condensation upper bound to 1");
+  A.setCondensation(glass, -0.4);
+  assert.equal(sh.uniforms.uCondensation.value, 0, "clamps condensation lower bound to 0");
+});
+
+test("createParaffinWaxMaterial creates warm-translucent copper-paraffin wax with zero emissive glow", () => {
+  class DataTexture { constructor(px, n) { this.px = px; this.n = n; this.repeat = { set() {} }; } }
+  class Vector2 { constructor(x, y) { Object.assign(this, { x, y }); } }
+  const T = { ...THREE, DataTexture, Vector2, RGBAFormat: 0, UnsignedByteType: 0, RepeatWrapping: 0, LinearMipmapLinearFilter: 0, LinearFilter: 0, SRGBColorSpace: "srgb" };
+
+  const wax = A.createParaffinWaxMaterial(T, { name: "Mat_Thermal_Wax" });
+  assert.equal(wax.name, "Mat_Thermal_Wax");
+  assert.equal(wax.ior, 1.44, "uses real paraffin wax refractive index");
+  assert.ok(wax.transmission > 0.15 && wax.transmission < 0.5, "translucent wax rather than clear glass or opaque plastic");
+  assert.equal(wax.emissiveIntensity, 0.0, "no artificial neon glow");
+  assert.equal(wax.emissive.hex, 0x000000);
+  assert.equal(wax.onBeforeCompile, undefined, "standard physical properties only so path tracer matches");
+  assert.equal(wax.userData.photoPbr, true);
+  assert.equal(wax.userData.paraffinWax, true);
+  assert.ok(wax.userData.textures.length === 2, "returns procedural mottling and normal textures for disposal");
+
+  const r = (wax.color.hex >> 16) & 0xff;
+  const g = (wax.color.hex >> 8) & 0xff;
+  const b = wax.color.hex & 0xff;
+  assert.ok(r > g && g > b, "copper-paraffin base color is warm amber-copper, never mint green");
+
+  // Also works cleanly with minimal THREE mocks (without DataTexture/Vector2).
+  const minimal = A.createParaffinWaxMaterial(THREE);
+  assert.equal(minimal.name, "act1_paraffin_wax");
+  assert.equal(minimal.color.hex, A.PARAFFIN_WAX.color);
+});

@@ -51,6 +51,16 @@ test("The live game ships with only Act 1 unlocked, and signing the pilot order 
   const sum = world.getAct1Summary(s);
   assert.equal(sum.rows.length, 5);
   assert.equal(world.getAct1Summary(sim.createInitialState()), null);
+  const builtRow = sum.rows.find((r) => r.label === "Built").value;
+  const dynoRow = sum.rows.find((r) => r.label === "Dyno result").value;
+  assert.equal(builtRow, "20 of 20 parts seated by hand, 3x M6 flange bolts at 12.0\u00A0N\u00B7m");
+  assert.equal(dynoRow, "Opened at 82.0\u00A0\u00B0C, 8.0\u00A0mm stroke, 0.0\u00A0sccm leak");
+
+  // Distinct bolt torques still list every measured value cleanly with non-breaking unit spaces.
+  const mixed = Object.assign({}, s, { torqueResults: { 18: 11.8, 19: 12.0, 20: 12.2 } });
+  const mixedBuilt = world.getAct1Summary(mixed).rows.find((r) => r.label === "Built").value;
+  assert.equal(mixedBuilt, "20 of 20 parts seated by hand, 3x M6 flange bolts at 11.8\u00A0N\u00B7m, 12.0\u00A0N\u00B7m, 12.2\u00A0N\u00B7m");
+
   const shown = [world.getObjective(s).text, journey.steps[0].progressText, journey.steps[0].unlockCriteria, journey.nextUnlock,
     world.getBenchCard(s).title, world.getBenchCard(s).next, world.getBenchCard(s).button, world.getRecap(s).lines.join(" "),
     sum.title, sum.subtitle, sum.closingLine].concat(sum.rows.map((r) => r.label + " " + r.value));

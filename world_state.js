@@ -339,20 +339,44 @@
     return { title: "Prototype Delivered to Meridian Auto", next: "No valve on the bench. Build production units in the Factory console [Tab].", button: "Open Factory Console", action: "console", enabled: true };
   }
 
+  const NBSP = "\u00A0";
+
+  // Collapse identical flange-bolt torques into a clean "3x M6 flange bolts at 12.0 N·m" phrase while
+  // listing each measured value when bolts differ, using non-breaking spaces so units never wrap mid-token.
+  function formatBoltTorqueSummary(torqueResults) {
+    const map = torqueResults || {};
+    const keys = Object.keys(map).sort(function (a, b) { return Number(a) - Number(b); });
+    const vals = [];
+    for (let i = 0; i < keys.length; i++) {
+      const n = Number(map[keys[i]]);
+      if (Number.isFinite(n)) vals.push(n.toFixed(1));
+    }
+    if (!vals.length) return "";
+    const noun = vals.length === 1 ? "M6 flange bolt" : "M6 flange bolts";
+    const allSame = vals.every(function (v) { return v === vals[0]; });
+    if (allSame) return vals.length + "x " + noun + " at " + vals[0] + NBSP + "N\u00B7m";
+    return vals.length + "x " + noun + " at " + vals.map(function (v) { return v + NBSP + "N\u00B7m"; }).join(", ");
+  }
+
+  function formatDynoResultSummary(dyno) {
+    const d = dyno || {};
+    return "Opened at 82.0" + NBSP + "\u00B0C, " + Number(d.strokeMm).toFixed(1) + NBSP + "mm stroke, " + Number(d.leakSccm).toFixed(1) + NBSP + "sccm leak";
+  }
+
   // What the player did in Act 1, for the ending card. Null until the pilot order is signed.
   function getAct1Summary(state) {
     const o = state.pilotOrder;
     if (!o) return null;
     const d = state.dyno;
-    const torques = Object.keys(state.torqueResults || {}).map(function (k) { return state.torqueResults[k].toFixed(1) + " Nm"; });
-    if (state.act1) return getDiscoverySummary(state, o, torques);
+    const boltSummary = formatBoltTorqueSummary(state.torqueResults);
+    if (state.act1) return getDiscoverySummary(state, o, boltSummary);
     return {
       title: "Act 1 Complete",
       subtitle: "The Garage Prototype",
       closingLine: "One valve, twenty parts, one night at the bench, and a purchase order with your name on it. The garage is quiet again, but it will not stay that way.",
       rows: [
-        { label: "Built", value: state.installedParts.length + " of " + getSim().BOM_PARTS.length + " parts seated by hand" + (torques.length ? ", flange bolts at " + torques.join(", ") : "") },
-        { label: "Dyno result", value: "Opened at 82 C, " + Number(d.strokeMm).toFixed(1) + " mm stroke, " + Number(d.leakSccm).toFixed(1) + " sccm leak" },
+        { label: "Built", value: state.installedParts.length + " of " + getSim().BOM_PARTS.length + " parts seated by hand" + (boltSummary ? ", " + boltSummary : "") },
+        { label: "Dyno result", value: formatDynoResultSummary(d) },
         { label: "Shipped", value: "Sealed, collected overnight, delivered to Meridian Auto in Detroit" },
         { label: "Order signed", value: "Day " + o.signedDay + ", " + getSim().formatClock(o.signedClockMin) + ": " + o.qty + " pilot units at $" + o.unitPrice + " each ($" + (o.qty * o.unitPrice).toLocaleString("en-US") + ")" },
         { label: "Time taken", value: o.signedDay === 2 ? "One night and a morning" : (o.signedDay - 1) + " nights" }
@@ -362,7 +386,7 @@
   }
 
   // The ending card for the discovery story: from a leak on Saturday to a purchase order eleven days later.
-  function getDiscoverySummary(state, o, torques) {
+  function getDiscoverySummary(state, o, boltSummary) {
     const SIM = getSim();
     const d = state.dyno;
     const proto = (state.shipments || []).find(function (x) { return x.kind === "prototype"; });
@@ -377,8 +401,8 @@
       subtitle: "The Discovery",
       closingLine: "Twelve units. It wasn't much. It was the first order you ever had.",
       rows: [
-        { label: "Built", value: state.installedParts.length + " of " + SIM.BOM_PARTS.length + " parts seated by hand" + (torques.length ? ", flange bolts at " + torques.join(", ") : "") },
-        { label: "Dyno result", value: "Opened at 82 C, " + Number(d.strokeMm).toFixed(1) + " mm stroke, " + Number(d.leakSccm).toFixed(1) + " sccm leak" },
+        { label: "Built", value: state.installedParts.length + " of " + SIM.BOM_PARTS.length + " parts seated by hand" + (boltSummary ? ", " + boltSummary : "") },
+        { label: "Dyno result", value: formatDynoResultSummary(d) },
         { label: "Shipped", value: proto ? "Picked up " + SIM.getWeekdayName(proto.pickupDay) + ", delivered to Meridian Auto in Detroit " + SIM.getWeekdayName(proto.arriveDay) : "Delivered to Meridian Auto in Detroit" },
         { label: "Order signed", value: SIM.getWeekdayName(o.signedDay) + ", " + SIM.formatClock(o.signedClockMin) + ": " + o.qty + " pilot units at $" + o.unitPrice + " each ($" + (o.qty * o.unitPrice).toLocaleString("en-US") + ")" },
         { label: "Cash", value: usd(state.cash) + (spent.length ? " after " + spent.join(" and ") : "") },

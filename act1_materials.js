@@ -32,12 +32,24 @@
     });
   }
 
+  function clamp01(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
+  }
+
   // Raster glass around a transmissive liquid. three.js cannot show one transmissive object through
   // another, so the glass is drawn after the transmission pass as a reflective shell: its reflections are
   // added in full, and it dims what is behind it only slightly, more at grazing angles where the wall is
-  // seen edge on. The path tracer keeps its own fully transmissive glass.
+  // seen edge on. Supports a controllable upper-band condensation mist sheen via uCondensation (0..1) and
+  // setCondensation(mat, v) for heated borosilicate glass above 72 C. The path tracer keeps its own glass.
   function createThinGlassMaterial(THREE, opts) {
     const o = opts || {};
+    const initCond = clamp01(o.condensation || 0);
+    const bandStart = typeof o.condensationBandStart === "number" ? o.condensationBandStart : 0.192;
+    const bandEnd = typeof o.condensationBandEnd === "number" ? o.condensationBandEnd : 0.246;
+    const uCondensation = { value: initCond };
+    const uCondBandStart = { value: bandStart };
+    const uCondBandEnd = { value: bandEnd };
     const mat = new THREE.MeshPhysicalMaterial({
       name: o.name || "act1_thin_glass",
       color: 0x000000,
@@ -52,37 +64,156 @@
       blendDst: THREE.OneMinusSrcAlphaFactor,
       side: THREE.FrontSide
     });
-    mat.customProgramCacheKey = function () { return "act1_thin_glass_v1"; };
+    if (!mat.userData) mat.userData = {};
+    mat.userData.uCondensation = uCondensation;
+    mat.userData.condensation = initCond;
+    mat.userData.condensationBand = { start: uCondBandStart, end: uCondBandEnd };
+    mat.customProgramCacheKey = function () { return "act1_thin_glass_v2"; };
     mat.onBeforeCompile = function (shader) {
+      if (!shader.uniforms) shader.uniforms = {};
+      shader.uniforms.uCondensation = uCondensation;
+      shader.uniforms.uCondBandStart = uCondBandStart;
+      shader.uniforms.uCondBandEnd = uCondBandEnd;
+      if (shader.vertexShader) {
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vTgPos;")
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTgPos = position;");
+      }
+      if (shader.fragmentShader.indexOf("#include <common>") !== -1) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <common>",
+          "#include <common>\nuniform float uCondensation;\nuniform float uCondBandStart;\nuniform float uCondBandEnd;\nvarying vec3 vTgPos;"
+        );
+      }
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <opaque_fragment>",
         "#include <opaque_fragment>\n" +
         "{float tgNdv=saturate(dot(normalize(vNormal),normalize(vViewPosition)));" +
-        "gl_FragColor.a=0.05+0.55*pow(1.0-tgNdv,3.0);}"
+        "float tgBaseA=0.05+0.55*pow(1.0-tgNdv,3.0);" +
+        "float tgCond=clamp(uCondensation,0.0,1.0);" +
+        "float tgBand=smoothstep(uCondBandStart,uCondBandEnd,vTgPos.y);" +
+        "float tgMist=0.72+0.28*sin(vTgPos.x*190.0+vTgPos.y*85.0)*cos(vTgPos.z*210.0-vTgPos.y*110.0);" +
+        "float tgFog=tgCond*tgBand*tgMist*(0.76+0.24*(1.0-tgNdv));" +
+        "gl_FragColor.rgb+=vec3(0.54,0.58,0.52)*tgFog*0.44;" +
+        "gl_FragColor.a=clamp(tgBaseA+tgFog*0.48,0.0,0.88);}"
       );
     };
     return mat;
   }
 
-  // Gas bubbles inside a liquid. Seen from outside, total internal reflection makes a bubble's rim a bright
-  // silver ring while its middle passes the light behind it. Bubbles must stay opaque so three.js renders them
-  // into the transmission pass and the coolant around them tints and refracts them; the middle is darkened so
-  // the liquid's color dominates there.
-  function createBubbleMaterial(THREE) {
+  // Update the heated upper-band condensation sheen (0..1) on a thin glass material without recompiling.
+  function setCondensation(mat, v) {
+    if (!mat) return mat;
+    const clamped = clamp01(v);
+    if (!mat.userData) mat.userData = {};
+    mat.userData.condensation = clamped;
+    if (mat.userData.uCondensation && typeof mat.userData.uCondensation === "object") {
+      mat.userData.uCondensation.value = clamped;
+    }
+    return mat;
+  }
+
+  // Gas bubbles inside olive-green glycol coolant. Total internal reflection (n=1.38 -> 1.0) makes each
+  // bubble's rim a crisp bright silver ring with an overhead shop-lamp specular crescent, while the inner
+  // core stays dark so the coolant color reads through it. Stays opaque so three.js renders bubbles into
+  // the transmission pass and garage_lighting preserves receiveShadow = true via the "act1_bubble" name.
+  function createBubbleMaterial(THREE, opts) {
+    const o = opts || {};
     const mat = new THREE.MeshPhysicalMaterial({
-      name: "act1_bubble",
-      color: 0xe8efe9,
-      metalness: 1.0,
-      roughness: 0.06
+      name: o.name || "act1_bubble",
+      color: 0xf4fbf5,
+      metalness: 0.92,
+      roughness: 0.04,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      envMapIntensity: 1.9
     });
-    mat.customProgramCacheKey = function () { return "act1_bubble_v1"; };
+    mat.customProgramCacheKey = function () { return "act1_bubble_v2"; };
     mat.onBeforeCompile = function (shader) {
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <opaque_fragment>",
-        "{float bNdv=saturate(dot(normalize(vNormal),normalize(vViewPosition)));" +
-        "outgoingLight*=mix(1.0,0.18,smoothstep(0.35,0.85,bNdv));}\n#include <opaque_fragment>"
+        "{vec3 bN=normalize(vNormal);vec3 bV=normalize(vViewPosition);" +
+        "float bNdv=saturate(dot(bN,bV));float bFres=1.0-bNdv;" +
+        "float bTir=smoothstep(0.16,0.76,bFres);float bRim=pow(bFres,1.75);" +
+        "vec3 bL=normalize(vec3(0.28,0.86,0.42));vec3 bH=normalize(bL+bV);" +
+        "float bSpec=pow(saturate(dot(bN,bH)),36.0);" +
+        "float bCrown=pow(bFres,2.8)*(0.45+0.55*saturate(bN.y*0.5+0.5));" +
+        "float bCore=mix(1.0,0.22,smoothstep(0.32,0.84,bNdv));" +
+        "outgoingLight=outgoingLight*bCore+vec3(0.92,0.99,0.90)*(bTir*1.15+bRim*1.65)+vec3(1.0,1.0,0.96)*(bSpec*2.40+bCrown*1.20);}" +
+        "\n#include <opaque_fragment>"
       );
     };
+    return mat;
+  }
+
+  // Copper-blended 82 C thermal paraffin wax (thermostat actuator fill): warm translucent honey-amber
+  // paraffin (IOR 1.44) with fine suspended copper powder for thermal conductivity, zero emissive glow.
+  const PARAFFIN_WAX = Object.freeze({
+    color: 0xc99156,
+    attenuationColor: 0xb56424,
+    attenuationDistance: 0.018,
+    ior: 1.44,
+    roughness: 0.36,
+    transmission: 0.28,
+    thickness: 0.014,
+    sheen: 0.32,
+    sheenColor: 0xe8c494,
+    sheenRoughness: 0.58
+  });
+
+  // Realistic warm-translucent copper-paraffin wax material (standard physical properties so raster and
+  // path tracer render identically, replacing flat or neon mint-green wax highlights).
+  function createParaffinWaxMaterial(THREE, opts) {
+    const o = opts || {};
+    const textures = [];
+    let map = null;
+    let normalMap = null;
+    if (THREE && typeof THREE.DataTexture === "function") {
+      const mottle = noise2(181, 8), grain = noise2(191, 24), fleck = noise2(193, 64);
+      map = makeTexture(THREE, 128, function (u, v) {
+        const m = mottle(u, v) * 0.62 + grain(u, v) * 0.38;
+        const cu = fleck(u, v) > 0.85 ? 1.0 : 0.0;
+        const base = 0.88 + 0.16 * m;
+        return [
+          Math.min(1, base + cu * 0.14),
+          Math.min(1, base * 0.96 + cu * 0.04),
+          Math.min(1, base * 0.90 - cu * 0.06)
+        ];
+      }, true);
+      normalMap = heightNormalMap(THREE, 128, function (u, v) {
+        return mottle(u, v) * 0.5 + grain(u, v) * 0.35 + fleck(u, v) * 0.15;
+      }, 0.65);
+      textures.push(map, normalMap);
+    }
+    const params = {
+      name: o.name || "act1_paraffin_wax",
+      color: new THREE.Color(PARAFFIN_WAX.color),
+      metalness: 0.0,
+      roughness: typeof o.roughness === "number" ? o.roughness : PARAFFIN_WAX.roughness,
+      ior: PARAFFIN_WAX.ior,
+      transmission: typeof o.transmission === "number" ? o.transmission : PARAFFIN_WAX.transmission,
+      thickness: typeof o.thickness === "number" ? o.thickness : PARAFFIN_WAX.thickness,
+      attenuationColor: new THREE.Color(PARAFFIN_WAX.attenuationColor),
+      attenuationDistance: PARAFFIN_WAX.attenuationDistance,
+      sheen: PARAFFIN_WAX.sheen,
+      sheenColor: new THREE.Color(PARAFFIN_WAX.sheenColor),
+      sheenRoughness: PARAFFIN_WAX.sheenRoughness,
+      specularIntensity: 0.65,
+      emissive: new THREE.Color(0x000000),
+      emissiveIntensity: 0.0,
+      envMapIntensity: 0.65,
+      side: THREE.FrontSide
+    };
+    if (map) params.map = map;
+    if (normalMap) {
+      params.normalMap = normalMap;
+      if (typeof THREE.Vector2 === "function") params.normalScale = new THREE.Vector2(0.18, 0.18);
+    }
+    const mat = new THREE.MeshPhysicalMaterial(params);
+    if (!mat.userData) mat.userData = {};
+    mat.userData.photoPbr = true;
+    mat.userData.paraffinWax = true;
+    mat.userData.textures = textures;
     return mat;
   }
 
@@ -861,9 +992,12 @@
     createRustMaterial: createRustMaterial,
     applyHangingClothFolds: applyHangingClothFolds,
     COOLANT: COOLANT,
+    PARAFFIN_WAX: PARAFFIN_WAX,
     createCoolantMaterial: createCoolantMaterial,
     createThinGlassMaterial: createThinGlassMaterial,
+    setCondensation: setCondensation,
     createBubbleMaterial: createBubbleMaterial,
+    createParaffinWaxMaterial: createParaffinWaxMaterial,
     createDyeStainTexture: createDyeStainTexture,
     createUvDye: createUvDye,
     createWetStainMaterial: createWetStainMaterial
