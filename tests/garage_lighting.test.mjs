@@ -119,11 +119,15 @@ test("dawn sun shadow frustum covers the full shell, seals roof/eaves, tightens 
   assert.ok(greenLight.distance <= 0.30, "coolant point light radius stays tight inside the dyno frame");
 });
 
-test("dawn sun stays calibrated to filtered tree-dappled morning lux without grazing closed garage door", () => {
+test("dawn sun stays calibrated to warm golden low-angle morning lux without grazing closed garage door", () => {
   const sun = GL.FIXTURES.list.find((f) => f.kind === "sun");
   assert.ok(sun, "sun fixture exists");
-  assert.ok(sun.lux >= 1500 && sun.lux <= 3500, "filtered morning sun lux avoids car roof/glass blowout");
-  assert.ok(sun.aim[0] > 0.8 && sun.aim[1] < -0.3 && sun.aim[2] >= 0, "sun enters from west/north-of-west without leaking across closed garage door");
+  assert.ok(sun.lux >= 2500 && sun.lux <= 3500, "warm morning sun lux lights the floor while avoiding car roof/glass blowout");
+  assert.ok(sun.kelvin >= 3050 && sun.kelvin <= 3300, "dawn sun kelvin sits in warm golden sunrise range (3050-3300 K)");
+  const rgb = GL.kelvinRgb(sun.kelvin);
+  assert.equal(rgb[0], 1, "golden dawn sun red channel normalized to 1");
+  assert.ok(rgb[1] < 0.85 && rgb[2] < 0.60 && rgb[2] < rgb[1], "dawn sun white-balanced RGB reads distinctly golden");
+  assert.ok(sun.aim[0] > 0.8 && sun.aim[1] < -0.3 && sun.aim[1] > -0.38 && sun.aim[2] >= 0, "low-angle sun clears car roof into bay without leaking across closed garage door");
 });
 
 test("setBenchLamp and isBenchLampOn toggle fixture_bench_lamp and bulb emissive and persist across apply()", () => {
@@ -199,11 +203,42 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
   assert.ok(rig.dustMotes, "dust motes object created");
   const count = rig.dustMotes.geometry.attributes.position.count;
   assert.ok(count >= 160 && count <= 200, `mote count ${count} in 160-200 range`);
+  assert.ok(rig.dustMotes.geometry.attributes.aDrift, "motes carry warm-air convection drift attribute");
   assert.equal(rig.dustMotes.visible, false, "motes hidden at night");
+  assert.equal(rig.dustMotes.material.uniforms.uOpacity.value, 0, "mote opacity is zero at night");
   assert.equal(rig.dustMotes.userData.ptIgnore, true);
+
+  // Verify dawn-only warm floor bounce is completely off at night and golden at dawn.
+  const floorBounce = scene.getObjectByName("dawn_floor_bounce");
+  assert.ok(floorBounce, "dawn_floor_bounce created");
+  assert.equal(floorBounce.userData.ptIgnore, true, "dawn_floor_bounce is raster-only");
+  assert.equal(floorBounce.visible, false, "dawn_floor_bounce hidden at night");
+  assert.equal(floorBounce.intensity, 0, "dawn_floor_bounce intensity is zero at night");
+
+  // Attach a volumetric window beam mesh and confirm dawn enriches its golden sheen while night restores dim moonlight.
+  const beamMat = new T.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new T.Color(0x465c7a) },
+      uOpacity: { value: 0.012 }
+    }
+  });
+  const beamMesh = new T.Mesh(new T.CylinderGeometry(0.46, 1.38, 3.6, 8, 1, true), beamMat);
+  scene.add(beamMesh);
+  rig.setWindowBeam(beamMesh);
+  assert.equal(beamMat.uniforms.uOpacity.value, 0.012, "night window beam opacity stays untouched");
 
   rig.apply(true);
   assert.equal(rig.dustMotes.visible, true, "motes visible at dawn");
+  assert.ok(rig.dustMotes.material.uniforms.uOpacity.value >= 0.4, "dawn motes have boosted visibility");
+  const moteColor = rig.dustMotes.material.uniforms.uColor.value;
+  const moteRim = rig.dustMotes.material.uniforms.uRimColor.value;
+  assert.ok(moteColor.r > moteColor.b && moteRim.r > moteRim.g && moteRim.g > moteRim.b, "dawn motes use golden backlit core and amber rim tint");
+  assert.ok(rig.dustMotes.material.uniforms.uSunDir.value.x > 0.8, "motes carry sun direction for backlit scattering");
+  assert.equal(floorBounce.visible, true, "dawn_floor_bounce active at dawn");
+  assert.ok(floorBounce.intensity > 0, "dawn_floor_bounce radiates warm light at dawn");
+  assert.ok(floorBounce.color.r > floorBounce.color.g && floorBounce.color.g > floorBounce.color.b, "dawn_floor_bounce is warm golden amber");
+  assert.ok(beamMat.uniforms.uOpacity.value >= 0.04, "dawn volumetric window beam sheen is clearly visible");
+  assert.ok(beamMat.uniforms.uColor.value.r > beamMat.uniforms.uColor.value.b, "dawn volumetric window beam is golden");
   rig.update(0.25);
   assert.ok(rig.dustMotes.material.uniforms.uTime.value > 0, "update advances mote shader uTime");
 
@@ -238,12 +273,18 @@ test("sunlit dust motes, window exterior backplate, and clean dispose teardown w
     const dawnR = ext.material.color.r;
     rig.apply(false);
     assert.ok(ext.material.color.r < dawnR * 0.5, "night window tint is markedly darker than dawn");
+    assert.equal(floorBounce.visible, false, "dawn_floor_bounce turns off on return to night");
+    assert.equal(floorBounce.intensity, 0, "dawn_floor_bounce intensity resets to 0 at night");
+    assert.equal(rig.dustMotes.visible, false, "dust motes hide on return to night");
+    assert.equal(rig.dustMotes.material.uniforms.uOpacity.value, 0, "dust mote opacity resets to 0 at night");
+    assert.equal(beamMat.uniforms.uOpacity.value, 0.012, "window beam opacity restores night value on return to night");
 
     // Verify clean disposal removes owned objects and leaves zero dangling motes/exterior/caps.
     const prevBeforeRender = scene.onBeforeRender;
     assert.equal(typeof prevBeforeRender, "function");
     rig.dispose();
     assert.equal(scene.getObjectByName("window_dust_motes"), undefined, "dust motes removed on dispose");
+    assert.equal(scene.getObjectByName("dawn_floor_bounce"), undefined, "dawn floor bounce removed on dispose");
     assert.equal(shell.getObjectByName("garage_window_exterior"), undefined, "window exterior removed on dispose");
     assert.equal(shell.getObjectByName("garage_sun_shadow_cap"), undefined, "shadow cap removed on dispose");
   } finally {
