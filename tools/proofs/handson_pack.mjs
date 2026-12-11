@@ -34,7 +34,7 @@ page.setDefaultTimeout(180000);
 const errors = [];
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 page.on("pageerror", (e) => errors.push("PAGEERROR " + e.message));
-await page.addInitScript(() => { try { if (!sessionStorage.getItem("pack_init")) { localStorage.clear(); sessionStorage.setItem("pack_init", "1"); } localStorage.setItem("epiphany_dev_handpack", "1"); } catch (e) {} });
+await page.addInitScript(() => { try { if (!sessionStorage.getItem("pack_init")) { localStorage.clear(); localStorage.setItem("epiphany_dev_prologue", "0"); sessionStorage.setItem("pack_init", "1"); } localStorage.setItem("epiphany_dev_handpack", "1"); } catch (e) {} });
 await page.goto(`http://localhost:${port}/index.html`, { timeout: 240000 });
 await page.waitForFunction(() => !!window.__EPIPHANY__, null, { timeout: 90000 });
 await page.evaluate(() => window.__EPIPHANY__.startNew());

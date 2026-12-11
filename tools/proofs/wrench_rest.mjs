@@ -28,9 +28,11 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 page.setDefaultTimeout(180000);
+// A new game opens in the plant-lot prologue unless this switch is "0"; it is read when the page boots.
+await page.addInitScript(() => { try { localStorage.setItem("epiphany_dev_prologue", "0"); } catch (e) {} });
 await page.goto(`http://localhost:${port}/index.html`, { timeout: 240000 });
 await page.waitForFunction(() => !!window.__EPIPHANY__, null, { timeout: 90000 });
-await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} window.__EPIPHANY__.startNew(); window.__EPIPHANY__.setCameraMode("workbench"); });
+await page.evaluate(() => { try { localStorage.clear(); localStorage.setItem("epiphany_dev_prologue", "0"); } catch (e) {} window.__EPIPHANY__.startNew(); window.__EPIPHANY__.setCameraMode("workbench"); });
 await page.waitForFunction(() => { const s = window.__EPIPHANY__.getGlbStatus(); return s.garage && s.thermolock; }, null, { timeout: 180000 });
 await page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); });
 await page.waitForTimeout(4000);

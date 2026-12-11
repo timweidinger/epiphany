@@ -34,9 +34,11 @@ page.setDefaultTimeout(180000);
 const errors = [];
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 page.on("pageerror", (e) => errors.push("PAGEERROR " + e.message));
+// A new game opens in the plant-lot prologue unless this switch is "0"; it is read when the page boots.
+await page.addInitScript(() => { try { localStorage.setItem("epiphany_dev_prologue", "0"); } catch (e) {} });
 await page.goto(`http://localhost:${port}/index.html`, { timeout: 240000 });
 await page.waitForFunction(() => !!window.__EPIPHANY__, null, { timeout: 90000 });
-await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} window.__EPIPHANY__.startNew(); window.__EPIPHANY__.setCameraMode("workbench"); });
+await page.evaluate(() => { try { localStorage.clear(); localStorage.setItem("epiphany_dev_prologue", "0"); } catch (e) {} window.__EPIPHANY__.startNew(); window.__EPIPHANY__.setCameraMode("workbench"); });
 await page.waitForFunction(() => { const s = window.__EPIPHANY__.getGlbStatus(); return s.garage && s.thermolock; }, null, { timeout: 180000 });
 // startNew() asks for pointer lock in first person; it can land after the switch to the bench, so let go of it here.
 await page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); });
@@ -139,7 +141,9 @@ await page.mouse.up(); await step(30);
 
 // The cap: take it on its seat and pull it back off.
 p = await scr(await fitPt(16, 0));
-await page.mouse.move(p.x, p.y); await page.mouse.down(); await step(3);
+// When the cap is what glows next, a press waits to see whether it is a click (the whole step) or a drag (by hand):
+// moving a few pixels makes it a drag.
+await page.mouse.move(p.x, p.y); await page.mouse.down(); await step(2); await page.mouse.move(p.x, p.y - 8); await step(3);
 expect("the cap can be taken from its seat", (await st()).held && (await st()).held.id === 16);
 await mouseGlide(() => fitPt(16, 0.05), 600);
 await step(20);

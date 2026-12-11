@@ -1,8 +1,8 @@
-// Usage: node tools/proofs/handson_keys.mjs <distDir> <outDir> [port]
-// Builds the ThermoLock-82 with the keyboard only, on a paused clock stepped 16 ms at a time: Tab takes what comes
-// next, WASD slides it to its hole, R turns a reversed part round, and holding Space pushes it home, runs a thread
-// down, closes the vise and pulls the torque wrench to its click. No mouse event is sent.
-// Env: FROM=n installs parts 1..n-1 through the API first; UNTIL=n stops after part n; CAP_EVERY=n saves every nth frame.
+// Usage: node tools/proofs/handson_oneclick.mjs <distDir> <outDir> [port] [click|e|tab]
+// Builds the ThermoLock-82 one action per step, on a paused clock stepped 16 ms at a time: each step is a single
+// click on what glows (mode click), or a single E or Tab press (no mouse event at all). Checks every one of the
+// 20 parts, the vise and the three bolt wrench pulls lands, in order, and that a click on a later part is refused.
+// Env: CAP_EVERY=n saves every nth frame.
 import { createRequire } from "node:module";
 import http from "node:http";
 import fs from "node:fs";
@@ -35,10 +35,12 @@ page.setDefaultTimeout(180000);
 const errors = [];
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 page.on("pageerror", (e) => errors.push("PAGEERROR " + e.message));
+// A new game opens in the plant-lot prologue unless this switch is "0"; it is read when the page boots.
+await page.addInitScript(() => { try { localStorage.setItem("epiphany_dev_prologue", "0"); } catch (e) {} });
 await page.goto(`http://localhost:${port}/index.html`, { timeout: 240000 });
 await page.waitForFunction(() => !!window.__EPIPHANY__, null, { timeout: 90000 });
-await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} window.__EPIPHANY__.startNew(); window.__EPIPHANY__.setCameraMode("workbench"); });
-await page.waitForFunction(() => { const s = window.__EPIPHANY__.getGlbStatus(); return s.garage && s.thermolock; }, null, { timeout: 180000 });
+await page.evaluate(() => { try { localStorage.clear(); localStorage.setItem("epiphany_dev_prologue", "0"); } catch (e) {} window.__EPIPHANY__.startNew(); window.__EPIPHANY__.setCameraMode("workbench"); });
+await page.waitForFunction(() => { const s = window.__EPIPHANY__.getGlbStatus(); return s.garage && s.thermolock; }, null, { timeout: 300000 });
 // startNew() asks for pointer lock in first person; it can land after the switch to the bench, so let go of it here.
 await page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); });
 await page.waitForTimeout(5000);
@@ -83,80 +85,58 @@ async function until(pred, maxMs) {
   return false;
 }
 
-const keysDown = new Set();
-async function setKey(k, on) {
-  if (on && !keysDown.has(k)) { keysDown.add(k); await page.keyboard.down(k); }
-  if (!on && keysDown.has(k)) { keysDown.delete(k); await page.keyboard.up(k); }
-}
-async function tap(k) { await page.keyboard.press(k); await step(); }
-
-// Holds WASD until the key pointer reaches the screen point of where(), re-aimed every step (the camera moves).
-async function steer(where, maxMs, doneFn) {
-  for (let t = 0; t < maxMs; t += 16) {
-    const s = await st();
-    if (doneFn && doneFn(s)) break;
-    const p = await scr(await where());
-    const dx = p.x - s.keys.x, dy = p.y - s.keys.y;
-    if (Math.hypot(dx, dy) < 4) break;
-    await setKey("KeyD", dx > 3); await setKey("KeyA", dx < -3);
-    await setKey("KeyS", dy > 3); await setKey("KeyW", dy < -3);
-    await step();
-  }
-  for (const k of ["KeyD", "KeyA", "KeyS", "KeyW"]) await setKey(k, false);
-}
-async function holdSpace(pred, maxMs) {
-  await setKey("Space", true);
-  const ok = await until(pred, maxMs);
-  await setKey("Space", false);
-  await step(2);
-  return ok;
-}
-
-if (FROM > 1) {
-  await page.evaluate((n) => { for (let i = 1; i < n; i++) window.__EPIPHANY__.assemblePart(i, 12.0); window.__EPIPHANY__.handsOn.setVise(1); }, FROM);
-  await step(160);
-}
+const MODE = process.argv[5] || "click";
+const check = [];
+const expect = (name, ok) => { check.push([name, ok]); if (!ok) console.log("FAIL", name); };
+const tp = () => page.evaluate(() => window.__EPIPHANY__.handsOn.targetPoint());
 await page.evaluate(() => { const b = document.activeElement; if (b && b.blur) b.blur(); });
+await page.mouse.move(640, 600);
+await step(40);
 
-const flipped = await page.evaluate(() => window.EPIPHANY_VERBS.TRAY_FLIPPED);
-const installed = () => page.evaluate(() => window.__EPIPHANY__.getState().installedParts.length);
-for (let idx = FROM; idx <= UNTIL; idx++) {
-  const k = await kin(idx);
-  await until((s) => !s.settling, 3000);
-  mark(`p${idx}: Tab takes it${flipped.includes(idx) ? ", R turns it round" : ""}, WASD to its hole`);
-  await tap("Tab");
-  if (!(await st()).held) { console.log(`p${idx} Tab took nothing`, JSON.stringify((await st()).keys)); break; }
-  if (flipped.includes(idx)) { await tap("KeyR"); await step(30); }
-  await steer(() => fitPt(idx, k.approach + 0.01), 6000, linedUp);
-  await until(linedUp, 1500);
-  mark(`p${idx}: hold Space (${k.verb})`);
-  await holdSpace((s) => !s.held || s.parts[idx] === "seated", 12000);
+// A click on a part that comes later is refused ("Later"), and nothing is picked up.
+{
+  const p = await scr(await page.evaluate(() => window.__EPIPHANY__.handsOn.partCenter(12)));
+  await page.mouse.move(p.x, p.y); await step(2); await page.mouse.down(); await step(2); await page.mouse.up(); await step(20);
   const s = await st();
-  if (idx === 1) {
-    mark("vise: hold Space to clamp");
-    await holdSpace((s) => s.vise >= 0.999, 4000);
-  }
-  if (idx >= 17 && idx <= 19) {
-    await until((s) => !s.settling, 3000);
-    mark(`p${idx}: Tab takes the wrench, WASD onto the bolt, Space seats it`);
-    await tap("Tab");
-    await steer(() => fitPt("wrench", 0.01), 6000, linedUp);
-    await until(linedUp, 1500);
-    await holdSpace((s) => !s.held, 6000);
-    mark(`p${idx}: hold Space to pull the wrench to its click`);
-    const n0 = await installed();
-    await setKey("Space", true);
-    for (let t = 0; t < 5000 && (await installed()) === n0; t += 16) await step();
-    await setKey("Space", false);
-    await step(10);
-  }
-  if ((await installed()) < idx) { console.log(`p${idx} NOT INSTALLED`, JSON.stringify(await st())); break; }
+  expect("a click on part 12 first is refused", !s.held && (await page.evaluate(() => window.__EPIPHANY__.getState().installedParts.length)) === 0 && (await page.evaluate(() => { const n = document.getElementById("benchNudge"); return !!n && n.textContent.indexOf("Later") !== -1; })));
+  await page.mouse.move(640, 600); await step(60);
 }
-mark("end");
-await capture();
-const final = await page.evaluate(() => window.__EPIPHANY__.getState().installedParts);
-fs.writeFileSync(path.join(outDir, "marks.json"), JSON.stringify(marks, null, 1));
-console.log("installed", final.join(","), "errors", errors.length);
+
+let actions = 0;
+const seq = [];
+for (let n = 0; n < 40; n++) {
+  const s0 = await st();
+  const t = s0.cue.target;
+  if (t === null) break;
+  if (s0.settling) { await until((s) => !s.settling, 6000); continue; }
+  seq.push(t);
+  mark(`step ${seq.length}: ${t}`);
+  if (MODE === "click") {
+    const p = await scr(await tp());
+    await page.mouse.move(p.x, p.y); await step(2);
+    await page.mouse.down(); await step(3); await page.mouse.up();
+  } else {
+    await page.keyboard.press(MODE === "e" ? "KeyE" : "Tab");
+  }
+  actions++;
+  await step(4);
+  const started = (await st()).settling;
+  expect(`${t}: one ${MODE} starts the step`, started);
+  if (MODE === "click") await page.mouse.move(640, 600);
+  const ok = await until((s) => !s.settling, 8000);
+  const s1 = await st();
+  expect(`${t}: the step finishes and the next thing glows`, ok && s1.cue.target !== t && !s1.held);
+  if (typeof t === "number" || t === "wrench") await capture();
+}
+const fin = await page.evaluate(() => { const s = window.__EPIPHANY__.getState(); return { n: s.installedParts.length, order: s.installedParts.join(","), cam: window.__EPIPHANY__.getCameraMode ? window.__EPIPHANY__.getCameraMode() : null, inv: window.__EPIPHANY__.getWorldProbe().invariants }; });
+console.log("sequence", seq.join(" "));
+console.log(JSON.stringify(fin));
+expect("all 20 parts installed in order", fin.n === 20 && fin.order === Array.from({ length: 20 }, (_, i) => i + 1).join(","));
+expect("one action per step: 20 parts + vise + 3 wrench pulls = 24", actions === 24 && seq.filter((x) => x === "wrench").length === 3 && seq.includes("vise"));
+expect("no world invariant fails", fin.inv.length === 0);
+await page.screenshot({ path: path.join(outDir, "final.png") });
+console.log("checks", check.filter((c) => c[1]).length + "/" + check.length, "actions", actions, "errors", errors.length);
 errors.slice(0, 8).forEach((e) => console.log("ERR", e.slice(0, 300)));
+fs.writeFileSync(path.join(outDir, "marks.json"), JSON.stringify(marks));
 await browser.close();
 server.close();

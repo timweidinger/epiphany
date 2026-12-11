@@ -374,6 +374,36 @@ body.fpLookFree #interactPrompt {
   font: 700 18px/1 system-ui, sans-serif; letter-spacing: 0.04em; color: #ffcf8f; text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
 #benchNudge.on { animation: benchNudge 1.1s ease-out; }
 @keyframes benchNudge { 0% { opacity: 0; margin-top: 4px; } 15% { opacity: 1; margin-top: 0; } 70% { opacity: 1; } 100% { opacity: 0; margin-top: -6px; } }
+/* Controls card: keycaps and the mouse, low and centered, neutral (no tint, no side bar); fades in, rises a little. */
+#controlsCard { position: fixed; left: 50%; bottom: 23vh; transform: translate(-50%, 8px); z-index: 30; display: flex; gap: 34px; align-items: flex-end;
+  padding: 18px 28px 16px; border-radius: 14px; background: rgba(9, 12, 16, 0.72); border: 1px solid rgba(244, 239, 228, 0.14);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5); backdrop-filter: blur(6px); color: #f4efe4; pointer-events: none; opacity: 0;
+  transition: opacity 0.35s ease, transform 0.35s ease; }
+#controlsCard.ccIn { opacity: 1; transform: translate(-50%, 0); }
+#controlsCard.ccOut { opacity: 0; transform: translate(-50%, 0); transition-duration: 0.6s; }
+#controlsCard .ccItem { display: flex; flex-direction: column; align-items: center; gap: 9px; }
+#controlsCard .ccItem > span { font: 600 14px/1.2 var(--font-ui, system-ui, sans-serif); letter-spacing: 0.04em; color: rgba(244, 239, 228, 0.92); white-space: nowrap; }
+#controlsCard .ccWasd { display: grid; grid-template-columns: repeat(3, auto); gap: 5px; }
+#controlsCard .ccWasd .ccW { grid-column: 2; grid-row: 1; }
+#controlsCard .ccWasd .ccA { grid-column: 1; grid-row: 2; }
+#controlsCard .ccWasd .ccS { grid-column: 2; grid-row: 2; }
+#controlsCard .ccWasd .ccD { grid-column: 3; grid-row: 2; }
+#controlsCard .ccKey { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; height: 38px; padding: 0 8px; border-radius: 7px;
+  background: linear-gradient(180deg, rgba(244, 239, 228, 0.16), rgba(244, 239, 228, 0.06)); border: 1px solid rgba(244, 239, 228, 0.42);
+  border-bottom-width: 3px; font: 700 16px/1 var(--font-mono, monospace); color: #f7f2e8; }
+#controlsCard .ccKey.ccWide { min-width: 62px; }
+#controlsCard .ccKeys { display: flex; gap: 6px; }
+#controlsCard .ccMouse { width: 30px; height: 42px; color: #f4efe4; }
+#controlsCard.ccSmall { gap: 24px; padding: 12px 20px 11px; }
+/* At the bench the card sits below the mat, clear of the parts (the bench subtitle is at the top). */
+body.workbenchActive #controlsCard.ccSmall { bottom: 5vh; }
+#controlsCard.ccSmall .ccKey { min-width: 30px; height: 30px; font-size: 13px; }
+#controlsCard.ccSmall .ccKey.ccWide { min-width: 48px; }
+#controlsCard.ccSmall .ccKeys { gap: 5px; }
+#controlsCard.ccSmall .ccMouse { width: 22px; height: 32px; }
+#controlsCard.ccSmall .ccItem > span { font-size: 12.5px; }
+body.fpPaused #controlsCard, body.fpSettingsOpen #controlsCard, body.epiCinematic #controlsCard { visibility: hidden; }
+
 #noticeLine {
   max-width: min(640px, 100%);
   text-align: center;
@@ -1367,7 +1397,7 @@ body.actsLocked #benchPanel button { min-height: 34px !important; padding: 0 12p
 body.actsLocked #partSpecCard { flex: 1 1 180px; min-width: 0; margin: 0; padding: 0; background: none; border: 0; cursor: help; }
 body.actsLocked #partSpecCard .partIdx { display: inline; margin: 0 8px 0 0; }
 body.actsLocked #partSpecCard .partName { display: inline; font-size: 14px; }
-/* No part name strip in Act 1: the parts are on the mat. With a keyboard the bar is a small key hint (Tab Take,
+/* No part name strip in Act 1: the parts are on the mat. With a keyboard the bar is a small key hint (Tab Fit,
    X Exploded, Esc Back) plus the finish button once all 20 parts are in; touch keeps Exploded and Back buttons.
    While a part or a tool is held (body.benchGrab) the hint is Space Push (Space Pull while a part comes back out,
    body.benchOut), plus R Turn while the part is the wrong end first (body.benchReversed), and the subtitle dims. */
@@ -1722,6 +1752,7 @@ window.EPI_BOOT = (function () {
   <div id="crosshair"></div>
   <div class="epiR-bottom">
     <div id="noticeLine" class="hidden"></div>
+    <div id="controlsCard" class="hidden" role="status"></div>
     <div id="benchNudge" aria-hidden="true"></div>
     <div id="subtitleBar" class="hidden">
       <span class="subSpeaker" id="subSpeaker"></span>
@@ -1748,7 +1779,7 @@ window.EPI_BOOT = (function () {
       <button id="btnBenchNext" class="btnPrimary hidden" type="button" style="flex:1;min-height:40px;"></button>
       <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded View [X]</button>
     </div>
-    <div class="stationKeys"><span class="kFree"><kbd class="epiKbd">Tab</kbd>Take</span><span class="kHeld"><kbd class="epiKbd">Space</kbd>Push</span><span class="kOut"><kbd class="epiKbd">Space</kbd>Pull</span><span class="kTurn"><kbd class="epiKbd">R</kbd>Turn</span><span class="kFree"><kbd class="epiKbd">X</kbd>Exploded</span><span class="kFree"><kbd class="epiKbd">Esc</kbd>Back</span></div>
+    <div class="stationKeys"><span class="kFree"><kbd class="epiKbd">Tab</kbd>Fit</span><span class="kHeld"><kbd class="epiKbd">Space</kbd>Push</span><span class="kOut"><kbd class="epiKbd">Space</kbd>Pull</span><span class="kTurn"><kbd class="epiKbd">R</kbd>Turn</span><span class="kFree"><kbd class="epiKbd">X</kbd>Exploded</span><span class="kFree"><kbd class="epiKbd">Esc</kbd>Back</span></div>
     <div class="partChecklist" id="partChecklist"></div>
   </div>
 
@@ -1849,7 +1880,7 @@ window.EPI_BOOT = (function () {
   <label class="fpRow" for="fpHeadBob">Head bob while walking <input id="fpHeadBob" type="checkbox"></label>
   <label class="fpRow" for="fpLookLean">Lean in when looking down <input id="fpLookLean" type="checkbox"></label>
   <div class="fpKeys fpKeysDesk"><div>WASD to move, the mouse or arrows to look</div><div>E to use, C to crouch, + and - to zoom</div><div>Esc to go back or pause, Enter to resume</div><div>At a station: Tab to choose, Enter to press</div></div>
-  <div class="fpKeys fpKeysDesk"><div>At the bench: Tab to take, Tab to set down</div><div>WASD or arrows to slide, R to turn</div><div>Hold Space to push, X exploded, Esc back</div><div>Shift+Tab, hold Space to pull the last part</div></div>
+  <div class="fpKeys fpKeysDesk"><div>Bench: click the glowing part, or E or Tab</div><div>X exploded, Esc back</div><div>Shift+Tab to take the last part out</div></div>
     <div class="fpKeys fpKeysTouch"><div>Drag to look, pad to walk</div><div>Tap to use</div></div>
   <button class="fpResume" id="fpResume" type="button">Resume</button>
   <div class="fpMenu">
@@ -2243,6 +2274,10 @@ window.EPI_BOOT = (function () {
         synthTone(1120, 0.07, "square", 0.05, 1650);
       } else if (key === "sfx_ratchet") {
         synthTone(980, 0.04, "square", 0.04, 620);
+      } else if (key === "sfx_ui_keycap") {
+        // Two soft keycap ticks for a controls card: quiet, short, under any voice.
+        synthTone(1900, 0.018, "triangle", 0.028, 1250);
+        setTimeout(function () { synthTone(1550, 0.02, "triangle", 0.024, 1050); }, 70);
       } else if (key === "sfx_caliper_tick") {
         synthTone(2180, 0.022, "triangle", 0.036, 1460);
       } else if (key === "sfx_cad_explode") {
@@ -2992,10 +3027,8 @@ window.EPI_BOOT = (function () {
   // A notice while a line holds the subtitle (voiced, muted or a thought) goes on its own line above it for its
   // reading time, so the line stays until it ends.
   let noticeTimer = null;
-  // sec: how long it stays (default: its reading time). ownLine: always the line above the subtitle, so a line
-  // that starts later cannot replace it.
-  function showNotice(text, sec, ownLine) {
-    if (!ownLine && (subtitleIsNotice || document.getElementById("subtitleBar").classList.contains("hidden"))) {
+  function showNotice(text) {
+    if (subtitleIsNotice || document.getElementById("subtitleBar").classList.contains("hidden")) {
       showSubtitle("", text);
       subtitleIsNotice = true;
       return;
@@ -3004,7 +3037,39 @@ window.EPI_BOOT = (function () {
     el.textContent = text;
     el.classList.remove("hidden");
     if (noticeTimer) GameTime.cancel(noticeTimer);
-    noticeTimer = GameTime.after(sec || Math.max(3, text.length * 0.065), function () { el.classList.add("hidden"); });
+    noticeTimer = GameTime.after(Math.max(3, text.length * 0.065), function () { el.classList.add("hidden"); });
+  }
+  // Controls flash on screen, never in David's voice: keycaps and the mouse, low and centered, with a soft key-click,
+  // held about 6 s, then faded. Each card shows once per save (recorded with the voiced hints). walk: the first
+  // minute on foot; bench: the first bench visit (click the glowing part to fit it, or E or Tab).
+  const MOUSE_SVG = '<svg class="ccMouse" viewBox="0 0 24 34" aria-hidden="true"><rect x="2" y="2" width="20" height="30" rx="10" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="2" x2="12" y2="13" stroke="currentColor" stroke-width="2"/></svg>';
+  const MOUSE_LEFT_SVG = '<svg class="ccMouse" viewBox="0 0 24 34" aria-hidden="true"><path d="M12 2 A10 10 0 0 0 2 12 L2 13 L12 13 Z" fill="currentColor" opacity="0.85"/><rect x="2" y="2" width="20" height="30" rx="10" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="2" x2="12" y2="13" stroke="currentColor" stroke-width="2"/></svg>';
+  const CONTROL_CARDS = {
+    walk: '<div class="ccItem"><div class="ccWasd"><kbd class="ccKey ccW">W</kbd><kbd class="ccKey ccA">A</kbd><kbd class="ccKey ccS">S</kbd><kbd class="ccKey ccD">D</kbd></div><span>Walk</span></div>' +
+      '<div class="ccItem">' + MOUSE_SVG + '<span>Look</span></div>' +
+      '<div class="ccItem"><kbd class="ccKey">E</kbd><span>Use</span></div>',
+    bench: '<div class="ccItem">' + MOUSE_LEFT_SVG + '<span>Click the glowing part to fit it</span></div>' +
+      '<div class="ccItem"><div class="ccKeys"><kbd class="ccKey">E</kbd><kbd class="ccKey ccWide">Tab</kbd></div><span>Fit it with the keys</span></div>'
+  };
+  let controlsCardTimer = null;
+  function showControlsCard(kind) {
+    const id = "card_" + kind;
+    if (!CONTROL_CARDS[kind] || hintVoiced(id)) return;
+    state = SIM.markHintVoiced(state, id);
+    saveState();
+    const el = document.getElementById("controlsCard");
+    el.innerHTML = CONTROL_CARDS[kind];
+    el.classList.toggle("ccSmall", kind !== "walk");
+    el.classList.remove("hidden", "ccOut");
+    void el.offsetWidth;
+    el.classList.add("ccIn");
+    AudioMgr.playSfx("sfx_ui_keycap");
+    if (controlsCardTimer) GameTime.cancel(controlsCardTimer);
+    controlsCardTimer = GameTime.after(6, function () {
+      el.classList.remove("ccIn");
+      el.classList.add("ccOut");
+      controlsCardTimer = GameTime.after(0.6, function () { el.classList.add("hidden"); controlsCardTimer = null; });
+    });
   }
   function hideSubtitle() {
     if (subtitleTimer) { GameTime.cancel(subtitleTimer); subtitleTimer = null; }
@@ -4544,8 +4609,8 @@ window.EPI_BOOT = (function () {
   }, 0, 0, true);
   trayLabelTex.wrapS = trayLabelTex.wrapT = THREE.ClampToEdgeWrapping;
   const trayLabelMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, roughness: 0.9, metalness: 0 });
-  // The card of the part that comes next lights up warm (the bench cue).
-  const trayLabelCueMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, roughness: 0.9, metalness: 0, emissive: 0xffb35a, emissiveMap: trayLabelTex, emissiveIntensity: 0.4 });
+  // The card of the part that comes next lights up in the cue color.
+  const trayLabelCueMat = new THREE.MeshStandardMaterial({ map: trayLabelTex, color: 0x2ee6ff, roughness: 0.9, metalness: 0, emissive: 0x2ee6ff, emissiveMap: trayLabelTex, emissiveIntensity: 0.4 });
   for (let i = 1; i <= 20; i++) {
     const geo = new THREE.PlaneGeometry(0.017, 0.0145);
     const uv = geo.attributes.uv;
@@ -4619,7 +4684,7 @@ window.EPI_BOOT = (function () {
   // After a part goes in it settles (its seat animation, the seat sound) before the next one can be taken up.
   const SETTLE_S = 0.6;
   let settleLeft = 0;
-  function handsOnSettling() { return settleLeft > 0 || Object.keys(partAnims).length > 0; }
+  function handsOnSettling() { return settleLeft > 0 || Object.keys(partAnims).length > 0 || benchAuto !== null; }
   let handsOnYawBefore = null; // the player's own view angle before the camera turned to a hole; it goes back after
   const handsOnFocusPoint = new THREE.Vector3();
   let handsOnPointerId = null;
@@ -4725,6 +4790,95 @@ window.EPI_BOOT = (function () {
 
   function handsOnBenchLive() {
     return cameraMode === "workbench" && !state.explodedView && state.phase !== "title";
+  }
+
+  // One action per step (Tim: dragging and lining up was "way too hard"). A click on what glows, or E or Tab, does
+  // the whole step in the world: a part lifts off the mat, flies to its hole, lines up and seats itself (a bolt runs
+  // in snug); the vise handle turns shut; the wrench goes onto the bolt and is pulled round to its click. Dragging
+  // by hand still works. While a step plays, the bench counts as settling, so the next part glows only after it.
+  let benchAuto = null; // { kind: "vise" | "wrench" | "torque", t, ... }
+  const BENCH_AUTO_VISE_S = 0.9, BENCH_AUTO_WRENCH_S = 0.6, BENCH_AUTO_TORQUE_S = 1.3;
+  function benchAutoSmooth(u) { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); }
+  function benchAutoStep(target) {
+    if (!handsOn || target === null || handsOnSettling() || handsOn.isBusy() || !handsOnBenchLive()) return false;
+    if (target === "vise") {
+      benchAuto = { kind: "vise", t: 0, from: viseClamp };
+      handFoley("pickup");
+      return true;
+    }
+    if (target === "wrench") {
+      // From where it lies to its seat on the bolt head (in the assembly's frame), with a small lift between.
+      assemblyRoot.attach(torqueWrench);
+      const fromPos = torqueWrench.position.clone(), fromQuat = torqueWrench.quaternion.clone();
+      poseWrenchOnBolt(handsOnSnugBolt, 0);
+      benchAuto = { kind: "wrench", t: 0, fromPos: fromPos, fromQuat: fromQuat, toPos: torqueWrench.position.clone(), toQuat: torqueWrench.quaternion.clone() };
+      torqueWrench.position.copy(fromPos);
+      torqueWrench.quaternion.copy(fromQuat);
+      handFoley("pickup");
+      return true;
+    }
+    if (target === "torque") {
+      benchAuto = { kind: "torque", t: 0 };
+      return true;
+    }
+    if (typeof target !== "number" || !SIM.canInstallPart(state, target)) return false;
+    handFoley("pickup");
+    if (handsOnPartIsTorqued(target)) {
+      // A flange bolt runs in snug and waits on its seat for the wrench.
+      startPartInstallAnim(target, "snug");
+      const a = partAnims[target];
+      if (!a) return false;
+      a.pre = true;
+      a.onSeat = function () {
+        handsOn.markSeated(target);
+        handsOnSnugBolt = target;
+        poseSnugBolt(target);
+        setWrenchFit(target);
+        handFoley("setdown");
+      };
+      return true;
+    }
+    executePartInstall(target, 0);
+    if (VERB_LIB.THERMOLOCK_VERBS[target] && VERB_LIB.THERMOLOCK_VERBS[target].snap && partAnims[target]) {
+      const seat = partAnims[target].onSeat;
+      partAnims[target].onSeat = function () { handFoley("clamp"); if (seat) seat(); }; // the circlip clicks into its groove
+    }
+    return true;
+  }
+  function benchAutoUpdate(dt) {
+    if (!benchAuto) return;
+    const a = benchAuto;
+    a.t += dt;
+    if (a.kind === "vise") {
+      const k = handsOn.knobs.get("vise");
+      const v = a.from + (1 - a.from) * benchAutoSmooth(a.t / BENCH_AUTO_VISE_S);
+      const dv = v - k.value;
+      k.value = v;
+      k.onChange(v, dv);
+      if (a.t >= BENCH_AUTO_VISE_S) benchAuto = null;
+    } else if (a.kind === "wrench") {
+      const u = benchAutoSmooth(a.t / BENCH_AUTO_WRENCH_S);
+      torqueWrench.position.lerpVectors(a.fromPos, a.toPos, u);
+      torqueWrench.position.y += Math.sin(u * Math.PI) * 0.06;
+      torqueWrench.quaternion.slerpQuaternions(a.fromQuat, a.toQuat, Math.min(1, u / 0.8));
+      if (a.t >= BENCH_AUTO_WRENCH_S) {
+        // The socket is on the bolt head, as when it is set there by hand; the same click pulls it round.
+        handsOn.markSeated("wrench");
+        wrenchOnBolt = handsOnSnugBolt;
+        wrenchNm = 0;
+        wrenchValue = 0;
+        poseWrenchOnBolt(wrenchOnBolt, 0);
+        handFoley("contact");
+        benchAuto = { kind: "torque", t: 0 };
+      }
+    } else if (a.kind === "torque") {
+      if (!wrenchOnBolt) { benchAuto = null; return; }
+      const k = handsOn.knobs.get("torque");
+      const v = Math.max(k.value, benchAutoSmooth(a.t / BENCH_AUTO_TORQUE_S));
+      k.value = v;
+      if (v >= 1) benchAuto = null; // onTorqueTurn installs the bolt at the click
+      onTorqueTurn(v);
+    }
   }
 
   // The bench works in world space: what the hand holds hangs from a group at the scene origin, and the mat's
@@ -4892,19 +5046,22 @@ window.EPI_BOOT = (function () {
   // Tim: show what to pick up and where it goes. Once the last part has settled, what comes next glows warm on the
   // mat with a slow pulse and its card brightens, and at the same time its seat shows a warm outline of the part with
   // an arrow along the way in. Both stay while it is carried; the seat marker fades once it is on its hole's axis.
-  const CUE_COLOR = 0xffb35a;
+  // Bright saturated cyan (Tim: the warm orange blended into the wood and the brass). Everything here blends
+  // normally, not additively, so it stays cyan over a bright surface instead of washing out to white.
+  const CUE_COLOR = 0x2ee6ff;
+  const CUE_RIM_W = 0.0042, CUE_RIM_HOVER_W = 0.0058; // m, the glow's width round the part, and wider under the cursor
   const handsGhost = new THREE.Group();
   handsGhost.name = "assembly_hands_target";
   handsGhost.visible = false;
   assemblyRoot.add(handsGhost);
   // Drawn through the housing: most seats are down inside the bore.
-  const handsGhostMat = new THREE.LineBasicMaterial({ color: CUE_COLOR, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, toneMapped: false });
-  // The rim: each mesh of the target drawn again from the back, pushed out along its normals, in warm light.
+  const handsGhostMat = new THREE.LineBasicMaterial({ color: CUE_COLOR, transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false });
+  // The rim: each mesh of the target drawn again from the back, pushed out along its normals, in the cue color.
   const cueShellMat = new THREE.ShaderMaterial({
-    uniforms: { color: { value: new THREE.Color(CUE_COLOR) }, opacity: { value: 0 }, width: { value: 0.0024 } },
+    uniforms: { color: { value: new THREE.Color(CUE_COLOR) }, opacity: { value: 0 }, width: { value: CUE_RIM_W } },
     vertexShader: "uniform float width; void main() { vec3 p = position + normalize(normal) * width; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }",
-    fragmentShader: "uniform vec3 color; uniform float opacity; void main() { gl_FragColor = vec4(color * opacity, opacity); }",
-    side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false
+    fragmentShader: "uniform vec3 color; uniform float opacity; void main() { gl_FragColor = vec4(color, opacity); }",
+    side: THREE.BackSide, transparent: true, depthWrite: false, toneMapped: false
   });
   const cueShells = new THREE.Group();
   cueShells.name = "assembly_cue_glow";
@@ -4915,11 +5072,11 @@ window.EPI_BOOT = (function () {
   const cueArrow = new THREE.Group();
   cueArrow.name = "assembly_cue_arrow";
   (function () {
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.024, 8), cueArrowMat);
-    shaft.position.y = 0.009 + 0.012;
-    const head = new THREE.Mesh(new THREE.ConeGeometry(0.0052, 0.009, 14), cueArrowMat);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 0.024, 8), cueArrowMat);
+    shaft.position.y = 0.011 + 0.012;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.0068, 0.011, 14), cueArrowMat);
     head.rotation.x = Math.PI; // tip down at the origin, the shaft above it: the arrow points along -Y
-    head.position.y = 0.0045;
+    head.position.y = 0.0055;
     cueArrow.add(shaft, head);
   })();
   cueArrow.visible = false;
@@ -5026,8 +5183,10 @@ window.EPI_BOOT = (function () {
     cueFade += ((cue.glow ? 1 : 0) - cueFade) * (1 - Math.exp(-dt * (cue.glow ? 4 : 10)));
     cueSeatFade += ((cue.outline || cue.arrow ? 1 : 0) - cueSeatFade) * (1 - Math.exp(-dt * (cue.outline || cue.arrow ? 4 : 6)));
     cueBoost = Math.max(0, cueBoost - dt / 0.9);
-    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 1000 * Math.PI * 2 / 1.8); // a slow breath
-    const glow = cueFade * Math.min(1, (cueHover ? 1 : 0.62 + 0.28 * pulse) + cueBoost * 0.8);
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 1000 * Math.PI * 2); // dim to full about once a second
+    const glow = cueFade * Math.min(1, (cueHover ? 1 : 0.3 + 0.7 * pulse) + cueBoost * 0.8);
+    // Under the cursor it holds full and widens.
+    cueShellMat.uniforms.width.value = cueHover ? CUE_RIM_HOVER_W : CUE_RIM_W;
 
     // The glow on the target, wherever it is.
     if (cue.glow) setCueShells(packObj || cueTargetObject(target));
@@ -5040,12 +5199,12 @@ window.EPI_BOOT = (function () {
       sh.matrix.copy(sh.userData.src.matrixWorld);
     }
     setCueLabel(typeof target === "number" && cue.glow ? target : 0);
-    trayLabelCueMat.emissiveIntensity = 0.25 + 0.55 * glow;
+    trayLabelCueMat.emissiveIntensity = 0.15 + 0.5 * glow;
 
     // The seat: an outline of the part where it goes, and the arrow along the way in.
     if (cue.outline && target !== handsGhostIdx) rebuildHandsGhost(target);
     handsGhost.visible = cue.outline || (handsGhost.visible && cueSeatFade > 0.01);
-    handsGhostMat.opacity = cueSeatFade * (0.42 + 0.25 * pulse);
+    handsGhostMat.opacity = cueSeatFade * (0.45 + 0.55 * pulse);
     if (cue.arrow) {
       const f = handsOn.fits.get(target);
       if (f) {
@@ -5054,7 +5213,7 @@ window.EPI_BOOT = (function () {
       }
     }
     cueArrow.visible = !!(cue.arrow || (cueArrow.visible && cueSeatFade > 0.01));
-    cueArrowMat.opacity = cueSeatFade * (0.55 + 0.3 * pulse);
+    cueArrowMat.opacity = cueSeatFade * (0.45 + 0.55 * pulse);
 
     // About 20 s with nothing in hand and nothing done: David names what comes next, once for each step.
     const idle = !packObj && cue.glow && id === null && !handsOn.isBusy();
@@ -6823,7 +6982,7 @@ window.EPI_BOOT = (function () {
         // An installed part sits in its seat for the hands too, so the last one can be taken back out.
         const h = handsOn ? handsOn.holdables.get(i) : null;
         if (h && h.state !== "seated" && h.state !== "held") handsOn.markSeated(i);
-      } else if (!(handsOn && (handsOn.owns(i) || i === handsOnSnugBolt))) {
+      } else if (!(handsOn && (handsOn.owns(i) || i === handsOnSnugBolt)) && !partAnims[i]) {
         if (m.parent !== partsLayer) partsLayer.add(m);
         m.position.copy(TRAY_SLOTS[i]);
         if (TRAY_ROTS[i]) m.rotation.set(TRAY_ROTS[i][0], TRAY_ROTS[i][1], TRAY_ROTS[i][2]);
@@ -6950,11 +7109,10 @@ window.EPI_BOOT = (function () {
   let benchOrbitYaw = 0.0;
   let benchOrbitPitch = 0.42;
 
-  // Voiced hints: David reads each short hint once per save (state.voicedHints). A wanted hint waits in
+  // Voiced hints: David reads each short hint once per save (state.voicedHints). He never reads controls: keys and
+  // the mouse are shown on screen (showControlsCard). A wanted hint waits in
   // hintQueue until no line is playing, then goes to AudioMgr's hint slot; `still` drops one whose moment passed.
   const HINT_TEXT = {
-    hint_keys: "W A S D to walk, the mouse to look, E to use.",
-    hint_click_look: "Click to look around.",
     hint_task_assemble: "Put the valve together.",
     h_test: "Put it on the dyno.",
     h_pack: "Pack it up for Meridian.",
@@ -6963,12 +7121,6 @@ window.EPI_BOOT = (function () {
     h_phone: "Phone's ringing. Better get it.",
     hint_task_build: "Build the batch.",
     hint_task_explore: "Have a look around the garage.",
-    hint_use_bench: "Press E to use the workbench.",
-    hint_use_dyno: "Press E to use the dyno rig.",
-    hint_use_box: "Press E to use the shipping box.",
-    hint_use_phone: "Press E to use the wall phone.",
-    hint_use_engine: "Press E to look at the engine bay.",
-    hint_use_door: "Press E to go inside and sleep.",
     hint_engine_notes: "The valve goes in the upper coolant hose.",
     hint_built: "All twenty parts are in. Take it to the dyno.",
     hint_not_yet_phone: "Answer the wall phone before you go back inside.",
@@ -6976,42 +7128,26 @@ window.EPI_BOOT = (function () {
     hint_not_yet_today: "Too early to turn in."
   };
   const TASK_HINTS = { Assemble: "hint_task_assemble", Test: "h_test", Pack: "h_pack", Sleep: "h_sleep", Wait: "hint_task_wait", Answer: "h_phone", Build: "hint_task_build", Explore: "hint_task_explore" };
-  const USE_HINTS = { workbench: "hint_use_bench", dyno: "hint_use_dyno", ship: "hint_use_box", phone: "hint_use_phone", sedan: "hint_use_engine", house_door: "hint_use_door" };
-  // Key hints name keys a touch player does not have.
+  // Control cards name keys and a mouse a touch player does not have.
   const HINT_KEYS_OK = !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
   const hintQueue = [];
-  // keysHintPending: a new game's key hint is still to come, so task hints wait behind it (keys first). Once the
-  // player is on foot (keysHintOnFoot set) it goes back in the queue until it has played, since a story line that
-  // starts first can make AudioMgr drop it as stale.
-  let hintTicker = null, hintHoldUntil = 0, keysHintPending = false, keysHintOnFoot = null;
-  const TASK_HINT_IDS = Object.keys(TASK_HINTS).map(function (w) { return TASK_HINTS[w]; });
+  let hintTicker = null, hintHoldUntil = 0;
   function hintVoiced(id) { return (state.voicedHints || []).indexOf(id) !== -1; }
   // also: ids the hint covers, recorded with it so a later hint does not repeat it.
   function queueHint(id, still, also, first) {
     if (hintVoiced(id) || hintQueue.some(function (h) { return h.id === id; })) return;
-    const h = { id: id, still: still, also: also || [], task: TASK_HINT_IDS.indexOf(id) !== -1 };
+    const h = { id: id, still: still, also: also || [] };
     if (first) hintQueue.unshift(h); else hintQueue.push(h);
     if (hintTicker) return;
     hintTicker = GameTime.every(0.25, function () {
-      if (keysHintPending && keysHintOnFoot && !hintVoiced("hint_keys") && !hintQueue.some(function (q) { return q.id === "hint_keys"; })) {
-        hintQueue.unshift({ id: "hint_keys", still: keysHintOnFoot, also: [], task: false });
-      }
       if (!hintQueue.length) { GameTime.cancel(hintTicker); hintTicker = null; return; }
       if (hudCinematic || GameTime.now() < hintHoldUntil || AudioMgr.isVoicePlaying()) return;
-      const at = hintQueue.findIndex(function (q) { return !(keysHintPending && q.task); });
-      if (at === -1) return;
-      const next = hintQueue.splice(at, 1)[0];
+      const next = hintQueue.shift();
       if (hintVoiced(next.id) || (next.still && !next.still())) return;
       // Held until the hint has started (or dropped as stale) and, when muted, until its subtitle has been read.
       hintHoldUntil = GameTime.now() + 9;
       AudioMgr.playHint(next.id, HINT_TEXT[next.id], { onPlay: function () {
         hintHoldUntil = GameTime.now() + Math.max(4, HINT_TEXT[next.id].length * 0.065);
-        if (next.id === "hint_keys") {
-          keysHintPending = false;
-          // Its subtitle now carries the same words, so the early key line goes.
-          const keyLine = document.getElementById("noticeLine");
-          if (keyLine.textContent === HINT_TEXT.hint_keys) keyLine.classList.add("hidden");
-        }
         [next.id].concat(next.also).forEach(function (hid) { state = SIM.markHintVoiced(state, hid); });
         saveState();
       } });
@@ -7027,10 +7163,6 @@ window.EPI_BOOT = (function () {
   // The prompt names the usable target under the crosshair; close-ups and cutscenes (hudCinematic) show none.
   function showFpTarget(target) {
     if (hudCinematic) target = null;
-    if (target && ACTS_LOCKED && HINT_KEYS_OK && USE_HINTS[target.id]) {
-      const tid = target.id;
-      queueHint(USE_HINTS[tid], function () { const t = FP.getTarget(); return !!t && t.id === tid && cameraMode === "fp"; });
-    }
     document.getElementById("crosshair").classList.toggle("hot", !!target);
     document.getElementById("interactPrompt").classList.toggle("hidden", !target);
     if (target) document.getElementById("interactText").textContent = target.label;
@@ -7058,14 +7190,6 @@ window.EPI_BOOT = (function () {
       if (SPATIAL_AUDIO) SPATIAL_AUDIO.playFootstep({ speed: speed, crouched: crouched, left: leftFoot });
     }
   });
-
-  // fp_controls shows "Click to look around" when the mouse is free outside the pause sheet; David reads it once.
-  (function voiceLookHint() {
-    const el = document.getElementById("fpLookHint");
-    if (!el || !HINT_KEYS_OK) return;
-    const shown = function () { return el.style.display === "block" && !document.body.classList.contains("fpPaused"); };
-    new MutationObserver(function () { if (shown()) queueHint("hint_click_look", shown); }).observe(el, { attributes: true, attributeFilter: ["style"] });
-  })();
 
   (function bindFpSettings() {
     const sens = document.getElementById("fpSensitivity"), sensVal = document.getElementById("fpSensitivityVal");
@@ -7147,6 +7271,9 @@ window.EPI_BOOT = (function () {
   function setCameraMode(mode) {
     const prevMode = cameraMode;
     cameraMode = mode;
+    if (mode === "workbench" && prevMode !== "workbench" && ACTS_LOCKED && HINT_KEYS_OK) {
+      GameTime.after(0.8, function () { if (cameraMode === "workbench") showControlsCard("bench"); });
+    }
     if ((mode === "ship") !== (prevMode === "ship") && SIM.isHandPackEnabled()) setPackBenchActive(mode === "ship");
     FP.setMode(mode === "fp");
     if (mode !== prevMode && mode !== "fp" && mode !== "workbench") stationBasePos.copy(camera.position);
@@ -7223,6 +7350,8 @@ window.EPI_BOOT = (function () {
   }
   function benchKeyTab() {
     if (handsOn.getHeld() !== null) { handsOn.pointerUp(); benchKeys.on = false; return; }
+    // One press does the whole step, like a click on what glows.
+    if (benchAutoStep(benchKeyTarget())) return;
     const id = benchKeyTarget();
     if (id === null || !handsOn.take(id)) return;
     benchKeys.on = true;
@@ -7282,6 +7411,11 @@ window.EPI_BOOT = (function () {
     if (k === "tab") {
       e.preventDefault();
       if (down && !e.repeat) { if (e.shiftKey) benchKeyTakeBack(); else benchKeyTab(); }
+      return true;
+    }
+    if (k === "e" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // E, the game's use key, does the next step too.
+      if (down && !e.repeat) benchKeyTab();
       return true;
     }
     if (k !== " " && k !== "w" && k !== "a" && k !== "s" && k !== "d" && k.indexOf("arrow") !== 0) return false;
@@ -7383,6 +7517,39 @@ window.EPI_BOOT = (function () {
     return true;
   }
 
+  // A press on the bench's glowing target, waiting to become a click or a drag.
+  let benchPress = null;
+  const BENCH_DRAG_PX = 6;
+  // Whether a ray hits what the next step is done with: the part, the vise handle, or the wrench.
+  function benchPressHits(tgt, ray) {
+    if (tgt === null) return false;
+    const over = handsOn.hover(ray);
+    if (over !== null && (over === tgt || ((tgt === "wrench" || tgt === "torque") && (over === "wrench" || over === "torque")))) return true;
+    const obj = cueTargetObject(tgt);
+    if (!obj) return false;
+    raycaster.ray.copy(ray);
+    return raycaster.intersectObject(obj, true).length > 0;
+  }
+  function benchPressMove(e) {
+    if (benchPress === null || e.pointerId !== benchPress.id) return false;
+    if (Math.hypot(e.clientX - benchPress.x, e.clientY - benchPress.y) < BENCH_DRAG_PX) return true;
+    // Moved: the player is working it by hand, from where the press began.
+    const p = benchPress;
+    benchPress = null;
+    if (handsOn.pointerDown(p.ray)) {
+      handsOnPointerId = e.pointerId;
+      handsOnLastX = p.x;
+      handsOnLastY = p.y;
+      try { renderer.domElement.setPointerCapture(e.pointerId); } catch (_) {}
+      renderer.domElement.style.cursor = "grabbing";
+      handsOn.pointerMove(handsOnRayFromEvent(e), e.clientX - p.x, e.clientY - p.y);
+      handsOnLastX = e.clientX;
+      handsOnLastY = e.clientY;
+    }
+    return true;
+  }
+  window.addEventListener("pointercancel", function (e) { if (benchPress !== null && e.pointerId === benchPress.id) benchPress = null; });
+
   // The packing bench at the ship station: the same hand as the workbench, on the box.
   function packRayFromEvent(e) { return handsOnRayFromEvent(e); }
   renderer.domElement.addEventListener("pointerdown", function (e) {
@@ -7427,6 +7594,16 @@ window.EPI_BOOT = (function () {
         if (e.pointerId !== handsOnPointerId || e.button === 2) handsOn.flip();
         return;
       }
+      if (e.button === 0 && benchPress === null && handsOnBenchLive() && !handsOnSettling() && !handsOn.isBusy()) {
+        // A press on what glows: a click does the whole step, a drag works it by hand (benchPressMove).
+        const tgt = benchKeyTarget();
+        const ray = handsOnRayFromEvent(e);
+        if (benchPressHits(tgt, ray)) {
+          benchPress = { id: e.pointerId, x: e.clientX, y: e.clientY, ray: ray.clone(), target: tgt };
+          cueIdle = 0;
+          return;
+        }
+      }
       if (e.button === 0 && handsOn.pointerDown(handsOnRayFromEvent(e))) {
         handsOnPointerId = e.pointerId;
         handsOnLastX = e.clientX;
@@ -7457,6 +7634,7 @@ window.EPI_BOOT = (function () {
 
   window.addEventListener("pointermove", function (e) {
     if (state.phase === "title" || factoryFloorActive || depotLotActive || pitchRoomActive) return;
+    if (benchPressMove(e)) return;
     benchCursorUv = (e.pointerType === "mouse" && e.target === renderer.domElement)
       ? { x: e.clientX / window.innerWidth, y: 1 - e.clientY / window.innerHeight }
       : null;
@@ -7596,6 +7774,13 @@ window.EPI_BOOT = (function () {
   renderer.domElement.addEventListener("mousemove", function (e) { viewZoom.setCursor(e.clientX, e.clientY); });
 
   window.addEventListener("pointerup", function (e) {
+    if (benchPress !== null && e.pointerId === benchPress.id) {
+      // Let go without moving: a click, so the whole step plays out.
+      const p = benchPress;
+      benchPress = null;
+      benchAutoStep(p.target);
+      return;
+    }
     if (endHandsOnPointer(e)) return;
     if (!dragging || factoryFloorActive || depotLotActive || pitchRoomActive) return;
     dragging = false;
@@ -9576,23 +9761,19 @@ window.EPI_BOOT = (function () {
     applyTimeOfDayLighting(state.timeOfDay !== "night");
     syncPartVisuals();
     updateHud();
-    // In Act 1 David reads the keys and the subtitle shows them, so there is no key card.
+    // In Act 1 the walking controls flash on screen once the player is first on foot (showControlsCard).
     if (!ACTS_LOCKED) HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"], ["Tab", "Console"]]);
     else if (HINT_KEYS_OK) {
       // Only once the player is on foot: not behind a loading screen, in a car seat (the prologue seats the player once
       // the lot has loaded), a close-up or a scripted shot, and steadily so for 1 s.
       const onFoot = function () { return cameraMode === "fp" && !FP.isFocused() && !hudCinematic && !document.body.classList.contains("epi-loading"); };
       let footSince = null;
-      keysHintPending = !hintVoiced("hint_keys");
       const keysWatch = GameTime.every(0.25, function () {
         if (!onFoot()) { footSince = null; return; }
         if (footSince === null) footSince = GameTime.now();
         if (GameTime.now() - footSince < 1) return;
         GameTime.cancel(keysWatch);
-        // The keys show at once; David reads them when he is next free (often after the intro lines).
-        showNotice(HINT_TEXT.hint_keys, 8, true);
-        keysHintOnFoot = onFoot;
-        queueHint("hint_keys", onFoot, null, true);
+        showControlsCard("walk");
       });
     }
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
@@ -9888,6 +10069,7 @@ window.EPI_BOOT = (function () {
       syncHandsOnBounds();
       settleLeft = Math.max(0, settleLeft - dt);
       if (cameraMode === "workbench") benchKeysUpdate(dt);
+      benchAutoUpdate(dt);
       handsOn.update(dt);
       if (packBench && cameraMode === "ship") { packKeysUpdate(dt); packBench.update(dt); }
       updateHandsGhost(dt);
@@ -9925,7 +10107,7 @@ window.EPI_BOOT = (function () {
       const idx = parseInt(animKeys[k], 10);
       const a = partAnims[idx];
       const m = partMeshes[idx];
-      if (!m || state.installedParts.indexOf(idx) === -1) {
+      if (!m || (!a.pre && state.installedParts.indexOf(idx) === -1)) {
         delete partAnims[idx];
         continue;
       }
@@ -9934,6 +10116,11 @@ window.EPI_BOOT = (function () {
       if (pose.done && a.onSeat) {
         a.onSeat();
         a.onSeat = null;
+      }
+      // A bolt run in snug (one click) is posed by its onSeat, one torque angle short, for the wrench.
+      if (pose.done && a.pre) {
+        delete partAnims[idx];
+        continue;
       }
       const seat = SIM.computeExplodedPosition(INSTALLED_OFFSETS[idx], EXPLODED_OFFSETS[idx] || SIM.BOM_PARTS[idx - 1].explodeVec, explodedAnim, getActiveExplodeScale());
       const rot = INSTALLED_ROTS[idx] || [0, 0, 0];
@@ -10680,6 +10867,17 @@ window.EPI_BOOT = (function () {
     },
     handsOn: {
       state: function () { return handsOn ? Object.assign(handsOn.getState(), { vise: viseClamp, cut: housingCut, focus: handsOnFocusAmt, settling: handsOnSettling(), outline: handsGhost.visible, cue: { target: benchKeyTarget(), glow: cueShells.visible ? +cueShellMat.uniforms.opacity.value.toFixed(3) : 0, outline: handsGhost.visible ? +handsGhostMat.opacity.toFixed(3) : 0, arrow: cueArrow.visible ? +cueArrowMat.opacity.toFixed(3) : 0, label: cueLabelIdx }, keys: { on: benchKeys.on, out: benchKeys.out, x: benchKeys.x, y: benchKeys.y } }) : null; },
+      // A point on what glows for the next step (for proof scripts that click it).
+      targetPoint: function () {
+        const t = benchKeyTarget();
+        if (t === null) return null;
+        let v;
+        if (typeof t === "number") { const m = partMeshes[t]; m.updateMatrixWorld(true); v = (partCentroids[t] || new THREE.Vector3()).clone().applyMatrix4(m.matrixWorld); }
+        else if (t === "vise") v = asmViseHandle.getWorldPosition(new THREE.Vector3());
+        else v = torqueWrench.localToWorld(new THREE.Vector3(0.032, 0.17, 0));
+        return [v.x, v.y, v.z];
+      },
+      auto: function () { return benchAuto ? benchAuto.kind : null; },
       screenOf: function (x, y, z) {
         const v = new THREE.Vector3(x, y, z).project(camera);
         return { x: (v.x + 1) * 0.5 * window.innerWidth, y: (1 - v.y) * 0.5 * window.innerHeight };
