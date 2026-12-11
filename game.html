@@ -6407,6 +6407,7 @@ window.EPI_BOOT = (function () {
       expectGarageAsset(part);
       loadPrologueShared(loader, file, function (gltf) {
         window.EPIPHANY_GARAGE_WORLD.attach(part, gltf, { THREE: THREE, scene: scene, renderer: renderer, interactables: interactables });
+        if (LOOKDEV && LOOKDEV.applyMaxAnisotropy) LOOKDEV.applyMaxAnisotropy(gltf.scene, renderer);
         if (part === "shell") {
           glbGarageShellLoaded = true;
           if (garageLighting) garageLighting.attachShell(gltf.scene);
@@ -9201,6 +9202,7 @@ window.EPI_BOOT = (function () {
     }).then(function (handle) {
       if (!handle) return;
       if (!titleLotWanted) { handle.dispose(); return; }
+      if (LOOKDEV && LOOKDEV.applyMaxAnisotropy) LOOKDEV.applyMaxAnisotropy(handle.root, renderer);
       titleLot = handle;
       // Plant spaces are lit against exposure 1.06 (epi-plant's calibration).
       if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: 1.06 });
@@ -9542,12 +9544,22 @@ window.EPI_BOOT = (function () {
       if (!plantActive) { handle.dispose(); return null; }
       plantSpace = handle;
       FP.setSpace({ collision: handle.collision, spawn: handle.spawn });
+      // Audit textures (max anisotropy, mipmaps, readable sharp-map define) and enrich PBR materials behind the
+      // loading screen before plantGate's gpuPrep runs, so the periodic AA texture audit and PBR rig sync never
+      // re-upload ImageBitmap textures or recompile shaders on a live visible frame after fade-in.
+      if (LOOKDEV && LOOKDEV.applyMaxAnisotropy) LOOKDEV.applyMaxAnisotropy(handle.root, renderer);
+      const pbrRig = lookdevPipeline && lookdevPipeline.pbrRig;
+      const pbrReady = pbrRig && pbrRig.whenTexturesReady ? pbrRig.whenTexturesReady() : Promise.resolve();
       // The crosshair's ray test runs every frame against the whole space. Without acceleration trees it tested
       // the merged plant meshes triangle by triangle, about half of each frame's main thread; they build here,
       // behind the loading screen, as the garage's do at boot.
       const occluderStart = performance.now();
-      return Promise.resolve(FP.prepareOccluders(handle.root)).then(function () {
-        plantOccluderMs[id] = Math.round(performance.now() - occluderStart);
+      return Promise.all([
+        Promise.resolve(FP.prepareOccluders(handle.root)).then(function () {
+          plantOccluderMs[id] = Math.round(performance.now() - occluderStart);
+        }),
+        Promise.resolve(pbrReady)
+      ]).then(function () {
         built = true;
         return plantActive && plantSpace === handle ? handle : null;
       }, function () { built = true; return handle; });
