@@ -124,11 +124,36 @@
       }
       return best;
     };
-    const distance = function (x, z) { return Math.min(sample(body, x, z), blockerDistance(x, z)); };
-    const headDistance = function (x, z) { return Math.min(sample(head, x, z), blockerDistance(x, z)); };
+    const staticDistance = function (x, z) { return Math.min(sample(body, x, z), blockerDistance(x, z)); };
+    // Dynamic circle/capsule colliders on top of the baked map (NPCs): { x, z, radius, moving?, dirX?, dirZ? }.
+    // Accepts an array or a function returning an array. Stationary colliders block and slide like walls;
+    // moving colliders nudge the player aside in open space and yield when a narrow doorway or wall would trap them.
+    const DEFAULT_DYNAMIC_RADIUS = 0.26;
+    let dynamicSource = null;
+    const getDynamics = function () {
+      if (!dynamicSource) return [];
+      const list = typeof dynamicSource === "function" ? dynamicSource() : dynamicSource;
+      return Array.isArray(list) ? list : [];
+    };
+    const dynRadius = function (c) { return Number.isFinite(c.radius) && c.radius > 0 ? c.radius : DEFAULT_DYNAMIC_RADIUS; };
+    const dynamicDistance = function (x, z, list, includeMoving) {
+      let best = Infinity;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.z) || (!includeMoving && c.moving)) continue;
+        const d = Math.hypot(x - c.x, z - c.z) - dynRadius(c);
+        if (d < best) best = d;
+      }
+      return best;
+    };
+    const distance = function (x, z) { return Math.min(staticDistance(x, z), dynamicDistance(x, z, getDynamics(), true)); };
+    const headDistance = function (x, z) { return Math.min(sample(head, x, z), blockerDistance(x, z), dynamicDistance(x, z, getDynamics(), true)); };
     // Replaces the moving obstacles. yaw turns the box's x half-extent from +x toward +z.
     const setBlockers = function (list) {
       blockers = (list || []).map(function (b) { return { x: b.x, z: b.z, hx: b.hx, hz: b.hz, c: Math.cos(b.yaw || 0), s: Math.sin(b.yaw || 0) }; });
+    };
+    const setDynamicColliders = function (fnOrList) {
+      dynamicSource = typeof fnOrList === "function" || Array.isArray(fnOrList) ? fnOrList : null;
     };
 
     const SLOP = 0.005;
@@ -141,32 +166,107 @@
         reach = flood(cellIndex(spawn.x, spawn.z), function (i) { return body[i] >= radius - cell * 0.5; });
       }
       const i = cellIndex(x, z);
-      return i >= 0 && reach[i] === 1 && distance(x, z) >= radius - SLOP;
+      const dyn = getDynamics();
+      return i >= 0 && reach[i] === 1 && Math.min(staticDistance(x, z), dynamicDistance(x, z, dyn, false)) >= radius - SLOP;
     };
 
-    // Moves p (x, z, vx, vz) by (dx, dz), sliding along obstacles. Never ends inside one.
+    // Moves p (x, z, vx, vz) by (dx, dz), sliding along obstacles. Never ends inside a wall or stationary NPC.
     const move = function (p, dx, dz, radius) {
       const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.03));
       const sx = dx / steps, sz = dz / steps, h = cell * 0.5;
-      for (let s = 0; s < steps; s++) {
-        let x = p.x + sx, z = p.z + sz;
-        let d = distance(x, z);
-        for (let it = 0; it < 4 && d < radius; it++) {
-          let gx = distance(x + h, z) - distance(x - h, z), gz = distance(x, z + h) - distance(x, z - h);
-          const gl = Math.hypot(gx, gz);
-          if (gl < 1e-6) break;
-          gx /= gl; gz /= gl;
-          x += gx * (radius - d); z += gz * (radius - d);
-          const vn = p.vx * gx + p.vz * gz;
-          if (vn < 0) { p.vx -= vn * gx; p.vz -= vn * gz; }
-          d = distance(x, z);
+      const dyn = getDynamics();
+      const resolveAt = function (x0, z0, vx0, vz0, includeMoving) {
+        let x = x0, z = z0, vx = vx0, vz = vz0;
+        for (let it = 0; it < 6; it++) {
+          let pushed = false;
+          for (let i = 0; i < dyn.length; i++) {
+            const c = dyn[i];
+            if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.z) || (!includeMoving && c.moving)) continue;
+            const need = radius + dynRadius(c);
+            const ox = x - c.x, oz = z - c.z, ol = Math.hypot(ox, oz);
+            if (ol >= need) continue;
+            let nx, nz;
+            const dLen = Number.isFinite(c.dirX) && Number.isFinite(c.dirZ) ? Math.hypot(c.dirX, c.dirZ) : 0;
+            if (ol > 1e-6) {
+              nx = ox / ol; nz = oz / ol;
+              // When a moving NPC approaches nearly head-on, bias the nudge toward the more open side so the
+              // player steps cleanly aside instead of being pushed straight down a corridor.
+              if (c.moving && dLen > 1e-4) {
+                const ux = c.dirX / dLen, uz = c.dirZ / dLen;
+                const ahead = ox * ux + oz * uz;
+                const cross = ox * uz - oz * ux;
+                if (ahead > 0 && Math.abs(cross) < need * 0.45) {
+                  const sideA = staticDistance(x - uz * 0.35, z + ux * 0.35);
+                  const sideB = staticDistance(x + uz * 0.35, z - ux * 0.35);
+                  const sign = sideA >= sideB ? 1 : -1;
+                  nx += -uz * sign * 0.55;
+                  nz += ux * sign * 0.55;
+                  const nl = Math.hypot(nx, nz);
+                  if (nl > 1e-6) { nx /= nl; nz /= nl; }
+                }
+              }
+            } else if (dLen > 1e-4) {
+              const ux = c.dirX / dLen, uz = c.dirZ / dLen;
+              const sideA = staticDistance(x - uz * 0.35, z + ux * 0.35);
+              const sideB = staticDistance(x + uz * 0.35, z - ux * 0.35);
+              const sign = sideA >= sideB ? 1 : -1;
+              nx = -uz * sign; nz = ux * sign;
+            } else {
+              nx = 1; nz = 0;
+            }
+            const push = need - ol;
+            x += nx * push; z += nz * push;
+            const vn = vx * nx + vz * nz;
+            if (vn < 0) { vx -= vn * nx; vz -= vn * nz; }
+            pushed = true;
+          }
+          const sd = staticDistance(x, z);
+          if (sd < radius) {
+            let gx = staticDistance(x + h, z) - staticDistance(x - h, z);
+            let gz = staticDistance(x, z + h) - staticDistance(x, z - h);
+            const gl = Math.hypot(gx, gz);
+            if (gl >= 1e-6) {
+              gx /= gl; gz /= gl;
+              x += gx * (radius - sd); z += gz * (radius - sd);
+              const vn = vx * gx + vz * gz;
+              if (vn < 0) { vx -= vn * gx; vz -= vn * gz; }
+              pushed = true;
+            }
+          }
+          if (!pushed) break;
         }
-        if (d < radius - SLOP) { p.vx = 0; p.vz = 0; return; }
-        p.x = x; p.z = z;
+        return { x: x, z: z, vx: vx, vz: vz };
+      };
+      for (let s = 0; s < steps; s++) {
+        const startStatDyn = dyn.length ? dynamicDistance(p.x, p.z, dyn, false) : Infinity;
+        const tx = p.x + sx, tz = p.z + sz;
+        const res = resolveAt(tx, tz, p.vx, p.vz, true);
+        const sd = staticDistance(res.x, res.z);
+        const statDyn = dyn.length ? dynamicDistance(res.x, res.z, dyn, false) : Infinity;
+        const movDyn = dyn.length ? dynamicDistance(res.x, res.z, dyn, true) : Infinity;
+        const statOk = statDyn >= radius - SLOP || (startStatDyn < radius - SLOP && statDyn >= startStatDyn - 1e-4);
+        if (sd >= radius - SLOP && statOk && movDyn >= radius - SLOP) {
+          p.x = res.x; p.z = res.z; p.vx = res.vx; p.vz = res.vz;
+          continue;
+        }
+        // If a moving NPC pinched the player against a wall or inside a narrow doorway, relax moving NPCs
+        // while keeping static walls and stationary NPCs solid so the player can never be trapped.
+        if (dyn.length) {
+          const res2 = resolveAt(tx, tz, p.vx, p.vz, false);
+          const sd2 = staticDistance(res2.x, res2.z);
+          const statDyn2 = dynamicDistance(res2.x, res2.z, dyn, false);
+          const statOk2 = statDyn2 >= radius - SLOP || (startStatDyn < radius - SLOP && statDyn2 >= startStatDyn - 1e-4);
+          if (sd2 >= radius - SLOP && statOk2) {
+            p.x = res2.x; p.z = res2.z; p.vx = res2.vx; p.vz = res2.vz;
+            continue;
+          }
+        }
+        p.vx = 0; p.vz = 0;
+        return;
       }
     };
 
-    return { data: data, spawn: spawn, cell: cell, distance: distance, headDistance: headDistance, canStand: canStand, move: move, setBlockers: setBlockers };
+    return { data: data, spawn: spawn, cell: cell, distance: distance, headDistance: headDistance, canStand: canStand, move: move, setBlockers: setBlockers, setDynamicColliders: setDynamicColliders };
   }
 
   // A plain rectangle of open floor, for when no collision data was built.
@@ -940,6 +1040,7 @@
       if (!space) space = {};
       doors.clear();
       next.setBlockers([]);
+      next.setDynamicColliders(null);
       ctl.setNav(next);
       api.nav = next;
       blend = 1;
@@ -1073,6 +1174,7 @@
     const api = {
       nav: nav,
       setSpace: setSpace,
+      setDynamicColliders: function (fnOrList) { api.nav.setDynamicColliders(fnOrList); },
       sitIn: sitIn,
       setDoor: setDoor,
       setDoorOpen: setDoorOpen,

@@ -434,3 +434,118 @@ test("one key press reaches one handler: the first that takes it stops the event
   assert.equal(none.handle(n), null);
   assert.ok(!n.stopped && !n.prevented, "a press nobody takes is left alone (browser shortcuts keep working)");
 });
+
+test("stationary dynamic NPC colliders block head-on walking and slide smoothly around the torso", () => {
+  const nav = FP.createNav(FP.roomCollision(-4, -4, 4, 4), { x: 0, z: 2 });
+  const ctl = FP.createController(nav);
+  const npcR = 0.26;
+  const npcs = [{ x: 0, z: 0, radius: npcR, moving: false }];
+  nav.setDynamicColliders(() => npcs);
+
+  assert.equal(nav.canStand(0, 0, R), false, "cannot stand inside a stationary NPC");
+  assert.equal(nav.canStand(0, 0.4, R), false, "cannot stand within combined body radii");
+  assert.equal(nav.canStand(0, 0.7, R), true, "can stand outside combined radii");
+
+  // Head-on walk toward stationary NPC at (0, 0) from (0, 2) facing -z (yaw 0).
+  assert.ok(ctl.setPose({ x: 0, z: 2, yaw: 0, pitch: 0 }));
+  walk(ctl, 1, 0, 3, 60, function (p) {
+    const d = Math.hypot(p.x - npcs[0].x, p.z - npcs[0].z);
+    assert.ok(d >= R + npcR - 0.006, "clipped into stationary NPC: center distance " + d.toFixed(3));
+  });
+  const stopped = ctl.getPose();
+  assert.ok(stopped.z > R + npcR - 0.01 && stopped.z < R + npcR + 0.05, "stops cleanly outside NPC body: z " + stopped.z.toFixed(3));
+
+  // Glancing walk offset in +x: slides around the NPC and continues past z = 0.
+  assert.ok(ctl.setPose({ x: 0.22, z: 1.5, yaw: 0, pitch: 0 }));
+  const slid = walk(ctl, 1, 0, 3, 60, function (p) {
+    const d = Math.hypot(p.x - npcs[0].x, p.z - npcs[0].z);
+    assert.ok(d >= R + npcR - 0.006, "clipped into NPC while sliding: " + d.toFixed(3));
+  });
+  assert.ok(slid.z < -0.5, "slides smoothly past the NPC instead of sticking: z " + slid.z.toFixed(3));
+
+  // Clearing dynamic colliders lets the player walk straight through (0, 0).
+  nav.setDynamicColliders(null);
+  assert.ok(ctl.setPose({ x: 0, z: 1.5, yaw: 0, pitch: 0 }));
+  const cleared = walk(ctl, 1, 0, 2, 60);
+  assert.ok(cleared.z < -0.5, "walks freely once dynamic colliders are cleared: z " + cleared.z.toFixed(3));
+});
+
+test("a moving NPC nudges a standing player aside in open space and never traps them in a narrow doorway", () => {
+  // 1. Open room: moving NPC approaches head-on along +x toward standing player at (0.8, 0).
+  const openNav = FP.createNav(FP.roomCollision(-4, -4, 4, 4), { x: 0, z: 0 });
+  const openCtl = FP.createController(openNav);
+  const npcR = 0.26;
+  const walker = { x: -0.5, z: 0, radius: npcR, moving: true, dirX: 1, dirZ: 0 };
+  openNav.setDynamicColliders(() => [walker]);
+  assert.ok(openCtl.setPose({ x: 0.8, z: 0, yaw: Math.PI / 2, pitch: 0 }));
+  for (let i = 0; i < 120; i++) {
+    walker.x += 1.2 / 60;
+    openCtl.step(1 / 60);
+  }
+  const nudged = openCtl.getPose();
+  assert.ok(Math.abs(nudged.z) > 0.2, "standing player is gently nudged sideways out of the walker's path: z " + nudged.z.toFixed(3));
+  assert.ok(openNav.distance(nudged.x, nudged.z) >= R - 0.006, "nudged player stays clear of walls and walker");
+
+  // 2. Narrow 1 m doorway (stubSpace): player and moving NPC meet directly inside the 1 m doorway jambs (x = -0.5..0.5, z = 0).
+  const doorNav = FP.createNav(stubSpace(), { x: 0, z: -1.2 });
+  const doorCtl = FP.createController(doorNav);
+  const dale = { x: 0, z: 0.45, radius: npcR, moving: true, dirX: 0, dirZ: -1 };
+  doorNav.setDynamicColliders(() => [dale]);
+  assert.ok(doorCtl.setPose({ x: 0, z: -0.55, yaw: Math.PI, pitch: 0 })); // facing +z directly through the doorway
+  doorCtl.setMove(1, 0);
+  for (let i = 0; i < 150; i++) {
+    dale.z -= 1.2 / 60;
+    // Aim toward the doorway target (0, 1.2) like a player walking through the door.
+    const cur = doorCtl.getPose();
+    if (cur.z < 1.0) doorCtl.setLook(yawToward(cur.x, cur.z, 0, 1.2), 0);
+    doorCtl.step(1 / 60);
+    const p = doorCtl.getPose();
+    // Static walls remain solid even while passing Dale in the doorway.
+    doorNav.setDynamicColliders(null);
+    const wallDist = doorNav.distance(p.x, p.z);
+    doorNav.setDynamicColliders(() => [dale]);
+    assert.ok(wallDist >= R - 0.006, "player pushed into doorway wall: " + wallDist.toFixed(3));
+  }
+  doorCtl.setMove(0, 0);
+  const through = doorCtl.getPose();
+  assert.ok(through.z > 0.8, "moving NPC in a narrow doorway never traps the player: z " + through.z.toFixed(3));
+
+  // 2b. Standing directly inside the 1 m doorway while a moving NPC walks through it: never pushed into wall or frozen.
+  const standNav = FP.createNav(stubSpace(), { x: 0, z: -1.2 });
+  const standCtl = FP.createController(standNav);
+  const dalePass = { x: 0, z: 0.7, radius: npcR, moving: true, dirX: 0, dirZ: -1 };
+  standNav.setDynamicColliders(() => [dalePass]);
+  assert.ok(standCtl.setPose({ x: 0, z: 0, yaw: Math.PI, pitch: 0 }));
+  for (let i = 0; i < 90; i++) {
+    dalePass.z -= 1.2 / 60;
+    standCtl.step(1 / 60);
+    const p = standCtl.getPose();
+    standNav.setDynamicColliders(null);
+    const wallDist = standNav.distance(p.x, p.z);
+    standNav.setDynamicColliders(() => [dalePass]);
+    assert.ok(wallDist >= R - 0.006, "standing player in doorway pushed into wall: " + wallDist.toFixed(3));
+  }
+  // After Dale passes through the doorway, the player can immediately walk freely through the doorway into the next room.
+  const mid = standCtl.getPose();
+  standCtl.setLook(yawToward(mid.x, mid.z, 0, 0), 0);
+  walk(standCtl, 1, 0, 0.8, 60);
+  const mid2 = standCtl.getPose();
+  standCtl.setLook(yawToward(mid2.x, mid2.z, 0, 1.2), 0);
+  const afterPass = walk(standCtl, 1, 0, 1.5, 60);
+  assert.ok(afterPass.z > 0.8, "player is free to walk after moving NPC passes through doorway: z " + afterPass.z.toFixed(3));
+
+  // 3. If a moving NPC stops while overlapping a player near a wall, the player can still walk out and escape.
+  const cornerNav = FP.createNav(stubSpace(), { x: 0, z: -1.2 });
+  const cornerCtl = FP.createController(cornerNav);
+  const stuckNpc = { x: 0.25, z: -0.25, radius: npcR, moving: false };
+  cornerNav.setDynamicColliders(() => [stuckNpc]);
+  assert.ok(cornerCtl.setPose({ x: 0, z: -1.2, yaw: 0, pitch: 0 }));
+  // Simulate NPC stopping close to player against the dividing wall.
+  cornerNav.setDynamicColliders(null);
+  assert.ok(cornerCtl.setPose({ x: 0.1, z: -0.35, yaw: Math.PI, pitch: 0 }));
+  cornerNav.setDynamicColliders(() => [stuckNpc]);
+  // Turn away toward -z (yaw 0) and walk clear.
+  cornerCtl.setLook(0, 0);
+  const escaped = walk(cornerCtl, 1, 0, 1.5, 60);
+  assert.ok(escaped.z < -1.0, "player can always walk away from an accidental overlap: z " + escaped.z.toFixed(3));
+});

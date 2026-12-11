@@ -402,7 +402,7 @@ body.workbenchActive #controlsCard.ccSmall { bottom: 5vh; }
 #controlsCard.ccSmall .ccKeys { gap: 5px; }
 #controlsCard.ccSmall .ccMouse { width: 22px; height: 32px; }
 #controlsCard.ccSmall .ccItem > span { font-size: 12.5px; }
-body.fpPaused #controlsCard, body.fpSettingsOpen #controlsCard, body.epiCinematic #controlsCard { visibility: hidden; }
+body.fpPaused #controlsCard, body.fpSettingsOpen #controlsCard, body.epiCinematic #controlsCard, body.epiProShot #controlsCard { visibility: hidden; }
 
 #noticeLine {
   max-width: min(640px, 100%);
@@ -3098,9 +3098,36 @@ window.EPI_BOOT = (function () {
       '<div class="ccItem"><div class="ccKeys"><kbd class="ccKey">E</kbd><kbd class="ccKey ccWide">Tab</kbd></div><span>Fit it with the keys</span></div>'
   };
   let controlsCardTimer = null;
+  let controlsCardActive = null;
+  let controlsCardWatch = null;
+  const controlsCardShown = {};
+  function controlsCardBlocked(kind) {
+    if (hudCinematic || customCamOverride || act1CloseUp) return true;
+    if (document.body.classList.contains("epi-loading") || document.body.classList.contains("epiProShot")) return true;
+    if (kind === "walk" && (cameraMode !== "fp" || FP.isFocused())) return true;
+    if (kind === "bench" && cameraMode !== "workbench") return true;
+    if (state.phase === "prologue") {
+      if (state.prologue && state.prologue.phase !== "lot") return true;
+      if (prologueRt && prologueRt.blocksControlsCard && prologueRt.blocksControlsCard()) return true;
+      if (AudioMgr.isVoicePlaying()) return true;
+      const subEl = document.getElementById("subtitleBar");
+      if (subEl && !subEl.classList.contains("hidden")) return true;
+    }
+    return false;
+  }
+  function hideControlsCard() {
+    if (controlsCardTimer) { GameTime.cancel(controlsCardTimer); controlsCardTimer = null; }
+    controlsCardActive = null;
+    const el = document.getElementById("controlsCard");
+    if (el) {
+      el.classList.remove("ccIn", "ccOut");
+      el.classList.add("hidden");
+    }
+  }
   function showControlsCard(kind) {
     const id = "card_" + kind;
-    if (!CONTROL_CARDS[kind] || hintVoiced(id)) return;
+    if (!CONTROL_CARDS[kind] || controlsCardShown[id] || hintVoiced(id) || controlsCardBlocked(kind)) return false;
+    controlsCardShown[id] = true;
     state = SIM.markHintVoiced(state, id);
     saveState();
     const el = document.getElementById("controlsCard");
@@ -3109,13 +3136,15 @@ window.EPI_BOOT = (function () {
     el.classList.remove("hidden", "ccOut");
     void el.offsetWidth;
     el.classList.add("ccIn");
+    controlsCardActive = kind;
     AudioMgr.playSfx("sfx_ui_keycap");
     if (controlsCardTimer) GameTime.cancel(controlsCardTimer);
     controlsCardTimer = GameTime.after(6, function () {
       el.classList.remove("ccIn");
       el.classList.add("ccOut");
-      controlsCardTimer = GameTime.after(0.6, function () { el.classList.add("hidden"); controlsCardTimer = null; });
+      controlsCardTimer = GameTime.after(0.6, function () { el.classList.add("hidden"); controlsCardTimer = null; controlsCardActive = null; });
     });
+    return true;
   }
   function hideSubtitle() {
     if (subtitleTimer) { GameTime.cancel(subtitleTimer); subtitleTimer = null; }
@@ -9825,6 +9854,8 @@ window.EPI_BOOT = (function () {
   // Start / Resume Buttons (NO narration on menu click; narration begins strictly inside Act 1 garage scene!)
   function beginSession(loadedCampaign) {
     stopTitleLot();
+    if (controlsCardWatch) { GameTime.cancel(controlsCardWatch); controlsCardWatch = null; }
+    hideControlsCard();
     AudioMgr.playSfx("sfx_metal_pick");
     if (ACTS_LOCKED || !loadedCampaign || !loadedCampaign.activeScene || loadedCampaign.activeScene === "garage") {
       startGarageSession();
@@ -9850,18 +9881,25 @@ window.EPI_BOOT = (function () {
     syncPartVisuals();
     updateHud();
     // In Act 1 the walking controls flash on screen once the player is first on foot (showControlsCard).
+    Object.keys(controlsCardShown).forEach(function (k) { delete controlsCardShown[k]; });
     if (!ACTS_LOCKED) HUD.hintOnce("garage", document.querySelector("#hud .epiR-bl"), [["W A S D", "Move"], ["Mouse", "Look"], ["E", "Use"], ["Esc", "Pause"], ["Tab", "Console"]]);
     else if (HINT_KEYS_OK) {
-      // Only once the player is on foot: not behind a loading screen, in a car seat (the prologue seats the player once
-      // the lot has loaded), a close-up or a scripted shot, and steadily so for 1 s.
-      const onFoot = function () { return cameraMode === "fp" && !FP.isFocused() && !hudCinematic && !document.body.classList.contains("epi-loading"); };
+      // Only once the player is on foot: not behind a loading screen, in a car seat, in a close-up/scripted shot,
+      // or during any prologue dialog/talk/speech beat, and steadily so for 1 s.
       let footSince = null;
-      const keysWatch = GameTime.every(0.25, function () {
-        if (!onFoot()) { footSince = null; return; }
+      controlsCardWatch = GameTime.every(0.25, function () {
+        if (controlsCardShown.card_walk || hintVoiced("card_walk")) {
+          GameTime.cancel(controlsCardWatch);
+          controlsCardWatch = null;
+          return;
+        }
+        if (controlsCardBlocked("walk")) { footSince = null; return; }
         if (footSince === null) footSince = GameTime.now();
         if (GameTime.now() - footSince < 1) return;
-        GameTime.cancel(keysWatch);
-        showControlsCard("walk");
+        if (showControlsCard("walk")) {
+          GameTime.cancel(controlsCardWatch);
+          controlsCardWatch = null;
+        }
       });
     }
     if (window.EPIPHANY_ACT2_UI) window.EPIPHANY_ACT2_UI.syncGarageCrew3D(state);
@@ -10431,6 +10469,8 @@ window.EPI_BOOT = (function () {
     }
 
     if (act1rt) act1rt.update(dt, elapsed);
+    // Immediately dismiss any active controls card if a dialog, story beat, speech, close-up or loading screen starts.
+    if (controlsCardActive && controlsCardBlocked(controlsCardActive)) hideControlsCard();
     // Wayfinding: the destination of the walking step (the prologue's, or the garage start's) in first person.
     if (wayfind) {
       const src = prologueRt || act1rt;

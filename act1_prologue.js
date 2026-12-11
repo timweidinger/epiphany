@@ -99,6 +99,8 @@
     function yawTo(from, to) { return Math.atan2(-(to.x - from.x), -(to.z - from.z)); }
     const PLANT = function () { return window.__EPIPHANY__ && window.__EPIPHANY__.plant; };
     function leaveSpace() {
+      if (local.clockFocus) { local.clockFocus = false; if (FP() && FP().isFocused()) FP().exitFocus(); }
+      if (FP() && FP().setDynamicColliders) FP().setDynamicColliders(null);
       if (!space) return;
       if (space.plant) PLANT().exit(); else space.mount.dispose();
       K.scene.remove(space.props);
@@ -118,6 +120,7 @@
         space = { id: id, mount: m, props: props, plant: plant, real: plant && !m.standIn, at: runT };
         if (!plant) FP().setSpace({ collision: m.collision, spawn: m.spawn });
         try { BUILD[id](props); } catch (e) { console.error("[prologue] building " + id + ": " + (e && e.stack || e)); }
+        if (FP() && FP().setDynamicColliders) FP().setDynamicColliders(getPeopleColliders);
         if (then && g === gen) then();
       };
       // The game's space table mounts epi-plant's model where plant_3d.js has one, and the stand-in otherwise.
@@ -276,7 +279,34 @@
       extra_d: { node: "worker_machinist_young", scale: 0.99, tint: 0x90a0c8 }
     };
     const FABRIC = /flannel|shirt|jacket|hoodie|canvas|cargo|pants|vest/;
+    const NPC_RADIUS = 0.26;
     const people = []; // every figure in the current space
+    const npcColliders = [];
+    const tmpNpcPos = new THREE.Vector3();
+    function isShownObj(o) { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; }
+    // Live capsule colliders for all visible NPCs in the active space (fed to fp_controls.js).
+    function getPeopleColliders() {
+      npcColliders.length = 0;
+      if (!space) return npcColliders;
+      for (let i = 0; i < people.length; i++) {
+        const g = people[i];
+        if (!g || !g.parent || !isShownObj(g)) continue;
+        g.getWorldPosition(tmpNpcPos);
+        npcColliders.push({
+          x: tmpNpcPos.x,
+          z: tmpNpcPos.z,
+          radius: NPC_RADIUS,
+          moving: !!g.userData.walking,
+          dirX: g.userData.dirX || 0,
+          dirZ: g.userData.dirZ || 0
+        });
+      }
+      if (local.linda && people.indexOf(local.linda) === -1 && local.linda.parent && isShownObj(local.linda)) {
+        local.linda.getWorldPosition(tmpNpcPos);
+        npcColliders.push({ x: tmpNpcPos.x, z: tmpNpcPos.z, radius: NPC_RADIUS, moving: false, dirX: 0, dirZ: 0 });
+      }
+      return npcColliders;
+    }
     const crewRoot = function () { return ctx.crew ? ctx.crew() : null; };
     function figure(parent, who, at, yaw) {
       const g = new THREE.Group(); g.name = "prologue_" + who; parent.add(g);
@@ -577,6 +607,31 @@
       FP().sitIn(local.lotSeat, node("plant_lot_player_stand"), { instant: !!instant });
     }
 
+    // After changing at the locker (or resuming at clock_in), stand at the locker stand point facing down the aisle
+    // toward the locker room exit, level (pitch 0).
+    function poseAfterLockerChange() {
+      if (!node("plant_entrance_locker_stand")) return;
+      const st = wp("plant_entrance_locker_stand");
+      const ex = node("plant_entrance_locker_room_exit") ? wp("plant_entrance_locker_room_exit") : wp("plant_entrance_time_clock");
+      FP().setPose({ x: st.x, z: st.z, yaw: yawTo(st, ex), pitch: 0 });
+    }
+    // Straight-on stand point in front of the time clock display, along the display's outward normal into the corridor.
+    function clockStand(dist) {
+      const disp = node("plant_entrance_time_clock_display") ? wp("plant_entrance_time_clock_display") : wp("plant_entrance_time_clock");
+      const body = wp("plant_entrance_time_clock");
+      let nx = disp.x - body.x, nz = disp.z - body.z;
+      const nLen = Math.hypot(nx, nz);
+      if (nLen > 1e-4) { nx /= nLen; nz /= nLen; }
+      else {
+        const sp = space && space.mount && space.mount.spawn;
+        const sx = sp ? sp.x - disp.x : 0, sz = sp ? sp.z - disp.z : 1;
+        const sLen = Math.hypot(sx, sz);
+        if (sLen > 1e-4) { nx = sx / sLen; nz = sz / sLen; } else { nx = -1; nz = 0; }
+      }
+      const d = dist || 0.78;
+      return { x: disp.x + nx * d, y: disp.y, z: disp.z + nz * d, disp: disp, nx: nx, nz: nz };
+    }
+
     // resume: the phase was loaded from a save (or the prologue just started), so the player starts at its space.
     function enterPhase(id, resume) {
       phase = id;
@@ -596,12 +651,11 @@
       } else if (id === "clock_in") {
         // Changed, in the same hallway: only the clock's time moves on (a resumed save mounts the hallway).
         clockText = hhmm(ctx.getState().clockMin);
+        local.clocking = false;
         if (!resume && space && space.id === "plant_entrance") drawClock();
         else enterSpace("plant_entrance", function () {
-          // A resumed save starts where the change left him: at his locker (epi-plant's mark), not at the lot door.
-          if (!node("plant_entrance_locker_stand")) return;
-          const st = wp("plant_entrance_locker_stand"), ck = wp("plant_entrance_time_clock");
-          FP().setPose({ x: st.x, z: st.z, yaw: yawTo(st, ck), pitch: 0 });
+          // A resumed save starts where the change left him: at his locker facing the aisle exit, pitch 0.
+          poseAfterLockerChange();
         });
       } else if (isPress(id)) {
         // Three short runs; the cut between runs is the fade the last bracket starts (the clock jumps under it).
@@ -666,8 +720,11 @@
       let i = 0;
       p.userData.walking = true; p.userData.faceYaw = undefined;
       (function leg() {
-        if (i >= pts.length) { p.userData.walking = false; stride(p, 0, 0); if (done) done(); return; }
+        if (i >= pts.length) { p.userData.walking = false; p.userData.dirX = 0; p.userData.dirZ = 0; stride(p, 0, 0); if (done) done(); return; }
         const from = p.position.clone(), to = pts[i++], dist = from.distanceTo(to), sec = Math.max(0.2, dist / speed);
+        const hdist = Math.hypot(to.x - from.x, to.z - from.z);
+        p.userData.dirX = hdist > 1e-4 ? (to.x - from.x) / hdist : 0;
+        p.userData.dirZ = hdist > 1e-4 ? (to.z - from.z) / hdist : 0;
         p.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
         tween(sec, function (k) { p.position.lerpVectors(from, to, k); p.position.y = Math.abs(Math.sin(k * sec * 6)) * 0.03; stride(p, k * sec * 6, 0.35); }, leg);
       })();
@@ -710,9 +767,13 @@
       sitLot(false);
       later(1.2, function () { fadeOut(function () { advance("to_car"); }); });
     });
-    item("plant_entrance_time_clock", "Time clock", function () { return phase === "clock_in"; }, function () {
+    item("plant_entrance_time_clock", "Time clock", function () { return phase === "clock_in" && !local.clocking; }, function () {
+      local.clocking = true;
+      const cs = clockStand(0.75);
+      FP().enterFocus(new THREE.Vector3(cs.x, cs.disp.y + 0.03, cs.z), cs.disp, { blendSec: 0.25, exitKeys: false });
+      local.clockFocus = true;
       clockText = "IN " + hhmm(ctx.getState().clockMin); drawClock(); K.blip(1800, 1800, 0.08, 0.05, "square");
-      later(0.8, function () { advance("clock_in"); });
+      later(0.85, function () { advance("clock_in"); });
     });
     item("plant_entrance_locker", "Locker", function () { return (phase === "locker_room" && local.talkDone && !local.changing) || (phase === "clear_locker" && !local.bagged); }, function () {
       const pv = local.lockerPivot;
@@ -725,6 +786,7 @@
             pv.rotation.y = h;
             const clothes = node("plant_entrance_locker_clothes"); if (clothes) clothes.visible = false; // he has them on
             Object.keys(local.people || {}).forEach(function (k) { local.people[k].visible = false; });
+            poseAfterLockerChange();
             advance("locker_room");
             later(0.9, fadeIn);
           });
@@ -1091,19 +1153,49 @@
       // Puts the player at the nearest open spot within 1.6 m of a node, facing it, as a player walking up would.
       approach: function (name) {
         if (!node(name)) return "no_node";
+        if (name === "plant_entrance_time_clock" || name === "plant_entrance_time_clock_display") {
+          const cs = clockStand(0.8);
+          if (FP().setPose({ x: cs.x, z: cs.z, yaw: yawTo(cs, cs.disp), pitch: 0 })) {
+            const p = FP().getPose();
+            FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(cs.disp.x - p.eyeX), -(cs.disp.z - p.eyeZ)), pitch: Math.atan2(cs.disp.y - p.eyeY, Math.hypot(cs.disp.x - p.eyeX, cs.disp.z - p.eyeZ)) });
+            return "ok";
+          }
+        }
+        if (name === "plant_entrance_locker" && node("plant_entrance_locker_stand")) {
+          const st = wp("plant_entrance_locker_stand"), lk = wp("plant_entrance_locker");
+          const ty = lk.y < 0.35 ? 1.45 : lk.y;
+          if (FP().setPose({ x: st.x, z: st.z, yaw: yawTo(st, lk), pitch: 0 })) {
+            const p = FP().getPose();
+            FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(lk.x - p.eyeX), -(lk.z - p.eyeZ)), pitch: Math.atan2(ty - p.eyeY, Math.hypot(lk.x - p.eyeX, lk.z - p.eyeZ)) });
+            return "ok";
+          }
+        }
         const v = wp(name);
+        const ty = v.y < 0.35 ? 1.35 : v.y;
         for (let r = 0.35; r <= 1.6; r += 0.1) for (let i = 0; i < 24; i++) {
           const a = i / 24 * Math.PI * 2, x = v.x + Math.cos(a) * r, z = v.z + Math.sin(a) * r;
           if (FP().setPose({ x: x, z: z, yaw: Math.atan2(-(v.x - x), -(v.z - z)), pitch: 0 })) {
             const p = FP().getPose();
-            FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(v.x - p.eyeX), -(v.z - p.eyeZ)), pitch: Math.atan2(v.y - p.eyeY, Math.hypot(v.x - p.eyeX, v.z - p.eyeZ)) });
+            FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(v.x - p.eyeX), -(v.z - p.eyeZ)), pitch: Math.atan2(ty - p.eyeY, Math.hypot(v.x - p.eyeX, v.z - p.eyeZ)) });
             return "ok";
           }
         }
         return "blocked";
       },
+      // Straight-on stand point for props that have one (used by proofs).
+      standPoint: function (name) {
+        if (name === "plant_entrance_time_clock" || name === "plant_entrance_time_clock_display") {
+          const cs = clockStand(0.8);
+          return { x: cs.x, y: cs.y, z: cs.z };
+        }
+        if (name === "plant_entrance_locker" && node("plant_entrance_locker_stand")) {
+          const st = wp("plant_entrance_locker_stand");
+          return { x: st.x, y: st.y, z: st.z };
+        }
+        return null;
+      },
       // Turns the player toward a node, as the player's own look would.
-      lookAt: function (name) { const v = wp(name), p = FP().getPose(); FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(v.x - p.eyeX), -(v.z - p.eyeZ)), pitch: Math.atan2(v.y - p.eyeY, Math.hypot(v.x - p.eyeX, v.z - p.eyeZ)) }); return "ok"; }
+      lookAt: function (name) { const v = wp(name), ty = v.y < 0.35 ? 1.35 : v.y, p = FP().getPose(); FP().setPose({ x: p.x, z: p.z, yaw: Math.atan2(-(v.x - p.eyeX), -(v.z - p.eyeZ)), pitch: Math.atan2(ty - p.eyeY, Math.hypot(v.x - p.eyeX, v.z - p.eyeZ)) }); return "ok"; }
     };
     // Wayfinding (act1_wayfind.js): what the step wants the player to reach, the place's name, and the step's line
     // as the stall hint. A node with meshes is cued itself; an empty one gets its E target or a door-sized marker.
@@ -1155,7 +1247,12 @@
     }
     // True while the player is in a space the game's own gates do not know: a stand-in room.
     const ownsView = function () { return alive && !!(space && !space.plant); };
-    return { update: update, dispose: dispose, view: view, ownsView: ownsView, wayTarget: wayTarget, cameraOverride: cameraOverride, focusDistance: focusDistance, inShot: function () { return !!shot; }, isAlive: function () { return alive; } };
+    // True whenever the keycap controls card must stay hidden (any prologue phase past the initial lot walk, or any
+    // active dialog, talk, speech, change fade, or scripted close-up shot).
+    const blocksControlsCard = function () {
+      return !alive || phase !== "lot" || !!shot || !!local.changing || !!local.talkStarted || !!local.speech;
+    };
+    return { update: update, dispose: dispose, view: view, ownsView: ownsView, wayTarget: wayTarget, cameraOverride: cameraOverride, focusDistance: focusDistance, inShot: function () { return !!shot; }, blocksControlsCard: blocksControlsCard, isAlive: function () { return alive; } };
   }
 
   window.EPIPHANY_PROLOGUE = { create: create };
