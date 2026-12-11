@@ -549,3 +549,64 @@ test("a moving NPC nudges a standing player aside in open space and never traps 
   const escaped = walk(cornerCtl, 1, 0, 1.5, 60);
   assert.ok(escaped.z < -1.0, "player can always walk away from an accidental overlap: z " + escaped.z.toFixed(3));
 });
+
+test("station look-around keeps #fpLookHint hidden while still allowing click-to-look on the canvas", () => {
+  const listeners = { doc: {}, win: {}, canvas: {} };
+  const add = (bag) => (ev, fn) => { (bag[ev] = bag[ev] || []).push(fn); };
+  const bodyClasses = new Set();
+  const appended = [];
+  let lockRequests = 0;
+  const canvas = {
+    ownerDocument: null,
+    addEventListener: add(listeners.canvas),
+    requestPointerLock: () => { lockRequests++; }
+  };
+  const doc = {
+    pointerLockElement: null,
+    body: {
+      appendChild: (el) => { appended.push(el); return el; },
+      classList: {
+        contains: (c) => bodyClasses.has(c),
+        toggle: (c, on) => { const v = on === undefined ? !bodyClasses.has(c) : !!on; if (v) bodyClasses.add(c); else bodyClasses.delete(c); return v; }
+      }
+    },
+    createElement: (tag) => ({ tagName: tag, id: "", textContent: "", style: { cssText: "", display: "" } }),
+    addEventListener: add(listeners.doc),
+    exitPointerLock: () => { doc.pointerLockElement = null; },
+    defaultView: {
+      addEventListener: add(listeners.win),
+      matchMedia: () => ({ matches: false }),
+      localStorage: { getItem: () => null, setItem: () => {} }
+    }
+  };
+  canvas.ownerDocument = doc;
+  const T = {
+    Vector3: class V3 { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } copy(v) { return this.set(v.x, v.y, v.z); } add(v) { this.x += v.x; this.y += v.y; this.z += v.z; return this; } sub(v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; } applyQuaternion() { return this; } },
+    Quaternion: class Q { copy() { return this; } multiply() { return this; } invert() { return this; } setFromAxisAngle() { return this; } setFromEuler() { return this; } setFromRotationMatrix() { return this; } slerpQuaternions() { return this; } },
+    Euler: class E { set() { return this; } },
+    Matrix4: class M4 { lookAt() { return this; } },
+    Ray: class Ray {},
+    Box3: class Box3 {},
+    Sphere: class Sphere {},
+    Raycaster: class RC { constructor() { this.ray = { origin: { set() {} }, direction: { set() {} } }; } setFromCamera() {} intersectObjects() { return []; } },
+    Vector2: class V2 {}
+  };
+  const cam = { position: new T.Vector3(), quaternion: new T.Quaternion(), up: new T.Vector3(0, 1, 0), updateMatrixWorld() {} };
+  const ctl = FP.createGarageControls({
+    THREE: T,
+    camera: cam,
+    canvas: canvas,
+    scene: {},
+    fallbackBox: [-2, -2, 2, 2],
+    getTargets: () => [],
+    keyDispatch: true
+  });
+  const hint = appended.find((el) => el.id === "fpLookHint");
+  assert.ok(hint, "fpLookHint element created");
+  ctl.setMode(false);
+  ctl.beginStationLook(0.6, 0.4);
+  assert.equal(hint.style.display, "none", "station view must not show 'Click to look around' over the dyno glass");
+  ctl.applyStationLook(cam);
+  for (const fn of listeners.canvas.mousedown || []) fn({ button: 0 });
+  assert.equal(lockRequests, 1, "clicking the canvas in station view still requests pointer lock");
+});

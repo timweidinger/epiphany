@@ -792,7 +792,7 @@
     function refreshHint() {
       const free = active && !focused && !engaged();
       const clickHint = keyMode && !locked && !touchMode && active && !focused && performance.now() < clickHintUntilMs;
-      hint.style.display = free || clickHint || (!!station && !locked && !touchMode) ? "block" : "none";
+      hint.style.display = free || clickHint ? "block" : "none";
       doc.body.classList.toggle("fpLookFree", free || (active && focused && !focusKeepsLook));
       // The player released the mouse (Esc) in first person: the page shows its settings panel and pauses.
       if (free !== doc.body.classList.contains("fpPaused")) {

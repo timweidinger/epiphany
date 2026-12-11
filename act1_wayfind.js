@@ -1,8 +1,7 @@
 /*
  * Wayfinding for Act 1's walking scenes (Tim: "Need it to be more obvious on how to get to places.").
  * The current destination gets a cyan rim and a faint cyan tint with a slow pulse (the bench cue's shell, in cyan;
- * the tint shows a door that sits flush in its wall, where a rim cannot). Within 30 m, a faint
- * cyan ghost of its bounds also shows wherever something else stands in front of it (through walls).
+ * the tint shows a door that sits flush in its wall, where a rim cannot).
  * The arrow is the main cue (Tim: "it should have an arrow pointing where to go."): until the player reaches the
  * destination, a cyan arrow floats above it pointing down, gently bobbing, or, while it is off screen, sits at the
  * screen edge pointing toward it. A line under the task word names the place. After 20 s without progress the
@@ -17,9 +16,10 @@
   const XRAY_M = 30, NEAR_M = 3.5, ARRIVE_M = 2.0, LOOK_COS = Math.cos(0.35), HINT_SEC = 20, PROGRESS_M = 1.5;
 
   // Pure. dist: meters to the destination; cos: how squarely the camera faces it. show: the outline, until the player
-  // is close and looking; arrow: until the player has reached it (within E reach, ARRIVE_M).
+  // is close and looking; xray: disabled so translucent bounding cubes never slice through vehicles or nearby props;
+  // arrow: until the player has reached it (within E reach, ARRIVE_M).
   function decide(dist, cos) {
-    return { show: !(dist < NEAR_M && cos > LOOK_COS), xray: dist < XRAY_M, arrow: !(dist < ARRIVE_M) };
+    return { show: !(dist < NEAR_M && cos > LOOK_COS), xray: false, arrow: !(dist < ARRIVE_M) };
   }
   // Pure. The stall clock for one destination (key): getting PROGRESS_M closer than ever restarts it, and the hint
   // shows once per destination after HINT_SEC.
@@ -72,6 +72,7 @@
     const ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), ghostMat);
     ghost.add(new THREE.LineSegments(new THREE.EdgesGeometry(ghost.geometry), ghostLineMat));
     ghost.name = "act1_wayfind_ghost"; ghost.renderOrder = 4; ghost.children[0].renderOrder = 4;
+    ghost.visible = false;
     ctx.scene.add(ghost);
     let srcKey = "", key = null, fade = 0, xray = 0, st = null, hintText = null, hintDue = false, boxAt = -1;
     const box = new THREE.Box3(), center = new THREE.Vector3(), size = new THREE.Vector3(), camDir = new THREE.Vector3(), tmp = new THREE.Vector3();

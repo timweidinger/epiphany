@@ -915,7 +915,7 @@ body.fpPaused #controlsCard, body.fpSettingsOpen #controlsCard, body.epiCinemati
   user-select: none;
 }
 body.fpPaused #fpSettings, body.fpSettingsOpen #fpSettings { display: block; }
-body.fpPaused #fpLookHint { display: none !important; }
+body.fpPaused #fpLookHint, body.stationActive #fpLookHint, body.workbenchActive #fpLookHint { display: none !important; }
 #fpSettings h2 {
   margin: 0 0 10px;
   font: 600 10px/1 var(--font-mono);
@@ -1410,7 +1410,8 @@ body.actsLocked #partSpecCard { display: none !important; }
 body.actsLocked #benchPanel .stationKeys, body.actsLocked #subtitleBar, body.actsLocked #noticeLine { transition: opacity 0.3s ease; }
 body:not(.benchGrab) #benchPanel .stationKeys .kHeld, body:not(.benchReversed) #benchPanel .stationKeys .kTurn,
 body:not(.benchOut) #benchPanel .stationKeys .kOut, body.benchOut #benchPanel .stationKeys .kHeld,
-body.benchGrab #benchPanel .stationKeys .kFree { display: none; }
+body.benchGrab #benchPanel .stationKeys .kFree,
+#benchPanel[data-assembled="1"] .stationKeys .kFit { display: none; }
 body.actsLocked.benchGrab.workbenchActive #subtitleBar, body.actsLocked.benchGrab.workbenchActive #noticeLine { opacity: 0.35; }
 @media (min-width: 700px) {
   body.actsLocked:has(#benchPanel:not(.hidden)) { --epi-dock-cw: 0px; --epi-dock-gap: 0px; }
@@ -1421,12 +1422,12 @@ body:has(#hud .epiNav.open) #fpLookHint,
 body:has(#hud .epiNav.open) #fpSettings { display: none !important; }
 /* Act 1 task word: one quiet word for the current task, crossfaded on change, brighter when the player stalls. */
 #taskWord { display: none; }
-body.actsLocked #taskWord { display: block; position: fixed; top: calc(var(--epi-pad) + 10px); left: 50%; transform: translateX(-50%); padding-left: 0.34em; pointer-events: none; white-space: nowrap; font: 300 15px/1 var(--font-ui, 'Inter', system-ui, sans-serif); letter-spacing: 0.34em; text-transform: uppercase; color: rgba(244, 238, 226, 0.7); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55); transition: opacity 0.3s ease, color 0.6s ease; }
+body.actsLocked #taskWord { display: block; position: fixed; top: calc(var(--epi-pad) + 10px); left: 50%; transform: translateX(-50%); padding-left: 0.34em; pointer-events: none; white-space: nowrap; font: 500 15px/1 var(--font-ui, 'Inter', system-ui, sans-serif); letter-spacing: 0.34em; text-transform: uppercase; color: rgba(248, 244, 236, 0.92); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.96), 0 0 6px rgba(0, 0, 0, 0.88), 0 2px 14px rgba(0, 0, 0, 0.72); transition: opacity 0.3s ease, color 0.6s ease; }
 body.actsLocked #taskWord.out, body.actsLocked #taskWord:empty { opacity: 0; }
-body.actsLocked.epiStalled #taskWord { color: rgba(252, 247, 236, 0.98); }
+body.actsLocked.epiStalled #taskWord { color: rgba(255, 251, 242, 1); }
 /* Wayfinding (act1_wayfind.js): the place under the task word, and the arrow at the screen edge toward it. */
 #taskPlace, #wayArrow { display: none; }
-body.actsLocked #taskPlace { display: block; position: fixed; top: calc(var(--epi-pad) + 32px); left: 50%; transform: translateX(-50%); pointer-events: none; white-space: nowrap; font: 500 16px/1.1 var(--font-mono); letter-spacing: 0.06em; color: #2ee6ff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 6px rgba(0, 0, 0, 0.6); transition: opacity 0.3s; }
+body.actsLocked #taskPlace { display: block; position: fixed; top: calc(var(--epi-pad) + 32px); left: 50%; transform: translateX(-50%); pointer-events: none; white-space: nowrap; font: 600 16px/1.1 var(--font-mono); letter-spacing: 0.06em; color: #38ecff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.96), 0 0 5px rgba(0, 0, 0, 0.92), 0 2px 12px rgba(0, 0, 0, 0.78); transition: opacity 0.3s; }
 body.actsLocked #taskPlace:empty { opacity: 0; }
 #wayArrow { position: fixed; left: 0; top: 0; width: 42px; height: 42px; pointer-events: none; z-index: 30; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7)); }
 body.epiProShot #crosshair { opacity: 0 !important; } /* the prologue's flyer close-up */
@@ -1780,7 +1781,7 @@ window.EPI_BOOT = (function () {
       <button id="btnBenchNext" class="btnPrimary hidden" type="button" style="flex:1;min-height:40px;"></button>
       <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded View [X]</button>
     </div>
-    <div class="stationKeys"><span class="kFree"><kbd class="epiKbd">Tab</kbd>Fit</span><span class="kHeld"><kbd class="epiKbd">Space</kbd>Push</span><span class="kOut"><kbd class="epiKbd">Space</kbd>Pull</span><span class="kTurn"><kbd class="epiKbd">R</kbd>Turn</span><span class="kFree"><kbd class="epiKbd">X</kbd>Exploded</span><span class="kFree"><kbd class="epiKbd">Esc</kbd>Back</span></div>
+    <div class="stationKeys"><span class="kFree kFit"><kbd class="epiKbd">Tab</kbd>Fit</span><span class="kHeld"><kbd class="epiKbd">Space</kbd>Push</span><span class="kOut"><kbd class="epiKbd">Space</kbd>Pull</span><span class="kTurn"><kbd class="epiKbd">R</kbd>Turn</span><span class="kFree"><kbd class="epiKbd">X</kbd>Exploded</span><span class="kFree"><kbd class="epiKbd">Esc</kbd>Back</span></div>
     <div class="partChecklist" id="partChecklist"></div>
   </div>
 
@@ -1842,7 +1843,7 @@ window.EPI_BOOT = (function () {
   <!-- Morning Ringing Phone Call Panel -->
   <div id="phonePanel" class="stationPanel hidden">
     <div class="panelHead">
-      <h2>Incoming Call</h2>
+      <h2 id="phonePanelTitle">Incoming Call</h2>
       <button class="btnGhost" id="btnClosePhone" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Back [Esc]</button>
     </div>
     <div id="phoneRingingView">
@@ -4082,20 +4083,38 @@ window.EPI_BOOT = (function () {
   addBox(phoneGroup, 0.18, 0.24, 0.08, MAT.creamPhone, 0, 0, 0, true, true);
   // Keypad
   addBox(phoneGroup, 0.085, 0.095, 0.015, MAT.iron, 0.032, -0.02, 0.044, false, false);
-  // Handset (animates vibrating when ringing!)
+  // Handset (vibrates on cradle when ringing, lifts off cradle during active call)
   const phoneHandset = new THREE.Group();
   phoneHandset.position.set(-0.055, 0.01, 0.055);
+  const phoneHandsetRestPos = phoneHandset.position.clone();
   phoneGroup.add(phoneHandset);
   addBox(phoneHandset, 0.042, 0.22, 0.042, MAT.creamPhone, 0, 0, 0, true, false);
   addBox(phoneHandset, 0.052, 0.055, 0.06, MAT.creamPhone, 0, 0.085, 0.012, true, false);
   addBox(phoneHandset, 0.052, 0.055, 0.06, MAT.creamPhone, 0, -0.085, 0.012, true, false);
-  // Pulsing amber ring indicator halo
-  const phoneHalo = new THREE.Mesh(
-    new THREE.RingGeometry(0.14, 0.18, 28),
-    new THREE.MeshBasicMaterial({ color: 0xffc157, transparent: true, opacity: 0.0, side: THREE.DoubleSide })
+  // Subtle faceplate amber status LED (bezel + small dome + local point light, no giant ring)
+  const phoneLedGroup = new THREE.Group();
+  phoneLedGroup.name = "prop_phone_status_led";
+  const phoneLedBezel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0062, 0.0068, 0.0024, 16),
+    new THREE.MeshStandardMaterial({ color: 0x22252a, metalness: 0.75, roughness: 0.35 })
   );
-  phoneHalo.position.set(0, 0, 0.06);
-  phoneGroup.add(phoneHalo);
+  phoneLedBezel.rotation.x = Math.PI / 2;
+  phoneLedGroup.add(phoneLedBezel);
+  const phoneLedMat = new THREE.MeshStandardMaterial({
+    color: 0x5c340b,
+    emissive: 0xffa834,
+    emissiveIntensity: 0.0,
+    roughness: 0.22,
+    metalness: 0.08
+  });
+  const phoneLedDome = new THREE.Mesh(new THREE.SphereGeometry(0.0046, 14, 10), phoneLedMat);
+  phoneLedDome.position.z = 0.0014;
+  phoneLedGroup.add(phoneLedDome);
+  const phoneLedLight = new THREE.PointLight(0xffb24a, 0.0, 0.14, 2);
+  phoneLedLight.position.z = 0.012;
+  phoneLedGroup.add(phoneLedLight);
+  phoneLedGroup.position.set(1.28 + 0.012, 1.66 + 0.089, -2.54 + 0.043);
+  scene.add(phoneLedGroup);
 
   // ---- Benchtop Thermal-Flow Dyno Test Rig (prop_dyno_rig, left end of bench) ----
   const dynoGroup = new THREE.Group();
@@ -4564,6 +4583,9 @@ window.EPI_BOOT = (function () {
   let glbShipBox = null;
   let glbShelfShipBox = null; // the flattened shipping box on the shelf, before beat 37 takes it down
   let glbPhoneHandset = null;
+  let glbPhoneHandsetRestPos = null;
+  let glbPhoneHandsetRestRot = null;
+  let phoneHandsetLift = 0;
 
   for (let i = 1; i <= 20; i++) {
     const m = buildPartMesh(i);
@@ -5383,12 +5405,7 @@ window.EPI_BOOT = (function () {
   registerHandsOnParts();
   setViseClamp(0);
 
-  // Move phoneHalo into root scene so it works with Blender garage.glb too
-  const activePhoneHalo = phoneHalo.clone();
-  activePhoneHalo.material = phoneHalo.material.clone();
-  activePhoneHalo.position.set(1.28, 1.66, -2.48);
-  scene.add(activePhoneHalo);
-  phoneHalo.visible = false;
+  // Keep phone status LED in root scene so it aligns with Blender garage.glb too
 
   // Build compact assembled replicas for Dyno mount & Shipping foam box (in partsLayer so visible with GLB!)
   const dynoReplicaHolder = new THREE.Group();
@@ -6262,7 +6279,7 @@ window.EPI_BOOT = (function () {
         fxLampCone.position.x = -0.37 + benchDx;
 
         const phonePos = moved("prop_phone", (ip.prop_phone && ip.prop_phone.pos) || [1.48, 1.56, -3.1]);
-        activePhoneHalo.position.set(phonePos[0], phonePos[1], phonePos[2] + 0.14);
+        phoneLedGroup.position.set(phonePos[0] + 0.014, phonePos[1] + 0.094, phonePos[2] + 0.0865);
 
         const dynoPos0 = (ip.prop_dyno_rig && ip.prop_dyno_rig.pos) || [-0.76, 0.9, -2.36];
         const dynoPos = moved("prop_dyno_rig", dynoPos0);
@@ -6366,6 +6383,10 @@ window.EPI_BOOT = (function () {
         // (the merge would also prune the empties, which carry no mesh).
         PACK_NODE_NAMES.forEach(function (n) { const node = root.getObjectByName(n); if (node) node.userData.dynamic = true; });
         optimizeGarageShell(root, [glbDynoNeedle, glbDynoFluid, glbShipBox, glbShipLid, glbPhoneHandset]);
+        if (glbPhoneHandset) {
+          glbPhoneHandsetRestPos = glbPhoneHandset.position.clone();
+          glbPhoneHandsetRestRot = glbPhoneHandset.rotation.clone();
+        }
         // The bench is inert without hand-packing (packBenchLive); its rest poses also draw a box packed by the Pack button.
         setupPackBench(root);
         // The aim ray's trees build on idle time behind the loading screen, which waits for them
@@ -8039,6 +8060,7 @@ window.EPI_BOOT = (function () {
       telCogs.textContent = "$" + focusSpec.unitCostUsd.toFixed(2) + " / $" + SIM.getTotalBomCogs().toFixed(0);
     }
 
+    document.getElementById("benchPanel").dataset.assembled = next ? "0" : "1";
     btnNext.classList.toggle("hidden", !!next);
     if (!next) {
       const benchCard = WORLD.getBenchCard(state);
@@ -8675,12 +8697,15 @@ window.EPI_BOOT = (function () {
     const ringView = document.getElementById("phoneRingingView");
     const callView = document.getElementById("phoneCallView");
     const btnAns = document.getElementById("btnAnswerPhone");
+    const titleEl = document.getElementById("phonePanelTitle");
 
     if (state.phase === "morning_ringing") {
+      if (titleEl) titleEl.textContent = "Incoming Call";
       ringView.classList.remove("hidden");
       callView.classList.add("hidden");
       btnAns.disabled = false;
     } else if (state.phase === "phone_call") {
+      if (titleEl) titleEl.textContent = "Arthur Vance";
       ringView.classList.add("hidden");
       callView.classList.remove("hidden");
       const line = SIM.PHONE_DIALOGUE[state.phoneStep] || SIM.PHONE_DIALOGUE[0];
@@ -8694,6 +8719,7 @@ window.EPI_BOOT = (function () {
       document.getElementById("btnNextCallLine").disabled = speaking;
       document.getElementById("btnAcceptPO").disabled = speaking;
     } else {
+      if (titleEl) titleEl.textContent = "Wall Phone";
       ringView.classList.remove("hidden");
       callView.classList.add("hidden");
       btnAns.disabled = true;
@@ -10081,6 +10107,7 @@ window.EPI_BOOT = (function () {
   ];
   let garageQualityLevel = GARAGE_QUALITY_LEVELS[0];
   let garageTurning = false;
+  let garageDofWanted = true;
   let garageTurnUntilMs = 0;
   let garageLastFrameMs = 0;
   let garageAppliedKey = "";
@@ -10091,7 +10118,10 @@ window.EPI_BOOT = (function () {
   function applyGarageQuality() {
     if (!lookdevPipeline || !lookdevPipeline.setQuality) return;
     // While the camera turns, screen-space reflections are suspended: motion hides them and they cost the most per pixel.
-    const q = Object.assign({}, garageQualityLevel, { ssr: garageQualityLevel.ssr && !garageTurning });
+    const q = Object.assign({}, garageQualityLevel, {
+      ssr: garageQualityLevel.ssr && !garageTurning,
+      dof: garageQualityLevel.dof && garageDofWanted
+    });
     const key = JSON.stringify(q);
     if (key === garageAppliedKey) return;
     garageAppliedKey = key;
@@ -10466,18 +10496,63 @@ window.EPI_BOOT = (function () {
       dynoBubblesMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // 7. Morning Wall Phone ringing physical vibration + golden ring pulse
+    // 7. Morning Wall Phone ringing rattle + subtle faceplate status LED + lifted handset on active call
+    if (glbPhoneHandset && !glbPhoneHandsetRestPos) {
+      glbPhoneHandsetRestPos = glbPhoneHandset.position.clone();
+      glbPhoneHandsetRestRot = glbPhoneHandset.rotation.clone();
+    }
+    const liftTarget = state.phase === "phone_call" ? 1 : 0;
+    const liftEase = 1 - Math.exp(-dt * 7.5);
+    phoneHandsetLift += (liftTarget - phoneHandsetLift) * liftEase;
+    if (Math.abs(liftTarget - phoneHandsetLift) < 0.001) phoneHandsetLift = liftTarget;
     if (state.phase === "morning_ringing") {
       garageShadowsMoving = true;
-      phoneHandset.rotation.z = Math.sin(elapsed * 42) * 0.06;
-      if (glbPhoneHandset) glbPhoneHandset.rotation.z = Math.sin(elapsed * 42) * 0.05;
-      activePhoneHalo.material.opacity = 0.38 + Math.abs(Math.sin(elapsed * 5.0)) * 0.55;
-      const sc = 1.0 + Math.sin(elapsed * 5.0) * 0.14;
-      activePhoneHalo.scale.set(sc, sc, 1);
+      const rattleZ = Math.sin(elapsed * 42) * 0.048;
+      const jitterX = Math.sin(elapsed * 58) * 0.0022;
+      const jitterY = Math.abs(Math.sin(elapsed * 28)) * 0.002;
+      phoneHandset.position.set(phoneHandsetRestPos.x + jitterX, phoneHandsetRestPos.y + jitterY, phoneHandsetRestPos.z);
+      phoneHandset.rotation.set(0, 0, rattleZ);
+      if (glbPhoneHandset && glbPhoneHandsetRestPos && glbPhoneHandsetRestRot) {
+        glbPhoneHandset.position.set(glbPhoneHandsetRestPos.x + jitterX, glbPhoneHandsetRestPos.y + jitterY, glbPhoneHandsetRestPos.z);
+        glbPhoneHandset.rotation.set(glbPhoneHandsetRestRot.x, glbPhoneHandsetRestRot.y, glbPhoneHandsetRestRot.z + rattleZ * 0.85);
+      }
+      const ledPulse = 0.55 + 0.45 * Math.abs(Math.sin(elapsed * 4.5));
+      phoneLedMat.emissiveIntensity = 1.4 + ledPulse * 2.2;
+      phoneLedLight.intensity = 0.015 + ledPulse * 0.045;
+    } else if (phoneHandsetLift > 0.001) {
+      garageShadowsMoving = true;
+      const l = phoneHandsetLift;
+      const smooth = l * l * (3 - 2 * l);
+      phoneHandset.position.set(
+        phoneHandsetRestPos.x - 0.36 * smooth,
+        phoneHandsetRestPos.y - 0.26 * smooth,
+        phoneHandsetRestPos.z + 0.46 * smooth
+      );
+      phoneHandset.rotation.set(0.35 * smooth, 0.55 * smooth, 0.42 * smooth);
+      if (glbPhoneHandset && glbPhoneHandsetRestPos && glbPhoneHandsetRestRot) {
+        glbPhoneHandset.position.set(
+          glbPhoneHandsetRestPos.x - 0.36 * smooth,
+          glbPhoneHandsetRestPos.y - 0.26 * smooth,
+          glbPhoneHandsetRestPos.z + 0.46 * smooth
+        );
+        glbPhoneHandset.rotation.set(
+          glbPhoneHandsetRestRot.x + 0.35 * smooth,
+          glbPhoneHandsetRestRot.y + 0.55 * smooth,
+          glbPhoneHandsetRestRot.z + 0.42 * smooth
+        );
+      }
+      const activeLine = state.phase === "phone_call";
+      phoneLedMat.emissiveIntensity = activeLine ? 1.8 : 0.0;
+      phoneLedLight.intensity = activeLine ? 0.025 : 0.0;
     } else {
-      phoneHandset.rotation.z = 0;
-      if (glbPhoneHandset) glbPhoneHandset.rotation.z = 0;
-      activePhoneHalo.material.opacity = 0;
+      phoneHandset.position.copy(phoneHandsetRestPos);
+      phoneHandset.rotation.set(0, 0, 0);
+      if (glbPhoneHandset && glbPhoneHandsetRestPos && glbPhoneHandsetRestRot) {
+        glbPhoneHandset.position.copy(glbPhoneHandsetRestPos);
+        glbPhoneHandset.rotation.copy(glbPhoneHandsetRestRot);
+      }
+      phoneLedMat.emissiveIntensity = 0.0;
+      phoneLedLight.intensity = 0.0;
     }
 
     if (act1rt) act1rt.update(dt, elapsed);
@@ -10492,6 +10567,8 @@ window.EPI_BOOT = (function () {
 
     // 8. Camera Movement, Smooth Station Transitions & 35mm Optical Focus
     viewZoom.unapply();
+    let prologueCloseUp = false;
+    let fpHeldFocus = false;
     act1CloseUp = false;
     if (customCamOverride) {
       camera.position.copy(customCamOverride.pos);
@@ -10518,6 +10595,7 @@ window.EPI_BOOT = (function () {
         if (lookdevPipeline) lookdevPipeline.setFocus(2.85, 1.28);
       }
     } else if (prologueRt && cameraMode === "fp" && prologueRt.cameraOverride(camera, dt)) {
+      prologueCloseUp = true;
       // A prologue close-up (the flyer, PR20): the runtime turns and zooms the camera; the focus racks onto the thing.
       if (lookdevPipeline) lookdevPipeline.setFocus(prologueRt.focusDistance(), 1.12);
     } else if (act1rt && cameraMode === "fp" && act1rt.cameraOverride(camera, dt)) {
@@ -10536,11 +10614,12 @@ window.EPI_BOOT = (function () {
         (window.EPIPHANY_ACT2_UI && window.EPIPHANY_ACT2_UI.isOpen());
       const aim = FP.update(frameSec, !modalOpen);
       camera.getWorldDirection(smoothLook).add(camera.position);
-      // 35mm focus follows the surface under the crosshair, or a paper held up to read in Act 1
+      // Walking and driving in first person stay sharp across foreground and distance; only a held note racks close.
       const heldFocus = act1rt ? act1rt.heldFocus() : 0;
+      fpHeldFocus = !!heldFocus;
       if (lookdevPipeline) {
         if (heldFocus) lookdevPipeline.setFocus(heldFocus, 1.12);
-        else lookdevPipeline.setFocus(Math.max(0.5, Math.min(4.2, aim.aimDistance)), aim.target ? 1.24 : 1.30);
+        else lookdevPipeline.setFocus(30.0, 6.0);
       }
     } else if (cameraMode === "workbench") {
       const expEase = explodedAnim * explodedAnim * (3 - 2 * explodedAnim);
@@ -10618,14 +10697,20 @@ window.EPI_BOOT = (function () {
     viewZoom.apply(dt);
     if (lookdevPipeline) {
       const benchView = !customCamOverride && state.phase !== "title" && cameraMode === "workbench";
+      const fpCloseUp = prologueCloseUp || act1CloseUp || fpHeldFocus;
+      const wantDof = !!customCamOverride || state.phase === "title" || cameraMode !== "fp" || fpCloseUp;
+      if (wantDof !== garageDofWanted) {
+        garageDofWanted = wantDof;
+        applyGarageQuality();
+      }
       lookdevPipeline.setAutoFocus(
-        // At the dyno the player can turn the head about the station view, so focus samples the turned view's center
-        !customCamOverride && state.phase !== "title" && (cameraMode === "fp" || cameraMode === "dyno" || benchView),
+        // Stations with free look or cursor focus sample depth; walking/driving FP and scripted focus racks stay sharp.
+        !customCamOverride && state.phase !== "title" && (cameraMode === "dyno" || benchView),
         benchView ? benchFocusUv : null,
         benchView ? 0.18 : 0.07
       );
-      // Stations and fixed close-ups get a real lens's close-focus blur; walking in first person does not.
-      if (lookdevPipeline.setCloseFocusBlur) lookdevPipeline.setCloseFocusBlur(customCamOverride || cameraMode !== "fp");
+      // Stations and scripted/held close-ups get a real lens's close-focus blur; walking and driving in first person do not.
+      if (lookdevPipeline.setCloseFocusBlur) lookdevPipeline.setCloseFocusBlur(customCamOverride || cameraMode !== "fp" || fpCloseUp);
       // At the bench (on foot, at a station, in a close-up or zoomed with the wheel) the mat, the parts, the valve
       // and the vise all stay sharp: everything within 1.5 m of the eye is in focus, and only the far wall softens.
       if (lookdevPipeline.setSharpRange) {
