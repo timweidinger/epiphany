@@ -383,6 +383,106 @@
         }
       ],
       "chosen": "Claire - E-Learning & Corporate Training"
+    },
+    "stan": {
+      "name": "Stan Dombrowski",
+      "brief": "Male, about 50, packer at Halvorsen Stamping. Big, loud, the joker of the locker room. Heard in person.",
+      "phone": false,
+      "line": "I'm telling you, it's doughnuts. Nobody calls an all-hands at nine in the morning without doughnuts.",
+      "candidates": [
+        {
+          "name": "Joe - Confident Idiot",
+          "voice_id": "qA5SHJ9UjGlW2QwXWR7w",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Bubba Marshal - Southern and Raspy",
+          "voice_id": "YEkUdc7PezGaXaRslSHB",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Joe - Confident Idiot"
+    },
+    "devon": {
+      "name": "Devon Price",
+      "brief": "Male, 24, helper at Halvorsen Stamping. Young, quick, eager. Heard in person.",
+      "phone": false,
+      "line": "Or it's the Meridian contract. My cousin in shipping says they had suits walking press three all week.",
+      "candidates": [
+        {
+          "name": "James - Conversational, Energetic, Punchy",
+          "voice_id": "QhpsGjDKZmM9qRYdMhBD",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Brad - Casual Customer Care",
+          "voice_id": "f5HLTX707KIM4SzJYzSz",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Joey Patel - Friendly Customer Support",
+          "voice_id": "h2I5OFX58E5TL5AitYwR",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Joey Patel - Friendly Customer Support"
+    },
+    "marek": {
+      "name": "Marek Nowak",
+      "brief": "Male, 61, machinist at Halvorsen Stamping. Dry, slow, flat; must not sound like Walt or the narrator. Heard in person.",
+      "phone": false,
+      "line": "Suits walk the floor when they're buying. Or when they're selling. Never when they're handing out raises.",
+      "candidates": [
+        {
+          "name": "Tomasz Z - Expressive and Deep",
+          "voice_id": "xsSg7GkDPDhaGZpbKOLn",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Joseph Ortman - Deep & Raspy",
+          "voice_id": "TTyZrDYo6LQowrH8mixJ",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Tomasz Z - Expressive and Deep"
+    },
+    "hector": {
+      "name": "Hector Ruiz",
+      "brief": "Male, 42, setup man at Halvorsen Stamping. Quiet and worried. Heard in person.",
+      "phone": false,
+      "line": "Don't say selling. Rosa just put the deposit down on the bigger house.",
+      "candidates": [
+        {
+          "name": "Jon - Hispanic Male Voice",
+          "voice_id": "6qLJLqdzRE6t7bBteQDJ",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Juan - Baritone, Clear",
+          "voice_id": "eqsD9RWsdCgHoRsbXS5q",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Jon - Hispanic Male Voice"
+    },
+    "glen": {
+      "name": "Glen Whitlock",
+      "brief": "Male, 50s, plant manager at Halvorsen Stamping. Practiced warmth, uneasy underneath; distinct from Arthur Vance, Cliff and Reid. Heard in person at the all-hands.",
+      "phone": false,
+      "line": "It's been a hard year for this whole industry. Orders are down, steel is up. You've all seen it.",
+      "candidates": [
+        {
+          "name": "Christian - Friendly American Instructor",
+          "voice_id": "x5jKBpAQmZ4pPWHh3xl6",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Curtis - Warm, Friendly, Confident",
+          "voice_id": "l7mlSJVCAXDwFX44amqm",
+          "source": "Voice Library"
+        }
+      ],
+      "chosen": "Christian - Friendly American Instructor"
     }
   }
 }

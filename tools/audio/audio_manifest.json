@@ -66,6 +66,74 @@
         "use_speaker_boost": true
       }
     },
+    "dale_pa": {
+      "name": "Mike - Multi Trade Expert (Dale Pruitt over the plant PA)",
+      "voice_id": "kSSJYNGo5Kev6qgwVloV",
+      "phone_eq": false,
+      "pa_eq": true,
+      "settings": {
+        "stability": 0.50,
+        "similarity_boost": 0.80,
+        "style": 0.20,
+        "use_speaker_boost": true
+      }
+    },
+    "stan": {
+      "name": "Joe - Confident Idiot (Stan Dombrowski, packer, Halvorsen Stamping)",
+      "voice_id": "qA5SHJ9UjGlW2QwXWR7w",
+      "phone_eq": false,
+      "settings": {
+        "stability": 0.40,
+        "similarity_boost": 0.80,
+        "style": 0.35,
+        "use_speaker_boost": true
+      }
+    },
+    "devon": {
+      "name": "Joey Patel - Friendly Customer Support (Devon Price, helper, Halvorsen Stamping)",
+      "voice_id": "h2I5OFX58E5TL5AitYwR",
+      "phone_eq": false,
+      "settings": {
+        "stability": 0.40,
+        "similarity_boost": 0.80,
+        "style": 0.30,
+        "use_speaker_boost": true,
+        "speed": 1.12
+      }
+    },
+    "marek": {
+      "name": "Tomasz Z - Expressive and Deep (Marek Nowak, machinist, Halvorsen Stamping)",
+      "voice_id": "xsSg7GkDPDhaGZpbKOLn",
+      "phone_eq": false,
+      "settings": {
+        "stability": 0.60,
+        "similarity_boost": 0.80,
+        "style": 0.10,
+        "use_speaker_boost": true
+      }
+    },
+    "hector": {
+      "name": "Jon - Hispanic Male Voice (Hector Ruiz, setup man, Halvorsen Stamping)",
+      "voice_id": "6qLJLqdzRE6t7bBteQDJ",
+      "phone_eq": false,
+      "settings": {
+        "stability": 0.55,
+        "similarity_boost": 0.80,
+        "style": 0.15,
+        "use_speaker_boost": true
+      }
+    },
+    "glen": {
+      "name": "Christian - Friendly American Instructor (Glen Whitlock, plant manager, Halvorsen Stamping)",
+      "voice_id": "x5jKBpAQmZ4pPWHh3xl6",
+      "phone_eq": false,
+      "settings": {
+        "stability": 0.45,
+        "similarity_boost": 0.80,
+        "style": 0.25,
+        "use_speaker_boost": true
+      }
+    },
     "meridian": {
       "name": "Adam - Dominant, Firm (Arthur Vance, Meridian Auto)",
       "voice_id": "pNInz6obpgDQGcFmaJgB",
@@ -1265,6 +1333,175 @@
       "voice": "player",
       "seed": 1,
       "text": "Engine sounds happy."
+    },
+    {
+      "id": "v_lk_stan_doughnuts",
+      "kind": "voice",
+      "voice": "stan",
+      "seed": 1,
+      "next_text": " he said loudly, grinning, leaning on the lockers.",
+      "text": "I'm telling you, it's doughnuts. Nobody calls an all-hands at nine in the morning without doughnuts."
+    },
+    {
+      "id": "v_lk_devon_contract",
+      "kind": "voice",
+      "voice": "devon",
+      "seed": 1,
+      "next_text": " he said quickly, eager, believing it.",
+      "text": "Or it's the Meridian contract. My cousin in shipping says they had suits walking press three all week."
+    },
+    {
+      "id": "v_lk_marek_suits",
+      "kind": "voice",
+      "voice": "marek",
+      "seed": 1,
+      "text": "Suits walk the floor when they're buying. Or when they're selling. Never when they're handing out raises."
+    },
+    {
+      "id": "v_lk_hector_house",
+      "kind": "voice",
+      "voice": "hector",
+      "seed": 1,
+      "text": "Don't say selling. Rosa just put the deposit down on the bigger house."
+    },
+    {
+      "id": "v_lk_stan_bathrooms",
+      "kind": "voice",
+      "voice": "stan",
+      "seed": 1,
+      "next_text": " he said, trying to lighten the room.",
+      "text": "Relax. Whoever buys us still needs somebody who knows where the bathrooms are."
+    },
+    {
+      "id": "v_lk_devon_quarter",
+      "kind": "voice",
+      "voice": "devon",
+      "seed": 1,
+      "next_text": " he said hopefully, a little too fast.",
+      "text": "Could be bonuses. We beat the quarter. It said so right on the board."
+    },
+    {
+      "id": "v_lk_marek_four",
+      "kind": "voice",
+      "voice": "marek",
+      "seed": 1,
+      "next_text": " he said, tired but not unkind.",
+      "text": "Kid, I've sat through four of these. Good news, they put in your check. Bad news, they call a meeting."
+    },
+    {
+      "id": "p_lk_suits",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Eleven years. Never once saw a suit on our floor."
+    },
+    {
+      "id": "v_lk_hector_friday",
+      "kind": "voice",
+      "voice": "hector",
+      "seed": 1,
+      "next_text": " he asked, grasping for a reason.",
+      "text": "Then why nine o'clock? Bad news they do on a Friday afternoon."
+    },
+    {
+      "id": "v_lk_marek_friday",
+      "kind": "voice",
+      "voice": "marek",
+      "seed": 1,
+      "text": "It's Friday, Hector."
+    },
+    {
+      "id": "v_lk_stan_rog",
+      "kind": "voice",
+      "voice": "stan",
+      "seed": 1,
+      "text": "Rog. You settle it. Doughnuts or the axe?"
+    },
+    {
+      "id": "v_lk_marek_coffee",
+      "kind": "voice",
+      "voice": "marek",
+      "seed": 1,
+      "text": "Leave him be. Man hasn't had his coffee."
+    },
+    {
+      "id": "p_lk_doughnuts",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Doughnuts. Let it be doughnuts."
+    },
+    {
+      "id": "v_pa_allhands",
+      "kind": "voice",
+      "voice": "dale_pa",
+      "seed": 1,
+      "text": "Line four, shut it down. All hands to the break area. Five minutes."
+    },
+    {
+      "id": "v_ah_mgr_morning",
+      "kind": "voice",
+      "voice": "glen",
+      "seed": 1,
+      "text": "Morning, everybody. I'll keep this short. I know the line doesn't run itself."
+    },
+    {
+      "id": "v_ah_mgr_year",
+      "kind": "voice",
+      "voice": "glen",
+      "seed": 1,
+      "text": "It's been a hard year for this whole industry. Orders are down, steel is up. You've all seen it."
+    },
+    {
+      "id": "v_ah_mgr_leaner",
+      "kind": "voice",
+      "voice": "glen",
+      "seed": 1,
+      "text": "Corporate has asked every plant to find a leaner way forward. And Halvorsen is going to come out of this stronger."
+    },
+    {
+      "id": "v_ah_mgr_staffing",
+      "kind": "voice",
+      "voice": "glen",
+      "seed": 1,
+      "text": "Part of that means some adjustments to staffing. Your supervisors will be speaking with some of you today. Individually."
+    },
+    {
+      "id": "v_ah_mgr_thanks",
+      "kind": "voice",
+      "voice": "glen",
+      "seed": 1,
+      "next_text": " he said quickly, relieved to be done.",
+      "text": "I want to thank every one of you for what you give this place. That's all. Have a safe day."
+    },
+    {
+      "id": "v_ah_marek",
+      "kind": "voice",
+      "voice": "marek",
+      "seed": 1,
+      "text": "There it is."
+    },
+    {
+      "id": "v_ah_hector",
+      "kind": "voice",
+      "voice": "hector",
+      "seed": 1,
+      "text": "Individually. What's individually mean?"
+    },
+    {
+      "id": "v_ah_stan",
+      "kind": "voice",
+      "voice": "stan",
+      "seed": 1,
+      "next_text": " he said quietly, no joke left in him.",
+      "text": "Means no doughnuts."
+    },
+    {
+      "id": "p_ah_who",
+      "kind": "voice",
+      "voice": "player",
+      "seed": 1,
+      "text": "Leaner. They never say who."
     },
     {
       "id": "a_plant_floor",

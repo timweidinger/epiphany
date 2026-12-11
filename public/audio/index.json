@@ -1490,6 +1490,236 @@
     "voice": "player",
     "text": "Engine sounds happy."
   },
+  "v_lk_stan_doughnuts": {
+    "file": "v_lk_stan_doughnuts.mp3",
+    "kind": "voice",
+    "durationSec": 5.1,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.3,
+    "bytes": 62110,
+    "voice": "stan",
+    "text": "I'm telling you, it's doughnuts. Nobody calls an all-hands at nine in the morning without doughnuts."
+  },
+  "v_lk_devon_contract": {
+    "file": "v_lk_devon_contract.mp3",
+    "kind": "voice",
+    "durationSec": 5.47,
+    "lufs": -16.0,
+    "truePeakDbtp": -2.4,
+    "bytes": 66499,
+    "voice": "devon",
+    "text": "Or it's the Meridian contract. My cousin in shipping says they had suits walking press three all week."
+  },
+  "v_lk_marek_suits": {
+    "file": "v_lk_marek_suits.mp3",
+    "kind": "voice",
+    "durationSec": 6.29,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.4,
+    "bytes": 76217,
+    "voice": "marek",
+    "text": "Suits walk the floor when they're buying. Or when they're selling. Never when they're handing out raises."
+  },
+  "v_lk_hector_house": {
+    "file": "v_lk_hector_house.mp3",
+    "kind": "voice",
+    "durationSec": 3.77,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.2,
+    "bytes": 46124,
+    "voice": "hector",
+    "text": "Don't say selling. Rosa just put the deposit down on the bigger house."
+  },
+  "v_lk_stan_bathrooms": {
+    "file": "v_lk_stan_bathrooms.mp3",
+    "kind": "voice",
+    "durationSec": 4.56,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.4,
+    "bytes": 55528,
+    "voice": "stan",
+    "text": "Relax. Whoever buys us still needs somebody who knows where the bathrooms are."
+  },
+  "v_lk_devon_quarter": {
+    "file": "v_lk_devon_quarter.mp3",
+    "kind": "voice",
+    "durationSec": 5.01,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.3,
+    "bytes": 60857,
+    "voice": "devon",
+    "text": "Could be bonuses. We beat the quarter. It said so right on the board."
+  },
+  "v_lk_marek_four": {
+    "file": "v_lk_marek_four.mp3",
+    "kind": "voice",
+    "durationSec": 7.67,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.4,
+    "bytes": 92830,
+    "voice": "marek",
+    "text": "Kid, I've sat through four of these. Good news, they put in your check. Bad news, they call a meeting."
+  },
+  "p_lk_suits": {
+    "file": "p_lk_suits.mp3",
+    "kind": "voice",
+    "durationSec": 4.83,
+    "lufs": -19.5,
+    "truePeakDbtp": -3.5,
+    "bytes": 58662,
+    "voice": "player",
+    "text": "Eleven years. Never once saw a suit on our floor."
+  },
+  "v_lk_hector_friday": {
+    "file": "v_lk_hector_friday.mp3",
+    "kind": "voice",
+    "durationSec": 3.73,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.4,
+    "bytes": 45497,
+    "voice": "hector",
+    "text": "Then why nine o'clock? Bad news they do on a Friday afternoon."
+  },
+  "v_lk_marek_friday": {
+    "file": "v_lk_marek_friday.mp3",
+    "kind": "voice",
+    "durationSec": 1.25,
+    "lufs": -16.3,
+    "truePeakDbtp": -2.4,
+    "bytes": 15717,
+    "voice": "marek",
+    "text": "It's Friday, Hector."
+  },
+  "v_lk_stan_rog": {
+    "file": "v_lk_stan_rog.mp3",
+    "kind": "voice",
+    "durationSec": 2.56,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.4,
+    "bytes": 31390,
+    "voice": "stan",
+    "text": "Rog. You settle it. Doughnuts or the axe?"
+  },
+  "v_lk_marek_coffee": {
+    "file": "v_lk_marek_coffee.mp3",
+    "kind": "voice",
+    "durationSec": 2.52,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.4,
+    "bytes": 31077,
+    "voice": "marek",
+    "text": "Leave him be. Man hasn't had his coffee."
+  },
+  "p_lk_doughnuts": {
+    "file": "p_lk_doughnuts.mp3",
+    "kind": "voice",
+    "durationSec": 2.44,
+    "lufs": -24.4,
+    "truePeakDbtp": -6.0,
+    "bytes": 30137,
+    "voice": "player",
+    "text": "Doughnuts. Let it be doughnuts."
+  },
+  "v_pa_allhands": {
+    "file": "v_pa_allhands.mp3",
+    "kind": "voice",
+    "durationSec": 5.81,
+    "lufs": -16.0,
+    "truePeakDbtp": -2.2,
+    "bytes": 70574,
+    "voice": "dale_pa",
+    "text": "Line four, shut it down. All hands to the break area. Five minutes."
+  },
+  "v_ah_mgr_morning": {
+    "file": "v_ah_mgr_morning.mp3",
+    "kind": "voice",
+    "durationSec": 4.35,
+    "lufs": -16.4,
+    "truePeakDbtp": -2.4,
+    "bytes": 53020,
+    "voice": "glen",
+    "text": "Morning, everybody. I'll keep this short. I know the line doesn't run itself."
+  },
+  "v_ah_mgr_year": {
+    "file": "v_ah_mgr_year.mp3",
+    "kind": "voice",
+    "durationSec": 5.56,
+    "lufs": -16.4,
+    "truePeakDbtp": -1.7,
+    "bytes": 67439,
+    "voice": "glen",
+    "text": "It's been a hard year for this whole industry. Orders are down, steel is up. You've all seen it."
+  },
+  "v_ah_mgr_leaner": {
+    "file": "v_ah_mgr_leaner.mp3",
+    "kind": "voice",
+    "durationSec": 7.08,
+    "lufs": -16.5,
+    "truePeakDbtp": -2.1,
+    "bytes": 85621,
+    "voice": "glen",
+    "text": "Corporate has asked every plant to find a leaner way forward. And Halvorsen is going to come out of this stronger."
+  },
+  "v_ah_mgr_staffing": {
+    "file": "v_ah_mgr_staffing.mp3",
+    "kind": "voice",
+    "durationSec": 7.78,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.3,
+    "bytes": 94084,
+    "voice": "glen",
+    "text": "Part of that means some adjustments to staffing. Your supervisors will be speaking with some of you today. Individually."
+  },
+  "v_ah_mgr_thanks": {
+    "file": "v_ah_mgr_thanks.mp3",
+    "kind": "voice",
+    "durationSec": 4.89,
+    "lufs": -16.9,
+    "truePeakDbtp": -0.6,
+    "bytes": 59603,
+    "voice": "glen",
+    "text": "I want to thank every one of you for what you give this place. That's all. Have a safe day."
+  },
+  "v_ah_marek": {
+    "file": "v_ah_marek.mp3",
+    "kind": "voice",
+    "durationSec": 0.72,
+    "lufs": -16.4,
+    "truePeakDbtp": -2.4,
+    "bytes": 9448,
+    "voice": "marek",
+    "text": "There it is."
+  },
+  "v_ah_hector": {
+    "file": "v_ah_hector.mp3",
+    "kind": "voice",
+    "durationSec": 2.32,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.5,
+    "bytes": 28569,
+    "voice": "hector",
+    "text": "Individually. What's individually mean?"
+  },
+  "v_ah_stan": {
+    "file": "v_ah_stan.mp3",
+    "kind": "voice",
+    "durationSec": 1.23,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.5,
+    "bytes": 15717,
+    "voice": "stan",
+    "text": "Means no doughnuts."
+  },
+  "p_ah_who": {
+    "file": "p_ah_who.mp3",
+    "kind": "voice",
+    "durationSec": 2.88,
+    "lufs": -18.7,
+    "truePeakDbtp": -3.4,
+    "bytes": 35466,
+    "voice": "player",
+    "text": "Leaner. They never say who."
+  },
   "a_plant_floor": {
     "file": "a_plant_floor.mp3",
     "kind": "ambience",

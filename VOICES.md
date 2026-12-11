@@ -27,6 +27,11 @@ Voices were chosen from measurements and descriptions, not by ear. Audition clip
 | The player (inner voice) | Man of about 38, laid-off assembly worker and tinkerer; capable, dry, understated | Roger - Laid-Back, Casual, Resonant | stock | `CwhRBWXzGAHq8TQ4Fs17` | -72 dB | Chosen by ear from 11 voices; laid-back and close, clearly younger and lighter than the narrator |
 | Dale Pruitt | Line supervisor at Halvorsen Stamping, 50s; plain, tired, decent, hates delivering the layoff (prologue) | Mike - Multi Trade Expert | Voice Library | `kSSJYNGo5Kev6qgwVloV` | -76 dB | Cleanest of three blue-collar candidates; median pitch 126 Hz, clearly apart from Roger (99 Hz) and David (109 Hz), who share the scene and the game |
 | Linda Marsh | HR representative at Halvorsen Stamping, 40s; polite, practiced, flat, reading a script (prologue) | Claire - E-Learning & Corporate Training | Voice Library | `umwdC76NumBsGtudno3p` | -54 dB | Even, unhurried corporate read that fits a scripted layoff; seven candidates all measured between -40 and -55 dB, and Claire was among the cleanest |
+| Stan Dombrowski | Packer at Halvorsen Stamping, about 50; big, loud, the joker of the locker room (plant opening) | Joe - Confident Idiot | Voice Library | `qA5SHJ9UjGlW2QwXWR7w` | -73 dB | Loud, blunt, quick; cleaner and livelier than a raspy Southern candidate whose endings fell 10 dB |
+| Devon Price | Helper at Halvorsen Stamping, 24; young, quick, eager (plant opening) | Joey Patel - Friendly Customer Support | Voice Library | `h2I5OFX58E5TL5AitYwR` | -72 dB | The only clean young voice that reads well above the rest of the crew (about 150 Hz); read at speed 1.12 so he sounds quick. Two other candidates read at 129 Hz with -50 dB floors |
+| Marek Nowak | Machinist at Halvorsen Stamping, 61; dry, slow, flat (plant opening) | Tomasz Z - Expressive and Deep | Voice Library | `xsSg7GkDPDhaGZpbKOLn` | -62 dB | Low (about 90 Hz), slow (2.7 words a second) and accented, so he is apart from Walt's gravel and David's American narration |
+| Hector Ruiz | Setup man at Halvorsen Stamping, 42; quiet and worried (plant opening) | Jon - Hispanic Male Voice | Voice Library | `6qLJLqdzRE6t7bBteQDJ` | -55 dB | Soft Hispanic American read; the other candidate sat at Roger's pitch with 220 ms of room in it. His floor is like Linda's, masked by the room |
+| Glen Whitlock | Plant manager at Halvorsen Stamping, 50s; practiced warmth, uneasy underneath (plant opening) | Christian - Friendly American Instructor | Voice Library | `x5jKBpAQmZ4pPWHh3xl6` | -74 dB | A friendly instructor's even warmth for a rehearsed speech, apart from Arthur's firmness and Cliff's and Reid's polish; the cleanest of the plant voices |
 | Arthur Vance | Director of Powertrain Procurement, Meridian Auto, 50s | Adam - Dominant, Firm | stock | `pNInz6obpgDQGcFmaJgB` | -73 dB | Cleanest of four candidates; firm and exact, which suits a buyer who is hard on quality |
 | Dealer parts counter | Man behind a dealership parts counter, 30s to 40s; bored and flat | Drew - Deadpan Narrator | Voice Library | `lCfIptVKzlPoj4vLmTLz` | -76 dB | Cleanest of four deadpan voices, shortest pause decay |
 | Walt | Old job-shop machinist, 70s; gruff, few words | Rusty Malone | Voice Library | `507tTFX0IPtqFzGd1CAL` | -78 dB | Cleanest of four older gravel voices; higher and rougher than the narrator, so the two do not blur |
@@ -47,6 +52,10 @@ The sex and age of the three unnamed funders are casting assumptions, matched to
 | The player | 0.50 | 0.80 | not used by `eleven_v3` | not used |
 | Arthur Vance (phone call) | 0.52 | 0.80 | 0.25 | true |
 | Linda Marsh | 0.65 | 0.80 | 0.05 (flat, scripted) | true |
+| Stan, Devon (speed 1.12) | 0.40 | 0.80 | 0.35 and 0.30 | true |
+| Marek | 0.60 | 0.80 | 0.10 (dry, flat) | true |
+| Hector | 0.55 | 0.80 | 0.15 | true |
+| Glen | 0.45 | 0.80 | 0.25 | true |
 | All other characters | 0.50 | 0.80 | 0.20 | true |
 
 ## The player's inner voice
@@ -113,6 +122,15 @@ David also voices the 44 stall hints (`h_*`, written by epi-story in ACT1_STORY.
 epi-story's 21 prologue lines, word for word: David's `n_pro_open` and `n_open_pro` (the garage opening when the prologue ran), 13 player thoughts (`p_pro_*`), Dale's three lines and Linda's four (`v_pro_*`). Dale and Linda are in the room, so no phone treatment. Three takes per line (plain twice, once with an unspoken mood cue for the voices, or the delivery tag for the thoughts), gated like the rest. Two things to know: Linda's long line ends 5.5 dB under its average and her takes sit at a -54 dB noise floor. Both are in character for a flat scripted read and inaudible under the plant bed.
 
 Two plant beds (ElevenLabs sound generation, 20 s loops at -26 LUFS, checked by speech-to-text for stray voices): `a_plant_floor` (presses, conveyor, air, a distant forklift) and `a_plant_stopped` (the hall after the lines stop). The first take of the stopped bed had a laugh in it and was regenerated.
+
+## The longer plant opening (locker room and all-hands)
+
+epi-story's 23 lines from ACT1_STORY.md section 14.1, word for word: the locker room chatter (`v_lk_*`, Stan, Devon, Marek and Hector), Dale over the plant PA (`v_pa_allhands`), Glen's all-hands speech (`v_ah_mgr_*`), the crew's three reactions (`v_ah_marek`, `v_ah_hector`, `v_ah_stan`) and three of Roger's thoughts (`p_lk_suits`, `p_lk_doughnuts`, `p_ah_who`). Scripts `tools/audio/takes/plant_cast.py` (a free search: library metadata and each voice's public preview, measured for pitch and noise), `plant_takes.py` and `plant_sel.py`.
+
+- **Casting:** two or three finalists a role read one real line of that role, and the winner's audition counts as one of its takes. The crew is spread apart by pitch and accent: Marek about 90 Hz and accented, Glen about 95 Hz, Stan about 125 Hz, Hector about 135 Hz, Devon about 150 Hz, against Roger's 99 Hz and David's 109 Hz.
+- **Takes:** a plain and a cued take a line (the cue is unspoken text after the line that sets its delivery, as for the prologue). Kept only with the exact words, a noise floor of -53 dB or better, room decay of 180 ms or less and an ending no more than 6 dB under the line. Speech-to-text writes "doughnuts" as "donuts", "nine" as "9:00" and "Halvorsen" as "Halverson", so those count as matches. One exception: Hector lands "afternoon" 6.3 to 6.7 dB down in all four takes of `v_lk_hector_friday`; the cleanest is kept.
+- **The PA:** `v_pa_allhands` is Dale's voice (`dale_pa`) through `pa_eq`: a 450 Hz to 4.2 kHz horn band with a 2 kHz honk, light saturation and two reflections off the hall walls (110 and 240 ms). Speech-to-text still hears every word.
+- **In the room:** a character's line can be placed where its speaker stands with `playVoice(id, speaker, text, { at })`, where `at` is a position or a function returning one. It plays through an HRTF panner with inverse distance falloff, and the listener follows the camera, so the locker room is overheard from wherever Roger stands.
 
 ## Not cast yet
 

@@ -2369,7 +2369,41 @@ window.EPI_BOOT = (function () {
       if (voiceKind === "thought") endVoice("thought");
     }
 
-    function startVoiceClip(key, kind, onMissing) {
+    // A voice heard from a spot in the room (opts.at: a position, or a function returning one for a speaker who
+    // moves): an HRTF panner with inverse distance falloff, and the listener follows the camera while it plays.
+    function setXYZ(node, name, x, y, z) {
+      if (node[name + "X"]) { node[name + "X"].value = x; node[name + "Y"].value = y; node[name + "Z"].value = z; }
+      else if (name === "position" && node.setPosition) node.setPosition(x, y, z);
+    }
+    function spatialize(handle, at) {
+      const ac = ctx;
+      if (!ac || !ac.createPanner || typeof camera === "undefined") return;
+      const pn = ac.createPanner();
+      pn.panningModel = "HRTF"; pn.distanceModel = "inverse"; pn.refDistance = 1.5; pn.rolloffFactor = 1; pn.maxDistance = 40;
+      handle.gain.disconnect(); handle.gain.connect(pn); pn.connect(ac.destination);
+      totalCreatedNodes += 1;
+      function place() {
+        const p = typeof at === "function" ? at() : at;
+        if (p) setXYZ(pn, "position", p.x, p.y, p.z);
+        const e = camera.matrixWorld.elements, l = ac.listener;
+        setXYZ(l, "position", e[12], e[13], e[14]);
+        if (l.forwardX) { l.forwardX.value = -e[8]; l.forwardY.value = -e[9]; l.forwardZ.value = -e[10]; l.upX.value = e[4]; l.upY.value = e[5]; l.upZ.value = e[6]; }
+        else if (l.setOrientation) l.setOrientation(-e[8], -e[9], -e[10], e[4], e[5], e[6]);
+      }
+      place();
+      const tick = GameTime.every(0.05, place);
+      const base = handle.cleanup;
+      handle.panner = pn;
+      handle.cleanup = function () {
+        if (handle.cleaned) return;
+        GameTime.cancel(tick);
+        try { pn.disconnect(); } catch (_) {}
+        totalDisconnectedNodes += 1;
+        base();
+      };
+    }
+
+    function startVoiceClip(key, kind, onMissing, at) {
       const p = audioPath(key);
       endThoughtIfPlaying();
       stopNode(voiceSource);
@@ -2387,6 +2421,7 @@ window.EPI_BOOT = (function () {
         const handle = startBuffer(buf, 0.90, false);
         voiceSource = handle;
         if (!handle) { onMissing(); return; }
+        if (at) spatialize(handle, at);
         voiceStartedAt = ctx.currentTime;
         voiceBuf = buf;
         holdSubtitle(buf.duration * 1000 + 600);
@@ -2397,7 +2432,7 @@ window.EPI_BOOT = (function () {
       });
     }
 
-    function startLine(key, speaker, text, isNarrator) {
+    function startLine(key, speaker, text, isNarrator, at) {
       currentLineIsNarrator = !!isNarrator;
       voiceBuf = null;
       voiceLog.push(key);
@@ -2406,7 +2441,7 @@ window.EPI_BOOT = (function () {
       cancelPendingThought();
       lineBusyUntil = GameTime.now() + Math.max(4, String(text || "").length * 0.065);
       if (muted) { startMutedClip(key, text, "line"); return; }
-      startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); });
+      startVoiceClip(key, "line", function () { if (voiceKind === "line") endVoice("line"); }, at);
     }
 
     // While muted a line or thought still takes its recorded length: the subtitle stays that
@@ -2449,7 +2484,7 @@ window.EPI_BOOT = (function () {
           const ph = pendingPhone;
           pendingPhone = null;
           quietSince = null;
-          startLine(ph.key, ph.speaker, ph.text, false);
+          startLine(ph.key, ph.speaker, ph.text, false, ph.at);
           return;
         }
         if (quiet < LINE_GAP_MS / 1000) return;
@@ -2490,19 +2525,19 @@ window.EPI_BOOT = (function () {
 
     // A phone line never hard-cuts the narrator: with 3 s or less left the call waits for
     // the line to end; otherwise the narrator fades over 0.4 s at the next word gap.
-    function phoneOverNarrator(key, speaker, text) {
+    function phoneOverNarrator(key, speaker, text, at) {
       const ac = ctx;
       const handle = voiceSource;
       const left = voiceBuf.duration - (ac.currentTime - voiceStartedAt);
       if (left <= PHONE_WAIT_MAX_S) {
-        pendingPhone = { key: key, speaker: speaker, text: text, notBefore: 0 };
+        pendingPhone = { key: key, speaker: speaker, text: text, at: at, notBefore: 0 };
       } else {
         const gap = nextWordGap(voiceBuf, ac.currentTime - voiceStartedAt, 1.2);
         const t0 = ac.currentTime + gap;
         handle.gain.gain.setValueAtTime(0.90, t0);
         handle.gain.gain.linearRampToValueAtTime(0.0001, t0 + NARRATOR_FADE_S);
         try { handle.src.stop(t0 + NARRATOR_FADE_S + 0.02); } catch (_) {}
-        pendingPhone = { key: key, speaker: speaker, text: text, notBefore: GameTime.now() + gap + NARRATOR_FADE_S };
+        pendingPhone = { key: key, speaker: speaker, text: text, at: at, notBefore: GameTime.now() + gap + NARRATOR_FADE_S };
       }
       armVoiceTicker();
     }
@@ -2517,7 +2552,8 @@ window.EPI_BOOT = (function () {
 
     // opts.maxWaitS lengthens the 6 s wait for a line chained on purpose (v_intro_2);
     // opts.valid() replaces the story check for callers with their own story steps;
-    // opts.queue keeps the queued lines already waiting and adds this one after them.
+    // opts.queue keeps the queued lines already waiting and adds this one after them;
+    // opts.at places a character's line in the room (see spatialize).
     function playVoice(key, speaker, text, opts) {
       if (speaker === "Narrator") {
         if (lineBusy() || waitingLines.length || pendingPhone) {
@@ -2540,11 +2576,11 @@ window.EPI_BOOT = (function () {
       waitingLines = [];
       pendingHint = null;
       if (!muted && voiceKind === "line" && currentLineIsNarrator && voiceSource && voiceBuf) {
-        phoneOverNarrator(key, speaker, text);
+        phoneOverNarrator(key, speaker, text, opts && opts.at);
         return;
       }
       pendingPhone = null;
-      startLine(key, speaker, text, false);
+      startLine(key, speaker, text, false, opts && opts.at);
     }
 
     // A stall hint in David's quieter read: waits behind every line and thought, keeps only
@@ -2664,6 +2700,7 @@ window.EPI_BOOT = (function () {
         sfxLog: sfxLog.slice(),
         voiceLog: voiceLog.slice(),
         voiceKind: voiceKind,
+        voiceSpatial: !!(voiceSource && voiceSource.panner),
         pendingLine: waitingLines.length ? waitingLines[0].key : null,
         waitingLines: waitingLines.map(function (w) { return w.key; }),
         pendingHint: pendingHint ? pendingHint.key : null,

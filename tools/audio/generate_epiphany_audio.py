@@ -364,6 +364,11 @@ def master_voice(raw_wav, out_mp3, clip, voice_cfg, targets):
         band = "highpass=f=300:poles=2,highpass=f=300:poles=2,lowpass=f=3400:poles=2,lowpass=f=3400:poles=2"
         eq = f"{band},equalizer=f=1800:width_type=q:width=1.2:g=2.5"
         line = f"aeval=exprs=val(0)+{PHONE_HISS}*(random(0)-0.5):channel_layout=mono,{band},"
+    elif voice_cfg.get("pa_eq"):
+        # Plant PA horn: a 450 Hz to 4.2 kHz band with a 2 kHz honk, light saturation, and two late
+        # reflections off the hall walls (padded first so the echo tail is not cut off)
+        eq = "highpass=f=450:poles=2,highpass=f=450:poles=2,lowpass=f=4200:poles=2,lowpass=f=4200:poles=2,equalizer=f=2000:width_type=q:width=1.0:g=4"
+        line = "asoftclip=type=tanh,apad=pad_dur=0.35,aecho=0.85:0.75:110|240:0.32|0.18,"
     else:
         eq = "highpass=f=70"
 
