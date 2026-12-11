@@ -570,11 +570,7 @@
         // sitIn needs open floor at the standing spot: a strip along the road stands in for the lot's walk map.
         const sp = wp("car_stand_fl"), RC = window.EPIPHANY_FP.roomCollision;
         FP().setSpace({ collision: RC(Math.min(sp.x, end.x) - 4, sp.z - 4, Math.max(sp.x, end.x) + 4, sp.z + 4), spawn: { x: sp.x, z: sp.z, yaw: 0, pitch: 0 } });
-        // car_seat_eye_fl sits low and close to the A-pillar: the dash hides the hood and the pillar fills the left
-        // third. Until epi-garage moves the node, the eye rides 5 cm up, right and back of it, tipped 5 degrees down.
-        const visors = node("car_sun_visors"); if (visors) visors.visible = false; // modeled folded down; they hide the road
-        const eye = new THREE.Object3D(); eye.position.set(0.05, 0.05, 0.05); eye.rotation.x = -0.087; seat.add(eye);
-        if (!FP().sitIn(eye, stand, { instant: true, exitKeys: false, follow: true })) console.error("[prologue] could not seat the player for the drive");
+        if (!FP().sitIn(seat, stand, { instant: true, exitKeys: false, follow: true })) console.error("[prologue] could not seat the player for the drive");
         const emitter = node("car_steam_emitter");
         if (emitter && window.EPIPHANY_CAR_STEAM) {
           steam = window.EPIPHANY_CAR_STEAM.createCarSteam(THREE, { emitter: emitter });
