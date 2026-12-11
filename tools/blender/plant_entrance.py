@@ -715,7 +715,7 @@ def build_bulletin(m, root):
         (0.52, 1.20, 0.17, 0.22, pc.hexc("#d9f0c9"), "TURKEY RAFFLE", 4),
     ]
     bodies = {
-        "NOTICE": ["EFFECTIVE MONDAY OCT 20", "LINE 3 BREAKS MOVE TO", "9:00 / 11:30 / 2:00"],
+        "NOTICE": ["EFFECTIVE MONDAY OCT 20", "LINE 4 BREAKS MOVE TO", "9:00 / 11:30 / 2:00"],
         "SAFETY MEETING": ["THURSDAY 2:45 PM", "TRAINING ROOM"],
         "FOR SALE": ["'88 BASS BOAT", "EXT 214"],
         "TURKEY RAFFLE": ["$1 A TICKET", "SEE DEB"],
@@ -891,7 +891,7 @@ def build_corridor(m, root):
               swing=-90.0)
     sign_plate(m, "plant_entrance_floor_sign", (0.0, 2.42, zf + 0.105), (0, 1), 1.6, 0.26, C["yellow"],
                ["CAUTION", "HEARING AND EYE PROTECTION REQUIRED BEYOND THIS POINT"], C["black"], root, sizes=[0.075, 0.04])
-    sign_plate(m, "plant_entrance_floor_sign_area", (-1.4 + 0.0, 1.55, zf + 0.105), (0, 1), 0.36, 0.16, C["white"], ["PRESS LINE 3", "STAMPING"],
+    sign_plate(m, "plant_entrance_floor_sign_area", (-1.4 + 0.0, 1.55, zf + 0.105), (0, 1), 0.36, 0.16, C["white"], ["PRESS LINE 4", "STAMPING"],
                C["black"], root, sizes=[0.04, 0.03])
 
     # Yellow and black hazard tape across the threshold.

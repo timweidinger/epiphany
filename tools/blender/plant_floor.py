@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Epiphany prologue: the press floor at Halvorsen Stamping (Blender 5.2): line 3, a four-press tandem line fed from a
+Epiphany prologue: the press floor at Halvorsen Stamping (Blender 5.2): line 4, a four-press tandem line fed from a
 coil, the player's station at the end of the out-conveyor, and the supervisor's office in the southeast corner.
 
 Run:   blender --background --python tools/blender/plant_floor.py
@@ -286,7 +286,7 @@ def build_markings(m, root):
 
 
 # ---------------------------------------------------------------------------
-# Line 3: coil, straightener, four presses with rams and dies, transfers, guarding, out-conveyor, station
+# Line 4: coil, straightener, four presses with rams and dies, transfers, guarding, out-conveyor, station
 # ---------------------------------------------------------------------------
 def build_line(m, root):
     z = LINE_Z
@@ -430,7 +430,7 @@ def build_line(m, root):
 
     bd = pc.bm_obj("plant_floor_line_sign_board", board, [m["paint"]], parent=root, smooth_angle=None)
     pc.tint(bd, (0.06, 0.06, 0.07))
-    sign = pc.text_object("plant_floor_line_sign", "LINE 3", 0.5, m["plastic"], (2.0, 5.15, z + 2.605), (1, 0, 0), (0, 1, 0), depth=0.01,
+    sign = pc.text_object("plant_floor_line_sign", "LINE 4", 0.5, m["plastic"], (2.0, 5.15, z + 2.605), (1, 0, 0), (0, 1, 0), depth=0.01,
                           parent=root)
     pc.tint(sign, pe.C["yellow"])
 
@@ -758,7 +758,7 @@ def build_office(m, root):
     v = pc.world_verts(nt_)
     pc.tint(nt_, np.array([pc.hexc("#f2efe6"), pc.hexc("#f4e9a6"), pc.hexc("#f2efe6"), pc.hexc("#f3c9d0"), pc.hexc("#f2efe6"), pc.hexc("#d8ecd0")])
             [(np.arange(len(v)) // 8) % 6])
-    for k, (txt, zc, yc) in enumerate((("OVERTIME SIGN-UP", -17.45, 1.72), ("FIRST AID", -18.05, 1.69), ("LINE 3 SCHEDULE", -17.75, 1.6))):
+    for k, (txt, zc, yc) in enumerate((("OVERTIME SIGN-UP", -17.45, 1.72), ("FIRST AID", -18.05, 1.69), ("LINE 4 SCHEDULE", -17.75, 1.6))):
         t = pc.text_object(f"plant_floor_office_notice_{k}", txt, 0.016, m["plastic"], (x1 - 0.026, yc, zc), (0, 0, 1), (0, 1, 0), depth=0.0, parent=root)
         pc.tint(t, (0.05, 0.05, 0.05))
 
@@ -1175,7 +1175,7 @@ def build_bay(m, root):
     bs = pc.bm_obj("plant_floor_production_board", board_stand, [m["steel"], m["plastic"], m["paper"]], parent=root, smooth_angle=None)
     kit.tint_mats(bs, [(0.7, 0.7, 0.7), (0.03, 0.03, 0.03), (0.92, 0.93, 0.93)])
     ink, red = (0.02, 0.05, 0.25), (0.45, 0.03, 0.03)
-    rows = [("LINE 3   FRI 10/17   1ST", 0.1, 1.82, ink), ("HOUR    GOAL    ACTUAL", 0.08, 1.66, ink), ("6-7      1200     1188", 0.09, 1.51, ink),
+    rows = [("LINE 4   FRI 10/17   1ST", 0.1, 1.82, ink), ("HOUR    GOAL    ACTUAL", 0.08, 1.66, ink), ("6-7      1200     1188", 0.09, 1.51, ink),
             ("7-8      1200     1206", 0.09, 1.36, ink), ("8-9      1200     1174", 0.09, 1.21, ink), ("9-10    1200", 0.09, 1.06, ink),
             ("COIL CHG 8:40   12 MIN DOWN", 0.07, 0.9, red)]
     for k, (txt, size, y, col) in enumerate(rows):
