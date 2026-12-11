@@ -461,9 +461,19 @@
           "name": "Juan - Baritone, Clear",
           "voice_id": "eqsD9RWsdCgHoRsbXS5q",
           "source": "Voice Library"
+        },
+        {
+          "name": "Sebastian - English, Spanish Accent",
+          "voice_id": "KcKr4ICZEt7dUvSeC7gx",
+          "source": "Voice Library"
+        },
+        {
+          "name": "Alejandro - Corporate and Elegant",
+          "voice_id": "sDh3eviBhiuHKi0MjTNq",
+          "source": "Voice Library"
         }
       ],
-      "chosen": "Jon - Hispanic Male Voice"
+      "chosen": "Alejandro - Corporate and Elegant"
     },
     "glen": {
       "name": "Glen Whitlock",

@@ -113,8 +113,8 @@
       }
     },
     "hector": {
-      "name": "Jon - Hispanic Male Voice (Hector Ruiz, setup man, Halvorsen Stamping)",
-      "voice_id": "6qLJLqdzRE6t7bBteQDJ",
+      "name": "Alejandro - Corporate and Elegant (Hector Ruiz, setup man, Halvorsen Stamping)",
+      "voice_id": "sDh3eviBhiuHKi0MjTNq",
       "phone_eq": false,
       "settings": {
         "stability": 0.55,
@@ -1355,6 +1355,7 @@
       "kind": "voice",
       "voice": "marek",
       "seed": 1,
+      "next_text": " he said slowly and flatly, without looking up.",
       "text": "Suits walk the floor when they're buying. Or when they're selling. Never when they're handing out raises."
     },
     {
@@ -1362,6 +1363,7 @@
       "kind": "voice",
       "voice": "hector",
       "seed": 1,
+      "next_text": " he said quietly, worried, half to himself.",
       "text": "Don't say selling. Rosa just put the deposit down on the bigger house."
     },
     {
@@ -1422,6 +1424,7 @@
       "kind": "voice",
       "voice": "marek",
       "seed": 1,
+      "next_text": " he said gruffly.",
       "text": "Leave him be. Man hasn't had his coffee."
     },
     {
@@ -1457,6 +1460,7 @@
       "kind": "voice",
       "voice": "glen",
       "seed": 1,
+      "next_text": " he said, a little too brightly.",
       "text": "Corporate has asked every plant to find a leaner way forward. And Halvorsen is going to come out of this stronger."
     },
     {
@@ -1486,6 +1490,7 @@
       "kind": "voice",
       "voice": "hector",
       "seed": 1,
+      "next_text": " he whispered under his breath, scared.",
       "text": "Individually. What's individually mean?"
     },
     {

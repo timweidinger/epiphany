@@ -1513,20 +1513,20 @@
   "v_lk_marek_suits": {
     "file": "v_lk_marek_suits.mp3",
     "kind": "voice",
-    "durationSec": 6.29,
+    "durationSec": 6.44,
     "lufs": -16.2,
     "truePeakDbtp": -2.4,
-    "bytes": 76217,
+    "bytes": 78097,
     "voice": "marek",
     "text": "Suits walk the floor when they're buying. Or when they're selling. Never when they're handing out raises."
   },
   "v_lk_hector_house": {
     "file": "v_lk_hector_house.mp3",
     "kind": "voice",
-    "durationSec": 3.77,
+    "durationSec": 3.76,
     "lufs": -16.1,
-    "truePeakDbtp": -2.2,
-    "bytes": 46124,
+    "truePeakDbtp": -2.4,
+    "bytes": 45810,
     "voice": "hector",
     "text": "Don't say selling. Rosa just put the deposit down on the bigger house."
   },
@@ -1573,10 +1573,10 @@
   "v_lk_hector_friday": {
     "file": "v_lk_hector_friday.mp3",
     "kind": "voice",
-    "durationSec": 3.73,
-    "lufs": -16.2,
-    "truePeakDbtp": -2.4,
-    "bytes": 45497,
+    "durationSec": 3.86,
+    "lufs": -16.0,
+    "truePeakDbtp": -2.7,
+    "bytes": 47064,
     "voice": "hector",
     "text": "Then why nine o'clock? Bad news they do on a Friday afternoon."
   },
@@ -1584,8 +1584,8 @@
     "file": "v_lk_marek_friday.mp3",
     "kind": "voice",
     "durationSec": 1.25,
-    "lufs": -16.3,
-    "truePeakDbtp": -2.4,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.5,
     "bytes": 15717,
     "voice": "marek",
     "text": "It's Friday, Hector."
@@ -1603,10 +1603,10 @@
   "v_lk_marek_coffee": {
     "file": "v_lk_marek_coffee.mp3",
     "kind": "voice",
-    "durationSec": 2.52,
+    "durationSec": 2.63,
     "lufs": -16.2,
     "truePeakDbtp": -2.4,
-    "bytes": 31077,
+    "bytes": 32331,
     "voice": "marek",
     "text": "Leave him be. Man hasn't had his coffee."
   },
@@ -1634,8 +1634,8 @@
     "file": "v_ah_mgr_morning.mp3",
     "kind": "voice",
     "durationSec": 4.35,
-    "lufs": -16.4,
-    "truePeakDbtp": -2.4,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.3,
     "bytes": 53020,
     "voice": "glen",
     "text": "Morning, everybody. I'll keep this short. I know the line doesn't run itself."
@@ -1644,8 +1644,8 @@
     "file": "v_ah_mgr_year.mp3",
     "kind": "voice",
     "durationSec": 5.56,
-    "lufs": -16.4,
-    "truePeakDbtp": -1.7,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.1,
     "bytes": 67439,
     "voice": "glen",
     "text": "It's been a hard year for this whole industry. Orders are down, steel is up. You've all seen it."
@@ -1653,10 +1653,10 @@
   "v_ah_mgr_leaner": {
     "file": "v_ah_mgr_leaner.mp3",
     "kind": "voice",
-    "durationSec": 7.08,
-    "lufs": -16.5,
-    "truePeakDbtp": -2.1,
-    "bytes": 85621,
+    "durationSec": 7.71,
+    "lufs": -16.3,
+    "truePeakDbtp": -2.3,
+    "bytes": 93457,
     "voice": "glen",
     "text": "Corporate has asked every plant to find a leaner way forward. And Halvorsen is going to come out of this stronger."
   },
@@ -1674,8 +1674,8 @@
     "file": "v_ah_mgr_thanks.mp3",
     "kind": "voice",
     "durationSec": 4.89,
-    "lufs": -16.9,
-    "truePeakDbtp": -0.6,
+    "lufs": -16.3,
+    "truePeakDbtp": -2.2,
     "bytes": 59603,
     "voice": "glen",
     "text": "I want to thank every one of you for what you give this place. That's all. Have a safe day."
@@ -1684,8 +1684,8 @@
     "file": "v_ah_marek.mp3",
     "kind": "voice",
     "durationSec": 0.72,
-    "lufs": -16.4,
-    "truePeakDbtp": -2.4,
+    "lufs": -16.2,
+    "truePeakDbtp": -2.5,
     "bytes": 9448,
     "voice": "marek",
     "text": "There it is."
@@ -1693,10 +1693,10 @@
   "v_ah_hector": {
     "file": "v_ah_hector.mp3",
     "kind": "voice",
-    "durationSec": 2.32,
-    "lufs": -16.2,
-    "truePeakDbtp": -2.5,
-    "bytes": 28569,
+    "durationSec": 2.68,
+    "lufs": -16.1,
+    "truePeakDbtp": -2.4,
+    "bytes": 32958,
     "voice": "hector",
     "text": "Individually. What's individually mean?"
   },

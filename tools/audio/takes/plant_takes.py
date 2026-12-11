@@ -15,7 +15,7 @@ ROLES = {
  "stan": (["qA5SHJ9UjGlW2QwXWR7w", "YEkUdc7PezGaXaRslSHB"], {"stability": 0.40, "similarity_boost": 0.8, "style": 0.35, "use_speaker_boost": True}),
  "devon": (["QhpsGjDKZmM9qRYdMhBD", "f5HLTX707KIM4SzJYzSz", "h2I5OFX58E5TL5AitYwR"], {"stability": 0.40, "similarity_boost": 0.8, "style": 0.30, "use_speaker_boost": True, "speed": 1.12}),
  "marek": (["xsSg7GkDPDhaGZpbKOLn", "TTyZrDYo6LQowrH8mixJ"], {"stability": 0.60, "similarity_boost": 0.8, "style": 0.10, "use_speaker_boost": True}),
- "hector": (["6qLJLqdzRE6t7bBteQDJ", "eqsD9RWsdCgHoRsbXS5q"], {"stability": 0.55, "similarity_boost": 0.8, "style": 0.15, "use_speaker_boost": True}),
+ "hector": (["KcKr4ICZEt7dUvSeC7gx", "sDh3eviBhiuHKi0MjTNq"], {"stability": 0.55, "similarity_boost": 0.8, "style": 0.15, "use_speaker_boost": True}),
  "glen": (["x5jKBpAQmZ4pPWHh3xl6", "l7mlSJVCAXDwFX44amqm"], {"stability": 0.45, "similarity_boost": 0.8, "style": 0.25, "use_speaker_boost": True}),
  "dale": (["kSSJYNGo5Kev6qgwVloV"], {"stability": 0.50, "similarity_boost": 0.8, "style": 0.20, "use_speaker_boost": True}),
 }

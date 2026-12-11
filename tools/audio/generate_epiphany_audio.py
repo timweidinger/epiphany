@@ -384,10 +384,11 @@ def master_voice(raw_wav, out_mp3, clip, voice_cfg, targets):
     if gain > MAX_GAIN_DB:
         raise ValueError(f"{clip['id']}: needs {gain:.1f} dB gain (too quiet)")
     first = gain
-    for _ in range(4):
+    limit = 0.78
+    for _ in range(6):
         chain = (
             f"{pre_af},volume={gain:.2f}dB,{line}"
-            f"alimiter=limit=0.78:attack=2:release=50:level=false,apad=pad_dur=0.06"
+            f"alimiter=limit={limit:.3f}:attack=2:release=50:level=false,apad=pad_dur=0.06"
         )
         subprocess.run(
             [
@@ -401,7 +402,9 @@ def master_voice(raw_wav, out_mp3, clip, voice_cfg, targets):
         if abs(got - target_lufs) <= 0.3 and tp <= -1.0:
             break
         if tp > -1.0:
-            gain -= (tp + 1.2)
+            # The limiter already holds the sample peak, so the overshoot comes from the encoder:
+            # lower the ceiling rather than the level
+            limit *= 10 ** ((-1.2 - tp) / 20)
         else:
             gain = min(gain + (target_lufs - got), first + 8.0)
     return measure_loudness(out_mp3)
