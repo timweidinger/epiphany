@@ -109,7 +109,7 @@
       const ready = function (m, plant) {
         if (ticket !== loading) { if (plant) PLANT().exit(); else m.dispose(); return; }
         const props = new THREE.Group(); props.name = "prologue_props_" + id; K.scene.add(props);
-        space = { id: id, mount: m, props: props, plant: plant, real: plant && !m.standIn };
+        space = { id: id, mount: m, props: props, plant: plant, real: plant && !m.standIn, at: runT };
         if (!plant) FP().setSpace({ collision: m.collision, spawn: m.spawn });
         try { BUILD[id](props); } catch (e) { console.error("[prologue] building " + id + ": " + (e && e.stack || e)); }
         if (then && g === gen) then();
@@ -245,7 +245,9 @@
       g.fillStyle = "#0b1410"; g.fillRect(0, 0, 256, 96); g.fillStyle = "#7dff9a"; g.font = "bold 44px monospace"; g.textAlign = "center"; g.textBaseline = "middle";
       g.fillText(clockText, 128, 50); clockTex.needsUpdate = true;
     }
-    const flyerTex = K.canvasTex(256, 340, function (g, w, h) {
+    // Drawn at twice its size so it stays sharp in the close-up (PR20).
+    const flyerTex = K.canvasTex(512, 680, function (g) {
+      const w = 256, h = 340; g.scale(2, 2);
       g.fillStyle = "#f4f1e6"; g.fillRect(0, 0, w, h); g.fillStyle = "#222"; g.textAlign = "center";
       g.font = "bold 28px sans-serif"; g.fillText("ALL-HANDS", w / 2, 60); g.fillText("MEETING", w / 2, 94);
       g.font = "20px sans-serif"; g.fillText("Friday, 2:00 PM", w / 2, 150); g.fillText("Break room", w / 2, 180);
@@ -307,6 +309,7 @@
     // resume: the phase was loaded from a save (or the prologue just started), so the player starts at its space.
     function enterPhase(id, resume) {
       phase = id;
+      dropShot();
       if (id === "lot") {
         // The opening line waits for the lot to mount and the loading screen to lift, then a 1 s beat.
         enterSpace("plant_lot", function () {
@@ -463,9 +466,14 @@
     }
     function tickZones() {
       if (!space || !FP()) return;
-      if (phase === "clock_in" && space.id === "plant_entrance" && !local.saidFlyer && looksAt(local.flyer, 2.5, 0.45)) {
+      // The entrance's spawn faces the flyer: the close-up waits until the player has had 2 s in the scene with the
+      // loading screen down (space.at restarts while it is up).
+      if (window.EPI_BOOT && window.EPI_BOOT.isShown()) space.at = runT;
+      if (phase === "clock_in" && space.id === "plant_entrance" && !local.saidFlyer && runT - space.at > 2 && looksAt(local.flyer, 2.5, 0.45)) {
         local.saidFlyer = true;
-        play("p_pro_flyer", function () { later(0.6, function () { play("p_pro_nothing"); }); });
+        // The close-up (PR20) holds through both lines, then hands the view back.
+        startShot(local.flyer);
+        later(0.5, function () { play("p_pro_flyer", function () { later(0.6, function () { play("p_pro_nothing", function () { later(0.5, endShot); }); }); }); });
       }
       if (phase === "follow" && local.followReady && near("plant_floor_office_door")) { local.followReady = false; advance("follow"); }
       if (phase === "walk_out" && space && space.id === "plant_floor") {
@@ -475,6 +483,65 @@
         if (!local.saidBadge && local.bagged && near("plant_entrance_time_clock", 2.0)) { local.saidBadge = true; play("p_pro_badge"); }
         if (local.bagged && near("plant_entrance_door_lot")) { local.bagged = false; advance("clear_locker"); }
       }
+    }
+
+    // ---------- The flyer close-up (PR20) ----------
+    // Tim: "When he says 'That's new' it isn't clear what he's talking about. Have the camera zoom in and focus on
+    // that." From the player's view the camera turns to the flyer and narrows to frame it, and the focus racks onto it
+    // (soft at first, sharp as the zoom settles; the background stays soft). It holds through "That's new." and
+    // "Probably nothing.", then eases back to the player's view. Look input is swallowed and walking stops (game.html
+    // does not run the controller while this owns the camera) only during the shot; the HUD cues hide with it.
+    const SHOT_IN = 0.8, SHOT_OUT = 0.8, SHOT_MAX = 14, FLYER_FRAME_M = 0.46; // the flyer (0.28 m) fills ~60% of the height
+    let shot = null;
+    const shotFrom = new THREE.Quaternion(), shotTo = new THREE.Quaternion(), shotEye = new THREE.Vector3(), shotAt = new THREE.Vector3();
+    const shotM = new THREE.Matrix4(), shotE = new THREE.Euler(0, 0, 0, "YXZ"), UP = new THREE.Vector3(0, 1, 0);
+    function hudCinematic(on) {
+      const h = window.__EPIPHANY__ && window.__EPIPHANY__.hud;
+      if (h && h.setCinematic) h.setCinematic(on);
+      document.body.classList.toggle("epiProShot", on);
+    }
+    function startShot(obj) {
+      shot = { obj: obj, k: 0, dir: 1, t: 0, fov0: null, dist: 2 };
+      FP().setLookConsumer(function () { return true; });
+      hudCinematic(true);
+    }
+    function endShot() { if (shot) shot.dir = -1; }
+    // Ends the shot at once (a phase change or the runtime ending under it).
+    function dropShot() {
+      if (!shot) return;
+      if (shot.fov0 !== null) { K.camera.fov = shot.fov0; K.camera.updateProjectionMatrix(); }
+      if (FP()) FP().setLookConsumer(null);
+      hudCinematic(false);
+      shot = null;
+    }
+    function cameraOverride(cam, dt) {
+      if (!shot || !FP()) return false;
+      const s = shot;
+      if (s.fov0 === null) s.fov0 = cam.fov;
+      s.t += dt;
+      if (s.t > SHOT_MAX) s.dir = -1; // a line that never ends does not keep the camera
+      s.k = Math.max(0, Math.min(1, s.k + s.dir * dt / (s.dir > 0 ? SHOT_IN : SHOT_OUT)));
+      // From (and back to) the player's own view; the player cannot move during the shot.
+      const p = FP().getPose();
+      shotEye.set(p.eyeX, p.eyeY, p.eyeZ);
+      shotFrom.setFromEuler(shotE.set(p.pitch, p.yaw, 0, "YXZ"));
+      s.obj.getWorldPosition(shotAt);
+      shotTo.setFromRotationMatrix(shotM.lookAt(shotEye, shotAt, UP));
+      s.dist = shotEye.distanceTo(shotAt);
+      const e = ease(s.k);
+      const fovTo = Math.max(6, Math.min(s.fov0, 2 * Math.atan(FLYER_FRAME_M / 2 / s.dist) * 180 / Math.PI));
+      cam.position.copy(shotEye);
+      cam.quaternion.slerpQuaternions(shotFrom, shotTo, e);
+      cam.fov = s.fov0 + (fovTo - s.fov0) * e;
+      cam.updateProjectionMatrix();
+      if (s.dir < 0 && s.k <= 0) { dropShot(); return false; }
+      return true;
+    }
+    // The focus racks from well behind the flyer onto it as the zoom settles (the last 60% of the move in).
+    function focusDistance() {
+      if (!shot) return 2;
+      const r = ease(Math.max(0, Math.min(1, (shot.k - 0.4) / 0.6)));
+      return shot.dist * (3 - 2 * r);
     }
 
     // ---------- The drive home, about 24 s, in the real car ----------
@@ -604,6 +671,7 @@
     }
     function dispose() {
       if (!alive) return;
+      dropShot();
       alive = false; gen++; phase = null; drive = null;
       leaveSpace();
       syncItems();
@@ -644,7 +712,7 @@
       const pose = FP() ? FP().getPose() : null;
       return { phase: phase, space: phase === "drive" ? "car" : space ? space.id : null, waitingFor: waitingFor(), voiceLog: voiceLog.slice(), t: Math.round(runT * 10) / 10, tweens: tweens.length, carrying: !!local.carrying, seated: !!(FP() && FP().isFocused()), moved: local.moved,
         ready: { follow: !!local.followReady, envelope: !!local.envelopeReady, badge: !!local.badgeReady, bagged: !!local.bagged },
-        pose: pose ? { x: Math.round(pose.x * 100) / 100, z: Math.round(pose.z * 100) / 100 } : null, drive: drive ? Math.round(drive.t * 10) / 10 : null };
+        pose: pose ? { x: Math.round(pose.x * 100) / 100, z: Math.round(pose.z * 100) / 100 } : null, drive: drive ? Math.round(drive.t * 10) / 10 : null, shot: shot ? { k: Math.round(shot.k * 100) / 100, dir: shot.dir, fov: Math.round(K.camera.fov * 10) / 10 } : null };
     };
     // The anchor or zone the current step waits on, so a scripted run can say where it got stuck.
     function waitingFor() {
@@ -753,7 +821,7 @@
     }
     // True while the player is in a space the game's own gates do not know: a stand-in room.
     const ownsView = function () { return alive && !!(space && !space.plant); };
-    return { update: update, dispose: dispose, view: view, ownsView: ownsView, wayTarget: wayTarget, isAlive: function () { return alive; } };
+    return { update: update, dispose: dispose, view: view, ownsView: ownsView, wayTarget: wayTarget, cameraOverride: cameraOverride, focusDistance: focusDistance, inShot: function () { return !!shot; }, isAlive: function () { return alive; } };
   }
 
   window.EPIPHANY_PROLOGUE = { create: create };
