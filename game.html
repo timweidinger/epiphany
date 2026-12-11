@@ -9207,6 +9207,38 @@ window.EPI_BOOT = (function () {
   // epi-perf's space loader prepares it without a session (files, build, texture upload, shader compile; no loading
   // screen, no warm-up): frames are skipped while it works, and the title fades in once it reports stage "title".
   let titleLot = null, titleLotWanted = false, titleLotGate = null;
+  let titleLotCarCenter = null;
+  let titleOrbitTime = 0;
+  let titleOrbitAngleOverride = null;
+  const titleOrbitFallback = new THREE.Vector3();
+  const titleOrbitLook = new THREE.Vector3();
+  const titleGarageTarget = new THREE.Vector3(-1.80, 0.86, -1.48);
+  const TITLE_ORBIT_START_ANGLE = 2.10; // hero rear-left 3/4 framing sedan with lit HALVORSEN facade behind
+  const TITLE_ORBIT_SPEED = 0.14; // rad/s (~44.9 s per full 360-degree revolution)
+  const TITLE_ORBIT_RX = 3.95; // clears neighboring compact car and light pole on +x side
+  const TITLE_ORBIT_RZ = 5.05; // keeps consistent margin around the 4.42 m sedan length
+  const TITLE_ORBIT_LOOK_OFFSET = 0.40; // shifts sedan gently right of the left-aligned title copy
+  function getTitleLotCarCenter() {
+    if (titleLotCarCenter) return titleLotCarCenter;
+    if (!titleLot) return null;
+    const car = (titleLot.nodes && (titleLot.nodes.plant_lot_car || titleLot.nodes.prop_car))
+      || (titleLot.root && (titleLot.root.getObjectByName("plant_lot_car") || titleLot.root.getObjectByName("prop_car")));
+    if (car) {
+      titleLot.root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(car);
+      if (!box.isEmpty()) {
+        const center = box.getCenter(new THREE.Vector3());
+        titleLotCarCenter = new THREE.Vector3(center.x, Math.max(0.76, center.y + 0.08), center.z);
+        return titleLotCarCenter;
+      }
+    }
+    if (titleLot.contract && titleLot.contract.playerCar && titleLot.toWorld) {
+      const spot = titleLot.contract.playerCar.pos;
+      const worldSpot = titleLot.toWorld(spot[0], spot[2]);
+      return titleOrbitFallback.set(worldSpot.x, 0.78, worldSpot.z);
+    }
+    return titleOrbitFallback.set(979.05, 0.78, 23.45);
+  }
   function startTitleLot() {
     // Only when the title boots the prologue (a new game, or a save inside it): a save past the prologue resumes in
     // the garage, so the garage loads behind the title and is its backdrop, matching its "Garage ready" line.
@@ -9230,6 +9262,8 @@ window.EPI_BOOT = (function () {
       if (!titleLotWanted) { handle.dispose(); return; }
       if (LOOKDEV && LOOKDEV.applyMaxAnisotropy) LOOKDEV.applyMaxAnisotropy(handle.root, renderer);
       titleLot = handle;
+      titleLotCarCenter = null;
+      titleOrbitTime = 0;
       // Plant spaces are lit against exposure 1.06 (epi-plant's calibration).
       if (lookdevPipeline) lookdevPipeline.setGradeParams({ exposure: 1.06 });
       if (!titleLotGate) setTimeout(function () { if (titleLot) document.body.classList.add("garageReady"); }, 400);
@@ -9237,6 +9271,9 @@ window.EPI_BOOT = (function () {
   }
   function stopTitleLot() {
     titleLotWanted = false;
+    titleLotCarCenter = null;
+    titleOrbitTime = 0;
+    titleOrbitAngleOverride = null;
     if (titleLotGate) { titleLotGate.leave(); titleLotGate = null; }
     if (!titleLot) return;
     titleLot.dispose();
@@ -10585,15 +10622,36 @@ window.EPI_BOOT = (function () {
       }
     } else if (state.phase === "title") {
       if (titleLotView) {
-        // Prologue title: the player's dark green sedan in its stall, the lit facade and its sign behind (epi-plant's pose).
-        camera.position.set(974.5 + Math.sin(elapsed * 0.1) * 0.12, 1.9 + Math.sin(elapsed * 0.08) * 0.03, 31.0);
-        camera.lookAt(979.05, 0.8, 23.2);
-        if (lookdevPipeline) lookdevPipeline.setFocus(8.6, 1.28);
+        // Prologue title: smooth 360-degree slow orbit around Roger's dark-green sedan in the 5:41 AM plant lot.
+        if (titleOrbitAngleOverride === null) titleOrbitTime += dt;
+        const carCenter = getTitleLotCarCenter();
+        const angle = TITLE_ORBIT_START_ANGLE + (titleOrbitAngleOverride !== null ? titleOrbitAngleOverride : titleOrbitTime * TITLE_ORBIT_SPEED);
+        const camX = carCenter.x + Math.cos(angle) * TITLE_ORBIT_RX;
+        const camZ = carCenter.z + Math.sin(angle) * TITLE_ORBIT_RZ;
+        const camY = 1.64 + Math.cos(angle) * 0.14;
+        camera.position.set(camX, camY, camZ);
+        const fx = carCenter.x - camX;
+        const fz = carCenter.z - camZ;
+        const fLen = Math.hypot(fx, fz) || 1;
+        // Shift aim gently to camera-left so the sedan frames cleanly beside the left-aligned title copy.
+        titleOrbitLook.set(
+          carCenter.x + (fz / fLen) * TITLE_ORBIT_LOOK_OFFSET,
+          carCenter.y,
+          carCenter.z - (fx / fLen) * TITLE_ORBIT_LOOK_OFFSET
+        );
+        camera.lookAt(titleOrbitLook);
+        if (lookdevPipeline) lookdevPipeline.setFocus(camera.position.distanceTo(carCenter), 1.28);
       } else if (ACTS_LOCKED) {
-        // Act 1 title: the open engine bay of the leaking car, the bench lamp behind it; nothing of the invention in frame
-        camera.position.set(-0.42 + Math.sin(elapsed * 0.12) * 0.03, 1.48 + Math.sin(elapsed * 0.09) * 0.012, -0.18);
-        camera.lookAt(-1.80, 0.86, -1.48);  // the sedan's bay (garage_world.js layout)
-        if (lookdevPipeline) lookdevPipeline.setFocus(1.75, 1.28);
+        // Act 1 garage title: gentle smooth arc orbit around the open engine bay, staying clear of walls and bench.
+        const garageAngle = 0.45 + Math.cos(elapsed * 0.14) * 0.31;
+        const garageRadius = 1.92;
+        camera.position.set(
+          titleGarageTarget.x + Math.cos(garageAngle) * garageRadius,
+          1.48 + Math.sin(elapsed * 0.11) * 0.04,
+          titleGarageTarget.z + Math.sin(garageAngle) * garageRadius
+        );
+        camera.lookAt(titleGarageTarget);
+        if (lookdevPipeline) lookdevPipeline.setFocus(camera.position.distanceTo(titleGarageTarget), 1.28);
       } else {
         // Gentle atmospheric orbit behind title screen
         camera.position.set(partsLayer.position.x + Math.sin(elapsed * 0.18) * 0.45, 1.56, 0.95);
@@ -11291,6 +11349,23 @@ window.EPI_BOOT = (function () {
       }
     },
     getGarageGate: function () { return garageGate.getState(); },
+    getTitleOrbit: function () {
+      const c = titleLot ? getTitleLotCarCenter() : null;
+      return {
+        active: !!titleLot && state.phase === "title",
+        time: titleOrbitTime,
+        angle: TITLE_ORBIT_START_ANGLE + (titleOrbitAngleOverride !== null ? titleOrbitAngleOverride : titleOrbitTime * TITLE_ORBIT_SPEED),
+        startAngle: TITLE_ORBIT_START_ANGLE,
+        speed: TITLE_ORBIT_SPEED,
+        rx: TITLE_ORBIT_RX,
+        rz: TITLE_ORBIT_RZ,
+        center: c ? [c.x, c.y, c.z] : null,
+        camera: [camera.position.x, camera.position.y, camera.position.z]
+      };
+    },
+    setTitleOrbitOffset: function (rad) {
+      titleOrbitAngleOverride = typeof rad === "number" ? rad : null;
+    },
     getPrologueLoading: function () { return prologueSpaces ? Object.assign(prologueSpaces.getStats(), { bootSpace: PROLOGUE_BOOT ? "prologue" : "garage", garageStarted: garageGlbsStarted, plantGate: plantGate ? plantGate.getState() : null, plantOccluderMs: Object.assign({}, plantOccluderMs) }) : null; },
     ensureCrewGlb: ensureCrewGlb,
     ensureFactoryMachinesGlb: ensureFactoryMachinesGlb,
