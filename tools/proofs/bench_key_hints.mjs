@@ -1,4 +1,4 @@
-// Proof: the Act 1 bench key hint with nothing held (Tab Take, X Exploded, Esc Back), with a part held (Space Push),
+// Proof: the Act 1 bench key hint with nothing held (Tab Fit, X Exploded, Esc Back), with a part held (Space Push),
 // with part 3 held wrong end first at its hole (Space Push, R Turn) and after Shift+Tab takes part 2 back out (Space Pull).
 // Usage: node tools/proofs/bench_key_hints.mjs <distDir> <outDir>
 import { createRequire } from "node:module"; import http from "node:http"; import fs from "node:fs"; import path from "node:path";

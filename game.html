@@ -392,12 +392,14 @@ body.fpLookFree #interactPrompt {
   background: linear-gradient(180deg, rgba(244, 239, 228, 0.16), rgba(244, 239, 228, 0.06)); border: 1px solid rgba(244, 239, 228, 0.42);
   border-bottom-width: 3px; font: 700 16px/1 var(--font-mono, monospace); color: #f7f2e8; }
 #controlsCard .ccKey.ccWide { min-width: 62px; }
+#controlsCard .ccKeys { display: flex; gap: 6px; }
 #controlsCard .ccMouse { width: 30px; height: 42px; color: #f4efe4; }
 #controlsCard.ccSmall { gap: 24px; padding: 12px 20px 11px; }
 /* At the bench the card sits below the mat, clear of the parts (the bench subtitle is at the top). */
 body.workbenchActive #controlsCard.ccSmall { bottom: 5vh; }
 #controlsCard.ccSmall .ccKey { min-width: 30px; height: 30px; font-size: 13px; }
 #controlsCard.ccSmall .ccKey.ccWide { min-width: 48px; }
+#controlsCard.ccSmall .ccKeys { gap: 5px; }
 #controlsCard.ccSmall .ccMouse { width: 22px; height: 32px; }
 #controlsCard.ccSmall .ccItem > span { font-size: 12.5px; }
 body.fpPaused #controlsCard, body.fpSettingsOpen #controlsCard, body.epiCinematic #controlsCard { visibility: hidden; }
@@ -1395,7 +1397,7 @@ body.actsLocked #benchPanel button { min-height: 34px !important; padding: 0 12p
 body.actsLocked #partSpecCard { flex: 1 1 180px; min-width: 0; margin: 0; padding: 0; background: none; border: 0; cursor: help; }
 body.actsLocked #partSpecCard .partIdx { display: inline; margin: 0 8px 0 0; }
 body.actsLocked #partSpecCard .partName { display: inline; font-size: 14px; }
-/* No part name strip in Act 1: the parts are on the mat. With a keyboard the bar is a small key hint (Tab Take,
+/* No part name strip in Act 1: the parts are on the mat. With a keyboard the bar is a small key hint (Tab Fit,
    X Exploded, Esc Back) plus the finish button once all 20 parts are in; touch keeps Exploded and Back buttons.
    While a part or a tool is held (body.benchGrab) the hint is Space Push (Space Pull while a part comes back out,
    body.benchOut), plus R Turn while the part is the wrong end first (body.benchReversed), and the subtitle dims. */
@@ -1768,7 +1770,7 @@ window.EPI_BOOT = (function () {
       <button id="btnBenchNext" class="btnPrimary hidden" type="button" style="flex:1;min-height:40px;"></button>
       <button id="btnExplode" class="btnGhost" type="button" style="min-height:40px;">Exploded View [X]</button>
     </div>
-    <div class="stationKeys"><span class="kFree"><kbd class="epiKbd">Tab</kbd>Take</span><span class="kHeld"><kbd class="epiKbd">Space</kbd>Push</span><span class="kOut"><kbd class="epiKbd">Space</kbd>Pull</span><span class="kTurn"><kbd class="epiKbd">R</kbd>Turn</span><span class="kFree"><kbd class="epiKbd">X</kbd>Exploded</span><span class="kFree"><kbd class="epiKbd">Esc</kbd>Back</span></div>
+    <div class="stationKeys"><span class="kFree"><kbd class="epiKbd">Tab</kbd>Fit</span><span class="kHeld"><kbd class="epiKbd">Space</kbd>Push</span><span class="kOut"><kbd class="epiKbd">Space</kbd>Pull</span><span class="kTurn"><kbd class="epiKbd">R</kbd>Turn</span><span class="kFree"><kbd class="epiKbd">X</kbd>Exploded</span><span class="kFree"><kbd class="epiKbd">Esc</kbd>Back</span></div>
     <div class="partChecklist" id="partChecklist"></div>
   </div>
 
@@ -3029,15 +3031,15 @@ window.EPI_BOOT = (function () {
   }
   // Controls flash on screen, never in David's voice: keycaps and the mouse, low and centered, with a soft key-click,
   // held about 6 s, then faded. Each card shows once per save (recorded with the voiced hints). walk: the first
-  // minute on foot; bench: the first bench visit (click the glowing part, or Tab to take it with the keys).
+  // minute on foot; bench: the first bench visit (click the glowing part to fit it, or E or Tab).
   const MOUSE_SVG = '<svg class="ccMouse" viewBox="0 0 24 34" aria-hidden="true"><rect x="2" y="2" width="20" height="30" rx="10" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="2" x2="12" y2="13" stroke="currentColor" stroke-width="2"/></svg>';
   const MOUSE_LEFT_SVG = '<svg class="ccMouse" viewBox="0 0 24 34" aria-hidden="true"><path d="M12 2 A10 10 0 0 0 2 12 L2 13 L12 13 Z" fill="currentColor" opacity="0.85"/><rect x="2" y="2" width="20" height="30" rx="10" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="2" x2="12" y2="13" stroke="currentColor" stroke-width="2"/></svg>';
   const CONTROL_CARDS = {
     walk: '<div class="ccItem"><div class="ccWasd"><kbd class="ccKey ccW">W</kbd><kbd class="ccKey ccA">A</kbd><kbd class="ccKey ccS">S</kbd><kbd class="ccKey ccD">D</kbd></div><span>Walk</span></div>' +
       '<div class="ccItem">' + MOUSE_SVG + '<span>Look</span></div>' +
       '<div class="ccItem"><kbd class="ccKey">E</kbd><span>Use</span></div>',
-    bench: '<div class="ccItem">' + MOUSE_LEFT_SVG + '<span>Click the glowing part</span></div>' +
-      '<div class="ccItem"><kbd class="ccKey ccWide">Tab</kbd><span>Take it with the keys</span></div>'
+    bench: '<div class="ccItem">' + MOUSE_LEFT_SVG + '<span>Click the glowing part to fit it</span></div>' +
+      '<div class="ccItem"><div class="ccKeys"><kbd class="ccKey">E</kbd><kbd class="ccKey ccWide">Tab</kbd></div><span>Fit it with the keys</span></div>'
   };
   let controlsCardTimer = null;
   function showControlsCard(kind) {
