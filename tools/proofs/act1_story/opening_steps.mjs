@@ -25,10 +25,11 @@ if (want("locker")) {
   await pump(2500);
   await frame("01_hallway_way_locker_room");
   const P = await peoplePos(); console.log("people", JSON.stringify(P));
-  const n = await H("inspect", ["plant_entrance_locker_room_door", "plant_entrance_locker"]);
-  const d = n.plant_entrance_locker_room_door.p, lk = n.plant_entrance_locker.p;
-  // In the doorway, looking at the group.
-  console.log("in the room:", await g.fp(d[0] + 1.6, d[2] + 0.9, lk[0] - 2.9, 1.4, lk[2] - 1.6));
+  const n = await H("inspect", ["plant_locker_player_listen", "plant_locker_talk_center", "plant_entrance_locker", "plant_entrance_locker_room_zone", "plant_entrance_locker_room_entry", "plant_entrance_men_locker_door", "plant_entrance_time_clock", "plant_entrance_spawn"]);
+  console.log("anchors", JSON.stringify(n));
+  const L = n.plant_locker_player_listen.p, C = n.plant_locker_talk_center.p;
+  // epi-plant's listening spot in Roger's aisle, looking at the group.
+  console.log("in the room:", await g.fp(L[0], L[2], C[0], 1.3, C[2]));
   await until((s) => s.v.voiceLog.includes("v_lk_marek_suits"));
   await frame("02_locker_talk");
   await until((s) => s.v.voiceLog.includes("v_lk_stan_rog"));
@@ -62,15 +63,15 @@ if (want("press")) {
 if (want("allhands")) {
   if (!want("press")) { console.log(await H("jumpTo", "all_hands")); await until((s) => s.v.space === "plant_floor"); await pump(5000); }
   const P = await peoplePos(); console.log("people", JSON.stringify(P));
-  const glen = P.glen;
+  const glen = P.glen, pl0 = (await H("inspect", ["plant_floor_allhands_player"])).plant_floor_allhands_player.p;
   // The crowd from the front, beside the manager (a free camera, not the player's view).
-  await g.cam([glen[0] + 2.2, 1.7, glen[2] - 0.6, glen[0] - 0.5, 1.2, glen[2] - 4.5]); await pump(800);
+  await g.cam([glen[0] + (pl0[0] - glen[0]) * 0.15 + (pl0[2] - glen[2]) * 0.3, 1.8, glen[2] + (pl0[2] - glen[2]) * 0.15 - (pl0[0] - glen[0]) * 0.3, pl0[0], 1.2, pl0[2]]); await pump(800);
   await g.shot(out + "/11_crowd_front.png");
-  await g.cam([glen[0], 1.5, glen[2] - 3.2, glen[0], 1.3, glen[2]]); await pump(800);
+  await g.cam([glen[0] + (pl0[0] - glen[0]) * 0.5, 1.6, glen[2] + (pl0[2] - glen[2]) * 0.5, glen[0], 1.4, glen[2]]); await pump(800);
   await g.shot(out + "/12_manager_front.png");
   await g.free();
   // The player's spot at the back.
-  await stand(glen[0] + 0.5, glen[2] - 6.0); await face(glen[0], 1.6, glen[2]);
+  const pl = (await H("inspect", ["plant_floor_allhands_player"])).plant_floor_allhands_player.p; console.log("player spot", JSON.stringify(pl)); console.log("placed", await g.fp(pl[0], pl[2], glen[0], 1.7, glen[2]), JSON.stringify((await V()).v.pose), JSON.stringify((await H("inspect", ["plant_floor_allhands_zone"])).plant_floor_allhands_zone));
   await until((s) => s.v.voiceLog.includes("v_ah_mgr_staffing")); await pump(1000);
   await frame("13_speech");
   await until((s) => s.v.voiceLog.includes("v_ah_stan")); await pump(600);

@@ -68,6 +68,17 @@ const waitSpace = async (id, maxSec = 90) => { const st = Date.now(); while ((Da
 // Where a player sees the thing: the center of its visible meshes (a node can sit at its space's origin).
 const seen = (n) => page.evaluate(n => { const G = window.__EPIPHANY__.getScene(), P = window.__EPIPHANY__.plant; const ns = P && P.isActive && P.isActive() && P.space && P.space.nodes; let o = ns && ns[n]; if (!o) G.scene.traverse(c => { if (!o && c.name === n) o = c; }); if (!o) return null; const b = new G.THREE.Box3().setFromObject(o); if (b.isEmpty()) return null; const c = b.getCenter(new G.THREE.Vector3()); return { x: c.x, y: c.y, z: c.z }; }, n);
 const snap = async (n) => { await shot("pro_" + n); const v = await view(); log("[" + T() + "] " + n, "| phase", v && v.phase, "| space", v && v.space, "| waiting", v && v.waitingFor, "| top:", await hudTop(), "| prompt:", JSON.stringify(await prompt())); };
+// The men's locker room (epi-plant's anchors): up to its door along the planned route, then straight through the
+// doorway; and back out the same way.
+const intoLockerRoom = async (stop) => {
+  const door = await wp("plant_entrance_men_locker_door"), zone = await wp("plant_entrance_locker_room_zone");
+  await walkTo("the locker room door", { x: door.x - 1.0, z: door.z }, 0.6, 90); await walkDirect("into the locker room", zone, 0.5);
+  if (stop) await walkDirect(stop.label, stop, 0.45, 30);
+};
+const outOfLockerRoom = async () => {
+  const door = await wp("plant_entrance_men_locker_door"), zone = await wp("plant_entrance_locker_room_zone");
+  await walkDirect("back to the locker room door", zone, 0.5); await walkDirect("out into the corridor", { x: door.x - 1.0, z: door.z }, 0.5);
+};
 
 if (process.env.FRESH) {
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -102,14 +113,15 @@ if (from <= 2) {
 const clock = await seen("plant_entrance_time_clock_display"); const flyer = await seen("plant_entrance_flyer"); log("clock seen at", JSON.stringify(clock), "node at", JSON.stringify(await wp("plant_entrance_time_clock")), "flyer seen at", JSON.stringify(flyer), "node at", JSON.stringify(await wp("plant_entrance_flyer")));
 if (flyer) { await walkTo("the flyer", flyer, 1.8, 30); await aim(flyer, true); await sleep(5000); await snap("06_flyer"); if (!((await view()).voiceLog.includes("p_pro_flyer"))) note("looking at the flyer for 5 s did not play its thought (p_pro_flyer)"); }
 if ((await view()).phase === "locker_room") {
-  const lk = await seen("plant_entrance_locker");
-  await walkTo("the locker room doorway", { x: 1500.3, z: -5.9 }, 0.5, 60); await walkDirect("into the locker room", { x: 1503.2, z: -5.6 }, 0.5);
-  await aim({ x: lk.x - 2.9, y: 1.5, z: lk.z - 1.6 }, true); await sleep(3000); await snap("06b_locker_talk");
+  const lk = await seen("plant_entrance_locker"), listen = await wp("plant_locker_player_listen"), mid = await wp("plant_locker_talk_center");
+  await intoLockerRoom(Object.assign({ label: "the listening spot" }, listen));
+  await aim({ x: mid.x, y: 1.4, z: mid.z }, true); await sleep(3000); await snap("06b_locker_talk");
   if (!(await view()).voiceLog.some((k) => /^v_lk_/.test(k))) note("the locker room talk did not start with the player in the room");
   await waitReady("talk", 180); await snap("06c_talk_over");
-  await walkDirect("my locker", { x: lk.x - 0.8, z: lk.z }, 0.4, 30); await aim(lk, true); await sleep(500); await snap("06d_locker"); await pressE("locker", "Locker");
+  const stand = (await wp("plant_entrance_locker_stand")) || { x: lk.x - 0.8, z: lk.z };
+  await walkDirect("my locker", stand, 0.4, 30); await aim(lk, true); await sleep(500); await snap("06d_locker"); await pressE("locker", "Locker");
   await waitPhase("clock_in", 20); await sleep(1500); await snap("06e_changed");
-  await walkDirect("back out of the locker room", { x: 1503.2, z: -5.8 }, 0.6); await walkDirect("into the hallway", { x: 1500.2, z: -5.9 }, 0.5);
+  await outOfLockerRoom();
 }
 await walkTo("the time clock", clock, 0.9, 60); await aim(clock, true); await sleep(600); await snap("07_clock"); await pressE("time clock", "clock");
 if ((await view()).phase === "clock_in") { await sleep(1500); if ((await view()).phase === "clock_in") { note("E at the time clock did nothing while looking straight at it"); const o = await wp("plant_entrance_time_clock"); log("trying the node position the game uses", JSON.stringify(o)); await walkTo("the time clock node", o, 0.8, 60); await aim(o, true); await sleep(600); await snap("07b_clock_node"); await pressE("time clock node", "clock"); } }
@@ -150,8 +162,8 @@ const dent = await wp("plant_floor_door_entrance"); await walkTo("the floor door
 }
 if (from <= 11) {
 await waitPhase("clear_locker", 20); await waitSpace("plant_entrance"); await snap("17_entrance_back");
-const locker = await seen("plant_entrance_locker"); if (!(await view()).ready.bagged) { await walkTo("the locker room doorway", { x: 1500.3, z: -5.9 }, 0.5, 60); await walkDirect("through the locker room door", { x: 1503.2, z: -5.8 }, 0.5); await walkDirect("the locker", { x: locker.x - 0.8, z: locker.z }, 0.35, 30); await aim(locker, true); await sleep(500); await snap("18_locker_eye_level"); if (!(await prompt())) note("no Locker prompt when looking at the middle of the locker door (y " + locker.y.toFixed(2) + ")"); await aim({ x: locker.x, y: 0.5, z: locker.z }, true); await sleep(500); await snap("18b_locker_low"); await pressE("locker", "Locker"); await sleep(2500); await snap("19_locker_open"); }
-const dlot = await wp("plant_entrance_door_lot"); await walkDirect("back out of the locker room", { x: 1503.2, z: -5.8 }, 0.6); await walkDirect("into the hallway", { x: 1500.2, z: -5.9 }, 0.5); await walkTo("the door to the lot", dlot, 1.0, 60);
+const locker = await seen("plant_entrance_locker"); if (!(await view()).ready.bagged) { await intoLockerRoom(Object.assign({ label: "the locker" }, (await wp("plant_entrance_locker_stand")) || { x: locker.x - 0.8, z: locker.z })); await aim(locker, true); await sleep(500); await snap("18_locker_eye_level"); if (!(await prompt())) note("no Locker prompt when looking at the middle of the locker door (y " + locker.y.toFixed(2) + ")"); await aim({ x: locker.x, y: 0.5, z: locker.z }, true); await sleep(500); await snap("18b_locker_low"); await pressE("locker", "Locker"); await sleep(2500); await snap("19_locker_open"); }
+const dlot = await wp("plant_entrance_door_lot"); await outOfLockerRoom(); await walkTo("the door to the lot", dlot, 1.0, 90);
 }
 if (from <= 12) {
 await waitPhase("to_car", 20); await waitSpace("plant_lot"); await snap("20_lot_evening");

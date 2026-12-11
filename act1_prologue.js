@@ -208,6 +208,7 @@
         else {
           const lp = wp("plant_floor_linda").setY(0), cp = node("plant_floor_office_chair_player") ? wp("plant_floor_office_chair_player") : wp("plant_floor_office_desk");
           local.linda = figure(props, "linda", lp, Math.atan2(cp.x - lp.x, cp.z - lp.z));
+          local.people.linda = local.linda;
         }
         local.dale = figure(props, "dale", wp("plant_floor_dale_start").setY(0), 0);
         local.people.dale = local.dale;
@@ -320,7 +321,21 @@
       });
       g.add(body); g.userData.body = body; g.userData.bones = bones;
       if (def.stand) standUp(g);
+      if (g.userData.seatY !== undefined) sitDown(g);
       return true;
+    }
+    // A standing body sat down on a bench (seat height seatY): thighs forward from the hips, shins down from the
+    // knees, the hips lowered onto the seat.
+    function sitDown(g) {
+      const b = g.userData.bones;
+      if (!b.upperleg01_l) return;
+      ["l", "r"].forEach(function (sd) {
+        if (b["upperleg01_" + sd]) b["upperleg01_" + sd].rotation.x = -1.45;
+        if (b["lowerleg01_" + sd]) b["lowerleg01_" + sd].rotation.x = 1.45;
+      });
+      g.updateMatrixWorld(true);
+      const hip = b.upperleg01_l.getWorldPosition(new THREE.Vector3()), o = g.getWorldPosition(new THREE.Vector3());
+      g.userData.body.position.y += o.y + g.userData.seatY + 0.1 - hip.y;
     }
     // The seated body stood up: the thighs swing down from the hips and the shins back under the knees (the bones'
     // rest rotations are identity in the figure's frame), then the body drops until its feet are on the floor.
@@ -345,14 +360,23 @@
       if (b.upperarm01_r) b.upperarm01_r.rotation.x = s * 0.6;
     }
     // Who is talking: the others turn their heads to the speaker; a line to Roger turns everyone to the player.
-    const SPEAKER = { Stan: "stan", Devon: "devon", Marek: "marek", Hector: "hector", "Glen Whitlock": "glen", "Dale Pruitt": "dale" };
+    const SPEAKER = { Stan: "stan", Devon: "devon", Marek: "marek", Hector: "hector", "Glen Whitlock": "glen", "Dale Pruitt": "dale", "Linda Marsh": "linda" };
+    // Where a character's line is heard from (game.html's opts.at): the speaker's head, following them as they move.
+    function voiceAt(id) {
+      const line = STORY.LINES[id], sp = line && local.people && local.people[SPEAKER[line.speaker]];
+      if (!sp) return null;
+      const v = new THREE.Vector3();
+      return function () { sp.getWorldPosition(v); v.y += sp.userData.seatY !== undefined ? 1.2 : 1.6; return v; };
+    }
     function focusOn(id) {
       const line = STORY.LINES[id], ppl = local.people || {}, sp = line && ppl[SPEAKER[line.speaker]];
       if (!sp) return;
       const toRoger = /_rog$/.test(id);
+      const spAt = sp.getWorldPosition(new THREE.Vector3());
       Object.keys(ppl).forEach(function (k) {
         const g = ppl[k];
         if (k === "dale" && local.dalePinned) return; // walking over to Roger
+        if (g.getWorldPosition(new THREE.Vector3()).distanceTo(spAt) > 9) return; // out of earshot
         g.userData.lookAt = toRoger ? "player" : g === sp ? (g.userData.center || null) : sp;
       });
       if (toRoger) sp.userData.faceYaw = yawFrom(sp, camPos());
@@ -381,14 +405,18 @@
     // ---------- The locker room (ACT1_STORY.md section 14.1) ----------
     // Four of the first shift stand between the lockers and the bench, in a loose ring about 3 m in from Roger's locker
     // (epi-plant's plant_locker_talk_0..3 marks, when the room has them).
+    // epi-plant's marks: plant_locker_talk_0 is a bench seat (Marek, tying his boots), 1 to 3 stand, all facing
+    // plant_locker_talk_center.
     function buildLockerCrew(props) {
-      const lk = wp("plant_entrance_locker"), c = new THREE.Vector3(lk.x - 2.9, 0, lk.z - 1.6);
-      const spots = { stan: [0.75, -0.55], devon: [-0.7, -0.6], marek: [0.85, 0.6], hector: [-0.8, 0.45] };
+      const lk = wp("plant_entrance_locker");
+      const c = node("plant_locker_talk_center") ? wp("plant_locker_talk_center").setY(0) : new THREE.Vector3(lk.x - 2.9, 0, lk.z - 1.6);
+      const spots = { marek: [0.85, 0.6], stan: [0.75, -0.55], devon: [-0.7, -0.6], hector: [-0.8, 0.45] };
       local.people = {};
       Object.keys(spots).forEach(function (who, i) {
-        const mk = "plant_locker_talk_" + i;
-        const at = node(mk) ? wp(mk).setY(0) : new THREE.Vector3(c.x + spots[who][0], 0, c.z + spots[who][1]);
+        const mk = node("plant_locker_talk_" + i);
+        const at = mk ? wp("plant_locker_talk_" + i).setY(0) : new THREE.Vector3(c.x + spots[who][0], 0, c.z + spots[who][1]);
         const g = figure(props, who, at, Math.atan2(c.x - at.x, c.z - at.z));
+        if (mk && mk.userData.seat) { g.userData.seatY = isFinite(mk.userData.seatY) ? mk.userData.seatY : 0.46; if (g.userData.body) sitDown(g); }
         g.userData.center = c.clone().setY(1.6); local.people[who] = g;
       });
       local.talkCenter = c;
@@ -412,22 +440,44 @@
       ["extra_a", 2.9, -0.75], ["extra_b", 2.9, -0.25], ["extra_c", 2.9, 0.25], ["extra_d", 2.9, 0.75],
       ["marek", 4.4, -0.55], ["hector", 4.4, -0.18], ["devon", 4.4, 0.2], ["stan", 4.4, 0.58], ["dale", 3.4, 1.25]
     ];
+    // epi-plant's marks when the floor has them: plant_floor_allhands_stage (on its pallets, userData.standY),
+    // plant_floor_allhands_crowd_0..7 (two arcs; the extras take the front one), _player and _zone.
     function stageAt() {
       if (node("plant_floor_allhands_stage")) return wp("plant_floor_allhands_stage").setY(0);
       return wp("plant_floor_office_door").add(new THREE.Vector3(-13.9, 0, 0.65)).setY(0);
     }
     const crowdSpot = function (S, r, a) { return new THREE.Vector3(S.x + Math.sin(a) * r, 0, S.z - Math.cos(a) * r); };
-    function playerSpot() { return crowdSpot(stageAt(), 6.0, 0.08); }
+    function playerSpot() { return node("plant_floor_allhands_player") ? wp("plant_floor_allhands_player").setY(0) : crowdSpot(stageAt(), 6.0, 0.08); }
+    const CROWD_MARK = { extra_a: 0, extra_b: 1, extra_c: 2, extra_d: 3, marek: 4, hector: 5, devon: 6, stan: 7 };
+    function crowdAt(S, c) {
+      const i = CROWD_MARK[c[0]], mk = "plant_floor_allhands_crowd_" + i;
+      if (i !== undefined && node(mk)) return wp(mk).setY(0);
+      if (c[0] === "dale" && node("plant_floor_allhands_crowd_0")) {
+        // Beside the crowd on the office's side, a step back from the front arc.
+        const toCrowd = wp("plant_floor_allhands_crowd_0").sub(S).setY(0), side = new THREE.Vector3(-toCrowd.z, 0, toCrowd.x).normalize();
+        const office = wp("plant_floor_office_door").sub(S); if (side.dot(office) < 0) side.negate();
+        return S.clone().add(toCrowd.multiplyScalar(0.9)).addScaledVector(side, 3.2);
+      }
+      return crowdSpot(S, c[1], c[2]);
+    }
     // walk: the crew already on the floor walk over from where they are (the PA has just called them).
     function buildCrowd(props, walk) {
-      const S = stageAt();
+      const S = stageAt(), mark = node("plant_floor_allhands_stage");
       local.stage = S;
-      local.pallet = box(1.2, 0.14, 1.0, 0x8a6a42, S.x, 0.07, S.z, props, { roughness: 0.95 });
-      const glen = figure(props, "glen", new THREE.Vector3(S.x, 0.14, S.z), Math.PI);
-      glen.userData.center = crowdSpot(S, 3.6, 0).setY(1.6);
+      let standY = 0.14;
+      if (mark) {
+        const pal = node("plant_floor_allhands_pallets");
+        standY = isFinite(mark.userData.standY) ? mark.userData.standY : pal && isFinite(pal.userData.standY) ? pal.userData.standY : 0.276;
+        local.pallet = pal || mark;
+      } else local.pallet = box(1.2, 0.14, 1.0, 0x8a6a42, S.x, 0.07, S.z, props, { roughness: 0.95 });
+      const mid = new THREE.Vector3(); let n = 0;
+      CROWD.forEach(function (c) { if (c[0] !== "dale") { mid.add(crowdAt(S, c)); n++; } });
+      mid.divideScalar(n);
+      const glen = figure(props, "glen", new THREE.Vector3(S.x, standY, S.z), Math.atan2(mid.x - S.x, mid.z - S.z));
+      glen.userData.center = mid.clone().setY(1.6);
       local.people.glen = glen;
       CROWD.forEach(function (c) {
-        const at = crowdSpot(S, c[1], c[2]), yaw = Math.atan2(S.x - at.x, S.z - at.z);
+        const at = crowdAt(S, c), yaw = Math.atan2(S.x - at.x, S.z - at.z);
         let g = local.people[c[0]];
         if (g && walk) {
           walkPerson(g, [at], c[0] === "dale" ? 1.4 : 1.25, function () { g.userData.faceYaw = yaw; g.userData.lookAt = glen; });
@@ -492,9 +542,10 @@
       // A thought waits its turn behind any line or thought until it plays; only a phase change drops it.
       (function tryPlay() {
         if (g !== gen) { window.removeEventListener(ev, fin); return; }
+        const at = thought ? null : voiceAt(id);
         if (!thought) focusOn(id);
         startedAt = runT;
-        const ok = K.line(id);
+        const ok = K.line(id, at ? { at: at } : undefined);
         if (thought && ok === false) after(0.3, tryPlay);
       })();
     }
@@ -663,6 +714,7 @@
         tween(0.5, function (k) { pv.rotation.y = h + o * ease(k); }, function () {
           fadeOut(function () {
             pv.rotation.y = h;
+            const clothes = node("plant_entrance_locker_clothes"); if (clothes) clothes.visible = false; // he has them on
             Object.keys(local.people || {}).forEach(function (k) { local.people[k].visible = false; });
             advance("locker_room");
             later(0.9, fadeIn);
@@ -727,12 +779,16 @@
       }
       // The locker room talk starts as the player comes up to its door (after the flyer close-up, if that is running).
       if (phase === "locker_room" && space.id === "plant_entrance" && !local.talkStarted && !shot && runT - space.at > 2 && local.people && local.people.stan) {
-        const d = wp("plant_entrance_locker_room_door"), p = FP().getPose();
-        if (Math.hypot(p.x - d.x, p.z - d.z) < 2.6) { local.talkStarted = true; startLockerTalk(); }
+        // Just short of the room's zone (just inside its door), so the player walks in on it; the old room: its door.
+        const z = node("plant_entrance_locker_room_zone"), d = wp(z ? "plant_entrance_locker_room_zone" : "plant_entrance_locker_room_door"), p = FP().getPose();
+        const c = local.talkCenter, inRoom = c && Math.hypot(p.x - c.x, p.z - c.z) < 5.5;
+        if (inRoom || Math.hypot(p.x - d.x, p.z - d.z) < (z ? (z.userData.radius || 1.2) + 1.5 : 2.6)) { local.talkStarted = true; startLockerTalk(); }
       }
       if (phase === "all_hands" && space.id === "plant_floor" && !local.speech && local.stage) {
         const p = FP().getPose();
-        if (Math.hypot(p.x - local.stage.x, p.z - local.stage.z) < 7.5) { local.speech = true; startSpeech(); }
+        const zn = node("plant_floor_allhands_zone");
+        // In the gather zone, or anywhere within the crowd's reach of the manager (7.5 m).
+        if ((zn && near("plant_floor_allhands_zone", (zn.userData.radius || 2.5) + 0.5)) || Math.hypot(p.x - local.stage.x, p.z - local.stage.z) < 7.5) { local.speech = true; startSpeech(); }
       }
       if (phase === "follow" && local.followReady && near("plant_floor_office_door")) { local.followReady = false; advance("follow"); }
       if (phase === "walk_out" && space && space.id === "plant_floor") {
@@ -1058,7 +1114,11 @@
       if (phase === "lot") { obj = marker("plant_lot_entrance_door", 1.0, 2.2, 0.2); place = "Plant door"; }
       else if (phase === "locker_room") {
         // The room's door until the talk starts; nothing while it runs (the player stands and listens); then the locker.
-        if (!local.talkStarted) { obj = marker("plant_entrance_locker_room_door", 1.0, 2.1, 0.2); place = "Locker room"; }
+        if (!local.talkStarted) {
+          const door = node("plant_entrance_men_locker_door");
+          obj = door && meshUnder(door) ? door : node("plant_entrance_locker_room_zone") ? marker("plant_entrance_locker_room_zone", 1.0, 2.1, 0.2) : marker("plant_entrance_locker_room_door", 1.0, 2.1, 0.2);
+          place = "Locker room";
+        }
         else if (local.talkDone && !local.changing) { obj = marker("plant_entrance_locker", 0.7, 1.8, 0.7); place = "Your locker"; }
       }
       else if (phase === "clock_in") { obj = marker("plant_entrance_time_clock", 0.4, 0.5, 0.4); place = "Time clock"; }

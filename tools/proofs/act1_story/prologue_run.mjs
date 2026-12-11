@@ -49,7 +49,7 @@ await zone("plant_lot_entrance_door"); await look("plant_lot_entrance_door"); aw
 // 2. locker_room: the flyer, the talk at the locker room door, the change at the locker; clock_in: the time clock
 await until("entrance", (v) => v.phase === "locker_room" && v.space === "plant_entrance"); await loaded("entrance"); await g.wait(2500); await shot("entrance");
 await zone("plant_entrance_flyer"); await look("plant_entrance_flyer"); await heard("p_pro_flyer"); await shot("flyer"); await heard("p_pro_nothing");
-await g.wait(3500); await zone("plant_entrance_locker_room_door"); await heard("v_lk_stan_doughnuts"); await shot("locker_talk");
+await g.wait(3500); await zone("plant_locker_player_listen"); await heard("v_lk_stan_doughnuts"); await shot("locker_talk");
 await until("locker talk", (v) => v.ready.talk, 180000); await shot("locker_talk_done");
 await zone("plant_entrance_locker"); await look("plant_entrance_locker"); await act("plant_entrance_locker");
 await until("changed", (v) => v.phase === "clock_in", 20000); await g.wait(1500);
