@@ -179,6 +179,7 @@
     "body:has(.epiHud:not(.hidden) .epiR-dock > :not(.hidden)) { --epi-dock-cw: var(--epi-dock-w); --epi-dock-ch: var(--epi-dock-h); --epi-dock-gap: var(--epi-gap); }",
     "body:has(" + MODALS + ") #milestoneToastHost { display: none; }",
     "body.epi-loading .epiHud, body.epi-loading #milestoneToastHost, body.epi-loading #epiTip { display: none !important; }",
+    "body.epiReadingDoc #controlsCard, body.epiCinematic #controlsCard, body.act1CloseUp #controlsCard { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }",
     ".epiHud { position: fixed; inset: 0; pointer-events: none; font-family: var(--font-ui, 'Inter', system-ui, sans-serif); color: var(--epi-ink); }",
     ".epiHud button, .epiHud [tabindex], #milestoneToastHost button { pointer-events: auto; }",
     ".epiFade { transition: opacity 0.5s ease; }",
@@ -676,6 +677,30 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
   else init();
 
+  let microNoticeTimer = null;
+  function showNotice(text, sec) {
+    const el = document.getElementById("noticeLine");
+    if (!el || !text) return;
+    el.textContent = String(text);
+    el.classList.remove("hidden");
+    if (microNoticeTimer) clearTimeout(microNoticeTimer);
+    const ms = Math.max(1800, Math.round((sec || Math.max(3, String(text).length * 0.065)) * 1000));
+    microNoticeTimer = setTimeout(function () {
+      microNoticeTimer = null;
+      el.classList.add("hidden");
+    }, ms);
+  }
+  function clearNotice() {
+    if (microNoticeTimer) { clearTimeout(microNoticeTimer); microNoticeTimer = null; }
+    const el = document.getElementById("noticeLine");
+    if (el) el.classList.add("hidden");
+  }
+  function setReadingDoc(on) {
+    if (typeof document !== "undefined" && document.body) {
+      document.body.classList.toggle("epiReadingDoc", !!on);
+    }
+  }
+
   root.EPI_HUD = {
     svg: svg,
     esc: esc,
@@ -688,6 +713,9 @@
     hintOnce: hintOnce,
     keysAttr: keysAttr,
     wake: wake,
+    showNotice: showNotice,
+    clearNotice: clearNotice,
+    setReadingDoc: setReadingDoc,
     setIdleFade: function (on) { fadeEnabled = !!on; if (!on) { clearTimeout(idleTimer); setIdle(false); } else wake(); },
     tip: { provide: function (el, fn) { el.setAttribute("data-epi-tip", "1"); providers.set(el, fn); }, show: showTip, hide: hideTip, isOpen: function () { return tipVisible; } },
     placeTip: placeTip,

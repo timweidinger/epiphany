@@ -24,11 +24,11 @@
     drip: [-1.45, 0.19, -1.72],
     towelRoll: [-0.56, 0.9, -2.21],
     dyeRest: [-0.38, 0.9, -2.2], jugRest: [-0.42, 0.0, -1.96], flashRest: [-0.25, 0.9135, -2.19],
-    reservoir: [-0.89, 0.70, -1.125], reservoirTop: 0.795,
+    reservoir: [-0.89, 0.70, -1.125], reservoirTop: 0.795, reservoirCap: [-0.89, 0.803, -1.125], reservoirMinY: 0.595,
     hoseClip: [-1.575, 0.818, -1.4],
     valve: [-1.645, 0.822, -1.24],
     lean: { pos: [-1.36, 1.02, -1.2], look: [-1.585, 0.84, -1.385] },
-    clock: [0.74, 2.34, -3.13],
+    clock: [-0.62, 2.26, -3.13],
     lightSwitch: [3.39, 1.3, -0.38],
     door: { z: 3.087, y0: 0.0, lift: 2.08, clipY: 2.32, handle: [0.5, 0.42, 3.06] },
     tailpipe: [-1.45, 0.24, 2.42],
@@ -51,7 +51,11 @@
     const set = function (p, v) { p[0] = v[0]; p[1] = v[1]; p[2] = v[2]; };
     const valve = at("stock_valve") || OLD.valve;
     const res = box("coolant_reservoir");
+    const resCapBox = box("coolant_reservoir_cap");
     const resTop = res ? [(res.min.x + res.max.x) / 2, res.max.y, (res.min.z + res.max.z) / 2] : OLD.reservoirTop;
+    const resCapCenter = resCapBox
+      ? [(resCapBox.min.x + resCapBox.max.x) / 2, (resCapBox.min.y + resCapBox.max.y) / 2, (resCapBox.min.z + resCapBox.max.z) / 2]
+      : [resTop[0], resTop[1] + 0.008, resTop[2]];
     const cock = at("radiator_drain_cock") || OLD.cock;
     const pan = box("drain_pan");
     const drip = pan ? [(pan.min.x + pan.max.x) / 2, OLD.drip[1], (pan.min.z + pan.max.z) / 2] : OLD.drip;
@@ -69,7 +73,15 @@
     // The engine bay: the valve, the reservoir, the hose the thermometer clips to, and the views onto them. The
     // valve sits on the driver's side, so the player leans in from the left aisle.
     set(P.valve, valve);
-    shift([P.reservoir], sub(resTop, OLD.reservoirTop)); P.reservoirTop = resTop[1];
+    if (res) {
+      set(P.reservoir, [(res.min.x + res.max.x) / 2, (res.min.y + res.max.y) / 2, (res.min.z + res.max.z) / 2]);
+      P.reservoirMinY = res.min.y;
+    } else {
+      shift([P.reservoir], sub(resTop, OLD.reservoirTop));
+      P.reservoirMinY = P.reservoir[1] - 0.105;
+    }
+    P.reservoirTop = resTop[1];
+    set(P.reservoirCap, resCapCenter);
     set(P.hoseClip, hose ? [(hose.min.x + hose.max.x) / 2, hose.max.y - 0.01, (hose.min.z + hose.max.z) / 2] : [valve[0] - 0.06, valve[1] - 0.03, valve[2] - 0.15]);
     P.lean.pos = [valve[0] - 0.5, valve[1] + 0.45, valve[2] + 0.1]; P.lean.look = [valve[0] + 0.02, valve[1] + 0.02, valve[2] - 0.04];
     // Under the car: the drip falls where epi-garage put the drain pan; the cardboard goes under it.
@@ -82,8 +94,9 @@
     anchors = a;
     return a;
   }
-  // epi-garage's own valve, reservoir and drain pan stay hidden while the discovery's working copies are in use.
-  const CAR_HIDDEN = ["stock_valve", "coolant_reservoir", "coolant_reservoir_cap", "coolant_reservoir_level", "drain_pan"];
+  // epi-garage's own valve, reservoir cap/level and drain pan stay hidden while the discovery's working copies are in use.
+  // Keep coolant_reservoir itself visible so the translucent tank wraps the rising coolant level cleanly.
+  const CAR_HIDDEN = ["stock_valve", "coolant_reservoir_cap", "coolant_reservoir_level", "drain_pan"];
 
   function create(ctx) {
     const THREE = ctx.THREE;
@@ -94,6 +107,15 @@
     const hiddenNodes = [];
     scene.traverse(function (o) { if (CAR_HIDDEN.indexOf(o.name) !== -1 && o.visible) hiddenNodes.push(o); });
     hiddenNodes.forEach(function (o) { o.visible = false; });
+    const resTankNode = scene.getObjectByName("coolant_reservoir");
+    const resTankSaved = resTankNode ? {
+      renderOrder: resTankNode.renderOrder,
+      depthWrite: resTankNode.material ? resTankNode.material.depthWrite : undefined
+    } : null;
+    if (resTankNode) {
+      resTankNode.renderOrder = 2;
+      if (resTankNode.material && !Array.isArray(resTankNode.material)) resTankNode.material.depthWrite = false;
+    }
     const group = new THREE.Group();
     group.name = "act1_discovery";
     scene.add(group);
@@ -358,6 +380,7 @@
       lastProgressAt = now;
       hud("progress");
       if (stepHooks[id]) stepHooks[id]();
+      if (id === "sketch_done") syncWallSchematic(true);
       sayFollow(id);
       return r;
     }
@@ -458,21 +481,32 @@
       tmpE.set(pose.rot[0], pose.rot[1], pose.rot[2]);
       outQuat.copy(camera.quaternion).multiply(tmpQ.setFromEuler(tmpE));
     }
+    function syncDocReadClass() {
+      const reading = !!(active && held && held.pose && held.pose.read);
+      if (window.EPI_HUD && window.EPI_HUD.setReadingDoc) window.EPI_HUD.setReadingDoc(reading);
+      else if (typeof document !== "undefined" && document.body) document.body.classList.toggle("epiReadingDoc", reading);
+    }
+    function setCloseUpClass(on) {
+      if (typeof document !== "undefined" && document.body) document.body.classList.toggle("act1CloseUp", !!on);
+    }
     function take(id, obj, pose) {
       if (held && held.id !== id) putDown();
       held = { id: id, obj: obj, pose: pose, k: 0, fromPos: obj.position.clone(), fromQuat: obj.quaternion.clone(), sway: 0 };
+      syncDocReadClass();
       blip(520, 380, 0.05, 0.05, "triangle");
     }
     function setHeldPose(pose, dur) {
       if (!held) return;
       held.fromPose = held.pose; held.pose = pose; held.poseK = 0; held.poseDur = dur || 0.4;
+      syncDocReadClass();
     }
     const rests = {}; // id -> { pos, quat } where a held thing goes when it is put down
     function setRest(id, pos, quat) { rests[id] = { pos: pos.clone(), quat: quat.clone() }; }
     function putDown(done) {
-      if (!held) { if (done) done(); return; }
+      if (!held) { syncDocReadClass(); if (done) done(); return; }
       const h = held;
       held = null;
+      syncDocReadClass();
       const r = rests[h.id];
       const p0 = h.obj.position.clone();
       const q0 = h.obj.quaternion.clone();
@@ -518,6 +552,7 @@
     function enterStation(def) {
       if (station && station.def === def) return;
       station = { def: def, k: 0, dir: 1, lookYaw: 0, lookPitch: 0, savedFp: ctx.getFp() };
+      setCloseUpClass(true);
       hud("setCinematic", true);
       camFrom.copy(camera.position); camFromQ.copy(camera.quaternion);
       burst(0.18, 0.03, "lowpass", 300, 0.6);
@@ -546,7 +581,7 @@
       const e = ease(st.k);
       cam.position.lerpVectors(camFrom, stationCam.position, e);
       cam.quaternion.slerpQuaternions(camFromQ, stationCam.quaternion, e);
-      if (st.dir < 0 && st.k <= 0) { station = null; hud("setCinematic", false); return false; }
+      if (st.dir < 0 && st.k <= 0) { station = null; setCloseUpClass(false); hud("setCinematic", false); return false; }
       return true;
     }
     // Something held up to read is in focus; everything else follows the crosshair.
@@ -615,35 +650,36 @@
 
     // ----- Pay stub and keys on the bench, locker box on the floor -----
     const stubTex = canvasTex(1024, 432, function (g, w, h) {
-      g.fillStyle = "#e9e4d6"; g.fillRect(0, 0, w, h);
+      g.fillStyle = "#dcd6c8"; g.fillRect(0, 0, w, h);
       const r = rnd(7);
-      for (let i = 0; i < 900; i++) { g.fillStyle = "rgba(90,80,60," + (r() * 0.05) + ")"; g.fillRect(r() * w, r() * h, 2, 2); }
-      g.fillStyle = "#1d2a3a"; g.fillRect(0, 0, w, 64);
-      g.fillStyle = "#f2efe6"; g.font = "700 34px Georgia, serif"; g.fillText("HALVORSEN STAMPING, INC.", 28, 44);
-      g.font = "400 20px Arial, sans-serif"; g.fillText("EARNINGS STATEMENT", 760, 42);
-      g.fillStyle = "#1b1b1b"; g.font = "400 22px 'Courier New', monospace";
+      for (let i = 0; i < 1200; i++) { g.fillStyle = "rgba(70,62,48," + (0.02 + r() * 0.055) + ")"; g.fillRect(r() * w, r() * h, 2, 2); }
+      g.strokeStyle = "rgba(22,34,48,0.18)"; g.lineWidth = 3; g.strokeRect(10, 10, w - 20, h - 20);
+      g.fillStyle = "#142131"; g.fillRect(0, 0, w, 66);
+      g.fillStyle = "#ede9df"; g.font = "700 35px Georgia, serif"; g.fillText("HALVORSEN STAMPING, INC.", 28, 45);
+      g.font = "700 20px Arial, sans-serif"; g.fillText("EARNINGS STATEMENT", 748, 43);
+      g.fillStyle = "#101722"; g.font = "700 23px 'Courier New', monospace";
       g.fillText("EMPLOYEE   PRESS LINE 4, ASSEMBLER II", 28, 108);
       g.fillText("PAY PERIOD ENDING   FRIDAY, OCT 17", 28, 140);
       g.fillText("STATUS     SEPARATED: REDUCTION IN FORCE", 28, 172);
-      g.strokeStyle = "#6b6b6b"; g.lineWidth = 2; g.beginPath(); g.moveTo(28, 196); g.lineTo(w - 28, 196); g.stroke();
-      g.fillText("REGULAR 80.0 HRS", 28, 232); g.fillText("2,160.00", 520, 232);
-      g.fillText("ACCRUED VACATION PAYOUT", 28, 264); g.fillText("  961.40", 520, 264);
-      g.fillText("TAXES AND DEDUCTIONS", 28, 296); g.fillText(" -721.40", 520, 296);
+      g.strokeStyle = "#36404d"; g.lineWidth = 2.5; g.beginPath(); g.moveTo(28, 196); g.lineTo(w - 28, 196); g.stroke();
+      g.fillText("REGULAR 80.0 HRS", 28, 232); g.fillText("2,160.00", 512, 232);
+      g.fillText("ACCRUED VACATION PAYOUT", 28, 264); g.fillText("  961.40", 512, 264);
+      g.fillText("TAXES AND DEDUCTIONS", 28, 296); g.fillText(" -721.40", 512, 296);
       g.beginPath(); g.moveTo(28, 316); g.lineTo(w - 28, 316); g.stroke();
-      g.font = "700 40px 'Courier New', monospace"; g.fillText("NET PAY   $2,400.00", 28, 368);
-      g.font = "700 30px Arial, sans-serif"; g.fillStyle = "#9b2020";
-      g.save(); g.translate(820, 300); g.rotate(-0.12); g.strokeStyle = "#9b2020"; g.lineWidth = 4; g.strokeRect(-110, -34, 220, 58); g.fillText("FINAL CHECK", -98, 8); g.restore();
-      g.fillStyle = "#555"; g.font = "400 16px Arial, sans-serif"; g.fillText("Thank you for 14 years of service.", 28, 410);
+      g.fillStyle = "#0b121c"; g.font = "800 44px 'Courier New', monospace"; g.fillText("NET PAY   $2,400.00", 28, 370);
+      g.font = "800 32px Arial, sans-serif"; g.fillStyle = "#8a1212";
+      g.save(); g.translate(814, 296); g.rotate(-0.11); g.strokeStyle = "#8a1212"; g.lineWidth = 5; g.strokeRect(-118, -36, 236, 62); g.lineWidth = 2; g.strokeRect(-112, -30, 224, 50); g.fillText("FINAL CHECK", -104, 8); g.restore();
+      g.fillStyle = "#2d343e"; g.font = "600 17px Arial, sans-serif"; g.fillText("Thank you for 14 years of service.", 28, 410);
     });
     // Check-stock paper keeps a slight curl from the envelope: the long edges lift a few millimeters.
     const stubGeo = new THREE.PlaneGeometry(0.216, 0.091, 16, 4);
     (function () { const a = stubGeo.attributes.position; for (let i = 0; i < a.count; i++) { const u = a.getX(i) / 0.108, v = a.getY(i) / 0.0455; a.setZ(i, 0.003 * u * u + 0.0015 * v * v); } stubGeo.computeVertexNormals(); })();
-    const stub = mesh(stubGeo, mat({ map: stubTex, roughness: 0.85, side: THREE.DoubleSide }));
+    const stub = mesh(stubGeo, mat({ map: stubTex, color: 0xe6e1d5, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.16, side: THREE.DoubleSide }));
     stub.name = "act1_pay_stub"; // a look-at target (STORY.LOOK_AT)
     stub.rotation.set(-Math.PI / 2, 0, P.stubYaw);
     stub.position.copy(V(P.stub));
     setRest("stub", stub.position, stub.quaternion);
-    const STUB_READ = { pos: [0.02, -0.045, -0.31], rot: [-0.34, 0.1, -0.04], read: true };
+    const STUB_READ = { pos: [0.02, -0.04, -0.32], rot: [-0.24, 0.08, -0.03], read: true };
 
     const keyGroup = new THREE.Group();
     group.add(keyGroup);
@@ -747,7 +783,7 @@
     fobLed.position.set(0, 0.0128, -0.0145); fobLed.castShadow = false;
     keyGroup.userData.led = fobLed;
     // Double-coil brushed-steel split keyring looped through the fob eyelet.
-    const ringMat = mat({ color: 0x8f949a, metalness: 0.9, roughness: 0.34, envMapIntensity: 0.6 });
+    const ringMat = mat({ color: 0x767c84, metalness: 0.72, roughness: 0.45, envMapIntensity: 0.30 });
     [-0.0009, 0.0009].forEach(function (dy, idx) {
       const coil = mesh(new THREE.TorusGeometry(0.0115, 0.00105, 8, 28), ringMat, keyGroup);
       coil.rotation.set(Math.PI / 2 + (idx ? 0.04 : -0.04), 0, idx * 0.15);
@@ -771,7 +807,16 @@
     bowGeo.rotateX(Math.PI / 2);
     bowGeo.translate(0, 0.0017, 0);
     mesh(bowGeo, fobShellMat, ignKey);
-    const bladeMat = mat({ color: 0x90959c, metalness: 0.88, roughness: 0.36, envMapIntensity: 0.62 });
+    const bladeTex = canvasTex(64, 128, function (g, w, h) {
+      g.fillStyle = "#838991"; g.fillRect(0, 0, w, h);
+      const r = rnd(73);
+      for (let x = 0; x < w; x++) {
+        const v = 114 + Math.floor(r() * 28);
+        g.fillStyle = "rgb(" + v + "," + (v + 3) + "," + (v + 7) + ")";
+        g.fillRect(x, 0, 1, h);
+      }
+    });
+    const bladeMat = mat({ color: 0xffffff, map: bladeTex, metalness: 0.66, roughness: 0.48, envMapIntensity: 0.28 });
     const bladeShape = new THREE.Shape();
     // 48 mm ignition key blade extending along -Z with stepped automotive bitting tooth cuts on the edge and a chamfered tip.
     bladeShape.moveTo(-0.0042, -0.023);
@@ -796,14 +841,14 @@
     bladeGeo.translate(0, 0.00095, 0);
     mesh(bladeGeo, bladeMat, ignKey);
     // Longitudinal milled keyway flute along both sides of the blade.
-    const fluteMat = mat({ color: 0x565a60, metalness: 0.82, roughness: 0.48 });
+    const fluteMat = mat({ color: 0x3b3f45, metalness: 0.70, roughness: 0.54, envMapIntensity: 0.24 });
     [-0.0011, 0.0011].forEach(function (fy) {
       const fl = mesh(new THREE.BoxGeometry(0.0018, 0.0003, 0.042), fluteMat, ignKey);
       fl.position.set(-0.001, fy, -0.046); fl.castShadow = false;
     });
     keyGroup.position.copy(V(P.fob)); keyGroup.rotation.y = 1.22;
     setRest("fob", keyGroup.position, keyGroup.quaternion);
-    const FOB_HOLD = { pos: [0.16, -0.14, -0.36], rot: [0.9, 0.25, 0.1] };
+    const FOB_HOLD = { pos: [0.18, -0.15, -0.44], rot: [0.78, 0.28, 0.08] };
 
     const boxTex = canvasTex(256, 256, function (g, w, h) {
       g.fillStyle = "#a98556"; g.fillRect(0, 0, w, h);
@@ -896,14 +941,26 @@
     // Overnight's worth of drips, already soaked in.
     (function () { const uv = stainUvAtWorld(P.drip[0], P.drip[2]); stainBlob(uv.u, uv.v, 78, 1); stainBlob(uv.u + 0.05, uv.v - 0.04, 40, 0.8); stainBlob(uv.u - 0.09, uv.v + 0.07, 16, 0.9); })();
 
-    // ----- The drip: a drop swells on the splash shield, falls, lands and spreads -----
-    const coolantMat = own(new THREE.MeshPhysicalMaterial({ color: 0x86c43c, roughness: 0.05, transmission: 0, clearcoat: 1, emissive: 0x2c4a10, emissiveIntensity: 0.35 }));
-    const drop = mesh(new THREE.SphereGeometry(0.006, 12, 10), coolantMat);
+    // ----- The drip: a drop swells on the splash shield, falls, lands and spreads until the system is drained -----
+    const coolantMat = own(new THREE.MeshPhysicalMaterial({ color: 0x8cc83a, roughness: 0.05, transmission: 0, clearcoat: 1, emissive: 0x325210, emissiveIntensity: 0.42 }));
+    const drop = mesh(new THREE.SphereGeometry(0.0072, 12, 10), coolantMat);
     drop.castShadow = false;
-    const dripState = { phase: "swell", t: 0, y: P.drip[1], vy: 0, period: 3.6, landed: 0 };
+    const dripRingMat = own(new THREE.MeshPhysicalMaterial({ color: 0xa4dc48, emissive: 0x2c480e, emissiveIntensity: 0.35, roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    const dripRing = mesh(new THREE.RingGeometry(0.006, 0.012, 24), dripRingMat);
+    dripRing.rotation.x = -Math.PI / 2;
+    dripRing.position.set(P.drip[0], P.cardboard[1] + 0.0044, P.drip[2]);
+    dripRing.castShadow = false;
+    dripRing.receiveShadow = false;
+    dripRing.visible = false;
+    const dripState = { phase: "swell", t: 2.4, y: P.drip[1], vy: 0, period: 3.5, landed: 0, ringT: -1 };
     const splashes = [];
     function landDrop() {
       dripState.landed++;
+      dripState.ringT = 0;
+      dripRing.position.set(P.drip[0], P.cardboard[1] + 0.0044, P.drip[2]);
+      dripRing.scale.setScalar(0.6);
+      dripRingMat.opacity = 0.62;
+      dripRing.visible = true;
       const overCard = (function () { tmpV.set(P.drip[0], 0, P.drip[2]); cardboard.worldToLocal(tmpV); return Math.abs(tmpV.x) < P.cardboardSize[0] / 2 && Math.abs(tmpV.z) < P.cardboardSize[1] / 2; })();
       if (overCard) {
         const uv = stainUvAtWorld(P.drip[0], P.drip[2]);
@@ -912,7 +969,7 @@
         tween(0.9, function (k) { const rr = 4 + (target - 4) * ease(k); if (rr - grow.r > 1.2 || k === 1) { grow.r = rr; stainBlob(uv.u, uv.v, rr, 0.55); } });
       }
       for (let i = 0; i < 3; i++) {
-        const s = mesh(new THREE.SphereGeometry(0.0016, 6, 5), coolantMat);
+        const s = mesh(new THREE.SphereGeometry(0.0018, 6, 5), coolantMat);
         s.castShadow = false;
         s.position.set(P.drip[0], 0.012, P.drip[2]);
         splashes.push({ m: s, v: new THREE.Vector3((Math.random() - 0.5) * 0.35, 0.35 + Math.random() * 0.2, (Math.random() - 0.5) * 0.35), t: 0 });
@@ -926,18 +983,35 @@
     }
     function tickDrip(dt) {
       const d = dripState;
+      if (d.ringT >= 0) {
+        d.ringT += dt;
+        const rk = Math.min(1, d.ringT / 1.15);
+        dripRing.scale.setScalar(0.6 + ease(rk) * 3.6);
+        dripRingMat.opacity = 0.62 * (1 - rk) * (1 - rk);
+        if (rk >= 1) { d.ringT = -1; dripRing.visible = false; }
+      }
+      if (S.done.drained) {
+        drop.visible = false;
+        for (let i = splashes.length - 1; i >= 0; i--) {
+          const s = splashes[i];
+          s.t += dt; s.v.y -= 9.81 * dt; s.m.position.addScaledVector(s.v, dt);
+          if (s.m.position.y < 0.008 || s.t > 0.6) { group.remove(s.m); s.m.geometry.dispose(); splashes.splice(i, 1); }
+        }
+        return;
+      }
+      drop.visible = true;
       d.t += dt;
       if (d.phase === "swell") {
         const k = Math.min(1, d.t / d.period);
-        const sc = 0.25 + 0.75 * k;
-        drop.scale.set(sc, sc * (1 + 0.5 * k), sc);
-        drop.position.set(P.drip[0], P.drip[1] - 0.006 * sc * (1 + 0.5 * k), P.drip[2]);
+        const sc = 0.28 + 0.78 * k;
+        drop.scale.set(sc, sc * (1 + 0.52 * k), sc);
+        drop.position.set(P.drip[0], P.drip[1] - 0.0068 * sc * (1 + 0.52 * k), P.drip[2]);
         if (k >= 1) { d.phase = "fall"; d.y = drop.position.y; d.vy = 0; }
       } else {
         d.vy -= 9.81 * dt; d.y += d.vy * dt;
-        drop.scale.set(0.85, 1.35, 0.85);
+        drop.scale.set(0.88, 1.4, 0.88);
         drop.position.y = d.y;
-        const floorY = 0.011;
+        const floorY = P.cardboard[1] + 0.0085;
         if (d.y <= floorY) { landDrop(); d.phase = "swell"; d.t = 0; }
       }
       for (let i = splashes.length - 1; i >= 0; i--) {
@@ -968,13 +1042,27 @@
     rollCore.position.y = 0.14;
     roll.position.copy(V(P.towelRoll));
     // The loose tail of the roll; pulling it out makes the sheet that is torn off.
-    const sheetGeo = new THREE.PlaneGeometry(0.26, 0.28, 10, 10);
-    const sheet = mesh(sheetGeo, storyMat(window.EPIPHANY_ACT1_MATERIALS.createPaperTowelMaterial(THREE, { map: towelWetTex, widthM: 0.26, heightM: 0.28 })));
+    const sheetGeo = new THREE.PlaneGeometry(0.26, 0.28, 12, 12);
+    const sheetMat = storyMat(window.EPIPHANY_ACT1_MATERIALS.createPaperTowelMaterial(THREE, { map: towelWetTex, widthM: 0.26, heightM: 0.28 }));
+    sheetMat.polygonOffset = true;
+    sheetMat.polygonOffsetFactor = -1;
+    sheetMat.polygonOffsetUnits = -1;
+    const sheet = mesh(sheetGeo, sheetMat);
     sheet.castShadow = false;
     const sheetBase = sheetGeo.attributes.position.array.slice();
     function rumple(amount) {
+      // Strictly non-negative layered creases so a discarded towel rests cleanly on top of the cardboard with zero slicing.
       const a = sheetGeo.attributes.position; const r = rnd(5);
-      for (let i = 0; i < a.count; i++) a.setZ(i, sheetBase[i * 3 + 2] + (r() - 0.5) * amount);
+      for (let i = 0; i < a.count; i++) {
+        const x = sheetBase[i * 3], y = sheetBase[i * 3 + 1];
+        const nx = x / 0.13, ny = y / 0.14;
+        const rad = Math.min(1, Math.hypot(nx, ny));
+        const dome = (1 - rad * rad) * 0.55;
+        const fold = 0.5 + 0.5 * Math.sin(nx * 4.3 + ny * 2.1) * Math.cos(ny * 3.7 - nx * 1.9);
+        const crinkle = r() * 0.25;
+        const lift = Math.max(0, (dome + fold * 0.35 + crinkle) * amount * 0.72);
+        a.setZ(i, sheetBase[i * 3 + 2] + lift);
+      }
       a.needsUpdate = true; sheetGeo.computeVertexNormals();
     }
     function tailPose(len) {
@@ -983,7 +1071,7 @@
       sheet.rotation.set(0, -Math.PI / 2 + 0.2, 0);
     }
     tailPose(0.05);
-    setRest("towel", new THREE.Vector3(P.cardboard[0] + 0.3, 0.012, P.cardboard[2] - P.cardboardSlide - 0.3), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0.4)));
+    setRest("towel", new THREE.Vector3(P.cardboard[0] + 0.3, P.cardboard[1] + 0.009, P.cardboard[2] - P.cardboardSlide - 0.3), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0.4)));
     const TOWEL_HOLD = { pos: [0.21, -0.2, -0.5], rot: [-1.05, -0.3, 0.2] };
     const TOWEL_SHOW = { pos: [0.03, -0.04, -0.46], rot: [-0.12, 0.05, 0.04], read: true };
     let towelState = "roll"; // roll | held | dabbing | shown | down
@@ -1055,18 +1143,23 @@
     const FLASH_HOLD = { pos: [0.15, -0.13, -0.34], rot: [0.04, 0.06, 0] };
     const uvSpot = new THREE.SpotLight(0x4a1cff, 0, 4.5, 0.36, 0.6, 1.4);
     uvSpot.castShadow = false;
+    uvSpot.shadow.bias = -0.0002;
+    uvSpot.shadow.normalBias = 0.025;
+    uvSpot.shadow.radius = 2.5;
     scene.add(uvSpot); scene.add(uvSpot.target);
     let uvOn = false;
 
     // ----- Reservoir: cap, fluid level and pour stream -----
     const resCap = mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.016, 20), mat({ color: 0x16161a, roughness: 0.6 }));
-    resCap.position.set(P.reservoir[0], P.reservoirTop + 0.008, P.reservoir[2]);
+    resCap.position.set(P.reservoirCap[0], P.reservoirCap[1], P.reservoirCap[2]);
     const resCapHome = resCap.position.clone();
     const levelMat = own(new THREE.MeshPhysicalMaterial({ color: 0x4f8f2c, roughness: 0.15, transparent: true, opacity: 0.88, emissive: 0x1c3a0c, emissiveIntensity: 0.4 }));
-    const level = mesh(new THREE.BoxGeometry(0.085, 0.1, 0.1), levelMat);
-    level.geometry.translate(0, 0.05, 0);
+    const LEVEL_H = 0.145;
+    const level = mesh(new THREE.BoxGeometry(0.105, LEVEL_H, 0.125), levelMat);
+    level.geometry.translate(0, LEVEL_H / 2, 0);
     level.castShadow = false;
-    level.position.set(P.reservoir[0], P.reservoir[1] - 0.105, P.reservoir[2]);
+    level.renderOrder = 1;
+    level.position.set(P.reservoir[0], P.reservoirMinY + 0.018, P.reservoir[2]);
     let levelK = 0.22, dyeMix = 0;
     function applyLevel() {
       level.scale.y = 0.2 + levelK * 0.8;
@@ -1090,7 +1183,11 @@
       }
       a.needsUpdate = true;
     }
-    const RES_STATION = { pos: [-0.56, 1.08, -0.86], look: [P.reservoir[0], P.reservoir[1] + 0.08, P.reservoir[2]] };
+    // Positioned cleanly above the open front-right engine bay looking straight at the translucent reservoir cap and pouring bottle.
+    const RES_STATION = {
+      pos: [P.reservoirCap[0] + 0.34, P.reservoirCap[1] + 0.44, P.reservoirCap[2] - 0.54],
+      look: [P.reservoirCap[0], P.reservoirCap[1] + 0.02, P.reservoirCap[2] + 0.01]
+    };
     let pour = null; // { who: "dye"|"jug", k, phase }
 
     // ----- Dial thermometer -----
@@ -1167,14 +1264,14 @@
     const clock = new THREE.Group(); group.add(clock);
     const clockTex = canvasTex(512, 512, function (g, w) {
       const c = w / 2;
-      g.fillStyle = "#efece2"; g.beginPath(); g.arc(c, c, c, 0, 7); g.fill();
+      g.fillStyle = "#e5e0d2"; g.beginPath(); g.arc(c, c, c, 0, 7); g.fill();
       g.fillStyle = "#151515"; g.strokeStyle = "#151515"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = "700 56px Arial";
       for (let i = 1; i <= 12; i++) { const a = i / 12 * Math.PI * 2 - Math.PI / 2; g.fillText(String(i), c + Math.cos(a) * c * 0.76, c + Math.sin(a) * c * 0.76); }
       for (let i = 0; i < 60; i++) { const a = i / 60 * Math.PI * 2; g.lineWidth = i % 5 ? 2 : 6; g.beginPath(); g.moveTo(c + Math.cos(a) * c * 0.9, c + Math.sin(a) * c * 0.9); g.lineTo(c + Math.cos(a) * c * 0.96, c + Math.sin(a) * c * 0.96); g.stroke(); }
       g.font = "400 22px Arial"; g.fillText("DUNMORE TOOL & DIE", c, c * 1.36);
     });
     mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.035, 40), mat({ color: 0x23252a, roughness: 0.5 }), clock).rotation.x = Math.PI / 2;
-    const cFace = mesh(new THREE.CircleGeometry(0.142, 40), mat({ map: clockTex, roughness: 0.7 }), clock); cFace.position.z = 0.018; cFace.castShadow = false;
+    const cFace = mesh(new THREE.CircleGeometry(0.142, 40), mat({ map: clockTex, roughness: 0.78, envMapIntensity: 0.25 }), clock); cFace.position.z = 0.018; cFace.castShadow = false;
     const handMat = mat({ color: 0x111111, roughness: 0.5 });
     const hHour = mesh(new THREE.BoxGeometry(0.009, 0.075, 0.002), handMat, clock); hHour.geometry.translate(0, 0.03, 0); hHour.position.z = 0.021;
     const hMin = mesh(new THREE.BoxGeometry(0.006, 0.118, 0.002), handMat, clock); hMin.geometry.translate(0, 0.05, 0); hMin.position.z = 0.0235;
@@ -1182,9 +1279,11 @@
     [hHour, hMin, hSec].forEach(function (h) { h.castShadow = false; });
     clock.position.copy(V(P.clock));
     let clockShown = 0;
+    let clockRealSec = 0;
     let lapse = null; // { from, to, t, dur, done }
     function timeLapse(minutes, seconds, done) { lapse = { from: clockShown, to: clockShown + minutes, t: 0, dur: seconds, done: done }; }
     function tickClock(dt, elapsed) {
+      clockRealSec += dt;
       if (lapse) {
         lapse.t += dt;
         const k = Math.min(1, lapse.t / lapse.dur);
@@ -1199,7 +1298,11 @@
       }
       hMin.rotation.z = -(clockShown % 60) / 60 * Math.PI * 2;
       hHour.rotation.z = -((clockShown / 60) % 12) / 12 * Math.PI * 2;
-      hSec.rotation.z = lapse ? -(elapsed * 9) : -Math.floor(elapsed) / 60 * Math.PI * 2;
+      const secNow = typeof elapsed === "number" && elapsed > 0 ? elapsed : clockRealSec;
+      const wholeSec = Math.floor(secNow);
+      const frac = secNow - wholeSec;
+      const mechBounce = frac < 0.08 ? Math.sin((frac / 0.08) * Math.PI) * 0.022 : 0;
+      hSec.rotation.z = lapse ? -(secNow * 9) : -((wholeSec % 60) / 60) * Math.PI * 2 - mechBounce;
     }
 
     // ----- Light switch on the wall by the house door -----
@@ -1232,7 +1335,15 @@
       if ("environmentIntensity" in scene) dimTargets.push({ o: scene, k: "environmentIntensity", v: scene.environmentIntensity });
       if ("backgroundIntensity" in scene) dimTargets.push({ o: scene, k: "backgroundIntensity", v: scene.backgroundIntensity });
     }
-    function applyDim(d) { dimNow = d; for (let i = 0; i < dimTargets.length; i++) dimTargets[i].o[dimTargets[i].k] = dimTargets[i].v * d; }
+    function applyDim(d) {
+      dimNow = d;
+      for (let i = 0; i < dimTargets.length; i++) {
+        const t = dimTargets[i];
+        let scale = d;
+        if (t.o && t.o.isLight && t.o.name === "fixture_sun" && d < 0.1) scale = d * 0.12;
+        t.o[t.k] = t.v * scale;
+      }
+    }
     function setRoomLight(on) {
       const from = dimNow, to = on ? 1 : 0.045;
       if (from === 1 && !on) collectDimTargets();
@@ -1674,20 +1785,23 @@
       const obj = who === "dye" ? dye : jug;
       const isDye = who === "dye";
       held = null;
+      syncDocReadClass();
       enterStation(RES_STATION);
       pour = { who: who, phase: "cap" };
       const p0 = obj.position.clone(), q0 = obj.quaternion.clone();
-      const neck = new THREE.Vector3(P.reservoir[0], P.reservoirTop + 0.02, P.reservoir[2]);
-      const tilt = isDye ? -2.15 : -1.75;
-      const len = isDye ? 0.125 : 0.285;
-      const hover = neck.clone().add(new THREE.Vector3(-0.02 + Math.sin(tilt) * len, 0.04 + Math.max(0, -Math.cos(tilt)) * len, 0));
-      const tiltQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, tilt));
-      const upQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -0.15));
+      const neck = new THREE.Vector3(P.reservoirCap[0], P.reservoirCap[1] + 0.016, P.reservoirCap[2]);
+      const tilt = isDye ? -2.05 : -1.72;
+      const yawFace = isDye ? Math.PI * 0.82 : 0;
+      const tiltQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yawFace, tilt, "ZYX"));
+      const spoutOffset = new THREE.Vector3(obj.userData.neckX || 0, obj.userData.neck + 0.012, 0).applyQuaternion(tiltQ);
+      const hover = neck.clone().add(new THREE.Vector3(0, isDye ? 0.045 : 0.055, 0)).sub(spoutOffset);
+      const approach = hover.clone().add(new THREE.Vector3(0.05, 0.055, -0.035));
+      const upQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yawFace, -0.15, "ZYX"));
       const cap = obj.userData.cap;
       const capAside = new THREE.Vector3(0.05, obj.userData.neck - 0.1, 0.06);
       const doPour = function () {
         // Bring the bottle over the neck, unscrew its cap, tip it, pour, right it, cap it.
-        tween(0.6, function (k) { const e = ease(k); obj.position.lerpVectors(p0, hover.clone().add(new THREE.Vector3(-0.06, 0.05, 0)), e); obj.quaternion.slerpQuaternions(q0, upQ, e); }, function () {
+        tween(0.6, function (k) { const e = ease(k); obj.position.lerpVectors(p0, approach, e); obj.quaternion.slerpQuaternions(q0, upQ, e); }, function () {
           for (let i = 0; i < 5; i++) burst(0.03, 0.05, "bandpass", 2600, 4, i * 0.09);
           tween(0.5, function (k) { cap.rotation.y = k * 9; cap.position.y = obj.userData.capHome.y + k * 0.012; }, function () {
             tween(0.3, function (k) { cap.position.lerpVectors(obj.userData.capHome.clone().setY(obj.userData.capHome.y + 0.012), capAside, ease(k)); cap.visible = k < 0.98; }, function () {
@@ -1697,7 +1811,7 @@
                 const l0 = levelK, d0 = dyeMix;
                 tween(dur, function (k) {
                   tmpV.set(obj.userData.neckX || 0, obj.userData.neck + 0.012, 0).applyMatrix4(obj.matrixWorld);
-                  const surf = level.position.y + 0.1 * level.scale.y;
+                  const surf = level.position.y + LEVEL_H * level.scale.y;
                   const edge = Math.min(1, k * 8, (1 - k) * 8 + 0.02);
                   setStream(tmpV, surf, (isDye ? 1.5 : 3.2) * edge, now);
                   streamMat.color.setHex(isDye ? 0xd8ff3a : 0x8fd23a);
@@ -1730,12 +1844,12 @@
         });
       };
       if (isDye) {
-        // Take the reservoir cap off first and set it on the fender.
+        // Take the reservoir cap off first and set it on the nearby support ledge.
         for (let i = 0; i < 5; i++) burst(0.03, 0.05, "bandpass", 1700, 4, 0.5 + i * 0.09);
         after(0.5, function () {
           tween(0.5, function (k) { resCap.rotation.y = k * 8; resCap.position.y = resCapHome.y + k * 0.012; }, function () {
             const c0 = resCap.position.clone();
-            const c1 = new THREE.Vector3(resCapHome.x + 0.11, resCapHome.y - 0.004, resCapHome.z + 0.09);
+            const c1 = new THREE.Vector3(resCapHome.x + 0.095, resCapHome.y - 0.004, resCapHome.z - 0.075);
             tween(0.45, function (k) { resCap.position.lerpVectors(c0, c1, ease(k)); resCap.position.y += Math.sin(k * Math.PI) * 0.04; }, doPour);
           });
         });
@@ -1776,6 +1890,327 @@
     addItem({ id: "flash", label: "UV flashlight", mesh: fb, when: function () { return S.done.engine_off && !(held && held.id === "flash"); }, action: function () { take("flash", flash, FLASH_HOLD); after(0.5, function () { setUv(true); }); } });
 
     // =====================================================================
+    // Wall schematic continuity (wall_chart_1 hidden until sketch_done)
+    // =====================================================================
+    const wallSchematicPatches = [];
+    let wallSchematicScanned = false;
+    let wallSchematicShown = true;
+    function scanWallSchematicBatches() {
+      if (wallSchematicScanned) return;
+      wallSchematicScanned = true;
+      const v = new THREE.Vector3();
+      scene.traverse(function (o) {
+        if (!o.isMesh || !o.geometry) return;
+        if (o.name !== "static_batch_Mat_Wall_Charts" && o.name !== "static_batch_Mat_Cast_Iron") return;
+        const idx = o.geometry.index;
+        const pos = o.geometry.attributes && o.geometry.attributes.position;
+        if (!idx || !pos) return;
+        o.updateWorldMatrix(true, true);
+        const triCount = Math.floor(idx.count / 3);
+        const keep = [];
+        let omitted = 0;
+        for (let t = 0; t < triCount; t++) {
+          const i0 = idx.getX(t * 3), i1 = idx.getX(t * 3 + 1), i2 = idx.getX(t * 3 + 2);
+          let cx = 0, cy = 0, cz = 0;
+          [i0, i1, i2].forEach(function (vi) {
+            v.fromBufferAttribute(pos, vi).applyMatrix4(o.matrixWorld);
+            cx += v.x; cy += v.y; cz += v.z;
+          });
+          cx /= 3; cy /= 3; cz /= 3;
+          // ThermoLock-82 coolant schematic and its frame sit above the phone at x[-0.32, 0.32], y[2.00, 2.50], z[-3.15, -3.116].
+          if (cx > -0.32 && cx < 0.32 && cy > 2.00 && cy < 2.50 && cz > -3.15 && cz < -3.116) {
+            omitted++;
+          } else {
+            keep.push(i0, i1, i2);
+          }
+        }
+        if (omitted > 0) {
+          const Arr = idx.array.constructor;
+          const hiddenIdx = new THREE.BufferAttribute(new Arr(keep), 1);
+          wallSchematicPatches.push({ mesh: o, fullIndex: idx, hiddenIndex: hiddenIdx });
+        }
+      });
+    }
+    function syncWallSchematic(forceShow) {
+      const show = !!forceShow || !active || !!(S && S.done && S.done.sketch_done);
+      wallSchematicShown = show;
+      const chartNode = scene.getObjectByName("wall_chart_1");
+      if (chartNode) chartNode.visible = show;
+      const prints = ctx.root && ctx.root.getObjectByName ? ctx.root.getObjectByName("bench_blueprints") : null;
+      if (prints) prints.visible = show;
+      scanWallSchematicBatches();
+      for (let i = 0; i < wallSchematicPatches.length; i++) {
+        const p = wallSchematicPatches[i];
+        p.mesh.geometry.setIndex(show ? p.fullIndex : p.hiddenIndex);
+        if (p.mesh.geometry.index) p.mesh.geometry.index.needsUpdate = true;
+      }
+    }
+
+    // =====================================================================
+    // Living garage ambient motion and non-blocking micro-interactions
+    // =====================================================================
+    let localNoticeTimer = null;
+    function microNotice(text) {
+      if (!text) return;
+      if (window.EPI_HUD && window.EPI_HUD.showNotice) {
+        window.EPI_HUD.showNotice(text);
+        return;
+      }
+      const el = typeof document !== "undefined" ? document.getElementById("noticeLine") : null;
+      if (!el) return;
+      el.textContent = String(text);
+      el.classList.remove("hidden");
+      if (localNoticeTimer) clearTimeout(localNoticeTimer);
+      localNoticeTimer = setTimeout(function () { localNoticeTimer = null; el.classList.add("hidden"); }, Math.max(2400, String(text).length * 65));
+    }
+
+    const living = {
+      bound: false,
+      fanHead: null, fanHeadHome: 0, fanOscAxis: "y", fanBlades: null, fanBladesHomeRot: null, fanAxis: "x",
+      fanMode: 1, fanSpeed: 12, fanOscPhase: 0,
+      benchLampOn: true, benchLampLight: null, benchLampBase: null, benchLampBulbs: [],
+      drawerNode: null, drawerHome: null, drawerSlideVec: null, drawerOpen: false, drawerK: 0, drawerTween: null,
+      radioNode: null, radioOn: false, radioLight: null, radioGlowMats: [],
+      photoNode: null,
+      torqueChartHit: null
+    };
+    const canMicro = function () { return !held && !pour && !station; };
+    function bindLivingProps() {
+      if (living.bound) return;
+      living.bound = true;
+
+      // 1. Oscillating shop fan (prop_fan_head / prop_fan_blades, honors Iter 2C userData axes and falls back cleanly).
+      living.fanHead = scene.getObjectByName("prop_fan_head");
+      living.fanBlades = scene.getObjectByName("prop_fan_blades");
+      const fanTarget = living.fanHead || living.fanBlades || scene.getObjectByName("prop_fan");
+      if (living.fanHead) {
+        const fhData = living.fanHead.userData || {};
+        living.fanOscAxis = fhData.oscillateAxis || "y";
+        living.fanHeadHome = typeof fhData.baseYawRad === "number" ? fhData.baseYawRad : living.fanHead.rotation[living.fanOscAxis];
+      }
+      if (living.fanBlades) {
+        living.fanBladesHomeRot = living.fanBlades.rotation.clone();
+        const fbData = living.fanBlades.userData || {};
+        if (fbData.spinAxis === "x" || fbData.spinAxis === "y" || fbData.spinAxis === "z") {
+          living.fanAxis = fbData.spinAxis;
+        } else {
+          const fbBox = new THREE.Box3().setFromObject(living.fanBlades);
+          if (!fbBox.isEmpty()) {
+            const sz = fbBox.getSize(new THREE.Vector3());
+            if (sz.x <= sz.y && sz.x <= sz.z) living.fanAxis = "x";
+            else if (sz.y <= sz.x && sz.y <= sz.z) living.fanAxis = "y";
+            else living.fanAxis = "z";
+          }
+        }
+      }
+      if (fanTarget) {
+        const FAN_LABELS = ["Off", "Low", "High"];
+        addItem({
+          id: "micro_fan",
+          label: function () { return "Shop fan (" + FAN_LABELS[living.fanMode] + ")"; },
+          mesh: fanTarget,
+          reach: 2.5,
+          when: canMicro,
+          action: function () {
+            living.fanMode = (living.fanMode + 1) % 3;
+            blip(980 + living.fanMode * 140, 620, 0.035, 0.055, "square");
+            burst(0.025, 0.03, "bandpass", 2800, 3);
+            microNotice("Shop fan: " + FAN_LABELS[living.fanMode] + ".");
+          }
+        });
+      }
+
+      // 2. Workbench lamp (prop_lamp -> fixture_bench_lamp).
+      const lampProp = scene.getObjectByName("prop_lamp");
+      living.benchLampLight = scene.getObjectByName("fixture_bench_lamp");
+      if (living.benchLampLight && living.benchLampLight.isLight) living.benchLampBase = living.benchLampLight.intensity;
+      if (lampProp) {
+        lampProp.traverse(function (o) {
+          if (!o.isMesh || !o.material) return;
+          const ms = Array.isArray(o.material) ? o.material : [o.material];
+          ms.forEach(function (m) {
+            if (m && m.emissive && m.emissiveIntensity > 0.05) {
+              living.benchLampBulbs.push({ m: m, base: m.emissiveIntensity });
+            }
+          });
+        });
+        addItem({
+          id: "micro_bench_lamp",
+          label: function () { return living.benchLampOn ? "Workbench lamp (Off)" : "Workbench lamp (On)"; },
+          mesh: lampProp,
+          reach: 2.4,
+          when: canMicro,
+          action: function () {
+            living.benchLampOn = !living.benchLampOn;
+            if (ctx.garageLighting && typeof ctx.garageLighting.setBenchLamp === "function") {
+              ctx.garageLighting.setBenchLamp(living.benchLampOn);
+            } else if (living.benchLampLight) {
+              const targetBase = living.benchLampOn ? (living.benchLampBase || 2.31) : 0;
+              living.benchLampLight.intensity = targetBase * dimNow;
+              for (let i = 0; i < dimTargets.length; i++) {
+                if (dimTargets[i].o === living.benchLampLight && dimTargets[i].k === "intensity") dimTargets[i].v = targetBase;
+              }
+            }
+            for (let i = 0; i < living.benchLampBulbs.length; i++) {
+              const b = living.benchLampBulbs[i];
+              b.m.emissiveIntensity = living.benchLampOn ? b.base * dimNow : 0;
+            }
+            if (ctx.audio && ctx.audio.playSfx) ctx.audio.playSfx("sfx_lamp_switch");
+            else blip(1400, 820, 0.03, 0.05, "square");
+            microNotice(living.benchLampOn ? "Workbench lamp on." : "Workbench lamp off.");
+          }
+        });
+      }
+
+      // 3. Red tool chest top drawer (red_tool_chest_drawer_0, honors pullAxis/pullMax or defaults to local +Z by 0.24 m).
+      living.drawerNode = scene.getObjectByName("red_tool_chest_drawer_0");
+      if (living.drawerNode) {
+        living.drawerHome = living.drawerNode.position.clone();
+        const drData = living.drawerNode.userData || {};
+        const pullAxis = (drData.pullAxis === "x" || drData.pullAxis === "y" || drData.pullAxis === "z") ? drData.pullAxis : "z";
+        const pullMax = typeof drData.pullMax === "number" ? drData.pullMax : 0.24;
+        living.drawerSlideVec = new THREE.Vector3(
+          pullAxis === "x" ? pullMax : 0,
+          pullAxis === "y" ? pullMax : 0,
+          pullAxis === "z" ? pullMax : 0
+        );
+        addItem({
+          id: "micro_chest_drawer",
+          label: function () { return living.drawerOpen ? "Close top drawer" : "Open top drawer"; },
+          mesh: living.drawerNode,
+          reach: 2.4,
+          when: canMicro,
+          action: function () {
+            living.drawerOpen = !living.drawerOpen;
+            const fromK = living.drawerK;
+            const toK = living.drawerOpen ? 1 : 0;
+            burst(0.18, 0.05, "bandpass", 1650, 2.2);
+            blip(living.drawerOpen ? 340 : 420, living.drawerOpen ? 460 : 250, 0.06, 0.04, "triangle");
+            tween(0.45, function (k) {
+              living.drawerK = fromK + (toK - fromK) * ease(k);
+              living.drawerNode.position.copy(living.drawerHome).addScaledVector(living.drawerSlideVec, living.drawerK);
+            });
+            microNotice(living.drawerOpen ? "Top drawer open." : "Top drawer closed.");
+          }
+        });
+      }
+
+      // 4. Shop radio (prop_shop_radio, defensive).
+      living.radioNode = scene.getObjectByName("prop_shop_radio");
+      if (living.radioNode) {
+        const rb = new THREE.Box3().setFromObject(living.radioNode);
+        const rc = rb.isEmpty() ? living.radioNode.getWorldPosition(new THREE.Vector3()) : rb.getCenter(new THREE.Vector3());
+        living.radioLight = new THREE.PointLight(0xffa438, 0, 0.6, 2);
+        living.radioLight.position.set(rc.x, rc.y + 0.03, rc.z + 0.12);
+        living.radioLight.castShadow = false;
+        scene.add(living.radioLight);
+        living.radioNode.traverse(function (o) {
+          if (!o.isMesh || !o.material) return;
+          const ms = Array.isArray(o.material) ? o.material : [o.material];
+          ms.forEach(function (m) {
+            if (m && (m.name === "Mat_Radio_Dial" || /dial|face|glass|amber|glow/i.test(m.name || o.name || "")) && m.emissive) {
+              living.radioGlowMats.push({ m: m, color: m.emissive.clone(), base: m.emissiveIntensity });
+            }
+          });
+        });
+        addItem({
+          id: "micro_radio",
+          label: function () { return living.radioOn ? "Shop radio (Off)" : "Shop radio (On)"; },
+          mesh: living.radioNode,
+          reach: 2.5,
+          when: canMicro,
+          action: function () {
+            living.radioOn = !living.radioOn;
+            const fromI = living.radioLight.intensity;
+            const toI = living.radioOn ? 0.32 : 0;
+            tween(0.25, function (k) { living.radioLight.intensity = fromI + (toI - fromI) * ease(k); });
+            for (let i = 0; i < living.radioGlowMats.length; i++) {
+              const g = living.radioGlowMats[i];
+              if (living.radioOn) { g.m.emissive.setHex(0xff9c30); g.m.emissiveIntensity = 0.65; }
+              else { g.m.emissive.copy(g.color); g.m.emissiveIntensity = g.base; }
+            }
+            blip(1680, 940, 0.03, 0.04, "square");
+            if (living.radioOn) burst(0.09, 0.035, "bandpass", 2400, 1.8, 0.03);
+            microNotice(living.radioOn ? "AM 950: Lake effect flurries by Tuesday." : "Radio off.");
+          }
+        });
+      }
+
+      // 5. Family photo (prop_family_photo or shelf_family_photo).
+      living.photoNode = scene.getObjectByName("prop_family_photo") || scene.getObjectByName("shelf_family_photo");
+      if (living.photoNode) {
+        addItem({
+          id: "micro_family_photo",
+          label: "Family photo",
+          mesh: living.photoNode,
+          reach: 2.4,
+          when: canMicro,
+          action: function () {
+            blip(320, 180, 0.03, 0.03, "triangle");
+            microNotice("Framing photo from the lake cabin, summer of '94.");
+          }
+        });
+      }
+
+      // 6. Metric fastener torque chart (wall_chart_0).
+      const chart0 = scene.getObjectByName("wall_chart_0");
+      if (chart0) {
+        chart0.updateWorldMatrix(true, true);
+        const cb = new THREE.Box3().setFromObject(chart0);
+        if (!cb.isEmpty()) {
+          const cCenter = cb.getCenter(new THREE.Vector3());
+          const cSize = cb.getSize(new THREE.Vector3());
+          living.torqueChartHit = new THREE.Mesh(
+            own(new THREE.BoxGeometry(Math.max(0.2, cSize.x), Math.max(0.2, cSize.y), 0.06)),
+            own(new THREE.MeshBasicMaterial({ visible: false }))
+          );
+          living.torqueChartHit.position.set(cCenter.x, cCenter.y, cCenter.z + 0.02);
+          group.add(living.torqueChartHit);
+          addItem({
+            id: "micro_torque_chart",
+            label: "Torque chart",
+            mesh: living.torqueChartHit,
+            reach: 2.4,
+            when: canMicro,
+            action: function () {
+              burst(0.05, 0.025, "highpass", 2600, 0.8);
+              microNotice("Metric fastener torque chart: M8 flange bolts 12 N-m, two passes.");
+            }
+          });
+        }
+      }
+    }
+
+    function tickLiving(dt) {
+      if (!living.bound) bindLivingProps();
+      if (living.fanBlades || living.fanHead) {
+        const targetSpeed = living.fanMode === 0 ? 0 : (living.fanMode === 1 ? 14 : 28);
+        living.fanSpeed += (targetSpeed - living.fanSpeed) * Math.min(1, dt * 3.2);
+        if (living.fanBlades && living.fanSpeed > 0.01) {
+          living.fanBlades.rotation[living.fanAxis] += living.fanSpeed * dt;
+        }
+        if (living.fanHead && living.fanMode > 0) {
+          living.fanOscPhase += dt * (living.fanMode === 2 ? 0.9 : 0.52);
+          living.fanHead.rotation[living.fanOscAxis] = living.fanHeadHome + Math.sin(living.fanOscPhase) * 0.42;
+        }
+      }
+    }
+
+    // Dim non-exempt heat-shimmer sprites during dark UV mode so stage 2 white haze never renders sawtooth streaks across the valve cover.
+    function syncDarkRoomSprites() {
+      for (let i = 0; i < group.children.length; i++) {
+        const ch = group.children[i];
+        if (!ch.isSprite || !ch.material || !ch.material.userData || ch.material.userData.act1NoDim !== false) continue;
+        if (dimNow < 0.12) {
+          ch.visible = false;
+        } else {
+          ch.visible = true;
+          if (dimNow < 0.99) ch.material.opacity *= dimNow;
+        }
+      }
+    }
+
+    // =====================================================================
     // Frame update
     // =====================================================================
     function update(dt, elapsed) {
@@ -1788,7 +2223,9 @@
       tickClock(dt, elapsed);
       tickEngine(dt, elapsed);
       tickUv(dt);
+      tickLiving(dt);
       for (let i = 0; i < tickers.length; i++) tickers[i](dt, elapsed);
+      syncDarkRoomSprites();
       tickVoice();
       tickLook(dt);
       tickQuiet();
@@ -1805,11 +2242,11 @@
       if (!st.act1) { const r = SIM.startDiscovery(st); if (!r.ok) return; st = r.state; ctx.setState(st); }
       S = st.act1;
       clockShown = st.clockMin;
-      // The ThermoLock drawings do not exist yet: they come from the stage 3 sketch.
-      const prints = ctx.root.getObjectByName("bench_blueprints");
-      if (prints && !S.done.sketch_done) prints.visible = false;
       active = true;
       now = 0; lastProgressAt = 0;
+      syncWallSchematic(false);
+      bindLivingProps();
+      syncDocReadClass();
       if (ctx.applyTimeOfDay) ctx.applyTimeOfDay(true);
       const fromPrologue = st.prologue && st.prologue.phase === "done";
       after(0.9, function () { say(fromPrologue ? "n_open_pro" : "n_open"); });
@@ -1817,8 +2254,33 @@
 
     function dispose() {
       active = false;
+      setCloseUpClass(false);
+      syncDocReadClass();
+      if (localNoticeTimer) { clearTimeout(localNoticeTimer); localNoticeTimer = null; }
+      if (window.EPI_HUD && window.EPI_HUD.clearNotice) window.EPI_HUD.clearNotice();
       hud("setCinematic", false);
-      const prints = ctx.root.getObjectByName("bench_blueprints"); if (prints) prints.visible = true;
+      syncWallSchematic(true);
+      if (resTankNode && resTankSaved) {
+        resTankNode.renderOrder = resTankSaved.renderOrder;
+        if (resTankNode.material && !Array.isArray(resTankNode.material) && resTankSaved.depthWrite !== undefined) {
+          resTankNode.material.depthWrite = resTankSaved.depthWrite;
+        }
+      }
+      if (living.fanHead) living.fanHead.rotation[living.fanOscAxis] = living.fanHeadHome;
+      if (living.fanBlades && living.fanBladesHomeRot) living.fanBlades.rotation.copy(living.fanBladesHomeRot);
+      if (living.drawerNode && living.drawerHome) living.drawerNode.position.copy(living.drawerHome);
+      if (living.benchLampLight && living.benchLampBase != null) living.benchLampLight.intensity = living.benchLampBase;
+      for (let i = 0; i < living.benchLampBulbs.length; i++) living.benchLampBulbs[i].m.emissiveIntensity = living.benchLampBulbs[i].base;
+      if (living.radioLight) scene.remove(living.radioLight);
+      for (let i = 0; i < living.radioGlowMats.length; i++) {
+        living.radioGlowMats[i].m.emissive.copy(living.radioGlowMats[i].color);
+        living.radioGlowMats[i].m.emissiveIntensity = living.radioGlowMats[i].base;
+      }
+      for (let i = 0; i < splashes.length; i++) {
+        group.remove(splashes[i].m);
+        if (splashes[i].m.geometry) splashes[i].m.geometry.dispose();
+      }
+      splashes.length = 0;
       hiddenNodes.forEach(function (o) { o.visible = true; });
       syncInteractables();
       Object.keys(loops).forEach(function (n) { setLoop(n, 0); });
@@ -1860,6 +2322,18 @@
       aim: function (x, y, z) { const fp = ctx.getFp(); const dx = x - fp.x, dy = y - (fp.eyeY || 1.66), dz = z - fp.z; ctx.setFp(fp.x, fp.z, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))); },
       thermo: function () { return thermoTemp; },
       clock: function () { return STORY.formatClock(clockShown); },
+      clockSec: function () { return hSec.rotation.z; },
+      living: function () {
+        return {
+          fanMode: living.fanMode,
+          benchLampOn: living.benchLampOn,
+          drawerOpen: living.drawerOpen,
+          radioOn: living.radioOn,
+          wallSchematicShown: wallSchematicShown,
+          dripPhase: dripState.phase,
+          dripLanded: dripState.landed
+        };
+      },
       // Where the UV cone points and how close the dye trail and the stain are to it (angle in radians).
       uvProbe: function () {
         const r = function (v) { return [v.x, v.y, v.z].map(function (x) { return Math.round(x * 1000) / 1000; }); };

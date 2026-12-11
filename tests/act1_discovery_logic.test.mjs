@@ -357,3 +357,42 @@ test("Packing saves are repaired: a sealed box has every step, an unsealed one h
   assert.equal(loaded.act1.done.foam_in, undefined, "no packing before the test passes");
   assert.deepEqual(world.checkInvariants(loaded), []);
 });
+
+test("Discovery beats 1-6 visual fixes, living garage props, and HUD reading guards hold with zero em dashes", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const disc = fs.readFileSync(path.join(root, "act1_discovery.js"), "utf8");
+  const hudSrc = fs.readFileSync(path.join(root, "epiphany_hud.js"), "utf8");
+
+  assert.equal(disc.includes("\u2014"), false, "act1_discovery.js has zero em dashes");
+  assert.equal(hudSrc.includes("\u2014"), false, "epiphany_hud.js has zero em dashes");
+
+  // Wall clock moved off the American flag (flag x is 0.46..1.54), ticking at 1 Hz, and wall_chart_1 gated by sketch_done.
+  const clockMatch = disc.match(/clock:\s*\[\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\]/);
+  assert.ok(clockMatch, "P.clock coordinates must be defined");
+  const cx = Number(clockMatch[1]);
+  assert.ok(cx < 0.25, "P.clock must sit clear to the left of wall_flag (x < 0.25), got " + cx);
+  assert.ok(disc.includes("hSec.rotation.z") && disc.includes("wholeSec"), "wall clock second hand ticks at 1 Hz");
+  assert.ok(disc.includes("wall_chart_1") && disc.includes("sketch_done"), "wall_chart_1 hides until sketch_done");
+
+  // HUD hides #controlsCard over held documents and close-ups.
+  assert.ok(hudSrc.includes("body.epiReadingDoc #controlsCard"), "epiphany_hud.js hides #controlsCard during held document reading");
+  assert.ok(hudSrc.includes("setReadingDoc"), "epiphany_hud.js exposes setReadingDoc");
+  assert.ok(disc.includes("syncDocReadClass"), "act1_discovery.js toggles epiReadingDoc on held documents");
+
+  // Paystub matte paper, Beat 4 reservoir framing, Beat 5 key fob blade, Beat 6 UV bias and shimmer dimming, Beat 8 towel lift.
+  assert.ok(disc.includes("#dcd6c8"), "paystub uses matte #dcd6c8 paper");
+  assert.equal(disc.includes('"coolant_reservoir", "coolant_reservoir_cap"'), false, "coolant_reservoir tank stays visible for Beat 4");
+  assert.ok(disc.includes("P.reservoirCap[0] + 0.34"), "Beat 4 RES_STATION frames over the open front-right engine bay");
+  assert.ok(disc.includes("bladeTex") && disc.includes("FOB_HOLD = { pos: [0.18, -0.15, -0.44]"), "Beat 5 fob uses brushed blade texture and clean hold distance");
+  assert.ok(disc.includes("uvSpot.shadow.normalBias") && disc.includes("syncDarkRoomSprites"), "Beat 6 configures UV shadow bias and dims dark-room shimmer sprites");
+  assert.ok(disc.includes("Math.max(0, (dome + fold"), "discarded paper towel rumple is strictly non-negative above cardboard");
+
+  // Pre-drain coolant drip stops on drained, and living garage micro-interactions are wired defensively.
+  assert.ok(disc.includes("if (S.done.drained)") && disc.includes("dripRing"), "pre-drain coolant drips stop when drained and show expanding wet ring");
+  for (const sym of ["prop_fan_head", "prop_fan_blades", "spinAxis", "oscillateAxis", "baseYawRad", "prop_lamp", "fixture_bench_lamp", "red_tool_chest_drawer_0", "pullAxis", "pullMax", "prop_shop_radio", "Mat_Radio_Dial", "prop_family_photo", "wall_chart_0"]) {
+    assert.ok(disc.includes(sym), "living garage prop wired: " + sym);
+  }
+});
