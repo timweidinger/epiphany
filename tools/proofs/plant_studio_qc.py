@@ -8,7 +8,8 @@ Reads the shipped masters in public/audio/ and the raw 44.1 kHz takes in
 qc.json, qc.md (per-line table) and spectrograms.png to --out.
 
 Checks per line:
-  shipped master: format, integrated loudness (LUFS), true peak (dBTP), tail level
+  shipped master: format, integrated loudness (LUFS), true peak (dBTP), tail level, a stray blip
+                  before the first or after the last word (tools/audio/takes/trim_end_blips.py)
   raw take: noise bed between words, energy above 8 kHz, clipped samples,
             clicks in quiet stretches, spike rate in speech, chunk-join glitches
             (tools/audio/takes/fix_chunk_clicks.py, above -80 dBFS), pitch jumps, spectral flatness
@@ -22,6 +23,7 @@ from concurrent.futures import ProcessPoolExecutor
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO, "tools/audio/takes"))
 from fix_chunk_clicks import flagged as chunk_joins  # noqa: E402
+from trim_end_blips import blips as end_blips, read as read16  # noqa: E402
 
 RAW_DIR = "/home/tim/dirac/docs/epiphany/proofs/r17_act1_masters"
 PLANT = ["v_lk_stan_doughnuts", "v_lk_devon_contract", "v_lk_marek_suits", "v_lk_hector_house", "v_lk_stan_bathrooms",
@@ -29,6 +31,8 @@ PLANT = ["v_lk_stan_doughnuts", "v_lk_devon_contract", "v_lk_marek_suits", "v_lk
          "v_lk_marek_coffee", "p_lk_doughnuts", "v_pa_allhands", "v_ah_mgr_morning", "v_ah_mgr_year", "v_ah_mgr_leaner",
          "v_ah_mgr_staffing", "v_ah_mgr_thanks", "v_ah_marek", "v_ah_hector", "v_ah_stan", "p_ah_who"]
 TP_CEILING = -1.0
+RAW_REFS = ["v_eureka", "n_open", "n_wait", "n_found", "n_day1", "n_proto1",
+            "p_pro_early", "p_pro_flyer", "p_pro_nothing", "p_pro_rhythm", "p_pro_stopped", "p_pro_minute"]
 
 
 def pcm(path, sr, af=None):
@@ -65,7 +69,8 @@ def pitch(fr, sr=16000):
     for k in range(sr // 300, sr // 60):
         ac = sum(fr[j] * fr[j + k] for j in range(0, n - k, 2)) * n / (n - k) * 2
         if ac > best * 1.05: best, bk = ac, k
-    return sr / bk if bk and best > 0.45 * e else 0
+    # A lag at the edge of the search range means no period was found (a fricative), not 300 Hz
+    return sr / bk if bk and bk != sr // 300 and best > 0.45 * e else 0
 
 
 def raw_checks(path):
@@ -110,11 +115,13 @@ def raw_checks(path):
     for i in range(0, len(y) - 640, 320):
         f0.append(pitch(y[i:i + 640]))
     jumps = []
-    # Only inside sustained voicing: the tracker misreads the first and last frame of a voiced stretch
+    # Only inside sustained voicing (the tracker misreads the first and last frame of a voiced stretch),
+    # and only a jump that holds for the next frame too (a lone frame off by an octave or so is the tracker)
     for i in range(2, len(f0) - 1):
         if all(f0[i - 2:i + 2]):
             st = abs(12 * math.log2(f0[i] / f0[i - 1]))
-            if 5 < st < 10.5 or 13.5 < st:
+            holds = abs(12 * math.log2(f0[i + 1] / f0[i])) < 2
+            if holds and (5 < st < 10.5 or 13.5 < st):
                 jumps.append(round(i * 0.02, 2))
     out = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-af",
                           "aspectralstats=win_size=2048:overlap=0:measure=flatness,ametadata=print:file=-", "-f", "null", "-"],
@@ -139,7 +146,8 @@ def master_checks(path):
     pw = frames(x, 441 * 2)
     dbs = [db(p) for p in pw]
     loud = sorted(dbs)[int(len(dbs) * 0.95)]
-    return {"format": fmt(path), "lufs": lufs, "tp": tp, "dur": round(len(x) / 44100, 2), "tail_db": round(statistics.mean(dbs[-3:]) - loud, 1)}
+    return {"format": fmt(path), "lufs": lufs, "tp": tp, "dur": round(len(x) / 44100, 2), "tail_db": round(statistics.mean(dbs[-3:]) - loud, 1),
+            "end_blips": sorted(end_blips(read16(path)))}
 
 
 def audit(cid):
@@ -187,8 +195,8 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     ids = a.ids.split(",")
     david, roger = refs()
-    ref_raw = [c for c in david if os.path.exists(os.path.join(RAW_DIR, c + ".wav"))][:6] + \
-              [c for c in roger if os.path.exists(os.path.join(RAW_DIR, c + ".wav"))][:6]
+    # A fixed reference set, so the limits do not move when a line gains a raw take; never one under audit
+    ref_raw = [c for c in RAW_REFS if c not in ids]
     with ProcessPoolExecutor() as ex:
         rows = list(ex.map(audit, ids))
         ref_master = list(ex.map(master_checks, [os.path.join(REPO, "public/audio", c + ".mp3") for c in david + roger]))
@@ -207,6 +215,7 @@ def main():
     for r in rows:
         fails = []
         if r["tp"] > TP_CEILING: fails.append(f"true peak {r['tp']} above {TP_CEILING}")
+        if r["end_blips"]: fails.append(f"stray blip at the {' and '.join(r['end_blips'])}")
         if "bed_db" in r:
             if r["bed_db"] is not None and r["bed_db"] > lim["bed_db"]: fails.append(f"noise bed {r['bed_db']}")
             if r["hf_db"] < lim["hf_db_min"]: fails.append(f"little energy above 8 kHz ({r['hf_db']})")
@@ -220,11 +229,11 @@ def main():
             fails.append("raw take missing")
         r["result"] = "pass" if not fails else "; ".join(fails)
     json.dump({"rows": rows, "refs": ref, "limits": lim}, open(os.path.join(a.out, "qc.json"), "w"), indent=1)
-    md = ["| Line | Format | LUFS | True peak | Noise bed | >8 kHz | Clip | Quiet clicks | Spikes/s | Join glitches | Pitch jumps | Flatness | Tail | Result |",
-          "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    md = ["| Line | Format | LUFS | True peak | Noise bed | >8 kHz | Clip | Quiet clicks | Spikes/s | Join glitches | Pitch jumps | Flatness | Tail | End blip | Result |",
+          "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for r in rows + [dict(x, id="ref " + x["id"], result="reference") for x in ref_rows]:
         md.append(f"| {r['id']} | {r['format']} | {r['lufs']} | {r['tp']} | {r.get('bed_db')} | {r.get('hf_db')} | {r.get('clipped')} | "
-                  f"{len(r.get('clicks', []))} | {r.get('spike_rate')} | {len(r.get('joins', []))} | {len(r.get('pitch_jumps', []))} | {r.get('flatness')} | {r['tail_db']} | {r['result']} |")
+                  f"{len(r.get('clicks', []))} | {r.get('spike_rate')} | {len(r.get('joins', []))} | {len(r.get('pitch_jumps', []))} | {r.get('flatness')} | {r['tail_db']} | {' '.join(r.get('end_blips', [])) or 'none'} | {r['result']} |")
     md.append("")
     md.append(f"David shipped lines: {ref['david_n']}, LUFS {ref['david_lufs']}, true peak {ref['david_tp']}, {ref['david_formats']}")
     md.append(f"Roger shipped lines: {ref['roger_n']}, LUFS {ref['roger_lufs']}, true peak {ref['roger_tp']}, {ref['roger_formats']}")

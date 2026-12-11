@@ -176,17 +176,17 @@
     "durationSec": 14.07,
     "lufs": -16.2,
     "truePeakDbtp": -2.4,
-    "bytes": 169630,
+    "bytes": 226158,
     "voice": "narrator",
     "text": "Every great factory starts as a stubborn hunch on a scarred wooden bench. Eleven-thirty at night. A leaky radiator hose, a cold engine block, and an idea that refused to let you sleep."
   },
   "v_intro_2": {
     "file": "v_intro_2.mp3",
     "kind": "voice",
-    "durationSec": 15.4,
+    "durationSec": 15.39,
     "lufs": -16.1,
-    "truePeakDbtp": -2.3,
-    "bytes": 185617,
+    "truePeakDbtp": -2.4,
+    "bytes": 247474,
     "voice": "narrator",
     "text": "Twenty machined parts. Zero electronics. A passive wax-actuated bypass valve that locks out cold coolant until the engine hits eighty-two degrees. Step up to the bench and build the first ThermoLock-82."
   },
@@ -195,18 +195,18 @@
     "kind": "voice",
     "durationSec": 10.14,
     "lufs": -16.1,
-    "truePeakDbtp": -2.3,
-    "bytes": 122610,
+    "truePeakDbtp": -2.4,
+    "bytes": 163465,
     "voice": "narrator",
     "text": "Housing seated and ports sealed. Now press the brass wax thermal cartridge. Copper-blended paraffin does the work no computer needs to touch."
   },
   "v_sub_c": {
     "file": "v_sub_c.mp3",
     "kind": "voice",
-    "durationSec": 9.7,
+    "durationSec": 9.13,
     "lufs": -16.1,
-    "truePeakDbtp": -2.3,
-    "bytes": 117281,
+    "truePeakDbtp": -2.4,
+    "bytes": 147164,
     "voice": "narrator",
     "text": "Core locked. Next, the 316L stainless spool, calibrated thirty-newton return spring, and the mechanical fail-safe relief disc."
   },
@@ -215,8 +215,8 @@
     "kind": "voice",
     "durationSec": 10.28,
     "lufs": -16.1,
-    "truePeakDbtp": -2.4,
-    "bytes": 124177,
+    "truePeakDbtp": -2.5,
+    "bytes": 165554,
     "voice": "narrator",
     "text": "Seal the dome cap and torque all three stainless bolts to spec. Precision here is the difference between a prototype and a leak."
   },
@@ -235,8 +235,8 @@
     "kind": "voice",
     "durationSec": 11.31,
     "lufs": -16.1,
-    "truePeakDbtp": -2.4,
-    "bytes": 136403,
+    "truePeakDbtp": -2.5,
+    "bytes": 181855,
     "voice": "narrator",
     "text": "Pack the prototype in foam, seal the box, and ship it overnight to Meridian Auto in Detroit. Then get some sleep. Tomorrow changes everything."
   },
@@ -246,7 +246,7 @@
     "durationSec": 8.75,
     "lufs": -16.1,
     "truePeakDbtp": -2.5,
-    "bytes": 105996,
+    "bytes": 141313,
     "voice": "narrator",
     "text": "Six-forty in the morning. Nobody calls a garage phone at dawn unless the dyno numbers made someone spill their coffee. Answer it."
   },
@@ -255,8 +255,8 @@
     "kind": "voice",
     "durationSec": 17.49,
     "lufs": -16.1,
-    "truePeakDbtp": -2.3,
-    "bytes": 210695,
+    "truePeakDbtp": -2.5,
+    "bytes": 280911,
     "voice": "narrator",
     "text": "Twelve production units in five days, at one hundred forty-five dollars each. You are no longer just tinkering in a garage. You have a purchase order. Order your parts kits, build the batch, and scale from this bench to a factory floor."
   },
@@ -293,20 +293,20 @@
   "n_day1": {
     "file": "n_day1.mp3",
     "kind": "voice",
-    "durationSec": 4.04,
+    "durationSec": 3.17,
     "lufs": -16.0,
     "truePeakDbtp": -2.5,
-    "bytes": 65662,
+    "bytes": 51870,
     "voice": "narrator",
     "text": "You went in that night with a number on a piece of tape."
   },
   "n_proto1": {
     "file": "n_proto1.mp3",
     "kind": "voice",
-    "durationSec": 4.05,
+    "durationSec": 3.74,
     "lufs": -16.1,
     "truePeakDbtp": -2.6,
-    "bytes": 66080,
+    "bytes": 61065,
     "voice": "narrator",
     "text": "Your father used to say the first one always leaks."
   },
@@ -323,10 +323,10 @@
   "n_day2": {
     "file": "n_day2.mp3",
     "kind": "voice",
-    "durationSec": 5.35,
+    "durationSec": 4.84,
     "lufs": -16.2,
-    "truePeakDbtp": -2.4,
-    "bytes": 86560,
+    "truePeakDbtp": -2.3,
+    "bytes": 78619,
     "voice": "narrator",
     "text": "Nine hundred forty dollars was most of what they paid you to leave."
   },
@@ -823,10 +823,10 @@
   "n_pro_open": {
     "file": "n_pro_open.mp3",
     "kind": "voice",
-    "durationSec": 5.68,
+    "durationSec": 4.94,
     "lufs": -16.1,
-    "truePeakDbtp": -2.5,
-    "bytes": 91994,
+    "truePeakDbtp": -2.4,
+    "bytes": 80291,
     "voice": "narrator",
     "text": "Roger had worked the end of line four at Halvorsen Stamping for eleven years."
   },
@@ -1103,10 +1103,10 @@
   "p_look_calendar": {
     "file": "p_look_calendar.mp3",
     "kind": "voice",
-    "durationSec": 2.79,
-    "lufs": -20.3,
+    "durationSec": 2.54,
+    "lufs": -19.9,
     "truePeakDbtp": -3.5,
-    "bytes": 45600,
+    "bytes": 41838,
     "voice": "player",
     "text": "First of the month. Close."
   },
@@ -1543,10 +1543,10 @@
   "v_lk_devon_quarter": {
     "file": "v_lk_devon_quarter.mp3",
     "kind": "voice",
-    "durationSec": 5.01,
+    "durationSec": 4.6,
     "lufs": -16.1,
     "truePeakDbtp": -2.5,
-    "bytes": 81127,
+    "bytes": 74857,
     "voice": "devon",
     "text": "Could be bonuses. We beat the quarter. It said so right on the board."
   },
@@ -1573,10 +1573,10 @@
   "v_lk_hector_friday": {
     "file": "v_lk_hector_friday.mp3",
     "kind": "voice",
-    "durationSec": 3.86,
+    "durationSec": 3.63,
     "lufs": -16.0,
     "truePeakDbtp": -2.6,
-    "bytes": 62736,
+    "bytes": 59393,
     "voice": "hector",
     "text": "Then why nine o'clock? Bad news they do on a Friday afternoon."
   },
@@ -1653,10 +1653,10 @@
   "v_ah_mgr_leaner": {
     "file": "v_ah_mgr_leaner.mp3",
     "kind": "voice",
-    "durationSec": 7.71,
+    "durationSec": 6.94,
     "lufs": -16.2,
-    "truePeakDbtp": -2.3,
-    "bytes": 124594,
+    "truePeakDbtp": -2.4,
+    "bytes": 112056,
     "voice": "glen",
     "text": "Corporate has asked every plant to find a leaner way forward. And Halvorsen is going to come out of this stronger."
   },
@@ -2001,10 +2001,10 @@
   "p_coolant": {
     "file": "p_coolant.mp3",
     "kind": "voice",
-    "durationSec": 1.17,
-    "lufs": -18.5,
+    "durationSec": 0.78,
+    "lufs": -18.4,
     "truePeakDbtp": -4.0,
-    "bytes": 19687,
+    "bytes": 13417,
     "voice": "player",
     "text": "Coolant."
   },
@@ -2181,10 +2181,10 @@
   "p_wait_a_second": {
     "file": "p_wait_a_second.mp3",
     "kind": "voice",
-    "durationSec": 1.54,
+    "durationSec": 1.33,
     "lufs": -19.3,
     "truePeakDbtp": -3.3,
-    "bytes": 25956,
+    "bytes": 22612,
     "voice": "player",
     "text": "Wait a second..."
   },
@@ -2351,10 +2351,10 @@
   "p_well_see": {
     "file": "p_well_see.mp3",
     "kind": "voice",
-    "durationSec": 1.09,
-    "lufs": -18.8,
+    "durationSec": 0.86,
+    "lufs": -18.2,
     "truePeakDbtp": -3.5,
-    "bytes": 18433,
+    "bytes": 15089,
     "voice": "player",
     "text": "We'll see."
   },
@@ -2401,10 +2401,10 @@
   "p_wrong_c": {
     "file": "p_wrong_c.mp3",
     "kind": "voice",
-    "durationSec": 0.92,
-    "lufs": -20.4,
+    "durationSec": 0.44,
+    "lufs": -19.6,
     "truePeakDbtp": -5.0,
-    "bytes": 15925,
+    "bytes": 7984,
     "voice": "player",
     "text": "Nope."
   },
@@ -2461,10 +2461,10 @@
   "p_this_early": {
     "file": "p_this_early.mp3",
     "kind": "voice",
-    "durationSec": 1.47,
-    "lufs": -18.7,
+    "durationSec": 0.88,
+    "lufs": -18.3,
     "truePeakDbtp": -4.3,
-    "bytes": 24702,
+    "bytes": 15089,
     "voice": "player",
     "text": "This early?"
   },
@@ -2541,10 +2541,10 @@
   "v_vance_0": {
     "file": "v_vance_0.mp3",
     "kind": "voice",
-    "durationSec": 4.95,
+    "durationSec": 4.64,
     "lufs": -16.2,
     "truePeakDbtp": -2.5,
-    "bytes": 80291,
+    "bytes": 75275,
     "voice": "meridian",
     "text": "We've got a pallet of those. Yours won't pass either. Ship it to my attention."
   },
