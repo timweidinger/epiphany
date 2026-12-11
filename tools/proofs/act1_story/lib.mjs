@@ -3,7 +3,7 @@ const require = createRequire("/home/tim/projects/nearest-neighbors-models/node_
 const { chromium } = require("playwright");
 export async function open(opts = {}) {
   const browser = await chromium.launch({ executablePath: "/run/current-system/sw/bin/chromium", headless: true,
-    args: ["--use-gl=angle","--use-angle=vulkan","--enable-features=Vulkan","--ignore-gpu-blocklist","--no-sandbox","--disable-dev-shm-usage","--autoplay-policy=no-user-gesture-required"] });
+    args: ["--use-gl=angle","--use-angle=vulkan","--enable-features=Vulkan","--ignore-gpu-blocklist","--no-sandbox","--disable-dev-shm-usage","--autoplay-policy=no-user-gesture-required"].concat(opts.args || []) });
   const page = await browser.newPage({ viewport: { width: opts.w || 1280, height: opts.h || 720 } });
   const errs = [];
   page.on("pageerror", e => errs.push("ERR " + String(e)));

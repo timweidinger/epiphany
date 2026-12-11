@@ -8,11 +8,12 @@
  * screen edge pointing toward it. A line under the task word names the place. After 20 s without progress the
  * step's hint shows once, as text. Once the player is within a few meters and looking at it, the outline fades.
  * The runtimes say where to go: act1_prologue.js and act1_discovery.js each return wayTarget() as
- * { key, obj (an object or a list of them), place, hint } or null.
+ * { key, obj (an object or a list of them), place, hint, rim (optional: a RegExp on material names; only those
+ * meshes get the rim and tint) } or null.
  */
 (function () {
   "use strict";
-  const COLOR = 0x45dcff;
+  const COLOR = 0x2ee6ff; // the bench cue's cyan (game.html CUE_COLOR)
   const XRAY_M = 30, NEAR_M = 3.5, ARRIVE_M = 2.0, LOOK_COS = Math.cos(0.35), HINT_SEC = 20, PROGRESS_M = 1.5;
 
   // Pure. dist: meters to the destination; cos: how squarely the camera faces it. show: the outline, until the player
@@ -78,8 +79,8 @@
     const list = function (obj) { return obj ? (Array.isArray(obj) ? obj : [obj]) : []; };
 
     // Rims on the target's visible meshes, the largest first, leaving out parts too small to read as its outline.
-    function setShells(objs) {
-      const k = objs.map(function (o) { return o.uuid; }).join(",");
+    function setShells(objs, rim) {
+      const k = objs.map(function (o) { return o.uuid; }).join(",") + (rim ? "|" + rim.source : "");
       if (k === srcKey) return;
       srcKey = k;
       for (let i = shells.children.length - 1; i >= 0; i--) shells.remove(shells.children[i]); // geometry is the target's own
@@ -90,6 +91,7 @@
         obj.traverse(function (o) {
           if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !o.geometry || !o.geometry.attributes.normal) return;
           if (!o.visible || (o.material && o.material.visible === false)) return;
+          if (rim && !rim.test(([].concat(o.material)[0] || {}).name || "")) return;
           if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
           sphere.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
           meshes.push({ o: o, r: sphere.radius });
@@ -113,7 +115,7 @@
       const k = target ? target.key : null;
       if (k !== key) { key = k; fade = 0; xray = 0; boxAt = -1; hintDue = false; }
       const objs = target ? list(target.obj) : [];
-      setShells(objs);
+      setShells(objs, target && target.rim);
       ctx.place.textContent = target && target.place ? target.place : "";
       if (!target) { shells.visible = false; ghost.visible = false; ctx.arrow.style.display = "none"; st = stall(st, null, 0, dt).st; return; }
 
@@ -151,16 +153,16 @@
       tmp.copy(center).project(cam);
       const behind = center.clone().sub(cam.position).dot(camDir) < 0;
       let ax = null, ay = 0, ang = 0;
-      const e = d.arrow ? edge(tmp.x, tmp.y, behind, W, Hh, 34) : null;
+      const e = d.arrow ? edge(tmp.x, tmp.y, behind, W, Hh, 30) : null;
       if (e) { ax = e.x; ay = e.y; ang = e.angle; }
       else if (d.arrow) {
         tmp.set(center.x, box.max.y + 0.15, center.z).project(cam);
         const bob = Math.sin(elapsed * Math.PI * 2 / 1.4) * 5;
-        ax = (tmp.x + 1) / 2 * W; ay = Math.max(30, (1 - tmp.y) / 2 * Hh - 18 + bob); ang = Math.PI / 2;
+        ax = (tmp.x + 1) / 2 * W; ay = Math.max(30, (1 - tmp.y) / 2 * Hh - 26 + bob); ang = Math.PI / 2; // the tip just above it
       }
       if (ax !== null) {
         ctx.arrow.style.display = "block";
-        ctx.arrow.style.transform = "translate(" + Math.round(ax - 11) + "px," + Math.round(ay - 11) + "px) rotate(" + ang.toFixed(3) + "rad)";
+        ctx.arrow.style.transform = "translate(" + Math.round(ax - 21) + "px," + Math.round(ay - 21) + "px) rotate(" + ang.toFixed(3) + "rad)";
       } else ctx.arrow.style.display = "none";
 
       // The stall hint, as text, once per destination; held while a line is speaking.

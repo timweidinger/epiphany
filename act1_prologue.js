@@ -747,7 +747,9 @@
         while (car && car.parent && car.parent !== space.mount.root) car = car.parent;
         obj = car && car.parent === space.mount.root ? car : hits.plant_lot_car_door; place = "Your car";
       }
-      return obj ? { key: phase + ":" + place, obj: obj, place: place, hint: PHASE_TEXT[phase] } : null;
+      // The car's rim on its painted body shell only: all 120 largest of its 347 meshes cost about 1 ms a frame.
+      const rim = phase === "to_car" ? /^gw_car_paint$/ : null;
+      return obj ? { key: phase + ":" + place, obj: obj, place: place, hint: PHASE_TEXT[phase], rim: rim } : null;
     }
     // True while the player is in a space the game's own gates do not know: a stand-in room.
     const ownsView = function () { return alive && !!(space && !space.plant); };

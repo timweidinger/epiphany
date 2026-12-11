@@ -1426,9 +1426,9 @@ body.actsLocked #taskWord.out, body.actsLocked #taskWord:empty { opacity: 0; }
 body.actsLocked.epiStalled #taskWord { color: rgba(252, 247, 236, 0.98); }
 /* Wayfinding (act1_wayfind.js): the place under the task word, and the arrow at the screen edge toward it. */
 #taskPlace, #wayArrow { display: none; }
-body.actsLocked #taskPlace { display: block; position: fixed; top: calc(var(--epi-pad) + 32px); left: 50%; transform: translateX(-50%); pointer-events: none; white-space: nowrap; font: 400 12px/1 var(--font-mono); letter-spacing: 0.08em; color: rgba(140, 228, 255, 0.86); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); transition: opacity 0.3s; }
+body.actsLocked #taskPlace { display: block; position: fixed; top: calc(var(--epi-pad) + 32px); left: 50%; transform: translateX(-50%); pointer-events: none; white-space: nowrap; font: 500 16px/1.1 var(--font-mono); letter-spacing: 0.06em; color: #2ee6ff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 6px rgba(0, 0, 0, 0.6); transition: opacity 0.3s; }
 body.actsLocked #taskPlace:empty { opacity: 0; }
-#wayArrow { position: fixed; left: 0; top: 0; width: 22px; height: 22px; pointer-events: none; z-index: 30; filter: drop-shadow(0 0 4px rgba(69, 220, 255, 0.55)); }
+#wayArrow { position: fixed; left: 0; top: 0; width: 42px; height: 42px; pointer-events: none; z-index: 30; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7)); }
 body.workbenchActive #taskPlace, body.stationActive #taskPlace, body.epiCinematic #taskPlace, body.fpPaused #taskPlace, body.fpSettingsOpen #taskPlace,
 body.workbenchActive #wayArrow, body.stationActive #wayArrow, body.epiCinematic #wayArrow, body.fpPaused #wayArrow, body.fpSettingsOpen #wayArrow { opacity: 0 !important; }
 body.workbenchActive #taskWord, body.stationActive #taskWord, body.epiCinematic #taskWord, body.fpPaused #taskWord, body.fpSettingsOpen #taskWord, body:has(#hud .epiNav.open) #taskWord { opacity: 0 !important; }
@@ -1715,7 +1715,7 @@ window.EPI_BOOT = (function () {
 
   <div id="taskWord" aria-live="polite"></div>
   <div id="taskPlace"></div>
-  <div id="wayArrow" aria-hidden="true"><svg viewBox="0 0 22 22" width="22" height="22"><path d="M5 3 L19 11 L5 19 L9 11 Z" fill="#45dcff"/></svg></div>
+  <div id="wayArrow" aria-hidden="true"><svg viewBox="0 0 48 48" width="42" height="42"><path d="M4 17 H25 V7 L45 24 L25 41 V31 H4 Z" fill="#2ee6ff" stroke="#05232b" stroke-width="2.5" stroke-linejoin="round"/></svg></div>
   <div class="epiR-left epiFade">
     <button class="epiObj objectiveCard" id="objCard" type="button" data-ic="target" data-epi-wake><span class="epiObjText" id="objText">Assemble the valve</span><span class="epiObjCount" id="objCount"></span><span class="epiObjBar"><i id="objBarFill"></i></span></button>
     <!-- Campaign arc: one dot per step, names and gates in the tooltips -->
