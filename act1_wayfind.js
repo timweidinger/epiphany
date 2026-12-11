@@ -2,20 +2,23 @@
  * Wayfinding for Act 1's walking scenes (Tim: "Need it to be more obvious on how to get to places.").
  * The current destination gets a cyan rim and a faint cyan tint with a slow pulse (the bench cue's shell, in cyan;
  * the tint shows a door that sits flush in its wall, where a rim cannot). Within 30 m, a faint
- * cyan ghost of its bounds also shows wherever something else stands in front of it (through walls). When it is off screen, a small cyan arrow at the screen edge points to it. A line under
- * the task word names the place. After 20 s without progress the step's hint shows once, as text. Once the player
- * is within a few meters and looking at it, the cue fades.
+ * cyan ghost of its bounds also shows wherever something else stands in front of it (through walls).
+ * The arrow is the main cue (Tim: "it should have an arrow pointing where to go."): until the player reaches the
+ * destination, a cyan arrow floats above it pointing down, gently bobbing, or, while it is off screen, sits at the
+ * screen edge pointing toward it. A line under the task word names the place. After 20 s without progress the
+ * step's hint shows once, as text. Once the player is within a few meters and looking at it, the outline fades.
  * The runtimes say where to go: act1_prologue.js and act1_discovery.js each return wayTarget() as
  * { key, obj (an object or a list of them), place, hint } or null.
  */
 (function () {
   "use strict";
   const COLOR = 0x45dcff;
-  const XRAY_M = 30, NEAR_M = 3.5, LOOK_COS = Math.cos(0.35), HINT_SEC = 20, PROGRESS_M = 1.5;
+  const XRAY_M = 30, NEAR_M = 3.5, ARRIVE_M = 2.0, LOOK_COS = Math.cos(0.35), HINT_SEC = 20, PROGRESS_M = 1.5;
 
-  // Pure. dist: meters to the destination; cos: how squarely the camera faces it.
+  // Pure. dist: meters to the destination; cos: how squarely the camera faces it. show: the outline, until the player
+  // is close and looking; arrow: until the player has reached it (within E reach, ARRIVE_M).
   function decide(dist, cos) {
-    return { show: !(dist < NEAR_M && cos > LOOK_COS), xray: dist < XRAY_M };
+    return { show: !(dist < NEAR_M && cos > LOOK_COS), xray: dist < XRAY_M, arrow: !(dist < ARRIVE_M) };
   }
   // Pure. The stall clock for one destination (key): getting PROGRESS_M closer than ever restarts it, and the hint
   // shows once per destination after HINT_SEC.
@@ -143,13 +146,21 @@
         s.matrix.copy(s.userData.src.matrixWorld);
       }
 
-      // The edge arrow, while the destination is off screen and the cue is up.
+      // The arrow: at the screen edge toward the destination while it is off screen, else above it pointing down.
+      const W = window.innerWidth, Hh = window.innerHeight;
       tmp.copy(center).project(cam);
       const behind = center.clone().sub(cam.position).dot(camDir) < 0;
-      const e = fade > 0.3 && !onIt ? edge(tmp.x, tmp.y, behind, window.innerWidth, window.innerHeight, 34) : null;
-      if (e) {
+      let ax = null, ay = 0, ang = 0;
+      const e = d.arrow ? edge(tmp.x, tmp.y, behind, W, Hh, 34) : null;
+      if (e) { ax = e.x; ay = e.y; ang = e.angle; }
+      else if (d.arrow) {
+        tmp.set(center.x, box.max.y + 0.15, center.z).project(cam);
+        const bob = Math.sin(elapsed * Math.PI * 2 / 1.4) * 5;
+        ax = (tmp.x + 1) / 2 * W; ay = Math.max(30, (1 - tmp.y) / 2 * Hh - 18 + bob); ang = Math.PI / 2;
+      }
+      if (ax !== null) {
         ctx.arrow.style.display = "block";
-        ctx.arrow.style.transform = "translate(" + Math.round(e.x - 11) + "px," + Math.round(e.y - 11) + "px) rotate(" + e.angle.toFixed(3) + "rad)";
+        ctx.arrow.style.transform = "translate(" + Math.round(ax - 11) + "px," + Math.round(ay - 11) + "px) rotate(" + ang.toFixed(3) + "rad)";
       } else ctx.arrow.style.display = "none";
 
       // The stall hint, as text, once per destination; held while a line is speaking.

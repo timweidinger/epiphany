@@ -5,10 +5,11 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const way = require("../act1_wayfind.js");
 
-test("The cue stays up until the player is close and looking at it, and shows through walls only within 30 m", () => {
-  assert.deepEqual(way.decide(20, 1), { show: true, xray: true });
-  assert.deepEqual(way.decide(2, 0.2), { show: true, xray: true }, "close but looking away");
-  assert.deepEqual(way.decide(2, 0.99), { show: false, xray: true }, "close and looking");
+test("The outline stays up until the player is close and looking at it, the arrow until the player is there, and the ghost shows only within 30 m", () => {
+  assert.deepEqual(way.decide(20, 1), { show: true, xray: true, arrow: true });
+  assert.deepEqual(way.decide(3, 0.2), { show: true, xray: true, arrow: true }, "close but looking away");
+  assert.deepEqual(way.decide(3, 0.99), { show: false, xray: true, arrow: true }, "close and looking: the outline goes, the arrow stays");
+  assert.deepEqual(way.decide(1.5, 0.2), { show: true, xray: true, arrow: false }, "within reach: arrived");
   assert.equal(way.decide(31, 1).xray, false);
 });
 

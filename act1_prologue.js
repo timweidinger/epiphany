@@ -119,12 +119,13 @@
         PLANT().enter(id, { timeOfDay: (opts && opts.timeOfDay) || "night" }).then(function (h) { if (h) ready(h, true); }).catch(function (e) { console.error("[prologue] " + id + " failed to mount: " + (e && e.stack || e)); });
       } else ready(window.EPIPHANY_PROLOGUE_STANDINS.mount(id, { THREE: THREE, scene: K.scene }), false);
     }
-    // An invisible E target covering a node's meshes in world space, padded by pad meters; null if it has no mesh.
+    // An invisible E target covering a node's meshes (or several nodes') in world space, padded by pad meters; null
+    // if none has a mesh.
     function hitOn(props, name, pad) {
-      const o = node(name);
-      if (!o || !meshUnder(o)) return null;
-      o.updateWorldMatrix(true, true);
-      const bb = new THREE.Box3().setFromObject(o).expandByScalar(pad);
+      const bb = new THREE.Box3();
+      [].concat(name).forEach(function (n) { const o = node(n); if (o && meshUnder(o)) { o.updateWorldMatrix(true, true); bb.expandByObject(o); } });
+      if (bb.isEmpty()) return null;
+      bb.expandByScalar(pad);
       const size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
       const hb = box(size.x, size.y, size.z, 0x000000, c.x, c.y, c.z, props); hb.material.visible = false; hb.castShadow = false;
       return hb;
@@ -141,7 +142,9 @@
     const BUILD = {
       plant_lot: function (props) {
         local.lotSeat = node("plant_lot_player_seat");
-        hits.plant_lot_entrance_door = hitAt(props, "plant_lot_entrance_door", 1.4, 2.2, 0.4);
+        // PR04: the whole door and its frame (the hinge node sits at the floor, so a box there covered only the
+        // lower half); a stand-in's empty node gets a door-sized box raised off the ground.
+        hits.plant_lot_entrance_door = hitOn(props, ["plant_lot_entrance_door", "plant_lot_door_frame"], 0.15) || hitAt(props, "plant_lot_entrance_door", 1.4, 2.2, 0.4, 1.1);
         // The car's own driver door panel (padded), so the prompt shows wherever the player stands at the door.
         hits.plant_lot_car_door = hitOn(props, "car_door_fl", 0.15) || hitAt(props, "plant_lot_car_door", 0.3, 1.0, 1.2);
       },
@@ -406,7 +409,7 @@
       anchorItems[anchor] = def;
     }
     const dummy = new THREE.Object3D();
-    item("plant_lot_entrance_door", "Door", function () { return phase === "lot" && !FP().isFocused(); }, function () { advance("lot"); });
+    item("plant_lot_entrance_door", "Door", function () { return phase === "lot" && !FP().isFocused(); }, function () { advance("lot"); }, 2.0);
     item("plant_lot_car_door", "Car", function () { return phase === "to_car" && !FP().isFocused(); }, function () {
       sitLot(false);
       later(1.2, function () { fadeOut(function () { advance("to_car"); }); });
