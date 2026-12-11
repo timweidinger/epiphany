@@ -576,9 +576,9 @@ def fine_detail(P, N, fr, m, seed):
                            rng.uniform(0.04, 0.08)))
         for pts, dep in minors:
             d, t = _polyline_dist(x, y, _spline(_to_m(m, pts), rng, 0.01 * m["hl"], n=6))
-            c = gauss(d, 0.32 * MM) * smooth(0.0, 0.2, t) * smooth(1.0, 0.8, t) * (0.4 + 0.8 * vnoise(P[pz], 3.0 * MM, seed + 15))
+            c = gauss(d, 0.75 * MM) * smooth(0.0, 0.2, t) * smooth(1.0, 0.8, t) * (0.4 + 0.8 * vnoise(P[pz], 3.0 * MM, seed + 15))
             pl = np.maximum(pl, c * dep / 0.24)
-            h[pz] -= 1.4 * dep * MM * (c - 0.4 * gauss(d, 0.8 * MM) * c.clip(0, 1)) * palm_zone[pz]
+            h[pz] -= 0.8 * dep * MM * c * palm_zone[pz]
         crease[pz] = np.maximum(crease[pz], pl * palm_zone[pz])
     # Fine random palm creases and finger palm lines.
     pz = palmar > 0.01
@@ -731,7 +731,7 @@ def paint_albedo(base, P, N, fr, fd, vein, cav, seed):
     # Small healed nicks: pale, slightly shiny lines.
     A = A * (1 - 0.35 * fd["scar"][:, None]) + 0.35 * fd["scar"][:, None] * np.array([0.80, 0.66, 0.60], np.float32)
     # Creases and cavities.
-    A *= 1.0 - 0.10 * cav[:, None]
+    A *= 1.0 - 0.10 * (cav * (1.0 - 0.7 * palmar))[:, None]
     # Nails.
     nail = fd["nail"][:, None]
     bed = A * np.array([1.02, 0.86, 0.87], np.float32) * 1.12
@@ -744,7 +744,7 @@ def paint_albedo(base, P, N, fr, fd, vein, cav, seed):
     # A little grime: creases, nail folds, under the free edge, smudges on palm and fingertips.
     gn = 0.5 + 0.8 * vnoise(P, 3.0 * MM, seed + 650)
     smudge = smooth(0.62, 0.85, fbm(P, 7 * MM, seed + 660, 2)) * (tipm * 0.08)
-    g = np.clip((0.10 * fd["crease"] + 0.12 * fd["wrinkle"] + 0.16 * fd["fold"]) * gn + 0.5 * fd["under"] + smudge, 0.0, 0.85)
+    g = np.clip((0.10 * fd["crease"] * (1.0 - 0.85 * palmar) + 0.12 * fd["wrinkle"] + 0.16 * fd["fold"]) * gn + 0.5 * fd["under"] + smudge, 0.0, 0.85)
     A = A * (1 - g[:, None]) + g[:, None] * GRIME
     A = A * np.array([0.97, 1.0, 1.0], np.float32)
     lum = (A @ np.array([0.2126, 0.7152, 0.0722], np.float32))[:, None]
