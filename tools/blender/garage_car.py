@@ -105,26 +105,29 @@ def build_materials():
     m["paint_inner_vc_2s"] = gw.pbr_material("gw_car_paint_inner_dirty_2s", base=(1, 1, 1), roughness=0.55, metallic=0.35,
                                               vertex_color=True, double_sided=True)
     m["gap"] = gw.pbr_material("gw_car_gap", base=(0.018, 0.020, 0.022), roughness=0.75, double_sided=True)
-    m["glass"] = gw.pbr_material("gw_car_glass", base=(0.82, 0.88, 0.86), roughness=0.015, transmission=1.0, ior=1.52)
-    m["frit"] = gw.pbr_material("gw_car_glass_frit", base=(0.012, 0.012, 0.013), roughness=0.12)
+    m["glass"] = gw.pbr_material("gw_car_glass", base=(0.68, 0.80, 0.75), roughness=0.03, metallic=1.0, coat=1.0,
+                                 transmission=1.0, ior=1.52, double_sided=True)
+    m["frit"] = gw.pbr_material("gw_car_glass_frit", base=(0.012, 0.012, 0.014), roughness=0.10, double_sided=True)
     m["trim"] = gw.pbr_material("gw_car_trim_black", normal=_grain_normal(256, 60, 3, 0.0004), base=(0.030, 0.030, 0.032),
                                 roughness=0.62)
     m["trim_skin"] = gw.pbr_material("gw_car_trim_black_skin", base=(0.020, 0.020, 0.022), roughness=0.30)
     m["jamb"] = gw.pbr_material("gw_car_door_jamb", base=(0.022, 0.070, 0.050), roughness=0.5, metallic=0.4, double_sided=True)
-    m["rubber_2s"] = gw.pbr_material("gw_car_weatherstrip", base=(0.015, 0.015, 0.016), roughness=0.8, double_sided=True)
-    m["rubber"] = gw.pbr_material("gw_car_rubber_seal", base=(0.015, 0.015, 0.016), roughness=0.85)
-    # Fifteen years of sun: the polycarbonate lenses are hazed and a little yellow, with molded prism flutes
-    m["lens"] = gw.pbr_material("gw_car_headlamp_lens", normal=_rib_normal("gw_car_lens_flutes", 128, 10, 0.28, True),
-                                base=(0.93, 0.89, 0.74), roughness=0.10, transmission=1.0, ior=1.49)
-    m["amber_lens"] = gw.pbr_material("gw_car_corner_lens", normal=_rib_normal("gw_car_corner_flutes", 128, 16, 0.32, True),
-                                      base=(1.0, 0.46, 0.06), roughness=0.08, transmission=0.9, ior=1.49)
+    m["rubber_2s"] = gw.pbr_material("gw_car_weatherstrip", base=(0.013, 0.013, 0.015), roughness=0.78, double_sided=True)
+    m["rubber"] = gw.pbr_material("gw_car_rubber_seal", base=(0.014, 0.014, 0.016), roughness=0.82)
+    # Fluted clear automotive headlamp lens and beveled SAE amber corner marker lens
+    m["lens"] = gw.pbr_material("gw_car_headlamp_lens", normal=_rib_normal("gw_car_lens_flutes", 256, 18, 0.34, True),
+                                base=(0.88, 0.92, 0.90), roughness=0.04, metallic=0.18, coat=1.0, transmission=1.0, ior=1.49,
+                                double_sided=True)
+    m["amber_lens"] = gw.pbr_material("gw_car_corner_lens", normal=_rib_normal("gw_car_corner_flutes", 256, 22, 0.36, True),
+                                      base=(0.58, 0.16, 0.008), roughness=0.04, metallic=0.25, coat=1.0, transmission=0.9, ior=1.49,
+                                      double_sided=True)
     m["condenser"] = gw.pbr_material("gw_car_condenser", normal=_rib_normal("gw_car_condenser_fins", 128, 32, 0.9, False),
                                      base=(0.05, 0.05, 0.05), roughness=0.55, metallic=0.6)
-    m["reflector"] = gw.pbr_material("gw_car_lamp_reflector", base=(0.92, 0.92, 0.93), roughness=0.18, metallic=1.0)
-    m["amber"] = gw.pbr_material("gw_car_lamp_amber", base=(1.0, 0.42, 0.04), roughness=0.12, metallic=0.75)
-    m["housing"] = gw.pbr_material("gw_car_lamp_housing", base=(0.05, 0.05, 0.055), roughness=0.6)
+    m["reflector"] = gw.pbr_material("gw_car_chrome_reflector", base=(0.95, 0.96, 0.97), roughness=0.06, metallic=1.0)
+    m["amber"] = gw.pbr_material("gw_car_lamp_amber", base=(0.76, 0.26, 0.018), roughness=0.14, metallic=0.85)
+    m["housing"] = gw.pbr_material("gw_car_lamp_housing", base=(0.010, 0.011, 0.013), roughness=0.52, double_sided=True)
     m["tail_red"] = gw.pbr_material("gw_car_taillamp_lens", normal=_rib_normal("gw_car_tail_prisms", 128, 8, 0.6, False),
-                                    base=(0.62, 0.015, 0.02), roughness=0.04, transmission=0.85, ior=1.49)
+                                    base=(0.62, 0.015, 0.02), roughness=0.04, transmission=0.85, ior=1.49, double_sided=True)
     m["tail_back"] = gw.pbr_material("gw_car_taillamp_reflector", base=(0.55, 0.05, 0.05), roughness=0.15, metallic=0.85)
     m["bulb"] = gw.pbr_material("gw_car_bulb_glass", base=(0.95, 0.95, 0.9), roughness=0.05, transmission=0.9)
     m["chrome"] = gw.pbr_material("gw_car_chrome", base=(0.90, 0.90, 0.92), roughness=0.10, metallic=1.0)
@@ -179,11 +182,45 @@ def inset_sheet(bm, push, shrink):
 def finish_glass(bm, push, shrink, frit):
     inset_sheet(bm, push, shrink)
     if frit:
-        ring = {v for v in bm.verts if v.is_boundary}
+        ring0 = {v for v in bm.verts if v.is_boundary}
+        ring1 = {e.other_vert(v) for v in ring0 for e in v.link_edges}
+        frit_verts = ring0 | ring1
         for f in bm.faces:
-            if any(v in ring for v in f.verts):
+            if any(v in frit_verts for v in f.verts):
                 f.material_index = 1
-    bmesh.ops.solidify(bm, geom=list(bm.faces), thickness=0.0045)
+
+
+def build_window_weatherstrip(bm_src, name, mat_rubber, root, push, width=0.013, depth=0.016):
+    """Crisp black EPDM rubber perimeter weatherstrip channel framing a window opening."""
+    bm = bm_src.copy()
+    inward = _boundary_inward(bm)
+    ring = set(inward)
+    normals = {v: v.normal.copy() for v in ring}
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v not in ring], context="VERTS")
+    bmesh.ops.delete(bm, geom=list(bm.faces), context="FACES_ONLY")
+    # Save original aperture positions before offsetting the starting ring
+    origin_pos = {v: v.co.copy() for v in ring}
+    root_of = {v: v for v in ring}
+    for v in ring:
+        v.co = origin_pos[v] - inward[v] * 0.002 - normals[v] * 0.001
+    cur = list(bm.edges)
+    # Profile steps: outer reveal bead -> inner lip down to glass -> recessed glass channel
+    steps = [
+        (width * 0.45, -0.0018),
+        (width, push - 0.0012),
+        (width * 0.40, push + depth),
+        (-0.002, push + depth * 0.65),
+    ]
+    for in_off, out_push in steps:
+        res = car_body._extrude_ring(bm, cur)
+        for v, src in res.items():
+            r = root_of[src]
+            root_of[v] = r
+            # Thicken the bottom beltline wiper strip slightly on side windows
+            w_mult = 1.35 if ("glass_f" in name or "glass_r" in name) and origin_pos[r].z < 1.02 else 1.0
+            v.co = origin_pos[r] + inward[r] * (in_off * w_mult) - normals[r] * out_push
+        cur = [e for e in bm.edges if all(v in res for v in e.verts)]
+    return gw.obj_from_bm("car_seal_" + name, bm, [mat_rubber], parent=root, smooth_angle=45.0)
 
 
 def _windshield_st(x, y):
@@ -272,6 +309,11 @@ def build_skin(mats, root):
             car_body.cut_arches(bm)
         if name in GLASS:
             push, shrink, frit = GLASS[name]
+            objs["seal_" + name] = build_window_weatherstrip(
+                bm, name, mats["rubber_2s"], root, push,
+                width=0.015 if name.startswith("glass_f") or name.startswith("glass_r") else 0.012,
+                depth=0.018 if name.startswith("glass_f") or name.startswith("glass_r") else 0.014,
+            )
             if name == "glass_windshield":
                 build_windshield_grime(bm.copy(), push, shrink, root)
             finish_glass(bm, push, shrink, frit)
@@ -315,10 +357,124 @@ def _avg_normal(bm):
     return n.normalized()
 
 
+def _build_parabolic_bowl(bm, center_g, aim_g, r_outer, depth, mat_refl, mat_bezel, segs=20):
+    """Recessed multi-reflector parabolic chrome bowl with stepped optical facets and a dark outer collar."""
+    # Stepped multi-reflector profile: back apex -> 4 parabolic steps -> outer chrome lip -> dark collar
+    prof = [(0.0, -depth), (r_outer * 0.24, -depth * 0.94), (r_outer * 0.25, -depth * 0.90),
+            (r_outer * 0.50, -depth * 0.72), (r_outer * 0.52, -depth * 0.66),
+            (r_outer * 0.76, -depth * 0.38), (r_outer * 0.78, -depth * 0.31),
+            (r_outer * 0.96, -depth * 0.06), (r_outer, 0.0)]
+    gw.bm_lathe(bm, center_g, aim_g, prof, mat=mat_refl, segs=segs)
+    collar = [(r_outer * 0.98, 0.001), (r_outer * 1.14, 0.002), (r_outer * 1.14, -depth * 0.30), (r_outer * 0.98, -depth * 0.30)]
+    gw.bm_lathe(bm, center_g, aim_g, collar, mat=mat_bezel, segs=segs)
+
+
 def build_lamp(bm, name, mats, root, kind):
-    """A lens in the skin's opening with a housing behind it: back reflector, side walls, bulb."""
+    """Recessed automotive lamp assembly: dark bezel housing, parabolic multi-reflector bowls, bulb cap, and fluted lens."""
     n = _avg_normal(bm)
-    depth = 0.085 if kind == "head" else 0.06
+    if kind == "head":
+        sx = -1.0 if name.endswith("_l") else 1.0
+        depth = 0.095
+        split_x = 0.605
+        # Deep dark molded housing tub with side walls and dark perimeter bezel lip
+        housing = bm.copy()
+        for v in housing.verts:
+            v.co -= n * depth
+        edges = [e for e in housing.edges if e.is_boundary]
+        res = bmesh.ops.extrude_edge_only(housing, edges=edges)
+        for v in [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]:
+            v.co += n * (depth - 0.003)
+        for f in housing.faces:
+            f.material_index = 2  # dark satin ABS housing interior
+
+        # Compute actual centers of main headlamp (|x| <= split_x) and corner turn signal (|x| > split_x)
+        main_vs = [v.co for v in bm.verts if abs(v.co.x) <= split_x]
+        turn_vs = [v.co for v in bm.verts if abs(v.co.x) > split_x]
+        main_c = sum(main_vs, Vector()) / max(1, len(main_vs))
+        turn_c = sum(turn_vs, Vector()) / max(1, len(turn_vs))
+        main_xs = [v.x for v in main_vs]
+        main_zs = [v.z for v in main_vs]
+        main_w = max(main_xs) - min(main_xs)
+        main_h = max(main_zs) - min(main_zs)
+
+        # Forward aim direction in glTF coords (facing -z front, slightly outboard on corner)
+        aim_main = (sx * 0.08, -0.02, -0.996)
+        aim_turn = (sx * 0.58, -0.02, -0.814)
+
+        # Primary low/high-beam parabolic multi-reflector chrome bowl (seated cleanly inside the main headlamp cavity)
+        bowl_y_gl = main_c.z - 0.010
+        bowl_main_b = Vector((sx * 0.512, main_c.y, bowl_y_gl)) - n * 0.032
+        r_main = min(0.050, main_h * 0.31)
+        _build_parabolic_bowl(housing, b2g(bowl_main_b), aim_main, r_main, 0.050, mat_refl=0, mat_bezel=2, segs=22)
+
+        # Secondary inboard high-beam / parking reflector cup beside the main bowl
+        bowl_in_b = Vector((sx * 0.432, main_c.y, bowl_y_gl)) - n * 0.034
+        r_in = min(0.032, main_h * 0.23)
+        _build_parabolic_bowl(housing, b2g(bowl_in_b), aim_main, r_in, 0.034, mat_refl=0, mat_bezel=2, segs=16)
+
+        # Internal dark vertical divider wall tucked strictly inside the housing cavity (never poking above the fender)
+        div_y_b = main_c.y - n.y * 0.052
+        gw.bm_box(housing, (sx * split_x, bowl_y_gl - 0.004, -div_y_b), (0.008, main_h * 0.58, 0.052), mat=2, bevel=0.0015, segs=1)
+
+        # Corner turn-signal recessed reflector cup and amber bulb inside dark bezel housing
+        turn_cup_b = Vector((turn_c.x, turn_c.y, bowl_y_gl)) - n * 0.032
+        _build_parabolic_bowl(housing, b2g(turn_cup_b), aim_turn, 0.030, 0.030, mat_refl=0, mat_bezel=2, segs=16)
+        # Amber corner bulb inside the mini reflector cup
+        t_bulb_g = b2g(turn_cup_b - Vector((sx * 0.010, 0.014, 0.0)))
+        gw.bm_lathe(housing, t_bulb_g, aim_turn,
+                    [(0.0, -0.008), (0.008, -0.004), (0.010, 0.008), (0.006, 0.016), (0.0, 0.018)], mat=1, segs=14)
+
+        hmats = [mats["reflector"], mats["amber"], mats["housing"], mats["reflector"]]
+        gw.obj_from_bm(name + "_housing", housing, hmats, parent=root, smooth_angle=42.0, recalc=False)
+
+        # Single-layer curved outer lens with dark perimeter bezel gasket and dark divider line
+        inset_sheet(bm, 0.004, 0.004)
+        boundary_vs = {v for v in bm.verts if v.is_boundary}
+        for f in bm.faces:
+            c = f.calc_center_median()
+            ax = abs(c.x)
+            if any(v in boundary_vs for v in f.verts) or abs(ax - split_x) < 0.009:
+                f.material_index = 2  # dark molded bezel frame around lens perimeter and chamber divider
+            elif ax > split_x:
+                f.material_index = 1  # beveled translucent amber corner marker lens
+            else:
+                f.material_index = 0  # fluted clear headlamp lens glass
+        # Recess the amber corner section slightly inside its dark housing bezel for crisp beveled depth
+        for v in bm.verts:
+            if abs(v.co.x) > split_x + 0.005:
+                v.co -= n * 0.0035
+        _front_uv(bm, 0.055)
+        lmats = [mats["lens"], mats["amber_lens"], mats["housing"]]
+        gw.obj_from_bm(name + "_lens", bm, lmats, parent=root, smooth_angle=50.0, recalc=False)
+
+        # H4 halogen bulb and chrome glare-shield cap centered at the main parabolic focal point
+        bulb_base_g = b2g(bowl_main_b)
+        aim_v = Vector(aim_main).normalized()
+        bbm = gw.new_bm()
+        # Dark metallic bulb socket collar at back of bowl
+        gw.bm_lathe(bbm, tuple(Vector(bulb_base_g) - aim_v * 0.056), aim_main,
+                    [(0.0, 0.0), (0.014, 0.0), (0.014, 0.008), (0.010, 0.012), (0.0, 0.012)], mat=2, segs=16)
+        # Clear glass H4 halogen envelope
+        gw.bm_lathe(bbm, tuple(Vector(bulb_base_g) - aim_v * 0.044), aim_main,
+                    [(0.0, 0.0), (0.0085, 0.002), (0.0090, 0.020), (0.0055, 0.030), (0.0, 0.032)], mat=0, segs=16)
+        # Chrome glare-shield bulb cap suspended in front of the bulb tip on 3 thin support legs
+        cap_origin = Vector(bulb_base_g) - aim_v * 0.008
+        gw.bm_lathe(bbm, tuple(cap_origin), aim_main,
+                    [(0.0, 0.010), (0.011, 0.009), (0.0145, 0.004), (0.0145, -0.007), (0.013, -0.007), (0.013, 0.003), (0.0, 0.008)],
+                    mat=1, segs=18)
+        u_leg = aim_v.orthogonal().normalized()
+        w_leg = aim_v.cross(u_leg).normalized()
+        for k in range(3):
+            ang = k * 2.0 * math.pi / 3.0 + 0.5
+            rad_dir = u_leg * math.cos(ang) + w_leg * math.sin(ang)
+            p_cap = cap_origin + rad_dir * 0.0135 - aim_v * 0.006
+            p_back = Vector(bulb_base_g) - aim_v * 0.052 + rad_dir * 0.015
+            gw.bm_cyl(bbm, tuple(p_back), tuple(p_cap), 0.0014, mat=1, segs=6)
+        gw.obj_from_bm(name + "_bulb", bbm, [mats["bulb"], mats["reflector"], mats["housing"]], parent=root, smooth_angle=40.0)
+        return
+
+    # Tail lamp
+    depth = 0.06
     housing = bm.copy()
     for v in housing.verts:
         v.co -= n * depth
@@ -327,48 +483,23 @@ def build_lamp(bm, name, mats, root, kind):
     for v in [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]:
         v.co += n * (depth - 0.006)
     wall = set(g for g in res["geom"] if isinstance(g, bmesh.types.BMFace))
-    if kind == "head":
-        # The back becomes a parabolic reflector bowl around the bulb, deepest at its center
-        back = [v for v in housing.verts if not any(f in wall for f in v.link_faces) and abs(v.co.x) <= 0.60]
-        if back:
-            bx = [v.co.x for v in back]
-            bz = [v.co.z for v in back]
-            cx_, cz_ = (min(bx) + max(bx)) / 2, (min(bz) + max(bz)) / 2
-            hx_, hz_ = max((max(bx) - min(bx)) / 2, 0.01), max((max(bz) - min(bz)) / 2, 0.01)
-            for v in back:
-                r2 = ((v.co.x - cx_) / hx_) ** 2 + ((v.co.z - cz_) / hz_) ** 2
-                v.co -= n * 0.045 * max(0.0, 1.0 - r2)
     for f in housing.faces:
         if f in wall:
             f.material_index = 2
-        elif kind == "head":
-            c = f.calc_center_median()
-            f.material_index = 3 if abs(c.x) > 0.60 else 0
         else:
             c = f.calc_center_median()
             f.material_index = 3 if abs(c.x) < 0.50 else 0
-    hmats = [mats["reflector"] if kind == "head" else mats["tail_back"], mats["amber"], mats["housing"], mats["reflector"]]
+    hmats = [mats["tail_back"], mats["amber"], mats["housing"], mats["reflector"]]
     gw.obj_from_bm(name + "_housing", housing, hmats, parent=root, smooth_angle=50.0, recalc=False)
 
     inset_sheet(bm, 0.003, 0.003)
     for f in bm.faces:
         ax = abs(f.calc_center_median().x)
-        if (kind == "tail" and ax < 0.50) or (kind == "head" and ax > 0.60):
+        if ax < 0.50:
             f.material_index = 1
-    bmesh.ops.solidify(bm, geom=list(bm.faces), thickness=0.003)
     _front_uv(bm, 0.06)
-    lmats = [mats["lens"], mats["amber_lens"]] if kind == "head" else [mats["tail_red"], mats["lens"]]
-    lens = gw.obj_from_bm(name + "_lens", bm, lmats, parent=root, smooth_angle=50.0, recalc=False)
-    if kind == "head":
-        me = lens.data
-        cen = Vector()
-        for vtx in me.vertices:
-            cen += vtx.co
-        cen /= max(1, len(me.vertices))
-        g = b2g(cen - n * 0.05)
-        bbm = gw.new_bm()
-        gw.bm_lathe(bbm, g, b2g(-n), [(0.0, -0.01), (0.012, -0.004), (0.013, 0.012), (0.006, 0.026), (0.0, 0.028)], segs=16)
-        gw.obj_from_bm(name + "_bulb", bbm, [mats["bulb"]], parent=root)
+    lmats = [mats["tail_red"], mats["lens"]]
+    gw.obj_from_bm(name + "_lens", bm, lmats, parent=root, smooth_angle=50.0, recalc=False)
 
 
 def build_grille(bm, mats, root):
@@ -639,8 +770,9 @@ def build_underbody(mats, root):
         gw.bm_box(sf, (s * 0.42, 0.22, fz - 0.10), (0.08, 0.06, 0.55), bevel=0.01)
         gw.bm_tube(sf, [(s * 0.50, 0.215, fz + 0.12), (s * 0.66, 0.245, fz + 0.02), (s * 0.70, 0.25, fz)], 0.018, segs=10)
         gw.bm_tube(sf, [(s * 0.50, 0.215, fz - 0.14), (s * 0.66, 0.245, fz - 0.03), (s * 0.70, 0.25, fz)], 0.016, segs=10)
-    gw.bm_box(sf, (0.05, 0.235, cf.REAR_AXLE_Z - 0.42), (0.86, 0.15, 0.46), bevel=0.03, segs=2)
-    gw.bm_box(sf, (0.05, 0.158, cf.REAR_AXLE_Z - 0.42), (0.90, 0.004, 0.04))
+    # Keep fuel tank cleanly recessed beneath the rear seat pan (below cabin FLOOR_Y = 0.27) so nothing pokes through carpet
+    gw.bm_box(sf, (0.05, 0.205, cf.REAR_AXLE_Z - 0.30), (0.86, 0.092, 0.42), bevel=0.025, segs=2)
+    gw.bm_box(sf, (0.05, 0.156, cf.REAR_AXLE_Z - 0.30), (0.90, 0.004, 0.04))
     gw.obj_from_bm("car_subframe", sf, [mats["steel"]], parent=root, smooth_angle=50.0)
 
     # Contact shadow on the floor: soft under the body, dark where the tires meet the floor
@@ -920,7 +1052,7 @@ def build_doors(objs, mats, root):
         sx = -1 if side == "left" else 1
         piv = gw.empty("car_door_" + tag, (sx * cf.DOOR_HINGE_HALF_X, 0.62, z), root)
         pv_b = V((sx * cf.DOOR_HINGE_HALF_X, 0.62, z))
-        parts = [objs["door_" + tag], objs["glass_" + tag], objs["molding_" + tag]]
+        parts = [objs["door_" + tag], objs["glass_" + tag], objs["seal_glass_" + tag], objs["molding_" + tag]]
         if which == "front":
             parts += build_mirror(mats, root, tag[1])
         hz = 0.06 if which == "front" else 0.90

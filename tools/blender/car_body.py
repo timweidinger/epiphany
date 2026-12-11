@@ -372,7 +372,21 @@ def split_panels(skin_obj, unions=None):
 
 
 def cut_arches(bm):
-    """Remove the skin inside both wheel openings, snap the cut to a true circle and turn a 30 mm flange inward."""
+    """Remove the skin inside both wheel openings, snap the cut to a smooth circle and turn a clean flange inward."""
+    from mathutils.bvhtree import BVHTree
+
+    arch_layer = bm.verts.layers.int.verify()
+    # Keep a BVH of the exact Catmull-Clark outer skin before cutting so snapped/relaxed arch vertices project back
+    # onto the true C2-smooth fender surface with zero radial step or shading crease over the wheel well.
+    orig_bvh = BVHTree.FromBMesh(bm)
+
+    def project_x(side, y_b, z_b, fallback):
+        hit = orig_bvh.ray_cast(Vector((side * 2.0, y_b, z_b)), Vector((-side, 0.0, 0.0)))
+        if hit[0] is not None:
+            return hit[0].x
+        near = orig_bvh.find_nearest(Vector((fallback, y_b, z_b)))
+        return near[0].x if near[0] is not None else fallback
+
     for az in (cf.FRONT_AXLE_Z, cf.REAR_AXLE_Z):
         cy, cz, R = cf.WHEEL_Y, az, cf.ARCH_RADIUS
         # skin coordinates are Blender: (x, -z, y)
@@ -388,18 +402,52 @@ def cut_arches(bm):
         bmesh.ops.delete(bm, geom=kill, context="FACES")
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
         rim = [v for v in touched if v.is_valid and v.is_boundary]
+        rim_set = set(rim)
         for v in rim:
+            side = -1.0 if v.co.x < 0 else 1.0
             a = math.atan2(v.co.z - cy, -v.co.y - cz)
-            v.co.y = -(cz + R * math.cos(a))
-            v.co.z = cy + R * math.sin(a)
-        edges = [e for e in bm.edges if e.is_boundary and all(v in set(rim) for v in e.verts)]
+            ny = -(cz + R * math.cos(a))
+            nz = cy + R * math.sin(a)
+            v.co.y = ny
+            v.co.z = nz
+            v.co.x = project_x(side, ny, nz, v.co.x)
+        # Gently relax the 1-ring and 2-ring interior vertices in (y, z) and project onto the exact original skin.
+        ring1 = {e.other_vert(v) for v in rim for e in v.link_edges if e.other_vert(v) not in rim_set}
+        ring2 = {e.other_vert(v) for v in ring1 for e in v.link_edges if e.other_vert(v) not in rim_set and e.other_vert(v) not in ring1}
+        relax = [v for v in (ring1 | ring2) if v.is_valid and not v.is_boundary]
+        for _ in range(5):
+            next_pos = {}
+            for v in relax:
+                nbrs = [e.other_vert(v) for e in v.link_edges]
+                if not nbrs:
+                    continue
+                ny = 0.65 * v.co.y + 0.35 * (sum(u.co.y for u in nbrs) / len(nbrs))
+                nz = 0.65 * v.co.z + 0.35 * (sum(u.co.z for u in nbrs) / len(nbrs))
+                dz = -ny - cz
+                dy = nz - cy
+                rr = math.hypot(dz, dy)
+                if rr < R + 0.008:
+                    sc = (R + 0.008) / max(rr, 1e-6)
+                    ny = -(cz + dz * sc)
+                    nz = cy + dy * sc
+                side = -1.0 if v.co.x < 0 else 1.0
+                nx = project_x(side, ny, nz, v.co.x)
+                next_pos[v] = (nx, ny, nz)
+            for v, (nx, ny, nz) in next_pos.items():
+                v.co.x, v.co.y, v.co.z = nx, ny, nz
+
+        edges = [e for e in bm.edges if e.is_boundary and all(v in rim_set for v in e.verts)]
         if edges:
             res = bmesh.ops.extrude_edge_only(bm, edges=edges)
-            for v in [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]:
+            flange_verts = [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]
+            for v in flange_verts:
                 v.co.x -= math.copysign(0.030, v.co.x)
                 a = math.atan2(v.co.z - cy, -v.co.y - cz)
                 v.co.y = -(cz + (R + 0.004) * math.cos(a))
                 v.co.z = cy + (R + 0.004) * math.sin(a)
+                v[arch_layer] = 1
+            for f in [g for g in res["geom"] if isinstance(g, bmesh.types.BMFace)]:
+                f.material_index = 1
 
 
 def _extrude_ring(bm, edges):
@@ -420,8 +468,12 @@ def _extrude_ring(bm, edges):
 def roll_edges(bm, gap=0.0022, depth=0.022, roll=0.0035):
     """Pull the panel's boundary back by half the shut-line gap and turn a clean flange into the shut line."""
     bm.normal_update()
+    arch_layer = bm.verts.layers.int.active
+    def is_arch_flange(v):
+        return arch_layer is not None and v[arch_layer] == 1
+
     moves = {}
-    for v in [v for v in bm.verts if v.is_boundary]:
+    for v in [v for v in bm.verts if v.is_boundary and not is_arch_flange(v)]:
         n = v.normal.copy()
         inward = Vector((0, 0, 0))
         for f in v.link_faces:
@@ -432,7 +484,10 @@ def roll_edges(bm, gap=0.0022, depth=0.022, roll=0.0035):
         moves[v] = (inward, n)
         v.co += inward * gap * 0.5
     # Drop ring1 straight along -n (no acute fold-back under the skin that pinches or inverts normals)
-    ring1 = _extrude_ring(bm, [e for e in bm.edges if e.is_boundary])
+    roll_edges_1 = [e for e in bm.edges if e.is_boundary and all(v in moves for v in e.verts)]
+    if not roll_edges_1:
+        return bm
+    ring1 = _extrude_ring(bm, roll_edges_1)
     for v, s in ring1.items():
         inward, n = moves[s]
         v.co -= n * roll

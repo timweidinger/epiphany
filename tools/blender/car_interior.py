@@ -993,15 +993,15 @@ def _seat(bm, hx, recline_deg=21.0, cushion_tilt_deg=11.0):
         gw.bm_cyl(bm, tuple(top + rec @ Vector((sx * 0.06, -0.02, 0))), tuple(head + rec @ Vector((sx * 0.06, -0.03, 0))), 0.0055, mat=2, segs=12)
         gw.bm_cyl(bm, tuple(top + rec @ Vector((sx * 0.06, 0.0, 0))), tuple(top + rec @ Vector((sx * 0.06, 0.012, 0))), 0.010, mat=1, segs=12)
     rbox(bm, tuple(head), (0.125, 0.085, 0.055), 0.045, mat=0, rot=rec, flat=(3, 2, 1), band=3, uv_scale=FAB_UV)
-    # Base: side shields, recliner knob, tracks and the slide bar
+    # Base: side shields, recliner knob, recessed black E-coated tracks and the slide bar
     for sx in (-1, 1):
         rbox(bm, (hx + sx * 0.235, 0.385, hz - 0.13), (0.012, 0.055, 0.22), 0.008, mat=1, flat=(1, 1, 3))
-        gw.bm_box(bm, (hx + sx * 0.18, 0.285, hz - 0.10), (0.03, 0.025, 0.56), mat=3)
-        gw.bm_box(bm, (hx + sx * 0.18, 0.33, hz - 0.12), (0.02, 0.07, 0.40), mat=3)
+        gw.bm_box(bm, (hx + sx * 0.18, 0.281, hz - 0.15), (0.026, 0.018, 0.38), mat=1, bevel=0.002, segs=1)
+        gw.bm_box(bm, (hx + sx * 0.18, 0.326, hz - 0.15), (0.018, 0.068, 0.32), mat=1, bevel=0.002, segs=1)
     out = -1 if hx < 0 else 1
     gw.bm_cyl(bm, (hx + out * 0.247, 0.43, hz + 0.05), (hx + out * 0.262, 0.43, hz + 0.05), 0.028, mat=1, segs=20)
     gw.bm_tube(bm, [(hx - 0.12, 0.34, hz - 0.42), (hx - 0.12, 0.33, hz - 0.46), (hx + 0.12, 0.33, hz - 0.46), (hx + 0.12, 0.34, hz - 0.42)],
-               0.006, mat=3, segs=8)
+               0.006, mat=1, segs=8)
 
 
 def build_seats(parent):
